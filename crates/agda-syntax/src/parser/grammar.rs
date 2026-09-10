@@ -1532,3 +1532,532 @@ impl<S: TokenSource> Parser<S> {
         Ok(FieldAssignment { name: x, expr: e })
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Bracketed groups: expression, typed binding or domain-free binding          */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// Parse one bracketed group, deferring the decision of what it is.
+    ///
+    /// This is the one place where the LALR grammar's lookahead is replaced by
+    /// parse-then-classify.  The alternatives it covers are, from `Parser.y`:
+    /// `Expr3Curly`, the parenthesised case of `ExprOrAttr`, all eighteen
+    /// `TypedBinding` productions and all twenty `DomainFreeBindingAbsurd`
+    /// productions.
+    fn group(&mut self, ru: bool) -> ParseResult<Group> {
+        let (kind, open) = if let Some(i) = self.try_sym(Sym::SymOpenParen)? {
+            (GroupKind::Paren, self.r(i))
+        } else if let Some(i) = self.try_sym(Sym::SymOpenBrace)? {
+            (GroupKind::Brace, self.r(i))
+        } else if let Some(r) = self.try_open_double_brace()? {
+            (GroupKind::DoubleBrace, r)
+        } else {
+            return self.fail_unexpected();
+        };
+
+        // `()`, `{}`, `{{}}`.
+        if self.at_group_close(kind)? {
+            let close = self.group_close(kind)?;
+            return Ok(Group {
+                kind,
+                range: open.fuse(&close),
+                open,
+                close,
+                attrs: Vec::new(),
+                body: GroupBody::Empty,
+            });
+        }
+
+        let attrs = self.attributes()?;
+
+        // `'(' 'let' Declarations ')'` and `'(' Open ')'`.
+        if kind == GroupKind::Paren && attrs.is_empty() {
+            if self.at_kw(Keyword::KwLet)? {
+                let _ = self.expect_kw(Keyword::KwLet)?;
+                let ds = self.declarations()?;
+                let close = self.group_close(kind)?;
+                return Ok(Group {
+                    kind,
+                    range: open.fuse(&close),
+                    open,
+                    close,
+                    attrs,
+                    body: GroupBody::Let(ds),
+                });
+            }
+            if self.at_kw(Keyword::KwOpen)? {
+                let d = self.open_decl()?;
+                let close = self.group_close(kind)?;
+                return Ok(Group {
+                    kind,
+                    range: open.fuse(&close),
+                    open,
+                    close,
+                    attrs,
+                    body: GroupBody::Let(List1::singleton(d)),
+                });
+            }
+        }
+
+        let e = self.expr4(ru)?;
+        let body = if self.try_sym(Sym::SymColon)?.is_some() {
+            let t = self.expr(ru)?;
+            GroupBody::Typed(e, t)
+        } else {
+            GroupBody::Expr(e)
+        };
+        let close = self.group_close(kind)?;
+        Ok(Group {
+            kind,
+            range: open.fuse(&close),
+            open,
+            close,
+            attrs,
+            body,
+        })
+    }
+
+    fn at_group_close(&mut self, kind: GroupKind) -> ParseResult<bool> {
+        match kind {
+            GroupKind::Paren => self.at_sym(Sym::SymCloseParen),
+            GroupKind::Brace => self.at_sym(Sym::SymCloseBrace),
+            GroupKind::DoubleBrace => self.at_close_double_brace(),
+        }
+    }
+
+    fn group_close(&mut self, kind: GroupKind) -> ParseResult<Range> {
+        match kind {
+            GroupKind::Paren => {
+                let i = self.expect_sym(Sym::SymCloseParen)?;
+                Ok(self.r(i))
+            }
+            GroupKind::Brace => {
+                let i = self.expect_sym(Sym::SymCloseBrace)?;
+                Ok(self.r(i))
+            }
+            GroupKind::DoubleBrace => self.close_double_brace(),
+        }
+    }
+
+    /// Classify a group in an application: a typed binding if it can be one
+    /// and the caller allows it, an expression otherwise.
+    fn group_as_item(
+        &mut self,
+        g: Group,
+        allow_bindings: bool,
+        dot: Option<(Range, bool)>,
+    ) -> ParseResult<Item> {
+        let is_binding = matches!(g.body, GroupBody::Typed(..) | GroupBody::Let(_));
+        if allow_bindings && is_binding {
+            return Ok(Item::Binding(self.group_as_typed_binding(g, dot)?));
+        }
+        debug_assert!(dot.is_none());
+        Ok(Item::Expr(self.group_as_expr(g)?))
+    }
+
+    /// A group used as an `Expr3`.
+    ///
+    /// ```text
+    /// Expr3Curly : '{' Expr4 '}' | '{' '}' | "{{" Expr4 "}}" | "{{" "}}"
+    /// Expr3NoCurly : … | '(' ')' | …
+    /// ExprOrAttr : … | '(' Expr4 ')'
+    /// ```
+    fn group_as_expr(&mut self, g: Group) -> ParseResult<Expr> {
+        if !g.attrs.is_empty() {
+            return self.fail_unexpected();
+        }
+        match (g.kind, g.body) {
+            (GroupKind::Paren, GroupBody::Empty) => Ok(Expr::Absurd(g.open.fuse(&g.close))),
+            (GroupKind::Paren, GroupBody::Expr(e)) => Ok(Expr::Paren(g.range, Box::new(e))),
+            (GroupKind::Brace, GroupBody::Empty) => {
+                let r = g.open.fuse(&g.close);
+                Ok(Expr::HiddenArg(
+                    r.clone(),
+                    unnamed(Expr::Absurd(r)),
+                ))
+            }
+            (GroupKind::Brace, GroupBody::Expr(e)) => {
+                let ne = maybe_named(self, e)?;
+                Ok(Expr::HiddenArg(g.range, ne))
+            }
+            (GroupKind::DoubleBrace, GroupBody::Empty) => {
+                let r = g.open.fuse(&g.close);
+                Ok(Expr::InstanceArg(
+                    r.clone(),
+                    unnamed(Expr::Absurd(r)),
+                ))
+            }
+            (GroupKind::DoubleBrace, GroupBody::Expr(e)) => {
+                let ne = maybe_named(self, e)?;
+                Ok(Expr::InstanceArg(g.range, ne))
+            }
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// A group used as a `TypedBinding`.
+    ///
+    /// `dot` is a preceding `.` (irrelevant) or `..` (shape-irrelevant).  The
+    /// grammar uses `makeIrrelevant` for the plain forms and
+    /// `makeIrrelevantM` — which additionally checks that no relevance is set
+    /// yet — for the ones that carry attributes.
+    fn group_as_typed_binding(
+        &mut self,
+        g: Group,
+        dot: Option<(Range, bool)>,
+    ) -> ParseResult<TypedBinding> {
+        let Group {
+            kind,
+            open,
+            close,
+            range,
+            attrs,
+            body,
+        } = g;
+        let b = match body {
+            // `'(' 'let' Declarations ')'` / `'(' Open ')'`
+            GroupBody::Let(ds) => {
+                if kind != GroupKind::Paren || !attrs.is_empty() || dot.is_some() {
+                    return self.fail_unexpected();
+                }
+                return Ok(TypedBinding::TLet(open.fuse(&close), ds));
+            }
+            GroupBody::Typed(binders, ty) => {
+                let bs = match kind {
+                    // `TBindWithHiding : BIdsWithHiding ':' Expr`
+                    GroupKind::Paren => self.bids_with_hiding(binders)?,
+                    // `TBind : CommaBIds ':' Expr`
+                    GroupKind::Brace | GroupKind::DoubleBrace => self.comma_bids(binders)?,
+                };
+                let bs = if attrs.is_empty() {
+                    bs
+                } else {
+                    let mut out = Vec::with_capacity(bs.len());
+                    for b in bs {
+                        out.push(apply_attrs(self, &attrs, set_tactic_attr(&attrs, b))?);
+                    }
+                    List1::from_vec(out).expect("ModalTBind: non-empty")
+                };
+                // The range is approximate only for `TypedBindings`.
+                let r = range.clone();
+                TypedBinding::TBind(r, bs, ty)
+            }
+            GroupBody::Empty | GroupBody::Expr(_) => return self.fail_unexpected(),
+        };
+        // Hiding.
+        let b = match kind {
+            GroupKind::Paren => b,
+            GroupKind::Brace => hide(b),
+            GroupKind::DoubleBrace => make_instance(b),
+        };
+        // Irrelevance, then the range of the whole thing.
+        let b = match dot {
+            None => b,
+            Some((r, shape)) if attrs.is_empty() => {
+                if shape {
+                    make_shape_irrelevant(&r, b)
+                } else {
+                    make_irrelevant(&r, b)
+                }
+            }
+            Some((r, shape)) => {
+                if shape {
+                    make_shape_irrelevant_m(self, &r, b)?
+                } else {
+                    make_irrelevant_m(self, &r, b)?
+                }
+            }
+        };
+        Ok(b.set_range(range))
+    }
+
+    /// `BIdsWithHiding ::= Application`, interpreted as a sequence of possibly
+    /// hidden bound identifiers.
+    fn bids_with_hiding(&mut self, e: Expr) -> ParseResult<List1<NamedArg<Binder>>> {
+        let es = flatten_raw_app(&e);
+        let mut good: Vec<NamedArg<(Name, Option<Expr>)>> = Vec::new();
+        for e in es.iter() {
+            match expr_as_name_or_hidden_names(e) {
+                None => {
+                    return self.fail("Expected sequence of possibly hidden bound identifiers");
+                }
+                Some(xs) => good.extend(xs.into_vec()),
+            }
+        }
+        let mut out = Vec::with_capacity(good.len());
+        for x in good {
+            let (n, me) = x.un_arg.thing.clone();
+            let p = match me {
+                None => None,
+                Some(e) => Some(expr_to_pattern(self, &e)?),
+            };
+            out.push(update_named_arg(x, |_| Binder {
+                pattern: p,
+                name_origin: BinderNameOrigin::UserBinderName,
+                name: mk_bound_name_(n),
+            }));
+        }
+        Ok(List1::from_vec(out).expect("BIdsWithHiding: non-empty"))
+    }
+
+    /// `CommaBIds ::= CommaBIdAndAbsurds`, rejecting the absurd case.
+    fn comma_bids(&mut self, e: Expr) -> ParseResult<List1<NamedArg<Binder>>> {
+        match self.comma_bid_and_absurds(e)? {
+            Ok(ns) => Ok(ns),
+            Err(_) => self.fail("expected sequence of bound identifiers, not absurd pattern"),
+        }
+    }
+
+    /// `CommaBIdAndAbsurds`.
+    ///
+    /// ```text
+    /// CommaBIdAndAbsurds
+    ///   : Application  {% boundNamesOrAbsurd $1 }
+    ///   | QId '=' QId  | '_' '=' QId | QId '=' '_' | '_' '=' '_'
+    /// ```
+    ///
+    /// The four `=` forms have already been parsed as an [`Expr::Equal`] by
+    /// [`Parser::expr4`]; we take them apart again here.
+    #[allow(clippy::type_complexity)]
+    fn comma_bid_and_absurds(
+        &mut self,
+        e: Expr,
+    ) -> ParseResult<Result<List1<NamedArg<Binder>>, List1<Expr>>> {
+        if let Expr::Equal(_, l, r) = &e {
+            let lhs = match &**l {
+                Expr::Ident(q) => Some(Some(q.clone())),
+                Expr::Underscore(..) => Some(None),
+                _ => None,
+            };
+            let rhs = match &**r {
+                Expr::Ident(q) => Some(Ok(q.clone())),
+                Expr::Underscore(rr, _) => Some(Err(rr.clone())),
+                _ => None,
+            };
+            if let (Some(lhs), Some(rhs)) = (lhs, rhs) {
+                let na = mk_named_arg(self, lhs, rhs)?;
+                let b = update_named_arg(na, mk_binder);
+                return Ok(Ok(List1::singleton(b)));
+            }
+            return self.fail_unexpected();
+        }
+        bound_names_or_absurd(self, flatten_raw_app(&e))
+    }
+}
+
+/// The atoms of an application, undoing [`raw_app`].
+fn flatten_raw_app(e: &Expr) -> List1<Expr> {
+    match e {
+        Expr::RawApp(_, es) => {
+            List1::from_vec(es.iter().cloned().collect()).expect("RawApp has at least two elements")
+        }
+        e => List1::singleton(e.clone()),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Bindings                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// One item of a binder sequence, before it is known what kind it is.
+enum BinderItem {
+    /// One or more domain-free binders.
+    Free(List1<NamedArg<Binder>>),
+    /// A typed binding.
+    Typed(TypedBinding),
+    /// `()`, `{}` or `{{}}`: the absurd pattern that ends a `LamBinds`.
+    Absurd(Hiding),
+    /// An absurd pattern inside a binder group, e.g. `{ p () }`.
+    Exprs(List1<Expr>),
+}
+
+impl<S: TokenSource> Parser<S> {
+    /// `TypedBindings ::= TypedBinding TypedBindings | TypedBinding`.
+    fn typed_bindings(&mut self, ru: bool) -> ParseResult<List1<TypedBinding>> {
+        let mut out = vec![self.typed_binding(ru)?];
+        while self.at_binder_start()? {
+            out.push(self.typed_binding(ru)?);
+        }
+        Ok(List1::from_vec(out).expect("TypedBindings: non-empty"))
+    }
+
+    /// `TypedBinding`.
+    fn typed_binding(&mut self, ru: bool) -> ParseResult<TypedBinding> {
+        let dot = if let Some(i) = self.try_sym(Sym::SymDot)? {
+            Some((self.r(i), false))
+        } else if let Some(i) = self.try_sym(Sym::SymDotDot)? {
+            Some((self.r(i), true))
+        } else {
+            None
+        };
+        let g = self.group(ru)?;
+        self.group_as_typed_binding(g, dot)
+    }
+
+    /// Does the next token start a `TypedBinding` or `DomainFreeBinding`?
+    fn at_binder_start(&mut self) -> ParseResult<bool> {
+        if self.at_open_double_brace()? {
+            return Ok(true);
+        }
+        let t = self.peek()?;
+        Ok(matches!(t, Token::TokId(..))
+            || Self::is_sym(t, Sym::SymUnderscore)
+            || Self::is_sym(t, Sym::SymOpenParen)
+            || Self::is_sym(t, Sym::SymOpenBrace)
+            || Self::is_sym(t, Sym::SymDot)
+            || Self::is_sym(t, Sym::SymDotDot))
+    }
+
+    /// One item of a binder sequence: `DomainFreeBindingAbsurd`, a
+    /// `TypedBinding`, or the `()`/`{}`/`{{}}` of `LamBinds`.
+    fn binder_item(&mut self, ru: bool) -> ParseResult<BinderItem> {
+        // `'.' BId MaybeAsPattern`, `'..' BId MaybeAsPattern`, and the dotted
+        // bracketed forms.
+        let dot = if let Some(i) = self.try_sym(Sym::SymDot)? {
+            Some((self.r(i), false))
+        } else if let Some(i) = self.try_sym(Sym::SymDotDot)? {
+            Some((self.r(i), true))
+        } else {
+            None
+        };
+
+        // `BId MaybeAsPattern`
+        if self.at_bid()? {
+            let x = self.bid()?;
+            let p = self.maybe_as_pattern(ru)?;
+            let f: Box<dyn FnOnce(NamedArg<Binder>) -> NamedArg<Binder>> = match &dot {
+                None => Box::new(|b| b),
+                Some((r, false)) => {
+                    let r = r.clone();
+                    Box::new(move |b| make_irrelevant(&r, b))
+                }
+                Some((r, true)) => {
+                    let r = r.clone();
+                    Box::new(move |b| make_shape_irrelevant(&r, b))
+                }
+            };
+            return Ok(BinderItem::Free(List1::singleton(mk_domain_free_(f, p, x))));
+        }
+
+        let g = self.group(ru)?;
+        let kind = g.kind;
+        // `'(' ')'`, `'{' '}'`, `"{{" "}}"`: the absurd binding of `LamBinds`.
+        if matches!(g.body, GroupBody::Empty) && dot.is_none() {
+            return Ok(BinderItem::Absurd(match kind {
+                GroupKind::Paren => Hiding::NotHidden,
+                GroupKind::Brace => Hiding::Hidden,
+                GroupKind::DoubleBrace => Hiding::Instance(Overlappable::NoOverlap),
+            }));
+        }
+        if matches!(g.body, GroupBody::Typed(..) | GroupBody::Let(_)) {
+            return Ok(BinderItem::Typed(self.group_as_typed_binding(g, dot)?));
+        }
+        // A domain-free binding group.
+        let GroupBody::Expr(e) = g.body else {
+            return self.fail_unexpected();
+        };
+        let attrs = g.attrs;
+        // `'(' Application ')'`: without attributes and without a dot, a
+        // parenthesised *pattern* binder.
+        if kind == GroupKind::Paren && attrs.is_empty() && dot.is_none() {
+            let p = expr_to_pattern(self, &e)?;
+            return Ok(BinderItem::Free(List1::singleton(mk_domain_free_(
+                |b| b,
+                Some(p),
+                simple_hole(),
+            ))));
+        }
+        let bs = match kind {
+            // `"{{" CommaBIds "}}"`: the absurd case is not allowed.
+            GroupKind::DoubleBrace => Ok(self.comma_bids(e)?),
+            _ => self.comma_bid_and_absurds(e)?,
+        };
+        let bs = match bs {
+            Err(es) => return Ok(BinderItem::Exprs(es)),
+            Ok(bs) => bs,
+        };
+        // The argument info the group's attributes and modality apply to.
+        let mut ai = default_arg_info();
+        ai = match kind {
+            GroupKind::Paren => ai,
+            GroupKind::Brace => hide(ai),
+            GroupKind::DoubleBrace => make_instance(ai),
+        };
+        if let Some((r, shape)) = &dot {
+            ai = if *shape {
+                make_shape_irrelevant(r, ai)
+            } else {
+                make_irrelevant(r, ai)
+            };
+        }
+        let bs = if attrs.is_empty() {
+            match kind {
+                GroupKind::Paren if dot.is_none() => bs,
+                _ => bs.map(|b| set_arg_info(ai.clone(), b)),
+            }
+        } else {
+            apply_attributes(self, &attrs, ai, bs)?
+        };
+        Ok(BinderItem::Free(bs))
+    }
+
+    /// `MaybeAsPattern ::= '@' Expr3 | `.
+    fn maybe_as_pattern(&mut self, ru: bool) -> ParseResult<Option<Pattern>> {
+        if self.try_sym(Sym::SymAs)?.is_none() {
+            return Ok(None);
+        }
+        let (item, _) = self.atom(ru, false, false, false)?;
+        let e = self.item_as_expr(item)?;
+        Ok(Some(expr_to_pattern(self, &e)?))
+    }
+
+    /// `DomainFreeBinding`: rejects the absurd case.
+    fn domain_free_binding(&mut self, ru: bool) -> ParseResult<List1<NamedArg<Binder>>> {
+        match self.binder_item(ru)? {
+            BinderItem::Free(bs) => Ok(bs),
+            BinderItem::Exprs(_) | BinderItem::Absurd(_) => {
+                self.fail("expected sequence of bound identifiers, not absurd pattern")
+            }
+            BinderItem::Typed(_) => self.fail_unexpected(),
+        }
+    }
+
+    /// `DomainFreeBindings ::= | DomainFreeBinding DomainFreeBindings`.
+    fn domain_free_bindings(&mut self, ru: bool) -> ParseResult<Vec<NamedArg<Binder>>> {
+        let mut out = Vec::new();
+        while self.at_binder_start()? {
+            out.extend(self.domain_free_binding(ru)?.into_vec());
+        }
+        Ok(out)
+    }
+
+    /// `TypedUntypedBindings1 ::= (DomainFreeBinding | TypedBinding)+`.
+    fn typed_untyped_bindings1(&mut self) -> ParseResult<List1<LamBinding>> {
+        let bs = self.typed_untyped_bindings()?;
+        match List1::from_vec(bs) {
+            Some(bs) => Ok(bs),
+            None => self.fail_unexpected(),
+        }
+    }
+
+    /// `TypedUntypedBindings ::= (DomainFreeBinding | TypedBinding)*`.
+    ///
+    /// This is the telescope of a `data`, `record` or `module` declaration.
+    fn typed_untyped_bindings(&mut self) -> ParseResult<Vec<LamBinding>> {
+        let mut out: Vec<LamBinding> = Vec::new();
+        while self.at_binder_start()? {
+            match self.binder_item(true)? {
+                BinderItem::Free(bs) => {
+                    out.extend(bs.into_vec().into_iter().map(LamBinding::DomainFree));
+                }
+                BinderItem::Typed(b) => out.push(LamBinding::DomainFull(b)),
+                BinderItem::Absurd(_) | BinderItem::Exprs(_) => {
+                    return self
+                        .fail("expected sequence of bound identifiers, not absurd pattern");
+                }
+            }
+        }
+        Ok(out)
+    }
+}

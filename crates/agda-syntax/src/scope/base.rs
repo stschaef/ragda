@@ -1882,3 +1882,218 @@ impl ScopeInfo {
         self
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Import directives                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// When we get here we cannot have both `using` and `hiding`.
+#[derive(Clone, Debug)]
+pub enum UsingOrHiding {
+    UsingOnly(Vec<CImportedName>),
+    HidingOnly(Vec<CImportedName>),
+}
+
+/// `usingOrHiding`.
+///
+/// Panics where upstream has `__IMPOSSIBLE__`: the parser rejects a directive
+/// with both `using` and `hiding`.
+pub fn using_or_hiding(i: &CImportDirective) -> UsingOrHiding {
+    match (&i.using, i.hiding.as_slice()) {
+        (CUsing::UseEverything, ys) => UsingOrHiding::HidingOnly(ys.to_vec()),
+        (CUsing::Using(xs), []) => UsingOnly_(xs.to_vec()),
+        _ => panic!("import directive with both `using` and `hiding`"),
+    }
+}
+
+#[allow(non_snake_case)]
+fn UsingOnly_(xs: Vec<CImportedName>) -> UsingOrHiding {
+    UsingOrHiding::UsingOnly(xs)
+}
+
+/// Apply an `ImportDirective` to a scope:
+///
+/// 1. rename keys (`C.Name`) according to `renaming`;
+/// 2. for untouched keys, either
+///    a. remove keys according to `hiding`, or
+///    b. filter keys according to `using`.
+///
+/// Both steps could be done in one pass by first preparing key-filtering
+/// functions `C.Name -> Maybe C.Name`; upstream judges the penalty of two
+/// passes acceptable, and so do we.
+pub fn apply_import_directive(dir: &CImportDirective, s: Scope) -> Scope {
+    apply_import_directive_(dir, s).0
+}
+
+/// Version of [`apply_import_directive`] that also returns the sets of name and
+/// module-name clashes introduced by `renaming` against identifiers that are
+/// already imported by `using` or by the absence of `hiding`.
+///
+/// Returns `(merged scope, clashing names, clashing module names)`.
+pub fn apply_import_directive_(
+    dir: &CImportDirective,
+    s: Scope,
+) -> (Scope, BTreeSet<CName>, BTreeSet<CName>) {
+    // Since each run rebuilds the scope at cost O(n log n), it pays to test for
+    // the identity directive.
+    if dir.is_null() {
+        return (s, BTreeSet::new(), BTreeSet::new());
+    }
+
+    // Names kept via using/hiding.
+    let s_use = use_or_hide(using_or_hiding(dir), &dir.renaming, s.clone());
+    // Things kept (under a different name) via renaming.
+    let s_ren = rename_scope(&dir.renaming, s);
+
+    // Which names are considered to be defined by a module?  The ones actually
+    // defined there publicly and the ones imported publicly.
+    let exported_nss = [NameSpaceId::PublicNS, NameSpaceId::ImportedNS];
+
+    // Name clashes introduced by the `renaming` clause.
+    //
+    // NB: `intersection` returns a subset of the first argument.  To get the
+    // error location right — in the `renaming` clause rather than at the
+    // definition site — the names must come from the `renaming` clause
+    // (issue #4154).
+    let u_names: NamesInScope = s_use.names_in_scope(&exported_nss);
+    let r_names: NamesInScope = s_ren.names_in_scope(&exported_nss);
+    let name_clashes: BTreeSet<CName> = r_names
+        .keys()
+        .filter(|k| u_names.contains_key(*k))
+        .cloned()
+        .collect();
+
+    // Module name clashes introduced by the `renaming` clause.
+    let u_modules: ModulesInScope = s_use.names_in_scope(&exported_nss);
+    let r_modules: ModulesInScope = s_ren.names_in_scope(&exported_nss);
+    let module_clashes: BTreeSet<CName> = u_modules
+        .keys()
+        .filter(|k| r_modules.contains_key(*k))
+        .cloned()
+        .collect();
+
+    (
+        merge_scope(s_use, s_ren).recompute_in_scope_sets(),
+        name_clashes,
+        module_clashes,
+    )
+}
+
+/// Restrict a scope by the `using`/`hiding` part of a directive.
+fn use_or_hide(uh: UsingOrHiding, renaming: &CRenamingDirective, s: Scope) -> Scope {
+    match uh {
+        // Filter the scope, keeping only `xs`.  `Set.lookupKey` returns the
+        // name *stored in the set*, i.e. the one written in the directive, so
+        // that the resulting scope is keyed by the directive's names (and
+        // hence carries their ranges) — see the `NameSpace::names` comment.
+        UsingOrHiding::UsingOnly(xs) => filter_names(
+            |set: &BTreeSet<CName>, x: &CName| set.get(x).cloned(),
+            xs,
+            s,
+        ),
+        // Filter out `xs` and the to-be-renamed names.
+        UsingOrHiding::HidingOnly(xs) => {
+            let mut all: Vec<CImportedName> =
+                renaming.iter().map(|r| r.from.clone()).collect();
+            all.extend(xs);
+            filter_names(
+                |set: &BTreeSet<CName>, x: &CName| (!set.contains(x)).then(|| x.clone()),
+                all,
+                s,
+            )
+        }
+    }
+}
+
+/// Filter a scope by `rel xs`.  O(n * log (length xs)).
+fn filter_names(
+    rel: impl Fn(&BTreeSet<CName>, &CName) -> Option<CName>,
+    xs: Vec<CImportedName>,
+    s: Scope,
+) -> Scope {
+    let mut ds = BTreeSet::new();
+    let mut ms = BTreeSet::new();
+    for x in xs {
+        match x {
+            ImportedName::ImportedName(d) => {
+                ds.insert(d);
+            }
+            ImportedName::ImportedModule(m) => {
+                ms.insert(m);
+            }
+        }
+    }
+    s.map_scope_maybe(|x| rel(&ds, x), |x| rel(&ms, x))
+}
+
+/// Apply a renaming to a scope.  O(n * (log n + log (length rho))).
+fn rename_scope(rho: &CRenamingDirective, s: Scope) -> Scope {
+    let mut drho: Vec<(CName, CName)> = Vec::new();
+    let mut mrho: Vec<(CName, CName)> = Vec::new();
+    for r in rho {
+        match (&r.from, &r.to) {
+            (ImportedName::ImportedName(x), ImportedName::ImportedName(y)) => {
+                drho.push((x.clone(), y.clone()))
+            }
+            (ImportedName::ImportedModule(x), ImportedName::ImportedModule(y)) => {
+                mrho.push((x.clone(), y.clone()))
+            }
+            // The parser guarantees that `renFrom` and `renTo` are of the same
+            // kind; upstream has `__IMPOSSIBLE__` here.
+            _ => panic!("renaming between a name and a module"),
+        }
+    }
+
+    // New fixities of the renamed-to identifiers.
+    let fixities: Vec<(CName, Fixity)> = rho
+        .iter()
+        .filter_map(|r| match (&r.to, &r.fixity) {
+            (ImportedName::ImportedName(y), Some(fx)) => Some((y.clone(), fx.clone())),
+            _ => None,
+        })
+        .collect();
+
+    let apply = |assoc: &[(CName, CName)], x: &CName| -> Option<CName> {
+        assoc.iter().find(|(k, _)| k == x).map(|(_, v)| v.clone())
+    };
+
+    s.map_scope_(
+        |names| {
+            let m = update_things_in_scope(|x| apply(&drho, x), names);
+            // Update the fixity of all abstract names targeted by the renamed
+            // concrete name.
+            fixities.iter().fold(m, |m, (y, fx)| {
+                m.alter(
+                    |old| {
+                        old.map(|xs| {
+                            xs.map(|mut a| {
+                                a.set_fixity(fx.clone());
+                                a
+                            })
+                        })
+                    },
+                    y.clone(),
+                )
+            })
+        },
+        |mods| update_things_in_scope(|x| apply(&mrho, x), mods),
+        |s| s,
+    )
+}
+
+/// `updateThingsInScope`: rename the keys, moving the binding site of the
+/// values to the range of the new key.
+fn update_things_in_scope<A: InScope>(
+    f: impl Fn(&CName) -> Option<CName>,
+    m: ThingsInScope<A>,
+) -> ThingsInScope<A> {
+    m.into_iter()
+        .filter_map(|(x, ys)| {
+            f(&x).map(|x2| {
+                let r = x2.range();
+                let ys = ys.map(|y| y.set_binding_site_of(r.clone()));
+                (x2, ys)
+            })
+        })
+        .collect()
+}

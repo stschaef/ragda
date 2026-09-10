@@ -2150,3 +2150,450 @@ impl KillRange for RHS {
         }
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Left-hand sides                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// The left-hand side of a clause in spine view (inside-out).
+///
+/// Projection patterns live in `pats`, as [`Pattern::ProjP`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpineLHS {
+    /// `spLhsInfo`.
+    pub info: LHSInfo,
+    /// `spLhsDefName`: the function being defined.
+    pub def_name: QName,
+    /// `spLhsPats`: elimination by pattern, projection and with-pattern.
+    pub pats: Box<[NamedArg<Pattern>]>,
+}
+
+impl HasRange for SpineLHS {
+    fn range(&self) -> Range {
+        self.info.range()
+    }
+}
+
+impl KillRange for SpineLHS {
+    fn kill_range(self) -> SpineLHS {
+        SpineLHS {
+            info: self.info.kill_range(),
+            def_name: self.def_name.kill_range(),
+            pats: kill_slice(self.pats),
+        }
+    }
+}
+
+/// The left-hand side of a clause in focused (projection-application) view
+/// (outside-in).  Projection patterns are [`LHSCore::LHSProj`].
+#[derive(Clone, Debug)]
+pub struct LHS {
+    /// `lhsInfo`.
+    pub info: LHSInfo,
+    /// `lhsCore`: the copatterns.
+    pub core: LHSCore,
+}
+
+/// Ignores the [`LHSInfo`], exactly as upstream's `Eq LHS` does.
+impl PartialEq for LHS {
+    fn eq(&self, other: &Self) -> bool {
+        self.core == other.core
+    }
+}
+
+impl Eq for LHS {}
+
+impl HasRange for LHS {
+    fn range(&self) -> Range {
+        self.info.range()
+    }
+}
+
+impl KillRange for LHS {
+    fn kill_range(self) -> LHS {
+        LHS {
+            info: self.info.kill_range(),
+            core: self.core.kill_range(),
+        }
+    }
+}
+
+/// The left-hand side in projection-application and with-pattern view,
+/// parameterised over the type `E` of dot patterns.
+///
+/// # Deviation from the Haskell original
+///
+/// `pats` is a `Vec`, not a `Box<[_]>`: `lhsCoreApp` appends to it while the
+/// spine is being rebuilt, so this is one of the two builder types in the
+/// abstract syntax (the other is [`views::AppView`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LHSCore<E = Expr> {
+    /// The head applied to ordinary patterns.
+    LHSHead {
+        /// `lhsDefName`: the head `f`.
+        def_name: QName,
+        /// `lhsPats`: applied to patterns `ps`.
+        pats: Vec<NamedArg<Pattern<E>>>,
+    },
+    /// Projection.
+    LHSProj {
+        /// `lhsDestructor`: the record projection identifier.
+        destructor: AmbiguousQName,
+        /// `lhsFocus`: the main argument of the projection.
+        focus: Box<NamedArg<LHSCore<E>>>,
+        /// `lhsPats`: further applied to patterns.
+        pats: Vec<NamedArg<Pattern<E>>>,
+    },
+    /// With patterns.
+    LHSWith {
+        /// `lhsHead`, e.g. an `LHSHead`.
+        head: Box<LHSCore<E>>,
+        /// `lhsWithPatterns`: applied to `| p1 | ... | pn`.  These patterns
+        /// are *not* wrapped in [`Pattern::WithP`].
+        with_patterns: List1<Arg<Pattern<E>>>,
+        /// `lhsPats`: further applied to patterns.
+        pats: Vec<NamedArg<Pattern<E>>>,
+    },
+}
+
+impl<E> LHSCore<E> {
+    /// `lhsPats`, the record field shared by all three constructors.
+    pub fn pats(&self) -> &[NamedArg<Pattern<E>>] {
+        match self {
+            LHSCore::LHSHead { pats, .. }
+            | LHSCore::LHSProj { pats, .. }
+            | LHSCore::LHSWith { pats, .. } => pats,
+        }
+    }
+
+    /// `lhsPats` as a mutable reference; the setter half of the record field.
+    pub fn pats_mut(&mut self) -> &mut Vec<NamedArg<Pattern<E>>> {
+        match self {
+            LHSCore::LHSHead { pats, .. }
+            | LHSCore::LHSProj { pats, .. }
+            | LHSCore::LHSWith { pats, .. } => pats,
+        }
+    }
+}
+
+impl<E: HasRange> HasRange for LHSCore<E> {
+    fn range(&self) -> Range {
+        match self {
+            LHSCore::LHSHead { def_name, pats } => fuse_range(def_name, &pats[..]),
+            LHSCore::LHSProj {
+                destructor,
+                focus,
+                pats,
+            } => fuse_ranges([destructor.range(), focus.range(), pats[..].range()]),
+            LHSCore::LHSWith {
+                head,
+                with_patterns,
+                pats,
+            } => fuse_ranges([
+                head.range(),
+                with_patterns.as_slice().range(),
+                pats[..].range(),
+            ]),
+        }
+    }
+}
+
+impl<E: KillRange> KillRange for LHSCore<E> {
+    fn kill_range(self) -> LHSCore<E> {
+        match self {
+            LHSCore::LHSHead { def_name, pats } => LHSCore::LHSHead {
+                def_name: def_name.kill_range(),
+                pats: pats.kill_range(),
+            },
+            LHSCore::LHSProj {
+                destructor,
+                focus,
+                pats,
+            } => LHSCore::LHSProj {
+                destructor: destructor.kill_range(),
+                focus: Box::new((*focus).kill_range()),
+                pats: pats.kill_range(),
+            },
+            LHSCore::LHSWith {
+                head,
+                with_patterns,
+                pats,
+            } => LHSCore::LHSWith {
+                head: Box::new((*head).kill_range()),
+                with_patterns: kill_list1(with_patterns),
+                pats: pats.kill_range(),
+            },
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Patterns                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// Boxed payloads of the [`Pattern`] variants.
+///
+/// These types have no upstream counterpart; see the module documentation.
+pub mod pat {
+    use super::*;
+
+    /// Payload of [`Pattern::ConP`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ConP<E> {
+        pub info: ConPatInfo,
+        pub name: AmbiguousQName,
+        pub args: NAPs<E>,
+    }
+
+    /// Payload of [`Pattern::ProjP`]: the destructor pattern `d`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ProjP {
+        pub info: PatInfo,
+        pub origin: ProjOrigin,
+        pub name: AmbiguousQName,
+    }
+
+    /// Payload of [`Pattern::DefP`]: a defined pattern `f ps`.
+    ///
+    /// It is also abused to render destructor patterns as concrete syntax,
+    /// hence the [`AmbiguousQName`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DefP<E> {
+        pub info: PatInfo,
+        pub name: AmbiguousQName,
+        pub args: NAPs<E>,
+    }
+
+    /// Payload of [`Pattern::AsP`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct AsP<E> {
+        pub info: PatInfo,
+        pub name: BindName,
+        pub pattern: Pattern<E>,
+    }
+
+    /// Payload of [`Pattern::DotP`]: the dot pattern `.e`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DotP<E> {
+        pub info: PatInfo,
+        pub expr: E,
+    }
+
+    /// Payload of [`Pattern::LitP`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LitP {
+        pub info: PatInfo,
+        pub literal: Literal,
+    }
+
+    /// Payload of [`Pattern::PatternSynP`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PatternSynP<E> {
+        pub info: PatInfo,
+        pub name: AmbiguousQName,
+        pub args: NAPs<E>,
+    }
+
+    /// Payload of [`Pattern::RecP`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RecP<E> {
+        /// Range of the `record` keyword.
+        pub kw: KwRange,
+        pub info: ConPatInfo,
+        pub fields: Box<[FieldAssignment<Pattern<E>>]>,
+    }
+
+    /// Payload of [`Pattern::EqualP`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EqualP<E> {
+        pub info: PatInfo,
+        pub equations: List1<(E, E)>,
+    }
+
+    /// Payload of [`Pattern::WithP`]: `| p`, a with-pattern.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct WithP<E> {
+        pub info: PatInfo,
+        pub pattern: Pattern<E>,
+    }
+}
+
+/// `type NAPs e = [NamedArg (Pattern' e)]`.
+pub type NAPs<E> = Box<[NamedArg<Pattern<E>>]>;
+/// `type NAPs1 e = List1 (NamedArg (Pattern' e))`.
+pub type NAPs1<E> = List1<NamedArg<Pattern<E>>>;
+/// `type Patterns = [NamedArg Pattern]`.
+pub type Patterns = Box<[NamedArg<Pattern>]>;
+
+/// A pattern, parameterised over the type `E` of dot patterns.
+///
+/// `size_of::<Pattern<E>>() == 16` for every `E`; see the module documentation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pattern<E = Expr> {
+    VarP(Box<BindName>),
+    ConP(Box<pat::ConP<E>>),
+    /// Destructor pattern `d`.
+    ProjP(Box<pat::ProjP>),
+    /// Defined pattern: a function definition `f ps`.
+    DefP(Box<pat::DefP<E>>),
+    /// Underscore pattern written by the user, or generated during type
+    /// checking for an implicit argument.
+    WildP(Box<PatInfo>),
+    AsP(Box<pat::AsP<E>>),
+    /// Dot pattern `.e`.
+    DotP(Box<pat::DotP<E>>),
+    AbsurdP(Box<PatInfo>),
+    LitP(Box<pat::LitP>),
+    PatternSynP(Box<pat::PatternSynP<E>>),
+    RecP(Box<pat::RecP<E>>),
+    EqualP(Box<pat::EqualP<E>>),
+    /// `| p`, a with-pattern.
+    WithP(Box<pat::WithP<E>>),
+}
+
+impl<E> HasRange for Pattern<E> {
+    fn range(&self) -> Range {
+        match self {
+            Pattern::VarP(x) => x.range(),
+            Pattern::ConP(p) => p.info.range(),
+            Pattern::ProjP(p) => p.info.range(),
+            Pattern::DefP(p) => p.info.range(),
+            Pattern::WildP(i) => i.range(),
+            Pattern::AsP(p) => p.info.range(),
+            Pattern::DotP(p) => p.info.range(),
+            Pattern::AbsurdP(i) => i.range(),
+            Pattern::LitP(p) => p.info.range(),
+            Pattern::PatternSynP(p) => p.info.range(),
+            Pattern::RecP(p) => p.info.range(),
+            Pattern::EqualP(p) => p.info.range(),
+            Pattern::WithP(p) => p.info.range(),
+        }
+    }
+}
+
+/// `setRange` on a pattern applies the range to the *outermost* constructor
+/// only.
+impl<E> SetRange for Pattern<E> {
+    fn set_range(self, r: Range) -> Pattern<E> {
+        match self {
+            Pattern::VarP(x) => Pattern::VarP(Box::new(x.set_range(r))),
+            Pattern::ConP(mut p) => {
+                p.info = p.info.set_range(r);
+                Pattern::ConP(p)
+            }
+            Pattern::ProjP(mut p) => {
+                p.info = PatInfo::new(r);
+                Pattern::ProjP(p)
+            }
+            Pattern::DefP(mut p) => {
+                p.info = PatInfo::new(r);
+                Pattern::DefP(p)
+            }
+            Pattern::WildP(_) => Pattern::WildP(Box::new(PatInfo::new(r))),
+            Pattern::AsP(mut p) => {
+                p.name = p.name.set_range(r.clone());
+                p.info = PatInfo::new(r);
+                Pattern::AsP(p)
+            }
+            Pattern::DotP(mut p) => {
+                p.info = PatInfo::new(r);
+                Pattern::DotP(p)
+            }
+            Pattern::AbsurdP(_) => Pattern::AbsurdP(Box::new(PatInfo::new(r))),
+            Pattern::LitP(mut p) => {
+                p.info = PatInfo::new(r);
+                Pattern::LitP(p)
+            }
+            Pattern::PatternSynP(mut p) => {
+                p.info = PatInfo::new(r);
+                Pattern::PatternSynP(p)
+            }
+            // Upstream drops the `record` keyword range here.
+            Pattern::RecP(mut p) => {
+                p.kw = KwRange::default();
+                p.info = p.info.set_range(r);
+                Pattern::RecP(p)
+            }
+            Pattern::EqualP(mut p) => {
+                p.info = PatInfo::new(r);
+                Pattern::EqualP(p)
+            }
+            Pattern::WithP(mut p) => {
+                p.info = p.info.set_range(r);
+                Pattern::WithP(p)
+            }
+        }
+    }
+}
+
+impl<E: KillRange> KillRange for Pattern<E> {
+    fn kill_range(self) -> Pattern<E> {
+        match self {
+            Pattern::VarP(x) => Pattern::VarP(Box::new(x.kill_range())),
+            Pattern::ConP(p) => Pattern::ConP(Box::new(pat::ConP {
+                info: p.info.kill_range(),
+                name: p.name.kill_range(),
+                args: kill_slice(p.args),
+            })),
+            Pattern::ProjP(p) => Pattern::ProjP(Box::new(pat::ProjP {
+                info: p.info.kill_range(),
+                origin: p.origin,
+                name: p.name.kill_range(),
+            })),
+            Pattern::DefP(p) => Pattern::DefP(Box::new(pat::DefP {
+                info: p.info.kill_range(),
+                name: p.name.kill_range(),
+                args: kill_slice(p.args),
+            })),
+            Pattern::WildP(i) => Pattern::WildP(Box::new(i.kill_range())),
+            Pattern::AsP(p) => Pattern::AsP(Box::new(pat::AsP {
+                info: p.info.kill_range(),
+                name: p.name.kill_range(),
+                pattern: p.pattern.kill_range(),
+            })),
+            Pattern::DotP(p) => Pattern::DotP(Box::new(pat::DotP {
+                info: p.info.kill_range(),
+                expr: p.expr.kill_range(),
+            })),
+            Pattern::AbsurdP(i) => Pattern::AbsurdP(Box::new(i.kill_range())),
+            Pattern::LitP(p) => Pattern::LitP(Box::new(pat::LitP {
+                info: p.info.kill_range(),
+                literal: p.literal.kill_range(),
+            })),
+            Pattern::PatternSynP(p) => Pattern::PatternSynP(Box::new(pat::PatternSynP {
+                info: p.info.kill_range(),
+                name: p.name.kill_range(),
+                args: kill_slice(p.args),
+            })),
+            Pattern::RecP(p) => Pattern::RecP(Box::new(pat::RecP {
+                kw: p.kw.kill_range(),
+                info: p.info.kill_range(),
+                fields: kill_slice(p.fields),
+            })),
+            Pattern::EqualP(p) => Pattern::EqualP(Box::new(pat::EqualP {
+                info: p.info.kill_range(),
+                equations: p
+                    .equations
+                    .map(|(a, b)| (a.kill_range(), b.kill_range())),
+            })),
+            Pattern::WithP(p) => Pattern::WithP(Box::new(pat::WithP {
+                info: p.info.kill_range(),
+                pattern: p.pattern.kill_range(),
+            })),
+        }
+    }
+}
+
+impl<E> crate::abstract_syntax::name::IsProjP for Pattern<E> {
+    /// Agda issue #3130: things like `.(p)` are deliberately *not* read as
+    /// projection patterns any more.
+    fn is_proj_p(&self) -> Option<(ProjOrigin, AmbiguousQName)> {
+        match self {
+            Pattern::ProjP(p) => Some((p.origin, p.name.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// `type HoleContent = C.HoleContent' () BindName Pattern Expr`.
+pub type HoleContent = c::HoleContent<(), BindName, Pattern, Expr>;

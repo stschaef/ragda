@@ -7,4 +7,5 @@ pub mod lexer;
 pub mod literate;
 pub mod look_ahead;
 pub mod monad;
+pub mod string_literals;
 pub mod tokens;

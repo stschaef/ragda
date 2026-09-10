@@ -60,7 +60,6 @@ use crate::parser::comments::keep_comments;
 use crate::parser::layout::Offside;
 use crate::parser::lex_actions::{integer, is_print};
 use crate::parser::monad::{LexState, ParseError, ParseFlags, ParseState};
-use crate::parser::string_literals;
 use crate::parser::tokens::{Keyword, Symbol, Token};
 use crate::literal::Literal;
 use crate::position::SrcFile;
@@ -811,14 +810,8 @@ impl<'a> ParseState<'a> {
                 self.keyword_token(k, len)
             }
             Act::Sym(sym) => self.symbol_token(sym, len),
-            Act::LitChar => {
-                let after = self.advanced(self.lex_input(), 1);
-                string_literals::lit_char(self, after)?
-            }
-            Act::LitString => {
-                let after = self.advanced(self.lex_input(), 1);
-                string_literals::lit_string(self, after)?
-            }
+            Act::LitChar => self.string_token('\'')?,
+            Act::LitString => self.string_token('"')?,
             Act::Int => self.literal_token(len, |t| Literal::LitNat(integer(t))),
             Act::Float => self.literal_token(len, |t| {
                 Literal::LitFloat(t.parse::<f64>().unwrap_or(f64::NAN))
@@ -922,8 +915,7 @@ impl<'a> ParseState<'a> {
         // <0,code,pragma_> \" { litString }.  Only in pragma_: in fpragma_ the
         // quote is an ordinary `TokString` character.
         if !fpragma && c == '"' {
-            let after = self.advanced(self.lex_input(), 1);
-            return Ok(Step::Emit(string_literals::lit_string(self, after)?));
+            return Ok(Step::Emit(self.string_token('"')?));
         }
 
         // Every remaining rule competes with the maximal `TokString` run, and

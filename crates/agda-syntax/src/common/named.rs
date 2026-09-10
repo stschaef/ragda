@@ -317,6 +317,23 @@ pub fn update_named_arg<A, B>(f: impl FnOnce(A) -> B, a: NamedArg<A>) -> NamedAr
     a.map(|n| n.map(f))
 }
 
+/// The effectful version of [`update_named_arg`].
+///
+/// # Deviation from the Haskell original
+///
+/// `updateNamedArgA` is generic in the applicative; Rust has no such
+/// abstraction, and every use site in Agda is in an error monad, so this is
+/// specialised to [`Result`].
+pub fn update_named_arg_a<A, B, E>(
+    f: impl FnOnce(A) -> Result<B, E>,
+    a: NamedArg<A>,
+) -> Result<NamedArg<B>, E> {
+    let info = a.info;
+    let name = a.thing.name;
+    let thing = f(a.thing.thing)?;
+    Ok(Arg::new(info, Named { name, thing }))
+}
+
 /// `setNamedArg a b = updateNamedArg (const b) a`.
 pub fn set_named_arg<A, B>(a: NamedArg<A>, b: B) -> NamedArg<B> {
     update_named_arg(|_| b, a)

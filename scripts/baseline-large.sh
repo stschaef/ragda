@@ -23,7 +23,9 @@
 #   cold    --ignore-interfaces: recheck the whole cone in one process  (CI)
 #   warm    all interfaces present: deserialise the cone, check nothing (IDE)
 #   split   attribute memory: interfaces-only vs one-module-check vs full cold
-#   knee    deliberately heavy cases, incl. an attempt to exhaust the heap cap
+#   iface   how big the .agdai cache is on disk, next to the heap it inflates to
+#   knee    synthetic size-controlled blow-ups plus a real hard development;
+#           deliberately pushes at the heap cap to find the failure mode
 #
 # Safety: cases run strictly sequentially (parallel runs make RSS meaningless),
 # each under a wall-clock timeout and a GHC heap cap (+RTS -M) so that an
@@ -82,7 +84,7 @@ while [ $# -gt 0 ]; do
     *)            PHASES+=("$1"); shift ;;
   esac
 done
-[ ${#PHASES[@]} -eq 0 ] && PHASES=(ladder cold warm split knee)
+[ ${#PHASES[@]} -eq 0 ] && PHASES=(ladder cold warm split iface knee)
 
 mkdir -p "$DATA/rts"
 export AGDA_BIN DATA WORK TIMEOUT HEAPCAP REPS REP_CUTOFF BUDGET FORCE LIST
@@ -315,15 +317,103 @@ phase_split () {
 
 phase_knee () {
   export TSV=$DATA/knee.tsv T0=$START_EPOCH
-  echo "== knee: heavy cases (cubical-categorical-logic)"
+  local gen=$WORK/knee
+  mkdir -p "$gen"
+
+  # ---- (a) normal-form size, controlled -----------------------------------
+  # A unary natural of exactly 2^k constructors, forced to normal form by a
+  # structurally recursive copy.  No libraries, no interfaces, no elaborate
+  # elaboration: peak memory here is *the cost of holding a term of known
+  # size*.  Dividing peak live bytes by 2^k gives Agda's bytes-per-constructor,
+  # which is the number the Rust term representation is designed against.
+  echo "== knee (a): normal form of 2^k unary constructors"
+  for k in 16 17 18 19 20 21 22 23; do
+    local f=$gen/Exp$k.agda
+    { echo "module Exp$k where"
+      echo 'data N : Set where'
+      echo '  zero : N'
+      echo '  suc  : N -> N'
+      echo 'double : N -> N'
+      echo 'double zero    = zero'
+      echo 'double (suc n) = suc (suc (double n))'
+      echo 'copy : N -> N'
+      echo 'copy zero    = zero'
+      echo 'copy (suc n) = suc (copy n)'
+      echo 'data _==_ {A : Set} (x : A) : A -> Set where'
+      echo '  refl : x == x'
+      echo 'n0 : N'
+      echo 'n0 = suc zero'
+      for i in $(seq 1 "$k"); do
+        echo "n$i : N"; echo "n$i = double n$(( i - 1 ))"
+      done
+      echo "test : copy n$k == n$k"
+      echo 'test = refl'
+    } > "$f"
+    run_case "nf:2^$k" "$gen" "Exp$k.agda" --no-libraries --no-write-interfaces
+  done
+
+  # ---- (b) late meta-variable instantiation --------------------------------
+  # benchmark/misc/LateMetaVariableInstantiation.agda, parameterised.  This is
+  # the shape PORTING.md warns about: an unevaluated substitution that retains
+  # its whole context.
+  echo "== knee (b): late meta-variable instantiation, depth n"
+  for n in 1000 2000 4000 8000 16000; do
+    local f=$gen/Late$n.agda
+    { echo "module Late$n where"
+      echo 'data N : Set where'
+      echo '  zero : N'
+      echo '  suc  : (n : N) -> N'
+      echo '{-# BUILTIN NATURAL N #-}'
+      echo 'postulate yippie : (A : Set) -> A'
+      echo 'slow : (A : Set) -> N -> A'
+      echo 'slow A zero    = yippie A'
+      echo 'slow A (suc n) = slow _ n'
+      echo 'data _==_ {A : Set} (x : A) : A -> Set where'
+      echo '  refl : x == x'
+      echo "foo : slow N $n == yippie N"
+      echo 'foo = refl'
+    } > "$f"
+    run_case "latemeta:$n" "$gen" "Late$n.agda" --no-libraries --no-write-interfaces
+  done
+
+  # ---- (c) a real hard development ----------------------------------------
+  echo "== knee (c): cubical-categorical-logic"
   for spec in "${KNEE_MODULES[@]}"; do
     local lib=${spec%%:*} m=${spec#*:}
     [ -d "$WORK/$lib" ] || continue
-    local f=$WORK/$lib/$(modpath "$m").agda
-    [ -f "$f" ] || { echo "  (no $f)"; continue; }
-    run_case "knee-warm:$m" "$WORK/$lib" "$(modpath "$m").agda"
-    run_case "knee-cold:$m" "$WORK/$lib" "$(modpath "$m").agda" --ignore-interfaces
+    local rel; rel=$(modpath "$m").agda
+    [ -f "$WORK/$lib/$rel" ] || { echo "  (no $WORK/$lib/$rel)"; continue; }
+    "$AGDA_BIN" -v0 "$WORK/$lib/$rel" >/dev/null 2>&1     # warm-up, untimed
+    run_case "knee-warm:$m" "$WORK/$lib" "$rel"
+    run_case "knee-cold:$m" "$WORK/$lib" "$rel" --ignore-interfaces
   done
+}
+
+phase_iface () {
+  # No agda run: how big are the interfaces on disk, next to the heap they
+  # inflate to?  Answers "is the interface format or the in-memory
+  # representation the thing that is too big?"
+  local out=$DATA/interface-size.tsv
+  echo "== interface sizes on disk"
+  python3 - "$WORK/cubical" "$out" <<'PY'
+import os,sys
+root,out=sys.argv[1],sys.argv[2]
+n=tot=0
+big=[]
+for dp,_,fn in os.walk(os.path.join(root,'_build')):
+    for f in fn:
+        if f.endswith('.agdai'):
+            p=os.path.join(dp,f); sz=os.path.getsize(p)
+            n+=1; tot+=sz; big.append((sz,os.path.relpath(p,root)))
+big.sort(reverse=True)
+with open(out,'w') as fh:
+    fh.write('metric\tvalue\n')
+    fh.write(f'agdai_files\t{n}\n')
+    fh.write(f'agdai_total_bytes\t{tot}\n')
+    for sz,p in big[:20]: fh.write(f'largest\t{sz}\t{p}\n')
+print(f'  {n} interface files, {tot/1e6:.0f} MB total')
+for sz,p in big[:5]: print(f'   {sz/1e6:8.1f} MB  {p}')
+PY
 }
 
 setup_work
@@ -334,6 +424,7 @@ for p in "${PHASES[@]}"; do
     warm)   phase_warm ;;
     split)  phase_split ;;
     knee)   phase_knee ;;
+    iface)  phase_iface ;;
     *) echo "unknown phase $p" >&2; exit 2 ;;
   esac
 done

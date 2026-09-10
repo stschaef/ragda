@@ -3,7 +3,9 @@
 use super::cohesion::{Cohesion, LensCohesion};
 use super::free_variables::{unknown_free_variables, FreeVariables, LensFreeVariables};
 use super::hiding::{pretty_hiding, Hiding, LensHiding, WithHiding};
-use super::lock::{default_annotation, Annotation, LensAnnotation, LensLock, Lock};
+use super::lock::{
+    default_annotation, Annotation, LensAnnotation, LensLock, LensRewriteAnn, Lock, RewriteAnn,
+};
 use super::modality::*;
 use super::origin::{LensOrigin, Origin};
 use super::polarity::{LensModalPolarity, PolarityModality};
@@ -140,7 +142,7 @@ impl LensFreeVariables for ArgInfo {
 
 impl LensAnnotation for ArgInfo {
     fn get_annotation(&self) -> Annotation {
-        self.annotation
+        self.annotation.clone()
     }
     fn set_annotation(&mut self, a: Annotation) {
         self.annotation = a;
@@ -153,6 +155,15 @@ impl LensLock for ArgInfo {
     }
     fn map_lock(&mut self, f: impl FnOnce(Lock) -> Lock) {
         self.annotation.lock = f(self.annotation.lock);
+    }
+}
+
+impl LensRewriteAnn for ArgInfo {
+    fn get_rewrite_ann(&self) -> RewriteAnn {
+        self.annotation.rewrite.clone()
+    }
+    fn map_rewrite_ann(&mut self, f: impl FnOnce(RewriteAnn) -> RewriteAnn) {
+        self.annotation.rewrite = f(self.annotation.rewrite.clone());
     }
 }
 
@@ -429,6 +440,15 @@ impl<E> LensLock for Arg<E> {
     }
 }
 
+impl<E> LensRewriteAnn for Arg<E> {
+    fn get_rewrite_ann(&self) -> RewriteAnn {
+        self.info.get_rewrite_ann()
+    }
+    fn map_rewrite_ann(&mut self, f: impl FnOnce(RewriteAnn) -> RewriteAnn) {
+        self.info.map_rewrite_ann(f);
+    }
+}
+
 // Since we have `LensModality`, we get relevance and friends by default.
 
 impl<E> LensRelevance for Arg<E> {
@@ -540,6 +560,16 @@ mod tests {
         assert!(has_quantity0(&a.info));
         assert!(has_quantity0(&a.info.modality));
         assert_eq!(*a.un_arg(), 7);
+    }
+
+    #[test]
+    fn the_rewrite_annotation_reaches_through_the_arg_info() {
+        let mut a = default_arg(1u8);
+        assert!(!super::super::lock::is_rewrite(&a));
+        a.set_rewrite_ann(RewriteAnn::IsRewrite(Range::None));
+        assert!(super::super::lock::is_rewrite(&a));
+        assert!(super::super::lock::is_rewrite(&a.info));
+        assert!(!a.info.null());
     }
 
     #[test]

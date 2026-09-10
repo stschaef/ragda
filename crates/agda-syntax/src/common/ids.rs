@@ -103,7 +103,7 @@ pub struct Constr<A>(pub A);
 /// A "problem" consists of a set of constraints; the same constraint can be
 /// part of multiple problems.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct ProblemId(pub Nat);
+pub struct ProblemId(pub u64);
 
 impl ProblemId {
     /// `succ`.

@@ -23,16 +23,20 @@
 //!   [`at_eof`] and `ParseState::in_state` are kept because they document the
 //!   guards in `Lexer.x`.
 //!
-//! * `number`/`integer` produce an `i128` rather than a Haskell `Integer`.
-//!   Agda's `LitNat` is unbounded upstream; here a literal that does not fit in
-//!   128 bits saturates.  That is a real (if remote) difference in behaviour and
-//!   should be revisited when a bignum type lands.
+//! * `stringToken`, upstream a `LexAction` that drives
+//!   `Agda.Syntax.Parser.StringLiterals` through the `LookAhead` monad, becomes
+//!   [`ParseState::string_token`], which hands the rest of the buffer to
+//!   [`crate::parser::string_literals`] and is told how many bytes were
+//!   consumed.  The escape-decoding algorithm is unchanged; only the plumbing
+//!   is.
 //!
 //! * `isSub`/`readSubscript` are not ported: they are dead code upstream (the
 //!   subscript digits U+2080–U+2089 are simply ordinary identifier characters,
 //!   see [`crate::parser::lexer::is_id_char`]).
 
 use crate::literal::{Literal, RLiteral};
+use crate::parser::string_literals::{self, LitLexError};
+use num_bigint::BigInt;
 use crate::parser::lexer::Step;
 use crate::parser::monad::{ParseError, ParseState};
 use crate::parser::tokens::{
@@ -77,25 +81,27 @@ pub fn post_token(t: Token) -> Token {
 ///
 /// The lexer has already checked that the digits are in range, so e.g. `E`
 /// cannot appear in a binary numeral.
-pub fn number(s: &str) -> i128 {
+/// Like Haskell's `Integer`, the result is arbitrary-precision: Agda literals
+/// are not bounded by any machine word.
+pub fn number(s: &str) -> BigInt {
     let (radix, digits) = match s.as_bytes() {
-        [b'0', b'x', rest @ ..] => (16i128, rest),
+        [b'0', b'x', rest @ ..] => (16u32, rest),
         [b'0', b'b', rest @ ..] => (2, rest),
         rest => (10, rest),
     };
-    let mut n: i128 = 0;
+    let mut n = BigInt::from(0u32);
     for &c in digits {
         if c == b'_' {
             continue;
         }
-        let d = (c as char).to_digit(radix as u32).unwrap_or(0) as i128;
-        n = n.saturating_mul(radix).saturating_add(d);
+        let d = (c as char).to_digit(radix).unwrap_or(0);
+        n = n * radix + d;
     }
     n
 }
 
 /// `integer`: a [`number`] with an optional leading minus sign.
-pub fn integer(s: &str) -> i128 {
+pub fn integer(s: &str) -> BigInt {
     match s.strip_prefix('-') {
         Some(rest) => -number(rest),
         None => number(s),
@@ -172,10 +178,49 @@ impl<'a> ParseState<'a> {
     pub fn literal_token(&mut self, len: usize, f: impl FnOnce(&str) -> Literal) -> Token {
         let s = self.take_token(len);
         let i = self.parse_interval();
-        Token::TokLiteral(RLiteral {
-            range: i.range(),
-            thing: f(s),
-        })
+        Token::TokLiteral(RLiteral::new(i.range(), f(s)))
+    }
+
+    /// `stringToken`: the shared action behind `litString` and `litChar`.
+    ///
+    /// Assumes the opening delimiter is the next character.  Sets the last
+    /// position to the delimiter — `setLastPos (backupPos $ lexPos inp')`, so
+    /// that a lexical error inside the literal points at the literal — hands the
+    /// rest of the buffer to [`crate::parser::string_literals`], and resumes
+    /// after the bytes it consumed.
+    ///
+    /// As upstream, `setPrevToken` is deliberately *not* called here.
+    pub fn string_token(&mut self, delimiter: char) -> Result<Token, ParseError> {
+        let inp = self.lex_input();
+        let after = self.advanced(inp, delimiter.len_utf8());
+        self.set_last_pos(after.pos.backup());
+        self.set_lex_input(after);
+        let body = self.rest_from(after);
+        let lexed = if delimiter == '\'' {
+            string_literals::lit_char(body, after.pos, self.src_file)
+        } else {
+            string_literals::lit_string(body, after.pos, self.src_file)
+        };
+        match lexed {
+            Ok((lit, consumed)) => {
+                let end = self.advanced(after, consumed);
+                self.set_lex_input(end);
+                Ok(Token::TokLiteral(lit))
+            }
+            Err(e) => Err(self.lit_error(e)),
+        }
+    }
+
+    /// `litError`: turn a string-literal failure into a parse error.
+    ///
+    /// [`LitLexError`]'s `Display` already carries the
+    /// "Lexical error in string or character literal: " prefix that upstream's
+    /// `litError` prepends (and, like upstream, omits it for the
+    /// "must contain a single character" message).
+    fn lit_error(&mut self, e: LitLexError) -> ParseError {
+        let msg = e.to_string();
+        let p = e.range.end().or_else(|| e.range.start());
+        self.parse_error_maybe_at(p, msg)
     }
 
     /// `returnEOF`: called at the end of the file.
@@ -323,15 +368,21 @@ mod tests {
 
     #[test]
     fn numbers_in_every_radix() {
-        assert_eq!(number("0"), 0);
-        assert_eq!(number("123"), 123);
-        assert_eq!(number("1_000_000"), 1_000_000);
-        assert_eq!(number("0x1F"), 31);
-        assert_eq!(number("0xff"), 255);
-        assert_eq!(number("0b1011"), 11);
-        assert_eq!(number("0b1_0"), 2);
-        assert_eq!(integer("-42"), -42);
-        assert_eq!(integer("-0x10"), -16);
+        let n = |i: i64| BigInt::from(i);
+        assert_eq!(number("0"), n(0));
+        assert_eq!(number("123"), n(123));
+        assert_eq!(number("1_000_000"), n(1_000_000));
+        assert_eq!(number("0x1F"), n(31));
+        assert_eq!(number("0xff"), n(255));
+        assert_eq!(number("0b1011"), n(11));
+        assert_eq!(number("0b1_0"), n(2));
+        assert_eq!(integer("-42"), n(-42));
+        assert_eq!(integer("-0x10"), n(-16));
+        // Arbitrary precision, exactly as Haskell's `Integer`.
+        assert_eq!(
+            number("340282366920938463463374607431768211457").to_string(),
+            "340282366920938463463374607431768211457"
+        );
     }
 
     #[test]

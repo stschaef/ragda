@@ -79,6 +79,8 @@ RUN OPTIONS:
   --fdebug                 Also run cases needing an -fdebug build
   --exec                   Also run cases that shell out (GHC/node)
   --assume-capable         Skip the capability handshake (dangerous: see above)
+  --fast-unsupported       Do not execute cases the binary cannot support; they
+                           are reported `unsupported` without time/RSS numbers
   --package-name S         Value for cleanOutput rule 13 (the cabal unit id)
   --filter SUBSTR          Only cases whose name contains SUBSTR
   --limit N                Only the first N selected cases
@@ -440,6 +442,7 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
         "fdebug",
         "exec",
         "assume-capable",
+        "fast-unsupported",
         "quiet",
     ];
     let a = Args::parse(argv, VALUES)?;
@@ -489,6 +492,7 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
     };
     let sample_ms = a.num::<u64>("sample-interval-ms")?.unwrap_or(25);
     let honour_rts_caps = !a.has("no-rts-caps");
+    let fast_unsupported = a.has("fast-unsupported");
 
     // Discover.
     let mut cases: Vec<Case> = Vec::new();
@@ -576,6 +580,7 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
                 timeout,
                 max_rss,
                 honour_rts_caps,
+                fast_unsupported,
                 &clean_cfg,
                 &interaction_pwd,
                 &scratch,
@@ -673,6 +678,7 @@ fn run_one(
     timeout: Duration,
     max_rss: Option<u64>,
     honour_rts_caps: bool,
+    fast_unsupported: bool,
     clean_cfg: &CleanConfig,
     interaction_pwd: &str,
     scratch: &Path,
@@ -702,13 +708,20 @@ fn run_one(
         result.reason = Some(format!("upstream-disabled ({}: {pattern})", set.as_str()));
         return result;
     }
-    if !caps.supports(case.suite) {
-        result.outcome = Outcome::Unsupported;
-        result.reason = Some(if caps.advertised {
+    // A binary that has not claimed this suite cannot be credited with a pass,
+    // whatever it prints (see the honesty rules at the top of this file). We
+    // still execute the case, so that the run carries real time and peak-RSS
+    // numbers for it; `--fast-unsupported` turns that off.
+    let unsupported_by_handshake = (!caps.supports(case.suite)).then(|| {
+        if caps.advertised {
             format!("binary does not advertise suite {}", case.suite.name())
         } else {
             caps.note.clone()
-        });
+        }
+    });
+    if unsupported_by_handshake.is_some() && fast_unsupported {
+        result.outcome = Outcome::Unsupported;
+        result.reason = unsupported_by_handshake;
         return result;
     }
 
@@ -747,6 +760,15 @@ fn run_one(
     if let Some(err) = &run.spawn_error {
         result.outcome = Outcome::Error;
         result.reason = Some(err.clone());
+        return result;
+    }
+    if let Some(reason) = unsupported_by_handshake {
+        result.outcome = Outcome::Unsupported;
+        result.reason = Some(match run.killed {
+            Some(Kill::Timeout) => format!("{reason} (also: timed out)"),
+            Some(Kill::Rss) => format!("{reason} (also: over the RSS ceiling)"),
+            None => reason,
+        });
         return result;
     }
     match run.killed {

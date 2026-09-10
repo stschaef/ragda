@@ -152,8 +152,66 @@ pub enum DataOrRecord<P> {
 /// upstream meaning.
 pub type DataOrRecord_ = DataOrRecord<()>;
 
+/// `DataOrRecordEta`: the distinction together with a forced-eta flag.
+pub type DataOrRecordEta = DataOrRecord<ForceRecordEta>;
+
 /// The `IsRecord_` pattern synonym.
 pub const IS_RECORD_: DataOrRecord_ = DataOrRecord::IsRecord(());
+
+impl<A> DataOrRecord<A> {
+    /// `fmap`.
+    pub fn map<B>(self, f: impl FnOnce(A) -> B) -> DataOrRecord<B> {
+        match self {
+            DataOrRecord::IsData => DataOrRecord::IsData,
+            DataOrRecord::IsRecord(a) => DataOrRecord::IsRecord(f(a)),
+        }
+    }
+}
+
+impl<A: KillRange> KillRange for DataOrRecord<A> {
+    fn kill_range(self) -> Self {
+        self.map(KillRange::kill_range)
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Forced eta                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// Force a record type to have eta equality?  (Default is no.)
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub enum ForceRecordEta {
+    YesForceRecordEta,
+    #[default]
+    NoForceRecordEta,
+}
+
+impl ForceRecordEta {
+    pub const ALL: [ForceRecordEta; 2] = [
+        ForceRecordEta::YesForceRecordEta,
+        ForceRecordEta::NoForceRecordEta,
+    ];
+
+    /// Disjunction: `YesForceRecordEta` is absorbing.
+    pub fn append(self, other: ForceRecordEta) -> ForceRecordEta {
+        match self {
+            ForceRecordEta::YesForceRecordEta => ForceRecordEta::YesForceRecordEta,
+            ForceRecordEta::NoForceRecordEta => other,
+        }
+    }
+}
+
+impl Null for ForceRecordEta {
+    fn null(&self) -> bool {
+        matches!(self, ForceRecordEta::NoForceRecordEta)
+    }
+}
+
+impl KillRange for ForceRecordEta {
+    fn kill_range(self) -> Self {
+        self
+    }
+}
 
 impl Boolean for DataOrRecord_ {
     fn from_bool(b: bool) -> Self {
@@ -302,6 +360,18 @@ mod tests {
     fn only_inductive_types_can_be_pattern_matched() {
         assert!(Induction::Inductive.pattern_matching_allowed());
         assert!(!Induction::CoInductive.pattern_matching_allowed());
+    }
+
+    #[test]
+    fn forcing_eta_is_a_disjunction_with_unit_no() {
+        use ForceRecordEta::*;
+        assert_eq!(NoForceRecordEta.append(YesForceRecordEta), YesForceRecordEta);
+        assert_eq!(YesForceRecordEta.append(NoForceRecordEta), YesForceRecordEta);
+        assert_eq!(NoForceRecordEta.append(NoForceRecordEta), NoForceRecordEta);
+        assert_eq!(ForceRecordEta::default(), NoForceRecordEta);
+        assert!(NoForceRecordEta.null());
+        let e: DataOrRecordEta = DataOrRecord::IsRecord(YesForceRecordEta);
+        assert_eq!(e.kill_range(), e);
     }
 
     #[test]

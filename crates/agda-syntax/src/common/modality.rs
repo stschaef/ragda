@@ -111,6 +111,21 @@ impl std::fmt::Display for Modality {
     }
 }
 
+/// Non-inlined equality.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream this exists (with a `NOINLINE` pragma) to stop GHC from ballooning
+/// code size by inlining the four component comparisons at every use site.  The
+/// Rust equivalent is `#[inline(never)]`; the function is otherwise just `==`.
+#[inline(never)]
+pub fn noinline_eq_modality(a: &Modality, b: &Modality) -> bool {
+    a.relevance == b.relevance
+        && a.quantity == b.quantity
+        && a.cohesion == b.cohesion
+        && a.polarity == b.polarity
+}
+
 /// `m` can be used wherever an `m'` is required.
 pub fn more_usable_modality(m: &Modality, m2: &Modality) -> bool {
     super::support::related(m, POLE, m2)

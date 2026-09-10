@@ -21,7 +21,7 @@
 //! | `relevance`          | `Relevance` and its origins                                |
 //! | `cohesion`           | `Cohesion`                                                 |
 //! | `polarity`           | `ModalPolarity`, `PolarityModality`                        |
-//! | `lock`               | `Annotation`, `Lock`                                       |
+//! | `lock`               | `Annotation`, `Lock`, `RewriteAnn`                         |
 //! | `origin`             | `Origin`, `WithOrigin`, `ConOrigin`, `ProjOrigin`          |
 //! | `free_variables`     | `FreeVariables`                                            |
 //! | `arg`                | `ArgInfo`, `Arg`                                           |
@@ -70,7 +70,14 @@
 //!   underscore: `Fixity'` is [`Fixity_`], `morePolarity'` is
 //!   [`more_polarity_`].
 //!
-//! `NFData` has no counterpart: Rust values are already in normal form.
+//! `NFData` has no counterpart: Rust values are already in normal form, and
+//! neither does the `Num`/`Integral`/`Enum` boilerplate on the identifier
+//! newtypes: `succ`/`pred` are inherent methods and the numeric instances exist
+//! upstream only so that a counter can be incremented.
+//!
+//! `NameId`, `MetaId` and `OpaqueId` count with a `u64` and `ProblemId` with a
+//! `u64` as upstream does, but [`Nat`] — Haskell's `Int` — is 32 bits here;
+//! see its documentation.
 
 mod arg;
 mod aspect;
