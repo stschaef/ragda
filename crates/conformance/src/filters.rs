@@ -92,7 +92,11 @@ pub fn matches(pattern: &str, path: &str) -> bool {
 }
 
 /// Look up the first matching filter, if any.
-pub fn disabled_by(path: &str, active: &[FilterSet], repo_mikan: bool) -> Option<(FilterSet, &'static str)> {
+pub fn disabled_by(
+    path: &str,
+    active: &[FilterSet],
+    repo_mikan: bool,
+) -> Option<(FilterSet, &'static str)> {
     let table: &[Filter] = if repo_mikan { MIKAN } else { AGDA };
     table
         .iter()
@@ -258,7 +262,10 @@ mod tests {
             "Compiler/.*/with-stdlib",
             "/all/Compiler/MAlonzo_Lazy/with-stdlib/AllStdLib"
         ));
-        assert!(!matches("Compiler/JS_.*/simple/Issue2914", "/all/Compiler/MAlonzo_Lazy/simple/Issue2914"));
+        assert!(!matches(
+            "Compiler/JS_.*/simple/Issue2914",
+            "/all/Compiler/MAlonzo_Lazy/simple/Issue2914"
+        ));
     }
 
     #[test]

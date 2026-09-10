@@ -349,3 +349,154 @@ pub fn con_like_kinds_with_fields() -> KindsOfNames {
     ks.extend_from_slice(CON_LIKE_NAME_KINDS);
     KindsOfNames::some(ks)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstract_syntax::name::{NameId, NameMetadata, ModuleName, QName, WhyInScope};
+    use crate::concrete::name::{simple_binary_operator, simple_name};
+    use crate::fixity::Fixity_;
+    use crate::position::Range;
+    use crate::top_level_module_name::boot::ModuleNameHash;
+    use agda_utils::intern;
+    use im::OrdMap;
+    use super::super::base::{NameSpaceId, Scope};
+
+    fn aname(s: &str) -> Name {
+        Name::make(
+            NameId(intern(s).index() as u64 + 1, ModuleNameHash::NONE),
+            simple_name(s),
+            Range::None,
+            Fixity_::NONE,
+            false,
+        )
+    }
+
+    fn mname(ms: &[&str]) -> ModuleName {
+        ModuleName::from_list(ms.iter().map(|m| aname(m)).collect())
+    }
+
+    fn abs(s: &str, concrete: CName, kind: KindOfName) -> AbstractName {
+        let mut n = aname(s);
+        n.concrete = concrete.clone();
+        n.canonical = concrete;
+        AbstractName {
+            name: QName::new(mname(&["M"]), n),
+            kind,
+            lineage: WhyInScope::Defined,
+            metadata: NameMetadata::none(),
+        }
+    }
+
+    /// A `ScopeInfo` for module `M` holding `_+_` and `f`.
+    fn info() -> ScopeInfo {
+        let plus = simple_binary_operator("+");
+        let mut s = Scope::empty();
+        s.name = mname(&["M"]);
+        s = s.add_name_to_scope(
+            NameSpaceId::PublicNS,
+            plus.clone(),
+            abs("+", plus, KindOfName::FunName),
+        );
+        s = s.add_name_to_scope(
+            NameSpaceId::PublicNS,
+            simple_name("f"),
+            abs("f", simple_name("f"), KindOfName::FunName),
+        );
+        s = s.add_name_to_scope(
+            NameSpaceId::PublicNS,
+            simple_name("c"),
+            abs("c", simple_name("c"), KindOfName::ConName),
+        );
+        let mut info = ScopeInfo::empty();
+        info.current = mname(&["M"]);
+        info.modules = OrdMap::unit(mname(&["M"]), s);
+        info.recompute_inverse_scope()
+    }
+
+    #[test]
+    fn an_operator_part_pulls_in_the_operator() {
+        // Parsing `x + y`: the raw expression mentions `+`, which is a *part*
+        // of the operator `_+_`, so `_+_` must be in the operator scope.
+        let mut names = BTreeSet::new();
+        names.insert(CQName::QName(simple_name("+")));
+        let os = get_operator_scope(&names, &info());
+        assert!(os.has_ops);
+        assert!(os
+            .scope
+            .keys()
+            .any(|q| q.to_string() == "_+_"));
+    }
+
+    #[test]
+    fn a_plain_name_does_not_make_the_scope_an_operator_scope() {
+        let mut names = BTreeSet::new();
+        names.insert(CQName::QName(simple_name("f")));
+        let os = get_operator_scope(&names, &info());
+        assert!(!os.has_ops);
+        assert_eq!(os.scope.len(), 1);
+        assert!(os.scope.contains_key(&CQName::QName(simple_name("f"))));
+    }
+
+    #[test]
+    fn a_name_that_is_not_in_scope_contributes_nothing() {
+        let mut names = BTreeSet::new();
+        names.insert(CQName::QName(simple_name("nope")));
+        let os = get_operator_scope(&names, &info());
+        assert!(os.is_null());
+    }
+
+    #[test]
+    fn defined_names_can_be_filtered_by_kind() {
+        let mut names = BTreeSet::new();
+        names.insert(CQName::QName(simple_name("f")));
+        names.insert(CQName::QName(simple_name("c")));
+        let os = get_operator_scope(&names, &info());
+        let cons = get_defined_names(&KindsOfNames::some([KindOfName::ConName]), &os);
+        assert_eq!(cons.len(), 1);
+        assert_eq!(cons[0].head().name.to_string(), "c");
+        assert_eq!(get_defined_names(&KindsOfNames::all(), &os).len(), 2);
+    }
+
+    #[test]
+    fn a_pattern_only_sees_constructor_like_names() {
+        let mut names = BTreeSet::new();
+        names.insert(CQName::QName(simple_name("f")));
+        names.insert(CQName::QName(simple_name("c")));
+        let os = get_operator_scope(&names, &info());
+
+        let (xs, _) = local_names(ExprKind::IsPattern(DisplayLHS::NoDisplayLHS), None, &os);
+        assert_eq!(
+            xs.iter().map(|x| x.to_string()).collect::<Vec<_>>(),
+            vec!["c"]
+        );
+
+        // In an expression, and in a DISPLAY pragma, everything is visible.
+        let (xs, _) = local_names(ExprKind::IsExpr, None, &os);
+        assert_eq!(xs.len(), 2);
+        let (xs, _) = local_names(ExprKind::IsPattern(DisplayLHS::YesDisplayLHS), None, &os);
+        assert_eq!(xs.len(), 2);
+
+        // ... and the name being defined is kept in even in a pattern.
+        let top = CQName::QName(simple_name("f"));
+        let (xs, _) = local_names(
+            ExprKind::IsPattern(DisplayLHS::NoDisplayLHS),
+            Some(&top),
+            &os,
+        );
+        assert_eq!(xs.len(), 2);
+    }
+
+    #[test]
+    fn only_names_with_a_notation_are_returned_as_notations() {
+        let mut names = BTreeSet::new();
+        names.insert(CQName::QName(simple_name("+")));
+        names.insert(CQName::QName(simple_name("f")));
+        let os = get_operator_scope(&names, &info());
+        let (xs, nots) = local_names(ExprKind::IsExpr, None, &os);
+        assert!(xs.len() >= 2);
+        // `_+_` has a notation (derived from its name); `f` does not.
+        assert_eq!(nots.len(), 1);
+        assert_eq!(nots[0].name.to_string(), "_+_");
+    }
+}

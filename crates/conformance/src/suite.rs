@@ -114,7 +114,11 @@ impl Suite {
 
     /// Default selection: everything runnable that exists in the repo.
     pub fn default_selection() -> Vec<Suite> {
-        Suite::all().iter().copied().filter(|s| s.runnable()).collect()
+        Suite::all()
+            .iter()
+            .copied()
+            .filter(|s| s.runnable())
+            .collect()
     }
 }
 
@@ -879,7 +883,9 @@ pub fn verdict(repo: &Repo, case: &Case, run: &RunResult, cfg: &CleanConfig) -> 
                 format!("AGDA_UNEXPECTED_FAIL\n\n{ppr}")
             };
             Comparison {
-                expected: warn_file.clone().unwrap_or_else(|| "AGDA_SUCCESS\n\n".to_owned()),
+                expected: warn_file
+                    .clone()
+                    .unwrap_or_else(|| "AGDA_SUCCESS\n\n".to_owned()),
                 actual,
                 mode: CompareMode::Words,
                 golden_path: warn_file.is_some().then_some(warn_path),
@@ -917,7 +923,9 @@ pub fn verdict(repo: &Repo, case: &Case, run: &RunResult, cfg: &CleanConfig) -> 
                 (Some(w), None) => w.clone(),
                 (None, Some(e)) => e.clone(),
                 (None, None) => "AGDA_SUCCESS\n\n".to_owned(),
-                (Some(_), Some(_)) => "<both .warn and .err present: upstream errors out>".to_owned(),
+                (Some(_), Some(_)) => {
+                    "<both .warn and .err present: upstream errors out>".to_owned()
+                }
             };
             let actual = if exit == 0 {
                 if has_warning(&stdout) {
@@ -969,13 +977,15 @@ pub fn verdict(repo: &Repo, case: &Case, run: &RunResult, cfg: &CleanConfig) -> 
                 golden_missing: golden.is_none(),
             }
         }
-        Suite::Compiler | Suite::LaTeXAndHTML | Suite::Interactive | Suite::Internal => Comparison {
-            expected: String::new(),
-            actual: String::new(),
-            mode: CompareMode::Words,
-            golden_path: None,
-            golden_missing: false,
-        },
+        Suite::Compiler | Suite::LaTeXAndHTML | Suite::Interactive | Suite::Internal => {
+            Comparison {
+                expected: String::new(),
+                actual: String::new(),
+                mode: CompareMode::Words,
+                golden_path: None,
+                golden_missing: false,
+            }
+        }
     }
 }
 
@@ -1029,7 +1039,11 @@ mod tests {
 
     #[test]
     fn in_script_expands_give_and_full_path() {
-        let got = transform_in_script("ioTCM currentFullPath None Indirect (cmd_give)", "A.agda", Path::new("/w"));
+        let got = transform_in_script(
+            "ioTCM currentFullPath None Indirect (cmd_give)",
+            "A.agda",
+            Path::new("/w"),
+        );
         assert_eq!(
             got,
             "IOTCM \"/w/A.agda\" None Indirect ((Cmd_give WithoutForce))"

@@ -73,9 +73,11 @@ pub struct Executor {
 
 impl Executor {
     pub fn run(&self, spec: &RunSpec, tag: &str) -> RunResult {
-        let report = self
-            .report_dir
-            .join(format!("rusage-{}-{}.txt", std::process::id(), sanitise(tag)));
+        let report = self.report_dir.join(format!(
+            "rusage-{}-{}.txt",
+            std::process::id(),
+            sanitise(tag)
+        ));
 
         let mut cmd = match &self.time_wrapper {
             Some(tw) => {
@@ -155,7 +157,8 @@ impl Executor {
             }
             if started.elapsed() > spec.timeout {
                 killed = Some(Kill::Timeout);
-            } else if let (Some(limit), Some(seen)) = (spec.max_rss, self.sampler.peak_bytes(pgid)) {
+            } else if let (Some(limit), Some(seen)) = (spec.max_rss, self.sampler.peak_bytes(pgid))
+            {
                 if seen > limit {
                     killed = Some(Kill::Rss);
                 }
@@ -282,7 +285,11 @@ pub fn parallel_map<T: Sync, R: Send>(
 
     results
         .into_iter()
-        .map(|m| m.into_inner().unwrap().expect("every job produced a result"))
+        .map(|m| {
+            m.into_inner()
+                .unwrap()
+                .expect("every job produced a result")
+        })
         .collect()
 }
 

@@ -347,10 +347,8 @@ fn inversion_max_depth_flag(s: &str) -> Flag<PragmaOptions> {
 fn verbose_flag(s: &str) -> Flag<PragmaOptions> {
     match parse_verbose(s) {
         Ok((path, n)) => pragma_ok(move |o| {
-            let trie = o.verbose.take().unwrap_or_else(|| {
-                agda_utils::Trie::singleton(&[], 1)
-            });
-            o.verbose = Some(trie.insert(&path, n));
+            let trie = o.verbose.take().map(|v| v.0).unwrap_or_else(|| agda_utils::Trie::singleton(&[], 1));
+            o.verbose = Some(super::super::types::VerbosityTrie(trie.insert(&path, n)));
         }),
         Err(e) => Rc::new(move |_o, _w| Err(e.clone())),
     }

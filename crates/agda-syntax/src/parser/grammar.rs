@@ -70,6 +70,39 @@
 //! `popBlock`.  The lookahead buffer below is therefore only ever filled at
 //! points documented as safe.
 //!
+//! ## Known divergences from `Parser.y`
+//!
+//! Each of these is a place where this parser accepts or rejects something the
+//! LALR grammar does not, or reports a different message.  They are listed so
+//! that a later pass can close them one at a time.
+//!
+//! 1. **`imp_dir`.**  The lexer state that makes `to` a keyword inside a
+//!    `renaming` directive is emulated: `to` is accepted as the keyword only
+//!    where the grammar expects it, and rejected as a *name* in the two
+//!    positions upstream lexes in that state.  A program that uses `to` as an
+//!    identifier elsewhere behaves the same.
+//! 2. **`Expr4`.**  Upstream is `Expr1 '=' Expr`; here the left operand is a
+//!    full `Expr`, so `(A -> B = C)` parses instead of being a parse error.
+//! 3. **`Application3` versus `Application`.**  The distinction (whether a
+//!    lambda, `let`, `forall`, `do` or `tactic` may be the last atom) is
+//!    threaded through as a flag and is honoured for with-expressions,
+//!    `tactic` arguments, `OpenArgs` and extended-lambda left-hand sides.
+//!    Elsewhere the more permissive form is used.
+//! 4. **Bracketed groups.**  A `(…)`, `{…}` or `{{…}}` is parsed once and then
+//!    classified, so an ill-formed group is reported by the classifier
+//!    (`"expected sequence of bound identifiers"` and friends) where Happy
+//!    would have produced its generic empty-message parse error.  The
+//!    accepted language is the same; the wording of some errors is not.
+//! 5. **End of a layout block.**  Upstream, `close ::= … | error {% popBlock }`
+//!    fires on *any* parse error at that point.  Here a small predicate
+//!    ([`Parser::starts_declaration`] and its siblings) decides whether the
+//!    next token continues the block.  A token that starts a declaration but
+//!    then fails is a hard error here and a block-close upstream; both end in
+//!    an error, but not necessarily the same one.
+//! 6. **`tokensParser`.**  Upstream re-derives each token through the `Token`
+//!    non-terminal, which also validates the stream; here the tokens are
+//!    passed through unchanged.  The TeX backend cannot tell the difference.
+//!
 //! # Required interface
 //!
 //! This module is written against modules that are being ported in parallel.
@@ -1152,7 +1185,6 @@ impl<S: TokenSource> Parser<S> {
                 | Keyword::KwQuoteTerm
                 | Keyword::KwUnquote
                 | Keyword::KwRecord => true,
-                Keyword::KwLambda_ => allow_expr2,
                 Keyword::KwForall | Keyword::KwLet | Keyword::KwDo | Keyword::KwTactic => {
                     allow_expr2
                 }
@@ -3439,13 +3471,7 @@ impl<S: TokenSource> Parser<S> {
             self.r(w),
             get_range(ds.as_slice()),
         ]);
-        Ok(Declaration::Module {
-            range: r,
-            erased,
-            name: m,
-            telescope: tel,
-            decls: ds,
-        })
+        Ok(Declaration::Module(r, erased, m, tel, ds))
     }
 
     /* --- syntax, pattern synonyms, unquoting ------------------------------ */
@@ -3910,12 +3936,9 @@ impl<S: TokenSource> Parser<S> {
         let exhausted = sub.src.input_exhausted();
         match ok {
             Ok(ds) if ds.len() == 1 && exhausted => match ds.into_vec().pop() {
-                Some(Declaration::FunClause {
-                    lhs,
-                    rhs: RHS::RHS(rhs),
-                    where_clause: WhereClause::NoWhere,
-                    ..
-                }) if lhs.rewrite_eqn.is_empty() && lhs.with_expr.is_empty() => {
+                Some(Declaration::FunClause(_, lhs, RHS::RHS(rhs), WhereClause::NoWhere, _))
+                    if lhs.rewrite_eqn.is_empty() && lhs.with_expr.is_empty() =>
+                {
                     Ok(Pragma::DisplayPragma(r, lhs.original_pattern, rhs))
                 }
                 _ => self.fail(bad),
@@ -4064,7 +4087,7 @@ mod tests {
     /// The declarations of the single top-level module.
     fn top_decls(m: &Module) -> &[Declaration] {
         match m.decls.as_slice() {
-            [Declaration::Module { decls, .. }] => decls,
+            [Declaration::Module(.., decls)] => decls,
             ds => ds,
         }
     }
@@ -4085,7 +4108,7 @@ mod tests {
         // anonymous module.
         let m = parse_module("postulate A : Set\n");
         assert!(m.name.is_underscore());
-        assert!(matches!(m.decls.as_slice(), [Declaration::Module { .. }]));
+        assert!(matches!(m.decls.as_slice(), [Declaration::Module(..)]));
     }
 
     #[test]
@@ -4232,7 +4255,7 @@ mod tests {
                     1 + ds
                         .iter()
                         .filter_map(|d| match d {
-                            Declaration::FunClause { where_clause, .. } => {
+                            Declaration::FunClause(.., where_clause, _) => {
                                 Some(depth(where_clause))
                             }
                             _ => None,
@@ -4245,7 +4268,7 @@ mod tests {
         let outer = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause { where_clause, .. } => Some(where_clause),
+                Declaration::FunClause(.., where_clause, _) => Some(where_clause),
                 _ => None,
             })
             .expect("a function clause");
@@ -4258,7 +4281,7 @@ mod tests {
         let w = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause { where_clause, .. } => Some(where_clause),
+                Declaration::FunClause(.., where_clause, _) => Some(where_clause),
                 _ => None,
             })
             .expect("a function clause");
@@ -4413,7 +4436,7 @@ mod tests {
         let lhs = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause { lhs, .. } => Some(lhs),
+                Declaration::FunClause(_, lhs, ..) => Some(lhs),
                 _ => None,
             })
             .expect("a function clause");
@@ -4427,7 +4450,7 @@ mod tests {
         let lhs = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause { lhs, .. } => Some(lhs),
+                Declaration::FunClause(_, lhs, ..) => Some(lhs),
                 _ => None,
             })
             .expect("a function clause");
@@ -4441,7 +4464,7 @@ mod tests {
         let lhs = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause { lhs, .. } => Some(lhs),
+                Declaration::FunClause(_, lhs, ..) => Some(lhs),
                 _ => None,
             })
             .expect("a function clause");
@@ -4776,7 +4799,12 @@ mod tests {
 
     #[test]
     fn an_invalid_left_hand_side_says_so() {
-        let err = p("module M where\n1 = 2\n").module_parser().unwrap_err();
+        // Checked against `agda` 2.9.0, which reports
+        // `Not a valid pattern: f (\u{3bb} x \u{2192} x)` at the start of the
+        // left-hand side.
+        let err = p("module M where\nf (\\ x -> x) = 2\n")
+            .module_parser()
+            .unwrap_err();
         assert!(format!("{err}").contains("Not a valid pattern"));
     }
 

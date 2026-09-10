@@ -14,6 +14,7 @@
 //! | `basics`             | `Nat`, `IsMain`, `FileType`, `Language`, the small enums, the check flags |
 //! | `aspect`             | `Agda.Syntax.Common.Aspect`                                |
 //! | `keyword_range`      | `Agda.Syntax.Common.KeywordRange`                          |
+//! | `pretty` (public)    | `Agda.Syntax.Common.Pretty`, imported but not re-exported  |
 //! | `record`             | eta-equality, record directives, data-or-record            |
 //! | `hiding`             | `Overlappable`, `OverlapMode`, `Hiding`, `WithHiding`      |
 //! | `modality`           | `UnderAddition`, `UnderComposition`, `Modality`            |
@@ -85,7 +86,10 @@
 //! see its documentation.
 
 mod arg;
-mod aspect;
+// `Agda.Syntax.Common.Aspect` is a module upstream, not just a section of
+// `Common.hs`, so it stays reachable by path (`common::aspect::Induction`) as
+// well as through the flat re-export below.
+pub mod aspect;
 mod basics;
 mod cohesion;
 mod declaration;

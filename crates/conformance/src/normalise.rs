@@ -801,7 +801,6 @@ mod tests {
         assert_eq!(out, "Issue1146.agda:8,10-11: error: [UnequalTerms]");
     }
 
-
     #[test]
     fn strips_every_occurrence_across_lines() {
         let input = "/home/me/agda/test/Fail/A.agda:30.13-18: warning: -W[no]X\nbadRw x\n\n/home/me/agda/test/Fail/A.agda:33.9-13: error: [UnequalTerms]\n";
@@ -839,7 +838,8 @@ mod tests {
 
     #[test]
     fn hs_line_col() {
-        let input = "called at src/full/Agda/ImpossibleTest.hs:14:20 in Agda-2.9.0:Agda.ImpossibleTest";
+        let input =
+            "called at src/full/Agda/ImpossibleTest.hs:14:20 in Agda-2.9.0:Agda.ImpossibleTest";
         let out = clean_output(input, &agda_cfg());
         assert_eq!(
             out,
@@ -956,8 +956,7 @@ mod tests {
 
     #[test]
     fn interaction_version_suffix() {
-        let line =
-            "(agda2-info-action \"*Agda Version*\" \"Agda version 2.9.0-abc123-dirty\" nil)";
+        let line = "(agda2-info-action \"*Agda Version*\" \"Agda version 2.9.0-abc123-dirty\" nil)";
         assert_eq!(
             strip_agda_version_suffix(line),
             "(agda2-info-action \"*Agda Version*\" \"Agda version 2.9.0\" nil)"

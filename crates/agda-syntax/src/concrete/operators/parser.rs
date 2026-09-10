@@ -154,7 +154,7 @@ pub fn to_tokens<E: IsExpr>(parse_sections: ParseSections, es: Vec<E>) -> Input<
 /// `splitExpr`.
 fn split_expr<E: IsExpr>(e: E, out: &mut Vec<Tok<E>>) {
     let Some(q) = e.local_v() else {
-        out.push(MaybePlaceholder::no_placeholder(e));
+        out.push(no_placeholder(e));
         return;
     };
     let ns = q.qname_parts();
@@ -164,11 +164,11 @@ fn split_expr<E: IsExpr>(e: E, out: &mut Vec<Tok<E>>) {
         parts,
     } = ns.last().clone()
     else {
-        out.push(MaybePlaceholder::no_placeholder(e));
+        out.push(no_placeholder(e));
         return;
     };
     if parts.len() < 2 {
-        out.push(MaybePlaceholder::no_placeholder(e));
+        out.push(no_placeholder(e));
         return;
     }
     // Note that the same range is used for every name part.  This is not
@@ -481,7 +481,7 @@ fn find_expr_for<E: IsExpr>(
                 // No variable to bind.
                 None => set_named_arg(
                     arg.clone(),
-                    MaybePlaceholder::no_placeholder(OpApp::Ordinary(e.clone())),
+                    no_placeholder(OpApp::Ordinary(e.clone())),
                 ),
                 Some(bs) => {
                     let r = fuse_ranges([
@@ -490,7 +490,7 @@ fn find_expr_for<E: IsExpr>(
                     ]);
                     set_named_arg(
                         arg.clone(),
-                        MaybePlaceholder::no_placeholder(OpApp::SyntaxBindingLambda(
+                        no_placeholder(OpApp::SyntaxBindingLambda(
                             r,
                             Box::new(SyntaxBindingLambda {
                                 bindings: bs,
@@ -580,7 +580,7 @@ fn worker<E: IsExpr + 'static>(
                 std::rc::Rc::new(move |run, st, p1, e: &V<E>| {
                     let mut acc2 = acc.clone();
                     acc2.normal.push((
-                        MaybePlaceholder::no_placeholder((**e).clone()),
+                        no_placeholder((**e).clone()),
                         hole.clone(),
                     ));
                     worker(run, st, sect, idx + 1, qualified, p1, acc2, k2.clone());

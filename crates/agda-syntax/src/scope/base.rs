@@ -3371,3 +3371,958 @@ impl std::fmt::Display for OperatorScope {
         write!(f, "([{}], [{}])", scope.join(", "), locals.join(", "))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstract_syntax::name::NameMetadata;
+    use crate::common::KwRange;
+    use crate::concrete::name::simple_name;
+    use crate::position::{Interval, Position, SrcFile};
+    use crate::top_level_module_name::boot::ModuleNameHash;
+    use agda_utils::intern;
+
+    /* -- builders ---------------------------------------------------------- */
+
+    fn cname(s: &str) -> CName {
+        simple_name(s)
+    }
+
+    /// A concrete name carrying a distinguishable range, for the tests that
+    /// check *which* copy of a name ends up as a map key.
+    fn cname_at(s: &str, p: u32) -> CName {
+        let r = Range::interval(
+            SrcFile::NONE,
+            Interval::new(Position::new(p, 1, p), Position::new(p + 1, 1, p + 1)),
+        );
+        match cname(s) {
+            CName::Name {
+                in_scope, parts, ..
+            } => CName::Name {
+                range: r,
+                in_scope,
+                parts,
+            },
+            n => n,
+        }
+    }
+
+    /// An abstract name whose `NameId` is determined by its spelling, so that
+    /// two names built from the same string are the same name.
+    fn aname(s: &str) -> Name {
+        aname_n(s, 0)
+    }
+
+    /// As [`aname`], but with a disambiguating index: `aname_n("x", 1)` and
+    /// `aname_n("x", 2)` are *different* names that print the same, which is
+    /// exactly the situation an ambiguous concrete name creates.
+    fn aname_n(s: &str, n: u64) -> Name {
+        Name::make(
+            NameId(
+                (intern(s).index() as u64 + 1) * 1000 + n,
+                ModuleNameHash::NONE,
+            ),
+            cname(s),
+            Range::None,
+            Fixity_::NONE,
+            false,
+        )
+    }
+
+    fn mname(ms: &[&str]) -> ModuleName {
+        ModuleName::from_list(ms.iter().map(|m| aname(m)).collect())
+    }
+
+    fn qname(ms: &[&str], s: &str) -> QName {
+        QName::new(mname(ms), aname(s))
+    }
+
+    fn abs(ms: &[&str], s: &str, kind: KindOfName) -> AbstractName {
+        AbstractName {
+            name: qname(ms, s),
+            kind,
+            lineage: WhyInScope::Defined,
+            metadata: NameMetadata::none(),
+        }
+    }
+
+    fn abs_n(ms: &[&str], s: &str, n: u64, kind: KindOfName) -> AbstractName {
+        AbstractName {
+            name: QName::new(mname(ms), aname_n(s, n)),
+            kind,
+            lineage: WhyInScope::Defined,
+            metadata: NameMetadata::none(),
+        }
+    }
+
+    fn amod(ms: &[&str]) -> AbstractModule {
+        AbstractModule {
+            name: mname(ms),
+            lineage: WhyInScope::Defined,
+        }
+    }
+
+    /// A scope named `m` with the given public names and modules.
+    fn scope_of(m: &[&str], names: &[(CName, AbstractName)], mods: &[(CName, AbstractModule)]) -> Scope {
+        let mut s = Scope::empty();
+        s.name = mname(m);
+        for (x, y) in names {
+            s = s.add_name_to_scope(NameSpaceId::PublicNS, x.clone(), y.clone());
+        }
+        for (x, y) in mods {
+            s = s.add_module_to_scope(NameSpaceId::PublicNS, x.clone(), y.clone());
+        }
+        s
+    }
+
+    fn names_of(s: &Scope) -> Vec<String> {
+        let m: NamesInScope = s.all_names_in_scope();
+        m.keys().map(|k| k.to_string()).collect()
+    }
+
+    fn dir(
+        using: CUsing,
+        hiding: Vec<CImportedName>,
+        renaming: CRenamingDirective,
+    ) -> CImportDirective {
+        CImportDirective {
+            range: Range::None,
+            using,
+            hiding,
+            renaming,
+            public_open: None,
+        }
+    }
+
+    fn ren(from: &str, to: CName) -> CRenaming {
+        CRenaming {
+            from: ImportedName::ImportedName(cname(from)),
+            to: ImportedName::ImportedName(to),
+            fixity: None,
+            to_range: Range::None,
+        }
+    }
+
+    /* -- list union -------------------------------------------------------- */
+
+    #[test]
+    fn list1_union_keeps_the_left_order_and_drops_duplicates() {
+        let a = List1::cons(1, vec![2, 3]);
+        let b = List1::cons(3, vec![4, 2, 5]);
+        assert_eq!(list1_union(a, b).as_slice(), &[1, 2, 3, 4, 5]);
+    }
+
+    /* -- merging ----------------------------------------------------------- */
+
+    #[test]
+    fn merge_scope_unions_the_name_spaces() {
+        let s1 = scope_of(&["M"], &[(cname("x"), abs(&["M"], "x", KindOfName::FunName))], &[]);
+        let s2 = scope_of(&["N"], &[(cname("y"), abs(&["N"], "y", KindOfName::FunName))], &[]);
+        let m = merge_scope(s1, s2);
+        assert_eq!(names_of(&m), vec!["x", "y"]);
+        // "The result has the name of the first scope."
+        assert_eq!(m.name, mname(&["M"]));
+    }
+
+    #[test]
+    fn merge_scope_collects_ambiguous_names_under_one_key() {
+        let a1 = abs_n(&["M"], "x", 1, KindOfName::ConName);
+        let a2 = abs_n(&["N"], "x", 2, KindOfName::ConName);
+        let s1 = scope_of(&["M"], &[(cname("x"), a1.clone())], &[]);
+        let s2 = scope_of(&["N"], &[(cname("x"), a2.clone())], &[]);
+        let m = merge_scope(s1, s2);
+        let names: NamesInScope = m.all_names_in_scope();
+        let xs = names.get(&cname("x")).unwrap();
+        assert_eq!(xs.len(), 2);
+        assert_eq!(xs.as_slice(), &[a1, a2]);
+    }
+
+    #[test]
+    fn merge_scope_is_idempotent_on_equal_names() {
+        let a = abs(&["M"], "x", KindOfName::FunName);
+        let s = scope_of(&["M"], &[(cname("x"), a)], &[]);
+        let m = merge_scope(s.clone(), s.clone());
+        let names: NamesInScope = m.all_names_in_scope();
+        assert_eq!(names.get(&cname("x")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn merge_scope_recomputes_nothing_but_still_knows_what_is_in_scope() {
+        let a = abs(&["M"], "x", KindOfName::FunName);
+        let s1 = scope_of(&["M"], &[(cname("x"), a.clone())], &[]);
+        let s2 = scope_of(&["N"], &[(cname("y"), abs(&["N"], "y", KindOfName::FunName))], &[]);
+        let m = merge_scope(s1, s2);
+        assert!(m.name_space(NameSpaceId::PublicNS).in_scope.contains(&a.name));
+    }
+
+    #[test]
+    fn merge_scopes_takes_the_name_of_the_first() {
+        let s1 = scope_of(&["M"], &[], &[]);
+        let s2 = scope_of(&["N"], &[], &[]);
+        let s3 = scope_of(&["O"], &[], &[]);
+        assert_eq!(merge_scopes(vec![s1, s2, s3]).name, mname(&["M"]));
+    }
+
+    /* -- import directives ------------------------------------------------- */
+
+    fn abc_scope() -> Scope {
+        scope_of(
+            &["M"],
+            &[
+                (cname("a"), abs(&["M"], "a", KindOfName::FunName)),
+                (cname("b"), abs(&["M"], "b", KindOfName::FunName)),
+                (cname("c"), abs(&["M"], "c", KindOfName::FunName)),
+            ],
+            &[(cname("Sub"), amod(&["M", "Sub"]))],
+        )
+    }
+
+    #[test]
+    fn the_null_directive_is_the_identity() {
+        let s = abc_scope();
+        let (s2, n, m) = apply_import_directive_(&dir(CUsing::UseEverything, vec![], vec![]), s.clone());
+        assert_eq!(s2, s);
+        assert!(n.is_empty() && m.is_empty());
+    }
+
+    #[test]
+    fn using_keeps_only_the_named() {
+        let d = dir(
+            CUsing::Using(vec![ImportedName::ImportedName(cname("a"))]),
+            vec![],
+            vec![],
+        );
+        let s = apply_import_directive(&d, abc_scope());
+        assert_eq!(names_of(&s), vec!["a"]);
+    }
+
+    #[test]
+    fn using_a_module_keeps_the_module_not_the_name() {
+        let d = dir(
+            CUsing::Using(vec![ImportedName::ImportedModule(cname("Sub"))]),
+            vec![],
+            vec![],
+        );
+        let s = apply_import_directive(&d, abc_scope());
+        assert!(names_of(&s).is_empty());
+        let mods: ModulesInScope = s.all_names_in_scope();
+        assert_eq!(mods.keys().map(|k| k.to_string()).collect::<Vec<_>>(), vec!["Sub"]);
+    }
+
+    #[test]
+    fn using_rekeys_the_scope_with_the_directives_own_names() {
+        // `Set.lookupKey` returns the name stored in the set, i.e. the one the
+        // user wrote in the directive, so that highlighting points at the
+        // directive.  The scope's own `a` has no range; the directive's has.
+        let d = dir(
+            CUsing::Using(vec![ImportedName::ImportedName(cname_at("a", 7))]),
+            vec![],
+            vec![],
+        );
+        let s = apply_import_directive(&d, abc_scope());
+        let names: NamesInScope = s.all_names_in_scope();
+        let (k, _) = names.iter().next().unwrap();
+        assert_eq!(k.range().start().map(|p| p.pos), Some(7));
+    }
+
+    #[test]
+    fn hiding_removes_the_named() {
+        let d = dir(
+            CUsing::UseEverything,
+            vec![ImportedName::ImportedName(cname("b"))],
+            vec![],
+        );
+        let s = apply_import_directive(&d, abc_scope());
+        assert_eq!(names_of(&s), vec!["a", "c"]);
+    }
+
+    #[test]
+    fn renaming_moves_a_name_and_hides_the_original() {
+        let d = dir(
+            CUsing::UseEverything,
+            vec![],
+            vec![ren("a", cname("a2"))],
+        );
+        let s = apply_import_directive(&d, abc_scope());
+        assert_eq!(names_of(&s), vec!["a2", "b", "c"]);
+        // The abstract name behind `a2` is still `M.a`.
+        let names: NamesInScope = s.all_names_in_scope();
+        assert_eq!(
+            names.get(&cname("a2")).unwrap().head().name,
+            qname(&["M"], "a")
+        );
+    }
+
+    #[test]
+    fn renaming_sets_the_binding_site_to_the_new_name() {
+        let d = dir(CUsing::UseEverything, vec![], vec![ren("a", cname_at("a2", 11))]);
+        let s = apply_import_directive(&d, abc_scope());
+        let names: NamesInScope = s.all_names_in_scope();
+        let a = names.get(&cname("a2")).unwrap().head().clone();
+        assert_eq!(a.name.name.binding_site.start().map(|p| p.pos), Some(11));
+    }
+
+    #[test]
+    fn renaming_can_set_a_new_fixity() {
+        use crate::fixity::{Associativity, Fixity, FixityLevel, PrecedenceLevel};
+        let fx = Fixity::new(
+            Range::None,
+            FixityLevel::Related(PrecedenceLevel(42.0)),
+            Associativity::LeftAssoc,
+        );
+        let mut r = ren("a", cname("a2"));
+        r.fixity = Some(fx.clone());
+        let s = apply_import_directive(&dir(CUsing::UseEverything, vec![], vec![r]), abc_scope());
+        let names: NamesInScope = s.all_names_in_scope();
+        let a = names.get(&cname("a2")).unwrap().head().clone();
+        assert_eq!(*LensFixity::fixity(&a), fx);
+    }
+
+    #[test]
+    fn renaming_onto_a_name_that_is_still_in_scope_clashes() {
+        // `renaming (a to b)` while `b` is still imported.
+        let d = dir(CUsing::UseEverything, vec![], vec![ren("a", cname("b"))]);
+        let (_, name_clashes, module_clashes) = apply_import_directive_(&d, abc_scope());
+        assert_eq!(
+            name_clashes.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+            vec!["b"]
+        );
+        assert!(module_clashes.is_empty());
+    }
+
+    #[test]
+    fn renaming_onto_a_hidden_name_does_not_clash() {
+        let d = dir(
+            CUsing::UseEverything,
+            vec![ImportedName::ImportedName(cname("b"))],
+            vec![ren("a", cname("b"))],
+        );
+        let (s, name_clashes, _) = apply_import_directive_(&d, abc_scope());
+        assert!(name_clashes.is_empty());
+        assert_eq!(names_of(&s), vec!["b", "c"]);
+    }
+
+    /* -- import directive diagnostics -------------------------------------- */
+
+    fn problems(d: &CImportDirective) -> Vec<ImportDirectiveProblem> {
+        apply_import_directive_checked(d, abc_scope()).2
+    }
+
+    #[test]
+    fn a_name_mentioned_twice_in_a_directive_is_an_error() {
+        let d = dir(
+            CUsing::UseEverything,
+            vec![ImportedName::ImportedName(cname("a"))],
+            vec![ren("a", cname("a2"))],
+        );
+        assert!(problems(&d).iter().any(|p| matches!(
+            p,
+            ImportDirectiveProblem::RepeatedNamesInImportDirective(_)
+        )));
+    }
+
+    #[test]
+    fn duplicates_in_using_are_dropped_with_a_warning() {
+        let d = dir(
+            CUsing::Using(vec![
+                ImportedName::ImportedName(cname("a")),
+                ImportedName::ImportedName(cname("a")),
+            ]),
+            vec![],
+            vec![],
+        );
+        let (d2, s, ps) = apply_import_directive_checked(&d, abc_scope());
+        assert!(ps
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::DuplicateUsing(_))));
+        match &d2.using {
+            // Exactly one `a` survives.  (There may be a second entry: an
+            // imported name that also names a module brings the module in
+            // too, see `addExtraModules`.)
+            CUsing::Using(xs) => assert_eq!(
+                xs.iter()
+                    .filter(|x| **x == ImportedName::ImportedName(cname("a")))
+                    .count(),
+                1
+            ),
+            _ => panic!("using clause lost"),
+        }
+        assert_eq!(names_of(&s), vec!["a"]);
+    }
+
+    #[test]
+    fn renaming_something_not_in_scope_warns_and_is_dropped() {
+        let d = dir(CUsing::UseEverything, vec![], vec![ren("zzz", cname("q"))]);
+        let (d2, s, ps) = apply_import_directive_checked(&d, abc_scope());
+        match ps.iter().find(|p| {
+            matches!(p, ImportDirectiveProblem::ModuleDoesntExport { .. })
+        }) {
+            Some(ImportDirectiveProblem::ModuleDoesntExport { missing, .. }) => {
+                assert_eq!(missing.len(), 1);
+            }
+            _ => panic!("expected a ModuleDoesntExport warning"),
+        }
+        // The bad renaming is removed, so the scope is untouched.
+        assert!(d2.renaming.is_empty());
+        assert_eq!(names_of(&s), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn using_something_not_in_scope_warns_and_is_dropped() {
+        let d = dir(
+            CUsing::Using(vec![
+                ImportedName::ImportedName(cname("a")),
+                ImportedName::ImportedName(cname("nope")),
+            ]),
+            vec![],
+            vec![],
+        );
+        let (_, s, ps) = apply_import_directive_checked(&d, abc_scope());
+        assert!(ps
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::ModuleDoesntExport { .. })));
+        assert_eq!(names_of(&s), vec!["a"]);
+    }
+
+    #[test]
+    fn importing_the_same_name_twice_is_an_error() {
+        // `using (a) renaming (b to a)`: `a` is imported twice.
+        let d = dir(
+            CUsing::Using(vec![ImportedName::ImportedName(cname("a"))]),
+            vec![],
+            vec![ren("b", cname("a"))],
+        );
+        assert!(problems(&d)
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::DuplicateImports(_))));
+    }
+
+    #[test]
+    fn hiding_a_name_next_to_using_is_useless() {
+        let d = dir(
+            CUsing::Using(vec![ImportedName::ImportedName(cname("a"))]),
+            vec![ImportedName::ImportedName(cname("b"))],
+            vec![],
+        );
+        let (d2, _, ps) = apply_import_directive_checked(&d, abc_scope());
+        assert!(ps
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::UselessHiding(_))));
+        // `hiding` has served its purpose and is emptied.
+        assert!(d2.hiding.is_empty());
+    }
+
+    #[test]
+    fn a_fixity_on_renaming_module_is_useless() {
+        use crate::fixity::Fixity;
+        let d = dir(
+            CUsing::UseEverything,
+            vec![],
+            vec![CRenaming {
+                from: ImportedName::ImportedModule(cname("Sub")),
+                to: ImportedName::ImportedModule(cname("Sub2")),
+                fixity: Some(Fixity::NONE),
+                to_range: Range::None,
+            }],
+        );
+        assert!(problems(&d)
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::FixityInRenamingModule(_))));
+    }
+
+    #[test]
+    fn a_clash_via_renaming_is_reported_by_the_checked_version_too() {
+        let d = dir(CUsing::UseEverything, vec![], vec![ren("a", cname("b"))]);
+        assert!(problems(&d).iter().any(|p| matches!(
+            p,
+            ImportDirectiveProblem::ClashesViaRenaming(NameOrModule::NameNotModule, _)
+        )));
+    }
+
+    #[test]
+    fn a_directive_may_not_mention_private_things() {
+        // Issue #4773: `restrictPrivate` runs before the directive is applied,
+        // so a private name is simply not there to be used.
+        let mut s = abc_scope();
+        s = s.add_name_to_scope(
+            NameSpaceId::PrivateNS,
+            cname("p"),
+            abs(&["M"], "p", KindOfName::FunName),
+        );
+        let d = dir(
+            CUsing::Using(vec![ImportedName::ImportedName(cname("p"))]),
+            vec![],
+            vec![],
+        );
+        let (_, s2, ps) = apply_import_directive_checked(&d, s);
+        assert!(ps
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::ModuleDoesntExport { .. })));
+        assert!(names_of(&s2).is_empty());
+    }
+
+    /* -- lineage ----------------------------------------------------------- */
+
+    #[test]
+    fn in_scope_because_records_the_opening() {
+        let s = abc_scope();
+        let q = CQName::QName(cname("M"));
+        let s = s.in_scope_because(|w| WhyInScope::Opened(q.clone(), Box::new(w)));
+        let names: NamesInScope = s.all_names_in_scope();
+        let a = names.get(&cname("a")).unwrap().head().clone();
+        assert_eq!(a.lineage, WhyInScope::Opened(q, Box::new(WhyInScope::Defined)));
+    }
+
+    #[test]
+    fn why_in_scope_explains_the_chain() {
+        let opened = WhyInScope::Opened(
+            CQName::QName(cname("M")),
+            Box::new(WhyInScope::Applied(
+                CQName::QName(cname("N")),
+                Box::new(WhyInScope::Defined),
+            )),
+        );
+        let lines = why_in_scope_lines(&Range::None, &opened);
+        assert_eq!(
+            lines,
+            vec![
+                "- the opening of M at ",
+                "- the application of N at ",
+                "- its definition at "
+            ]
+        );
+        assert_eq!(kind_of_name_noun(KindOfName::CoConName), "coinductive constructor");
+        assert_eq!(
+            kind_of_name_noun(KindOfName::DisallowedGeneralizeName),
+            "generalizable variable from let open"
+        );
+    }
+
+    #[test]
+    fn an_anonymous_opening_is_skipped_in_the_explanation() {
+        let why = WhyInScope::Opened(
+            CQName::QName(CName::no_name_()),
+            Box::new(WhyInScope::Defined),
+        );
+        assert_eq!(why_in_scope_lines(&Range::None, &why).len(), 1);
+    }
+
+    /* -- kinds ------------------------------------------------------------- */
+
+    #[test]
+    fn def_name_kinds_are_exactly_those_above_data_name() {
+        let all: Vec<KindOfName> = KindOfName::ALL
+            .iter()
+            .copied()
+            .filter(|&k| is_def_name(k))
+            .collect();
+        assert_eq!(all, DEF_NAME_KINDS);
+    }
+
+    #[test]
+    fn kinds_of_names_membership() {
+        let some = KindsOfNames::some([KindOfName::ConName, KindOfName::FldName]);
+        assert!(some.contains(KindOfName::ConName));
+        assert!(!some.contains(KindOfName::FunName));
+        let except = KindsOfNames::except([KindOfName::ConName]);
+        assert!(!except.contains(KindOfName::ConName));
+        assert!(except.contains(KindOfName::FunName));
+        assert!(KindsOfNames::all().contains(KindOfName::ConName));
+    }
+
+    #[test]
+    fn constructor_induction_is_approximated_only_when_unambiguous() {
+        assert_eq!(is_con_name(KindOfName::CoConName), Some(Induction::CoInductive));
+        assert_eq!(is_con_name(KindOfName::FunName), None);
+        assert_eq!(exact_con_induction([Induction::Inductive]), Some(Induction::Inductive));
+        assert_eq!(
+            exact_con_induction([Induction::Inductive, Induction::CoInductive]),
+            None
+        );
+        assert_eq!(
+            con_kind_of_name_([Induction::Inductive, Induction::CoInductive]),
+            KindOfName::ConName
+        );
+    }
+
+    /* -- name resolution --------------------------------------------------- */
+
+    /// A `ScopeInfo` whose current module `M` has the given names, with the
+    /// inverse maps recomputed.
+    fn info_with(names: &[(CName, AbstractName)]) -> ScopeInfo {
+        let s = scope_of(&["M"], names, &[]);
+        let mut info = ScopeInfo::empty();
+        info.current = mname(&["M"]);
+        info.modules = OrdMap::unit(mname(&["M"]), s);
+        info.recompute_inverse_scope()
+    }
+
+    #[test]
+    fn scope_lookup_finds_a_name_with_its_access() {
+        let a = abs(&["M"], "a", KindOfName::FunName);
+        let info = info_with(&[(cname("a"), a.clone())]);
+        let rs: Vec<(AbstractName, Access)> = info.scope_lookup_(&CQName::QName(cname("a")));
+        assert_eq!(rs.len(), 1);
+        assert_eq!(rs[0].0, a);
+        assert_eq!(rs[0].1, Access::PublicAccess);
+        let none: Vec<AbstractName> = info.scope_lookup(&CQName::QName(cname("zzz")));
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn scope_lookup_reports_every_alternative_of_an_ambiguous_name() {
+        let a1 = abs_n(&["M"], "c", 1, KindOfName::ConName);
+        let a2 = abs_n(&["M"], "c", 2, KindOfName::CoConName);
+        let mut s = scope_of(&["M"], &[(cname("c"), a1.clone())], &[]);
+        s = s.add_name_to_scope(NameSpaceId::PublicNS, cname("c"), a2.clone());
+        let mut info = ScopeInfo::empty();
+        info.current = mname(&["M"]);
+        info.modules = OrdMap::unit(mname(&["M"]), s);
+        let info = info.recompute_inverse_scope();
+        let rs: Vec<AbstractName> = info.scope_lookup(&CQName::QName(cname("c")));
+        assert_eq!(rs, vec![a1.clone(), a2.clone()]);
+
+        // Both are in scope, and both can be printed back.
+        assert!(info.is_name_in_scope(&a1.name));
+        assert!(info.is_name_in_scope(&a2.name));
+
+        // Ambiguity is allowed for constructors but not in general.
+        assert_eq!(
+            info.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousNothing, &a1.name),
+            Vec::new()
+        );
+        assert_eq!(
+            info.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousConProjs, &a1.name),
+            vec![CQName::QName(cname("c"))]
+        );
+        assert_eq!(
+            info.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousAnything, &a1.name),
+            vec![CQName::QName(cname("c"))]
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_field_is_only_unambiguous_among_fields() {
+        let a1 = abs_n(&["M"], "f", 1, KindOfName::FldName);
+        let a2 = abs_n(&["M"], "f", 2, KindOfName::FunName);
+        let mut s = scope_of(&["M"], &[(cname("f"), a1.clone())], &[]);
+        s = s.add_name_to_scope(NameSpaceId::PublicNS, cname("f"), a2);
+        let mut info = ScopeInfo::empty();
+        info.current = mname(&["M"]);
+        info.modules = OrdMap::unit(mname(&["M"]), s);
+        let info = info.recompute_inverse_scope();
+        // The first resolvent is a field but the second is not, so
+        // `AmbiguousConProjs` is not enough.
+        assert_eq!(
+            info.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousConProjs, &a1.name),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn inverse_lookup_prefers_the_less_qualified_rendering() {
+        // `M` has `a`, and a submodule `S` that also exports it, so `a` can be
+        // printed as `a` or as `S.a`.
+        let a = abs(&["M"], "a", KindOfName::FunName);
+        let sub = scope_of(&["M", "S"], &[(cname("a"), a.clone())], &[]);
+        let mut top = scope_of(&["M"], &[(cname("a"), a.clone())], &[]);
+        top = top.add_module_to_scope(NameSpaceId::PublicNS, cname("S"), amod(&["M", "S"]));
+        let mut info = ScopeInfo::empty();
+        info.current = mname(&["M"]);
+        info.modules = OrdMap::unit(mname(&["M"]), top).update(mname(&["M", "S"]), sub);
+        let info = info.recompute_inverse_scope();
+        let rs = info.inverse_scope_lookup_name(&a.name);
+        assert_eq!(rs.first(), Some(&CQName::QName(cname("a"))));
+        assert!(info.is_name_in_scope_unqualified(&a.name));
+    }
+
+    #[test]
+    fn ambiguous_name_reason_lists_every_alternative() {
+        let a1 = abs_n(&["M"], "c", 1, KindOfName::ConName);
+        let a2 = abs_n(&["M"], "c", 2, KindOfName::ConName);
+        let r = AmbiguousNameReason::AmbiguousDeclName(
+            List2::new(a1.clone(), a2.clone(), vec![]),
+        );
+        assert_eq!(r.names().as_slice(), &[a1.name.clone(), a2.name.clone()]);
+
+        let v = LocalVar::new(aname("c"), BindingSource::LambdaBound);
+        let r = AmbiguousNameReason::AmbiguousLocalVar(v, List1::singleton(a1.clone()));
+        assert_eq!(r.names().len(), 2);
+    }
+
+    /* -- restricting ------------------------------------------------------- */
+
+    #[test]
+    fn restrict_private_drops_the_private_name_space_and_the_imports() {
+        let mut s = abc_scope();
+        s = s.add_name_to_scope(
+            NameSpaceId::PrivateNS,
+            cname("p"),
+            abs(&["M"], "p", KindOfName::FunName),
+        );
+        s.imports = OrdMap::unit(CQName::QName(cname("I")), mname(&["I"]));
+        let exported_before: NamesInScope = s.exported_names_in_scope();
+        let r = s.restrict_private();
+        assert!(r.imports.is_empty());
+        assert_eq!(names_of(&r), vec!["a", "b", "c"]);
+        // `exportedNamesInScope . restrictPrivate == exportedNamesInScope`.
+        let exported_after: NamesInScope = r.exported_names_in_scope();
+        assert_eq!(exported_before, exported_after);
+    }
+
+    #[test]
+    fn set_scope_access_moves_everything_to_one_name_space() {
+        let s = abc_scope().set_scope_access(NameSpaceId::PrivateNS);
+        assert!(s.name_space(NameSpaceId::PublicNS).names.is_empty());
+        assert_eq!(s.name_space(NameSpaceId::PrivateNS).names.len(), 3);
+    }
+
+    #[test]
+    fn disallow_generalized_vars_only_touches_generalizable_ones() {
+        let s = scope_of(
+            &["M"],
+            &[
+                (cname("g"), abs(&["M"], "g", KindOfName::GeneralizeName)),
+                (cname("f"), abs(&["M"], "f", KindOfName::FunName)),
+            ],
+            &[],
+        )
+        .disallow_generalized_vars();
+        let names: NamesInScope = s.all_names_in_scope();
+        assert_eq!(
+            names.get(&cname("g")).unwrap().head().kind,
+            KindOfName::DisallowedGeneralizeName
+        );
+        assert_eq!(names.get(&cname("f")).unwrap().head().kind, KindOfName::FunName);
+    }
+
+    #[test]
+    fn rename_canonical_names_rewrites_names_modules_and_the_in_scope_set() {
+        let a = abs(&["M"], "a", KindOfName::FunName);
+        let s = scope_of(&["M"], &[(cname("a"), a.clone())], &[(cname("S"), amod(&["M", "S"]))]);
+        let mut rd = BTreeMap::new();
+        rd.insert(a.name.clone(), qname(&["N"], "a"));
+        let mut rm = BTreeMap::new();
+        rm.insert(mname(&["M", "S"]), mname(&["N", "S"]));
+        let s = s.rename_canonical_names(&rd, &rm);
+        let names: NamesInScope = s.all_names_in_scope();
+        assert_eq!(names.get(&cname("a")).unwrap().head().name, qname(&["N"], "a"));
+        let mods: ModulesInScope = s.all_names_in_scope();
+        assert_eq!(mods.get(&cname("S")).unwrap().head().name, mname(&["N", "S"]));
+        assert!(s
+            .name_space(NameSpaceId::PublicNS)
+            .in_scope
+            .contains(&qname(&["N"], "a")));
+    }
+
+    #[test]
+    fn public_modules_only_keeps_what_the_current_module_can_reach() {
+        let reachable = scope_of(&["M", "R"], &[], &[]);
+        let unreachable = scope_of(&["U"], &[], &[]);
+        let mut top = scope_of(&["M"], &[], &[]);
+        top = top.add_module_to_scope(NameSpaceId::PublicNS, cname("R"), amod(&["M", "R"]));
+        let mut info = ScopeInfo::empty();
+        info.current = mname(&["M"]);
+        info.modules = OrdMap::unit(mname(&["M"]), top)
+            .update(mname(&["M", "R"]), reachable)
+            .update(mname(&["U"]), unreachable);
+        let pm = info.public_modules();
+        assert!(pm.contains_key(&mname(&["M"])));
+        assert!(pm.contains_key(&mname(&["M", "R"])));
+        assert!(!pm.contains_key(&mname(&["U"])));
+    }
+
+    /* -- name parts -------------------------------------------------------- */
+
+    #[test]
+    fn operator_parts_are_indexed_but_plain_names_are_not() {
+        let plus = crate::concrete::name::simple_binary_operator("+");
+        let a = abs(&["M"], "+", KindOfName::FunName);
+        let s = Scope::empty().add_name_to_scope(NameSpaceId::PublicNS, plus, a.clone());
+        let nps = &s.name_space(NameSpaceId::PublicNS).name_parts;
+        assert!(nps.contains_key(&intern("+")));
+
+        // A name with no holes is not an operator, so it has no parts.
+        let s2 = abc_scope();
+        assert!(s2.name_space(NameSpaceId::PublicNS).name_parts.is_empty());
+    }
+
+    #[test]
+    fn recompute_name_parts_agrees_with_incremental_insertion() {
+        let plus = crate::concrete::name::simple_binary_operator("+");
+        let a = abs(&["M"], "+", KindOfName::FunName);
+        let s = Scope::empty().add_name_to_scope(NameSpaceId::PublicNS, plus, a);
+        let s2 = s.clone().recompute_name_parts();
+        assert_eq!(
+            s.name_space(NameSpaceId::PublicNS).name_parts,
+            s2.name_space(NameSpaceId::PublicNS).name_parts
+        );
+    }
+
+    /* -- local variables --------------------------------------------------- */
+
+    #[test]
+    fn a_shadowed_local_prints_with_a_dot_and_is_not_returned() {
+        let v = LocalVar::new(aname("x"), BindingSource::LambdaBound);
+        assert_eq!(v.to_string(), "x");
+        assert!(v.not_shadowed_local().is_some());
+        let v = v.shadow_local(List1::singleton(abs(&["M"], "x", KindOfName::FunName)));
+        assert_eq!(v.to_string(), ".x");
+        assert!(v.not_shadowed_local().is_none());
+        assert!(not_shadowed_locals(&vec![(cname("x"), v)]).is_empty());
+    }
+
+    #[test]
+    fn pattern_bound_becomes_lambda_bound_as_a_module_parameter() {
+        let v = LocalVar::new(
+            aname("x"),
+            BindingSource::PatternBound(crate::common::Hiding::NotHidden),
+        );
+        assert_eq!(v.to_string(), "x");
+        assert_eq!(
+            v.pattern_to_module_bound().binding_source,
+            BindingSource::LambdaBound
+        );
+    }
+
+    /* -- memory: structural sharing --------------------------------------- */
+
+    /// A scope with `n` public names, to make the sharing question interesting.
+    fn big_scope(n: u64) -> Scope {
+        let mut s = Scope::empty();
+        s.name = mname(&["Big"]);
+        for i in 0..n {
+            let x = cname(&format!("x{i}"));
+            let a = AbstractName {
+                name: QName::new(mname(&["Big"]), aname_n("x", i)),
+                kind: KindOfName::FunName,
+                lineage: WhyInScope::Defined,
+                metadata: NameMetadata::none(),
+            };
+            s = s.add_name_to_scope(NameSpaceId::PublicNS, x, a);
+        }
+        s
+    }
+
+    #[test]
+    fn cloning_a_scope_does_not_copy_its_maps() {
+        // This is the property the whole representation is chosen for: a module
+        // application copies a scope, and the copy must share, not duplicate.
+        let s = big_scope(2000);
+        let t = s.clone();
+        for nsid in NameSpaceId::ALL {
+            assert!(
+                s.name_space(nsid).names.ptr_eq(&t.name_space(nsid).names),
+                "the {nsid} name map was copied"
+            );
+            assert!(s.name_space(nsid).modules.ptr_eq(&t.name_space(nsid).modules));
+            assert!(s.name_space(nsid).name_parts.ptr_eq(&t.name_space(nsid).name_parts));
+        }
+        assert!(s.imports.ptr_eq(&t.imports));
+    }
+
+    #[test]
+    fn cloning_a_scope_info_does_not_copy_its_modules() {
+        let mut info = ScopeInfo::empty();
+        info.modules = OrdMap::unit(mname(&["Big"]), big_scope(2000));
+        let copy = info.clone();
+        assert!(info.modules.ptr_eq(&copy.modules));
+        assert!(info.in_scope.ptr_eq(&copy.in_scope));
+    }
+
+    #[test]
+    fn merging_a_small_scope_into_a_big_one_keeps_the_big_one_intact() {
+        let big = big_scope(2000);
+        let small = scope_of(
+            &["S"],
+            &[(cname("just-one"), abs(&["S"], "just-one", KindOfName::FunName))],
+            &[],
+        );
+        let merged = merge_scope(big.clone(), small);
+        // The original is untouched — persistence, not mutation.
+        assert_eq!(big.name_space(NameSpaceId::PublicNS).names.len(), 2000);
+        assert_eq!(merged.name_space(NameSpaceId::PublicNS).names.len(), 2001);
+        // ... and the untouched name spaces are still literally the same maps.
+        assert!(big
+            .name_space(NameSpaceId::ImportedNS)
+            .names
+            .ptr_eq(&merged.name_space(NameSpaceId::ImportedNS).names));
+    }
+
+    #[test]
+    fn restricting_the_private_name_space_shares_the_public_one() {
+        let s = big_scope(2000);
+        let r = s.clone().restrict_private();
+        assert!(s
+            .name_space(NameSpaceId::PublicNS)
+            .names
+            .ptr_eq(&r.name_space(NameSpaceId::PublicNS).names));
+        assert!(r.name_space(NameSpaceId::PrivateNS).names.is_empty());
+    }
+
+    #[test]
+    fn a_scope_is_a_handful_of_words() {
+        // Three name spaces of four persistent handles, plus a module name, a
+        // parent list, an import map and a tag.  Nothing in here is a name
+        // *table*: they all live behind refcounted roots.
+        assert!(
+            std::mem::size_of::<NameSpace>() <= 4 * 32,
+            "{}",
+            std::mem::size_of::<NameSpace>()
+        );
+        assert!(
+            std::mem::size_of::<Scope>() <= 3 * std::mem::size_of::<NameSpace>() + 80,
+            "{}",
+            std::mem::size_of::<Scope>()
+        );
+    }
+
+    /* -- misc -------------------------------------------------------------- */
+
+    #[test]
+    fn scope_copy_info_counts_the_copies() {
+        let mut c = ScopeCopyInfo::default();
+        c.names.insert(
+            qname(&["M"], "a"),
+            List1::cons(qname(&["N"], "a"), vec![qname(&["O"], "a")]),
+        );
+        assert_eq!(renaming_size(&c.names), 2);
+        assert!(!c.is_empty());
+    }
+
+    #[test]
+    fn live_names_are_kept_alive_by_their_module() {
+        let live = LiveNames::SomeLiveNames {
+            modules: [mname(&["M"])].into_iter().collect(),
+            names: BTreeSet::new(),
+        };
+        assert!(live.is_name_alive(&qname(&["M", "Sub"], "x")));
+        assert!(!live.is_name_alive(&qname(&["N"], "x")));
+        assert!(LiveNames::AllLiveNames.is_name_alive(&qname(&["N"], "x")));
+        assert!(matches!(
+            live.clone().append(LiveNames::AllLiveNames),
+            LiveNames::AllLiveNames
+        ));
+    }
+
+    #[test]
+    fn name_space_ids_are_in_the_upstream_order() {
+        assert_eq!(NameSpaceId::PrivateNS.index(), 0);
+        assert_eq!(NameSpaceId::PublicNS.index(), 1);
+        assert_eq!(NameSpaceId::ImportedNS.index(), 2);
+        assert_eq!(local_name_space(&Access::PublicAccess), NameSpaceId::PublicNS);
+        assert_eq!(
+            local_name_space(&Access::PrivateAccess(KwRange::default(), Default::default())),
+            NameSpaceId::PrivateNS
+        );
+        assert_eq!(name_space_access(NameSpaceId::ImportedNS), Access::PublicAccess);
+    }
+
+    #[test]
+    fn an_empty_scope_info_has_the_anonymous_module() {
+        let info = ScopeInfo::empty();
+        assert_eq!(info.current, ModuleName::none());
+        assert!(info.modules.contains_key(&ModuleName::none()));
+        assert_eq!(info, ScopeInfo::empty());
+    }
+}

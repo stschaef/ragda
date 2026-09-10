@@ -171,7 +171,10 @@ pub fn summarise(cases: &[CaseResult]) -> Summary {
     let mut rss: Vec<(u64, String)> = Vec::new();
     for c in cases {
         s.totals.add(c.outcome);
-        s.per_suite.entry(c.suite.clone()).or_default().add(c.outcome);
+        s.per_suite
+            .entry(c.suite.clone())
+            .or_default()
+            .add(c.outcome);
         s.wall_ms_total += c.wall_ms;
         s.cpu_ms_total += c.user_ms.unwrap_or(0.0) + c.sys_ms.unwrap_or(0.0);
         if let Some(b) = c.peak_rss_bytes {
@@ -289,8 +292,7 @@ pub struct BaselineDiff {
 }
 
 pub fn diff_baseline(base: &RunFile, now: &RunFile) -> BaselineDiff {
-    let old: BTreeMap<String, Outcome> =
-        base.cases.iter().map(|c| (c.key(), c.outcome)).collect();
+    let old: BTreeMap<String, Outcome> = base.cases.iter().map(|c| (c.key(), c.outcome)).collect();
     let new: BTreeMap<String, Outcome> = now.cases.iter().map(|c| (c.key(), c.outcome)).collect();
     let mut d = BaselineDiff {
         newly_passing: Vec::new(),
@@ -381,8 +383,11 @@ impl Pairing {
 }
 
 pub fn pair_runs(ours: &RunFile, reference: &RunFile) -> Vec<Pairing> {
-    let refs: BTreeMap<&str, &CaseResult> =
-        reference.cases.iter().map(|c| (c.name.as_str(), c)).collect();
+    let refs: BTreeMap<&str, &CaseResult> = reference
+        .cases
+        .iter()
+        .map(|c| (c.name.as_str(), c))
+        .collect();
     let mut out = Vec::new();
     for c in &ours.cases {
         let Some(r) = refs.get(c.name.as_str()) else {
@@ -426,7 +431,12 @@ fn median(vals: &mut Vec<f64>) -> Option<f64> {
     Some(vals[vals.len() / 2])
 }
 
-pub fn render_comparison(ours: &RunFile, reference: &RunFile, top: usize, markdown: bool) -> String {
+pub fn render_comparison(
+    ours: &RunFile,
+    reference: &RunFile,
+    top: usize,
+    markdown: bool,
+) -> String {
     let pairs = pair_runs(ours, reference);
     let mut out = String::new();
     let _ = writeln!(
@@ -459,7 +469,11 @@ pub fn render_comparison(ours: &RunFile, reference: &RunFile, top: usize, markdo
         "| total wall | {:.1}s | {:.1}s | {:.2}× |",
         ours_wall / 1000.0,
         ref_wall / 1000.0,
-        if ref_wall > 0.0 { ours_wall / ref_wall } else { 0.0 }
+        if ref_wall > 0.0 {
+            ours_wall / ref_wall
+        } else {
+            0.0
+        }
     );
     let _ = writeln!(
         out,

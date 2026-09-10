@@ -290,7 +290,10 @@ fn list_cmd(argv: &[String]) -> Result<ExitCode, String> {
     let repo = resolve_repo(&a)?;
     let suites = resolve_suites(&a, &repo)?;
     println!("{} at {}", repo_name(&repo), repo.root.display());
-    println!("{:<16} {:>7} {:>9} {:<}", "suite", "cases", "skipped", "note");
+    println!(
+        "{:<16} {:>7} {:>9} {:<}",
+        "suite", "cases", "skipped", "note"
+    );
     println!("{}", "-".repeat(72));
     let mut total = 0;
     for s in suites {
@@ -301,7 +304,13 @@ fn list_cmd(argv: &[String]) -> Result<ExitCode, String> {
             .find_map(|c| c.preset_skip.clone())
             .unwrap_or_default();
         total += cases.len();
-        println!("{:<16} {:>7} {:>9} {:<}", s.name(), cases.len(), skipped, note);
+        println!(
+            "{:<16} {:>7} {:>9} {:<}",
+            s.name(),
+            cases.len(),
+            skipped,
+            note
+        );
     }
     println!("{}", "-".repeat(72));
     println!("{:<16} {:>7}", "TOTAL", total);
@@ -474,7 +483,11 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
     };
 
     // Which upstream disable-lists apply.
-    let mut active_filters = vec![FilterSet::Always, FilterSet::SystemDeps, FilterSet::MakefileSetup];
+    let mut active_filters = vec![
+        FilterSet::Always,
+        FilterSet::SystemDeps,
+        FilterSet::MakefileSetup,
+    ];
     if !a.has("fdebug") {
         active_filters.push(FilterSet::FDebug);
     }
@@ -482,9 +495,11 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
         active_filters.push(FilterSet::Exec);
     }
 
-    let jobs = a
-        .num::<usize>("jobs")?
-        .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4));
+    let jobs = a.num::<usize>("jobs")?.unwrap_or_else(|| {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+    });
     let timeout = Duration::from_secs_f64(a.num::<f64>("timeout")?.unwrap_or(60.0));
     let max_rss = match a.get("max-rss") {
         Some(s) => Some(parse_bytes(s)?),
@@ -561,7 +576,10 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
         pwd: repo.root.display().to_string(),
         package: a.get("package-name").map(str::to_owned),
     };
-    let interaction_pwd = repo.abs(suite::interaction_dir(&repo)).display().to_string();
+    let interaction_pwd = repo
+        .abs(suite::interaction_dir(&repo))
+        .display()
+        .to_string();
 
     let started = std::time::Instant::now();
     let results = runner::parallel_map(
@@ -616,7 +634,10 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
             jobs,
             timeout_s: timeout.as_secs_f64(),
             max_rss_bytes: max_rss,
-            disabled_filters: active_filters.iter().map(|f| f.as_str().to_owned()).collect(),
+            disabled_filters: active_filters
+                .iter()
+                .map(|f| f.as_str().to_owned())
+                .collect(),
             capability_handshake: caps.note.clone(),
         },
         host: HostInfo {
@@ -879,7 +900,19 @@ fn default_ragda(a: &Args, quiet: bool) -> Result<PathBuf, String> {
             .status()
             .map_err(|e| format!("cannot run cargo build: {e}"))?;
         if !st.success() {
-            return Err("cargo build failed for agda-cli".to_owned());
+            // The workspace is often mid-edit by another agent. A stale binary
+            // still gives a usable (if out-of-date) measurement, so say so
+            // loudly and carry on rather than losing the run.
+            let path = root.join("target").join(profile).join("ragda");
+            if path.exists() {
+                eprintln!(
+                    "conformance: WARNING cargo build failed; falling back to the existing\n\
+                     conformance: {} , which may be stale.",
+                    path.display()
+                );
+                return Ok(path);
+            }
+            return Err("cargo build failed for agda-cli and no previous binary exists".to_owned());
         }
     }
     let path = root.join("target").join(profile).join("ragda");
@@ -931,7 +964,11 @@ fn selftest_cmd(argv: &[String]) -> Result<ExitCode, String> {
     let mut ok = true;
 
     filters::self_check()?;
-    println!("filters: {} + {} patterns, all within the supported subset", filters::AGDA.len(), filters::MIKAN.len());
+    println!(
+        "filters: {} + {} patterns, all within the supported subset",
+        filters::AGDA.len(),
+        filters::MIKAN.len()
+    );
 
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let tw = TimeWrapper::detect(&self_exe);
@@ -988,7 +1025,9 @@ fn selftest_cmd(argv: &[String]) -> Result<ExitCode, String> {
         }
         None => {
             ok = false;
-            println!("peak RSS for a {alloc_mb} MiB child: NOT MEASURED — this host reports nothing");
+            println!(
+                "peak RSS for a {alloc_mb} MiB child: NOT MEASURED — this host reports nothing"
+            );
         }
     }
 
@@ -1049,8 +1088,11 @@ mod tests {
 
     #[test]
     fn parses_flags_and_values() {
-        let a = Args::parse(&args(&["--repo", "mikan", "--quiet", "--jobs=8"]), &["repo", "jobs"])
-            .unwrap();
+        let a = Args::parse(
+            &args(&["--repo", "mikan", "--quiet", "--jobs=8"]),
+            &["repo", "jobs"],
+        )
+        .unwrap();
         assert_eq!(a.get("repo"), Some("mikan"));
         assert_eq!(a.num::<usize>("jobs").unwrap(), Some(8));
         assert!(a.has("quiet"));

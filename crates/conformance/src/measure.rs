@@ -96,7 +96,8 @@ impl TimeWrapper {
         if !time_path.exists() {
             return None;
         }
-        let tmp = std::env::temp_dir().join(format!("conformance-timeprobe-{}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("conformance-timeprobe-{}", std::process::id()));
 
         // BSD first: `-l` is rejected by GNU time, so there is no ambiguity.
         let ok = Command::new(&time_path)
@@ -364,7 +365,9 @@ fn sample_proc(ids: &[i32]) -> HashMap<i32, u64> {
             continue;
         };
         // Field 5 is pgrp; comm (field 2) may contain spaces, so start after ')'.
-        let Some(close) = stat.rfind(')') else { continue };
+        let Some(close) = stat.rfind(')') else {
+            continue;
+        };
         let fields: Vec<&str> = stat[close + 1..].split_whitespace().collect();
         let Some(pgrp) = fields.get(2).and_then(|s| s.parse::<i32>().ok()) else {
             continue;
@@ -377,7 +380,10 @@ fn sample_proc(ids: &[i32]) -> HashMap<i32, u64> {
         };
         for line in status.lines() {
             if let Some(rest) = line.strip_prefix("VmHWM:") {
-                if let Some(kb) = rest.split_whitespace().next().and_then(|t| t.parse::<u64>().ok())
+                if let Some(kb) = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|t| t.parse::<u64>().ok())
                 {
                     *out.entry(pgrp).or_insert(0) += kb * 1024;
                 }
@@ -512,8 +518,12 @@ mod tests {
 
     #[test]
     fn time_diagnostics_are_recognised() {
-        assert!(TimeWrapper::is_diagnostic_line("time: command terminated abnormally"));
-        assert!(TimeWrapper::is_diagnostic_line("Command terminated by signal 9"));
+        assert!(TimeWrapper::is_diagnostic_line(
+            "time: command terminated abnormally"
+        ));
+        assert!(TimeWrapper::is_diagnostic_line(
+            "Command terminated by signal 9"
+        ));
         assert!(!TimeWrapper::is_diagnostic_line("Foo.agda:1,1-2: error"));
     }
 }

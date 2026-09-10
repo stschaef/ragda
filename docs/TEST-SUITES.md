@@ -125,6 +125,16 @@ character including `/`.
 
 Notes that matter for a reimplementation:
 
+* **`multiline` is on.** `mkRegex` (`test/Utils.hs:301-303`) compiles with
+  `regex-tdfa`'s `defaultCompOpt`, which sets `multiline = True`
+  (`regex-tdfa-1.3.2.2/lib/Text/Regex/TDFA/Common.hs:160-165`); per that
+  module's own documentation (`:92-96`), "inverted bracket expressions `[^` and
+  `.` never match newline". So `[^ (]*` and `.` stop at a line break. Getting
+  this wrong is not academic: without it, rule 2 applied to an error message
+  containing two absolute paths deletes everything between them, and about 280
+  `Fail` cases silently mis-compare. Since no pattern uses `^`, `$` or an
+  explicit newline, applying the whole list line by line is equivalent, and that
+  is what `crates/conformance/src/normalise.rs` does.
 * Rules 2-6 and 15 eat a whole maximal run of non-`space`, non-`(` characters —
   i.e. an absolute path — up to and including the character after
   `Fail`/`Succeed`/`prim`/…. The `.` in `test.Fail.` is a wildcard, so it
@@ -232,8 +242,8 @@ Consequences worth stating plainly:
 * A `Succeed` case *with* a `.warn` file is a genuine golden test on stdout.
 * `Issue481` (`:174-176,183-191`) additionally reads `Issue481.dot` from the cwd.
 
-Counts: 1999 cases in `$AGDA` (after the base-name collapse of §1.4), of which
-155 have a `.warn` golden and 101 have a `.flags` file.
+Counts: 2069 cases in `$AGDA` (after the base-name collapse of §1.4), of which
+161 have a `.warn` golden and 101 have a `.flags` file; 1578 in `$MIKAN`.
 
 ## 3. `test/Fail` — must be rejected
 
@@ -263,9 +273,12 @@ Golden: `X.err` (`:73,75`), compared word-wise per §1.6.
 **Note the two corrections to the folklore description of this suite.** The
 error text is taken from **stdout**, not stderr — Agda prints diagnostics on
 stdout — and stderr only ever appears in a golden file for the *non-42* exit
-codes, via `printProgramResult`. Of the 1765 `.err` goldens in `$AGDA`, 15 begin
+codes, via `printProgramResult`. Of the 1850 `.err` goldens in `$AGDA`, 15 begin
 with `ret >`, i.e. record a non-`TCMError` failure; the rest are bare error
 messages.
+
+Counts: 1850 files at the top level of `test/Fail`, plus `Issue7678` and the six
+customised tests of §3.3 = **1857** cases (`$MIKAN`: 1503).
 
 ### 3.1 What a `.err` file looks like
 
@@ -399,11 +412,13 @@ up one level up (`:42-43`).
 
 Not part of the tasty binary: `test/interaction/Makefile` drives it, one target
 per file matching the glob `*agda` (`:29-33`), i.e. `.agda` and `.lagda` only —
-literate Markdown/reST files in that directory are *not* tests.
+literate Markdown/reST files in that directory are *not* tests. 521 files match;
+the driver is chosen by the first of `.in`, `.hs`, `.sh` that exists
+(`Makefile:55-73`), giving 465 + 20 + 36.
 
 Three shapes of driver (`:54-74`):
 
-1. **`X.in` present (458 cases).** The `.in` file is rewritten by a pipeline of
+1. **`X.in` present (465 cases).** The `.in` file is rewritten by a pipeline of
    `sed` scripts (`:57-67`) and fed to
    `agda -v0 -i . -i .. --interaction --ignore-interfaces --no-default-libraries
    --color=never $(RTS_X)` with stderr merged into stdout. The rewrites are:
@@ -418,9 +433,9 @@ Three shapes of driver (`:54-74`):
    | `s/goal_command N (c) "s"/IOTCM currentFile None Indirect (c N noRange "s")/` | two variants, `:64-65` |
    | `s/currentFile/"X.agda"/g` | the *relative* file name |
    | `s+currentFullPath+"$(pwd)/X.agda"+g` | absolute |
-2. **`X.hs` present (26 cases).** `runghc X.hs $AGDA_BIN` — a Haskell driver
+2. **`X.hs` present (20 cases).** `runghc X.hs $AGDA_BIN` — a Haskell driver
    program that speaks the interaction protocol itself (`:70-71`).
-3. **`X.sh` present (34 cases).** `bash ./X.sh $AGDA_BIN $RUNGHC` (`:72-73`).
+3. **`X.sh` present (36 cases).** `bash ./X.sh $AGDA_BIN $RUNGHC` (`:72-73`).
 
 Three files (`Issue6261a/b/c.agda`) match the glob but have no driver; they are
 auxiliary modules for `Issue6261.sh` and the Makefile's rule for them is
@@ -521,37 +536,42 @@ and cannot be reproduced by an external harness. The harness counts them as
 
 ## 7. Case counts
 
-Produced by `conformance list --repo <r>`; these are the numbers as of this
-checkout. "Cases" is after the base-name collapse of §1.4 and after removing
-upstream's `notTests` fragments, but *before* the disable-filters of §1.8.
+Produced by `conformance list --repo <r> --suite all` against the checkouts on
+this machine. "Cases" is after the base-name collapse of §1.4 and after removing
+upstream's `notTests` fragments and driver-less files, but *before* the
+disable-filters of §1.8.
 
 | Suite | agda | mikan | Harness support |
-|---|---|---|---|
-| `Succeed` | 1999 | 1563 | full |
-| `Fail` | 1766 (1765 + `Issue7678`) | 1431 | full |
-| `Bugs` | 15 | 10 | full |
-| `LibSucceed` | 25 | — | full (needs `std-lib` submodule) |
-| `CubicalSucceed` | 1 | 1 (disabled upstream) | full (needs `cubical` submodule) |
-| `UserManual` | 54 | 44 | full |
-| `BuildSucceed` | 4 (×2 with `-j`) | 2 | full |
+|---|---:|---:|---|
+| `Succeed` | 2069 | 1578 | full |
+| `Fail` | 1857 | 1503 | full (6 customised cases skipped, §3.3) |
+| `Bugs` | 14 | 10 | full |
+| `LibSucceed` | 25 | — | full; needs the `std-lib` submodule |
+| `CubicalSucceed` | 1 | 1 | full; needs the `cubical` submodule (disabled upstream in Mikan) |
+| `UserManual` | 55 | 44 | full |
+| `BuildSucceed` | 8 (4 dirs × {serial, `-j`}) | 4 | full |
 | `BuildFail` | 4 | 4 | full |
-| `Interaction` | 458 `.in` (+26 `.hs`, +34 `.sh`) | 425 `.in` (+~58 in-process scripts) | `.in` cases only |
-| `Compiler` | 137 simple + 10 stdlib + 1 special, × 9 backends | — | discovery only |
-| `LaTeXAndHTML` | 92 × (1 HTML + 2 LaTeX where applicable) | 92 | discovery only |
+| `Interaction` | 521 (465 `.in`, 20 `.hs`, 36 `.sh`) | 428 | `.in` cases only; the rest are `skipped` |
+| `Perf` | — | 3 | full (Fail semantics + a 32 MB ceiling) |
+| `Compiler` | 152 (×9 backends upstream) | — | discovery only |
+| `LaTeXAndHTML` | 92 (×1-3 kinds upstream) | 92 | discovery only |
 | `Interactive` | 3 | — | discovery only |
-| `Internal` | 53 modules | 53 modules | discovery only (port as unit tests) |
-| `Perf` | — | 3 | full (Fail semantics + `--max-rss 32M`) |
+| `Internal` | 56 modules | 48 modules | discovery only; port as Rust unit tests |
+| **runnable total** | **4554** | **3575** | |
+| **including discovery-only** | **4857** | **3715** | |
 
-Default `--suite all` for `--repo agda` is `Succeed Fail Bugs LibSucceed
-CubicalSucceed UserManual BuildSucceed BuildFail Interaction` = **4326** cases;
-adding the discovery-only suites brings the total to **5776**.
+The default `--suite runnable` selection is the first block: 4554 cases for
+`--repo agda`, 3575 for `--repo mikan`. Of the agda selection, 169 are `skipped`
+under the default filters (56 `.sh`/`.hs` interaction drivers, 25 `LibSucceed`
+for the missing submodule, 6 customised `Fail` cases, and 82 disabled by
+upstream's own `fdebug`/`exec`/system-dependency lists).
 
 ---
 
 ## 8. What is awkward to reproduce, and what we do about it
 
 1. **Silence means success.** Under `-v0`, a passing `Succeed` case produces no
-   output at all, so a do-nothing binary scores 100% on 1844 of the 1999
+   output at all, so a do-nothing binary scores 100% on 1908 of the 2069
    cases. The harness therefore refuses to award a pass to a binary that has not
    answered the capability handshake (`--conformance-capabilities`, see
    `crates/conformance/README` section in `main.rs`), classifying every case as
@@ -584,5 +604,94 @@ adding the discovery-only suites brings the total to **5776**.
 12. **RTS options in the argument list.** Upstream passes `+RTS -M1.5G -RTS`
     (§5.1, §5.2) and Mikan's `Perf` suite passes `-M32M` (§6.2). A Rust binary
     has no RTS; the harness translates these to its own `--max-rss` accounting
-    so that the *intent* (a heap cap) is preserved and measured. See
-    `Perf` handling in `suite.rs`.
+    so that the *intent* (a heap cap) is preserved and measured
+    (`Case::rts_heap_cap`; `--no-rts-caps` turns it off).
+13. **The disable patterns are unanchored and over-match.** `Succeed/Issue296`
+    also disables `Issue2960`…; `Fail/FileNotFound` (a Mikan pattern) also
+    disables the *BuildFail* library called `FileNotFound`. Upstream's
+    `matchTest` behaves the same way, so we reproduce it rather than fix it —
+    but it means "disabled test" counts are slightly larger than the lists
+    suggest (82 of 4554 agda cases, not the 71 patterns).
+14. **Peak RSS is not measurable the same way everywhere.** `getrusage` needs
+    `unsafe`, which PORTING.md rule 1 forbids, so the harness runs each case
+    under `/usr/bin/time` and parses `ru_maxrss` — **bytes** on macOS/BSD,
+    **kilobytes** for GNU `time`'s `%M`. Live sampling for `--max-rss`
+    enforcement needs `/proc` (Linux) or `ps -o rss` (macOS ≤ 14); macOS 15+
+    refuses the latter without an entitlement, so on current macOS `--max-rss`
+    classifies a case as `oom` after the fact but cannot kill it. The harness
+    prints that caveat in its summary, and `conformance selftest` verifies the
+    measurement against a child with a known 256 MiB footprint.
+
+---
+
+## 9. The harness
+
+`crates/conformance` implements the above. `scripts/conformance.sh` records the
+standard invocations.
+
+```
+conformance run      --repo agda|mikan --suite … [--binary P | --reference P]
+conformance list     --repo agda|mikan --suite all
+conformance compare  --ours ours.json --reference ref.json [--top N]
+conformance selftest
+```
+
+### 9.1 Outcomes
+
+| Outcome | Meaning |
+|---|---|
+| `pass` | golden matched under the suite's comparison rule |
+| `fail` | ran, produced a *wrong* answer |
+| `error` | could not be executed, or the golden file is missing |
+| `timeout` | exceeded `--timeout` (default 60 s); the process group is killed |
+| `oom` | exceeded `--max-rss` (killed where the platform allows, else flagged) |
+| `unsupported` | the implementation says it has not implemented this |
+| `skipped` | upstream disables it, or the harness cannot drive it |
+
+`unsupported` and `skipped` are excluded from the pass-rate denominator; the
+summary prints both `pass / total` and `pass / attempted`.
+
+### 9.2 The capability handshake
+
+Upstream `Succeed` cases pass on silence (§8.1). To keep the score honest, the
+harness asks the binary what it implements before crediting it with anything:
+
+```
+$ ragda --conformance-capabilities
+conformance-capabilities 1
+suites: Succeed Fail
+```
+
+A binary that does not answer gets every case classified `unsupported` — it is
+still executed, so the run still carries real time and peak-RSS numbers, unless
+`--fast-unsupported` is given. `--reference` and `--assume-capable` bypass the
+handshake. Per-case, `unsupported` is also inferred from exit code 3 or from
+"not implemented"-style text in the output; that inference is *never* applied to
+a `--reference` run.
+
+### 9.3 Measurements
+
+Every executed case records wall time, user and system CPU time, peak RSS and
+the source of that number (`time_wrapper`, `sampler`, `unavailable`). The
+summary reports the median, p95 and maximum peak RSS with the case that produced
+the maximum, plus total CPU. `--json` writes all of it per case.
+
+### 9.4 Differential testing
+
+`--reference <agda>` runs the upstream Haskell binary through exactly the same
+plumbing, which (a) validates the harness — upstream should pass its own suite —
+and (b) produces the reference side of `conformance compare`. The comparison
+report is markdown: aggregate wall/RSS ratios (total, geometric mean, median),
+the worst memory regressions, the best improvements, the worst time regressions,
+and every outcome disagreement. Only cases that *both* runs actually executed are
+paired, so an `unsupported` case can never flatter the ratios.
+
+### 9.5 Deviations from upstream, on purpose
+
+* Cases are ordered by path, not by mtime (§1.4), so two runs are diffable.
+* Comparison for the interaction suite is line-wise-ignoring-whitespace-amount
+  (upstream's `diff -b`) rather than `textDiff`'s whitespace-blind word compare.
+* `cleanOutput` rule 13 (the cabal unit id) is off unless `--package-name` is
+  given; rule 14 covers the usual shapes (§1.5).
+* Upstream's interactive "accept this new golden value?" prompt is not
+  reproduced: the harness never writes to the reference repositories.

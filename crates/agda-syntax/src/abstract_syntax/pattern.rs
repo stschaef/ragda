@@ -780,3 +780,408 @@ pub fn no_dot_or_eq_pattern<A, E>(
         }
     })
 }
+
+/* -------------------------------------------------------------------------- */
+/* Other pattern utilities                                                    */
+/* -------------------------------------------------------------------------- */
+
+impl<E> IsWithP for Pattern<E> {
+    fn is_with_p(self) -> Option<Pattern<E>> {
+        match self {
+            Pattern::WithP(p) => Some(p.pattern),
+            _ => None,
+        }
+    }
+
+    fn has_with_p(&self) -> bool {
+        matches!(self, Pattern::WithP(_))
+    }
+}
+
+/// `splitOffTrailingWithPatterns`: split a pattern list into the patterns
+/// proper and the trailing with-patterns.
+pub fn split_off_trailing_with_patterns(ps: Vec<NAP>) -> (Vec<NAP>, Vec<NAP>) {
+    let n = ps.len();
+    let mut i = n;
+    while i > 0 && ps[i - 1].un_arg.named_thing.has_with_p() {
+        i -= 1;
+    }
+    let mut ps = ps;
+    let tail = ps.split_off(i);
+    (ps, tail)
+}
+
+/// `trailingWithPatterns`.
+pub fn trailing_with_patterns(ps: Vec<NAP>) -> Vec<NAP> {
+    split_off_trailing_with_patterns(ps).1
+}
+
+/// What the next patterns of a spine are.  This view discards the [`PatInfo`].
+#[derive(Clone, Debug)]
+pub enum LHSPatternView<E = Expr> {
+    /// Application patterns (non-empty).
+    LHSAppP(NAPs1<E>),
+    /// A projection pattern; the pattern itself is also stored unmodified.
+    LHSProjP(ProjOrigin, AmbiguousQName, NamedArg<Pattern<E>>),
+    /// With patterns (non-empty).  These are *not* wrapped in
+    /// [`Pattern::WithP`].
+    LHSWithP(List1<Pattern<E>>),
+}
+
+/// `lhsPatternView`: the view of the given list, if it is not empty, together
+/// with the remaining patterns.
+pub fn lhs_pattern_view<E>(
+    ps: Vec<NamedArg<Pattern<E>>>,
+) -> Option<(LHSPatternView<E>, Vec<NamedArg<Pattern<E>>>)> {
+    let mut ps = ps.into_iter();
+    let p0 = ps.next()?;
+    let rest: Vec<NamedArg<Pattern<E>>> = ps.collect();
+    match &p0.un_arg.named_thing {
+        Pattern::ProjP(d) => {
+            let (o, x) = (d.origin, d.name.clone());
+            Some((LHSPatternView::LHSProjP(o, x, p0), rest))
+        }
+        // If the next pattern is a with-pattern, collect the following ones.
+        Pattern::WithP(_) => {
+            let p = match p0.un_arg.named_thing {
+                Pattern::WithP(w) => w.pattern,
+                _ => unreachable!(),
+            };
+            let mut ws = List1::singleton(p);
+            let mut rest = rest.into_iter().peekable();
+            while rest
+                .peek()
+                .is_some_and(|q| q.un_arg.named_thing.has_with_p())
+            {
+                let q = rest.next().expect("peeked");
+                ws.push(
+                    q.un_arg
+                        .named_thing
+                        .is_with_p()
+                        .expect("checked by has_with_p"),
+                );
+            }
+            Some((LHSPatternView::LHSWithP(ws), rest.collect()))
+        }
+        // Otherwise collect the following application patterns.
+        _ => {
+            let mut app = List1::singleton(p0);
+            let mut rest = rest.into_iter().peekable();
+            while rest.peek().is_some_and(|q| {
+                let p = &q.un_arg.named_thing;
+                !matches!(p, Pattern::ProjP(_)) && !p.has_with_p()
+            }) {
+                app.push(rest.next().expect("peeked"));
+            }
+            Some((LHSPatternView::LHSAppP(app), rest.collect()))
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Left-hand-side manipulation                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `lhsToSpine` for a left-hand side.
+pub fn lhs_to_spine(l: LHS) -> SpineLHS {
+    let QNamed { qname, qnamed } = lhs_core_to_spine(l.core);
+    SpineLHS {
+        info: l.info,
+        def_name: qname,
+        pats: qnamed.into_boxed_slice(),
+    }
+}
+
+/// `spineToLhs` for a left-hand side.
+pub fn spine_to_lhs(s: SpineLHS) -> LHS {
+    LHS {
+        info: s.info,
+        core: spine_to_lhs_core(QNamed {
+            qname: s.def_name,
+            qnamed: s.pats.into_vec(),
+        }),
+    }
+}
+
+/// `lhsToSpine` for a clause.
+pub fn clause_to_spine(c: Clause) -> SpineClause {
+    c.map_lhs(lhs_to_spine)
+}
+
+/// `spineToLhs` for a clause.
+pub fn spine_to_clause(c: SpineClause) -> Clause {
+    c.map_lhs(spine_to_lhs)
+}
+
+/// `lhsCoreToSpine`.
+pub fn lhs_core_to_spine<E>(core: LHSCore<E>) -> QNamed<Vec<NamedArg<Pattern<E>>>> {
+    match core {
+        LHSCore::LHSHead { def_name, pats } => QNamed {
+            qname: def_name,
+            qnamed: pats,
+        },
+        LHSCore::LHSProj {
+            destructor,
+            focus,
+            pats,
+        } => {
+            let Arg {
+                arg_info,
+                un_arg: Named { name, named_thing },
+            } = *focus;
+            let mut inner = lhs_core_to_spine(named_thing);
+            inner.qnamed.push(Arg {
+                arg_info,
+                un_arg: Named {
+                    name,
+                    named_thing: Pattern::ProjP(Box::new(pat::ProjP {
+                        info: pat_no_range(),
+                        origin: ProjOrigin::ProjPrefix,
+                        name: destructor,
+                    })),
+                },
+            });
+            inner.qnamed.extend(pats);
+            inner
+        }
+        LHSCore::LHSWith {
+            head,
+            with_patterns,
+            pats,
+        } => {
+            let mut inner = lhs_core_to_spine(*head);
+            for w in with_patterns.into_vec() {
+                inner.qnamed.push(from_with_pat(w));
+            }
+            inner.qnamed.extend(pats);
+            inner
+        }
+    }
+}
+
+/// The `fromWithPat` local of `lhsCoreToSpine`: wrap an `Arg` with-pattern back
+/// up as an unnamed [`Pattern::WithP`].
+fn from_with_pat<E>(w: Arg<Pattern<E>>) -> NamedArg<Pattern<E>> {
+    let r = w.un_arg.range();
+    Arg {
+        arg_info: w.arg_info,
+        un_arg: Named {
+            name: None,
+            named_thing: Pattern::WithP(Box::new(pat::WithP {
+                info: PatInfo::new(r),
+                pattern: w.un_arg,
+            })),
+        },
+    }
+}
+
+/// `spineToLhsCore`.
+pub fn spine_to_lhs_core<E: crate::abstract_syntax::name::IsProjP>(
+    q: QNamed<Vec<NamedArg<Pattern<E>>>>,
+) -> LHSCore<E> {
+    lhs_core_add_spine(
+        LHSCore::LHSHead {
+            def_name: q.qname,
+            pats: Vec::new(),
+        },
+        q.qnamed,
+    )
+}
+
+/// `lhsCoreApp`: add applicative (non-projection, non-with) patterns on the
+/// right.
+pub fn lhs_core_app<E>(
+    mut core: LHSCore<E>,
+    ps: impl IntoIterator<Item = NamedArg<Pattern<E>>>,
+) -> LHSCore<E> {
+    core.pats_mut().extend(ps);
+    core
+}
+
+/// `lhsCoreWith`: add with-patterns on the right.
+pub fn lhs_core_with<E>(core: LHSCore<E>, wps: List1<Arg<Pattern<E>>>) -> LHSCore<E> {
+    match core {
+        LHSCore::LHSWith {
+            head,
+            mut with_patterns,
+            pats,
+        } if pats.is_empty() => {
+            for w in wps.into_vec() {
+                with_patterns.push(w);
+            }
+            LHSCore::LHSWith {
+                head,
+                with_patterns,
+                pats,
+            }
+        }
+        core => LHSCore::LHSWith {
+            head: Box::new(core),
+            with_patterns: wps,
+            pats: Vec::new(),
+        },
+    }
+}
+
+/// `lhsCoreAddChunk`.
+pub fn lhs_core_add_chunk<E>(core: LHSCore<E>, chunk: LHSPatternView<E>) -> LHSCore<E> {
+    match chunk {
+        LHSPatternView::LHSAppP(ps) => lhs_core_app(core, ps.into_vec()),
+        LHSPatternView::LHSWithP(wps) => {
+            lhs_core_with(core, wps.map(crate::common::default_arg))
+        }
+        // Prefix projection pattern.
+        LHSPatternView::LHSProjP(ProjOrigin::ProjPrefix, d, np) => LHSCore::LHSProj {
+            destructor: d,
+            focus: Box::new(Arg {
+                arg_info: np.arg_info,
+                un_arg: Named {
+                    name: np.un_arg.name,
+                    named_thing: core,
+                },
+            }),
+            pats: Vec::new(),
+        },
+        // Postfix projection pattern.
+        LHSPatternView::LHSProjP(_, _, np) => lhs_core_app(core, [np]),
+    }
+}
+
+/// `lhsCoreAddSpine`: add projection, with and applicative patterns on the
+/// right.
+pub fn lhs_core_add_spine<E: crate::abstract_syntax::name::IsProjP>(
+    mut core: LHSCore<E>,
+    ps: Vec<NamedArg<Pattern<E>>>,
+) -> LHSCore<E> {
+    let mut ps = ps;
+    // Recurse on `lhs_pattern_view` until no patterns are left.
+    while let Some((v, rest)) = lhs_pattern_view(ps) {
+        // Andreas, 2016-06-13: if the projection was written prefix by the
+        // user, or it is a fully applied operator, turn it into prefix form.
+        let chunk = match v {
+            LHSPatternView::LHSProjP(ProjOrigin::ProjPrefix, d, np) => {
+                LHSPatternView::LHSProjP(ProjOrigin::ProjPrefix, d, np)
+            }
+            LHSPatternView::LHSProjP(o, d, np) => {
+                let nh = d.num_holes();
+                if nh > 0 && nh <= 1 + rest.len() {
+                    LHSPatternView::LHSProjP(ProjOrigin::ProjPrefix, d, np)
+                } else {
+                    LHSPatternView::LHSProjP(o, d, np)
+                }
+            }
+            v => v,
+        };
+        core = lhs_core_add_chunk(core, chunk);
+        ps = rest;
+    }
+    core
+}
+
+/// `lhsCoreAllPatterns`: used for checking pattern linearity.
+pub fn lhs_core_all_patterns<E>(core: LHSCore<E>) -> Vec<Pattern<E>> {
+    lhs_core_to_spine(core)
+        .qnamed
+        .into_iter()
+        .map(|a| a.un_arg.named_thing)
+        .collect()
+}
+
+/// `lhsCoreToPattern`: used in `Agda.Syntax.Translation.AbstractToConcrete`.
+/// Returns a [`Pattern::DefP`].
+///
+/// Upstream's `LHSWith` case is `__IMPOSSIBLE__` unless the head turns into a
+/// `DefP`, which it always does; the recursion here makes that structural.
+pub fn lhs_core_to_pattern(core: LHSCore) -> Pattern {
+    // TODO (upstream too): preserve the range.
+    fn def_p(name: AmbiguousQName, args: Vec<NamedArg<Pattern>>) -> Pattern {
+        Pattern::DefP(Box::new(pat::DefP {
+            info: pat_no_range(),
+            name,
+            args: args.into_boxed_slice(),
+        }))
+    }
+    match core {
+        LHSCore::LHSHead { def_name, pats } => def_p(AmbiguousQName::unambiguous(def_name), pats),
+        LHSCore::LHSProj {
+            destructor,
+            focus,
+            pats,
+        } => {
+            let Arg {
+                arg_info,
+                un_arg: Named { name, named_thing },
+            } = *focus;
+            let mut args = vec![Arg {
+                arg_info,
+                un_arg: Named {
+                    name,
+                    named_thing: lhs_core_to_pattern(named_thing),
+                },
+            }];
+            args.extend(pats);
+            def_p(destructor, args)
+        }
+        LHSCore::LHSWith {
+            head,
+            with_patterns,
+            pats,
+        } => match lhs_core_to_pattern(*head) {
+            Pattern::DefP(d) => {
+                let pat::DefP { info, name, args } = *d;
+                let mut args = args.into_vec();
+                for w in with_patterns.into_vec() {
+                    args.push(from_with_pat(w));
+                }
+                args.extend(pats);
+                Pattern::DefP(Box::new(pat::DefP {
+                    info,
+                    name,
+                    args: args.into_boxed_slice(),
+                }))
+            }
+            // `lhsCoreToPattern` always returns a `DefP`, so this is dead.
+            p => p,
+        },
+    }
+}
+
+/// `mapLHSHead`.
+pub fn map_lhs_head(
+    f: &dyn Fn(QName, Vec<NamedArg<Pattern>>) -> LHSCore,
+    core: LHSCore,
+) -> LHSCore {
+    match core {
+        LHSCore::LHSHead { def_name, pats } => f(def_name, pats),
+        LHSCore::LHSProj {
+            destructor,
+            focus,
+            pats,
+        } => {
+            let Arg {
+                arg_info,
+                un_arg: Named { name, named_thing },
+            } = *focus;
+            LHSCore::LHSProj {
+                destructor,
+                focus: Box::new(Arg {
+                    arg_info,
+                    un_arg: Named {
+                        name,
+                        named_thing: map_lhs_head(f, named_thing),
+                    },
+                }),
+                pats,
+            }
+        }
+        LHSCore::LHSWith {
+            head,
+            with_patterns,
+            pats,
+        } => LHSCore::LHSWith {
+            head: Box::new(map_lhs_head(f, *head)),
+            with_patterns,
+            pats,
+        },
+    }
+}

@@ -142,11 +142,33 @@ pub type VerboseKey = String;
 pub type VerboseKeyItem = String;
 pub type VerboseLevel = i32;
 
+/// A trie from dotted verbosity keys to levels, wrapping [`Trie`] with an
+/// *extensional* [`PartialEq`] (comparing [`Trie::to_list`] output).
+///
+/// `agda_utils::trie`'s own docs explain why `Trie` deliberately has no
+/// derived `PartialEq`: `delete`/`adjust` can leave behind a structurally
+/// different but extensionally identical trie (an empty child node where
+/// there used to be a value), so a derived, structural `Eq` would call two
+/// tries unequal even though every [`Trie::lookup`] agrees. `PragmaOptions`
+/// needs `Eq` (for [`super::base::recheck_because_pragma_options_changed`]
+/// and general testing) at the *value* level Agda's own `deriving (Eq)` on
+/// `PragmaOptions` gets from `Data.Map`'s properly extensional `Eq`
+/// instance — this wrapper is how that is recovered without weakening
+/// `Trie` itself.
+#[derive(Clone, Debug, Default)]
+pub struct VerbosityTrie(pub Trie<VerboseKeyItem, VerboseLevel>);
+
+impl PartialEq for VerbosityTrie {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_list() == other.0.to_list()
+    }
+}
+
 /// A verbosity setting: `None` when no `-v`/`--verbose` flag has been given
 /// at all (the fast, common case upstream optimises for); otherwise a trie
 /// from dotted verbosity keys to levels. `Verbosity = Strict.Maybe (Trie
 /// VerboseKeyItem VerboseLevel)`.
-pub type Verbosity = Option<Trie<VerboseKeyItem, VerboseLevel>>;
+pub type Verbosity = Option<VerbosityTrie>;
 
 /* -------------------------------------------------------------------------- */
 /* Small enumerations                                                        */

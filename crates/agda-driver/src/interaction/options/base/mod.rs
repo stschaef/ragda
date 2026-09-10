@@ -539,8 +539,8 @@ pub struct InfectiveCoinfectiveOption {
     pub kind: InfectiveCoinfective,
     /// Is `current` compatible with an imported module's options,
     /// specifically for this option?
-    pub ok: fn(current: &PragmaOptions, imported: &PragmaOptions) -> bool,
-    pub warning: fn(imported_module: &str) -> String,
+    pub ok: Box<dyn Fn(&PragmaOptions, &PragmaOptions) -> bool>,
+    pub warning: Box<dyn Fn(&str) -> String>,
 }
 
 fn infective_option(
@@ -551,10 +551,10 @@ fn infective_option(
         active,
         description,
         kind: InfectiveCoinfective::Infective,
-        ok: move |current, imported| !active(imported) || active(current),
-        warning: move |m| {
+        ok: Box::new(move |current, imported| !active(imported) || active(current)),
+        warning: Box::new(move |m| {
             format!("Importing module {m} using the {description} flag from a module which does not.")
-        },
+        }),
     }
 }
 
@@ -566,10 +566,10 @@ fn coinfective_option(
         active,
         description,
         kind: InfectiveCoinfective::Coinfective,
-        ok: move |current, imported| !active(current) || active(imported),
-        warning: move |m| {
+        ok: Box::new(move |current, imported| !active(current) || active(imported)),
+        warning: Box::new(move |m| {
             format!("Importing module {m} not using the {description} flag from a module which does.")
-        },
+        }),
     }
 }
 

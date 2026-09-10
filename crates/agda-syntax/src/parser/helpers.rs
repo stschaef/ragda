@@ -34,6 +34,7 @@ use crate::concrete::attribute::{
     attr_name, expr_to_attribute, is_quantity_attribute, is_relevance_attribute,
     is_tactic_attribute, set_pristine_attribute, tactic_attributes, Attr, Attribute,
 };
+use crate::concrete::is_allowed_before_module;
 use crate::concrete::name::{string_name_parts, Name, NamePart, QName};
 use crate::concrete::pattern::is_pattern;
 use crate::concrete::*;
@@ -155,24 +156,12 @@ pub fn figure_out_top_level_module(ds00: Vec<Declaration>) -> Module {
             let mut ds2: Vec<Declaration> = ds.split_off(i);
             let mut ds0 = ds;
             let m = match ds2.remove(0) {
-                Declaration::Module {
-                    range,
-                    erased,
-                    name,
-                    telescope,
-                    decls: ds1,
-                } => {
+                Declaration::Module(range, erased, name, telescope, ds1) => {
                     // Move unindented declarations into the top-level module.
                     let (ds1, ds2new) = rectify_non_indented_decls(ds1, ds2);
                     ds2 = ds2new;
                     let m = name.clone();
-                    ds0.push(Declaration::Module {
-                        range,
-                        erased,
-                        name,
-                        telescope,
-                        decls: ds1,
-                    });
+                    ds0.push(Declaration::Module(range, erased, name, telescope, ds1));
                     m
                 }
                 _ => unreachable!("figureOutTopLevelModule: not a module"),
@@ -187,13 +176,7 @@ pub fn figure_out_top_level_module(ds00: Vec<Declaration>) -> Module {
             // needs a range: the beginning of the file.
             let r = get_range(ds.as_slice()).beginning_of();
             let m = QName::QName(Name::no_name(r.clone()));
-            let d = Declaration::Module {
-                range: r,
-                erased: default_erased(),
-                name: m.clone(),
-                telescope: Vec::new(),
-                decls: ds,
-            };
+            let d = Declaration::Module(r, default_erased(), m.clone(), Vec::new(), ds);
             (m, vec![d])
         }
     };
@@ -222,28 +205,27 @@ fn rectify_non_indented_decls(
 
 /// `isModule`.
 pub fn is_module(d: &Declaration) -> bool {
-    matches!(d, Declaration::Module { .. })
+    matches!(d, Declaration::Module(..))
 }
 
 fn module_name_is_qualified(d: &Declaration) -> bool {
     match d {
-        Declaration::Module { name, .. } => name.is_qualified(),
+        Declaration::Module(_, _, name, ..) => name.is_qualified(),
         _ => false,
     }
 }
 
-/// `spanAllowedBeforeModule`: the index of the first declaration that is not
+/// `spanAllowedBeforeModule`, as an index: the first declaration that is not
 /// allowed before the top-level module.
 ///
-/// Upstream this lives in `Agda.Syntax.Concrete`; it is used only here.
+/// The predicate itself is `Agda.Syntax.Concrete.isAllowedBeforeModule`, and
+/// lives with the syntax it inspects.
 fn span_allowed_before_module(ds: &[Declaration]) -> Option<usize> {
-    fn allowed(d: &Declaration) -> bool {
-        matches!(
-            d,
-            Declaration::Pragma(_) | Declaration::Import { .. } | Declaration::ModuleMacro { .. }
-        ) || matches!(d, Declaration::Open { .. })
-    }
-    Some(ds.iter().position(|d| !allowed(d)).unwrap_or(ds.len()))
+    Some(
+        ds.iter()
+            .position(|d| !is_allowed_before_module(d))
+            .unwrap_or(ds.len()),
+    )
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1184,13 +1166,13 @@ pub fn fun_clause_or_type_sigs(
             // Issue #7988: allow attributes in a function clause.
             let info = apply_attrs(ctx, attrs, info)?;
             lhs.original_pattern = p;
-            Ok(List1::singleton(Declaration::FunClause {
+            Ok(List1::singleton(Declaration::FunClause(
                 info,
                 lhs,
                 rhs,
-                where_clause: wh,
-                catchall: Catchall::NoCatchall,
-            }))
+                wh,
+                Catchall::NoCatchall,
+            )))
         }
         RHSOrTypeSigs::TypeSigsRHS(e) => {
             if !matches!(wh, WhereClause::NoWhere) {

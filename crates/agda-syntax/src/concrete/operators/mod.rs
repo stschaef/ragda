@@ -83,7 +83,10 @@ pub mod monad;
 pub mod parser;
 
 use crate::abstract_syntax::name::{self as a, KindOfName};
-use crate::common::{DisplayLHS, ExprKind, MaybePlaceholder, NamedArg, PositionInName};
+use crate::common::{
+    named_arg, no_placeholder, set_named_arg, DisplayLHS, MaybePlaceholder, NamedArg,
+    PositionInName,
+};
 use crate::concrete::name::{Name, NamePart, QName};
 use crate::concrete::pattern::{lhs_core_add_spine, pattern_app_view, pattern_qnames};
 use crate::concrete::{
@@ -99,8 +102,7 @@ use agda_utils::{intern, List1, Symbol};
 
 use monad::{Cont, MemoKey, Pos, PrecedenceKey, St};
 use parser::{
-    app, at_least_two_parts, atom_p, mk_arg, op_p, placeholder, ExprView, Input, IsExpr, NKind,
-    OpMatch, ParseSections, Tok,
+    app, atom_p, mk_arg, op_p, placeholder, ExprView, Input, IsExpr, OpMatch, ParseSections, NK,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,6 +154,24 @@ pub trait NotationsInScope {
         names_in_expr: &BTreeSet<QName>,
         kinds: &[KindOfName],
     ) -> Vec<List1<NewNotation>>;
+}
+
+/// Should expressions or patterns be parsed?
+///
+/// Deviation: `ExprKind` belongs to `Agda.Syntax.Common`, which has not grown
+/// it yet (`DisplayLHS`, its argument, is already there).  It should move to
+/// [`crate::common`] and this definition be deleted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExprKind {
+    IsExpr,
+    IsPattern(DisplayLHS),
+}
+
+impl ExprKind {
+    /// `isKindPattern`.
+    pub fn is_pattern(self) -> bool {
+        matches!(self, ExprKind::IsPattern(_))
+    }
 }
 
 /// `conLikeNameKinds`, from `Agda.Syntax.Scope.Base`.
@@ -386,7 +406,7 @@ impl<E: IsExpr> Partial<E> {
             &g.sections[sect],
             kind,
             other,
-            Some(MaybePlaceholder::no_placeholder(y)),
+            Some(no_placeholder(y)),
         )
     }
 
@@ -401,7 +421,7 @@ impl<E: IsExpr> Partial<E> {
         m.build(
             &g.sections[sect],
             kind,
-            Some(MaybePlaceholder::no_placeholder(x)),
+            Some(no_placeholder(x)),
             other,
         )
     }
@@ -487,8 +507,8 @@ fn p_non_assoc<E: IsExpr + 'static>(
                                 let e = m.clone().build(
                                     &run.g.sections[sect],
                                     NK::In,
-                                    Some(MaybePlaceholder::no_placeholder((*x).clone())),
-                                    Some(MaybePlaceholder::no_placeholder((**y).clone())),
+                                    Some(no_placeholder((*x).clone())),
+                                    Some(no_placeholder((**y).clone())),
                                 );
                                 k(run, st, p3, &Rc::new(e));
                             }),
@@ -618,7 +638,7 @@ fn p_pre_right<E: IsExpr + 'static>(
                                 &Partial {
                                     sect,
                                     kind: NK::In,
-                                    other: Some(MaybePlaceholder::no_placeholder((*x).clone())),
+                                    other: Some(no_placeholder((*x).clone())),
                                     m: m.clone(),
                                 },
                             )
@@ -753,7 +773,7 @@ fn p_post_left<E: IsExpr + 'static>(
                             &Partial {
                                 sect,
                                 kind: NK::In,
-                                other: Some(MaybePlaceholder::no_placeholder((**y).clone())),
+                                other: Some(no_placeholder((**y).clone())),
                                 m: m.clone(),
                             },
                         )
@@ -1056,8 +1076,8 @@ fn sect_info(s: &NotationSection<a::Name>, parse_sections: ParseSections) -> Sec
                 }
             }
             _ => PartSym {
-                qualified: Symbol::default(),
-                bare: Symbol::default(),
+                qualified: intern(""),
+                bare: intern(""),
             },
         })
         .collect();
@@ -1442,4 +1462,660 @@ pub fn build_parsers<E: IsExpr + 'static>(
     scope
         .has_operators(names_in_expr)
         .then(|| always_build_parsers(scope, kind, top, names_in_expr))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Parse functions                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// The `QName`s an expression mentions, which is what the grammar is built
+/// from.  `[ q | Ident q <- es ]`.
+fn expr_names(es: &[Expr]) -> BTreeSet<QName> {
+    es.iter()
+        .filter_map(|e| match e {
+            Expr::Ident(q) => Some((**q).clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `defaultArg`/`hide`/`makeInstance` on a raw argument of an application.
+fn to_named_arg(e: Expr) -> NamedArg<Expr> {
+    mk_arg(e)
+}
+
+/// Parse a list of expressions (typically from a `RawApp`) into an application.
+///
+/// `parseApplication`.
+pub fn parse_application(scope: &dyn NotationsInScope, es: List2<Expr>) -> Res<Expr> {
+    let es0: Vec<Expr> = es.iter().cloned().collect();
+    let names = expr_names(&es0);
+    let Some(p) = build_parsers::<Expr>(scope, ExprKind::IsExpr, None, &names) else {
+        // No operators or notations in scope: a plain left-nested application.
+        let mut it = es0.into_iter();
+        let mut acc = it.next().expect("List2 has at least two elements");
+        for e in it {
+            acc = app(acc, to_named_arg(e));
+        }
+        return Ok(acc);
+    };
+    let mut rs = p.parse(es0);
+    match rs.len() {
+        1 => Ok(rs.pop().expect("checked length")),
+        0 => Err(Box::new(OperatorInformation {
+            sections: p.operators,
+            error: OperatorError::NoParseForApplication(es),
+        })),
+        _ => {
+            let alts = List1::from_vec(rs.into_iter().map(full_paren).collect())
+                .expect("at least two parses");
+            Err(Box::new(OperatorInformation {
+                sections: p.operators,
+                error: OperatorError::AmbiguousParseForApplication(es, alts),
+            }))
+        }
+    }
+}
+
+/// Parse the arguments of a raw application with known head.
+///
+/// `parseArguments`.
+pub fn parse_arguments(
+    scope: &dyn NotationsInScope,
+    hd: Expr,
+    es: Vec<Expr>,
+) -> Res<Vec<NamedArg<Expr>>> {
+    if es.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names = expr_names(&es);
+    let Some(p) = build_parsers::<Expr>(scope, ExprKind::IsExpr, None, &names) else {
+        return Ok(es.into_iter().map(to_named_arg).collect());
+    };
+    // The raw application, for error reporting.
+    let es2 = {
+        let mut v = es.clone();
+        let e1 = v.remove(0);
+        List2::new(hd.clone(), e1, v)
+    };
+    let mut rs = p.parse_args(es);
+    match rs.len() {
+        1 => Ok(rs.pop().expect("checked length")),
+        0 => Err(Box::new(OperatorInformation {
+            sections: p.operators,
+            error: OperatorError::NoParseForApplication(es2),
+        })),
+        _ => {
+            let alts = List1::from_vec(
+                rs.into_iter()
+                    .map(|as_| {
+                        let mut acc = hd.clone();
+                        for a in as_ {
+                            acc = app(acc, a);
+                        }
+                        full_paren(acc)
+                    })
+                    .collect(),
+            )
+            .expect("at least two parses");
+            Err(Box::new(OperatorInformation {
+                sections: p.operators,
+                error: OperatorError::AmbiguousParseForApplication(es2, alts),
+            }))
+        }
+    }
+}
+
+/// The result of [`parse_lhs_`].  `ParseLHS`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParseLHS {
+    /// We parsed a pattern.
+    ParsePattern(Pattern),
+    /// We parsed a left-hand side.
+    ParseLHS(QName, LHSCore),
+}
+
+/// Parses all `RawAppP`s in the given pattern using the given parser, returning
+/// the list of possible parses.
+///
+/// Naturally, does not recurse into `DotP`, as that contains no pattern.
+/// Returns the empty list if the given parser does so, or if a `HiddenP` or
+/// `InstanceP` is encountered.
+///
+/// `parsePat`.
+fn parse_pat(parse: &dyn Fn(Vec<Pattern>) -> Vec<Pattern>, p: Pattern) -> Vec<Pattern> {
+    use Pattern::*;
+    // `traverse` over a list of alternatives: the cartesian product.
+    fn seq<T: Clone>(xss: Vec<Vec<T>>) -> Vec<Vec<T>> {
+        let mut out: Vec<Vec<T>> = vec![Vec::new()];
+        for xs in xss {
+            let mut next = Vec::new();
+            for acc in &out {
+                for x in &xs {
+                    let mut a = acc.clone();
+                    a.push(x.clone());
+                    next.push(a);
+                }
+            }
+            out = next;
+        }
+        out
+    }
+    match p {
+        AppP(b) => {
+            let crate::concrete::AppP { fun, arg } = *b;
+            let funs = parse_pat(parse, fun);
+            let args = parse_pat(parse, named_arg_owned(&arg));
+            let mut out = Vec::new();
+            for f in &funs {
+                for a in &args {
+                    out.push(full_paren_(AppP(Box::new(crate::concrete::AppP {
+                        fun: f.clone(),
+                        arg: set_named_arg(arg.clone(), a.clone()),
+                    }))));
+                }
+            }
+            out
+        }
+        RawAppP(_, ps) => parse(ps.iter().cloned().collect())
+            .into_iter()
+            .flat_map(|p| parse_pat(parse, p))
+            .map(full_paren_)
+            .collect(),
+        OpAppP(r, b) => {
+            let crate::concrete::OpAppP { name, names, args } = *b;
+            let alts = seq(args
+                .iter()
+                .map(|a| parse_pat(parse, named_arg_owned(a)))
+                .collect());
+            alts.into_iter()
+                .map(|new| {
+                    let args = List1::from_vec(
+                        args.iter()
+                            .zip(new)
+                            .map(|(a, x)| set_named_arg(a.clone(), x))
+                            .collect(),
+                    )
+                    .expect("OpAppP has at least one argument");
+                    full_paren_(OpAppP(
+                        r.clone(),
+                        Box::new(crate::concrete::OpAppP {
+                            name: name.clone(),
+                            names: names.clone(),
+                            args,
+                        }),
+                    ))
+                })
+                .collect()
+        }
+        // Bad hidden/instance argument.
+        HiddenP(_, _) | InstanceP(_, _) => Vec::new(),
+        AsP(r, b) => parse_pat(parse, b.pattern.clone())
+            .into_iter()
+            .map(|q| {
+                AsP(
+                    r.clone(),
+                    Box::new(crate::concrete::AsP {
+                        name: b.name.clone(),
+                        pattern: q,
+                    }),
+                )
+            })
+            .collect(),
+        p @ DotP(_, _) => vec![p],
+        ParenP(_, q) => parse_pat(parse, *q).into_iter().map(full_paren_).collect(),
+        p @ (WildP(_) | AbsurdP(_) | LitP(_, _) | QuoteP(_) | IdentP(_, _) | EqualP(_, _)) => {
+            vec![p]
+        }
+        RecP(kwr, b) => {
+            let crate::concrete::RecP { range, fields } = *b;
+            let alts = seq(fields
+                .iter()
+                .map(|f| parse_pat(parse, f.expr.clone()))
+                .collect());
+            alts.into_iter()
+                .map(|new| {
+                    RecP(
+                        kwr.clone(),
+                        Box::new(crate::concrete::RecP {
+                            range: range.clone(),
+                            fields: fields
+                                .iter()
+                                .zip(new)
+                                .map(|(f, e)| crate::concrete::FieldAssignment {
+                                    name: f.name.clone(),
+                                    expr: e,
+                                })
+                                .collect(),
+                        }),
+                    )
+                })
+                .collect()
+        }
+        // Bad ellipsis.
+        EllipsisP(_, None) => Vec::new(),
+        EllipsisP(r, Some(q)) => parse_pat(parse, *q)
+            .into_iter()
+            .map(|q| EllipsisP(r.clone(), Some(Box::new(q))))
+            .collect(),
+        WithP(r, q) => parse_pat(parse, *q)
+            .into_iter()
+            .map(|q| WithP(r.clone(), Box::new(q)))
+            .collect(),
+    }
+}
+
+/// `namedArg`, cloning.
+fn named_arg_owned<T: Clone>(a: &NamedArg<T>) -> T {
+    named_arg(a).clone()
+}
+
+/// Name sets for classifying a pattern.  `PatternCheckConfig`.
+struct PatternCheckConfig<'a> {
+    /// Name of the defined symbol.
+    top: Option<&'a QName>,
+    /// Valid constructor names.
+    cons: BTreeSet<QName>,
+    /// Valid field names.
+    flds: BTreeSet<QName>,
+}
+
+/// The monad for pattern checking and classification.
+///
+/// The error is either nothing or a subpattern that was found to be invalid.
+type PM<T> = Result<T, Option<Pattern>>;
+
+/// Returns zero or one classified patterns.  In case of zero, returns the
+/// offending subpattern.
+///
+/// `classifyPattern`.
+fn classify_pattern(conf: &PatternCheckConfig<'_>, p: Pattern) -> PM<ParseLHS> {
+    let view = pattern_app_view(p.clone());
+    let (head, ps) = (view.head().clone(), view.tail().to_vec());
+    let head_ident = match named_arg(&head) {
+        Pattern::IdentP(_, x) => Some((**x).clone()),
+        _ => None,
+    };
+
+    // case @f ps@
+    if let Some(x) = &head_ident {
+        if conf.top == Some(x) {
+            for q in &ps {
+                valid_con_pattern(&conf.cons, named_arg(q))?;
+            }
+            return Ok(ParseLHS::ParseLHS(
+                x.clone(),
+                lhs_core_add_spine(
+                    LHSCore::LHSHead(Box::new(LHSHead {
+                        def_name: x.clone(),
+                        pats: Vec::new(),
+                    })),
+                    ps,
+                ),
+            ));
+        }
+    }
+
+    // case @d ps@: a field can only head a projection (copattern) if we are
+    // parsing a lhs, i.e. if we are looking for the defined name `top`.
+    if let Some(x) = &head_ident {
+        if conf.top.is_some() && conf.flds.contains(x) {
+            // Step 1: check for a valid copattern lhs.
+            let ps0: Vec<NamedArg<ParseLHS>> = ps
+                .iter()
+                .map(|q| {
+                    classify_pattern(conf, named_arg_owned(q))
+                        .map(|r| set_named_arg(q.clone(), r))
+                })
+                .collect::<PM<_>>()?;
+            let n1 = ps0
+                .iter()
+                .take_while(|q| {
+                    matches!(named_arg(*q), ParseLHS::ParsePattern(_))
+                })
+                .count();
+            // No field pattern or def pattern found.
+            let p2 = ps0.get(n1).ok_or(None)?.clone();
+            // Ensure that the rest are patterns rather than lhss.
+            for q in &ps0[n1 + 1..] {
+                if !matches!(named_arg(q), ParseLHS::ParsePattern(_)) {
+                    return Err(None);
+                }
+            }
+            // Step 2: construct the lhs.
+            let (f, lhs0) = match named_arg(&p2) {
+                ParseLHS::ParseLHS(f, lhs) => (f.clone(), lhs.clone()),
+                ParseLHS::ParsePattern(_) => unreachable!("fromParseLHS"),
+            };
+            let lhs = set_named_arg(p2, lhs0);
+            let pats_left = ps[..n1].to_vec();
+            let pats_after = ps[n1 + 1..].to_vec();
+            return Ok(ParseLHS::ParseLHS(
+                f,
+                lhs_core_add_spine(
+                    LHSCore::LHSProj(Box::new(LHSProj {
+                        destructor: x.clone(),
+                        pats_left,
+                        focus: lhs,
+                        pats: Vec::new(),
+                    })),
+                    pats_after,
+                ),
+            ));
+        }
+    }
+
+    // case @...@
+    if let Pattern::EllipsisP(r, Some(q)) = named_arg(&head) {
+        match classify_pattern(conf, (**q).clone())? {
+            ParseLHS::ParsePattern(_) => return Err(None),
+            ParseLHS::ParseLHS(f, core) => {
+                for q in &ps {
+                    valid_con_pattern(&conf.cons, named_arg(q))?;
+                }
+                let ellcore = LHSCore::LHSEllipsis(r.clone(), Box::new(core));
+                return Ok(ParseLHS::ParseLHS(f, lhs_core_add_spine(ellcore, ps)));
+            }
+        }
+    }
+
+    // case: ordinary pattern
+    valid_con_pattern(&conf.cons, &p)?;
+    Ok(ParseLHS::ParsePattern(p))
+}
+
+/// Returns the subpattern that is not a valid constructor pattern, or nothing
+/// if the whole pattern is one.
+///
+/// `validConPattern`.
+fn valid_con_pattern(cons: &BTreeSet<QName>, p: &Pattern) -> PM<()> {
+    use Pattern::*;
+    let view = app_view(p.clone());
+    let (head, args) = (view.head().clone(), view.tail());
+    match (&head, args) {
+        (AppP(_) | OpAppP(_, _) | ParenP(_, _) | RawAppP(_, _) | HiddenP(_, _) | InstanceP(_, _), _) => {
+            unreachable!("validConPattern: eliminated by appView")
+        }
+        // Hopeful cases:
+        (WithP(_, q), []) => valid_con_pattern(cons, q),
+        (_, []) => Ok(()),
+        (IdentP(_, x), _) => {
+            if cons.contains(x) {
+                args.iter().try_for_each(|q| valid_con_pattern(cons, q))
+            } else {
+                Err(Some(p.clone()))
+            }
+        }
+        (QuoteP(_), [_]) => Ok(()),
+        (DotP(_, _), _) => args.iter().try_for_each(|q| valid_con_pattern(cons, q)),
+        // Failures:
+        _ => Err(Some(p.clone())),
+    }
+}
+
+/// `appView`, the helper local to `Agda.Syntax.Concrete.Operators`.
+fn app_view(p: Pattern) -> List1<Pattern> {
+    let mut acc: Vec<Pattern> = Vec::new();
+    let mut cur = p;
+    loop {
+        match cur {
+            Pattern::AppP(b) => {
+                let crate::concrete::AppP { fun, arg } = *b;
+                acc.push(named_arg_owned(&arg));
+                cur = fun;
+            }
+            Pattern::OpAppP(_, b) => {
+                let crate::concrete::OpAppP { name, args, .. } = *b;
+                let mut v = vec![Pattern::IdentP(true, Box::new(name))];
+                v.extend(args.iter().map(named_arg_owned));
+                acc.reverse();
+                v.extend(acc);
+                return List1::from_vec(v).expect("non-empty");
+            }
+            Pattern::ParenP(_, q) => cur = *q,
+            Pattern::RawAppP(_, _) | Pattern::HiddenP(_, _) | Pattern::InstanceP(_, _) => {
+                unreachable!("appView: unresolved application")
+            }
+            p => {
+                acc.reverse();
+                let mut v = vec![p];
+                v.extend(acc);
+                return List1::from_vec(v).expect("non-empty");
+            }
+        }
+    }
+}
+
+/// Parses a left-hand side, workhorse for [`parse_lhs`].
+///
+/// `parseLHS'`.  Returns the classified parse and the operators used, which the
+/// caller needs for error reporting.
+pub fn parse_lhs_(
+    scope: &dyn NotationsInScope,
+    display_lhs: DisplayLHS,
+    lhs_or_pat_syn: LHSOrPatSyn,
+    top: Option<&QName>,
+    p: Pattern,
+) -> Res<(ParseLHS, Vec<NotationSection<a::Name>>)> {
+    if display_lhs == DisplayLHS::NoDisplayLHS && lhs_or_pat_syn == LHSOrPatSyn::IsLHS {
+        if let (Some(qn), Pattern::WildP(_)) = (top, &p) {
+            return Ok((
+                ParseLHS::ParseLHS(
+                    qn.clone(),
+                    LHSCore::LHSHead(Box::new(LHSHead {
+                        def_name: qn.clone(),
+                        pats: Vec::new(),
+                    })),
+                ),
+                Vec::new(),
+            ));
+        }
+    }
+
+    // Build the parser.
+    let mut names: BTreeSet<QName> = pattern_qnames(&p).into_iter().collect();
+    if let Some(t) = top {
+        names.insert(t.clone());
+    }
+    let pat_p = always_build_parsers::<Pattern>(
+        scope,
+        ExprKind::IsPattern(display_lhs),
+        top,
+        &names,
+    );
+
+    // Run the parser.
+    let ps = parse_pat(&|xs| pat_p.parse(xs), p.clone());
+
+    // Classify parse results.
+    let get_names = |kinds: &[KindOfName]| -> BTreeSet<QName> {
+        scope
+            .defined_names(&names, kinds)
+            .into_iter()
+            .map(|c| c.head().name.clone())
+            .collect()
+    };
+    let mut con_kinds: Vec<KindOfName> = Vec::new();
+    if display_lhs == DisplayLHS::YesDisplayLHS {
+        con_kinds.extend_from_slice(DEF_NAME_KINDS);
+    }
+    con_kinds.extend_from_slice(CON_LIKE_NAME_KINDS);
+    let conf = PatternCheckConfig {
+        top,
+        cons: get_names(&con_kinds),
+        flds: get_names(&[KindOfName::FldName]),
+    };
+
+    let mut errs: Vec<Pattern> = Vec::new();
+    let mut results: Vec<(Pattern, ParseLHS)> = Vec::new();
+    for q in ps {
+        match valid_pattern(&conf, top, q) {
+            Ok(r) => results.push(r),
+            Err(e) => errs.extend(e),
+        }
+    }
+
+    match results.len() {
+        1 => Ok((
+            results.pop().expect("checked length").1,
+            pat_p.operators,
+        )),
+        0 => Err(Box::new(OperatorInformation {
+            sections: pat_p.operators,
+            error: OperatorError::NoParseForLHS(lhs_or_pat_syn, errs, p),
+        })),
+        _ => {
+            let mut it = results.into_iter().map(|(q, _)| full_paren_p(q));
+            let r0 = it.next().expect("at least two");
+            let r1 = it.next().expect("at least two");
+            let rest: Vec<Pattern> = it.collect();
+            Err(Box::new(OperatorInformation {
+                sections: pat_p.operators,
+                error: OperatorError::AmbiguousParseForLHS(
+                    lhs_or_pat_syn,
+                    p,
+                    List2::new(r0, r1, rest),
+                ),
+            }))
+        }
+    }
+}
+
+/// The pattern is retained for error reporting in case of ambiguous parses.
+///
+/// `validPattern`.
+fn valid_pattern(
+    conf: &PatternCheckConfig<'_>,
+    top: Option<&QName>,
+    p: Pattern,
+) -> PM<(Pattern, ParseLHS)> {
+    let res = classify_pattern(conf, p.clone())?;
+    match (&res, top) {
+        // Expect a pattern.
+        (ParseLHS::ParsePattern(_), None) => Ok((p, res)),
+        // Expect a lhs.
+        (ParseLHS::ParseLHS(_, _), Some(_)) => Ok((p, res)),
+        _ => Err(None),
+    }
+}
+
+/// Parses a left-hand side, and makes sure that it defines the expected name.
+///
+/// `parseLHS`.
+pub fn parse_lhs(
+    scope: &dyn NotationsInScope,
+    display_lhs: DisplayLHS,
+    top: &QName,
+    p: Pattern,
+) -> Res<LHSCore> {
+    let (res, ops) = parse_lhs_(scope, display_lhs, LHSOrPatSyn::IsLHS, Some(top), p.clone())?;
+    match res {
+        ParseLHS::ParseLHS(_, lhs) => Ok(lhs),
+        ParseLHS::ParsePattern(_) => Err(Box::new(OperatorInformation {
+            sections: ops,
+            error: OperatorError::NoParseForLHS(LHSOrPatSyn::IsLHS, Vec::new(), p),
+        })),
+    }
+}
+
+/// `parsePattern`.
+pub fn parse_pattern(scope: &dyn NotationsInScope, p: Pattern) -> Res<Pattern> {
+    parse_pattern_or_syn(scope, LHSOrPatSyn::IsLHS, p)
+}
+
+/// `parsePatternSyn`.
+pub fn parse_pattern_syn(scope: &dyn NotationsInScope, p: Pattern) -> Res<Pattern> {
+    parse_pattern_or_syn(scope, LHSOrPatSyn::IsPatSyn, p)
+}
+
+/// `parsePatternOrSyn`.
+fn parse_pattern_or_syn(
+    scope: &dyn NotationsInScope,
+    lhs_or_pat_syn: LHSOrPatSyn,
+    p: Pattern,
+) -> Res<Pattern> {
+    let (res, ops) = parse_lhs_(
+        scope,
+        DisplayLHS::NoDisplayLHS,
+        lhs_or_pat_syn,
+        None,
+        p.clone(),
+    )?;
+    match res {
+        ParseLHS::ParsePattern(q) => Ok(q),
+        ParseLHS::ParseLHS(_, _) => Err(Box::new(OperatorInformation {
+            sections: ops,
+            error: OperatorError::NoParseForLHS(lhs_or_pat_syn, Vec::new(), p),
+        })),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inserting parentheses                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `fullParen`: fully parenthesise, then strip the outermost parentheses.
+pub fn full_paren<E: IsExpr>(e: E) -> E {
+    match full_paren_(e).expr_view() {
+        ExprView::ParenV(e) => e,
+        v => E::un_expr_view(v),
+    }
+}
+
+/// [`full_paren`] at [`Pattern`], for the ambiguous-lhs error.
+fn full_paren_p(p: Pattern) -> Pattern {
+    full_paren(p)
+}
+
+/// `fullParen'`: parenthesise every application and operator application.
+pub fn full_paren_<E: IsExpr>(e: E) -> E {
+    use crate::common::{Hiding, LensHiding};
+    let par = |e: E| E::un_expr_view(ExprView::ParenV(e));
+    match e.expr_view() {
+        v @ (ExprView::LocalV(_)
+        | ExprView::WildV(_)
+        | ExprView::OtherV(_)
+        | ExprView::HiddenArgV(_)
+        | ExprView::InstanceArgV(_)
+        | ExprView::ParenV(_)) => E::un_expr_view(v),
+        ExprView::AppV(e1, arg) => {
+            let inner = named_arg_owned(&arg);
+            let inner = match arg.hiding() {
+                Hiding::Hidden | Hiding::Instance(_) => inner,
+                Hiding::NotHidden => full_paren_(inner),
+            };
+            par(E::un_expr_view(ExprView::AppV(
+                full_paren_(e1),
+                set_named_arg(arg, inner),
+            )))
+        }
+        ExprView::OpAppV(x, ns, es) => {
+            let es = es.map(|a| {
+                let inner = named_arg_owned(&a);
+                let inner = match inner {
+                    MaybePlaceholder::Placeholder(p) => MaybePlaceholder::Placeholder(p),
+                    MaybePlaceholder::NoPlaceholder(p, o) => MaybePlaceholder::NoPlaceholder(
+                        p,
+                        match o {
+                            crate::concrete::OpApp::Ordinary(e) => {
+                                crate::concrete::OpApp::Ordinary(full_paren_(e))
+                            }
+                            crate::concrete::OpApp::SyntaxBindingLambda(r, b) => {
+                                crate::concrete::OpApp::SyntaxBindingLambda(
+                                    r,
+                                    Box::new(crate::concrete::SyntaxBindingLambda {
+                                        bindings: b.bindings,
+                                        body: full_paren_(b.body),
+                                    }),
+                                )
+                            }
+                        },
+                    ),
+                };
+                set_named_arg(a, inner)
+            });
+            par(E::un_expr_view(ExprView::OpAppV(x, ns, es)))
+        }
+        ExprView::LamV(bs, body) => par(E::un_expr_view(ExprView::LamV(bs, full_paren(body)))),
+    }
 }
