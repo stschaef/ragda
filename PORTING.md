@@ -83,3 +83,37 @@ line you need rather than editing a `mod.rs` you do not own.
 If a type you need from another module does not exist yet, `use` it at the
 path the table above dictates and write your code against it. A reconciliation
 pass fixes up any mismatch; do not invent a local duplicate.
+
+## Memory is a first-class goal
+
+Agda's practical failure mode on hard developments is not that it is slow, it
+is that it **runs out of memory**, and the memory growth is usually *why* it is
+slow. We take Mikan's stance: minimising the memory footprint of a proof is a
+primary design goal, ranked alongside correctness, and ahead of raw
+single-threaded speed where the two conflict.
+
+Concretely, when you make a representation choice:
+
+1. **Share structure aggressively.** The blow-up in a large development comes
+   from normal forms that repeat the same subterms thousands of times. Prefer
+   representations that let identical subterms *be* one object (hash-consing,
+   interning, arena indices) over ones that copy. A design where
+   `normalise` can duplicate a subtree is a design that OOMs.
+2. **Prefer 4-byte arena indices to 8-byte pointers** for anything that appears
+   in the millions (terms, names, ranges). Half the reference size, better
+   cache density, and no per-object allocator header.
+3. **Do not retain what you can recompute**, and do not let a small live object
+   pin a large dead one. In particular, watch closures and explicit
+   substitutions: an unevaluated substitution that retains an entire context is
+   exactly the leak that kills the Haskell implementation.
+4. **Bound the peak, not just the total.** Streaming and incremental processing
+   beat build-then-consume. Interface files should be decoded lazily rather
+   than inflated wholesale into the heap.
+5. **Fail gracefully rather than being OOM-killed.** Long term we want a
+   configurable memory budget that produces a real Agda error with the
+   offending goal, instead of the kernel killing the process. Keep allocation
+   paths in a shape where that is possible: no unbounded recursion on
+   user-controlled depth without a check.
+6. **Measure it.** Any claim that the port is better must come with numbers for
+   *peak RSS* on the benchmark developments, not only wall-clock time. Peak RSS
+   is a headline metric of this project, not a footnote.

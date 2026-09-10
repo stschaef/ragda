@@ -3,7 +3,17 @@
 //! and internal syntaxes.
 //!
 //! Rust module paths mirror the Haskell module tree, so `Agda.Syntax.Parser.Lexer`
-//! is `agda_syntax::parser::lexer`.
+//! is `agda_syntax::parser::lexer`.  The sole exception is
+//! `Agda.Syntax.Abstract`, which becomes `abstract_syntax` because `abstract`
+//! is a reserved word in Rust.
 
+pub mod abstract_syntax;
+pub mod builtin;
+pub mod common;
+pub mod concrete;
+pub mod fixity;
+pub mod literal;
+pub mod notation;
+pub mod parser;
 pub mod position;
 pub mod top_level_module_name;
