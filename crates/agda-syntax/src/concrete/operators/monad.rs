@@ -287,3 +287,140 @@ impl<G: 'static, V: Clone + 'static> St<G, V> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type V = Rc<String>;
+    type G = Vec<char>;
+    type S = St<G, V>;
+
+    fn tok(g: &G, i: Pos) -> Option<char> {
+        g.get(i as usize).copied()
+    }
+
+    /// `E ::= E '+' E | 'a'`, the standard finitely-but-badly ambiguous
+    /// grammar: `n` operators admit the `n`th Catalan number of parses.
+    fn ambiguous(g: &G, st: &mut S, pos: Pos, k: Cont<G, V, V>) {
+        st.memoise(g, MemoKey::TopK, pos, k, |g, st, pos, k| {
+            let k1 = k.clone();
+            ambiguous(
+                g,
+                st,
+                pos,
+                Rc::new(move |g: &G, st: &mut S, p1, l: &V| {
+                    if tok(g, p1) != Some('+') {
+                        return;
+                    }
+                    let l = l.clone();
+                    let k1 = k1.clone();
+                    ambiguous(
+                        g,
+                        st,
+                        p1 + 1,
+                        Rc::new(move |g: &G, st: &mut S, p2, r: &V| {
+                            k1(g, st, p2, &Rc::new(format!("({l}+{r})")));
+                        }),
+                    );
+                }),
+            );
+            if tok(g, pos) == Some('a') {
+                k(g, st, pos + 1, &Rc::new("a".to_string()));
+            }
+        })
+    }
+
+    /// `L ::= L '+' 'a' | 'a'`: left recursive, and not memoised anywhere else,
+    /// so it loops forever without the table.
+    fn left_recursive(g: &G, st: &mut S, pos: Pos, k: Cont<G, V, V>) {
+        st.memoise(g, MemoKey::AppK, pos, k, |g, st, pos, k| {
+            let k1 = k.clone();
+            left_recursive(
+                g,
+                st,
+                pos,
+                Rc::new(move |g: &G, st: &mut S, p1, l: &V| {
+                    if tok(g, p1) != Some('+') || tok(g, p1 + 1) != Some('a') {
+                        return;
+                    }
+                    k1(g, st, p1 + 2, &Rc::new(format!("({l}+a)")));
+                }),
+            );
+            if tok(g, pos) == Some('a') {
+                k(g, st, pos + 1, &Rc::new("a".to_string()));
+            }
+        })
+    }
+
+    fn run(input: &str, p: fn(&G, &mut S, Pos, Cont<G, V, V>)) -> (Vec<String>, usize) {
+        let g: G = input.chars().collect();
+        let mut st: S = St::new(g.len() as Pos);
+        let acc = st.accept();
+        p(&g, &mut st, 0, acc);
+        (
+            st.take_results().iter().map(|r| (**r).clone()).collect(),
+            st.memo_entries(),
+        )
+    }
+
+    fn chain(n: usize) -> String {
+        std::iter::repeat("a")
+            .take(n + 1)
+            .collect::<Vec<_>>()
+            .join("+")
+    }
+
+    #[test]
+    fn left_recursion_terminates_and_associates_left() {
+        let (rs, entries) = run("a+a+a", left_recursive);
+        assert_eq!(rs, vec!["((a+a)+a)".to_string()]);
+        // The nonterminal is only ever entered at position 0.
+        assert_eq!(entries, 1);
+    }
+
+    #[test]
+    fn every_parse_is_found() {
+        // Catalan numbers: results are not deduplicated, exactly as upstream.
+        for (n, c) in [(0usize, 1usize), (1, 1), (2, 2), (3, 5), (4, 14), (5, 42)] {
+            let (rs, _) = run(&chain(n), ambiguous);
+            assert_eq!(rs.len(), c, "n = {n}");
+        }
+    }
+
+    /// The point of the module: the *table* stays linear even when the number
+    /// of parses is exponential.  Without memoisation the parser would take
+    /// time proportional to the number of parses at every nesting depth.
+    #[test]
+    fn the_table_is_linear_in_the_input() {
+        for n in [1usize, 2, 4, 8, 16, 32] {
+            let (_, entries) = run(&chain(n), ambiguous);
+            assert_eq!(entries, n + 1, "n = {n}");
+        }
+    }
+
+    /// 12 operators is 208 012 parses, found in well under a second, from a
+    /// 13-entry table.
+    #[test]
+    fn a_deeply_ambiguous_grammar_is_still_tractable() {
+        let t = std::time::Instant::now();
+        let (rs, entries) = run(&chain(12), ambiguous);
+        assert_eq!(rs.len(), 208_012);
+        assert_eq!(entries, 13);
+        assert!(t.elapsed().as_secs() < 20, "took {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn keys_are_distinguished_by_level_and_side() {
+        let l = PrecedenceLevel::new(20.0);
+        assert_ne!(PrecedenceKey::left(l), PrecedenceKey::right(l));
+        assert_ne!(
+            MemoKey::NodeK(PrecedenceKey::right(l)),
+            MemoKey::PostLeftsK(PrecedenceKey::right(l))
+        );
+        assert_ne!(
+            MemoKey::NodeK(PrecedenceKey::right(l)),
+            MemoKey::NodeK(PrecedenceKey::right(PrecedenceLevel::new(21.0)))
+        );
+    }
+}
