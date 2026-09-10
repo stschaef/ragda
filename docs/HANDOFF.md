@@ -9,7 +9,7 @@ diff against them. Clone both at the commits this work was done against:
 git clone https://github.com/agda/agda ~/agda
 git -C ~/agda checkout 0140ddcb527bbf29f80c3f9970efd0ae2a37e096
 
-git clone <mikan-remote> ~/mikan
+git clone git@codeberg.org:1lab/mikan.git ~/mikan
 git -C ~/mikan checkout 3cfbd4e8ee4c497184ad6ca63edbfc3b7e2e72c8
 ```
 
