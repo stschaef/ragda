@@ -1551,6 +1551,7 @@ pub fn suggests(xs: &[&dyn Suggest]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::Null;
 
     fn hash_of<T: Hash>(x: &T) -> u64 {
         use std::hash::BuildHasher;

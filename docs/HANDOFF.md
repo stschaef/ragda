@@ -47,6 +47,22 @@ Not committed, all reproducible:
   `~/agda/dist-newstyle`, so it is machine-specific and must be rebuilt
 * `target/` — cargo
 
+## State at the time of this push
+
+* `cargo test -p agda-utils` — **185 pass**.
+* `agda-syntax` — **746 tests pass**, 1 fails (`parser::tokens::token_stays_small`,
+  which is RECONCILE item 20 and is *correctly* failing: `Token` is 352 bytes
+  against a 128-byte bound).
+* `cargo check --workspace` — **65 errors, all in exactly two files**:
+  `parser/grammar.rs` (40) and `parser/helpers.rs` (25). Everything else in the
+  workspace compiles. Those two were written against a `concrete` module that
+  has since grown `is_pattern`, `expr_to_pattern`, `expr_to_pattern_with_holes`
+  and `span_allowed_before_module`; the errors are name-resolution disagreements
+  about which module owns those, not logic errors. RECONCILE item 21 has the
+  full list.
+
+So: the tree does **not** build end to end yet. Fixing item 21 is the first job.
+
 ## Where to pick up
 
 1. `docs/RECONCILE.md` is the live list of cross-module items, with rulings

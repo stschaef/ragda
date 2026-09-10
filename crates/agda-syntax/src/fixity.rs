@@ -4,14 +4,11 @@
 //! # Deviation from the Haskell original
 //!
 //! Upstream, the *types* [`Fixity`], [`Fixity_`], [`Associativity`],
-//! [`FixityLevel`] and [`PrecedenceLevel`] were moved out of
-//! `Agda.Syntax.Fixity` into `Agda.Syntax.Common` (issue #1346, 2019-08-16),
-//! purely to break a Haskell import cycle: `Agda.Syntax.Common` needs `Fixity'`
-//! for `Notation`, and `Agda.Syntax.Fixity` needs `Agda.Syntax.Common`.  Rust
-//! resolves items across modules of a crate without a cycle restriction, so the
-//! types live here, where they belong and where a reader looks for them, and
-//! `crate::common` should re-export rather than redefine them.  Nothing about
-//! their behaviour changes.
+//! [`FixityLevel`] and [`PrecedenceLevel`] live in `Agda.Syntax.Common`, not in
+//! `Agda.Syntax.Fixity` (issue #1346, 2019-08-16), and this port mirrors the
+//! module tree: they are defined in [`crate::common::fixity`] and re-exported
+//! here, so that code reading as though it imported `Agda.Syntax.Fixity` still
+//! finds them.  Nothing about their behaviour changes.
 //!
 //! The prime of `Fixity'` cannot be spelled in Rust, so it becomes a trailing
 //! underscore: [`Fixity_`], and likewise the class `LensFixity'` becomes
@@ -31,373 +28,21 @@
 //!   empties the stack, as `pushPrecedence` does.  An empty stack *is* the top
 //!   context.
 
-use crate::notation::Notation;
-use crate::position::{HasRange, KillRange, Range};
-use std::cmp::Ordering;
+use crate::position::KillRange;
 
 /* -------------------------------------------------------------------------- */
 /* Fixity                                                                     */
 /* -------------------------------------------------------------------------- */
 
-/// Precedence level of an operator, e.g. the `20` in `infixl 20 _+_`.
-///
-/// # Deviation from the Haskell original
-///
-/// `type PrecedenceLevel = Double`.  Agda really does accept fractional levels
-/// (`infix 0.5 _;_`), so the payload stays a `f64`, but it is wrapped in a
-/// newtype in order to carry a total [`Ord`], which `f64` lacks.  The order is
-/// [`f64::total_cmp`] on a value normalised so that `-0.0` and `0.0` compare
-/// and hash alike, which agrees with Haskell's `Ord Double` on every value the
-/// lexer can produce (a finite decimal literal).  `NaN` cannot arise from a
-/// fixity declaration; if one were constructed by hand it would compare below
-/// everything else rather than being incomparable, which is the one point where
-/// this differs from the Haskell.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PrecedenceLevel(pub f64);
-
-impl PrecedenceLevel {
-    pub const fn new(level: f64) -> PrecedenceLevel {
-        PrecedenceLevel(level)
-    }
-
-    /// The stored level with `-0.0` normalised to `0.0`, so that `Eq`, `Ord`
-    /// and `Hash` agree.
-    fn key(self) -> f64 {
-        if self.0 == 0.0 {
-            0.0
-        } else {
-            self.0
-        }
-    }
-}
-
-impl PartialEq for PrecedenceLevel {
-    fn eq(&self, other: &Self) -> bool {
-        self.key().to_bits() == other.key().to_bits()
-    }
-}
-impl Eq for PrecedenceLevel {}
-impl PartialOrd for PrecedenceLevel {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for PrecedenceLevel {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.key().total_cmp(&other.key())
-    }
-}
-impl std::hash::Hash for PrecedenceLevel {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.key().to_bits().hash(state);
-    }
-}
-
-/// `toStringWithoutDotZero`: `20`, not `20.0`.
-impl std::fmt::Display for PrecedenceLevel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Rust's `{}` for `f64` already prints `20` for `20.0` and `0.5` for
-        // `0.5`, which is what `show` followed by stripping a `.0` suffix does
-        // for every level a fixity declaration can contain.
-        write!(f, "{}", self.0)
-    }
-}
-
-/// The declared precedence level of a name, if it has one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub enum FixityLevel {
-    /// No fixity declared.
-    #[default]
-    Unrelated,
-    /// Fixity level declared as the number.
-    Related(PrecedenceLevel),
-}
-
-impl FixityLevel {
-    /// `Related` from a raw level.
-    pub const fn related(level: f64) -> FixityLevel {
-        FixityLevel::Related(PrecedenceLevel::new(level))
-    }
-
-    /// The `Null` instance: `Unrelated` is the empty level.
-    pub fn is_null(self) -> bool {
-        matches!(self, FixityLevel::Unrelated)
-    }
-
-    /// The level, if related.
-    pub fn level(self) -> Option<PrecedenceLevel> {
-        match self {
-            FixityLevel::Unrelated => None,
-            FixityLevel::Related(l) => Some(l),
-        }
-    }
-}
-
-impl std::fmt::Display for FixityLevel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            FixityLevel::Unrelated => Ok(()),
-            FixityLevel::Related(l) => write!(f, "{l}"),
-        }
-    }
-}
-
-/// Associativity of an operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub enum Associativity {
-    #[default]
-    NonAssoc,
-    LeftAssoc,
-    RightAssoc,
-}
-
-impl std::fmt::Display for Associativity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Associativity::LeftAssoc => "infixl",
-            Associativity::RightAssoc => "infixr",
-            Associativity::NonAssoc => "infix",
-        })
-    }
-}
-
-/// Fixity of operators: where the declaration was, how tightly it binds, and
-/// which way it associates.
-#[derive(Clone, Debug, Default)]
-pub struct Fixity {
-    /// Range of the whole fixity declaration.
-    pub range: Range,
-    pub level: FixityLevel,
-    pub assoc: Associativity,
-}
-
-impl Fixity {
-    /// `noFixity`: what a name that has no fixity declaration gets.
-    pub const NONE: Fixity = Fixity {
-        range: Range::None,
-        level: FixityLevel::Unrelated,
-        assoc: Associativity::NonAssoc,
-    };
-
-    /// `defaultFixity`: `infix 20`, the fixity `Unrelated` names are treated as
-    /// having once parsing actually has to happen.
-    pub const DEFAULT: Fixity = Fixity {
-        range: Range::None,
-        level: FixityLevel::related(20.0),
-        assoc: Associativity::NonAssoc,
-    };
-
-    pub fn new(range: Range, level: FixityLevel, assoc: Associativity) -> Fixity {
-        Fixity {
-            range,
-            level,
-            assoc,
-        }
-    }
-
-    /// The `Null` instance: a fixity is empty when its level is `Unrelated`.
-    pub fn is_null(&self) -> bool {
-        self.level.is_null()
-    }
-
-    /// The key `Eq` and `Ord` compare on.  See the [`PartialEq`] impl.
-    fn key(&self) -> (FixityLevel, Associativity) {
-        (self.level, self.assoc)
-    }
-}
-
-/// Two fixities are equal when their level and associativity agree.
-///
-/// The range is deliberately *not* compared: upstream defines
-/// `compare = compare `on` (fixityLevel &&& fixityAssoc)` and `(==)` in terms of
-/// `compare`, because fixities are compared to decide bracketing and to merge
-/// notations, where the position of the declaration is irrelevant — two
-/// `infixl 20` declarations in different files must count as the same fixity.
-impl PartialEq for Fixity {
-    fn eq(&self, other: &Self) -> bool {
-        self.key() == other.key()
-    }
-}
-impl Eq for Fixity {}
-impl PartialOrd for Fixity {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-/// Ordered by level, then associativity; the range is ignored, as for [`Eq`].
-impl Ord for Fixity {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.key().cmp(&other.key())
-    }
-}
-impl std::hash::Hash for Fixity {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.key().hash(state);
-    }
-}
-
-impl HasRange for Fixity {
-    fn range(&self) -> Range {
-        self.range.clone()
-    }
-}
-
-impl KillRange for Fixity {
-    fn kill_range(self) -> Fixity {
-        Fixity {
-            range: Range::None,
-            ..self
-        }
-    }
-}
-
-/// `infixl 20`, or nothing at all for an unrelated fixity.
-impl std::fmt::Display for Fixity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.level {
-            FixityLevel::Unrelated => Ok(()),
-            FixityLevel::Related(_) => write!(f, "{} {}", self.assoc, self.level),
-        }
-    }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Notation coupled with fixity                                               */
-/* -------------------------------------------------------------------------- */
-
-/// `Fixity'`: a fixity together with the notation declared for the same name.
-///
-/// The notation is handled like the fixity in the renamer, hence they are
-/// grouped together in one type.
-#[derive(Clone, Debug, Default)]
-pub struct Fixity_ {
-    pub fixity: Fixity,
-    pub notation: Notation,
-    /// Range of the *name* in the fixity declaration.
-    ///
-    /// Kept separately from `fixity.range` for correct highlighting; see Agda
-    /// issue #2140.
-    pub name_range: Range,
-}
-
-impl Fixity_ {
-    /// `noFixity'`.
-    pub const NONE: Fixity_ = Fixity_ {
-        fixity: Fixity::NONE,
-        notation: Notation::new(),
-        name_range: Range::None,
-    };
-
-    pub fn new(fixity: Fixity, notation: Notation, name_range: Range) -> Fixity_ {
-        Fixity_ {
-            fixity,
-            notation,
-            name_range,
-        }
-    }
-
-    /// The `Null` instance: no fixity *and* no notation.
-    pub fn is_null(&self) -> bool {
-        self.fixity.is_null() && self.notation.is_empty()
-    }
-}
-
-/// Equality ignores `name_range`.
-///
-/// Upstream: `Fixity' f n _ == Fixity' f' n' _ = f == f' && n == n'`.  The
-/// range is highlighting information about *this occurrence* of the name, not
-/// part of the fixity being declared, so two identical declarations of the same
-/// operator in different places are equal.  Note that this is not the same as
-/// ignoring all ranges: it is `Fixity`'s own `Eq` (also range-blind) and
-/// `Notation`'s (range-blind part by part) that do the rest.
-impl PartialEq for Fixity_ {
-    fn eq(&self, other: &Self) -> bool {
-        self.fixity == other.fixity && self.notation == other.notation
-    }
-}
-impl Eq for Fixity_ {}
-
-/// `getRange` is the *name* range, not the declaration range: the Haskell
-/// comment notes that there are ranges in `Fixity` and `Notation` too, but that
-/// error reporting wants this one.
-impl HasRange for Fixity_ {
-    fn range(&self) -> Range {
-        self.name_range.clone()
-    }
-}
-
-/// Kills all ranges, not just `name_range`.
-impl KillRange for Fixity_ {
-    fn kill_range(self) -> Fixity_ {
-        Fixity_ {
-            fixity: self.fixity.kill_range(),
-            notation: self.notation.kill_range(),
-            name_range: Range::None,
-        }
-    }
-}
-
-impl std::fmt::Display for Fixity_ {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.notation.is_empty() {
-            write!(f, "{}", self.fixity)
-        } else {
-            write!(f, "syntax ")?;
-            for part in &self.notation {
-                write!(f, "{part}")?;
-            }
-            Ok(())
-        }
-    }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Lenses                                                                     */
-/* -------------------------------------------------------------------------- */
-
-/// `class LensFixity`: things that contain a [`Fixity`].
-pub trait LensFixity {
-    fn fixity(&self) -> &Fixity;
-    fn fixity_mut(&mut self) -> &mut Fixity;
-
-    /// `set lensFixity`.
-    fn set_fixity(&mut self, f: Fixity) {
-        *self.fixity_mut() = f;
-    }
-}
-
-/// `class LensFixity'`: things that contain a [`Fixity_`].
-pub trait LensFixity_ {
-    fn fixity_with_notation(&self) -> &Fixity_;
-    fn fixity_with_notation_mut(&mut self) -> &mut Fixity_;
-}
-
-impl LensFixity for Fixity {
-    fn fixity(&self) -> &Fixity {
-        self
-    }
-    fn fixity_mut(&mut self) -> &mut Fixity {
-        self
-    }
-}
-
-impl LensFixity for Fixity_ {
-    fn fixity(&self) -> &Fixity {
-        &self.fixity
-    }
-    fn fixity_mut(&mut self) -> &mut Fixity {
-        &mut self.fixity
-    }
-}
-
-impl LensFixity_ for Fixity_ {
-    fn fixity_with_notation(&self) -> &Fixity_ {
-        self
-    }
-    fn fixity_with_notation_mut(&mut self) -> &mut Fixity_ {
-        self
-    }
-}
+/// `Fixity`, `Fixity'`, `FixityLevel`, `Associativity`, `PrecedenceLevel` and
+/// the `LensFixity`/`LensFixity'` classes are declared in `Agda.Syntax.Common`
+/// upstream, and so they are declared in [`crate::common`] here.  They are
+/// re-exported so that this module's public API reads as
+/// `Agda.Syntax.Fixity`'s does.
+pub use crate::common::{
+    default_fixity, no_fixity, no_fixity_, Associativity, Fixity, FixityLevel, Fixity_,
+    LensFixity, LensFixity_, PrecedenceLevel,
+};
 
 /// Decorating something with a [`Fixity_`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -705,6 +350,9 @@ pub fn round_fix_brackets(ps: &PrecedenceStack) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notation::Notation;
+    use crate::position::{HasRange, Range};
+    use std::cmp::Ordering;
 
     fn fixity(level: f64, assoc: Associativity) -> Fixity {
         Fixity::new(Range::None, FixityLevel::related(level), assoc)

@@ -15,10 +15,9 @@
 //! # Deviation from the Haskell original
 //!
 //! * The types [`Notation`], [`NotationPart`] and [`BoundVariablePosition`] are
-//!   defined here rather than in `Agda.Syntax.Common`.  Upstream they sit in
-//!   `Common` only because `Fixity'` needs `Notation` and a Haskell import
-//!   cycle would otherwise result; Rust has no such restriction.  See the
-//!   module docs of [`crate::fixity`].
+//!   defined in [`crate::common::notation`], as upstream defines them in
+//!   `Agda.Syntax.Common`, and re-exported here.  See the module docs of
+//!   [`crate::fixity`].
 //! * `NotationPart` was called `GenPart` before Agda 2.6.2 (and the accessor
 //!   `stringParts` still reflects the old vocabulary).  Only the current name
 //!   exists here.
@@ -50,9 +49,8 @@
 use crate::common::{default_named_arg, named_arg, set_named_arg, NamedArg, Ranged};
 use crate::concrete::name::{simple_name, Name, NamePart, QName};
 use crate::fixity::{Associativity, Fixity, FixityLevel, LensFixity};
-use crate::position::{HasRange, KillRange, Range, SetRange};
+use crate::position::{Range, SetRange};
 use agda_utils::{intern, List1, Symbol};
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 /// `RString`: a raw name with the range it was written at.
@@ -65,77 +63,14 @@ pub type RString = Ranged<Symbol>;
 /* Notation parts                                                             */
 /* -------------------------------------------------------------------------- */
 
-/// Positions of variables in syntax declarations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BoundVariablePosition {
-    /// The position (in the left-hand side of the syntax declaration) of the
-    /// hole in which the variable is bound, counting from zero (and excluding
-    /// parts that are not holes).
-    ///
-    /// For instance, for `syntax Σ A (λ x → B) = B , A , x` the number for `x`
-    /// is `1`, corresponding to `B` (`0` would correspond to `A`).
-    pub hole_number: usize,
-    /// The position in the list of variables for this particular variable,
-    /// counting from zero, and including wildcards.
-    ///
-    /// For instance, for `syntax F (λ x _ y → A) = y ! A ! x` the number for
-    /// `x` is `0`, the number for `_` is `1`, and the number for `y` is `2`.
-    pub var_number: usize,
-}
-
-impl BoundVariablePosition {
-    pub const fn new(hole_number: usize, var_number: usize) -> BoundVariablePosition {
-        BoundVariablePosition {
-            hole_number,
-            var_number,
-        }
-    }
-}
-
-/// Notation parts.
-#[derive(Clone, Debug)]
-pub enum NotationPart {
-    /// An identifier part.  For instance, for `_+_` the only identifier part is
-    /// `+`.
-    IdPart(RString),
-    /// A hole: a place where argument expressions can be written.
-    ///
-    /// For instance, for `_+_` the two underscores are holes, and for
-    /// `syntax Σ A (λ x → B) = B , A , x` the variables `A` and `B` are holes.
-    /// The number is the position of the hole, counting from zero: the number
-    /// for `A` is `0`, and the number for `B` is `1`.
-    HolePart {
-        range: Range,
-        hole: NamedArg<Ranged<usize>>,
-    },
-    /// A bound variable.
-    VarPart {
-        /// The range of the variable in the right-hand side of the syntax
-        /// declaration.  (The range in the left-hand side is the one inside
-        /// `position`.)
-        range: Range,
-        position: Ranged<BoundVariablePosition>,
-    },
-    /// A wildcard (an underscore in binding position).
-    WildPart(Ranged<BoundVariablePosition>),
-}
+/// [`Notation`], [`NotationPart`] and [`BoundVariablePosition`] are declared in
+/// `Agda.Syntax.Common` upstream, and so they are declared in
+/// [`crate::common::notation`] here; they are re-exported so that this module's
+/// public API reads as `Agda.Syntax.Notation`'s does.  The operations on them
+/// stay here, where upstream has them.
+pub use crate::common::{no_notation, BoundVariablePosition, Notation, NotationPart};
 
 impl NotationPart {
-    /// The tag `Ord` sorts on.
-    ///
-    /// The Haskell `Ord` instance is written out by hand in the order
-    /// `VarPart < HolePart < WildPart < IdPart`, which is *not* the order the
-    /// constructors are declared in; the declaration order is kept above so
-    /// that the two trees can be diffed, and the sort order is reproduced here.
-    fn ord_tag(&self) -> u8 {
-        match self {
-            NotationPart::VarPart { .. } => 0,
-            NotationPart::HolePart { .. } => 1,
-            NotationPart::WildPart(_) => 2,
-            NotationPart::IdPart(_) => 3,
-        }
-    }
-
     /// Target argument position of a part, `None` if it is not a hole.
     ///
     /// `holeTarget`.  Note that this is defined for binders too: it is the hole
@@ -162,111 +97,6 @@ impl NotationPart {
             NotationPart::VarPart { .. } | NotationPart::WildPart(_)
         )
     }
-}
-
-/// Ranges are ignored, as upstream: two notations declared in different places
-/// are the same notation.  (`Ranged`'s own equality ignores its range too, so
-/// the positions inside `VarPart`/`WildPart` compare by number alone.)
-impl PartialEq for NotationPart {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (NotationPart::IdPart(x), NotationPart::IdPart(y)) => x == y,
-            (NotationPart::HolePart { hole: x, .. }, NotationPart::HolePart { hole: y, .. }) => {
-                x == y
-            }
-            (
-                NotationPart::VarPart { position: x, .. },
-                NotationPart::VarPart { position: y, .. },
-            ) => x == y,
-            (NotationPart::WildPart(x), NotationPart::WildPart(y)) => x == y,
-            _ => false,
-        }
-    }
-}
-impl Eq for NotationPart {}
-
-impl PartialOrd for NotationPart {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for NotationPart {
-    fn cmp(&self, other: &Self) -> Ordering {
-        match (self, other) {
-            (NotationPart::IdPart(x), NotationPart::IdPart(y)) => x.cmp(y),
-            (NotationPart::HolePart { hole: x, .. }, NotationPart::HolePart { hole: y, .. }) => {
-                x.cmp(y)
-            }
-            (
-                NotationPart::VarPart { position: x, .. },
-                NotationPart::VarPart { position: y, .. },
-            ) => x.cmp(y),
-            (NotationPart::WildPart(x), NotationPart::WildPart(y)) => x.cmp(y),
-            _ => self.ord_tag().cmp(&other.ord_tag()),
-        }
-    }
-}
-
-impl HasRange for NotationPart {
-    fn range(&self) -> Range {
-        match self {
-            NotationPart::IdPart(x) => x.range.clone(),
-            NotationPart::VarPart { range, .. } => range.clone(),
-            NotationPart::WildPart(position) => position.range.clone(),
-            NotationPart::HolePart { range, .. } => range.clone(),
-        }
-    }
-}
-
-/// Note that this is a *partial* setter, exactly as upstream: an `IdPart` keeps
-/// the range of its identifier and a `WildPart` the range of its position,
-/// because neither has a range of its own to set.
-impl SetRange for NotationPart {
-    fn set_range(self, r: Range) -> Self {
-        match self {
-            NotationPart::IdPart(x) => NotationPart::IdPart(x),
-            NotationPart::VarPart { position, .. } => NotationPart::VarPart { range: r, position },
-            NotationPart::WildPart(position) => NotationPart::WildPart(position),
-            NotationPart::HolePart { hole, .. } => NotationPart::HolePart { range: r, hole },
-        }
-    }
-}
-
-impl KillRange for NotationPart {
-    fn kill_range(self) -> Self {
-        match self {
-            NotationPart::IdPart(x) => NotationPart::IdPart(x.kill_range()),
-            NotationPart::VarPart { position, .. } => NotationPart::VarPart {
-                range: Range::None,
-                position: position.kill_range(),
-            },
-            NotationPart::WildPart(position) => NotationPart::WildPart(position.kill_range()),
-            NotationPart::HolePart { hole, .. } => NotationPart::HolePart {
-                range: Range::None,
-                hole: hole.kill_range(),
-            },
-        }
-    }
-}
-
-/// Every part but an identifier prints as an underscore; `prettyList` for parts
-/// is `hcat`, i.e. the parts of a notation are printed run together.
-impl std::fmt::Display for NotationPart {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            NotationPart::IdPart(x) => f.write_str(x.thing.as_str()),
-            _ => f.write_str("_"),
-        }
-    }
-}
-
-/// Notation as provided by the `syntax` declaration.
-pub type Notation = Vec<NotationPart>;
-
-/// `noNotation`: the notation of a name that has none.
-pub const fn no_notation() -> Notation {
-    Vec::new()
 }
 
 /// Get a flat list of identifier parts of a notation.  `stringParts`.
@@ -854,6 +684,7 @@ impl<N> std::fmt::Display for NotationSection<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::position::{HasRange, KillRange};
 
     fn r(s: &str) -> RString {
         Ranged::new(Range::None, intern(s))
