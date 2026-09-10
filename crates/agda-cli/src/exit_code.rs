@@ -33,6 +33,9 @@
 /// Ported whole rather than trimmed to what the driver returns today: the
 /// point of this enum is to be the record of Agda's contract, and a harness
 /// reading it should see all of it.
+// The `...Error` suffix on every variant is Haskell's spelling, kept so the
+// two trees diff (PORTING.md, "Naming").
+#[allow(clippy::enum_variant_names)]
 #[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AgdaError {

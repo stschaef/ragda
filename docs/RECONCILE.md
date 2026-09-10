@@ -16,6 +16,9 @@ the two sides so the fix is mechanical.
 | 7 | `KillRange`/`Ord` for `TopLevelModuleName<Range>` | `literal.rs` assumes they exist. | Add to `top_level_module_name`. |
 | 8 | `FileType` | `parser/literate.rs` assumes `crate::common::FileType` with variants `TexFileType`/`RstFileType`/`MdFileType`/`OrgFileType`/`TypstFileType`/`TreeFileType`. | Confirm against the `common` port. |
 | 9a | `NameId` home **decided** | `NameId` is defined in `abstract_syntax::name` (16-byte `Copy` tuple struct). `concrete/name.rs` imports it from `crate::common` and constructs it positionally as `NameId(0, ModuleNameHash::NONE)`. | Add `pub use crate::abstract_syntax::name::NameId;` to `common/mod.rs` — a re-export, **not** a second definition, or `NoName`'s id field and `fresh_no_name` end up different types. Supersedes item 1. |
+| 10 | **Fixity/notation types must be re-exported, not redefined** | Upstream keeps `Fixity`, `Fixity'`, `Notation`, `NotationPart`, `BoundVariablePosition` in `Agda.Syntax.Common` *only* to break a Haskell import cycle (issue #1346). Rust has no such cycle, so they live in `fixity.rs`/`notation.rs`. | `common/mod.rs` must `pub use crate::fixity::*` / `crate::notation::*` for these. If the `common` port defines them too, delete its copies. Highest-risk duplicate in the wave. |
+| 11 | `Ranged<A>` exact shape | `notation.rs` assumes `Ranged { range, thing }` with `Ranged::new`, `Eq`/`Ord`/`Hash` on `thing` only. Also assumes `NamedArg<A>`, `named_arg`, `default_named_arg`, `set_named_arg`. | Confirm against `common`. |
+| 12 | `RString` possible duplicate | `notation.rs` defines `pub type RString = Ranged<Symbol>`; `common` may too. | Keep one. |
 | 9 | `Boolean`/`IsBool` located | The `common` port has them in `common/support.rs` but not yet re-exported from `common/mod.rs`. | Re-export, or move to `agda_utils` per `Agda.Utils.Boolean`. Resolves item 6. |
 
 ## Known failing tests

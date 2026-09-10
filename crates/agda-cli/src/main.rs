@@ -83,7 +83,9 @@ fn run() -> i32 {
         .map(|a| {
             std::path::Path::new(a)
                 .file_name()
-                .map_or(PROGRAM_NAME.to_owned(), |s| s.to_string_lossy().into_owned())
+                .map_or(PROGRAM_NAME.to_owned(), |s| {
+                    s.to_string_lossy().into_owned()
+                })
         })
         .unwrap_or_else(|| PROGRAM_NAME.to_owned());
     let args = argv.get(1..).unwrap_or(&[]).to_vec();

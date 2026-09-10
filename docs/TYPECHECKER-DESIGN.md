@@ -1073,3 +1073,473 @@ it early — retrofitting it later means touching every application-checking
 call site.
 
 ---
+## 4. Reduction
+
+### 4.1 One evaluator, not two
+
+Upstream has two: `Reduce.hs` (the reference semantics, in `ReduceM`) and
+`Reduce/Fast.hs` (a 1477-line call-by-need abstract machine over compacted
+case trees, entered only at `Def`/`Con`/instantiated-`MetaV` heads, and only
+when `--fast-reduce` is on).
+
+**Recommendation: build exactly one evaluator, an explicit-stack abstract
+machine, from day one.** The reasons, in order of weight:
+
+1. **Two evaluators means two copies of the same thirty reduction rules**, and
+   in Agda they have measurably drifted. The reduction-permission gate is
+   implemented twice (`unfoldDefinitionStep` vs `compactDef`) and the copies
+   disagree: the slow path uses the *reducing* `isPropM`, the fast path uses
+   the *syntactic* `isProp (getSort (defType def))`, with the comment
+   `-- WARNING: don't use isPropM here because it relies on reduction, which
+   causes an infinite loop.` Case-tree matching is implemented twice (`match'`
+   vs `runAM'`'s `Match`/`CaseK`). Incomplete-match reporting is implemented
+   twice. `--no-fast-reduce` exists as an escape hatch *for when they
+   disagree* (see `test/Succeed/Issue4909.agda`, from release note "#4909:
+   Rewrite rule not accepted with `--no-fast-reduce`"), and three internal
+   errors specific to the machine appear in the release notes (#3012, #3407,
+   #3805). There is **no differential test and no property test comparing the
+   two**. For a from-scratch port written by several agents in parallel, this
+   is exactly the liability not to inherit.
+2. **The reason for the split does not exist in Rust.** `ReduceM` is a pure
+   reader over an immutable state snapshot; it cannot update thunks, so
+   `Fast.hs` had to build its own `ST`-based heap. We have `&mut` on an arena
+   everywhere.
+3. **An explicit control stack is required anyway.** PORTING.md forbids
+   unbounded recursion on user-controlled depth, and §6 requires that deep
+   terms produce an error rather than a stack overflow. A recursive reducer
+   cannot give that; a machine with a `Vec<Frame>` can, with one `if
+   stack.len() > limit` check.
+4. `simplify'` needs a `Simplification` flag that upstream's fast machine
+   cannot produce, so upstream is stuck running the slow reducer for goal
+   display. One machine that threads the flag serves both.
+
+The `Reduce`/`Simplify`/`Normalise`/`InstantiateFull` *interfaces* stay: they
+become modes over the same machine, not separate implementations.
+
+| upstream | here |
+|---|---|
+| `instantiate' :: t -> ReduceM t` | `instantiate(&TCState, t) -> t` — follow meta links only, no reduction |
+| `reduce' / reduceB'` | `whnf(&mut Tc, TermId, AllowedReductions) -> Blocked<TermId>` |
+| `simplify'` | same machine with `Simplification` threading and unfoldings undone when `NoSimplification` |
+| `normalise'` | `whnf` + normalise arguments, driven by a `NormaliseK` frame |
+| `instantiateFull'` | deep meta substitution without delta, plus `etaOnce` |
+
+### 4.2 Sketch of the machine
+
+Agda's `AM` is the model to copy; it is a good design. Two states, an implicit
+heap of `STRef` thunks, and a control stack:
+
+```haskell
+data AM s = Eval (Closure s) !(ControlStack s)
+          | Match QName FastCompiledClauses (Spine s) (MatchStack s) (ControlStack s)
+data Closure s = Closure IsValue Term (Env s) (Spine s)
+data IsValue   = Value Blocked_ | Unevaled
+data Pointer s = Pure (Closure s) | Pointer !(STRef s (Thunk (Closure s)))
+data Thunk a   = BlackHole | Thunk a
+newtype Env s  = Env [Pointer s]
+```
+
+In Rust, everything the machine touches lives in the **scratch arena**, which
+makes the whole heap disappear at the next reset:
+
+```rust
+pub struct Machine<'a> {
+    tc:      &'a mut TCState,
+    focus:   Focus,
+    ctrl:    Vec<Frame>,          // explicit control stack, depth-checked
+    thunks:  Vec<Thunk>,          // scratch; ThunkId(u32)
+    envs:    Vec<ThunkId>,        // env slabs; EnvId = (start, len)
+    spines:  Vec<Elim>,
+}
+
+enum Focus { Eval { term: TermId, env: EnvId, spine: SpineId },
+             Value { term: TermId, blocked: BlockedTag, spine: SpineId },
+             Match { f: QName, cc: CCId, spine: SpineId, catchalls: SmallVec<[Catchall; 2]> } }
+
+enum Thunk { Unevaluated { term: TermId, env: EnvId }, BlackHole, Value(TermId) }
+
+enum Frame {
+    Case { f: QName, info: ArgInfoId, branches: CCId, before: SpineId, after: SpineId },
+    Arg  { ctx: SpineCursor },       // normalising an argument in place
+    Normalise,
+    Force { f: QName, before: SpineId, after: SpineId },
+    Erase { .. },
+    NatSuc(u64),                     // packed run of `suc`
+    PrimOp { f: QName, op: PrimOpId, lits: SmallVec<[LitId; 4]>, rest: SpineId, cc: Option<CCId> },
+    UpdateThunk(SmallVec<[ThunkId; 4]>),
+    Apply(SpineId),
+}
+```
+
+Points to carry over verbatim from `Fast.hs` because they are measured wins:
+
+* **`BlackHole` on force.** Detects reduction loops and turns them into an
+  error rather than a hang — which is also what §6 wants.
+* **Packing runs.** `NatSucK n` accumulates consecutive `suc`s into one frame;
+  `UpdateThunk ps` batches consecutive updates. Do the same.
+* **Literal/constructor duality for naturals.** `Lit (LitNat 0)` matches a
+  `zero` branch, `Lit (LitNat n)` matches `suc` by subtracting one and pushing
+  a literal onto the spine. Without this, `1000000 + 1` unary-expands.
+* **`MaybeReduced` on the spine.** This is not an optimisation, it is
+  *required for correctness*: when matching gets stuck, the `NoReduction`
+  result must carry the already-reduced arguments back out, or the caller
+  re-reduces them and the blocker is wrong. Model it as a two-bit tag on each
+  `Elim` slot in the spine (`NotReduced | Reduced(blocked)`).
+* **`CompactDef`.** Memoising `getConstInfo` and precompiling the case tree
+  per definition is, per the `Fast.hs` header, "a big win" because "any
+  long-running reduction will use only a handful of definitions". Here it is
+  simply: `Definition` holds its compiled tree in the arena already, so there
+  is nothing to memoise — one more argument for a single evaluator.
+
+What we do *not* copy: the `COther` fallback path. Because there is no second
+evaluator to fall back to, every construct the machine meets it must handle —
+including `Level`, `Sort`, `Dummy`, all primitives, and rewrite rules. That is
+more work up front and less work forever after. Where upstream falls back, we
+add a machine rule.
+
+### 4.3 Compiled clauses
+
+Port `CompiledClauses` with the arities and `QName` keys intact (upstream's
+`FastCompiledClauses` strips them only because it is a second copy):
+
+```rust
+pub enum CompiledClauses {
+    Case { arg: u32, proj_patterns: bool, branches: Box<Branches> },
+    Done(Box<CCDone>),                       // { clause_no, recursive, bound_vars, body }
+    Fail(Box<[Arg<Symbol>]>),                // free vars kept, for #4280
+}
+pub struct Branches {
+    con:        Box<[(QName, u32 /*arity*/, CCId)]>,   // sorted; linear scan <= 8, else binary
+    suc:        Option<CCId>,                          // Fast.hs's stripSuc, kept
+    eta:        Option<(ConHeadId, u32, CCId)>,
+    lit:        Box<[(LitId, CCId)]>,                  // sorted
+    catch_all:  Option<CCId>,
+    fall_through: bool,
+    lazy_match:  bool,
+}
+```
+
+Trees live in a per-signature arena addressed by `CCId(u32)`, so a definition's
+whole case tree is contiguous.
+
+Generation (`CompiledClause/Compile.hs`) is unchanged in structure: coverage
+check to a `SplitTree`, then follow the split tree, then left-to-right
+`nextSplit` after the tree runs out, with `expandCatchalls` duplicating
+catch-all clauses into each concrete branch. Port `expandCatchalls`'s four
+worked examples (#1650, #2168, #3628) as tests — they encode the subtle part.
+
+### 4.4 `AllowedReductions` and `ReduceDefs`
+
+```rust
+bitflags! { pub struct AllowedReductions: u16 {
+    const PROJECTION = 1; const INLINE = 2; const COPATTERN = 4; const FUNCTION = 8;
+    const RECURSIVE = 16; const LEVEL = 32; const TYPE_LEVEL = 64;
+    const UNCONFIRMED = 128; const NON_TERMINATING = 256; } }
+pub enum ReduceDefs { OnlyReduceDefs(Arc<FxHashSet<QName>>), DontReduceDefs(Arc<FxHashSet<QName>>) }
+```
+
+Both live in `TCEnv`. Upstream's permission gate is one `or` of six
+conditions; there must be exactly one copy of it in the tree.
+
+### 4.5 Blocking
+
+The reducer's only channel for "I need more information" is `Blocker`.
+Preserve:
+
+* A bare instantiated-`MetaV` head is the *only* thing that becomes
+  `Blocked` from plain reduction; everything else is `NotBlocked` with a
+  `NotBlocked'` reason.
+* `NotBlocked'` is a `Monoid` where `ReallyNotBlocked` is the unit and
+  `MissingClauses` is absorptive, and `stuckOn` propagates `StuckOn`/
+  `MissingClauses` but *not* `Underapplied`/`AbsurdMatch`. Port the comment;
+  the lhs/coverage checker reads `StuckOn (Apply (Arg _ (Var i [])))` to
+  decide what to split on.
+* `reduceIApply` reduces the interval argument and propagates its blocker, so
+  that `someNeutralPath ?0 = a` is postponed rather than failed.
+
+### 4.6 Two caches upstream cannot have
+
+This is where hash-consing pays for itself.
+
+```rust
+whnf_cache: FxHashMap<(TermId, AllowedReductions), Blocked<TermId>>,
+conv_cache: FxHashSet<(TermId, TermId, Comparison)>,     // pairs already found equal
+meta_generation: u64,                                    // bumped on every meta assignment
+```
+
+Both are keyed on *persistent* (interned) ids only, and both are invalidated
+by bumping `meta_generation` — store the generation alongside each entry and
+treat a stale entry as a miss, or clear the maps at generation change,
+whichever measures better. Signature changes bump it too.
+
+Upstream has neither. Its only sharing is (a) `MaybeReduced` within a single
+function application and (b) the `Fast.hs` thunk heap within a single
+weak-head reduction, and the 2.5.4 release notes state plainly that "sharing
+is not maintained between different reductions". In a Cubical development the
+same `isEquiv`/`transport`/`Iso` subterm is reduced and compared thousands of
+times across different problems. Interning plus these two caches is the reason
+to accept the interning cost at all; measure the hit rate and report it (§6).
+
+Also keep upstream's cheap wins: `guardPointerEquality` (here, `id1 == id2` —
+which is *complete* in the persistent tier, not just sound) and
+`SynEq.checkSyntacticEquality` before any type-directed work in
+`compareAs`/`equalSort`/`equalLevel`.
+
+---
+
+## 5. What to build first
+
+Rust has no `.hs-boot` problem: modules in one crate may be mutually
+recursive. That collapses upstream's class-based indirection and lets us
+schedule purely by *data* dependency. The waves below are what an agent needs
+to *compile against*, not what it needs to be correct.
+
+**Wave 0 — no dependency on anything in `agda-tc`. Fully parallel.**
+
+| module | Haskell source | notes |
+|---|---|---|
+| `syntax_internal` | `Syntax/Internal.hs`, `Internal/{Blockers,Elim,Univ}.hs` | **done, this PR.** Everything else waits on it. |
+| `syntax_internal::arena` | (new) | the two-tier arena, interning, `loose`, promotion |
+| `free` | `TypeChecking/Free.hs` + `Utils/VarSet.hs` | `VarSet` = `u64` bitmask + `Box<[u64]>` overflow (see §1.12) |
+| `compiled_clause` (types only) | `TypeChecking/CompiledClause.hs` | |
+| `positivity::occurrence` | `TypeChecking/Positivity/Occurrence.hs` | |
+| `monad::base` (types only) | `Monad/Base.hs` | `TCState`, `TCEnv`, `TCErr`, `TypeError`, `Definition`, `Defn`, `Signature`, `MetaVariable`, `Constraint`, `Closure`. Declarations and the journal API; **no operations** |
+| `pretty` skeleton | `TypeChecking/Pretty.hs` | everything constructs errors; stub it early or every wave blocks on it |
+
+Wave 0 is where the coordination risk is. `monad::base`'s type declarations and
+`syntax_internal` must agree, and everything downstream depends on both.
+Freeze both before starting Wave 1.
+
+**Wave 1 — needs Wave 0. Parallel among themselves.**
+
+| module | depends on | notes |
+|---|---|---|
+| `substitute` (`Substitute/Class.hs`, `Substitute.hs`) | `syntax_internal`, `free` | includes `weakenLookupS`'s shift accumulator (§1.12) |
+| `monad::signature`, `monad::context`, `monad::env`, `monad::state`, `monad::debug`, `monad::options`, `monad::statistics`, `monad::builtin`, `monad::trace` | `monad::base` | the journaled accessors live here |
+| `monad::meta_vars`, `monad::constraints` | `monad::base` | store/queue operations only, no solving |
+| `telescope` (partial) | `substitute` | |
+| `errors` | `pretty`, `monad::base` | |
+
+**Wave 2 — the evaluator. Mostly one agent; it is one coherent piece.**
+
+| module | depends on |
+|---|---|
+| `patterns::match` | `substitute`, `monad::*` |
+| `compiled_clause::compile` | `patterns::match`, `coverage::split_tree` |
+| `reduce` (the machine, §4.2) | all of Wave 1 + `compiled_clause` |
+| `levels`, `records`, `datatypes`, `primitive` | `reduce` |
+
+`reduce` is on the critical path for everything after it. Give it the
+strongest agent and start it as soon as `substitute` compiles, using stubs for
+`records`/`primitive`.
+
+**Wave 3 — the solver core. These four are mutually recursive; one agent, or
+one agent per file with a shared design review.**
+
+| module | notes |
+|---|---|
+| `meta_vars`, `meta_vars::occurs` | creation, `assign`, occurs, pruning, eta-expansion |
+| `constraints` | queue, wake-up index, `solveConstraint` dispatch |
+| `conversion` | `compareAs`/`compareTerm'`/`compareAtom`/`compareElims`/`compareSort`/`compareLevel` |
+| `sorts`, `injectivity`, `irrelevance`, `polarity` | |
+
+Split `Conversion.hs` (2324 lines) into a directory per PORTING.md rule 2:
+`conversion/{mod,atom,elims,sorts,levels,cubical}.rs`, public path unchanged.
+
+**Wave 4 — the rules. Highly parallel, one agent per file.**
+
+`TypeChecking/Rules/{Term,Application,LHS,LHS/Unify,Def,Data,Record,Builtin,
+Display,Decl}.hs`, then `Coverage`, `Positivity`, `Termination/*`,
+`InstanceArguments`, `Forcing`, `ProjectionLike`, `Inlining`, `With`,
+`RecordPatterns`, `Serialise`, `Interface`.
+
+**Cross-cutting, start early, do not leave to the end:**
+
+* the defunctionalisation of `TypeCheckingProblem` (§3.6) — it constrains
+  `Rules/Application.hs`'s signature;
+* the interface format (§1.10) — it constrains the arena layout;
+* the benchmark harness (§6) — a memory design with no measurement is a story.
+
+---
+
+## 6. Memory budget, graceful failure, and measurement
+
+### 6.1 Failing with an error instead of being OOM-killed
+
+Four things make "out of memory while checking `<goal>`" possible:
+
+1. **One allocation point.** Every node goes through `Arena::alloc`. One
+   predictable branch there (`if self.nodes.len() >= self.budget`) turns
+   exhaustion into `Err(TCErr::OutOfMemory { .. })`. The same for the elim,
+   dom, thunk and constraint arenas. With `Box`/`Rc` scattered through the
+   tree there is no such point — this is another argument for the arena.
+2. **`try_reserve` on every large `Vec`.** `Vec::reserve` aborts on allocation
+   failure; `try_reserve` returns a `Result`. Use it in the arenas and in the
+   serialiser.
+3. **Bounded recursion.** The machine's control stack is a `Vec` with a depth
+   limit (§4.1). The remaining deep recursions — `applySubst`, the occurs
+   check, pretty-printing — get an explicit depth counter in `TCEnv` and
+   return `TCErr::DepthExceeded`. A stack overflow is a SIGSEGV, not an error
+   message.
+4. **A live call stack to name the goal.** `TCEnv.envCall` already carries
+   what we are doing; keep it as ids (§1.8) so it costs nothing, and format it
+   into the error.
+
+Precedent: Mikan already ships a checked-in memory budget as a regression
+gate. `test/Perf/Tests.hs`:
+
+```haskell
+-- | Tests for performance regressions introduced when @--cubical@ was
+-- made the only language mode. These are run with a small heap size
+-- limit to bound their resource consumption.
+rtsArgs = [ "+RTS", "-M32M", "-RTS" ]
+```
+
+on `Issue1108`, `Issue3554`, `Issue3621`, `UnifyLiteral`. Port those four as
+the first budget tests, with `--max-heap 32M` as a real CLI flag producing a
+real Agda error.
+
+### 6.2 The measurement methodology
+
+**Metric.** Peak RSS, not "total memory in use". On macOS, `/usr/bin/time -l`
+reports "maximum resident set size" in bytes; on Linux, `VmHWM` from
+`/proc/self/status` or `/usr/bin/time -v`. Sample RSS at 10 Hz as well, so we
+get a curve and not just a peak — the shape tells you whether the cost is
+imports, scope checking or elaboration.
+
+**Comparing against the Haskell.** `agda +RTS -s` prints both `maximum
+residency` (live heap after a major GC) and `total memory in use` (arena size
+including GC headroom and fragmentation). Report both and report the ratio:
+
+* our arena bytes vs their `maximum residency` — the representation win;
+* our peak RSS vs their `total memory in use` — the win a user feels, which
+  includes the ~2x that GHC's copying collector needs as headroom.
+
+Note that upstream's own harness reads `total memory in use`:
+`benchmark/Benchmark.hs` has
+```haskell
+memoryInUse <- skipSpaces *> megaBytesP <* skipSpaces <* string "total memory" <* lineP
+```
+so extending it to also scrape `maximum residency` is a two-line change and
+gives us a directly comparable historical series.
+
+**Self-reported counters.** Every run emits JSON: persistent nodes allocated /
+live, scratch high-water mark, elim/dom/subst slab sizes, intern table size
+and **hit rate**, `whnf_cache`/`conv_cache` hit rates, promotion bytes, peak
+control-stack depth, metas created / solved, constraints added / woken. The
+intern hit rate is the number that tells us whether §1.4 was worth it; if it
+is below ~30% on Cubical, revisit.
+
+**Workloads.** In rough order of how much they will teach us:
+
+| # | workload | how | why |
+|---|---|---|---|
+| 1 | `agda-stdlib` `Everything.agda`, `--ignore-interfaces` | `cabal run GenerateEverything`, then `agda -i. -isrc doc/Everything.agda +RTS -s`. This is already the `std-lib-test` target in `agda/Makefile`. 1219 files, 141k lines. Declares `-M4.0G -H3.5G`. | the standard cold-check baseline |
+| 2 | `cubical` | `agda --build-library` off `cubical.agda-lib`. 1192 files, 197k lines. Declares **`-M32G`**. Pin `-j1` for reproducible residency. | the memory hog; the reason this project exists |
+| 3 | `cubical-categorical-logic` | `make check`; 472 files, ~62k lines, `depend: cubical`. Declares `-M16G`. | the hardest *import* load: its `_build` holds 711 `.agdai` totalling 108 MB (~152 KB/module, against 86 KB for cubical and 32 KB for stdlib). This is the workload that measures §1.10. |
+| 4 | warm re-check of 2 and 3 (interfaces present, touch one leaf module) | | isolates interface-loading RSS from checking RSS — the single biggest lever for interactive use |
+| 5 | `agda/benchmark` micro suite | `make -C benchmark`; 45 files across `ac/`, `categories/`, `cwf/`, `Syntacticosmos/`, `nofib/N-queens`, `proj/`, `monad/`, `misc/` | fast signal, already wired to `+RTS -s` and to a `--profile=metas,constraints` counter dump |
+| 6 | `benchmark/Create` import scaling, `imp-300` | generates *n* modules with quadratic imports; already has a **GHC control group** (`hs-imp-%`) | a synthetic knob for interface/signature growth with a non-Agda baseline |
+| 7 | synthetic sharing stress | normalise a term with a deeply duplicated subterm (a `Vec` of *n* copies of one proof; Church-numeral exponentiation) | the case where hash-consing should show 10–100x, not 2x. If it does not, §1.4 is wrong |
+
+Note: `/Users/stevenschaefer/cubical` and `/Users/stevenschaefer/Cubical` are
+the same directory (case-insensitive filesystem, inode 15190966). One library,
+not two. And exclude `cubical-categorical-logic/.claude/` from any file count
+— it holds 7802 `.agda` files of agent scratch that will otherwise inflate the
+numbers by 10x.
+
+**Reporting and gating.** Check the harness into `crates/conformance` (or a
+sibling `bench` crate), emit JSON, keep a baseline file in the repo, and fail
+CI when peak RSS regresses by more than 5% on workloads 1, 2, 5. Wall-clock
+gets a looser gate (15%). Peak RSS is the headline number in every PR
+description that touches the arena, `Substitute`, `Reduce` or `Serialise`.
+
+Three declared heap ceilings already exist in the wild and make a decent
+scoreboard: stdlib `-M4.0G`, ccl `-M16G`, cubical `-M32G`. "Checks cubical
+under 4 GB" would be a headline.
+
+---
+
+## 7. Mikan divergences and the dialect flag
+
+Mikan forked from Agda master at `55c3be6c25` (2026-04-20). Most of the
+representation work visible in a naive `diff` — the compact regions, the
+`MinimalArray` serialiser, `Flags64`, the `TCEnv` hot/cold split, `VarSet` —
+is **upstream Agda**, not Mikan, and is already folded into this design.
+Mikan's own divergences that touch the internal syntax are:
+
+| | Agda 2.9 | Mikan | port |
+|---|---|---|---|
+| `ArgInfo` | 5 fields (`Hiding`, `Modality`, `Origin`, `FreeVariables`, `Annotation`) | 3 (`Hiding`, `Origin`, `FreeVariables`) | interned `ArgInfoId` either way (§1.9), so the dialect costs nothing in the node |
+| `ConHead.conFields` | `[Arg QName]` | `[QName]` | keep `Arg` in the shared core; Mikan's `Arg`s are trivial |
+| `Sort'` | `SizeUniv \| LockUniv \| LevelUniv \| IntervalUniv` | `LevelUniv \| IntervalUniv \| CofUniv` | `CofUniv` behind the dialect flag; `isProp` must return `true` for it |
+| `Pattern'` | — | extra `MaskP` (termination checker only) | **do not** put `MaskP` in the shared `Pattern` enum — it costs a variant in every pattern and is `__IMPOSSIBLE__` outside the termination checker. Give the termination checker its own pattern type or a side table |
+| `Definition` | + `defMatchable :: Set QName`, `defLanguage` | removed | make both optional fields under the dialect flag; `defMatchable` is a `Set` per definition and is worth dropping when rewriting is off |
+| `Defn` | + `_funTreeless`, `_conErased`, `_conErasure`, `FunStatic` | removed | ditto |
+| rewriting, sized types, modalities, cohesion, erasure, polarity, guardedness, backends | present | deleted wholesale (31 compiler files, 6 rewriting, 7 sized-types, …) | in the shared core these are `cfg`-gated modules plus optional `Defn`/`Signature` fields, not runtime branches |
+| `Set` / `Setω` | | renamed `Type` / `Typeω`, `Set` kept as a deprecated alias in `Agda.Primitive` | **printer and prelude only.** `Sort' t = Univ Univ (Level' t)` is byte-identical. Zero cost in the term representation. |
+
+The dialect flag is therefore a compile-time `cfg` for whole subsystems plus a
+handful of `Option` fields, not a pervasive runtime branch. Design
+`Definition`/`Defn` so those fields can vanish.
+
+One more Mikan practice worth adopting: `Utils/Trace.hs` emits eventlog
+markers per file load. The Rust equivalent is `tracing` spans around module
+load, scope check, and each top-level declaration, feeding the JSON of §6.2.
+
+---
+
+## 8. Risks
+
+Ranked by how much they would cost to discover late.
+
+1. **The arena discipline leaks.** A scratch id stored into `TCState`, or an
+   arena truncated while an id is still live, gives a *wrong term* rather than
+   a crash — the worst failure mode there is. Mitigations: the
+   `Persistent<TermId>` newtype (§1.5), private `TCState` fields, a
+   generation-stamped debug check, and a `cargo test` that runs a
+   representative check with `--features arena-paranoia` validating every
+   read. Build the paranoia mode in Wave 0, not later.
+2. **`QName` is not 4 bytes.** It is being ported in parallel by another
+   agent. If it lands at 40 bytes the node array doubles and §1.10 gets much
+   harder. The `const _: () = assert!(size_of::<QName>() == 4)` in
+   `syntax_internal.rs` makes this a build failure at reconciliation rather
+   than a silent regression, but the conversation should happen now.
+3. **The journal is bypassed.** One `pub` field or one `pub fn
+   metas_mut(&mut self)` and speculative execution silently stops rolling
+   back, producing solved metas that should not be solved. The symptom is a
+   wrong `_ != _` error weeks later. Private fields plus a
+   `#![deny(missing_docs)]`-style review rule on `monad::base`.
+4. **The `PatternErr`-does-not-roll-back asymmetry gets "cleaned up".**
+   It looks like a bug. It is not; `attemptPruning` and `compareMetas` depend
+   on it, and upstream measured +20% on stdlib from getting it wrong.
+   Comment it at both combinators with the issue numbers.
+5. **Interning is a net loss.** Plausible: if the intern hit rate on Cubical
+   is low, we pay hashing on every persistent construction and get little
+   sharing back. Mitigation: make interning a runtime flag from day one,
+   measure the hit rate (§6.2), and be willing to keep only the always-shared
+   prefix (the `Var i []` table, sorts, small levels) — which is what upstream
+   does, and which is a guaranteed win.
+6. **Defunctionalising `TypeCheckingProblem` is harder than it looks.**
+   `CheckArgs`'s continuation is a real closure over the application checker's
+   local state. If it turns out to need more than an enum, the fallback is
+   `Box<dyn FnOnce>` — which works but forfeits serialisation and reintroduces
+   an invisible retention path. Prototype this in Wave 1, not Wave 4.
+7. **One evaluator is more work than it looks.** Upstream's fast machine gets
+   to punt (`COther`, `fallbackAM`) on `Level`, `Sort`, `Dummy`, rewrite
+   rules, `primErase`, and every primitive not expressible as `[Literal] ->
+   Term`. We have to handle all of it. The mitigation is scheduling: give
+   `reduce` a whole agent and a long runway, and land the primitives
+   incrementally behind a `todo!()` that is a real `TCErr::NotImplemented`,
+   never a panic.
+8. **Cubical is not optional.** `--cubical` is Mikan's only language mode, and
+   the Cubical library is our headline benchmark. `transp`/`hcomp`/`Glue`/
+   `IApply`/partial elements touch the reducer, the conversion checker, the
+   unifier and the coverage checker. Do not schedule Cubical support as a
+   Wave 5 extra; the machine (§4.2) must have `IApply` and interval reduction
+   from its first commit.
+9. **Peak RSS could be dominated by something else entirely.** Scope checking,
+   the concrete syntax, the highlighting info and the interface *writer* are
+   all outside this document's scope and are all plausible RSS hogs. Measure
+   the phase breakdown (§6.2) before optimising the term representation
+   further than this design already does.

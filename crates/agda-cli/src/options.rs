@@ -44,9 +44,7 @@ pub use agda_driver::interaction::options::{
 
 #[allow(unused_imports)]
 #[cfg(not(feature = "driver-options"))]
-pub use compat::{
-    CommandLineOptions, Help, HelpTopic, PragmaOptions, PrintAgdaVersion, Verbosity,
-};
+pub use compat::{CommandLineOptions, Help, HelpTopic, PragmaOptions, PrintAgdaVersion, Verbosity};
 
 /// Temporary stand-in for `agda_driver::interaction::options`.
 ///
@@ -255,20 +253,72 @@ struct Spec {
 }
 
 const SPECS: &[Spec] = &[
-    Spec { short: Some('V'), long: "version", arg: None },
-    Spec { short: None, long: "numeric-version", arg: None },
-    Spec { short: Some('I'), long: "interactive", arg: None },
-    Spec { short: None, long: "interaction", arg: None },
-    Spec { short: None, long: "interaction-json", arg: None },
-    Spec { short: Some('i'), long: "include-path", arg: Some("DIR") },
-    Spec { short: Some('v'), long: "verbose", arg: Some("N") },
+    Spec {
+        short: Some('V'),
+        long: "version",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "numeric-version",
+        arg: None,
+    },
+    Spec {
+        short: Some('I'),
+        long: "interactive",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "interaction",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "interaction-json",
+        arg: None,
+    },
+    Spec {
+        short: Some('i'),
+        long: "include-path",
+        arg: Some("DIR"),
+    },
+    Spec {
+        short: Some('v'),
+        long: "verbose",
+        arg: Some("N"),
+    },
     // ragda-only, below.
-    Spec { short: None, long: "dump-literate", arg: None },
-    Spec { short: None, long: "dump-tokens", arg: None },
-    Spec { short: None, long: "dump-cst", arg: None },
-    Spec { short: None, long: "dump-ast", arg: None },
-    Spec { short: None, long: "max-heap-mb", arg: Some("N") },
-    Spec { short: None, long: "errors-to-stderr", arg: None },
+    Spec {
+        short: None,
+        long: "dump-literate",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "dump-tokens",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "dump-cst",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "dump-ast",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "max-heap-mb",
+        arg: Some("N"),
+    },
+    Spec {
+        short: None,
+        long: "errors-to-stderr",
+        arg: None,
+    },
 ];
 
 fn spec_for_long(name: &str) -> Option<&'static Spec> {
@@ -325,9 +375,10 @@ pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionEr
                         Some(arg_name) => Some(match attached {
                             Some(v) => v,
                             None => {
-                                let next = args.get(i).cloned().ok_or_else(|| {
-                                    OptionError::missing_argument(arg, arg_name)
-                                })?;
+                                let next = args
+                                    .get(i)
+                                    .cloned()
+                                    .ok_or_else(|| OptionError::missing_argument(arg, arg_name))?;
                                 i += 1;
                                 next
                             }
@@ -344,7 +395,11 @@ pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionEr
         while let Some(c) = rest.next() {
             let tail: String = rest.clone().collect();
             if c == '?' {
-                let topic = if tail.is_empty() { None } else { Some(tail.clone()) };
+                let topic = if tail.is_empty() {
+                    None
+                } else {
+                    Some(tail.clone())
+                };
                 apply_help(&mut inv, topic.as_deref())?;
                 rest = "".chars();
                 continue;
@@ -439,7 +494,10 @@ fn apply(inv: &mut Invocation, spec: &Spec, value: Option<&str>) -> Result<(), O
         "interactive" => inv.agda.interactive = true,
         "interaction" => inv.agda.ghci_interaction = true,
         "interaction-json" => inv.agda.json_interaction = true,
-        "include-path" => inv.agda.include_paths.push(PathBuf::from(value.unwrap_or(""))),
+        "include-path" => inv
+            .agda
+            .include_paths
+            .push(PathBuf::from(value.unwrap_or(""))),
         "verbose" => {
             let (key, level) = parse_verbose(value.unwrap_or(""))?;
             inv.agda.pragma_options.verbose.0.push((key, level));
@@ -469,8 +527,7 @@ fn apply(inv: &mut Invocation, spec: &Spec, value: Option<&str>) -> Result<(), O
 /// `parseVerbose`: the argument is `x.y.z:N` or plain `N`; the key is split on
 /// `.` and `:` and its last component must be the number.
 fn parse_verbose(s: &str) -> Result<(Vec<String>, u32), OptionError> {
-    let usage =
-        || OptionError::message("argument to verbose should be on the form x.y.z:N or N");
+    let usage = || OptionError::message("argument to verbose should be on the form x.y.z:N or N");
     let parts: Vec<&str> = s.split(['.', ':']).filter(|p| !p.is_empty()).collect();
     let (&last, init) = parts.split_last().ok_or_else(usage)?;
     let level: u32 = last.parse().map_err(|_| usage())?;
@@ -563,10 +620,7 @@ mod tests {
         let inv = p(&["-v", "10", "-v", "tc.meta:20"]).unwrap();
         assert_eq!(
             inv.agda.pragma_options.verbose.0,
-            vec![
-                (vec![], 10),
-                (vec!["tc".to_owned(), "meta".to_owned()], 20)
-            ]
+            vec![(vec![], 10), (vec!["tc".to_owned(), "meta".to_owned()], 20)]
         );
         assert!(p(&["-v", "x"]).is_err());
     }
@@ -588,7 +642,10 @@ mod tests {
 
     #[test]
     fn max_heap_must_be_a_positive_number() {
-        assert_eq!(p(&["--max-heap-mb=512"]).unwrap().ragda.max_heap_mb, Some(512));
+        assert_eq!(
+            p(&["--max-heap-mb=512"]).unwrap().ragda.max_heap_mb,
+            Some(512)
+        );
         assert!(p(&["--max-heap-mb=0"]).is_err());
         assert!(p(&["--max-heap-mb=lots"]).is_err());
     }

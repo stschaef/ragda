@@ -204,9 +204,7 @@ pub fn cannot_read_file(path: &str, err: &std::io::Error) -> String {
 /// Byte-identical to Agda's, including the fact that the body may itself end
 /// in newlines (GetOpt's doing) and so produce blank lines before the last.
 pub fn option_error(program_name: &str, body: &str) -> String {
-    format!(
-        "Error: {body}\nRun '{program_name} --help' for help on command line options."
-    )
+    format!("Error: {body}\nRun '{program_name} --help' for help on command line options.")
 }
 
 /* -------------------------------------------------------------------------- */
@@ -331,6 +329,9 @@ mod tests {
     fn cannot_read_file_first_line() {
         let e = std::io::Error::new(std::io::ErrorKind::NotFound, "x");
         let s = cannot_read_file("/abs/NoSuch.agda", &e);
-        assert_eq!(s.lines().next().unwrap(), "Cannot read file /abs/NoSuch.agda");
+        assert_eq!(
+            s.lines().next().unwrap(),
+            "Cannot read file /abs/NoSuch.agda"
+        );
     }
 }

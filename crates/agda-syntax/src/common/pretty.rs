@@ -961,3 +961,376 @@ fn one_liner<A>(d: &Doc<A>) -> Doc<A> {
         Kind::Beside(..) => unreachable!("one_liner Beside"),
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Rendering                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// Rendering mode.  `Mode`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    /// Normal rendering: [`Style::line_length`] and [`Style::ribbons_per_line`]
+    /// are respected.
+    PageMode,
+    /// With zig-zag cuts.
+    ZigZagMode,
+    /// No indentation, infinitely long lines (the line length is ignored), but
+    /// explicit newlines (`text "one" $$ text "two"`) are respected.
+    LeftMode,
+    /// All on one line: the line length is ignored and explicit newlines are
+    /// turned into spaces.
+    OneLineMode,
+}
+
+/// A rendering style.  `Style`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Style {
+    pub mode: Mode,
+    /// Maximum length of a line, in characters.
+    pub line_length: i32,
+    /// Ratio of line length to ribbon length.  A *ribbon* is the characters on
+    /// a line excluding indentation, so a line length of 100 with 2.0 ribbons
+    /// per line allows up to 50 characters of ribbon while allowing 50
+    /// characters of indentation.
+    pub ribbons_per_line: f32,
+}
+
+impl Default for Style {
+    /// The `pretty` library's `style`, which is what Agda uses: `PageMode`,
+    /// a line length of 100 and 1.5 ribbons per line.
+    ///
+    /// Agda never changes these; the one place it builds a `Style` of its own
+    /// is `Agda.Interaction.InteractionTop.decorate`, which is
+    /// `renderStyle (style { mode = OneLineMode })` — see [`Style::one_line`].
+    /// The resulting ribbon length is `round (100 / 1.5) = 67`, and that number
+    /// is what decides where Agda's error messages wrap.
+    fn default() -> Style {
+        Style {
+            mode: Mode::PageMode,
+            line_length: 100,
+            ribbons_per_line: 1.5,
+        }
+    }
+}
+
+impl Style {
+    /// `style { mode = OneLineMode }`, used by the interaction layer.
+    pub fn one_line() -> Style {
+        Style {
+            mode: Mode::OneLineMode,
+            ..Style::default()
+        }
+    }
+
+    /// The ribbon length this style implies: `round (lineLength / ribbonsPerLine)`.
+    ///
+    /// Haskell's `round` breaks ties to even, so this does too.
+    pub fn ribbon_length(&self) -> i32 {
+        round_half_even(self.line_length as f32 / self.ribbons_per_line)
+    }
+}
+
+/// Haskell's `round :: Float -> Int`: nearest integer, ties to even.
+fn round_half_even(x: f32) -> i32 {
+    let f = x.floor();
+    let d = x - f;
+    let n = f as i32;
+    if d < 0.5 {
+        n
+    } else if d > 0.5 {
+        n + 1
+    } else if n % 2 == 0 {
+        n
+    } else {
+        n + 1
+    }
+}
+
+/// Render a document to a `String` using the default [`Style`].  `render`.
+///
+/// There is no trailing newline, exactly as upstream.
+pub fn render<A>(d: &Doc<A>) -> String {
+    render_style(Style::default(), d)
+}
+
+/// Render a document to a `String` using the given [`Style`].  `renderStyle`.
+pub fn render_style<A>(s: Style, d: &Doc<A>) -> String {
+    let mut out = String::new();
+    full_render_ann(s, d, &mut |ad| {
+        if let AnnotDetails::NoAnnot(td, _) = ad {
+            td.write_to(&mut out);
+        }
+    });
+    out
+}
+
+/// The general rendering interface, ignoring annotations.  `fullRender`.
+pub fn full_render<A>(s: Style, d: &Doc<A>, txt: &mut dyn FnMut(&TextDetails)) {
+    full_render_ann(s, d, &mut |ad| {
+        if let AnnotDetails::NoAnnot(td, _) = ad {
+            txt(td);
+        }
+    });
+}
+
+/// The general rendering interface, supporting annotations.  `fullRenderAnn`.
+///
+/// `txt` is called once per token, in document order.
+pub fn full_render_ann<A>(
+    s: Style,
+    doc: &Doc<A>,
+    txt: &mut dyn FnMut(&AnnotDetails<A>),
+) {
+    match s.mode {
+        Mode::OneLineMode => {
+            easy_display(space_text(), false, &reduce_doc(doc), txt)
+        }
+        Mode::LeftMode => easy_display(nl_text(), true, &reduce_doc(doc), txt),
+        _ => {
+            let ribbon_len = s.ribbon_length();
+            let best_line_len = match s.mode {
+                // Upstream uses `maxBound`; any value that dominates the
+                // ribbon length behaves identically, because `nicest1` only
+                // ever looks at `min w r`.  Halving it avoids overflow when
+                // `nest` subtracts from it.
+                Mode::ZigZagMode => i32::MAX / 2,
+                _ => s.line_length,
+            };
+            let d = best(best_line_len, ribbon_len, &reduce_doc(doc));
+            display(s.mode, s.line_length, ribbon_len, &d, txt);
+        }
+    }
+}
+
+/// `easyDisplay`, for [`Mode::OneLineMode`] and [`Mode::LeftMode`].
+///
+/// `choose_first` selects between the branches of a `Union`: `LeftMode` takes
+/// `first p q`, `OneLineMode` takes `q`.
+fn easy_display<A>(
+    nl_space_text: AnnotDetails<A>,
+    choose_first: bool,
+    doc: &Doc<A>,
+    txt: &mut dyn FnMut(&AnnotDetails<A>),
+) {
+    let mut cur = doc.clone();
+    loop {
+        let next = match cur.kind() {
+            Kind::NoDoc => unreachable!("easy_display: NoDoc"),
+            Kind::Union(p, q) => {
+                if choose_first {
+                    first(p.clone(), q.clone())
+                } else {
+                    q.clone()
+                }
+            }
+            Kind::Nest(_, p) => p.clone(),
+            Kind::Empty => return,
+            Kind::NilAbove(p) => {
+                txt(&nl_space_text);
+                p.clone()
+            }
+            Kind::TextBeside(s, p) => {
+                txt(s);
+                p.clone()
+            }
+            Kind::Above(..) => unreachable!("easy_display Above"),
+            Kind::Beside(..) => unreachable!("easy_display Beside"),
+        };
+        cur = next;
+    }
+}
+
+/// `display`, written as a loop over `lay`/`lay1`/`lay2` rather than as three
+/// mutually recursive functions, so that the stack does not grow with the
+/// number of output lines.
+fn display<A>(
+    m: Mode,
+    page_width: i32,
+    ribbon_width: i32,
+    doc: &Doc<A>,
+    txt: &mut dyn FnMut(&AnnotDetails<A>),
+) {
+    let gap_width = page_width - ribbon_width;
+    let shift = gap_width / 2;
+    let nl: AnnotDetails<A> = nl_text();
+
+    let mut k: i32 = 0;
+    let mut cur = doc.clone();
+    'lay: loop {
+        // lay k cur
+        let (s, p) = match cur.kind() {
+            Kind::Nest(k1, p) => {
+                let p = p.clone();
+                k += k1;
+                cur = p;
+                continue 'lay;
+            }
+            Kind::Empty => return,
+            Kind::NilAbove(p) => {
+                let p = p.clone();
+                txt(&nl);
+                cur = p;
+                continue 'lay;
+            }
+            Kind::TextBeside(s, p) => (s.clone(), p.clone()),
+            Kind::Above(..) => unreachable!("display lay Above"),
+            Kind::Beside(..) => unreachable!("display lay Beside"),
+            Kind::NoDoc => unreachable!("display lay NoDoc"),
+            Kind::Union(..) => unreachable!("display lay Union"),
+        };
+
+        if m == Mode::ZigZagMode {
+            if k >= gap_width {
+                txt(&nl);
+                txt(&AnnotDetails::NoAnnot(
+                    TextDetails::Str(Rc::from("/".repeat(shift.max(0) as usize).as_str())),
+                    shift,
+                ));
+                txt(&nl);
+                k -= shift;
+            } else if k < 0 {
+                txt(&nl);
+                txt(&AnnotDetails::NoAnnot(
+                    TextDetails::Str(Rc::from("\\".repeat(shift.max(0) as usize).as_str())),
+                    shift,
+                ));
+                txt(&nl);
+                k += shift;
+            }
+        }
+
+        // lay1 k s p
+        txt(&AnnotDetails::NoAnnot(
+            TextDetails::Spaces(k.max(0) as u32),
+            k,
+        ));
+        txt(&s);
+        let mut r = k + s.size();
+
+        // lay2 r p
+        let mut d2 = p;
+        loop {
+            let next = match d2.kind() {
+                Kind::NilAbove(q) => {
+                    let q = q.clone();
+                    txt(&nl);
+                    k = r;
+                    cur = q;
+                    continue 'lay;
+                }
+                Kind::TextBeside(s2, q) => {
+                    txt(s2);
+                    r += s2.size();
+                    q.clone()
+                }
+                Kind::Nest(_, q) => q.clone(),
+                Kind::Empty => return,
+                Kind::Above(..) => unreachable!("display lay2 Above"),
+                Kind::Beside(..) => unreachable!("display lay2 Beside"),
+                Kind::NoDoc => unreachable!("display lay2 NoDoc"),
+                Kind::Union(..) => unreachable!("display lay2 Union"),
+            };
+            d2 = next;
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Rendering annotations                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// Where an annotation ended up in a rendered document.  `Span`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span<A> {
+    /// Offset of the start of the annotated region, in characters of width.
+    pub start: i32,
+    /// Width of the annotated region.
+    pub length: i32,
+    pub annotation: Rc<A>,
+}
+
+/// The token stream a laid-out document produces, in document order.
+///
+/// This is materialised so that `AnnotStart` — which upstream carries no
+/// payload, because the library's renderers fold from the right — can be paired
+/// with the `AnnotEnd` that carries the annotation.
+fn tokens<A>(s: Style, doc: &Doc<A>) -> Vec<AnnotDetails<A>> {
+    let mut ts = Vec::new();
+    full_render_ann(s, doc, &mut |ad| ts.push(ad.clone()));
+    ts
+}
+
+/// Render out a `String`, interpreting the annotations as part of the result.
+/// `renderDecorated`.
+///
+/// **Important**: the size of the text a start/end marker expands to does *not*
+/// figure into the layout, so the document is laid out as though the
+/// annotations were not there.  That is what makes it safe to emit ANSI escapes
+/// or HTML tags this way.
+pub fn render_decorated<A>(
+    doc: &Doc<A>,
+    start_ann: impl Fn(&A) -> String,
+    end_ann: impl Fn(&A) -> String,
+) -> String {
+    let ts = tokens(Style::default(), doc);
+    let starts = match_annotations(&ts);
+    let mut out = String::new();
+    for (i, t) in ts.iter().enumerate() {
+        match t {
+            AnnotDetails::AnnotStart => {
+                if let Some(a) = &starts[i] {
+                    out.push_str(&start_ann(a));
+                }
+            }
+            AnnotDetails::AnnotEnd(a) => out.push_str(&end_ann(a)),
+            AnnotDetails::NoAnnot(td, _) => td.write_to(&mut out),
+        }
+    }
+    out
+}
+
+/// Render an annotated document to a `String` plus the list of annotated
+/// regions.  `renderSpans`.
+pub fn render_spans<A>(doc: &Doc<A>) -> (String, Vec<Span<A>>) {
+    let ts = tokens(Style::default(), doc);
+    let starts = match_annotations(&ts);
+    let mut out = String::new();
+    let mut spans = Vec::new();
+    let mut open: Vec<(usize, i32)> = Vec::new();
+    let mut offset = 0;
+    for (i, t) in ts.iter().enumerate() {
+        match t {
+            AnnotDetails::AnnotStart => open.push((i, offset)),
+            AnnotDetails::AnnotEnd(a) => {
+                if let Some((_, start)) = open.pop() {
+                    spans.push(Span {
+                        start,
+                        length: offset - start,
+                        annotation: a.clone(),
+                    });
+                }
+            }
+            AnnotDetails::NoAnnot(td, l) => {
+                td.write_to(&mut out);
+                offset += l;
+            }
+        }
+    }
+    let _ = starts;
+    (out, spans)
+}
+
+/// For every `AnnotStart` in the stream, the annotation of the `AnnotEnd` that
+/// closes it.
+fn match_annotations<A>(ts: &[AnnotDetails<A>]) -> Vec<Option<Rc<A>>> {
+    let mut starts: Vec<Option<Rc<A>>> = vec![None; ts.len()];
+    let mut stack: Vec<Rc<A>> = Vec::new();
+    for i in (0..ts.len()).rev() {
+        match &ts[i] {
+            AnnotDetails::AnnotEnd(a) => stack.push(a.clone()),
+            AnnotDetails::AnnotStart => starts[i] = stack.pop(),
+            AnnotDetails::NoAnnot(..) => {}
+        }
+    }
+    starts
+}

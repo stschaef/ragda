@@ -35,6 +35,10 @@
 //!   cannot contain anything interesting, so that every data line has the same
 //!   shape.
 
+// The dump format is TAB-separated, so the worked example above contains
+// tabs, deliberately.
+#![allow(clippy::tabs_in_doc_comments)]
+
 use crate::report::LineCol;
 use std::fmt::Write as _;
 
@@ -205,10 +209,7 @@ pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Lin
     };
     let r = tok.get_range();
     let (start, end) = match (r.start(), r.end()) {
-        (Some(s), Some(e)) => (
-            LineCol::new(s.line, s.col),
-            LineCol::new(e.line, e.col),
-        ),
+        (Some(s), Some(e)) => (LineCol::new(s.line, s.col), LineCol::new(e.line, e.col)),
         _ => (LineCol::new(0, 0), LineCol::new(0, 0)),
     };
     Line::new(index, start, end, kind, &detail)
@@ -233,7 +234,13 @@ mod tests {
 
     #[test]
     fn data_lines_have_four_fields() {
-        let l = Line::new(3, LineCol::new(1, 1), LineCol::new(1, 7), "TokKeyword", "module");
+        let l = Line::new(
+            3,
+            LineCol::new(1, 1),
+            LineCol::new(1, 7),
+            "TokKeyword",
+            "module",
+        );
         assert_eq!(l.render(), "3\t1.1-1.7\tTokKeyword\t\"module\"");
         assert_eq!(l.render().split('\t').count(), 4);
     }
@@ -250,7 +257,13 @@ mod tests {
         let out = render(
             "--dump-tokens",
             "/a/F.agda",
-            &[Line::new(0, LineCol::new(1, 1), LineCol::new(1, 2), "TokId", "x")],
+            &[Line::new(
+                0,
+                LineCol::new(1, 1),
+                LineCol::new(1, 2),
+                "TokId",
+                "x",
+            )],
         );
         let data: Vec<&str> = out.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(data, vec!["0\t1.1-1.2\tTokId\t\"x\""]);

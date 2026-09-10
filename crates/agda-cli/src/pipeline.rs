@@ -166,10 +166,7 @@ fn classify(file_name: &str) -> Result<Option<&'static str>, ()> {
     }
     let mut best: Option<&'static str> = None;
     for ext in SUPPORTED_EXTENSIONS {
-        if *ext != ".agda"
-            && file_name.ends_with(ext)
-            && best.is_none_or(|b| ext.len() > b.len())
-        {
+        if *ext != ".agda" && file_name.ends_with(ext) && best.is_none_or(|b| ext.len() > b.len()) {
             best = Some(ext);
         }
     }
@@ -271,10 +268,7 @@ pub fn run(inv: &Invocation) -> Outcome {
                     &crate::dump::whole_file_as_code_layer(&contents),
                 ),
             },
-            Some(_) => Outcome::unsupported(
-                Stage::Literate,
-                LITERATE_MISSING,
-            ),
+            Some(_) => Outcome::unsupported(Stage::Literate, LITERATE_MISSING),
         };
     }
 
@@ -371,7 +365,11 @@ mod tests {
 
     #[test]
     fn stage_names_are_harness_safe() {
-        for s in Stage::pipeline().iter().copied().chain([Stage::Interaction]) {
+        for s in Stage::pipeline()
+            .iter()
+            .copied()
+            .chain([Stage::Interaction])
+        {
             let n = s.name();
             assert!(!n.is_empty());
             assert!(!n.contains(' ') && !n.contains(':'));
