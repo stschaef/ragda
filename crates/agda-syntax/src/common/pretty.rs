@@ -254,10 +254,6 @@ impl<A> Doc<A> {
     pub fn is_empty(&self) -> bool {
         matches!(self.0, Repr::Empty)
     }
-
-    fn is_no_doc(&self) -> bool {
-        matches!(self.0, Repr::NoDoc)
-    }
 }
 
 impl<A> Default for Doc<A> {

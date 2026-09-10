@@ -228,7 +228,11 @@ fn kill_list2<T: KillRange>(xs: List2<T>) -> List2<T> {
 }
 
 /// `getRange` of three things at once; upstream spells this `getRange (a,b,c)`.
-fn range3<A: HasRange, B: HasRange, C: HasRange>(a: &A, b: &B, c: &C) -> Range {
+fn range3<A: HasRange + ?Sized, B: HasRange + ?Sized, C: HasRange + ?Sized>(
+    a: &A,
+    b: &B,
+    c: &C,
+) -> Range {
     fuse_ranges([a.range(), b.range(), c.range()])
 }
 

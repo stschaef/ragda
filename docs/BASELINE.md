@@ -56,5 +56,29 @@ available, and they should be reported separately:
    the Cubical library and agda-stdlib checkouts — and it is where the term
    representation decisions in `docs/TYPECHECKER-DESIGN.md` are paid for.
 
-The baseline above only establishes (1). A large-input baseline for (2) is still
-to be measured, and matters more.
+The baseline above only establishes (1). A large-input baseline for (2) is being
+measured separately; see `BASELINE-LARGE.md` when it lands.
+
+## What real developments already demand
+
+The strongest evidence for (2) is what practitioners have *already* had to
+declare. GHC heap ceilings found in the wild, in the build configuration of
+developments on this machine:
+
+| Development                  | Declared heap ceiling |
+|------------------------------|-----------------------|
+| agda-stdlib                  | `-M4.0G`              |
+| cubical-categorical-logic    | `-M16G`               |
+| Cubical                      | `-M32G`               |
+
+A library that has to be given a 32 GB ceiling to check is not a library with a
+performance problem; it is the failure mode this port exists to fix. These are
+the numbers the Rust implementation is ultimately measured against, not the
+157 MB figure above.
+
+Two measurement notes for anyone re-running this:
+
+* `~/cubical` and `~/Cubical` are the **same directory** — macOS's filesystem is
+  case-insensitive. Do not count it twice.
+* `cubical-categorical-logic/.claude/` holds 7802 `.agda` files of agent
+  scratch. Exclude it from any corpus count or the input sizes are nonsense.

@@ -940,7 +940,7 @@ mod tests {
     use crate::common::pretty::render;
 
     fn name(s: &str) -> Name {
-        crate::concrete::name::simple_name_for_test(s)
+        crate::concrete::name::simple_name(s)
     }
 
     /// The width at which Agda's default style breaks lines: line length 100
@@ -989,7 +989,7 @@ mod tests {
 
     #[test]
     fn missing_definitions_hangs_the_name_list() {
-        let w = DeclarationWarning_::MissingDefinitions(List1::new(
+        let w = DeclarationWarning_::MissingDefinitions(List1::cons(
             (name("T"), Range::None),
             vec![(name("U"), Range::None)],
         ));

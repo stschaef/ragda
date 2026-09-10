@@ -23,9 +23,18 @@ use crate::singleton::Singleton;
 use std::collections::BTreeSet;
 
 /// A list of pairwise-incomparable favorites: `Agda.Utils.Favorites.Favorites`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Favorites<A> {
     list: Vec<A>,
+}
+
+// Written by hand rather than `#[derive(Default)]`: the derive macro adds an
+// `A: Default` bound even though `Vec<A>` needs none, which would needlessly
+// stop `Favorites<A>` from being `Null` for a payload with no `Default`.
+impl<A> Default for Favorites<A> {
+    fn default() -> Self {
+        Favorites { list: Vec::new() }
+    }
 }
 
 /// Result of comparing a candidate with the current favorites:

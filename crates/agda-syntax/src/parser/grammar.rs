@@ -553,3 +553,323 @@ impl<S: TokenSource> Parser<S> {
         unqualify_token(self, &t)
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Helper rules                                                               */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// `Float ::= literal`, restricted to numbers.  Used in fixity
+    /// declarations.
+    fn float(&mut self) -> ParseResult<Ranged<f64>> {
+        let l = match self.peek()? {
+            Token::TokLiteral(l) => l.clone(),
+            _ => return self.fail_unexpected(),
+        };
+        let _ = self.advance()?;
+        let d = match &l.thing {
+            Literal::LitNat(i) => match i64::try_from(i.clone()) {
+                Ok(i) => i as f64,
+                Err(_) => return self.fail("Expected floating point number"),
+            },
+            Literal::LitFloat(d) => *d,
+            _ => return self.fail("Expected floating point number"),
+        };
+        Ok(Ranged::new(l.range, d))
+    }
+
+    /* --- Names ----------------------------------------------------------- */
+
+    /// `Id ::= id`.
+    fn id(&mut self) -> ParseResult<Name> {
+        match self.peek()? {
+            Token::TokId(i, s) => {
+                let (i, s) = (*i, *s);
+                let _ = self.advance()?;
+                mk_name(self, i, s.as_str())
+            }
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// Is the next token an `id`?
+    fn at_id(&mut self) -> ParseResult<bool> {
+        Ok(matches!(self.peek()?, Token::TokId(..)))
+    }
+
+    /// `SpaceIds ::= Id SpaceIds | Id`.
+    fn space_ids(&mut self) -> ParseResult<List1<Name>> {
+        let mut xs = vec![self.id()?];
+        while self.at_id()? {
+            xs.push(self.id()?);
+        }
+        Ok(List1::from_vec(xs).expect("SpaceIds: non-empty"))
+    }
+
+    /// `MaybeDottedId ::= '..' Id | '.' Id | Id`.
+    fn maybe_dotted_id(&mut self) -> ParseResult<Arg<Name>> {
+        if let Some(i) = self.try_sym(Sym::SymDotDot)? {
+            let r = self.r(i);
+            return Ok(default_shape_irrelevant_arg(&r, self.id()?));
+        }
+        if let Some(i) = self.try_sym(Sym::SymDot)? {
+            let r = self.r(i);
+            return Ok(default_irrelevant_arg(&r, self.id()?));
+        }
+        Ok(default_arg(self.id()?))
+    }
+
+    /// Does the next token start a `MaybeDottedId`?
+    fn at_maybe_dotted_id(&mut self) -> ParseResult<bool> {
+        let t = self.peek()?;
+        Ok(matches!(t, Token::TokId(..))
+            || Self::is_sym(t, Sym::SymDot)
+            || Self::is_sym(t, Sym::SymDotDot))
+    }
+
+    /// `MaybeDottedIds ::= MaybeDottedId MaybeDottedIds | MaybeDottedId`.
+    fn maybe_dotted_ids(&mut self) -> ParseResult<List1<Arg<Name>>> {
+        let mut xs = vec![self.maybe_dotted_id()?];
+        while self.at_maybe_dotted_id()? {
+            xs.push(self.maybe_dotted_id()?);
+        }
+        Ok(List1::from_vec(xs).expect("MaybeDottedIds: non-empty"))
+    }
+
+    /// `ArgIds`: a space separated list of one or more identifiers, some of
+    /// which may be surrounded by braces or dotted.
+    ///
+    /// The grammar spells out sixteen alternatives; they are the cross product
+    /// of {nothing, `.`, `..`} × {bare, `{ }`, `{{ }}`} plus the recursion, so
+    /// they are folded into one loop here.  The dot and the braces may not be
+    /// swapped: `.{x}` is allowed, `{.x}` is a `MaybeDottedId` inside braces.
+    fn arg_ids(&mut self) -> ParseResult<List1<Arg<Name>>> {
+        let mut out: Vec<Arg<Name>> = Vec::new();
+        loop {
+            let dot = if let Some(i) = self.try_sym(Sym::SymDot)? {
+                Some((self.r(i), false))
+            } else if let Some(i) = self.try_sym(Sym::SymDotDot)? {
+                Some((self.r(i), true))
+            } else {
+                None
+            };
+            if self.at_open_double_brace()? {
+                let _ = self.try_open_double_brace()?;
+                let xs = self.dotted_or_plain_ids(dot.as_ref())?;
+                let _ = self.close_double_brace()?;
+                out.extend(xs.into_vec().into_iter().map(make_instance));
+            } else if self.at_sym(Sym::SymOpenBrace)? {
+                let _ = self.expect_sym(Sym::SymOpenBrace)?;
+                let xs = self.dotted_or_plain_ids(dot.as_ref())?;
+                let _ = self.expect_sym(Sym::SymCloseBrace)?;
+                out.extend(xs.into_vec().into_iter().map(hide));
+            } else {
+                // A bare (possibly dotted) identifier; the dot we may already
+                // have consumed belongs to it.
+                let x = self.id()?;
+                out.push(match &dot {
+                    None => default_arg(x),
+                    Some((r, false)) => default_irrelevant_arg(r, x),
+                    Some((r, true)) => default_shape_irrelevant_arg(r, x),
+                });
+            }
+            if !self.at_arg_id_start()? {
+                break;
+            }
+        }
+        Ok(List1::from_vec(out).expect("ArgIds: non-empty"))
+    }
+
+    /// The `SpaceIds` / `MaybeDottedIds` inside the braces of an `ArgIds`
+    /// item: if the braces are already dotted, the contents are plain
+    /// identifiers, otherwise each may be dotted itself.
+    fn dotted_or_plain_ids(
+        &mut self,
+        dot: Option<&(Range, bool)>,
+    ) -> ParseResult<List1<Arg<Name>>> {
+        match dot {
+            None => self.maybe_dotted_ids(),
+            Some((r, shape)) => {
+                let xs = self.space_ids()?;
+                Ok(xs.map(|x| {
+                    if *shape {
+                        default_shape_irrelevant_arg(r, x)
+                    } else {
+                        default_irrelevant_arg(r, x)
+                    }
+                }))
+            }
+        }
+    }
+
+    fn at_arg_id_start(&mut self) -> ParseResult<bool> {
+        if self.at_open_double_brace()? {
+            return Ok(true);
+        }
+        let t = self.peek()?;
+        Ok(matches!(t, Token::TokId(..))
+            || Self::is_sym(t, Sym::SymDot)
+            || Self::is_sym(t, Sym::SymDotDot)
+            || Self::is_sym(t, Sym::SymOpenBrace))
+    }
+
+    /// `ModalArgIds ::= Attributes ArgIds`.
+    fn modal_arg_ids(&mut self) -> ParseResult<(TacticAttribute, List1<Arg<Name>>)> {
+        let attrs = self.attributes()?;
+        let xs = self.arg_ids()?;
+        let tac = get_tactic_attr(&attrs);
+        let mut out = Vec::with_capacity(xs.len());
+        for x in xs {
+            out.push(apply_attrs(self, &attrs, x)?);
+        }
+        Ok((tac, List1::from_vec(out).expect("ModalArgIds: non-empty")))
+    }
+
+    /// `Attribute ::= '@' ExprOrAttr`.
+    ///
+    /// Attributes are parsed as `@` followed by an atomic expression.  Unknown
+    /// attributes cause a warning and are ignored.
+    fn attribute(&mut self) -> ParseResult<Option<Attr>> {
+        let at = self.expect_sym(Sym::SymAs)?;
+        let e = self.expr_or_attr()?;
+        let r = self.r(at).fuse(&e.range());
+        to_attribute(self, r, &e)
+    }
+
+    /// `Attributes ::= | Attributes Attribute`.
+    ///
+    /// The result is in **reverse** order, as upstream.
+    fn attributes(&mut self) -> ParseResult<Vec<Attr>> {
+        let mut out: Vec<Attr> = Vec::new();
+        while self.at_sym(Sym::SymAs)? {
+            if let Some(a) = self.attribute()? {
+                out.insert(0, a);
+            }
+        }
+        Ok(out)
+    }
+
+    /// `Attributes1 ::= Attribute | Attributes1 Attribute`.
+    fn attributes1(&mut self) -> ParseResult<Vec<Attr>> {
+        if !self.at_sym(Sym::SymAs)? {
+            return self.fail_unexpected();
+        }
+        self.attributes()
+    }
+
+    /// `QId ::= q_id | Id`.
+    fn qid(&mut self) -> ParseResult<QName> {
+        match self.peek()? {
+            Token::TokQId(_) => {
+                let parts = match self.advance()? {
+                    Token::TokQId(p) => p,
+                    _ => unreachable!(),
+                };
+                mk_qname(self, &parts)
+            }
+            Token::TokId(..) => Ok(QName::QName(self.id()?)),
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    fn at_qid(&mut self) -> ParseResult<bool> {
+        Ok(matches!(self.peek()?, Token::TokQId(_) | Token::TokId(..)))
+    }
+
+    /// `ModuleName ::= QId`.
+    fn module_name(&mut self) -> ParseResult<QName> {
+        self.qid()
+    }
+
+    /// `BId ::= Id | '_'`.
+    fn bid(&mut self) -> ParseResult<Name> {
+        if let Some(i) = self.try_sym(Sym::SymUnderscore)? {
+            return Ok(simple_hole().set_range(self.r(i)));
+        }
+        self.id()
+    }
+
+    fn at_bid(&mut self) -> ParseResult<bool> {
+        let t = self.peek()?;
+        Ok(matches!(t, Token::TokId(..)) || Self::is_sym(t, Sym::SymUnderscore))
+    }
+
+    /// `SpaceBIds ::= BId SpaceBIds | BId`.  Used in fixity declarations.
+    fn space_bids(&mut self) -> ParseResult<List1<Name>> {
+        let mut xs = vec![self.bid()?];
+        while self.at_bid()? {
+            xs.push(self.bid()?);
+        }
+        Ok(List1::from_vec(xs).expect("SpaceBIds: non-empty"))
+    }
+
+    /// `Strings ::= | string Strings`, and `PragmaStrings`, which is the same
+    /// rule under a different name.
+    fn strings(&mut self) -> ParseResult<Vec<(Interval, String)>> {
+        let mut out = Vec::new();
+        while matches!(self.peek()?, Token::TokString(..)) {
+            match self.advance()? {
+                Token::TokString(i, s) => out.push((i, s)),
+                _ => unreachable!(),
+            }
+        }
+        Ok(out)
+    }
+
+    /// One `string` token.
+    fn string(&mut self) -> ParseResult<(Interval, String)> {
+        match self.peek()? {
+            Token::TokString(..) => match self.advance()? {
+                Token::TokString(i, s) => Ok((i, s)),
+                _ => unreachable!(),
+            },
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// `PragmaName ::= string`.
+    fn pragma_name(&mut self) -> ParseResult<Name> {
+        let (i, s) = self.string()?;
+        mk_name(self, i, &s)
+    }
+
+    /// `PragmaQName ::= string`.  Issue #2125: the string may be qualified.
+    fn pragma_qname(&mut self) -> ParseResult<QName> {
+        let (i, s) = self.string()?;
+        pragma_qname(self, i, &s)
+    }
+
+    /// `PragmaQNames ::= Strings`.
+    fn pragma_qnames(&mut self) -> ParseResult<Vec<QName>> {
+        let ss = self.strings()?;
+        let mut out = Vec::with_capacity(ss.len());
+        for (i, s) in ss {
+            out.push(pragma_qname(self, i, &s)?);
+        }
+        Ok(out)
+    }
+
+    /// `PragmaQNames1 ::= PragmaQName PragmaQNames`.
+    fn pragma_qnames1(&mut self) -> ParseResult<Vec<QName>> {
+        let mut out = vec![self.pragma_qname()?];
+        out.extend(self.pragma_qnames()?);
+        Ok(out)
+    }
+
+    /// `ForeignCode ::= | string ForeignCode | '{-#' ForeignCode '#-}' ForeignCode`.
+    fn foreign_code(&mut self) -> ParseResult<Vec<(Interval, String)>> {
+        let mut out = Vec::new();
+        loop {
+            if matches!(self.peek()?, Token::TokString(..)) {
+                out.push(self.string()?);
+            } else if let Some(i) = self.try_sym(Sym::SymOpenPragma)? {
+                out.push((i, "{-#".to_string()));
+                out.extend(self.foreign_code()?);
+                let j = self.expect_sym(Sym::SymClosePragma)?;
+                out.push((j, "#-}".to_string()));
+            } else {
+                return Ok(out);
+            }
+        }
+    }
+}

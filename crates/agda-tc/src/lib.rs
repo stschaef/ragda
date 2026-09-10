@@ -1,1 +1,15 @@
 #![forbid(unsafe_code)]
+//! `Agda.TypeChecking.*` and `Agda.Termination.*`: the type checker core.
+//!
+//! Rust module paths mirror the Haskell module tree, so
+//! `Agda.TypeChecking.Monad.Base` is `agda_tc::monad::base`.  The one
+//! exception is [`syntax_internal`], which is `Agda.Syntax.Internal`: it lives
+//! here rather than in `agda-syntax` because the term arena that backs it is a
+//! field of `TCState`.
+//!
+//! The architecture — the arena and its two tiers, the undo journal that
+//! replaces upstream's whole-state snapshots, the constraint wake-up index and
+//! the single abstract-machine evaluator — is specified in
+//! `docs/TYPECHECKER-DESIGN.md`.  Read it before adding a module here.
+
+pub mod syntax_internal;

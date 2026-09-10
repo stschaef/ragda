@@ -102,10 +102,14 @@ mod tests {
     }
 
     #[test]
-    fn saturating_subtraction_has_a_left_adjoint() {
-        // Saturating subtraction is exactly `\` for (min(a,b) truncation)
-        // when there is room, i.e. self <= other.
-        assert!(Nat(3).has_left_adjoint());
+    fn has_left_adjoint_holds_only_at_the_unit() {
+        // `has_left_adjoint x` checks something narrower than "x has some
+        // residual": it asks whether `x \ y` collapses to composing with the
+        // fixed value `x \ mempty` for every `y`. For saturating
+        // subtraction, `x \ 0` is always `0`, so this only coincides with
+        // the true residual `x \ y = max(0, y - x)` when `x` is itself the
+        // unit.
         assert!(Nat(0).has_left_adjoint());
+        assert!(!Nat(3).has_left_adjoint());
     }
 }

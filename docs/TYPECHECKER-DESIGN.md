@@ -463,7 +463,7 @@ Mikan is the fork that already takes the memory-first stance. Its
 representation divergences are folded in where they exist; see §7.
 
 ---
-## 1.12 Prior art we are copying, and the one we are extending
+### 1.12 Prior art we are copying, and the one we are extending
 
 Upstream already builds, on the *serialisation* side, almost exactly the
 representation this document proposes for memory. `Agda/TypeChecking/Serialise.hs`:

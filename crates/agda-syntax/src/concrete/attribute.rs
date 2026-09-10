@@ -1,5 +1,5 @@
-//! Mirrors `Agda.Syntax.Concrete.Attribute`: concrete syntax for [`ArgInfo`],
-//! and especially for modalities.
+//! Mirrors `Agda.Syntax.Concrete.Attribute`: concrete syntax for
+//! [`ArgInfo`](crate::common::ArgInfo), and especially for modalities.
 //!
 //! An attribute is what the user writes after an `@` in a binder or an
 //! argument: `@0`, `@erased`, `@irrelevant`, `@tick`, `@(tactic t)` and so on.
@@ -22,14 +22,14 @@
 
 use super::Expr;
 use crate::common::{
-    default_lock, default_polarity, no_user_quantity, with_standard_lock, ArgInfo, Cohesion,
+    default_lock, default_polarity, no_user_quantity, with_standard_lock, Cohesion,
     LensCohesion, LensLock, LensModalPolarity, LensQuantity, LensRelevance, Lock, LockOrigin,
     ModalPolarity, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, PolarityModality,
     Q0Origin, Quantity, Ranged, Relevance, QωOrigin,
 };
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
-/// An attribute is a modifier for [`ArgInfo`].
+/// An attribute is a modifier for [`ArgInfo`](crate::common::ArgInfo).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Attribute {
     RelevanceAttribute(Relevance),
