@@ -44,12 +44,12 @@ use crate::common::{
     Arg, Catchall, CoverageCheck, ForceRecordEta, KwRange, NameId, Null, PositivityCheck,
     UniverseCheck,
 };
-use crate::concrete::WhereClause_;
 use crate::concrete::definitions::errors::{
     DeclarationException, DeclarationException_, DeclarationWarning, DeclarationWarning_,
 };
 use crate::concrete::definitions::types::{DataRecOrFun, TerminationCheck};
 use crate::concrete::name::{IsNoName, Name};
+use crate::concrete::WhereClause_;
 use crate::position::Range;
 use crate::top_level_module_name::boot::ModuleNameHash;
 use agda_utils::List1;
@@ -195,12 +195,7 @@ impl Nice {
     /// `addLoneSig`: add a lone signature to the state, returning the name
     /// (made unique if it `is_no_name`).
     #[track_caller]
-    pub fn add_lone_sig(
-        &mut self,
-        r: Range,
-        x: Name,
-        k: DataRecOrFun,
-    ) -> NiceResult<Name> {
+    pub fn add_lone_sig(&mut self, r: Range, x: Name, k: DataRecOrFun) -> NiceResult<Name> {
         // Andreas, 2020-05-19, issue #4157: make `_` unique.
         let x_ = match &x {
             Name::Name { .. } => x.clone(),
@@ -265,9 +260,9 @@ impl Nice {
     #[track_caller]
     pub fn check_lone_sigs(&mut self, xs: &LoneSigs) {
         self.forget_lone_sigs();
-        if let Some(ss) = List1::from_iter_checked(
-            xs.values().map(|s| (s.name.clone(), s.range.clone())),
-        ) {
+        if let Some(ss) =
+            List1::from_iter_checked(xs.values().map(|s| (s.name.clone(), s.range.clone())))
+        {
             self.declaration_warning(DeclarationWarning_::MissingDefinitions(ss));
         }
     }
@@ -282,11 +277,13 @@ impl Nice {
         if let Some(xs) =
             List1::from_iter_checked(self.state.lone_sigs.values().map(|s| s.name.clone()))
         {
-            return Err(self.exception(DeclarationException_::DisallowedInterleavedMutual(
-                r,
-                why.to_owned(),
-                xs,
-            )));
+            return Err(
+                self.exception(DeclarationException_::DisallowedInterleavedMutual(
+                    r,
+                    why.to_owned(),
+                    xs,
+                )),
+            );
         }
         Ok(())
     }
@@ -517,7 +514,9 @@ mod tests {
     #[test]
     fn breaking_an_implicit_mutual_block_reports_the_lone_names() {
         let mut n = Nice::default();
-        assert!(n.break_implicit_mutual_block(KwRange::empty(), "`mutual` blocks").is_ok());
+        assert!(n
+            .break_implicit_mutual_block(KwRange::empty(), "`mutual` blocks")
+            .is_ok());
         n.add_lone_sig(Range::None, simple_name("f"), fun_kind())
             .unwrap();
         let e = n

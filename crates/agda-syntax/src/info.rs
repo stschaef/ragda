@@ -40,7 +40,17 @@
 //! | `PatInfo`     | 32    |
 //! | `AppInfo`     | 40    |
 //! | `ConPatInfo`  | 40    |
-//! | `DeclInfo`    | (`Name` + 32) |
+//! | `LHSInfo`     | 72    |
+//! | `ModuleInfo`  | 168   |
+//! | `MetaInfo`    | 272   |
+//! | `DeclInfo`    | 328   |
+//! | `MutualInfo`  | 368   |
+//! | `DefInfo`     | 552   |
+//!
+//! Only the first five are asserted; the rest are dominated by types this
+//! module does not own (`DeclInfo` is a `Name` plus a `Range`, `MetaInfo` is a
+//! whole `ScopeInfo`, `DefInfo` is a `Fixity_` plus a `DeclInfo`), and pinning
+//! them here would just break whenever those shrink.
 //!
 //! `ExprInfo`, `LetInfo` and `PatInfo` are exactly a [`Range`]; the abstract
 //! syntax therefore boxes the variants that carry them (see

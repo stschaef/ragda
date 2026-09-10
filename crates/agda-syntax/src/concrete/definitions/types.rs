@@ -33,6 +33,8 @@
 //!   instance does (`(==) = sameKind`).
 
 use crate::common::pretty::{self, Doc};
+use crate::common::Named_;
+use crate::common::WithHiding;
 use crate::common::{
     Access, Arg, ArgInfo, Catchall, CoverageCheck, Erased, ForceRecordEta, IsAbstract, IsInstance,
     IsMacro, KwRange, LensArgInfo, Origin, PositivityCheck, TerminationCheck as TerminationCheckOf,
@@ -40,11 +42,10 @@ use crate::common::{
 };
 use crate::concrete::name::{Name, QName};
 use crate::concrete::{
-    DefParameters, Declaration, Expr, ImportAs, ImportDirective, ModuleApplication, OpenShortHand,
-    Parameters, Pattern, Pragma, RHS, RecordDirective, TacticAttribute, Telescope, WhereClause, LHS,
+    Declaration, DefParameters, Expr, ImportAs, ImportDirective, ModuleApplication, OpenShortHand,
+    Parameters, Pattern, Pragma, RecordDirective, TacticAttribute, Telescope, WhereClause, LHS,
+    RHS,
 };
-use crate::common::WithHiding;
-use crate::common::Named_;
 use crate::position::{fuse_ranges, HasRange, Range};
 use agda_utils::List1;
 use std::collections::BTreeMap;
@@ -575,9 +576,7 @@ impl HasRange for NiceDeclaration {
             | NiceUnquoteData(r, _) => r.clone(),
             NiceMutual(kwr, b) => kwr.range().fuse(&range_of_slice(b.decls.as_slice())),
             NiceLoneConstructor(kwr, ds) => kwr.range().fuse(&range_of_slice(ds)),
-            NiceOpen(kwr, b) => {
-                fuse_ranges([kwr.range(), b.name.range(), b.directive.range()])
-            }
+            NiceOpen(kwr, b) => fuse_ranges([kwr.range(), b.name.range(), b.directive.range()]),
             NiceImport(b) => fuse_ranges([
                 b.open.range(),
                 b.kw.range(),
@@ -818,8 +817,9 @@ impl DataRecOrFun {
     /// `positivityCheck`.
     pub fn positivity_check(&self) -> PositivityCheck {
         match self {
-            DataRecOrFun::DataName { pos_check, .. }
-            | DataRecOrFun::RecName { pos_check, .. } => *pos_check,
+            DataRecOrFun::DataName { pos_check, .. } | DataRecOrFun::RecName { pos_check, .. } => {
+                *pos_check
+            }
             DataRecOrFun::FunName(..) => PositivityCheck::YesPositivityCheck,
         }
     }
@@ -827,8 +827,9 @@ impl DataRecOrFun {
     /// `universeCheck`.
     pub fn universe_check(&self) -> UniverseCheck {
         match self {
-            DataRecOrFun::DataName { uni_check, .. }
-            | DataRecOrFun::RecName { uni_check, .. } => *uni_check,
+            DataRecOrFun::DataName { uni_check, .. } | DataRecOrFun::RecName { uni_check, .. } => {
+                *uni_check
+            }
             DataRecOrFun::FunName(..) => UniverseCheck::YesUniverseCheck,
         }
     }

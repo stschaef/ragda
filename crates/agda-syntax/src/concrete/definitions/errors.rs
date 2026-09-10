@@ -29,13 +29,11 @@
 //!   file; when `crate::common::pretty` exports them they should be deleted in
 //!   favour of the shared ones.
 
-use crate::common::pretty::{self, Doc, Pretty, fwords, pwords};
+use crate::common::pretty::{self, fwords, pwords, Doc, Pretty};
 use crate::common::{
     ArgInfo, DataOrRecord_, IsBool, KwRange, LensModality, Modality, TerminationCheck,
 };
-use crate::concrete::definitions::types::{
-    DataRecOrFun, KindOfBlock, NiceDeclaration, decl_name,
-};
+use crate::concrete::definitions::types::{decl_name, DataRecOrFun, KindOfBlock, NiceDeclaration};
 use crate::concrete::name::Name;
 use crate::concrete::{List2, Pattern, Pragma, Set1, LHS};
 use crate::position::{HasRange, Range};
@@ -539,10 +537,10 @@ impl HasRange for DeclarationWarning_ {
             SafeFlagNonTerminating(r) => r.clone(),
             SafeFlagPolarity(r) => r.clone(),
             SafeFlagTerminating(r) => r.clone(),
-            ShadowingInTelescope(ns) => crate::position::fuse_ranges(
-                ns.iter()
-                    .map(|(x, rs)| x.range().fuse(&crate::position::fuse_ranges(rs.as_slice().iter().cloned()))),
-            ),
+            ShadowingInTelescope(ns) => crate::position::fuse_ranges(ns.iter().map(|(x, rs)| {
+                x.range()
+                    .fuse(&crate::position::fuse_ranges(rs.as_slice().iter().cloned()))
+            })),
             UnknownFixityInMixfixDecl(xs) => range_of_names(xs),
             UnknownNamesInFixityDecl(xs) => range_of_names(xs),
             UnknownNamesInPolarityPragmas(xs) => range_of_names(xs),
@@ -836,11 +834,7 @@ impl DeclarationWarning_ {
 }
 
 fn unsafe_pragma_msg(s: &str) -> Doc {
-    let mut ds = vec![
-        pretty::text("Cannot"),
-        pretty::text("use"),
-        pretty::text(s),
-    ];
+    let mut ds = vec![pretty::text("Cannot"), pretty::text("use"), pretty::text(s)];
     ds.extend(pwords("pragma with safe flag."));
     pretty::fsep(ds)
 }
@@ -938,8 +932,8 @@ fn print_range<T: fmt::Display + HasRange>(x: &T) -> Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::Null;
     use crate::common::pretty::render;
+    use crate::common::Null;
 
     fn name(s: &str) -> Name {
         crate::concrete::name::simple_name(s)
@@ -949,10 +943,7 @@ mod tests {
     /// with 1.5 ribbons per line, i.e. 66 columns of text.
     #[test]
     fn wrong_content_block_matches_upstream() {
-        let e = DeclarationException_::WrongContentBlock(
-            KindOfBlock::PostulateBlock,
-            Range::None,
-        );
+        let e = DeclarationException_::WrongContentBlock(KindOfBlock::PostulateBlock, Range::None);
         assert_eq!(
             render(&e.pretty()),
             "A `postulate` block can only contain type signatures, possibly\nunder keywords `instance` and `private`"
@@ -1004,7 +995,9 @@ mod tests {
     #[test]
     fn duplicate_definition_mentions_the_previous_range() {
         let e = DeclarationException_::DuplicateDefinition(name("f"), Range::None);
-        assert!(render(&e.pretty()).starts_with("Duplicate definition of f. Previous definition at"));
+        assert!(
+            render(&e.pretty()).starts_with("Duplicate definition of f. Previous definition at")
+        );
     }
 
     #[test]

@@ -43,7 +43,8 @@
 //! What is *not* at the floor is the record types that embed a name by value.
 //! Measured alongside the above (x86-64, `agda_syntax` as of this port):
 //! [`BindName`] 296, `QName` 320, `NamedArg<Expr>` 248, [`Binder`] 312,
-//! [`LHSCore`] 344, [`LHS`] 416, [`SpineLHS`] 408, [`Clause`] 504.  Every one
+//! [`LHSCore`] 344, [`LHS`] 416, [`SpineLHS`] 408, [`Clause`] 504,
+//! [`ProblemEq`] 24, [`WhereDeclarations`] 24.  Every one
 //! of those is dominated by `abstract_syntax::name::Name` (296 bytes, two
 //! `concrete::Name`s and a `Fixity_` inline) and by `common::ArgInfo`; none of
 //! it is this module's to fix, and boxing around it here would only hide the
@@ -1928,14 +1929,55 @@ impl KillRange for DataDefParams {
 ///   after splitting;
 /// * the user pattern is an annotated wildcard: the annotation is checked
 ///   after splitting.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's fields are a `Term` and a `Dom Type` from `Agda.Syntax.Internal`.
+/// In this port `Internal` lives in the `agda-tc` crate, which depends on
+/// `agda-syntax`, so naming those types here would be a crate cycle.  The
+/// internal syntax is arena-allocated in `agda-tc` and referred to by 4-byte
+/// handles, so what the abstract syntax actually stores is a handle, not a
+/// term: [`InternalTermId`] and [`InternalDomId`] are those handles, opaque to
+/// the syntax layer.  `agda_tc::syntax_internal` converts to and from its own
+/// `TermId`/`DomId`, which have the same representation.
 #[derive(Clone, Debug)]
 pub struct ProblemEq {
     /// `problemInPat`.
     pub in_pat: Pattern,
     /// `problemInst`.
-    pub inst: crate::internal::Term,
+    pub inst: InternalTermId,
     /// `problemType`.
-    pub ty: crate::internal::Dom<crate::internal::Type>,
+    pub ty: InternalDomId,
+}
+
+/// A handle to a type-checker-internal `Term`; see [`ProblemEq`].
+///
+/// Opaque here: the syntax layer only carries these around.  The
+/// representation matches `agda_tc::syntax_internal::TermId` (a `NonZeroU32`
+/// index into the term arena, with the top bit selecting the scratch arena),
+/// so the conversion is free.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct InternalTermId(pub std::num::NonZeroU32);
+
+/// A handle to a type-checker-internal `Dom Type`; see [`ProblemEq`].
+///
+/// Opaque here, as [`InternalTermId`] is; the representation matches
+/// `agda_tc::syntax_internal::DomId`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct InternalDomId(pub u32);
+
+/// Internal syntax carries no ranges, so this is the identity.
+impl KillRange for InternalTermId {
+    fn kill_range(self) -> Self {
+        self
+    }
+}
+
+/// Internal syntax carries no ranges, so this is the identity.
+impl KillRange for InternalDomId {
+    fn kill_range(self) -> Self {
+        self
+    }
 }
 
 /// Upstream: `instance Eq ProblemEq where _ == _ = True`.  Stripped patterns
@@ -3129,9 +3171,10 @@ mod tests {
         assert_eq!(std::mem::size_of::<LamBinding>(), 16);
         assert_eq!(std::mem::size_of::<RHS>(), 16);
         assert_eq!(std::mem::size_of::<ModuleApplication>(), 16);
-        // `ProblemEq` is three boxed/handle-sized fields, not an enum, but it
-        // sits in every with-clause and is worth watching.
         assert_eq!(std::mem::size_of::<Telescope>(), 16);
+        // Not an enum, but it sits in every with-clause: a 16-byte pattern
+        // plus the two 4-byte internal-syntax handles.
+        assert_eq!(std::mem::size_of::<ProblemEq>(), 24);
     }
 
     #[test]
@@ -3417,6 +3460,109 @@ mod tests {
             }
             _ => panic!("expected a ConP"),
         }
+    }
+
+    #[test]
+    fn lambda_lift_expr_wraps_outermost_first() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let y = name(&mut s, "y");
+        let body = var(&mut s, "b");
+        let e = lambda_lift_expr(
+            &[
+                WithHiding::new(Hiding::Hidden, x),
+                WithHiding::pure(y),
+            ],
+            body.clone(),
+        );
+        let v = crate::abstract_syntax::views::lam_view(e);
+        assert_eq!(v.bindings.len(), 2);
+        // The first name became the *outer* lambda, and kept its hiding.
+        assert_eq!(v.bindings[0].get_hiding(), Hiding::Hidden);
+        assert_eq!(v.bindings[1].get_hiding(), Hiding::NotHidden);
+        assert_eq!(v.body, body);
+    }
+
+    #[test]
+    fn subst_expr_replaces_free_variables() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let repl = var(&mut s, "r");
+        let e = app(var(&mut s, "f"), Expr::Var(Box::new(x.clone())));
+        let out = e.subst_expr(&[(x, repl.clone())]);
+        let v = crate::abstract_syntax::views::app_view(out);
+        assert_eq!(v.args[0].thing.thing, repl);
+    }
+
+    #[test]
+    fn insert_implicit_pat_syn_args_matches_visible_arguments() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let a = var(&mut s, "a");
+        let wild = |_h: Hiding, _r: Range| Expr::underscore();
+        let (sub, left) = insert_implicit_pat_syn_args(
+            &wild,
+            Range::None,
+            &[WithHiding::pure(x.clone())],
+            &[crate::common::default_named_arg(a.clone())],
+        )
+        .expect("should match");
+        assert!(left.is_empty());
+        assert_eq!(sub.len(), 1);
+        assert_eq!(sub[0].0, x);
+        assert_eq!(sub[0].1, a);
+    }
+
+    #[test]
+    fn insert_implicit_pat_syn_args_inserts_wildcards_for_hidden_parameters() {
+        let mut s = supply();
+        let h = name(&mut s, "h");
+        let x = name(&mut s, "x");
+        let a = var(&mut s, "a");
+        let wild = |_h: Hiding, _r: Range| Expr::underscore();
+        let (sub, left) = insert_implicit_pat_syn_args(
+            &wild,
+            Range::None,
+            &[
+                WithHiding::new(Hiding::Hidden, h.clone()),
+                WithHiding::pure(x.clone()),
+            ],
+            &[crate::common::default_named_arg(a.clone())],
+        )
+        .expect("should match");
+        assert!(left.is_empty());
+        assert_eq!(sub.len(), 2);
+        assert!(sub[0].1.is_underscore());
+        assert_eq!(sub[1].1, a);
+    }
+
+    #[test]
+    fn insert_implicit_pat_syn_args_reports_under_and_over_application() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let y = name(&mut s, "y");
+        let a = var(&mut s, "a");
+        let wild = |_h: Hiding, _r: Range| Expr::underscore();
+        // Under-applied: the left-over parameters come back.
+        let (sub, left) = insert_implicit_pat_syn_args(
+            &wild,
+            Range::None,
+            &[WithHiding::pure(x), WithHiding::pure(y.clone())],
+            &[crate::common::default_named_arg(a.clone())],
+        )
+        .expect("under-application is allowed");
+        assert_eq!(sub.len(), 1);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].thing, y);
+
+        // Over-applied: no match at all.
+        assert!(insert_implicit_pat_syn_args(
+            &wild,
+            Range::None,
+            &[],
+            &[crate::common::default_named_arg(a)],
+        )
+        .is_none());
     }
 
     #[test]
