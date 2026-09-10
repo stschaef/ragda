@@ -35,6 +35,7 @@ mod runner;
 mod suite;
 
 use std::collections::BTreeSet;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -270,12 +271,14 @@ fn resolve_suites(a: &Args, repo: &Repo) -> Result<Vec<Suite>, String> {
         }
     };
     // Suites that simply do not exist in one of the repositories.
-    out.retain(|s| match (s, repo.kind) {
-        (Suite::Perf, RepoKind::Agda) => false,
-        (Suite::Compiler, RepoKind::Mikan) => false,
-        (Suite::LibSucceed, RepoKind::Mikan) => false,
-        (Suite::Interactive, RepoKind::Mikan) => false,
-        _ => true,
+    out.retain(|s| {
+        !matches!(
+            (s, repo.kind),
+            (Suite::Perf, RepoKind::Agda)
+                | (Suite::Compiler, RepoKind::Mikan)
+                | (Suite::LibSucceed, RepoKind::Mikan)
+                | (Suite::Interactive, RepoKind::Mikan)
+        )
     });
     Ok(out)
 }
@@ -605,11 +608,17 @@ fn run_cmd(argv: &[String]) -> Result<ExitCode, String> {
             )
         },
         |done, total| {
-            if !quiet && (done % 200 == 0 || done == total) {
+            if quiet || (done % 200 != 0 && done != total) {
+                return;
+            }
+            // `\r` only helps on a terminal; in a log it makes one long line.
+            if std::io::stderr().is_terminal() {
                 eprint!("\rconformance: {done}/{total} cases");
                 if done == total {
                     eprintln!();
                 }
+            } else {
+                eprintln!("conformance: {done}/{total} cases");
             }
         },
     );

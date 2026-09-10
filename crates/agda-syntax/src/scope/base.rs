@@ -208,7 +208,7 @@ impl Scope {
         mut f: impl FnMut(NameSpaceId, NameSpace) -> NameSpace,
     ) -> Scope {
         for nsid in NameSpaceId::ALL {
-            let ns = std::mem::replace(&mut self.name_spaces[nsid.index()], NameSpace::empty());
+            let ns = std::mem::take(&mut self.name_spaces[nsid.index()]);
             self.name_spaces[nsid.index()] = f(nsid, ns);
         }
         self
@@ -1047,9 +1047,12 @@ impl<A> WithKind<A> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResolvedName {
     /// Local variable bound by λ, Π, module telescope, pattern or `let`.
+    ///
+    /// The name is boxed: it is by far the largest payload of the enum, and
+    /// `ResolvedName` is returned by value from every name lookup.
     VarName {
         /// `resolvedVar`.
-        var: Name,
+        var: Box<Name>,
         /// `resolvedBindingSource`: what kind of binder?
         binding_source: BindingSource,
     },
@@ -1101,7 +1104,9 @@ impl std::fmt::Display for ResolvedName {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AmbiguousNameReason {
     /// The name resolves both to a local variable and to some declared names.
-    AmbiguousLocalVar(LocalVar, List1<AbstractName>),
+    ///
+    /// The local variable is boxed to keep the two variants the same size.
+    AmbiguousLocalVar(Box<LocalVar>, List1<AbstractName>),
     /// The name resolves to at least two declared names.
     AmbiguousDeclName(List2<AbstractName>),
 }
@@ -1182,7 +1187,7 @@ impl WhyInScopeData {
             AmbiguousNameReason::AmbiguousLocalVar(x, ys) => WhyInScopeData {
                 name: q,
                 dir: String::new(),
-                local: Some(x),
+                local: Some(*x),
                 names: ys.into_vec(),
                 modules: Vec::new(),
             },
@@ -1360,7 +1365,7 @@ impl Scope {
         nsid: NameSpaceId,
         f: impl FnOnce(NameSpace) -> NameSpace,
     ) -> Scope {
-        let ns = std::mem::replace(&mut self.name_spaces[nsid.index()], NameSpace::empty());
+        let ns = std::mem::take(&mut self.name_spaces[nsid.index()]);
         self.name_spaces[nsid.index()] = f(ns);
         self
     }
@@ -1867,7 +1872,7 @@ impl Scope {
                     })
                     .collect()
             },
-            |s| s.iter().map(|q| new_name(q)).collect(),
+            |s| s.iter().map(&new_name).collect(),
         )
     }
 }
@@ -4046,7 +4051,7 @@ mod tests {
         assert_eq!(r.names().as_slice(), &[a1.name.clone(), a2.name.clone()]);
 
         let v = LocalVar::new(aname("c"), BindingSource::LambdaBound);
-        let r = AmbiguousNameReason::AmbiguousLocalVar(v, List1::singleton(a1.clone()));
+        let r = AmbiguousNameReason::AmbiguousLocalVar(Box::new(v), List1::singleton(a1.clone()));
         assert_eq!(r.names().len(), 2);
     }
 

@@ -132,8 +132,10 @@ use crate::parser::tokens::{Keyword, QualifiableToken, QualifiedToken, Symbol as
 use crate::position::{
     fuse_ranges, get_range, HasRange, Interval, Position, Range, SetRange, SrcFile,
 };
-use agda_utils::{intern, List1, Symbol};
+use agda_utils::{intern, List1};
+use num_traits::ToPrimitive;
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 /* -------------------------------------------------------------------------- */
 /* The lexer interface                                                        */
@@ -627,10 +629,8 @@ impl<S: TokenSource> Parser<S> {
         };
         let _ = self.advance()?;
         let d = match &l.thing {
-            Literal::LitNat(i) => match i64::try_from(i.clone()) {
-                Ok(i) => i as f64,
-                Err(_) => return self.fail("Expected floating point number"),
-            },
+            // `fromInteger`, which is `Prelude.fromInteger` at `Double`.
+            Literal::LitNat(i) => i.to_f64().unwrap_or(f64::INFINITY),
             Literal::LitFloat(d) => *d,
             _ => return self.fail("Expected floating point number"),
         };
@@ -3912,7 +3912,7 @@ impl<S: TokenSource> Parser<S> {
 
     /// A `literal` token that has to be a string, as `WARNING_ON_USAGE` and
     /// `WARNING_ON_IMPORT` require.
-    fn string_literal(&mut self) -> ParseResult<(Range, Symbol)> {
+    fn string_literal(&mut self) -> ParseResult<(Range, Rc<str>)> {
         let l = match self.peek()? {
             Token::TokLiteral(l) => l.clone(),
             _ => return self.fail("Expected string literal"),
@@ -4539,7 +4539,7 @@ mod tests {
         let m = parse_module("module M where\ninfixl 6 _+_ _-_\n");
         match top_decls(&m) {
             [Declaration::Infix(f, xs)] => {
-                assert_eq!(f.associativity, Associativity::LeftAssoc);
+                assert_eq!(f.assoc, Associativity::LeftAssoc);
                 assert_eq!(xs.len(), 2);
             }
             ds => panic!("expected a fixity declaration, got {ds:?}"),

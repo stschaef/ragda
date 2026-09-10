@@ -36,7 +36,7 @@ use crate::concrete::attribute::{
 };
 use crate::concrete::is_allowed_before_module;
 use crate::concrete::name::{string_name_parts, Name, NamePart, QName};
-use crate::concrete::pattern::is_pattern;
+use crate::concrete::pattern::{has_ellipsis, has_with_patterns, is_pattern};
 use crate::concrete::*;
 use crate::literal::Literal;
 use crate::notation::RString;

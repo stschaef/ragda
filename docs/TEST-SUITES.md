@@ -504,10 +504,11 @@ upstream oversight).
 heap**. This is the closest thing upstream has to a memory-regression test, and
 it is a direct target for this port.
 
-### 6.3 Mikan's `Interaction` suite (478 `*agda` files, 425 with `.in`)
+### 6.3 Mikan's `Interaction` suite (428 cases)
 
 `mikan:test/Interaction/Tests.hs:79-87`: recursive discovery, filtered to files
-that have a sibling `.in` file. The `.in` files have been re-snapshotted into
+that have a sibling `.in` file — 428 of the 439 `.in` files in that tree pair
+with an Agda file of the same base name. The `.in` files have been re-snapshotted into
 expanded `IOTCM …` form, so **none of the `sed` rewriting of §5.9 applies**
 (`mikan:test/Interaction/Tests.hs:1474-1490`). Arguments:
 `-v0 -i . -i .. --interaction --ignore-interfaces --no-default-libraries

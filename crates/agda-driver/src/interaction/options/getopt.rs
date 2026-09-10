@@ -92,7 +92,7 @@ pub fn usage_info<A>(width: usize, header: &str, opt_descr: &[OptDescr<A>]) -> S
     out.push('\n');
     for (s, l, d) in &rows {
         out.push_str("  ");
-        out.push_str(&pad(&pad(s, short_col) + "  " + &pad(l, long_col), width));
+        out.push_str(&pad(&(pad(s, short_col) + "  " + &pad(l, long_col)), width));
         out.push_str("  ");
         out.push_str(d);
         out.push('\n');
@@ -284,14 +284,14 @@ fn long_opt<A: Clone>(ls: &str, rs: &[String], opt_descr: &[OptDescr<A>]) -> (Op
     }
 }
 
-fn o_req_fn<'a, A>(o: &'a OptDescr<A>) -> &'a (dyn Fn(&str) -> A) {
+fn o_req_fn<'a, A>(o: &'a OptDescr<A>) -> &'a dyn Fn(&str) -> A {
     match &o.arg {
         ArgDescr::ReqArg(f, _) => f.as_ref(),
         _ => unreachable!("o_req_fn called on a non-ReqArg descriptor"),
     }
 }
 
-fn o_opt_fn<'a, A>(o: &'a OptDescr<A>) -> &'a (dyn Fn(Option<&str>) -> A) {
+fn o_opt_fn<'a, A>(o: &'a OptDescr<A>) -> &'a dyn Fn(Option<&str>) -> A {
     match &o.arg {
         ArgDescr::OptArg(f, _) => f.as_ref(),
         _ => unreachable!("o_opt_fn called on a non-OptArg descriptor"),
@@ -336,7 +336,7 @@ fn short_opt<A: Clone>(y: char, ys: &str, rs: &[String], opt_descr: &[OptDescr<A
 
 fn err_ambig<A>(ods: &[&OptDescr<A>], opt_str: &str) -> String {
     let header = format!("option `{opt_str}' is ambiguous; could be one of:");
-    let owned: Vec<OwnedDescrView> = ods.iter().map(|o| OwnedDescrView::from(**o)).collect();
+    let owned: Vec<OwnedDescrView> = ods.iter().map(|o| OwnedDescrView::from(*o)).collect();
     // `usageInfo 0 header` on the ambiguous candidates; reuse `usage_info` via
     // a lightweight view so we don't need `A: Clone` here.
     usage_info_view(0, &header, &owned)
@@ -414,7 +414,7 @@ fn usage_info_view(width: usize, header: &str, opt_descr: &[OwnedDescrView]) -> 
     out.push('\n');
     for (s, l, d) in &rows {
         out.push_str("  ");
-        out.push_str(&pad(&pad(s, short_col) + "  " + &pad(l, long_col), width));
+        out.push_str(&pad(&(pad(s, short_col) + "  " + &pad(l, long_col)), width));
         out.push_str("  ");
         out.push_str(d);
         out.push('\n');
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn usage_info_matches_the_two_column_layout() {
-        let opts = vec![opt(&['v'], &["verbose"], ArgDescr::NoArg(()), "be verbose")];
+        let opts = vec![opt(&['v'], &["verbose"], ArgDescr::NoArg(String::new()), "be verbose")];
         let text = usage_info(0, "Header:", &opts);
         assert_eq!(text, "Header:\n  -v  --verbose  be verbose\n");
     }

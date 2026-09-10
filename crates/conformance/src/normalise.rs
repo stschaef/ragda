@@ -370,8 +370,7 @@ fn replace_node_internals(s: &str) -> String {
     const OPEN: &str = "(node:internal";
     let mut out = String::new();
     let mut rest = s;
-    loop {
-        let Some(at) = rest.find("at ") else { break };
+    while let Some(at) = rest.find("at ") {
         // Longest: the *last* "(node:internal" that still leaves `.+` non-empty.
         // `.+` must cover at least one character, which need not be ASCII.
         let after_at = at + 3;

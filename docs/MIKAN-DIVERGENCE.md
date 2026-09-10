@@ -61,27 +61,32 @@ Grouped, with line counts:
 
 | group | modules | lines | what it is |
 |---|---:|---:|---|
-| GHC (MAlonzo) backend | 9 | 3 112 | `Compiler/MAlonzo/*`, `Compiler/CallCompiler.hs` |
+| GHC (MAlonzo) backend | 10 | 3 228 | `Compiler/MAlonzo/*`, `Compiler/CallCompiler.hs` |
 | JS backend | 4 | 1 599 | `Compiler/JS/*` |
-| Treeless IR | 17 | 2 460 | `Compiler/ToTreeless.hs`, `Compiler/Treeless/*`, `Syntax/Treeless.hs` |
-| sized types | 7 | 3 202 | `TypeChecking/SizedTypes*`, `TypeChecking/Monad/SizedTypes.hs` |
+| Treeless IR | 18 | 3 064 | `Compiler/ToTreeless.hs`, `Compiler/Treeless/*`, `Syntax/Treeless.hs` |
+| sized types | 7 | 3 217 | `TypeChecking/SizedTypes*`, `TypeChecking/Monad/SizedTypes.hs` |
 | rewrite rules | 6 | 2 560 | `TypeChecking/Rewriting*` (incl. `Confluence.hs` 965 lines) |
-| modalities | 3 | 501 | `TypeChecking/Modalities.hs`, `Monad/Modality.hs`, `Lock.hs` |
+| modalities / locks | 3 | 501 | `TypeChecking/Modalities.hs`, `Monad/Modality.hs`, `Lock.hs` |
 | musical coinduction | 2 | 200 | `TypeChecking/Rules/Builtin/Coinduction.hs{,-boot}` |
 | interactive REPL | 1 | 358 | `Interaction/CommandLine.hs` |
 | level solver | 1 | 71 | `TypeChecking/Level/Solve.hs` |
-| utilities now unused | 10 | 676 | `Utils/{Bag,Cluster,Fail,IArray,IO,IORef,IntSet/Infinite,Haskell/Syntax,Lens/Examples}` |
+| utilities now unused | 10 | 676 | `Utils/{Bag,Cluster,Fail,IArray,IO,IO/Binary,IORef,IntSet/Infinite,Haskell/Syntax,Lens/Examples}` |
+| moved, not deleted | 1 | 7 | `TypeChecking/Conversion/Errors.hs-boot` |
+| **total** | **63** | **15 481** | |
 
 Every one of these is a *clean seam*: the module either exists or it does not,
 and nothing in Mikan imports it.
 
 ### 1.2 Mikan-only modules (25)
 
-Only three are genuinely new functionality; the rest are **refactors of shared
+Only four carry genuinely new functionality; the rest are **refactors of shared
 code** (Mikan split large modules and hoisted error rendering out of the
 checker), which the Rust port would do anyway per `PORTING.md` rule 2.
 
 New behaviour:
+
+* `TypeChecking/Rules/WithApp.hs` (+`.hs-boot`, 363 lines) — with-application,
+  a surface feature Agda does not have. See §3.16.
 
 * `Termination/Masking.hs` (280 lines) — typed pattern masking; `maskNonDataArgs`
   at `Termination/Masking.hs:254`. See §3.10.
@@ -97,8 +102,8 @@ Refactor-only (Agda has the same code, elsewhere):
   `Syntax/Scope/Errors.hs`, `TypeChecking/Coverage/Errors.hs`,
   `TypeChecking/InstanceArguments/Errors.hs`, `TypeChecking/Unquote/Errors.hs`,
   `TypeChecking/Errors/Deferred.hs`, `TypeChecking/Monad/Diagnostic.hs`.
-* `TypeChecking/Rules/WithApp.hs` + `TypeChecking/Rules/Cubical.hs` — new files,
-  but `WithApp` implements a new feature (§3.16).
+* `TypeChecking/Rules/Cubical.hs` (250) — cubical rules extracted from
+  `TypeChecking/Rules/*`.
 * `Utils/{HashSet/Ordered,IntVar,ShortText,Text}.hs`, `Syntax/Scope/Trimming.hs`,
   `Interaction/ReadFile.hs` — performance/plumbing.
 

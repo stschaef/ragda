@@ -30,6 +30,11 @@ anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Persistent (structure-sharing) collections, for the scope representation:
+# `Agda.Syntax.Scope.Base`'s maps are cloned wholesale on every module
+# application and merged on every `open`, and `im`'s B-tree `OrdMap` makes both
+# O(1)-ish rather than a deep copy.  See `agda_syntax::scope::base`.
+im = "15"
 
 [profile.release]
 opt-level = 3

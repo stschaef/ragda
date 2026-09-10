@@ -57,3 +57,58 @@ pub fn with_current_module<A>(
     let (x, scope) = action(scope);
     (x, set_current_module(scope, old))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstract_syntax::name::{Name, NameId};
+    use crate::concrete::name::simple_name;
+    use crate::fixity::Fixity_;
+    use crate::position::{HasRange, Interval, Position, SrcFile};
+    use crate::top_level_module_name::boot::ModuleNameHash;
+    use agda_utils::intern;
+
+    fn aname(s: &str) -> Name {
+        Name::make(
+            NameId(intern(s).index() as u64 + 1, ModuleNameHash::NONE),
+            simple_name(s),
+            Range::None,
+            Fixity_::NONE,
+            false,
+        )
+    }
+
+    fn mname(ms: &[&str]) -> ModuleName {
+        ModuleName::from_list(ms.iter().map(|m| aname(m)).collect())
+    }
+
+    fn with_range(m: ModuleName) -> ModuleName {
+        m.set_range(Range::interval(
+            SrcFile::NONE,
+            Interval::new(Position::new(3, 1, 3), Position::new(4, 1, 4)),
+        ))
+    }
+
+    #[test]
+    fn the_current_module_is_reported_without_its_range() {
+        let mut scope = ScopeInfo::empty();
+        let m = with_range(mname(&["M"]));
+        assert!(!m.range().is_none());
+        scope.current = m;
+        assert!(get_current_module(&scope).range().is_none());
+    }
+
+    #[test]
+    fn with_current_module_restores_the_old_one() {
+        let mut scope = ScopeInfo::empty();
+        scope.modules = scope
+            .modules
+            .update(mname(&["M"]), super::super::base::Scope::empty());
+        let old = get_current_module(&scope);
+        let (seen, scope) = with_current_module(scope, mname(&["M"]), |s| {
+            (get_current_module(&s), s)
+        });
+        assert_eq!(seen, mname(&["M"]));
+        assert_eq!(get_current_module(&scope), old);
+    }
+}

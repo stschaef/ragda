@@ -89,15 +89,13 @@ use crate::common::{
 };
 use crate::concrete::name::{Name, NamePart, QName};
 use crate::concrete::pattern::{lhs_core_add_spine, pattern_app_view, pattern_qnames};
-use crate::concrete::{
-    remove_paren_p, AppP, Expr, LHSCore, LHSHead, LHSProj, List2, Pattern, RecP,
-};
+use crate::concrete::{Expr, LHSCore, LHSHead, LHSProj, List2, Pattern};
 use crate::fixity::{Associativity, FixityLevel, PrecedenceLevel};
 use crate::notation::{
-    merge_notations, notation_kind, string_parts, NewNotation, Notation, NotationKind,
-    NotationPart, NotationSection,
+    notation_kind, string_parts, NewNotation, Notation, NotationKind, NotationPart,
+    NotationSection,
 };
-use crate::position::{HasRange, Range};
+use crate::position::HasRange;
 use agda_utils::{intern, List1, Symbol};
 
 use monad::{Cont, MemoKey, Pos, PrecedenceKey, St};
@@ -2070,6 +2068,7 @@ fn full_paren_p(p: Pattern) -> Pattern {
 /// `fullParen'`: parenthesise every application and operator application.
 pub fn full_paren_<E: IsExpr>(e: E) -> E {
     use crate::common::{Hiding, LensHiding};
+
     let par = |e: E| E::un_expr_view(ExprView::ParenV(e));
     match e.expr_view() {
         v @ (ExprView::LocalV(_)
@@ -2080,7 +2079,7 @@ pub fn full_paren_<E: IsExpr>(e: E) -> E {
         | ExprView::ParenV(_)) => E::un_expr_view(v),
         ExprView::AppV(e1, arg) => {
             let inner = named_arg_owned(&arg);
-            let inner = match arg.hiding() {
+            let inner = match arg.get_hiding() {
                 Hiding::Hidden | Hiding::Instance(_) => inner,
                 Hiding::NotHidden => full_paren_(inner),
             };

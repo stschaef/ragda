@@ -32,7 +32,7 @@
 
 use crate::abstract_syntax::name as a;
 use crate::common::{
-    default_arg, default_named_arg, hide, make_instance, named_arg, set_named_arg,
+    default_arg, default_named_arg, hide, make_instance, named_arg, no_placeholder, set_named_arg,
     MaybePlaceholder, Named_, NamedArg, PositionInName, Ranged,
 };
 use crate::concrete::name::{Name, NamePart, QName};
@@ -133,7 +133,7 @@ pub fn to_tokens<E: IsExpr>(parse_sections: ParseSections, es: Vec<E>) -> Input<
     let mut toks = Vec::with_capacity(es.len());
     match parse_sections {
         ParseSections::DoNotParseSections => {
-            toks.extend(es.into_iter().map(MaybePlaceholder::no_placeholder));
+            toks.extend(es.into_iter().map(no_placeholder));
         }
         ParseSections::ParseSections => {
             for e in es {
@@ -246,7 +246,11 @@ pub fn part_p<E: IsExpr>(input: &Input<E>, pos: Pos, expected: Symbol) -> Option
 
 /// `atomP p`: any non-placeholder token which, if it is an identifier, passes
 /// the test.
-pub fn atom_p<E: IsExpr>(input: &Input<E>, pos: Pos, is_atom: &dyn Fn(&QName) -> bool) -> Option<&E> {
+pub fn atom_p<'i, E: IsExpr>(
+    input: &'i Input<E>,
+    pos: Pos,
+    is_atom: &dyn Fn(&QName) -> bool,
+) -> Option<&'i E> {
     let e = no_placeholder_at(input, pos)?;
     match e.local_v() {
         Some(x) if !is_atom(x) => None,
@@ -623,8 +627,16 @@ fn mk_binding(b: Binder) -> LamBinding {
 /// `mkArg` from `argsP`.
 pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
     match e.expr_view() {
-        ExprView::HiddenArgV(e) => hide(default_arg(e)),
-        ExprView::InstanceArgV(e) => make_instance(default_arg(e)),
+        ExprView::HiddenArgV(e) => {
+            let mut a = default_arg(e);
+            hide(&mut a);
+            a
+        }
+        ExprView::InstanceArgV(e) => {
+            let mut a = default_arg(e);
+            make_instance(&mut a);
+            a
+        }
         v => default_named_arg(E::un_expr_view(v)),
     }
 }
@@ -634,3 +646,149 @@ pub fn app<E: IsExpr>(f: E, x: NamedArg<E>) -> E {
     E::un_expr_view(ExprView::AppV(f, x))
 }
 
+
+/* -------------------------------------------------------------------------- */
+/* The two instances                                                          */
+/* -------------------------------------------------------------------------- */
+
+use crate::concrete::{is_pattern, App, AppP, Expr, Lam, OpAppData, OpAppP};
+use crate::position::fuse_ranges as fuse;
+
+impl IsExpr for Expr {
+    fn expr_view(self) -> ExprView<Expr> {
+        match self {
+            Expr::Ident(x) => ExprView::LocalV(*x),
+            Expr::App(_, b) => {
+                let App { fun, arg } = *b;
+                ExprView::AppV(fun, arg)
+            }
+            Expr::OpApp(_, b) => {
+                let OpAppData { name, names, args } = *b;
+                ExprView::OpAppV(name, names, args)
+            }
+            Expr::HiddenArg(_, e) => ExprView::HiddenArgV(*e),
+            Expr::InstanceArg(_, e) => ExprView::InstanceArgV(*e),
+            Expr::Paren(_, e) => ExprView::ParenV(*e),
+            Expr::Lam(_, b) => {
+                let Lam { bindings, body } = *b;
+                ExprView::LamV(bindings, body)
+            }
+            e @ Expr::Underscore(_, _) => ExprView::WildV(e),
+            e => ExprView::OtherV(e),
+        }
+    }
+
+    fn un_expr_view(v: ExprView<Expr>) -> Expr {
+        match v {
+            ExprView::LocalV(x) => Expr::Ident(Box::new(x)),
+            ExprView::AppV(e1, e2) => Expr::App(
+                fuse([e1.range(), e2.range()]),
+                Box::new(App { fun: e1, arg: e2 }),
+            ),
+            ExprView::OpAppV(d, ns, es) => Expr::OpApp(
+                fuse([d.range(), fuse_ranges(es.iter().map(|a| a.range()))]),
+                Box::new(OpAppData {
+                    name: d,
+                    names: ns,
+                    args: es,
+                }),
+            ),
+            ExprView::HiddenArgV(e) => Expr::HiddenArg(e.range(), Box::new(e)),
+            ExprView::InstanceArgV(e) => Expr::InstanceArg(e.range(), Box::new(e)),
+            ExprView::ParenV(e) => Expr::Paren(e.range(), Box::new(e)),
+            ExprView::LamV(bs, e) => Expr::Lam(
+                fuse([fuse_ranges(bs.iter().map(|b| b.range())), e.range()]),
+                Box::new(Lam {
+                    bindings: bs,
+                    body: e,
+                }),
+            ),
+            ExprView::WildV(e) | ExprView::OtherV(e) => e,
+        }
+    }
+
+    fn pattern_view(self) -> Option<Pattern> {
+        is_pattern(self)
+    }
+
+    fn local_v(&self) -> Option<&QName> {
+        match self {
+            Expr::Ident(x) => Some(x),
+            _ => None,
+        }
+    }
+}
+
+impl IsExpr for Pattern {
+    fn expr_view(self) -> ExprView<Pattern> {
+        match self {
+            Pattern::IdentP(true, x) => ExprView::LocalV(*x),
+            Pattern::IdentP(false, _) => {
+                unreachable!("exprView: hidden-argument pun in the operator parser")
+            }
+            Pattern::AppP(b) => {
+                let AppP { fun, arg } = *b;
+                ExprView::AppV(fun, arg)
+            }
+            Pattern::OpAppP(_, b) => {
+                let OpAppP { name, names, args } = *b;
+                let args = args.map(|a| {
+                    let p = named_arg(&a).clone();
+                    set_named_arg(a, no_placeholder(OpApp::Ordinary(p)))
+                });
+                ExprView::OpAppV(name, names, args)
+            }
+            Pattern::HiddenP(_, e) => ExprView::HiddenArgV(*e),
+            Pattern::InstanceP(_, e) => ExprView::InstanceArgV(*e),
+            Pattern::ParenP(_, e) => ExprView::ParenV(*e),
+            e @ Pattern::WildP(_) => ExprView::WildV(e),
+            e => ExprView::OtherV(e),
+        }
+    }
+
+    fn un_expr_view(v: ExprView<Pattern>) -> Pattern {
+        match v {
+            ExprView::LocalV(x) => Pattern::IdentP(true, Box::new(x)),
+            ExprView::AppV(e1, e2) => Pattern::AppP(Box::new(AppP { fun: e1, arg: e2 })),
+            ExprView::OpAppV(d, ns, es) => {
+                let ess = es.map(|a| {
+                    let p = named_arg(&a).clone();
+                    let p = match p {
+                        MaybePlaceholder::Placeholder(_) => {
+                            unreachable!("unExprView: placeholder in a pattern")
+                        }
+                        MaybePlaceholder::NoPlaceholder(_, OpApp::Ordinary(x)) => x,
+                        MaybePlaceholder::NoPlaceholder(_, OpApp::SyntaxBindingLambda(..)) => {
+                            unreachable!("unExprView: syntax-binding lambda in a pattern")
+                        }
+                    };
+                    set_named_arg(a, p)
+                });
+                Pattern::OpAppP(
+                    fuse([d.range(), fuse_ranges(ess.iter().map(|a| a.range()))]),
+                    Box::new(OpAppP {
+                        name: d,
+                        names: ns,
+                        args: ess,
+                    }),
+                )
+            }
+            ExprView::HiddenArgV(e) => Pattern::HiddenP(e.range(), Box::new(e)),
+            ExprView::InstanceArgV(e) => Pattern::InstanceP(e.range(), Box::new(e)),
+            ExprView::ParenV(e) => Pattern::ParenP(e.range(), Box::new(e)),
+            ExprView::LamV(_, _) => unreachable!("unExprView: lambda in a pattern"),
+            ExprView::WildV(e) | ExprView::OtherV(e) => e,
+        }
+    }
+
+    fn pattern_view(self) -> Option<Pattern> {
+        Some(self)
+    }
+
+    fn local_v(&self) -> Option<&QName> {
+        match self {
+            Pattern::IdentP(true, x) => Some(x),
+            _ => None,
+        }
+    }
+}

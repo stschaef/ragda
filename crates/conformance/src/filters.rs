@@ -223,9 +223,8 @@ pub fn self_check() -> Result<(), String> {
             }
             if body.contains('.') {
                 // `.` only legal as part of `.*`
-                let mut it = body.char_indices().peekable();
-                while let Some((i, c)) = it.next() {
-                    if c == '.' && body[i + 1..].chars().next() != Some('*') {
+                for (i, c) in body.char_indices() {
+                    if c == '.' && !body[i + 1..].starts_with('*') {
                         return Err(format!(
                             "filter pattern {:?} contains a bare `.` wildcard",
                             f.pattern

@@ -5,10 +5,41 @@ Haskell sources under `src/full/Agda/`) and its fork Mikan
 (`$MIKAN_REFERENCE_REPO`, default `~/mikan`, sources under `src/full/Mikan/`)
 to Rust.
 
-Mikan is a fork of Agda with the module prefix renamed and a number of
-divergences (e.g. `Set` renamed to `Type`, an extra `Packaging` subsystem).
-We port the shared core once and factor the divergences behind a dialect flag
-rather than duplicating the tree.
+Mikan is a fork of Agda (fork point `a96a39205d`, 2026-04-19; Mikan is 273
+commits past it, Agda 161). We port the shared core once and factor the
+divergences out, rather than duplicating the tree — 51.9% of the 422 shared
+modules need no dialect awareness at all.
+
+**The divergence is bidirectional**: neither language is a subset of the other.
+Mikan's `MaskP` patterns *reject* programs Agda accepts; its strict-positivity
+rule for matched arguments *accepts* programs Agda rejects. So a dialect is a
+behavioural parameter, not a feature subset. See `docs/MIKAN-DIVERGENCE.md` for
+all 19 semantic forks, each pinned to a commit.
+
+The strategy, in one line per layer:
+
+1. **Union the core datatypes.** `Agda ∪ {CofUniv, MaskP}`. Keep all five
+   `ArgInfo` fields even though Mikan deleted modalities; pack `Modality` into a
+   `u32` so Mikan pays 4 bytes for what it does not use. Enforce "always
+   default" with a constructor, not with the type.
+2. **`DialectPolicy`** — a plain struct of ~20 named behavioural switches, one
+   per semantic fork, each doc-commented with its Mikan SHA, built once and
+   threaded through the type-checker state. Greppable and testable. Explicitly
+   *not* scattered `if dialect == Mikan` tests.
+3. **Cargo features only for the 63 genuinely detachable modules** (sized types,
+   rewriting, backends, musical coinduction). Hard rule: a feature may gate a
+   `pub mod` and a call site, **never a field inside a `struct` or `enum`** —
+   otherwise rule 2 above stops holding and the trees stop diffing.
+4. **Options as a data table**, transcribed from Mikan's own `deadPragmaOptions`,
+   which already encodes the taxonomy as data.
+5. **One message catalogue keyed by `(ErrorName, Dialect)`.** Of the 1961 shared
+   golden outputs, 318 genuinely differ and 274 of those are Mikan's own change;
+   100 differ in the error *code*, not just the prose. That is a rendering
+   problem, so keep it in the renderer.
+
+Rejected, with reasons: compile-time-only features (kills the single binary and
+the language server, and puts `#[cfg]` inside core enums) and generic
+parameterisation `Term<D>` (infects all 150k lines).
 
 ## Ground rules
 

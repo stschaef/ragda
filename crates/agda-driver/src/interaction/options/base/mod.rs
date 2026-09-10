@@ -35,7 +35,6 @@ use std::rc::Rc;
 use super::edit_distance::restricted_damerau_levenshtein_distance;
 use super::getopt::{get_opt_prime, ArgOrder, OptDescr};
 use super::profile_options::ProfileOptions;
-use super::types::{CommandLineOptions, PragmaOptions};
 use super::warnings::{incomplete_match_warnings, unsolved_warnings, WarningModeError, WarningName};
 use super::with_default::WithDefault;
 
@@ -591,17 +590,17 @@ pub fn infective_coinfective_options() -> Vec<InfectiveCoinfectiveOption> {
         // One must use --cubical=compatible in the imported module if it is
         // used in the current module, except if the current module also
         // uses --with-K and not --safe, and the imported module uses --with-K.
-        ok: |current, imported| {
+        ok: Box::new(|current, imported| {
             if current.opt_cubical_compatible() {
                 imported.opt_cubical_compatible()
                     || (!imported.opt_without_k() && !current.opt_without_k() && !current.opt_safe())
             } else {
                 true
             }
-        },
-        warning: |m| {
+        }),
+        warning: Box::new(|m| {
             format!("Importing module {m} not using the --cubical=compatible flag from a module which does.")
-        },
+        }),
     });
     v.push(coinfective_option(|o| !o.opt_universe_polymorphism(), "--no-universe-polymorphism"));
     v.push(coinfective_option(|o| !o.opt_cumulativity(), "--no-cumulativity"));
@@ -613,15 +612,15 @@ pub fn infective_coinfective_options() -> Vec<InfectiveCoinfectiveOption> {
         kind: InfectiveCoinfective::Infective,
         // If the current module uses Cubical without glue, imported modules
         // cannot use glue.
-        ok: |current, imported| {
+        ok: Box::new(|current, imported| {
             !matches!(
                 (current.cubical, imported.cubical),
                 (Some(Cubical::CWithoutGlue), Some(Cubical::CFull) | Some(Cubical::CErased))
             )
-        },
-        warning: |m| {
+        }),
+        warning: Box::new(|m| {
             format!("Importing module {m} which might contain glue to a module with the option --cubical=no-glue.")
-        },
+        }),
     });
     v.push(infective_option(PragmaOptions::opt_guarded, "--guarded"));
     v.push(infective_option(PragmaOptions::opt_prop, "--prop"));

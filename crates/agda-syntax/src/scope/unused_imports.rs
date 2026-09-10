@@ -272,10 +272,221 @@ impl std::fmt::Display for ImportedName {
 /// was brought into scope by an `open` statement.
 pub fn to_imported_name(x: &AbstractName) -> Option<ImportedName> {
     match &x.lineage {
-        WhyInScope::Opened(m, _) => range_to_pos_pos(&*m).map(|i| ImportedName {
+        WhyInScope::Opened(m, _) => range_to_pos_pos(m).map(|i| ImportedName {
             where_: i,
             name: x.clone(),
         }),
         WhyInScope::Applied(..) | WhyInScope::Defined => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::base::{NameSpaceId, Scope};
+    use crate::abstract_syntax::name::{KindOfName, NameId, NameMetadata};
+    use crate::common::{Using as CUsing, ImportedName as CImportedName};
+    use crate::concrete::name::{simple_name, Name as CName};
+    use crate::fixity::Fixity_;
+    use crate::position::{Interval, Position, SrcFile};
+    use crate::top_level_module_name::boot::ModuleNameHash;
+    use agda_utils::intern;
+
+    fn at(p: u32) -> Range {
+        Range::interval(
+            SrcFile::NONE,
+            Interval::new(Position::new(p, 1, p), Position::new(p + 1, 1, p + 1)),
+        )
+    }
+
+    fn cname_at(s: &str, p: u32) -> CName {
+        match simple_name(s) {
+            CName::Name { in_scope, parts, .. } => CName::Name {
+                range: at(p),
+                in_scope,
+                parts,
+            },
+            n => n,
+        }
+    }
+
+    fn aname(s: &str) -> crate::abstract_syntax::name::Name {
+        crate::abstract_syntax::name::Name::make(
+            NameId(intern(s).index() as u64 + 1, ModuleNameHash::NONE),
+            simple_name(s),
+            Range::None,
+            Fixity_::NONE,
+            false,
+        )
+    }
+
+    fn mname(ms: &[&str]) -> ModuleName {
+        ModuleName::from_list(ms.iter().map(|m| aname(m)).collect())
+    }
+
+    /// An abstract name that entered scope through `open M` at offset 5.
+    fn opened(s: &str) -> AbstractName {
+        AbstractName {
+            name: QName::new(mname(&["M"]), aname(s)),
+            kind: KindOfName::FunName,
+            lineage: WhyInScope::Opened(
+                CQName::QName(cname_at("M", 5)),
+                Box::new(WhyInScope::Defined),
+            ),
+            metadata: NameMetadata::none(),
+        }
+    }
+
+    /// The scope `open M` brings in: `a` and `b`.
+    fn opened_scope() -> Scope {
+        let mut s = Scope::empty();
+        s.name = mname(&["M"]);
+        for x in ["a", "b"] {
+            s = s.add_name_to_scope(NameSpaceId::PublicNS, simple_name(x), opened(x));
+        }
+        s
+    }
+
+    fn no_dir() -> CImportDirective {
+        CImportDirective::default()
+    }
+
+    fn register(st: &mut UnusedImportsState, dir: &CImportDirective) {
+        register_module_opening(
+            st,
+            true,
+            KwRange::default(),
+            mname(&["Here"]),
+            &CQName::QName(cname_at("M", 5)),
+            dir,
+            &opened_scope(),
+        );
+    }
+
+    #[test]
+    fn only_names_from_an_open_are_imported_names() {
+        assert!(to_imported_name(&opened("a")).is_some());
+        assert_eq!(to_imported_name(&opened("a")).unwrap().where_, 5);
+        let mut defined = opened("a");
+        defined.lineage = WhyInScope::Defined;
+        assert!(to_imported_name(&defined).is_none());
+    }
+
+    #[test]
+    fn an_open_whose_names_are_all_unused_is_reported_whole() {
+        let mut st = UnusedImportsState::default();
+        register(&mut st, &no_dir());
+        let ws = unused_imports(&st, &BTreeMap::new(), false, false);
+        assert_eq!(ws.len(), 1);
+        assert_eq!(ws[0].names, None);
+        assert_eq!(ws[0].module, mname(&["M"]));
+        assert_eq!(ws[0].parent, mname(&["Here"]));
+    }
+
+    #[test]
+    fn using_one_name_of_an_open_silences_the_warning() {
+        let mut st = UnusedImportsState::default();
+        register(&mut st, &no_dir());
+        looked_up_name(
+            &mut st,
+            &CQName::QName(simple_name("a")),
+            &ResolvedName::DefinedName(
+                crate::common::Access::PublicAccess,
+                Box::new(opened("a")),
+                crate::abstract_syntax::name::Suffix::NoSuffix,
+            ),
+        );
+        assert!(unused_imports(&st, &BTreeMap::new(), false, false).is_empty());
+        // ... unless every unused name is to be reported.
+        let ws = unused_imports(&st, &BTreeMap::new(), false, true);
+        assert_eq!(ws.len(), 1);
+        assert_eq!(
+            ws[0]
+                .names
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>(),
+            vec!["b"]
+        );
+    }
+
+    #[test]
+    fn an_open_with_a_directive_reports_each_unused_name() {
+        let mut dir = no_dir();
+        dir.using = CUsing::Using(vec![
+            CImportedName::ImportedName(simple_name("a")),
+            CImportedName::ImportedName(simple_name("b")),
+        ]);
+        let mut st = UnusedImportsState::default();
+        register(&mut st, &dir);
+        looked_up_name(
+            &mut st,
+            &CQName::QName(simple_name("a")),
+            &ResolvedName::DefinedName(
+                crate::common::Access::PublicAccess,
+                Box::new(opened("a")),
+                crate::abstract_syntax::name::Suffix::NoSuffix,
+            ),
+        );
+        let ws = unused_imports(&st, &BTreeMap::new(), false, false);
+        assert_eq!(ws.len(), 1);
+        assert_eq!(ws[0].names.as_ref().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_ambiguous_lookup_is_disambiguated_by_the_type_checker() {
+        let mut dir = no_dir();
+        dir.using = CUsing::Using(vec![CImportedName::ImportedName(simple_name("a"))]);
+        let mut st = UnusedImportsState::default();
+        register(&mut st, &dir);
+        // The concrete `a` at offset 9 resolved ambiguously to `a` and `b`.
+        looked_up_name(
+            &mut st,
+            &CQName::QName(cname_at("a", 9)),
+            &ResolvedName::ConstructorName(
+                Default::default(),
+                List1::cons(opened("a"), vec![opened("b")]),
+            ),
+        );
+        assert_eq!(st.ambiguous_lookups.len(), 1);
+
+        // Without disambiguation both count as used.
+        assert!(unused_imports(&st, &BTreeMap::new(), false, true).is_empty());
+
+        // The type checker says it was `b`, so `a` is unused after all.
+        let mut disamb = BTreeMap::new();
+        disamb.insert(9u32, QName::new(mname(&["M"]), aname("b")));
+        let ws = unused_imports(&st, &disamb, false, true);
+        assert_eq!(ws.len(), 1);
+        assert_eq!(
+            ws[0].names.as_ref().unwrap().head().to_string(),
+            "a".to_string()
+        );
+    }
+
+    #[test]
+    fn a_public_open_is_not_recorded() {
+        let mut dir = no_dir();
+        dir.public_open = Some(KwRange::default());
+        let mut st = UnusedImportsState::default();
+        register(&mut st, &dir);
+        assert!(st.is_null());
+    }
+
+    #[test]
+    fn nothing_is_recorded_when_the_warning_is_off() {
+        let mut st = UnusedImportsState::default();
+        register_module_opening(
+            &mut st,
+            false,
+            KwRange::default(),
+            mname(&["Here"]),
+            &CQName::QName(cname_at("M", 5)),
+            &no_dir(),
+            &opened_scope(),
+        );
+        assert!(st.is_null());
     }
 }

@@ -99,7 +99,7 @@ pub fn warning_mode_update(s: &str) -> Result<Box<dyn FnOnce(WarningMode) -> War
             m
         }));
     }
-    if let Some((set, _desc)) = warning_sets().into_iter().find(|(name, _)| *name == s) {
+    if let Some((_name, set)) = warning_sets().into_iter().find(|(name, _)| *name == s) {
         return Ok(Box::new(move |mut m| {
             m.warning_set = set;
             m
@@ -983,6 +983,17 @@ mod tests {
         assert_eq!(WarningName::UnguardedEtaRecordW.to_flag_name(), "UnguardedEtaRecord");
     }
 
+    /// `warning_mode_update`'s `Ok` case is a `Box<dyn FnOnce>`, which has no
+    /// `Debug` impl, so `Result::unwrap_err` (which needs `T: Debug` to
+    /// print the `Ok` value on a wrongly-succeeding call) doesn't apply;
+    /// match it out by hand instead.
+    fn expect_err(s: &str) -> WarningModeError {
+        match warning_mode_update(s) {
+            Err(e) => e,
+            Ok(_) => panic!("expected {s:?} to be rejected"),
+        }
+    }
+
     #[test]
     fn default_mode_is_the_warn_set_not_promoted_to_error() {
         let m = WarningMode::default_mode();
@@ -992,13 +1003,13 @@ mod tests {
 
     #[test]
     fn error_warnings_cannot_be_turned_off() {
-        let err = warning_mode_update("noUnsolvedMetas").unwrap_err();
+        let err = expect_err("noUnsolvedMetas");
         assert_eq!(err, WarningModeError::NoNoError("UnsolvedMetas".to_string()));
     }
 
     #[test]
     fn turning_off_an_error_warning_reports_which_one() {
-        let err = warning_mode_update("noTerminationIssue").unwrap_err();
+        let err = expect_err("noTerminationIssue");
         assert!(matches!(err, WarningModeError::NoNoError(w) if w == "TerminationIssue"));
     }
 
@@ -1012,7 +1023,7 @@ mod tests {
 
     #[test]
     fn disabling_unused_imports_all_specifically_is_refused() {
-        let err = warning_mode_update("noUnusedImports=all").unwrap_err();
+        let err = expect_err("noUnusedImports=all");
         assert_eq!(err, WarningModeError::NoUnusedImportsAll);
     }
 
@@ -1032,7 +1043,7 @@ mod tests {
 
     #[test]
     fn unknown_warning_name_is_reported() {
-        let err = warning_mode_update("TotallyNotAWarning").unwrap_err();
+        let err = expect_err("TotallyNotAWarning");
         assert_eq!(err, WarningModeError::Unknown("TotallyNotAWarning".to_string()));
     }
 

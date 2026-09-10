@@ -423,7 +423,7 @@ fn geomean(vals: &[f64]) -> Option<f64> {
     Some((s / vals.len() as f64).exp())
 }
 
-fn median(vals: &mut Vec<f64>) -> Option<f64> {
+fn median(vals: &mut [f64]) -> Option<f64> {
     if vals.is_empty() {
         return None;
     }

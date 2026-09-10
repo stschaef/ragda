@@ -257,7 +257,7 @@ pub fn get_defined_names_(
     op_scope
         .scope
         .iter()
-        .filter(|(_, ds)| ds.iter().any(|d| f(d)))
+        .filter(|(_, ds)| ds.iter().any(&f))
         .map(|(x, ds)| {
             merge_notations(
                 ds.clone()

@@ -34,21 +34,32 @@
 //!   allocation-free cloning of an immutable buffer (a `Text` value is a
 //!   thin wrapper around a shared, immutable byte array), which is exactly
 //!   what `Rc<str>` gives in Rust, without global, unbounded interning.
-//! * **`LitChar`** is `char`. One deviation worth flagging: Haskell's `Char`
-//!   is (up to `chr`'s bounds check) any code point `0 ..= 0x10FFFF`,
-//!   *including* the UTF-16 surrogate range `0xD800 ..= 0xDFFF`, which is not
-//!   a valid Unicode scalar value and therefore cannot be represented by
-//!   Rust's `char` at all. A `\xD800`-style escape naming a surrogate is
-//!   thus rejected by [`crate::parser::string_literals`] as out of range,
-//!   where upstream would accept it. Such an escape denotes a value with no
-//!   sensible meaning as text in the first place, so no real Agda program
-//!   should be affected.
+//! * **`LitChar`** is `u32`, *not* `char`. Haskell's `Char` is (up to `chr`'s
+//!   bounds check) any code point `0 ..= 0x10FFFF`, *including* the UTF-16
+//!   surrogate range `0xD800 ..= 0xDFFF`, which is not a valid Unicode scalar
+//!   value and therefore cannot be represented by Rust's `char` at all. Agda's
+//!   lexer does not validate this: `test/Fail/Issue4999.agda` contains the
+//!   escape `'\xD800'` and lexes fine upstream (the file fails later, for an
+//!   unrelated reason). Storing a `char` here would make this port *reject a
+//!   file that Agda accepts* — a behavioural difference, not a representation
+//!   detail — so [`Literal::LitChar`] holds the raw scalar value and
+//!   [`crate::parser::string_literals`] accepts surrogates. See that variant's
+//!   own documentation, and [`render_lit_char`] for how an unpaired surrogate
+//!   is printed.
 //! * **`LitQName`** and **`LitMeta`** hold `QName` (from
 //!   `crate::abstract_syntax::name`) and `MetaId` (from `crate::common`)
-//!   respectively, following [`../../PORTING.md`] naming: neither type
-//!   exists yet in this port (their modules are placeholders being written
-//!   in parallel), so this file is written against the conventional path
-//!   and will need no changes once they land.
+//!   respectively, following [`../../PORTING.md`] naming. `LitMeta`'s pair of
+//!   fields is boxed into a [`LitMetaPayload`]; see that variant's
+//!   documentation for why.
+//!
+//! # Size
+//!
+//! `size_of::<Literal>()` is pinned by [`tests::literal_size_is_pinned`], so
+//! that a change which re-inflates the enum — and with it every `RLiteral`,
+//! every `Token`, and every element of the lexer's token vector — fails
+//! loudly rather than silently costing hundreds of megabytes on a large
+//! development. See that test for the current number and for which variant
+//! sets it.
 //!
 //! Haskell's `Pretty Literal` instance is not ported: it depends on
 //! `Agda.Syntax.Common.Pretty`, which has no Rust counterpart yet. In its
@@ -212,7 +223,7 @@ impl PartialEq for Literal {
             (LitString(s), LitString(t)) => s == t,
             (LitChar(c), LitChar(d)) => c == d,
             (LitQName(x), LitQName(y)) => x == y,
-            (LitMeta(f, x), LitMeta(g, y)) => f == g && x == y,
+            (LitMeta(a), LitMeta(b)) => a == b,
             _ => false,
         }
     }
@@ -253,7 +264,7 @@ impl Ord for Literal {
             (LitString(s), LitString(t)) => s.cmp(t),
             (LitChar(c), LitChar(d)) => c.cmp(d),
             (LitQName(x), LitQName(y)) => x.cmp(y),
-            (LitMeta(f, x), LitMeta(g, y)) => f.cmp(g).then_with(|| x.cmp(y)),
+            (LitMeta(a), LitMeta(b)) => a.cmp(b),
             _ => self.variant_rank().cmp(&other.variant_rank()),
         }
     }
@@ -270,7 +281,15 @@ impl KillRange for Literal {
             LitString(x) => LitString(x),
             LitChar(x) => LitChar(x),
             LitQName(x) => LitQName(x.kill_range()),
-            LitMeta(m, x) => LitMeta(m.kill_range(), x),
+            LitMeta(payload) => {
+                // Destructure the box rather than rebuilding it, so that
+                // `kill_range` on a `LitMeta` reuses the existing allocation.
+                let LitMetaPayload { module_name, meta } = *payload;
+                LitMeta(Box::new(LitMetaPayload {
+                    module_name: module_name.kill_range(),
+                    meta,
+                }))
+            }
         }
     }
 }
@@ -288,7 +307,7 @@ impl std::fmt::Display for Literal {
             Literal::LitString(s) => write!(f, "{}", show_text(s)),
             Literal::LitChar(c) => write!(f, "'{}'", render_lit_char(*c, Some('\''))),
             Literal::LitQName(x) => write!(f, "{x:?}"),
-            Literal::LitMeta(_, x) => write!(f, "{x:?}"),
+            Literal::LitMeta(m) => write!(f, "{:?}", m.meta),
         }
     }
 }
@@ -314,7 +333,9 @@ fn render_string_body(s: &str) -> String {
         let piece = if c == '"' {
             "\\\"".to_string()
         } else {
-            render_lit_char(c, next_first)
+            // A `&str` cannot contain a surrogate, so `c as u32` is always a
+            // scalar value `render_lit_char` can turn back into a `char`.
+            render_lit_char(c as u32, next_first)
         };
         next_first = piece.chars().next();
         pieces.push(piece);
@@ -328,7 +349,35 @@ fn render_string_body(s: &str) -> String {
 /// itself). `next_first` is the first character of whatever will be printed
 /// immediately after this one, used the same way upstream's `protectEsc`
 /// examines its `ShowS` continuation.
-fn render_lit_char(c: char, next_first: Option<char>) -> String {
+///
+/// Takes a raw scalar value rather than a `char` because [`Literal::LitChar`]
+/// does; see that variant's documentation.
+///
+/// # Unpaired surrogates
+///
+/// A `c` in `0xD800 ..= 0xDFFF` is not a `char`, so the `char`-shaped analysis
+/// below cannot run on it. This is not a case where a choice has to be
+/// invented: upstream's `showLitChar` handles it by its *first* clause,
+///
+/// ```haskell
+/// showLitChar c s | c > '\DEL' = showChar '\\' (protectEsc isDigit (shows (ord c)) s)
+/// ```
+///
+/// which fires for every code point above `U+007F` — surrogates included —
+/// and prints a backslash followed by the *decimal* code point, with
+/// `protectEsc` guarding a following digit. `'\xD800'` therefore prints as
+/// `'\55296'` upstream, and does here. (It reaches that clause because
+/// `Data.Char.isPrint` is `False` for general category `Cs`, so `showChar'`
+/// classifies a surrogate as `escapeMe`.) The branch below is exactly the
+/// non-ASCII branch of the `char` path, lifted out so it can run without a
+/// `char`.
+fn render_lit_char(c: u32, next_first: Option<char>) -> String {
+    let Some(c) = char::from_u32(c) else {
+        // Necessarily an unpaired surrogate: `read_num_acc` in
+        // `crate::parser::string_literals` has already rejected anything above
+        // `0x10FFFF`, and every other value in range is a valid `char`.
+        return protect_esc(&format!("\\{c}"), next_first, |n| n.is_ascii_digit());
+    };
     if !is_print(c) || c == '\\' {
         match c {
             '\\' => "\\\\".to_string(),

@@ -71,8 +71,10 @@
 //! * `NFData` instances are not ported: Rust has no laziness to force.
 
 pub mod attribute;
+pub mod fixity;
 pub mod glyph;
 pub mod name;
+pub mod operators;
 pub mod pattern;
 
 use crate::common::aspect::{Aspects, Induction};

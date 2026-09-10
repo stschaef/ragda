@@ -804,66 +804,118 @@ pub fn fsep<A>(ds: impl IntoIterator<Item = Doc<A>>) -> Doc<A> {
     fill(true, ds.into_iter().collect())
 }
 
+/// `fill g (all[i..])`, memoised on `i`.
+///
+/// See [`FillMemo`] for why the memo table is not an optimisation but a
+/// requirement.
+type FillMemo<A> = rustc_hash::FxHashMap<usize, Doc<A>>;
+
 fn fill<A>(g: bool, ps: Vec<Doc<A>>) -> Doc<A> {
-    let mut it = ps.into_iter();
-    match it.next() {
-        None => empty(),
-        Some(p) => {
-            let ps: Vec<Doc<A>> = it.collect();
-            fill1(g, &reduce_doc(&p), 0, &ps)
-        }
-    }
+    let mut memo: FillMemo<A> = FillMemo::default();
+    fill_all(g, &ps, 0, &mut memo)
 }
 
-fn fill1<A>(g: bool, p: &Doc<A>, k: i32, ys: &[Doc<A>]) -> Doc<A> {
+/// # Deviation from the Haskell original
+///
+/// Upstream is `fill g (p:ps) = fill1 g (reduceDoc p) 0 ps`, and the recursion
+/// on the tail happens in two places inside `fillNBE` — once for "keep this
+/// word on the line" and once for "break before it".  In Haskell those two are
+/// *the same thunk*, so the document `fsep` builds is a DAG with `O(n^2)`
+/// nodes.  Evaluated strictly it would be a tree with `2^n` of them: an `fsep`
+/// of a two-line sentence already takes seconds.
+///
+/// So the recursion is indexed by position in the (single, owned) list of
+/// documents rather than by cons cell, and memoised on that index, which
+/// restores the sharing.  The document built is identical.
+fn fill_all<A>(g: bool, all: &[Doc<A>], i: usize, memo: &mut FillMemo<A>) -> Doc<A> {
+    if let Some(d) = memo.get(&i) {
+        return d.clone();
+    }
+    let d = match all.get(i) {
+        None => empty(),
+        Some(p) => fill1(g, &reduce_doc(p), 0, all, i + 1, memo),
+    };
+    memo.insert(i, d.clone());
+    d
+}
+
+/// `fill1 g p k (all[j..])`.
+fn fill1<A>(
+    g: bool,
+    p: &Doc<A>,
+    k: i32,
+    all: &[Doc<A>],
+    j: usize,
+    memo: &mut FillMemo<A>,
+) -> Doc<A> {
     match p.kind() {
         Kind::NoDoc => no_doc(),
-        Kind::Union(p1, q) => union_(
-            fill1(g, p1, k, ys),
-            above_nest(q, false, k, &fill(g, ys.to_vec())),
-        ),
-        Kind::Empty => mk_nest(k, fill(g, ys.to_vec())),
-        Kind::Nest(n, p1) => nest_(n, fill1(g, p1, k - n, ys)),
+        Kind::Union(p1, q) => {
+            let left = fill1(g, p1, k, all, j, memo);
+            let tail = fill_all(g, all, j, memo);
+            union_(left, above_nest(q, false, k, &tail))
+        }
+        Kind::Empty => {
+            let tail = fill_all(g, all, j, memo);
+            mk_nest(k, tail)
+        }
+        Kind::Nest(n, p1) => nest_(n, fill1(g, p1, k - n, all, j, memo)),
         Kind::NilAbove(p1) => {
-            nil_above_(above_nest(p1, false, k, &fill(g, ys.to_vec())))
+            let tail = fill_all(g, all, j, memo);
+            nil_above_(above_nest(p1, false, k, &tail))
         }
         Kind::TextBeside(s, p1) => {
-            text_beside_(s.clone(), fill_nb(g, p1, k - s.size(), ys))
+            let size = s.size();
+            let s = s.clone();
+            text_beside_(s, fill_nb(g, p1, k - size, all, j, memo))
         }
         Kind::Above(..) => unreachable!("fill1 Above"),
         Kind::Beside(..) => unreachable!("fill1 Beside"),
     }
 }
 
-fn fill_nb<A>(g: bool, p: &Doc<A>, k: i32, ys: &[Doc<A>]) -> Doc<A> {
+fn fill_nb<A>(
+    g: bool,
+    p: &Doc<A>,
+    k: i32,
+    all: &[Doc<A>],
+    j: usize,
+    memo: &mut FillMemo<A>,
+) -> Doc<A> {
     match p.kind() {
         // Never triggered, because of the `TextBeside` invariant.
-        Kind::Nest(_, p1) => fill_nb(g, p1, k, ys),
+        Kind::Nest(_, p1) => fill_nb(g, p1, k, all, j, memo),
         Kind::Empty => {
-            // Skip leading empty documents, then split off the first real one.
-            let mut i = 0;
-            while i < ys.len() && ys[i].is_empty() {
+            // `fillNB g Empty k (Empty:ys) = fillNB g Empty k ys`.
+            let mut i = j;
+            while i < all.len() && all[i].is_empty() {
                 i += 1;
             }
-            if i == ys.len() {
+            if i == all.len() {
                 empty()
             } else {
-                fill_nbe(g, k, &ys[i], &ys[i + 1..])
+                fill_nbe(g, k, all, i, memo)
             }
         }
-        _ => fill1(g, p, k, ys),
+        _ => fill1(g, p, k, all, j, memo),
     }
 }
 
-fn fill_nbe<A>(g: bool, k: i32, y: &Doc<A>, ys: &[Doc<A>]) -> Doc<A> {
+/// `fillNBE g k y ys` with `y = all[i]` and `ys = all[i+1..]`.
+fn fill_nbe<A>(
+    g: bool,
+    k: i32,
+    all: &[Doc<A>],
+    i: usize,
+    memo: &mut FillMemo<A>,
+) -> Doc<A> {
     let k1 = if g { k - 1 } else { k };
-    let flat = elide_nest(&one_liner(&reduce_doc(y)));
-    let mut all: Vec<Doc<A>> = Vec::with_capacity(ys.len() + 1);
-    all.push(y.clone());
-    all.extend_from_slice(ys);
+    let flat = elide_nest(&one_liner(&reduce_doc(&all[i])));
+    let on_this_line = nil_beside(g, fill1(g, &flat, k1, all, i + 1, memo));
+    let on_a_new_line = fill_all(g, all, i, memo);
     mk_union(
-        nil_beside(g, fill1(g, &flat, k1, ys)),
-        nil_above_nest(false, k, &fill(g, all)),
+        on_this_line,
+        nil_above_nest(false, k, &on_a_new_line),
     )
 }
 
@@ -889,7 +941,18 @@ fn best<A>(w0: i32, r: i32, d: &Doc<A>) -> Doc<A> {
                 text_beside_(s.clone(), get1(w, r, s.size(), p))
             }
             Kind::Nest(k, p) => nest_(k, get(w - k, r, p)),
-            Kind::Union(p, q) => nicest(w, r, get(w, r, p), get(w, r, q)),
+            // `nicest w r (get w p) (get w q)`, but only laying out the
+            // right branch if the left one does not fit: `nicest1` inspects
+            // just the first line of its left argument, and in Haskell the
+            // right one is an unforced thunk.
+            Kind::Union(p, q) => {
+                let a = get(w, r, p);
+                if fits(w.min(r), &a) {
+                    a
+                } else {
+                    get(w, r, q)
+                }
+            }
             Kind::Above(..) => unreachable!("best get Above"),
             Kind::Beside(..) => unreachable!("best get Beside"),
         }
@@ -905,7 +968,12 @@ fn best<A>(w0: i32, r: i32, d: &Doc<A>) -> Doc<A> {
             }
             Kind::Nest(_, p) => get1(w, r, sl, p),
             Kind::Union(p, q) => {
-                nicest1(w, r, sl, get1(w, r, sl, p), get1(w, r, sl, q))
+                let a = get1(w, r, sl, p);
+                if fits(w.min(r) - sl, &a) {
+                    a
+                } else {
+                    get1(w, r, sl, q)
+                }
             }
             Kind::Above(..) => unreachable!("best get1 Above"),
             Kind::Beside(..) => unreachable!("best get1 Beside"),
@@ -913,18 +981,6 @@ fn best<A>(w0: i32, r: i32, d: &Doc<A>) -> Doc<A> {
     }
 
     get(w0, r, d)
-}
-
-fn nicest<A>(w: i32, r: i32, p: Doc<A>, q: Doc<A>) -> Doc<A> {
-    nicest1(w, r, 0, p, q)
-}
-
-fn nicest1<A>(w: i32, r: i32, sl: i32, p: Doc<A>, q: Doc<A>) -> Doc<A> {
-    if fits(w.min(r) - sl, &p) {
-        p
-    } else {
-        q
-    }
 }
 
 /// Does the *first line* of the document fit in the space available?
