@@ -396,7 +396,7 @@ impl<E: IsExpr> OpMatch<E> {
     ///
     /// `left` is required exactly for [`NK::In`] and [`NK::Post`], `right`
     /// exactly for [`NK::In`] and [`NK::Pre`].
-    pub fn build(
+    pub(crate) fn build(
         self,
         sect: &SectInfo,
         kind: NK,
@@ -509,7 +509,7 @@ fn find_expr_for<E: IsExpr>(
 }
 
 /// A continuation of [`op_p`].
-pub type OpCont<E> = K<E, OpMatch<E>>;
+pub(crate) type OpCont<E> = K<E, OpMatch<E>>;
 
 /// Parse the "operator part" of the given notation.
 ///
@@ -518,7 +518,7 @@ pub type OpCont<E> = K<E, OpMatch<E>>;
 /// allowed.
 ///
 /// `opP`, minus the assembly of the result, which is [`OpMatch::build`].
-pub fn op_p<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, sect: usize, pos: Pos, k: OpCont<E>) {
+pub(crate) fn op_p<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, sect: usize, pos: Pos, k: OpCont<E>) {
     worker(
         run,
         st,

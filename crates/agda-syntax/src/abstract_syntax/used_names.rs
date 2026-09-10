@@ -449,3 +449,116 @@ impl BoundAndUsed for ModuleApplication {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use super::*;
+
+    fn raw(xs: &BTreeSet<Name>) -> Vec<String> {
+        let mut v: Vec<String> = xs.iter().map(|n| n.concrete.to_raw_name()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_lambda_binds_its_variable() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let body = Expr::Var(Box::new(x.clone()));
+        let e = Expr::Lam(Box::new(expr::Lam {
+            info: crate::info::expr_no_range(),
+            binding: mk_domain_free(crate::common::default_named_arg(mk_binder_(x))),
+            body,
+        }));
+        assert!(all_used_names(&e).is_empty());
+    }
+
+    #[test]
+    fn a_free_variable_is_used() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let y = name(&mut s, "y");
+        let e = Expr::Lam(Box::new(expr::Lam {
+            info: crate::info::expr_no_range(),
+            binding: mk_domain_free(crate::common::default_named_arg(mk_binder_(x))),
+            body: Expr::Var(Box::new(y)),
+        }));
+        assert_eq!(raw(&all_used_names(&e)), vec!["y"]);
+    }
+
+    #[test]
+    fn an_application_uses_both_sides() {
+        let mut s = supply();
+        let f = var(&mut s, "f");
+        let a = var(&mut s, "a");
+        assert_eq!(raw(&all_used_names(&app(f, a))), vec!["a", "f"]);
+    }
+
+    #[test]
+    fn a_let_binding_scopes_over_its_body_but_not_its_type() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let e = Expr::Let(Box::new(expr::Let {
+            info: crate::info::expr_no_range(),
+            bindings: List1::singleton(LetBinding::LetBind(Box::new(binding::LetBind {
+                info: crate::info::LetInfo::default(),
+                arg_info: crate::common::default_arg_info(),
+                name: mk_bind_name(x.clone()),
+                ty: var(&mut s, "A"),
+                body: var(&mut s, "e"),
+            }))),
+            body: Expr::Var(Box::new(x)),
+        }));
+        // `x` is bound by the `let`; `A` and `e` remain free.
+        assert_eq!(raw(&all_used_names(&e)), vec!["A", "e"]);
+    }
+
+    #[test]
+    fn all_bound_names_of_a_pattern() {
+        let mut s = supply();
+        let p = con_p(
+            qname(&mut s, "c"),
+            vec![var_p(&mut s, "x"), var_p(&mut s, "y")],
+        );
+        assert_eq!(raw(&all_bound_names(&p)), vec!["x", "y"]);
+    }
+
+    #[test]
+    fn sibling_patterns_do_not_shadow_each_other() {
+        // `parBoundAndUsed`: the names bound by one argument pattern do not
+        // scope over its siblings, so a variable used in the second is still
+        // reported as used even if the first binds the same name.
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let core: LHSCore = LHSCore::LHSHead {
+            def_name: qname(&mut s, "f"),
+            pats: vec![
+                crate::common::default_named_arg(Pattern::VarP(Box::new(mk_bind_name(
+                    x.clone(),
+                )))),
+                crate::common::default_named_arg(Pattern::DotP(Box::new(pat::DotP {
+                    info: crate::info::pat_no_range(),
+                    expr: Expr::Var(Box::new(x.clone())),
+                }))),
+            ],
+        };
+        let r = bound_and_used_of(&core);
+        assert_eq!(raw(&r.bound), vec!["x"]);
+        assert_eq!(raw(&r.used), vec!["x"]);
+    }
+
+    #[test]
+    fn append_is_not_commutative() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let bind = BoundAndUsedNames::single_bind(x.clone());
+        let used = BoundAndUsedNames::single_use(x);
+        // Bind then use: the use is captured.
+        assert!(bind.clone().append(used.clone()).used.is_empty());
+        // Use then bind: the use is free.
+        assert_eq!(used.clone().append(bind.clone()).used.len(), 1);
+        // `par` never captures.
+        assert_eq!(bind.par(used).used.len(), 1);
+    }
+}

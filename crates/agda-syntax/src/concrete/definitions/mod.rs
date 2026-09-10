@@ -50,6 +50,7 @@ pub use errors::{
     DeclarationException, DeclarationException_, DeclarationWarning, DeclarationWarning_,
     OpenOrImport, unsafe_pragma,
 };
+pub use crate::concrete::fixity::Fixities;
 pub use monad::{Nice, NiceEnv, NiceResult, NiceWarnings, run_nice};
 pub use types::{
     Clause, DataRecOrFun, InMutual, KindOfBlock, Measure, NiceConstructor, NiceDeclaration,
@@ -57,10 +58,10 @@ pub use types::{
 };
 
 use crate::common::{
-    Access, Arg, ArgInfo, Catchall, CoverageCheck, DataOrRecord, DataOrRecordBare, Erased,
+    Access, Arg, ArgInfo, Catchall, CoverageCheck, DataOrRecord, DataOrRecord_, Erased,
     ForceRecordEta, Hiding, IsAbstract, IsInstance, IsMacro, KwRange, LensHiding, LensQuantity,
     LensRewriteAnn, Null, Origin, PositivityCheck, RewriteAnn, UniverseCheck, default_arg_info,
-    default_erased, is_rewrite, kw_range, same_modality, visible,
+    default_erased, is_rewrite, same_modality, visible,
 };
 use crate::concrete::definitions::monad::{LoneSigs, lone_sigs_from_lone_names};
 use crate::concrete::definitions::types::{
@@ -71,11 +72,11 @@ use crate::concrete::definitions::types::{
 };
 use crate::concrete::name::{IsNoName, Name, QName};
 use crate::concrete::pattern::{
-    EllipsisHole, ellipsis_hole, fill_ellipsis, has_ellipsis, is_ellipsis,
-    number_of_with_patterns, pattern_qnames,
+    IsEllipsis, count_unexpanded_ellipses, fill_ellipsis, has_ellipsis, number_of_with_patterns,
+    pattern_qnames,
 };
 use crate::concrete::{
-    Declaration, DefParameters, Expr, ImportAs, LHS, Parameters, Pattern, Pragma, RHS,
+    Declaration, DefParameters, Expr, Parameters, Pattern, Pragma,
     RecordDirective, TacticAttribute, WhereClause, def_parameters_to_parameters,
     expr_to_pattern_with_holes, is_single_identifier_p, parameters_to_def_parameters,
     parameters_to_telescope, return_expr,
@@ -84,15 +85,8 @@ use crate::fixity::Fixity_;
 use crate::notation::string_parts;
 use crate::position::{HasRange, KillRange, Range, SetRange, fuse_ranges};
 use agda_utils::List1;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
-/// `Agda.Syntax.Concrete.Fixity.Fixities`.
-///
-/// Ownership note: `Agda.Syntax.Concrete.Fixity` has not been ported yet, and
-/// it is a module the nicifier only *consumes*.  The alias is spelled out here
-/// so that this module compiles on its own; it must become a re-export of
-/// `crate::concrete::fixity::Fixities` when that module lands.
-pub type Fixities = BTreeMap<Name, Fixity_>;
 
 /* ========================================================================== */
 /* Combining the checks of a mutual block                                     */
@@ -117,15 +111,18 @@ fn combine2_termination_checks(
     tc: TerminationCheck,
     tc2: TerminationCheck,
 ) -> NiceResult<TerminationCheck> {
-    use TerminationCheck::*;
+    use crate::common::TerminationCheck::{
+        NoTerminationCheck, NonTerminating, TerminationCheck as TCheck, TerminationMeasure,
+        Terminating,
+    };
     let failure = |r: &Range| -> NiceResult<TerminationCheck> {
         Err(DeclarationException::new(
             DeclarationException_::InvalidMeasureMutual(r.clone()),
         ))
     };
     Ok(match (tc, tc2) {
-        (TerminationCheck, tc2) => tc2,
-        (tc, TerminationCheck) => tc,
+        (TCheck, tc2) => tc2,
+        (tc, TCheck) => tc,
         (NonTerminating, NonTerminating) => NonTerminating,
         (NoTerminationCheck, NoTerminationCheck) => NoTerminationCheck,
         (NoTerminationCheck, Terminating) => Terminating,
@@ -1361,21 +1358,16 @@ impl Nicifier<'_> {
                 }
             }
 
-            P::EtaEqualityPragma(r) => {
-                if can_have_eta_equality_pragma(ds) {
-                    let old = std::mem::replace(
-                        &mut self.n.state.force_eta,
-                        ForceRecordEta::YesForceRecordEta,
-                    );
-                    let out = self.nice1(ds);
-                    self.n.state.force_eta = old;
-                    out
-                } else {
-                    self.n
-                        .declaration_warning(DeclarationWarning_::InvalidEtaEqualityPragma(r));
-                    self.nice1(ds)
-                }
-            }
+            // FIXME(concrete::Pragma): upstream has `EtaEqualityPragma Range`,
+            // which `crate::concrete::Pragma` is missing.  When it is added,
+            // restore here:
+            //
+            //     P::EtaEqualityPragma(r) =>
+            //         if can_have_eta_equality_pragma(ds) {
+            //             self.with_eta_equality_pragma(YesForceRecordEta, ds)
+            //         } else {
+            //             warn InvalidEtaEqualityPragma(r); self.nice1(ds)
+            //         }
 
             // Polarity pragmas have been handled with fixity declarations, and
             // can be deleted.
@@ -1419,13 +1411,14 @@ impl Nicifier<'_> {
 
 /// A pragma that attaches to the following declaration.
 fn is_attached_pragma(p: &Pragma) -> bool {
+    // FIXME(concrete::Pragma): `Pragma::EtaEqualityPragma` is missing from the
+    // Rust enum; upstream also counts it as attached.
     matches!(
         p,
         Pragma::TerminationCheckPragma(..)
             | Pragma::CatchallPragma(..)
             | Pragma::NoPositivityCheckPragma(..)
             | Pragma::NoUniverseCheckPragma(..)
-            | Pragma::EtaEqualityPragma(..)
     )
 }
 
@@ -1506,6 +1499,8 @@ fn can_have_no_universe_check_pragma(ds: &VecDeque<Declaration>) -> bool {
     skip_attached_pragmas(ds).is_some_and(is_data_or_record_decl)
 }
 
+/// FIXME(concrete::Pragma): unused until `Pragma::EtaEqualityPragma` exists.
+#[allow(dead_code)]
 fn can_have_eta_equality_pragma(ds: &VecDeque<Declaration>) -> bool {
     matches!(
         skip_attached_pragmas(ds),
@@ -1964,15 +1959,16 @@ impl Nicifier<'_> {
                     let mut fc = *fc;
                     let p0 = fc.lhs.original_pattern;
                     let es_empty = fc.lhs.with_expr.is_empty();
-                    match ellipsis_hole(&p0) {
-                        EllipsisHole::ManyHoles => {
+                    match count_unexpanded_ellipses(&p0) {
+                        n if n > 1 => {
                             return self.n.declaration_exception(
                                 DeclarationException_::MultipleEllipses(Box::new(p0)),
                             );
                         }
-                        EllipsisHole::OneHole(r) => {
+                        1 => {
                             // Replace the ellipsis by `p`.
-                            let p1 = fill_ellipsis(p0, p.clone().set_range(r));
+                            let q = p.clone();
+                            let p1 = fill_ellipsis(p0, &mut |r| q.clone().set_range(r));
                             // If we have with-expressions then the following
                             // ellipses also get the additional patterns in `p0`.
                             let next = if es_empty {
@@ -1984,7 +1980,7 @@ impl Nicifier<'_> {
                             out.push(Declaration::FunClause(Box::new(fc)));
                             p = next;
                         }
-                        EllipsisHole::ZeroHoles => {
+                        _ => {
                             // We can have ellipses after a fun clause without
                             // one.  They refer to the last clause that introduced
                             // new with-expressions.  Same here: if we have new
@@ -2131,7 +2127,7 @@ fn sub_clauses(ds: &VecDeque<Declaration>, num_with: usize) -> usize {
         match d {
             Declaration::FunClause(fc) => {
                 let p0 = &fc.lhs.original_pattern;
-                if is_ellipsis(p0) || number_of_with_patterns(p0) >= num_with {
+                if p0.is_ellipsis() || number_of_with_patterns(p0) >= num_with {
                     k += pending_pragmas + 1;
                     pending_pragmas = 0;
                 } else {
@@ -2690,7 +2686,7 @@ impl Nicifier<'_> {
                         self.n.declaration_warning(
                             DeclarationWarning_::InvalidDataOrRecDefParameter(
                                 dr,
-                                DataOrRecordBare::IsData,
+                                DataOrRecord_::IsData,
                                 "parameter names".to_owned(),
                                 "(in `interleaved mutual' blocks, parameters of a data definition must either be omitted or match exactly the parameters given in the data signature)".to_owned(),
                             ),
@@ -2776,7 +2772,7 @@ impl Nicifier<'_> {
         let sig_names: Vec<(Range, Name, DataRecOrFun)> = ds_
             .iter()
             .filter_map(|d| match decl_kind(d) {
-                DeclKind::LoneSigDecl(r, k, x) => Some((r, k, x)),
+                DeclKind::LoneSigDecl(r, k, x) => Some((r, x, k)),
                 _ => None,
             })
             .collect();
@@ -2954,9 +2950,10 @@ impl Nicifier<'_> {
                 Pragma::InjectiveForInferencePragma(..) => Slot::Top,
                 // Only for printing.
                 Pragma::DisplayPragma(..) => Slot::Top,
-                // The attached pragmas have already been handled at this point.
+                // The attached pragmas have already been handled at this
+                // point.  (FIXME(concrete::Pragma): `EtaEqualityPragma` belongs
+                // in this list too, once the variant exists.)
                 Pragma::CatchallPragma(..)
-                | Pragma::EtaEqualityPragma(..)
                 | Pragma::TerminationCheckPragma(..)
                 | Pragma::NoPositivityCheckPragma(..)
                 | Pragma::PolarityPragma(..)
@@ -3151,17 +3148,20 @@ impl Nicifier<'_> {
         use NiceDeclaration as N;
         Ok(match d {
             N::NiceMutual(_, b) => {
-                let mut ds = std::mem::take(&mut b.decls).into_vec();
-                let dirty = self.mk_abstract_all(kwr, &mut ds)?;
-                b.decls = List1::from_vec(ds).expect("non-empty");
+                let mut dirty = false;
+                for d in b.decls.iter_mut() {
+                    dirty |= self.mk_abstract(kwr, d)?;
+                }
                 dirty
             }
             N::NiceLoneConstructor(_, ds) => self.mk_abstract_all(kwr, ds)?,
             N::FunDef(_, b) => {
                 let dirty = set_abstract(&mut b.is_abstract);
-                let mut cs = std::mem::take(&mut b.clauses).into_vec();
-                let dirty2 = self.mk_abstract_clauses(kwr, &mut cs)?;
-                b.clauses = List1::from_vec(cs).expect("non-empty");
+                let mut dirty2 = false;
+                for c in b.clauses.iter_mut() {
+                    dirty2 |= mk_abstract_where(&mut c.where_clause);
+                    dirty2 |= self.mk_abstract_clauses(kwr, &mut c.with_clauses)?;
+                }
                 dirty || dirty2
             }
             N::NiceDataDef(_, b) => {
@@ -3279,9 +3279,10 @@ impl Nicifier<'_> {
         use NiceDeclaration as N;
         Ok(match d {
             N::NiceMutual(_, b) => {
-                let mut ds = std::mem::take(&mut b.decls).into_vec();
-                let dirty = self.mk_private_all(kwr, o, &mut ds)?;
-                b.decls = List1::from_vec(ds).expect("non-empty");
+                let mut dirty = false;
+                for d in b.decls.iter_mut() {
+                    dirty |= self.mk_private(kwr, o, d)?;
+                }
                 dirty
             }
             N::NiceOpaque(_, b) => self.mk_private_all(kwr, o, &mut b.decls)?,
@@ -3319,9 +3320,11 @@ impl Nicifier<'_> {
             // Andreas, 2016-07-08, issue #2089: we need to propagate `private`
             // to the named where modules.
             N::FunDef(_, b) => {
-                let mut cs = std::mem::take(&mut b.clauses).into_vec();
-                let dirty = mk_private_clauses(kwr, o, &mut cs);
-                b.clauses = List1::from_vec(cs).expect("non-empty");
+                let mut dirty = false;
+                for c in b.clauses.iter_mut() {
+                    dirty |= mk_private_where(kwr, o, &mut c.where_clause);
+                    dirty |= mk_private_clauses(kwr, o, &mut c.with_clauses);
+                }
                 dirty
             }
             // Issue #7998: constructors cannot be private.
@@ -3452,7 +3455,7 @@ impl Nicifier<'_> {
     /// that are not allowed (allowed, if at all, in data/record signatures).
     fn nice_def_parameters(
         &mut self,
-        data_or_rec: DataOrRecordBare,
+        data_or_rec: DataOrRecord_,
         ps: Parameters,
     ) -> NiceResult<DefParameters> {
         let mut out = Vec::new();
@@ -3477,7 +3480,7 @@ impl Nicifier<'_> {
         Ok(out.into_boxed_slice())
     }
 
-    fn warn_def_parameter(&mut self, data_or_rec: DataOrRecordBare, r: Range, what: &str) {
+    fn warn_def_parameter(&mut self, data_or_rec: DataOrRecord_, r: Range, what: &str) {
         self.n
             .declaration_warning(DeclarationWarning_::InvalidDataOrRecDefParameter(
                 r,
@@ -3489,17 +3492,18 @@ impl Nicifier<'_> {
 
     fn strip_def_parameter(
         &mut self,
-        data_or_rec: DataOrRecordBare,
+        data_or_rec: DataOrRecord_,
         x: crate::common::NamedArg<crate::concrete::Binder>,
     ) -> NiceResult<crate::common::WithHiding<crate::common::Named_<Name>>> {
         let info = x.info;
         let named = x.thing;
         let binder = named.thing;
         if !info.modality.null() {
-            self.warn_def_parameter(data_or_rec, info.modality_range(), "parameter modality");
+            self.warn_def_parameter(data_or_rec, info.modality.range(), "parameter modality");
         }
         if !info.annotation.null() {
-            self.warn_def_parameter(data_or_rec, Range::None, "parameter annotation");
+            let ar = info.annotation.range();
+            self.warn_def_parameter(data_or_rec, ar, "parameter annotation");
         }
         if let Some(p) = &binder.pattern {
             self.warn_def_parameter(data_or_rec, p.range(), "pattern attached to parameter");
@@ -3539,5 +3543,1142 @@ impl Nicifier<'_> {
             info.set_rewrite_ann(RewriteAnn::IsNotRewrite);
         }
         info
+    }
+}
+
+/* ========================================================================== */
+/* Back to concrete declarations                                              */
+/* ========================================================================== */
+
+/// (Approximately) convert a [`NiceDeclaration`] back to a list of
+/// [`Declaration`]s.
+///
+/// Only used for building `let`s and for printing error messages.
+pub fn not_so_nice_declarations(d: NiceDeclaration) -> List1<Declaration> {
+    use NiceDeclaration as N;
+    fn inst(i: IsInstance, d: Declaration) -> List1<Declaration> {
+        match i {
+            IsInstance::InstanceDef(r) => {
+                List1::singleton(Declaration::InstanceB(r, Box::new([d])))
+            }
+            IsInstance::NotInstanceDef => List1::singleton(d),
+        }
+    }
+    fn flatten(ds: impl IntoIterator<Item = NiceDeclaration>) -> Vec<Declaration> {
+        ds.into_iter()
+            .flat_map(|d| not_so_nice_declarations(d).into_vec())
+            .collect()
+    }
+    match d {
+        N::Axiom(_, b) => inst(
+            b.instance,
+            Declaration::TypeSig(Box::new(crate::concrete::TypeSig {
+                info: b.info,
+                tactic: TacticAttribute::default(),
+                name: b.name,
+                ty: b.ty,
+            })),
+        ),
+        N::NiceField(_, b) => List1::singleton(Declaration::FieldSig(Box::new(
+            crate::concrete::FieldSig {
+                instance: b.instance,
+                tactic: b.tactic,
+                name: b.name,
+                ty: b.ty,
+            },
+        ))),
+        N::PrimitiveFunction(_, b) => List1::singleton(Declaration::Primitive(
+            KwRange::empty(),
+            Box::new([Declaration::TypeSig(Box::new(crate::concrete::TypeSig {
+                info: b.ty.info,
+                tactic: TacticAttribute::default(),
+                name: b.name,
+                ty: b.ty.thing,
+            }))]),
+        )),
+        N::NiceMutual(r, b) => List1::singleton(Declaration::Mutual(
+            r,
+            flatten(b.decls.into_vec()).into_boxed_slice(),
+        )),
+        N::NiceLoneConstructor(r, ds) => List1::singleton(Declaration::LoneConstructor(
+            r,
+            flatten(ds).into_boxed_slice(),
+        )),
+        N::NiceModule(r, b) => List1::singleton(Declaration::Module(
+            r,
+            Box::new(crate::concrete::ModuleDecl {
+                erased: b.erased,
+                name: b.name,
+                telescope: b.telescope,
+                decls: b.decls.into_boxed_slice(),
+            }),
+        )),
+        N::NiceModuleMacro(r, b) => List1::singleton(Declaration::ModuleMacro(
+            r,
+            Box::new(crate::concrete::ModuleMacro {
+                erased: b.erased,
+                name: b.name,
+                application: b.application,
+                open: b.open,
+                directive: b.directive,
+            }),
+        )),
+        N::NiceOpen(kwr, b) => List1::singleton(Declaration::Open(
+            kwr,
+            Box::new(crate::concrete::Open {
+                name: b.name,
+                directive: b.directive,
+            }),
+        )),
+        N::NiceImport(b) => List1::singleton(Declaration::Import(Box::new(
+            crate::concrete::Import {
+                open: b.open,
+                kw: b.kw,
+                name: b.name,
+                as_or_args: b.as_or_args,
+                directive: b.directive,
+            },
+        ))),
+        N::NicePragma(_, p) => List1::singleton(Declaration::Pragma(p)),
+        N::NiceRecSig(r, b) => List1::singleton(Declaration::RecordSig(
+            r,
+            Box::new(crate::concrete::RecordSig {
+                erased: b.erased,
+                name: b.name,
+                params: b.params,
+                ty: b.ty,
+            }),
+        )),
+        N::NiceDataSig(r, b) => List1::singleton(Declaration::DataSig(
+            r,
+            Box::new(crate::concrete::DataSig {
+                erased: b.erased,
+                name: b.name,
+                params: b.params,
+                ty: b.ty,
+            }),
+        )),
+        N::NiceFunClause(_, b) => List1::singleton(b.decl),
+        N::FunSig(_, b) => inst(
+            b.instance,
+            Declaration::TypeSig(Box::new(crate::concrete::TypeSig {
+                info: b.info,
+                tactic: TacticAttribute::default(),
+                name: b.name,
+                ty: b.ty,
+            })),
+        ),
+        N::FunDef(_, b) => b.decls,
+        N::NiceDataDef(r, b) => List1::singleton(Declaration::DataDef(
+            r,
+            Box::new(crate::concrete::DataDef {
+                name: b.name,
+                params: def_parameters_to_parameters(b.params),
+                constructors: flatten(b.constructors).into_boxed_slice(),
+            }),
+        )),
+        N::NiceRecDef(r, b) => List1::singleton(Declaration::RecordDef(
+            r,
+            Box::new(crate::concrete::RecordDef {
+                name: b.name,
+                directives: b.directives.into_boxed_slice(),
+                params: def_parameters_to_parameters(b.params),
+                decls: b.decls.into_boxed_slice(),
+            }),
+        )),
+        N::NicePatternSyn(r, b) => List1::singleton(Declaration::PatternSyn(
+            r,
+            Box::new(crate::concrete::PatternSyn {
+                name: b.name,
+                args: b.args.into_boxed_slice(),
+                pattern: b.pattern,
+            }),
+        )),
+        N::NiceGeneralize(_, b) => List1::singleton(Declaration::Generalize(
+            KwRange::empty(),
+            Box::new([Declaration::TypeSig(Box::new(crate::concrete::TypeSig {
+                info: b.info,
+                tactic: b.tactic,
+                name: b.name,
+                ty: b.ty,
+            }))]),
+        )),
+        N::NiceUnquoteDecl(r, b) => inst(
+            b.instance,
+            Declaration::UnquoteDecl(
+                r,
+                Box::new(crate::concrete::Unquote {
+                    names: b.names.into_boxed_slice(),
+                    expr: b.expr,
+                }),
+            ),
+        ),
+        N::NiceUnquoteDef(r, b) => List1::singleton(Declaration::UnquoteDef(
+            r,
+            Box::new(crate::concrete::Unquote {
+                names: b.names.into_boxed_slice(),
+                expr: b.expr,
+            }),
+        )),
+        N::NiceUnquoteData(r, b) => List1::singleton(Declaration::UnquoteData(
+            r,
+            Box::new(crate::concrete::UnquoteData {
+                name: b.name,
+                constructors: b.constructors.into_boxed_slice(),
+                expr: b.expr,
+            }),
+        )),
+        N::NiceOpaque(r, b) => {
+            let mut ds = vec![Declaration::Unfolding(
+                r.clone(),
+                b.unfolding.into_boxed_slice(),
+            )];
+            ds.extend(flatten(b.decls));
+            List1::singleton(Declaration::Opaque(r, ds.into_boxed_slice()))
+        }
+    }
+}
+
+/// `niceHasAbstract`.
+pub fn nice_has_abstract(d: &NiceDeclaration) -> Option<IsAbstract> {
+    d.nice_has_abstract()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::{default_arg, default_arg_info};
+    use crate::concrete::name::simple_name;
+    use crate::concrete::{FunClause, LHS, RHS, TypeSig};
+
+    /* ---------------------------------------------------------------- */
+    /* Building concrete declarations                                    */
+    /* ---------------------------------------------------------------- */
+
+    fn u() -> Expr {
+        Expr::Underscore(Range::None, None)
+    }
+
+    fn kw() -> KwRange {
+        KwRange::empty()
+    }
+
+    /// `x : _`
+    fn type_sig(x: &str) -> Declaration {
+        Declaration::TypeSig(Box::new(TypeSig {
+            info: default_arg_info(),
+            tactic: TacticAttribute::default(),
+            name: simple_name(x),
+            ty: u(),
+        }))
+    }
+
+    /// `x = _`
+    fn clause(x: &str) -> Declaration {
+        clause_with(x, Vec::new())
+    }
+
+    /// `x | w1 | .. = _`
+    fn clause_with(x: &str, with_expr: Vec<crate::concrete::WithExpr>) -> Declaration {
+        Declaration::FunClause(Box::new(FunClause {
+            info: default_arg_info(),
+            lhs: LHS {
+                original_pattern: Pattern::IdentP(
+                    true,
+                    Box::new(QName::QName(simple_name(x))),
+                ),
+                rewrite_eqn: Box::new([]),
+                with_expr: with_expr.into_boxed_slice(),
+            },
+            rhs: RHS::RHS(u()),
+            where_clause: WhereClause::NoWhere,
+            catchall: Catchall::NoCatchall,
+        }))
+    }
+
+    fn data_sig(x: &str) -> Declaration {
+        Declaration::DataSig(
+            Range::None,
+            Box::new(crate::concrete::DataSig {
+                erased: default_erased(),
+                name: simple_name(x),
+                params: Box::new([]),
+                ty: u(),
+            }),
+        )
+    }
+
+    fn data_def(x: &str, cs: Vec<Declaration>) -> Declaration {
+        Declaration::DataDef(
+            Range::None,
+            Box::new(crate::concrete::DataDef {
+                name: simple_name(x),
+                params: Box::new([]),
+                constructors: cs.into_boxed_slice(),
+            }),
+        )
+    }
+
+    fn record(x: &str, dirs: Vec<RecordDirective>) -> Declaration {
+        Declaration::Record(
+            Range::None,
+            Box::new(crate::concrete::Record {
+                erased: default_erased(),
+                name: simple_name(x),
+                directives: dirs.into_boxed_slice(),
+                params: Box::new([]),
+                ty: u(),
+                decls: Box::new([]),
+            }),
+        )
+    }
+
+    fn record_def(x: &str) -> Declaration {
+        Declaration::RecordDef(
+            Range::None,
+            Box::new(crate::concrete::RecordDef {
+                name: simple_name(x),
+                directives: Box::new([]),
+                params: Box::new([]),
+                decls: Box::new([]),
+            }),
+        )
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Running the nicifier                                              */
+    /* ---------------------------------------------------------------- */
+
+    fn nicify(ds: Vec<Declaration>) -> (NiceResult<Vec<NiceDeclaration>>, NiceWarnings) {
+        let fixs = Fixities::new();
+        run_nice(NiceEnv::default(), |n| n.nice_declarations(&fixs, ds))
+    }
+
+    fn ok(ds: Vec<Declaration>) -> Vec<NiceDeclaration> {
+        let (r, ws) = nicify(ds);
+        assert!(
+            ws.is_empty(),
+            "unexpected warnings: {:?}",
+            ws.iter().map(|w| w.name()).collect::<Vec<_>>()
+        );
+        r.expect("nicifier failed")
+    }
+
+    fn warns(ds: Vec<Declaration>) -> Vec<&'static str> {
+        let (r, ws) = nicify(ds);
+        assert!(r.is_ok(), "nicifier failed: {}", r.unwrap_err());
+        ws.iter().map(|w| w.name()).collect()
+    }
+
+    fn fails(ds: Vec<Declaration>) -> &'static str {
+        let (r, _) = nicify(ds);
+        r.expect_err("expected the nicifier to fail").exception.name()
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Signatures and definitions                                        */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn a_signature_with_no_definition_becomes_an_axiom_with_a_warning() {
+        let (r, ws) = nicify(vec![type_sig("f")]);
+        let ds = r.unwrap();
+        assert!(
+            matches!(ds.as_slice(), [NiceDeclaration::Axiom(..)]),
+            "got {ds:?}"
+        );
+        assert_eq!(
+            ws.iter().map(|w| w.name()).collect::<Vec<_>>(),
+            ["MissingDefinitions"]
+        );
+    }
+
+    #[test]
+    fn a_definition_with_no_signature_gets_an_underscore_signature() {
+        // `f = _` alone: `mkFunDef` invents `f : _`, and the inferred mutual
+        // block then closes immediately because the definition follows.
+        let ds = ok(vec![clause("f")]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a single mutual block, got {ds:?}")
+        };
+        assert!(matches!(
+            m.decls.as_slice(),
+            [NiceDeclaration::FunSig(..), NiceDeclaration::FunDef(..)]
+        ));
+    }
+
+    #[test]
+    fn a_signature_and_its_clause_form_an_inferred_mutual_block() {
+        let ds = ok(vec![type_sig("f"), clause("f")]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a single mutual block, got {ds:?}")
+        };
+        assert_eq!(m.decls.len(), 2);
+        assert!(matches!(m.decls[0], NiceDeclaration::FunSig(..)));
+        let NiceDeclaration::FunDef(_, d) = &m.decls[1] else {
+            panic!("expected a function definition")
+        };
+        assert_eq!(d.name, simple_name("f"));
+        assert_eq!(d.clauses.len(), 1);
+    }
+
+    #[test]
+    fn two_signatures_and_two_definitions_form_one_mutual_block() {
+        // The block opened by `f`'s signature stays open until `g`, declared in
+        // between, is defined too.
+        let ds = ok(vec![
+            type_sig("f"),
+            type_sig("g"),
+            clause("f"),
+            clause("g"),
+        ]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a single mutual block, got {ds:?}")
+        };
+        assert_eq!(m.decls.len(), 4);
+    }
+
+    #[test]
+    fn separate_definitions_form_separate_mutual_blocks() {
+        let ds = ok(vec![
+            type_sig("f"),
+            clause("f"),
+            type_sig("g"),
+            clause("g"),
+        ]);
+        assert_eq!(ds.len(), 2);
+        assert!(ds.iter().all(|d| matches!(d, NiceDeclaration::NiceMutual(..))));
+    }
+
+    #[test]
+    fn a_duplicated_signature_is_a_duplicate_definition() {
+        assert_eq!(fails(vec![type_sig("f"), type_sig("f")]), "DuplicateDefinition");
+    }
+
+    #[test]
+    fn defining_a_data_signature_as_a_record_is_a_wrong_definition() {
+        assert_eq!(fails(vec![data_sig("T"), record_def("T")]), "WrongDefinition");
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Old-style mutual blocks                                           */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn an_old_style_mutual_block_sorts_definitions_to_the_bottom() {
+        let ds = ok(vec![Declaration::Mutual(
+            kw(),
+            Box::new([type_sig("f"), clause("f"), type_sig("g"), clause("g")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let kinds: Vec<&str> = m
+            .decls
+            .iter()
+            .map(|d| match d {
+                NiceDeclaration::FunSig(..) => "sig",
+                NiceDeclaration::FunDef(..) => "def",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, ["sig", "sig", "def", "def"]);
+    }
+
+    #[test]
+    fn a_nested_mutual_block_is_not_allowed_in_a_mutual_block() {
+        let ws = warns(vec![Declaration::Mutual(
+            kw(),
+            Box::new([Declaration::Mutual(
+                kw(),
+                Box::new([type_sig("f"), clause("f")]),
+            )]),
+        )]);
+        assert!(ws.contains(&"NotAllowedInMutual"), "{ws:?}");
+    }
+
+    #[test]
+    fn an_opaque_block_cannot_be_in_a_mutual_block() {
+        assert_eq!(
+            fails(vec![Declaration::Mutual(
+                kw(),
+                Box::new([Declaration::Opaque(
+                    kw(),
+                    Box::new([type_sig("f"), clause("f")])
+                )]),
+            )]),
+            "OpaqueInMutual"
+        );
+    }
+
+    #[test]
+    fn a_mutual_block_breaks_a_pending_implicit_one() {
+        assert_eq!(
+            fails(vec![
+                type_sig("f"),
+                Declaration::Mutual(kw(), Box::new([type_sig("g"), clause("g")])),
+            ]),
+            "DisallowedInterleavedMutual"
+        );
+    }
+
+    #[test]
+    fn an_empty_mutual_block_warns() {
+        assert_eq!(warns(vec![Declaration::Mutual(kw(), Box::new([]))]), ["EmptyMutual"]);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* abstract / private / instance / macro                             */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn an_abstract_block_marks_the_definition_abstract() {
+        let ds = ok(vec![Declaration::Abstract(
+            kw(),
+            Box::new([type_sig("f"), clause("f")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        // The signature is marked abstract without counting as progress; the
+        // definition is what makes the block useful.
+        let NiceDeclaration::FunDef(_, d) = &m.decls[1] else {
+            panic!("expected a definition")
+        };
+        assert_eq!(d.is_abstract, IsAbstract::AbstractDef);
+    }
+
+    #[test]
+    fn an_abstract_block_with_nothing_to_abstract_warns() {
+        let ws = warns(vec![Declaration::Abstract(
+            kw(),
+            Box::new([Declaration::Open(
+                kw(),
+                Box::new(crate::concrete::Open {
+                    name: QName::QName(simple_name("M")),
+                    directive: crate::common::default_import_dir(),
+                }),
+            )]),
+        )]);
+        assert_eq!(ws, ["UselessAbstract"]);
+    }
+
+    #[test]
+    fn an_empty_abstract_block_warns() {
+        assert_eq!(
+            warns(vec![Declaration::Abstract(kw(), Box::new([]))]),
+            ["EmptyAbstract"]
+        );
+    }
+
+    #[test]
+    fn a_private_block_marks_the_signature_private() {
+        let ds = ok(vec![Declaration::Private(
+            kw(),
+            Origin::UserWritten,
+            Box::new([type_sig("f"), clause("f")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let NiceDeclaration::FunSig(_, s) = &m.decls[0] else {
+            panic!("expected a signature")
+        };
+        assert!(matches!(s.access, Access::PrivateAccess(..)));
+    }
+
+    #[test]
+    fn nested_private_inside_abstract_marks_both() {
+        let ds = ok(vec![Declaration::Abstract(
+            kw(),
+            Box::new([Declaration::Private(
+                kw(),
+                Origin::UserWritten,
+                Box::new([type_sig("f"), clause("f")]),
+            )]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let NiceDeclaration::FunSig(_, s) = &m.decls[0] else {
+            panic!("expected a signature")
+        };
+        assert!(matches!(s.access, Access::PrivateAccess(..)));
+        assert_eq!(s.is_abstract, IsAbstract::AbstractDef);
+        let NiceDeclaration::FunDef(_, d) = &m.decls[1] else {
+            panic!("expected a definition")
+        };
+        assert_eq!(d.is_abstract, IsAbstract::AbstractDef);
+    }
+
+    #[test]
+    fn a_private_block_with_nothing_to_privatise_warns() {
+        let ws = warns(vec![Declaration::Private(
+            kw(),
+            Origin::UserWritten,
+            Box::new([Declaration::Open(
+                kw(),
+                Box::new(crate::concrete::Open {
+                    name: QName::QName(simple_name("M")),
+                    directive: crate::common::default_import_dir(),
+                }),
+            )]),
+        )]);
+        assert_eq!(ws, ["UselessPrivate"]);
+    }
+
+    #[test]
+    fn an_empty_private_block_warns() {
+        assert_eq!(
+            warns(vec![Declaration::Private(kw(), Origin::UserWritten, Box::new([]))]),
+            ["EmptyPrivate"]
+        );
+    }
+
+    #[test]
+    fn an_instance_block_marks_the_signature_an_instance() {
+        let ds = ok(vec![Declaration::InstanceB(
+            kw(),
+            Box::new([type_sig("f"), clause("f")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let NiceDeclaration::FunSig(_, s) = &m.decls[0] else {
+            panic!("expected a signature")
+        };
+        assert!(matches!(s.instance, IsInstance::InstanceDef(_)));
+    }
+
+    #[test]
+    fn an_empty_instance_or_macro_block_warns() {
+        assert_eq!(
+            warns(vec![Declaration::InstanceB(kw(), Box::new([]))]),
+            ["EmptyInstance"]
+        );
+        assert_eq!(
+            warns(vec![Declaration::Macro(kw(), Box::new([]))]),
+            ["EmptyMacro"]
+        );
+    }
+
+    #[test]
+    fn a_macro_block_marks_the_signature_a_macro() {
+        let ds = ok(vec![Declaration::Macro(
+            kw(),
+            Box::new([type_sig("f"), clause("f")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let NiceDeclaration::FunSig(_, s) = &m.decls[0] else {
+            panic!("expected a signature")
+        };
+        assert_eq!(s.macro_, IsMacro::MacroDef);
+    }
+
+    #[test]
+    fn a_postulate_in_a_macro_block_is_a_bad_macro_definition() {
+        assert_eq!(
+            fails(vec![Declaration::Macro(
+                kw(),
+                Box::new([Declaration::Postulate(kw(), Box::new([type_sig("f")]))]),
+            )]),
+            "BadMacroDef"
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* postulate / primitive / field blocks                              */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn a_postulate_block_yields_axioms() {
+        let ds = ok(vec![Declaration::Postulate(
+            kw(),
+            Box::new([type_sig("A"), type_sig("B")]),
+        )]);
+        assert_eq!(ds.len(), 2);
+        assert!(ds.iter().all(|d| matches!(d, NiceDeclaration::Axiom(..))));
+    }
+
+    #[test]
+    fn a_data_definition_in_a_postulate_block_is_the_wrong_content() {
+        assert_eq!(
+            fails(vec![Declaration::Postulate(
+                kw(),
+                Box::new([data_def("D", vec![])]),
+            )]),
+            "WrongContentBlock"
+        );
+    }
+
+    #[test]
+    fn empty_blocks_warn() {
+        assert_eq!(
+            warns(vec![Declaration::Postulate(kw(), Box::new([]))]),
+            ["EmptyPostulate"]
+        );
+        assert_eq!(
+            warns(vec![Declaration::Primitive(kw(), Box::new([]))]),
+            ["EmptyPrimitive"]
+        );
+        assert_eq!(warns(vec![Declaration::Field(kw(), Box::new([]))]), ["EmptyField"]);
+        assert_eq!(
+            warns(vec![Declaration::Generalize(kw(), Box::new([]))]),
+            ["EmptyGeneralize"]
+        );
+        assert_eq!(
+            warns(vec![Declaration::LoneConstructor(kw(), Box::new([]))]),
+            ["EmptyConstructor"]
+        );
+    }
+
+    #[test]
+    fn a_primitive_block_yields_primitive_functions() {
+        let ds = ok(vec![Declaration::Primitive(
+            kw(),
+            Box::new([type_sig("p")]),
+        )]);
+        assert!(matches!(
+            ds.as_slice(),
+            [NiceDeclaration::PrimitiveFunction(..)]
+        ));
+    }
+
+    #[test]
+    fn an_instance_primitive_warns_that_instance_is_useless() {
+        let ws = warns(vec![Declaration::Primitive(
+            kw(),
+            Box::new([Declaration::InstanceB(
+                kw(),
+                Box::new([type_sig("p")]),
+            )]),
+        )]);
+        assert_eq!(ws, ["UselessInstance"]);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Data and record declarations                                      */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn a_data_declaration_splits_into_a_signature_and_a_definition() {
+        let ds = ok(vec![Declaration::Data(
+            Range::None,
+            Box::new(crate::concrete::Data {
+                erased: default_erased(),
+                name: simple_name("D"),
+                params: Box::new([]),
+                ty: u(),
+                constructors: Box::new([type_sig("c")]),
+            }),
+        )]);
+        // The signature opens an inferred mutual block that the definition
+        // immediately closes.
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        assert!(matches!(m.decls[0], NiceDeclaration::NiceDataSig(..)));
+        let NiceDeclaration::NiceDataDef(_, d) = &m.decls[1] else {
+            panic!("expected a data definition")
+        };
+        assert_eq!(d.constructors.len(), 1);
+        // The user wrote one declaration that we split, so the origin is
+        // `Inserted`.
+        assert_eq!(d.origin, Origin::Inserted);
+    }
+
+    #[test]
+    fn a_record_without_a_constructor_is_accepted() {
+        let ds = ok(vec![record("R", vec![])]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        assert!(matches!(m.decls[0], NiceDeclaration::NiceRecSig(..)));
+        let NiceDeclaration::NiceRecDef(_, d) = &m.decls[1] else {
+            panic!("expected a record definition")
+        };
+        assert!(d.directives.is_empty());
+    }
+
+    #[test]
+    fn a_record_with_a_constructor_keeps_the_directive() {
+        let ds = ok(vec![record(
+            "R",
+            vec![RecordDirective::Constructor(
+                simple_name("mkR"),
+                IsInstance::NotInstanceDef,
+            )],
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let NiceDeclaration::NiceRecDef(_, d) = &m.decls[1] else {
+            panic!("expected a record definition")
+        };
+        assert!(matches!(
+            d.directives.as_slice(),
+            [RecordDirective::Constructor(..)]
+        ));
+    }
+
+    #[test]
+    fn a_lone_constructor_block_outside_interleaved_mutual_is_kept() {
+        // `NiceLoneConstructor` is only *rejected* later, by the scope checker;
+        // the nicifier just wraps it.
+        let ds = ok(vec![Declaration::LoneConstructor(
+            kw(),
+            Box::new([type_sig("c")]),
+        )]);
+        assert!(matches!(
+            ds.as_slice(),
+            [NiceDeclaration::NiceLoneConstructor(..)]
+        ));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Interleaved mutual blocks                                         */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn an_interleaved_mutual_block_regroups_signatures_and_definitions() {
+        let ds = ok(vec![Declaration::InterleavedMutual(
+            kw(),
+            Box::new([data_sig("D"), type_sig("f"), data_def("D", vec![]), clause("f")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let kinds: Vec<&str> = m
+            .decls
+            .iter()
+            .map(|d| match d {
+                NiceDeclaration::NiceDataSig(..) => "datasig",
+                NiceDeclaration::NiceDataDef(..) => "datadef",
+                NiceDeclaration::FunSig(..) => "funsig",
+                NiceDeclaration::FunDef(..) => "fundef",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, ["datasig", "funsig", "datadef", "fundef"]);
+    }
+
+    #[test]
+    fn a_data_definition_without_a_signature_warns_inside_interleaved_mutual() {
+        let ws = warns(vec![Declaration::InterleavedMutual(
+            kw(),
+            Box::new([data_def("D", vec![])]),
+        )]);
+        assert!(ws.contains(&"MissingDataDeclaration"), "{ws:?}");
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* opaque / unfolding                                                */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn an_unfolding_outside_an_opaque_block_is_an_error() {
+        assert_eq!(
+            fails(vec![Declaration::Unfolding(kw(), Box::new([]))]),
+            "UnfoldingOutsideOpaque"
+        );
+    }
+
+    #[test]
+    fn an_opaque_block_collects_its_leading_unfoldings() {
+        let ds = ok(vec![Declaration::Opaque(
+            kw(),
+            Box::new([
+                Declaration::Unfolding(kw(), Box::new([QName::QName(simple_name("g"))])),
+                type_sig("f"),
+                clause("f"),
+            ]),
+        )]);
+        let [NiceDeclaration::NiceOpaque(_, b)] = ds.as_slice() else {
+            panic!("expected an opaque block, got {ds:?}")
+        };
+        assert_eq!(b.unfolding.len(), 1);
+        assert!(matches!(
+            b.decls.as_slice(),
+            [NiceDeclaration::NiceMutual(..)]
+        ));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* unquote                                                           */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn unquote_def_without_a_signature_is_an_error() {
+        assert_eq!(
+            fails(vec![Declaration::UnquoteDef(
+                Range::None,
+                Box::new(crate::concrete::Unquote {
+                    names: Box::new([simple_name("f")]),
+                    expr: u(),
+                }),
+            )]),
+            "UnquoteDefRequiresSignature"
+        );
+    }
+
+    #[test]
+    fn unquote_def_with_a_signature_is_accepted() {
+        let ds = ok(vec![
+            type_sig("f"),
+            Declaration::UnquoteDef(
+                Range::None,
+                Box::new(crate::concrete::Unquote {
+                    names: Box::new([simple_name("f")]),
+                    expr: u(),
+                }),
+            ),
+        ]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        assert!(matches!(m.decls[1], NiceDeclaration::NiceUnquoteDef(..)));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Pragmas                                                           */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn a_catchall_pragma_not_before_a_clause_warns() {
+        let ws = warns(vec![Declaration::Pragma(Box::new(Pragma::CatchallPragma(
+            Range::None,
+        )))]);
+        assert_eq!(ws, ["InvalidCatchallPragma"]);
+    }
+
+    #[test]
+    fn a_catchall_pragma_before_a_clause_is_attached() {
+        let ds = ok(vec![
+            type_sig("f"),
+            Declaration::Pragma(Box::new(Pragma::CatchallPragma(Range::None))),
+            clause("f"),
+        ]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        let NiceDeclaration::FunDef(_, d) = &m.decls[1] else {
+            panic!("expected a definition")
+        };
+        assert!(matches!(
+            d.clauses.head().catchall,
+            Catchall::YesCatchall(_)
+        ));
+    }
+
+    #[test]
+    fn a_termination_pragma_not_before_a_function_warns() {
+        let ws = warns(vec![
+            Declaration::Pragma(Box::new(Pragma::TerminationCheckPragma(
+                Range::None,
+                Box::new(TerminationCheck::Terminating),
+            ))),
+            Declaration::Postulate(kw(), Box::new([type_sig("A")])),
+        ]);
+        assert_eq!(ws, ["InvalidTerminationCheckPragma"]);
+    }
+
+    #[test]
+    fn the_removed_no_termination_check_pragma_warns_and_becomes_non_terminating() {
+        let ws = warns(vec![
+            Declaration::Pragma(Box::new(Pragma::TerminationCheckPragma(
+                Range::None,
+                Box::new(TerminationCheck::NoTerminationCheck),
+            ))),
+            type_sig("f"),
+            clause("f"),
+        ]);
+        assert_eq!(ws, ["PragmaNoTerminationCheck"]);
+    }
+
+    #[test]
+    fn a_positivity_pragma_not_before_a_data_type_warns() {
+        let ws = warns(vec![
+            Declaration::Pragma(Box::new(Pragma::NoPositivityCheckPragma(Range::None))),
+            Declaration::Postulate(kw(), Box::new([type_sig("A")])),
+        ]);
+        assert_eq!(ws, ["InvalidNoPositivityCheckPragma"]);
+    }
+
+    #[test]
+    fn a_positivity_pragma_before_a_data_type_is_attached() {
+        let ds = ok(vec![
+            Declaration::Pragma(Box::new(Pragma::NoPositivityCheckPragma(Range::None))),
+            Declaration::Data(
+                Range::None,
+                Box::new(crate::concrete::Data {
+                    erased: default_erased(),
+                    name: simple_name("D"),
+                    params: Box::new([]),
+                    ty: u(),
+                    constructors: Box::new([]),
+                }),
+            ),
+        ]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block, got {ds:?}")
+        };
+        assert_eq!(m.pos_check, PositivityCheck::NoPositivityCheck);
+        let NiceDeclaration::NiceDataDef(_, d) = &m.decls[1] else {
+            panic!("expected a data definition")
+        };
+        assert_eq!(d.pos_check, PositivityCheck::NoPositivityCheck);
+    }
+
+    #[test]
+    fn an_unsafe_pragma_warns_in_a_safe_module() {
+        let fixs = Fixities::new();
+        let env = NiceEnv {
+            safe_but_not_builtin: true,
+            ..NiceEnv::default()
+        };
+        let ds = vec![
+            Declaration::Pragma(Box::new(Pragma::TerminationCheckPragma(
+                Range::None,
+                Box::new(TerminationCheck::NonTerminating),
+            ))),
+            type_sig("f"),
+            clause("f"),
+        ];
+        let (r, ws) = run_nice(env, |n| n.nice_declarations(&fixs, ds));
+        assert!(r.is_ok());
+        assert!(
+            ws.iter().any(|w| w.name() == "SafeFlagNonTerminating" && w.is_unsafe()),
+            "{:?}",
+            ws.iter().map(|w| w.name()).collect::<Vec<_>>()
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Termination check combination                                     */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn combining_compatible_termination_checks() {
+        use crate::common::TerminationCheck as T;
+        let go = |tcs: Vec<TerminationCheck>| combine_termination_checks(&Range::None, tcs);
+        assert!(matches!(go(vec![]).unwrap(), T::TerminationCheck));
+        assert!(matches!(
+            go(vec![T::TerminationCheck, T::Terminating]).unwrap(),
+            T::Terminating
+        ));
+        assert!(matches!(
+            go(vec![T::NoTerminationCheck, T::Terminating]).unwrap(),
+            T::Terminating
+        ));
+        assert!(matches!(
+            go(vec![T::NonTerminating, T::NonTerminating]).unwrap(),
+            T::NonTerminating
+        ));
+    }
+
+    #[test]
+    fn combining_incompatible_termination_checks_is_an_invalid_measure_mutual() {
+        use crate::common::TerminationCheck as T;
+        let go = |tcs: Vec<TerminationCheck>| {
+            combine_termination_checks(&Range::None, tcs)
+                .unwrap_err()
+                .exception
+                .name()
+        };
+        assert_eq!(go(vec![T::Terminating, T::NonTerminating]), "InvalidMeasureMutual");
+        assert_eq!(
+            go(vec![T::NonTerminating, T::NoTerminationCheck]),
+            "InvalidMeasureMutual"
+        );
+        assert_eq!(
+            go(vec![
+                T::TerminationMeasure(Range::None, simple_name("x")),
+                T::Terminating
+            ]),
+            "InvalidMeasureMutual"
+        );
+    }
+
+    #[test]
+    fn a_mutual_block_with_clashing_termination_pragmas_fails() {
+        let (r, _) = nicify(vec![Declaration::Mutual(
+            kw(),
+            Box::new([
+                Declaration::Pragma(Box::new(Pragma::TerminationCheckPragma(
+                    Range::None,
+                    Box::new(TerminationCheck::Terminating),
+                ))),
+                type_sig("f"),
+                clause("f"),
+                Declaration::Pragma(Box::new(Pragma::TerminationCheckPragma(
+                    Range::None,
+                    Box::new(TerminationCheck::NonTerminating),
+                ))),
+                type_sig("g"),
+                clause("g"),
+            ]),
+        )]);
+        assert_eq!(r.unwrap_err().exception.name(), "InvalidMeasureMutual");
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* with-clauses and ellipses                                         */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn a_with_clause_without_sub_clauses_is_an_error() {
+        let with = vec![crate::common::Named::new(None, default_arg(u()))];
+        assert_eq!(
+            fails(vec![type_sig("f"), clause_with("f", with)]),
+            "MissingWithClauses"
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Round-tripping                                                    */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn not_so_nice_declarations_recovers_the_shape_of_a_signature() {
+        let ds = ok(vec![Declaration::Postulate(
+            kw(),
+            Box::new([type_sig("A")]),
+        )]);
+        let back = not_so_nice_declarations(ds.into_iter().next().unwrap());
+        assert!(matches!(back.head(), Declaration::TypeSig(_)));
+    }
+
+    #[test]
+    fn nice_has_abstract_reports_definitions_only() {
+        let ds = ok(vec![Declaration::Abstract(
+            kw(),
+            Box::new([type_sig("f"), clause("f")]),
+        )]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block")
+        };
+        // A signature is not a definition, so upstream reports `Nothing`.
+        assert_eq!(nice_has_abstract(&m.decls[0]), None);
+        assert_eq!(
+            nice_has_abstract(&m.decls[1]),
+            Some(IsAbstract::AbstractDef)
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Declaration kinds                                                 */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn decl_kind_classifies_signatures_and_definitions() {
+        let ds = ok(vec![type_sig("f"), clause("f")]);
+        let [NiceDeclaration::NiceMutual(_, m)] = ds.as_slice() else {
+            panic!("expected a mutual block")
+        };
+        assert!(matches!(decl_kind(&m.decls[0]), DeclKind::LoneSigDecl(..)));
+        assert!(matches!(decl_kind(&m.decls[1]), DeclKind::LoneDefs(..)));
+        assert_eq!(decl_kind(&ds[0]), DeclKind::OtherDecl);
     }
 }

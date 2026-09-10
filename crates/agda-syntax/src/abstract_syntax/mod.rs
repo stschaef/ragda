@@ -3026,3 +3026,408 @@ pub fn where_declarations_spine(w: &WhereDeclarations) -> WhereDeclarationsSpine
             .map(|d| Box::new(declaration_spine(d))),
     )
 }
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    //! Builders shared by the tests of this module and its submodules.
+    use super::*;
+    use crate::position::{Interval, Position};
+    use crate::top_level_module_name::boot::ModuleNameHash;
+
+    pub fn r(a: u32, b: u32) -> Range {
+        Interval::new(Position::new(a, 1, a), Position::new(b, 1, b)).range()
+    }
+
+    pub fn supply() -> name::NameIdSupply {
+        name::NameIdSupply::new(ModuleNameHash(1))
+    }
+
+    pub fn name(s: &mut name::NameIdSupply, x: &str) -> Name {
+        s.fresh_name(Range::None, x)
+    }
+
+    pub fn qname(s: &mut name::NameIdSupply, x: &str) -> QName {
+        QName::new(ModuleName::none(), name(s, x))
+    }
+
+    pub fn var(s: &mut name::NameIdSupply, x: &str) -> Expr {
+        Expr::Var(Box::new(name(s, x)))
+    }
+
+    pub fn app(f: Expr, a: Expr) -> Expr {
+        Expr::App(Box::new(expr::App {
+            info: default_app_info_(),
+            fun: f,
+            arg: crate::common::default_named_arg(a),
+        }))
+    }
+
+    pub fn scoped(e: Expr) -> Expr {
+        Expr::ScopedExpr(Box::new(expr::ScopedExpr {
+            scope: ScopeInfo::default(),
+            expr: e,
+        }))
+    }
+
+    pub fn lam(s: &mut name::NameIdSupply, x: &str, body: Expr) -> Expr {
+        Expr::Lam(Box::new(expr::Lam {
+            info: expr_no_range(),
+            binding: mk_domain_free(crate::common::default_named_arg(mk_binder_(name(s, x)))),
+            body,
+        }))
+    }
+
+    pub fn var_p(s: &mut name::NameIdSupply, x: &str) -> Pattern {
+        Pattern::VarP(Box::new(mk_bind_name(name(s, x))))
+    }
+
+    pub fn con_p(c: QName, args: Vec<Pattern>) -> Pattern {
+        Pattern::ConP(Box::new(pat::ConP {
+            info: ConPatInfo::default(),
+            name: AmbiguousQName::unambiguous(c),
+            args: args
+                .into_iter()
+                .map(crate::common::default_named_arg)
+                .collect(),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::*;
+    use super::*;
+
+    /// The whole point of the representation.  These numbers are quoted in the
+    /// module documentation; if one of them changes, a variant grew a field
+    /// that should have been boxed.
+    #[test]
+    fn every_syntax_enum_is_a_tag_and_a_pointer() {
+        assert_eq!(std::mem::size_of::<Expr>(), 16);
+        assert_eq!(std::mem::size_of::<Declaration>(), 16);
+        assert_eq!(std::mem::size_of::<Pattern>(), 16);
+        // ... including at a different dot-pattern type.
+        assert_eq!(std::mem::size_of::<Pattern<Void>>(), 16);
+        assert_eq!(std::mem::size_of::<LetBinding>(), 16);
+        assert_eq!(std::mem::size_of::<TypedBinding>(), 16);
+        assert_eq!(std::mem::size_of::<LamBinding>(), 16);
+        assert_eq!(std::mem::size_of::<RHS>(), 16);
+        assert_eq!(std::mem::size_of::<ModuleApplication>(), 16);
+        // `ProblemEq` is three boxed/handle-sized fields, not an enum, but it
+        // sits in every with-clause and is worth watching.
+        assert_eq!(std::mem::size_of::<Telescope>(), 16);
+    }
+
+    #[test]
+    fn get_range_reaches_through_composite_nodes() {
+        let mut s = supply();
+        let e = Expr::Dot(Box::new(expr::Dot {
+            info: ExprInfo::new(r(3, 9)),
+            expr: var(&mut s, "x"),
+        }));
+        assert_eq!(e.range(), r(3, 9));
+
+        // A `Pi` reports its own info, a `Generalized` its body's, a
+        // `ScopedExpr` the wrapped expression's, and a `DontCare` nothing.
+        let tel = List1::singleton(mk_t_bind(
+            r(1, 2),
+            List1::singleton(crate::common::default_named_arg(mk_binder_(name(
+                &mut s, "y",
+            )))),
+            Expr::underscore(),
+        ));
+        let pi = Expr::Pi(Box::new(expr::Pi {
+            info: ExprInfo::new(r(1, 20)),
+            telescope: tel,
+            body: e.clone(),
+        }));
+        assert_eq!(pi.range(), r(1, 20));
+        assert_eq!(scoped(pi.clone()).range(), r(1, 20));
+        assert_eq!(Expr::DontCare(Box::new(pi.clone())).range(), Range::None);
+
+        let g = generalized(
+            BTreeSet::from([qname(&mut s, "A")]),
+            Expr::Dot(Box::new(expr::Dot {
+                info: ExprInfo::new(r(4, 8)),
+                expr: Expr::underscore(),
+            })),
+        );
+        assert_eq!(g.range(), r(4, 8));
+    }
+
+    #[test]
+    fn kill_range_reaches_through_composite_nodes() {
+        let mut s = supply();
+        let e = Expr::Lit(Box::new(expr::Lit {
+            info: ExprInfo::new(r(1, 4)),
+            literal: crate::literal::Literal::LitWord64(7),
+        }));
+        let inner = app(var(&mut s, "f"), e);
+        let outer = Expr::WithApp(Box::new(expr::WithApp {
+            info: ExprInfo::new(r(1, 30)),
+            fun: inner,
+            args: List1::singleton(Expr::Quote(Box::new(ExprInfo::new(r(10, 12))))),
+        }));
+        assert_eq!(outer.range(), r(1, 30));
+
+        let killed = outer.kill_range();
+        assert_eq!(killed.range(), Range::None);
+        // Every nested range is gone, not only the outermost one.
+        let mut ranges = Vec::new();
+        crate::abstract_syntax::views::ExprLike::fold_expr(&killed, &mut |x| {
+            ranges.push(x.range())
+        });
+        assert!(ranges.iter().all(|x| x.is_none()), "{ranges:?}");
+    }
+
+    #[test]
+    fn kill_range_keeps_the_non_range_payload() {
+        let mut s = supply();
+        let d = Declaration::Pragma(Box::new(decl::Pragma {
+            range: r(1, 9),
+            pragma: Pragma::StaticPragma(Box::new(qname(&mut s, "f"))),
+        }));
+        assert_eq!(d.range(), r(1, 9));
+        let d = d.kill_range();
+        assert_eq!(d.range(), Range::None);
+        assert!(matches!(
+            d,
+            Declaration::Pragma(ref p) if matches!(p.pragma, Pragma::StaticPragma(_))
+        ));
+    }
+
+    #[test]
+    fn smart_constructors_do_nothing_when_there_is_nothing_to_do() {
+        let mut s = supply();
+        let body = var(&mut s, "e");
+        // `generalized` with an empty set is the identity.
+        assert_eq!(generalized(BTreeSet::new(), body.clone()), body);
+        // `mkPi` with an empty telescope is the identity.
+        assert_eq!(
+            mk_pi(expr_no_range(), Box::new([]), body.clone()),
+            body
+        );
+        // `mkLet` with no bindings is the identity.
+        assert_eq!(mk_let(expr_no_range(), Vec::new(), body.clone()), body);
+        // `mkTLet` with no bindings is `Nothing`.
+        assert!(mk_t_let(Range::None, Vec::new()).is_none());
+        // ... and with bindings it is not.
+        let b = LetBinding::LetOpen(Box::new(binding::LetOpen {
+            info: crate::info::ModuleInfo::default(),
+            name: ModuleName::none(),
+            directive: crate::common::default_import_dir(),
+        }));
+        assert!(mk_t_let(Range::None, vec![b]).is_some());
+    }
+
+    #[test]
+    fn generalized_sorts_and_deduplicates() {
+        let mut s = supply();
+        let a = qname(&mut s, "A");
+        let b = qname(&mut s, "B");
+        let g = generalized(
+            BTreeSet::from([b.clone(), a.clone(), a.clone()]),
+            Expr::underscore(),
+        );
+        match g {
+            Expr::Generalized(g) => {
+                assert_eq!(g.names.len(), 2);
+                assert!(g.names.as_slice().windows(2).all(|w| w[0] < w[1]));
+            }
+            _ => panic!("expected a Generalized"),
+        }
+    }
+
+    #[test]
+    fn bind_name_equality_also_compares_the_concrete_name() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        // Same `NameId`, different concrete name: equal as `Name`s, different
+        // as `BindName`s.  This is what makes `--caching` distinguish
+        // `{_ : A} -> ..` from `{r : A} -> ..`.
+        let mut y = x.clone();
+        y.concrete = crate::concrete::name::simple_name("y");
+        assert_eq!(x.id, y.id);
+        assert_ne!(BindName(x.clone()), BindName(y.clone()));
+        assert_eq!(BindName(x.clone()), BindName(x));
+    }
+
+    #[test]
+    fn where_declarations_invariant() {
+        let w = no_where_decls();
+        assert!(w.invariant());
+        assert_eq!(w.range(), Range::None);
+
+        let section = Declaration::Section(Box::new(decl::Section {
+            range: r(1, 5),
+            erased: Default::default(),
+            name: ModuleName::none(),
+            telescope: GeneralizeTelescope::default(),
+            decls: Box::new([]),
+        }));
+        let good = WhereDeclarations {
+            module: None,
+            anywhere: true,
+            decls: Some(Box::new(section)),
+        };
+        assert!(good.invariant());
+        assert_eq!(good.range(), r(1, 5));
+
+        let bad = WhereDeclarations {
+            decls: Some(Box::new(Declaration::UnfoldingDecl(Box::new(
+                decl::UnfoldingDecl {
+                    range: Range::None,
+                    names: Box::new([]),
+                },
+            )))),
+            ..WhereDeclarations::default()
+        };
+        assert!(!bad.invariant());
+    }
+
+    #[test]
+    fn rewrite_rhs_invariant() {
+        let nested = RHS::RewriteRHS(Box::new(rhs::RewriteRHS {
+            eqns: Box::new([]),
+            stripped_pats: Box::new([]),
+            rhs: RHS::AbsurdRHS,
+            where_decls: no_where_decls(),
+        }));
+        assert!(nested.invariant());
+        let bad = RHS::RewriteRHS(Box::new(rhs::RewriteRHS {
+            eqns: Box::new([]),
+            stripped_pats: Box::new([]),
+            rhs: nested,
+            where_decls: no_where_decls(),
+        }));
+        assert!(!bad.invariant());
+    }
+
+    #[test]
+    fn any_abstract_looks_inside_wrappers() {
+        let mut s = supply();
+        let mk = |s: &mut name::NameIdSupply, a: crate::common::IsAbstract| {
+            let n = name(s, "f");
+            Declaration::FunDef(Box::new(decl::FunDef {
+                info: DefInfo::new(
+                    n.clone(),
+                    crate::fixity::Fixity_::NONE,
+                    crate::common::Access::PublicAccess,
+                    a,
+                    Range::None,
+                ),
+                name: QName::new(ModuleName::none(), n),
+                clauses: List1::singleton(Clause {
+                    lhs: LHS {
+                        info: crate::info::LHSInfo::default(),
+                        core: LHSCore::LHSHead {
+                            def_name: qname(s, "f"),
+                            pats: Vec::new(),
+                        },
+                    },
+                    stripped_pats: Box::new([]),
+                    rhs: RHS::AbsurdRHS,
+                    where_decls: no_where_decls(),
+                    catchall: Default::default(),
+                }),
+            }))
+        };
+        let concrete = mk(&mut s, crate::common::IsAbstract::ConcreteDef);
+        let abstract_ = mk(&mut s, crate::common::IsAbstract::AbstractDef);
+        assert!(!concrete.any_abstract());
+        assert!(abstract_.any_abstract());
+
+        let wrapped = Declaration::Mutual(Box::new(decl::Mutual {
+            info: crate::info::MutualInfo::default(),
+            decls: List1::cons(concrete, vec![abstract_]),
+        }));
+        assert!(wrapped.any_abstract());
+    }
+
+    #[test]
+    fn axiom_name_sees_through_scope_annotations() {
+        let mut s = supply();
+        let q = qname(&mut s, "postulated");
+        let ax = Declaration::Axiom(Box::new(decl::Axiom {
+            kind: KindOfName::AxiomName,
+            info: DefInfo::new(
+                name(&mut s, "postulated"),
+                crate::fixity::Fixity_::NONE,
+                crate::common::Access::PublicAccess,
+                crate::common::IsAbstract::ConcreteDef,
+                Range::None,
+            ),
+            arg_info: crate::common::default_arg_info(),
+            polarities: None,
+            name: q.clone(),
+            ty: Expr::underscore(),
+        }));
+        assert_eq!(axiom_name(&ax), Some(&q));
+        let scoped = Declaration::ScopedDecl(Box::new(decl::ScopedDecl {
+            scope: ScopeInfo::default(),
+            decls: List1::singleton(ax),
+        }));
+        assert_eq!(axiom_name(&scoped), Some(&q));
+        assert!(axiom_name(&Declaration::UnfoldingDecl(Box::new(
+            decl::UnfoldingDecl {
+                range: Range::None,
+                names: Box::new([])
+            }
+        )))
+        .is_none());
+    }
+
+    #[test]
+    fn renaming_size_counts_the_range() {
+        let mut s = supply();
+        let a = qname(&mut s, "a");
+        let b = qname(&mut s, "b");
+        let mut names: Ren<QName> = Ren::new();
+        names.insert(a.clone(), List1::cons(a.clone(), vec![b.clone()]));
+        names.insert(b, List1::singleton(a));
+        assert_eq!(renaming_size(&names), 3);
+    }
+
+    #[test]
+    fn set_range_on_a_pattern_touches_only_the_outermost_constructor() {
+        let mut s = supply();
+        let inner = var_p(&mut s, "x");
+        let p = con_p(qname(&mut s, "suc"), vec![inner]);
+        let p = p.set_range(r(2, 8));
+        assert_eq!(p.range(), r(2, 8));
+        match &p {
+            Pattern::ConP(c) => {
+                assert_eq!(c.args[0].thing.thing.range(), Range::None)
+            }
+            _ => panic!("expected a ConP"),
+        }
+    }
+
+    #[test]
+    fn declaration_spine_shows_the_wrappers() {
+        let mut s = supply();
+        let d = Declaration::UnfoldingDecl(Box::new(decl::UnfoldingDecl {
+            range: Range::None,
+            names: Box::new([]),
+        }));
+        let m = Declaration::Mutual(Box::new(decl::Mutual {
+            info: crate::info::MutualInfo::default(),
+            decls: List1::singleton(d),
+        }));
+        let scoped = Declaration::ScopedDecl(Box::new(decl::ScopedDecl {
+            scope: ScopeInfo::default(),
+            decls: List1::singleton(m),
+        }));
+        let _ = &mut s;
+        assert_eq!(
+            declaration_spine(&scoped),
+            DeclarationSpine::ScopedDeclS(List1::singleton(DeclarationSpine::MutualS(
+                List1::singleton(DeclarationSpine::UnquoteDeclS)
+            )))
+        );
+    }
+}

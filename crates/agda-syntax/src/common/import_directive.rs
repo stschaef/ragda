@@ -77,6 +77,14 @@ impl<N, M> Null for ImportDirective<N, M> {
     }
 }
 
+impl<N, M> ImportDirective<N, M> {
+    /// `null`, as an inherent method, so that call sites need not have the
+    /// [`Null`] trait in scope.
+    pub fn is_null(&self) -> bool {
+        <Self as Null>::null(self)
+    }
+}
+
 /// `isDefaultImportDir` implies `null`, but not the other way round.
 pub fn is_default_import_dir<N, M>(dir: &ImportDirective<N, M>) -> bool {
     dir.null() && dir.public_open.is_none()
@@ -109,6 +117,23 @@ impl<N, M> Using<N, M> {
 impl<N, M> Null for Using<N, M> {
     fn null(&self) -> bool {
         matches!(self, Using::UseEverything)
+    }
+}
+
+impl<N, M> Using<N, M> {
+    /// `null`, as an inherent method, so that call sites need not have the
+    /// [`Null`] trait in scope.
+    pub fn is_null(&self) -> bool {
+        <Self as Null>::null(self)
+    }
+
+    /// `mapUsing`, as a method: apply `f` to the list of imported names, if
+    /// there is one.
+    pub fn map_using<N2, M2>(
+        self,
+        f: impl FnOnce(Vec<ImportedName<N, M>>) -> Vec<ImportedName<N2, M2>>,
+    ) -> Using<N2, M2> {
+        map_using(f, self)
     }
 }
 

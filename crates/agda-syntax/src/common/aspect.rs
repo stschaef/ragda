@@ -15,10 +15,9 @@
 //!   absent rather than dynamically empty.  Nothing reads it.
 //! * `Aspect::URL` carries a `Text` upstream; here it is `Rc<str>`, so that
 //!   cloning an `Aspects` while rebuilding a document is a refcount bump.
-//! * `Null` is `Agda.Utils.Null.Null`.  Until `crate::common::support::Null` is
-//!   wired into `crate::common`, [`Aspects::is_null`] and [`Aspects::empty`]
-//!   are inherent methods with exactly the upstream semantics; the trait `impl`
-//!   is then a two-line delegation.
+//! * `Null` is [`crate::common::support::Null`].  [`Aspects::empty`] and
+//!   [`Aspects::is_null`] are inherent methods so that the type is usable
+//!   without importing the trait; the trait `impl` delegates to them.
 
 use crate::position::{HasRange, Range};
 use crate::top_level_module_name::boot::TopLevelModuleName;

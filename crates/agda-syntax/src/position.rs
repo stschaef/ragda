@@ -638,6 +638,15 @@ impl HasRange for Range {
     }
 }
 
+/// Range-polymorphic types are instantiated at `()` where range information is
+/// deliberately absent, so the unit type needs the trivial instance upstream
+/// gives it.
+impl HasRange for () {
+    fn range(&self) -> Range {
+        Range::None
+    }
+}
+
 impl HasRange for Interval {
     fn range(&self) -> Range {
         Range::One {
@@ -696,6 +705,13 @@ impl KillRange for Range {
     fn kill_range(self) -> Range {
         Range::None
     }
+}
+
+/// Range-polymorphic types are instantiated at `()` where range information is
+/// deliberately absent, so the unit type needs the trivial instance upstream
+/// gives it.
+impl KillRange for () {
+    fn kill_range(self) -> Self {}
 }
 
 impl<T: KillRange> KillRange for Option<T> {

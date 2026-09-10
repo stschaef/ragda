@@ -17,6 +17,26 @@ use crate::top_level_module_name::boot::ModuleNameHash;
 pub struct NameId(pub u64, pub ModuleNameHash);
 
 impl NameId {
+    /// `NameId n h`, spelled as a function for call sites that read better.
+    pub const fn new(id: u64, module: ModuleNameHash) -> NameId {
+        NameId(id, module)
+    }
+
+    /// `empty` of the `Null` instance: counter 0 in the absent module.
+    pub const EMPTY: NameId = NameId(0, ModuleNameHash::NONE);
+
+    /// The per-module counter.
+    #[inline]
+    pub const fn id(self) -> u64 {
+        self.0
+    }
+
+    /// The identifier of the top-level module that minted this name.
+    #[inline]
+    pub const fn module(self) -> ModuleNameHash {
+        self.1
+    }
+
     /// `succ`.
     pub fn succ(self) -> NameId {
         NameId(self.0 + 1, self.1)

@@ -71,6 +71,7 @@
 //! * `NFData` instances are not ported: Rust has no laziness to force.
 
 pub mod attribute;
+pub mod definitions;
 pub mod fixity;
 pub mod glyph;
 pub mod name;

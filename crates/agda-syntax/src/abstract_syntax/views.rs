@@ -1886,3 +1886,375 @@ impl DeclaredNames for RHS {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use super::*;
+
+    fn proj(s: &mut name::NameIdSupply, x: &str, o: ProjOrigin) -> Expr {
+        Expr::Proj(Box::new(expr::Proj {
+            origin: o,
+            name: AmbiguousQName::unambiguous(qname(s, x)),
+        }))
+    }
+
+    fn dot(e: Expr) -> Expr {
+        Expr::Dot(Box::new(expr::Dot {
+            info: crate::info::expr_no_range(),
+            expr: e,
+        }))
+    }
+
+    #[test]
+    fn app_view_flattens_a_left_nested_spine() {
+        let mut s = supply();
+        let f = var(&mut s, "f");
+        let a = var(&mut s, "a");
+        let b = var(&mut s, "b");
+        let e = app(app(f.clone(), a.clone()), b.clone());
+        let v = app_view(e);
+        assert_eq!(v.head, f);
+        assert_eq!(v.args.len(), 2);
+        assert_eq!(v.args[0].thing.thing, a);
+        assert_eq!(v.args[1].thing.thing, b);
+    }
+
+    #[test]
+    fn app_view_sees_through_scope_annotations() {
+        let mut s = supply();
+        let f = var(&mut s, "f");
+        let a = var(&mut s, "a");
+        let e = scoped(app(scoped(f.clone()), a.clone()));
+        let v = app_view(e);
+        assert_eq!(v.head, f);
+        assert_eq!(v.args.len(), 1);
+    }
+
+    #[test]
+    fn app_view_of_a_non_application_is_the_expression_itself() {
+        let mut s = supply();
+        let x = var(&mut s, "x");
+        let v = app_view(x.clone());
+        assert_eq!(v.head, x);
+        assert!(v.args.is_empty());
+    }
+
+    #[test]
+    fn app_view_turns_a_postfix_projection_into_the_head() {
+        let mut s = supply();
+        let x = var(&mut s, "x");
+        let p = proj(&mut s, "fst", ProjOrigin::ProjPostfix);
+        // `x .fst` parses as `App x (Dot (Proj fst))`.
+        let e = app(x.clone(), dot(p.clone()));
+        let v = app_view(e);
+        match &v.head {
+            Expr::Proj(q) => assert_eq!(q.origin, ProjOrigin::ProjPostfix),
+            other => panic!("expected the projection as head, got {other:?}"),
+        }
+        assert_eq!(v.args.len(), 1);
+        assert_eq!(v.args[0].thing.thing, x);
+
+        // ... and the further arguments of `x .fst y` land after it.
+        let y = var(&mut s, "y");
+        let e = app(app(x.clone(), dot(p)), y.clone());
+        let v = app_view(e);
+        assert_eq!(v.args.len(), 2);
+        assert_eq!(v.args[0].thing.thing, x);
+        assert_eq!(v.args[1].thing.thing, y);
+    }
+
+    #[test]
+    fn a_hidden_dotted_projection_is_not_turned_postfix() {
+        let mut s = supply();
+        let x = var(&mut s, "x");
+        let p = dot(proj(&mut s, "fst", ProjOrigin::ProjPostfix));
+        let mut arg = crate::common::default_named_arg(p);
+        arg.set_hiding(Hiding::Hidden);
+        let e = Expr::App(Box::new(expr::App {
+            info: default_app_info_(),
+            fun: x.clone(),
+            arg,
+        }));
+        let v = app_view(e);
+        assert_eq!(v.head, x);
+        assert_eq!(v.args.len(), 1);
+    }
+
+    #[test]
+    fn un_app_view_inverts_app_view_up_to_app_info() {
+        let mut s = supply();
+        let e = app(app(var(&mut s, "f"), var(&mut s, "a")), var(&mut s, "b"));
+        let round = un_app_view(app_view(e.clone()));
+        assert_eq!(round, e);
+    }
+
+    #[test]
+    fn lam_view_collects_binders_through_scope_annotations() {
+        let mut s = supply();
+        let body = var(&mut s, "b");
+        let inner = lam(&mut s, "y", body.clone());
+        let e = lam(&mut s, "x", scoped(inner));
+        let v = lam_view(e);
+        assert_eq!(v.bindings.len(), 2);
+        assert_eq!(v.body, body);
+    }
+
+    #[test]
+    fn lam_view_of_a_non_lambda_binds_nothing() {
+        let mut s = supply();
+        let x = var(&mut s, "x");
+        let v = lam_view(x.clone());
+        assert!(v.bindings.is_empty());
+        assert_eq!(v.body, x);
+    }
+
+    #[test]
+    fn pi_view_round_trips() {
+        let mut s = supply();
+        let tel = List1::singleton(mk_t_bind(
+            Range::None,
+            List1::singleton(crate::common::default_named_arg(mk_binder_(name(
+                &mut s, "x",
+            )))),
+            Expr::underscore(),
+        ));
+        let body = var(&mut s, "B");
+        let e = Expr::Pi(Box::new(expr::Pi {
+            info: crate::info::expr_no_range(),
+            telescope: tel,
+            body: body.clone(),
+        }));
+        let v = pi_view(e.clone());
+        assert_eq!(v.telescopes.len(), 1);
+        assert_eq!(v.body, body);
+        assert_eq!(un_pi_view(pi_view(e.clone())), e);
+    }
+
+    #[test]
+    fn as_view_peels_the_as_patterns() {
+        let mut s = supply();
+        let inner = var_p(&mut s, "p");
+        let x = mk_bind_name(name(&mut s, "x"));
+        let y = mk_bind_name(name(&mut s, "y"));
+        let p = Pattern::AsP(Box::new(pat::AsP {
+            info: crate::info::pat_no_range(),
+            name: x.clone(),
+            pattern: Pattern::AsP(Box::new(pat::AsP {
+                info: crate::info::pat_no_range(),
+                name: y.clone(),
+                pattern: inner.clone(),
+            })),
+        }));
+        let (ns, rest) = as_view(p);
+        assert_eq!(ns.len(), 2);
+        assert_eq!(&ns[0], x.un_bind());
+        assert_eq!(&ns[1], y.un_bind());
+        assert_eq!(rest, inner);
+    }
+
+    #[test]
+    fn un_scope_clears_the_scope_of_a_top_level_meta() {
+        let mut s = supply();
+        let _ = &mut s;
+        let e = scoped(scoped(Expr::underscore()));
+        assert!(matches!(un_scope(e), Expr::Underscore(_)));
+    }
+
+    #[test]
+    fn deep_unscope_removes_every_wrapper() {
+        let mut s = supply();
+        let e = scoped(app(scoped(var(&mut s, "f")), scoped(var(&mut s, "a"))));
+        let e = deep_unscope(e);
+        let mut scoped_nodes = 0;
+        e.fold_expr(&mut |x| {
+            if matches!(x, Expr::ScopedExpr(_)) {
+                scoped_nodes += 1
+            }
+        });
+        assert_eq!(scoped_nodes, 0);
+    }
+
+    #[test]
+    fn fold_expr_visits_the_node_before_its_children() {
+        let mut s = supply();
+        let f = var(&mut s, "f");
+        let a = var(&mut s, "a");
+        let e = app(f.clone(), a.clone());
+        let mut seen = Vec::new();
+        e.fold_expr(&mut |x| seen.push(x.clone()));
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0], e);
+        assert_eq!(seen[1], f);
+        assert_eq!(seen[2], a);
+    }
+
+    #[test]
+    fn fold_expr_reaches_into_every_child_position() {
+        let mut s = supply();
+        let marker = var(&mut s, "needle");
+        // The marker is buried under a telescope, a let binding, a clause and
+        // a record assignment in turn; the traversal has to find all four.
+        let in_pi = Expr::Pi(Box::new(expr::Pi {
+            info: crate::info::expr_no_range(),
+            telescope: List1::singleton(mk_t_bind(
+                Range::None,
+                List1::singleton(crate::common::default_named_arg(mk_binder_(name(
+                    &mut s, "x",
+                )))),
+                marker.clone(),
+            )),
+            body: Expr::underscore(),
+        }));
+        let in_let = Expr::Let(Box::new(expr::Let {
+            info: crate::info::expr_no_range(),
+            bindings: List1::singleton(LetBinding::LetBind(Box::new(binding::LetBind {
+                info: crate::info::LetInfo::default(),
+                arg_info: crate::common::default_arg_info(),
+                name: mk_bind_name(name(&mut s, "y")),
+                ty: Expr::underscore(),
+                body: marker.clone(),
+            }))),
+            body: Expr::underscore(),
+        }));
+        let in_rec = Expr::Rec(Box::new(expr::Rec {
+            kw: Default::default(),
+            info: crate::info::expr_no_range(),
+            assigns: Box::new([RecordAssign::Field(FieldAssignment {
+                name: crate::concrete::name::simple_name("f"),
+                expr: marker.clone(),
+            })]),
+        }));
+        let in_with = Expr::WithApp(Box::new(expr::WithApp {
+            info: crate::info::expr_no_range(),
+            fun: Expr::underscore(),
+            args: List1::singleton(marker.clone()),
+        }));
+        let all = Expr::WithApp(Box::new(expr::WithApp {
+            info: crate::info::expr_no_range(),
+            fun: in_pi,
+            args: List1::cons(in_let, vec![in_rec, in_with]),
+        }));
+        let mut n = 0;
+        all.fold_expr(&mut |x| {
+            if *x == marker {
+                n += 1
+            }
+        });
+        assert_eq!(n, 4);
+    }
+
+    #[test]
+    fn map_expr_rewrites_bottom_up() {
+        let mut s = supply();
+        let a = var(&mut s, "a");
+        let b = var(&mut s, "b");
+        let e = app(var(&mut s, "f"), a.clone());
+        // Replace every `a` by `b`, then check nothing else moved.
+        let e2 = e.clone().map_expr(&mut |x| if x == a { b.clone() } else { x });
+        let mut count = 0;
+        e2.fold_expr(&mut |x| {
+            if *x == b {
+                count += 1
+            }
+        });
+        assert_eq!(count, 1);
+        assert_eq!(app_view(e2).args.len(), 1);
+    }
+
+    #[test]
+    fn traverse_expr_propagates_failure() {
+        let mut s = supply();
+        let e = app(var(&mut s, "f"), var(&mut s, "a"));
+        let r: Result<Expr, &'static str> = e.traverse_expr(&mut |_| Err("no"));
+        assert_eq!(r, Err("no"));
+    }
+
+    #[test]
+    fn declared_names_of_a_function_definition() {
+        let mut s = supply();
+        let q = qname(&mut s, "f");
+        let d = Declaration::FunDef(Box::new(decl::FunDef {
+            info: DefInfo::new(
+                name(&mut s, "f"),
+                crate::fixity::Fixity_::NONE,
+                crate::common::Access::PublicAccess,
+                crate::common::IsAbstract::ConcreteDef,
+                Range::None,
+            ),
+            name: q.clone(),
+            clauses: List1::singleton(Clause {
+                lhs: LHS {
+                    info: crate::info::LHSInfo::default(),
+                    core: LHSCore::LHSHead {
+                        def_name: q.clone(),
+                        pats: Vec::new(),
+                    },
+                },
+                stripped_pats: Box::new([]),
+                rhs: RHS::AbsurdRHS,
+                where_decls: no_where_decls(),
+                catchall: Default::default(),
+            }),
+        }));
+        let ns = declared_names_vec(&d);
+        assert_eq!(ns.len(), 1);
+        assert_eq!(ns[0].kind, KindOfName::FunName);
+        assert_eq!(ns[0].thing, q);
+    }
+
+    #[test]
+    fn declared_names_of_a_data_definition_includes_its_constructors() {
+        let mut s = supply();
+        let d_name = qname(&mut s, "D");
+        let c_name = qname(&mut s, "c");
+        let info = |s: &mut name::NameIdSupply, x: &str| {
+            DefInfo::new(
+                name(s, x),
+                crate::fixity::Fixity_::NONE,
+                crate::common::Access::PublicAccess,
+                crate::common::IsAbstract::ConcreteDef,
+                Range::None,
+            )
+        };
+        let con = Declaration::Axiom(Box::new(decl::Axiom {
+            kind: KindOfName::ConName,
+            info: info(&mut s, "c"),
+            arg_info: crate::common::default_arg_info(),
+            polarities: None,
+            name: c_name.clone(),
+            ty: Expr::underscore(),
+        }));
+        let d = Declaration::DataDef(Box::new(decl::DataDef {
+            info: info(&mut s, "D"),
+            name: d_name.clone(),
+            positivity_check: crate::common::PositivityCheck::YesPositivityCheck,
+            universe_check: crate::common::UniverseCheck::YesUniverseCheck,
+            params: no_data_def_params(),
+            constructors: Box::new([con]),
+        }));
+        let ns = declared_names_vec(&d);
+        assert_eq!(ns.len(), 2);
+        assert_eq!((ns[0].kind, &ns[0].thing), (KindOfName::DataName, &d_name));
+        assert_eq!((ns[1].kind, &ns[1].thing), (KindOfName::ConName, &c_name));
+    }
+
+    #[test]
+    fn deep_unscope_decl_flattens_scope_wrappers() {
+        let mut s = supply();
+        let _ = &mut s;
+        let inner = Declaration::UnfoldingDecl(Box::new(decl::UnfoldingDecl {
+            range: Range::None,
+            names: Box::new([]),
+        }));
+        let d = Declaration::ScopedDecl(Box::new(decl::ScopedDecl {
+            scope: ScopeInfo::default(),
+            decls: List1::cons(inner.clone(), vec![inner.clone()]),
+        }));
+        let out = deep_unscope_decl(d);
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|d| matches!(d, Declaration::UnfoldingDecl(_))));
+    }
+}

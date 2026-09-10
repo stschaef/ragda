@@ -1202,3 +1202,391 @@ pub fn map_lhs_head(
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use super::*;
+
+    fn as_p(x: BindName, p: Pattern) -> Pattern {
+        Pattern::AsP(Box::new(pat::AsP {
+            info: pat_no_range(),
+            name: x,
+            pattern: p,
+        }))
+    }
+
+    fn with_p(p: Pattern) -> Pattern {
+        Pattern::WithP(Box::new(pat::WithP {
+            info: pat_no_range(),
+            pattern: p,
+        }))
+    }
+
+    fn proj_p(s: &mut name::NameIdSupply, x: &str, o: ProjOrigin) -> Pattern {
+        Pattern::ProjP(Box::new(pat::ProjP {
+            info: pat_no_range(),
+            origin: o,
+            name: AmbiguousQName::unambiguous(qname(s, x)),
+        }))
+    }
+
+    #[test]
+    fn pattern_vars_are_collected_left_to_right() {
+        let mut s = supply();
+        // `c x (d y z)`
+        let x = var_p(&mut s, "x");
+        let y = var_p(&mut s, "y");
+        let z = var_p(&mut s, "z");
+        let d = qname(&mut s, "d");
+        let c = qname(&mut s, "c");
+        let p = con_p(c, vec![x, con_p(d, vec![y, z])]);
+        let names: Vec<String> = pattern_vars(&p)
+            .iter()
+            .map(|n| n.concrete.to_raw_name())
+            .collect();
+        assert_eq!(names, vec!["x", "y", "z"]);
+    }
+
+    #[test]
+    fn pattern_vars_includes_as_variables_and_skips_the_rest() {
+        let mut s = supply();
+        let a = mk_bind_name(name(&mut s, "a"));
+        let inner = var_p(&mut s, "b");
+        let p = as_p(a, inner);
+        let names: Vec<String> = pattern_vars(&p)
+            .iter()
+            .map(|n| n.concrete.to_raw_name())
+            .collect();
+        // The as-variable comes first, as it is textually leftmost.
+        assert_eq!(names, vec!["a", "b"]);
+
+        // Wildcards, literals, dots and projections bind nothing.
+        let wild: Pattern = Pattern::WildP(Box::new(pat_no_range()));
+        assert!(pattern_vars(&wild).is_empty());
+        assert!(pattern_vars(&proj_p(&mut s, "fst", ProjOrigin::ProjPrefix)).is_empty());
+        let dotp: Pattern = Pattern::DotP(Box::new(pat::DotP {
+            info: pat_no_range(),
+            expr: var(&mut s, "e"),
+        }));
+        assert!(pattern_vars(&dotp).is_empty());
+    }
+
+    #[test]
+    fn pattern_vars_works_through_the_container_instances() {
+        let mut s = supply();
+        let ps: Vec<NAP> = vec![
+            crate::common::default_named_arg(var_p(&mut s, "x")),
+            crate::common::default_named_arg(var_p(&mut s, "y")),
+        ];
+        let names: Vec<String> = pattern_vars(&ps)
+            .iter()
+            .map(|n| n.concrete.to_raw_name())
+            .collect();
+        assert_eq!(names, vec!["x", "y"]);
+    }
+
+    #[test]
+    fn contains_as_and_absurd_patterns() {
+        let mut s = supply();
+        let a = mk_bind_name(name(&mut s, "a"));
+        let plain = con_p(qname(&mut s, "c"), vec![var_p(&mut s, "x")]);
+        assert!(!contains_as_pattern(&plain));
+        assert!(!contains_absurd_pattern(&plain));
+
+        let with_as = con_p(qname(&mut s, "c"), vec![as_p(a, var_p(&mut s, "x"))]);
+        assert!(contains_as_pattern(&with_as));
+
+        // `suc ()`
+        let absurd: Pattern = Pattern::AbsurdP(Box::new(pat_no_range()));
+        let suc_absurd = con_p(qname(&mut s, "suc"), vec![absurd]);
+        assert!(contains_absurd_pattern(&suc_absurd));
+    }
+
+    #[test]
+    fn check_pattern_linearity_finds_repeats() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let p = con_p(
+            qname(&mut s, "c"),
+            vec![
+                Pattern::VarP(Box::new(mk_bind_name(x.clone()))),
+                Pattern::VarP(Box::new(mk_bind_name(x.clone()))),
+            ],
+        );
+        let dups: Vec<String> = check_pattern_linearity(&p)
+            .iter()
+            .map(|n| n.to_raw_name())
+            .collect();
+        assert_eq!(dups, vec!["x"]);
+
+        let ok = con_p(
+            qname(&mut s, "c"),
+            vec![var_p(&mut s, "a"), var_p(&mut s, "b")],
+        );
+        assert!(check_pattern_linearity(&ok).is_empty());
+    }
+
+    #[test]
+    fn map_named_arg_pattern_visits_every_named_arg() {
+        let mut s = supply();
+        let p = crate::common::default_named_arg(con_p(
+            qname(&mut s, "c"),
+            vec![var_p(&mut s, "x"), var_p(&mut s, "y")],
+        ));
+        let mut n = 0;
+        let _ = p.map_named_arg_pattern(&mut |q| {
+            n += 1;
+            q
+        });
+        // The two arguments plus the constructor pattern itself.
+        assert_eq!(n, 3);
+    }
+
+    #[test]
+    fn subst_pattern_replaces_variables_but_not_as_variables() {
+        let mut s = supply();
+        let x = name(&mut s, "x");
+        let repl = var_p(&mut s, "r");
+        let sub = [(x.clone(), repl.clone())];
+
+        let p = con_p(
+            qname(&mut s, "c"),
+            vec![Pattern::VarP(Box::new(mk_bind_name(x.clone())))],
+        );
+        let q = subst_pattern(&sub, p);
+        match &q {
+            Pattern::ConP(c) => assert_eq!(c.args[0].thing.thing, repl),
+            _ => panic!("expected a ConP"),
+        }
+
+        // An as-variable is *not* substituted.
+        let p = as_p(mk_bind_name(x.clone()), Pattern::WildP(Box::new(pat_no_range())));
+        let q = subst_pattern(&sub, p);
+        match &q {
+            Pattern::AsP(a) => assert_eq!(a.name.un_bind(), &x),
+            _ => panic!("expected an AsP"),
+        }
+    }
+
+    #[test]
+    fn pattern_to_expr_on_a_constructor_pattern() {
+        let mut s = supply();
+        let c = qname(&mut s, "c");
+        let x = name(&mut s, "x");
+        let p = con_p(
+            c.clone(),
+            vec![
+                Pattern::VarP(Box::new(mk_bind_name(x.clone()))),
+                Pattern::WildP(Box::new(pat_no_range())),
+            ],
+        );
+        let e = pattern_to_expr(p);
+        let v = super::super::views::app_view(e);
+        match &v.head {
+            Expr::Con(a) => assert_eq!(a.get_unambiguous(), Some(&c)),
+            other => panic!("expected a Con, got {other:?}"),
+        }
+        assert_eq!(v.args.len(), 2);
+        assert_eq!(v.args[0].thing.thing, Expr::Var(Box::new(x)));
+        assert!(v.args[1].thing.thing.is_underscore());
+    }
+
+    #[test]
+    fn pattern_to_expr_turns_an_absurd_instance_pattern_into_an_instance_meta() {
+        // Agda issue #7176.
+        let mut s = supply();
+        let c = qname(&mut s, "c");
+        let mut arg = crate::common::default_named_arg(Pattern::AbsurdP(Box::new(pat_no_range())));
+        arg.set_hiding(Hiding::Instance(Default::default()));
+        let p = Pattern::ConP(Box::new(pat::ConP {
+            info: crate::info::ConPatInfo::default(),
+            name: AmbiguousQName::unambiguous(c),
+            args: Box::new([arg]),
+        }));
+        let e = pattern_to_expr(p);
+        let v = super::super::views::app_view(e);
+        match &v.args[0].thing.thing {
+            Expr::Underscore(i) => {
+                assert_eq!(i.kind, crate::info::MetaKind::InstanceMeta)
+            }
+            other => panic!("expected an underscore, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn no_dot_or_eq_pattern_rejects_dot_patterns() {
+        let mut s = supply();
+        let ok = con_p(qname(&mut s, "c"), vec![var_p(&mut s, "x")]);
+        let r: Result<Pattern<Void>, ()> = no_dot_or_eq_pattern(&mut || Err(()), ok);
+        assert!(r.is_ok());
+
+        let bad = con_p(
+            qname(&mut s, "c"),
+            vec![Pattern::DotP(Box::new(pat::DotP {
+                info: pat_no_range(),
+                expr: var(&mut s, "e"),
+            }))],
+        );
+        let r: Result<Pattern<Void>, ()> = no_dot_or_eq_pattern(&mut || Err(()), bad);
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn split_off_trailing_with_patterns() {
+        let mut s = supply();
+        let a = crate::common::default_named_arg(var_p(&mut s, "a"));
+        let w1 = crate::common::default_named_arg(with_p(var_p(&mut s, "p")));
+        let w2 = crate::common::default_named_arg(with_p(var_p(&mut s, "q")));
+        let (ps, ws) = super::split_off_trailing_with_patterns(vec![a, w1, w2]);
+        assert_eq!(ps.len(), 1);
+        assert_eq!(ws.len(), 2);
+    }
+
+    #[test]
+    fn lhs_pattern_view_groups_the_spine() {
+        let mut s = supply();
+        let a = crate::common::default_named_arg(var_p(&mut s, "a"));
+        let b = crate::common::default_named_arg(var_p(&mut s, "b"));
+        let d = crate::common::default_named_arg(proj_p(&mut s, "fst", ProjOrigin::ProjPrefix));
+        let w = crate::common::default_named_arg(with_p(var_p(&mut s, "p")));
+
+        let (v, rest) = lhs_pattern_view(vec![a, b, d, w]).expect("non-empty");
+        match v {
+            LHSPatternView::LHSAppP(ps) => assert_eq!(ps.len(), 2),
+            _ => panic!("expected application patterns first"),
+        }
+        let (v, rest) = lhs_pattern_view(rest).expect("non-empty");
+        assert!(matches!(v, LHSPatternView::LHSProjP(..)));
+        let (v, rest) = lhs_pattern_view(rest).expect("non-empty");
+        match v {
+            LHSPatternView::LHSWithP(ws) => assert_eq!(ws.len(), 1),
+            _ => panic!("expected with-patterns last"),
+        }
+        assert!(lhs_pattern_view(rest).is_none());
+    }
+
+    #[test]
+    fn lhs_to_spine_and_back_is_the_identity_on_a_plain_head() {
+        let mut s = supply();
+        let f = qname(&mut s, "f");
+        let core = LHSCore::LHSHead {
+            def_name: f.clone(),
+            pats: vec![
+                crate::common::default_named_arg(var_p(&mut s, "x")),
+                crate::common::default_named_arg(var_p(&mut s, "y")),
+            ],
+        };
+        let l = LHS {
+            info: crate::info::LHSInfo::default(),
+            core,
+        };
+        let spine = lhs_to_spine(l.clone());
+        assert_eq!(spine.def_name, f);
+        assert_eq!(spine.pats.len(), 2);
+        assert_eq!(spine_to_lhs(spine), l);
+    }
+
+    #[test]
+    fn lhs_to_spine_and_back_through_a_projection() {
+        let mut s = supply();
+        let f = qname(&mut s, "f");
+        let d = qname(&mut s, "fst");
+        let core: LHSCore = LHSCore::LHSProj {
+            destructor: AmbiguousQName::unambiguous(d),
+            focus: Box::new(crate::common::default_named_arg(LHSCore::LHSHead {
+                def_name: f.clone(),
+                pats: vec![crate::common::default_named_arg(var_p(&mut s, "x"))],
+            })),
+            pats: vec![crate::common::default_named_arg(var_p(&mut s, "y"))],
+        };
+        let l = LHS {
+            info: crate::info::LHSInfo::default(),
+            core,
+        };
+        let spine = lhs_to_spine(l.clone());
+        assert_eq!(spine.def_name, f);
+        // `x`, then the projection, then `y`.
+        assert_eq!(spine.pats.len(), 3);
+        assert!(matches!(spine.pats[1].thing.thing, Pattern::ProjP(_)));
+        assert_eq!(spine_to_lhs(spine), l);
+    }
+
+    #[test]
+    fn lhs_core_to_pattern_returns_a_def_pattern() {
+        let mut s = supply();
+        let f = qname(&mut s, "f");
+        let core = LHSCore::LHSHead {
+            def_name: f.clone(),
+            pats: vec![crate::common::default_named_arg(var_p(&mut s, "x"))],
+        };
+        match lhs_core_to_pattern(core) {
+            Pattern::DefP(d) => {
+                assert_eq!(d.name.get_unambiguous(), Some(&f));
+                assert_eq!(d.args.len(), 1);
+            }
+            other => panic!("expected a DefP, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn map_lhs_head_rewrites_only_the_head() {
+        let mut s = supply();
+        let f = qname(&mut s, "f");
+        let g = qname(&mut s, "g");
+        let core: LHSCore = LHSCore::LHSProj {
+            destructor: AmbiguousQName::unambiguous(qname(&mut s, "fst")),
+            focus: Box::new(crate::common::default_named_arg(LHSCore::LHSHead {
+                def_name: f,
+                pats: Vec::new(),
+            })),
+            pats: Vec::new(),
+        };
+        let g2 = g.clone();
+        let out = map_lhs_head(
+            &move |_, pats| LHSCore::LHSHead {
+                def_name: g2.clone(),
+                pats,
+            },
+            core,
+        );
+        match out {
+            LHSCore::LHSProj { focus, .. } => match focus.thing.thing {
+                LHSCore::LHSHead { def_name, .. } => assert_eq!(def_name, g),
+                _ => panic!("expected a head"),
+            },
+            _ => panic!("expected a projection"),
+        }
+    }
+
+    #[test]
+    fn is_with_p_strips_the_wrapper() {
+        let mut s = supply();
+        let p = var_p(&mut s, "x");
+        let w = with_p(p.clone());
+        assert!(w.has_with_p());
+        assert_eq!(w.is_with_p(), Some(p.clone()));
+        assert!(!p.has_with_p());
+        assert_eq!(p.is_with_p(), None);
+    }
+
+    #[test]
+    fn traverse_a_pattern_runs_pre_and_post() {
+        let mut s = supply();
+        let p = con_p(qname(&mut s, "c"), vec![var_p(&mut s, "x")]);
+        let mut pre = 0;
+        let mut post = 0;
+        let out: Result<Pattern, ()> = p.clone().traverse_a_pattern(
+            &mut |q| {
+                pre += 1;
+                Ok(q)
+            },
+            &mut |q| {
+                post += 1;
+                Ok(q)
+            },
+        );
+        assert!(out.is_ok());
+        assert_eq!((pre, post), (2, 2));
+    }
+}

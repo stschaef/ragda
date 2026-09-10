@@ -606,7 +606,9 @@ impl NiceDeclaration {
     /// The `Pretty` instance.
     pub fn pretty(&self) -> Doc {
         use NiceDeclaration::*;
-        let t = pretty::text::<crate::common::aspect::Aspects>;
+        fn t(s: &str) -> Doc {
+            pretty::text(s)
+        }
         match self {
             Axiom(_, b) => t("postulate")
                 .beside_sp(name_doc(&b.name))
@@ -620,13 +622,13 @@ impl NiceDeclaration {
                 pretty::vcat(b.decls.iter().map(NiceDeclaration::pretty)),
             )),
             NiceModule(_, b) => t("module")
-                .beside_sp(t(b.name.to_string()))
+                .beside_sp(t(&b.name.to_string()))
                 .beside_sp(t("where")),
             NiceModuleMacro(_, b) => t("module")
                 .beside_sp(name_doc(&b.name))
                 .beside_sp(t("= ...")),
-            NiceOpen(_, b) => t("open").beside_sp(t(b.name.to_string())),
-            NiceImport(b) => t("import").beside_sp(t(b.name.to_string())),
+            NiceOpen(_, b) => t("open").beside_sp(t(&b.name.to_string())),
+            NiceImport(b) => t("import").beside_sp(t(&b.name.to_string())),
             NicePragma(..) => t("{-# ... #-}"),
             NiceRecSig(_, b) => t("record").beside_sp(name_doc(&b.name)),
             NiceDataSig(_, b) => t("data").beside_sp(name_doc(&b.name)),

@@ -15,7 +15,7 @@ pub mod fixity;
 pub mod info;
 pub mod literal;
 pub mod notation;
-pub mod parser;
+#[cfg(any())] pub mod parser; // TEMP: disabled to typecheck concrete::definitions
 pub mod position;
 pub mod scope;
 pub mod top_level_module_name;

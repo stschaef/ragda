@@ -588,3 +588,284 @@ fn rec_dir_constructor(ds: &[RecordDirective]) -> Option<Name> {
         _ => None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::{default_arg_info, KwRange, Origin, Ranged};
+    use crate::concrete::name::{string_name_parts, NameInScope};
+    use crate::concrete::{Expr, Infix, Syntax, TacticAttribute, TypeSig};
+    use crate::fixity::{Associativity, FixityLevel};
+    use crate::notation::{syntax_of, NotationPart};
+
+    fn cname(s: &str) -> Name {
+        Name::Name {
+            range: Range::None,
+            in_scope: NameInScope::InScope,
+            parts: string_name_parts(s),
+        }
+    }
+
+    fn fixity(level: f64, assoc: Associativity) -> Fixity {
+        Fixity::new(Range::None, FixityLevel::related(level), assoc)
+    }
+
+    /// `infixl 40 x y ...`
+    fn infix_decl(f: Fixity, names: &[&str]) -> Declaration {
+        Declaration::Infix(Box::new(Infix {
+            fixity: f,
+            names: List1::from_vec(names.iter().map(|s| cname(s)).collect()).expect("non-empty"),
+        }))
+    }
+
+    /// `syntax x = ...`
+    fn syntax_decl(name: &str, notation_of: &str) -> Declaration {
+        Declaration::Syntax(Box::new(Syntax {
+            name: cname(name),
+            notation: syntax_of(&cname(notation_of)),
+        }))
+    }
+
+    /// `x : _`
+    fn type_sig(name: &str) -> Declaration {
+        Declaration::TypeSig(Box::new(TypeSig {
+            info: default_arg_info(),
+            tactic: TacticAttribute::default(),
+            name: cname(name),
+            ty: Expr::Underscore(Range::None, None),
+        }))
+    }
+
+    fn polarity(name: &str, occs: &[Occurrence]) -> Declaration {
+        Declaration::Pragma(Box::new(Pragma::PolarityPragma(
+            Range::None,
+            Box::new(PolarityPragma {
+                name: cname(name),
+                occurrences: occs
+                    .iter()
+                    .map(|o| Ranged::new(Range::None, *o))
+                    .collect(),
+            }),
+        )))
+    }
+
+    fn collect(ds: &[Declaration]) -> (Result<(Fixities, Polarities), FixityError>, Vec<FixityWarning>) {
+        let mut m = FixityCollector::default();
+        let r = fixities_and_polarities(&mut m, DoWarn::DoWarn, ds);
+        (r, m.warnings)
+    }
+
+    /* ---- merging ---- */
+
+    /// An `infix` and a `syntax` declaration for the same name merge: the
+    /// fixity applies to the notation.  Observed from `agda 2.9.0`.
+    #[test]
+    fn a_fixity_and_a_notation_for_one_name_merge() {
+        let ds = [
+            type_sig("F"),
+            infix_decl(fixity(5.0, Associativity::LeftAssoc), &["F"]),
+            syntax_decl("F", "_x_"),
+        ];
+        let (r, ws) = collect(&ds);
+        let (fixs, _) = r.expect("no conflict");
+        assert!(ws.is_empty(), "{ws:?}");
+        let f = &fixs[&cname("F")];
+        assert_eq!(f.fixity.level, FixityLevel::related(5.0));
+        assert_eq!(f.fixity.assoc, Associativity::LeftAssoc);
+        assert_eq!(f.notation.len(), syntax_of(&cname("_x_")).len());
+    }
+
+    /// Two fixity declarations for one name are an error.
+    /// Cf. Agda's `test/Fail/MultipleFixityDecl.agda`.
+    #[test]
+    fn two_fixity_declarations_for_one_name_conflict() {
+        let ds = [
+            type_sig("_+_"),
+            infix_decl(fixity(40.0, Associativity::LeftAssoc), &["_+_"]),
+            infix_decl(fixity(60.0, Associativity::RightAssoc), &["_+_"]),
+        ];
+        let (r, _) = collect(&ds);
+        match r {
+            Err(FixityError::MultipleFixityDecls(ds)) => {
+                assert_eq!(ds.len(), 1);
+                let (x, [a, b]) = &ds.head();
+                assert_eq!(x, &cname("_+_"));
+                assert_eq!(a.fixity.level, FixityLevel::related(40.0));
+                assert_eq!(b.fixity.level, FixityLevel::related(60.0));
+            }
+            other => panic!("expected a conflict, got {other:?}"),
+        }
+    }
+
+    /// Two `syntax` declarations for one name are an error too.
+    /// Cf. Agda's `test/Fail/MultipleNotations.agda`.
+    #[test]
+    fn two_notations_for_one_name_conflict() {
+        let ds = [type_sig("c"), syntax_decl("c", "[[_]]"), syntax_decl("c", "_+_")];
+        let (r, _) = collect(&ds);
+        assert!(matches!(r, Err(FixityError::MultipleFixityDecls(_))));
+    }
+
+    /// Agda issue #5224: a name repeated *within* one `infix` declaration is
+    /// caught by the same mechanism.  Cf. `test/Fail/Issue5524.agda`.
+    #[test]
+    fn a_name_repeated_in_one_fixity_declaration_conflicts() {
+        let ds = [
+            type_sig("_&_"),
+            infix_decl(fixity(1.0, Associativity::NonAssoc), &["_&_", "_&_"]),
+        ];
+        let (r, _) = collect(&ds);
+        assert!(matches!(r, Err(FixityError::MultipleFixityDecls(_))));
+    }
+
+    /* ---- unknown names ---- */
+
+    /// A fixity declaration for a name the block does not declare is reported,
+    /// and the entry is dropped.  Cf. `test/Fail/UnknownNameInFixityDecl.agda`.
+    #[test]
+    fn a_fixity_for_an_unknown_name_is_reported_and_dropped() {
+        let ds = [infix_decl(fixity(40.0, Associativity::LeftAssoc), &["_nosuch_"])];
+        let (r, ws) = collect(&ds);
+        let (fixs, _) = r.expect("not an error here");
+        assert!(fixs.is_empty());
+        assert_eq!(
+            ws,
+            vec![FixityWarning::UnknownNamesInFixityDecl(List1::singleton(
+                cname("_nosuch_")
+            ))]
+        );
+    }
+
+    /// A public mixfix name with no fixity declaration warns.
+    #[test]
+    fn a_mixfix_name_without_a_fixity_declaration_warns() {
+        let ds = [type_sig("_+_")];
+        let (r, ws) = collect(&ds);
+        r.expect("not an error");
+        assert_eq!(
+            ws,
+            vec![FixityWarning::UnknownFixityInMixfixDecl(List1::singleton(
+                cname("_+_")
+            ))]
+        );
+    }
+
+    /// ... but not when it is private, and not when it has one.
+    #[test]
+    fn a_private_or_declared_mixfix_name_does_not_warn() {
+        let ds = [
+            Declaration::Private(
+                KwRange::default(),
+                Origin::UserWritten,
+                Box::new([type_sig("_*_")]),
+            ),
+            type_sig("_+_"),
+            infix_decl(fixity(40.0, Associativity::LeftAssoc), &["_+_"]),
+        ];
+        let (r, ws) = collect(&ds);
+        r.expect("not an error");
+        assert!(ws.is_empty(), "{ws:?}");
+    }
+
+    /// A plain name never warns, mixfix or not.
+    #[test]
+    fn a_plain_name_does_not_warn() {
+        let (r, ws) = collect(&[type_sig("f")]);
+        r.expect("not an error");
+        assert!(ws.is_empty(), "{ws:?}");
+    }
+
+    /* ---- where declarations are looked for ---- */
+
+    /// The collector descends into `mutual`, `abstract`, `private`,
+    /// `instance`, `macro` and `opaque` blocks, but not into modules.
+    #[test]
+    fn nested_blocks_are_looked_into() {
+        let inner = [
+            type_sig("_+_"),
+            infix_decl(fixity(40.0, Associativity::LeftAssoc), &["_+_"]),
+        ];
+        for wrap in [
+            Declaration::Mutual(KwRange::default(), Box::new(inner.clone())),
+            Declaration::Abstract(KwRange::default(), Box::new(inner.clone())),
+            Declaration::InstanceB(KwRange::default(), Box::new(inner.clone())),
+            Declaration::Macro(KwRange::default(), Box::new(inner.clone())),
+            Declaration::Opaque(KwRange::default(), Box::new(inner.clone())),
+        ] {
+            let (r, ws) = collect(std::slice::from_ref(&wrap));
+            let (fixs, _) = r.expect("no conflict");
+            assert_eq!(fixs.len(), 1, "{wrap:?}");
+            assert!(ws.is_empty(), "{ws:?}");
+        }
+    }
+
+    /* ---- polarity pragmas ---- */
+
+    #[test]
+    fn an_empty_polarity_pragma_warns() {
+        let ds = [type_sig("f"), polarity("f", &[])];
+        let (r, ws) = collect(&ds);
+        let (_, pols) = r.expect("not an error");
+        assert!(pols.is_empty());
+        assert!(
+            ws.contains(&FixityWarning::EmptyPolarityPragma(Range::None)),
+            "{ws:?}"
+        );
+    }
+
+    #[test]
+    fn two_polarity_pragmas_for_one_name_conflict() {
+        let ds = [
+            Declaration::Postulate(KwRange::default(), Box::new([type_sig("f")])),
+            polarity("f", &[Occurrence::StrictPos]),
+            polarity("f", &[Occurrence::Mixed]),
+        ];
+        let (r, _) = collect(&ds);
+        assert!(matches!(r, Err(FixityError::MultiplePolarityPragmas(_))));
+    }
+
+    /// A polarity pragma for something that is not a postulate warns.
+    #[test]
+    fn a_polarity_pragma_for_a_non_postulate_warns() {
+        let ds = [type_sig("f"), polarity("f", &[Occurrence::StrictPos])];
+        let (r, ws) = collect(&ds);
+        r.expect("not an error");
+        assert!(
+            ws.contains(&FixityWarning::PolarityPragmasButNotPostulates(
+                List1::singleton(cname("f"))
+            )),
+            "{ws:?}"
+        );
+    }
+
+    #[test]
+    fn a_polarity_pragma_for_a_postulate_is_fine() {
+        let ds = [
+            Declaration::Postulate(KwRange::default(), Box::new([type_sig("f")])),
+            polarity("f", &[Occurrence::StrictPos]),
+        ];
+        let (r, ws) = collect(&ds);
+        let (_, pols) = r.expect("not an error");
+        assert_eq!(pols.len(), 1);
+        assert!(ws.is_empty(), "{ws:?}");
+    }
+
+    /* ---- suppressing the warnings ---- */
+
+    #[test]
+    fn no_warn_suppresses_every_warning_but_no_error() {
+        let ds = [infix_decl(fixity(40.0, Associativity::LeftAssoc), &["_nosuch_"])];
+        let mut m = FixityCollector::default();
+        let r = fixities_and_polarities(&mut m, DoWarn::NoWarn, &ds);
+        assert!(r.expect("not an error").0.is_empty());
+        assert!(m.warnings.is_empty());
+    }
+
+    /// Silences an unused-import warning.
+    #[test]
+    fn notation_parts_are_reachable() {
+        assert!(syntax_of(&cname("_+_"))
+            .iter()
+            .any(|p| matches!(p, NotationPart::IdPart(_))));
+    }
+}

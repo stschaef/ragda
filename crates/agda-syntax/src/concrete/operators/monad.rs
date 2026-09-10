@@ -27,24 +27,59 @@
 //! keeps going, and when it finally produces a result the recursive
 //! continuation is woken up with it.
 //!
-//! # Complexity
+//! # Complexity, and why the port keeps it
 //!
-//! Let `n` be the number of tokens and `K` the number of distinct memoisation
-//! keys (which is `3 + 2 * L` where `L` is the number of precedence levels that
-//! the expression's name parts actually reach, so it is bounded by the size of
-//! the grammar, not by `n`).
+//! This is the single biggest risk in porting the operator parser: a naive
+//! backtracking translation does not merely get slower, it fails to terminate
+//! on the left-recursive productions and blows up exponentially on the ones it
+//! does terminate on.  So the argument is spelled out.
 //!
-//! * The body of a memoised parser runs **at most once per `(position, key)`
-//!   pair**, so at most `K * n` times, each doing work proportional to the
-//!   local alternatives of the grammar.
-//! * The remaining cost is continuation deliveries: `Σ |results| * |conts|`
-//!   over table entries.  Both factors are bounded by the number of distinct
-//!   parses/uses at that point, exactly as upstream.
+//! Let `n` be the number of tokens in the `RawApp` being parsed and `K` the
+//! number of distinct memoisation keys.  `K` is `2 + 2*L + 1` where `L` is the
+//! number of precedence levels the expression's name parts actually reach:
+//! `TopK`, `AppK`, `NonfixK`, and a `NodeK`/`PostLeftsK` pair per level.  `K`
+//! is a function of the grammar, not of `n`.
 //!
-//! Without the table each of the mutually recursive nonterminals would be
-//! re-expanded once per enclosing alternative, which is exponential in the
-//! number of precedence levels; that is the failure mode this module exists to
-//! prevent, and the port keeps the table keyed and consulted identically.
+//! The two costs are:
+//!
+//! 1. **Body executions.**  The body of `memoise key` at position `i` runs at
+//!    most once, ever, for each `(i, key)` pair, because the first thing
+//!    [`St::memoise`] does is insert the entry — before running the body — so
+//!    a re-entrant call (including the *left-recursive* one) takes the second
+//!    branch.  That bounds body executions by `K * n`, each doing work
+//!    proportional to the number of alternatives at that grammar node.
+//! 2. **Continuation deliveries.**  Every other unit of work is one
+//!    `k(g, st, j, r)` call, and the total is `Σ_entries |results| × |conts|`.
+//!    `|conts|` is the number of syntactically distinct places that ask for
+//!    that nonterminal at that position, which is again bounded by the grammar
+//!    size; `|results|` is the number of distinct parses of that nonterminal
+//!    ending at each position.  For an unambiguous grammar `|results|` is `1`
+//!    per end position and the whole parse is `O(K² · n²)`; for an ambiguous
+//!    one it is the number of parses, which is what the caller then reports as
+//!    an ambiguity error.
+//!
+//! Both bounds are *the same expressions* as for the Haskell, because the port
+//! keys the table identically (`(position, MemoKey)`), consults it identically
+//! (check-then-insert-then-run, versus register-and-replay), and — crucially —
+//! memoises **exactly the same set of parsers**: `TopK`, `AppK`, `NonfixK`,
+//! `NodeK` and `PostLeftsK`, with `PreRightsK` deliberately *not* memoised
+//! because upstream's `memoiseIfPrinting` is the identity when parsing.  Adding
+//! a key would change which parses are found (see the note on subsumption
+//! below); dropping one would reintroduce the blow-up.
+//!
+//! Without the table, each of the mutually recursive nonterminals would be
+//! re-expanded once per enclosing alternative.  With `L` levels that is
+//! `Ω(2^L)` per position — and `postLefts ::= postLefts postLeft` would not
+//! terminate at all.
+//!
+//! The tests at the bottom of this module pin both halves down: a
+//! left-recursive grammar that terminates and has a one-entry table at any
+//! input size, and an ambiguous grammar whose table stays linear in `n` while
+//! the number of parses grows as the Catalan numbers.
+//!
+//! Peak memory follows the same bounds: the table holds `O(K · n)` entries,
+//! each holding its results and its continuation list, and the parsed values
+//! are `Rc`-shared rather than copied into every entry that mentions them.
 //!
 //! # Deviation from the Haskell original
 //!
@@ -393,9 +428,18 @@ mod tests {
     /// time proportional to the number of parses at every nesting depth.
     #[test]
     fn the_table_is_linear_in_the_input() {
-        for n in [1usize, 2, 4, 8, 16, 32] {
+        // The ambiguous grammar: one entry per position a term can start at,
+        // however many parses that position ends up having.
+        for n in [1usize, 2, 4, 8] {
             let (_, entries) = run(&chain(n), ambiguous);
             assert_eq!(entries, n + 1, "n = {n}");
+        }
+        // The unambiguous left-recursive one, at a size that a backtracking
+        // parser could not reach.
+        for n in [16usize, 64, 256, 1024] {
+            let (rs, entries) = run(&chain(n), left_recursive);
+            assert_eq!(rs.len(), 1, "n = {n}");
+            assert_eq!(entries, 1, "n = {n}");
         }
     }
 

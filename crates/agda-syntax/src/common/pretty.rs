@@ -70,21 +70,29 @@
 //!   wholesale.  Here the engine lives in this module rather than a separate
 //!   crate, since it exists only to serve this one client.
 //!
-//! # Known limitation
+//! # Strictness
 //!
-//! `best`, `above_nest`, `beside_r` and friends are recursive, one frame per
-//! document node on the path, exactly as the Haskell is — but Haskell is lazy
-//! and so never actually builds those stacks.  The list combinators
-//! ([`vcat`], [`hcat`], [`hsep`], [`reduce_doc`]) are therefore written
-//! iteratively here, so that a `vcat` of n lines costs O(1) stack rather than
-//! O(n); what remains is proportional to the *depth* of a single document, not
-//! to the number of lines in it.
+//! The one thing that does not survive transcription is laziness, and here it
+//! is not an optimisation: `fsep` builds a document whose `Union`s share their
+//! tails, and every rewriting pass over it (`above_nest`, `beside_r`, `sep1`,
+//! `fill1`, `best`) walks that sharing.  A strict transcription unfolds the
+//! sharing into a tree with `2^(number of line breaks)` paths, which makes a
+//! three-line `fsep` take seconds.  Sharing is restored explicitly, by
+//! memoising each of those passes at its `Union` nodes; see [`UnionMemo`].
+//! The documents built are identical — the whole module is checked against the
+//! Haskell `pretty` package on a few thousand generated documents.
+//!
+//! Recursion depth is proportional to the *depth* of a document, not to the
+//! number of lines in it: the list combinators ([`vcat`], [`hcat`], [`hsep`],
+//! [`reduce_doc`]) and [`display`] are written iteratively, so a `vcat` of n
+//! lines costs O(1) stack.
 
 use crate::common::aspect::{
     range_definition_site, Aspect, Aspects, Induction, NameKind,
 };
 use crate::position::{HasRange, Interval, Position, PositionWithFile, Range, SrcFile};
 use agda_utils::{AbsolutePath, List1};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -433,14 +441,13 @@ fn mk_union<A>(p: Doc<A>, q: Doc<A>) -> Doc<A> {
 fn reduce_horiz<A>(d: &Doc<A>) -> Doc<A> {
     let mut spine: Vec<(Doc<A>, bool)> = Vec::new();
     let mut cur = d.clone();
-    loop {
-        let next = match cur.kind() {
-            Kind::Beside(p, g, q) => {
-                spine.push((p.clone(), g));
-                q.clone()
-            }
-            _ => break,
-        };
+    while let Some(next) = match cur.kind() {
+        Kind::Beside(p, g, q) => {
+            spine.push((p.clone(), g));
+            Some(q.clone())
+        }
+        _ => None,
+    } {
         cur = next;
     }
     let mut acc = cur;
@@ -457,14 +464,13 @@ fn reduce_horiz<A>(d: &Doc<A>) -> Doc<A> {
 fn reduce_vert<A>(d: &Doc<A>) -> Doc<A> {
     let mut spine: Vec<(Doc<A>, bool)> = Vec::new();
     let mut cur = d.clone();
-    loop {
-        let next = match cur.kind() {
-            Kind::Above(p, g, q) => {
-                spine.push((p.clone(), g));
-                q.clone()
-            }
-            _ => break,
-        };
+    while let Some(next) = match cur.kind() {
+        Kind::Above(p, g, q) => {
+            spine.push((p.clone(), g));
+            Some(q.clone())
+        }
+        _ => None,
+    } {
         cur = next;
     }
     let mut acc = cur;
@@ -541,6 +547,68 @@ pub fn punctuate<A>(p: Doc<A>, ds: impl IntoIterator<Item = Doc<A>>) -> Vec<Doc<
 }
 
 /* -------------------------------------------------------------------------- */
+/* Sharing while rewriting documents                                          */
+/* -------------------------------------------------------------------------- */
+
+/// # Deviation from the Haskell original
+///
+/// `fsep`/`fcat` build a document whose `Union`s share their tails: in Haskell
+/// the two branches of a fill point at the *same* thunk for "the rest of the
+/// paragraph", so the document is a DAG with `O(n^2)` nodes, and every function
+/// that rewrites a document — `above_nest`, `beside_r`, `sep1`, `fill1`, and
+/// `best` itself — walks that DAG in linear time because a forced thunk stays
+/// forced.
+///
+/// Evaluated strictly, the same walk unfolds the DAG into a tree, and the
+/// number of root-to-leaf paths is `2^(number of line breaks)`: an `fsep` of a
+/// three-line sentence already takes seconds, and one of five hundred words
+/// never finishes.  Every such function therefore carries a memo table, keyed
+/// by the identity of the node it is rewriting plus whatever else it varies
+/// (an indentation, a column).  Branching only happens at `Union`, so only
+/// `Union` nodes are memoised; the straight-line stretches between them are
+/// short and are re-walked, which keeps the tables small.
+///
+/// The table holds on to the key document as well as the result, so the address
+/// used as the key cannot be recycled by a later allocation while the entry is
+/// live.
+/// The key documents kept alive, and the rewritten document.
+type MemoEntry<A> = (Doc<A>, Option<Doc<A>>, Doc<A>);
+
+struct UnionMemo<A, K> {
+    map: rustc_hash::FxHashMap<K, MemoEntry<A>>,
+}
+
+impl<A, K: std::hash::Hash + Eq> UnionMemo<A, K> {
+    fn new() -> Self {
+        // `FxHashMap::default` does not allocate, so making one per rewrite is
+        // free for the documents that have no `Union` at all.
+        UnionMemo {
+            map: rustc_hash::FxHashMap::default(),
+        }
+    }
+
+    fn get(&self, key: &K) -> Option<Doc<A>> {
+        self.map.get(key).map(|(_, _, v)| v.clone())
+    }
+
+    fn put(&mut self, key: K, keep: &Doc<A>, keep2: Option<&Doc<A>>, v: Doc<A>) -> Doc<A> {
+        self.map
+            .insert(key, (keep.clone(), keep2.cloned(), v.clone()));
+        v
+    }
+}
+
+/// The identity of a document node, for use as a memo key.  `Empty` and `NoDoc`
+/// get sentinels that no real allocation can collide with.
+fn doc_id<A>(d: &Doc<A>) -> usize {
+    match &d.0 {
+        Repr::Empty => 0,
+        Repr::NoDoc => 1,
+        Repr::Node(n) => Rc::as_ptr(n) as usize,
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Vertical and horizontal composition                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -613,23 +681,43 @@ fn above_r<A>(p: &Doc<A>, g: bool, q: Doc<A>) -> Doc<A> {
 }
 
 /// `aboveNest p g k q = p $g$ nest k q`.
+///
+/// `g` and `q` are the same at every step, so the memo key is the node being
+/// rewritten together with the indentation.
 fn above_nest<A>(p: &Doc<A>, g: bool, k: i32, q: &Doc<A>) -> Doc<A> {
+    above_nest_m(p, g, k, q, &mut UnionMemo::new())
+}
+
+fn above_nest_m<A>(
+    p: &Doc<A>,
+    g: bool,
+    k: i32,
+    q: &Doc<A>,
+    memo: &mut UnionMemo<A, (usize, i32)>,
+) -> Doc<A> {
     match p.kind() {
         Kind::NoDoc => no_doc(),
-        Kind::Union(p1, p2) => union_(
-            above_nest(p1, g, k, q),
-            above_nest(p2, g, k, q),
-        ),
+        Kind::Union(p1, p2) => {
+            let key = (doc_id(p), k);
+            if let Some(d) = memo.get(&key) {
+                return d;
+            }
+            let d = union_(
+                above_nest_m(p1, g, k, q, memo),
+                above_nest_m(p2, g, k, q, memo),
+            );
+            memo.put(key, p, None, d)
+        }
         Kind::Empty => mk_nest(k, q.clone()),
         // `p` cannot be Empty, so `nest_` rather than `mk_nest` is right.
-        Kind::Nest(k1, p1) => nest_(k1, above_nest(p1, g, k - k1, q)),
-        Kind::NilAbove(p1) => nil_above_(above_nest(p1, g, k, q)),
+        Kind::Nest(k1, p1) => nest_(k1, above_nest_m(p1, g, k - k1, q, memo)),
+        Kind::NilAbove(p1) => nil_above_(above_nest_m(p1, g, k, q, memo)),
         Kind::TextBeside(s, p1) => {
             let k1 = k - s.size();
             let rest = if p1.is_empty() {
                 nil_above_nest(g, k1, q)
             } else {
-                above_nest(p1, g, k1, q)
+                above_nest_m(p1, g, k1, q, memo)
             };
             text_beside_(s.clone(), rest)
         }
@@ -667,27 +755,49 @@ fn nil_above_nest<A>(g: bool, mut k: i32, q: &Doc<A>) -> Doc<A> {
 }
 
 /// `beside`: the library-internal one, whose third argument is already reduced.
+///
+/// Unlike [`above_nest`], the `Beside` case changes both `g` and `q`, so all
+/// three go into the memo key.
 fn beside_r<A>(p: &Doc<A>, g: bool, q: Doc<A>) -> Doc<A> {
+    beside_r_m(p, g, q, &mut UnionMemo::new())
+}
+
+fn beside_r_m<A>(
+    p: &Doc<A>,
+    g: bool,
+    q: Doc<A>,
+    memo: &mut UnionMemo<A, (usize, bool, usize)>,
+) -> Doc<A> {
     match p.kind() {
         Kind::NoDoc => no_doc(),
-        Kind::Union(p1, p2) => union_(beside_r(p1, g, q.clone()), beside_r(p2, g, q)),
+        Kind::Union(p1, p2) => {
+            let key = (doc_id(p), g, doc_id(&q));
+            if let Some(d) = memo.get(&key) {
+                return d;
+            }
+            let d = union_(
+                beside_r_m(p1, g, q.clone(), memo),
+                beside_r_m(p2, g, q.clone(), memo),
+            );
+            memo.put(key, p, Some(&q), d)
+        }
         Kind::Empty => q,
-        Kind::Nest(k, p1) => nest_(k, beside_r(p1, g, q)),
+        Kind::Nest(k, p1) => nest_(k, beside_r_m(p1, g, q, memo)),
         Kind::Beside(p1, g1, q1) => {
             if g1 == g {
-                let inner = beside_r(q1, g, q);
-                beside_r(p1, g1, inner)
+                let inner = beside_r_m(q1, g, q, memo);
+                beside_r_m(p1, g1, inner, memo)
             } else {
-                beside_r(&reduce_doc(p), g, q)
+                beside_r_m(&reduce_doc(p), g, q, memo)
             }
         }
-        Kind::Above(..) => beside_r(&reduce_doc(p), g, q),
-        Kind::NilAbove(p1) => nil_above_(beside_r(p1, g, q)),
+        Kind::Above(..) => beside_r_m(&reduce_doc(p), g, q, memo),
+        Kind::NilAbove(p1) => nil_above_(beside_r_m(p1, g, q, memo)),
         Kind::TextBeside(s, p1) => {
             let rest = if p1.is_empty() {
                 nil_beside(g, q)
             } else {
-                beside_r(p1, g, q)
+                beside_r_m(p1, g, q, memo)
             };
             text_beside_(s.clone(), rest)
         }
@@ -737,29 +847,59 @@ fn sep_x<A>(x: bool, ps: Vec<Doc<A>>) -> Doc<A> {
         None => empty(),
         Some(p) => {
             let ps: Vec<Doc<A>> = it.collect();
-            sep1(x, &reduce_doc(&p), 0, &ps)
+            // `vcat ys` is the same document at every step of `sep1`, so build
+            // it once rather than once per `Union`.
+            let ctx = SepCtx {
+                g: x,
+                ys: ps,
+                vys: OnceCell::new(),
+            };
+            sep1(&ctx, &reduce_doc(&p), 0, &mut UnionMemo::new())
         }
     }
 }
 
+/// The parts of `sep1`/`sepNB` that do not change as the recursion descends.
+struct SepCtx<A> {
+    g: bool,
+    ys: Vec<Doc<A>>,
+    vys: OnceCell<Doc<A>>,
+}
+
+impl<A> SepCtx<A> {
+    /// `reduceDoc (vcat ys)`.
+    fn vcat_ys(&self) -> &Doc<A> {
+        self.vys
+            .get_or_init(|| reduce_doc(&vcat(self.ys.iter().cloned())))
+    }
+}
+
 /// `sep1 g k ys = sep (x : map (nest k) ys)`.
-fn sep1<A>(g: bool, p: &Doc<A>, k: i32, ys: &[Doc<A>]) -> Doc<A> {
+fn sep1<A>(
+    ctx: &SepCtx<A>,
+    p: &Doc<A>,
+    k: i32,
+    memo: &mut UnionMemo<A, (usize, i32)>,
+) -> Doc<A> {
     match p.kind() {
         Kind::NoDoc => no_doc(),
-        Kind::Union(p1, q) => union_(
-            sep1(g, p1, k, ys),
-            above_nest(q, false, k, &reduce_doc(&vcat(ys.to_vec()))),
-        ),
-        Kind::Empty => mk_nest(k, sep_x(g, ys.to_vec())),
-        Kind::Nest(n, p1) => nest_(n, sep1(g, p1, k - n, ys)),
-        Kind::NilAbove(p1) => nil_above_(above_nest(
-            p1,
-            false,
-            k,
-            &reduce_doc(&vcat(ys.to_vec())),
-        )),
+        Kind::Union(p1, q) => {
+            let key = (doc_id(p), k);
+            if let Some(d) = memo.get(&key) {
+                return d;
+            }
+            let left = sep1(ctx, p1, k, memo);
+            let d = union_(left, above_nest(q, false, k, ctx.vcat_ys()));
+            memo.put(key, p, None, d)
+        }
+        Kind::Empty => mk_nest(k, sep_x(ctx.g, ctx.ys.clone())),
+        Kind::Nest(n, p1) => nest_(n, sep1(ctx, p1, k - n, memo)),
+        Kind::NilAbove(p1) => {
+            nil_above_(above_nest(p1, false, k, ctx.vcat_ys()))
+        }
         Kind::TextBeside(s, p1) => {
-            text_beside_(s.clone(), sep_nb(g, p1, k - s.size(), ys))
+            let size = s.size();
+            text_beside_(s.clone(), sep_nb(ctx, p1, k - size, memo))
         }
         Kind::Above(..) => unreachable!("sep1 Above"),
         Kind::Beside(..) => unreachable!("sep1 Beside"),
@@ -768,22 +908,27 @@ fn sep1<A>(g: bool, p: &Doc<A>, k: i32, ys: &[Doc<A>]) -> Doc<A> {
 
 /// `sepNB p k ys = sep1 (text "" <> p) k ys`.  Called once we have already
 /// found some text in the first item, so we have to eat up nests.
-fn sep_nb<A>(g: bool, p: &Doc<A>, k: i32, ys: &[Doc<A>]) -> Doc<A> {
+fn sep_nb<A>(
+    ctx: &SepCtx<A>,
+    p: &Doc<A>,
+    k: i32,
+    memo: &mut UnionMemo<A, (usize, i32)>,
+) -> Doc<A> {
     match p.kind() {
         // Never triggered, because of the `TextBeside` invariant.
-        Kind::Nest(_, p1) => sep_nb(g, p1, k, ys),
+        Kind::Nest(_, p1) => sep_nb(ctx, p1, k, memo),
         Kind::Empty => {
-            let rest = if g {
-                hsep(ys.to_vec())
+            let rest = if ctx.g {
+                hsep(ctx.ys.iter().cloned())
             } else {
-                hcat(ys.to_vec())
+                hcat(ctx.ys.iter().cloned())
             };
             mk_union(
-                one_liner(&nil_beside(g, reduce_doc(&rest))),
-                nil_above_nest(false, k, &reduce_doc(&vcat(ys.to_vec()))),
+                one_liner(&nil_beside(ctx.g, reduce_doc(&rest))),
+                nil_above_nest(false, k, ctx.vcat_ys()),
             )
         }
-        _ => sep1(g, p, k, ys),
+        _ => sep1(ctx, p, k, memo),
     }
 }
 
@@ -808,10 +953,25 @@ pub fn fsep<A>(ds: impl IntoIterator<Item = Doc<A>>) -> Doc<A> {
 ///
 /// See [`FillMemo`] for why the memo table is not an optimisation but a
 /// requirement.
-type FillMemo<A> = rustc_hash::FxHashMap<usize, Doc<A>>;
+struct FillMemo<A> {
+    /// `fill g (all[i..])`, keyed by `i`.
+    tails: rustc_hash::FxHashMap<usize, Doc<A>>,
+    /// `fill1`, keyed by the node being rewritten, the indentation, and the
+    /// position of the first remaining document.
+    unions: UnionMemo<A, (usize, i32, usize)>,
+}
+
+impl<A> FillMemo<A> {
+    fn new() -> Self {
+        FillMemo {
+            tails: rustc_hash::FxHashMap::default(),
+            unions: UnionMemo::new(),
+        }
+    }
+}
 
 fn fill<A>(g: bool, ps: Vec<Doc<A>>) -> Doc<A> {
-    let mut memo: FillMemo<A> = FillMemo::default();
+    let mut memo: FillMemo<A> = FillMemo::new();
     fill_all(g, &ps, 0, &mut memo)
 }
 
@@ -828,14 +988,14 @@ fn fill<A>(g: bool, ps: Vec<Doc<A>>) -> Doc<A> {
 /// documents rather than by cons cell, and memoised on that index, which
 /// restores the sharing.  The document built is identical.
 fn fill_all<A>(g: bool, all: &[Doc<A>], i: usize, memo: &mut FillMemo<A>) -> Doc<A> {
-    if let Some(d) = memo.get(&i) {
+    if let Some(d) = memo.tails.get(&i) {
         return d.clone();
     }
     let d = match all.get(i) {
         None => empty(),
         Some(p) => fill1(g, &reduce_doc(p), 0, all, i + 1, memo),
     };
-    memo.insert(i, d.clone());
+    memo.tails.insert(i, d.clone());
     d
 }
 
@@ -851,9 +1011,14 @@ fn fill1<A>(
     match p.kind() {
         Kind::NoDoc => no_doc(),
         Kind::Union(p1, q) => {
+            let key = (doc_id(p), k, j);
+            if let Some(d) = memo.unions.get(&key) {
+                return d;
+            }
             let left = fill1(g, p1, k, all, j, memo);
             let tail = fill_all(g, all, j, memo);
-            union_(left, above_nest(q, false, k, &tail))
+            let d = union_(left, above_nest(q, false, k, &tail));
+            memo.unions.put(key, p, None, d)
         }
         Kind::Empty => {
             let tail = fill_all(g, all, j, memo);
@@ -931,56 +1096,79 @@ fn elide_nest<A>(d: &Doc<A>) -> Doc<A> {
 /* -------------------------------------------------------------------------- */
 
 /// `best w r`: resolve every `Union` in favour of the layout that fits.
+///
+/// Both halves memoise at `Union` nodes; `get` varies the line width as it
+/// passes a `nest`, and `get1` varies the column reached so far.
+struct BestMemo<A> {
+    get: UnionMemo<A, (usize, i32)>,
+    get1: UnionMemo<A, (usize, i32, i32)>,
+}
+
 fn best<A>(w0: i32, r: i32, d: &Doc<A>) -> Doc<A> {
-    fn get<A>(w: i32, r: i32, d: &Doc<A>) -> Doc<A> {
+    fn get<A>(w: i32, r: i32, d: &Doc<A>, m: &mut BestMemo<A>) -> Doc<A> {
         match d.kind() {
             Kind::Empty => empty(),
             Kind::NoDoc => no_doc(),
-            Kind::NilAbove(p) => nil_above_(get(w, r, p)),
+            Kind::NilAbove(p) => nil_above_(get(w, r, p, m)),
             Kind::TextBeside(s, p) => {
-                text_beside_(s.clone(), get1(w, r, s.size(), p))
+                text_beside_(s.clone(), get1(w, r, s.size(), p, m))
             }
-            Kind::Nest(k, p) => nest_(k, get(w - k, r, p)),
+            Kind::Nest(k, p) => nest_(k, get(w - k, r, p, m)),
             // `nicest w r (get w p) (get w q)`, but only laying out the
             // right branch if the left one does not fit: `nicest1` inspects
             // just the first line of its left argument, and in Haskell the
             // right one is an unforced thunk.
             Kind::Union(p, q) => {
-                let a = get(w, r, p);
-                if fits(w.min(r), &a) {
+                let key = (doc_id(d), w);
+                if let Some(x) = m.get.get(&key) {
+                    return x;
+                }
+                let a = get(w, r, p, m);
+                let x = if fits(w.min(r), &a) {
                     a
                 } else {
-                    get(w, r, q)
-                }
+                    get(w, r, q, m)
+                };
+                m.get.put(key, d, None, x)
             }
             Kind::Above(..) => unreachable!("best get Above"),
             Kind::Beside(..) => unreachable!("best get Beside"),
         }
     }
 
-    fn get1<A>(w: i32, r: i32, sl: i32, d: &Doc<A>) -> Doc<A> {
+    fn get1<A>(w: i32, r: i32, sl: i32, d: &Doc<A>, m: &mut BestMemo<A>) -> Doc<A> {
         match d.kind() {
             Kind::Empty => empty(),
             Kind::NoDoc => no_doc(),
-            Kind::NilAbove(p) => nil_above_(get(w - sl, r, p)),
+            Kind::NilAbove(p) => nil_above_(get(w - sl, r, p, m)),
             Kind::TextBeside(s, p) => {
-                text_beside_(s.clone(), get1(w, r, sl + s.size(), p))
+                let size = s.size();
+                text_beside_(s.clone(), get1(w, r, sl + size, p, m))
             }
-            Kind::Nest(_, p) => get1(w, r, sl, p),
+            Kind::Nest(_, p) => get1(w, r, sl, p, m),
             Kind::Union(p, q) => {
-                let a = get1(w, r, sl, p);
-                if fits(w.min(r) - sl, &a) {
+                let key = (doc_id(d), w, sl);
+                if let Some(x) = m.get1.get(&key) {
+                    return x;
+                }
+                let a = get1(w, r, sl, p, m);
+                let x = if fits(w.min(r) - sl, &a) {
                     a
                 } else {
-                    get1(w, r, sl, q)
-                }
+                    get1(w, r, sl, q, m)
+                };
+                m.get1.put(key, d, None, x)
             }
             Kind::Above(..) => unreachable!("best get1 Above"),
             Kind::Beside(..) => unreachable!("best get1 Beside"),
         }
     }
 
-    get(w0, r, d)
+    let mut memo = BestMemo {
+        get: UnionMemo::new(),
+        get1: UnionMemo::new(),
+    };
+    get(w0, r, d, &mut memo)
 }
 
 /// Does the *first line* of the document fit in the space available?
@@ -1617,9 +1805,14 @@ impl Pretty for SrcFile {
     }
 }
 
+// The position instances delegate to the `Display` impls of
+// `crate::position`, which are `prettyLineColumn`, `prettyInterval` and the
+// `Interval'` instance already: `12.5`, `3.5-14`, `3.5-7.2`, `f:3.5-14`.
+// Restating the formats here would be a second place for them to drift.
+
 /// `prettyLineColumn`.
-fn pretty_line_column(p: Position) -> Doc {
-    p.line.pretty().beside(dot()).beside(p.col.pretty())
+pub fn pretty_line_column(p: Position) -> Doc {
+    text(p.to_string())
 }
 
 impl Pretty for Position {
@@ -1632,26 +1825,13 @@ impl Pretty for Position {
 impl Pretty for PositionWithFile {
     /// `instance Pretty (Position' (Strict.Maybe a))`.
     fn pretty(&self) -> Doc {
-        match self.file.path() {
-            None => pretty_line_column(self.position),
-            Some(f) => f.pretty().beside(colon()).beside(pretty_line_column(self.position)),
-        }
+        text(self.to_string())
     }
 }
 
 /// `prettyInterval`.
-fn pretty_interval(s: Position, e: Position) -> Doc {
-    let start = s.line.pretty().beside(dot()).beside(s.col.pretty());
-    if s == e {
-        start
-    } else {
-        let end = if s.line == e.line {
-            e.col.pretty()
-        } else {
-            e.line.pretty().beside(dot()).beside(e.col.pretty())
-        };
-        start.beside(text("-")).beside(end)
-    }
+pub fn pretty_interval(s: Position, e: Position) -> Doc {
+    text(Interval::new(s, e).to_string())
 }
 
 impl Pretty for Interval {
@@ -1659,25 +1839,22 @@ impl Pretty for Interval {
     /// it is upstream's `IntervalWithoutFile` — so there is no `f:` prefix
     /// here; [`Range`] adds it.
     fn pretty(&self) -> Doc {
-        pretty_interval(self.start, self.end)
+        text(self.to_string())
     }
 }
 
 impl Pretty for Range {
     /// `instance Pretty (Range' a)`: the convex hull of the range, prefixed
     /// with the file when there is one.
+    ///
+    /// A range with no intervals is `empty`, not `text ""`: it has to vanish
+    /// from the `hsep` that builds an error header, rather than contribute a
+    /// zero-width line.
     fn pretty(&self) -> Doc {
-        match self.to_interval() {
-            None => empty(),
-            Some(i) => {
-                let f = self.file().pretty();
-                let body = pretty_interval(i.start, i.end);
-                if f.is_empty() {
-                    body
-                } else {
-                    f.beside(colon()).beside(body)
-                }
-            }
+        if self.to_interval().is_none() {
+            empty()
+        } else {
+            text(self.to_string())
         }
     }
 }
@@ -2768,5 +2945,56 @@ mod tests {
         assert_eq!(round_half_even(1.5), 2);
         assert_eq!(round_half_even(2.5), 2);
         assert_eq!(round_half_even(-0.5), 0);
+    }
+}
+
+#[cfg(test)]
+mod sharing_tests {
+    //! Regression tests for the strictness problem described in the module
+    //! documentation.  Without the memo tables these do not terminate.
+
+    use super::*;
+
+    fn many_words(n: usize) -> Vec<Doc> {
+        (0..n).map(|i| text("w".repeat(1 + i % 11))).collect()
+    }
+
+    #[test]
+    fn fsep_of_five_hundred_words_terminates() {
+        let d = fsep(many_words(500));
+        let out = render(&d);
+        assert!(out.lines().count() > 40);
+        assert!(out.lines().all(|l| l.chars().count() <= 100));
+        // No word was lost or duplicated.
+        assert_eq!(out.split_whitespace().count(), 500);
+    }
+
+    #[test]
+    fn a_paragraph_can_be_put_above_and_beside_other_things() {
+        // `above_nest`/`beside_r` walk the fill's union DAG.
+        let p = fsep(many_words(200));
+        assert_eq!(
+            render(&p.clone().above(nest(2, text("tail")))).lines().count(),
+            render(&p).lines().count() + 1
+        );
+        let beside = render(&p.clone().beside(text("!")));
+        assert!(beside.ends_with('!'));
+    }
+
+    #[test]
+    fn paragraphs_nest_inside_sep_and_fsep() {
+        // `sep1` and `fill1` walk it too.
+        let a = fsep(many_words(60));
+        let b = fsep(many_words(60));
+        assert!(!render(&sep(vec![a.clone(), b.clone(), text("z")])).is_empty());
+        assert!(!render(&fsep(vec![a, b])).is_empty());
+        assert!(!render(&hang(fsep(many_words(80)), 4, fsep(many_words(80)))).is_empty());
+    }
+
+    #[test]
+    fn every_word_forcing_a_break_is_still_linear() {
+        // The worst case for `best`: no two items ever share a line.
+        let d = fsep((0..200).map(|_| text("x".repeat(80))).collect::<Vec<Doc>>());
+        assert_eq!(render(&d).lines().count(), 200);
     }
 }

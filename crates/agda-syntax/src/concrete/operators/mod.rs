@@ -2688,6 +2688,141 @@ mod tests {
         assert_eq!(show(&full_paren(e)), "(_+_ [(_+_ a a)] a)");
     }
 
+    /* ---- patterns and left-hand sides ---- */
+
+    fn identp(s: &str) -> Pattern {
+        Pattern::IdentP(true, Box::new(qn(s)))
+    }
+
+    fn raw_p(input: &str) -> Pattern {
+        let ps: Vec<Pattern> = input.split_whitespace().map(identp).collect();
+        let mut it = ps.into_iter();
+        let a = it.next().expect("at least two");
+        let b = it.next().expect("at least two");
+        Pattern::RawAppP(Range::None, Box::new(List2::new(a, b, it.collect())))
+    }
+
+    fn show_p(p: &Pattern) -> String {
+        match p {
+            Pattern::IdentP(_, q) => q.to_string(),
+            Pattern::AppP(b) => format!("({} {})", show_p(&b.fun), show_p(named_arg(&b.arg))),
+            Pattern::OpAppP(_, b) => {
+                let mut s = format!("({}", b.name);
+                for a in b.args.iter() {
+                    s.push(' ');
+                    s.push_str(&show_p(named_arg(a)));
+                }
+                s.push(')');
+                s
+            }
+            Pattern::ParenP(_, q) => format!("[{}]", show_p(q)),
+            _ => "?".to_string(),
+        }
+    }
+
+    fn show_core(c: &LHSCore) -> String {
+        match c {
+            LHSCore::LHSHead(b) => {
+                let mut s = b.def_name.to_string();
+                for a in &b.pats {
+                    s.push(' ');
+                    s.push_str(&show_p(named_arg(a)));
+                }
+                s
+            }
+            LHSCore::LHSProj(b) => {
+                let mut s = format!("{} ({})", b.destructor, show_core(named_arg(&b.focus)));
+                for a in &b.pats {
+                    s.push(' ');
+                    s.push_str(&show_p(named_arg(a)));
+                }
+                s
+            }
+            _ => "?".to_string(),
+        }
+    }
+
+    /// A scope with `_::_` and `[]` as constructors.
+    fn cons_scope() -> TestScope {
+        let mut s = TestScope::new(vec![
+            op("_::_", fixity(5.0, Associativity::RightAssoc)),
+            plain("[]"),
+            plain("x"),
+            plain("xs"),
+            plain("f"),
+        ]);
+        s.constructors.insert(qn("_::_"));
+        s.constructors.insert(qn("[]"));
+        s
+    }
+
+    #[test]
+    fn a_constructor_operator_is_parsed_in_a_pattern() {
+        let s = cons_scope();
+        let p = parse_pattern(&s, raw_p("x :: xs")).expect("one parse");
+        // `parsePat` applies `fullParen'` to every `RawAppP` it resolves, so
+        // the result comes back fully parenthesised.
+        assert_eq!(show_p(&p), "[(_::_ x xs)]");
+    }
+
+    /// A right-associative constructor chains.
+    #[test]
+    fn a_constructor_operator_associates() {
+        let s = cons_scope();
+        let p = parse_pattern(&s, raw_p("x :: xs :: []")).expect("one parse");
+        assert_eq!(show_p(&p), "[(_::_ x [(_::_ xs [])])]");
+    }
+
+    /// A pattern whose head is not a constructor is rejected.
+    #[test]
+    fn a_non_constructor_head_is_not_a_pattern() {
+        let s = cons_scope();
+        let err = parse_pattern(&s, raw_p("f x")).unwrap_err();
+        match err.error {
+            OperatorError::NoParseForLHS(LHSOrPatSyn::IsLHS, errs, _) => {
+                assert!(!errs.is_empty(), "expected a problematic subexpression")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_left_hand_side_is_recognised() {
+        let s = cons_scope();
+        let core = parse_lhs(&s, DisplayLHS::NoDisplayLHS, &qn("f"), raw_p("f x")).expect("a lhs");
+        assert_eq!(show_core(&core), "f x");
+    }
+
+    #[test]
+    fn an_operator_left_hand_side_is_recognised() {
+        let mut s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("x"),
+            plain("y"),
+        ]);
+        s.constructors.clear();
+        let core =
+            parse_lhs(&s, DisplayLHS::NoDisplayLHS, &qn("_+_"), raw_p("x + y")).expect("a lhs");
+        assert_eq!(show_core(&core), "_+_ x y");
+    }
+
+    /// Sections are not parsed in patterns, so `_+ y` has no parse.
+    #[test]
+    fn patterns_have_no_sections() {
+        let mut s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("y"),
+        ]);
+        s.constructors.clear();
+        assert!(parse_lhs(
+            &s,
+            DisplayLHS::NoDisplayLHS,
+            &qn("_+_"),
+            raw_p("_+ y")
+        )
+        .is_err());
+    }
+
     #[test]
     fn arguments_are_parsed_on_their_own() {
         let s = TestScope::new(vec![

@@ -27,10 +27,9 @@
 //!
 //! # Deviation from the Haskell original
 //!
-//! * [`NameId`] is defined here.  Upstream it lives in `Agda.Syntax.Common`
-//!   (which is a 3000-line grab-bag); it is placed next to its only real
-//!   consumer instead.  If `crate::common` grows a `NameId`, this definition
-//!   should become a `pub use` of that one rather than being duplicated.
+//! * [`NameId`] is re-exported from [`crate::common`], where upstream's
+//!   `Agda.Syntax.Common` defines it; this module keeps the name in scope so
+//!   that `abstract_syntax::name::NameId` still resolves.
 //! * The van Laarhoven lens classes (`LensQNameName`, `LensAnameName`,
 //!   `LensAmodName`, `LensFixity'`, `LensFixity`, `LensInScope`) become
 //!   ordinary accessors and `with_`-style setters.  Every upstream use of them
@@ -69,91 +68,11 @@ use std::hash::{Hash, Hasher};
 /* NameId                                                                     */
 /* -------------------------------------------------------------------------- */
 
-/// The unique identifier of a name.
+/// The unique identifier of a name; see [`crate::common::NameId`].
 ///
-/// A counter, unique within the module that generated the name, paired with
-/// that module's hash.  Together they identify a name across a whole
-/// compilation, including across interface files.
-///
-/// # Representation notes
-///
-/// This is 16 bytes and `Copy`, and it is hashed on essentially every scope
-/// lookup and every signature access, so [`Hash`] folds the two words into one
-/// `write_u64` rather than feeding both to the hasher.  That is sound because
-/// the module component is *already* a hash: xor-ing it (rotated, so that the
-/// small sequential counters do not all land in the same low bits) preserves
-/// its spread.  [`Eq`] still compares both fields, so a fold collision costs at
-/// most one extra probe and can never merge two distinct names.
-///
-/// Field order matters: `Ord` compares the counter first and then the module,
-/// which is what upstream's derived instance does, and [`AmbiguousQName`]
-/// depends on that order.  The fields are positional, as in the Haskell
-/// `NameId !Word64 !ModuleNameHash`, so that `NameId(n, h)` reads the same in
-/// both trees; use [`NameId::id`] and [`NameId::module`] to project.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub struct NameId(pub u64, pub ModuleNameHash);
-
-impl NameId {
-    pub const fn new(id: u64, module: ModuleNameHash) -> NameId {
-        NameId(id, module)
-    }
-
-    /// `empty` of the `Null` instance: counter 0 in the absent module.
-    pub const EMPTY: NameId = NameId(0, ModuleNameHash::NONE);
-
-    /// The per-module counter.
-    #[inline]
-    pub const fn id(self) -> u64 {
-        self.0
-    }
-
-    /// The identifier of the top-level module that minted this name.
-    #[inline]
-    pub const fn module(self) -> ModuleNameHash {
-        self.1
-    }
-
-    /// `null`: both components are empty.
-    pub fn is_null(self) -> bool {
-        self.0 == 0 && self.1.is_none()
-    }
-
-    /// `succ` of the `Enum` instance: the next counter in the same module.
-    pub fn next(self) -> NameId {
-        NameId(self.0 + 1, self.1)
-    }
-
-    /// `pred` of the `Enum` instance.
-    pub fn prev(self) -> NameId {
-        NameId(self.0 - 1, self.1)
-    }
-}
-
-impl Hash for NameId {
-    #[inline]
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_u64(self.0 ^ self.1 .0.rotate_left(32));
-    }
-}
-
-impl KillRange for NameId {
-    fn kill_range(self) -> Self {
-        self
-    }
-}
-
-/// `Pretty NameId`: `counter@module`.
-impl std::fmt::Display for NameId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}@{:?}", self.0, self.1)
-    }
-}
-
-impl std::fmt::Debug for NameId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "NameId {} {:?}", self.0, self.1)
-    }
-}
+/// Upstream defines it in `Agda.Syntax.Common`, and so does this port; it is
+/// re-exported here because this module is its principal consumer.
+pub use crate::common::NameId;
 
 /// A source of fresh [`NameId`]s for one top-level module.
 ///
@@ -1685,10 +1604,10 @@ mod tests {
     #[test]
     fn name_id_succ_and_pred_stay_in_the_module() {
         let a = nid(3);
-        assert_eq!(a.next(), nid(4));
-        assert_eq!(a.next().prev(), a);
-        assert!(NameId::EMPTY.is_null());
-        assert!(!nid(0).is_null()); // module 7 is not the empty module
+        assert_eq!(a.succ(), nid(4));
+        assert_eq!(a.succ().pred(), a);
+        assert!(NameId::EMPTY.null());
+        assert!(!nid(0).null()); // module 7 is not the empty module
     }
 
     #[test]

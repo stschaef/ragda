@@ -29,9 +29,9 @@
 //!   file; when `crate::common::pretty` exports them they should be deleted in
 //!   favour of the shared ones.
 
-use crate::common::pretty::{self, Doc};
+use crate::common::pretty::{self, Doc, Pretty, fwords, pwords};
 use crate::common::{
-    ArgInfo, DataOrRecordBare, IsBool, KwRange, LensModality, Modality, Null, TerminationCheck,
+    ArgInfo, DataOrRecord_, IsBool, KwRange, LensModality, Modality, TerminationCheck,
 };
 use crate::concrete::definitions::types::{
     DataRecOrFun, KindOfBlock, NiceDeclaration, decl_name,
@@ -203,7 +203,7 @@ pub enum DeclarationWarning_ {
     /// here.  Such parameters can only be names with hiding.  The first string
     /// says what is wrong and thus ignored; the second may contain extra
     /// details or clarification.
-    InvalidDataOrRecDefParameter(Range, DataOrRecordBare, String, String),
+    InvalidDataOrRecDefParameter(Range, DataOrRecord_, String, String),
     /// An `{-# ETA_EQUALITY #-}` pragma that does not apply to any record type.
     InvalidEtaEqualityPragma(Range),
     /// A `{-# NO_POSITIVITY_CHECK #-}` pragma that does not apply to any data or
@@ -573,7 +573,7 @@ impl DeclarationException_ {
         match self {
             MultipleEllipses(p) => fsep_all([
                 pwords("Multiple ellipses in left-hand side"),
-                vec![show(p)],
+                vec![pretty_concrete(&**p)],
             ]),
             DuplicateDefinition(x, y) => fsep_all([
                 pwords("Duplicate definition of"),
@@ -601,7 +601,7 @@ impl DeclarationException_ {
             AmbiguousFunClauses(lhs, xs) => {
                 let mut ds = vec![
                     pretty::text("More than one matching type signature for left hand side"),
-                    show(&**lhs),
+                    pretty_concrete(&**lhs),
                     pretty::text("Candidates:"),
                 ];
                 ds.extend(xs.iter().map(|x| pretty::text("-").beside_sp(print_range(x))));
@@ -671,9 +671,9 @@ impl DeclarationWarning_ {
         match self {
             DivergentModalityInClause(sig_info, cl_info) => fsep_all([
                 pwords("Ignoring the modality"),
-                vec![show(&modality_of(cl_info))],
+                vec![Pretty::pretty(&modality_of(cl_info))],
                 pwords("of the clause that diverges from the declared modality"),
-                vec![show(&modality_of(sig_info))],
+                vec![Pretty::pretty(&modality_of(sig_info))],
                 pwords("of the function"),
             ]),
 
@@ -895,29 +895,30 @@ impl std::error::Error for DeclarationException {}
 /* Local pretty-printing helpers                                              */
 /* -------------------------------------------------------------------------- */
 //
-// These stand in for `pwords`, `fwords`, `twords` and `PrintRange` from
-// `Agda.Syntax.Common.Pretty`, which the port of that module has not exported
-// yet.  They should be deleted in favour of the shared ones.
-
-/// `pwords`: split a string into words and make each a `Doc`.
-fn pwords(s: &str) -> Vec<Doc> {
-    s.split_whitespace().map(pretty::text).collect()
-}
+// `twords` and `PrintRange` from `Agda.Syntax.Common.Pretty` have not been
+// exported by the port of that module yet; `pwords`, `fwords` and the layout
+// combinators come from there.
 
 /// `twords`, which upstream differs from `pwords` only in taking a `Text`.
 fn twords(s: &str) -> Vec<Doc> {
     pwords(s)
 }
 
-/// `fwords = fsep . pwords`.
-fn fwords(s: &str) -> Doc {
-    pretty::fsep(pwords(s))
-}
-
 /// `fsep` of several concatenated word lists, the shape almost every message
 /// has upstream (`fsep $ concat [...]`).
 fn fsep_all<const N: usize>(dss: [Vec<Doc>; N]) -> Doc {
     pretty::fsep(dss.into_iter().flatten())
+}
+
+/// `pretty` for the concrete-syntax nodes whose `Pretty` instances live in
+/// `Agda.Syntax.Concrete.Pretty`.
+///
+/// FIXME(concrete::pretty): that module is not ported yet, so this renders with
+/// `Debug` as a placeholder.  The two messages that embed a `Pattern` or an
+/// `LHS` — `MultipleEllipses` and `AmbiguousFunClauses` — will not match their
+/// golden `.err` files until it is replaced by `Pretty::pretty`.
+fn pretty_concrete<T: fmt::Debug + ?Sized>(x: &T) -> Doc {
+    pretty::text(format!("{x:?}"))
 }
 
 /// `pretty x` for anything whose `Pretty` instance is its `Display` instance.
@@ -937,6 +938,7 @@ fn print_range<T: fmt::Display + HasRange>(x: &T) -> Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::Null;
     use crate::common::pretty::render;
 
     fn name(s: &str) -> Name {
