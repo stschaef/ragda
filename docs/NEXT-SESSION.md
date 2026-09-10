@@ -1,0 +1,93 @@
+# Brief for the next session
+
+You are continuing a Rust port of Agda and its fork Mikan, in this repository.
+Read `PORTING.md` first — it is the contract every contributor works from — then
+`docs/HANDOFF.md` for what this repo needs that is not in it (the reference
+Haskell checkouts, pinned to exact SHAs).
+
+## The goal, unchanged
+
+Pass the test suites shipped by both languages (~4554 runnable Agda cases,
+~3575 Mikan), and behave the same or better on time **and peak resident
+memory**. Memory is a first-class goal, not a nice-to-have: Agda's practical
+failure mode on hard developments is OOM, and the memory growth is usually
+*why* it gets slow.
+
+## Where things actually stand
+
+The **front end is ported**: position, the lexer and layout algorithm, the
+concrete syntax tree, the grammar parser, the mixfix operator parser, the
+declaration nicifier, scope, abstract syntax, `Syntax.Common`, the
+pretty-printer, builtins, and the `Agda.Utils` data structures. About 97k lines
+of Rust, ~930 tests passing.
+
+The **type checker is designed but not implemented**. `docs/TYPECHECKER-DESIGN.md`
+is the plan; `crates/agda-tc/src/syntax_internal.rs` has the core datatypes.
+
+Nothing type-checks an Agda program yet. `ragda` reads a file and stops.
+
+## Do these first, in this order
+
+1. **Make the workspace build.** `cargo check --workspace` fails only in
+   `parser/grammar.rs` and `parser/helpers.rs` — name-resolution disagreements
+   with a `concrete` module that grew after those files were written. See
+   `docs/RECONCILE.md` item 21, which lists them with diagnoses. This is
+   mechanical; do not redesign the grammar port to fix it.
+
+2. **Wire `ragda` to the lexer.** The lexer is written and tested (it lexed 2.73M
+   tokens across agda-stdlib and the Cubical library with zero errors) but sits
+   behind an off-by-default `lexer` cargo feature because `agda-syntax` did not
+   compile. Turn it on, implement the conformance harness's
+   `--conformance-capabilities` handshake, and settle the exit-code conflict
+   (RECONCILE item 19: the CLI uses 86 for "unimplemented", the harness expects
+   3 — either is fine, they must agree).
+
+   This is the highest-value item after (1), because it converts
+   `0 / 4554 unsupported` into a real conformance number and lets the token
+   oracle diff us against real Agda across the whole corpus.
+
+3. **Shrink `Name` and `QName`.** `abstract_syntax::name::Name` is **296 bytes**
+   (two whole concrete names plus a `Fixity_`, inline) and `QName` is **320**.
+   That inflates `Literal` to 320 and `Token` to 352 — `token_stays_small` is
+   failing correctly because of it. Boxing `LitQName` alone takes `Literal` from
+   320 to 32 bytes. The type-checker design additionally wants a 4-byte `QName`
+   handle in `agda-tc` (RECONCILE items 14 and 20). This is the largest memory
+   lever left in the front end.
+
+4. **Then start the type checker**, following `docs/TYPECHECKER-DESIGN.md`'s
+   dependency-ordered plan. Build the `--features arena-paranoia` validation
+   mode *first*: a scratch-tier arena id leaking into long-lived state produces
+   a silently wrong term, not a crash.
+
+## Things that will bite you
+
+* **This machine has 16 GB of RAM.** `.cargo/config.toml` caps `jobs = 2`
+  deliberately. Never run the large-library benchmarks alongside builds — those
+  developments declare 4-32 GB heap ceilings and will swap the machine to a
+  halt. This has already happened once.
+* **Colocated jj does not move the git branch.** `jj commit` advances the
+  working-copy commit; `master` stays put. Run `jj bookmark set master -r @-`
+  before pushing, and verify with `git rev-list --count origin/master` — a short
+  push reports success.
+* **Some upstream golden `.err` files are stale** relative to the code that
+  generates them (found independently by three agents: the mixfix, nicifier and
+  pretty-printer ports). When a golden disagrees with `Errors.hs` and with the
+  installed `agda` binary, trust the sources.
+* **Agda prints diagnostics to stdout, not stderr**, and exit code 42 is
+  load-bearing — it selects "compare stdout only" in the test runner.
+* **Laziness is sometimes load-bearing for performance, not just semantics.**
+  The pretty-printer port was 16 seconds and OOM-killed until sharing was
+  restored explicitly at the `Union` nodes. Expect the same hazard in `Reduce`
+  and the constraint solver.
+
+## How to know whether you are winning
+
+`scripts/conformance.sh` is the scoreboard, and it is built not to flatter us:
+under `-v0` a passing test prints nothing, so it requires a capability handshake
+before crediting any pass, and it counts "unimplemented" separately from
+"wrong". It has been validated against the real Agda binary at **97.9%** on the
+1871 `Fail`+`Bugs` cases, so it can be trusted about us.
+
+`docs/BASELINE.md` holds the numbers to beat. The honest comparison so far is
+the process floor: **51.1 MB for `agda --version` against 1.7 MB for `ragda`**.
+Everything past that is unearned until the type checker exists.
