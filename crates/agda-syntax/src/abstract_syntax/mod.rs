@@ -20,15 +20,17 @@
 //! one boxed struct named after the constructor, and the enums themselves are
 //! **a tag plus a pointer**:
 //!
-//! | type          | bytes |
-//! |---------------|-------|
-//! | [`Expr`]      | 16    |
-//! | [`Declaration`] | 16  |
-//! | [`Pattern`]   | 16    |
-//! | [`LetBinding`] | 16   |
-//! | [`TypedBinding`] | 16 |
-//! | [`LamBinding`] | 16   |
-//! | [`RHS`]       | 16    |
+//! | type                  | bytes |
+//! |-----------------------|-------|
+//! | [`Expr`]              | 16    |
+//! | [`Declaration`]       | 16    |
+//! | [`Pattern`]           | 16    |
+//! | [`Pattern<Void>`]     | 16    |
+//! | [`LetBinding`]        | 16    |
+//! | [`TypedBinding`]      | 16    |
+//! | [`LamBinding`]        | 16    |
+//! | [`RHS`]               | 16    |
+//! | [`ModuleApplication`] | 16    |
 //!
 //! This is a strict win over the inline-`Range` shape whenever a node occupies
 //! a slot in a parent — which is every node but the root: a boxed `App` costs
@@ -37,6 +39,16 @@
 //! makes a `Box<[NamedArg<Expr>]>` argument list 2.5x denser.  The sizes are
 //! asserted in the tests at the bottom of this file so that a later change
 //! that inflates a variant fails loudly.
+//!
+//! What is *not* at the floor is the record types that embed a name by value.
+//! Measured alongside the above (x86-64, `agda_syntax` as of this port):
+//! [`BindName`] 296, `QName` 320, `NamedArg<Expr>` 248, [`Binder`] 312,
+//! [`LHSCore`] 344, [`LHS`] 416, [`SpineLHS`] 408, [`Clause`] 504.  Every one
+//! of those is dominated by `abstract_syntax::name::Name` (296 bytes, two
+//! `concrete::Name`s and a `Fixity_` inline) and by `common::ArgInfo`; none of
+//! it is this module's to fix, and boxing around it here would only hide the
+//! problem from whoever shrinks `Name`.  The enums above stay 16 bytes
+//! whatever happens to `Name`.
 //!
 //! The payload structs are an artifact of the boxing — they have no upstream
 //! counterpart — and several of their natural names would collide (upstream's
@@ -82,7 +94,7 @@ pub mod used_names;
 pub mod views;
 
 use crate::common::{
-    Arg, ArgInfo, BackendName, BinderNameOrigin, Catchall, ConOrigin, Erased, ForceRecordEta,
+    Arg, ArgInfo, BackendName, BinderNameOrigin, Catchall, Erased, ForceRecordEta,
     Hiding, ImportDirective as CommonImportDirective, ImportedName as CommonImportedName,
     InteractionId, KwRange, LensHiding, Named, NamedArg, OverlapMode, PositivityCheck,
     ProjOrigin, RString, Ranged, Renaming as CommonRenaming, RecordDirectives as CommonRecordDirectives,
@@ -92,8 +104,8 @@ use crate::common::aspect::Aspects;
 use crate::concrete::fixity::PragmaPolarities;
 use crate::concrete::{self as c, FieldAssignment, TacticAttribute as CTacticAttribute};
 use crate::info::{
-    default_app_info_, expr_no_range, AppInfo, ConPatInfo, DeclInfo, DefInfo as DefInfo_, ExprInfo,
-    LHSInfo, LetInfo, MetaInfo, ModuleInfo, MutualInfo, PatInfo,
+    default_app_info_, expr_no_range, AppInfo, ConPatInfo, DefInfo as DefInfo_, ExprInfo, LHSInfo,
+    LetInfo, MetaInfo, ModuleInfo, MutualInfo, PatInfo,
 };
 use crate::literal::Literal;
 use crate::position::{fuse_range, fuse_ranges, HasRange, KillRange, Range, SetRange};

@@ -18,7 +18,6 @@
 //! * `PatternToExpr`'s `Reader Hiding` becomes an explicit [`Hiding`]
 //!   parameter.
 
-use super::views::ExprLike;
 use super::*;
 use crate::concrete::pattern::IsWithP;
 use crate::info::{expr_no_range, pat_no_range, MetaInfo, PatInfo};
