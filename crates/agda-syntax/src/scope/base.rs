@@ -1412,7 +1412,7 @@ impl Scope {
             parents,
             name_spaces,
             // `Map.union` is left-biased.
-            imports: imp1.union(imp2),
+            imports: map_union_left(imp1, imp2),
             datatype_module,
         }
     }
@@ -1547,7 +1547,7 @@ impl Scope {
             in_scope: self
                 .name_spaces
                 .iter()
-                .fold(OrdSet::new(), |a, ns| a.union(ns.in_scope.clone())),
+                .fold(OrdSet::new(), |a, ns| set_union_left(a, ns.in_scope.clone())),
         }
     }
 
@@ -1558,7 +1558,7 @@ impl Scope {
             name_parts: OrdMap::new(),
             modules: self.names_in_scope(fs),
             in_scope: fs.iter().fold(OrdSet::new(), |a, &nsid| {
-                a.union(self.name_space(nsid).in_scope.clone())
+                set_union_left(a, self.name_space(nsid).in_scope.clone())
             }),
         }
     }
@@ -1578,14 +1578,59 @@ impl Scope {
     }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Left-biased unions                                                         */
+/* -------------------------------------------------------------------------- */
+//
+// # Deviation from the Haskell original
+//
+// `Data.Map.union` and `Data.Set.union` are *left*-biased: on a collision the
+// value (or the stored element) from the left argument survives.  `im` 15.1.0's
+// `OrdMap::union` and `OrdSet::union` are not: both start by swapping so that
+// the *larger* operand is the one mutated, and then insert with
+// `entry().or_insert()` / `insert()` respectively, which picks the wrong side
+// whenever the right operand is the larger one.  (`union_with` does not have
+// the bug: it flips its function along with the operands.)
+//
+// These two helpers do what the Haskell does, keeping the swap so that the
+// larger operand is still the one added to.
+
+/// `Data.Map.union`: left-biased.
+fn map_union_left<K: Ord + Clone, V: Clone>(a: OrdMap<K, V>, b: OrdMap<K, V>) -> OrdMap<K, V> {
+    a.union_with(b, |x, _| x)
+}
+
+/// `Data.Set.union`: left-biased.
+fn set_union_left<A: Ord + Clone>(a: OrdSet<A>, b: OrdSet<A>) -> OrdSet<A> {
+    if a.len() >= b.len() {
+        let mut out = a;
+        for x in b {
+            if !out.contains(&x) {
+                out.insert(x);
+            }
+        }
+        out
+    } else {
+        // `insert` replaces, so inserting the left operand's elements into the
+        // right one keeps the left operand's copies: still left-biased.
+        let mut out = b;
+        for x in a {
+            out.insert(x);
+        }
+        out
+    }
+}
+
 /// `mergeScope`: merge two scopes.  The result has the name of the first.
 pub fn merge_scope(s1: Scope, s2: Scope) -> Scope {
     s1.zip_scope_(
         s2,
         merge_names,
-        |m, m2| m.union_with(m2, |a, b| a.union_with(b, list1_union)),
+        // The `Semigroup` on `NamesInScope` is `Data.Map`'s, i.e. a
+        // left-biased union, not `mergeNames`.
+        |m, m2| m.union_with(m2, map_union_left),
         merge_names,
-        |a, b| a.union(b),
+        set_union_left,
     )
 }
 
@@ -4329,5 +4374,52 @@ mod tests {
         assert_eq!(info.current, ModuleName::none());
         assert!(info.modules.contains_key(&ModuleName::none()));
         assert_eq!(info, ScopeInfo::empty());
+    }
+}
+
+#[cfg(test)]
+mod union_tests {
+    use super::*;
+
+    #[test]
+    fn map_union_is_left_biased_whichever_side_is_bigger() {
+        // `im`'s own `OrdMap::union` gets this wrong when the right operand is
+        // the larger one; see the note on `map_union_left`.
+        let small: OrdMap<i32, i32> = OrdMap::unit(3, 30);
+        let big: OrdMap<i32, i32> = vec![(2, 2), (3, 4), (5, 5)].into_iter().collect();
+        assert_eq!(map_union_left(small.clone(), big.clone()).get(&3), Some(&30));
+        assert_eq!(map_union_left(big, small).get(&3), Some(&4));
+    }
+
+    #[test]
+    fn set_union_is_left_biased_whichever_side_is_bigger() {
+        // Elements that compare equal but are distinguishable: the left one
+        // must survive, as `Data.Set.union` guarantees.
+        #[derive(Clone, Debug)]
+        struct Tagged(i32, &'static str);
+        impl PartialEq for Tagged {
+            fn eq(&self, o: &Self) -> bool {
+                self.0 == o.0
+            }
+        }
+        impl Eq for Tagged {}
+        impl PartialOrd for Tagged {
+            fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+                Some(self.cmp(o))
+            }
+        }
+        impl Ord for Tagged {
+            fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+                self.0.cmp(&o.0)
+            }
+        }
+        let small: OrdSet<Tagged> = OrdSet::unit(Tagged(3, "left"));
+        let big: OrdSet<Tagged> = vec![Tagged(2, "r"), Tagged(3, "right"), Tagged(5, "r")]
+            .into_iter()
+            .collect();
+        let u = set_union_left(small.clone(), big.clone());
+        assert_eq!(u.get(&Tagged(3, "")).unwrap().1, "left");
+        let u = set_union_left(big, small);
+        assert_eq!(u.get(&Tagged(3, "")).unwrap().1, "right");
     }
 }

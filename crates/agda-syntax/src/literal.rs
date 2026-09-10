@@ -445,6 +445,54 @@ mod tests {
         Literal::LitString(Rc::from(s))
     }
 
+    fn ch(c: char) -> Literal {
+        Literal::LitChar(c as u32)
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Size                                                              */
+    /* ---------------------------------------------------------------- */
+
+    /// `Literal` is embedded in `RLiteral`, which is embedded in the lexer's
+    /// `Token`, of which a whole-library parse holds millions. Its size is
+    /// therefore a headline number for this port (see `PORTING.md`, "Memory
+    /// is a first-class goal") and is pinned here on purpose: if this test
+    /// fails, someone has changed the size of a payload type, and the token
+    /// stream just grew or shrank by that much times the number of tokens.
+    ///
+    /// The number below is what the enum measures on a 64-bit target. Two
+    /// things about it are worth recording, because they are the reason the
+    /// variants are shaped the way they are:
+    ///
+    /// * [`Literal::LitMeta`]'s payload is boxed. Unboxed, a
+    ///   `TopLevelModuleName<Range>` (72 bytes) plus a `MetaId` (16) is an
+    ///   88-byte variant for a *reflected metavariable*, something essentially
+    ///   absent from ordinary source. Boxed it costs 8. When this boxing was
+    ///   measured against the then-current tree it took `Token` from 120 bytes
+    ///   to 64, i.e. 328 MB of `Vec<Token>` over agda-stdlib plus the Cubical
+    ///   library down to about 175 MB.
+    /// * The variant that sets the size *today* is [`Literal::LitQName`]:
+    ///   `abstract_syntax::name::QName` is a `ModuleName` (a `Vec`) plus a
+    ///   `Name`, and a `Name` embeds two whole `concrete::name::Name`s by
+    ///   value. Boxing `LitMeta` no longer shrinks `Literal` on its own while
+    ///   that is true — but it is still strictly right (it removes 88 bytes of
+    ///   contribution for nothing), and the moment `QName` shrinks, this
+    ///   number follows it down instead of stopping at 88.
+    #[test]
+    fn literal_size_is_pinned() {
+        assert_eq!(
+            std::mem::size_of::<Literal>(),
+            LITERAL_SIZE_BYTES,
+            "size_of::<Literal>() changed; see this test's documentation \
+             before updating the constant, and re-measure the token stream"
+        );
+        // The boxed variant must not be what sets the size.
+        assert!(std::mem::size_of::<Box<LitMetaPayload>>() <= 16);
+    }
+
+    /// Pinned in a constant so the assertion message names it.
+    const LITERAL_SIZE_BYTES: usize = 320;
+
     /* ---------------------------------------------------------------- */
     /* Float denotational equality / ordering                            */
     /* ---------------------------------------------------------------- */
@@ -542,10 +590,26 @@ mod tests {
 
     #[test]
     fn chars_and_word64s_compare_structurally() {
-        assert_eq!(Literal::LitChar('a'), Literal::LitChar('a'));
-        assert!(Literal::LitChar('a') < Literal::LitChar('b'));
+        assert_eq!(ch('a'), ch('a'));
+        assert!(ch('a') < ch('b'));
         assert_eq!(Literal::LitWord64(7), Literal::LitWord64(7));
         assert!(Literal::LitWord64(1) < Literal::LitWord64(2));
+    }
+
+    #[test]
+    fn lit_char_can_hold_an_unpaired_surrogate() {
+        // Haskell's `Char` holds these and Agda's lexer never validates them:
+        // `test/Fail/Issue4999.agda` contains `'\xD800'`. A `char`-based
+        // representation could not even construct this value.
+        let lo = Literal::LitChar(0xD800);
+        let hi = Literal::LitChar(0xDFFF);
+        assert_eq!(lo, Literal::LitChar(0xD800));
+        assert_ne!(lo, hi);
+        assert!(lo < hi);
+        // And it still sorts between the code points on either side of the
+        // surrogate block, i.e. `Ord` is the plain scalar-value order.
+        assert!(ch('\u{D7FF}') < lo);
+        assert!(hi < ch('\u{E000}'));
     }
 
     /* ---------------------------------------------------------------- */
@@ -565,7 +629,7 @@ mod tests {
             Literal::LitWord64(0),
             Literal::LitFloat(0.0),
             string(""),
-            Literal::LitChar('\0'),
+            ch('\0'),
         ];
         for w in lits.windows(2) {
             assert!(w[0] < w[1], "{:?} should sort before {:?}", w[0], w[1]);
@@ -584,7 +648,9 @@ mod tests {
         assert_eq!(lit.clone().kill_range(), lit);
         let lit = Literal::LitFloat(1.5);
         assert_eq!(lit.clone().kill_range(), lit);
-        let lit = Literal::LitChar('x');
+        let lit = ch('x');
+        assert_eq!(lit.clone().kill_range(), lit);
+        let lit = Literal::LitChar(0xD800);
         assert_eq!(lit.clone().kill_range(), lit);
     }
 
@@ -602,8 +668,28 @@ mod tests {
 
     #[test]
     fn display_renders_char_literals() {
-        assert_eq!(Literal::LitChar('x').to_string(), "'x'");
-        assert_eq!(Literal::LitChar('\n').to_string(), "'\\n'");
+        assert_eq!(ch('x').to_string(), "'x'");
+        assert_eq!(ch('\n').to_string(), "'\\n'");
+    }
+
+    #[test]
+    fn display_renders_an_unpaired_surrogate_as_a_decimal_escape() {
+        // `showLitChar`'s `c > '\DEL'` clause: a backslash and the decimal
+        // code point. 0xD800 == 55296. See `render_lit_char`'s documentation.
+        assert_eq!(Literal::LitChar(0xD800).to_string(), "'\\55296'");
+        assert_eq!(Literal::LitChar(0xDFFF).to_string(), "'\\57343'");
+        // Non-surrogate code points above DEL take the same clause, which is
+        // what makes the surrogate branch a lifting rather than an invention.
+        assert_eq!(Literal::LitChar(0x10FFFF).to_string(), "'\\1114111'");
+    }
+
+    #[test]
+    fn display_protects_a_decimal_escape_from_a_following_digit() {
+        // `protectEsc isDigit`: "\55296" followed by a literal '7' would read
+        // back as one 6-digit numeral, so upstream inserts the empty escape.
+        // (Only reachable through a *string*, since a char literal is always
+        // followed by the closing quote.)
+        assert_eq!(string("\u{80}7").to_string(), "\"\\128\\&7\"");
     }
 
     #[test]

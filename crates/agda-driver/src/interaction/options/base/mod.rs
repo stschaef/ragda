@@ -645,7 +645,10 @@ mod tests {
     fn strip_rts_drops_plus_rts_blocks_and_the_rts_terminator() {
         let a = |ss: &[&str]| ss.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(strip_rts(&a(&["foo", "+RTS", "-A10m", "-RTS", "bar"])), a(&["foo", "bar"]));
-        assert_eq!(strip_rts(&a(&["foo", "--RTS", "+RTS", "-RTS"])), a(&["+RTS", "-RTS"]));
+        // `--RTS` only terminates parsing from the point it is reached, not
+        // retroactively: tokens seen before it are kept.
+        assert_eq!(strip_rts(&a(&["foo", "--RTS", "+RTS", "-RTS"])), a(&["foo", "+RTS", "-RTS"]));
+        assert_eq!(strip_rts(&a(&["--RTS", "+RTS", "-RTS"])), a(&["+RTS", "-RTS"]));
         assert_eq!(strip_rts(&a(&["foo", "+RTS", "-A10m"])), a(&["foo"]));
     }
 
@@ -664,12 +667,21 @@ mod tests {
         assert_eq!(err, "The --only-scope-checking flag cannot be combined with --vim.");
     }
 
+    /// Upstream's `checkPragmaOptions` guards this with
+    /// `optEraseRecordParameters `butNot` optErasure`, but `optErasure`
+    /// (see `base::accessors::opt_erasure`) is itself defined to collapse to
+    /// `true` whenever `optEraseRecordParameters` does — so the guard's
+    /// `not . optErasure` half can never be true when its `optEraseRecordParameters`
+    /// half is, and the check can never fire. Confirmed against the
+    /// reference binary: `agda --erase-record-parameters` alone (no
+    /// `--erasure`) succeeds. This test pins that faithfully-reproduced
+    /// quirk rather than a bug.
     #[test]
-    fn check_pragma_options_rejects_erase_record_parameters_without_erasure() {
+    fn erase_record_parameters_alone_is_accepted_erasure_is_implied() {
         let mut o = default_pragma_options();
         o.erase_record_parameters = WithDefault::Value(true);
-        let err = check_pragma_options(o).unwrap_err();
-        assert_eq!(err, "The option --erase-record-parameters requires the use of --erasure");
+        let o = check_pragma_options(o).unwrap();
+        assert!(o.opt_erasure());
     }
 
     #[test]
@@ -740,7 +752,10 @@ mod tests {
         new.erase_record_parameters = WithDefault::Value(true);
         new.erasure = WithDefault::Value(false);
         let conflicts = implied_pragma_option_conflicts(&old, &new);
-        assert_eq!(conflicts, vec![("erase-record-parameters".to_string(), "no-erasure".to_string())]);
+        // The pair names the *implied* flag spelling ("erasure", since
+        // `--erase-record-parameters` implies `--erasure` = true), not the
+        // contradictory value the user actually gave.
+        assert_eq!(conflicts, vec![("erase-record-parameters".to_string(), "erasure".to_string())]);
     }
 
     #[test]

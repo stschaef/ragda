@@ -1242,3 +1242,510 @@ fn mk_rec_sig(
         }),
     )
 }
+
+/* ========================================================================== */
+/* Pragmas                                                                    */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// `nicePragma`: some pragmas attach to the following declarations.
+    fn nice_pragma(
+        &mut self,
+        p: Pragma,
+        ds: &mut VecDeque<Declaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        use Pragma as P;
+        match p {
+            P::TerminationCheckPragma(r, m)
+                if matches!(*m, TerminationCheck::NoTerminationCheck) =>
+            {
+                // This pragma has been deprecated in favour of
+                // `(NON_)TERMINATING`.  We warn the user about it and then
+                // assume the function is `NON_TERMINATING`.
+                self.n
+                    .declaration_warning(DeclarationWarning_::PragmaNoTerminationCheck(r.clone()));
+                self.nice_pragma(
+                    P::TerminationCheckPragma(r, Box::new(TerminationCheck::NonTerminating)),
+                    ds,
+                )
+            }
+
+            P::TerminationCheckPragma(r, m)
+                if matches!(*m, TerminationCheck::TerminationMeasure(..)) =>
+            {
+                let TerminationCheck::TerminationMeasure(_, x) = *m else {
+                    unreachable!()
+                };
+                if can_have_termination_measure(ds) {
+                    let tc = TerminationCheck::TerminationMeasure(r, x);
+                    self.with_termination_check_pragma(tc, ds)
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidTerminationCheckPragma(r));
+                    self.nice1(ds)
+                }
+            }
+
+            P::TerminationCheckPragma(r, tc) => {
+                if can_have_termination_check_pragma(ds) {
+                    self.with_termination_check_pragma(*tc, ds)
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidTerminationCheckPragma(r));
+                    self.nice1(ds)
+                }
+            }
+
+            P::NoCoverageCheckPragma(r) => {
+                if can_have_coverage_check_pragma(ds) {
+                    let old = std::mem::replace(
+                        &mut self.n.state.cov_chk,
+                        CoverageCheck::NoCoverageCheck,
+                    );
+                    let out = self.nice1(ds);
+                    self.n.state.cov_chk = old;
+                    out
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidCoverageCheckPragma(r));
+                    self.nice1(ds)
+                }
+            }
+
+            P::CatchallPragma(r) => {
+                if can_have_catchall_pragma(ds) {
+                    let old = std::mem::replace(
+                        &mut self.n.state.catchall,
+                        Catchall::YesCatchall(r),
+                    );
+                    let out = self.nice1(ds);
+                    self.n.state.catchall = old;
+                    out
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidCatchallPragma(r));
+                    self.nice1(ds)
+                }
+            }
+
+            P::NoPositivityCheckPragma(r) => {
+                if can_have_no_positivity_check_pragma(ds) {
+                    let old = std::mem::replace(
+                        &mut self.n.state.pos_chk,
+                        PositivityCheck::NoPositivityCheck,
+                    );
+                    let out = self.nice1(ds);
+                    self.n.state.pos_chk = old;
+                    out
+                } else {
+                    self.n.declaration_warning(
+                        DeclarationWarning_::InvalidNoPositivityCheckPragma(r),
+                    );
+                    self.nice1(ds)
+                }
+            }
+
+            P::NoUniverseCheckPragma(r) => {
+                if can_have_no_universe_check_pragma(ds) {
+                    let old = std::mem::replace(
+                        &mut self.n.state.uni_chk,
+                        UniverseCheck::NoUniverseCheck,
+                    );
+                    let out = self.nice1(ds);
+                    self.n.state.uni_chk = old;
+                    out
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidNoUniverseCheckPragma(r));
+                    self.nice1(ds)
+                }
+            }
+
+            P::EtaEqualityPragma(r) => {
+                if can_have_eta_equality_pragma(ds) {
+                    let old = std::mem::replace(
+                        &mut self.n.state.force_eta,
+                        ForceRecordEta::YesForceRecordEta,
+                    );
+                    let out = self.nice1(ds);
+                    self.n.state.force_eta = old;
+                    out
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidEtaEqualityPragma(r));
+                    self.nice1(ds)
+                }
+            }
+
+            // Polarity pragmas have been handled with fixity declarations, and
+            // can be deleted.
+            P::PolarityPragma(..) => Ok(Vec::new()),
+
+            // The other pragmas are less context-sensitive, so there is nothing
+            // to do.
+            p @ (P::BuiltinPragma(..)
+            | P::CompilePragma(..)
+            | P::DisplayPragma(..)
+            | P::EtaPragma(..)
+            | P::ForeignPragma(..)
+            | P::ImpossiblePragma(..)
+            | P::InjectiveForInferencePragma(..)
+            | P::InjectivePragma(..)
+            | P::InlinePragma(..)
+            | P::NotProjectionLikePragma(..)
+            | P::OptionsPragma(..)
+            | P::OverlapPragma(..)
+            | P::RewritePragma(..)
+            | P::StaticPragma(..)
+            | P::WarningOnImport(..)
+            | P::WarningOnUsage(..)) => Ok(vec![NiceDeclaration::NicePragma(
+                p.range(),
+                Box::new(p),
+            )]),
+        }
+    }
+
+    fn with_termination_check_pragma(
+        &mut self,
+        tc: TerminationCheck,
+        ds: &mut VecDeque<Declaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let old = std::mem::replace(&mut self.n.state.term_chk, tc);
+        let out = self.nice1(ds);
+        self.n.state.term_chk = old;
+        out
+    }
+}
+
+/// A pragma that attaches to the following declaration.
+fn is_attached_pragma(p: &Pragma) -> bool {
+    matches!(
+        p,
+        Pragma::TerminationCheckPragma(..)
+            | Pragma::CatchallPragma(..)
+            | Pragma::NoPositivityCheckPragma(..)
+            | Pragma::NoUniverseCheckPragma(..)
+            | Pragma::EtaEqualityPragma(..)
+    )
+}
+
+/// The `canHave*` family: walk past attached pragmas and look at the first real
+/// declaration.
+///
+/// Deviation: upstream each of these is a recursive function over a list; here
+/// they share one skipping loop over the deque.
+fn skip_attached_pragmas(ds: &VecDeque<Declaration>) -> Option<&Declaration> {
+    let mut it = ds.iter();
+    loop {
+        match it.next()? {
+            Declaration::Pragma(p) if is_attached_pragma(p) => continue,
+            d => return Some(d),
+        }
+    }
+}
+
+fn can_have_termination_measure(ds: &VecDeque<Declaration>) -> bool {
+    matches!(skip_attached_pragmas(ds), Some(Declaration::TypeSig(_)))
+}
+
+fn can_have_termination_check_pragma(ds: &VecDeque<Declaration>) -> bool {
+    match skip_attached_pragmas(ds) {
+        Some(Declaration::Mutual(_, ds)) => ds.iter().any(can_have_termination_check_pragma1),
+        Some(Declaration::TypeSig(_)) => true,
+        Some(Declaration::FunClause(_)) => true,
+        Some(Declaration::UnquoteDecl(..)) => true,
+        _ => false,
+    }
+}
+
+/// `canHaveTerminationCheckPragma . singleton`.
+fn can_have_termination_check_pragma1(d: &Declaration) -> bool {
+    match d {
+        Declaration::Mutual(_, ds) => ds.iter().any(can_have_termination_check_pragma1),
+        Declaration::TypeSig(_) | Declaration::FunClause(_) | Declaration::UnquoteDecl(..) => true,
+        _ => false,
+    }
+}
+
+fn can_have_coverage_check_pragma(ds: &VecDeque<Declaration>) -> bool {
+    can_have_termination_check_pragma(ds)
+}
+
+fn can_have_catchall_pragma(ds: &VecDeque<Declaration>) -> bool {
+    matches!(skip_attached_pragmas(ds), Some(Declaration::FunClause(_)))
+}
+
+fn can_have_no_positivity_check_pragma(ds: &VecDeque<Declaration>) -> bool {
+    match skip_attached_pragmas(ds) {
+        Some(Declaration::Mutual(_, ds)) => ds.iter().any(can_have_no_positivity_check_pragma1),
+        Some(d) => is_data_or_record_decl(d),
+        None => false,
+    }
+}
+
+fn can_have_no_positivity_check_pragma1(d: &Declaration) -> bool {
+    match d {
+        Declaration::Mutual(_, ds) => ds.iter().any(can_have_no_positivity_check_pragma1),
+        d => is_data_or_record_decl(d),
+    }
+}
+
+fn is_data_or_record_decl(d: &Declaration) -> bool {
+    matches!(
+        d,
+        Declaration::Data(..)
+            | Declaration::DataSig(..)
+            | Declaration::DataDef(..)
+            | Declaration::Record(..)
+            | Declaration::RecordSig(..)
+            | Declaration::RecordDef(..)
+    )
+}
+
+fn can_have_no_universe_check_pragma(ds: &VecDeque<Declaration>) -> bool {
+    skip_attached_pragmas(ds).is_some_and(is_data_or_record_decl)
+}
+
+fn can_have_eta_equality_pragma(ds: &VecDeque<Declaration>) -> bool {
+    matches!(
+        skip_attached_pragmas(ds),
+        Some(Declaration::Record(..) | Declaration::RecordSig(..) | Declaration::RecordDef(..))
+    )
+}
+
+/* ========================================================================== */
+/* Data and record declarations                                               */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// `retrieveTypeSig`: remove the data or record type signature, using its
+    /// positivity check / universe check information to refine the given one.
+    fn retrieve_type_sig(&mut self, k: DataRecOrFun, x: &Name) -> NiceResult<DataRecOrFun> {
+        let Some(k2) = self.n.get_sig(x) else {
+            return Ok(k);
+        };
+        self.n.remove_lone_sig(x);
+        match k.clone().merge(k2.clone()) {
+            Some(k) => Ok(k),
+            None => self.n.declaration_exception(DeclarationException_::WrongDefinition(
+                x.clone(),
+                k2,
+                k,
+            )),
+        }
+    }
+
+    /// `dataOrRec`.
+    ///
+    /// `mk_def` constructs the definition, `mk_sig` the signature and `nice_d`
+    /// checks the constructors.  If `mt` is `Some` a signature is created; if
+    /// `mcs` is `Some` a definition body is created.
+    #[allow(clippy::too_many_arguments)]
+    fn data_or_rec<D>(
+        &mut self,
+        pc: PositivityCheck,
+        uc: UniverseCheck,
+        eta: ForceRecordEta,
+        mk_def: &dyn Fn(
+            Range,
+            Origin,
+            IsAbstract,
+            PositivityCheck,
+            UniverseCheck,
+            ForceRecordEta,
+            Name,
+            DefParameters,
+            Vec<D>,
+        ) -> NiceDeclaration,
+        mk_sig: &dyn Fn(
+            Range,
+            Access,
+            IsAbstract,
+            PositivityCheck,
+            UniverseCheck,
+            ForceRecordEta,
+            Name,
+            Parameters,
+            Expr,
+        ) -> NiceDeclaration,
+        nice_d: &dyn Fn(&mut Self, Vec<Declaration>) -> NiceResult<Vec<D>>,
+        r: Range,
+        x: Name,
+        mt: Option<(Parameters, Expr)>,
+        mcs: Option<(DefParameters, Vec<Declaration>)>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let mds = match mcs {
+            None => None,
+            Some((tel, cs)) => Some((tel, nice_d(self, cs)?)),
+        };
+        // We set the origin to `UserWritten` if the user split the data/record
+        // herself, and to `Inserted` if she wrote a single declaration that we
+        // are splitting up here.  We distinguish these because the scoping rules
+        // for generalizable variables differ in these cases.
+        let o = if mt.is_some() && mds.is_some() {
+            Origin::Inserted
+        } else {
+            Origin::UserWritten
+        };
+        let mut out = Vec::new();
+        if let Some((tel, t)) = mt {
+            out.push(mk_sig(
+                x.range().fuse(&t.range()),
+                Access::PublicAccess,
+                IsAbstract::ConcreteDef,
+                pc,
+                uc,
+                eta,
+                x.clone(),
+                tel,
+                t,
+            ));
+        }
+        if let Some((tel, cs)) = mds {
+            // If a type is given, we have to delete the types in `tel` for the
+            // data definition, lest we duplicate them.  And also drop modalities
+            // (issue #1886).
+            out.push(mk_def(
+                r,
+                o,
+                IsAbstract::ConcreteDef,
+                pc,
+                uc,
+                eta,
+                x,
+                tel,
+                cs,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// `niceAxioms`: translate axioms.
+    fn nice_axioms(
+        &mut self,
+        b: KindOfBlock,
+        ds: Vec<Declaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let mut out = Vec::new();
+        for d in ds {
+            out.extend(self.nice_axiom(b, d)?);
+        }
+        Ok(out)
+    }
+
+    fn nice_axiom(
+        &mut self,
+        b: KindOfBlock,
+        d: Declaration,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        // `private` is not allowed for constructors.
+        let private_allowed = match b {
+            KindOfBlock::PrimitiveBlock | KindOfBlock::PostulateBlock => true,
+            KindOfBlock::DataBlock | KindOfBlock::ConstructorBlock => false,
+            // We do not handle `field` blocks here.
+            KindOfBlock::FieldBlock => unreachable!("niceAxioms on a field block"),
+        };
+        let r = d.range();
+        match d {
+            Declaration::TypeSig(sig) => {
+                let sig = *sig;
+                self.drop_tactic(&sig.tactic);
+                let rel = self.drop_rew(sig.info);
+                Ok(vec![NiceDeclaration::Axiom(
+                    r,
+                    Box::new(Axiom {
+                        access: Access::PublicAccess,
+                        is_abstract: IsAbstract::ConcreteDef,
+                        instance: IsInstance::NotInstanceDef,
+                        info: rel,
+                        name: sig.name,
+                        ty: sig.ty,
+                    }),
+                )])
+            }
+            // `instance` and `private` blocks mix well with other blocks.
+            Declaration::InstanceB(kwr, ds) => {
+                let axs = self.nice_axioms(b, ds.into_vec())?;
+                self.instance_block(kwr, axs)
+            }
+            Declaration::Private(kwr, o, ds) if private_allowed => {
+                let axs = self.nice_axioms(b, ds.into_vec())?;
+                self.private_block(kwr, o, axs)
+            }
+            // `data _ where`, `postulate` and `primitive` blocks exclude each
+            // other.
+            Declaration::Pragma(p) if matches!(*p, Pragma::RewritePragma(..)) => {
+                Ok(vec![NiceDeclaration::NicePragma(p.range(), p)])
+            }
+            Declaration::Pragma(p) if matches!(*p, Pragma::OverlapPragma(..)) => {
+                Ok(vec![NiceDeclaration::NicePragma(p.range(), p)])
+            }
+            d => self
+                .n
+                .declaration_exception(DeclarationException_::WrongContentBlock(b, d.range())),
+        }
+    }
+
+    /// `constructorBlock`.
+    fn constructor_block(
+        &mut self,
+        r: KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        if ds.is_empty() {
+            self.n
+                .declaration_warning(DeclarationWarning_::EmptyConstructor(r));
+            return Ok(Vec::new());
+        }
+        Ok(vec![NiceDeclaration::NiceLoneConstructor(r, ds)])
+    }
+
+    /// `postulateBlock`.
+    fn postulate_block(
+        &mut self,
+        r: KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        if ds.is_empty() {
+            self.n
+                .declaration_warning(DeclarationWarning_::EmptyPostulate(r));
+            return Ok(Vec::new());
+        }
+        Ok(ds)
+    }
+
+    /// `primitiveBlock`.
+    fn primitive_block(
+        &mut self,
+        r: KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        if ds.is_empty() {
+            self.n
+                .declaration_warning(DeclarationWarning_::EmptyPrimitive(r));
+            return Ok(Vec::new());
+        }
+        ds.into_iter().map(|d| self.to_prim(d)).collect()
+    }
+
+    /// `toPrim`.
+    fn to_prim(&mut self, d: NiceDeclaration) -> NiceResult<NiceDeclaration> {
+        let NiceDeclaration::Axiom(r, b) = d else {
+            unreachable!("toPrim on a non-axiom")
+        };
+        let b = *b;
+        if let IsInstance::InstanceDef(kwr) = b.instance {
+            self.n
+                .declaration_warning(DeclarationWarning_::UselessInstance(kwr));
+        }
+        Ok(NiceDeclaration::PrimitiveFunction(
+            r,
+            Box::new(PrimitiveFunction {
+                access: b.access,
+                is_abstract: b.is_abstract,
+                name: b.name,
+                ty: Arg::new(b.info, b.ty),
+            }),
+        ))
+    }
+}

@@ -1003,8 +1003,8 @@ mod tests {
 
     #[test]
     fn error_warnings_cannot_be_turned_off() {
-        let err = expect_err("noUnsolvedMetas");
-        assert_eq!(err, WarningModeError::NoNoError("UnsolvedMetas".to_string()));
+        let err = expect_err("noUnsolvedMetaVariables");
+        assert_eq!(err, WarningModeError::NoNoError("UnsolvedMetaVariables".to_string()));
     }
 
     #[test]

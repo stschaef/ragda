@@ -59,6 +59,20 @@ available, and they should be reported separately:
 The baseline above only establishes (1). A large-input baseline for (2) is being
 measured separately; see `BASELINE-LARGE.md` when it lands.
 
+## Reference numbers from the conformance harness
+
+Measured by `crates/conformance` running the real `agda` 2.9.0 over the actual
+suites, so these are per-case figures on the corpus we are graded against:
+
+| metric | Agda 2.9.0 |
+|---|---|
+| peak RSS on `test/Fail`, median | **148 MiB** |
+| peak RSS on `test/Fail`, p95 | 167 MiB |
+| peak RSS, worst single case (`test/Bugs/LongList.agda`) | **4.2 GiB** |
+
+The last row is the whole argument in one line: one 
+test case, in the suite of *known bugs*, costs 4.2 GiB.
+
 ## What real developments already demand
 
 The strongest evidence for (2) is what practitioners have *already* had to

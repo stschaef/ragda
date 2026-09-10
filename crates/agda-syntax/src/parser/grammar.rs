@@ -1711,9 +1711,7 @@ impl<S: TokenSource> Parser<S> {
     /// ExprOrAttr : … | '(' Expr4 ')'
     /// ```
     fn group_as_expr(&mut self, g: Group) -> ParseResult<Expr> {
-        if !g.attrs.is_empty() {
-            return self.fail_unexpected();
-        }
+        let g = self.reattach_group_attributes(g)?;
         match (g.kind, g.body) {
             (GroupKind::Paren, GroupBody::Empty) => Ok(Expr::Absurd(g.open.fuse(&g.close))),
             (GroupKind::Paren, GroupBody::Expr(e)) => Ok(Expr::Paren(g.range, Box::new(e))),
@@ -1735,6 +1733,38 @@ impl<S: TokenSource> Parser<S> {
             }
             _ => self.fail_unexpected(),
         }
+    }
+
+    /// `Expr4` inside a bracket may itself be
+    /// `Attributes1 Application3 '->' Expr`, so attributes consumed by
+    /// [`Parser::group`] can still belong to the domain of a function type.
+    /// Put them back where they belong; anywhere else they are a parse error,
+    /// as upstream.
+    fn reattach_group_attributes(&mut self, g: Group) -> ParseResult<Group> {
+        if g.attrs.is_empty() {
+            return Ok(g);
+        }
+        let Group {
+            kind,
+            open,
+            close,
+            range,
+            attrs,
+            body,
+        } = g;
+        let GroupBody::Expr(Expr::Fun(r, dom, b)) = body else {
+            return self.fail_unexpected();
+        };
+        let dom = apply_attrs_drop_tactic(self, &attrs, dom)?;
+        let r = get_range(attrs.as_slice()).fuse(&r);
+        Ok(Group {
+            kind,
+            open,
+            close,
+            range,
+            attrs: Vec::new(),
+            body: GroupBody::Expr(Expr::Fun(r, dom, b)),
+        })
     }
 
     /// A group used as a `TypedBinding`.
@@ -3068,16 +3098,19 @@ impl<S: TokenSource> Parser<S> {
     /// same line as the keyword, and `instance` has already produced its
     /// `vopen` by the time we look.
     fn at_record_directive(&mut self) -> ParseResult<bool> {
-        let t = self.peek()?;
-        Ok(match t {
-            Token::TokKeyword(Keyword::KwConstructor, _)
-            | Token::TokKeyword(Keyword::KwInductive, _)
-            | Token::TokKeyword(Keyword::KwCoInductive, _)
-            | Token::TokKeyword(Keyword::KwEta, _)
-            | Token::TokKeyword(Keyword::KwNoEta, _) => true,
+        let kw = match self.peek()? {
+            Token::TokKeyword(k, _) => *k,
+            _ => return Ok(false),
+        };
+        Ok(match kw {
+            Keyword::KwConstructor
+            | Keyword::KwInductive
+            | Keyword::KwCoInductive
+            | Keyword::KwEta
+            | Keyword::KwNoEta => true,
             // `RecordPatternMatching ::= 'pattern'`, as opposed to
             // `PatternSyn ::= 'pattern' Id …`.
-            Token::TokKeyword(Keyword::KwPatternSyn, _) => {
+            Keyword::KwPatternSyn => {
                 let next = self.peek_at(1)?;
                 Self::is_sym(next, Sym::SymSemi)
                     || Self::is_sym(next, Sym::SymVirtualSemi)
@@ -3085,7 +3118,7 @@ impl<S: TokenSource> Parser<S> {
             }
             // `'instance' vopen 'constructor' Id close`, as opposed to
             // `InstanceB ::= 'instance' Declarations0`.
-            Token::TokKeyword(Keyword::KwInstance, _) => {
+            Keyword::KwInstance => {
                 Self::is_sym(self.peek_at(1)?, Sym::SymOpenVirtualBrace)
                     && Self::is_kw(self.peek_at(2)?, Keyword::KwConstructor)
             }

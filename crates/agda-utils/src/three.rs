@@ -125,7 +125,7 @@ mod tests {
                 Either3::In3(x as u32)
             }
         };
-        let (neg, zero, pos) = map_either3(f, vec![-1, 0, 1, -2, 2]);
+        let (neg, zero, pos) = map_either3(f, vec![-1, 0, 1, -2, 2, 0]);
         assert_eq!(neg, vec![-1, -2]);
         assert_eq!(zero, vec![(), ()]);
         assert_eq!(pos, vec![1, 2]);

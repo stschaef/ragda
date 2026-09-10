@@ -469,10 +469,13 @@ mod tests {
     fn opt_arg_is_only_recognised_glued_with_equals() {
         let (os, _, _) = parse(&["--colour=always"]);
         assert_eq!(os, vec!["colour:Some(\"always\")"]);
-        // Without `=`, the (optional) argument is not consumed.
+        // Without `=`, the (optional) argument is not consumed: "always"
+        // is a separate token, which `ReturnInOrder` turns into a file flag
+        // (appended to `os`, not left in `xs` — `ReturnInOrder` never
+        // populates `xs`).
         let (os, xs, _) = parse(&["--colour", "always"]);
-        assert_eq!(os, vec!["colour:None"]);
-        assert_eq!(xs, Vec::<String>::new()); // "always" becomes a file arg via ReturnInOrder
+        assert_eq!(os, vec!["colour:None".to_string(), "file:always".to_string()]);
+        assert_eq!(xs, Vec::<String>::new());
     }
 
     #[test]

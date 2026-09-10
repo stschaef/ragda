@@ -47,14 +47,29 @@
 //! `crate::literal`, owned here) is the analogous value this module *can*
 //! produce; wrapping it in a `Token` is left to the future lexer.
 //!
-//! One further, unavoidable representation gap: Haskell's `Char` accepts any
-//! code point `0 ..= 0x10FFFF`, including the UTF-16 surrogate range
-//! `0xD800 ..= 0xDFFF`, which is not a valid Unicode scalar value and so has
-//! no representation as a Rust `char` at all (see `crate::literal`'s module
-//! docs). A `\x`/`\o`/decimal escape or `quoteGoal`-style `\NNNN` naming such
-//! a code point is therefore rejected here as
-//! [`LitLexErrorKind::CharacterLiteralOutOfBounds`], where upstream would
-//! silently accept it.
+//! # Surrogates
+//!
+//! Haskell's `Char` accepts any code point `0 ..= 0x10FFFF`, including the
+//! UTF-16 surrogate range `0xD800 ..= 0xDFFF`, which is not a valid Unicode
+//! scalar value and so has no representation as a Rust `char` at all. Agda's
+//! lexer does not exclude them — `readNumAcc`'s only guard is
+//! `i >= ord minBound && i <= ord maxBound` — and `test/Fail/Issue4999.agda`
+//! really does contain the escape `'\xD800'`, which lexes fine upstream (the
+//! file fails later, for an unrelated reason). So the decoder here works in
+//! raw scalar values (`u32`) rather than `char`s, exactly as
+//! [`crate::literal::Literal::LitChar`] does, and a surrogate escape is
+//! *accepted*. Only a value genuinely above `0x10FFFF` is rejected, as
+//! [`LitLexErrorKind::CharacterLiteralOutOfBounds`] — upstream's `chr` errors
+//! there too.
+//!
+//! The one place a surrogate cannot survive is inside a **string** literal,
+//! and that is not a deviation either: upstream's `litString` finishes with
+//! `LitString . T.pack`, and `Data.Text`'s `pack` maps every unpaired
+//! surrogate to the replacement character `U+FFFD` (`Data.Text.Internal.safe`).
+//! [`decode_string_literal`] does the same thing for the same reason — a
+//! `LitString` is a `Rc<str>` here and a `Text` upstream, and neither can hold
+//! a surrogate. A *character* literal keeps the raw value, since
+//! `LitChar`/`Char` can hold one.
 
 use crate::common::Ranged;
 use crate::literal::{Literal, RLiteral};
@@ -103,22 +118,33 @@ pub fn lit_char(body: &str, start: Position, file: SrcFile) -> Result<(RLiteral,
 /// (still a placeholder as of this writing).
 fn decode_string_literal(body: &str, start: Position, file: SrcFile) -> Result<(Literal, Range, usize), LitLexError> {
     let mut cursor = Cursor::new(body, start, file);
-    let text = lex_literal_body(&mut cursor, '"')?;
+    let scalars = lex_literal_body(&mut cursor, '"')?;
     let range = cursor.span_from(start.backup());
     let consumed = cursor.consumed_bytes(body);
+    // `T.pack` upstream, including its treatment of unpaired surrogates: see
+    // the module documentation's "Surrogates" section.
+    let text: String = scalars.into_iter().map(pack_scalar).collect();
     Ok((Literal::LitString(Rc::from(text)), range, consumed))
+}
+
+/// `Data.Text.Internal.safe`, the character-level part of `T.pack`: an
+/// unpaired surrogate becomes the replacement character, everything else is
+/// itself. This is the only lossy step in the decoder, and it is upstream's.
+fn pack_scalar(v: u32) -> char {
+    char::from_u32(v).unwrap_or('\u{FFFD}')
 }
 
 /// The actual decoding behind [`lit_char`]; see [`decode_string_literal`].
 fn decode_char_literal(body: &str, start: Position, file: SrcFile) -> Result<(Literal, Range, usize), LitLexError> {
     let mut cursor = Cursor::new(body, start, file);
-    let text = lex_literal_body(&mut cursor, '\'')?;
+    let scalars = lex_literal_body(&mut cursor, '\'')?;
     let range = cursor.span_from(start.backup());
-    let mut chars = text.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => {
+    match scalars.as_slice() {
+        // Unlike the string case this keeps the raw scalar value, so an
+        // unpaired surrogate reaches `LitChar` intact, as it does upstream.
+        [v] => {
             let consumed = cursor.consumed_bytes(body);
-            Ok((Literal::LitChar(c), range, consumed))
+            Ok((Literal::LitChar(*v), range, consumed))
         }
         _ => Err(LitLexError {
             kind: LitLexErrorKind::NotASingleCharacter,
@@ -152,11 +178,11 @@ pub enum LitLexErrorKind {
     InvalidControlCharacter,
     /// `\x`/`\o` was not followed by at least one digit of the right base.
     NonDigitInNumeral,
-    /// A `\x`/`\o`/decimal numeral escape named a code point that is not a
-    /// valid Rust `char` — either because it exceeds `0x10FFFF` (as it would
-    /// upstream too) or because it falls in the UTF-16 surrogate range
-    /// (which upstream, uniquely to this port, would accept — see the
-    /// module documentation).
+    /// A `\x`/`\o`/decimal numeral escape named a code point above
+    /// `0x10FFFF`, i.e. outside `ord minBound ..= ord maxBound`. Upstream
+    /// rejects exactly the same values (`readNumAcc`'s guard), and in
+    /// particular *not* the UTF-16 surrogates — see the module
+    /// documentation's "Surrogates" section.
     CharacterLiteralOutOfBounds,
     /// The character(s) after a backslash matched no known escape.
     BadEscapeCode,
@@ -288,8 +314,13 @@ impl<'a> Cursor<'a> {
 
 /// `lexString`: decode a literal body up to (and consuming) the matching
 /// unescaped `delimiter`.
-fn lex_literal_body(cursor: &mut Cursor, delimiter: char) -> Result<String, LitLexError> {
-    let mut s = String::new();
+///
+/// Yields raw scalar values rather than a `String`, because a decoded
+/// character may be an unpaired surrogate; see the module documentation.
+/// Upstream's accumulator is a Haskell `String`, i.e. a `[Char]`, which can
+/// hold surrogates for the same reason this `Vec<u32>` can.
+fn lex_literal_body(cursor: &mut Cursor, delimiter: char) -> Result<Vec<u32>, LitLexError> {
+    let mut s = Vec::new();
     loop {
         match cursor.peek() {
             None => return Err(cursor.error(LitLexErrorKind::UnexpectedEndOfFile)),
@@ -344,24 +375,25 @@ fn lex_string_gap(cursor: &mut Cursor) -> Result<(), LitLexError> {
     }
 }
 
-/// `lexChar`: decode one (possibly escaped) character.
-fn lex_char(cursor: &mut Cursor) -> Result<char, LitLexError> {
+/// `lexChar`: decode one (possibly escaped) character, as a raw scalar value.
+fn lex_char(cursor: &mut Cursor) -> Result<u32, LitLexError> {
     match cursor.next() {
         None => Err(cursor.error(LitLexErrorKind::UnexpectedEndOfFile)),
         Some('\\') => lex_escape(cursor),
-        Some(c) => Ok(c),
+        // An unescaped character came from the `&str` input, so it is a `char`
+        // and hence never a surrogate.
+        Some(c) => Ok(c as u32),
     }
 }
 
 /// `lexEscape`: decode an escape sequence, the backslash already consumed.
-fn lex_escape(cursor: &mut Cursor) -> Result<char, LitLexError> {
+fn lex_escape(cursor: &mut Cursor) -> Result<u32, LitLexError> {
     let start = cursor.pos;
     match cursor.next() {
         None => Err(cursor.error(LitLexErrorKind::UnexpectedEndOfFile)),
         Some('^') => match cursor.next() {
-            Some(c) if ('@'..='_').contains(&c) => {
-                Ok(char::from_u32(c as u32 - '@' as u32).expect("in 0x00..=0x1F, always valid"))
-            }
+            // `chr (ord c - ord '@')`, always in `0x00 ..= 0x1F`.
+            Some(c) if ('@'..='_').contains(&c) => Ok(c as u32 - '@' as u32),
             _ => Err(cursor.error_from(start, LitLexErrorKind::InvalidControlCharacter)),
         },
         Some('x') => read_num(cursor, 16, start),
@@ -371,13 +403,14 @@ fn lex_escape(cursor: &mut Cursor) -> Result<char, LitLexError> {
             read_num_acc(cursor, 10, first, start)
         }
         Some(c) => match_escape_name(cursor, c)
+            .map(|c| c as u32)
             .ok_or_else(|| cursor.error_from(start, LitLexErrorKind::BadEscapeCode)),
     }
 }
 
 /// `readNum`: read one mandatory digit in the given `radix`, then continue
 /// as [`read_num_acc`].
-fn read_num(cursor: &mut Cursor, radix: u32, start: Position) -> Result<char, LitLexError> {
+fn read_num(cursor: &mut Cursor, radix: u32, start: Position) -> Result<u32, LitLexError> {
     let c = cursor
         .next()
         .ok_or_else(|| cursor.error(LitLexErrorKind::UnexpectedEndOfFile))?;
@@ -388,21 +421,26 @@ fn read_num(cursor: &mut Cursor, radix: u32, start: Position) -> Result<char, Li
 }
 
 /// `readNumAcc`: greedily consume further digits in `radix`, accumulating
-/// the numeral's value, then convert it to a `char`.
+/// the numeral's value, then bounds-check it as a code point.
+///
+/// The check is upstream's exactly — `i >= ord minBound && i <= ord maxBound`,
+/// i.e. `0 ..= 0x10FFFF` — and deliberately *not* Rust's `char::from_u32`,
+/// which additionally rejects the UTF-16 surrogates. See the module
+/// documentation's "Surrogates" section.
 ///
 /// # Deviation from the Haskell original
 ///
 /// Upstream accumulates into an unbounded-in-principle but actually
 /// machine-word-sized `Int`, with no explicit overflow guard; an absurdly
 /// long numeral (thousands of digits) could in principle wrap around.
-/// Wrapping arithmetic on an index that is about to be bounds-checked
-/// against a `char` is not a behaviour worth reproducing exactly, so this
+/// Wrapping arithmetic on a value that is about to be bounds-checked as a
+/// code point is not a behaviour worth reproducing exactly, so this
 /// accumulates with saturating arithmetic instead: an overflowing numeral
 /// saturates to `u32::MAX`, which then fails the same
 /// [`LitLexErrorKind::CharacterLiteralOutOfBounds`] check any
-/// too-large-but-non-overflowing numeral would fail. No numeral that fits in
-/// a real Rust `char` is affected.
-fn read_num_acc(cursor: &mut Cursor, radix: u32, first_digit: u32, start: Position) -> Result<char, LitLexError> {
+/// too-large-but-non-overflowing numeral would fail. No numeral naming a real
+/// code point is affected.
+fn read_num_acc(cursor: &mut Cursor, radix: u32, first_digit: u32, start: Position) -> Result<u32, LitLexError> {
     let mut acc: u32 = first_digit;
     loop {
         let mark = cursor.mark();
@@ -417,8 +455,16 @@ fn read_num_acc(cursor: &mut Cursor, radix: u32, first_digit: u32, start: Positi
             }
         }
     }
-    char::from_u32(acc).ok_or_else(|| cursor.error_from(start, LitLexErrorKind::CharacterLiteralOutOfBounds))
+    if acc <= MAX_CODE_POINT {
+        Ok(acc)
+    } else {
+        Err(cursor.error_from(start, LitLexErrorKind::CharacterLiteralOutOfBounds))
+    }
 }
+
+/// `ord (maxBound :: Char)`. `ord minBound` is 0, which a `u32` cannot go
+/// below, so only the upper half of upstream's guard needs stating.
+const MAX_CODE_POINT: u32 = 0x10FFFF;
 
 /* -------------------------------------------------------------------------- */
 /* The escape-name table (`sillyEscapeChars`)                                 */
