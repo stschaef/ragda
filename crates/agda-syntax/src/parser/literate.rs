@@ -149,7 +149,11 @@ fn mk_layers(pos: Position, tokens: Vec<(LayerRole, String)>) -> Layers {
         });
         cur = next;
     }
-    if out.is_empty() { empty_literate(pos) } else { out }
+    if out.is_empty() {
+        empty_literate(pos)
+    } else {
+        out
+    }
 }
 
 /// Flatten a sequence of layers into one role/character stream.
@@ -200,7 +204,15 @@ fn leading_blanks(line: &str) -> &str {
 /// character for one character so that string length (and hence position)
 /// is preserved. `bleach`.
 fn bleach(s: &str) -> String {
-    s.chars().map(|c| if c.is_whitespace() && c != '\t' { c } else { ' ' }).collect()
+    s.chars()
+        .map(|c| {
+            if c.is_whitespace() && c != '\t' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect()
 }
 
 /// Blank the non-code parts of a decomposed file, preserving the position of
@@ -208,7 +220,13 @@ fn bleach(s: &str) -> String {
 pub fn illiterate(layers: &[Layer]) -> String {
     layers
         .iter()
-        .map(|l| if is_code(l.role) { l.content.clone() } else { bleach(&l.content) })
+        .map(|l| {
+            if is_code(l.role) {
+                l.content.clone()
+            } else {
+                bleach(&l.content)
+            }
+        })
         .collect()
 }
 
@@ -265,7 +283,11 @@ fn find_percent_guarded_marker(line: &str, marker: &str) -> Option<usize> {
 /// literate Forester (`\agda{`/`}`): both alternate between prose, scanning
 /// for `begin_marker`, and code, scanning for `end_marker` at the start of a
 /// line (leading blanks aside).
-fn latex_style_tokens(mut s: &str, begin_marker: &str, end_marker: &str) -> Vec<(LayerRole, String)> {
+fn latex_style_tokens(
+    mut s: &str,
+    begin_marker: &str,
+    end_marker: &str,
+) -> Vec<(LayerRole, String)> {
     #[derive(Clone, Copy)]
     enum St {
         Prose,
@@ -361,7 +383,10 @@ fn md_begin_other(line: &str) -> bool {
 /// Recognize a closing fence: optional leading whitespace, `` ``` ``,
 /// optional trailing whitespace, nothing else on the line. `md_end`.
 fn md_end(line: &str) -> bool {
-    match line.trim_start_matches(char::is_whitespace).strip_prefix("```") {
+    match line
+        .trim_start_matches(char::is_whitespace)
+        .strip_prefix("```")
+    {
         Some(rest) => rest.chars().all(char::is_whitespace),
         None => false,
     }
@@ -445,7 +470,10 @@ fn literate_md_agda_only(pos: Position, s: &str) -> Layers {
 /// Recognize an RST comment/directive line: optional leading whitespace,
 /// `..`, then either nothing or a whitespace character. `r_comment`.
 fn is_rst_comment(line: &str) -> bool {
-    match line.trim_start_matches(char::is_whitespace).strip_prefix("..") {
+    match line
+        .trim_start_matches(char::is_whitespace)
+        .strip_prefix("..")
+    {
         None => false,
         Some(rest) => rest.is_empty() || rest.chars().next().is_some_and(char::is_whitespace),
     }
@@ -570,7 +598,11 @@ fn org_begin(line: &str) -> bool {
     let mut from = 0;
     while let Some(rel) = find_ascii_ci(&line[from..], marker) {
         let at = from + rel;
-        if line[at + marker.len()..].chars().next().is_some_and(char::is_whitespace) {
+        if line[at + marker.len()..]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+        {
             return true;
         }
         from = at + 1;
@@ -583,7 +615,8 @@ fn org_begin(line: &str) -> bool {
 fn org_end(line: &str) -> bool {
     let trimmed = line.trim_start_matches(char::is_whitespace);
     let marker = "#+end_src";
-    trimmed.len() >= marker.len() && trimmed.as_bytes()[..marker.len()].eq_ignore_ascii_case(marker.as_bytes())
+    trimmed.len() >= marker.len()
+        && trimmed.as_bytes()[..marker.len()].eq_ignore_ascii_case(marker.as_bytes())
 }
 
 fn org_tokens(mut s: &str) -> Vec<(LayerRole, String)> {
@@ -636,23 +669,50 @@ pub fn literate_org(pos: Position, s: &str) -> Layers {
 /// whether an untagged `` ``` `` fence counts as Agda code (`false`, Agda's
 /// default) or only an explicitly `` ```agda ``-tagged one does (`true`).
 pub fn literate_processors(only_agda_blocks: bool) -> Vec<(String, (Processor, FileType))> {
-    let md_processor: Processor =
-        if only_agda_blocks { literate_md_agda_only } else { literate_md_default };
+    let md_processor: Processor = if only_agda_blocks {
+        literate_md_agda_only
+    } else {
+        literate_md_default
+    };
     vec![
-        (".lagda".to_string(), (literate_tex as Processor, FileType::TexFileType)),
-        (".lagda.rst".to_string(), (literate_rst as Processor, FileType::RstFileType)),
-        (".lagda.tex".to_string(), (literate_tex as Processor, FileType::TexFileType)),
-        (".lagda.md".to_string(), (md_processor, FileType::MdFileType)),
-        (".lagda.org".to_string(), (literate_org as Processor, FileType::OrgFileType)),
-        (".lagda.tree".to_string(), (literate_tree as Processor, FileType::TreeFileType)),
+        (
+            ".lagda".to_string(),
+            (literate_tex as Processor, FileType::TexFileType),
+        ),
+        (
+            ".lagda.rst".to_string(),
+            (literate_rst as Processor, FileType::RstFileType),
+        ),
+        (
+            ".lagda.tex".to_string(),
+            (literate_tex as Processor, FileType::TexFileType),
+        ),
+        (
+            ".lagda.md".to_string(),
+            (md_processor, FileType::MdFileType),
+        ),
+        (
+            ".lagda.org".to_string(),
+            (literate_org as Processor, FileType::OrgFileType),
+        ),
+        (
+            ".lagda.tree".to_string(),
+            (literate_tree as Processor, FileType::TreeFileType),
+        ),
         // Typst shares Markdown's fenced-code-block syntax.
-        (".lagda.typ".to_string(), (md_processor, FileType::TypstFileType)),
+        (
+            ".lagda.typ".to_string(),
+            (md_processor, FileType::TypstFileType),
+        ),
     ]
 }
 
 /// The valid literate file extensions. `literateExts`.
 pub fn literate_exts() -> Vec<String> {
-    literate_processors(false).into_iter().map(|(ext, _)| ext).collect()
+    literate_processors(false)
+        .into_iter()
+        .map(|(ext, _)| ext)
+        .collect()
 }
 
 #[cfg(test)]
@@ -669,7 +729,10 @@ mod tests {
         let layers = f(Position::START, s);
         assert!(!layers.is_empty(), "processor produced no layers for {s:?}");
         let reconstructed: String = layers.iter().map(|l| l.content.as_str()).collect();
-        assert_eq!(reconstructed, s, "layer contents do not reconstruct the input");
+        assert_eq!(
+            reconstructed, s,
+            "layer contents do not reconstruct the input"
+        );
         layers
     }
 
@@ -700,7 +763,10 @@ mod tests {
         assert_eq!(layers.len(), 1);
         assert_eq!(layers[0].role, Markup);
         assert_eq!(layers[0].content, "");
-        assert_eq!(layers[0].interval, Interval::new(Position::START, Position::START));
+        assert_eq!(
+            layers[0].interval,
+            Interval::new(Position::START, Position::START)
+        );
     }
 
     /// The scenario named in the porting brief: a fenced code block starting
@@ -751,9 +817,15 @@ mod tests {
         assert_eq!(code[1].interval.start.line, 3);
         assert_eq!(code[2].content, "  ");
         // The markup carries neither the leading blanks nor a newline.
-        let markup: Vec<&str> = layers.iter().filter(|l| l.role == Markup).map(|l| l.content.as_str()).collect();
+        let markup: Vec<&str> = layers
+            .iter()
+            .filter(|l| l.role == Markup)
+            .map(|l| l.content.as_str())
+            .collect();
         assert_eq!(markup, vec!["\\begin{code}", "\\end{code}"]);
-        assert!(layers.iter().any(|l| l.role == Comment && l.content == " trailing\n"));
+        assert!(layers
+            .iter()
+            .any(|l| l.role == Comment && l.content == " trailing\n"));
     }
 
     #[test]
@@ -784,7 +856,11 @@ mod tests {
         assert_eq!(code[0].content, "\n");
         assert_eq!(code[1].content, "foo = 1\n");
         assert_eq!(code[1].interval.start.line, 3);
-        let markup: Vec<&str> = layers.iter().filter(|l| l.role == Markup).map(|l| l.content.as_str()).collect();
+        let markup: Vec<&str> = layers
+            .iter()
+            .filter(|l| l.role == Markup)
+            .map(|l| l.content.as_str())
+            .collect();
         assert_eq!(markup, vec!["\\agda{", "}"]);
     }
 
@@ -792,7 +868,9 @@ mod tests {
     fn rst_whole_line_markup_when_before_is_blank_or_empty() {
         let src = "::\n\n    code line\n\nafter\n";
         let layers = literate_rst(Position::START, src);
-        assert!(layers.iter().any(|l| l.role == Markup && l.content == "::\n"));
+        assert!(layers
+            .iter()
+            .any(|l| l.role == Markup && l.content == "::\n"));
         assert_eq!(code_layers(&layers)[0].content, "    code line\n");
     }
 
@@ -800,8 +878,12 @@ mod tests {
     fn rst_split_markup_when_double_colon_follows_a_word() {
         let src = "like this::\n\n    code line\n\nafter\n";
         let layers = literate_rst(Position::START, src);
-        assert!(layers.iter().any(|l| l.role == Comment && l.content == "like this:"));
-        assert!(layers.iter().any(|l| l.role == Markup && l.content == ":\n"));
+        assert!(layers
+            .iter()
+            .any(|l| l.role == Comment && l.content == "like this:"));
+        assert!(layers
+            .iter()
+            .any(|l| l.role == Markup && l.content == ":\n"));
         assert_eq!(code_layers(&layers)[0].content, "    code line\n");
     }
 
@@ -809,9 +891,14 @@ mod tests {
     fn rst_block_ends_at_the_first_line_breaking_the_established_indentation() {
         let src = "::\n\n    line one\n    line two\n  not indented enough\nafter\n";
         let layers = literate_rst(Position::START, src);
-        let code_content: String = code_layers(&layers).iter().map(|l| l.content.as_str()).collect();
+        let code_content: String = code_layers(&layers)
+            .iter()
+            .map(|l| l.content.as_str())
+            .collect();
         assert_eq!(code_content, "    line one\n    line two\n");
-        assert!(layers.iter().any(|l| l.role == Comment && l.content == "  not indented enough\n"));
+        assert!(layers
+            .iter()
+            .any(|l| l.role == Comment && l.content == "  not indented enough\n"));
     }
 
     #[test]
@@ -844,7 +931,11 @@ mod tests {
     fn atomize_layers_pairs_every_character_with_its_role() {
         let layers = literate_org(Position::START, "#+begin_src agda2\nab\n#+end_src\n");
         let atoms = atomize_layers(&layers);
-        let code_chars: String = atoms.iter().filter(|(r, _)| is_code(*r)).map(|(_, c)| *c).collect();
+        let code_chars: String = atoms
+            .iter()
+            .filter(|(r, _)| is_code(*r))
+            .map(|(_, c)| *c)
+            .collect();
         assert_eq!(code_chars, "ab\n");
     }
 
@@ -867,10 +958,22 @@ mod tests {
         // module in this in-progress port and is not guaranteed to derive
         // `PartialEq`/`Debug` yet.
         let procs = literate_processors(false);
-        assert!(matches!(procs.iter().find(|(e, _)| e == ".lagda").unwrap().1 .1, FileType::TexFileType));
-        assert!(matches!(procs.iter().find(|(e, _)| e == ".lagda.md").unwrap().1 .1, FileType::MdFileType));
-        assert!(matches!(procs.iter().find(|(e, _)| e == ".lagda.typ").unwrap().1 .1, FileType::TypstFileType));
-        assert!(matches!(procs.iter().find(|(e, _)| e == ".lagda.tree").unwrap().1 .1, FileType::TreeFileType));
+        assert!(matches!(
+            procs.iter().find(|(e, _)| e == ".lagda").unwrap().1 .1,
+            FileType::TexFileType
+        ));
+        assert!(matches!(
+            procs.iter().find(|(e, _)| e == ".lagda.md").unwrap().1 .1,
+            FileType::MdFileType
+        ));
+        assert!(matches!(
+            procs.iter().find(|(e, _)| e == ".lagda.typ").unwrap().1 .1,
+            FileType::TypstFileType
+        ));
+        assert!(matches!(
+            procs.iter().find(|(e, _)| e == ".lagda.tree").unwrap().1 .1,
+            FileType::TreeFileType
+        ));
     }
 
     #[test]

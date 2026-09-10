@@ -13,9 +13,12 @@
 //! `crate::common` should re-export rather than redefine them.  Nothing about
 //! their behaviour changes.
 //!
-//! `Fixity'` cannot be spelled in Rust; following the precedent of
-//! `Position' SrcFile` -> `PositionWithFile` in [`crate::position`], it is
-//! named [`Fixity_`].
+//! The prime of `Fixity'` cannot be spelled in Rust, so it becomes a trailing
+//! underscore: [`Fixity_`], and likewise the class `LensFixity'` becomes
+//! [`LensFixity_`].  (`Fixity'` is not the range-polymorphic `Foo'` of the
+//! porting conventions — it is a *different* type, a fixity paired with the
+//! notation declared for the same name — so it keeps a name of its own rather
+//! than merging into [`Fixity`].)
 //!
 //! The `Lens'` values `_fixityLevel` and `_fixityAssoc` are plain public fields
 //! here; the `LensFixity`/`LensFixity'` *classes*, which are genuinely

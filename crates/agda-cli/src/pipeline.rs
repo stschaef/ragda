@@ -50,6 +50,11 @@ use agda_utils::AbsolutePath;
 /// `Interaction` is not part of the file pipeline; it is the editor protocol
 /// (`--interaction`, `--interaction-json`), and it gets a stage name so that
 /// it too can report itself unimplemented in the one machine-readable format.
+// `Read`, `ScopeCheck` and `TypeCheck` have no constructor site yet: the read
+// stage currently reports its failures as Agda's plain "Cannot read file", and
+// the two back stages are behind the parser.  They stay because the enum is
+// the list of stages, not the list of stages that happen to be reachable.
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Stage {
     Read,
@@ -76,6 +81,7 @@ impl Stage {
         }
     }
 
+    #[allow(dead_code)] // Used by the tests, and by the harness once it links this.
     /// Every stage, in pipeline order.  `Interaction` is excluded: it is not
     /// part of the file pipeline.
     pub fn pipeline() -> &'static [Stage] {
@@ -308,6 +314,7 @@ const LEXER_MISSING: &str =
 const PARSER_MISSING: &str = "the parser is not ported yet (agda_syntax::parser)";
 
 /// Why lexing did not produce tokens.
+#[allow(dead_code)] // `Diagnostic` is constructed only under `--features lexer`.
 enum Lexed {
     /// A real lex error, to be reported as Agda reports it.
     Diagnostic(Diagnostic),

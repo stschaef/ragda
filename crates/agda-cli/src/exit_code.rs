@@ -29,6 +29,11 @@
 //! strike it off the menu.
 
 /// `AgdaError`.  The exit codes Agda itself uses.
+///
+/// Ported whole rather than trimmed to what the driver returns today: the
+/// point of this enum is to be the record of Agda's contract, and a harness
+/// reading it should see all of it.
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AgdaError {
     UnknownError,
@@ -51,6 +56,7 @@ impl AgdaError {
     }
 
     /// `agdaErrorFromInt`.
+    #[allow(dead_code)] // Used by the tests, and by any harness linking this.
     pub fn from_int(n: i32) -> Option<AgdaError> {
         [
             AgdaError::UnknownError,

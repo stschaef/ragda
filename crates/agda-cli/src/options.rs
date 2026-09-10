@@ -34,11 +34,15 @@ use std::path::PathBuf;
 /* Option types                                                               */
 /* -------------------------------------------------------------------------- */
 
+// `PragmaOptions` and `Verbosity` are part of this module's surface even
+// though `main` currently reaches them only through `CommandLineOptions`.
+#[allow(unused_imports)]
 #[cfg(feature = "driver-options")]
 pub use agda_driver::interaction::options::{
     CommandLineOptions, Help, HelpTopic, PragmaOptions, PrintAgdaVersion, Verbosity,
 };
 
+#[allow(unused_imports)]
 #[cfg(not(feature = "driver-options"))]
 pub use compat::{
     CommandLineOptions, Help, HelpTopic, PragmaOptions, PrintAgdaVersion, Verbosity,

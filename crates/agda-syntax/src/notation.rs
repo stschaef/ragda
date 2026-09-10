@@ -397,7 +397,8 @@ pub fn mk_notation(holes: &[NamedArg<HoleName>], ids: &[RString]) -> Result<Nota
         hole_map.push((
             y.thing,
             NotationPart::HolePart {
-                // This range is filled in by `mk_part`.
+                // This range is filled in below, when the part is looked
+                // up for an identifier of the right-hand side (`mkPart`).
                 range: Range::None,
                 hole: set_named_arg(h, Ranged::new(y.range.clone(), i)),
             },
@@ -409,7 +410,7 @@ pub fn mk_notation(holes: &[NamedArg<HoleName>], ids: &[RString]) -> Result<Nota
                 if x.thing == underscore {
                     NotationPart::WildPart(position)
                 } else {
-                    // Range filled in by `mk_part`.
+                    // Range filled in below, as for the hole part above.
                     NotationPart::VarPart {
                         range: Range::None,
                         position,

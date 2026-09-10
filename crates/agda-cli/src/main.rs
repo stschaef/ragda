@@ -96,6 +96,9 @@ fn run() -> i32 {
             return AgdaError::OptionError.to_int();
         }
     };
+    // From here on, messages that Agda would produce use the name Agda would
+    // use (`getProgName`); the port's own markers use `PROGRAM_NAME`.
+    let program_name = inv.agda.program_name.clone();
     let errors = Stream::for_options(inv.ragda.errors_to_stderr);
 
     // A budget is worth installing before anything allocates in earnest.

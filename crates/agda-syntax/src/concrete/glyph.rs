@@ -57,7 +57,11 @@ pub const ALL_UNICODE_OR_ASCII: [UnicodeOrAscii; 2] = [UnicodeOk, AsciiOnly];
 
 impl Boolean for UnicodeOrAscii {
     fn from_bool(b: bool) -> Self {
-        if b { UnicodeOk } else { AsciiOnly }
+        if b {
+            UnicodeOk
+        } else {
+            AsciiOnly
+        }
     }
 }
 

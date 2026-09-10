@@ -74,18 +74,6 @@ pub struct SrcRange {
     pub end: LineCol,
 }
 
-impl SrcRange {
-    /// The range of a whole-file diagnostic: the beginning of the file, which
-    /// is what Agda uses for e.g. `[InvalidFileName]` (`File.agda:1.1:`).
-    pub fn beginning_of_file(file: impl Into<String>) -> SrcRange {
-        SrcRange {
-            file: file.into(),
-            start: LineCol::new(1, 1),
-            end: LineCol::new(1, 1),
-        }
-    }
-}
-
 impl fmt::Display for SrcRange {
     /// `Pretty (Interval' a)` composed with `prettyInterval`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -144,6 +132,9 @@ pub struct Diagnostic {
 ///   than a place in it (`[InvalidExtensionError]` is reported this way,
 ///   because it is raised before anything has a position);
 /// * nothing at all, when the error carries `NoRange`.
+// `NoRange` and `Range` are constructed only under `--features lexer` today;
+// both are cases Agda really has, so both stay.
+#[allow(dead_code)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Location {
     NoRange,
