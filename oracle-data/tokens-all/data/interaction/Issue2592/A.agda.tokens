@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	interaction/Issue2592/A.agda
-#filetype	AgdaFileType
-sym	1:1:1-1:1:1	SymOpenVirtualBrace
-sym	1:1:1-4:1:4	SymOpenPragma
-kw	5:1:5-12:1:12	KwREWRITE
-sym	13:1:13-16:1:16	SymClosePragma
-#end	ok	4

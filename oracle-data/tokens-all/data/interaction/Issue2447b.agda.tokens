@@ -1,7 +1,0 @@
-#agda-tokens	1
-#file	interaction/Issue2447b.agda
-#filetype	AgdaFileType
-sym	1:1:1-1:1:1	SymOpenVirtualBrace
-kw	1:1:1-7:1:7	KwImport
-qid	8:1:8-28:1:28	8:1:8-18:1:18=Issue2447	18:1:18-28:1:28=Type-error
-#end	ok	3

@@ -75,21 +75,29 @@ impl IsWithP for Pattern {
 
 impl<P: IsWithP> IsWithP for Arg<P> {
     fn is_with_p(self) -> Option<Self> {
-        self.try_map(IsWithP::is_with_p)
+        let Arg { info, thing } = self;
+        Some(Arg {
+            info,
+            thing: thing.is_with_p()?,
+        })
     }
 
     fn has_with_p(&self) -> bool {
-        self.un_arg.has_with_p()
+        self.thing.has_with_p()
     }
 }
 
 impl<N, P: IsWithP> IsWithP for Named<N, P> {
     fn is_with_p(self) -> Option<Self> {
-        self.try_map(IsWithP::is_with_p)
+        let Named { name, thing } = self;
+        Some(Named {
+            name,
+            thing: thing.is_with_p()?,
+        })
     }
 
     fn has_with_p(&self) -> bool {
-        self.named_thing.has_with_p()
+        self.thing.has_with_p()
     }
 }
 
@@ -167,14 +175,10 @@ pub fn lhs_pattern_view(
         let n = rest.iter().take_while(|p| p.has_with_p()).count();
         let mut rest = rest;
         let tail = rest.split_off(n);
-        let head = p0
-            .is_with_p()
-            .expect("checked above")
-            .un_arg
-            .named_thing;
+        let head = p0.is_with_p().expect("checked above").thing.thing;
         let more = rest
             .into_iter()
-            .map(|p| p.is_with_p().expect("checked above").un_arg.named_thing);
+            .map(|p| p.is_with_p().expect("checked above").thing.thing);
         Some((
             LHSPatternView::LHSWithP(List1::cons(head, more.collect())),
             tail,
@@ -462,7 +466,7 @@ impl<T: CPatternLike> CPatternLike for List2<T> {
 
 impl<T: CPatternLike> CPatternLike for Arg<T> {
     fn visit_c_patterns(&self, f: &mut dyn FnMut(&Pattern)) {
-        self.un_arg.visit_c_patterns(f)
+        self.thing.visit_c_patterns(f)
     }
 
     fn map_c_patterns(
@@ -476,7 +480,7 @@ impl<T: CPatternLike> CPatternLike for Arg<T> {
 
 impl<N, T: CPatternLike> CPatternLike for Named<N, T> {
     fn visit_c_patterns(&self, f: &mut dyn FnMut(&Pattern)) {
-        self.named_thing.visit_c_patterns(f)
+        self.thing.visit_c_patterns(f)
     }
 
     fn map_c_patterns(
@@ -551,7 +555,7 @@ pub fn pattern_qnames<P: CPatternLike>(p: &P) -> Vec<QName> {
 
 /// `patternNames`: all identifiers in a pattern, unqualified.
 pub fn pattern_names(p: &Pattern) -> Vec<Name> {
-    pattern_qnames(p).into_iter().map(QName::unqualify).collect()
+    pattern_qnames(p).iter().map(QName::unqualify).collect()
 }
 
 /// `hasWithPatterns`: does the pattern contain a with-pattern?
@@ -650,7 +654,7 @@ pub fn reintroduce_ellipsis(e: ExpandedEllipsis, p: Pattern) -> Pattern {
     let hd = args.next().expect("patternAppView is non-empty");
     // Rebuild the head application, then wrap it in the ellipsis and re-apply
     // the with-arguments.
-    let mut core = hd.un_arg.named_thing;
+    let mut core = hd.thing.thing;
     for a in args {
         core = Pattern::AppP(Box::new(AppP { fun: core, arg: a }));
     }
@@ -771,10 +775,7 @@ mod tests {
         let p = Pattern::ParenP(r(1, 9), Box::new(wild(3, 4)));
         let v = pattern_app_view(p);
         assert_eq!(v.len(), 1);
-        assert!(matches!(
-            v.head().un_arg.named_thing,
-            Pattern::WildP(_)
-        ));
+        assert!(matches!(v.head().thing.thing, Pattern::WildP(_)));
     }
 
     #[test]
@@ -798,7 +799,7 @@ mod tests {
 
     #[test]
     fn lhs_core_add_spine_separates_with_patterns() {
-        let core = LHSCore::head(QName::default(), Vec::new());
+        let core = LHSCore::head(QName::underscore(), Vec::new());
         let app = default_named_arg(wild(1, 2));
         let wth = default_named_arg(Pattern::WithP(r(3, 6), Box::new(wild(4, 5))));
         let core = lhs_core_add_spine(core, vec![app.clone(), wth, app]);

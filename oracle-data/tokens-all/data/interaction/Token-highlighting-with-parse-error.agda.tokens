@@ -1,4 +1,0 @@
-#agda-tokens	1
-#file	interaction/Token-highlighting-with-parse-error.agda
-#error	ParseError	1:1:1		#-}
-#end	error

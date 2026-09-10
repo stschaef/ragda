@@ -22,9 +22,10 @@
 
 use super::Expr;
 use crate::common::{
-    ArgInfo, Cohesion, LensCohesion, LensLock, LensModalPolarity, LensQuantity, LensRelevance,
-    Lock, LockOrigin, ModalPolarity, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant,
-    PolarityModality, Q0Origin, QomegaOrigin, Quantity, Ranged, Relevance, with_standard_lock,
+    default_lock, default_polarity, no_user_quantity, with_standard_lock, ArgInfo, Cohesion,
+    LensCohesion, LensLock, LensModalPolarity, LensQuantity, LensRelevance, Lock, LockOrigin,
+    ModalPolarity, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, PolarityModality,
+    Q0Origin, Quantity, Ranged, Relevance, QωOrigin,
 };
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -177,10 +178,10 @@ pub fn quantity_attribute_table() -> [(&'static str, Quantity); 4] {
             "erased",
             Quantity::Quantity0(Q0Origin::Q0Erased(Range::None)),
         ),
-        ("ω", Quantity::Quantityomega(QomegaOrigin::Qomega(Range::None))),
+        ("ω", Quantity::Quantityω(QωOrigin::Qω(Range::None))),
         (
             "plenty",
-            Quantity::Quantityomega(QomegaOrigin::QomegaPlenty(Range::None)),
+            Quantity::Quantityω(QωOrigin::QωPlenty(Range::None)),
         ),
     ]
 }
@@ -245,10 +246,10 @@ pub fn expr_to_attribute(
 ) -> Option<Attribute> {
     if let Expr::Paren(_, inner) = &e {
         if let Expr::Tactic(_, t) = &**inner {
-            return Some(Attribute::TacticAttribute(Box::new(Ranged {
-                range: r,
-                thing: (**t).clone(),
-            })));
+            return Some(Attribute::TacticAttribute(Box::new(Ranged::new(
+                r,
+                (**t).clone(),
+            ))));
         }
     }
     string_to_attribute(&render(&e)).map(|a| a.set_range(r))
@@ -260,15 +261,16 @@ pub fn expr_to_attribute(
 
 /// `setAttribute`: set an attribute (of e.g. an [`crate::common::Arg`]),
 /// overwriting any previous value.
-pub fn set_attribute<A: LensAttribute>(attr: &Attribute, a: A) -> A {
+pub fn set_attribute<A: LensAttribute>(attr: &Attribute, mut a: A) -> A {
     match attr {
         Attribute::RelevanceAttribute(r) => a.set_relevance(r.clone()),
         Attribute::QuantityAttribute(q) => a.set_quantity(q.clone()),
         Attribute::CohesionAttribute(c) => a.set_cohesion(c.clone()),
         Attribute::PolarityAttribute(p) => a.set_modal_polarity(p.clone()),
         Attribute::LockAttribute(l) => a.set_lock(l.clone()),
-        Attribute::TacticAttribute(_) => a,
+        Attribute::TacticAttribute(_) => {}
     }
+    a
 }
 
 /// `setAttributes`: set attributes left to right, blindly overwriting previous
@@ -288,44 +290,54 @@ fn relevance_is_pristine<A: LensRelevance>(a: &A) -> bool {
     )
 }
 
-/// `noUserQuantity`.
-fn quantity_is_pristine<A: LensQuantity>(a: &A) -> bool {
-    match a.get_quantity() {
-        Quantity::Quantity0(o) => matches!(o, Q0Origin::Q0Inferred),
-        Quantity::Quantity1(_) => false,
-        Quantity::Quantityomega(o) => matches!(o, QomegaOrigin::QomegaInferred),
-    }
-}
-
 /// `null (getCohesion a)`.
 fn cohesion_is_pristine<A: LensCohesion>(a: &A) -> bool {
     matches!(a.get_cohesion(), Cohesion::Continuous)
 }
 
 /// `setPristineRelevance`: set the relevance if it is unset.
-pub fn set_pristine_relevance<A: LensRelevance>(r: Relevance, a: A) -> Option<A> {
-    relevance_is_pristine(&a).then(|| a.set_relevance(r))
+pub fn set_pristine_relevance<A: LensRelevance>(r: Relevance, mut a: A) -> Option<A> {
+    if !relevance_is_pristine(&a) {
+        return None;
+    }
+    a.set_relevance(r);
+    Some(a)
 }
 
 /// `setPristineQuantity`.
-pub fn set_pristine_quantity<A: LensQuantity>(q: Quantity, a: A) -> Option<A> {
-    quantity_is_pristine(&a).then(|| a.set_quantity(q))
+pub fn set_pristine_quantity<A: LensQuantity>(q: Quantity, mut a: A) -> Option<A> {
+    if !no_user_quantity(&a) {
+        return None;
+    }
+    a.set_quantity(q);
+    Some(a)
 }
 
 /// `setPristineCohesion`.
-pub fn set_pristine_cohesion<A: LensCohesion>(c: Cohesion, a: A) -> Option<A> {
-    cohesion_is_pristine(&a).then(|| a.set_cohesion(c))
+pub fn set_pristine_cohesion<A: LensCohesion>(c: Cohesion, mut a: A) -> Option<A> {
+    if !cohesion_is_pristine(&a) {
+        return None;
+    }
+    a.set_cohesion(c);
+    Some(a)
 }
 
 /// `setPristinePolarity`.
-pub fn set_pristine_polarity<A: LensModalPolarity>(p: PolarityModality, a: A) -> Option<A> {
-    (a.get_modal_polarity() == PolarityModality::default())
-        .then(|| a.set_modal_polarity(p))
+pub fn set_pristine_polarity<A: LensModalPolarity>(p: PolarityModality, mut a: A) -> Option<A> {
+    if a.get_modal_polarity() != default_polarity() {
+        return None;
+    }
+    a.set_modal_polarity(p);
+    Some(a)
 }
 
 /// `setPristineLock`.
-pub fn set_pristine_lock<A: LensLock>(l: Lock, a: A) -> Option<A> {
-    (a.get_lock() == Lock::IsNotLock).then(|| a.set_lock(l))
+pub fn set_pristine_lock<A: LensLock>(l: Lock, mut a: A) -> Option<A> {
+    if a.get_lock() != default_lock() {
+        return None;
+    }
+    a.set_lock(l);
+    Some(a)
 }
 
 /// `setPristineAttribute`: set an attribute only if it has not been set.

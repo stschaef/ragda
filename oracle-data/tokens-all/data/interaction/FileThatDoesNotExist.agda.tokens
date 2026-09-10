@@ -1,6 +1,0 @@
-#agda-tokens	1
-#file	interaction/FileThatDoesNotExist.agda
-#filetype	AgdaFileType
-comment	1:1:1-15:1:15	-- Placeholder
-sym	16:2:1-16:2:1	SymOpenVirtualBrace
-#end	ok	2

@@ -1,4 +1,0 @@
-#agda-tokens	1
-#file	Fail/Issue3962.agda
-#error	ParseError	268:12:8	Unterminated '{-'	{
-#end	error

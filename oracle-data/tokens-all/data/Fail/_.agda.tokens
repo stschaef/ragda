@@ -1,7 +1,0 @@
-#agda-tokens	1
-#file	Fail/_.agda
-#filetype	AgdaFileType
-comment	1:1:1-71:1:71	-- Previously Agda accepted invalid module names when no module header
-comment	72:2:1-85:2:14	-- was given.
-sym	86:3:1-86:3:1	SymOpenVirtualBrace
-#end	ok	3

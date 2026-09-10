@@ -1,6 +1,0 @@
-#agda-tokens	1
-#file	interaction/Issue8634.agda
-#filetype	AgdaFileType
-comment	1:1:1-40:1:40	-- Placeholder file for testsuite logic
-sym	41:2:1-41:2:1	SymOpenVirtualBrace
-#end	ok	2

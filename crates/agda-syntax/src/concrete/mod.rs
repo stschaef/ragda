@@ -75,15 +75,15 @@ pub mod glyph;
 pub mod name;
 pub mod pattern;
 
-use crate::common::aspect::Aspects;
+use crate::common::aspect::{Aspects, Induction};
 use crate::common::{
     self, Access, Arg, ArgInfo, BackendName, BinderNameOrigin, Catchall, Erased, Hiding,
     IsInstance, KwRange, LensHiding, LensRelevance, MaybePlaceholder, Named, NamedArg, Named_,
-    Origin, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, Overlappable, RString, Ranged,
-    Relevance, TerminationCheck, WithHiding, default_arg, default_named_arg, hide, make_instance,
-    named_arg, OverlapMode,
+    Nat, Origin, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, OverlapMode,
+    Overlappable, RString, Ranged, Relevance, TerminationCheck, WithHiding, default_arg,
+    default_named_arg, hide, make_instance, un_arg_keep_hiding,
 };
-use crate::fixity::Fixity;
+use crate::fixity::{Fixity, Fixity_};
 use crate::literal::Literal;
 use crate::notation::Notation;
 use crate::position::{fuse_ranges, HasRange, KillRange, Range, SetRange};
@@ -362,7 +362,7 @@ impl<A: KillRange> KillRange for FieldAssignment<A> {
 
 impl HasRange for ModuleAssignment {
     fn range(&self) -> Range {
-        range3(&self.qname, &self.expr, &self.import_dir)
+        range3(&self.qname, &self.expr[..], &self.import_dir)
     }
 }
 
@@ -413,10 +413,7 @@ pub enum Expr {
     /// `1` or `"foo"`
     Lit(Range, Box<Literal>),
     /// `?` or `{! ... !}`; the number is the interaction point's index.
-    ///
-    /// Deviation: `Maybe Nat` is `Option<i32>` rather than `Option<isize>`;
-    /// interaction points are numbered sequentially from zero within a file.
-    QuestionMark(Range, Option<i32>),
+    QuestionMark(Range, Option<Nat>),
     /// `_` or `_A_5`
     Underscore(Range, Option<Symbol>),
     /// A juxtaposition `e1 e2 .. en`, *before* the operator parser has run.
@@ -1121,7 +1118,7 @@ impl<A: KillRange> KillRange for Binder<A> {
 pub struct BoundName {
     pub name: Name,
     /// `bnameFixity`.
-    pub fixity: Fixity,
+    pub fixity: Fixity_,
     /// `bnameTactic`: from an `@tactic` attribute.
     pub tactic: TacticAttribute,
     /// `bnameIsFinite`: `@finite` cannot be parsed, it comes from the builtin
@@ -1131,7 +1128,7 @@ pub struct BoundName {
 
 impl BoundName {
     /// `mkBoundName`.
-    pub fn new(name: Name, fixity: Fixity) -> Self {
+    pub fn new(name: Name, fixity: Fixity_) -> Self {
         BoundName {
             name,
             fixity,
@@ -1142,7 +1139,7 @@ impl BoundName {
 
     /// `mkBoundName_`: no fixity declared.
     pub fn from_name(name: Name) -> Self {
-        BoundName::new(name, Fixity::default())
+        BoundName::new(name, Fixity_::NONE)
     }
 }
 
@@ -1241,10 +1238,10 @@ impl LensHiding for LamBinding {
         }
     }
 
-    fn map_hiding(self, f: impl FnOnce(Hiding) -> Hiding) -> Self {
+    fn map_hiding(&mut self, f: impl FnOnce(Hiding) -> Hiding) {
         match self {
-            LamBinding::DomainFree(x) => LamBinding::DomainFree(Box::new(x.map_hiding(f))),
-            LamBinding::DomainFull(a) => LamBinding::DomainFull(Box::new(a.map_hiding(f))),
+            LamBinding::DomainFree(x) => x.map_hiding(f),
+            LamBinding::DomainFull(a) => a.map_hiding(f),
         }
     }
 }
@@ -1313,20 +1310,18 @@ impl LensHiding for TypedBinding {
         }
     }
 
-    fn map_hiding(self, f: impl FnOnce(Hiding) -> Hiding) -> Self {
-        match self {
-            TypedBinding::TBind(r, b) => {
-                let TBind { binders, ty } = *b;
-                let h = f(binders.head().get_hiding());
-                TypedBinding::TBind(
-                    r,
-                    Box::new(TBind {
-                        binders: binders.map(|x| x.map_hiding(|_| h.clone())),
-                        ty,
-                    }),
-                )
+    /// Deviation: upstream maps the function over each binder separately, but
+    /// the trait here hands us an `FnOnce`.  All binders of one `TBind` sit
+    /// inside the same pair of brackets and therefore share their hiding —
+    /// which is exactly why `get_hiding` may look at the first one — so
+    /// applying the function once and storing the result in every binder is
+    /// the same thing on well-formed input.
+    fn map_hiding(&mut self, f: impl FnOnce(Hiding) -> Hiding) {
+        if let TypedBinding::TBind(_, b) = self {
+            let h = f(b.binders.head().get_hiding());
+            for x in b.binders.iter_mut() {
+                x.set_hiding(h.clone());
             }
-            b @ TypedBinding::TLet(..) => b,
         }
     }
 }
@@ -1340,20 +1335,13 @@ impl LensRelevance for TypedBinding {
         }
     }
 
-    fn map_relevance(self, f: impl FnOnce(Relevance) -> Relevance) -> Self {
-        match self {
-            TypedBinding::TBind(r, b) => {
-                let TBind { binders, ty } = *b;
-                let rel = f(binders.head().get_relevance());
-                TypedBinding::TBind(
-                    r,
-                    Box::new(TBind {
-                        binders: binders.map(|x| x.map_relevance(|_| rel.clone())),
-                        ty,
-                    }),
-                )
+    /// See [`LensHiding::map_hiding`] for why one application suffices.
+    fn map_relevance(&mut self, f: impl FnOnce(Relevance) -> Relevance) {
+        if let TypedBinding::TBind(_, b) = self {
+            let rel = f(b.binders.head().get_relevance());
+            for x in b.binders.iter_mut() {
+                x.set_relevance(rel.clone());
             }
-            b @ TypedBinding::TLet(..) => b,
         }
     }
 }
@@ -1380,7 +1368,7 @@ pub type DefParameters = Box<[WithHiding<Named_<Name>>]>;
 /// here (upstream this is `__IMPOSSIBLE__`).
 pub fn parameters_to_def_parameters(ps: Parameters) -> DefParameters {
     fn strip(x: NamedArg<Binder>) -> WithHiding<Named_<Name>> {
-        common::un_arg_keep_hiding(x).map(|n| n.map(|b| b.name.name))
+        un_arg_keep_hiding(x).map(|n| n.map(|b| b.name.name))
     }
     let mut out = Vec::new();
     for p in ps.into_vec() {
@@ -1402,10 +1390,10 @@ pub fn def_parameters_to_parameters(ps: DefParameters) -> Parameters {
     ps.into_vec()
         .into_iter()
         .map(|wh| {
-            let (h, n) = (wh.hiding.clone(), wh.thing);
-            LamBinding::DomainFree(Box::new(
-                default_arg(n.map(Binder::from_name)).set_hiding(h),
-            ))
+            let WithHiding { hiding, thing } = wh;
+            let mut arg = default_arg(thing.map(Binder::from_name));
+            arg.set_hiding(hiding);
+            LamBinding::DomainFree(Box::new(arg))
         })
         .collect()
 }
@@ -1516,7 +1504,7 @@ pub type WithExpr = Named<Name, Arg<Expr>>;
 
 impl HasRange for LHS {
     fn range(&self) -> Range {
-        range3(&self.original_pattern, &self.rewrite_eqn, &self.with_expr)
+        range3(&self.original_pattern, &self.rewrite_eqn[..], &self.with_expr[..])
     }
 }
 
@@ -1682,7 +1670,7 @@ impl<D> WhereClause<D> {
     }
 }
 
-impl<D: HasRange> HasRange for WhereClause<D> {
+impl HasRange for WhereClause {
     fn range(&self) -> Range {
         match self {
             WhereClause::NoWhere => Range::None,
@@ -1854,7 +1842,7 @@ pub type TypeSignatureOrInstanceBlock = Declaration;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecordDirective {
     /// Range of the `[co]inductive` keyword.
-    Induction(Ranged<common::Induction>),
+    Induction(Ranged<Induction>),
     Constructor(Name, IsInstance),
     /// Range of the `[no-]eta-equality` keyword.
     Eta(Ranged<common::HasEta0>),
@@ -2705,8 +2693,16 @@ impl AppView {
 /// `toNamedArg`: parse outermost hiding information.
 pub fn to_named_arg(e: Expr) -> NamedArg<Expr> {
     match e {
-        Expr::HiddenArg(_, n) => hide(default_arg(*n)),
-        Expr::InstanceArg(_, n) => make_instance(default_arg(*n)),
+        Expr::HiddenArg(_, n) => {
+            let mut a = default_arg(*n);
+            hide(&mut a);
+            a
+        }
+        Expr::InstanceArg(_, n) => {
+            let mut a = default_arg(*n);
+            make_instance(&mut a);
+            a
+        }
         e => default_named_arg(e),
     }
 }
@@ -2715,17 +2711,40 @@ pub fn to_named_arg(e: Expr) -> NamedArg<Expr> {
 pub fn un_named_arg(narg: NamedArg<Expr>) -> Expr {
     let r = narg.range();
     match narg.get_hiding() {
-        Hiding::Hidden => Expr::HiddenArg(r, Box::new(narg.un_arg)),
-        Hiding::Instance(_) => Expr::InstanceArg(r, Box::new(narg.un_arg)),
-        Hiding::NotHidden => narg.un_arg.named_thing,
+        Hiding::Hidden => Expr::HiddenArg(r, Box::new(narg.thing)),
+        Hiding::Instance(_) => Expr::InstanceArg(r, Box::new(narg.thing)),
+        Hiding::NotHidden => narg.thing.thing,
     }
+}
+
+/// `traverse` for a [`NamedArg`], which `crate::common` does not provide.
+fn try_map_named_arg<A, B>(
+    a: NamedArg<A>,
+    f: impl FnOnce(A) -> Option<B>,
+) -> Option<NamedArg<B>> {
+    let Arg { info, thing } = a;
+    Some(Arg {
+        info,
+        thing: try_map_named(thing, f)?,
+    })
+}
+
+/// `traverse` for a [`Named`].
+fn try_map_named<N, A, B>(
+    n: Named<N, A>,
+    f: impl FnOnce(A) -> Option<B>,
+) -> Option<Named<N, B>> {
+    Some(Named {
+        name: n.name,
+        thing: f(n.thing)?,
+    })
 }
 
 /// `isSingleIdentifierP`.
 pub fn is_single_identifier_p(p: &Pattern) -> Option<Name> {
     match p {
         Pattern::IdentP(_, q) => q.is_unqualified().cloned(),
-        Pattern::WildP(r) => Some(name::no_name(r.clone())),
+        Pattern::WildP(r) => Some(Name::no_name(r.clone())),
         Pattern::ParenP(_, p) => is_single_identifier_p(p),
         _ => None,
     }
@@ -2742,13 +2761,13 @@ pub fn remove_paren_p(p: Pattern) -> Pattern {
 /// `observeHiding`: the hiding status of an expression.
 pub fn observe_hiding(e: Expr) -> WithHiding<Expr> {
     match e {
-        Expr::HiddenArg(_, n) if n.name_of.is_none() => WithHiding {
+        Expr::HiddenArg(_, n) if n.name.is_none() => WithHiding {
             hiding: Hiding::Hidden,
-            thing: n.named_thing,
+            thing: n.thing,
         },
-        Expr::InstanceArg(_, n) if n.name_of.is_none() => WithHiding {
+        Expr::InstanceArg(_, n) if n.name.is_none() => WithHiding {
             hiding: Hiding::Instance(Overlappable::NoOverlap),
-            thing: n.named_thing,
+            thing: n.thing,
         },
         e => WithHiding {
             hiding: Hiding::NotHidden,
@@ -2776,7 +2795,10 @@ pub fn observe_relevance(e: Expr) -> (Relevance, Expr) {
 pub fn observe_modifiers(e: Expr) -> Arg<Expr> {
     let (rel, e) = observe_relevance(e);
     let WithHiding { hiding, thing } = observe_hiding(e);
-    default_arg(thing).set_relevance(rel).set_hiding(hiding)
+    let mut a = default_arg(thing);
+    a.set_relevance(rel);
+    a.set_hiding(hiding);
+    a
 }
 
 /// `returnExpr`: the codomain of a (possibly nested) function type.
@@ -2810,27 +2832,19 @@ pub fn expr_to_pattern_with_holes(e: Expr) -> Pattern {
 /// returns `Some`.
 pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> Option<Pattern> {
     // `pushUnderBracesP`.
-    fn push_under_braces_p(
-        r: Range,
-        f: &dyn Fn(Pattern) -> Pattern,
-        p: Pattern,
-    ) -> Pattern {
+    fn push_under_braces_p(r: Range, f: &dyn Fn(Pattern) -> Pattern, p: Pattern) -> Pattern {
         match p {
-            Pattern::HiddenP(_, n) => Pattern::HiddenP(r, Box::new(n.map(f))),
-            Pattern::InstanceP(_, n) => Pattern::InstanceP(r, Box::new(n.map(f))),
+            Pattern::HiddenP(_, n) => Pattern::HiddenP(r, Box::new(n.map(|p| f(p)))),
+            Pattern::InstanceP(_, n) => Pattern::InstanceP(r, Box::new(n.map(|p| f(p)))),
             p => f(p),
         }
     }
 
     // `pushUnderBracesE`.
-    fn push_under_braces_e(
-        r: Range,
-        f: &dyn Fn(Expr) -> Pattern,
-        e: Expr,
-    ) -> Pattern {
+    fn push_under_braces_e(r: Range, f: &dyn Fn(Expr) -> Pattern, e: Expr) -> Pattern {
         match e {
-            Expr::HiddenArg(_, n) => Pattern::HiddenP(r, Box::new(n.map(f))),
-            Expr::InstanceArg(_, n) => Pattern::InstanceP(r, Box::new(n.map(f))),
+            Expr::HiddenArg(_, n) => Pattern::HiddenP(r, Box::new(n.map(|e| f(e)))),
+            Expr::InstanceArg(_, n) => Pattern::InstanceP(r, Box::new(n.map(|e| f(e)))),
             e => f(e),
         }
     }
@@ -2840,7 +2854,7 @@ pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> O
         Expr::App(_, b) => {
             let App { fun, arg } = *b;
             let f = expr_to_pattern(fun, fallback)?;
-            let a = arg.try_map(|n| n.try_map(|e| expr_to_pattern(e, fallback)))?;
+            let a = try_map_named_arg(arg, |e| expr_to_pattern(e, fallback))?;
             Some(Pattern::AppP(Box::new(AppP { fun: f, arg: a })))
         }
         Expr::Paren(r, e) => Some(Pattern::ParenP(
@@ -2889,15 +2903,20 @@ pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> O
         }
         // Float patterns are disallowed: equality on floating point numbers is
         // not stable across architectures and compiler flags.
-        e @ Expr::Lit(_, _) if matches!(&e, Expr::Lit(_, l) if l.is_float()) => fallback(e),
-        Expr::Lit(r, l) => Some(Pattern::LitP(r, l)),
+        Expr::Lit(r, l) => {
+            if matches!(*l, Literal::LitFloat(_)) {
+                fallback(Expr::Lit(r, l))
+            } else {
+                Some(Pattern::LitP(r, l))
+            }
+        }
         Expr::HiddenArg(r, n) => Some(Pattern::HiddenP(
             r,
-            Box::new(n.try_map(|e| expr_to_pattern(e, fallback))?),
+            Box::new(try_map_named(*n, |e| expr_to_pattern(e, fallback))?),
         )),
         Expr::InstanceArg(r, n) => Some(Pattern::InstanceP(
             r,
-            Box::new(n.try_map(|e| expr_to_pattern(e, fallback))?),
+            Box::new(try_map_named(*n, |e| expr_to_pattern(e, fallback))?),
         )),
         Expr::RawApp(r, es) => Some(Pattern::RawAppP(
             r,
@@ -2954,10 +2973,8 @@ pub fn is_absurd_p(p: &Pattern) -> Option<(Range, Hiding)> {
         Pattern::AbsurdP(r) => Some((r.clone(), Hiding::NotHidden)),
         Pattern::AsP(_, b) => is_absurd_p(&b.pattern),
         Pattern::ParenP(_, p) => is_absurd_p(p),
-        Pattern::HiddenP(_, np) => {
-            is_absurd_p(&np.named_thing).map(|(r, _)| (r, Hiding::Hidden))
-        }
-        Pattern::InstanceP(_, np) => is_absurd_p(&np.named_thing)
+        Pattern::HiddenP(_, np) => is_absurd_p(&np.thing).map(|(r, _)| (r, Hiding::Hidden)),
+        Pattern::InstanceP(_, np) => is_absurd_p(&np.thing)
             .map(|(r, _)| (r, Hiding::Instance(Overlappable::YesOverlap))),
         _ => None,
     }
@@ -3037,9 +3054,10 @@ mod tests {
 
     #[test]
     fn pi_range_fuses_telescope_and_body() {
-        let tel = List1::singleton(TypedBinding::TLet(r(1, 3), List1::singleton(
-            Declaration::Opaque(Default::default(), Box::new([])),
-        )));
+        let tel = List1::singleton(TypedBinding::TLet(
+            r(1, 3),
+            List1::singleton(Declaration::Opaque(KwRange::default(), Box::new([]))),
+        ));
         let e = Expr::Pi(tel, Box::new(und(8, 9)));
         let iv = e.range().to_interval().expect("non-empty");
         assert_eq!((iv.start.pos, iv.end.pos), (1, 9));

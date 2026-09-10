@@ -163,7 +163,13 @@ SORT_RENAMES = [
 ]
 
 
-def normalise(src, tier):
+# Comment stripping only makes sense for source files.  Golden outputs (.err,
+# .out, .warn, .tex, .html) contain `--flag' text that is not a comment.
+SOURCEY = ('.hs', '.hs-boot', '.x', '.y', '.agda', '.lagda',
+           '.lagda.rst', '.lagda.md', '.lagda.tex', '.lagda.typ', '.lagda.tree')
+
+
+def normalise(src, tier, rel=''):
     if tier >= 1:                                   # branding
         src = (src.replace('Mikan', 'Agda')
                   .replace('mikan', 'agda')
@@ -175,7 +181,8 @@ def normalise(src, tier):
         src = re.sub(r'^(\s*import\s+)([\w.]+)(\s+)qualified\b',
                      r'\1qualified \2', src, flags=re.M)
     if tier >= 4:                                   # code only
-        src = strip_comments(src)
+        if rel.endswith(SOURCEY):
+            src = strip_comments(src)
         lines = (re.sub(r'\s+', ' ', ln).strip() for ln in src.split('\n'))
         src = '\n'.join(ln for ln in lines if ln)
     return src
@@ -196,7 +203,7 @@ def main():
         dst = os.path.join(dstroot, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         with open(dst, 'w', encoding='utf-8', errors='surrogateescape') as f:
-            f.write(normalise(src, tier))
+            f.write(normalise(src, tier, rel))
 
 
 main()
@@ -214,22 +221,59 @@ python3 "$OUTDIR/normalise.py" "$TIER" "$MIKAN_ROOT" "$OUTDIR/n$TIER-mikan" "$OU
 
 # ------------------------------------------------------------- the diffing
 rm -rf "$OUTDIR/diffs"; mkdir -p "$OUTDIR/diffs"
-: > "$OUTDIR/manifest.tsv"
-while IFS= read -r rel; do
-  raw=$(diff "$OUTDIR/n0-agda/$rel"     "$OUTDIR/n0-mikan/$rel"     | grep -c '^[<>]' || true)
-  n=$(  diff "$OUTDIR/n$TIER-agda/$rel" "$OUTDIR/n$TIER-mikan/$rel" | grep -c '^[<>]' || true)
-  if   [ "$n" -eq 0 ];   then bucket=identical
-  elif [ "$n" -le 10 ];  then bucket=trivial
-  elif [ "$n" -le 100 ]; then bucket=moderate
-  else                        bucket=substantial
-  fi
-  if [ "$n" -gt 0 ]; then
-    mkdir -p "$OUTDIR/diffs/$(dirname "$rel")"
-    diff -u "$OUTDIR/n$TIER-agda/$rel" "$OUTDIR/n$TIER-mikan/$rel" \
-      > "$OUTDIR/diffs/$rel.diff" || true
-  fi
-  printf '%s\t%s\t%s\t%s\n' "$bucket" "$n" "$raw" "$rel" >> "$OUTDIR/manifest.tsv"
-done < "$OUTDIR/both.txt"
+cat > "$OUTDIR/compare.py" <<'CMP'
+"""Diff the two normalised trees and classify every shared file.
+
+Usage: compare.py OUTDIR TIER
+Writes OUTDIR/manifest.tsv and OUTDIR/diffs/<path>.diff.
+"""
+import difflib, os, sys
+
+outdir, tier = sys.argv[1], sys.argv[2]
+
+
+def read(p):
+    with open(p, encoding='utf-8', errors='surrogateescape') as f:
+        return f.read().splitlines(keepends=True)
+
+
+def changed(a, b):
+    """Number of added + removed lines, as `diff | grep -c '^[<>]'` counts."""
+    n = 0
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(
+            None, a, b, autojunk=False).get_opcodes():
+        if op != 'equal':
+            n += (i2 - i1) + (j2 - j1)
+    return n
+
+
+with open(os.path.join(outdir, 'both.txt')) as f:
+    rels = [ln.rstrip('\n') for ln in f if ln.strip()]
+
+rows = []
+for rel in rels:
+    a0, b0 = read(f'{outdir}/n0-agda/{rel}'), read(f'{outdir}/n0-mikan/{rel}')
+    raw = 0 if a0 == b0 else changed(a0, b0)
+    if tier == '0':
+        an, bn, n = a0, b0, raw
+    else:
+        an = read(f'{outdir}/n{tier}-agda/{rel}')
+        bn = read(f'{outdir}/n{tier}-mikan/{rel}')
+        n = 0 if an == bn else changed(an, bn)
+    bucket = ('identical' if n == 0 else 'trivial' if n <= 10 else
+              'moderate' if n <= 100 else 'substantial')
+    if n:
+        dst = f'{outdir}/diffs/{rel}.diff'
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, 'w', encoding='utf-8', errors='surrogateescape') as f:
+            f.writelines(difflib.unified_diff(
+                an, bn, fromfile=f'agda/{rel}', tofile=f'mikan/{rel}'))
+    rows.append(f'{bucket}\t{n}\t{raw}\t{rel}\n')
+
+with open(os.path.join(outdir, 'manifest.tsv'), 'w') as f:
+    f.writelines(rows)
+CMP
+python3 "$OUTDIR/compare.py" "$OUTDIR" "$TIER"
 
 # ------------------------------------------------------------- the report
 echo "diff-dialects.sh  (mode=$MODE, tier=$TIER)"

@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	interaction/FileNotFound.agda
-#filetype	AgdaFileType
-comment	1:1:1-23:1:23	-- Andreas, 2024-08-03
-comment	24:2:1-73:2:50	-- Trigger error "file not found" in interaction.
-comment	75:4:1-111:4:37	-- This file is intentionally empty.
-sym	112:5:1-112:5:1	SymOpenVirtualBrace
-#end	ok	4

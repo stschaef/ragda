@@ -1,7 +1,0 @@
-#agda-tokens	1
-#file	interaction/Issue6333.agda
-#filetype	AgdaFileType
-comment	1:1:1-38:1:38	-- This file intentionally left blank
-comment	39:2:1-91:2:53	-- just to make the test script recognize a testcase
-sym	92:3:1-92:3:1	SymOpenVirtualBrace
-#end	ok	3

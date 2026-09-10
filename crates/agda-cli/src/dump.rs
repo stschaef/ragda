@@ -173,14 +173,17 @@ fn end_of(s: &str) -> LineCol {
 
 /// Convert one token into a dump line.
 ///
+/// The kind is the `Token` constructor name verbatim; the detail is the
+/// token's own text where it has one (identifiers, strings, comments) and the
+/// payload constructor's name where it does not (keywords, symbols), so that a
+/// dump reads against `Agda/Syntax/Parser/Tokens.hs` without a decoder ring.
+///
 /// # Reconciliation note
 ///
-/// This is the *only* place in `agda-cli` that names constructors of
-/// `agda_syntax::parser::tokens::Token`, and it is written against the names
-/// PORTING.md predicts from `Agda/Syntax/Parser/Tokens.hs` rather than against
-/// a module that exists.  It is behind the off-by-default `lexer` feature so
-/// that a mismatch cannot break `cargo build -p agda-cli`; when the lexer
-/// lands, this function is what needs fixing up, and nothing else.
+/// This is the only place in `agda-cli` that matches on
+/// `agda_syntax::parser::tokens::Token`.  It is written against the enum as it
+/// stands, but it is behind the off-by-default `lexer` feature because
+/// `agda-syntax` does not compile yet.
 #[cfg(feature = "lexer")]
 pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Line {
     use agda_syntax::parser::tokens::Token;
@@ -188,31 +191,57 @@ pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Lin
 
     let (kind, detail): (&'static str, String) = match tok {
         Token::TokKeyword(kw, _) => ("TokKeyword", format!("{kw:?}")),
-        Token::TokId((_, s)) => ("TokId", s.to_string()),
+        Token::TokId(_, s) => ("TokId", s.as_str().to_owned()),
         Token::TokQId(parts) => (
             "TokQId",
-            parts
-                .iter()
-                .map(|(_, s)| s.to_string())
-                .collect::<Vec<_>>()
-                .join(""),
+            parts.iter().map(|(_, s)| s.as_str()).collect::<String>(),
         ),
-        Token::TokQual_(q) => ("TokQual", format!("{q:?}")),
+        Token::TokQual(q) => ("TokQual", format!("{:?}", q.token)),
         Token::TokLiteral(l) => ("TokLiteral", format!("{l:?}")),
         Token::TokSymbol(sym, _) => ("TokSymbol", format!("{sym:?}")),
-        Token::TokString((_, s)) => ("TokString", s.to_string()),
-        Token::TokTeX((_, s)) => ("TokTeX", s.to_string()),
-        Token::TokMarkup((_, s)) => ("TokMarkup", s.to_string()),
-        Token::TokComment((_, s)) => ("TokComment", s.to_string()),
+        Token::TokString(_, s) => ("TokString", s.clone()),
+        Token::TokTeX(_, s) => ("TokTeX", s.clone()),
+        Token::TokMarkup(_, s) => ("TokMarkup", s.clone()),
+        Token::TokComment(_, s) => ("TokComment", s.clone()),
         Token::TokDummy => ("TokDummy", String::new()),
         Token::TokEOF(_) => ("TokEOF", String::new()),
     };
-    let r = tok.get_range();
-    let (start, end) = match (r.start(), r.end()) {
-        (Some(s), Some(e)) => (LineCol::new(s.line, s.col), LineCol::new(e.line, e.col)),
-        _ => (LineCol::new(0, 0), LineCol::new(0, 0)),
+    Line::new(index, start_of(tok), end_of_range(tok), kind, &detail)
+}
+
+/// A token's start and end as the dump prints them.  A token with no range at
+/// all (only `TokDummy`) gets `0.0-0.0`, which no real position can be.
+#[cfg(feature = "lexer")]
+fn start_of<T: agda_syntax::position::HasRange>(x: &T) -> LineCol {
+    x.range()
+        .start()
+        .map_or(LineCol::new(0, 0), |p| LineCol::new(p.line, p.col))
+}
+
+#[cfg(feature = "lexer")]
+fn end_of_range<T: agda_syntax::position::HasRange>(x: &T) -> LineCol {
+    x.range()
+        .end()
+        .map_or(LineCol::new(0, 0), |p| LineCol::new(p.line, p.col))
+}
+
+/// Convert one literate layer into a dump line.  The kind is the `LayerRole`
+/// constructor name.
+#[cfg(feature = "literate")]
+pub fn layer_line(index: usize, layer: &agda_syntax::parser::literate::Layer) -> Line {
+    use agda_syntax::parser::literate::LayerRole;
+    let kind = match layer.role {
+        LayerRole::Markup => "Markup",
+        LayerRole::Comment => "Comment",
+        LayerRole::Code => "Code",
     };
-    Line::new(index, start, end, kind, &detail)
+    Line::new(
+        index,
+        LineCol::new(layer.interval.start.line, layer.interval.start.col),
+        LineCol::new(layer.interval.end.line, layer.interval.end.col),
+        kind,
+        &layer.content,
+    )
 }
 
 #[cfg(test)]

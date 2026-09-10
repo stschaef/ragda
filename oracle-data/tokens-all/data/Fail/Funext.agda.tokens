@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	Fail/Funext.agda
-#filetype	AgdaFileType
-sym	1:1:1-1:1:1	SymOpenVirtualBrace
-kw	1:1:1-5:1:5	KwOpen
-kw	6:1:6-12:1:12	KwImport
-qid	13:1:13-39:1:39	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-33:1:33=Erased	33:1:33-39:1:39=Funext
-#end	ok	4

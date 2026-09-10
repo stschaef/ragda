@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	Fail/Issue623A.agda
-#filetype	AgdaFileType
-sym	1:1:1-1:1:1	SymOpenVirtualBrace
-kw	1:1:1-5:1:5	KwOpen
-kw	6:1:6-12:1:12	KwImport
-qid	13:1:13-23:1:23	13:1:13-22:1:22=Issue623	22:1:22-23:1:23=A
-#end	ok	4

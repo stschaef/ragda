@@ -217,19 +217,17 @@ impl Position {
 
     /// Advance by one character.  `movePos`.
     ///
-    /// A newline moves to the start of the next line; a tab advances to the
-    /// next multiple-of-8 column, matching Agda's `movePos`.
+    /// A newline moves to the start of the next line; *every* other character,
+    /// tabs included, advances the column by one.  Upstream `movePos` has
+    /// exactly these two cases, and Agda's lexer rejects tabs in source anyway,
+    /// so giving `\t` a tab-stop rule here would only desynchronise our
+    /// columns from the ones in Agda's error messages.
     pub fn move_by(self, c: char) -> Position {
         match c {
             '\n' => Position {
                 pos: self.pos + 1,
                 line: self.line + 1,
                 col: 1,
-            },
-            '\t' => Position {
-                pos: self.pos + 1,
-                line: self.line,
-                col: ((self.col - 1) / 8 + 1) * 8 + 1,
             },
             _ => Position {
                 pos: self.pos + 1,
@@ -281,9 +279,12 @@ impl std::hash::Hash for Position {
     }
 }
 
+/// `prettyLineColumn`: line and column separated by a **dot**.  Agda's error
+/// messages use `12.5`, not `12:5`, and roughly 1800 golden `.err` files
+/// compare that text byte for byte.
 impl std::fmt::Display for Position {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}", self.line, self.col)
+        write!(f, "{}.{}", self.line, self.col)
     }
 }
 
@@ -294,6 +295,8 @@ pub struct PositionWithFile {
     pub position: Position,
 }
 
+/// `Pretty (Position' (Strict.Maybe a))`: the file, a colon, then the
+/// dot-separated line and column.
 impl std::fmt::Display for PositionWithFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.file.path() {
@@ -349,12 +352,23 @@ impl Interval {
     }
 }
 
+/// `prettyInterval`.  Three shapes, and getting them right matters because
+/// they are the location prefix of nearly every Agda diagnostic:
+///
+/// * a point (`start == end`):        `3.5`
+/// * within one line:                 `3.5-14`
+/// * spanning lines:                  `3.5-7.2`
 impl std::fmt::Display for Interval {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.start.line, self.start.col)?;
+        if self.start == self.end {
+            return Ok(());
+        }
+        f.write_str("-")?;
         if self.start.line == self.end.line {
-            write!(f, "{},{}-{}", self.start.line, self.start.col, self.end.col)
+            write!(f, "{}", self.end.col)
         } else {
-            write!(f, "{}-{}", self.start, self.end)
+            write!(f, "{}.{}", self.end.line, self.end.col)
         }
     }
 }
@@ -594,23 +608,18 @@ impl std::fmt::Debug for Range {
     }
 }
 
-/// Renders as Agda does in error messages: `file:line,col-col`.
+/// `Pretty (Range' a)` is `maybe empty pretty (rangeToIntervalWithFile r)`:
+/// a multi-interval range prints as the single interval **spanning** it, not as
+/// a list of its parts.  An empty range prints as nothing at all.
 impl std::fmt::Display for Range {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let ivs = self.intervals();
-        if ivs.is_empty() {
+        let Some(iv) = self.to_interval() else {
             return Ok(());
-        }
+        };
         if let Some(p) = self.file().path() {
             write!(f, "{p}:")?;
         }
-        for (i, iv) in ivs.iter().enumerate() {
-            if i > 0 {
-                f.write_str(" ")?;
-            }
-            write!(f, "{iv}")?;
-        }
-        Ok(())
+        write!(f, "{iv}")
     }
 }
 
@@ -745,14 +754,40 @@ mod tests {
     }
 
     #[test]
-    fn move_by_handles_newlines_and_tabs() {
+    fn move_by_treats_tabs_as_ordinary_characters() {
         let p = Position::START;
         assert_eq!(p.move_by('x'), pos(2, 1, 2));
         assert_eq!(p.move_by('\n').line, 2);
         assert_eq!(p.move_by('\n').col, 1);
-        // Column 1 with a tab advances to column 9.
-        assert_eq!(p.move_by('\t').col, 9);
-        assert_eq!(pos(1, 1, 9).move_by('\t').col, 17);
+        // Upstream `movePos` has no tab-stop rule: a tab is just a character.
+        assert_eq!(p.move_by('\t').col, 2);
+    }
+
+    #[test]
+    fn intervals_render_the_way_agda_prints_them() {
+        // A point collapses to `line.col` with no dash at all.
+        assert_eq!(Interval::new(pos(5, 3, 5), pos(5, 3, 5)).to_string(), "3.5");
+        // Within one line, only the end column is repeated.
+        assert_eq!(Interval::new(pos(5, 3, 5), pos(14, 3, 14)).to_string(), "3.5-14");
+        // Across lines, the end gets its own line number.
+        assert_eq!(Interval::new(pos(5, 3, 5), pos(40, 7, 2)).to_string(), "3.5-7.2");
+    }
+
+    #[test]
+    fn positions_render_with_a_dot() {
+        // `12.5`, not `12:5` -- the golden .err files compare this byte for byte.
+        assert_eq!(pos(99, 12, 5).to_string(), "12.5");
+    }
+
+    #[test]
+    fn a_multi_interval_range_prints_as_its_spanning_interval() {
+        let f = SrcFile::NONE;
+        let a = Interval::new(pos(1, 1, 1), pos(3, 1, 3));
+        let b = Interval::new(pos(10, 2, 1), pos(12, 2, 3));
+        let r = Range::from_intervals(f, vec![a, b]);
+        assert_eq!(r.intervals().len(), 2);
+        assert_eq!(r.to_string(), "1.1-2.3");
+        assert_eq!(Range::None.to_string(), "");
     }
 
     #[test]

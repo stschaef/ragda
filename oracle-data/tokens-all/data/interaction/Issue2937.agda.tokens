@@ -1,7 +1,0 @@
-#agda-tokens	1
-#file	interaction/Issue2937.agda
-#filetype	AgdaFileType
-comment	1:1:1-85:1:85	-- This file needs to exist because the Makefile dependencies require a *.agda file.
-comment	86:2:1-167:2:82	-- The actual test is in Issue2937.sh which uses two files under Issue2737/*.agda
-sym	168:3:1-168:3:1	SymOpenVirtualBrace
-#end	ok	3

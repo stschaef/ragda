@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	interaction/Issue2592.agda
-#filetype	AgdaFileType
-comment	1:1:1-59:1:59	-- FNF, 2017-06-13, issue # 2592 reported by Manuel Bärenz
-comment	61:3:1-130:3:70	-- The .in file loads Issue2592/B.agda and Issue2592/C.agda that both
-comment	131:4:1-159:4:29	-- imports Issue2592/A.agda.
-sym	160:5:1-160:5:1	SymOpenVirtualBrace
-#end	ok	4

@@ -1,7 +1,0 @@
-#agda-tokens	1
-#file	Fail/Issue2092.agda
-#filetype	AgdaFileType
-sym	1:1:1-1:1:1	SymOpenVirtualBrace
-kw	1:1:1-7:1:7	KwImport
-qid	8:1:8-34:1:34	8:1:8-16:1:16=Imports	16:1:16-34:1:34=WronglyNamedModule
-#end	ok	3

@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	Fail/Issue1251.agda
-#filetype	AgdaFileType
-sym	1:1:1-1:1:1	SymOpenVirtualBrace
-kw	1:1:1-5:1:5	KwOpen
-kw	6:1:6-12:1:12	KwImport
-qid	13:1:13-37:1:37	13:1:13-23:1:23=Issue1251	23:1:23-37:1:37=NonTerminating
-#end	ok	4

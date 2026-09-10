@@ -1,8 +1,0 @@
-#agda-tokens	1
-#file	interaction/NoSuchInteractionPoint.agda
-#filetype	AgdaFileType
-comment	1:1:1-23:1:23	-- Andreas, 2024-07-24
-comment	24:2:1-63:2:40	-- Trigger error NoSuchInteractionPoint
-comment	65:4:1-92:4:28	-- File empty by intention.
-sym	93:5:1-93:5:1	SymOpenVirtualBrace
-#end	ok	4

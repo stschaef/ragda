@@ -251,31 +251,32 @@ pub fn run(inv: &Invocation) -> Outcome {
     // For a plain `.agda` file this stage is the identity: Agda runs no
     // processor at all, since `literateProcessors` only matches `.lagda*`.
     // For a literate file it needs `agda_syntax::parser::literate`.
-    let code: String = match literate_ext {
-        None => contents.clone(),
-        Some(ext) => match literate_code(&contents, ext) {
-            Ok(code) => code,
+    let (code, layer_lines): (String, Vec<crate::dump::Line>) = match literate_ext {
+        None => (
+            contents.clone(),
+            crate::dump::whole_file_as_code_layer(&contents),
+        ),
+        Some(ext) => match literate_layers(&contents, ext) {
+            Ok(x) => x,
             Err(detail) => return Outcome::unsupported(Stage::Literate, detail),
         },
     };
 
     if inv.ragda.dump == Some(Dump::Literate) {
-        return match literate_ext {
-            None => Outcome::Ok {
-                stdout: crate::dump::render(
-                    Dump::Literate.flag(),
-                    file,
-                    &crate::dump::whole_file_as_code_layer(&contents),
-                ),
-            },
-            Some(_) => Outcome::unsupported(Stage::Literate, LITERATE_MISSING),
+        return Outcome::Ok {
+            stdout: crate::dump::render(Dump::Literate.flag(), file, &layer_lines),
         };
     }
 
     // ---- lex --------------------------------------------------------------
     let tokens = match lex(&code, abs) {
         Ok(t) => t,
-        Err(Lexed::Diagnostic(d)) => return Outcome::failed(d),
+        Err(Lexed::Rendered(text)) => {
+            return Outcome::Failed {
+                text,
+                error: AgdaError::TCMError,
+            }
+        }
         Err(Lexed::Missing) => return Outcome::unsupported(Stage::Lex, LEXER_MISSING),
     };
 
@@ -299,58 +300,91 @@ pub fn run(inv: &Invocation) -> Outcome {
     // and the tail of the pipeline reports `Stage::TypeCheck`.
 }
 
-const LITERATE_MISSING: &str =
-    "literate Agda preprocessing is not ported yet (agda_syntax::parser::literate; \
-     build with --features literate once it lands)";
-const LEXER_MISSING: &str =
-    "the lexer is not ported yet (agda_syntax::parser::lexer; build with --features lexer \
-     once it lands)";
+// The details name the module a reader should go and look at, and how to get
+// the stage switched on, rather than just saying "no".
+const LITERATE_MISSING: &str = "literate Agda preprocessing is not in this build \
+     (agda_syntax::parser::literate; rebuild with --features literate)";
+const LEXER_MISSING: &str = "the lexer is not in this build \
+     (agda_syntax::parser::lexer; rebuild with --features lexer)";
 const PARSER_MISSING: &str = "the parser is not ported yet (agda_syntax::parser)";
 
 /// Why lexing did not produce tokens.
-#[allow(dead_code)] // `Diagnostic` is constructed only under `--features lexer`.
+#[allow(dead_code)] // `Rendered` is constructed only under `--features lexer`.
 enum Lexed {
-    /// A real lex error, to be reported as Agda reports it.
-    Diagnostic(Diagnostic),
+    /// A real error, already rendered by `ParseError`'s own `Display`.
+    Rendered(String),
     /// The lexer itself is not here yet.
     Missing,
 }
 
-/// Extract the Agda code from a literate file.
+/// Split a literate file into its layers and extract the Agda code.
+///
+/// Returns both the code (`illiterate`) and the layers rendered for
+/// `--dump-literate`, because the caller may want either and running the
+/// processor twice would be silly.
 ///
 /// # Stub
 ///
 /// Real when built with `--features literate`; otherwise reports that the
 /// module is missing.  Nothing else in this file knows the difference.
 #[cfg(feature = "literate")]
-fn literate_code(contents: &str, _ext: &str) -> Result<String, &'static str> {
-    // `illiterate`: concatenate the `Code` layers.
-    Ok(agda_syntax::parser::literate::illiterate(contents))
+fn literate_layers(
+    contents: &str,
+    ext: &str,
+) -> Result<(String, Vec<crate::dump::Line>), &'static str> {
+    use agda_syntax::parser::literate;
+    use agda_syntax::position::Position;
+
+    // `--literate-markdown-only-agda-blocks` is not a flag we accept yet, so
+    // this is Agda's default.
+    let processors = literate::literate_processors(false);
+    let processor = processors
+        .iter()
+        .find(|(e, _)| e == ext)
+        .map(|(_, (p, _))| *p)
+        .ok_or(LITERATE_MISSING)?;
+    let layers = processor(Position::START, contents);
+    let lines = layers
+        .iter()
+        .enumerate()
+        .map(|(i, l)| crate::dump::layer_line(i, l))
+        .collect();
+    Ok((literate::illiterate(&layers), lines))
 }
 
 #[cfg(not(feature = "literate"))]
-fn literate_code(_contents: &str, _ext: &str) -> Result<String, &'static str> {
+fn literate_layers(
+    _contents: &str,
+    _ext: &str,
+) -> Result<(String, Vec<crate::dump::Line>), &'static str> {
     Err(LITERATE_MISSING)
 }
 
 /// Tokenise, producing dump lines.
 ///
-/// # Stub
+/// # Stub, and the one guess left in this file
 ///
-/// Real when built with `--features lexer`; otherwise reports [`Lexed::Missing`].
+/// `agda_syntax::parser::lexer` has not landed, so the entry point named below
+/// is the Rust spelling of Agda's `parseFile tokensParser`
+/// (`Agda.Syntax.Parser`), which is where the token stream comes from
+/// upstream.  If the real API differs, *that call* is what needs fixing: the
+/// error path already goes through the ported
+/// `agda_syntax::parser::monad::ParseError`, whose `Display` is the port's
+/// single source of truth for how a parse error reads.
 #[cfg(feature = "lexer")]
 fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> {
-    match agda_syntax::parser::lexer::lex_file(file, code) {
+    use agda_syntax::position::{RangeFile, SrcFile};
+    let src = SrcFile::register(RangeFile {
+        path: file,
+        name: None,
+    });
+    match agda_syntax::parser::parse_tokens(src, code) {
         Ok(tokens) => Ok(tokens
             .iter()
             .enumerate()
             .map(|(i, t)| crate::dump::token_line(i, t))
             .collect()),
-        Err(e) => Err(Lexed::Diagnostic(Diagnostic::new(
-            report::src_range(&e.range).map_or(Location::NoRange, Location::Range),
-            "ParseError",
-            e.message,
-        ))),
+        Err(e) => Err(Lexed::Rendered(e.to_string())),
     }
 }
 

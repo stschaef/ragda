@@ -136,7 +136,7 @@ impl TextDetails {
 /// `AnnotStart` opens a region and carries no payload, `AnnotEnd` closes it and
 /// carries the annotation.  (The library's own renderers walk the token stream
 /// right to left, which is why the payload sits on the closing marker.)
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum AnnotDetails<A> {
     /// Opens an annotated region.
     AnnotStart,
@@ -144,6 +144,18 @@ pub enum AnnotDetails<A> {
     NoAnnot(TextDetails, i32),
     /// Closes an annotated region, carrying its annotation.
     AnnotEnd(Rc<A>),
+}
+
+/// Cloning never touches `A`: the payload is behind an [`Rc`].  A derived
+/// instance would demand `A: Clone`, which upstream does not.
+impl<A> Clone for AnnotDetails<A> {
+    fn clone(&self) -> Self {
+        match self {
+            AnnotDetails::AnnotStart => AnnotDetails::AnnotStart,
+            AnnotDetails::NoAnnot(td, l) => AnnotDetails::NoAnnot(td.clone(), *l),
+            AnnotDetails::AnnotEnd(a) => AnnotDetails::AnnotEnd(a.clone()),
+        }
+    }
 }
 
 impl<A> AnnotDetails<A> {
@@ -165,10 +177,20 @@ impl<A> AnnotDetails<A> {
 /// `NoDoc` represents exactly one layout.
 ///
 /// Agda's `Doc` is `Doc<Aspects>`, which is the default.
-#[derive(Clone)]
 pub struct Doc<A = Aspects>(Repr<A>);
 
-#[derive(Clone)]
+/// Cloning a document is a refcount bump — or nothing at all for the two
+/// nullary constructors — and never requires `A: Clone`.
+impl<A> Clone for Doc<A> {
+    fn clone(&self) -> Self {
+        Doc(match &self.0 {
+            Repr::Empty => Repr::Empty,
+            Repr::NoDoc => Repr::NoDoc,
+            Repr::Node(n) => Repr::Node(n.clone()),
+        })
+    }
+}
+
 enum Repr<A> {
     /// An empty span: no height and no width.  `Empty`.
     Empty,
@@ -1120,7 +1142,7 @@ fn easy_display<A>(
                 if choose_first {
                     first(p.clone(), q.clone())
                 } else {
-                    q.clone()
+                    Doc::clone(q)
                 }
             }
             Kind::Nest(_, p) => p.clone(),
@@ -1255,7 +1277,7 @@ pub struct Span<A> {
 /// payload, because the library's renderers fold from the right — can be paired
 /// with the `AnnotEnd` that carries the annotation.
 fn tokens<A>(s: Style, doc: &Doc<A>) -> Vec<AnnotDetails<A>> {
-    let mut ts = Vec::new();
+    let mut ts: Vec<AnnotDetails<A>> = Vec::new();
     full_render_ann(s, doc, &mut |ad| ts.push(ad.clone()));
     ts
 }
@@ -1293,7 +1315,6 @@ pub fn render_decorated<A>(
 /// regions.  `renderSpans`.
 pub fn render_spans<A>(doc: &Doc<A>) -> (String, Vec<Span<A>>) {
     let ts = tokens(Style::default(), doc);
-    let starts = match_annotations(&ts);
     let mut out = String::new();
     let mut spans = Vec::new();
     let mut open: Vec<(usize, i32)> = Vec::new();
@@ -1316,7 +1337,6 @@ pub fn render_spans<A>(doc: &Doc<A>) -> (String, Vec<Span<A>>) {
             }
         }
     }
-    let _ = starts;
     (out, spans)
 }
 
@@ -1333,4 +1353,729 @@ fn match_annotations<A>(ts: &[AnnotDetails<A>]) -> Vec<Option<Rc<A>>> {
         }
     }
     starts
+}
+
+/* -------------------------------------------------------------------------- */
+/* Annotating documents                                                       */
+/* -------------------------------------------------------------------------- */
+
+impl<A> Doc<A> {
+    /// Attach an annotation to a document, unconditionally.  `P.annotate`.
+    ///
+    /// Agda's own [`annotate`] wraps this and skips null `Aspects`.
+    pub fn annotate_with(self, a: Rc<A>) -> Doc<A> {
+        text_beside_(
+            AnnotDetails::AnnotStart,
+            beside_r(
+                &reduce_doc(&self),
+                false,
+                text_beside_(AnnotDetails::AnnotEnd(a), empty()),
+            ),
+        )
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The Pretty class                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// While `Show`/`Debug` is for rendering data in source syntax, `Pretty` is for
+/// displaying data to the world, i.e. to the user and the environment.
+///
+/// Atomic data has no inner document structure, so just implement `pretty` as
+/// `text(...)`.
+///
+/// # Deviation from the Haskell original
+///
+/// The Haskell class has `{-# MINIMAL pretty | prettyPrec #-}`, which Rust
+/// cannot express: the two defaults are mutually recursive, so an
+/// implementation that overrides *neither* will loop.  Override at least one.
+pub trait Pretty {
+    /// `pretty`.
+    fn pretty(&self) -> Doc {
+        self.pretty_prec(0)
+    }
+
+    /// `prettyPrec`: pretty-print at the given precedence level, adding
+    /// parentheses where the level requires them.
+    fn pretty_prec(&self, _p: i32) -> Doc {
+        self.pretty()
+    }
+
+    /// `prettyList`, an associated function because it prints a whole list at
+    /// once: `[a, b, c]` by default, but `String` overrides it.
+    fn pretty_list(xs: &[Self]) -> Doc
+    where
+        Self: Sized,
+    {
+        brackets(pretty_list_(xs))
+    }
+}
+
+/// Use instead of `show` when printing to the world.  `prettyShow`.
+pub fn pretty_show<T: Pretty + ?Sized>(x: &T) -> String {
+    render(&x.pretty())
+}
+
+macro_rules! pretty_via_display {
+    ($($t:ty),* $(,)?) => {$(
+        impl Pretty for $t {
+            fn pretty(&self) -> Doc {
+                text(self.to_string())
+            }
+        }
+    )*};
+}
+
+// `instance Pretty Bool/Int/Int32/Integer/Word32/Word64`, plus the Rust
+// integer types the port actually uses where Haskell used `Int`.
+pretty_via_display!(bool, i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
+
+impl Pretty for f64 {
+    /// `instance Pretty Double`, via `Agda.Utils.Float.toStringWithoutDotZero`.
+    fn pretty(&self) -> Doc {
+        text(to_string_without_dot_zero(*self))
+    }
+}
+
+impl Pretty for str {
+    /// `instance Pretty Text`, and `instance Pretty [Char]` via `prettyList`.
+    fn pretty(&self) -> Doc {
+        text(self)
+    }
+}
+
+impl Pretty for String {
+    fn pretty(&self) -> Doc {
+        text(self)
+    }
+}
+
+impl Pretty for char {
+    fn pretty(&self) -> Doc {
+        text(self.to_string())
+    }
+
+    /// `prettyList = text`: a list of characters prints as the string itself,
+    /// not as `[a, b, c]`.
+    fn pretty_list(xs: &[char]) -> Doc {
+        text(xs.iter().collect::<String>())
+    }
+}
+
+impl Pretty for Doc {
+    fn pretty(&self) -> Doc {
+        self.clone()
+    }
+}
+
+impl Pretty for () {
+    fn pretty(&self) -> Doc {
+        empty()
+    }
+}
+
+impl<A: Pretty, B: Pretty> Pretty for (A, B) {
+    fn pretty(&self) -> Doc {
+        parens(self.0.pretty().beside(comma()).beside_sp(self.1.pretty()))
+    }
+}
+
+impl<T: Pretty> Pretty for Option<T> {
+    fn pretty_prec(&self, p: i32) -> Doc {
+        match self {
+            None => empty(),
+            Some(x) => x.pretty_prec(p),
+        }
+    }
+}
+
+impl<T: Pretty> Pretty for Vec<T> {
+    fn pretty(&self) -> Doc {
+        T::pretty_list(self)
+    }
+}
+
+impl<T: Pretty> Pretty for [T] {
+    fn pretty(&self) -> Doc {
+        T::pretty_list(self)
+    }
+}
+
+impl<T: Pretty> Pretty for List1<T> {
+    fn pretty(&self) -> Doc {
+        T::pretty_list(self.as_slice())
+    }
+}
+
+impl<T: Pretty + ?Sized> Pretty for Box<T> {
+    fn pretty_prec(&self, p: i32) -> Doc {
+        (**self).pretty_prec(p)
+    }
+}
+
+impl<T: Pretty + ?Sized> Pretty for Rc<T> {
+    fn pretty_prec(&self, p: i32) -> Doc {
+        (**self).pretty_prec(p)
+    }
+}
+
+impl<T: Pretty> Pretty for BTreeSet<T> {
+    /// `instance Pretty (Set a)` (and `IntSet`).
+    fn pretty(&self) -> Doc {
+        pretty_set(self.iter())
+    }
+}
+
+impl<K: Pretty, V: Pretty> Pretty for BTreeMap<K, V> {
+    /// `instance Pretty (Map k v)` (and `IntMap`).
+    fn pretty(&self) -> Doc {
+        pretty_map(self.iter())
+    }
+}
+
+/* -- the position instances, which live here to avoid an import cycle ------ */
+
+impl Pretty for AbsolutePath {
+    fn pretty(&self) -> Doc {
+        text(self.as_str())
+    }
+}
+
+impl Pretty for SrcFile {
+    /// `instance Pretty RangeFile`, plus the `Strict.Maybe` wrapper: an absent
+    /// file prints as nothing.
+    fn pretty(&self) -> Doc {
+        match self.path() {
+            None => empty(),
+            Some(p) => p.pretty(),
+        }
+    }
+}
+
+/// `prettyLineColumn`.
+fn pretty_line_column(p: Position) -> Doc {
+    p.line.pretty().beside(dot()).beside(p.col.pretty())
+}
+
+impl Pretty for Position {
+    /// `instance Pretty PositionWithoutFile`.
+    fn pretty(&self) -> Doc {
+        pretty_line_column(*self)
+    }
+}
+
+impl Pretty for PositionWithFile {
+    /// `instance Pretty (Position' (Strict.Maybe a))`.
+    fn pretty(&self) -> Doc {
+        match self.file.path() {
+            None => pretty_line_column(self.position),
+            Some(f) => f.pretty().beside(colon()).beside(pretty_line_column(self.position)),
+        }
+    }
+}
+
+/// `prettyInterval`.
+fn pretty_interval(s: Position, e: Position) -> Doc {
+    let start = s.line.pretty().beside(dot()).beside(s.col.pretty());
+    if s == e {
+        start
+    } else {
+        let end = if s.line == e.line {
+            e.col.pretty()
+        } else {
+            e.line.pretty().beside(dot()).beside(e.col.pretty())
+        };
+        start.beside(text("-")).beside(end)
+    }
+}
+
+impl Pretty for Interval {
+    /// `instance Pretty (Interval' a)`.  The Rust `Interval` carries no file —
+    /// it is upstream's `IntervalWithoutFile` — so there is no `f:` prefix
+    /// here; [`Range`] adds it.
+    fn pretty(&self) -> Doc {
+        pretty_interval(self.start, self.end)
+    }
+}
+
+impl Pretty for Range {
+    /// `instance Pretty (Range' a)`: the convex hull of the range, prefixed
+    /// with the file when there is one.
+    fn pretty(&self) -> Doc {
+        match self.to_interval() {
+            None => empty(),
+            Some(i) => {
+                let f = self.file().pretty();
+                let body = pretty_interval(i.start, i.end);
+                if f.is_empty() {
+                    body
+                } else {
+                    f.beside(colon()).beside(body)
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Doc utilities                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `vsep`: like [`vcat`], but with a blank line between the documents.
+///
+/// Note that the separator is `text ""`, which is one line high and zero wide,
+/// not [`empty`], which would be dropped.
+pub fn vsep(ds: impl IntoIterator<Item = Doc>) -> Doc {
+    let ds: Vec<Doc> = ds.into_iter().collect();
+    let mut out: Vec<Doc> = Vec::with_capacity(ds.len() * 2);
+    for (i, d) in ds.into_iter().enumerate() {
+        if i > 0 {
+            out.push(text(""));
+        }
+        out.push(d);
+    }
+    vcat(out)
+}
+
+/// Haskell's `words`: split on whitespace, dropping empty fields.
+fn haskell_words(s: &str) -> impl Iterator<Item = &str> {
+    s.split_whitespace()
+}
+
+/// Haskell's `lines`: split on `'\n'`, with no trailing empty field for a
+/// string that ends in a newline.  (Unlike Rust's `str::lines` it does not
+/// strip a preceding `'\r'`.)
+fn haskell_lines(s: &str) -> Vec<&str> {
+    if s.is_empty() {
+        return Vec::new();
+    }
+    let mut v: Vec<&str> = s.split('\n').collect();
+    if s.ends_with('\n') {
+        v.pop();
+    }
+    v
+}
+
+/// `twords`/`pwords`: split a sentence into one document per word.
+pub fn pwords(s: &str) -> Vec<Doc> {
+    haskell_words(s).map(text).collect()
+}
+
+/// `fwords`: [`pwords`] reflowed with [`fsep`].
+pub fn fwords(s: &str) -> Doc {
+    fsep(pwords(s))
+}
+
+/// Separate, but only if both separees are non-null.  `hsepWith`.
+pub fn hsep_with(sep: Doc, d1: Doc, d2: Doc) -> Doc {
+    if d2.is_empty() {
+        d1
+    } else if d1.is_empty() {
+        d2
+    } else {
+        d1.beside_sp(sep).beside_sp(d2)
+    }
+}
+
+/// Comma separated list, without the brackets.  `prettyList_`.
+pub fn pretty_list_<'a, T: Pretty + 'a>(xs: impl IntoIterator<Item = &'a T>) -> Doc {
+    fsep(punctuate(comma(), xs.into_iter().map(Pretty::pretty)))
+}
+
+/// Pretty print a set.  `prettySet`.
+pub fn pretty_set<'a, T: Pretty + 'a>(xs: impl IntoIterator<Item = &'a T>) -> Doc {
+    braces(pretty_list_(xs))
+}
+
+/// Pretty print an association list.  `prettyMap`.
+pub fn pretty_map<'a, K: Pretty + 'a, V: Pretty + 'a>(
+    xs: impl IntoIterator<Item = (&'a K, &'a V)>,
+) -> Doc {
+    braces(fsep(punctuate(
+        comma(),
+        xs.into_iter().map(|(k, v)| pretty_assign(k, v)),
+    )))
+}
+
+/// Pretty print a single association.  `prettyAssign`.
+pub fn pretty_assign<K: Pretty + ?Sized, V: Pretty + ?Sized>(k: &K, v: &V) -> Doc {
+    sep([
+        k.pretty_prec(1).beside_sp(hl_symbol(text("->"))),
+        nest(2, v.pretty()),
+    ])
+}
+
+/// Apply [`parens`] to a document if the boolean is true.  `mparens`.
+///
+/// (Upstream notes that `pretty >= 1.1.2.0` calls this `maybeParens`, but that
+/// name was not used because of haskell/pretty#40.)
+pub fn mparens(b: bool, d: Doc) -> Doc {
+    if b {
+        parens(d)
+    } else {
+        d
+    }
+}
+
+/// Only wrap in parentheses if not [`empty`].  `parensNonEmpty`.
+pub fn parens_non_empty(d: Doc) -> Doc {
+    if d.is_empty() {
+        empty()
+    } else {
+        parens(d)
+    }
+}
+
+/// Return [`empty`] for empty strings.  `textNonEmpty`.
+pub fn text_non_empty(s: &str) -> Doc {
+    if s.is_empty() {
+        empty()
+    } else {
+        text(s)
+    }
+}
+
+/// `align max rows` lays out the elements of `rows` in two columns, with the
+/// second components aligned.  The alignment column of the second components is
+/// at most `max` characters to the right of the left-most column.
+///
+/// Precondition: `max > 0`.
+pub fn align(max: usize, rows: Vec<(String, Doc)>) -> Doc {
+    let max_len = rows
+        .iter()
+        .map(|(s, _)| s.chars().count())
+        .filter(|&l| l < max)
+        .max()
+        .unwrap_or(0);
+    vcat(
+        rows.into_iter()
+            .map(|(s, d)| text(s).above(nest(max_len as i32 + 1, d)))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// Handles strings with newlines properly, preserving indentation.
+/// `multiLineText`.
+pub fn multi_line_text(s: &str) -> Doc {
+    vcat(haskell_lines(s).into_iter().map(text).collect::<Vec<Doc>>())
+}
+
+/// `pshow = text . show`.  Rust's nearest equivalent of `Show` is `Debug`.
+pub fn pshow<T: std::fmt::Debug + ?Sized>(x: &T) -> Doc {
+    text(format!("{x:?}"))
+}
+
+/// `singPlural xs singular plural`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream takes the collection and calls `natSize` on it through the `Sized`
+/// class, which is not ported yet; this takes the size directly.
+pub fn sing_plural<C>(n: usize, singular: C, plural: C) -> C {
+    if n == 1 {
+        singular
+    } else {
+        plural
+    }
+}
+
+/// `pluralS xs d`: append an `s` to `d` unless there is exactly one thing.
+pub fn plural_s(n: usize, d: Doc) -> Doc {
+    if n == 1 {
+        d
+    } else {
+        d.beside(text("s"))
+    }
+}
+
+/// Used for with-like telescopes.  `prefixedThings`.
+pub fn prefixed_things(kw: Doc, docs: Vec<Doc>) -> Doc {
+    let mut it = docs.into_iter();
+    match it.next() {
+        None => empty(),
+        Some(doc) => {
+            let mut out = vec![kw.beside_sp(doc)];
+            out.extend(it.map(|d| hl_symbol(text("|")).beside_sp(d)));
+            fsep(out)
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Annotations                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// Only adds an annotation node if the [`Aspects`] is non-null.  `annotate`.
+pub fn annotate(a: Aspects, x: Doc) -> Doc {
+    if a.is_null() {
+        x
+    } else {
+        x.annotate_with(Rc::new(a))
+    }
+}
+
+/// Attach a simple [`Aspect`], rather than a full set of [`Aspects`], to a
+/// document.  `annotateAspect`.
+pub fn annotate_aspect(a: Aspect, x: Doc) -> Doc {
+    annotate(Aspects::of_aspect(a), x)
+}
+
+/// Attach a link to a document (cf. LaTeX `\href`).  `href`.
+pub fn href(target: &str, x: Doc) -> Doc {
+    annotate_aspect(Aspect::URL(Rc::from(target)), x)
+}
+
+/// A URL formatted as a link (cf. LaTeX `\url`).  `url`.
+pub fn url(s: &str) -> Doc {
+    href(s, text(s))
+}
+
+/// Link to an issue on the Agda bug tracker.  `githubIssue`.
+pub fn github_issue(n: u32) -> Doc {
+    url(&format!("https://github.com/agda/agda/issues/{n}"))
+}
+
+/// Attach the position of something as the "binding site" of a document.
+/// `definedAt`.
+pub fn defined_at<T: HasRange + ?Sized>(doc: Doc, p: &T) -> Doc {
+    annotate(range_definition_site(p), doc)
+}
+
+/* -- basic syntax highlighting helpers ------------------------------------- */
+
+/// `hlComment`.
+pub fn hl_comment(d: Doc) -> Doc {
+    annotate_aspect(Aspect::Comment, d)
+}
+/// `hlSymbol`.
+pub fn hl_symbol(d: Doc) -> Doc {
+    annotate_aspect(Aspect::Symbol, d)
+}
+/// `hlKeyword`.
+pub fn hl_keyword(d: Doc) -> Doc {
+    annotate_aspect(Aspect::Keyword, d)
+}
+/// `hlString`.
+pub fn hl_string(d: Doc) -> Doc {
+    annotate_aspect(Aspect::String, d)
+}
+/// `hlNumber`.
+pub fn hl_number(d: Doc) -> Doc {
+    annotate_aspect(Aspect::Number, d)
+}
+/// `hlHole`.
+pub fn hl_hole(d: Doc) -> Doc {
+    annotate_aspect(Aspect::Hole, d)
+}
+/// `hlPrimitiveType`.
+pub fn hl_primitive_type(d: Doc) -> Doc {
+    annotate_aspect(Aspect::PrimitiveType, d)
+}
+/// `hlPragma`.
+pub fn hl_pragma(d: Doc) -> Doc {
+    annotate_aspect(Aspect::Pragma, d)
+}
+
+/* -- helpers introducing NameKinds ----------------------------------------- */
+
+/// `hlNameKind`.
+pub fn hl_name_kind(k: NameKind, d: Doc) -> Doc {
+    annotate_aspect(Aspect::Name(Some(k), false), d)
+}
+
+/// `hlBound`.
+pub fn hl_bound(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Bound, d)
+}
+/// `hlGeneralizable`.
+pub fn hl_generalizable(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Generalizable, d)
+}
+/// `hlDatatype`.
+pub fn hl_datatype(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Datatype, d)
+}
+/// `hlField`.
+pub fn hl_field(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Field, d)
+}
+/// `hlFunction`.
+pub fn hl_function(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Function, d)
+}
+/// `hlModule`.
+pub fn hl_module(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Module, d)
+}
+/// `hlPostulate`.
+pub fn hl_postulate(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Postulate, d)
+}
+/// `hlPrimitive`.
+pub fn hl_primitive(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Primitive, d)
+}
+/// `hlRecord`.
+pub fn hl_record(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Record, d)
+}
+/// `hlArgument`.
+pub fn hl_argument(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Argument, d)
+}
+/// `hlMacro`.
+pub fn hl_macro(d: Doc) -> Doc {
+    hl_name_kind(NameKind::Macro, d)
+}
+/// `hlConstructor`.
+pub fn hl_constructor(i: Induction, d: Doc) -> Doc {
+    hl_name_kind(NameKind::Constructor(i), d)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Delimiter wrappers                                                         */
+/* -------------------------------------------------------------------------- */
+//
+// These use the `Symbol` highlight for the punctuation characters, which is why
+// they shadow the unannotated versions the library exports.
+
+/// Wrap a document in `(...)`.
+pub fn parens(p: Doc) -> Doc {
+    lparen().beside(p).beside(rparen())
+}
+/// Wrap a document in `[...]`.
+pub fn brackets(p: Doc) -> Doc {
+    lbrack().beside(p).beside(rbrack())
+}
+/// Wrap a document in `{...}`.
+pub fn braces(p: Doc) -> Doc {
+    lbrace().beside(p).beside(rbrace())
+}
+/// Wrap a document in `'...'`.
+pub fn quotes(p: Doc) -> Doc {
+    hl_symbol(char('\'')).beside(p).beside(hl_symbol(char('\'')))
+}
+/// Wrap a document in `"..."`.
+pub fn double_quotes(p: Doc) -> Doc {
+    hl_symbol(char('"')).beside(p).beside(hl_symbol(char('"')))
+}
+
+macro_rules! symbol_doc {
+    ($($name:ident => $c:expr, $doc:expr;)*) => {$(
+        #[doc = $doc]
+        pub fn $name() -> Doc {
+            hl_symbol(char($c))
+        }
+    )*};
+}
+
+symbol_doc! {
+    semi   => ';', "A `;` character, highlighted as a symbol.";
+    comma  => ',', "A `,` character, highlighted as a symbol.";
+    colon  => ':', "A `:` character, highlighted as a symbol.";
+    dot    => '.', "A `.` character, highlighted as a symbol.";
+    pipe   => '|', "A `|` character, highlighted as a symbol.";
+    equals => '=', "An `=` character, highlighted as a symbol.";
+    lparen => '(', "A `(` character, highlighted as a symbol.";
+    rparen => ')', "A `)` character, highlighted as a symbol.";
+    lbrack => '[', "A `[` character, highlighted as a symbol.";
+    rbrack => ']', "A `]` character, highlighted as a symbol.";
+    lbrace => '{', "A `{` character, highlighted as a symbol.";
+    rbrace => '}', "A `}` character, highlighted as a symbol.";
+}
+
+/// A space character.  `space`; unlike the delimiters it carries no aspect.
+pub fn space<A>() -> Doc<A> {
+    char(' ')
+}
+
+/* -------------------------------------------------------------------------- */
+/* Show for Double                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// `Agda.Utils.Float.toStringWithoutDotZero`: Haskell's `show`, minus a
+/// trailing `.0`.
+///
+/// # Deviation from the Haskell original
+///
+/// This belongs in `agda_utils::float`, which is not ported yet; it lives here
+/// because `instance Pretty Double` needs it.  Move it when that module lands.
+pub fn to_string_without_dot_zero(d: f64) -> String {
+    let s = show_double(d);
+    match s.strip_suffix(".0") {
+        Some(t) => t.to_string(),
+        None => s,
+    }
+}
+
+/// Haskell's `show :: Double -> String`.
+///
+/// `showFloat` uses positional notation for `0.1 <= |x| < 10^7` and scientific
+/// notation (`d.dddde[-]n`, always with at least one digit after the point)
+/// otherwise, with the shortest digit string that round-trips.
+fn show_double(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".to_string();
+    }
+    if x.is_infinite() {
+        return if x < 0.0 { "-Infinity" } else { "Infinity" }.to_string();
+    }
+    if x == 0.0 {
+        return if x.is_sign_negative() {
+            "-0.0".to_string()
+        } else {
+            "0.0".to_string()
+        };
+    }
+    let neg = x < 0.0;
+    let a = x.abs();
+    // Shortest round-tripping digits, as `{}` produces, split into digits and
+    // a decimal exponent.
+    let repr = format!("{a:e}"); // e.g. "1.234e-5"
+    let (mantissa, exp) = repr.split_once('e').expect("exponential form");
+    let exp: i32 = exp.parse().expect("exponent");
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let digits = digits.trim_end_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    // `e` in Haskell's `floatToDigits` terms: 0.d1d2... * 10^e
+    let e = exp + 1;
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if (0..=7).contains(&e) && a >= 0.1 {
+        // Positional.
+        let ds: Vec<char> = digits.chars().collect();
+        if e <= 0 {
+            out.push_str("0.");
+            for _ in 0..-e {
+                out.push('0');
+            }
+            out.extend(&ds);
+        } else if (e as usize) >= ds.len() {
+            out.extend(&ds);
+            for _ in 0..(e as usize - ds.len()) {
+                out.push('0');
+            }
+            out.push_str(".0");
+        } else {
+            out.extend(&ds[..e as usize]);
+            out.push('.');
+            out.extend(&ds[e as usize..]);
+        }
+    } else {
+        // Scientific: d.ddd e(e-1)
+        let ds: Vec<char> = digits.chars().collect();
+        out.push(ds[0]);
+        out.push('.');
+        if ds.len() == 1 {
+            out.push('0');
+        } else {
+            out.extend(&ds[1..]);
+        }
+        out.push('e');
+        out.push_str(&(e - 1).to_string());
+    }
+    out
 }
