@@ -3,7 +3,7 @@
 //! `ru_maxrss` / CPU time.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -284,11 +284,6 @@ pub fn parallel_map<T: Sync, R: Send>(
         .into_iter()
         .map(|m| m.into_inner().unwrap().expect("every job produced a result"))
         .collect()
-}
-
-/// Resolve the path of a program the way `Command` would, for error messages.
-pub fn describe_program(p: &Path) -> String {
-    p.display().to_string()
 }
 
 #[cfg(test)]

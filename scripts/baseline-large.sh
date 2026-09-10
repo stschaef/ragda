@@ -100,7 +100,8 @@ setup_work () {
     [ -d "$src" ] || { echo "   (missing $src, skipping $name)"; continue; }
     rsync -a --include='*/' --include='*.agda' --include='*.agda-lib' \
           --exclude='*' --exclude='_build/' --exclude='result/' \
-          --exclude='dist-newstyle/' --exclude='output/' "$src/" "$WORK/$name/"
+          --exclude='.*/' --exclude='dist-newstyle/' --exclude='output/' \
+          "$src/" "$WORK/$name/"
   done
   find "$WORK" -type d -empty -delete
   mkdir -p "$WORK/agdadir"

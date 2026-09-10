@@ -241,9 +241,10 @@ mod tests {
     #[test]
     fn plain_substring() {
         assert!(matches("Succeed/Issue1809", "/all/Succeed/Issue1809"));
-        assert!(!matches("Succeed/Issue1809", "/all/Succeed/Issue18091"));
-        // `matchTest` is unanchored, so a prefix of a longer name *does* match;
-        // upstream lives with that.
+        assert!(!matches("Succeed/Issue1809", "/all/Succeed/Issue180"));
+        // `matchTest` is unanchored, so a pattern that is a prefix of a longer
+        // test name *does* match it; upstream lives with that, and so must we,
+        // since the disable lists were written against those semantics.
         assert!(matches("Succeed/Issue4211", "/all/Succeed/Issue4211b"));
     }
 

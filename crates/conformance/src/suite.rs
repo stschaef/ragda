@@ -35,6 +35,7 @@ pub fn drop_agda_extension(path: &str) -> Option<String> {
     None
 }
 
+#[cfg(test)]
 pub fn has_agda_extension(path: &str) -> bool {
     drop_agda_extension(path).is_some()
 }

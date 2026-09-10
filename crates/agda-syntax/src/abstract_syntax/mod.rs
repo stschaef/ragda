@@ -802,3 +802,1351 @@ impl crate::abstract_syntax::name::IsProjP for Expr {
         }
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Declarations                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// A renaming: each name is mapped to a non-empty list of copies.
+///
+/// Deviation: `Data.Map` becomes `BTreeMap`, so that iteration order is the
+/// key order upstream also has.
+pub type Ren<A> = BTreeMap<A, List1<A>>;
+
+/// `renamingSize`: the size of the *range* of a renaming.
+pub fn renaming_size<A>(r: &Ren<A>) -> usize {
+    r.values().map(List1::len).sum()
+}
+
+/// What the scope checker computed for type-checking a module copy.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ScopeCopyInfo {
+    /// `renModules`: for each original module name, the copies to create.
+    pub modules: Ren<ModuleName>,
+    /// `renNames`: the same, for definitions.
+    pub names: Ren<QName>,
+}
+
+impl KillRange for ScopeCopyInfo {
+    fn kill_range(self) -> ScopeCopyInfo {
+        fn kill_ren<A: KillRange + Ord>(r: Ren<A>) -> Ren<A> {
+            r.into_iter()
+                .map(|(k, v)| (k.kill_range(), kill_list1(v)))
+                .collect()
+        }
+        ScopeCopyInfo {
+            modules: kill_ren(self.modules),
+            names: kill_ren(self.names),
+        }
+    }
+}
+
+/// How did we get our hands on the record constructor's [`QName`]?
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordConName {
+    /// The user wrote it.
+    NamedRecCon(QName),
+    /// We made it up.
+    FreshRecCon(QName),
+}
+
+impl RecordConName {
+    /// `recordConName`, the field shared by both constructors.
+    pub fn record_con_name(&self) -> &QName {
+        match self {
+            RecordConName::NamedRecCon(x) | RecordConName::FreshRecCon(x) => x,
+        }
+    }
+}
+
+impl KillRange for RecordConName {
+    fn kill_range(self) -> RecordConName {
+        match self {
+            RecordConName::NamedRecCon(x) => RecordConName::NamedRecCon(x.kill_range()),
+            RecordConName::FreshRecCon(x) => RecordConName::FreshRecCon(x.kill_range()),
+        }
+    }
+}
+
+/// `type RecordDirectives = RecordDirectives' RecordConName`.
+pub type RecordDirectives = CommonRecordDirectives<RecordConName>;
+
+/// Only [`Declaration::Axiom`]s.
+pub type TypeSignature = Declaration;
+/// Only [`Declaration::Axiom`]s: a data or record constructor.
+pub type Constructor = TypeSignature;
+/// Only [`Declaration::Axiom`]s: a record field.
+pub type FieldSignature = TypeSignature;
+
+/// Boxed payloads of the [`Declaration`] variants.
+///
+/// These types have no upstream counterpart; see the module documentation.
+pub mod decl {
+    use super::*;
+
+    /// Payload of [`Declaration::Axiom`]: a type signature.  It may be
+    /// irrelevant, but not hidden.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Axiom {
+        pub kind: KindOfName,
+        pub info: DefInfo,
+        pub arg_info: ArgInfo,
+        /// An optional assignment of polarities to the arguments.
+        pub polarities: Option<PragmaPolarities>,
+        pub name: QName,
+        pub ty: Type,
+    }
+
+    /// Payload of [`Declaration::Generalize`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Generalize {
+        /// The (possibly empty) set of generalizable variables used in the type.
+        pub vars: BTreeSet<QName>,
+        pub info: DefInfo,
+        pub arg_info: ArgInfo,
+        pub name: QName,
+        pub ty: Type,
+    }
+
+    /// Payload of [`Declaration::Field`]: a record field.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Field {
+        pub info: DefInfo,
+        pub name: QName,
+        pub ty: Arg<Type>,
+    }
+
+    /// Payload of [`Declaration::Primitive`]: a primitive function.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Primitive {
+        pub info: DefInfo,
+        pub name: QName,
+        pub ty: Arg<Type>,
+    }
+
+    /// Payload of [`Declaration::Mutual`]: mutually recursive definitions.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Mutual {
+        pub info: MutualInfo,
+        pub decls: List1<Declaration>,
+    }
+
+    /// Payload of [`Declaration::Section`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Section {
+        pub range: Range,
+        pub erased: Erased,
+        pub name: ModuleName,
+        pub telescope: GeneralizeTelescope,
+        pub decls: Box<[Declaration]>,
+    }
+
+    /// Payload of [`Declaration::Apply`]: a module application.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Apply {
+        pub info: ModuleInfo,
+        pub erased: Erased,
+        pub name: ModuleName,
+        pub application: ModuleApplication,
+        pub copy_info: ScopeCopyInfo,
+        /// Kept for highlighting purposes.
+        pub directive: ImportDirective,
+    }
+
+    /// Payload of [`Declaration::Import`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Import {
+        pub info: ModuleInfo,
+        pub name: ModuleName,
+        /// Kept for highlighting purposes.
+        pub directive: ImportDirective,
+    }
+
+    /// Payload of [`Declaration::Pragma`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Pragma {
+        pub range: Range,
+        pub pragma: super::Pragma,
+    }
+
+    /// Payload of [`Declaration::Open`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Open {
+        pub info: ModuleInfo,
+        pub name: ModuleName,
+        pub directive: ImportDirective,
+    }
+
+    /// Payload of [`Declaration::FunDef`]: a sequence of function clauses.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FunDef {
+        pub info: DefInfo,
+        pub name: QName,
+        pub clauses: List1<Clause>,
+    }
+
+    /// Payload of [`Declaration::DataSig`]: a lone data signature.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DataSig {
+        pub info: DefInfo,
+        pub erased: Erased,
+        pub name: QName,
+        pub telescope: GeneralizeTelescope,
+        pub ty: Type,
+    }
+
+    /// Payload of [`Declaration::DataDef`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DataDef {
+        pub info: DefInfo,
+        pub name: QName,
+        pub positivity_check: PositivityCheck,
+        pub universe_check: UniverseCheck,
+        pub params: DataDefParams,
+        pub constructors: Box<[Constructor]>,
+    }
+
+    /// Payload of [`Declaration::RecSig`]: a lone record signature.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RecSig {
+        pub info: DefInfo,
+        pub erased: Erased,
+        pub name: QName,
+        pub telescope: GeneralizeTelescope,
+        pub ty: Type,
+    }
+
+    /// Payload of [`Declaration::RecDef`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RecDef {
+        pub info: DefInfo,
+        pub name: QName,
+        pub positivity_check: PositivityCheck,
+        pub universe_check: UniverseCheck,
+        pub eta: ForceRecordEta,
+        pub directives: RecordDirectives,
+        pub params: DataDefParams,
+        /// The constructor's type telescope, `(x1 : A1)..(xn : An) -> Dummy`.
+        pub ty: Type,
+        pub decls: Box<[Declaration]>,
+    }
+
+    /// Payload of [`Declaration::PatternSynDef`].  Only for highlighting.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PatternSynDef {
+        pub name: QName,
+        pub params: Box<[WithHiding<BindName>]>,
+        pub pattern: Pattern<Void>,
+    }
+
+    /// Payload of [`Declaration::UnquoteDecl`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnquoteDecl {
+        pub mutual_info: MutualInfo,
+        pub infos: Box<[DefInfo]>,
+        pub names: Box<[QName]>,
+        pub expr: Expr,
+    }
+
+    /// Payload of [`Declaration::UnquoteDef`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnquoteDef {
+        pub infos: Box<[DefInfo]>,
+        pub names: Box<[QName]>,
+        pub expr: Expr,
+    }
+
+    /// Payload of [`Declaration::UnquoteData`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnquoteData {
+        pub infos: Box<[DefInfo]>,
+        pub name: QName,
+        pub universe_check: UniverseCheck,
+        pub con_infos: Box<[DefInfo]>,
+        pub con_names: Box<[QName]>,
+        pub expr: Expr,
+    }
+
+    /// Payload of [`Declaration::ScopedDecl`]: a scope annotation.
+    #[derive(Clone, Debug)]
+    pub struct ScopedDecl {
+        pub scope: ScopeInfo,
+        pub decls: List1<Declaration>,
+    }
+
+    /// Payload of [`Declaration::UnfoldingDecl`].  Only for highlighting the
+    /// unfolded names.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UnfoldingDecl {
+        pub range: Range,
+        pub names: Box<[QName]>,
+    }
+}
+
+/// A declaration after scope checking.
+///
+/// `size_of::<Declaration>() == 16`; see the module documentation.
+#[derive(Clone, Debug)]
+pub enum Declaration {
+    /// Type signature.
+    Axiom(Box<decl::Axiom>),
+    Generalize(Box<decl::Generalize>),
+    /// Record field.
+    Field(Box<decl::Field>),
+    /// Primitive function.
+    Primitive(Box<decl::Primitive>),
+    /// A bunch of mutually recursive definitions.
+    Mutual(Box<decl::Mutual>),
+    Section(Box<decl::Section>),
+    Apply(Box<decl::Apply>),
+    Import(Box<decl::Import>),
+    Pragma(Box<decl::Pragma>),
+    Open(Box<decl::Open>),
+    /// Sequence of function clauses.
+    FunDef(Box<decl::FunDef>),
+    /// Lone data signature.
+    DataSig(Box<decl::DataSig>),
+    DataDef(Box<decl::DataDef>),
+    /// Lone record signature.
+    RecSig(Box<decl::RecSig>),
+    RecDef(Box<decl::RecDef>),
+    /// Only for highlighting purposes.
+    PatternSynDef(Box<decl::PatternSynDef>),
+    UnquoteDecl(Box<decl::UnquoteDecl>),
+    UnquoteDef(Box<decl::UnquoteDef>),
+    UnquoteData(Box<decl::UnquoteData>),
+    /// Scope annotation.
+    ScopedDecl(Box<decl::ScopedDecl>),
+    /// Only for highlighting the unfolded names.
+    UnfoldingDecl(Box<decl::UnfoldingDecl>),
+}
+
+/// `data ModuleApplication`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModuleApplication {
+    /// `tel. M args`: applies `M` to `args` and abstracts `tel`.
+    SectionApp(Box<SectionApp>),
+    /// `M {{...}}`.
+    RecordModuleInstance(Box<ModuleName>),
+}
+
+/// Payload of [`ModuleApplication::SectionApp`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionApp {
+    pub telescope: Telescope,
+    pub module: ModuleName,
+    pub args: Box<[NamedArg<Expr>]>,
+}
+
+impl KillRange for ModuleApplication {
+    fn kill_range(self) -> ModuleApplication {
+        match self {
+            ModuleApplication::SectionApp(a) => ModuleApplication::SectionApp(Box::new(SectionApp {
+                telescope: kill_slice(a.telescope),
+                module: a.module.kill_range(),
+                args: kill_slice(a.args),
+            })),
+            ModuleApplication::RecordModuleInstance(m) => {
+                ModuleApplication::RecordModuleInstance(Box::new(m.kill_range()))
+            }
+        }
+    }
+}
+
+/// `data Pragma`: a pragma as it survives scope checking.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pragma {
+    OptionsPragma(Box<[String]>),
+    /// The [`ResolvedName`] is never `UnknownName`.  The name can be ambiguous,
+    /// e.g. for built-in constructors.
+    BuiltinPragma(Box<(RString, ResolvedName)>),
+    /// Builtins that come with no definition, but declare a name for an Agda
+    /// concept.
+    BuiltinNoDefPragma(Box<(RString, KindOfName, QName)>),
+    /// The [`Range`] is the range of the `REWRITE` keyword.
+    RewritePragma(Box<(Range, Box<[QName]>)>),
+    CompilePragma(Box<(Ranged<BackendName>, QName, String)>),
+    ForeignPragma(Box<(Ranged<BackendName>, String)>),
+    StaticPragma(Box<QName>),
+    InjectivePragma(Box<QName>),
+    InjectiveForInferencePragma(Box<QName>),
+    /// `INLINE` when the flag is `true`, `NOINLINE` when it is `false`.
+    InlinePragma(bool, Box<QName>),
+    /// Mark the definition as not being projection-like.
+    NotProjectionLikePragma(Box<QName>),
+    /// If the definition is an instance, set its overlap mode.
+    OverlapPragma(Box<(QName, OverlapMode)>),
+    DisplayPragma(Box<DisplayPragma>),
+}
+
+/// Payload of [`Pragma::DisplayPragma`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayPragma {
+    pub name: QName,
+    pub pats: Box<[NamedArg<Pattern>]>,
+    pub expr: Expr,
+}
+
+impl HasRange for Declaration {
+    fn range(&self) -> Range {
+        match self {
+            Declaration::Axiom(d) => d.info.range(),
+            Declaration::Generalize(d) => d.info.range(),
+            Declaration::Field(d) => d.info.range(),
+            Declaration::Primitive(d) => d.info.range(),
+            Declaration::Mutual(d) => d.info.range(),
+            Declaration::Section(d) => d.range.clone(),
+            Declaration::Apply(d) => d.info.range(),
+            Declaration::Import(d) => d.info.range(),
+            Declaration::Pragma(d) => d.range.clone(),
+            Declaration::Open(d) => d.info.range(),
+            Declaration::FunDef(d) => d.info.range(),
+            Declaration::DataSig(d) => d.info.range(),
+            Declaration::DataDef(d) => d.info.range(),
+            Declaration::RecSig(d) => d.info.range(),
+            Declaration::RecDef(d) => d.info.range(),
+            Declaration::PatternSynDef(d) => d.name.range(),
+            Declaration::UnquoteDecl(d) => d.infos.range(),
+            Declaration::UnquoteDef(d) => d.infos.range(),
+            // Upstream: `getRange (i, j)` for the two lists of DefInfos.
+            Declaration::UnquoteData(d) => fuse_range(&*d.infos, &*d.con_infos),
+            Declaration::ScopedDecl(d) => d.decls.as_slice().range(),
+            Declaration::UnfoldingDecl(d) => d.range.clone(),
+        }
+    }
+}
+
+impl KillRange for Declaration {
+    fn kill_range(self) -> Declaration {
+        match self {
+            Declaration::Axiom(d) => Declaration::Axiom(Box::new(decl::Axiom {
+                // Upstream keeps the `KindOfName` and the polarities.
+                kind: d.kind,
+                info: d.info.kill_range(),
+                arg_info: d.arg_info.kill_range(),
+                polarities: d.polarities,
+                name: d.name.kill_range(),
+                ty: d.ty.kill_range(),
+            })),
+            Declaration::Generalize(d) => Declaration::Generalize(Box::new(decl::Generalize {
+                vars: d.vars,
+                info: d.info.kill_range(),
+                arg_info: d.arg_info.kill_range(),
+                name: d.name.kill_range(),
+                ty: d.ty.kill_range(),
+            })),
+            Declaration::Field(d) => Declaration::Field(Box::new(decl::Field {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                ty: d.ty.kill_range(),
+            })),
+            Declaration::Primitive(d) => Declaration::Primitive(Box::new(decl::Primitive {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                ty: d.ty.kill_range(),
+            })),
+            Declaration::Mutual(d) => Declaration::Mutual(Box::new(decl::Mutual {
+                info: d.info.kill_range(),
+                decls: kill_list1(d.decls),
+            })),
+            Declaration::Section(d) => Declaration::Section(Box::new(decl::Section {
+                range: Range::None,
+                erased: d.erased.kill_range(),
+                name: d.name.kill_range(),
+                telescope: d.telescope.kill_range(),
+                decls: kill_slice(d.decls),
+            })),
+            Declaration::Apply(d) => Declaration::Apply(Box::new(decl::Apply {
+                info: d.info.kill_range(),
+                erased: d.erased.kill_range(),
+                name: d.name.kill_range(),
+                application: d.application.kill_range(),
+                copy_info: d.copy_info.kill_range(),
+                directive: d.directive.kill_range(),
+            })),
+            Declaration::Import(d) => Declaration::Import(Box::new(decl::Import {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                directive: d.directive.kill_range(),
+            })),
+            // Upstream: `Pragma (killRange i) a` — the pragma itself survives.
+            Declaration::Pragma(d) => Declaration::Pragma(Box::new(decl::Pragma {
+                range: Range::None,
+                pragma: d.pragma,
+            })),
+            Declaration::Open(d) => Declaration::Open(Box::new(decl::Open {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                directive: d.directive.kill_range(),
+            })),
+            Declaration::FunDef(d) => Declaration::FunDef(Box::new(decl::FunDef {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                clauses: kill_list1(d.clauses),
+            })),
+            Declaration::DataSig(d) => Declaration::DataSig(Box::new(decl::DataSig {
+                info: d.info.kill_range(),
+                erased: d.erased.kill_range(),
+                name: d.name.kill_range(),
+                telescope: d.telescope.kill_range(),
+                ty: d.ty.kill_range(),
+            })),
+            Declaration::DataDef(d) => Declaration::DataDef(Box::new(decl::DataDef {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                positivity_check: d.positivity_check,
+                universe_check: d.universe_check,
+                params: d.params.kill_range(),
+                constructors: kill_slice(d.constructors),
+            })),
+            Declaration::RecSig(d) => Declaration::RecSig(Box::new(decl::RecSig {
+                info: d.info.kill_range(),
+                erased: d.erased.kill_range(),
+                name: d.name.kill_range(),
+                telescope: d.telescope.kill_range(),
+                ty: d.ty.kill_range(),
+            })),
+            Declaration::RecDef(d) => Declaration::RecDef(Box::new(decl::RecDef {
+                info: d.info.kill_range(),
+                name: d.name.kill_range(),
+                positivity_check: d.positivity_check,
+                universe_check: d.universe_check,
+                eta: d.eta,
+                directives: d.directives.kill_range(),
+                params: d.params.kill_range(),
+                ty: d.ty.kill_range(),
+                decls: kill_slice(d.decls),
+            })),
+            Declaration::PatternSynDef(d) => {
+                Declaration::PatternSynDef(Box::new(decl::PatternSynDef {
+                    name: d.name.kill_range(),
+                    params: kill_slice(d.params),
+                    pattern: d.pattern.kill_range(),
+                }))
+            }
+            Declaration::UnquoteDecl(d) => Declaration::UnquoteDecl(Box::new(decl::UnquoteDecl {
+                mutual_info: d.mutual_info.kill_range(),
+                infos: kill_slice(d.infos),
+                names: kill_slice(d.names),
+                expr: d.expr.kill_range(),
+            })),
+            Declaration::UnquoteDef(d) => Declaration::UnquoteDef(Box::new(decl::UnquoteDef {
+                infos: kill_slice(d.infos),
+                names: kill_slice(d.names),
+                expr: d.expr.kill_range(),
+            })),
+            Declaration::UnquoteData(d) => Declaration::UnquoteData(Box::new(decl::UnquoteData {
+                infos: kill_slice(d.infos),
+                name: d.name.kill_range(),
+                universe_check: d.universe_check,
+                con_infos: kill_slice(d.con_infos),
+                con_names: kill_slice(d.con_names),
+                expr: d.expr.kill_range(),
+            })),
+            // Upstream: `killRangeN (ScopedDecl a) d` — the scope survives.
+            Declaration::ScopedDecl(d) => Declaration::ScopedDecl(Box::new(decl::ScopedDecl {
+                scope: d.scope,
+                decls: kill_list1(d.decls),
+            })),
+            Declaration::UnfoldingDecl(d) => {
+                Declaration::UnfoldingDecl(Box::new(decl::UnfoldingDecl {
+                    range: Range::None,
+                    names: kill_slice(d.names),
+                }))
+            }
+        }
+    }
+}
+
+/// Does not compare [`ScopeInfo`] fields.
+///
+/// As for [`Expr`], ported literally: upstream's `instance Eq Declaration` has
+/// no clause for `UnquoteData`, so two of those always compare unequal.
+impl PartialEq for Declaration {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Declaration::ScopedDecl(a), Declaration::ScopedDecl(b)) => a.decls == b.decls,
+            (Declaration::Axiom(a), Declaration::Axiom(b)) => a == b,
+            (Declaration::Generalize(a), Declaration::Generalize(b)) => a == b,
+            (Declaration::Field(a), Declaration::Field(b)) => a == b,
+            (Declaration::Primitive(a), Declaration::Primitive(b)) => a == b,
+            (Declaration::Mutual(a), Declaration::Mutual(b)) => a == b,
+            (Declaration::Section(a), Declaration::Section(b)) => a == b,
+            (Declaration::Apply(a), Declaration::Apply(b)) => a == b,
+            (Declaration::Import(a), Declaration::Import(b)) => a == b,
+            (Declaration::Pragma(a), Declaration::Pragma(b)) => a == b,
+            (Declaration::Open(a), Declaration::Open(b)) => a == b,
+            (Declaration::FunDef(a), Declaration::FunDef(b)) => a == b,
+            (Declaration::DataSig(a), Declaration::DataSig(b)) => a == b,
+            (Declaration::DataDef(a), Declaration::DataDef(b)) => a == b,
+            (Declaration::RecSig(a), Declaration::RecSig(b)) => a == b,
+            (Declaration::RecDef(a), Declaration::RecDef(b)) => a == b,
+            (Declaration::PatternSynDef(a), Declaration::PatternSynDef(b)) => a == b,
+            (Declaration::UnquoteDecl(a), Declaration::UnquoteDecl(b)) => a == b,
+            (Declaration::UnquoteDef(a), Declaration::UnquoteDef(b)) => a == b,
+            (Declaration::UnfoldingDecl(a), Declaration::UnfoldingDecl(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Declaration {}
+
+/// `axiomName`.
+///
+/// Upstream this is a partial function that calls `__IMPOSSIBLE__` on anything
+/// but a (scoped) `Axiom`; here the precondition is in the type.
+pub fn axiom_name(d: &Declaration) -> Option<&QName> {
+    match d {
+        Declaration::Axiom(a) => Some(&a.name),
+        Declaration::ScopedDecl(s) => axiom_name(s.decls.head()),
+        _ => None,
+    }
+}
+
+/// `class AnyAbstract`: are we inside an `abstract` block, i.e. is some
+/// definition here abstract?
+pub trait AnyAbstract {
+    fn any_abstract(&self) -> bool;
+}
+
+impl<T: AnyAbstract> AnyAbstract for [T] {
+    fn any_abstract(&self) -> bool {
+        self.iter().any(AnyAbstract::any_abstract)
+    }
+}
+
+impl<T: AnyAbstract> AnyAbstract for List1<T> {
+    fn any_abstract(&self) -> bool {
+        self.iter().any(AnyAbstract::any_abstract)
+    }
+}
+
+impl AnyAbstract for Declaration {
+    /// Upstream calls `__IMPOSSIBLE__` on the constructors that cannot carry
+    /// abstractness; here they answer `false`.
+    fn any_abstract(&self) -> bool {
+        use crate::common::IsAbstract::AbstractDef;
+        match self {
+            Declaration::Axiom(d) => d.info.is_abstract == AbstractDef,
+            Declaration::Field(d) => d.info.is_abstract == AbstractDef,
+            Declaration::FunDef(d) => d.info.is_abstract == AbstractDef,
+            Declaration::DataDef(d) => d.info.is_abstract == AbstractDef,
+            Declaration::RecDef(d) => d.info.is_abstract == AbstractDef,
+            Declaration::DataSig(d) => d.info.is_abstract == AbstractDef,
+            Declaration::RecSig(d) => d.info.is_abstract == AbstractDef,
+            Declaration::Mutual(d) => d.decls.any_abstract(),
+            Declaration::ScopedDecl(d) => d.decls.any_abstract(),
+            Declaration::Section(d) => d.decls.any_abstract(),
+            _ => false,
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Let bindings                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// Boxed payloads of the [`LetBinding`], [`LamBinding`] and [`TypedBinding`]
+/// variants.
+///
+/// These types have no upstream counterpart; see the module documentation.
+pub mod binding {
+    use super::*;
+
+    /// Payload of [`LetBinding::LetBind`]: `let x : A = e`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LetBind {
+        pub info: LetInfo,
+        pub arg_info: ArgInfo,
+        pub name: BindName,
+        pub ty: Type,
+        pub body: Expr,
+    }
+
+    /// Payload of [`LetBinding::LetAxiom`]: a function declaration in a `let`
+    /// with no matching body.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LetAxiom {
+        pub info: LetInfo,
+        pub arg_info: ArgInfo,
+        pub name: BindName,
+        pub ty: Type,
+    }
+
+    /// Payload of [`LetBinding::LetPatBind`]: an irrefutable pattern binding.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LetPatBind {
+        pub info: LetInfo,
+        pub arg_info: ArgInfo,
+        pub pattern: Pattern,
+        pub body: Expr,
+    }
+
+    /// Payload of [`LetBinding::LetApply`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LetApply {
+        pub info: ModuleInfo,
+        pub erased: Erased,
+        pub name: ModuleName,
+        pub application: ModuleApplication,
+        pub copy_info: ScopeCopyInfo,
+        /// Kept for highlighting purposes.
+        pub directive: ImportDirective,
+    }
+
+    /// Payload of [`LetBinding::LetOpen`].  Only for highlighting and
+    /// `abstractToConcrete`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LetOpen {
+        pub info: ModuleInfo,
+        pub name: ModuleName,
+        pub directive: ImportDirective,
+    }
+
+    /// Payload of [`LamBinding::DomainFree`]: `x`, `{x}`, `.x`, `{x = y}`,
+    /// `x@p` or `(p)`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DomainFree {
+        pub tactic: TacticAttribute,
+        pub binder: NamedArg<Binder>,
+    }
+
+    /// Payload of [`TypedBinding::TBind`]: `(x y z : A)`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TBind {
+        pub range: Range,
+        pub info: TypedBindingInfo,
+        pub names: List1<NamedArg<Binder>>,
+        pub ty: Type,
+    }
+
+    /// Payload of [`TypedBinding::TLet`]: `(let x = e)` or `(let open M)`.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TLet {
+        pub range: Range,
+        pub bindings: List1<LetBinding>,
+    }
+}
+
+/// Bindings that are valid in a `let`.
+///
+/// `size_of::<LetBinding>() == 16`; see the module documentation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LetBinding {
+    LetBind(Box<binding::LetBind>),
+    LetAxiom(Box<binding::LetAxiom>),
+    LetPatBind(Box<binding::LetPatBind>),
+    LetApply(Box<binding::LetApply>),
+    LetOpen(Box<binding::LetOpen>),
+}
+
+impl HasRange for LetBinding {
+    fn range(&self) -> Range {
+        match self {
+            LetBinding::LetBind(b) => b.info.range(),
+            LetBinding::LetAxiom(b) => b.info.range(),
+            LetBinding::LetPatBind(b) => b.info.range(),
+            LetBinding::LetApply(b) => b.info.range(),
+            LetBinding::LetOpen(b) => b.info.range(),
+        }
+    }
+}
+
+impl KillRange for LetBinding {
+    fn kill_range(self) -> LetBinding {
+        match self {
+            LetBinding::LetBind(b) => LetBinding::LetBind(Box::new(binding::LetBind {
+                info: b.info.kill_range(),
+                arg_info: b.arg_info.kill_range(),
+                name: b.name.kill_range(),
+                ty: b.ty.kill_range(),
+                body: b.body.kill_range(),
+            })),
+            LetBinding::LetAxiom(b) => LetBinding::LetAxiom(Box::new(binding::LetAxiom {
+                info: b.info.kill_range(),
+                arg_info: b.arg_info.kill_range(),
+                name: b.name.kill_range(),
+                ty: b.ty.kill_range(),
+            })),
+            LetBinding::LetPatBind(b) => LetBinding::LetPatBind(Box::new(binding::LetPatBind {
+                info: b.info.kill_range(),
+                arg_info: b.arg_info.kill_range(),
+                pattern: b.pattern.kill_range(),
+                body: b.body.kill_range(),
+            })),
+            LetBinding::LetApply(b) => LetBinding::LetApply(Box::new(binding::LetApply {
+                info: b.info.kill_range(),
+                erased: b.erased.kill_range(),
+                name: b.name.kill_range(),
+                application: b.application.kill_range(),
+                copy_info: b.copy_info.kill_range(),
+                directive: b.directive.kill_range(),
+            })),
+            LetBinding::LetOpen(b) => LetBinding::LetOpen(Box::new(binding::LetOpen {
+                info: b.info.kill_range(),
+                name: b.name.kill_range(),
+                directive: b.directive.kill_range(),
+            })),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Binders, lambda bindings and telescopes                                    */
+/* -------------------------------------------------------------------------- */
+
+/// A binder `x@p`; the pattern is optional.
+///
+/// `Binder' a` upstream, with `type Binder = Binder' BindName`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binder<A = BindName> {
+    /// `binderPattern`.
+    pub pattern: Option<Box<Pattern>>,
+    /// `binderNameOrigin`.
+    pub name_origin: BinderNameOrigin,
+    /// `binderName`.
+    pub name: A,
+}
+
+/// `mkBinder`.
+pub fn mk_binder<A>(name: A) -> Binder<A> {
+    Binder {
+        pattern: None,
+        name_origin: BinderNameOrigin::UserBinderName,
+        name,
+    }
+}
+
+/// `mkBinder_`.
+pub fn mk_binder_(x: Name) -> Binder {
+    mk_binder(mk_bind_name(x))
+}
+
+/// `insertedBinder`.
+pub fn inserted_binder<A>(name: A) -> Binder<A> {
+    Binder {
+        pattern: None,
+        name_origin: BinderNameOrigin::InsertedBinderName,
+        name,
+    }
+}
+
+/// `insertedBinder_`.
+pub fn inserted_binder_(x: Name) -> Binder {
+    inserted_binder(mk_bind_name(x))
+}
+
+impl<A> Binder<A> {
+    /// `extractPattern`.
+    pub fn extract_pattern(self) -> Option<(Pattern, A)> {
+        self.pattern.map(|p| (*p, self.name))
+    }
+
+    /// `fmap`.
+    pub fn map<B>(self, f: impl FnOnce(A) -> B) -> Binder<B> {
+        Binder {
+            pattern: self.pattern,
+            name_origin: self.name_origin,
+            name: f(self.name),
+        }
+    }
+}
+
+impl<A: HasRange> HasRange for Binder<A> {
+    fn range(&self) -> Range {
+        fuse_range(&self.pattern, &self.name)
+    }
+}
+
+impl<A: KillRange> KillRange for Binder<A> {
+    fn kill_range(self) -> Binder<A> {
+        Binder {
+            pattern: kill_opt_box(self.pattern),
+            name_origin: self.name_origin,
+            name: self.name.kill_range(),
+        }
+    }
+}
+
+/// A lambda binding is either domain free or typed.
+///
+/// `size_of::<LamBinding>() == 16`; see the module documentation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LamBinding {
+    /// `x`, `{x}`, `.x`, `{x = y}`, `x@p` or `(p)`.
+    DomainFree(Box<binding::DomainFree>),
+    /// `(xs : e)`, `{xs : e}` or `(let Ds)`.
+    DomainFull(Box<TypedBinding>),
+}
+
+/// `mkDomainFree`: a domain-free binding with no tactic attribute.
+pub fn mk_domain_free(binder: NamedArg<Binder>) -> LamBinding {
+    LamBinding::DomainFree(Box::new(binding::DomainFree {
+        tactic: TacticAttribute::default(),
+        binder,
+    }))
+}
+
+impl HasRange for LamBinding {
+    fn range(&self) -> Range {
+        match self {
+            LamBinding::DomainFree(b) => b.binder.range(),
+            LamBinding::DomainFull(b) => b.range(),
+        }
+    }
+}
+
+impl KillRange for LamBinding {
+    fn kill_range(self) -> LamBinding {
+        match self {
+            LamBinding::DomainFree(b) => LamBinding::DomainFree(Box::new(binding::DomainFree {
+                tactic: b.tactic.kill_range(),
+                binder: b.binder.kill_range(),
+            })),
+            LamBinding::DomainFull(b) => LamBinding::DomainFull(Box::new(b.kill_range())),
+        }
+    }
+}
+
+impl LensHiding for LamBinding {
+    fn get_hiding(&self) -> Hiding {
+        match self {
+            LamBinding::DomainFree(b) => b.binder.get_hiding(),
+            LamBinding::DomainFull(b) => b.get_hiding(),
+        }
+    }
+
+    fn set_hiding(&mut self, h: Hiding) {
+        match self {
+            LamBinding::DomainFree(b) => b.binder.set_hiding(h),
+            LamBinding::DomainFull(b) => b.set_hiding(h),
+        }
+    }
+}
+
+/// Extra information attached to a typed binding: it matters during type
+/// checking, but is not part of the `name : type` relation the binding is.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct TypedBindingInfo {
+    /// `tbTacticAttr`: does this binding carry a `@tactic` annotation?
+    pub tactic: TacticAttribute,
+    /// `tbFinite`: does this binding come from a `Partial` binder rather than
+    /// a `Pi` binder?  It has to be recorded here to be reflected back into
+    /// abstract syntax, and printed, later.
+    pub finite: bool,
+}
+
+impl TypedBindingInfo {
+    /// `null`.
+    pub fn is_null(&self) -> bool {
+        self.tactic.is_empty() && !self.finite
+    }
+}
+
+impl KillRange for TypedBindingInfo {
+    fn kill_range(self) -> TypedBindingInfo {
+        TypedBindingInfo {
+            tactic: self.tactic.kill_range(),
+            finite: self.finite,
+        }
+    }
+}
+
+/// A typed binding: appears in dependent function spaces, typed lambdas and
+/// telescopes.
+///
+/// It might be tempting to let this bind a single name and translate `(x y : A)`
+/// to `(x : A)(y : A)` before type checking.  That would be wrong: `A` would be
+/// checked twice, and — worse — if `A` contains a meta or a hole, the copy's
+/// metas would have to be made aliases of the original's.
+///
+/// `size_of::<TypedBinding>() == 16`; see the module documentation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TypedBinding {
+    /// As in the telescope `(x y z : A)` or the type `(x y z : A) -> B`.
+    TBind(Box<binding::TBind>),
+    /// E.g. `(let x = e)` or `(let open M)`.
+    TLet(Box<binding::TLet>),
+}
+
+/// `mkTBind`: a [`TypedBinding::TBind`] with empty [`TypedBindingInfo`].
+pub fn mk_t_bind(range: Range, names: List1<NamedArg<Binder>>, ty: Type) -> TypedBinding {
+    TypedBinding::TBind(Box::new(binding::TBind {
+        range,
+        info: TypedBindingInfo::default(),
+        names,
+        ty,
+    }))
+}
+
+/// `mkTLet`: `None` when there is nothing to bind.
+pub fn mk_t_let(range: Range, ds: Vec<LetBinding>) -> Option<TypedBinding> {
+    List1::from_vec(ds).map(|bindings| TypedBinding::TLet(Box::new(binding::TLet { range, bindings })))
+}
+
+impl HasRange for TypedBinding {
+    fn range(&self) -> Range {
+        match self {
+            TypedBinding::TBind(b) => b.range.clone(),
+            TypedBinding::TLet(b) => b.range.clone(),
+        }
+    }
+}
+
+impl KillRange for TypedBinding {
+    fn kill_range(self) -> TypedBinding {
+        match self {
+            TypedBinding::TBind(b) => TypedBinding::TBind(Box::new(binding::TBind {
+                range: Range::None,
+                info: b.info.kill_range(),
+                names: kill_list1(b.names),
+                ty: b.ty.kill_range(),
+            })),
+            TypedBinding::TLet(b) => TypedBinding::TLet(Box::new(binding::TLet {
+                range: Range::None,
+                bindings: kill_list1(b.bindings),
+            })),
+        }
+    }
+}
+
+impl LensHiding for TypedBinding {
+    /// Upstream calls this "slightly dubious": the hiding of the *first* name.
+    fn get_hiding(&self) -> Hiding {
+        match self {
+            TypedBinding::TBind(b) => b.names.head().get_hiding(),
+            TypedBinding::TLet(_) => Hiding::NotHidden,
+        }
+    }
+
+    fn set_hiding(&mut self, h: Hiding) {
+        if let TypedBinding::TBind(b) = self {
+            for x in b.names.iter_mut() {
+                x.set_hiding(h);
+            }
+        }
+    }
+}
+
+/// `type Telescope1 = List1 TypedBinding`.
+pub type Telescope1 = List1<TypedBinding>;
+/// `type Telescope = [TypedBinding]`.
+pub type Telescope = Box<[TypedBinding]>;
+
+/// A telescope together with the generalisable variables it introduces.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct GeneralizeTelescope {
+    /// `generalizeTelVars`: maps each generalize variable to the bound
+    /// variable that the generalisation will introduce for it.
+    pub vars: BTreeMap<QName, Name>,
+    /// `generalizeTel`.
+    pub telescope: Telescope,
+}
+
+impl KillRange for GeneralizeTelescope {
+    /// Upstream kills the telescope only; the map survives.
+    fn kill_range(self) -> GeneralizeTelescope {
+        GeneralizeTelescope {
+            vars: self.vars,
+            telescope: kill_slice(self.telescope),
+        }
+    }
+}
+
+/// The parameters of a data definition.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct DataDefParams {
+    /// `dataDefGeneralizedParams`: the position of the generalized parameters
+    /// from the data signature is not yet known, so they are kept on the side.
+    pub generalized_params: BTreeSet<Name>,
+    /// `dataDefParams`.
+    pub params: Box<[LamBinding]>,
+}
+
+/// `noDataDefParams`.
+pub fn no_data_def_params() -> DataDefParams {
+    DataDefParams::default()
+}
+
+impl KillRange for DataDefParams {
+    /// Upstream kills the bindings only; the set survives.
+    fn kill_range(self) -> DataDefParams {
+        DataDefParams {
+            generalized_params: self.generalized_params,
+            params: kill_slice(self.params),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Clauses                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// A user pattern together with the internal term it should equal once
+/// splitting is complete.
+///
+/// Special cases:
+///
+/// * the user pattern is a variable but the internal term is not: this becomes
+///   an as-pattern;
+/// * the user pattern is a dot pattern: it triggers no splitting, but is
+///   checked for equality once all splitting and as-binding is done;
+/// * the user pattern is an absurd pattern: emptiness of the type is checked
+///   after splitting;
+/// * the user pattern is an annotated wildcard: the annotation is checked
+///   after splitting.
+#[derive(Clone, Debug)]
+pub struct ProblemEq {
+    /// `problemInPat`.
+    pub in_pat: Pattern,
+    /// `problemInst`.
+    pub inst: crate::internal::Term,
+    /// `problemType`.
+    pub ty: crate::internal::Dom<crate::internal::Type>,
+}
+
+/// Upstream: `instance Eq ProblemEq where _ == _ = True`.  Stripped patterns
+/// are not relevant for caching.
+impl PartialEq for ProblemEq {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ProblemEq {}
+
+impl KillRange for ProblemEq {
+    fn kill_range(self) -> ProblemEq {
+        ProblemEq {
+            in_pat: self.in_pat.kill_range(),
+            inst: self.inst.kill_range(),
+            ty: self.ty.kill_range(),
+        }
+    }
+}
+
+/// A clause.
+///
+/// We could throw `where` clauses away here and translate them to `let`, but it
+/// is not obvious how to remember that the `let` really was a `where`, so for
+/// the time being they stay.
+///
+/// `Clause' lhs` upstream, with `Lhs` defaulting to [`LHS`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clause<Lhs = LHS> {
+    /// `clauseLHS`.
+    pub lhs: Lhs,
+    /// `clauseStrippedPats`: only in with-clauses, where some already-checked
+    /// patterns are inherited from the parent.  These live in the context of
+    /// the *parent* clause's left-hand side.
+    pub stripped_pats: Box<[ProblemEq]>,
+    /// `clauseRHS`.
+    pub rhs: RHS,
+    /// `clauseWhereDecls`.
+    pub where_decls: WhereDeclarations,
+    /// `clauseCatchall`.
+    pub catchall: Catchall,
+}
+
+/// `type SpineClause = Clause' SpineLHS`.
+pub type SpineClause = Clause<SpineLHS>;
+
+impl<Lhs> Clause<Lhs> {
+    /// `fmap` over the left-hand side.
+    pub fn map_lhs<B>(self, f: impl FnOnce(Lhs) -> B) -> Clause<B> {
+        Clause {
+            lhs: f(self.lhs),
+            stripped_pats: self.stripped_pats,
+            rhs: self.rhs,
+            where_decls: self.where_decls,
+            catchall: self.catchall,
+        }
+    }
+}
+
+impl<Lhs: HasRange> HasRange for Clause<Lhs> {
+    fn range(&self) -> Range {
+        fuse_ranges([self.lhs.range(), self.rhs.range(), self.where_decls.range()])
+    }
+}
+
+impl<Lhs: KillRange> KillRange for Clause<Lhs> {
+    fn kill_range(self) -> Clause<Lhs> {
+        Clause {
+            lhs: self.lhs.kill_range(),
+            stripped_pats: kill_slice(self.stripped_pats),
+            rhs: self.rhs.kill_range(),
+            where_decls: self.where_decls.kill_range(),
+            catchall: self.catchall,
+        }
+    }
+}
+
+/// The `where` block of a clause.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct WhereDeclarations {
+    /// `whereModule`: named `where` modules have to be restricted in refined
+    /// contexts (Agda issue #2897), so whether it was named is remembered.
+    pub module: Option<Box<ModuleName>>,
+    /// `whereAnywhere`: is it an ordinary unnamed `where`?
+    pub anywhere: bool,
+    /// `whereDecls`: the declaration is a [`Declaration::Section`].
+    pub decls: Option<Box<Declaration>>,
+}
+
+/// `noWhereDecls`, i.e. `empty`.
+pub fn no_where_decls() -> WhereDeclarations {
+    WhereDeclarations::default()
+}
+
+impl WhereDeclarations {
+    /// The stated precondition: the declaration, if present, is a `Section`.
+    pub fn invariant(&self) -> bool {
+        match &self.decls {
+            None => true,
+            Some(d) => matches!(**d, Declaration::Section(_)),
+        }
+    }
+}
+
+impl HasRange for WhereDeclarations {
+    fn range(&self) -> Range {
+        self.decls.range()
+    }
+}
+
+impl KillRange for WhereDeclarations {
+    fn kill_range(self) -> WhereDeclarations {
+        WhereDeclarations {
+            module: kill_opt_box(self.module),
+            anywhere: self.anywhere,
+            decls: kill_opt_box(self.decls),
+        }
+    }
+}
+
+/// `type RewriteEqn = RewriteEqn' QName BindName Pattern Expr`.
+pub type RewriteEqn = CommonRewriteEqn<QName, BindName, Pattern, Expr>;
+/// `type WithExpr' e = Named BindName (Arg e)`.
+pub type WithExpr_<E> = Named<BindName, Arg<E>>;
+/// `type WithExpr = WithExpr' Expr`.
+pub type WithExpr = WithExpr_<Expr>;
+
+/// Boxed payloads of the [`RHS`] variants.
+///
+/// These types have no upstream counterpart; see the module documentation.
+pub mod rhs {
+    use super::*;
+
+    /// Payload of [`RHS::RHS`].
+    #[derive(Clone, Debug)]
+    pub struct Rhs {
+        /// `rhsExpr`.
+        pub expr: Expr,
+        /// `rhsConcrete`: the original concrete expression, kept so that
+        /// interactive case splitting can reproduce it.  `None` for
+        /// internally generated right-hand sides.
+        pub concrete: Option<Box<c::Expr>>,
+    }
+
+    /// Payload of [`RHS::WithRHS`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct WithRHS {
+        /// The name of the generated with-function.
+        pub name: QName,
+        pub exprs: List1<WithExpr>,
+        pub clauses: List1<Clause>,
+    }
+
+    /// Payload of [`RHS::RewriteRHS`].
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RewriteRHS {
+        /// `rewriteExprs`: the `QName`s are the names of the generated
+        /// with-functions, one per expression.
+        pub eqns: Box<[RewriteEqn]>,
+        /// `rewriteStrippedPats`: the patterns stripped by with-desugaring,
+        /// present only when this rewrite follows a `with`.
+        pub stripped_pats: Box<[ProblemEq]>,
+        /// `rewriteRHS`; never itself a [`RHS::RewriteRHS`].
+        pub rhs: RHS,
+        /// `rewriteWhereDecls`: the scope checker attaches the `where` clauses
+        /// to the `RewriteRHS` rather than to the clause.
+        pub where_decls: WhereDeclarations,
+    }
+}
+
+/// The right-hand side of a clause.
+///
+/// `size_of::<RHS>() == 16`; see the module documentation.
+#[derive(Clone, Debug)]
+pub enum RHS {
+    RHS(Box<rhs::Rhs>),
+    AbsurdRHS,
+    WithRHS(Box<rhs::WithRHS>),
+    RewriteRHS(Box<rhs::RewriteRHS>),
+}
+
+impl RHS {
+    /// The stated precondition: the body of a `RewriteRHS` is not itself a
+    /// `RewriteRHS`.
+    pub fn invariant(&self) -> bool {
+        match self {
+            RHS::RewriteRHS(r) => !matches!(r.rhs, RHS::RewriteRHS(_)) && r.rhs.invariant(),
+            _ => true,
+        }
+    }
+}
+
+/// Ignores `rhsConcrete` when comparing, exactly as upstream's `Eq RHS` does.
+impl PartialEq for RHS {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (RHS::RHS(a), RHS::RHS(b)) => a.expr == b.expr,
+            (RHS::AbsurdRHS, RHS::AbsurdRHS) => true,
+            (RHS::WithRHS(a), RHS::WithRHS(b)) => a == b,
+            (RHS::RewriteRHS(a), RHS::RewriteRHS(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for RHS {}
+
+impl HasRange for RHS {
+    fn range(&self) -> Range {
+        match self {
+            RHS::AbsurdRHS => Range::None,
+            RHS::RHS(r) => r.expr.range(),
+            RHS::WithRHS(r) => fuse_range(r.exprs.as_slice(), r.clauses.as_slice()),
+            RHS::RewriteRHS(r) => fuse_ranges([
+                r.eqns.range(),
+                r.rhs.range(),
+                r.where_decls.range(),
+            ]),
+        }
+    }
+}
+
+impl KillRange for RHS {
+    fn kill_range(self) -> RHS {
+        match self {
+            RHS::AbsurdRHS => RHS::AbsurdRHS,
+            RHS::RHS(r) => RHS::RHS(Box::new(rhs::Rhs {
+                expr: r.expr.kill_range(),
+                concrete: kill_opt_box(r.concrete),
+            })),
+            RHS::WithRHS(r) => RHS::WithRHS(Box::new(rhs::WithRHS {
+                name: r.name.kill_range(),
+                exprs: kill_list1(r.exprs),
+                clauses: kill_list1(r.clauses),
+            })),
+            RHS::RewriteRHS(r) => RHS::RewriteRHS(Box::new(rhs::RewriteRHS {
+                eqns: kill_slice(r.eqns),
+                stripped_pats: kill_slice(r.stripped_pats),
+                rhs: r.rhs.kill_range(),
+                where_decls: r.where_decls.kill_range(),
+            })),
+        }
+    }
+}

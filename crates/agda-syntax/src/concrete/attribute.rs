@@ -12,8 +12,9 @@
 //!   [`string_to_attribute`], a `match` on the string.  It needs no global,
 //!   no allocation and no lazy initialisation, and the compiler turns it into
 //!   a length-and-prefix switch.  The individual tables
-//!   ([`relevance_attribute_table`] and friends) are kept as `const` slices
-//!   because they are also used for error messages ("did you mean ...?").
+//!   ([`relevance_attribute_table`] and friends) are kept as separate look-up
+//!   tables, because they are also useful on their own, e.g. for a
+//!   "did you mean ...?" message.
 //! * `exprToAttribute` calls `prettyShow` on the expression.
 //!   `Agda.Syntax.Common.Pretty` is not ported yet, so [`expr_to_attribute`]
 //!   takes the rendering as a closure.
@@ -224,13 +225,13 @@ pub fn string_to_attribute(s: &str) -> Option<Attribute> {
         return Some(Attribute::QuantityAttribute(q));
     }
     if let Some((_, c)) = COHESION_ATTRIBUTE_TABLE.iter().find(|(k, _)| *k == s) {
-        return Some(Attribute::CohesionAttribute(c.clone()));
+        return Some(Attribute::CohesionAttribute(*c));
     }
     if let Some((_, p)) = polarity_attribute_table().into_iter().find(|(k, _)| *k == s) {
         return Some(Attribute::PolarityAttribute(p));
     }
     if let Some((_, l)) = LOCK_ATTRIBUTE_TABLE.iter().find(|(k, _)| *k == s) {
-        return Some(Attribute::LockAttribute(l.clone()));
+        return Some(Attribute::LockAttribute(*l));
     }
     None
 }
@@ -265,9 +266,9 @@ pub fn set_attribute<A: LensAttribute>(attr: &Attribute, mut a: A) -> A {
     match attr {
         Attribute::RelevanceAttribute(r) => a.set_relevance(r.clone()),
         Attribute::QuantityAttribute(q) => a.set_quantity(q.clone()),
-        Attribute::CohesionAttribute(c) => a.set_cohesion(c.clone()),
-        Attribute::PolarityAttribute(p) => a.set_modal_polarity(p.clone()),
-        Attribute::LockAttribute(l) => a.set_lock(l.clone()),
+        Attribute::CohesionAttribute(c) => a.set_cohesion(*c),
+        Attribute::PolarityAttribute(p) => a.set_modal_polarity(*p),
+        Attribute::LockAttribute(l) => a.set_lock(*l),
         Attribute::TacticAttribute(_) => {}
     }
     a
@@ -345,9 +346,9 @@ pub fn set_pristine_attribute<A: LensAttribute>(attr: &Attribute, a: A) -> Optio
     match attr {
         Attribute::RelevanceAttribute(r) => set_pristine_relevance(r.clone(), a),
         Attribute::QuantityAttribute(q) => set_pristine_quantity(q.clone(), a),
-        Attribute::CohesionAttribute(c) => set_pristine_cohesion(c.clone(), a),
-        Attribute::PolarityAttribute(p) => set_pristine_polarity(p.clone(), a),
-        Attribute::LockAttribute(l) => set_pristine_lock(l.clone(), a),
+        Attribute::CohesionAttribute(c) => set_pristine_cohesion(*c, a),
+        Attribute::PolarityAttribute(p) => set_pristine_polarity(*p, a),
+        Attribute::LockAttribute(l) => set_pristine_lock(*l, a),
         Attribute::TacticAttribute(_) => Some(a),
     }
 }

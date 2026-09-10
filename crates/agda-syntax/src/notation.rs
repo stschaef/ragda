@@ -400,7 +400,10 @@ pub fn mk_notation(holes: &[NamedArg<HoleName>], ids: &[RString]) -> Result<Nota
                 // This range is filled in below, when the part is looked
                 // up for an identifier of the right-hand side (`mkPart`).
                 range: Range::None,
-                hole: set_named_arg(h, Ranged::new(y.range.clone(), i)),
+                // `h` is borrowed from `holes`, and `set_named_arg` consumes
+                // its argument to rebuild the `NamedArg` around a new payload,
+                // so the wrapper (not the hole itself) has to be cloned here.
+                hole: set_named_arg(h.clone(), Ranged::new(y.range.clone(), i)),
             },
         ));
         for (n, x) in hole.bound_names().iter().enumerate() {

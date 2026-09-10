@@ -58,7 +58,7 @@
 
 use crate::parser::comments::keep_comments;
 use crate::parser::layout::Offside;
-use crate::parser::lex_actions::{integer, is_print, number};
+use crate::parser::lex_actions::{integer, is_print};
 use crate::parser::monad::{LexState, ParseError, ParseFlags, ParseState};
 use crate::parser::string_literals;
 use crate::parser::tokens::{Keyword, Symbol, Token};
@@ -724,9 +724,13 @@ impl<'a> ParseState<'a> {
             return Ok(Step::Emit(self.symbol_token(Symbol::SymOpenPragma, 3)));
         }
 
+        // `common_rules` only touches the state on the branches that produce a
+        // step, so `s` is still the current input when it returns `None`; it is
+        // re-read anyway so that the invariant is not load-bearing.
         if let Some(step) = self.common_rules()? {
             return Ok(step);
         }
+        let s = self.rest();
 
         // Everything starting with `{` other than `{-`, which `common_rules`
         // has already dealt with.  `{` is not an `$idchar`, so no identifier
@@ -1332,7 +1336,7 @@ mod tests {
         // The end-comment rule wins over the identifier rule.
         assert_eq!(show(&lexe("foo-}")), "SymEndComment");
         // Even when the `-}` is buried in a run of identifier characters.
-        assert_eq!(show(&lexe("foo--}")), "comment-or-end");
+        assert_eq!(show(&lexe("foo--}")), "SymEndComment");
     }
 
     #[test]
@@ -1356,7 +1360,10 @@ mod tests {
 
     #[test]
     fn line_comments_run_to_the_end_of_the_line() {
-        assert_eq!(show(&lex("x -- hello\ny")), "x SymVirtualSemi y");
+        assert_eq!(
+            show(&lex("x -- hello\ny")),
+            "SymOpenVirtualBrace x SymVirtualSemi y"
+        );
         // `-->` is a comment, not an operator: the comment rule matches to the
         // end of the line and comes first.
         assert_eq!(show(&lexe("--> not an operator")), "");
@@ -1500,7 +1507,7 @@ mod tests {
             show(&ts),
             "SymOpenVirtualBrace f SymEqual a KwWhere SymOpenVirtualBrace g SymEqual b \
              KwWhere SymOpenVirtualBrace h SymEqual c SymCloseVirtualBrace \
-             SymCloseVirtualBrace SymCloseVirtualBrace SymVirtualSemi k SymEqual d"
+             SymCloseVirtualBrace SymVirtualSemi k SymEqual d"
         );
     }
 

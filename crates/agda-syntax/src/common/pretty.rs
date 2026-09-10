@@ -1312,15 +1312,21 @@ pub fn render_decorated<A>(
 pub fn render_spans<A>(doc: &Doc<A>) -> (String, Vec<Span<A>>) {
     let ts = tokens(Style::default(), doc);
     let mut out = String::new();
-    let mut spans = Vec::new();
+    // Slots are allocated when a region opens and filled when it closes, so
+    // that the spans come out ordered by their start, as upstream's
+    // right-to-left fold happens to order them.
+    let mut slots: Vec<Option<Span<A>>> = Vec::new();
     let mut open: Vec<(usize, i32)> = Vec::new();
     let mut offset = 0;
-    for (i, t) in ts.iter().enumerate() {
+    for t in ts.iter() {
         match t {
-            AnnotDetails::AnnotStart => open.push((i, offset)),
+            AnnotDetails::AnnotStart => {
+                open.push((slots.len(), offset));
+                slots.push(None);
+            }
             AnnotDetails::AnnotEnd(a) => {
-                if let Some((_, start)) = open.pop() {
-                    spans.push(Span {
+                if let Some((slot, start)) = open.pop() {
+                    slots[slot] = Some(Span {
                         start,
                         length: offset - start,
                         annotation: a.clone(),
@@ -1333,7 +1339,7 @@ pub fn render_spans<A>(doc: &Doc<A>) -> (String, Vec<Span<A>>) {
             }
         }
     }
-    (out, spans)
+    (out, slots.into_iter().flatten().collect())
 }
 
 /// For every `AnnotStart` in the stream, the annotation of the `AnnotEnd` that

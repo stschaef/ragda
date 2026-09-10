@@ -21,6 +21,9 @@ the two sides so the fix is mechanical.
 | 12 | `RString` possible duplicate | `notation.rs` defines `pub type RString = Ranged<Symbol>`; `common` may too. | Keep one. |
 | 13 | **`LitChar` must hold `u32`, not `char`** | `literal.rs` uses Rust `char` and rejects surrogates as `CharacterLiteralOutOfBounds`. But the oracle proves Agda *accepts* them: `test/Fail/Issue4999.agda` contains `'\xD800'`, which Haskell's `Char` holds and Rust's `char` cannot. Agda does not validate at lex time. | Change `LitChar` to `u32` and stop validating escapes in the lexer. Otherwise we reject a file upstream accepts, which is a real behavioural difference, not a representation detail. |
 | 14 | **`QName` size conflict — needs a decision now** | The type-checker design requires `QName` to be **4 bytes** so that `Term` nodes stay 20 bytes (it even has `const _: () = assert!(size_of::<QName>() == 4)`). But `abstract_syntax::name::QName` is a `ModuleName` + `Name` struct, far larger. | Do **not** shrink the syntax `QName` — it needs its parts for scope checking and printing. Instead intern in the TC layer: `agda_tc::QNameId(u32)` indexing a table of `abstract_syntax::name::QName`. Both layers keep the representation they need, and the 4-byte assertion holds where it matters. |
+| 15 | `List2<T>` and `Set1<T>` homes | `concrete/mod.rs` defines `List2<T>` locally (upstream: `Agda.Utils.List2`) and aliases `Set1<T> = List1<T>` (upstream: `Agda.Utils.Set1`). | Move both to `agda_utils` and re-export, matching upstream's module tree. |
+| 16 | `Occurrence` home | `concrete/mod.rs` defines it, because upstream puts it in `Agda.TypeChecking.Positivity.Occurrence` — which would live in `agda-tc`, and `agda-tc` depends on `agda-syntax`, so that direction is a crate cycle. | Keep it in `concrete` (it is pure syntax: what a `POLARITY` pragma parses to) and have `agda_tc` re-export it. Documented deviation, not a defect. |
+| 17 | `common/mod.rs` must re-export flat | Every consumer writes `use crate::common::{Arg, Named, ...}`, matching the single Haskell module. | `pub use arg::*;` etc. for every submodule. |
 | 9 | `Boolean`/`IsBool` located | The `common` port has them in `common/support.rs` but not yet re-exported from `common/mod.rs`. | Re-export, or move to `agda_utils` per `Agda.Utils.Boolean`. Resolves item 6. |
 
 ## Known failing tests
@@ -32,6 +35,17 @@ Reported by agents against files they do not own; fix during reconciliation.
 | `notation::tests::the_documented_example` | Fixity+Notation |
 | `parser::literate::tests::tex_marker_after_escaped_percent_does_start_a_code_block` | Glyph+Literate |
 | `parser::tokens::tests::token_stays_small` | lexer subsystem |
+
+## Fixed during reconciliation
+
+* `notation.rs:403` — `set_named_arg(h, ...)` passed `&NamedArg<_>` where the
+  function consumes a `NamedArg<_>`. Now `h.clone()`. Found by the Concrete AST
+  agent; fixed by the coordinator.
+* `position.rs` — four rendering divergences from Agda 2.9.0 (`line.col` not
+  `line:col`, point intervals with no dash, abbreviated same-line end column,
+  `Range` printing its spanning interval) and a spurious tab-stop rule in
+  `move_by`. Found by the CLI agent; verified against the `Pretty` instances and
+  live `agda` output; fixed by the coordinator.
 
 ## Resolved
 

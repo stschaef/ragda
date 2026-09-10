@@ -296,10 +296,6 @@ impl Sampler {
         Sampler { state }
     }
 
-    pub fn backend(&self) -> SamplerBackend {
-        self.state.backend
-    }
-
     pub fn available(&self) -> bool {
         self.state.backend != SamplerBackend::Unavailable
     }

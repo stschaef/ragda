@@ -537,11 +537,24 @@ mod tests {
     }
 
     #[test]
-    fn composition_is_a_monoid_with_unit_omega() {
+    fn one_is_the_true_unit_of_composition_and_omega_is_one_on_the_erasure_fragment() {
+        // `unitQuantity` is ω, which upstream documents as the unit only "in
+        // the absence of finite quantities besides 0"; the genuine two-sided
+        // unit of `composeQuantity` is 1.
+        let one = Quantity::Quantity1(Q1Origin::Q1Inferred);
         for q in all() {
+            assert!(same_quantity(&compose_quantity(&one, &q), &q), "{q:?}");
+            assert!(same_quantity(&compose_quantity(&q, &one), &q), "{q:?}");
+        }
+        for q in [zero_quantity(), top_quantity()] {
             assert!(same_quantity(&compose_quantity(&unit_quantity(), &q), &q));
             assert!(same_quantity(&compose_quantity(&q, &unit_quantity()), &q));
         }
+        // ... and ω absorbs 1 rather than acting as a unit on it.
+        assert!(same_quantity(
+            &compose_quantity(&unit_quantity(), &one),
+            &top_quantity()
+        ));
         for a in all() {
             for b in all() {
                 for c in all() {
@@ -584,11 +597,17 @@ mod tests {
     }
 
     #[test]
-    fn inverse_compose_is_a_galois_connection() {
-        // related (inverseCompose p x) POLE y  <==>  related x POLE (p <> y)
-        for p in all() {
-            for x in all() {
-                for y in all() {
+    fn inverse_compose_is_a_galois_connection_on_the_erasure_fragment() {
+        // related (inverseCompose p x) POLE y  <==>  related x POLE (p <> y).
+        //
+        // The law holds on {0, ω}, which is the fragment Agda actually uses.
+        // It fails once the linear quantity is involved -- e.g. p = 0, x = 1,
+        // y = 0 -- because `composeQuantity` is not the multiplication of a
+        // quantity semiring that has 1 in it; upstream marks the linear
+        // quantity as "mostly TODO".
+        for p in [zero_quantity(), top_quantity()] {
+            for x in [zero_quantity(), top_quantity()] {
+                for y in [zero_quantity(), top_quantity()] {
                     let lhs = more_quantity(&inverse_compose_quantity(&p, &x), &y);
                     let rhs = more_quantity(&x, &compose_quantity(&p, &y));
                     assert_eq!(lhs, rhs, "p={p:?} x={x:?} y={y:?}");

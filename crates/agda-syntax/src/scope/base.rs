@@ -908,3 +908,977 @@ impl<T> List2<T> {
         self.0.iter()
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Decorated names                                                            */
+/* -------------------------------------------------------------------------- */
+//
+// `KindOfName`, `WhyInScope`, `AbstractName`, `AbstractModule` and
+// `NameMetadata` are in `crate::abstract_syntax::name`, following upstream's
+// `Agda.Syntax.Abstract.Name`.  What follows are the *operations* on them,
+// which upstream keeps here.
+
+/// `defNameKinds`: all kinds of regular definitions.
+pub const DEF_NAME_KINDS: &[KindOfName] = &[
+    KindOfName::DataName,
+    KindOfName::RecName,
+    KindOfName::FunName,
+    KindOfName::AxiomName,
+    KindOfName::PrimName,
+    KindOfName::OtherDefName,
+];
+
+/// `isDefName`, i.e. `(>= DataName)`.
+pub fn is_def_name(k: KindOfName) -> bool {
+    k >= KindOfName::DataName
+}
+
+/// `conLikeNameKinds`: constructors and pattern synonyms.
+pub const CON_LIKE_NAME_KINDS: &[KindOfName] = &[
+    KindOfName::ConName,
+    KindOfName::CoConName,
+    KindOfName::PatternSynName,
+];
+
+/// `isConName`.
+pub fn is_con_name(k: KindOfName) -> Option<Induction> {
+    match k {
+        KindOfName::ConName => Some(Induction::Inductive),
+        KindOfName::CoConName => Some(Induction::CoInductive),
+        _ => None,
+    }
+}
+
+/// `conKindOfName`.
+pub fn con_kind_of_name(i: Induction) -> KindOfName {
+    match i {
+        Induction::Inductive => KindOfName::ConName,
+        Induction::CoInductive => KindOfName::CoConName,
+    }
+}
+
+/// `conKindOfName'`: for an ambiguous constructor we may have both
+/// alternatives; default to `ConName`.
+pub fn con_kind_of_name_(is: impl IntoIterator<Item = Induction>) -> KindOfName {
+    con_kind_of_name(approx_con_induction(is))
+}
+
+/// `approxConInduction`: default to `Inductive`.
+pub fn approx_con_induction(is: impl IntoIterator<Item = Induction>) -> Induction {
+    exact_con_induction(is).unwrap_or(Induction::Inductive)
+}
+
+/// `exactConInduction`: `Just` only if unambiguous.
+pub fn exact_con_induction(is: impl IntoIterator<Item = Induction>) -> Option<Induction> {
+    let v: Vec<Induction> = is.into_iter().collect();
+    match v.as_slice() {
+        [Induction::CoInductive] => Some(Induction::CoInductive),
+        [Induction::Inductive] => Some(Induction::Inductive),
+        _ => None,
+    }
+}
+
+/// `exactConName`: only return a `[Co]ConName` if there is no ambiguity.
+pub fn exact_con_name(is: impl IntoIterator<Item = Induction>) -> Option<KindOfName> {
+    exact_con_induction(is).map(con_kind_of_name)
+}
+
+/// A set of [`KindOfName`], for the sake of [`KindsOfNames::contains`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KindsOfNames {
+    AllKindsOfNames,
+    /// Only these kinds.
+    SomeKindsOfNames(BTreeSet<KindOfName>),
+    /// All but these kinds.
+    ExceptKindsOfNames(BTreeSet<KindOfName>),
+}
+
+impl KindsOfNames {
+    /// `allKindsOfNames`.
+    pub fn all() -> KindsOfNames {
+        KindsOfNames::AllKindsOfNames
+    }
+
+    /// `someKindsOfNames`.
+    pub fn some(ks: impl IntoIterator<Item = KindOfName>) -> KindsOfNames {
+        KindsOfNames::SomeKindsOfNames(ks.into_iter().collect())
+    }
+
+    /// `exceptKindsOfNames`.
+    pub fn except(ks: impl IntoIterator<Item = KindOfName>) -> KindsOfNames {
+        KindsOfNames::ExceptKindsOfNames(ks.into_iter().collect())
+    }
+
+    /// `elemKindsOfNames`.
+    pub fn contains(&self, k: KindOfName) -> bool {
+        match self {
+            KindsOfNames::AllKindsOfNames => true,
+            KindsOfNames::SomeKindsOfNames(ks) => ks.contains(&k),
+            KindsOfNames::ExceptKindsOfNames(ks) => !ks.contains(&k),
+        }
+    }
+}
+
+/// Decorate something with a [`KindOfName`].  `WithKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WithKind<A> {
+    /// `theKind`.
+    pub kind: KindOfName,
+    /// `kindedThing`.
+    pub thing: A,
+}
+
+impl<A> WithKind<A> {
+    pub fn new(kind: KindOfName, thing: A) -> WithKind<A> {
+        WithKind { kind, thing }
+    }
+
+    pub fn map<B>(self, f: impl FnOnce(A) -> B) -> WithKind<B> {
+        WithKind {
+            kind: self.kind,
+            thing: f(self.thing),
+        }
+    }
+}
+
+/// What a concrete name resolved to.  `ResolvedName`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResolvedName {
+    /// Local variable bound by λ, Π, module telescope, pattern or `let`.
+    VarName {
+        /// `resolvedVar`.
+        var: Name,
+        /// `resolvedBindingSource`: what kind of binder?
+        binding_source: BindingSource,
+    },
+    /// Function, data/record type, postulate.
+    ///
+    /// The `anameKind` can be a def name, `MacroName` or `QuotableName`.
+    DefinedName(Access, Box<AbstractName>, Suffix),
+    /// Record field name.  Distinguished so that copatterns parse.
+    ///
+    /// Invariant: `anameKind == FldName` for all of them.
+    FieldName(List1<AbstractName>),
+    /// Data or record constructor name.
+    ConstructorName(
+        /// `Inductive`, `CoInductive`, or both.  Upstream's `Set1 Induction`.
+        BTreeSet<Induction>,
+        /// Invariant: `isConName . anameKind` holds for all of them.
+        List1<AbstractName>,
+    ),
+    /// Name of a pattern synonym.
+    ///
+    /// Invariant: `anameKind == PatternSynName` for all of them.
+    PatternSynResName(List1<AbstractName>),
+    /// Unbound name.
+    UnknownName,
+}
+
+impl std::fmt::Display for ResolvedName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ResolvedName::VarName {
+                var,
+                binding_source,
+            } => write!(f, "{binding_source} variable {var}"),
+            ResolvedName::DefinedName(a, x, s) => write!(f, "{a} {x}{s}"),
+            ResolvedName::FieldName(xs) => write!(f, "field {}", show_list(xs.iter())),
+            ResolvedName::ConstructorName(_, xs) => {
+                write!(f, "constructor {}", show_list(xs.iter()))
+            }
+            ResolvedName::PatternSynResName(x) => write!(f, "pattern {}", show_list(x.iter())),
+            ResolvedName::UnknownName => f.write_str("<unknown name>"),
+        }
+    }
+}
+
+/// Why is a resolved name ambiguous?  What did it resolve to?
+///
+/// Invariant, statically enforced by the shapes below: at least two resolvents
+/// in total.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AmbiguousNameReason {
+    /// The name resolves both to a local variable and to some declared names.
+    AmbiguousLocalVar(LocalVar, List1<AbstractName>),
+    /// The name resolves to at least two declared names.
+    AmbiguousDeclName(List2<AbstractName>),
+}
+
+impl AmbiguousNameReason {
+    /// `ambiguousNamesInReason`: the flat list of ambiguous names.
+    pub fn names(&self) -> List2<QName> {
+        match self {
+            AmbiguousNameReason::AmbiguousLocalVar(y, xs) => {
+                let mut v = vec![y.var.clone().qualify_()];
+                v.extend(xs.iter().map(|a| a.name.clone()));
+                List2::from_vec(v).expect("a local variable plus at least one name")
+            }
+            AmbiguousNameReason::AmbiguousDeclName(xs) => {
+                List2::from_vec(xs.iter().map(|a| a.name.clone()).collect())
+                    .expect("at least two names")
+            }
+        }
+    }
+}
+
+/// A failure in name resolution: the reason a name which *is* in scope could
+/// not be returned from `tryResolveName`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NameResolutionError {
+    /// Ambiguous names are not supported in this situation.
+    IllegalAmbiguity(AmbiguousNameReason),
+    /// The name was `Foo.constructor`, and `Foo` is in scope but is not a
+    /// record.
+    ConstrOfNonRecord(CQName, ResolvedName),
+}
+
+/// Everything `explainWhyInScope` needs to say how a name got into scope.
+#[derive(Clone, Debug)]
+pub struct WhyInScopeData {
+    /// The name `x` this explanation is about.
+    pub name: CQName,
+    /// The directory in which the current module resides.
+    pub dir: String,
+    /// The local variable that `x` could denote, if any.
+    pub local: Option<LocalVar>,
+    /// The defined names that `x` could denote.
+    pub names: Vec<AbstractName>,
+    /// The modules that `x` could denote.
+    pub modules: Vec<AbstractModule>,
+}
+
+impl WhyInScopeData {
+    /// `whyInScopeDataFromAmbiguousQName`.
+    pub fn from_ambiguous_qname(
+        q: CQName,
+        x: &crate::abstract_syntax::name::AmbiguousQName,
+    ) -> Option<WhyInScopeData> {
+        let xs: Vec<AbstractName> = x.amb_abstract_names().into_iter().cloned().collect();
+        (!xs.is_empty()).then(|| WhyInScopeData {
+            name: q,
+            dir: String::new(),
+            local: None,
+            names: xs,
+            modules: Vec::new(),
+        })
+    }
+
+    /// `whyInScopeDataFromAbstractName`.
+    pub fn from_abstract_name(q: CQName, x: AbstractName) -> WhyInScopeData {
+        WhyInScopeData {
+            name: q,
+            dir: String::new(),
+            local: None,
+            names: vec![x],
+            modules: Vec::new(),
+        }
+    }
+
+    /// `whyInScopeDataFromAmbiguousNameReason`.
+    pub fn from_ambiguous_name_reason(q: CQName, r: AmbiguousNameReason) -> WhyInScopeData {
+        match r {
+            AmbiguousNameReason::AmbiguousLocalVar(x, ys) => WhyInScopeData {
+                name: q,
+                dir: String::new(),
+                local: Some(x),
+                names: ys.into_vec(),
+                modules: Vec::new(),
+            },
+            AmbiguousNameReason::AmbiguousDeclName(ys) => WhyInScopeData {
+                name: q,
+                dir: String::new(),
+                local: None,
+                names: ys.into_vec(),
+                modules: Vec::new(),
+            },
+        }
+    }
+}
+
+/// The noun `explainWhyInScope` uses for a kind of name.
+///
+/// # Deviation from the Haskell original
+///
+/// This is `pKind`, a local function of `explainWhyInScope` in
+/// `Agda.TypeChecking.Errors`, which cannot be ported until `agda-tc` exists.
+/// The wording is asserted by golden tests, so it is kept next to the type it
+/// describes rather than reinvented later.
+pub fn kind_of_name_noun(k: KindOfName) -> &'static str {
+    match k {
+        KindOfName::ConName => "constructor",
+        KindOfName::CoConName => "coinductive constructor",
+        KindOfName::FldName => "record field",
+        KindOfName::PatternSynName => "pattern synonym",
+        KindOfName::GeneralizeName => "generalizable variable",
+        KindOfName::DisallowedGeneralizeName => "generalizable variable from let open",
+        KindOfName::MacroName => "macro name",
+        KindOfName::QuotableName => "quotable name",
+        KindOfName::DataName => "data type",
+        KindOfName::RecName => "record type",
+        KindOfName::AxiomName => "postulate",
+        KindOfName::PrimName => "primitive function",
+        KindOfName::FunName => "defined name",
+        KindOfName::OtherDefName => "defined name",
+    }
+}
+
+/// The `- its definition at ...` / `- the opening of ... at ...` chain that
+/// `explainWhyInScope` prints under a name.
+///
+/// # Deviation from the Haskell original
+///
+/// `pWhy` in `Agda.TypeChecking.Errors`.  Only the `$$`-separated lines are
+/// produced here — the enclosing `sep`/`nest` layout is width-dependent and
+/// belongs with the `Doc` type.  Note that an `Opened` step through an
+/// anonymous module is skipped, exactly as upstream.
+pub fn why_in_scope_lines(binding_site: &Range, why: &WhyInScope) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut why = why;
+    loop {
+        match why {
+            WhyInScope::Defined => {
+                out.push(format!("- its definition at {binding_site}"));
+                return out;
+            }
+            WhyInScope::Opened(m, w) => {
+                // `pWhy r (Opened (C.QName x) w) | isNoName x = pWhy r w`
+                let skip = match m {
+                    CQName::QName(x) => x.is_no_name(),
+                    CQName::Qual(..) => false,
+                };
+                if !skip {
+                    out.push(format!("- the opening of {m} at {}", m.range()));
+                }
+                why = w;
+            }
+            WhyInScope::Applied(m, w) => {
+                out.push(format!("- the application of {m} at {}", m.range()));
+                why = w;
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Operations on name and module maps                                         */
+/* -------------------------------------------------------------------------- */
+
+/// `Data.List.union`: the elements of `xs`, then those of `ys` not already
+/// there (after removing duplicates from `ys`).
+fn list_union<T: PartialEq + Clone>(xs: &[T], ys: &[T]) -> Vec<T> {
+    let mut rest: Vec<T> = Vec::new();
+    for y in ys {
+        if !rest.contains(y) {
+            rest.push(y.clone());
+        }
+    }
+    for x in xs {
+        if let Some(i) = rest.iter().position(|y| y == x) {
+            rest.remove(i);
+        }
+    }
+    let mut out = xs.to_vec();
+    out.append(&mut rest);
+    out
+}
+
+/// `List1.union`: `(a :| as) `union` bs = a :| List.union as (filter (/= a) bs)`.
+pub fn list1_union<T: PartialEq + Clone>(xs: List1<T>, ys: List1<T>) -> List1<T> {
+    let (head, tail) = xs.into_head_tail();
+    let ys: Vec<T> = ys.into_vec().into_iter().filter(|y| *y != head).collect();
+    List1::cons(head, list_union(&tail, &ys))
+}
+
+/// `mergeNames = Map.unionWith List1.union`.
+pub fn merge_names<A: InScope>(
+    xs: ThingsInScope<A>,
+    ys: ThingsInScope<A>,
+) -> ThingsInScope<A> {
+    xs.union_with(ys, list1_union)
+}
+
+/// `mergeNamesMany = Map.unionsWith List1.union`.
+pub fn merge_names_many<A: InScope>(
+    xss: impl IntoIterator<Item = ThingsInScope<A>>,
+) -> ThingsInScope<A> {
+    xss.into_iter()
+        .fold(OrdMap::new(), |a, b| a.union_with(b, list1_union))
+}
+
+/* -------------------------------------------------------------------------- */
+/* General operations on scopes                                               */
+/* -------------------------------------------------------------------------- */
+
+impl Scope {
+    /// `mapScope`: map functions over the names and modules in a scope.
+    pub fn map_scope(
+        self,
+        mut fd: impl FnMut(NameSpaceId, NamesInScope) -> NamesInScope,
+        mut fm: impl FnMut(NameSpaceId, ModulesInScope) -> ModulesInScope,
+        mut fs: impl FnMut(NameSpaceId, InScopeSet) -> InScopeSet,
+    ) -> Scope {
+        self.update_name_spaces(|nsid, ns| {
+            ns.map_name_space(
+                |d| fd(nsid, d),
+                |m| fm(nsid, m),
+                |s| fs(nsid, s),
+            )
+        })
+    }
+
+    /// `mapScope_`: the same function for all name spaces.
+    pub fn map_scope_(
+        self,
+        mut fd: impl FnMut(NamesInScope) -> NamesInScope,
+        mut fm: impl FnMut(ModulesInScope) -> ModulesInScope,
+        mut fs: impl FnMut(InScopeSet) -> InScopeSet,
+    ) -> Scope {
+        self.map_scope(|_, d| fd(d), |_, m| fm(m), |_, s| fs(s))
+    }
+
+    /// `mapScopeNS`: apply the functions only to the given name space.
+    pub fn map_scope_ns(
+        self,
+        nsid: NameSpaceId,
+        fd: impl FnOnce(NamesInScope) -> NamesInScope,
+        fm: impl FnOnce(ModulesInScope) -> ModulesInScope,
+        fs: impl FnOnce(InScopeSet) -> InScopeSet,
+    ) -> Scope {
+        self.modify_name_space(nsid, |ns| ns.map_name_space(fd, fm, fs))
+    }
+
+    /// `setNameSpace`: replace a particular name space.
+    pub fn set_name_space(self, nsid: NameSpaceId, ns: NameSpace) -> Scope {
+        self.modify_name_space(nsid, |_| ns)
+    }
+
+    /// `modifyNameSpace`.
+    pub fn modify_name_space(
+        mut self,
+        nsid: NameSpaceId,
+        f: impl FnOnce(NameSpace) -> NameSpace,
+    ) -> Scope {
+        let ns = std::mem::replace(&mut self.name_spaces[nsid.index()], NameSpace::empty());
+        self.name_spaces[nsid.index()] = f(ns);
+        self
+    }
+
+    /// `zipScope`: zip two scopes.  The result has the name of the first.
+    ///
+    /// Upstream checks with `__IMPOSSIBLE__` that the two name-space lists line
+    /// up; here they line up by construction.
+    pub fn zip_scope(
+        self,
+        other: Scope,
+        mut fd: impl FnMut(NameSpaceId, NamesInScope, NamesInScope) -> NamesInScope,
+        mut fnps: impl FnMut(NameSpaceId, NamePartsInScope, NamePartsInScope) -> NamePartsInScope,
+        mut fm: impl FnMut(NameSpaceId, ModulesInScope, ModulesInScope) -> ModulesInScope,
+        mut fs: impl FnMut(NameSpaceId, InScopeSet, InScopeSet) -> InScopeSet,
+    ) -> Scope {
+        let Scope {
+            name,
+            parents,
+            name_spaces: nss1,
+            imports: imp1,
+            datatype_module,
+        } = self;
+        let Scope {
+            name_spaces: nss2,
+            imports: imp2,
+            ..
+        } = other;
+        let mut it1 = nss1.into_iter();
+        let mut it2 = nss2.into_iter();
+        let name_spaces = NameSpaceId::ALL.map(|nsid| {
+            let ns1 = it1.next().expect("three name spaces");
+            let ns2 = it2.next().expect("three name spaces");
+            ns1.zip_name_space(
+                ns2,
+                |a, b| fd(nsid, a, b),
+                |a, b| fnps(nsid, a, b),
+                |a, b| fm(nsid, a, b),
+                |a, b| fs(nsid, a, b),
+            )
+        });
+        Scope {
+            name,
+            parents,
+            name_spaces,
+            // `Map.union` is left-biased.
+            imports: imp1.union(imp2),
+            datatype_module,
+        }
+    }
+
+    /// `zipScope_`: the same functions for all name spaces.
+    pub fn zip_scope_(
+        self,
+        other: Scope,
+        mut fd: impl FnMut(NamesInScope, NamesInScope) -> NamesInScope,
+        mut fnps: impl FnMut(NamePartsInScope, NamePartsInScope) -> NamePartsInScope,
+        mut fm: impl FnMut(ModulesInScope, ModulesInScope) -> ModulesInScope,
+        mut fs: impl FnMut(InScopeSet, InScopeSet) -> InScopeSet,
+    ) -> Scope {
+        self.zip_scope(
+            other,
+            |_, a, b| fd(a, b),
+            |_, a, b| fnps(a, b),
+            |_, a, b| fm(a, b),
+            |_, a, b| fs(a, b),
+        )
+    }
+
+    /// `recomputeInScopeSets`: recompute the `inScope` sets from the name maps.
+    pub fn recompute_in_scope_sets(self) -> Scope {
+        self.update_name_spaces(|_, mut ns| {
+            ns.in_scope = ns
+                .names
+                .values()
+                .flat_map(|xs| xs.iter().map(|n| n.name.clone()))
+                .collect();
+            ns
+        })
+    }
+
+    /// `filterScope`: keep only concrete names matching the predicates, the
+    /// first for names and the second for modules.
+    pub fn filter_scope(
+        self,
+        mut pd: impl FnMut(&CName) -> bool,
+        mut pm: impl FnMut(&CName) -> bool,
+    ) -> Scope {
+        // As upstream: there is not enough information in the in-scope set to
+        // update it incrementally, so recompute it from the name map.
+        self.map_scope_(
+            |m| m.into_iter().filter(|(k, _)| pd(k)).collect(),
+            |m| m.into_iter().filter(|(k, _)| pm(k)).collect(),
+            |s| s,
+        )
+        .recompute_in_scope_sets()
+    }
+
+    /// `mapScopeMaybe`: filter *and rewrite* the concrete names.
+    ///
+    /// As with `Map.fromList`, a later key wins if two keys are mapped
+    /// together.
+    pub fn map_scope_maybe(
+        self,
+        mut pd: impl FnMut(&CName) -> Option<CName>,
+        mut pm: impl FnMut(&CName) -> Option<CName>,
+    ) -> Scope {
+        self.map_scope_(
+            |m| m.into_iter().filter_map(|(k, v)| pd(&k).map(|k| (k, v))).collect(),
+            |m| m.into_iter().filter_map(|(k, v)| pm(&k).map(|k| (k, v))).collect(),
+            |s| s,
+        )
+        .recompute_in_scope_sets()
+    }
+
+    /// `allNamesInScope`: all names (or all modules) in a scope.
+    pub fn all_names_in_scope<A: InScope>(&self) -> ThingsInScope<A> {
+        merge_names_many(
+            self.name_spaces
+                .iter()
+                .map(|ns| A::in_name_space(ns).clone()),
+        )
+    }
+
+    /// `allNamesInScope'`: as [`Scope::all_names_in_scope`], with the [`Access`]
+    /// of the name space each name came from.
+    pub fn all_names_in_scope_with_access<A: InScope>(&self) -> ThingsInScope<(A, Access)> {
+        self.name_spaces_with_id()
+            .map(|(nsid, ns)| {
+                let acc = name_space_access(nsid);
+                A::in_name_space(ns)
+                    .iter()
+                    .map(|(k, xs)| {
+                        (
+                            k.clone(),
+                            xs.clone().map(|x| (x, acc.clone())),
+                        )
+                    })
+                    .collect::<ThingsInScope<(A, Access)>>()
+            })
+            .fold(OrdMap::new(), |a, b| a.union_with(b, list1_union))
+    }
+
+    /// `findNameInScope`: look up a single name in this scope.
+    ///
+    /// Equivalent to looking the name up in
+    /// [`Scope::all_names_in_scope_with_access`], but without building the
+    /// merged map.
+    pub fn find_name_in_scope<A: InScope>(&self, n: &CName) -> Vec<(A, Access)> {
+        let mut out = Vec::new();
+        for (nsid, ns) in self.name_spaces_with_id() {
+            if let Some(xs) = A::in_name_space(ns).get(n) {
+                let acc = name_space_access(nsid);
+                out.extend(xs.iter().map(|x| (x.clone(), acc.clone())));
+            }
+        }
+        out
+    }
+
+    /// `exportedNamesInScope`: the scope's non-private names.
+    pub fn exported_names_in_scope<A: InScope>(&self) -> ThingsInScope<A> {
+        self.names_in_scope(&[NameSpaceId::PublicNS, NameSpaceId::ImportedNS])
+    }
+
+    /// `namesInScope`: the names in the given name spaces.
+    pub fn names_in_scope<A: InScope>(&self, ids: &[NameSpaceId]) -> ThingsInScope<A> {
+        merge_names_many(
+            ids.iter()
+                .map(|&nsid| A::in_name_space(self.name_space(nsid)).clone()),
+        )
+    }
+
+    /// `allThingsInScope`.
+    pub fn all_things_in_scope(&self) -> NameSpace {
+        NameSpace {
+            names: self.all_names_in_scope(),
+            name_parts: OrdMap::new(),
+            modules: self.all_names_in_scope(),
+            in_scope: self
+                .name_spaces
+                .iter()
+                .fold(OrdSet::new(), |a, ns| a.union(ns.in_scope.clone())),
+        }
+    }
+
+    /// `thingsInScope`.
+    pub fn things_in_scope(&self, fs: &[NameSpaceId]) -> NameSpace {
+        NameSpace {
+            names: self.names_in_scope(fs),
+            name_parts: OrdMap::new(),
+            modules: self.names_in_scope(fs),
+            in_scope: fs.iter().fold(OrdSet::new(), |a, &nsid| {
+                a.union(self.name_space(nsid).in_scope.clone())
+            }),
+        }
+    }
+
+    /// `setScopeAccess`: move all names in a scope to the given name space
+    /// (except never move from `Imported` to `Public`).
+    pub fn set_scope_access(self, a: NameSpaceId) -> Scope {
+        let one = self.all_things_in_scope();
+        let imp = self.things_in_scope(&[NameSpaceId::ImportedNS]);
+        let noimp = self.things_in_scope(&[NameSpaceId::PublicNS, NameSpaceId::PrivateNS]);
+        self.update_name_spaces(|b, _| match (a, b) {
+            (NameSpaceId::PublicNS, NameSpaceId::PublicNS) => noimp.clone(),
+            (NameSpaceId::PublicNS, NameSpaceId::ImportedNS) => imp.clone(),
+            _ if a == b => one.clone(),
+            _ => NameSpace::empty(),
+        })
+    }
+}
+
+/// `mergeScope`: merge two scopes.  The result has the name of the first.
+pub fn merge_scope(s1: Scope, s2: Scope) -> Scope {
+    s1.zip_scope_(
+        s2,
+        merge_names,
+        |m, m2| m.union_with(m2, |a, b| a.union_with(b, list1_union)),
+        merge_names,
+        |a, b| a.union(b),
+    )
+}
+
+/// `mergeScopes`: merge a non-empty list of scopes.  The result has the name of
+/// the first scope in the list.
+///
+/// Panics on the empty list, where upstream has `__IMPOSSIBLE__`.
+pub fn merge_scopes(ss: Vec<Scope>) -> Scope {
+    let mut it = ss.into_iter().rev();
+    let last = it.next().expect("mergeScopes: empty list");
+    it.fold(last, |acc, s| merge_scope(s, acc))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Specific operations on scopes                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `addNameToNameParts`: record `y` under every operator part and notation part
+/// of the concrete name `x`.
+pub fn add_name_to_name_parts(
+    x: &CName,
+    y: &AbstractName,
+    nps: NamePartsInScope,
+) -> NamePartsInScope {
+    // Operator parts of the name itself: only if the name has holes.
+    let parts = x.name_parts();
+    let name_op_parts: Vec<Symbol> = if parts.iter().any(NamePart::is_hole) {
+        parts.iter().filter_map(|p| p.id()).collect()
+    } else {
+        Vec::new()
+    };
+
+    // Name parts of the associated notation, if there is one.
+    let notation_parts: Vec<Symbol> = crate::notation::string_parts(&y.name.name.fixity.notation);
+
+    let all_parts = if notation_parts.is_empty() {
+        name_op_parts
+    } else {
+        let mut v = name_op_parts;
+        v.extend(notation_parts);
+        v
+    };
+
+    all_parts.into_iter().fold(nps, |acc, part| {
+        acc.alter(
+            |old| {
+                Some(match old {
+                    None => OrdMap::unit(x.clone(), List1::singleton(y.clone())),
+                    Some(inner) => inner.alter(
+                        |v| {
+                            Some(match v {
+                                None => List1::singleton(y.clone()),
+                                Some(old) => list1_union(old, List1::singleton(y.clone())),
+                            })
+                        },
+                        x.clone(),
+                    ),
+                })
+            },
+            part,
+        )
+    })
+}
+
+impl Scope {
+    /// `addNamePartsToScope`: add all associated name parts of a name
+    /// (operator parts, notation parts) to the scope.
+    pub fn add_name_parts_to_scope(
+        self,
+        nsid: NameSpaceId,
+        x: &CName,
+        y: &AbstractName,
+    ) -> Scope {
+        self.modify_name_space(nsid, |mut ns| {
+            ns.name_parts = add_name_to_name_parts(x, y, ns.name_parts);
+            ns
+        })
+    }
+
+    /// `recomputeNameParts`.
+    pub fn recompute_name_parts(self) -> Scope {
+        self.update_name_spaces(|_, mut ns| {
+            let mut nps = OrdMap::new();
+            for (x, anames) in ns.names.iter() {
+                for y in anames.iter() {
+                    nps = add_name_to_name_parts(x, y, nps);
+                }
+            }
+            ns.name_parts = nps;
+            ns
+        })
+    }
+
+    /// `addNameToScope`.
+    pub fn add_name_to_scope(self, nsid: NameSpaceId, x: CName, y: AbstractName) -> Scope {
+        let q = y.name.clone();
+        let y2 = y.clone();
+        let x2 = x.clone();
+        self.map_scope_ns(
+            nsid,
+            move |m| {
+                m.alter(
+                    move |old| {
+                        Some(match old {
+                            None => List1::singleton(y2),
+                            // `insertWith (flip List1.union)`: the old entries
+                            // come first.
+                            Some(old) => list1_union(old, List1::singleton(y2)),
+                        })
+                    },
+                    x2,
+                )
+            },
+            |m| m,
+            |s| s.update(q),
+        )
+        .add_name_parts_to_scope(nsid, &x, &y)
+    }
+
+    /// `removeNameFromScope`.
+    ///
+    /// Caution: does not update the `nsInScope` set.  This is only used by
+    /// `rebindName`, which adds the name straight back with a different kind.
+    pub fn remove_name_from_scope(self, nsid: NameSpaceId, x: &CName) -> Scope {
+        self.map_scope_ns(nsid, |m| m.without(x), |m| m, |s| s)
+    }
+
+    /// `addModuleToScope`.
+    pub fn add_module_to_scope(self, nsid: NameSpaceId, x: CName, m: AbstractModule) -> Scope {
+        self.map_scope_ns(
+            nsid,
+            |d| d,
+            move |mods| {
+                mods.alter(
+                    move |old| {
+                        Some(match old {
+                            None => List1::singleton(m),
+                            Some(old) => list1_union(old, List1::singleton(m)),
+                        })
+                    },
+                    x,
+                )
+            },
+            |s| s,
+        )
+    }
+
+    /// `restrictPrivate`: remove the private name space of a scope.
+    ///
+    /// Should be a right identity for `exportedNamesInScope`.
+    pub fn restrict_private(mut self) -> Scope {
+        self.imports = OrdMap::new();
+        self.set_name_space(NameSpaceId::PrivateNS, NameSpace::empty())
+    }
+
+    /// `restrictLocalPrivate`: remove private things *of the given module*.
+    pub fn restrict_local_private(self, m: &ModuleName) -> Scope {
+        self.map_scope_ns(
+            NameSpaceId::PrivateNS,
+            |names| {
+                names
+                    .into_iter()
+                    .filter_map(|(k, xs)| {
+                        List1::from_vec(
+                            xs.into_vec()
+                                .into_iter()
+                                .filter(|a| !a.name.is_in_module(m))
+                                .collect(),
+                        )
+                        .map(|xs| (k, xs))
+                    })
+                    .collect()
+            },
+            |mods| {
+                mods.into_iter()
+                    .filter_map(|(k, xs)| {
+                        List1::from_vec(
+                            xs.into_vec()
+                                .into_iter()
+                                .filter(|a| !a.name.is_lt_child_module_of(m))
+                                .collect(),
+                        )
+                        .map(|xs| (k, xs))
+                    })
+                    .collect()
+            },
+            |s| s.into_iter().filter(|q| !q.is_in_module(m)).collect(),
+        )
+        .recompute_name_parts()
+    }
+
+    /// `disallowGeneralizedVars`: disallow using generalized variables from
+    /// the scope.
+    pub fn disallow_generalized_vars(self) -> Scope {
+        self.map_scope_(
+            |names| {
+                names
+                    .into_iter()
+                    .map(|(k, xs)| {
+                        (
+                            k,
+                            xs.map(|mut a| {
+                                if a.kind == KindOfName::GeneralizeName {
+                                    a.kind = KindOfName::DisallowedGeneralizeName;
+                                }
+                                a
+                            }),
+                        )
+                    })
+                    .collect()
+            },
+            |m| m,
+            |s| s,
+        )
+    }
+
+    /// `inScopeBecause`: add an explanation of why things are in scope.
+    pub fn in_scope_because(self, f: impl Fn(WhyInScope) -> WhyInScope) -> Scope {
+        self.map_scope_(
+            |names| {
+                names
+                    .into_iter()
+                    .map(|(k, xs)| {
+                        (
+                            k,
+                            xs.map(|mut a| {
+                                a.lineage = f(a.lineage);
+                                a
+                            }),
+                        )
+                    })
+                    .collect()
+            },
+            |mods| {
+                mods.into_iter()
+                    .map(|(k, xs)| {
+                        (
+                            k,
+                            xs.map(|mut a| {
+                                a.lineage = f(a.lineage);
+                                a
+                            }),
+                        )
+                    })
+                    .collect()
+            },
+            |s| s,
+        )
+    }
+
+    /// `renameCanonicalNames`: rename the abstract names in a scope.
+    pub fn rename_canonical_names(
+        self,
+        ren_d: &BTreeMap<QName, QName>,
+        ren_m: &BTreeMap<ModuleName, ModuleName>,
+    ) -> Scope {
+        let new_name = |x: &QName| ren_d.get(x).cloned().unwrap_or_else(|| x.clone());
+        let new_mod = |x: &ModuleName| ren_m.get(x).cloned().unwrap_or_else(|| x.clone());
+        self.map_scope_(
+            |names| {
+                names
+                    .into_iter()
+                    .map(|(k, xs)| {
+                        (
+                            k,
+                            xs.map(|mut a| {
+                                a.name = new_name(&a.name);
+                                a
+                            }),
+                        )
+                    })
+                    .collect()
+            },
+            |mods| {
+                mods.into_iter()
+                    .map(|(k, xs)| {
+                        (
+                            k,
+                            xs.map(|mut a| {
+                                a.name = new_mod(&a.name);
+                                a
+                            }),
+                        )
+                    })
+                    .collect()
+            },
+            |s| s.iter().map(|q| new_name(q)).collect(),
+        )
+    }
+}
+
+impl ScopeInfo {
+    /// `withoutPrivates`: filter privates out of a `ScopeInfo`.
+    pub fn without_privates(mut self) -> ScopeInfo {
+        let m = self.current.clone();
+        self.modules = self
+            .modules
+            .into_iter()
+            .map(|(k, s)| (k, s.restrict_local_private(&m)))
+            .collect();
+        self
+    }
+}

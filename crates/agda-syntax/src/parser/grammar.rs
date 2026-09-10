@@ -873,3 +873,662 @@ impl<S: TokenSource> Parser<S> {
         }
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Expressions (terms and types)                                              */
+/* -------------------------------------------------------------------------- */
+
+/// One element of an application-or-telescope sequence.
+///
+/// The LALR grammar has two separate non-terminals here — `Application3`
+/// (a list of `Expr3`) and `Telescope1` (a list of `TypedBinding`) — and lets
+/// the automaton decide between them by lookahead over the whole group.  A
+/// recursive-descent parser cannot do that without unbounded backtracking, so
+/// we parse each bracketed group once, keep enough information to be either,
+/// and commit when we reach the `->` (or fail to).
+enum Item {
+    /// An `Expr3` (or, in tail position, an `Expr2`).
+    Expr(Expr),
+    /// A `TypedBinding`: `(x : A)`, `{x : A}`, `{{x : A}}`, `(let ds)`,
+    /// `(open M ...)`, possibly with `.`/`..` and attributes.
+    Binding(TypedBinding),
+}
+
+impl Item {
+    fn range(&self) -> Range {
+        match self {
+            Item::Expr(e) => e.range(),
+            Item::Binding(b) => b.range(),
+        }
+    }
+}
+
+/// Which bracket a [`Group`] was written with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum GroupKind {
+    /// `( … )`
+    Paren,
+    /// `{ … }`
+    Brace,
+    /// `{{ … }}`
+    DoubleBrace,
+}
+
+/// A bracketed group, parsed before we know what it is.
+struct Group {
+    kind: GroupKind,
+    open: Range,
+    close: Range,
+    /// The whole group, brackets included.
+    range: Range,
+    /// `Attributes1` written just inside the bracket, in reverse order.
+    attrs: Vec<Attr>,
+    body: GroupBody,
+}
+
+enum GroupBody {
+    /// `()`, `{}`, `{{}}`.
+    Empty,
+    /// `(let ds)` or `(open M …)`.
+    Let(List1<Declaration>),
+    /// `(e)`: an `Expr4`.
+    Expr(Expr),
+    /// `(xs : A)`: binders and their type.
+    Typed(Expr, Expr),
+}
+
+impl<S: TokenSource> Parser<S> {
+    /* --- the top of the expression ladder -------------------------------- */
+
+    /// `Expr`, i.e. function types.
+    ///
+    /// ```text
+    /// Expr : TeleArrow Expr                      { Pi $1 $2 }
+    ///      | Application3 '->' Expr              { Fun … }
+    ///      | Attributes1 Application3 '->' Expr  { Fun … }
+    ///      | Expr1 %prec LOWEST                  { $1 }
+    /// ```
+    ///
+    /// `record_update` is the `recordUpdate` parameter of the parameterised
+    /// productions: `false` turns `RecordUpdate` into the always-failing
+    /// `NoRecordUpdate`, which is what the top level of a left-hand side uses
+    /// to avoid a shift/reduce conflict between `record r where …` updates and
+    /// `record R where` definitions.
+    pub fn expr(&mut self, ru: bool) -> ParseResult<Expr> {
+        let attrs = self.attributes()?;
+        let items = self.application_items(ru, true, true)?;
+        if let Some(arrow) = self.try_sym(Sym::SymArrow)? {
+            let arrow = self.r(arrow);
+            let body = self.expr(ru)?;
+            // TeleArrow: every item has to be a typed binding, and there may
+            // be no attributes (the grammar has no `Attributes1 TeleArrow`).
+            if attrs.is_empty() && items.iter().all(|i| matches!(i, Item::Binding(_))) {
+                let tel: Vec<TypedBinding> = items
+                    .into_iter()
+                    .map(|i| match i {
+                        Item::Binding(b) => b,
+                        Item::Expr(_) => unreachable!(),
+                    })
+                    .collect();
+                let tel = List1::from_vec(tel).expect("TeleArrow: non-empty");
+                return Ok(Expr::Pi(tel, Box::new(body)));
+            }
+            let dom_range = get_range(items.as_slice());
+            let es = self.items_as_exprs(items)?;
+            let dom = default_arg(raw_app(es));
+            let dom = if attrs.is_empty() {
+                dom
+            } else {
+                apply_attrs_drop_tactic(self, &attrs, dom)?
+            };
+            let r = fuse_ranges([
+                get_range(attrs.as_slice()),
+                dom_range,
+                arrow,
+                body.range(),
+            ]);
+            return Ok(Expr::Fun(r, dom, Box::new(body)));
+        }
+        if !attrs.is_empty() {
+            // `Attributes1 Application3` is only a production when followed by
+            // `->`.
+            return self.fail_unexpected();
+        }
+        let e = {
+            let es = self.items_as_exprs(items)?;
+            raw_app(es)
+        };
+        self.expr1_tail(ru, e)
+    }
+
+    /// The `|`-chain of `Expr1 ::= UnnamedWithExprs`, given the first
+    /// application.
+    fn expr1_tail(&mut self, ru: bool, first: Expr) -> ParseResult<Expr> {
+        if !self.at_sym(Sym::SymBar)? {
+            return Ok(first);
+        }
+        let mut rest: Vec<Expr> = Vec::new();
+        while self.try_sym(Sym::SymBar)?.is_some() {
+            let items = self.application_items(ru, false, true)?;
+            let es = self.items_as_exprs(items)?;
+            rest.push(raw_app(es));
+        }
+        let r = fuse_ranges(
+            std::iter::once(first.range()).chain(rest.iter().map(|e| e.range())),
+        );
+        let rest = List1::from_vec(rest).expect("WithApp: non-empty");
+        Ok(Expr::WithApp(r, Box::new(first), rest))
+    }
+
+    /// `Expr1`.
+    fn expr1(&mut self, ru: bool) -> ParseResult<Expr> {
+        let items = self.application_items(ru, false, true)?;
+        let es = self.items_as_exprs(items)?;
+        let e = raw_app(es);
+        self.expr1_tail(ru, e)
+    }
+
+    /// `Expr4 ::= Expr1 '=' Expr | Expr`.
+    ///
+    /// Used inside brackets, where an `=` means either a named argument or a
+    /// cubical face constraint.
+    fn expr4(&mut self, ru: bool) -> ParseResult<Expr> {
+        let e = self.expr(ru)?;
+        if let Some(eq) = self.try_sym(Sym::SymEqual)? {
+            let rhs = self.expr(ru)?;
+            let r = fuse_ranges([e.range(), self.r(eq), rhs.range()]);
+            return Ok(Expr::Equal(r, Box::new(e), Box::new(rhs)));
+        }
+        Ok(e)
+    }
+
+    /// `Application ::= Expr2 | Expr3 Application`, and its `Application3`
+    /// variant `Application3 ::= Expr3 | Expr3 Application3`.
+    ///
+    /// * `allow_bindings` — whether a bracketed group may turn out to be a
+    ///   `TypedBinding` (true only where the caller can build a `Pi`).
+    /// * `allow_expr2` — whether the final item may be a lambda, `let`,
+    ///   `forall`, `do` or `tactic` (`Application`, not `Application3`).
+    fn application_items(
+        &mut self,
+        ru: bool,
+        allow_bindings: bool,
+        allow_expr2: bool,
+    ) -> ParseResult<Vec<Item>> {
+        let mut items: Vec<Item> = Vec::new();
+        loop {
+            if !self.starts_atom(allow_expr2)? {
+                break;
+            }
+            let (item, tail) = self.atom(ru, allow_bindings, allow_expr2, false)?;
+            items.push(item);
+            if tail {
+                break;
+            }
+        }
+        if items.is_empty() {
+            return self.fail_unexpected();
+        }
+        Ok(items)
+    }
+
+    /// `Application3PossiblyEmpty`.  Issue #2671: we allow empty lists of
+    /// expressions for the left-hand side of extended lambda clauses.
+    fn application3_possibly_empty(&mut self, ru: bool) -> ParseResult<Vec<Expr>> {
+        let mut out = Vec::new();
+        while self.starts_atom(false)? {
+            let (item, _) = self.atom(ru, false, false, false)?;
+            out.push(self.item_as_expr(item)?);
+        }
+        Ok(out)
+    }
+
+    /// Turn parsed items into expressions; a typed binding here is a parse
+    /// error, exactly as it is upstream (there is no production for it).
+    fn items_as_exprs(&mut self, items: Vec<Item>) -> ParseResult<List1<Expr>> {
+        let mut out = Vec::with_capacity(items.len());
+        for i in items {
+            out.push(self.item_as_expr(i)?);
+        }
+        Ok(List1::from_vec(out).expect("application: non-empty"))
+    }
+
+    fn item_as_expr(&mut self, i: Item) -> ParseResult<Expr> {
+        match i {
+            Item::Expr(e) => Ok(e),
+            Item::Binding(b) => {
+                let r = b.range();
+                let p = r.start();
+                parse_error_at(self, p, "")
+            }
+        }
+    }
+
+    /// Can the next token start an `Expr3` (or, if `allow_expr2`, an `Expr2`)?
+    fn starts_atom(&mut self, allow_expr2: bool) -> ParseResult<bool> {
+        if self.at_open_double_brace()? {
+            return Ok(true);
+        }
+        let t = self.peek()?;
+        let yes = match t {
+            Token::TokId(..) | Token::TokQId(_) | Token::TokLiteral(_) => true,
+            Token::TokQual_(q) => match q.token {
+                QualifiableToken::QualDo => allow_expr2,
+                QualifiableToken::QualOpenIdiom(_) | QualifiableToken::QualEmptyIdiom => true,
+            },
+            Token::TokSymbol(s, _) => matches!(
+                s,
+                Sym::SymQuestionMark
+                    | Sym::SymUnderscore
+                    | Sym::SymOpenParen
+                    | Sym::SymOpenBrace
+                    | Sym::SymDot
+                    | Sym::SymDotDot
+                    | Sym::SymEllipsis
+                    | Sym::SymOpenIdiomBracket(_)
+                    | Sym::SymEmptyIdiomBracket
+            ),
+            Token::TokKeyword(k, _) => match k {
+                Keyword::KwQuote | Keyword::KwQuoteTerm | Keyword::KwUnquote | Keyword::KwRecord => {
+                    true
+                }
+                Keyword::KwLambda_ => allow_expr2,
+                Keyword::KwForall | Keyword::KwLet | Keyword::KwDo | Keyword::KwTactic => {
+                    allow_expr2
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        // `\` is a symbol, not a keyword; handled here to keep the match above
+        // readable.
+        Ok(yes || (allow_expr2 && Self::is_sym(t, Sym::SymLambda)))
+    }
+
+    /// One `Expr3` / `Expr2` / `TypedBinding`.
+    ///
+    /// Returns the item and whether it swallowed the rest of the application
+    /// (an `Expr2` form does).
+    fn atom(
+        &mut self,
+        ru: bool,
+        allow_bindings: bool,
+        allow_expr2: bool,
+        no_curly: bool,
+    ) -> ParseResult<(Item, bool)> {
+        // --- Expr2: lambdas, lets, forall, do, tactic ---------------------
+        if allow_expr2 {
+            if self.at_sym(Sym::SymLambda)? {
+                return Ok((Item::Expr(self.lambda(ru)?), true));
+            }
+            if let Some(i) = self.try_kw(Keyword::KwForall)? {
+                let bs = self.typed_untyped_bindings1()?;
+                let _ = self.expect_sym(Sym::SymArrow)?;
+                let body = self.expr(ru)?;
+                let _ = i;
+                return Ok((Item::Expr(forall_pi(bs, body)), true));
+            }
+            if let Some(i) = self.try_kw(Keyword::KwLet)? {
+                let ds = self.declarations()?;
+                let body = if self.try_kw(Keyword::KwIn)?.is_some() {
+                    Some(self.expr(ru)?)
+                } else {
+                    None
+                };
+                let r = fuse_ranges([
+                    self.r(i),
+                    ds.range(),
+                    body.as_ref().map(|e| e.range()).unwrap_or(Range::None),
+                ]);
+                return Ok((Item::Expr(Expr::Let(r, ds, body.map(Box::new))), true));
+            }
+            if let Some(i) = self.try_kw(Keyword::KwDo)? {
+                let stmts = self.do_block()?;
+                return Ok((Item::Expr(Expr::DoBlock(self.kwr(i), None, stmts)), true));
+            }
+            if matches!(self.peek()?, Token::TokQual_(q) if q.token == QualifiableToken::QualDo) {
+                let (q, kwr) = self.qualified_token()?;
+                let stmts = self.do_block()?;
+                return Ok((
+                    Item::Expr(Expr::DoBlock(kw_range(&kwr), Some(q), stmts)),
+                    true,
+                ));
+            }
+            if let Some(i) = self.try_kw(Keyword::KwTactic)? {
+                let items = self.application_items(ru, false, false)?;
+                let es = self.items_as_exprs(items)?;
+                let e = raw_app(es);
+                let r = self.r(i).fuse(&e.range());
+                return Ok((Item::Expr(Expr::Tactic(r, Box::new(e))), true));
+            }
+        }
+        // --- Expr3 --------------------------------------------------------
+        let e = self.expr3(ru, allow_bindings, no_curly)?;
+        Ok((e, false))
+    }
+
+    /// `Expr3 ::= Expr3Curly | Expr3NoCurly`, plus the `TypedBinding` cases
+    /// that share a prefix with it.
+    fn expr3(&mut self, ru: bool, allow_bindings: bool, no_curly: bool) -> ParseResult<Item> {
+        // Brackets: `( … )`, `{ … }`, `{{ … }}`.
+        if self.at_sym(Sym::SymOpenParen)?
+            || (!no_curly && (self.at_sym(Sym::SymOpenBrace)? || self.at_open_double_brace()?))
+        {
+            // `(|` and `(|)` are separate tokens, so they never reach here.
+            let g = self.group(ru)?;
+            return self.group_as_item(g, allow_bindings, None);
+        }
+        // `.` and `..`: a dotted expression, or a dotted typed binding.
+        if let Some(i) = self.try_sym(Sym::SymDot)? {
+            return self.dotted(ru, allow_bindings, no_curly, self.r(i), false);
+        }
+        if let Some(i) = self.try_sym(Sym::SymDotDot)? {
+            return self.dotted(ru, allow_bindings, no_curly, self.r(i), true);
+        }
+        Ok(Item::Expr(self.expr3_no_curly(ru, no_curly)?))
+    }
+
+    /// `'.' Expr3` / `'..' Expr3`, and the `'.' '(' TBind ')'` family of
+    /// `TypedBinding`.
+    fn dotted(
+        &mut self,
+        ru: bool,
+        allow_bindings: bool,
+        no_curly: bool,
+        dot: Range,
+        shape: bool,
+    ) -> ParseResult<Item> {
+        if allow_bindings
+            && (self.at_sym(Sym::SymOpenParen)?
+                || self.at_sym(Sym::SymOpenBrace)?
+                || self.at_open_double_brace()?)
+        {
+            let g = self.group(ru)?;
+            if matches!(g.body, GroupBody::Typed(..)) {
+                return self.group_as_item(g, true, Some((dot, shape)));
+            }
+            // Not a typed binding after all: `.(e)` is a dot pattern.
+            let e = self.group_as_expr(g)?;
+            let r = dot.fuse(&e.range());
+            let _ = r;
+            return Ok(Item::Expr(if shape {
+                Expr::DoubleDot(kw_range(&dot), Box::new(e))
+            } else {
+                Expr::Dot(kw_range(&dot), Box::new(e))
+            }));
+        }
+        let (item, _) = self.atom(ru, false, false, no_curly)?;
+        let e = self.item_as_expr(item)?;
+        Ok(Item::Expr(if shape {
+            Expr::DoubleDot(kw_range(&dot), Box::new(e))
+        } else {
+            Expr::Dot(kw_range(&dot), Box::new(e))
+        }))
+    }
+
+    /// `Expr3NoCurly`.
+    fn expr3_no_curly(&mut self, ru: bool, no_curly: bool) -> ParseResult<Expr> {
+        let t = self.peek()?.clone();
+        match &t {
+            Token::TokSymbol(Sym::SymQuestionMark, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::QuestionMark(r, None))
+            }
+            Token::TokSymbol(Sym::SymUnderscore, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::Underscore(r, None))
+            }
+            Token::TokKeyword(Keyword::KwQuote, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::Quote(r))
+            }
+            Token::TokKeyword(Keyword::KwQuoteTerm, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::QuoteTerm(r))
+            }
+            Token::TokKeyword(Keyword::KwUnquote, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::Unquote(r))
+            }
+            Token::TokSymbol(Sym::SymEllipsis, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::Ellipsis(r))
+            }
+            Token::TokSymbol(Sym::SymEmptyIdiomBracket, i) => {
+                let r = self.r(*i);
+                let _ = self.advance()?;
+                Ok(Expr::IdiomBrackets(r, None, Vec::new()))
+            }
+            Token::TokSymbol(Sym::SymOpenIdiomBracket(_), _) => self.idiom_brackets(ru, None),
+            Token::TokQual_(q) if q.token == QualifiableToken::QualEmptyIdiom => {
+                let (q, r) = self.qualified_token()?;
+                Ok(Expr::IdiomBrackets(r, Some(q), Vec::new()))
+            }
+            Token::TokQual_(q) if matches!(q.token, QualifiableToken::QualOpenIdiom(_)) => {
+                let (q, r) = self.qualified_token()?;
+                self.idiom_brackets_after_open(ru, Some(q), r)
+            }
+            Token::TokKeyword(Keyword::KwRecord, i) => {
+                let kw = *i;
+                let _ = self.advance()?;
+                self.record_expr(ru, kw)
+            }
+            // `ExprOrAttr ::= QId | literal | '(' Expr4 ')'`; the parenthesised
+            // case is handled by the group parser, so only the first two are
+            // left here.
+            Token::TokId(..) | Token::TokQId(_) => {
+                let q = self.qid()?;
+                // `Id '@' Expr3` — an as-pattern.  Only an unqualified name
+                // can carry one.
+                if self.at_sym(Sym::SymAs)? {
+                    if let QName::QName(x) = q {
+                        let at = self.expect_sym(Sym::SymAs)?;
+                        let (item, _) = self.atom(ru, false, false, no_curly)?;
+                        let e = self.item_as_expr(item)?;
+                        let r = fuse_ranges([x.range(), self.r(at), e.range()]);
+                        return Ok(Expr::As(r, x, Box::new(e)));
+                    }
+                    return self.fail_unexpected();
+                }
+                Ok(Expr::Ident(q))
+            }
+            Token::TokLiteral(l) => {
+                let l = l.clone();
+                let _ = self.advance()?;
+                Ok(Expr::Lit(l.range, l.thing))
+            }
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// `ExprOrAttr ::= QId | literal | '(' Expr4 ')'`.
+    fn expr_or_attr(&mut self) -> ParseResult<Expr> {
+        if self.at_sym(Sym::SymOpenParen)? {
+            let g = self.group(true)?;
+            return self.group_as_expr(g);
+        }
+        match self.peek()? {
+            Token::TokId(..) | Token::TokQId(_) => Ok(Expr::Ident(self.qid()?)),
+            Token::TokLiteral(l) => {
+                let l = l.clone();
+                let _ = self.advance()?;
+                Ok(Expr::Lit(l.range, l.thing))
+            }
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// `IdiomBrackets`.
+    fn idiom_brackets(&mut self, ru: bool, q: Option<QName>) -> ParseResult<Expr> {
+        let open = self
+            .open_idiom()?
+            .expect("idiom_brackets: called on an opening bracket");
+        self.idiom_brackets_after_open(ru, q, open)
+    }
+
+    fn idiom_brackets_after_open(
+        &mut self,
+        ru: bool,
+        q: Option<QName>,
+        open: Range,
+    ) -> ParseResult<Expr> {
+        let es = self.unnamed_with_exprs(ru)?;
+        let close = self.close_idiom()?;
+        let r = fuse_ranges([open, es.range(), close]);
+        Ok(Expr::IdiomBrackets(r, q, es.into_vec()))
+    }
+
+    /// `UnnamedWithExprs ::= Application3 '|' UnnamedWithExprs | Application`.
+    fn unnamed_with_exprs(&mut self, ru: bool) -> ParseResult<List1<Expr>> {
+        let mut out = Vec::new();
+        loop {
+            let items = self.application_items(ru, false, true)?;
+            let es = self.items_as_exprs(items)?;
+            out.push(raw_app(es));
+            if self.try_sym(Sym::SymBar)?.is_none() {
+                break;
+            }
+        }
+        Ok(List1::from_vec(out).expect("UnnamedWithExprs: non-empty"))
+    }
+
+    /// `WithExprs ::= Application3 ['in' Id] ['|' WithExprs]`.
+    fn with_exprs(&mut self, ru: bool) -> ParseResult<List1<Named<Name, Expr>>> {
+        let mut out = Vec::new();
+        loop {
+            let items = self.application_items(ru, false, false)?;
+            let es = self.items_as_exprs(items)?;
+            let e = raw_app(es);
+            let ne = if self.try_kw(Keyword::KwIn)?.is_some() {
+                let x = self.id()?;
+                named(x, e)
+            } else {
+                unnamed(e)
+            };
+            out.push(ne);
+            if self.try_sym(Sym::SymBar)?.is_none() {
+                break;
+            }
+        }
+        Ok(List1::from_vec(out).expect("WithExprs: non-empty"))
+    }
+
+    /// The `record …` expressions:
+    ///
+    /// ```text
+    /// 'record' '{' RecordAssignments '}'           { Rec … }
+    /// 'record' 'where' Declarations0               { RecWhere … }
+    /// 'record' Expr3NoCurly '{' FieldAssignments '}'  { RecUpdate … }
+    /// 'record' Expr3NoCurly 'where' Declarations0     { RecUpdateWhere … }
+    /// ```
+    ///
+    /// The last two are the `RecordUpdate` parameter, absent at the top level
+    /// of a left-hand side.
+    fn record_expr(&mut self, ru: bool, kw: Interval) -> ParseResult<Expr> {
+        let kwr = self.kwr(kw);
+        if let Some(open) = self.try_sym(Sym::SymOpenBrace)? {
+            let fs = self.record_assignments(ru)?;
+            let close = self.expect_sym(Sym::SymCloseBrace)?;
+            let r = fuse_ranges([
+                self.r(kw),
+                self.r(open),
+                get_range(fs.as_slice()),
+                self.r(close),
+            ]);
+            return Ok(Expr::Rec(kwr, r, fs));
+        }
+        if let Some(w) = self.try_kw(Keyword::KwWhere)? {
+            let ds = self.declarations0()?;
+            let r = fuse_ranges([self.r(kw), self.r(w), get_range(ds.as_slice())]);
+            return Ok(Expr::RecWhere(kwr, r, ds));
+        }
+        if !ru {
+            // `NoRecordUpdate ::= fail`.
+            return self.fail_unexpected();
+        }
+        // Andreas, 2012-03-16: `Expr3NoCurly` instead of `Id` removes the
+        // (harmless) shift/reduce conflict introduced by record updates.
+        let e = self.expr3_no_curly(ru, true)?;
+        if let Some(open) = self.try_sym(Sym::SymOpenBrace)? {
+            let fs = self.field_assignments(ru)?;
+            let close = self.expect_sym(Sym::SymCloseBrace)?;
+            let r = fuse_ranges([
+                self.r(kw),
+                e.range(),
+                self.r(open),
+                get_range(fs.as_slice()),
+                self.r(close),
+            ]);
+            return Ok(Expr::RecUpdate(kwr, r, Box::new(e), fs));
+        }
+        let w = self.expect_kw(Keyword::KwWhere)?;
+        let ds = self.declarations0()?;
+        let r = fuse_ranges([
+            self.r(kw),
+            e.range(),
+            self.r(w),
+            get_range(ds.as_slice()),
+        ]);
+        Ok(Expr::RecUpdateWhere(kwr, r, Box::new(e), ds))
+    }
+
+    /// `RecordAssignments ::= | RecordAssignments1`, the elements separated by
+    /// `;`.
+    fn record_assignments(&mut self, ru: bool) -> ParseResult<Vec<RecordAssignment>> {
+        if self.at_sym(Sym::SymCloseBrace)? {
+            return Ok(Vec::new());
+        }
+        let mut out = vec![self.record_assignment(ru)?];
+        while self.try_sym(Sym::SymSemi)?.is_some() {
+            out.push(self.record_assignment(ru)?);
+        }
+        Ok(out)
+    }
+
+    /// `RecordAssignment ::= FieldAssignment | ModuleAssignment`.
+    ///
+    /// LOOKAHEAD: one token past the name, to see whether it is `=`.  Safe:
+    /// we are inside concrete braces, where the layout algorithm produces no
+    /// virtual tokens.
+    fn record_assignment(&mut self, ru: bool) -> ParseResult<RecordAssignment> {
+        let is_field = self.at_id()? && Self::is_sym(self.peek_at(1)?, Sym::SymEqual);
+        if is_field {
+            return Ok(Ok(self.field_assignment(ru)?));
+        }
+        // `ModuleAssignment ::= ModuleName OpenArgs ImportDirective`.
+        let m = self.module_name()?;
+        let es = self.open_args(ru)?;
+        let dir = self.import_directive()?;
+        Ok(Err(ModuleAssignment {
+            qname: m,
+            expr: es,
+            import_dir: dir,
+        }))
+    }
+
+    /// `FieldAssignments ::= | FieldAssignments1`.
+    fn field_assignments(&mut self, ru: bool) -> ParseResult<Vec<FieldAssignment>> {
+        if self.at_sym(Sym::SymCloseBrace)? {
+            return Ok(Vec::new());
+        }
+        let mut out = vec![self.field_assignment(ru)?];
+        while self.try_sym(Sym::SymSemi)?.is_some() {
+            out.push(self.field_assignment(ru)?);
+        }
+        Ok(out)
+    }
+
+    /// `FieldAssignment ::= Id '=' Expr`.
+    fn field_assignment(&mut self, ru: bool) -> ParseResult<FieldAssignment> {
+        let x = self.id()?;
+        let _ = self.expect_sym(Sym::SymEqual)?;
+        let e = self.expr(ru)?;
+        Ok(FieldAssignment { name: x, expr: e })
+    }
+}

@@ -175,8 +175,15 @@ def normalise(src, tier, rel=''):
                   .replace('mikan', 'agda')
                   .replace('MIKAN', 'AGDA'))
     if tier >= 2:                                   # Set -> Type
-        for a, b in SORT_RENAMES:
-            src = src.replace(a, b)
+        if rel.endswith('.hs') or rel.endswith('.hs-boot') or \
+           rel.endswith('.x') or rel.endswith('.y'):
+            for a, b in SORT_RENAMES:
+                src = src.replace(a, b)
+        else:
+            # In Agda source and golden output, `Type' is the sort.  Fold it
+            # onto `Set' on BOTH sides so the substitution stays symmetric and
+            # cannot manufacture a spurious difference.
+            src = src.replace('Type', 'Set')
     if tier >= 3:                                   # ImportQualifiedPost
         src = re.sub(r'^(\s*import\s+)([\w.]+)(\s+)qualified\b',
                      r'\1qualified \2', src, flags=re.M)
@@ -226,25 +233,24 @@ cat > "$OUTDIR/compare.py" <<'CMP'
 
 Usage: compare.py OUTDIR TIER
 Writes OUTDIR/manifest.tsv and OUTDIR/diffs/<path>.diff.
+
+Most files are byte-identical after normalisation, so we compare bytes first
+and only shell out to diff(1) for the ones that actually differ.
 """
-import difflib, os, sys
+import os, subprocess, sys
 
 outdir, tier = sys.argv[1], sys.argv[2]
 
 
-def read(p):
-    with open(p, encoding='utf-8', errors='surrogateescape') as f:
-        return f.read().splitlines(keepends=True)
+def same(p, q):
+    with open(p, 'rb') as f, open(q, 'rb') as g:
+        return f.read() == g.read()
 
 
-def changed(a, b):
-    """Number of added + removed lines, as `diff | grep -c '^[<>]'` counts."""
-    n = 0
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(
-            None, a, b, autojunk=False).get_opcodes():
-        if op != 'equal':
-            n += (i2 - i1) + (j2 - j1)
-    return n
+def changed(p, q):
+    """Added + removed lines, i.e. what `diff | grep -c '^[<>]'` counts."""
+    out = subprocess.run(['diff', p, q], capture_output=True).stdout
+    return sum(1 for ln in out.split(b'\n') if ln[:1] in (b'<', b'>'))
 
 
 with open(os.path.join(outdir, 'both.txt')) as f:
@@ -252,22 +258,20 @@ with open(os.path.join(outdir, 'both.txt')) as f:
 
 rows = []
 for rel in rels:
-    a0, b0 = read(f'{outdir}/n0-agda/{rel}'), read(f'{outdir}/n0-mikan/{rel}')
-    raw = 0 if a0 == b0 else changed(a0, b0)
+    a0, b0 = f'{outdir}/n0-agda/{rel}', f'{outdir}/n0-mikan/{rel}'
+    raw = 0 if same(a0, b0) else changed(a0, b0)
     if tier == '0':
         an, bn, n = a0, b0, raw
     else:
-        an = read(f'{outdir}/n{tier}-agda/{rel}')
-        bn = read(f'{outdir}/n{tier}-mikan/{rel}')
-        n = 0 if an == bn else changed(an, bn)
+        an, bn = f'{outdir}/n{tier}-agda/{rel}', f'{outdir}/n{tier}-mikan/{rel}'
+        n = 0 if same(an, bn) else changed(an, bn)
     bucket = ('identical' if n == 0 else 'trivial' if n <= 10 else
               'moderate' if n <= 100 else 'substantial')
     if n:
         dst = f'{outdir}/diffs/{rel}.diff'
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        with open(dst, 'w', encoding='utf-8', errors='surrogateescape') as f:
-            f.writelines(difflib.unified_diff(
-                an, bn, fromfile=f'agda/{rel}', tofile=f'mikan/{rel}'))
+        with open(dst, 'wb') as f:
+            subprocess.run(['diff', '-u', an, bn], stdout=f)
     rows.append(f'{bucket}\t{n}\t{raw}\t{rel}\n')
 
 with open(os.path.join(outdir, 'manifest.tsv'), 'w') as f:

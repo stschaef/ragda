@@ -357,10 +357,12 @@ fn replace_node_internals(s: &str) -> String {
     loop {
         let Some(at) = rest.find("at ") else { break };
         // Longest: the *last* "(node:internal" that still leaves `.+` non-empty.
-        let search_from = at + 4; // "at " plus at least one char for `.+`
-        if search_from > rest.len() {
+        // `.+` must cover at least one character, which need not be ASCII.
+        let after_at = at + 3;
+        let Some(first) = rest[after_at..].chars().next() else {
             break;
-        }
+        };
+        let search_from = after_at + first.len_utf8();
         let Some(open_rel) = rest[search_from..].rfind(OPEN) else {
             out.push_str(&rest[..at + 3]);
             rest = &rest[at + 3..];

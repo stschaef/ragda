@@ -38,17 +38,6 @@ impl Outcome {
             Outcome::Skipped => "skipped",
         }
     }
-    pub fn all() -> &'static [Outcome] {
-        &[
-            Outcome::Pass,
-            Outcome::Fail,
-            Outcome::Error,
-            Outcome::Timeout,
-            Outcome::Oom,
-            Outcome::Unsupported,
-            Outcome::Skipped,
-        ]
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

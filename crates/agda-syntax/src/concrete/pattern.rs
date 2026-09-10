@@ -48,6 +48,7 @@ impl IsEllipsis for Pattern {
 }
 
 /// `IsWithP`: check for a with-pattern `| p`.
+#[allow(clippy::wrong_self_convention)] // `isWithP` upstream; consuming here.
 pub trait IsWithP: Sized {
     /// Strip the `| _` wrapper, seeing through parentheses.
     fn is_with_p(self) -> Option<Self>;

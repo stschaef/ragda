@@ -34,7 +34,7 @@
 
 use crate::literal::{Literal, RLiteral};
 use crate::parser::lexer::Step;
-use crate::parser::monad::{LexInput, ParseError, ParseState};
+use crate::parser::monad::{ParseError, ParseState};
 use crate::parser::tokens::{
     IntervalWithFile, Keyword, QualifiableToken, QualifiedToken, Symbol, Token,
 };
@@ -216,7 +216,7 @@ impl<'a> ParseState<'a> {
         parts: &[&str],
     ) -> Vec<(IntervalWithFile, InternedStr)> {
         let mut out = Vec::with_capacity(parts.len());
-        let mut p0 = i.start();
+        let mut p0: Position = i.start();
         let p1 = i.end();
         for (k, part) in parts.iter().enumerate() {
             if k + 1 == parts.len() {
@@ -298,15 +298,6 @@ impl<'a> ParseState<'a> {
         }
     }
 
-    /// A convenience for building a literal token from a look-ahead-based
-    /// action, used by [`crate::parser::string_literals`].
-    pub fn literal_from(&self, i: IntervalWithFile, lit: Literal) -> Token {
-        let _ = self;
-        Token::TokLiteral(RLiteral {
-            range: i.range(),
-            thing: lit,
-        })
-    }
 }
 
 /// Haskell's `isPrint`, approximated.
@@ -318,16 +309,6 @@ impl<'a> ParseState<'a> {
 /// an identifier; see [`crate::parser::lexer::to_ascii`].
 pub fn is_print(c: char) -> bool {
     !c.is_control()
-}
-
-/// Convenience: the character at a look-ahead point, if any.
-pub fn char_at(state: &ParseState<'_>, inp: LexInput) -> Option<char> {
-    state.rest_from(inp).chars().next()
-}
-
-/// Convenience: a bare position, for tests and for callers that only need one.
-pub fn position_of(inp: LexInput) -> Position {
-    inp.pos
 }
 
 #[cfg(test)]

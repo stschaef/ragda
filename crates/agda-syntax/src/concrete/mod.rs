@@ -1324,7 +1324,7 @@ impl LensHiding for TypedBinding {
         if let TypedBinding::TBind(_, b) = self {
             let h = f(b.binders.head().get_hiding());
             for x in b.binders.iter_mut() {
-                x.set_hiding(h.clone());
+                x.set_hiding(h);
             }
         }
     }
@@ -1528,7 +1528,7 @@ impl KillRange for LHS {
 /// Deviation: each variant's payload is boxed.  That both breaks the
 /// `LHSCore -> NamedArg<LHSCore>` cycle without an extra indirection inside
 /// `NamedArg` and keeps the enum at one word.  The `pats` fields stay `Vec`,
-/// not `Box<[_]>`, because [`lhs_core_add_spine`] appends to them while the
+/// not `Box<[_]>`, because [`pattern::lhs_core_add_spine`] appends to them while the
 /// operator parser is still running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LHSCore {
@@ -2838,8 +2838,8 @@ pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> O
     // `pushUnderBracesP`.
     fn push_under_braces_p(r: Range, f: &dyn Fn(Pattern) -> Pattern, p: Pattern) -> Pattern {
         match p {
-            Pattern::HiddenP(_, n) => Pattern::HiddenP(r, Box::new(n.map(|p| f(p)))),
-            Pattern::InstanceP(_, n) => Pattern::InstanceP(r, Box::new(n.map(|p| f(p)))),
+            Pattern::HiddenP(_, n) => Pattern::HiddenP(r, Box::new(n.map(f))),
+            Pattern::InstanceP(_, n) => Pattern::InstanceP(r, Box::new(n.map(f))),
             p => f(p),
         }
     }
@@ -2847,8 +2847,8 @@ pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> O
     // `pushUnderBracesE`.
     fn push_under_braces_e(r: Range, f: &dyn Fn(Expr) -> Pattern, e: Expr) -> Pattern {
         match e {
-            Expr::HiddenArg(_, n) => Pattern::HiddenP(r, Box::new(n.map(|e| f(e)))),
-            Expr::InstanceArg(_, n) => Pattern::InstanceP(r, Box::new(n.map(|e| f(e)))),
+            Expr::HiddenArg(_, n) => Pattern::HiddenP(r, Box::new(n.map(f))),
+            Expr::InstanceArg(_, n) => Pattern::InstanceP(r, Box::new(n.map(f))),
             e => f(e),
         }
     }
@@ -3124,6 +3124,52 @@ mod tests {
         let p = expr_to_pattern_with_holes(Expr::QuoteTerm(r(1, 2)));
         assert!(matches!(p, Pattern::WildP(_)));
         assert!(is_pattern(Expr::QuoteTerm(r(1, 2))).is_none());
+    }
+
+    #[test]
+    fn block_declaration_ranges_fuse_keyword_and_body() {
+        // `Opaque` fuses the keyword with the block ...
+        let inner = Declaration::Unfolding(KwRange::default(), Box::new([]));
+        let d = Declaration::Opaque(
+            crate::common::kw_range(&r(1, 7)),
+            vec![Declaration::Pragma(Box::new(Pragma::CatchallPragma(r(9, 20))))]
+                .into_boxed_slice(),
+        );
+        let iv = d.range().to_interval().expect("non-empty");
+        assert_eq!((iv.start.pos, iv.end.pos), (1, 20));
+        // ... whereas `InstanceB`, as upstream, is the keyword alone.
+        let d = Declaration::InstanceB(
+            crate::common::kw_range(&r(1, 9)),
+            vec![inner].into_boxed_slice(),
+        );
+        let iv = d.range().to_interval().expect("non-empty");
+        assert_eq!((iv.start.pos, iv.end.pos), (1, 9));
+    }
+
+    #[test]
+    fn observe_relevance_reads_the_dots_off_an_expression() {
+        let (rel, e) = observe_relevance(Expr::Dot(
+            crate::common::kw_range(&r(1, 2)),
+            Box::new(und(2, 3)),
+        ));
+        assert!(matches!(rel, Relevance::Irrelevant(OriginIrrelevant::OIrrDot(_))));
+        assert!(matches!(e, Expr::Underscore(..)));
+
+        let (rel, e) = observe_relevance(Expr::DoubleDot(
+            crate::common::kw_range(&r(1, 3)),
+            Box::new(und(3, 4)),
+        ));
+        assert!(matches!(
+            rel,
+            Relevance::ShapeIrrelevant(OriginShapeIrrelevant::OShIrrDotDot(_))
+        ));
+        // An expression with no modifier is relevant and visible.
+        let a = observe_modifiers(e);
+        assert_eq!(a.get_hiding(), Hiding::NotHidden);
+        assert!(matches!(
+            a.get_relevance(),
+            Relevance::Relevant(OriginRelevant::ORelInferred)
+        ));
     }
 
     #[test]
