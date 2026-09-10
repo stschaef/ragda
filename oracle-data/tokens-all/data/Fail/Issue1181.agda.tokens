@@ -1,0 +1,87 @@
+#agda-tokens	1
+#file	Fail/Issue1181.agda
+#filetype	AgdaFileType
+comment	1:1:1-59:1:59	-- Check that let-bindings are preserved in error messages
+sym	60:2:1-60:2:1	SymOpenVirtualBrace
+kw	60:2:1-66:2:7	KwModule
+sym	67:2:8-68:2:9	SymUnderscore
+kw	69:2:10-74:2:15	KwWhere
+sym	76:4:1-76:4:1	SymOpenVirtualBrace
+sym	76:4:1-76:4:1	SymCloseVirtualBrace
+sym	76:4:1-76:4:1	SymVirtualSemi
+kw	76:4:1-80:4:5	KwOpen
+kw	81:4:6-87:4:12	KwImport
+qid	88:4:13-104:4:29	88:4:13-93:4:18=Agda	93:4:18-101:4:26=Builtin	101:4:26-104:4:29=Nat
+sym	105:5:1-105:5:1	SymVirtualSemi
+kw	105:5:1-109:5:5	KwOpen
+kw	110:5:6-116:5:12	KwImport
+qid	117:5:13-135:5:31	117:5:13-122:5:18=Agda	122:5:18-130:5:26=Builtin	130:5:26-135:5:31=Sigma
+sym	136:6:1-136:6:1	SymVirtualSemi
+kw	136:6:1-140:6:5	KwOpen
+kw	141:6:6-147:6:12	KwImport
+qid	148:6:13-169:6:34	148:6:13-153:6:18=Agda	153:6:18-161:6:26=Builtin	161:6:26-169:6:34=Equality
+sym	171:8:1-171:8:1	SymVirtualSemi
+id	171:8:1-176:8:6	issue
+sym	177:8:7-178:8:8	SymColon
+id	179:8:9-182:8:12	Nat
+sym	183:8:13-184:8:14	SymArrow
+id	185:8:15-186:8:16	Σ
+id	187:8:17-190:8:20	Nat
+sym	191:8:21-192:8:22	SymLambda
+id	193:8:23-194:8:24	m
+sym	195:8:25-196:8:26	SymArrow
+id	197:8:27-198:8:28	Σ
+id	199:8:29-202:8:32	Nat
+sym	203:8:33-204:8:34	SymLambda
+id	205:8:35-206:8:36	n
+sym	207:8:37-208:8:38	SymArrow
+id	209:8:39-210:8:40	Σ
+id	211:8:41-214:8:44	Nat
+sym	215:8:45-216:8:46	SymLambda
+id	217:8:47-218:8:48	p
+sym	219:8:49-220:8:50	SymArrow
+id	221:8:51-222:8:52	m
+id	223:8:53-224:8:54	≡
+id	225:8:55-226:8:56	n
+id	227:8:57-228:8:58	*
+id	229:8:59-230:8:60	p
+sym	231:9:1-231:9:1	SymVirtualSemi
+id	231:9:1-236:9:6	issue
+lit	237:9:7-238:9:8	LitNat	0
+sym	239:9:9-240:9:10	SymEqual
+lit	241:9:11-242:9:12	LitNat	0
+id	243:9:13-244:9:14	,
+lit	245:9:15-246:9:16	LitNat	0
+id	247:9:17-248:9:18	,
+lit	249:9:19-250:9:20	LitNat	0
+id	251:9:21-252:9:22	,
+id	253:9:23-257:9:27	refl
+sym	258:10:1-258:10:1	SymVirtualSemi
+id	258:10:1-263:10:6	issue
+sym	264:10:7-265:10:8	SymOpenParen
+id	265:10:8-268:10:11	suc
+id	269:10:12-270:10:13	n
+sym	270:10:13-271:10:14	SymCloseParen
+sym	272:10:15-273:10:16	SymEqual
+kw	276:11:3-279:11:6	KwLet
+sym	280:11:7-280:11:7	SymOpenVirtualBrace
+sym	280:11:7-281:11:8	SymOpenParen
+id	281:11:8-282:11:9	a
+id	283:11:10-284:11:11	,
+id	285:11:12-286:11:13	b
+id	287:11:14-288:11:15	,
+id	289:11:16-290:11:17	c
+id	291:11:18-292:11:19	,
+id	293:11:20-294:11:21	d
+sym	294:11:21-295:11:22	SymCloseParen
+sym	296:11:23-297:11:24	SymEqual
+id	298:11:25-303:11:30	issue
+id	304:11:31-305:11:32	n
+sym	308:12:3-308:12:3	SymCloseVirtualBrace
+kw	308:12:3-310:12:5	KwIn
+id	311:12:6-312:12:7	d
+comment	314:14:1-337:14:24	-- Should complain that
+comment	338:15:1-365:15:28	--  a ≡ b * c !=< Σ Nat ...
+comment	366:16:1-372:16:7	-- not
+comment	373:17:1-448:17:76	--  issue n .fst ≡ issue n .snd .fst * issue n .snd .snd .fst !=< Σ Nat ...
+#end	ok	83

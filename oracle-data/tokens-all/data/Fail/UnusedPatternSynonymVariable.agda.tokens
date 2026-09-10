@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/UnusedPatternSynonymVariable.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2023-03-06
+comment	24:2:1-72:2:49	-- Trigger error UnusedVariableInPatternSynonym.
+sym	74:4:1-74:4:1	SymOpenVirtualBrace
+kw	74:4:1-78:4:5	KwData
+id	79:4:6-80:4:7	D
+sym	81:4:8-82:4:9	SymColon
+id	83:4:10-86:4:13	Set
+kw	87:4:14-92:4:19	KwWhere
+sym	95:5:3-95:5:3	SymOpenVirtualBrace
+id	95:5:3-96:5:4	c
+sym	97:5:5-98:5:6	SymColon
+id	99:5:7-100:5:8	D
+sym	102:7:1-102:7:1	SymCloseVirtualBrace
+sym	102:7:1-102:7:1	SymVirtualSemi
+kw	102:7:1-109:7:8	KwPatternSyn
+id	110:7:9-111:7:10	p
+id	112:7:11-113:7:12	x
+sym	114:7:13-115:7:14	SymEqual
+id	116:7:15-117:7:16	c
+sym	119:9:1-119:9:1	SymVirtualSemi
+id	119:9:1-123:9:5	test
+sym	124:9:6-125:9:7	SymColon
+id	126:9:8-127:9:9	D
+sym	128:9:10-129:9:11	SymArrow
+id	130:9:12-131:9:13	D
+sym	132:10:1-132:10:1	SymVirtualSemi
+id	132:10:1-136:10:5	test
+sym	137:10:6-138:10:7	SymOpenParen
+id	138:10:7-139:10:8	p
+id	140:10:9-141:10:10	x
+sym	141:10:10-142:10:11	SymCloseParen
+sym	143:10:12-144:10:13	SymEqual
+id	145:10:14-146:10:15	x
+comment	148:12:1-166:12:19	-- Expected error:
+comment	167:13:1-169:13:3	--
+comment	170:14:1-210:14:41	-- Unused variable in pattern synonym: x
+comment	211:15:1-249:15:39	-- when scope checking the declaration
+comment	250:16:1-270:16:21	--   pattern p x = c
+#end	ok	38

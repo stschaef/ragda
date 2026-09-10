@@ -1,0 +1,136 @@
+#agda-tokens	1
+#file	Common/String.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-33:1:33	--cubical-compatible
+str	34:1:34-50:1:50	--level-universe
+str	51:1:51-57:1:57	--safe
+sym	58:1:58-61:1:61	SymClosePragma
+sym	63:3:1-63:3:1	SymVirtualSemi
+kw	63:3:1-69:3:7	KwModule
+qid	70:3:8-83:3:21	70:3:8-77:3:15=Common	77:3:15-83:3:21=String
+kw	84:3:22-89:3:27	KwWhere
+sym	91:5:1-91:5:1	SymOpenVirtualBrace
+sym	91:5:1-91:5:1	SymCloseVirtualBrace
+sym	91:5:1-91:5:1	SymVirtualSemi
+kw	91:5:1-95:5:5	KwOpen
+kw	96:5:6-102:5:12	KwImport
+qid	103:5:13-122:5:32	103:5:13-108:5:18=Agda	108:5:18-116:5:26=Builtin	116:5:26-122:5:32=String
+kw	123:5:33-129:5:39	KwPublic
+sym	130:6:1-130:6:1	SymVirtualSemi
+kw	130:6:1-134:6:5	KwOpen
+kw	135:6:6-141:6:12	KwImport
+qid	142:6:13-153:6:24	142:6:13-149:6:20=Common	149:6:20-153:6:24=Bool
+sym	154:7:1-154:7:1	SymVirtualSemi
+kw	154:7:1-158:7:5	KwOpen
+kw	159:7:6-165:7:12	KwImport
+qid	166:7:13-177:7:24	166:7:13-173:7:20=Common	173:7:20-177:7:24=Char
+sym	178:8:1-178:8:1	SymVirtualSemi
+kw	178:8:1-182:8:5	KwOpen
+kw	183:8:6-189:8:12	KwImport
+qid	190:8:13-201:8:24	190:8:13-197:8:20=Common	197:8:20-201:8:24=List
+sym	202:9:1-202:9:1	SymVirtualSemi
+kw	202:9:1-206:9:5	KwOpen
+kw	207:9:6-213:9:12	KwImport
+qid	214:9:13-224:9:23	214:9:13-221:9:20=Common	221:9:20-224:9:23=Nat
+sym	225:10:1-225:10:1	SymVirtualSemi
+kw	225:10:1-229:10:5	KwOpen
+kw	230:10:6-236:10:12	KwImport
+qid	237:10:13-251:10:27	237:10:13-244:10:20=Common	244:10:20-251:10:27=Integer
+sym	253:12:1-253:12:1	SymVirtualSemi
+id	253:12:1-258:12:6	strEq
+sym	259:12:7-260:12:8	SymColon
+sym	261:12:9-262:12:10	SymOpenParen
+id	262:12:10-263:12:11	x
+id	264:12:12-265:12:13	y
+sym	266:12:14-267:12:15	SymColon
+id	268:12:16-274:12:22	String
+sym	274:12:22-275:12:23	SymCloseParen
+sym	276:12:24-278:12:26	SymArrow
+id	279:12:27-283:12:31	Bool
+sym	284:13:1-284:13:1	SymVirtualSemi
+id	284:13:1-289:13:6	strEq
+sym	290:13:7-291:13:8	SymEqual
+id	292:13:9-310:13:27	primStringEquality
+sym	312:15:1-312:15:1	SymVirtualSemi
+kw	312:15:1-318:15:7	KwInfixR
+lit	319:15:8-321:15:10	LitNat	30
+id	322:15:11-327:15:16	_+S+_
+sym	329:17:1-329:17:1	SymVirtualSemi
+id	329:17:1-334:17:6	_+S+_
+sym	335:17:7-336:17:8	SymColon
+sym	337:17:9-338:17:10	SymOpenParen
+id	338:17:10-339:17:11	x
+id	340:17:12-341:17:13	y
+sym	342:17:14-343:17:15	SymColon
+id	344:17:16-350:17:22	String
+sym	350:17:22-351:17:23	SymCloseParen
+sym	352:17:24-354:17:26	SymArrow
+id	355:17:27-361:17:33	String
+sym	362:18:1-362:18:1	SymVirtualSemi
+id	362:18:1-367:18:6	_+S+_
+sym	368:18:7-369:18:8	SymEqual
+id	370:18:9-386:18:25	primStringAppend
+sym	388:20:1-388:20:1	SymVirtualSemi
+id	388:20:1-396:20:9	fromList
+sym	397:20:10-398:20:11	SymColon
+id	399:20:12-403:20:16	List
+id	404:20:17-408:20:21	Char
+sym	409:20:22-411:20:24	SymArrow
+id	412:20:25-418:20:31	String
+sym	419:21:1-419:21:1	SymVirtualSemi
+id	419:21:1-427:21:9	fromList
+sym	428:21:10-429:21:11	SymEqual
+id	430:21:12-448:21:30	primStringFromList
+sym	450:23:1-450:23:1	SymVirtualSemi
+id	450:23:1-462:23:13	stringToList
+sym	463:23:14-464:23:15	SymColon
+id	465:23:16-471:23:22	String
+sym	472:23:23-474:23:25	SymArrow
+id	475:23:26-479:23:30	List
+id	480:23:31-484:23:35	Char
+sym	485:24:1-485:24:1	SymVirtualSemi
+id	485:24:1-497:24:13	stringToList
+sym	498:24:14-499:24:15	SymEqual
+id	500:24:16-516:24:32	primStringToList
+comment	518:26:1-555:26:38	-- Unlike primShowChar, this function
+comment	556:27:1-578:27:23	-- does not add quotes
+sym	579:28:1-579:28:1	SymVirtualSemi
+id	579:28:1-588:28:10	charToStr
+sym	589:28:11-590:28:12	SymColon
+id	591:28:13-595:28:17	Char
+sym	596:28:18-597:28:19	SymArrow
+id	598:28:20-604:28:26	String
+sym	605:29:1-605:29:1	SymVirtualSemi
+id	605:29:1-614:29:10	charToStr
+id	615:29:11-616:29:12	c
+sym	617:29:13-618:29:14	SymEqual
+id	619:29:15-637:29:33	primStringFromList
+sym	638:29:34-639:29:35	SymOpenParen
+id	639:29:35-640:29:36	c
+id	641:29:37-642:29:38	∷
+id	643:29:39-645:29:41	[]
+sym	645:29:41-646:29:42	SymCloseParen
+sym	648:31:1-648:31:1	SymVirtualSemi
+id	648:31:1-659:31:12	intToString
+sym	660:31:13-661:31:14	SymColon
+id	662:31:15-669:31:22	Integer
+sym	670:31:23-671:31:24	SymArrow
+id	672:31:25-678:31:31	String
+sym	679:32:1-679:32:1	SymVirtualSemi
+id	679:32:1-690:32:12	intToString
+sym	691:32:13-692:32:14	SymEqual
+id	693:32:15-708:32:30	primShowInteger
+sym	710:34:1-710:34:1	SymVirtualSemi
+id	710:34:1-721:34:12	natToString
+sym	722:34:13-723:34:14	SymColon
+id	724:34:15-727:34:18	Nat
+sym	728:34:19-730:34:21	SymArrow
+id	731:34:22-737:34:28	String
+sym	738:35:1-738:35:1	SymVirtualSemi
+id	738:35:1-749:35:12	natToString
+sym	750:35:13-751:35:14	SymEqual
+id	752:35:15-763:35:26	primShowNat
+#end	ok	132

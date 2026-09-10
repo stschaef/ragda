@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	Compiler/simple/Erased-cubical-Cubical.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-35:1:35	--save-metas
+sym	36:1:36-39:1:39	SymClosePragma
+comment	41:3:1-104:3:64	-- The code in this module should not be compiled. However, the
+comment	105:4:1-154:4:50	-- following re-exported code should be compiled.
+sym	156:6:1-156:6:1	SymVirtualSemi
+kw	156:6:1-160:6:5	KwOpen
+kw	161:6:6-167:6:12	KwImport
+qid	168:6:13-185:6:30	168:6:13-173:6:18=Agda	173:6:18-181:6:26=Builtin	181:6:26-185:6:30=Bool
+kw	186:6:31-192:6:37	KwPublic
+sym	194:8:1-194:8:1	SymVirtualSemi
+kw	194:8:1-203:8:10	KwPostulate
+sym	206:9:3-206:9:3	SymOpenVirtualBrace
+id	206:9:3-210:9:7	easy
+sym	211:9:8-212:9:9	SymColon
+sym	213:9:10-214:9:11	SymOpenBrace
+id	214:9:11-215:9:12	A
+sym	216:9:13-217:9:14	SymColon
+id	218:9:15-221:9:18	Set
+sym	221:9:18-222:9:19	SymCloseBrace
+sym	223:9:20-224:9:21	SymArrow
+id	225:9:22-226:9:23	A
+sym	228:11:1-228:11:1	SymCloseVirtualBrace
+sym	228:11:1-228:11:1	SymVirtualSemi
+kw	228:11:1-232:11:5	KwData
+id	233:11:6-245:11:18	Not-compiled
+sym	246:11:19-247:11:20	SymColon
+id	248:11:21-251:11:24	Set
+kw	252:11:25-257:11:30	KwWhere
+sym	258:12:1-258:12:1	SymOpenVirtualBrace
+sym	258:12:1-258:12:1	SymCloseVirtualBrace
+#end	ok	34

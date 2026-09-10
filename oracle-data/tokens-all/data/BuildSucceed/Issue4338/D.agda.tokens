@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	BuildSucceed/Issue4338/D.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+comment	31:1:31-84:1:84	-- This should not fail with an InfectiveImport error
+sym	85:2:1-85:2:1	SymVirtualSemi
+kw	85:2:1-91:2:7	KwModule
+id	92:2:8-93:2:9	D
+kw	94:2:10-99:2:15	KwWhere
+sym	100:3:1-100:3:1	SymOpenVirtualBrace
+sym	100:3:1-100:3:1	SymCloseVirtualBrace
+#end	ok	12

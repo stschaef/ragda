@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	Fail/Issue1718.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- Andreas, 2015-11-17, issue reported by Martin Stone Davis
+sym	63:3:1-63:3:1	SymOpenVirtualBrace
+kw	63:3:1-69:3:7	KwModule
+sym	70:3:8-71:3:9	SymUnderscore
+kw	72:3:10-77:3:15	KwWhere
+sym	79:5:1-79:5:1	SymOpenVirtualBrace
+sym	79:5:1-79:5:1	SymCloseVirtualBrace
+sym	79:5:1-79:5:1	SymVirtualSemi
+kw	79:5:1-85:5:7	KwModule
+id	86:5:8-89:5:11	Sub
+sym	90:5:12-91:5:13	SymOpenParen
+kw	91:5:13-94:5:16	KwLet
+sym	95:5:17-95:5:17	SymOpenVirtualBrace
+kw	95:5:17-99:5:21	KwOpen
+kw	100:5:22-106:5:28	KwImport
+id	107:5:29-111:5:33	oops
+sym	111:5:33-112:5:34	SymCloseParen
+kw	113:5:35-118:5:40	KwWhere
+comment	120:7:1-142:7:23	-- WAS: internal error
+comment	144:9:1-184:9:41	-- EXPECTED: Not a valid let-declaration
+comment	185:10:1-225:10:41	--   when scope checking the declaration
+comment	226:11:1-272:11:47	--     module Sub (let open import oops) where
+sym	273:12:1-273:12:1	SymOpenVirtualBrace
+sym	273:12:1-273:12:1	SymCloseVirtualBrace
+#end	ok	24

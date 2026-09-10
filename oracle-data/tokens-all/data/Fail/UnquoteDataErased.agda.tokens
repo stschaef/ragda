@@ -1,0 +1,120 @@
+#agda-tokens	1
+#file	Fail/UnquoteDataErased.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	27:2:1-27:2:1	SymVirtualSemi
+kw	27:2:1-33:2:7	KwModule
+id	34:2:8-51:2:25	UnquoteDataErased
+kw	52:2:26-57:2:31	KwWhere
+sym	59:4:1-59:4:1	SymOpenVirtualBrace
+sym	59:4:1-59:4:1	SymCloseVirtualBrace
+sym	59:4:1-59:4:1	SymVirtualSemi
+kw	59:4:1-63:4:5	KwOpen
+kw	64:4:6-70:4:12	KwImport
+qid	71:4:13-87:4:29	71:4:13-76:4:18=Agda	76:4:18-84:4:26=Builtin	84:4:26-87:4:29=Nat
+sym	88:5:1-88:5:1	SymVirtualSemi
+kw	88:5:1-92:5:5	KwOpen
+kw	93:5:6-99:5:12	KwImport
+qid	100:5:13-117:5:30	100:5:13-105:5:18=Agda	105:5:18-113:5:26=Builtin	113:5:26-117:5:30=Unit
+sym	118:6:1-118:6:1	SymVirtualSemi
+kw	118:6:1-122:6:5	KwOpen
+kw	123:6:6-129:6:12	KwImport
+qid	130:6:13-148:6:31	130:6:13-135:6:18=Agda	135:6:18-143:6:26=Builtin	143:6:26-148:6:31=Sigma
+sym	149:7:1-149:7:1	SymVirtualSemi
+kw	149:7:1-153:7:5	KwOpen
+kw	154:7:6-160:7:12	KwImport
+qid	161:7:13-184:7:36	161:7:13-166:7:18=Agda	166:7:18-174:7:26=Builtin	174:7:26-184:7:36=Reflection
+sym	185:8:1-185:8:1	SymVirtualSemi
+kw	185:8:1-189:8:5	KwOpen
+kw	190:8:6-196:8:12	KwImport
+qid	197:8:13-214:8:30	197:8:13-204:8:20=Common	204:8:20-214:8:30=Reflection
+sym	215:9:1-215:9:1	SymVirtualSemi
+kw	215:9:1-219:9:5	KwOpen
+kw	220:9:6-226:9:12	KwImport
+qid	227:9:13-238:9:24	227:9:13-234:9:20=Common	234:9:20-238:9:24=List
+sym	241:12:1-241:12:1	SymVirtualSemi
+id	241:12:1-248:12:8	defineD
+sym	249:12:9-250:12:10	SymColon
+id	251:12:11-255:12:15	Name
+sym	256:12:16-257:12:17	SymArrow
+id	258:12:18-262:12:22	Name
+sym	263:12:23-264:12:24	SymArrow
+id	265:12:25-273:12:33	Quantity
+sym	274:12:34-275:12:35	SymArrow
+id	276:12:36-278:12:38	TC
+sym	279:12:39-280:12:40	SymUnderscore
+sym	281:13:1-281:13:1	SymVirtualSemi
+id	281:13:1-288:13:8	defineD
+id	289:13:9-290:13:10	n
+id	291:13:11-292:13:12	c
+id	293:13:13-294:13:14	q
+sym	295:13:15-296:13:16	SymEqual
+id	299:14:3-310:14:14	declareData
+id	311:14:15-312:14:16	n
+lit	313:14:17-314:14:18	LitNat	0
+sym	315:14:19-316:14:20	SymOpenParen
+kw	316:14:20-325:14:29	KwQuoteTerm
+id	326:14:30-329:14:33	Set
+sym	329:14:33-330:14:34	SymCloseParen
+id	331:14:35-334:14:38	>>=
+sym	335:14:39-336:14:40	SymLambda
+sym	337:14:41-338:14:42	SymUnderscore
+sym	339:14:43-340:14:44	SymArrow
+id	343:15:3-353:15:13	defineData
+id	354:15:14-355:15:15	n
+sym	356:15:16-357:15:17	SymOpenParen
+sym	357:15:17-358:15:18	SymOpenParen
+id	358:15:18-359:15:19	c
+id	360:15:20-361:15:21	,
+id	362:15:22-363:15:23	q
+id	383:16:20-384:16:21	,
+id	385:16:22-387:16:24	pi
+sym	388:16:25-389:16:26	SymOpenParen
+id	389:16:26-393:16:30	vArg
+sym	394:16:31-395:16:32	SymOpenParen
+id	395:16:32-398:16:35	def
+sym	399:16:36-400:16:37	SymOpenParen
+kw	400:16:37-405:16:42	KwQuote
+id	406:16:43-409:16:46	Nat
+sym	409:16:46-410:16:47	SymCloseParen
+id	411:16:48-413:16:50	[]
+sym	413:16:50-414:16:51	SymCloseParen
+sym	414:16:51-415:16:52	SymCloseParen
+sym	439:17:24-440:17:25	SymOpenParen
+id	440:17:25-443:17:28	abs
+lit	444:17:29-446:17:31	LitString	
+sym	447:17:32-448:17:33	SymOpenParen
+id	448:17:33-451:17:36	def
+id	452:17:37-453:17:38	n
+id	454:17:39-456:17:41	[]
+sym	456:17:41-457:17:42	SymCloseParen
+sym	457:17:42-458:17:43	SymCloseParen
+sym	458:17:43-459:17:44	SymCloseParen
+id	460:17:45-461:17:46	∷
+id	462:17:47-464:17:49	[]
+sym	464:17:49-465:17:50	SymCloseParen
+sym	467:19:1-467:19:1	SymVirtualSemi
+kw	467:19:1-478:19:12	KwUnquoteDecl
+kw	479:19:13-483:19:17	KwData
+id	484:19:18-489:19:23	newD0
+kw	490:19:24-501:19:35	KwConstructor
+id	502:19:36-507:19:41	newC0
+sym	508:19:42-509:19:43	SymEqual
+id	510:19:44-517:19:51	defineD
+id	518:19:52-523:19:57	newD0
+id	524:19:58-529:19:63	newC0
+id	530:19:64-540:19:74	quantity-0
+sym	542:21:1-542:21:1	SymVirtualSemi
+id	542:21:1-543:21:2	a
+sym	544:21:3-545:21:4	SymColon
+id	546:21:5-551:21:10	newD0
+sym	552:22:1-552:22:1	SymVirtualSemi
+id	552:22:1-553:22:2	a
+sym	554:22:3-555:22:4	SymEqual
+id	556:22:5-561:22:10	newC0
+lit	562:22:11-563:22:12	LitNat	7
+#end	ok	116

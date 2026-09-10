@@ -1,0 +1,13 @@
+#agda-tokens	1
+#file	BuildSucceed/Infective/WithK.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-21:1:21	--with-K
+sym	22:1:22-25:1:25	SymClosePragma
+sym	27:3:1-27:3:1	SymVirtualSemi
+kw	27:3:1-31:3:5	KwOpen
+kw	32:3:6-38:3:12	KwImport
+qid	39:3:13-66:3:40	39:3:13-44:3:18=Agda	44:3:18-52:3:26=Builtin	52:3:26-61:3:35=Equality	61:3:35-66:3:40=Erase
+#end	ok	9

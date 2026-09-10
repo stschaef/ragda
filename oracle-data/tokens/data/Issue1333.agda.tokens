@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Issue1333.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--exact-split
+sym	27:1:27-30:1:30	SymClosePragma
+comment	31:2:1-74:2:44	-- {-# OPTIONS -v tc.cover.splittree:10 #-}
+sym	76:4:1-76:4:1	SymVirtualSemi
+kw	76:4:1-80:4:5	KwOpen
+kw	81:4:6-87:4:12	KwImport
+qid	88:4:13-102:4:27	88:4:13-95:4:20=Common	95:4:20-102:4:27=Prelude
+sym	103:5:1-103:5:1	SymVirtualSemi
+kw	103:5:1-107:5:5	KwOpen
+kw	108:5:6-114:5:12	KwImport
+qid	115:5:13-130:5:28	115:5:13-122:5:20=Common	122:5:20-130:5:28=Equality
+sym	132:7:1-132:7:1	SymVirtualSemi
+id	132:7:1-136:7:5	test
+sym	137:7:6-138:7:7	SymColon
+sym	139:7:8-140:7:9	SymOpenBrace
+id	140:7:9-141:7:10	m
+id	142:7:11-143:7:12	n
+sym	144:7:13-145:7:14	SymColon
+id	146:7:15-149:7:18	Nat
+sym	149:7:18-150:7:19	SymCloseBrace
+sym	151:7:20-152:7:21	SymArrow
+id	153:7:22-154:7:23	m
+id	155:7:24-156:7:25	≡
+id	157:7:26-158:7:27	n
+sym	159:7:28-160:7:29	SymArrow
+id	161:7:30-164:7:33	Nat
+sym	165:8:1-165:8:1	SymVirtualSemi
+id	165:8:1-169:8:5	test
+sym	170:8:6-171:8:7	SymOpenBrace
+id	171:8:7-175:8:11	zero
+sym	175:8:11-176:8:12	SymCloseBrace
+id	178:8:14-182:8:18	refl
+sym	183:8:19-184:8:20	SymEqual
+id	185:8:21-189:8:25	zero
+sym	190:9:1-190:9:1	SymVirtualSemi
+id	190:9:1-194:9:5	test
+sym	195:9:6-196:9:7	SymOpenBrace
+id	196:9:7-199:9:10	suc
+id	200:9:11-201:9:12	m
+sym	201:9:12-202:9:13	SymCloseBrace
+id	203:9:14-207:9:18	refl
+sym	208:9:19-209:9:20	SymEqual
+id	210:9:21-213:9:24	suc
+id	214:9:25-215:9:26	m
+#end	ok	47

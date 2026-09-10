@@ -1,0 +1,81 @@
+#agda-tokens	1
+#file	Fail/UsingEq.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-29:1:29	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-29:1:29=Nat
+sym	30:2:1-30:2:1	SymVirtualSemi
+kw	30:2:1-34:2:5	KwOpen
+kw	35:2:6-41:2:12	KwImport
+qid	42:2:13-63:2:34	42:2:13-47:2:18=Agda	47:2:18-55:2:26=Builtin	55:2:26-63:2:34=Equality
+sym	65:4:1-65:4:1	SymVirtualSemi
+kw	65:4:1-74:4:10	KwPostulate
+sym	75:4:11-75:4:11	SymOpenVirtualBrace
+id	75:4:11-81:4:17	+-comm
+sym	82:4:18-83:4:19	SymColon
+kw	84:4:20-85:4:21	KwForall
+id	86:4:22-87:4:23	m
+id	88:4:24-89:4:25	n
+sym	90:4:26-91:4:27	SymArrow
+id	92:4:28-93:4:29	m
+id	94:4:30-95:4:31	+
+id	96:4:32-97:4:33	n
+id	98:4:34-99:4:35	≡
+id	100:4:36-101:4:37	n
+id	102:4:38-103:4:39	+
+id	104:4:40-105:4:41	m
+comment	107:6:1-155:6:49	-- Note that the following does not work because
+comment	156:7:1-213:7:58	-- p+q is not abstracted over in `+-comm p q` which means
+comment	214:8:1-268:8:55	-- Agda gets stuck trying to unify `p + q` and `q + p`
+comment	270:10:1-302:10:33	-- Cf. test/Succeed/UsingEq.agda
+sym	304:12:1-304:12:1	SymCloseVirtualBrace
+sym	304:12:1-304:12:1	SymVirtualSemi
+id	304:12:1-307:12:4	rew
+sym	308:12:5-309:12:6	SymColon
+kw	310:12:7-311:12:8	KwForall
+id	312:12:9-313:12:10	m
+id	314:12:11-315:12:12	n
+id	316:12:13-317:12:14	p
+id	318:12:15-319:12:16	q
+sym	320:12:17-321:12:18	SymArrow
+id	322:12:19-323:12:20	m
+id	324:12:21-325:12:22	+
+sym	326:12:23-327:12:24	SymOpenParen
+id	327:12:24-328:12:25	p
+id	329:12:26-330:12:27	+
+id	331:12:28-332:12:29	q
+sym	332:12:29-333:12:30	SymCloseParen
+id	334:12:31-335:12:32	+
+id	336:12:33-337:12:34	n
+id	338:12:35-339:12:36	≡
+id	340:12:37-341:12:38	m
+id	342:12:39-343:12:40	+
+sym	344:12:41-345:12:42	SymOpenParen
+id	345:12:42-346:12:43	q
+id	347:12:44-348:12:45	+
+id	349:12:46-350:12:47	p
+sym	350:12:47-351:12:48	SymCloseParen
+id	352:12:49-353:12:50	+
+id	354:12:51-355:12:52	n
+sym	356:13:1-356:13:1	SymVirtualSemi
+id	356:13:1-359:13:4	rew
+id	360:13:5-361:13:6	m
+id	362:13:7-363:13:8	n
+id	364:13:9-365:13:10	p
+id	366:13:11-367:13:12	q
+kw	368:13:13-372:13:17	KwWith
+id	373:13:18-376:13:21	p+q
+id	377:13:22-378:13:23	←
+id	379:13:24-380:13:25	p
+id	381:13:26-382:13:27	+
+id	383:13:28-384:13:29	q
+kw	385:13:30-389:13:34	KwWith
+id	390:13:35-394:13:39	refl
+id	395:13:40-396:13:41	←
+id	397:13:42-403:13:48	+-comm
+id	404:13:49-405:13:50	p
+id	406:13:51-407:13:52	q
+sym	408:13:53-409:13:54	SymEqual
+id	410:13:55-414:13:59	refl
+#end	ok	77

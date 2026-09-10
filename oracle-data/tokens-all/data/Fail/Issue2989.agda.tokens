@@ -1,0 +1,126 @@
+#agda-tokens	1
+#file	Fail/Issue2989.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-03-03, issue #2989
+comment	37:2:1-89:2:53	-- Internal error, fixable with additional 'reduce'.
+comment	91:4:1-159:4:69	-- Jesper, 2018-11-23: Test case no longer works after fix of #3056.
+comment	160:5:1-224:5:65	-- I'm leaving the test case in Fail for documentation purposes.
+comment	227:8:1-279:8:53	-- {-# OPTIONS --show-implicit --show-irrelevant #-}
+comment	280:9:1-320:9:41	-- {-# OPTIONS -v tc.rec:70 -v tc:10 #-}
+sym	322:11:1-322:11:1	SymOpenVirtualBrace
+kw	322:11:1-331:11:10	KwPostulate
+sym	334:12:3-334:12:3	SymOpenVirtualBrace
+id	334:12:3-335:12:4	N
+sym	336:12:5-337:12:6	SymColon
+id	338:12:7-341:12:10	Set
+sym	344:13:3-344:13:3	SymVirtualSemi
+id	344:13:3-345:13:4	P
+sym	346:13:5-347:13:6	SymColon
+id	348:13:7-349:13:8	N
+sym	350:13:9-351:13:10	SymArrow
+id	352:13:11-355:13:14	Set
+sym	357:15:1-357:15:1	SymCloseVirtualBrace
+sym	357:15:1-357:15:1	SymVirtualSemi
+kw	357:15:1-363:15:7	KwRecord
+id	364:15:8-365:15:9	Σ
+sym	366:15:10-367:15:11	SymOpenParen
+id	367:15:11-368:15:12	A
+sym	369:15:13-370:15:14	SymColon
+id	371:15:15-374:15:18	Set
+sym	374:15:18-375:15:19	SymCloseParen
+sym	376:15:20-377:15:21	SymOpenParen
+id	377:15:21-378:15:22	B
+sym	379:15:23-380:15:24	SymColon
+id	381:15:25-382:15:26	A
+sym	383:15:27-384:15:28	SymArrow
+id	385:15:29-388:15:32	Set
+sym	388:15:32-389:15:33	SymCloseParen
+sym	390:15:34-391:15:35	SymColon
+id	392:15:36-395:15:39	Set
+kw	396:15:40-401:15:45	KwWhere
+sym	404:16:3-404:16:3	SymOpenVirtualBrace
+kw	404:16:3-415:16:14	KwConstructor
+id	416:16:15-420:16:19	pair
+sym	423:17:3-423:17:3	SymVirtualSemi
+kw	423:17:3-428:17:8	KwField
+sym	433:18:5-433:18:5	SymOpenVirtualBrace
+id	433:18:5-436:18:8	fst
+sym	437:18:9-438:18:10	SymColon
+id	439:18:11-440:18:12	A
+sym	445:19:5-445:19:5	SymVirtualSemi
+id	445:19:5-448:19:8	snd
+sym	449:19:9-450:19:10	SymColon
+id	451:19:11-452:19:12	B
+id	453:19:13-456:19:16	fst
+sym	458:21:1-458:21:1	SymCloseVirtualBrace
+sym	458:21:1-458:21:1	SymCloseVirtualBrace
+sym	458:21:1-458:21:1	SymVirtualSemi
+id	458:21:1-460:21:3	Σ'
+sym	461:21:4-462:21:5	SymColon
+sym	463:21:6-464:21:7	SymOpenParen
+id	464:21:7-465:21:8	A
+sym	466:21:9-467:21:10	SymColon
+id	468:21:11-471:21:14	Set
+sym	471:21:14-472:21:15	SymCloseParen
+sym	473:21:16-474:21:17	SymArrow
+sym	475:21:18-476:21:19	SymOpenParen
+id	476:21:19-477:21:20	A
+sym	478:21:21-479:21:22	SymArrow
+id	480:21:23-483:21:26	Set
+sym	483:21:26-484:21:27	SymCloseParen
+sym	485:21:28-486:21:29	SymArrow
+id	487:21:30-490:21:33	Set
+sym	491:22:1-491:22:1	SymVirtualSemi
+id	491:22:1-493:22:3	Σ'
+sym	494:22:4-495:22:5	SymEqual
+id	496:22:6-497:22:7	Σ
+sym	499:24:1-499:24:1	SymVirtualSemi
+kw	499:24:1-505:24:7	KwRecord
+id	506:24:8-507:24:9	R
+sym	508:24:10-509:24:11	SymColon
+id	510:24:12-513:24:15	Set
+kw	514:24:16-519:24:21	KwWhere
+sym	522:25:3-522:25:3	SymOpenVirtualBrace
+kw	522:25:3-533:25:14	KwConstructor
+id	534:25:15-537:25:18	mkR
+sym	540:26:3-540:26:3	SymVirtualSemi
+kw	540:26:3-545:26:8	KwField
+sym	550:27:5-550:27:5	SymOpenVirtualBrace
+sym	550:27:5-551:27:6	SymDot
+id	551:27:6-552:27:7	p
+sym	553:27:8-554:27:9	SymColon
+id	555:27:10-557:27:12	Σ'
+id	558:27:13-559:27:14	N
+id	560:27:15-561:27:16	P
+sym	563:29:1-563:29:1	SymCloseVirtualBrace
+sym	563:29:1-563:29:1	SymCloseVirtualBrace
+sym	563:29:1-563:29:1	SymVirtualSemi
+id	563:29:1-564:29:2	f
+sym	565:29:3-566:29:4	SymColon
+id	567:29:5-568:29:6	R
+sym	569:29:7-570:29:8	SymArrow
+id	571:29:9-574:29:12	Set
+sym	575:30:1-575:30:1	SymVirtualSemi
+id	575:30:1-576:30:2	f
+id	577:30:3-578:30:4	x
+sym	579:30:5-580:30:6	SymEqual
+kw	581:30:7-584:30:10	KwLet
+sym	585:30:11-585:30:11	SymOpenVirtualBrace
+id	585:30:11-588:30:14	mkR
+sym	589:30:15-590:30:16	SymOpenParen
+id	590:30:16-594:30:20	pair
+id	595:30:21-596:30:22	k
+id	597:30:23-598:30:24	p
+sym	598:30:24-599:30:25	SymCloseParen
+sym	600:30:26-601:30:27	SymEqual
+id	602:30:28-603:30:29	x
+kw	604:30:30-606:30:32	KwIn
+id	607:30:33-608:30:34	N
+comment	610:32:1-617:32:8	-- WAS:
+comment	618:33:1-684:33:67	-- Internal error in Agda.TypeChecking.Records.getRecordTypeFields
+comment	685:34:1-726:34:42	-- Error goes away if Σ' is replaced by Σ
+comment	727:35:1-755:35:29	-- or field is made relevant
+comment	757:37:1-773:37:17	-- SAME Problem:
+comment	774:38:1-819:38:46	-- f x = let record { p = pair k p } = x in N
+comment	820:39:1-884:39:65	-- f x = let record { p = record { fst = k ; snd = p }} = x in N
+#end	ok	122

@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/Issue5283.agda
+#filetype	AgdaFileType
+comment	1:1:1-62:1:62	-- Andreas, 2021-08-19, issue #5283, reported by guilhermehas
+comment	64:3:1-139:3:76	-- 'tactic' should only appear in attributes and 'C.Tactic' is converted to
+comment	140:4:1-167:4:28	-- 'TacticAttribute' there.
+comment	168:5:1-227:5:60	-- Other occurrences of 'C.Tactic' should be a scope error.
+comment	228:6:1-306:6:79	-- At the time of writing, the scope checker passes it as A.Tactic to the type
+comment	307:7:1-340:7:34	-- checker, and that loops on it.
+sym	342:9:1-342:9:1	SymOpenVirtualBrace
+kw	342:9:1-346:9:5	KwOpen
+kw	347:9:6-353:9:12	KwImport
+qid	354:9:13-377:9:36	354:9:13-359:9:18=Agda	359:9:18-367:9:26=Builtin	367:9:26-377:9:36=Reflection
+sym	379:11:1-379:11:1	SymVirtualSemi
+id	379:11:1-380:11:2	A
+sym	381:11:3-382:11:4	SymColon
+id	383:11:5-386:11:8	Set
+sym	387:12:1-387:12:1	SymVirtualSemi
+id	387:12:1-388:12:2	A
+sym	389:12:3-390:12:4	SymEqual
+kw	391:12:5-397:12:11	KwTactic
+sym	398:12:12-399:12:13	SymQuestionMark
+comment	401:14:1-427:14:27	-- Should be syntax error.
+#end	ok	20

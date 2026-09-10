@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	Succeed/RewritingEmptyPragma.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2016-10-10, AIM XXIV
+sym	35:3:1-35:3:1	SymOpenVirtualBrace
+sym	35:3:1-38:3:4	SymOpenPragma
+kw	39:3:5-46:3:12	KwREWRITE
+sym	47:3:13-50:3:16	SymClosePragma
+comment	52:3:18-83:3:49	-- This should yield a warning.
+#end	ok	6

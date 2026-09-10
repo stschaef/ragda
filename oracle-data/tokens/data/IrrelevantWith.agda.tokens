@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	IrrelevantWith.agda
+#filetype	AgdaFileType
+comment	1:1:1-72:1:72	-- Andreas, 2012-04-18 make sure with functions of irrelevant functions
+comment	73:2:1-95:2:23	-- are also irrelevant
+sym	97:4:1-97:4:1	SymOpenVirtualBrace
+sym	97:4:1-100:4:4	SymOpenPragma
+kw	101:4:5-108:4:12	KwOPTIONS
+str	109:4:13-133:4:37	--irrelevant-projections
+sym	134:4:38-137:4:41	SymClosePragma
+sym	139:6:1-139:6:1	SymVirtualSemi
+kw	139:6:1-145:6:7	KwModule
+id	146:6:8-160:6:22	IrrelevantWith
+kw	161:6:23-166:6:28	KwWhere
+sym	168:8:1-168:8:1	SymOpenVirtualBrace
+sym	168:8:1-168:8:1	SymCloseVirtualBrace
+sym	168:8:1-168:8:1	SymVirtualSemi
+kw	168:8:1-174:8:7	KwImport
+qid	175:8:8-187:8:20	175:8:8-182:8:15=Common	182:8:15-187:8:20=Level
+sym	188:9:1-188:9:1	SymVirtualSemi
+kw	188:9:1-192:9:5	KwOpen
+kw	193:9:6-199:9:12	KwImport
+qid	200:9:13-218:9:31	200:9:13-207:9:20=Common	207:9:20-218:9:31=Irrelevance
+sym	220:11:1-220:11:1	SymVirtualSemi
+sym	220:11:1-221:11:2	SymDot
+id	221:11:2-225:11:6	unsq
+sym	226:11:7-227:11:8	SymColon
+kw	228:11:9-229:11:10	KwForall
+sym	230:11:11-231:11:12	SymOpenBrace
+id	231:11:12-232:11:13	a
+sym	232:11:13-233:11:14	SymCloseBrace
+sym	233:11:14-234:11:15	SymOpenBrace
+id	234:11:15-235:11:16	A
+sym	236:11:17-237:11:18	SymColon
+id	238:11:19-241:11:22	Set
+id	242:11:23-243:11:24	a
+sym	243:11:24-244:11:25	SymCloseBrace
+sym	245:11:26-246:11:27	SymArrow
+id	247:11:28-253:11:34	Squash
+id	254:11:35-255:11:36	A
+sym	256:11:37-257:11:38	SymArrow
+id	258:11:39-259:11:40	A
+sym	260:12:1-260:12:1	SymVirtualSemi
+id	260:12:1-264:12:5	unsq
+id	265:12:6-267:12:8	sq
+kw	268:12:9-272:12:13	KwWith
+id	273:12:14-276:12:17	Set
+sym	277:13:1-277:13:1	SymVirtualSemi
+sym	277:13:1-280:13:4	SymEllipsis
+sym	281:13:5-282:13:6	SymBar
+sym	283:13:7-284:13:8	SymUnderscore
+sym	285:13:9-286:13:10	SymEqual
+id	287:13:11-295:13:19	unsquash
+id	296:13:20-298:13:22	sq
+#end	ok	51

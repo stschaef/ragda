@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Succeed/QualifiedPatternInMutualBlock.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-37:1:37	QualifiedPatternInMutualBlock
+kw	38:1:38-43:1:43	KwWhere
+sym	45:3:1-45:3:1	SymOpenVirtualBrace
+sym	45:3:1-45:3:1	SymCloseVirtualBrace
+sym	45:3:1-45:3:1	SymVirtualSemi
+kw	45:3:1-51:3:7	KwModule
+id	52:3:8-53:3:9	M
+kw	54:3:10-59:3:15	KwWhere
+sym	62:4:3-62:4:3	SymOpenVirtualBrace
+kw	62:4:3-66:4:7	KwData
+id	67:4:8-71:4:12	Unit
+sym	72:4:13-73:4:14	SymColon
+id	74:4:15-77:4:18	Set
+kw	78:4:19-83:4:24	KwWhere
+sym	88:5:5-88:5:5	SymOpenVirtualBrace
+id	88:5:5-90:5:7	tt
+sym	91:5:8-92:5:9	SymColon
+id	93:5:10-97:5:14	Unit
+sym	99:7:1-99:7:1	SymCloseVirtualBrace
+sym	99:7:1-99:7:1	SymCloseVirtualBrace
+sym	99:7:1-99:7:1	SymVirtualSemi
+id	99:7:1-101:7:3	tt
+sym	102:7:4-103:7:5	SymColon
+qid	104:7:6-110:7:12	104:7:6-106:7:8=M	106:7:8-110:7:12=Unit
+sym	112:9:1-112:9:1	SymVirtualSemi
+id	112:9:1-113:9:2	f
+sym	114:9:3-115:9:4	SymColon
+qid	116:9:5-122:9:11	116:9:5-118:9:7=M	118:9:7-122:9:11=Unit
+sym	123:9:12-124:9:13	SymArrow
+qid	125:9:14-131:9:20	125:9:14-127:9:16=M	127:9:16-131:9:20=Unit
+sym	132:10:1-132:10:1	SymVirtualSemi
+id	132:10:1-133:10:2	f
+qid	134:10:3-138:10:7	134:10:3-136:10:5=M	136:10:5-138:10:7=tt
+sym	139:10:8-140:10:9	SymEqual
+id	141:10:10-143:10:12	tt
+sym	145:12:1-145:12:1	SymVirtualSemi
+id	145:12:1-148:12:4	_*_
+sym	149:12:5-150:12:6	SymColon
+qid	151:12:7-157:12:13	151:12:7-153:12:9=M	153:12:9-157:12:13=Unit
+sym	158:12:14-159:12:15	SymArrow
+qid	160:12:16-166:12:22	160:12:16-162:12:18=M	162:12:18-166:12:22=Unit
+sym	167:12:23-168:12:24	SymArrow
+qid	169:12:25-175:12:31	169:12:25-171:12:27=M	171:12:27-175:12:31=Unit
+sym	176:13:1-176:13:1	SymVirtualSemi
+qid	176:13:1-180:13:5	176:13:1-178:13:3=M	178:13:3-180:13:5=tt
+id	181:13:6-182:13:7	*
+id	183:13:8-184:13:9	x
+sym	185:13:10-186:13:11	SymEqual
+id	187:13:12-188:13:13	x
+sym	190:15:1-190:15:1	SymVirtualSemi
+id	190:15:1-192:15:3	tt
+sym	193:15:4-194:15:5	SymEqual
+qid	195:15:6-199:15:10	195:15:6-197:15:8=M	197:15:8-199:15:10=tt
+comment	201:17:1-244:17:44	-- WAS: error: [Syntax.AmbiguousFunClauses]
+comment	245:18:1-304:18:60	-- More than one matching type signature for left hand side
+#end	ok	57

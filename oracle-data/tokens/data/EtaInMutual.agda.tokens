@@ -1,0 +1,81 @@
+#agda-tokens	1
+#file	EtaInMutual.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-09-20 issue #2197
+comment	36:2:1-102:2:67	-- We are now only turning eta-equality on after positivity check.
+comment	103:3:1-145:3:43	-- This is at the end of the mutual block.
+sym	147:5:1-147:5:1	SymOpenVirtualBrace
+kw	147:5:1-153:5:7	KwModule
+sym	154:5:8-155:5:9	SymUnderscore
+kw	156:5:10-161:5:15	KwWhere
+sym	163:7:1-163:7:1	SymOpenVirtualBrace
+sym	163:7:1-163:7:1	SymCloseVirtualBrace
+sym	163:7:1-163:7:1	SymVirtualSemi
+kw	163:7:1-167:7:5	KwOpen
+kw	168:7:6-174:7:12	KwImport
+qid	175:7:13-190:7:28	175:7:13-182:7:20=Common	182:7:20-190:7:28=Equality
+sym	192:9:1-192:9:1	SymVirtualSemi
+kw	192:9:1-198:9:7	KwModule
+id	199:9:8-204:9:13	Works
+kw	205:9:14-210:9:19	KwWhere
+sym	214:11:3-214:11:3	SymOpenVirtualBrace
+kw	214:11:3-220:11:9	KwMutual
+sym	226:13:5-226:13:5	SymOpenVirtualBrace
+kw	226:13:5-232:13:11	KwRecord
+id	233:13:12-234:13:13	⊤
+sym	235:13:14-236:13:15	SymColon
+id	237:13:16-240:13:19	Set
+kw	241:13:20-246:13:25	KwWhere
+sym	253:14:7-253:14:7	SymOpenVirtualBrace
+kw	253:14:7-265:14:19	KwEta
+sym	271:16:5-271:16:5	SymCloseVirtualBrace
+sym	271:16:5-271:16:5	SymVirtualSemi
+id	271:16:5-275:16:9	test
+sym	276:16:10-277:16:11	SymColon
+kw	278:16:12-279:16:13	KwForall
+sym	280:16:14-281:16:15	SymOpenBrace
+id	281:16:15-282:16:16	x
+id	283:16:17-284:16:18	y
+sym	285:16:19-286:16:20	SymColon
+id	287:16:21-288:16:22	⊤
+sym	288:16:22-289:16:23	SymCloseBrace
+sym	290:16:24-291:16:25	SymArrow
+id	292:16:26-293:16:27	x
+id	294:16:28-295:16:29	≡
+id	296:16:30-297:16:31	y
+sym	302:17:5-302:17:5	SymVirtualSemi
+id	302:17:5-306:17:9	test
+sym	307:17:10-308:17:11	SymEqual
+id	309:17:12-313:17:16	refl
+sym	315:19:1-315:19:1	SymCloseVirtualBrace
+sym	315:19:1-315:19:1	SymCloseVirtualBrace
+sym	315:19:1-315:19:1	SymVirtualSemi
+kw	315:19:1-321:19:7	KwMutual
+sym	325:21:3-325:21:3	SymOpenVirtualBrace
+kw	325:21:3-331:21:9	KwRecord
+id	332:21:10-333:21:11	⊤
+sym	334:21:12-335:21:13	SymColon
+id	336:21:14-339:21:17	Set
+kw	340:21:18-345:21:23	KwWhere
+sym	349:23:3-349:23:3	SymOpenVirtualBrace
+sym	349:23:3-349:23:3	SymCloseVirtualBrace
+sym	349:23:3-349:23:3	SymVirtualSemi
+id	349:23:3-353:23:7	test
+sym	354:23:8-355:23:9	SymColon
+kw	356:23:10-357:23:11	KwForall
+sym	358:23:12-359:23:13	SymOpenBrace
+id	359:23:13-360:23:14	x
+id	361:23:15-362:23:16	y
+sym	363:23:17-364:23:18	SymColon
+id	365:23:19-366:23:20	⊤
+sym	366:23:20-367:23:21	SymCloseBrace
+sym	368:23:22-369:23:23	SymArrow
+id	370:23:24-371:23:25	x
+id	372:23:26-373:23:27	≡
+id	374:23:28-375:23:29	y
+sym	378:24:3-378:24:3	SymVirtualSemi
+id	378:24:3-382:24:7	test
+sym	383:24:8-384:24:9	SymEqual
+id	385:24:10-389:24:14	refl
+comment	394:25:5-457:25:68	-- Fails, as eta-equality is only turned on after mutual block.
+#end	ok	77

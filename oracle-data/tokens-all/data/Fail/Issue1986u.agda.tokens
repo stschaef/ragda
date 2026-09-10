@@ -1,0 +1,122 @@
+#agda-tokens	1
+#file	Fail/Issue1986u.agda
+#filetype	AgdaFileType
+comment	1:1:1-41:1:41	-- Andreas, 2016-06-03, bug found by Ulf
+comment	42:2:1-75:2:34	-- {-# OPTIONS -v tc.cover:20 #-}
+sym	77:4:1-77:4:1	SymOpenVirtualBrace
+kw	77:4:1-81:4:5	KwOpen
+kw	82:4:6-88:4:12	KwImport
+qid	89:4:13-106:4:30	89:4:13-94:4:18=Agda	94:4:18-102:4:26=Builtin	102:4:26-106:4:30=Bool
+sym	107:5:1-107:5:1	SymVirtualSemi
+kw	107:5:1-111:5:5	KwOpen
+kw	112:5:6-118:5:12	KwImport
+qid	119:5:13-140:5:34	119:5:13-124:5:18=Agda	124:5:18-132:5:26=Builtin	132:5:26-140:5:34=Equality
+sym	142:7:1-142:7:1	SymVirtualSemi
+kw	142:7:1-148:7:7	KwRecord
+id	149:7:8-150:7:9	Σ
+sym	151:7:10-152:7:11	SymOpenParen
+id	152:7:11-153:7:12	A
+sym	154:7:13-155:7:14	SymColon
+id	156:7:15-159:7:18	Set
+sym	159:7:18-160:7:19	SymCloseParen
+sym	161:7:20-162:7:21	SymOpenParen
+id	162:7:21-163:7:22	B
+sym	164:7:23-165:7:24	SymColon
+id	166:7:25-167:7:26	A
+sym	168:7:27-169:7:28	SymArrow
+id	170:7:29-173:7:32	Set
+sym	173:7:32-174:7:33	SymCloseParen
+sym	175:7:34-176:7:35	SymColon
+id	177:7:36-180:7:39	Set
+kw	181:7:40-186:7:45	KwWhere
+sym	189:8:3-189:8:3	SymOpenVirtualBrace
+kw	189:8:3-200:8:14	KwConstructor
+id	201:8:15-204:8:18	_,_
+sym	207:9:3-207:9:3	SymVirtualSemi
+kw	207:9:3-212:9:8	KwField
+sym	213:9:9-213:9:9	SymOpenVirtualBrace
+id	213:9:9-216:9:12	fst
+sym	217:9:13-218:9:14	SymColon
+id	219:9:15-220:9:16	A
+sym	229:10:9-229:10:9	SymVirtualSemi
+id	229:10:9-232:10:12	snd
+sym	233:10:13-234:10:14	SymColon
+id	235:10:15-236:10:16	B
+id	237:10:17-240:10:20	fst
+sym	241:11:1-241:11:1	SymCloseVirtualBrace
+sym	241:11:1-241:11:1	SymCloseVirtualBrace
+sym	241:11:1-241:11:1	SymVirtualSemi
+kw	241:11:1-245:11:5	KwOpen
+id	246:11:6-247:11:7	Σ
+sym	249:13:1-249:13:1	SymVirtualSemi
+kw	249:13:1-255:13:7	KwRecord
+id	256:13:8-257:13:9	⊤
+sym	258:13:10-259:13:11	SymColon
+id	260:13:12-263:13:15	Set
+kw	264:13:16-269:13:21	KwWhere
+sym	270:14:1-270:14:1	SymOpenVirtualBrace
+sym	270:14:1-270:14:1	SymCloseVirtualBrace
+sym	270:14:1-270:14:1	SymVirtualSemi
+kw	270:14:1-274:14:5	KwData
+id	275:14:6-276:14:7	⊥
+sym	277:14:8-278:14:9	SymColon
+id	279:14:10-282:14:13	Set
+kw	283:14:14-288:14:19	KwWhere
+sym	290:16:1-290:16:1	SymOpenVirtualBrace
+sym	290:16:1-290:16:1	SymCloseVirtualBrace
+sym	290:16:1-290:16:1	SymVirtualSemi
+id	290:16:1-291:16:2	T
+sym	292:16:3-293:16:4	SymColon
+id	294:16:5-298:16:9	Bool
+sym	299:16:10-300:16:11	SymArrow
+id	301:16:12-304:16:15	Set
+sym	305:17:1-305:17:1	SymVirtualSemi
+id	305:17:1-306:17:2	T
+id	307:17:3-311:17:7	true
+sym	312:17:8-313:17:9	SymEqual
+id	314:17:10-315:17:11	⊤
+sym	316:18:1-316:18:1	SymVirtualSemi
+id	316:18:1-317:18:2	T
+id	318:18:3-323:18:8	false
+sym	324:18:9-325:18:10	SymEqual
+id	326:18:11-327:18:12	⊥
+sym	329:20:1-329:20:1	SymVirtualSemi
+id	329:20:1-330:20:2	p
+sym	331:20:3-332:20:4	SymColon
+id	333:20:5-334:20:6	Σ
+id	335:20:7-339:20:11	Bool
+id	340:20:12-341:20:13	T
+sym	342:21:1-342:21:1	SymVirtualSemi
+id	342:21:1-345:21:4	fst
+id	346:21:5-347:21:6	p
+sym	348:21:7-349:21:8	SymEqual
+id	350:21:9-355:21:14	false
+sym	356:22:1-356:22:1	SymVirtualSemi
+id	356:22:1-357:22:2	p
+sym	358:22:3-359:22:4	SymEqual
+id	360:22:5-364:22:9	true
+id	365:22:10-366:22:11	,
+sym	367:22:12-368:22:13	SymUnderscore
+sym	370:24:1-370:24:1	SymVirtualSemi
+id	370:24:1-374:24:5	loop
+sym	375:24:6-376:24:7	SymColon
+id	377:24:8-378:24:9	⊥
+sym	379:25:1-379:25:1	SymVirtualSemi
+id	379:25:1-383:25:5	loop
+sym	384:25:6-385:25:7	SymEqual
+id	386:25:8-389:25:11	snd
+id	390:25:12-391:25:13	p
+comment	393:27:1-428:27:36	-- Andreas, 2025-10-25, issue #8139
+comment	429:28:1-473:28:45	-- WAS:  error: [SplitError.CosplitCatchall]
+comment	474:29:1-537:29:64	-- Cannot split into projections because not all clauses have a
+comment	538:30:1-561:30:24	-- projection copattern
+comment	562:31:1-564:31:3	--
+comment	565:32:1-596:32:32	-- NOW:  error: [CoverageIssue]
+comment	597:33:1-649:33:53	-- Incomplete pattern matching for p. Missing cases:
+comment	650:34:1-661:34:12	--   p .snd
+comment	662:35:1-698:35:37	-- when checking the definition of p
+comment	699:36:1-762:36:64	-- ———— Warnings ——————————————————————————————————————————————
+comment	763:37:1-799:37:37	-- warning: -W[no]UnreachableClauses
+comment	800:38:1-821:38:22	-- Unreachable clause
+comment	822:39:1-858:39:37	-- when checking the definition of p
+#end	ok	118

@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Fail/NoPatternMatching.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-34:1:34	--no-pattern-matching
+sym	35:1:35-38:1:38	SymClosePragma
+sym	40:3:1-40:3:1	SymVirtualSemi
+id	40:3:1-42:3:3	id
+sym	43:3:4-44:3:5	SymColon
+sym	45:3:6-46:3:7	SymOpenBrace
+id	46:3:7-47:3:8	A
+sym	48:3:9-49:3:10	SymColon
+id	50:3:11-53:3:14	Set
+sym	53:3:14-54:3:15	SymCloseBrace
+sym	55:3:16-56:3:17	SymOpenParen
+id	56:3:17-57:3:18	x
+sym	58:3:19-59:3:20	SymColon
+id	60:3:21-61:3:22	A
+sym	61:3:22-62:3:23	SymCloseParen
+sym	63:3:24-64:3:25	SymArrow
+id	65:3:26-66:3:27	A
+sym	67:4:1-67:4:1	SymVirtualSemi
+id	67:4:1-69:4:3	id
+id	70:4:4-71:4:5	x
+sym	72:4:6-73:4:7	SymEqual
+id	74:4:8-75:4:9	x
+sym	77:6:1-77:6:1	SymVirtualSemi
+kw	77:6:1-81:6:5	KwData
+id	82:6:6-86:6:10	Unit
+sym	87:6:11-88:6:12	SymColon
+id	89:6:13-92:6:16	Set
+kw	93:6:17-98:6:22	KwWhere
+sym	101:7:3-101:7:3	SymOpenVirtualBrace
+id	101:7:3-105:7:7	unit
+sym	106:7:8-107:7:9	SymColon
+id	108:7:10-112:7:14	Unit
+sym	114:9:1-114:9:1	SymCloseVirtualBrace
+sym	114:9:1-114:9:1	SymVirtualSemi
+id	114:9:1-118:9:5	fail
+sym	119:9:6-120:9:7	SymColon
+id	121:9:8-125:9:12	Unit
+sym	126:9:13-127:9:14	SymArrow
+id	128:9:15-131:9:18	Set
+sym	132:10:1-132:10:1	SymVirtualSemi
+id	132:10:1-136:10:5	fail
+id	137:10:6-141:10:10	unit
+sym	142:10:11-143:10:12	SymEqual
+id	144:10:13-148:10:17	Unit
+comment	150:12:1-242:12:93	-- Expected error: Pattern matching is disabled (use option --pattern-matching to enable it)
+#end	ok	48

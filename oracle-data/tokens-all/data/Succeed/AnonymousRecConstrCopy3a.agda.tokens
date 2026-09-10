@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Succeed/AnonymousRecConstrCopy3a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	AnonymousRecConstrCopy3a
+sym	33:1:33-34:1:34	SymOpenParen
+id	34:1:34-35:1:35	A
+sym	36:1:36-37:1:37	SymColon
+id	38:1:38-42:1:42	Set₁
+sym	42:1:42-43:1:43	SymCloseParen
+kw	44:1:44-49:1:49	KwWhere
+sym	51:3:1-51:3:1	SymOpenVirtualBrace
+sym	51:3:1-51:3:1	SymCloseVirtualBrace
+sym	51:3:1-51:3:1	SymVirtualSemi
+kw	51:3:1-57:3:7	KwRecord
+id	58:3:8-61:3:11	Bar
+sym	62:3:12-63:3:13	SymColon
+id	64:3:14-67:3:17	Set
+kw	68:3:18-73:3:23	KwWhere
+sym	75:5:1-75:5:1	SymOpenVirtualBrace
+sym	75:5:1-75:5:1	SymCloseVirtualBrace
+sym	75:5:1-75:5:1	SymVirtualSemi
+sym	75:5:1-76:5:2	SymUnderscore
+sym	77:5:3-78:5:4	SymColon
+id	79:5:5-82:5:8	Bar
+sym	83:6:1-83:6:1	SymVirtualSemi
+sym	83:6:1-84:6:2	SymUnderscore
+sym	85:6:3-86:6:4	SymEqual
+qid	87:6:5-102:6:20	87:6:5-91:6:9=Bar	91:6:9-102:6:20=constructor
+#end	ok	27

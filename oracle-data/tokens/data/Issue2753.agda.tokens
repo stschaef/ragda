@@ -1,0 +1,190 @@
+#agda-tokens	1
+#file	Issue2753.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2017-10-04, issue #2753, reported by nad
+comment	55:3:1-118:3:64	-- Here, late solving of size constraints, prevented assignment
+comment	119:4:1-180:4:62	-- of instance metas to their solutions, since the metaOccurs
+comment	181:5:1-242:5:62	-- check then had more information through meta instantiation
+comment	243:6:1-263:6:21	-- and saw the loop.
+comment	265:8:1-324:8:60	-- To solve this issue, we switch off the meta-occurs check
+comment	325:9:1-390:9:66	-- for instance metas.  Instance search termination responsiblity
+comment	391:10:1-432:10:42	-- rests already in the hand of the user.
+comment	434:12:1-470:12:37	-- {-# OPTIONS -v tc.instance:30 #-}
+comment	471:13:1-511:13:41	-- {-# OPTIONS -v tc.constr.solve:30 #-}
+comment	512:14:1-550:14:39	-- {-# OPTIONS -v tc.size.solve:30 #-}
+comment	551:15:1-590:15:40	-- {-# OPTIONS -v tc.meta.assign:10 #-}
+sym	592:17:1-592:17:1	SymOpenVirtualBrace
+sym	592:17:1-595:17:4	SymOpenPragma
+kw	596:17:5-603:17:12	KwOPTIONS
+str	604:17:13-617:17:26	--sized-types
+sym	618:17:27-621:17:30	SymClosePragma
+sym	623:19:1-623:19:1	SymVirtualSemi
+kw	623:19:1-627:19:5	KwOpen
+kw	628:19:6-634:19:12	KwImport
+qid	635:19:13-652:19:30	635:19:13-640:19:18=Agda	640:19:18-648:19:26=Builtin	648:19:26-652:19:30=Size
+comment	654:21:1-714:21:61	-- Worked without sized types since instance search succeeds
+comment	715:22:1-782:22:68	-- then quicker (not having to wait on the size constraint solver).
+comment	784:24:1-796:24:13	-- postulate
+comment	797:25:1-812:25:16	--   Size : Set
+comment	814:27:1-836:27:23	-- Size<_ : Size → Set
+comment	837:28:1-854:28:18	-- Size< i = Size
+sym	856:30:1-856:30:1	SymVirtualSemi
+kw	856:30:1-862:30:7	KwMutual
+sym	866:32:3-866:32:3	SymOpenVirtualBrace
+kw	866:32:3-870:32:7	KwData
+id	871:32:8-872:32:9	D
+sym	873:32:10-874:32:11	SymOpenParen
+id	874:32:11-875:32:12	i
+sym	876:32:13-877:32:14	SymColon
+id	878:32:15-882:32:19	Size
+sym	882:32:19-883:32:20	SymCloseParen
+sym	884:32:21-885:32:22	SymColon
+id	886:32:23-889:32:26	Set
+kw	890:32:27-895:32:32	KwWhere
+sym	900:33:5-900:33:5	SymOpenVirtualBrace
+id	900:33:5-901:33:6	c
+sym	902:33:7-903:33:8	SymColon
+id	904:33:9-906:33:11	D′
+id	907:33:12-908:33:13	i
+sym	909:33:14-910:33:15	SymArrow
+id	911:33:16-912:33:17	D
+id	913:33:18-914:33:19	i
+sym	918:35:3-918:35:3	SymCloseVirtualBrace
+sym	918:35:3-918:35:3	SymVirtualSemi
+kw	918:35:3-922:35:7	KwData
+id	923:35:8-925:35:10	D′
+sym	926:35:11-927:35:12	SymOpenParen
+id	927:35:12-928:35:13	i
+sym	929:35:14-930:35:15	SymColon
+id	931:35:16-935:35:20	Size
+sym	935:35:20-936:35:21	SymCloseParen
+sym	937:35:22-938:35:23	SymColon
+id	939:35:24-942:35:27	Set
+kw	943:35:28-948:35:33	KwWhere
+sym	953:36:5-953:36:5	SymOpenVirtualBrace
+id	953:36:5-956:36:8	box
+sym	957:36:9-958:36:10	SymColon
+sym	959:36:11-960:36:12	SymOpenParen
+id	960:36:12-961:36:13	j
+sym	962:36:14-963:36:15	SymColon
+id	964:36:16-969:36:21	Size<
+id	970:36:22-971:36:23	i
+sym	971:36:23-972:36:24	SymCloseParen
+sym	973:36:25-974:36:26	SymArrow
+id	975:36:27-976:36:28	D
+id	977:36:29-978:36:30	j
+sym	979:36:31-980:36:32	SymArrow
+id	981:36:33-983:36:35	D′
+id	984:36:36-985:36:37	i
+sym	987:38:1-987:38:1	SymCloseVirtualBrace
+sym	987:38:1-987:38:1	SymCloseVirtualBrace
+sym	987:38:1-987:38:1	SymVirtualSemi
+kw	987:38:1-993:38:7	KwRecord
+id	994:38:8-997:38:11	Fun
+sym	998:38:12-999:38:13	SymOpenParen
+id	999:38:13-1000:38:14	A
+id	1001:38:15-1002:38:16	B
+sym	1003:38:17-1004:38:18	SymColon
+id	1005:38:19-1008:38:22	Set
+sym	1008:38:22-1009:38:23	SymCloseParen
+sym	1010:38:24-1011:38:25	SymColon
+id	1012:38:26-1015:38:29	Set
+kw	1016:38:30-1021:38:35	KwWhere
+sym	1024:39:3-1024:39:3	SymOpenVirtualBrace
+kw	1024:39:3-1029:39:8	KwField
+sym	1034:40:5-1034:40:5	SymOpenVirtualBrace
+id	1034:40:5-1041:40:12	applyTo
+sym	1042:40:13-1043:40:14	SymColon
+id	1044:40:15-1045:40:16	A
+sym	1046:40:17-1047:40:18	SymArrow
+id	1048:40:19-1049:40:20	B
+sym	1051:42:1-1051:42:1	SymCloseVirtualBrace
+sym	1051:42:1-1051:42:1	SymCloseVirtualBrace
+sym	1051:42:1-1051:42:1	SymVirtualSemi
+kw	1051:42:1-1055:42:5	KwOpen
+id	1056:42:6-1059:42:9	Fun
+sym	1060:42:10-1061:42:11	SymDoubleOpenBrace True
+sym	1062:42:12-1063:42:13	SymEllipsis
+sym	1064:42:14-1065:42:15	SymDoubleCloseBrace True
+kw	1066:42:16-1072:42:22	KwPublic
+sym	1074:44:1-1074:44:1	SymVirtualSemi
+kw	1074:44:1-1080:44:7	KwMutual
+sym	1084:46:3-1084:46:3	SymOpenVirtualBrace
+kw	1084:46:3-1092:46:11	KwInstance
+sym	1098:48:5-1098:48:5	SymOpenVirtualBrace
+id	1098:48:5-1099:48:6	r
+sym	1100:48:7-1101:48:8	SymColon
+kw	1102:48:9-1103:48:10	KwForall
+sym	1104:48:11-1105:48:12	SymOpenBrace
+id	1105:48:12-1106:48:13	i
+sym	1106:48:13-1107:48:14	SymCloseBrace
+sym	1108:48:15-1109:48:16	SymArrow
+id	1110:48:17-1113:48:20	Fun
+sym	1114:48:21-1115:48:22	SymOpenParen
+id	1115:48:22-1116:48:23	D
+id	1117:48:24-1118:48:25	i
+sym	1118:48:25-1119:48:26	SymCloseParen
+sym	1120:48:27-1121:48:28	SymOpenParen
+id	1121:48:28-1122:48:29	D
+id	1123:48:30-1124:48:31	i
+sym	1124:48:31-1125:48:32	SymCloseParen
+sym	1130:49:5-1130:49:5	SymVirtualSemi
+qid	1130:49:5-1141:49:16	1130:49:5-1134:49:9=Fun	1134:49:9-1141:49:16=applyTo
+id	1142:49:17-1143:49:18	r
+sym	1144:49:19-1145:49:20	SymOpenParen
+id	1145:49:20-1146:49:21	c
+id	1147:49:22-1148:49:23	y
+sym	1148:49:23-1149:49:24	SymCloseParen
+sym	1150:49:25-1151:49:26	SymEqual
+id	1152:49:27-1153:49:28	c
+sym	1154:49:29-1155:49:30	SymOpenParen
+id	1155:49:30-1162:49:37	applyTo
+id	1163:49:38-1164:49:39	y
+sym	1164:49:39-1165:49:40	SymCloseParen
+sym	1171:51:5-1171:51:5	SymVirtualSemi
+id	1171:51:5-1173:51:7	r′
+sym	1174:51:8-1175:51:9	SymColon
+kw	1176:51:10-1177:51:11	KwForall
+sym	1178:51:12-1179:51:13	SymOpenBrace
+id	1179:51:13-1180:51:14	i
+sym	1180:51:14-1181:51:15	SymCloseBrace
+sym	1182:51:16-1183:51:17	SymArrow
+id	1184:51:18-1187:51:21	Fun
+sym	1188:51:22-1189:51:23	SymOpenParen
+id	1189:51:23-1191:51:25	D′
+id	1192:51:26-1193:51:27	i
+sym	1193:51:27-1194:51:28	SymCloseParen
+sym	1195:51:29-1196:51:30	SymOpenParen
+id	1196:51:30-1198:51:32	D′
+id	1199:51:33-1200:51:34	i
+sym	1200:51:34-1201:51:35	SymCloseParen
+sym	1206:52:5-1206:52:5	SymVirtualSemi
+qid	1206:52:5-1217:52:16	1206:52:5-1210:52:9=Fun	1210:52:9-1217:52:16=applyTo
+id	1218:52:17-1220:52:19	r′
+sym	1221:52:20-1222:52:21	SymOpenParen
+id	1222:52:21-1225:52:24	box
+id	1226:52:25-1227:52:26	j
+id	1228:52:27-1229:52:28	e
+sym	1229:52:28-1230:52:29	SymCloseParen
+sym	1231:52:30-1232:52:31	SymEqual
+id	1233:52:32-1236:52:35	box
+id	1237:52:36-1238:52:37	j
+sym	1239:52:38-1240:52:39	SymOpenParen
+id	1240:52:39-1247:52:46	applyTo
+id	1248:52:47-1249:52:48	e
+sym	1249:52:48-1250:52:49	SymCloseParen
+comment	1252:54:1-1299:54:48	-- Andreas' analysis as put on the bug tracker:
+comment	1300:55:1-1302:55:3	--
+comment	1303:56:1-1362:56:60	-- @UlfNorell is correct: the metaOccurs check prevents the
+comment	1363:57:1-1435:57:73	-- solution. However, why does it work without the sized types then? The
+comment	1436:58:1-1506:58:71	-- meta-occurs check does not go into solutions of metas. Thus, in the
+comment	1507:59:1-1578:59:72	-- case without sized types, where instance search succeeds immediately
+comment	1579:60:1-1651:60:73	-- (solving the hidden argument i by the conversion check), we are lucky
+comment	1652:61:1-1721:61:70	-- enough to slip through the meta-occurs check. However, in the case
+comment	1722:62:1-1795:62:74	-- with sized types, instance search does not succeed immediately because
+comment	1796:63:1-1854:63:59	-- the constraint on size i does not give a solution for i
+comment	1855:64:1-1924:64:70	-- directly. After size solving, instance search is retried, but then
+comment	1925:65:1-1997:65:73	-- (when we solve the second instance variable), instantiateFull already
+comment	1998:66:1-2067:66:70	-- has put in the solution for the first instance variable. Thus, the
+comment	2068:67:1-2118:67:51	-- loop becomes apparent, and metaOccurs protests.
+#end	ok	186

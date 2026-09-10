@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	interaction/Issue2174.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	F
+sym	15:2:5-16:2:6	SymColon
+id	17:2:7-20:2:10	Set
+sym	21:2:11-22:2:12	SymArrow
+id	23:2:13-26:2:16	Set
+sym	28:4:1-28:4:1	SymCloseVirtualBrace
+sym	28:4:1-28:4:1	SymVirtualSemi
+id	28:4:1-29:4:2	G
+sym	30:4:3-31:4:4	SymColon
+id	32:4:5-35:4:8	Set
+sym	36:5:1-36:5:1	SymVirtualSemi
+id	36:5:1-37:5:2	G
+sym	38:5:3-39:5:4	SymEqual
+sym	40:5:5-47:5:12	SymQuestionMark
+comment	49:7:1-120:7:72	-- KEEP COMMENTS AT THE END to not mess with the ranges in Issue2174.sh
+comment	122:9:1-175:9:54	-- Andreas, 2016-09-10, issue #2174 reported by Nisse
+comment	177:11:1-234:11:58	-- First infer, then give should goalify the questionmark
+#end	ok	20

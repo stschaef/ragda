@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	BuildSucceed/Issue4343/Main.agda
+#filetype	AgdaFileType
+comment	1:1:1-80:1:80	-- If this is the Main file and no interfaces  A2 and B2 exist yet, Agda fails.
+comment	81:2:1-148:2:68	-- If A2 is processed first, this will load A1 which makes B2 fail.
+comment	149:3:1-216:3:68	-- If B2 is processed first, this will load B1 which makes A2 fail.
+comment	217:4:1-278:4:62	-- Only if A2 and B2 are checked independently, both succeed.
+sym	280:6:1-280:6:1	SymOpenVirtualBrace
+kw	280:6:1-286:6:7	KwModule
+id	287:6:8-291:6:12	Main
+kw	292:6:13-297:6:18	KwWhere
+sym	299:8:1-299:8:1	SymOpenVirtualBrace
+sym	299:8:1-299:8:1	SymCloseVirtualBrace
+sym	299:8:1-299:8:1	SymVirtualSemi
+kw	299:8:1-303:8:5	KwOpen
+kw	304:8:6-310:8:12	KwImport
+id	311:8:13-315:8:17	Base
+sym	316:9:1-316:9:1	SymVirtualSemi
+kw	316:9:1-322:9:7	KwImport
+id	323:9:8-325:9:10	A2
+comment	326:9:11-342:9:27	-- rewrite for c
+sym	343:10:1-343:10:1	SymVirtualSemi
+kw	343:10:1-349:10:7	KwImport
+id	350:10:8-352:10:10	B2
+comment	353:10:11-369:10:27	-- rewrite for d
+sym	371:12:1-371:12:1	SymVirtualSemi
+id	371:12:1-374:12:4	thm
+sym	375:12:5-376:12:6	SymColon
+id	377:12:7-378:12:8	c
+id	379:12:9-380:12:10	≡
+id	381:12:11-382:12:12	d
+sym	383:13:1-383:13:1	SymVirtualSemi
+id	383:13:1-386:13:4	thm
+sym	387:13:5-388:13:6	SymEqual
+id	389:13:7-393:13:11	refl
+#end	ok	32

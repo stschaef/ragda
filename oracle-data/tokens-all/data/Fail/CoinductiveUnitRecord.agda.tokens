@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	Fail/CoinductiveUnitRecord.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	31:2:1-31:2:1	SymVirtualSemi
+kw	31:2:1-37:2:7	KwModule
+id	38:2:8-59:2:29	CoinductiveUnitRecord
+kw	60:2:30-65:2:35	KwWhere
+sym	67:4:1-67:4:1	SymOpenVirtualBrace
+sym	67:4:1-67:4:1	SymCloseVirtualBrace
+sym	67:4:1-67:4:1	SymVirtualSemi
+kw	67:4:1-71:4:5	KwOpen
+kw	72:4:6-78:4:12	KwImport
+qid	79:4:13-100:4:34	79:4:13-84:4:18=Agda	84:4:18-92:4:26=Builtin	92:4:26-100:4:34=Equality
+sym	102:6:1-102:6:1	SymVirtualSemi
+kw	102:6:1-108:6:7	KwRecord
+id	109:6:8-113:6:12	Unit
+sym	114:6:13-115:6:14	SymColon
+id	116:6:15-119:6:18	Set
+kw	120:6:19-125:6:24	KwWhere
+sym	128:7:3-128:7:3	SymOpenVirtualBrace
+kw	128:7:3-139:7:14	KwCoInductive
+sym	142:8:3-142:8:3	SymVirtualSemi
+kw	142:8:3-153:8:14	KwConstructor
+id	154:8:15-159:8:20	delay
+sym	162:9:3-162:9:3	SymVirtualSemi
+kw	162:9:3-167:9:8	KwField
+sym	168:9:9-168:9:9	SymOpenVirtualBrace
+id	168:9:9-173:9:14	force
+sym	174:9:15-175:9:16	SymColon
+id	176:9:17-180:9:21	Unit
+sym	181:10:1-181:10:1	SymCloseVirtualBrace
+sym	181:10:1-181:10:1	SymCloseVirtualBrace
+sym	181:10:1-181:10:1	SymVirtualSemi
+kw	181:10:1-185:10:5	KwOpen
+id	186:10:6-190:10:10	Unit
+sym	192:12:1-192:12:1	SymVirtualSemi
+id	192:12:1-196:12:5	good
+sym	197:12:6-198:12:7	SymColon
+id	199:12:8-203:12:12	Unit
+sym	204:13:1-204:13:1	SymVirtualSemi
+id	204:13:1-209:13:6	force
+id	210:13:7-214:13:11	good
+sym	215:13:12-216:13:13	SymEqual
+id	217:13:14-221:13:18	good
+comment	223:15:1-269:15:47	-- Andreas, Lawrence, 2023-05-26, issue #6660:
+comment	270:16:1-348:16:79	-- Now that coinductive constructor rhss are translated to copattern matching,
+comment	349:17:1-425:17:77	-- the following definitions are terminating, but no longer exact equations.
+sym	427:19:1-427:19:1	SymVirtualSemi
+id	427:19:1-430:19:4	bad
+sym	431:19:5-432:19:6	SymColon
+id	433:19:7-437:19:11	Unit
+sym	438:20:1-438:20:1	SymVirtualSemi
+id	438:20:1-441:20:4	bad
+sym	442:20:5-443:20:6	SymEqual
+id	444:20:7-449:20:12	delay
+id	450:20:13-453:20:16	bad
+comment	454:21:1-494:21:41	-- WAS: should not termination check ...
+sym	496:23:1-496:23:1	SymVirtualSemi
+id	496:23:1-500:23:5	bad'
+sym	501:23:6-502:23:7	SymColon
+id	503:23:8-507:23:12	Unit
+sym	508:24:1-508:24:1	SymVirtualSemi
+id	508:24:1-512:24:5	bad'
+sym	513:24:6-514:24:7	SymEqual
+id	515:24:8-520:24:13	delay
+id	521:24:14-525:24:18	bad'
+comment	527:26:1-558:26:32	-- WAS: ... because this loops:
+sym	559:27:1-559:27:1	SymVirtualSemi
+id	559:27:1-563:27:5	loop
+sym	564:27:6-565:27:7	SymColon
+id	566:27:8-569:27:11	bad
+id	570:27:12-571:27:13	≡
+id	572:27:14-576:27:18	bad'
+sym	577:28:1-577:28:1	SymVirtualSemi
+id	577:28:1-581:28:5	loop
+sym	582:28:6-583:28:7	SymEqual
+id	584:28:8-588:28:12	refl
+comment	590:30:1-597:30:8	-- NOW:
+comment	598:31:1-625:31:28	-- bad != bad' of type Unit
+comment	626:32:1-687:32:62	-- when checking that the expression refl has type bad ≡ bad'
+#end	ok	82

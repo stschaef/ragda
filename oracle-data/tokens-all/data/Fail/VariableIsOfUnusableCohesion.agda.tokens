@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/VariableIsOfUnusableCohesion.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-21, PR #7379
+comment	34:2:1-79:2:46	-- Trigger error VariableIsOfUnusableCohesion
+sym	81:4:1-81:4:1	SymOpenVirtualBrace
+sym	81:4:1-84:4:4	SymOpenPragma
+kw	85:4:5-92:4:12	KwOPTIONS
+str	93:4:13-103:4:23	--cohesion
+sym	104:4:24-107:4:27	SymClosePragma
+sym	109:6:1-109:6:1	SymVirtualSemi
+kw	109:6:1-118:6:10	KwPostulate
+sym	121:7:3-121:7:3	SymOpenVirtualBrace
+id	121:7:3-125:7:7	test
+sym	126:7:8-127:7:9	SymColon
+sym	128:7:10-129:7:11	SymOpenBrace
+id	129:7:11-130:7:12	A
+sym	131:7:13-132:7:14	SymColon
+id	133:7:15-136:7:18	Set
+sym	136:7:18-137:7:19	SymCloseBrace
+sym	138:7:20-139:7:21	SymOpenParen
+sym	139:7:21-140:7:22	SymAs
+id	140:7:22-141:7:23	♭
+id	142:7:24-143:7:25	x
+sym	144:7:26-145:7:27	SymColon
+id	146:7:28-147:7:29	A
+sym	147:7:29-148:7:30	SymCloseParen
+sym	149:7:31-150:7:32	SymArrow
+id	151:7:33-152:7:34	A
+comment	154:9:1-172:9:19	-- Expected error:
+comment	173:10:1-231:10:59	-- Variable A is declared Squash so it cannot be used here
+#end	ok	28

@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/FunSort-X-Set-Prop.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--prop
+sym	20:1:20-23:1:23	SymClosePragma
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+qid	30:3:6-44:3:20	30:3:6-35:3:11=Agda	35:3:11-44:3:20=Primitive
+sym	46:5:1-46:5:1	SymVirtualSemi
+sym	46:5:1-47:5:2	SymUnderscore
+sym	48:5:3-49:5:4	SymColon
+sym	50:5:5-51:5:6	SymUnderscore
+sym	52:5:7-53:5:8	SymArrow
+id	54:5:9-58:5:13	Prop
+sym	59:5:14-60:5:15	SymArrow
+id	61:5:16-64:5:19	Set
+sym	65:6:1-65:6:1	SymVirtualSemi
+sym	65:6:1-66:6:2	SymUnderscore
+sym	67:6:3-68:6:4	SymEqual
+sym	69:6:5-70:6:6	SymLambda
+id	71:6:7-72:6:8	A
+id	73:6:9-74:6:10	B
+sym	75:6:11-76:6:12	SymArrow
+id	77:6:13-78:6:14	A
+sym	79:6:15-80:6:16	SymArrow
+id	81:6:17-82:6:18	B
+comment	84:8:1-102:8:19	-- Expected error:
+comment	103:9:1-128:9:26	-- Setω != funSort _ Prop
+#end	ok	28

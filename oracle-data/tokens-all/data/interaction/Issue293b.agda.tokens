@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	interaction/Issue293b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue293b
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-31:3:7	KwModule
+id	32:3:8-34:3:10	M₁
+sym	35:3:11-36:3:12	SymOpenParen
+sym	36:3:12-37:3:13	SymUnderscore
+sym	38:3:14-39:3:15	SymColon
+id	40:3:16-44:3:20	Set₁
+sym	44:3:20-45:3:21	SymCloseParen
+kw	46:3:22-51:3:27	KwWhere
+sym	55:5:3-55:5:3	SymOpenVirtualBrace
+kw	55:5:3-64:5:12	KwPostulate
+sym	65:5:13-65:5:13	SymOpenVirtualBrace
+id	65:5:13-66:5:14	P
+sym	67:5:15-68:5:16	SymColon
+id	69:5:17-72:5:20	Set
+sym	74:7:1-74:7:1	SymCloseVirtualBrace
+sym	74:7:1-74:7:1	SymCloseVirtualBrace
+sym	74:7:1-74:7:1	SymVirtualSemi
+kw	74:7:1-80:7:7	KwModule
+id	81:7:8-83:7:10	M₂
+sym	84:7:11-85:7:12	SymOpenParen
+sym	85:7:12-86:7:13	SymUnderscore
+sym	87:7:14-88:7:15	SymColon
+id	89:7:16-92:7:19	Set
+sym	92:7:19-93:7:20	SymCloseParen
+kw	94:7:21-99:7:26	KwWhere
+sym	103:9:3-103:9:3	SymOpenVirtualBrace
+kw	103:9:3-107:9:7	KwOpen
+id	108:9:8-110:9:10	M₁
+id	111:9:11-114:9:14	Set
+sym	118:11:3-118:11:3	SymVirtualSemi
+id	118:11:3-119:11:4	p
+sym	120:11:5-121:11:6	SymColon
+id	122:11:7-123:11:8	P
+sym	126:12:3-126:12:3	SymVirtualSemi
+id	126:12:3-127:12:4	p
+sym	128:12:5-129:12:6	SymEqual
+sym	130:12:7-134:12:11	SymQuestionMark
+comment	138:14:3-173:14:38	-- Previous agda2-goal-and-context:
+comment	177:16:3-204:16:30	-- ------------------------
+comment	207:17:3-224:17:20	-- Goal: M₁.P Set
+comment	228:19:3-262:19:37	-- Current agda2-goal-and-context:
+comment	266:21:3-293:21:30	-- ------------------------
+comment	296:22:3-306:22:13	-- Goal: P
+#end	ok	50

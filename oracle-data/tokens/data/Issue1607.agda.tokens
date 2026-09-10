@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	Issue1607.agda
+#filetype	AgdaFileType
+comment	1:1:1-46:1:46	-- Andreas, 2015-07-10, issue reported by asr
+comment	47:2:1-77:2:31	-- {-# OPTIONS -v scope:20 #-}
+comment	78:3:1-121:3:44	-- {-# OPTIONS -v scope.createModule:10 #-}
+sym	122:4:1-122:4:1	SymOpenVirtualBrace
+kw	122:4:1-128:4:7	KwModule
+sym	129:4:8-130:4:9	SymUnderscore
+kw	131:4:10-136:4:15	KwWhere
+sym	138:6:1-138:6:1	SymOpenVirtualBrace
+sym	138:6:1-138:6:1	SymCloseVirtualBrace
+sym	138:6:1-138:6:1	SymVirtualSemi
+kw	138:6:1-144:6:7	KwModule
+id	145:6:8-146:6:9	A
+kw	147:6:10-152:6:15	KwWhere
+sym	155:7:3-155:7:3	SymOpenVirtualBrace
+kw	155:7:3-161:7:9	KwModule
+id	162:7:10-163:7:11	Y
+kw	164:7:12-169:7:17	KwWhere
+sym	171:9:1-171:9:1	SymOpenVirtualBrace
+sym	171:9:1-171:9:1	SymCloseVirtualBrace
+sym	171:9:1-171:9:1	SymCloseVirtualBrace
+sym	171:9:1-171:9:1	SymVirtualSemi
+kw	171:9:1-177:9:7	KwModule
+id	178:9:8-179:9:9	B
+kw	180:9:10-185:9:15	KwWhere
+comment	188:10:3-197:10:12	-- FAILS:
+sym	200:11:3-200:11:3	SymOpenVirtualBrace
+kw	200:11:3-206:11:9	KwModule
+id	207:11:10-208:11:11	X
+sym	209:11:12-210:11:13	SymEqual
+id	211:11:14-212:11:15	A
+sym	215:12:3-215:12:3	SymVirtualSemi
+kw	215:12:3-219:12:7	KwOpen
+id	220:12:8-221:12:9	X
+kw	222:12:10-228:12:16	KwPublic
+comment	231:13:3-256:13:28	-- open A public  --WORKS
+sym	258:15:1-258:15:1	SymCloseVirtualBrace
+sym	258:15:1-258:15:1	SymVirtualSemi
+kw	258:15:1-264:15:7	KwModule
+id	265:15:8-266:15:9	C
+sym	267:15:10-268:15:11	SymEqual
+id	269:15:12-270:15:13	B
+comment	272:17:1-295:17:24	-- On maint and master:
+comment	296:18:1-359:18:64	-- An internal error has occurred. Please report this as a bug.
+comment	360:19:1-425:19:66	-- Location of the error: src/full/Agda/Syntax/Scope/Monad.hs:107
+comment	427:21:1-1279:58:3	{-\ncreateModule Issue1607.C\nmodule macro\nScopeInfo\n  current = Issue1607\n  context = TopCtx\n  modules\n    scope\n    scope Issue1607\n      public\n        modules\n          A --> [Issue1607.A]\n          B --> [Issue1607.B]\n    scope Issue1607.A\n      public\n        modules\n          Y --> [Issue1607.A.Y]\n    scope Issue1607.A.Y\n    scope Issue1607.B\n      public\n        modules\n          X --> [Issue1607.B.X]\n          Y --> [Issue1607.B.X.Y]\n    scope Issue1607.B.X\n      public\n        modules\n          Y --> [Issue1607.B.X.Y]\n    scope Issue1607.B.X.Y\n    scope Issue1607.C\n\nCopying scope Issue1607.B to Issue1607.C\ncreateModule Issue1607.C.X\nCopying scope Issue1607.B.X to Issue1607.C.X\ncreateModule Issue1607.C.X.Y\nCopying scope Issue1607.B.X.Y to Issue1607.C.X.Y\ncreateModule Issue1607.C.X.Y\nCopying scope Issue1607.B.X.Y to Issue1607.C.X.Y\n-}
+#end	ok	45

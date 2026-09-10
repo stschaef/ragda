@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Succeed/Issue804.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue804
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-30:3:7	KwMutual
+sym	34:5:3-34:5:3	SymOpenVirtualBrace
+sym	34:5:3-37:5:6	SymOpenPragma
+kw	38:5:7-53:5:22	KwNON_TERMINATING
+sym	54:5:23-57:5:26	SymClosePragma
+sym	61:7:3-61:7:3	SymVirtualSemi
+id	61:7:3-64:7:6	Foo
+sym	65:7:7-66:7:8	SymColon
+id	67:7:9-70:7:12	Set
+sym	73:8:3-73:8:3	SymVirtualSemi
+id	73:8:3-76:8:6	Foo
+sym	77:8:7-78:8:8	SymEqual
+id	79:8:9-82:8:12	Foo
+comment	84:10:1-159:10:76	-- WAS: The pragma above doesn't apply to Foo. An informative error message
+comment	160:11:1-180:11:21	-- could be helpful.
+comment	182:13:1-219:13:38	-- NOW: The pragma does apply to Foo.
+#end	ok	23

@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	interaction/Issue8134.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	-vtc.decl:5
+sym	25:1:25-28:1:28	SymClosePragma
+sym	29:2:1-29:2:1	SymVirtualSemi
+kw	29:2:1-35:2:7	KwModule
+id	36:2:8-45:2:17	Issue8134
+sym	46:2:18-47:2:19	SymOpenParen
+id	47:2:19-48:2:20	M
+sym	49:2:21-50:2:22	SymColon
+id	51:2:23-54:2:26	Set
+sym	54:2:26-55:2:27	SymCloseParen
+kw	56:2:28-61:2:33	KwWhere
+sym	62:3:1-62:3:1	SymOpenVirtualBrace
+sym	62:3:1-62:3:1	SymCloseVirtualBrace
+sym	62:3:1-62:3:1	SymVirtualSemi
+kw	62:3:1-66:3:5	KwOpen
+kw	67:3:6-73:3:12	KwImport
+qid	74:3:13-85:3:24	74:3:13-84:3:23=Issue8134	84:3:23-85:3:24=M
+id	86:3:25-87:3:26	M
+sym	88:4:1-88:4:1	SymVirtualSemi
+id	88:4:1-111:4:24	Should-not-be-rechecked
+sym	112:4:25-113:4:26	SymColon
+id	114:4:27-118:4:31	Set₁
+sym	119:5:1-119:5:1	SymVirtualSemi
+id	119:5:1-142:5:24	Should-not-be-rechecked
+sym	143:5:25-144:5:26	SymEqual
+id	145:5:27-148:5:30	Set
+sym	149:6:1-149:6:1	SymVirtualSemi
+id	149:6:1-150:6:2	F
+sym	151:6:3-152:6:4	SymColon
+id	153:6:5-154:6:6	A
+sym	155:6:7-156:6:8	SymArrow
+id	157:6:9-161:6:13	Set₁
+sym	162:7:1-162:7:1	SymVirtualSemi
+id	162:7:1-163:7:2	F
+sym	164:7:3-165:7:4	SymUnderscore
+sym	166:7:5-167:7:6	SymEqual
+id	168:7:7-171:7:10	Set
+#end	ok	40

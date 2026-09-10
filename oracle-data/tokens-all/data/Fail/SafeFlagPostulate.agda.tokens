@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/SafeFlagPostulate.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+sym	20:1:20-23:1:23	SymClosePragma
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-31:3:7	KwModule
+id	32:3:8-49:3:25	SafeFlagPostulate
+kw	50:3:26-55:3:31	KwWhere
+sym	57:5:1-57:5:1	SymOpenVirtualBrace
+sym	57:5:1-57:5:1	SymCloseVirtualBrace
+sym	57:5:1-57:5:1	SymVirtualSemi
+kw	57:5:1-61:5:5	KwData
+id	62:5:6-67:5:11	Empty
+sym	68:5:12-69:5:13	SymColon
+id	70:5:14-73:5:17	Set
+kw	74:5:18-79:5:23	KwWhere
+sym	81:7:1-81:7:1	SymOpenVirtualBrace
+sym	81:7:1-81:7:1	SymCloseVirtualBrace
+sym	81:7:1-81:7:1	SymVirtualSemi
+kw	81:7:1-90:7:10	KwPostulate
+sym	91:7:11-91:7:11	SymOpenVirtualBrace
+id	91:7:11-101:7:21	inhabitant
+sym	102:7:22-103:7:23	SymColon
+id	104:7:24-109:7:29	Empty
+#end	ok	25

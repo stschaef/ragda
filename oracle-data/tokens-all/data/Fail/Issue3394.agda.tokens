@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Fail/Issue3394.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- Andreas, 2018-11-15, issue #3394 and testcase by Guillaume Brunerie
+comment	72:2:1-74:2:3	--
+comment	75:3:1-134:3:60	-- Internal error in termination checking the type of Ploop
+comment	135:4:1-172:4:38	-- due to uninitialized terSizeDepth.
+sym	174:6:1-174:6:1	SymOpenVirtualBrace
+kw	174:6:1-183:6:10	KwPostulate
+sym	186:7:3-186:7:3	SymOpenVirtualBrace
+id	186:7:3-187:7:4	A
+sym	188:7:5-189:7:6	SymColon
+id	190:7:7-193:7:10	Set
+sym	196:8:3-196:8:3	SymVirtualSemi
+id	196:8:3-197:8:4	B
+sym	198:8:5-199:8:6	SymColon
+id	200:8:7-203:8:10	Set
+sym	206:9:3-206:9:3	SymVirtualSemi
+id	206:9:3-207:9:4	P
+sym	208:9:5-209:9:6	SymColon
+id	210:9:7-211:9:8	B
+sym	212:9:9-213:9:10	SymArrow
+id	214:9:11-217:9:14	Set
+sym	219:11:1-219:11:1	SymCloseVirtualBrace
+sym	219:11:1-219:11:1	SymVirtualSemi
+kw	219:11:1-225:11:7	KwMutual
+sym	228:12:3-228:12:3	SymOpenVirtualBrace
+id	228:12:3-232:12:7	loop
+sym	234:12:9-235:12:10	SymColon
+id	236:12:11-237:12:12	A
+sym	238:12:13-239:12:14	SymArrow
+id	240:12:15-241:12:16	B
+sym	242:12:17-243:12:18	SymArrow
+id	244:12:19-245:12:20	B
+sym	248:13:3-248:13:3	SymVirtualSemi
+id	248:13:3-252:13:7	loop
+id	253:13:8-254:13:9	a
+id	255:13:10-256:13:11	b
+sym	257:13:12-258:13:13	SymEqual
+id	259:13:14-263:13:18	loop
+id	264:13:19-265:13:20	a
+id	266:13:21-267:13:22	b
+sym	271:15:3-271:15:3	SymVirtualSemi
+id	271:15:3-276:15:8	Ploop
+sym	277:15:9-278:15:10	SymColon
+sym	279:15:11-280:15:12	SymOpenParen
+id	280:15:12-281:15:13	b
+sym	282:15:14-283:15:15	SymColon
+id	284:15:16-285:15:17	B
+sym	285:15:17-286:15:18	SymCloseParen
+sym	287:15:19-288:15:20	SymArrow
+id	289:15:21-290:15:22	P
+sym	291:15:23-292:15:24	SymOpenParen
+id	292:15:24-296:15:28	loop
+sym	297:15:29-298:15:30	SymUnderscore
+id	299:15:31-300:15:32	b
+sym	300:15:32-301:15:33	SymCloseParen
+comment	303:15:35-341:15:73	-- Unsolved meta caused internal error
+sym	344:16:3-344:16:3	SymVirtualSemi
+id	344:16:3-349:16:8	Ploop
+id	350:16:9-351:16:10	b
+sym	352:16:11-353:16:12	SymEqual
+id	354:16:13-362:16:21	whatever
+kw	367:17:5-372:17:10	KwWhere
+sym	373:17:11-373:17:11	SymOpenVirtualBrace
+kw	373:17:11-382:17:20	KwPostulate
+sym	383:17:21-383:17:21	SymOpenVirtualBrace
+id	383:17:21-391:17:29	whatever
+sym	392:17:30-393:17:31	SymColon
+sym	394:17:32-395:17:33	SymUnderscore
+comment	397:19:1-457:19:61	-- Should fail termination checking in a controlled fashion.
+#end	ok	68

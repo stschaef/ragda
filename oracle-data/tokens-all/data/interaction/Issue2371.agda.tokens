@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	interaction/Issue2371.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2016-12-31, issue #2371 reported by subttle
+comment	58:3:1-100:3:43	-- Module parameter Nat shadowed by import
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+kw	101:4:1-107:4:7	KwModule
+id	108:4:8-117:4:17	Issue2371
+sym	118:4:18-119:4:19	SymOpenParen
+id	119:4:19-122:4:22	Nat
+sym	123:4:23-124:4:24	SymColon
+id	125:4:25-128:4:28	Set
+sym	128:4:28-129:4:29	SymCloseParen
+kw	130:4:30-135:4:35	KwWhere
+sym	137:6:1-137:6:1	SymOpenVirtualBrace
+sym	137:6:1-137:6:1	SymCloseVirtualBrace
+sym	137:6:1-137:6:1	SymVirtualSemi
+kw	137:6:1-141:6:5	KwOpen
+kw	142:6:6-148:6:12	KwImport
+qid	149:6:13-165:6:29	149:6:13-154:6:18=Agda	154:6:18-162:6:26=Builtin	162:6:26-165:6:29=Nat
+comment	167:8:1-186:8:20	-- C-c C-n zero RET
+comment	188:10:1-201:10:14	-- ERROR WAS:
+comment	202:11:1-265:11:64	-- An internal error has occurred. Please report this as a bug.
+comment	266:12:1-323:12:58	-- Location of the error: src/full/Agda/Utils/List.hs:304
+comment	325:14:1-343:14:19	-- Should succeed.
+comment	345:16:1-393:16:49	-- C-c C-n Nat RET will report an ambiguous name
+#end	ok	23

@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Succeed/OccurrenceAnalysis1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-37:1:37	--no-occurrence-analysis
+sym	38:1:38-41:1:41	SymClosePragma
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-47:3:5	KwData
+id	48:3:6-49:3:7	D
+sym	50:3:8-51:3:9	SymColon
+id	52:3:10-55:3:13	Set
+kw	56:3:14-61:3:19	KwWhere
+sym	64:4:3-64:4:3	SymOpenVirtualBrace
+id	64:4:3-65:4:4	c
+sym	66:4:5-67:4:6	SymColon
+id	68:4:7-69:4:8	D
+sym	70:4:9-71:4:10	SymArrow
+id	72:4:11-73:4:12	D
+#end	ok	17

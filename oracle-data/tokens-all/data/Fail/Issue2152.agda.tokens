@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/Issue2152.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-08-26, issue 2152
+comment	36:2:1-82:2:47	-- Option --allow-unsolved-metas is not --safe
+sym	84:4:1-84:4:1	SymOpenVirtualBrace
+id	84:4:1-92:4:9	Unsolved
+sym	93:4:10-94:4:11	SymColon
+id	95:4:12-98:4:15	Set
+sym	99:5:1-99:5:1	SymVirtualSemi
+id	99:5:1-107:5:9	Unsolved
+sym	108:5:10-109:5:11	SymEqual
+sym	110:5:12-111:5:13	SymQuestionMark
+#end	ok	10

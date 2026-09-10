@@ -1,0 +1,114 @@
+#agda-tokens	1
+#file	Succeed/Issue7805c.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-33:1:33	-vtc.record.where:30
+sym	34:1:34-37:1:37	SymClosePragma
+sym	38:2:1-38:2:1	SymVirtualSemi
+kw	38:2:1-44:2:7	KwModule
+id	45:2:8-55:2:18	Issue7805c
+kw	56:2:19-61:2:24	KwWhere
+sym	63:4:1-63:4:1	SymOpenVirtualBrace
+sym	63:4:1-63:4:1	SymCloseVirtualBrace
+sym	63:4:1-63:4:1	SymVirtualSemi
+kw	63:4:1-72:4:10	KwPostulate
+sym	73:4:11-73:4:11	SymOpenVirtualBrace
+id	73:4:11-74:4:12	A
+sym	75:4:13-76:4:14	SymColon
+id	77:4:15-80:4:18	Set
+sym	82:6:1-82:6:1	SymCloseVirtualBrace
+sym	82:6:1-82:6:1	SymVirtualSemi
+kw	82:6:1-88:6:7	KwRecord
+id	89:6:8-90:6:9	X
+sym	91:6:10-92:6:11	SymColon
+id	93:6:12-97:6:16	Set₁
+kw	98:6:17-103:6:22	KwWhere
+sym	106:7:3-106:7:3	SymOpenVirtualBrace
+kw	106:7:3-111:7:8	KwField
+sym	112:7:9-112:7:9	SymOpenVirtualBrace
+id	112:7:9-114:7:11	it
+sym	115:7:12-116:7:13	SymColon
+sym	117:7:14-118:7:15	SymOpenBrace
+id	118:7:15-119:7:16	X
+sym	120:7:17-121:7:18	SymColon
+id	122:7:19-125:7:22	Set
+sym	125:7:22-126:7:23	SymCloseBrace
+sym	127:7:24-128:7:25	SymArrow
+id	129:7:26-132:7:29	Set
+comment	134:9:1-205:9:72	-- This is a variant of #4131 and #655 using 'RecordWhere' to make sure
+comment	206:10:1-275:10:70	-- that we don't run into the same issues: field lets *should* insert
+comment	276:11:1-329:11:54	-- hidden arguments, and non-field lets should *not*.
+comment	331:13:1-388:13:58	-- Works if we have something to cause a direction change
+sym	389:14:1-389:14:1	SymCloseVirtualBrace
+sym	389:14:1-389:14:1	SymCloseVirtualBrace
+sym	389:14:1-389:14:1	SymVirtualSemi
+id	389:14:1-396:14:8	complex
+sym	397:14:9-398:14:10	SymColon
+id	399:14:11-400:14:12	X
+sym	401:15:1-401:15:1	SymVirtualSemi
+id	401:15:1-408:15:8	complex
+sym	409:15:9-410:15:10	SymEqual
+kw	411:15:11-417:15:17	KwRecord
+kw	418:15:18-423:15:23	KwWhere
+sym	424:15:24-424:15:24	SymOpenVirtualBrace
+id	424:15:24-426:15:26	it
+sym	427:15:27-428:15:28	SymEqual
+kw	429:15:29-432:15:32	KwLet
+sym	433:15:33-433:15:33	SymOpenVirtualBrace
+sym	433:15:33-434:15:34	SymUnderscore
+sym	435:15:35-436:15:36	SymEqual
+id	437:15:37-440:15:40	Set
+kw	441:15:41-443:15:43	KwIn
+id	444:15:44-445:15:45	A
+comment	447:17:1-463:17:17	-- and otherwise
+sym	464:18:1-464:18:1	SymCloseVirtualBrace
+sym	464:18:1-464:18:1	SymCloseVirtualBrace
+sym	464:18:1-464:18:1	SymVirtualSemi
+id	464:18:1-470:18:7	atomic
+sym	471:18:8-472:18:9	SymColon
+id	473:18:10-474:18:11	X
+sym	475:19:1-475:19:1	SymVirtualSemi
+id	475:19:1-481:19:7	atomic
+sym	482:19:8-483:19:9	SymEqual
+kw	484:19:10-490:19:16	KwRecord
+kw	491:19:17-496:19:22	KwWhere
+sym	497:19:23-497:19:23	SymOpenVirtualBrace
+id	497:19:23-499:19:25	it
+sym	500:19:26-501:19:27	SymEqual
+id	502:19:28-503:19:29	A
+sym	505:21:1-505:21:1	SymCloseVirtualBrace
+sym	505:21:1-505:21:1	SymVirtualSemi
+kw	505:21:1-514:21:10	KwPostulate
+sym	515:21:11-515:21:11	SymOpenVirtualBrace
+id	515:21:11-518:21:14	any
+sym	519:21:15-520:21:16	SymColon
+sym	521:21:17-522:21:18	SymOpenBrace
+id	522:21:18-523:21:19	A
+sym	524:21:20-525:21:21	SymColon
+id	526:21:22-529:21:25	Set
+sym	529:21:25-530:21:26	SymCloseBrace
+sym	531:21:27-532:21:28	SymArrow
+id	533:21:29-534:21:30	A
+comment	536:23:1-588:23:53	-- and doesn't needlessly instantiate non-field lets
+sym	589:24:1-589:24:1	SymCloseVirtualBrace
+sym	589:24:1-589:24:1	SymVirtualSemi
+id	589:24:1-597:24:9	nonfield
+sym	598:24:10-599:24:11	SymColon
+id	600:24:12-601:24:13	X
+sym	602:25:1-602:25:1	SymVirtualSemi
+id	602:25:1-610:25:9	nonfield
+sym	611:25:10-612:25:11	SymEqual
+kw	613:25:12-619:25:18	KwRecord
+kw	620:25:19-625:25:24	KwWhere
+sym	628:26:3-628:26:3	SymOpenVirtualBrace
+id	628:26:3-634:26:9	yellow
+sym	635:26:10-636:26:11	SymEqual
+id	637:26:12-640:26:15	any
+comment	641:26:16-675:26:50	-- should not have any yellow here
+sym	678:27:3-678:27:3	SymVirtualSemi
+id	678:27:3-680:27:5	it
+sym	681:27:6-682:27:7	SymEqual
+id	683:27:8-684:27:9	A
+#end	ok	110

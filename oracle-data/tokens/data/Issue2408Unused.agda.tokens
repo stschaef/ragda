@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Issue2408Unused.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-18, issue #2408
+comment	38:3:1-98:3:61	-- DLubs were not serialized, thus, there was a problem with
+comment	99:4:1-135:4:37	-- level dependent on unused values.
+sym	137:6:1-137:6:1	SymOpenVirtualBrace
+sym	137:6:1-140:6:4	SymOpenPragma
+kw	141:6:5-148:6:12	KwOPTIONS
+str	149:6:13-166:6:30	--show-irrelevant
+sym	167:6:31-170:6:34	SymClosePragma
+comment	172:8:1-199:8:28	-- {-# OPTIONS -v tc:20 #-}
+sym	201:10:1-201:10:1	SymVirtualSemi
+kw	201:10:1-205:10:5	KwOpen
+kw	206:10:6-212:10:12	KwImport
+qid	213:10:13-227:10:27	213:10:13-218:10:18=Agda	218:10:18-227:10:27=Primitive
+sym	229:12:1-229:12:1	SymVirtualSemi
+kw	229:12:1-233:12:5	KwData
+id	234:12:6-235:12:7	⊥
+sym	236:12:8-237:12:9	SymColon
+id	238:12:10-241:12:13	Set
+kw	242:12:14-247:12:19	KwWhere
+sym	249:14:1-249:14:1	SymOpenVirtualBrace
+sym	249:14:1-249:14:1	SymCloseVirtualBrace
+sym	249:14:1-249:14:1	SymVirtualSemi
+kw	249:14:1-253:14:5	KwData
+id	254:14:6-258:14:10	Unit
+sym	259:14:11-260:14:12	SymColon
+id	261:14:13-264:14:16	Set
+kw	265:14:17-270:14:22	KwWhere
+sym	273:15:3-273:15:3	SymOpenVirtualBrace
+id	273:15:3-277:15:7	unit
+sym	278:15:8-279:15:9	SymColon
+id	280:15:10-284:15:14	Unit
+comment	286:17:1-314:17:29	-- Argument a is unused in l
+sym	315:18:1-315:18:1	SymCloseVirtualBrace
+sym	315:18:1-315:18:1	SymVirtualSemi
+id	315:18:1-316:18:2	l
+sym	317:18:3-318:18:4	SymColon
+sym	319:18:5-320:18:6	SymOpenParen
+id	320:18:6-321:18:7	u
+sym	322:18:8-323:18:9	SymColon
+id	324:18:10-328:18:14	Unit
+sym	328:18:14-329:18:15	SymCloseParen
+sym	330:18:16-331:18:17	SymOpenParen
+id	331:18:17-332:18:18	a
+sym	333:18:19-334:18:20	SymColon
+id	335:18:21-336:18:22	⊥
+sym	336:18:22-337:18:23	SymCloseParen
+sym	338:18:24-339:18:25	SymArrow
+id	340:18:26-345:18:31	Level
+sym	346:19:1-346:19:1	SymVirtualSemi
+id	346:19:1-347:19:2	l
+id	348:19:3-352:19:7	unit
+id	353:19:8-354:19:9	a
+sym	355:19:10-356:19:11	SymEqual
+id	357:19:12-362:19:17	lzero
+sym	364:21:1-364:21:1	SymVirtualSemi
+kw	364:21:1-373:21:10	KwPostulate
+sym	376:22:3-376:22:3	SymOpenVirtualBrace
+id	376:22:3-377:22:4	u
+sym	378:22:5-379:22:6	SymColon
+id	380:22:7-384:22:11	Unit
+sym	387:23:3-387:23:3	SymVirtualSemi
+id	387:23:3-388:23:4	F
+sym	389:23:5-390:23:6	SymColon
+sym	391:23:7-392:23:8	SymOpenParen
+id	392:23:8-393:23:9	a
+sym	394:23:10-395:23:11	SymColon
+id	396:23:12-397:23:13	⊥
+sym	397:23:13-398:23:14	SymCloseParen
+sym	399:23:15-400:23:16	SymArrow
+id	401:23:17-404:23:20	Set
+sym	405:23:21-406:23:22	SymOpenParen
+id	406:23:22-407:23:23	l
+id	408:23:24-409:23:25	u
+id	410:23:26-411:23:27	a
+sym	411:23:27-412:23:28	SymCloseParen
+comment	414:25:1-439:25:26	-- checked type signature
+comment	440:26:1-470:26:31	--   F : (a : ⊥) → Set (l u a)
+comment	471:27:1-520:27:50	--   of sort  dLub Set (λ a → Set (lsuc (l u a)))
+#end	ok	78

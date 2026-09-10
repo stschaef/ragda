@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	interaction/empty.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPrimitive
+sym	12:3:1-12:3:1	SymOpenVirtualBrace
+sym	12:3:1-12:3:1	SymCloseVirtualBrace
+sym	12:3:1-12:3:1	SymVirtualSemi
+kw	12:3:1-20:3:9	KwAbstract
+sym	22:5:1-22:5:1	SymOpenVirtualBrace
+sym	22:5:1-22:5:1	SymCloseVirtualBrace
+sym	22:5:1-22:5:1	SymVirtualSemi
+kw	22:5:1-31:5:10	KwPostulate
+sym	33:7:1-33:7:1	SymOpenVirtualBrace
+sym	33:7:1-33:7:1	SymCloseVirtualBrace
+sym	33:7:1-33:7:1	SymVirtualSemi
+kw	33:7:1-40:7:8	KwPrivate
+sym	42:9:1-42:9:1	SymOpenVirtualBrace
+sym	42:9:1-42:9:1	SymCloseVirtualBrace
+sym	42:9:1-42:9:1	SymVirtualSemi
+kw	42:9:1-48:9:7	KwMutual
+sym	50:11:1-50:11:1	SymOpenVirtualBrace
+sym	50:11:1-50:11:1	SymCloseVirtualBrace
+sym	50:11:1-50:11:1	SymVirtualSemi
+kw	50:11:1-55:11:6	KwMacro
+sym	57:13:1-57:13:1	SymOpenVirtualBrace
+sym	57:13:1-57:13:1	SymCloseVirtualBrace
+sym	57:13:1-57:13:1	SymVirtualSemi
+kw	57:13:1-65:13:9	KwVariable
+sym	67:15:1-67:15:1	SymOpenVirtualBrace
+sym	67:15:1-67:15:1	SymCloseVirtualBrace
+sym	67:15:1-67:15:1	SymVirtualSemi
+kw	67:15:1-75:15:9	KwInstance
+sym	77:17:1-77:17:1	SymOpenVirtualBrace
+sym	77:17:1-77:17:1	SymCloseVirtualBrace
+sym	77:17:1-77:17:1	SymVirtualSemi
+kw	77:17:1-83:17:7	KwRecord
+id	84:17:8-85:17:9	F
+sym	86:17:10-87:17:11	SymColon
+id	88:17:12-91:17:15	Set
+kw	92:17:16-97:17:21	KwWhere
+sym	100:18:3-100:18:3	SymOpenVirtualBrace
+kw	100:18:3-105:18:8	KwField
+sym	106:19:1-106:19:1	SymOpenVirtualBrace
+sym	106:19:1-106:19:1	SymCloseVirtualBrace
+#end	ok	42

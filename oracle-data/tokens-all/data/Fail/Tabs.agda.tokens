@@ -1,0 +1,4 @@
+#agda-tokens	1
+#file	Fail/Tabs.agda
+#error	ParseError	61:5:1	Lexical error (you may want to replace tabs with spaces):	tab:
+#end	error

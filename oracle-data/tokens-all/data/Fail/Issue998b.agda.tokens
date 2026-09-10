@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Fail/Issue998b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	A
+sym	15:2:5-16:2:6	SymColon
+id	17:2:7-20:2:10	Set
+sym	22:4:1-22:4:1	SymCloseVirtualBrace
+sym	22:4:1-22:4:1	SymVirtualSemi
+kw	22:4:1-26:4:5	KwData
+id	27:4:6-28:4:7	D
+sym	29:4:8-30:4:9	SymColon
+id	31:4:10-34:4:13	Set
+sym	35:4:14-36:4:15	SymArrow
+id	37:4:16-41:4:20	Set₁
+kw	42:4:21-47:4:26	KwWhere
+sym	50:5:3-50:5:3	SymOpenVirtualBrace
+id	50:5:3-51:5:4	d
+sym	52:5:5-53:5:6	SymColon
+sym	54:5:7-55:5:8	SymOpenParen
+id	55:5:8-56:5:9	A
+sym	57:5:10-58:5:11	SymColon
+id	59:5:12-62:5:15	Set
+sym	62:5:15-63:5:16	SymCloseParen
+sym	64:5:17-65:5:18	SymArrow
+id	66:5:19-67:5:20	D
+id	68:5:21-69:5:22	A
+sym	71:7:1-71:7:1	SymCloseVirtualBrace
+sym	71:7:1-71:7:1	SymVirtualSemi
+id	71:7:1-72:7:2	f
+sym	73:7:3-74:7:4	SymColon
+id	75:7:5-78:7:8	Set
+sym	79:7:9-80:7:10	SymArrow
+id	81:7:11-82:7:12	D
+id	83:7:13-84:7:14	A
+sym	85:8:1-85:8:1	SymVirtualSemi
+id	85:8:1-86:8:2	f
+id	87:8:3-88:8:4	A
+sym	89:8:5-90:8:6	SymEqual
+id	91:8:7-92:8:8	d
+id	93:8:9-94:8:10	A
+comment	96:10:1-114:10:19	-- Expected error:
+comment	115:11:1-136:11:22	-- A != A of type Set
+comment	137:12:1-196:12:60	-- (because one is a variable and one a defined identifier)
+comment	197:13:1-250:13:54	-- when checking that the expression d A has type D A
+comment	252:15:1-285:15:34	-- Jesper, 2018-12-10: New error:
+comment	286:16:1-317:16:32	-- A != Issue998a.A of type Set
+comment	318:17:1-381:17:64	-- when checking that the expression d A has type D Issue998a.A
+#end	ok	47

@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Fail/ClashingDefinitionWhyInScope.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2025-10-21
+comment	24:2:1-97:2:74	-- For 'ClashingDefinition', give the lineage of the previous definition.
+sym	99:4:1-99:4:1	SymOpenVirtualBrace
+kw	99:4:1-103:4:5	KwOpen
+kw	104:4:6-110:4:12	KwImport
+qid	111:4:13-120:4:22	111:4:13-119:4:21=Imports	119:4:21-120:4:22=A
+sym	122:6:1-122:6:1	SymVirtualSemi
+kw	122:6:1-126:6:5	KwData
+id	127:6:6-128:6:7	A
+sym	129:6:8-130:6:9	SymColon
+id	131:6:10-134:6:13	Set
+kw	135:6:14-140:6:19	KwWhere
+comment	142:8:1-172:8:31	-- error: [ClashingDefinition]
+comment	173:9:1-222:9:50	-- Multiple definitions of A. Previous definition
+comment	223:10:1-242:10:20	-- A is in scope as
+comment	243:11:1-295:11:53	--   * a postulate Imports.A.A brought into scope by
+comment	296:12:1-374:12:79	--     - the opening of Imports.A at ClashingDefinitionWhyInScope.agda:4.13-22
+comment	375:13:1-424:13:50	--     - its definition at Imports/A.agda:4.11-12
+comment	425:14:1-463:14:39	-- when scope checking the declaration
+comment	464:15:1-481:15:18	--   data A : Set
+sym	482:16:1-482:16:1	SymOpenVirtualBrace
+sym	482:16:1-482:16:1	SymCloseVirtualBrace
+#end	ok	22

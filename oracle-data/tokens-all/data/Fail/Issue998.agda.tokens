@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	Fail/Issue998.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	A
+sym	15:2:5-16:2:6	SymColon
+id	17:2:7-20:2:10	Set
+sym	23:3:3-23:3:3	SymVirtualSemi
+id	23:3:3-24:3:4	a
+sym	25:3:5-26:3:6	SymColon
+id	27:3:7-28:3:8	A
+sym	30:5:1-30:5:1	SymCloseVirtualBrace
+sym	30:5:1-30:5:1	SymVirtualSemi
+kw	30:5:1-34:5:5	KwData
+id	35:5:6-36:5:7	D
+sym	37:5:8-38:5:9	SymColon
+id	39:5:10-40:5:11	A
+sym	41:5:12-42:5:13	SymArrow
+id	43:5:14-46:5:17	Set
+kw	47:5:18-52:5:23	KwWhere
+sym	55:6:3-55:6:3	SymOpenVirtualBrace
+id	55:6:3-56:6:4	d
+sym	57:6:5-58:6:6	SymColon
+sym	59:6:7-60:6:8	SymOpenParen
+id	60:6:8-61:6:9	a
+sym	62:6:10-63:6:11	SymColon
+id	64:6:12-65:6:13	A
+sym	65:6:13-66:6:14	SymCloseParen
+sym	67:6:15-68:6:16	SymArrow
+id	69:6:17-70:6:18	D
+id	71:6:19-72:6:20	a
+sym	74:8:1-74:8:1	SymCloseVirtualBrace
+sym	74:8:1-74:8:1	SymVirtualSemi
+id	74:8:1-75:8:2	f
+sym	76:8:3-77:8:4	SymColon
+id	78:8:5-79:8:6	A
+sym	80:8:7-81:8:8	SymArrow
+sym	82:8:9-83:8:10	SymOpenParen
+id	83:8:10-84:8:11	D
+id	85:8:12-86:8:13	a
+sym	87:8:14-88:8:15	SymArrow
+id	89:8:16-92:8:19	Set
+sym	92:8:19-93:8:20	SymCloseParen
+sym	94:8:21-95:8:22	SymArrow
+id	96:8:23-99:8:26	Set
+sym	100:9:1-100:9:1	SymVirtualSemi
+id	100:9:1-101:9:2	f
+id	102:9:3-103:9:4	a
+id	104:9:5-105:9:6	f
+sym	106:9:7-107:9:8	SymEqual
+id	108:9:9-109:9:10	f
+sym	110:9:11-111:9:12	SymOpenParen
+id	111:9:12-112:9:13	d
+id	113:9:14-114:9:15	a
+sym	114:9:15-115:9:16	SymCloseParen
+comment	117:11:1-130:11:14	-- Bad error:
+comment	131:12:1-150:12:20	-- a != a of type A
+comment	151:13:1-201:13:51	-- when checking that the pattern d a has type D a
+comment	203:15:1-219:15:17	-- Better error:
+comment	220:16:1-239:16:20	-- a != a of type A
+comment	240:17:1-299:17:60	-- (because one is a variable and one a defined identifier)
+comment	300:18:1-350:18:51	-- when checking that the pattern d a has type D a
+comment	352:20:1-400:20:49	-- Jesper, 2018-12-10: New error (even better?):
+comment	401:21:1-429:21:29	-- a != Issue998.a of type A
+comment	430:22:1-492:22:63	-- when checking that the expression d a has type D Issue998.a
+#end	ok	64

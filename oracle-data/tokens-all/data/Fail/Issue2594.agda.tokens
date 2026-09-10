@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Fail/Issue2594.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2017-10-08, issue #2594, reported by gallais
+comment	59:3:1-117:3:59	-- Incomplete pattern matching should be reported as such,
+comment	118:4:1-159:4:42	-- rather than crashing on a split error.
+comment	161:6:1-194:6:34	-- {-# OPTIONS -v tc.cover:10 #-}
+sym	196:8:1-196:8:1	SymOpenVirtualBrace
+kw	196:8:1-200:8:5	KwOpen
+kw	201:8:6-207:8:12	KwImport
+qid	208:8:13-225:8:30	208:8:13-213:8:18=Agda	213:8:18-221:8:26=Builtin	221:8:26-225:8:30=Bool
+sym	227:10:1-227:10:1	SymVirtualSemi
+id	227:10:1-235:10:9	dispatch
+sym	236:10:10-237:10:11	SymColon
+id	238:10:12-242:10:16	Bool
+sym	243:10:17-244:10:18	SymArrow
+id	245:10:19-248:10:22	Set
+sym	249:11:1-249:11:1	SymVirtualSemi
+id	249:11:1-257:11:9	dispatch
+id	258:11:10-262:11:14	true
+sym	264:11:16-265:11:17	SymEqual
+id	266:11:18-270:11:22	Bool
+sym	271:12:1-271:12:1	SymVirtualSemi
+id	271:12:1-279:12:9	dispatch
+id	280:12:10-285:12:15	false
+sym	286:12:16-287:12:17	SymEqual
+id	288:12:18-292:12:22	Bool
+sym	294:14:1-294:14:1	SymVirtualSemi
+id	294:14:1-298:14:5	argh
+sym	299:14:6-300:14:7	SymColon
+sym	301:14:8-302:14:9	SymOpenParen
+id	302:14:9-303:14:10	b
+sym	304:14:11-305:14:12	SymColon
+id	306:14:13-310:14:17	Bool
+sym	310:14:17-311:14:18	SymCloseParen
+sym	312:14:19-313:14:20	SymArrow
+id	314:14:21-322:14:29	dispatch
+id	323:14:30-324:14:31	b
+sym	325:14:32-326:14:33	SymArrow
+id	327:14:34-331:14:38	Bool
+sym	332:15:1-332:15:1	SymVirtualSemi
+id	332:15:1-336:15:5	argh
+id	337:15:6-342:15:11	false
+id	343:15:12-348:15:17	false
+sym	349:15:18-350:15:19	SymEqual
+id	351:15:20-355:15:24	true
+sym	356:16:1-356:16:1	SymVirtualSemi
+id	356:16:1-360:16:5	argh
+id	361:16:6-366:16:11	false
+id	367:16:12-371:16:16	true
+sym	373:16:18-374:16:19	SymEqual
+id	375:16:20-380:16:25	false
+comment	382:18:1-424:18:43	-- Error was: Cannot split on non-datatype
+comment	426:20:1-444:20:19	-- Expected error:
+comment	445:21:1-475:21:31	-- Incomplete pattern matching
+#end	ok	52

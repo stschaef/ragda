@@ -1,0 +1,78 @@
+#agda-tokens	1
+#file	Fail/Issue3744.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-10:2:9	KwAbstract
+sym	14:4:3-14:4:3	SymOpenVirtualBrace
+kw	14:4:3-18:4:7	KwData
+id	19:4:8-20:4:9	D
+sym	21:4:10-22:4:11	SymColon
+id	23:4:12-26:4:15	Set
+kw	27:4:16-32:4:21	KwWhere
+sym	37:5:5-37:5:5	SymOpenVirtualBrace
+id	37:5:5-38:5:6	d
+sym	39:5:7-40:5:8	SymColon
+id	41:5:9-42:5:10	D
+sym	46:7:3-46:7:3	SymCloseVirtualBrace
+sym	46:7:3-46:7:3	SymVirtualSemi
+kw	46:7:3-50:7:7	KwData
+id	51:7:8-52:7:9	P
+sym	53:7:10-54:7:11	SymColon
+id	55:7:12-56:7:13	D
+sym	57:7:14-58:7:15	SymArrow
+id	59:7:16-62:7:19	Set
+kw	63:7:20-68:7:25	KwWhere
+sym	73:8:5-73:8:5	SymOpenVirtualBrace
+id	73:8:5-74:8:6	p
+sym	75:8:7-76:8:8	SymColon
+id	77:8:9-78:8:10	P
+id	79:8:11-80:8:12	d
+sym	84:10:3-84:10:3	SymCloseVirtualBrace
+sym	84:10:3-84:10:3	SymVirtualSemi
+id	84:10:3-86:10:5	d′
+sym	87:10:6-88:10:7	SymColon
+id	89:10:8-90:10:9	D
+sym	93:11:3-93:11:3	SymVirtualSemi
+id	93:11:3-95:11:5	d′
+sym	96:11:6-97:11:7	SymEqual
+id	98:11:8-99:11:9	d
+sym	103:13:3-103:13:3	SymVirtualSemi
+id	103:13:3-105:13:5	d₂
+sym	106:13:6-107:13:7	SymColon
+id	108:13:8-109:13:9	D
+sym	112:14:3-112:14:3	SymVirtualSemi
+id	112:14:3-114:14:5	d₂
+sym	115:14:6-116:14:7	SymEqual
+id	117:14:8-118:14:9	d
+sym	120:16:1-120:16:1	SymCloseVirtualBrace
+sym	120:16:1-120:16:1	SymVirtualSemi
+kw	120:16:1-127:16:8	KwPrivate
+sym	130:17:3-130:17:3	SymOpenVirtualBrace
+kw	130:17:3-138:17:11	KwAbstract
+sym	143:18:5-143:18:5	SymOpenVirtualBrace
+id	143:18:5-145:18:7	p′
+sym	146:18:8-147:18:9	SymColon
+id	148:18:10-149:18:11	P
+id	150:18:12-151:18:13	d
+sym	156:19:5-156:19:5	SymVirtualSemi
+id	156:19:5-158:19:7	p′
+sym	159:19:8-160:19:9	SymEqual
+id	161:19:10-162:19:11	p
+sym	164:21:1-164:21:1	SymCloseVirtualBrace
+sym	164:21:1-164:21:1	SymCloseVirtualBrace
+sym	164:21:1-164:21:1	SymVirtualSemi
+id	164:21:1-165:21:2	A
+sym	166:21:3-167:21:4	SymColon
+id	168:21:5-169:21:6	P
+id	170:21:7-172:21:9	d′
+sym	173:22:1-173:22:1	SymVirtualSemi
+id	173:22:1-174:22:2	A
+sym	175:22:3-176:22:4	SymEqual
+id	177:22:5-179:22:7	p′
+comment	181:24:1-200:24:20	-- A : Set₁ -- P d′
+comment	201:25:1-217:25:17	-- A = Set -- p′
+comment	218:26:1-228:26:11	--   where
+comment	230:28:1-243:28:14	--   abstract
+comment	245:30:1-260:30:16	--     p′ : P d
+comment	261:31:1-274:31:14	--     p′ = p
+#end	ok	74

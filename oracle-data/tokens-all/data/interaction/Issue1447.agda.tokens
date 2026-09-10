@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	interaction/Issue1447.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-02-26
+comment	24:2:1-61:2:38	-- {-# OPTIONS -v interaction:100 #-}
+sym	63:4:1-63:4:1	SymOpenVirtualBrace
+kw	63:4:1-67:4:5	KwData
+id	68:4:6-69:4:7	D
+sym	70:4:8-71:4:9	SymColon
+id	72:4:10-75:4:13	Set
+kw	76:4:14-81:4:19	KwWhere
+sym	84:5:3-84:5:3	SymOpenVirtualBrace
+id	84:5:3-85:5:4	c
+sym	86:5:5-87:5:6	SymColon
+id	88:5:7-89:5:8	D
+sym	91:7:1-91:7:1	SymCloseVirtualBrace
+sym	91:7:1-91:7:1	SymVirtualSemi
+id	91:7:1-95:7:5	goal
+sym	96:7:6-97:7:7	SymColon
+id	98:7:8-99:7:9	D
+sym	100:8:1-100:8:1	SymVirtualSemi
+id	100:8:1-104:8:5	goal
+sym	105:8:6-106:8:7	SymEqual
+sym	107:8:8-112:8:13	SymQuestionMark
+comment	114:8:15-180:8:81	-- C-c C-r gave a parse error here, as there was a (single) space.
+sym	182:10:1-182:10:1	SymVirtualSemi
+id	182:10:1-184:10:3	g1
+sym	185:10:4-186:10:5	SymColon
+id	187:10:6-188:10:7	D
+sym	189:11:1-189:11:1	SymVirtualSemi
+id	189:11:1-191:11:3	g1
+sym	192:11:4-193:11:5	SymEqual
+sym	194:11:6-200:11:12	SymQuestionMark
+sym	202:13:1-202:13:1	SymVirtualSemi
+id	202:13:1-204:13:3	g2
+sym	205:13:4-206:13:5	SymColon
+id	207:13:6-208:13:7	D
+sym	209:14:1-209:14:1	SymVirtualSemi
+id	209:14:1-211:14:3	g2
+sym	212:14:4-213:14:5	SymEqual
+sym	214:14:6-221:14:13	SymQuestionMark
+comment	223:16:1-235:16:13	-- works now
+#end	ok	39

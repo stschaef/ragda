@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	UselessHiding.agda
+#filetype	AgdaFileType
+comment	1:1:1-27:1:27	-- Was: test/Fail/Issue493
+comment	28:2:1-63:2:36	-- Andreas, 2020-06-08, issue #4737
+comment	64:3:1-112:3:49	-- Warn instead of hard error on useless hiding.
+sym	114:5:1-114:5:1	SymOpenVirtualBrace
+kw	114:5:1-120:5:7	KwModule
+sym	121:5:8-122:5:9	SymUnderscore
+kw	123:5:10-128:5:15	KwWhere
+sym	130:7:1-130:7:1	SymOpenVirtualBrace
+sym	130:7:1-130:7:1	SymCloseVirtualBrace
+sym	130:7:1-130:7:1	SymVirtualSemi
+kw	130:7:1-136:7:7	KwModule
+id	137:7:8-138:7:9	M
+kw	139:7:10-144:7:15	KwWhere
+sym	147:8:3-147:8:3	SymOpenVirtualBrace
+kw	147:8:3-156:8:12	KwPostulate
+sym	157:8:13-157:8:13	SymOpenVirtualBrace
+id	157:8:13-158:8:14	A
+id	159:8:15-160:8:16	B
+id	161:8:17-162:8:18	C
+sym	163:8:19-164:8:20	SymColon
+id	165:8:21-168:8:24	Set
+sym	171:9:3-171:9:3	SymCloseVirtualBrace
+sym	171:9:3-171:9:3	SymVirtualSemi
+kw	171:9:3-175:9:7	KwData
+id	176:9:8-177:9:9	D
+sym	178:9:10-179:9:11	SymColon
+id	180:9:12-183:9:15	Set
+kw	184:9:16-189:9:21	KwWhere
+sym	194:10:5-194:10:5	SymOpenVirtualBrace
+id	194:10:5-195:10:6	,
+sym	196:10:7-197:10:8	SymColon
+id	198:10:9-199:10:10	D
+sym	202:11:3-202:11:3	SymCloseVirtualBrace
+sym	202:11:3-202:11:3	SymVirtualSemi
+kw	202:11:3-208:11:9	KwModule
+id	209:11:10-210:11:11	,
+kw	211:11:12-216:11:17	KwWhere
+sym	218:13:1-218:13:1	SymOpenVirtualBrace
+sym	218:13:1-218:13:1	SymCloseVirtualBrace
+sym	218:13:1-218:13:1	SymCloseVirtualBrace
+sym	218:13:1-218:13:1	SymVirtualSemi
+kw	218:13:1-222:13:5	KwOpen
+id	223:13:6-224:13:7	M
+kw	225:13:8-230:13:13	KwUsing
+sym	231:13:14-232:13:15	SymOpenParen
+id	232:13:15-233:13:16	A
+sym	233:13:16-234:13:17	SymCloseParen
+kw	235:13:18-241:13:24	KwHiding
+sym	242:13:25-243:13:26	SymOpenParen
+id	243:13:26-244:13:27	B
+sym	244:13:27-245:13:28	SymSemi
+kw	246:13:29-252:13:35	KwModule
+id	253:13:36-254:13:37	D
+sym	254:13:37-255:13:38	SymSemi
+kw	256:13:39-262:13:45	KwModule
+id	263:13:46-264:13:47	,
+sym	264:13:47-265:13:48	SymSemi
+id	266:13:49-267:13:50	,
+sym	267:13:50-268:13:51	SymCloseParen
+#end	ok	59

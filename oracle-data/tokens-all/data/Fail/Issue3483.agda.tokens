@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/Issue3483.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-18:1:18=Agda	18:1:18-27:1:27=Primitive
+kw	28:1:28-34:1:34	KwPublic
+kw	35:1:35-40:1:40	KwUsing
+sym	41:1:41-42:1:42	SymOpenParen
+id	42:1:42-47:1:47	lzero
+sym	47:1:47-48:1:48	SymCloseParen
+sym	50:3:1-50:3:1	SymVirtualSemi
+sym	50:3:1-53:3:4	SymOpenPragma
+kw	54:3:5-61:3:12	KwBUILTIN
+str	62:3:13-71:3:22	LEVELZERO
+str	72:3:23-77:3:28	lzero
+sym	78:3:29-81:3:32	SymClosePragma
+#end	ok	15

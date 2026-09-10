@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	interaction/Literate.lagda
+#filetype	TexFileType
+markup	1:1:1-13:1:13	\\begin{code}
+sym	14:2:1-14:2:1	SymOpenVirtualBrace
+kw	14:2:1-20:2:7	KwModule
+id	21:2:8-29:2:16	Literate
+kw	30:2:17-35:2:22	KwWhere
+sym	37:4:1-37:4:1	SymOpenVirtualBrace
+sym	37:4:1-37:4:1	SymCloseVirtualBrace
+sym	37:4:1-37:4:1	SymVirtualSemi
+kw	37:4:1-46:4:10	KwPostulate
+sym	47:4:11-47:4:11	SymOpenVirtualBrace
+id	47:4:11-48:4:12	A
+sym	49:4:13-50:4:14	SymColon
+id	51:4:15-54:4:18	Set
+markup	55:5:1-65:5:11	\\end{code}
+tex	65:5:11-66:6:1	\n
+tex	66:6:1-67:7:1	\n
+markup	67:7:1-79:7:13	\\begin{code}
+sym	80:8:1-80:8:1	SymCloseVirtualBrace
+sym	80:8:1-80:8:1	SymVirtualSemi
+kw	80:8:1-89:8:10	KwPostulate
+sym	90:8:11-90:8:11	SymOpenVirtualBrace
+id	90:8:11-91:8:12	a
+sym	92:8:13-93:8:14	SymColon
+id	94:8:15-95:8:16	A
+markup	96:9:1-106:9:11	\\end{code}
+tex	106:9:11-107:10:1	\n
+markup	107:10:1-107:10:1	
+#end	ok	27

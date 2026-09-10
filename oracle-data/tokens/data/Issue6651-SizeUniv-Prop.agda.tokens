@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Issue6651-SizeUniv-Prop.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-19, issue #6651
+comment	37:2:1-77:2:41	-- SizeUniv can be a predecessor of Setω
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+sym	79:4:1-82:4:4	SymOpenPragma
+kw	83:4:5-90:4:12	KwOPTIONS
+str	91:4:13-104:4:26	--sized-types
+sym	105:4:27-108:4:30	SymClosePragma
+sym	109:5:1-109:5:1	SymVirtualSemi
+sym	109:5:1-112:5:4	SymOpenPragma
+kw	113:5:5-120:5:12	KwOPTIONS
+str	121:5:13-127:5:19	--prop
+sym	128:5:20-131:5:23	SymClosePragma
+comment	133:5:25-165:5:57	-- should also work with Prop on
+sym	167:7:1-167:7:1	SymVirtualSemi
+kw	167:7:1-171:7:5	KwOpen
+kw	172:7:6-178:7:12	KwImport
+qid	179:7:13-193:7:27	179:7:13-184:7:18=Agda	184:7:18-193:7:27=Primitive
+sym	194:8:1-194:8:1	SymVirtualSemi
+kw	194:8:1-198:8:5	KwOpen
+kw	199:8:6-205:8:12	KwImport
+qid	206:8:13-223:8:30	206:8:13-211:8:18=Agda	211:8:18-219:8:26=Builtin	219:8:26-223:8:30=Size
+sym	225:10:1-225:10:1	SymVirtualSemi
+id	225:10:1-230:10:6	BEGIN
+sym	231:10:7-232:10:8	SymEqual
+id	233:10:9-237:10:13	Set₁
+sym	238:11:1-238:11:1	SymVirtualSemi
+id	238:11:1-241:11:4	END
+sym	244:11:7-245:11:8	SymEqual
+id	246:11:9-249:11:12	Set
+sym	251:13:1-251:13:1	SymVirtualSemi
+id	251:13:1-263:13:13	mutual-block
+sym	264:13:14-265:13:15	SymColon
+id	266:13:16-271:13:21	BEGIN
+sym	273:15:1-273:15:1	SymVirtualSemi
+id	273:15:1-276:15:4	S-U
+sym	277:15:5-278:15:6	SymColon
+id	279:15:7-283:15:11	Setω
+sym	284:16:1-284:16:1	SymVirtualSemi
+id	284:16:1-287:16:4	S-U
+sym	288:16:5-289:16:6	SymEqual
+sym	290:16:7-291:16:8	SymUnderscore
+comment	292:16:9-319:16:36	-- should solve to SizeUniv
+comment	328:17:9-361:17:42	-- Error WAS: univSort _3 != Setω
+sym	363:19:1-363:19:1	SymVirtualSemi
+id	363:19:1-364:19:2	S
+sym	365:19:3-366:19:4	SymColon
+id	367:19:5-370:19:8	S-U
+sym	371:20:1-371:20:1	SymVirtualSemi
+id	371:20:1-372:20:2	S
+sym	373:20:3-374:20:4	SymEqual
+sym	375:20:5-376:20:6	SymUnderscore
+comment	379:20:9-402:20:32	-- should solve to Size
+sym	404:22:1-404:22:1	SymVirtualSemi
+id	404:22:1-407:22:4	foo
+sym	408:22:5-409:22:6	SymColon
+id	410:22:7-411:22:8	S
+sym	412:22:9-413:22:10	SymArrow
+id	414:22:11-415:22:12	S
+sym	416:23:1-416:23:1	SymVirtualSemi
+id	416:23:1-419:23:4	foo
+id	420:23:5-421:23:6	i
+sym	422:23:7-423:23:8	SymEqual
+id	424:23:9-425:23:10	∞
+sym	427:25:1-427:25:1	SymVirtualSemi
+id	427:25:1-439:25:13	mutual-block
+sym	440:25:14-441:25:15	SymEqual
+id	442:25:16-445:25:19	END
+#end	ok	67

@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/BuiltinAbstractNatural.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2016-10-11, AIM XXIV
+comment	34:2:1-90:2:57	-- We cannot bind NATURAL to an abstract version of Nat.
+sym	92:4:1-92:4:1	SymOpenVirtualBrace
+kw	92:4:1-100:4:9	KwAbstract
+sym	103:5:3-103:5:3	SymOpenVirtualBrace
+kw	103:5:3-107:5:7	KwData
+id	108:5:8-109:5:9	ℕ
+sym	110:5:10-111:5:11	SymColon
+id	112:5:12-115:5:15	Set
+kw	116:5:16-121:5:21	KwWhere
+sym	126:6:5-126:6:5	SymOpenVirtualBrace
+id	126:6:5-130:6:9	zero
+sym	131:6:10-132:6:11	SymColon
+id	133:6:12-134:6:13	ℕ
+sym	139:7:5-139:7:5	SymVirtualSemi
+id	139:7:5-142:7:8	suc
+sym	143:7:9-144:7:10	SymColon
+id	145:7:11-146:7:12	ℕ
+sym	147:7:13-148:7:14	SymArrow
+id	149:7:15-150:7:16	ℕ
+sym	152:9:1-152:9:1	SymCloseVirtualBrace
+sym	152:9:1-152:9:1	SymCloseVirtualBrace
+sym	152:9:1-152:9:1	SymVirtualSemi
+sym	152:9:1-155:9:4	SymOpenPragma
+kw	156:9:5-163:9:12	KwBUILTIN
+str	164:9:13-171:9:20	NATURAL
+str	172:9:21-173:9:22	ℕ
+sym	174:9:23-177:9:26	SymClosePragma
+#end	ok	28

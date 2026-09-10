@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue7815.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue7815
+kw	18:1:18-23:1:23	KwWhere
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+sym	24:2:1-24:2:1	SymCloseVirtualBrace
+sym	24:2:1-24:2:1	SymVirtualSemi
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-32:2:9	X
+kw	33:2:10-38:2:15	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-45:3:7	KwModule
+sym	46:3:8-47:3:9	SymUnderscore
+sym	50:4:3-51:4:4	SymOpenParen
+id	51:4:4-52:4:5	a
+sym	53:4:6-54:4:7	SymColon
+id	55:4:8-58:4:11	Set
+sym	58:4:11-59:4:12	SymCloseParen
+comment	60:4:13-124:4:77	-- Before fixing issue 7815, `a` and `Set` were not highlighted.
+sym	127:5:3-128:5:4	SymOpenParen
+kw	128:5:4-131:5:7	KwLet
+sym	132:5:8-132:5:8	SymOpenVirtualBrace
+kw	132:5:8-138:5:14	KwModule
+id	139:5:15-140:5:16	Y
+sym	141:5:17-142:5:18	SymEqual
+id	143:5:19-144:5:20	X
+sym	144:5:20-145:5:21	SymCloseParen
+sym	148:6:3-148:6:3	SymCloseVirtualBrace
+kw	148:6:3-153:6:8	KwWhere
+sym	154:7:1-154:7:1	SymOpenVirtualBrace
+sym	154:7:1-154:7:1	SymCloseVirtualBrace
+#end	ok	33

@@ -1,0 +1,9 @@
+#agda-tokens	1
+#file	Fail/Issue6173/Import.agda
+#filetype	AgdaFileType
+comment	1:1:1-38:1:38	-- Module header missing by intention
+comment	40:3:1-80:3:41	-- Import some module that is error-free
+sym	81:4:1-81:4:1	SymOpenVirtualBrace
+kw	81:4:1-87:4:7	KwImport
+qid	88:4:8-93:4:13	88:4:8-90:4:10=A	90:4:10-92:4:12=B	92:4:12-93:4:13=M
+#end	ok	5

@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Fail/Issue3289-rhs.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-29:1:29	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-29:1:29=Nat
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-37:3:7	KwRecord
+id	38:3:8-39:3:9	R
+sym	40:3:10-41:3:11	SymColon
+id	42:3:12-45:3:15	Set
+kw	46:3:16-51:3:21	KwWhere
+sym	54:4:3-54:4:3	SymOpenVirtualBrace
+kw	54:4:3-59:4:8	KwField
+sym	64:5:5-64:5:5	SymOpenVirtualBrace
+id	64:5:5-65:5:6	x
+sym	66:5:7-67:5:8	SymColon
+id	68:5:9-71:5:12	Nat
+sym	73:7:1-73:7:1	SymCloseVirtualBrace
+sym	73:7:1-73:7:1	SymCloseVirtualBrace
+sym	73:7:1-73:7:1	SymVirtualSemi
+kw	73:7:1-77:7:5	KwOpen
+id	78:7:6-79:7:7	R
+sym	80:7:8-82:7:10	SymDoubleOpenBrace False
+sym	82:7:10-85:7:13	SymEllipsis
+sym	85:7:13-86:7:14	SymCloseBrace
+sym	86:7:14-87:7:15	SymCloseBrace
+sym	89:9:1-89:9:1	SymVirtualSemi
+id	89:9:1-91:9:3	f₁
+sym	92:9:4-93:9:5	SymColon
+id	94:9:6-95:9:7	R
+comment	97:11:1-113:11:17	-- This is fine.
+sym	114:12:1-114:12:1	SymVirtualSemi
+id	114:12:1-115:12:2	x
+sym	116:12:3-117:12:4	SymDoubleOpenBrace True
+id	118:12:5-120:12:7	f₁
+sym	121:12:8-122:12:9	SymDoubleCloseBrace True
+sym	123:12:10-124:12:11	SymEqual
+lit	125:12:12-126:12:13	LitNat	0
+comment	128:14:1-168:14:41	-- WAS: THIS WORKS BUT MAKES NO SENSE!!!
+sym	169:15:1-169:15:1	SymVirtualSemi
+sym	169:15:1-170:15:2	SymUnderscore
+sym	171:15:3-172:15:4	SymColon
+id	173:15:5-176:15:8	Nat
+sym	177:16:1-177:16:1	SymVirtualSemi
+sym	177:16:1-178:16:2	SymUnderscore
+sym	179:16:3-180:16:4	SymEqual
+id	181:16:5-183:16:7	f₁
+sym	184:16:8-186:16:10	SymDoubleOpenBrace False
+sym	187:16:11-188:16:12	SymDot
+id	188:16:12-189:16:13	x
+sym	190:16:14-191:16:15	SymCloseBrace
+sym	191:16:15-192:16:16	SymCloseBrace
+comment	194:18:1-219:18:26	-- Should raise an error.
+comment	221:20:1-268:20:48	-- Illegal hiding in postfix projection  ⦃ .x ⦄
+comment	269:21:1-301:21:33	-- when scope checking f₁ ⦃ .x ⦄
+#end	ok	54

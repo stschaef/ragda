@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Fail/Issue3855c.agda
+#filetype	AgdaFileType
+comment	1:1:1-52:1:52	-- Andreas, 2019-06-25, issue #3855 reported by nad
+comment	53:2:1-99:2:47	-- Constraint solver needs to respect erasure.
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+sym	101:4:1-104:4:4	SymOpenPragma
+kw	105:4:5-112:4:12	KwOPTIONS
+str	113:4:13-122:4:22	--erasure
+sym	123:4:23-126:4:26	SymClosePragma
+sym	128:6:1-128:6:1	SymVirtualSemi
+kw	128:6:1-132:6:5	KwOpen
+kw	133:6:6-139:6:12	KwImport
+qid	140:6:13-157:6:30	140:6:13-145:6:18=Agda	145:6:18-153:6:26=Builtin	153:6:26-157:6:30=Bool
+sym	159:8:1-159:8:1	SymVirtualSemi
+kw	159:8:1-165:8:7	KwModule
+sym	166:8:8-167:8:9	SymUnderscore
+kw	168:8:10-173:8:15	KwWhere
+sym	177:10:3-177:10:3	SymOpenVirtualBrace
+kw	177:10:3-183:10:9	KwRecord
+id	184:10:10-186:10:12	RB
+sym	187:10:13-188:10:14	SymOpenParen
+id	188:10:14-189:10:15	b
+sym	190:10:16-191:10:17	SymColon
+id	192:10:18-196:10:22	Bool
+sym	196:10:22-197:10:23	SymCloseParen
+sym	198:10:24-199:10:25	SymColon
+id	200:10:26-203:10:29	Set
+kw	204:10:30-209:10:35	KwWhere
+sym	214:11:5-214:11:5	SymOpenVirtualBrace
+id	214:11:5-218:11:9	bPar
+sym	219:11:10-220:11:11	SymColon
+id	221:11:12-225:11:16	Bool
+sym	230:12:5-230:12:5	SymVirtualSemi
+id	230:12:5-234:12:9	bPar
+sym	235:12:10-236:12:11	SymEqual
+id	237:12:12-238:12:13	b
+sym	242:14:3-242:14:3	SymCloseVirtualBrace
+sym	242:14:3-242:14:3	SymVirtualSemi
+id	242:14:3-248:14:9	myBPar
+sym	249:14:10-250:14:11	SymColon
+sym	251:14:12-252:14:13	SymOpenParen
+sym	252:14:13-253:14:14	SymAs
+lit	253:14:14-254:14:15	LitNat	0
+id	255:14:16-256:14:17	b
+sym	257:14:18-258:14:19	SymColon
+id	259:14:20-263:14:24	Bool
+sym	263:14:24-264:14:25	SymCloseParen
+sym	265:14:26-266:14:27	SymArrow
+id	267:14:28-269:14:30	RB
+id	270:14:31-271:14:32	b
+sym	272:14:33-273:14:34	SymArrow
+id	274:14:35-278:14:39	Bool
+sym	281:15:3-281:15:3	SymVirtualSemi
+id	281:15:3-287:15:9	myBPar
+id	288:15:10-289:15:11	b
+id	290:15:12-291:15:13	r
+sym	292:15:14-293:15:15	SymEqual
+qid	294:15:16-301:15:23	294:15:16-297:15:19=RB	297:15:19-301:15:23=bPar
+sym	302:15:24-303:15:25	SymOpenBrace
+id	303:15:25-304:15:26	b
+sym	305:15:27-306:15:28	SymEqual
+sym	307:15:29-312:15:34	SymQuestionMark
+sym	312:15:34-313:15:35	SymCloseBrace
+id	314:15:36-315:15:37	r
+comment	324:15:46-345:15:67	-- should be rejected
+#end	ok	63

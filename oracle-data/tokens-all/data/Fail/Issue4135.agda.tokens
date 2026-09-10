@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Fail/Issue4135.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-06-17, issue #4135
+comment	37:2:1-99:2:63	-- Constructor disambiguation on should only instantiate metas
+comment	100:3:1-119:3:20	-- in a unique way.
+comment	121:5:1-152:5:32	-- {-# OPTIONS -v tc.lhs:10 #-}
+comment	153:6:1-190:6:38	-- {-# OPTIONS -v tc.lhs.split:40 #-}
+comment	191:7:1-229:7:39	-- {-# OPTIONS -v tc.lhs.disamb:40 #-}
+sym	231:9:1-231:9:1	SymOpenVirtualBrace
+kw	231:9:1-235:9:5	KwData
+id	236:9:6-240:9:10	Bool
+sym	241:9:11-242:9:12	SymColon
+id	243:9:13-246:9:16	Set
+kw	247:9:17-252:9:22	KwWhere
+sym	255:10:3-255:10:3	SymOpenVirtualBrace
+id	255:10:3-259:10:7	true
+id	260:10:8-265:10:13	false
+sym	266:10:14-267:10:15	SymColon
+id	268:10:16-272:10:20	Bool
+sym	274:12:1-274:12:1	SymCloseVirtualBrace
+sym	274:12:1-274:12:1	SymVirtualSemi
+kw	274:12:1-280:12:7	KwModule
+id	281:12:8-284:12:11	Foo
+sym	285:12:12-286:12:13	SymOpenParen
+id	286:12:13-287:12:14	b
+sym	288:12:15-289:12:16	SymColon
+id	290:12:17-294:12:21	Bool
+sym	294:12:21-295:12:22	SymCloseParen
+kw	296:12:23-301:12:28	KwWhere
+sym	305:14:3-305:14:3	SymOpenVirtualBrace
+kw	305:14:3-309:14:7	KwData
+id	310:14:8-311:14:9	D
+sym	312:14:10-313:14:11	SymColon
+id	314:14:12-317:14:15	Set
+kw	318:14:16-323:14:21	KwWhere
+sym	328:15:5-328:15:5	SymOpenVirtualBrace
+id	328:15:5-329:15:6	c
+sym	330:15:7-331:15:8	SymColon
+id	332:15:9-333:15:10	D
+sym	335:17:1-335:17:1	SymCloseVirtualBrace
+sym	335:17:1-335:17:1	SymCloseVirtualBrace
+sym	335:17:1-335:17:1	SymVirtualSemi
+kw	335:17:1-339:17:5	KwOpen
+kw	340:17:6-346:17:12	KwModule
+id	347:17:13-351:17:17	True
+sym	353:17:19-354:17:20	SymEqual
+id	355:17:21-358:17:24	Foo
+id	359:17:25-363:17:29	true
+sym	364:18:1-364:18:1	SymVirtualSemi
+kw	364:18:1-368:18:5	KwOpen
+kw	369:18:6-375:18:12	KwModule
+id	376:18:13-381:18:18	False
+sym	382:18:19-383:18:20	SymEqual
+id	384:18:21-387:18:24	Foo
+id	388:18:25-393:18:30	false
+sym	395:20:1-395:20:1	SymVirtualSemi
+id	395:20:1-399:20:5	test
+sym	400:20:6-401:20:7	SymColon
+qid	402:20:8-407:20:13	402:20:8-406:20:12=Foo	406:20:12-407:20:13=D
+sym	408:20:14-409:20:15	SymQuestionMark
+sym	410:20:16-411:20:17	SymArrow
+id	412:20:18-415:20:21	Set
+sym	416:21:1-416:21:1	SymVirtualSemi
+id	416:21:1-420:21:5	test
+id	421:21:6-422:21:7	c
+sym	423:21:8-424:21:9	SymEqual
+sym	425:21:10-426:21:11	SymQuestionMark
+comment	428:23:1-438:23:11	-- C-c C-=
+comment	440:25:1-458:25:19	-- EXPECTED ERROR:
+comment	459:26:1-486:26:28	-- Ambiguous constructor c.
+comment	487:27:1-493:27:7	-- ...
+comment	494:28:1-547:28:54	-- when checking that the pattern c has type Foo.D ?0
+#end	ok	70

@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Succeed/Issue4265b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-36:1:36	--no-syntactic-equality
+sym	37:1:37-40:1:40	SymClosePragma
+sym	42:3:1-42:3:1	SymVirtualSemi
+kw	42:3:1-46:3:5	KwOpen
+kw	47:3:6-53:3:12	KwImport
+qid	54:3:13-68:3:27	54:3:13-59:3:18=Agda	59:3:18-68:3:27=Primitive
+sym	70:5:1-70:5:1	SymVirtualSemi
+kw	70:5:1-78:5:9	KwVariable
+sym	81:6:3-81:6:3	SymOpenVirtualBrace
+id	81:6:3-82:6:4	ℓ
+sym	83:6:5-84:6:6	SymColon
+id	85:6:7-90:6:12	Level
+sym	93:7:3-93:7:3	SymVirtualSemi
+id	93:7:3-94:7:4	A
+sym	95:7:5-96:7:6	SymColon
+id	97:7:7-100:7:10	Set
+id	101:7:11-102:7:12	ℓ
+sym	105:8:3-105:8:3	SymVirtualSemi
+id	105:8:3-106:8:4	P
+sym	107:8:5-108:8:6	SymColon
+id	109:8:7-110:8:8	A
+sym	111:8:9-112:8:10	SymArrow
+id	113:8:11-116:8:14	Set
+id	117:8:15-118:8:16	ℓ
+#end	ok	27

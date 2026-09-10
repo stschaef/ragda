@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Succeed/Issue922.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2013-10-21 reported by Christian Sattler
+sym	54:2:1-54:2:1	SymOpenVirtualBrace
+sym	54:2:1-57:2:4	SymOpenPragma
+kw	58:2:5-65:2:12	KwOPTIONS
+str	66:2:13-88:2:35	--allow-unsolved-metas
+sym	89:2:36-92:2:39	SymClosePragma
+sym	93:3:1-93:3:1	SymVirtualSemi
+kw	93:3:1-99:3:7	KwModule
+id	100:3:8-108:3:16	Issue922
+kw	109:3:17-114:3:22	KwWhere
+sym	116:5:1-116:5:1	SymOpenVirtualBrace
+sym	116:5:1-116:5:1	SymCloseVirtualBrace
+sym	116:5:1-116:5:1	SymVirtualSemi
+kw	116:5:1-122:5:7	KwImport
+qid	123:5:8-135:5:20	123:5:8-130:5:15=Common	130:5:15-135:5:20=Level
+sym	137:7:1-137:7:1	SymVirtualSemi
+id	137:7:1-138:7:2	f
+sym	139:7:3-140:7:4	SymColon
+id	141:7:5-144:7:8	Set
+sym	145:7:9-146:7:10	SymArrow
+id	147:7:11-150:7:14	Set
+sym	151:7:15-152:7:16	SymArrow
+id	153:7:17-156:7:20	Set
+sym	157:8:1-157:8:1	SymVirtualSemi
+id	157:8:1-158:8:2	f
+id	159:8:3-160:8:4	x
+sym	161:8:5-162:8:6	SymUnderscore
+sym	163:8:7-164:8:8	SymEqual
+id	165:8:9-166:8:10	x
+comment	169:8:13-203:8:47	-- Note: second argument is unused
+sym	205:10:1-205:10:1	SymVirtualSemi
+kw	205:10:1-211:10:7	KwModule
+sym	212:10:8-213:10:9	SymUnderscore
+sym	214:10:10-215:10:11	SymOpenParen
+sym	215:10:11-216:10:12	SymUnderscore
+sym	217:10:13-218:10:14	SymColon
+id	219:10:15-220:10:16	f
+sym	221:10:17-222:10:18	SymQuestionMark
+sym	223:10:19-224:10:20	SymQuestionMark
+sym	224:10:20-225:10:21	SymCloseParen
+kw	226:10:22-231:10:27	KwWhere
+sym	234:11:3-234:11:3	SymOpenVirtualBrace
+id	234:11:3-235:11:4	g
+sym	236:11:5-237:11:6	SymEqual
+id	238:11:7-239:11:8	f
+comment	242:12:3-300:12:61	-- Here an instance search for the unused argument (2nd ?)
+comment	303:13:3-319:13:19	-- is triggered.
+comment	321:15:1-382:15:62	-- Problem WAS: instance search was started in wrong context.
+#end	ok	48

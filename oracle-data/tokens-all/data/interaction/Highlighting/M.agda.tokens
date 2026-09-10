@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	interaction/Highlighting/M.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-22:1:22	8:1:8-21:1:21=Highlighting	21:1:21-22:1:22=M
+kw	23:1:23-28:1:28	KwWhere
+sym	30:3:1-30:3:1	SymOpenVirtualBrace
+sym	30:3:1-30:3:1	SymCloseVirtualBrace
+sym	30:3:1-30:3:1	SymVirtualSemi
+kw	30:3:1-39:3:10	KwPostulate
+sym	42:4:3-42:4:3	SymOpenVirtualBrace
+id	42:4:3-43:4:4	ℕ
+sym	44:4:5-45:4:6	SymColon
+id	46:4:7-49:4:10	Set
+sym	52:5:3-52:5:3	SymVirtualSemi
+id	52:5:3-55:5:6	_+_
+id	56:5:7-59:5:10	_*_
+sym	60:5:11-61:5:12	SymColon
+sym	62:5:13-63:5:14	SymOpenParen
+id	63:5:14-64:5:15	x
+id	65:5:16-66:5:17	y
+sym	67:5:18-68:5:19	SymColon
+id	69:5:20-70:5:21	ℕ
+sym	70:5:21-71:5:22	SymCloseParen
+sym	72:5:23-73:5:24	SymArrow
+id	74:5:25-75:5:26	ℕ
+#end	ok	24

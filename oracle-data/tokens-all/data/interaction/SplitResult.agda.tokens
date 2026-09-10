@@ -1,0 +1,283 @@
+#agda-tokens	1
+#file	interaction/SplitResult.agda
+#filetype	AgdaFileType
+comment	1:1:1-42:1:42	-- {-# OPTIONS -v interaction.case:90 #-}
+sym	44:3:1-44:3:1	SymOpenVirtualBrace
+kw	44:3:1-50:3:7	KwModule
+id	51:3:8-62:3:19	SplitResult
+kw	63:3:20-68:3:25	KwWhere
+sym	70:5:1-70:5:1	SymOpenVirtualBrace
+sym	70:5:1-70:5:1	SymCloseVirtualBrace
+sym	70:5:1-70:5:1	SymVirtualSemi
+kw	70:5:1-74:5:5	KwOpen
+kw	75:5:6-81:5:12	KwImport
+qid	82:5:13-96:5:27	82:5:13-89:5:20=Common	89:5:20-96:5:27=Product
+sym	98:7:1-98:7:1	SymVirtualSemi
+id	98:7:1-102:7:5	test
+sym	103:7:6-104:7:7	SymColon
+sym	105:7:8-106:7:9	SymOpenBrace
+id	106:7:9-107:7:10	A
+id	108:7:11-109:7:12	B
+sym	110:7:13-111:7:14	SymColon
+id	112:7:15-115:7:18	Set
+sym	115:7:18-116:7:19	SymCloseBrace
+sym	117:7:20-118:7:21	SymOpenParen
+id	118:7:21-119:7:22	a
+sym	120:7:23-121:7:24	SymColon
+id	122:7:25-123:7:26	A
+sym	123:7:26-124:7:27	SymCloseParen
+sym	125:7:28-126:7:29	SymOpenParen
+id	126:7:29-127:7:30	b
+sym	128:7:31-129:7:32	SymColon
+id	130:7:33-131:7:34	B
+sym	131:7:34-132:7:35	SymCloseParen
+sym	133:7:36-134:7:37	SymArrow
+id	135:7:38-136:7:39	A
+id	137:7:40-138:7:41	×
+id	139:7:42-140:7:43	B
+sym	141:8:1-141:8:1	SymVirtualSemi
+id	141:8:1-145:8:5	test
+id	146:8:6-147:8:7	a
+id	148:8:8-149:8:9	b
+sym	150:8:10-151:8:11	SymEqual
+sym	152:8:12-156:8:16	SymQuestionMark
+comment	157:9:1-169:9:13	-- expected:
+comment	170:10:1-196:10:27	-- proj₁ (test a b) = {!!}
+comment	197:11:1-223:11:27	-- proj₂ (test a b) = {!!}
+sym	225:13:1-225:13:1	SymVirtualSemi
+id	225:13:1-232:13:8	testFun
+sym	233:13:9-234:13:10	SymColon
+sym	235:13:11-236:13:12	SymOpenBrace
+id	236:13:12-237:13:13	A
+id	238:13:14-239:13:15	B
+sym	240:13:16-241:13:17	SymColon
+id	242:13:18-245:13:21	Set
+sym	245:13:21-246:13:22	SymCloseBrace
+sym	247:13:23-248:13:24	SymOpenParen
+id	248:13:24-249:13:25	a
+sym	250:13:26-251:13:27	SymColon
+id	252:13:28-253:13:29	A
+sym	253:13:29-254:13:30	SymCloseParen
+sym	255:13:31-256:13:32	SymOpenParen
+id	256:13:32-257:13:33	b
+sym	258:13:34-259:13:35	SymColon
+id	260:13:36-261:13:37	B
+sym	261:13:37-262:13:38	SymCloseParen
+sym	263:13:39-264:13:40	SymArrow
+id	265:13:41-266:13:42	A
+id	267:13:43-268:13:44	×
+id	269:13:45-270:13:46	B
+sym	271:14:1-271:14:1	SymVirtualSemi
+id	271:14:1-278:14:8	testFun
+sym	279:14:9-280:14:10	SymEqual
+sym	281:14:11-285:14:15	SymQuestionMark
+comment	286:15:1-298:15:13	-- expected:
+comment	299:16:1-320:16:22	-- testFun a b = {!!}
+sym	322:18:1-322:18:1	SymVirtualSemi
+kw	322:18:1-328:18:7	KwRecord
+id	329:18:8-335:18:14	FunRec
+sym	336:18:15-337:18:16	SymOpenParen
+id	337:18:16-338:18:17	A
+sym	339:18:18-340:18:19	SymColon
+id	341:18:20-344:18:23	Set
+sym	344:18:23-345:18:24	SymCloseParen
+sym	346:18:25-347:18:26	SymColon
+id	348:18:27-351:18:30	Set
+kw	352:18:31-357:18:36	KwWhere
+sym	360:19:3-360:19:3	SymOpenVirtualBrace
+kw	360:19:3-365:19:8	KwField
+sym	366:19:9-366:19:9	SymOpenVirtualBrace
+id	366:19:9-374:19:17	funField
+sym	375:19:18-376:19:19	SymColon
+id	377:19:20-378:19:21	A
+sym	379:19:22-380:19:23	SymArrow
+id	381:19:24-382:19:25	A
+sym	383:20:1-383:20:1	SymCloseVirtualBrace
+sym	383:20:1-383:20:1	SymCloseVirtualBrace
+sym	383:20:1-383:20:1	SymVirtualSemi
+kw	383:20:1-387:20:5	KwOpen
+id	388:20:6-394:20:12	FunRec
+sym	396:22:1-396:22:1	SymVirtualSemi
+id	396:22:1-406:22:11	testFunRec
+sym	407:22:12-408:22:13	SymColon
+kw	409:22:14-410:22:15	KwForall
+sym	410:22:15-411:22:16	SymOpenBrace
+id	411:22:16-412:22:17	A
+sym	412:22:17-413:22:18	SymCloseBrace
+sym	414:22:19-415:22:20	SymArrow
+id	416:22:21-422:22:27	FunRec
+id	423:22:28-424:22:29	A
+sym	425:23:1-425:23:1	SymVirtualSemi
+id	425:23:1-435:23:11	testFunRec
+sym	436:23:12-437:23:13	SymEqual
+sym	438:23:14-442:23:18	SymQuestionMark
+comment	443:24:1-474:24:32	-- expected (since 2016-05-03):
+comment	475:25:1-504:25:30	-- funField testFunRec = {!!}
+sym	506:27:1-506:27:1	SymVirtualSemi
+kw	506:27:1-512:27:7	KwRecord
+id	513:27:8-514:27:9	⊤
+sym	515:27:10-516:27:11	SymColon
+id	517:27:12-520:27:15	Set
+kw	521:27:16-526:27:21	KwWhere
+sym	528:29:1-528:29:1	SymOpenVirtualBrace
+sym	528:29:1-528:29:1	SymCloseVirtualBrace
+sym	528:29:1-528:29:1	SymVirtualSemi
+id	528:29:1-537:29:10	issue4536
+sym	538:29:11-539:29:12	SymColon
+id	540:29:13-541:29:14	⊤
+sym	542:30:1-542:30:1	SymVirtualSemi
+id	542:30:1-551:30:10	issue4536
+sym	552:30:11-553:30:12	SymEqual
+sym	554:30:13-558:30:17	SymQuestionMark
+comment	559:31:1-570:31:12	-- expected
+comment	571:32:1-594:32:24	-- issue4536 = record{}
+comment	596:34:1-631:34:36	-- Andreas, 2025-10-22, issue #8153
+comment	632:35:1-682:35:51	-- When introducing hidden arguments into the lhs,
+comment	683:36:1-747:36:65	-- bindings with unparsable generalized names should be skipped.
+sym	749:38:1-749:38:1	SymVirtualSemi
+kw	749:38:1-755:38:7	KwModule
+id	756:38:8-765:38:17	Issue8153
+kw	766:38:18-771:38:23	KwWhere
+sym	774:39:3-774:39:3	SymOpenVirtualBrace
+kw	774:39:3-778:39:7	KwOpen
+kw	779:39:8-785:39:14	KwImport
+qid	786:39:15-800:39:29	786:39:15-791:39:20=Agda	791:39:20-800:39:29=Primitive
+sym	804:41:3-804:41:3	SymVirtualSemi
+kw	804:41:3-812:41:11	KwVariable
+sym	817:42:5-817:42:5	SymOpenVirtualBrace
+id	817:42:5-818:42:6	l
+sym	821:42:9-822:42:10	SymColon
+id	823:42:11-828:42:16	Level
+sym	833:43:5-833:43:5	SymVirtualSemi
+id	833:43:5-834:43:6	A
+id	835:43:7-836:43:8	B
+sym	837:43:9-838:43:10	SymColon
+id	839:43:11-842:43:14	Set
+id	843:43:15-844:43:16	l
+sym	849:44:5-849:44:5	SymVirtualSemi
+id	849:44:5-850:44:6	x
+sym	853:44:9-854:44:10	SymColon
+id	855:44:11-856:44:12	A
+comment	860:46:3-891:46:34	-- Intermittent bug after #8154
+sym	894:47:3-894:47:3	SymCloseVirtualBrace
+sym	894:47:3-894:47:3	SymVirtualSemi
+id	894:47:3-897:47:6	mix
+sym	898:47:7-899:47:8	SymColon
+sym	900:47:9-901:47:10	SymOpenParen
+id	901:47:10-902:47:11	y
+sym	903:47:12-904:47:13	SymColon
+id	905:47:14-906:47:15	A
+sym	906:47:15-907:47:16	SymCloseParen
+sym	908:47:17-909:47:18	SymOpenParen
+id	909:47:18-910:47:19	R
+sym	911:47:20-912:47:21	SymColon
+id	913:47:22-914:47:23	B
+sym	915:47:24-916:47:25	SymArrow
+sym	917:47:26-918:47:27	SymOpenBrace
+id	918:47:27-919:47:28	C
+sym	920:47:29-921:47:30	SymColon
+id	922:47:31-925:47:34	Set
+sym	925:47:34-926:47:35	SymCloseBrace
+sym	927:47:36-928:47:37	SymArrow
+id	929:47:38-930:47:39	C
+sym	931:47:40-932:47:41	SymArrow
+id	933:47:42-936:47:45	Set
+sym	936:47:45-937:47:46	SymCloseParen
+sym	938:47:47-939:47:48	SymOpenParen
+id	939:47:48-940:47:49	p
+sym	941:47:50-942:47:51	SymColon
+id	943:47:52-944:47:53	R
+id	945:47:54-946:47:55	x
+id	947:47:56-948:47:57	y
+sym	948:47:57-949:47:58	SymCloseParen
+sym	950:47:59-951:47:60	SymArrow
+id	952:47:61-953:47:62	R
+id	954:47:63-955:47:64	x
+id	956:47:65-957:47:66	y
+sym	960:48:3-960:48:3	SymVirtualSemi
+id	960:48:3-963:48:6	mix
+sym	964:48:7-965:48:8	SymEqual
+sym	966:48:9-970:48:13	SymQuestionMark
+comment	974:50:3-993:50:22	-- WAS after #8154:
+comment	996:51:3-1025:51:32	--   mix {B = B} y R p = {!!}
+comment	1028:52:3-1030:52:5	--
+comment	1033:53:3-1045:53:15	-- Expected:
+comment	1048:54:3-1069:54:24	--   mix y R p = {!!}
+sym	1073:56:3-1073:56:3	SymVirtualSemi
+id	1073:56:3-1075:56:5	id
+sym	1076:56:6-1077:56:7	SymColon
+id	1078:56:8-1079:56:9	A
+sym	1080:56:10-1081:56:11	SymArrow
+id	1082:56:12-1083:56:13	A
+sym	1086:57:3-1086:57:3	SymVirtualSemi
+id	1086:57:3-1088:57:5	id
+sym	1089:57:6-1090:57:7	SymEqual
+sym	1091:57:8-1095:57:12	SymQuestionMark
+comment	1100:58:5-1126:58:31	-- C-c C-x C-h C-c C-c RET
+comment	1130:60:3-1137:60:10	-- WAS:
+comment	1140:61:3-1163:61:26	--   id {A.l} {A} x = ?
+comment	1166:62:3-1168:62:5	--
+comment	1171:63:3-1183:63:15	-- Expected:
+comment	1186:64:3-1207:64:24	--   id {A = A} x = ?
+comment	1209:66:1-1244:66:36	-- Andreas, 2025-10-25, issue #8157
+comment	1245:67:1-1288:67:44	-- Splitting makes instance clauses vanish.
+sym	1290:69:1-1290:69:1	SymCloseVirtualBrace
+sym	1290:69:1-1290:69:1	SymVirtualSemi
+kw	1290:69:1-1296:69:7	KwModule
+id	1297:69:8-1306:69:17	Issue8157
+kw	1307:69:18-1312:69:23	KwWhere
+sym	1315:70:3-1315:70:3	SymOpenVirtualBrace
+kw	1315:70:3-1319:70:7	KwOpen
+kw	1320:70:8-1326:70:14	KwImport
+qid	1327:70:15-1343:70:31	1327:70:15-1332:70:20=Agda	1332:70:20-1340:70:28=Builtin	1340:70:28-1343:70:31=Nat
+sym	1347:72:3-1347:72:3	SymVirtualSemi
+kw	1347:72:3-1356:72:12	KwPostulate
+sym	1361:73:5-1361:73:5	SymOpenVirtualBrace
+id	1361:73:5-1362:73:6	A
+sym	1363:73:7-1364:73:8	SymColon
+id	1365:73:9-1368:73:12	Set
+sym	1373:74:5-1373:74:5	SymVirtualSemi
+kw	1373:74:5-1381:74:13	KwInstance
+sym	1382:74:14-1382:74:14	SymOpenVirtualBrace
+id	1382:74:14-1383:74:15	a
+sym	1384:74:16-1385:74:17	SymColon
+id	1386:74:18-1387:74:19	A
+sym	1391:76:3-1391:76:3	SymCloseVirtualBrace
+sym	1391:76:3-1391:76:3	SymCloseVirtualBrace
+sym	1391:76:3-1391:76:3	SymVirtualSemi
+kw	1391:76:3-1397:76:9	KwRecord
+id	1398:76:10-1399:76:11	R
+sym	1400:76:12-1401:76:13	SymColon
+id	1402:76:14-1405:76:17	Set
+kw	1406:76:18-1411:76:23	KwWhere
+sym	1416:77:5-1416:77:5	SymOpenVirtualBrace
+kw	1416:77:5-1421:77:10	KwField
+sym	1422:77:11-1422:77:11	SymOpenVirtualBrace
+sym	1422:77:11-1424:77:13	SymDoubleOpenBrace False
+id	1424:77:13-1425:77:14	i
+sym	1425:77:14-1426:77:15	SymCloseBrace
+sym	1426:77:15-1427:77:16	SymCloseBrace
+sym	1428:77:17-1429:77:18	SymColon
+id	1430:77:19-1431:77:20	A
+sym	1435:79:3-1435:79:3	SymCloseVirtualBrace
+sym	1435:79:3-1435:79:3	SymCloseVirtualBrace
+sym	1435:79:3-1435:79:3	SymVirtualSemi
+id	1435:79:3-1444:79:12	issue8157
+sym	1445:79:13-1446:79:14	SymColon
+id	1447:79:15-1450:79:18	Nat
+sym	1451:79:19-1452:79:20	SymArrow
+id	1453:79:21-1454:79:22	R
+sym	1457:80:3-1457:80:3	SymVirtualSemi
+id	1457:80:3-1466:80:12	issue8157
+id	1467:80:13-1468:80:14	n
+sym	1469:80:15-1470:80:16	SymDot
+qid	1470:80:16-1473:80:19	1470:80:16-1472:80:18=R	1472:80:18-1473:80:19=i
+sym	1474:80:20-1475:80:21	SymEqual
+sym	1476:80:22-1481:80:27	SymQuestionMark
+comment	1483:80:29-1496:80:42	-- C-c -C-c n
+comment	1500:82:3-1556:82:59	-- Splitting here makes the clause disappear as a whole.
+comment	1559:83:3-1561:83:5	--
+comment	1564:84:3-1621:84:60	-- Expected:  Splitting succeeds ordinarily and produces:
+comment	1624:85:3-1651:85:30	--    test zero    .R.i = ?
+comment	1654:86:3-1681:86:30	--    test (suc n) .R.i = ?
+#end	ok	279

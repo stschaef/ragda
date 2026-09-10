@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	interaction/Issue2174a.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-11-18, issue #2174
+comment	37:2:1-69:2:33	-- report and test case by Nisse
+sym	71:4:1-71:4:1	SymOpenVirtualBrace
+kw	71:4:1-80:4:10	KwPostulate
+sym	83:5:3-83:5:3	SymOpenVirtualBrace
+id	83:5:3-84:5:4	F
+sym	85:5:5-86:5:6	SymColon
+id	87:5:7-90:5:10	Set
+sym	91:5:11-92:5:12	SymArrow
+id	93:5:13-96:5:16	Set
+sym	97:5:17-98:5:18	SymArrow
+id	99:5:19-102:5:22	Set
+sym	104:7:1-104:7:1	SymCloseVirtualBrace
+sym	104:7:1-104:7:1	SymVirtualSemi
+id	104:7:1-105:7:2	G
+sym	106:7:3-107:7:4	SymColon
+id	108:7:5-111:7:8	Set
+sym	112:8:1-112:8:1	SymVirtualSemi
+id	112:8:1-113:8:2	G
+sym	114:8:3-115:8:4	SymEqual
+sym	116:8:5-120:8:9	SymQuestionMark
+comment	122:10:1-201:10:80	-- WAS: giving first F ? and then F ? ? lead to one of the metas not goalified.
+comment	203:12:1-250:12:48	-- Should succeed now, see script Issue2174a.sh
+#end	ok	23

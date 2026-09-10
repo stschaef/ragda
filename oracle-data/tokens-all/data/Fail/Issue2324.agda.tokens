@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Fail/Issue2324.agda
+#filetype	AgdaFileType
+comment	1:1:1-15:1:15	-- Issue #2324
+comment	16:2:1-77:2:62	-- Prevent 'with' on a module parameter through the backdoor.
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+id	79:4:1-86:4:8	Type-of
+sym	87:4:9-88:4:10	SymColon
+sym	89:4:11-90:4:12	SymOpenBrace
+id	90:4:12-91:4:13	A
+sym	92:4:14-93:4:15	SymColon
+id	94:4:16-97:4:19	Set
+sym	97:4:19-98:4:20	SymCloseBrace
+sym	99:4:21-100:4:22	SymArrow
+id	101:4:23-102:4:24	A
+sym	103:4:25-104:4:26	SymArrow
+id	105:4:27-108:4:30	Set
+sym	109:5:1-109:5:1	SymVirtualSemi
+id	109:5:1-116:5:8	Type-of
+sym	117:5:9-118:5:10	SymOpenBrace
+id	118:5:10-119:5:11	A
+sym	120:5:12-121:5:13	SymEqual
+id	122:5:14-123:5:15	A
+sym	123:5:15-124:5:16	SymCloseBrace
+sym	125:5:17-126:5:18	SymUnderscore
+sym	127:5:19-128:5:20	SymEqual
+id	129:5:21-130:5:22	A
+sym	132:7:1-132:7:1	SymVirtualSemi
+kw	132:7:1-138:7:7	KwModule
+sym	139:7:8-140:7:9	SymUnderscore
+sym	141:7:10-142:7:11	SymOpenParen
+id	142:7:11-143:7:12	A
+sym	144:7:13-145:7:14	SymColon
+id	146:7:15-149:7:18	Set
+sym	149:7:18-150:7:19	SymCloseParen
+kw	151:7:20-156:7:25	KwWhere
+sym	160:9:3-160:9:3	SymOpenVirtualBrace
+id	160:9:3-163:9:6	Foo
+sym	164:9:7-165:9:8	SymColon
+id	166:9:9-167:9:10	A
+sym	168:9:11-169:9:12	SymArrow
+id	170:9:13-173:9:16	Set
+sym	176:10:3-176:10:3	SymVirtualSemi
+id	176:10:3-179:10:6	Foo
+id	180:10:7-181:10:8	a
+kw	182:10:9-186:10:13	KwWith
+id	187:10:14-194:10:21	Type-of
+id	195:10:22-196:10:23	a
+sym	199:11:3-199:11:3	SymVirtualSemi
+sym	199:11:3-202:11:6	SymEllipsis
+sym	203:11:7-204:11:8	SymBar
+id	205:11:9-206:11:10	B
+sym	207:11:11-208:11:12	SymEqual
+id	209:11:13-210:11:14	B
+comment	212:13:1-244:13:33	-- Should fail.  Expected error:
+comment	245:14:1-247:14:3	--
+comment	248:15:1-316:15:69	-- Cannot 'with' on expression Type-of a which reduces to variable A
+comment	317:16:1-380:16:64	-- bound in a module telescope (or patterns of a parent clause)
+comment	381:17:1-420:17:40	-- when inferring the type of Type-of a
+#end	ok	56

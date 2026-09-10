@@ -1,0 +1,87 @@
+#agda-tokens	1
+#file	WarningOnUsage.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-22:1:22	WarningOnUsage
+kw	23:1:23-28:1:28	KwWhere
+sym	30:3:1-30:3:1	SymOpenVirtualBrace
+sym	30:3:1-30:3:1	SymCloseVirtualBrace
+sym	30:3:1-30:3:1	SymVirtualSemi
+id	30:3:1-32:3:3	id
+sym	33:3:4-34:3:5	SymColon
+sym	35:3:6-36:3:7	SymOpenBrace
+id	36:3:7-37:3:8	A
+sym	38:3:9-39:3:10	SymColon
+id	40:3:11-43:3:14	Set
+sym	43:3:14-44:3:15	SymCloseBrace
+sym	45:3:16-46:3:17	SymArrow
+id	47:3:18-48:3:19	A
+sym	49:3:20-50:3:21	SymArrow
+id	51:3:22-52:3:23	A
+sym	53:4:1-53:4:1	SymVirtualSemi
+id	53:4:1-55:4:3	id
+id	56:4:4-57:4:5	x
+sym	58:4:6-59:4:7	SymEqual
+id	60:4:8-61:4:9	x
+comment	63:6:1-82:6:20	-- Deprecated names
+sym	84:8:1-84:8:1	SymVirtualSemi
+id	84:8:1-88:8:5	λx→x
+sym	89:8:6-90:8:7	SymEqual
+id	91:8:8-93:8:10	id
+sym	95:10:1-95:10:1	SymVirtualSemi
+sym	95:10:1-98:10:4	SymOpenPragma
+kw	99:10:5-115:10:21	KwWARNING_ON_USAGE
+str	116:10:22-120:10:26	λx→x
+lit	121:10:27-161:10:67	LitString	DEPRECATED: Use `id` instead of `λx→x`
+sym	162:10:68-165:10:71	SymClosePragma
+sym	167:12:1-167:12:1	SymVirtualSemi
+kw	167:12:1-171:12:5	KwOpen
+kw	172:12:6-178:12:12	KwImport
+qid	179:12:13-200:12:34	179:12:13-184:12:18=Agda	184:12:18-192:12:26=Builtin	192:12:26-200:12:34=Equality
+sym	202:14:1-202:14:1	SymVirtualSemi
+sym	202:14:1-203:14:2	SymUnderscore
+sym	204:14:3-205:14:4	SymColon
+sym	206:14:5-207:14:6	SymOpenBrace
+id	207:14:6-208:14:7	A
+sym	209:14:8-210:14:9	SymColon
+id	211:14:10-214:14:13	Set
+sym	214:14:13-215:14:14	SymCloseBrace
+sym	216:14:15-217:14:16	SymOpenBrace
+id	217:14:16-218:14:17	x
+sym	219:14:18-220:14:19	SymColon
+id	221:14:20-222:14:21	A
+sym	222:14:21-223:14:22	SymCloseBrace
+sym	224:14:23-225:14:24	SymArrow
+id	226:14:25-230:14:29	λx→x
+id	231:14:30-232:14:31	x
+id	233:14:32-234:14:33	≡
+id	235:14:34-236:14:35	x
+sym	237:15:1-237:15:1	SymVirtualSemi
+sym	237:15:1-238:15:2	SymUnderscore
+sym	239:15:3-240:15:4	SymEqual
+id	241:15:5-245:15:9	refl
+sym	247:17:1-247:17:1	SymVirtualSemi
+kw	247:17:1-253:17:7	KwModule
+sym	254:17:8-255:17:9	SymUnderscore
+sym	256:17:10-257:17:11	SymOpenParen
+id	257:17:11-258:17:12	A
+sym	259:17:13-260:17:14	SymColon
+id	261:17:15-264:17:18	Set
+sym	264:17:18-265:17:19	SymCloseParen
+kw	266:17:20-271:17:25	KwWhere
+comment	275:19:3-297:19:25	-- Andreas, 2024-08-16
+comment	300:20:3-340:20:43	-- Dead pragmas because of scope errors:
+sym	344:22:3-344:22:3	SymOpenVirtualBrace
+sym	344:22:3-347:22:6	SymOpenPragma
+kw	348:22:7-364:22:23	KwWARNING_ON_USAGE
+str	365:22:24-366:22:25	A
+lit	367:22:26-390:22:49	LitString	Not a defined name: A
+sym	391:22:50-394:22:53	SymClosePragma
+sym	397:23:3-397:23:3	SymVirtualSemi
+sym	397:23:3-400:23:6	SymOpenPragma
+kw	401:23:7-417:23:23	KwWARNING_ON_USAGE
+str	418:23:24-419:23:25	x
+lit	420:23:26-437:23:43	LitString	Not in scope: x
+sym	444:23:50-447:23:53	SymClosePragma
+#end	ok	83

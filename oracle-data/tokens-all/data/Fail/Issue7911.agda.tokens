@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Fail/Issue7911.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-27:4:10	KwPostulate
+sym	30:5:3-30:5:3	SymOpenVirtualBrace
+id	30:5:3-31:5:4	I
+sym	32:5:5-33:5:6	SymColon
+id	34:5:7-37:5:10	Set
+sym	41:7:3-41:7:3	SymVirtualSemi
+kw	41:7:3-49:7:11	KwInstance
+sym	50:7:12-50:7:12	SymOpenVirtualBrace
+id	50:7:12-51:7:13	i
+sym	52:7:14-53:7:15	SymColon
+id	54:7:16-55:7:17	I
+sym	59:9:3-59:9:3	SymCloseVirtualBrace
+sym	59:9:3-59:9:3	SymVirtualSemi
+id	59:9:3-60:9:4	D
+sym	61:9:5-62:9:6	SymColon
+id	63:9:7-64:9:8	I
+sym	65:9:9-66:9:10	SymArrow
+id	67:9:11-70:9:14	Set
+sym	73:10:3-73:10:3	SymVirtualSemi
+id	73:10:3-76:10:6	Foo
+sym	77:10:7-78:10:8	SymColon
+kw	79:10:9-80:10:10	KwForall
+sym	81:10:11-82:10:12	SymOpenBrace
+id	82:10:12-83:10:13	j
+sym	83:10:13-84:10:14	SymCloseBrace
+sym	85:10:15-86:10:16	SymArrow
+id	87:10:17-88:10:18	D
+id	89:10:19-90:10:20	j
+sym	91:10:21-92:10:22	SymArrow
+id	93:10:23-96:10:26	Set
+sym	99:11:3-99:11:3	SymVirtualSemi
+id	99:11:3-102:11:6	foo
+sym	103:11:7-104:11:8	SymColon
+sym	105:11:9-106:11:10	SymDoubleOpenBrace True
+id	107:11:11-108:11:12	j
+sym	109:11:13-110:11:14	SymColon
+id	111:11:15-112:11:16	I
+sym	113:11:17-114:11:18	SymDoubleCloseBrace True
+sym	115:11:19-116:11:20	SymOpenParen
+id	116:11:20-117:11:21	d
+sym	118:11:22-119:11:23	SymColon
+id	120:11:24-121:11:25	D
+id	122:11:26-123:11:27	j
+sym	123:11:27-124:11:28	SymCloseParen
+sym	125:11:29-126:11:30	SymArrow
+id	127:11:31-130:11:34	Foo
+id	131:11:35-132:11:36	d
+sym	134:13:1-134:13:1	SymCloseVirtualBrace
+sym	134:13:1-134:13:1	SymVirtualSemi
+id	134:13:1-137:13:4	bar
+sym	138:13:5-139:13:6	SymColon
+sym	140:13:7-141:13:8	SymDoubleOpenBrace True
+id	142:13:9-143:13:10	j
+sym	144:13:11-145:13:12	SymColon
+id	146:13:13-147:13:14	I
+sym	148:13:15-149:13:16	SymDoubleCloseBrace True
+sym	150:13:17-151:13:18	SymOpenParen
+id	151:13:18-152:13:19	d
+sym	153:13:20-154:13:21	SymColon
+id	155:13:22-156:13:23	D
+id	157:13:24-158:13:25	j
+sym	158:13:25-159:13:26	SymCloseParen
+sym	160:13:27-161:13:28	SymArrow
+id	162:13:29-165:13:32	Foo
+id	166:13:33-167:13:34	d
+sym	168:14:1-168:14:1	SymVirtualSemi
+id	168:14:1-171:14:4	bar
+id	172:14:5-173:14:6	d
+sym	174:14:7-175:14:8	SymEqual
+id	176:14:9-179:14:12	foo
+id	180:14:13-181:14:14	d
+#end	ok	78

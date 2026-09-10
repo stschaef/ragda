@@ -1,0 +1,102 @@
+#agda-tokens	1
+#file	interaction/Issue1349.agda
+#filetype	AgdaFileType
+comment	1:1:1-38:1:38	-- Andreas, fixed #1349 on 2016-06-08
+comment	40:3:1-105:3:66	-- {-# OPTIONS -v tc.term.exlam:50 -v scope.extendedLambda:10 #-}
+sym	107:5:1-107:5:1	SymOpenVirtualBrace
+kw	107:5:1-113:5:7	KwModule
+id	114:5:8-123:5:17	Issue1349
+kw	124:5:18-129:5:23	KwWhere
+sym	131:7:1-131:7:1	SymOpenVirtualBrace
+sym	131:7:1-131:7:1	SymCloseVirtualBrace
+sym	131:7:1-131:7:1	SymVirtualSemi
+kw	131:7:1-135:7:5	KwOpen
+kw	136:7:6-142:7:12	KwImport
+qid	143:7:13-157:7:27	143:7:13-150:7:20=Common	150:7:20-157:7:27=Prelude
+sym	159:9:1-159:9:1	SymVirtualSemi
+kw	159:9:1-165:9:7	KwModule
+id	166:9:8-171:9:13	Logic
+sym	172:9:14-173:9:15	SymOpenBrace
+id	173:9:15-174:9:16	s
+sym	174:9:16-175:9:17	SymCloseBrace
+sym	176:9:18-177:9:19	SymOpenParen
+id	177:9:19-178:9:20	F
+sym	179:9:21-180:9:22	SymColon
+id	181:9:23-184:9:26	Set
+id	185:9:27-186:9:28	s
+sym	186:9:28-187:9:29	SymCloseParen
+sym	188:9:30-189:9:31	SymOpenParen
+id	189:9:31-192:9:34	arF
+sym	193:9:35-194:9:36	SymColon
+id	195:9:37-196:9:38	F
+sym	197:9:39-198:9:40	SymArrow
+id	199:9:41-202:9:44	Nat
+sym	202:9:44-203:9:45	SymCloseParen
+kw	204:9:46-209:9:51	KwWhere
+sym	213:11:3-213:11:3	SymOpenVirtualBrace
+kw	213:11:3-217:11:7	KwData
+id	218:11:8-222:11:12	Term
+sym	223:11:13-224:11:14	SymColon
+id	225:11:15-228:11:18	Nat
+sym	229:11:19-230:11:20	SymArrow
+id	231:11:21-234:11:24	Set
+id	235:11:25-236:11:26	s
+kw	237:11:27-242:11:32	KwWhere
+sym	247:12:5-247:12:5	SymOpenVirtualBrace
+id	247:12:5-250:12:8	var
+sym	251:12:9-252:12:10	SymColon
+kw	253:12:11-254:12:12	KwForall
+id	255:12:13-256:12:14	n
+sym	257:12:15-258:12:16	SymArrow
+id	259:12:17-263:12:21	Term
+sym	264:12:22-265:12:23	SymOpenParen
+id	265:12:23-268:12:26	suc
+id	269:12:27-270:12:28	n
+sym	270:12:28-271:12:29	SymCloseParen
+sym	273:14:1-273:14:1	SymCloseVirtualBrace
+sym	273:14:1-273:14:1	SymCloseVirtualBrace
+sym	273:14:1-273:14:1	SymVirtualSemi
+id	273:14:1-274:14:2	d
+sym	275:14:3-276:14:4	SymColon
+id	277:14:5-281:14:9	Unit
+sym	282:14:10-283:14:11	SymArrow
+id	284:14:12-287:14:15	Nat
+sym	288:15:1-288:15:1	SymVirtualSemi
+id	288:15:1-289:15:2	d
+sym	290:15:3-291:15:4	SymEqual
+sym	292:15:5-293:15:6	SymLambda
+sym	294:15:7-295:15:8	SymOpenBrace
+id	295:15:8-299:15:12	unit
+sym	300:15:13-301:15:14	SymArrow
+id	302:15:15-306:15:19	zero
+sym	306:15:19-307:15:20	SymCloseBrace
+comment	309:15:22-317:15:30	-- fails
+comment	318:16:1-347:16:30	-- d unit = zero     -- works
+sym	349:18:1-349:18:1	SymVirtualSemi
+kw	349:18:1-355:18:7	KwModule
+id	356:18:8-357:18:9	M
+sym	358:18:10-359:18:11	SymEqual
+id	360:18:12-365:18:17	Logic
+id	366:18:18-370:18:22	Unit
+id	371:18:23-372:18:24	d
+comment	373:18:25-393:18:45	-- (λ{unit -> zero})
+sym	395:20:1-395:20:1	SymVirtualSemi
+id	395:20:1-399:20:5	test
+sym	400:20:6-401:20:7	SymColon
+qid	402:20:8-412:20:18	402:20:8-408:20:14=Logic	408:20:14-412:20:18=Term
+id	413:20:19-417:20:23	Unit
+sym	418:20:24-422:20:28	SymQuestionMark
+sym	423:20:29-424:20:30	SymOpenParen
+id	424:20:30-427:20:33	suc
+id	428:20:34-432:20:38	zero
+sym	432:20:38-433:20:39	SymCloseParen
+sym	434:21:1-434:21:1	SymVirtualSemi
+id	434:21:1-438:21:5	test
+sym	439:21:6-440:21:7	SymEqual
+qid	441:21:8-446:21:13	441:21:8-443:21:10=M	443:21:10-446:21:13=var
+id	447:21:14-451:21:18	zero
+comment	453:23:1-460:23:8	-- WAS:
+comment	461:24:1-515:24:55	-- Agda2> Ambiguous name: Issue1349._..extendedlambda0
+comment	516:25:1-685:25:170	-- (agda2-info-action "*Error*" "An internal error has occurred. Please report this as a bug. Location of the error: src/full/Agda/TypeChecking/Reduce/Monad.hs:172" nil)
+comment	687:27:1-713:27:27	-- Gives proper error now.
+#end	ok	98

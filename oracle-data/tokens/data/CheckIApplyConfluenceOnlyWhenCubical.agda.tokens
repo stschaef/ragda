@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	CheckIApplyConfluenceOnlyWhenCubical.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2019-03-27
+comment	24:2:1-79:2:56	-- Do not run checkIApplyConfluence unless --cubical or
+comment	80:3:1-110:3:31	-- --erased-cubical is active.
+comment	112:5:1-163:5:52	-- The following verbosity options triggers a crash
+comment	164:6:1-203:6:40	-- in case checkIApplyConfluence_ runs.
+comment	205:8:1-256:8:52	-- {-# OPTIONS --cubical #-}  -- Trigges the crash.
+sym	258:10:1-258:10:1	SymOpenVirtualBrace
+sym	258:10:1-261:10:4	SymOpenPragma
+kw	262:10:5-269:10:12	KwOPTIONS
+str	270:10:13-272:10:15	-v
+str	273:10:16-309:10:52	tc.cover.iapply.confluence.crash:666
+sym	310:10:53-313:10:56	SymClosePragma
+comment	315:10:58-350:10:93	-- Activate crashing program point.
+sym	352:12:1-352:12:1	SymVirtualSemi
+kw	352:12:1-356:12:5	KwOpen
+kw	357:12:6-363:12:12	KwImport
+qid	364:12:13-380:12:29	364:12:13-369:12:18=Agda	369:12:18-377:12:26=Builtin	377:12:26-380:12:29=Nat
+comment	382:14:1-407:14:26	-- A harmless definition.
+sym	409:16:1-409:16:1	SymVirtualSemi
+id	409:16:1-411:16:3	id
+sym	412:16:4-413:16:5	SymColon
+id	414:16:6-417:16:9	Nat
+sym	418:16:10-419:16:11	SymArrow
+id	420:16:12-423:16:15	Nat
+sym	424:17:1-424:17:1	SymVirtualSemi
+id	424:17:1-426:17:3	id
+id	427:17:4-431:17:8	zero
+sym	435:17:12-436:17:13	SymEqual
+id	437:17:14-441:17:18	zero
+sym	442:18:1-442:18:1	SymVirtualSemi
+id	442:18:1-444:18:3	id
+sym	445:18:4-446:18:5	SymOpenParen
+id	446:18:5-449:18:8	suc
+id	450:18:9-451:18:10	x
+sym	451:18:10-452:18:11	SymCloseParen
+sym	453:18:12-454:18:13	SymEqual
+id	455:18:14-458:18:17	suc
+sym	459:18:18-460:18:19	SymOpenParen
+id	460:18:19-462:18:21	id
+id	463:18:22-464:18:23	x
+sym	464:18:23-465:18:24	SymCloseParen
+comment	467:20:1-485:20:19	-- Should succeed.
+#end	ok	42

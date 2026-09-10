@@ -1,0 +1,34 @@
+#agda-tokens	1
+#file	Fail/Issue6287-2/Cubical.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwModule
+qid	35:3:8-54:3:27	35:3:8-47:3:20=Issue6287-2	47:3:20-54:3:27=Cubical
+kw	55:3:28-60:3:33	KwWhere
+sym	62:5:1-62:5:1	SymOpenVirtualBrace
+sym	62:5:1-62:5:1	SymCloseVirtualBrace
+sym	62:5:1-62:5:1	SymVirtualSemi
+kw	62:5:1-66:5:5	KwOpen
+kw	67:5:6-73:5:12	KwImport
+qid	74:5:13-90:5:29	74:5:13-79:5:18=Agda	79:5:18-87:5:26=Builtin	87:5:26-90:5:29=Nat
+sym	92:7:1-92:7:1	SymVirtualSemi
+kw	92:7:1-98:7:7	KwRecord
+id	99:7:8-100:7:9	R
+sym	101:7:10-102:7:11	SymColon
+id	103:7:12-106:7:15	Set
+kw	107:7:16-112:7:21	KwWhere
+sym	115:8:3-115:8:3	SymOpenVirtualBrace
+kw	115:8:3-126:8:14	KwConstructor
+id	127:8:15-128:8:16	c
+sym	131:9:3-131:9:3	SymVirtualSemi
+kw	131:9:3-136:9:8	KwField
+sym	141:10:5-141:10:5	SymOpenVirtualBrace
+id	141:10:5-142:10:6	n
+sym	143:10:7-144:10:8	SymColon
+id	145:10:9-148:10:12	Nat
+#end	ok	30

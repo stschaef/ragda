@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Issue907a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2013-10-27
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-28:3:4	SymOpenPragma
+kw	29:3:5-36:3:12	KwOPTIONS
+str	37:3:13-49:3:25	--copatterns
+sym	50:3:26-53:3:29	SymClosePragma
+sym	55:5:1-55:5:1	SymVirtualSemi
+kw	55:5:1-61:5:7	KwModule
+id	62:5:8-71:5:17	Issue907a
+kw	72:5:18-77:5:23	KwWhere
+sym	79:7:1-79:7:1	SymOpenVirtualBrace
+sym	79:7:1-79:7:1	SymCloseVirtualBrace
+sym	79:7:1-79:7:1	SymVirtualSemi
+kw	79:7:1-85:7:7	KwImport
+qid	86:7:8-98:7:20	86:7:8-93:7:15=Common	93:7:15-98:7:20=Level
+sym	99:8:1-99:8:1	SymVirtualSemi
+kw	99:8:1-103:8:5	KwOpen
+kw	104:8:6-110:8:12	KwImport
+qid	111:8:13-125:8:27	111:8:13-118:8:20=Common	118:8:20-125:8:27=Prelude
+sym	126:9:1-126:9:1	SymVirtualSemi
+kw	126:9:1-130:9:5	KwOpen
+kw	131:9:6-137:9:12	KwImport
+qid	138:9:13-152:9:27	138:9:13-145:9:20=Common	145:9:20-152:9:27=Product
+sym	154:11:1-154:11:1	SymVirtualSemi
+kw	154:11:1-158:11:5	KwData
+id	159:11:6-162:11:9	Vec
+sym	163:11:10-164:11:11	SymOpenParen
+id	164:11:11-165:11:12	A
+sym	166:11:13-167:11:14	SymColon
+id	168:11:15-171:11:18	Set
+sym	171:11:18-172:11:19	SymCloseParen
+sym	173:11:20-174:11:21	SymColon
+id	175:11:22-178:11:25	Nat
+sym	179:11:26-180:11:27	SymArrow
+id	181:11:28-184:11:31	Set
+kw	185:11:32-190:11:37	KwWhere
+sym	193:12:3-193:12:3	SymOpenVirtualBrace
+id	193:12:3-195:12:5	[]
+sym	196:12:6-197:12:7	SymColon
+id	198:12:8-201:12:11	Vec
+id	202:12:12-203:12:13	A
+id	204:12:14-208:12:18	zero
+sym	210:14:1-210:14:1	SymCloseVirtualBrace
+sym	210:14:1-210:14:1	SymVirtualSemi
+id	210:14:1-214:14:5	test
+sym	215:14:6-216:14:7	SymColon
+kw	217:14:8-218:14:9	KwForall
+sym	219:14:10-220:14:11	SymOpenBrace
+id	220:14:11-221:14:12	A
+sym	221:14:12-222:14:13	SymCloseBrace
+sym	223:14:14-224:14:15	SymArrow
+id	225:14:16-226:14:17	Σ
+id	227:14:18-230:14:21	Nat
+sym	231:14:22-232:14:23	SymLambda
+id	233:14:24-234:14:25	n
+sym	235:14:26-236:14:27	SymArrow
+id	237:14:28-240:14:31	Vec
+id	241:14:32-242:14:33	A
+id	243:14:34-244:14:35	n
+sym	245:15:1-245:15:1	SymVirtualSemi
+id	245:15:1-250:15:6	proj₁
+id	251:15:7-255:15:11	test
+sym	256:15:12-257:15:13	SymEqual
+id	258:15:14-262:15:18	zero
+sym	263:16:1-263:16:1	SymVirtualSemi
+id	263:16:1-268:16:6	proj₂
+id	269:16:7-273:16:11	test
+sym	274:16:12-275:16:13	SymEqual
+id	276:16:14-278:16:16	[]
+#end	ok	69

@@ -1,0 +1,105 @@
+#agda-tokens	1
+#file	Fail/Issue4520.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- Andreas, 2020-03-18, issue #4520, reported by Dylan Ede.
+comment	61:2:1-63:2:3	--
+comment	64:3:1-116:3:53	-- Make the error message concerning ambiguous names
+comment	117:4:1-157:4:41	-- in BUILTIN declarations more precise.
+sym	159:6:1-159:6:1	SymOpenVirtualBrace
+kw	159:6:1-163:6:5	KwOpen
+kw	164:6:6-170:6:12	KwImport
+qid	171:6:13-185:6:27	171:6:13-176:6:18=Agda	176:6:18-185:6:27=Primitive
+sym	186:7:1-186:7:1	SymVirtualSemi
+kw	186:7:1-190:7:5	KwOpen
+kw	191:7:6-197:7:12	KwImport
+qid	198:7:13-218:7:33	198:7:13-203:7:18=Agda	203:7:18-211:7:26=Builtin	211:7:26-218:7:33=FromNat
+sym	219:8:1-219:8:1	SymVirtualSemi
+kw	219:8:1-223:8:5	KwOpen
+kw	224:8:6-230:8:12	KwImport
+qid	231:8:13-247:8:29	231:8:13-236:8:18=Agda	236:8:18-244:8:26=Builtin	244:8:26-247:8:29=Nat
+kw	248:8:30-256:8:38	KwRenaming
+sym	257:8:39-258:8:40	SymOpenParen
+id	258:8:40-261:8:43	Nat
+id	262:8:44-264:8:46	to
+id	265:8:47-266:8:48	ℕ
+sym	266:8:48-267:8:49	SymCloseParen
+sym	269:10:1-269:10:1	SymVirtualSemi
+kw	269:10:1-276:10:8	KwPrivate
+sym	279:11:3-279:11:3	SymOpenVirtualBrace
+kw	279:11:3-287:11:11	KwVariable
+sym	292:12:5-292:12:5	SymOpenVirtualBrace
+id	292:12:5-293:12:6	ℓ
+id	294:12:7-296:12:9	ℓ'
+sym	297:12:10-298:12:11	SymColon
+id	299:12:12-304:12:17	Level
+sym	306:14:1-306:14:1	SymCloseVirtualBrace
+sym	306:14:1-306:14:1	SymCloseVirtualBrace
+sym	306:14:1-306:14:1	SymVirtualSemi
+kw	306:14:1-312:14:7	KwRecord
+id	313:14:8-320:14:15	FromNat
+sym	321:14:16-322:14:17	SymOpenParen
+id	322:14:17-323:14:18	A
+sym	324:14:19-325:14:20	SymColon
+id	326:14:21-329:14:24	Set
+id	330:14:25-331:14:26	ℓ
+sym	331:14:26-332:14:27	SymCloseParen
+sym	333:14:28-334:14:29	SymColon
+id	335:14:30-338:14:33	Set
+sym	339:14:34-340:14:35	SymOpenParen
+id	340:14:35-344:14:39	lsuc
+id	345:14:40-346:14:41	ℓ
+sym	346:14:41-347:14:42	SymCloseParen
+kw	348:14:43-353:14:48	KwWhere
+sym	356:15:3-356:15:3	SymOpenVirtualBrace
+kw	356:15:3-361:15:8	KwField
+sym	366:16:5-366:16:5	SymOpenVirtualBrace
+id	366:16:5-376:16:15	Constraint
+sym	377:16:16-378:16:17	SymColon
+id	379:16:18-380:16:19	ℕ
+sym	381:16:20-382:16:21	SymArrow
+id	383:16:22-386:16:25	Set
+id	387:16:26-388:16:27	ℓ
+sym	393:17:5-393:17:5	SymVirtualSemi
+id	393:17:5-400:17:12	fromNat
+sym	401:17:13-402:17:14	SymColon
+sym	403:17:15-404:17:16	SymOpenParen
+id	404:17:16-405:17:17	n
+sym	406:17:18-407:17:19	SymColon
+id	408:17:20-409:17:21	ℕ
+sym	409:17:21-410:17:22	SymCloseParen
+sym	411:17:23-412:17:24	SymDoubleOpenBrace True
+sym	413:17:25-414:17:26	SymUnderscore
+sym	415:17:27-416:17:28	SymColon
+id	417:17:29-427:17:39	Constraint
+id	428:17:40-429:17:41	n
+sym	430:17:42-431:17:43	SymDoubleCloseBrace True
+sym	432:17:44-433:17:45	SymArrow
+id	434:17:46-435:17:47	A
+sym	436:18:1-436:18:1	SymCloseVirtualBrace
+sym	436:18:1-436:18:1	SymCloseVirtualBrace
+sym	436:18:1-436:18:1	SymVirtualSemi
+kw	436:18:1-440:18:5	KwOpen
+id	441:18:6-448:18:13	FromNat
+sym	449:18:14-450:18:15	SymDoubleOpenBrace True
+sym	451:18:16-454:18:19	SymEllipsis
+sym	455:18:20-456:18:21	SymDoubleCloseBrace True
+kw	457:18:22-463:18:28	KwPublic
+kw	464:18:29-469:18:34	KwUsing
+sym	470:18:35-471:18:36	SymOpenParen
+id	471:18:36-478:18:43	fromNat
+sym	478:18:43-479:18:44	SymCloseParen
+sym	481:20:1-481:20:1	SymVirtualSemi
+sym	481:20:1-484:20:4	SymOpenPragma
+kw	485:20:5-492:20:12	KwBUILTIN
+str	493:20:13-500:20:20	FROMNAT
+str	501:20:21-508:20:28	fromNat
+sym	509:20:29-512:20:32	SymClosePragma
+comment	514:22:1-527:22:14	-- ERROR WAS:
+comment	528:23:1-598:23:71	-- The argument to BUILTIN FROMNAT must be an unambiguous defined name
+comment	599:24:1-637:24:39	-- when scope checking the declaration
+comment	638:25:1-674:25:37	--   {-# BUILTIN FROMNAT fromNat #-}
+comment	676:27:1-689:27:14	-- NEW ERROR:
+comment	690:28:1-720:28:31	-- Name  fromNat  is ambiguous
+comment	721:29:1-759:29:39	-- when scope checking the declaration
+comment	760:30:1-796:30:37	--   {-# BUILTIN FROMNAT fromNat #-}
+#end	ok	101

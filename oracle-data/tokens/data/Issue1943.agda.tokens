@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Issue1943.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-37:2:36	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-37:2:36=Reflection
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-42:3:5	KwOpen
+kw	43:3:6-49:3:12	KwImport
+qid	50:3:13-67:3:30	50:3:13-55:3:18=Agda	55:3:18-63:3:26=Builtin	63:3:26-67:3:30=Unit
+comment	69:5:1-77:5:9	-- WORKS
+sym	78:6:1-78:6:1	SymVirtualSemi
+kw	78:6:1-83:6:6	KwMacro
+sym	86:7:3-86:7:3	SymOpenVirtualBrace
+id	86:7:3-89:7:6	idT
+sym	90:7:7-91:7:8	SymColon
+id	92:7:9-96:7:13	Term
+sym	97:7:14-98:7:15	SymArrow
+id	99:7:16-103:7:20	Term
+sym	104:7:21-105:7:22	SymArrow
+id	106:7:23-108:7:25	TC
+id	109:7:26-110:7:27	⊤
+sym	113:8:3-113:8:3	SymVirtualSemi
+id	113:8:3-116:8:6	idT
+sym	117:8:7-118:8:8	SymEqual
+id	119:8:9-124:8:14	unify
+comment	126:10:1-134:10:9	-- FAILS
+sym	135:11:1-135:11:1	SymCloseVirtualBrace
+sym	135:11:1-135:11:1	SymVirtualSemi
+kw	135:11:1-140:11:6	KwMacro
+sym	143:12:3-143:12:3	SymOpenVirtualBrace
+id	143:12:3-147:12:7	test
+sym	148:12:8-149:12:9	SymEqual
+id	150:12:10-155:12:15	unify
+#end	ok	32

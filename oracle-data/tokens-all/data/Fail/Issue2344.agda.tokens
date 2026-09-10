@@ -1,0 +1,112 @@
+#agda-tokens	1
+#file	Fail/Issue2344.agda
+#filetype	AgdaFileType
+comment	1:1:1-72:1:72	-- Andreas, 2016-12-19, issue #2344, reported by oinkium, shrunk by Ulf
+comment	73:2:1-127:2:55	-- The function Agda.TypeChecking.Telescope.permuteTel
+comment	128:3:1-161:3:34	-- used in the unifier was buggy.
+comment	163:5:1-195:5:33	-- {-# OPTIONS -v tc.meta:25 #-}
+comment	196:6:1-227:6:32	-- {-# OPTIONS -v tc.lhs:10 #-}
+comment	228:7:1-266:7:39	-- {-# OPTIONS -v tc.lhs.unify:100 #-}
+comment	267:8:1-300:8:34	-- {-# OPTIONS -v tc.cover:20 #-}
+sym	302:10:1-302:10:1	SymOpenVirtualBrace
+kw	302:10:1-306:10:5	KwData
+id	307:10:6-310:10:9	Nat
+sym	311:10:10-312:10:11	SymColon
+id	313:10:12-316:10:15	Set
+kw	317:10:16-322:10:21	KwWhere
+sym	325:11:3-325:11:3	SymOpenVirtualBrace
+id	325:11:3-329:11:7	zero
+sym	330:11:8-331:11:9	SymColon
+id	332:11:10-335:11:13	Nat
+sym	338:12:3-338:12:3	SymVirtualSemi
+id	338:12:3-341:12:6	suc
+sym	343:12:8-344:12:9	SymColon
+id	345:12:10-348:12:13	Nat
+sym	349:12:14-350:12:15	SymArrow
+id	351:12:16-354:12:19	Nat
+sym	356:14:1-356:14:1	SymCloseVirtualBrace
+sym	356:14:1-356:14:1	SymVirtualSemi
+kw	356:14:1-360:14:5	KwData
+id	361:14:6-364:14:9	Fin
+sym	365:14:10-366:14:11	SymColon
+id	367:14:12-370:14:15	Nat
+sym	371:14:16-372:14:17	SymArrow
+id	373:14:18-376:14:21	Set
+kw	377:14:22-382:14:27	KwWhere
+sym	385:15:3-385:15:3	SymOpenVirtualBrace
+id	385:15:3-389:15:7	zero
+sym	390:15:8-391:15:9	SymColon
+kw	392:15:10-393:15:11	KwForall
+id	394:15:12-395:15:13	n
+sym	396:15:14-397:15:15	SymArrow
+id	398:15:16-401:15:19	Fin
+sym	402:15:20-403:15:21	SymOpenParen
+id	403:15:21-406:15:24	suc
+id	407:15:25-408:15:26	n
+sym	408:15:26-409:15:27	SymCloseParen
+sym	411:17:1-411:17:1	SymCloseVirtualBrace
+sym	411:17:1-411:17:1	SymVirtualSemi
+kw	411:17:1-420:17:10	KwPostulate
+sym	423:18:3-423:18:3	SymOpenVirtualBrace
+id	423:18:3-424:18:4	T
+sym	429:18:9-430:18:10	SymColon
+id	431:18:11-434:18:14	Nat
+sym	435:18:15-436:18:16	SymArrow
+id	437:18:17-440:18:20	Set
+sym	443:19:3-443:19:3	SymVirtualSemi
+id	443:19:3-446:19:6	mkT
+sym	449:19:9-450:19:10	SymColon
+kw	451:19:11-452:19:12	KwForall
+sym	452:19:12-453:19:13	SymOpenBrace
+id	453:19:13-454:19:14	l
+sym	454:19:14-455:19:15	SymCloseBrace
+sym	456:19:16-457:19:17	SymArrow
+id	458:19:18-459:19:19	T
+id	460:19:20-461:19:21	l
+sym	464:20:3-464:20:3	SymVirtualSemi
+id	464:20:3-469:20:8	toNat
+sym	470:20:9-471:20:10	SymColon
+kw	472:20:11-473:20:12	KwForall
+id	474:20:13-475:20:14	m
+sym	476:20:15-477:20:16	SymArrow
+id	478:20:17-481:20:20	Fin
+id	482:20:21-483:20:22	m
+sym	484:20:23-485:20:24	SymArrow
+id	486:20:25-489:20:28	Nat
+comment	491:22:1-563:22:73	-- The underscore in the type signature is originally dependent on A,X,i
+comment	564:23:1-611:23:48	-- but then pruned to be dependent on A,X only.
+comment	612:24:1-651:24:40	-- The unifier had a problem with this.
+sym	652:25:1-652:25:1	SymCloseVirtualBrace
+sym	652:25:1-652:25:1	SymVirtualSemi
+id	652:25:1-667:25:16	toNat-injective
+sym	668:25:17-669:25:18	SymColon
+kw	670:25:19-671:25:20	KwForall
+sym	672:25:21-673:25:22	SymOpenParen
+id	673:25:22-674:25:23	A
+sym	675:25:24-676:25:25	SymColon
+id	677:25:26-680:25:29	Set
+sym	680:25:29-681:25:30	SymCloseParen
+id	682:25:31-683:25:32	X
+id	684:25:33-685:25:34	i
+sym	686:25:35-687:25:36	SymArrow
+id	688:25:37-689:25:38	T
+sym	690:25:39-691:25:40	SymOpenParen
+id	691:25:40-696:25:45	toNat
+sym	697:25:46-698:25:47	SymUnderscore
+id	699:25:48-700:25:49	i
+sym	700:25:49-701:25:50	SymCloseParen
+comment	703:25:52-722:25:71	-- Yellow expected.
+sym	723:26:1-723:26:1	SymVirtualSemi
+id	723:26:1-738:26:16	toNat-injective
+id	739:26:17-740:26:18	A
+id	741:26:19-742:26:20	X
+sym	743:26:21-744:26:22	SymOpenParen
+id	744:26:22-748:26:26	zero
+id	749:26:27-750:26:28	n
+sym	750:26:28-751:26:29	SymCloseParen
+sym	752:26:30-753:26:31	SymEqual
+id	754:26:32-757:26:35	mkT
+comment	759:28:1-774:28:16	-- Should pass.
+comment	776:30:1-843:30:68	-- Jesper, 2017-08-13: This test case now fails since instantiation
+comment	844:31:1-911:31:68	-- of metavariables during case splitting was disabled (see #2621).
+#end	ok	108

@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Succeed/Issue2007.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-24:4:7	KwRecord
+id	25:4:8-26:4:9	R
+sym	27:4:10-28:4:11	SymColon
+id	29:4:12-33:4:16	Set₁
+kw	34:4:17-39:4:22	KwWhere
+sym	42:5:3-42:5:3	SymOpenVirtualBrace
+kw	42:5:3-53:5:14	KwConstructor
+id	54:5:15-55:5:16	c
+sym	57:7:1-57:7:1	SymCloseVirtualBrace
+sym	57:7:1-57:7:1	SymVirtualSemi
+kw	57:7:1-61:7:5	KwOpen
+id	62:7:6-63:7:7	R
+sym	64:7:8-66:7:10	SymDoubleOpenBrace False
+sym	66:7:10-69:7:13	SymEllipsis
+sym	69:7:13-70:7:14	SymCloseBrace
+sym	70:7:14-71:7:15	SymCloseBrace
+#end	ok	23

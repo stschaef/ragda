@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Fail/Issue4743-1.agda
+#filetype	AgdaFileType
+comment	1:1:1-34:1:34	-- An example from the changelog.
+sym	36:3:1-36:3:1	SymOpenVirtualBrace
+sym	36:3:1-39:3:4	SymOpenPragma
+kw	40:3:5-47:3:12	KwOPTIONS
+str	48:3:13-57:3:22	--erasure
+sym	58:3:23-61:3:26	SymClosePragma
+sym	63:5:1-63:5:1	SymVirtualSemi
+kw	63:5:1-67:5:5	KwOpen
+kw	68:5:6-74:5:12	KwImport
+qid	75:5:13-96:5:34	75:5:13-80:5:18=Agda	80:5:18-88:5:26=Builtin	88:5:26-96:5:34=Equality
+sym	98:7:1-98:7:1	SymVirtualSemi
+kw	98:7:1-102:7:5	KwData
+id	103:7:6-107:7:10	Unit
+sym	108:7:11-109:7:12	SymColon
+id	110:7:13-113:7:16	Set
+kw	114:7:17-119:7:22	KwWhere
+sym	122:8:3-122:8:3	SymOpenVirtualBrace
+id	122:8:3-126:8:7	unit
+sym	127:8:8-128:8:9	SymColon
+id	129:8:10-133:8:14	Unit
+sym	135:10:1-135:10:1	SymCloseVirtualBrace
+sym	135:10:1-135:10:1	SymVirtualSemi
+kw	135:10:1-141:10:7	KwMutual
+sym	145:12:3-145:12:3	SymOpenVirtualBrace
+id	145:12:3-146:12:4	f
+sym	147:12:5-148:12:6	SymColon
+id	149:12:7-153:12:11	Unit
+sym	154:12:12-155:12:13	SymArrow
+id	156:12:14-160:12:18	Unit
+sym	163:13:3-163:13:3	SymVirtualSemi
+id	163:13:3-164:13:4	f
+sym	165:13:5-166:13:6	SymEqual
+sym	167:13:7-168:13:8	SymUnderscore
+sym	172:15:3-172:15:3	SymVirtualSemi
+sym	172:15:3-173:15:4	SymAs
+lit	173:15:4-174:15:5	LitNat	0
+id	175:15:6-177:15:8	f≡
+sym	178:15:9-179:15:10	SymColon
+id	180:15:11-181:15:12	f
+id	182:15:13-183:15:14	≡
+sym	184:15:15-185:15:16	SymLambda
+sym	186:15:17-187:15:18	SymOpenBrace
+id	188:15:19-192:15:23	unit
+sym	193:15:24-194:15:25	SymArrow
+id	195:15:26-199:15:30	unit
+sym	200:15:31-201:15:32	SymCloseBrace
+sym	204:16:3-204:16:3	SymVirtualSemi
+id	204:16:3-206:16:5	f≡
+sym	207:16:6-208:16:7	SymEqual
+id	209:16:8-213:16:12	refl
+#end	ok	50

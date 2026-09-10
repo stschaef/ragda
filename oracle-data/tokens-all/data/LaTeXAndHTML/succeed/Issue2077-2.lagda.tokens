@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2077-2.lagda
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-43:3:1	\\usepackage{agda}\n
+tex	43:3:1-44:4:1	\n
+tex	44:4:1-61:5:1	\\begin{document}\n
+tex	61:5:1-62:6:1	\n
+tex	62:6:1-73:7:1	\\AgdaHide{\n
+markup	73:7:1-85:7:13	\\begin{code}
+sym	86:8:1-86:8:1	SymOpenVirtualBrace
+kw	86:8:1-95:8:10	KwPostulate
+sym	96:8:11-96:8:11	SymOpenVirtualBrace
+id	96:8:11-97:8:12	A
+sym	98:8:13-99:8:14	SymColon
+id	100:8:15-103:8:18	Set
+markup	104:9:1-114:9:11	\\end{code}
+tex	114:9:11-116:10:1	}\n
+tex	116:10:1-117:11:1	\n
+tex	117:11:1-132:12:1	\\end{document}\n
+markup	132:12:1-132:12:1	
+#end	ok	18

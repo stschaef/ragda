@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Issue8710.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+sym	29:2:1-29:2:1	SymVirtualSemi
+kw	29:2:1-35:2:7	KwModule
+id	36:2:8-45:2:17	Issue8710
+kw	46:2:18-51:2:23	KwWhere
+sym	52:3:1-52:3:1	SymOpenVirtualBrace
+sym	52:3:1-52:3:1	SymCloseVirtualBrace
+sym	52:3:1-52:3:1	SymVirtualSemi
+kw	52:3:1-56:3:5	KwOpen
+kw	57:3:6-63:3:12	KwImport
+qid	64:3:13-85:3:34	64:3:13-69:3:18=Agda	69:3:18-77:3:26=Builtin	77:3:26-85:3:34=Equality
+sym	86:4:1-86:4:1	SymVirtualSemi
+kw	86:4:1-92:4:7	KwImport
+qid	93:4:8-104:4:19	93:4:8-103:4:18=Issue8710	103:4:18-104:4:19=A
+id	105:4:20-107:4:22	as
+id	108:4:23-109:4:24	A
+sym	110:5:1-110:5:1	SymVirtualSemi
+kw	110:5:1-116:5:7	KwImport
+qid	117:5:8-128:5:19	117:5:8-127:5:18=Issue8710	127:5:18-128:5:19=B
+id	129:5:20-131:5:22	as
+id	132:5:23-133:5:24	B
+sym	135:7:1-135:7:1	SymVirtualSemi
+kw	135:7:1-144:7:10	KwPostulate
+sym	147:8:3-147:8:3	SymOpenVirtualBrace
+id	147:8:3-148:8:4	A
+sym	149:8:5-150:8:6	SymColon
+id	151:8:7-154:8:10	Set
+sym	157:9:3-157:9:3	SymVirtualSemi
+id	157:9:3-158:9:4	x
+id	159:9:5-160:9:6	y
+sym	161:9:7-162:9:8	SymColon
+id	163:9:9-164:9:10	A
+sym	167:10:3-167:10:3	SymVirtualSemi
+id	167:10:3-168:10:4	s
+sym	169:10:5-170:10:6	SymColon
+qid	171:10:7-174:10:10	171:10:7-173:10:9=B	173:10:9-174:10:10=S
+id	175:10:11-176:10:12	x
+id	177:10:13-178:10:14	y
+sym	181:11:3-181:11:3	SymVirtualSemi
+sym	181:11:3-184:11:6	SymOpenPragma
+kw	185:11:7-192:11:14	KwREWRITE
+str	193:11:15-194:11:16	s
+sym	195:11:17-198:11:20	SymClosePragma
+sym	200:13:1-200:13:1	SymCloseVirtualBrace
+sym	200:13:1-200:13:1	SymVirtualSemi
+sym	200:13:1-201:13:2	SymUnderscore
+sym	202:13:3-203:13:4	SymColon
+id	204:13:5-205:13:6	x
+id	206:13:7-207:13:8	≡
+id	208:13:9-209:13:10	y
+sym	210:14:1-210:14:1	SymVirtualSemi
+sym	210:14:1-211:14:2	SymUnderscore
+sym	212:14:3-213:14:4	SymEqual
+id	214:14:5-218:14:9	refl
+#end	ok	58

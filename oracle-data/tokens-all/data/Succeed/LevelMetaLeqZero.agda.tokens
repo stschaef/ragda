@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Succeed/LevelMetaLeqZero.agda
+#filetype	AgdaFileType
+comment	1:1:1-42:1:42	-- Andreas, 2016-09-28, solve _ <= lzero.
+comment	44:3:1-80:3:37	-- {-# OPTIONS -v tc.conv.nat:40 #-}
+sym	82:5:1-82:5:1	SymOpenVirtualBrace
+kw	82:5:1-86:5:5	KwOpen
+kw	87:5:6-93:5:12	KwImport
+qid	94:5:13-106:5:25	94:5:13-101:5:20=Common	101:5:20-106:5:25=Level
+sym	108:7:1-108:7:1	SymVirtualSemi
+kw	108:7:1-112:7:5	KwData
+id	113:7:6-114:7:7	C
+sym	115:7:8-116:7:9	SymColon
+id	117:7:10-121:7:14	Set₁
+kw	122:7:15-127:7:20	KwWhere
+sym	130:8:3-130:8:3	SymOpenVirtualBrace
+id	130:8:3-131:8:4	c
+sym	132:8:5-133:8:6	SymColon
+id	134:8:7-137:8:10	Set
+sym	138:8:11-139:8:12	SymUnderscore
+sym	140:8:13-141:8:14	SymArrow
+id	142:8:15-143:8:16	C
+comment	145:8:18-184:8:57	-- This meta should be solved to lzero.
+comment	186:10:1-199:10:14	-- ERROR WAS:
+comment	200:11:1-245:11:46	-- Failed to solve the following constraints:
+comment	246:12:1-276:12:31	--   [0] lsuc _0 =< lsuc lzero
+comment	277:13:1-287:13:11	-- REASON:
+comment	288:14:1-337:14:50	-- Non-canonical lzero in level constraint solver
+#end	ok	25

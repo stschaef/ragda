@@ -1,0 +1,207 @@
+#agda-tokens	1
+#file	Succeed/Erased-cubical/Erased.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-36:1:36	--erased-cubical
+str	37:1:37-46:1:46	--erasure
+sym	47:1:47-50:1:50	SymClosePragma
+sym	52:3:1-52:3:1	SymVirtualSemi
+kw	52:3:1-58:3:7	KwModule
+qid	59:3:8-80:3:29	59:3:8-74:3:23=Erased-cubical	74:3:23-80:3:29=Erased
+kw	81:3:30-86:3:35	KwWhere
+sym	88:5:1-88:5:1	SymOpenVirtualBrace
+sym	88:5:1-88:5:1	SymCloseVirtualBrace
+sym	88:5:1-88:5:1	SymVirtualSemi
+kw	88:5:1-92:5:5	KwOpen
+kw	93:5:6-99:5:12	KwImport
+qid	100:5:13-125:5:38	100:5:13-105:5:18=Agda	105:5:18-113:5:26=Builtin	113:5:26-121:5:34=Cubical	121:5:34-125:5:38=Glue
+sym	126:6:1-126:6:1	SymVirtualSemi
+kw	126:6:1-130:6:5	KwOpen
+kw	131:6:6-137:6:12	KwImport
+qid	138:6:13-163:6:38	138:6:13-143:6:18=Agda	143:6:18-151:6:26=Builtin	151:6:26-159:6:34=Cubical	159:6:34-163:6:38=Path
+sym	164:7:1-164:7:1	SymVirtualSemi
+kw	164:7:1-168:7:5	KwOpen
+kw	169:7:6-175:7:12	KwImport
+qid	176:7:13-190:7:27	176:7:13-181:7:18=Agda	181:7:18-190:7:27=Primitive
+sym	191:8:1-191:8:1	SymVirtualSemi
+kw	191:8:1-195:8:5	KwOpen
+kw	196:8:6-202:8:12	KwImport
+qid	203:8:13-225:8:35	203:8:13-208:8:18=Agda	208:8:18-218:8:28=Primitive	218:8:28-225:8:35=Cubical
+comment	227:10:1-266:10:40	-- Glue can be used in erased contexts.
+sym	268:12:1-268:12:1	SymVirtualSemi
+sym	268:12:1-269:12:2	SymAs
+lit	269:12:2-270:12:3	LitNat	0
+sym	271:12:4-272:12:5	SymUnderscore
+sym	273:12:6-274:12:7	SymColon
+id	275:12:8-280:12:13	SSet₁
+sym	281:13:1-281:13:1	SymVirtualSemi
+sym	281:13:1-282:13:2	SymUnderscore
+sym	283:13:3-284:13:4	SymEqual
+sym	287:14:3-288:14:4	SymOpenParen
+id	288:14:4-289:14:5	φ
+sym	290:14:6-291:14:7	SymColon
+id	292:14:8-293:14:9	I
+sym	293:14:9-294:14:10	SymCloseParen
+sym	295:14:11-296:14:12	SymOpenParen
+id	296:14:12-297:14:13	A
+sym	298:14:14-299:14:15	SymColon
+id	300:14:16-303:14:19	Set
+sym	303:14:19-304:14:20	SymCloseParen
+sym	305:14:21-306:14:22	SymOpenParen
+id	306:14:22-307:14:23	B
+sym	308:14:24-309:14:25	SymColon
+id	310:14:26-317:14:33	Partial
+id	318:14:34-319:14:35	φ
+id	320:14:36-323:14:39	Set
+sym	323:14:39-324:14:40	SymCloseParen
+sym	327:15:3-328:15:4	SymOpenParen
+id	328:15:4-329:15:5	f
+sym	330:15:6-331:15:7	SymColon
+id	332:15:8-340:15:16	PartialP
+id	341:15:17-342:15:18	φ
+sym	343:15:19-344:15:20	SymOpenParen
+sym	344:15:20-345:15:21	SymLambda
+id	346:15:22-347:15:23	x
+sym	348:15:24-349:15:25	SymArrow
+id	350:15:26-351:15:27	B
+id	352:15:28-353:15:29	x
+id	354:15:30-355:15:31	≃
+id	356:15:32-357:15:33	A
+sym	357:15:33-358:15:34	SymCloseParen
+sym	358:15:34-359:15:35	SymCloseParen
+sym	360:15:36-361:15:37	SymArrow
+id	364:16:3-372:16:11	primGlue
+id	373:16:12-374:16:13	A
+id	375:16:14-376:16:15	B
+id	377:16:16-378:16:17	f
+comment	380:18:1-422:18:43	-- Erased higher constructors are allowed.
+sym	424:20:1-424:20:1	SymVirtualSemi
+kw	424:20:1-428:20:5	KwData
+id	429:20:6-433:20:10	∥_∥ᴱ
+sym	434:20:11-435:20:12	SymOpenParen
+id	435:20:12-436:20:13	A
+sym	437:20:14-438:20:15	SymColon
+id	439:20:16-442:20:19	Set
+sym	442:20:19-443:20:20	SymCloseParen
+sym	444:20:21-445:20:22	SymColon
+id	446:20:23-449:20:26	Set
+kw	450:20:27-455:20:32	KwWhere
+sym	458:21:3-458:21:3	SymOpenVirtualBrace
+id	458:21:3-461:21:6	∣_∣
+sym	466:21:11-467:21:12	SymColon
+id	468:21:13-469:21:14	A
+sym	470:21:15-471:21:16	SymArrow
+id	472:21:17-473:21:18	∥
+id	474:21:19-475:21:20	A
+id	476:21:21-478:21:23	∥ᴱ
+sym	481:22:3-481:22:3	SymVirtualSemi
+sym	481:22:3-482:22:4	SymAs
+lit	482:22:4-483:22:5	LitNat	0
+id	484:22:6-491:22:13	trivial
+sym	492:22:14-493:22:15	SymColon
+sym	494:22:16-495:22:17	SymOpenParen
+id	495:22:17-496:22:18	x
+id	497:22:19-498:22:20	y
+sym	499:22:21-500:22:22	SymColon
+id	501:22:23-502:22:24	∥
+id	503:22:25-504:22:26	A
+id	505:22:27-507:22:29	∥ᴱ
+sym	507:22:29-508:22:30	SymCloseParen
+sym	509:22:31-510:22:32	SymArrow
+id	511:22:33-512:22:34	x
+id	513:22:35-514:22:36	≡
+id	515:22:37-516:22:38	y
+comment	518:24:1-569:24:52	-- Non-erased higher constructors are also allowed.
+sym	571:26:1-571:26:1	SymCloseVirtualBrace
+sym	571:26:1-571:26:1	SymVirtualSemi
+kw	571:26:1-575:26:5	KwData
+id	576:26:6-579:26:9	∥_∥
+sym	580:26:10-581:26:11	SymOpenParen
+id	581:26:11-582:26:12	A
+sym	583:26:13-584:26:14	SymColon
+id	585:26:15-588:26:18	Set
+sym	588:26:18-589:26:19	SymCloseParen
+sym	590:26:20-591:26:21	SymColon
+id	592:26:22-595:26:25	Set
+kw	596:26:26-601:26:31	KwWhere
+sym	604:27:3-604:27:3	SymOpenVirtualBrace
+id	604:27:3-607:27:6	∣_∣
+sym	612:27:11-613:27:12	SymColon
+id	614:27:13-615:27:14	A
+sym	616:27:15-617:27:16	SymArrow
+id	618:27:17-619:27:18	∥
+id	620:27:19-621:27:20	A
+id	622:27:21-623:27:22	∥
+sym	626:28:3-626:28:3	SymVirtualSemi
+id	626:28:3-633:28:10	trivial
+sym	634:28:11-635:28:12	SymColon
+sym	636:28:13-637:28:14	SymOpenParen
+id	637:28:14-638:28:15	x
+id	639:28:16-640:28:17	y
+sym	641:28:18-642:28:19	SymColon
+id	643:28:20-644:28:21	∥
+id	645:28:22-646:28:23	A
+id	647:28:24-648:28:25	∥
+sym	648:28:25-649:28:26	SymCloseParen
+sym	650:28:27-651:28:28	SymArrow
+id	652:28:29-653:28:30	x
+id	654:28:31-655:28:32	≡
+id	656:28:33-657:28:34	y
+comment	659:30:1-705:30:47	-- Modules that use --cubical can be imported.
+sym	707:32:1-707:32:1	SymCloseVirtualBrace
+sym	707:32:1-707:32:1	SymVirtualSemi
+kw	707:32:1-713:32:7	KwImport
+qid	714:32:8-736:32:30	714:32:8-729:32:23=Erased-cubical	729:32:23-736:32:30=Cubical
+id	737:32:31-739:32:33	as
+id	740:32:34-741:32:35	C
+comment	743:34:1-807:34:65	-- Definitions from such modules can be used in erased contexts.
+sym	809:36:1-809:36:1	SymVirtualSemi
+sym	809:36:1-810:36:2	SymAs
+lit	810:36:2-811:36:3	LitNat	0
+sym	812:36:4-813:36:5	SymUnderscore
+sym	814:36:6-815:36:7	SymColon
+sym	816:36:8-817:36:9	SymOpenBrace
+id	817:36:9-818:36:10	A
+sym	819:36:11-820:36:12	SymColon
+id	821:36:13-824:36:16	Set
+sym	824:36:16-825:36:17	SymCloseBrace
+sym	826:36:18-827:36:19	SymArrow
+id	828:36:20-829:36:21	A
+sym	830:36:22-831:36:23	SymArrow
+qid	832:36:24-835:36:27	832:36:24-834:36:26=C	834:36:26-835:36:27=∥
+id	836:36:28-837:36:29	A
+id	838:36:30-839:36:31	∥
+sym	840:37:1-840:37:1	SymVirtualSemi
+sym	840:37:1-841:37:2	SymUnderscore
+sym	842:37:3-843:37:4	SymEqual
+qid	844:37:5-849:37:10	844:37:5-846:37:7=C	846:37:7-849:37:10=∣_∣
+comment	851:39:1-908:39:58	-- One can re-export Cubical Agda code using open public.
+sym	910:41:1-910:41:1	SymVirtualSemi
+kw	910:41:1-914:41:5	KwOpen
+kw	915:41:6-921:41:12	KwImport
+qid	922:41:13-944:41:35	922:41:13-937:41:28=Erased-cubical	937:41:28-944:41:35=Cubical
+kw	945:41:36-951:41:42	KwPublic
+kw	954:42:3-962:42:11	KwRenaming
+sym	963:42:12-964:42:13	SymOpenParen
+id	964:42:13-967:42:16	∥_∥
+id	968:42:17-970:42:19	to
+id	971:42:20-975:42:24	∥_∥ᶜ
+sym	975:42:24-976:42:25	SymSemi
+id	977:42:26-980:42:29	∣_∣
+id	981:42:30-983:42:32	to
+id	984:42:33-988:42:37	∣_∣ᶜ
+sym	988:42:37-989:42:38	SymSemi
+id	990:42:39-997:42:46	trivial
+id	998:42:47-1000:42:49	to
+id	1001:42:50-1009:42:58	trivialᶜ
+sym	1009:42:58-1010:42:59	SymCloseParen
+comment	1012:44:1-1051:44:40	-- And also code that uses --without-K.
+sym	1053:46:1-1053:46:1	SymVirtualSemi
+kw	1053:46:1-1057:46:5	KwOpen
+kw	1058:46:6-1064:46:12	KwImport
+qid	1065:46:13-1089:46:37	1065:46:13-1080:46:28=Erased-cubical	1080:46:28-1089:46:37=Without-K
+kw	1090:46:38-1096:46:44	KwPublic
+#end	ok	203

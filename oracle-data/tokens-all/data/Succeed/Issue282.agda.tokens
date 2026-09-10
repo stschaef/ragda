@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Succeed/Issue282.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue282
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-30:3:7	KwModule
+id	31:3:8-36:3:13	Works
+kw	37:3:14-42:3:19	KwWhere
+sym	46:5:3-46:5:3	SymOpenVirtualBrace
+kw	46:5:3-52:5:9	KwRecord
+id	53:5:10-54:5:11	R
+sym	55:5:12-56:5:13	SymColon
+id	57:5:14-60:5:17	Set
+kw	61:5:18-66:5:23	KwWhere
+sym	71:6:5-71:6:5	SymOpenVirtualBrace
+kw	71:6:5-82:6:16	KwConstructor
+id	83:6:17-84:6:18	c
+comment	88:8:3-170:8:85	-- foo = R.c  -- Andreas, 2019-11-11, #4189, no more qualified record constructors
+sym	172:10:1-172:10:1	SymCloseVirtualBrace
+sym	172:10:1-172:10:1	SymCloseVirtualBrace
+sym	172:10:1-172:10:1	SymVirtualSemi
+kw	172:10:1-178:10:7	KwModule
+id	179:10:8-191:10:20	Doesn't_work
+kw	192:10:21-197:10:26	KwWhere
+sym	201:12:3-201:12:3	SymOpenVirtualBrace
+kw	201:12:3-208:12:10	KwPrivate
+sym	214:14:5-214:14:5	SymOpenVirtualBrace
+kw	214:14:5-220:14:11	KwRecord
+id	221:14:12-222:14:13	R
+sym	223:14:14-224:14:15	SymColon
+id	225:14:16-228:14:19	Set
+kw	229:14:20-234:14:25	KwWhere
+sym	241:15:7-241:15:7	SymOpenVirtualBrace
+kw	241:15:7-252:15:18	KwConstructor
+id	253:15:19-254:15:20	c
+comment	258:17:3-340:17:85	-- foo = R.c  -- Andreas, 2019-11-11, #4189, no more qualified record constructors
+comment	342:19:1-361:19:20	-- Bug.agda:17,9-12
+comment	362:20:1-378:20:17	-- Not in scope:
+comment	379:21:1-407:21:29	--   R.c at Bug.agda:17,9-12
+comment	408:22:1-434:22:27	-- when scope checking R.c
+sym	436:24:1-436:24:1	SymCloseVirtualBrace
+sym	436:24:1-436:24:1	SymCloseVirtualBrace
+sym	436:24:1-436:24:1	SymCloseVirtualBrace
+sym	436:24:1-436:24:1	SymVirtualSemi
+kw	436:24:1-442:24:7	KwModule
+id	443:24:8-462:24:27	Doesn't_work_either
+kw	463:24:28-468:24:33	KwWhere
+sym	472:26:3-472:26:3	SymOpenVirtualBrace
+kw	472:26:3-479:26:10	KwPrivate
+sym	485:28:5-485:28:5	SymOpenVirtualBrace
+kw	485:28:5-489:28:9	KwData
+id	490:28:10-491:28:11	D
+sym	492:28:12-493:28:13	SymColon
+id	494:28:14-497:28:17	Set
+kw	498:28:18-503:28:23	KwWhere
+sym	510:29:7-510:29:7	SymOpenVirtualBrace
+id	510:29:7-511:29:8	c
+sym	512:29:9-513:29:10	SymColon
+id	514:29:11-515:29:12	D
+sym	519:31:3-519:31:3	SymCloseVirtualBrace
+sym	519:31:3-519:31:3	SymCloseVirtualBrace
+sym	519:31:3-519:31:3	SymVirtualSemi
+id	519:31:3-522:31:6	foo
+sym	523:31:7-524:31:8	SymEqual
+qid	525:31:9-528:31:12	525:31:9-527:31:11=D	527:31:11-528:31:12=c
+#end	ok	67

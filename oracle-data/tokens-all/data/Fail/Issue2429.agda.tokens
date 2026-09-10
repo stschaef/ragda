@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	Fail/Issue2429.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-24, issue #2429
+comment	37:2:1-90:2:54	-- ..-annotation in lambdas should be taken seriously
+comment	92:4:1-107:4:16	-- A ≤ ..A ≤ .A
+comment	108:5:1-139:5:32	-- (.A → B) ≤ (..A → B) ≤ A → B
+sym	141:7:1-141:7:1	SymOpenVirtualBrace
+id	141:7:1-152:7:12	should-fail
+sym	153:7:13-154:7:14	SymColon
+kw	155:7:15-156:7:16	KwForall
+sym	156:7:16-157:7:17	SymOpenBrace
+id	157:7:17-158:7:18	A
+id	159:7:19-160:7:20	B
+sym	161:7:21-162:7:22	SymColon
+id	163:7:23-166:7:26	Set
+sym	166:7:26-167:7:27	SymCloseBrace
+sym	168:7:28-169:7:29	SymArrow
+sym	170:7:30-171:7:31	SymOpenParen
+sym	171:7:31-172:7:32	SymDot
+id	172:7:32-173:7:33	A
+sym	174:7:34-175:7:35	SymArrow
+id	176:7:36-177:7:37	B
+sym	177:7:37-178:7:38	SymCloseParen
+sym	179:7:39-180:7:40	SymArrow
+sym	181:7:41-182:7:42	SymOpenParen
+sym	182:7:42-183:7:43	SymDot
+id	183:7:43-184:7:44	A
+sym	185:7:45-186:7:46	SymArrow
+id	187:7:47-188:7:48	B
+sym	188:7:48-189:7:49	SymCloseParen
+sym	190:8:1-190:8:1	SymVirtualSemi
+id	190:8:1-201:8:12	should-fail
+id	202:8:13-203:8:14	f
+sym	204:8:15-205:8:16	SymEqual
+sym	206:8:17-207:8:18	SymLambda
+sym	208:8:19-210:8:21	SymDotDot
+id	210:8:21-211:8:22	a
+sym	212:8:23-213:8:24	SymArrow
+id	214:8:25-215:8:26	f
+id	216:8:27-217:8:28	a
+comment	219:10:1-237:10:19	-- Expected error:
+comment	238:11:1-305:11:68	-- Found a non-strict lambda where a irrelevant lambda was expected
+comment	306:12:1-372:12:67	-- when checking that the expression λ ..a → f a has type ..A → .B
+comment	374:14:1-444:14:71	-- Note: Since A and B are not in scope, they are printed as .A and .B
+comment	445:15:1-494:15:50	-- This makes this error message super confusing.
+comment	496:17:1-557:17:62	-- New error after removing dots from out-of-scope variables:
+comment	558:18:1-625:18:68	-- Found a non-strict lambda where a irrelevant lambda was expected
+comment	626:19:1-690:19:65	-- when checking that the expression λ ..a → f a has type .A → B
+#end	ok	46

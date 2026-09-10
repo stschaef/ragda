@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	interaction/Issue3452.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwData
+id	7:2:6-8:2:7	⊤
+sym	9:2:8-10:2:9	SymColon
+id	11:2:10-14:2:13	Set
+kw	15:2:14-20:2:19	KwWhere
+sym	21:2:20-21:2:20	SymOpenVirtualBrace
+id	21:2:20-23:2:22	tt
+sym	24:2:23-25:2:24	SymColon
+id	26:2:25-27:2:26	⊤
+sym	29:4:1-29:4:1	SymCloseVirtualBrace
+sym	29:4:1-29:4:1	SymVirtualSemi
+kw	29:4:1-35:4:7	KwRecord
+id	36:4:8-37:4:9	R
+sym	38:4:10-39:4:11	SymColon
+id	40:4:12-43:4:15	Set
+kw	44:4:16-49:4:21	KwWhere
+sym	52:5:3-52:5:3	SymOpenVirtualBrace
+kw	52:5:3-63:5:14	KwConstructor
+id	64:5:15-65:5:16	r
+sym	68:6:3-68:6:3	SymVirtualSemi
+kw	68:6:3-73:6:8	KwField
+sym	74:6:9-74:6:9	SymOpenVirtualBrace
+sym	74:6:9-75:6:10	SymDot
+id	75:6:10-76:6:11	x
+sym	77:6:12-78:6:13	SymColon
+id	79:6:14-80:6:15	⊤
+sym	82:8:1-82:8:1	SymCloseVirtualBrace
+sym	82:8:1-82:8:1	SymCloseVirtualBrace
+sym	82:8:1-82:8:1	SymVirtualSemi
+id	82:8:1-83:8:2	f
+sym	84:8:3-85:8:4	SymColon
+id	86:8:5-87:8:6	R
+sym	88:8:7-89:8:8	SymArrow
+id	90:8:9-91:8:10	R
+sym	92:9:1-92:9:1	SymVirtualSemi
+qid	92:9:1-95:9:4	92:9:1-94:9:3=R	94:9:3-95:9:4=x
+sym	96:9:5-97:9:6	SymOpenParen
+id	97:9:6-98:9:7	f
+sym	99:9:8-100:9:9	SymOpenParen
+id	100:9:9-101:9:10	r
+id	102:9:11-103:9:12	x
+sym	103:9:12-104:9:13	SymCloseParen
+sym	104:9:13-105:9:14	SymCloseParen
+sym	106:9:15-107:9:16	SymEqual
+sym	108:9:17-113:9:22	SymQuestionMark
+#end	ok	46

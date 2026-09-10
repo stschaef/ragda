@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	Succeed/ImplicitLambdaDifferent.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	ImplicitLambdaDifferent
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-43:3:5	KwOpen
+kw	44:3:6-50:3:12	KwImport
+qid	51:3:13-67:3:29	51:3:13-56:3:18=Agda	56:3:18-64:3:26=Builtin	64:3:26-67:3:29=Nat
+sym	69:5:1-69:5:1	SymVirtualSemi
+sym	69:5:1-70:5:2	SymUnderscore
+sym	71:5:3-72:5:4	SymEqual
+kw	75:6:3-78:6:6	KwLet
+sym	83:7:5-83:7:5	SymOpenVirtualBrace
+id	83:7:5-87:7:9	test
+sym	88:7:10-89:7:11	SymColon
+sym	90:7:12-91:7:13	SymOpenBrace
+id	91:7:13-92:7:14	A
+id	93:7:15-94:7:16	B
+sym	95:7:17-96:7:18	SymColon
+id	97:7:19-100:7:22	Set
+sym	100:7:22-101:7:23	SymCloseBrace
+sym	102:7:24-103:7:25	SymOpenBrace
+id	103:7:25-104:7:26	C
+sym	105:7:27-106:7:28	SymColon
+id	107:7:29-110:7:32	Nat
+sym	110:7:32-111:7:33	SymCloseBrace
+sym	112:7:34-113:7:35	SymArrow
+id	114:7:36-117:7:39	Nat
+sym	122:8:5-122:8:5	SymVirtualSemi
+id	122:8:5-126:8:9	test
+sym	127:8:10-128:8:11	SymEqual
+sym	129:8:12-130:8:13	SymLambda
+sym	131:8:14-132:8:15	SymOpenBrace
+id	132:8:15-133:8:16	C
+sym	134:8:17-135:8:18	SymEqual
+id	136:8:19-137:8:20	C
+sym	137:8:20-138:8:21	SymCloseBrace
+sym	139:8:22-140:8:23	SymArrow
+id	141:8:24-142:8:25	C
+sym	145:9:3-145:9:3	SymCloseVirtualBrace
+kw	145:9:3-147:9:5	KwIn
+id	148:9:6-152:9:10	test
+sym	153:9:11-154:9:12	SymOpenBrace
+id	154:9:12-157:9:15	Nat
+sym	157:9:15-158:9:16	SymCloseBrace
+sym	159:9:17-160:9:18	SymOpenBrace
+id	160:9:18-163:9:21	Nat
+sym	163:9:21-164:9:22	SymCloseBrace
+sym	165:9:23-166:9:24	SymOpenBrace
+lit	166:9:24-169:9:27	LitNat	123
+sym	169:9:27-170:9:28	SymCloseBrace
+#end	ok	53

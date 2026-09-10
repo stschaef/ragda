@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Fail/MissingBodyInLet.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-08-28
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+id	25:3:1-26:3:2	f
+sym	27:3:3-28:3:4	SymEqual
+kw	29:3:5-32:3:8	KwLet
+sym	33:3:9-33:3:9	SymOpenVirtualBrace
+id	33:3:9-34:3:10	x
+sym	35:3:11-36:3:12	SymEqual
+id	37:3:13-40:3:16	Set
+comment	42:5:1-60:5:19	-- Expected error:
+comment	61:6:1-94:6:34	-- Missing body in let-expression
+#end	ok	11

@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	RewriteConstructorParsNotGeneral.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+sym	30:3:1-30:3:1	SymVirtualSemi
+kw	30:3:1-34:3:5	KwOpen
+kw	35:3:6-41:3:12	KwImport
+qid	42:3:13-59:3:30	42:3:13-47:3:18=Agda	47:3:18-55:3:26=Builtin	55:3:26-59:3:30=Bool
+sym	60:4:1-60:4:1	SymVirtualSemi
+kw	60:4:1-64:4:5	KwOpen
+kw	65:4:6-71:4:12	KwImport
+qid	72:4:13-93:4:34	72:4:13-77:4:18=Agda	77:4:18-85:4:26=Builtin	85:4:26-93:4:34=Equality
+sym	94:5:1-94:5:1	SymVirtualSemi
+kw	94:5:1-98:5:5	KwOpen
+kw	99:5:6-105:5:12	KwImport
+qid	106:5:13-135:5:42	106:5:13-111:5:18=Agda	111:5:18-119:5:26=Builtin	119:5:26-128:5:35=Equality	128:5:35-135:5:42=Rewrite
+sym	137:7:1-137:7:1	SymVirtualSemi
+kw	137:7:1-141:7:5	KwData
+id	142:7:6-143:7:7	D
+sym	144:7:8-145:7:9	SymOpenParen
+id	145:7:9-146:7:10	A
+id	147:7:11-148:7:12	B
+sym	149:7:13-150:7:14	SymColon
+id	151:7:15-154:7:18	Set
+sym	154:7:18-155:7:19	SymCloseParen
+sym	156:7:20-157:7:21	SymColon
+id	158:7:22-161:7:25	Set
+kw	162:7:26-167:7:31	KwWhere
+sym	170:8:3-170:8:3	SymOpenVirtualBrace
+id	170:8:3-171:8:4	c
+id	172:8:5-174:8:7	c'
+sym	175:8:8-176:8:9	SymColon
+id	177:8:10-178:8:11	D
+id	179:8:12-180:8:13	A
+id	181:8:14-182:8:15	B
+sym	184:10:1-184:10:1	SymCloseVirtualBrace
+sym	184:10:1-184:10:1	SymVirtualSemi
+kw	184:10:1-193:10:10	KwPostulate
+sym	194:10:11-194:10:11	SymOpenVirtualBrace
+id	194:10:11-197:10:14	rew
+sym	198:10:15-199:10:16	SymColon
+id	200:10:17-201:10:18	c
+sym	202:10:19-203:10:20	SymOpenBrace
+id	203:10:20-207:10:24	Bool
+sym	207:10:24-208:10:25	SymCloseBrace
+sym	209:10:26-210:10:27	SymOpenBrace
+id	210:10:27-214:10:31	Bool
+sym	214:10:31-215:10:32	SymCloseBrace
+id	216:10:33-217:10:34	≡
+id	218:10:35-220:10:37	c'
+sym	221:10:38-222:10:39	SymOpenBrace
+id	222:10:39-226:10:43	Bool
+sym	226:10:43-227:10:44	SymCloseBrace
+sym	228:10:45-229:10:46	SymOpenBrace
+id	229:10:46-233:10:50	Bool
+sym	233:10:50-234:10:51	SymCloseBrace
+sym	236:12:1-236:12:1	SymCloseVirtualBrace
+sym	236:12:1-236:12:1	SymVirtualSemi
+sym	236:12:1-239:12:4	SymOpenPragma
+kw	240:12:5-247:12:12	KwREWRITE
+str	248:12:13-251:12:16	rew
+sym	252:12:17-255:12:20	SymClosePragma
+#end	ok	63

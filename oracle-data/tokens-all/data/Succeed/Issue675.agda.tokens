@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Succeed/Issue675.agda
+#filetype	AgdaFileType
+comment	1:1:1-42:1:42	-- {-# OPTIONS -v scope.operators:100 #-}
+sym	43:2:1-43:2:1	SymOpenVirtualBrace
+kw	43:2:1-49:2:7	KwModule
+id	50:2:8-58:2:16	Issue675
+kw	59:2:17-64:2:22	KwWhere
+sym	66:4:1-66:4:1	SymOpenVirtualBrace
+sym	66:4:1-66:4:1	SymCloseVirtualBrace
+sym	66:4:1-66:4:1	SymVirtualSemi
+kw	66:4:1-70:4:5	KwData
+id	71:4:6-72:4:7	D
+sym	73:4:8-74:4:9	SymColon
+id	75:4:10-78:4:13	Set
+kw	79:4:14-84:4:19	KwWhere
+sym	87:5:3-87:5:3	SymOpenVirtualBrace
+id	87:5:3-88:5:4	d
+sym	89:5:5-90:5:6	SymColon
+id	91:5:7-92:5:8	D
+sym	93:5:9-94:5:10	SymArrow
+id	95:5:11-96:5:12	D
+sym	98:7:1-98:7:1	SymCloseVirtualBrace
+sym	98:7:1-98:7:1	SymVirtualSemi
+id	98:7:1-101:7:4	Foo
+sym	102:7:5-103:7:6	SymColon
+sym	104:7:7-105:7:8	SymOpenBrace
+id	105:7:8-106:7:9	x
+sym	107:7:10-108:7:11	SymColon
+id	109:7:12-110:7:13	D
+sym	110:7:13-111:7:14	SymCloseBrace
+sym	112:7:15-113:7:16	SymArrow
+id	114:7:17-118:7:21	Set₁
+sym	119:8:1-119:8:1	SymVirtualSemi
+id	119:8:1-122:8:4	Foo
+sym	123:8:5-124:8:6	SymOpenBrace
+id	124:8:6-125:8:7	x
+sym	126:8:8-127:8:9	SymEqual
+qid	128:8:10-131:8:13	128:8:10-130:8:12=D	130:8:12-131:8:13=d
+id	132:8:14-133:8:15	x
+sym	133:8:15-134:8:16	SymCloseBrace
+sym	135:8:17-136:8:18	SymEqual
+id	137:8:19-140:8:22	Set
+comment	141:9:1-203:9:63	-- qualified constructors should also work in hidden arguments
+#end	ok	41

@@ -1,0 +1,102 @@
+#agda-tokens	1
+#file	Fail/Issue2489.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwData
+id	7:2:6-8:2:7	⊤
+sym	9:2:8-10:2:9	SymColon
+id	11:2:10-14:2:13	Set
+kw	15:2:14-20:2:19	KwWhere
+sym	23:3:3-23:3:3	SymOpenVirtualBrace
+id	23:3:3-24:3:4	t
+sym	25:3:5-26:3:6	SymColon
+id	27:3:7-28:3:8	⊤
+sym	30:5:1-30:5:1	SymCloseVirtualBrace
+sym	30:5:1-30:5:1	SymVirtualSemi
+kw	30:5:1-34:5:5	KwData
+id	35:5:6-37:5:8	⊤⊤
+sym	38:5:9-39:5:10	SymColon
+id	40:5:11-43:5:14	Set
+kw	44:5:15-49:5:20	KwWhere
+sym	52:6:3-52:6:3	SymOpenVirtualBrace
+id	52:6:3-54:6:5	tt
+sym	55:6:6-56:6:7	SymColon
+id	57:6:8-59:6:10	⊤⊤
+sym	61:8:1-61:8:1	SymCloseVirtualBrace
+sym	61:8:1-61:8:1	SymVirtualSemi
+kw	61:8:1-67:8:7	KwModule
+id	68:8:8-69:8:9	M
+sym	70:8:10-71:8:11	SymOpenParen
+id	71:8:11-72:8:12	x
+sym	73:8:13-74:8:14	SymColon
+id	75:8:15-77:8:17	⊤⊤
+sym	77:8:17-78:8:18	SymCloseParen
+kw	79:8:19-84:8:24	KwWhere
+sym	88:10:3-88:10:3	SymOpenVirtualBrace
+kw	88:10:3-96:10:11	KwInstance
+sym	101:11:5-101:11:5	SymOpenVirtualBrace
+id	101:11:5-104:11:8	top
+sym	105:11:9-106:11:10	SymColon
+id	107:11:11-108:11:12	⊤
+sym	113:12:5-113:12:5	SymVirtualSemi
+id	113:12:5-116:12:8	top
+sym	117:12:9-118:12:10	SymEqual
+id	119:12:11-120:12:12	t
+sym	122:14:1-122:14:1	SymCloseVirtualBrace
+sym	122:14:1-122:14:1	SymCloseVirtualBrace
+sym	122:14:1-122:14:1	SymVirtualSemi
+id	122:14:1-128:14:7	search
+sym	129:14:8-130:14:9	SymColon
+kw	131:14:10-132:14:11	KwForall
+sym	133:14:12-134:14:13	SymOpenBrace
+id	134:14:13-135:14:14	ℓ
+sym	135:14:14-136:14:15	SymCloseBrace
+sym	137:14:16-138:14:17	SymOpenBrace
+id	138:14:17-139:14:18	t
+sym	140:14:19-141:14:20	SymColon
+id	142:14:21-145:14:24	Set
+id	146:14:25-147:14:26	ℓ
+sym	147:14:26-148:14:27	SymCloseBrace
+sym	149:14:28-151:14:30	SymDoubleOpenBrace False
+sym	151:14:30-152:14:31	SymUnderscore
+sym	153:14:32-154:14:33	SymColon
+id	155:14:34-156:14:35	t
+sym	156:14:35-157:14:36	SymCloseBrace
+sym	157:14:36-158:14:37	SymCloseBrace
+sym	159:14:38-160:14:39	SymArrow
+id	161:14:40-162:14:41	t
+sym	163:15:1-163:15:1	SymVirtualSemi
+id	163:15:1-169:15:7	search
+sym	170:15:8-172:15:10	SymDoubleOpenBrace False
+id	172:15:10-173:15:11	p
+sym	173:15:11-174:15:12	SymCloseBrace
+sym	174:15:12-175:15:13	SymCloseBrace
+sym	176:15:14-177:15:15	SymEqual
+id	178:15:16-179:15:17	p
+comment	181:17:1-226:17:46	-- no instance is in scope, and none is found
+comment	227:18:1-241:18:15	-- correct : ⊤
+comment	242:19:1-261:19:20	-- correct = search
+sym	263:21:1-263:21:1	SymVirtualSemi
+id	263:21:1-270:21:8	someDef
+sym	271:21:9-272:21:10	SymColon
+id	273:21:11-274:21:12	⊤
+sym	275:22:1-275:22:1	SymVirtualSemi
+id	275:22:1-282:22:8	someDef
+sym	283:22:9-284:22:10	SymEqual
+id	285:22:11-288:22:14	top
+kw	291:23:3-296:23:8	KwWhere
+sym	301:24:5-301:24:5	SymOpenVirtualBrace
+kw	301:24:5-305:24:9	KwOpen
+id	306:24:10-307:24:11	M
+id	308:24:12-310:24:14	tt
+comment	312:26:1-364:26:53	-- incorrect! there should be no instance available.
+sym	365:27:1-365:27:1	SymCloseVirtualBrace
+sym	365:27:1-365:27:1	SymVirtualSemi
+id	365:27:1-369:27:5	leak
+sym	370:27:6-371:27:7	SymColon
+id	372:27:8-373:27:9	⊤
+sym	374:28:1-374:28:1	SymVirtualSemi
+id	374:28:1-378:28:5	leak
+sym	379:28:6-380:28:7	SymEqual
+id	381:28:8-387:28:14	search
+#end	ok	98

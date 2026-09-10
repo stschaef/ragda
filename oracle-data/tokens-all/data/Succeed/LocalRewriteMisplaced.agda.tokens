@@ -1,0 +1,144 @@
+#agda-tokens	1
+#file	Succeed/LocalRewriteMisplaced.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-30:1:30	--local-rewriting
+str	31:1:31-40:1:40	--erasure
+sym	41:1:41-44:1:44	SymClosePragma
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-50:3:5	KwOpen
+kw	51:3:6-57:3:12	KwImport
+qid	58:3:13-79:3:34	58:3:13-63:3:18=Agda	63:3:18-71:3:26=Builtin	71:3:26-79:3:34=Equality
+sym	80:4:1-80:4:1	SymVirtualSemi
+kw	80:4:1-84:4:5	KwOpen
+kw	85:4:6-91:4:12	KwImport
+qid	92:4:13-121:4:42	92:4:13-97:4:18=Agda	97:4:18-105:4:26=Builtin	105:4:26-114:4:35=Equality	114:4:35-121:4:42=Rewrite
+sym	122:5:1-122:5:1	SymVirtualSemi
+kw	122:5:1-126:5:5	KwOpen
+kw	127:5:6-133:5:12	KwImport
+qid	134:5:13-150:5:29	134:5:13-139:5:18=Agda	139:5:18-147:5:26=Builtin	147:5:26-150:5:29=Nat
+sym	152:7:1-152:7:1	SymVirtualSemi
+kw	152:7:1-158:7:7	KwModule
+id	159:7:8-180:7:29	LocalRewriteMisplaced
+kw	181:7:30-186:7:35	KwWhere
+comment	188:9:1-264:9:77	-- Eventually @rewrite on declarations should be supported as alternative an
+comment	265:10:1-307:10:43	-- alternative for {-# REWRITE #-} pragmas
+comment	308:11:1-357:11:50	-- All other uses should probably remain warnings
+sym	358:12:1-358:12:1	SymOpenVirtualBrace
+sym	358:12:1-358:12:1	SymCloseVirtualBrace
+sym	358:12:1-358:12:1	SymVirtualSemi
+kw	358:12:1-367:12:10	KwPostulate
+sym	370:13:3-370:13:3	SymOpenVirtualBrace
+sym	370:13:3-371:13:4	SymAs
+kw	371:13:4-378:13:11	KwRewrite
+id	379:13:12-383:13:16	test
+sym	384:13:17-385:13:18	SymColon
+kw	386:13:19-387:13:20	KwForall
+sym	388:13:21-389:13:22	SymOpenBrace
+id	389:13:22-390:13:23	x
+sym	390:13:23-391:13:24	SymCloseBrace
+sym	392:13:25-393:13:26	SymArrow
+id	394:13:27-395:13:28	x
+id	396:13:29-397:13:30	+
+lit	398:13:31-399:13:32	LitNat	0
+id	400:13:33-401:13:34	≡
+id	402:13:35-403:13:36	x
+sym	405:15:1-405:15:1	SymCloseVirtualBrace
+sym	405:15:1-405:15:1	SymVirtualSemi
+sym	405:15:1-406:15:2	SymAs
+kw	406:15:2-413:15:9	KwRewrite
+id	414:15:10-419:15:15	test2
+sym	420:15:16-421:15:17	SymColon
+kw	422:15:18-423:15:19	KwForall
+sym	424:15:20-425:15:21	SymOpenBrace
+id	425:15:21-426:15:22	x
+sym	426:15:22-427:15:23	SymCloseBrace
+sym	428:15:24-429:15:25	SymArrow
+id	430:15:26-431:15:27	x
+id	432:15:28-433:15:29	+
+lit	434:15:30-435:15:31	LitNat	0
+id	436:15:32-437:15:33	≡
+id	438:15:34-439:15:35	x
+sym	440:16:1-440:16:1	SymVirtualSemi
+sym	440:16:1-441:16:2	SymAs
+kw	441:16:2-448:16:9	KwRewrite
+id	449:16:10-454:16:15	test2
+sym	455:16:16-456:16:17	SymEqual
+id	457:16:18-461:16:22	test
+sym	463:18:1-463:18:1	SymVirtualSemi
+kw	463:18:1-471:18:9	KwVariable
+sym	474:19:3-474:19:3	SymOpenVirtualBrace
+sym	474:19:3-475:19:4	SymAs
+kw	475:19:4-482:19:11	KwRewrite
+id	483:19:12-484:19:13	p
+sym	485:19:14-486:19:15	SymColon
+kw	487:19:16-488:19:17	KwForall
+sym	489:19:18-490:19:19	SymOpenBrace
+id	490:19:19-491:19:20	x
+sym	491:19:20-492:19:21	SymCloseBrace
+sym	493:19:22-494:19:23	SymArrow
+id	495:19:24-496:19:25	x
+id	497:19:26-498:19:27	+
+lit	499:19:28-500:19:29	LitNat	0
+id	501:19:30-502:19:31	≡
+id	503:19:32-504:19:33	x
+sym	506:21:1-506:21:1	SymCloseVirtualBrace
+sym	506:21:1-506:21:1	SymVirtualSemi
+kw	506:21:1-510:21:5	KwData
+sym	511:21:6-512:21:7	SymAs
+kw	512:21:7-519:21:14	KwRewrite
+id	520:21:15-523:21:18	Foo
+sym	524:21:19-525:21:20	SymColon
+id	526:21:21-529:21:24	Set
+kw	530:21:25-535:21:30	KwWhere
+sym	538:22:3-538:22:3	SymOpenVirtualBrace
+sym	538:22:3-539:22:4	SymAs
+kw	539:22:4-546:22:11	KwRewrite
+id	547:22:12-549:22:14	mk
+sym	550:22:15-551:22:16	SymColon
+id	552:22:17-555:22:20	Foo
+sym	557:24:1-557:24:1	SymCloseVirtualBrace
+sym	557:24:1-557:24:1	SymVirtualSemi
+kw	557:24:1-563:24:7	KwRecord
+sym	564:24:8-565:24:9	SymAs
+kw	565:24:9-572:24:16	KwRewrite
+id	573:24:17-576:24:20	Bar
+sym	577:24:21-578:24:22	SymColon
+id	579:24:23-582:24:26	Set
+kw	583:24:27-588:24:32	KwWhere
+sym	591:25:3-591:25:3	SymOpenVirtualBrace
+kw	591:25:3-596:25:8	KwField
+sym	601:26:5-601:26:5	SymOpenVirtualBrace
+sym	601:26:5-602:26:6	SymAs
+kw	602:26:6-609:26:13	KwRewrite
+id	610:26:14-614:26:18	proj
+sym	615:26:19-616:26:20	SymColon
+id	617:26:21-620:26:24	Foo
+sym	622:28:1-622:28:1	SymCloseVirtualBrace
+sym	622:28:1-622:28:1	SymCloseVirtualBrace
+sym	622:28:1-622:28:1	SymVirtualSemi
+id	622:28:1-627:28:6	test3
+sym	628:28:7-629:28:8	SymColon
+id	630:28:9-633:28:12	Nat
+sym	634:28:13-635:28:14	SymArrow
+id	636:28:15-639:28:18	Nat
+sym	640:29:1-640:29:1	SymVirtualSemi
+id	640:29:1-645:29:6	test3
+id	646:29:7-647:29:8	x
+sym	648:29:9-649:29:10	SymEqual
+kw	650:29:11-653:29:14	KwLet
+sym	654:29:15-654:29:15	SymOpenVirtualBrace
+kw	654:29:15-663:29:24	KwPostulate
+sym	664:29:25-664:29:25	SymOpenVirtualBrace
+sym	664:29:25-665:29:26	SymAs
+kw	665:29:26-672:29:33	KwRewrite
+id	673:29:34-674:29:35	p
+sym	675:29:36-676:29:37	SymColon
+id	677:29:38-678:29:39	x
+id	679:29:40-680:29:41	≡
+lit	681:29:42-682:29:43	LitNat	0
+kw	683:29:44-685:29:46	KwIn
+lit	686:29:47-688:29:49	LitNat	42
+#end	ok	140

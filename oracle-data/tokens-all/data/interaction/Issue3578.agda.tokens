@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	interaction/Issue3578.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2019-02-23, issue #3578.
+comment	38:2:1-100:2:63	-- Preserve types as much as possible during pattern matching.
+comment	101:3:1-159:3:59	-- New unifier (from Agda 2.5.1) was normalizing too much.
+comment	161:5:1-198:5:38	-- {-# OPTIONS -v tc.lhs.unify:45 #-}
+sym	200:7:1-200:7:1	SymOpenVirtualBrace
+kw	200:7:1-204:7:5	KwData
+id	205:7:6-208:7:9	Nat
+sym	209:7:10-210:7:11	SymColon
+id	211:7:12-214:7:15	Set
+kw	215:7:16-220:7:21	KwWhere
+sym	223:8:3-223:8:3	SymOpenVirtualBrace
+id	223:8:3-227:8:7	zero
+sym	228:8:8-229:8:9	SymColon
+id	230:8:10-233:8:13	Nat
+sym	235:10:1-235:10:1	SymCloseVirtualBrace
+sym	235:10:1-235:10:1	SymVirtualSemi
+kw	235:10:1-244:10:10	KwPostulate
+sym	247:11:3-247:11:3	SymOpenVirtualBrace
+id	247:11:3-261:11:17	MustNotBeNamed
+sym	262:11:18-263:11:19	SymColon
+id	264:11:20-267:11:23	Set
+sym	269:13:1-269:13:1	SymCloseVirtualBrace
+sym	269:13:1-269:13:1	SymVirtualSemi
+id	269:13:1-270:13:2	A
+sym	271:13:3-272:13:4	SymEqual
+id	273:13:5-287:13:19	MustNotBeNamed
+sym	289:15:1-289:15:1	SymVirtualSemi
+kw	289:15:1-293:15:5	KwData
+id	294:15:6-295:15:7	P
+sym	296:15:8-297:15:9	SymColon
+id	298:15:10-301:15:13	Nat
+sym	302:15:14-303:15:15	SymArrow
+id	304:15:16-307:15:19	Set
+kw	308:15:20-313:15:25	KwWhere
+sym	316:16:3-316:16:3	SymOpenVirtualBrace
+id	316:16:3-317:16:4	z
+sym	318:16:5-319:16:6	SymColon
+id	320:16:7-321:16:8	A
+sym	322:16:9-323:16:10	SymArrow
+id	324:16:11-325:16:12	P
+id	326:16:13-330:16:17	zero
+sym	332:18:1-332:18:1	SymCloseVirtualBrace
+sym	332:18:1-332:18:1	SymVirtualSemi
+id	332:18:1-336:18:5	test
+sym	337:18:6-338:18:7	SymColon
+kw	339:18:8-340:18:9	KwForall
+sym	340:18:9-341:18:10	SymOpenBrace
+id	341:18:10-342:18:11	n
+sym	342:18:11-343:18:12	SymCloseBrace
+sym	344:18:13-345:18:14	SymArrow
+id	346:18:15-347:18:16	P
+id	348:18:17-349:18:18	n
+sym	350:18:19-351:18:20	SymArrow
+id	352:18:21-355:18:24	Set
+sym	356:19:1-356:19:1	SymVirtualSemi
+id	356:19:1-360:19:5	test
+sym	361:19:6-362:19:7	SymOpenParen
+id	362:19:7-363:19:8	z
+id	364:19:9-365:19:10	x
+sym	365:19:10-366:19:11	SymCloseParen
+sym	367:19:12-368:19:13	SymEqual
+sym	369:19:14-374:19:19	SymQuestionMark
+comment	377:19:22-387:19:32	-- C-c C-,
+comment	389:21:1-401:21:13	-- EXPECTED:
+comment	402:22:1-404:22:3	--
+comment	405:23:1-417:23:13	-- Goal: Set
+comment	418:24:1-435:24:18	-- ——————————————
+comment	436:25:1-444:25:9	-- x : A
+#end	ok	68

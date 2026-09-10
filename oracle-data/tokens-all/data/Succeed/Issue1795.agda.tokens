@@ -1,0 +1,361 @@
+#agda-tokens	1
+#file	Succeed/Issue1795.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-01-22
+comment	24:2:1-77:2:54	-- special size checking j : Size< i |- j : Size< ↑ j
+comment	78:3:1-111:3:34	-- was missing from checkInternal
+comment	113:5:1-149:5:37	-- {-# OPTIONS -v tc.polarity:10 #-}
+comment	150:6:1-187:6:38	-- {-# OPTIONS -v tc.with.type:50 #-}
+comment	188:7:1-254:7:67	-- {-# OPTIONS -v tc.check.internal:30 -v tc.infer.internal:30 #-}
+sym	256:9:1-256:9:1	SymOpenVirtualBrace
+sym	256:9:1-259:9:4	SymOpenPragma
+kw	260:9:5-267:9:12	KwOPTIONS
+str	268:9:13-281:9:26	--sized-types
+sym	282:9:27-285:9:30	SymClosePragma
+sym	287:11:1-287:11:1	SymVirtualSemi
+kw	287:11:1-291:11:5	KwOpen
+kw	292:11:6-298:11:12	KwImport
+qid	299:11:13-310:11:24	299:11:13-306:11:20=Common	306:11:20-310:11:24=Unit
+sym	311:12:1-311:12:1	SymVirtualSemi
+kw	311:12:1-315:12:5	KwOpen
+kw	316:12:6-322:12:12	KwImport
+qid	323:12:13-334:12:24	323:12:13-330:12:20=Common	330:12:20-334:12:24=Size
+sym	336:14:1-336:14:1	SymVirtualSemi
+kw	336:14:1-345:14:10	KwPostulate
+sym	348:15:3-348:15:3	SymOpenVirtualBrace
+id	348:15:3-353:15:8	axiom
+sym	354:15:9-355:15:10	SymColon
+id	356:15:11-360:15:15	Unit
+sym	363:16:3-363:16:3	SymVirtualSemi
+id	363:16:3-371:16:11	anything
+sym	372:16:12-373:16:13	SymColon
+kw	374:16:14-375:16:15	KwForall
+sym	375:16:15-376:16:16	SymOpenBrace
+id	376:16:16-377:16:17	A
+sym	378:16:18-379:16:19	SymColon
+id	380:16:20-383:16:23	Set
+sym	383:16:23-384:16:24	SymCloseBrace
+sym	385:16:25-386:16:26	SymArrow
+id	387:16:27-388:16:28	A
+comment	390:18:1-428:18:39	-- An inductive-coinductive unit type.
+sym	430:20:1-430:20:1	SymCloseVirtualBrace
+sym	430:20:1-430:20:1	SymVirtualSemi
+kw	430:20:1-436:20:7	KwMutual
+sym	440:22:3-440:22:3	SymOpenVirtualBrace
+kw	440:22:3-446:22:9	KwRecord
+id	447:22:10-449:22:12	IC
+id	450:22:13-451:22:14	i
+sym	452:22:15-453:22:16	SymColon
+id	454:22:17-457:22:20	Set
+kw	458:22:21-463:22:26	KwWhere
+sym	468:23:5-468:23:5	SymOpenVirtualBrace
+kw	468:23:5-479:23:16	KwCoInductive
+sym	484:24:5-484:24:5	SymVirtualSemi
+kw	484:24:5-489:24:10	KwField
+sym	490:24:11-490:24:11	SymOpenVirtualBrace
+id	490:24:11-495:24:16	force
+sym	496:24:17-497:24:18	SymColon
+kw	498:24:19-499:24:20	KwForall
+sym	499:24:20-500:24:21	SymOpenParen
+id	500:24:21-501:24:22	j
+sym	502:24:23-503:24:24	SymColon
+id	504:24:25-509:24:30	Size<
+id	510:24:31-511:24:32	i
+sym	511:24:32-512:24:33	SymCloseParen
+sym	513:24:34-514:24:35	SymArrow
+id	515:24:36-518:24:39	IC'
+id	519:24:40-520:24:41	j
+sym	524:26:3-524:26:3	SymCloseVirtualBrace
+sym	524:26:3-524:26:3	SymCloseVirtualBrace
+sym	524:26:3-524:26:3	SymVirtualSemi
+kw	524:26:3-528:26:7	KwData
+id	529:26:8-532:26:11	IC'
+id	533:26:12-534:26:13	i
+sym	535:26:14-536:26:15	SymColon
+id	537:26:16-540:26:19	Set
+kw	541:26:20-546:26:25	KwWhere
+sym	551:27:5-551:27:5	SymOpenVirtualBrace
+id	551:27:5-555:27:9	cons
+sym	556:27:10-557:27:11	SymColon
+sym	558:27:12-559:27:13	SymOpenParen
+id	559:27:13-561:27:15	xs
+sym	562:27:16-563:27:17	SymColon
+id	564:27:18-566:27:20	IC
+id	567:27:21-568:27:22	i
+sym	568:27:22-569:27:23	SymCloseParen
+sym	570:27:24-571:27:25	SymArrow
+id	572:27:26-575:27:29	IC'
+id	576:27:30-577:27:31	i
+comment	578:27:32-590:27:44	-- necessary
+comment	592:29:1-624:29:33	-- The recursive identity on IC.
+sym	626:31:1-626:31:1	SymCloseVirtualBrace
+sym	626:31:1-626:31:1	SymCloseVirtualBrace
+sym	626:31:1-626:31:1	SymVirtualSemi
+kw	626:31:1-632:31:7	KwMutual
+sym	636:33:3-636:33:3	SymOpenVirtualBrace
+id	636:33:3-640:33:7	idIC
+sym	642:33:9-643:33:10	SymColon
+kw	644:33:11-645:33:12	KwForall
+id	646:33:13-647:33:14	i
+sym	648:33:15-649:33:16	SymOpenParen
+id	649:33:16-650:33:17	p
+sym	651:33:18-652:33:19	SymColon
+id	653:33:20-655:33:22	IC
+id	656:33:23-657:33:24	i
+sym	657:33:24-658:33:25	SymCloseParen
+sym	659:33:26-660:33:27	SymArrow
+id	661:33:28-663:33:30	IC
+id	665:33:32-666:33:33	i
+sym	669:34:3-669:34:3	SymVirtualSemi
+qid	669:34:3-677:34:11	669:34:3-672:34:6=IC	672:34:6-677:34:11=force
+sym	678:34:12-679:34:13	SymOpenParen
+id	679:34:13-683:34:17	idIC
+id	684:34:18-685:34:19	i
+id	686:34:20-687:34:21	p
+sym	687:34:21-688:34:22	SymCloseParen
+id	689:34:23-690:34:24	j
+sym	691:34:25-692:34:26	SymEqual
+id	693:34:27-698:34:32	idIC'
+sym	699:34:33-700:34:34	SymOpenParen
+id	700:34:34-701:34:35	↑
+id	702:34:36-703:34:37	j
+sym	703:34:37-704:34:38	SymCloseParen
+id	705:34:39-706:34:40	j
+sym	707:34:41-708:34:42	SymOpenParen
+qid	708:34:42-716:34:50	708:34:42-711:34:45=IC	711:34:45-716:34:50=force
+id	717:34:51-718:34:52	p
+id	719:34:53-720:34:54	j
+sym	720:34:54-721:34:55	SymCloseParen
+comment	726:35:5-758:35:37	-- (↑ j) is triggering the error
+comment	763:36:5-797:36:39	-- if we write i here, things work
+sym	801:38:3-801:38:3	SymVirtualSemi
+id	801:38:3-806:38:8	idIC'
+sym	807:38:9-808:38:10	SymColon
+kw	809:38:11-810:38:12	KwForall
+id	811:38:13-812:38:14	i
+sym	813:38:15-814:38:16	SymOpenParen
+id	814:38:16-815:38:17	j
+sym	816:38:18-817:38:19	SymColon
+id	818:38:20-823:38:25	Size<
+id	824:38:26-825:38:27	i
+sym	825:38:27-826:38:28	SymCloseParen
+sym	827:38:29-828:38:30	SymOpenParen
+id	828:38:30-829:38:31	p
+sym	830:38:32-831:38:33	SymColon
+id	832:38:34-835:38:37	IC'
+id	836:38:38-837:38:39	j
+sym	837:38:39-838:38:40	SymCloseParen
+sym	839:38:41-840:38:42	SymArrow
+id	841:38:43-844:38:46	IC'
+id	845:38:47-846:38:48	j
+sym	849:39:3-849:39:3	SymVirtualSemi
+id	849:39:3-854:39:8	idIC'
+id	855:39:9-856:39:10	i
+id	857:39:11-858:39:12	j
+sym	859:39:13-860:39:14	SymOpenParen
+id	860:39:14-864:39:18	cons
+id	865:39:19-866:39:20	p
+sym	866:39:20-867:39:21	SymCloseParen
+sym	868:39:22-869:39:23	SymEqual
+id	870:39:24-874:39:28	cons
+sym	875:39:29-876:39:30	SymOpenParen
+id	876:39:30-880:39:34	idIC
+id	881:39:35-882:39:36	j
+id	883:39:37-884:39:38	p
+sym	884:39:38-885:39:39	SymCloseParen
+comment	887:41:1-923:41:37	-- An inhabitant defined using with.
+comment	925:43:1-946:43:22	-- some : ∀ i  → IC i
+comment	947:44:1-1009:44:63	-- IC.force (some i) j with axiom   -- with is necessary here!
+comment	1010:45:1-1040:45:31	-- ... | unit  = cons (some j)
+sym	1042:47:1-1042:47:1	SymCloseVirtualBrace
+sym	1042:47:1-1042:47:1	SymVirtualSemi
+id	1042:47:1-1046:47:5	some
+sym	1048:47:7-1049:47:8	SymColon
+kw	1050:47:9-1051:47:10	KwForall
+id	1052:47:11-1053:47:12	i
+sym	1055:47:14-1056:47:15	SymArrow
+id	1057:47:16-1059:47:18	IC
+id	1060:47:19-1061:47:20	i
+sym	1062:48:1-1062:48:1	SymVirtualSemi
+id	1062:48:1-1067:48:6	some'
+sym	1068:48:7-1069:48:8	SymColon
+kw	1070:48:9-1071:48:10	KwForall
+id	1072:48:11-1073:48:12	i
+sym	1074:48:13-1075:48:14	SymOpenParen
+id	1075:48:14-1076:48:15	j
+sym	1077:48:16-1078:48:17	SymColon
+id	1079:48:18-1084:48:23	Size<
+id	1085:48:24-1086:48:25	i
+sym	1086:48:25-1087:48:26	SymCloseParen
+sym	1088:48:27-1089:48:28	SymOpenParen
+id	1089:48:28-1090:48:29	u
+sym	1091:48:30-1092:48:31	SymColon
+id	1093:48:32-1097:48:36	Unit
+sym	1097:48:36-1098:48:37	SymCloseParen
+sym	1099:48:38-1100:48:39	SymArrow
+id	1101:48:40-1104:48:43	IC'
+id	1105:48:44-1106:48:45	j
+sym	1108:50:1-1108:50:1	SymVirtualSemi
+qid	1108:50:1-1116:50:9	1108:50:1-1111:50:4=IC	1111:50:4-1116:50:9=force
+sym	1117:50:10-1118:50:11	SymOpenParen
+id	1118:50:11-1122:50:15	some
+id	1123:50:16-1124:50:17	i
+sym	1124:50:17-1125:50:18	SymCloseParen
+id	1126:50:19-1127:50:20	j
+sym	1128:50:21-1129:50:22	SymEqual
+id	1130:50:23-1135:50:28	some'
+id	1136:50:29-1137:50:30	i
+id	1138:50:31-1139:50:32	j
+id	1140:50:33-1145:50:38	axiom
+sym	1146:51:1-1146:51:1	SymVirtualSemi
+id	1146:51:1-1151:51:6	some'
+id	1152:51:7-1153:51:8	i
+id	1154:51:9-1155:51:10	j
+id	1156:51:11-1160:51:15	unit
+sym	1162:51:17-1163:51:18	SymEqual
+id	1164:51:19-1168:51:23	cons
+sym	1169:51:24-1170:51:25	SymOpenParen
+id	1170:51:25-1174:51:29	some
+id	1175:51:30-1176:51:31	j
+sym	1176:51:31-1177:51:32	SymCloseParen
+comment	1179:53:1-1235:53:57	-- A coindutive predicate with non-linear use of size i.
+sym	1237:55:1-1237:55:1	SymVirtualSemi
+kw	1237:55:1-1243:55:7	KwMutual
+comment	1247:57:3-1296:57:52	-- use of i in IC i is necessary, works with IC ∞
+sym	1299:58:3-1299:58:3	SymOpenVirtualBrace
+kw	1299:58:3-1305:58:9	KwRecord
+id	1306:58:10-1309:58:13	All
+id	1310:58:14-1311:58:15	i
+sym	1312:58:16-1313:58:17	SymOpenParen
+id	1313:58:17-1314:58:18	s
+sym	1315:58:19-1316:58:20	SymColon
+id	1317:58:21-1319:58:23	IC
+id	1320:58:24-1321:58:25	i
+sym	1321:58:25-1322:58:26	SymCloseParen
+sym	1323:58:27-1324:58:28	SymColon
+id	1325:58:29-1328:58:32	Set
+kw	1329:58:33-1334:58:38	KwWhere
+sym	1339:59:5-1339:59:5	SymOpenVirtualBrace
+kw	1339:59:5-1350:59:16	KwCoInductive
+sym	1355:60:5-1355:60:5	SymVirtualSemi
+kw	1355:60:5-1360:60:10	KwField
+sym	1361:60:11-1361:60:11	SymOpenVirtualBrace
+id	1361:60:11-1366:60:16	force
+sym	1367:60:17-1368:60:18	SymColon
+kw	1369:60:19-1370:60:20	KwForall
+sym	1370:60:20-1371:60:21	SymOpenParen
+id	1371:60:21-1372:60:22	j
+sym	1373:60:23-1374:60:24	SymColon
+id	1375:60:25-1380:60:30	Size<
+id	1381:60:31-1382:60:32	i
+sym	1382:60:32-1383:60:33	SymCloseParen
+sym	1384:60:34-1385:60:35	SymArrow
+id	1386:60:36-1390:60:40	All'
+id	1391:60:41-1392:60:42	j
+sym	1393:60:43-1394:60:44	SymOpenParen
+qid	1394:60:44-1402:60:52	1394:60:44-1397:60:47=IC	1397:60:47-1402:60:52=force
+id	1403:60:53-1404:60:54	s
+id	1405:60:55-1406:60:56	j
+sym	1406:60:56-1407:60:57	SymCloseParen
+sym	1411:62:3-1411:62:3	SymCloseVirtualBrace
+sym	1411:62:3-1411:62:3	SymCloseVirtualBrace
+sym	1411:62:3-1411:62:3	SymVirtualSemi
+kw	1411:62:3-1415:62:7	KwData
+id	1416:62:8-1420:62:12	All'
+id	1421:62:13-1422:62:14	i
+sym	1423:62:15-1424:62:16	SymColon
+sym	1425:62:17-1426:62:18	SymOpenParen
+id	1426:62:18-1427:62:19	s
+sym	1428:62:20-1429:62:21	SymColon
+id	1430:62:22-1433:62:25	IC'
+id	1434:62:26-1435:62:27	i
+sym	1435:62:27-1436:62:28	SymCloseParen
+sym	1437:62:29-1438:62:30	SymArrow
+id	1439:62:31-1442:62:34	Set
+kw	1443:62:35-1448:62:40	KwWhere
+comment	1450:64:1-1489:64:40	-- With abstracted type is well-formed.
+comment	1490:65:1-1538:65:49	-- This means the type-checker can deal with it.
+sym	1540:67:1-1540:67:1	SymOpenVirtualBrace
+sym	1540:67:1-1540:67:1	SymCloseVirtualBrace
+sym	1540:67:1-1540:67:1	SymCloseVirtualBrace
+sym	1540:67:1-1540:67:1	SymVirtualSemi
+id	1540:67:1-1544:67:5	Test
+sym	1545:67:6-1546:67:7	SymColon
+id	1547:67:8-1551:67:12	Set₄
+sym	1552:68:1-1552:68:1	SymVirtualSemi
+id	1552:68:1-1556:68:5	Test
+sym	1557:68:6-1558:68:7	SymEqual
+sym	1559:68:8-1560:68:9	SymOpenParen
+id	1560:68:9-1561:68:10	w
+sym	1562:68:11-1563:68:12	SymColon
+id	1564:68:13-1568:68:17	Set₃
+sym	1568:68:17-1569:68:18	SymCloseParen
+sym	1570:68:19-1571:68:20	SymOpenParen
+id	1571:68:20-1572:68:21	i
+sym	1573:68:22-1574:68:23	SymColon
+id	1575:68:24-1579:68:28	Size
+sym	1579:68:28-1580:68:29	SymCloseParen
+sym	1581:68:30-1582:68:31	SymOpenParen
+id	1582:68:31-1583:68:32	j
+sym	1584:68:33-1585:68:34	SymColon
+id	1586:68:35-1591:68:40	Size<
+id	1592:68:41-1593:68:42	i
+sym	1593:68:42-1594:68:43	SymCloseParen
+sym	1595:68:44-1596:68:45	SymArrow
+id	1604:69:8-1608:69:12	All'
+id	1609:69:13-1610:69:14	j
+sym	1611:69:15-1612:69:16	SymOpenParen
+id	1612:69:16-1617:69:21	idIC'
+sym	1618:69:22-1619:69:23	SymOpenParen
+id	1619:69:23-1620:69:24	↑
+id	1621:69:25-1622:69:26	j
+sym	1622:69:26-1623:69:27	SymCloseParen
+id	1624:69:28-1625:69:29	j
+sym	1626:69:30-1627:69:31	SymOpenParen
+id	1627:69:31-1632:69:36	some'
+id	1633:69:37-1634:69:38	i
+id	1635:69:39-1636:69:40	j
+id	1637:69:41-1642:69:46	axiom
+sym	1642:69:46-1643:69:47	SymCloseParen
+sym	1643:69:47-1644:69:48	SymCloseParen
+comment	1646:71:1-1697:71:52	-- Agda claims: With abstracted type is ill-formed.
+comment	1698:72:1-1751:72:54	-- This means that checkInternal cannot deal with it.
+sym	1753:74:1-1753:74:1	SymVirtualSemi
+id	1753:74:1-1757:74:5	test
+sym	1758:74:6-1759:74:7	SymColon
+kw	1760:74:8-1761:74:9	KwForall
+id	1762:74:10-1763:74:11	i
+sym	1764:74:12-1765:74:13	SymArrow
+id	1766:74:14-1769:74:17	All
+id	1770:74:18-1771:74:19	i
+sym	1772:74:20-1773:74:21	SymOpenParen
+id	1773:74:21-1777:74:25	idIC
+id	1778:74:26-1779:74:27	i
+sym	1780:74:28-1781:74:29	SymOpenParen
+id	1781:74:29-1785:74:33	some
+id	1786:74:34-1787:74:35	i
+sym	1787:74:35-1788:74:36	SymCloseParen
+sym	1788:74:36-1789:74:37	SymCloseParen
+sym	1790:75:1-1790:75:1	SymVirtualSemi
+qid	1790:75:1-1799:75:10	1790:75:1-1794:75:5=All	1794:75:5-1799:75:10=force
+sym	1800:75:11-1801:75:12	SymOpenParen
+id	1801:75:12-1805:75:16	test
+id	1806:75:17-1807:75:18	i
+sym	1807:75:18-1808:75:19	SymCloseParen
+id	1809:75:20-1810:75:21	j
+kw	1811:75:22-1815:75:26	KwWith
+id	1816:75:27-1820:75:31	Set₂
+comment	1822:75:33-1857:75:68	-- any with expression does it here
+sym	1858:76:1-1858:76:1	SymVirtualSemi
+sym	1858:76:1-1861:76:4	SymEllipsis
+sym	1862:76:5-1863:76:6	SymBar
+id	1864:76:7-1865:76:8	w
+sym	1866:76:9-1867:76:10	SymEqual
+id	1868:76:11-1876:76:19	anything
+comment	1878:78:1-1903:78:26	-- i !=< ↑ j of type Size
+comment	1904:79:1-1934:79:31	-- when checking that the type
+comment	1935:80:1-1975:80:41	-- (w : Set₃) (i : Size) (j : Size< i) →
+comment	1976:81:1-2019:81:44	-- All' j (idIC' (↑ j) j (some' i j axiom))
+comment	2020:82:1-2068:82:49	-- of the generated with function is well-formed
+comment	2070:84:1-3121:110:3	{-\ncandidate type:\n  (w : Set₃) (i : Size) (j : Size< i) →\n  All' j (idIC' (↑ j) j (some' i j axiom))\ncandidate type:\n  El {_getSort = Type (Max [ClosedLevel 4]), unEl =\n  Pi []r(El {_getSort = Type (Max [ClosedLevel 4]), unEl =\n    Sort (Type (Max [ClosedLevel 3]))}) (Abs "w"\n  El {_getSort = Type (Max []), unEl =\n  Pi []r(El {_getSort = SizeUniv, unEl =\n    Def Common.Size.Size []}) (Abs "i"\n  El {_getSort = Type (Max []), unEl =\n  Pi []r(El {_getSort = SizeUniv, unEl =\n    Def Common.Size.Size<_ [Apply []?(Var 0 [])]}) (Abs "j"\n  El {_getSort = Type (Max []), unEl =\n  Def Issue1795.All' [Apply []r(Var 0 []),Apply []r(\n    Def Issue1795.idIC' [Apply []r(Def Common.Size.↑_ [Apply []r(Var 0 [])]),Apply []r(Var 0 []),Apply []r(\n      Def Issue1795.some' [Apply []r(Var 1 []),Apply []r(Var 0 []),Apply []r(\n        Def Issue1795.axiom [])])])]})})})}\n\nLast words:\ntype t =  (j : Size< (↑ j)) → IC' j → IC' j\nself =  idIC' (↑ j)\neliminated by e =  $ j\nchecking internal  j  :  Size< (↑ j)\nchecking spine  ( j  :  Size< i ) []  :  Size< (↑ j)\n-}
+#end	ok	357

@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	interaction/Issue4333.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+sym	29:2:1-29:2:1	SymVirtualSemi
+sym	29:2:1-32:2:4	SymOpenPragma
+kw	33:2:5-40:2:12	KwOPTIONS
+str	41:2:13-59:2:31	--confluence-check
+sym	60:2:32-63:2:35	SymClosePragma
+comment	65:4:1-110:4:46	-- {-# OPTIONS -v import.iface.imports:20 #-}
+comment	111:5:1-159:5:49	-- {-# OPTIONS -v import.iface.confluence:20 #-}
+sym	161:7:1-161:7:1	SymVirtualSemi
+kw	161:7:1-167:7:7	KwModule
+id	168:7:8-177:7:17	Issue4333
+kw	178:7:18-183:7:23	KwWhere
+sym	185:9:1-185:9:1	SymOpenVirtualBrace
+sym	185:9:1-185:9:1	SymCloseVirtualBrace
+sym	185:9:1-185:9:1	SymVirtualSemi
+kw	185:9:1-189:9:5	KwOpen
+kw	190:9:6-196:9:12	KwImport
+qid	197:9:13-208:9:24	197:9:13-207:9:23=Issue4333	207:9:23-208:9:24=N
+#end	ok	22

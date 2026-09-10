@@ -1,0 +1,112 @@
+#agda-tokens	1
+#file	Issue7943.agda
+#filetype	AgdaFileType
+comment	1:1:1-63:1:63	-- Andreas, 2025-06-14, issue #7943 reported and test by tizmd
+comment	64:2:1-139:2:76	-- Definitions in erased where modules should not show up in compiled code.
+sym	141:4:1-141:4:1	SymOpenVirtualBrace
+sym	141:4:1-144:4:4	SymOpenPragma
+kw	145:4:5-152:4:12	KwOPTIONS
+str	153:4:13-162:4:22	--no-main
+sym	163:4:23-166:4:26	SymClosePragma
+sym	167:5:1-167:5:1	SymVirtualSemi
+sym	167:5:1-170:5:4	SymOpenPragma
+kw	171:5:5-178:5:12	KwOPTIONS
+str	179:5:13-188:5:22	--erasure
+sym	189:5:23-192:5:26	SymClosePragma
+sym	194:7:1-194:7:1	SymVirtualSemi
+kw	194:7:1-198:7:5	KwOpen
+kw	199:7:6-205:7:12	KwImport
+qid	206:7:13-223:7:30	206:7:13-211:7:18=Agda	211:7:18-219:7:26=Builtin	219:7:26-223:7:30=Bool
+sym	224:8:1-224:8:1	SymVirtualSemi
+kw	224:8:1-228:8:5	KwOpen
+kw	229:8:6-235:8:12	KwImport
+qid	236:8:13-252:8:29	236:8:13-241:8:18=Agda	241:8:18-249:8:26=Builtin	249:8:26-252:8:29=Nat
+kw	253:8:30-261:8:38	KwRenaming
+sym	262:8:39-263:8:40	SymOpenParen
+id	263:8:40-266:8:43	Nat
+id	267:8:44-269:8:46	to
+id	270:8:47-271:8:48	ℕ
+sym	271:8:48-272:8:49	SymCloseParen
+sym	274:10:1-274:10:1	SymVirtualSemi
+kw	274:10:1-280:10:7	KwRecord
+id	281:10:8-285:10:12	_×₀_
+sym	286:10:13-287:10:14	SymOpenParen
+id	287:10:14-288:10:15	A
+sym	289:10:16-290:10:17	SymColon
+id	291:10:18-294:10:21	Set
+sym	294:10:21-295:10:22	SymCloseParen
+sym	296:10:23-297:10:24	SymOpenParen
+id	297:10:24-298:10:25	B
+sym	299:10:26-300:10:27	SymColon
+id	301:10:28-304:10:31	Set
+sym	304:10:31-305:10:32	SymCloseParen
+sym	306:10:33-307:10:34	SymColon
+id	308:10:35-311:10:38	Set
+kw	312:10:39-317:10:44	KwWhere
+sym	320:11:3-320:11:3	SymOpenVirtualBrace
+kw	320:11:3-325:11:8	KwField
+sym	330:12:5-330:12:5	SymOpenVirtualBrace
+id	330:12:5-333:12:8	fst
+sym	334:12:9-335:12:10	SymColon
+id	336:12:11-337:12:12	A
+sym	342:13:5-342:13:5	SymVirtualSemi
+sym	342:13:5-343:13:6	SymAs
+lit	343:13:6-344:13:7	LitNat	0
+id	345:13:8-348:13:11	snd
+sym	349:13:12-350:13:13	SymColon
+id	351:13:14-352:13:15	B
+sym	354:15:1-354:15:1	SymCloseVirtualBrace
+sym	354:15:1-354:15:1	SymCloseVirtualBrace
+sym	354:15:1-354:15:1	SymVirtualSemi
+kw	354:15:1-358:15:5	KwOpen
+id	359:15:6-363:15:10	_×₀_
+sym	365:17:1-365:17:1	SymVirtualSemi
+sym	365:17:1-366:17:2	SymAs
+lit	366:17:2-367:17:3	LitNat	0
+id	368:17:4-369:17:5	u
+sym	370:17:6-371:17:7	SymColon
+id	372:17:8-373:17:9	ℕ
+sym	374:17:10-375:17:11	SymArrow
+id	376:17:12-380:17:16	Bool
+sym	381:18:1-381:18:1	SymVirtualSemi
+id	381:18:1-382:18:2	u
+id	383:18:3-384:18:4	n
+sym	385:18:5-386:18:6	SymEqual
+id	387:18:7-388:18:8	n
+id	389:18:9-390:18:10	<
+lit	391:18:11-393:18:13	LitNat	10
+sym	395:20:1-395:20:1	SymVirtualSemi
+id	395:20:1-396:20:2	f
+sym	397:20:3-398:20:4	SymColon
+id	400:20:6-401:20:7	ℕ
+sym	402:20:8-403:20:9	SymArrow
+id	404:20:10-405:20:11	ℕ
+id	406:20:12-408:20:14	×₀
+id	409:20:15-413:20:19	Bool
+sym	414:21:1-414:21:1	SymVirtualSemi
+id	414:21:1-415:21:2	f
+id	416:21:3-417:21:4	n
+sym	418:21:5-419:21:6	SymDot
+id	419:21:6-422:21:9	fst
+sym	423:21:10-424:21:11	SymEqual
+id	425:21:12-426:21:13	n
+sym	427:22:1-427:22:1	SymVirtualSemi
+id	427:22:1-428:22:2	f
+id	429:22:3-430:22:4	n
+sym	431:22:5-432:22:6	SymDot
+id	432:22:6-435:22:9	snd
+sym	436:22:10-437:22:11	SymEqual
+id	438:22:12-439:22:13	p
+kw	442:23:3-447:23:8	KwWhere
+sym	452:24:5-452:24:5	SymOpenVirtualBrace
+id	452:24:5-453:24:6	p
+sym	454:24:7-455:24:8	SymColon
+id	456:24:9-460:24:13	Bool
+comment	461:24:14-544:24:97	-- WAS: remains in the compiled code and causes a compile-time error as missing `u`
+sym	549:25:5-549:25:5	SymVirtualSemi
+id	549:25:5-550:25:6	p
+sym	551:25:7-552:25:8	SymEqual
+id	553:25:9-554:25:10	u
+id	555:25:11-556:25:12	n
+comment	558:27:1-588:27:31	-- Compilation should succeed.
+#end	ok	108

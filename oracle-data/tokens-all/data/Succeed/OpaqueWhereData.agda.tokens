@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Succeed/OpaqueWhereData.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-23:1:23	OpaqueWhereData
+kw	24:1:24-29:1:29	KwWhere
+sym	31:3:1-31:3:1	SymOpenVirtualBrace
+sym	31:3:1-31:3:1	SymCloseVirtualBrace
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-64:3:34	43:3:13-48:3:18=Agda	48:3:18-56:3:26=Builtin	56:3:26-64:3:34=Equality
+sym	65:4:1-65:4:1	SymVirtualSemi
+kw	65:4:1-69:4:5	KwOpen
+kw	70:4:6-76:4:12	KwImport
+qid	77:4:13-93:4:29	77:4:13-82:4:18=Agda	82:4:18-90:4:26=Builtin	90:4:26-93:4:29=Nat
+sym	95:6:1-95:6:1	SymVirtualSemi
+kw	95:6:1-101:6:7	KwOpaque
+sym	104:7:3-104:7:3	SymOpenVirtualBrace
+id	104:7:3-107:7:6	foo
+sym	108:7:7-109:7:8	SymColon
+id	110:7:9-113:7:12	Nat
+sym	116:8:3-116:8:3	SymVirtualSemi
+id	116:8:3-119:8:6	foo
+sym	120:8:7-121:8:8	SymEqual
+id	122:8:9-124:8:11	it
+kw	125:8:12-130:8:17	KwWhere
+sym	135:9:5-135:9:5	SymOpenVirtualBrace
+kw	135:9:5-139:9:9	KwData
+id	140:9:10-143:9:13	Bar
+sym	144:9:14-145:9:15	SymColon
+id	146:9:16-149:9:19	Set
+kw	150:9:20-155:9:25	KwWhere
+sym	160:10:5-160:10:5	SymOpenVirtualBrace
+sym	160:10:5-160:10:5	SymCloseVirtualBrace
+sym	160:10:5-160:10:5	SymVirtualSemi
+id	160:10:5-162:10:7	it
+sym	163:10:8-164:10:9	SymColon
+id	165:10:10-168:10:13	Nat
+sym	173:11:5-173:11:5	SymVirtualSemi
+id	173:11:5-175:11:7	it
+sym	176:11:8-177:11:9	SymEqual
+lit	178:11:10-181:11:13	LitNat	123
+#end	ok	41

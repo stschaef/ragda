@@ -227,7 +227,11 @@ mod tests {
 
     #[test]
     fn suffix_view_then_add_suffix_round_trips() {
-        for name in ["x", "x'", "x12", "x₁₂", "foo'''", "bar99", "baz₀₉"] {
+        // Not tested with a leading-zero numeric suffix (e.g. "baz₀₉"):
+        // parsing a run of digits into an `Integer`/`u64` and rendering it
+        // back loses leading zeros by design, upstream included
+        // (`read "09" == (9 :: Integer)`), so that case is not a round trip.
+        for name in ["x", "x'", "x12", "x₁₂", "foo'''", "bar99", "baz₉"] {
             let (base, suf) = suffix_view(name);
             match suf {
                 None => assert_eq!(base, name),

@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	interaction/Issue1494.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue1494
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-53:3:29	37:3:13-47:3:23=Issue1494	47:3:23-53:3:29=Helper
+sym	55:5:1-55:5:1	SymVirtualSemi
+kw	55:5:1-61:5:7	KwModule
+id	62:5:8-63:5:9	M
+sym	64:5:10-65:5:11	SymOpenParen
+id	65:5:11-66:5:12	r
+sym	67:5:13-68:5:14	SymColon
+id	69:5:15-75:5:21	Record
+sym	75:5:21-76:5:22	SymCloseParen
+kw	77:5:23-82:5:28	KwWhere
+sym	86:7:3-86:7:3	SymOpenVirtualBrace
+kw	86:7:3-90:7:7	KwOpen
+id	91:7:8-97:7:14	Module
+id	98:7:15-99:7:16	r
+sym	103:9:3-103:9:3	SymVirtualSemi
+kw	103:9:3-112:9:12	KwPostulate
+sym	117:10:5-117:10:5	SymOpenVirtualBrace
+id	117:10:5-118:10:6	A
+sym	121:10:9-122:10:10	SymColon
+id	123:10:11-126:10:14	Set
+sym	131:11:5-131:11:5	SymVirtualSemi
+id	131:11:5-132:11:6	a
+id	133:11:7-134:11:8	b
+sym	135:11:9-136:11:10	SymColon
+id	137:11:11-138:11:12	A
+sym	142:13:3-142:13:3	SymCloseVirtualBrace
+sym	142:13:3-142:13:3	SymVirtualSemi
+id	142:13:3-145:13:6	Foo
+sym	146:13:7-147:13:8	SymColon
+id	148:13:9-149:13:10	a
+id	150:13:11-151:13:12	≡
+id	152:13:13-153:13:14	b
+sym	156:14:3-156:14:3	SymVirtualSemi
+id	156:14:3-159:14:6	Foo
+sym	160:14:7-161:14:8	SymEqual
+sym	162:14:9-166:14:13	SymQuestionMark
+#end	ok	45

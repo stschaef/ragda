@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/Issue8680Variable.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-08-24, issue #8680
+comment	37:2:1-80:2:44	-- Report and test case by Artem Shinkarov.
+sym	82:4:1-82:4:1	SymOpenVirtualBrace
+kw	82:4:1-86:4:5	KwOpen
+kw	87:4:6-93:4:12	KwImport
+qid	94:4:13-110:4:29	94:4:13-99:4:18=Agda	99:4:18-107:4:26=Builtin	107:4:26-110:4:29=Nat
+sym	112:6:1-112:6:1	SymVirtualSemi
+kw	112:6:1-120:6:9	KwVariable
+sym	123:7:3-123:7:3	SymOpenVirtualBrace
+id	123:7:3-124:7:4	x
+sym	125:7:5-126:7:6	SymColon
+id	127:7:7-130:7:10	Nat
+sym	132:9:1-132:9:1	SymCloseVirtualBrace
+sym	132:9:1-132:9:1	SymVirtualSemi
+kw	132:9:1-139:9:8	KwPatternSyn
+id	140:9:9-145:9:14	fails
+id	146:9:15-147:9:16	x
+id	148:9:17-149:9:18	y
+sym	150:9:19-151:9:20	SymEqual
+id	152:9:21-155:9:24	suc
+id	156:9:25-157:9:26	y
+comment	159:11:1-181:11:23	-- WAS: Internal error
+comment	182:12:1-233:12:52	-- Expected error: [UnusedVariableInPatternSynonym]
+comment	234:13:1-274:13:41	-- Unused variable in pattern synonym: x
+comment	275:14:1-313:14:39	-- when scope checking the declaration
+comment	314:15:1-344:15:31	--   pattern fails x y = suc y
+#end	ok	26

@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Fail/Issue2834.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-30:1:30	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-30:1:30=Bool
+sym	31:2:1-31:2:1	SymVirtualSemi
+kw	31:2:1-35:2:5	KwOpen
+kw	36:2:6-42:2:12	KwImport
+qid	43:2:13-64:2:34	43:2:13-48:2:18=Agda	48:2:18-56:2:26=Builtin	56:2:26-64:2:34=Equality
+sym	66:4:1-66:4:1	SymVirtualSemi
+id	66:4:1-70:4:5	test
+sym	71:4:6-72:4:7	SymColon
+sym	73:4:8-74:4:9	SymOpenParen
+id	74:4:9-75:4:10	A
+sym	76:4:11-77:4:12	SymColon
+id	78:4:13-81:4:16	Set
+sym	81:4:16-82:4:17	SymCloseParen
+sym	83:4:18-84:4:19	SymOpenParen
+kw	84:4:19-87:4:22	KwLet
+sym	88:4:23-88:4:23	SymOpenVirtualBrace
+id	88:4:23-89:4:24	X
+sym	90:4:25-91:4:26	SymEqual
+sym	92:4:27-93:4:28	SymUnderscore
+sym	93:4:28-94:4:29	SymCloseParen
+sym	95:4:30-96:4:31	SymOpenParen
+id	96:4:31-97:4:32	x
+sym	98:4:33-99:4:34	SymColon
+id	100:4:35-101:4:36	X
+sym	101:4:36-102:4:37	SymCloseParen
+sym	103:4:38-104:4:39	SymOpenParen
+id	104:4:39-105:4:40	p
+sym	106:4:41-107:4:42	SymColon
+id	108:4:43-109:4:44	A
+id	110:4:45-111:4:46	≡
+id	112:4:47-116:4:51	Bool
+sym	116:4:51-117:4:52	SymCloseParen
+sym	118:4:53-119:4:54	SymArrow
+id	120:4:55-124:4:59	Bool
+sym	125:5:1-125:5:1	SymCloseVirtualBrace
+sym	125:5:1-125:5:1	SymVirtualSemi
+id	125:5:1-129:5:5	test
+sym	130:5:6-131:5:7	SymDot
+id	131:5:7-135:5:11	Bool
+id	136:5:12-140:5:16	true
+id	142:5:18-146:5:22	refl
+sym	147:5:23-148:5:24	SymEqual
+id	149:5:25-154:5:30	false
+sym	155:6:1-155:6:1	SymVirtualSemi
+id	155:6:1-159:6:5	test
+sym	160:6:6-161:6:7	SymDot
+id	161:6:7-165:6:11	Bool
+id	166:6:12-171:6:17	false
+id	172:6:18-176:6:22	refl
+sym	177:6:23-178:6:24	SymEqual
+id	179:6:25-183:6:29	true
+#end	ok	54

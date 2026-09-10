@@ -1,0 +1,204 @@
+#agda-tokens	1
+#file	Attributes.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2018-06-14, issue #2513, parsing attributes
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+sym	58:3:1-61:3:4	SymOpenPragma
+kw	62:3:5-69:3:12	KwOPTIONS
+str	70:3:13-79:3:22	--erasure
+sym	80:3:23-83:3:26	SymClosePragma
+comment	85:5:1-106:5:22	-- Run-time only use.
+sym	108:7:1-108:7:1	SymVirtualSemi
+kw	108:7:1-117:7:10	KwPostulate
+sym	120:8:3-120:8:3	SymOpenVirtualBrace
+sym	120:8:3-121:8:4	SymAs
+lit	121:8:4-122:8:5	LitNat	0
+id	128:8:11-131:8:14	RT₁
+sym	132:8:15-133:8:16	SymColon
+id	134:8:17-137:8:20	Set
+sym	140:9:3-140:9:3	SymVirtualSemi
+sym	140:9:3-141:9:4	SymAs
+id	141:9:4-147:9:10	erased
+id	148:9:11-151:9:14	RT₂
+sym	152:9:15-153:9:16	SymColon
+id	154:9:17-157:9:20	Set
+comment	159:11:1-188:11:30	-- Default: unrestricted use.
+sym	190:13:1-190:13:1	SymCloseVirtualBrace
+sym	190:13:1-190:13:1	SymVirtualSemi
+kw	190:13:1-199:13:10	KwPostulate
+sym	202:14:3-202:14:3	SymOpenVirtualBrace
+sym	202:14:3-203:14:4	SymAs
+id	203:14:4-204:14:5	ω
+id	210:14:11-213:14:14	CT₁
+sym	214:14:15-215:14:16	SymColon
+id	216:14:17-219:14:20	Set
+sym	222:15:3-222:15:3	SymVirtualSemi
+sym	222:15:3-223:15:4	SymAs
+id	223:15:4-229:15:10	plenty
+id	230:15:11-233:15:14	CT₂
+sym	234:15:15-235:15:16	SymColon
+id	236:15:17-239:15:20	Set
+comment	241:17:1-256:17:16	-- Irrelevance.
+sym	258:19:1-258:19:1	SymCloseVirtualBrace
+sym	258:19:1-258:19:1	SymVirtualSemi
+kw	258:19:1-267:19:10	KwPostulate
+sym	270:20:3-270:20:3	SymOpenVirtualBrace
+sym	270:20:3-271:20:4	SymDot
+id	282:20:15-284:20:17	I₀
+sym	285:20:18-286:20:19	SymColon
+id	287:20:20-290:20:23	Set
+sym	293:21:3-293:21:3	SymVirtualSemi
+sym	293:21:3-294:21:4	SymAs
+id	294:21:4-297:21:7	irr
+id	305:21:15-307:21:17	I₁
+sym	308:21:18-309:21:19	SymColon
+id	310:21:20-313:21:23	Set
+sym	316:22:3-316:22:3	SymVirtualSemi
+sym	316:22:3-317:22:4	SymAs
+id	317:22:4-327:22:14	irrelevant
+id	328:22:15-330:22:17	I₂
+sym	331:22:18-332:22:19	SymColon
+id	333:22:20-336:22:23	Set
+comment	338:24:1-358:24:21	-- Shape-irrelevance
+sym	360:26:1-360:26:1	SymCloseVirtualBrace
+sym	360:26:1-360:26:1	SymVirtualSemi
+kw	360:26:1-369:26:10	KwPostulate
+comment	372:27:3-412:27:43	-- .. SI₀ : Set -- Does not parse (yet).
+sym	415:28:3-415:28:3	SymOpenVirtualBrace
+sym	415:28:3-416:28:4	SymAs
+id	416:28:4-421:28:9	shirr
+id	433:28:21-436:28:24	SI₁
+sym	437:28:25-438:28:26	SymColon
+id	439:28:27-442:28:30	Set
+sym	445:29:3-445:29:3	SymVirtualSemi
+sym	445:29:3-446:29:4	SymAs
+id	446:29:4-462:29:20	shape-irrelevant
+id	463:29:21-466:29:24	SI₂
+sym	467:29:25-468:29:26	SymColon
+id	469:29:27-472:29:30	Set
+comment	474:31:1-497:31:24	-- Relevance (default).
+sym	499:33:1-499:33:1	SymCloseVirtualBrace
+sym	499:33:1-499:33:1	SymVirtualSemi
+kw	499:33:1-508:33:10	KwPostulate
+sym	511:34:3-511:34:3	SymOpenVirtualBrace
+id	511:34:3-513:34:5	R₀
+sym	514:34:6-515:34:7	SymColon
+id	516:34:8-519:34:11	Set
+sym	522:35:3-522:35:3	SymVirtualSemi
+sym	522:35:3-523:35:4	SymAs
+id	523:35:4-531:35:12	relevant
+id	532:35:13-534:35:15	R₁
+sym	535:35:16-536:35:17	SymColon
+id	537:35:18-540:35:21	Set
+comment	542:37:1-549:37:8	-- Mix.
+sym	551:39:1-551:39:1	SymCloseVirtualBrace
+sym	551:39:1-551:39:1	SymVirtualSemi
+kw	551:39:1-560:39:10	KwPostulate
+sym	563:40:3-563:40:3	SymOpenVirtualBrace
+sym	563:40:3-564:40:4	SymAs
+lit	564:40:4-565:40:5	LitNat	0
+sym	566:40:6-567:40:7	SymAs
+id	567:40:7-583:40:23	shape-irrelevant
+id	584:40:24-585:40:25	M
+sym	586:40:26-587:40:27	SymColon
+id	588:40:28-591:40:31	Set
+comment	593:42:1-630:42:38	-- In function spaces and telescopes.
+sym	632:44:1-632:44:1	SymCloseVirtualBrace
+sym	632:44:1-632:44:1	SymVirtualSemi
+sym	632:44:1-633:44:2	SymAs
+id	633:44:2-634:44:3	ω
+id	635:44:4-637:44:6	id
+sym	638:44:7-639:44:8	SymColon
+kw	640:44:9-641:44:10	KwForall
+sym	641:44:10-642:44:11	SymOpenBrace
+sym	642:44:11-643:44:12	SymAs
+lit	643:44:12-644:44:13	LitNat	0
+id	645:44:14-646:44:15	A
+sym	647:44:16-648:44:17	SymColon
+id	649:44:18-652:44:21	Set
+sym	652:44:21-653:44:22	SymCloseBrace
+sym	654:44:23-655:44:24	SymArrow
+sym	656:44:25-657:44:26	SymAs
+id	657:44:26-665:44:34	relevant
+sym	666:44:35-667:44:36	SymAs
+id	667:44:36-668:44:37	ω
+id	669:44:38-670:44:39	A
+sym	671:44:40-672:44:41	SymArrow
+id	673:44:42-674:44:43	A
+sym	675:45:1-675:45:1	SymVirtualSemi
+id	675:45:1-677:45:3	id
+id	678:45:4-679:45:5	x
+sym	680:45:6-681:45:7	SymEqual
+id	682:45:8-683:45:9	x
+sym	685:47:1-685:47:1	SymVirtualSemi
+kw	685:47:1-689:47:5	KwData
+id	690:47:6-694:47:10	Wrap
+sym	695:47:11-696:47:12	SymOpenParen
+sym	696:47:12-697:47:13	SymAs
+lit	697:47:13-698:47:14	LitNat	0
+id	699:47:15-700:47:16	A
+sym	701:47:17-702:47:18	SymColon
+id	703:47:19-706:47:22	Set
+sym	706:47:22-707:47:23	SymCloseParen
+sym	708:47:24-709:47:25	SymColon
+id	710:47:26-713:47:29	Set
+kw	714:47:30-719:47:35	KwWhere
+sym	722:48:3-722:48:3	SymOpenVirtualBrace
+id	722:48:3-727:48:8	wrap'
+sym	728:48:9-729:48:10	SymColon
+sym	730:48:11-731:48:12	SymAs
+id	731:48:12-739:48:20	relevant
+id	740:48:21-741:48:22	A
+sym	742:48:23-743:48:24	SymArrow
+id	744:48:25-748:48:29	Wrap
+id	749:48:30-750:48:31	A
+sym	752:50:1-752:50:1	SymCloseVirtualBrace
+sym	752:50:1-752:50:1	SymVirtualSemi
+id	752:50:1-756:50:5	wrap
+sym	757:50:6-758:50:7	SymColon
+kw	759:50:8-760:50:9	KwForall
+sym	761:50:10-762:50:11	SymOpenParen
+sym	762:50:11-763:50:12	SymAs
+lit	763:50:12-764:50:13	LitNat	0
+id	765:50:14-766:50:15	A
+sym	766:50:15-767:50:16	SymCloseParen
+sym	768:50:17-769:50:18	SymArrow
+id	770:50:19-771:50:20	A
+sym	772:50:21-773:50:22	SymArrow
+id	774:50:23-778:50:27	Wrap
+id	779:50:28-780:50:29	A
+sym	781:51:1-781:51:1	SymVirtualSemi
+id	781:51:1-785:51:5	wrap
+id	786:51:6-787:51:7	A
+id	788:51:8-789:51:9	x
+sym	790:51:10-791:51:11	SymEqual
+id	792:51:12-797:51:17	wrap'
+id	798:51:18-799:51:19	x
+comment	801:53:1-821:53:21	-- In record fields.
+sym	823:55:1-823:55:1	SymVirtualSemi
+kw	823:55:1-829:55:7	KwRecord
+id	830:55:8-836:55:14	Squash
+sym	837:55:15-838:55:16	SymOpenParen
+sym	838:55:16-839:55:17	SymAs
+lit	839:55:17-840:55:18	LitNat	0
+id	841:55:19-842:55:20	A
+sym	843:55:21-844:55:22	SymColon
+id	845:55:23-848:55:26	Set
+sym	848:55:26-849:55:27	SymCloseParen
+sym	850:55:28-851:55:29	SymColon
+id	852:55:30-855:55:33	Set
+kw	856:55:34-861:55:39	KwWhere
+sym	864:56:3-864:56:3	SymOpenVirtualBrace
+kw	864:56:3-879:56:18	KwNoEta
+sym	882:57:3-882:57:3	SymVirtualSemi
+kw	882:57:3-893:57:14	KwConstructor
+id	894:57:15-900:57:21	squash
+sym	903:58:3-903:58:3	SymVirtualSemi
+kw	903:58:3-908:58:8	KwField
+sym	913:59:5-913:59:5	SymOpenVirtualBrace
+sym	913:59:5-914:59:6	SymAs
+id	914:59:6-924:59:16	irrelevant
+id	925:59:17-933:59:25	squashed
+sym	934:59:26-935:59:27	SymColon
+id	936:59:28-937:59:29	A
+#end	ok	200

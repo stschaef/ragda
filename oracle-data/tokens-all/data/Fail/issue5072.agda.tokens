@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Fail/issue5072.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwRecord
+id	8:1:8-11:1:11	Foo
+sym	12:1:12-13:1:13	SymColon
+id	14:1:14-17:1:17	Set
+kw	18:1:18-23:1:23	KwWhere
+sym	26:2:3-26:2:3	SymOpenVirtualBrace
+id	26:2:3-35:2:12	cppattern
+comment	56:2:33-68:2:45	-- Typo here
+sym	71:3:3-71:3:3	SymVirtualSemi
+kw	71:3:3-86:3:18	KwNoEta
+#end	ok	11

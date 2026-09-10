@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	interaction/Issue317.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue317
+sym	17:1:17-18:1:18	SymOpenParen
+id	18:1:18-19:1:19	A
+sym	20:1:20-21:1:21	SymColon
+id	22:1:22-25:1:25	Set
+sym	25:1:25-26:1:26	SymCloseParen
+kw	27:1:27-32:1:32	KwWhere
+sym	34:3:1-34:3:1	SymOpenVirtualBrace
+sym	34:3:1-34:3:1	SymCloseVirtualBrace
+sym	34:3:1-34:3:1	SymVirtualSemi
+kw	34:3:1-43:3:10	KwPostulate
+sym	44:3:11-44:3:11	SymOpenVirtualBrace
+id	44:3:11-45:3:12	F
+sym	46:3:13-47:3:14	SymColon
+id	48:3:15-51:3:18	Set
+sym	52:3:19-53:3:20	SymArrow
+id	54:3:21-57:3:24	Set
+comment	59:5:1-98:5:40	-- Try evaluating F A at the top-level:
+comment	99:6:1-101:6:3	--
+comment	102:7:1-110:7:9	-- 1,3-4
+comment	111:8:1-127:8:17	-- Not in scope:
+comment	128:9:1-143:9:16	--   A at 1,3-4
+comment	144:10:1-168:10:25	-- when scope checking A
+comment	169:11:1-171:11:3	--
+comment	172:12:1-224:12:53	-- OK, in that case the inferred type of F should be
+comment	225:13:1-287:13:63	-- (A : Set) → Set → Set, right? No, it isn't, it's Set → Set.
+comment	288:14:1-290:14:3	--
+comment	291:15:1-361:15:71	-- I think the parameters should be in scope when "top-level" commands
+comment	362:16:1-431:16:70	-- are executed, because these commands should behave in the same way
+comment	432:17:1-501:17:70	-- as commands executed in a top-level goal at the end of the module.
+comment	502:18:1-541:18:40	-- It seems as if the implementation of
+comment	542:19:1-601:19:60	-- Agda.Interaction.BasicOps.atTopLevel has to be modified.
+#end	ok	34

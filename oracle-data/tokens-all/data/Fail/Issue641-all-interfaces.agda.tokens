@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/Issue641-all-interfaces.agda
+#filetype	AgdaFileType
+comment	1:1:1-19:1:19	-- FNF, 2019-02-06
+comment	20:2:1-98:2:79	-- Test the difference between --ignore-interfaces and --ignore-all-interfaces
+comment	99:3:1-167:3:69	-- See Issue641-all-interfaces.flags and compare with Issue641.flags
+sym	169:5:1-169:5:1	SymOpenVirtualBrace
+kw	169:5:1-175:5:7	KwModule
+id	176:5:8-199:5:31	Issue641-all-interfaces
+kw	200:5:32-205:5:37	KwWhere
+comment	207:7:1-241:7:35	-- Provoke a scope checking error.
+sym	243:9:1-243:9:1	SymOpenVirtualBrace
+sym	243:9:1-243:9:1	SymCloseVirtualBrace
+sym	243:9:1-243:9:1	SymVirtualSemi
+kw	243:9:1-247:9:5	KwOpen
+id	248:9:6-260:9:18	NoSuchModule
+comment	262:11:1-336:11:75	-- Expected output is some debug messages about importing, plus the error,
+comment	337:12:1-388:12:52	-- but in particular re-typechecking Agda.Primitive
+#end	ok	15

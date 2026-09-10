@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	BuildSucceed/Rewriting/Nat2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-12:1:12	Nat2
+kw	13:1:13-18:1:18	KwWhere
+sym	20:3:1-20:3:1	SymOpenVirtualBrace
+sym	20:3:1-20:3:1	SymCloseVirtualBrace
+sym	20:3:1-20:3:1	SymVirtualSemi
+kw	20:3:1-24:3:5	KwOpen
+kw	25:3:6-31:3:12	KwImport
+qid	32:3:13-48:3:29	32:3:13-37:3:18=Agda	37:3:18-45:3:26=Builtin	45:3:26-48:3:29=Nat
+sym	49:4:1-49:4:1	SymVirtualSemi
+kw	49:4:1-53:4:5	KwOpen
+kw	54:4:6-60:4:12	KwImport
+qid	61:4:13-82:4:34	61:4:13-66:4:18=Agda	66:4:18-74:4:26=Builtin	74:4:26-82:4:34=Equality
+sym	83:5:1-83:5:1	SymVirtualSemi
+kw	83:5:1-87:5:5	KwOpen
+kw	88:5:6-94:5:12	KwImport
+qid	95:5:13-124:5:42	95:5:13-100:5:18=Agda	100:5:18-108:5:26=Builtin	108:5:26-117:5:35=Equality	117:5:35-124:5:42=Rewrite
+sym	126:7:1-126:7:1	SymVirtualSemi
+id	126:7:1-129:7:4	n+0
+sym	130:7:5-131:7:6	SymColon
+sym	132:7:7-133:7:8	SymOpenParen
+id	133:7:8-134:7:9	n
+sym	135:7:10-136:7:11	SymColon
+id	137:7:12-140:7:15	Nat
+sym	140:7:15-141:7:16	SymCloseParen
+sym	142:7:17-143:7:18	SymArrow
+id	144:7:19-145:7:20	n
+id	146:7:21-147:7:22	+
+lit	148:7:23-149:7:24	LitNat	0
+id	150:7:25-151:7:26	≡
+id	152:7:27-153:7:28	n
+sym	154:8:1-154:8:1	SymVirtualSemi
+id	154:8:1-157:8:4	n+0
+id	158:8:5-162:8:9	zero
+sym	163:8:10-164:8:11	SymEqual
+id	165:8:12-169:8:16	refl
+sym	170:9:1-170:9:1	SymVirtualSemi
+id	170:9:1-173:9:4	n+0
+sym	174:9:5-175:9:6	SymOpenParen
+id	175:9:6-178:9:9	suc
+id	179:9:10-180:9:11	n
+sym	180:9:11-181:9:12	SymCloseParen
+kw	182:9:13-189:9:20	KwRewrite
+id	190:9:21-193:9:24	n+0
+id	194:9:25-195:9:26	n
+sym	196:9:27-197:9:28	SymEqual
+id	198:9:29-202:9:33	refl
+sym	204:11:1-204:11:1	SymVirtualSemi
+sym	204:11:1-207:11:4	SymOpenPragma
+kw	208:11:5-215:11:12	KwREWRITE
+str	216:11:13-219:11:16	n+0
+sym	220:11:17-223:11:20	SymClosePragma
+#end	ok	53

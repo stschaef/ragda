@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	Fail/BadInductionRecursion4.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-20:1:20	KwNON_TERMINATING
+sym	21:1:21-24:1:24	SymClosePragma
+sym	26:3:1-26:3:1	SymVirtualSemi
+kw	26:3:1-32:3:7	KwMutual
+sym	36:5:3-36:5:3	SymOpenVirtualBrace
+kw	36:5:3-42:5:9	KwRecord
+id	43:5:10-44:5:11	R
+sym	45:5:12-46:5:13	SymColon
+id	47:5:14-50:5:17	Set
+kw	51:5:18-56:5:23	KwWhere
+sym	61:6:5-61:6:5	SymOpenVirtualBrace
+kw	61:6:5-70:6:14	KwInductive
+sym	70:6:14-71:6:15	SymSemi
+kw	72:6:16-87:6:31	KwNoEta
+sym	92:7:5-92:7:5	SymVirtualSemi
+kw	92:7:5-97:7:10	KwField
+sym	104:8:7-104:8:7	SymOpenVirtualBrace
+id	104:8:7-105:8:8	x
+sym	106:8:9-107:8:10	SymColon
+id	108:8:11-109:8:12	T
+sym	113:10:3-113:10:3	SymCloseVirtualBrace
+sym	113:10:3-113:10:3	SymCloseVirtualBrace
+sym	113:10:3-113:10:3	SymVirtualSemi
+id	113:10:3-114:10:4	T
+sym	115:10:5-116:10:6	SymColon
+id	117:10:7-120:10:10	Set
+sym	123:11:3-123:11:3	SymVirtualSemi
+id	123:11:3-124:11:4	T
+sym	125:11:5-126:11:6	SymEqual
+id	127:11:7-128:11:8	T
+sym	129:11:9-130:11:10	SymArrow
+id	131:11:11-132:11:12	R
+#end	ok	34

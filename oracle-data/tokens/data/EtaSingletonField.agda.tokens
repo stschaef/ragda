@@ -1,0 +1,224 @@
+#agda-tokens	1
+#file	EtaSingletonField.agda
+#filetype	AgdaFileType
+comment	1:1:1-59:1:59	-- 2024-03-12 PR #7180: Missing eta in conversion checker.
+sym	61:3:1-61:3:1	SymOpenVirtualBrace
+sym	61:3:1-64:3:4	SymOpenPragma
+kw	65:3:5-72:3:12	KwOPTIONS
+str	73:3:13-95:3:35	--allow-unsolved-metas
+sym	96:3:36-99:3:39	SymClosePragma
+sym	101:5:1-101:5:1	SymVirtualSemi
+kw	101:5:1-107:5:7	KwModule
+id	108:5:8-125:5:25	EtaSingletonField
+kw	126:5:26-131:5:31	KwWhere
+sym	133:7:1-133:7:1	SymOpenVirtualBrace
+sym	133:7:1-133:7:1	SymCloseVirtualBrace
+sym	133:7:1-133:7:1	SymVirtualSemi
+kw	133:7:1-137:7:5	KwOpen
+kw	138:7:6-144:7:12	KwImport
+qid	145:7:13-168:7:36	145:7:13-150:7:18=Agda	150:7:18-158:7:26=Builtin	158:7:26-168:7:36=Reflection
+kw	169:7:37-177:7:45	KwRenaming
+sym	178:7:46-179:7:47	SymOpenParen
+id	179:7:47-185:7:53	bindTC
+id	186:7:54-188:7:56	to
+id	189:7:57-194:7:62	_>>=_
+sym	194:7:62-195:7:63	SymCloseParen
+sym	196:8:1-196:8:1	SymVirtualSemi
+kw	196:8:1-200:8:5	KwOpen
+kw	201:8:6-207:8:12	KwImport
+qid	208:8:13-225:8:30	208:8:13-213:8:18=Agda	213:8:18-221:8:26=Builtin	221:8:26-225:8:30=Unit
+sym	226:9:1-226:9:1	SymVirtualSemi
+kw	226:9:1-230:9:5	KwOpen
+kw	231:9:6-237:9:12	KwImport
+qid	238:9:13-255:9:30	238:9:13-243:9:18=Agda	243:9:18-251:9:26=Builtin	251:9:26-255:9:30=List
+sym	257:11:1-257:11:1	SymVirtualSemi
+kw	257:11:1-266:11:10	KwPostulate
+sym	267:11:11-267:11:11	SymOpenVirtualBrace
+id	267:11:11-270:11:14	wit
+sym	271:11:15-272:11:16	SymColon
+id	273:11:17-276:11:20	Set
+sym	278:13:1-278:13:1	SymCloseVirtualBrace
+sym	278:13:1-278:13:1	SymVirtualSemi
+kw	278:13:1-284:13:7	KwRecord
+id	285:13:8-288:13:11	Hom
+sym	289:13:12-290:13:13	SymOpenParen
+id	290:13:13-291:13:14	X
+id	292:13:15-293:13:16	Y
+sym	294:13:17-295:13:18	SymColon
+id	296:13:19-299:13:22	Set
+sym	299:13:22-300:13:23	SymCloseParen
+sym	301:13:24-302:13:25	SymColon
+id	303:13:26-306:13:29	Set
+kw	307:13:30-312:13:35	KwWhere
+sym	315:14:3-315:14:3	SymOpenVirtualBrace
+kw	315:14:3-320:14:8	KwField
+sym	325:15:5-325:15:5	SymOpenVirtualBrace
+id	325:15:5-328:15:8	hom
+sym	329:15:9-330:15:10	SymColon
+id	331:15:11-332:15:12	X
+sym	333:15:13-334:15:14	SymArrow
+id	335:15:15-336:15:16	Y
+sym	341:16:5-341:16:5	SymVirtualSemi
+id	341:16:5-343:16:7	it
+sym	344:16:8-345:16:9	SymColon
+id	346:16:10-349:16:13	wit
+sym	351:18:1-351:18:1	SymCloseVirtualBrace
+sym	351:18:1-351:18:1	SymCloseVirtualBrace
+sym	351:18:1-351:18:1	SymVirtualSemi
+id	351:18:1-355:18:5	argN
+sym	356:18:6-357:18:7	SymColon
+kw	358:18:8-359:18:9	KwForall
+sym	360:18:10-361:18:11	SymOpenBrace
+id	361:18:11-362:18:12	ℓ
+sym	362:18:12-363:18:13	SymCloseBrace
+sym	364:18:14-365:18:15	SymOpenBrace
+id	365:18:15-366:18:16	A
+sym	367:18:17-368:18:18	SymColon
+id	369:18:19-372:18:22	Set
+id	373:18:23-374:18:24	ℓ
+sym	374:18:24-375:18:25	SymCloseBrace
+sym	376:18:26-377:18:27	SymArrow
+id	378:18:28-379:18:29	A
+sym	380:18:30-381:18:31	SymArrow
+id	382:18:32-385:18:35	Arg
+id	386:18:36-387:18:37	A
+sym	388:19:1-388:19:1	SymVirtualSemi
+id	388:19:1-392:19:5	argN
+sym	393:19:6-394:19:7	SymEqual
+id	395:19:8-398:19:11	arg
+sym	399:19:12-400:19:13	SymOpenParen
+id	400:19:13-408:19:21	arg-info
+id	409:19:22-416:19:29	visible
+sym	417:19:30-418:19:31	SymOpenParen
+id	418:19:31-426:19:39	modality
+id	427:19:40-435:19:48	relevant
+id	436:19:49-446:19:59	quantity-ω
+sym	446:19:59-447:19:60	SymCloseParen
+sym	447:19:60-448:19:61	SymCloseParen
+sym	450:21:1-450:21:1	SymVirtualSemi
+kw	450:21:1-459:21:10	KwPostulate
+sym	460:21:11-460:21:11	SymOpenVirtualBrace
+id	460:21:11-463:21:14	fun
+sym	464:21:15-465:21:16	SymColon
+id	466:21:17-469:21:20	Hom
+id	470:21:21-471:21:22	⊤
+id	472:21:23-473:21:24	⊤
+sym	475:23:1-475:23:1	SymCloseVirtualBrace
+sym	475:23:1-475:23:1	SymVirtualSemi
+id	475:23:1-477:23:3	id
+sym	478:23:4-479:23:5	SymColon
+kw	480:23:6-481:23:7	KwForall
+sym	482:23:8-483:23:9	SymOpenBrace
+id	483:23:9-484:23:10	ℓ
+sym	484:23:10-485:23:11	SymCloseBrace
+sym	486:23:12-487:23:13	SymOpenBrace
+id	487:23:13-488:23:14	A
+sym	489:23:15-490:23:16	SymColon
+id	491:23:17-494:23:20	Set
+id	495:23:21-496:23:22	ℓ
+sym	496:23:22-497:23:23	SymCloseBrace
+sym	498:23:24-499:23:25	SymArrow
+id	500:23:26-501:23:27	A
+sym	502:23:28-503:23:29	SymArrow
+id	504:23:30-505:23:31	A
+sym	506:24:1-506:24:1	SymVirtualSemi
+id	506:24:1-508:24:3	id
+id	509:24:4-510:24:5	x
+sym	511:24:6-512:24:7	SymEqual
+id	513:24:8-514:24:9	x
+sym	516:26:1-516:26:1	SymVirtualSemi
+sym	516:26:1-517:26:2	SymUnderscore
+sym	518:26:3-519:26:4	SymColon
+id	520:26:5-521:26:6	⊤
+sym	522:27:1-522:27:1	SymVirtualSemi
+sym	522:27:1-523:27:2	SymUnderscore
+sym	524:27:3-525:27:4	SymEqual
+kw	526:27:5-533:27:12	KwUnquote
+sym	534:27:13-535:27:14	SymLambda
+id	536:27:15-540:27:19	goal
+sym	541:27:20-542:27:21	SymArrow
+kw	543:27:22-545:27:24	KwDo
+comment	548:28:3-569:28:24	-- Check _1 : Hom ⊤ ⊤
+sym	572:29:3-572:29:3	SymOpenVirtualBrace
+id	572:29:3-574:29:5	tm
+id	575:29:6-576:29:7	←
+id	577:29:8-586:29:17	checkType
+id	587:29:18-594:29:25	unknown
+sym	595:29:26-596:29:27	SymOpenParen
+kw	596:29:27-605:29:36	KwQuoteTerm
+sym	606:29:37-607:29:38	SymOpenParen
+id	607:29:38-610:29:41	Hom
+id	611:29:42-612:29:43	⊤
+id	613:29:44-614:29:45	⊤
+sym	614:29:45-615:29:46	SymCloseParen
+sym	615:29:46-616:29:47	SymCloseParen
+comment	619:30:3-652:30:36	-- Check (id (Hom.hom _1 tt)) : ⊤
+sym	655:31:3-655:31:3	SymVirtualSemi
+id	655:31:3-658:31:6	tm'
+id	659:31:7-660:31:8	←
+id	661:31:9-670:31:18	checkType
+sym	675:32:5-676:32:6	SymOpenParen
+id	676:32:6-679:32:9	def
+sym	680:32:10-681:32:11	SymOpenParen
+kw	681:32:11-686:32:16	KwQuote
+id	687:32:17-689:32:19	id
+sym	689:32:19-690:32:20	SymCloseParen
+sym	691:32:21-692:32:22	SymOpenParen
+id	692:32:22-696:32:26	argN
+sym	697:32:27-698:32:28	SymOpenParen
+id	698:32:28-701:32:31	def
+sym	702:32:32-703:32:33	SymOpenParen
+kw	703:32:33-708:32:38	KwQuote
+qid	709:32:39-716:32:46	709:32:39-713:32:43=Hom	713:32:43-716:32:46=hom
+sym	716:32:46-717:32:47	SymCloseParen
+sym	718:32:48-719:32:49	SymOpenParen
+id	719:32:49-723:32:53	argN
+id	724:32:54-726:32:56	tm
+id	727:32:57-728:32:58	∷
+id	729:32:59-733:32:63	argN
+sym	734:32:64-735:32:65	SymOpenParen
+kw	735:32:65-744:32:74	KwQuoteTerm
+id	745:32:75-747:32:77	tt
+sym	747:32:77-748:32:78	SymCloseParen
+id	749:32:79-750:32:80	∷
+id	751:32:81-753:32:83	[]
+sym	753:32:83-754:32:84	SymCloseParen
+sym	754:32:84-755:32:85	SymCloseParen
+id	756:32:86-757:32:87	∷
+id	758:32:88-760:32:90	[]
+sym	760:32:90-761:32:91	SymCloseParen
+sym	761:32:91-762:32:92	SymCloseParen
+sym	767:33:5-768:33:6	SymOpenParen
+kw	768:33:6-777:33:15	KwQuoteTerm
+id	778:33:16-779:33:17	⊤
+sym	779:33:17-780:33:18	SymCloseParen
+comment	783:34:3-832:34:52	-- Unify (Hom.hom fun tt) ?= (id (Hom.hom _1 tt))
+sym	835:35:3-835:35:3	SymVirtualSemi
+id	835:35:3-840:35:8	unify
+sym	841:35:9-842:35:10	SymOpenParen
+kw	842:35:10-851:35:19	KwQuoteTerm
+sym	852:35:20-853:35:21	SymOpenParen
+qid	853:35:21-860:35:28	853:35:21-857:35:25=Hom	857:35:25-860:35:28=hom
+id	861:35:29-864:35:32	fun
+id	865:35:33-867:35:35	tt
+sym	867:35:35-868:35:36	SymCloseParen
+sym	868:35:36-869:35:37	SymCloseParen
+id	870:35:38-873:35:41	tm'
+comment	876:38:1-904:38:29	-- Error was (until < 2.6.5)
+comment	905:39:1-907:39:3	--
+comment	908:40:1-941:40:34	-- tt != Hom.hom fun tt of type ⊤
+comment	942:41:1-978:41:37	-- when checking that the expression
+comment	979:42:1-989:42:11	-- unquote
+comment	990:43:1-1001:43:12	-- λ goal →
+comment	1002:44:1-1050:44:49	--   checkType unknown (quoteTerm (Hom ⊤ ⊤)) >>=
+comment	1051:45:1-1063:45:13	--   (λ tm →
+comment	1064:46:1-1081:46:18	--      checkType
+comment	1082:47:1-1105:47:24	--      (def (quote id)
+comment	1106:48:1-1181:48:76	--       (argN (def (quote Hom.hom) (argN tm ∷ argN (quoteTerm tt) ∷ [])) ∷
+comment	1182:49:1-1196:49:15	--        []))
+comment	1197:50:1-1218:50:22	--      (quoteTerm ⊤)
+comment	1219:51:1-1280:51:62	--      >>= (λ tm' → unify (quoteTerm (Hom.hom fun tt)) tm'))
+comment	1281:52:1-1294:52:14	-- has type ⊤
+comment	1296:54:1-1336:54:41	-- Should succeed with an unsolved meta.
+comment	1337:55:1-1364:55:28	-- _it_47 : wit  [ at ... ]
+#end	ok	220

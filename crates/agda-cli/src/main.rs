@@ -1,2 +1,332 @@
 #![forbid(unsafe_code)]
-fn main() {}
+//! `ragda`: the command-line driver.  Mirrors `Agda.Main`.
+//!
+//! This is the front door of the port and the program the conformance harness
+//! runs.  It does three things: parse a command line the way `agda` parses
+//! one, walk the front-end pipeline as far as the port currently goes, and
+//! report the result in a form that is either byte-identical to Agda's or
+//! unmistakably not Agda's.
+//!
+//! # What a harness needs to know
+//!
+//! **Exit codes.**  Agda's are ported verbatim in [`exit_code`]; two more are
+//! ours:
+//!
+//! | Code | Meaning |
+//! |------|---------|
+//! | 0    | success |
+//! | 1    | unknown error |
+//! | 42   | type-checking error, parse errors included |
+//! | 71   | command-line option error |
+//! | 113  | interaction command error |
+//! | 120  | internal error |
+//! | **86**  | **a pipeline stage is not implemented yet** |
+//! | **87**  | **the `--max-heap-mb` budget was exceeded** |
+//!
+//! 86 and 87 are chosen outside the set `agda` 2.9.0 ever returns, so
+//! "we have not got there yet" and "we got there and were wrong" are
+//! distinguishable from the exit status alone.
+//!
+//! **Streams.**  Agda prints *every* diagnostic to stdout, errors included
+//! (checked: `agda Broken.agda 2>/dev/null` still shows the error, and
+//! `2>&1 1>/dev/null` shows nothing).  We match that, so a harness can diff our
+//! stdout against Agda's.  Stderr carries only things Agda has no counterpart
+//! for: the `unimplemented` marker, the memory-budget message, and `-v`
+//! tracing.  `--errors-to-stderr` moves diagnostics to stderr for harnesses
+//! that would rather split the streams.
+//!
+//! **The unimplemented marker.**  One line on stderr,
+//! `ragda: unimplemented: <stage>: <detail>`, and exit 86.  The contract is
+//! spelled out in [`pipeline`].
+//!
+//! # Options
+//!
+//! Everything under "Agda options" in `--help` behaves as the real flag does.
+//! Everything under "ragda-only options" is an addition of this port and has
+//! no counterpart in Agda; they are named `--dump-...`, `--max-heap-mb` and
+//! `--errors-to-stderr` so that they cannot be mistaken for Agda flags.
+
+mod dump;
+mod exit_code;
+mod memory;
+mod options;
+mod pipeline;
+mod report;
+
+use exit_code::{AgdaError, RagdaError};
+use options::{Help, Invocation, PrintAgdaVersion};
+use pipeline::{Outcome, Stage};
+use report::Stream;
+
+/// The name this program calls itself in its own diagnostics.
+///
+/// A constant, not `argv[0]`: the `unimplemented` and memory-budget markers
+/// are machine-read, and they must not change if the binary is renamed or
+/// reached through a symlink.  Agda's *own* messages do use `getProgName`, and
+/// [`Invocation::agda`]`.program_name` carries that for them.
+pub const PROGRAM_NAME: &str = "ragda";
+
+/// This port's version.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The Agda release this port tracks.  Bump it deliberately.
+pub const AGDA_VERSION: &str = "2.9.0";
+
+fn main() {
+    std::process::exit(run());
+}
+
+fn run() -> i32 {
+    let argv: Vec<String> = std::env::args().collect();
+    let program_name = argv
+        .first()
+        .map(|a| {
+            std::path::Path::new(a)
+                .file_name()
+                .map_or(PROGRAM_NAME.to_owned(), |s| s.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| PROGRAM_NAME.to_owned());
+    let args = argv.get(1..).unwrap_or(&[]).to_vec();
+
+    let inv = match options::parse(&program_name, &args) {
+        Ok(inv) => inv,
+        Err(e) => {
+            // `optionError`.  Note this goes to stdout, as Agda's does.
+            Stream::Stdout.print_line(&report::option_error(&program_name, &e.0));
+            return AgdaError::OptionError.to_int();
+        }
+    };
+    let errors = Stream::for_options(inv.ragda.errors_to_stderr);
+
+    // A budget is worth installing before anything allocates in earnest.
+    if let Some(mb) = inv.ragda.max_heap_mb {
+        if !memory::install(mb) {
+            eprintln!("{}", memory::unsupported_message());
+        }
+    }
+
+    // Printing tasks, in `Agda.Main`'s order.
+    if let Some(v) = inv.agda.print_version {
+        print_version(v);
+    }
+    if let Some(h) = inv.agda.print_help {
+        print_usage(&program_name, h);
+    }
+    let printed_something = inv.agda.print_version.is_some() || inv.agda.print_help.is_some();
+
+    // The editor protocols take over the process when asked for, whether or
+    // not there is a file, exactly as `getInteractor` does.
+    if inv.agda.ghci_interaction || inv.agda.json_interaction || inv.agda.interactive {
+        let flag = if inv.agda.ghci_interaction {
+            "--interaction"
+        } else if inv.agda.json_interaction {
+            "--interaction-json"
+        } else {
+            "-I/--interactive"
+        };
+        return report_unsupported(
+            Stage::Interaction,
+            &format!("{flag} needs the interaction layer (agda_driver::interaction), which is not ported yet"),
+        );
+    }
+
+    if inv.agda.input_file.is_none() {
+        if printed_something {
+            return exit_code::SUCCESS;
+        }
+        Stream::Stdout.print_line(&report::option_error(&program_name, "No task given."));
+        return AgdaError::OptionError.to_int();
+    }
+
+    trace(&inv, "running the front end");
+    match pipeline::run(&inv) {
+        Outcome::Ok { stdout } => {
+            if !stdout.is_empty() {
+                print!("{stdout}");
+                use std::io::Write as _;
+                let _ = std::io::stdout().flush();
+            }
+            exit_code::SUCCESS
+        }
+        Outcome::Failed { text, error } => {
+            errors.print_line(&text);
+            error.to_int()
+        }
+        Outcome::Unsupported { stage, detail } => report_unsupported(stage, &detail),
+    }
+}
+
+/// The single place the `unimplemented` marker is emitted.  Stderr, one line,
+/// exit 86.  See [`pipeline`] for the contract.
+fn report_unsupported(stage: Stage, detail: &str) -> i32 {
+    eprintln!("{}", pipeline::unimplemented_line(stage, detail));
+    RagdaError::Unimplemented.to_int()
+}
+
+/// `-v` tracing.  Not Agda output: Agda's `-v` needs a debug build and prints
+/// type-checker internals.  Ours notes progress through the pipeline on
+/// stderr, so that it can never disturb a stdout comparison.
+fn trace(inv: &Invocation, msg: &str) {
+    if verbosity_level(inv) >= 1 {
+        eprintln!("{PROGRAM_NAME}: -v: {msg}");
+    }
+}
+
+fn verbosity_level(inv: &Invocation) -> u32 {
+    inv.agda
+        .pragma_options
+        .verbose
+        .0
+        .iter()
+        .map(|(_, n)| *n)
+        .max()
+        .unwrap_or(0)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Version and help                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// The optional features this binary was built with, as `(name, description)`.
+///
+/// The analogue of Agda's cabal flags in `printVersion`, and printed the same
+/// way.  While the port is in progress these say which stages actually exist
+/// in *this* binary, which is exactly what someone reading a conformance
+/// report needs to know.
+fn build_flags() -> Vec<(&'static str, &'static str)> {
+    let mut fs = Vec::new();
+    if cfg!(feature = "literate") {
+        fs.push((
+            "literate",
+            "literate Agda preprocessing via agda_syntax::parser::literate",
+        ));
+    }
+    if cfg!(feature = "lexer") {
+        fs.push(("lexer", "tokenisation via agda_syntax::parser::lexer"));
+    }
+    if cfg!(feature = "driver-options") {
+        fs.push((
+            "driver-options",
+            "option types from agda_driver::interaction::options",
+        ));
+    }
+    fs
+}
+
+/// `printVersion`.
+///
+/// Same shape as `agda --version`: a `NAME version V` line, then, only if
+/// there are any, `Built with flags (...)` and one ` - name: description` per
+/// flag.  The name says `Ragda`, and the second line names the Agda release
+/// this port tracks, because a version string that claimed to be Agda's would
+/// make every conformance report a lie.
+fn print_version(which: PrintAgdaVersion) {
+    match which {
+        PrintAgdaVersion::PrintAgdaNumericVersion => println!("{VERSION}"),
+        PrintAgdaVersion::PrintAgdaVersion => {
+            println!("Ragda version {VERSION}");
+            println!("A Rust port of Agda version {AGDA_VERSION}");
+            let flags = build_flags();
+            if !flags.is_empty() {
+                println!("Built with flags (cargo --features)");
+                for (n, d) in flags {
+                    println!(" - {n}: {d}");
+                }
+            }
+        }
+    }
+}
+
+/// `printUsage`.
+fn print_usage(program_name: &str, help: Help) {
+    match help {
+        Help::GeneralHelp => {}
+        // `HelpTopic` is uninhabited until the warning and error subsystems are
+        // ported; the option parser rejects every topic before we get here.
+        Help::HelpFor(t) => match t {},
+    }
+    println!("Ragda version {VERSION}");
+    println!();
+    println!("Usage: {program_name} [OPTIONS...] [FILE]");
+    print!("{}", USAGE_BODY);
+}
+
+const USAGE_BODY: &str = r#"
+Setup and basic information:
+
+  -V              --version            print version information
+                  --numeric-version    print version number
+  -?[HELP_TOPIC]  --help[=HELP_TOPIC]  print help
+
+Main modes of operation:
+
+  -I  --interactive       start in interactive mode          [not implemented]
+      --interaction       for use with the Emacs mode        [not implemented]
+      --interaction-json  for use with other editors         [not implemented]
+
+Project configuration:
+
+  -i DIR  --include-path=DIR  look for imports in DIR
+
+Diagnostics and output:
+
+  -v N  --verbose=N  set verbosity level to N (x.y.z:N selects a subsystem)
+
+ragda-only options (these are NOT Agda flags):
+
+      --dump-literate     print the literate layers and stop
+      --dump-tokens       print the token stream with ranges and stop
+      --dump-cst          print the concrete syntax tree and stop
+      --dump-ast          print the abstract syntax tree and stop
+      --max-heap-mb=N     exit with an error past N MiB resident, rather than
+                          waiting to be OOM-killed
+      --errors-to-stderr  send diagnostics to stderr; by default they go to
+                          stdout, which is where Agda puts them
+
+Exit codes:
+
+    0  success
+    1  unknown error
+   42  type-checking error (parse errors included)
+   71  command-line option error
+  113  interaction command error
+  120  internal error
+   86  a pipeline stage is not implemented yet; stderr carries one line
+       reading "ragda: unimplemented: <stage>: <detail>"
+   87  the --max-heap-mb budget was exceeded
+
+Codes 86 and 87 are additions of this port; the rest are Agda's own.
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_lists_every_exit_code_we_can_return() {
+        for code in [0, 1, 42, 71, 113, 120, 86, 87] {
+            assert!(
+                USAGE_BODY.contains(&format!("{code:>3}  ")),
+                "exit code {code} is not documented in --help"
+            );
+        }
+    }
+
+    /// The ragda-only flags must be visibly separated from Agda's, so that
+    /// nobody copies one into an Agda invocation and wonders why it fails.
+    #[test]
+    fn ragda_only_flags_are_marked_as_such() {
+        assert!(USAGE_BODY.contains("these are NOT Agda flags"));
+        for f in [
+            "--dump-literate",
+            "--dump-tokens",
+            "--dump-cst",
+            "--dump-ast",
+            "--max-heap-mb",
+            "--errors-to-stderr",
+        ] {
+            let after = USAGE_BODY.split("ragda-only options").nth(1).unwrap();
+            assert!(after.contains(f), "{f} is not in the ragda-only section");
+        }
+    }
+}

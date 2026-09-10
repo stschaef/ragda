@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	Fail/InferredLambdaOfNoFunctionType.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- Andreas, 2025-08-08, transient internal error during work on #7001.
+sym	73:3:1-73:3:1	SymOpenVirtualBrace
+sym	73:3:1-76:3:4	SymOpenPragma
+kw	77:3:5-84:3:12	KwOPTIONS
+str	85:3:13-94:3:22	--erasure
+sym	95:3:23-98:3:26	SymClosePragma
+comment	100:5:1-139:5:40	-- {-# OPTIONS -v tc.term.lambda:30 #-}
+sym	141:7:1-141:7:1	SymVirtualSemi
+kw	141:7:1-145:7:5	KwOpen
+kw	146:7:6-152:7:12	KwImport
+qid	153:7:13-174:7:34	153:7:13-158:7:18=Agda	158:7:18-166:7:26=Builtin	166:7:26-174:7:34=Equality
+sym	176:9:1-176:9:1	SymVirtualSemi
+kw	176:9:1-185:9:10	KwPostulate
+sym	188:10:3-188:10:3	SymOpenVirtualBrace
+id	188:10:3-189:10:4	A
+sym	190:10:5-191:10:6	SymColon
+id	192:10:7-195:10:10	Set
+sym	197:12:1-197:12:1	SymCloseVirtualBrace
+sym	197:12:1-197:12:1	SymVirtualSemi
+sym	197:12:1-198:12:2	SymAs
+lit	198:12:2-199:12:3	LitNat	0
+id	200:12:4-204:12:8	spec
+sym	205:12:9-206:12:10	SymColon
+id	207:12:11-208:12:12	A
+sym	209:12:13-210:12:14	SymArrow
+id	211:12:15-212:12:16	A
+sym	213:13:1-213:13:1	SymVirtualSemi
+id	213:13:1-217:13:5	spec
+id	218:13:6-219:13:7	n
+sym	221:13:9-222:13:10	SymEqual
+id	223:13:11-224:13:12	n
+sym	226:15:1-226:15:1	SymVirtualSemi
+id	226:15:1-230:15:5	impl
+sym	234:15:9-235:15:10	SymColon
+id	236:15:11-237:15:12	A
+sym	238:15:13-239:15:14	SymArrow
+id	240:15:15-241:15:16	A
+sym	242:16:1-242:16:1	SymVirtualSemi
+id	242:16:1-246:16:5	impl
+id	247:16:6-248:16:7	n
+sym	250:16:9-251:16:10	SymEqual
+id	252:16:11-253:16:12	n
+sym	255:18:1-255:18:1	SymVirtualSemi
+id	255:18:1-260:18:6	proof
+sym	263:18:9-264:18:10	SymColon
+kw	265:18:11-266:18:12	KwForall
+id	267:18:13-268:18:14	n
+sym	269:18:15-270:18:16	SymArrow
+id	271:18:17-275:18:21	spec
+id	276:18:22-277:18:23	n
+id	278:18:24-279:18:25	≡
+id	280:18:26-284:18:30	impl
+id	285:18:31-286:18:32	n
+sym	287:19:1-287:19:1	SymVirtualSemi
+id	287:19:1-292:19:6	proof
+id	293:19:7-294:19:8	n
+sym	295:19:9-296:19:10	SymEqual
+sym	297:19:11-298:19:12	SymLambda
+sym	299:19:13-300:19:14	SymUnderscore
+sym	301:19:15-302:19:16	SymArrow
+id	303:19:17-304:19:18	n
+comment	306:21:1-357:21:52	-- Should give type error: λ without function type.
+comment	358:22:1-429:22:72	-- During work on #7001, this produced an internal error at some point.
+comment	431:24:1-464:24:34	-- Expected error: [UnequalTerms]
+comment	465:25:1-501:25:37	-- (z : _10) → A !=< spec n ≡ impl n
+comment	502:26:1-571:26:70	-- when checking that the expression λ _ → n has type spec n ≡ impl n
+#end	ok	66

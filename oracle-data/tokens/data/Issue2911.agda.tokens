@@ -1,0 +1,116 @@
+#agda-tokens	1
+#file	Issue2911.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-46:4:29	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-46:4:29=Nat
+sym	47:5:1-47:5:1	SymVirtualSemi
+kw	47:5:1-51:5:5	KwOpen
+kw	52:5:6-58:5:12	KwImport
+qid	59:5:13-80:5:34	59:5:13-64:5:18=Agda	64:5:18-72:5:26=Builtin	72:5:26-80:5:34=Equality
+sym	82:7:1-82:7:1	SymVirtualSemi
+kw	82:7:1-91:7:10	KwPostulate
+sym	94:8:3-94:8:3	SymOpenVirtualBrace
+id	94:8:3-95:8:4	C
+sym	96:8:5-97:8:6	SymColon
+id	98:8:7-101:8:10	Set
+sym	102:8:11-103:8:12	SymArrow
+id	104:8:13-107:8:16	Set
+sym	109:10:1-109:10:1	SymCloseVirtualBrace
+sym	109:10:1-109:10:1	SymVirtualSemi
+kw	109:10:1-115:10:7	KwRecord
+id	116:10:8-117:10:9	R
+sym	118:10:10-119:10:11	SymOpenParen
+id	119:10:11-120:10:12	F
+sym	121:10:13-122:10:14	SymColon
+id	123:10:15-126:10:18	Nat
+sym	127:10:19-128:10:20	SymArrow
+id	129:10:21-132:10:24	Set
+sym	132:10:24-133:10:25	SymCloseParen
+sym	134:10:26-135:10:27	SymColon
+id	136:10:28-139:10:31	Set
+kw	140:10:32-145:10:37	KwWhere
+sym	148:11:3-148:11:3	SymOpenVirtualBrace
+kw	148:11:3-153:11:8	KwField
+sym	158:12:5-158:12:5	SymOpenVirtualBrace
+id	158:12:5-159:12:6	n
+sym	160:12:7-161:12:8	SymColon
+id	162:12:9-165:12:12	Nat
+sym	170:13:5-170:13:5	SymVirtualSemi
+sym	170:13:5-171:13:6	SymDoubleOpenBrace True
+id	172:13:7-174:13:9	iC
+sym	175:13:10-176:13:11	SymDoubleCloseBrace True
+sym	177:13:12-178:13:13	SymColon
+id	179:13:14-180:13:15	C
+sym	181:13:16-182:13:17	SymOpenParen
+id	182:13:17-183:13:18	F
+id	184:13:19-185:13:20	n
+sym	185:13:20-186:13:21	SymCloseParen
+sym	188:15:1-188:15:1	SymCloseVirtualBrace
+sym	188:15:1-188:15:1	SymCloseVirtualBrace
+sym	188:15:1-188:15:1	SymVirtualSemi
+kw	188:15:1-197:15:10	KwPostulate
+sym	200:16:3-200:16:3	SymOpenVirtualBrace
+id	200:16:3-201:16:4	T
+sym	202:16:5-203:16:6	SymColon
+id	204:16:7-207:16:10	Nat
+sym	208:16:11-209:16:12	SymArrow
+id	210:16:13-213:16:16	Set
+sym	216:17:3-216:17:3	SymVirtualSemi
+kw	216:17:3-224:17:11	KwInstance
+sym	229:18:5-229:18:5	SymOpenVirtualBrace
+id	229:18:5-233:18:9	iCT5
+sym	234:18:10-235:18:11	SymColon
+id	236:18:12-237:18:13	C
+sym	238:18:14-239:18:15	SymOpenParen
+id	239:18:15-240:18:16	T
+lit	241:18:17-242:18:18	LitNat	5
+sym	242:18:18-243:18:19	SymCloseParen
+sym	245:20:1-245:20:1	SymCloseVirtualBrace
+sym	245:20:1-245:20:1	SymCloseVirtualBrace
+sym	245:20:1-245:20:1	SymVirtualSemi
+kw	245:20:1-251:20:7	KwModule
+sym	252:20:8-253:20:9	SymUnderscore
+sym	254:20:10-255:20:11	SymOpenParen
+id	255:20:11-256:20:12	n
+id	257:20:13-258:20:14	m
+sym	259:20:15-260:20:16	SymColon
+id	261:20:17-264:20:20	Nat
+sym	264:20:20-265:20:21	SymCloseParen
+kw	266:20:22-271:20:27	KwWhere
+sym	274:21:3-274:21:3	SymOpenVirtualBrace
+id	274:21:3-277:21:6	foo
+sym	278:21:7-279:21:8	SymColon
+id	280:21:9-281:21:10	n
+id	282:21:11-283:21:12	≡
+id	284:21:13-287:21:16	suc
+id	288:21:17-289:21:18	m
+sym	290:21:19-291:21:20	SymArrow
+id	292:21:21-295:21:24	Nat
+sym	296:21:25-297:21:26	SymArrow
+id	298:21:27-301:21:30	Set
+sym	304:22:3-304:22:3	SymVirtualSemi
+id	304:22:3-307:22:6	foo
+id	308:22:7-312:22:11	refl
+id	313:22:12-314:22:13	p
+sym	315:22:14-316:22:15	SymEqual
+id	317:22:16-320:22:19	Nat
+kw	325:23:5-330:23:10	KwWhere
+sym	337:24:7-337:24:7	SymOpenVirtualBrace
+id	337:24:7-340:24:10	bar
+sym	341:24:11-342:24:12	SymColon
+id	343:24:13-344:24:14	R
+id	345:24:15-346:24:16	T
+sym	353:25:7-353:25:7	SymVirtualSemi
+qid	353:25:7-356:25:10	353:25:7-355:25:9=R	355:25:9-356:25:10=n
+id	357:25:11-360:25:14	bar
+sym	361:25:15-362:25:16	SymEqual
+lit	363:25:17-364:25:18	LitNat	5
+#end	ok	112

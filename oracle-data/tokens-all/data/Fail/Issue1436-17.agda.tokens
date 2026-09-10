@@ -1,0 +1,140 @@
+#agda-tokens	1
+#file	Fail/Issue1436-17.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+sym	8:1:8-9:1:9	SymUnderscore
+kw	10:1:10-15:1:15	KwWhere
+sym	17:3:1-17:3:1	SymOpenVirtualBrace
+sym	17:3:1-17:3:1	SymCloseVirtualBrace
+sym	17:3:1-17:3:1	SymVirtualSemi
+kw	17:3:1-23:3:7	KwModule
+id	24:3:8-25:3:9	A
+kw	26:3:10-31:3:15	KwWhere
+sym	35:5:3-35:5:3	SymOpenVirtualBrace
+kw	35:5:3-44:5:12	KwPostulate
+sym	49:6:5-49:6:5	SymOpenVirtualBrace
+id	49:6:5-52:6:8	_∷_
+id	53:6:9-56:6:12	_∙_
+id	57:6:13-61:6:17	bind
+sym	62:6:18-63:6:19	SymColon
+id	64:6:20-67:6:23	Set
+sym	71:8:3-71:8:3	SymCloseVirtualBrace
+sym	71:8:3-71:8:3	SymVirtualSemi
+kw	71:8:3-77:8:9	KwInfixR
+lit	78:8:10-79:8:11	LitNat	5
+id	80:8:12-83:8:15	_∷_
+sym	86:9:3-86:9:3	SymVirtualSemi
+kw	86:9:3-92:9:9	KwInfixR
+lit	93:9:10-94:9:11	LitNat	5
+id	95:9:12-98:9:15	_∙_
+sym	101:10:3-101:10:3	SymVirtualSemi
+kw	101:10:3-106:10:8	KwInfix
+lit	108:10:10-109:10:11	LitNat	1
+id	110:10:12-114:10:16	bind
+sym	118:12:3-118:12:3	SymVirtualSemi
+kw	118:12:3-124:12:9	KwSyntax
+id	125:12:10-129:12:14	bind
+id	130:12:15-131:12:16	c
+sym	132:12:17-133:12:18	SymOpenParen
+sym	133:12:18-134:12:19	SymLambda
+id	135:12:20-136:12:21	x
+sym	137:12:22-138:12:23	SymArrow
+id	139:12:24-140:12:25	d
+sym	140:12:25-141:12:26	SymCloseParen
+sym	142:12:27-143:12:28	SymEqual
+id	144:12:29-145:12:30	x
+id	146:12:31-147:12:32	←
+id	148:12:33-149:12:34	c
+id	150:12:35-151:12:36	,
+id	152:12:37-153:12:38	d
+sym	155:14:1-155:14:1	SymCloseVirtualBrace
+sym	155:14:1-155:14:1	SymVirtualSemi
+kw	155:14:1-161:14:7	KwModule
+id	162:14:8-163:14:9	B
+kw	164:14:10-169:14:15	KwWhere
+sym	173:16:3-173:16:3	SymOpenVirtualBrace
+kw	173:16:3-182:16:12	KwPostulate
+sym	187:17:5-187:17:5	SymOpenVirtualBrace
+id	187:17:5-190:17:8	_∷_
+id	191:17:9-194:17:12	_∙_
+id	195:17:13-199:17:17	bind
+sym	200:17:18-201:17:19	SymColon
+id	202:17:20-205:17:23	Set
+sym	209:19:3-209:19:3	SymCloseVirtualBrace
+sym	209:19:3-209:19:3	SymVirtualSemi
+kw	209:19:3-214:19:8	KwInfix
+lit	216:19:10-217:19:11	LitNat	5
+id	218:19:12-221:19:15	_∷_
+sym	224:20:3-224:20:3	SymVirtualSemi
+kw	224:20:3-230:20:9	KwInfixR
+lit	231:20:10-232:20:11	LitNat	4
+id	233:20:12-236:20:15	_∙_
+sym	239:21:3-239:21:3	SymVirtualSemi
+kw	239:21:3-245:21:9	KwInfixL
+lit	246:21:10-247:21:11	LitNat	2
+id	248:21:12-252:21:16	bind
+sym	256:23:3-256:23:3	SymVirtualSemi
+kw	256:23:3-262:23:9	KwSyntax
+id	263:23:10-267:23:14	bind
+id	268:23:15-269:23:16	c
+id	270:23:17-271:23:18	d
+sym	272:23:19-273:23:20	SymEqual
+id	274:23:21-275:23:22	c
+id	276:23:23-277:23:24	∙
+id	278:23:25-279:23:26	d
+sym	281:25:1-281:25:1	SymCloseVirtualBrace
+sym	281:25:1-281:25:1	SymVirtualSemi
+kw	281:25:1-287:25:7	KwModule
+id	288:25:8-289:25:9	C
+kw	290:25:10-295:25:15	KwWhere
+sym	299:27:3-299:27:3	SymOpenVirtualBrace
+kw	299:27:3-308:27:12	KwPostulate
+sym	313:28:5-313:28:5	SymOpenVirtualBrace
+id	313:28:5-317:28:9	bind
+sym	318:28:10-319:28:11	SymColon
+id	320:28:12-323:28:15	Set
+sym	327:30:3-327:30:3	SymCloseVirtualBrace
+sym	327:30:3-327:30:3	SymVirtualSemi
+kw	327:30:3-333:30:9	KwInfixR
+lit	334:30:10-335:30:11	LitNat	2
+id	336:30:12-340:30:16	bind
+sym	344:32:3-344:32:3	SymVirtualSemi
+kw	344:32:3-350:32:9	KwSyntax
+id	351:32:10-355:32:14	bind
+id	356:32:15-357:32:16	c
+id	358:32:17-359:32:18	d
+sym	360:32:19-361:32:20	SymEqual
+id	362:32:21-363:32:22	c
+id	364:32:23-365:32:24	∙
+id	366:32:25-367:32:26	d
+sym	369:34:1-369:34:1	SymCloseVirtualBrace
+sym	369:34:1-369:34:1	SymVirtualSemi
+kw	369:34:1-373:34:5	KwOpen
+id	374:34:6-375:34:7	A
+sym	376:35:1-376:35:1	SymVirtualSemi
+kw	376:35:1-380:35:5	KwOpen
+id	381:35:6-382:35:7	B
+sym	383:36:1-383:36:1	SymVirtualSemi
+kw	383:36:1-387:36:5	KwOpen
+id	388:36:6-389:36:7	C
+comment	391:38:1-409:38:19	-- _∷_ is infix 5.
+comment	410:39:1-457:39:48	-- _∙_ has two fixities: infixr 4 and infixr 5.
+comment	458:40:1-490:40:33	-- A.bind's notation is infix 1.
+comment	491:41:1-536:41:46	-- B.bind and C.bind's notations are infix 2.
+comment	538:43:1-585:43:48	-- There is one instance of _∷_ in the grammar.
+comment	587:45:1-642:45:56	-- There are three instances of _∙_ in the grammar, one
+comment	643:46:1-705:46:63	-- corresponding to A._∙_, one corresponding to B._∙_, and one
+comment	706:47:1-749:47:44	-- corresponding to both B.bind and C.bind.
+sym	751:49:1-751:49:1	SymVirtualSemi
+id	751:49:1-754:49:4	Foo
+sym	755:49:5-756:49:6	SymColon
+id	757:49:7-760:49:10	Set
+sym	761:50:1-761:50:1	SymVirtualSemi
+id	761:50:1-764:50:4	Foo
+sym	765:50:5-766:50:6	SymEqual
+id	767:50:7-768:50:8	∷
+id	769:50:9-770:50:10	∙
+id	771:50:11-772:50:12	←
+id	773:50:13-774:50:14	,
+#end	ok	136

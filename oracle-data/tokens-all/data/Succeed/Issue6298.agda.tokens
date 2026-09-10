@@ -1,0 +1,91 @@
+#agda-tokens	1
+#file	Succeed/Issue6298.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-33:1:33	--cubical-compatible
+str	34:1:34-43:1:43	--erasure
+sym	44:1:44-47:1:47	SymClosePragma
+sym	49:3:1-49:3:1	SymVirtualSemi
+kw	49:3:1-55:3:7	KwModule
+id	56:3:8-65:3:17	Issue6298
+kw	66:3:18-71:3:23	KwWhere
+sym	73:5:1-73:5:1	SymOpenVirtualBrace
+sym	73:5:1-73:5:1	SymCloseVirtualBrace
+sym	73:5:1-73:5:1	SymVirtualSemi
+kw	73:5:1-77:5:5	KwOpen
+kw	78:5:6-84:5:12	KwImport
+qid	85:5:13-106:5:34	85:5:13-90:5:18=Agda	90:5:18-98:5:26=Builtin	98:5:26-106:5:34=Equality
+comment	108:7:1-179:7:72	-- The argument x looks like it might throw a spanner in the works, but
+comment	180:8:1-241:8:62	-- the trX-con clause generated here will be modality-correct
+comment	242:9:1-312:9:71	-- regardless. This is because the left inverse generated (really, the
+comment	313:10:1-380:10:68	-- unification log) will eliminate x in favour of y, instead of the
+comment	381:11:1-401:11:21	-- other way around.
+sym	402:12:1-402:12:1	SymVirtualSemi
+id	402:12:1-403:12:2	J
+sym	404:12:3-405:12:4	SymColon
+kw	406:12:5-407:12:6	KwForall
+sym	408:12:7-409:12:8	SymOpenParen
+id	409:12:8-410:12:9	A
+sym	411:12:10-412:12:11	SymColon
+id	413:12:12-416:12:15	Set
+sym	416:12:15-417:12:16	SymCloseParen
+sym	418:12:17-419:12:18	SymOpenParen
+sym	419:12:18-420:12:19	SymAs
+lit	420:12:19-421:12:20	LitNat	0
+id	422:12:21-423:12:22	x
+sym	424:12:23-425:12:24	SymColon
+id	426:12:25-427:12:26	A
+sym	427:12:26-428:12:27	SymCloseParen
+sym	429:12:28-430:12:29	SymOpenParen
+id	430:12:29-431:12:30	P
+sym	432:12:31-433:12:32	SymColon
+sym	434:12:33-435:12:34	SymOpenParen
+id	435:12:34-436:12:35	y
+sym	437:12:36-438:12:37	SymColon
+id	439:12:38-440:12:39	A
+sym	440:12:39-441:12:40	SymCloseParen
+sym	442:12:41-443:12:42	SymArrow
+id	444:12:43-445:12:44	x
+id	446:12:45-447:12:46	≡
+id	448:12:47-449:12:48	y
+sym	450:12:49-451:12:50	SymArrow
+id	452:12:51-455:12:54	Set
+sym	455:12:54-456:12:55	SymCloseParen
+sym	457:12:56-458:12:57	SymArrow
+sym	459:12:58-460:12:59	SymOpenParen
+id	460:12:59-465:12:64	prefl
+sym	466:12:65-467:12:66	SymColon
+id	468:12:67-469:12:68	P
+id	470:12:69-471:12:70	x
+id	472:12:71-476:12:75	refl
+sym	476:12:75-477:12:76	SymCloseParen
+sym	478:12:77-479:12:78	SymArrow
+sym	480:12:79-481:12:80	SymOpenParen
+id	481:12:80-482:12:81	y
+sym	483:12:82-484:12:83	SymColon
+id	485:12:84-486:12:85	A
+sym	486:12:85-487:12:86	SymCloseParen
+sym	488:12:87-489:12:88	SymOpenParen
+id	489:12:88-491:12:90	eq
+sym	492:12:91-493:12:92	SymColon
+id	494:12:93-495:12:94	x
+id	496:12:95-497:12:96	≡
+id	498:12:97-499:12:98	y
+sym	499:12:98-500:12:99	SymCloseParen
+sym	501:12:100-502:12:101	SymArrow
+id	503:12:102-504:12:103	P
+id	505:12:104-506:12:105	y
+id	507:12:106-509:12:108	eq
+sym	510:13:1-510:13:1	SymVirtualSemi
+id	510:13:1-511:13:2	J
+id	512:13:3-513:13:4	A
+id	514:13:5-517:13:8	xyz
+id	518:13:9-519:13:10	P
+id	520:13:11-525:13:16	prefl
+id	526:13:17-527:13:18	x
+id	528:13:19-532:13:23	refl
+sym	533:13:24-534:13:25	SymEqual
+id	535:13:26-540:13:31	prefl
+#end	ok	87

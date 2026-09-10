@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Succeed/Issue3662.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2018-04-10, issue #3662.
+comment	39:3:1-99:3:61	-- Regression in the termination checker introduced together
+comment	100:4:1-161:4:62	-- with collecting function calls also in the type signatures
+comment	162:5:1-180:5:19	-- (fix of #1556).
+sym	182:7:1-182:7:1	SymOpenVirtualBrace
+kw	182:7:1-188:7:7	KwRecord
+id	189:7:8-190:7:9	T
+sym	191:7:10-192:7:11	SymColon
+id	193:7:12-197:7:16	Set₂
+kw	198:7:17-203:7:22	KwWhere
+sym	206:8:3-206:8:3	SymOpenVirtualBrace
+kw	206:8:3-211:8:8	KwField
+sym	216:9:5-216:9:5	SymOpenVirtualBrace
+id	216:9:5-220:9:9	Carr
+sym	221:9:10-222:9:11	SymColon
+id	223:9:12-227:9:16	Set₁
+sym	232:10:5-232:10:5	SymVirtualSemi
+id	232:10:5-234:10:7	op
+sym	237:10:10-238:10:11	SymColon
+id	239:10:12-243:10:16	Carr
+sym	244:10:17-245:10:18	SymArrow
+id	246:10:19-250:10:23	Carr
+sym	252:12:1-252:12:1	SymCloseVirtualBrace
+sym	252:12:1-252:12:1	SymCloseVirtualBrace
+sym	252:12:1-252:12:1	SymVirtualSemi
+id	252:12:1-256:12:5	test
+sym	257:12:6-258:12:7	SymColon
+id	259:12:8-260:12:9	T
+sym	261:13:1-261:13:1	SymVirtualSemi
+qid	261:13:1-267:13:7	261:13:1-263:13:3=T	263:13:3-267:13:7=Carr
+id	268:13:8-272:13:12	test
+sym	275:13:15-276:13:16	SymEqual
+id	277:13:17-280:13:20	Set
+sym	281:14:1-281:14:1	SymVirtualSemi
+qid	281:14:1-285:14:5	281:14:1-283:14:3=T	283:14:3-285:14:5=op
+id	288:14:8-292:14:12	test
+id	293:14:13-294:14:14	c
+sym	295:14:15-296:14:16	SymEqual
+id	297:14:17-300:14:20	Aux
+kw	303:15:3-308:15:8	KwWhere
+sym	311:16:3-311:16:3	SymOpenVirtualBrace
+kw	311:16:3-320:16:12	KwPostulate
+sym	321:16:13-321:16:13	SymOpenVirtualBrace
+id	321:16:13-324:16:16	Aux
+sym	325:16:17-326:16:18	SymColon
+id	327:16:19-330:16:22	Set
+comment	333:17:3-366:17:36	--  Aux : (c : T.Carr test) → Set
+comment	369:18:3-395:18:29	--             ^^^^^^^^^^^
+comment	397:20:1-470:20:74	-- Since c as a module parameter to the where-module is parameter of Aux,
+comment	471:21:1-544:21:74	-- it contains a recursive call if we also mine type signatures for calls
+comment	545:22:1-556:22:12	-- (#1556).
+comment	557:23:1-559:23:3	--
+comment	560:24:1-574:24:15	-- We get then
+comment	575:25:1-577:25:3	--
+comment	578:26:1-608:26:31	--   test .op c --> test .Carr
+comment	609:27:1-611:27:3	--
+comment	612:28:1-646:28:35	-- which is not a decreasing call.
+comment	648:30:1-709:30:62	-- However, the call does not compose with itself, thus, with
+comment	710:31:1-778:31:69	-- Hyvernat-termination it would not give a false termination alarm.
+comment	780:33:1-808:33:29	-- Should termination check.
+#end	ok	60

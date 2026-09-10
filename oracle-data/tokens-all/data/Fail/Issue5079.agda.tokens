@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	Fail/Issue5079.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-57:3:30	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-57:3:30=Bool
+sym	59:5:1-59:5:1	SymVirtualSemi
+kw	59:5:1-63:5:5	KwData
+id	64:5:6-65:5:7	D
+sym	66:5:8-67:5:9	SymColon
+id	68:5:10-71:5:13	Set
+kw	72:5:14-77:5:19	KwWhere
+sym	80:6:3-80:6:3	SymOpenVirtualBrace
+id	80:6:3-81:6:4	c
+sym	82:6:5-83:6:6	SymColon
+id	84:6:7-88:6:11	Bool
+sym	89:6:12-90:6:13	SymArrow
+id	91:6:14-92:6:15	D
+sym	94:8:1-94:8:1	SymCloseVirtualBrace
+sym	94:8:1-94:8:1	SymVirtualSemi
+id	94:8:1-95:8:2	f
+sym	96:8:3-97:8:4	SymColon
+sym	98:8:5-99:8:6	SymAs
+lit	99:8:6-100:8:7	LitNat	0
+id	101:8:8-102:8:9	D
+sym	103:8:10-104:8:11	SymArrow
+id	105:8:12-109:8:16	Bool
+sym	110:9:1-110:9:1	SymVirtualSemi
+id	110:9:1-111:9:2	f
+sym	112:9:3-113:9:4	SymOpenParen
+id	113:9:4-114:9:5	c
+id	115:9:6-119:9:10	true
+sym	119:9:10-120:9:11	SymCloseParen
+sym	122:9:13-123:9:14	SymEqual
+id	124:9:15-128:9:19	true
+sym	129:10:1-129:10:1	SymVirtualSemi
+id	129:10:1-130:10:2	f
+sym	131:10:3-132:10:4	SymOpenParen
+id	132:10:4-133:10:5	c
+id	134:10:6-139:10:11	false
+sym	139:10:11-140:10:12	SymCloseParen
+sym	141:10:13-142:10:14	SymEqual
+id	143:10:15-148:10:20	false
+#end	ok	46

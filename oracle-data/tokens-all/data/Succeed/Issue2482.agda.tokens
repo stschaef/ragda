@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Succeed/Issue2482.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, issue #2482, reported by Guillaume Allais
+comment	55:2:1-99:2:45	-- Internal error because of wrong value for
+comment	100:3:1-138:3:39	-- number of parameters for data type.
+comment	140:5:1-177:5:38	-- {-# OPTIONS -v tc.data.sort:50 #-}
+comment	178:6:1-214:6:37	-- {-# OPTIONS -v tc.term.con:50 #-}
+sym	216:8:1-216:8:1	SymOpenVirtualBrace
+kw	216:8:1-220:8:5	KwData
+id	221:8:6-222:8:7	D
+sym	223:8:8-224:8:9	SymOpenBrace
+id	224:8:9-225:8:10	b
+sym	225:8:10-226:8:11	SymCloseBrace
+sym	227:8:12-228:8:13	SymOpenParen
+id	228:8:13-229:8:14	B
+sym	230:8:15-231:8:16	SymColon
+id	232:8:17-235:8:20	Set
+id	236:8:21-237:8:22	b
+sym	237:8:22-238:8:23	SymCloseParen
+sym	239:8:24-240:8:25	SymColon
+id	241:8:26-244:8:29	Set
+id	245:8:30-246:8:31	b
+comment	248:10:1-309:10:62	-- This used to falsely compute the number of parameters to 1
+sym	311:12:1-311:12:1	SymVirtualSemi
+kw	311:12:1-315:12:5	KwData
+id	316:12:6-317:12:7	D
+id	318:12:8-319:12:9	B
+kw	320:12:10-325:12:15	KwWhere
+sym	328:13:3-328:13:3	SymOpenVirtualBrace
+id	328:13:3-329:13:4	c
+sym	330:13:5-331:13:6	SymColon
+id	332:13:7-333:13:8	B
+sym	334:13:9-335:13:10	SymArrow
+id	336:13:11-337:13:12	D
+id	338:13:13-339:13:14	B
+comment	341:15:1-410:15:70	-- ... leading to a violated invariant when applying the constructor.
+sym	412:17:1-412:17:1	SymCloseVirtualBrace
+sym	412:17:1-412:17:1	SymVirtualSemi
+id	412:17:1-416:17:5	test
+sym	417:17:6-418:17:7	SymColon
+kw	419:17:8-420:17:9	KwForall
+sym	421:17:10-422:17:11	SymOpenBrace
+id	422:17:11-423:17:12	B
+sym	424:17:13-425:17:14	SymColon
+id	426:17:15-429:17:18	Set
+sym	429:17:18-430:17:19	SymCloseBrace
+sym	431:17:20-432:17:21	SymOpenParen
+id	432:17:21-433:17:22	b
+sym	434:17:23-435:17:24	SymColon
+id	436:17:25-437:17:26	B
+sym	437:17:26-438:17:27	SymCloseParen
+sym	439:17:28-440:17:29	SymArrow
+id	441:17:30-442:17:31	D
+id	443:17:32-444:17:33	B
+sym	445:18:1-445:18:1	SymVirtualSemi
+id	445:18:1-449:18:5	test
+id	450:18:6-451:18:7	b
+sym	452:18:8-453:18:9	SymEqual
+id	454:18:10-455:18:11	c
+id	456:18:12-457:18:13	b
+comment	459:20:1-487:20:29	-- n  = npars  = conPars (c)
+comment	488:21:1-530:21:43	-- n' = npars' = getNumberOfParameters (D)
+comment	531:22:1-552:22:22	-- should be the same
+#end	ok	61

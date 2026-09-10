@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	Fail/Issue329a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-09-23
+comment	24:2:1-82:2:59	-- Check fixity declarations also in new 'instance' block.
+sym	86:6:1-86:6:1	SymOpenVirtualBrace
+kw	86:6:1-95:6:10	KwPostulate
+sym	98:7:3-98:7:3	SymOpenVirtualBrace
+id	98:7:3-99:7:4	D
+sym	100:7:5-101:7:6	SymColon
+id	102:7:7-105:7:10	Set
+sym	107:9:1-107:9:1	SymCloseVirtualBrace
+sym	107:9:1-107:9:1	SymVirtualSemi
+kw	107:9:1-115:9:9	KwInstance
+sym	118:10:3-118:10:3	SymOpenVirtualBrace
+kw	118:10:3-124:10:9	KwInfixL
+lit	125:10:10-126:10:11	LitNat	0
+id	127:10:12-128:10:13	D
+id	129:10:14-139:10:24	Undeclared
+sym	142:11:3-142:11:3	SymVirtualSemi
+kw	142:11:3-151:11:12	KwPostulate
+sym	152:11:13-152:11:13	SymOpenVirtualBrace
+id	152:11:13-153:11:14	d
+sym	154:11:15-155:11:16	SymColon
+id	156:11:17-157:11:18	D
+comment	159:13:1-185:13:27	-- Should fail with error:
+comment	186:14:1-242:14:57	-- Names out of scope in fixity declarations: Undeclared
+#end	ok	24

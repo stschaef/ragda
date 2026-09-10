@@ -1,0 +1,202 @@
+#agda-tokens	1
+#file	Issue5922.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2022-06-10, issue #5922, reported by j-towns.
+comment	59:2:1-129:2:71	-- Lack of normalization of data projections against data constructors
+comment	130:3:1-199:3:70	-- breaks termination checker applied to extended lambda gone through
+comment	200:4:1-238:4:39	-- forcing translation and reflection.
+comment	240:6:1-298:6:59	-- The workaround was to turn off the forcing translation:
+comment	299:7:1-330:7:32	-- {-# OPTIONS --no-forcing #-}
+comment	332:9:1-361:9:30	-- {-# OPTIONS -v term:20 #-}
+sym	363:11:1-363:11:1	SymOpenVirtualBrace
+kw	363:11:1-367:11:5	KwOpen
+kw	368:11:6-374:11:12	KwImport
+qid	375:11:13-391:11:29	375:11:13-380:11:18=Agda	380:11:18-388:11:26=Builtin	388:11:26-391:11:29=Nat
+sym	392:12:1-392:12:1	SymVirtualSemi
+kw	392:12:1-396:12:5	KwOpen
+kw	397:12:6-403:12:12	KwImport
+qid	404:12:13-427:12:36	404:12:13-409:12:18=Agda	409:12:18-417:12:26=Builtin	417:12:26-427:12:36=Reflection
+sym	428:13:1-428:13:1	SymVirtualSemi
+kw	428:13:1-432:13:5	KwOpen
+kw	433:13:6-439:13:12	KwImport
+qid	440:13:13-457:13:30	440:13:13-445:13:18=Agda	445:13:18-453:13:26=Builtin	453:13:26-457:13:30=Unit
+sym	459:15:1-459:15:1	SymVirtualSemi
+kw	459:15:1-463:15:5	KwData
+id	464:15:6-467:15:9	Fin
+sym	468:15:10-469:15:11	SymColon
+id	470:15:12-473:15:15	Nat
+sym	474:15:16-475:15:17	SymArrow
+id	476:15:18-479:15:21	Set
+kw	480:15:22-485:15:27	KwWhere
+sym	488:16:3-488:16:3	SymOpenVirtualBrace
+id	488:16:3-490:16:5	fz
+sym	491:16:6-492:16:7	SymColon
+sym	493:16:8-494:16:9	SymOpenParen
+id	494:16:9-495:16:10	b
+sym	496:16:11-497:16:12	SymColon
+id	498:16:13-501:16:16	Nat
+sym	501:16:16-502:16:17	SymCloseParen
+sym	511:16:26-512:16:27	SymArrow
+id	513:16:28-516:16:31	Fin
+sym	517:16:32-518:16:33	SymOpenParen
+id	518:16:33-521:16:36	suc
+id	522:16:37-523:16:38	b
+sym	523:16:38-524:16:39	SymCloseParen
+sym	527:17:3-527:17:3	SymVirtualSemi
+id	527:17:3-529:17:5	fs
+sym	530:17:6-531:17:7	SymColon
+sym	532:17:8-533:17:9	SymOpenParen
+id	533:17:9-534:17:10	b
+sym	535:17:11-536:17:12	SymColon
+id	537:17:13-540:17:16	Nat
+sym	540:17:16-541:17:17	SymCloseParen
+sym	542:17:18-543:17:19	SymArrow
+id	544:17:20-547:17:23	Fin
+id	548:17:24-549:17:25	b
+sym	550:17:26-551:17:27	SymArrow
+id	552:17:28-555:17:31	Fin
+sym	556:17:32-557:17:33	SymOpenParen
+id	557:17:33-560:17:36	suc
+id	561:17:37-562:17:38	b
+sym	562:17:38-563:17:39	SymCloseParen
+sym	565:19:1-565:19:1	SymCloseVirtualBrace
+sym	565:19:1-565:19:1	SymVirtualSemi
+id	565:19:1-570:19:6	apply
+sym	571:19:7-572:19:8	SymColon
+sym	573:19:9-574:19:10	SymOpenBrace
+id	574:19:10-575:19:11	A
+id	576:19:12-577:19:13	B
+id	578:19:14-579:19:15	C
+sym	580:19:16-581:19:17	SymColon
+id	582:19:18-585:19:21	Set
+sym	585:19:21-586:19:22	SymCloseBrace
+sym	587:19:23-588:19:24	SymOpenParen
+id	588:19:24-593:19:29	input
+sym	594:19:30-595:19:31	SymColon
+id	596:19:32-597:19:33	A
+sym	597:19:33-598:19:34	SymCloseParen
+sym	599:19:35-600:19:36	SymOpenParen
+id	600:19:36-601:19:37	f
+sym	602:19:38-603:19:39	SymColon
+id	604:19:40-605:19:41	A
+sym	606:19:42-607:19:43	SymArrow
+id	608:19:44-609:19:45	B
+sym	609:19:45-610:19:46	SymCloseParen
+sym	611:19:47-612:19:48	SymOpenParen
+id	612:19:48-616:19:52	cont
+sym	617:19:53-618:19:54	SymColon
+id	619:19:55-620:19:56	B
+sym	621:19:57-622:19:58	SymArrow
+id	623:19:59-624:19:60	C
+sym	624:19:60-625:19:61	SymCloseParen
+sym	626:19:62-627:19:63	SymArrow
+id	628:19:64-629:19:65	C
+sym	630:20:1-630:20:1	SymVirtualSemi
+id	630:20:1-635:20:6	apply
+id	636:20:7-641:20:12	input
+id	642:20:13-643:20:14	f
+id	644:20:15-648:20:19	cont
+sym	649:20:20-650:20:21	SymEqual
+id	651:20:22-655:20:26	cont
+sym	656:20:27-657:20:28	SymOpenParen
+id	657:20:28-658:20:29	f
+id	659:20:30-664:20:35	input
+sym	664:20:35-665:20:36	SymCloseParen
+sym	667:22:1-667:22:1	SymVirtualSemi
+kw	667:22:1-672:22:6	KwMacro
+sym	675:23:3-675:23:3	SymOpenVirtualBrace
+id	675:23:3-683:23:11	id-macro
+sym	684:23:12-685:23:13	SymColon
+sym	686:23:14-687:23:15	SymOpenParen
+id	687:23:15-688:23:16	b
+sym	689:23:17-690:23:18	SymColon
+id	691:23:19-694:23:22	Nat
+sym	694:23:22-695:23:23	SymCloseParen
+sym	696:23:24-697:23:25	SymArrow
+sym	698:23:26-699:23:27	SymOpenParen
+id	699:23:27-702:23:30	Fin
+id	703:23:31-704:23:32	b
+sym	705:23:33-706:23:34	SymArrow
+id	707:23:35-710:23:38	Nat
+sym	710:23:38-711:23:39	SymCloseParen
+sym	712:23:40-713:23:41	SymArrow
+id	714:23:42-718:23:46	Term
+sym	719:23:47-720:23:48	SymArrow
+id	721:23:49-723:23:51	TC
+id	724:23:52-725:23:53	⊤
+sym	728:24:3-728:24:3	SymVirtualSemi
+id	728:24:3-736:24:11	id-macro
+id	737:24:12-738:24:13	b
+id	739:24:14-740:24:15	f
+id	741:24:16-745:24:20	hole
+sym	746:24:21-747:24:22	SymEqual
+id	752:25:5-758:25:11	bindTC
+sym	759:25:12-760:25:13	SymOpenParen
+id	760:25:13-767:25:20	quoteTC
+id	768:25:21-769:25:22	f
+sym	769:25:22-770:25:23	SymCloseParen
+sym	771:25:24-772:25:25	SymLambda
+id	773:25:26-779:25:32	f-term
+sym	780:25:33-781:25:34	SymArrow
+id	786:26:5-791:26:10	unify
+id	792:26:11-796:26:15	hole
+id	797:26:16-803:26:22	f-term
+sym	805:28:1-805:28:1	SymCloseVirtualBrace
+sym	805:28:1-805:28:1	SymVirtualSemi
+id	805:28:1-809:28:5	test
+sym	810:28:6-811:28:7	SymColon
+sym	812:28:8-813:28:9	SymOpenParen
+id	813:28:9-814:28:10	b
+sym	815:28:11-816:28:12	SymColon
+id	817:28:13-820:28:16	Nat
+sym	820:28:16-821:28:17	SymCloseParen
+sym	822:28:18-823:28:19	SymArrow
+id	824:28:20-827:28:23	Fin
+id	828:28:24-829:28:25	b
+sym	830:28:26-831:28:27	SymArrow
+id	832:28:28-835:28:31	Nat
+sym	836:29:1-836:29:1	SymVirtualSemi
+id	836:29:1-840:29:5	test
+id	841:29:6-842:29:7	b
+sym	843:29:8-844:29:9	SymEqual
+id	845:29:10-853:29:18	id-macro
+id	854:29:19-855:29:20	b
+sym	856:29:21-857:29:22	SymLambda
+kw	858:29:23-863:29:28	KwWhere
+sym	866:30:3-866:30:3	SymOpenVirtualBrace
+sym	866:30:3-867:30:4	SymOpenParen
+id	867:30:4-869:30:6	fz
+sym	870:30:7-871:30:8	SymUnderscore
+sym	871:30:8-872:30:9	SymCloseParen
+sym	875:30:12-876:30:13	SymArrow
+id	877:30:14-881:30:18	zero
+sym	884:31:3-884:31:3	SymVirtualSemi
+sym	884:31:3-885:31:4	SymOpenParen
+id	885:31:4-887:31:6	fs
+id	888:31:7-889:31:8	a
+id	890:31:9-891:31:10	x
+sym	891:31:10-892:31:11	SymCloseParen
+sym	893:31:12-894:31:13	SymArrow
+id	895:31:14-900:31:19	apply
+id	901:31:20-902:31:21	x
+sym	903:31:22-904:31:23	SymOpenParen
+id	904:31:23-908:31:27	test
+id	909:31:28-910:31:29	a
+sym	910:31:29-911:31:30	SymCloseParen
+id	912:31:31-915:31:34	suc
+comment	917:33:1-945:33:29	-- Should termination check.
+comment	947:35:1-954:35:8	-- WAS:
+comment	955:36:1-1014:36:60	-- Termination checking failed for the following functions:
+comment	1015:37:1-1024:37:10	--   test
+comment	1025:38:1-1046:38:22	-- Problematic calls:
+comment	1047:39:1-1095:39:49	--   λ { (fz .(Agda.Builtin.Nat.suc-0 _)) → zero
+comment	1096:40:1-1139:40:44	--     ; (fs .(Agda.Builtin.Nat.suc-0 _) x)
+comment	1140:41:1-1160:41:21	--         → apply x
+comment	1161:42:1-1238:42:78	--           (test (Agda.Builtin.Nat.suc-0 (suc (Agda.Builtin.Nat.suc-0 b))))
+comment	1239:43:1-1255:43:17	--           suc
+comment	1256:44:1-1264:44:9	--     }
+comment	1265:45:1-1307:45:43	--   test (Agda.Builtin.Nat.suc-0 (suc b))
+comment	1308:46:1-1310:46:3	--
+comment	1311:47:1-1391:47:81	-- This shows data projection Agda.Builtin.Nat.suc-0 applied to data constructor
+comment	1392:48:1-1432:48:41	-- suc, which should be normalized away.
+#end	ok	198

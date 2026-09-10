@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	interaction/Issue2273b.agda
+#filetype	AgdaFileType
+comment	1:1:1-70:1:70	-- Jesper, 2018-10-16: When solving constraints produces a term which
+comment	71:2:1-135:2:65	-- contains the same unsolved metavariable twice, only the first
+comment	136:3:1-192:3:57	-- occurrence should be turned into an interaction hole.
+sym	194:5:1-194:5:1	SymOpenVirtualBrace
+kw	194:5:1-198:5:5	KwOpen
+kw	199:5:6-205:5:12	KwImport
+qid	206:5:13-227:5:34	206:5:13-211:5:18=Agda	211:5:18-219:5:26=Builtin	219:5:26-227:5:34=Equality
+sym	229:7:1-229:7:1	SymVirtualSemi
+kw	229:7:1-238:7:10	KwPostulate
+sym	239:7:11-239:7:11	SymOpenVirtualBrace
+id	239:7:11-241:7:13	Id
+sym	242:7:14-243:7:15	SymColon
+sym	244:7:16-245:7:17	SymOpenParen
+id	245:7:17-246:7:18	A
+sym	247:7:19-248:7:20	SymColon
+id	249:7:21-252:7:24	Set
+sym	252:7:24-253:7:25	SymCloseParen
+sym	254:7:26-255:7:27	SymArrow
+id	256:7:28-257:7:29	A
+sym	258:7:30-259:7:31	SymArrow
+id	260:7:32-261:7:33	A
+sym	262:7:34-263:7:35	SymArrow
+id	264:7:36-267:7:39	Set
+sym	269:9:1-269:9:1	SymCloseVirtualBrace
+sym	269:9:1-269:9:1	SymVirtualSemi
+id	269:9:1-273:9:5	allq
+sym	274:9:6-275:9:7	SymColon
+sym	276:9:8-277:9:9	SymOpenParen
+kw	277:9:9-278:9:10	KwForall
+id	279:9:11-280:9:12	m
+id	281:9:13-282:9:14	n
+sym	283:9:15-284:9:16	SymArrow
+id	285:9:17-287:9:19	Id
+sym	288:9:20-289:9:21	SymUnderscore
+id	290:9:22-291:9:23	m
+id	292:9:24-293:9:25	n
+sym	293:9:25-294:9:26	SymCloseParen
+id	295:9:27-296:9:28	≡
+sym	297:9:29-301:9:33	SymQuestionMark
+sym	302:10:1-302:10:1	SymVirtualSemi
+id	302:10:1-306:10:5	allq
+sym	307:10:6-308:10:7	SymEqual
+id	309:10:8-313:10:12	refl
+#end	ok	43

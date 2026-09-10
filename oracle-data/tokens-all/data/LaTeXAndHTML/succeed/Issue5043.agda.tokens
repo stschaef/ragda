@@ -1,0 +1,17 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue5043.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+sym	41:3:1-41:3:1	SymVirtualSemi
+id	41:3:1-46:3:6	latex
+sym	47:3:7-48:3:8	SymColon
+id	49:3:9-52:3:12	Set
+sym	53:4:1-53:4:1	SymVirtualSemi
+id	53:4:1-58:4:6	latex
+sym	59:4:7-60:4:8	SymEqual
+sym	61:4:9-69:4:17	SymQuestionMark
+#end	ok	13

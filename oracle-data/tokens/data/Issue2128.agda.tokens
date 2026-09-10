@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Issue2128.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-37:3:10	KwPostulate
+sym	40:4:3-40:4:3	SymOpenVirtualBrace
+id	40:4:3-41:4:4	A
+sym	42:4:5-43:4:6	SymColon
+id	44:4:7-47:4:10	Set
+sym	50:5:3-50:5:3	SymVirtualSemi
+id	50:5:3-51:5:4	I
+sym	52:5:5-53:5:6	SymColon
+sym	54:5:7-55:5:8	SymOpenParen
+sym	55:5:8-56:5:9	SymAs
+id	56:5:9-62:5:15	erased
+sym	63:5:16-64:5:17	SymUnderscore
+sym	65:5:18-66:5:19	SymColon
+id	67:5:20-68:5:21	A
+sym	68:5:21-69:5:22	SymCloseParen
+sym	70:5:23-71:5:24	SymArrow
+id	72:5:25-75:5:28	Set
+sym	78:6:3-78:6:3	SymVirtualSemi
+id	78:6:3-79:6:4	R
+sym	80:6:5-81:6:6	SymColon
+id	82:6:7-83:6:8	A
+sym	84:6:9-85:6:10	SymArrow
+id	86:6:11-89:6:14	Set
+sym	92:7:3-92:7:3	SymVirtualSemi
+id	92:7:3-93:7:4	f
+sym	94:7:5-95:7:6	SymColon
+kw	96:7:7-97:7:8	KwForall
+sym	98:7:9-99:7:10	SymOpenParen
+sym	99:7:10-100:7:11	SymAs
+id	100:7:11-106:7:17	erased
+id	107:7:18-108:7:19	x
+sym	109:7:20-110:7:21	SymColon
+id	111:7:22-112:7:23	A
+sym	112:7:23-113:7:24	SymCloseParen
+sym	114:7:25-115:7:26	SymOpenParen
+id	115:7:26-116:7:27	r
+sym	117:7:28-118:7:29	SymColon
+id	119:7:30-120:7:31	R
+id	121:7:32-122:7:33	x
+sym	122:7:33-123:7:34	SymCloseParen
+sym	124:7:35-125:7:36	SymArrow
+id	126:7:37-127:7:38	I
+id	128:7:39-129:7:40	x
+comment	131:8:2-156:8:27	-- can now be used here ^
+#end	ok	50

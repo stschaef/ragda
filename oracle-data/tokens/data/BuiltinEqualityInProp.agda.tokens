@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	BuiltinEqualityInProp.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- Jesper, 2018-10-29 (comment on #3332): Besides for rewrite, builtin
+comment	72:2:1-142:2:71	-- equality is also used for primErase and primForceLemma. But I don't
+comment	143:3:1-213:3:71	-- see how it would hurt to have these use a Prop instead of a Set for
+comment	214:4:1-226:4:13	-- equality.
+sym	228:6:1-228:6:1	SymOpenVirtualBrace
+sym	228:6:1-231:6:4	SymOpenPragma
+kw	232:6:5-239:6:12	KwOPTIONS
+str	240:6:13-246:6:19	--prop
+sym	247:6:20-250:6:23	SymClosePragma
+sym	252:8:1-252:8:1	SymVirtualSemi
+kw	252:8:1-256:8:5	KwData
+id	257:8:6-260:8:9	_≡_
+sym	261:8:10-262:8:11	SymOpenBrace
+id	262:8:11-263:8:12	A
+sym	264:8:13-265:8:14	SymColon
+id	266:8:15-269:8:18	Set
+sym	269:8:18-270:8:19	SymCloseBrace
+sym	271:8:20-272:8:21	SymOpenParen
+id	272:8:21-273:8:22	a
+sym	274:8:23-275:8:24	SymColon
+id	276:8:25-277:8:26	A
+sym	277:8:26-278:8:27	SymCloseParen
+sym	279:8:28-280:8:29	SymColon
+id	281:8:30-282:8:31	A
+sym	283:8:32-284:8:33	SymArrow
+id	285:8:34-289:8:38	Prop
+kw	290:8:39-295:8:44	KwWhere
+sym	298:9:3-298:9:3	SymOpenVirtualBrace
+id	298:9:3-302:9:7	refl
+sym	303:9:8-304:9:9	SymColon
+id	305:9:10-306:9:11	a
+id	307:9:12-308:9:13	≡
+id	309:9:14-310:9:15	a
+sym	311:10:1-311:10:1	SymCloseVirtualBrace
+sym	311:10:1-311:10:1	SymVirtualSemi
+sym	311:10:1-314:10:4	SymOpenPragma
+kw	315:10:5-322:10:12	KwBUILTIN
+str	323:10:13-331:10:21	EQUALITY
+str	332:10:22-335:10:25	_≡_
+sym	336:10:26-339:10:29	SymClosePragma
+#end	ok	40

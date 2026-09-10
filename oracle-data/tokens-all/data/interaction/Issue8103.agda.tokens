@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	interaction/Issue8103.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-09-14, issue #8103
+comment	37:2:1-73:2:37	-- Report and test case by @chiang03
+sym	75:4:1-75:4:1	SymOpenVirtualBrace
+kw	75:4:1-79:4:5	KwOpen
+kw	80:4:6-86:4:12	KwImport
+qid	87:4:13-104:4:30	87:4:13-92:4:18=Agda	92:4:18-100:4:26=Builtin	100:4:26-104:4:30=Bool
+sym	105:5:1-105:5:1	SymVirtualSemi
+kw	105:5:1-109:5:5	KwOpen
+kw	110:5:6-116:5:12	KwImport
+qid	117:5:13-138:5:34	117:5:13-122:5:18=Agda	122:5:18-130:5:26=Builtin	130:5:26-138:5:34=Equality
+kw	139:5:35-144:5:40	KwUsing
+sym	145:5:41-146:5:42	SymOpenParen
+id	146:5:42-149:5:45	_≡_
+sym	149:5:45-150:5:46	SymCloseParen
+sym	152:7:1-152:7:1	SymVirtualSemi
+id	152:7:1-153:7:2	a
+sym	154:7:3-155:7:4	SymColon
+sym	156:7:5-157:7:6	SymOpenParen
+id	157:7:6-158:7:7	v
+sym	159:7:8-160:7:9	SymColon
+id	161:7:10-165:7:14	Bool
+sym	165:7:14-166:7:15	SymCloseParen
+sym	167:7:16-168:7:17	SymArrow
+id	169:7:18-170:7:19	v
+id	171:7:20-172:7:21	≡
+id	173:7:22-177:7:26	true
+sym	178:8:1-178:8:1	SymVirtualSemi
+id	178:8:1-179:8:2	a
+id	180:8:3-181:8:4	v
+sym	182:8:5-183:8:6	SymEqual
+sym	184:8:7-199:8:22	SymQuestionMark
+comment	201:10:1-238:10:38	-- C-c C-h reported an internal error
+comment	239:11:1-279:11:41	-- (observed with Agda 2.4.2.4 - 2.8.0).
+comment	281:13:1-333:13:53	-- Expected error: [Interaction.ExpectedApplication]
+comment	334:14:1-383:14:50	-- Expected an argument of the form f e1 e2 .. en
+comment	384:15:1-440:15:57	-- when checking that the expression ? has type v ≡ true
+#end	ok	36

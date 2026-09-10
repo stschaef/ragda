@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Succeed/AnonymousRecConstrImport.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	AnonymousRecConstrImport
+kw	33:1:33-38:1:38	KwWhere
+sym	40:3:1-40:3:1	SymOpenVirtualBrace
+sym	40:3:1-40:3:1	SymCloseVirtualBrace
+sym	40:3:1-40:3:1	SymVirtualSemi
+kw	40:3:1-44:3:5	KwOpen
+kw	45:3:6-51:3:12	KwImport
+id	52:3:13-70:3:31	AnonymousRecConstr
+comment	72:5:1-133:5:62	-- Tests that Record.constructor syntax works across imports.
+sym	135:7:1-135:7:1	SymVirtualSemi
+sym	135:7:1-136:7:2	SymUnderscore
+sym	137:7:3-138:7:4	SymEqual
+qid	139:7:5-154:7:20	139:7:5-143:7:9=Bar	143:7:9-154:7:20=constructor
+#end	ok	15

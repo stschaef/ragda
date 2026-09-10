@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Fail/DuplicateConstructors.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-30:2:29	DuplicateConstructors
+kw	31:2:30-36:2:35	KwWhere
+sym	38:4:1-38:4:1	SymOpenVirtualBrace
+sym	38:4:1-38:4:1	SymCloseVirtualBrace
+sym	38:4:1-38:4:1	SymVirtualSemi
+kw	38:4:1-42:4:5	KwData
+id	43:4:6-44:4:7	D
+sym	45:4:8-46:4:9	SymColon
+id	47:4:10-50:4:13	Set
+kw	51:4:14-56:4:19	KwWhere
+sym	59:5:3-59:5:3	SymOpenVirtualBrace
+id	59:5:3-60:5:4	c
+sym	61:5:5-62:5:6	SymColon
+id	63:5:7-64:5:8	D
+sym	67:6:3-67:6:3	SymVirtualSemi
+id	67:6:3-68:6:4	c
+id	69:6:5-70:6:6	d
+id	71:6:7-72:6:8	d
+sym	73:6:9-74:6:10	SymColon
+id	75:6:11-76:6:12	D
+sym	79:7:3-79:7:3	SymVirtualSemi
+id	79:7:3-80:7:4	e
+id	81:7:5-82:7:6	e
+sym	83:7:7-84:7:8	SymColon
+id	85:7:9-86:7:10	D
+sym	88:9:1-88:9:1	SymCloseVirtualBrace
+sym	88:9:1-88:9:1	SymVirtualSemi
+id	88:9:1-89:9:2	f
+sym	90:9:3-91:9:4	SymColon
+id	92:9:5-93:9:6	D
+sym	94:9:7-96:9:9	SymArrow
+id	97:9:10-98:9:11	D
+sym	99:10:1-99:10:1	SymVirtualSemi
+id	99:10:1-100:10:2	f
+id	101:10:3-102:10:4	c
+sym	103:10:5-104:10:6	SymEqual
+id	105:10:7-106:10:8	c
+comment	108:12:1-141:12:34	-- error: [DuplicateConstructors]
+comment	142:13:1-186:13:45	-- Duplicate constructors in datatype: c d e
+comment	187:14:1-225:14:39	-- when scope checking the declaration
+comment	226:15:1-243:15:18	--   data D where
+comment	244:16:1-256:16:13	--     c : D
+comment	257:17:1-269:17:13	--     c : D
+comment	270:18:1-282:18:13	--     d : D
+comment	283:19:1-295:19:13	--     d : D
+comment	296:20:1-308:20:13	--     e : D
+comment	309:21:1-321:21:13	--     e : D
+#end	ok	49

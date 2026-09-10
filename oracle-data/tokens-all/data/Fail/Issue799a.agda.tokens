@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Fail/Issue799a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2013-02-26
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-40:2:17	Issue799a
+kw	41:2:18-46:2:23	KwWhere
+sym	48:4:1-48:4:1	SymOpenVirtualBrace
+sym	48:4:1-48:4:1	SymCloseVirtualBrace
+sym	48:4:1-48:4:1	SymVirtualSemi
+kw	48:4:1-52:4:5	KwData
+id	53:4:6-54:4:7	D
+sym	55:4:8-56:4:9	SymOpenParen
+id	56:4:9-57:4:10	A
+sym	58:4:11-59:4:12	SymColon
+id	60:4:13-64:4:17	Set1
+sym	64:4:17-65:4:18	SymCloseParen
+sym	66:4:19-67:4:20	SymColon
+id	68:4:21-71:4:24	Set
+kw	72:4:25-77:4:30	KwWhere
+sym	80:5:3-80:5:3	SymOpenVirtualBrace
+id	80:5:3-81:5:4	d
+sym	82:5:5-83:5:6	SymColon
+id	84:5:7-85:5:8	D
+id	86:5:9-87:5:10	A
+sym	89:7:1-89:7:1	SymCloseVirtualBrace
+sym	89:7:1-89:7:1	SymVirtualSemi
+id	89:7:1-90:7:2	x
+sym	91:7:3-92:7:4	SymColon
+id	93:7:5-94:7:6	D
+id	95:7:7-98:7:10	Set
+sym	99:8:1-99:8:1	SymVirtualSemi
+id	99:8:1-100:8:2	x
+sym	101:8:3-102:8:4	SymEqual
+id	103:8:5-104:8:6	d
+sym	105:8:7-106:8:8	SymOpenBrace
+id	106:8:8-107:8:9	A
+sym	108:8:10-109:8:11	SymEqual
+sym	110:8:12-111:8:13	SymUnderscore
+sym	111:8:13-112:8:14	SymCloseBrace
+comment	113:8:15-138:8:40	-- correct parameter name
+sym	140:10:1-140:10:1	SymVirtualSemi
+id	140:10:1-141:10:2	y
+sym	142:10:3-143:10:4	SymColon
+id	144:10:5-145:10:6	D
+id	146:10:7-149:10:10	Set
+sym	150:11:1-150:11:1	SymVirtualSemi
+id	150:11:1-151:11:2	y
+sym	152:11:3-153:11:4	SymEqual
+id	154:11:5-155:11:6	d
+sym	156:11:7-157:11:8	SymOpenBrace
+id	157:11:8-158:11:9	B
+sym	159:11:10-160:11:11	SymEqual
+sym	161:11:12-162:11:13	SymUnderscore
+sym	162:11:13-163:11:14	SymCloseBrace
+comment	164:11:15-206:11:57	-- wrong parameter name, should give error
+#end	ok	54

@@ -1,0 +1,59 @@
+#agda-tokens	1
+#file	Fail/Issue7954a.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2025-07-16, issue #7954.
+comment	38:2:1-93:2:56	-- Do not allow parentheses around postfix projections.
+sym	95:4:1-95:4:1	SymOpenVirtualBrace
+kw	95:4:1-101:4:7	KwModule
+sym	102:4:8-103:4:9	SymUnderscore
+kw	104:4:10-109:4:15	KwWhere
+sym	111:6:1-111:6:1	SymOpenVirtualBrace
+sym	111:6:1-111:6:1	SymCloseVirtualBrace
+sym	111:6:1-111:6:1	SymVirtualSemi
+kw	111:6:1-117:6:7	KwRecord
+id	118:6:8-119:6:9	R
+sym	120:6:10-121:6:11	SymOpenParen
+id	121:6:11-122:6:12	A
+sym	123:6:13-124:6:14	SymColon
+id	125:6:15-128:6:18	Set
+sym	128:6:18-129:6:19	SymCloseParen
+sym	130:6:20-131:6:21	SymColon
+id	132:6:22-135:6:25	Set
+kw	136:6:26-141:6:31	KwWhere
+sym	144:7:3-144:7:3	SymOpenVirtualBrace
+kw	144:7:3-149:7:8	KwField
+sym	154:8:5-154:8:5	SymOpenVirtualBrace
+id	154:8:5-158:8:9	proj
+sym	159:8:10-160:8:11	SymColon
+id	161:8:12-162:8:13	A
+sym	163:9:1-163:9:1	SymCloseVirtualBrace
+sym	163:9:1-163:9:1	SymCloseVirtualBrace
+sym	163:9:1-163:9:1	SymVirtualSemi
+kw	163:9:1-167:9:5	KwOpen
+id	168:9:6-169:9:7	R
+sym	171:11:1-171:11:1	SymVirtualSemi
+id	171:11:1-179:11:9	example1
+sym	180:11:10-181:11:11	SymColon
+sym	182:11:12-183:11:13	SymOpenBrace
+id	183:11:13-184:11:14	A
+sym	185:11:15-186:11:16	SymColon
+id	187:11:17-190:11:20	Set
+sym	190:11:20-191:11:21	SymCloseBrace
+sym	192:11:22-193:11:23	SymArrow
+id	194:11:24-195:11:25	R
+id	196:11:26-197:11:27	A
+sym	198:11:28-199:11:29	SymArrow
+id	200:11:30-201:11:31	A
+sym	202:12:1-202:12:1	SymVirtualSemi
+id	202:12:1-210:12:9	example1
+id	211:12:10-212:12:11	r
+sym	213:12:12-214:12:13	SymEqual
+id	215:12:14-216:12:15	r
+sym	217:12:16-218:12:17	SymDot
+sym	218:12:17-219:12:18	SymOpenParen
+id	219:12:18-223:12:22	proj
+sym	223:12:22-224:12:23	SymCloseParen
+comment	226:14:1-270:14:45	-- Expected error: [InvalidDottedExpression]
+comment	271:15:1-299:15:29	-- Invalid dotted expression
+comment	300:16:1-330:16:31	-- when scope checking .(proj)
+#end	ok	55

@@ -1,0 +1,222 @@
+#agda-tokens	1
+#file	Fail/Issue738.agda
+#filetype	AgdaFileType
+comment	1:1:1-39:1:39	-- {-# OPTIONS -v tc.lhs.unify:100 #-}
+comment	40:2:1-92:2:53	-- Reported by project member adamgundry, 2012-10-26
+comment	94:4:1-161:4:68	-- I was trying to extend Conor's KIPLING technique (Outrageous but
+comment	162:5:1-227:5:66	-- Meaningful Coincidences, WGP 2010) which depends on indexing a
+comment	228:6:1-276:6:49	-- syntax by functions, when I hit this problem:
+sym	278:8:1-278:8:1	SymOpenVirtualBrace
+kw	278:8:1-284:8:7	KwModule
+id	285:8:8-293:8:16	Issue738
+kw	294:8:17-299:8:22	KwWhere
+sym	301:10:1-301:10:1	SymOpenVirtualBrace
+sym	301:10:1-301:10:1	SymCloseVirtualBrace
+sym	301:10:1-301:10:1	SymVirtualSemi
+kw	301:10:1-305:10:5	KwOpen
+kw	306:10:6-312:10:12	KwImport
+qid	313:10:13-328:10:28	313:10:13-320:10:20=Common	320:10:20-328:10:28=Equality
+sym	330:12:1-330:12:1	SymVirtualSemi
+kw	330:12:1-334:12:5	KwData
+id	335:12:6-336:12:7	U
+sym	337:12:8-338:12:9	SymColon
+id	339:12:10-342:12:13	Set
+kw	343:12:14-348:12:19	KwWhere
+sym	351:13:3-351:13:3	SymOpenVirtualBrace
+id	351:13:3-352:13:4	a
+sym	353:13:5-354:13:6	SymColon
+id	355:13:7-356:13:8	U
+sym	359:14:3-359:14:3	SymVirtualSemi
+id	359:14:3-360:14:4	b
+sym	361:14:5-362:14:6	SymColon
+id	363:14:7-364:14:8	U
+comment	366:16:1-399:16:34	-- works, with explicit equality:
+sym	401:18:1-401:18:1	SymCloseVirtualBrace
+sym	401:18:1-401:18:1	SymVirtualSemi
+kw	401:18:1-407:18:7	KwModule
+id	408:18:8-413:18:13	Param
+kw	414:18:14-419:18:19	KwWhere
+sym	423:20:3-423:20:3	SymOpenVirtualBrace
+kw	423:20:3-427:20:7	KwData
+id	428:20:8-429:20:9	D
+sym	430:20:10-431:20:11	SymOpenParen
+id	431:20:11-432:20:12	f
+sym	433:20:13-434:20:14	SymColon
+id	435:20:15-436:20:16	U
+sym	437:20:17-438:20:18	SymArrow
+id	439:20:19-440:20:20	U
+sym	440:20:20-441:20:21	SymCloseParen
+sym	442:20:22-443:20:23	SymColon
+id	444:20:24-447:20:27	Set
+kw	448:20:28-453:20:33	KwWhere
+sym	458:21:5-458:21:5	SymOpenVirtualBrace
+id	458:21:5-460:21:7	da
+sym	461:21:8-462:21:9	SymColon
+sym	463:21:10-464:21:11	SymOpenParen
+id	464:21:11-465:21:12	f
+id	466:21:13-467:21:14	≡
+sym	468:21:15-469:21:16	SymLambda
+id	470:21:17-471:21:18	x
+sym	472:21:19-473:21:20	SymArrow
+id	474:21:21-475:21:22	a
+sym	475:21:22-476:21:23	SymCloseParen
+sym	477:21:24-478:21:25	SymArrow
+id	479:21:26-480:21:27	D
+id	481:21:28-482:21:29	f
+sym	487:22:5-487:22:5	SymVirtualSemi
+id	487:22:5-489:22:7	db
+sym	490:22:8-491:22:9	SymColon
+sym	492:22:10-493:22:11	SymOpenParen
+id	493:22:11-494:22:12	f
+id	495:22:13-496:22:14	≡
+sym	497:22:15-498:22:16	SymLambda
+id	499:22:17-500:22:18	x
+sym	501:22:19-502:22:20	SymArrow
+id	503:22:21-504:22:22	b
+sym	504:22:22-505:22:23	SymCloseParen
+sym	506:22:24-507:22:25	SymArrow
+id	508:22:26-509:22:27	D
+id	510:22:28-511:22:29	f
+sym	515:24:3-515:24:3	SymCloseVirtualBrace
+sym	515:24:3-515:24:3	SymVirtualSemi
+id	515:24:3-518:24:6	app
+sym	519:24:7-520:24:8	SymColon
+kw	521:24:9-522:24:10	KwForall
+sym	523:24:11-524:24:12	SymOpenBrace
+id	524:24:12-525:24:13	A
+id	526:24:14-527:24:15	B
+sym	528:24:16-529:24:17	SymColon
+id	530:24:18-533:24:21	Set
+sym	533:24:21-534:24:22	SymCloseBrace
+sym	534:24:22-535:24:23	SymOpenBrace
+id	535:24:23-536:24:24	f
+id	537:24:25-538:24:26	g
+sym	539:24:27-540:24:28	SymColon
+id	541:24:29-542:24:30	A
+sym	543:24:31-544:24:32	SymArrow
+id	545:24:33-546:24:34	B
+sym	546:24:34-547:24:35	SymCloseBrace
+sym	548:24:36-549:24:37	SymArrow
+id	550:24:38-551:24:39	f
+id	552:24:40-553:24:41	≡
+id	554:24:42-555:24:43	g
+sym	556:24:44-557:24:45	SymArrow
+kw	558:24:46-559:24:47	KwForall
+id	560:24:48-561:24:49	x
+sym	562:24:50-563:24:51	SymArrow
+id	564:24:52-565:24:53	f
+id	566:24:54-567:24:55	x
+id	568:24:56-569:24:57	≡
+id	570:24:58-571:24:59	g
+id	572:24:60-573:24:61	x
+sym	576:25:3-576:25:3	SymVirtualSemi
+id	576:25:3-579:25:6	app
+id	580:25:7-584:25:11	refl
+id	585:25:12-586:25:13	x
+sym	587:25:14-588:25:15	SymEqual
+id	589:25:16-593:25:20	refl
+sym	597:27:3-597:27:3	SymVirtualSemi
+id	597:27:3-599:27:5	fu
+sym	600:27:6-601:27:7	SymColon
+id	602:27:8-603:27:9	D
+sym	604:27:10-605:27:11	SymOpenParen
+sym	605:27:11-606:27:12	SymLambda
+id	607:27:13-608:27:14	x
+sym	609:27:15-610:27:16	SymArrow
+id	611:27:17-612:27:18	a
+sym	612:27:18-613:27:19	SymCloseParen
+sym	614:27:20-615:27:21	SymArrow
+id	616:27:22-619:27:25	Set
+sym	622:28:3-622:28:3	SymVirtualSemi
+id	622:28:3-624:28:5	fu
+sym	625:28:6-626:28:7	SymOpenParen
+id	626:28:7-628:28:9	da
+id	629:28:10-633:28:14	refl
+sym	633:28:14-634:28:15	SymCloseParen
+sym	635:28:16-636:28:17	SymEqual
+id	637:28:18-638:28:19	U
+sym	641:29:3-641:29:3	SymVirtualSemi
+id	641:29:3-643:29:5	fu
+sym	644:29:6-645:29:7	SymOpenParen
+id	645:29:7-647:29:9	db
+id	648:29:10-649:29:11	p
+sym	649:29:11-650:29:12	SymCloseParen
+kw	651:29:13-655:29:17	KwWith
+id	656:29:18-659:29:21	app
+id	660:29:22-661:29:23	p
+id	662:29:24-663:29:25	a
+sym	666:30:3-666:30:3	SymVirtualSemi
+sym	666:30:3-669:30:6	SymEllipsis
+sym	670:30:7-671:30:8	SymBar
+sym	672:30:9-673:30:10	SymOpenParen
+sym	673:30:10-674:30:11	SymCloseParen
+comment	676:32:1-700:32:25	-- original formulation:
+sym	702:34:1-702:34:1	SymCloseVirtualBrace
+sym	702:34:1-702:34:1	SymVirtualSemi
+kw	702:34:1-708:34:7	KwModule
+id	709:34:8-714:34:13	Index
+kw	715:34:14-720:34:19	KwWhere
+sym	724:36:3-724:36:3	SymOpenVirtualBrace
+kw	724:36:3-728:36:7	KwData
+id	729:36:8-732:36:11	Foo
+sym	733:36:12-734:36:13	SymColon
+sym	735:36:14-736:36:15	SymOpenParen
+id	736:36:15-737:36:16	U
+sym	738:36:17-740:36:19	SymArrow
+id	741:36:20-742:36:21	U
+sym	742:36:21-743:36:22	SymCloseParen
+sym	744:36:23-746:36:25	SymArrow
+id	747:36:26-750:36:29	Set
+kw	751:36:30-756:36:35	KwWhere
+sym	761:37:5-761:37:5	SymOpenVirtualBrace
+id	761:37:5-764:37:8	mka
+sym	765:37:9-766:37:10	SymColon
+id	767:37:11-770:37:14	Foo
+sym	771:37:15-772:37:16	SymOpenParen
+sym	772:37:16-773:37:17	SymLambda
+id	774:37:18-775:37:19	x
+sym	776:37:20-778:37:22	SymArrow
+id	779:37:23-780:37:24	a
+sym	780:37:24-781:37:25	SymCloseParen
+sym	786:38:5-786:38:5	SymVirtualSemi
+id	786:38:5-789:38:8	mkb
+sym	790:38:9-791:38:10	SymColon
+id	792:38:11-795:38:14	Foo
+sym	796:38:15-797:38:16	SymOpenParen
+sym	797:38:16-798:38:17	SymLambda
+id	799:38:18-800:38:19	x
+sym	801:38:20-803:38:22	SymArrow
+id	804:38:23-805:38:24	b
+sym	805:38:24-806:38:25	SymCloseParen
+sym	810:40:3-810:40:3	SymCloseVirtualBrace
+sym	810:40:3-810:40:3	SymVirtualSemi
+id	810:40:3-813:40:6	foo
+sym	814:40:7-815:40:8	SymColon
+id	816:40:9-819:40:12	Foo
+sym	820:40:13-821:40:14	SymOpenParen
+sym	821:40:14-822:40:15	SymLambda
+id	823:40:16-824:40:17	x
+sym	825:40:18-827:40:20	SymArrow
+id	828:40:21-829:40:22	a
+sym	829:40:22-830:40:23	SymCloseParen
+sym	831:40:24-833:40:26	SymArrow
+id	834:40:27-837:40:30	Set
+sym	840:41:3-840:41:3	SymVirtualSemi
+id	840:41:3-843:41:6	foo
+id	844:41:7-847:41:10	mka
+sym	848:41:11-849:41:12	SymEqual
+sym	850:41:13-851:41:14	SymQuestionMark
+comment	853:43:1-885:43:33	-- This gives the error message:
+comment	887:45:1-957:45:71	-- -- Cannot decide whether there should be a case for the constructor
+comment	958:46:1-1026:46:69	-- -- mkb, since the unification gets stuck on unifying the inferred
+comment	1027:47:1-1040:47:14	-- -- indices
+comment	1041:48:1-1058:48:18	-- --   [λ x → b]
+comment	1059:49:1-1090:49:32	-- -- with the expected indices
+comment	1091:50:1-1108:50:18	-- --   [λ x → a]
+comment	1109:51:1-1150:51:42	-- -- when checking the definition of foo
+comment	1152:53:1-1220:53:69	-- But these indices cannot be unified (a and b are constants) so it
+comment	1221:54:1-1286:54:66	-- should be possible to exclude this case.  Could we improve the
+comment	1287:55:1-1313:55:27	-- unifier to notice this?
+comment	1315:57:1-1378:57:64	-- Andreas, 2012-10-29 No, because if the domain type is empty,
+comment	1379:58:1-1420:58:42	-- these two lambdas cannot be disunified
+#end	ok	218

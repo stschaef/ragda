@@ -1,0 +1,130 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Links.lagda
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-47:3:1	\\usepackage{hyperref}\n
+tex	47:3:1-72:4:1	\\usepackage[links]{agda}\n
+tex	72:4:1-89:5:1	\\begin{document}\n
+tex	89:5:1-90:6:1	\n
+tex	90:6:1-105:7:1	\\AgdaTarget{ℕ}\n
+tex	105:7:1-123:8:1	\\AgdaTarget{zero}\n
+markup	123:8:1-135:8:13	\\begin{code}
+sym	136:9:1-136:9:1	SymOpenVirtualBrace
+kw	136:9:1-140:9:5	KwData
+id	141:9:6-142:9:7	ℕ
+sym	143:9:8-144:9:9	SymColon
+id	145:9:10-148:9:13	Set
+kw	149:9:14-154:9:19	KwWhere
+sym	157:10:3-157:10:3	SymOpenVirtualBrace
+id	157:10:3-161:10:7	zero
+sym	163:10:9-164:10:10	SymColon
+id	165:10:11-166:10:12	ℕ
+sym	169:11:3-169:11:3	SymVirtualSemi
+id	169:11:3-172:11:6	suc
+sym	175:11:9-176:11:10	SymColon
+id	177:11:11-178:11:12	ℕ
+sym	179:11:13-180:11:14	SymArrow
+id	181:11:15-182:11:16	ℕ
+markup	183:12:1-193:12:11	\\end{code}
+tex	193:12:11-194:13:1	\n
+tex	194:13:1-195:14:1	\n
+tex	195:14:1-267:15:1	See next page for how to define \\AgdaFunction{two} (doesn't turn into a\n
+tex	267:15:1-332:16:1	link because the target hasn't been defined yet). We could do it\n
+tex	332:16:1-386:17:1	manually though; \\hyperlink{two}{\\AgdaDatatype{two}}.\n
+tex	386:17:1-387:18:1	\n
+tex	387:18:1-396:19:1	\\newpage\n
+tex	396:19:1-397:20:1	\n
+tex	397:20:1-414:21:1	\\AgdaTarget{two}\n
+tex	414:21:1-434:22:1	\\hypertarget{two}{}\n
+markup	434:22:1-446:22:13	\\begin{code}
+sym	447:23:1-447:23:1	SymCloseVirtualBrace
+sym	447:23:1-447:23:1	SymVirtualSemi
+id	447:23:1-450:23:4	two
+sym	451:23:5-452:23:6	SymColon
+id	453:23:7-454:23:8	ℕ
+sym	455:24:1-455:24:1	SymVirtualSemi
+id	455:24:1-458:24:4	two
+sym	459:24:5-460:24:6	SymEqual
+id	461:24:7-464:24:10	suc
+sym	465:24:11-466:24:12	SymOpenParen
+id	466:24:12-469:24:15	suc
+id	470:24:16-474:24:20	zero
+sym	474:24:20-475:24:21	SymCloseParen
+markup	476:25:1-486:25:11	\\end{code}
+tex	486:25:11-487:26:1	\n
+tex	487:26:1-488:27:1	\n
+tex	488:27:1-531:28:1	\\AgdaInductiveConstructor{zero} is of type\n
+tex	531:28:1-604:29:1	\\AgdaDatatype{ℕ}. \\AgdaInductiveConstructor{suc} has not been defined to\n
+tex	604:29:1-648:30:1	be a target so it doesn't turn into a link.\n
+tex	648:30:1-649:31:1	\n
+tex	649:31:1-658:32:1	\\newpage\n
+tex	658:32:1-659:33:1	\n
+tex	659:33:1-728:34:1	Now that the target for \\AgdaFunction{two} has been defined the link\n
+tex	728:34:1-749:35:1	works automatically.\n
+tex	749:35:1-750:36:1	\n
+markup	750:36:1-762:36:13	\\begin{code}
+sym	763:37:1-763:37:1	SymVirtualSemi
+kw	763:37:1-767:37:5	KwData
+id	768:37:6-772:37:10	Bool
+sym	773:37:11-774:37:12	SymColon
+id	775:37:13-778:37:16	Set
+kw	779:37:17-784:37:22	KwWhere
+sym	787:38:3-787:38:3	SymOpenVirtualBrace
+id	787:38:3-791:38:7	true
+id	792:38:8-797:38:13	false
+sym	798:38:14-799:38:15	SymColon
+id	800:38:16-804:38:20	Bool
+markup	805:39:1-815:39:11	\\end{code}
+tex	815:39:11-816:40:1	\n
+tex	816:40:1-817:41:1	\n
+tex	817:41:1-888:42:1	The AgdaTarget command takes a list as input, enabling several targets\n
+tex	888:42:1-916:43:1	to be specified as follows:\n
+tex	916:43:1-917:44:1	\n
+tex	917:44:1-963:45:1	\\AgdaTarget{if, then, else, if\\_then\\_else\\_}\n
+markup	963:45:1-975:45:13	\\begin{code}
+sym	976:46:1-976:46:1	SymCloseVirtualBrace
+sym	976:46:1-976:46:1	SymVirtualSemi
+id	976:46:1-989:46:14	if_then_else_
+sym	990:46:15-991:46:16	SymColon
+sym	992:46:17-993:46:18	SymOpenBrace
+id	993:46:18-994:46:19	A
+sym	995:46:20-996:46:21	SymColon
+id	997:46:22-1000:46:25	Set
+sym	1000:46:25-1001:46:26	SymCloseBrace
+sym	1002:46:27-1003:46:28	SymArrow
+id	1004:46:29-1008:46:33	Bool
+sym	1009:46:34-1010:46:35	SymArrow
+id	1011:46:36-1012:46:37	A
+sym	1013:46:38-1014:46:39	SymArrow
+id	1015:46:40-1016:46:41	A
+sym	1017:46:42-1018:46:43	SymArrow
+id	1019:46:44-1020:46:45	A
+sym	1021:47:1-1021:47:1	SymVirtualSemi
+id	1021:47:1-1023:47:3	if
+id	1024:47:4-1028:47:8	true
+id	1029:47:9-1033:47:13	then
+id	1034:47:14-1035:47:15	t
+id	1036:47:16-1040:47:20	else
+id	1041:47:21-1042:47:22	f
+sym	1043:47:23-1044:47:24	SymEqual
+id	1045:47:25-1046:47:26	t
+sym	1047:48:1-1047:48:1	SymVirtualSemi
+id	1047:48:1-1049:48:3	if
+id	1050:48:4-1055:48:9	false
+id	1056:48:10-1060:48:14	then
+id	1061:48:15-1062:48:16	t
+id	1063:48:17-1067:48:21	else
+id	1068:48:22-1069:48:23	f
+sym	1070:48:24-1071:48:25	SymEqual
+id	1072:48:26-1073:48:27	f
+markup	1074:49:1-1084:49:11	\\end{code}
+tex	1084:49:11-1085:50:1	\n
+tex	1085:50:1-1086:51:1	\n
+tex	1086:51:1-1095:52:1	\\newpage\n
+tex	1095:52:1-1096:53:1	\n
+tex	1096:53:1-1146:54:1	Mixfix identifier need their underscores escaped:\n
+tex	1146:54:1-1179:55:1	\\AgdaFunction{if\\_then\\_else\\_}.\n
+tex	1179:55:1-1180:56:1	\n
+tex	1180:56:1-1195:57:1	\\end{document}\n
+markup	1195:57:1-1195:57:1	
+#end	ok	126

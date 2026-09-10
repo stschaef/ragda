@@ -1,0 +1,66 @@
+#agda-tokens	1
+#file	Fail/Issue3314.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-62:3:35	40:3:13-45:3:18=Agda	45:3:18-55:3:28=Primitive	55:3:28-62:3:35=Cubical
+sym	63:4:1-63:4:1	SymVirtualSemi
+kw	63:4:1-67:4:5	KwOpen
+kw	68:4:6-74:4:12	KwImport
+qid	75:4:13-100:4:38	75:4:13-80:4:18=Agda	80:4:18-88:4:26=Builtin	88:4:26-96:4:34=Cubical	96:4:34-100:4:38=Path
+sym	102:6:1-102:6:1	SymVirtualSemi
+kw	102:6:1-106:6:5	KwData
+id	107:6:6-109:6:8	S1
+sym	110:6:9-111:6:10	SymColon
+id	112:6:11-115:6:14	Set
+kw	116:6:15-121:6:20	KwWhere
+sym	124:7:3-124:7:3	SymOpenVirtualBrace
+id	124:7:3-128:7:7	base
+sym	129:7:8-130:7:9	SymColon
+id	131:7:10-133:7:12	S1
+sym	136:8:3-136:8:3	SymVirtualSemi
+id	136:8:3-140:8:7	loop
+sym	141:8:8-142:8:9	SymColon
+id	143:8:10-147:8:14	base
+id	148:8:15-149:8:16	≡
+id	150:8:17-154:8:21	base
+sym	156:10:1-156:10:1	SymCloseVirtualBrace
+sym	156:10:1-156:10:1	SymVirtualSemi
+kw	156:10:1-165:10:10	KwPostulate
+sym	168:11:3-168:11:3	SymOpenVirtualBrace
+id	168:11:3-173:11:8	weird
+sym	174:11:9-175:11:10	SymColon
+id	176:11:11-178:11:13	S1
+sym	179:11:14-180:11:15	SymArrow
+id	181:11:16-182:11:17	I
+sym	184:13:1-184:13:1	SymCloseVirtualBrace
+sym	184:13:1-184:13:1	SymVirtualSemi
+id	184:13:1-187:13:4	bad
+sym	188:13:5-189:13:6	SymColon
+sym	190:13:7-191:13:8	SymOpenParen
+id	191:13:8-192:13:9	x
+sym	193:13:10-194:13:11	SymColon
+id	195:13:12-197:13:14	S1
+sym	197:13:14-198:13:15	SymCloseParen
+sym	199:13:16-200:13:17	SymArrow
+id	201:13:18-202:13:19	I
+sym	203:14:1-203:14:1	SymVirtualSemi
+id	203:14:1-206:14:4	bad
+id	207:14:5-211:14:9	base
+sym	216:14:14-217:14:15	SymEqual
+sym	218:14:16-222:14:20	SymQuestionMark
+sym	223:15:1-223:15:1	SymVirtualSemi
+id	223:15:1-226:15:4	bad
+sym	227:15:5-228:15:6	SymOpenParen
+id	228:15:6-232:15:10	loop
+id	233:15:11-234:15:12	x
+sym	234:15:12-235:15:13	SymCloseParen
+sym	236:15:14-237:15:15	SymEqual
+sym	238:15:16-242:15:20	SymQuestionMark
+#end	ok	62

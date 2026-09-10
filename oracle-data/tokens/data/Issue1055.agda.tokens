@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Issue1055.agda
+#filetype	AgdaFileType
+comment	1:1:1-63:1:63	-- 2014-04-06 Andreas, issue reported by Andres Sicard-Ramirez
+comment	65:3:1-103:3:39	-- {-# OPTIONS -v term.matrices:40 #-}
+sym	105:5:1-105:5:1	SymOpenVirtualBrace
+kw	105:5:1-109:5:5	KwData
+id	110:5:6-111:5:7	ℕ
+sym	112:5:8-113:5:9	SymColon
+id	114:5:10-117:5:13	Set
+kw	118:5:14-123:5:19	KwWhere
+sym	126:6:3-126:6:3	SymOpenVirtualBrace
+id	126:6:3-130:6:7	zero
+sym	131:6:8-132:6:9	SymColon
+id	133:6:10-134:6:11	ℕ
+sym	137:7:3-137:7:3	SymVirtualSemi
+id	137:7:3-141:7:7	succ
+sym	142:7:8-143:7:9	SymColon
+id	144:7:10-145:7:11	ℕ
+sym	146:7:12-147:7:13	SymArrow
+id	148:7:14-149:7:15	ℕ
+comment	151:9:1-218:9:68	-- The following function is accepted by the termination checker in
+comment	219:10:1-284:10:66	-- Agda-2.3.2.2, but it is rejected by the termination checker in
+comment	285:11:1-356:11:72	-- the current development version. (The function was adapted from Lee,
+comment	357:12:1-392:12:36	-- Jones, and Ben-Amram, POPL '01).
+sym	393:13:1-393:13:1	SymCloseVirtualBrace
+sym	393:13:1-393:13:1	SymVirtualSemi
+id	393:13:1-394:13:2	p
+sym	395:13:3-396:13:4	SymColon
+id	397:13:5-398:13:6	ℕ
+sym	399:13:7-400:13:8	SymArrow
+id	401:13:9-402:13:10	ℕ
+sym	403:13:11-404:13:12	SymArrow
+id	405:13:13-406:13:14	ℕ
+sym	407:13:15-408:13:16	SymArrow
+id	409:13:17-410:13:18	ℕ
+sym	411:14:1-411:14:1	SymVirtualSemi
+id	411:14:1-412:14:2	p
+id	413:14:3-414:14:4	m
+id	415:14:5-416:14:6	n
+sym	424:14:14-425:14:15	SymOpenParen
+id	425:14:15-429:14:19	succ
+id	430:14:20-431:14:21	r
+sym	431:14:21-432:14:22	SymCloseParen
+sym	433:14:23-434:14:24	SymEqual
+id	435:14:25-436:14:26	p
+id	437:14:27-438:14:28	m
+id	439:14:29-440:14:30	r
+id	441:14:31-442:14:32	n
+sym	443:15:1-443:15:1	SymVirtualSemi
+id	443:15:1-444:15:2	p
+id	445:15:3-446:15:4	m
+sym	447:15:5-448:15:6	SymOpenParen
+id	448:15:6-452:15:10	succ
+id	453:15:11-454:15:12	n
+sym	454:15:12-455:15:13	SymCloseParen
+id	456:15:14-460:15:18	zero
+sym	465:15:23-466:15:24	SymEqual
+id	467:15:25-468:15:26	p
+id	469:15:27-473:15:31	zero
+id	474:15:32-475:15:33	n
+id	476:15:34-477:15:35	m
+sym	478:16:1-478:16:1	SymVirtualSemi
+id	478:16:1-479:16:2	p
+id	480:16:3-481:16:4	m
+id	482:16:5-486:16:9	zero
+id	491:16:14-495:16:18	zero
+sym	500:16:23-501:16:24	SymEqual
+id	502:16:25-503:16:26	m
+comment	505:18:1-533:18:29	-- Should termination check.
+#end	ok	67

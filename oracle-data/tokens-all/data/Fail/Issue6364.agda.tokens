@@ -1,0 +1,301 @@
+#agda-tokens	1
+#file	Fail/Issue6364.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-18:1:18=Agda	18:1:18-27:1:27=Primitive
+kw	28:1:28-33:1:33	KwUsing
+sym	34:1:34-35:1:35	SymOpenParen
+id	35:1:35-40:1:40	Level
+sym	40:1:40-41:1:41	SymSemi
+id	42:1:42-45:1:45	_⊔_
+sym	45:1:45-46:1:46	SymCloseParen
+kw	47:1:47-55:1:55	KwRenaming
+sym	56:1:56-57:1:57	SymOpenParen
+id	57:1:57-60:1:60	Set
+id	61:1:61-63:1:63	to
+id	64:1:64-68:1:68	Type
+sym	68:1:68-69:1:69	SymCloseParen
+sym	70:2:1-70:2:1	SymVirtualSemi
+kw	70:2:1-74:2:5	KwOpen
+kw	75:2:6-81:2:12	KwImport
+qid	82:2:13-103:2:34	82:2:13-87:2:18=Agda	87:2:18-95:2:26=Builtin	95:2:26-103:2:34=Equality
+sym	105:4:1-105:4:1	SymVirtualSemi
+kw	105:4:1-112:4:8	KwPrivate
+sym	113:4:9-113:4:9	SymOpenVirtualBrace
+kw	113:4:9-121:4:17	KwVariable
+sym	122:4:18-122:4:18	SymOpenVirtualBrace
+id	122:4:18-123:4:19	ℓ
+id	124:4:20-126:4:22	ℓ′
+sym	127:4:23-128:4:24	SymColon
+id	129:4:25-134:4:30	Level
+sym	136:6:1-136:6:1	SymCloseVirtualBrace
+sym	136:6:1-136:6:1	SymCloseVirtualBrace
+sym	136:6:1-136:6:1	SymVirtualSemi
+id	136:6:1-138:6:3	it
+sym	139:6:4-140:6:5	SymColon
+kw	141:6:6-142:6:7	KwForall
+sym	143:6:8-144:6:9	SymOpenBrace
+id	144:6:9-145:6:10	A
+sym	146:6:11-147:6:12	SymColon
+id	148:6:13-152:6:17	Type
+id	153:6:18-154:6:19	ℓ
+sym	154:6:19-155:6:20	SymCloseBrace
+sym	156:6:21-157:6:22	SymArrow
+sym	158:6:23-159:6:24	SymDoubleOpenBrace True
+id	160:6:25-161:6:26	A
+sym	162:6:27-163:6:28	SymDoubleCloseBrace True
+sym	164:6:29-165:6:30	SymArrow
+id	166:6:31-167:6:32	A
+sym	168:7:1-168:7:1	SymVirtualSemi
+id	168:7:1-170:7:3	it
+sym	171:7:4-172:7:5	SymDoubleOpenBrace True
+id	173:7:6-174:7:7	x
+sym	175:7:8-176:7:9	SymDoubleCloseBrace True
+sym	177:7:10-178:7:11	SymEqual
+id	179:7:12-180:7:13	x
+sym	182:9:1-182:9:1	SymVirtualSemi
+kw	182:9:1-188:9:7	KwRecord
+id	189:9:8-198:9:17	Semigroup
+sym	199:9:18-200:9:19	SymOpenParen
+id	200:9:19-201:9:20	A
+sym	202:9:21-203:9:22	SymColon
+id	204:9:23-208:9:27	Type
+id	209:9:28-210:9:29	ℓ
+sym	210:9:29-211:9:30	SymCloseParen
+sym	212:9:31-213:9:32	SymColon
+id	214:9:33-218:9:37	Type
+id	219:9:38-220:9:39	ℓ
+kw	221:9:40-226:9:45	KwWhere
+sym	229:10:3-229:10:3	SymOpenVirtualBrace
+kw	229:10:3-234:10:8	KwField
+sym	235:10:9-235:10:9	SymOpenVirtualBrace
+id	235:10:9-238:10:12	_◇_
+sym	239:10:13-240:10:14	SymColon
+id	241:10:15-242:10:16	A
+sym	243:10:17-244:10:18	SymArrow
+id	245:10:19-246:10:20	A
+sym	247:10:21-248:10:22	SymArrow
+id	249:10:23-250:10:24	A
+sym	251:11:1-251:11:1	SymCloseVirtualBrace
+sym	251:11:1-251:11:1	SymCloseVirtualBrace
+sym	251:11:1-251:11:1	SymVirtualSemi
+kw	251:11:1-255:11:5	KwOpen
+id	256:11:6-265:11:15	Semigroup
+sym	266:11:16-267:11:17	SymDoubleOpenBrace True
+sym	267:11:17-270:11:20	SymEllipsis
+sym	270:11:20-271:11:21	SymDoubleCloseBrace True
+sym	273:13:1-273:13:1	SymVirtualSemi
+kw	273:13:1-279:13:7	KwRecord
+id	280:13:8-294:13:22	Semigroup-Laws
+sym	295:13:23-296:13:24	SymOpenParen
+id	296:13:24-297:13:25	A
+sym	298:13:26-299:13:27	SymColon
+id	300:13:28-304:13:32	Type
+id	305:13:33-306:13:34	ℓ
+sym	306:13:34-307:13:35	SymCloseParen
+sym	308:13:36-309:13:37	SymDoubleOpenBrace True
+sym	310:13:38-311:13:39	SymUnderscore
+sym	312:13:40-313:13:41	SymColon
+id	314:13:42-323:13:51	Semigroup
+id	324:13:52-325:13:53	A
+sym	326:13:54-327:13:55	SymDoubleCloseBrace True
+sym	328:13:56-329:13:57	SymColon
+id	330:13:58-334:13:62	Type
+id	335:13:63-336:13:64	ℓ
+kw	337:13:65-342:13:70	KwWhere
+sym	345:14:3-345:14:3	SymOpenVirtualBrace
+kw	345:14:3-350:14:8	KwField
+sym	351:14:9-351:14:9	SymOpenVirtualBrace
+id	351:14:9-358:14:16	◇-assoc
+sym	359:14:17-360:14:18	SymColon
+kw	361:14:19-362:14:20	KwForall
+sym	363:14:21-364:14:22	SymOpenBrace
+id	364:14:22-365:14:23	x
+id	366:14:24-367:14:25	y
+id	368:14:26-369:14:27	z
+sym	370:14:28-371:14:29	SymColon
+id	372:14:30-373:14:31	A
+sym	373:14:31-374:14:32	SymCloseBrace
+sym	375:14:33-376:14:34	SymArrow
+sym	377:14:35-378:14:36	SymOpenParen
+id	378:14:36-379:14:37	x
+id	380:14:38-381:14:39	◇
+id	382:14:40-383:14:41	y
+sym	383:14:41-384:14:42	SymCloseParen
+id	385:14:43-386:14:44	◇
+id	387:14:45-388:14:46	z
+id	389:14:47-390:14:48	≡
+id	391:14:49-392:14:50	x
+id	393:14:51-394:14:52	◇
+sym	395:14:53-396:14:54	SymOpenParen
+id	396:14:54-397:14:55	y
+id	398:14:56-399:14:57	◇
+id	400:14:58-401:14:59	z
+sym	401:14:59-402:14:60	SymCloseParen
+sym	403:15:1-403:15:1	SymCloseVirtualBrace
+sym	403:15:1-403:15:1	SymCloseVirtualBrace
+sym	403:15:1-403:15:1	SymVirtualSemi
+kw	403:15:1-407:15:5	KwOpen
+id	408:15:6-422:15:20	Semigroup-Laws
+sym	423:15:21-424:15:22	SymDoubleOpenBrace True
+sym	424:15:22-427:15:25	SymEllipsis
+sym	427:15:25-428:15:26	SymDoubleCloseBrace True
+sym	430:17:1-430:17:1	SymVirtualSemi
+kw	430:17:1-436:17:7	KwRecord
+id	437:17:8-440:17:11	_⊗_
+sym	441:17:12-442:17:13	SymOpenParen
+id	442:17:13-443:17:14	A
+sym	444:17:15-445:17:16	SymColon
+id	446:17:17-450:17:21	Type
+id	451:17:22-452:17:23	ℓ
+sym	452:17:23-453:17:24	SymCloseParen
+sym	454:17:25-455:17:26	SymOpenParen
+id	455:17:26-456:17:27	B
+sym	457:17:28-458:17:29	SymColon
+sym	459:17:30-460:17:31	SymDoubleOpenBrace True
+id	461:17:32-462:17:33	A
+sym	463:17:34-464:17:35	SymDoubleCloseBrace True
+sym	465:17:36-466:17:37	SymArrow
+id	467:17:38-471:17:42	Type
+id	472:17:43-474:17:45	ℓ′
+sym	474:17:45-475:17:46	SymCloseParen
+sym	476:17:47-477:17:48	SymColon
+id	478:17:49-482:17:53	Type
+sym	483:17:54-484:17:55	SymOpenParen
+id	484:17:55-485:17:56	ℓ
+id	486:17:57-487:17:58	⊔
+id	488:17:59-490:17:61	ℓ′
+sym	490:17:61-491:17:62	SymCloseParen
+kw	492:17:63-497:17:68	KwWhere
+sym	500:18:3-500:18:3	SymOpenVirtualBrace
+kw	500:18:3-505:18:8	KwField
+sym	506:18:9-506:18:9	SymOpenVirtualBrace
+sym	506:18:9-507:18:10	SymDoubleOpenBrace True
+id	508:18:11-509:18:12	↜
+sym	510:18:13-511:18:14	SymDoubleCloseBrace True
+sym	512:18:15-513:18:16	SymColon
+id	514:18:17-515:18:18	A
+sym	524:19:9-524:19:9	SymVirtualSemi
+sym	524:19:9-525:19:10	SymDoubleOpenBrace True
+id	526:19:11-527:19:12	↝
+sym	528:19:13-529:19:14	SymDoubleCloseBrace True
+sym	530:19:15-531:19:16	SymColon
+id	532:19:17-533:19:18	B
+sym	534:20:1-534:20:1	SymCloseVirtualBrace
+sym	534:20:1-534:20:1	SymCloseVirtualBrace
+sym	534:20:1-534:20:1	SymVirtualSemi
+kw	534:20:1-538:20:5	KwOpen
+id	539:20:6-542:20:9	_⊗_
+sym	543:20:10-544:20:11	SymDoubleOpenBrace True
+sym	544:20:11-547:20:14	SymEllipsis
+sym	547:20:14-548:20:15	SymDoubleCloseBrace True
+sym	549:21:1-549:21:1	SymVirtualSemi
+kw	549:21:1-557:21:9	KwInstance
+sym	560:22:3-560:22:3	SymOpenVirtualBrace
+id	560:22:3-563:22:6	mk⊗
+sym	564:22:7-565:22:8	SymColon
+kw	566:22:9-567:22:10	KwForall
+sym	568:22:11-569:22:12	SymOpenBrace
+id	569:22:12-570:22:13	A
+sym	571:22:14-572:22:15	SymColon
+id	573:22:16-577:22:20	Type
+id	578:22:21-579:22:22	ℓ
+sym	579:22:22-580:22:23	SymCloseBrace
+sym	581:22:24-582:22:25	SymOpenBrace
+id	582:22:25-583:22:26	B
+sym	584:22:27-585:22:28	SymColon
+id	586:22:29-590:22:33	Type
+id	591:22:34-593:22:36	ℓ′
+sym	593:22:36-594:22:37	SymCloseBrace
+sym	595:22:38-596:22:39	SymArrow
+sym	597:22:40-598:22:41	SymDoubleOpenBrace True
+id	599:22:42-600:22:43	A
+sym	601:22:44-602:22:45	SymDoubleCloseBrace True
+sym	603:22:46-604:22:47	SymArrow
+sym	605:22:48-606:22:49	SymDoubleOpenBrace True
+id	607:22:50-608:22:51	B
+sym	609:22:52-610:22:53	SymDoubleCloseBrace True
+sym	611:22:54-612:22:55	SymArrow
+id	613:22:56-614:22:57	A
+id	615:22:58-616:22:59	⊗
+id	617:22:60-618:22:61	B
+sym	621:23:3-621:23:3	SymVirtualSemi
+id	621:23:3-624:23:6	mk⊗
+sym	625:23:7-626:23:8	SymEqual
+kw	627:23:9-633:23:15	KwRecord
+sym	634:23:16-635:23:17	SymOpenBrace
+sym	635:23:17-636:23:18	SymCloseBrace
+sym	638:25:1-638:25:1	SymCloseVirtualBrace
+sym	638:25:1-638:25:1	SymVirtualSemi
+id	638:25:1-654:25:17	Lawful-Semigroup
+sym	655:25:18-656:25:19	SymColon
+id	657:25:20-661:25:24	Type
+id	662:25:25-663:25:26	ℓ
+sym	664:25:27-665:25:28	SymArrow
+id	666:25:29-670:25:33	Type
+id	671:25:34-672:25:35	ℓ
+sym	673:26:1-673:26:1	SymVirtualSemi
+id	673:26:1-689:26:17	Lawful-Semigroup
+id	690:26:18-691:26:19	A
+sym	692:26:20-693:26:21	SymEqual
+id	694:26:22-703:26:31	Semigroup
+id	704:26:32-705:26:33	A
+id	706:26:34-707:26:35	⊗
+id	708:26:36-722:26:50	Semigroup-Laws
+id	723:26:51-724:26:52	A
+sym	726:28:1-726:28:1	SymVirtualSemi
+kw	726:28:1-732:28:7	KwModule
+sym	733:28:8-734:28:9	SymUnderscore
+sym	735:28:10-736:28:11	SymOpenBrace
+id	736:28:11-737:28:12	A
+sym	738:28:13-739:28:14	SymColon
+id	740:28:15-744:28:19	Type
+sym	744:28:19-745:28:20	SymCloseBrace
+sym	746:28:21-747:28:22	SymDoubleOpenBrace True
+id	748:28:23-749:28:24	s
+sym	750:28:25-751:28:26	SymColon
+id	752:28:27-761:28:36	Semigroup
+id	762:28:37-763:28:38	A
+sym	764:28:39-765:28:40	SymDoubleCloseBrace True
+sym	766:28:41-767:28:42	SymDoubleOpenBrace True
+id	768:28:43-769:28:44	l
+sym	770:28:45-771:28:46	SymColon
+id	772:28:47-786:28:61	Semigroup-Laws
+id	787:28:62-788:28:63	A
+sym	789:28:64-790:28:65	SymDoubleCloseBrace True
+kw	791:28:66-796:28:71	KwWhere
+comment	800:30:3-823:30:26	-- ** all of these work
+sym	826:31:3-826:31:3	SymOpenVirtualBrace
+id	826:31:3-827:31:4	✓
+sym	828:31:5-829:31:6	SymColon
+id	830:31:7-839:31:16	Semigroup
+id	840:31:17-841:31:18	A
+id	842:31:19-843:31:20	⊗
+id	844:31:21-858:31:35	Semigroup-Laws
+id	859:31:36-860:31:37	A
+sym	863:32:3-863:32:3	SymVirtualSemi
+id	863:32:3-864:32:4	✓
+sym	865:32:5-866:32:6	SymEqual
+id	867:32:7-869:32:9	it
+comment	870:32:10-895:32:35	-- mk⊗ -- mk⊗ ⦃ s ⦄ ⦃ l ⦄
+comment	899:34:3-955:34:59	-- ** the two types involved are definitionally equal :S
+sym	958:35:3-958:35:3	SymVirtualSemi
+sym	958:35:3-959:35:4	SymUnderscore
+sym	960:35:5-961:35:6	SymColon
+id	962:35:7-978:35:23	Lawful-Semigroup
+id	979:35:24-980:35:25	A
+id	981:35:26-982:35:27	≡
+sym	983:35:28-984:35:29	SymOpenParen
+id	984:35:29-993:35:38	Semigroup
+id	994:35:39-995:35:40	A
+id	996:35:41-997:35:42	⊗
+id	998:35:43-1012:35:57	Semigroup-Laws
+id	1013:35:58-1014:35:59	A
+sym	1014:35:59-1015:35:60	SymCloseParen
+sym	1018:36:3-1018:36:3	SymVirtualSemi
+sym	1018:36:3-1019:36:4	SymUnderscore
+sym	1020:36:5-1021:36:6	SymEqual
+id	1022:36:7-1026:36:11	refl
+#end	ok	297

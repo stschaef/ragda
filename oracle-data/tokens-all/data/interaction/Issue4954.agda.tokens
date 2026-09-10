@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	interaction/Issue4954.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue4954
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-48:3:24	37:3:13-47:3:23=Issue4954	47:3:23-48:3:24=M
+id	49:3:25-52:3:28	Set
+#end	ok	11

@@ -1,0 +1,98 @@
+#agda-tokens	1
+#file	Issue3054.agda
+#filetype	AgdaFileType
+comment	1:1:1-84:1:84	-- Andreas, 2026-05-09, issue #3054, regression in 2.6.0 introduced by fix of #2964
+comment	85:2:1-128:2:44	-- Reported and test case by Andrea Vezzosi
+sym	130:4:1-130:4:1	SymOpenVirtualBrace
+kw	130:4:1-134:4:5	KwOpen
+kw	135:4:6-141:4:12	KwImport
+qid	142:4:13-163:4:34	142:4:13-147:4:18=Agda	147:4:18-155:4:26=Builtin	155:4:26-163:4:34=Equality
+sym	164:5:1-164:5:1	SymVirtualSemi
+kw	164:5:1-168:5:5	KwOpen
+kw	169:5:6-175:5:12	KwImport
+qid	176:5:13-194:5:31	176:5:13-181:5:18=Agda	181:5:18-189:5:26=Builtin	189:5:26-194:5:31=Sigma
+sym	195:6:1-195:6:1	SymVirtualSemi
+kw	195:6:1-199:6:5	KwOpen
+kw	200:6:6-206:6:12	KwImport
+qid	207:6:13-224:6:30	207:6:13-212:6:18=Agda	212:6:18-220:6:26=Builtin	220:6:26-224:6:30=Bool
+sym	226:8:1-226:8:1	SymVirtualSemi
+id	226:8:1-227:8:2	T
+sym	228:8:3-229:8:4	SymColon
+id	230:8:5-234:8:9	Bool
+sym	235:8:10-236:8:11	SymArrow
+id	237:8:12-240:8:15	Set
+sym	241:9:1-241:9:1	SymVirtualSemi
+id	241:9:1-242:9:2	T
+id	243:9:3-247:9:7	true
+sym	249:9:9-250:9:10	SymEqual
+id	251:9:11-255:9:15	Bool
+sym	256:9:16-257:9:17	SymArrow
+id	258:9:18-262:9:22	Bool
+sym	263:10:1-263:10:1	SymVirtualSemi
+id	263:10:1-264:10:2	T
+id	265:10:3-270:10:8	false
+sym	271:10:9-272:10:10	SymEqual
+id	273:10:11-277:10:15	Bool
+sym	278:10:16-279:10:17	SymArrow
+id	280:10:18-284:10:22	Bool
+sym	286:12:1-286:12:1	SymVirtualSemi
+id	286:12:1-289:12:4	foo
+sym	290:12:5-291:12:6	SymColon
+id	292:12:7-293:12:8	Σ
+sym	294:12:9-295:12:10	SymOpenParen
+kw	295:12:10-296:12:11	KwForall
+id	297:12:12-298:12:13	b
+sym	299:12:14-300:12:15	SymArrow
+id	301:12:16-302:12:17	T
+id	303:12:18-304:12:19	b
+sym	304:12:19-305:12:20	SymCloseParen
+sym	306:12:21-307:12:22	SymOpenParen
+sym	307:12:22-308:12:23	SymLambda
+id	309:12:24-310:12:25	f
+sym	311:12:26-312:12:27	SymArrow
+kw	313:12:28-314:12:29	KwForall
+id	315:12:30-316:12:31	x
+sym	317:12:32-318:12:33	SymArrow
+id	319:12:34-320:12:35	f
+id	321:12:36-326:12:41	false
+id	327:12:42-328:12:43	x
+id	329:12:44-330:12:45	≡
+id	331:12:46-335:12:50	true
+sym	335:12:50-336:12:51	SymCloseParen
+sym	337:13:1-337:13:1	SymVirtualSemi
+id	337:13:1-340:13:4	foo
+sym	341:13:5-342:13:6	SymDot
+id	342:13:6-345:13:9	fst
+id	346:13:10-350:13:14	true
+id	352:13:16-357:13:21	false
+sym	358:13:22-359:13:23	SymEqual
+id	360:13:24-364:13:28	true
+comment	366:13:30-440:13:104	-- This split was making clause 3 non-definitional, but not rightfully so.
+sym	441:14:1-441:14:1	SymVirtualSemi
+id	441:14:1-444:14:4	foo
+sym	445:14:5-446:14:6	SymDot
+id	446:14:6-449:14:9	fst
+id	450:14:10-454:14:14	true
+id	456:14:16-460:14:20	true
+sym	462:14:22-463:14:23	SymEqual
+id	464:14:24-468:14:28	true
+sym	469:15:1-469:15:1	SymVirtualSemi
+id	469:15:1-472:15:4	foo
+sym	473:15:5-474:15:6	SymDot
+id	474:15:6-477:15:9	fst
+id	478:15:10-483:15:15	false
+id	484:15:16-485:15:17	x
+sym	490:15:22-491:15:23	SymEqual
+id	492:15:24-496:15:28	true
+comment	498:15:30-572:15:104	-- This clause should be a definitional equality even during lhs checking.
+comment	573:16:1-602:16:30	-- the following should pass.
+comment	603:17:1-659:17:57	-- we can give the "refl", but after reloading it fails.
+sym	660:18:1-660:18:1	SymVirtualSemi
+id	660:18:1-663:18:4	foo
+sym	664:18:5-665:18:6	SymDot
+id	665:18:6-668:18:9	snd
+id	669:18:10-670:18:11	x
+sym	681:18:22-682:18:23	SymEqual
+id	683:18:24-687:18:28	refl
+comment	689:20:1-706:20:18	-- Should succeed
+#end	ok	94

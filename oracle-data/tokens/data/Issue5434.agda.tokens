@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Issue5434.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--two-level
+str	25:1:25-45:1:45	--cubical-compatible
+str	46:1:46-55:1:55	--erasure
+sym	56:1:56-59:1:59	SymClosePragma
+sym	61:3:1-61:3:1	SymVirtualSemi
+kw	61:3:1-65:3:5	KwData
+id	66:3:6-68:3:8	D₁
+sym	69:3:9-70:3:10	SymColon
+id	71:3:11-75:3:15	SSet
+sym	76:3:16-77:3:17	SymArrow
+id	78:3:18-83:3:23	SSet₁
+kw	84:3:24-89:3:29	KwWhere
+sym	92:4:3-92:4:3	SymOpenVirtualBrace
+id	92:4:3-93:4:4	c
+sym	94:4:5-95:4:6	SymColon
+sym	96:4:7-97:4:8	SymOpenParen
+sym	97:4:8-98:4:9	SymAs
+lit	98:4:9-99:4:10	LitNat	0
+id	100:4:11-101:4:12	A
+sym	102:4:13-103:4:14	SymColon
+id	104:4:15-108:4:19	SSet
+sym	108:4:19-109:4:20	SymCloseParen
+sym	110:4:21-111:4:22	SymArrow
+id	112:4:23-113:4:24	A
+sym	114:4:25-115:4:26	SymArrow
+id	116:4:27-118:4:29	D₁
+id	119:4:30-120:4:31	A
+sym	122:6:1-122:6:1	SymCloseVirtualBrace
+sym	122:6:1-122:6:1	SymVirtualSemi
+kw	122:6:1-126:6:5	KwData
+id	127:6:6-129:6:8	D₂
+sym	130:6:9-131:6:10	SymColon
+id	132:6:11-135:6:14	Set
+sym	136:6:15-137:6:16	SymArrow
+id	138:6:17-143:6:22	SSet₁
+kw	144:6:23-149:6:28	KwWhere
+sym	152:7:3-152:7:3	SymOpenVirtualBrace
+id	152:7:3-153:7:4	c
+sym	154:7:5-155:7:6	SymColon
+sym	156:7:7-157:7:8	SymOpenParen
+sym	157:7:8-158:7:9	SymAs
+lit	158:7:9-159:7:10	LitNat	0
+id	160:7:11-161:7:12	A
+sym	162:7:13-163:7:14	SymColon
+id	164:7:15-167:7:18	Set
+sym	167:7:18-168:7:19	SymCloseParen
+sym	169:7:20-170:7:21	SymArrow
+id	171:7:22-172:7:23	A
+sym	173:7:24-174:7:25	SymArrow
+id	175:7:26-177:7:28	D₂
+id	178:7:29-179:7:30	A
+#end	ok	54

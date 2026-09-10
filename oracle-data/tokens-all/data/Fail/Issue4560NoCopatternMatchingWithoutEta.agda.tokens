@@ -1,0 +1,92 @@
+#agda-tokens	1
+#file	Fail/Issue4560NoCopatternMatchingWithoutEta.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2020-04-19, issue #4560, raised by Andrea
+comment	55:2:1-116:2:62	-- Having both matching on constructor and copattern matching
+comment	117:3:1-175:3:59	-- for non-eta records leads to loss of subject reduction.
+sym	177:5:1-177:5:1	SymOpenVirtualBrace
+kw	177:5:1-181:5:5	KwOpen
+kw	182:5:6-188:5:12	KwImport
+qid	189:5:13-210:5:34	189:5:13-194:5:18=Agda	194:5:18-202:5:26=Builtin	202:5:26-210:5:34=Equality
+sym	212:7:1-212:7:1	SymVirtualSemi
+kw	212:7:1-221:7:10	KwPostulate
+sym	224:8:3-224:8:3	SymOpenVirtualBrace
+id	224:8:3-225:8:4	A
+sym	226:8:5-227:8:6	SymColon
+id	228:8:7-231:8:10	Set
+sym	234:9:3-234:9:3	SymVirtualSemi
+id	234:9:3-235:9:4	a
+sym	236:9:5-237:9:6	SymColon
+id	238:9:7-239:9:8	A
+sym	241:11:1-241:11:1	SymCloseVirtualBrace
+sym	241:11:1-241:11:1	SymVirtualSemi
+kw	241:11:1-247:11:7	KwRecord
+id	248:11:8-249:11:9	R
+sym	250:11:10-251:11:11	SymColon
+id	252:11:12-255:11:15	Set
+kw	256:11:16-261:11:21	KwWhere
+sym	264:12:3-264:12:3	SymOpenVirtualBrace
+kw	264:12:3-275:12:14	KwConstructor
+id	276:12:15-279:12:18	con
+sym	282:13:3-282:13:3	SymVirtualSemi
+kw	282:13:3-289:13:10	KwPatternSyn
+sym	292:14:3-292:14:3	SymVirtualSemi
+kw	292:14:3-307:14:18	KwNoEta
+sym	310:15:3-310:15:3	SymVirtualSemi
+kw	310:15:3-315:15:8	KwField
+sym	320:16:5-320:16:5	SymOpenVirtualBrace
+id	320:16:5-321:16:6	X
+id	322:16:7-323:16:8	Y
+sym	324:16:9-325:16:10	SymColon
+id	326:16:11-327:16:12	A
+sym	329:18:1-329:18:1	SymCloseVirtualBrace
+sym	329:18:1-329:18:1	SymCloseVirtualBrace
+sym	329:18:1-329:18:1	SymVirtualSemi
+id	329:18:1-332:18:4	foo
+sym	333:18:5-334:18:6	SymColon
+id	335:18:7-336:18:8	R
+sym	337:18:9-338:18:10	SymArrow
+id	339:18:11-340:18:12	A
+sym	341:19:1-341:19:1	SymVirtualSemi
+id	341:19:1-344:19:4	foo
+sym	345:19:5-346:19:6	SymOpenParen
+id	346:19:6-349:19:9	con
+id	350:19:10-351:19:11	x
+id	352:19:12-353:19:13	y
+sym	353:19:13-354:19:14	SymCloseParen
+sym	355:19:15-356:19:16	SymEqual
+id	357:19:17-358:19:18	x
+comment	360:21:1-383:21:24	-- Expected error here:
+comment	384:22:1-452:22:69	-- Pattern matching on no-eta record types is by default not allowed
+comment	453:23:1-505:23:53	-- when checking that the pattern con x y has type R
+sym	507:25:1-507:25:1	SymVirtualSemi
+id	507:25:1-510:25:4	bar
+sym	511:25:5-512:25:6	SymColon
+id	513:25:7-514:25:8	R
+sym	515:26:1-515:26:1	SymVirtualSemi
+id	515:26:1-518:26:4	bar
+sym	519:26:5-520:26:6	SymDot
+qid	520:26:6-523:26:9	520:26:6-522:26:8=R	522:26:8-523:26:9=X
+sym	524:26:10-525:26:11	SymEqual
+id	526:26:12-527:26:13	a
+sym	528:27:1-528:27:1	SymVirtualSemi
+id	528:27:1-531:27:4	bar
+sym	532:27:5-533:27:6	SymDot
+qid	533:27:6-536:27:9	533:27:6-535:27:8=R	535:27:8-536:27:9=Y
+sym	537:27:10-538:27:11	SymEqual
+id	539:27:12-540:27:13	a
+sym	542:29:1-542:29:1	SymVirtualSemi
+id	542:29:1-546:29:5	test
+sym	547:29:6-548:29:7	SymColon
+id	549:29:8-552:29:11	foo
+id	553:29:12-556:29:15	bar
+id	557:29:16-558:29:17	≡
+id	559:29:18-560:29:19	a
+sym	561:30:1-561:30:1	SymVirtualSemi
+id	561:30:1-565:30:5	test
+sym	566:30:6-567:30:7	SymEqual
+id	568:30:8-572:30:12	refl
+comment	574:32:1-589:32:16	-- Problem was:
+comment	590:33:1-615:33:26	-- foo bar != a of type A
+comment	616:34:1-678:34:63	-- when checking that the expression refl has type foo bar ≡ a
+#end	ok	88

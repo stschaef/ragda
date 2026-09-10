@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Fail/Issue3285.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2018-10-18, issue #3285, reported by ice1000
+comment	58:2:1-84:2:27	-- Testcase by Frederik NF
+sym	86:4:1-86:4:1	SymOpenVirtualBrace
+id	86:4:1-87:4:2	f
+sym	88:4:3-89:4:4	SymColon
+id	90:4:5-93:4:8	Set
+sym	94:4:9-95:4:10	SymArrow
+id	96:4:11-99:4:14	Set
+sym	100:5:1-100:5:1	SymVirtualSemi
+id	100:5:1-101:5:2	f
+id	102:5:3-103:5:4	x
+sym	104:5:5-105:5:6	SymEqual
+id	106:5:7-107:5:8	x
+sym	109:7:1-109:7:1	SymVirtualSemi
+kw	109:7:1-115:7:7	KwSyntax
+id	116:7:8-117:7:9	f
+id	118:7:10-119:7:11	a
+sym	120:7:12-121:7:13	SymEqual
+id	122:7:14-123:7:15	a
+comment	125:9:1-147:9:23	-- WAS: internal error
+comment	148:10:1-150:10:3	--
+comment	151:11:1-200:11:50	-- Now: parse error: Malformed syntax declaration
+#end	ok	22

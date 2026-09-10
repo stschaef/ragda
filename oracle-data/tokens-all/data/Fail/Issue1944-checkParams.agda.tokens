@@ -1,0 +1,99 @@
+#agda-tokens	1
+#file	Fail/Issue1944-checkParams.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, AIM XXIII, 2016-04-26 flight EDI-GOT home
+comment	56:3:1-91:3:36	-- {-# OPTIONS -v impossible:10 #-}
+comment	93:5:1-153:5:61	-- Parameter arguments of overloaded projection applications
+comment	154:6:1-179:6:26	-- should not be skipped!
+sym	181:8:1-181:8:1	SymOpenVirtualBrace
+kw	181:8:1-187:8:7	KwRecord
+id	188:8:8-189:8:9	R
+id	190:8:10-191:8:11	A
+sym	192:8:12-193:8:13	SymColon
+id	194:8:14-197:8:17	Set
+kw	198:8:18-203:8:23	KwWhere
+sym	206:9:3-206:9:3	SymOpenVirtualBrace
+kw	206:9:3-211:9:8	KwField
+sym	212:9:9-212:9:9	SymOpenVirtualBrace
+id	212:9:9-213:9:10	f
+sym	214:9:11-215:9:12	SymColon
+id	216:9:13-217:9:14	A
+sym	218:10:1-218:10:1	SymCloseVirtualBrace
+sym	218:10:1-218:10:1	SymCloseVirtualBrace
+sym	218:10:1-218:10:1	SymVirtualSemi
+kw	218:10:1-222:10:5	KwOpen
+id	223:10:6-224:10:7	R
+sym	226:12:1-226:12:1	SymVirtualSemi
+kw	226:12:1-232:12:7	KwRecord
+id	233:12:8-234:12:9	S
+id	235:12:10-236:12:11	A
+sym	237:12:12-238:12:13	SymColon
+id	239:12:14-242:12:17	Set
+kw	243:12:18-248:12:23	KwWhere
+sym	251:13:3-251:13:3	SymOpenVirtualBrace
+kw	251:13:3-256:13:8	KwField
+sym	257:13:9-257:13:9	SymOpenVirtualBrace
+id	257:13:9-258:13:10	f
+sym	259:13:11-260:13:12	SymColon
+id	261:13:13-262:13:14	A
+sym	263:14:1-263:14:1	SymCloseVirtualBrace
+sym	263:14:1-263:14:1	SymCloseVirtualBrace
+sym	263:14:1-263:14:1	SymVirtualSemi
+kw	263:14:1-267:14:5	KwOpen
+id	268:14:6-269:14:7	S
+sym	271:16:1-271:16:1	SymVirtualSemi
+kw	271:16:1-277:16:7	KwModule
+sym	278:16:8-279:16:9	SymUnderscore
+sym	280:16:10-281:16:11	SymOpenParen
+id	281:16:11-282:16:12	A
+id	283:16:13-284:16:14	B
+sym	285:16:15-286:16:16	SymColon
+id	287:16:17-290:16:20	Set
+sym	290:16:20-291:16:21	SymCloseParen
+sym	292:16:22-293:16:23	SymOpenParen
+id	293:16:23-294:16:24	a
+sym	295:16:25-296:16:26	SymColon
+id	297:16:27-298:16:28	A
+sym	298:16:28-299:16:29	SymCloseParen
+kw	300:16:30-305:16:35	KwWhere
+sym	309:18:3-309:18:3	SymOpenVirtualBrace
+id	309:18:3-310:18:4	r
+sym	311:18:5-312:18:6	SymColon
+id	313:18:7-314:18:8	R
+id	315:18:9-316:18:10	A
+sym	319:19:3-319:19:3	SymVirtualSemi
+id	319:19:3-320:19:4	f
+id	321:19:5-322:19:6	r
+sym	323:19:7-324:19:8	SymEqual
+id	325:19:9-326:19:10	a
+sym	330:21:3-330:21:3	SymVirtualSemi
+id	330:21:3-335:21:8	test1
+sym	336:21:9-337:21:10	SymEqual
+id	338:21:11-339:21:12	f
+sym	340:21:13-341:21:14	SymOpenBrace
+id	341:21:14-342:21:15	A
+sym	343:21:16-344:21:17	SymEqual
+id	345:21:18-346:21:19	A
+sym	346:21:19-347:21:20	SymCloseBrace
+id	348:21:21-349:21:22	r
+sym	352:22:3-352:22:3	SymVirtualSemi
+id	352:22:3-357:22:8	test2
+sym	358:22:9-359:22:10	SymEqual
+id	360:22:11-361:22:12	f
+sym	362:22:13-363:22:14	SymOpenBrace
+id	363:22:14-364:22:15	A
+sym	364:22:15-365:22:16	SymCloseBrace
+id	366:22:17-367:22:18	r
+comment	371:24:3-391:24:23	-- test3 = f {{A}} r
+sym	394:25:3-394:25:3	SymVirtualSemi
+id	394:25:3-398:25:7	test
+sym	399:25:8-400:25:9	SymEqual
+id	401:25:10-402:25:11	f
+sym	403:25:12-405:25:14	SymDoubleOpenBrace False
+id	405:25:14-406:25:15	A
+sym	407:25:16-408:25:17	SymEqual
+id	409:25:18-410:25:19	A
+sym	410:25:19-411:25:20	SymCloseBrace
+sym	411:25:20-412:25:21	SymCloseBrace
+id	413:25:22-414:25:23	r
+#end	ok	95

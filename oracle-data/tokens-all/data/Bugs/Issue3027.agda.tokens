@@ -1,0 +1,170 @@
+#agda-tokens	1
+#file	Bugs/Issue3027.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-60:3:30	43:3:13-48:3:18=Agda	48:3:18-56:3:26=Builtin	56:3:26-60:3:30=Bool
+sym	61:4:1-61:4:1	SymVirtualSemi
+kw	61:4:1-65:4:5	KwOpen
+kw	66:4:6-72:4:12	KwImport
+qid	73:4:13-94:4:34	73:4:13-78:4:18=Agda	78:4:18-86:4:26=Builtin	86:4:26-94:4:34=Equality
+sym	96:6:1-96:6:1	SymVirtualSemi
+id	96:6:1-97:6:2	F
+sym	98:6:3-99:6:4	SymColon
+id	100:6:5-104:6:9	Bool
+sym	105:6:10-106:6:11	SymArrow
+id	107:6:12-110:6:15	Set
+sym	111:7:1-111:7:1	SymVirtualSemi
+id	111:7:1-112:7:2	F
+id	113:7:3-118:7:8	false
+sym	119:7:9-120:7:10	SymEqual
+id	121:7:11-125:7:15	Bool
+sym	126:8:1-126:8:1	SymVirtualSemi
+id	126:8:1-127:8:2	F
+id	128:8:3-132:8:7	true
+sym	134:8:9-135:8:10	SymEqual
+id	136:8:11-139:8:14	Nat
+sym	141:10:1-141:10:1	SymVirtualSemi
+id	141:10:1-142:10:2	f
+sym	143:10:3-144:10:4	SymColon
+kw	145:10:5-146:10:6	KwForall
+id	147:10:7-148:10:8	b
+sym	149:10:9-150:10:10	SymArrow
+id	151:10:11-152:10:12	F
+id	153:10:13-154:10:14	b
+sym	155:10:15-156:10:16	SymArrow
+id	157:10:17-160:10:20	Nat
+sym	161:11:1-161:11:1	SymVirtualSemi
+id	161:11:1-162:11:2	f
+id	163:11:3-168:11:8	false
+id	169:11:9-174:11:14	false
+sym	175:11:15-176:11:16	SymEqual
+lit	177:11:17-178:11:18	LitNat	0
+sym	179:12:1-179:12:1	SymVirtualSemi
+id	179:12:1-180:12:2	f
+id	181:12:3-186:12:8	false
+id	187:12:9-191:12:13	true
+sym	193:12:15-194:12:16	SymEqual
+lit	195:12:17-196:12:18	LitNat	1
+sym	197:13:1-197:13:1	SymVirtualSemi
+id	197:13:1-198:13:2	f
+id	199:13:3-203:13:7	true
+id	205:13:9-206:13:10	x
+sym	211:13:15-212:13:16	SymEqual
+lit	213:13:17-214:13:18	LitNat	2
+sym	216:15:1-216:15:1	SymVirtualSemi
+kw	216:15:1-220:15:5	KwData
+id	221:15:6-222:15:7	D
+sym	223:15:8-224:15:9	SymColon
+id	225:15:10-228:15:13	Nat
+sym	229:15:14-230:15:15	SymArrow
+id	231:15:16-234:15:19	Set
+kw	235:15:20-240:15:25	KwWhere
+sym	243:16:3-243:16:3	SymOpenVirtualBrace
+id	243:16:3-246:16:6	mkD
+sym	247:16:7-248:16:8	SymColon
+sym	249:16:9-250:16:10	SymOpenParen
+id	250:16:10-251:16:11	b
+sym	252:16:12-253:16:13	SymColon
+id	254:16:14-258:16:18	Bool
+sym	258:16:18-259:16:19	SymCloseParen
+sym	260:16:20-261:16:21	SymOpenParen
+id	261:16:21-262:16:22	x
+sym	263:16:23-264:16:24	SymColon
+id	265:16:25-266:16:26	F
+id	267:16:27-268:16:28	b
+sym	268:16:28-269:16:29	SymCloseParen
+sym	270:16:30-271:16:31	SymArrow
+id	272:16:32-273:16:33	D
+sym	274:16:34-275:16:35	SymOpenParen
+id	275:16:35-276:16:36	f
+id	277:16:37-278:16:38	b
+id	279:16:39-280:16:40	x
+sym	280:16:40-281:16:41	SymCloseParen
+sym	283:18:1-283:18:1	SymCloseVirtualBrace
+sym	283:18:1-283:18:1	SymVirtualSemi
+kw	283:18:1-289:18:7	KwMutual
+sym	292:19:3-292:19:3	SymOpenVirtualBrace
+id	292:19:3-294:19:5	?X
+sym	295:19:6-296:19:7	SymColon
+id	297:19:8-300:19:11	Nat
+sym	301:19:12-302:19:13	SymArrow
+id	303:19:14-306:19:17	Set
+sym	309:20:3-309:20:3	SymVirtualSemi
+id	309:20:3-311:20:5	?X
+sym	312:20:6-313:20:7	SymEqual
+sym	314:20:8-315:20:9	SymUnderscore
+sym	319:22:3-319:22:3	SymVirtualSemi
+id	319:22:3-321:22:5	?b
+sym	322:22:6-323:22:7	SymColon
+id	324:22:8-327:22:11	Nat
+sym	328:22:12-329:22:13	SymArrow
+id	330:22:14-334:22:18	Bool
+sym	337:23:3-337:23:3	SymVirtualSemi
+id	337:23:3-339:23:5	?b
+sym	340:23:6-341:23:7	SymEqual
+sym	342:23:8-343:23:9	SymUnderscore
+comment	347:25:3-370:25:26	-- Here we should check
+comment	373:26:3-430:26:60	--    (n : Nat) → ?X n == (x : F (?b 0)) → D (f (?b 0) x)
+comment	433:27:3-497:27:67	-- and get stuck on comparing the domains, but special inference
+comment	500:28:3-563:28:66	-- for constructors is overeager and compares the target types,
+comment	566:29:3-576:29:13	-- solving
+comment	579:30:3-599:30:23	--    ?X : Nat → Set
+comment	602:31:3-630:31:31	--    ?X x := D (f (?b 0) x)
+comment	633:32:3-697:32:67	-- Note that the call to f is not well-typed unless we solve the
+comment	700:33:3-748:33:51	-- (as yet unsolved) constraint Nat == F (?b 0).
+sym	751:34:3-751:34:3	SymVirtualSemi
+id	751:34:3-758:34:10	constr₁
+sym	759:34:11-760:34:12	SymColon
+sym	761:34:13-762:34:14	SymOpenParen
+id	762:34:14-763:34:15	n
+sym	764:34:16-765:34:17	SymColon
+id	766:34:18-769:34:21	Nat
+sym	769:34:21-770:34:22	SymCloseParen
+sym	771:34:23-772:34:24	SymArrow
+id	773:34:25-775:34:27	?X
+id	776:34:28-777:34:29	n
+sym	780:35:3-780:35:3	SymVirtualSemi
+id	780:35:3-787:35:10	constr₁
+sym	788:35:11-789:35:12	SymEqual
+id	790:35:13-793:35:16	mkD
+sym	794:35:17-795:35:18	SymOpenParen
+id	795:35:18-797:35:20	?b
+lit	798:35:21-799:35:22	LitNat	0
+sym	799:35:22-800:35:23	SymCloseParen
+comment	804:37:3-870:37:69	-- Now we can form other constraints on ?X. This one simplifies to
+comment	873:38:3-901:38:31	--   f (?b 0) 1 ≡ 0      (*)
+sym	904:39:3-904:39:3	SymVirtualSemi
+id	904:39:3-911:39:10	constr₂
+sym	912:39:11-913:39:12	SymColon
+id	914:39:13-916:39:15	?X
+lit	917:39:16-918:39:17	LitNat	1
+id	919:39:18-920:39:19	≡
+id	921:39:20-922:39:21	D
+lit	923:39:22-924:39:23	LitNat	0
+sym	927:40:3-927:40:3	SymVirtualSemi
+id	927:40:3-934:40:10	constr₂
+sym	935:40:11-936:40:12	SymEqual
+id	937:40:13-941:40:17	refl
+comment	945:42:3-1013:42:71	-- Finally, we pick the wrong solution for ?b, causing (*) to become
+comment	1016:43:3-1034:43:21	--   f false 1 ≡ 0
+comment	1037:44:3-1109:44:75	-- which crashes with an impossible when we try to reduce the call to f.
+sym	1112:45:3-1112:45:3	SymVirtualSemi
+id	1112:45:3-1119:45:10	solve-b
+sym	1120:45:11-1121:45:12	SymColon
+id	1122:45:13-1124:45:15	?b
+id	1125:45:16-1126:45:17	≡
+sym	1127:45:18-1128:45:19	SymLambda
+sym	1129:45:20-1130:45:21	SymUnderscore
+sym	1131:45:22-1132:45:23	SymArrow
+id	1133:45:24-1138:45:29	false
+sym	1141:46:3-1141:46:3	SymVirtualSemi
+id	1141:46:3-1148:46:10	solve-b
+sym	1149:46:11-1150:46:12	SymEqual
+id	1151:46:13-1155:46:17	refl
+#end	ok	166

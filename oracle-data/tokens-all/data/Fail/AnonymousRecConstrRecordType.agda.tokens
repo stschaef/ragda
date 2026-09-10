@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	Fail/AnonymousRecConstrRecordType.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2026-08-24, changed semantics for issue #8625
+comment	60:3:1-133:3:74	-- The qualification in `R.constructor` is the name of the record MODULE,
+comment	134:4:1-194:4:61	-- so having only the record TYPE in scope does not suffice.
+sym	196:6:1-196:6:1	SymOpenVirtualBrace
+kw	196:6:1-202:6:7	KwModule
+sym	203:6:8-204:6:9	SymUnderscore
+kw	205:6:10-210:6:15	KwWhere
+sym	212:8:1-212:8:1	SymOpenVirtualBrace
+sym	212:8:1-212:8:1	SymCloseVirtualBrace
+sym	212:8:1-212:8:1	SymVirtualSemi
+kw	212:8:1-218:8:7	KwModule
+id	219:8:8-220:8:9	M
+kw	221:8:10-226:8:15	KwWhere
+sym	229:9:3-229:9:3	SymOpenVirtualBrace
+kw	229:9:3-235:9:9	KwRecord
+id	236:9:10-237:9:11	R
+sym	238:9:12-239:9:13	SymColon
+id	240:9:14-243:9:17	Set
+kw	244:9:18-249:9:23	KwWhere
+sym	251:11:1-251:11:1	SymOpenVirtualBrace
+sym	251:11:1-251:11:1	SymCloseVirtualBrace
+sym	251:11:1-251:11:1	SymCloseVirtualBrace
+sym	251:11:1-251:11:1	SymVirtualSemi
+kw	251:11:1-255:11:5	KwOpen
+id	256:11:6-257:11:7	M
+kw	258:11:8-263:11:13	KwUsing
+sym	264:11:14-265:11:15	SymOpenParen
+id	265:11:15-266:11:16	R
+sym	266:11:16-267:11:17	SymCloseParen
+kw	268:11:18-274:11:24	KwHiding
+sym	275:11:25-276:11:26	SymOpenParen
+kw	276:11:26-282:11:32	KwModule
+id	283:11:33-284:11:34	R
+sym	284:11:34-285:11:35	SymCloseParen
+sym	287:13:1-287:13:1	SymVirtualSemi
+sym	287:13:1-288:13:2	SymUnderscore
+sym	289:13:3-290:13:4	SymEqual
+qid	291:13:5-304:13:18	291:13:5-293:13:7=R	293:13:7-304:13:18=constructor
+comment	306:15:1-369:15:64	-- Should fail, used to work in 2.8.0 because qualification `R`
+comment	370:16:1-439:16:70	-- was interpreted as record type there rather than as record module.
+#end	ok	40

@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/FixityOutOfScopeInRecord1.agda
+#filetype	AgdaFileType
+sym	3:3:1-3:3:1	SymOpenVirtualBrace
+kw	3:3:1-9:3:7	KwModule
+id	10:3:8-35:3:33	FixityOutOfScopeInRecord1
+kw	36:3:34-41:3:39	KwWhere
+sym	43:5:1-43:5:1	SymOpenVirtualBrace
+sym	43:5:1-43:5:1	SymCloseVirtualBrace
+sym	43:5:1-43:5:1	SymVirtualSemi
+kw	43:5:1-52:5:10	KwPostulate
+sym	53:5:11-53:5:11	SymOpenVirtualBrace
+id	53:5:11-56:5:14	_+_
+sym	57:5:15-58:5:16	SymColon
+id	59:5:17-62:5:20	Set
+sym	64:7:1-64:7:1	SymCloseVirtualBrace
+sym	64:7:1-64:7:1	SymVirtualSemi
+kw	64:7:1-70:7:7	KwRecord
+id	71:7:8-72:7:9	R
+sym	73:7:10-74:7:11	SymColon
+id	75:7:12-78:7:15	Set
+kw	79:7:16-84:7:21	KwWhere
+sym	87:8:3-87:8:3	SymOpenVirtualBrace
+kw	87:8:3-93:8:9	KwInfixL
+lit	94:8:10-96:8:12	LitNat	30
+id	97:8:13-100:8:16	_+_
+comment	102:10:1-156:10:55	-- Should complain that _+_ is not in (the same) scope
+comment	157:11:1-191:11:35	-- in (as) its fixity declaration.
+#end	ok	25

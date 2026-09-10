@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/Issue3572.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	27:2:1-27:2:1	SymVirtualSemi
+kw	27:2:1-33:2:7	KwModule
+sym	34:2:8-35:2:9	SymUnderscore
+kw	36:2:10-41:2:15	KwWhere
+sym	42:3:1-42:3:1	SymOpenVirtualBrace
+sym	42:3:1-42:3:1	SymCloseVirtualBrace
+sym	42:3:1-42:3:1	SymVirtualSemi
+kw	42:3:1-46:3:5	KwOpen
+kw	47:3:6-53:3:12	KwImport
+qid	54:3:13-76:3:35	54:3:13-59:3:18=Agda	59:3:18-69:3:28=Primitive	69:3:28-76:3:35=Cubical
+sym	77:4:1-77:4:1	SymVirtualSemi
+kw	77:4:1-81:4:5	KwOpen
+kw	82:4:6-88:4:12	KwImport
+qid	89:4:13-114:4:38	89:4:13-94:4:18=Agda	94:4:18-102:4:26=Builtin	102:4:26-110:4:34=Cubical	110:4:34-114:4:38=Path
+sym	116:6:1-116:6:1	SymVirtualSemi
+kw	116:6:1-120:6:5	KwData
+id	121:6:6-129:6:14	Interval
+sym	130:6:15-131:6:16	SymColon
+id	132:6:17-135:6:20	Set
+kw	136:6:21-141:6:26	KwWhere
+sym	144:7:3-144:7:3	SymOpenVirtualBrace
+id	144:7:3-148:7:7	left
+id	149:7:8-154:7:13	right
+sym	155:7:14-156:7:15	SymColon
+id	157:7:16-165:7:24	Interval
+sym	168:8:3-168:8:3	SymVirtualSemi
+id	168:8:3-170:8:5	sq
+sym	176:8:11-177:8:12	SymColon
+id	178:8:13-182:8:17	left
+id	183:8:18-184:8:19	≡
+id	185:8:20-190:8:25	right
+comment	193:11:1-260:11:68	-- Agda should not loop when typechecking the following definition.
+comment	261:12:1-263:12:3	--
+comment	264:13:1-322:13:59	-- Termination checking should catch that `id left` is not
+comment	323:14:1-373:14:51	-- normalizing, given our definition of reduction.
+comment	374:15:1-376:15:3	--
+comment	377:16:1-444:16:68	-- Hence conversion checking shouldn't reduce applications of `id`.
+sym	445:17:1-445:17:1	SymCloseVirtualBrace
+sym	445:17:1-445:17:1	SymVirtualSemi
+id	445:17:1-447:17:3	id
+sym	448:17:4-449:17:5	SymColon
+id	450:17:6-458:17:14	Interval
+sym	459:17:15-460:17:16	SymArrow
+id	461:17:17-469:17:25	Interval
+sym	470:18:1-470:18:1	SymVirtualSemi
+id	470:18:1-472:18:3	id
+sym	473:18:4-474:18:5	SymOpenParen
+id	474:18:5-476:18:7	sq
+id	477:18:8-478:18:9	i
+sym	478:18:9-479:18:10	SymCloseParen
+sym	480:18:11-481:18:12	SymEqual
+id	482:18:13-484:18:15	sq
+id	485:18:16-486:18:17	i
+sym	487:19:1-487:19:1	SymVirtualSemi
+id	487:19:1-489:19:3	id
+id	490:19:4-494:19:8	left
+sym	495:19:9-496:19:10	SymEqual
+id	497:19:11-499:19:13	id
+sym	500:19:14-501:19:15	SymOpenParen
+id	501:19:15-503:19:17	sq
+id	504:19:18-506:19:20	i0
+sym	506:19:20-507:19:21	SymCloseParen
+sym	508:20:1-508:20:1	SymVirtualSemi
+id	508:20:1-510:20:3	id
+id	511:20:4-516:20:9	right
+sym	517:20:10-518:20:11	SymEqual
+id	519:20:12-521:20:14	id
+sym	522:20:15-523:20:16	SymOpenParen
+id	523:20:16-525:20:18	sq
+id	526:20:19-528:20:21	i1
+sym	528:20:21-529:20:22	SymCloseParen
+#end	ok	76

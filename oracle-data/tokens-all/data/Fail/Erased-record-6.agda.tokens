@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	Fail/Erased-record-6.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwRecord
+sym	35:3:8-36:3:9	SymAs
+lit	36:3:9-37:3:10	LitNat	0
+id	38:3:11-39:3:12	R
+sym	40:3:13-41:3:14	SymColon
+id	42:3:15-46:3:19	Set₁
+kw	47:3:20-52:3:25	KwWhere
+sym	55:4:3-55:4:3	SymOpenVirtualBrace
+kw	55:4:3-60:4:8	KwField
+sym	65:5:5-65:5:5	SymOpenVirtualBrace
+id	65:5:5-66:5:6	A
+sym	67:5:7-68:5:8	SymColon
+id	69:5:9-72:5:12	Set
+sym	76:7:3-76:7:3	SymCloseVirtualBrace
+sym	76:7:3-76:7:3	SymVirtualSemi
+id	76:7:3-77:7:4	B
+sym	78:7:5-79:7:6	SymColon
+id	80:7:7-83:7:10	Set
+sym	86:8:3-86:8:3	SymVirtualSemi
+id	86:8:3-87:8:4	B
+sym	88:8:5-89:8:6	SymEqual
+id	90:8:7-91:8:8	A
+comment	93:10:1-117:10:25	-- R.B should be erased.
+sym	119:12:1-119:12:1	SymCloseVirtualBrace
+sym	119:12:1-119:12:1	SymVirtualSemi
+sym	119:12:1-120:12:2	SymUnderscore
+sym	121:12:3-122:12:4	SymColon
+id	123:12:5-124:12:6	R
+sym	125:12:7-126:12:8	SymArrow
+id	127:12:9-130:12:12	Set
+sym	131:13:1-131:13:1	SymVirtualSemi
+sym	131:13:1-132:13:2	SymUnderscore
+sym	133:13:3-134:13:4	SymEqual
+qid	135:13:5-138:13:8	135:13:5-137:13:7=R	137:13:7-138:13:8=B
+#end	ok	40

@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Fail/Issue1644b.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-24:4:7	KwModule
+id	25:4:8-26:4:9	M
+kw	27:4:10-32:4:15	KwWhere
+sym	35:5:3-35:5:3	SymOpenVirtualBrace
+kw	35:5:3-44:5:12	KwPostulate
+sym	45:5:13-45:5:13	SymOpenVirtualBrace
+id	45:5:13-46:5:14	A
+sym	47:5:15-48:5:16	SymColon
+id	49:5:17-52:5:20	Set
+sym	54:7:1-54:7:1	SymCloseVirtualBrace
+sym	54:7:1-54:7:1	SymCloseVirtualBrace
+sym	54:7:1-54:7:1	SymVirtualSemi
+kw	54:7:1-60:7:7	KwModule
+id	61:7:8-62:7:9	N
+sym	63:7:10-64:7:11	SymEqual
+id	65:7:12-66:7:13	M
+comment	68:7:15-119:7:66	-- This alias introduces a display form M.A --> N.A
+sym	121:9:1-121:9:1	SymVirtualSemi
+kw	121:9:1-125:9:5	KwOpen
+id	126:9:6-127:9:7	M
+sym	129:11:1-129:11:1	SymVirtualSemi
+kw	129:11:1-138:11:10	KwPostulate
+sym	141:12:3-141:12:3	SymOpenVirtualBrace
+id	141:12:3-142:12:4	a
+sym	143:12:5-144:12:6	SymColon
+id	145:12:7-146:12:8	A
+sym	148:14:1-148:14:1	SymCloseVirtualBrace
+sym	148:14:1-148:14:1	SymVirtualSemi
+sym	148:14:1-151:14:4	SymOpenPragma
+kw	152:14:5-159:14:12	KwDISPLAY
+str	160:14:13-163:14:16	N.A
+str	164:14:17-165:14:18	=
+str	166:14:19-167:14:20	A
+sym	168:14:21-171:14:24	SymClosePragma
+comment	174:15:3-193:15:22	-- Makes Agda loop.
+comment	196:16:3-245:16:52	-- Display form should be ignored with a warning.
+sym	247:18:1-247:18:1	SymVirtualSemi
+id	247:18:1-251:18:5	test
+sym	252:18:6-253:18:7	SymColon
+id	254:18:8-257:18:11	Set
+sym	258:19:1-258:19:1	SymVirtualSemi
+id	258:19:1-262:19:5	test
+sym	263:19:6-264:19:7	SymEqual
+id	265:19:8-266:19:9	a
+comment	268:21:1-305:21:38	-- Should fail with error N.A !=< Set
+#end	ok	52

@@ -1,0 +1,400 @@
+#agda-tokens	1
+#file	Fail/Issue3355.agda
+#filetype	AgdaFileType
+comment	1:1:1-48:1:48	-- Andreas, 2026-02-27, issues #3355 and #3008:
+comment	49:2:1-106:2:58	-- Allow NO_POSITIVITY_CHECK in records and where blocks.
+sym	108:4:1-108:4:1	SymOpenVirtualBrace
+sym	108:4:1-111:4:4	SymOpenPragma
+kw	112:4:5-119:4:12	KwOPTIONS
+str	120:4:13-137:4:30	--no-eta-equality
+sym	138:4:31-141:4:34	SymClosePragma
+comment	143:4:36-197:4:90	-- Needed lest Agda complains about unguarded records.
+comment	199:6:1-274:6:76	-- 1. Still ignored outside mutual block before non-data/record definition.
+comment	275:7:1-350:7:76	---------------------------------------------------------------------------
+sym	352:9:1-352:9:1	SymVirtualSemi
+sym	352:9:1-355:9:4	SymOpenPragma
+kw	356:9:5-375:9:24	KwNO_POSITIVITY_CHECK
+sym	376:9:25-379:9:28	SymClosePragma
+comment	384:9:33-448:9:97	-- Useless, not attached to data/record and outside mutual block
+sym	449:10:1-449:10:1	SymVirtualSemi
+id	449:10:1-452:10:4	foo
+sym	453:10:5-454:10:6	SymColon
+id	455:10:7-459:10:11	Set1
+sym	460:11:1-460:11:1	SymVirtualSemi
+id	460:11:1-463:11:4	foo
+sym	464:11:5-465:11:6	SymEqual
+id	466:11:7-469:11:10	Set
+kw	472:12:3-477:12:8	KwWhere
+sym	480:13:3-480:13:3	SymOpenVirtualBrace
+kw	480:13:3-486:13:9	KwRecord
+id	487:13:10-488:13:11	R
+sym	489:13:12-490:13:13	SymColon
+id	491:13:14-494:13:17	Set
+kw	495:13:18-500:13:23	KwWhere
+sym	505:14:5-505:14:5	SymOpenVirtualBrace
+kw	505:14:5-514:14:14	KwInductive
+sym	519:15:5-519:15:5	SymVirtualSemi
+kw	519:15:5-524:15:10	KwField
+sym	525:15:11-525:15:11	SymOpenVirtualBrace
+id	525:15:11-526:15:12	f
+sym	527:15:13-528:15:14	SymColon
+id	529:15:15-530:15:16	R
+sym	531:15:17-532:15:18	SymArrow
+id	533:15:19-534:15:20	R
+comment	548:15:34-582:15:68	-- Expected positivity error here.
+comment	584:17:1-641:17:58	-- Expected warning: -W[no]InvalidNoPositivityCheckPragma
+comment	642:18:1-706:18:65	-- NO_POSITIVITY_CHECKING pragmas can only precede a data/record
+comment	707:19:1-780:19:74	-- definition or a mutual block (that contains a data/record definition).
+comment	782:21:1-822:21:41	-- Expected error: [NotStrictlyPositive]
+comment	823:22:1-871:22:49	-- R is not strictly positive, because it occurs
+comment	872:23:1-898:23:27	-- to the left of an arrow
+comment	899:24:1-925:24:27	-- in the definition of R.
+comment	927:26:1-968:26:42	-- 2. No longer ignored in `where` block.
+comment	969:27:1-1010:27:42	-----------------------------------------
+sym	1012:29:1-1012:29:1	SymCloseVirtualBrace
+sym	1012:29:1-1012:29:1	SymCloseVirtualBrace
+sym	1012:29:1-1012:29:1	SymCloseVirtualBrace
+sym	1012:29:1-1012:29:1	SymVirtualSemi
+id	1012:29:1-1018:29:7	where1
+sym	1019:29:8-1020:29:9	SymColon
+id	1021:29:10-1025:29:14	Set1
+sym	1026:30:1-1026:30:1	SymVirtualSemi
+id	1026:30:1-1032:30:7	where1
+sym	1033:30:8-1034:30:9	SymEqual
+id	1035:30:10-1038:30:13	Set
+kw	1041:31:3-1046:31:8	KwWhere
+sym	1049:32:3-1049:32:3	SymOpenVirtualBrace
+sym	1049:32:3-1052:32:6	SymOpenPragma
+kw	1053:32:7-1072:32:26	KwNO_POSITIVITY_CHECK
+sym	1073:32:27-1076:32:30	SymClosePragma
+sym	1079:33:3-1079:33:3	SymVirtualSemi
+kw	1079:33:3-1085:33:9	KwRecord
+id	1086:33:10-1087:33:11	S
+sym	1088:33:12-1089:33:13	SymColon
+id	1090:33:14-1093:33:17	Set
+kw	1094:33:18-1099:33:23	KwWhere
+sym	1104:34:5-1104:34:5	SymOpenVirtualBrace
+kw	1104:34:5-1113:34:14	KwInductive
+sym	1118:35:5-1118:35:5	SymVirtualSemi
+kw	1118:35:5-1123:35:10	KwField
+sym	1124:35:11-1124:35:11	SymOpenVirtualBrace
+id	1124:35:11-1125:35:12	g
+sym	1126:35:13-1127:35:14	SymColon
+id	1128:35:15-1129:35:16	S
+sym	1130:35:17-1131:35:18	SymArrow
+id	1132:35:19-1133:35:20	S
+comment	1147:35:34-1175:35:62	-- No positivity error here!
+sym	1177:37:1-1177:37:1	SymCloseVirtualBrace
+sym	1177:37:1-1177:37:1	SymCloseVirtualBrace
+sym	1177:37:1-1177:37:1	SymCloseVirtualBrace
+sym	1177:37:1-1177:37:1	SymVirtualSemi
+id	1177:37:1-1183:37:7	where2
+sym	1184:37:8-1185:37:9	SymColon
+id	1186:37:10-1190:37:14	Set1
+sym	1191:38:1-1191:38:1	SymVirtualSemi
+id	1191:38:1-1197:38:7	where2
+sym	1198:38:8-1199:38:9	SymEqual
+id	1200:38:10-1203:38:13	Set
+kw	1206:39:3-1211:39:8	KwWhere
+sym	1214:40:3-1214:40:3	SymOpenVirtualBrace
+kw	1214:40:3-1220:40:9	KwMutual
+sym	1225:41:5-1225:41:5	SymOpenVirtualBrace
+id	1225:41:5-1228:41:8	bar
+sym	1229:41:9-1230:41:10	SymEqual
+id	1231:41:11-1234:41:14	Set
+sym	1239:42:5-1239:42:5	SymVirtualSemi
+sym	1239:42:5-1242:42:8	SymOpenPragma
+kw	1243:42:9-1262:42:28	KwNO_POSITIVITY_CHECK
+sym	1263:42:29-1266:42:32	SymClosePragma
+sym	1271:43:5-1271:43:5	SymVirtualSemi
+kw	1271:43:5-1277:43:11	KwRecord
+id	1278:43:12-1279:43:13	S
+sym	1280:43:14-1281:43:15	SymColon
+id	1282:43:16-1285:43:19	Set
+kw	1286:43:20-1291:43:25	KwWhere
+sym	1298:44:7-1298:44:7	SymOpenVirtualBrace
+kw	1298:44:7-1307:44:16	KwInductive
+sym	1314:45:7-1314:45:7	SymVirtualSemi
+kw	1314:45:7-1319:45:12	KwField
+sym	1320:45:13-1320:45:13	SymOpenVirtualBrace
+id	1320:45:13-1321:45:14	g
+sym	1322:45:15-1323:45:16	SymColon
+id	1324:45:17-1325:45:18	S
+sym	1326:45:19-1327:45:20	SymArrow
+id	1328:45:21-1329:45:22	S
+comment	1343:45:36-1371:45:64	-- No positivity error here!
+sym	1373:47:1-1373:47:1	SymCloseVirtualBrace
+sym	1373:47:1-1373:47:1	SymCloseVirtualBrace
+sym	1373:47:1-1373:47:1	SymCloseVirtualBrace
+sym	1373:47:1-1373:47:1	SymCloseVirtualBrace
+sym	1373:47:1-1373:47:1	SymVirtualSemi
+id	1373:47:1-1379:47:7	where3
+sym	1380:47:8-1381:47:9	SymColon
+id	1382:47:10-1386:47:14	Set1
+sym	1387:48:1-1387:48:1	SymVirtualSemi
+id	1387:48:1-1393:48:7	where3
+sym	1394:48:8-1395:48:9	SymEqual
+id	1396:48:10-1399:48:13	Set
+kw	1402:49:3-1407:49:8	KwWhere
+sym	1410:50:3-1410:50:3	SymOpenVirtualBrace
+kw	1410:50:3-1416:50:9	KwMutual
+comment	1443:50:36-1460:50:53	-- Does not help.
+sym	1465:51:5-1465:51:5	SymOpenVirtualBrace
+kw	1465:51:5-1471:51:11	KwRecord
+id	1472:51:12-1473:51:13	R
+sym	1474:51:14-1475:51:15	SymColon
+id	1476:51:16-1479:51:19	Set
+kw	1480:51:20-1485:51:25	KwWhere
+sym	1492:52:7-1492:52:7	SymOpenVirtualBrace
+kw	1492:52:7-1501:52:16	KwInductive
+sym	1508:53:7-1508:53:7	SymVirtualSemi
+kw	1508:53:7-1513:53:12	KwField
+sym	1514:53:13-1514:53:13	SymOpenVirtualBrace
+id	1514:53:13-1515:53:14	f
+sym	1516:53:15-1517:53:16	SymColon
+id	1518:53:17-1519:53:18	R
+sym	1520:53:19-1521:53:20	SymArrow
+id	1522:53:21-1523:53:22	R
+comment	1537:53:36-1551:53:50	-- Error here.
+sym	1556:54:5-1556:54:5	SymCloseVirtualBrace
+sym	1556:54:5-1556:54:5	SymCloseVirtualBrace
+sym	1556:54:5-1556:54:5	SymVirtualSemi
+sym	1556:54:5-1559:54:8	SymOpenPragma
+kw	1560:54:9-1579:54:28	KwNO_POSITIVITY_CHECK
+sym	1580:54:29-1583:54:32	SymClosePragma
+comment	1587:54:36-1600:54:49	-- Misplaced.
+sym	1605:55:5-1605:55:5	SymVirtualSemi
+id	1605:55:5-1608:55:8	bar
+sym	1609:55:9-1610:55:10	SymEqual
+id	1611:55:11-1614:55:14	Set
+comment	1616:57:1-1673:57:58	-- Expected warning: -W[no]InvalidNoPositivityCheckPragma
+comment	1674:58:1-1738:58:65	-- NO_POSITIVITY_CHECKING pragmas can only precede a data/record
+comment	1739:59:1-1799:59:61	-- definition or a mutual block (that contains a data/record
+comment	1800:60:1-1815:60:16	-- definition).
+comment	1816:61:1-1854:61:39	-- when scope checking the declaration
+comment	1855:62:1-1872:62:18	--   where3 = Set
+comment	1873:63:1-1885:63:13	--     where
+comment	1886:64:1-1901:64:16	--       mutual
+comment	1902:65:1-1933:65:32	--         record S : Set where
+comment	1934:66:1-1956:66:23	--           inductive
+comment	1957:67:1-1985:67:29	--           field g : S → S
+comment	1986:68:1-2024:68:39	--         {-# NO_POSITIVITY_CHECK #-}
+comment	2025:69:1-2045:69:21	--         bar = Set
+comment	2047:71:1-2087:71:41	-- Expected error: [NotStrictlyPositive]
+comment	2088:72:1-2136:72:49	-- R is not strictly positive, because it occurs
+comment	2137:73:1-2163:73:27	-- to the left of an arrow
+comment	2164:74:1-2190:74:27	-- in the definition of R.
+sym	2192:76:1-2192:76:1	SymCloseVirtualBrace
+sym	2192:76:1-2192:76:1	SymCloseVirtualBrace
+sym	2192:76:1-2192:76:1	SymVirtualSemi
+id	2192:76:1-2198:76:7	where4
+sym	2199:76:8-2200:76:9	SymColon
+id	2201:76:10-2205:76:14	Set1
+sym	2206:77:1-2206:77:1	SymVirtualSemi
+id	2206:77:1-2212:77:7	where4
+sym	2213:77:8-2214:77:9	SymEqual
+id	2215:77:10-2218:77:13	Set
+kw	2221:78:3-2226:78:8	KwWhere
+sym	2229:79:3-2229:79:3	SymOpenVirtualBrace
+sym	2229:79:3-2232:79:6	SymOpenPragma
+kw	2233:79:7-2252:79:26	KwNO_POSITIVITY_CHECK
+sym	2253:79:27-2256:79:30	SymClosePragma
+comment	2262:79:36-2288:79:62	-- Precedes a mutual block
+sym	2291:80:3-2291:80:3	SymVirtualSemi
+kw	2291:80:3-2297:80:9	KwMutual
+sym	2302:81:5-2302:81:5	SymOpenVirtualBrace
+id	2302:81:5-2305:81:8	bar
+sym	2306:81:9-2307:81:10	SymEqual
+id	2308:81:11-2311:81:14	Set
+sym	2316:82:5-2316:82:5	SymVirtualSemi
+kw	2316:82:5-2322:82:11	KwRecord
+id	2323:82:12-2324:82:13	S
+sym	2325:82:14-2326:82:15	SymColon
+id	2327:82:16-2330:82:19	Set
+kw	2331:82:20-2336:82:25	KwWhere
+sym	2343:83:7-2343:83:7	SymOpenVirtualBrace
+kw	2343:83:7-2352:83:16	KwInductive
+sym	2359:84:7-2359:84:7	SymVirtualSemi
+kw	2359:84:7-2364:84:12	KwField
+sym	2365:84:13-2365:84:13	SymOpenVirtualBrace
+id	2365:84:13-2366:84:14	g
+sym	2367:84:15-2368:84:16	SymColon
+id	2369:84:17-2370:84:18	S
+sym	2371:84:19-2372:84:20	SymArrow
+id	2373:84:21-2374:84:22	S
+comment	2388:84:36-2416:84:64	-- No positivity error here!
+sym	2418:86:1-2418:86:1	SymCloseVirtualBrace
+sym	2418:86:1-2418:86:1	SymCloseVirtualBrace
+sym	2418:86:1-2418:86:1	SymCloseVirtualBrace
+sym	2418:86:1-2418:86:1	SymCloseVirtualBrace
+sym	2418:86:1-2418:86:1	SymVirtualSemi
+id	2418:86:1-2424:86:7	where5
+sym	2425:86:8-2426:86:9	SymColon
+id	2427:86:10-2431:86:14	Set1
+sym	2432:87:1-2432:87:1	SymVirtualSemi
+id	2432:87:1-2438:87:7	where5
+sym	2439:87:8-2440:87:9	SymEqual
+id	2441:87:10-2444:87:13	Set
+kw	2447:88:3-2452:88:8	KwWhere
+sym	2457:89:5-2457:89:5	SymOpenVirtualBrace
+kw	2457:89:5-2463:89:11	KwRecord
+id	2464:89:12-2465:89:13	S
+sym	2466:89:14-2467:89:15	SymColon
+id	2468:89:16-2471:89:19	Set
+sym	2476:90:5-2476:90:5	SymVirtualSemi
+sym	2476:90:5-2479:90:8	SymOpenPragma
+kw	2480:90:9-2499:90:28	KwNO_POSITIVITY_CHECK
+sym	2500:90:29-2503:90:32	SymClosePragma
+sym	2508:91:5-2508:91:5	SymVirtualSemi
+kw	2508:91:5-2514:91:11	KwRecord
+id	2515:91:12-2516:91:13	S
+kw	2517:91:14-2522:91:19	KwWhere
+sym	2529:92:7-2529:92:7	SymOpenVirtualBrace
+kw	2529:92:7-2538:92:16	KwInductive
+sym	2545:93:7-2545:93:7	SymVirtualSemi
+kw	2545:93:7-2550:93:12	KwField
+sym	2551:93:13-2551:93:13	SymOpenVirtualBrace
+id	2551:93:13-2552:93:14	g
+sym	2553:93:15-2554:93:16	SymColon
+id	2555:93:17-2556:93:18	S
+sym	2557:93:19-2558:93:20	SymArrow
+id	2559:93:21-2560:93:22	S
+comment	2574:93:36-2602:93:64	-- No positivity error here!
+sym	2604:95:1-2604:95:1	SymCloseVirtualBrace
+sym	2604:95:1-2604:95:1	SymCloseVirtualBrace
+sym	2604:95:1-2604:95:1	SymCloseVirtualBrace
+sym	2604:95:1-2604:95:1	SymVirtualSemi
+id	2604:95:1-2610:95:7	where6
+sym	2611:95:8-2612:95:9	SymColon
+id	2613:95:10-2617:95:14	Set1
+sym	2618:96:1-2618:96:1	SymVirtualSemi
+id	2618:96:1-2624:96:7	where6
+sym	2625:96:8-2626:96:9	SymEqual
+id	2627:96:10-2630:96:13	Set
+kw	2633:97:3-2638:97:8	KwWhere
+sym	2643:98:5-2643:98:5	SymOpenVirtualBrace
+sym	2643:98:5-2646:98:8	SymOpenPragma
+kw	2647:98:9-2666:98:28	KwNO_POSITIVITY_CHECK
+sym	2667:98:29-2670:98:32	SymClosePragma
+sym	2675:99:5-2675:99:5	SymVirtualSemi
+kw	2675:99:5-2681:99:11	KwRecord
+id	2682:99:12-2683:99:13	S
+sym	2684:99:14-2685:99:15	SymColon
+id	2686:99:16-2689:99:19	Set
+sym	2694:100:5-2694:100:5	SymVirtualSemi
+kw	2694:100:5-2700:100:11	KwRecord
+id	2701:100:12-2702:100:13	S
+kw	2703:100:14-2708:100:19	KwWhere
+sym	2715:101:7-2715:101:7	SymOpenVirtualBrace
+kw	2715:101:7-2724:101:16	KwInductive
+sym	2731:102:7-2731:102:7	SymVirtualSemi
+kw	2731:102:7-2736:102:12	KwField
+sym	2737:102:13-2737:102:13	SymOpenVirtualBrace
+id	2737:102:13-2738:102:14	g
+sym	2739:102:15-2740:102:16	SymColon
+id	2741:102:17-2742:102:18	S
+sym	2743:102:19-2744:102:20	SymArrow
+id	2745:102:21-2746:102:22	S
+comment	2760:102:36-2788:102:64	-- No positivity error here!
+comment	2790:104:1-2838:104:49	-- 3. No longer ignored in `record` declaration.
+comment	2839:105:1-2887:105:49	------------------------------------------------
+sym	2889:107:1-2889:107:1	SymCloseVirtualBrace
+sym	2889:107:1-2889:107:1	SymCloseVirtualBrace
+sym	2889:107:1-2889:107:1	SymCloseVirtualBrace
+sym	2889:107:1-2889:107:1	SymVirtualSemi
+kw	2889:107:1-2895:107:7	KwModule
+id	2896:107:8-2904:107:16	InRecord
+kw	2905:107:17-2910:107:22	KwWhere
+sym	2913:108:3-2913:108:3	SymOpenVirtualBrace
+kw	2913:108:3-2919:108:9	KwRecord
+id	2920:108:10-2921:108:11	R
+sym	2922:108:12-2923:108:13	SymColon
+id	2924:108:14-2927:108:17	Set
+kw	2928:108:18-2933:108:23	KwWhere
+sym	2938:109:5-2938:109:5	SymOpenVirtualBrace
+kw	2938:109:5-2947:109:14	KwInductive
+sym	2952:110:5-2952:110:5	SymVirtualSemi
+kw	2952:110:5-2957:110:10	KwField
+sym	2958:110:11-2958:110:11	SymOpenVirtualBrace
+id	2958:110:11-2959:110:12	f
+sym	2960:110:13-2961:110:14	SymColon
+id	2962:110:15-2963:110:16	R
+sym	2964:110:17-2965:110:18	SymArrow
+id	2966:110:19-2967:110:20	R
+comment	2983:110:36-3017:110:70	-- Expected positivity error here.
+sym	3023:112:5-3023:112:5	SymCloseVirtualBrace
+sym	3023:112:5-3023:112:5	SymVirtualSemi
+sym	3023:112:5-3026:112:8	SymOpenPragma
+kw	3027:112:9-3046:112:28	KwNO_POSITIVITY_CHECK
+sym	3047:112:29-3050:112:32	SymClosePragma
+sym	3055:113:5-3055:113:5	SymVirtualSemi
+kw	3055:113:5-3061:113:11	KwRecord
+id	3062:113:12-3063:113:13	S
+sym	3064:113:14-3065:113:15	SymColon
+id	3066:113:16-3069:113:19	Set
+kw	3070:113:20-3075:113:25	KwWhere
+sym	3082:114:7-3082:114:7	SymOpenVirtualBrace
+kw	3082:114:7-3091:114:16	KwInductive
+sym	3098:115:7-3098:115:7	SymVirtualSemi
+kw	3098:115:7-3103:115:12	KwField
+sym	3104:115:13-3104:115:13	SymOpenVirtualBrace
+id	3104:115:13-3105:115:14	g
+sym	3106:115:15-3107:115:16	SymColon
+id	3108:115:17-3109:115:18	S
+sym	3110:115:19-3111:115:20	SymArrow
+id	3112:115:21-3113:115:22	S
+comment	3127:115:36-3143:115:52	-- But not here!
+sym	3149:117:5-3149:117:5	SymCloseVirtualBrace
+sym	3149:117:5-3149:117:5	SymCloseVirtualBrace
+sym	3149:117:5-3149:117:5	SymVirtualSemi
+kw	3149:117:5-3155:117:11	KwRecord
+id	3156:117:12-3158:117:14	R'
+sym	3159:117:15-3160:117:16	SymColon
+id	3161:117:17-3164:117:20	Set
+kw	3165:117:21-3170:117:26	KwWhere
+sym	3177:118:7-3177:118:7	SymOpenVirtualBrace
+kw	3177:118:7-3186:118:16	KwInductive
+sym	3193:119:7-3193:119:7	SymVirtualSemi
+kw	3193:119:7-3198:119:12	KwField
+sym	3199:119:13-3199:119:13	SymOpenVirtualBrace
+id	3199:119:13-3200:119:14	f
+sym	3201:119:15-3202:119:16	SymColon
+id	3203:119:17-3205:119:19	R'
+sym	3206:119:20-3207:119:21	SymArrow
+id	3208:119:22-3210:119:24	R'
+comment	3222:119:36-3256:119:70	-- Expected positivity error here.
+sym	3262:121:5-3262:121:5	SymCloseVirtualBrace
+sym	3262:121:5-3262:121:5	SymCloseVirtualBrace
+sym	3262:121:5-3262:121:5	SymVirtualSemi
+sym	3262:121:5-3265:121:8	SymOpenPragma
+kw	3266:121:9-3285:121:28	KwNO_POSITIVITY_CHECK
+sym	3286:121:29-3289:121:32	SymClosePragma
+sym	3294:122:5-3294:122:5	SymVirtualSemi
+kw	3294:122:5-3300:122:11	KwRecord
+id	3301:122:12-3303:122:14	S'
+sym	3304:122:15-3305:122:16	SymColon
+id	3306:122:17-3309:122:20	Set
+sym	3314:123:5-3314:123:5	SymVirtualSemi
+kw	3314:123:5-3320:123:11	KwRecord
+id	3321:123:12-3323:123:14	S'
+kw	3324:123:15-3329:123:20	KwWhere
+sym	3336:124:7-3336:124:7	SymOpenVirtualBrace
+kw	3336:124:7-3345:124:16	KwInductive
+sym	3352:125:7-3352:125:7	SymVirtualSemi
+kw	3352:125:7-3357:125:12	KwField
+sym	3358:125:13-3358:125:13	SymOpenVirtualBrace
+id	3358:125:13-3359:125:14	g
+sym	3360:125:15-3361:125:16	SymColon
+id	3362:125:17-3364:125:19	S'
+sym	3365:125:20-3366:125:21	SymArrow
+id	3367:125:22-3369:125:24	S'
+comment	3381:125:36-3397:125:52	-- But not here!
+comment	3399:127:1-3439:127:41	-- Expected error: [NotStrictlyPositive]
+comment	3440:128:1-3489:128:50	-- R' is not strictly positive, because it occurs
+comment	3490:129:1-3516:129:27	-- to the left of an arrow
+comment	3517:130:1-3544:130:28	-- in the definition of R'.
+comment	3546:132:1-3586:132:41	-- Expected error: [NotStrictlyPositive]
+comment	3587:133:1-3635:133:49	-- R is not strictly positive, because it occurs
+comment	3636:134:1-3662:134:27	-- to the left of an arrow
+comment	3663:135:1-3689:135:27	-- in the definition of R.
+#end	ok	396

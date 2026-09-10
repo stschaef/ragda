@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/Issue4175.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+str	23:1:23-25:1:25	-v
+str	26:1:26-40:1:40	tc.conv.fun:20
+sym	41:1:41-44:1:44	SymClosePragma
+comment	46:3:1-113:3:68	-- Andreas, 2019-11-06, issue #4175, reported and test case by nad.
+comment	114:4:1-160:4:47	-- Check quantity for function type subtyping.
+sym	162:6:1-162:6:1	SymVirtualSemi
+kw	162:6:1-171:6:10	KwPostulate
+sym	174:7:3-174:7:3	SymOpenVirtualBrace
+id	174:7:3-175:7:4	F
+sym	176:7:5-177:7:6	SymColon
+id	178:7:7-181:7:10	Set
+sym	182:7:11-183:7:12	SymArrow
+id	184:7:13-187:7:16	Set
+sym	190:8:3-190:8:3	SymVirtualSemi
+id	190:8:3-191:8:4	G
+sym	192:8:5-193:8:6	SymColon
+sym	194:8:7-195:8:8	SymOpenParen
+sym	195:8:8-196:8:9	SymAs
+lit	196:8:9-197:8:10	LitNat	0
+id	198:8:11-201:8:14	Set
+sym	202:8:15-203:8:16	SymArrow
+id	204:8:17-207:8:20	Set
+sym	207:8:20-208:8:21	SymCloseParen
+sym	209:8:22-210:8:23	SymArrow
+id	211:8:24-214:8:27	Set
+comment	216:10:1-272:10:57	-- If an erased function is expected, we cannot pass one
+comment	273:11:1-314:11:42	-- that might actually use its arguments.
+sym	316:13:1-316:13:1	SymCloseVirtualBrace
+sym	316:13:1-316:13:1	SymVirtualSemi
+id	316:13:1-326:13:11	ShouldFail
+sym	327:13:12-328:13:13	SymColon
+id	329:13:14-332:13:17	Set
+sym	333:14:1-333:14:1	SymVirtualSemi
+id	333:14:1-343:14:11	ShouldFail
+sym	344:14:12-345:14:13	SymEqual
+id	346:14:14-347:14:15	G
+id	348:14:16-349:14:17	F
+comment	351:16:1-399:16:49	-- Note the eta-expanded version already failed:
+comment	400:17:1-422:17:23	-- Fails = G λ x → F x
+#end	ok	43

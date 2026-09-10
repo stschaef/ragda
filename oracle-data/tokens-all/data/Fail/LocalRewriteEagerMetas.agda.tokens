@@ -1,0 +1,108 @@
+#agda-tokens	1
+#file	Fail/LocalRewriteEagerMetas.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-30:1:30	--local-rewriting
+str	31:1:31-42:1:42	--rewriting
+sym	43:1:43-46:1:46	SymClosePragma
+sym	48:3:1-48:3:1	SymVirtualSemi
+kw	48:3:1-52:3:5	KwOpen
+kw	53:3:6-59:3:12	KwImport
+qid	60:3:13-76:3:29	60:3:13-65:3:18=Agda	65:3:18-73:3:26=Builtin	73:3:26-76:3:29=Nat
+sym	77:4:1-77:4:1	SymVirtualSemi
+kw	77:4:1-81:4:5	KwOpen
+kw	82:4:6-88:4:12	KwImport
+qid	89:4:13-110:4:34	89:4:13-94:4:18=Agda	94:4:18-102:4:26=Builtin	102:4:26-110:4:34=Equality
+sym	111:5:1-111:5:1	SymVirtualSemi
+kw	111:5:1-115:5:5	KwOpen
+kw	116:5:6-122:5:12	KwImport
+qid	123:5:13-152:5:42	123:5:13-128:5:18=Agda	128:5:18-136:5:26=Builtin	136:5:26-145:5:35=Equality	145:5:35-152:5:42=Rewrite
+comment	154:7:1-182:7:29	-- Test case by Jesper Cockx
+sym	183:8:1-183:8:1	SymVirtualSemi
+kw	183:8:1-189:8:7	KwModule
+id	190:8:8-212:8:30	LocalRewriteEagerMetas
+kw	213:8:31-218:8:36	KwWhere
+comment	220:10:1-262:10:43	-- Hack to stop "foo"s meta getting frozen
+sym	263:11:1-263:11:1	SymOpenVirtualBrace
+sym	263:11:1-263:11:1	SymCloseVirtualBrace
+sym	263:11:1-263:11:1	SymVirtualSemi
+id	263:11:1-269:11:7	MUTUAL
+sym	270:11:8-271:11:9	SymColon
+id	272:11:10-276:11:14	Set₁
+sym	278:13:1-278:13:1	SymVirtualSemi
+id	278:13:1-281:13:4	foo
+sym	282:13:5-283:13:6	SymColon
+sym	284:13:7-285:13:8	SymOpenParen
+id	285:13:8-288:13:11	Nat
+sym	289:13:12-290:13:13	SymArrow
+id	291:13:14-294:13:17	Nat
+sym	294:13:17-295:13:18	SymCloseParen
+sym	296:13:19-297:13:20	SymArrow
+id	298:13:21-301:13:24	Nat
+sym	302:13:25-303:13:26	SymArrow
+id	304:13:27-307:13:30	Nat
+sym	308:14:1-308:14:1	SymVirtualSemi
+id	308:14:1-311:14:4	foo
+id	312:14:5-313:14:6	f
+id	314:14:7-315:14:8	x
+sym	316:14:9-317:14:10	SymEqual
+sym	318:14:11-319:14:12	SymUnderscore
+sym	321:16:1-321:16:1	SymVirtualSemi
+kw	321:16:1-327:16:7	KwModule
+id	328:16:8-329:16:9	M
+sym	330:16:10-331:16:11	SymOpenParen
+id	331:16:11-332:16:12	f
+sym	333:16:13-334:16:14	SymColon
+id	335:16:15-338:16:18	Nat
+sym	339:16:19-340:16:20	SymArrow
+id	341:16:21-344:16:24	Nat
+sym	344:16:24-345:16:25	SymCloseParen
+sym	346:16:26-347:16:27	SymOpenParen
+id	347:16:27-348:16:28	x
+sym	349:16:29-350:16:30	SymColon
+id	351:16:31-354:16:34	Nat
+sym	354:16:34-355:16:35	SymCloseParen
+sym	356:16:36-357:16:37	SymOpenParen
+sym	357:16:37-358:16:38	SymAs
+kw	358:16:38-365:16:45	KwRewrite
+id	366:16:46-367:16:47	r
+sym	368:16:48-369:16:49	SymColon
+id	370:16:50-371:16:51	f
+id	372:16:52-373:16:53	x
+id	374:16:54-375:16:55	≡
+lit	376:16:56-377:16:57	LitNat	0
+sym	377:16:57-378:16:58	SymCloseParen
+kw	379:16:59-384:16:64	KwWhere
+sym	388:18:3-388:18:3	SymOpenVirtualBrace
+id	388:18:3-394:18:9	solve1
+sym	395:18:10-396:18:11	SymColon
+id	397:18:12-400:18:15	foo
+id	401:18:16-402:18:17	f
+id	403:18:18-404:18:19	x
+id	405:18:20-406:18:21	≡
+lit	407:18:22-408:18:23	LitNat	0
+sym	411:19:3-411:19:3	SymVirtualSemi
+id	411:19:3-417:19:9	solve1
+sym	418:19:10-419:19:11	SymEqual
+id	420:19:12-424:19:16	refl
+sym	428:21:3-428:21:3	SymVirtualSemi
+id	428:21:3-434:21:9	solve2
+sym	435:21:10-436:21:11	SymColon
+id	437:21:12-440:21:15	foo
+id	441:21:16-442:21:17	f
+id	443:21:18-444:21:19	x
+id	445:21:20-446:21:21	≡
+id	447:21:22-448:21:23	f
+id	449:21:24-450:21:25	x
+sym	453:22:3-453:22:3	SymVirtualSemi
+id	453:22:3-459:22:9	solve2
+sym	460:22:10-461:22:11	SymEqual
+id	462:22:12-466:22:16	refl
+sym	468:24:1-468:24:1	SymCloseVirtualBrace
+sym	468:24:1-468:24:1	SymVirtualSemi
+id	468:24:1-474:24:7	MUTUAL
+sym	475:24:8-476:24:9	SymEqual
+id	477:24:10-480:24:13	Set
+#end	ok	104

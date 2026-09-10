@@ -1,0 +1,89 @@
+#agda-tokens	1
+#file	Succeed/TranspReflPair.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-48:1:48	-vtc.conv.term.cubical:30
+sym	49:1:49-52:1:52	SymClosePragma
+sym	53:2:1-53:2:1	SymVirtualSemi
+kw	53:2:1-59:2:7	KwModule
+id	60:2:8-74:2:22	TranspReflPair
+kw	75:2:23-80:2:28	KwWhere
+sym	82:4:1-82:4:1	SymOpenVirtualBrace
+sym	82:4:1-82:4:1	SymCloseVirtualBrace
+sym	82:4:1-82:4:1	SymVirtualSemi
+kw	82:4:1-86:4:5	KwOpen
+kw	87:4:6-93:4:12	KwImport
+qid	94:4:13-116:4:35	94:4:13-99:4:18=Agda	99:4:18-109:4:28=Primitive	109:4:28-116:4:35=Cubical
+kw	117:4:36-125:4:44	KwRenaming
+sym	126:4:45-127:4:46	SymOpenParen
+id	127:4:46-135:4:54	primIMax
+id	136:4:55-138:4:57	to
+id	139:4:58-142:4:61	_∨_
+sym	143:4:62-144:4:63	SymSemi
+id	145:4:64-153:4:72	primINeg
+id	154:4:73-156:4:75	to
+id	157:4:76-159:4:78	~_
+sym	159:4:78-160:4:79	SymSemi
+id	161:4:80-170:4:89	primHComp
+id	171:4:90-173:4:92	to
+id	174:4:93-179:4:98	hcomp
+sym	179:4:98-180:4:99	SymSemi
+id	181:4:100-189:4:108	primComp
+id	190:4:109-192:4:111	to
+id	193:4:112-197:4:116	comp
+sym	197:4:116-198:4:117	SymSemi
+id	199:4:118-209:4:128	primTransp
+id	210:4:129-212:4:131	to
+id	213:4:132-219:4:138	transp
+sym	219:4:138-220:4:139	SymCloseParen
+sym	221:5:1-221:5:1	SymVirtualSemi
+kw	221:5:1-225:5:5	KwOpen
+kw	226:5:6-232:5:12	KwImport
+qid	233:5:13-258:5:38	233:5:13-238:5:18=Agda	238:5:18-246:5:26=Builtin	246:5:26-254:5:34=Cubical	254:5:34-258:5:38=Path
+sym	259:6:1-259:6:1	SymVirtualSemi
+kw	259:6:1-263:6:5	KwOpen
+kw	264:6:6-270:6:12	KwImport
+qid	271:6:13-289:6:31	271:6:13-276:6:18=Agda	276:6:18-284:6:26=Builtin	284:6:26-289:6:31=Sigma
+sym	290:7:1-290:7:1	SymVirtualSemi
+kw	290:7:1-294:7:5	KwOpen
+kw	295:7:6-301:7:12	KwImport
+qid	302:7:13-318:7:29	302:7:13-307:7:18=Agda	307:7:18-315:7:26=Builtin	315:7:26-318:7:29=Nat
+comment	320:9:1-392:9:73	-- Transp on Σ behaves as though "defined by copattern matching" but the
+comment	393:10:1-458:10:66	-- conversion checker really wants to avoid eta-expanding cubical
+comment	459:11:1-530:11:72	-- primitives to not cause performance meltdowns when one or both sides
+comment	531:12:1-590:12:60	-- are blocked on a meta (rather than being good neutrals).
+comment	591:13:1-593:13:3	--
+comment	594:14:1-660:14:67	-- But in this case the transport is a pair that contains the same
+comment	661:15:1-714:15:54	-- components as the other pair and we can't skip it!
+sym	716:17:1-716:17:1	SymVirtualSemi
+id	716:17:1-721:17:6	test1
+sym	722:17:7-723:17:8	SymColon
+kw	724:17:9-725:17:10	KwForall
+id	726:17:11-727:17:12	x
+sym	728:17:13-729:17:14	SymArrow
+id	730:17:15-736:17:21	transp
+sym	737:17:22-738:17:23	SymOpenParen
+sym	738:17:23-739:17:24	SymLambda
+id	740:17:25-741:17:26	i
+sym	742:17:27-743:17:28	SymArrow
+id	744:17:29-745:17:30	Σ
+id	746:17:31-749:17:34	Nat
+sym	750:17:35-751:17:36	SymLambda
+sym	752:17:37-753:17:38	SymUnderscore
+sym	754:17:39-755:17:40	SymArrow
+id	756:17:41-759:17:44	Nat
+sym	759:17:44-760:17:45	SymCloseParen
+id	761:17:46-763:17:48	i0
+id	764:17:49-765:17:50	x
+id	766:17:51-767:17:52	≡
+id	768:17:53-769:17:54	x
+sym	770:18:1-770:18:1	SymVirtualSemi
+id	770:18:1-775:18:6	test1
+id	776:18:7-777:18:8	x
+id	778:18:9-779:18:10	i
+sym	780:18:11-781:18:12	SymEqual
+id	782:18:13-783:18:14	x
+#end	ok	85

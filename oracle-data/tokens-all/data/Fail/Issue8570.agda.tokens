@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	Fail/Issue8570.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-58:3:31	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-58:3:31=Sigma
+sym	60:5:1-60:5:1	SymVirtualSemi
+id	60:5:1-65:5:6	Works
+sym	66:5:7-67:5:8	SymColon
+id	68:5:9-72:5:13	Set₁
+sym	73:6:1-73:6:1	SymVirtualSemi
+id	73:6:1-78:6:6	Works
+sym	79:6:7-80:6:8	SymEqual
+id	81:6:9-82:6:10	Σ
+sym	83:6:11-84:6:12	SymUnderscore
+sym	85:6:13-86:6:14	SymLambda
+sym	87:6:15-88:6:16	SymOpenParen
+sym	88:6:16-89:6:17	SymUnderscore
+sym	90:6:18-91:6:19	SymColon
+sym	92:6:20-93:6:21	SymOpenParen
+sym	93:6:21-94:6:22	SymAs
+lit	94:6:22-95:6:23	LitNat	0
+id	96:6:24-97:6:25	A
+sym	98:6:26-99:6:27	SymColon
+id	100:6:28-103:6:31	Set
+sym	103:6:31-104:6:32	SymCloseParen
+sym	105:6:33-106:6:34	SymArrow
+id	107:6:35-108:6:36	A
+sym	108:6:36-109:6:37	SymCloseParen
+sym	110:6:38-111:6:39	SymArrow
+id	112:6:40-115:6:43	Set
+#end	ok	34

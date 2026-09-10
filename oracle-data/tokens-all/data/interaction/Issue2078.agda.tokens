@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	interaction/Issue2078.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-07-01 issue #2078
+comment	36:2:1-101:2:66	-- Holes in postponed type-checking problems cannot be worked on.
+comment	103:4:1-139:4:37	-- {-# OPTIONS -v interaction:30 #-}
+comment	140:5:1-186:5:47	-- {-# OPTIONS -v tc.term.exlam:30 -v tc:5 #-}
+sym	188:7:1-188:7:1	SymOpenVirtualBrace
+id	188:7:1-192:7:5	test
+sym	193:7:6-194:7:7	SymColon
+id	195:7:8-198:7:11	Set
+sym	199:7:12-200:7:13	SymArrow
+id	201:7:14-204:7:17	Set
+sym	205:8:1-205:8:1	SymVirtualSemi
+id	205:8:1-209:8:5	test
+id	210:8:6-211:8:7	A
+sym	212:8:8-213:8:9	SymEqual
+sym	214:8:10-215:8:11	SymOpenParen
+sym	215:8:11-216:8:12	SymLambda
+sym	216:8:12-217:8:13	SymOpenBrace
+id	218:8:14-219:8:15	B
+sym	220:8:16-221:8:17	SymArrow
+sym	222:8:18-227:8:23	SymQuestionMark
+sym	227:8:23-228:8:24	SymCloseBrace
+sym	228:8:24-229:8:25	SymCloseParen
+id	230:8:26-231:8:27	A
+comment	233:10:1-256:10:24	-- splitting on B gives
+comment	257:11:1-300:11:44	-- No type nor action available for hole ?0
+#end	ok	25

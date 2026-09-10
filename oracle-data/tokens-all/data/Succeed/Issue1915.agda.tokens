@@ -1,0 +1,91 @@
+#agda-tokens	1
+#file	Succeed/Issue1915.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwRecord
+id	9:2:8-16:2:15	Pointed
+sym	17:2:16-18:2:17	SymOpenParen
+id	18:2:17-19:2:18	A
+sym	20:2:19-21:2:20	SymColon
+id	22:2:21-25:2:24	Set
+sym	25:2:24-26:2:25	SymCloseParen
+sym	27:2:26-28:2:27	SymColon
+id	29:2:28-32:2:31	Set
+kw	33:2:32-38:2:37	KwWhere
+sym	41:3:3-41:3:3	SymOpenVirtualBrace
+kw	41:3:3-46:3:8	KwField
+sym	51:4:5-51:4:5	SymOpenVirtualBrace
+id	51:4:5-56:4:10	point
+sym	57:4:11-58:4:12	SymColon
+id	59:4:13-60:4:14	A
+sym	62:6:1-62:6:1	SymCloseVirtualBrace
+sym	62:6:1-62:6:1	SymCloseVirtualBrace
+sym	62:6:1-62:6:1	SymVirtualSemi
+id	62:6:1-67:6:6	point
+sym	68:6:7-69:6:8	SymColon
+sym	70:6:9-71:6:10	SymOpenBrace
+id	71:6:10-72:6:11	A
+sym	73:6:12-74:6:13	SymColon
+id	75:6:14-78:6:17	Set
+sym	78:6:17-79:6:18	SymCloseBrace
+sym	80:6:19-81:6:20	SymDoubleOpenBrace True
+id	82:6:21-83:6:22	p
+sym	84:6:23-85:6:24	SymColon
+id	86:6:25-93:6:32	Pointed
+id	94:6:33-95:6:34	A
+sym	96:6:35-97:6:36	SymDoubleCloseBrace True
+sym	98:6:37-99:6:38	SymArrow
+id	100:6:39-101:6:40	A
+sym	102:7:1-102:7:1	SymVirtualSemi
+id	102:7:1-107:7:6	point
+sym	108:7:7-109:7:8	SymDoubleOpenBrace True
+id	110:7:9-111:7:10	p
+sym	112:7:11-113:7:12	SymEqual
+id	114:7:13-115:7:14	p
+sym	116:7:15-117:7:16	SymDoubleCloseBrace True
+sym	118:7:17-119:7:18	SymEqual
+qid	120:7:19-133:7:32	120:7:19-128:7:27=Pointed	128:7:27-133:7:32=point
+id	134:7:33-135:7:34	p
+sym	137:9:1-137:9:1	SymVirtualSemi
+kw	137:9:1-143:9:7	KwRecord
+id	144:9:8-145:9:9	R
+sym	146:9:10-147:9:11	SymColon
+id	148:9:12-152:9:16	Set₁
+kw	153:9:17-158:9:22	KwWhere
+sym	161:10:3-161:10:3	SymOpenVirtualBrace
+kw	161:10:3-166:10:8	KwField
+sym	171:11:5-171:11:5	SymOpenVirtualBrace
+id	171:11:5-172:11:6	A
+sym	173:11:7-174:11:8	SymColon
+id	175:11:9-178:11:12	Set
+sym	183:12:5-183:12:5	SymVirtualSemi
+kw	183:12:5-191:12:13	KwInstance
+sym	198:13:7-198:13:7	SymOpenVirtualBrace
+id	198:13:7-208:13:17	is-pointed
+sym	209:13:18-210:13:19	SymColon
+id	211:13:20-218:13:27	Pointed
+id	219:13:28-220:13:29	A
+sym	222:15:1-222:15:1	SymCloseVirtualBrace
+sym	222:15:1-222:15:1	SymCloseVirtualBrace
+sym	222:15:1-222:15:1	SymCloseVirtualBrace
+sym	222:15:1-222:15:1	SymVirtualSemi
+kw	222:15:1-231:15:10	KwPostulate
+sym	234:16:3-234:16:3	SymOpenVirtualBrace
+id	234:16:3-235:16:4	r
+sym	236:16:5-237:16:6	SymColon
+id	238:16:7-239:16:8	R
+sym	241:18:1-241:18:1	SymCloseVirtualBrace
+sym	241:18:1-241:18:1	SymVirtualSemi
+kw	241:18:1-245:18:5	KwOpen
+id	246:18:6-247:18:7	R
+id	248:18:8-249:18:9	r
+sym	251:20:1-251:20:1	SymVirtualSemi
+id	251:20:1-252:20:2	x
+sym	253:20:3-254:20:4	SymColon
+qid	255:20:5-258:20:8	255:20:5-257:20:7=R	257:20:7-258:20:8=A
+id	259:20:9-260:20:10	r
+sym	261:21:1-261:21:1	SymVirtualSemi
+id	261:21:1-262:21:2	x
+sym	263:21:3-264:21:4	SymEqual
+id	265:21:5-270:21:10	point
+#end	ok	87

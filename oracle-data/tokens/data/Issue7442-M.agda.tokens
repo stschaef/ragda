@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Issue7442-M.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+sym	2:2:1-5:2:4	SymOpenPragma
+kw	6:2:5-13:2:12	KwOPTIONS
+str	14:2:13-23:2:22	--erasure
+str	24:2:23-33:2:32	--cubical
+sym	34:2:33-37:2:36	SymClosePragma
+sym	39:4:1-39:4:1	SymVirtualSemi
+kw	39:4:1-43:4:5	KwData
+id	44:4:6-45:4:7	⊥
+sym	46:4:8-47:4:9	SymColon
+id	48:4:10-51:4:13	Set
+kw	52:4:14-57:4:19	KwWhere
+sym	59:6:1-59:6:1	SymOpenVirtualBrace
+sym	59:6:1-59:6:1	SymCloseVirtualBrace
+sym	59:6:1-59:6:1	SymVirtualSemi
+kw	59:6:1-65:6:7	KwRecord
+id	66:6:8-67:6:9	R
+sym	68:6:10-69:6:11	SymColon
+id	70:6:12-73:6:15	Set
+kw	74:6:16-79:6:21	KwWhere
+sym	82:7:3-82:7:3	SymOpenVirtualBrace
+kw	82:7:3-87:7:8	KwField
+sym	92:8:5-92:8:5	SymOpenVirtualBrace
+id	92:8:5-93:8:6	f
+sym	94:8:7-95:8:8	SymColon
+id	96:8:9-97:8:10	⊥
+#end	ok	26

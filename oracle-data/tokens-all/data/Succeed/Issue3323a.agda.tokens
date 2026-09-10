@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Succeed/Issue3323a.agda
+#filetype	AgdaFileType
+comment	1:1:1-68:1:68	-- Andreas, 2018-10-27, issue #3323, reported by Guillaume Brunerie
+comment	69:2:1-71:2:3	--
+comment	72:3:1-130:3:59	-- Mismatches between original and repeated parameter list
+comment	131:4:1-169:4:39	-- should not lead to internal errors.
+sym	171:6:1-171:6:1	SymOpenVirtualBrace
+kw	171:6:1-175:6:5	KwOpen
+kw	176:6:6-182:6:12	KwImport
+qid	183:6:13-200:6:30	183:6:13-188:6:18=Agda	188:6:18-196:6:26=Builtin	196:6:26-200:6:30=Bool
+sym	201:7:1-201:7:1	SymVirtualSemi
+kw	201:7:1-205:7:5	KwOpen
+kw	206:7:6-212:7:12	KwImport
+qid	213:7:13-234:7:34	213:7:13-218:7:18=Agda	218:7:18-226:7:26=Builtin	226:7:26-234:7:34=Equality
+sym	236:9:1-236:9:1	SymVirtualSemi
+kw	236:9:1-240:9:5	KwData
+id	241:9:6-242:9:7	T
+sym	243:9:8-244:9:9	SymOpenParen
+id	244:9:9-245:9:10	b
+sym	246:9:11-247:9:12	SymColon
+id	248:9:13-252:9:17	Bool
+sym	252:9:17-253:9:18	SymCloseParen
+sym	254:9:19-255:9:20	SymColon
+id	256:9:21-259:9:24	Set
+sym	260:10:1-260:10:1	SymVirtualSemi
+kw	260:10:1-264:10:5	KwData
+id	265:10:6-266:10:7	T
+sym	267:10:8-268:10:9	SymDot
+id	268:10:9-269:10:10	b
+kw	270:10:11-275:10:16	KwWhere
+comment	277:10:18-303:10:44	-- Cannot change relevance
+sym	306:11:3-306:11:3	SymOpenVirtualBrace
+id	306:11:3-307:11:4	c
+sym	308:11:5-309:11:6	SymColon
+id	310:11:7-314:11:11	Bool
+sym	315:11:12-316:11:13	SymArrow
+id	317:11:14-318:11:15	T
+id	319:11:16-320:11:17	b
+comment	322:13:1-337:13:16	-- Should fail.
+#end	ok	37

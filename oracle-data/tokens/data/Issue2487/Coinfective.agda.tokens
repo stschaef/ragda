@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Issue2487/Coinfective.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-40:1:40	--cubical-compatible
+str	41:1:41-67:1:67	--no-universe-polymorphism
+str	68:1:68-84:1:84	--no-sized-types
+str	85:1:85-101:1:101	--no-guardedness
+sym	102:1:102-105:1:105	SymClosePragma
+sym	106:2:1-106:2:1	SymVirtualSemi
+kw	106:2:1-112:2:7	KwModule
+qid	113:2:8-134:2:29	113:2:8-123:2:18=Issue2487	123:2:18-134:2:29=Coinfective
+kw	135:2:30-140:2:35	KwWhere
+sym	142:4:1-142:4:1	SymOpenVirtualBrace
+sym	142:4:1-142:4:1	SymCloseVirtualBrace
+#end	ok	15

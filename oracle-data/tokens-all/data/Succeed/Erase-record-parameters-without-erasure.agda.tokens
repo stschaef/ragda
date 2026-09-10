@@ -1,0 +1,9 @@
+#agda-tokens	1
+#file	Succeed/Erase-record-parameters-without-erasure.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-38:1:38	--erase-record-parameters
+sym	39:1:39-42:1:42	SymClosePragma
+#end	ok	5

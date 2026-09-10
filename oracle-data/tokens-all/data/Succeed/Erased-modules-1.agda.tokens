@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Succeed/Erased-modules-1.agda
+#filetype	AgdaFileType
+comment	1:1:1-40:1:40	-- Everything in this module is erased.
+sym	42:3:1-42:3:1	SymOpenVirtualBrace
+sym	42:3:1-45:3:4	SymOpenPragma
+kw	46:3:5-53:3:12	KwOPTIONS
+str	54:3:13-63:3:22	--erasure
+sym	64:3:23-67:3:26	SymClosePragma
+sym	69:5:1-69:5:1	SymVirtualSemi
+kw	69:5:1-75:5:7	KwModule
+sym	76:5:8-77:5:9	SymAs
+lit	77:5:9-78:5:10	LitNat	0
+id	79:5:11-95:5:27	Erased-modules-1
+kw	96:5:28-101:5:33	KwWhere
+sym	103:7:1-103:7:1	SymOpenVirtualBrace
+sym	103:7:1-103:7:1	SymCloseVirtualBrace
+sym	103:7:1-103:7:1	SymVirtualSemi
+kw	103:7:1-107:7:5	KwOpen
+kw	108:7:6-114:7:12	KwImport
+qid	115:7:13-132:7:30	115:7:13-120:7:18=Agda	120:7:18-128:7:26=Builtin	128:7:26-132:7:30=Bool
+sym	134:9:1-134:9:1	SymVirtualSemi
+sym	134:9:1-135:9:2	SymAs
+id	135:9:2-136:9:3	ω
+id	137:9:4-140:9:7	not
+sym	141:9:8-142:9:9	SymColon
+sym	143:9:10-144:9:11	SymAs
+lit	144:9:11-145:9:12	LitNat	0
+id	146:9:13-150:9:17	Bool
+sym	151:9:18-152:9:19	SymArrow
+id	153:9:20-157:9:24	Bool
+sym	158:10:1-158:10:1	SymVirtualSemi
+id	158:10:1-161:10:4	not
+id	162:10:5-166:10:9	true
+sym	168:10:11-169:10:12	SymEqual
+id	170:10:13-175:10:18	false
+sym	176:11:1-176:11:1	SymVirtualSemi
+id	176:11:1-179:11:4	not
+id	180:11:5-185:11:10	false
+sym	186:11:11-187:11:12	SymEqual
+id	188:11:13-192:11:17	true
+#end	ok	38

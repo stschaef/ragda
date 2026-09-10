@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Compiler/simple/Issue1632.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-25:1:25	--copatterns
+sym	26:1:26-29:1:29	SymClosePragma
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-57:3:27	43:3:13-50:3:20=Common	50:3:20-57:3:27=Prelude
+sym	59:5:1-59:5:1	SymVirtualSemi
+kw	59:5:1-65:5:7	KwRecord
+id	66:5:8-67:5:9	R
+sym	68:5:10-69:5:11	SymColon
+id	70:5:12-73:5:15	Set
+kw	74:5:16-79:5:21	KwWhere
+sym	82:6:3-82:6:3	SymOpenVirtualBrace
+kw	82:6:3-87:6:8	KwField
+sym	92:7:5-92:7:5	SymOpenVirtualBrace
+id	92:7:5-94:7:7	f1
+sym	95:7:8-96:7:9	SymColon
+id	97:7:10-100:7:13	Nat
+sym	105:8:5-105:8:5	SymVirtualSemi
+id	105:8:5-107:8:7	f2
+sym	108:8:8-109:8:9	SymColon
+id	110:8:10-116:8:16	String
+sym	118:10:1-118:10:1	SymCloseVirtualBrace
+sym	118:10:1-118:10:1	SymCloseVirtualBrace
+sym	118:10:1-118:10:1	SymVirtualSemi
+id	118:10:1-119:10:2	r
+sym	120:10:3-121:10:4	SymColon
+id	122:10:5-123:10:6	R
+sym	124:11:1-124:11:1	SymVirtualSemi
+qid	124:11:1-128:11:5	124:11:1-126:11:3=R	126:11:3-128:11:5=f1
+id	129:11:6-130:11:7	r
+sym	131:11:8-132:11:9	SymEqual
+lit	133:11:10-134:11:11	LitNat	5
+sym	135:12:1-135:12:1	SymVirtualSemi
+qid	135:12:1-139:12:5	135:12:1-137:12:3=R	137:12:3-139:12:5=f2
+id	140:12:6-141:12:7	r
+sym	142:12:8-143:12:9	SymEqual
+lit	144:12:10-149:12:15	LitString	yes
+sym	151:14:1-151:14:1	SymVirtualSemi
+id	151:14:1-155:14:5	main
+sym	156:14:6-157:14:7	SymEqual
+id	158:14:8-166:14:16	putStrLn
+sym	167:14:17-168:14:18	SymOpenParen
+qid	168:14:18-172:14:22	168:14:18-170:14:20=R	170:14:20-172:14:22=f2
+id	173:14:23-174:14:24	r
+sym	174:14:24-175:14:25	SymCloseParen
+#end	ok	49

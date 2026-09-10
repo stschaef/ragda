@@ -1,0 +1,159 @@
+#agda-tokens	1
+#file	Succeed/InstanceExpensiveContext.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	InstanceExpensiveContext
+kw	33:1:33-38:1:38	KwWhere
+sym	40:3:1-40:3:1	SymOpenVirtualBrace
+sym	40:3:1-40:3:1	SymCloseVirtualBrace
+sym	40:3:1-40:3:1	SymVirtualSemi
+kw	40:3:1-44:3:5	KwOpen
+kw	45:3:6-51:3:12	KwImport
+qid	52:3:13-69:3:30	52:3:13-57:3:18=Agda	57:3:18-65:3:26=Builtin	65:3:26-69:3:30=Unit
+sym	70:4:1-70:4:1	SymVirtualSemi
+kw	70:4:1-74:4:5	KwOpen
+kw	75:4:6-81:4:12	KwImport
+qid	82:4:13-98:4:29	82:4:13-87:4:18=Agda	87:4:18-95:4:26=Builtin	95:4:26-98:4:29=Nat
+sym	100:6:1-100:6:1	SymVirtualSemi
+id	100:6:1-103:6:4	ack
+sym	104:6:5-105:6:6	SymColon
+id	106:6:7-109:6:10	Nat
+sym	110:6:11-111:6:12	SymArrow
+id	112:6:13-115:6:16	Nat
+sym	116:6:17-117:6:18	SymArrow
+id	118:6:19-121:6:22	Nat
+sym	122:7:1-122:7:1	SymVirtualSemi
+id	122:7:1-125:7:4	ack
+id	126:7:5-130:7:9	zero
+id	134:7:13-135:7:14	n
+sym	142:7:21-143:7:22	SymEqual
+id	144:7:23-147:7:26	suc
+id	148:7:27-149:7:28	n
+sym	150:8:1-150:8:1	SymVirtualSemi
+id	150:8:1-153:8:4	ack
+sym	154:8:5-155:8:6	SymOpenParen
+id	155:8:6-158:8:9	suc
+id	159:8:10-160:8:11	m
+sym	160:8:11-161:8:12	SymCloseParen
+id	162:8:13-166:8:17	zero
+sym	170:8:21-171:8:22	SymEqual
+id	172:8:23-175:8:26	ack
+id	176:8:27-177:8:28	m
+lit	178:8:29-179:8:30	LitNat	1
+sym	180:9:1-180:9:1	SymVirtualSemi
+id	180:9:1-183:9:4	ack
+sym	184:9:5-185:9:6	SymOpenParen
+id	185:9:6-188:9:9	suc
+id	189:9:10-190:9:11	m
+sym	190:9:11-191:9:12	SymCloseParen
+sym	192:9:13-193:9:14	SymOpenParen
+id	193:9:14-196:9:17	suc
+id	197:9:18-198:9:19	n
+sym	198:9:19-199:9:20	SymCloseParen
+sym	200:9:21-201:9:22	SymEqual
+id	202:9:23-205:9:26	ack
+id	206:9:27-207:9:28	m
+sym	208:9:29-209:9:30	SymOpenParen
+id	209:9:30-212:9:33	ack
+sym	213:9:34-214:9:35	SymOpenParen
+id	214:9:35-217:9:38	suc
+id	218:9:39-219:9:40	m
+sym	219:9:40-220:9:41	SymCloseParen
+id	221:9:42-222:9:43	n
+sym	222:9:43-223:9:44	SymCloseParen
+sym	225:11:1-225:11:1	SymVirtualSemi
+id	225:11:1-234:11:10	force-nat
+sym	235:11:11-236:11:12	SymColon
+id	237:11:13-240:11:16	Nat
+sym	241:11:17-242:11:18	SymArrow
+id	243:11:19-246:11:22	Set
+sym	247:12:1-247:12:1	SymVirtualSemi
+id	247:12:1-256:12:10	force-nat
+id	257:12:11-261:12:15	zero
+sym	265:12:19-266:12:20	SymEqual
+id	267:12:21-268:12:22	⊤
+sym	269:13:1-269:13:1	SymVirtualSemi
+id	269:13:1-278:13:10	force-nat
+sym	279:13:11-280:13:12	SymOpenParen
+id	280:13:12-283:13:15	suc
+id	284:13:16-285:13:17	x
+sym	285:13:17-286:13:18	SymCloseParen
+sym	287:13:19-288:13:20	SymEqual
+id	289:13:21-298:13:30	force-nat
+id	299:13:31-300:13:32	x
+sym	302:15:1-302:15:1	SymVirtualSemi
+id	302:15:1-306:15:5	auto
+sym	307:15:6-308:15:7	SymColon
+sym	309:15:8-310:15:9	SymOpenBrace
+id	310:15:9-311:15:10	A
+sym	312:15:11-313:15:12	SymColon
+id	314:15:13-317:15:16	Set
+sym	317:15:16-318:15:17	SymCloseBrace
+sym	319:15:18-320:15:19	SymDoubleOpenBrace True
+sym	321:15:20-322:15:21	SymUnderscore
+sym	323:15:22-324:15:23	SymColon
+id	325:15:24-326:15:25	A
+sym	327:15:26-328:15:27	SymDoubleCloseBrace True
+sym	329:15:28-330:15:29	SymArrow
+id	331:15:30-332:15:31	A
+sym	333:16:1-333:16:1	SymVirtualSemi
+id	333:16:1-337:16:5	auto
+sym	338:16:6-339:16:7	SymDoubleOpenBrace True
+id	340:16:8-341:16:9	x
+sym	342:16:10-343:16:11	SymDoubleCloseBrace True
+sym	344:16:12-345:16:13	SymEqual
+id	346:16:14-347:16:15	x
+sym	349:18:1-349:18:1	SymVirtualSemi
+kw	349:18:1-358:18:10	KwPostulate
+sym	361:19:3-361:19:3	SymOpenVirtualBrace
+id	361:19:3-362:19:4	T
+sym	363:19:5-364:19:6	SymColon
+id	365:19:7-368:19:10	Set
+sym	371:20:3-371:20:3	SymVirtualSemi
+kw	371:20:3-379:20:11	KwInstance
+sym	380:20:12-380:20:12	SymOpenVirtualBrace
+id	380:20:12-381:20:13	x
+sym	382:20:14-383:20:15	SymColon
+id	384:20:16-385:20:17	T
+comment	387:22:1-458:22:72	-- tests that instance search doesn't go into a tailspin if the context
+comment	459:23:1-514:23:56	-- contains variables whose type is difficult to reduce
+sym	516:25:1-516:25:1	SymCloseVirtualBrace
+sym	516:25:1-516:25:1	SymCloseVirtualBrace
+sym	516:25:1-516:25:1	SymVirtualSemi
+id	516:25:1-518:25:3	t1
+sym	519:25:4-520:25:5	SymColon
+id	521:25:6-530:25:15	force-nat
+sym	531:25:16-532:25:17	SymOpenParen
+id	532:25:17-535:25:20	ack
+lit	536:25:21-537:25:22	LitNat	4
+lit	538:25:23-539:25:24	LitNat	4
+sym	539:25:24-540:25:25	SymCloseParen
+sym	541:25:26-542:25:27	SymArrow
+id	543:25:28-544:25:29	T
+sym	545:26:1-545:26:1	SymVirtualSemi
+id	545:26:1-547:26:3	t1
+sym	548:26:4-549:26:5	SymUnderscore
+sym	550:26:6-551:26:7	SymEqual
+id	552:26:8-556:26:12	auto
+sym	558:28:1-558:28:1	SymVirtualSemi
+id	558:28:1-560:28:3	t2
+sym	561:28:4-562:28:5	SymColon
+sym	563:28:6-564:28:7	SymOpenParen
+id	564:28:7-565:28:8	⊤
+sym	566:28:9-567:28:10	SymArrow
+id	568:28:11-577:28:20	force-nat
+sym	578:28:21-579:28:22	SymOpenParen
+id	579:28:22-582:28:25	ack
+lit	583:28:26-584:28:27	LitNat	4
+lit	585:28:28-586:28:29	LitNat	4
+sym	586:28:29-587:28:30	SymCloseParen
+sym	587:28:30-588:28:31	SymCloseParen
+sym	589:28:32-590:28:33	SymArrow
+id	591:28:34-592:28:35	T
+sym	593:29:1-593:29:1	SymVirtualSemi
+id	593:29:1-595:29:3	t2
+sym	596:29:4-597:29:5	SymUnderscore
+sym	598:29:6-599:29:7	SymEqual
+id	600:29:8-604:29:12	auto
+#end	ok	155

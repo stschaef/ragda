@@ -1,0 +1,214 @@
+#agda-tokens	1
+#file	Succeed/Issue1545.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-06-17
+comment	24:2:1-97:2:74	-- Postponing checkArguments dropped already inserted implicit arguments.
+sym	99:4:1-99:4:1	SymOpenVirtualBrace
+sym	99:4:1-102:4:4	SymOpenPragma
+kw	103:4:5-110:4:12	KwOPTIONS
+str	111:4:13-126:4:28	--show-implicit
+sym	127:4:29-130:4:32	SymClosePragma
+comment	131:5:1-220:5:90	-- {-# OPTIONS -v tc.def.alias:100 -v tc.decl:10 -v tc.term.expr:20 -v tc.data.con:20 #-}
+comment	221:6:1-261:6:41	-- {-# OPTIONS  -v tc.meta.assign:10 #-}
+comment	262:7:1-305:7:44	-- {-# OPTIONS  -v tc.term.expr.args:80 #-}
+comment	306:8:1-344:8:39	-- {-# OPTIONS  -v tc.term.args:30 #-}
+sym	346:10:1-346:10:1	SymVirtualSemi
+kw	346:10:1-355:10:10	KwPostulate
+sym	358:11:3-358:11:3	SymOpenVirtualBrace
+id	358:11:3-359:11:4	S
+sym	360:11:5-361:11:6	SymColon
+id	362:11:7-365:11:10	Set
+sym	368:12:3-368:12:3	SymVirtualSemi
+id	368:12:3-371:12:6	Cxt
+sym	372:12:7-373:12:8	SymColon
+id	374:12:9-377:12:12	Set
+sym	380:13:3-380:13:3	SymVirtualSemi
+id	380:13:3-381:13:4	N
+sym	382:13:5-383:13:6	SymColon
+sym	384:13:7-385:13:8	SymOpenParen
+id	385:13:8-386:13:9	Γ
+sym	387:13:10-388:13:11	SymColon
+id	389:13:12-392:13:15	Cxt
+sym	392:13:15-393:13:16	SymCloseParen
+sym	394:13:17-395:13:18	SymArrow
+id	396:13:19-399:13:22	Set
+sym	403:15:3-403:15:3	SymVirtualSemi
+id	403:15:3-406:15:6	NeP
+sym	408:15:8-409:15:9	SymColon
+kw	410:15:10-411:15:11	KwForall
+sym	412:15:12-413:15:13	SymOpenParen
+id	413:15:13-414:15:14	i
+sym	415:15:15-416:15:16	SymColon
+id	417:15:17-418:15:18	S
+sym	418:15:18-419:15:19	SymCloseParen
+id	420:15:20-421:15:21	Δ
+sym	422:15:22-423:15:23	SymOpenParen
+id	423:15:23-424:15:24	n
+sym	425:15:25-426:15:26	SymColon
+id	427:15:27-428:15:28	N
+id	429:15:29-430:15:30	Δ
+sym	430:15:30-431:15:31	SymCloseParen
+sym	432:15:32-433:15:33	SymArrow
+id	434:15:34-437:15:37	Set
+sym	440:16:3-440:16:3	SymVirtualSemi
+id	440:16:3-444:16:7	inhN
+sym	445:16:8-446:16:9	SymColon
+kw	447:16:10-448:16:11	KwForall
+id	449:16:12-450:16:13	i
+id	451:16:14-452:16:15	Δ
+sym	453:16:16-454:16:17	SymOpenParen
+id	454:16:17-455:16:18	v
+sym	456:16:19-457:16:20	SymColon
+id	458:16:21-459:16:22	N
+id	460:16:23-461:16:24	Δ
+sym	461:16:24-462:16:25	SymCloseParen
+sym	463:16:26-464:16:27	SymArrow
+id	465:16:28-468:16:31	NeP
+id	469:16:32-470:16:33	i
+id	471:16:34-472:16:35	Δ
+id	473:16:36-474:16:37	v
+sym	476:18:1-476:18:1	SymCloseVirtualBrace
+sym	476:18:1-476:18:1	SymVirtualSemi
+kw	476:18:1-480:18:5	KwData
+id	481:18:6-484:18:9	Val
+sym	485:18:10-486:18:11	SymOpenParen
+id	486:18:11-487:18:12	Δ
+sym	488:18:13-489:18:14	SymColon
+id	490:18:15-493:18:18	Cxt
+sym	493:18:18-494:18:19	SymCloseParen
+sym	495:18:20-496:18:21	SymColon
+id	497:18:22-500:18:25	Set
+kw	501:18:26-506:18:31	KwWhere
+sym	509:19:3-509:19:3	SymOpenVirtualBrace
+id	509:19:3-511:19:5	ne
+sym	512:19:6-513:19:7	SymColon
+kw	514:19:8-515:19:9	KwForall
+sym	516:19:10-517:19:11	SymOpenParen
+id	517:19:11-518:19:12	n
+sym	519:19:13-520:19:14	SymColon
+id	521:19:15-522:19:16	N
+id	523:19:17-524:19:18	Δ
+sym	524:19:18-525:19:19	SymCloseParen
+sym	526:19:20-527:19:21	SymArrow
+id	528:19:22-531:19:25	Val
+id	532:19:26-533:19:27	Δ
+comment	535:21:1-550:21:16	-- BEGIN mutual
+sym	552:23:1-552:23:1	SymCloseVirtualBrace
+sym	552:23:1-552:23:1	SymVirtualSemi
+kw	552:23:1-556:23:5	KwData
+id	557:23:6-561:23:10	ValP
+id	562:23:11-563:23:12	i
+id	564:23:13-565:23:14	Δ
+sym	566:23:15-567:23:16	SymColon
+sym	568:23:17-569:23:18	SymOpenParen
+id	569:23:18-570:23:19	v
+sym	571:23:20-572:23:21	SymColon
+id	573:23:22-576:23:25	Val
+id	577:23:26-578:23:27	Δ
+sym	578:23:27-579:23:28	SymCloseParen
+sym	580:23:29-581:23:30	SymArrow
+id	582:23:31-585:23:34	Set
+sym	586:24:1-586:24:1	SymVirtualSemi
+id	586:24:1-589:24:4	NeO
+sym	590:24:5-591:24:6	SymColon
+sym	592:24:7-593:24:8	SymUnderscore
+sym	595:26:1-595:26:1	SymVirtualSemi
+kw	595:26:1-599:26:5	KwData
+id	600:26:6-604:26:10	ValP
+id	605:26:11-606:26:12	i
+id	607:26:13-608:26:14	Δ
+kw	609:26:15-614:26:20	KwWhere
+sym	617:27:3-617:27:3	SymOpenVirtualBrace
+id	617:27:3-619:27:5	cn
+sym	621:27:7-622:27:8	SymColon
+kw	623:27:9-624:27:10	KwForall
+sym	625:27:11-626:27:12	SymOpenParen
+id	626:27:12-627:27:13	n
+sym	628:27:14-629:27:15	SymColon
+id	630:27:16-631:27:17	N
+id	632:27:18-633:27:19	Δ
+sym	633:27:19-634:27:20	SymCloseParen
+sym	635:27:21-636:27:22	SymArrow
+id	637:27:23-640:27:26	NeO
+id	641:27:27-642:27:28	n
+id	643:27:29-644:27:30	i
+sym	646:27:32-647:27:33	SymArrow
+id	648:27:34-652:27:38	ValP
+id	653:27:39-654:27:40	i
+id	655:27:41-656:27:42	Δ
+sym	657:27:43-658:27:44	SymOpenParen
+id	658:27:44-660:27:46	ne
+id	661:27:47-662:27:48	n
+sym	662:27:48-663:27:49	SymCloseParen
+comment	664:28:1-730:28:67	-- adding constructor cn : (n : N Δ) → _24 i Δ n → ValP i Δ (ne n)
+comment	731:29:1-770:29:40	-- LATER    : term _24 i Δ n := NeO n i
+comment	771:30:1-814:30:44	-- SHOULD BE: term _24 i Δ n := NeO {Δ} i n
+comment	816:32:1-857:32:42	-- must be last in mutual block for error
+comment	858:33:1-895:33:38	-- implicit argument needed for error
+comment	896:34:1-976:34:81	-- NeO_[_] : ∀ {Δ} (n : N Δ) (i : S) → Set  -- full type signature removes error
+sym	977:35:1-977:35:1	SymCloseVirtualBrace
+sym	977:35:1-977:35:1	SymVirtualSemi
+id	977:35:1-980:35:4	NeO
+sym	981:35:5-982:35:6	SymEqual
+sym	983:35:7-984:35:8	SymLambda
+sym	985:35:9-986:35:10	SymOpenBrace
+id	986:35:10-987:35:11	Δ
+sym	987:35:11-988:35:12	SymCloseBrace
+id	989:35:13-990:35:14	n
+id	991:35:15-992:35:16	i
+sym	993:35:17-994:35:18	SymArrow
+id	995:35:19-998:35:22	NeP
+id	999:35:23-1000:35:24	i
+id	1001:35:25-1002:35:26	Δ
+id	1003:35:27-1004:35:28	n
+comment	1006:37:1-1019:37:14	-- END mutual
+sym	1021:39:1-1021:39:1	SymVirtualSemi
+id	1021:39:1-1027:39:7	inhVal
+sym	1028:39:8-1029:39:9	SymColon
+kw	1030:39:10-1031:39:11	KwForall
+id	1032:39:12-1033:39:13	i
+id	1034:39:14-1035:39:15	Δ
+sym	1036:39:16-1037:39:17	SymOpenParen
+id	1037:39:17-1038:39:18	v
+sym	1039:39:19-1040:39:20	SymColon
+id	1041:39:21-1044:39:24	Val
+id	1045:39:25-1046:39:26	Δ
+sym	1046:39:26-1047:39:27	SymCloseParen
+sym	1048:39:28-1049:39:29	SymArrow
+id	1050:39:30-1054:39:34	ValP
+id	1055:39:35-1056:39:36	i
+id	1057:39:37-1058:39:38	Δ
+id	1059:39:39-1060:39:40	v
+sym	1061:40:1-1061:40:1	SymVirtualSemi
+id	1061:40:1-1067:40:7	inhVal
+id	1068:40:8-1069:40:9	i
+id	1070:40:10-1071:40:11	Δ
+sym	1072:40:12-1073:40:13	SymOpenParen
+id	1073:40:13-1075:40:15	ne
+id	1076:40:16-1077:40:17	n
+sym	1077:40:17-1078:40:18	SymCloseParen
+sym	1079:40:19-1080:40:20	SymEqual
+id	1081:40:21-1083:40:23	cn
+id	1084:40:24-1085:40:25	n
+sym	1086:40:26-1087:40:27	SymOpenParen
+id	1087:40:27-1091:40:31	inhN
+id	1092:40:32-1093:40:33	i
+id	1094:40:34-1095:40:35	Δ
+id	1096:40:36-1097:40:37	n
+sym	1097:40:37-1098:40:38	SymCloseParen
+comment	1100:42:1-1159:42:60	-- Checking inhN i Δ n : NeO n [ i ] -->  λ i₁ → NeP i₁ n i
+comment	1161:44:1-1173:44:13	-- ANALYSIS:
+comment	1174:45:1-1209:45:36	-- checked type signature NeO : _20
+comment	1210:46:1-1276:46:67	-- checking constructor cn : (n : N Δ) → NeO n i → ValP i Δ (ne n)
+comment	1277:47:1-1343:47:67	-- adding constructor cn : (n : N Δ) → _24 i Δ n → ValP i Δ (ne n)
+comment	1344:48:1-1394:48:51	-- postponed checking arguments [n, i] against _20
+comment	1395:49:1-1441:49:47	-- progress: checked [] remaining [n, i] : _20
+comment	1442:50:1-1477:50:36	-- term _20 :>= {Δ : _27} → _29 {Δ}
+comment	1478:51:1-1513:51:36	-- term _20 :>= {Δ : _27} → _29 {Δ}
+comment	1514:52:1-1551:52:38	-- solving _20 := {Δ : _27} → _29 {Δ}
+comment	1552:53:1-1616:53:65	-- postponed checking arguments [n, i] against _29 {_Δ_30 i Δ n}
+comment	1617:54:1-1677:54:61	-- progress: checked [] remaining [n, i] : _29 {_Δ_30 i Δ n}
+comment	1678:55:1-1717:55:40	-- Checking λ n i → NeP i Δ n : _29 {Δ}
+comment	1718:56:1-1767:56:50	-- solving _29 := λ {Δ} → (n : N Δ) (i : S) → Set
+comment	1768:57:1-1805:57:38	-- solving _24 := (λ i Δ n → NeO n i)
+#end	ok	210

@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Issue5784.agda
+#filetype	AgdaFileType
+comment	1:1:1-62:1:62	-- Andreas, 2022-03-02, issue #5784, reported by Trebor-Huang
+comment	63:2:1-89:2:27	-- Test case by Ulf Norell
+comment	90:3:1-92:3:3	--
+comment	93:4:1-159:4:67	-- primEraseEquality needs to normalize the sides of the equation,
+comment	160:5:1-184:5:25	-- not just reduce them.
+comment	186:7:1-255:7:70	-- Andreas, 2024-08-20, trigger warning WithoutKFlagPrimEraseEquality
+sym	256:8:1-256:8:1	SymOpenVirtualBrace
+sym	256:8:1-259:8:4	SymOpenPragma
+kw	260:8:5-267:8:12	KwOPTIONS
+str	268:8:13-279:8:24	--without-K
+sym	280:8:25-283:8:28	SymClosePragma
+sym	285:10:1-285:10:1	SymVirtualSemi
+kw	285:10:1-289:10:5	KwOpen
+kw	290:10:6-296:10:12	KwImport
+qid	297:10:13-313:10:29	297:10:13-302:10:18=Agda	302:10:18-310:10:26=Builtin	310:10:26-313:10:29=Nat
+sym	314:11:1-314:11:1	SymVirtualSemi
+kw	314:11:1-318:11:5	KwOpen
+kw	319:11:6-325:11:12	KwImport
+qid	326:11:13-347:11:34	326:11:13-331:11:18=Agda	331:11:18-339:11:26=Builtin	339:11:26-347:11:34=Equality
+sym	349:13:1-349:13:1	SymVirtualSemi
+kw	349:13:1-358:13:10	KwPrimitive
+sym	361:14:3-361:14:3	SymOpenVirtualBrace
+id	361:14:3-378:14:20	primEraseEquality
+sym	379:14:21-380:14:22	SymColon
+kw	381:14:23-382:14:24	KwForall
+sym	383:14:25-384:14:26	SymOpenBrace
+id	384:14:26-385:14:27	a
+sym	385:14:27-386:14:28	SymCloseBrace
+sym	387:14:29-388:14:30	SymOpenBrace
+id	388:14:30-389:14:31	A
+sym	390:14:32-391:14:33	SymColon
+id	392:14:34-395:14:37	Set
+id	396:14:38-397:14:39	a
+sym	397:14:39-398:14:40	SymCloseBrace
+sym	399:14:41-400:14:42	SymOpenBrace
+id	400:14:42-401:14:43	x
+id	402:14:44-403:14:45	y
+sym	404:14:46-405:14:47	SymColon
+id	406:14:48-407:14:49	A
+sym	407:14:49-408:14:50	SymCloseBrace
+sym	409:14:51-410:14:52	SymArrow
+id	411:14:53-412:14:54	x
+id	413:14:55-414:14:56	≡
+id	415:14:57-416:14:58	y
+sym	417:14:59-418:14:60	SymArrow
+id	419:14:61-420:14:62	x
+id	421:14:63-422:14:64	≡
+id	423:14:65-424:14:66	y
+comment	427:15:3-438:15:14	-- Warning:
+comment	441:16:3-508:16:70	-- Using primEraseEquality with the without-K flag is inconsistent.
+sym	510:18:1-510:18:1	SymCloseVirtualBrace
+sym	510:18:1-510:18:1	SymVirtualSemi
+kw	510:18:1-514:18:5	KwData
+id	515:18:6-519:18:10	Wrap
+sym	520:18:11-521:18:12	SymColon
+id	522:18:13-525:18:16	Set
+kw	526:18:17-531:18:22	KwWhere
+sym	534:19:3-534:19:3	SymOpenVirtualBrace
+id	534:19:3-538:19:7	wrap
+sym	539:19:8-540:19:9	SymColon
+id	541:19:10-544:19:13	Nat
+sym	545:19:14-546:19:15	SymArrow
+id	547:19:16-551:19:20	Wrap
+sym	553:21:1-553:21:1	SymCloseVirtualBrace
+sym	553:21:1-553:21:1	SymVirtualSemi
+id	553:21:1-557:21:5	test
+sym	558:21:6-559:21:7	SymColon
+id	560:21:8-564:21:12	wrap
+sym	565:21:13-566:21:14	SymOpenParen
+lit	566:21:14-567:21:15	LitNat	1
+id	568:21:16-569:21:17	+
+lit	570:21:18-571:21:19	LitNat	1
+sym	571:21:19-572:21:20	SymCloseParen
+id	573:21:21-574:21:22	≡
+id	575:21:23-579:21:27	wrap
+lit	580:21:28-581:21:29	LitNat	2
+sym	582:22:1-582:22:1	SymVirtualSemi
+id	582:22:1-586:22:5	test
+sym	587:22:6-588:22:7	SymEqual
+id	589:22:8-606:22:25	primEraseEquality
+id	607:22:26-611:22:30	refl
+sym	613:24:1-613:24:1	SymVirtualSemi
+id	613:24:1-616:24:4	thm
+sym	617:24:5-618:24:6	SymColon
+id	619:24:7-623:24:11	test
+id	624:24:12-625:24:13	≡
+id	626:24:14-630:24:18	refl
+sym	631:25:1-631:25:1	SymVirtualSemi
+id	631:25:1-634:25:4	thm
+sym	635:25:5-636:25:6	SymEqual
+id	637:25:7-641:25:11	refl
+comment	643:27:1-660:27:18	-- Should succeed
+comment	661:28:1-699:28:39	-- WAS: primEraseEquality refl != refl
+#end	ok	93

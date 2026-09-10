@@ -10,6 +10,9 @@ name = "conformance"
 path = "src/main.rs"
 
 [dependencies]
-agda-utils.workspace = true
-agda-syntax.workspace = true
-rustc-hash.workspace = true
+# Note: no `rayon`. The scheduler needs per-case timeout, process-group kill and
+# RSS sampling, so it owns its own thread pool (`runner.rs`); a work-stealing
+# pool would buy nothing here. `serde`/`serde_json` are used for the `--json`,
+# `--baseline` and `compare` file formats only.
+serde = { workspace = true }
+serde_json = { workspace = true }

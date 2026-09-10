@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Succeed/UnderscoresAsDataParam.agda
+#filetype	AgdaFileType
+comment	1:1:1-66:1:66	-- We can let Agda infer the parameters of the constructor target
+sym	68:3:1-68:3:1	SymOpenVirtualBrace
+kw	68:3:1-72:3:5	KwData
+id	73:3:6-77:3:10	List
+sym	78:3:11-79:3:12	SymOpenParen
+id	79:3:12-80:3:13	A
+sym	81:3:14-82:3:15	SymColon
+id	83:3:16-86:3:19	Set
+sym	86:3:19-87:3:20	SymCloseParen
+sym	88:3:21-89:3:22	SymColon
+id	90:3:23-93:3:26	Set
+kw	94:3:27-99:3:32	KwWhere
+sym	102:4:3-102:4:3	SymOpenVirtualBrace
+id	102:4:3-105:4:6	nil
+sym	107:4:8-108:4:9	SymColon
+id	109:4:10-113:4:14	List
+sym	114:4:15-115:4:16	SymUnderscore
+sym	118:5:3-118:5:3	SymVirtualSemi
+id	118:5:3-122:5:7	cons
+sym	123:5:8-124:5:9	SymColon
+id	125:5:10-126:5:11	A
+sym	127:5:12-128:5:13	SymArrow
+id	129:5:14-133:5:18	List
+id	134:5:19-135:5:20	A
+sym	136:5:21-137:5:22	SymArrow
+id	138:5:23-142:5:27	List
+sym	143:5:28-144:5:29	SymUnderscore
+comment	146:7:1-203:7:58	-- 2017-01-12, Andreas: we can even omit the whole target
+comment	204:8:1-265:8:62	-- (for parameterized data types, but not inductive families)
+sym	267:10:1-267:10:1	SymCloseVirtualBrace
+sym	267:10:1-267:10:1	SymVirtualSemi
+kw	267:10:1-271:10:5	KwData
+id	272:10:6-276:10:10	Bool
+sym	277:10:11-278:10:12	SymColon
+id	279:10:13-282:10:16	Set
+kw	283:10:17-288:10:22	KwWhere
+sym	291:11:3-291:11:3	SymOpenVirtualBrace
+id	291:11:3-295:11:7	true
+id	296:11:8-301:11:13	false
+sym	302:11:14-303:11:15	SymColon
+sym	304:11:16-305:11:17	SymUnderscore
+sym	307:13:1-307:13:1	SymCloseVirtualBrace
+sym	307:13:1-307:13:1	SymVirtualSemi
+kw	307:13:1-311:13:5	KwData
+id	312:13:6-317:13:11	Maybe
+sym	318:13:12-319:13:13	SymOpenParen
+id	319:13:13-320:13:14	A
+sym	321:13:15-322:13:16	SymColon
+id	323:13:17-326:13:20	Set
+sym	326:13:20-327:13:21	SymCloseParen
+sym	328:13:22-329:13:23	SymColon
+id	330:13:24-333:13:27	Set
+kw	334:13:28-339:13:33	KwWhere
+sym	342:14:3-342:14:3	SymOpenVirtualBrace
+id	342:14:3-349:14:10	nothing
+sym	350:14:11-351:14:12	SymColon
+sym	352:14:13-353:14:14	SymUnderscore
+sym	356:15:3-356:15:3	SymVirtualSemi
+id	356:15:3-360:15:7	just
+sym	361:15:8-362:15:9	SymColon
+sym	363:15:10-364:15:11	SymOpenParen
+id	364:15:11-365:15:12	x
+sym	366:15:13-367:15:14	SymColon
+id	368:15:15-369:15:16	A
+sym	369:15:16-370:15:17	SymCloseParen
+sym	371:15:18-372:15:19	SymArrow
+sym	373:15:20-374:15:21	SymUnderscore
+#end	ok	67

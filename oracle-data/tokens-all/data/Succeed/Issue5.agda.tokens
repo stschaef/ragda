@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Succeed/Issue5.agda
+#filetype	AgdaFileType
+comment	1:1:1-42:1:42	-- Andreas, 2017-01-18, issue #5 is fixed
+comment	43:2:1-72:2:30	-- reported by Ulf 2007-10-24
+sym	74:4:1-74:4:1	SymOpenVirtualBrace
+kw	74:4:1-78:4:5	KwData
+id	79:4:6-82:4:9	Nat
+sym	83:4:10-84:4:11	SymColon
+id	85:4:12-88:4:15	Set
+kw	89:4:16-94:4:21	KwWhere
+sym	97:5:3-97:5:3	SymOpenVirtualBrace
+id	97:5:3-101:5:7	zero
+sym	102:5:8-103:5:9	SymColon
+id	104:5:10-107:5:13	Nat
+sym	109:7:1-109:7:1	SymCloseVirtualBrace
+sym	109:7:1-109:7:1	SymVirtualSemi
+kw	109:7:1-113:7:5	KwData
+id	114:7:6-117:7:9	Vec
+sym	118:7:10-119:7:11	SymColon
+id	120:7:12-123:7:15	Nat
+sym	124:7:16-126:7:18	SymArrow
+id	127:7:19-130:7:22	Set
+kw	131:7:23-136:7:28	KwWhere
+sym	139:8:3-139:8:3	SymOpenVirtualBrace
+id	139:8:3-141:8:5	[]
+sym	144:8:8-145:8:9	SymColon
+id	146:8:10-149:8:13	Vec
+id	150:8:14-154:8:18	zero
+sym	156:10:1-156:10:1	SymCloseVirtualBrace
+sym	156:10:1-156:10:1	SymVirtualSemi
+id	156:10:1-157:10:2	f
+sym	158:10:3-159:10:4	SymColon
+sym	160:10:5-161:10:6	SymOpenParen
+id	161:10:6-162:10:7	n
+sym	163:10:8-164:10:9	SymColon
+id	165:10:10-168:10:13	Nat
+sym	168:10:13-169:10:14	SymCloseParen
+sym	170:10:15-172:10:17	SymArrow
+id	173:10:18-176:10:21	Vec
+id	177:10:22-178:10:23	n
+sym	179:10:24-181:10:26	SymArrow
+id	182:10:27-185:10:30	Nat
+sym	186:11:1-186:11:1	SymVirtualSemi
+id	186:11:1-187:11:2	f
+id	188:11:3-189:11:4	n
+sym	189:11:4-190:11:5	SymAs
+sym	190:11:5-191:11:6	SymDot
+sym	191:11:6-192:11:7	SymUnderscore
+id	193:11:8-195:11:10	[]
+sym	196:11:11-197:11:12	SymEqual
+id	198:11:13-199:11:14	n
+#end	ok	49

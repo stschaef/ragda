@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/Issue689.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-10-02
+comment	24:2:1-120:2:97	-- {-# OPTIONS -v tc.conv.level:100 -v tc.constr.add:40 -v tc.meta:50 -v tc.inj.use:30 -v 80 #-}
+sym	121:3:1-121:3:1	SymOpenVirtualBrace
+kw	121:3:1-127:3:7	KwModule
+id	128:3:8-136:3:16	Issue689
+kw	137:3:17-142:3:22	KwWhere
+sym	144:5:1-144:5:1	SymOpenVirtualBrace
+sym	144:5:1-144:5:1	SymCloseVirtualBrace
+sym	144:5:1-144:5:1	SymVirtualSemi
+kw	144:5:1-148:5:5	KwOpen
+kw	149:5:6-155:5:12	KwImport
+qid	156:5:13-168:5:25	156:5:13-163:5:20=Common	163:5:20-168:5:25=Level
+sym	170:7:1-170:7:1	SymVirtualSemi
+kw	170:7:1-174:7:5	KwData
+id	175:7:6-178:7:9	Bad
+sym	179:7:10-180:7:11	SymColon
+id	181:7:12-185:7:16	Set₁
+kw	186:7:17-191:7:22	KwWhere
+sym	194:8:3-194:8:3	SymOpenVirtualBrace
+id	194:8:3-195:8:4	c
+sym	196:8:5-197:8:6	SymColon
+id	198:8:7-202:8:11	Set₁
+sym	203:8:12-204:8:13	SymArrow
+id	205:8:14-208:8:17	Bad
+comment	210:10:1-278:10:69	-- this should not leave unsolvable constraints, but report an error
+#end	ok	25

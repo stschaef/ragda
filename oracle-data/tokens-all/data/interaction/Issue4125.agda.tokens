@@ -1,0 +1,111 @@
+#agda-tokens	1
+#file	interaction/Issue4125.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2019-10-13, issue 4125
+comment	36:2:1-87:2:52	-- Avoid unnecessary normalization in type checker.
+comment	88:3:1-148:3:61	-- Print to the user what they wrote, not its expanded form.
+comment	150:5:1-177:5:28	-- {-# OPTIONS -v tc:25 #-}
+sym	179:7:1-179:7:1	SymOpenVirtualBrace
+kw	179:7:1-188:7:10	KwPostulate
+sym	191:8:3-191:8:3	SymOpenVirtualBrace
+id	191:8:3-208:8:20	We-do-not-want-to
+sym	209:8:21-210:8:22	SymColon
+id	211:8:23-214:8:26	Set
+sym	215:8:27-216:8:28	SymArrow
+id	217:8:29-220:8:32	Set
+sym	223:9:3-223:9:3	SymVirtualSemi
+id	223:9:3-245:9:25	see-this-in-the-output
+sym	246:9:26-247:9:27	SymColon
+id	248:9:28-251:9:31	Set
+sym	253:11:1-253:11:1	SymCloseVirtualBrace
+sym	253:11:1-253:11:1	SymVirtualSemi
+id	253:11:1-254:11:2	A
+sym	255:11:3-256:11:4	SymEqual
+id	257:11:5-274:11:22	We-do-not-want-to
+id	275:11:23-297:11:45	see-this-in-the-output
+sym	299:13:1-299:13:1	SymVirtualSemi
+kw	299:13:1-308:13:10	KwPostulate
+sym	311:14:3-311:14:3	SymOpenVirtualBrace
+id	311:14:3-312:14:4	P
+sym	313:14:5-314:14:6	SymColon
+id	315:14:7-316:14:8	A
+sym	317:14:9-318:14:10	SymArrow
+id	319:14:11-322:14:14	Set
+sym	324:16:1-324:16:1	SymCloseVirtualBrace
+sym	324:16:1-324:16:1	SymVirtualSemi
+id	324:16:1-328:16:5	test
+sym	329:16:6-330:16:7	SymColon
+kw	331:16:8-332:16:9	KwForall
+sym	332:16:9-333:16:10	SymOpenBrace
+id	333:16:10-334:16:11	a
+sym	334:16:11-335:16:12	SymCloseBrace
+sym	336:16:13-337:16:14	SymArrow
+id	338:16:15-339:16:16	P
+id	340:16:17-341:16:18	a
+sym	342:16:19-343:16:20	SymArrow
+id	344:16:21-345:16:22	P
+id	346:16:23-347:16:24	a
+sym	348:17:1-348:17:1	SymVirtualSemi
+id	348:17:1-352:17:5	test
+id	353:17:6-354:17:7	p
+sym	355:17:8-356:17:9	SymEqual
+sym	357:17:10-361:17:14	SymQuestionMark
+comment	362:17:15-372:17:25	-- C-c C-,
+comment	374:19:1-392:19:19	-- Expected to see
+comment	393:20:1-403:20:11	--   a : A
+comment	404:21:1-453:21:50	-- in the context, not the expanded monster of A.
+comment	455:23:1-511:23:57	-- Testing that the etaExpandVar strategy of the unifier
+comment	512:24:1-543:24:32	-- does not reduce the context.
+sym	545:26:1-545:26:1	SymVirtualSemi
+kw	545:26:1-551:26:7	KwRecord
+id	552:26:8-553:26:9	⊤
+sym	554:26:10-555:26:11	SymColon
+id	556:26:12-559:26:15	Set
+kw	560:26:16-565:26:21	KwWhere
+sym	566:27:1-566:27:1	SymOpenVirtualBrace
+sym	566:27:1-566:27:1	SymCloseVirtualBrace
+sym	566:27:1-566:27:1	SymVirtualSemi
+kw	566:27:1-570:27:5	KwData
+id	571:27:6-572:27:7	D
+sym	573:27:8-574:27:9	SymColon
+id	575:27:10-576:27:11	⊤
+sym	577:27:12-578:27:13	SymArrow
+id	579:27:14-582:27:17	Set
+kw	583:27:18-588:27:23	KwWhere
+sym	591:28:3-591:28:3	SymOpenVirtualBrace
+id	591:28:3-592:28:4	c
+sym	593:28:5-594:28:6	SymColon
+kw	595:28:7-596:28:8	KwForall
+sym	596:28:8-597:28:9	SymOpenBrace
+id	597:28:9-598:28:10	x
+sym	598:28:10-599:28:11	SymCloseBrace
+sym	600:28:12-601:28:13	SymArrow
+id	602:28:14-603:28:15	D
+id	604:28:16-605:28:17	x
+sym	607:30:1-607:30:1	SymCloseVirtualBrace
+sym	607:30:1-607:30:1	SymVirtualSemi
+id	607:30:1-613:30:7	etaExp
+sym	614:30:8-615:30:9	SymColon
+kw	616:30:10-617:30:11	KwForall
+sym	617:30:11-618:30:12	SymOpenBrace
+id	618:30:12-619:30:13	a
+sym	619:30:13-620:30:14	SymCloseBrace
+sym	621:30:15-622:30:16	SymArrow
+id	623:30:17-624:30:18	D
+kw	625:30:19-631:30:25	KwRecord
+sym	631:30:25-632:30:26	SymOpenBrace
+sym	632:30:26-633:30:27	SymCloseBrace
+sym	634:30:28-635:30:29	SymArrow
+id	636:30:30-637:30:31	P
+id	638:30:32-639:30:33	a
+sym	640:31:1-640:31:1	SymVirtualSemi
+id	640:31:1-646:31:7	etaExp
+id	647:31:8-648:31:9	c
+sym	649:31:10-650:31:11	SymEqual
+sym	651:31:12-655:31:16	SymQuestionMark
+comment	657:31:18-667:31:28	-- C-c C-,
+comment	669:33:1-690:33:22	-- WAS (2.5.x-2.6.0):
+comment	691:34:1-756:34:66	--   a : We-do-not-want-to see-this-in-the-output  (not in scope)
+comment	757:35:1-768:35:12	-- EXPECTED
+comment	769:36:1-779:36:11	--   a : A
+#end	ok	107

@@ -1,0 +1,126 @@
+#agda-tokens	1
+#file	Fail/CopatternsSplitErrorWithUnboundDBIndex.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2013-10-26
+comment	24:2:1-86:2:63	-- What if user tried to eliminate function type by copattern?
+sym	88:4:1-88:4:1	SymOpenVirtualBrace
+sym	88:4:1-91:4:4	SymOpenPragma
+kw	92:4:5-99:4:12	KwOPTIONS
+str	100:4:13-112:4:25	--copatterns
+sym	113:4:26-116:4:29	SymClosePragma
+comment	117:5:1-154:5:38	-- {-# OPTIONS -v tc.lhs.split:30 #-}
+sym	156:7:1-156:7:1	SymVirtualSemi
+kw	156:7:1-162:7:7	KwModule
+id	163:7:8-201:7:46	CopatternsSplitErrorWithUnboundDBIndex
+kw	202:7:47-207:7:52	KwWhere
+sym	209:9:1-209:9:1	SymOpenVirtualBrace
+sym	209:9:1-209:9:1	SymCloseVirtualBrace
+sym	209:9:1-209:9:1	SymVirtualSemi
+kw	209:9:1-215:9:7	KwImport
+qid	216:9:8-228:9:20	216:9:8-223:9:15=Common	223:9:15-228:9:20=Level
+sym	230:11:1-230:11:1	SymVirtualSemi
+kw	230:11:1-236:11:7	KwRecord
+id	237:11:8-240:11:11	_×_
+sym	241:11:12-242:11:13	SymOpenParen
+id	242:11:13-243:11:14	A
+id	244:11:15-245:11:16	B
+sym	246:11:17-247:11:18	SymColon
+id	248:11:19-251:11:22	Set
+sym	251:11:22-252:11:23	SymCloseParen
+sym	253:11:24-254:11:25	SymColon
+id	255:11:26-258:11:29	Set
+kw	259:11:30-264:11:35	KwWhere
+sym	267:12:3-267:12:3	SymOpenVirtualBrace
+kw	267:12:3-278:12:14	KwConstructor
+id	279:12:15-282:12:18	_,_
+sym	285:13:3-285:13:3	SymVirtualSemi
+kw	285:13:3-290:13:8	KwField
+sym	295:14:5-295:14:5	SymOpenVirtualBrace
+id	295:14:5-298:14:8	fst
+sym	299:14:9-300:14:10	SymColon
+id	301:14:11-302:14:12	A
+sym	307:15:5-307:15:5	SymVirtualSemi
+id	307:15:5-310:15:8	snd
+sym	311:15:9-312:15:10	SymColon
+id	313:15:11-314:15:12	B
+sym	315:16:1-315:16:1	SymCloseVirtualBrace
+sym	315:16:1-315:16:1	SymCloseVirtualBrace
+sym	315:16:1-315:16:1	SymVirtualSemi
+kw	315:16:1-319:16:5	KwOpen
+id	320:16:6-323:16:9	_×_
+comment	325:18:1-354:18:30	-- pair defined by copatterns
+sym	355:19:1-355:19:1	SymVirtualSemi
+id	355:19:1-359:19:5	test
+sym	360:19:6-361:19:7	SymColon
+sym	362:19:8-363:19:9	SymOpenBrace
+id	363:19:9-364:19:10	A
+id	365:19:11-366:19:12	B
+sym	367:19:13-368:19:14	SymColon
+id	369:19:15-372:19:18	Set
+sym	372:19:18-373:19:19	SymCloseBrace
+sym	374:19:20-375:19:21	SymArrow
+id	376:19:22-377:19:23	A
+sym	378:19:24-379:19:25	SymArrow
+id	380:19:26-381:19:27	A
+sym	382:19:28-383:19:29	SymArrow
+id	384:19:30-385:19:31	A
+id	386:19:32-387:19:33	×
+id	388:19:34-389:19:35	A
+sym	390:20:1-390:20:1	SymVirtualSemi
+id	390:20:1-393:20:4	fst
+id	394:20:5-398:20:9	test
+id	399:20:10-400:20:11	a
+sym	401:20:12-402:20:13	SymEqual
+id	403:20:14-404:20:15	a
+sym	405:21:1-405:21:1	SymVirtualSemi
+id	405:21:1-408:21:4	snd
+id	409:21:5-413:21:9	test
+id	414:21:10-415:21:11	a
+sym	416:21:12-417:21:13	SymEqual
+id	418:21:14-419:21:15	a
+comment	421:23:1-438:23:18	-- Bad error WAS:
+comment	439:24:1-502:24:64	-- An internal error has occurred. Please report this as a bug.
+comment	503:25:1-572:25:70	-- Location of the error: src/full/Agda/TypeChecking/Rules/LHS.hs:250
+comment	574:27:1-591:27:18	-- Correct error:
+comment	592:28:1-658:28:67	-- Cannot eliminate type A → A → A × A with projection pattern fst
+comment	659:29:1-715:29:57	-- when checking that the clause fst test a = a has type
+comment	716:30:1-752:30:37	-- {A : Set} → {Set} → A → A → A × A
+comment	753:31:1-755:31:3	--
+comment	757:33:1-786:33:30	-- pair defined by copatterns
+sym	787:34:1-787:34:1	SymVirtualSemi
+id	787:34:1-791:34:5	pair
+sym	792:34:6-793:34:7	SymColon
+sym	794:34:8-795:34:9	SymOpenBrace
+id	795:34:9-796:34:10	A
+id	797:34:11-798:34:12	B
+sym	799:34:13-800:34:14	SymColon
+id	801:34:15-804:34:18	Set
+sym	804:34:18-805:34:19	SymCloseBrace
+sym	806:34:20-807:34:21	SymArrow
+id	808:34:22-809:34:23	A
+sym	810:34:24-811:34:25	SymArrow
+id	812:34:26-813:34:27	B
+sym	814:34:28-815:34:29	SymArrow
+id	816:34:30-817:34:31	A
+id	818:34:32-819:34:33	×
+id	820:34:34-821:34:35	B
+sym	822:35:1-822:35:1	SymVirtualSemi
+id	822:35:1-825:35:4	fst
+id	826:35:5-830:35:9	pair
+id	831:35:10-832:35:11	a
+id	833:35:12-834:35:13	b
+sym	835:35:14-836:35:15	SymEqual
+id	837:35:16-838:35:17	a
+sym	839:36:1-839:36:1	SymVirtualSemi
+id	839:36:1-842:36:4	snd
+id	843:36:5-847:36:9	pair
+id	848:36:10-849:36:11	a
+id	850:36:12-851:36:13	b
+sym	852:36:14-853:36:15	SymEqual
+id	854:36:16-855:36:17	b
+comment	857:38:1-906:38:50	-- Bad error WAS: Unbound index in error message:
+comment	907:39:1-909:39:3	--
+comment	910:40:1-993:40:84	-- Cannot eliminate type @3 × A with pattern b (did you supply too many arguments?)
+comment	994:41:1-1052:41:59	-- when checking that the clause fst pair a b = a has type
+comment	1053:42:1-1083:42:31	-- {A B : Set} → A → B → A × B
+#end	ok	122

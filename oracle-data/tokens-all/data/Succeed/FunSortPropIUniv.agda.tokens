@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Succeed/FunSortPropIUniv.agda
+#filetype	AgdaFileType
+comment	1:1:1-50:1:50	-- Andreas, Amy, 2023-05-17 return from AIM XXXVI
+comment	51:2:1-111:2:61	-- Add PTS rules (Prop, IUniv, SSet) and (IUniv, Prop, Prop)
+sym	113:4:1-113:4:1	SymOpenVirtualBrace
+sym	113:4:1-116:4:4	SymOpenPragma
+kw	117:4:5-124:4:12	KwOPTIONS
+str	125:4:13-136:4:24	--two-level
+sym	137:4:25-140:4:28	SymClosePragma
+sym	141:5:1-141:5:1	SymVirtualSemi
+sym	141:5:1-144:5:4	SymOpenPragma
+kw	145:5:5-152:5:12	KwOPTIONS
+str	153:5:13-159:5:19	--prop
+sym	160:5:20-163:5:23	SymClosePragma
+sym	164:6:1-164:6:1	SymVirtualSemi
+sym	164:6:1-167:6:4	SymOpenPragma
+kw	168:6:5-175:6:12	KwOPTIONS
+str	176:6:13-185:6:22	--cubical
+sym	186:6:23-189:6:26	SymClosePragma
+sym	191:8:1-191:8:1	SymVirtualSemi
+kw	191:8:1-195:8:5	KwOpen
+qid	196:8:6-210:8:20	196:8:6-201:8:11=Agda	201:8:11-210:8:20=Primitive
+sym	211:9:1-211:9:1	SymVirtualSemi
+kw	211:9:1-215:9:5	KwOpen
+kw	216:9:6-222:9:12	KwImport
+qid	223:9:13-245:9:35	223:9:13-228:9:18=Agda	228:9:18-238:9:28=Primitive	238:9:28-245:9:35=Cubical
+sym	247:11:1-247:11:1	SymVirtualSemi
+sym	247:11:1-248:11:2	SymUnderscore
+sym	249:11:3-250:11:4	SymColon
+sym	251:11:5-252:11:6	SymOpenParen
+id	252:11:6-253:11:7	A
+sym	254:11:8-255:11:9	SymColon
+id	256:11:10-260:11:14	Prop
+sym	260:11:14-261:11:15	SymCloseParen
+sym	262:11:16-263:11:17	SymOpenParen
+id	263:11:17-264:11:18	B
+sym	265:11:19-266:11:20	SymColon
+id	267:11:21-272:11:26	IUniv
+sym	272:11:26-273:11:27	SymCloseParen
+sym	274:11:28-275:11:29	SymArrow
+sym	276:11:30-277:11:31	SymUnderscore
+sym	278:12:1-278:12:1	SymVirtualSemi
+sym	278:12:1-279:12:2	SymUnderscore
+sym	280:12:3-281:12:4	SymEqual
+sym	282:12:5-283:12:6	SymLambda
+id	284:12:7-285:12:8	A
+id	286:12:9-287:12:10	B
+sym	288:12:11-289:12:12	SymArrow
+id	290:12:13-291:12:14	A
+sym	292:12:15-293:12:16	SymArrow
+id	294:12:17-295:12:18	B
+comment	297:14:1-343:14:47	-- WAS: funSort Prop IUniv is not a valid sort
+comment	344:15:1-367:15:24	-- Should solve to SSet
+sym	369:17:1-369:17:1	SymVirtualSemi
+sym	369:17:1-370:17:2	SymUnderscore
+sym	371:17:3-372:17:4	SymColon
+sym	373:17:5-374:17:6	SymOpenParen
+id	374:17:6-375:17:7	A
+sym	376:17:8-377:17:9	SymColon
+id	378:17:10-383:17:15	IUniv
+sym	383:17:15-384:17:16	SymCloseParen
+sym	385:17:17-386:17:18	SymOpenParen
+id	386:17:18-387:17:19	B
+sym	388:17:20-389:17:21	SymColon
+id	390:17:22-394:17:26	Prop
+sym	394:17:26-395:17:27	SymCloseParen
+sym	396:17:28-397:17:29	SymArrow
+sym	398:17:30-399:17:31	SymUnderscore
+sym	400:18:1-400:18:1	SymVirtualSemi
+sym	400:18:1-401:18:2	SymUnderscore
+sym	402:18:3-403:18:4	SymEqual
+sym	404:18:5-405:18:6	SymLambda
+id	406:18:7-407:18:8	A
+id	408:18:9-409:18:10	B
+sym	410:18:11-411:18:12	SymArrow
+id	412:18:13-413:18:14	A
+sym	414:18:15-415:18:16	SymArrow
+id	416:18:17-417:18:18	B
+comment	419:20:1-465:20:47	-- WAS: funSort IUniv Prop is not a valid sort
+comment	466:21:1-489:21:24	-- Should solve to Prop
+#end	ok	78

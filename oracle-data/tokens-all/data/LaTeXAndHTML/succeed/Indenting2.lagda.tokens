@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Indenting2.lagda
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-62:6:1	\\begin{document}\n
+tex	62:6:1-63:7:1	\n
+markup	63:7:1-75:7:13	\\begin{code}
+sym	76:8:1-76:8:1	SymOpenVirtualBrace
+kw	76:8:1-80:8:5	KwData
+id	81:8:6-84:8:9	Nat
+sym	85:8:10-86:8:11	SymColon
+id	87:8:12-90:8:15	Set
+kw	91:8:16-96:8:21	KwWhere
+sym	99:9:3-99:9:3	SymOpenVirtualBrace
+id	99:9:3-103:9:7	zero
+sym	105:9:9-106:9:10	SymColon
+id	107:9:11-110:9:14	Nat
+sym	113:10:3-113:10:3	SymVirtualSemi
+id	113:10:3-116:10:6	suc
+sym	119:10:9-120:10:10	SymColon
+id	121:10:11-124:10:14	Nat
+sym	125:10:15-127:10:17	SymArrow
+id	128:10:18-131:10:21	Nat
+markup	132:11:1-142:11:11	\\end{code}
+tex	142:11:11-143:12:1	\n
+tex	143:12:1-144:13:1	\n
+tex	144:13:1-159:14:1	\\end{document}\n
+markup	159:14:1-159:14:1	
+#end	ok	28

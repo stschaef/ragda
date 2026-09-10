@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	interaction/Issue4215.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+sym	32:4:1-32:4:1	SymVirtualSemi
+id	32:4:1-35:4:4	foo
+sym	36:4:5-37:4:6	SymColon
+id	38:4:7-41:4:10	Nat
+sym	42:4:11-43:4:12	SymArrow
+id	44:4:13-47:4:16	Nat
+sym	48:4:17-49:4:18	SymArrow
+id	50:4:19-53:4:22	Nat
+sym	54:5:1-54:5:1	SymVirtualSemi
+id	54:5:1-57:5:4	foo
+lit	58:5:5-59:5:6	LitNat	0
+id	60:5:7-61:5:8	m
+sym	62:5:9-63:5:10	SymEqual
+sym	64:5:11-69:5:16	SymQuestionMark
+sym	70:6:1-70:6:1	SymVirtualSemi
+id	70:6:1-73:6:4	foo
+sym	74:6:5-75:6:6	SymOpenParen
+id	75:6:6-78:6:9	suc
+id	79:6:10-80:6:11	n
+sym	80:6:11-81:6:12	SymCloseParen
+id	82:6:13-83:6:14	m
+sym	84:6:15-85:6:16	SymEqual
+sym	86:6:17-90:6:21	SymQuestionMark
+#end	ok	27

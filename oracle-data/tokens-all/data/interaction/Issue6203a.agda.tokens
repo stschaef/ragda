@@ -1,0 +1,194 @@
+#agda-tokens	1
+#file	interaction/Issue6203a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	27:2:1-27:2:1	SymVirtualSemi
+kw	27:2:1-33:2:7	KwModule
+id	34:2:8-44:2:18	Issue6203a
+kw	45:2:19-50:2:24	KwWhere
+sym	52:4:1-52:4:1	SymOpenVirtualBrace
+sym	52:4:1-52:4:1	SymCloseVirtualBrace
+sym	52:4:1-52:4:1	SymVirtualSemi
+kw	52:4:1-56:4:5	KwOpen
+kw	57:4:6-63:4:12	KwImport
+qid	64:4:13-78:4:27	64:4:13-69:4:18=Agda	69:4:18-78:4:27=Primitive
+kw	79:4:28-87:4:36	KwRenaming
+sym	88:4:37-89:4:38	SymOpenParen
+id	89:4:38-92:4:41	Set
+id	93:4:42-95:4:44	to
+id	96:4:45-100:4:49	Type
+sym	100:4:49-101:4:50	SymCloseParen
+sym	102:5:1-102:5:1	SymVirtualSemi
+kw	102:5:1-106:5:5	KwOpen
+kw	107:5:6-113:5:12	KwImport
+qid	114:5:13-130:5:29	114:5:13-119:5:18=Agda	119:5:18-127:5:26=Builtin	127:5:26-130:5:29=Nat
+sym	131:6:1-131:6:1	SymVirtualSemi
+kw	131:6:1-135:6:5	KwOpen
+kw	136:6:6-142:6:12	KwImport
+qid	143:6:13-168:6:38	143:6:13-148:6:18=Agda	148:6:18-156:6:26=Builtin	156:6:26-164:6:34=Cubical	164:6:34-168:6:38=Path
+sym	170:8:1-170:8:1	SymVirtualSemi
+id	170:8:1-179:8:10	is-hlevel
+sym	180:8:11-181:8:12	SymColon
+kw	182:8:13-183:8:14	KwForall
+sym	184:8:15-185:8:16	SymOpenBrace
+id	185:8:16-186:8:17	ℓ
+sym	186:8:17-187:8:18	SymCloseBrace
+sym	188:8:19-189:8:20	SymArrow
+id	190:8:21-194:8:25	Type
+id	195:8:26-196:8:27	ℓ
+sym	197:8:28-198:8:29	SymArrow
+id	199:8:30-202:8:33	Nat
+sym	203:8:34-204:8:35	SymArrow
+id	205:8:36-209:8:40	Type
+id	210:8:41-211:8:42	ℓ
+sym	212:9:1-212:9:1	SymVirtualSemi
+id	212:9:1-221:9:10	is-hlevel
+id	222:9:11-223:9:12	A
+lit	224:9:13-225:9:14	LitNat	0
+sym	226:9:15-227:9:16	SymEqual
+sym	228:9:17-229:9:18	SymOpenParen
+id	229:9:18-230:9:19	x
+id	231:9:20-232:9:21	y
+sym	233:9:22-234:9:23	SymColon
+id	235:9:24-236:9:25	A
+sym	236:9:25-237:9:26	SymCloseParen
+sym	238:9:27-239:9:28	SymArrow
+id	240:9:29-241:9:30	x
+id	242:9:31-243:9:32	≡
+id	244:9:33-245:9:34	y
+sym	246:10:1-246:10:1	SymVirtualSemi
+id	246:10:1-255:10:10	is-hlevel
+id	256:10:11-257:10:12	A
+sym	258:10:13-259:10:14	SymOpenParen
+id	259:10:14-262:10:17	suc
+id	263:10:18-264:10:19	n
+sym	264:10:19-265:10:20	SymCloseParen
+sym	266:10:21-267:10:22	SymEqual
+sym	268:10:23-269:10:24	SymOpenParen
+id	269:10:24-270:10:25	x
+id	271:10:26-272:10:27	y
+sym	273:10:28-274:10:29	SymColon
+id	275:10:30-276:10:31	A
+sym	276:10:31-277:10:32	SymCloseParen
+sym	278:10:33-279:10:34	SymArrow
+id	280:10:35-289:10:44	is-hlevel
+sym	290:10:45-291:10:46	SymOpenParen
+id	291:10:46-292:10:47	x
+id	293:10:48-294:10:49	≡
+id	295:10:50-296:10:51	y
+sym	296:10:51-297:10:52	SymCloseParen
+id	298:10:53-299:10:54	n
+sym	301:12:1-301:12:1	SymVirtualSemi
+kw	301:12:1-307:12:7	KwRecord
+id	308:12:8-315:12:15	H-Level
+sym	316:12:16-317:12:17	SymOpenBrace
+id	317:12:17-318:12:18	ℓ
+sym	318:12:18-319:12:19	SymCloseBrace
+sym	320:12:20-321:12:21	SymOpenParen
+id	321:12:21-322:12:22	T
+sym	323:12:23-324:12:24	SymColon
+id	325:12:25-329:12:29	Type
+id	330:12:30-331:12:31	ℓ
+sym	331:12:31-332:12:32	SymCloseParen
+sym	333:12:33-334:12:34	SymOpenParen
+id	334:12:34-335:12:35	n
+sym	336:12:36-337:12:37	SymColon
+id	338:12:38-341:12:41	Nat
+sym	341:12:41-342:12:42	SymCloseParen
+sym	343:12:43-344:12:44	SymColon
+id	345:12:45-349:12:49	Type
+id	350:12:50-351:12:51	ℓ
+kw	352:12:52-357:12:57	KwWhere
+sym	360:13:3-360:13:3	SymOpenVirtualBrace
+kw	360:13:3-371:13:14	KwConstructor
+id	372:13:15-387:13:30	hlevel-instance
+sym	390:14:3-390:14:3	SymVirtualSemi
+kw	390:14:3-395:14:8	KwField
+sym	400:15:5-400:15:5	SymOpenVirtualBrace
+id	400:15:5-410:15:15	has-hlevel
+sym	411:15:16-412:15:17	SymColon
+id	413:15:18-422:15:27	is-hlevel
+id	423:15:28-424:15:29	T
+id	425:15:30-426:15:31	n
+sym	428:17:1-428:17:1	SymCloseVirtualBrace
+sym	428:17:1-428:17:1	SymCloseVirtualBrace
+sym	428:17:1-428:17:1	SymVirtualSemi
+id	428:17:1-434:17:7	hlevel
+sym	435:17:8-436:17:9	SymColon
+kw	437:17:10-438:17:11	KwForall
+sym	439:17:12-440:17:13	SymOpenBrace
+id	440:17:13-441:17:14	ℓ
+sym	441:17:14-442:17:15	SymCloseBrace
+sym	443:17:16-444:17:17	SymOpenBrace
+id	444:17:17-445:17:18	T
+sym	446:17:19-447:17:20	SymColon
+id	448:17:21-452:17:25	Type
+id	453:17:26-454:17:27	ℓ
+sym	454:17:27-455:17:28	SymCloseBrace
+id	456:17:29-457:17:30	n
+sym	458:17:31-459:17:32	SymDoubleOpenBrace True
+id	460:17:33-461:17:34	x
+sym	462:17:35-463:17:36	SymColon
+id	464:17:37-471:17:44	H-Level
+id	472:17:45-473:17:46	T
+id	474:17:47-475:17:48	n
+sym	476:17:49-477:17:50	SymDoubleCloseBrace True
+sym	478:17:51-479:17:52	SymArrow
+id	480:17:53-489:17:62	is-hlevel
+id	490:17:63-491:17:64	T
+id	492:17:65-493:17:66	n
+sym	494:18:1-494:18:1	SymVirtualSemi
+id	494:18:1-500:18:7	hlevel
+id	501:18:8-502:18:9	n
+sym	503:18:10-504:18:11	SymDoubleOpenBrace True
+id	505:18:12-506:18:13	x
+sym	507:18:14-508:18:15	SymDoubleCloseBrace True
+sym	509:18:16-510:18:17	SymEqual
+qid	511:18:18-529:18:36	511:18:18-519:18:26=H-Level	519:18:26-529:18:36=has-hlevel
+id	530:18:37-531:18:38	x
+sym	532:19:1-532:19:1	SymVirtualSemi
+sym	532:19:1-535:19:4	SymOpenPragma
+kw	536:19:5-555:19:24	KwNOT_PROJECTION_LIKE
+str	556:19:25-562:19:31	hlevel
+sym	563:19:32-566:19:35	SymClosePragma
+comment	568:21:1-635:21:68	-- hlevel is not projection-like: elaborate-and-give will insert it
+comment	636:22:1-704:22:69	-- as-is. previously, elaborate-and-give would result in "hlevel _",
+comment	705:23:1-730:23:26	-- which fails on reload.
+comment	731:24:1-761:24:31	-- Should result in: hlevel 2.
+sym	762:25:1-762:25:1	SymVirtualSemi
+kw	762:25:1-769:25:8	KwPrivate
+sym	770:25:9-770:25:9	SymOpenVirtualBrace
+kw	770:25:9-776:25:15	KwModule
+sym	777:25:16-778:25:17	SymUnderscore
+sym	779:25:18-780:25:19	SymOpenBrace
+id	780:25:19-781:25:20	ℓ
+sym	781:25:20-782:25:21	SymCloseBrace
+sym	783:25:22-784:25:23	SymOpenBrace
+id	784:25:23-785:25:24	A
+sym	786:25:25-787:25:26	SymColon
+id	788:25:27-792:25:31	Type
+id	793:25:32-794:25:33	ℓ
+sym	794:25:33-795:25:34	SymCloseBrace
+sym	796:25:35-797:25:36	SymDoubleOpenBrace True
+id	798:25:37-800:25:39	hl
+sym	801:25:40-802:25:41	SymColon
+id	803:25:42-810:25:49	H-Level
+id	811:25:50-812:25:51	A
+lit	813:25:52-814:25:53	LitNat	2
+sym	815:25:54-816:25:55	SymDoubleCloseBrace True
+kw	817:25:56-822:25:61	KwWhere
+sym	825:26:3-825:26:3	SymOpenVirtualBrace
+id	825:26:3-826:26:4	p
+sym	827:26:5-828:26:6	SymColon
+id	829:26:7-838:26:16	is-hlevel
+id	839:26:17-840:26:18	A
+lit	841:26:19-842:26:20	LitNat	2
+sym	845:27:3-845:27:3	SymVirtualSemi
+id	845:27:3-846:27:4	p
+sym	847:27:5-848:27:6	SymEqual
+sym	849:27:7-863:27:21	SymQuestionMark
+#end	ok	190

@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/NoSuchBuiltinName.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-25:1:25	NoSuchBuiltinName
+kw	26:1:26-31:1:31	KwWhere
+sym	33:3:1-33:3:1	SymOpenVirtualBrace
+sym	33:3:1-33:3:1	SymCloseVirtualBrace
+sym	33:3:1-33:3:1	SymVirtualSemi
+kw	33:3:1-42:3:10	KwPostulate
+sym	43:3:11-43:3:11	SymOpenVirtualBrace
+id	43:3:11-44:3:12	X
+sym	45:3:13-46:3:14	SymColon
+id	47:3:15-50:3:18	Set
+sym	52:5:1-52:5:1	SymCloseVirtualBrace
+sym	52:5:1-52:5:1	SymVirtualSemi
+sym	52:5:1-55:5:4	SymOpenPragma
+kw	56:5:5-63:5:12	KwBUILTIN
+str	64:5:13-70:5:19	FOOBAR
+str	71:5:20-72:5:21	X
+sym	73:5:22-76:5:25	SymClosePragma
+#end	ok	19

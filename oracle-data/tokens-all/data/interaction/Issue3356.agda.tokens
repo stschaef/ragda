@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	interaction/Issue3356.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- 2018-11-02, Jesper:
+comment	24:2:1-61:2:38	-- Problem reported by Martin Escardo
+comment	62:3:1-94:3:33	-- Example by Guillaume Brunerie
+comment	95:4:1-140:4:46	-- C-c C-s was generating postfix projections
+comment	141:5:1-185:5:45	-- even with --postfix-projections disabled.
+sym	187:7:1-187:7:1	SymOpenVirtualBrace
+kw	187:7:1-191:7:5	KwOpen
+kw	192:7:6-198:7:12	KwImport
+qid	199:7:13-220:7:34	199:7:13-204:7:18=Agda	204:7:18-212:7:26=Builtin	212:7:26-220:7:34=Equality
+sym	222:9:1-222:9:1	SymVirtualSemi
+kw	222:9:1-228:9:7	KwRecord
+id	229:9:8-232:9:11	_×_
+sym	233:9:12-234:9:13	SymOpenParen
+id	234:9:13-235:9:14	A
+id	236:9:15-237:9:16	B
+sym	238:9:17-239:9:18	SymColon
+id	240:9:19-243:9:22	Set
+sym	243:9:22-244:9:23	SymCloseParen
+sym	245:9:24-246:9:25	SymColon
+id	247:9:26-250:9:29	Set
+kw	251:9:30-256:9:35	KwWhere
+sym	259:10:3-259:10:3	SymOpenVirtualBrace
+kw	259:10:3-270:10:14	KwConstructor
+id	271:10:15-274:10:18	_,_
+sym	277:11:3-277:11:3	SymVirtualSemi
+kw	277:11:3-282:11:8	KwField
+sym	287:12:5-287:12:5	SymOpenVirtualBrace
+id	287:12:5-290:12:8	fst
+sym	291:12:9-292:12:10	SymColon
+id	293:12:11-294:12:12	A
+sym	299:13:5-299:13:5	SymVirtualSemi
+id	299:13:5-302:13:8	snd
+sym	303:13:9-304:13:10	SymColon
+id	305:13:11-306:13:12	B
+sym	307:14:1-307:14:1	SymCloseVirtualBrace
+sym	307:14:1-307:14:1	SymCloseVirtualBrace
+sym	307:14:1-307:14:1	SymVirtualSemi
+kw	307:14:1-311:14:5	KwOpen
+id	312:14:6-315:14:9	_×_
+sym	317:16:1-317:16:1	SymVirtualSemi
+kw	317:16:1-326:16:10	KwPostulate
+sym	329:17:3-329:17:3	SymOpenVirtualBrace
+id	329:17:3-330:17:4	A
+id	331:17:5-332:17:6	B
+sym	333:17:7-334:17:8	SymColon
+id	335:17:9-338:17:12	Set
+sym	341:18:3-341:18:3	SymVirtualSemi
+id	341:18:3-342:18:4	p
+sym	343:18:5-344:18:6	SymColon
+id	345:18:7-346:18:8	A
+id	347:18:9-348:18:10	×
+id	349:18:11-350:18:12	B
+sym	352:20:1-352:20:1	SymCloseVirtualBrace
+sym	352:20:1-352:20:1	SymVirtualSemi
+id	352:20:1-355:20:4	eta
+sym	356:20:5-357:20:6	SymColon
+id	358:20:7-359:20:8	p
+id	360:20:9-361:20:10	≡
+sym	362:20:11-363:20:12	SymOpenParen
+sym	363:20:12-367:20:16	SymQuestionMark
+id	368:20:17-369:20:18	,
+id	370:20:19-373:20:22	snd
+id	374:20:23-375:20:24	p
+sym	375:20:24-376:20:25	SymCloseParen
+sym	377:21:1-377:21:1	SymVirtualSemi
+id	377:21:1-380:21:4	eta
+sym	381:21:5-382:21:6	SymEqual
+id	383:21:7-387:21:11	refl
+comment	389:23:1-434:23:46	-- C-c C-s should fill the hole with 'fst p'.
+#end	ok	69

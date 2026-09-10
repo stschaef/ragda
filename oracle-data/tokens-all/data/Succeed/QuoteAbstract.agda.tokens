@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	Succeed/QuoteAbstract.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2025-04-29, PR #7828
+comment	34:2:1-86:2:53	-- In droppedPars, AbstractDefn isn't __IMPOSSIBLE__
+sym	88:4:1-88:4:1	SymOpenVirtualBrace
+kw	88:4:1-92:4:5	KwOpen
+kw	93:4:6-99:4:12	KwImport
+qid	100:4:13-121:4:34	100:4:13-105:4:18=Agda	105:4:18-113:4:26=Builtin	113:4:26-121:4:34=Equality
+sym	122:5:1-122:5:1	SymVirtualSemi
+kw	122:5:1-126:5:5	KwOpen
+kw	127:5:6-133:5:12	KwImport
+qid	134:5:13-157:5:36	134:5:13-139:5:18=Agda	139:5:18-147:5:26=Builtin	147:5:26-157:5:36=Reflection
+sym	159:7:1-159:7:1	SymVirtualSemi
+kw	159:7:1-164:7:6	KwMacro
+sym	167:8:3-167:8:3	SymOpenVirtualBrace
+id	167:8:3-174:8:10	doQuote
+sym	175:8:11-176:8:12	SymColon
+kw	177:8:13-178:8:14	KwForall
+sym	179:8:15-180:8:16	SymOpenBrace
+id	180:8:16-181:8:17	ℓ
+sym	181:8:17-182:8:18	SymCloseBrace
+sym	183:8:19-184:8:20	SymOpenBrace
+id	184:8:20-185:8:21	A
+sym	186:8:22-187:8:23	SymColon
+id	188:8:24-191:8:27	Set
+id	192:8:28-193:8:29	ℓ
+sym	193:8:29-194:8:30	SymCloseBrace
+sym	195:8:31-196:8:32	SymArrow
+id	197:8:33-198:8:34	A
+sym	199:8:35-200:8:36	SymArrow
+id	201:8:37-205:8:41	Term
+sym	206:8:42-207:8:43	SymArrow
+id	208:8:44-210:8:46	TC
+sym	211:8:47-212:8:48	SymUnderscore
+sym	215:9:3-215:9:3	SymVirtualSemi
+id	215:9:3-222:9:10	doQuote
+id	223:9:11-224:9:12	x
+id	225:9:13-229:9:17	hole
+sym	230:9:18-231:9:19	SymEqual
+id	232:9:20-238:9:26	bindTC
+sym	239:9:27-240:9:28	SymOpenParen
+id	240:9:28-247:9:35	quoteTC
+id	248:9:36-249:9:37	x
+sym	249:9:37-250:9:38	SymCloseParen
+sym	251:9:39-252:9:40	SymOpenParen
+sym	252:9:40-253:9:41	SymLambda
+id	254:9:42-256:9:44	qx
+sym	257:9:45-258:9:46	SymArrow
+id	259:9:47-265:9:53	bindTC
+sym	266:9:54-267:9:55	SymOpenParen
+id	267:9:55-274:9:62	quoteTC
+id	275:9:63-277:9:65	qx
+sym	277:9:65-278:9:66	SymCloseParen
+sym	279:9:67-280:9:68	SymOpenParen
+id	280:9:68-285:9:73	unify
+id	286:9:74-290:9:78	hole
+sym	290:9:78-291:9:79	SymCloseParen
+sym	291:9:79-292:9:80	SymCloseParen
+sym	294:11:1-294:11:1	SymCloseVirtualBrace
+sym	294:11:1-294:11:1	SymVirtualSemi
+kw	294:11:1-302:11:9	KwAbstract
+sym	305:12:3-305:12:3	SymOpenVirtualBrace
+id	305:12:3-306:12:4	A
+sym	307:12:5-308:12:6	SymColon
+id	309:12:7-313:12:11	Set₁
+sym	316:13:3-316:13:3	SymVirtualSemi
+id	316:13:3-317:13:4	A
+sym	318:13:5-319:13:6	SymEqual
+id	320:13:7-323:13:10	Set
+sym	325:15:1-325:15:1	SymCloseVirtualBrace
+sym	325:15:1-325:15:1	SymVirtualSemi
+id	325:15:1-335:15:11	testQuote₁
+sym	336:15:12-337:15:13	SymColon
+id	338:15:14-345:15:21	doQuote
+id	346:15:22-347:15:23	A
+id	348:15:24-349:15:25	≡
+id	350:15:26-357:15:33	doQuote
+id	358:15:34-359:15:35	A
+sym	360:16:1-360:16:1	SymVirtualSemi
+id	360:16:1-370:16:11	testQuote₁
+sym	371:16:12-372:16:13	SymEqual
+id	373:16:14-377:16:18	refl
+comment	379:18:1-427:18:49	-- Used to trigger internal error with PR #7828.
+comment	428:19:1-446:19:19	-- Should succeed.
+#end	ok	82

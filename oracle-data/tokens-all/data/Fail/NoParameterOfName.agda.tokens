@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/NoParameterOfName.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-19, PR #7379
+comment	34:2:1-68:2:35	-- Trigger error NoParameterOfName
+sym	70:4:1-70:4:1	SymOpenVirtualBrace
+kw	70:4:1-74:4:5	KwData
+id	75:4:6-76:4:7	D
+sym	77:4:8-78:4:9	SymOpenBrace
+id	78:4:9-79:4:10	A
+sym	80:4:11-81:4:12	SymColon
+id	82:4:13-85:4:16	Set
+sym	85:4:16-86:4:17	SymCloseBrace
+sym	87:4:18-88:4:19	SymColon
+id	89:4:20-92:4:23	Set
+sym	93:5:1-93:5:1	SymVirtualSemi
+kw	93:5:1-97:5:5	KwData
+id	98:5:6-99:5:7	D
+sym	100:5:8-101:5:9	SymOpenBrace
+id	101:5:9-102:5:10	B
+sym	103:5:11-104:5:12	SymEqual
+id	105:5:13-106:5:14	B
+sym	106:5:14-107:5:15	SymCloseBrace
+kw	108:5:16-113:5:21	KwWhere
+comment	115:7:1-133:7:19	-- Expected error:
+comment	134:8:1-159:8:26	-- No parameter of name B
+sym	160:9:1-160:9:1	SymOpenVirtualBrace
+sym	160:9:1-160:9:1	SymCloseVirtualBrace
+#end	ok	25

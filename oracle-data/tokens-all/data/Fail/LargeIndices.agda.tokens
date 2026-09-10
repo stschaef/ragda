@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Fail/LargeIndices.agda
+#filetype	AgdaFileType
+comment	2:2:1-38:2:37	-- Only forced indices can be large.
+sym	40:4:1-40:4:1	SymOpenVirtualBrace
+kw	40:4:1-44:4:5	KwData
+id	45:4:6-48:4:9	Img
+sym	49:4:10-50:4:11	SymOpenBrace
+id	50:4:11-51:4:12	a
+id	52:4:13-53:4:14	b
+sym	53:4:14-54:4:15	SymCloseBrace
+sym	55:4:16-56:4:17	SymOpenBrace
+id	56:4:17-57:4:18	A
+sym	58:4:19-59:4:20	SymColon
+id	60:4:21-63:4:24	Set
+id	64:4:25-65:4:26	a
+sym	65:4:26-66:4:27	SymCloseBrace
+sym	67:4:28-68:4:29	SymOpenBrace
+id	68:4:29-69:4:30	B
+sym	70:4:31-71:4:32	SymColon
+id	72:4:33-75:4:36	Set
+id	76:4:37-77:4:38	b
+sym	77:4:38-78:4:39	SymCloseBrace
+sym	79:4:40-80:4:41	SymOpenParen
+id	80:4:41-81:4:42	f
+sym	82:4:43-83:4:44	SymColon
+id	84:4:45-85:4:46	A
+sym	86:4:47-87:4:48	SymArrow
+id	88:4:49-89:4:50	B
+sym	89:4:50-90:4:51	SymCloseParen
+sym	91:4:52-92:4:53	SymColon
+id	93:4:54-94:4:55	B
+sym	95:4:56-96:4:57	SymArrow
+id	97:4:58-100:4:61	Set
+kw	101:4:62-106:4:67	KwWhere
+sym	109:5:3-109:5:3	SymOpenVirtualBrace
+id	109:5:3-112:5:6	inv
+sym	113:5:7-114:5:8	SymColon
+kw	115:5:9-116:5:10	KwForall
+id	117:5:11-118:5:12	x
+sym	119:5:13-120:5:14	SymArrow
+id	121:5:15-124:5:18	Img
+id	125:5:19-126:5:20	f
+sym	127:5:21-128:5:22	SymOpenParen
+id	128:5:22-129:5:23	f
+id	130:5:24-131:5:25	x
+sym	131:5:25-132:5:26	SymCloseParen
+#end	ok	44

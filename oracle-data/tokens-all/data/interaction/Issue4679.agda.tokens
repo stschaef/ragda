@@ -1,0 +1,205 @@
+#agda-tokens	1
+#file	interaction/Issue4679.agda
+#filetype	AgdaFileType
+comment	1:1:1-45:1:45	-- Andreas, 2020-05-27 AIM XXXII, issue 4679
+comment	46:2:1-74:2:29	-- reported by Ayberk Tosun.
+sym	76:4:1-76:4:1	SymOpenVirtualBrace
+sym	76:4:1-79:4:4	SymOpenPragma
+kw	80:4:5-87:4:12	KwOPTIONS
+str	88:4:13-94:4:19	--safe
+str	95:4:20-104:4:29	--cubical
+sym	105:4:30-108:4:33	SymClosePragma
+comment	110:6:1-145:6:36	-- {-# OPTIONS -v tc.def.fun:10 #-}
+comment	146:7:1-186:7:41	-- {-# OPTIONS -v tc.cover.iapply:10 #-}
+sym	188:9:1-188:9:1	SymVirtualSemi
+kw	188:9:1-192:9:5	KwOpen
+kw	193:9:6-199:9:12	KwImport
+qid	200:9:13-222:9:35	200:9:13-205:9:18=Agda	205:9:18-215:9:28=Primitive	215:9:28-222:9:35=Cubical
+kw	223:9:36-231:9:44	KwRenaming
+sym	232:9:45-233:9:46	SymOpenParen
+id	233:9:46-243:9:56	primTransp
+id	244:9:57-246:9:59	to
+id	247:9:60-253:9:66	transp
+sym	253:9:66-254:9:67	SymCloseParen
+sym	255:10:1-255:10:1	SymVirtualSemi
+kw	255:10:1-259:10:5	KwOpen
+kw	260:10:6-266:10:12	KwImport
+qid	267:10:13-292:10:38	267:10:13-272:10:18=Agda	272:10:18-280:10:26=Builtin	280:10:26-288:10:34=Cubical	288:10:34-292:10:38=Path
+kw	293:10:39-298:10:44	KwUsing
+sym	299:10:45-300:10:46	SymOpenParen
+id	300:10:46-303:10:49	_≡_
+sym	303:10:49-304:10:50	SymCloseParen
+sym	306:12:1-306:12:1	SymVirtualSemi
+kw	306:12:1-310:12:5	KwData
+id	311:12:6-312:12:7	⊥
+sym	313:12:8-314:12:9	SymColon
+id	315:12:10-318:12:13	Set
+kw	319:12:14-324:12:19	KwWhere
+sym	325:13:1-325:13:1	SymOpenVirtualBrace
+sym	325:13:1-325:13:1	SymCloseVirtualBrace
+sym	325:13:1-325:13:1	SymVirtualSemi
+kw	325:13:1-329:13:5	KwData
+id	330:13:6-334:13:10	Unit
+sym	335:13:11-336:13:12	SymColon
+id	337:13:13-340:13:16	Set
+kw	341:13:17-346:13:22	KwWhere
+sym	349:14:3-349:14:3	SymOpenVirtualBrace
+id	349:14:3-351:14:5	tt
+sym	352:14:6-353:14:7	SymColon
+id	354:14:8-358:14:12	Unit
+sym	360:16:1-360:16:1	SymCloseVirtualBrace
+sym	360:16:1-360:16:1	SymVirtualSemi
+id	360:16:1-369:16:10	transport
+sym	370:16:11-371:16:12	SymColon
+sym	372:16:13-373:16:14	SymOpenBrace
+id	373:16:14-374:16:15	A
+id	375:16:16-376:16:17	B
+sym	377:16:18-378:16:19	SymColon
+id	379:16:20-382:16:23	Set
+sym	382:16:23-383:16:24	SymCloseBrace
+sym	384:16:25-385:16:26	SymArrow
+id	386:16:27-387:16:28	A
+id	388:16:29-389:16:30	≡
+id	390:16:31-391:16:32	B
+sym	392:16:33-393:16:34	SymArrow
+id	394:16:35-395:16:36	A
+sym	396:16:37-397:16:38	SymArrow
+id	398:16:39-399:16:40	B
+sym	400:17:1-400:17:1	SymVirtualSemi
+id	400:17:1-409:17:10	transport
+id	410:17:11-411:17:12	p
+id	412:17:13-413:17:14	a
+sym	414:17:15-415:17:16	SymEqual
+id	416:17:17-422:17:23	transp
+sym	423:17:24-424:17:25	SymOpenParen
+sym	424:17:25-425:17:26	SymLambda
+id	426:17:27-427:17:28	i
+sym	428:17:29-429:17:30	SymArrow
+id	430:17:31-431:17:32	p
+id	432:17:33-433:17:34	i
+sym	433:17:34-434:17:35	SymCloseParen
+id	435:17:36-437:17:38	i0
+id	438:17:39-439:17:40	a
+sym	441:19:1-441:19:1	SymVirtualSemi
+id	441:19:1-446:19:6	subst
+sym	447:19:7-448:19:8	SymColon
+kw	449:19:9-450:19:10	KwForall
+sym	450:19:10-451:19:11	SymOpenBrace
+id	451:19:11-452:19:12	A
+sym	453:19:13-454:19:14	SymColon
+id	455:19:15-458:19:18	Set
+sym	458:19:18-459:19:19	SymCloseBrace
+sym	460:19:20-461:19:21	SymOpenBrace
+id	461:19:21-462:19:22	x
+id	463:19:23-464:19:24	y
+sym	465:19:25-466:19:26	SymColon
+id	467:19:27-468:19:28	A
+sym	468:19:28-469:19:29	SymCloseBrace
+sym	470:19:30-471:19:31	SymOpenParen
+id	471:19:31-472:19:32	B
+sym	473:19:33-474:19:34	SymColon
+id	475:19:35-476:19:36	A
+sym	477:19:37-478:19:38	SymArrow
+id	479:19:39-482:19:42	Set
+sym	482:19:42-483:19:43	SymCloseParen
+sym	484:19:44-485:19:45	SymOpenParen
+id	485:19:45-486:19:46	p
+sym	487:19:47-488:19:48	SymColon
+id	489:19:49-490:19:50	x
+id	491:19:51-492:19:52	≡
+id	493:19:53-494:19:54	y
+sym	494:19:54-495:19:55	SymCloseParen
+sym	496:19:56-497:19:57	SymArrow
+id	498:19:58-499:19:59	B
+id	500:19:60-501:19:61	x
+sym	502:19:62-503:19:63	SymArrow
+id	504:19:64-505:19:65	B
+id	506:19:66-507:19:67	y
+sym	508:20:1-508:20:1	SymVirtualSemi
+id	508:20:1-513:20:6	subst
+id	514:20:7-515:20:8	B
+id	516:20:9-517:20:10	p
+id	518:20:11-520:20:13	pa
+sym	521:20:14-522:20:15	SymEqual
+id	523:20:16-532:20:25	transport
+sym	533:20:26-534:20:27	SymOpenParen
+sym	534:20:27-535:20:28	SymLambda
+id	536:20:29-537:20:30	i
+sym	538:20:31-539:20:32	SymArrow
+id	540:20:33-541:20:34	B
+sym	542:20:35-543:20:36	SymOpenParen
+id	543:20:36-544:20:37	p
+id	545:20:38-546:20:39	i
+sym	546:20:39-547:20:40	SymCloseParen
+sym	547:20:40-548:20:41	SymCloseParen
+id	549:20:42-551:20:44	pa
+sym	553:22:1-553:22:1	SymVirtualSemi
+kw	553:22:1-557:22:5	KwData
+id	558:22:6-561:22:9	Foo
+sym	562:22:10-563:22:11	SymColon
+id	564:22:12-567:22:15	Set
+kw	568:22:16-573:22:21	KwWhere
+sym	576:23:3-576:23:3	SymOpenVirtualBrace
+id	576:23:3-579:23:6	bar
+sym	583:23:10-584:23:11	SymColon
+id	585:23:12-589:23:16	Unit
+sym	590:23:17-591:23:18	SymArrow
+id	592:23:19-595:23:22	Foo
+sym	598:24:3-598:24:3	SymVirtualSemi
+id	598:24:3-601:24:6	baz
+sym	605:24:10-606:24:11	SymColon
+id	607:24:12-611:24:16	Unit
+sym	612:24:17-613:24:18	SymArrow
+id	614:24:19-617:24:22	Foo
+sym	620:25:3-620:25:3	SymVirtualSemi
+id	620:25:3-626:25:9	squash
+sym	627:25:10-628:25:11	SymColon
+sym	629:25:12-630:25:13	SymOpenParen
+id	630:25:13-631:25:14	x
+id	632:25:15-633:25:16	y
+sym	634:25:17-635:25:18	SymColon
+id	636:25:19-639:25:22	Foo
+sym	639:25:22-640:25:23	SymCloseParen
+sym	641:25:24-642:25:25	SymArrow
+id	643:25:26-644:25:27	x
+id	645:25:28-646:25:29	≡
+id	647:25:30-648:25:31	y
+sym	650:27:1-650:27:1	SymCloseVirtualBrace
+sym	650:27:1-650:27:1	SymVirtualSemi
+id	650:27:1-657:27:8	bar≢baz
+sym	658:27:9-659:27:10	SymColon
+sym	660:27:11-661:27:12	SymOpenParen
+id	661:27:12-662:27:13	x
+id	663:27:14-664:27:15	y
+sym	665:27:16-666:27:17	SymColon
+id	667:27:18-671:27:22	Unit
+sym	671:27:22-672:27:23	SymCloseParen
+sym	673:27:24-674:27:25	SymArrow
+id	675:27:26-678:27:29	bar
+id	679:27:30-680:27:31	x
+id	681:27:32-682:27:33	≡
+id	683:27:34-686:27:37	baz
+id	687:27:38-688:27:39	y
+sym	689:27:40-690:27:41	SymArrow
+id	691:27:42-692:27:43	⊥
+sym	693:28:1-693:28:1	SymVirtualSemi
+id	693:28:1-700:28:8	bar≢baz
+id	701:28:9-703:28:11	tt
+id	704:28:12-706:28:14	tt
+id	707:28:15-708:28:16	p
+sym	709:28:17-710:28:18	SymEqual
+id	714:29:4-719:29:9	subst
+sym	720:29:10-768:29:58	SymQuestionMark
+id	769:29:59-770:29:60	p
+id	771:29:61-773:29:63	tt
+comment	777:30:4-812:30:39	-- -- This function does not check:
+comment	816:31:4-824:31:12	-- where
+comment	828:32:4-844:32:20	-- P : Foo → Set
+comment	848:33:4-867:33:23	-- P (bar _) = Unit
+comment	871:34:4-887:34:20	-- P (baz _) = ⊥
+comment	891:35:4-902:35:15	-- P _  = ⊥
+comment	906:36:4-934:36:32	-- -- P p x != ⊥ of type Set
+comment	938:37:4-977:37:43	-- -- when checking the definition of P
+comment	979:39:1-1020:39:42	-- Giving the extended lambda should fail
+comment	1021:40:1-1083:40:63	-- since it fails boundary conditions (checkIApplyConfluence).
+#end	ok	201

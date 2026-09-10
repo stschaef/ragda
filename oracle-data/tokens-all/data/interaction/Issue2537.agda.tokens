@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	interaction/Issue2537.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2017-04-10, issue #2537 reported by xekoukou
+comment	58:2:1-114:2:57	-- Preserve named args when splitting in a where clause.
+comment	116:4:1-147:4:32	-- {-# OPTIONS -v reify:100 #-}
+sym	149:6:1-149:6:1	SymOpenVirtualBrace
+kw	149:6:1-153:6:5	KwData
+id	154:6:6-158:6:10	Bool
+sym	159:6:11-160:6:12	SymColon
+id	161:6:13-164:6:16	Set
+kw	165:6:17-170:6:22	KwWhere
+sym	173:7:3-173:7:3	SymOpenVirtualBrace
+id	173:7:3-177:7:7	true
+id	178:7:8-183:7:13	false
+sym	184:7:14-185:7:15	SymColon
+id	186:7:16-190:7:20	Bool
+sym	192:9:1-192:9:1	SymCloseVirtualBrace
+sym	192:9:1-192:9:1	SymVirtualSemi
+id	192:9:1-195:9:4	fun
+sym	196:9:5-197:9:6	SymColon
+sym	198:9:7-199:9:8	SymOpenBrace
+id	199:9:8-200:9:9	a
+id	201:9:10-202:9:11	b
+id	203:9:12-204:9:13	c
+id	205:9:14-206:9:15	d
+id	207:9:16-208:9:17	e
+id	209:9:18-210:9:19	f
+id	211:9:20-212:9:21	g
+sym	213:9:22-214:9:23	SymColon
+id	215:9:24-219:9:28	Bool
+sym	219:9:28-220:9:29	SymCloseBrace
+sym	221:9:30-222:9:31	SymArrow
+id	223:9:32-227:9:36	Bool
+sym	228:9:37-229:9:38	SymArrow
+id	230:9:39-234:9:43	Bool
+sym	235:10:1-235:10:1	SymVirtualSemi
+id	235:10:1-238:10:4	fun
+sym	239:10:5-240:10:6	SymOpenBrace
+id	240:10:6-241:10:7	g
+sym	242:10:8-243:10:9	SymEqual
+id	244:10:10-245:10:11	g
+sym	245:10:11-246:10:12	SymCloseBrace
+id	247:10:13-248:10:14	x
+kw	249:10:15-253:10:19	KwWith
+id	254:10:20-255:10:21	x
+sym	256:11:1-256:11:1	SymVirtualSemi
+sym	256:11:1-259:11:4	SymEllipsis
+sym	260:11:5-261:11:6	SymBar
+id	262:11:7-263:11:8	r
+sym	264:11:9-265:11:10	SymEqual
+sym	266:11:11-271:11:16	SymQuestionMark
+comment	272:11:17-284:11:29	-- C-c C-c g
+comment	286:13:1-305:13:20	-- Expected result:
+comment	306:14:1-333:14:28	-- fun {g = true} x | r = ?
+comment	334:15:1-362:15:29	-- fun {g = false} x | r = ?
+#end	ok	53

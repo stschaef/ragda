@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Fail/DontPrune.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-05-09
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-40:2:17	DontPrune
+kw	41:2:18-46:2:23	KwWhere
+sym	48:4:1-48:4:1	SymOpenVirtualBrace
+sym	48:4:1-48:4:1	SymCloseVirtualBrace
+sym	48:4:1-48:4:1	SymVirtualSemi
+kw	48:4:1-52:4:5	KwOpen
+kw	53:4:6-59:4:12	KwImport
+qid	60:4:13-75:4:28	60:4:13-67:4:20=Common	67:4:20-75:4:28=Equality
+sym	76:5:1-76:5:1	SymVirtualSemi
+kw	76:5:1-80:5:5	KwOpen
+kw	81:5:6-87:5:12	KwImport
+qid	88:5:13-102:5:27	88:5:13-95:5:20=Common	95:5:20-102:5:27=Product
+sym	104:7:1-104:7:1	SymVirtualSemi
+kw	104:7:1-108:7:5	KwData
+id	109:7:6-113:7:10	Bool
+sym	114:7:11-115:7:12	SymColon
+id	116:7:13-119:7:16	Set
+kw	120:7:17-125:7:22	KwWhere
+sym	128:8:3-128:8:3	SymOpenVirtualBrace
+id	128:8:3-132:8:7	true
+id	133:8:8-138:8:13	false
+sym	139:8:14-140:8:15	SymColon
+id	141:8:16-145:8:20	Bool
+sym	147:10:1-147:10:1	SymCloseVirtualBrace
+sym	147:10:1-147:10:1	SymVirtualSemi
+id	147:10:1-151:10:5	test
+sym	152:10:6-153:10:7	SymColon
+sym	154:10:8-155:10:9	SymOpenParen
+id	155:10:9-156:10:10	A
+sym	157:10:11-158:10:12	SymColon
+id	159:10:13-162:10:16	Set
+sym	162:10:16-163:10:17	SymCloseParen
+sym	164:10:18-165:10:19	SymArrow
+kw	168:11:3-171:11:6	KwLet
+sym	172:11:7-172:11:7	SymOpenVirtualBrace
+id	172:11:7-174:11:9	IF
+sym	175:11:10-176:11:11	SymColon
+id	177:11:12-181:11:16	Bool
+sym	182:11:17-183:11:18	SymArrow
+id	184:11:19-185:11:20	A
+sym	186:11:21-187:11:22	SymArrow
+id	188:11:23-189:11:24	A
+sym	190:11:25-191:11:26	SymArrow
+id	192:11:27-193:11:28	A
+sym	200:12:7-200:12:7	SymVirtualSemi
+id	200:12:7-202:12:9	IF
+sym	203:12:10-204:12:11	SymEqual
+sym	205:12:12-206:12:13	SymUnderscore
+sym	209:13:3-209:13:3	SymCloseVirtualBrace
+kw	209:13:3-211:13:5	KwIn
+sym	213:13:7-214:13:8	SymOpenParen
+id	214:13:8-215:13:9	a
+id	216:13:10-217:13:11	b
+sym	218:13:12-219:13:13	SymColon
+id	220:13:14-221:13:15	A
+sym	221:13:15-222:13:16	SymCloseParen
+sym	223:13:17-224:13:18	SymArrow
+sym	231:14:7-232:14:8	SymOpenParen
+id	232:14:8-234:14:10	IF
+id	235:14:11-239:14:15	true
+id	240:14:16-241:14:17	a
+id	242:14:18-243:14:19	b
+id	244:14:20-245:14:21	≡
+id	246:14:22-247:14:23	a
+sym	247:14:23-248:14:24	SymCloseParen
+id	249:14:25-250:14:26	×
+sym	251:14:27-252:14:28	SymOpenParen
+id	252:14:28-254:14:30	IF
+id	255:14:31-260:14:36	false
+id	261:14:37-262:14:38	a
+id	263:14:39-264:14:40	b
+id	265:14:41-266:14:42	≡
+id	267:14:43-268:14:44	b
+sym	268:14:44-269:14:45	SymCloseParen
+sym	270:15:1-270:15:1	SymVirtualSemi
+id	270:15:1-274:15:5	test
+id	275:15:6-276:15:7	A
+id	277:15:8-278:15:9	a
+id	279:15:10-280:15:11	b
+sym	281:15:12-282:15:13	SymEqual
+id	283:15:14-287:15:18	refl
+id	288:15:19-289:15:20	,
+id	290:15:21-294:15:25	refl
+comment	296:17:1-330:17:35	-- Expected result: unsolved metas
+comment	331:18:1-333:18:3	--
+comment	334:19:1-412:19:79	-- (unless someone implemented unification that produces definitions by case).
+comment	413:20:1-415:20:3	--
+comment	416:21:1-468:21:53	-- The test case should prevent overzealous pruning:
+comment	469:22:1-528:22:60	-- If the first equation pruned away the b, then the second
+comment	529:23:1-558:23:30	-- would have an unbound rhs.
+#end	ok	93

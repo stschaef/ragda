@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	Issue100.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-17:2:16	Issue100
+kw	18:2:17-23:2:22	KwWhere
+comment	25:4:1-80:4:56	-- hiding (Nat) goes on the 'open' not on the 'import'.
+sym	81:5:1-81:5:1	SymOpenVirtualBrace
+sym	81:5:1-81:5:1	SymCloseVirtualBrace
+sym	81:5:1-81:5:1	SymVirtualSemi
+kw	81:5:1-85:5:5	KwOpen
+kw	86:5:6-92:5:12	KwImport
+id	93:5:13-96:5:16	Nat
+kw	97:5:17-103:5:23	KwHiding
+sym	104:5:24-105:5:25	SymOpenParen
+id	105:5:25-108:5:28	Nat
+sym	108:5:28-109:5:29	SymCloseParen
+sym	111:7:1-111:7:1	SymVirtualSemi
+id	111:7:1-114:7:4	one
+sym	115:7:5-116:7:6	SymColon
+qid	117:7:7-124:7:14	117:7:7-121:7:11=Nat	121:7:11-124:7:14=Nat
+sym	125:8:1-125:8:1	SymVirtualSemi
+id	125:8:1-128:8:4	one
+sym	129:8:5-130:8:6	SymEqual
+id	131:8:7-134:8:10	suc
+id	135:8:11-139:8:15	zero
+#end	ok	24

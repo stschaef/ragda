@@ -1,0 +1,9 @@
+#agda-tokens	1
+#file	Fail/OptionBuildLibraryWithBackend.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2025-08-07
+comment	24:2:1-103:2:80	-- Trigger error when --build-library is combined with yet unsupported backend,
+comment	104:3:1-119:3:16	-- e.g. --html.
+comment	121:5:1-154:5:34	-- File left empty intentionally.
+sym	155:6:1-155:6:1	SymOpenVirtualBrace
+#end	ok	5

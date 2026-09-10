@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	interaction/SplitLetBound.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-30:1:30	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-30:1:30=Bool
+sym	32:3:1-32:3:1	SymVirtualSemi
+id	32:3:1-33:3:2	f
+sym	34:3:3-35:3:4	SymColon
+id	36:3:5-40:3:9	Bool
+sym	41:3:10-42:3:11	SymArrow
+id	43:3:12-47:3:16	Bool
+sym	48:4:1-48:4:1	SymVirtualSemi
+id	48:4:1-49:4:2	f
+id	50:4:3-51:4:4	x
+sym	52:4:5-53:4:6	SymEqual
+kw	54:4:7-57:4:10	KwLet
+sym	58:4:11-58:4:11	SymOpenVirtualBrace
+id	58:4:11-59:4:12	y
+sym	60:4:13-61:4:14	SymEqual
+id	62:4:15-63:4:16	x
+kw	64:4:17-66:4:19	KwIn
+sym	67:4:20-71:4:24	SymQuestionMark
+#end	ok	21

@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/AmbiguousQuote.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-23:2:22	AmbiguousQuote
+kw	24:2:23-29:2:28	KwWhere
+sym	31:4:1-31:4:1	SymOpenVirtualBrace
+sym	31:4:1-31:4:1	SymCloseVirtualBrace
+sym	31:4:1-31:4:1	SymVirtualSemi
+kw	31:4:1-35:4:5	KwData
+id	36:4:6-38:4:8	A1
+sym	39:4:9-40:4:10	SymColon
+id	41:4:11-44:4:14	Set
+kw	45:4:15-50:4:20	KwWhere
+sym	53:5:3-53:5:3	SymOpenVirtualBrace
+id	53:5:3-55:5:5	AC
+sym	56:5:6-57:5:7	SymColon
+id	58:5:8-60:5:10	A1
+sym	62:7:1-62:7:1	SymCloseVirtualBrace
+sym	62:7:1-62:7:1	SymVirtualSemi
+kw	62:7:1-66:7:5	KwData
+id	67:7:6-69:7:8	A2
+sym	70:7:9-71:7:10	SymColon
+id	72:7:11-75:7:14	Set
+kw	76:7:15-81:7:20	KwWhere
+sym	84:8:3-84:8:3	SymOpenVirtualBrace
+id	84:8:3-86:8:5	AC
+sym	87:8:6-88:8:7	SymColon
+id	89:8:8-91:8:10	A2
+comment	93:10:1-156:10:64	-- AC is ambiguous, could refer to the one coming from A1 or A2
+sym	157:11:1-157:11:1	SymCloseVirtualBrace
+sym	157:11:1-157:11:1	SymVirtualSemi
+id	157:11:1-161:11:5	test
+sym	162:11:6-163:11:7	SymEqual
+kw	164:11:8-169:11:13	KwQuote
+id	170:11:14-172:11:16	AC
+comment	174:13:1-192:13:19	-- Expected error:
+comment	193:14:1-195:14:3	--
+comment	196:15:1-265:15:70	-- `quote' expects an unambiguous defined name, but here the argument
+comment	266:16:1-326:16:61	-- is ambiguous: AmbiguousQuote.A1.AC | AmbiguousQuote.A2.AC
+#end	ok	38

@@ -1,0 +1,100 @@
+#agda-tokens	1
+#file	Fail/Issue2004Op.agda
+#filetype	AgdaFileType
+comment	1:1:1-48:1:48	-- Andreas, 2024-10-08, issue #2004 (and #7533)
+comment	49:2:1-107:2:59	-- DISPLAY forms should be able to match on defined names.
+sym	109:4:1-109:4:1	SymOpenVirtualBrace
+kw	109:4:1-113:4:5	KwOpen
+kw	114:4:6-120:4:12	KwImport
+qid	121:4:13-142:4:34	121:4:13-126:4:18=Agda	126:4:18-134:4:26=Builtin	134:4:26-142:4:34=Equality
+sym	144:6:1-144:6:1	SymVirtualSemi
+kw	144:6:1-153:6:10	KwPostulate
+sym	156:7:3-156:7:3	SymOpenVirtualBrace
+id	156:7:3-157:7:4	A
+sym	158:7:5-159:7:6	SymColon
+id	160:7:7-163:7:10	Set
+sym	166:8:3-166:8:3	SymVirtualSemi
+id	166:8:3-167:8:4	P
+sym	168:8:5-169:8:6	SymColon
+id	170:8:7-171:8:8	A
+sym	172:8:9-173:8:10	SymArrow
+id	174:8:11-177:8:14	Set
+sym	180:9:3-180:9:3	SymVirtualSemi
+id	180:9:3-183:9:6	Any
+sym	184:9:7-185:9:8	SymColon
+sym	186:9:9-187:9:10	SymOpenParen
+id	187:9:10-188:9:11	A
+sym	189:9:12-190:9:13	SymArrow
+id	191:9:14-194:9:17	Set
+sym	194:9:17-195:9:18	SymCloseParen
+sym	196:9:19-197:9:20	SymArrow
+sym	198:9:21-199:9:22	SymOpenParen
+id	199:9:22-200:9:23	A
+sym	201:9:24-202:9:25	SymArrow
+id	203:9:26-206:9:29	Set
+sym	206:9:29-207:9:30	SymCloseParen
+sym	208:9:31-209:9:32	SymArrow
+id	210:9:33-213:9:36	Set
+sym	215:11:1-215:11:1	SymCloseVirtualBrace
+sym	215:11:1-215:11:1	SymVirtualSemi
+id	215:11:1-218:11:4	_∈_
+sym	219:11:5-220:11:6	SymColon
+id	221:11:7-222:11:8	A
+sym	223:11:9-224:11:10	SymArrow
+sym	225:11:11-226:11:12	SymOpenParen
+id	226:11:12-227:11:13	A
+sym	228:11:14-229:11:15	SymArrow
+id	230:11:16-233:11:19	Set
+sym	233:11:19-234:11:20	SymCloseParen
+sym	235:11:21-236:11:22	SymArrow
+id	237:11:23-240:11:26	Set
+sym	241:12:1-241:12:1	SymVirtualSemi
+id	241:12:1-242:12:2	x
+id	243:12:3-244:12:4	∈
+id	245:12:5-246:12:6	Y
+sym	247:12:7-248:12:8	SymEqual
+id	249:12:9-252:12:12	Any
+sym	253:12:13-254:12:14	SymOpenParen
+id	254:12:14-255:12:15	x
+id	256:12:16-258:12:18	≡_
+sym	258:12:18-259:12:19	SymCloseParen
+id	260:12:20-261:12:21	Y
+sym	263:14:1-263:14:1	SymVirtualSemi
+sym	263:14:1-266:14:4	SymOpenPragma
+kw	267:14:5-274:14:12	KwDISPLAY
+str	275:14:13-278:14:16	Any
+str	279:14:17-283:14:21	(_≡_
+str	284:14:22-286:14:24	x)
+str	287:14:25-288:14:26	Y
+str	289:14:27-290:14:28	=
+str	291:14:29-292:14:30	x
+str	293:14:31-294:14:32	∈
+str	295:14:33-296:14:34	Y
+sym	297:14:35-300:14:38	SymClosePragma
+sym	302:16:1-302:16:1	SymVirtualSemi
+id	302:16:1-306:16:5	test
+sym	307:16:6-308:16:7	SymColon
+kw	309:16:8-310:16:9	KwForall
+id	311:16:10-312:16:11	x
+id	313:16:12-314:16:13	Y
+sym	315:16:14-316:16:15	SymArrow
+id	317:16:16-318:16:17	x
+id	319:16:18-320:16:19	∈
+id	321:16:20-322:16:21	Y
+sym	323:16:22-324:16:23	SymArrow
+id	325:16:24-328:16:27	Any
+sym	329:16:28-330:16:29	SymOpenParen
+id	330:16:29-331:16:30	x
+id	332:16:31-334:16:33	≡_
+sym	334:16:33-335:16:34	SymCloseParen
+id	336:16:35-337:16:36	Y
+sym	338:17:1-338:17:1	SymVirtualSemi
+id	338:17:1-342:17:5	test
+id	343:17:6-344:17:7	x
+id	345:17:8-346:17:9	Y
+sym	347:17:10-348:17:11	SymEqual
+id	349:17:12-352:17:15	Set
+comment	354:19:1-372:19:19	-- Expected error:
+comment	374:21:1-399:21:26	-- Set₁ !=< x ∈ Y → x ∈ Y
+comment	400:22:1-463:22:64	-- when checking that the expression Set has type x ∈ Y → x ∈ Y
+#end	ok	96

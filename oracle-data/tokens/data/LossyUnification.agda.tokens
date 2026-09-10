@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	LossyUnification.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-45:1:45	--experimental-lossy-unification
+sym	46:1:46-49:1:49	SymClosePragma
+comment	50:1:50-57:1:57	-- sic!
+comment	60:2:3-116:2:59	-- Keep the deprecated option name for the sake of #6337
+sym	118:4:1-118:4:1	SymVirtualSemi
+kw	118:4:1-122:4:5	KwOpen
+kw	123:4:6-129:4:12	KwImport
+qid	130:4:13-146:4:29	130:4:13-135:4:18=Agda	135:4:18-143:4:26=Builtin	143:4:26-146:4:29=Nat
+sym	147:5:1-147:5:1	SymVirtualSemi
+kw	147:5:1-151:5:5	KwOpen
+kw	152:5:6-158:5:12	KwImport
+qid	159:5:13-180:5:34	159:5:13-164:5:18=Agda	164:5:18-172:5:26=Builtin	172:5:26-180:5:34=Equality
+comment	182:7:1-222:7:41	-- Lossy unification solves these metas.
+sym	223:8:1-223:8:1	SymVirtualSemi
+id	223:8:1-227:8:5	test
+sym	228:8:6-229:8:7	SymColon
+lit	230:8:8-231:8:9	LitNat	3
+id	232:8:10-233:8:11	+
+lit	234:8:12-235:8:13	LitNat	4
+id	236:8:14-237:8:15	≡
+sym	238:8:16-239:8:17	SymUnderscore
+id	240:8:18-241:8:19	+
+sym	242:8:20-243:8:21	SymUnderscore
+sym	244:9:1-244:9:1	SymVirtualSemi
+id	244:9:1-248:9:5	test
+sym	249:9:6-250:9:7	SymEqual
+id	251:9:8-255:9:12	refl
+comment	257:11:1-277:11:21	-- Expected warning:
+comment	278:12:1-374:12:97	-- Option --experimental-lossy-unification is deprecated, please use --lossy-unification instead
+#end	ok	32

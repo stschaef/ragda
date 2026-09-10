@@ -1,0 +1,195 @@
+#agda-tokens	1
+#file	Fail/Issue8683Unify.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-29:1:29	--safe
+sym	30:1:30-33:1:33	SymClosePragma
+comment	35:3:1-95:3:61	-- Andreas, 2026-08-25, issue #8683, variant without `with`.
+comment	96:4:1-170:4:75	-- The first argument of the reflection primitive `unify` is elaborated in
+comment	171:5:1-235:5:65	-- inference mode, which used to skip the side conditions of the
+comment	236:6:1-258:6:23	-- cubical primitives.
+sym	260:8:1-260:8:1	SymVirtualSemi
+kw	260:8:1-264:8:5	KwOpen
+kw	265:8:6-271:8:12	KwImport
+qid	272:8:13-286:8:27	272:8:13-277:8:18=Agda	277:8:18-286:8:27=Primitive
+kw	287:8:28-292:8:33	KwUsing
+sym	293:8:34-294:8:35	SymOpenParen
+id	294:8:35-299:8:40	lzero
+sym	299:8:40-300:8:41	SymCloseParen
+sym	301:9:1-301:9:1	SymVirtualSemi
+kw	301:9:1-305:9:5	KwOpen
+kw	306:9:6-312:9:12	KwImport
+qid	313:9:13-335:9:35	313:9:13-318:9:18=Agda	318:9:18-328:9:28=Primitive	328:9:28-335:9:35=Cubical
+sym	336:10:1-336:10:1	SymVirtualSemi
+kw	336:10:1-340:10:5	KwOpen
+kw	341:10:6-347:10:12	KwImport
+qid	348:10:13-364:10:29	348:10:13-353:10:18=Agda	353:10:18-361:10:26=Builtin	361:10:26-364:10:29=Nat
+sym	365:11:1-365:11:1	SymVirtualSemi
+kw	365:11:1-369:11:5	KwOpen
+kw	370:11:6-376:11:12	KwImport
+qid	377:11:13-394:11:30	377:11:13-382:11:18=Agda	382:11:18-390:11:26=Builtin	390:11:26-394:11:30=Unit
+sym	395:12:1-395:12:1	SymVirtualSemi
+kw	395:12:1-399:12:5	KwOpen
+kw	400:12:6-406:12:12	KwImport
+qid	407:12:13-424:12:30	407:12:13-412:12:18=Agda	412:12:18-420:12:26=Builtin	420:12:26-424:12:30=List
+sym	425:13:1-425:13:1	SymVirtualSemi
+kw	425:13:1-429:13:5	KwOpen
+kw	430:13:6-436:13:12	KwImport
+qid	437:13:13-460:13:36	437:13:13-442:13:18=Agda	442:13:18-450:13:26=Builtin	450:13:26-460:13:36=Reflection
+sym	462:15:1-462:15:1	SymVirtualSemi
+id	462:15:1-465:15:4	vis
+sym	466:15:5-467:15:6	SymColon
+id	468:15:7-472:15:11	Term
+sym	473:15:12-474:15:13	SymArrow
+id	475:15:14-478:15:17	Arg
+id	479:15:18-483:15:22	Term
+sym	484:16:1-484:16:1	SymVirtualSemi
+id	484:16:1-487:16:4	vis
+sym	488:16:5-489:16:6	SymEqual
+id	490:16:7-493:16:10	arg
+sym	494:16:11-495:16:12	SymOpenParen
+id	495:16:12-503:16:20	arg-info
+id	504:16:21-511:16:28	visible
+sym	512:16:29-513:16:30	SymOpenParen
+id	513:16:30-521:16:38	modality
+id	522:16:39-530:16:47	relevant
+id	531:16:48-541:16:58	quantity-ω
+sym	541:16:58-542:16:59	SymCloseParen
+sym	542:16:59-543:16:60	SymCloseParen
+sym	545:18:1-545:18:1	SymVirtualSemi
+id	545:18:1-548:18:4	hid
+sym	549:18:5-550:18:6	SymColon
+id	551:18:7-555:18:11	Term
+sym	556:18:12-557:18:13	SymArrow
+id	558:18:14-561:18:17	Arg
+id	562:18:18-566:18:22	Term
+sym	567:19:1-567:19:1	SymVirtualSemi
+id	567:19:1-570:19:4	hid
+sym	571:19:5-572:19:6	SymEqual
+id	573:19:7-576:19:10	arg
+sym	577:19:11-578:19:12	SymOpenParen
+id	578:19:12-586:19:20	arg-info
+id	587:19:21-593:19:27	hidden
+sym	594:19:28-595:19:29	SymOpenParen
+id	595:19:29-603:19:37	modality
+id	604:19:38-612:19:46	relevant
+id	613:19:47-623:19:57	quantity-ω
+sym	623:19:57-624:19:58	SymCloseParen
+sym	624:19:58-625:19:59	SymCloseParen
+comment	627:21:1-696:21:70	-- The reflected term  primHComp {lzero} {Nat} {var n} (λ i o → 0) 1.
+comment	697:22:1-759:22:63	-- Its base 1 disagrees with its side (constantly 0) on var n,
+comment	760:23:1-788:23:29	-- so this must be rejected.
+sym	789:24:1-789:24:1	SymVirtualSemi
+id	789:24:1-796:24:8	badTerm
+sym	797:24:9-798:24:10	SymColon
+id	799:24:11-802:24:14	Nat
+sym	803:24:15-804:24:16	SymArrow
+id	805:24:17-809:24:21	Term
+sym	810:25:1-810:25:1	SymVirtualSemi
+id	810:25:1-817:25:8	badTerm
+id	818:25:9-819:25:10	n
+sym	820:25:11-821:25:12	SymEqual
+id	822:25:13-825:25:16	def
+sym	826:25:17-827:25:18	SymOpenParen
+kw	827:25:18-832:25:23	KwQuote
+id	833:25:24-842:25:33	primHComp
+sym	842:25:33-843:25:34	SymCloseParen
+sym	846:26:3-847:26:4	SymOpenParen
+id	848:26:5-851:26:8	hid
+sym	852:26:9-853:26:10	SymOpenParen
+id	853:26:10-856:26:13	def
+sym	857:26:14-858:26:15	SymOpenParen
+kw	858:26:15-863:26:20	KwQuote
+id	864:26:21-869:26:26	lzero
+sym	869:26:26-870:26:27	SymCloseParen
+id	871:26:28-873:26:30	[]
+sym	873:26:30-874:26:31	SymCloseParen
+id	877:27:3-878:27:4	∷
+id	879:27:5-882:27:8	hid
+sym	883:27:9-884:27:10	SymOpenParen
+id	884:27:10-887:27:13	def
+sym	888:27:14-889:27:15	SymOpenParen
+kw	889:27:15-894:27:20	KwQuote
+id	895:27:21-898:27:24	Nat
+sym	898:27:24-899:27:25	SymCloseParen
+id	900:27:26-902:27:28	[]
+sym	902:27:28-903:27:29	SymCloseParen
+id	906:28:3-907:28:4	∷
+id	908:28:5-911:28:8	hid
+sym	912:28:9-913:28:10	SymOpenParen
+id	913:28:10-916:28:13	var
+id	917:28:14-918:28:15	n
+id	919:28:16-921:28:18	[]
+sym	921:28:18-922:28:19	SymCloseParen
+id	925:29:3-926:29:4	∷
+id	927:29:5-930:29:8	vis
+sym	931:29:9-932:29:10	SymOpenParen
+id	932:29:10-935:29:13	lam
+id	936:29:14-943:29:21	visible
+sym	944:29:22-945:29:23	SymOpenParen
+id	945:29:23-948:29:26	abs
+lit	949:29:27-952:29:30	LitString	i
+sym	953:29:31-954:29:32	SymOpenParen
+id	954:29:32-957:29:35	lam
+id	958:29:36-965:29:43	visible
+sym	966:29:44-967:29:45	SymOpenParen
+id	967:29:45-970:29:48	abs
+lit	971:29:49-974:29:52	LitString	o
+sym	975:29:53-976:29:54	SymOpenParen
+id	976:29:54-979:29:57	lit
+sym	980:29:58-981:29:59	SymOpenParen
+id	981:29:59-984:29:62	nat
+lit	985:29:63-986:29:64	LitNat	0
+sym	986:29:64-987:29:65	SymCloseParen
+sym	987:29:65-988:29:66	SymCloseParen
+sym	988:29:66-989:29:67	SymCloseParen
+sym	989:29:67-990:29:68	SymCloseParen
+sym	990:29:68-991:29:69	SymCloseParen
+sym	991:29:69-992:29:70	SymCloseParen
+id	995:30:3-996:30:4	∷
+id	997:30:5-1000:30:8	vis
+sym	1001:30:9-1002:30:10	SymOpenParen
+id	1002:30:10-1005:30:13	lit
+sym	1006:30:14-1007:30:15	SymOpenParen
+id	1007:30:15-1010:30:18	nat
+lit	1011:30:19-1012:30:20	LitNat	1
+sym	1012:30:20-1013:30:21	SymCloseParen
+sym	1013:30:21-1014:30:22	SymCloseParen
+id	1017:31:3-1018:31:4	∷
+id	1019:31:5-1021:31:7	[]
+sym	1022:31:8-1023:31:9	SymCloseParen
+sym	1025:33:1-1025:33:1	SymVirtualSemi
+kw	1025:33:1-1030:33:6	KwMacro
+sym	1033:34:3-1033:34:3	SymOpenVirtualBrace
+id	1033:34:3-1036:34:6	bad
+sym	1037:34:7-1038:34:8	SymColon
+id	1039:34:9-1043:34:13	Term
+sym	1044:34:14-1045:34:15	SymArrow
+id	1046:34:16-1048:34:18	TC
+id	1049:34:19-1050:34:20	⊤
+sym	1053:35:3-1053:35:3	SymVirtualSemi
+id	1053:35:3-1056:35:6	bad
+id	1057:35:7-1061:35:11	hole
+sym	1062:35:12-1063:35:13	SymEqual
+id	1064:35:14-1069:35:19	unify
+sym	1070:35:20-1071:35:21	SymOpenParen
+id	1071:35:21-1078:35:28	badTerm
+lit	1079:35:29-1080:35:30	LitNat	0
+sym	1080:35:30-1081:35:31	SymCloseParen
+id	1082:35:32-1086:35:36	hole
+sym	1088:37:1-1088:37:1	SymCloseVirtualBrace
+sym	1088:37:1-1088:37:1	SymVirtualSemi
+id	1088:37:1-1089:37:2	f
+sym	1090:37:3-1091:37:4	SymColon
+id	1092:37:5-1093:37:6	I
+sym	1094:37:7-1095:37:8	SymArrow
+id	1096:37:9-1099:37:12	Nat
+sym	1100:38:1-1100:38:1	SymVirtualSemi
+id	1100:38:1-1101:38:2	f
+id	1102:38:3-1103:38:4	j
+sym	1104:38:5-1105:38:6	SymEqual
+id	1106:38:7-1109:38:10	bad
+#end	ok	191

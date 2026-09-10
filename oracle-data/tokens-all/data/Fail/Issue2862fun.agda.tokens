@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	Fail/Issue2862fun.agda
+#filetype	AgdaFileType
+comment	1:1:1-62:1:62	-- Andreas, 2017-12-04, Re: issue #2862, reported by m0davis,
+comment	63:2:1-116:2:54	-- Make sure there is similar problem with functions.
+sym	118:4:1-118:4:1	SymOpenVirtualBrace
+kw	118:4:1-122:4:5	KwOpen
+kw	123:4:6-129:4:12	KwImport
+qid	130:4:13-151:4:34	130:4:13-135:4:18=Agda	135:4:18-143:4:26=Builtin	143:4:26-151:4:34=Equality
+sym	153:6:1-153:6:1	SymVirtualSemi
+kw	153:6:1-157:6:5	KwData
+id	158:6:6-162:6:10	Bool
+sym	163:6:11-164:6:12	SymColon
+id	165:6:13-168:6:16	Set
+kw	169:6:17-174:6:22	KwWhere
+sym	177:7:3-177:7:3	SymOpenVirtualBrace
+id	177:7:3-181:7:7	true
+id	182:7:8-187:7:13	false
+sym	188:7:14-189:7:15	SymColon
+id	190:7:16-194:7:20	Bool
+sym	196:9:1-196:9:1	SymCloseVirtualBrace
+sym	196:9:1-196:9:1	SymVirtualSemi
+id	196:9:1-199:9:4	val
+sym	200:9:5-201:9:6	SymColon
+id	202:9:7-206:9:11	Bool
+sym	208:11:1-208:11:1	SymVirtualSemi
+kw	208:11:1-214:11:7	KwModule
+id	215:11:8-216:11:9	M
+kw	217:11:10-222:11:15	KwWhere
+sym	225:12:3-225:12:3	SymOpenVirtualBrace
+id	225:12:3-228:12:6	val
+sym	229:12:7-230:12:8	SymEqual
+id	231:12:9-235:12:13	true
+comment	237:12:15-251:12:29	-- Should fail
+sym	255:14:3-255:14:3	SymVirtualSemi
+id	255:14:3-263:14:11	val≡true
+sym	264:14:12-265:14:13	SymColon
+id	266:14:14-269:14:17	val
+id	270:14:18-271:14:19	≡
+id	272:14:20-276:14:24	true
+sym	279:15:3-279:15:3	SymVirtualSemi
+id	279:15:3-287:15:11	val≡true
+sym	288:15:12-289:15:13	SymEqual
+id	290:15:14-294:15:18	refl
+sym	296:17:1-296:17:1	SymCloseVirtualBrace
+sym	296:17:1-296:17:1	SymVirtualSemi
+id	296:17:1-299:17:4	val
+sym	300:17:5-301:17:6	SymEqual
+id	302:17:7-307:17:12	false
+sym	309:19:1-309:19:1	SymVirtualSemi
+kw	309:19:1-313:19:5	KwData
+id	314:19:6-315:19:7	⊥
+sym	316:19:8-317:19:9	SymColon
+id	318:19:10-321:19:13	Set
+kw	322:19:14-327:19:19	KwWhere
+sym	329:21:1-329:21:1	SymOpenVirtualBrace
+sym	329:21:1-329:21:1	SymCloseVirtualBrace
+sym	329:21:1-329:21:1	SymVirtualSemi
+id	329:21:1-338:21:10	¬val≡true
+sym	339:21:11-340:21:12	SymColon
+id	341:21:13-344:21:16	val
+id	345:21:17-346:21:18	≡
+id	347:21:19-351:21:23	true
+sym	352:21:24-353:21:25	SymArrow
+id	354:21:26-355:21:27	⊥
+sym	356:22:1-356:22:1	SymVirtualSemi
+id	356:22:1-365:22:10	¬val≡true
+sym	366:22:11-367:22:12	SymOpenParen
+sym	367:22:12-368:22:13	SymCloseParen
+sym	370:24:1-370:24:1	SymVirtualSemi
+id	370:24:1-374:24:5	boom
+sym	375:24:6-376:24:7	SymColon
+id	377:24:8-378:24:9	⊥
+sym	379:25:1-379:25:1	SymVirtualSemi
+id	379:25:1-383:25:5	boom
+sym	384:25:6-385:25:7	SymEqual
+id	386:25:8-395:25:17	¬val≡true
+qid	396:25:18-406:25:28	396:25:18-398:25:20=Z	398:25:20-406:25:28=val≡true
+#end	ok	75

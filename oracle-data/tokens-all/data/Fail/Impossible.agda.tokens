@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Fail/Impossible.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-19:2:18	Impossible
+kw	20:2:19-25:2:24	KwWhere
+comment	27:4:1-89:4:63	-- The only way to trigger an __IMPOSSIBLE__ that isn't a bug.
+sym	90:5:1-90:5:1	SymOpenVirtualBrace
+sym	90:5:1-90:5:1	SymCloseVirtualBrace
+sym	90:5:1-90:5:1	SymVirtualSemi
+sym	90:5:1-93:5:4	SymOpenPragma
+kw	94:5:5-104:5:15	KwIMPOSSIBLE
+sym	105:5:16-108:5:19	SymClosePragma
+#end	ok	11

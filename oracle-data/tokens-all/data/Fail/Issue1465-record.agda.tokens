@@ -1,0 +1,12 @@
+#agda-tokens	1
+#file	Fail/Issue1465-record.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwRecord
+sym	8:1:8-9:1:9	SymUnderscore
+sym	10:1:10-11:1:11	SymColon
+id	12:1:12-15:1:15	Set
+kw	16:1:16-21:1:21	KwWhere
+sym	22:2:1-22:2:1	SymOpenVirtualBrace
+sym	22:2:1-22:2:1	SymCloseVirtualBrace
+#end	ok	8

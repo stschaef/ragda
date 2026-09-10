@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Fail/StrangeRecursiveUnquote.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-20:1:20=Common	20:1:20-27:1:27=Prelude
+kw	28:1:28-36:1:36	KwRenaming
+sym	37:1:37-38:1:38	SymOpenParen
+id	38:1:38-41:1:41	Nat
+id	42:1:42-44:1:44	to
+id	45:1:45-46:1:46	ℕ
+sym	46:1:46-47:1:47	SymCloseParen
+sym	48:2:1-48:2:1	SymVirtualSemi
+kw	48:2:1-52:2:5	KwOpen
+kw	53:2:6-59:2:12	KwImport
+qid	60:2:13-77:2:30	60:2:13-67:2:20=Common	67:2:20-77:2:30=Reflection
+sym	79:4:1-79:4:1	SymVirtualSemi
+kw	79:4:1-85:4:7	KwModule
+id	86:4:8-109:4:31	StrangeRecursiveUnquote
+kw	110:4:32-115:4:37	KwWhere
+sym	117:6:1-117:6:1	SymOpenVirtualBrace
+sym	117:6:1-117:6:1	SymCloseVirtualBrace
+sym	117:6:1-117:6:1	SymVirtualSemi
+id	117:6:1-119:6:3	`ℕ
+sym	120:6:4-121:6:5	SymColon
+id	122:6:6-126:6:10	Term
+sym	127:7:1-127:7:1	SymVirtualSemi
+id	127:7:1-129:7:3	`ℕ
+sym	130:7:4-131:7:5	SymEqual
+id	132:7:6-135:7:9	def
+sym	136:7:10-137:7:11	SymOpenParen
+kw	137:7:11-142:7:16	KwQuote
+id	143:7:17-144:7:18	ℕ
+sym	144:7:18-145:7:19	SymCloseParen
+id	146:7:20-148:7:22	[]
+comment	150:9:1-213:9:64	-- the term f n is stuck and so we cannot unquote (as expected)
+sym	214:10:1-214:10:1	SymVirtualSemi
+id	214:10:1-215:10:2	f
+sym	216:10:3-217:10:4	SymColon
+id	218:10:5-219:10:6	ℕ
+sym	220:10:7-221:10:8	SymArrow
+id	222:10:9-226:10:13	Term
+sym	227:11:1-227:11:1	SymVirtualSemi
+id	227:11:1-228:11:2	f
+id	229:11:3-233:11:7	zero
+sym	237:11:11-238:11:12	SymEqual
+id	239:11:13-241:11:15	`ℕ
+sym	242:12:1-242:12:1	SymVirtualSemi
+id	242:12:1-243:12:2	f
+sym	244:12:3-245:12:4	SymOpenParen
+id	245:12:4-248:12:7	suc
+id	249:12:8-250:12:9	n
+sym	250:12:9-251:12:10	SymCloseParen
+sym	252:12:11-253:12:12	SymEqual
+kw	254:12:13-261:12:20	KwUnquote
+sym	262:12:21-263:12:22	SymOpenParen
+id	263:12:22-267:12:26	give
+sym	268:12:27-269:12:28	SymOpenParen
+id	269:12:28-270:12:29	f
+id	271:12:30-272:12:31	n
+sym	272:12:31-273:12:32	SymCloseParen
+sym	273:12:32-274:12:33	SymCloseParen
+#end	ok	60

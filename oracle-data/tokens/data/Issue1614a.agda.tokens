@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Issue1614a.agda
+#filetype	AgdaFileType
+comment	1:1:1-66:1:66	-- New NO_POSITIVITY_CHECK pragma for data definitions and mutual
+comment	67:2:1-76:2:10	-- blocks
+comment	78:4:1-115:4:38	-- Skipping a single data definition.
+sym	116:5:1-116:5:1	SymOpenVirtualBrace
+sym	116:5:1-119:5:4	SymOpenPragma
+kw	120:5:5-139:5:24	KwNO_POSITIVITY_CHECK
+sym	140:5:25-143:5:28	SymClosePragma
+sym	144:6:1-144:6:1	SymVirtualSemi
+kw	144:6:1-148:6:5	KwData
+id	149:6:6-150:6:7	D
+sym	151:6:8-152:6:9	SymColon
+id	153:6:10-156:6:13	Set
+kw	157:6:14-162:6:19	KwWhere
+sym	165:7:3-165:7:3	SymOpenVirtualBrace
+id	165:7:3-168:7:6	lam
+sym	169:7:7-170:7:8	SymColon
+sym	171:7:9-172:7:10	SymOpenParen
+id	172:7:10-173:7:11	D
+sym	174:7:12-175:7:13	SymArrow
+id	176:7:14-177:7:15	D
+sym	177:7:15-178:7:16	SymCloseParen
+sym	179:7:17-180:7:18	SymArrow
+id	181:7:19-182:7:20	D
+#end	ok	23

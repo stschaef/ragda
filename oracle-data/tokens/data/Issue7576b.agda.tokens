@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Issue7576b.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2024-10-27 issue #7576
+comment	36:2:1-78:2:43	-- reported and testcase by Mario Carneiro
+comment	79:3:1-81:3:3	--
+comment	82:4:1-139:4:58	-- Just a data signature can be produced with reflection.
+comment	140:5:1-203:5:64	-- This used to trigger an internal error during serialization.
+sym	205:7:1-205:7:1	SymOpenVirtualBrace
+kw	205:7:1-209:7:5	KwOpen
+kw	210:7:6-216:7:12	KwImport
+qid	217:7:13-234:7:30	217:7:13-224:7:20=Common	224:7:20-234:7:30=Reflection
+sym	236:9:1-236:9:1	SymVirtualSemi
+kw	236:9:1-247:9:12	KwUnquoteDecl
+kw	248:9:13-252:9:17	KwData
+id	253:9:18-254:9:19	D
+sym	255:9:20-256:9:21	SymEqual
+id	259:10:3-270:10:14	declareData
+id	271:10:15-272:10:16	D
+lit	273:10:17-274:10:18	LitNat	0
+sym	275:10:19-276:10:20	SymOpenParen
+kw	276:10:20-285:10:29	KwQuoteTerm
+id	286:10:30-289:10:33	Set
+sym	289:10:33-290:10:34	SymCloseParen
+comment	292:12:1-360:12:69	-- This data type without a definition can be used like a postulate.
+sym	362:14:1-362:14:1	SymVirtualSemi
+id	362:14:1-364:14:3	id
+sym	365:14:4-366:14:5	SymColon
+id	367:14:6-368:14:7	D
+sym	369:14:8-370:14:9	SymArrow
+id	371:14:10-372:14:11	D
+sym	373:15:1-373:15:1	SymVirtualSemi
+id	373:15:1-375:15:3	id
+id	376:15:4-377:15:5	x
+sym	378:15:6-379:15:7	SymEqual
+id	380:15:8-381:15:9	x
+#end	ok	33

@@ -1,0 +1,69 @@
+#agda-tokens	1
+#file	Fail/Issue7535.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2024-10-07, issue #7535
+comment	37:2:1-103:2:67	-- This is a version of Issue6060.agda with Propω instead of Prop.
+sym	105:4:1-105:4:1	SymOpenVirtualBrace
+sym	105:4:1-108:4:4	SymOpenPragma
+kw	109:4:5-116:4:12	KwOPTIONS
+str	117:4:13-126:4:22	--cubical
+str	127:4:23-133:4:29	--prop
+str	134:4:30-161:4:57	-WnoUnsupportedIndexedMatch
+sym	162:4:58-165:4:61	SymClosePragma
+sym	167:6:1-167:6:1	SymVirtualSemi
+kw	167:6:1-171:6:5	KwOpen
+kw	172:6:6-178:6:12	KwImport
+qid	179:6:13-193:6:27	179:6:13-184:6:18=Agda	184:6:18-193:6:27=Primitive
+sym	194:7:1-194:7:1	SymVirtualSemi
+kw	194:7:1-198:7:5	KwOpen
+kw	199:7:6-205:7:12	KwImport
+qid	206:7:13-227:7:34	206:7:13-211:7:18=Agda	211:7:18-219:7:26=Builtin	219:7:26-227:7:34=Equality
+sym	229:9:1-229:9:1	SymVirtualSemi
+kw	229:9:1-233:9:5	KwData
+id	234:9:6-235:9:7	S
+sym	236:9:8-237:9:9	SymColon
+id	238:9:10-241:9:13	Set
+kw	242:9:14-247:9:19	KwWhere
+sym	248:9:20-248:9:20	SymOpenVirtualBrace
+id	248:9:20-249:9:21	s
+sym	250:9:22-251:9:23	SymColon
+id	252:9:24-253:9:25	S
+sym	254:10:1-254:10:1	SymCloseVirtualBrace
+sym	254:10:1-254:10:1	SymVirtualSemi
+kw	254:10:1-258:10:5	KwData
+id	259:10:6-260:10:7	P
+sym	261:10:8-262:10:9	SymColon
+id	263:10:10-268:10:15	Propω
+kw	269:10:16-274:10:21	KwWhere
+sym	275:10:22-275:10:22	SymOpenVirtualBrace
+id	275:10:22-276:10:23	p
+sym	277:10:24-278:10:25	SymColon
+id	279:10:26-280:10:27	P
+comment	282:12:1-323:12:42	-- The following is rejected for P : Prop
+comment	324:13:1-368:13:45	-- so should also be rejected for P : Propω.
+sym	370:15:1-370:15:1	SymCloseVirtualBrace
+sym	370:15:1-370:15:1	SymVirtualSemi
+id	370:15:1-371:15:2	g
+sym	372:15:3-373:15:4	SymColon
+sym	374:15:5-375:15:6	SymOpenParen
+id	375:15:6-376:15:7	x
+sym	377:15:8-378:15:9	SymColon
+id	379:15:10-380:15:11	S
+sym	380:15:11-381:15:12	SymCloseParen
+sym	382:15:13-383:15:14	SymArrow
+id	384:15:15-385:15:16	s
+id	386:15:17-387:15:18	≡
+id	388:15:19-389:15:20	x
+sym	390:15:21-391:15:22	SymArrow
+id	392:15:23-393:15:24	P
+sym	394:15:25-395:15:26	SymArrow
+id	396:15:27-397:15:28	S
+sym	398:16:1-398:16:1	SymVirtualSemi
+id	398:16:1-399:16:2	g
+sym	400:16:3-401:16:4	SymDot
+id	401:16:4-402:16:5	s
+id	403:16:6-407:16:10	refl
+id	408:16:11-409:16:12	y
+sym	410:16:13-411:16:14	SymEqual
+id	412:16:15-413:16:16	s
+#end	ok	65

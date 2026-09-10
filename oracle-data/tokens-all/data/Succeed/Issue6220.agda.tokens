@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Succeed/Issue6220.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-21:1:21	--with-K
+str	22:1:22-34:1:34	--flat-split
+str	35:1:35-55:1:55	--cubical-compatible
+sym	56:1:56-59:1:59	SymClosePragma
+sym	61:3:1-61:3:1	SymVirtualSemi
+kw	61:3:1-67:3:7	KwImport
+qid	68:3:8-79:3:19	68:3:8-78:3:18=Issue6220	78:3:18-79:3:19=M
+#end	ok	10

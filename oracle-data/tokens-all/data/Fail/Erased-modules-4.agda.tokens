@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Fail/Erased-modules-4.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwModule
+id	35:3:8-51:3:24	Erased-modules-4
+kw	52:3:25-57:3:30	KwWhere
+sym	59:5:1-59:5:1	SymOpenVirtualBrace
+sym	59:5:1-59:5:1	SymCloseVirtualBrace
+sym	59:5:1-59:5:1	SymVirtualSemi
+kw	59:5:1-65:5:7	KwModule
+sym	66:5:8-67:5:9	SymAs
+lit	67:5:9-68:5:10	LitNat	0
+id	69:5:11-70:5:12	M
+sym	71:5:13-72:5:14	SymOpenParen
+sym	72:5:14-73:5:15	SymAs
+lit	73:5:15-74:5:16	LitNat	0
+id	75:5:17-76:5:18	A
+sym	77:5:19-78:5:20	SymColon
+id	79:5:21-82:5:24	Set
+sym	82:5:24-83:5:25	SymCloseParen
+kw	84:5:26-89:5:31	KwWhere
+sym	93:7:3-93:7:3	SymOpenVirtualBrace
+id	93:7:3-94:7:4	B
+sym	95:7:5-96:7:6	SymColon
+id	97:7:7-100:7:10	Set
+sym	103:8:3-103:8:3	SymVirtualSemi
+id	103:8:3-104:8:4	B
+sym	105:8:5-106:8:6	SymEqual
+id	107:8:7-108:8:8	A
+comment	110:10:1-150:10:41	-- Everything in the module N is erased.
+sym	152:12:1-152:12:1	SymCloseVirtualBrace
+sym	152:12:1-152:12:1	SymVirtualSemi
+id	152:12:1-153:12:2	H
+sym	154:12:3-155:12:4	SymColon
+sym	156:12:5-157:12:6	SymAs
+lit	157:12:6-158:12:7	LitNat	0
+id	159:12:8-162:12:11	Set
+sym	163:12:12-164:12:13	SymArrow
+id	165:12:14-168:12:17	Set
+sym	169:13:1-169:13:1	SymVirtualSemi
+id	169:13:1-170:13:2	H
+id	171:13:3-172:13:4	A
+sym	173:13:5-174:13:6	SymEqual
+kw	175:13:7-178:13:10	KwLet
+sym	179:13:11-179:13:11	SymOpenVirtualBrace
+kw	179:13:11-185:13:17	KwModule
+sym	186:13:18-187:13:19	SymAs
+lit	187:13:19-188:13:20	LitNat	0
+id	189:13:21-190:13:22	N
+sym	191:13:23-192:13:24	SymEqual
+id	193:13:25-194:13:26	M
+id	195:13:27-196:13:28	A
+kw	197:13:29-199:13:31	KwIn
+qid	200:13:32-203:13:35	200:13:32-202:13:34=N	202:13:34-203:13:35=B
+#end	ok	57

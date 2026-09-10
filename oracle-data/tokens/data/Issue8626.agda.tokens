@@ -1,0 +1,243 @@
+#agda-tokens	1
+#file	Issue8626.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--without-K
+str	25:1:25-31:1:31	--safe
+sym	32:1:32-35:1:35	SymClosePragma
+comment	36:2:1-69:2:34	-- {-# OPTIONS -v tc.cover:10 #-}
+sym	71:4:1-71:4:1	SymVirtualSemi
+kw	71:4:1-77:4:7	KwModule
+id	78:4:8-87:4:17	Issue8626
+kw	88:4:18-93:4:23	KwWhere
+sym	95:6:1-95:6:1	SymOpenVirtualBrace
+sym	95:6:1-95:6:1	SymCloseVirtualBrace
+sym	95:6:1-95:6:1	SymVirtualSemi
+kw	95:6:1-101:6:7	KwRecord
+id	102:6:8-106:6:12	Unit
+sym	107:6:13-108:6:14	SymColon
+id	109:6:15-112:6:18	Set
+kw	113:6:19-118:6:24	KwWhere
+sym	119:6:25-119:6:25	SymOpenVirtualBrace
+kw	119:6:25-130:6:36	KwConstructor
+id	131:6:37-133:6:39	tt
+sym	135:8:1-135:8:1	SymCloseVirtualBrace
+sym	135:8:1-135:8:1	SymVirtualSemi
+kw	135:8:1-139:8:5	KwData
+id	140:8:6-149:8:15	Relevance
+sym	150:8:16-151:8:17	SymColon
+id	152:8:18-155:8:21	Set
+kw	156:8:22-161:8:27	KwWhere
+sym	164:9:3-164:9:3	SymOpenVirtualBrace
+id	164:9:3-165:9:4	!
+id	166:9:5-167:9:6	%
+sym	168:9:7-169:9:8	SymColon
+id	170:9:9-179:9:18	Relevance
+sym	181:11:1-181:11:1	SymCloseVirtualBrace
+sym	181:11:1-181:11:1	SymVirtualSemi
+kw	181:11:1-185:11:5	KwData
+id	186:11:6-190:11:10	Term
+sym	191:11:11-192:11:12	SymColon
+id	193:11:13-196:11:16	Set
+kw	197:11:17-202:11:22	KwWhere
+sym	205:12:3-205:12:3	SymOpenVirtualBrace
+id	205:12:3-209:12:7	zero
+sym	210:12:8-211:12:9	SymColon
+id	212:12:10-216:12:14	Term
+sym	219:13:3-219:13:3	SymVirtualSemi
+id	219:13:3-222:13:6	suc
+sym	224:13:8-225:13:9	SymColon
+id	226:13:10-230:13:14	Term
+sym	231:13:15-232:13:16	SymArrow
+id	233:13:17-237:13:21	Term
+sym	239:15:1-239:15:1	SymCloseVirtualBrace
+sym	239:15:1-239:15:1	SymVirtualSemi
+kw	239:15:1-243:15:5	KwData
+id	244:15:6-247:15:9	Prp
+sym	248:15:10-249:15:11	SymColon
+id	250:15:12-254:15:16	Term
+sym	255:15:17-256:15:18	SymArrow
+id	257:15:19-260:15:22	Set
+kw	261:15:23-266:15:28	KwWhere
+sym	269:16:3-269:16:3	SymOpenVirtualBrace
+id	269:16:3-271:16:5	ps
+sym	272:16:6-273:16:7	SymColon
+sym	274:16:8-275:16:9	SymOpenParen
+id	275:16:9-276:16:10	n
+sym	277:16:11-278:16:12	SymColon
+id	279:16:13-283:16:17	Term
+sym	283:16:17-284:16:18	SymCloseParen
+sym	285:16:19-286:16:20	SymArrow
+id	287:16:21-290:16:24	Prp
+sym	291:16:25-292:16:26	SymOpenParen
+id	292:16:26-295:16:29	suc
+id	296:16:30-297:16:31	n
+sym	297:16:31-298:16:32	SymCloseParen
+sym	301:17:3-301:17:3	SymVirtualSemi
+id	301:17:3-303:17:5	pz
+sym	304:17:6-305:17:7	SymColon
+id	306:17:8-309:17:11	Prp
+id	310:17:12-314:17:16	zero
+sym	316:19:1-316:19:1	SymCloseVirtualBrace
+sym	316:19:1-316:19:1	SymVirtualSemi
+kw	316:19:1-320:19:5	KwData
+id	321:19:6-324:19:9	Jdg
+sym	325:19:10-326:19:11	SymColon
+id	327:19:12-330:19:15	Set
+kw	331:19:16-336:19:21	KwWhere
+sym	339:20:3-339:20:3	SymOpenVirtualBrace
+id	339:20:3-340:20:4	N
+sym	341:20:5-342:20:6	SymColon
+sym	343:20:7-344:20:8	SymOpenParen
+id	344:20:8-345:20:9	n
+sym	346:20:10-347:20:11	SymColon
+id	348:20:12-352:20:16	Term
+sym	352:20:16-353:20:17	SymCloseParen
+sym	354:20:18-355:20:19	SymOpenParen
+id	355:20:19-359:20:23	prop
+sym	360:20:24-361:20:25	SymColon
+id	362:20:26-365:20:29	Prp
+id	366:20:30-367:20:31	n
+sym	367:20:31-368:20:32	SymCloseParen
+sym	369:20:33-370:20:34	SymArrow
+id	371:20:35-374:20:38	Jdg
+sym	376:22:1-376:22:1	SymCloseVirtualBrace
+sym	376:22:1-376:22:1	SymVirtualSemi
+id	376:22:1-391:22:16	natrec-congTerm
+sym	392:22:17-393:22:18	SymColon
+sym	394:22:19-395:22:20	SymOpenBrace
+id	395:22:20-397:22:22	rF
+sym	398:22:23-399:22:24	SymColon
+id	400:22:25-409:22:34	Relevance
+sym	409:22:34-410:22:35	SymCloseBrace
+sym	411:22:36-412:22:37	SymArrow
+id	413:22:38-416:22:41	Jdg
+sym	417:22:42-418:22:43	SymArrow
+id	419:22:44-422:22:47	Jdg
+sym	423:22:48-424:22:49	SymArrow
+id	425:22:50-429:22:54	Unit
+sym	430:23:1-430:23:1	SymVirtualSemi
+id	430:23:1-445:23:16	natrec-congTerm
+sym	446:23:17-447:23:18	SymOpenBrace
+id	447:23:18-449:23:20	rF
+sym	450:23:21-451:23:22	SymEqual
+id	452:23:23-453:23:24	!
+sym	453:23:24-454:23:25	SymCloseBrace
+id	455:23:26-456:23:27	v
+id	468:23:39-469:23:40	w
+sym	477:23:48-478:23:49	SymEqual
+id	479:23:50-481:23:52	tt
+sym	482:24:1-482:24:1	SymVirtualSemi
+id	482:24:1-497:24:16	natrec-congTerm
+sym	507:24:26-508:24:27	SymOpenParen
+id	508:24:27-509:24:28	N
+id	510:24:29-511:24:30	i
+sym	512:24:31-513:24:32	SymOpenParen
+id	513:24:32-515:24:34	ps
+id	516:24:35-517:24:36	m
+sym	517:24:36-518:24:37	SymCloseParen
+sym	518:24:37-519:24:38	SymCloseParen
+sym	520:24:39-521:24:40	SymOpenParen
+id	521:24:40-522:24:41	N
+id	523:24:42-524:24:43	j
+id	525:24:44-527:24:46	pz
+sym	527:24:46-528:24:47	SymCloseParen
+sym	529:24:48-530:24:49	SymEqual
+id	531:24:50-533:24:52	tt
+sym	534:25:1-534:25:1	SymVirtualSemi
+id	534:25:1-549:25:16	natrec-congTerm
+id	559:25:26-560:25:27	q
+sym	572:25:39-573:25:40	SymOpenParen
+id	573:25:40-574:25:41	N
+id	575:25:42-576:25:43	h
+id	577:25:44-579:25:46	pz
+sym	579:25:46-580:25:47	SymCloseParen
+sym	581:25:48-582:25:49	SymEqual
+id	583:25:50-585:25:52	tt
+sym	586:26:1-586:26:1	SymVirtualSemi
+id	586:26:1-601:26:16	natrec-congTerm
+sym	611:26:26-612:26:27	SymOpenParen
+id	612:26:27-613:26:28	N
+id	614:26:29-615:26:30	k
+sym	616:26:31-617:26:32	SymOpenParen
+id	617:26:32-619:26:34	ps
+id	620:26:35-621:26:36	m
+sym	621:26:36-622:26:37	SymCloseParen
+sym	622:26:37-623:26:38	SymCloseParen
+id	624:26:39-625:26:40	l
+sym	633:26:48-634:26:49	SymEqual
+id	635:26:50-637:26:52	tt
+sym	638:27:1-638:27:1	SymVirtualSemi
+id	638:27:1-653:27:16	natrec-congTerm
+id	663:27:26-664:27:27	b
+id	676:27:39-677:27:40	c
+sym	685:27:48-686:27:49	SymEqual
+id	687:27:50-689:27:52	tt
+comment	691:29:1-704:29:14	-- Error was:
+comment	705:30:1-768:30:64	-- An internal error has occurred. Please report this as a bug.
+comment	769:31:1-880:31:112	-- Location of the error: __IMPOSSIBLE__, called at src/full/Agda/TypeChecking/CompiledClause/Compile.hs:180:20
+comment	881:32:1-883:32:3	--
+comment	884:33:1-898:33:15	-- Split tree:
+comment	899:34:1-917:34:19	--    split at {0}
+comment	918:35:1-925:35:8	--    |
+comment	926:36:1-966:36:41	--    +- Relevance.! -> done, 2 bindings
+comment	967:37:1-974:37:8	--    |
+comment	975:38:1-1009:38:35	--    `- Relevance.% -> split at 0
+comment	1010:39:1-1020:39:11	--       |
+comment	1021:40:1-1052:40:32	--       `- Jdg.N -> split at 1
+comment	1053:41:1-1066:41:14	--          |
+comment	1067:42:1-1107:42:41	--          +- Prp.ps -> lazy split at 0
+comment	1108:43:1-1124:43:17	--          |  |
+comment	1125:44:1-1165:44:41	--          |  `- Term.suc -> split at 2
+comment	1166:45:1-1185:45:20	--          |     |
+comment	1186:46:1-1226:46:41	--          |     `- Jdg.N -> split at 3
+comment	1227:47:1-1249:47:23	--          |        |
+comment	1250:48:1-1299:48:50	--          |        +- Prp.ps -> lazy split at 2
+comment	1300:49:1-1325:49:26	--          |        |  |
+comment	1326:50:1-1381:50:56	--          |        |  `- Term.suc -> done, 2 bindings
+comment	1382:51:1-1404:51:23	--          |        |
+comment	1405:52:1-1455:52:51	--          |        `- Prp.pz -> done, 1 bindings
+comment	1456:53:1-1469:53:14	--          |
+comment	1470:54:1-1505:54:36	--          `- Prp.pz -> split at 1
+comment	1506:55:1-1522:55:17	--             |
+comment	1523:56:1-1560:56:38	--             `- Jdg.N -> split at 2
+comment	1561:57:1-1580:57:20	--                |
+comment	1581:58:1-1627:58:47	--                +- Prp.ps -> lazy split at 1
+comment	1628:59:1-1650:59:23	--                |  |
+comment	1651:60:1-1703:60:53	--                |  `- Term.suc -> done, 1 bindings
+comment	1704:61:1-1723:61:20	--                |
+comment	1724:62:1-1771:62:48	--                `- Prp.pz -> done, 0 bindings
+comment	1772:63:1-1774:63:3	--
+comment	1775:64:1-1818:64:44	--    covering patterns for natrec-congTerm
+comment	1819:65:1-1843:65:25	--      [{rF = !}, v, w]
+comment	1844:66:1-1898:66:55	--      [{rF = %}, N (suc m) (ps m), N (suc l) (ps n)]
+comment	1899:67:1-1943:67:45	--      [{rF = %}, N (suc m) (ps m), N j pz]
+comment	1944:68:1-1988:68:45	--      [{rF = %}, N n pz, N (suc c) (ps n)]
+comment	1989:69:1-2023:69:35	--      [{rF = %}, N n pz, N h pz]
+comment	2024:70:1-2026:70:3	--
+comment	2027:71:1-2050:71:24	-- Compiled case trees:
+comment	2051:72:1-2127:72:77	--    compiled clauses of  natrec-congTerm  (still containing record splits)
+comment	2128:73:1-2147:73:20	--      case {0} of
+comment	2148:74:1-2194:74:47	--        Relevance.! -> done 0?Rec: [v, w] tt
+comment	2195:75:1-2219:75:25	--        _ -> case 1 of
+comment	2220:76:1-2245:76:26	--               Jdg.N ->
+comment	2246:77:1-2274:77:29	--                 case 2 of
+comment	2275:78:1-2305:78:31	--                   Prp.ps ->
+comment	2306:79:1-2338:79:33	--                     case 3 of
+comment	2339:80:1-2422:80:84	--                       Jdg.N -> case 4 of Prp.pz -> done 1?Rec: [{_}, _, _, _] tt
+comment	2423:81:1-2425:81:3	--
+comment	2426:82:1-2521:82:96	--                                  Note: after this `case 4 of Prop.pz` split, the clauses are
+comment	2522:83:1-2571:83:50	--                                      Prp.pz ->
+comment	2572:84:1-2660:84:89	--                                        [1: [{_}, ~Term.suc m, .@2, .Term.zero] -> tt,
+comment	2661:85:1-2737:85:77	--                                         2: [{_}, _, _, .Term.zero] -> tt]
+comment	2738:86:1-2740:86:3	--
+comment	2741:87:1-2743:87:3	--
+comment	2744:88:1-2827:88:84	--                       _ -> case 1 of ~ Term.suc -> done 3?Rec: [{_}, m, _, l] tt
+comment	2828:89:1-2863:89:36	--                   _ -> case 3 of
+comment	2864:90:1-2950:90:87	--                          Jdg.N -> case 4 of Prp.pz -> done 2?Rec: [{_}, _, _, _] tt
+comment	2951:91:1-2982:91:32	--               _ -> case 2 of
+comment	2983:92:1-3062:92:80	--                      Jdg.N -> case 3 of Prp.pz -> done 2?Rec: [{_}, q, _] tt
+comment	3063:93:1-3118:93:56	--                      _ -> done 4?Rec: [{_}, b, c] tt
+#end	ok	239

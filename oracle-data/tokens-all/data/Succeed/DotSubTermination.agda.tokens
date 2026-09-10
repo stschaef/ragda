@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Succeed/DotSubTermination.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-11-08
+comment	24:2:1-77:2:54	-- This used to be a failed test case, but works now.
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+kw	79:4:1-83:4:5	KwOpen
+kw	84:4:6-90:4:12	KwImport
+qid	91:4:13-105:4:27	91:4:13-98:4:20=Common	98:4:20-105:4:27=Prelude
+sym	107:6:1-107:6:1	SymVirtualSemi
+kw	107:6:1-116:6:10	KwPostulate
+sym	119:7:3-119:7:3	SymOpenVirtualBrace
+id	119:7:3-123:7:7	some
+sym	124:7:8-125:7:9	SymColon
+id	126:7:10-129:7:13	Nat
+sym	131:9:1-131:9:1	SymCloseVirtualBrace
+sym	131:9:1-131:9:1	SymVirtualSemi
+kw	131:9:1-135:9:5	KwData
+id	136:9:6-137:9:7	D
+sym	138:9:8-139:9:9	SymColon
+id	140:9:10-143:9:13	Nat
+sym	144:9:14-145:9:15	SymArrow
+id	146:9:16-149:9:19	Set
+kw	150:9:20-155:9:25	KwWhere
+sym	158:10:3-158:10:3	SymOpenVirtualBrace
+id	158:10:3-160:10:5	d₀
+sym	161:10:6-162:10:7	SymColon
+id	163:10:8-164:10:9	D
+id	165:10:10-169:10:14	some
+sym	172:11:3-172:11:3	SymVirtualSemi
+id	172:11:3-174:11:5	d₁
+sym	175:11:6-176:11:7	SymColon
+id	177:11:8-178:11:9	D
+sym	179:11:10-180:11:11	SymOpenParen
+id	180:11:11-183:11:14	suc
+id	184:11:15-188:11:19	some
+sym	188:11:19-189:11:20	SymCloseParen
+sym	191:13:1-191:13:1	SymCloseVirtualBrace
+sym	191:13:1-191:13:1	SymVirtualSemi
+id	191:13:1-192:13:2	f
+sym	193:13:3-194:13:4	SymColon
+sym	195:13:5-196:13:6	SymOpenParen
+id	196:13:6-197:13:7	n
+sym	198:13:8-199:13:9	SymColon
+id	200:13:10-203:13:13	Nat
+sym	203:13:13-204:13:14	SymCloseParen
+sym	205:13:15-206:13:16	SymArrow
+id	207:13:17-208:13:18	D
+id	209:13:19-210:13:20	n
+sym	211:13:21-212:13:22	SymArrow
+id	213:13:23-216:13:26	Nat
+sym	217:14:1-217:14:1	SymVirtualSemi
+id	217:14:1-218:14:2	f
+sym	219:14:3-220:14:4	SymDot
+id	220:14:4-224:14:8	some
+id	231:14:15-233:14:17	d₀
+sym	234:14:18-235:14:19	SymEqual
+id	236:14:20-240:14:24	zero
+sym	241:15:1-241:15:1	SymVirtualSemi
+id	241:15:1-242:15:2	f
+sym	243:15:3-244:15:4	SymDot
+sym	244:15:4-245:15:5	SymOpenParen
+id	245:15:5-248:15:8	suc
+id	249:15:9-253:15:13	some
+sym	253:15:13-254:15:14	SymCloseParen
+id	255:15:15-257:15:17	d₁
+sym	258:15:18-259:15:19	SymEqual
+id	260:15:20-261:15:21	f
+id	262:15:22-266:15:26	some
+id	267:15:27-269:15:29	d₀
+comment	271:17:1-326:17:56	-- Since  x < suc x  for all x in the structural order,
+comment	327:18:1-366:18:40	-- some < suc some  is a valid descent.
+#end	ok	69

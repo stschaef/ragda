@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Fail/InstanceArgumentsAmbiguous.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-34:1:34	InstanceArgumentsAmbiguous
+kw	35:1:35-40:1:40	KwWhere
+sym	42:3:1-42:3:1	SymOpenVirtualBrace
+sym	42:3:1-42:3:1	SymCloseVirtualBrace
+sym	42:3:1-42:3:1	SymVirtualSemi
+kw	42:3:1-51:3:10	KwPostulate
+sym	52:3:11-52:3:11	SymOpenVirtualBrace
+id	52:3:11-53:3:12	A
+id	54:3:13-55:3:14	B
+sym	56:3:15-57:3:16	SymColon
+id	58:3:17-61:3:20	Set
+sym	72:4:11-72:4:11	SymVirtualSemi
+id	72:4:11-73:4:12	f
+sym	74:4:13-75:4:14	SymColon
+sym	76:4:15-78:4:17	SymDoubleOpenBrace False
+id	78:4:17-79:4:18	a
+sym	80:4:19-81:4:20	SymColon
+id	82:4:21-83:4:22	A
+sym	83:4:22-84:4:23	SymCloseBrace
+sym	84:4:23-85:4:24	SymCloseBrace
+sym	86:4:25-87:4:26	SymArrow
+id	88:4:27-89:4:28	B
+sym	100:5:11-100:5:11	SymVirtualSemi
+kw	100:5:11-108:5:19	KwInstance
+sym	109:5:20-109:5:20	SymOpenVirtualBrace
+id	109:5:20-111:5:22	a₁
+id	112:5:23-114:5:25	a₂
+sym	115:5:26-116:5:27	SymColon
+id	117:5:28-118:5:29	A
+sym	120:7:1-120:7:1	SymCloseVirtualBrace
+sym	120:7:1-120:7:1	SymCloseVirtualBrace
+sym	120:7:1-120:7:1	SymVirtualSemi
+id	120:7:1-124:7:5	test
+sym	125:7:6-126:7:7	SymColon
+id	127:7:8-128:7:9	B
+sym	129:8:1-129:8:1	SymVirtualSemi
+id	129:8:1-133:8:5	test
+sym	134:8:6-135:8:7	SymEqual
+id	136:8:8-137:8:9	f
+#end	ok	41

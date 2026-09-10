@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Succeed/Issue3065.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- Jesper, 2018-05-17: Fixed internal error.  Now the second clause is
+comment	72:2:1-140:2:69	-- marked as unreachable (which is perhaps reasonable) and the first
+comment	141:3:1-210:3:70	-- clause is marked as not satisfying --exact-split (which is perhaps
+comment	211:4:1-281:4:71	-- unreasonable). To fix this properly, we would need to keep track of
+comment	282:5:1-346:5:65	-- excluded literals for not just pattern variables but also dot
+comment	347:6:1-397:6:51	-- patterns (and perhaps in other places as well).
+sym	399:8:1-399:8:1	SymOpenVirtualBrace
+kw	399:8:1-403:8:5	KwOpen
+kw	404:8:6-410:8:12	KwImport
+qid	411:8:13-428:8:30	411:8:13-416:8:18=Agda	416:8:18-424:8:26=Builtin	424:8:26-428:8:30=Char
+sym	429:9:1-429:9:1	SymVirtualSemi
+kw	429:9:1-433:9:5	KwOpen
+kw	434:9:6-440:9:12	KwImport
+qid	441:9:13-462:9:34	441:9:13-446:9:18=Agda	446:9:18-454:9:26=Builtin	454:9:26-462:9:34=Equality
+sym	464:11:1-464:11:1	SymVirtualSemi
+id	464:11:1-468:11:5	test
+sym	469:11:6-470:11:7	SymColon
+sym	471:11:8-472:11:9	SymOpenParen
+id	472:11:9-473:11:10	c
+sym	474:11:11-475:11:12	SymColon
+id	476:11:13-480:11:17	Char
+sym	480:11:17-481:11:18	SymCloseParen
+sym	482:11:19-483:11:20	SymArrow
+id	484:11:21-485:11:22	c
+id	486:11:23-487:11:24	≡
+lit	488:11:25-491:11:28	LitChar	a
+sym	492:11:29-493:11:30	SymArrow
+id	494:11:31-497:11:34	Set
+sym	498:12:1-498:12:1	SymVirtualSemi
+id	498:12:1-502:12:5	test
+lit	503:12:6-506:12:9	LitChar	a
+sym	507:12:10-508:12:11	SymUnderscore
+sym	509:12:12-510:12:13	SymEqual
+id	511:12:14-515:12:18	Char
+sym	516:13:1-516:13:1	SymVirtualSemi
+id	516:13:1-520:13:5	test
+sym	521:13:6-522:13:7	SymDot
+lit	522:13:7-525:13:10	LitChar	a
+id	526:13:11-530:13:15	refl
+sym	531:13:16-532:13:17	SymEqual
+id	533:13:18-537:13:22	Char
+#end	ok	41

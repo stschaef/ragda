@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/TrailingColon.lagda.rst
+#filetype	RstFileType
+tex	1:1:1-8:2:1	Queso!\n
+tex	8:2:1-9:3:1	\n
+tex	9:3:1-13:4:1	aaa\n
+tex	13:4:1-14:5:1	\n
+tex	14:5:1-17:6:1	..\n
+markup	17:6:1-22:7:1	  ::\n
+sym	26:7:5-26:7:5	SymOpenVirtualBrace
+kw	26:7:5-32:7:11	KwModule
+id	33:7:12-46:7:25	TrailingColon
+kw	47:7:26-52:7:31	KwWhere
+sym	62:9:9-62:9:9	SymOpenVirtualBrace
+kw	62:9:9-66:9:13	KwData
+id	67:9:14-71:9:18	Bool
+sym	72:9:19-73:9:20	SymColon
+id	74:9:21-77:9:24	Set
+kw	78:9:25-83:9:30	KwWhere
+sym	96:10:13-96:10:13	SymOpenVirtualBrace
+id	96:10:13-100:10:17	true
+sym	101:10:18-102:10:19	SymColon
+id	103:10:20-107:10:24	Bool
+sym	120:11:13-120:11:13	SymVirtualSemi
+id	120:11:13-125:11:18	false
+sym	126:11:19-127:11:20	SymColon
+id	128:11:21-132:11:25	Bool
+sym	145:12:13-145:12:13	SymVirtualSemi
+id	145:12:13-147:12:15	aa
+sym	148:12:16-149:12:17	SymColon
+id	150:12:18-154:12:22	Bool
+sym	164:14:9-164:14:9	SymCloseVirtualBrace
+sym	164:14:9-164:14:9	SymVirtualSemi
+id	164:14:9-165:14:10	a
+sym	166:14:11-167:14:12	SymColon
+id	168:14:13-172:14:17	Bool
+sym	181:15:9-181:15:9	SymVirtualSemi
+id	181:15:9-182:15:10	a
+sym	183:15:11-184:15:12	SymEqual
+id	185:15:13-189:15:17	true
+tex	191:17:1-198:18:1	Tomate\n
+tex	198:18:1-203:19:1	bleh\n
+tex	203:19:1-207:20:1	bli\n
+tex	207:20:1-208:21:1	\n
+markup	208:21:1-211:22:1	::\n
+sym	219:22:9-219:22:9	SymVirtualSemi
+id	219:22:9-220:22:10	b
+sym	221:22:11-222:22:12	SymColon
+id	223:22:13-227:22:17	Bool
+sym	236:23:9-236:23:9	SymVirtualSemi
+id	236:23:9-237:23:10	b
+sym	238:23:11-239:23:12	SymEqual
+id	240:23:13-245:23:18	false
+tex	248:26:1-260:26:13	for example:
+markup	260:26:13-262:27:1	:\n
+markup	262:27:1-263:28:1	\n
+sym	271:28:9-271:28:9	SymVirtualSemi
+id	271:28:9-272:28:10	c
+sym	273:28:11-274:28:12	SymColon
+id	275:28:13-279:28:17	Bool
+sym	288:29:9-288:29:9	SymVirtualSemi
+id	288:29:9-289:29:10	c
+sym	290:29:11-291:29:12	SymEqual
+id	292:29:13-294:29:15	aa
+tex	296:31:1-318:32:1	and that's all, folks\n
+markup	318:32:1-318:32:1	
+#end	ok	63

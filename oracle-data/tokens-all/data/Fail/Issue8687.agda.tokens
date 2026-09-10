@@ -1,0 +1,206 @@
+#agda-tokens	1
+#file	Fail/Issue8687.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-08-27, issue #8687
+comment	37:2:1-97:2:61	-- Report and test case by @bdrisc-ant, attributed to Claude
+comment	99:4:1-171:4:73	-- Incorrect context for missing clause inferred by the coverage checker
+comment	172:5:1-193:5:22	-- (wrong weakening).
+sym	195:7:1-195:7:1	SymOpenVirtualBrace
+sym	195:7:1-198:7:4	SymOpenPragma
+kw	199:7:5-206:7:12	KwOPTIONS
+str	207:7:13-213:7:19	--safe
+sym	214:7:20-217:7:23	SymClosePragma
+sym	219:9:1-219:9:1	SymVirtualSemi
+kw	219:9:1-223:9:5	KwOpen
+kw	224:9:6-230:9:12	KwImport
+qid	231:9:13-248:9:30	231:9:13-236:9:18=Agda	236:9:18-244:9:26=Builtin	244:9:26-248:9:30=Bool
+sym	249:10:1-249:10:1	SymVirtualSemi
+kw	249:10:1-253:10:5	KwOpen
+kw	254:10:6-260:10:12	KwImport
+qid	261:10:13-277:10:29	261:10:13-266:10:18=Agda	266:10:18-274:10:26=Builtin	274:10:26-277:10:29=Nat
+sym	278:11:1-278:11:1	SymVirtualSemi
+kw	278:11:1-282:11:5	KwOpen
+kw	283:11:6-289:11:12	KwImport
+qid	290:11:13-311:11:34	290:11:13-295:11:18=Agda	295:11:18-303:11:26=Builtin	303:11:26-311:11:34=Equality
+sym	313:13:1-313:13:1	SymVirtualSemi
+kw	313:13:1-317:13:5	KwData
+id	318:13:6-319:13:7	⊥
+sym	320:13:8-321:13:9	SymColon
+id	322:13:10-325:13:13	Set
+kw	326:13:14-331:13:19	KwWhere
+sym	333:15:1-333:15:1	SymOpenVirtualBrace
+sym	333:15:1-333:15:1	SymCloseVirtualBrace
+sym	333:15:1-333:15:1	SymVirtualSemi
+id	333:15:1-335:15:3	it
+sym	336:15:4-337:15:5	SymColon
+sym	338:15:6-339:15:7	SymOpenBrace
+id	339:15:7-340:15:8	A
+sym	341:15:9-342:15:10	SymColon
+id	343:15:11-346:15:14	Set
+sym	346:15:14-347:15:15	SymCloseBrace
+sym	348:15:16-350:15:18	SymDoubleOpenBrace False
+id	350:15:18-351:15:19	a
+sym	352:15:20-353:15:21	SymColon
+id	354:15:22-355:15:23	A
+sym	355:15:23-356:15:24	SymCloseBrace
+sym	356:15:24-357:15:25	SymCloseBrace
+sym	358:15:26-359:15:27	SymArrow
+id	360:15:28-361:15:29	A
+sym	362:16:1-362:16:1	SymVirtualSemi
+id	362:16:1-364:16:3	it
+sym	365:16:4-367:16:6	SymDoubleOpenBrace False
+id	367:16:6-368:16:7	a
+sym	368:16:7-369:16:8	SymCloseBrace
+sym	369:16:8-370:16:9	SymCloseBrace
+sym	371:16:10-372:16:11	SymEqual
+id	373:16:12-374:16:13	a
+sym	376:18:1-376:18:1	SymVirtualSemi
+kw	376:18:1-382:18:7	KwRecord
+id	383:18:8-384:18:9	C
+sym	385:18:10-386:18:11	SymColon
+id	387:18:12-390:18:15	Set
+kw	391:18:16-396:18:21	KwWhere
+sym	399:19:3-399:19:3	SymOpenVirtualBrace
+kw	399:19:3-404:19:8	KwField
+sym	409:20:5-409:20:5	SymOpenVirtualBrace
+id	409:20:5-410:20:6	k
+sym	411:20:7-412:20:8	SymColon
+id	413:20:9-416:20:12	Nat
+sym	421:21:5-421:21:5	SymVirtualSemi
+id	421:21:5-422:21:6	p
+sym	423:21:7-424:21:8	SymColon
+id	425:21:9-426:21:10	k
+id	427:21:11-428:21:12	≡
+lit	429:21:13-430:21:14	LitNat	0
+sym	432:23:1-432:23:1	SymCloseVirtualBrace
+sym	432:23:1-432:23:1	SymCloseVirtualBrace
+sym	432:23:1-432:23:1	SymVirtualSemi
+kw	432:23:1-438:23:7	KwRecord
+id	439:23:8-440:23:9	P
+sym	441:23:10-442:23:11	SymColon
+id	443:23:12-446:23:15	Set
+kw	447:23:16-452:23:21	KwWhere
+sym	455:24:3-455:24:3	SymOpenVirtualBrace
+kw	455:24:3-460:24:8	KwField
+sym	465:25:5-465:25:5	SymOpenVirtualBrace
+id	465:25:5-466:25:6	v
+sym	467:25:7-468:25:8	SymColon
+id	469:25:9-472:25:12	Nat
+sym	477:26:5-477:26:5	SymVirtualSemi
+sym	477:26:5-478:26:6	SymDoubleOpenBrace True
+id	479:26:7-480:26:8	i
+sym	481:26:9-482:26:10	SymDoubleCloseBrace True
+sym	483:26:11-484:26:12	SymColon
+id	485:26:13-486:26:14	C
+sym	488:28:1-488:28:1	SymCloseVirtualBrace
+sym	488:28:1-488:28:1	SymCloseVirtualBrace
+sym	488:28:1-488:28:1	SymVirtualSemi
+kw	488:28:1-494:28:7	KwModule
+id	495:28:8-496:28:9	M
+sym	497:28:10-498:28:11	SymOpenParen
+id	498:28:11-499:28:12	n
+sym	500:28:13-501:28:14	SymColon
+id	502:28:15-505:28:18	Nat
+sym	505:28:18-506:28:19	SymCloseParen
+sym	507:28:20-508:28:21	SymOpenParen
+id	508:28:21-509:28:22	q
+sym	510:28:23-511:28:24	SymColon
+id	512:28:25-513:28:26	n
+id	514:28:27-515:28:28	≡
+lit	516:28:29-517:28:30	LitNat	0
+sym	517:28:30-518:28:31	SymCloseParen
+kw	519:28:32-524:28:37	KwWhere
+sym	528:30:3-528:30:3	SymOpenVirtualBrace
+kw	528:30:3-536:30:11	KwInstance
+sym	541:31:5-541:31:5	SymOpenVirtualBrace
+id	541:31:5-542:31:6	c
+sym	543:31:7-544:31:8	SymColon
+id	545:31:9-546:31:10	C
+sym	551:32:5-551:32:5	SymVirtualSemi
+id	551:32:5-552:32:6	c
+sym	553:32:7-554:32:8	SymEqual
+kw	555:32:9-561:32:15	KwRecord
+sym	562:32:16-563:32:17	SymOpenBrace
+id	564:32:18-565:32:19	k
+sym	566:32:20-567:32:21	SymEqual
+id	568:32:22-569:32:23	n
+sym	570:32:24-571:32:25	SymSemi
+id	572:32:26-573:32:27	p
+sym	574:32:28-575:32:29	SymEqual
+id	576:32:30-577:32:31	q
+sym	578:32:32-579:32:33	SymCloseBrace
+sym	583:34:3-583:34:3	SymCloseVirtualBrace
+sym	583:34:3-583:34:3	SymVirtualSemi
+id	583:34:3-584:34:4	f
+sym	585:34:5-586:34:6	SymColon
+sym	587:34:7-588:34:8	SymOpenParen
+id	588:34:8-589:34:9	b
+sym	590:34:10-591:34:11	SymColon
+id	592:34:12-596:34:16	Bool
+sym	596:34:16-597:34:17	SymCloseParen
+sym	598:34:18-599:34:19	SymArrow
+id	600:34:20-601:34:21	P
+sym	604:35:3-604:35:3	SymVirtualSemi
+id	604:35:3-605:35:4	f
+id	606:35:5-607:35:6	b
+sym	608:35:7-609:35:8	SymEqual
+sym	610:35:9-611:35:10	SymLambda
+kw	612:35:11-617:35:16	KwWhere
+sym	622:36:5-622:36:5	SymOpenVirtualBrace
+sym	622:36:5-623:36:6	SymDot
+qid	623:36:6-626:36:9	623:36:6-625:36:8=P	625:36:8-626:36:9=v
+sym	627:36:10-628:36:11	SymArrow
+lit	629:36:12-630:36:13	LitNat	0
+comment	635:37:5-684:37:54	-- .P.i case omitted: inferred by instance search
+comment	689:38:5-744:38:60	-- .P.i → it  -- Adding this clause removes the problem
+sym	746:40:1-746:40:1	SymCloseVirtualBrace
+sym	746:40:1-746:40:1	SymCloseVirtualBrace
+sym	746:40:1-746:40:1	SymVirtualSemi
+id	746:40:1-749:40:4	bad
+sym	750:40:5-751:40:6	SymColon
+qid	752:40:7-755:40:10	752:40:7-754:40:9=C	754:40:9-755:40:10=k
+sym	756:40:11-757:40:12	SymOpenParen
+qid	757:40:12-760:40:15	757:40:12-759:40:14=P	759:40:14-760:40:15=i
+sym	761:40:16-762:40:17	SymOpenParen
+qid	762:40:17-765:40:20	762:40:17-764:40:19=M	764:40:19-765:40:20=f
+lit	766:40:21-767:40:22	LitNat	0
+id	768:40:23-772:40:27	refl
+id	773:40:28-777:40:32	true
+sym	777:40:32-778:40:33	SymCloseParen
+sym	778:40:33-779:40:34	SymCloseParen
+id	780:40:35-781:40:36	≡
+lit	782:40:37-783:40:38	LitNat	0
+sym	784:40:39-785:40:40	SymArrow
+id	786:40:41-787:40:42	⊥
+comment	789:40:44-827:40:82	-- the domain normalizes to `true ≡ 0`
+sym	828:41:1-828:41:1	SymVirtualSemi
+id	828:41:1-831:41:4	bad
+sym	832:41:5-833:41:6	SymOpenParen
+sym	833:41:6-834:41:7	SymCloseParen
+sym	836:43:1-836:43:1	SymVirtualSemi
+id	836:43:1-840:43:5	boom
+sym	841:43:6-842:43:7	SymColon
+id	843:43:8-844:43:9	⊥
+sym	845:44:1-845:44:1	SymVirtualSemi
+id	845:44:1-849:44:5	boom
+sym	850:44:6-851:44:7	SymEqual
+id	852:44:8-855:44:11	bad
+sym	856:44:12-857:44:13	SymOpenParen
+qid	857:44:13-860:44:16	857:44:13-859:44:15=C	859:44:15-860:44:16=p
+sym	861:44:17-862:44:18	SymOpenParen
+qid	862:44:18-865:44:21	862:44:18-864:44:20=P	864:44:20-865:44:21=i
+sym	866:44:22-867:44:23	SymOpenParen
+qid	867:44:23-870:44:26	867:44:23-869:44:25=M	869:44:25-870:44:26=f
+lit	871:44:27-872:44:28	LitNat	0
+id	873:44:29-877:44:33	refl
+id	878:44:34-882:44:38	true
+sym	882:44:38-883:44:39	SymCloseParen
+sym	883:44:39-884:44:40	SymCloseParen
+sym	884:44:40-885:44:41	SymCloseParen
+comment	887:46:1-921:46:35	-- Expected error: [ShouldBeEmpty]
+comment	922:47:1-991:47:70	-- C.k (P.i (M.f 0 refl true)) ≡ 0 should be empty, but the following
+comment	992:48:1-1026:48:35	-- constructor patterns are valid:
+comment	1027:49:1-1036:49:10	--   refl
+comment	1037:50:1-1079:50:43	-- when checking the clause left hand side
+comment	1080:51:1-1089:51:10	-- bad ()
+#end	ok	202

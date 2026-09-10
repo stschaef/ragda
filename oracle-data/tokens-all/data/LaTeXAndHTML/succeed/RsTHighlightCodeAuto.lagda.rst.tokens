@@ -1,0 +1,219 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/RsTHighlightCodeAuto.lagda.rst
+#filetype	RstFileType
+tex	1:1:1-22:2:1	********************\n
+tex	22:2:1-43:3:1	RsTHighlightCodeAuto\n
+tex	43:3:1-64:4:1	********************\n
+tex	64:4:1-65:5:1	\n
+tex	65:5:1-68:6:1	..\n
+tex	68:6:1-69:7:1	\n
+markup	69:7:1-72:8:1	::\n
+sym	75:8:4-75:8:4	SymOpenVirtualBrace
+sym	75:8:4-78:8:7	SymOpenPragma
+kw	79:8:8-86:8:15	KwOPTIONS
+str	87:8:16-100:8:29	--sized-types
+sym	101:8:30-104:8:33	SymClosePragma
+sym	108:9:4-108:9:4	SymVirtualSemi
+kw	108:9:4-114:9:10	KwModule
+id	115:9:11-135:9:31	RsTHighlightCodeAuto
+kw	136:9:32-141:9:37	KwWhere
+tex	143:11:1-150:12:1	Mokou:\n
+tex	150:12:1-192:13:1	    So, what are you doing out this late?\n
+tex	192:13:1-193:14:1	\n
+markup	193:14:1-196:15:1	::\n
+sym	199:15:4-199:15:4	SymOpenVirtualBrace
+sym	199:15:4-199:15:4	SymCloseVirtualBrace
+sym	199:15:4-199:15:4	SymVirtualSemi
+kw	199:15:4-203:15:8	KwOpen
+kw	204:15:9-210:15:15	KwImport
+qid	211:15:16-228:15:33	211:15:16-216:15:21=Agda	216:15:21-224:15:29=Builtin	224:15:29-228:15:33=Size
+sym	232:16:4-232:16:4	SymVirtualSemi
+kw	232:16:4-236:16:8	KwOpen
+kw	237:16:9-243:16:15	KwImport
+qid	244:16:16-258:16:30	244:16:16-249:16:21=Agda	249:16:21-258:16:30=Primitive
+tex	260:18:1-268:19:1	Marisa:\n
+tex	268:19:1-298:20:1	    Harvesting bamboo shoots.\n
+markup	298:20:1-301:21:1	::\n
+sym	304:21:4-304:21:4	SymVirtualSemi
+kw	304:21:4-312:21:12	KwVariable
+sym	318:22:6-318:22:6	SymOpenVirtualBrace
+id	318:22:6-319:22:7	i
+sym	320:22:8-321:22:9	SymColon
+id	322:22:10-326:22:14	Size
+comment	331:24:4-340:24:13	-- Alice:
+comment	344:25:4-366:25:26	--    A trial of guts.
+sym	373:27:6-373:27:6	SymVirtualSemi
+id	373:27:6-374:27:7	ℓ
+sym	375:27:8-376:27:9	SymColon
+id	377:27:10-382:27:15	Level
+comment	387:29:4-396:29:13	-- Mokou:
+comment	400:30:4-426:30:30	--    Uh, which one is it?
+tex	428:32:1-444:33:1	Comment tests ↑\n
+tex	444:33:1-445:34:1	\n
+markup	445:34:1-448:35:1	::\n
+sym	453:35:6-453:35:6	SymVirtualSemi
+id	453:35:6-454:35:7	A
+sym	455:35:8-456:35:9	SymColon
+id	457:35:10-460:35:13	Set
+id	461:35:14-462:35:15	ℓ
+tex	463:36:1-477:37:1	   -- Marisa:\n
+tex	477:37:1-516:38:1	   --   That should've been obvious...\n
+tex	516:38:1-517:39:1	\n
+markup	517:39:1-520:40:1	::\n
+sym	523:40:4-523:40:4	SymCloseVirtualBrace
+sym	523:40:4-523:40:4	SymVirtualSemi
+kw	523:40:4-529:40:10	KwRecord
+id	530:40:11-535:40:16	Thunk
+sym	536:40:17-537:40:18	SymOpenBrace
+id	537:40:18-538:40:19	ℓ
+sym	538:40:19-539:40:20	SymCloseBrace
+sym	540:40:21-541:40:22	SymOpenParen
+id	541:40:22-542:40:23	F
+sym	543:40:24-544:40:25	SymColon
+id	545:40:26-549:40:30	Size
+sym	550:40:31-551:40:32	SymArrow
+id	552:40:33-555:40:36	Set
+id	556:40:37-557:40:38	ℓ
+sym	557:40:38-558:40:39	SymCloseParen
+sym	559:40:40-560:40:41	SymOpenParen
+id	560:40:41-561:40:42	i
+sym	562:40:43-563:40:44	SymColon
+id	564:40:45-568:40:49	Size
+sym	568:40:49-569:40:50	SymCloseParen
+sym	570:40:51-571:40:52	SymColon
+id	572:40:53-575:40:56	Set
+id	576:40:57-577:40:58	ℓ
+kw	578:40:59-583:40:64	KwWhere
+sym	589:41:6-589:41:6	SymOpenVirtualBrace
+kw	589:41:6-600:41:17	KwCoInductive
+tex	602:43:1-609:44:1	Mokou:\n
+tex	609:44:1-655:45:1	    The medicine? You mean the Hourai Elixir?\n
+tex	655:45:1-690:46:1	    I consumed it a long time ago.\n
+tex	690:46:1-740:47:1	    Thanks to the elixir, I am immortal even now.\n
+tex	740:47:1-775:48:1	    Kaguya still tries to kill me.\n
+tex	775:48:1-800:49:1	    But it's impossible.\n
+tex	800:49:1-872:50:1	    This meaningless conflict has dragged on for over a thousand years.\n
+tex	872:50:1-873:51:1	\n
+markup	873:51:1-876:52:1	::\n
+sym	881:52:6-881:52:6	SymVirtualSemi
+kw	881:52:6-886:52:11	KwField
+sym	887:52:12-887:52:12	SymOpenVirtualBrace
+id	887:52:12-892:52:17	force
+sym	893:52:18-894:52:19	SymColon
+sym	895:52:20-896:52:21	SymOpenBrace
+id	896:52:21-897:52:22	j
+sym	898:52:23-899:52:24	SymColon
+id	900:52:25-905:52:30	Size<
+id	906:52:31-907:52:32	i
+sym	907:52:32-908:52:33	SymCloseBrace
+sym	909:52:34-910:52:35	SymArrow
+id	911:52:36-912:52:37	F
+id	913:52:38-914:52:39	j
+tex	915:53:1-936:54:1	   open Thunk public\n
+tex	936:54:1-937:55:1	\n
+tex	937:55:1-945:56:1	Marisa:\n
+tex	945:56:1-979:57:1	    I get it. I understand now...\n
+tex	979:57:1-1046:58:1	    So, you're playing the role of the ghost in the haunted house.\n
+tex	1046:58:1-1132:59:1	    I was suspicious when I first heard about this "trial of guts" thing from Kaguya.\n
+tex	1132:59:1-1212:60:1	    She must have thought that I, who defeated her, might be able to crush you.\n
+tex	1212:60:1-1213:61:1	\n
+markup	1213:61:1-1216:62:1	::\n
+sym	1219:62:4-1219:62:4	SymCloseVirtualBrace
+sym	1219:62:4-1219:62:4	SymCloseVirtualBrace
+sym	1219:62:4-1219:62:4	SymVirtualSemi
+kw	1219:62:4-1223:62:8	KwData
+id	1224:62:9-1229:62:14	Conat
+sym	1230:62:15-1231:62:16	SymOpenParen
+id	1231:62:16-1232:62:17	i
+sym	1233:62:18-1234:62:19	SymColon
+id	1235:62:20-1239:62:24	Size
+sym	1239:62:24-1240:62:25	SymCloseParen
+sym	1241:62:26-1242:62:27	SymColon
+id	1243:62:28-1246:62:31	Set
+kw	1247:62:32-1252:62:37	KwWhere
+sym	1258:63:6-1258:63:6	SymOpenVirtualBrace
+id	1258:63:6-1262:63:10	zero
+sym	1263:63:11-1264:63:12	SymColon
+id	1265:63:13-1270:63:18	Conat
+id	1271:63:19-1272:63:20	i
+sym	1278:64:6-1278:64:6	SymVirtualSemi
+id	1278:64:6-1281:64:9	suc
+sym	1282:64:10-1283:64:11	SymColon
+id	1284:64:12-1289:64:17	Thunk
+id	1290:64:18-1295:64:23	Conat
+id	1296:64:24-1297:64:25	i
+sym	1298:64:26-1299:64:27	SymArrow
+id	1300:64:28-1305:64:33	Conat
+id	1306:64:34-1307:64:35	i
+tex	1309:66:1-1316:67:1	Alice:\n
+tex	1316:67:1-1375:68:1	    Wait, aren't you stealing all the credit for yourself?\n
+tex	1375:68:1-1424:69:1	    Besides, crushing humans is a youkai's role.\n
+tex	1424:69:1-1476:70:1	    The human before us is obviously mine to crush.\n
+tex	1476:70:1-1477:71:1	\n
+markup	1477:71:1-1480:72:1	::\n
+sym	1483:72:4-1483:72:4	SymCloseVirtualBrace
+sym	1483:72:4-1483:72:4	SymVirtualSemi
+id	1483:72:4-1491:72:12	infinity
+sym	1492:72:13-1493:72:14	SymColon
+id	1494:72:15-1499:72:20	Conat
+id	1500:72:21-1501:72:22	i
+sym	1505:73:4-1505:73:4	SymVirtualSemi
+id	1505:73:4-1513:73:12	infinity
+sym	1514:73:13-1515:73:14	SymEqual
+id	1516:73:15-1519:73:18	suc
+sym	1520:73:19-1521:73:20	SymLambda
+kw	1522:73:21-1527:73:26	KwWhere
+sym	1528:73:27-1528:73:27	SymOpenVirtualBrace
+sym	1528:73:27-1529:73:28	SymDot
+qid	1529:73:28-1540:73:39	1529:73:28-1535:73:34=Thunk	1535:73:34-1540:73:39=force
+sym	1541:73:40-1542:73:41	SymArrow
+id	1543:73:42-1551:73:50	infinity
+tex	1553:75:1-1560:76:1	Mokou:\n
+tex	1560:76:1-1591:77:1	    What, Kaguya was defeated?\n
+tex	1591:77:1-1634:78:1	    By the two of you who stand before me?\n
+tex	1634:78:1-1720:79:1	    That's quite surprising. That troublesome Lunarian was defeated by such a team...\n
+tex	1720:79:1-1790:80:1	    It's been a long time since I've confronted such tough assassins.\n
+tex	1790:80:1-1857:81:1	    Or maybe the only thing that's tough about them is their guts?\n
+tex	1857:81:1-1858:82:1	\n
+markup	1858:82:1-1861:83:1	::\n
+sym	1864:83:4-1864:83:4	SymCloseVirtualBrace
+sym	1864:83:4-1864:83:4	SymVirtualSemi
+kw	1864:83:4-1868:83:8	KwOpen
+kw	1869:83:9-1875:83:15	KwImport
+qid	1876:83:16-1892:83:32	1876:83:16-1881:83:21=Agda	1881:83:21-1889:83:29=Builtin	1889:83:29-1892:83:32=Nat
+sym	1897:85:4-1897:85:4	SymVirtualSemi
+id	1897:85:4-1902:85:9	fromℕ
+sym	1903:85:10-1904:85:11	SymColon
+id	1905:85:12-1908:85:15	Nat
+sym	1909:85:16-1910:85:17	SymArrow
+id	1911:85:18-1916:85:23	Conat
+id	1917:85:24-1918:85:25	∞
+sym	1922:86:4-1922:86:4	SymVirtualSemi
+id	1922:86:4-1927:86:9	fromℕ
+id	1928:86:10-1932:86:14	zero
+sym	1936:86:18-1937:86:19	SymEqual
+id	1938:86:20-1942:86:24	zero
+sym	1946:87:4-1946:87:4	SymVirtualSemi
+id	1946:87:4-1951:87:9	fromℕ
+sym	1952:87:10-1953:87:11	SymOpenParen
+id	1953:87:11-1956:87:14	suc
+id	1957:87:15-1958:87:16	n
+sym	1958:87:16-1959:87:17	SymCloseParen
+sym	1960:87:18-1961:87:19	SymEqual
+id	1962:87:20-1965:87:23	suc
+sym	1966:87:24-1967:87:25	SymLambda
+kw	1968:87:26-1973:87:31	KwWhere
+sym	1974:87:32-1974:87:32	SymOpenVirtualBrace
+sym	1974:87:32-1975:87:33	SymDot
+qid	1975:87:33-1986:87:44	1975:87:33-1981:87:39=Thunk	1981:87:39-1986:87:44=force
+sym	1987:87:45-1988:87:46	SymArrow
+id	1989:87:47-1994:87:52	fromℕ
+id	1995:87:53-1996:87:54	n
+tex	1998:89:1-2005:90:1	Alice:\n
+tex	2005:90:1-2048:91:1	    It's too bad about that Hourai Elixir.\n
+tex	2048:91:1-2083:92:1	    I wanted it for my collection.\n
+tex	2083:92:1-2084:93:1	\n
+markup	2084:93:1-2087:94:1	::\n
+comment	2090:94:4-2139:94:53	-- Why can't we have goals in literate Agda mode?
+markup	2140:95:1-2140:95:1	
+#end	ok	215

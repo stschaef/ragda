@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Fail/Issue476c.agda
+#filetype	AgdaFileType
+comment	1:1:1-25:1:25	-- Abstract constructors
+sym	26:2:1-26:2:1	SymOpenVirtualBrace
+kw	26:2:1-32:2:7	KwModule
+id	33:2:8-42:2:17	Issue476c
+kw	43:2:18-48:2:23	KwWhere
+sym	50:4:1-50:4:1	SymOpenVirtualBrace
+sym	50:4:1-50:4:1	SymCloseVirtualBrace
+sym	50:4:1-50:4:1	SymVirtualSemi
+kw	50:4:1-56:4:7	KwModule
+id	57:4:8-58:4:9	M
+kw	59:4:10-64:4:15	KwWhere
+sym	67:5:3-67:5:3	SymOpenVirtualBrace
+kw	67:5:3-71:5:7	KwData
+id	72:5:8-73:5:9	D
+sym	74:5:10-75:5:11	SymColon
+id	76:5:12-79:5:15	Set
+sym	83:7:3-83:7:3	SymVirtualSemi
+kw	83:7:3-91:7:11	KwAbstract
+sym	96:8:5-96:8:5	SymOpenVirtualBrace
+kw	96:8:5-100:8:9	KwData
+id	101:8:10-102:8:11	D
+kw	103:8:12-108:8:17	KwWhere
+sym	115:9:7-115:9:7	SymOpenVirtualBrace
+id	115:9:7-116:9:8	c
+sym	117:9:9-118:9:10	SymColon
+id	119:9:11-120:9:12	D
+sym	122:11:1-122:11:1	SymCloseVirtualBrace
+sym	122:11:1-122:11:1	SymCloseVirtualBrace
+sym	122:11:1-122:11:1	SymCloseVirtualBrace
+sym	122:11:1-122:11:1	SymVirtualSemi
+id	122:11:1-123:11:2	x
+sym	124:11:3-125:11:4	SymColon
+qid	126:11:5-129:11:8	126:11:5-128:11:7=M	128:11:7-129:11:8=D
+sym	130:12:1-130:12:1	SymVirtualSemi
+id	130:12:1-131:12:2	x
+sym	132:12:3-133:12:4	SymEqual
+qid	134:12:5-137:12:8	134:12:5-136:12:7=M	136:12:7-137:12:8=c
+#end	ok	37

@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	interaction/Issue2654.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2017-07-24, issue #2654 reported by rntz
+comment	54:2:1-106:2:53	-- When splitting projections in an extended lambda,
+comment	107:3:1-162:3:56	-- we have to print them postfix, regardless of whether
+comment	163:4:1-210:4:48	-- the user chose --postfix-projections or not.
+comment	212:6:1-252:6:41	-- {-# OPTIONS --postfix-projections #-}
+comment	253:7:1-294:7:42	-- {-# OPTIONS -v interaction.case:60 #-}
+sym	296:9:1-296:9:1	SymOpenVirtualBrace
+kw	296:9:1-300:9:5	KwOpen
+kw	301:9:6-307:9:12	KwImport
+qid	308:9:13-322:9:27	308:9:13-315:9:20=Common	315:9:20-322:9:27=Product
+sym	324:11:1-324:11:1	SymVirtualSemi
+id	324:11:1-327:11:4	dup
+sym	328:11:5-329:11:6	SymColon
+kw	330:11:7-331:11:8	KwForall
+sym	331:11:8-332:11:9	SymOpenBrace
+id	332:11:9-333:11:10	A
+sym	334:11:11-335:11:12	SymColon
+id	336:11:13-339:11:16	Set
+sym	339:11:16-340:11:17	SymCloseBrace
+sym	341:11:18-342:11:19	SymOpenParen
+id	342:11:19-343:11:20	a
+sym	344:11:21-345:11:22	SymColon
+id	346:11:23-347:11:24	A
+sym	347:11:24-348:11:25	SymCloseParen
+sym	349:11:26-350:11:27	SymArrow
+id	351:11:28-352:11:29	A
+id	353:11:30-354:11:31	×
+id	355:11:32-356:11:33	A
+sym	357:12:1-357:12:1	SymVirtualSemi
+id	357:12:1-360:12:4	dup
+sym	361:12:5-362:12:6	SymEqual
+sym	363:12:7-364:12:8	SymLambda
+sym	365:12:9-366:12:10	SymOpenBrace
+id	367:12:11-368:12:12	x
+sym	369:12:13-370:12:14	SymArrow
+sym	371:12:15-375:12:19	SymQuestionMark
+sym	377:12:21-378:12:22	SymCloseBrace
+comment	380:12:24-394:12:38	-- C-c C-c RET
+comment	396:14:1-438:14:43	-- Expected result after result splitting:
+comment	439:15:1-488:15:50	-- dup = λ { x .proj₁ → {!!} ; x .proj₂ → {!!}  }
+#end	ok	40

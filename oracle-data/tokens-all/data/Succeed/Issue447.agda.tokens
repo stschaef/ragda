@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	Succeed/Issue447.agda
+#filetype	AgdaFileType
+comment	1:1:1-49:1:49	-- Abstract definitions can't be projection-like
+sym	50:2:1-50:2:1	SymOpenVirtualBrace
+kw	50:2:1-56:2:7	KwModule
+id	57:2:8-65:2:16	Issue447
+kw	66:2:17-71:2:22	KwWhere
+sym	73:4:1-73:4:1	SymOpenVirtualBrace
+sym	73:4:1-73:4:1	SymCloseVirtualBrace
+sym	73:4:1-73:4:1	SymVirtualSemi
+kw	73:4:1-82:4:10	KwPostulate
+sym	85:5:3-85:5:3	SymOpenVirtualBrace
+id	85:5:3-86:5:4	I
+sym	87:5:5-88:5:6	SymColon
+id	89:5:7-92:5:10	Set
+sym	95:6:3-95:6:3	SymVirtualSemi
+id	95:6:3-96:6:4	R
+sym	97:6:5-98:6:6	SymColon
+id	99:6:7-100:6:8	I
+sym	101:6:9-102:6:10	SymArrow
+id	103:6:11-106:6:14	Set
+sym	108:8:1-108:8:1	SymCloseVirtualBrace
+sym	108:8:1-108:8:1	SymVirtualSemi
+kw	108:8:1-114:8:7	KwModule
+id	115:8:8-116:8:9	M
+sym	117:8:10-118:8:11	SymOpenParen
+id	118:8:11-119:8:12	i
+sym	120:8:13-121:8:14	SymColon
+id	122:8:15-123:8:16	I
+sym	123:8:16-124:8:17	SymCloseParen
+sym	125:8:18-126:8:19	SymOpenParen
+id	126:8:19-127:8:20	r
+sym	128:8:21-129:8:22	SymColon
+id	130:8:23-131:8:24	R
+id	132:8:25-133:8:26	i
+sym	133:8:26-134:8:27	SymCloseParen
+kw	135:8:28-140:8:33	KwWhere
+sym	144:10:3-144:10:3	SymOpenVirtualBrace
+kw	144:10:3-152:10:11	KwAbstract
+sym	158:12:5-158:12:5	SymOpenVirtualBrace
+id	158:12:5-159:12:6	P
+sym	160:12:7-161:12:8	SymColon
+id	162:12:9-166:12:13	Set₂
+sym	171:13:5-171:13:5	SymVirtualSemi
+id	171:13:5-172:13:6	P
+sym	173:13:7-174:13:8	SymEqual
+id	175:13:9-179:13:13	Set₁
+sym	185:15:5-185:15:5	SymVirtualSemi
+id	185:15:5-186:15:6	p
+sym	187:15:7-188:15:8	SymColon
+id	189:15:9-190:15:10	P
+sym	195:16:5-195:16:5	SymVirtualSemi
+id	195:16:5-196:16:6	p
+sym	197:16:7-198:16:8	SymEqual
+id	199:16:9-202:16:12	Set
+#end	ok	53

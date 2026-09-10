@@ -1,0 +1,121 @@
+#agda-tokens	1
+#file	Issue4429Injectivity.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2020-02-10, issue 4429, reported by Nisse
+comment	55:2:1-57:2:3	--
+comment	58:3:1-123:3:66	-- Injectivity analysis can make type checker loop (or slow down)
+comment	124:4:1-167:4:44	-- since it reduces the rhs of definitions.
+comment	168:5:1-170:5:3	--
+comment	171:6:1-236:6:66	-- Try to be smarter and do not needlessly invoke the injectivity
+comment	237:7:1-301:7:65	-- analysis.  For instance, do not consider a projection pattern
+comment	302:8:1-369:8:68	-- a proper match for the sake of injectivity, since a metavariable
+comment	370:9:1-446:9:77	-- cannot occupy its position (unlike for constructor and literal patterns).
+comment	448:11:1-485:11:38	-- {-# OPTIONS -v tc.inj.check:45 #-}
+sym	487:13:1-487:13:1	SymOpenVirtualBrace
+kw	487:13:1-493:13:7	KwRecord
+id	494:13:8-497:13:11	_⇔_
+sym	498:13:12-499:13:13	SymOpenParen
+id	499:13:13-500:13:14	A
+id	501:13:15-502:13:16	B
+sym	503:13:17-504:13:18	SymColon
+id	505:13:19-508:13:22	Set
+sym	508:13:22-509:13:23	SymCloseParen
+sym	510:13:24-511:13:25	SymColon
+id	512:13:26-515:13:29	Set
+kw	516:13:30-521:13:35	KwWhere
+sym	524:14:3-524:14:3	SymOpenVirtualBrace
+kw	524:14:3-529:14:8	KwField
+sym	534:15:5-534:15:5	SymOpenVirtualBrace
+id	534:15:5-536:15:7	to
+sym	539:15:10-540:15:11	SymColon
+id	541:15:12-542:15:13	A
+sym	543:15:14-544:15:15	SymArrow
+id	545:15:16-546:15:17	B
+sym	551:16:5-551:16:5	SymVirtualSemi
+id	551:16:5-555:16:9	from
+sym	556:16:10-557:16:11	SymColon
+id	558:16:12-559:16:13	B
+sym	560:16:14-561:16:15	SymArrow
+id	562:16:16-563:16:17	A
+sym	565:18:1-565:18:1	SymCloseVirtualBrace
+sym	565:18:1-565:18:1	SymCloseVirtualBrace
+sym	565:18:1-565:18:1	SymVirtualSemi
+kw	565:18:1-574:18:10	KwPostulate
+sym	577:19:3-577:19:3	SymOpenVirtualBrace
+id	577:19:3-578:19:4	A
+sym	579:19:5-580:19:6	SymColon
+id	581:19:7-584:19:10	Set
+sym	586:21:1-586:21:1	SymCloseVirtualBrace
+sym	586:21:1-586:21:1	SymVirtualSemi
+sym	586:21:1-589:21:4	SymOpenPragma
+kw	590:21:5-601:21:16	KwTERMINATING
+sym	602:21:17-605:21:20	SymClosePragma
+sym	607:23:1-607:23:1	SymVirtualSemi
+id	607:23:1-609:23:3	to
+sym	610:23:4-611:23:5	SymColon
+id	612:23:6-613:23:7	A
+sym	614:23:8-615:23:9	SymArrow
+id	616:23:10-617:23:11	A
+sym	618:24:1-618:24:1	SymVirtualSemi
+id	618:24:1-620:24:3	to
+sym	621:24:4-622:24:5	SymEqual
+id	623:24:6-625:24:8	to
+comment	627:24:10-676:24:59	-- An approximation of slow but terminating code.
+sym	678:26:1-678:26:1	SymVirtualSemi
+sym	678:26:1-681:26:4	SymOpenPragma
+kw	682:26:5-693:26:16	KwTERMINATING
+sym	694:26:17-697:26:20	SymClosePragma
+sym	699:28:1-699:28:1	SymVirtualSemi
+id	699:28:1-703:28:5	from
+sym	704:28:6-705:28:7	SymColon
+id	706:28:8-707:28:9	A
+sym	708:28:10-709:28:11	SymArrow
+id	710:28:12-711:28:13	A
+sym	712:29:1-712:29:1	SymVirtualSemi
+id	712:29:1-716:29:5	from
+sym	717:29:6-718:29:7	SymEqual
+id	719:29:8-723:29:12	from
+comment	725:29:14-774:29:63	-- An approximation of slow but terminating code.
+sym	776:31:1-776:31:1	SymVirtualSemi
+id	776:31:1-781:31:6	works
+sym	782:31:7-783:31:8	SymColon
+id	784:31:9-785:31:10	A
+id	786:31:11-787:31:12	⇔
+id	788:31:13-789:31:14	A
+sym	790:32:1-790:32:1	SymVirtualSemi
+id	790:32:1-795:32:6	works
+sym	796:32:7-797:32:8	SymEqual
+kw	798:32:9-804:32:15	KwRecord
+sym	807:33:3-808:33:4	SymOpenBrace
+id	809:33:5-811:33:7	to
+sym	814:33:10-815:33:11	SymEqual
+id	816:33:12-818:33:14	to
+sym	821:34:3-822:34:4	SymSemi
+id	823:34:5-827:34:9	from
+sym	828:34:10-829:34:11	SymEqual
+id	830:34:12-834:34:16	from
+sym	837:35:3-838:35:4	SymCloseBrace
+sym	840:37:1-840:37:1	SymVirtualSemi
+id	840:37:1-844:37:5	test
+sym	845:37:6-846:37:7	SymColon
+id	847:37:8-848:37:9	A
+id	849:37:10-850:37:11	⇔
+id	851:37:12-852:37:13	A
+sym	853:38:1-853:38:1	SymVirtualSemi
+id	853:38:1-857:38:5	test
+sym	858:38:6-859:38:7	SymDot
+qid	859:38:7-865:38:13	859:38:7-863:38:11=_⇔_	863:38:11-865:38:13=to
+sym	868:38:16-869:38:17	SymEqual
+id	870:38:18-872:38:20	to
+sym	873:39:1-873:39:1	SymVirtualSemi
+id	873:39:1-877:39:5	test
+sym	878:39:6-879:39:7	SymDot
+qid	879:39:7-887:39:15	879:39:7-883:39:11=_⇔_	883:39:11-887:39:15=from
+sym	888:39:16-889:39:17	SymEqual
+id	890:39:18-894:39:22	from
+comment	896:41:1-959:41:64	-- WAS: Definition by copatterns loops, because the injectivity
+comment	960:42:1-995:42:36	-- checker tries to reduce the rhs.
+comment	997:44:1-1060:44:64	-- Should pass, since now injectivity checker does not consider
+comment	1061:45:1-1101:45:41	-- a projection pattern as proper match.
+comment	1102:46:1-1160:46:59	-- Thus, injectivity for this function would be pointless.
+#end	ok	117

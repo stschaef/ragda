@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	Fail/Issue3130ParenthesizedProjectionPattern.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-06-19, issue #3130
+comment	37:2:1-107:2:71	-- Do not treat .(p) as projection pattern, but always as dot pattern.
+sym	109:4:1-109:4:1	SymOpenVirtualBrace
+kw	109:4:1-115:4:7	KwRecord
+id	116:4:8-117:4:9	R
+sym	118:4:10-119:4:11	SymColon
+id	120:4:12-124:4:16	Set₁
+kw	125:4:17-130:4:22	KwWhere
+sym	133:5:3-133:5:3	SymOpenVirtualBrace
+kw	133:5:3-138:5:8	KwField
+sym	139:5:9-139:5:9	SymOpenVirtualBrace
+id	139:5:9-140:5:10	f
+sym	141:5:11-142:5:12	SymColon
+id	143:5:13-146:5:16	Set
+sym	147:6:1-147:6:1	SymCloseVirtualBrace
+sym	147:6:1-147:6:1	SymCloseVirtualBrace
+sym	147:6:1-147:6:1	SymVirtualSemi
+kw	147:6:1-151:6:5	KwOpen
+id	152:6:6-153:6:7	R
+comment	155:8:1-173:8:19	-- Shouldn't pass.
+sym	175:10:1-175:10:1	SymVirtualSemi
+id	175:10:1-178:10:4	mkR
+sym	179:10:5-180:10:6	SymColon
+sym	181:10:7-182:10:8	SymOpenParen
+id	182:10:8-183:10:9	A
+sym	184:10:10-185:10:11	SymColon
+id	186:10:12-189:10:15	Set
+sym	189:10:15-190:10:16	SymCloseParen
+sym	191:10:17-192:10:18	SymArrow
+id	193:10:19-194:10:20	R
+sym	195:11:1-195:11:1	SymVirtualSemi
+id	195:11:1-198:11:4	mkR
+id	199:11:5-200:11:6	A
+sym	201:11:7-202:11:8	SymDot
+sym	202:11:8-203:11:9	SymOpenParen
+id	203:11:9-204:11:10	f
+sym	204:11:10-205:11:11	SymCloseParen
+sym	206:11:12-207:11:13	SymEqual
+id	208:11:14-209:11:15	A
+#end	ok	39

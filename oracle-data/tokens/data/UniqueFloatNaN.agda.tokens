@@ -1,0 +1,101 @@
+#agda-tokens	1
+#file	UniqueFloatNaN.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-22:1:22	UniqueFloatNaN
+kw	23:1:23-28:1:28	KwWhere
+comment	30:3:1-96:3:67	-- See Issue: Inconsistency: Rounding op differentiates NaNs #3749
+comment	97:4:1-140:4:44	-- https://github.com/agda/agda/issues/3749
+sym	142:6:1-142:6:1	SymOpenVirtualBrace
+sym	142:6:1-142:6:1	SymCloseVirtualBrace
+sym	142:6:1-142:6:1	SymVirtualSemi
+kw	142:6:1-146:6:5	KwOpen
+kw	147:6:6-153:6:12	KwImport
+qid	154:6:13-172:6:31	154:6:13-159:6:18=Agda	159:6:18-167:6:26=Builtin	167:6:26-172:6:31=Float
+kw	175:7:3-183:7:11	KwRenaming
+sym	184:7:12-185:7:13	SymOpenParen
+id	186:7:14-200:7:28	primFloatRound
+id	201:7:29-203:7:31	to
+id	204:7:32-209:7:37	round
+sym	221:8:12-222:8:13	SymSemi
+id	223:8:14-237:8:28	primFloatFloor
+id	238:8:29-240:8:31	to
+id	241:8:32-246:8:37	floor
+sym	258:9:12-259:9:13	SymSemi
+id	260:9:14-276:9:30	primFloatCeiling
+id	277:9:31-279:9:33	to
+id	280:9:34-287:9:41	ceiling
+sym	299:10:12-300:10:13	SymSemi
+id	301:10:14-316:10:29	primFloatNegate
+id	317:10:30-319:10:32	to
+id	320:10:33-322:10:35	-_
+sym	334:11:12-335:11:13	SymSemi
+id	336:11:14-348:11:26	primFloatDiv
+id	350:11:28-352:11:30	to
+id	353:11:31-356:11:34	_/_
+sym	356:11:34-357:11:35	SymCloseParen
+sym	358:12:1-358:12:1	SymVirtualSemi
+kw	358:12:1-362:12:5	KwOpen
+kw	363:12:6-369:12:12	KwImport
+qid	370:12:13-391:12:34	370:12:13-375:12:18=Agda	375:12:18-383:12:26=Builtin	383:12:26-391:12:34=Equality
+sym	393:14:1-393:14:1	SymVirtualSemi
+id	393:14:1-397:14:5	PNaN
+sym	398:14:6-399:14:7	SymColon
+id	400:14:8-405:14:13	Float
+sym	406:15:1-406:15:1	SymVirtualSemi
+id	406:15:1-410:15:5	PNaN
+sym	411:15:6-412:15:7	SymEqual
+lit	413:15:8-416:15:11	LitFloat	0000000000000000
+id	417:15:12-418:15:13	/
+lit	419:15:14-422:15:17	LitFloat	0000000000000000
+sym	424:17:1-424:17:1	SymVirtualSemi
+id	424:17:1-428:17:5	NNaN
+sym	429:17:6-430:17:7	SymColon
+id	431:17:8-436:17:13	Float
+sym	437:18:1-437:18:1	SymVirtualSemi
+id	437:18:1-441:18:5	NNaN
+sym	442:18:6-443:18:7	SymEqual
+id	444:18:8-445:18:9	-
+sym	446:18:10-447:18:11	SymOpenParen
+lit	447:18:11-450:18:14	LitFloat	0000000000000000
+id	451:18:15-452:18:16	/
+lit	453:18:17-456:18:20	LitFloat	0000000000000000
+sym	456:18:20-457:18:21	SymCloseParen
+sym	459:20:1-459:20:1	SymVirtualSemi
+id	459:20:1-460:20:2	f
+sym	461:20:3-462:20:4	SymColon
+id	463:20:5-468:20:10	round
+id	469:20:11-473:20:15	PNaN
+id	474:20:16-475:20:17	≡
+id	476:20:18-481:20:23	round
+id	482:20:24-486:20:28	NNaN
+sym	487:21:1-487:21:1	SymVirtualSemi
+id	487:21:1-488:21:2	f
+sym	489:21:3-490:21:4	SymEqual
+id	491:21:5-495:21:9	refl
+sym	497:23:1-497:23:1	SymVirtualSemi
+id	497:23:1-498:23:2	g
+sym	499:23:3-500:23:4	SymColon
+id	501:23:5-506:23:10	floor
+id	507:23:11-511:23:15	PNaN
+id	512:23:16-513:23:17	≡
+id	514:23:18-519:23:23	floor
+id	520:23:24-524:23:28	NNaN
+sym	525:24:1-525:24:1	SymVirtualSemi
+id	525:24:1-526:24:2	g
+sym	527:24:3-528:24:4	SymEqual
+id	529:24:5-533:24:9	refl
+sym	535:26:1-535:26:1	SymVirtualSemi
+id	535:26:1-536:26:2	h
+sym	537:26:3-538:26:4	SymColon
+id	539:26:5-546:26:12	ceiling
+id	547:26:13-551:26:17	PNaN
+id	552:26:18-553:26:19	≡
+id	554:26:20-561:26:27	ceiling
+id	562:26:28-566:26:32	NNaN
+sym	567:27:1-567:27:1	SymVirtualSemi
+id	567:27:1-568:27:2	h
+sym	569:27:3-570:27:4	SymEqual
+id	571:27:5-575:27:9	refl
+#end	ok	97

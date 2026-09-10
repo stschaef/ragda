@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	interaction/Issue4260.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue4260
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-48:3:24	37:3:13-47:3:23=Issue4260	47:3:23-48:3:24=M
+comment	50:5:1-70:5:21	--  syntax F X = G X
+sym	72:7:1-72:7:1	SymVirtualSemi
+id	72:7:1-73:7:2	H
+sym	74:7:3-75:7:4	SymColon
+id	76:7:5-79:7:8	Set
+sym	80:7:9-81:7:10	SymArrow
+id	82:7:11-85:7:14	Set
+sym	86:8:1-86:8:1	SymVirtualSemi
+id	86:8:1-87:8:2	H
+id	88:8:3-89:8:4	X
+sym	90:8:5-91:8:6	SymEqual
+id	92:8:7-93:8:8	G
+id	94:8:9-95:8:10	X
+#end	ok	23

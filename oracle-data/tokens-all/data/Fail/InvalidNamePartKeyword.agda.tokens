@@ -1,0 +1,11 @@
+#agda-tokens	1
+#file	Fail/InvalidNamePartKeyword.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+id	1:1:1-5:1:5	test
+sym	6:1:6-7:1:7	SymEqual
+kw	8:1:8-14:1:14	KwForall
+id	15:1:15-20:1:20	_let_
+sym	21:1:21-22:1:22	SymArrow
+id	23:1:23-26:1:26	Set
+#end	ok	7

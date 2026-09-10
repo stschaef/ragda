@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Issue138.agda
+#filetype	AgdaFileType
+comment	1:1:1-40:1:40	-- records are allowed in mutual blocks
+sym	42:3:1-42:3:1	SymOpenVirtualBrace
+kw	42:3:1-48:3:7	KwModule
+id	49:3:8-57:3:16	Issue138
+kw	58:3:17-63:3:22	KwWhere
+sym	65:5:1-65:5:1	SymOpenVirtualBrace
+sym	65:5:1-65:5:1	SymCloseVirtualBrace
+sym	65:5:1-65:5:1	SymVirtualSemi
+kw	65:5:1-71:5:7	KwMutual
+sym	74:6:3-74:6:3	SymOpenVirtualBrace
+id	74:6:3-75:6:4	B
+sym	76:6:5-77:6:6	SymEqual
+id	78:6:7-81:6:10	Set
+sym	84:7:3-84:7:3	SymVirtualSemi
+kw	84:7:3-90:7:9	KwRecord
+id	91:7:10-94:7:13	Foo
+sym	95:7:14-96:7:15	SymColon
+id	97:7:16-100:7:19	Set
+kw	101:7:20-106:7:25	KwWhere
+sym	108:9:1-108:9:1	SymOpenVirtualBrace
+sym	108:9:1-108:9:1	SymCloseVirtualBrace
+#end	ok	21

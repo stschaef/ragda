@@ -1,0 +1,495 @@
+#agda-tokens	1
+#file	Succeed/Erasure-succeed-Issue3855.agda
+#filetype	AgdaFileType
+comment	1:1:1-48:1:48	-- Andreas, 2019-06-18, LAIM 2019, issue #3855:
+comment	49:2:1-99:2:51	-- Successful tests for the erasure (@0) modality.
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+sym	101:4:1-104:4:4	SymOpenPragma
+kw	105:4:5-112:4:12	KwOPTIONS
+str	113:4:13-126:4:26	--guardedness
+str	127:4:27-136:4:36	--erasure
+sym	137:4:37-140:4:40	SymClosePragma
+sym	142:6:1-142:6:1	SymVirtualSemi
+kw	142:6:1-148:6:7	KwModule
+sym	149:6:8-150:6:9	SymUnderscore
+kw	151:6:10-156:6:15	KwWhere
+sym	158:8:1-158:8:1	SymOpenVirtualBrace
+sym	158:8:1-158:8:1	SymCloseVirtualBrace
+sym	158:8:1-158:8:1	SymVirtualSemi
+kw	158:8:1-162:8:5	KwOpen
+kw	163:8:6-169:8:12	KwImport
+qid	170:8:13-187:8:30	170:8:13-175:8:18=Agda	175:8:18-183:8:26=Builtin	183:8:26-187:8:30=Bool
+sym	188:9:1-188:9:1	SymVirtualSemi
+kw	188:9:1-192:9:5	KwOpen
+kw	193:9:6-199:9:12	KwImport
+qid	200:9:13-216:9:29	200:9:13-205:9:18=Agda	205:9:18-213:9:26=Builtin	213:9:26-216:9:29=Nat
+sym	217:10:1-217:10:1	SymVirtualSemi
+kw	217:10:1-221:10:5	KwOpen
+kw	222:10:6-228:10:12	KwImport
+qid	229:10:13-250:10:34	229:10:13-234:10:18=Agda	234:10:18-242:10:26=Builtin	242:10:26-250:10:34=Equality
+sym	251:11:1-251:11:1	SymVirtualSemi
+kw	251:11:1-255:11:5	KwOpen
+kw	256:11:6-262:11:12	KwImport
+qid	263:11:13-287:11:37	263:11:13-268:11:18=Agda	268:11:18-276:11:26=Builtin	276:11:26-287:11:37=Coinduction
+sym	289:13:1-289:13:1	SymVirtualSemi
+kw	289:13:1-293:13:5	KwOpen
+kw	294:13:6-300:13:12	KwImport
+qid	301:13:13-310:13:22	301:13:13-308:13:20=Common	308:13:20-310:13:22=IO
+sym	312:15:1-312:15:1	SymVirtualSemi
+kw	312:15:1-318:15:7	KwModule
+id	319:15:8-343:15:32	WhereInErasedDeclaration
+kw	344:15:33-349:15:38	KwWhere
+sym	353:17:3-353:17:3	SymOpenVirtualBrace
+sym	353:17:3-354:17:4	SymAs
+lit	354:17:4-355:17:5	LitNat	0
+id	356:17:6-357:17:7	n
+sym	358:17:8-359:17:9	SymColon
+id	360:17:10-363:17:13	Nat
+sym	366:18:3-366:18:3	SymVirtualSemi
+id	366:18:3-367:18:4	n
+sym	368:18:5-369:18:6	SymEqual
+lit	370:18:7-374:18:11	LitNat	4711
+sym	378:20:3-378:20:3	SymVirtualSemi
+sym	378:20:3-379:20:4	SymAs
+lit	379:20:4-380:20:5	LitNat	0
+id	381:20:6-382:20:7	m
+sym	383:20:8-384:20:9	SymColon
+id	385:20:10-388:20:13	Nat
+sym	391:21:3-391:21:3	SymVirtualSemi
+id	391:21:3-392:21:4	m
+sym	393:21:5-394:21:6	SymEqual
+id	395:21:7-397:21:9	n'
+kw	402:22:5-407:22:10	KwWhere
+sym	412:23:5-412:23:5	SymOpenVirtualBrace
+id	412:23:5-414:23:7	n'
+sym	415:23:8-416:23:9	SymEqual
+id	417:23:10-418:23:11	n
+sym	420:25:1-420:25:1	SymCloseVirtualBrace
+sym	420:25:1-420:25:1	SymCloseVirtualBrace
+sym	420:25:1-420:25:1	SymVirtualSemi
+kw	420:25:1-426:25:7	KwModule
+id	427:25:8-451:25:32	ErasedDeclarationInWhere
+kw	452:25:33-457:25:38	KwWhere
+sym	461:27:3-461:27:3	SymOpenVirtualBrace
+id	461:27:3-462:27:4	F
+sym	463:27:5-464:27:6	SymColon
+sym	465:27:7-466:27:8	SymOpenParen
+id	466:27:8-467:27:9	G
+sym	468:27:10-469:27:11	SymColon
+sym	470:27:12-471:27:13	SymAs
+lit	471:27:13-472:27:14	LitNat	0
+id	473:27:15-476:27:18	Set
+sym	477:27:19-478:27:20	SymArrow
+id	479:27:21-482:27:24	Set
+sym	482:27:24-483:27:25	SymCloseParen
+sym	484:27:26-485:27:27	SymOpenParen
+sym	485:27:27-486:27:28	SymAs
+lit	486:27:28-487:27:29	LitNat	0
+id	488:27:30-489:27:31	A
+sym	490:27:32-491:27:33	SymColon
+id	492:27:34-495:27:37	Set
+sym	495:27:37-496:27:38	SymCloseParen
+sym	497:27:39-498:27:40	SymArrow
+id	499:27:41-502:27:44	Set
+sym	505:28:3-505:28:3	SymVirtualSemi
+id	505:28:3-506:28:4	F
+id	507:28:5-508:28:6	G
+id	509:28:7-510:28:8	A
+sym	511:28:9-512:28:10	SymEqual
+id	513:28:11-514:28:12	G
+id	515:28:13-516:28:14	B
+kw	521:29:5-526:29:10	KwWhere
+sym	531:30:5-531:30:5	SymOpenVirtualBrace
+sym	531:30:5-532:30:6	SymAs
+lit	532:30:6-533:30:7	LitNat	0
+id	534:30:8-535:30:9	B
+sym	536:30:10-537:30:11	SymColon
+id	538:30:12-541:30:15	Set
+sym	546:31:5-546:31:5	SymVirtualSemi
+id	546:31:5-547:31:6	B
+sym	548:31:7-549:31:8	SymEqual
+id	550:31:9-551:31:10	A
+sym	553:33:1-553:33:1	SymCloseVirtualBrace
+sym	553:33:1-553:33:1	SymCloseVirtualBrace
+sym	553:33:1-553:33:1	SymVirtualSemi
+kw	553:33:1-559:33:7	KwModule
+id	560:33:8-571:33:19	FlatErasure
+kw	572:33:20-577:33:25	KwWhere
+sym	581:35:3-581:35:3	SymOpenVirtualBrace
+sym	581:35:3-582:35:4	SymAs
+lit	582:35:4-583:35:5	LitNat	0
+id	584:35:6-595:35:17	resurrect-λ
+sym	596:35:18-597:35:19	SymColon
+sym	598:35:20-599:35:21	SymOpenParen
+id	599:35:21-600:35:22	A
+sym	601:35:23-602:35:24	SymColon
+id	603:35:25-606:35:28	Set
+sym	606:35:28-607:35:29	SymCloseParen
+sym	608:35:30-609:35:31	SymOpenParen
+sym	609:35:31-610:35:32	SymAs
+lit	610:35:32-611:35:33	LitNat	0
+id	612:35:34-613:35:35	x
+sym	614:35:36-615:35:37	SymColon
+id	616:35:38-617:35:39	A
+sym	617:35:39-618:35:40	SymCloseParen
+sym	619:35:41-620:35:42	SymArrow
+id	621:35:43-622:35:44	A
+sym	625:36:3-625:36:3	SymVirtualSemi
+id	625:36:3-636:36:14	resurrect-λ
+id	637:36:15-638:36:16	A
+sym	639:36:17-640:36:18	SymEqual
+sym	641:36:19-642:36:20	SymLambda
+id	643:36:21-644:36:22	x
+sym	645:36:23-646:36:24	SymArrow
+id	647:36:25-648:36:26	x
+comment	652:38:3-675:38:26	-- Andreas, 2019-10-01:
+comment	678:39:3-727:39:52	-- An extended lambda now lives in @ω by default,
+comment	730:40:3-755:40:28	-- making this test fail.
+comment	758:41:3-814:41:59	-- We need to find a way to tell when an extended lambda
+comment	817:42:3-871:42:57	-- should be created in @0.  Often, when it is created
+comment	874:43:3-931:43:60	-- in the type world, we still want to use it in the term
+comment	934:44:3-989:44:58	-- world (in solutions found by the constraint solver).
+comment	992:45:3-1046:45:57	-- Thus, we cannot simply inherit the current quantity
+comment	1049:46:3-1076:46:30	-- for the extended lambda.
+comment	1079:47:3-1129:47:53	-- @0 resurrect-λ-where : (A : Set) (@0 x : A) → A
+comment	1132:48:3-1170:48:41	-- resurrect-λ-where A = λ where x → x
+sym	1174:50:3-1174:50:3	SymVirtualSemi
+sym	1174:50:3-1175:50:4	SymAs
+lit	1175:50:4-1176:50:5	LitNat	0
+id	1177:50:6-1190:50:19	resurrect-app
+sym	1191:50:20-1192:50:21	SymColon
+sym	1193:50:22-1194:50:23	SymOpenParen
+id	1194:50:23-1195:50:24	A
+sym	1196:50:25-1197:50:26	SymColon
+id	1198:50:27-1201:50:30	Set
+sym	1201:50:30-1202:50:31	SymCloseParen
+sym	1203:50:32-1204:50:33	SymOpenParen
+sym	1204:50:33-1205:50:34	SymAs
+lit	1205:50:34-1206:50:35	LitNat	0
+id	1207:50:36-1208:50:37	x
+sym	1209:50:38-1210:50:39	SymColon
+id	1211:50:40-1212:50:41	A
+sym	1212:50:41-1213:50:42	SymCloseParen
+sym	1214:50:43-1215:50:44	SymArrow
+id	1216:50:45-1217:50:46	A
+sym	1220:51:3-1220:51:3	SymVirtualSemi
+id	1220:51:3-1233:51:16	resurrect-app
+id	1234:51:17-1235:51:18	A
+id	1236:51:19-1237:51:20	x
+sym	1238:51:21-1239:51:22	SymEqual
+id	1240:51:23-1241:51:24	x
+sym	1243:53:1-1243:53:1	SymCloseVirtualBrace
+sym	1243:53:1-1243:53:1	SymVirtualSemi
+kw	1243:53:1-1249:53:7	KwModule
+id	1250:53:8-1264:53:22	ErasedEquality
+kw	1265:53:23-1270:53:28	KwWhere
+comment	1274:55:3-1310:55:39	-- Should maybe not work --without-K
+comment	1313:56:3-1355:56:45	-- should definitely not work in --cubical
+sym	1359:58:3-1359:58:3	SymOpenVirtualBrace
+id	1359:58:3-1363:58:7	cast
+sym	1364:58:8-1365:58:9	SymColon
+kw	1366:58:10-1367:58:11	KwForall
+sym	1367:58:11-1368:58:12	SymOpenBrace
+id	1368:58:12-1369:58:13	A
+id	1370:58:14-1371:58:15	B
+sym	1372:58:16-1373:58:17	SymColon
+id	1374:58:18-1377:58:21	Set
+sym	1377:58:21-1378:58:22	SymCloseBrace
+sym	1379:58:23-1380:58:24	SymArrow
+sym	1381:58:25-1382:58:26	SymAs
+lit	1382:58:26-1383:58:27	LitNat	0
+id	1384:58:28-1385:58:29	A
+id	1386:58:30-1387:58:31	≡
+id	1388:58:32-1389:58:33	B
+sym	1390:58:34-1391:58:35	SymArrow
+id	1392:58:36-1393:58:37	A
+sym	1394:58:38-1395:58:39	SymArrow
+id	1396:58:40-1397:58:41	B
+sym	1400:59:3-1400:59:3	SymVirtualSemi
+id	1400:59:3-1404:59:7	cast
+id	1405:59:8-1409:59:12	refl
+id	1410:59:13-1411:59:14	x
+sym	1412:59:15-1413:59:16	SymEqual
+id	1414:59:17-1415:59:18	x
+sym	1419:61:3-1419:61:3	SymVirtualSemi
+id	1419:61:3-1420:61:4	J
+sym	1421:61:5-1422:61:6	SymColon
+kw	1423:61:7-1424:61:8	KwForall
+sym	1424:61:8-1425:61:9	SymOpenBrace
+id	1425:61:9-1426:61:10	A
+sym	1427:61:11-1428:61:12	SymColon
+id	1429:61:13-1432:61:16	Set
+sym	1432:61:16-1433:61:17	SymCloseBrace
+sym	1434:61:18-1435:61:19	SymOpenBrace
+id	1435:61:19-1436:61:20	a
+sym	1437:61:21-1438:61:22	SymColon
+id	1439:61:23-1440:61:24	A
+sym	1440:61:24-1441:61:25	SymCloseBrace
+sym	1442:61:26-1443:61:27	SymOpenParen
+id	1443:61:27-1444:61:28	P
+sym	1445:61:29-1446:61:30	SymColon
+sym	1447:61:31-1448:61:32	SymOpenParen
+id	1448:61:32-1449:61:33	x
+sym	1450:61:34-1451:61:35	SymColon
+id	1452:61:36-1453:61:37	A
+sym	1453:61:37-1454:61:38	SymCloseParen
+sym	1455:61:39-1456:61:40	SymArrow
+id	1457:61:41-1458:61:42	a
+id	1459:61:43-1460:61:44	≡
+id	1461:61:45-1462:61:46	x
+sym	1463:61:47-1464:61:48	SymArrow
+id	1465:61:49-1468:61:52	Set
+sym	1468:61:52-1469:61:53	SymCloseParen
+sym	1470:61:54-1471:61:55	SymOpenBrace
+id	1471:61:55-1472:61:56	b
+sym	1473:61:57-1474:61:58	SymColon
+id	1475:61:59-1476:61:60	A
+sym	1476:61:60-1477:61:61	SymCloseBrace
+sym	1484:62:7-1485:62:8	SymOpenParen
+sym	1485:62:8-1486:62:9	SymAs
+lit	1486:62:9-1487:62:10	LitNat	0
+id	1488:62:11-1490:62:13	eq
+sym	1491:62:14-1492:62:15	SymColon
+id	1493:62:16-1494:62:17	a
+id	1495:62:18-1496:62:19	≡
+id	1497:62:20-1498:62:21	b
+sym	1498:62:21-1499:62:22	SymCloseParen
+sym	1500:62:23-1501:62:24	SymArrow
+id	1502:62:25-1503:62:26	P
+id	1504:62:27-1505:62:28	a
+id	1506:62:29-1510:62:33	refl
+sym	1511:62:34-1512:62:35	SymArrow
+id	1513:62:36-1514:62:37	P
+id	1515:62:38-1516:62:39	b
+id	1517:62:40-1519:62:42	eq
+sym	1522:63:3-1522:63:3	SymVirtualSemi
+id	1522:63:3-1523:63:4	J
+id	1524:63:5-1525:63:6	P
+id	1526:63:7-1530:63:11	refl
+id	1531:63:12-1532:63:13	p
+sym	1533:63:14-1534:63:15	SymEqual
+id	1535:63:16-1536:63:17	p
+sym	1538:65:1-1538:65:1	SymCloseVirtualBrace
+sym	1538:65:1-1538:65:1	SymVirtualSemi
+kw	1538:65:1-1544:65:7	KwModule
+id	1545:65:8-1564:65:27	ParametersAreErased
+kw	1565:65:28-1570:65:33	KwWhere
+comment	1574:67:3-1642:67:71	-- This module uses --with-K, so the parameters of this indexed data
+comment	1645:68:3-1697:68:55	-- type are erased in the type of the constructor c.
+sym	1701:70:3-1701:70:3	SymOpenVirtualBrace
+kw	1701:70:3-1705:70:7	KwData
+id	1706:70:8-1707:70:9	D
+sym	1708:70:10-1709:70:11	SymOpenParen
+id	1709:70:11-1710:70:12	A
+sym	1711:70:13-1712:70:14	SymColon
+id	1713:70:15-1716:70:18	Set
+sym	1716:70:18-1717:70:19	SymCloseParen
+sym	1718:70:20-1719:70:21	SymColon
+id	1720:70:22-1724:70:26	Bool
+sym	1725:70:27-1726:70:28	SymArrow
+id	1727:70:29-1730:70:32	Set
+kw	1731:70:33-1736:70:38	KwWhere
+sym	1741:71:5-1741:71:5	SymOpenVirtualBrace
+id	1741:71:5-1742:71:6	c
+sym	1743:71:7-1744:71:8	SymColon
+id	1745:71:9-1746:71:10	D
+id	1747:71:11-1748:71:12	A
+id	1749:71:13-1753:71:17	true
+sym	1757:73:3-1757:73:3	SymCloseVirtualBrace
+sym	1757:73:3-1757:73:3	SymVirtualSemi
+id	1757:73:3-1761:73:7	test
+sym	1762:73:8-1763:73:9	SymColon
+sym	1764:73:10-1765:73:11	SymOpenParen
+sym	1765:73:11-1766:73:12	SymAs
+lit	1766:73:12-1767:73:13	LitNat	0
+id	1768:73:14-1769:73:15	A
+sym	1770:73:16-1771:73:17	SymColon
+id	1772:73:18-1775:73:21	Set
+sym	1775:73:21-1776:73:22	SymCloseParen
+sym	1777:73:23-1778:73:24	SymArrow
+id	1779:73:25-1780:73:26	D
+id	1781:73:27-1782:73:28	A
+id	1783:73:29-1787:73:33	true
+sym	1790:74:3-1790:74:3	SymVirtualSemi
+id	1790:74:3-1794:74:7	test
+id	1795:74:8-1796:74:9	A
+sym	1797:74:10-1798:74:11	SymEqual
+id	1799:74:12-1800:74:13	c
+sym	1801:74:14-1802:74:15	SymOpenBrace
+id	1802:74:15-1803:74:16	A
+sym	1804:74:17-1805:74:18	SymEqual
+id	1806:74:19-1807:74:20	A
+sym	1807:74:20-1808:74:21	SymCloseBrace
+sym	1810:76:1-1810:76:1	SymCloseVirtualBrace
+sym	1810:76:1-1810:76:1	SymVirtualSemi
+kw	1810:76:1-1816:76:7	KwModule
+id	1817:76:8-1824:76:15	Records
+kw	1825:76:16-1830:76:21	KwWhere
+sym	1834:78:3-1834:78:3	SymOpenVirtualBrace
+kw	1834:78:3-1840:78:9	KwRecord
+id	1841:78:10-1842:78:11	R
+sym	1843:78:12-1844:78:13	SymOpenParen
+id	1844:78:13-1845:78:14	A
+sym	1846:78:15-1847:78:16	SymColon
+id	1848:78:17-1851:78:20	Set
+sym	1851:78:20-1852:78:21	SymCloseParen
+sym	1853:78:22-1854:78:23	SymColon
+id	1855:78:24-1858:78:27	Set
+kw	1859:78:28-1864:78:33	KwWhere
+sym	1869:79:5-1869:79:5	SymOpenVirtualBrace
+kw	1869:79:5-1874:79:10	KwField
+sym	1881:80:7-1881:80:7	SymOpenVirtualBrace
+id	1881:80:7-1883:80:9	el
+sym	1884:80:10-1885:80:11	SymColon
+id	1886:80:12-1887:80:13	A
+sym	1892:81:5-1892:81:5	SymCloseVirtualBrace
+sym	1892:81:5-1892:81:5	SymVirtualSemi
+id	1892:81:5-1895:81:8	Par
+sym	1896:81:9-1897:81:10	SymColon
+id	1898:81:11-1901:81:14	Set
+sym	1906:82:5-1906:82:5	SymVirtualSemi
+id	1906:82:5-1909:82:8	Par
+sym	1910:82:9-1911:82:10	SymEqual
+id	1912:82:11-1913:82:12	A
+comment	1917:82:16-1988:82:87	-- record module parameters are NOT erased, so, this should be accepted
+sym	1992:84:3-1992:84:3	SymCloseVirtualBrace
+sym	1992:84:3-1992:84:3	SymVirtualSemi
+id	1992:84:3-1996:84:7	proj
+sym	1997:84:8-1998:84:9	SymColon
+sym	1999:84:10-2000:84:11	SymOpenParen
+sym	2000:84:11-2001:84:12	SymAs
+lit	2001:84:12-2002:84:13	LitNat	0
+id	2003:84:14-2004:84:15	A
+sym	2005:84:16-2006:84:17	SymColon
+id	2007:84:18-2010:84:21	Set
+sym	2010:84:21-2011:84:22	SymCloseParen
+sym	2012:84:23-2013:84:24	SymArrow
+id	2014:84:25-2015:84:26	R
+id	2016:84:27-2017:84:28	A
+sym	2018:84:29-2019:84:30	SymArrow
+id	2020:84:31-2021:84:32	A
+sym	2024:85:3-2024:85:3	SymVirtualSemi
+id	2024:85:3-2028:85:7	proj
+id	2029:85:8-2030:85:9	A
+id	2031:85:10-2032:85:11	r
+sym	2033:85:12-2034:85:13	SymEqual
+qid	2035:85:14-2039:85:18	2035:85:14-2037:85:16=R	2037:85:16-2039:85:18=el
+sym	2040:85:19-2041:85:20	SymOpenBrace
+id	2041:85:20-2042:85:21	A
+sym	2043:85:22-2044:85:23	SymEqual
+id	2045:85:24-2046:85:25	A
+sym	2046:85:25-2047:85:26	SymCloseBrace
+id	2048:85:27-2049:85:28	r
+sym	2053:87:3-2053:87:3	SymVirtualSemi
+id	2053:87:3-2058:87:8	MyPar
+sym	2059:87:9-2060:87:10	SymColon
+sym	2061:87:11-2062:87:12	SymOpenParen
+id	2062:87:12-2063:87:13	A
+sym	2064:87:14-2065:87:15	SymColon
+id	2066:87:16-2069:87:19	Set
+sym	2069:87:19-2070:87:20	SymCloseParen
+sym	2071:87:21-2072:87:22	SymArrow
+id	2073:87:23-2074:87:24	R
+id	2075:87:25-2076:87:26	A
+sym	2077:87:27-2078:87:28	SymArrow
+id	2079:87:29-2082:87:32	Set
+sym	2085:88:3-2085:88:3	SymVirtualSemi
+id	2085:88:3-2090:88:8	MyPar
+id	2091:88:9-2092:88:10	A
+sym	2093:88:11-2094:88:12	SymEqual
+qid	2095:88:13-2100:88:18	2095:88:13-2097:88:15=R	2097:88:15-2100:88:18=Par
+sym	2101:88:19-2102:88:20	SymOpenBrace
+id	2102:88:20-2103:88:21	A
+sym	2104:88:22-2105:88:23	SymEqual
+id	2106:88:24-2107:88:25	A
+sym	2107:88:25-2108:88:26	SymCloseBrace
+sym	2112:90:3-2112:90:3	SymVirtualSemi
+kw	2112:90:3-2118:90:9	KwRecord
+id	2119:90:10-2121:90:12	RB
+sym	2122:90:13-2123:90:14	SymOpenParen
+id	2123:90:14-2124:90:15	b
+sym	2125:90:16-2126:90:17	SymColon
+id	2127:90:18-2131:90:22	Bool
+sym	2131:90:22-2132:90:23	SymCloseParen
+sym	2133:90:24-2134:90:25	SymColon
+id	2135:90:26-2138:90:29	Set
+kw	2139:90:30-2144:90:35	KwWhere
+sym	2149:91:5-2149:91:5	SymOpenVirtualBrace
+id	2149:91:5-2153:91:9	bPar
+sym	2154:91:10-2155:91:11	SymColon
+id	2156:91:12-2160:91:16	Bool
+sym	2165:92:5-2165:92:5	SymVirtualSemi
+id	2165:92:5-2169:92:9	bPar
+sym	2170:92:10-2171:92:11	SymEqual
+id	2172:92:12-2173:92:13	b
+sym	2177:94:3-2177:94:3	SymCloseVirtualBrace
+sym	2177:94:3-2177:94:3	SymVirtualSemi
+id	2177:94:3-2183:94:9	myBPar
+sym	2184:94:10-2185:94:11	SymColon
+sym	2186:94:12-2187:94:13	SymOpenParen
+id	2187:94:13-2188:94:14	b
+sym	2189:94:15-2190:94:16	SymColon
+id	2191:94:17-2195:94:21	Bool
+sym	2195:94:21-2196:94:22	SymCloseParen
+sym	2197:94:23-2198:94:24	SymArrow
+id	2199:94:25-2201:94:27	RB
+id	2202:94:28-2203:94:29	b
+sym	2204:94:30-2205:94:31	SymArrow
+id	2206:94:32-2210:94:36	Bool
+sym	2213:95:3-2213:95:3	SymVirtualSemi
+id	2213:95:3-2219:95:9	myBPar
+id	2220:95:10-2221:95:11	b
+id	2222:95:12-2223:95:13	r
+sym	2224:95:14-2225:95:15	SymEqual
+qid	2226:95:16-2233:95:23	2226:95:16-2229:95:19=RB	2229:95:19-2233:95:23=bPar
+sym	2234:95:24-2235:95:25	SymOpenBrace
+id	2235:95:25-2236:95:26	b
+sym	2237:95:27-2238:95:28	SymEqual
+id	2239:95:29-2240:95:30	b
+sym	2240:95:30-2241:95:31	SymCloseBrace
+id	2242:95:32-2243:95:33	r
+sym	2245:97:1-2245:97:1	SymCloseVirtualBrace
+sym	2245:97:1-2245:97:1	SymVirtualSemi
+kw	2245:97:1-2251:97:7	KwModule
+id	2252:97:8-2274:97:30	CoinductionWithErasure
+sym	2275:97:31-2276:97:32	SymOpenParen
+id	2276:97:32-2277:97:33	A
+sym	2278:97:34-2279:97:35	SymColon
+id	2280:97:36-2283:97:39	Set
+sym	2283:97:39-2284:97:40	SymCloseParen
+kw	2285:97:41-2290:97:46	KwWhere
+sym	2294:99:3-2294:99:3	SymOpenVirtualBrace
+kw	2294:99:3-2298:99:7	KwData
+id	2299:99:8-2305:99:14	Stream
+sym	2306:99:15-2307:99:16	SymColon
+id	2308:99:17-2311:99:20	Set
+kw	2312:99:21-2317:99:26	KwWhere
+sym	2322:100:5-2322:100:5	SymOpenVirtualBrace
+id	2322:100:5-2326:100:9	cons
+sym	2327:100:10-2328:100:11	SymColon
+sym	2329:100:12-2330:100:13	SymOpenParen
+id	2330:100:13-2331:100:14	x
+sym	2332:100:15-2333:100:16	SymColon
+id	2334:100:17-2335:100:18	A
+sym	2335:100:18-2336:100:19	SymCloseParen
+sym	2337:100:20-2338:100:21	SymOpenParen
+id	2338:100:21-2340:100:23	xs
+sym	2341:100:24-2342:100:25	SymColon
+id	2343:100:26-2344:100:27	∞
+id	2345:100:28-2351:100:34	Stream
+sym	2351:100:34-2352:100:35	SymCloseParen
+sym	2353:100:36-2354:100:37	SymArrow
+id	2355:100:38-2361:100:44	Stream
+comment	2365:102:3-2388:102:26	-- Andreas, 2019-10-01:
+comment	2391:103:3-2440:103:52	-- A #-auxiliary function lives in @ω by default,
+comment	2443:104:3-2468:104:28	-- making this test fail.
+comment	2472:106:3-2506:106:37	-- @0 repeat : (@0 a : A) → Stream
+comment	2509:107:3-2544:107:38	-- repeat a = cons a (♯ (repeat a))
+sym	2546:109:1-2546:109:1	SymCloseVirtualBrace
+sym	2546:109:1-2546:109:1	SymCloseVirtualBrace
+sym	2546:109:1-2546:109:1	SymVirtualSemi
+id	2546:109:1-2550:109:5	main
+sym	2551:109:6-2552:109:7	SymEqual
+id	2553:109:8-2561:109:16	putStrLn
+lit	2562:109:17-2577:109:32	LitString	Hello, world!
+#end	ok	491

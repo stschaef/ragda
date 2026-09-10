@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	ParseErrorGHCPragma.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--no-main
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-50:3:23	-- Andreas, 2024-08-12
+comment	51:4:1-98:4:48	-- Trigger warning "Failed to parse GHC pragma"
+sym	100:6:1-100:6:1	SymVirtualSemi
+kw	100:6:1-109:6:10	KwPostulate
+sym	112:7:3-112:7:3	SymOpenVirtualBrace
+id	112:7:3-113:7:4	A
+sym	114:7:5-115:7:6	SymColon
+id	116:7:7-119:7:10	Set
+sym	121:9:1-121:9:1	SymCloseVirtualBrace
+sym	121:9:1-121:9:1	SymVirtualSemi
+sym	121:9:1-124:9:4	SymOpenPragma
+kw	125:9:5-132:9:12	KwCOMPILE
+str	133:9:13-136:9:16	GHC
+str	137:9:17-138:9:18	A
+sym	139:9:19-142:9:22	SymClosePragma
+comment	144:11:1-181:11:38	-- Expected warning upon compilation:
+comment	182:12:1-184:12:3	--
+comment	185:13:1-217:13:33	-- Failed to parse GHC pragma ''
+#end	ok	23

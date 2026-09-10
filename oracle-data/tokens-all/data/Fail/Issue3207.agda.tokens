@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	Fail/Issue3207.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-09-03, issue #3207
+comment	37:2:1-39:2:3	--
+comment	40:3:1-75:3:36	-- Error message for disabled Prop.
+sym	77:5:1-77:5:1	SymOpenVirtualBrace
+sym	77:5:1-80:5:4	SymOpenPragma
+kw	81:5:5-88:5:12	KwOPTIONS
+str	89:5:13-98:5:22	--no-prop
+sym	99:5:23-102:5:26	SymClosePragma
+sym	104:7:1-104:7:1	SymVirtualSemi
+id	104:7:1-108:7:5	test
+sym	109:7:6-110:7:7	SymEqual
+id	111:7:8-115:7:12	Prop
+#end	ok	12

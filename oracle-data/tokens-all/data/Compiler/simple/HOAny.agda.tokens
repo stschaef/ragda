@@ -1,0 +1,154 @@
+#agda-tokens	1
+#file	Compiler/simple/HOAny.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-13:1:13	HOAny
+kw	14:1:14-19:1:19	KwWhere
+sym	21:3:1-21:3:1	SymOpenVirtualBrace
+sym	21:3:1-21:3:1	SymCloseVirtualBrace
+sym	21:3:1-21:3:1	SymVirtualSemi
+kw	21:3:1-25:3:5	KwOpen
+kw	26:3:6-32:3:12	KwImport
+qid	33:3:13-49:3:29	33:3:13-38:3:18=Agda	38:3:18-46:3:26=Builtin	46:3:26-49:3:29=Nat
+sym	50:4:1-50:4:1	SymVirtualSemi
+kw	50:4:1-54:4:5	KwOpen
+kw	55:4:6-61:4:12	KwImport
+qid	62:4:13-79:4:30	62:4:13-67:4:18=Agda	67:4:18-75:4:26=Builtin	75:4:26-79:4:30=Bool
+sym	81:6:1-81:6:1	SymVirtualSemi
+kw	81:6:1-85:6:5	KwData
+id	86:6:6-93:6:13	Wrapper
+sym	94:6:14-95:6:15	SymOpenParen
+id	95:6:15-96:6:16	M
+sym	97:6:17-98:6:18	SymColon
+id	99:6:19-102:6:22	Set
+sym	103:6:23-104:6:24	SymArrow
+id	105:6:25-108:6:28	Set
+sym	108:6:28-109:6:29	SymCloseParen
+sym	110:6:30-111:6:31	SymColon
+id	112:6:32-115:6:35	Set
+kw	116:6:36-121:6:41	KwWhere
+sym	124:7:3-124:7:3	SymOpenVirtualBrace
+id	124:7:3-128:7:7	mnat
+sym	130:7:9-131:7:10	SymColon
+id	132:7:11-133:7:12	M
+id	134:7:13-137:7:16	Nat
+sym	138:7:17-139:7:18	SymArrow
+id	140:7:19-147:7:26	Wrapper
+id	148:7:27-149:7:28	M
+sym	152:8:3-152:8:3	SymVirtualSemi
+id	152:8:3-157:8:8	mbool
+sym	158:8:9-159:8:10	SymColon
+id	160:8:11-161:8:12	M
+id	162:8:13-166:8:17	Bool
+sym	167:8:18-168:8:19	SymArrow
+id	169:8:20-176:8:27	Wrapper
+id	177:8:28-178:8:29	M
+sym	180:10:1-180:10:1	SymCloseVirtualBrace
+sym	180:10:1-180:10:1	SymVirtualSemi
+sym	180:10:1-183:10:4	SymOpenPragma
+kw	184:10:5-191:10:12	KwFOREIGN
+str	192:10:13-195:10:16	GHC
+str	196:10:17-200:10:21	data
+str	201:10:22-212:10:33	AgdaWrapper
+str	213:10:34-214:10:35	m
+str	215:10:36-216:10:37	=
+str	217:10:38-221:10:42	Mnat
+str	222:10:43-224:10:45	(m
+str	225:10:46-233:10:54	Integer)
+str	234:10:55-235:10:56	|
+str	236:10:57-241:10:62	Mbool
+str	242:10:63-244:10:65	(m
+str	245:10:66-250:10:71	Bool)
+sym	251:10:72-254:10:75	SymClosePragma
+sym	255:11:1-255:11:1	SymVirtualSemi
+sym	255:11:1-258:11:4	SymOpenPragma
+kw	259:11:5-266:11:12	KwCOMPILE
+str	267:11:13-270:11:16	GHC
+str	271:11:17-278:11:24	Wrapper
+str	279:11:25-280:11:26	=
+str	281:11:27-285:11:31	data
+str	286:11:32-297:11:43	AgdaWrapper
+str	298:11:44-303:11:49	(Mnat
+str	304:11:50-305:11:51	|
+str	306:11:52-312:11:58	Mbool)
+sym	313:11:59-316:11:62	SymClosePragma
+sym	318:13:1-318:13:1	SymVirtualSemi
+id	318:13:1-321:13:4	map
+sym	322:13:5-323:13:6	SymColon
+kw	324:13:7-325:13:8	KwForall
+sym	326:13:9-327:13:10	SymOpenBrace
+id	327:13:10-328:13:11	M
+id	329:13:12-330:13:13	N
+sym	330:13:13-331:13:14	SymCloseBrace
+sym	332:13:15-333:13:16	SymArrow
+sym	334:13:17-335:13:18	SymOpenParen
+kw	335:13:18-336:13:19	KwForall
+sym	337:13:20-338:13:21	SymOpenBrace
+id	338:13:21-339:13:22	n
+sym	339:13:22-340:13:23	SymCloseBrace
+sym	341:13:24-342:13:25	SymArrow
+id	343:13:26-344:13:27	M
+id	345:13:28-346:13:29	n
+sym	347:13:30-348:13:31	SymArrow
+id	349:13:32-350:13:33	N
+id	351:13:34-352:13:35	n
+sym	352:13:35-353:13:36	SymCloseParen
+sym	354:13:37-355:13:38	SymArrow
+id	356:13:39-363:13:46	Wrapper
+id	364:13:47-365:13:48	M
+sym	366:13:49-367:13:50	SymArrow
+id	368:13:51-375:13:58	Wrapper
+id	376:13:59-377:13:60	N
+sym	378:14:1-378:14:1	SymVirtualSemi
+id	378:14:1-381:14:4	map
+id	382:14:5-383:14:6	f
+sym	384:14:7-385:14:8	SymOpenParen
+id	385:14:8-389:14:12	mnat
+id	390:14:13-392:14:15	mn
+sym	392:14:15-393:14:16	SymCloseParen
+sym	395:14:18-396:14:19	SymEqual
+id	397:14:20-401:14:24	mnat
+sym	402:14:25-403:14:26	SymOpenParen
+id	403:14:26-404:14:27	f
+id	405:14:28-407:14:30	mn
+sym	407:14:30-408:14:31	SymCloseParen
+sym	409:15:1-409:15:1	SymVirtualSemi
+id	409:15:1-412:15:4	map
+id	413:15:5-414:15:6	f
+sym	415:15:7-416:15:8	SymOpenParen
+id	416:15:8-421:15:13	mbool
+id	422:15:14-424:15:16	mb
+sym	424:15:16-425:15:17	SymCloseParen
+sym	426:15:18-427:15:19	SymEqual
+id	428:15:20-433:15:25	mbool
+sym	434:15:26-435:15:27	SymOpenParen
+id	435:15:27-436:15:28	f
+id	437:15:29-439:15:31	mb
+sym	439:15:31-440:15:32	SymCloseParen
+comment	442:17:1-490:17:49	-- Higher-order use of Any in the compiled code:
+comment	492:19:1-549:19:58	-- data AgdaWrapper m = Mnat (m Integer) | Mbool (m Bool)
+comment	551:21:1-560:21:10	-- map ::
+comment	561:22:1-578:22:18	--  (() -> ()) ->
+comment	579:23:1-596:23:18	--  (() -> ()) ->
+comment	597:24:1-673:24:77	--  (() -> AgdaAny -> AgdaAny) -> AgdaWrapper AgdaAny -> AgdaWrapper AgdaAny
+comment	675:26:1-682:26:8	-- WAS:
+comment	683:27:1-739:27:57	-- The expected kind to AgdaWrapper's argument is * -> *
+comment	740:28:1-766:28:27	-- but AgdaAny's kind is *
+comment	768:30:1-784:30:17	-- WANT: SUCCESS
+comment	785:31:1-831:31:47	-- made possible by making AgdaAny poly-kinded
+sym	833:33:1-833:33:1	SymVirtualSemi
+kw	833:33:1-837:33:5	KwOpen
+kw	838:33:6-844:33:12	KwImport
+qid	845:33:13-859:33:27	845:33:13-852:33:20=Common	852:33:20-859:33:27=Prelude
+sym	861:35:1-861:35:1	SymVirtualSemi
+id	861:35:1-865:35:5	main
+sym	866:35:6-867:35:7	SymColon
+id	868:35:8-870:35:10	IO
+id	871:35:11-875:35:15	Unit
+sym	876:36:1-876:36:1	SymVirtualSemi
+id	876:36:1-880:36:5	main
+sym	881:36:6-882:36:7	SymEqual
+id	883:36:8-891:36:16	putStrLn
+lit	892:36:17-894:36:19	LitString	
+#end	ok	150

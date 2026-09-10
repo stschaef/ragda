@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/MdDontHighlightCode.lagda.md
+#filetype	MdFileType
+tex	1:1:1-24:2:1	## MdDontHighlightCode\n
+tex	24:2:1-25:3:1	\n
+markup	25:3:1-33:4:1	```agda\n
+sym	33:4:1-33:4:1	SymOpenVirtualBrace
+kw	33:4:1-39:4:7	KwModule
+id	40:4:8-59:4:27	MdDontHighlightCode
+kw	60:4:28-65:4:33	KwWhere
+sym	66:5:1-66:5:1	SymOpenVirtualBrace
+sym	66:5:1-66:5:1	SymCloseVirtualBrace
+sym	66:5:1-66:5:1	SymVirtualSemi
+kw	66:5:1-70:5:5	KwOpen
+kw	71:5:6-77:5:12	KwImport
+qid	78:5:13-97:5:32	78:5:13-83:5:18=Agda	83:5:18-91:5:26=Builtin	91:5:26-97:5:32=String
+markup	98:6:1-102:7:1	```\n
+tex	102:7:1-103:8:1	\n
+tex	103:8:1-114:9:1	### Marisa\n
+tex	114:9:1-115:10:1	\n
+tex	115:10:1-162:11:1	> Sure, but you're still just a tanuki,\tright?\n
+tex	162:11:1-239:12:1	> The kind that drums on their bellies on the night of the full moon,\tright?\n
+tex	239:12:1-240:13:1	\n
+markup	240:13:1-248:14:1	```agda\n
+sym	248:14:1-248:14:1	SymVirtualSemi
+kw	248:14:1-254:14:7	KwModule
+id	255:14:8-265:14:18	TenDesires
+kw	266:14:19-271:14:24	KwWhere
+sym	274:15:3-274:15:3	SymOpenVirtualBrace
+kw	274:15:3-280:15:9	KwRecord
+id	281:15:10-287:15:16	Marisa
+sym	288:15:17-289:15:18	SymColon
+id	290:15:19-293:15:22	Set
+kw	294:15:23-299:15:28	KwWhere
+sym	304:16:5-304:16:5	SymOpenVirtualBrace
+kw	304:16:5-315:16:16	KwConstructor
+id	316:16:17-322:16:23	MkSasa
+sym	327:17:5-327:17:5	SymVirtualSemi
+kw	327:17:5-332:17:10	KwField
+markup	333:18:1-337:19:1	```\n
+tex	337:19:1-338:20:1	\n
+tex	338:20:1-350:21:1	### Mamizou\n
+tex	350:21:1-351:22:1	\n
+tex	351:22:1-421:23:1	> You are making light of us, are you not? What do you call yourself?\n
+tex	421:23:1-422:24:1	\n
+markup	422:24:1-430:25:1	```agda\n
+sym	436:25:7-436:25:7	SymOpenVirtualBrace
+id	436:25:7-440:25:11	name
+sym	441:25:12-442:25:13	SymColon
+id	443:25:14-449:25:20	String
+markup	450:26:1-454:27:1	```\n
+tex	454:27:1-455:28:1	\n
+tex	455:28:1-466:29:1	### Marisa\n
+tex	466:29:1-467:30:1	\n
+tex	467:30:1-488:31:1	> I'm Reimu Hakurei!\n
+tex	488:31:1-489:32:1	\n
+markup	489:32:1-497:33:1	```agda\n
+sym	497:33:1-497:33:1	SymCloseVirtualBrace
+sym	497:33:1-497:33:1	SymCloseVirtualBrace
+sym	497:33:1-497:33:1	SymCloseVirtualBrace
+sym	497:33:1-497:33:1	SymVirtualSemi
+kw	497:33:1-501:33:5	KwOpen
+id	502:33:6-512:33:16	TenDesires
+sym	513:34:1-513:34:1	SymVirtualSemi
+kw	513:34:1-517:34:5	KwOpen
+id	518:34:6-524:34:12	Marisa
+sym	525:35:1-525:35:1	SymVirtualSemi
+sym	525:35:1-526:35:2	SymUnderscore
+sym	527:35:3-528:35:4	SymEqual
+id	529:35:5-535:35:11	MkSasa
+lit	536:35:12-551:35:27	LitString	Reimu Hakurei
+markup	552:36:1-556:37:1	```\n
+tex	556:37:1-557:38:1	\n
+tex	557:38:1-569:39:1	### Mamizou\n
+tex	569:39:1-570:40:1	\n
+tex	570:40:1-627:41:1	> Marisa Kirisame, is it? I'll be sure to remember that.\n
+tex	627:41:1-719:42:1	> I intend to take my revenge, so you'd best watch your back on the night of the full moon.\n
+markup	719:42:1-719:42:1	
+#end	ok	75

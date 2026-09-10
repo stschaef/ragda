@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	LinearConstructor.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- Andreas, 2024-08-24, error wrong quantity for constructor
+sym	63:3:1-63:3:1	SymOpenVirtualBrace
+kw	63:3:1-67:3:5	KwData
+id	68:3:6-72:3:10	LinD
+sym	73:3:11-74:3:12	SymColon
+id	75:3:13-78:3:16	Set
+kw	79:3:17-84:3:22	KwWhere
+sym	87:4:3-87:4:3	SymOpenVirtualBrace
+sym	87:4:3-88:4:4	SymAs
+lit	88:4:4-89:4:5	LitNat	1
+id	90:4:6-91:4:7	c
+sym	92:4:8-93:4:9	SymColon
+id	94:4:10-98:4:14	LinD
+comment	100:6:1-132:6:33	-- should fail, e.g. parse error
+comment	133:7:1-169:7:37	-- or trigger warning FixingQuantity
+#end	ok	15

@@ -1,0 +1,92 @@
+#agda-tokens	1
+#file	Succeed/Issue2667.agda
+#filetype	AgdaFileType
+comment	1:1:1-59:1:59	-- Andreas, 2017-08-10, issue #2667, reported by xekoukou,
+comment	60:2:1-83:2:24	-- test case by gallais
+comment	85:4:1-123:4:39	-- {-# OPTIONS -v tc.with.split:40 #-}
+sym	125:6:1-125:6:1	SymOpenVirtualBrace
+kw	125:6:1-129:6:5	KwData
+id	130:6:6-133:6:9	Bot
+sym	134:6:10-135:6:11	SymColon
+id	136:6:12-139:6:15	Set
+kw	140:6:16-145:6:21	KwWhere
+sym	147:8:1-147:8:1	SymOpenVirtualBrace
+sym	147:8:1-147:8:1	SymCloseVirtualBrace
+sym	147:8:1-147:8:1	SymVirtualSemi
+kw	147:8:1-151:8:5	KwData
+id	152:8:6-153:8:7	A
+sym	154:8:8-155:8:9	SymColon
+id	156:8:10-159:8:13	Set
+kw	160:8:14-165:8:19	KwWhere
+sym	168:9:3-168:9:3	SymOpenVirtualBrace
+id	168:9:3-169:9:4	s
+sym	171:9:6-172:9:7	SymColon
+id	173:9:8-174:9:9	A
+sym	175:9:10-176:9:11	SymArrow
+id	177:9:12-178:9:13	A
+sym	180:11:1-180:11:1	SymCloseVirtualBrace
+sym	180:11:1-180:11:1	SymVirtualSemi
+kw	180:11:1-184:11:5	KwData
+id	185:11:6-186:11:7	P
+sym	187:11:8-188:11:9	SymColon
+id	189:11:10-190:11:11	A
+sym	191:11:12-192:11:13	SymArrow
+id	193:11:14-196:11:17	Set
+kw	197:11:18-202:11:23	KwWhere
+sym	205:12:3-205:12:3	SymOpenVirtualBrace
+id	205:12:3-206:12:4	p
+sym	207:12:5-208:12:6	SymColon
+kw	209:12:7-210:12:8	KwForall
+sym	211:12:9-212:12:10	SymOpenBrace
+id	212:12:10-213:12:11	a
+sym	213:12:11-214:12:12	SymCloseBrace
+sym	215:12:13-216:12:14	SymArrow
+id	217:12:15-218:12:16	P
+sym	219:12:17-220:12:18	SymOpenParen
+id	220:12:18-221:12:19	s
+id	222:12:20-223:12:21	a
+sym	223:12:21-224:12:22	SymCloseParen
+sym	226:14:1-226:14:1	SymCloseVirtualBrace
+sym	226:14:1-226:14:1	SymVirtualSemi
+id	226:14:1-229:14:4	poo
+sym	230:14:5-231:14:6	SymColon
+kw	232:14:7-233:14:8	KwForall
+sym	233:14:8-234:14:9	SymOpenBrace
+id	234:14:9-235:14:10	b
+sym	235:14:10-236:14:11	SymCloseBrace
+sym	237:14:12-238:14:13	SymArrow
+id	239:14:14-240:14:15	P
+id	241:14:16-242:14:17	b
+sym	243:14:18-244:14:19	SymArrow
+id	245:14:20-248:14:23	Set
+sym	249:15:1-249:15:1	SymVirtualSemi
+id	249:15:1-252:15:4	poo
+id	253:15:5-254:15:6	p
+kw	255:15:7-259:15:11	KwWith
+id	260:15:12-263:15:15	Bot
+sym	264:16:1-264:16:1	SymVirtualSemi
+id	264:16:1-267:16:4	poo
+sym	268:16:5-269:16:6	SymOpenBrace
+id	269:16:6-270:16:7	b
+sym	271:16:8-272:16:9	SymEqual
+id	273:16:10-274:16:11	s
+id	275:16:12-276:16:13	c
+sym	276:16:13-277:16:14	SymCloseBrace
+id	278:16:15-279:16:16	p
+sym	280:16:17-281:16:18	SymBar
+sym	282:16:19-283:16:20	SymUnderscore
+sym	284:16:21-285:16:22	SymEqual
+id	286:16:23-287:16:24	P
+id	288:16:25-289:16:26	c
+comment	291:18:1-338:18:48	-- Error WAS (2.5.3): Panic, unbound variable c
+comment	340:20:1-366:20:27	-- Expected (as in 2.5.2):
+comment	367:21:1-369:21:3	--
+comment	370:22:1-439:22:70	-- Inaccessible (dotted) patterns from the parent clause must also be
+comment	440:23:1-512:23:73	-- inaccessible in the with clause, when checking the pattern {b = s c},
+comment	513:24:1-545:24:33	-- when checking that the clause
+comment	546:25:1-563:25:18	-- poo p with Bot
+comment	564:26:1-592:26:29	-- poo {b = s c} p | _ = P c
+comment	593:27:1-624:27:32	-- has type {b : A} → P b → Set
+comment	626:29:1-646:29:21	-- Ideally: succeed.
+comment	648:31:1-711:31:64	-- 2018-01-05, Jesper: We're one step closer to an ideal world.
+#end	ok	88

@@ -1,0 +1,95 @@
+#agda-tokens	1
+#file	Issue2130.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-37:2:36	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-37:2:36=Reflection
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-42:3:5	KwOpen
+kw	43:3:6-49:3:12	KwImport
+qid	50:3:13-66:3:29	50:3:13-55:3:18=Agda	55:3:18-63:3:26=Builtin	63:3:26-66:3:29=Nat
+sym	67:4:1-67:4:1	SymVirtualSemi
+kw	67:4:1-71:4:5	KwOpen
+kw	72:4:6-78:4:12	KwImport
+qid	79:4:13-96:4:30	79:4:13-84:4:18=Agda	84:4:18-92:4:26=Builtin	92:4:26-96:4:30=Unit
+sym	97:5:1-97:5:1	SymVirtualSemi
+kw	97:5:1-101:5:5	KwOpen
+kw	102:5:6-108:5:12	KwImport
+qid	109:5:13-126:5:30	109:5:13-114:5:18=Agda	114:5:18-122:5:26=Builtin	122:5:26-126:5:30=List
+sym	127:6:1-127:6:1	SymVirtualSemi
+kw	127:6:1-131:6:5	KwOpen
+kw	132:6:6-138:6:12	KwImport
+qid	139:6:13-160:6:34	139:6:13-144:6:18=Agda	144:6:18-152:6:26=Builtin	152:6:26-160:6:34=Equality
+sym	162:8:1-162:8:1	SymVirtualSemi
+id	162:8:1-167:8:6	magic
+sym	168:8:7-169:8:8	SymColon
+id	170:8:9-173:8:12	Nat
+sym	174:9:1-174:9:1	SymVirtualSemi
+id	174:9:1-179:9:6	magic
+sym	180:9:7-181:9:8	SymEqual
+lit	182:9:9-185:9:12	LitNat	666
+sym	187:11:1-187:11:1	SymVirtualSemi
+kw	187:11:1-192:11:6	KwMacro
+sym	195:12:3-195:12:3	SymOpenVirtualBrace
+id	195:12:3-203:12:11	by-magic
+sym	204:12:12-205:12:13	SymColon
+id	206:12:14-210:12:18	Term
+sym	211:12:19-212:12:20	SymArrow
+id	213:12:21-215:12:23	TC
+id	216:12:24-217:12:25	⊤
+sym	220:13:3-220:13:3	SymVirtualSemi
+id	220:13:3-228:13:11	by-magic
+id	229:13:12-233:13:16	hole
+sym	234:13:17-235:13:18	SymEqual
+id	236:13:19-241:13:24	unify
+id	242:13:25-246:13:29	hole
+sym	247:13:30-248:13:31	SymOpenParen
+id	248:13:31-251:13:34	def
+sym	252:13:35-253:13:36	SymOpenParen
+kw	253:13:36-258:13:41	KwQuote
+id	259:13:42-264:13:47	magic
+sym	264:13:47-265:13:48	SymCloseParen
+id	266:13:49-268:13:51	[]
+sym	268:13:51-269:13:52	SymCloseParen
+sym	273:15:3-273:15:3	SymVirtualSemi
+id	273:15:3-283:15:13	meta-magic
+sym	284:15:14-285:15:15	SymColon
+id	286:15:16-290:15:20	Term
+sym	291:15:21-292:15:22	SymArrow
+id	293:15:23-295:15:25	TC
+id	296:15:26-297:15:27	⊤
+sym	300:16:3-300:16:3	SymVirtualSemi
+id	300:16:3-310:16:13	meta-magic
+id	311:16:14-315:16:18	hole
+sym	316:16:19-317:16:20	SymEqual
+id	318:16:21-323:16:26	unify
+id	324:16:27-328:16:31	hole
+sym	329:16:32-330:16:33	SymOpenParen
+id	330:16:33-333:16:36	def
+sym	334:16:37-335:16:38	SymOpenParen
+kw	335:16:38-340:16:43	KwQuote
+id	341:16:44-349:16:52	by-magic
+sym	349:16:52-350:16:53	SymCloseParen
+id	351:16:54-353:16:56	[]
+sym	353:16:56-354:16:57	SymCloseParen
+sym	356:18:1-356:18:1	SymCloseVirtualBrace
+sym	356:18:1-356:18:1	SymVirtualSemi
+id	356:18:1-360:18:5	test
+sym	361:18:6-362:18:7	SymColon
+id	363:18:8-366:18:11	Nat
+sym	367:19:1-367:19:1	SymVirtualSemi
+id	367:19:1-371:19:5	test
+sym	372:19:6-373:19:7	SymEqual
+id	374:19:8-384:19:18	meta-magic
+sym	386:21:1-386:21:1	SymVirtualSemi
+id	386:21:1-391:21:6	check
+sym	392:21:7-393:21:8	SymColon
+id	394:21:9-398:21:13	test
+id	399:21:14-400:21:15	≡
+lit	401:21:16-404:21:19	LitNat	666
+sym	405:22:1-405:22:1	SymVirtualSemi
+id	405:22:1-410:22:6	check
+sym	411:22:7-412:22:8	SymEqual
+id	413:22:9-417:22:13	refl
+#end	ok	91

@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	WithConstructorToVariable.agda
+#filetype	AgdaFileType
+comment	1:1:1-69:1:69	-- Jesper, 2018-05-14: constructor patterns of the parent clause can
+comment	70:2:1-122:2:53	-- now be replaced by a variable in the with clause.
+sym	124:4:1-124:4:1	SymOpenVirtualBrace
+kw	124:4:1-128:4:5	KwOpen
+kw	129:4:6-135:4:12	KwImport
+qid	136:4:13-150:4:27	136:4:13-143:4:20=Common	143:4:20-150:4:27=Prelude
+sym	152:6:1-152:6:1	SymVirtualSemi
+id	152:6:1-153:6:2	f
+sym	154:6:3-155:6:4	SymColon
+id	156:6:5-160:6:9	List
+id	161:6:10-164:6:13	Nat
+sym	165:6:14-166:6:15	SymArrow
+id	167:6:16-171:6:20	List
+id	172:6:21-175:6:24	Nat
+sym	176:7:1-176:7:1	SymVirtualSemi
+id	176:7:1-177:7:2	f
+id	178:7:3-180:7:5	[]
+sym	181:7:6-182:7:7	SymEqual
+id	183:7:8-185:7:10	[]
+sym	186:8:1-186:8:1	SymVirtualSemi
+id	186:8:1-187:8:2	f
+sym	188:8:3-189:8:4	SymOpenParen
+id	189:8:4-190:8:5	x
+id	191:8:6-192:8:7	∷
+id	193:8:8-195:8:10	xs
+sym	195:8:10-196:8:11	SymCloseParen
+kw	197:8:12-201:8:16	KwWith
+id	202:8:17-205:8:20	Set
+sym	206:9:1-206:9:1	SymVirtualSemi
+id	206:9:1-207:9:2	f
+id	208:9:3-210:9:5	xs
+sym	211:9:6-212:9:7	SymBar
+id	213:9:8-214:9:9	p
+sym	215:9:10-216:9:11	SymEqual
+id	217:9:12-219:9:14	xs
+#end	ok	35

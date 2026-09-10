@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Fail/Issue690a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue690a
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-31:3:7	ℕ
+sym	32:3:8-33:3:9	SymColon
+id	34:3:10-37:3:13	Set
+kw	38:3:14-43:3:19	KwWhere
+sym	46:4:3-46:4:3	SymOpenVirtualBrace
+id	46:4:3-50:4:7	zero
+sym	51:4:8-52:4:9	SymColon
+id	53:4:10-54:4:11	ℕ
+sym	57:5:3-57:5:3	SymVirtualSemi
+id	57:5:3-61:5:7	succ
+sym	62:5:8-63:5:9	SymColon
+id	64:5:10-65:5:11	ℕ
+sym	66:5:12-67:5:13	SymArrow
+id	68:5:14-69:5:15	ℕ
+comment	71:7:1-90:7:20	-- A negative type.
+sym	91:8:1-91:8:1	SymCloseVirtualBrace
+sym	91:8:1-91:8:1	SymVirtualSemi
+kw	91:8:1-95:8:5	KwData
+id	96:8:6-97:8:7	T
+sym	98:8:8-99:8:9	SymColon
+id	100:8:10-103:8:13	Set
+sym	104:8:14-105:8:15	SymArrow
+id	106:8:16-109:8:19	Set
+kw	110:8:20-115:8:25	KwWhere
+sym	118:9:3-118:9:3	SymOpenVirtualBrace
+id	118:9:3-119:9:4	c
+sym	120:9:5-121:9:6	SymColon
+id	122:9:7-123:9:8	T
+sym	124:9:9-125:9:10	SymOpenParen
+id	125:9:10-126:9:11	T
+id	127:9:12-128:9:13	ℕ
+sym	128:9:13-129:9:14	SymCloseParen
+comment	131:11:1-196:11:66	-- From Andreas (2012-09-07) message on Agda mailing list "Forget
+comment	197:12:1-221:12:25	-- Hurken's paradox ..."
+comment	222:13:1-224:13:3	--
+comment	225:14:1-293:14:69	-- Trying to make sense of T in terms of inductive types, explaining
+comment	294:15:1-335:15:42	-- indices via equalities, one arrives at
+comment	336:16:1-338:16:3	--
+comment	339:17:1-371:17:33	--  data T (X : Set) : Set where
+comment	372:18:1-397:18:26	--    c : (X ≡ T ℕ) → T X
+comment	398:19:1-400:19:3	--
+comment	401:20:1-458:20:58	-- which has a non-positive occurrence of T in (X ≡ T ℕ).
+comment	459:21:1-461:21:3	--
+comment	462:22:1-527:22:66	-- An argument for the existence of T would have to argue for the
+comment	528:23:1-564:23:37	-- existence this least fixed point:
+comment	565:24:1-567:24:3	--
+comment	568:25:1-599:25:32	--  lfp \\lambda T X → (X ≡ T ℕ)
+comment	602:28:1-664:28:63	-- ASR (14 August 2014): In Coq'Art, § 14.1.2.1, the type T is
+comment	665:29:1-709:29:45	-- rejected due to the head type constrains.
+#end	ok	57

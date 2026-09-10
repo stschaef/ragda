@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Issue616.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-38:3:7	KwModule
+id	39:3:8-47:3:16	Issue616
+kw	48:3:17-53:3:22	KwWhere
+sym	55:5:1-55:5:1	SymOpenVirtualBrace
+sym	55:5:1-55:5:1	SymCloseVirtualBrace
+sym	55:5:1-55:5:1	SymVirtualSemi
+kw	55:5:1-59:5:5	KwOpen
+kw	60:5:6-66:5:12	KwImport
+qid	67:5:13-85:5:31	67:5:13-74:5:20=Common	74:5:20-85:5:31=Coinduction
+sym	87:7:1-87:7:1	SymVirtualSemi
+id	87:7:1-92:7:6	const
+sym	93:7:7-94:7:8	SymColon
+kw	95:7:9-96:7:10	KwForall
+sym	97:7:11-98:7:12	SymOpenBrace
+id	98:7:12-99:7:13	a
+id	100:7:14-101:7:15	b
+sym	101:7:15-102:7:16	SymCloseBrace
+sym	102:7:16-103:7:17	SymOpenBrace
+id	103:7:17-104:7:18	A
+sym	105:7:19-106:7:20	SymColon
+id	107:7:21-110:7:24	Set
+id	111:7:25-112:7:26	a
+sym	112:7:26-113:7:27	SymCloseBrace
+sym	113:7:27-114:7:28	SymOpenBrace
+id	114:7:28-115:7:29	B
+sym	116:7:30-117:7:31	SymColon
+id	118:7:32-121:7:35	Set
+id	122:7:36-123:7:37	b
+sym	123:7:37-124:7:38	SymCloseBrace
+sym	125:7:39-126:7:40	SymArrow
+id	127:7:41-128:7:42	A
+sym	129:7:43-130:7:44	SymArrow
+id	131:7:45-132:7:46	B
+sym	133:7:47-134:7:48	SymArrow
+id	135:7:49-136:7:50	A
+sym	137:8:1-137:8:1	SymVirtualSemi
+id	137:8:1-142:8:6	const
+id	143:8:7-144:8:8	x
+sym	145:8:9-146:8:10	SymUnderscore
+sym	147:8:11-148:8:12	SymEqual
+id	149:8:13-150:8:14	x
+comment	152:10:1-219:10:68	-- The recursive call should be ignored by the termination checker,
+comment	220:11:1-288:11:69	-- since ♭ is a projection function and shouldn't store its implicit
+comment	289:12:1-302:12:14	-- arguments.
+sym	303:13:1-303:13:1	SymVirtualSemi
+id	303:13:1-312:13:10	contrived
+sym	313:13:11-314:13:12	SymColon
+id	315:13:13-319:13:17	Set₁
+sym	320:14:1-320:14:1	SymVirtualSemi
+id	320:14:1-329:14:10	contrived
+sym	330:14:11-331:14:12	SymEqual
+id	332:14:13-333:14:14	♭
+sym	334:14:15-335:14:16	SymOpenBrace
+id	335:14:16-336:14:17	A
+sym	337:14:18-338:14:19	SymEqual
+id	339:14:20-344:14:25	const
+sym	345:14:26-346:14:27	SymUnderscore
+id	347:14:28-356:14:37	contrived
+sym	356:14:37-357:14:38	SymCloseBrace
+sym	358:14:39-359:14:40	SymOpenParen
+id	359:14:40-360:14:41	♯
+id	361:14:42-364:14:45	Set
+sym	364:14:45-365:14:46	SymCloseParen
+#end	ok	69

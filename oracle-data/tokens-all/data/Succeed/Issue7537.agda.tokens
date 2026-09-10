@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Succeed/Issue7537.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- Andreas, 2025-04-28, issue #7537, reported by Liang-Ting Chen
+comment	66:2:1-91:2:26	-- Test case by Szumi Xie
+sym	93:4:1-93:4:1	SymOpenVirtualBrace
+sym	93:4:1-96:4:4	SymOpenPragma
+kw	97:4:5-104:4:12	KwOPTIONS
+str	105:4:13-114:4:22	--cubical
+sym	115:4:23-118:4:26	SymClosePragma
+sym	119:5:1-119:5:1	SymVirtualSemi
+sym	119:5:1-122:5:4	SymOpenPragma
+kw	123:5:5-130:5:12	KwOPTIONS
+str	131:5:13-153:5:35	--allow-unsolved-metas
+sym	154:5:36-157:5:39	SymClosePragma
+sym	159:7:1-159:7:1	SymVirtualSemi
+kw	159:7:1-163:7:5	KwOpen
+kw	164:7:6-170:7:12	KwImport
+qid	171:7:13-196:7:38	171:7:13-176:7:18=Agda	176:7:18-184:7:26=Builtin	184:7:26-192:7:34=Cubical	192:7:34-196:7:38=Path
+sym	198:9:1-198:9:1	SymVirtualSemi
+kw	198:9:1-202:9:5	KwData
+id	203:9:6-204:9:7	T
+sym	205:9:8-206:9:9	SymColon
+id	207:9:10-210:9:13	Set
+kw	211:9:14-216:9:19	KwWhere
+sym	219:10:3-219:10:3	SymOpenVirtualBrace
+id	219:10:3-220:10:4	e
+sym	221:10:5-222:10:6	SymColon
+id	223:10:7-224:10:8	T
+sym	227:11:3-227:11:3	SymVirtualSemi
+id	227:11:3-228:11:4	p
+sym	229:11:5-230:11:6	SymColon
+sym	231:11:7-232:11:8	SymOpenParen
+id	232:11:8-233:11:9	x
+sym	234:11:10-235:11:11	SymColon
+id	236:11:12-237:11:13	T
+sym	237:11:13-238:11:14	SymCloseParen
+sym	239:11:15-240:11:16	SymArrow
+id	241:11:17-242:11:18	e
+id	243:11:19-244:11:20	≡
+id	245:11:21-246:11:22	x
+sym	249:12:3-249:12:3	SymVirtualSemi
+id	249:12:3-250:12:4	q
+sym	251:12:5-252:12:6	SymColon
+id	253:12:7-254:12:8	e
+id	255:12:9-256:12:10	≡
+id	257:12:11-258:12:12	e
+sym	260:14:1-260:14:1	SymCloseVirtualBrace
+sym	260:14:1-260:14:1	SymVirtualSemi
+id	260:14:1-261:14:2	f
+sym	262:14:3-263:14:4	SymColon
+id	264:14:5-265:14:6	T
+sym	266:14:7-267:14:8	SymArrow
+id	268:14:9-269:14:10	T
+sym	270:15:1-270:15:1	SymVirtualSemi
+id	270:15:1-271:15:2	f
+id	272:15:3-273:15:4	e
+sym	274:15:5-275:15:6	SymEqual
+sym	276:15:7-280:15:11	SymQuestionMark
+sym	281:16:1-281:16:1	SymVirtualSemi
+id	281:16:1-282:16:2	f
+id	283:16:3-284:16:4	x
+sym	285:16:5-286:16:6	SymEqual
+sym	287:16:7-291:16:11	SymQuestionMark
+comment	293:18:1-312:18:20	-- Used to diverge.
+comment	313:19:1-351:19:39	-- Should succeed with unsolved metas.
+#end	ok	63

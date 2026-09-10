@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Succeed/Issue3364.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-11-03, issue #3364
+comment	37:2:1-72:2:36	-- Andreas, 2019-02-23, issue #3457
+comment	73:3:1-75:3:3	--
+comment	76:4:1-145:4:70	-- Better error when trying to import with new qualified module name.
+sym	147:6:1-147:6:1	SymOpenVirtualBrace
+kw	147:6:1-151:6:5	KwOpen
+kw	152:6:6-158:6:12	KwImport
+qid	159:6:13-175:6:29	159:6:13-164:6:18=Agda	164:6:18-172:6:26=Builtin	172:6:26-175:6:29=Nat
+id	176:6:30-178:6:32	as
+qid	179:6:33-190:6:44	179:6:33-187:6:41=Builtin	187:6:41-190:6:44=Nat
+comment	192:8:1-206:8:15	-- WAS: Error:
+comment	207:9:1-223:9:17	-- Not in scope:
+comment	224:10:1-238:10:15	--   as at ...
+comment	239:11:1-264:11:26	-- when scope checking as
+comment	266:13:1-281:13:16	-- NOW: Warning
+comment	282:14:1-361:14:80	-- `as' must be followed by an identifier; a qualified name is not allowed here
+comment	362:15:1-400:15:39	-- when scope checking the declaration
+comment	401:16:1-449:16:49	--   open import Agda.Builtin.Nat as Builtin.Nat
+sym	451:18:1-451:18:1	SymVirtualSemi
+kw	451:18:1-457:18:7	KwImport
+qid	458:18:8-476:18:26	458:18:8-463:18:13=Agda	463:18:13-471:18:21=Builtin	471:18:21-476:18:26=Sigma
+id	477:18:27-479:18:29	as
+sym	480:18:30-481:18:31	SymDot
+id	481:18:31-483:18:33	as
+comment	485:20:1-526:20:42	-- `as' must be followed by an identifier
+comment	527:21:1-565:21:39	-- when scope checking the declaration
+comment	566:22:1-603:22:38	--   import Agda.Builtin.Sigma as .as
+#end	ok	27

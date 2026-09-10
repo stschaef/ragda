@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/Issue3517/M.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+sym	20:1:20-23:1:23	SymClosePragma
+comment	24:1:24-51:1:51	-- implies --no-sized-types
+sym	53:3:1-53:3:1	SymVirtualSemi
+kw	53:3:1-59:3:7	KwModule
+qid	60:3:8-71:3:19	60:3:8-70:3:18=Issue3517	70:3:18-71:3:19=M
+kw	72:3:20-77:3:25	KwWhere
+sym	79:5:1-79:5:1	SymOpenVirtualBrace
+sym	79:5:1-79:5:1	SymCloseVirtualBrace
+sym	79:5:1-79:5:1	SymVirtualSemi
+kw	79:5:1-83:5:5	KwOpen
+kw	84:5:6-90:5:12	KwImport
+qid	91:5:13-102:5:24	91:5:13-101:5:23=Issue3517	101:5:23-102:5:24=S
+sym	104:7:1-104:7:1	SymVirtualSemi
+id	104:7:1-105:7:2	f
+sym	106:7:3-107:7:4	SymColon
+sym	108:7:5-109:7:6	SymOpenParen
+id	109:7:6-110:7:7	i
+sym	111:7:8-112:7:9	SymColon
+id	113:7:10-117:7:14	Size
+sym	117:7:14-118:7:15	SymCloseParen
+sym	119:7:16-120:7:17	SymOpenParen
+id	120:7:17-121:7:18	j
+sym	122:7:19-123:7:20	SymColon
+id	124:7:21-129:7:26	Size<
+id	130:7:27-131:7:28	i
+sym	131:7:28-132:7:29	SymCloseParen
+sym	133:7:30-134:7:31	SymArrow
+id	135:7:32-140:7:37	Size<
+id	141:7:38-142:7:39	j
+sym	143:7:40-144:7:41	SymArrow
+id	145:7:42-150:7:47	Size<
+id	151:7:48-152:7:49	i
+sym	153:8:1-153:8:1	SymVirtualSemi
+id	153:8:1-154:8:2	f
+id	155:8:3-156:8:4	i
+id	157:8:5-158:8:6	j
+id	159:8:7-160:8:8	k
+sym	161:8:9-162:8:10	SymEqual
+id	163:8:11-164:8:12	k
+#end	ok	43

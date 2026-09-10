@@ -1,0 +1,146 @@
+#agda-tokens	1
+#file	Succeed/WithInParModule.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-23:1:23	WithInParModule
+sym	24:1:24-25:1:25	SymOpenParen
+id	25:1:25-26:1:26	A
+sym	27:1:27-28:1:28	SymColon
+id	29:1:29-32:1:32	Set
+sym	32:1:32-33:1:33	SymCloseParen
+kw	34:1:34-39:1:39	KwWhere
+sym	41:3:1-41:3:1	SymOpenVirtualBrace
+sym	41:3:1-41:3:1	SymCloseVirtualBrace
+sym	41:3:1-41:3:1	SymVirtualSemi
+kw	41:3:1-45:3:5	KwData
+id	46:3:6-49:3:9	Nat
+sym	50:3:10-51:3:11	SymColon
+id	52:3:12-55:3:15	Set
+kw	56:3:16-61:3:21	KwWhere
+sym	64:4:3-64:4:3	SymOpenVirtualBrace
+id	64:4:3-68:4:7	zero
+sym	69:4:8-70:4:9	SymColon
+id	71:4:10-74:4:13	Nat
+sym	77:5:3-77:5:3	SymVirtualSemi
+id	77:5:3-80:5:6	suc
+sym	82:5:8-83:5:9	SymColon
+id	84:5:10-87:5:13	Nat
+sym	88:5:14-90:5:16	SymArrow
+id	91:5:17-94:5:20	Nat
+sym	96:7:1-96:7:1	SymCloseVirtualBrace
+sym	96:7:1-96:7:1	SymVirtualSemi
+kw	96:7:1-100:7:5	KwData
+id	101:7:6-105:7:10	Bool
+sym	106:7:11-107:7:12	SymColon
+id	108:7:13-111:7:16	Set
+kw	112:7:17-117:7:22	KwWhere
+sym	120:8:3-120:8:3	SymOpenVirtualBrace
+id	120:8:3-124:8:7	true
+sym	125:8:8-126:8:9	SymColon
+id	127:8:10-131:8:14	Bool
+sym	134:9:3-134:9:3	SymVirtualSemi
+id	134:9:3-139:9:8	false
+sym	140:9:9-141:9:10	SymColon
+id	142:9:11-146:9:15	Bool
+sym	148:11:1-148:11:1	SymCloseVirtualBrace
+sym	148:11:1-148:11:1	SymVirtualSemi
+id	148:11:1-154:11:7	isZero
+sym	155:11:8-156:11:9	SymColon
+id	157:11:10-160:11:13	Nat
+sym	161:11:14-163:11:16	SymArrow
+id	164:11:17-168:11:21	Bool
+sym	169:12:1-169:12:1	SymVirtualSemi
+id	169:12:1-175:12:7	isZero
+id	176:12:8-180:12:12	zero
+sym	181:12:13-182:12:14	SymEqual
+id	183:12:15-187:12:19	true
+sym	188:13:1-188:13:1	SymVirtualSemi
+id	188:13:1-194:13:7	isZero
+sym	195:13:8-196:13:9	SymOpenParen
+id	196:13:9-199:13:12	suc
+sym	200:13:13-201:13:14	SymUnderscore
+sym	201:13:14-202:13:15	SymCloseParen
+sym	203:13:16-204:13:17	SymEqual
+id	205:13:18-210:13:23	false
+sym	213:16:1-213:16:1	SymVirtualSemi
+id	213:16:1-214:16:2	f
+sym	215:16:3-216:16:4	SymColon
+id	217:16:5-220:16:8	Nat
+sym	221:16:9-223:16:11	SymArrow
+id	224:16:12-227:16:15	Nat
+sym	228:17:1-228:17:1	SymVirtualSemi
+id	228:17:1-229:17:2	f
+id	230:17:3-231:17:4	n
+kw	232:17:5-236:17:9	KwWith
+id	237:17:10-243:17:16	isZero
+id	244:17:17-245:17:18	n
+sym	246:18:1-246:18:1	SymVirtualSemi
+id	246:18:1-247:18:2	f
+id	248:18:3-249:18:4	n
+sym	250:18:5-251:18:6	SymBar
+id	252:18:7-256:18:11	true
+sym	257:18:12-258:18:13	SymEqual
+id	259:18:14-263:18:18	zero
+sym	264:19:1-264:19:1	SymVirtualSemi
+id	264:19:1-265:19:2	f
+id	266:19:3-267:19:4	n
+sym	268:19:5-269:19:6	SymBar
+id	270:19:7-275:19:12	false
+sym	276:19:13-277:19:14	SymEqual
+id	278:19:15-281:19:18	suc
+id	282:19:19-286:19:23	zero
+sym	288:21:1-288:21:1	SymVirtualSemi
+id	288:21:1-289:21:2	g
+sym	290:21:3-291:21:4	SymColon
+id	292:21:5-295:21:8	Nat
+sym	296:21:9-298:21:11	SymArrow
+id	299:21:12-302:21:15	Nat
+sym	303:22:1-303:22:1	SymVirtualSemi
+id	303:22:1-304:22:2	g
+id	305:22:3-309:22:7	zero
+sym	310:22:8-311:22:9	SymEqual
+id	312:22:10-316:22:14	zero
+sym	317:23:1-317:23:1	SymVirtualSemi
+id	317:23:1-318:23:2	g
+sym	319:23:3-320:23:4	SymOpenParen
+id	320:23:4-323:23:7	suc
+id	324:23:8-325:23:9	n
+sym	325:23:9-326:23:10	SymCloseParen
+kw	327:23:11-331:23:15	KwWith
+id	332:23:16-333:23:17	g
+id	334:23:18-335:23:19	n
+sym	336:24:1-336:24:1	SymVirtualSemi
+id	336:24:1-337:24:2	g
+sym	338:24:3-339:24:4	SymOpenParen
+id	339:24:4-342:24:7	suc
+id	343:24:8-344:24:9	n
+sym	344:24:9-345:24:10	SymCloseParen
+sym	346:24:11-347:24:12	SymBar
+id	348:24:13-352:24:17	zero
+sym	354:24:19-355:24:20	SymEqual
+id	356:24:21-357:24:22	n
+sym	358:25:1-358:25:1	SymVirtualSemi
+id	358:25:1-359:25:2	g
+sym	360:25:3-361:25:4	SymOpenParen
+id	361:25:4-364:25:7	suc
+id	365:25:8-366:25:9	n
+sym	366:25:9-367:25:10	SymCloseParen
+sym	368:25:11-369:25:12	SymBar
+id	370:25:13-373:25:16	suc
+sym	374:25:17-375:25:18	SymUnderscore
+sym	376:25:19-377:25:20	SymEqual
+id	378:25:21-379:25:22	n
+comment	381:27:1-439:27:59	-- Andreas, 2014-11-06 outlawing with on module parameter.
+comment	440:28:1-479:28:40	-- The following will trigger an error:
+comment	481:30:1-502:30:22	-- data T : Set where
+comment	503:31:1-514:31:12	--   tt : T
+comment	516:33:1-541:33:26	-- module A (x : T) where
+comment	542:34:1-552:34:11	--   h : T
+comment	553:35:1-579:35:27	--   h with x  -- illegal!
+comment	580:36:1-594:36:15	--   h | y = y
+comment	596:38:1-608:38:13	-- postulate
+comment	609:39:1-626:39:18	--   C : T -> Set
+comment	628:41:1-656:41:29	-- test : C (A.h tt) -> C tt
+comment	657:42:1-670:42:14	-- test x = x
+#end	ok	142

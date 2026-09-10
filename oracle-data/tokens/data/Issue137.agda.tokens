@@ -1,0 +1,108 @@
+#agda-tokens	1
+#file	Issue137.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--no-termination-check
+sym	36:1:36-39:1:39	SymClosePragma
+sym	40:2:1-40:2:1	SymVirtualSemi
+kw	40:2:1-46:2:7	KwModule
+id	47:2:8-55:2:16	Issue137
+kw	56:2:17-61:2:22	KwWhere
+sym	63:4:1-63:4:1	SymOpenVirtualBrace
+sym	63:4:1-63:4:1	SymCloseVirtualBrace
+sym	63:4:1-63:4:1	SymVirtualSemi
+kw	63:4:1-69:4:7	KwRecord
+id	70:4:8-73:4:11	Foo
+sym	74:4:12-75:4:13	SymColon
+id	76:4:14-80:4:18	Set1
+kw	81:4:19-86:4:24	KwWhere
+sym	89:5:3-89:5:3	SymOpenVirtualBrace
+kw	89:5:3-94:5:8	KwField
+sym	99:6:5-99:6:5	SymOpenVirtualBrace
+id	99:6:5-102:6:8	foo
+sym	103:6:9-104:6:10	SymColon
+sym	105:6:11-106:6:12	SymOpenBrace
+id	106:6:12-107:6:13	x
+sym	108:6:14-109:6:15	SymColon
+id	110:6:16-113:6:19	Set
+sym	113:6:19-114:6:20	SymCloseBrace
+sym	115:6:21-116:6:22	SymArrow
+id	117:6:23-120:6:26	Set
+sym	122:8:1-122:8:1	SymCloseVirtualBrace
+sym	122:8:1-122:8:1	SymCloseVirtualBrace
+sym	122:8:1-122:8:1	SymVirtualSemi
+kw	122:8:1-128:8:7	KwRecord
+id	129:8:8-132:8:11	Bar
+sym	133:8:12-134:8:13	SymColon
+id	135:8:14-139:8:18	Set1
+kw	140:8:19-145:8:24	KwWhere
+sym	148:9:3-148:9:3	SymOpenVirtualBrace
+kw	148:9:3-153:9:8	KwField
+sym	158:10:5-158:10:5	SymOpenVirtualBrace
+id	158:10:5-161:10:8	bar
+sym	162:10:9-163:10:10	SymColon
+id	164:10:11-167:10:14	Foo
+sym	169:12:1-169:12:1	SymCloseVirtualBrace
+sym	169:12:1-169:12:1	SymCloseVirtualBrace
+sym	169:12:1-169:12:1	SymVirtualSemi
+kw	169:12:1-175:12:7	KwRecord
+id	176:12:8-179:12:11	Baz
+sym	180:12:12-181:12:13	SymOpenParen
+id	181:12:13-182:12:14	P
+sym	183:12:15-184:12:16	SymColon
+id	185:12:17-188:12:20	Bar
+sym	188:12:20-189:12:21	SymCloseParen
+sym	190:12:22-191:12:23	SymColon
+id	192:12:24-196:12:28	Set1
+kw	197:12:29-202:12:34	KwWhere
+sym	205:13:3-205:13:3	SymOpenVirtualBrace
+kw	205:13:3-210:13:8	KwField
+sym	215:14:5-215:14:5	SymOpenVirtualBrace
+id	215:14:5-218:14:8	baz
+sym	219:14:9-220:14:10	SymColon
+id	221:14:11-224:14:14	Set
+sym	226:16:1-226:16:1	SymCloseVirtualBrace
+sym	226:16:1-226:16:1	SymCloseVirtualBrace
+sym	226:16:1-226:16:1	SymVirtualSemi
+kw	226:16:1-235:16:10	KwPostulate
+sym	238:17:3-238:17:3	SymOpenVirtualBrace
+id	238:17:3-239:17:4	P
+sym	240:17:5-241:17:6	SymColon
+id	242:17:7-245:17:10	Bar
+sym	248:18:3-248:18:3	SymVirtualSemi
+id	248:18:3-249:18:4	Q
+sym	250:18:5-251:18:6	SymColon
+id	252:18:7-255:18:10	Baz
+id	256:18:11-257:18:12	P
+sym	259:20:1-259:20:1	SymCloseVirtualBrace
+sym	259:20:1-259:20:1	SymVirtualSemi
+id	259:20:1-260:20:2	f
+sym	261:20:3-262:20:4	SymColon
+qid	263:20:5-270:20:12	263:20:5-267:20:9=Baz	267:20:9-270:20:12=baz
+id	271:20:13-272:20:14	Q
+sym	273:20:15-274:20:16	SymArrow
+id	275:20:17-278:20:20	Set
+sym	279:21:1-279:21:1	SymVirtualSemi
+id	279:21:1-280:21:2	f
+id	281:21:3-282:21:4	r
+kw	283:21:5-287:21:9	KwWith
+id	288:21:10-289:21:11	f
+id	290:21:12-291:21:13	r
+sym	292:22:1-292:22:1	SymVirtualSemi
+id	292:22:1-293:22:2	f
+id	294:22:3-295:22:4	r
+sym	296:22:5-297:22:6	SymBar
+id	298:22:7-299:22:8	A
+sym	300:22:9-301:22:10	SymEqual
+id	302:22:11-303:22:12	A
+comment	305:24:1-320:24:16	-- The bug was:
+comment	322:26:1-346:26:25	-- Issue137.agda:22,1-12
+comment	347:27:1-393:27:47	-- Set should be a function type, but it isn't
+comment	394:28:1-464:28:71	-- when checking that the expression λ x → Foo.foo (Bar.bar P) {x} has
+comment	465:29:1-476:29:12	-- type Set
+comment	478:31:1-512:31:35	-- If the field foo is replaced by
+comment	513:32:1-539:32:27	--   foo : (x : Set) → Set
+comment	540:33:1-569:33:30	-- then the code type checks.
+#end	ok	104

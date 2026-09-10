@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Issue2760.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwRecord
+id	8:1:8-9:1:9	R
+sym	10:1:10-11:1:11	SymOpenParen
+id	11:1:11-12:1:12	X
+sym	13:1:13-14:1:14	SymColon
+id	15:1:15-18:1:18	Set
+sym	18:1:18-19:1:19	SymCloseParen
+sym	20:1:20-21:1:21	SymColon
+id	22:1:22-26:1:26	Set₁
+kw	27:1:27-32:1:32	KwWhere
+sym	35:2:3-35:2:3	SymOpenVirtualBrace
+kw	35:2:3-40:2:8	KwField
+sym	45:3:5-45:3:5	SymOpenVirtualBrace
+id	45:3:5-46:3:6	P
+sym	47:3:7-48:3:8	SymColon
+id	49:3:9-50:3:10	X
+sym	51:3:11-52:3:12	SymArrow
+id	53:3:13-56:3:16	Set
+sym	61:4:5-61:4:5	SymVirtualSemi
+id	61:4:5-62:4:6	f
+sym	63:4:7-64:4:8	SymColon
+kw	65:4:9-66:4:10	KwForall
+sym	67:4:11-68:4:12	SymOpenBrace
+id	68:4:12-69:4:13	x
+sym	70:4:14-71:4:15	SymColon
+id	72:4:16-73:4:17	X
+sym	73:4:17-74:4:18	SymCloseBrace
+sym	75:4:19-76:4:20	SymArrow
+id	77:4:21-78:4:22	P
+id	79:4:23-80:4:24	x
+sym	81:4:25-82:4:26	SymArrow
+id	83:4:27-84:4:28	P
+id	85:4:29-86:4:30	x
+sym	88:6:1-88:6:1	SymCloseVirtualBrace
+sym	88:6:1-88:6:1	SymCloseVirtualBrace
+sym	88:6:1-88:6:1	SymVirtualSemi
+kw	88:6:1-92:6:5	KwOpen
+id	93:6:6-94:6:7	R
+sym	95:6:8-97:6:10	SymDoubleOpenBrace False
+sym	97:6:10-98:6:11	SymEllipsis
+sym	98:6:11-99:6:12	SymCloseBrace
+sym	99:6:12-100:6:13	SymCloseBrace
+sym	102:8:1-102:8:1	SymVirtualSemi
+id	102:8:1-106:8:5	test
+sym	107:8:6-108:8:7	SymColon
+kw	109:8:8-110:8:9	KwForall
+sym	111:8:10-112:8:11	SymOpenBrace
+id	112:8:11-113:8:12	X
+sym	113:8:12-114:8:13	SymCloseBrace
+sym	115:8:14-117:8:16	SymDoubleOpenBrace False
+id	117:8:16-118:8:17	r
+sym	119:8:18-120:8:19	SymColon
+id	121:8:20-122:8:21	R
+id	123:8:22-124:8:23	X
+sym	124:8:23-125:8:24	SymCloseBrace
+sym	125:8:24-126:8:25	SymCloseBrace
+sym	127:8:26-128:8:27	SymOpenBrace
+id	128:8:27-129:8:28	x
+sym	130:8:29-131:8:30	SymColon
+id	132:8:31-133:8:32	X
+sym	133:8:32-134:8:33	SymCloseBrace
+sym	135:8:34-136:8:35	SymArrow
+id	137:8:36-138:8:37	P
+id	139:8:38-140:8:39	x
+sym	141:8:40-142:8:41	SymArrow
+id	143:8:42-144:8:43	P
+id	145:8:44-146:8:45	x
+sym	147:9:1-147:9:1	SymVirtualSemi
+id	147:9:1-151:9:5	test
+id	152:9:6-153:9:7	p
+sym	154:9:8-155:9:9	SymEqual
+id	156:9:10-157:9:11	f
+id	158:9:12-159:9:13	p
+comment	161:11:1-219:11:59	-- WAS: instance search fails with several candidates left
+comment	220:12:1-238:12:19	-- SHOULD: succeed
+#end	ok	76

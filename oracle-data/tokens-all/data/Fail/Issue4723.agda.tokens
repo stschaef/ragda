@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Fail/Issue4723.agda
+#filetype	AgdaFileType
+comment	1:1:1-49:1:49	-- Andreas, 2022-09-25, test case to track #4723
+sym	51:3:1-51:3:1	SymOpenVirtualBrace
+id	51:3:1-52:3:2	f
+sym	53:3:3-54:3:4	SymColon
+id	55:3:5-59:3:9	Set₁
+sym	60:3:10-61:3:11	SymArrow
+id	62:3:12-66:3:16	Set₁
+sym	67:4:1-67:4:1	SymVirtualSemi
+id	67:4:1-68:4:2	f
+kw	69:4:3-73:4:7	KwWith
+id	74:4:8-77:4:11	Set
+sym	78:5:1-78:5:1	SymVirtualSemi
+sym	78:5:1-81:5:4	SymEllipsis
+sym	82:5:5-83:5:6	SymBar
+sym	84:5:7-85:5:8	SymUnderscore
+sym	86:5:9-87:5:10	SymEqual
+sym	88:5:11-89:5:12	SymLambda
+sym	90:5:13-91:5:14	SymUnderscore
+sym	92:5:15-93:5:16	SymArrow
+id	94:5:17-97:5:20	Set
+sym	98:6:1-98:6:1	SymVirtualSemi
+sym	98:6:1-101:6:4	SymEllipsis
+id	102:6:5-103:6:6	x
+sym	104:6:7-105:6:8	SymEqual
+id	106:6:9-107:6:10	x
+comment	109:8:1-151:8:43	-- Ideally, this would give a parse error,
+comment	152:9:1-216:9:65	-- but at least, it should give some error rather than crashing.
+#end	ok	27

@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	interaction/Allto.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-13:1:13	Allto
+kw	14:1:14-19:1:19	KwWhere
+sym	21:3:1-21:3:1	SymOpenVirtualBrace
+sym	21:3:1-21:3:1	SymCloseVirtualBrace
+sym	21:3:1-21:3:1	SymVirtualSemi
+id	21:3:1-22:3:2	f
+sym	23:3:3-24:3:4	SymColon
+id	25:3:5-28:3:8	Set
+sym	29:3:9-30:3:10	SymArrow
+id	31:3:11-34:3:14	Set
+sym	35:4:1-35:4:1	SymVirtualSemi
+id	35:4:1-36:4:2	f
+sym	37:4:3-38:4:4	SymEqual
+sym	39:4:5-43:4:9	SymQuestionMark
+sym	45:6:1-45:6:1	SymVirtualSemi
+id	45:6:1-46:6:2	g
+sym	47:6:3-48:6:4	SymColon
+id	49:6:5-52:6:8	Set
+sym	53:6:9-54:6:10	SymArrow
+id	55:6:11-58:6:14	Set
+sym	59:7:1-59:7:1	SymVirtualSemi
+id	59:7:1-60:7:2	g
+id	61:7:3-62:7:4	x
+sym	63:7:5-64:7:6	SymEqual
+id	65:7:7-66:7:8	f
+sym	67:7:9-71:7:13	SymQuestionMark
+#end	ok	28

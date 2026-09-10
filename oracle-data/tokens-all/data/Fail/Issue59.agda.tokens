@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Fail/Issue59.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-16:2:15	Issue59
+kw	17:2:16-22:2:21	KwWhere
+sym	24:4:1-24:4:1	SymOpenVirtualBrace
+sym	24:4:1-24:4:1	SymCloseVirtualBrace
+sym	24:4:1-24:4:1	SymVirtualSemi
+kw	24:4:1-28:4:5	KwData
+id	29:4:6-32:4:9	Nat
+sym	33:4:10-34:4:11	SymColon
+id	35:4:12-38:4:15	Set
+kw	39:4:16-44:4:21	KwWhere
+sym	47:5:3-47:5:3	SymOpenVirtualBrace
+id	47:5:3-51:5:7	zero
+sym	52:5:8-53:5:9	SymColon
+id	54:5:10-57:5:13	Nat
+sym	60:6:3-60:6:3	SymVirtualSemi
+id	60:6:3-63:6:6	suc
+sym	65:6:8-66:6:9	SymColon
+id	67:6:10-70:6:13	Nat
+sym	71:6:14-72:6:15	SymArrow
+id	73:6:16-76:6:19	Nat
+comment	78:8:1-123:8:46	-- This no longer termination checks with the
+comment	124:9:1-146:9:23	-- new rules for with.
+comment	147:10:1-211:10:65	-- Jesper, 2019-05-21: checks again after removing with-inliner.
+sym	212:11:1-212:11:1	SymCloseVirtualBrace
+sym	212:11:1-212:11:1	SymVirtualSemi
+id	212:11:1-215:11:4	bad
+sym	216:11:5-217:11:6	SymColon
+id	218:11:7-221:11:10	Nat
+sym	222:11:11-223:11:12	SymArrow
+id	224:11:13-227:11:16	Nat
+sym	228:12:1-228:12:1	SymVirtualSemi
+id	228:12:1-231:12:4	bad
+id	232:12:5-233:12:6	n
+kw	234:12:7-238:12:11	KwWith
+id	239:12:12-240:12:13	n
+sym	241:13:1-241:13:1	SymVirtualSemi
+sym	241:13:1-244:13:4	SymEllipsis
+sym	245:13:5-246:13:6	SymBar
+id	247:13:7-251:13:11	zero
+sym	253:13:13-254:13:14	SymEqual
+id	255:13:15-259:13:19	zero
+sym	260:14:1-260:14:1	SymVirtualSemi
+sym	260:14:1-263:14:4	SymEllipsis
+sym	264:14:5-265:14:6	SymBar
+id	266:14:7-269:14:10	suc
+id	270:14:11-271:14:12	m
+sym	272:14:13-273:14:14	SymEqual
+id	274:14:15-277:14:18	bad
+id	278:14:19-279:14:20	m
+comment	281:16:1-317:16:37	-- This shouldn't termination check.
+sym	318:17:1-318:17:1	SymVirtualSemi
+id	318:17:1-322:17:5	bad₂
+sym	323:17:6-324:17:7	SymColon
+id	325:17:8-328:17:11	Nat
+sym	329:17:12-330:17:13	SymArrow
+id	331:17:14-334:17:17	Nat
+sym	335:18:1-335:18:1	SymVirtualSemi
+id	335:18:1-339:18:5	bad₂
+id	340:18:6-341:18:7	n
+kw	342:18:8-346:18:12	KwWith
+id	347:18:13-351:18:17	bad₂
+id	352:18:18-353:18:19	n
+sym	354:19:1-354:19:1	SymVirtualSemi
+sym	354:19:1-357:19:4	SymEllipsis
+sym	358:19:5-359:19:6	SymBar
+id	360:19:7-361:19:8	m
+sym	362:19:9-363:19:10	SymEqual
+id	364:19:11-365:19:12	m
+#end	ok	70

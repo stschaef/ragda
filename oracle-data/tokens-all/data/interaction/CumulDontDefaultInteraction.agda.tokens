@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	interaction/CumulDontDefaultInteraction.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-27:1:27	--cumulativity
+sym	28:1:28-31:1:31	SymClosePragma
+sym	33:3:1-33:3:1	SymVirtualSemi
+kw	33:3:1-37:3:5	KwOpen
+kw	38:3:6-44:3:12	KwImport
+qid	45:3:13-59:3:27	45:3:13-50:3:18=Agda	50:3:18-59:3:27=Primitive
+comment	61:5:1-129:5:69	-- Defaulting of level metas does not apply to interaction metas, so
+comment	130:6:1-181:6:52	-- the type of test₁ should be `Set ?0`, not `Set`.
+sym	182:7:1-182:7:1	SymVirtualSemi
+id	182:7:1-187:7:6	test₁
+sym	188:7:7-189:7:8	SymColon
+id	190:7:9-193:7:12	Set
+sym	194:7:13-198:7:17	SymQuestionMark
+sym	199:8:1-199:8:1	SymVirtualSemi
+id	199:8:1-204:8:6	test₁
+sym	205:8:7-206:8:8	SymEqual
+sym	207:8:9-211:8:13	SymQuestionMark
+sym	213:10:1-213:10:1	SymVirtualSemi
+kw	213:10:1-222:10:10	KwPostulate
+sym	225:11:3-225:11:3	SymOpenVirtualBrace
+id	225:11:3-226:11:4	F
+sym	227:11:5-228:11:6	SymColon
+kw	229:11:7-230:11:8	KwForall
+id	231:11:9-232:11:10	a
+sym	233:11:11-234:11:12	SymOpenParen
+id	234:11:12-235:11:13	A
+sym	236:11:14-237:11:15	SymColon
+id	238:11:16-241:11:19	Set
+id	242:11:20-243:11:21	a
+sym	243:11:21-244:11:22	SymCloseParen
+sym	245:11:23-246:11:24	SymArrow
+id	247:11:25-248:11:26	A
+sym	249:11:27-250:11:28	SymArrow
+id	251:11:29-254:11:32	Set
+comment	256:13:1-325:13:70	-- In this example, t first argument of F should not default to lzero
+comment	326:14:1-375:14:50	-- because it occurs in the type of another meta.
+sym	376:15:1-376:15:1	SymCloseVirtualBrace
+sym	376:15:1-376:15:1	SymVirtualSemi
+id	376:15:1-381:15:6	test₂
+sym	382:15:7-383:15:8	SymColon
+id	384:15:9-385:15:10	F
+sym	386:15:11-387:15:12	SymUnderscore
+sym	388:15:13-389:15:14	SymUnderscore
+sym	390:15:15-391:15:16	SymUnderscore
+sym	392:16:1-392:16:1	SymVirtualSemi
+id	392:16:1-397:16:6	test₂
+sym	398:16:7-399:16:8	SymEqual
+sym	400:16:9-404:16:13	SymQuestionMark
+#end	ok	51

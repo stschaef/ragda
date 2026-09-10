@@ -1,0 +1,66 @@
+#agda-tokens	1
+#file	interaction/Issue2006.agda
+#filetype	AgdaFileType
+comment	1:1:1-51:1:51	-- Andreas, 2016-06-08 issue #2006 (actually #289)
+sym	53:3:1-53:3:1	SymOpenVirtualBrace
+kw	53:3:1-57:3:5	KwOpen
+kw	58:3:6-64:3:12	KwImport
+qid	65:3:13-82:3:30	65:3:13-72:3:20=Common	72:3:20-82:3:30=Reflection
+sym	83:4:1-83:4:1	SymVirtualSemi
+kw	83:4:1-87:4:5	KwOpen
+kw	88:4:6-94:4:12	KwImport
+qid	95:4:13-109:4:27	95:4:13-102:4:20=Common	102:4:20-109:4:27=Prelude
+sym	111:6:1-111:6:1	SymVirtualSemi
+id	111:6:1-114:6:4	bla
+sym	115:6:5-116:6:6	SymColon
+id	117:6:7-121:6:11	Term
+sym	122:6:12-123:6:13	SymArrow
+id	124:6:14-128:6:18	Term
+sym	129:7:1-129:7:1	SymVirtualSemi
+id	129:7:1-132:7:4	bla
+sym	133:7:5-134:7:6	SymEqual
+sym	135:7:7-139:7:11	SymQuestionMark
+comment	141:7:13-173:7:45	-- Splitting here should be fine
+sym	175:9:1-175:9:1	SymVirtualSemi
+kw	175:9:1-180:9:6	KwMacro
+sym	183:10:3-183:10:3	SymOpenVirtualBrace
+id	183:10:3-187:10:7	comp
+sym	188:10:8-189:10:9	SymColon
+id	190:10:10-194:10:14	Term
+sym	195:10:15-196:10:16	SymArrow
+id	197:10:17-201:10:21	Term
+sym	202:10:22-203:10:23	SymArrow
+id	204:10:24-206:10:26	TC
+id	207:10:27-208:10:28	⊤
+sym	211:11:3-211:11:3	SymVirtualSemi
+id	211:11:3-215:11:7	comp
+id	216:11:8-217:11:9	x
+id	218:11:10-219:11:11	t
+sym	220:11:12-221:11:13	SymEqual
+id	222:11:14-228:11:20	bindTC
+sym	229:11:21-230:11:22	SymOpenParen
+id	230:11:22-237:11:29	quoteTC
+sym	238:11:30-239:11:31	SymOpenParen
+id	239:11:31-242:11:34	bla
+id	243:11:35-244:11:36	x
+sym	244:11:36-245:11:37	SymCloseParen
+sym	245:11:37-246:11:38	SymCloseParen
+sym	247:11:39-248:11:40	SymOpenParen
+sym	248:11:40-249:11:41	SymLambda
+id	250:11:42-251:11:43	y
+sym	252:11:44-253:11:45	SymArrow
+id	254:11:46-259:11:51	unify
+id	260:11:52-261:11:53	t
+id	262:11:54-263:11:55	y
+sym	263:11:55-264:11:56	SymCloseParen
+sym	266:13:1-266:13:1	SymCloseVirtualBrace
+sym	266:13:1-266:13:1	SymVirtualSemi
+id	266:13:1-269:13:4	foo
+sym	270:13:5-271:13:6	SymColon
+id	272:13:7-276:13:11	Term
+sym	277:14:1-277:14:1	SymVirtualSemi
+id	277:14:1-280:14:4	foo
+sym	281:14:5-282:14:6	SymEqual
+id	283:14:7-287:14:11	comp
+id	288:14:12-291:14:15	Set
+#end	ok	62

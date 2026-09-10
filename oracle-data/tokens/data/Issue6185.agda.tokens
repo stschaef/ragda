@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Issue6185.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-45:1:45	--allow-unsolved-metas
+sym	46:1:46-49:1:49	SymClosePragma
+sym	50:2:1-50:2:1	SymVirtualSemi
+sym	50:2:1-53:2:4	SymOpenPragma
+kw	54:2:5-61:2:12	KwOPTIONS
+str	62:2:13-91:2:42	-WnoInteractionMetaBoundaries
+sym	92:2:43-95:2:46	SymClosePragma
+sym	97:4:1-97:4:1	SymVirtualSemi
+kw	97:4:1-101:4:5	KwOpen
+kw	102:4:6-108:4:12	KwImport
+qid	109:4:13-134:4:38	109:4:13-114:4:18=Agda	114:4:18-122:4:26=Builtin	122:4:26-130:4:34=Cubical	130:4:34-134:4:38=Path
+sym	136:6:1-136:6:1	SymVirtualSemi
+kw	136:6:1-145:6:10	KwPostulate
+sym	146:6:11-146:6:11	SymOpenVirtualBrace
+id	146:6:11-147:6:12	A
+sym	148:6:13-149:6:14	SymColon
+id	150:6:15-153:6:18	Set
+sym	155:8:1-155:8:1	SymCloseVirtualBrace
+sym	155:8:1-155:8:1	SymVirtualSemi
+kw	155:8:1-161:8:7	KwRecord
+id	162:8:8-163:8:9	R
+sym	164:8:10-165:8:11	SymColon
+id	166:8:12-169:8:15	Set
+kw	170:8:16-175:8:21	KwWhere
+sym	178:9:3-178:9:3	SymOpenVirtualBrace
+id	178:9:3-179:9:4	p
+sym	180:9:5-181:9:6	SymColon
+id	182:9:7-183:9:8	A
+sym	184:9:9-185:9:10	SymArrow
+id	186:9:11-187:9:12	A
+id	188:9:13-189:9:14	≡
+id	190:9:15-191:9:16	A
+sym	194:10:3-194:10:3	SymVirtualSemi
+id	194:10:3-195:10:4	p
+id	196:10:5-197:10:6	a
+id	198:10:7-199:10:8	i
+sym	200:10:9-201:10:10	SymEqual
+sym	202:10:11-206:10:15	SymQuestionMark
+sym	210:12:3-210:12:3	SymVirtualSemi
+kw	210:12:3-215:12:8	KwField
+sym	216:12:9-216:12:9	SymOpenVirtualBrace
+id	216:12:9-217:12:10	a
+sym	218:12:11-219:12:12	SymColon
+id	220:12:13-221:12:14	A
+#end	ok	48

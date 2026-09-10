@@ -1,0 +1,100 @@
+#agda-tokens	1
+#file	Fail/Issue2591.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2026-02-27, issue #2591, fixed by PR #8079
+comment	56:2:1-113:2:58	-- Scope error should be reported instead of parse error.
+sym	115:4:1-115:4:1	SymOpenVirtualBrace
+kw	115:4:1-121:4:7	KwMutual
+sym	125:6:3-125:6:3	SymOpenVirtualBrace
+kw	125:6:3-131:6:9	KwInfixL
+lit	132:6:10-133:6:11	LitNat	6
+id	134:6:12-137:6:15	_+_
+sym	141:8:3-141:8:3	SymVirtualSemi
+kw	141:8:3-145:8:7	KwData
+id	146:8:8-147:8:9	D
+sym	148:8:10-149:8:11	SymColon
+id	150:8:12-153:8:15	Set
+kw	154:8:16-159:8:21	KwWhere
+sym	164:9:5-164:9:5	SymOpenVirtualBrace
+id	164:9:5-167:9:8	_+_
+sym	168:9:9-169:9:10	SymColon
+sym	170:9:11-171:9:12	SymOpenParen
+id	171:9:12-172:9:13	x
+id	173:9:14-174:9:15	y
+sym	175:9:16-176:9:17	SymColon
+id	177:9:18-178:9:19	D
+sym	178:9:19-179:9:20	SymCloseParen
+sym	180:9:21-181:9:22	SymArrow
+id	182:9:23-183:9:24	D
+sym	188:10:5-188:10:5	SymVirtualSemi
+id	188:10:5-191:10:8	bla
+sym	192:10:9-193:10:10	SymColon
+kw	194:10:11-195:10:12	KwForall
+id	196:10:13-197:10:14	x
+id	198:10:15-199:10:16	y
+id	200:10:17-201:10:18	z
+sym	202:10:19-203:10:20	SymArrow
+id	204:10:21-205:10:22	E
+id	206:10:23-207:10:24	x
+id	208:10:25-209:10:26	y
+id	210:10:27-211:10:28	z
+sym	213:10:30-214:10:31	SymArrow
+id	215:10:32-216:10:33	D
+sym	220:12:3-220:12:3	SymCloseVirtualBrace
+sym	220:12:3-220:12:3	SymVirtualSemi
+kw	220:12:3-229:12:12	KwPostulate
+sym	234:13:5-234:13:5	SymOpenVirtualBrace
+id	234:13:5-235:13:6	f
+sym	236:13:7-237:13:8	SymColon
+kw	238:13:9-239:13:10	KwForall
+id	240:13:11-241:13:12	x
+id	242:13:13-243:13:14	y
+id	244:13:15-245:13:16	z
+sym	246:13:17-247:13:18	SymArrow
+id	248:13:19-251:13:22	_+_
+id	252:13:23-253:13:24	x
+id	254:13:25-255:13:26	y
+id	256:13:27-257:13:28	≡
+id	258:13:29-259:13:30	z
+comment	271:13:42-297:13:68	-- expect scope error here
+sym	301:15:3-301:15:3	SymCloseVirtualBrace
+sym	301:15:3-301:15:3	SymVirtualSemi
+kw	301:15:3-305:15:7	KwData
+id	306:15:8-307:15:9	E
+sym	308:15:10-309:15:11	SymOpenParen
+id	309:15:11-310:15:12	x
+id	311:15:13-312:15:14	y
+sym	313:15:15-314:15:16	SymColon
+id	315:15:17-316:15:18	D
+sym	316:15:18-317:15:19	SymCloseParen
+sym	318:15:20-319:15:21	SymColon
+id	320:15:22-321:15:23	D
+sym	322:15:24-323:15:25	SymArrow
+id	324:15:26-327:15:29	Set
+kw	328:15:30-333:15:35	KwWhere
+sym	338:16:5-338:16:5	SymOpenVirtualBrace
+id	338:16:5-339:16:6	e
+sym	340:16:7-341:16:8	SymColon
+kw	342:16:9-343:16:10	KwForall
+id	344:16:11-345:16:12	z
+sym	346:16:13-347:16:14	SymArrow
+sym	348:16:15-349:16:16	SymOpenParen
+id	349:16:16-350:16:17	f
+sym	351:16:18-352:16:19	SymColon
+id	353:16:20-356:16:23	_+_
+id	357:16:24-358:16:25	x
+id	359:16:26-360:16:27	y
+id	361:16:28-362:16:29	≡
+id	363:16:30-364:16:31	z
+sym	364:16:31-365:16:32	SymCloseParen
+sym	366:16:33-367:16:34	SymArrow
+id	368:16:35-369:16:36	E
+id	370:16:37-371:16:38	x
+id	372:16:39-373:16:40	y
+id	374:16:41-375:16:42	z
+comment	377:18:1-428:18:52	-- Error WAS: Could not parse application `_+_ x y`
+comment	430:20:1-461:20:32	-- Expected error: [NotInScope]
+comment	462:21:1-478:21:17	-- Not in scope:
+comment	479:22:1-504:22:26	--   _+_ at (postulate f)
+comment	505:23:1-531:23:27	-- when scope checking _+_
+#end	ok	96

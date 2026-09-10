@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	interaction/Issue7085.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	12:2:11-12:2:11	SymOpenVirtualBrace
+id	12:2:11-13:2:12	A
+sym	14:2:13-15:2:14	SymColon
+id	16:2:15-19:2:18	Set
+sym	21:4:1-21:4:1	SymCloseVirtualBrace
+sym	21:4:1-21:4:1	SymVirtualSemi
+kw	21:4:1-27:4:7	KwModule
+id	28:4:8-29:4:9	M
+kw	30:4:10-35:4:15	KwWhere
+sym	38:5:3-38:5:3	SymOpenVirtualBrace
+kw	38:5:3-47:5:12	KwPostulate
+sym	48:5:13-48:5:13	SymOpenVirtualBrace
+id	48:5:13-49:5:14	a
+sym	50:5:15-51:5:16	SymColon
+id	52:5:17-53:5:18	A
+sym	55:7:1-55:7:1	SymCloseVirtualBrace
+sym	55:7:1-55:7:1	SymCloseVirtualBrace
+sym	55:7:1-55:7:1	SymVirtualSemi
+id	55:7:1-56:7:2	x
+sym	57:7:3-58:7:4	SymColon
+id	59:7:5-60:7:6	A
+sym	61:8:1-61:8:1	SymVirtualSemi
+id	61:8:1-62:8:2	x
+sym	63:8:3-64:8:4	SymEqual
+sym	65:8:5-74:8:14	SymQuestionMark
+comment	75:8:15-95:8:35	-- No solution found
+sym	97:10:1-97:10:1	SymVirtualSemi
+kw	97:10:1-101:10:5	KwOpen
+id	102:10:6-103:10:7	M
+sym	105:12:1-105:12:1	SymVirtualSemi
+id	105:12:1-106:12:2	y
+sym	107:12:3-108:12:4	SymColon
+id	109:12:5-110:12:6	A
+sym	111:13:1-111:13:1	SymVirtualSemi
+id	111:13:1-112:13:2	y
+sym	113:13:3-114:13:4	SymEqual
+sym	115:13:5-124:13:14	SymQuestionMark
+comment	125:13:15-133:13:23	-- works
+#end	ok	40

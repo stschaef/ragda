@@ -1,0 +1,108 @@
+#agda-tokens	1
+#file	Succeed/Issue3050.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-60:3:30	43:3:13-48:3:18=Agda	48:3:18-56:3:26=Builtin	56:3:26-60:3:30=Bool
+comment	62:5:1-102:5:41	-- A function that requires call-by-need
+sym	103:6:1-103:6:1	SymVirtualSemi
+id	103:6:1-104:6:2	f
+sym	105:6:3-106:6:4	SymColon
+id	107:6:5-110:6:8	Nat
+sym	111:6:9-112:6:10	SymArrow
+id	113:6:11-116:6:14	Nat
+sym	117:6:15-118:6:16	SymArrow
+id	119:6:17-122:6:20	Nat
+sym	123:7:1-123:7:1	SymVirtualSemi
+id	123:7:1-124:7:2	f
+id	125:7:3-126:7:4	a
+lit	127:7:5-128:7:6	LitNat	0
+sym	135:7:13-136:7:14	SymEqual
+id	137:7:15-138:7:16	a
+sym	139:8:1-139:8:1	SymVirtualSemi
+id	139:8:1-140:8:2	f
+id	141:8:3-142:8:4	a
+sym	143:8:5-144:8:6	SymOpenParen
+id	144:8:6-147:8:9	suc
+id	148:8:10-149:8:11	b
+sym	149:8:11-150:8:12	SymCloseParen
+sym	151:8:13-152:8:14	SymEqual
+id	153:8:15-154:8:16	f
+sym	155:8:17-156:8:18	SymOpenParen
+id	156:8:18-157:8:19	a
+id	158:8:20-159:8:21	+
+id	160:8:22-161:8:23	a
+sym	161:8:23-162:8:24	SymCloseParen
+id	163:8:25-164:8:26	b
+sym	166:10:1-166:10:1	SymVirtualSemi
+id	166:10:1-170:10:5	even
+sym	171:10:6-172:10:7	SymColon
+id	173:10:8-176:10:11	Nat
+sym	177:10:12-178:10:13	SymArrow
+id	179:10:14-183:10:18	Bool
+sym	184:11:1-184:11:1	SymVirtualSemi
+id	184:11:1-188:11:5	even
+id	189:11:6-190:11:7	n
+sym	191:11:8-192:11:9	SymEqual
+id	193:11:10-203:11:20	mod-helper
+lit	204:11:21-205:11:22	LitNat	0
+lit	206:11:23-207:11:24	LitNat	1
+id	208:11:25-209:11:26	n
+lit	210:11:27-211:11:28	LitNat	1
+id	212:11:29-214:11:31	==
+lit	215:11:32-216:11:33	LitNat	0
+sym	218:13:1-218:13:1	SymVirtualSemi
+kw	218:13:1-222:13:5	KwData
+id	223:13:6-224:13:7	⊥
+sym	225:13:8-226:13:9	SymColon
+id	227:13:10-230:13:13	Set
+kw	231:13:14-236:13:19	KwWhere
+sym	237:14:1-237:14:1	SymOpenVirtualBrace
+sym	237:14:1-237:14:1	SymCloseVirtualBrace
+sym	237:14:1-237:14:1	SymVirtualSemi
+kw	237:14:1-243:14:7	KwRecord
+id	244:14:8-245:14:9	⊤
+sym	246:14:10-247:14:11	SymColon
+id	248:14:12-251:14:15	Set
+kw	252:14:16-257:14:21	KwWhere
+sym	259:16:1-259:16:1	SymOpenVirtualBrace
+sym	259:16:1-259:16:1	SymCloseVirtualBrace
+sym	259:16:1-259:16:1	SymVirtualSemi
+id	259:16:1-265:16:7	IsTrue
+sym	266:16:8-267:16:9	SymColon
+id	268:16:10-272:16:14	Bool
+sym	273:16:15-274:16:16	SymArrow
+id	275:16:17-278:16:20	Set
+sym	279:17:1-279:17:1	SymVirtualSemi
+id	279:17:1-285:17:7	IsTrue
+id	286:17:8-291:17:13	false
+sym	292:17:14-293:17:15	SymEqual
+id	294:17:16-295:17:17	⊥
+sym	296:18:1-296:18:1	SymVirtualSemi
+id	296:18:1-302:18:7	IsTrue
+id	303:18:8-307:18:12	true
+sym	309:18:14-310:18:15	SymEqual
+id	311:18:16-312:18:17	⊤
+comment	314:20:1-383:20:70	-- Previously we reverted to slow reduce in when positivity checking.
+sym	384:21:1-384:21:1	SymVirtualSemi
+id	384:21:1-390:21:7	f-even
+sym	391:21:8-392:21:9	SymColon
+id	393:21:10-399:21:16	IsTrue
+sym	400:21:17-401:21:18	SymOpenParen
+id	401:21:18-405:21:22	even
+sym	406:21:23-407:21:24	SymOpenParen
+id	407:21:24-408:21:25	f
+lit	409:21:26-410:21:27	LitNat	1
+lit	411:21:28-413:21:30	LitNat	64
+sym	413:21:30-414:21:31	SymCloseParen
+sym	414:21:31-415:21:32	SymCloseParen
+sym	416:22:1-416:22:1	SymVirtualSemi
+id	416:22:1-422:22:7	f-even
+sym	423:22:8-424:22:9	SymEqual
+sym	425:22:10-426:22:11	SymUnderscore
+#end	ok	104

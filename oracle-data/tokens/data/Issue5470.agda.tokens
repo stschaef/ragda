@@ -1,0 +1,125 @@
+#agda-tokens	1
+#file	Issue5470.agda
+#filetype	AgdaFileType
+comment	1:1:1-64:1:64	-- Andreas, 2021-07-14, issue #5470, reported by HarrisonGrodin
+comment	65:2:1-67:2:3	--
+comment	68:3:1-121:3:54	-- Importing a rewrite rule that was declared private
+comment	122:4:1-177:4:56	-- at the point of definition caused an internal error.
+sym	179:6:1-179:6:1	SymOpenVirtualBrace
+sym	179:6:1-182:6:4	SymOpenPragma
+kw	183:6:5-190:6:12	KwOPTIONS
+str	191:6:13-202:6:24	--rewriting
+sym	203:6:25-206:6:28	SymClosePragma
+comment	208:8:1-243:8:36	-- {-# OPTIONS -v impossible:10 #-}
+comment	244:9:1-279:9:36	-- {-# OPTIONS -v rewriting:100 #-}
+sym	281:11:1-281:11:1	SymVirtualSemi
+kw	281:11:1-287:11:7	KwModule
+id	288:11:8-297:11:17	Issue5470
+kw	298:11:18-303:11:23	KwWhere
+sym	305:13:1-305:13:1	SymOpenVirtualBrace
+sym	305:13:1-305:13:1	SymCloseVirtualBrace
+sym	305:13:1-305:13:1	SymVirtualSemi
+kw	305:13:1-309:13:5	KwOpen
+kw	310:13:6-316:13:12	KwImport
+qid	317:13:13-333:13:29	317:13:13-322:13:18=Agda	322:13:18-330:13:26=Builtin	330:13:26-333:13:29=Nat
+sym	334:14:1-334:14:1	SymVirtualSemi
+kw	334:14:1-338:14:5	KwOpen
+kw	339:14:6-345:14:12	KwImport
+qid	346:14:13-367:14:34	346:14:13-351:14:18=Agda	351:14:18-359:14:26=Builtin	359:14:26-367:14:34=Equality
+sym	369:16:1-369:16:1	SymVirtualSemi
+kw	369:16:1-373:16:5	KwOpen
+kw	374:16:6-380:16:12	KwImport
+qid	381:16:13-397:16:29	381:16:13-391:16:23=Issue5470	391:16:23-397:16:29=Import
+sym	399:18:1-399:18:1	SymVirtualSemi
+kw	399:18:1-408:18:10	KwPostulate
+sym	411:19:3-411:19:3	SymOpenVirtualBrace
+id	411:19:3-414:19:6	_≤_
+sym	415:19:7-416:19:8	SymColon
+sym	417:19:9-418:19:10	SymOpenParen
+id	418:19:10-419:19:11	n
+id	420:19:12-421:19:13	m
+sym	422:19:14-423:19:15	SymColon
+id	424:19:16-427:19:19	Nat
+sym	427:19:19-428:19:20	SymCloseParen
+sym	429:19:21-430:19:22	SymArrow
+id	431:19:23-434:19:26	Set
+sym	437:20:3-437:20:3	SymVirtualSemi
+id	437:20:3-443:20:9	≤-refl
+sym	444:20:10-445:20:11	SymColon
+kw	446:20:12-447:20:13	KwForall
+sym	447:20:13-448:20:14	SymOpenBrace
+id	448:20:14-449:20:15	n
+sym	449:20:15-450:20:16	SymCloseBrace
+sym	451:20:17-452:20:18	SymArrow
+id	453:20:19-454:20:20	n
+id	455:20:21-456:20:22	≤
+id	457:20:23-458:20:24	n
+sym	460:22:1-460:22:1	SymCloseVirtualBrace
+sym	460:22:1-460:22:1	SymVirtualSemi
+kw	460:22:1-465:22:6	KwInfix
+lit	466:22:7-467:22:8	LitNat	4
+id	468:22:9-481:22:22	_IsRelatedTo_
+sym	483:24:1-483:24:1	SymVirtualSemi
+kw	483:24:1-487:24:5	KwData
+id	488:24:6-501:24:19	_IsRelatedTo_
+sym	502:24:20-503:24:21	SymOpenParen
+id	503:24:21-504:24:22	x
+sym	505:24:23-506:24:24	SymColon
+id	507:24:25-510:24:28	Nat
+sym	510:24:28-511:24:29	SymCloseParen
+sym	512:24:30-513:24:31	SymColon
+sym	514:24:32-515:24:33	SymOpenParen
+id	515:24:33-516:24:34	y
+sym	517:24:35-518:24:36	SymColon
+id	519:24:37-522:24:40	Nat
+sym	522:24:40-523:24:41	SymCloseParen
+sym	524:24:42-525:24:43	SymArrow
+id	526:24:44-529:24:47	Set
+kw	530:24:48-535:24:53	KwWhere
+sym	538:25:3-538:25:3	SymOpenVirtualBrace
+id	538:25:3-544:25:9	equals
+sym	545:25:10-546:25:11	SymColon
+id	547:25:12-548:25:13	x
+id	549:25:14-560:25:25	IsRelatedTo
+id	561:25:26-562:25:27	x
+sym	564:27:1-564:27:1	SymCloseVirtualBrace
+sym	564:27:1-564:27:1	SymVirtualSemi
+id	564:27:1-569:27:6	begin
+sym	570:27:7-571:27:8	SymColon
+kw	572:27:9-573:27:10	KwForall
+sym	574:27:11-575:27:12	SymOpenBrace
+id	575:27:12-576:27:13	x
+id	577:27:14-578:27:15	y
+sym	578:27:15-579:27:16	SymCloseBrace
+sym	580:27:17-581:27:18	SymArrow
+id	582:27:19-583:27:20	x
+id	584:27:21-595:27:32	IsRelatedTo
+id	596:27:33-597:27:34	y
+sym	598:27:35-599:27:36	SymArrow
+id	600:27:37-601:27:38	x
+id	602:27:39-603:27:40	≤
+id	604:27:41-605:27:42	y
+sym	606:28:1-606:28:1	SymVirtualSemi
+id	606:28:1-611:28:6	begin
+id	612:28:7-618:28:13	equals
+sym	619:28:14-620:28:15	SymEqual
+id	621:28:16-627:28:22	≤-refl
+sym	629:30:1-629:30:1	SymVirtualSemi
+id	629:30:1-636:30:8	example
+sym	637:30:9-638:30:10	SymColon
+kw	639:30:11-640:30:12	KwForall
+id	641:30:13-642:30:14	n
+sym	643:30:15-644:30:16	SymArrow
+id	645:30:17-646:30:18	n
+id	647:30:19-648:30:20	≤
+id	649:30:21-652:30:24	bar
+id	653:30:25-654:30:26	n
+sym	655:31:1-655:31:1	SymVirtualSemi
+id	655:31:1-662:31:8	example
+id	663:31:9-664:31:10	n
+sym	665:31:11-666:31:12	SymEqual
+id	667:31:13-672:31:18	begin
+id	673:31:19-679:31:25	equals
+comment	681:33:1-703:33:23	-- WAS: internal error
+comment	704:34:1-783:34:80	-- Unbound name: Issue5470Import.lemma[0,10]@ModuleNameHash 8608063155492000951
+#end	ok	121

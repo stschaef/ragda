@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Issue387.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-06-07
+comment	24:2:1-93:2:70	-- {-# OPTIONS --show-implicit -v tc.rec:100 -v tc.meta.assign:15 #-}
+sym	94:3:1-94:3:1	SymOpenVirtualBrace
+kw	94:3:1-100:3:7	KwModule
+id	101:3:8-109:3:16	Issue387
+kw	110:3:17-115:3:22	KwWhere
+sym	117:5:1-117:5:1	SymOpenVirtualBrace
+sym	117:5:1-117:5:1	SymCloseVirtualBrace
+sym	117:5:1-117:5:1	SymVirtualSemi
+kw	117:5:1-123:5:7	KwImport
+qid	124:5:8-136:5:20	124:5:8-131:5:15=Common	131:5:15-136:5:20=Level
+sym	138:7:1-138:7:1	SymVirtualSemi
+kw	138:7:1-144:7:7	KwMutual
+sym	148:9:3-148:9:3	SymOpenVirtualBrace
+kw	148:9:3-154:9:9	KwRecord
+id	155:9:10-157:9:12	R'
+sym	158:9:13-159:9:14	SymOpenParen
+id	159:9:14-160:9:15	A
+sym	161:9:16-162:9:17	SymColon
+id	163:9:18-166:9:21	Set
+sym	166:9:21-167:9:22	SymCloseParen
+sym	168:9:23-169:9:24	SymColon
+id	170:9:25-173:9:28	Set
+kw	174:9:29-179:9:34	KwWhere
+sym	184:10:5-184:10:5	SymOpenVirtualBrace
+kw	184:10:5-189:10:10	KwField
+sym	190:10:11-190:10:11	SymOpenVirtualBrace
+id	190:10:11-191:10:12	f
+sym	192:10:13-193:10:14	SymColon
+sym	194:10:15-195:10:16	SymUnderscore
+sym	199:12:3-199:12:3	SymCloseVirtualBrace
+sym	199:12:3-199:12:3	SymCloseVirtualBrace
+sym	199:12:3-199:12:3	SymVirtualSemi
+id	199:12:3-201:12:5	c'
+sym	202:12:6-203:12:7	SymColon
+sym	204:12:8-205:12:9	SymOpenBrace
+id	205:12:9-206:12:10	A
+sym	207:12:11-208:12:12	SymColon
+id	209:12:13-212:12:16	Set
+sym	212:12:16-213:12:17	SymCloseBrace
+sym	214:12:18-216:12:20	SymArrow
+id	217:12:21-218:12:22	A
+sym	219:12:23-221:12:25	SymArrow
+id	222:12:26-224:12:28	R'
+id	225:12:29-226:12:30	A
+sym	229:13:3-229:13:3	SymVirtualSemi
+id	229:13:3-231:13:5	c'
+id	232:13:6-233:13:7	a
+sym	234:13:8-235:13:9	SymEqual
+kw	236:13:10-242:13:16	KwRecord
+sym	243:13:17-244:13:18	SymOpenBrace
+id	245:13:19-246:13:20	f
+sym	247:13:21-248:13:22	SymEqual
+id	249:13:23-250:13:24	a
+sym	251:13:25-252:13:26	SymCloseBrace
+comment	254:15:1-308:15:55	-- previous to fix of 387, this had an unresolved meta
+comment	309:16:1-348:16:40	-- because two metas were created for _
+#end	ok	57

@@ -1,0 +1,34 @@
+#agda-tokens	1
+#file	Fail/QuotePatternSynonym.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-09-27
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-53:3:29	37:3:13-42:3:18=Agda	42:3:18-50:3:26=Builtin	50:3:26-53:3:29=Nat
+sym	54:4:1-54:4:1	SymVirtualSemi
+kw	54:4:1-58:4:5	KwOpen
+kw	59:4:6-65:4:12	KwImport
+qid	66:4:13-89:4:36	66:4:13-71:4:18=Agda	71:4:18-79:4:26=Builtin	79:4:26-89:4:36=Reflection
+sym	91:6:1-91:6:1	SymVirtualSemi
+kw	91:6:1-98:6:8	KwPatternSyn
+id	99:6:9-104:6:14	zero'
+sym	105:6:15-106:6:16	SymEqual
+id	107:6:17-111:6:21	zero
+sym	113:8:1-113:8:1	SymVirtualSemi
+id	113:8:1-117:8:5	test
+sym	118:8:6-119:8:7	SymColon
+id	120:8:8-124:8:12	Name
+sym	125:8:13-126:8:14	SymArrow
+id	127:8:15-131:8:19	Set₁
+sym	132:9:1-132:9:1	SymVirtualSemi
+id	132:9:1-136:9:5	test
+sym	137:9:6-138:9:7	SymOpenParen
+kw	138:9:7-143:9:12	KwQuote
+id	144:9:13-149:9:18	zero'
+sym	149:9:18-150:9:19	SymCloseParen
+sym	151:9:20-152:9:21	SymEqual
+id	153:9:22-156:9:25	Set
+comment	158:11:1-205:11:48	-- `quote' expects an unambiguous defined name,
+comment	206:12:1-258:12:53	-- but here the argument is a pattern synonym: zero'
+#end	ok	30

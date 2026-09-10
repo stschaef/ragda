@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/Issue4092.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-28:2:27	14:2:13-19:2:18=Agda	19:2:18-28:2:27=Primitive
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-62:3:34	41:3:13-46:3:18=Agda	46:3:18-54:3:26=Builtin	54:3:26-62:3:34=Equality
+sym	64:5:1-64:5:1	SymVirtualSemi
+id	64:5:1-68:5:5	test
+sym	69:5:6-70:5:7	SymColon
+id	71:5:8-76:5:13	lzero
+id	77:5:14-78:5:15	≡
+id	79:5:16-83:5:20	lsuc
+id	84:5:21-89:5:26	lzero
+sym	90:6:1-90:6:1	SymVirtualSemi
+id	90:6:1-94:6:5	test
+sym	95:6:6-96:6:7	SymEqual
+id	97:6:8-101:6:12	refl
+comment	103:8:1-122:8:20	-- WAS: Set != Set₁
+comment	123:9:1-156:9:34	-- SHOULD BE: lzero != lsuc lzero
+#end	ok	21

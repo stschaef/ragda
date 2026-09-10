@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/Issue1077Main.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2017-07-28, issue 1077
+sym	37:3:1-37:3:1	SymOpenVirtualBrace
+kw	37:3:1-41:3:5	KwOpen
+kw	42:3:6-48:3:12	KwImport
+id	49:3:13-58:3:22	Issue1077
+sym	60:5:1-60:5:1	SymVirtualSemi
+id	60:5:1-63:5:4	foz
+sym	64:5:5-65:5:6	SymEqual
+id	66:5:7-69:5:10	foo
+sym	70:6:1-70:6:1	SymVirtualSemi
+id	70:6:1-73:6:4	baz
+sym	74:6:5-75:6:6	SymEqual
+id	76:6:7-79:6:10	bar
+comment	81:8:1-105:8:25	-- WAS: bar not in scope
+comment	107:10:1-164:10:58	-- NOW: import fails because module Issue1077 is rejected
+#end	ok	15

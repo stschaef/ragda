@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/Issue5029.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-22:1:22	-W
+str	23:1:23-41:1:41	noTerminationIssue
+sym	42:1:42-45:1:45	SymClosePragma
+sym	47:3:1-47:3:1	SymVirtualSemi
+kw	47:3:1-51:3:5	KwData
+id	52:3:6-53:3:7	⊥
+sym	54:3:8-55:3:9	SymColon
+id	56:3:10-59:3:13	Set
+kw	60:3:14-65:3:19	KwWhere
+sym	67:5:1-67:5:1	SymOpenVirtualBrace
+sym	67:5:1-67:5:1	SymCloseVirtualBrace
+sym	67:5:1-67:5:1	SymVirtualSemi
+id	67:5:1-70:5:4	bad
+sym	71:5:5-72:5:6	SymColon
+id	73:5:7-74:5:8	⊥
+sym	75:6:1-75:6:1	SymVirtualSemi
+id	75:6:1-78:6:4	bad
+sym	79:6:5-80:6:6	SymEqual
+id	81:6:7-84:6:10	bad
+#end	ok	23

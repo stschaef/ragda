@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Fail/OverlapLocal1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-21:1:21	OverlapLocal1
+kw	22:1:22-27:1:27	KwWhere
+sym	29:3:1-29:3:1	SymOpenVirtualBrace
+sym	29:3:1-29:3:1	SymCloseVirtualBrace
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-58:3:30	41:3:13-46:3:18=Agda	46:3:18-54:3:26=Builtin	54:3:26-58:3:30=Bool
+sym	60:5:1-60:5:1	SymVirtualSemi
+kw	60:5:1-69:5:10	KwPostulate
+sym	72:6:3-72:6:3	SymOpenVirtualBrace
+id	72:6:3-73:6:4	C
+sym	74:6:5-75:6:6	SymColon
+id	76:6:7-80:6:11	Bool
+sym	81:6:12-82:6:13	SymArrow
+id	83:6:14-86:6:17	Set
+sym	89:7:3-89:7:3	SymVirtualSemi
+kw	89:7:3-97:7:11	KwInstance
+sym	98:7:12-98:7:12	SymOpenVirtualBrace
+id	98:7:12-100:7:14	Ct
+sym	101:7:15-102:7:16	SymColon
+id	103:7:17-104:7:18	C
+id	105:7:19-109:7:23	true
+sym	112:8:3-112:8:3	SymCloseVirtualBrace
+sym	112:8:3-112:8:3	SymVirtualSemi
+sym	112:8:3-115:8:6	SymOpenPragma
+kw	116:8:7-128:8:19	KwOVERLAPPABLE
+str	129:8:20-131:8:22	Ct
+sym	132:8:23-135:8:26	SymClosePragma
+sym	138:9:3-138:9:3	SymVirtualSemi
+id	138:9:3-141:9:6	use
+sym	142:9:7-143:9:8	SymColon
+kw	144:9:9-145:9:10	KwForall
+id	146:9:11-147:9:12	x
+sym	148:9:13-149:9:14	SymArrow
+sym	150:9:15-151:9:16	SymDoubleOpenBrace True
+sym	152:9:17-153:9:18	SymUnderscore
+sym	154:9:19-155:9:20	SymColon
+id	156:9:21-157:9:22	C
+id	158:9:23-159:9:24	x
+sym	160:9:25-161:9:26	SymDoubleCloseBrace True
+sym	162:9:27-163:9:28	SymArrow
+id	164:9:29-167:9:32	Set
+comment	169:11:1-240:11:72	-- The global instance *could* be overlapped, including by a local, but
+comment	241:12:1-281:12:41	-- 'local' is not more specific than it.
+sym	283:14:1-283:14:1	SymCloseVirtualBrace
+sym	283:14:1-283:14:1	SymVirtualSemi
+sym	283:14:1-284:14:2	SymUnderscore
+sym	285:14:3-286:14:4	SymColon
+sym	287:14:5-288:14:6	SymDoubleOpenBrace True
+id	289:14:7-294:14:12	local
+sym	295:14:13-296:14:14	SymColon
+kw	297:14:15-298:14:16	KwForall
+sym	299:14:17-300:14:18	SymOpenBrace
+id	300:14:18-301:14:19	x
+sym	301:14:19-302:14:20	SymCloseBrace
+sym	303:14:21-304:14:22	SymArrow
+id	305:14:23-306:14:24	C
+id	307:14:25-308:14:26	x
+sym	309:14:27-310:14:28	SymDoubleCloseBrace True
+sym	311:14:29-312:14:30	SymArrow
+id	313:14:31-316:14:34	Set
+sym	317:15:1-317:15:1	SymVirtualSemi
+sym	317:15:1-318:15:2	SymUnderscore
+sym	319:15:3-320:15:4	SymEqual
+id	321:15:5-324:15:8	use
+id	325:15:9-329:15:13	true
+#end	ok	69

@@ -1,0 +1,125 @@
+#agda-tokens	1
+#file	Succeed/Issue1386.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+comment	40:2:1-72:2:33	-- {-# OPTIONS -v tc.meta:45 #-}
+comment	74:4:1-119:4:46	-- Andreas, 2014-12-07 found a bug in pruning
+sym	121:6:1-121:6:1	SymVirtualSemi
+kw	121:6:1-125:6:5	KwOpen
+kw	126:6:6-132:6:12	KwImport
+qid	133:6:13-147:6:27	133:6:13-140:6:20=Common	140:6:20-147:6:27=Prelude
+sym	148:7:1-148:7:1	SymVirtualSemi
+kw	148:7:1-152:7:5	KwOpen
+kw	153:7:6-159:7:12	KwImport
+qid	160:7:13-174:7:27	160:7:13-167:7:20=Common	167:7:20-174:7:27=Product
+sym	175:8:1-175:8:1	SymVirtualSemi
+kw	175:8:1-179:8:5	KwOpen
+kw	180:8:6-186:8:12	KwImport
+qid	187:8:13-202:8:28	187:8:13-194:8:20=Common	194:8:20-202:8:28=Equality
+sym	204:10:1-204:10:1	SymVirtualSemi
+kw	204:10:1-213:10:10	KwPostulate
+sym	216:11:3-216:11:3	SymOpenVirtualBrace
+id	216:11:3-217:11:4	f
+sym	218:11:5-219:11:6	SymColon
+id	220:11:7-224:11:11	Bool
+sym	225:11:12-226:11:13	SymArrow
+id	227:11:14-231:11:18	Bool
+sym	233:13:1-233:13:1	SymCloseVirtualBrace
+sym	233:13:1-233:13:1	SymVirtualSemi
+id	233:13:1-237:13:5	test
+sym	238:13:6-239:13:7	SymColon
+kw	240:13:8-243:13:11	KwLet
+sym	248:14:5-248:14:5	SymOpenVirtualBrace
+id	248:14:5-249:14:6	X
+sym	250:14:7-251:14:8	SymColon
+id	252:14:9-256:14:13	Bool
+sym	257:14:14-258:14:15	SymArrow
+id	259:14:16-263:14:20	Bool
+sym	264:14:21-265:14:22	SymArrow
+id	266:14:23-270:14:27	Bool
+sym	275:15:5-275:15:5	SymVirtualSemi
+id	275:15:5-276:15:6	X
+sym	277:15:7-278:15:8	SymEqual
+sym	279:15:9-280:15:10	SymUnderscore
+sym	285:16:5-285:16:5	SymVirtualSemi
+id	285:16:5-286:16:6	Y
+sym	287:16:7-288:16:8	SymColon
+id	289:16:9-293:16:13	Bool
+sym	298:17:5-298:17:5	SymVirtualSemi
+id	298:17:5-299:17:6	Y
+sym	300:17:7-301:17:8	SymEqual
+sym	302:17:9-303:17:10	SymUnderscore
+sym	306:18:3-306:18:3	SymCloseVirtualBrace
+kw	306:18:3-308:18:5	KwIn
+kw	309:18:6-310:18:7	KwForall
+id	311:18:8-312:18:9	b
+sym	313:18:10-314:18:11	SymArrow
+id	315:18:12-316:18:13	Y
+id	317:18:14-318:18:15	≡
+id	319:18:16-320:18:17	f
+sym	321:18:18-322:18:19	SymOpenParen
+id	322:18:19-323:18:20	X
+id	324:18:21-325:18:22	b
+sym	326:18:23-327:18:24	SymOpenParen
+id	327:18:24-328:18:25	f
+sym	329:18:26-330:18:27	SymOpenParen
+id	330:18:27-332:18:29	if
+id	333:18:30-337:18:34	true
+id	338:18:35-342:18:39	then
+id	343:18:40-347:18:44	true
+id	348:18:45-352:18:49	else
+id	353:18:50-354:18:51	b
+sym	354:18:51-355:18:52	SymCloseParen
+sym	355:18:52-356:18:53	SymCloseParen
+sym	356:18:53-357:18:54	SymCloseParen
+id	358:18:55-359:18:56	×
+sym	372:19:13-373:19:14	SymOpenParen
+kw	373:19:14-374:19:15	KwForall
+id	375:19:16-376:19:17	a
+sym	377:19:18-378:19:19	SymArrow
+id	379:19:20-380:19:21	X
+id	381:19:22-382:19:23	a
+sym	383:19:24-384:19:25	SymOpenParen
+id	384:19:25-385:19:26	f
+id	386:19:27-387:19:28	b
+sym	387:19:28-388:19:29	SymCloseParen
+id	389:19:30-390:19:31	≡
+id	391:19:32-392:19:33	f
+id	393:19:34-394:19:35	b
+sym	394:19:35-395:19:36	SymCloseParen
+sym	396:20:1-396:20:1	SymVirtualSemi
+id	396:20:1-400:20:5	test
+id	401:20:6-402:20:7	b
+sym	403:20:8-404:20:9	SymEqual
+id	405:20:10-409:20:14	refl
+id	410:20:15-411:20:16	,
+sym	412:20:17-413:20:18	SymLambda
+id	414:20:19-415:20:20	a
+sym	416:20:21-417:20:22	SymArrow
+id	418:20:23-422:20:27	refl
+comment	424:22:1-437:22:14	-- ERROR WAS:
+comment	439:24:1-506:24:68	-- Cannot instantiate the metavariable _22 to solution f b since it
+comment	507:25:1-575:25:69	-- contains the variable b which is not in scope of the metavariable
+comment	576:26:1-641:26:66	-- or irrelevant in the metavariable but relevant in the solution
+comment	642:27:1-704:27:63	-- when checking that the expression refl has type (_22 ≡ f b)
+comment	706:29:1-758:29:53	-- Here, Agda complains although there is a solution
+comment	760:31:1-774:31:15	--   X a b = b
+comment	775:32:1-794:32:20	--   Y = f (f true)
+comment	796:34:1-830:34:35	-- Looking at the first constraint
+comment	832:36:1-879:36:48	--   Y = f (X b (f (if true then true else b)))
+comment	881:38:1-951:38:71	-- agda prunes *both* arguments of X since they have rigid occurrences
+comment	952:39:1-1021:39:70	-- of b.  However, the second occurrences goes away by normalization:
+comment	1023:41:1-1048:41:26	--   Y = f (X b (f true))
+comment	1050:43:1-1112:43:63	-- For efficiency reasons, see issue 415 , Agda first does not
+comment	1113:44:1-1181:44:69	-- normalize during occurs check.  Thus, the free variable check for
+comment	1182:45:1-1251:45:70	-- the arg (if true then true else b) returns b as rigid, which means
+comment	1252:46:1-1322:46:71	-- we have a neutral term (f (...b...)) with a rigid occurrence of bad
+comment	1323:47:1-1393:47:71	-- variable b, and we prune this argument of meta X.  This is unsound,
+comment	1394:48:1-1464:48:71	-- since the free variable check only returns a superset of the actual
+comment	1465:49:1-1501:49:37	-- (semantic) variable dependencies.
+comment	1503:51:1-1536:51:34	-- NOW: metas should be unsolved.
+#end	ok	121

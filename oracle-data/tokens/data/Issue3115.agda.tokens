@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	Issue3115.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-10:2:9	KwVariable
+sym	11:2:10-11:2:10	SymOpenVirtualBrace
+sym	11:2:10-12:2:11	SymOpenBrace
+id	12:2:11-13:2:12	A
+sym	13:2:12-14:2:13	SymCloseBrace
+sym	15:2:14-16:2:15	SymColon
+id	17:2:16-20:2:19	Set
+sym	21:2:20-22:2:21	SymUnderscore
+sym	24:4:1-24:4:1	SymCloseVirtualBrace
+sym	24:4:1-24:4:1	SymVirtualSemi
+id	24:4:1-26:4:3	id
+sym	27:4:4-28:4:5	SymColon
+id	29:4:6-30:4:7	A
+sym	31:4:8-32:4:9	SymArrow
+id	33:4:10-34:4:11	A
+sym	35:5:1-35:5:1	SymVirtualSemi
+id	35:5:1-37:5:3	id
+id	38:5:4-39:5:5	a
+sym	40:5:6-41:5:7	SymEqual
+id	42:5:8-43:5:9	a
+sym	45:7:1-45:7:1	SymVirtualSemi
+id	45:7:1-49:7:5	test
+sym	50:7:6-51:7:7	SymColon
+id	52:7:8-56:7:12	Set₁
+sym	57:8:1-57:8:1	SymVirtualSemi
+id	57:8:1-61:8:5	test
+sym	62:8:6-63:8:7	SymEqual
+id	64:8:8-66:8:10	id
+sym	67:8:11-68:8:12	SymOpenBrace
+id	68:8:12-69:8:13	A
+sym	70:8:14-71:8:15	SymEqual
+id	72:8:16-76:8:20	Set₁
+sym	76:8:20-77:8:21	SymCloseBrace
+id	78:8:22-81:8:25	Set
+#end	ok	35

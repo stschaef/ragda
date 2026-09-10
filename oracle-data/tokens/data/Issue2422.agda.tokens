@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Issue2422.agda
+#filetype	AgdaFileType
+comment	1:1:1-70:1:70	-- Andreas, 2017-01-21, issue #2422 overloading inherited projections
+comment	72:3:1-109:3:38	-- {-# OPTIONS -v tc.proj.amb:100 #-}
+comment	110:4:1-148:4:39	-- {-# OPTIONS -v tc.mod.apply:100 #-}
+sym	150:6:1-150:6:1	SymOpenVirtualBrace
+kw	150:6:1-159:6:10	KwPostulate
+sym	162:7:3-162:7:3	SymOpenVirtualBrace
+id	162:7:3-163:7:4	A
+sym	164:7:5-165:7:6	SymColon
+id	166:7:7-169:7:10	Set
+sym	171:9:1-171:9:1	SymCloseVirtualBrace
+sym	171:9:1-171:9:1	SymVirtualSemi
+kw	171:9:1-177:9:7	KwRecord
+id	178:9:8-179:9:9	R
+sym	180:9:10-181:9:11	SymColon
+id	182:9:12-185:9:15	Set
+kw	186:9:16-191:9:21	KwWhere
+sym	194:10:3-194:10:3	SymOpenVirtualBrace
+kw	194:10:3-199:10:8	KwField
+sym	200:10:9-200:10:9	SymOpenVirtualBrace
+id	200:10:9-201:10:10	f
+sym	202:10:11-203:10:12	SymColon
+id	204:10:13-205:10:14	A
+sym	207:12:1-207:12:1	SymCloseVirtualBrace
+sym	207:12:1-207:12:1	SymCloseVirtualBrace
+sym	207:12:1-207:12:1	SymVirtualSemi
+kw	207:12:1-213:12:7	KwRecord
+id	214:12:8-215:12:9	S
+sym	216:12:10-217:12:11	SymColon
+id	218:12:12-221:12:15	Set
+kw	222:12:16-227:12:21	KwWhere
+sym	230:13:3-230:13:3	SymOpenVirtualBrace
+kw	230:13:3-235:13:8	KwField
+sym	236:13:9-236:13:9	SymOpenVirtualBrace
+id	236:13:9-237:13:10	r
+sym	238:13:11-239:13:12	SymColon
+id	240:13:13-241:13:14	R
+sym	244:14:3-244:14:3	SymCloseVirtualBrace
+sym	244:14:3-244:14:3	SymVirtualSemi
+kw	244:14:3-248:14:7	KwOpen
+id	249:14:8-250:14:9	R
+id	251:14:10-252:14:11	r
+kw	253:14:12-259:14:18	KwPublic
+comment	262:15:3-328:15:69	-- The inherited projection (in the eyes of the scope checker) S.f
+comment	331:16:3-384:16:56	-- is actually a composition of projections R.f ∘ S.r
+comment	387:17:3-410:17:26	-- s .S.f = s .S.r .R.f
+sym	412:19:1-412:19:1	SymCloseVirtualBrace
+sym	412:19:1-412:19:1	SymVirtualSemi
+kw	412:19:1-416:19:5	KwOpen
+id	417:19:6-418:19:7	R
+comment	420:19:9-441:19:30	-- works without this
+sym	442:20:1-442:20:1	SymVirtualSemi
+kw	442:20:1-446:20:5	KwOpen
+id	447:20:6-448:20:7	S
+sym	450:22:1-450:22:1	SymVirtualSemi
+id	450:22:1-454:22:5	test
+sym	455:22:6-456:22:7	SymColon
+id	457:22:8-458:22:9	S
+sym	459:22:10-460:22:11	SymArrow
+id	461:22:12-462:22:13	A
+sym	463:23:1-463:23:1	SymVirtualSemi
+id	463:23:1-467:23:5	test
+id	468:23:6-469:23:7	s
+sym	470:23:8-471:23:9	SymEqual
+id	472:23:10-473:23:11	f
+id	474:23:12-475:23:13	s
+comment	478:24:3-543:24:68	-- f is not really a projection, but a composition of projections
+comment	546:25:3-598:25:55	-- it would be nice if overloading is still allowed.
+comment	600:27:1-613:27:14	-- Error WAS:
+comment	614:28:1-691:28:78	-- Cannot resolve overloaded projection f because no matching candidate found
+#end	ok	69

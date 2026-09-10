@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue3592-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	F
+sym	15:2:5-16:2:6	SymColon
+id	17:2:7-21:2:11	Set₁
+sym	22:2:12-23:2:13	SymArrow
+id	24:2:14-28:2:18	Set₁
+sym	30:4:1-30:4:1	SymCloseVirtualBrace
+sym	30:4:1-30:4:1	SymVirtualSemi
+kw	30:4:1-34:4:5	KwData
+id	35:4:6-36:4:7	P
+sym	37:4:8-38:4:9	SymColon
+id	39:4:10-43:4:14	Set₁
+sym	44:4:15-45:4:16	SymArrow
+id	46:4:17-50:4:21	Set₁
+kw	51:4:22-56:4:27	KwWhere
+sym	59:5:3-59:5:3	SymOpenVirtualBrace
+id	59:5:3-60:5:4	c
+sym	61:5:5-62:5:6	SymColon
+id	63:5:7-64:5:8	P
+sym	65:5:9-66:5:10	SymOpenParen
+id	66:5:10-67:5:11	F
+sym	68:5:12-69:5:13	SymOpenParen
+id	69:5:13-70:5:14	P
+id	71:5:15-74:5:18	Set
+sym	74:5:18-75:5:19	SymCloseParen
+sym	75:5:19-76:5:20	SymCloseParen
+sym	77:5:21-78:5:22	SymArrow
+id	79:5:23-80:5:24	P
+id	81:5:25-84:5:28	Set
+#end	ok	31

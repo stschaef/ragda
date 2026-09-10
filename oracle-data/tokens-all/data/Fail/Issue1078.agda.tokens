@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/Issue1078.agda
+#filetype	AgdaFileType
+comment	1:1:1-44:1:44	-- {-# OPTIONS -v import:10 -v scope:10 #-}
+sym	46:3:1-46:3:1	SymOpenVirtualBrace
+kw	46:3:1-52:3:7	KwModule
+id	53:3:8-62:3:17	Issue1078
+kw	63:3:18-68:3:23	KwWhere
+sym	70:5:1-70:5:1	SymOpenVirtualBrace
+sym	70:5:1-70:5:1	SymCloseVirtualBrace
+sym	70:5:1-70:5:1	SymVirtualSemi
+kw	70:5:1-76:5:7	KwImport
+qid	77:5:8-89:5:20	77:5:8-84:5:15=Common	84:5:15-89:5:20=Level
+sym	90:6:1-90:6:1	SymVirtualSemi
+kw	90:6:1-96:6:7	KwImport
+qid	97:6:8-108:6:19	97:6:8-107:6:18=Issue1078	107:6:18-108:6:19=A
+sym	109:7:1-109:7:1	SymVirtualSemi
+kw	109:7:1-115:7:7	KwImport
+qid	116:7:8-127:7:19	116:7:8-126:7:18=Issue1078	126:7:18-127:7:19=B
+comment	129:9:1-169:9:41	-- Was: weird scope error in Issue1078.B
+comment	171:11:1-192:11:22	-- Should give error:
+comment	193:12:1-230:12:38	-- You tried to load Issue1078/B.agda
+comment	231:13:1-297:13:67	-- which defines the module Issue1078.A. However, according to the
+comment	298:14:1-364:14:67	-- include path this module should be defined in Issue1078/A.agda.
+#end	ok	21

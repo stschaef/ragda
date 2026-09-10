@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/OrgTangle.lagda.org
+#filetype	OrgFileType
+tex	1:1:1-14:2:1	* Org tangle\n
+tex	14:2:1-15:3:1	\n
+markup	15:3:1-56:4:1	#+begin_src agda2 :tangle OrgTangle.agda\n
+sym	56:4:1-56:4:1	SymOpenVirtualBrace
+kw	56:4:1-62:4:7	KwModule
+id	63:4:8-72:4:17	OrgTangle
+kw	73:4:18-78:4:23	KwWhere
+sym	80:6:1-80:6:1	SymOpenVirtualBrace
+sym	80:6:1-80:6:1	SymCloseVirtualBrace
+sym	80:6:1-80:6:1	SymVirtualSemi
+kw	80:6:1-84:6:5	KwData
+id	85:6:6-89:6:10	Bool
+sym	90:6:11-91:6:12	SymColon
+id	92:6:13-95:6:16	Set
+kw	96:6:17-101:6:22	KwWhere
+sym	104:7:3-104:7:3	SymOpenVirtualBrace
+id	104:7:3-108:7:7	true
+sym	110:7:9-111:7:10	SymColon
+id	112:7:11-116:7:15	Bool
+sym	119:8:3-119:8:3	SymVirtualSemi
+id	119:8:3-124:8:8	false
+sym	125:8:9-126:8:10	SymColon
+id	127:8:11-131:8:15	Bool
+markup	132:9:1-142:10:1	#+end_src\n
+markup	142:10:1-142:10:1	
+#end	ok	25

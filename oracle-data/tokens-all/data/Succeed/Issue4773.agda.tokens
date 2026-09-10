@@ -1,0 +1,118 @@
+#agda-tokens	1
+#file	Succeed/Issue4773.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-06-23, issue #4773
+comment	37:2:1-107:2:71	-- reported by gallais, originally reported on mailing list by mechvel
+comment	109:4:1-132:4:24	-- Regression in 2.5.1:
+comment	133:5:1-187:5:55	-- import directives applied to modules no longer warn
+comment	188:6:1-223:6:36	-- when private names are mentioned
+comment	225:8:1-255:8:31	-- {-# OPTIONS -v scope:40 #-}
+sym	257:10:1-257:10:1	SymOpenVirtualBrace
+kw	257:10:1-263:10:7	KwModule
+sym	264:10:8-265:10:9	SymUnderscore
+kw	266:10:10-271:10:15	KwWhere
+comment	273:12:1-280:12:8	-- MWE:
+comment	281:13:1-288:13:8	-------
+sym	290:15:1-290:15:1	SymOpenVirtualBrace
+sym	290:15:1-290:15:1	SymCloseVirtualBrace
+sym	290:15:1-290:15:1	SymVirtualSemi
+kw	290:15:1-296:15:7	KwModule
+id	297:15:8-298:15:9	M
+kw	299:15:10-304:15:15	KwWhere
+sym	307:16:3-307:16:3	SymOpenVirtualBrace
+kw	307:16:3-314:16:10	KwPrivate
+sym	319:17:5-319:17:5	SymOpenVirtualBrace
+id	319:17:5-320:17:6	X
+sym	321:17:7-322:17:8	SymEqual
+id	323:17:9-326:17:12	Set
+sym	331:18:5-331:18:5	SymVirtualSemi
+id	331:18:5-332:18:6	Y
+sym	333:18:7-334:18:8	SymEqual
+id	335:18:9-338:18:12	Set
+sym	343:19:5-343:19:5	SymVirtualSemi
+id	343:19:5-344:19:6	Z
+sym	345:19:7-346:19:8	SymEqual
+id	347:19:9-350:19:12	Set
+sym	352:21:1-352:21:1	SymCloseVirtualBrace
+sym	352:21:1-352:21:1	SymCloseVirtualBrace
+sym	352:21:1-352:21:1	SymVirtualSemi
+kw	352:21:1-358:21:7	KwModule
+id	359:21:8-360:21:9	N
+sym	362:21:11-363:21:12	SymEqual
+id	364:21:13-365:21:14	M
+kw	366:21:15-371:21:20	KwUsing
+sym	373:21:22-374:21:23	SymOpenParen
+id	374:21:23-375:21:24	X
+sym	375:21:24-376:21:25	SymCloseParen
+kw	377:21:26-385:21:34	KwRenaming
+sym	386:21:35-387:21:36	SymOpenParen
+id	387:21:36-388:21:37	Y
+id	389:21:38-391:21:40	to
+id	392:21:41-394:21:43	Y'
+sym	394:21:43-395:21:44	SymCloseParen
+kw	396:21:45-402:21:51	KwHiding
+sym	403:21:52-404:21:53	SymOpenParen
+id	404:21:53-405:21:54	Z
+sym	405:21:54-406:21:55	SymCloseParen
+comment	408:23:1-442:23:35	-- EXPECTED: warning about X, Y, Z
+comment	444:25:1-493:25:50	-- Extended original example, using 'open M args'
+comment	494:26:1-543:26:50	-------------------------------------------------
+sym	545:28:1-545:28:1	SymVirtualSemi
+kw	545:28:1-551:28:7	KwModule
+id	552:28:8-553:28:9	A
+sym	554:28:10-555:28:11	SymOpenParen
+id	555:28:11-556:28:12	X
+sym	557:28:13-558:28:14	SymColon
+id	559:28:15-563:28:19	Set₁
+sym	563:28:19-564:28:20	SymCloseParen
+kw	565:28:21-570:28:26	KwWhere
+sym	572:29:2-572:29:2	SymOpenVirtualBrace
+id	572:29:2-573:29:3	Y
+sym	574:29:4-575:29:5	SymEqual
+id	576:29:6-577:29:7	X
+sym	579:31:1-579:31:1	SymCloseVirtualBrace
+sym	579:31:1-579:31:1	SymVirtualSemi
+kw	579:31:1-585:31:7	KwModule
+id	586:31:8-587:31:9	B
+sym	588:31:10-589:31:11	SymOpenParen
+id	589:31:11-590:31:12	X
+sym	591:31:13-592:31:14	SymColon
+id	593:31:15-597:31:19	Set₁
+sym	597:31:19-598:31:20	SymCloseParen
+kw	599:31:21-604:31:26	KwWhere
+sym	607:32:3-607:32:3	SymOpenVirtualBrace
+kw	607:32:3-611:32:7	KwOpen
+id	612:32:8-613:32:9	A
+id	614:32:10-615:32:11	X
+kw	616:32:12-621:32:17	KwUsing
+sym	622:32:18-623:32:19	SymOpenParen
+id	623:32:19-624:32:20	Y
+sym	624:32:20-625:32:21	SymCloseParen
+sym	628:33:3-628:33:3	SymVirtualSemi
+kw	628:33:3-635:33:10	KwPrivate
+sym	636:33:11-636:33:11	SymOpenVirtualBrace
+id	636:33:11-637:33:12	Z
+sym	638:33:13-639:33:14	SymEqual
+id	640:33:15-643:33:18	Set
+sym	645:35:1-645:35:1	SymCloseVirtualBrace
+sym	645:35:1-645:35:1	SymCloseVirtualBrace
+sym	645:35:1-645:35:1	SymVirtualSemi
+kw	645:35:1-649:35:5	KwOpen
+id	650:35:6-651:35:7	B
+id	652:35:8-655:35:11	Set
+kw	656:35:12-664:35:20	KwRenaming
+sym	665:35:21-666:35:22	SymOpenParen
+id	666:35:22-667:35:23	Y
+id	668:35:24-670:35:26	to
+id	671:35:27-673:35:29	Y'
+sym	673:35:29-674:35:30	SymCloseParen
+kw	675:35:31-683:35:39	KwRenaming
+sym	684:35:40-685:35:41	SymOpenParen
+id	685:35:41-686:35:42	Z
+id	687:35:43-689:35:45	to
+id	690:35:46-692:35:48	Z'
+sym	692:35:48-693:35:49	SymCloseParen
+comment	695:37:1-726:37:32	-- EXPECTED: warning about Y, Z
+comment	728:39:1-749:39:22	-- Y' is not in scope
+comment	750:40:1-762:40:13	-- test = Y'
+#end	ok	114

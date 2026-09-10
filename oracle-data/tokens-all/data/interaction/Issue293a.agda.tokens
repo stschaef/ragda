@@ -1,0 +1,338 @@
+#agda-tokens	1
+#file	interaction/Issue293a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-36:1:36	--universe-polymorphism
+sym	37:1:37-40:1:40	SymClosePragma
+sym	42:3:1-42:3:1	SymVirtualSemi
+kw	42:3:1-48:3:7	KwModule
+id	49:3:8-58:3:17	Issue293a
+kw	59:3:18-64:3:23	KwWhere
+sym	66:5:1-66:5:1	SymOpenVirtualBrace
+sym	66:5:1-66:5:1	SymCloseVirtualBrace
+sym	66:5:1-66:5:1	SymVirtualSemi
+kw	66:5:1-70:5:5	KwOpen
+kw	71:5:6-77:5:12	KwImport
+qid	78:5:13-92:5:27	78:5:13-83:5:18=Agda	83:5:18-92:5:27=Primitive
+kw	95:6:3-100:6:8	KwUsing
+sym	101:6:9-102:6:10	SymOpenParen
+id	102:6:10-107:6:15	Level
+sym	107:6:15-108:6:16	SymSemi
+id	109:6:17-112:6:20	_⊔_
+sym	112:6:20-113:6:21	SymCloseParen
+kw	114:6:22-122:6:30	KwRenaming
+sym	123:6:31-124:6:32	SymOpenParen
+id	124:6:32-129:6:37	lzero
+id	130:6:38-132:6:40	to
+id	133:6:41-137:6:45	zero
+sym	137:6:45-138:6:46	SymSemi
+id	139:6:47-143:6:51	lsuc
+id	144:6:52-146:6:54	to
+id	147:6:55-150:6:58	suc
+sym	150:6:58-151:6:59	SymCloseParen
+comment	153:8:1-225:8:73	------------------------------------------------------------------------
+sym	227:10:1-227:10:1	SymVirtualSemi
+kw	227:10:1-233:10:7	KwRecord
+id	234:10:8-243:10:17	RawMonoid
+id	244:10:18-245:10:19	c
+id	246:10:20-247:10:21	ℓ
+sym	248:10:22-249:10:23	SymColon
+id	250:10:24-253:10:27	Set
+sym	254:10:28-255:10:29	SymOpenParen
+id	255:10:29-258:10:32	suc
+sym	259:10:33-260:10:34	SymOpenParen
+id	260:10:34-261:10:35	c
+id	262:10:36-263:10:37	⊔
+id	264:10:38-265:10:39	ℓ
+sym	265:10:39-266:10:40	SymCloseParen
+sym	266:10:40-267:10:41	SymCloseParen
+kw	268:10:42-273:10:47	KwWhere
+sym	276:11:3-276:11:3	SymOpenVirtualBrace
+kw	276:11:3-282:11:9	KwInfixL
+lit	283:11:10-284:11:11	LitNat	7
+id	285:11:12-288:11:15	_∙_
+sym	291:12:3-291:12:3	SymVirtualSemi
+kw	291:12:3-296:12:8	KwInfix
+lit	298:12:10-299:12:11	LitNat	4
+id	300:12:12-303:12:15	_≈_
+sym	306:13:3-306:13:3	SymVirtualSemi
+kw	306:13:3-311:13:8	KwField
+sym	316:14:5-316:14:5	SymOpenVirtualBrace
+id	316:14:5-323:14:12	Carrier
+sym	324:14:13-325:14:14	SymColon
+id	326:14:15-329:14:18	Set
+id	330:14:19-331:14:20	c
+sym	336:15:5-336:15:5	SymVirtualSemi
+id	336:15:5-339:15:8	_≈_
+sym	344:15:13-345:15:14	SymColon
+id	346:15:15-353:15:22	Carrier
+sym	354:15:23-355:15:24	SymArrow
+id	356:15:25-363:15:32	Carrier
+sym	364:15:33-365:15:34	SymArrow
+id	366:15:35-369:15:38	Set
+id	370:15:39-371:15:40	ℓ
+sym	376:16:5-376:16:5	SymVirtualSemi
+id	376:16:5-379:16:8	_∙_
+sym	384:16:13-385:16:14	SymColon
+id	386:16:15-393:16:22	Carrier
+sym	394:16:23-395:16:24	SymArrow
+id	396:16:25-403:16:32	Carrier
+sym	404:16:33-405:16:34	SymArrow
+id	406:16:35-413:16:42	Carrier
+sym	418:17:5-418:17:5	SymVirtualSemi
+id	418:17:5-419:17:6	ε
+sym	426:17:13-427:17:14	SymColon
+id	428:17:15-435:17:22	Carrier
+sym	437:19:1-437:19:1	SymCloseVirtualBrace
+sym	437:19:1-437:19:1	SymCloseVirtualBrace
+sym	437:19:1-437:19:1	SymVirtualSemi
+kw	437:19:1-443:19:7	KwModule
+id	444:19:8-445:19:9	M
+sym	446:19:10-447:19:11	SymOpenParen
+id	447:19:11-449:19:13	rm
+sym	450:19:14-451:19:15	SymColon
+id	452:19:16-461:19:25	RawMonoid
+id	462:19:26-466:19:30	zero
+id	467:19:31-471:19:35	zero
+sym	471:19:35-472:19:36	SymCloseParen
+kw	473:19:37-478:19:42	KwWhere
+sym	482:21:3-482:21:3	SymOpenVirtualBrace
+kw	482:21:3-486:21:7	KwOpen
+id	487:21:8-496:21:17	RawMonoid
+id	497:21:18-499:21:20	rm
+sym	503:23:3-503:23:3	SymVirtualSemi
+id	503:23:3-506:23:6	thm
+sym	507:23:7-508:23:8	SymColon
+kw	509:23:9-510:23:10	KwForall
+id	511:23:11-512:23:12	x
+sym	513:23:13-514:23:14	SymArrow
+id	515:23:15-516:23:16	x
+id	517:23:17-518:23:18	∙
+id	519:23:19-520:23:20	ε
+id	521:23:21-522:23:22	≈
+id	523:23:23-524:23:24	x
+sym	527:24:3-527:24:3	SymVirtualSemi
+id	527:24:3-530:24:6	thm
+sym	531:24:7-532:24:8	SymEqual
+sym	533:24:9-537:24:13	SymQuestionMark
+comment	541:26:3-576:26:38	-- Previous agda2-goal-and-context:
+comment	580:28:3-607:28:30	-- rm : RawMonoid zero zero
+comment	610:29:3-637:29:30	-- ------------------------
+comment	640:30:3-677:30:40	-- Goal: (x : RawMonoid.Carrier rm) →
+comment	680:31:3-745:31:68	--       RawMonoid._≈_ rm (RawMonoid._∙_ rm x (RawMonoid.ε rm)) x
+comment	749:33:3-783:33:37	-- Current agda2-goal-and-context:
+comment	787:35:3-814:35:30	-- rm : RawMonoid zero zero
+comment	817:36:3-844:36:30	-- ------------------------
+comment	847:37:3-881:37:37	-- Goal: (x : Carrier) → x ∙ ε ≈ x
+comment	883:39:1-955:39:73	------------------------------------------------------------------------
+sym	957:41:1-957:41:1	SymCloseVirtualBrace
+sym	957:41:1-957:41:1	SymVirtualSemi
+kw	957:41:1-963:41:7	KwRecord
+id	964:41:8-974:41:18	RawMonoid′
+sym	975:41:19-976:41:20	SymColon
+id	977:41:21-981:41:25	Set₁
+kw	982:41:26-987:41:31	KwWhere
+sym	990:42:3-990:42:3	SymOpenVirtualBrace
+kw	990:42:3-996:42:9	KwInfixL
+lit	997:42:10-998:42:11	LitNat	7
+id	999:42:12-1002:42:15	_∙_
+sym	1005:43:3-1005:43:3	SymVirtualSemi
+kw	1005:43:3-1010:43:8	KwInfix
+lit	1012:43:10-1013:43:11	LitNat	4
+id	1014:43:12-1017:43:15	_≈_
+sym	1020:44:3-1020:44:3	SymVirtualSemi
+kw	1020:44:3-1025:44:8	KwField
+sym	1030:45:5-1030:45:5	SymOpenVirtualBrace
+id	1030:45:5-1037:45:12	Carrier
+sym	1038:45:13-1039:45:14	SymColon
+id	1040:45:15-1043:45:18	Set
+sym	1048:46:5-1048:46:5	SymVirtualSemi
+id	1048:46:5-1051:46:8	_≈_
+sym	1056:46:13-1057:46:14	SymColon
+id	1058:46:15-1065:46:22	Carrier
+sym	1066:46:23-1067:46:24	SymArrow
+id	1068:46:25-1075:46:32	Carrier
+sym	1076:46:33-1077:46:34	SymArrow
+id	1078:46:35-1081:46:38	Set
+sym	1086:47:5-1086:47:5	SymVirtualSemi
+id	1086:47:5-1089:47:8	_∙_
+sym	1094:47:13-1095:47:14	SymColon
+id	1096:47:15-1103:47:22	Carrier
+sym	1104:47:23-1105:47:24	SymArrow
+id	1106:47:25-1113:47:32	Carrier
+sym	1114:47:33-1115:47:34	SymArrow
+id	1116:47:35-1123:47:42	Carrier
+sym	1128:48:5-1128:48:5	SymVirtualSemi
+id	1128:48:5-1129:48:6	ε
+sym	1136:48:13-1137:48:14	SymColon
+id	1138:48:15-1145:48:22	Carrier
+sym	1148:51:1-1148:51:1	SymCloseVirtualBrace
+sym	1148:51:1-1148:51:1	SymCloseVirtualBrace
+sym	1148:51:1-1148:51:1	SymVirtualSemi
+kw	1148:51:1-1154:51:7	KwModule
+id	1155:51:8-1157:51:10	M′
+sym	1158:51:11-1159:51:12	SymOpenParen
+id	1159:51:12-1161:51:14	rm
+sym	1162:51:15-1163:51:16	SymColon
+id	1164:51:17-1174:51:27	RawMonoid′
+sym	1174:51:27-1175:51:28	SymCloseParen
+kw	1176:51:29-1181:51:34	KwWhere
+sym	1185:53:3-1185:53:3	SymOpenVirtualBrace
+kw	1185:53:3-1189:53:7	KwOpen
+id	1190:53:8-1200:53:18	RawMonoid′
+id	1201:53:19-1203:53:21	rm
+sym	1207:55:3-1207:55:3	SymVirtualSemi
+id	1207:55:3-1211:55:7	thm′
+sym	1212:55:8-1213:55:9	SymColon
+kw	1214:55:10-1215:55:11	KwForall
+id	1216:55:12-1217:55:13	x
+sym	1218:55:14-1219:55:15	SymArrow
+id	1220:55:16-1221:55:17	x
+id	1222:55:18-1223:55:19	∙
+id	1224:55:20-1225:55:21	ε
+id	1226:55:22-1227:55:23	≈
+id	1228:55:24-1229:55:25	x
+sym	1232:56:3-1232:56:3	SymVirtualSemi
+id	1232:56:3-1236:56:7	thm′
+sym	1237:56:8-1238:56:9	SymEqual
+sym	1239:56:10-1243:56:14	SymQuestionMark
+comment	1247:58:3-1294:58:50	-- Previous and current agda2-goal-and-context:
+comment	1298:60:3-1316:60:21	-- rm : RawMonoid′
+comment	1319:61:3-1337:61:21	-- ---------------
+comment	1340:62:3-1374:62:37	-- Goal: (x : Carrier) → x ∙ ε ≈ x
+comment	1376:64:1-1448:64:73	------------------------------------------------------------------------
+comment	1450:66:1-1471:66:22	-- UP isn't relevant.
+sym	1473:68:1-1473:68:1	SymCloseVirtualBrace
+sym	1473:68:1-1473:68:1	SymVirtualSemi
+kw	1473:68:1-1479:68:7	KwRecord
+id	1480:68:8-1490:68:18	RawMonoid″
+sym	1491:68:19-1492:68:20	SymOpenParen
+id	1492:68:20-1499:68:27	Carrier
+sym	1500:68:28-1501:68:29	SymColon
+id	1502:68:30-1505:68:33	Set
+sym	1505:68:33-1506:68:34	SymCloseParen
+sym	1507:68:35-1508:68:36	SymColon
+id	1509:68:37-1513:68:41	Set₁
+kw	1514:68:42-1519:68:47	KwWhere
+sym	1522:69:3-1522:69:3	SymOpenVirtualBrace
+kw	1522:69:3-1528:69:9	KwInfixL
+lit	1529:69:10-1530:69:11	LitNat	7
+id	1531:69:12-1534:69:15	_∙_
+sym	1537:70:3-1537:70:3	SymVirtualSemi
+kw	1537:70:3-1542:70:8	KwInfix
+lit	1544:70:10-1545:70:11	LitNat	4
+id	1546:70:12-1549:70:15	_≈_
+sym	1552:71:3-1552:71:3	SymVirtualSemi
+kw	1552:71:3-1557:71:8	KwField
+sym	1562:72:5-1562:72:5	SymOpenVirtualBrace
+id	1562:72:5-1565:72:8	_≈_
+sym	1570:72:13-1571:72:14	SymColon
+id	1572:72:15-1579:72:22	Carrier
+sym	1580:72:23-1581:72:24	SymArrow
+id	1582:72:25-1589:72:32	Carrier
+sym	1590:72:33-1591:72:34	SymArrow
+id	1592:72:35-1595:72:38	Set
+sym	1600:73:5-1600:73:5	SymVirtualSemi
+id	1600:73:5-1603:73:8	_∙_
+sym	1608:73:13-1609:73:14	SymColon
+id	1610:73:15-1617:73:22	Carrier
+sym	1618:73:23-1619:73:24	SymArrow
+id	1620:73:25-1627:73:32	Carrier
+sym	1628:73:33-1629:73:34	SymArrow
+id	1630:73:35-1637:73:42	Carrier
+sym	1642:74:5-1642:74:5	SymVirtualSemi
+id	1642:74:5-1643:74:6	ε
+sym	1650:74:13-1651:74:14	SymColon
+id	1652:74:15-1659:74:22	Carrier
+sym	1661:76:1-1661:76:1	SymCloseVirtualBrace
+sym	1661:76:1-1661:76:1	SymCloseVirtualBrace
+sym	1661:76:1-1661:76:1	SymVirtualSemi
+kw	1661:76:1-1665:76:5	KwData
+id	1666:76:6-1670:76:10	Bool
+sym	1671:76:11-1672:76:12	SymColon
+id	1673:76:13-1676:76:16	Set
+kw	1677:76:17-1682:76:22	KwWhere
+sym	1685:77:3-1685:77:3	SymOpenVirtualBrace
+id	1685:77:3-1689:77:7	true
+id	1690:77:8-1695:77:13	false
+sym	1696:77:14-1697:77:15	SymColon
+id	1698:77:16-1702:77:20	Bool
+sym	1704:79:1-1704:79:1	SymCloseVirtualBrace
+sym	1704:79:1-1704:79:1	SymVirtualSemi
+kw	1704:79:1-1708:79:5	KwData
+id	1709:79:6-1713:79:10	List
+sym	1714:79:11-1715:79:12	SymOpenParen
+id	1715:79:12-1716:79:13	A
+sym	1717:79:14-1718:79:15	SymColon
+id	1719:79:16-1722:79:19	Set
+sym	1722:79:19-1723:79:20	SymCloseParen
+sym	1724:79:21-1725:79:22	SymColon
+id	1726:79:23-1729:79:26	Set
+kw	1730:79:27-1735:79:32	KwWhere
+sym	1738:80:3-1738:80:3	SymOpenVirtualBrace
+id	1738:80:3-1740:80:5	[]
+sym	1742:80:7-1743:80:8	SymColon
+id	1767:80:32-1771:80:36	List
+id	1772:80:37-1773:80:38	A
+sym	1776:81:3-1776:81:3	SymVirtualSemi
+id	1776:81:3-1779:81:6	_∷_
+sym	1780:81:7-1781:81:8	SymColon
+sym	1782:81:9-1783:81:10	SymOpenParen
+id	1783:81:10-1784:81:11	x
+sym	1785:81:12-1786:81:13	SymColon
+id	1787:81:14-1788:81:15	A
+sym	1788:81:15-1789:81:16	SymCloseParen
+sym	1789:81:16-1790:81:17	SymOpenParen
+id	1790:81:17-1792:81:19	xs
+sym	1793:81:20-1794:81:21	SymColon
+id	1795:81:22-1799:81:26	List
+id	1800:81:27-1801:81:28	A
+sym	1801:81:28-1802:81:29	SymCloseParen
+sym	1803:81:30-1804:81:31	SymArrow
+id	1805:81:32-1809:81:36	List
+id	1810:81:37-1811:81:38	A
+sym	1813:83:1-1813:83:1	SymCloseVirtualBrace
+sym	1813:83:1-1813:83:1	SymVirtualSemi
+kw	1813:83:1-1819:83:7	KwModule
+id	1820:83:8-1822:83:10	M″
+sym	1823:83:11-1824:83:12	SymOpenParen
+id	1824:83:12-1826:83:14	rm
+sym	1827:83:15-1828:83:16	SymColon
+id	1829:83:17-1839:83:27	RawMonoid″
+sym	1840:83:28-1841:83:29	SymOpenParen
+id	1841:83:29-1845:83:33	List
+id	1846:83:34-1850:83:38	Bool
+sym	1850:83:38-1851:83:39	SymCloseParen
+sym	1851:83:39-1852:83:40	SymCloseParen
+kw	1853:83:41-1858:83:46	KwWhere
+sym	1862:85:3-1862:85:3	SymOpenVirtualBrace
+kw	1862:85:3-1866:85:7	KwOpen
+id	1867:85:8-1877:85:18	RawMonoid″
+id	1878:85:19-1880:85:21	rm
+sym	1884:87:3-1884:87:3	SymVirtualSemi
+id	1884:87:3-1888:87:7	thm″
+sym	1889:87:8-1890:87:9	SymColon
+kw	1891:87:10-1892:87:11	KwForall
+id	1893:87:12-1894:87:13	x
+sym	1895:87:14-1896:87:15	SymArrow
+id	1897:87:16-1898:87:17	x
+id	1899:87:18-1900:87:19	∙
+id	1901:87:20-1902:87:21	ε
+id	1903:87:22-1904:87:23	≈
+id	1905:87:24-1906:87:25	x
+sym	1909:88:3-1909:88:3	SymVirtualSemi
+id	1909:88:3-1913:88:7	thm″
+sym	1914:88:8-1915:88:9	SymEqual
+sym	1916:88:10-1920:88:14	SymQuestionMark
+comment	1924:90:3-1959:90:38	-- Previous agda2-goal-and-context:
+comment	1963:92:3-1993:92:33	-- rm : RawMonoid″ (List Bool)
+comment	1996:93:3-2026:93:33	-- ---------------------------
+comment	2029:94:3-2055:94:29	-- Goal: (x : List Bool) →
+comment	2058:95:3-2126:95:71	--       RawMonoid″._≈_ rm (RawMonoid″._∙_ rm x (RawMonoid″.ε rm)) x
+comment	2130:97:3-2164:97:37	-- Current agda2-goal-and-context:
+comment	2168:99:3-2198:99:33	-- rm : RawMonoid″ (List Bool)
+comment	2201:100:3-2231:100:33	-- ---------------------------
+comment	2234:101:3-2270:101:39	-- Goal: (x : List Bool) → x ∙ ε ≈ x
+#end	ok	334

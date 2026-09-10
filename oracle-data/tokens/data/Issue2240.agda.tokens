@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Issue2240.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-47:4:30	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-47:4:30=List
+sym	48:5:1-48:5:1	SymVirtualSemi
+kw	48:5:1-52:5:5	KwOpen
+kw	53:5:6-59:5:12	KwImport
+qid	60:5:13-83:5:36	60:5:13-65:5:18=Agda	65:5:18-73:5:26=Builtin	73:5:26-83:5:36=Reflection
+sym	84:6:1-84:6:1	SymVirtualSemi
+kw	84:6:1-88:6:5	KwOpen
+kw	89:6:6-95:6:12	KwImport
+qid	96:6:13-113:6:30	96:6:13-101:6:18=Agda	101:6:18-109:6:26=Builtin	109:6:26-113:6:30=Unit
+sym	115:8:1-115:8:1	SymVirtualSemi
+kw	115:8:1-124:8:10	KwPostulate
+sym	127:9:3-127:9:3	SymOpenVirtualBrace
+id	127:9:3-128:9:4	A
+sym	129:9:5-130:9:6	SymColon
+id	131:9:7-134:9:10	Set
+sym	136:11:1-136:11:1	SymCloseVirtualBrace
+sym	136:11:1-136:11:1	SymVirtualSemi
+kw	136:11:1-142:11:7	KwModule
+sym	143:11:8-144:11:9	SymUnderscore
+sym	145:11:10-146:11:11	SymOpenParen
+id	146:11:11-147:11:12	X
+sym	148:11:13-149:11:14	SymColon
+id	150:11:15-153:11:18	Set
+sym	153:11:18-154:11:19	SymCloseParen
+kw	155:11:20-160:11:25	KwWhere
+sym	164:13:3-164:13:3	SymOpenVirtualBrace
+kw	164:13:3-169:13:8	KwMacro
+sym	174:14:5-174:14:5	SymOpenVirtualBrace
+id	174:14:5-178:14:9	give
+sym	179:14:10-180:14:11	SymColon
+id	181:14:12-185:14:16	Name
+sym	186:14:17-187:14:18	SymArrow
+id	188:14:19-192:14:23	Term
+sym	193:14:24-194:14:25	SymArrow
+id	195:14:26-197:14:28	TC
+id	198:14:29-199:14:30	⊤
+sym	204:15:5-204:15:5	SymVirtualSemi
+id	204:15:5-208:15:9	give
+id	209:15:10-210:15:11	x
+id	211:15:12-215:15:16	goal
+sym	216:15:17-217:15:18	SymEqual
+id	218:15:19-223:15:24	unify
+sym	224:15:25-225:15:26	SymOpenParen
+id	225:15:26-228:15:29	def
+id	229:15:30-230:15:31	x
+id	231:15:32-233:15:34	[]
+sym	233:15:34-234:15:35	SymCloseParen
+id	235:15:36-239:15:40	goal
+sym	243:17:3-243:17:3	SymCloseVirtualBrace
+sym	243:17:3-243:17:3	SymVirtualSemi
+id	243:17:3-244:17:4	B
+sym	245:17:5-246:17:6	SymColon
+id	247:17:7-250:17:10	Set
+sym	253:18:3-253:18:3	SymVirtualSemi
+id	253:18:3-254:18:4	B
+sym	255:18:5-256:18:6	SymEqual
+id	257:18:7-261:18:11	give
+id	262:18:12-263:18:13	A
+#end	ok	67

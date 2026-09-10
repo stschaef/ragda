@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Succeed/Issue1346Import.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-08-17, issue #1346
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+kw	38:3:1-42:3:5	KwOpen
+kw	43:3:6-49:3:12	KwImport
+id	50:3:13-59:3:22	Issue1346
+comment	61:5:1-107:5:47	-- Repeating the definitions of Issue1346.agda
+sym	109:7:1-109:7:1	SymVirtualSemi
+kw	109:7:1-116:7:8	KwPrivate
+sym	119:8:3-119:8:3	SymOpenVirtualBrace
+id	119:8:3-124:8:8	test₁
+sym	125:8:9-126:8:10	SymColon
+id	127:8:11-132:8:16	List⁺
+id	133:8:17-137:8:21	Bool
+sym	140:9:3-140:9:3	SymVirtualSemi
+id	140:9:3-145:9:8	test₁
+sym	146:9:9-147:9:10	SymEqual
+id	148:9:11-152:9:15	true
+id	153:9:16-154:9:17	∷
+id	155:9:18-160:9:23	false
+id	161:9:24-162:9:25	∷
+id	163:9:26-165:9:28	[]
+comment	167:9:30-196:9:59	-- mixing _∷_ of _×_ and List
+sym	200:11:3-200:11:3	SymVirtualSemi
+id	200:11:3-205:11:8	test₂
+sym	206:11:9-207:11:10	SymColon
+kw	208:11:11-209:11:12	KwForall
+sym	209:11:12-210:11:13	SymOpenBrace
+id	210:11:13-211:11:14	A
+sym	212:11:15-213:11:16	SymColon
+id	214:11:17-217:11:20	Set
+sym	217:11:20-218:11:21	SymCloseBrace
+sym	219:11:22-220:11:23	SymArrow
+id	221:11:24-222:11:25	A
+sym	223:11:26-224:11:27	SymArrow
+id	225:11:28-229:11:32	List
+id	230:11:33-231:11:34	A
+id	232:11:35-233:11:36	×
+id	234:11:37-239:11:42	List⁺
+id	240:11:43-241:11:44	A
+id	242:11:45-243:11:46	×
+id	244:11:47-249:11:52	List⁺
+id	250:11:53-251:11:54	A
+sym	254:12:3-254:12:3	SymVirtualSemi
+id	254:12:3-259:12:8	test₂
+id	260:12:9-261:12:10	a
+sym	262:12:11-263:12:12	SymEqual
+id	264:12:13-266:12:15	[]
+id	267:12:16-268:12:17	,
+id	269:12:18-270:12:19	a
+id	271:12:20-272:12:21	∷
+id	273:12:22-275:12:24	[]
+id	276:12:25-277:12:26	,
+id	278:12:27-279:12:28	a
+id	280:12:29-281:12:30	∷
+id	282:12:31-283:12:32	a
+id	284:12:33-285:12:34	∷
+id	286:12:35-288:12:37	[]
+comment	290:12:39-318:12:67	-- mixing _,_ and _∷_ of _×_
+#end	ok	58

@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Succeed/Issue6380.agda
+#filetype	AgdaFileType
+comment	1:1:1-66:1:66	-- Andreas, 2022-12-04, issue #6380, reported by Felix Cherubini.
+sym	68:3:1-68:3:1	SymOpenVirtualBrace
+kw	68:3:1-77:3:10	KwPostulate
+sym	80:4:3-80:4:3	SymOpenVirtualBrace
+id	80:4:3-81:4:4	B
+id	82:4:5-83:4:6	C
+sym	84:4:7-85:4:8	SymColon
+id	86:4:9-89:4:12	Set
+sym	92:5:3-92:5:3	SymVirtualSemi
+id	92:5:3-93:5:4	b
+sym	96:5:7-97:5:8	SymColon
+id	98:5:9-99:5:10	B
+sym	102:6:3-102:6:3	SymVirtualSemi
+id	102:6:3-103:6:4	c
+sym	106:6:7-107:6:8	SymColon
+id	108:6:9-109:6:10	C
+sym	111:8:1-111:8:1	SymCloseVirtualBrace
+sym	111:8:1-111:8:1	SymVirtualSemi
+kw	111:8:1-117:8:7	KwRecord
+id	118:8:8-119:8:9	R
+sym	120:8:10-121:8:11	SymColon
+id	122:8:12-125:8:15	Set
+kw	126:8:16-131:8:21	KwWhere
+sym	134:9:3-134:9:3	SymOpenVirtualBrace
+kw	134:9:3-142:9:11	KwInstance
+sym	147:10:5-147:10:5	SymOpenVirtualBrace
+id	147:10:5-165:10:23	irrelevantInstance
+sym	166:10:24-167:10:25	SymEqual
+id	168:10:26-169:10:27	b
+sym	173:12:3-173:12:3	SymCloseVirtualBrace
+sym	173:12:3-173:12:3	SymVirtualSemi
+id	173:12:3-182:12:12	something
+sym	183:12:13-184:12:14	SymColon
+id	185:12:15-186:12:16	C
+sym	187:12:17-188:12:18	SymArrow
+id	189:12:19-190:12:20	C
+sym	193:13:3-193:13:3	SymVirtualSemi
+id	193:13:3-202:13:12	something
+id	203:13:13-204:13:14	c
+sym	205:13:15-206:13:16	SymEqual
+id	207:13:17-208:13:18	c
+sym	210:15:1-210:15:1	SymCloseVirtualBrace
+sym	210:15:1-210:15:1	SymVirtualSemi
+kw	210:15:1-219:15:10	KwPostulate
+sym	220:15:11-220:15:11	SymOpenVirtualBrace
+id	220:15:11-221:15:12	r
+sym	222:15:13-223:15:14	SymColon
+id	224:15:15-225:15:16	R
+sym	226:16:1-226:16:1	SymCloseVirtualBrace
+sym	226:16:1-226:16:1	SymVirtualSemi
+kw	226:16:1-230:16:5	KwOpen
+id	231:16:6-232:16:7	R
+sym	233:16:8-235:16:10	SymDoubleOpenBrace False
+sym	235:16:10-238:16:13	SymEllipsis
+sym	238:16:13-239:16:14	SymCloseBrace
+sym	239:16:14-240:16:15	SymCloseBrace
+sym	242:18:1-242:18:1	SymVirtualSemi
+kw	242:18:1-250:18:9	KwInstance
+sym	251:18:10-251:18:10	SymOpenVirtualBrace
+sym	251:18:10-252:18:11	SymUnderscore
+sym	253:18:12-254:18:13	SymEqual
+id	255:18:14-256:18:15	r
+sym	258:20:1-258:20:1	SymCloseVirtualBrace
+sym	258:20:1-258:20:1	SymVirtualSemi
+sym	258:20:1-259:20:2	SymUnderscore
+sym	260:20:3-261:20:4	SymEqual
+id	263:20:6-272:20:15	something
+id	273:20:16-274:20:17	c
+comment	275:21:1-334:21:60	-- This used to trigger an InstanceWithExplicitArg warning.
+#end	ok	69

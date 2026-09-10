@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	Issue883.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2017-07-28, issue #883
+comment	36:2:1-98:2:63	-- Was fixed by making rewrite not go through abstract syntax.
+sym	100:4:1-100:4:1	SymOpenVirtualBrace
+kw	100:4:1-104:4:5	KwOpen
+kw	105:4:6-111:4:12	KwImport
+qid	112:4:13-133:4:34	112:4:13-117:4:18=Agda	117:4:18-125:4:26=Builtin	125:4:26-133:4:34=Equality
+sym	135:6:1-135:6:1	SymVirtualSemi
+id	135:6:1-139:6:5	test
+sym	140:6:6-141:6:7	SymColon
+sym	142:6:8-143:6:9	SymOpenParen
+id	143:6:9-144:6:10	A
+sym	145:6:11-146:6:12	SymColon
+id	147:6:13-150:6:16	Set
+sym	150:6:16-151:6:17	SymCloseParen
+sym	152:6:18-153:6:19	SymArrow
+sym	154:6:20-155:6:21	SymOpenParen
+id	155:6:21-156:6:22	a
+sym	157:6:23-158:6:24	SymColon
+id	159:6:25-160:6:26	A
+sym	160:6:26-161:6:27	SymCloseParen
+sym	162:6:28-163:6:29	SymArrow
+id	164:6:30-165:6:31	A
+sym	166:7:1-166:7:1	SymVirtualSemi
+id	166:7:1-170:7:5	test
+id	171:7:6-172:7:7	A
+id	173:7:8-174:7:9	a
+kw	175:7:10-182:7:17	KwRewrite
+id	183:7:18-187:7:22	refl
+sym	188:7:23-189:7:24	SymOpenBrace
+id	189:7:24-190:7:25	x
+sym	191:7:26-192:7:27	SymEqual
+id	193:7:28-194:7:29	a
+sym	194:7:29-195:7:30	SymCloseBrace
+sym	196:7:31-197:7:32	SymEqual
+id	198:7:33-199:7:34	a
+comment	201:9:1-208:9:8	-- WAS:
+comment	209:10:1-239:10:31	-- Setω !=< Level of type Setω
+comment	240:11:1-270:11:31	-- when checking that the type
+comment	271:12:1-295:12:25	-- (A : Set) (a w : A) →
+comment	296:13:1-350:13:55	-- _≡_ {_6 A w} {_A_9 A w} (_x_10 A w) (_x_10 A w) → A
+comment	351:14:1-399:14:49	-- of the generated with function is well-formed
+comment	401:16:1-419:16:19	-- Should succeed.
+#end	ok	42

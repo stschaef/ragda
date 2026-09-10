@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/Issue847.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue847
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-28:3:5	KwData
+id	29:3:6-30:3:7	⊥
+sym	31:3:8-32:3:9	SymColon
+id	33:3:10-36:3:13	Set
+kw	37:3:14-42:3:19	KwWhere
+sym	44:5:1-44:5:1	SymOpenVirtualBrace
+sym	44:5:1-44:5:1	SymCloseVirtualBrace
+sym	44:5:1-44:5:1	SymVirtualSemi
+id	44:5:1-47:5:4	bad
+sym	48:5:5-49:5:6	SymColon
+id	50:5:7-51:5:8	⊥
+sym	52:6:1-52:6:1	SymVirtualSemi
+id	52:6:1-55:6:4	bad
+sym	56:6:5-57:6:6	SymEqual
+id	58:6:7-62:6:11	bad′
+kw	65:7:3-70:7:8	KwWhere
+sym	73:8:3-73:8:3	SymOpenVirtualBrace
+kw	73:8:3-81:8:11	KwAbstract
+sym	86:9:5-86:9:5	SymOpenVirtualBrace
+id	86:9:5-90:9:9	bad′
+sym	91:9:10-92:9:11	SymColon
+id	93:9:12-94:9:13	⊥
+sym	99:10:5-99:10:5	SymVirtualSemi
+id	99:10:5-103:10:9	bad′
+sym	104:10:10-105:10:11	SymEqual
+id	106:10:12-109:10:15	bad
+#end	ok	33

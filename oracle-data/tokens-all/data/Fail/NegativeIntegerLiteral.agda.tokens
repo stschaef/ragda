@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/NegativeIntegerLiteral.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-05-02
+comment	24:2:1-107:2:84	-- As of now, we have no negative integer literals, and these parse as identifiers.
+sym	109:4:1-109:4:1	SymOpenVirtualBrace
+kw	109:4:1-115:4:7	KwModule
+sym	116:4:8-117:4:9	SymUnderscore
+kw	118:4:10-123:4:15	KwWhere
+sym	125:6:1-125:6:1	SymOpenVirtualBrace
+sym	125:6:1-125:6:1	SymCloseVirtualBrace
+sym	125:6:1-125:6:1	SymVirtualSemi
+kw	125:6:1-129:6:5	KwOpen
+kw	130:6:6-136:6:12	KwImport
+qid	137:6:13-151:6:27	137:6:13-144:6:20=Common	144:6:20-151:6:27=Prelude
+sym	153:8:1-153:8:1	SymVirtualSemi
+id	153:8:1-154:8:2	n
+sym	155:8:3-156:8:4	SymColon
+id	157:8:5-160:8:8	Nat
+sym	161:9:1-161:9:1	SymVirtualSemi
+id	161:9:1-162:9:2	n
+sym	163:9:3-164:9:4	SymEqual
+lit	165:9:5-167:9:7	LitNat	-1
+comment	169:11:1-208:11:40	-- Should give error "not in scope: -1"
+#end	ok	21

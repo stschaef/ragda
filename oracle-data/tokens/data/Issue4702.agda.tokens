@@ -1,0 +1,78 @@
+#agda-tokens	1
+#file	Issue4702.agda
+#filetype	AgdaFileType
+comment	1:1:1-62:1:62	-- Andreas, 2021-01-28 documenting #4702, reported by gallais
+sym	64:3:1-64:3:1	SymOpenVirtualBrace
+kw	64:3:1-68:3:5	KwOpen
+kw	69:3:6-75:3:12	KwImport
+qid	76:3:13-92:3:29	76:3:13-81:3:18=Agda	81:3:18-89:3:26=Builtin	89:3:26-92:3:29=Nat
+sym	94:5:1-94:5:1	SymVirtualSemi
+id	94:5:1-102:5:9	case_of_
+sym	103:5:10-104:5:11	SymColon
+sym	105:5:12-106:5:13	SymOpenBrace
+id	106:5:13-107:5:14	A
+id	108:5:15-109:5:16	B
+sym	110:5:17-111:5:18	SymColon
+id	112:5:19-115:5:22	Set
+sym	115:5:22-116:5:23	SymCloseBrace
+sym	117:5:24-118:5:25	SymArrow
+id	119:5:26-120:5:27	A
+sym	121:5:28-122:5:29	SymArrow
+sym	123:5:30-124:5:31	SymOpenParen
+id	124:5:31-125:5:32	A
+sym	126:5:33-127:5:34	SymArrow
+id	128:5:35-129:5:36	B
+sym	129:5:36-130:5:37	SymCloseParen
+sym	131:5:38-132:5:39	SymArrow
+id	133:5:40-134:5:41	B
+sym	135:6:1-135:6:1	SymVirtualSemi
+id	135:6:1-139:6:5	case
+id	140:6:6-141:6:7	x
+id	142:6:8-144:6:10	of
+id	145:6:11-146:6:12	f
+sym	147:6:13-148:6:14	SymEqual
+id	149:6:15-150:6:16	f
+id	151:6:17-152:6:18	x
+comment	154:8:1-211:8:58	-- Needed for making `plus` pass the termination checker.
+comment	212:9:1-278:9:67	-- Used to be automatic via `--auto-inline`, since 2.6.2 this flag
+comment	279:10:1-300:10:22	-- is off by default.
+sym	302:12:1-302:12:1	SymVirtualSemi
+sym	302:12:1-305:12:4	SymOpenPragma
+kw	306:12:5-312:12:11	KwINLINE
+str	313:12:12-321:12:20	case_of_
+sym	322:12:21-325:12:24	SymClosePragma
+sym	327:14:1-327:14:1	SymVirtualSemi
+id	327:14:1-331:14:5	plus
+sym	332:14:6-333:14:7	SymColon
+id	334:14:8-337:14:11	Nat
+sym	338:14:12-339:14:13	SymArrow
+id	340:14:14-343:14:17	Nat
+sym	344:14:18-345:14:19	SymArrow
+id	346:14:20-349:14:23	Nat
+sym	350:15:1-350:15:1	SymVirtualSemi
+id	350:15:1-354:15:5	plus
+id	355:15:6-356:15:7	m
+id	357:15:8-358:15:9	n
+sym	359:15:10-360:15:11	SymEqual
+id	361:15:12-365:15:16	case
+id	366:15:17-367:15:18	m
+id	368:15:19-370:15:21	of
+sym	371:15:22-372:15:23	SymLambda
+sym	376:16:4-377:16:5	SymOpenBrace
+id	378:16:6-382:16:10	zero
+sym	386:16:14-387:16:15	SymArrow
+id	388:16:16-389:16:17	n
+sym	393:17:4-394:17:5	SymSemi
+sym	395:17:6-396:17:7	SymOpenParen
+id	396:17:7-399:17:10	suc
+id	400:17:11-401:17:12	m
+sym	401:17:12-402:17:13	SymCloseParen
+sym	403:17:14-404:17:15	SymArrow
+id	405:17:16-408:17:19	suc
+sym	409:17:20-410:17:21	SymOpenParen
+id	410:17:21-414:17:25	plus
+id	415:17:26-416:17:27	m
+id	417:17:28-418:17:29	n
+sym	418:17:29-419:17:30	SymCloseParen
+sym	423:18:4-424:18:5	SymCloseBrace
+#end	ok	74

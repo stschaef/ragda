@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue6276.lagda.tex
+#filetype	TexFileType
+markup	1:1:1-13:1:13	\\begin{code}
+sym	14:2:1-14:2:1	SymOpenVirtualBrace
+kw	14:2:1-20:2:7	KwRecord
+id	21:2:8-22:2:9	R
+sym	23:2:10-24:2:11	SymOpenParen
+id	24:2:11-25:2:12	A
+sym	26:2:13-27:2:14	SymColon
+id	28:2:15-31:2:18	Set
+sym	31:2:18-32:2:19	SymCloseParen
+sym	33:2:20-34:2:21	SymColon
+id	35:2:22-38:2:25	Set
+sym	40:4:1-40:4:1	SymVirtualSemi
+kw	40:4:1-46:4:7	KwRecord
+id	47:4:8-48:4:9	R
+id	49:4:10-50:4:11	A
+kw	51:4:12-56:4:17	KwWhere
+markup	57:5:1-67:5:11	\\end{code}
+tex	67:5:11-68:6:1	\n
+sym	68:6:1-68:6:1	SymOpenVirtualBrace
+sym	68:6:1-68:6:1	SymCloseVirtualBrace
+markup	68:6:1-68:6:1	
+#end	ok	21

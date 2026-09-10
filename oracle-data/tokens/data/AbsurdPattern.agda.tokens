@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	AbsurdPattern.agda
+#filetype	AgdaFileType
+comment	2:2:1-72:2:71	-- Pattern matching on a (decidably) empty type allows you to omit the
+comment	73:3:1-92:3:20	-- right-hand side.
+sym	93:4:1-93:4:1	SymOpenVirtualBrace
+kw	93:4:1-99:4:7	KwModule
+id	100:4:8-113:4:21	AbsurdPattern
+kw	114:4:22-119:4:27	KwWhere
+sym	121:6:1-121:6:1	SymOpenVirtualBrace
+sym	121:6:1-121:6:1	SymCloseVirtualBrace
+sym	121:6:1-121:6:1	SymVirtualSemi
+kw	121:6:1-125:6:5	KwData
+id	126:6:6-131:6:11	Empty
+sym	132:6:12-133:6:13	SymColon
+id	134:6:14-137:6:17	Set
+kw	138:6:18-143:6:23	KwWhere
+sym	145:8:1-145:8:1	SymOpenVirtualBrace
+sym	145:8:1-145:8:1	SymCloseVirtualBrace
+sym	145:8:1-145:8:1	SymVirtualSemi
+id	145:8:1-155:8:11	elim-Empty
+sym	156:8:12-157:8:13	SymColon
+sym	158:8:14-159:8:15	SymOpenBrace
+id	159:8:15-160:8:16	A
+sym	161:8:17-162:8:18	SymColon
+id	163:8:19-166:8:22	Set
+sym	166:8:22-167:8:23	SymCloseBrace
+sym	168:8:24-170:8:26	SymArrow
+id	171:8:27-176:8:32	Empty
+sym	177:8:33-179:8:35	SymArrow
+id	180:8:36-181:8:37	A
+sym	182:9:1-182:9:1	SymVirtualSemi
+id	182:9:1-192:9:11	elim-Empty
+sym	193:9:12-194:9:13	SymOpenParen
+sym	194:9:13-195:9:14	SymCloseParen
+#end	ok	32

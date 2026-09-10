@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/Sections-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-20:1:20=Common	20:1:20-27:1:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-38:3:10	KwPostulate
+sym	41:4:3-41:4:3	SymOpenVirtualBrace
+id	41:4:3-49:4:11	foo_bar_
+sym	50:4:12-51:4:13	SymColon
+sym	52:4:14-53:4:15	SymOpenParen
+id	53:4:15-54:4:16	b
+sym	55:4:17-56:4:18	SymColon
+id	57:4:19-61:4:23	Bool
+sym	61:4:23-62:4:24	SymCloseParen
+sym	63:4:25-64:4:26	SymArrow
+id	65:4:27-67:4:29	if
+id	68:4:30-69:4:31	b
+id	70:4:32-74:4:36	then
+id	75:4:37-78:4:40	Nat
+id	79:4:41-83:4:45	else
+id	84:4:46-88:4:50	Bool
+sym	89:4:51-90:4:52	SymArrow
+id	91:4:53-94:4:56	Set
+sym	96:6:1-96:6:1	SymCloseVirtualBrace
+sym	96:6:1-96:6:1	SymVirtualSemi
+id	96:6:1-100:6:5	Test
+sym	101:6:6-102:6:7	SymColon
+id	103:6:8-106:6:11	Set
+sym	107:7:1-107:7:1	SymVirtualSemi
+id	107:7:1-111:7:5	Test
+sym	112:7:6-113:7:7	SymEqual
+id	114:7:8-121:7:15	foo_bar
+lit	122:7:16-123:7:17	LitNat	5
+#end	ok	33

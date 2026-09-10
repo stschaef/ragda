@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Fail/Issue1391d.agda
+#filetype	AgdaFileType
+comment	1:1:1-70:1:70	-- Andreas, 2014-01-09, illegal double hiding info in typed bindings.
+sym	72:3:1-72:3:1	SymOpenVirtualBrace
+kw	72:3:1-81:3:10	KwPostulate
+sym	84:4:3-84:4:3	SymOpenVirtualBrace
+id	84:4:3-86:4:5	ok
+sym	88:4:7-89:4:8	SymColon
+sym	90:4:9-91:4:10	SymDot
+sym	91:4:10-92:4:11	SymOpenParen
+id	92:4:11-93:4:12	A
+sym	94:4:13-95:4:14	SymOpenBrace
+id	95:4:14-96:4:15	B
+sym	96:4:15-97:4:16	SymCloseBrace
+sym	98:4:17-99:4:18	SymColon
+id	100:4:19-103:4:22	Set
+sym	103:4:22-104:4:23	SymCloseParen
+sym	105:4:24-106:4:25	SymArrow
+id	107:4:26-110:4:29	Set
+sym	113:5:3-113:5:3	SymVirtualSemi
+id	113:5:3-116:5:6	bad
+sym	117:5:7-118:5:8	SymColon
+sym	119:5:9-120:5:10	SymDot
+sym	120:5:10-121:5:11	SymOpenParen
+id	121:5:11-122:5:12	A
+sym	123:5:13-124:5:14	SymOpenBrace
+sym	124:5:14-125:5:15	SymDot
+id	125:5:15-126:5:16	B
+sym	126:5:16-127:5:17	SymCloseBrace
+sym	128:5:18-129:5:19	SymColon
+id	130:5:20-133:5:23	Set
+sym	133:5:23-134:5:24	SymCloseParen
+sym	135:5:25-136:5:26	SymArrow
+id	137:5:27-140:5:30	Set
+#end	ok	32

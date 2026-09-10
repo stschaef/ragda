@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	Fail/Issue1429.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-02-13
+comment	24:2:1-69:2:46	-- Termination errors in parametrized modules
+sym	71:4:1-71:4:1	SymOpenVirtualBrace
+kw	71:4:1-77:4:7	KwModule
+id	78:4:8-87:4:17	Issue1429
+sym	88:4:18-89:4:19	SymOpenParen
+id	89:4:19-90:4:20	A
+sym	91:4:21-92:4:22	SymColon
+id	93:4:23-96:4:26	Set
+sym	96:4:26-97:4:27	SymCloseParen
+sym	98:4:28-99:4:29	SymOpenParen
+id	99:4:29-100:4:30	f
+sym	101:4:31-102:4:32	SymColon
+id	103:4:33-104:4:34	A
+sym	105:4:35-106:4:36	SymArrow
+id	107:4:37-108:4:38	A
+sym	108:4:38-109:4:39	SymCloseParen
+kw	110:4:40-115:4:45	KwWhere
+sym	119:6:3-119:6:3	SymOpenVirtualBrace
+id	119:6:3-123:6:7	test
+sym	124:6:8-125:6:9	SymColon
+id	126:6:10-127:6:11	A
+sym	128:6:12-129:6:13	SymArrow
+id	130:6:14-131:6:15	A
+sym	134:7:3-134:7:3	SymVirtualSemi
+id	134:7:3-138:7:7	test
+id	139:7:8-140:7:9	a
+sym	141:7:10-142:7:11	SymEqual
+id	143:7:12-147:7:16	test
+sym	148:7:17-149:7:18	SymOpenParen
+id	149:7:18-150:7:19	f
+id	151:7:20-152:7:21	a
+sym	152:7:21-153:7:22	SymCloseParen
+comment	155:9:1-188:9:34	-- should report problematic call
+comment	189:10:1-191:10:3	--
+comment	192:11:1-209:11:18	--     test (f a)
+comment	210:12:1-212:12:3	--
+comment	213:13:1-219:13:7	-- not
+comment	220:14:1-222:14:3	--
+comment	223:15:1-241:15:19	--     test (f₁ a)
+#end	ok	40

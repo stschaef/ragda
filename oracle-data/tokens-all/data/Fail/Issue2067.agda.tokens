@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Fail/Issue2067.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-46:4:29	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-46:4:29=Nat
+sym	48:6:1-48:6:1	SymVirtualSemi
+kw	48:6:1-54:6:7	KwModule
+id	55:6:8-56:6:9	M
+sym	57:6:10-58:6:11	SymOpenParen
+id	58:6:11-59:6:12	n
+sym	60:6:13-61:6:14	SymColon
+id	62:6:15-65:6:18	Nat
+sym	65:6:18-66:6:19	SymCloseParen
+kw	67:6:20-72:6:25	KwWhere
+sym	76:8:3-76:8:3	SymOpenVirtualBrace
+kw	76:8:3-85:8:12	KwPostulate
+sym	86:8:13-86:8:13	SymOpenVirtualBrace
+id	86:8:13-87:8:14	A
+sym	88:8:15-89:8:16	SymColon
+id	90:8:17-93:8:20	Set
+sym	95:10:1-95:10:1	SymCloseVirtualBrace
+sym	95:10:1-95:10:1	SymCloseVirtualBrace
+sym	95:10:1-95:10:1	SymVirtualSemi
+kw	95:10:1-101:10:7	KwModule
+id	102:10:8-104:10:10	M₁
+sym	105:10:11-106:10:12	SymOpenParen
+id	106:10:12-107:10:13	m
+sym	108:10:14-109:10:15	SymColon
+id	110:10:16-113:10:19	Nat
+sym	113:10:19-114:10:20	SymCloseParen
+kw	115:10:21-120:10:26	KwWhere
+sym	124:12:3-124:12:3	SymOpenVirtualBrace
+kw	124:12:3-128:12:7	KwOpen
+kw	129:12:8-135:12:14	KwModule
+id	136:12:15-138:12:17	Mm
+sym	139:12:18-140:12:19	SymEqual
+id	141:12:20-142:12:21	M
+id	143:12:22-144:12:23	m
+sym	148:14:3-148:14:3	SymVirtualSemi
+id	148:14:3-151:14:6	bar
+sym	152:14:7-153:14:8	SymColon
+qid	154:14:9-157:14:12	154:14:9-156:14:11=M	156:14:11-157:14:12=A
+sym	158:14:13-159:14:14	SymOpenParen
+id	159:14:14-160:14:15	m
+id	161:14:16-162:14:17	+
+lit	163:14:18-164:14:19	LitNat	1
+sym	164:14:19-165:14:20	SymCloseParen
+sym	168:15:3-168:15:3	SymVirtualSemi
+id	168:15:3-171:15:6	bar
+sym	172:15:7-173:15:8	SymEqual
+id	174:15:9-175:15:10	m
+comment	177:15:12-199:15:34	-- Nat !=< M.A (m + 1)
+comment	201:17:1-213:17:13	-- postulate
+comment	214:18:1-226:18:13	--   n : Nat
+comment	228:20:1-242:20:15	-- foo : M.A n
+comment	243:21:1-257:21:15	-- foo = {!n!}
+#end	ok	61

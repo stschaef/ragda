@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	Issue2487-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-29:1:29	--prop
+str	30:1:30-41:1:41	--rewriting
+sym	42:1:42-45:1:45	SymClosePragma
+sym	46:2:1-46:2:1	SymVirtualSemi
+kw	46:2:1-52:2:7	KwModule
+id	53:2:8-64:2:19	Issue2487-2
+kw	65:2:20-70:2:25	KwWhere
+sym	72:4:1-72:4:1	SymOpenVirtualBrace
+sym	72:4:1-72:4:1	SymCloseVirtualBrace
+sym	72:4:1-72:4:1	SymVirtualSemi
+kw	72:4:1-78:4:7	KwImport
+qid	79:4:8-98:4:27	79:4:8-89:4:18=Issue2487	89:4:18-98:4:27=Infective
+#end	ok	16

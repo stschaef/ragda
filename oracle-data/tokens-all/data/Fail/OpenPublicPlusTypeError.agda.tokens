@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Fail/OpenPublicPlusTypeError.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	OpenPublicPlusTypeError
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-45:3:7	KwModule
+id	46:3:8-47:3:9	X
+kw	48:3:10-53:3:15	KwWhere
+sym	57:5:3-57:5:3	SymOpenVirtualBrace
+kw	57:5:3-66:5:12	KwPostulate
+sym	67:5:13-67:5:13	SymOpenVirtualBrace
+id	67:5:13-68:5:14	D
+sym	69:5:15-70:5:16	SymColon
+id	71:5:17-74:5:20	Set
+sym	76:7:1-76:7:1	SymCloseVirtualBrace
+sym	76:7:1-76:7:1	SymCloseVirtualBrace
+sym	76:7:1-76:7:1	SymVirtualSemi
+kw	76:7:1-80:7:5	KwOpen
+id	81:7:6-82:7:7	X
+kw	83:7:8-89:7:14	KwPublic
+sym	91:9:1-91:9:1	SymVirtualSemi
+kw	91:9:1-100:9:10	KwPostulate
+sym	101:9:11-101:9:11	SymOpenVirtualBrace
+id	101:9:11-102:9:12	x
+sym	103:9:13-104:9:14	SymColon
+id	105:9:15-106:9:16	D
+sym	108:11:1-108:11:1	SymCloseVirtualBrace
+sym	108:11:1-108:11:1	SymVirtualSemi
+id	108:11:1-121:11:14	typeIncorrect
+sym	122:11:15-123:11:16	SymColon
+id	124:11:17-127:11:20	Set
+sym	128:12:1-128:12:1	SymVirtualSemi
+id	128:12:1-141:12:14	typeIncorrect
+sym	142:12:15-143:12:16	SymEqual
+id	144:12:17-148:12:21	Set1
+#end	ok	37

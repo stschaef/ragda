@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	Fail/Issue1194m.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+sym	8:1:8-9:1:9	SymUnderscore
+kw	10:1:10-15:1:15	KwWhere
+sym	17:3:1-17:3:1	SymOpenVirtualBrace
+sym	17:3:1-17:3:1	SymCloseVirtualBrace
+sym	17:3:1-17:3:1	SymVirtualSemi
+kw	17:3:1-26:3:10	KwPostulate
+sym	27:3:11-27:3:11	SymOpenVirtualBrace
+id	27:3:11-28:3:12	D
+sym	29:3:13-30:3:14	SymColon
+id	31:3:15-34:3:18	Set
+sym	36:5:1-36:5:1	SymCloseVirtualBrace
+sym	36:5:1-36:5:1	SymVirtualSemi
+kw	36:5:1-42:5:7	KwModule
+id	43:5:8-44:5:9	A
+kw	45:5:10-50:5:15	KwWhere
+sym	54:7:3-54:7:3	SymOpenVirtualBrace
+kw	54:7:3-60:7:9	KwInfixR
+lit	61:7:10-62:7:11	LitNat	5
+id	63:7:12-66:7:15	_∷_
+sym	70:9:3-70:9:3	SymVirtualSemi
+kw	70:9:3-79:9:12	KwPostulate
+sym	84:10:5-84:10:5	SymOpenVirtualBrace
+id	84:10:5-87:10:8	_∷_
+sym	88:10:9-89:10:10	SymColon
+id	90:10:11-94:10:15	Set₁
+sym	95:10:16-96:10:17	SymArrow
+id	97:10:18-98:10:19	D
+sym	99:10:20-100:10:21	SymArrow
+id	101:10:22-102:10:23	D
+sym	104:12:1-104:12:1	SymCloseVirtualBrace
+sym	104:12:1-104:12:1	SymCloseVirtualBrace
+sym	104:12:1-104:12:1	SymVirtualSemi
+kw	104:12:1-110:12:7	KwModule
+id	111:12:8-112:12:9	B
+kw	113:12:10-118:12:15	KwWhere
+sym	122:14:3-122:14:3	SymOpenVirtualBrace
+kw	122:14:3-127:14:8	KwInfix
+lit	128:14:9-129:14:10	LitNat	5
+id	130:14:11-133:14:14	_∷_
+sym	137:16:3-137:16:3	SymVirtualSemi
+kw	137:16:3-146:16:12	KwPostulate
+sym	151:17:5-151:17:5	SymOpenVirtualBrace
+id	151:17:5-154:17:8	_∷_
+sym	155:17:9-156:17:10	SymColon
+id	157:17:11-161:17:15	Set₁
+sym	162:17:16-163:17:17	SymArrow
+id	164:17:18-168:17:22	Set₁
+sym	169:17:23-170:17:24	SymArrow
+id	171:17:25-172:17:26	D
+sym	174:19:1-174:19:1	SymCloseVirtualBrace
+sym	174:19:1-174:19:1	SymCloseVirtualBrace
+sym	174:19:1-174:19:1	SymVirtualSemi
+kw	174:19:1-178:19:5	KwOpen
+id	179:19:6-180:19:7	A
+sym	181:20:1-181:20:1	SymVirtualSemi
+kw	181:20:1-185:20:5	KwOpen
+id	186:20:6-187:20:7	B
+sym	189:22:1-189:22:1	SymVirtualSemi
+id	189:22:1-192:22:4	foo
+sym	193:22:5-194:22:6	SymColon
+id	195:22:7-196:22:8	D
+sym	197:23:1-197:23:1	SymVirtualSemi
+id	197:23:1-200:23:4	foo
+sym	201:23:5-202:23:6	SymEqual
+id	203:23:7-206:23:10	Set
+id	207:23:11-208:23:12	∷
+id	209:23:13-212:23:16	Set
+comment	214:25:1-232:25:19	-- Expected error:
+comment	233:26:1-235:26:3	--
+comment	236:27:1-261:27:26	-- <preciseErrorLocation>
+comment	262:28:1-313:28:52	-- Ambiguous name _∷_. It could refer to any one of
+comment	314:29:1-337:29:24	--   A._∷_ bound at ...
+comment	338:30:1-361:30:24	--   B._∷_ bound at ...
+#end	ok	75

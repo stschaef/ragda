@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	NoQualifiedInstances-InAnonymousModule.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-37:1:37	--no-qualified-instances
+sym	38:1:38-41:1:41	SymClosePragma
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-49:3:7	KwModule
+id	50:3:8-88:3:46	NoQualifiedInstances-InAnonymousModule
+kw	89:3:47-94:3:52	KwWhere
+sym	96:5:1-96:5:1	SymOpenVirtualBrace
+sym	96:5:1-96:5:1	SymCloseVirtualBrace
+sym	96:5:1-96:5:1	SymVirtualSemi
+kw	96:5:1-105:5:10	KwPostulate
+sym	108:6:3-108:6:3	SymOpenVirtualBrace
+id	108:6:3-109:6:4	A
+sym	110:6:5-111:6:6	SymColon
+id	112:6:7-115:6:10	Set
+sym	118:7:3-118:7:3	SymVirtualSemi
+id	118:7:3-119:7:4	f
+sym	120:7:5-121:7:6	SymColon
+sym	122:7:7-124:7:9	SymDoubleOpenBrace False
+id	124:7:9-125:7:10	A
+sym	125:7:10-126:7:11	SymCloseBrace
+sym	126:7:11-127:7:12	SymCloseBrace
+sym	128:7:13-129:7:14	SymArrow
+id	130:7:15-131:7:16	A
+sym	133:9:1-133:9:1	SymCloseVirtualBrace
+sym	133:9:1-133:9:1	SymVirtualSemi
+kw	133:9:1-139:9:7	KwModule
+sym	140:9:8-141:9:9	SymUnderscore
+kw	142:9:10-147:9:15	KwWhere
+sym	148:9:16-148:9:16	SymOpenVirtualBrace
+kw	148:9:16-157:9:25	KwPostulate
+sym	158:9:26-158:9:26	SymOpenVirtualBrace
+kw	158:9:26-166:9:34	KwInstance
+sym	167:9:35-167:9:35	SymOpenVirtualBrace
+id	167:9:35-168:9:36	a
+sym	169:9:37-170:9:38	SymColon
+id	171:9:39-172:9:40	A
+sym	174:11:1-174:11:1	SymCloseVirtualBrace
+sym	174:11:1-174:11:1	SymCloseVirtualBrace
+sym	174:11:1-174:11:1	SymCloseVirtualBrace
+sym	174:11:1-174:11:1	SymVirtualSemi
+id	174:11:1-178:11:5	test
+sym	179:11:6-180:11:7	SymColon
+id	181:11:8-182:11:9	A
+sym	183:12:1-183:12:1	SymVirtualSemi
+id	183:12:1-187:12:5	test
+sym	188:12:6-189:12:7	SymEqual
+id	190:12:8-191:12:9	f
+#end	ok	50

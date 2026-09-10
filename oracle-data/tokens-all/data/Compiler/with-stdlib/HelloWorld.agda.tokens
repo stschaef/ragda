@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	Compiler/with-stdlib/HelloWorld.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-38:3:7	KwModule
+id	39:3:8-49:3:18	HelloWorld
+kw	50:3:19-55:3:24	KwWhere
+sym	57:5:1-57:5:1	SymOpenVirtualBrace
+sym	57:5:1-57:5:1	SymCloseVirtualBrace
+sym	57:5:1-57:5:1	SymVirtualSemi
+kw	57:5:1-61:5:5	KwOpen
+kw	62:5:6-68:5:12	KwImport
+id	69:5:13-71:5:15	IO
+sym	72:6:1-72:6:1	SymVirtualSemi
+kw	72:6:1-76:6:5	KwOpen
+kw	77:6:6-83:6:12	KwImport
+qid	84:6:13-95:6:24	84:6:13-89:6:18=Data	89:6:18-95:6:24=String
+sym	96:7:1-96:7:1	SymVirtualSemi
+kw	96:7:1-100:7:5	KwOpen
+kw	101:7:6-107:7:12	KwImport
+qid	108:7:13-117:7:22	108:7:13-113:7:18=Data	113:7:18-117:7:22=Unit
+sym	118:8:1-118:8:1	SymVirtualSemi
+kw	118:8:1-122:8:5	KwOpen
+kw	123:8:6-129:8:12	KwImport
+id	130:8:13-135:8:18	Level
+kw	136:8:19-141:8:24	KwUsing
+sym	142:8:25-143:8:26	SymOpenParen
+id	143:8:26-145:8:28	0ℓ
+sym	145:8:28-146:8:29	SymCloseParen
+sym	148:10:1-148:10:1	SymVirtualSemi
+id	148:10:1-152:10:5	main
+sym	153:10:6-154:10:7	SymEqual
+id	155:10:8-158:10:11	run
+sym	159:10:12-160:10:13	SymOpenBrace
+id	160:10:13-162:10:15	0ℓ
+sym	162:10:15-163:10:16	SymCloseBrace
+sym	164:10:17-165:10:18	SymOpenParen
+id	165:10:18-173:10:26	putStrLn
+lit	174:10:27-188:10:41	LitString	Hello World!
+sym	188:10:41-189:10:42	SymCloseParen
+#end	ok	42

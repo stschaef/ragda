@@ -1,0 +1,184 @@
+#agda-tokens	1
+#file	Fail/Issue7832.agda
+#filetype	AgdaFileType
+comment	1:1:1-75:1:75	-- Andreas, 2025-05-07, issue #7862, report and test case by Jonathan Chan
+comment	76:2:1-152:2:77	-- Matching against non-eta record constructors should count as proper match
+comment	153:3:1-188:3:36	-- just like for data constructors.
+comment	190:5:1-226:5:37	-- {-# OPTIONS -v tc.polarity:15 #-}
+comment	227:6:1-258:6:32	-- {-# OPTIONS -v tc.pos:40 #-}
+sym	260:8:1-260:8:1	SymOpenVirtualBrace
+kw	260:8:1-264:8:5	KwOpen
+kw	265:8:6-271:8:12	KwImport
+qid	272:8:13-293:8:34	272:8:13-277:8:18=Agda	277:8:18-285:8:26=Builtin	285:8:26-293:8:34=Equality
+sym	295:10:1-295:10:1	SymVirtualSemi
+kw	295:10:1-301:10:7	KwModule
+sym	302:10:8-303:10:9	SymUnderscore
+sym	304:10:10-305:10:11	SymOpenParen
+id	305:10:11-306:10:12	A
+sym	307:10:13-308:10:14	SymColon
+id	309:10:15-312:10:18	Set
+sym	312:10:18-313:10:19	SymCloseParen
+sym	314:10:20-315:10:21	SymOpenParen
+id	315:10:21-318:10:24	_<_
+sym	319:10:25-320:10:26	SymColon
+id	321:10:27-322:10:28	A
+sym	323:10:29-324:10:30	SymArrow
+id	325:10:31-326:10:32	A
+sym	327:10:33-328:10:34	SymArrow
+id	329:10:35-332:10:38	Set
+sym	332:10:38-333:10:39	SymCloseParen
+kw	334:10:40-339:10:45	KwWhere
+sym	341:12:1-341:12:1	SymOpenVirtualBrace
+sym	341:12:1-341:12:1	SymCloseVirtualBrace
+sym	341:12:1-341:12:1	SymVirtualSemi
+kw	341:12:1-347:12:7	KwRecord
+id	348:12:8-351:12:11	Acc
+sym	352:12:12-353:12:13	SymOpenParen
+id	353:12:13-354:12:14	k
+sym	355:12:15-356:12:16	SymColon
+id	357:12:17-358:12:18	A
+sym	358:12:18-359:12:19	SymCloseParen
+sym	360:12:20-361:12:21	SymColon
+id	362:12:22-365:12:25	Set
+kw	366:12:26-371:12:31	KwWhere
+sym	374:13:3-374:13:3	SymOpenVirtualBrace
+kw	374:13:3-381:13:10	KwPatternSyn
+sym	384:14:3-384:14:3	SymVirtualSemi
+kw	384:14:3-393:14:12	KwInductive
+sym	396:15:3-396:15:3	SymVirtualSemi
+kw	396:15:3-411:15:18	KwNoEta
+comment	412:15:19-459:15:66	-- this makes it behave like a data constructor
+sym	462:16:3-462:16:3	SymVirtualSemi
+kw	462:16:3-473:16:14	KwConstructor
+id	474:16:15-478:16:19	acc<
+sym	481:17:3-481:17:3	SymVirtualSemi
+kw	481:17:3-486:17:8	KwField
+sym	487:17:9-487:17:9	SymOpenVirtualBrace
+id	487:17:9-490:17:12	acc
+sym	491:17:13-492:17:14	SymColon
+kw	493:17:15-494:17:16	KwForall
+id	495:17:17-496:17:18	j
+sym	497:17:19-498:17:20	SymArrow
+id	499:17:21-500:17:22	j
+id	501:17:23-502:17:24	<
+id	503:17:25-504:17:26	k
+sym	505:17:27-506:17:28	SymArrow
+id	507:17:29-510:17:32	Acc
+id	511:17:33-512:17:34	j
+comment	514:19:1-562:19:49	-- Behavior should be the same as for data type:
+comment	563:20:1-565:20:3	--
+comment	566:21:1-597:21:32	-- data Acc (k : A) : Set where
+comment	598:22:1-639:22:42	--   acc< : (∀ j → j < k → Acc j) → Acc k
+sym	641:24:1-641:24:1	SymCloseVirtualBrace
+sym	641:24:1-641:24:1	SymCloseVirtualBrace
+sym	641:24:1-641:24:1	SymVirtualSemi
+kw	641:24:1-647:24:7	KwModule
+sym	648:24:8-649:24:9	SymUnderscore
+sym	650:24:10-651:24:11	SymOpenParen
+id	651:24:11-653:24:13	U'
+sym	654:24:14-655:24:15	SymColon
+kw	656:24:16-657:24:17	KwForall
+id	658:24:18-659:24:19	k
+sym	660:24:20-661:24:21	SymArrow
+sym	662:24:22-663:24:23	SymOpenParen
+id	663:24:23-665:24:25	U<
+sym	666:24:26-667:24:27	SymColon
+kw	668:24:28-669:24:29	KwForall
+id	670:24:30-671:24:31	j
+sym	672:24:32-673:24:33	SymArrow
+id	674:24:34-675:24:35	j
+id	676:24:36-677:24:37	<
+id	678:24:38-679:24:39	k
+sym	680:24:40-681:24:41	SymArrow
+id	682:24:42-685:24:45	Set
+sym	685:24:45-686:24:46	SymCloseParen
+sym	687:24:47-688:24:48	SymArrow
+id	689:24:49-692:24:52	Set
+sym	692:24:52-693:24:53	SymCloseParen
+kw	694:24:54-699:24:59	KwWhere
+sym	703:26:3-703:26:3	SymOpenVirtualBrace
+id	703:26:3-705:26:5	U<
+sym	706:26:6-707:26:7	SymColon
+kw	708:26:8-709:26:9	KwForall
+sym	710:26:10-711:26:11	SymOpenBrace
+id	711:26:11-712:26:12	k
+sym	712:26:12-713:26:13	SymCloseBrace
+sym	714:26:14-715:26:15	SymArrow
+id	716:26:16-719:26:19	Acc
+id	720:26:20-721:26:21	k
+sym	722:26:22-723:26:23	SymArrow
+kw	724:26:24-725:26:25	KwForall
+id	726:26:26-727:26:27	j
+sym	728:26:28-729:26:29	SymArrow
+id	730:26:30-731:26:31	j
+id	732:26:32-733:26:33	<
+id	734:26:34-735:26:35	k
+sym	736:26:36-737:26:37	SymArrow
+id	738:26:38-741:26:41	Set
+sym	744:27:3-744:27:3	SymVirtualSemi
+id	744:27:3-746:27:5	U<
+sym	747:27:6-748:27:7	SymOpenParen
+id	748:27:7-752:27:11	acc<
+id	753:27:12-754:27:13	f
+sym	754:27:13-755:27:14	SymCloseParen
+id	756:27:15-757:27:16	j
+id	758:27:17-761:27:20	j<k
+sym	762:27:21-763:27:22	SymEqual
+id	764:27:23-766:27:25	U'
+id	767:27:26-768:27:27	j
+sym	769:27:28-770:27:29	SymOpenParen
+id	770:27:29-772:27:31	U<
+sym	773:27:32-774:27:33	SymOpenParen
+id	774:27:33-775:27:34	f
+id	776:27:35-777:27:36	j
+id	778:27:37-781:27:40	j<k
+sym	781:27:40-782:27:41	SymCloseParen
+sym	782:27:41-783:27:42	SymCloseParen
+sym	787:29:3-787:29:3	SymVirtualSemi
+id	787:29:3-792:29:8	lemma
+sym	793:29:9-794:29:10	SymColon
+kw	795:29:11-796:29:12	KwForall
+sym	797:29:13-798:29:14	SymOpenBrace
+id	798:29:14-799:29:15	i
+id	800:29:16-801:29:17	j
+sym	801:29:17-802:29:18	SymCloseBrace
+sym	803:29:19-804:29:20	SymOpenParen
+id	804:29:20-809:29:25	accj₁
+id	810:29:26-815:29:31	accj₂
+sym	816:29:32-817:29:33	SymColon
+id	818:29:34-821:29:37	Acc
+id	822:29:38-823:29:39	j
+sym	823:29:39-824:29:40	SymCloseParen
+sym	825:29:41-826:29:42	SymOpenParen
+id	826:29:42-830:29:46	i<j₁
+id	831:29:47-835:29:51	i<j₂
+sym	836:29:52-837:29:53	SymColon
+id	838:29:54-839:29:55	i
+id	840:29:56-841:29:57	<
+id	842:29:58-843:29:59	j
+sym	843:29:59-844:29:60	SymCloseParen
+sym	845:29:61-846:29:62	SymArrow
+id	847:29:63-849:29:65	U<
+id	850:29:66-855:29:71	accj₁
+id	856:29:72-857:29:73	i
+id	858:29:74-862:29:78	i<j₁
+id	863:29:79-864:29:80	≡
+id	865:29:81-867:29:83	U<
+id	868:29:84-873:29:89	accj₂
+id	874:29:90-875:29:91	i
+id	876:29:92-880:29:96	i<j₂
+sym	883:30:3-883:30:3	SymVirtualSemi
+id	883:30:3-888:30:8	lemma
+id	889:30:9-894:30:14	accj₁
+id	895:30:15-900:30:20	accj₂
+id	901:30:21-905:30:25	i<j₁
+id	906:30:26-910:30:30	i<j₂
+sym	911:30:31-912:30:32	SymEqual
+id	913:30:33-917:30:37	refl
+comment	919:32:1-995:32:77	-- WAS: refl was accepted because U< was deemed constant in its Acc argument
+comment	996:33:1-998:33:3	--
+comment	999:34:1-1032:34:34	-- Expected error: [UnequalTerms]
+comment	1033:35:1-1064:35:32	-- accj₁ != accj₂ of type Acc j
+comment	1065:36:1-1115:36:51	-- when checking that the expression refl has type
+comment	1116:37:1-1152:37:37	-- U< accj₁ i i<j₁ ≡ U< accj₂ i i<j₂
+#end	ok	180

@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	Fail/Issue1266a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-09-02
+comment	24:2:1-96:2:73	-- Up to today, there was no implementation of shadowing local variables
+comment	97:3:1-143:3:47	-- (e.g., λ-bound variables) by local imports.
+comment	145:5:1-182:5:38	-- {-# OPTIONS -v scope.locals:10 #-}
+sym	184:7:1-184:7:1	SymOpenVirtualBrace
+kw	184:7:1-190:7:7	KwModule
+sym	191:7:8-192:7:9	SymUnderscore
+kw	193:7:10-198:7:15	KwWhere
+sym	200:9:1-200:9:1	SymOpenVirtualBrace
+sym	200:9:1-200:9:1	SymCloseVirtualBrace
+sym	200:9:1-200:9:1	SymVirtualSemi
+kw	200:9:1-206:9:7	KwModule
+id	207:9:8-208:9:9	M
+kw	209:9:10-214:9:15	KwWhere
+sym	218:11:3-218:11:3	SymOpenVirtualBrace
+id	218:11:3-219:11:4	A
+sym	220:11:5-221:11:6	SymEqual
+id	222:11:7-226:11:11	Set1
+sym	228:13:1-228:13:1	SymCloseVirtualBrace
+sym	228:13:1-228:13:1	SymVirtualSemi
+id	228:13:1-232:13:5	test
+sym	233:13:6-234:13:7	SymColon
+sym	235:13:8-236:13:9	SymOpenParen
+id	236:13:9-237:13:10	A
+sym	238:13:11-239:13:12	SymColon
+id	240:13:13-243:13:16	Set
+sym	243:13:16-244:13:17	SymCloseParen
+sym	245:13:18-246:13:19	SymArrow
+kw	247:13:20-250:13:23	KwLet
+sym	251:13:24-251:13:24	SymOpenVirtualBrace
+kw	251:13:24-255:13:28	KwOpen
+id	256:13:29-257:13:30	M
+kw	258:13:31-260:13:33	KwIn
+id	261:13:34-262:13:35	A
+sym	263:14:1-263:14:1	SymCloseVirtualBrace
+sym	263:14:1-263:14:1	SymVirtualSemi
+id	263:14:1-267:14:5	test
+id	268:14:6-269:14:7	A
+sym	270:14:8-271:14:9	SymEqual
+id	272:14:10-275:14:13	Set
+comment	277:16:1-335:16:59	-- The A exported by M is in competition with the local A.
+comment	336:17:1-373:17:38	-- Ambiguous name should be reported.
+#end	ok	42

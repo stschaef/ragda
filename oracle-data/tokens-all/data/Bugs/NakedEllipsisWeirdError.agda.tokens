@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Bugs/NakedEllipsisWeirdError.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2019-08-10, weird error for naked ellipsis
+sym	57:3:1-57:3:1	SymOpenVirtualBrace
+sym	57:3:1-60:3:4	SymEllipsis
+comment	62:5:1-79:5:18	-- Error (weird):
+comment	80:6:1-128:6:49	-- Missing type signature for left hand side ...
+comment	129:7:1-167:7:39	-- when scope checking the declaration
+comment	168:8:1-176:8:9	--   ...
+comment	178:10:1-236:10:59	-- When following the suggestion to give a type signature,
+comment	237:11:1-239:11:3	--
+comment	240:12:1-254:12:15	--   ... : Set
+comment	255:13:1-257:13:3	--
+comment	258:14:1-271:14:14	-- Agda says:
+comment	272:15:1-320:15:49	-- The ellipsis ... cannot have a type signature
+comment	321:16:1-336:16:16	-- <EOF><ERROR>
+#end	ok	14

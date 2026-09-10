@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Fail/Issue5856b.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- Andreas, 2022-03-28, issue #5856, reported by Szumi Xie.
+comment	61:2:1-132:2:72	-- Patterns in path-lambdas were simply ignored, but should be illegal.
+sym	134:4:1-134:4:1	SymOpenVirtualBrace
+sym	134:4:1-137:4:4	SymOpenPragma
+kw	138:4:5-145:4:12	KwOPTIONS
+str	146:4:13-155:4:22	--cubical
+sym	156:4:23-159:4:26	SymClosePragma
+sym	161:6:1-161:6:1	SymVirtualSemi
+kw	161:6:1-165:6:5	KwOpen
+kw	166:6:6-172:6:12	KwImport
+qid	173:6:13-198:6:38	173:6:13-178:6:18=Agda	178:6:18-186:6:26=Builtin	186:6:26-194:6:34=Cubical	194:6:34-198:6:38=Path
+sym	200:8:1-200:8:1	SymVirtualSemi
+kw	200:8:1-209:8:10	KwPostulate
+sym	212:9:3-212:9:3	SymOpenVirtualBrace
+id	212:9:3-213:9:4	A
+id	214:9:5-215:9:6	E
+sym	216:9:7-217:9:8	SymColon
+id	218:9:9-221:9:12	Set
+sym	224:10:3-224:10:3	SymVirtualSemi
+id	224:10:3-225:10:4	a
+sym	226:10:5-227:10:6	SymColon
+id	228:10:7-229:10:8	A
+sym	231:12:1-231:12:1	SymCloseVirtualBrace
+sym	231:12:1-231:12:1	SymVirtualSemi
+kw	231:12:1-235:12:5	KwData
+id	236:12:6-237:12:7	C
+sym	238:12:8-239:12:9	SymColon
+id	240:12:10-243:12:13	Set
+kw	244:12:14-249:12:19	KwWhere
+sym	252:13:3-252:13:3	SymOpenVirtualBrace
+id	252:13:3-253:13:4	c
+sym	254:13:5-255:13:6	SymColon
+id	256:13:7-257:13:8	E
+sym	258:13:9-259:13:10	SymArrow
+id	260:13:11-261:13:12	C
+sym	263:15:1-263:15:1	SymCloseVirtualBrace
+sym	263:15:1-263:15:1	SymVirtualSemi
+id	263:15:1-264:15:2	p
+sym	265:15:3-266:15:4	SymColon
+id	267:15:5-268:15:6	a
+id	269:15:7-270:15:8	≡
+id	271:15:9-272:15:10	a
+sym	273:16:1-273:16:1	SymVirtualSemi
+id	273:16:1-274:16:2	p
+sym	275:16:3-276:16:4	SymEqual
+sym	277:16:5-278:16:6	SymLambda
+sym	279:16:7-280:16:8	SymOpenParen
+id	280:16:8-281:16:9	c
+id	282:16:10-283:16:11	e
+sym	283:16:11-284:16:12	SymCloseParen
+sym	285:16:13-286:16:14	SymArrow
+id	287:16:15-288:16:16	e
+comment	290:18:1-331:18:42	-- WAS: panic about unbound identifier e.
+comment	333:20:1-351:20:19	-- Expected error:
+comment	352:21:1-395:21:44	-- Patterns are not allowed in Path-lambdas
+comment	396:22:1-477:22:82	-- when checking that the expression λ .patternInTele0 @ (c e) → e has type a ≡ a
+#end	ok	56

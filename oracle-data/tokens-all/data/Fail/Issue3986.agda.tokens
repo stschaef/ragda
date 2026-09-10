@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	Fail/Issue3986.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2022-10-28, issue #3986
+comment	37:2:1-94:2:58	-- This issue has been fixed by the removal for subtyping
+comment	95:3:1-155:3:61	-- (in particular, subtyping for irrelevant function types).
+sym	157:5:1-157:5:1	SymOpenVirtualBrace
+sym	157:5:1-160:5:4	SymOpenPragma
+kw	161:5:5-168:5:12	KwOPTIONS
+str	169:5:13-180:5:24	--subtyping
+sym	181:5:25-184:5:28	SymClosePragma
+sym	186:7:1-186:7:1	SymVirtualSemi
+kw	186:7:1-195:7:10	KwPostulate
+sym	198:8:3-198:8:3	SymOpenVirtualBrace
+id	198:8:3-199:8:4	A
+sym	202:8:7-203:8:8	SymColon
+id	204:8:9-207:8:12	Set
+sym	210:9:3-210:9:3	SymVirtualSemi
+id	210:9:3-211:9:4	a
+id	212:9:5-213:9:6	b
+sym	214:9:7-215:9:8	SymColon
+id	216:9:9-217:9:10	A
+sym	220:10:3-220:10:3	SymVirtualSemi
+id	220:10:3-221:10:4	f
+sym	224:10:7-225:10:8	SymColon
+sym	226:10:9-227:10:10	SymDot
+id	227:10:10-228:10:11	A
+sym	229:10:12-230:10:13	SymArrow
+id	231:10:14-232:10:15	A
+sym	235:11:3-235:11:3	SymVirtualSemi
+id	235:11:3-236:11:4	P
+sym	239:11:7-240:11:8	SymColon
+id	241:11:9-242:11:10	A
+sym	243:11:11-244:11:12	SymArrow
+id	245:11:13-248:11:16	Set
+sym	251:12:3-251:12:3	SymVirtualSemi
+id	251:12:3-252:12:4	p
+sym	255:12:7-256:12:8	SymColon
+kw	257:12:9-258:12:10	KwForall
+id	259:12:11-260:12:12	x
+sym	261:12:13-262:12:14	SymArrow
+id	263:12:15-264:12:16	P
+id	265:12:17-266:12:18	x
+sym	268:14:1-268:14:1	SymCloseVirtualBrace
+sym	268:14:1-268:14:1	SymVirtualSemi
+id	268:14:1-271:14:4	app
+sym	272:14:5-273:14:6	SymColon
+sym	274:14:7-275:14:8	SymOpenParen
+id	275:14:8-276:14:9	A
+sym	277:14:10-278:14:11	SymArrow
+id	279:14:12-280:14:13	A
+sym	280:14:13-281:14:14	SymCloseParen
+sym	282:14:15-283:14:16	SymArrow
+id	284:14:17-285:14:18	A
+sym	286:15:1-286:15:1	SymVirtualSemi
+id	286:15:1-289:15:4	app
+id	290:15:5-291:15:6	f
+sym	292:15:7-293:15:8	SymEqual
+id	294:15:9-295:15:10	f
+id	296:15:11-297:15:12	a
+sym	299:17:1-299:17:1	SymVirtualSemi
+id	299:17:1-311:17:13	test-failing
+sym	312:17:14-313:17:15	SymColon
+id	314:17:16-315:17:17	P
+sym	316:17:18-317:17:19	SymOpenParen
+id	317:17:19-320:17:22	app
+id	321:17:23-322:17:24	f
+sym	322:17:24-323:17:25	SymCloseParen
+sym	324:18:1-324:18:1	SymVirtualSemi
+id	324:18:1-336:18:13	test-failing
+kw	337:18:14-341:18:18	KwWith
+id	342:18:19-343:18:20	b
+sym	344:19:1-344:19:1	SymVirtualSemi
+sym	344:19:1-347:19:4	SymEllipsis
+sym	348:19:5-349:19:6	SymBar
+sym	350:19:7-351:19:8	SymUnderscore
+sym	352:19:9-353:19:10	SymEqual
+id	354:19:11-355:19:12	p
+sym	356:19:13-357:19:14	SymOpenParen
+id	357:19:14-358:19:15	f
+id	359:19:16-360:19:17	a
+sym	360:19:17-361:19:18	SymCloseParen
+comment	364:22:1-373:22:10	-- A ≤ .A
+comment	374:23:1-391:23:18	-- .A → B ≤ A → B
+comment	393:25:1-411:25:19	-- app f a --> f a
+#end	ok	82

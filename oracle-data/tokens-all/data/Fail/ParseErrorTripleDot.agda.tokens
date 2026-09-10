@@ -1,0 +1,11 @@
+#agda-tokens	1
+#file	Fail/ParseErrorTripleDot.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-08-18
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+id	25:3:1-26:3:2	f
+sym	27:3:3-28:3:4	SymEqual
+sym	29:3:5-32:3:8	SymEllipsis
+comment	34:5:1-46:5:13	-- Expected:
+comment	47:6:1-79:6:33	-- Parse error: unexpected '...'
+#end	ok	7

@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Fail/Unsolved-meta-in-module-telescope.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-41:1:41	Unsolved-meta-in-module-telescope
+sym	42:1:42-43:1:43	SymOpenParen
+id	43:1:43-44:1:44	A
+sym	45:1:45-46:1:46	SymColon
+sym	47:1:47-48:1:48	SymUnderscore
+sym	48:1:48-49:1:49	SymCloseParen
+kw	50:1:50-55:1:55	KwWhere
+sym	56:2:1-56:2:1	SymOpenVirtualBrace
+sym	56:2:1-56:2:1	SymCloseVirtualBrace
+#end	ok	11

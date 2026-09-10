@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Issue2824.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-11-01, issue #2824
+comment	37:2:1-93:2:57	-- allow built-in pragmas before top-level module header
+sym	95:4:1-95:4:1	SymOpenVirtualBrace
+sym	95:4:1-98:4:4	SymOpenPragma
+kw	99:4:5-106:4:12	KwOPTIONS
+str	107:4:13-118:4:24	--rewriting
+str	119:4:25-137:4:43	--confluence-check
+sym	138:4:44-141:4:47	SymClosePragma
+sym	143:6:1-143:6:1	SymVirtualSemi
+kw	143:6:1-147:6:5	KwOpen
+kw	148:6:6-154:6:12	KwImport
+qid	155:6:13-176:6:34	155:6:13-160:6:18=Agda	160:6:18-168:6:26=Builtin	168:6:26-176:6:34=Equality
+sym	178:8:1-178:8:1	SymVirtualSemi
+sym	178:8:1-181:8:4	SymOpenPragma
+kw	182:8:5-189:8:12	KwBUILTIN
+kw	190:8:13-197:8:20	KwREWRITE
+str	198:8:21-201:8:24	_≡_
+sym	202:8:25-205:8:28	SymClosePragma
+sym	207:10:1-207:10:1	SymVirtualSemi
+kw	207:10:1-213:10:7	KwModule
+id	214:10:8-223:10:17	Issue2824
+sym	224:10:18-225:10:19	SymOpenParen
+id	225:10:19-226:10:20	A
+sym	227:10:21-228:10:22	SymColon
+id	229:10:23-232:10:26	Set
+sym	232:10:26-233:10:27	SymCloseParen
+kw	234:10:28-239:10:33	KwWhere
+comment	241:10:35-280:10:74	-- This is the top-level module header.
+sym	282:12:1-282:12:1	SymOpenVirtualBrace
+sym	282:12:1-282:12:1	SymCloseVirtualBrace
+sym	282:12:1-282:12:1	SymVirtualSemi
+kw	282:12:1-291:12:10	KwPostulate
+sym	294:13:3-294:13:3	SymOpenVirtualBrace
+id	294:13:3-295:13:4	P
+sym	296:13:5-297:13:6	SymColon
+id	298:13:7-299:13:8	A
+sym	300:13:9-301:13:10	SymArrow
+id	302:13:11-305:13:14	Set
+sym	308:14:3-308:14:3	SymVirtualSemi
+id	308:14:3-309:14:4	a
+id	310:14:5-311:14:6	b
+sym	312:14:7-313:14:8	SymColon
+id	314:14:9-315:14:10	A
+sym	318:15:3-318:15:3	SymVirtualSemi
+id	318:15:3-321:15:6	a→b
+sym	322:15:7-323:15:8	SymColon
+id	324:15:9-325:15:10	a
+id	326:15:11-327:15:12	≡
+id	328:15:13-329:15:14	b
+sym	331:17:1-331:17:1	SymCloseVirtualBrace
+sym	331:17:1-331:17:1	SymVirtualSemi
+sym	331:17:1-334:17:4	SymOpenPragma
+kw	335:17:5-342:17:12	KwREWRITE
+str	343:17:13-346:17:16	a→b
+sym	347:17:17-350:17:20	SymClosePragma
+sym	352:19:1-352:19:1	SymVirtualSemi
+id	352:19:1-356:19:5	test
+sym	357:19:6-358:19:7	SymColon
+id	359:19:8-360:19:9	P
+id	361:19:10-362:19:11	a
+sym	363:19:12-364:19:13	SymArrow
+id	365:19:14-366:19:15	P
+id	367:19:16-368:19:17	b
+sym	369:20:1-369:20:1	SymVirtualSemi
+id	369:20:1-373:20:5	test
+id	374:20:6-375:20:7	x
+sym	376:20:8-377:20:9	SymEqual
+id	378:20:10-379:20:11	x
+comment	381:22:1-399:22:19	-- Should succeed.
+#end	ok	69

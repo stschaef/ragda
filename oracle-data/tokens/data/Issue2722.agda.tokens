@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Issue2722.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-62:3:35	40:3:13-45:3:18=Agda	45:3:18-55:3:28=Primitive	55:3:28-62:3:35=Cubical
+sym	63:4:1-63:4:1	SymVirtualSemi
+kw	63:4:1-67:4:5	KwOpen
+kw	68:4:6-74:4:12	KwImport
+qid	75:4:13-100:4:38	75:4:13-80:4:18=Agda	80:4:18-88:4:26=Builtin	88:4:26-96:4:34=Cubical	96:4:34-100:4:38=Path
+sym	102:6:1-102:6:1	SymVirtualSemi
+kw	102:6:1-111:6:10	KwPostulate
+sym	114:7:3-114:7:3	SymOpenVirtualBrace
+id	114:7:3-115:7:4	A
+sym	116:7:5-117:7:6	SymColon
+id	118:7:7-121:7:10	Set
+sym	124:8:3-124:8:3	SymVirtualSemi
+id	124:8:3-125:8:4	B
+sym	126:8:5-127:8:6	SymColon
+id	128:8:7-131:8:10	Set
+sym	134:9:3-134:9:3	SymVirtualSemi
+id	134:9:3-135:9:4	b
+sym	136:9:5-137:9:6	SymColon
+id	138:9:7-139:9:8	B
+sym	141:11:1-141:11:1	SymCloseVirtualBrace
+sym	141:11:1-141:11:1	SymVirtualSemi
+id	141:11:1-142:11:2	f
+sym	143:11:3-144:11:4	SymColon
+sym	145:11:5-146:11:6	SymOpenParen
+sym	146:11:6-147:11:7	SymLambda
+sym	148:11:8-149:11:9	SymOpenBrace
+id	149:11:9-150:11:10	a
+sym	151:11:11-152:11:12	SymColon
+id	153:11:13-154:11:14	A
+sym	154:11:14-155:11:15	SymCloseBrace
+sym	156:11:16-157:11:17	SymOpenParen
+id	157:11:17-158:11:18	x
+sym	159:11:19-160:11:20	SymColon
+id	161:11:21-162:11:22	B
+sym	162:11:22-163:11:23	SymCloseParen
+sym	164:11:24-165:11:25	SymArrow
+id	166:11:26-167:11:27	b
+sym	167:11:27-168:11:28	SymCloseParen
+id	169:11:29-170:11:30	≡
+sym	171:11:31-172:11:32	SymOpenParen
+sym	172:11:32-173:11:33	SymLambda
+sym	174:11:34-175:11:35	SymUnderscore
+sym	176:11:36-177:11:37	SymArrow
+id	178:11:38-179:11:39	b
+sym	179:11:39-180:11:40	SymCloseParen
+sym	181:12:1-181:12:1	SymVirtualSemi
+id	181:12:1-182:12:2	f
+id	183:12:3-184:12:4	i
+id	185:12:5-186:12:6	x
+sym	187:12:7-188:12:8	SymEqual
+id	189:12:9-190:12:10	b
+#end	ok	59

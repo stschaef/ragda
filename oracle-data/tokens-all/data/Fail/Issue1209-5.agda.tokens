@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Fail/Issue1209-5.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+sym	20:1:20-23:1:23	SymClosePragma
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-31:3:7	KwRecord
+id	32:3:8-38:3:14	Stream
+sym	39:3:15-40:3:16	SymOpenParen
+id	40:3:16-41:3:17	A
+sym	42:3:18-43:3:19	SymColon
+id	44:3:20-47:3:23	Set
+sym	47:3:23-48:3:24	SymCloseParen
+sym	49:3:25-50:3:26	SymColon
+id	51:3:27-54:3:30	Set
+kw	55:3:31-60:3:36	KwWhere
+sym	63:4:3-63:4:3	SymOpenVirtualBrace
+kw	63:4:3-74:4:14	KwCoInductive
+sym	77:5:3-77:5:3	SymVirtualSemi
+kw	77:5:3-82:5:8	KwField
+sym	87:6:5-87:6:5	SymOpenVirtualBrace
+id	87:6:5-91:6:9	head
+sym	92:6:10-93:6:11	SymColon
+id	94:6:12-95:6:13	A
+sym	100:7:5-100:7:5	SymVirtualSemi
+id	100:7:5-104:7:9	tail
+sym	105:7:10-106:7:11	SymColon
+id	107:7:12-113:7:18	Stream
+id	114:7:19-115:7:20	A
+sym	117:9:1-117:9:1	SymCloseVirtualBrace
+sym	117:9:1-117:9:1	SymCloseVirtualBrace
+sym	117:9:1-117:9:1	SymVirtualSemi
+kw	117:9:1-121:9:5	KwOpen
+id	122:9:6-128:9:12	Stream
+sym	130:11:1-130:11:1	SymVirtualSemi
+id	130:11:1-136:11:7	repeat
+sym	137:11:8-138:11:9	SymColon
+kw	139:11:10-140:11:11	KwForall
+sym	141:11:12-142:11:13	SymOpenBrace
+id	142:11:13-143:11:14	A
+sym	143:11:14-144:11:15	SymCloseBrace
+sym	145:11:16-146:11:17	SymArrow
+id	147:11:18-148:11:19	A
+sym	149:11:20-150:11:21	SymArrow
+id	151:11:22-157:11:28	Stream
+id	158:11:29-159:11:30	A
+sym	160:12:1-160:12:1	SymVirtualSemi
+id	160:12:1-166:12:7	repeat
+id	167:12:8-168:12:9	x
+sym	169:12:10-170:12:11	SymDot
+id	170:12:11-174:12:15	head
+sym	175:12:16-176:12:17	SymEqual
+id	177:12:18-178:12:19	x
+sym	179:13:1-179:13:1	SymVirtualSemi
+id	179:13:1-185:13:7	repeat
+id	186:13:8-187:13:9	x
+sym	188:13:10-189:13:11	SymDot
+id	189:13:11-193:13:15	tail
+sym	194:13:16-195:13:17	SymEqual
+id	196:13:18-202:13:24	repeat
+id	203:13:25-204:13:26	x
+comment	206:15:1-243:15:38	-- Expected error: [TerminationIssue]
+comment	244:16:1-302:16:59	-- Termination checking failed for the following function:
+comment	303:17:1-352:17:50	-- (Option --guardedness might fix this problem.)
+comment	353:18:1-364:18:12	--   repeat
+comment	365:19:1-385:19:21	-- Problematic call:
+comment	386:20:1-399:20:14	--   repeat x
+#end	ok	67

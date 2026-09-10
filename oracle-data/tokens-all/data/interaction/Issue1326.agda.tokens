@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	interaction/Issue1326.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-10-23
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-34:3:10	Bool
+sym	35:3:11-36:3:12	SymColon
+id	37:3:13-40:3:16	Set
+kw	41:3:17-46:3:22	KwWhere
+sym	49:4:3-49:4:3	SymOpenVirtualBrace
+id	49:4:3-53:4:7	true
+id	54:4:8-59:4:13	false
+sym	60:4:14-61:4:15	SymColon
+id	62:4:16-66:4:20	Bool
+sym	68:6:1-68:6:1	SymCloseVirtualBrace
+sym	68:6:1-68:6:1	SymVirtualSemi
+kw	68:6:1-74:6:7	KwModule
+sym	75:6:8-76:6:9	SymUnderscore
+sym	77:6:10-78:6:11	SymOpenParen
+id	78:6:11-79:6:12	b
+sym	80:6:13-81:6:14	SymColon
+id	82:6:15-86:6:19	Bool
+sym	86:6:19-87:6:20	SymCloseParen
+kw	88:6:21-93:6:26	KwWhere
+sym	97:8:3-97:8:3	SymOpenVirtualBrace
+id	97:8:3-98:8:4	f
+sym	99:8:5-100:8:6	SymColon
+id	101:8:7-104:8:10	Set
+sym	107:9:3-107:9:3	SymVirtualSemi
+id	107:9:3-108:9:4	f
+sym	109:9:5-110:9:6	SymEqual
+sym	111:9:7-116:9:12	SymQuestionMark
+comment	118:11:1-163:11:46	-- Agda produces garbage when splitting on b.
+comment	164:12:1-227:12:64	-- Splitting on module parameters should be forbidden outright.
+#end	ok	32

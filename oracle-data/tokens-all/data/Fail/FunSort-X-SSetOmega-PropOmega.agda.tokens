@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/FunSort-X-SSetOmega-PropOmega.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--prop
+str	20:1:20-31:1:31	--two-level
+sym	32:1:32-35:1:35	SymClosePragma
+sym	37:3:1-37:3:1	SymVirtualSemi
+kw	37:3:1-41:3:5	KwOpen
+qid	42:3:6-56:3:20	42:3:6-47:3:11=Agda	47:3:11-56:3:20=Primitive
+sym	58:5:1-58:5:1	SymVirtualSemi
+sym	58:5:1-59:5:2	SymUnderscore
+sym	60:5:3-61:5:4	SymColon
+sym	62:5:5-63:5:6	SymUnderscore
+sym	64:5:7-65:5:8	SymArrow
+id	66:5:9-71:5:14	SSetω
+sym	72:5:15-73:5:16	SymArrow
+id	74:5:17-79:5:22	Propω
+sym	80:6:1-80:6:1	SymVirtualSemi
+sym	80:6:1-81:6:2	SymUnderscore
+sym	82:6:3-83:6:4	SymEqual
+sym	84:6:5-85:6:6	SymLambda
+id	86:6:7-87:6:8	A
+id	88:6:9-89:6:10	B
+sym	90:6:11-91:6:12	SymArrow
+id	92:6:13-93:6:14	A
+sym	94:6:15-95:6:16	SymArrow
+id	96:6:17-97:6:18	B
+comment	99:8:1-117:8:19	-- Expected error:
+comment	118:9:1-145:9:28	-- Propω != funSort _ SSetω
+#end	ok	29

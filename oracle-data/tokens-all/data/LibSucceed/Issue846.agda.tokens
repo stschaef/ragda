@@ -1,0 +1,101 @@
+#agda-tokens	1
+#file	LibSucceed/Issue846.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+comment	40:2:1-109:2:70	-- {-# OPTIONS -v tc.record.eta:20 -v tc.eta:100  -v tc.constr:50 #-}
+comment	111:4:1-153:4:43	-- Andreas, 2013-05-15 reported by nomeata
+sym	155:6:1-155:6:1	SymVirtualSemi
+kw	155:6:1-161:6:7	KwModule
+id	162:6:8-170:6:16	Issue846
+kw	171:6:17-176:6:22	KwWhere
+sym	178:8:1-178:8:1	SymOpenVirtualBrace
+sym	178:8:1-178:8:1	SymCloseVirtualBrace
+sym	178:8:1-178:8:1	SymVirtualSemi
+kw	178:8:1-182:8:5	KwOpen
+kw	183:8:6-189:8:12	KwImport
+qid	190:8:13-206:8:29	190:8:13-199:8:22=Issue846	199:8:22-206:8:29=Imports
+sym	208:10:1-208:10:1	SymVirtualSemi
+id	208:10:1-219:10:12	opt-is-opt2
+sym	220:10:13-221:10:14	SymColon
+kw	222:10:15-223:10:16	KwForall
+id	224:10:17-225:10:18	n
+id	226:10:19-227:10:20	s
+sym	228:10:21-229:10:22	SymArrow
+id	230:10:23-231:10:24	n
+id	232:10:25-235:10:28	mod
+lit	236:10:29-237:10:30	LitNat	7
+id	238:10:31-239:10:32	≡
+id	240:10:33-242:10:35	1'
+sym	243:10:36-244:10:37	SymArrow
+id	245:10:38-251:10:44	winner
+id	252:10:45-253:10:46	n
+id	254:10:47-255:10:48	s
+id	256:10:49-259:10:52	opt
+id	260:10:53-261:10:54	≡
+id	262:10:55-267:10:60	false
+sym	268:11:1-268:11:1	SymVirtualSemi
+id	268:11:1-279:11:12	opt-is-opt2
+lit	280:11:13-281:11:14	LitNat	0
+id	282:11:15-283:11:16	s
+sym	284:11:17-285:11:18	SymOpenParen
+sym	285:11:18-286:11:19	SymCloseParen
+sym	287:12:1-287:12:1	SymVirtualSemi
+id	287:12:1-298:12:12	opt-is-opt2
+sym	299:12:13-300:12:14	SymOpenParen
+id	300:12:14-303:12:17	suc
+id	304:12:18-305:12:19	n
+sym	305:12:19-306:12:20	SymCloseParen
+id	307:12:21-308:12:22	s
+id	309:12:23-311:12:25	eq
+sym	312:12:26-313:12:27	SymEqual
+kw	316:13:3-319:13:6	KwLet
+sym	320:13:7-320:13:7	SymOpenVirtualBrace
+sym	320:13:7-321:13:8	SymOpenParen
+id	321:13:8-325:13:12	pick
+id	326:13:13-327:13:14	k
+id	328:13:15-331:13:18	1≤k
+id	332:13:19-335:13:22	k≤6
+sym	335:13:22-336:13:23	SymCloseParen
+sym	337:13:24-338:13:25	SymEqual
+id	339:13:26-340:13:27	s
+sym	341:13:28-342:13:29	SymOpenParen
+id	342:13:29-345:13:32	suc
+id	346:13:33-347:13:34	n
+sym	347:13:34-348:13:35	SymCloseParen
+sym	351:14:3-351:14:3	SymCloseVirtualBrace
+kw	351:14:3-353:14:5	KwIn
+id	358:15:5-362:15:9	cong
+id	363:15:10-366:15:13	not
+sym	367:15:14-368:15:15	SymOpenParen
+id	368:15:15-378:15:25	opt-is-opt
+sym	379:15:26-380:15:27	SymOpenParen
+id	380:15:27-383:15:30	suc
+id	384:15:31-385:15:32	n
+id	386:15:33-387:15:34	∸
+id	388:15:35-389:15:36	k
+sym	389:15:36-390:15:37	SymCloseParen
+id	391:15:38-392:15:39	s
+sym	393:15:40-394:15:41	SymOpenParen
+id	394:15:41-403:15:50	lem-sub-p
+id	404:15:51-405:15:52	n
+id	406:15:53-407:15:54	k
+id	408:15:55-410:15:57	eq
+sym	411:15:58-418:15:65	SymQuestionMark
+sym	419:15:66-423:15:70	SymQuestionMark
+sym	424:15:71-425:15:72	SymCloseParen
+sym	425:15:72-426:15:73	SymCloseParen
+comment	428:17:1-485:17:58	-- The problem here was that the first hole was solved by
+comment	486:18:1-523:18:38	-- 'nonEmpty' by the instance finder,
+comment	524:19:1-586:19:63	-- which is called since the first hole is an unused argument.
+comment	587:20:1-648:20:62	-- 'nonEmpty' of course does not fit, but the instance finder
+comment	649:21:1-692:21:44	-- did not see it and produced constraints.
+comment	693:22:1-744:22:52	-- The eta-contractor broke on something ill-typed.
+comment	746:24:1-797:24:52	-- Now, the instance finder is a bit smarter due to
+comment	798:25:1-857:25:60	-- improved equality checking for dependent function types.
+comment	858:26:1-907:26:50	-- Unequal domains now do not block comparison of
+comment	908:27:1-949:27:42	-- codomains, only block the domain type.
+#end	ok	97

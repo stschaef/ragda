@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Succeed/SingletonInstance.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-24:4:7	KwRecord
+id	25:4:8-26:4:9	⊤
+sym	27:4:10-28:4:11	SymColon
+id	29:4:12-32:4:15	Set
+kw	33:4:16-38:4:21	KwWhere
+sym	41:5:3-41:5:3	SymOpenVirtualBrace
+kw	41:5:3-49:5:11	KwInstance
+sym	50:5:12-50:5:12	SymOpenVirtualBrace
+kw	50:5:12-61:5:23	KwConstructor
+id	62:5:24-64:5:26	tt
+sym	66:7:1-66:7:1	SymCloseVirtualBrace
+sym	66:7:1-66:7:1	SymCloseVirtualBrace
+sym	66:7:1-66:7:1	SymVirtualSemi
+id	66:7:1-67:7:2	f
+sym	68:7:3-69:7:4	SymColon
+sym	70:7:5-72:7:7	SymDoubleOpenBrace False
+id	72:7:7-73:7:8	u
+sym	74:7:9-75:7:10	SymColon
+id	76:7:11-77:7:12	⊤
+sym	77:7:12-78:7:13	SymCloseBrace
+sym	78:7:13-79:7:14	SymCloseBrace
+sym	80:7:15-81:7:16	SymArrow
+id	82:7:17-83:7:18	⊤
+sym	84:8:1-84:8:1	SymVirtualSemi
+id	84:8:1-85:8:2	f
+sym	86:8:3-87:8:4	SymEqual
+sym	88:8:5-89:8:6	SymUnderscore
+sym	91:10:1-91:10:1	SymVirtualSemi
+id	91:10:1-94:10:4	foo
+sym	95:10:5-96:10:6	SymColon
+sym	97:10:7-98:10:8	SymOpenParen
+id	98:10:8-99:10:9	x
+sym	100:10:10-101:10:11	SymColon
+id	102:10:12-103:10:13	⊤
+sym	103:10:13-104:10:14	SymCloseParen
+sym	105:10:15-106:10:16	SymArrow
+id	107:10:17-108:10:18	⊤
+sym	109:11:1-109:11:1	SymVirtualSemi
+id	109:11:1-112:11:4	foo
+id	113:11:5-114:11:6	x
+sym	115:11:7-116:11:8	SymEqual
+id	117:11:9-118:11:10	f
+#end	ok	49

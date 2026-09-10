@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Succeed/Issue2579/Instance.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-26:1:26	8:1:8-18:1:18=Issue2579	18:1:18-26:1:26=Instance
+sym	27:1:27-28:1:28	SymOpenParen
+id	28:1:28-29:1:29	A
+sym	30:1:30-31:1:31	SymColon
+id	32:1:32-35:1:35	Set
+sym	35:1:35-36:1:36	SymCloseParen
+sym	37:1:37-38:1:38	SymOpenParen
+id	38:1:38-39:1:39	a
+sym	40:1:40-41:1:41	SymColon
+id	42:1:42-43:1:43	A
+sym	43:1:43-44:1:44	SymCloseParen
+kw	45:1:45-50:1:50	KwWhere
+sym	52:3:1-52:3:1	SymOpenVirtualBrace
+sym	52:3:1-52:3:1	SymCloseVirtualBrace
+sym	52:3:1-52:3:1	SymVirtualSemi
+kw	52:3:1-56:3:5	KwOpen
+kw	57:3:6-63:3:12	KwImport
+qid	64:3:13-80:3:29	64:3:13-74:3:23=Issue2579	74:3:23-80:3:29=Import
+sym	82:5:1-82:5:1	SymVirtualSemi
+kw	82:5:1-90:5:9	KwInstance
+sym	93:6:3-93:6:3	SymOpenVirtualBrace
+id	93:6:3-94:6:4	w
+sym	95:6:5-96:6:6	SymColon
+id	97:6:7-101:6:11	Wrap
+id	102:6:12-103:6:13	A
+sym	106:7:3-106:7:3	SymVirtualSemi
+id	106:7:3-107:7:4	w
+sym	108:7:5-109:7:6	SymEqual
+id	110:7:7-114:7:11	wrap
+id	115:7:12-116:7:13	a
+#end	ok	32

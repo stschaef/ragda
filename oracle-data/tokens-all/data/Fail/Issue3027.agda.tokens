@@ -1,0 +1,181 @@
+#agda-tokens	1
+#file	Fail/Issue3027.agda
+#filetype	AgdaFileType
+comment	1:1:1-82:1:82	-- Andreas, 2026-09-04, issue #3027, internall error due to unsolved constraints.
+comment	83:2:1-135:2:53	-- Report and test case by Ulf Norell on 2018-04-11.
+comment	136:3:1-174:3:39	-- This issue was fixed in Agda 2.6.4.
+sym	176:5:1-176:5:1	SymOpenVirtualBrace
+kw	176:5:1-180:5:5	KwOpen
+kw	181:5:6-187:5:12	KwImport
+qid	188:5:13-204:5:29	188:5:13-193:5:18=Agda	193:5:18-201:5:26=Builtin	201:5:26-204:5:29=Nat
+sym	205:6:1-205:6:1	SymVirtualSemi
+kw	205:6:1-209:6:5	KwOpen
+kw	210:6:6-216:6:12	KwImport
+qid	217:6:13-234:6:30	217:6:13-222:6:18=Agda	222:6:18-230:6:26=Builtin	230:6:26-234:6:30=Bool
+sym	235:7:1-235:7:1	SymVirtualSemi
+kw	235:7:1-239:7:5	KwOpen
+kw	240:7:6-246:7:12	KwImport
+qid	247:7:13-268:7:34	247:7:13-252:7:18=Agda	252:7:18-260:7:26=Builtin	260:7:26-268:7:34=Equality
+sym	270:9:1-270:9:1	SymVirtualSemi
+id	270:9:1-271:9:2	F
+sym	272:9:3-273:9:4	SymColon
+id	274:9:5-278:9:9	Bool
+sym	279:9:10-280:9:11	SymArrow
+id	281:9:12-284:9:15	Set
+sym	285:10:1-285:10:1	SymVirtualSemi
+id	285:10:1-286:10:2	F
+id	287:10:3-292:10:8	false
+sym	293:10:9-294:10:10	SymEqual
+id	295:10:11-299:10:15	Bool
+sym	300:11:1-300:11:1	SymVirtualSemi
+id	300:11:1-301:11:2	F
+id	302:11:3-306:11:7	true
+sym	308:11:9-309:11:10	SymEqual
+id	310:11:11-313:11:14	Nat
+sym	315:13:1-315:13:1	SymVirtualSemi
+id	315:13:1-316:13:2	f
+sym	317:13:3-318:13:4	SymColon
+kw	319:13:5-320:13:6	KwForall
+id	321:13:7-322:13:8	b
+sym	323:13:9-324:13:10	SymArrow
+id	325:13:11-326:13:12	F
+id	327:13:13-328:13:14	b
+sym	329:13:15-330:13:16	SymArrow
+id	331:13:17-334:13:20	Nat
+sym	335:14:1-335:14:1	SymVirtualSemi
+id	335:14:1-336:14:2	f
+id	337:14:3-342:14:8	false
+id	343:14:9-348:14:14	false
+sym	349:14:15-350:14:16	SymEqual
+lit	351:14:17-352:14:18	LitNat	0
+sym	353:15:1-353:15:1	SymVirtualSemi
+id	353:15:1-354:15:2	f
+id	355:15:3-360:15:8	false
+id	361:15:9-365:15:13	true
+sym	367:15:15-368:15:16	SymEqual
+lit	369:15:17-370:15:18	LitNat	1
+sym	371:16:1-371:16:1	SymVirtualSemi
+id	371:16:1-372:16:2	f
+id	373:16:3-377:16:7	true
+id	379:16:9-380:16:10	x
+sym	385:16:15-386:16:16	SymEqual
+lit	387:16:17-388:16:18	LitNat	2
+sym	390:18:1-390:18:1	SymVirtualSemi
+kw	390:18:1-394:18:5	KwData
+id	395:18:6-396:18:7	D
+sym	397:18:8-398:18:9	SymColon
+id	399:18:10-402:18:13	Nat
+sym	403:18:14-404:18:15	SymArrow
+id	405:18:16-408:18:19	Set
+kw	409:18:20-414:18:25	KwWhere
+sym	417:19:3-417:19:3	SymOpenVirtualBrace
+id	417:19:3-420:19:6	mkD
+sym	421:19:7-422:19:8	SymColon
+sym	423:19:9-424:19:10	SymOpenParen
+id	424:19:10-425:19:11	b
+sym	426:19:12-427:19:13	SymColon
+id	428:19:14-432:19:18	Bool
+sym	432:19:18-433:19:19	SymCloseParen
+sym	434:19:20-435:19:21	SymOpenParen
+id	435:19:21-436:19:22	x
+sym	437:19:23-438:19:24	SymColon
+id	439:19:25-440:19:26	F
+id	441:19:27-442:19:28	b
+sym	442:19:28-443:19:29	SymCloseParen
+sym	444:19:30-445:19:31	SymArrow
+id	446:19:32-447:19:33	D
+sym	448:19:34-449:19:35	SymOpenParen
+id	449:19:35-450:19:36	f
+id	451:19:37-452:19:38	b
+id	453:19:39-454:19:40	x
+sym	454:19:40-455:19:41	SymCloseParen
+sym	457:21:1-457:21:1	SymCloseVirtualBrace
+sym	457:21:1-457:21:1	SymVirtualSemi
+kw	457:21:1-463:21:7	KwMutual
+sym	466:22:3-466:22:3	SymOpenVirtualBrace
+id	466:22:3-468:22:5	?X
+sym	469:22:6-470:22:7	SymColon
+id	471:22:8-474:22:11	Nat
+sym	475:22:12-476:22:13	SymArrow
+id	477:22:14-480:22:17	Set
+sym	483:23:3-483:23:3	SymVirtualSemi
+id	483:23:3-485:23:5	?X
+sym	486:23:6-487:23:7	SymEqual
+sym	488:23:8-489:23:9	SymUnderscore
+sym	493:25:3-493:25:3	SymVirtualSemi
+id	493:25:3-495:25:5	?b
+sym	496:25:6-497:25:7	SymColon
+id	498:25:8-501:25:11	Nat
+sym	502:25:12-503:25:13	SymArrow
+id	504:25:14-508:25:18	Bool
+sym	511:26:3-511:26:3	SymVirtualSemi
+id	511:26:3-513:26:5	?b
+sym	514:26:6-515:26:7	SymEqual
+sym	516:26:8-517:26:9	SymUnderscore
+comment	521:28:3-544:28:26	-- Here we should check
+comment	547:29:3-604:29:60	--    (n : Nat) → ?X n == (x : F (?b 0)) → D (f (?b 0) x)
+comment	607:30:3-671:30:67	-- and get stuck on comparing the domains, but special inference
+comment	674:31:3-737:31:66	-- for constructors is overeager and compares the target types,
+comment	740:32:3-750:32:13	-- solving
+comment	753:33:3-773:33:23	--    ?X : Nat → Set
+comment	776:34:3-804:34:31	--    ?X x := D (f (?b 0) x)
+comment	807:35:3-871:35:67	-- Note that the call to f is not well-typed unless we solve the
+comment	874:36:3-922:36:51	-- (as yet unsolved) constraint Nat == F (?b 0).
+sym	925:37:3-925:37:3	SymVirtualSemi
+id	925:37:3-932:37:10	constr₁
+sym	933:37:11-934:37:12	SymColon
+sym	935:37:13-936:37:14	SymOpenParen
+id	936:37:14-937:37:15	n
+sym	938:37:16-939:37:17	SymColon
+id	940:37:18-943:37:21	Nat
+sym	943:37:21-944:37:22	SymCloseParen
+sym	945:37:23-946:37:24	SymArrow
+id	947:37:25-949:37:27	?X
+id	950:37:28-951:37:29	n
+sym	954:38:3-954:38:3	SymVirtualSemi
+id	954:38:3-961:38:10	constr₁
+sym	962:38:11-963:38:12	SymEqual
+id	964:38:13-967:38:16	mkD
+sym	968:38:17-969:38:18	SymOpenParen
+id	969:38:18-971:38:20	?b
+lit	972:38:21-973:38:22	LitNat	0
+sym	973:38:22-974:38:23	SymCloseParen
+comment	978:40:3-1044:40:69	-- Now we can form other constraints on ?X. This one simplifies to
+comment	1047:41:3-1075:41:31	--   f (?b 0) 1 ≡ 0      (*)
+sym	1078:42:3-1078:42:3	SymVirtualSemi
+id	1078:42:3-1085:42:10	constr₂
+sym	1086:42:11-1087:42:12	SymColon
+id	1088:42:13-1090:42:15	?X
+lit	1091:42:16-1092:42:17	LitNat	1
+id	1093:42:18-1094:42:19	≡
+id	1095:42:20-1096:42:21	D
+lit	1097:42:22-1098:42:23	LitNat	0
+sym	1101:43:3-1101:43:3	SymVirtualSemi
+id	1101:43:3-1108:43:10	constr₂
+sym	1109:43:11-1110:43:12	SymEqual
+id	1111:43:13-1115:43:17	refl
+comment	1119:45:3-1187:45:71	-- Finally, we pick the wrong solution for ?b, causing (*) to become
+comment	1190:46:3-1208:46:21	--   f false 1 ≡ 0
+comment	1211:47:3-1287:47:79	-- which crashes with an __IMPOSSIBLE__ when we try to reduce the call to f.
+sym	1290:48:3-1290:48:3	SymVirtualSemi
+id	1290:48:3-1297:48:10	solve-b
+sym	1298:48:11-1299:48:12	SymColon
+id	1300:48:13-1302:48:15	?b
+id	1303:48:16-1304:48:17	≡
+sym	1305:48:18-1306:48:19	SymLambda
+sym	1307:48:20-1308:48:21	SymUnderscore
+sym	1309:48:22-1310:48:23	SymArrow
+id	1311:48:24-1316:48:29	false
+sym	1319:49:3-1319:49:3	SymVirtualSemi
+id	1319:49:3-1326:49:10	solve-b
+sym	1327:49:11-1328:49:12	SymEqual
+id	1329:49:13-1333:49:17	refl
+comment	1335:51:1-1357:51:23	-- WAS: internal error
+comment	1358:52:1-1403:52:46	-- Expected error for constr₂: [UnequalTerms]
+comment	1404:53:1-1416:53:13	-- The terms
+comment	1417:54:1-1431:54:15	--   f false 1
+comment	1432:55:1-1438:55:7	-- and
+comment	1439:56:1-1448:56:10	--   zero
+comment	1449:57:1-1477:57:29	-- are not equal at type Nat
+comment	1478:58:1-1539:58:62	-- when checking that the expression refl has type ?X 1 ≡ D 0
+#end	ok	177

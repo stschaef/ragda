@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Fail/Negative1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Negative1
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-31:3:7	D
+sym	32:3:8-33:3:9	SymColon
+id	34:3:10-37:3:13	Set
+kw	38:3:14-43:3:19	KwWhere
+sym	48:4:5-48:4:5	SymOpenVirtualBrace
+id	48:4:5-51:4:8	lam
+sym	52:4:9-53:4:10	SymColon
+sym	54:4:11-55:4:12	SymOpenParen
+id	55:4:12-56:4:13	D
+sym	57:4:14-59:4:16	SymArrow
+id	60:4:17-61:4:18	D
+sym	61:4:18-62:4:19	SymCloseParen
+sym	63:4:20-65:4:22	SymArrow
+id	66:4:23-67:4:24	D
+#end	ok	22

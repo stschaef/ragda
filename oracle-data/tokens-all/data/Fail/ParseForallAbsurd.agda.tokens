@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Fail/ParseForallAbsurd.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2010-09-24
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-31:3:7	KwModule
+id	32:3:8-49:3:25	ParseForallAbsurd
+kw	50:3:26-55:3:31	KwWhere
+sym	57:5:1-57:5:1	SymOpenVirtualBrace
+sym	57:5:1-57:5:1	SymCloseVirtualBrace
+sym	57:5:1-57:5:1	SymVirtualSemi
+id	57:5:1-67:5:11	parseFails
+sym	68:5:12-69:5:13	SymColon
+kw	70:5:14-76:5:20	KwForall
+sym	77:5:21-78:5:22	SymOpenParen
+sym	78:5:22-79:5:23	SymCloseParen
+sym	80:5:24-82:5:26	SymArrow
+id	83:5:27-87:5:31	Set1
+sym	88:6:1-88:6:1	SymVirtualSemi
+id	88:6:1-98:6:11	parseFails
+id	99:6:12-100:6:13	x
+sym	101:6:14-102:6:15	SymEqual
+id	103:6:16-106:6:19	Set
+comment	107:7:1-152:7:46	-- this does no longer give the error message
+comment	153:8:1-190:8:38	-- "absurd lambda cannot have a body"
+#end	ok	22

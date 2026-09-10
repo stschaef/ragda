@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	MultipleRewriteRelations.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2022-06-24, allow several rewrite relations.
+sym	59:3:1-59:3:1	SymOpenVirtualBrace
+sym	59:3:1-62:3:4	SymOpenPragma
+kw	63:3:5-70:3:12	KwOPTIONS
+str	71:3:13-82:3:24	--rewriting
+sym	83:3:25-86:3:28	SymClosePragma
+sym	88:5:1-88:5:1	SymVirtualSemi
+kw	88:5:1-92:5:5	KwOpen
+kw	93:5:6-99:5:12	KwImport
+qid	100:5:13-121:5:34	100:5:13-105:5:18=Agda	105:5:18-113:5:26=Builtin	113:5:26-121:5:34=Equality
+sym	122:6:1-122:6:1	SymVirtualSemi
+kw	122:6:1-126:6:5	KwOpen
+kw	127:6:6-133:6:12	KwImport
+qid	134:6:13-163:6:42	134:6:13-139:6:18=Agda	139:6:18-147:6:26=Builtin	147:6:26-156:6:35=Equality	156:6:35-163:6:42=Rewrite
+sym	165:8:1-165:8:1	SymVirtualSemi
+kw	165:8:1-174:8:10	KwPostulate
+sym	177:9:3-177:9:3	SymOpenVirtualBrace
+id	177:9:3-178:9:4	R
+sym	179:9:5-180:9:6	SymColon
+sym	181:9:7-182:9:8	SymOpenParen
+id	182:9:8-183:9:9	A
+sym	184:9:10-185:9:11	SymColon
+id	186:9:12-189:9:15	Set
+sym	189:9:15-190:9:16	SymCloseParen
+sym	191:9:17-192:9:18	SymArrow
+id	193:9:19-194:9:20	A
+sym	195:9:21-196:9:22	SymArrow
+id	197:9:23-198:9:24	A
+sym	199:9:25-200:9:26	SymArrow
+id	201:9:27-204:9:30	Set
+sym	207:10:3-207:10:3	SymVirtualSemi
+id	207:10:3-208:10:4	A
+sym	209:10:5-210:10:6	SymColon
+id	211:10:7-214:10:10	Set
+sym	217:11:3-217:11:3	SymVirtualSemi
+id	217:11:3-218:11:4	a
+id	219:11:5-220:11:6	b
+id	221:11:7-222:11:8	c
+sym	223:11:9-224:11:10	SymColon
+id	225:11:11-226:11:12	A
+sym	229:12:3-229:12:3	SymVirtualSemi
+id	229:12:3-232:12:6	foo
+sym	233:12:7-234:12:8	SymColon
+id	235:12:9-236:12:10	R
+id	237:12:11-238:12:12	A
+id	239:12:13-240:12:14	a
+id	241:12:15-242:12:16	b
+comment	244:12:18-273:12:47	-- using new rewrite relation
+sym	276:13:3-276:13:3	SymVirtualSemi
+id	276:13:3-279:13:6	bar
+sym	280:13:7-281:13:8	SymColon
+id	282:13:9-283:13:10	b
+id	284:13:11-285:13:12	≡
+id	286:13:13-287:13:14	c
+comment	291:13:18-320:13:47	-- using old rewrite relation
+sym	322:15:1-322:15:1	SymCloseVirtualBrace
+sym	322:15:1-322:15:1	SymVirtualSemi
+sym	322:15:1-325:15:4	SymOpenPragma
+kw	326:15:5-333:15:12	KwBUILTIN
+kw	334:15:13-341:15:20	KwREWRITE
+str	342:15:21-343:15:22	R
+sym	344:15:23-347:15:26	SymClosePragma
+sym	348:16:1-348:16:1	SymVirtualSemi
+sym	348:16:1-351:16:4	SymOpenPragma
+kw	352:16:5-359:16:12	KwREWRITE
+str	360:16:13-363:16:16	foo
+str	364:16:17-367:16:20	bar
+sym	368:16:21-371:16:24	SymClosePragma
+sym	373:18:1-373:18:1	SymVirtualSemi
+id	373:18:1-377:18:5	test
+sym	378:18:6-379:18:7	SymColon
+id	380:18:8-381:18:9	a
+id	382:18:10-383:18:11	≡
+id	384:18:12-385:18:13	c
+sym	386:19:1-386:19:1	SymVirtualSemi
+id	386:19:1-390:19:5	test
+sym	391:19:6-392:19:7	SymEqual
+id	393:19:8-397:19:12	refl
+#end	ok	78

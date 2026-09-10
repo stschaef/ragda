@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Fail/NoPrivateConstructorsInPublicData.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2023-09-27, regression test for issue #1702
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+kw	58:3:1-62:3:5	KwData
+id	63:3:6-64:3:7	D
+sym	65:3:8-66:3:9	SymColon
+id	67:3:10-70:3:13	Set
+kw	71:3:14-76:3:19	KwWhere
+sym	79:4:3-79:4:3	SymOpenVirtualBrace
+kw	79:4:3-86:4:10	KwPrivate
+sym	91:5:5-91:5:5	SymOpenVirtualBrace
+id	91:5:5-92:5:6	c
+sym	93:5:7-94:5:8	SymColon
+id	95:5:9-96:5:10	D
+comment	98:7:1-170:7:73	-- Agda does not allow `private` inside `data` and should complain here.
+#end	ok	14

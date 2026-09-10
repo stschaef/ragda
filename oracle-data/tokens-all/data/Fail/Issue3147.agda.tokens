@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Fail/Issue3147.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2018-06-30, issue #3147 reported by bafain
+comment	56:2:1-100:2:45	-- Pattern linearity ignored for as-patterns
+comment	102:4:1-137:4:36	-- {-# OPTIONS -v tc.lhs.top:30 #-}
+comment	138:5:1-177:5:40	-- {-# OPTIONS -v tc.lhs.linear:100 #-}
+sym	179:7:1-179:7:1	SymOpenVirtualBrace
+kw	179:7:1-183:7:5	KwOpen
+kw	184:7:6-190:7:12	KwImport
+qid	191:7:13-212:7:34	191:7:13-196:7:18=Agda	196:7:18-204:7:26=Builtin	204:7:26-212:7:34=Equality
+sym	213:8:1-213:8:1	SymVirtualSemi
+kw	213:8:1-217:8:5	KwOpen
+kw	218:8:6-224:8:12	KwImport
+qid	225:8:13-241:8:29	225:8:13-230:8:18=Agda	230:8:18-238:8:26=Builtin	238:8:26-241:8:29=Nat
+sym	243:10:1-243:10:1	SymVirtualSemi
+id	243:10:1-244:10:2	f
+sym	245:10:3-246:10:4	SymColon
+id	247:10:5-250:10:8	Nat
+sym	251:10:9-252:10:10	SymArrow
+id	253:10:11-256:10:14	Nat
+sym	257:11:1-257:11:1	SymVirtualSemi
+id	257:11:1-258:11:2	f
+id	259:11:3-263:11:7	zero
+sym	269:11:13-270:11:14	SymEqual
+id	271:11:15-275:11:19	zero
+sym	276:12:1-276:12:1	SymVirtualSemi
+id	276:12:1-277:12:2	f
+id	278:12:3-279:12:4	x
+sym	279:12:4-280:12:5	SymAs
+sym	280:12:5-281:12:6	SymOpenParen
+id	281:12:6-284:12:9	suc
+id	285:12:10-286:12:11	x
+sym	286:12:11-287:12:12	SymCloseParen
+sym	288:12:13-289:12:14	SymEqual
+id	290:12:15-291:12:16	x
+comment	295:12:20-310:12:35	-- rhs context:
+comment	330:13:20-340:13:30	-- x : Nat
+comment	360:14:20-370:14:30	-- x : Nat
+comment	372:16:1-406:16:35	-- Should fail during lhs-checking
+sym	408:18:1-408:18:1	SymVirtualSemi
+id	408:18:1-414:18:7	f-id-1
+sym	415:18:8-416:18:9	SymColon
+id	417:18:10-418:18:11	f
+lit	419:18:12-420:18:13	LitNat	1
+id	421:18:14-422:18:15	≡
+lit	423:18:16-424:18:17	LitNat	1
+sym	425:19:1-425:19:1	SymVirtualSemi
+id	425:19:1-431:19:7	f-id-1
+sym	432:19:8-433:19:9	SymEqual
+id	434:19:10-438:19:14	refl
+sym	440:21:1-440:21:1	SymVirtualSemi
+id	440:21:1-447:21:8	f-pre-1
+sym	448:21:9-449:21:10	SymColon
+id	450:21:11-451:21:12	f
+lit	452:21:13-453:21:14	LitNat	1
+id	454:21:15-455:21:16	≡
+lit	456:21:17-457:21:18	LitNat	0
+sym	458:22:1-458:22:1	SymVirtualSemi
+id	458:22:1-465:22:8	f-pre-1
+sym	466:22:9-467:22:10	SymEqual
+id	468:22:11-472:22:15	refl
+#end	ok	59

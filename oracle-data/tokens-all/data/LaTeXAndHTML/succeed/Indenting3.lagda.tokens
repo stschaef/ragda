@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Indenting3.lagda
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-62:6:1	\\begin{document}\n
+tex	62:6:1-63:7:1	\n
+markup	63:7:1-75:7:13	\\begin{code}
+sym	76:8:1-76:8:1	SymOpenVirtualBrace
+kw	76:8:1-82:8:7	KwRecord
+id	83:8:8-88:8:13	Sigma
+sym	89:8:14-90:8:15	SymOpenParen
+id	90:8:15-91:8:16	A
+sym	92:8:17-93:8:18	SymColon
+id	94:8:19-97:8:22	Set
+sym	97:8:22-98:8:23	SymCloseParen
+sym	99:8:24-100:8:25	SymOpenParen
+id	100:8:25-101:8:26	B
+sym	102:8:27-103:8:28	SymColon
+id	104:8:29-105:8:30	A
+sym	106:8:31-107:8:32	SymArrow
+id	108:8:33-111:8:36	Set
+sym	111:8:36-112:8:37	SymCloseParen
+sym	113:8:38-114:8:39	SymColon
+id	115:8:40-118:8:43	Set
+kw	119:8:44-124:8:49	KwWhere
+sym	127:9:3-127:9:3	SymOpenVirtualBrace
+kw	127:9:3-138:9:14	KwConstructor
+id	139:9:15-142:9:18	_,_
+sym	145:10:3-145:10:3	SymVirtualSemi
+kw	145:10:3-150:10:8	KwField
+sym	155:11:5-155:11:5	SymOpenVirtualBrace
+id	155:11:5-160:11:10	proj₁
+sym	161:11:11-162:11:12	SymColon
+id	163:11:13-164:11:14	A
+sym	169:12:5-169:12:5	SymVirtualSemi
+id	169:12:5-174:12:10	proj₂
+sym	175:12:11-176:12:12	SymColon
+id	177:12:13-178:12:14	B
+id	179:12:15-184:12:20	proj₁
+sym	186:14:1-186:14:1	SymCloseVirtualBrace
+sym	186:14:1-186:14:1	SymCloseVirtualBrace
+sym	186:14:1-186:14:1	SymVirtualSemi
+kw	186:14:1-190:14:5	KwOpen
+id	191:14:6-196:14:11	Sigma
+kw	197:14:12-203:14:18	KwPublic
+markup	204:15:1-214:15:11	\\end{code}
+tex	214:15:11-215:16:1	\n
+tex	215:16:1-216:17:1	\n
+tex	216:17:1-231:18:1	\\end{document}\n
+markup	231:18:1-231:18:1	
+#end	ok	50

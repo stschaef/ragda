@@ -1,0 +1,8 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/MdOneLine.lagda.md
+#filetype	MdFileType
+tex	1:1:1-42:1:42	Hello, this is ``` postulate Truth : Set 
+markup	42:1:42-46:2:1	```\n
+sym	46:2:1-46:2:1	SymOpenVirtualBrace
+markup	46:2:1-46:2:1	
+#end	ok	4

@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	Fail/Issue2386BuiltinReflExtraArg.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-12, issue #2386
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+kw	38:3:1-47:3:10	KwPostulate
+sym	50:4:3-50:4:3	SymOpenVirtualBrace
+id	50:4:3-51:4:4	B
+sym	52:4:5-53:4:6	SymColon
+id	54:4:7-57:4:10	Set
+sym	59:6:1-59:6:1	SymCloseVirtualBrace
+sym	59:6:1-59:6:1	SymVirtualSemi
+kw	59:6:1-63:6:5	KwData
+id	64:6:6-67:6:9	_≡_
+sym	68:6:10-69:6:11	SymOpenBrace
+id	69:6:11-70:6:12	A
+sym	71:6:13-72:6:14	SymColon
+id	73:6:15-76:6:18	Set
+sym	76:6:18-77:6:19	SymCloseBrace
+sym	78:6:20-79:6:21	SymOpenParen
+id	79:6:21-80:6:22	x
+sym	81:6:23-82:6:24	SymColon
+id	83:6:25-84:6:26	A
+sym	84:6:26-85:6:27	SymCloseParen
+sym	86:6:28-87:6:29	SymColon
+id	88:6:30-89:6:31	A
+sym	90:6:32-91:6:33	SymArrow
+id	92:6:34-95:6:37	Set
+kw	96:6:38-101:6:43	KwWhere
+sym	104:7:3-104:7:3	SymOpenVirtualBrace
+id	104:7:3-108:7:7	refl
+sym	109:7:8-110:7:9	SymColon
+sym	111:7:10-112:7:11	SymOpenParen
+id	112:7:11-113:7:12	b
+sym	114:7:13-115:7:14	SymColon
+id	116:7:15-117:7:16	B
+sym	117:7:16-118:7:17	SymCloseParen
+sym	119:7:18-120:7:19	SymArrow
+id	121:7:20-122:7:21	x
+id	123:7:22-124:7:23	≡
+id	125:7:24-126:7:25	x
+sym	128:9:1-128:9:1	SymCloseVirtualBrace
+sym	128:9:1-128:9:1	SymVirtualSemi
+sym	128:9:1-131:9:4	SymOpenPragma
+kw	132:9:5-139:9:12	KwBUILTIN
+str	140:9:13-148:9:21	EQUALITY
+str	149:9:22-152:9:25	_≡_
+sym	153:9:26-156:9:29	SymClosePragma
+comment	158:11:1-179:11:22	-- Wrong type of REFL
+#end	ok	46

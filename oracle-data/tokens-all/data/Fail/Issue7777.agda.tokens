@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/Issue7777.agda
+#filetype	AgdaFileType
+comment	1:1:1-39:1:39	-- Andreas, 2025-04-05, re issue #7777
+comment	40:2:1-105:2:66	-- Make sure we report conflicting information when we allow both
+comment	106:3:1-161:3:56	-- traditional relevance annotations ('.' and '..') and
+comment	162:4:1-221:4:60	-- and attribute-style relevance annotations ('@irr' etc.).
+sym	223:6:1-223:6:1	SymOpenVirtualBrace
+kw	223:6:1-232:6:10	KwPostulate
+sym	235:7:3-235:7:3	SymOpenVirtualBrace
+id	235:7:3-236:7:4	P
+sym	237:7:5-238:7:6	SymColon
+sym	239:7:7-240:7:8	SymDot
+id	240:7:8-243:7:11	Set
+sym	244:7:12-245:7:13	SymArrow
+id	246:7:14-250:7:18	Set₁
+sym	253:8:3-253:8:3	SymVirtualSemi
+id	253:8:3-257:8:7	test
+sym	258:8:8-259:8:9	SymColon
+sym	260:8:10-261:8:11	SymDot
+sym	261:8:11-262:8:12	SymOpenBrace
+sym	262:8:12-263:8:13	SymAs
+id	263:8:13-279:8:29	shape-irrelevant
+id	280:8:30-281:8:31	x
+sym	282:8:32-283:8:33	SymColon
+id	284:8:34-287:8:37	Set
+sym	287:8:37-288:8:38	SymCloseBrace
+sym	289:8:39-290:8:40	SymArrow
+id	291:8:41-292:8:42	P
+id	293:8:43-294:8:44	x
+comment	296:10:1-327:10:32	-- Expected error: [ParseError]
+comment	328:11:1-364:11:37	-- Conflicting relevance information
+#end	ok	29

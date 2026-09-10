@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/PositivityCheckNeedsLinearityCheck.agda
+#filetype	AgdaFileType
+comment	1:1:1-69:1:69	-- This is an example emphasizing the important of a linearity check
+comment	70:2:1-97:2:28	-- in the positivity check.
+comment	98:3:1-100:3:3	--
+comment	101:4:1-174:4:74	-- Currently it does not type check since there is no universe subtyping.
+sym	176:6:1-176:6:1	SymOpenVirtualBrace
+kw	176:6:1-182:6:7	KwModule
+id	183:6:8-217:6:42	PositivityCheckNeedsLinearityCheck
+kw	218:6:43-223:6:48	KwWhere
+sym	225:8:1-225:8:1	SymOpenVirtualBrace
+sym	225:8:1-225:8:1	SymCloseVirtualBrace
+sym	225:8:1-225:8:1	SymVirtualSemi
+kw	225:8:1-229:8:5	KwData
+id	230:8:6-232:8:8	Eq
+sym	233:8:9-234:8:10	SymOpenParen
+id	234:8:10-235:8:11	S
+sym	236:8:12-237:8:13	SymColon
+id	238:8:14-242:8:18	Set2
+sym	242:8:18-243:8:19	SymCloseParen
+sym	244:8:20-245:8:21	SymColon
+id	246:8:22-250:8:26	Set2
+sym	251:8:27-253:8:29	SymArrow
+id	254:8:30-257:8:33	Set
+kw	258:8:34-263:8:39	KwWhere
+sym	266:9:3-266:9:3	SymOpenVirtualBrace
+id	266:9:3-270:9:7	refl
+sym	271:9:8-272:9:9	SymColon
+id	273:9:10-275:9:12	Eq
+id	276:9:13-277:9:14	S
+id	278:9:15-279:9:16	S
+sym	281:11:1-281:11:1	SymCloseVirtualBrace
+sym	281:11:1-281:11:1	SymVirtualSemi
+id	281:11:1-287:11:7	subst'
+sym	288:11:8-289:11:9	SymColon
+sym	290:11:10-291:11:11	SymOpenBrace
+id	291:11:11-292:11:12	S
+id	293:11:13-295:11:15	S'
+sym	296:11:16-297:11:17	SymColon
+id	298:11:18-302:11:22	Set2
+sym	302:11:22-303:11:23	SymCloseBrace
+sym	304:11:24-306:11:26	SymArrow
+id	307:11:27-309:11:29	Eq
+id	310:11:30-311:11:31	S
+id	312:11:32-314:11:34	S'
+sym	315:11:35-317:11:37	SymArrow
+id	318:11:38-319:11:39	S
+sym	320:11:40-322:11:42	SymArrow
+id	323:11:43-325:11:45	S'
+sym	326:12:1-326:12:1	SymVirtualSemi
+id	326:12:1-332:12:7	subst'
+id	333:12:8-337:12:12	refl
+id	338:12:13-339:12:14	s
+sym	340:12:15-341:12:16	SymEqual
+id	342:12:17-343:12:18	s
+comment	345:14:1-413:14:69	-- what happens if Eq is considered covariant in its first argument?
+comment	414:15:1-443:15:30	-- then because of subtyping,
+sym	445:17:1-445:17:1	SymVirtualSemi
+id	445:17:1-446:17:2	p
+sym	447:17:3-448:17:4	SymColon
+id	449:17:5-451:17:7	Eq
+id	452:17:8-456:17:12	Set1
+id	457:17:13-460:17:16	Set
+sym	461:18:1-461:18:1	SymVirtualSemi
+id	461:18:1-462:18:2	p
+sym	463:18:3-464:18:4	SymEqual
+id	465:18:5-469:18:9	refl
+sym	471:20:1-471:20:1	SymVirtualSemi
+id	471:20:1-472:20:2	S
+sym	473:20:3-474:20:4	SymColon
+id	475:20:5-478:20:8	Set
+sym	479:21:1-479:21:1	SymVirtualSemi
+id	479:21:1-480:21:2	S
+sym	481:21:3-482:21:4	SymEqual
+id	483:21:5-489:21:11	subst'
+id	490:21:12-491:21:13	p
+id	492:21:14-495:21:17	Set
+comment	497:23:1-540:23:44	-- now S, which evaluates to Set, is in Set
+#end	ok	76

@@ -1,0 +1,110 @@
+#agda-tokens	1
+#file	Fail/Erasure-No-Project-Erased-Match.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-60:3:33	-- Andreas, 2018-10-17, re #2757
+comment	61:4:1-63:4:3	--
+comment	64:5:1-101:5:38	-- Don't project from erased matches.
+sym	103:7:1-103:7:1	SymVirtualSemi
+kw	103:7:1-107:7:5	KwOpen
+kw	108:7:6-114:7:12	KwImport
+qid	115:7:13-132:7:30	115:7:13-120:7:18=Agda	120:7:18-128:7:26=Builtin	128:7:26-132:7:30=List
+sym	133:8:1-133:8:1	SymVirtualSemi
+kw	133:8:1-137:8:5	KwOpen
+kw	138:8:6-144:8:12	KwImport
+qid	145:8:13-159:8:27	145:8:13-152:8:20=Common	152:8:20-159:8:27=Prelude
+sym	161:10:1-161:10:1	SymVirtualSemi
+kw	161:10:1-165:10:5	KwData
+id	166:10:6-172:10:12	IsCons
+sym	173:10:13-174:10:14	SymOpenBrace
+id	174:10:14-175:10:15	A
+sym	176:10:16-177:10:17	SymColon
+id	178:10:18-181:10:21	Set
+sym	181:10:21-182:10:22	SymCloseBrace
+sym	183:10:23-184:10:24	SymColon
+id	185:10:25-189:10:29	List
+id	190:10:30-191:10:31	A
+sym	192:10:32-193:10:33	SymArrow
+id	194:10:34-197:10:37	Set
+kw	198:10:38-203:10:43	KwWhere
+sym	206:11:3-206:11:3	SymOpenVirtualBrace
+id	206:11:3-212:11:9	isCons
+sym	213:11:10-214:11:11	SymColon
+kw	215:11:12-216:11:13	KwForall
+sym	216:11:13-217:11:14	SymOpenBrace
+sym	217:11:14-218:11:15	SymAs
+lit	218:11:15-219:11:16	LitNat	0
+id	220:11:17-221:11:18	x
+sym	222:11:19-223:11:20	SymColon
+id	224:11:21-225:11:22	A
+sym	225:11:22-226:11:23	SymCloseBrace
+sym	227:11:24-228:11:25	SymOpenBrace
+sym	228:11:25-229:11:26	SymAs
+lit	229:11:26-230:11:27	LitNat	0
+id	231:11:28-233:11:30	xs
+sym	234:11:31-235:11:32	SymColon
+id	236:11:33-240:11:37	List
+id	241:11:38-242:11:39	A
+sym	242:11:39-243:11:40	SymCloseBrace
+sym	244:11:41-245:11:42	SymArrow
+id	246:11:43-252:11:49	IsCons
+sym	253:11:50-254:11:51	SymOpenParen
+id	254:11:51-255:11:52	x
+id	256:11:53-257:11:54	∷
+id	258:11:55-260:11:57	xs
+sym	260:11:57-261:11:58	SymCloseParen
+sym	263:13:1-263:13:1	SymCloseVirtualBrace
+sym	263:13:1-263:13:1	SymVirtualSemi
+id	263:13:1-275:13:13	headOfErased
+sym	276:13:14-277:13:15	SymColon
+kw	278:13:16-279:13:17	KwForall
+sym	279:13:17-280:13:18	SymOpenBrace
+id	280:13:18-281:13:19	A
+sym	281:13:19-282:13:20	SymCloseBrace
+sym	283:13:21-284:13:22	SymOpenParen
+sym	284:13:22-285:13:23	SymAs
+lit	285:13:23-286:13:24	LitNat	0
+id	287:13:25-289:13:27	xs
+sym	290:13:28-291:13:29	SymColon
+id	292:13:30-296:13:34	List
+id	297:13:35-298:13:36	A
+sym	298:13:36-299:13:37	SymCloseParen
+sym	300:13:38-301:13:39	SymArrow
+id	302:13:40-308:13:46	IsCons
+id	309:13:47-311:13:49	xs
+sym	312:13:50-313:13:51	SymArrow
+id	314:13:52-315:13:53	A
+sym	316:14:1-316:14:1	SymVirtualSemi
+id	316:14:1-328:14:13	headOfErased
+sym	329:14:14-330:14:15	SymOpenParen
+id	330:14:15-331:14:16	x
+id	332:14:17-333:14:18	∷
+id	334:14:19-336:14:21	xs
+sym	336:14:21-337:14:22	SymCloseParen
+id	338:14:23-344:14:29	isCons
+sym	345:14:30-346:14:31	SymEqual
+id	347:14:32-348:14:33	x
+comment	350:16:1-376:16:27	-- Should fail with error:
+comment	377:17:1-379:17:3	--
+comment	380:18:1-439:18:60	-- Variable x is declared erased, so it cannot be used here
+sym	441:20:1-441:20:1	SymVirtualSemi
+id	441:20:1-445:20:5	main
+sym	446:20:6-447:20:7	SymEqual
+id	448:20:8-456:20:16	printNat
+sym	457:20:17-458:20:18	SymOpenParen
+id	458:20:18-470:20:30	headOfErased
+sym	471:20:31-472:20:32	SymOpenParen
+lit	472:20:32-473:20:33	LitNat	1
+id	474:20:34-475:20:35	∷
+lit	476:20:36-477:20:37	LitNat	2
+id	478:20:38-479:20:39	∷
+id	480:20:40-482:20:42	[]
+sym	482:20:42-483:20:43	SymCloseParen
+id	484:20:44-490:20:50	isCons
+sym	490:20:50-491:20:51	SymCloseParen
+comment	493:22:1-522:22:30	-- Otherwise, main segfaults.
+#end	ok	106

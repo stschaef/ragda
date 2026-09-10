@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Issue7058/RewriteB.agda
+#filetype	AgdaFileType
+comment	2:2:1-11:2:10	-- B.agda
+sym	12:3:1-12:3:1	SymOpenVirtualBrace
+sym	12:3:1-15:3:4	SymOpenPragma
+kw	16:3:5-23:3:12	KwOPTIONS
+str	24:3:13-35:3:24	--rewriting
+sym	36:3:25-39:3:28	SymClosePragma
+sym	41:5:1-41:5:1	SymVirtualSemi
+kw	41:5:1-47:5:7	KwModule
+qid	48:5:8-66:5:26	48:5:8-58:5:18=Issue7058	58:5:18-66:5:26=RewriteB
+kw	67:5:27-72:5:32	KwWhere
+sym	73:6:1-73:6:1	SymOpenVirtualBrace
+sym	73:6:1-73:6:1	SymCloseVirtualBrace
+sym	73:6:1-73:6:1	SymVirtualSemi
+kw	73:6:1-77:6:5	KwOpen
+kw	78:6:6-84:6:12	KwImport
+qid	85:6:13-103:6:31	85:6:13-95:6:23=Issue7058	95:6:23-103:6:31=RewriteA
+sym	105:8:1-105:8:1	SymVirtualSemi
+kw	105:8:1-114:8:10	KwPostulate
+sym	115:8:11-115:8:11	SymOpenVirtualBrace
+id	115:8:11-116:8:12	c
+sym	117:8:13-118:8:14	SymColon
+id	119:8:15-122:8:18	Set
+sym	124:10:1-124:10:1	SymCloseVirtualBrace
+sym	124:10:1-124:10:1	SymVirtualSemi
+sym	124:10:1-125:10:2	SymUnderscore
+sym	126:10:3-127:10:4	SymColon
+id	128:10:5-129:10:6	a
+sym	130:11:1-130:11:1	SymVirtualSemi
+sym	130:11:1-131:11:2	SymUnderscore
+sym	132:11:3-133:11:4	SymEqual
+id	134:11:5-135:11:6	c
+#end	ok	31

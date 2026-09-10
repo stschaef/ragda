@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue779with.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-07-28, issue #779
+sym	37:3:1-37:3:1	SymOpenVirtualBrace
+kw	37:3:1-43:3:7	KwRecord
+id	44:3:8-45:3:9	R
+sym	46:3:10-47:3:11	SymColon
+id	48:3:12-52:3:16	Set1
+kw	53:3:17-58:3:22	KwWhere
+sym	62:5:3-62:5:3	SymOpenVirtualBrace
+id	62:5:3-65:5:6	Bla
+sym	66:5:7-67:5:8	SymColon
+id	68:5:9-72:5:13	Set1
+sym	75:6:3-75:6:3	SymVirtualSemi
+id	75:6:3-78:6:6	Bla
+kw	79:6:7-83:6:11	KwWith
+id	84:6:12-87:6:15	Set
+sym	90:7:3-90:7:3	SymVirtualSemi
+sym	90:7:3-93:7:6	SymEllipsis
+sym	94:7:7-95:7:8	SymBar
+sym	96:7:9-97:7:10	SymUnderscore
+sym	98:7:11-99:7:12	SymEqual
+id	100:7:13-103:7:16	Set
+sym	107:9:3-107:9:3	SymVirtualSemi
+kw	107:9:3-112:9:8	KwField
+sym	117:10:5-117:10:5	SymOpenVirtualBrace
+id	117:10:5-118:10:6	F
+sym	119:10:7-120:10:8	SymColon
+id	121:10:9-124:10:12	Set
+comment	126:12:1-143:12:18	-- Current error:
+comment	144:13:1-173:13:30	-- Missing definition for Bla
+comment	175:15:1-187:15:13	-- Expected:
+comment	188:16:1-265:16:78	-- Success, or error outlawing pattern matching definition before last field.
+#end	ok	31

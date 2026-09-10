@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	Issue2372ImportInst.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2017-01-01, issue 2372, reported by m0davis
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+kw	58:3:1-62:3:5	KwOpen
+kw	63:3:6-69:3:12	KwImport
+id	70:3:13-83:3:26	Issue2372Inst
+sym	85:5:1-85:5:1	SymVirtualSemi
+id	85:5:1-86:5:2	f
+sym	87:5:3-88:5:4	SymColon
+id	89:5:5-90:5:6	r
+sym	91:5:7-92:5:8	SymArrow
+id	93:5:9-97:5:13	Set₁
+sym	98:6:1-98:6:1	SymVirtualSemi
+id	98:6:1-99:6:2	f
+sym	100:6:3-101:6:4	SymUnderscore
+sym	102:6:5-103:6:6	SymEqual
+id	104:6:7-107:6:10	Set
+comment	109:8:1-158:8:50	-- WAS: No instance of type R was found in scope.
+comment	160:10:1-177:10:18	-- Should succeed
+#end	ok	18

@@ -22,14 +22,15 @@
 //! * `NotationPart` was called `GenPart` before Agda 2.6.2 (and the accessor
 //!   `stringParts` still reflects the old vocabulary).  Only the current name
 //!   exists here.
-//! * [`NewNotation`] and [`NotationSection`] are parameterised by the type of
-//!   the abstract names they group, where upstream fixes
-//!   `Agda.Syntax.Abstract.Name.Name`.  The abstract syntax is far downstream of
-//!   this module and is not ported yet; the parameter keeps notations from
-//!   depending on it and costs nothing, since there is only ever one
-//!   instantiation.  Where upstream stores a `Set1 A.Name`, this stores a
-//!   sorted, duplicate-free [`List1`] — `agda_utils` has no non-empty set type,
-//!   and the elements are few (the names sharing one notation).
+//! * [`NewNotation`] and [`NotationSection`] take the type of the abstract
+//!   names they group as a parameter, defaulting to
+//!   [`crate::abstract_syntax::name::Name`], which is what upstream fixes it to.
+//!   The default means downstream code and this module's own signatures read as
+//!   upstream does, while the grouping and merging logic — which never looks
+//!   inside a name — can be tested without building abstract names.
+//! * Where upstream stores a `Set1 A.Name`, this stores a sorted,
+//!   duplicate-free [`List1`]: `agda_utils` has no non-empty set type, and the
+//!   elements are few (the names sharing one notation).
 //! * `Int` hole and variable positions become `usize`: they are positions in a
 //!   list, counting from zero, and are used to index one.
 //!
@@ -531,21 +532,24 @@ fn insert_wild_parts(xs: Notation, wilds: Vec<Ranged<BoundVariablePosition>>) ->
 }
 
 fn ins(w: Ranged<BoundVariablePosition>, mut hs: Notation) -> Notation {
-    let matches_hole = |part: &NotationPart| match part {
-        NotationPart::HolePart { hole, .. } => named_arg(hole).thing == w.thing.hole_number,
-        _ => false,
-    };
+    fn is_hole(part: &NotationPart, number: usize) -> bool {
+        match part {
+            NotationPart::HolePart { hole, .. } => named_arg(hole).thing == number,
+            _ => false,
+        }
+    }
+    let target = w.thing.hole_number;
     // The notation is never empty here (`mk_notation` rejects that), so
-    // `__IMPOSSIBLE__` in the Haskell corresponds to the empty case below being
-    // unreachable.
-    if hs.first().is_some_and(&matches_hole) {
+    // `__IMPOSSIBLE__` in the Haskell corresponds to the empty cases below
+    // being unreachable.
+    if hs.first().is_some_and(|part| is_hole(part, target)) {
         hs.insert(1, NotationPart::WildPart(w));
         return hs;
     }
     // `insBefore`: keep the head, then insert before the matching hole.  The
     // hole must occur: `mk_notation` has checked that every hole number of the
     // name occurs in the notation, and index 0 was just ruled out.
-    match hs.iter().skip(1).position(matches_hole) {
+    match hs.iter().skip(1).position(|part| is_hole(part, target)) {
         Some(i) => {
             hs.insert(i + 1, NotationPart::WildPart(w));
             hs
@@ -560,9 +564,9 @@ fn ins(w: Ranged<BoundVariablePosition>, mut hs: Notation) -> Notation {
 
 /// All the notation information related to a name.
 ///
-/// `N` is the type of abstract names; see the module docs.
+/// `N` is the type of the abstract names being grouped; see the module docs.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewNotation<N> {
+pub struct NewNotation<N = crate::abstract_syntax::name::Name> {
     pub name: QName,
     /// The names the syntax and/or fixity belong to.
     ///
@@ -620,7 +624,7 @@ impl<N> NewNotation<N> {
         self.notation
             .iter()
             .filter_map(|part| match part {
-                NotationPart::IdPart(x) => Some(simple_name(x.thing)),
+                NotationPart::IdPart(x) => Some(simple_name(x.thing.as_str())),
                 _ => None,
             })
             .enumerate()
@@ -631,14 +635,9 @@ impl<N> NewNotation<N> {
 
 /// If an operator has no specific notation, then it is computed from its name.
 ///
-/// `namesToNotation`.  Upstream takes an `A.Name` and reads its `Fixity'` off;
-/// here the fixity is passed explicitly, because the abstract syntax — and with
-/// it `nameFixity` — is downstream of this module.
-pub fn names_to_notation<N>(
-    q: QName,
-    n: N,
-    fixity: &crate::fixity::FixityWithNotation,
-) -> NewNotation<N> {
+/// `namesToNotation`.
+pub fn names_to_notation(q: QName, n: crate::abstract_syntax::name::Name) -> NewNotation {
+    let fixity = n.fixity.clone();
     let syn = fixity.notation.clone();
     let is_operator = syn.is_empty();
     let notation = if is_operator {
@@ -714,25 +713,26 @@ pub fn merge_notations<N: Ord + Clone>(ns: List1<NewNotation<N>>) -> List1<NewNo
     });
 
     let mut out: Vec<NewNotation<N>> = Vec::new();
-    let mut rest = &mut sorted[..];
-    while !rest.is_empty() {
-        let key = (rest[0].notation.clone(), rest[0].is_operator);
-        let n = rest
-            .iter()
-            .take_while(|x| (x.notation.clone(), x.is_operator) == key)
-            .count();
-        let (group, tail) = rest.split_at_mut(n);
-        rest = tail;
-        for subgroup in group_if_levels_match(group) {
+    let mut start = 0;
+    while start < sorted.len() {
+        let mut end = start + 1;
+        while end < sorted.len()
+            && sorted[end].notation == sorted[start].notation
+            && sorted[end].is_operator == sorted[start].is_operator
+        {
+            end += 1;
+        }
+        for subgroup in group_if_levels_match(&mut sorted[start..end]) {
             out.push(merge(subgroup));
         }
+        start = end;
     }
     List1::from_vec(out).expect("merging a non-empty list yields a non-empty list")
 }
 
 /// `groupIfLevelsMatch`: either the whole group becomes one, with a common
 /// level and associativity, or every element stays on its own.
-fn group_if_levels_match<'a, N>(group: &'a mut [NewNotation<N>]) -> Vec<&'a mut [NewNotation<N>]> {
+fn group_if_levels_match<N>(group: &mut [NewNotation<N>]) -> Vec<&mut [NewNotation<N>]> {
     // Fixities of operators whose precedence level is not `Unrelated`.
     let related: Vec<Fixity> = group
         .iter()
@@ -766,31 +766,17 @@ fn group_if_levels_match<'a, N>(group: &'a mut [NewNotation<N>]) -> Vec<&'a mut 
 
 /// Take the first element of a group and give it the union of the group's
 /// names.
-fn merge<N: Ord + Clone>(group: &mut [NewNotation<N>]) -> NewNotation<N> {
+fn merge<N: Ord + Clone>(group: &[NewNotation<N>]) -> NewNotation<N> {
+    // `Set1.unions`: a `BTreeSet` sorts and deduplicates, which is what the
+    // sorted, duplicate-free [`List1`] standing in for `Set1` needs.
     let names: BTreeSet<N> = group
         .iter()
         .flat_map(|n| n.names.iter().cloned())
         .collect();
-    let mut first = group[0].clone_without_names();
-    first.names =
-        List1::from_iter_checked(names).expect("the union of non-empty name sets is non-empty");
-    first
-}
-
-impl<N> NewNotation<N> {
-    /// The parts of a notation that [`merge_notations`] keeps from the group's
-    /// representative.  Split out so that `N` need not be `Clone` twice over.
-    fn clone_without_names(&self) -> NewNotation<N>
-    where
-        N: Clone,
-    {
-        NewNotation {
-            name: self.name.clone(),
-            names: self.names.clone(),
-            fixity: self.fixity.clone(),
-            notation: self.notation.clone(),
-            is_operator: self.is_operator,
-        }
+    NewNotation {
+        names: List1::from_iter_checked(names)
+            .expect("the union of non-empty name sets is non-empty"),
+        ..group[0].clone()
     }
 }
 
@@ -933,7 +919,8 @@ mod tests {
         )
         .expect("well-formed");
         assert_eq!(show(&n), "for x0.0 ∈ #1 return #0");
-        assert_eq!(notation_kind(&n), NotationKind::NonfixNotation);
+        // It ends in a hole and starts with an identifier part.
+        assert_eq!(notation_kind(&n), NotationKind::PrefixNotation);
         assert!(n.iter().any(NotationPart::is_binder));
     }
 
@@ -1098,7 +1085,7 @@ mod tests {
 
     fn nota(fixity: Fixity, notation: Notation, names: &[u32], is_operator: bool) -> NewNotation<u32> {
         NewNotation {
-            name: QName::QName(simple_name(intern("_⊕_"))),
+            name: QName::QName(simple_name("_⊕_")),
             names: List1::from_vec(names.to_vec()).expect("non-empty"),
             fixity,
             notation,
@@ -1229,8 +1216,8 @@ mod tests {
     #[test]
     fn notation_names_qualify_only_the_first_part() {
         // `M.for x ∈ xs return e` for a notation declared in module `M`.
-        let m = simple_name(intern("M"));
-        let q = QName::Qual(m, Box::new(QName::QName(simple_name(intern("fmap")))));
+        let m = simple_name("M");
+        let q = QName::Qual(m, Box::new(QName::QName(simple_name("fmap"))));
         let n = NewNotation {
             name: q,
             names: List1::singleton(0u32),
@@ -1248,6 +1235,6 @@ mod tests {
 
     #[test]
     fn syntax_of_a_non_operator_is_empty() {
-        assert!(syntax_of(&simple_name(intern("foo"))).is_empty());
+        assert!(syntax_of(&simple_name("foo")).is_empty());
     }
 }

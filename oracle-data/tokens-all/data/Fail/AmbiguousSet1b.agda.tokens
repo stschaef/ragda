@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	Fail/AmbiguousSet1b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-30:1:30	--no-import-sorts
+sym	31:1:31-34:1:34	SymClosePragma
+sym	36:3:1-36:3:1	SymVirtualSemi
+kw	36:3:1-40:3:5	KwOpen
+kw	41:3:6-47:3:12	KwImport
+qid	48:3:13-62:3:27	48:3:13-53:3:18=Agda	53:3:18-62:3:27=Primitive
+kw	63:3:28-68:3:33	KwUsing
+sym	69:3:34-70:3:35	SymOpenParen
+id	70:3:35-74:3:39	Prop
+sym	74:3:39-75:3:40	SymCloseParen
+sym	77:5:1-77:5:1	SymVirtualSemi
+kw	77:5:1-86:5:10	KwPostulate
+sym	89:6:3-89:6:3	SymOpenVirtualBrace
+id	89:6:3-93:6:7	Set₁
+sym	94:6:8-95:6:9	SymColon
+id	96:6:10-100:6:14	Prop
+sym	102:8:1-102:8:1	SymCloseVirtualBrace
+sym	102:8:1-102:8:1	SymVirtualSemi
+kw	102:8:1-106:8:5	KwOpen
+kw	107:8:6-113:8:12	KwImport
+qid	114:8:13-128:8:27	114:8:13-119:8:18=Agda	119:8:18-128:8:27=Primitive
+kw	129:8:28-134:8:33	KwUsing
+sym	135:8:34-136:8:35	SymOpenParen
+id	136:8:35-139:8:38	Set
+sym	139:8:38-140:8:39	SymCloseParen
+sym	142:10:1-142:10:1	SymVirtualSemi
+kw	142:10:1-151:10:10	KwPostulate
+sym	154:11:3-154:11:3	SymOpenVirtualBrace
+id	154:11:3-155:11:4	A
+sym	156:11:5-157:11:6	SymColon
+id	158:11:7-162:11:11	Set₁
+#end	ok	34

@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	Fail/DoNotFireLiteralCatchAllForNeutrals.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-10-09
+comment	24:2:1-109:2:86	-- Testcase to ensure we do not fire catch all clause on neutrals in literal matching
+sym	110:3:1-110:3:1	SymOpenVirtualBrace
+kw	110:3:1-116:3:7	KwModule
+id	117:3:8-152:3:43	DoNotFireLiteralCatchAllForNeutrals
+kw	153:3:44-158:3:49	KwWhere
+sym	160:5:1-160:5:1	SymOpenVirtualBrace
+sym	160:5:1-160:5:1	SymCloseVirtualBrace
+sym	160:5:1-160:5:1	SymVirtualSemi
+kw	160:5:1-169:5:10	KwPostulate
+sym	170:5:11-170:5:11	SymOpenVirtualBrace
+id	170:5:11-176:5:17	String
+sym	177:5:18-178:5:19	SymColon
+id	179:5:20-182:5:23	Set
+sym	183:6:1-183:6:1	SymCloseVirtualBrace
+sym	183:6:1-183:6:1	SymVirtualSemi
+sym	183:6:1-186:6:4	SymOpenPragma
+kw	187:6:5-194:6:12	KwBUILTIN
+str	195:6:13-201:6:19	STRING
+str	202:6:20-208:6:26	String
+sym	209:6:27-212:6:30	SymClosePragma
+sym	214:8:1-214:8:1	SymVirtualSemi
+kw	214:8:1-218:8:5	KwData
+id	219:8:6-220:8:7	⊥
+sym	221:8:8-222:8:9	SymColon
+id	223:8:10-226:8:13	Set
+kw	227:8:14-232:8:19	KwWhere
+sym	233:9:1-233:9:1	SymOpenVirtualBrace
+sym	233:9:1-233:9:1	SymCloseVirtualBrace
+sym	233:9:1-233:9:1	SymVirtualSemi
+kw	233:9:1-239:9:7	KwRecord
+id	240:9:8-241:9:9	⊤
+sym	242:9:10-243:9:11	SymColon
+id	244:9:12-247:9:15	Set
+kw	248:9:16-253:9:21	KwWhere
+sym	256:10:3-256:10:3	SymOpenVirtualBrace
+kw	256:10:3-267:10:14	KwConstructor
+id	268:10:15-275:10:22	trivial
+sym	277:12:1-277:12:1	SymCloseVirtualBrace
+sym	277:12:1-277:12:1	SymVirtualSemi
+id	277:12:1-284:12:8	NotNull
+sym	285:12:9-286:12:10	SymColon
+id	287:12:11-293:12:17	String
+sym	294:12:18-295:12:19	SymArrow
+id	296:12:20-299:12:23	Set
+sym	300:13:1-300:13:1	SymVirtualSemi
+id	300:13:1-307:13:8	NotNull
+lit	308:13:9-310:13:11	LitString	
+sym	311:13:12-312:13:13	SymEqual
+id	313:13:14-314:13:15	⊥
+sym	315:14:1-315:14:1	SymVirtualSemi
+id	315:14:1-322:14:8	NotNull
+id	323:14:9-324:14:10	s
+sym	326:14:12-327:14:13	SymEqual
+id	328:14:14-329:14:15	⊤
+comment	330:14:16-360:14:46	-- never reduces on open terms
+sym	362:16:1-362:16:1	SymVirtualSemi
+id	362:16:1-369:16:8	allNull
+sym	370:16:9-371:16:10	SymColon
+sym	372:16:11-373:16:12	SymOpenParen
+id	373:16:12-374:16:13	s
+sym	375:16:14-376:16:15	SymColon
+id	377:16:16-383:16:22	String
+sym	383:16:22-384:16:23	SymCloseParen
+sym	385:16:24-386:16:25	SymArrow
+id	387:16:26-394:16:33	NotNull
+id	395:16:34-396:16:35	s
+sym	397:17:1-397:17:1	SymVirtualSemi
+id	397:17:1-404:17:8	allNull
+id	405:17:9-406:17:10	s
+sym	407:17:11-408:17:12	SymEqual
+id	409:17:13-416:17:20	trivial
+comment	417:17:21-431:17:35	-- should fail
+sym	433:19:1-433:19:1	SymVirtualSemi
+id	433:19:1-436:19:4	bot
+sym	437:19:5-438:19:6	SymColon
+id	439:19:7-440:19:8	⊥
+sym	441:20:1-441:20:1	SymVirtualSemi
+id	441:20:1-444:20:4	bot
+sym	445:20:5-446:20:6	SymEqual
+id	447:20:7-454:20:14	allNull
+lit	455:20:15-457:20:17	LitString	
+#end	ok	82

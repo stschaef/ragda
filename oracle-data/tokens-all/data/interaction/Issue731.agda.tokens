@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	interaction/Issue731.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue731
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-28:3:5	KwData
+id	29:3:6-34:3:11	empty
+sym	35:3:12-36:3:13	SymColon
+id	37:3:14-40:3:17	Set
+kw	41:3:18-46:3:23	KwWhere
+sym	48:5:1-48:5:1	SymOpenVirtualBrace
+sym	48:5:1-48:5:1	SymCloseVirtualBrace
+sym	48:5:1-48:5:1	SymVirtualSemi
+id	48:5:1-51:5:4	foo
+sym	52:5:5-53:5:6	SymColon
+id	54:5:7-59:5:12	empty
+sym	60:5:13-61:5:14	SymArrow
+sym	62:5:15-63:5:16	SymUnderscore
+sym	64:6:1-64:6:1	SymVirtualSemi
+id	64:6:1-67:6:4	foo
+sym	68:6:5-69:6:6	SymOpenParen
+sym	69:6:6-70:6:7	SymCloseParen
+sym	72:8:1-72:8:1	SymVirtualSemi
+id	72:8:1-75:8:4	bar
+sym	76:8:5-77:8:6	SymColon
+id	78:8:7-83:8:12	empty
+sym	84:8:13-85:8:14	SymArrow
+id	86:8:15-89:8:18	Set
+sym	90:9:1-90:9:1	SymVirtualSemi
+id	90:9:1-93:9:4	bar
+sym	94:9:5-95:9:6	SymEqual
+id	96:9:7-99:9:10	foo
+comment	101:11:1-463:19:30	{- But when I want to know what are the constraints (C-c C-= in\nemacs), I get the following error instead:\n\nNo binding for builtin thing LEVELZERO, use {-# BUILTIN LEVELZERO\nname #-} to bind it to 'name'\nwhen checking that the expression foo has type empty → Set\n\nI’m not sure it is a bug, but it seems a bit strange to get an error\nmessage when doing C-c C-= -}
+comment	465:21:1-491:21:27	-- Now displays correctly:
+comment	492:22:1-527:22:36	-- _4 := foo [blocked by problem 3]
+comment	528:23:1-553:23:26	-- [3] _2 =< Set : Set _1
+comment	554:24:1-606:24:53	-- _1 = (.Agda.Primitive.lsuc .Agda.Primitive.lzero)
+comment	607:25:1-659:25:53	-- _1 = (.Agda.Primitive.lsuc .Agda.Primitive.lzero)
+#end	ok	40

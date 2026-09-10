@@ -1,0 +1,34 @@
+#agda-tokens	1
+#file	Issue8037Deadcode.agda
+#filetype	AgdaFileType
+comment	1:1:1-25:1:25	-- {-# OPTIONS -v 49 #-}
+comment	26:2:1-63:2:38	-- {-# OPTIONS -v tc.mod.apply:80 #-}
+sym	64:3:1-64:3:1	SymOpenVirtualBrace
+sym	64:3:1-67:3:4	SymOpenPragma
+kw	68:3:5-75:3:12	KwOPTIONS
+str	76:3:13-78:3:15	-v
+str	79:3:16-103:3:40	tc.mod.apply.complete:30
+sym	104:3:41-107:3:44	SymClosePragma
+comment	109:5:1-144:5:36	-- Andreas, 2025-11-18, issue #8037
+comment	145:6:1-201:6:57	-- The fix for #8037 involved also copying a record name
+comment	202:7:1-265:7:64	-- if one of its projections is copied in a module application.
+comment	266:8:1-356:8:91	-- It crashed because deadcode elimination had removed the record type for the projection.
+comment	358:10:1-395:10:38	-- {-# OPTIONS -v tc.mod.apply:80 #-}
+comment	396:11:1-442:11:47	-- {-# OPTIONS -v tc.mod.apply.complete:30 #-}
+sym	444:13:1-444:13:1	SymVirtualSemi
+kw	444:13:1-450:13:7	KwModule
+id	451:13:8-468:13:25	Issue8037Deadcode
+kw	469:13:26-474:13:31	KwWhere
+sym	476:15:1-476:15:1	SymOpenVirtualBrace
+sym	476:15:1-476:15:1	SymCloseVirtualBrace
+sym	476:15:1-476:15:1	SymVirtualSemi
+kw	476:15:1-482:15:7	KwImport
+id	483:15:8-501:15:26	Issue8037DeadcodeA
+sym	502:16:1-502:16:1	SymVirtualSemi
+kw	502:16:1-506:16:5	KwOpen
+kw	507:16:6-513:16:12	KwModule
+id	514:16:13-515:16:14	A
+sym	516:16:15-517:16:16	SymEqual
+id	518:16:17-536:16:35	Issue8037DeadcodeA
+comment	538:16:37-594:16:93	-- crashed with Panic: unbound name (of the record type)
+#end	ok	30

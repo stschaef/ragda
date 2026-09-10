@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Issue8228.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	ℕ
+sym	17:2:7-18:2:8	SymColon
+id	19:2:9-22:2:12	Set
+sym	25:3:3-25:3:3	SymVirtualSemi
+id	25:3:3-28:3:6	_+_
+sym	29:3:7-30:3:8	SymColon
+id	31:3:9-32:3:10	ℕ
+sym	33:3:11-34:3:12	SymArrow
+id	35:3:13-36:3:14	ℕ
+sym	37:3:15-38:3:16	SymArrow
+id	39:3:17-40:3:18	ℕ
+sym	43:4:3-43:4:3	SymVirtualSemi
+id	43:4:3-46:4:6	foo
+sym	47:4:7-48:4:8	SymColon
+id	49:4:9-50:4:10	ℕ
+sym	51:4:11-52:4:12	SymArrow
+id	53:4:13-54:4:14	ℕ
+sym	56:6:1-56:6:1	SymCloseVirtualBrace
+sym	56:6:1-56:6:1	SymVirtualSemi
+sym	56:6:1-59:6:4	SymOpenPragma
+kw	60:6:5-67:6:12	KwDISPLAY
+str	68:6:13-71:6:16	foo
+str	72:6:17-74:6:19	(x
+str	75:6:20-76:6:21	+
+str	77:6:22-79:6:24	x)
+str	80:6:25-81:6:26	=
+str	82:6:27-83:6:28	x
+sym	84:6:29-87:6:32	SymClosePragma
+#end	ok	31

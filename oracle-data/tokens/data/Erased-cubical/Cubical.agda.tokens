@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	Erased-cubical/Cubical.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-29:1:29	--cubical
+str	30:1:30-39:1:39	--erasure
+sym	40:1:40-43:1:43	SymClosePragma
+sym	45:3:1-45:3:1	SymVirtualSemi
+kw	45:3:1-51:3:7	KwModule
+qid	52:3:8-74:3:30	52:3:8-67:3:23=Erased-cubical	67:3:23-74:3:30=Cubical
+kw	75:3:31-80:3:36	KwWhere
+sym	82:5:1-82:5:1	SymOpenVirtualBrace
+sym	82:5:1-82:5:1	SymCloseVirtualBrace
+sym	82:5:1-82:5:1	SymVirtualSemi
+kw	82:5:1-86:5:5	KwOpen
+kw	87:5:6-93:5:12	KwImport
+qid	94:5:13-119:5:38	94:5:13-99:5:18=Agda	99:5:18-107:5:26=Builtin	107:5:26-115:5:34=Cubical	115:5:34-119:5:38=Path
+sym	121:7:1-121:7:1	SymVirtualSemi
+kw	121:7:1-125:7:5	KwData
+id	126:7:6-129:7:9	∥_∥
+sym	130:7:10-131:7:11	SymOpenParen
+id	131:7:11-132:7:12	A
+sym	133:7:13-134:7:14	SymColon
+id	135:7:15-138:7:18	Set
+sym	138:7:18-139:7:19	SymCloseParen
+sym	140:7:20-141:7:21	SymColon
+id	142:7:22-145:7:25	Set
+kw	146:7:26-151:7:31	KwWhere
+sym	154:8:3-154:8:3	SymOpenVirtualBrace
+id	154:8:3-157:8:6	∣_∣
+sym	162:8:11-163:8:12	SymColon
+id	164:8:13-165:8:14	A
+sym	166:8:15-167:8:16	SymArrow
+id	168:8:17-169:8:18	∥
+id	170:8:19-171:8:20	A
+id	172:8:21-173:8:22	∥
+sym	176:9:3-176:9:3	SymVirtualSemi
+id	176:9:3-183:9:10	trivial
+sym	184:9:11-185:9:12	SymColon
+sym	186:9:13-187:9:14	SymOpenParen
+id	187:9:14-188:9:15	x
+id	189:9:16-190:9:17	y
+sym	191:9:18-192:9:19	SymColon
+id	193:9:20-194:9:21	∥
+id	195:9:22-196:9:23	A
+id	197:9:24-198:9:25	∥
+sym	198:9:25-199:9:26	SymCloseParen
+sym	200:9:27-201:9:28	SymArrow
+id	202:9:29-203:9:30	x
+id	204:9:31-205:9:32	≡
+id	206:9:33-207:9:34	y
+sym	209:11:1-209:11:1	SymCloseVirtualBrace
+sym	209:11:1-209:11:1	SymVirtualSemi
+kw	209:11:1-213:11:5	KwData
+id	214:11:6-216:11:8	D′
+sym	217:11:9-218:11:10	SymColon
+id	219:11:11-222:11:14	Set
+kw	223:11:15-228:11:20	KwWhere
+sym	231:12:3-231:12:3	SymOpenVirtualBrace
+sym	231:12:3-232:12:4	SymAs
+lit	232:12:4-233:12:5	LitNat	0
+id	234:12:6-236:12:8	c′
+sym	237:12:9-238:12:10	SymColon
+id	239:12:11-241:12:13	D′
+#end	ok	64

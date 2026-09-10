@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/BadCompileJS.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-09-26
+comment	24:2:1-68:2:45	-- Reproducer for JSBackend.BadCompilePragma
+sym	70:4:1-70:4:1	SymOpenVirtualBrace
+kw	70:4:1-79:4:10	KwPostulate
+sym	80:4:11-80:4:11	SymOpenVirtualBrace
+id	80:4:11-81:4:12	A
+sym	82:4:13-83:4:14	SymColon
+id	84:4:15-87:4:18	Set
+sym	89:6:1-89:6:1	SymCloseVirtualBrace
+sym	89:6:1-89:6:1	SymVirtualSemi
+sym	89:6:1-92:6:4	SymOpenPragma
+kw	93:6:5-100:6:12	KwCOMPILE
+str	101:6:13-103:6:15	JS
+str	104:6:16-105:6:17	A
+sym	106:6:18-109:6:21	SymClosePragma
+comment	111:8:1-160:8:50	-- Expected upon compilation with the JS Backend:
+comment	161:9:1-163:9:3	--
+comment	164:10:1-207:10:44	-- Badly formed COMPILE JS pragma. Expected
+comment	208:11:1-243:11:36	-- {-# COMPILE JS <name> = <js> #-}
+#end	ok	19

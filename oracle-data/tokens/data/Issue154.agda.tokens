@@ -1,0 +1,141 @@
+#agda-tokens	1
+#file	Issue154.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- You are not allowed to export the same name twice from a
+comment	61:2:1-125:2:65	-- module. However, if the name is only exported once, ambiguity
+comment	126:3:1-140:3:15	-- is allowed.
+sym	141:4:1-141:4:1	SymOpenVirtualBrace
+kw	141:4:1-147:4:7	KwModule
+id	148:4:8-156:4:16	Issue154
+kw	157:4:17-162:4:22	KwWhere
+sym	164:6:1-164:6:1	SymOpenVirtualBrace
+sym	164:6:1-164:6:1	SymCloseVirtualBrace
+sym	164:6:1-164:6:1	SymVirtualSemi
+kw	164:6:1-170:6:7	KwModule
+id	171:6:8-172:6:9	A
+kw	173:6:10-178:6:15	KwWhere
+sym	181:7:3-181:7:3	SymOpenVirtualBrace
+kw	181:7:3-190:7:12	KwPostulate
+sym	191:7:13-191:7:13	SymOpenVirtualBrace
+id	191:7:13-192:7:14	X
+sym	193:7:15-194:7:16	SymColon
+id	195:7:17-198:7:20	Set
+sym	200:9:1-200:9:1	SymCloseVirtualBrace
+sym	200:9:1-200:9:1	SymCloseVirtualBrace
+sym	200:9:1-200:9:1	SymVirtualSemi
+kw	200:9:1-206:9:7	KwModule
+id	207:9:8-208:9:9	B
+kw	209:9:10-214:9:15	KwWhere
+sym	217:10:3-217:10:3	SymOpenVirtualBrace
+kw	217:10:3-226:10:12	KwPostulate
+sym	227:10:13-227:10:13	SymOpenVirtualBrace
+id	227:10:13-228:10:14	X
+sym	229:10:15-230:10:16	SymColon
+id	231:10:17-234:10:20	Set
+sym	238:12:3-238:12:3	SymCloseVirtualBrace
+sym	238:12:3-238:12:3	SymVirtualSemi
+kw	238:12:3-244:12:9	KwModule
+id	245:12:10-246:12:11	C
+kw	247:12:12-252:12:17	KwWhere
+sym	257:13:5-257:13:5	SymOpenVirtualBrace
+kw	257:13:5-261:13:9	KwOpen
+id	262:13:10-263:13:11	A
+kw	264:13:12-270:13:18	KwPublic
+comment	275:14:5-328:14:58	-- X is ambiguous here, but only exported once from C
+sym	330:16:1-330:16:1	SymCloseVirtualBrace
+sym	330:16:1-330:16:1	SymCloseVirtualBrace
+sym	330:16:1-330:16:1	SymVirtualSemi
+kw	330:16:1-336:16:7	KwModule
+id	337:16:8-338:16:9	D
+kw	339:16:10-344:16:15	KwWhere
+sym	347:17:3-347:17:3	SymOpenVirtualBrace
+kw	347:17:3-354:17:10	KwPrivate
+sym	355:17:11-355:17:11	SymOpenVirtualBrace
+kw	355:17:11-364:17:20	KwPostulate
+sym	365:17:21-365:17:21	SymOpenVirtualBrace
+id	365:17:21-366:17:22	X
+sym	367:17:23-368:17:24	SymColon
+id	369:17:25-372:17:28	Set
+sym	375:18:3-375:18:3	SymCloseVirtualBrace
+sym	375:18:3-375:18:3	SymCloseVirtualBrace
+sym	375:18:3-375:18:3	SymVirtualSemi
+kw	375:18:3-379:18:7	KwOpen
+id	380:18:8-381:18:9	A
+kw	382:18:10-388:18:16	KwPublic
+comment	391:19:3-403:19:15	-- same here
+sym	405:21:1-405:21:1	SymCloseVirtualBrace
+sym	405:21:1-405:21:1	SymVirtualSemi
+kw	405:21:1-411:21:7	KwModule
+id	412:21:8-413:21:9	E
+kw	414:21:10-419:21:15	KwWhere
+sym	422:22:3-422:22:3	SymOpenVirtualBrace
+kw	422:22:3-431:22:12	KwPostulate
+sym	432:22:13-432:22:13	SymOpenVirtualBrace
+id	432:22:13-433:22:14	X
+sym	434:22:15-435:22:16	SymColon
+id	436:22:17-439:22:20	Set
+sym	442:23:3-442:23:3	SymCloseVirtualBrace
+sym	442:23:3-442:23:3	SymVirtualSemi
+kw	442:23:3-446:23:7	KwOpen
+id	447:23:8-448:23:9	A
+comment	451:24:3-462:24:14	-- and here
+sym	464:26:1-464:26:1	SymCloseVirtualBrace
+sym	464:26:1-464:26:1	SymVirtualSemi
+kw	464:26:1-470:26:7	KwModule
+id	471:26:8-472:26:9	F
+kw	473:26:10-478:26:15	KwWhere
+sym	481:27:3-481:27:3	SymOpenVirtualBrace
+kw	481:27:3-485:27:7	KwOpen
+id	486:27:8-487:27:9	A
+kw	488:27:10-494:27:16	KwPublic
+sym	497:28:3-497:28:3	SymVirtualSemi
+kw	497:28:3-501:28:7	KwOpen
+id	502:28:8-503:28:9	D
+kw	504:28:10-510:28:16	KwPublic
+comment	513:29:3-569:29:59	-- in this case there is no ambiguity, A.X and D.X refer
+comment	572:30:3-599:30:30	-- to the same entity (A.X)
+sym	601:32:1-601:32:1	SymCloseVirtualBrace
+sym	601:32:1-601:32:1	SymVirtualSemi
+kw	601:32:1-607:32:7	KwModule
+id	608:32:8-609:32:9	G
+kw	610:32:10-615:32:15	KwWhere
+sym	618:33:3-618:33:3	SymOpenVirtualBrace
+kw	618:33:3-622:33:7	KwOpen
+id	623:33:8-624:33:9	B
+kw	625:33:10-631:33:16	KwPublic
+sym	633:35:1-633:35:1	SymCloseVirtualBrace
+sym	633:35:1-633:35:1	SymVirtualSemi
+kw	633:35:1-639:35:7	KwModule
+id	640:35:8-641:35:9	H
+kw	642:35:10-647:35:15	KwWhere
+sym	650:36:3-650:36:3	SymOpenVirtualBrace
+kw	650:36:3-654:36:7	KwOpen
+id	655:36:8-656:36:9	G
+kw	657:36:10-663:36:16	KwPublic
+sym	666:37:3-666:37:3	SymVirtualSemi
+kw	666:37:3-670:37:7	KwOpen
+id	671:37:8-672:37:9	B
+kw	673:37:10-679:37:16	KwPublic
+comment	682:38:3-710:38:31	-- same as F but for modules
+sym	712:40:1-712:40:1	SymCloseVirtualBrace
+sym	712:40:1-712:40:1	SymVirtualSemi
+kw	712:40:1-721:40:10	KwPostulate
+sym	724:41:3-724:41:3	SymOpenVirtualBrace
+id	724:41:3-728:41:7	test
+sym	729:41:8-730:41:9	SymColon
+qid	731:41:10-734:41:13	731:41:10-733:41:12=A	733:41:12-734:41:13=X
+sym	735:41:14-736:41:15	SymArrow
+qid	737:41:16-740:41:19	737:41:16-739:41:18=B	739:41:18-740:41:19=X
+sym	741:41:20-742:41:21	SymArrow
+qid	743:41:22-748:41:27	743:41:22-745:41:24=B	745:41:24-747:41:26=C	747:41:26-748:41:27=X
+sym	749:41:28-750:41:29	SymArrow
+qid	751:41:30-754:41:33	751:41:30-753:41:32=D	753:41:32-754:41:33=X
+sym	755:41:34-756:41:35	SymArrow
+qid	757:41:36-760:41:39	757:41:36-759:41:38=E	759:41:38-760:41:39=X
+sym	761:41:40-762:41:41	SymArrow
+qid	763:41:42-766:41:45	763:41:42-765:41:44=F	765:41:44-766:41:45=X
+sym	767:41:46-768:41:47	SymArrow
+qid	769:41:48-772:41:51	769:41:48-771:41:50=G	771:41:50-772:41:51=X
+sym	773:41:52-774:41:53	SymArrow
+qid	775:41:54-778:41:57	775:41:54-777:41:56=H	777:41:56-778:41:57=X
+#end	ok	137

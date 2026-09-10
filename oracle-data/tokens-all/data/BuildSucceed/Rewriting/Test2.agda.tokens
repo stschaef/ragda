@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	BuildSucceed/Rewriting/Test2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-13:1:13	Test2
+kw	14:1:14-19:1:19	KwWhere
+sym	21:3:1-21:3:1	SymOpenVirtualBrace
+sym	21:3:1-21:3:1	SymCloseVirtualBrace
+sym	21:3:1-21:3:1	SymVirtualSemi
+kw	21:3:1-25:3:5	KwOpen
+kw	26:3:6-32:3:12	KwImport
+qid	33:3:13-49:3:29	33:3:13-38:3:18=Agda	38:3:18-46:3:26=Builtin	46:3:26-49:3:29=Nat
+sym	50:4:1-50:4:1	SymVirtualSemi
+kw	50:4:1-54:4:5	KwOpen
+kw	55:4:6-61:4:12	KwImport
+qid	62:4:13-83:4:34	62:4:13-67:4:18=Agda	67:4:18-75:4:26=Builtin	75:4:26-83:4:34=Equality
+sym	84:5:1-84:5:1	SymVirtualSemi
+kw	84:5:1-90:5:7	KwImport
+id	91:5:8-95:5:12	Nat2
+comment	97:7:1-129:7:33	-- Use the imported rewrite rule
+sym	130:8:1-130:8:1	SymVirtualSemi
+id	130:8:1-134:8:5	test
+sym	135:8:6-136:8:7	SymColon
+sym	137:8:8-138:8:9	SymOpenParen
+id	138:8:9-139:8:10	n
+sym	140:8:11-141:8:12	SymColon
+id	142:8:13-145:8:16	Nat
+sym	145:8:16-146:8:17	SymCloseParen
+sym	147:8:18-148:8:19	SymArrow
+id	149:8:20-150:8:21	n
+id	151:8:22-152:8:23	+
+lit	153:8:24-154:8:25	LitNat	0
+id	155:8:26-156:8:27	≡
+id	157:8:28-158:8:29	n
+sym	159:9:1-159:9:1	SymVirtualSemi
+id	159:9:1-163:9:5	test
+id	164:9:6-165:9:7	n
+sym	166:9:8-167:9:9	SymEqual
+id	168:9:10-172:9:14	refl
+#end	ok	37

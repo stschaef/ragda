@@ -1,0 +1,13 @@
+#agda-tokens	1
+#file	interaction/BeforeSpaces.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-20:1:20	BeforeSpaces
+kw	21:1:21-26:1:26	KwWhere
+sym	28:3:1-28:3:1	SymOpenVirtualBrace
+sym	28:3:1-28:3:1	SymCloseVirtualBrace
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwImport
+id	35:3:8-47:3:20	BehindSpaces
+#end	ok	9

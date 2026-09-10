@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Fail/QuotePattern.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-09-27
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-53:3:29	37:3:13-42:3:18=Agda	42:3:18-50:3:26=Builtin	50:3:26-53:3:29=Nat
+sym	54:4:1-54:4:1	SymVirtualSemi
+kw	54:4:1-58:4:5	KwOpen
+kw	59:4:6-65:4:12	KwImport
+qid	66:4:13-89:4:36	66:4:13-71:4:18=Agda	71:4:18-79:4:26=Builtin	79:4:26-89:4:36=Reflection
+sym	91:6:1-91:6:1	SymVirtualSemi
+kw	91:6:1-100:6:10	KwPostulate
+sym	103:7:3-103:7:3	SymOpenVirtualBrace
+id	103:7:3-104:7:4	F
+sym	105:7:5-106:7:6	SymColon
+id	107:7:7-111:7:11	Name
+sym	112:7:12-113:7:13	SymArrow
+id	114:7:14-118:7:18	Name
+sym	121:8:3-121:8:3	SymVirtualSemi
+id	121:8:3-122:8:4	X
+sym	123:8:5-124:8:6	SymColon
+id	125:8:7-129:8:11	Name
+sym	131:10:1-131:10:1	SymCloseVirtualBrace
+sym	131:10:1-131:10:1	SymVirtualSemi
+id	131:10:1-135:10:5	test
+sym	136:10:6-137:10:7	SymColon
+id	138:10:8-142:10:12	Name
+sym	143:10:13-144:10:14	SymArrow
+id	145:10:15-149:10:19	Set₁
+sym	150:11:1-150:11:1	SymVirtualSemi
+id	150:11:1-154:11:5	test
+sym	155:11:6-156:11:7	SymOpenParen
+kw	156:11:7-161:11:12	KwQuote
+sym	162:11:13-163:11:14	SymOpenParen
+id	163:11:14-164:11:15	F
+id	165:11:16-166:11:17	X
+sym	166:11:17-167:11:18	SymCloseParen
+sym	167:11:18-168:11:19	SymCloseParen
+sym	169:11:20-170:11:21	SymEqual
+id	171:11:22-174:11:25	Set
+comment	176:13:1-267:13:92	-- `quote' expects an unambiguous defined name, but here the argument is a compound pattern
+comment	268:14:1-354:14:87	-- when scope checking the left-hand side test (quote (F X)) in the definition of test
+#end	ok	41

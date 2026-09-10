@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Succeed/Issue2147.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-35:2:34	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-35:2:34=Equality
+sym	36:3:1-36:3:1	SymVirtualSemi
+kw	36:3:1-40:3:5	KwOpen
+kw	41:3:6-47:3:12	KwImport
+qid	48:3:13-64:3:29	48:3:13-53:3:18=Agda	53:3:18-61:3:26=Builtin	61:3:26-64:3:29=Nat
+sym	66:5:1-66:5:1	SymVirtualSemi
+kw	66:5:1-70:5:5	KwData
+id	71:5:6-72:5:7	⊤
+sym	73:5:8-74:5:9	SymColon
+id	75:5:10-78:5:13	Set
+kw	79:5:14-84:5:19	KwWhere
+sym	87:6:3-87:6:3	SymOpenVirtualBrace
+id	87:6:3-89:6:5	tt
+sym	90:6:6-91:6:7	SymColon
+id	92:6:8-93:6:9	⊤
+sym	95:8:1-95:8:1	SymCloseVirtualBrace
+sym	95:8:1-95:8:1	SymVirtualSemi
+id	95:8:1-98:8:4	foo
+sym	99:8:5-100:8:6	SymColon
+id	101:8:7-104:8:10	Nat
+sym	105:8:11-106:8:12	SymArrow
+id	107:8:13-108:8:14	⊤
+sym	109:8:15-110:8:16	SymArrow
+id	111:8:17-112:8:18	⊤
+sym	113:9:1-113:9:1	SymVirtualSemi
+id	113:9:1-116:9:4	foo
+lit	117:9:5-118:9:6	LitNat	0
+id	119:9:7-121:9:9	tt
+sym	122:9:10-123:9:11	SymEqual
+id	124:9:12-126:9:14	tt
+sym	127:10:1-127:10:1	SymVirtualSemi
+id	127:10:1-130:10:4	foo
+sym	131:10:5-132:10:6	SymOpenParen
+id	132:10:6-135:10:9	suc
+id	136:10:10-137:10:11	n
+sym	137:10:11-138:10:12	SymCloseParen
+id	139:10:13-141:10:15	tt
+sym	142:10:16-143:10:17	SymEqual
+id	144:10:18-147:10:21	foo
+id	148:10:22-149:10:23	n
+id	150:10:24-152:10:26	tt
+comment	153:10:27-173:10:47	-- NB tail-recursive
+sym	175:12:1-175:12:1	SymVirtualSemi
+id	175:12:1-179:12:5	test
+sym	180:12:6-181:12:7	SymColon
+id	182:12:8-185:12:11	foo
+lit	186:12:12-192:12:18	LitNat	100000
+id	193:12:19-195:12:21	tt
+id	196:12:22-197:12:23	≡
+id	198:12:24-200:12:26	tt
+sym	201:13:1-201:13:1	SymVirtualSemi
+id	201:13:1-205:13:5	test
+sym	206:13:6-207:13:7	SymEqual
+id	208:13:8-212:13:12	refl
+comment	213:13:13-236:13:36	-- memory blows up here
+#end	ok	58

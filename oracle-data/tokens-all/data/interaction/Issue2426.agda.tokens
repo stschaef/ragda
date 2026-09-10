@@ -1,0 +1,94 @@
+#agda-tokens	1
+#file	interaction/Issue2426.agda
+#filetype	AgdaFileType
+comment	1:1:1-40:1:40	-- As reported by Andreas on 2017-01-23
+sym	42:3:1-42:3:1	SymOpenVirtualBrace
+kw	42:3:1-46:3:5	KwOpen
+kw	47:3:6-53:3:12	KwImport
+qid	54:3:13-69:3:28	54:3:13-61:3:20=Common	61:3:20-69:3:28=Equality
+sym	70:4:1-70:4:1	SymVirtualSemi
+kw	70:4:1-74:4:5	KwOpen
+kw	75:4:6-81:4:12	KwImport
+qid	82:4:13-96:4:27	82:4:13-89:4:20=Common	89:4:20-96:4:27=Product
+sym	98:6:1-98:6:1	SymVirtualSemi
+kw	98:6:1-102:6:5	KwData
+id	103:6:6-107:6:10	Bool
+sym	108:6:11-109:6:12	SymColon
+id	110:6:13-113:6:16	Set
+kw	114:6:17-119:6:22	KwWhere
+sym	122:7:3-122:7:3	SymOpenVirtualBrace
+id	122:7:3-126:7:7	true
+id	127:7:8-132:7:13	false
+sym	133:7:14-134:7:15	SymColon
+id	135:7:16-139:7:20	Bool
+sym	141:9:1-141:9:1	SymCloseVirtualBrace
+sym	141:9:1-141:9:1	SymVirtualSemi
+id	141:9:1-142:9:2	f
+sym	143:9:3-144:9:4	SymColon
+sym	145:9:5-146:9:6	SymOpenParen
+id	146:9:6-147:9:7	x
+id	148:9:8-149:9:9	y
+sym	150:9:10-151:9:11	SymColon
+id	152:9:12-156:9:16	Bool
+sym	156:9:16-157:9:17	SymCloseParen
+sym	158:9:18-159:9:19	SymArrow
+id	160:9:20-164:9:24	Bool
+sym	165:10:1-165:10:1	SymVirtualSemi
+id	165:10:1-166:10:2	f
+id	167:10:3-171:10:7	true
+id	172:10:8-173:10:9	y
+sym	178:10:14-179:10:15	SymEqual
+id	180:10:16-181:10:17	y
+comment	182:11:1-218:11:37	-- f false x = true  -- Missing case
+sym	220:13:1-220:13:1	SymVirtualSemi
+id	220:13:1-224:13:5	test
+sym	225:13:6-226:13:7	SymColon
+kw	227:13:8-230:13:11	KwLet
+sym	236:14:6-236:14:6	SymOpenVirtualBrace
+id	236:14:6-237:14:7	X
+sym	238:14:8-239:14:9	SymColon
+id	240:14:10-244:14:14	Bool
+sym	245:14:15-246:14:16	SymArrow
+id	247:14:17-251:14:21	Bool
+sym	252:14:22-253:14:23	SymArrow
+id	254:14:24-258:14:28	Bool
+sym	264:15:6-264:15:6	SymVirtualSemi
+id	264:15:6-265:15:7	X
+sym	266:15:8-267:15:9	SymEqual
+sym	268:15:10-275:15:17	SymQuestionMark
+sym	278:16:3-278:16:3	SymCloseVirtualBrace
+kw	278:16:3-280:16:5	KwIn
+sym	281:16:6-282:16:7	SymOpenParen
+kw	282:16:7-283:16:8	KwForall
+sym	283:16:8-284:16:9	SymOpenBrace
+id	284:16:9-285:16:10	x
+id	286:16:11-287:16:12	y
+sym	287:16:12-288:16:13	SymCloseBrace
+sym	289:16:14-290:16:15	SymArrow
+id	291:16:16-292:16:17	X
+sym	293:16:18-294:16:19	SymOpenParen
+id	294:16:19-295:16:20	f
+id	296:16:21-301:16:26	false
+id	302:16:27-303:16:28	x
+sym	303:16:28-304:16:29	SymCloseParen
+id	305:16:30-306:16:31	y
+id	307:16:32-308:16:33	≡
+id	309:16:34-310:16:35	y
+sym	310:16:35-311:16:36	SymCloseParen
+id	312:16:37-313:16:38	×
+sym	314:16:39-315:16:40	SymOpenParen
+id	315:16:40-316:16:41	X
+id	317:16:42-322:16:47	false
+id	323:16:48-328:16:53	false
+id	329:16:54-330:16:55	≡
+id	331:16:56-335:16:60	true
+sym	335:16:60-336:16:61	SymCloseParen
+sym	337:17:1-337:17:1	SymVirtualSemi
+id	337:17:1-341:17:5	test
+sym	342:17:6-343:17:7	SymEqual
+id	344:17:8-348:17:12	refl
+id	349:17:13-350:17:14	,
+id	351:17:15-355:17:19	refl
+comment	357:19:1-417:19:61	-- If we add the missing clause f false x = true, then X has
+comment	418:20:1-445:20:28	-- for instance solution f.
+#end	ok	90

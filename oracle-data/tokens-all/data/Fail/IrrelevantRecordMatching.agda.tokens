@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Fail/IrrelevantRecordMatching.agda
+#filetype	AgdaFileType
+comment	1:1:1-22:1:22	-- 2010-09-07 Andreas
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+kw	24:3:1-30:3:7	KwModule
+id	31:3:8-55:3:32	IrrelevantRecordMatching
+kw	56:3:33-61:3:38	KwWhere
+sym	63:5:1-63:5:1	SymOpenVirtualBrace
+sym	63:5:1-63:5:1	SymCloseVirtualBrace
+sym	63:5:1-63:5:1	SymVirtualSemi
+kw	63:5:1-69:5:7	KwRecord
+id	70:5:8-74:5:12	Prod
+sym	75:5:13-76:5:14	SymOpenParen
+id	76:5:14-77:5:15	A
+id	78:5:16-79:5:17	B
+sym	80:5:18-81:5:19	SymColon
+id	82:5:20-85:5:23	Set
+sym	85:5:23-86:5:24	SymCloseParen
+sym	87:5:25-88:5:26	SymColon
+id	89:5:27-92:5:30	Set
+kw	93:5:31-98:5:36	KwWhere
+sym	101:6:3-101:6:3	SymOpenVirtualBrace
+kw	101:6:3-112:6:14	KwConstructor
+id	113:6:15-116:6:18	_,_
+sym	119:7:3-119:7:3	SymVirtualSemi
+kw	119:7:3-124:7:8	KwField
+sym	129:8:5-129:8:5	SymOpenVirtualBrace
+id	129:8:5-132:8:8	fst
+sym	133:8:9-134:8:10	SymColon
+id	135:8:11-136:8:12	A
+sym	141:9:5-141:9:5	SymVirtualSemi
+id	141:9:5-144:9:8	snd
+sym	145:9:9-146:9:10	SymColon
+id	147:9:11-148:9:12	B
+sym	150:11:1-150:11:1	SymCloseVirtualBrace
+sym	150:11:1-150:11:1	SymCloseVirtualBrace
+sym	150:11:1-150:11:1	SymVirtualSemi
+id	150:11:1-159:11:10	wrongElim
+sym	160:11:11-161:11:12	SymColon
+sym	162:11:13-163:11:14	SymOpenBrace
+id	163:11:14-164:11:15	A
+sym	165:11:16-166:11:17	SymColon
+id	167:11:18-170:11:21	Set
+sym	170:11:21-171:11:22	SymCloseBrace
+sym	172:11:23-174:11:25	SymArrow
+sym	175:11:26-176:11:27	SymDot
+sym	176:11:27-177:11:28	SymOpenParen
+id	177:11:28-181:11:32	Prod
+id	182:11:33-183:11:34	A
+id	184:11:35-185:11:36	A
+sym	185:11:36-186:11:37	SymCloseParen
+sym	187:11:38-189:11:40	SymArrow
+id	190:11:41-191:11:42	A
+sym	192:12:1-192:12:1	SymVirtualSemi
+id	192:12:1-201:12:10	wrongElim
+sym	202:12:11-203:12:12	SymOpenParen
+id	203:12:12-204:12:13	a
+id	205:12:14-206:12:15	,
+id	207:12:16-209:12:18	a'
+sym	209:12:18-210:12:19	SymCloseParen
+sym	211:12:20-212:12:21	SymEqual
+id	213:12:22-214:12:23	a
+comment	215:13:1-255:13:41	-- needs to fail because a is irrelevant
+#end	ok	61

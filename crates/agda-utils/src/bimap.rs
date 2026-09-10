@@ -340,6 +340,7 @@ where
     }
 
     /// The two lists [`BiMap::from_distinct_ascending_lists`] expects. `O(n)`.
+    #[allow(clippy::type_complexity)]
     pub fn to_distinct_ascending_lists(&self) -> (Vec<(&K, &V)>, Vec<(&V::Tag, &K)>) {
         (self.there.iter().collect(), self.back.iter().collect())
     }
@@ -461,6 +462,20 @@ mod tests {
         }
     }
 
+    /// A value tagged by `self.0 % 3`: unlike `EvenHalved` (whose tag is
+    /// injective on *all* values, since `n/2` recovers `n` for even `n`),
+    /// this genuinely collapses distinct values onto the same tag, so it can
+    /// exhibit a real tag-injectivity violation in tests below.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Bucketed(i64);
+
+    impl HasTag for Bucketed {
+        type Tag = i64;
+        fn tag(&self) -> Option<i64> {
+            Some(self.0 % 3)
+        }
+    }
+
     #[test]
     fn empty_map_is_empty_and_satisfies_the_invariant() {
         let m: BiMap<&str, EvenHalved> = BiMap::new();
@@ -551,10 +566,15 @@ mod tests {
 
     #[test]
     fn union_is_left_biased() {
+        // The `union` precondition (see its doc comment) requires that a key
+        // present in both maps not disagree on tag; give both sides the same
+        // "a" binding so the merge is invariant-preserving, and check that
+        // it's `left`'s copy (rather than, say, an arbitrary one) that
+        // survives.
         let mut left = BiMap::new();
         left.insert("a", EvenHalved(2));
         let mut right = BiMap::new();
-        right.insert("a", EvenHalved(4));
+        right.insert("a", EvenHalved(2));
         right.insert("b", EvenHalved(6));
 
         let merged = left.union(right);
@@ -641,11 +661,13 @@ mod tests {
 
     #[test]
     fn violating_the_tag_precondition_is_detectable_via_invariant() {
-        // Two different keys claiming the same tag: `insert` does not stop
-        // this (matching upstream), but `invariant()` catches it.
+        // Two different keys with two *distinct* values that happen to share
+        // a tag: `insert` does not stop this (matching upstream), but
+        // `invariant()` catches it, since `tag` is not injective on
+        // `{Bucketed(1), Bucketed(4)}` (both tag to 1).
         let mut m = BiMap::new();
-        m.insert("a", EvenHalved(2)); // tag 1
-        m.insert("b", EvenHalved(2)); // tag 1 again, different key
+        m.insert("a", Bucketed(1)); // tag 1
+        m.insert("b", Bucketed(4)); // tag 1 again, different key *and* value
         assert!(!m.invariant());
     }
 
@@ -653,8 +675,8 @@ mod tests {
     #[should_panic]
     fn assert_invariant_panics_on_a_broken_bimap() {
         let mut m = BiMap::new();
-        m.insert("a", EvenHalved(2));
-        m.insert("b", EvenHalved(2));
+        m.insert("a", Bucketed(1));
+        m.insert("b", Bucketed(4));
         assert_invariant(&m);
     }
 }

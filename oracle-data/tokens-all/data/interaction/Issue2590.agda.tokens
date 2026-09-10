@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	interaction/Issue2590.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-05-24, issue #2590
+comment	37:2:1-98:2:62	-- Making variables visible by case splitting in with-clauses
+comment	100:4:1-141:4:42	-- {-# OPTIONS -v interaction.case:20 #-}
+comment	142:5:1-173:5:32	-- {-# OPTIONS -v reify:100 #-}
+comment	174:6:1-210:6:37	-- {-# OPTIONS -v tc.display:100 #-}
+sym	212:8:1-212:8:1	SymOpenVirtualBrace
+kw	212:8:1-216:8:5	KwOpen
+kw	217:8:6-223:8:12	KwImport
+qid	224:8:13-240:8:29	224:8:13-229:8:18=Agda	229:8:18-237:8:26=Builtin	237:8:26-240:8:29=Nat
+sym	242:10:1-242:10:1	SymVirtualSemi
+id	242:10:1-247:10:6	test1
+sym	248:10:7-249:10:8	SymColon
+sym	250:10:9-251:10:10	SymOpenBrace
+id	251:10:10-252:10:11	x
+sym	253:10:12-254:10:13	SymColon
+id	255:10:14-258:10:17	Nat
+sym	258:10:17-259:10:18	SymCloseBrace
+sym	260:10:19-261:10:20	SymArrow
+id	262:10:21-265:10:24	Nat
+sym	266:11:1-266:11:1	SymVirtualSemi
+id	266:11:1-271:11:6	test1
+kw	272:11:7-276:11:11	KwWith
+id	277:11:12-280:11:15	Set
+sym	281:12:1-281:12:1	SymVirtualSemi
+sym	281:12:1-284:12:4	SymEllipsis
+sym	285:12:5-286:12:6	SymBar
+id	287:12:7-288:12:8	q
+sym	289:12:9-290:12:10	SymEqual
+sym	291:12:11-296:12:16	SymQuestionMark
+comment	298:12:18-308:12:28	-- C-c C-c
+comment	310:14:1-329:14:20	-- Expected result:
+comment	330:15:1-350:15:21	-- test1 {x} | q = ?
+sym	352:17:1-352:17:1	SymVirtualSemi
+kw	352:17:1-356:17:5	KwData
+id	357:17:6-360:17:9	Any
+sym	361:17:10-362:17:11	SymOpenParen
+id	362:17:11-363:17:12	x
+sym	364:17:13-365:17:14	SymColon
+id	366:17:15-369:17:18	Nat
+sym	369:17:18-370:17:19	SymCloseParen
+sym	371:17:20-372:17:21	SymColon
+id	373:17:22-376:17:25	Set
+kw	377:17:26-382:17:31	KwWhere
+sym	385:18:3-385:18:3	SymOpenVirtualBrace
+id	385:18:3-388:18:6	any
+sym	389:18:7-390:18:8	SymColon
+id	391:18:9-394:18:12	Any
+id	395:18:13-396:18:14	x
+sym	398:20:1-398:20:1	SymCloseVirtualBrace
+sym	398:20:1-398:20:1	SymVirtualSemi
+kw	398:20:1-407:20:10	KwPostulate
+sym	410:21:3-410:21:3	SymOpenVirtualBrace
+id	410:21:3-414:21:7	zonk
+sym	415:21:8-416:21:9	SymColon
+kw	417:21:10-418:21:11	KwForall
+sym	418:21:11-419:21:12	SymOpenBrace
+id	419:21:12-420:21:13	x
+sym	420:21:13-421:21:14	SymCloseBrace
+sym	422:21:15-423:21:16	SymArrow
+id	424:21:17-427:21:20	Any
+id	428:21:21-429:21:22	x
+sym	430:21:23-431:21:24	SymArrow
+id	432:21:25-435:21:28	Nat
+sym	437:23:1-437:23:1	SymCloseVirtualBrace
+sym	437:23:1-437:23:1	SymVirtualSemi
+id	437:23:1-442:23:6	test2
+sym	443:23:7-444:23:8	SymColon
+sym	445:23:9-446:23:10	SymOpenBrace
+id	446:23:10-447:23:11	x
+id	448:23:12-449:23:13	y
+sym	450:23:14-451:23:15	SymColon
+id	452:23:16-455:23:19	Nat
+sym	455:23:19-456:23:20	SymCloseBrace
+sym	457:23:21-458:23:22	SymArrow
+id	459:23:23-462:23:26	Any
+id	463:23:27-464:23:28	y
+sym	465:23:29-466:23:30	SymArrow
+id	467:23:31-470:23:34	Nat
+sym	471:24:1-471:24:1	SymVirtualSemi
+id	471:24:1-476:24:6	test2
+id	477:24:7-478:24:8	p
+kw	479:24:9-483:24:13	KwWith
+id	484:24:14-488:24:18	zonk
+id	489:24:19-490:24:20	p
+sym	491:25:1-491:25:1	SymVirtualSemi
+sym	491:25:1-494:25:4	SymEllipsis
+sym	495:25:5-496:25:6	SymBar
+id	497:25:7-498:25:8	q
+sym	499:25:9-500:25:10	SymEqual
+sym	501:25:11-506:25:16	SymQuestionMark
+comment	507:25:17-517:25:27	-- C-c C-c
+comment	519:27:1-538:27:20	-- Expected result:
+comment	539:28:1-565:28:27	-- test2 {y = y} p | q = ?
+#end	ok	93

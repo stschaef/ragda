@@ -1,0 +1,100 @@
+#agda-tokens	1
+#file	Fail/Issue1321.agda
+#filetype	AgdaFileType
+comment	1:1:1-46:1:46	-- Reported by fredrik.forsberg, Oct 21, 2014
+comment	47:2:1-92:2:46	-- The following code gives an internal error
+comment	94:4:1-158:4:65	-- "An internal error has occurred. Please report this as a bug.
+comment	159:5:1-237:5:79	-- Location of the error: src/full/Agda/TypeChecking/InstanceArguments.hs:269"
+comment	239:7:1-289:7:51	-- on Agda head, since "n ≠ zero" is not expanded.
+sym	291:9:1-291:9:1	SymOpenVirtualBrace
+kw	291:9:1-295:9:5	KwOpen
+kw	296:9:6-302:9:12	KwImport
+qid	303:9:13-317:9:27	303:9:13-310:9:20=Common	310:9:20-317:9:27=Prelude
+sym	318:10:1-318:10:1	SymVirtualSemi
+kw	318:10:1-322:10:5	KwOpen
+kw	323:10:6-329:10:12	KwImport
+qid	330:10:13-345:10:28	330:10:13-337:10:20=Common	337:10:20-345:10:28=Equality
+sym	347:12:1-347:12:1	SymVirtualSemi
+id	347:12:1-348:12:2	¬
+sym	349:12:3-350:12:4	SymColon
+sym	351:12:5-352:12:6	SymOpenParen
+id	352:12:6-353:12:7	A
+sym	354:12:8-355:12:9	SymColon
+id	356:12:10-359:12:13	Set
+sym	359:12:13-360:12:14	SymCloseParen
+sym	361:12:15-362:12:16	SymArrow
+id	363:12:17-366:12:20	Set
+sym	367:13:1-367:13:1	SymVirtualSemi
+id	367:13:1-368:13:2	¬
+id	369:13:3-370:13:4	A
+sym	371:13:5-372:13:6	SymEqual
+sym	373:13:7-375:13:9	SymDoubleOpenBrace False
+sym	375:13:9-376:13:10	SymUnderscore
+sym	377:13:11-378:13:12	SymColon
+id	379:13:13-380:13:14	A
+sym	380:13:14-381:13:15	SymCloseBrace
+sym	381:13:15-382:13:16	SymCloseBrace
+sym	383:13:17-384:13:18	SymArrow
+id	385:13:19-386:13:20	⊥
+sym	388:15:1-388:15:1	SymVirtualSemi
+id	388:15:1-391:15:4	_≠_
+sym	392:15:5-393:15:6	SymColon
+sym	394:15:7-395:15:8	SymOpenBrace
+id	395:15:8-396:15:9	A
+sym	397:15:10-398:15:11	SymColon
+id	399:15:12-402:15:15	Set
+sym	402:15:15-403:15:16	SymCloseBrace
+sym	404:15:17-405:15:18	SymArrow
+sym	406:15:19-407:15:20	SymOpenParen
+id	407:15:20-408:15:21	A
+sym	409:15:22-410:15:23	SymArrow
+id	411:15:24-412:15:25	A
+sym	413:15:26-414:15:27	SymArrow
+id	415:15:28-418:15:31	Set
+sym	418:15:31-419:15:32	SymCloseParen
+sym	420:16:1-420:16:1	SymVirtualSemi
+id	420:16:1-421:16:2	x
+id	422:16:3-423:16:4	≠
+id	424:16:5-425:16:6	y
+sym	426:16:7-427:16:8	SymEqual
+id	428:16:9-429:16:10	¬
+sym	430:16:11-431:16:12	SymOpenParen
+id	431:16:12-432:16:13	x
+id	433:16:14-434:16:15	≡
+id	435:16:16-436:16:17	y
+sym	436:16:17-437:16:18	SymCloseParen
+sym	439:18:1-439:18:1	SymVirtualSemi
+id	439:18:1-440:18:2	f
+sym	441:18:3-442:18:4	SymColon
+sym	443:18:5-444:18:6	SymOpenParen
+id	444:18:6-445:18:7	n
+sym	446:18:8-447:18:9	SymColon
+id	448:18:10-451:18:13	Nat
+sym	451:18:13-452:18:14	SymCloseParen
+sym	453:18:15-454:18:16	SymDoubleOpenBrace True
+sym	455:18:17-456:18:18	SymUnderscore
+sym	457:18:19-458:18:20	SymColon
+id	459:18:21-460:18:22	n
+id	461:18:23-462:18:24	≠
+id	463:18:25-467:18:29	zero
+sym	468:18:30-469:18:31	SymDoubleCloseBrace True
+sym	470:18:32-472:18:34	SymArrow
+id	473:18:35-476:18:38	Nat
+sym	477:19:1-477:19:1	SymVirtualSemi
+id	477:19:1-478:19:2	f
+id	479:19:3-480:19:4	n
+sym	481:19:5-482:19:6	SymEqual
+id	483:19:7-484:19:8	n
+sym	486:21:1-486:21:1	SymVirtualSemi
+id	486:21:1-487:21:2	g
+sym	488:21:3-489:21:4	SymColon
+id	490:21:5-493:21:8	Nat
+sym	494:22:1-494:22:1	SymVirtualSemi
+id	494:22:1-495:22:2	g
+sym	496:22:3-497:22:4	SymEqual
+id	498:22:5-499:22:6	f
+sym	500:22:7-501:22:8	SymOpenParen
+id	501:22:8-504:22:11	suc
+id	505:22:12-509:22:16	zero
+sym	509:22:16-510:22:17	SymCloseParen
+#end	ok	96

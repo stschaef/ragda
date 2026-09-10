@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	Issue3640.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2019-03-25, issue #3640, reported by gallais
+sym	59:3:1-59:3:1	SymOpenVirtualBrace
+sym	59:3:1-62:3:4	SymOpenPragma
+kw	63:3:5-70:3:12	KwOPTIONS
+str	71:3:13-84:3:26	--sized-types
+sym	85:3:27-88:3:30	SymClosePragma
+comment	90:5:1-126:5:37	-- {-# OPTIONS -v tc.polarity:40 #-}
+sym	128:7:1-128:7:1	SymVirtualSemi
+kw	128:7:1-134:7:7	KwModule
+sym	135:7:8-136:7:9	SymUnderscore
+kw	137:7:10-142:7:15	KwWhere
+sym	144:9:1-144:9:1	SymOpenVirtualBrace
+sym	144:9:1-144:9:1	SymCloseVirtualBrace
+sym	144:9:1-144:9:1	SymVirtualSemi
+kw	144:9:1-148:9:5	KwOpen
+kw	149:9:6-155:9:12	KwImport
+qid	156:9:13-173:9:30	156:9:13-161:9:18=Agda	161:9:18-169:9:26=Builtin	169:9:26-173:9:30=Size
+sym	175:11:1-175:11:1	SymVirtualSemi
+kw	175:11:1-181:11:7	KwModule
+id	182:11:8-183:11:9	M
+sym	184:11:10-185:11:11	SymOpenParen
+sym	185:11:11-186:11:12	SymUnderscore
+sym	187:11:13-188:11:14	SymColon
+id	189:11:15-192:11:18	Set
+sym	192:11:18-193:11:19	SymCloseParen
+kw	194:11:20-199:11:25	KwWhere
+sym	202:12:3-202:12:3	SymOpenVirtualBrace
+kw	202:12:3-206:12:7	KwData
+id	207:12:8-208:12:9	U
+sym	209:12:10-210:12:11	SymColon
+id	211:12:12-215:12:16	Size
+sym	216:12:17-217:12:18	SymArrow
+id	218:12:19-221:12:22	Set
+kw	222:12:23-227:12:28	KwWhere
+sym	232:13:5-232:13:5	SymOpenVirtualBrace
+id	232:13:5-236:13:9	node
+sym	237:13:10-238:13:11	SymColon
+kw	239:13:12-240:13:13	KwForall
+sym	241:13:14-242:13:15	SymOpenBrace
+id	242:13:15-243:13:16	i
+sym	243:13:16-244:13:17	SymCloseBrace
+sym	245:13:18-246:13:19	SymArrow
+id	247:13:20-248:13:21	U
+sym	249:13:22-250:13:23	SymOpenParen
+id	250:13:23-251:13:24	↑
+id	252:13:25-253:13:26	i
+sym	253:13:26-254:13:27	SymCloseParen
+sym	256:15:1-256:15:1	SymCloseVirtualBrace
+sym	256:15:1-256:15:1	SymCloseVirtualBrace
+sym	256:15:1-256:15:1	SymVirtualSemi
+kw	256:15:1-262:15:7	KwModule
+id	263:15:8-264:15:9	L
+sym	265:15:10-266:15:11	SymOpenParen
+id	266:15:11-267:15:12	A
+id	268:15:13-269:15:14	B
+sym	270:15:15-271:15:16	SymColon
+id	272:15:17-275:15:20	Set
+sym	275:15:20-276:15:21	SymCloseParen
+kw	277:15:22-282:15:27	KwWhere
+sym	285:16:3-285:16:3	SymOpenVirtualBrace
+kw	285:16:3-289:16:7	KwOpen
+id	290:16:8-291:16:9	M
+id	292:16:10-293:16:11	A
+comment	295:18:1-361:18:67	-- WAS: crash because of number of parameters in size-index checki
+comment	362:19:1-395:19:34	-- of L.U was wrongly calculated.
+comment	397:21:1-415:21:19	-- Should succeed.
+#end	ok	66

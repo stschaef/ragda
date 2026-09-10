@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	Succeed/lonesig.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+id	1:1:1-2:1:2	f
+sym	3:1:3-4:1:4	SymColon
+id	5:1:5-8:1:8	Set
+sym	9:1:9-10:1:10	SymArrow
+id	11:1:11-14:1:14	Set
+sym	16:3:1-16:3:1	SymVirtualSemi
+kw	16:3:1-22:3:7	KwModule
+sym	23:3:8-24:3:9	SymUnderscore
+sym	25:3:10-26:3:11	SymOpenParen
+id	26:3:11-27:3:12	A
+sym	28:3:13-29:3:14	SymColon
+id	30:3:15-33:3:18	Set
+sym	33:3:18-34:3:19	SymCloseParen
+kw	35:3:20-40:3:25	KwWhere
+sym	44:5:3-44:5:3	SymOpenVirtualBrace
+kw	44:5:3-50:5:9	KwMutual
+sym	56:7:5-56:7:5	SymOpenVirtualBrace
+id	56:7:5-57:7:6	g
+sym	58:7:7-59:7:8	SymColon
+id	60:7:9-63:7:12	Set
+sym	68:8:5-68:8:5	SymVirtualSemi
+id	68:8:5-69:8:6	g
+sym	70:8:7-71:8:8	SymEqual
+id	72:8:9-73:8:10	h
+sym	79:10:5-79:10:5	SymVirtualSemi
+id	79:10:5-80:10:6	h
+sym	81:10:7-82:10:8	SymColon
+id	83:10:9-86:10:12	Set
+sym	91:11:5-91:11:5	SymVirtualSemi
+id	91:11:5-92:11:6	h
+sym	93:11:7-94:11:8	SymEqual
+id	95:11:9-96:11:10	A
+sym	98:13:1-98:13:1	SymCloseVirtualBrace
+sym	98:13:1-98:13:1	SymCloseVirtualBrace
+sym	98:13:1-98:13:1	SymVirtualSemi
+id	98:13:1-99:13:2	f
+sym	100:13:3-101:13:4	SymEqual
+id	102:13:5-103:13:6	g
+#end	ok	39

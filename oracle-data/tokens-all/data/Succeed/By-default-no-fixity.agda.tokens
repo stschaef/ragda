@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Succeed/By-default-no-fixity.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	ℤ
+sym	19:2:9-20:2:10	SymColon
+id	21:2:11-24:2:14	Set
+sym	27:3:3-27:3:3	SymVirtualSemi
+id	27:3:3-28:3:4	n
+sym	33:3:9-34:3:10	SymColon
+id	35:3:11-36:3:12	ℤ
+sym	39:4:3-39:4:3	SymVirtualSemi
+id	39:4:3-41:4:5	-_
+id	42:4:6-44:4:8	_!
+sym	45:4:9-46:4:10	SymColon
+id	47:4:11-48:4:12	ℤ
+sym	49:4:13-50:4:14	SymArrow
+id	51:4:15-52:4:16	ℤ
+comment	54:6:1-124:6:71	-- Note that an unrelated prefix/postfix operator can be combined with
+comment	125:7:1-135:7:11	-- itself:
+sym	137:9:1-137:9:1	SymCloseVirtualBrace
+sym	137:9:1-137:9:1	SymVirtualSemi
+id	137:9:1-139:9:3	ok
+sym	140:9:4-141:9:5	SymColon
+id	142:9:6-143:9:7	ℤ
+sym	144:10:1-144:10:1	SymVirtualSemi
+id	144:10:1-146:10:3	ok
+sym	147:10:4-148:10:5	SymEqual
+id	149:10:6-150:10:7	n
+id	151:10:8-152:10:9	!
+id	153:10:10-154:10:11	!
+id	155:10:12-156:10:13	!
+id	157:10:14-158:10:15	!
+sym	160:12:1-160:12:1	SymVirtualSemi
+id	160:12:1-167:12:8	also-ok
+sym	168:12:9-169:12:10	SymColon
+id	170:12:11-171:12:12	ℤ
+sym	172:13:1-172:13:1	SymVirtualSemi
+id	172:13:1-179:13:8	also-ok
+sym	180:13:9-181:13:10	SymEqual
+id	182:13:11-183:13:12	-
+id	184:13:13-185:13:14	-
+id	186:13:15-187:13:16	-
+id	188:13:17-189:13:18	-
+id	190:13:19-191:13:20	-
+id	192:13:21-193:13:22	-
+id	194:13:23-195:13:24	-
+id	196:13:25-197:13:26	n
+#end	ok	47

@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Fail/Erased-cubical-Open-public.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-29:1:29	--erased-cubical
+str	30:1:30-39:1:39	--erasure
+sym	40:1:40-43:1:43	SymClosePragma
+comment	45:3:1-115:3:71	-- Modules that use --cubical can be imported when --erased-cubical is
+comment	116:4:1-124:4:9	-- used.
+sym	126:6:1-126:6:1	SymVirtualSemi
+kw	126:6:1-130:6:5	KwOpen
+kw	131:6:6-137:6:12	KwImport
+qid	138:6:13-172:6:47	138:6:13-165:6:40=Erased-cubical-Open-public	165:6:40-172:6:47=Cubical
+comment	174:8:1-233:8:60	-- However, re-exports from such modules, made using module
+comment	234:9:1-286:9:53	-- application, can only be used in erased contexts.
+sym	288:11:1-288:11:1	SymVirtualSemi
+sym	288:11:1-289:11:2	SymUnderscore
+sym	290:11:3-291:11:4	SymColon
+id	292:11:5-295:11:8	Set
+sym	296:12:1-296:12:1	SymVirtualSemi
+sym	296:12:1-297:12:2	SymUnderscore
+sym	298:12:3-299:12:4	SymEqual
+id	300:12:5-301:12:6	A
+#end	ok	22

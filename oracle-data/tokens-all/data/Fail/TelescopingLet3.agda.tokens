@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	Fail/TelescopingLet3.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-23:1:23	TelescopingLet3
+kw	24:1:24-29:1:29	KwWhere
+sym	31:3:1-31:3:1	SymOpenVirtualBrace
+sym	31:3:1-31:3:1	SymCloseVirtualBrace
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-37:3:7	KwModule
+id	38:3:8-42:3:12	Star
+kw	43:3:13-48:3:18	KwWhere
+sym	51:4:3-51:4:3	SymOpenVirtualBrace
+id	51:4:3-52:4:4	★
+sym	53:4:5-54:4:6	SymColon
+id	55:4:7-59:4:11	Set₁
+sym	62:5:3-62:5:3	SymVirtualSemi
+id	62:5:3-63:5:4	★
+sym	64:5:5-65:5:6	SymEqual
+id	66:5:7-69:5:10	Set
+sym	73:7:3-73:7:3	SymVirtualSemi
+id	73:7:3-75:7:5	★₁
+sym	76:7:6-77:7:7	SymColon
+id	78:7:8-82:7:12	Set₂
+sym	85:8:3-85:8:3	SymVirtualSemi
+id	85:8:3-87:8:5	★₁
+sym	88:8:6-89:8:7	SymEqual
+id	90:8:8-94:8:12	Set₁
+sym	96:10:1-96:10:1	SymCloseVirtualBrace
+sym	96:10:1-96:10:1	SymVirtualSemi
+kw	96:10:1-102:10:7	KwModule
+id	103:10:8-108:10:13	MEndo
+sym	109:10:14-110:10:15	SymOpenParen
+kw	110:10:15-114:10:19	KwOpen
+id	115:10:20-119:10:24	Star
+sym	119:10:24-120:10:25	SymCloseParen
+sym	121:10:26-122:10:27	SymOpenParen
+id	122:10:27-123:10:28	A
+sym	124:10:29-125:10:30	SymColon
+id	126:10:31-127:10:32	★
+sym	127:10:32-128:10:33	SymCloseParen
+kw	129:10:34-134:10:39	KwWhere
+sym	137:11:3-137:11:3	SymOpenVirtualBrace
+id	137:11:3-141:11:7	Endo
+sym	142:11:8-143:11:9	SymEqual
+id	144:11:10-145:11:11	A
+sym	146:11:12-147:11:13	SymArrow
+id	148:11:14-149:11:15	A
+comment	151:13:1-199:13:49	-- at this point, ★ should no longer be in scope
+sym	201:15:1-201:15:1	SymCloseVirtualBrace
+sym	201:15:1-201:15:1	SymVirtualSemi
+kw	201:15:1-205:15:5	KwData
+id	206:15:6-208:15:8	D3
+sym	209:15:9-210:15:10	SymOpenParen
+kw	210:15:10-214:15:14	KwOpen
+id	215:15:15-219:15:19	Star
+kw	220:15:20-225:15:25	KwUsing
+sym	226:15:26-227:15:27	SymOpenParen
+id	227:15:27-229:15:29	★₁
+sym	229:15:29-230:15:30	SymCloseParen
+sym	230:15:30-231:15:31	SymCloseParen
+sym	232:15:32-233:15:33	SymColon
+id	234:15:34-236:15:36	★₁
+kw	237:15:37-242:15:42	KwWhere
+sym	245:16:3-245:16:3	SymOpenVirtualBrace
+id	245:16:3-246:16:4	c
+sym	247:16:5-248:16:6	SymColon
+sym	249:16:7-250:16:8	SymOpenParen
+id	250:16:8-251:16:9	A
+sym	252:16:10-253:16:11	SymColon
+id	254:16:12-255:16:13	★
+sym	255:16:13-256:16:14	SymCloseParen
+sym	257:16:15-258:16:16	SymArrow
+id	259:16:17-261:16:19	D3
+comment	262:17:1-279:17:18	-- ★₁ is in scope
+comment	280:18:1-334:18:55	-- ★ is not in scope since it was not brought in scope
+comment	335:19:1-368:19:34	-- (not included in the using ())
+#end	ok	75

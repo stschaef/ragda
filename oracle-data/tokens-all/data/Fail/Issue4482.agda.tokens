@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Fail/Issue4482.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2020-03-20, issue #4482, reported by gallai
+comment	57:2:1-107:2:51	-- Precise range for unexpected implicit argument.
+sym	109:4:1-109:4:1	SymOpenVirtualBrace
+sym	109:4:1-110:4:2	SymUnderscore
+sym	111:4:3-112:4:4	SymColon
+id	113:4:5-116:4:8	Set
+sym	117:4:9-118:4:10	SymArrow
+sym	119:4:11-120:4:12	SymOpenBrace
+id	120:4:12-121:4:13	A
+sym	122:4:14-123:4:15	SymColon
+id	124:4:16-127:4:19	Set
+sym	127:4:19-128:4:20	SymCloseBrace
+sym	129:4:21-130:4:22	SymArrow
+sym	131:4:23-132:4:24	SymOpenBrace
+id	132:4:24-133:4:25	B
+sym	134:4:26-135:4:27	SymColon
+id	136:4:28-139:4:31	Set
+sym	139:4:31-140:4:32	SymCloseBrace
+sym	141:4:33-142:4:34	SymArrow
+sym	143:4:35-144:4:36	SymOpenBrace
+id	144:4:36-145:4:37	C
+sym	146:4:38-147:4:39	SymColon
+id	148:4:40-151:4:43	Set
+sym	151:4:43-152:4:44	SymCloseBrace
+sym	153:4:45-154:4:46	SymArrow
+id	155:4:47-158:4:50	Set
+sym	159:5:1-159:5:1	SymVirtualSemi
+sym	159:5:1-160:5:2	SymUnderscore
+sym	161:5:3-162:5:4	SymEqual
+sym	163:5:5-164:5:6	SymLambda
+sym	165:5:7-166:5:8	SymOpenBrace
+sym	167:5:9-168:5:10	SymUnderscore
+sym	169:5:11-170:5:12	SymOpenBrace
+id	170:5:12-171:5:13	B
+sym	172:5:14-173:5:15	SymEqual
+id	174:5:16-175:5:17	B
+sym	175:5:17-176:5:18	SymCloseBrace
+sym	177:5:19-178:5:20	SymOpenBrace
+id	178:5:20-179:5:21	A
+sym	180:5:22-181:5:23	SymEqual
+id	182:5:24-183:5:25	A
+sym	183:5:25-184:5:26	SymCloseBrace
+sym	185:5:27-186:5:28	SymArrow
+sym	187:5:29-191:5:33	SymQuestionMark
+sym	192:5:34-193:5:35	SymCloseBrace
+comment	195:7:1-226:7:32	-- Unexpected implicit argument
+comment	227:8:1-269:8:43	-- when checking the clause left hand side
+comment	270:9:1-307:9:38	-- .extendedlambda0 _ {B = B} {A = A}
+comment	308:10:1-359:10:52	--                                 ^ highlight this
+#end	ok	49

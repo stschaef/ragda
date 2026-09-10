@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Succeed/optionsPragma.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--no-termination-check
+sym	36:1:36-39:1:39	SymClosePragma
+sym	40:2:1-40:2:1	SymVirtualSemi
+kw	40:2:1-46:2:7	KwModule
+id	47:2:8-60:2:21	optionsPragma
+kw	61:2:22-66:2:27	KwWhere
+comment	68:4:1-129:4:62	-- Only goes through with the termination checker turned off.
+sym	130:5:1-130:5:1	SymOpenVirtualBrace
+sym	130:5:1-130:5:1	SymCloseVirtualBrace
+sym	130:5:1-130:5:1	SymVirtualSemi
+id	130:5:1-133:5:4	Foo
+sym	134:5:5-135:5:6	SymColon
+id	136:5:7-139:5:10	Set
+sym	140:6:1-140:6:1	SymVirtualSemi
+id	140:6:1-143:6:4	Foo
+sym	144:6:5-145:6:6	SymEqual
+id	146:6:7-149:6:10	Foo
+#end	ok	20

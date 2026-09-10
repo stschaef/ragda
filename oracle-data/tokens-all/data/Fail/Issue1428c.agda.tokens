@@ -1,0 +1,128 @@
+#agda-tokens	1
+#file	Fail/Issue1428c.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-03-17
+comment	24:2:1-68:2:45	-- Andreas, 2020-10-26 conform to Issue1428a
+sym	70:4:1-70:4:1	SymOpenVirtualBrace
+sym	70:4:1-73:4:4	SymOpenPragma
+kw	74:4:5-81:4:12	KwOPTIONS
+str	82:4:13-95:4:26	--sized-types
+sym	96:4:27-99:4:30	SymClosePragma
+sym	101:6:1-101:6:1	SymVirtualSemi
+kw	101:6:1-105:6:5	KwOpen
+kw	106:6:6-112:6:12	KwImport
+qid	113:6:13-130:6:30	113:6:13-118:6:18=Agda	118:6:18-126:6:26=Builtin	126:6:26-130:6:30=Size
+sym	132:8:1-132:8:1	SymVirtualSemi
+kw	132:8:1-136:8:5	KwData
+id	137:8:6-138:8:7	⊥
+sym	139:8:8-140:8:9	SymColon
+id	141:8:10-144:8:13	Set
+kw	145:8:14-150:8:19	KwWhere
+sym	152:10:1-152:10:1	SymOpenVirtualBrace
+sym	152:10:1-152:10:1	SymCloseVirtualBrace
+sym	152:10:1-152:10:1	SymVirtualSemi
+kw	152:10:1-156:10:5	KwData
+id	157:10:6-163:10:12	SizeLt
+sym	164:10:13-165:10:14	SymOpenParen
+id	165:10:14-166:10:15	i
+sym	167:10:16-168:10:17	SymColon
+id	169:10:18-173:10:22	Size
+sym	173:10:22-174:10:23	SymCloseParen
+sym	175:10:24-176:10:25	SymColon
+id	177:10:26-180:10:29	Set
+kw	181:10:30-186:10:35	KwWhere
+sym	189:11:3-189:11:3	SymOpenVirtualBrace
+id	189:11:3-193:11:7	wrap
+sym	194:11:8-195:11:9	SymColon
+id	196:11:10-201:11:15	Size<
+id	202:11:16-203:11:17	i
+sym	204:11:18-205:11:19	SymArrow
+id	206:11:20-212:11:26	SizeLt
+id	213:11:27-214:11:28	i
+comment	216:13:1-277:13:62	-- This definition of size predecessor should be forbidden...
+sym	278:14:1-278:14:1	SymCloseVirtualBrace
+sym	278:14:1-278:14:1	SymVirtualSemi
+kw	278:14:1-284:14:7	KwModule
+sym	285:14:8-286:14:9	SymUnderscore
+sym	287:14:10-288:14:11	SymOpenParen
+id	288:14:11-289:14:12	i
+sym	290:14:13-291:14:14	SymColon
+id	292:14:15-296:14:19	Size
+sym	296:14:19-297:14:20	SymCloseParen
+kw	298:14:21-303:14:26	KwWhere
+sym	306:15:3-306:15:3	SymOpenVirtualBrace
+kw	306:15:3-315:15:12	KwPostulate
+sym	320:16:5-320:16:5	SymOpenVirtualBrace
+id	320:16:5-324:16:9	pred
+sym	325:16:10-326:16:11	SymColon
+id	327:16:12-332:16:17	Size<
+id	333:16:18-334:16:19	i
+comment	336:18:1-384:18:49	-- ...otherwise the injectivity test loops here.
+sym	385:19:1-385:19:1	SymCloseVirtualBrace
+sym	385:19:1-385:19:1	SymCloseVirtualBrace
+sym	385:19:1-385:19:1	SymVirtualSemi
+id	385:19:1-389:19:5	iter
+sym	390:19:6-391:19:7	SymColon
+kw	392:19:8-393:19:9	KwForall
+id	394:19:10-395:19:11	i
+sym	396:19:12-397:19:13	SymArrow
+id	398:19:14-404:19:20	SizeLt
+id	405:19:21-406:19:22	i
+sym	407:19:23-408:19:24	SymArrow
+id	409:19:25-410:19:26	⊥
+sym	411:20:1-411:20:1	SymVirtualSemi
+id	411:20:1-415:20:5	iter
+id	416:20:6-417:20:7	i
+sym	418:20:8-419:20:9	SymOpenParen
+id	419:20:9-423:20:13	wrap
+id	424:20:14-425:20:15	j
+sym	425:20:15-426:20:16	SymCloseParen
+sym	427:20:17-428:20:18	SymEqual
+id	429:20:19-433:20:23	iter
+id	434:20:24-435:20:25	j
+sym	436:20:26-437:20:27	SymOpenParen
+id	437:20:27-441:20:31	wrap
+sym	442:20:32-443:20:33	SymOpenParen
+id	443:20:33-447:20:37	pred
+id	448:20:38-449:20:39	j
+sym	449:20:39-450:20:40	SymCloseParen
+sym	450:20:40-451:20:41	SymCloseParen
+sym	453:22:1-453:22:1	SymVirtualSemi
+id	453:22:1-457:22:5	loop
+sym	458:22:6-459:22:7	SymColon
+id	460:22:8-464:22:12	Size
+sym	465:22:13-466:22:14	SymArrow
+id	467:22:15-468:22:16	⊥
+sym	469:23:1-469:23:1	SymVirtualSemi
+id	469:23:1-473:23:5	loop
+id	474:23:6-475:23:7	i
+sym	476:23:8-477:23:9	SymEqual
+id	478:23:10-482:23:14	iter
+id	483:23:15-484:23:16	i
+sym	485:23:17-486:23:18	SymOpenParen
+id	486:23:18-490:23:22	wrap
+sym	491:23:23-492:23:24	SymOpenParen
+id	492:23:24-496:23:28	pred
+id	497:23:29-498:23:30	i
+sym	498:23:30-499:23:31	SymCloseParen
+sym	499:23:31-500:23:32	SymCloseParen
+sym	502:25:1-502:25:1	SymVirtualSemi
+id	502:25:1-508:25:7	absurd
+sym	509:25:8-510:25:9	SymColon
+id	511:25:10-512:25:11	⊥
+sym	513:26:1-513:26:1	SymVirtualSemi
+id	513:26:1-519:26:7	absurd
+sym	520:26:8-521:26:9	SymEqual
+id	522:26:10-527:26:15	FIXME
+id	528:26:16-532:26:20	loop
+id	533:26:21-534:26:22	∞
+comment	536:28:1-586:28:51	-- Testcase temporarily mutilated, original error:
+comment	587:29:1-589:29:3	--
+comment	590:30:1-613:30:24	-- -Issue1428c.agda:...
+comment	614:31:1-673:31:60	-- -We don't like postulated sizes in parametrized modules.
+comment	674:32:1-676:32:3	--
+comment	677:33:1-700:33:24	-- +Issue1428c.agda:...
+comment	701:34:1-718:34:18	-- +Not in scope:
+comment	719:35:1-753:35:35	-- +  FIXME at Issue1428c.agda:...
+comment	754:36:1-783:36:30	-- +when scope checking FIXME
+#end	ok	124

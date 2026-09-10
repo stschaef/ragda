@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/UselessAbstractField.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-28:1:28	--warning=error
+sym	29:1:29-32:1:32	SymClosePragma
+comment	34:3:1-56:3:23	-- Andreas, 2016-07-17
+sym	58:5:1-58:5:1	SymVirtualSemi
+kw	58:5:1-64:5:7	KwRecord
+id	65:5:8-66:5:9	R
+sym	67:5:10-68:5:11	SymColon
+id	69:5:12-73:5:16	Set₁
+kw	74:5:17-79:5:22	KwWhere
+sym	82:6:3-82:6:3	SymOpenVirtualBrace
+kw	82:6:3-90:6:11	KwAbstract
+sym	95:7:5-95:7:5	SymOpenVirtualBrace
+kw	95:7:5-100:7:10	KwField
+sym	101:7:11-101:7:11	SymOpenVirtualBrace
+id	101:7:11-102:7:12	T
+sym	103:7:13-104:7:14	SymColon
+id	105:7:15-108:7:18	Set
+comment	110:9:1-128:9:19	-- Expected error:
+comment	129:10:1-131:10:3	--
+comment	132:11:1-191:11:60	-- Using abstract here has no effect. Abstract applies only
+comment	192:12:1-257:12:66	-- definitions like data definitions, record type definitions and
+comment	258:13:1-278:13:21	-- function clauses.
+#end	ok	25

@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	Succeed/BuiltinSucWarning.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-25:1:25	BuiltinSucWarning
+kw	26:1:26-31:1:31	KwWhere
+sym	33:3:1-33:3:1	SymOpenVirtualBrace
+sym	33:3:1-33:3:1	SymCloseVirtualBrace
+sym	33:3:1-33:3:1	SymVirtualSemi
+kw	33:3:1-37:3:5	KwData
+id	38:3:6-41:3:9	Nat
+sym	42:3:10-43:3:11	SymColon
+id	44:3:12-47:3:15	Set
+kw	48:3:16-53:3:21	KwWhere
+sym	56:4:3-56:4:3	SymOpenVirtualBrace
+id	56:4:3-60:4:7	zero
+sym	61:4:8-62:4:9	SymColon
+id	63:4:10-66:4:13	Nat
+sym	69:5:3-69:5:3	SymVirtualSemi
+id	69:5:3-72:5:6	suc
+sym	74:5:8-75:5:9	SymColon
+sym	76:5:10-77:5:11	SymOpenParen
+id	77:5:11-78:5:12	n
+sym	79:5:13-80:5:14	SymColon
+id	81:5:15-84:5:18	Nat
+sym	84:5:18-85:5:19	SymCloseParen
+sym	86:5:20-87:5:21	SymArrow
+id	88:5:22-91:5:25	Nat
+sym	93:7:1-93:7:1	SymCloseVirtualBrace
+sym	93:7:1-93:7:1	SymVirtualSemi
+sym	93:7:1-96:7:4	SymOpenPragma
+kw	97:7:5-104:7:12	KwBUILTIN
+str	105:7:13-112:7:20	NATURAL
+str	113:7:21-116:7:24	Nat
+sym	117:7:25-120:7:28	SymClosePragma
+sym	121:8:1-121:8:1	SymVirtualSemi
+sym	121:8:1-124:8:4	SymOpenPragma
+kw	125:8:5-132:8:12	KwBUILTIN
+str	133:8:13-137:8:17	ZERO
+str	138:8:18-142:8:22	zero
+sym	143:8:23-146:8:26	SymClosePragma
+sym	147:9:1-147:9:1	SymVirtualSemi
+sym	147:9:1-150:9:4	SymOpenPragma
+kw	151:9:5-158:9:12	KwBUILTIN
+str	159:9:13-162:9:16	SUC
+str	163:9:17-166:9:20	suc
+sym	167:9:21-170:9:24	SymClosePragma
+sym	172:11:1-172:11:1	SymVirtualSemi
+id	172:11:1-175:11:4	foo
+sym	176:11:5-177:11:6	SymColon
+id	178:11:7-181:11:10	Nat
+sym	182:12:1-182:12:1	SymVirtualSemi
+id	182:12:1-185:12:4	foo
+sym	186:12:5-187:12:6	SymEqual
+lit	188:12:7-190:12:9	LitNat	13
+#end	ok	53

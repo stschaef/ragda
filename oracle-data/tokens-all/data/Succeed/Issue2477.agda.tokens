@@ -1,0 +1,135 @@
+#agda-tokens	1
+#file	Succeed/Issue2477.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-02-27, issue #2477
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-41:3:4	SymOpenPragma
+kw	42:3:5-49:3:12	KwOPTIONS
+str	50:3:13-67:3:30	--show-irrelevant
+str	68:3:31-81:3:44	--sized-types
+sym	82:3:45-85:3:48	SymClosePragma
+sym	87:5:1-87:5:1	SymVirtualSemi
+kw	87:5:1-91:5:5	KwOpen
+kw	92:5:6-98:5:12	KwImport
+qid	99:5:13-116:5:30	99:5:13-104:5:18=Agda	104:5:18-112:5:26=Builtin	112:5:26-116:5:30=Size
+sym	117:6:1-117:6:1	SymVirtualSemi
+kw	117:6:1-121:6:5	KwOpen
+kw	122:6:6-128:6:12	KwImport
+qid	129:6:13-145:6:29	129:6:13-134:6:18=Agda	134:6:18-142:6:26=Builtin	142:6:26-145:6:29=Nat
+kw	146:6:30-151:6:35	KwUsing
+sym	152:6:36-153:6:37	SymOpenParen
+id	153:6:37-156:6:40	suc
+sym	156:6:40-157:6:41	SymCloseParen
+kw	158:6:42-166:6:50	KwRenaming
+sym	167:6:51-168:6:52	SymOpenParen
+id	168:6:52-171:6:55	Nat
+id	172:6:56-174:6:58	to
+id	175:6:59-176:6:60	ℕ
+sym	176:6:60-177:6:61	SymCloseParen
+sym	179:8:1-179:8:1	SymVirtualSemi
+id	179:8:1-182:8:4	_+_
+sym	183:8:5-184:8:6	SymColon
+id	185:8:7-189:8:11	Size
+sym	190:8:12-191:8:13	SymArrow
+id	192:8:14-193:8:15	ℕ
+sym	194:8:16-195:8:17	SymArrow
+id	196:8:18-200:8:22	Size
+sym	201:9:1-201:9:1	SymVirtualSemi
+id	201:9:1-202:9:2	s
+id	203:9:3-204:9:4	+
+lit	205:9:5-206:9:6	LitNat	0
+sym	207:9:7-208:9:8	SymEqual
+id	209:9:9-210:9:10	s
+sym	211:10:1-211:10:1	SymVirtualSemi
+id	211:10:1-212:10:2	s
+id	213:10:3-214:10:4	+
+id	215:10:5-218:10:8	suc
+id	219:10:9-220:10:10	n
+sym	221:10:11-222:10:12	SymEqual
+id	223:10:13-224:10:14	↑
+sym	225:10:15-226:10:16	SymOpenParen
+id	226:10:16-227:10:17	s
+id	228:10:18-229:10:19	+
+id	230:10:20-231:10:21	n
+sym	231:10:21-232:10:22	SymCloseParen
+sym	234:12:1-234:12:1	SymVirtualSemi
+kw	234:12:1-238:12:5	KwData
+id	239:12:6-242:12:9	Nat
+sym	243:12:10-244:12:11	SymColon
+id	245:12:12-249:12:16	Size
+sym	250:12:17-251:12:18	SymArrow
+id	252:12:19-255:12:22	Set
+kw	256:12:23-261:12:28	KwWhere
+sym	264:13:3-264:13:3	SymOpenVirtualBrace
+id	264:13:3-268:13:7	zero
+sym	270:13:9-271:13:10	SymColon
+kw	273:13:12-274:13:13	KwForall
+id	275:13:14-276:13:15	i
+sym	277:13:16-278:13:17	SymArrow
+id	279:13:18-282:13:21	Nat
+sym	283:13:22-284:13:23	SymOpenParen
+id	284:13:23-285:13:24	i
+id	286:13:25-287:13:26	+
+lit	288:13:27-289:13:28	LitNat	1
+sym	289:13:28-290:13:29	SymCloseParen
+sym	293:14:3-293:14:3	SymVirtualSemi
+id	293:14:3-296:14:6	suc
+sym	299:14:9-300:14:10	SymColon
+kw	302:14:12-303:14:13	KwForall
+id	304:14:14-305:14:15	i
+sym	306:14:16-307:14:17	SymArrow
+id	308:14:18-311:14:21	Nat
+id	312:14:22-313:14:23	i
+sym	314:14:24-315:14:25	SymArrow
+id	316:14:26-319:14:29	Nat
+sym	320:14:30-321:14:31	SymOpenParen
+id	321:14:31-322:14:32	i
+id	323:14:33-324:14:34	+
+lit	325:14:35-326:14:36	LitNat	1
+sym	326:14:36-327:14:37	SymCloseParen
+comment	330:15:3-363:15:36	-- i + 1 should be reduced to ↑ i
+comment	366:16:3-410:16:47	-- to make Nat monotone in its size argument
+sym	412:18:1-412:18:1	SymCloseVirtualBrace
+sym	412:18:1-412:18:1	SymVirtualSemi
+id	412:18:1-416:18:5	pred
+sym	417:18:6-418:18:7	SymColon
+kw	419:18:8-420:18:9	KwForall
+id	421:18:10-422:18:11	i
+sym	423:18:12-424:18:13	SymArrow
+id	425:18:14-428:18:17	Nat
+id	429:18:18-430:18:19	i
+sym	431:18:20-432:18:21	SymArrow
+id	433:18:22-436:18:25	Nat
+id	437:18:26-438:18:27	i
+sym	439:19:1-439:19:1	SymVirtualSemi
+id	439:19:1-443:19:5	pred
+sym	444:19:6-445:19:7	SymDot
+sym	445:19:7-446:19:8	SymOpenParen
+id	446:19:8-447:19:9	i
+id	448:19:10-449:19:11	+
+lit	450:19:12-451:19:13	LitNat	1
+sym	451:19:13-452:19:14	SymCloseParen
+sym	453:19:15-454:19:16	SymOpenParen
+id	454:19:16-458:19:20	zero
+id	459:19:21-460:19:22	i
+sym	460:19:22-461:19:23	SymCloseParen
+sym	464:19:26-465:19:27	SymEqual
+id	467:19:29-471:19:33	zero
+id	472:19:34-473:19:35	i
+sym	474:20:1-474:20:1	SymVirtualSemi
+id	474:20:1-478:20:5	pred
+sym	479:20:6-480:20:7	SymDot
+sym	480:20:7-481:20:8	SymOpenParen
+id	481:20:8-482:20:9	i
+id	483:20:10-484:20:11	+
+lit	485:20:12-486:20:13	LitNat	1
+sym	486:20:13-487:20:14	SymCloseParen
+sym	488:20:15-489:20:16	SymOpenParen
+id	489:20:16-492:20:19	suc
+id	493:20:20-494:20:21	i
+id	495:20:22-496:20:23	x
+sym	496:20:23-497:20:24	SymCloseParen
+sym	499:20:26-500:20:27	SymEqual
+id	502:20:29-503:20:30	x
+comment	505:22:1-522:22:18	-- Should succeed
+#end	ok	131

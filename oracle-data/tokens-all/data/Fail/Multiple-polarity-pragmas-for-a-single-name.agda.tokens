@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/Multiple-polarity-pragmas-for-a-single-name.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	11:1:11-11:1:11	SymOpenVirtualBrace
+id	11:1:11-12:1:12	F
+sym	13:1:13-14:1:14	SymColon
+id	15:1:15-18:1:18	Set
+sym	19:1:19-20:1:20	SymArrow
+id	21:1:21-24:1:24	Set
+sym	26:3:1-26:3:1	SymCloseVirtualBrace
+sym	26:3:1-26:3:1	SymVirtualSemi
+sym	26:3:1-29:3:4	SymOpenPragma
+kw	30:3:5-38:3:13	KwPOLARITY
+str	39:3:14-40:3:15	F
+str	41:3:16-42:3:17	+
+sym	43:3:18-46:3:21	SymClosePragma
+sym	47:4:1-47:4:1	SymVirtualSemi
+sym	47:4:1-50:4:4	SymOpenPragma
+kw	51:4:5-59:4:13	KwPOLARITY
+str	60:4:14-61:4:15	F
+str	62:4:16-63:4:17	-
+sym	64:4:18-67:4:21	SymClosePragma
+#end	ok	21

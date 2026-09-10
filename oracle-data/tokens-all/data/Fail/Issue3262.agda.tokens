@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Fail/Issue3262.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2018-10-15, issue #3262 reported by Guillaume Brunerie
+comment	68:2:1-70:2:3	--
+comment	71:3:1-139:3:69	-- Missing with clauses should be reported close to problem location
+comment	140:4:1-213:4:74	-- not just at the type signature of the function which has this problem.
+sym	215:6:1-215:6:1	SymOpenVirtualBrace
+kw	215:6:1-219:6:5	KwData
+id	220:6:6-221:6:7	T
+sym	222:6:8-223:6:9	SymColon
+id	224:6:10-227:6:13	Set
+kw	228:6:14-233:6:19	KwWhere
+sym	236:7:3-236:7:3	SymOpenVirtualBrace
+id	236:7:3-237:7:4	a
+id	238:7:5-239:7:6	b
+id	240:7:7-241:7:8	c
+sym	242:7:9-243:7:10	SymColon
+id	244:7:11-245:7:12	T
+sym	247:9:1-247:9:1	SymCloseVirtualBrace
+sym	247:9:1-247:9:1	SymVirtualSemi
+id	247:9:1-248:9:2	f
+sym	249:9:3-250:9:4	SymColon
+id	251:9:5-252:9:6	T
+sym	253:9:7-254:9:8	SymArrow
+id	255:9:9-258:9:12	Set
+sym	259:10:1-259:10:1	SymVirtualSemi
+id	259:10:1-260:10:2	f
+id	261:10:3-262:10:4	a
+sym	263:10:5-264:10:6	SymEqual
+sym	265:10:7-266:10:8	SymQuestionMark
+sym	267:11:1-267:11:1	SymVirtualSemi
+id	267:11:1-268:11:2	f
+id	269:11:3-270:11:4	b
+sym	271:11:5-272:11:6	SymEqual
+sym	273:11:7-274:11:8	SymQuestionMark
+sym	275:12:1-275:12:1	SymVirtualSemi
+id	275:12:1-276:12:2	f
+id	277:12:3-278:12:4	c
+kw	279:12:5-283:12:9	KwWith
+id	284:12:10-285:12:11	c
+sym	286:12:12-287:12:13	SymBar
+id	288:12:14-289:12:15	c
+sym	290:13:1-290:13:1	SymVirtualSemi
+sym	290:13:1-293:13:4	SymEllipsis
+sym	294:13:5-295:13:6	SymBar
+sym	296:13:7-297:13:8	SymUnderscore
+sym	298:13:9-299:13:10	SymEqual
+sym	300:13:11-301:13:12	SymQuestionMark
+comment	303:15:1-353:15:51	-- Should trigger the "missing with clauses" error
+comment	354:16:1-384:16:31	-- at the lhs with the "with".
+#end	ok	48

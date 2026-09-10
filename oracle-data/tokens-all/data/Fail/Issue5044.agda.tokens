@@ -1,0 +1,225 @@
+#agda-tokens	1
+#file	Fail/Issue5044.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-60:3:30	43:3:13-48:3:18=Agda	48:3:18-56:3:26=Builtin	56:3:26-60:3:30=List
+sym	61:4:1-61:4:1	SymVirtualSemi
+kw	61:4:1-65:4:5	KwOpen
+kw	66:4:6-72:4:12	KwImport
+qid	73:4:13-96:4:36	73:4:13-78:4:18=Agda	78:4:18-86:4:26=Builtin	86:4:26-96:4:36=Reflection
+sym	97:5:1-97:5:1	SymVirtualSemi
+kw	97:5:1-101:5:5	KwOpen
+kw	102:5:6-108:5:12	KwImport
+qid	109:5:13-127:5:31	109:5:13-114:5:18=Agda	114:5:18-122:5:26=Builtin	122:5:26-127:5:31=Sigma
+sym	128:6:1-128:6:1	SymVirtualSemi
+kw	128:6:1-132:6:5	KwOpen
+kw	133:6:6-139:6:12	KwImport
+qid	140:6:13-161:6:34	140:6:13-145:6:18=Agda	145:6:18-153:6:26=Builtin	153:6:26-161:6:34=Equality
+sym	163:8:1-163:8:1	SymVirtualSemi
+kw	163:8:1-170:8:8	KwPatternSyn
+id	171:8:9-187:8:25	default-modality
+sym	188:8:26-189:8:27	SymEqual
+id	190:8:28-198:8:36	modality
+id	199:8:37-207:8:45	relevant
+id	208:8:46-218:8:56	quantity-ω
+sym	219:9:1-219:9:1	SymVirtualSemi
+kw	219:9:1-226:9:8	KwPatternSyn
+id	227:9:9-231:9:13	vArg
+id	232:9:14-233:9:15	x
+sym	234:9:16-235:9:17	SymEqual
+id	236:9:18-239:9:21	arg
+sym	240:9:22-241:9:23	SymOpenParen
+id	241:9:23-249:9:31	arg-info
+id	250:9:32-257:9:39	visible
+id	258:9:40-274:9:56	default-modality
+sym	274:9:56-275:9:57	SymCloseParen
+id	276:9:58-277:9:59	x
+sym	278:10:1-278:10:1	SymVirtualSemi
+kw	278:10:1-285:10:8	KwPatternSyn
+id	286:10:9-290:10:13	hArg
+id	291:10:14-292:10:15	x
+sym	293:10:16-294:10:17	SymEqual
+id	295:10:18-298:10:21	arg
+sym	299:10:22-300:10:23	SymOpenParen
+id	300:10:23-308:10:31	arg-info
+id	309:10:32-315:10:38	hidden
+id	317:10:40-333:10:56	default-modality
+sym	333:10:56-334:10:57	SymCloseParen
+id	335:10:58-336:10:59	x
+sym	338:12:1-338:12:1	SymVirtualSemi
+id	338:12:1-349:12:12	idClause-ok
+sym	350:12:13-351:12:14	SymColon
+id	352:12:15-358:12:21	Clause
+sym	359:13:1-359:13:1	SymVirtualSemi
+id	359:13:1-370:13:12	idClause-ok
+sym	371:13:13-372:13:14	SymEqual
+id	373:13:15-379:13:21	clause
+sym	393:14:14-394:14:15	SymOpenParen
+sym	394:14:15-395:14:16	SymOpenParen
+lit	395:14:16-398:14:19	LitString	A
+id	399:14:20-400:14:21	,
+id	401:14:22-405:14:26	hArg
+sym	406:14:27-407:14:28	SymOpenParen
+id	407:14:28-416:14:37	agda-sort
+sym	417:14:38-418:14:39	SymOpenParen
+id	418:14:39-421:14:42	lit
+lit	422:14:43-423:14:44	LitNat	0
+sym	423:14:44-424:14:45	SymCloseParen
+sym	424:14:45-425:14:46	SymCloseParen
+sym	425:14:46-426:14:47	SymCloseParen
+id	427:14:48-428:14:49	∷
+sym	429:14:50-430:14:51	SymOpenParen
+lit	430:14:51-433:14:54	LitString	x
+id	434:14:55-435:14:56	,
+id	436:14:57-440:14:61	vArg
+sym	441:14:62-442:14:63	SymOpenParen
+id	442:14:63-445:14:66	var
+lit	446:14:67-447:14:68	LitNat	0
+id	448:14:69-450:14:71	[]
+sym	450:14:71-451:14:72	SymCloseParen
+sym	451:14:72-452:14:73	SymCloseParen
+id	453:14:74-454:14:75	∷
+id	455:14:76-457:14:78	[]
+sym	457:14:78-458:14:79	SymCloseParen
+sym	472:15:14-473:15:15	SymOpenParen
+id	473:15:15-477:15:19	hArg
+sym	478:15:20-479:15:21	SymOpenParen
+id	479:15:21-482:15:24	var
+lit	483:15:25-484:15:26	LitNat	1
+sym	484:15:26-485:15:27	SymCloseParen
+id	486:15:28-487:15:29	∷
+id	488:15:30-492:15:34	vArg
+sym	493:15:35-494:15:36	SymOpenParen
+id	494:15:36-497:15:39	var
+lit	498:15:40-499:15:41	LitNat	0
+sym	499:15:41-500:15:42	SymCloseParen
+id	501:15:43-502:15:44	∷
+id	503:15:45-505:15:47	[]
+sym	505:15:47-506:15:48	SymCloseParen
+sym	520:16:14-521:16:15	SymOpenParen
+id	521:16:15-524:16:18	var
+lit	525:16:19-526:16:20	LitNat	0
+id	527:16:21-529:16:23	[]
+sym	529:16:23-530:16:24	SymCloseParen
+sym	532:18:1-532:18:1	SymVirtualSemi
+id	532:18:1-537:18:6	id-ok
+sym	538:18:7-539:18:8	SymColon
+sym	540:18:9-541:18:10	SymOpenBrace
+id	541:18:10-542:18:11	A
+sym	543:18:12-544:18:13	SymColon
+id	545:18:14-548:18:17	Set
+sym	548:18:17-549:18:18	SymCloseBrace
+sym	550:18:19-551:18:20	SymArrow
+id	552:18:21-553:18:22	A
+sym	554:18:23-555:18:24	SymArrow
+id	556:18:25-557:18:26	A
+sym	558:19:1-558:19:1	SymVirtualSemi
+kw	558:19:1-568:19:11	KwUnquoteDef
+id	569:19:12-574:19:17	id-ok
+sym	575:19:18-576:19:19	SymEqual
+id	577:19:20-586:19:29	defineFun
+id	587:19:30-592:19:35	id-ok
+sym	593:19:36-594:19:37	SymOpenParen
+id	594:19:37-605:19:48	idClause-ok
+id	606:19:49-607:19:50	∷
+id	608:19:51-610:19:53	[]
+sym	610:19:53-611:19:54	SymCloseParen
+sym	613:21:1-613:21:1	SymVirtualSemi
+id	613:21:1-626:21:14	idClause-fail
+sym	627:21:15-628:21:16	SymColon
+id	629:21:17-635:21:23	Clause
+sym	636:22:1-636:22:1	SymVirtualSemi
+id	636:22:1-649:22:14	idClause-fail
+sym	650:22:15-651:22:16	SymEqual
+id	652:22:17-658:22:23	clause
+sym	672:23:14-673:23:15	SymOpenParen
+sym	673:23:15-674:23:16	SymOpenParen
+lit	674:23:16-677:23:19	LitString	A
+id	678:23:20-679:23:21	,
+id	680:23:22-684:23:26	hArg
+sym	685:23:27-686:23:28	SymOpenParen
+id	686:23:28-695:23:37	agda-sort
+sym	696:23:38-697:23:39	SymOpenParen
+id	697:23:39-700:23:42	lit
+lit	701:23:43-702:23:44	LitNat	0
+sym	702:23:44-703:23:45	SymCloseParen
+sym	703:23:45-704:23:46	SymCloseParen
+sym	704:23:46-705:23:47	SymCloseParen
+id	706:23:48-707:23:49	∷
+sym	708:23:50-709:23:51	SymOpenParen
+lit	709:23:51-712:23:54	LitString	x
+id	713:23:55-714:23:56	,
+id	715:23:57-719:23:61	vArg
+sym	720:23:62-721:23:63	SymOpenParen
+id	721:23:63-724:23:66	var
+lit	725:23:67-726:23:68	LitNat	0
+id	727:23:69-729:23:71	[]
+sym	729:23:71-730:23:72	SymCloseParen
+sym	730:23:72-731:23:73	SymCloseParen
+id	732:23:74-733:23:75	∷
+sym	735:23:77-736:23:78	SymOpenParen
+lit	736:23:78-739:23:81	LitString	y
+id	740:23:82-741:23:83	,
+id	742:23:84-746:23:88	vArg
+sym	747:23:89-748:23:90	SymOpenParen
+id	748:23:90-751:23:93	var
+lit	752:23:94-753:23:95	LitNat	1
+id	754:23:96-756:23:98	[]
+sym	756:23:98-757:23:99	SymCloseParen
+sym	757:23:99-758:23:100	SymCloseParen
+id	760:23:102-761:23:103	∷
+id	762:23:104-764:23:106	[]
+sym	764:23:106-765:23:107	SymCloseParen
+sym	779:24:14-780:24:15	SymOpenParen
+comment	780:24:15-798:24:33	{-hArg (var 1) ∷-}
+id	799:24:34-803:24:38	vArg
+sym	804:24:39-805:24:40	SymOpenParen
+id	805:24:40-808:24:43	var
+lit	809:24:44-810:24:45	LitNat	0
+sym	810:24:45-811:24:46	SymCloseParen
+id	812:24:47-813:24:48	∷
+id	814:24:49-816:24:51	[]
+sym	816:24:51-817:24:52	SymCloseParen
+comment	819:24:54-864:24:99	-- "A" (var 2) and "x" (var 1) not bound here
+sym	878:25:14-879:25:15	SymOpenParen
+id	879:25:15-882:25:18	var
+lit	883:25:19-884:25:20	LitNat	0
+id	885:25:21-887:25:23	[]
+sym	887:25:23-888:25:24	SymCloseParen
+sym	890:27:1-890:27:1	SymVirtualSemi
+id	890:27:1-897:27:8	id-fail
+sym	898:27:9-899:27:10	SymColon
+sym	900:27:11-901:27:12	SymOpenBrace
+id	901:27:12-902:27:13	A
+sym	903:27:14-904:27:15	SymColon
+id	905:27:16-908:27:19	Set
+sym	908:27:19-909:27:20	SymCloseBrace
+sym	910:27:21-911:27:22	SymArrow
+id	912:27:23-913:27:24	A
+sym	914:27:25-915:27:26	SymArrow
+id	916:27:27-917:27:28	A
+sym	918:27:29-919:27:30	SymArrow
+id	920:27:31-921:27:32	A
+sym	922:28:1-922:28:1	SymVirtualSemi
+kw	922:28:1-932:28:11	KwUnquoteDef
+id	933:28:12-940:28:19	id-fail
+sym	941:28:20-942:28:21	SymEqual
+id	943:28:22-952:28:31	defineFun
+id	953:28:32-960:28:39	id-fail
+sym	961:28:40-962:28:41	SymOpenParen
+id	962:28:41-975:28:54	idClause-fail
+id	976:28:55-977:28:56	∷
+id	978:28:57-980:28:59	[]
+sym	980:28:59-981:28:60	SymCloseParen
+comment	983:30:1-1046:30:64	-- WAS: Panic: unbound variable A (id: 191@9559440724209987811)
+comment	1047:31:1-1097:31:51	-- when checking that the expression A has type _7
+comment	1099:33:1-1147:33:49	-- error: [MissingBindingsForTelescopeVariables]
+comment	1148:34:1-1196:34:49	-- Missing bindings for telescope variables: A x
+comment	1197:35:1-1274:35:78	-- All variables in the clause telescope must be bound in the left-hand side.
+#end	ok	221

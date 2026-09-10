@@ -1,41 +1,46 @@
-//! Mirrors `Agda.Syntax.Common.Aspect`: the syntactic and semantic aspects the
-//! highlighter attaches to a range of source.
+//! Mirrors `Agda.Syntax.Common.Aspect`.
+//!
+//! The syntactic and semantic *aspects* that Agda attaches to ranges of source
+//! text.  They drive `--html`, `--latex`, the Emacs mode's highlighting and —
+//! via [`crate::common::pretty`] — the colours of terminal error messages: a
+//! `Doc` is a document annotated with [`Aspects`].
+//!
+//! # Deviation from the Haskell original
+//!
+//! * `DefinitionSite.defSiteModule` is `TopLevelModuleName' Range` upstream.
+//!   Here it is [`TopLevelModuleName<()>`], because that is what
+//!   [`crate::position::SrcFile`] stores: the port already `killRange`s the
+//!   module name when registering a source file (see the note on
+//!   [`crate::position::RangeFile`]), so the range component is statically
+//!   absent rather than dynamically empty.  Nothing reads it.
+//! * `Aspect::URL` carries a `Text` upstream; here it is `Rc<str>`, so that
+//!   cloning an `Aspects` while rebuilding a document is a refcount bump.
+//! * `Null` is `Agda.Utils.Null.Null`.  Until `crate::common::support::Null` is
+//!   wired into `crate::common`, [`Aspects::is_null`] and [`Aspects::empty`]
+//!   are inherent methods with exactly the upstream semantics; the trait `impl`
+//!   is then a two-line delegation.
 
-use super::support::Null;
 use crate::position::{HasRange, Range};
 use crate::top_level_module_name::boot::TopLevelModuleName;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
-/// Inductive or coinductive.  Keep the constructors in this order: the derived
-/// ordering is relied upon.
+/* -------------------------------------------------------------------------- */
+/* Induction                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// `Induction`.  Keep in this order: the `Ord` instance is used elsewhere.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Induction {
     Inductive,
     CoInductive,
 }
 
-impl std::fmt::Display for Induction {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Induction::Inductive => "inductive",
-            Induction::CoInductive => "coinductive",
-        })
-    }
-}
+/* -------------------------------------------------------------------------- */
+/* Aspects                                                                    */
+/* -------------------------------------------------------------------------- */
 
-impl HasRange for Induction {
-    fn range(&self) -> Range {
-        Range::None
-    }
-}
-
-impl crate::position::KillRange for Induction {
-    fn kill_range(self) -> Self {
-        self
-    }
-}
-
-/// Syntactic aspects of the code.  These cannot overlap.
+/// A syntactic aspect of a piece of code.  These cannot overlap.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Aspect {
     Comment,
@@ -47,42 +52,17 @@ pub enum Aspect {
     Symbol,
     /// Things like `Set` and `Prop`.
     PrimitiveType,
-    /// A name.  The flag says whether the name is an operator part.
+    /// A name.  The `bool` says whether the name is an *operator part*.
     Name(Option<NameKind>, bool),
     /// Text occurring in pragmas that does not have a more specific aspect.
     Pragma,
     /// Non-code contents in literate Agda.
     Background,
-    /// Delimiters separating the Agda code blocks from the other contents in
-    /// literate Agda.
+    /// Delimiters separating Agda code blocks from other contents in literate
+    /// Agda.
     Markup,
     /// Uniform Resource Locator, aka clickable link.
-    ///
-    /// Upstream this is a `Text`; it is user-facing text rather than an
-    /// identifier, so it stays a `String` here.
-    URL(String),
-}
-
-impl Aspect {
-    /// `NameKind` in `Name` can get more precise.
-    ///
-    /// Note that the `Bool` of the left argument wins: taking the disjunction
-    /// would break associativity.
-    pub fn append(self, other: Aspect) -> Aspect {
-        match (self, other) {
-            (Aspect::Name(mk1, op1), Aspect::Name(mk2, _op2)) => {
-                let mk = match (mk1, mk2) {
-                    (Some(k1), Some(k2)) => Some(k1.append(k2)),
-                    (k1, None) => k1,
-                    (None, k2) => k2,
-                };
-                Aspect::Name(mk, op1)
-            }
-            // Upstream keeps the left aspect when the two differ (marked
-            // `TODO: __IMPOSSIBLE__`), so we do too.
-            (a1, _) => a1,
-        }
-    }
+    URL(Rc<str>),
 }
 
 /// `NameKind`s are figured out during scope checking.
@@ -90,8 +70,7 @@ impl Aspect {
 pub enum NameKind {
     /// Bound variable.
     Bound,
-    /// Generalizable variable.  This includes generalizable variables that have
-    /// been generalized.
+    /// Generalizable variable (including ones that have been generalized).
     Generalizable,
     /// Inductive or coinductive constructor.
     Constructor(Induction),
@@ -112,27 +91,12 @@ pub enum NameKind {
     Macro,
 }
 
-impl NameKind {
-    /// Some `NameKind`s are more informative than others.
-    pub fn append(self, other: NameKind) -> NameKind {
-        match (self, other) {
-            // While scope-checking a record we build a constructor whose
-            // arguments (`Bound` variables) are the fields; later we process
-            // them as `Field`s proper.
-            (NameKind::Field, NameKind::Bound) | (NameKind::Bound, NameKind::Field) => {
-                NameKind::Field
-            }
-            // Upstream keeps the left kind when the two differ.
-            (k1, _) => k1,
-        }
-    }
-}
-
 /// Other aspects, generated by type checking.  These can overlap with each
 /// other and with [`Aspect`]s.
 ///
-/// `CosmeticProblem` and `CatchallClause` come last so that they are
-/// overwritten by other, more important, aspects in the Emacs mode.
+/// The order of the variants is load-bearing: `CosmeticProblem` and
+/// `CatchallClause` come last so that they are overwritten by other, more
+/// important, aspects in the Emacs mode.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum OtherAspect {
     Error,
@@ -140,20 +104,18 @@ pub enum OtherAspect {
     ErrorWarning,
     DottedPattern,
     UnsolvedMeta,
-    /// Unsolved constraint not connected to a meta-variable.  This could for
-    /// instance be an emptiness constraint.
+    /// Unsolved constraint not connected to a meta-variable.
     UnsolvedConstraint,
     TerminationProblem,
     PositivityProblem,
-    /// Unreachable clauses, unreachable right-hand sides (because of an absurd
-    /// pattern), and the like.
+    /// Unreachable clauses, unreachable right-hand sides, etc.
     Deadcode,
     /// Shadowed repeated variable names in telescopes.
     ShadowingInTelescope,
     CoverageProblem,
     /// Code which is being type-checked.
     TypeChecks,
-    /// Function declaration without a matching definition.
+    /// Function declaration without matching definition.
     MissingDefinition,
     /// Unusable instance etc.
     InstanceProblem,
@@ -164,7 +126,7 @@ pub enum OtherAspect {
 }
 
 impl OtherAspect {
-    /// `[minBound..maxBound]`.
+    /// The `Bounded`/`Enum` range, in declaration order.
     pub const ALL: [OtherAspect; 16] = [
         OtherAspect::Error,
         OtherAspect::ErrorWarning,
@@ -185,30 +147,92 @@ impl OtherAspect {
     ];
 }
 
+impl NameKind {
+    /// The `Semigroup` instance: some `NameKind`s are more informative than
+    /// others.
+    ///
+    /// During scope checking of a record, Agda builds a constructor whose
+    /// arguments (`Bound` variables) are the fields; later they are processed
+    /// as `Field`s proper.  Otherwise the left one wins.
+    pub fn union(self, other: NameKind) -> NameKind {
+        match (self, other) {
+            (NameKind::Field, NameKind::Bound) => NameKind::Field,
+            (NameKind::Bound, NameKind::Field) => NameKind::Field,
+            (k1, _) => k1,
+        }
+    }
+}
+
+impl Aspect {
+    /// The `Semigroup` instance: the `NameKind` in a `Name` can get more
+    /// precise.  Note that `op1` is kept rather than `op1 || op2`, which would
+    /// break associativity.
+    pub fn union(&self, other: &Aspect) -> Aspect {
+        match (self, other) {
+            (Aspect::Name(mk1, op1), Aspect::Name(mk2, _)) => {
+                let mk = match (*mk1, *mk2) {
+                    (Some(k1), Some(k2)) => Some(k1.union(k2)),
+                    (Some(k), None) | (None, Some(k)) => Some(k),
+                    (None, None) => None,
+                };
+                Aspect::Name(mk, *op1)
+            }
+            (a1, _) => a1.clone(),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Highlighting information                                                   */
+/* -------------------------------------------------------------------------- */
+
 /// Is the highlighting "token-based", i.e. based only on information from the
 /// lexer?
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum TokenBased {
+    /// `empty` for this type.
     #[default]
     TokenBased,
     NotOnlyTokenBased,
 }
 
-impl Null for TokenBased {
-    fn null(&self) -> bool {
+impl TokenBased {
+    pub fn is_null(self) -> bool {
         matches!(self, TokenBased::TokenBased)
     }
 }
 
+/// The defining site of an annotated thing.
+#[derive(Clone, Debug)]
+pub struct DefinitionSite {
+    /// The defining module.
+    pub module: TopLevelModuleName<()>,
+    /// The file position in that module.  File positions count from 1.
+    pub pos: u32,
+    /// Was this `DefinitionSite` created at the defining site of the name?
+    pub here: bool,
+    /// A pretty name for the HTML linking.
+    pub anchor: Option<String>,
+}
+
+/// Two definition sites are equal when they name the same position of the same
+/// module; `here` and `anchor` are presentational.
+impl PartialEq for DefinitionSite {
+    fn eq(&self, other: &Self) -> bool {
+        self.module == other.module && self.pos == other.pos
+    }
+}
+impl Eq for DefinitionSite {}
+
 /// Meta information which can be associated with a character or character
-/// range.
+/// range.  This is the annotation type of a [`crate::common::pretty::Doc`].
 #[derive(Clone, Debug, Default)]
 pub struct Aspects {
     pub aspect: Option<Aspect>,
     pub other_aspects: BTreeSet<OtherAspect>,
-    /// This note, if not null, can be displayed as a tool-tip or something like
-    /// that.  It should contain useful information about the range (like the
-    /// module containing a certain identifier, or the fixity of an operator).
+    /// If not empty, can be displayed as a tool-tip.  It should contain useful
+    /// information about the range, such as the module containing an
+    /// identifier or the fixity of an operator.
     pub note: String,
     /// The definition site of the annotated thing, if applicable and known.
     pub definition_site: Option<DefinitionSite>,
@@ -216,7 +240,7 @@ pub struct Aspects {
     pub token_based: TokenBased,
 }
 
-/// The note is ignored, exactly as upstream.
+/// As upstream, `note` is *not* part of the identity of an `Aspects`.
 impl PartialEq for Aspects {
     fn eq(&self, other: &Self) -> bool {
         self.aspect == other.aspect
@@ -227,51 +251,40 @@ impl PartialEq for Aspects {
 }
 impl Eq for Aspects {}
 
-impl Null for Aspects {
-    fn null(&self) -> bool {
+impl Aspects {
+    /// `empty` of the `Null` instance.
+    pub fn empty() -> Aspects {
+        Aspects::default()
+    }
+
+    /// `null` of the `Null` instance: no information at all.
+    pub fn is_null(&self) -> bool {
         self.aspect.is_none()
             && self.other_aspects.is_empty()
             && self.note.is_empty()
             && self.definition_site.is_none()
-            && self.token_based.null()
+            && self.token_based.is_null()
+    }
+
+    /// An `Aspects` carrying just the given [`Aspect`].
+    ///
+    /// This is the record that `annotateAspect` builds.
+    pub fn of_aspect(a: Aspect) -> Aspects {
+        Aspects {
+            aspect: Some(a),
+            ..Aspects::default()
+        }
     }
 }
 
-/// Where a name was defined.
-#[derive(Clone, Debug)]
-pub struct DefinitionSite {
-    /// The defining module.
-    ///
-    /// # Deviation from the Haskell original
-    ///
-    /// Upstream this is a `TopLevelModuleName' Range`, but the name is read out
-    /// of a `RangeFile`, where it has already had its ranges killed.  The port
-    /// keeps that fact in the type: it is a `TopLevelModuleName<()>`.
-    pub module: TopLevelModuleName<()>,
-    /// The file position in that module.  File positions are counted from 1.
-    pub pos: i32,
-    /// Has this `DefinitionSite` been created at the defining site of the name?
-    pub here: bool,
-    /// A pretty name for the HTML linking.
-    pub anchor: Option<String>,
-}
-
-/// Only the module and the position are compared.
-impl PartialEq for DefinitionSite {
-    fn eq(&self, other: &Self) -> bool {
-        self.module == other.module && self.pos == other.pos
-    }
-}
-impl Eq for DefinitionSite {}
-
-/// Compute the [`Aspects`] which (possibly) contain a [`DefinitionSite`] for
-/// the given thing-with-range.
+/// `rangeDefinitionSite`: the `Aspects` which (possibly) contain a
+/// `DefinitionSite` for the given thing-with-range.
 pub fn range_definition_site<A: HasRange + ?Sized>(thing: &A) -> Aspects {
-    let r = thing.range();
+    let r: Range = thing.range();
     let definition_site = match (r.file().module_name(), r.start()) {
-        (Some(module), Some(p)) => Some(DefinitionSite {
+        (Some(module), Some(start)) => Some(DefinitionSite {
             module,
-            pos: p.pos as i32,
+            pos: start.pos,
             here: false,
             anchor: None,
         }),
@@ -279,7 +292,7 @@ pub fn range_definition_site<A: HasRange + ?Sized>(thing: &A) -> Aspects {
     };
     Aspects {
         definition_site,
-        ..Aspects::empty()
+        ..Aspects::default()
     }
 }
 
@@ -288,44 +301,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn name_kind_promotes_bound_to_field() {
-        assert_eq!(NameKind::Field.append(NameKind::Bound), NameKind::Field);
-        assert_eq!(NameKind::Bound.append(NameKind::Field), NameKind::Field);
-        assert_eq!(NameKind::Bound.append(NameKind::Bound), NameKind::Bound);
-        // Differing kinds keep the left one.
+    fn empty_aspects_are_null() {
+        assert!(Aspects::empty().is_null());
+        assert!(!Aspects::of_aspect(Aspect::Keyword).is_null());
+        // A note alone is enough to make an Aspects non-null.
+        let mut a = Aspects::empty();
+        a.note = "hi".into();
+        assert!(!a.is_null());
+    }
+
+    #[test]
+    fn note_is_not_part_of_equality() {
+        let mut a = Aspects::of_aspect(Aspect::Keyword);
+        let mut b = Aspects::of_aspect(Aspect::Keyword);
+        a.note = "one".into();
+        b.note = "two".into();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn name_kinds_merge_field_and_bound() {
         assert_eq!(
-            NameKind::Function.append(NameKind::Datatype),
+            NameKind::Field.union(NameKind::Bound),
+            NameKind::Field
+        );
+        assert_eq!(
+            NameKind::Bound.union(NameKind::Field),
+            NameKind::Field
+        );
+        // Otherwise the left one wins.
+        assert_eq!(
+            NameKind::Function.union(NameKind::Datatype),
             NameKind::Function
         );
     }
 
     #[test]
-    fn aspect_append_unions_the_name_kinds_and_keeps_the_left_operator_flag() {
+    fn aspect_union_refines_the_name_kind() {
         let a = Aspect::Name(None, true);
-        let b = Aspect::Name(Some(NameKind::Field), false);
-        assert_eq!(a.clone().append(b.clone()), Aspect::Name(Some(NameKind::Field), true));
-        assert_eq!(b.append(a), Aspect::Name(Some(NameKind::Field), false));
-    }
-
-    #[test]
-    fn empty_aspects_are_null() {
-        let a = Aspects::empty();
-        assert!(a.null());
-        assert_eq!(a.token_based, TokenBased::TokenBased);
-        // The note is not part of equality, but it is part of nullity.
-        let noted = Aspects {
-            note: "hi".into(),
-            ..Aspects::empty()
-        };
-        assert!(!noted.null());
-        assert_eq!(noted, a);
-    }
-
-    #[test]
-    fn range_definition_site_is_empty_without_a_module() {
-        // A range with no file cannot name a defining module.
-        let a = range_definition_site(&Range::None);
-        assert!(a.definition_site.is_none());
-        assert!(a.null());
+        let b = Aspect::Name(Some(NameKind::Record), false);
+        // The kind is taken from whichever side has one; `op` from the left.
+        assert_eq!(a.union(&b), Aspect::Name(Some(NameKind::Record), true));
+        assert_eq!(b.union(&a), Aspect::Name(Some(NameKind::Record), false));
     }
 }

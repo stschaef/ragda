@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	interaction/Issue3295.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue3295
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-57:3:33	37:3:13-47:3:23=Issue3295	47:3:23-57:3:33=Incomplete
+sym	58:4:1-58:4:1	SymVirtualSemi
+kw	58:4:1-62:4:5	KwOpen
+kw	63:4:6-69:4:12	KwImport
+qid	70:4:13-91:4:34	70:4:13-80:4:23=Issue3295	80:4:23-91:4:34=Incomplete2
+sym	92:5:1-92:5:1	SymVirtualSemi
+kw	92:5:1-96:5:5	KwOpen
+kw	97:5:6-103:5:12	KwImport
+qid	104:5:13-120:5:29	104:5:13-109:5:18=Agda	109:5:18-117:5:26=Builtin	117:5:26-120:5:29=Nat
+sym	121:6:1-121:6:1	SymVirtualSemi
+kw	121:6:1-125:6:5	KwOpen
+kw	126:6:6-132:6:12	KwImport
+qid	133:6:13-154:6:34	133:6:13-138:6:18=Agda	138:6:18-146:6:26=Builtin	146:6:26-154:6:34=Equality
+sym	156:8:1-156:8:1	SymVirtualSemi
+sym	156:8:1-157:8:2	SymUnderscore
+sym	158:8:3-159:8:4	SymColon
+id	160:8:5-161:8:6	f
+lit	162:8:7-163:8:8	LitNat	0
+id	164:8:9-165:8:10	≡
+lit	166:8:11-167:8:12	LitNat	0
+sym	168:9:1-168:9:1	SymVirtualSemi
+sym	168:9:1-169:9:2	SymUnderscore
+sym	170:9:3-171:9:4	SymEqual
+sym	172:9:5-176:9:9	SymQuestionMark
+sym	178:11:1-178:11:1	SymVirtualSemi
+sym	178:11:1-179:11:2	SymUnderscore
+sym	180:11:3-181:11:4	SymColon
+id	182:11:5-183:11:6	g
+lit	184:11:7-185:11:8	LitNat	0
+id	186:11:9-187:11:10	≡
+lit	188:11:11-189:11:12	LitNat	0
+sym	190:12:1-190:12:1	SymVirtualSemi
+sym	190:12:1-191:12:2	SymUnderscore
+sym	192:12:3-193:12:4	SymEqual
+sym	194:12:5-198:12:9	SymQuestionMark
+sym	200:14:1-200:14:1	SymVirtualSemi
+sym	200:14:1-201:14:2	SymUnderscore
+sym	202:14:3-203:14:4	SymColon
+id	204:14:5-205:14:6	f
+lit	206:14:7-207:14:8	LitNat	1
+id	208:14:9-209:14:10	≡
+lit	210:14:11-211:14:12	LitNat	1
+comment	212:14:13-259:14:60	-- the evaluation of `f` should be blocked here
+sym	260:15:1-260:15:1	SymVirtualSemi
+sym	260:15:1-261:15:2	SymUnderscore
+sym	262:15:3-263:15:4	SymEqual
+sym	264:15:5-268:15:9	SymQuestionMark
+comment	272:15:13-335:15:76	-- so looking at the normalised type should not cause any issue
+sym	337:17:1-337:17:1	SymVirtualSemi
+sym	337:17:1-338:17:2	SymUnderscore
+sym	339:17:3-340:17:4	SymColon
+id	341:17:5-342:17:6	g
+lit	343:17:7-344:17:8	LitNat	1
+id	345:17:9-346:17:10	≡
+lit	347:17:11-348:17:12	LitNat	1
+comment	349:17:13-396:17:60	-- the evaluation of `g` should be blocked here
+sym	397:18:1-397:18:1	SymVirtualSemi
+sym	397:18:1-398:18:2	SymUnderscore
+sym	399:18:3-400:18:4	SymEqual
+sym	401:18:5-405:18:9	SymQuestionMark
+comment	409:18:13-472:18:76	-- so looking at the normalised type should not cause any issue
+#end	ok	70

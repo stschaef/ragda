@@ -21,6 +21,13 @@
 //! behaviour — the invariants below, and what `getRange`/`fuseRange` compute —
 //! is unchanged.
 //!
+//! Upstream has since moved the same way, which is good corroboration: current
+//! `Position.hs` introduces `IntervalWithoutFile' = IWF !Word64 !Word64 !Word64`
+//! specifically to shrink intervals, described there as a "tolerably efficient
+//! representation".  That lands on the same 24 bytes of payload this module
+//! uses, but keeps it boxed inside a `Seq`, so the pointer chasing and the
+//! per-range allocation remain.  We get the packing *and* the flat storage.
+//!
 //! # Invariants
 //!
 //! * [`Position::invariant`]: `pos`, `line` and `col` all count from 1.

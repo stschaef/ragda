@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	Issue2355.lagda
+#filetype	TexFileType
+tex	1:1:1-2:2:1	\n
+tex	2:2:1-17:3:1	% \\begin{code}\n
+tex	17:3:1-37:4:1	% postulate A : Set\n
+tex	37:4:1-50:5:1	% \\end{code}\n
+sym	50:5:1-50:5:1	SymOpenVirtualBrace
+markup	50:5:1-50:5:1	
+#end	ok	6

@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	Issue6931.agda
+#filetype	AgdaFileType
+comment	1:1:1-32:1:32	-- Andreas, Oskar, issue #6931:
+comment	33:2:1-100:2:68	-- Dead code analysis should not prune telescopes of empty modules.
+sym	102:4:1-102:4:1	SymOpenVirtualBrace
+kw	102:4:1-108:4:7	KwModule
+sym	109:4:8-110:4:9	SymUnderscore
+kw	111:4:10-116:4:15	KwWhere
+sym	118:6:1-118:6:1	SymOpenVirtualBrace
+sym	118:6:1-118:6:1	SymCloseVirtualBrace
+sym	118:6:1-118:6:1	SymVirtualSemi
+kw	118:6:1-127:6:10	KwPostulate
+sym	128:6:11-128:6:11	SymOpenVirtualBrace
+id	128:6:11-129:6:12	A
+sym	130:6:13-131:6:14	SymColon
+id	132:6:15-135:6:18	Set
+sym	137:8:1-137:8:1	SymCloseVirtualBrace
+sym	137:8:1-137:8:1	SymVirtualSemi
+kw	137:8:1-141:8:5	KwOpen
+kw	142:8:6-148:8:12	KwImport
+qid	149:8:13-162:8:26	149:8:13-159:8:23=Issue6931	159:8:23-162:8:26=One
+id	163:8:27-164:8:28	A
+sym	165:9:1-165:9:1	SymVirtualSemi
+kw	165:9:1-171:9:7	KwImport
+qid	172:9:8-187:9:23	172:9:8-182:9:18=Issue6931	182:9:18-187:9:23=Three
+id	188:9:24-190:9:26	as
+id	191:9:27-196:9:32	Three
+sym	198:11:1-198:11:1	SymVirtualSemi
+kw	198:11:1-204:11:7	KwModule
+id	205:11:8-206:11:9	M
+sym	207:11:10-208:11:11	SymEqual
+qid	209:11:12-221:11:24	209:11:12-215:11:18=Three	215:11:18-221:11:24=Public
+id	222:11:25-223:11:26	A
+id	224:11:27-225:11:28	b
+sym	226:12:1-226:12:1	SymVirtualSemi
+kw	226:12:1-232:12:7	KwModule
+id	233:12:8-234:12:9	N
+sym	235:12:10-236:12:11	SymEqual
+qid	237:12:12-253:12:28	237:12:12-243:12:18=Three	243:12:18-253:12:28=HasPrivate
+id	254:12:29-255:12:30	A
+id	256:12:31-257:12:32	b
+#end	ok	39

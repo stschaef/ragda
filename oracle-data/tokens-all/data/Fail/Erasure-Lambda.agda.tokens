@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	Fail/Erasure-Lambda.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-75:3:48	-- Andreas, 2018-10-16, erased lambda-arguments
+sym	77:5:1-77:5:1	SymVirtualSemi
+id	77:5:1-88:5:12	applyErased
+sym	89:5:13-90:5:14	SymColon
+sym	91:5:15-92:5:16	SymOpenBrace
+sym	92:5:16-93:5:17	SymAs
+lit	93:5:17-94:5:18	LitNat	0
+id	95:5:19-96:5:20	A
+id	97:5:21-98:5:22	B
+sym	99:5:23-100:5:24	SymColon
+id	101:5:25-104:5:28	Set
+sym	104:5:28-105:5:29	SymCloseBrace
+sym	106:5:30-107:5:31	SymArrow
+sym	108:5:32-109:5:33	SymOpenParen
+sym	109:5:33-110:5:34	SymAs
+lit	110:5:34-111:5:35	LitNat	0
+id	112:5:36-113:5:37	A
+sym	114:5:38-115:5:39	SymArrow
+id	116:5:40-117:5:41	B
+sym	117:5:41-118:5:42	SymCloseParen
+sym	119:5:43-120:5:44	SymArrow
+sym	121:5:45-122:5:46	SymAs
+lit	122:5:46-123:5:47	LitNat	0
+id	124:5:48-125:5:49	A
+sym	126:5:50-127:5:51	SymArrow
+id	128:5:52-129:5:53	B
+sym	130:6:1-130:6:1	SymVirtualSemi
+id	130:6:1-141:6:12	applyErased
+id	142:6:13-143:6:14	f
+id	144:6:15-145:6:16	x
+sym	146:6:17-147:6:18	SymEqual
+id	148:6:19-149:6:20	f
+id	150:6:21-151:6:22	x
+sym	153:8:1-153:8:1	SymVirtualSemi
+id	153:8:1-157:8:5	test
+sym	158:8:6-159:8:7	SymColon
+sym	160:8:8-161:8:9	SymOpenBrace
+id	161:8:9-162:8:10	A
+sym	163:8:11-164:8:12	SymColon
+id	165:8:13-168:8:16	Set
+sym	168:8:16-169:8:17	SymCloseBrace
+sym	170:8:18-171:8:19	SymArrow
+id	172:8:20-173:8:21	A
+sym	174:8:22-175:8:23	SymArrow
+id	176:8:24-177:8:25	A
+sym	178:9:1-178:9:1	SymVirtualSemi
+id	178:9:1-182:9:5	test
+id	183:9:6-184:9:7	x
+sym	185:9:8-186:9:9	SymEqual
+id	187:9:10-198:9:21	applyErased
+sym	199:9:22-200:9:23	SymOpenParen
+sym	200:9:23-201:9:24	SymLambda
+id	202:9:25-203:9:26	y
+sym	204:9:27-205:9:28	SymArrow
+id	206:9:29-207:9:30	y
+sym	207:9:30-208:9:31	SymCloseParen
+id	209:9:32-210:9:33	x
+comment	212:11:1-230:11:19	-- Expected error:
+comment	231:12:1-233:12:3	--
+comment	234:13:1-293:13:60	-- Variable y is declared erased, so it cannot be used here
+comment	294:14:1-346:14:53	-- when checking that the expression y has type _B_7
+#end	ok	66

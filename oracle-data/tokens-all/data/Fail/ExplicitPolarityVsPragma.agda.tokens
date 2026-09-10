@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Fail/ExplicitPolarityVsPragma.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-23:1:23	--polarity
+sym	24:1:24-27:1:27	SymClosePragma
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-35:3:7	KwModule
+id	36:3:8-60:3:32	ExplicitPolarityVsPragma
+kw	61:3:33-66:3:38	KwWhere
+sym	68:5:1-68:5:1	SymOpenVirtualBrace
+sym	68:5:1-68:5:1	SymCloseVirtualBrace
+sym	68:5:1-68:5:1	SymVirtualSemi
+kw	68:5:1-77:5:10	KwPostulate
+sym	78:5:11-78:5:11	SymOpenVirtualBrace
+id	78:5:11-79:5:12	f
+sym	80:5:13-81:5:14	SymColon
+sym	82:5:15-83:5:16	SymOpenParen
+sym	83:5:16-84:5:17	SymAs
+id	84:5:17-86:5:19	++
+id	87:5:20-88:5:21	A
+sym	89:5:22-90:5:23	SymColon
+id	91:5:24-94:5:27	Set
+sym	94:5:27-95:5:28	SymCloseParen
+sym	96:5:29-97:5:30	SymArrow
+id	98:5:31-101:5:34	Set
+sym	103:7:1-103:7:1	SymCloseVirtualBrace
+sym	103:7:1-103:7:1	SymVirtualSemi
+sym	103:7:1-106:7:4	SymOpenPragma
+kw	107:7:5-115:7:13	KwPOLARITY
+str	116:7:14-117:7:15	f
+str	118:7:16-119:7:17	-
+sym	120:7:18-123:7:21	SymClosePragma
+#end	ok	32

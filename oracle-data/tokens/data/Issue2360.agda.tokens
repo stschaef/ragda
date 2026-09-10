@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Issue2360.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2016-12-28, issue #2360 reported by m0davis
+comment	57:2:1-120:2:64	-- Ambiguous projection in with-clause triggered internal error
+sym	122:4:1-122:4:1	SymOpenVirtualBrace
+kw	122:4:1-131:4:10	KwPostulate
+sym	134:5:3-134:5:3	SymOpenVirtualBrace
+id	134:5:3-135:5:4	A
+sym	136:5:5-137:5:6	SymColon
+id	138:5:7-141:5:10	Set
+sym	144:6:3-144:6:3	SymVirtualSemi
+id	144:6:3-145:6:4	a
+sym	146:6:5-147:6:6	SymColon
+id	148:6:7-149:6:8	A
+sym	151:8:1-151:8:1	SymCloseVirtualBrace
+sym	151:8:1-151:8:1	SymVirtualSemi
+kw	151:8:1-157:8:7	KwModule
+id	158:8:8-159:8:9	M
+sym	160:8:10-161:8:11	SymOpenParen
+id	161:8:11-162:8:12	X
+sym	163:8:13-164:8:14	SymColon
+id	165:8:15-168:8:18	Set
+sym	168:8:18-169:8:19	SymCloseParen
+kw	170:8:20-175:8:25	KwWhere
+sym	178:9:3-178:9:3	SymOpenVirtualBrace
+kw	178:9:3-184:9:9	KwRecord
+id	185:9:10-186:9:11	R
+sym	187:9:12-188:9:13	SymColon
+id	189:9:14-192:9:17	Set
+kw	193:9:18-198:9:23	KwWhere
+sym	203:10:5-203:10:5	SymOpenVirtualBrace
+kw	203:10:5-208:10:10	KwField
+sym	209:10:11-209:10:11	SymOpenVirtualBrace
+id	209:10:11-210:10:12	f
+sym	211:10:13-212:10:14	SymColon
+id	213:10:15-214:10:16	X
+comment	216:12:1-283:12:68	-- Opening two instantiations of M creates and ambiguous projection
+sym	285:14:1-285:14:1	SymCloseVirtualBrace
+sym	285:14:1-285:14:1	SymCloseVirtualBrace
+sym	285:14:1-285:14:1	SymCloseVirtualBrace
+sym	285:14:1-285:14:1	SymVirtualSemi
+kw	285:14:1-289:14:5	KwOpen
+id	290:14:6-291:14:7	M
+id	292:14:8-293:14:9	A
+kw	294:14:10-299:14:15	KwUsing
+sym	300:14:16-301:14:17	SymOpenParen
+kw	301:14:17-307:14:23	KwModule
+id	308:14:24-309:14:25	R
+sym	309:14:25-310:14:26	SymCloseParen
+sym	311:15:1-311:15:1	SymVirtualSemi
+kw	311:15:1-315:15:5	KwOpen
+id	316:15:6-317:15:7	M
+id	318:15:8-319:15:9	A
+sym	321:17:1-321:17:1	SymVirtualSemi
+id	321:17:1-325:17:5	test
+sym	326:17:6-327:17:7	SymColon
+id	328:17:8-329:17:9	R
+sym	330:18:1-330:18:1	SymVirtualSemi
+qid	330:18:1-333:18:4	330:18:1-332:18:3=R	332:18:3-333:18:4=f
+id	334:18:5-338:18:9	test
+kw	339:18:10-343:18:14	KwWith
+id	344:18:15-345:18:16	a
+sym	346:19:1-346:19:1	SymVirtualSemi
+qid	346:19:1-349:19:4	346:19:1-348:19:3=R	348:19:3-349:19:4=f
+id	350:19:5-354:19:9	test
+sym	355:19:10-356:19:11	SymBar
+sym	357:19:12-358:19:13	SymUnderscore
+sym	359:19:14-360:19:15	SymEqual
+id	361:19:16-362:19:17	a
+comment	364:19:19-396:19:51	-- WAS: triggered __IMPOSSIBLE__
+comment	398:21:1-415:21:18	-- should succeed
+#end	ok	69

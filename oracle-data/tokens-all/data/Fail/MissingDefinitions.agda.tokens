@@ -1,0 +1,139 @@
+#agda-tokens	1
+#file	Fail/MissingDefinitions.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-26:1:26	MissingDefinitions
+kw	27:1:27-32:1:32	KwWhere
+sym	34:3:1-34:3:1	SymOpenVirtualBrace
+sym	34:3:1-34:3:1	SymCloseVirtualBrace
+sym	34:3:1-34:3:1	SymVirtualSemi
+kw	34:3:1-38:3:5	KwOpen
+kw	39:3:6-45:3:12	KwImport
+qid	46:3:13-67:3:34	46:3:13-51:3:18=Agda	51:3:18-59:3:26=Builtin	59:3:26-67:3:34=Equality
+sym	69:5:1-69:5:1	SymVirtualSemi
+id	69:5:1-70:5:2	Q
+sym	71:5:3-72:5:4	SymColon
+id	73:5:5-76:5:8	Set
+sym	78:7:1-78:7:1	SymVirtualSemi
+kw	78:7:1-82:7:5	KwData
+id	83:7:6-84:7:7	U
+sym	85:7:8-86:7:9	SymColon
+id	87:7:10-90:7:13	Set
+sym	91:8:1-91:8:1	SymVirtualSemi
+id	91:8:1-92:8:2	S
+sym	93:8:3-94:8:4	SymColon
+id	95:8:5-98:8:8	Set
+sym	99:9:1-99:9:1	SymVirtualSemi
+id	99:9:1-100:9:2	S
+sym	101:9:3-102:9:4	SymEqual
+id	103:9:5-104:9:6	U
+sym	105:10:1-105:10:1	SymVirtualSemi
+id	105:10:1-106:10:2	T
+sym	107:10:3-108:10:4	SymColon
+id	109:10:5-110:10:6	S
+sym	111:10:7-112:10:8	SymArrow
+id	113:10:9-116:10:12	Set
+sym	117:11:1-117:11:1	SymVirtualSemi
+id	117:11:1-118:11:2	T
+sym	119:11:3-120:11:4	SymUnderscore
+sym	121:11:5-122:11:6	SymEqual
+id	123:11:7-124:11:8	U
+sym	126:13:1-126:13:1	SymVirtualSemi
+id	126:13:1-127:13:2	V
+sym	128:13:3-129:13:4	SymColon
+id	130:13:5-133:13:8	Set
+sym	134:14:1-134:14:1	SymVirtualSemi
+id	134:14:1-135:14:2	W
+sym	136:14:3-137:14:4	SymColon
+id	138:14:5-139:14:6	V
+sym	140:14:7-141:14:8	SymArrow
+id	142:14:9-145:14:12	Set
+sym	147:16:1-147:16:1	SymVirtualSemi
+kw	147:16:1-154:16:8	KwPrivate
+sym	158:18:3-158:18:3	SymOpenVirtualBrace
+id	158:18:3-159:18:4	X
+sym	160:18:5-161:18:6	SymColon
+id	162:18:7-165:18:10	Set
+sym	167:20:1-167:20:1	SymCloseVirtualBrace
+sym	167:20:1-167:20:1	SymVirtualSemi
+kw	167:20:1-173:20:7	KwModule
+id	174:20:8-176:20:10	AB
+kw	177:20:11-182:20:16	KwWhere
+sym	186:22:3-186:22:3	SymOpenVirtualBrace
+kw	186:22:3-190:22:7	KwData
+id	191:22:8-192:22:9	A
+sym	193:22:10-194:22:11	SymColon
+id	195:22:12-198:22:15	Set
+sym	201:23:3-201:23:3	SymVirtualSemi
+id	201:23:3-202:23:4	B
+sym	203:23:5-204:23:6	SymColon
+sym	205:23:7-206:23:8	SymOpenParen
+id	206:23:8-207:23:9	a
+id	208:23:10-209:23:11	b
+sym	210:23:12-211:23:13	SymColon
+id	212:23:14-213:23:15	A
+sym	213:23:15-214:23:16	SymCloseParen
+sym	215:23:17-216:23:18	SymArrow
+id	217:23:19-218:23:20	a
+id	219:23:21-220:23:22	≡
+id	221:23:23-222:23:24	b
+sym	224:25:1-224:25:1	SymCloseVirtualBrace
+sym	224:25:1-224:25:1	SymVirtualSemi
+kw	224:25:1-230:25:7	KwMutual
+sym	234:27:3-234:27:3	SymOpenVirtualBrace
+id	234:27:3-236:27:5	U₂
+sym	237:27:6-238:27:7	SymColon
+id	239:27:8-242:27:11	Set
+sym	245:28:3-245:28:3	SymVirtualSemi
+kw	245:28:3-249:28:7	KwData
+id	250:28:8-252:28:10	T₂
+sym	253:28:11-254:28:12	SymColon
+id	255:28:13-257:28:15	U₂
+sym	258:28:16-259:28:17	SymArrow
+id	260:28:18-263:28:21	Set
+sym	266:29:3-266:29:3	SymVirtualSemi
+id	266:29:3-268:29:5	V₂
+sym	269:29:6-270:29:7	SymColon
+sym	271:29:8-272:29:9	SymOpenParen
+id	272:29:9-274:29:11	u₂
+sym	275:29:12-276:29:13	SymColon
+id	277:29:14-279:29:16	U₂
+sym	279:29:16-280:29:17	SymCloseParen
+sym	281:29:18-282:29:19	SymArrow
+id	283:29:20-285:29:22	T₂
+id	286:29:23-288:29:25	u₂
+sym	289:29:26-290:29:27	SymArrow
+id	291:29:28-294:29:31	Set
+sym	297:30:3-297:30:3	SymVirtualSemi
+kw	297:30:3-301:30:7	KwData
+id	302:30:8-304:30:10	W₂
+sym	305:30:11-306:30:12	SymOpenParen
+id	306:30:12-308:30:14	u₂
+sym	309:30:15-310:30:16	SymColon
+id	311:30:17-313:30:19	U₂
+sym	313:30:19-314:30:20	SymCloseParen
+sym	315:30:21-316:30:22	SymOpenParen
+id	316:30:22-318:30:24	t₂
+sym	319:30:25-320:30:26	SymColon
+id	321:30:27-323:30:29	T₂
+id	324:30:30-326:30:32	u₂
+sym	326:30:32-327:30:33	SymCloseParen
+sym	328:30:34-329:30:35	SymColon
+id	330:30:36-332:30:38	V₂
+id	333:30:39-335:30:41	u₂
+id	336:30:42-338:30:44	t₂
+sym	339:30:45-340:30:46	SymArrow
+id	341:30:47-344:30:50	Set
+comment	346:32:1-381:32:36	-- Andreas, 2023-09-07, issue #6823
+comment	382:33:1-447:33:66	-- Updated error to include range of names that lack a definition
+comment	449:35:1-486:35:38	-- MissingDefinitions.agda:25,1-30,50
+comment	487:36:1-560:36:74	-- The following names are declared, but not accompanied by a definition:
+comment	561:37:1-602:37:42	-- - Q (at MissingDefinitions.agda:5,1-2)
+comment	603:38:1-644:38:42	-- - U (at MissingDefinitions.agda:7,6-7)
+comment	645:39:1-687:39:43	-- - V (at MissingDefinitions.agda:13,1-2)
+comment	688:40:1-730:40:43	-- - W (at MissingDefinitions.agda:14,1-2)
+comment	731:41:1-773:41:43	-- - X (at MissingDefinitions.agda:18,3-4)
+comment	774:42:1-839:42:66	-- Since 'mutual' blocks can not participate in mutual recursion,
+comment	840:43:1-892:43:53	-- their definition must be given before this point.
+#end	ok	135

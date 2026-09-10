@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Fail/Erased-cubical-Glue.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-29:1:29	--erased-cubical
+str	30:1:30-39:1:39	--erasure
+sym	40:1:40-43:1:43	SymClosePragma
+sym	45:3:1-45:3:1	SymVirtualSemi
+kw	45:3:1-49:3:5	KwOpen
+kw	50:3:6-56:3:12	KwImport
+qid	57:3:13-82:3:38	57:3:13-62:3:18=Agda	62:3:18-70:3:26=Builtin	70:3:26-78:3:34=Cubical	78:3:34-82:3:38=Glue
+sym	83:4:1-83:4:1	SymVirtualSemi
+kw	83:4:1-87:4:5	KwOpen
+kw	88:4:6-94:4:12	KwImport
+qid	95:4:13-109:4:27	95:4:13-100:4:18=Agda	100:4:18-109:4:27=Primitive
+sym	110:5:1-110:5:1	SymVirtualSemi
+kw	110:5:1-114:5:5	KwOpen
+kw	115:5:6-121:5:12	KwImport
+qid	122:5:13-144:5:35	122:5:13-127:5:18=Agda	127:5:18-137:5:28=Primitive	137:5:28-144:5:35=Cubical
+comment	146:7:1-215:7:70	-- Glue must only be used in erased contexts when --erased-cubical is
+comment	216:8:1-226:8:11	-- active.
+sym	228:10:1-228:10:1	SymVirtualSemi
+sym	228:10:1-229:10:2	SymUnderscore
+sym	230:10:3-231:10:4	SymColon
+id	232:10:5-236:10:9	SSet
+sym	237:10:10-238:10:11	SymOpenParen
+id	238:10:11-242:10:15	lsuc
+id	243:10:16-248:10:21	lzero
+sym	248:10:21-249:10:22	SymCloseParen
+sym	250:11:1-250:11:1	SymVirtualSemi
+sym	250:11:1-251:11:2	SymUnderscore
+sym	252:11:3-253:11:4	SymEqual
+sym	256:12:3-257:12:4	SymOpenParen
+id	257:12:4-258:12:5	φ
+sym	259:12:6-260:12:7	SymColon
+id	261:12:8-262:12:9	I
+sym	262:12:9-263:12:10	SymCloseParen
+sym	264:12:11-265:12:12	SymOpenParen
+id	265:12:12-266:12:13	A
+sym	267:12:14-268:12:15	SymColon
+id	269:12:16-272:12:19	Set
+sym	272:12:19-273:12:20	SymCloseParen
+sym	274:12:21-275:12:22	SymOpenParen
+id	275:12:22-276:12:23	B
+sym	277:12:24-278:12:25	SymColon
+id	279:12:26-286:12:33	Partial
+id	287:12:34-288:12:35	φ
+id	289:12:36-292:12:39	Set
+sym	292:12:39-293:12:40	SymCloseParen
+sym	296:13:3-297:13:4	SymOpenParen
+id	297:13:4-298:13:5	f
+sym	299:13:6-300:13:7	SymColon
+id	301:13:8-309:13:16	PartialP
+id	310:13:17-311:13:18	φ
+sym	312:13:19-313:13:20	SymOpenParen
+sym	313:13:20-314:13:21	SymLambda
+id	315:13:22-316:13:23	x
+sym	317:13:24-318:13:25	SymArrow
+id	319:13:26-320:13:27	B
+id	321:13:28-322:13:29	x
+id	323:13:30-324:13:31	≃
+id	325:13:32-326:13:33	A
+sym	326:13:33-327:13:34	SymCloseParen
+sym	327:13:34-328:13:35	SymCloseParen
+sym	329:13:36-330:13:37	SymArrow
+id	333:14:3-341:14:11	primGlue
+id	342:14:12-343:14:13	A
+id	344:14:14-345:14:15	B
+id	346:14:16-347:14:17	f
+#end	ok	68

@@ -1,0 +1,163 @@
+#agda-tokens	1
+#file	Issue6767.agda
+#filetype	AgdaFileType
+comment	1:1:1-73:1:73	-- Andreas, 2023-08-20, issue #6767, reported and testcase by omelkonian
+comment	74:2:1-76:2:3	--
+comment	77:3:1-158:3:82	-- Forcing translation had a spurious __IMPOSSIBLE__ in connection with literals.
+comment	159:4:1-184:4:26	-- (Regression in 2.6.2).
+sym	186:6:1-186:6:1	SymOpenVirtualBrace
+kw	186:6:1-190:6:5	KwOpen
+kw	191:6:6-197:6:12	KwImport
+qid	198:6:13-214:6:29	198:6:13-203:6:18=Agda	203:6:18-211:6:26=Builtin	211:6:26-214:6:29=Nat
+sym	215:7:1-215:7:1	SymVirtualSemi
+kw	215:7:1-219:7:5	KwOpen
+kw	220:7:6-226:7:12	KwImport
+qid	227:7:13-245:7:31	227:7:13-232:7:18=Agda	232:7:18-240:7:26=Builtin	240:7:26-245:7:31=Sigma
+sym	246:8:1-246:8:1	SymVirtualSemi
+kw	246:8:1-250:8:5	KwOpen
+kw	251:8:6-257:8:12	KwImport
+qid	258:8:13-279:8:34	258:8:13-263:8:18=Agda	263:8:18-271:8:26=Builtin	271:8:26-279:8:34=Equality
+comment	281:10:1-302:10:22	-- predicates P and Q
+sym	303:11:1-303:11:1	SymVirtualSemi
+kw	303:11:1-307:11:5	KwData
+id	308:11:6-309:11:7	P
+sym	310:11:8-311:11:9	SymColon
+id	312:11:10-315:11:13	Nat
+sym	316:11:14-317:11:15	SymArrow
+id	318:11:16-321:11:19	Set
+kw	322:11:20-327:11:25	KwWhere
+sym	330:12:3-330:12:3	SymOpenVirtualBrace
+id	330:12:3-333:12:6	mkP
+sym	334:12:7-335:12:8	SymColon
+id	336:12:9-339:12:12	Nat
+sym	340:12:13-341:12:14	SymArrow
+id	342:12:15-343:12:16	P
+lit	344:12:17-345:12:18	LitNat	0
+sym	347:14:1-347:14:1	SymCloseVirtualBrace
+sym	347:14:1-347:14:1	SymVirtualSemi
+id	347:14:1-348:14:2	Q
+sym	349:14:3-350:14:4	SymColon
+id	351:14:5-354:14:8	Nat
+sym	355:14:9-356:14:10	SymArrow
+id	357:14:11-360:14:14	Set
+sym	361:15:1-361:15:1	SymVirtualSemi
+id	361:15:1-362:15:2	Q
+id	363:15:3-364:15:4	n
+sym	365:15:5-366:15:6	SymEqual
+id	367:15:7-368:15:8	P
+sym	369:15:9-370:15:10	SymOpenParen
+id	370:15:10-372:15:12	go
+id	373:15:13-374:15:14	n
+sym	374:15:14-375:15:15	SymCloseParen
+kw	378:16:3-383:16:8	KwWhere
+sym	384:16:9-384:16:9	SymOpenVirtualBrace
+id	384:16:9-386:16:11	go
+sym	387:16:12-388:16:13	SymColon
+id	389:16:14-392:16:17	Nat
+sym	393:16:18-394:16:19	SymArrow
+id	395:16:20-398:16:23	Nat
+sym	407:17:9-407:17:9	SymVirtualSemi
+id	407:17:9-409:17:11	go
+sym	410:17:12-411:17:13	SymUnderscore
+sym	412:17:14-413:17:15	SymEqual
+lit	414:17:16-415:17:17	LitNat	0
+sym	417:19:1-417:19:1	SymCloseVirtualBrace
+sym	417:19:1-417:19:1	SymVirtualSemi
+id	417:19:1-423:19:7	substQ
+sym	424:19:8-425:19:9	SymColon
+kw	426:19:10-427:19:11	KwForall
+sym	428:19:12-429:19:13	SymOpenBrace
+id	429:19:13-430:19:14	n
+sym	430:19:14-431:19:15	SymCloseBrace
+sym	432:19:16-433:19:17	SymArrow
+lit	434:19:18-435:19:19	LitNat	0
+id	436:19:20-437:19:21	≡
+id	438:19:22-439:19:23	n
+sym	440:19:24-441:19:25	SymArrow
+id	442:19:26-443:19:27	Q
+lit	444:19:28-445:19:29	LitNat	0
+sym	446:19:30-447:19:31	SymArrow
+id	448:19:32-449:19:33	Q
+id	450:19:34-451:19:35	n
+sym	452:20:1-452:20:1	SymVirtualSemi
+id	452:20:1-458:20:7	substQ
+id	459:20:8-463:20:12	refl
+id	464:20:13-465:20:14	q
+sym	466:20:15-467:20:16	SymEqual
+id	468:20:17-469:20:18	q
+comment	471:22:1-501:22:31	-- relation between predicates
+sym	502:23:1-502:23:1	SymVirtualSemi
+kw	502:23:1-506:23:5	KwData
+id	507:23:6-510:23:9	_~_
+sym	511:23:10-512:23:11	SymColon
+id	513:23:12-514:23:13	P
+lit	515:23:14-516:23:15	LitNat	0
+sym	517:23:16-518:23:17	SymArrow
+sym	519:23:18-520:23:19	SymOpenParen
+id	520:23:19-521:23:20	Σ
+id	522:23:21-525:23:24	Nat
+sym	526:23:25-527:23:26	SymLambda
+id	528:23:27-529:23:28	n
+sym	530:23:29-531:23:30	SymArrow
+id	532:23:31-533:23:32	P
+id	534:23:33-535:23:34	n
+sym	535:23:34-536:23:35	SymCloseParen
+sym	537:23:36-538:23:37	SymArrow
+id	539:23:38-542:23:41	Set
+kw	543:23:42-548:23:47	KwWhere
+sym	551:24:3-551:24:3	SymOpenVirtualBrace
+id	551:24:3-553:24:5	mk
+sym	554:24:6-555:24:7	SymColon
+kw	556:24:8-557:24:9	KwForall
+sym	558:24:10-559:24:11	SymOpenBrace
+id	559:24:11-560:24:12	n
+sym	560:24:12-561:24:13	SymCloseBrace
+sym	562:24:14-563:24:15	SymOpenBrace
+id	563:24:15-564:24:16	p
+sym	565:24:17-566:24:18	SymColon
+id	567:24:19-568:24:20	Q
+lit	569:24:21-570:24:22	LitNat	0
+sym	570:24:22-571:24:23	SymCloseBrace
+sym	572:24:24-573:24:25	SymOpenParen
+id	573:24:25-575:24:27	eq
+sym	576:24:28-577:24:29	SymColon
+lit	578:24:30-579:24:31	LitNat	0
+id	580:24:32-581:24:33	≡
+id	582:24:34-583:24:35	n
+sym	583:24:35-584:24:36	SymCloseParen
+sym	585:24:37-586:24:38	SymArrow
+id	587:24:39-590:24:42	mkP
+id	591:24:43-592:24:44	n
+id	593:24:45-594:24:46	~
+sym	595:24:47-596:24:48	SymOpenParen
+sym	596:24:48-597:24:49	SymUnderscore
+id	598:24:50-599:24:51	,
+id	600:24:52-606:24:58	substQ
+id	607:24:59-609:24:61	eq
+id	610:24:62-611:24:63	p
+sym	611:24:63-612:24:64	SymCloseParen
+comment	614:26:1-694:26:81	-- simple pattern match causes internal error, but goes away with `--no-forcing`
+sym	695:27:1-695:27:1	SymCloseVirtualBrace
+sym	695:27:1-695:27:1	SymVirtualSemi
+id	695:27:1-713:27:19	testPatternMatch-~
+sym	714:27:20-715:27:21	SymColon
+kw	716:27:22-717:27:23	KwForall
+sym	718:27:24-719:27:25	SymOpenBrace
+id	719:27:25-720:27:26	p
+id	721:27:27-722:27:28	q
+sym	722:27:28-723:27:29	SymCloseBrace
+sym	724:27:30-725:27:31	SymArrow
+id	726:27:32-727:27:33	p
+id	728:27:34-729:27:35	~
+id	730:27:36-731:27:37	q
+sym	732:27:38-733:27:39	SymArrow
+id	734:27:40-737:27:43	Nat
+sym	738:28:1-738:28:1	SymVirtualSemi
+id	738:28:1-756:28:19	testPatternMatch-~
+sym	757:28:20-758:28:21	SymOpenParen
+id	758:28:21-760:28:23	mk
+id	761:28:24-763:28:26	eq
+sym	763:28:26-764:28:27	SymCloseParen
+sym	765:28:28-766:28:29	SymEqual
+lit	767:28:30-768:28:31	LitNat	0
+#end	ok	159

@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/RewriteRelationNotSort.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+comment	30:3:1-62:3:33	-- 2014-05-27 Jesper and Andreas
+sym	64:5:1-64:5:1	SymVirtualSemi
+kw	64:5:1-73:5:10	KwPostulate
+sym	76:6:3-76:6:3	SymOpenVirtualBrace
+id	76:6:3-77:6:4	A
+sym	78:6:5-79:6:6	SymColon
+id	80:6:7-83:6:10	Set
+sym	86:7:3-86:7:3	SymVirtualSemi
+id	86:7:3-87:7:4	a
+sym	88:7:5-89:7:6	SymColon
+id	90:7:7-91:7:8	A
+sym	92:7:9-93:7:10	SymArrow
+id	94:7:11-95:7:12	A
+sym	96:7:13-97:7:14	SymArrow
+id	98:7:15-99:7:16	A
+sym	101:9:1-101:9:1	SymCloseVirtualBrace
+sym	101:9:1-101:9:1	SymVirtualSemi
+sym	101:9:1-104:9:4	SymOpenPragma
+kw	105:9:5-112:9:12	KwBUILTIN
+kw	113:9:13-120:9:20	KwREWRITE
+str	121:9:21-122:9:22	a
+sym	123:9:23-126:9:26	SymClosePragma
+comment	128:11:1-146:11:19	-- Expected error:
+comment	148:13:1-207:13:60	-- a  does not have the right type for a rewriting relation
+comment	208:14:1-261:14:54	-- because its type does not end in a sort, but in  A
+comment	262:15:1-307:15:46	-- when checking the pragma BUILTIN REWRITE a
+#end	ok	31

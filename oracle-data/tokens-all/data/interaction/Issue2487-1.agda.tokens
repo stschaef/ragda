@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	interaction/Issue2487-1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-19:1:19	Issue2487-1
+kw	20:1:20-25:1:25	KwWhere
+sym	27:3:1-27:3:1	SymOpenVirtualBrace
+sym	27:3:1-27:3:1	SymCloseVirtualBrace
+sym	27:3:1-27:3:1	SymVirtualSemi
+kw	27:3:1-36:3:10	KwPostulate
+sym	37:3:11-37:3:11	SymOpenVirtualBrace
+id	37:3:11-52:3:26	get-out-of-jail
+sym	53:3:27-54:3:28	SymColon
+sym	55:3:29-56:3:30	SymOpenBrace
+id	56:3:30-57:3:31	A
+sym	58:3:32-59:3:33	SymColon
+id	60:3:34-63:3:37	Set
+sym	63:3:37-64:3:38	SymCloseBrace
+sym	65:3:39-67:3:41	SymArrow
+id	68:3:42-69:3:43	A
+#end	ok	18

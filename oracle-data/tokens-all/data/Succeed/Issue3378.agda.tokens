@@ -1,0 +1,88 @@
+#agda-tokens	1
+#file	Succeed/Issue3378.agda
+#filetype	AgdaFileType
+comment	1:1:1-38:1:38	-- Andrea(s), 2018-11-23, issue #3378
+comment	39:2:1-41:2:3	--
+comment	42:3:1-104:3:63	-- WAS: internal error in coverage checker and clause compiler
+comment	105:4:1-167:4:63	-- for missing hcomp clauses triggered by non-exact splitting.
+sym	169:6:1-169:6:1	SymOpenVirtualBrace
+sym	169:6:1-172:6:4	SymOpenPragma
+kw	173:6:5-180:6:12	KwOPTIONS
+str	181:6:13-190:6:22	--cubical
+sym	191:6:23-194:6:26	SymClosePragma
+comment	196:8:1-229:8:34	-- {-# OPTIONS -v tc.cover:10 #-}
+sym	231:10:1-231:10:1	SymVirtualSemi
+kw	231:10:1-235:10:5	KwOpen
+kw	236:10:6-242:10:12	KwImport
+qid	243:10:13-268:10:38	243:10:13-248:10:18=Agda	248:10:18-256:10:26=Builtin	256:10:26-264:10:34=Cubical	264:10:34-268:10:38=Path
+sym	269:11:1-269:11:1	SymVirtualSemi
+kw	269:11:1-273:11:5	KwOpen
+kw	274:11:6-280:11:12	KwImport
+qid	281:11:13-298:11:30	281:11:13-286:11:18=Agda	286:11:18-294:11:26=Builtin	294:11:26-298:11:30=Unit
+sym	300:13:1-300:13:1	SymVirtualSemi
+kw	300:13:1-304:13:5	KwData
+id	305:13:6-313:13:14	Interval
+sym	314:13:15-315:13:16	SymColon
+id	316:13:17-319:13:20	Set
+kw	320:13:21-325:13:26	KwWhere
+sym	328:14:3-328:14:3	SymOpenVirtualBrace
+id	328:14:3-331:14:6	pos
+sym	332:14:7-333:14:8	SymColon
+id	334:14:9-342:14:17	Interval
+sym	345:15:3-345:15:3	SymVirtualSemi
+id	345:15:3-348:15:6	neg
+sym	349:15:7-350:15:8	SymColon
+id	351:15:9-359:15:17	Interval
+sym	362:16:3-362:16:3	SymVirtualSemi
+id	362:16:3-379:16:20	zeroes-identified
+sym	380:16:21-381:16:22	SymColon
+id	382:16:23-385:16:26	pos
+id	386:16:27-387:16:28	≡
+id	388:16:29-391:16:32	neg
+sym	393:18:1-393:18:1	SymCloseVirtualBrace
+sym	393:18:1-393:18:1	SymVirtualSemi
+id	393:18:1-397:18:5	test
+sym	398:18:6-399:18:7	SymColon
+id	400:18:8-408:18:16	Interval
+sym	409:18:17-410:18:18	SymArrow
+id	411:18:19-419:18:27	Interval
+sym	420:18:28-421:18:29	SymArrow
+id	422:18:30-423:18:31	⊤
+sym	424:19:1-424:19:1	SymVirtualSemi
+id	424:19:1-428:19:5	test
+id	429:19:6-432:19:9	pos
+id	433:19:10-436:19:13	pos
+sym	437:19:14-438:19:15	SymEqual
+id	439:19:16-441:19:18	tt
+sym	442:20:1-442:20:1	SymVirtualSemi
+id	442:20:1-446:20:5	test
+id	447:20:6-450:20:9	neg
+id	451:20:10-454:20:13	pos
+sym	455:20:14-456:20:15	SymEqual
+id	457:20:16-459:20:18	tt
+sym	460:21:1-460:21:1	SymVirtualSemi
+id	460:21:1-464:21:5	test
+sym	465:21:6-466:21:7	SymOpenParen
+id	466:21:7-483:21:24	zeroes-identified
+id	484:21:25-485:21:26	i
+sym	485:21:26-486:21:27	SymCloseParen
+id	487:21:28-490:21:31	pos
+sym	491:21:32-492:21:33	SymEqual
+id	493:21:34-495:21:36	tt
+sym	496:22:1-496:22:1	SymVirtualSemi
+id	496:22:1-500:22:5	test
+id	501:22:6-502:22:7	x
+id	503:22:8-506:22:11	neg
+sym	507:22:12-508:22:13	SymEqual
+id	509:22:14-511:22:16	tt
+sym	512:23:1-512:23:1	SymVirtualSemi
+id	512:23:1-516:23:5	test
+id	517:23:6-518:23:7	x
+sym	519:23:8-520:23:9	SymOpenParen
+id	520:23:9-537:23:26	zeroes-identified
+id	538:23:27-539:23:28	j
+sym	539:23:28-540:23:29	SymCloseParen
+sym	541:23:30-542:23:31	SymEqual
+id	543:23:32-545:23:34	tt
+comment	547:25:1-589:25:43	-- Should pass (with non-exact splitting).
+#end	ok	84

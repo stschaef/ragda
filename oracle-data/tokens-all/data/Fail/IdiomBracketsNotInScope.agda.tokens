@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Fail/IdiomBracketsNotInScope.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-46:4:29	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-46:4:29=Nat
+sym	48:6:1-48:6:1	SymVirtualSemi
+kw	48:6:1-57:6:10	KwPostulate
+sym	60:7:3-60:7:3	SymOpenVirtualBrace
+id	60:7:3-61:7:4	F
+sym	62:7:5-63:7:6	SymColon
+id	64:7:7-67:7:10	Set
+sym	68:7:11-69:7:12	SymArrow
+id	70:7:13-73:7:16	Set
+sym	76:8:3-76:8:3	SymVirtualSemi
+id	76:8:3-80:8:7	pure
+sym	81:8:8-82:8:9	SymColon
+kw	83:8:10-84:8:11	KwForall
+sym	85:8:12-86:8:13	SymOpenBrace
+id	86:8:13-87:8:14	A
+sym	87:8:14-88:8:15	SymCloseBrace
+sym	89:8:16-90:8:17	SymArrow
+id	91:8:18-92:8:19	A
+sym	93:8:20-94:8:21	SymArrow
+id	95:8:22-96:8:23	F
+id	97:8:24-98:8:25	A
+comment	101:9:3-143:9:45	-- _<*>_ : ∀ {A B} → F (A → B) → F A → F B
+sym	145:11:1-145:11:1	SymCloseVirtualBrace
+sym	145:11:1-145:11:1	SymVirtualSemi
+id	145:11:1-149:11:5	fail
+sym	150:11:6-151:11:7	SymColon
+id	152:11:8-153:11:9	F
+id	154:11:10-157:11:13	Nat
+sym	158:11:14-159:11:15	SymArrow
+id	160:11:16-161:11:17	F
+id	162:11:18-165:11:21	Nat
+sym	166:12:1-166:12:1	SymVirtualSemi
+id	166:12:1-170:12:5	fail
+id	171:12:6-172:12:7	a
+sym	173:12:8-174:12:9	SymEqual
+sym	175:12:10-177:12:12	SymOpenIdiomBracket False
+id	178:12:13-181:12:16	suc
+id	182:12:17-183:12:18	a
+sym	184:12:19-186:12:21	SymCloseIdiomBracket False
+#end	ok	48

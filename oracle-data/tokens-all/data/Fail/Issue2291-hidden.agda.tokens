@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/Issue2291-hidden.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2016-11-03, issue #2291 reported by Aerate
+sym	57:3:1-57:3:1	SymOpenVirtualBrace
+id	57:3:1-61:3:5	test
+sym	62:3:6-63:3:7	SymEqual
+kw	64:3:8-67:3:11	KwLet
+sym	68:3:12-68:3:12	SymOpenVirtualBrace
+sym	68:3:12-69:3:13	SymOpenBrace
+sym	69:3:13-70:3:14	SymUnderscore
+sym	70:3:14-71:3:15	SymCloseBrace
+sym	72:3:16-73:3:17	SymEqual
+sym	74:3:18-75:3:19	SymUnderscore
+kw	76:3:20-78:3:22	KwIn
+sym	79:3:23-80:3:24	SymUnderscore
+comment	82:5:1-104:5:23	-- WAS: Internal error
+comment	105:6:1-151:6:47	-- NOW: Could not parse the left-hand side {_}
+#end	ok	15

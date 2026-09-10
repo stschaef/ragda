@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	interaction/Issue994.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- {-# OPTIONS -v interaction:50 #-}
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+id	39:3:1-40:3:2	x
+sym	41:3:3-42:3:4	SymColon
+id	43:3:5-46:3:8	Set
+sym	47:3:9-48:3:10	SymArrow
+id	49:3:11-52:3:14	Set
+sym	53:4:1-53:4:1	SymVirtualSemi
+id	53:4:1-54:4:2	x
+sym	55:4:3-56:4:4	SymEqual
+sym	57:4:5-68:4:16	SymQuestionMark
+comment	70:6:1-129:6:60	-- "refine" (C-c C-r) should behave the same as "give" here
+comment	130:7:1-149:7:20	-- Old, bad result:
+comment	150:8:1-166:8:17	-- x = λ x₁ → x₁
+comment	167:9:1-191:9:25	-- New, expected result:
+comment	192:10:1-206:10:15	-- x = λ x → x
+comment	208:12:1-251:12:44	-- Expected interaction test case behavior:
+comment	252:13:1-254:13:3	--
+comment	255:14:1-291:14:37	--   (agda2-give-action 0 'no-paren)
+#end	ok	19

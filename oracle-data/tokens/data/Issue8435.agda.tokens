@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	Issue8435.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-02-28, issue #8435
+comment	37:2:1-85:2:49	-- Warn when a declaration preceeds a definition
+comment	87:4:1-128:4:42	-- {-# OPTIONS -v scope.data.range:40 #-}
+sym	130:6:1-130:6:1	SymOpenVirtualBrace
+kw	130:6:1-136:6:7	KwMutual
+sym	139:7:3-139:7:3	SymOpenVirtualBrace
+kw	139:7:3-143:7:7	KwData
+id	144:7:8-145:7:9	D
+kw	146:7:10-151:7:15	KwWhere
+sym	154:8:3-154:8:3	SymOpenVirtualBrace
+sym	154:8:3-154:8:3	SymCloseVirtualBrace
+sym	154:8:3-154:8:3	SymVirtualSemi
+kw	154:8:3-158:8:7	KwData
+id	159:8:8-160:8:9	D
+sym	161:8:10-162:8:11	SymColon
+id	163:8:12-166:8:15	Set
+sym	169:9:3-169:9:3	SymVirtualSemi
+kw	169:9:3-175:9:9	KwRecord
+id	176:9:10-177:9:11	R
+kw	178:9:12-183:9:17	KwWhere
+sym	186:10:3-186:10:3	SymOpenVirtualBrace
+sym	186:10:3-186:10:3	SymCloseVirtualBrace
+sym	186:10:3-186:10:3	SymVirtualSemi
+kw	186:10:3-192:10:9	KwRecord
+id	193:10:10-194:10:11	R
+sym	195:10:12-196:10:13	SymColon
+id	197:10:14-200:10:17	Set
+comment	202:12:1-256:12:55	-- Expected warning: -W[no]DefinitionBeforeDeclaration
+comment	257:13:1-292:13:36	-- D defined before its declaration
+comment	293:14:1-331:14:39	-- when scope checking the declaration
+comment	332:15:1-349:15:18	--   data D where
+comment	351:17:1-405:17:55	-- Expected warning: -W[no]DefinitionBeforeDeclaration
+comment	406:18:1-441:18:36	-- R defined before its declaration
+comment	442:19:1-480:19:39	-- when scope checking the declaration
+comment	481:20:1-500:20:20	--   record R where
+#end	ok	35

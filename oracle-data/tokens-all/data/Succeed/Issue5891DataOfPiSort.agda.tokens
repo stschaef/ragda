@@ -1,0 +1,69 @@
+#agda-tokens	1
+#file	Succeed/Issue5891DataOfPiSort.agda
+#filetype	AgdaFileType
+comment	1:1:1-38:1:38	-- AIM XXXV, 2022-05-06, issue #5891.
+comment	39:2:1-108:2:70	-- When checking that the sort of a data type admits data definitions
+comment	109:3:1-166:3:58	-- (checkDataSort), we need to handle the case of PiSort.
+sym	168:5:1-168:5:1	SymOpenVirtualBrace
+kw	168:5:1-174:5:7	KwMutual
+sym	177:6:3-177:6:3	SymOpenVirtualBrace
+id	177:6:3-182:6:8	Univ1
+sym	183:6:9-184:6:10	SymEqual
+sym	185:6:11-186:6:12	SymUnderscore
+sym	189:7:3-189:7:3	SymVirtualSemi
+id	189:7:3-194:7:8	Univ2
+sym	195:7:9-196:7:10	SymEqual
+sym	197:7:11-198:7:12	SymUnderscore
+sym	201:8:3-201:8:3	SymVirtualSemi
+id	201:8:3-206:8:8	Univ3
+sym	207:8:9-208:8:10	SymEqual
+sym	209:8:11-210:8:12	SymUnderscore
+sym	214:10:3-214:10:3	SymVirtualSemi
+kw	214:10:3-223:10:12	KwPostulate
+sym	228:11:5-228:11:5	SymOpenVirtualBrace
+id	228:11:5-230:11:7	A1
+sym	231:11:8-232:11:9	SymColon
+id	233:11:10-238:11:15	Univ1
+sym	243:12:5-243:12:5	SymVirtualSemi
+id	243:12:5-245:12:7	A2
+sym	246:12:8-247:12:9	SymColon
+id	248:12:10-253:12:15	Univ2
+sym	257:14:3-257:14:3	SymCloseVirtualBrace
+sym	257:14:3-257:14:3	SymVirtualSemi
+id	257:14:3-258:14:4	A
+sym	259:14:5-260:14:6	SymColon
+id	261:14:7-266:14:12	Univ3
+sym	269:15:3-269:15:3	SymVirtualSemi
+id	269:15:3-270:15:4	A
+sym	271:15:5-272:15:6	SymEqual
+id	273:15:7-275:15:9	A1
+sym	276:15:10-277:15:11	SymArrow
+id	278:15:12-280:15:14	A2
+comment	284:17:3-350:17:69	-- This demonstrates that the sort of a data types can be a PiSort
+comment	353:18:3-421:18:71	-- (temporarily, until further information becomes available later):
+sym	424:19:3-424:19:3	SymVirtualSemi
+kw	424:19:3-428:19:7	KwData
+id	429:19:8-434:19:13	Empty
+sym	435:19:14-436:19:15	SymColon
+id	437:19:16-442:19:21	Univ3
+kw	443:19:22-448:19:27	KwWhere
+sym	452:21:3-452:21:3	SymOpenVirtualBrace
+sym	452:21:3-452:21:3	SymCloseVirtualBrace
+sym	452:21:3-452:21:3	SymVirtualSemi
+sym	452:21:3-453:21:4	SymUnderscore
+sym	454:21:5-455:21:6	SymColon
+id	456:21:7-461:21:12	Univ1
+sym	464:22:3-464:22:3	SymVirtualSemi
+sym	464:22:3-465:22:4	SymUnderscore
+sym	466:22:5-467:22:6	SymEqual
+id	468:22:7-471:22:10	Set
+sym	475:24:3-475:24:3	SymVirtualSemi
+sym	475:24:3-476:24:4	SymUnderscore
+sym	477:24:5-478:24:6	SymColon
+id	479:24:7-484:24:12	Univ2
+sym	487:25:3-487:25:3	SymVirtualSemi
+sym	487:25:3-488:25:4	SymUnderscore
+sym	489:25:5-490:25:6	SymEqual
+id	491:25:7-494:25:10	Set
+comment	496:27:1-514:27:19	-- Should succeed.
+#end	ok	65

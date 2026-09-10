@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	Issue202.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-36:1:36	--universe-polymorphism
+str	37:1:37-59:1:59	--allow-unsolved-metas
+str	60:1:60-82:1:82	--no-termination-check
+sym	83:1:83-86:1:86	SymClosePragma
+sym	88:3:1-88:3:1	SymVirtualSemi
+kw	88:3:1-94:3:7	KwModule
+id	95:3:8-103:3:16	Issue202
+kw	104:3:17-109:3:22	KwWhere
+sym	111:5:1-111:5:1	SymOpenVirtualBrace
+sym	111:5:1-111:5:1	SymCloseVirtualBrace
+sym	111:5:1-111:5:1	SymVirtualSemi
+id	111:5:1-114:5:4	Foo
+sym	115:5:5-116:5:6	SymColon
+kw	117:5:7-118:5:8	KwForall
+sym	119:5:9-120:5:10	SymOpenBrace
+id	120:5:10-121:5:11	A
+sym	121:5:11-122:5:12	SymCloseBrace
+sym	123:5:13-124:5:14	SymArrow
+id	125:5:15-126:5:16	A
+sym	127:5:17-128:5:18	SymArrow
+id	129:5:19-132:5:22	Set
+sym	133:6:1-133:6:1	SymVirtualSemi
+id	133:6:1-136:6:4	Foo
+id	137:6:5-138:6:6	x
+sym	139:6:7-140:6:8	SymEqual
+id	141:6:9-144:6:12	Foo
+id	145:6:13-146:6:14	x
+comment	148:8:1-204:8:57	-- Previously resulted in the following (cryptic) error:
+comment	205:9:1-224:9:20	-- Bug.agda:6,13-14
+comment	225:10:1-237:10:13	-- _5 !=< _5
+comment	238:11:1-288:11:51	-- when checking that the expression x has type _5
+#end	ok	34

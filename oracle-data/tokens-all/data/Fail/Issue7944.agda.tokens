@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	Fail/Issue7944.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-06-14, issue #7944
+comment	37:2:1-92:2:56	-- The @0 of a local where modulo should not be applied
+comment	93:3:1-114:3:22	-- to the clause rhs!
+sym	116:5:1-116:5:1	SymOpenVirtualBrace
+sym	116:5:1-119:5:4	SymOpenPragma
+kw	120:5:5-127:5:12	KwOPTIONS
+str	128:5:13-137:5:22	--erasure
+sym	138:5:23-141:5:26	SymClosePragma
+sym	143:7:1-143:7:1	SymVirtualSemi
+id	143:7:1-147:7:5	Test
+sym	148:7:6-149:7:7	SymColon
+sym	150:7:8-151:7:9	SymAs
+lit	151:7:9-152:7:10	LitNat	0
+id	153:7:11-156:7:14	Set
+sym	157:7:15-158:7:16	SymArrow
+id	159:7:17-162:7:20	Set
+sym	163:8:1-163:8:1	SymVirtualSemi
+id	163:8:1-167:8:5	Test
+id	168:8:6-169:8:7	A
+sym	170:8:8-171:8:9	SymEqual
+id	172:8:10-173:8:11	A
+kw	176:9:3-182:9:9	KwModule
+sym	183:9:10-184:9:11	SymAs
+lit	184:9:11-185:9:12	LitNat	0
+sym	186:9:13-187:9:14	SymUnderscore
+kw	188:9:15-193:9:20	KwWhere
+comment	198:10:5-249:10:56	-- The contents of this where-module do not matter,
+comment	254:11:5-284:11:35	-- as long as it is not empty.
+sym	289:12:5-289:12:5	SymOpenVirtualBrace
+kw	289:12:5-298:12:14	KwPostulate
+sym	299:12:15-299:12:15	SymOpenVirtualBrace
+sym	299:12:15-300:12:16	SymUnderscore
+sym	301:12:17-302:12:18	SymColon
+id	303:12:19-306:12:22	Set
+comment	308:14:1-360:14:53	-- Used to succeed (Agda 2.6.4, 2.7.0), should fail.
+#end	ok	35

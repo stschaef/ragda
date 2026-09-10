@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/RecordConstructorOutOfScope.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-35:1:35	RecordConstructorOutOfScope
+kw	36:1:36-41:1:41	KwWhere
+sym	43:3:1-43:3:1	SymOpenVirtualBrace
+sym	43:3:1-43:3:1	SymCloseVirtualBrace
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-49:3:7	KwRecord
+id	50:3:8-51:3:9	R
+sym	52:3:10-53:3:11	SymColon
+id	54:3:12-57:3:15	Set
+kw	58:3:16-63:3:21	KwWhere
+sym	66:4:3-66:4:3	SymOpenVirtualBrace
+kw	66:4:3-77:4:14	KwConstructor
+id	78:4:15-81:4:18	con
+sym	85:6:3-85:6:3	SymVirtualSemi
+id	85:6:3-87:6:5	id
+sym	88:6:6-89:6:7	SymColon
+id	90:6:8-91:6:9	R
+sym	94:7:3-94:7:3	SymVirtualSemi
+id	94:7:3-96:7:5	id
+sym	97:7:6-98:7:7	SymEqual
+id	99:7:8-102:7:11	con
+#end	ok	23

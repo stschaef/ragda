@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Succeed/TestDefaultIncludePath.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- The default include path should contain Agda.Primitive
+sym	60:3:1-60:3:1	SymOpenVirtualBrace
+kw	60:3:1-66:3:7	KwModule
+id	67:3:8-89:3:30	TestDefaultIncludePath
+kw	90:3:31-95:3:36	KwWhere
+sym	97:5:1-97:5:1	SymOpenVirtualBrace
+sym	97:5:1-97:5:1	SymCloseVirtualBrace
+sym	97:5:1-97:5:1	SymVirtualSemi
+kw	97:5:1-103:5:7	KwImport
+qid	104:5:8-118:5:22	104:5:8-109:5:13=Agda	109:5:13-118:5:22=Primitive
+comment	120:7:1-133:7:14	-- That's it.
+#end	ok	11

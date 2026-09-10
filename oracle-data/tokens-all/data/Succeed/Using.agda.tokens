@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Succeed/Using.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-13:1:13	Using
+kw	14:1:14-19:1:19	KwWhere
+sym	21:3:1-21:3:1	SymOpenVirtualBrace
+sym	21:3:1-21:3:1	SymCloseVirtualBrace
+sym	21:3:1-21:3:1	SymVirtualSemi
+kw	21:3:1-27:3:7	KwModule
+id	28:3:8-33:3:13	Dummy
+kw	34:3:14-39:3:19	KwWhere
+sym	42:4:3-42:4:3	SymOpenVirtualBrace
+kw	42:4:3-46:4:7	KwData
+id	47:4:8-56:4:17	DummySet1
+sym	57:4:18-58:4:19	SymColon
+id	59:4:20-62:4:23	Set
+kw	63:4:24-68:4:29	KwWhere
+sym	69:4:30-69:4:30	SymOpenVirtualBrace
+id	69:4:30-72:4:33	ds1
+sym	73:4:34-74:4:35	SymColon
+id	75:4:36-84:4:45	DummySet1
+sym	87:5:3-87:5:3	SymCloseVirtualBrace
+sym	87:5:3-87:5:3	SymVirtualSemi
+kw	87:5:3-91:5:7	KwData
+id	92:5:8-101:5:17	DummySet2
+sym	102:5:18-103:5:19	SymColon
+id	104:5:20-107:5:23	Set
+kw	108:5:24-113:5:29	KwWhere
+sym	114:5:30-114:5:30	SymOpenVirtualBrace
+id	114:5:30-117:5:33	ds2
+sym	118:5:34-119:5:35	SymColon
+id	120:5:36-129:5:45	DummySet2
+sym	131:7:1-131:7:1	SymCloseVirtualBrace
+sym	131:7:1-131:7:1	SymCloseVirtualBrace
+sym	131:7:1-131:7:1	SymVirtualSemi
+kw	131:7:1-135:7:5	KwOpen
+id	136:7:6-141:7:11	Dummy
+kw	144:8:3-149:8:8	KwUsing
+sym	150:8:9-151:8:10	SymOpenParen
+id	151:8:10-160:8:19	DummySet1
+sym	160:8:19-161:8:20	SymCloseParen
+sym	163:10:1-163:10:1	SymVirtualSemi
+kw	163:10:1-167:10:5	KwOpen
+id	168:10:6-173:10:11	Dummy
+comment	174:10:12-234:10:72	-- checking that newline + comment is allowed before "using"
+kw	237:11:3-242:11:8	KwUsing
+sym	243:11:9-244:11:10	SymOpenParen
+id	244:11:10-253:11:19	DummySet2
+sym	253:11:19-254:11:20	SymCloseParen
+comment	256:13:1-291:13:36	-- Andreas, 2020-06-06, issue #4704
+comment	292:14:1-351:14:60	-- Allow repetions in `using` directives, but emit warning.
+sym	352:15:1-352:15:1	SymVirtualSemi
+kw	352:15:1-356:15:5	KwOpen
+id	357:15:6-362:15:11	Dummy
+kw	365:16:3-370:16:8	KwUsing
+sym	371:16:9-372:16:10	SymOpenParen
+id	372:16:10-381:16:19	DummySet1
+sym	381:16:19-382:16:20	SymSemi
+id	383:16:21-392:16:30	DummySet1
+sym	392:16:30-393:16:31	SymCloseParen
+kw	396:17:3-401:17:8	KwUsing
+sym	402:17:9-403:17:10	SymOpenParen
+id	403:17:10-412:17:19	DummySet1
+sym	412:17:19-413:17:20	SymCloseParen
+comment	415:19:1-490:19:76	-- EXPECTED: dead code highlighting for 2nd and 3rd occurrence and warning:
+comment	491:20:1-544:20:54	-- Duplicates in using directive: DummySet1 DummySet1
+comment	545:21:1-583:21:39	-- when scope checking the declaration
+comment	584:22:1-639:22:56	--   open Dummy using (DummySet1; DummySet1; DummySet1)
+#end	ok	67

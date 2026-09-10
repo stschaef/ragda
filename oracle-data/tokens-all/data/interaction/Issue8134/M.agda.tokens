@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	interaction/Issue8134/M.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-19:1:19	8:1:8-18:1:18=Issue8134	18:1:18-19:1:19=M
+sym	20:1:20-21:1:21	SymOpenParen
+id	21:1:21-22:1:22	M
+sym	23:1:23-24:1:24	SymColon
+id	25:1:25-28:1:28	Set
+sym	28:1:28-29:1:29	SymCloseParen
+kw	30:1:30-35:1:35	KwWhere
+sym	37:3:1-37:3:1	SymOpenVirtualBrace
+sym	37:3:1-37:3:1	SymCloseVirtualBrace
+sym	37:3:1-37:3:1	SymVirtualSemi
+id	37:3:1-38:3:2	A
+sym	39:3:3-40:3:4	SymColon
+id	41:3:5-45:3:9	Set₁
+sym	46:4:1-46:4:1	SymVirtualSemi
+id	46:4:1-47:4:2	A
+sym	48:4:3-49:4:4	SymEqual
+id	50:4:5-53:4:8	Set
+#end	ok	19

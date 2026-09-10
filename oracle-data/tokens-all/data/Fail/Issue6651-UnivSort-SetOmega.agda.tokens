@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	Fail/Issue6651-UnivSort-SetOmega.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-19, issue #6651
+comment	37:2:1-106:2:70	-- In Agda without extensions, Setω does not have a predecessor sort.
+sym	108:4:1-108:4:1	SymOpenVirtualBrace
+kw	108:4:1-112:4:5	KwOpen
+kw	113:4:6-119:4:12	KwImport
+qid	120:4:13-134:4:27	120:4:13-125:4:18=Agda	125:4:18-134:4:27=Primitive
+sym	136:6:1-136:6:1	SymVirtualSemi
+id	136:6:1-148:6:13	mutual-block
+sym	149:6:14-150:6:15	SymColon
+id	151:6:16-155:6:20	Set₁
+sym	157:8:1-157:8:1	SymVirtualSemi
+id	157:8:1-158:8:2	Ω
+sym	159:8:3-160:8:4	SymColon
+id	161:8:5-165:8:9	Setω
+sym	166:9:1-166:9:1	SymVirtualSemi
+id	166:9:1-167:9:2	Ω
+sym	168:9:3-169:9:4	SymEqual
+sym	170:9:5-171:9:6	SymUnderscore
+comment	172:9:7-186:9:21	-- No solution
+sym	188:11:1-188:11:1	SymVirtualSemi
+id	188:11:1-190:11:3	id
+sym	191:11:4-192:11:5	SymColon
+sym	193:11:6-194:11:7	SymOpenParen
+id	194:11:7-195:11:8	A
+sym	196:11:9-197:11:10	SymColon
+id	198:11:11-199:11:12	Ω
+sym	199:11:12-200:11:13	SymCloseParen
+sym	201:11:14-202:11:15	SymArrow
+id	203:11:16-204:11:17	A
+sym	205:11:18-206:11:19	SymArrow
+id	207:11:20-208:11:21	A
+sym	209:12:1-209:12:1	SymVirtualSemi
+id	209:12:1-211:12:3	id
+id	212:12:4-213:12:5	A
+id	214:12:6-215:12:7	x
+sym	216:12:8-217:12:9	SymEqual
+id	218:12:10-219:12:11	x
+sym	221:14:1-221:14:1	SymVirtualSemi
+id	221:14:1-233:14:13	mutual-block
+sym	234:14:14-235:14:15	SymEqual
+id	236:14:16-239:14:19	Set
+comment	241:16:1-264:16:24	-- Expect a hard error:
+comment	265:17:1-267:17:3	--
+comment	268:18:1-290:18:23	-- univSort _2 != Setω
+comment	291:19:1-374:19:84	-- when checking that the solution _2 of metavariable _0 has the expected type Setω
+#end	ok	45

@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	interaction/Issue3417.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-02-17, issue #3417
+comment	37:2:1-39:2:3	--
+comment	40:3:1-92:3:53	-- We want to see highlighting for all the warnings,
+comment	93:4:1-135:4:43	-- even if the last thing is a hard error.
+sym	137:6:1-137:6:1	SymOpenVirtualBrace
+kw	137:6:1-141:6:5	KwOpen
+kw	142:6:6-148:6:12	KwImport
+qid	149:6:13-165:6:29	149:6:13-154:6:18=Agda	154:6:18-162:6:26=Builtin	162:6:26-165:6:29=Nat
+sym	167:8:1-167:8:1	SymVirtualSemi
+id	167:8:1-176:8:10	reachable
+sym	177:8:11-178:8:12	SymColon
+id	179:8:13-182:8:16	Nat
+sym	183:8:17-184:8:18	SymArrow
+id	185:8:19-188:8:22	Nat
+sym	189:9:1-189:9:1	SymVirtualSemi
+id	189:9:1-198:9:10	reachable
+id	199:9:11-202:9:14	zer
+sym	203:9:15-204:9:16	SymEqual
+lit	205:9:17-206:9:18	LitNat	0
+sym	207:10:1-207:10:1	SymVirtualSemi
+id	207:10:1-216:10:10	reachable
+sym	217:10:11-218:10:12	SymOpenParen
+id	218:10:12-221:10:15	suc
+id	222:10:16-223:10:17	n
+sym	223:10:17-224:10:18	SymCloseParen
+sym	225:10:19-226:10:20	SymEqual
+id	227:10:21-230:10:24	suc
+sym	231:10:25-232:10:26	SymOpenParen
+id	232:10:26-241:10:35	reachable
+id	242:10:36-243:10:37	n
+sym	243:10:37-244:10:38	SymCloseParen
+sym	246:12:1-246:12:1	SymVirtualSemi
+id	246:12:1-254:12:9	coverage
+sym	255:12:10-256:12:11	SymColon
+id	257:12:12-260:12:15	Nat
+sym	261:12:16-262:12:17	SymArrow
+id	263:12:18-266:12:21	Nat
+sym	267:13:1-267:13:1	SymVirtualSemi
+id	267:13:1-275:13:9	coverage
+id	276:13:10-280:13:14	zero
+sym	281:13:15-282:13:16	SymEqual
+id	283:13:17-287:13:21	zero
+sym	289:15:1-289:15:1	SymVirtualSemi
+id	289:15:1-300:15:12	Termination
+sym	301:15:13-302:15:14	SymColon
+id	303:15:15-306:15:18	Set
+sym	307:16:1-307:16:1	SymVirtualSemi
+id	307:16:1-318:16:12	Termination
+sym	319:16:13-320:16:14	SymEqual
+id	321:16:15-332:16:26	Termination
+sym	334:18:1-334:18:1	SymVirtualSemi
+kw	334:18:1-338:18:5	KwData
+id	339:18:6-349:18:16	Positivity
+sym	350:18:17-351:18:18	SymColon
+id	352:18:19-355:18:22	Set
+kw	356:18:23-361:18:28	KwWhere
+sym	364:19:3-364:19:3	SymOpenVirtualBrace
+id	364:19:3-367:19:6	abs
+sym	368:19:7-369:19:8	SymColon
+sym	370:19:9-371:19:10	SymOpenParen
+id	371:19:10-381:19:20	Positivity
+sym	382:19:21-383:19:22	SymArrow
+id	384:19:23-387:19:26	Nat
+sym	387:19:26-388:19:27	SymCloseParen
+sym	389:19:28-390:19:29	SymArrow
+id	391:19:30-401:19:40	Positivity
+sym	403:21:1-403:21:1	SymCloseVirtualBrace
+sym	403:21:1-403:21:1	SymVirtualSemi
+id	403:21:1-411:21:9	Universe
+sym	412:21:10-413:21:11	SymColon
+id	414:21:12-417:21:15	Set
+sym	418:22:1-418:22:1	SymVirtualSemi
+id	418:22:1-426:22:9	Universe
+sym	427:22:10-428:22:11	SymEqual
+id	429:22:12-432:22:15	Set
+comment	434:24:1-497:24:64	-- Problem was: Termination and Positivity got no highlighting.
+#end	ok	76

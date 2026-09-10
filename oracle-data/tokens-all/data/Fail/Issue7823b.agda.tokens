@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Fail/Issue7823b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwData
+id	6:1:6-9:1:9	Nat
+sym	10:1:10-11:1:11	SymColon
+id	12:1:12-15:1:15	Set
+kw	16:1:16-21:1:21	KwWhere
+sym	24:2:3-24:2:3	SymOpenVirtualBrace
+id	24:2:3-28:2:7	zero
+sym	29:2:8-30:2:9	SymColon
+id	31:2:10-34:2:13	Nat
+sym	37:3:3-37:3:3	SymVirtualSemi
+id	37:3:3-40:3:6	suc
+sym	41:3:7-42:3:8	SymColon
+id	43:3:9-46:3:12	Nat
+sym	47:3:13-48:3:14	SymArrow
+id	49:3:15-52:3:18	Nat
+sym	54:5:1-54:5:1	SymCloseVirtualBrace
+sym	54:5:1-54:5:1	SymVirtualSemi
+kw	54:5:1-63:5:10	KwPostulate
+sym	66:6:3-66:6:3	SymOpenVirtualBrace
+id	66:6:3-67:6:4	P
+sym	68:6:5-69:6:6	SymColon
+sym	70:6:7-71:6:8	SymOpenBrace
+id	71:6:8-72:6:9	A
+sym	73:6:10-74:6:11	SymColon
+id	75:6:12-78:6:15	Set
+sym	78:6:15-79:6:16	SymCloseBrace
+sym	80:6:17-81:6:18	SymArrow
+id	82:6:19-83:6:20	A
+sym	84:6:21-85:6:22	SymArrow
+id	86:6:23-89:6:26	Set
+sym	92:7:3-92:7:3	SymVirtualSemi
+id	92:7:3-93:7:4	A
+sym	94:7:5-95:7:6	SymColon
+id	96:7:7-99:7:10	Set
+sym	101:9:1-101:9:1	SymCloseVirtualBrace
+sym	101:9:1-101:9:1	SymVirtualSemi
+sym	101:9:1-104:9:4	SymOpenPragma
+kw	105:9:5-112:9:12	KwDISPLAY
+str	113:9:13-114:9:14	P
+str	115:9:15-118:9:18	suc
+str	119:9:19-120:9:20	=
+str	121:9:21-122:9:22	A
+sym	123:9:23-126:9:26	SymClosePragma
+sym	128:11:1-128:11:1	SymVirtualSemi
+sym	128:11:1-129:11:2	SymUnderscore
+sym	130:11:3-131:11:4	SymColon
+id	132:11:5-133:11:6	P
+sym	134:11:7-135:11:8	SymOpenParen
+id	135:11:8-138:11:11	suc
+id	139:11:12-143:11:16	zero
+sym	143:11:16-144:11:17	SymCloseParen
+sym	145:12:1-145:12:1	SymVirtualSemi
+sym	145:12:1-146:12:2	SymUnderscore
+sym	147:12:3-148:12:4	SymEqual
+id	149:12:5-153:12:9	zero
+comment	155:14:1-172:14:18	-- was: Nat !=< A
+comment	173:15:1-207:15:35	-- should be: Nat !=< P (suc zero)
+#end	ok	58

@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Fail/Issue385.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2013-02-27
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-39:2:16	Issue385
+kw	40:2:17-45:2:22	KwWhere
+sym	47:4:1-47:4:1	SymOpenVirtualBrace
+sym	47:4:1-47:4:1	SymCloseVirtualBrace
+sym	47:4:1-47:4:1	SymVirtualSemi
+kw	47:4:1-53:4:7	KwImport
+qid	54:4:8-66:4:20	54:4:8-61:4:15=Common	61:4:15-66:4:20=Level
+sym	67:5:1-67:5:1	SymVirtualSemi
+kw	67:5:1-71:5:5	KwOpen
+kw	72:5:6-78:5:12	KwImport
+qid	79:5:13-94:5:28	79:5:13-86:5:20=Common	86:5:20-94:5:28=Equality
+sym	96:7:1-96:7:1	SymVirtualSemi
+sym	96:7:1-99:7:4	SymOpenPragma
+kw	100:7:5-115:7:20	KwNON_TERMINATING
+sym	116:7:21-119:7:24	SymClosePragma
+sym	120:8:1-120:8:1	SymVirtualSemi
+id	120:8:1-124:8:5	loop
+sym	125:8:6-126:8:7	SymColon
+kw	127:8:8-128:8:9	KwForall
+sym	129:8:10-130:8:11	SymOpenBrace
+id	130:8:11-131:8:12	A
+sym	131:8:12-132:8:13	SymCloseBrace
+sym	132:8:13-133:8:14	SymOpenBrace
+id	133:8:14-134:8:15	x
+sym	135:8:16-136:8:17	SymColon
+id	137:8:18-138:8:19	A
+sym	138:8:19-139:8:20	SymCloseBrace
+sym	140:8:21-141:8:22	SymArrow
+id	142:8:23-143:8:24	x
+id	144:8:25-145:8:26	≡
+id	146:8:27-147:8:28	x
+sym	148:9:1-148:9:1	SymVirtualSemi
+id	148:9:1-152:9:5	loop
+sym	153:9:6-154:9:7	SymEqual
+id	155:9:8-159:9:12	loop
+sym	161:11:1-161:11:1	SymVirtualSemi
+id	161:11:1-164:11:4	bad
+sym	165:11:5-166:11:6	SymColon
+id	167:11:7-170:11:10	Set
+sym	171:12:1-171:12:1	SymVirtualSemi
+id	171:12:1-174:12:4	bad
+kw	175:12:5-182:12:12	KwRewrite
+id	183:12:13-187:12:17	loop
+sym	188:12:18-189:12:19	SymEqual
+sym	190:12:20-191:12:21	SymQuestionMark
+comment	192:13:1-244:13:53	-- this used to loop, but should no longer, instead:
+comment	246:15:1-312:15:67	-- Cannot rewrite by equation of type {A : Set _3} {x : A} → x ≡ x
+comment	313:16:1-379:16:67	-- when checking that the clause bad rewrite loop = ? has type Set
+#end	ok	51

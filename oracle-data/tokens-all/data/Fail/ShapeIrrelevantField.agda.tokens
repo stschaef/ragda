@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Fail/ShapeIrrelevantField.agda
+#filetype	AgdaFileType
+comment	1:1:1-78:1:78	-- Andreas, 2018-06-14, issue #2513, surviving shape-irrelevance annotations.
+sym	80:3:1-80:3:1	SymOpenVirtualBrace
+kw	80:3:1-86:3:7	KwRecord
+id	87:3:8-90:3:11	Foo
+sym	91:3:12-92:3:13	SymOpenParen
+id	92:3:13-93:3:14	A
+sym	94:3:15-95:3:16	SymColon
+id	96:3:17-99:3:20	Set
+sym	99:3:20-100:3:21	SymCloseParen
+sym	101:3:22-102:3:23	SymColon
+id	103:3:24-106:3:27	Set
+kw	107:3:28-112:3:33	KwWhere
+sym	115:4:3-115:4:3	SymOpenVirtualBrace
+kw	115:4:3-120:4:8	KwField
+sym	125:5:5-125:5:5	SymOpenVirtualBrace
+sym	125:5:5-126:5:6	SymAs
+id	126:5:6-142:5:22	shape-irrelevant
+id	143:5:23-146:5:26	foo
+sym	147:5:27-148:5:28	SymColon
+id	149:5:29-150:5:30	A
+sym	152:7:1-152:7:1	SymCloseVirtualBrace
+sym	152:7:1-152:7:1	SymCloseVirtualBrace
+sym	152:7:1-152:7:1	SymVirtualSemi
+id	152:7:1-156:7:5	test
+sym	157:7:6-158:7:7	SymColon
+kw	159:7:8-160:7:9	KwForall
+id	161:7:10-162:7:11	A
+sym	163:7:12-164:7:13	SymArrow
+id	165:7:14-168:7:17	Foo
+id	169:7:18-170:7:19	A
+sym	171:7:20-172:7:21	SymArrow
+id	173:7:22-174:7:23	A
+sym	175:8:1-175:8:1	SymVirtualSemi
+id	175:8:1-179:8:5	test
+id	180:8:6-181:8:7	A
+sym	182:8:8-183:8:9	SymEqual
+qid	184:8:10-191:8:17	184:8:10-188:8:14=Foo	188:8:14-191:8:17=foo
+#end	ok	37

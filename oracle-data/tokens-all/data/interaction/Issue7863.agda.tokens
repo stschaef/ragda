@@ -1,0 +1,137 @@
+#agda-tokens	1
+#file	interaction/Issue7863.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-15:1:15	-v
+str	16:1:16-35:1:35	interaction.case:40
+sym	36:1:36-39:1:39	SymClosePragma
+comment	40:2:1-75:2:36	-- Andreas, 2025-05-07, issue #7863
+comment	76:3:1-134:3:59	-- Catch error when case splitting on ill-formed variables
+sym	136:5:1-136:5:1	SymVirtualSemi
+kw	136:5:1-140:5:5	KwOpen
+kw	141:5:6-147:5:12	KwImport
+qid	148:5:13-165:5:30	148:5:13-153:5:18=Agda	153:5:18-161:5:26=Builtin	161:5:26-165:5:30=Bool
+sym	167:7:1-167:7:1	SymVirtualSemi
+id	167:7:1-169:7:3	uu
+sym	170:7:4-171:7:5	SymColon
+id	172:7:6-176:7:10	Bool
+sym	177:7:11-178:7:12	SymArrow
+id	179:7:13-183:7:17	Bool
+sym	184:8:1-184:8:1	SymVirtualSemi
+id	184:8:1-186:8:3	uu
+id	187:8:4-188:8:5	x
+sym	189:8:6-190:8:7	SymEqual
+sym	191:8:8-199:8:16	SymQuestionMark
+comment	201:8:18-211:8:28	-- C-c C-c
+comment	213:10:1-251:10:39	-- error: [Interaction.CaseSplitError]
+comment	252:11:1-304:11:53	-- a name cannot contain two consecutive underscores
+sym	306:13:1-306:13:1	SymVirtualSemi
+id	306:13:1-309:13:4	num
+sym	310:13:5-311:13:6	SymColon
+id	312:13:7-316:13:11	Bool
+sym	317:13:12-318:13:13	SymArrow
+id	319:13:14-323:13:18	Bool
+sym	324:14:1-324:14:1	SymVirtualSemi
+id	324:14:1-327:14:4	num
+id	328:14:5-329:14:6	x
+sym	330:14:7-331:14:8	SymEqual
+sym	332:14:9-340:14:17	SymQuestionMark
+comment	342:14:19-352:14:29	-- C-c C-c
+comment	354:16:1-392:16:39	-- error: [Interaction.CaseSplitError]
+comment	393:17:1-460:17:68	-- in the name 42, the part 42 is not valid because it is a literal
+sym	462:19:1-462:19:1	SymVirtualSemi
+id	462:19:1-466:19:5	semi
+sym	467:19:6-468:19:7	SymColon
+id	469:19:8-473:19:12	Bool
+sym	474:19:13-475:19:14	SymArrow
+id	476:19:15-480:19:19	Bool
+sym	481:20:1-481:20:1	SymVirtualSemi
+id	481:20:1-485:20:5	semi
+id	486:20:6-487:20:7	x
+sym	488:20:8-489:20:9	SymEqual
+sym	490:20:10-497:20:17	SymQuestionMark
+comment	499:20:19-509:20:29	-- C-c C-c
+comment	511:22:1-549:22:39	-- error: [Interaction.CaseSplitError]
+comment	550:23:1-635:23:86	-- in the name ;, the part ; is not valid because it is used to separate declarations
+sym	637:25:1-637:25:1	SymVirtualSemi
+id	637:25:1-640:25:4	par
+sym	641:25:5-642:25:6	SymColon
+id	643:25:7-647:25:11	Bool
+sym	648:25:12-649:25:13	SymArrow
+id	650:25:14-654:25:18	Bool
+sym	655:26:1-655:26:1	SymVirtualSemi
+id	655:26:1-658:26:4	par
+id	659:26:5-660:26:6	x
+sym	661:26:7-662:26:8	SymEqual
+sym	663:26:9-672:26:18	SymQuestionMark
+comment	674:26:20-684:26:30	-- C-c C-c
+comment	686:28:1-724:28:39	-- error: [Interaction.CaseSplitError]
+comment	725:29:1-817:29:93	-- in the name (x), the part (x) is not valid because it is used to parenthesize expressions
+sym	819:31:1-819:31:1	SymVirtualSemi
+id	819:31:1-821:31:3	dd
+sym	822:31:4-823:31:5	SymColon
+id	824:31:6-828:31:10	Bool
+sym	829:31:11-830:31:12	SymArrow
+id	831:31:13-835:31:17	Bool
+sym	836:32:1-836:32:1	SymVirtualSemi
+id	836:32:1-838:32:3	dd
+id	839:32:4-840:32:5	x
+sym	841:32:6-842:32:7	SymEqual
+sym	843:32:8-850:32:15	SymQuestionMark
+comment	852:34:1-890:34:39	-- error: [Interaction.CaseSplitError]
+comment	891:35:1-959:35:69	-- in the name .., the part .. is not valid because it is a modality
+sym	961:37:1-961:37:1	SymVirtualSemi
+id	961:37:1-967:37:7	pragma
+sym	969:37:9-970:37:10	SymColon
+id	971:37:11-975:37:15	Bool
+sym	976:37:16-977:37:17	SymArrow
+id	978:37:18-982:37:22	Bool
+sym	983:38:1-983:38:1	SymVirtualSemi
+id	983:38:1-989:38:7	pragma
+id	990:38:8-991:38:9	x
+sym	992:38:10-993:38:11	SymEqual
+sym	994:38:12-1002:38:20	SymQuestionMark
+comment	1004:40:1-1042:40:39	-- error: [Interaction.CaseSplitError]
+comment	1043:41:1-1119:41:77	-- in the name {-#, the part {-# is not valid because it is used for pragmas
+sym	1121:43:1-1121:43:1	SymVirtualSemi
+id	1121:43:1-1125:43:5	qual
+sym	1126:43:6-1127:43:7	SymColon
+id	1128:43:8-1132:43:12	Bool
+sym	1133:43:13-1134:43:14	SymArrow
+id	1135:43:15-1139:43:19	Bool
+sym	1140:44:1-1140:44:1	SymVirtualSemi
+id	1140:44:1-1144:44:5	qual
+id	1145:44:6-1146:44:7	x
+sym	1147:44:8-1148:44:9	SymEqual
+sym	1149:44:10-1157:44:18	SymQuestionMark
+comment	1159:46:1-1197:46:39	-- error: [Interaction.CaseSplitError]
+comment	1198:47:1-1267:47:70	-- in the name M.d, the part M.d is not valid because it is qualified
+sym	1269:49:1-1269:49:1	SymVirtualSemi
+id	1269:49:1-1272:49:4	str
+sym	1273:49:5-1274:49:6	SymColon
+id	1275:49:7-1279:49:11	Bool
+sym	1280:49:12-1281:49:13	SymArrow
+id	1282:49:14-1286:49:18	Bool
+sym	1287:50:1-1287:50:1	SymVirtualSemi
+id	1287:50:1-1290:50:4	str
+id	1291:50:5-1292:50:6	x
+sym	1293:50:7-1294:50:8	SymEqual
+sym	1295:50:9-1303:50:17	SymQuestionMark
+comment	1305:52:1-1343:52:39	-- error: [Interaction.CaseSplitError]
+comment	1344:53:1-1413:53:70	-- in the name "x", the part "x" is not valid because it is a literal
+sym	1415:55:1-1415:55:1	SymVirtualSemi
+id	1415:55:1-1418:55:4	con
+sym	1419:55:5-1420:55:6	SymColon
+id	1421:55:7-1425:55:11	Bool
+sym	1426:55:12-1427:55:13	SymArrow
+id	1428:55:14-1432:55:18	Bool
+sym	1433:56:1-1433:56:1	SymVirtualSemi
+id	1433:56:1-1436:56:4	con
+id	1437:56:5-1438:56:6	x
+sym	1439:56:7-1440:56:8	SymEqual
+sym	1441:56:9-1458:56:26	SymQuestionMark
+comment	1460:58:1-1498:58:39	-- error: [Interaction.CaseSplitError]
+comment	1499:59:1-1584:59:86	-- in the name constructor, the part constructor is not valid because it is a keyword
+#end	ok	133

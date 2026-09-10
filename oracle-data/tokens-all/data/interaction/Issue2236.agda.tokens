@@ -1,0 +1,123 @@
+#agda-tokens	1
+#file	interaction/Issue2236.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-10-04, issue #2236
+comment	37:2:1-99:2:63	-- Result splitting should not insert hidden arguments visibly
+comment	101:4:1-143:4:43	-- {-# OPTIONS -v interaction.case:100 #-}
+comment	144:5:1-178:5:35	-- {-# OPTIONS -v tc.cover:100 #-}
+comment	179:6:1-217:6:39	-- {-# OPTIONS -v reify.clause:100 #-}
+comment	218:7:1-258:7:41	-- {-# OPTIONS -v reify.implicit:100 #-}
+sym	260:9:1-260:9:1	SymOpenVirtualBrace
+id	260:9:1-267:9:8	splitMe
+sym	268:9:9-269:9:10	SymColon
+sym	270:9:11-271:9:12	SymOpenParen
+id	271:9:12-272:9:13	A
+sym	273:9:14-274:9:15	SymColon
+id	275:9:16-278:9:19	Set
+sym	278:9:19-279:9:20	SymCloseParen
+sym	280:9:21-281:9:22	SymOpenBrace
+id	281:9:22-282:9:23	B
+sym	283:9:24-284:9:25	SymColon
+id	285:9:26-288:9:29	Set
+sym	288:9:29-289:9:30	SymCloseBrace
+sym	290:9:31-291:9:32	SymArrow
+id	292:9:33-295:9:36	Set
+sym	296:10:1-296:10:1	SymVirtualSemi
+id	296:10:1-303:10:8	splitMe
+sym	304:10:9-305:10:10	SymEqual
+sym	306:10:11-310:10:15	SymQuestionMark
+comment	312:10:17-345:10:50	-- C-c C-c RET inserts hidden {B}
+sym	347:12:1-347:12:1	SymVirtualSemi
+id	347:12:1-355:12:9	splitMe'
+sym	356:12:10-357:12:11	SymColon
+sym	358:12:12-359:12:13	SymOpenParen
+id	359:12:13-360:12:14	A
+sym	361:12:15-362:12:16	SymColon
+id	363:12:17-366:12:20	Set
+sym	366:12:20-367:12:21	SymCloseParen
+sym	368:12:22-369:12:23	SymOpenBrace
+id	369:12:23-370:12:24	B
+sym	371:12:25-372:12:26	SymColon
+id	373:12:27-376:12:30	Set
+sym	376:12:30-377:12:31	SymCloseBrace
+sym	378:12:32-379:12:33	SymOpenParen
+id	379:12:33-380:12:34	C
+sym	381:12:35-382:12:36	SymColon
+id	383:12:37-386:12:40	Set
+sym	386:12:40-387:12:41	SymCloseParen
+sym	388:12:42-389:12:43	SymOpenBrace
+id	389:12:43-390:12:44	D
+sym	391:12:45-392:12:46	SymColon
+id	393:12:47-396:12:50	Set
+sym	396:12:50-397:12:51	SymCloseBrace
+sym	398:12:52-399:12:53	SymArrow
+id	400:12:54-403:12:57	Set
+sym	404:13:1-404:13:1	SymVirtualSemi
+id	404:13:1-412:13:9	splitMe'
+sym	413:13:10-414:13:11	SymEqual
+sym	415:13:12-419:13:16	SymQuestionMark
+comment	421:13:18-462:13:59	-- C-c C-c RET inserts hidden {B} and {D}
+sym	464:15:1-464:15:1	SymVirtualSemi
+id	464:15:1-473:15:10	splitMe''
+sym	474:15:11-475:15:12	SymColon
+sym	476:15:13-477:15:14	SymOpenBrace
+id	477:15:14-478:15:15	B
+sym	479:15:16-480:15:17	SymColon
+id	481:15:18-484:15:21	Set
+sym	484:15:21-485:15:22	SymCloseBrace
+sym	486:15:23-487:15:24	SymOpenParen
+id	487:15:24-488:15:25	C
+sym	489:15:26-490:15:27	SymColon
+id	491:15:28-494:15:31	Set
+sym	494:15:31-495:15:32	SymCloseParen
+sym	496:15:33-497:15:34	SymOpenBrace
+id	497:15:34-498:15:35	D
+sym	499:15:36-500:15:37	SymColon
+id	501:15:38-504:15:41	Set
+sym	504:15:41-505:15:42	SymCloseBrace
+sym	506:15:43-507:15:44	SymArrow
+id	508:15:45-511:15:48	Set
+sym	512:16:1-512:16:1	SymVirtualSemi
+id	512:16:1-521:16:10	splitMe''
+sym	522:16:11-523:16:12	SymEqual
+sym	524:16:13-528:16:17	SymQuestionMark
+comment	530:16:19-563:16:52	-- C-c C-c RET inserts hidden {D}
+sym	565:18:1-565:18:1	SymVirtualSemi
+kw	565:18:1-574:18:10	KwPostulate
+sym	577:19:3-577:19:3	SymOpenVirtualBrace
+id	577:19:3-578:19:4	N
+sym	579:19:5-580:19:6	SymColon
+id	581:19:7-584:19:10	Set
+sym	587:20:3-587:20:3	SymVirtualSemi
+id	587:20:3-588:20:4	P
+sym	589:20:5-590:20:6	SymColon
+id	591:20:7-592:20:8	N
+sym	593:20:9-594:20:10	SymArrow
+id	595:20:11-598:20:14	Set
+sym	600:22:1-600:22:1	SymCloseVirtualBrace
+sym	600:22:1-600:22:1	SymVirtualSemi
+id	600:22:1-604:22:5	test
+sym	605:22:6-606:22:7	SymColon
+sym	607:22:8-608:22:9	SymOpenParen
+id	608:22:9-609:22:10	A
+sym	610:22:11-611:22:12	SymColon
+id	612:22:13-615:22:16	Set
+sym	615:22:16-616:22:17	SymCloseParen
+sym	617:22:18-618:22:19	SymArrow
+kw	619:22:20-620:22:21	KwForall
+sym	621:22:22-622:22:23	SymOpenBrace
+id	622:22:23-623:22:24	n
+sym	623:22:24-624:22:25	SymCloseBrace
+sym	625:22:26-626:22:27	SymArrow
+id	627:22:28-628:22:29	P
+id	629:22:30-630:22:31	n
+sym	631:22:32-632:22:33	SymArrow
+id	633:22:34-636:22:37	Set
+sym	637:23:1-637:23:1	SymVirtualSemi
+id	637:23:1-641:23:5	test
+sym	642:23:6-643:23:7	SymEqual
+sym	644:23:8-648:23:12	SymQuestionMark
+comment	649:23:13-682:23:46	-- C-c C-c RET inserts hidden {n}
+comment	684:25:1-698:25:15	-- Correct is:
+comment	699:26:1-738:26:40	-- No hidden arguments inserted on lhs.
+#end	ok	119

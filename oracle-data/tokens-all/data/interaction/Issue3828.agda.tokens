@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	interaction/Issue3828.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwData
+id	7:2:6-11:2:10	Type
+sym	12:2:11-13:2:12	SymColon
+id	14:2:13-17:2:16	Set
+kw	18:2:17-23:2:22	KwWhere
+sym	26:3:3-26:3:3	SymOpenVirtualBrace
+id	26:3:3-27:3:4	A
+id	28:3:5-29:3:6	B
+sym	30:3:7-31:3:8	SymColon
+id	32:3:9-36:3:13	Type
+sym	38:5:1-38:5:1	SymCloseVirtualBrace
+sym	38:5:1-38:5:1	SymVirtualSemi
+id	38:5:1-39:5:2	f
+sym	40:5:3-41:5:4	SymColon
+id	42:5:5-46:5:9	Type
+sym	47:5:10-48:5:11	SymArrow
+id	49:5:12-53:5:16	Type
+sym	54:5:17-55:5:18	SymArrow
+id	56:5:19-60:5:23	Type
+sym	61:6:1-61:6:1	SymVirtualSemi
+id	61:6:1-62:6:2	f
+id	63:6:3-64:6:4	A
+id	65:6:5-66:6:6	t
+sym	67:6:7-68:6:8	SymEqual
+id	69:6:9-70:6:10	t
+sym	71:7:1-71:7:1	SymVirtualSemi
+id	71:7:1-72:7:2	f
+id	73:7:3-74:7:4	t
+sym	75:7:5-76:7:6	SymEqual
+sym	77:7:7-82:7:12	SymQuestionMark
+comment	84:9:1-170:9:87	-- WAS: Case-splitting t yields an internal error on Agda/TypeChecking/Coverage.hs:467
+comment	172:11:1-216:11:45	-- SHOULD: produce the following definition:
+comment	217:12:1-242:12:26	-- f : Type → Type → Type
+comment	243:13:1-255:13:13	-- f A t = t
+comment	256:14:1-269:14:14	-- f B = {!!}
+#end	ok	36

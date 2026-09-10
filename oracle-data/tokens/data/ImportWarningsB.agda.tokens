@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	ImportWarningsB.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-23:1:23	ImportWarningsB
+kw	24:1:24-29:1:29	KwWhere
+comment	31:3:1-101:3:71	-- all of the following files have warnings, which should be displayed
+comment	102:4:1-127:4:26	-- when loading this file
+sym	129:6:1-129:6:1	SymOpenVirtualBrace
+sym	129:6:1-129:6:1	SymCloseVirtualBrace
+sym	129:6:1-129:6:1	SymVirtualSemi
+kw	129:6:1-135:6:7	KwImport
+id	136:6:8-145:6:17	Issue2243
+sym	146:7:1-146:7:1	SymVirtualSemi
+kw	146:7:1-152:7:7	KwImport
+id	153:7:8-166:7:21	Issue708quote
+sym	167:8:1-167:8:1	SymVirtualSemi
+kw	167:8:1-173:8:7	KwImport
+id	174:8:8-194:8:28	RewritingEmptyPragma
+sym	195:9:1-195:9:1	SymVirtualSemi
+kw	195:9:1-201:9:7	KwImport
+id	202:9:8-213:9:19	Unreachable
+comment	215:11:1-255:11:41	-- also this warning should be displayed
+sym	256:12:1-256:12:1	SymVirtualSemi
+sym	256:12:1-259:12:4	SymOpenPragma
+kw	260:12:5-267:12:12	KwREWRITE
+sym	268:12:13-271:12:16	SymClosePragma
+#end	ok	25

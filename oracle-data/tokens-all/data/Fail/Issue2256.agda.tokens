@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Fail/Issue2256.agda
+#filetype	AgdaFileType
+comment	1:1:1-45:1:45	-- Andreas, 2016-10-12 AIM XXIV, issue #2256
+sym	47:3:1-47:3:1	SymOpenVirtualBrace
+kw	47:3:1-51:3:5	KwOpen
+kw	52:3:6-58:3:12	KwImport
+qid	59:3:13-74:3:28	59:3:13-66:3:20=Common	66:3:20-74:3:28=Equality
+sym	76:5:1-76:5:1	SymVirtualSemi
+kw	76:5:1-82:5:7	KwModule
+sym	83:5:8-84:5:9	SymUnderscore
+id	85:5:10-86:5:11	a
+sym	87:5:12-88:5:13	SymOpenParen
+id	88:5:13-89:5:14	A
+sym	90:5:15-91:5:16	SymColon
+id	92:5:17-95:5:20	Set
+id	96:5:21-97:5:22	a
+sym	97:5:22-98:5:23	SymCloseParen
+kw	99:5:24-104:5:29	KwWhere
+sym	106:7:1-106:7:1	SymOpenVirtualBrace
+sym	106:7:1-106:7:1	SymCloseVirtualBrace
+sym	106:7:1-106:7:1	SymVirtualSemi
+kw	106:7:1-110:7:5	KwData
+id	111:7:6-112:7:7	⊥
+sym	113:7:8-114:7:9	SymColon
+id	115:7:10-118:7:13	Set
+kw	119:7:14-124:7:19	KwWhere
+sym	126:9:1-126:9:1	SymOpenVirtualBrace
+sym	126:9:1-126:9:1	SymCloseVirtualBrace
+sym	126:9:1-126:9:1	SymVirtualSemi
+id	126:9:1-129:9:4	abs
+sym	130:9:5-131:9:6	SymColon
+id	132:9:7-133:9:8	⊥
+sym	134:9:9-135:9:10	SymArrow
+id	136:9:11-139:9:14	Set
+id	140:9:15-141:9:16	a
+sym	142:10:1-142:10:1	SymVirtualSemi
+id	142:10:1-145:10:4	abs
+sym	146:10:5-147:10:6	SymEqual
+sym	148:10:7-149:10:8	SymLambda
+sym	149:10:8-150:10:9	SymOpenParen
+sym	150:10:9-151:10:10	SymCloseParen
+sym	153:12:1-153:12:1	SymVirtualSemi
+id	153:12:1-157:12:5	test
+sym	158:12:6-159:12:7	SymColon
+sym	160:12:8-161:12:9	SymOpenParen
+id	161:12:9-162:12:10	x
+sym	163:12:11-164:12:12	SymColon
+id	165:12:13-166:12:14	⊥
+sym	166:12:14-167:12:15	SymCloseParen
+sym	168:12:16-169:12:17	SymArrow
+id	170:12:18-173:12:21	abs
+id	174:12:22-175:12:23	x
+id	176:12:24-177:12:25	≡
+id	178:12:26-179:12:27	A
+sym	180:13:1-180:13:1	SymVirtualSemi
+id	180:13:1-184:13:5	test
+id	185:13:6-186:13:7	x
+sym	187:13:8-188:13:9	SymEqual
+id	189:13:10-193:13:14	refl
+comment	195:15:1-208:15:14	-- ERROR WAS:
+comment	209:16:1-243:16:35	-- (λ ()) a A x != A of type Set a
+comment	244:17:1-304:17:61	-- when checking that the expression refl has type abs x ≡ A
+comment	306:19:1-318:19:13	-- EXPECTED:
+comment	319:20:1-349:20:31	-- (λ ()) x != A of type Set a
+comment	350:21:1-410:21:61	-- when checking that the expression refl has type abs x ≡ A
+#end	ok	63

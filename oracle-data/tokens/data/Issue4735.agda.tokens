@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Issue4735.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-46:4:29	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-46:4:29=Nat
+kw	47:4:30-55:4:38	KwRenaming
+sym	56:4:39-57:4:40	SymOpenParen
+id	57:4:40-60:4:43	Nat
+id	61:4:44-63:4:46	to
+id	64:4:47-70:4:53	Nombre
+sym	70:4:53-71:4:54	SymCloseParen
+sym	72:5:1-72:5:1	SymVirtualSemi
+kw	72:5:1-76:5:5	KwOpen
+kw	77:5:6-83:5:12	KwImport
+qid	84:5:13-105:5:34	84:5:13-89:5:18=Agda	89:5:18-97:5:26=Builtin	97:5:26-105:5:34=Equality
+sym	106:6:1-106:6:1	SymVirtualSemi
+kw	106:6:1-110:6:5	KwOpen
+kw	111:6:6-117:6:12	KwImport
+qid	118:6:13-137:6:32	118:6:13-123:6:18=Agda	123:6:18-131:6:26=Builtin	131:6:26-137:6:32=String
+sym	138:7:1-138:7:1	SymVirtualSemi
+kw	138:7:1-142:7:5	KwOpen
+kw	143:7:6-149:7:12	KwImport
+qid	150:7:13-173:7:36	150:7:13-155:7:18=Agda	155:7:18-163:7:26=Builtin	163:7:26-173:7:36=Reflection
+sym	175:9:1-175:9:1	SymVirtualSemi
+id	175:9:1-181:9:7	check₁
+sym	182:9:8-183:9:9	SymColon
+id	184:9:10-197:9:23	primShowQName
+sym	198:9:24-199:9:25	SymOpenParen
+kw	199:9:25-204:9:30	KwQuote
+id	205:9:31-211:9:37	Nombre
+sym	211:9:37-212:9:38	SymCloseParen
+id	213:9:39-214:9:40	≡
+lit	215:9:41-237:9:63	LitString	Agda.Builtin.Nat.Nat
+sym	238:10:1-238:10:1	SymVirtualSemi
+id	238:10:1-244:10:7	check₁
+sym	245:10:8-246:10:9	SymEqual
+id	247:10:10-251:10:14	refl
+sym	253:12:1-253:12:1	SymVirtualSemi
+id	253:12:1-259:12:7	check₂
+sym	260:12:8-261:12:9	SymColon
+id	262:12:10-275:12:23	primShowQName
+sym	276:12:24-277:12:25	SymOpenParen
+kw	277:12:25-282:12:30	KwQuote
+qid	283:12:31-303:12:51	283:12:31-288:12:36=Agda	288:12:36-296:12:44=Builtin	296:12:44-300:12:48=Nat	300:12:48-303:12:51=Nat
+sym	303:12:51-304:12:52	SymCloseParen
+id	305:12:53-306:12:54	≡
+lit	307:12:55-329:12:77	LitString	Agda.Builtin.Nat.Nat
+sym	330:13:1-330:13:1	SymVirtualSemi
+id	330:13:1-336:13:7	check₂
+sym	337:13:8-338:13:9	SymEqual
+id	339:13:10-343:13:14	refl
+#end	ok	56

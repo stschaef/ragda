@@ -1,0 +1,124 @@
+#agda-tokens	1
+#file	Succeed/Issue5358.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2021-05-07, issue #5358 reported by ecavallo
+comment	58:2:1-124:2:67	-- Do not expand clauses with tactics attached to the target type!
+sym	126:4:1-126:4:1	SymOpenVirtualBrace
+kw	126:4:1-130:4:5	KwOpen
+kw	131:4:6-137:4:12	KwImport
+qid	138:4:13-155:4:30	138:4:13-143:4:18=Agda	143:4:18-151:4:26=Builtin	151:4:26-155:4:30=Unit
+sym	156:5:1-156:5:1	SymVirtualSemi
+kw	156:5:1-160:5:5	KwOpen
+kw	161:5:6-167:5:12	KwImport
+qid	168:5:13-185:5:30	168:5:13-173:5:18=Agda	173:5:18-181:5:26=Builtin	181:5:26-185:5:30=Bool
+sym	186:6:1-186:6:1	SymVirtualSemi
+kw	186:6:1-190:6:5	KwOpen
+kw	191:6:6-197:6:12	KwImport
+qid	198:6:13-221:6:36	198:6:13-203:6:18=Agda	203:6:18-211:6:26=Builtin	211:6:26-221:6:36=Reflection
+kw	222:6:37-230:6:45	KwRenaming
+sym	231:6:46-232:6:47	SymOpenParen
+id	232:6:47-238:6:53	bindTC
+id	239:6:54-241:6:56	to
+id	242:6:57-247:6:62	_>>=_
+sym	247:6:62-248:6:63	SymCloseParen
+sym	250:8:1-250:8:1	SymVirtualSemi
+id	250:8:1-259:8:10	defaultTo
+sym	260:8:11-261:8:12	SymColon
+sym	262:8:13-263:8:14	SymOpenBrace
+id	263:8:14-264:8:15	A
+sym	265:8:16-266:8:17	SymColon
+id	267:8:18-270:8:21	Set
+sym	270:8:21-271:8:22	SymCloseBrace
+sym	272:8:23-273:8:24	SymOpenParen
+id	273:8:24-274:8:25	x
+sym	275:8:26-276:8:27	SymColon
+id	277:8:28-278:8:29	A
+sym	278:8:29-279:8:30	SymCloseParen
+sym	280:8:31-281:8:32	SymArrow
+id	282:8:33-286:8:37	Term
+sym	287:8:38-288:8:39	SymArrow
+id	289:8:40-291:8:42	TC
+id	292:8:43-293:8:44	⊤
+sym	294:9:1-294:9:1	SymVirtualSemi
+id	294:9:1-303:9:10	defaultTo
+id	304:9:11-305:9:12	x
+id	306:9:13-310:9:17	goal
+sym	311:9:18-312:9:19	SymEqual
+kw	313:9:20-315:9:22	KwDo
+sym	318:10:3-318:10:3	SymOpenVirtualBrace
+id	318:10:3-320:10:5	`x
+id	321:10:6-322:10:7	←
+id	323:10:8-330:10:15	quoteTC
+id	331:10:16-332:10:17	x
+sym	335:11:3-335:11:3	SymVirtualSemi
+id	335:11:3-340:11:8	unify
+id	341:11:9-345:11:13	goal
+id	346:11:14-348:11:16	`x
+sym	350:13:1-350:13:1	SymCloseVirtualBrace
+sym	350:13:1-350:13:1	SymVirtualSemi
+kw	350:13:1-356:13:7	KwRecord
+id	357:13:8-362:13:13	Class
+sym	363:13:14-364:13:15	SymColon
+id	365:13:16-368:13:19	Set
+kw	369:13:20-374:13:25	KwWhere
+sym	377:14:3-377:14:3	SymOpenVirtualBrace
+kw	377:14:3-388:14:14	KwConstructor
+id	389:14:15-392:14:18	con
+sym	395:15:3-395:15:3	SymVirtualSemi
+kw	395:15:3-400:15:8	KwField
+sym	405:16:5-405:16:5	SymOpenVirtualBrace
+id	405:16:5-406:16:6	x
+sym	407:16:7-408:16:8	SymColon
+id	409:16:9-413:16:13	Bool
+sym	414:16:14-415:16:15	SymArrow
+id	416:16:16-420:16:20	Bool
+sym	425:17:5-425:17:5	SymVirtualSemi
+sym	425:17:5-426:17:6	SymAs
+sym	426:17:6-427:17:7	SymOpenParen
+kw	427:17:7-433:17:13	KwTactic
+id	434:17:14-443:17:23	defaultTo
+id	444:17:24-445:17:25	x
+sym	445:17:25-446:17:26	SymCloseParen
+sym	447:17:27-448:17:28	SymOpenBrace
+id	448:17:28-449:17:29	y
+sym	449:17:29-450:17:30	SymCloseBrace
+sym	451:17:31-452:17:32	SymColon
+id	453:17:33-457:17:37	Bool
+sym	458:17:38-459:17:39	SymArrow
+id	460:17:40-464:17:44	Bool
+sym	465:18:1-465:18:1	SymCloseVirtualBrace
+sym	465:18:1-465:18:1	SymCloseVirtualBrace
+sym	465:18:1-465:18:1	SymVirtualSemi
+kw	465:18:1-469:18:5	KwOpen
+id	470:18:6-475:18:11	Class
+comment	477:20:1-501:20:25	{- Correctly succeeds -}
+sym	502:21:1-502:21:1	SymVirtualSemi
+id	502:21:1-507:21:6	testA
+sym	508:21:7-509:21:8	SymColon
+id	510:21:9-515:21:14	Class
+sym	516:22:1-516:22:1	SymVirtualSemi
+id	516:22:1-521:22:6	testA
+sym	522:22:7-523:22:8	SymEqual
+id	524:22:9-527:22:12	con
+sym	528:22:13-529:22:14	SymOpenParen
+sym	529:22:14-530:22:15	SymLambda
+id	531:22:16-532:22:17	b
+sym	533:22:18-534:22:19	SymArrow
+id	535:22:20-536:22:21	b
+sym	536:22:21-537:22:22	SymCloseParen
+comment	539:24:1-1071:43:3	{-\n  WAS: Incorrectly fails with:\n  Bool → Bool !=< Bool\n  when checking that the inferred type of an application\n    Bool → Bool\n  matches the expected type\n    Bool\n\nWhat is happening here?\n\n  - The coverage checker detects a missing clause\n    testB .y : @(tactic defaultTo x) {Bool → Bool}.\n\n  - It expands this to testB .y b : @(tactic defaultTo x) {Bool},\n    eliminating the function type.\n\n  - It then runs the tactic at the wrong type.\n\nA fix is to not expand the clause if there is a tactic attached to the projections.\n-}
+sym	1073:45:1-1073:45:1	SymVirtualSemi
+id	1073:45:1-1078:45:6	testB
+sym	1079:45:7-1080:45:8	SymColon
+id	1081:45:9-1086:45:14	Class
+sym	1087:46:1-1087:46:1	SymVirtualSemi
+id	1087:46:1-1092:46:6	testB
+sym	1093:46:7-1094:46:8	SymDot
+id	1094:46:8-1095:46:9	x
+sym	1096:46:10-1097:46:11	SymEqual
+sym	1098:46:12-1099:46:13	SymLambda
+id	1100:46:14-1101:46:15	b
+sym	1102:46:16-1103:46:17	SymArrow
+id	1104:46:18-1105:46:19	b
+comment	1107:48:1-1124:48:18	-- Should succeed
+#end	ok	120

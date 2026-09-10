@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Succeed/Issue760.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue760
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-30:3:7	KwModule
+id	31:3:8-32:3:9	M
+kw	33:3:10-38:3:15	KwWhere
+sym	41:4:3-41:4:3	SymOpenVirtualBrace
+id	41:4:3-42:4:4	A
+sym	43:4:5-44:4:6	SymColon
+id	45:4:7-49:4:11	Set₂
+sym	52:5:3-52:5:3	SymVirtualSemi
+id	52:5:3-53:5:4	A
+sym	54:5:5-55:5:6	SymEqual
+id	56:5:7-60:5:11	Set₁
+sym	62:7:1-62:7:1	SymCloseVirtualBrace
+sym	62:7:1-62:7:1	SymVirtualSemi
+kw	62:7:1-70:7:9	KwAbstract
+sym	73:8:3-73:8:3	SymOpenVirtualBrace
+id	73:8:3-74:8:4	B
+sym	75:8:5-76:8:6	SymColon
+id	77:8:7-81:8:11	Set₁
+sym	84:9:3-84:9:3	SymVirtualSemi
+id	84:9:3-85:9:4	B
+sym	86:9:5-87:9:6	SymEqual
+id	88:9:7-91:9:10	Set
+sym	95:11:3-95:11:3	SymVirtualSemi
+kw	95:11:3-99:11:7	KwOpen
+id	100:11:8-101:11:9	M
+kw	102:11:10-108:11:16	KwPublic
+comment	110:11:18-126:11:34	-- Not abstract.
+sym	131:14:3-131:14:3	SymVirtualSemi
+id	131:14:3-132:14:4	C
+sym	133:14:5-134:14:6	SymColon
+id	135:14:7-139:14:11	Set₁
+sym	142:15:3-142:15:3	SymVirtualSemi
+id	142:15:3-143:15:4	C
+sym	144:15:5-145:15:6	SymEqual
+id	146:15:7-147:15:8	F
+kw	148:15:9-153:15:14	KwWhere
+sym	158:16:5-158:16:5	SymOpenVirtualBrace
+id	158:16:5-159:16:6	F
+sym	160:16:7-161:16:8	SymColon
+id	162:16:9-166:16:13	Set₁
+sym	171:17:5-171:17:5	SymVirtualSemi
+id	171:17:5-172:17:6	F
+sym	173:17:7-174:17:8	SymEqual
+id	175:17:9-178:17:12	Set
+comment	179:17:13-235:17:69	-- where clauses declare an anonymous open public module
+comment	248:18:13-287:18:52	-- but we should not see any error here
+sym	289:20:1-289:20:1	SymCloseVirtualBrace
+sym	289:20:1-289:20:1	SymCloseVirtualBrace
+sym	289:20:1-289:20:1	SymVirtualSemi
+id	289:20:1-296:20:8	InScope
+sym	297:20:9-298:20:10	SymColon
+id	299:20:11-300:20:12	A
+sym	301:21:1-301:21:1	SymVirtualSemi
+id	301:21:1-308:21:8	InScope
+sym	309:21:9-310:21:10	SymEqual
+id	311:21:11-314:21:14	Set
+sym	316:23:1-316:23:1	SymVirtualSemi
+kw	316:23:1-323:23:8	KwPrivate
+sym	326:24:3-326:24:3	SymOpenVirtualBrace
+id	326:24:3-327:24:4	D
+sym	328:24:5-329:24:6	SymColon
+id	330:24:7-334:24:11	Set₁
+sym	337:25:3-337:25:3	SymVirtualSemi
+id	337:25:3-338:25:4	D
+sym	339:25:5-340:25:6	SymEqual
+id	341:25:7-344:25:10	Set
+sym	348:27:3-348:27:3	SymVirtualSemi
+kw	348:27:3-352:27:7	KwOpen
+id	353:27:8-354:27:9	M
+kw	355:27:10-361:27:16	KwPublic
+comment	363:27:18-384:27:39	-- Private & public?!
+sym	388:29:3-388:29:3	SymVirtualSemi
+id	388:29:3-389:29:4	E
+sym	390:29:5-391:29:6	SymColon
+id	392:29:7-396:29:11	Set₁
+sym	399:30:3-399:30:3	SymVirtualSemi
+id	399:30:3-400:30:4	E
+sym	401:30:5-402:30:6	SymEqual
+id	403:30:7-404:30:8	F
+kw	405:30:9-410:30:14	KwWhere
+sym	415:31:5-415:31:5	SymOpenVirtualBrace
+id	415:31:5-416:31:6	F
+sym	417:31:7-418:31:8	SymEqual
+id	419:31:9-422:31:12	Set
+comment	423:31:13-479:31:69	-- where clauses declare an anonymous open public module
+comment	492:32:13-531:32:52	-- but we should not see any error here
+#end	ok	93

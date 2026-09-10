@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	interaction/Issue3337.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--prop
+sym	20:1:20-23:1:23	SymClosePragma
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-34:3:10	KwPostulate
+sym	37:4:3-37:4:3	SymOpenVirtualBrace
+id	37:4:3-38:4:4	P
+sym	39:4:5-40:4:6	SymColon
+id	41:4:7-45:4:11	Prop
+sym	48:5:3-48:5:3	SymVirtualSemi
+id	48:5:3-49:5:4	p
+sym	50:5:5-51:5:6	SymColon
+id	52:5:7-53:5:8	P
+comment	55:7:1-89:7:35	-- C-c C-n should print `p` as `_`
+sym	91:9:1-91:9:1	SymCloseVirtualBrace
+sym	91:9:1-91:9:1	SymVirtualSemi
+kw	91:9:1-97:9:7	KwRecord
+id	98:9:8-101:9:11	Box
+sym	102:9:12-103:9:13	SymOpenParen
+id	103:9:13-104:9:14	X
+sym	105:9:15-106:9:16	SymColon
+id	107:9:17-111:9:21	Prop
+sym	111:9:21-112:9:22	SymCloseParen
+sym	113:9:23-114:9:24	SymColon
+id	115:9:25-118:9:28	Set
+kw	119:9:29-124:9:34	KwWhere
+sym	127:10:3-127:10:3	SymOpenVirtualBrace
+kw	127:10:3-138:10:14	KwConstructor
+id	139:10:15-142:10:18	box
+sym	145:11:3-145:11:3	SymVirtualSemi
+kw	145:11:3-150:11:8	KwField
+sym	151:11:9-151:11:9	SymOpenVirtualBrace
+id	151:11:9-156:11:14	unbox
+sym	157:11:15-158:11:16	SymColon
+id	159:11:17-160:11:18	X
+sym	161:12:1-161:12:1	SymCloseVirtualBrace
+sym	161:12:1-161:12:1	SymCloseVirtualBrace
+sym	161:12:1-161:12:1	SymVirtualSemi
+kw	161:12:1-165:12:5	KwOpen
+id	166:12:6-169:12:9	Box
+sym	171:14:1-171:14:1	SymVirtualSemi
+id	171:14:1-175:14:5	test
+sym	176:14:6-177:14:7	SymColon
+id	178:14:8-179:14:9	P
+sym	180:14:10-181:14:11	SymArrow
+id	182:14:12-185:14:15	Box
+id	186:14:16-187:14:17	P
+sym	188:15:1-188:15:1	SymVirtualSemi
+id	188:15:1-192:15:5	test
+sym	193:15:6-194:15:7	SymEqual
+sym	195:15:8-196:15:9	SymLambda
+id	197:15:10-198:15:11	x
+sym	199:15:12-200:15:13	SymArrow
+id	201:15:14-204:15:17	box
+id	205:15:18-206:15:19	x
+comment	208:17:1-255:17:48	-- C-c C-n should print `test` as `λ x → box _`
+#end	ok	58

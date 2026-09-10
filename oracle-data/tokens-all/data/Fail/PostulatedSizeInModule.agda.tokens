@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/PostulatedSizeInModule.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--sized-types
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-36:3:5	KwOpen
+kw	37:3:6-43:3:12	KwImport
+qid	44:3:13-55:3:24	44:3:13-51:3:20=Common	51:3:20-55:3:24=Size
+sym	57:5:1-57:5:1	SymVirtualSemi
+kw	57:5:1-63:5:7	KwModule
+sym	64:5:8-65:5:9	SymUnderscore
+sym	66:5:10-67:5:11	SymOpenParen
+id	67:5:11-68:5:12	A
+sym	69:5:13-70:5:14	SymColon
+id	71:5:15-74:5:18	Set
+sym	74:5:18-75:5:19	SymCloseParen
+kw	76:5:20-81:5:25	KwWhere
+sym	83:7:1-83:7:1	SymOpenVirtualBrace
+sym	83:7:1-83:7:1	SymCloseVirtualBrace
+sym	83:7:1-83:7:1	SymVirtualSemi
+kw	83:7:1-92:7:10	KwPostulate
+sym	93:7:11-93:7:11	SymOpenVirtualBrace
+id	93:7:11-94:7:12	i
+sym	95:7:13-96:7:14	SymColon
+id	97:7:15-101:7:19	Size
+#end	ok	26

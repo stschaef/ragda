@@ -1,0 +1,92 @@
+#agda-tokens	1
+#file	Fail/Issue4484b.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-35:2:34	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-35:2:34=Equality
+sym	36:3:1-36:3:1	SymVirtualSemi
+kw	36:3:1-40:3:5	KwOpen
+kw	41:3:6-47:3:12	KwImport
+qid	48:3:13-64:3:29	48:3:13-53:3:18=Agda	53:3:18-61:3:26=Builtin	61:3:26-64:3:29=Nat
+sym	66:5:1-66:5:1	SymVirtualSemi
+kw	66:5:1-72:5:7	KwRecord
+id	73:5:8-78:5:13	NoEta
+sym	79:5:14-80:5:15	SymColon
+id	81:5:16-84:5:19	Set
+kw	85:5:20-90:5:25	KwWhere
+sym	93:6:3-93:6:3	SymOpenVirtualBrace
+kw	93:6:3-108:6:18	KwNoEta
+sym	111:7:3-111:7:3	SymVirtualSemi
+kw	111:7:3-122:7:14	KwConstructor
+id	123:7:15-126:7:18	_,_
+sym	129:8:3-129:8:3	SymVirtualSemi
+kw	129:8:3-134:8:8	KwField
+sym	135:8:9-135:8:9	SymOpenVirtualBrace
+id	135:8:9-138:8:12	fst
+sym	139:8:13-140:8:14	SymColon
+id	141:8:15-144:8:18	Nat
+sym	153:9:9-153:9:9	SymVirtualSemi
+id	153:9:9-156:9:12	snd
+sym	157:9:13-158:9:14	SymColon
+id	159:9:15-162:9:18	Nat
+sym	164:11:1-164:11:1	SymCloseVirtualBrace
+sym	164:11:1-164:11:1	SymCloseVirtualBrace
+sym	164:11:1-164:11:1	SymVirtualSemi
+kw	164:11:1-168:11:5	KwOpen
+id	169:11:6-174:11:11	NoEta
+sym	176:13:1-176:13:1	SymVirtualSemi
+kw	176:13:1-180:13:5	KwData
+id	181:13:6-182:13:7	⊥
+sym	183:13:8-184:13:9	SymColon
+id	185:13:10-188:13:13	Set
+kw	189:13:14-194:13:19	KwWhere
+sym	196:15:1-196:15:1	SymOpenVirtualBrace
+sym	196:15:1-196:15:1	SymCloseVirtualBrace
+sym	196:15:1-196:15:1	SymVirtualSemi
+id	196:15:1-205:15:10	soft-fail
+sym	206:15:11-207:15:12	SymColon
+sym	208:15:13-209:15:14	SymOpenParen
+id	209:15:14-210:15:15	a
+sym	211:15:16-212:15:17	SymColon
+id	213:15:18-218:15:23	NoEta
+sym	218:15:23-219:15:24	SymCloseParen
+sym	220:15:25-221:15:26	SymOpenParen
+id	221:15:26-222:15:27	x
+sym	223:15:28-224:15:29	SymColon
+id	225:15:30-228:15:33	Nat
+sym	228:15:33-229:15:34	SymCloseParen
+sym	230:15:35-231:15:36	SymArrow
+sym	232:15:37-233:15:38	SymOpenParen
+id	233:15:38-236:15:41	fst
+id	237:15:42-238:15:43	a
+id	239:15:44-240:15:45	,
+id	241:15:46-242:15:47	x
+sym	242:15:47-243:15:48	SymCloseParen
+id	244:15:49-245:15:50	≡
+id	246:15:51-247:15:52	a
+sym	248:15:53-249:15:54	SymArrow
+id	250:15:55-251:15:56	⊥
+sym	252:16:1-252:16:1	SymVirtualSemi
+id	252:16:1-261:16:10	soft-fail
+id	262:16:11-263:16:12	a
+id	264:16:13-265:16:14	x
+sym	266:16:15-267:16:16	SymOpenParen
+sym	267:16:16-268:16:17	SymCloseParen
+comment	270:16:19-309:16:58	-- Should be yellow (not sure if empty)
+sym	311:18:1-311:18:1	SymVirtualSemi
+id	311:18:1-315:18:5	loop
+sym	316:18:6-317:18:7	SymColon
+id	318:18:8-319:18:9	⊥
+sym	320:19:1-320:19:1	SymVirtualSemi
+id	320:19:1-324:19:5	loop
+sym	325:19:6-326:19:7	SymEqual
+id	327:19:8-336:19:17	soft-fail
+sym	337:19:18-338:19:19	SymOpenParen
+lit	338:19:19-339:19:20	LitNat	0
+id	340:19:21-341:19:22	,
+lit	342:19:23-343:19:24	LitNat	0
+sym	343:19:24-344:19:25	SymCloseParen
+lit	345:19:26-346:19:27	LitNat	0
+id	347:19:28-351:19:32	refl
+#end	ok	88

@@ -1,0 +1,150 @@
+#agda-tokens	1
+#file	Succeed/DotPatternIrrelevantIndex.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2026-08-28, while working on issue #8699.
+comment	55:2:1-105:2:51	-- Irrelevant dot pattern rejected without reason.
+comment	106:3:1-163:3:58	-- The corresponding Prop versions were not rejected, see
+comment	164:4:1-204:4:41	-- test/Succeed/DotPatternPropIndex.agda
+sym	206:6:1-206:6:1	SymOpenVirtualBrace
+sym	206:6:1-209:6:4	SymOpenPragma
+kw	210:6:5-217:6:12	KwOPTIONS
+str	218:6:13-235:6:30	--show-irrelevant
+sym	236:6:31-239:6:34	SymClosePragma
+sym	241:8:1-241:8:1	SymVirtualSemi
+kw	241:8:1-245:8:5	KwData
+id	246:8:6-249:8:9	Nat
+sym	250:8:10-251:8:11	SymColon
+id	252:8:12-255:8:15	Set
+kw	256:8:16-261:8:21	KwWhere
+sym	264:9:3-264:9:3	SymOpenVirtualBrace
+id	264:9:3-268:9:7	zero
+sym	269:9:8-270:9:9	SymColon
+id	271:9:10-274:9:13	Nat
+sym	277:10:3-277:10:3	SymVirtualSemi
+id	277:10:3-280:10:6	suc
+sym	281:10:7-282:10:8	SymColon
+sym	283:10:9-284:10:10	SymOpenParen
+id	284:10:10-285:10:11	n
+sym	286:10:12-287:10:13	SymColon
+id	288:10:14-291:10:17	Nat
+sym	291:10:17-292:10:18	SymCloseParen
+sym	293:10:19-294:10:20	SymArrow
+id	295:10:21-298:10:24	Nat
+sym	300:12:1-300:12:1	SymCloseVirtualBrace
+sym	300:12:1-300:12:1	SymVirtualSemi
+kw	300:12:1-304:12:5	KwData
+id	305:12:6-306:12:7	D
+sym	307:12:8-308:12:9	SymColon
+sym	309:12:10-310:12:11	SymDot
+id	310:12:11-313:12:14	Nat
+sym	314:12:15-315:12:16	SymArrow
+id	316:12:17-319:12:20	Set
+kw	320:12:21-325:12:26	KwWhere
+sym	328:13:3-328:13:3	SymOpenVirtualBrace
+id	328:13:3-329:13:4	c
+sym	330:13:5-331:13:6	SymColon
+sym	332:13:7-333:13:8	SymDot
+sym	333:13:8-334:13:9	SymOpenParen
+id	334:13:9-335:13:10	m
+sym	336:13:11-337:13:12	SymColon
+id	338:13:13-341:13:16	Nat
+sym	341:13:16-342:13:17	SymCloseParen
+sym	343:13:18-344:13:19	SymArrow
+id	345:13:20-346:13:21	D
+sym	347:13:22-348:13:23	SymOpenParen
+id	348:13:23-351:13:26	suc
+id	352:13:27-353:13:28	m
+sym	353:13:28-354:13:29	SymCloseParen
+sym	356:15:1-356:15:1	SymCloseVirtualBrace
+sym	356:15:1-356:15:1	SymVirtualSemi
+id	356:15:1-357:15:2	f
+sym	358:15:3-359:15:4	SymColon
+sym	360:15:5-361:15:6	SymDot
+sym	361:15:6-362:15:7	SymOpenParen
+id	362:15:7-363:15:8	n
+sym	364:15:9-365:15:10	SymColon
+id	366:15:11-369:15:14	Nat
+sym	369:15:14-370:15:15	SymCloseParen
+sym	371:15:16-372:15:17	SymArrow
+id	373:15:18-374:15:19	D
+id	375:15:20-376:15:21	n
+sym	377:15:22-378:15:23	SymArrow
+id	379:15:24-382:15:27	Set
+sym	383:16:1-383:16:1	SymVirtualSemi
+id	383:16:1-384:16:2	f
+sym	385:16:3-386:16:4	SymDot
+sym	386:16:4-387:16:5	SymOpenParen
+id	387:16:5-390:16:8	suc
+id	391:16:9-392:16:10	m
+sym	392:16:10-393:16:11	SymCloseParen
+sym	394:16:12-395:16:13	SymOpenParen
+id	395:16:13-396:16:14	c
+id	397:16:15-398:16:16	m
+sym	398:16:16-399:16:17	SymCloseParen
+sym	400:16:18-401:16:19	SymEqual
+id	402:16:20-405:16:23	Nat
+comment	407:18:1-450:18:44	-- WAS: rejected with error: [UnequalTerms]
+comment	451:19:1-463:19:13	-- The terms
+comment	464:20:1-474:20:11	--   suc m
+comment	475:21:1-481:21:7	-- and
+comment	482:22:1-488:22:7	--   n
+comment	489:23:1-517:23:29	-- are not equal at type Nat
+comment	518:24:1-596:24:79	-- when checking that the given dot pattern suc m matches the inferred value n
+comment	598:26:1-616:26:19	-- Should succeed.
+comment	618:28:1-702:28:85	-- In fact, any correctly typed dot pattern is acceptable in an irrelevant position.
+sym	704:30:1-704:30:1	SymVirtualSemi
+id	704:30:1-705:30:2	g
+sym	706:30:3-707:30:4	SymColon
+sym	708:30:5-709:30:6	SymDot
+sym	709:30:6-710:30:7	SymOpenParen
+id	710:30:7-711:30:8	n
+sym	712:30:9-713:30:10	SymColon
+id	714:30:11-717:30:14	Nat
+sym	717:30:14-718:30:15	SymCloseParen
+sym	719:30:16-720:30:17	SymArrow
+id	721:30:18-722:30:19	D
+id	723:30:20-724:30:21	n
+sym	725:30:22-726:30:23	SymArrow
+id	727:30:24-730:30:27	Set
+sym	731:31:1-731:31:1	SymVirtualSemi
+id	731:31:1-732:31:2	g
+sym	733:31:3-734:31:4	SymDot
+sym	734:31:4-735:31:5	SymOpenParen
+id	735:31:5-738:31:8	suc
+sym	739:31:9-740:31:10	SymOpenParen
+id	740:31:10-743:31:13	suc
+id	744:31:14-745:31:15	m
+sym	745:31:15-746:31:16	SymCloseParen
+sym	746:31:16-747:31:17	SymCloseParen
+sym	748:31:18-749:31:19	SymOpenParen
+id	749:31:19-750:31:20	c
+id	751:31:21-752:31:22	m
+sym	752:31:22-753:31:23	SymCloseParen
+sym	754:31:24-755:31:25	SymEqual
+id	756:31:26-759:31:29	Nat
+sym	761:33:1-761:33:1	SymVirtualSemi
+id	761:33:1-762:33:2	h
+sym	763:33:3-764:33:4	SymColon
+sym	765:33:5-766:33:6	SymDot
+sym	766:33:6-767:33:7	SymOpenParen
+id	767:33:7-768:33:8	n
+sym	769:33:9-770:33:10	SymColon
+id	771:33:11-774:33:14	Nat
+sym	774:33:14-775:33:15	SymCloseParen
+sym	776:33:16-777:33:17	SymArrow
+id	778:33:18-779:33:19	D
+id	780:33:20-781:33:21	n
+sym	782:33:22-783:33:23	SymArrow
+id	784:33:24-787:33:27	Set
+sym	788:34:1-788:34:1	SymVirtualSemi
+id	788:34:1-789:34:2	h
+sym	790:34:3-791:34:4	SymDot
+id	791:34:4-795:34:8	zero
+sym	796:34:9-797:34:10	SymOpenParen
+id	797:34:10-798:34:11	c
+id	799:34:12-800:34:13	m
+sym	800:34:13-801:34:14	SymCloseParen
+sym	802:34:15-803:34:16	SymEqual
+id	804:34:17-807:34:20	Nat
+comment	809:36:1-827:36:19	-- Should succeed.
+#end	ok	146

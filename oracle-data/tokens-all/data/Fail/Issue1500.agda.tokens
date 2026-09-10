@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/Issue1500.agda
+#filetype	AgdaFileType
+comment	1:1:1-64:1:64	-- Andreas, 2015-05-06 issue reported by andor.penzes@prezi.com
+sym	66:3:1-66:3:1	SymOpenVirtualBrace
+kw	66:3:1-72:3:7	KwRecord
+id	73:3:8-79:3:14	CoList
+sym	80:3:15-81:3:16	SymColon
+id	82:3:17-85:3:20	Set
+sym	87:5:1-87:5:1	SymVirtualSemi
+kw	87:5:1-91:5:5	KwData
+id	94:5:8-100:5:14	CoList
+sym	101:5:15-102:5:16	SymColon
+id	103:5:17-106:5:20	Set
+kw	107:5:21-112:5:26	KwWhere
+sym	114:7:1-114:7:1	SymOpenVirtualBrace
+sym	114:7:1-114:7:1	SymCloseVirtualBrace
+sym	114:7:1-114:7:1	SymVirtualSemi
+kw	114:7:1-120:7:7	KwRecord
+id	121:7:8-127:7:14	CoList
+kw	128:7:15-133:7:20	KwWhere
+comment	135:9:1-148:9:14	-- Error WAS:
+comment	149:10:1-212:10:64	-- An internal error has occurred. Please report this as a bug.
+comment	213:11:1-287:11:75	-- Location of the error: src/full/Agda/Syntax/Concrete/Definitions.hs:479
+comment	289:13:1-308:13:20	-- Error should be:
+comment	309:14:1-342:14:34	-- Duplicate definition of CoList
+sym	343:15:1-343:15:1	SymOpenVirtualBrace
+sym	343:15:1-343:15:1	SymCloseVirtualBrace
+#end	ok	25

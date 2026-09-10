@@ -1,0 +1,75 @@
+#agda-tokens	1
+#file	Succeed/Issue1194a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-09-23
+comment	24:2:1-74:2:51	-- Issue 1194, reported by marco.vax91, 2014-06-13
+comment	76:4:1-116:4:41	-- {-# OPTIONS -v scope.operators:50 #-}
+sym	118:6:1-118:6:1	SymOpenVirtualBrace
+kw	118:6:1-124:6:7	KwModule
+sym	125:6:8-126:6:9	SymUnderscore
+kw	127:6:10-132:6:15	KwWhere
+sym	134:8:1-134:8:1	SymOpenVirtualBrace
+sym	134:8:1-134:8:1	SymCloseVirtualBrace
+sym	134:8:1-134:8:1	SymVirtualSemi
+kw	134:8:1-140:8:7	KwModule
+id	141:8:8-142:8:9	A
+kw	143:8:10-148:8:15	KwWhere
+sym	152:10:3-152:10:3	SymOpenVirtualBrace
+kw	152:10:3-156:10:7	KwData
+id	157:10:8-159:10:10	D1
+sym	160:10:11-161:10:12	SymColon
+id	162:10:13-165:10:16	Set
+kw	166:10:17-171:10:22	KwWhere
+sym	176:11:5-176:11:5	SymOpenVirtualBrace
+id	176:11:5-177:11:6	c
+sym	178:11:7-179:11:8	SymColon
+id	180:11:9-182:11:11	D1
+comment	186:13:3-222:13:39	-- Just default notation for c here.
+sym	224:15:1-224:15:1	SymCloseVirtualBrace
+sym	224:15:1-224:15:1	SymCloseVirtualBrace
+sym	224:15:1-224:15:1	SymVirtualSemi
+kw	224:15:1-230:15:7	KwModule
+id	231:15:8-232:15:9	B
+kw	233:15:10-238:15:15	KwWhere
+sym	242:17:3-242:17:3	SymOpenVirtualBrace
+kw	242:17:3-246:17:7	KwData
+id	247:17:8-249:17:10	D2
+sym	250:17:11-251:17:12	SymColon
+id	252:17:13-255:17:16	Set
+kw	256:17:17-261:17:22	KwWhere
+sym	266:18:5-266:18:5	SymOpenVirtualBrace
+id	266:18:5-267:18:6	c
+sym	268:18:7-269:18:8	SymColon
+qid	270:18:9-274:18:13	270:18:9-272:18:11=A	272:18:11-274:18:13=D1
+sym	275:18:14-276:18:15	SymArrow
+id	277:18:16-279:18:18	D2
+comment	283:20:3-318:20:38	-- Interesting notation for c here.
+sym	321:21:3-321:21:3	SymCloseVirtualBrace
+sym	321:21:3-321:21:3	SymVirtualSemi
+kw	321:21:3-327:21:9	KwSyntax
+id	328:21:10-329:21:11	c
+id	330:21:12-331:21:13	x
+sym	332:21:14-333:21:15	SymEqual
+id	334:21:16-335:21:17	⟦
+id	336:21:18-337:21:19	x
+id	338:21:20-339:21:21	⟧
+sym	341:23:1-341:23:1	SymCloseVirtualBrace
+sym	341:23:1-341:23:1	SymVirtualSemi
+kw	341:23:1-345:23:5	KwOpen
+id	346:23:6-347:23:7	A
+sym	348:24:1-348:24:1	SymVirtualSemi
+kw	348:24:1-352:24:5	KwOpen
+id	353:24:6-354:24:7	B
+comment	356:26:1-418:26:63	-- Since there is only one interesting notation for c in scope
+comment	419:27:1-450:27:32	-- we should be able to use it.
+sym	452:29:1-452:29:1	SymVirtualSemi
+id	452:29:1-456:29:5	test
+sym	457:29:6-458:29:7	SymColon
+id	459:29:8-461:29:10	D2
+sym	462:30:1-462:30:1	SymVirtualSemi
+id	462:30:1-466:30:5	test
+sym	467:30:6-468:30:7	SymEqual
+id	469:30:8-470:30:9	⟦
+id	471:30:10-472:30:11	c
+id	473:30:12-474:30:13	⟧
+#end	ok	71

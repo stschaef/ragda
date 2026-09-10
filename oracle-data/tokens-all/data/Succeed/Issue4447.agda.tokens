@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Succeed/Issue4447.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2020-02-15, issue #4447, reported by zraffer
+sym	59:3:1-59:3:1	SymOpenVirtualBrace
+kw	59:3:1-65:3:7	KwRecord
+id	66:3:8-70:3:12	Wrap
+sym	71:3:13-72:3:14	SymColon
+id	73:3:15-77:3:19	Set₁
+kw	78:3:20-83:3:25	KwWhere
+sym	86:4:3-86:4:3	SymOpenVirtualBrace
+kw	86:4:3-97:4:14	KwConstructor
+id	98:4:15-99:4:16	↑
+sym	102:5:3-102:5:3	SymVirtualSemi
+kw	102:5:3-107:5:8	KwField
+sym	108:5:9-108:5:9	SymOpenVirtualBrace
+id	108:5:9-109:5:10	↓
+sym	110:5:11-111:5:12	SymColon
+id	112:5:13-115:5:16	Set
+sym	116:6:1-116:6:1	SymCloseVirtualBrace
+sym	116:6:1-116:6:1	SymCloseVirtualBrace
+sym	116:6:1-116:6:1	SymVirtualSemi
+kw	116:6:1-120:6:5	KwOpen
+id	121:6:6-125:6:10	Wrap
+kw	126:6:11-132:6:17	KwPublic
+sym	134:8:1-134:8:1	SymVirtualSemi
+kw	134:8:1-138:8:5	KwData
+id	139:8:6-143:8:10	Unit
+sym	144:8:11-145:8:12	SymColon
+id	146:8:13-149:8:16	Set
+comment	151:10:1-200:10:50	-- The type checker sees through this definition,
+comment	201:11:1-248:11:48	-- thus, the positivity checker should as well:
+sym	249:12:1-249:12:1	SymVirtualSemi
+id	249:12:1-253:12:5	𝕌nit
+sym	254:12:6-255:12:7	SymEqual
+id	256:12:8-257:12:9	↑
+id	258:12:10-262:12:14	Unit
+sym	264:14:1-264:14:1	SymVirtualSemi
+kw	264:14:1-268:14:5	KwData
+id	269:14:6-273:14:10	Unit
+kw	274:14:11-279:14:16	KwWhere
+sym	282:15:3-282:15:3	SymOpenVirtualBrace
+id	282:15:3-286:15:7	unit
+sym	287:15:8-288:15:9	SymColon
+id	289:15:10-290:15:11	↓
+id	291:15:12-295:15:16	𝕌nit
+comment	297:17:1-346:17:50	-- WAS: internal error in the positivity checker.
+#end	ok	44

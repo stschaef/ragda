@@ -1,0 +1,87 @@
+#agda-tokens	1
+#file	Succeed/Issue7150.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2024-02-27, issue #7150.
+comment	38:2:1-89:2:52	-- Reported as #7113 and testcase by buggymcbugfix.
+comment	90:3:1-144:3:55	-- Regression in 2.6.4: instance search runs too late,
+comment	145:4:1-170:4:26	-- making a rewrite fail.
+sym	172:6:1-172:6:1	SymOpenVirtualBrace
+kw	172:6:1-176:6:5	KwOpen
+kw	177:6:6-183:6:12	KwImport
+qid	184:6:13-205:6:34	184:6:13-189:6:18=Agda	189:6:18-197:6:26=Builtin	197:6:26-205:6:34=Equality
+sym	207:8:1-207:8:1	SymVirtualSemi
+kw	207:8:1-213:8:7	KwRecord
+id	214:8:8-222:8:16	Semiring
+sym	223:8:17-224:8:18	SymColon
+id	225:8:19-229:8:23	Set₁
+kw	230:8:24-235:8:29	KwWhere
+sym	238:9:3-238:9:3	SymOpenVirtualBrace
+kw	238:9:3-243:9:8	KwField
+sym	248:10:5-248:10:5	SymOpenVirtualBrace
+id	248:10:5-255:10:12	Carrier
+sym	258:10:15-259:10:16	SymColon
+id	260:10:17-263:10:20	Set
+sym	268:11:5-268:11:5	SymVirtualSemi
+id	268:11:5-271:11:8	one
+sym	278:11:15-279:11:16	SymColon
+id	280:11:17-287:11:24	Carrier
+sym	292:12:5-292:12:5	SymVirtualSemi
+id	292:12:5-295:12:8	mul
+sym	302:12:15-303:12:16	SymColon
+id	304:12:17-311:12:24	Carrier
+sym	312:12:25-313:12:26	SymArrow
+id	314:12:27-321:12:34	Carrier
+sym	322:12:35-323:12:36	SymArrow
+id	324:12:37-331:12:44	Carrier
+sym	336:13:5-336:13:5	SymVirtualSemi
+id	336:13:5-345:13:14	left-unit
+sym	346:13:15-347:13:16	SymColon
+sym	348:13:17-349:13:18	SymOpenParen
+id	349:13:18-350:13:19	r
+sym	351:13:20-352:13:21	SymColon
+id	353:13:22-360:13:29	Carrier
+sym	360:13:29-361:13:30	SymCloseParen
+sym	362:13:31-363:13:32	SymArrow
+id	364:13:33-367:13:36	mul
+id	368:13:37-371:13:40	one
+id	372:13:41-373:13:42	r
+id	374:13:43-375:13:44	≡
+id	376:13:45-377:13:46	r
+sym	379:15:1-379:15:1	SymCloseVirtualBrace
+sym	379:15:1-379:15:1	SymCloseVirtualBrace
+sym	379:15:1-379:15:1	SymVirtualSemi
+kw	379:15:1-383:15:5	KwOpen
+id	384:15:6-392:15:14	Semiring
+sym	393:15:15-395:15:17	SymDoubleOpenBrace False
+sym	395:15:17-398:15:20	SymEllipsis
+sym	398:15:20-399:15:21	SymCloseBrace
+sym	399:15:21-400:15:22	SymCloseBrace
+sym	402:17:1-402:17:1	SymVirtualSemi
+id	402:17:1-405:17:4	foo
+sym	406:17:5-407:17:6	SymColon
+sym	408:17:7-410:17:9	SymDoubleOpenBrace False
+id	410:17:9-411:17:10	R
+sym	412:17:11-413:17:12	SymColon
+id	414:17:13-422:17:21	Semiring
+sym	422:17:21-423:17:22	SymCloseBrace
+sym	423:17:22-424:17:23	SymCloseBrace
+sym	425:17:24-426:17:25	SymOpenParen
+id	426:17:25-427:17:26	r
+sym	428:17:27-429:17:28	SymColon
+id	430:17:29-437:17:36	Carrier
+sym	437:17:36-438:17:37	SymCloseParen
+sym	439:17:38-440:17:39	SymArrow
+id	441:17:40-444:17:43	mul
+id	445:17:44-448:17:47	one
+id	449:17:48-450:17:49	r
+id	451:17:50-452:17:51	≡
+id	453:17:52-454:17:53	r
+sym	455:18:1-455:18:1	SymVirtualSemi
+id	455:18:1-458:18:4	foo
+id	459:18:5-460:18:6	r
+kw	461:18:7-468:18:14	KwRewrite
+id	469:18:15-478:18:24	left-unit
+id	479:18:25-480:18:26	r
+sym	481:18:27-482:18:28	SymEqual
+id	483:18:29-487:18:33	refl
+#end	ok	83

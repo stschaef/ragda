@@ -1,0 +1,94 @@
+#agda-tokens	1
+#file	Fail/TacticFail.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Check that errors from tactics are displayed properly.
+sym	59:2:1-59:2:1	SymOpenVirtualBrace
+kw	59:2:1-65:2:7	KwModule
+sym	66:2:8-67:2:9	SymUnderscore
+kw	68:2:10-73:2:15	KwWhere
+sym	75:4:1-75:4:1	SymOpenVirtualBrace
+sym	75:4:1-75:4:1	SymCloseVirtualBrace
+sym	75:4:1-75:4:1	SymVirtualSemi
+kw	75:4:1-79:4:5	KwOpen
+kw	80:4:6-86:4:12	KwImport
+qid	87:4:13-101:4:27	87:4:13-94:4:20=Common	94:4:20-101:4:27=Prelude
+kw	102:4:28-108:4:34	KwHiding
+sym	109:4:35-110:4:36	SymOpenParen
+id	110:4:36-115:4:41	_>>=_
+sym	115:4:41-116:4:42	SymCloseParen
+sym	117:5:1-117:5:1	SymVirtualSemi
+kw	117:5:1-121:5:5	KwOpen
+kw	122:5:6-128:5:12	KwImport
+qid	129:5:13-144:5:28	129:5:13-136:5:20=Common	136:5:20-144:5:28=Equality
+sym	145:6:1-145:6:1	SymVirtualSemi
+kw	145:6:1-149:6:5	KwOpen
+kw	150:6:6-156:6:12	KwImport
+qid	157:6:13-174:6:30	157:6:13-164:6:20=Common	164:6:20-174:6:30=Reflection
+sym	176:8:1-176:8:1	SymVirtualSemi
+id	176:8:1-186:8:11	failTactic
+sym	187:8:12-188:8:13	SymColon
+id	189:8:14-193:8:18	Term
+sym	194:8:19-195:8:20	SymArrow
+id	196:8:21-198:8:23	TC
+id	199:8:24-200:8:25	⊤
+sym	201:9:1-201:9:1	SymVirtualSemi
+id	201:9:1-211:9:11	failTactic
+id	212:9:12-216:9:16	hole
+sym	217:9:17-218:9:18	SymEqual
+id	221:10:3-230:10:12	inferType
+id	231:10:13-235:10:17	hole
+id	236:10:18-239:10:21	>>=
+sym	240:10:22-241:10:23	SymLambda
+id	242:10:24-246:10:28	goal
+sym	247:10:29-248:10:30	SymArrow
+id	251:11:3-260:11:12	typeError
+sym	261:11:13-262:11:14	SymOpenParen
+id	262:11:14-268:11:20	strErr
+lit	269:11:21-288:11:40	LitString	Surprisingly the 
+id	289:11:41-290:11:42	∷
+id	291:11:43-298:11:50	nameErr
+sym	299:11:51-300:11:52	SymOpenParen
+kw	300:11:52-305:11:57	KwQuote
+id	306:11:58-316:11:68	failTactic
+sym	316:11:68-317:11:69	SymCloseParen
+id	318:11:70-319:11:71	∷
+id	333:12:14-339:12:20	strErr
+lit	340:12:21-359:12:40	LitString	 failed to prove 
+id	360:12:41-361:12:42	∷
+id	362:12:43-369:12:50	termErr
+id	370:12:51-374:12:55	goal
+id	375:12:56-376:12:57	∷
+id	377:12:58-379:12:60	[]
+sym	379:12:60-380:12:61	SymCloseParen
+sym	382:14:1-382:14:1	SymVirtualSemi
+kw	382:14:1-387:14:6	KwMacro
+sym	390:15:3-390:15:3	SymOpenVirtualBrace
+id	390:15:3-397:15:10	proveIt
+sym	398:15:11-399:15:12	SymEqual
+id	400:15:13-410:15:23	failTactic
+sym	412:17:1-412:17:1	SymCloseVirtualBrace
+sym	412:17:1-412:17:1	SymVirtualSemi
+kw	412:17:1-421:17:10	KwPostulate
+sym	424:18:3-424:18:3	SymOpenVirtualBrace
+id	424:18:3-439:18:18	ComplexityClass
+sym	440:18:19-441:18:20	SymColon
+id	442:18:21-445:18:24	Set
+sym	448:19:3-448:19:3	SymVirtualSemi
+id	448:19:3-449:19:4	P
+id	450:19:5-452:19:7	NP
+sym	453:19:8-454:19:9	SymColon
+id	455:19:10-470:19:25	ComplexityClass
+sym	472:21:1-472:21:1	SymCloseVirtualBrace
+sym	472:21:1-472:21:1	SymVirtualSemi
+id	472:21:1-475:21:4	thm
+sym	476:21:5-477:21:6	SymColon
+id	478:21:7-479:21:8	P
+id	480:21:9-481:21:10	≡
+id	482:21:11-484:21:13	NP
+sym	485:21:14-486:21:15	SymArrow
+id	487:21:16-488:21:17	⊥
+sym	489:22:1-489:22:1	SymVirtualSemi
+id	489:22:1-492:22:4	thm
+sym	493:22:5-494:22:6	SymEqual
+id	495:22:7-502:22:14	proveIt
+#end	ok	90

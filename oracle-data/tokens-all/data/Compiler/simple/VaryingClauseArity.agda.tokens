@@ -1,0 +1,135 @@
+#agda-tokens	1
+#file	Compiler/simple/VaryingClauseArity.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-26:1:26	VaryingClauseArity
+kw	27:1:27-32:1:32	KwWhere
+comment	34:3:1-122:3:89	-- see also thread https://lists.chalmers.se/pipermail/agda-dev/2015-January/000041.html
+sym	124:5:1-124:5:1	SymOpenVirtualBrace
+sym	124:5:1-124:5:1	SymCloseVirtualBrace
+sym	124:5:1-124:5:1	SymVirtualSemi
+kw	124:5:1-128:5:5	KwOpen
+kw	129:5:6-135:5:12	KwImport
+qid	136:5:13-145:5:22	136:5:13-143:5:20=Common	143:5:20-145:5:22=IO
+sym	146:6:1-146:6:1	SymVirtualSemi
+kw	146:6:1-150:6:5	KwOpen
+kw	151:6:6-157:6:12	KwImport
+qid	158:6:13-169:6:24	158:6:13-165:6:20=Common	165:6:20-169:6:24=Unit
+sym	170:7:1-170:7:1	SymVirtualSemi
+kw	170:7:1-174:7:5	KwOpen
+kw	175:7:6-181:7:12	KwImport
+qid	182:7:13-192:7:23	182:7:13-189:7:20=Common	189:7:20-192:7:23=Nat
+sym	195:10:1-195:10:1	SymVirtualSemi
+id	195:10:1-198:10:4	Sum
+sym	199:10:5-200:10:6	SymColon
+id	201:10:7-204:10:10	Nat
+sym	205:10:11-206:10:12	SymArrow
+id	207:10:13-210:10:16	Set
+sym	211:11:1-211:11:1	SymVirtualSemi
+id	211:11:1-214:11:4	Sum
+lit	215:11:5-216:11:6	LitNat	0
+sym	223:11:13-224:11:14	SymEqual
+id	225:11:15-228:11:18	Nat
+sym	229:12:1-229:12:1	SymVirtualSemi
+id	229:12:1-232:12:4	Sum
+sym	233:12:5-234:12:6	SymOpenParen
+id	234:12:6-237:12:9	suc
+id	238:12:10-239:12:11	n
+sym	239:12:11-240:12:12	SymCloseParen
+sym	241:12:13-242:12:14	SymEqual
+id	243:12:15-246:12:18	Nat
+sym	247:12:19-248:12:20	SymArrow
+id	249:12:21-252:12:24	Sum
+id	253:12:25-254:12:26	n
+sym	256:14:1-256:14:1	SymVirtualSemi
+id	256:14:1-259:14:4	sum
+sym	260:14:5-261:14:6	SymColon
+sym	262:14:7-263:14:8	SymOpenParen
+id	263:14:8-266:14:11	acc
+sym	267:14:12-268:14:13	SymColon
+id	269:14:14-272:14:17	Nat
+sym	272:14:17-273:14:18	SymCloseParen
+sym	274:14:19-275:14:20	SymOpenParen
+id	275:14:20-276:14:21	n
+sym	277:14:22-278:14:23	SymColon
+id	279:14:24-282:14:27	Nat
+sym	282:14:27-283:14:28	SymCloseParen
+sym	284:14:29-285:14:30	SymArrow
+id	286:14:31-289:14:34	Sum
+id	290:14:35-291:14:36	n
+sym	292:15:1-292:15:1	SymVirtualSemi
+id	292:15:1-295:15:4	sum
+id	296:15:5-299:15:8	acc
+lit	300:15:9-301:15:10	LitNat	0
+sym	310:15:19-311:15:20	SymEqual
+id	312:15:21-315:15:24	acc
+sym	316:16:1-316:16:1	SymVirtualSemi
+id	316:16:1-319:16:4	sum
+id	320:16:5-323:16:8	acc
+sym	324:16:9-325:16:10	SymOpenParen
+id	325:16:10-328:16:13	suc
+id	329:16:14-330:16:15	n
+sym	330:16:15-331:16:16	SymCloseParen
+lit	332:16:17-333:16:18	LitNat	0
+sym	334:16:19-335:16:20	SymEqual
+id	336:16:21-339:16:24	sum
+id	340:16:25-343:16:28	acc
+id	344:16:29-345:16:30	n
+sym	346:17:1-346:17:1	SymVirtualSemi
+id	346:17:1-349:17:4	sum
+id	350:17:5-353:17:8	acc
+sym	354:17:9-355:17:10	SymOpenParen
+id	355:17:10-358:17:13	suc
+id	359:17:14-360:17:15	n
+sym	360:17:15-361:17:16	SymCloseParen
+id	362:17:17-363:17:18	m
+sym	364:17:19-365:17:20	SymEqual
+id	366:17:21-369:17:24	sum
+sym	370:17:25-371:17:26	SymOpenParen
+id	371:17:26-372:17:27	m
+id	373:17:28-374:17:29	+
+id	375:17:30-378:17:33	acc
+sym	378:17:33-379:17:34	SymCloseParen
+id	380:17:35-381:17:36	n
+comment	383:19:1-395:19:13	-- expected:
+comment	396:20:1-401:20:6	-- 10
+comment	402:21:1-407:21:6	-- 20
+comment	408:22:1-413:22:6	-- 33
+sym	414:23:1-414:23:1	SymVirtualSemi
+id	414:23:1-418:23:5	main
+sym	419:23:6-420:23:7	SymColon
+id	421:23:8-423:23:10	IO
+id	424:23:11-428:23:15	Unit
+sym	429:24:1-429:24:1	SymVirtualSemi
+id	429:24:1-433:24:5	main
+sym	434:24:6-435:24:7	SymEqual
+id	436:24:8-444:24:16	printNat
+sym	445:24:17-446:24:18	SymOpenParen
+id	446:24:18-449:24:21	sum
+lit	450:24:22-452:24:24	LitNat	10
+lit	453:24:25-454:24:26	LitNat	0
+sym	454:24:26-455:24:27	SymCloseParen
+id	456:24:28-458:24:30	,,
+id	461:25:3-467:25:9	putStr
+lit	468:25:10-472:25:14	LitString	\n
+id	473:25:15-475:25:17	,,
+id	478:26:3-486:26:11	printNat
+sym	487:26:12-488:26:13	SymOpenParen
+id	488:26:13-491:26:16	sum
+lit	492:26:17-494:26:19	LitNat	20
+lit	495:26:20-496:26:21	LitNat	1
+lit	497:26:22-498:26:23	LitNat	0
+sym	498:26:23-499:26:24	SymCloseParen
+id	500:26:25-502:26:27	,,
+id	505:27:3-511:27:9	putStr
+lit	512:27:10-516:27:14	LitString	\n
+id	517:27:15-519:27:17	,,
+id	522:28:3-530:28:11	printNat
+sym	531:28:12-532:28:13	SymOpenParen
+id	532:28:13-535:28:16	sum
+lit	536:28:17-538:28:19	LitNat	30
+lit	539:28:20-540:28:21	LitNat	1
+lit	541:28:22-542:28:23	LitNat	3
+sym	542:28:23-543:28:24	SymCloseParen
+#end	ok	131

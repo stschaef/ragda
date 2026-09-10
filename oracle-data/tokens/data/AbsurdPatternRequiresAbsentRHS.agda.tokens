@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	AbsurdPatternRequiresAbsentRHS.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-38:1:38	AbsurdPatternRequiresAbsentRHS
+kw	39:1:39-44:1:44	KwWhere
+sym	46:3:1-46:3:1	SymOpenVirtualBrace
+sym	46:3:1-46:3:1	SymCloseVirtualBrace
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-50:3:5	KwData
+id	53:3:8-58:3:13	False
+sym	59:3:14-60:3:15	SymColon
+id	61:3:16-64:3:19	Set
+kw	65:3:20-70:3:25	KwWhere
+sym	71:4:1-71:4:1	SymOpenVirtualBrace
+sym	71:4:1-71:4:1	SymCloseVirtualBrace
+sym	71:4:1-71:4:1	SymVirtualSemi
+kw	71:4:1-77:4:7	KwRecord
+id	78:4:8-82:4:12	True
+sym	84:4:14-85:4:15	SymColon
+id	86:4:16-89:4:19	Set
+kw	90:4:20-95:4:25	KwWhere
+sym	97:6:1-97:6:1	SymOpenVirtualBrace
+sym	97:6:1-97:6:1	SymCloseVirtualBrace
+sym	97:6:1-97:6:1	SymVirtualSemi
+id	97:6:1-98:6:2	f
+sym	99:6:3-100:6:4	SymColon
+id	101:6:5-106:6:10	False
+sym	107:6:11-109:6:13	SymArrow
+id	110:6:14-114:6:18	True
+sym	115:7:1-115:7:1	SymVirtualSemi
+id	115:7:1-116:7:2	f
+sym	117:7:3-118:7:4	SymOpenParen
+sym	118:7:4-119:7:5	SymCloseParen
+sym	120:7:6-121:7:7	SymEqual
+sym	122:7:8-123:7:9	SymUnderscore
+#end	ok	34

@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Issue670a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-28:1:28	--show-implicit
+sym	29:1:29-32:1:32	SymClosePragma
+comment	33:2:1-105:2:73	-- {-# OPTIONS -v tc.constr.findInScope:10 #-} -- -v tc.conv.elim:25 #-}
+comment	106:3:1-128:3:23	-- Andreas, 2012-07-01
+sym	129:4:1-129:4:1	SymVirtualSemi
+kw	129:4:1-135:4:7	KwModule
+id	136:4:8-145:4:17	Issue670a
+kw	146:4:18-151:4:23	KwWhere
+sym	153:6:1-153:6:1	SymOpenVirtualBrace
+sym	153:6:1-153:6:1	SymCloseVirtualBrace
+sym	153:6:1-153:6:1	SymVirtualSemi
+kw	153:6:1-159:6:7	KwImport
+qid	160:6:8-172:6:20	160:6:8-167:6:15=Common	167:6:15-172:6:20=Level
+sym	173:7:1-173:7:1	SymVirtualSemi
+kw	173:7:1-177:7:5	KwOpen
+kw	178:7:6-184:7:12	KwImport
+qid	185:7:13-200:7:28	185:7:13-192:7:20=Common	192:7:20-200:7:28=Equality
+sym	202:9:1-202:9:1	SymVirtualSemi
+id	202:9:1-210:9:9	findRefl
+sym	211:9:10-212:9:11	SymColon
+sym	213:9:12-214:9:13	SymOpenBrace
+id	214:9:13-215:9:14	A
+sym	216:9:15-217:9:16	SymColon
+id	218:9:17-221:9:20	Set
+sym	221:9:20-222:9:21	SymCloseBrace
+sym	222:9:21-223:9:22	SymOpenParen
+id	223:9:22-224:9:23	a
+sym	225:9:24-226:9:25	SymColon
+id	227:9:26-228:9:27	A
+sym	228:9:27-229:9:28	SymCloseParen
+sym	229:9:28-231:9:30	SymDoubleOpenBrace False
+id	231:9:30-232:9:31	p
+sym	233:9:32-234:9:33	SymColon
+id	235:9:34-236:9:35	a
+id	237:9:36-238:9:37	≡
+id	239:9:38-240:9:39	a
+sym	240:9:39-241:9:40	SymCloseBrace
+sym	241:9:40-242:9:41	SymCloseBrace
+sym	243:9:42-244:9:43	SymArrow
+id	245:9:44-246:9:45	a
+id	247:9:46-248:9:47	≡
+id	249:9:48-250:9:49	a
+sym	251:10:1-251:10:1	SymVirtualSemi
+id	251:10:1-259:10:9	findRefl
+id	260:10:10-261:10:11	a
+sym	262:10:12-264:10:14	SymDoubleOpenBrace False
+id	264:10:14-265:10:15	p
+sym	265:10:15-266:10:16	SymCloseBrace
+sym	266:10:16-267:10:17	SymCloseBrace
+sym	268:10:18-269:10:19	SymEqual
+id	270:10:20-271:10:21	p
+sym	273:12:1-273:12:1	SymVirtualSemi
+id	273:12:1-276:12:4	uip
+sym	277:12:5-278:12:6	SymColon
+sym	279:12:7-280:12:8	SymOpenBrace
+id	280:12:8-281:12:9	A
+sym	282:12:10-283:12:11	SymColon
+id	284:12:12-287:12:15	Set
+sym	287:12:15-288:12:16	SymCloseBrace
+sym	288:12:16-289:12:17	SymOpenBrace
+id	289:12:17-290:12:18	a
+sym	291:12:19-292:12:20	SymColon
+id	293:12:21-294:12:22	A
+sym	294:12:22-295:12:23	SymCloseBrace
+sym	296:12:24-297:12:25	SymArrow
+id	298:12:26-306:12:34	findRefl
+id	307:12:35-308:12:36	a
+id	309:12:37-310:12:38	≡
+id	311:12:39-315:12:43	refl
+sym	316:13:1-316:13:1	SymVirtualSemi
+id	316:13:1-319:13:4	uip
+sym	320:13:5-321:13:6	SymEqual
+id	322:13:7-326:13:11	refl
+comment	327:14:1-395:14:69	-- this should work.  Used to throw an internal error in Conversion,
+comment	396:15:1-479:15:84	-- because the solution for p was refl applied to parameters, instead of just refl.
+#end	ok	78

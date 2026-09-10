@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	interaction/HighlightSafePostulate.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-03-21, issue #4456
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-41:3:4	SymOpenPragma
+kw	42:3:5-49:3:12	KwOPTIONS
+str	50:3:13-56:3:19	--safe
+sym	57:3:20-60:3:23	SymClosePragma
+sym	62:5:1-62:5:1	SymVirtualSemi
+kw	62:5:1-71:5:10	KwPostulate
+sym	72:5:11-72:5:11	SymOpenVirtualBrace
+id	72:5:11-73:5:12	A
+sym	74:5:13-75:5:14	SymColon
+id	76:5:15-79:5:18	Set
+#end	ok	12

@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Issue2223-constraints-in-frontmatter.agda
+#filetype	AgdaFileType
+comment	1:1:1-39:1:39	-- Andreas, 2016-10-09, re issue #2223
+comment	41:3:1-104:3:64	-- The front matter or module telescope of the top-level module
+comment	105:4:1-162:4:58	-- may generate level constraints that live in no module!
+sym	164:6:1-164:6:1	SymOpenVirtualBrace
+sym	164:6:1-167:6:4	SymOpenPragma
+kw	168:6:5-175:6:12	KwOPTIONS
+str	176:6:13-178:6:15	-v
+str	179:6:16-195:6:32	tc.constr.add:45
+sym	196:6:33-199:6:36	SymClosePragma
+comment	200:6:37-208:6:45	-- KEEP!
+sym	210:8:1-210:8:1	SymVirtualSemi
+kw	210:8:1-214:8:5	KwOpen
+kw	215:8:6-221:8:12	KwImport
+qid	222:8:13-234:8:25	222:8:13-229:8:20=Common	229:8:20-234:8:25=Level
+sym	235:9:1-235:9:1	SymVirtualSemi
+kw	235:9:1-239:9:5	KwOpen
+kw	240:9:6-246:9:12	KwImport
+qid	247:9:13-264:9:30	247:9:13-257:9:23=Issue2223	257:9:23-264:9:30=Setoids
+comment	265:9:31-285:9:51	-- import necessary!
+sym	287:11:1-287:11:1	SymVirtualSemi
+kw	287:11:1-293:11:7	KwModule
+sym	294:11:8-295:11:9	SymUnderscore
+sym	296:11:10-297:11:11	SymOpenParen
+id	297:11:11-298:11:12	S
+sym	299:11:13-300:11:14	SymColon
+id	301:11:15-307:11:21	Setoid
+id	308:11:22-313:11:27	lzero
+id	314:11:28-319:11:33	lzero
+sym	319:11:33-320:11:34	SymCloseParen
+sym	321:11:35-322:11:36	SymOpenParen
+id	322:11:36-323:11:37	a
+sym	324:11:38-325:11:39	SymColon
+qid	326:11:40-340:11:54	326:11:40-333:11:47=Setoid	333:11:47-340:11:54=Carrier
+id	341:11:55-342:11:56	S
+sym	342:11:56-343:11:57	SymCloseParen
+sym	344:11:58-345:11:59	SymOpenParen
+sym	345:11:59-346:11:60	SymUnderscore
+sym	347:11:61-348:11:62	SymColon
+id	349:11:63-350:11:64	a
+id	351:11:65-352:11:66	⟨
+qid	353:11:67-363:11:77	353:11:67-360:11:74=Setoid	360:11:74-363:11:77=_≈_
+id	364:11:78-365:11:79	S
+id	366:11:80-367:11:81	⟩
+id	368:11:82-369:11:83	a
+sym	369:11:83-370:11:84	SymCloseParen
+kw	371:11:85-376:11:90	KwWhere
+comment	378:13:1-427:13:50	-- PROBLEM WAS: internal error in debug printing.
+comment	428:14:1-447:14:20	-- Should work now.
+sym	448:15:1-448:15:1	SymOpenVirtualBrace
+sym	448:15:1-448:15:1	SymCloseVirtualBrace
+#end	ok	50

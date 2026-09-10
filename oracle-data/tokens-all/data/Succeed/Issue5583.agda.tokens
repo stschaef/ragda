@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Succeed/Issue5583.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-47:4:30	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-47:4:30=Unit
+sym	48:5:1-48:5:1	SymVirtualSemi
+kw	48:5:1-52:5:5	KwOpen
+kw	53:5:6-59:5:12	KwImport
+qid	60:5:13-77:5:30	60:5:13-68:5:21=Imports	68:5:21-77:5:30=Issue5583
+id	78:5:31-80:5:33	tt
+sym	82:7:1-82:7:1	SymVirtualSemi
+sym	82:7:1-83:7:2	SymUnderscore
+sym	84:7:3-85:7:4	SymColon
+id	86:7:5-87:7:6	X
+sym	88:8:1-88:8:1	SymVirtualSemi
+sym	88:8:1-89:8:2	SymUnderscore
+sym	90:8:3-91:8:4	SymEqual
+id	92:8:5-94:8:7	it
+#end	ok	23

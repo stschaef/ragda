@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/Issue2285-record.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-11-02, issue #2285
+comment	37:2:1-69:2:33	-- double check for record types
+sym	71:4:1-71:4:1	SymOpenVirtualBrace
+kw	71:4:1-77:4:7	KwRecord
+id	78:4:8-81:4:11	Big
+sym	82:4:12-83:4:13	SymColon
+sym	84:4:14-85:4:15	SymUnderscore
+kw	86:4:16-91:4:21	KwWhere
+sym	94:5:3-94:5:3	SymOpenVirtualBrace
+kw	94:5:3-99:5:8	KwField
+sym	100:5:9-100:5:9	SymOpenVirtualBrace
+id	100:5:9-103:5:12	any
+sym	104:5:13-105:5:14	SymColon
+kw	106:5:15-107:5:16	KwForall
+sym	107:5:16-108:5:17	SymOpenBrace
+id	108:5:17-109:5:18	a
+sym	109:5:18-110:5:19	SymCloseBrace
+sym	111:5:20-112:5:21	SymArrow
+id	113:5:22-116:5:25	Set
+id	117:5:26-118:5:27	a
+#end	ok	20

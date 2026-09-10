@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/Issue4638-3.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwData
+id	33:3:6-34:3:7	D
+sym	35:3:8-36:3:9	SymColon
+id	37:3:10-40:3:13	Set
+kw	41:3:14-46:3:19	KwWhere
+sym	49:4:3-49:4:3	SymOpenVirtualBrace
+sym	49:4:3-50:4:4	SymAs
+lit	50:4:4-51:4:5	LitNat	0
+id	52:4:6-53:4:7	c
+sym	54:4:8-55:4:9	SymColon
+id	56:4:10-57:4:11	D
+comment	59:6:1-128:6:70	-- The following definition should be rejected. Matching on an erased
+comment	129:7:1-197:7:69	-- constructor in an *erased* position should not on its own make it
+comment	198:8:1-259:8:62	-- possible to use erased definitions in the right-hand side.
+sym	261:10:1-261:10:1	SymCloseVirtualBrace
+sym	261:10:1-261:10:1	SymVirtualSemi
+id	261:10:1-262:10:2	f
+sym	263:10:3-264:10:4	SymColon
+sym	265:10:5-266:10:6	SymAs
+lit	266:10:6-267:10:7	LitNat	0
+id	268:10:8-269:10:9	D
+sym	270:10:10-271:10:11	SymArrow
+id	272:10:12-273:10:13	D
+sym	274:11:1-274:11:1	SymVirtualSemi
+id	274:11:1-275:11:2	f
+id	276:11:3-277:11:4	c
+sym	278:11:5-279:11:6	SymEqual
+id	280:11:7-281:11:8	c
+sym	283:13:1-283:13:1	SymVirtualSemi
+id	283:13:1-284:13:2	x
+sym	285:13:3-286:13:4	SymColon
+id	287:13:5-288:13:6	D
+sym	289:14:1-289:14:1	SymVirtualSemi
+id	289:14:1-290:14:2	x
+sym	291:14:3-292:14:4	SymEqual
+id	293:14:5-294:14:6	f
+id	295:14:7-296:14:8	c
+#end	ok	43

@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	OpaqueUselessNested.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-36:1:36	-WnoNotAffectedByOpaque
+sym	37:1:37-40:1:40	SymClosePragma
+sym	41:2:1-41:2:1	SymVirtualSemi
+kw	41:2:1-47:2:7	KwModule
+id	48:2:8-67:2:27	OpaqueUselessNested
+kw	68:2:28-73:2:33	KwWhere
+sym	75:4:1-75:4:1	SymOpenVirtualBrace
+sym	75:4:1-75:4:1	SymCloseVirtualBrace
+sym	75:4:1-75:4:1	SymVirtualSemi
+kw	75:4:1-81:4:7	KwOpaque
+sym	82:4:8-82:4:8	SymOpenVirtualBrace
+kw	82:4:8-88:4:14	KwOpaque
+sym	89:4:15-89:4:15	SymOpenVirtualBrace
+kw	89:4:15-95:4:21	KwOpaque
+sym	98:5:3-98:5:3	SymOpenVirtualBrace
+kw	98:5:3-102:5:7	KwData
+id	103:5:8-106:5:11	Foo
+sym	107:5:12-108:5:13	SymColon
+id	109:5:14-112:5:17	Set
+kw	113:5:18-118:5:23	KwWhere
+sym	119:6:1-119:6:1	SymOpenVirtualBrace
+sym	119:6:1-119:6:1	SymCloseVirtualBrace
+#end	ok	25

@@ -1,0 +1,105 @@
+#agda-tokens	1
+#file	Fail/Issue8206.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-11-15, issue #8206
+comment	37:2:1-91:2:55	-- "interleaved mutual" did not catch disallowed parts
+comment	92:3:1-135:3:44	-- of parameters in data/record definition.
+sym	137:5:1-137:5:1	SymOpenVirtualBrace
+kw	137:5:1-148:5:12	KwInterleaved
+kw	149:5:13-155:5:19	KwMutual
+sym	159:7:3-159:7:3	SymOpenVirtualBrace
+kw	159:7:3-163:7:7	KwData
+id	164:7:8-167:7:11	_≡_
+sym	168:7:12-169:7:13	SymOpenBrace
+id	169:7:13-170:7:14	A
+sym	171:7:15-172:7:16	SymColon
+id	173:7:17-176:7:20	Set
+sym	176:7:20-177:7:21	SymCloseBrace
+sym	178:7:22-179:7:23	SymOpenParen
+id	179:7:23-180:7:24	a
+sym	181:7:25-182:7:26	SymColon
+id	183:7:27-184:7:28	A
+sym	184:7:28-185:7:29	SymCloseParen
+sym	186:7:30-187:7:31	SymColon
+id	188:7:32-189:7:33	A
+sym	190:7:34-191:7:35	SymArrow
+id	192:7:36-195:7:39	Set
+kw	196:7:40-201:7:45	KwWhere
+sym	204:8:3-204:8:3	SymOpenVirtualBrace
+sym	204:8:3-204:8:3	SymCloseVirtualBrace
+sym	204:8:3-204:8:3	SymVirtualSemi
+kw	204:8:3-208:8:7	KwData
+id	209:8:8-212:8:11	Nat
+sym	213:8:12-214:8:13	SymColon
+id	215:8:14-218:8:17	Set
+kw	219:8:18-224:8:23	KwWhere
+sym	227:9:3-227:9:3	SymOpenVirtualBrace
+sym	227:9:3-227:9:3	SymCloseVirtualBrace
+sym	227:9:3-227:9:3	SymVirtualSemi
+kw	227:9:3-231:9:7	KwData
+id	232:9:8-238:9:14	IsZero
+sym	239:9:15-240:9:16	SymOpenParen
+id	240:9:16-241:9:17	n
+sym	242:9:18-243:9:19	SymColon
+id	244:9:20-247:9:23	Set
+sym	247:9:23-248:9:24	SymCloseParen
+sym	249:9:25-250:9:26	SymColon
+id	251:9:27-254:9:30	Set
+sym	258:11:3-258:11:3	SymVirtualSemi
+kw	258:11:3-262:11:7	KwData
+id	263:11:8-266:11:11	_≡_
+id	267:11:12-268:11:13	A
+id	269:11:14-270:11:15	a
+kw	271:11:16-276:11:21	KwWhere
+sym	281:12:5-281:12:5	SymOpenVirtualBrace
+id	281:12:5-285:12:9	refl
+sym	286:12:10-287:12:11	SymColon
+id	288:12:12-289:12:13	a
+id	290:12:14-291:12:15	≡
+id	292:12:16-293:12:17	a
+sym	297:14:3-297:14:3	SymCloseVirtualBrace
+sym	297:14:3-297:14:3	SymVirtualSemi
+kw	297:14:3-301:14:7	KwData
+id	302:14:8-305:14:11	Nat
+kw	306:14:12-311:14:17	KwWhere
+sym	316:15:5-316:15:5	SymOpenVirtualBrace
+id	316:15:5-320:15:9	zero
+sym	321:15:10-322:15:11	SymColon
+id	323:15:12-326:15:15	Nat
+sym	330:17:3-330:17:3	SymCloseVirtualBrace
+sym	330:17:3-330:17:3	SymVirtualSemi
+kw	330:17:3-334:17:7	KwData
+id	335:17:8-341:17:14	IsZero
+sym	342:17:15-343:17:16	SymOpenParen
+id	343:17:16-344:17:17	n
+sym	345:17:18-346:17:19	SymColon
+id	347:17:20-350:17:23	Nat
+sym	350:17:23-351:17:24	SymCloseParen
+kw	352:17:25-357:17:30	KwWhere
+sym	362:18:5-362:18:5	SymOpenVirtualBrace
+id	362:18:5-366:18:9	zero
+sym	367:18:10-368:18:11	SymColon
+id	369:18:12-370:18:13	n
+id	371:18:14-372:18:15	≡
+id	373:18:16-377:18:20	zero
+sym	378:18:21-379:18:22	SymArrow
+id	380:18:23-386:18:29	IsZero
+id	387:18:30-388:18:31	n
+sym	392:20:3-392:20:3	SymCloseVirtualBrace
+sym	392:20:3-392:20:3	SymVirtualSemi
+kw	392:20:3-396:20:7	KwData
+id	397:20:8-400:20:11	Nat
+kw	401:20:12-406:20:17	KwWhere
+sym	411:21:5-411:21:5	SymOpenVirtualBrace
+id	411:21:5-414:21:8	suc
+sym	415:21:9-416:21:10	SymColon
+id	417:21:11-420:21:14	Nat
+sym	421:21:15-422:21:16	SymArrow
+id	423:21:17-426:21:20	Nat
+comment	428:23:1-474:23:47	-- warning: -W[no]InvalidDataOrRecDefParameter
+comment	475:24:1-535:24:61	-- Ignoring misplaced type of parameter in a data definition
+comment	537:26:1-561:26:25	-- error: [UnequalSorts]
+comment	562:27:1-576:27:15	-- Set₁ != Set
+comment	577:28:1-645:28:69	-- when checking that the solution Set of metavariable _A_11 has the
+comment	646:29:1-666:29:21	-- expected type Set
+#end	ok	101

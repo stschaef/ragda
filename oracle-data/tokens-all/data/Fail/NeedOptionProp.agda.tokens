@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/NeedOptionProp.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-19, PR #7379
+comment	34:2:1-65:2:32	-- Trigger error NeedOptionProp
+sym	67:4:1-67:4:1	SymOpenVirtualBrace
+sym	67:4:1-70:4:4	SymOpenPragma
+kw	71:4:5-78:4:12	KwOPTIONS
+str	79:4:13-88:4:22	--no-prop
+sym	89:4:23-92:4:26	SymClosePragma
+sym	94:6:1-94:6:1	SymVirtualSemi
+kw	94:6:1-98:6:5	KwOpen
+kw	99:6:6-105:6:12	KwImport
+qid	106:6:13-120:6:27	106:6:13-111:6:18=Agda	111:6:18-120:6:27=Primitive
+sym	122:8:1-122:8:1	SymVirtualSemi
+kw	122:8:1-131:8:10	KwPostulate
+sym	134:9:3-134:9:3	SymOpenVirtualBrace
+id	134:9:3-135:9:4	A
+sym	136:9:5-137:9:6	SymColon
+id	138:9:7-142:9:11	Prop
+comment	144:11:1-162:11:19	-- Expected error:
+comment	163:12:1-249:12:87	-- Universe Prop is disabled (use options --prop and --no-prop to enable/disable Prop)
+#end	ok	19

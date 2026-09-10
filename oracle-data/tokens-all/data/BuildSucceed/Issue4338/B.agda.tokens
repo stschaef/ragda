@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	BuildSucceed/Issue4338/B.agda
+#filetype	AgdaFileType
+comment	1:1:1-63:1:63	-- This would fail without the --cubical in the agda-lib file.
+sym	64:2:1-64:2:1	SymOpenVirtualBrace
+kw	64:2:1-70:2:7	KwModule
+id	71:2:8-72:2:9	B
+kw	73:2:10-78:2:15	KwWhere
+sym	80:4:1-80:4:1	SymOpenVirtualBrace
+sym	80:4:1-80:4:1	SymCloseVirtualBrace
+sym	80:4:1-80:4:1	SymVirtualSemi
+kw	80:4:1-84:4:5	KwOpen
+kw	85:4:6-91:4:12	KwImport
+qid	92:4:13-117:4:38	92:4:13-97:4:18=Agda	97:4:18-105:4:26=Builtin	105:4:26-113:4:34=Cubical	113:4:34-117:4:38=Path
+sym	118:5:1-118:5:1	SymVirtualSemi
+kw	118:5:1-124:5:7	KwImport
+id	125:5:8-126:5:9	A
+#end	ok	14

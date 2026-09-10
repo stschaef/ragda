@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	Fail/Issue1499.agda
+#filetype	AgdaFileType
+comment	1:1:1-32:1:32	-- 2015-05-05 Bad error message
+sym	34:3:1-34:3:1	SymOpenVirtualBrace
+id	34:3:1-38:3:5	_=R_
+sym	39:3:6-40:3:7	SymColon
+id	41:3:8-44:3:11	Rel
+sym	45:3:12-46:3:13	SymArrow
+id	47:3:14-50:3:17	Rel
+sym	51:3:18-52:3:19	SymArrow
+id	53:3:20-56:3:23	Set
+sym	57:4:1-57:4:1	SymVirtualSemi
+id	57:4:1-58:4:2	R
+id	59:4:3-61:4:5	=R
+id	62:4:6-63:4:7	S
+sym	64:4:8-65:4:9	SymColon
+sym	66:4:10-67:4:11	SymOpenParen
+id	67:4:11-68:4:12	R
+id	69:4:13-70:4:14	⊆
+id	71:4:15-72:4:16	S
+sym	72:4:16-73:4:17	SymCloseParen
+id	74:4:18-75:4:19	×
+sym	76:4:20-77:4:21	SymOpenParen
+id	77:4:21-78:4:22	S
+id	79:4:23-80:4:24	⊆
+id	81:4:25-82:4:26	R
+sym	82:4:26-83:4:27	SymCloseParen
+comment	84:4:28-117:4:61	-- here is a typo, : instead of =
+sym	119:6:1-119:6:1	SymVirtualSemi
+id	119:6:1-123:6:5	ldom
+sym	124:6:6-125:6:7	SymColon
+id	126:6:8-129:6:11	Rel
+sym	130:6:12-131:6:13	SymArrow
+id	132:6:14-136:6:18	Pred
+sym	137:7:1-137:7:1	SymVirtualSemi
+id	137:7:1-141:7:5	ldom
+id	142:7:6-143:7:7	R
+id	144:7:8-145:7:9	a
+sym	146:7:10-147:7:11	SymEqual
+id	148:7:12-149:7:13	∃
+sym	150:7:14-151:7:15	SymLambda
+id	152:7:16-153:7:17	b
+sym	154:7:18-155:7:19	SymArrow
+id	156:7:20-157:7:21	R
+id	158:7:22-159:7:23	a
+id	160:7:24-161:7:25	b
+comment	163:9:1-176:9:14	-- Error WAS:
+comment	177:10:1-245:10:69	-- More than one matching type signature for left hand side ldom R a
+comment	246:11:1-282:11:37	-- it could belong to any of: ldom R
+comment	284:13:1-322:13:39	-- New error has position information.
+comment	323:14:1-361:14:39	-- error: [Syntax.AmbiguousFunClauses]
+comment	362:15:1-430:15:69	-- More than one matching type signature for left hand side ldom R a
+comment	431:16:1-460:16:30	-- it could belong to any of:
+comment	461:17:1-494:17:34	-- ldom (at Issue1499.agda:6.1-5)
+comment	495:18:1-525:18:31	-- R (at Issue1499.agda:4.1-2)
+#end	ok	53

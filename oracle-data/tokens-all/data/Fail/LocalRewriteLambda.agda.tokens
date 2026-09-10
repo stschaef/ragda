@@ -1,0 +1,104 @@
+#agda-tokens	1
+#file	Fail/LocalRewriteLambda.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-30:1:30	--local-rewriting
+sym	31:1:31-34:1:34	SymClosePragma
+sym	36:3:1-36:3:1	SymVirtualSemi
+kw	36:3:1-40:3:5	KwOpen
+kw	41:3:6-47:3:12	KwImport
+qid	48:3:13-64:3:29	48:3:13-53:3:18=Agda	53:3:18-61:3:26=Builtin	61:3:26-64:3:29=Nat
+sym	65:4:1-65:4:1	SymVirtualSemi
+kw	65:4:1-69:4:5	KwOpen
+kw	70:4:6-76:4:12	KwImport
+qid	77:4:13-98:4:34	77:4:13-82:4:18=Agda	82:4:18-90:4:26=Builtin	90:4:26-98:4:34=Equality
+sym	99:5:1-99:5:1	SymVirtualSemi
+kw	99:5:1-103:5:5	KwOpen
+kw	104:5:6-110:5:12	KwImport
+qid	111:5:13-140:5:42	111:5:13-116:5:18=Agda	116:5:18-124:5:26=Builtin	124:5:26-133:5:35=Equality	133:5:35-140:5:42=Rewrite
+sym	142:7:1-142:7:1	SymVirtualSemi
+id	142:7:1-145:7:4	foo
+sym	146:7:5-147:7:6	SymColon
+sym	148:7:7-149:7:8	SymOpenParen
+id	149:7:8-150:7:9	x
+sym	151:7:10-152:7:11	SymColon
+id	153:7:12-156:7:15	Nat
+sym	156:7:15-157:7:16	SymCloseParen
+sym	158:7:17-159:7:18	SymOpenParen
+sym	159:7:18-160:7:19	SymAs
+kw	160:7:19-167:7:26	KwRewrite
+id	168:7:27-169:7:28	p
+sym	170:7:29-171:7:30	SymColon
+lit	172:7:31-173:7:32	LitNat	0
+id	174:7:33-175:7:34	≡
+id	176:7:35-177:7:36	x
+sym	177:7:36-178:7:37	SymCloseParen
+sym	179:7:38-180:7:39	SymArrow
+id	181:7:40-184:7:43	Nat
+sym	185:8:1-185:8:1	SymVirtualSemi
+id	185:8:1-188:8:4	foo
+sym	189:8:5-190:8:6	SymEqual
+sym	191:8:7-192:8:8	SymLambda
+id	193:8:9-194:8:10	x
+sym	195:8:11-196:8:12	SymOpenParen
+sym	196:8:12-197:8:13	SymAs
+kw	197:8:13-204:8:20	KwRewrite
+id	205:8:21-206:8:22	p
+sym	207:8:23-208:8:24	SymColon
+lit	209:8:25-210:8:26	LitNat	0
+id	211:8:27-212:8:28	≡
+id	213:8:29-214:8:30	x
+sym	214:8:30-215:8:31	SymCloseParen
+sym	216:8:32-217:8:33	SymArrow
+lit	218:8:34-219:8:35	LitNat	0
+sym	221:10:1-221:10:1	SymVirtualSemi
+kw	221:10:1-230:10:10	KwPostulate
+sym	231:10:11-231:10:11	SymOpenVirtualBrace
+id	231:10:11-232:10:12	D
+sym	233:10:13-234:10:14	SymColon
+id	235:10:15-238:10:18	Nat
+sym	239:10:19-240:10:20	SymArrow
+id	241:10:21-244:10:24	Set
+sym	246:12:1-246:12:1	SymCloseVirtualBrace
+sym	246:12:1-246:12:1	SymVirtualSemi
+id	246:12:1-249:12:4	bar
+sym	250:12:5-251:12:6	SymEqual
+sym	252:12:7-253:12:8	SymLambda
+sym	254:12:9-255:12:10	SymOpenParen
+id	255:12:10-256:12:11	x
+sym	257:12:12-258:12:13	SymColon
+id	259:12:14-262:12:17	Nat
+sym	262:12:17-263:12:18	SymCloseParen
+sym	264:12:19-265:12:20	SymOpenParen
+sym	265:12:20-266:12:21	SymAs
+kw	266:12:21-273:12:28	KwRewrite
+id	274:12:29-275:12:30	p
+sym	276:12:31-277:12:32	SymColon
+lit	278:12:33-279:12:34	LitNat	0
+id	280:12:35-281:12:36	≡
+id	282:12:37-283:12:38	x
+sym	283:12:38-284:12:39	SymCloseParen
+sym	285:12:40-286:12:41	SymOpenParen
+id	286:12:41-287:12:42	a
+sym	288:12:43-289:12:44	SymColon
+id	290:12:45-291:12:46	D
+id	292:12:47-293:12:48	x
+sym	293:12:48-294:12:49	SymCloseParen
+sym	295:12:50-296:12:51	SymOpenParen
+id	296:12:51-297:12:52	b
+sym	298:12:53-299:12:54	SymColon
+id	300:12:55-301:12:56	D
+lit	302:12:57-303:12:58	LitNat	0
+sym	303:12:58-304:12:59	SymCloseParen
+sym	305:12:60-306:12:61	SymOpenParen
+id	306:12:61-307:12:62	q
+sym	308:12:63-309:12:64	SymColon
+id	310:12:65-311:12:66	a
+id	312:12:67-313:12:68	≡
+id	314:12:69-315:12:70	b
+sym	315:12:70-316:12:71	SymCloseParen
+sym	317:12:72-318:12:73	SymArrow
+lit	319:12:74-320:12:75	LitNat	0
+#end	ok	100

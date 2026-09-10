@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue484.agda
+#filetype	AgdaFileType
+comment	1:1:1-64:1:64	-- There was a bug where constructors of private datatypes were
+comment	65:2:1-85:2:21	-- not made private.
+sym	86:3:1-86:3:1	SymOpenVirtualBrace
+kw	86:3:1-92:3:7	KwModule
+id	93:3:8-101:3:16	Issue484
+kw	102:3:17-107:3:22	KwWhere
+sym	109:5:1-109:5:1	SymOpenVirtualBrace
+sym	109:5:1-109:5:1	SymCloseVirtualBrace
+sym	109:5:1-109:5:1	SymVirtualSemi
+kw	109:5:1-115:5:7	KwModule
+id	116:5:8-117:5:9	A
+kw	118:5:10-123:5:15	KwWhere
+sym	125:6:2-125:6:2	SymOpenVirtualBrace
+kw	125:6:2-132:6:9	KwPrivate
+sym	136:7:4-136:7:4	SymOpenVirtualBrace
+kw	136:7:4-140:7:8	KwData
+id	141:7:9-144:7:12	Foo
+sym	145:7:13-146:7:14	SymColon
+id	147:7:15-150:7:18	Set
+kw	151:7:19-156:7:24	KwWhere
+sym	162:8:6-162:8:6	SymOpenVirtualBrace
+id	162:8:6-165:8:9	foo
+sym	166:8:10-167:8:11	SymColon
+id	168:8:12-171:8:15	Foo
+sym	173:10:1-173:10:1	SymCloseVirtualBrace
+sym	173:10:1-173:10:1	SymCloseVirtualBrace
+sym	173:10:1-173:10:1	SymCloseVirtualBrace
+sym	173:10:1-173:10:1	SymVirtualSemi
+id	173:10:1-177:10:5	foo′
+sym	178:10:6-179:10:7	SymEqual
+qid	180:10:8-185:10:13	180:10:8-182:10:10=A	182:10:10-185:10:13=foo
+#end	ok	31

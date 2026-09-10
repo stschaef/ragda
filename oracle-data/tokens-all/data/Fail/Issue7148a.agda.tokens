@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	Fail/Issue7148a.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2024-02-26, issue #7148.
+comment	38:2:1-56:2:19	-- See also #1342.
+sym	58:4:1-58:4:1	SymOpenVirtualBrace
+kw	58:4:1-64:4:7	KwModule
+sym	65:4:8-66:4:9	SymUnderscore
+sym	67:4:10-68:4:11	SymOpenParen
+id	68:4:11-69:4:12	A
+sym	70:4:13-71:4:14	SymColon
+id	72:4:15-75:4:18	Set
+sym	75:4:18-76:4:19	SymCloseParen
+sym	77:4:20-78:4:21	SymOpenParen
+id	78:4:21-79:4:22	a
+sym	80:4:23-81:4:24	SymColon
+id	82:4:25-83:4:26	A
+sym	84:4:27-85:4:28	SymArrow
+id	86:4:29-87:4:30	A
+sym	87:4:30-88:4:31	SymCloseParen
+kw	89:4:32-94:4:37	KwWhere
+sym	96:6:1-96:6:1	SymOpenVirtualBrace
+sym	96:6:1-96:6:1	SymCloseVirtualBrace
+sym	96:6:1-96:6:1	SymVirtualSemi
+id	96:6:1-100:6:5	test
+sym	101:6:6-102:6:7	SymColon
+id	103:6:8-106:6:11	Set
+sym	107:7:1-107:7:1	SymVirtualSemi
+id	107:7:1-111:7:5	test
+kw	112:7:6-116:7:10	KwWith
+sym	117:7:11-118:7:12	SymOpenParen
+sym	118:7:12-119:7:13	SymLambda
+sym	120:7:14-121:7:15	SymOpenParen
+id	121:7:15-122:7:16	x
+sym	123:7:17-124:7:18	SymColon
+id	125:7:19-126:7:20	A
+sym	126:7:20-127:7:21	SymCloseParen
+sym	128:7:22-129:7:23	SymArrow
+id	130:7:24-131:7:25	a
+id	132:7:26-133:7:27	x
+sym	133:7:27-134:7:28	SymCloseParen
+sym	135:8:1-135:8:1	SymVirtualSemi
+sym	135:8:1-138:8:4	SymEllipsis
+sym	139:8:5-140:8:6	SymBar
+sym	141:8:7-142:8:8	SymUnderscore
+sym	143:8:9-144:8:10	SymEqual
+id	145:8:11-146:8:12	A
+comment	148:10:1-212:10:65	-- Should fail as we cannot with-abstract over module parameter.
+#end	ok	45

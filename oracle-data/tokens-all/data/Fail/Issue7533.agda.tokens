@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Fail/Issue7533.agda
+#filetype	AgdaFileType
+comment	1:1:1-82:1:82	-- Andreas, 2024-10-06, issue #7533 reported by James McKinna, test by Szumi Xie.
+comment	83:2:1-179:2:97	-- DISPLAY pragmas should be like REWRITE rules, not like functions defined by pattern matching.
+comment	180:3:1-252:3:73	-- In particular, all names (not just constructors) should be matchable.
+sym	254:5:1-254:5:1	SymOpenVirtualBrace
+kw	254:5:1-258:5:5	KwData
+id	259:5:6-264:5:11	Empty
+sym	265:5:12-266:5:13	SymColon
+id	267:5:14-270:5:17	Set
+kw	271:5:18-276:5:23	KwWhere
+sym	278:7:1-278:7:1	SymOpenVirtualBrace
+sym	278:7:1-278:7:1	SymCloseVirtualBrace
+sym	278:7:1-278:7:1	SymVirtualSemi
+kw	278:7:1-287:7:10	KwPostulate
+sym	290:8:3-290:8:3	SymOpenVirtualBrace
+id	290:8:3-291:8:4	F
+sym	292:8:5-293:8:6	SymColon
+id	294:8:7-297:8:10	Set
+sym	298:8:11-299:8:12	SymArrow
+id	300:8:13-303:8:16	Set
+sym	306:9:3-306:9:3	SymVirtualSemi
+id	306:9:3-307:9:4	X
+sym	308:9:5-309:9:6	SymColon
+id	310:9:7-313:9:10	Set
+sym	316:10:3-316:10:3	SymVirtualSemi
+id	316:10:3-317:10:4	A
+sym	318:10:5-319:10:6	SymColon
+id	320:10:7-323:10:10	Set
+comment	325:12:1-380:12:56	-- The following display form used to rewrite F _ to X.
+comment	381:13:1-424:13:44	-- Now it should only rewrite F Empty to X.
+sym	426:15:1-426:15:1	SymCloseVirtualBrace
+sym	426:15:1-426:15:1	SymVirtualSemi
+sym	426:15:1-429:15:4	SymOpenPragma
+kw	430:15:5-437:15:12	KwDISPLAY
+str	438:15:13-439:15:14	F
+str	440:15:15-445:15:20	Empty
+str	446:15:21-447:15:22	=
+str	448:15:23-449:15:24	X
+sym	450:15:25-453:15:28	SymClosePragma
+sym	455:17:1-455:17:1	SymVirtualSemi
+sym	455:17:1-456:17:2	SymUnderscore
+sym	457:17:3-458:17:4	SymColon
+id	459:17:5-460:17:6	F
+id	461:17:7-466:17:12	Empty
+sym	467:17:13-468:17:14	SymArrow
+id	469:17:15-470:17:16	F
+id	471:17:17-472:17:18	A
+sym	473:18:1-473:18:1	SymVirtualSemi
+sym	473:18:1-474:18:2	SymUnderscore
+sym	475:18:3-476:18:4	SymEqual
+id	477:18:5-478:18:6	F
+id	479:18:7-484:18:12	Empty
+comment	486:20:1-546:20:61	-- This is ill-typed, we are only interested in the printing
+comment	547:21:1-593:21:47	-- of the involved terms in the error message.
+comment	595:23:1-620:23:26	-- Error: Set !=< X → F A
+comment	621:24:1-682:24:62	-- when checking that the expression F Empty has type X → F A
+comment	684:26:1-720:26:37	-- Agda-2.7 prints X instead of F A.
+#end	ok	56

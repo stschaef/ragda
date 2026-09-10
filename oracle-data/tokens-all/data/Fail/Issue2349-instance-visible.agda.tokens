@@ -1,0 +1,105 @@
+#agda-tokens	1
+#file	Fail/Issue2349-instance-visible.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-12-20, issue #2349
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-41:3:4	SymOpenPragma
+kw	42:3:5-49:3:12	KwOPTIONS
+str	50:3:13-65:3:28	--show-implicit
+sym	66:3:29-69:3:32	SymClosePragma
+sym	71:5:1-71:5:1	SymVirtualSemi
+kw	71:5:1-75:5:5	KwOpen
+kw	76:5:6-82:5:12	KwImport
+qid	83:5:13-97:5:27	83:5:13-88:5:18=Agda	88:5:18-97:5:27=Primitive
+sym	98:6:1-98:6:1	SymVirtualSemi
+kw	98:6:1-102:6:5	KwOpen
+kw	103:6:6-109:6:12	KwImport
+qid	110:6:13-131:6:34	110:6:13-115:6:18=Agda	115:6:18-123:6:26=Builtin	123:6:26-131:6:34=Equality
+sym	133:8:1-133:8:1	SymVirtualSemi
+kw	133:8:1-137:8:5	KwData
+id	138:8:6-139:8:7	D
+sym	140:8:8-142:8:10	SymDoubleOpenBrace False
+id	142:8:10-143:8:11	a
+sym	143:8:11-144:8:12	SymCloseBrace
+sym	144:8:12-145:8:13	SymCloseBrace
+sym	146:8:14-147:8:15	SymOpenParen
+id	147:8:15-148:8:16	A
+sym	149:8:17-150:8:18	SymColon
+id	151:8:19-154:8:22	Set
+id	155:8:23-156:8:24	a
+sym	156:8:24-157:8:25	SymCloseParen
+sym	158:8:26-159:8:27	SymColon
+id	160:8:28-163:8:31	Set
+id	164:8:32-165:8:33	a
+kw	166:8:34-171:8:39	KwWhere
+sym	174:9:3-174:9:3	SymOpenVirtualBrace
+id	174:9:3-175:9:4	c
+sym	176:9:5-177:9:6	SymColon
+sym	178:9:7-180:9:9	SymDoubleOpenBrace False
+id	180:9:9-181:9:10	a
+sym	182:9:11-183:9:12	SymColon
+id	184:9:13-185:9:14	A
+sym	185:9:14-186:9:15	SymCloseBrace
+sym	186:9:15-187:9:16	SymCloseBrace
+sym	188:9:17-189:9:18	SymOpenParen
+id	189:9:18-190:9:19	b
+sym	191:9:20-192:9:21	SymColon
+id	193:9:22-194:9:23	A
+sym	194:9:23-195:9:24	SymCloseParen
+sym	196:9:25-197:9:26	SymArrow
+id	198:9:27-199:9:28	D
+id	200:9:29-201:9:30	A
+sym	203:11:1-203:11:1	SymCloseVirtualBrace
+sym	203:11:1-203:11:1	SymVirtualSemi
+id	203:11:1-207:11:5	test
+sym	208:11:6-209:11:7	SymColon
+kw	210:11:8-211:11:9	KwForall
+sym	212:11:10-214:11:12	SymDoubleOpenBrace False
+id	214:11:12-215:11:13	ℓ
+sym	215:11:13-216:11:14	SymCloseBrace
+sym	216:11:14-217:11:15	SymCloseBrace
+sym	218:11:16-219:11:17	SymOpenParen
+id	219:11:17-220:11:18	A
+sym	221:11:19-222:11:20	SymColon
+id	223:11:21-226:11:24	Set
+id	227:11:25-228:11:26	ℓ
+sym	228:11:26-229:11:27	SymCloseParen
+sym	230:11:28-231:11:29	SymOpenParen
+id	231:11:29-232:11:30	x
+sym	233:11:31-234:11:32	SymColon
+id	235:11:33-236:11:34	D
+id	237:11:35-238:11:36	A
+sym	238:11:36-239:11:37	SymCloseParen
+sym	240:11:38-241:11:39	SymOpenParen
+id	241:11:39-242:11:40	a
+sym	243:11:41-244:11:42	SymColon
+id	245:11:43-246:11:44	A
+sym	246:11:44-247:11:45	SymCloseParen
+sym	248:11:46-249:11:47	SymArrow
+id	250:11:48-251:11:49	x
+id	252:11:50-253:11:51	≡
+id	254:11:52-255:11:53	c
+sym	256:11:54-258:11:56	SymDoubleOpenBrace False
+id	258:11:56-259:11:57	ℓ
+sym	259:11:57-260:11:58	SymCloseBrace
+sym	260:11:58-261:11:59	SymCloseBrace
+sym	262:11:60-264:11:62	SymDoubleOpenBrace False
+id	264:11:62-265:11:63	a
+sym	266:11:64-267:11:65	SymEqual
+id	268:11:66-269:11:67	a
+sym	269:11:67-270:11:68	SymCloseBrace
+sym	270:11:68-271:11:69	SymCloseBrace
+id	272:11:70-273:11:71	a
+sym	274:12:1-274:12:1	SymVirtualSemi
+id	274:12:1-278:12:5	test
+id	279:12:6-280:12:7	A
+id	281:12:8-282:12:9	x
+id	283:12:10-284:12:11	a
+sym	285:12:12-286:12:13	SymEqual
+id	287:12:14-291:12:18	refl
+comment	293:14:1-302:14:10	-- ERROR:
+comment	303:15:1-336:15:34	-- x != c {{a}} of type D {{ℓ}} A
+comment	337:16:1-387:16:51	-- when checking that the expression refl has type
+comment	388:17:1-422:17:35	-- _≡_ {ℓ} {D {{ℓ}} A} x (c {{a}})
+comment	424:19:1-465:19:42	-- Note that (c {{a}}) is ill-typed here.
+#end	ok	101

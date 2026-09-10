@@ -1,0 +1,7 @@
+#agda-tokens	1
+#file	Issue3730.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwImport
+qid	8:1:8-25:1:25	8:1:8-16:1:16=Imports	16:1:16-25:1:25=Issue3730
+#end	ok	3

@@ -1,0 +1,142 @@
+#agda-tokens	1
+#file	PrimitiveInstance.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-07-14, issue #7998
+comment	37:2:1-109:2:73	-- Instance keywords in primitive blocks should not be silently ignored.
+sym	111:4:1-111:4:1	SymOpenVirtualBrace
+kw	111:4:1-117:4:7	KwModule
+sym	118:4:8-119:4:9	SymUnderscore
+kw	120:4:10-125:4:15	KwWhere
+sym	127:6:1-127:6:1	SymOpenVirtualBrace
+sym	127:6:1-127:6:1	SymCloseVirtualBrace
+sym	127:6:1-127:6:1	SymVirtualSemi
+kw	127:6:1-136:6:10	KwPrimitive
+sym	139:7:3-139:7:3	SymOpenVirtualBrace
+kw	139:7:3-147:7:11	KwInstance
+comment	148:7:12-166:7:30	-- UselessInstance
+sym	171:8:5-171:8:5	SymOpenVirtualBrace
+id	171:8:5-183:8:17	primLockUniv
+sym	184:8:18-185:8:19	SymColon
+id	186:8:20-190:8:24	Set₁
+comment	192:10:1-235:10:44	-- Expect warning about useless "instance".
+sym	237:12:1-237:12:1	SymCloseVirtualBrace
+sym	237:12:1-237:12:1	SymCloseVirtualBrace
+sym	237:12:1-237:12:1	SymVirtualSemi
+kw	237:12:1-241:12:5	KwOpen
+kw	242:12:6-248:12:12	KwImport
+qid	249:12:13-265:12:29	249:12:13-254:12:18=Agda	254:12:18-262:12:26=Builtin	262:12:26-265:12:29=Nat
+sym	267:14:1-267:14:1	SymVirtualSemi
+kw	267:14:1-276:14:10	KwPostulate
+sym	279:15:3-279:15:3	SymOpenVirtualBrace
+kw	279:15:3-286:15:10	KwPrivate
+sym	291:16:5-291:16:5	SymOpenVirtualBrace
+id	291:16:5-297:16:11	Word64
+sym	298:16:12-299:16:13	SymColon
+id	300:16:14-303:16:17	Set
+sym	305:18:1-305:18:1	SymCloseVirtualBrace
+sym	305:18:1-305:18:1	SymCloseVirtualBrace
+sym	305:18:1-305:18:1	SymVirtualSemi
+sym	305:18:1-308:18:4	SymOpenPragma
+kw	309:18:5-316:18:12	KwBUILTIN
+str	317:18:13-323:18:19	WORD64
+str	324:18:20-330:18:26	Word64
+sym	331:18:27-334:18:30	SymClosePragma
+comment	336:20:1-381:20:46	-- Can have private block in primitive block.
+sym	383:22:1-383:22:1	SymVirtualSemi
+kw	383:22:1-391:22:9	KwInstance
+comment	393:22:11-411:22:29	-- UselessInstance
+sym	414:23:3-414:23:3	SymOpenVirtualBrace
+kw	414:23:3-423:23:12	KwPrimitive
+sym	428:24:5-428:24:5	SymOpenVirtualBrace
+kw	428:24:5-435:24:12	KwPrivate
+sym	442:25:7-442:25:7	SymOpenVirtualBrace
+id	442:25:7-457:25:22	primWord64ToNat
+sym	458:25:23-459:25:24	SymColon
+id	460:25:25-466:25:31	Word64
+sym	467:25:32-468:25:33	SymArrow
+id	469:25:34-472:25:37	Nat
+comment	474:27:1-525:27:52	-- Expect warning about useless "instance", though.
+sym	527:29:1-527:29:1	SymCloseVirtualBrace
+sym	527:29:1-527:29:1	SymCloseVirtualBrace
+sym	527:29:1-527:29:1	SymCloseVirtualBrace
+sym	527:29:1-527:29:1	SymVirtualSemi
+kw	527:29:1-536:29:10	KwPrimitive
+comment	538:29:12-555:29:29	-- EmptyPrimitive
+sym	557:31:1-557:31:1	SymOpenVirtualBrace
+sym	557:31:1-557:31:1	SymCloseVirtualBrace
+sym	557:31:1-557:31:1	SymVirtualSemi
+kw	557:31:1-566:31:10	KwPrimitive
+comment	568:31:12-585:31:29	-- EmptyPrimitive
+sym	588:32:3-588:32:3	SymOpenVirtualBrace
+kw	588:32:3-595:32:10	KwPrivate
+comment	597:32:12-614:32:29	-- UselessPrivate
+sym	616:34:1-616:34:1	SymOpenVirtualBrace
+sym	616:34:1-616:34:1	SymCloseVirtualBrace
+sym	616:34:1-616:34:1	SymCloseVirtualBrace
+sym	616:34:1-616:34:1	SymVirtualSemi
+kw	616:34:1-625:34:10	KwPostulate
+comment	627:34:12-644:34:29	-- EmptyPostulate
+sym	647:35:3-647:35:3	SymOpenVirtualBrace
+kw	647:35:3-654:35:10	KwPrivate
+comment	656:35:12-673:35:29	-- UselessPrivate
+sym	675:37:1-675:37:1	SymOpenVirtualBrace
+sym	675:37:1-675:37:1	SymCloseVirtualBrace
+sym	675:37:1-675:37:1	SymCloseVirtualBrace
+sym	675:37:1-675:37:1	SymVirtualSemi
+kw	675:37:1-682:37:8	KwPrivate
+comment	691:37:17-708:37:34	-- UselessPrivate
+sym	711:38:3-711:38:3	SymOpenVirtualBrace
+kw	711:38:3-715:38:7	KwData
+sym	716:38:8-717:38:9	SymUnderscore
+kw	718:38:10-723:38:15	KwWhere
+comment	725:38:17-744:38:36	-- EmptyConstructor
+sym	746:40:1-746:40:1	SymOpenVirtualBrace
+sym	746:40:1-746:40:1	SymCloseVirtualBrace
+sym	746:40:1-746:40:1	SymCloseVirtualBrace
+sym	746:40:1-746:40:1	SymVirtualSemi
+kw	746:40:1-750:40:5	KwData
+sym	751:40:6-752:40:7	SymUnderscore
+kw	753:40:8-758:40:13	KwWhere
+comment	762:40:17-781:40:36	-- EmptyConstructor
+sym	784:41:3-784:41:3	SymOpenVirtualBrace
+kw	784:41:3-792:41:11	KwInstance
+comment	798:41:17-816:41:35	-- UselessInstance
+sym	818:43:1-818:43:1	SymOpenVirtualBrace
+sym	818:43:1-818:43:1	SymCloseVirtualBrace
+sym	818:43:1-818:43:1	SymCloseVirtualBrace
+sym	818:43:1-818:43:1	SymVirtualSemi
+kw	818:43:1-824:43:7	KwModule
+id	825:43:8-826:43:9	M
+kw	827:43:10-832:43:15	KwWhere
+sym	835:44:3-835:44:3	SymOpenVirtualBrace
+kw	835:44:3-846:44:14	KwInterleaved
+kw	847:44:15-853:44:21	KwMutual
+sym	858:45:5-858:45:5	SymOpenVirtualBrace
+kw	858:45:5-862:45:9	KwData
+id	863:45:10-864:45:11	D
+sym	865:45:12-866:45:13	SymColon
+id	867:45:14-870:45:17	Set
+sym	875:46:5-875:46:5	SymVirtualSemi
+kw	875:46:5-882:46:12	KwPrivate
+comment	891:46:21-917:46:47	-- Expected UselessPrivate
+sym	924:47:7-924:47:7	SymOpenVirtualBrace
+kw	924:47:7-928:47:11	KwData
+sym	929:47:12-930:47:13	SymUnderscore
+kw	931:47:14-936:47:19	KwWhere
+sym	945:48:9-945:48:9	SymOpenVirtualBrace
+id	945:48:9-946:48:10	c
+sym	947:48:11-948:48:12	SymColon
+id	949:48:13-950:48:14	D
+sym	952:50:1-952:50:1	SymCloseVirtualBrace
+sym	952:50:1-952:50:1	SymCloseVirtualBrace
+sym	952:50:1-952:50:1	SymCloseVirtualBrace
+sym	952:50:1-952:50:1	SymCloseVirtualBrace
+sym	952:50:1-952:50:1	SymVirtualSemi
+id	952:50:1-953:50:2	d
+sym	954:50:3-955:50:4	SymColon
+qid	956:50:5-959:50:8	956:50:5-958:50:7=M	958:50:7-959:50:8=D
+sym	960:51:1-960:51:1	SymVirtualSemi
+id	960:51:1-961:51:2	d
+sym	962:51:3-963:51:4	SymEqual
+qid	964:51:5-967:51:8	964:51:5-966:51:7=M	966:51:7-967:51:8=c
+#end	ok	138

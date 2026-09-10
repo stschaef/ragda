@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	interaction/Issue635c.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-28:2:27	14:2:13-21:2:20=Common	21:2:20-28:2:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-56:3:28	41:3:13-48:3:20=Common	48:3:20-56:3:28=Equality
+sym	57:4:1-57:4:1	SymVirtualSemi
+kw	57:4:1-61:4:5	KwOpen
+kw	62:4:6-68:4:12	KwImport
+qid	69:4:13-83:4:27	69:4:13-76:4:20=Common	76:4:20-83:4:27=Product
+sym	85:6:1-85:6:1	SymVirtualSemi
+id	85:6:1-89:6:5	test
+sym	90:6:6-91:6:7	SymColon
+sym	92:6:8-93:6:9	SymOpenParen
+id	93:6:9-94:6:10	p
+sym	95:6:11-96:6:12	SymColon
+id	97:6:13-101:6:17	Bool
+id	102:6:18-103:6:19	×
+id	104:6:20-108:6:24	Bool
+sym	108:6:24-109:6:25	SymCloseParen
+sym	110:6:26-111:6:27	SymArrow
+id	112:6:28-117:6:33	proj₁
+id	118:6:34-119:6:35	p
+id	120:6:36-121:6:37	≡
+id	122:6:38-126:6:42	true
+sym	127:6:43-128:6:44	SymArrow
+id	129:6:45-132:6:48	Set
+sym	133:7:1-133:7:1	SymVirtualSemi
+id	133:7:1-137:7:5	test
+sym	138:7:6-139:7:7	SymUnderscore
+id	140:7:8-141:7:9	e
+sym	142:7:10-143:7:11	SymEqual
+sym	144:7:12-149:7:17	SymQuestionMark
+comment	151:9:1-158:9:8	-- WAS:
+comment	159:10:1-182:10:24	-- Splitting on e gives
+comment	183:11:1-201:11:19	-- test r refl = ?
+comment	202:12:1-233:12:32	-- proj₁ r != true of type Bool
+comment	234:13:1-296:13:63	-- when checking that the pattern refl has type proj₁ r ≡ true
+comment	298:15:1-334:15:37	-- Expected: Splitting succeeds with
+comment	335:16:1-355:16:21	--   test _ refl = ?
+#end	ok	42

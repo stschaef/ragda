@@ -1,0 +1,236 @@
+#agda-tokens	1
+#file	Issue2374.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-12-31, issue #2374
+comment	37:2:1-95:2:59	-- Use hiding info to disambiguate overloaded projections.
+comment	97:4:1-134:4:38	-- {-# OPTIONS -v tc.lhs.split:40 #-}
+sym	136:6:1-136:6:1	SymOpenVirtualBrace
+kw	136:6:1-145:6:10	KwPostulate
+sym	146:6:11-146:6:11	SymOpenVirtualBrace
+id	146:6:11-147:6:12	A
+id	148:6:13-149:6:14	B
+sym	150:6:15-151:6:16	SymColon
+id	152:6:17-155:6:20	Set
+sym	157:8:1-157:8:1	SymCloseVirtualBrace
+sym	157:8:1-157:8:1	SymVirtualSemi
+kw	157:8:1-163:8:7	KwModule
+id	164:8:8-165:8:9	M
+kw	166:8:10-171:8:15	KwWhere
+sym	175:10:3-175:10:3	SymOpenVirtualBrace
+kw	175:10:3-181:10:9	KwRecord
+id	182:10:10-183:10:11	R
+sym	184:10:12-185:10:13	SymColon
+id	186:10:14-190:10:18	Set₂
+kw	191:10:19-196:10:24	KwWhere
+sym	201:11:5-201:11:5	SymOpenVirtualBrace
+kw	201:11:5-206:11:10	KwField
+sym	213:12:7-213:12:7	SymOpenVirtualBrace
+id	213:12:7-214:12:8	F
+sym	215:12:9-216:12:10	SymColon
+id	217:12:11-221:12:15	Set₁
+sym	223:14:1-223:14:1	SymCloseVirtualBrace
+sym	223:14:1-223:14:1	SymCloseVirtualBrace
+sym	223:14:1-223:14:1	SymCloseVirtualBrace
+sym	223:14:1-223:14:1	SymVirtualSemi
+kw	223:14:1-229:14:7	KwModule
+id	230:14:8-236:14:14	Order1
+kw	237:14:15-242:14:20	KwWhere
+sym	245:15:3-245:15:3	SymOpenVirtualBrace
+kw	245:15:3-249:15:7	KwOpen
+qid	250:15:8-253:15:11	250:15:8-252:15:10=M	252:15:10-253:15:11=R
+sym	256:16:3-256:16:3	SymVirtualSemi
+kw	256:16:3-260:16:7	KwOpen
+qid	261:16:8-264:16:11	261:16:8-263:16:10=M	263:16:10-264:16:11=R
+sym	265:16:12-267:16:14	SymDoubleOpenBrace False
+sym	267:16:14-270:16:17	SymEllipsis
+sym	270:16:17-271:16:18	SymCloseBrace
+sym	271:16:18-272:16:19	SymCloseBrace
+sym	276:18:3-276:18:3	SymVirtualSemi
+id	276:18:3-280:18:7	test
+sym	281:18:8-282:18:9	SymColon
+qid	283:18:10-286:18:13	283:18:10-285:18:12=M	285:18:12-286:18:13=R
+sym	289:19:3-289:19:3	SymVirtualSemi
+id	289:19:3-290:19:4	F
+id	291:19:5-295:19:9	test
+sym	296:19:10-297:19:11	SymEqual
+id	298:19:12-301:19:15	Set
+sym	305:21:3-305:21:3	SymVirtualSemi
+id	305:21:3-309:21:7	inst
+sym	310:21:8-311:21:9	SymColon
+qid	312:21:10-315:21:13	312:21:10-314:21:12=M	314:21:12-315:21:13=R
+sym	318:22:3-318:22:3	SymVirtualSemi
+id	318:22:3-319:22:4	F
+sym	320:22:5-322:22:7	SymDoubleOpenBrace False
+id	322:22:7-326:22:11	inst
+sym	326:22:11-327:22:12	SymCloseBrace
+sym	327:22:12-328:22:13	SymCloseBrace
+sym	329:22:14-330:22:15	SymEqual
+id	331:22:16-334:22:19	Set
+sym	336:24:1-336:24:1	SymCloseVirtualBrace
+sym	336:24:1-336:24:1	SymVirtualSemi
+kw	336:24:1-342:24:7	KwModule
+id	343:24:8-349:24:14	Order2
+kw	350:24:15-355:24:20	KwWhere
+sym	358:25:3-358:25:3	SymOpenVirtualBrace
+kw	358:25:3-362:25:7	KwOpen
+qid	363:25:8-366:25:11	363:25:8-365:25:10=M	365:25:10-366:25:11=R
+sym	367:25:12-369:25:14	SymDoubleOpenBrace False
+sym	369:25:14-372:25:17	SymEllipsis
+sym	372:25:17-373:25:18	SymCloseBrace
+sym	373:25:18-374:25:19	SymCloseBrace
+sym	377:26:3-377:26:3	SymVirtualSemi
+kw	377:26:3-381:26:7	KwOpen
+qid	382:26:8-385:26:11	382:26:8-384:26:10=M	384:26:10-385:26:11=R
+sym	389:28:3-389:28:3	SymVirtualSemi
+id	389:28:3-393:28:7	test
+sym	394:28:8-395:28:9	SymColon
+qid	396:28:10-399:28:13	396:28:10-398:28:12=M	398:28:12-399:28:13=R
+sym	402:29:3-402:29:3	SymVirtualSemi
+id	402:29:3-403:29:4	F
+id	404:29:5-408:29:9	test
+sym	409:29:10-410:29:11	SymEqual
+id	411:29:12-414:29:15	Set
+sym	418:31:3-418:31:3	SymVirtualSemi
+id	418:31:3-422:31:7	inst
+sym	423:31:8-424:31:9	SymColon
+qid	425:31:10-428:31:13	425:31:10-427:31:12=M	427:31:12-428:31:13=R
+sym	431:32:3-431:32:3	SymVirtualSemi
+id	431:32:3-432:32:4	F
+sym	433:32:5-435:32:7	SymDoubleOpenBrace False
+id	435:32:7-439:32:11	inst
+sym	439:32:11-440:32:12	SymCloseBrace
+sym	440:32:12-441:32:13	SymCloseBrace
+sym	442:32:14-443:32:15	SymEqual
+id	444:32:16-447:32:19	Set
+sym	449:34:1-449:34:1	SymCloseVirtualBrace
+sym	449:34:1-449:34:1	SymVirtualSemi
+kw	449:34:1-455:34:7	KwModule
+id	456:34:8-457:34:9	N
+sym	458:34:10-459:34:11	SymOpenParen
+id	459:34:11-460:34:12	A
+sym	461:34:13-462:34:14	SymColon
+id	463:34:15-466:34:18	Set
+sym	466:34:18-467:34:19	SymCloseParen
+kw	468:34:20-473:34:25	KwWhere
+sym	477:36:3-477:36:3	SymOpenVirtualBrace
+kw	477:36:3-483:36:9	KwRecord
+id	484:36:10-485:36:11	R
+sym	486:36:12-487:36:13	SymColon
+id	488:36:14-492:36:18	Set₂
+kw	493:36:19-498:36:24	KwWhere
+sym	503:37:5-503:37:5	SymOpenVirtualBrace
+kw	503:37:5-508:37:10	KwField
+sym	515:38:7-515:38:7	SymOpenVirtualBrace
+id	515:38:7-516:38:8	F
+sym	517:38:9-518:38:10	SymColon
+id	519:38:11-523:38:15	Set₁
+sym	525:40:1-525:40:1	SymCloseVirtualBrace
+sym	525:40:1-525:40:1	SymCloseVirtualBrace
+sym	525:40:1-525:40:1	SymCloseVirtualBrace
+sym	525:40:1-525:40:1	SymVirtualSemi
+kw	525:40:1-531:40:7	KwModule
+id	532:40:8-536:40:12	Par1
+kw	537:40:13-542:40:18	KwWhere
+sym	545:41:3-545:41:3	SymOpenVirtualBrace
+kw	545:41:3-549:41:7	KwOpen
+qid	550:41:8-553:41:11	550:41:8-552:41:10=N	552:41:10-553:41:11=R
+sym	554:41:12-555:41:13	SymOpenBrace
+id	555:41:13-556:41:14	A
+sym	557:41:15-558:41:16	SymEqual
+id	559:41:17-560:41:18	A
+sym	560:41:18-561:41:19	SymCloseBrace
+sym	564:42:3-564:42:3	SymVirtualSemi
+kw	564:42:3-570:42:9	KwModule
+id	571:42:10-573:42:12	RB
+sym	574:42:13-575:42:14	SymEqual
+qid	576:42:15-579:42:18	576:42:15-578:42:17=N	578:42:17-579:42:18=R
+sym	580:42:19-581:42:20	SymOpenBrace
+id	581:42:20-582:42:21	A
+sym	583:42:22-584:42:23	SymEqual
+id	585:42:24-586:42:25	B
+sym	586:42:25-587:42:26	SymCloseBrace
+sym	587:42:26-588:42:27	SymSemi
+kw	589:42:28-593:42:32	KwOpen
+id	594:42:33-596:42:35	RB
+sym	597:42:36-599:42:38	SymDoubleOpenBrace False
+sym	599:42:38-602:42:41	SymEllipsis
+sym	602:42:41-603:42:42	SymCloseBrace
+sym	603:42:42-604:42:43	SymCloseBrace
+sym	608:44:3-608:44:3	SymVirtualSemi
+id	608:44:3-612:44:7	test
+sym	613:44:8-614:44:9	SymColon
+qid	615:44:10-618:44:13	615:44:10-617:44:12=N	617:44:12-618:44:13=R
+id	619:44:14-620:44:15	A
+sym	623:45:3-623:45:3	SymVirtualSemi
+id	623:45:3-624:45:4	F
+id	625:45:5-629:45:9	test
+sym	630:45:10-631:45:11	SymEqual
+id	632:45:12-635:45:15	Set
+sym	639:47:3-639:47:3	SymVirtualSemi
+id	639:47:3-643:47:7	inst
+sym	644:47:8-645:47:9	SymColon
+qid	646:47:10-649:47:13	646:47:10-648:47:12=N	648:47:12-649:47:13=R
+id	650:47:14-651:47:15	B
+sym	654:48:3-654:48:3	SymVirtualSemi
+id	654:48:3-655:48:4	F
+sym	656:48:5-658:48:7	SymDoubleOpenBrace False
+id	658:48:7-662:48:11	inst
+sym	662:48:11-663:48:12	SymCloseBrace
+sym	663:48:12-664:48:13	SymCloseBrace
+sym	665:48:14-666:48:15	SymEqual
+id	667:48:16-670:48:19	Set
+sym	672:50:1-672:50:1	SymCloseVirtualBrace
+sym	672:50:1-672:50:1	SymVirtualSemi
+kw	672:50:1-678:50:7	KwModule
+id	679:50:8-683:50:12	Par2
+kw	684:50:13-689:50:18	KwWhere
+sym	692:51:3-692:51:3	SymOpenVirtualBrace
+kw	692:51:3-698:51:9	KwModule
+id	699:51:10-701:51:12	RA
+sym	702:51:13-703:51:14	SymEqual
+qid	704:51:15-707:51:18	704:51:15-706:51:17=N	706:51:17-707:51:18=R
+sym	708:51:19-709:51:20	SymOpenBrace
+id	709:51:20-710:51:21	A
+sym	711:51:22-712:51:23	SymEqual
+id	713:51:24-714:51:25	A
+sym	714:51:25-715:51:26	SymCloseBrace
+sym	715:51:26-716:51:27	SymSemi
+kw	717:51:28-721:51:32	KwOpen
+id	722:51:33-724:51:35	RA
+sym	725:51:36-727:51:38	SymDoubleOpenBrace False
+sym	727:51:38-730:51:41	SymEllipsis
+sym	730:51:41-731:51:42	SymCloseBrace
+sym	731:51:42-732:51:43	SymCloseBrace
+sym	735:52:3-735:52:3	SymVirtualSemi
+kw	735:52:3-739:52:7	KwOpen
+qid	740:52:8-743:52:11	740:52:8-742:52:10=N	742:52:10-743:52:11=R
+sym	744:52:12-745:52:13	SymOpenBrace
+id	745:52:13-746:52:14	A
+sym	747:52:15-748:52:16	SymEqual
+id	749:52:17-750:52:18	B
+sym	750:52:18-751:52:19	SymCloseBrace
+sym	755:54:3-755:54:3	SymVirtualSemi
+id	755:54:3-759:54:7	test
+sym	760:54:8-761:54:9	SymColon
+qid	762:54:10-765:54:13	762:54:10-764:54:12=N	764:54:12-765:54:13=R
+id	766:54:14-767:54:15	B
+sym	770:55:3-770:55:3	SymVirtualSemi
+id	770:55:3-771:55:4	F
+id	772:55:5-776:55:9	test
+sym	777:55:10-778:55:11	SymEqual
+id	779:55:12-782:55:15	Set
+sym	786:57:3-786:57:3	SymVirtualSemi
+id	786:57:3-790:57:7	inst
+sym	791:57:8-792:57:9	SymColon
+qid	793:57:10-796:57:13	793:57:10-795:57:12=N	795:57:12-796:57:13=R
+id	797:57:14-798:57:15	A
+sym	801:58:3-801:58:3	SymVirtualSemi
+id	801:58:3-802:58:4	F
+sym	803:58:5-805:58:7	SymDoubleOpenBrace False
+id	805:58:7-809:58:11	inst
+sym	809:58:11-810:58:12	SymCloseBrace
+sym	810:58:12-811:58:13	SymCloseBrace
+sym	812:58:14-813:58:15	SymEqual
+id	814:58:16-817:58:19	Set
+comment	819:60:1-845:60:27	-- All should be accepted.
+#end	ok	232

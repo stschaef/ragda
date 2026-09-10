@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Succeed/Issue2386BuiltinEqualityId.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-12, issue #2386
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+id	38:3:1-40:3:3	id
+sym	41:3:4-42:3:5	SymColon
+kw	43:3:6-44:3:7	KwForall
+sym	44:3:7-45:3:8	SymOpenBrace
+id	45:3:8-46:3:9	a
+sym	46:3:9-47:3:10	SymCloseBrace
+sym	47:3:10-48:3:11	SymOpenBrace
+id	48:3:11-49:3:12	A
+sym	50:3:13-51:3:14	SymColon
+id	52:3:15-55:3:18	Set
+id	56:3:19-57:3:20	a
+sym	57:3:20-58:3:21	SymCloseBrace
+sym	59:3:22-60:3:23	SymArrow
+id	61:3:24-62:3:25	A
+sym	63:3:26-64:3:27	SymArrow
+id	65:3:28-66:3:29	A
+sym	67:4:1-67:4:1	SymVirtualSemi
+id	67:4:1-69:4:3	id
+id	70:4:4-71:4:5	x
+sym	72:4:6-73:4:7	SymEqual
+id	74:4:8-75:4:9	x
+sym	77:6:1-77:6:1	SymVirtualSemi
+kw	77:6:1-81:6:5	KwData
+id	82:6:6-84:6:8	Eq
+sym	85:6:9-86:6:10	SymOpenParen
+id	86:6:10-87:6:11	A
+sym	88:6:12-89:6:13	SymColon
+id	90:6:14-93:6:17	Set
+sym	93:6:17-94:6:18	SymCloseParen
+sym	95:6:19-96:6:20	SymColon
+sym	97:6:21-98:6:22	SymOpenParen
+id	98:6:22-99:6:23	x
+id	100:6:24-101:6:25	y
+sym	102:6:26-103:6:27	SymColon
+id	104:6:28-106:6:30	id
+id	107:6:31-108:6:32	A
+sym	108:6:32-109:6:33	SymCloseParen
+sym	110:6:34-111:6:35	SymArrow
+id	112:6:36-115:6:39	Set
+kw	116:6:40-121:6:45	KwWhere
+sym	124:7:3-124:7:3	SymOpenVirtualBrace
+id	124:7:3-128:7:7	refl
+sym	129:7:8-130:7:9	SymColon
+sym	131:7:10-132:7:11	SymOpenParen
+id	132:7:11-133:7:12	x
+sym	134:7:13-135:7:14	SymColon
+id	136:7:15-137:7:16	A
+sym	137:7:16-138:7:17	SymCloseParen
+sym	139:7:18-140:7:19	SymArrow
+id	141:7:20-143:7:22	Eq
+id	144:7:23-145:7:24	A
+id	146:7:25-147:7:26	x
+id	148:7:27-149:7:28	x
+sym	151:9:1-151:9:1	SymCloseVirtualBrace
+sym	151:9:1-151:9:1	SymVirtualSemi
+sym	151:9:1-154:9:4	SymOpenPragma
+kw	155:9:5-162:9:12	KwBUILTIN
+str	163:9:13-171:9:21	EQUALITY
+str	172:9:22-174:9:24	Eq
+sym	175:9:25-178:9:28	SymClosePragma
+comment	180:11:1-202:11:23	-- Should be accepted.
+#end	ok	63

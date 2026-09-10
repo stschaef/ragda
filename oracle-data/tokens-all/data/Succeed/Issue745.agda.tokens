@@ -1,0 +1,59 @@
+#agda-tokens	1
+#file	Succeed/Issue745.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+sym	40:2:1-40:2:1	SymVirtualSemi
+kw	40:2:1-46:2:7	KwModule
+sym	47:2:8-48:2:9	SymUnderscore
+kw	49:2:10-54:2:15	KwWhere
+sym	56:4:1-56:4:1	SymOpenVirtualBrace
+sym	56:4:1-56:4:1	SymCloseVirtualBrace
+sym	56:4:1-56:4:1	SymVirtualSemi
+kw	56:4:1-60:4:5	KwOpen
+kw	61:4:6-67:4:12	KwImport
+qid	68:4:13-82:4:27	68:4:13-75:4:20=Common	75:4:20-82:4:27=Prelude
+sym	83:5:1-83:5:1	SymVirtualSemi
+kw	83:5:1-87:5:5	KwOpen
+kw	88:5:6-94:5:12	KwImport
+qid	95:5:13-110:5:28	95:5:13-102:5:20=Common	102:5:20-110:5:28=Equality
+sym	112:7:1-112:7:1	SymVirtualSemi
+id	112:7:1-115:7:4	foo
+sym	116:7:5-117:7:6	SymColon
+lit	118:7:7-119:7:8	LitNat	0
+id	120:7:9-121:7:10	≡
+lit	122:7:11-123:7:12	LitNat	0
+sym	124:8:1-124:8:1	SymVirtualSemi
+id	124:8:1-127:8:4	foo
+sym	128:8:5-129:8:6	SymEqual
+id	130:8:7-134:8:11	refl
+sym	136:10:1-136:10:1	SymVirtualSemi
+id	136:10:1-141:10:6	error
+sym	142:10:7-143:10:8	SymColon
+sym	144:10:9-145:10:10	SymOpenParen
+id	145:10:10-146:10:11	x
+sym	147:10:12-148:10:13	SymColon
+lit	149:10:14-150:10:15	LitNat	1
+id	151:10:16-152:10:17	≡
+lit	153:10:18-154:10:19	LitNat	1
+sym	154:10:19-155:10:20	SymCloseParen
+sym	156:10:21-157:10:22	SymArrow
+id	158:10:23-159:10:24	x
+id	160:10:25-161:10:26	≡
+id	162:10:27-166:10:31	refl
+sym	167:11:1-167:11:1	SymVirtualSemi
+id	167:11:1-172:11:6	error
+id	173:11:7-174:11:8	x
+kw	175:11:9-179:11:13	KwWith
+id	180:11:14-183:11:17	foo
+sym	184:12:1-184:12:1	SymVirtualSemi
+id	184:12:1-189:12:6	error
+id	190:12:7-191:12:8	x
+sym	192:12:9-193:12:10	SymBar
+id	194:12:11-195:12:12	y
+sym	196:12:13-197:12:14	SymEqual
+sym	198:12:15-202:12:19	SymQuestionMark
+#end	ok	55

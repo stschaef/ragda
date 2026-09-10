@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Fail/Issue1436-9.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	F
+id	15:2:5-16:2:6	G
+sym	17:2:7-18:2:8	SymColon
+sym	19:2:9-20:2:10	SymOpenParen
+id	20:2:10-23:2:13	Set
+sym	24:2:14-25:2:15	SymArrow
+id	26:2:16-29:2:19	Set
+sym	29:2:19-30:2:20	SymCloseParen
+sym	31:2:21-32:2:22	SymArrow
+id	33:2:23-36:2:26	Set
+sym	39:3:3-39:3:3	SymVirtualSemi
+id	39:3:3-41:3:5	!_
+sym	43:3:7-44:3:8	SymColon
+id	45:3:9-48:3:12	Set
+sym	49:3:13-50:3:14	SymArrow
+id	51:3:15-54:3:18	Set
+sym	56:5:1-56:5:1	SymCloseVirtualBrace
+sym	56:5:1-56:5:1	SymVirtualSemi
+kw	56:5:1-61:5:6	KwInfix
+lit	62:5:7-63:5:8	LitNat	2
+id	64:5:9-65:5:10	F
+sym	66:6:1-66:6:1	SymVirtualSemi
+kw	66:6:1-71:6:6	KwInfix
+lit	72:6:7-73:6:8	LitNat	1
+id	74:6:9-76:6:11	!_
+sym	78:8:1-78:8:1	SymVirtualSemi
+kw	78:8:1-84:8:7	KwSyntax
+id	85:8:8-86:8:9	F
+sym	87:8:10-88:8:11	SymOpenParen
+sym	88:8:11-89:8:12	SymLambda
+id	90:8:13-91:8:14	X
+sym	92:8:15-93:8:16	SymArrow
+id	94:8:17-95:8:18	Y
+sym	95:8:18-96:8:19	SymCloseParen
+sym	97:8:20-98:8:21	SymEqual
+id	99:8:22-100:8:23	X
+id	101:8:24-102:8:25	,
+id	103:8:26-104:8:27	Y
+sym	105:9:1-105:9:1	SymVirtualSemi
+kw	105:9:1-111:9:7	KwSyntax
+id	112:9:8-113:9:9	G
+sym	114:9:10-115:9:11	SymOpenParen
+sym	115:9:11-116:9:12	SymLambda
+id	117:9:13-118:9:14	X
+sym	119:9:15-120:9:16	SymArrow
+id	121:9:17-122:9:18	Y
+sym	122:9:18-123:9:19	SymCloseParen
+sym	124:9:20-125:9:21	SymEqual
+id	126:9:22-127:9:23	Y
+id	128:9:24-129:9:25	,
+id	130:9:26-131:9:27	X
+comment	133:11:1-193:11:61	-- This parsed when default fixity was 'unrelated', but with
+comment	194:12:1-258:12:65	-- an actual default fixity (of any strength) in place it really
+comment	259:13:1-273:13:15	-- should not.
+sym	274:14:1-274:14:1	SymVirtualSemi
+id	274:14:1-277:14:4	Foo
+sym	278:14:5-279:14:6	SymColon
+id	280:14:7-283:14:10	Set
+sym	284:15:1-284:15:1	SymVirtualSemi
+id	284:15:1-287:15:4	Foo
+sym	288:15:5-289:15:6	SymEqual
+id	290:15:7-291:15:8	!
+id	292:15:9-293:15:10	X
+id	294:15:11-295:15:12	,
+id	296:15:13-297:15:14	X
+#end	ok	68

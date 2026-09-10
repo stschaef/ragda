@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	interaction/Issue3416.agda
+#filetype	AgdaFileType
+comment	1:1:1-49:1:49	-- Errors should precede warnings in info buffer
+comment	50:2:1-79:2:30	-- Reported by nad 2018-11-27
+sym	80:3:1-80:3:1	SymOpenVirtualBrace
+kw	80:3:1-86:3:7	KwModule
+id	87:3:8-96:3:17	Issue3416
+kw	97:3:18-102:3:23	KwWhere
+sym	104:5:1-104:5:1	SymOpenVirtualBrace
+sym	104:5:1-104:5:1	SymCloseVirtualBrace
+sym	104:5:1-104:5:1	SymVirtualSemi
+id	104:5:1-105:5:2	A
+sym	106:5:3-107:5:4	SymColon
+id	108:5:5-111:5:8	Set
+sym	112:6:1-112:6:1	SymVirtualSemi
+id	112:6:1-113:6:2	A
+sym	114:6:3-115:6:4	SymEqual
+id	116:6:5-117:6:6	A
+sym	119:8:1-119:8:1	SymVirtualSemi
+id	119:8:1-120:8:2	B
+sym	121:8:3-122:8:4	SymColon
+id	123:8:5-126:8:8	Set
+sym	127:9:1-127:9:1	SymVirtualSemi
+id	127:9:1-128:9:2	B
+sym	129:9:3-130:9:4	SymEqual
+id	131:9:5-134:9:8	Set
+#end	ok	24

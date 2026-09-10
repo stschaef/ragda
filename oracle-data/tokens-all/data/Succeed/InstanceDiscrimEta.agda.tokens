@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Succeed/InstanceDiscrimEta.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-26:1:26	InstanceDiscrimEta
+kw	27:1:27-32:1:32	KwWhere
+sym	34:3:1-34:3:1	SymOpenVirtualBrace
+sym	34:3:1-34:3:1	SymCloseVirtualBrace
+sym	34:3:1-34:3:1	SymVirtualSemi
+kw	34:3:1-38:3:5	KwOpen
+kw	39:3:6-45:3:12	KwImport
+qid	46:3:13-63:3:30	46:3:13-51:3:18=Agda	51:3:18-59:3:26=Builtin	59:3:26-63:3:30=Unit
+sym	65:5:1-65:5:1	SymVirtualSemi
+kw	65:5:1-74:5:10	KwPostulate
+sym	77:6:3-77:6:3	SymOpenVirtualBrace
+id	77:6:3-78:6:4	X
+sym	79:6:5-80:6:6	SymColon
+id	81:6:7-82:6:8	⊤
+sym	83:6:9-84:6:10	SymArrow
+id	85:6:11-88:6:14	Set
+sym	91:7:3-91:7:3	SymVirtualSemi
+id	91:7:3-92:7:4	t
+sym	93:7:5-94:7:6	SymColon
+id	95:7:7-96:7:8	⊤
+sym	100:9:3-100:9:3	SymVirtualSemi
+id	100:9:3-102:9:5	it
+sym	103:9:6-104:9:7	SymColon
+sym	105:9:8-106:9:9	SymDoubleOpenBrace True
+sym	107:9:10-108:9:11	SymUnderscore
+sym	109:9:12-110:9:13	SymColon
+id	111:9:14-112:9:15	X
+id	113:9:16-115:9:18	tt
+sym	116:9:19-117:9:20	SymDoubleCloseBrace True
+sym	118:9:21-119:9:22	SymArrow
+id	120:9:23-123:9:26	Set
+sym	127:11:3-127:11:3	SymVirtualSemi
+kw	127:11:3-135:11:11	KwInstance
+sym	136:11:12-136:11:12	SymOpenVirtualBrace
+sym	136:11:12-137:11:13	SymUnderscore
+sym	138:11:14-139:11:15	SymColon
+id	140:11:16-141:11:17	X
+id	142:11:18-143:11:19	t
+sym	145:13:1-145:13:1	SymCloseVirtualBrace
+sym	145:13:1-145:13:1	SymCloseVirtualBrace
+sym	145:13:1-145:13:1	SymVirtualSemi
+sym	145:13:1-146:13:2	SymUnderscore
+sym	147:13:3-148:13:4	SymColon
+id	149:13:5-152:13:8	Set
+sym	153:14:1-153:14:1	SymVirtualSemi
+sym	153:14:1-154:14:2	SymUnderscore
+sym	155:14:3-156:14:4	SymEqual
+id	157:14:5-159:14:7	it
+#end	ok	50

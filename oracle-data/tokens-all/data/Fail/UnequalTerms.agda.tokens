@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/UnequalTerms.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-20:1:20	UnequalTerms
+kw	21:1:21-26:1:26	KwWhere
+sym	28:3:1-28:3:1	SymOpenVirtualBrace
+sym	28:3:1-28:3:1	SymCloseVirtualBrace
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-56:3:29	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-56:3:29=Nat
+sym	58:5:1-58:5:1	SymVirtualSemi
+kw	58:5:1-62:5:5	KwData
+id	63:5:6-69:5:12	IsZero
+sym	70:5:13-71:5:14	SymColon
+id	72:5:15-75:5:18	Nat
+sym	76:5:19-77:5:20	SymArrow
+id	78:5:21-81:5:24	Set
+kw	82:5:25-87:5:30	KwWhere
+sym	90:6:3-90:6:3	SymOpenVirtualBrace
+id	90:6:3-94:6:7	zero
+sym	95:6:8-96:6:9	SymColon
+id	97:6:10-103:6:16	IsZero
+lit	104:6:17-105:6:18	LitNat	0
+sym	107:8:1-107:8:1	SymCloseVirtualBrace
+sym	107:8:1-107:8:1	SymVirtualSemi
+id	107:8:1-111:8:5	err1
+sym	112:8:6-113:8:7	SymColon
+id	114:8:8-120:8:14	IsZero
+lit	121:8:15-122:8:16	LitNat	1
+sym	123:9:1-123:9:1	SymVirtualSemi
+id	123:9:1-127:9:5	err1
+sym	128:9:6-129:9:7	SymEqual
+id	130:9:8-134:9:12	zero
+#end	ok	33

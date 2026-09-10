@@ -1,0 +1,107 @@
+#agda-tokens	1
+#file	Succeed/Issue5478.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2021-07-25, issue #5478 reported by mrohman
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+sym	58:3:1-61:3:4	SymOpenPragma
+kw	62:3:5-69:3:12	KwOPTIONS
+str	70:3:13-92:3:35	--allow-unsolved-metas
+sym	93:3:36-96:3:39	SymClosePragma
+sym	97:4:1-97:4:1	SymVirtualSemi
+sym	97:4:1-100:4:4	SymOpenPragma
+kw	101:4:5-108:4:12	KwOPTIONS
+str	109:4:13-123:4:27	--double-check
+sym	124:4:28-127:4:31	SymClosePragma
+comment	129:6:1-164:6:36	-- {-# OPTIONS -v impossible:70 #-}
+comment	165:7:1-192:7:28	-- {-# OPTIONS -v tc:20 #-}
+comment	193:8:1-232:8:40	-- {-# OPTIONS -v tc.interaction:30 #-}
+comment	233:9:1-265:9:33	-- {-# OPTIONS -v tc.meta:25 #-}
+comment	266:10:1-297:10:32	-- {-# OPTIONS -v tc.rec:20 #-}
+comment	298:11:1-328:11:31	-- {-# OPTIONS -v tc.cc:25 #-}
+comment	329:12:1-376:12:48	-- {-# OPTIONS -v tc.record.eta.contract:20 #-}
+sym	378:14:1-378:14:1	SymVirtualSemi
+kw	378:14:1-384:14:7	KwRecord
+id	385:14:8-386:14:9	⊤
+sym	387:14:10-388:14:11	SymColon
+id	389:14:12-392:14:15	Set
+kw	393:14:16-398:14:21	KwWhere
+sym	400:16:1-400:16:1	SymOpenVirtualBrace
+sym	400:16:1-400:16:1	SymCloseVirtualBrace
+sym	400:16:1-400:16:1	SymVirtualSemi
+kw	400:16:1-406:16:7	KwRecord
+id	407:16:8-408:16:9	R
+sym	409:16:10-410:16:11	SymOpenParen
+id	410:16:11-411:16:12	A
+sym	412:16:13-413:16:14	SymColon
+id	414:16:15-417:16:18	Set
+sym	417:16:18-418:16:19	SymCloseParen
+sym	419:16:20-420:16:21	SymColon
+id	421:16:22-425:16:26	Set₁
+kw	426:16:27-431:16:32	KwWhere
+sym	434:17:3-434:17:3	SymOpenVirtualBrace
+id	434:17:3-437:17:6	foo
+sym	438:17:7-439:17:8	SymColon
+id	440:17:9-441:17:10	⊤
+sym	444:18:3-444:18:3	SymVirtualSemi
+id	444:18:3-447:18:6	foo
+sym	448:18:7-449:18:8	SymEqual
+sym	450:18:9-454:18:13	SymQuestionMark
+comment	455:18:14-483:18:42	-- works with _ instead of ?
+sym	486:19:3-486:19:3	SymVirtualSemi
+kw	486:19:3-491:19:8	KwField
+sym	496:20:5-496:20:5	SymOpenVirtualBrace
+id	496:20:5-497:20:6	X
+sym	498:20:7-499:20:8	SymColon
+id	500:20:9-503:20:12	Set
+comment	505:22:1-552:22:48	-- 2021-07-28, issue #5463, reported by laMudri
+sym	554:24:1-554:24:1	SymCloseVirtualBrace
+sym	554:24:1-554:24:1	SymCloseVirtualBrace
+sym	554:24:1-554:24:1	SymVirtualSemi
+kw	554:24:1-558:24:5	KwOpen
+kw	559:24:6-565:24:12	KwImport
+qid	566:24:13-580:24:27	566:24:13-571:24:18=Agda	571:24:18-580:24:27=Primitive
+sym	582:26:1-582:26:1	SymVirtualSemi
+kw	582:26:1-588:26:7	KwRecord
+id	589:26:8-592:26:11	Foo
+sym	593:26:12-594:26:13	SymOpenParen
+id	594:26:13-595:26:14	o
+sym	596:26:15-597:26:16	SymColon
+id	598:26:17-603:26:22	Level
+sym	603:26:22-604:26:23	SymCloseParen
+sym	605:26:24-606:26:25	SymColon
+id	607:26:26-610:26:29	Set
+sym	611:26:30-612:26:31	SymOpenParen
+id	612:26:31-616:26:35	lsuc
+id	617:26:36-618:26:37	o
+sym	618:26:37-619:26:38	SymCloseParen
+kw	620:26:39-625:26:44	KwWhere
+sym	629:28:3-629:28:3	SymOpenVirtualBrace
+kw	629:28:3-634:28:8	KwField
+sym	639:29:5-639:29:5	SymOpenVirtualBrace
+id	639:29:5-642:29:8	Obj
+sym	643:29:9-644:29:10	SymColon
+id	645:29:11-648:29:14	Set
+id	649:29:15-650:29:16	o
+sym	655:30:5-655:30:5	SymVirtualSemi
+id	655:30:5-658:30:8	Hom
+sym	659:30:9-660:30:10	SymColon
+id	661:30:11-664:30:14	Set
+id	665:30:15-666:30:16	o
+sym	670:32:3-670:32:3	SymCloseVirtualBrace
+sym	670:32:3-670:32:3	SymVirtualSemi
+id	670:32:3-673:32:6	Sub
+sym	674:32:7-675:32:8	SymColon
+id	676:32:9-679:32:12	Set
+sym	680:32:13-684:32:17	SymQuestionMark
+sym	687:33:3-687:33:3	SymVirtualSemi
+id	687:33:3-690:33:6	Sub
+sym	691:33:7-692:33:8	SymEqual
+id	693:33:9-696:33:12	Hom
+sym	700:35:3-700:35:3	SymVirtualSemi
+kw	700:35:3-705:35:8	KwField
+sym	710:36:5-710:36:5	SymOpenVirtualBrace
+id	710:36:5-712:36:7	id
+sym	713:36:8-714:36:9	SymColon
+id	715:36:10-718:36:13	Set
+id	719:36:14-720:36:15	o
+#end	ok	103

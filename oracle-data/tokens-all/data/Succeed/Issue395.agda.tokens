@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Succeed/Issue395.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-17:2:16	Issue395
+kw	18:2:17-23:2:22	KwWhere
+sym	25:4:1-25:4:1	SymOpenVirtualBrace
+sym	25:4:1-25:4:1	SymCloseVirtualBrace
+sym	25:4:1-25:4:1	SymVirtualSemi
+id	25:4:1-28:4:4	foo
+sym	29:4:5-30:4:6	SymColon
+id	31:4:7-34:4:10	Set
+sym	35:4:11-36:4:12	SymArrow
+id	37:4:13-41:4:17	Set₁
+sym	42:5:1-42:5:1	SymVirtualSemi
+id	42:5:1-45:5:4	foo
+id	46:5:5-49:5:8	foo
+kw	50:5:9-54:5:13	KwWith
+id	55:5:14-58:5:17	Set
+sym	59:6:1-59:6:1	SymVirtualSemi
+sym	59:6:1-62:6:4	SymEllipsis
+sym	63:6:5-64:6:6	SymBar
+sym	65:6:7-66:6:8	SymUnderscore
+sym	67:6:9-68:6:10	SymEqual
+id	69:6:11-72:6:14	Set
+#end	ok	23

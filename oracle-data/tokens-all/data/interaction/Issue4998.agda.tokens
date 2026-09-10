@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	interaction/Issue4998.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+sym	32:4:1-32:4:1	SymVirtualSemi
+kw	32:4:1-38:4:7	KwRecord
+id	39:4:8-40:4:9	R
+sym	41:4:10-42:4:11	SymColon
+id	43:4:12-47:4:16	Set₁
+kw	48:4:17-53:4:22	KwWhere
+sym	56:5:3-56:5:3	SymOpenVirtualBrace
+kw	56:5:3-61:5:8	KwField
+sym	62:5:9-62:5:9	SymOpenVirtualBrace
+id	62:5:9-63:5:10	f
+sym	64:5:11-65:5:12	SymColon
+id	66:5:13-69:5:16	Nat
+sym	71:7:1-71:7:1	SymCloseVirtualBrace
+sym	71:7:1-71:7:1	SymCloseVirtualBrace
+sym	71:7:1-71:7:1	SymVirtualSemi
+kw	71:7:1-75:7:5	KwOpen
+id	76:7:6-77:7:7	R
+sym	78:7:8-79:7:9	SymDoubleOpenBrace True
+sym	80:7:10-83:7:13	SymEllipsis
+sym	84:7:14-85:7:15	SymDoubleCloseBrace True
+sym	87:9:1-87:9:1	SymVirtualSemi
+id	87:9:1-90:9:4	foo
+sym	91:9:5-92:9:6	SymColon
+id	93:9:7-96:9:10	Nat
+sym	97:9:11-98:9:12	SymArrow
+id	99:9:13-100:9:14	R
+sym	101:10:1-101:10:1	SymVirtualSemi
+id	101:10:1-104:10:4	foo
+id	105:10:5-106:10:6	n
+sym	107:10:7-108:10:8	SymDot
+id	108:10:8-109:10:9	f
+sym	110:10:10-111:10:11	SymEqual
+sym	112:10:12-117:10:17	SymQuestionMark
+comment	118:10:18-151:10:51	-- C-c C-c makes clause disappear
+#end	ok	38

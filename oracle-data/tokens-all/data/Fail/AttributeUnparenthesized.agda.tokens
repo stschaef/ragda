@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/AttributeUnparenthesized.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2018-06-09, issue #2513, parsing attributes
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+kw	58:3:1-67:3:10	KwPostulate
+sym	70:4:3-70:4:3	SymOpenVirtualBrace
+id	70:4:3-74:4:7	fail
+sym	75:4:8-76:4:9	SymColon
+kw	77:4:10-78:4:11	KwForall
+sym	79:4:12-80:4:13	SymAs
+lit	80:4:13-81:4:14	LitNat	0
+id	82:4:15-83:4:16	A
+sym	84:4:17-85:4:18	SymArrow
+id	86:4:19-87:4:20	A
+sym	88:4:21-89:4:22	SymArrow
+id	90:4:23-91:4:24	A
+comment	93:6:1-108:6:16	-- Should fail.
+#end	ok	15

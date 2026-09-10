@@ -1,0 +1,78 @@
+#agda-tokens	1
+#file	Fail/OccursCheck1.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-05-04
+comment	24:2:1-73:2:50	-- Occurs check when unifying indices in patterns
+comment	74:3:1-264:6:3	{- Andreas, 2013-02-18 recursive meta occurrence no longer throws error\n{-# OPTIONS --allow-unsolved-metas #-}\n-- The option is supplied to force a real error to pass the regression test.\n-}
+sym	265:7:1-265:7:1	SymOpenVirtualBrace
+kw	265:7:1-271:7:7	KwModule
+id	272:7:8-284:7:20	OccursCheck1
+kw	285:7:21-290:7:26	KwWhere
+sym	292:9:1-292:9:1	SymOpenVirtualBrace
+sym	292:9:1-292:9:1	SymCloseVirtualBrace
+sym	292:9:1-292:9:1	SymVirtualSemi
+kw	292:9:1-296:9:5	KwData
+id	297:9:6-300:9:9	Nat
+sym	301:9:10-302:9:11	SymColon
+id	303:9:12-306:9:15	Set
+kw	307:9:16-312:9:21	KwWhere
+sym	315:10:3-315:10:3	SymOpenVirtualBrace
+id	315:10:3-319:10:7	zero
+sym	320:10:8-321:10:9	SymColon
+id	322:10:10-325:10:13	Nat
+sym	328:11:3-328:11:3	SymVirtualSemi
+id	328:11:3-331:11:6	suc
+sym	333:11:8-334:11:9	SymColon
+id	335:11:10-338:11:13	Nat
+sym	339:11:14-341:11:16	SymArrow
+id	342:11:17-345:11:20	Nat
+sym	347:13:1-347:13:1	SymCloseVirtualBrace
+sym	347:13:1-347:13:1	SymVirtualSemi
+kw	347:13:1-351:13:5	KwData
+id	352:13:6-356:13:10	_==_
+sym	357:13:11-358:13:12	SymOpenBrace
+id	358:13:12-359:13:13	A
+sym	360:13:14-361:13:15	SymColon
+id	362:13:16-365:13:19	Set
+sym	365:13:19-366:13:20	SymCloseBrace
+sym	366:13:20-367:13:21	SymOpenParen
+id	367:13:21-368:13:22	x
+sym	369:13:23-370:13:24	SymColon
+id	371:13:25-372:13:26	A
+sym	372:13:26-373:13:27	SymCloseParen
+sym	374:13:28-375:13:29	SymColon
+id	376:13:30-377:13:31	A
+sym	378:13:32-380:13:34	SymArrow
+id	381:13:35-384:13:38	Set
+kw	385:13:39-390:13:44	KwWhere
+sym	393:14:3-393:14:3	SymOpenVirtualBrace
+id	393:14:3-397:14:7	refl
+sym	398:14:8-399:14:9	SymColon
+id	400:14:10-401:14:11	x
+id	402:14:12-404:14:14	==
+id	405:14:15-406:14:16	x
+sym	408:16:1-408:16:1	SymCloseVirtualBrace
+sym	408:16:1-408:16:1	SymVirtualSemi
+id	408:16:1-412:16:5	test
+sym	413:16:6-414:16:7	SymColon
+kw	417:17:3-420:17:6	KwLet
+sym	421:17:7-421:17:7	SymOpenVirtualBrace
+id	421:17:7-422:17:8	X
+sym	423:17:9-424:17:10	SymColon
+id	425:17:11-428:17:14	Nat
+sym	435:18:7-435:18:7	SymVirtualSemi
+id	435:18:7-436:18:8	X
+sym	437:18:9-438:18:10	SymEqual
+sym	439:18:11-440:18:12	SymUnderscore
+sym	443:19:3-443:19:3	SymCloseVirtualBrace
+kw	443:19:3-445:19:5	KwIn
+id	447:19:7-448:19:8	X
+id	449:19:9-451:19:11	==
+id	452:19:12-455:19:15	suc
+id	456:19:16-457:19:17	X
+sym	458:20:1-458:20:1	SymVirtualSemi
+id	458:20:1-462:20:5	test
+sym	463:20:6-464:20:7	SymEqual
+id	465:20:8-469:20:12	refl
+comment	470:21:1-535:21:66	-- should fail with error message indicating no solution possible
+#end	ok	74

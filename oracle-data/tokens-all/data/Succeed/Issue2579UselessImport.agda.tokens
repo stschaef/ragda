@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	Succeed/Issue2579UselessImport.agda
+#filetype	AgdaFileType
+comment	1:1:1-84:1:84	-- Andreas, 2025-11-07, UselessImport warning for instantiated import without open.
+sym	86:3:1-86:3:1	SymOpenVirtualBrace
+kw	86:3:1-92:3:7	KwModule
+sym	93:3:8-94:3:9	SymUnderscore
+kw	95:3:10-100:3:15	KwWhere
+sym	102:5:1-102:5:1	SymOpenVirtualBrace
+sym	102:5:1-102:5:1	SymCloseVirtualBrace
+sym	102:5:1-102:5:1	SymVirtualSemi
+kw	102:5:1-108:5:7	KwImport
+id	109:5:8-120:5:19	DummyModule
+id	121:5:20-124:5:23	Set
+id	125:5:24-128:5:27	Set
+comment	130:7:1-161:7:32	-- warning: -W[no]UselessImport
+comment	162:8:1-229:8:68	-- An import statement with module instantiation is useless without
+comment	230:9:1-297:9:68	-- either an `open' keyword or an `as` binding giving a name to the
+comment	298:10:1-321:10:24	-- instantiated module.
+#end	ok	16

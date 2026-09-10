@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/AnonymousRecConstrModuleApp.agda
+#filetype	AgdaFileType
+comment	1:1:1-39:1:39	-- Andreas, 2026-08-24, re issue #8625
+sym	41:3:1-41:3:1	SymOpenVirtualBrace
+kw	41:3:1-47:3:7	KwModule
+id	48:3:8-75:3:35	AnonymousRecConstrModuleApp
+kw	76:3:36-81:3:41	KwWhere
+comment	83:5:1-151:5:69	-- The Record.constructor syntax refers to the record module Record,
+comment	152:6:1-193:6:42	-- but currently has some special status.
+comment	194:7:1-279:7:86	-- In accordance to #4189, the record constructor does not live in the record module.
+comment	280:8:1-370:8:91	-- Thus, applying the record module to arguments, does not give access to the constructor.
+sym	372:10:1-372:10:1	SymOpenVirtualBrace
+sym	372:10:1-372:10:1	SymCloseVirtualBrace
+sym	372:10:1-372:10:1	SymVirtualSemi
+kw	372:10:1-378:10:7	KwRecord
+id	379:10:8-380:10:9	R
+sym	381:10:10-382:10:11	SymColon
+id	383:10:12-387:10:16	Set₁
+kw	388:10:17-393:10:22	KwWhere
+sym	396:11:3-396:11:3	SymOpenVirtualBrace
+kw	396:11:3-401:11:8	KwField
+sym	402:11:9-402:11:9	SymOpenVirtualBrace
+id	402:11:9-403:11:10	x
+sym	404:11:11-405:11:12	SymColon
+id	406:11:13-409:11:16	Set
+sym	411:13:1-411:13:1	SymCloseVirtualBrace
+sym	411:13:1-411:13:1	SymCloseVirtualBrace
+sym	411:13:1-411:13:1	SymVirtualSemi
+kw	411:13:1-417:13:7	KwModule
+id	418:13:8-419:13:9	M
+sym	420:13:10-421:13:11	SymEqual
+id	422:13:12-423:13:13	R
+sym	425:15:1-425:15:1	SymVirtualSemi
+sym	425:15:1-426:15:2	SymUnderscore
+sym	427:15:3-428:15:4	SymEqual
+qid	429:15:5-442:15:18	429:15:5-431:15:7=M	431:15:7-442:15:18=constructor
+comment	444:17:1-526:17:83	-- Fails, although one could image a change of the semantics that makes this work.
+comment	527:18:1-549:18:23	-- error: [NotInScope]
+comment	550:19:1-566:19:17	-- Not in scope:
+comment	567:20:1-585:20:19	--   M.constructor
+#end	ok	38

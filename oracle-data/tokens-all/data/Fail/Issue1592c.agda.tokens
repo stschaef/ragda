@@ -1,0 +1,91 @@
+#agda-tokens	1
+#file	Fail/Issue1592c.agda
+#filetype	AgdaFileType
+comment	1:1:1-75:1:75	-- Andreas, 2015-06-29 fixed handling of projections in positivity checker
+comment	77:3:1-162:3:86	-- {-# OPTIONS -v tc.polarity:20 -v tc.proj.like:10 -v tc.pos:10  --show-implicit #-}
+comment	163:4:1-199:4:37	-- {-# OPTIONS -v tc.pos.occ:70  #-}
+sym	201:6:1-201:6:1	SymOpenVirtualBrace
+kw	201:6:1-205:6:5	KwOpen
+kw	206:6:6-212:6:12	KwImport
+qid	213:6:13-227:6:27	213:6:13-220:6:20=Common	220:6:20-227:6:27=Prelude
+sym	228:7:1-228:7:1	SymVirtualSemi
+kw	228:7:1-232:7:5	KwOpen
+kw	233:7:6-239:7:12	KwImport
+qid	240:7:13-254:7:27	240:7:13-247:7:20=Common	247:7:20-254:7:27=Product
+sym	256:9:1-256:9:1	SymVirtualSemi
+id	256:9:1-259:9:4	dup
+sym	260:9:5-261:9:6	SymColon
+sym	262:9:7-263:9:8	SymOpenParen
+id	263:9:8-264:9:9	b
+sym	265:9:10-266:9:11	SymColon
+id	267:9:12-271:9:16	Bool
+sym	271:9:16-272:9:17	SymCloseParen
+sym	273:9:18-274:9:19	SymOpenParen
+id	274:9:19-275:9:20	X
+sym	276:9:21-277:9:22	SymColon
+id	278:9:23-281:9:26	Set
+sym	281:9:26-282:9:27	SymCloseParen
+sym	283:9:28-284:9:29	SymArrow
+id	285:9:30-288:9:33	Set
+id	289:9:34-290:9:35	×
+id	291:9:36-294:9:39	Set
+sym	295:10:1-295:10:1	SymVirtualSemi
+id	295:10:1-298:10:4	dup
+id	299:10:5-303:10:9	true
+id	305:10:11-306:10:12	X
+sym	307:10:13-308:10:14	SymEqual
+sym	309:10:15-310:10:16	SymOpenParen
+id	310:10:16-311:10:17	X
+sym	312:10:18-313:10:19	SymArrow
+id	314:10:20-315:10:21	X
+sym	315:10:21-316:10:22	SymCloseParen
+id	317:10:23-318:10:24	,
+id	319:10:25-320:10:26	X
+sym	321:11:1-321:11:1	SymVirtualSemi
+id	321:11:1-324:11:4	dup
+id	325:11:5-330:11:10	false
+id	331:11:11-332:11:12	X
+sym	333:11:13-334:11:14	SymEqual
+sym	335:11:15-336:11:16	SymOpenParen
+id	336:11:16-337:11:17	X
+sym	338:11:18-339:11:19	SymArrow
+id	340:11:20-341:11:21	X
+sym	341:11:21-342:11:22	SymCloseParen
+id	343:11:23-344:11:24	,
+id	345:11:25-346:11:26	X
+sym	348:13:1-348:13:1	SymVirtualSemi
+kw	348:13:1-357:13:10	KwPostulate
+sym	358:13:11-358:13:11	SymOpenVirtualBrace
+id	358:13:11-359:13:12	b
+sym	360:13:13-361:13:14	SymColon
+id	362:13:15-366:13:19	Bool
+sym	368:15:1-368:15:1	SymCloseVirtualBrace
+sym	368:15:1-368:15:1	SymVirtualSemi
+kw	368:15:1-372:15:5	KwData
+id	373:15:6-374:15:7	D
+sym	375:15:8-376:15:9	SymColon
+id	377:15:10-380:15:13	Set
+kw	381:15:14-386:15:19	KwWhere
+sym	389:16:3-389:16:3	SymOpenVirtualBrace
+id	389:16:3-390:16:4	c
+sym	391:16:5-392:16:6	SymColon
+id	393:16:7-398:16:12	proj₁
+sym	399:16:13-400:16:14	SymOpenParen
+id	400:16:14-403:16:17	dup
+id	404:16:18-405:16:19	b
+id	406:16:20-407:16:21	D
+sym	407:16:21-408:16:22	SymCloseParen
+sym	409:16:23-410:16:24	SymArrow
+id	411:16:25-412:16:26	D
+comment	414:18:1-427:18:14	-- ERROR WAS:
+comment	428:19:1-476:19:49	-- D is not strictly positive, because it occurs
+comment	477:20:1-509:20:33	-- in the second argument to dup
+comment	510:21:1-545:21:36	-- in the type of the constructor c
+comment	546:22:1-572:22:27	-- in the definition of D.
+comment	574:24:1-592:24:19	-- EXPECTED ERROR:
+comment	593:25:1-641:25:49	-- D is not strictly positive, because it occurs
+comment	642:26:1-674:26:33	-- in the second argument to dup
+comment	675:27:1-708:27:34	-- in the first argument to proj₁
+comment	709:28:1-744:28:36	-- in the type of the constructor c
+comment	745:29:1-771:29:27	-- in the definition of D.
+#end	ok	87

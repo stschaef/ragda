@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Fail/AmbiguousParseForApplication.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Occurs there are several ways to parse an operator application.
+sym	68:2:1-68:2:1	SymOpenVirtualBrace
+kw	68:2:1-74:2:7	KwModule
+id	75:2:8-103:2:36	AmbiguousParseForApplication
+kw	104:2:37-109:2:42	KwWhere
+sym	111:4:1-111:4:1	SymOpenVirtualBrace
+sym	111:4:1-111:4:1	SymCloseVirtualBrace
+sym	111:4:1-111:4:1	SymVirtualSemi
+kw	111:4:1-116:4:6	KwInfix
+lit	117:4:7-118:4:8	LitNat	0
+id	119:4:9-132:4:22	if_then_else_
+id	133:4:23-141:4:31	if_then_
+sym	143:6:1-143:6:1	SymVirtualSemi
+kw	143:6:1-152:6:10	KwPostulate
+sym	155:7:3-155:7:3	SymOpenVirtualBrace
+id	155:7:3-156:7:4	X
+sym	169:7:17-170:7:18	SymColon
+id	171:7:19-174:7:22	Set
+sym	177:8:3-177:8:3	SymVirtualSemi
+id	177:8:3-190:8:16	if_then_else_
+sym	191:8:17-192:8:18	SymColon
+id	193:8:19-194:8:20	X
+sym	195:8:21-197:8:23	SymArrow
+id	198:8:24-199:8:25	X
+sym	200:8:26-202:8:28	SymArrow
+id	203:8:29-204:8:30	X
+sym	205:8:31-207:8:33	SymArrow
+id	208:8:34-209:8:35	X
+sym	212:9:3-212:9:3	SymVirtualSemi
+id	212:9:3-220:9:11	if_then_
+sym	226:9:17-227:9:18	SymColon
+id	228:9:19-229:9:20	X
+sym	230:9:21-232:9:23	SymArrow
+id	233:9:24-234:9:25	X
+sym	235:9:26-237:9:28	SymArrow
+id	238:9:29-239:9:30	X
+sym	241:11:1-241:11:1	SymCloseVirtualBrace
+sym	241:11:1-241:11:1	SymVirtualSemi
+id	241:11:1-244:11:4	bad
+sym	245:11:5-246:11:6	SymColon
+id	247:11:7-248:11:8	X
+sym	249:11:9-251:11:11	SymArrow
+id	252:11:12-253:11:13	X
+sym	254:12:1-254:12:1	SymVirtualSemi
+id	254:12:1-257:12:4	bad
+id	258:12:5-259:12:6	x
+sym	260:12:7-261:12:8	SymEqual
+id	262:12:9-264:12:11	if
+id	265:12:12-266:12:13	x
+id	267:12:14-271:12:18	then
+id	272:12:19-274:12:21	if
+id	275:12:22-276:12:23	x
+id	277:12:24-281:12:28	then
+id	282:12:29-283:12:30	x
+id	284:12:31-288:12:35	else
+id	289:12:36-290:12:37	x
+#end	ok	56

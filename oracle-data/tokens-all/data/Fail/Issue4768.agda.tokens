@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Fail/Issue4768.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-63:3:36	-- Andreas, 2020-06-21, issue #4768
+comment	64:4:1-126:4:63	-- Problem was: @0 appearing in "Not a finite domain" message.
+sym	128:6:1-128:6:1	SymVirtualSemi
+kw	128:6:1-132:6:5	KwOpen
+kw	133:6:6-139:6:12	KwImport
+qid	140:6:13-157:6:30	140:6:13-145:6:18=Agda	145:6:18-153:6:26=Builtin	153:6:26-157:6:30=Bool
+sym	158:7:1-158:7:1	SymVirtualSemi
+kw	158:7:1-162:7:5	KwOpen
+kw	163:7:6-169:7:12	KwImport
+qid	170:7:13-192:7:35	170:7:13-175:7:18=Agda	175:7:18-185:7:28=Primitive	185:7:28-192:7:35=Cubical
+sym	194:9:1-194:9:1	SymVirtualSemi
+id	194:9:1-195:9:2	f
+sym	196:9:3-197:9:4	SymColon
+sym	198:9:5-199:9:6	SymOpenParen
+id	199:9:6-200:9:7	i
+sym	201:9:8-202:9:9	SymColon
+id	203:9:10-204:9:11	I
+sym	204:9:11-205:9:12	SymCloseParen
+sym	206:9:13-207:9:14	SymArrow
+id	208:9:15-213:9:20	IsOne
+id	214:9:21-215:9:22	i
+sym	216:9:23-217:9:24	SymArrow
+id	218:9:25-221:9:28	Set
+sym	222:10:1-222:10:1	SymVirtualSemi
+id	222:10:1-223:10:2	f
+id	224:10:3-225:10:4	i
+sym	226:10:5-227:10:6	SymOpenParen
+id	227:10:6-229:10:8	i0
+sym	230:10:9-231:10:10	SymEqual
+id	232:10:11-234:10:13	i1
+sym	234:10:13-235:10:14	SymCloseParen
+sym	236:10:15-237:10:16	SymEqual
+id	238:10:17-242:10:21	Bool
+comment	244:12:1-256:12:13	-- EXPECTED:
+comment	257:13:1-288:13:32	-- Not a finite domain: IsOne i
+comment	289:14:1-349:14:61	-- when checking that the pattern (i0 = i1) has type IsOne i
+#end	ok	41

@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/Issue260c.agda
+#filetype	AgdaFileType
+comment	1:1:1-70:1:70	-- Module shadowing using generated modules for records and datatypes
+sym	71:2:1-71:2:1	SymOpenVirtualBrace
+kw	71:2:1-77:2:7	KwModule
+id	78:2:8-87:2:17	Issue260c
+kw	88:2:18-93:2:23	KwWhere
+sym	95:4:1-95:4:1	SymOpenVirtualBrace
+sym	95:4:1-95:4:1	SymCloseVirtualBrace
+sym	95:4:1-95:4:1	SymVirtualSemi
+kw	95:4:1-101:4:7	KwRecord
+id	102:4:8-103:4:9	R
+sym	104:4:10-105:4:11	SymColon
+id	106:4:12-109:4:15	Set
+kw	110:4:16-115:4:21	KwWhere
+sym	116:5:1-116:5:1	SymOpenVirtualBrace
+sym	116:5:1-116:5:1	SymCloseVirtualBrace
+sym	116:5:1-116:5:1	SymVirtualSemi
+kw	116:5:1-122:5:7	KwModule
+id	123:5:8-124:5:9	R
+kw	125:5:10-130:5:15	KwWhere
+sym	131:6:1-131:6:1	SymOpenVirtualBrace
+sym	131:6:1-131:6:1	SymCloseVirtualBrace
+#end	ok	21

@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/LevelLiterals.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- There are no level literals in the concrete syntax. This file tests
+comment	72:2:1-109:2:38	-- if type errors use level literals.
+sym	111:4:1-111:4:1	SymOpenVirtualBrace
+kw	111:4:1-117:4:7	KwModule
+id	118:4:8-131:4:21	LevelLiterals
+kw	132:4:22-137:4:27	KwWhere
+sym	139:6:1-139:6:1	SymOpenVirtualBrace
+sym	139:6:1-139:6:1	SymCloseVirtualBrace
+sym	139:6:1-139:6:1	SymVirtualSemi
+kw	139:6:1-143:6:5	KwOpen
+kw	144:6:6-150:6:12	KwImport
+qid	151:6:13-163:6:25	151:6:13-158:6:20=Common	158:6:20-163:6:25=Level
+sym	165:8:1-165:8:1	SymVirtualSemi
+kw	165:8:1-169:8:5	KwData
+id	170:8:6-171:8:7	⊥
+sym	172:8:8-173:8:9	SymColon
+id	174:8:10-178:8:14	Set₁
+kw	179:8:15-184:8:20	KwWhere
+sym	186:10:1-186:10:1	SymOpenVirtualBrace
+sym	186:10:1-186:10:1	SymCloseVirtualBrace
+sym	186:10:1-186:10:1	SymVirtualSemi
+id	186:10:1-199:10:14	DoubleNegated
+sym	200:10:15-201:10:16	SymColon
+kw	202:10:17-203:10:18	KwForall
+sym	204:10:19-205:10:20	SymOpenBrace
+id	205:10:20-206:10:21	ℓ
+sym	206:10:21-207:10:22	SymCloseBrace
+sym	208:10:23-209:10:24	SymArrow
+id	210:10:25-213:10:28	Set
+id	214:10:29-215:10:30	ℓ
+sym	216:10:31-217:10:32	SymArrow
+id	218:10:33-221:10:36	Set
+sym	222:11:1-222:11:1	SymVirtualSemi
+id	222:11:1-235:11:14	DoubleNegated
+id	236:11:15-237:11:16	A
+sym	238:11:17-239:11:18	SymEqual
+sym	240:11:19-241:11:20	SymOpenParen
+id	241:11:20-242:11:21	A
+sym	243:11:22-244:11:23	SymArrow
+id	245:11:24-246:11:25	⊥
+sym	246:11:25-247:11:26	SymCloseParen
+sym	248:11:27-249:11:28	SymArrow
+id	250:11:29-251:11:30	⊥
+#end	ok	43

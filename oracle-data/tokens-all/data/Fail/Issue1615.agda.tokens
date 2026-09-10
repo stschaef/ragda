@@ -1,0 +1,85 @@
+#agda-tokens	1
+#file	Fail/Issue1615.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-07-22
+comment	25:3:1-99:3:75	-- {-# OPTIONS -v tc.term:20 -v tc.meta.assign:10 -v tc.conv.coerce:10 #-}
+sym	101:5:1-101:5:1	SymOpenVirtualBrace
+sym	101:5:1-104:5:4	SymOpenPragma
+kw	105:5:5-112:5:12	KwOPTIONS
+str	113:5:13-126:5:26	--sized-types
+sym	127:5:27-130:5:30	SymClosePragma
+sym	132:7:1-132:7:1	SymVirtualSemi
+kw	132:7:1-136:7:5	KwOpen
+kw	137:7:6-143:7:12	KwImport
+qid	144:7:13-155:7:24	144:7:13-151:7:20=Common	151:7:20-155:7:24=Size
+sym	157:9:1-157:9:1	SymVirtualSemi
+kw	157:9:1-161:9:5	KwData
+id	162:9:6-165:9:9	Nat
+sym	166:9:10-167:9:11	SymOpenParen
+id	167:9:11-168:9:12	i
+sym	169:9:13-170:9:14	SymColon
+id	171:9:15-175:9:19	Size
+sym	175:9:19-176:9:20	SymCloseParen
+sym	177:9:21-178:9:22	SymColon
+id	179:9:23-182:9:26	Set
+kw	183:9:27-188:9:32	KwWhere
+sym	191:10:3-191:10:3	SymOpenVirtualBrace
+id	191:10:3-194:10:6	suc
+sym	196:10:8-197:10:9	SymColon
+sym	198:10:10-199:10:11	SymOpenParen
+id	199:10:11-200:10:12	j
+sym	201:10:13-202:10:14	SymColon
+id	203:10:15-208:10:20	Size<
+id	209:10:21-210:10:22	i
+sym	210:10:22-211:10:23	SymCloseParen
+sym	212:10:24-213:10:25	SymArrow
+id	214:10:26-217:10:29	Nat
+id	218:10:30-219:10:31	j
+sym	220:10:32-221:10:33	SymArrow
+id	222:10:34-225:10:37	Nat
+id	226:10:38-227:10:39	i
+sym	229:12:1-229:12:1	SymCloseVirtualBrace
+sym	229:12:1-229:12:1	SymVirtualSemi
+id	229:12:1-232:12:4	min
+sym	233:12:5-234:12:6	SymColon
+kw	235:12:7-236:12:8	KwForall
+id	237:12:9-238:12:10	i
+sym	239:12:11-240:12:12	SymArrow
+id	241:12:13-244:12:16	Nat
+id	245:12:17-246:12:18	i
+sym	247:12:19-248:12:20	SymArrow
+id	249:12:21-252:12:24	Nat
+id	253:12:25-254:12:26	i
+sym	255:12:27-256:12:28	SymArrow
+id	257:12:29-260:12:32	Nat
+id	261:12:33-262:12:34	i
+sym	263:13:1-263:13:1	SymVirtualSemi
+id	263:13:1-266:13:4	min
+id	267:13:5-268:13:6	i
+sym	269:13:7-270:13:8	SymOpenParen
+id	270:13:8-273:13:11	suc
+id	274:13:12-275:13:13	j
+id	276:13:14-277:13:15	n
+sym	277:13:15-278:13:16	SymCloseParen
+sym	279:13:17-280:13:18	SymOpenParen
+id	280:13:18-283:13:21	suc
+id	284:13:22-285:13:23	k
+id	286:13:24-287:13:25	m
+sym	287:13:25-288:13:26	SymCloseParen
+sym	289:13:27-290:13:28	SymEqual
+id	291:13:29-294:13:32	suc
+id	295:13:33-297:13:35	i'
+sym	298:13:36-299:13:37	SymOpenParen
+id	299:13:37-302:13:40	min
+id	303:13:41-305:13:43	i'
+id	306:13:44-307:13:45	n
+id	308:13:46-309:13:47	m
+sym	309:13:47-310:13:48	SymCloseParen
+kw	313:14:3-318:14:8	KwWhere
+sym	319:14:9-319:14:9	SymOpenVirtualBrace
+id	319:14:9-321:14:11	i'
+sym	322:14:12-323:14:13	SymEqual
+sym	324:14:14-325:14:15	SymUnderscore
+comment	327:16:1-379:16:53	-- Size consistency check should not be circumvented
+comment	380:17:1-419:17:40	-- by putting the meta in a definition.
+#end	ok	81

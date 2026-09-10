@@ -1,0 +1,17 @@
+#agda-tokens	1
+#file	Fail/Issue8326.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2026-01-20, issue #8326 reported by Jesper
+comment	56:2:1-135:2:80	-- InfectiveImport for --two-level is raised when imported module has --cubical
+comment	136:3:1-174:3:39	-- because it is implied by --cubical.
+comment	175:4:1-241:4:67	-- However, we want to see only warnings for the original options.
+sym	243:6:1-243:6:1	SymOpenVirtualBrace
+kw	243:6:1-249:6:7	KwImport
+qid	250:6:8-275:6:33	250:6:8-255:6:13=Agda	255:6:13-263:6:21=Builtin	263:6:21-271:6:29=Cubical	271:6:29-275:6:33=Glue
+comment	277:8:1-313:8:37	-- Expected error: [InfectiveImport]
+comment	314:9:1-369:9:56	-- Importing module Agda.Builtin.Cubical.Glue using the
+comment	370:10:1-436:10:67	-- --cubical[={full,erased,no-glue}] flag from a module which does
+comment	437:11:1-444:11:8	-- not.
+comment	445:12:1-483:12:39	-- when scope checking the declaration
+comment	484:13:1-521:13:38	--   import Agda.Builtin.Cubical.Glue
+#end	ok	13

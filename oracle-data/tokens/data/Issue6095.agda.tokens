@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Issue6095.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2022-09-30, issue #6095, raised by carlostome
+sym	60:3:1-60:3:1	SymOpenVirtualBrace
+kw	60:3:1-64:3:5	KwData
+id	65:3:6-66:3:7	D
+sym	67:3:8-68:3:9	SymColon
+id	69:3:10-72:3:13	Set
+kw	73:3:14-78:3:19	KwWhere
+sym	81:4:3-81:4:3	SymOpenVirtualBrace
+id	81:4:3-82:4:4	c
+sym	84:4:6-85:4:7	SymColon
+id	86:4:8-87:4:9	D
+sym	89:6:1-89:6:1	SymCloseVirtualBrace
+sym	89:6:1-89:6:1	SymVirtualSemi
+kw	89:6:1-93:6:5	KwData
+id	94:6:6-95:6:7	E
+sym	96:6:8-97:6:9	SymColon
+id	98:6:10-101:6:13	Set
+kw	102:6:14-107:6:19	KwWhere
+sym	110:7:3-110:7:3	SymOpenVirtualBrace
+id	110:7:3-112:7:5	c'
+sym	113:7:6-114:7:7	SymColon
+id	115:7:8-116:7:9	E
+sym	118:9:1-118:9:1	SymCloseVirtualBrace
+sym	118:9:1-118:9:1	SymVirtualSemi
+kw	118:9:1-125:9:8	KwPatternSyn
+id	126:9:9-127:9:10	p
+sym	128:9:11-129:9:12	SymEqual
+id	130:9:13-131:9:14	c
+sym	133:11:1-133:11:1	SymVirtualSemi
+kw	133:11:1-140:11:8	KwPatternSyn
+id	141:11:9-142:11:10	p
+sym	143:11:11-144:11:12	SymEqual
+id	145:11:13-147:11:15	c'
+sym	149:13:1-149:13:1	SymVirtualSemi
+id	149:13:1-150:13:2	f
+sym	151:13:3-152:13:4	SymColon
+id	153:13:5-154:13:6	D
+sym	155:13:7-156:13:8	SymArrow
+id	157:13:9-160:13:12	Set
+sym	161:14:1-161:14:1	SymVirtualSemi
+id	161:14:1-162:14:2	f
+id	163:14:3-164:14:4	p
+sym	165:14:5-166:14:6	SymEqual
+id	167:14:7-168:14:8	D
+sym	170:16:1-170:16:1	SymVirtualSemi
+kw	170:16:1-176:16:7	KwModule
+sym	177:16:8-178:16:9	SymUnderscore
+kw	179:16:10-184:16:15	KwWhere
+comment	186:16:17-236:16:67	-- This caused a "Multiple definitions of p" error
+comment	238:18:1-256:18:19	-- Should succeed.
+sym	257:19:1-257:19:1	SymOpenVirtualBrace
+sym	257:19:1-257:19:1	SymCloseVirtualBrace
+#end	ok	52

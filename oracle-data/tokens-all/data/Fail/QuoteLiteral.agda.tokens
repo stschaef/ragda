@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/QuoteLiteral.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-09-27
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-53:3:29	37:3:13-42:3:18=Agda	42:3:18-50:3:26=Builtin	50:3:26-53:3:29=Nat
+sym	54:4:1-54:4:1	SymVirtualSemi
+kw	54:4:1-58:4:5	KwOpen
+kw	59:4:6-65:4:12	KwImport
+qid	66:4:13-89:4:36	66:4:13-71:4:18=Agda	71:4:18-79:4:26=Builtin	79:4:26-89:4:36=Reflection
+sym	91:6:1-91:6:1	SymVirtualSemi
+sym	91:6:1-92:6:2	SymUnderscore
+sym	93:6:3-94:6:4	SymColon
+id	95:6:5-99:6:9	Name
+sym	100:7:1-100:7:1	SymVirtualSemi
+sym	100:7:1-101:7:2	SymUnderscore
+sym	102:7:3-103:7:4	SymEqual
+kw	104:7:5-109:7:10	KwQuote
+lit	110:7:11-112:7:13	LitNat	42
+comment	114:9:1-161:9:48	-- `quote' expects an unambiguous defined name,
+comment	162:10:1-203:10:42	-- but here the argument is a literal: 42
+comment	204:11:1-263:11:60	-- when checking that the expression quote 42 has type Name
+#end	ok	21

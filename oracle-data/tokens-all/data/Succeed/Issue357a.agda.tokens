@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Succeed/Issue357a.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-18:2:17	Issue357a
+kw	19:2:18-24:2:23	KwWhere
+sym	26:4:1-26:4:1	SymOpenVirtualBrace
+sym	26:4:1-26:4:1	SymCloseVirtualBrace
+sym	26:4:1-26:4:1	SymVirtualSemi
+kw	26:4:1-32:4:7	KwModule
+id	33:4:8-34:4:9	M
+sym	35:4:10-36:4:11	SymOpenParen
+id	36:4:11-37:4:12	X
+sym	38:4:13-39:4:14	SymColon
+id	40:4:15-43:4:18	Set
+sym	43:4:18-44:4:19	SymCloseParen
+kw	45:4:20-50:4:25	KwWhere
+sym	54:6:3-54:6:3	SymOpenVirtualBrace
+kw	54:6:3-58:6:7	KwData
+id	59:6:8-60:6:9	R
+sym	61:6:10-62:6:11	SymColon
+id	63:6:12-66:6:15	Set
+kw	67:6:16-72:6:21	KwWhere
+sym	77:7:5-77:7:5	SymOpenVirtualBrace
+id	77:7:5-78:7:6	r
+sym	79:7:7-80:7:8	SymColon
+id	81:7:9-82:7:10	X
+sym	83:7:11-84:7:12	SymArrow
+id	85:7:13-86:7:14	R
+sym	88:9:1-88:9:1	SymCloseVirtualBrace
+sym	88:9:1-88:9:1	SymCloseVirtualBrace
+sym	88:9:1-88:9:1	SymVirtualSemi
+kw	88:9:1-97:9:10	KwPostulate
+sym	100:10:3-100:10:3	SymOpenVirtualBrace
+id	100:10:3-101:10:4	P
+id	102:10:5-103:10:6	Q
+sym	104:10:7-105:10:8	SymColon
+id	106:10:9-109:10:12	Set
+sym	112:11:3-112:11:3	SymVirtualSemi
+id	112:11:3-113:11:4	q
+sym	116:11:7-117:11:8	SymColon
+id	118:11:9-119:11:10	Q
+sym	121:13:1-121:13:1	SymCloseVirtualBrace
+sym	121:13:1-121:13:1	SymVirtualSemi
+kw	121:13:1-125:13:5	KwOpen
+id	126:13:6-127:13:7	M
+id	128:13:8-129:13:9	P
+sym	130:14:1-130:14:1	SymVirtualSemi
+kw	130:14:1-134:14:5	KwOpen
+qid	135:14:6-138:14:9	135:14:6-137:14:8=M	137:14:8-138:14:9=R
+sym	140:16:1-140:16:1	SymVirtualSemi
+id	140:16:1-145:16:6	works
+sym	146:16:7-147:16:8	SymColon
+qid	148:16:9-151:16:12	148:16:9-150:16:11=M	150:16:11-151:16:12=R
+id	152:16:13-153:16:14	Q
+sym	154:16:15-155:16:16	SymArrow
+id	156:16:17-157:16:18	Q
+sym	158:17:1-158:17:1	SymVirtualSemi
+id	158:17:1-163:17:6	works
+sym	164:17:7-165:17:8	SymOpenParen
+qid	165:17:8-170:17:13	165:17:8-167:17:10=M	167:17:10-169:17:12=R	169:17:12-170:17:13=r
+id	171:17:14-172:17:15	q
+sym	172:17:15-173:17:16	SymCloseParen
+sym	174:17:17-175:17:18	SymEqual
+id	176:17:19-177:17:20	q
+sym	179:19:1-179:19:1	SymVirtualSemi
+id	179:19:1-184:19:6	fails
+sym	185:19:7-186:19:8	SymColon
+qid	187:19:9-190:19:12	187:19:9-189:19:11=M	189:19:11-190:19:12=R
+id	191:19:13-192:19:14	Q
+sym	193:19:15-194:19:16	SymArrow
+id	195:19:17-196:19:18	Q
+sym	197:20:1-197:20:1	SymVirtualSemi
+id	197:20:1-202:20:6	fails
+sym	203:20:7-204:20:8	SymOpenParen
+id	204:20:8-205:20:9	r
+id	206:20:10-207:20:11	q
+sym	207:20:11-208:20:12	SymCloseParen
+sym	209:20:13-210:20:14	SymEqual
+id	211:20:15-212:20:16	q
+#end	ok	78

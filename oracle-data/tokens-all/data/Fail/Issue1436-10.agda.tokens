@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	Fail/Issue1436-10.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-14:2:4	F
+sym	16:2:6-17:2:7	SymColon
+sym	18:2:8-19:2:9	SymOpenParen
+id	19:2:9-22:2:12	Set
+sym	23:2:13-24:2:14	SymArrow
+id	25:2:15-28:2:18	Set
+sym	28:2:18-29:2:19	SymCloseParen
+sym	30:2:20-31:2:21	SymArrow
+id	32:2:22-35:2:25	Set
+sym	38:3:3-38:3:3	SymVirtualSemi
+id	38:3:3-39:3:4	H
+sym	41:3:6-42:3:7	SymColon
+id	43:3:8-46:3:11	Set
+sym	47:3:12-48:3:13	SymArrow
+id	49:3:14-52:3:17	Set
+sym	53:3:18-54:3:19	SymArrow
+id	55:3:20-58:3:23	Set
+sym	61:4:3-61:4:3	SymVirtualSemi
+id	61:4:3-63:4:5	!_
+sym	64:4:6-65:4:7	SymColon
+id	66:4:8-69:4:11	Set
+sym	70:4:12-71:4:13	SymArrow
+id	72:4:14-75:4:17	Set
+sym	78:5:3-78:5:3	SymVirtualSemi
+id	78:5:3-79:5:4	X
+sym	81:5:6-82:5:7	SymColon
+id	83:5:8-86:5:11	Set
+sym	88:7:1-88:7:1	SymCloseVirtualBrace
+sym	88:7:1-88:7:1	SymVirtualSemi
+kw	88:7:1-93:7:6	KwInfix
+lit	94:7:7-95:7:8	LitNat	2
+id	96:7:9-97:7:10	F
+sym	98:8:1-98:8:1	SymVirtualSemi
+kw	98:8:1-103:8:6	KwInfix
+lit	104:8:7-105:8:8	LitNat	1
+id	106:8:9-108:8:11	!_
+sym	110:10:1-110:10:1	SymVirtualSemi
+kw	110:10:1-116:10:7	KwSyntax
+id	117:10:8-118:10:9	F
+sym	119:10:10-120:10:11	SymOpenParen
+sym	120:10:11-121:10:12	SymLambda
+id	122:10:13-123:10:14	X
+sym	124:10:15-125:10:16	SymArrow
+id	126:10:17-127:10:18	Y
+sym	127:10:18-128:10:19	SymCloseParen
+sym	129:10:20-130:10:21	SymEqual
+id	131:10:22-132:10:23	X
+id	133:10:24-134:10:25	,
+id	135:10:26-136:10:27	Y
+sym	137:11:1-137:11:1	SymVirtualSemi
+kw	137:11:1-143:11:7	KwSyntax
+id	144:11:8-145:11:9	H
+id	146:11:10-147:11:11	X
+id	148:11:12-149:11:13	Y
+sym	156:11:20-157:11:21	SymEqual
+id	158:11:22-159:11:23	X
+id	160:11:24-161:11:25	,
+id	162:11:26-163:11:27	Y
+comment	165:13:1-225:13:61	-- This parsed when default fixity was 'unrelated', but with
+comment	226:14:1-290:14:65	-- an actual default fixity (of any strength) in place it really
+comment	291:15:1-305:15:15	-- should not.
+sym	306:16:1-306:16:1	SymVirtualSemi
+id	306:16:1-309:16:4	Foo
+sym	310:16:5-311:16:6	SymColon
+id	312:16:7-315:16:10	Set
+sym	316:17:1-316:17:1	SymVirtualSemi
+id	316:17:1-319:17:4	Foo
+sym	320:17:5-321:17:6	SymEqual
+id	322:17:7-323:17:8	!
+id	324:17:9-325:17:10	X
+id	326:17:11-327:17:12	,
+id	328:17:13-329:17:14	X
+#end	ok	75

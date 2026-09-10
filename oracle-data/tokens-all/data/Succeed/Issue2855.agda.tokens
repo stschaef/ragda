@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Succeed/Issue2855.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+sym	41:3:1-41:3:1	SymVirtualSemi
+kw	41:3:1-45:3:5	KwOpen
+kw	46:3:6-52:3:12	KwImport
+qid	53:3:13-69:3:29	53:3:13-58:3:18=Agda	58:3:18-66:3:26=Builtin	66:3:26-69:3:29=Nat
+sym	70:4:1-70:4:1	SymVirtualSemi
+kw	70:4:1-74:4:5	KwOpen
+kw	75:4:6-81:4:12	KwImport
+qid	82:4:13-103:4:34	82:4:13-87:4:18=Agda	87:4:18-95:4:26=Builtin	95:4:26-103:4:34=Equality
+sym	105:6:1-105:6:1	SymVirtualSemi
+id	105:6:1-109:6:5	test
+sym	110:6:6-111:6:7	SymColon
+sym	112:6:8-113:6:9	SymOpenParen
+id	113:6:9-114:6:10	x
+id	115:6:11-116:6:12	y
+sym	117:6:13-118:6:14	SymColon
+id	119:6:15-122:6:18	Nat
+sym	122:6:18-123:6:19	SymCloseParen
+sym	124:6:20-125:6:21	SymArrow
+id	126:6:22-127:6:23	x
+id	128:6:24-129:6:25	≡
+id	130:6:26-131:6:27	y
+sym	132:6:28-133:6:29	SymArrow
+id	134:6:30-135:6:31	x
+id	136:6:32-137:6:33	≡
+lit	138:6:34-139:6:35	LitNat	1
+sym	140:6:36-141:6:37	SymArrow
+id	142:6:38-143:6:39	y
+id	144:6:40-145:6:41	≡
+lit	146:6:42-147:6:43	LitNat	1
+sym	148:6:44-149:6:45	SymArrow
+id	150:6:46-153:6:49	Nat
+sym	154:7:1-154:7:1	SymVirtualSemi
+id	154:7:1-158:7:5	test
+sym	159:7:6-160:7:7	SymOpenParen
+id	160:7:7-163:7:10	suc
+id	164:7:11-168:7:15	zero
+sym	168:7:15-169:7:16	SymCloseParen
+sym	170:7:17-171:7:18	SymOpenParen
+id	171:7:18-174:7:21	suc
+id	175:7:22-179:7:26	zero
+sym	179:7:26-180:7:27	SymCloseParen
+id	181:7:28-185:7:32	refl
+id	186:7:33-190:7:37	refl
+id	191:7:38-195:7:42	refl
+sym	196:7:43-197:7:44	SymEqual
+sym	198:7:45-202:7:49	SymQuestionMark
+#end	ok	51

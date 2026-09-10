@@ -1,0 +1,185 @@
+#agda-tokens	1
+#file	Succeed/Issue735.agda
+#filetype	AgdaFileType
+comment	1:1:1-32:1:32	-- Andreas, 2012-10-30 Sections
+comment	33:2:1-79:2:47	-- Reported by guillaume.brunerie, Oct 24 2012
+sym	80:3:1-80:3:1	SymOpenVirtualBrace
+kw	80:3:1-86:3:7	KwModule
+id	87:3:8-95:3:16	Issue735
+kw	96:3:17-101:3:22	KwWhere
+sym	103:5:1-103:5:1	SymOpenVirtualBrace
+sym	103:5:1-103:5:1	SymCloseVirtualBrace
+sym	103:5:1-103:5:1	SymVirtualSemi
+kw	103:5:1-109:5:7	KwImport
+qid	110:5:8-122:5:20	110:5:8-117:5:15=Common	117:5:15-122:5:20=Level
+sym	123:6:1-123:6:1	SymVirtualSemi
+kw	123:6:1-127:6:5	KwOpen
+kw	128:6:6-134:6:12	KwImport
+qid	135:6:13-149:6:27	135:6:13-142:6:20=Common	142:6:20-149:6:27=Prelude
+kw	150:6:28-155:6:33	KwUsing
+sym	156:6:34-157:6:35	SymOpenParen
+id	157:6:35-160:6:38	Nat
+sym	160:6:38-161:6:39	SymSemi
+id	162:6:40-166:6:44	zero
+sym	166:6:44-167:6:45	SymSemi
+id	168:6:46-171:6:49	suc
+sym	171:6:49-172:6:50	SymCloseParen
+comment	174:8:1-1002:37:30	{- I often want to use something like sections in Coq. I usually use\nparametrized modules but this has at least two issues that Coq does\nnot have:\n\n1) I need to give a name to the module, and there is often no\n   meaningful name to be given\n\n2) It exports the module, so I cannot define a module in another file\n   with the same name\n\nI guess I can workaround 2) by declaring the module private, but this\nwill mean that everything will be indented further (again) and I\nreally want to avoid that.\n\nI think this can easily be fixed by adding a kind of anonymous\nmodules.  An anonymous module would be declared by naming it `_`, and\nthe following code\n\n  module _ params where\n    declarations\n\nwould be translated to:\n\n  private\n    module Fresh params where\n      declarations\n\n  open Fresh public\n\nwhere Fresh is a new name. -}
+comment	1004:39:1-1063:39:60	-- Andreas: this translation is not necessary, because Agda
+comment	1064:40:1-1125:40:62	-- has a concept of sections internally (in Abstract syntax).
+comment	1127:42:1-1191:42:65	-- However, the translation and the actual implementation should
+comment	1192:43:1-1266:43:75	-- have the same semantics, except that a name 'Fresh' is never generated.
+comment	1268:45:1-1306:45:39	-- An empty section with no parameters
+sym	1308:47:1-1308:47:1	SymVirtualSemi
+kw	1308:47:1-1314:47:7	KwModule
+sym	1315:47:8-1316:47:9	SymUnderscore
+kw	1317:47:10-1322:47:15	KwWhere
+comment	1324:49:1-1364:49:41	-- A section with a non-hidden parameter
+sym	1366:51:1-1366:51:1	SymOpenVirtualBrace
+sym	1366:51:1-1366:51:1	SymCloseVirtualBrace
+sym	1366:51:1-1366:51:1	SymVirtualSemi
+kw	1366:51:1-1372:51:7	KwModule
+sym	1373:51:8-1374:51:9	SymUnderscore
+sym	1375:51:10-1376:51:11	SymOpenBrace
+id	1376:51:11-1377:51:12	a
+sym	1377:51:12-1378:51:13	SymCloseBrace
+sym	1379:51:14-1380:51:15	SymOpenParen
+id	1380:51:15-1381:51:16	A
+sym	1382:51:17-1383:51:18	SymColon
+id	1384:51:19-1387:51:22	Set
+id	1388:51:23-1389:51:24	a
+sym	1389:51:24-1390:51:25	SymCloseParen
+kw	1391:51:26-1396:51:31	KwWhere
+sym	1400:53:3-1400:53:3	SymOpenVirtualBrace
+kw	1400:53:3-1404:53:7	KwData
+id	1405:53:8-1409:53:12	List
+sym	1410:53:13-1411:53:14	SymColon
+id	1412:53:15-1415:53:18	Set
+id	1416:53:19-1417:53:20	a
+kw	1418:53:21-1423:53:26	KwWhere
+sym	1428:54:5-1428:54:5	SymOpenVirtualBrace
+id	1428:54:5-1430:54:7	[]
+sym	1432:54:9-1433:54:10	SymColon
+id	1434:54:11-1438:54:15	List
+sym	1443:55:5-1443:55:5	SymVirtualSemi
+id	1443:55:5-1446:55:8	_∷_
+sym	1447:55:9-1448:55:10	SymColon
+sym	1449:55:11-1450:55:12	SymOpenParen
+id	1450:55:12-1451:55:13	x
+sym	1452:55:14-1453:55:15	SymColon
+id	1454:55:16-1455:55:17	A
+sym	1455:55:17-1456:55:18	SymCloseParen
+sym	1457:55:19-1458:55:20	SymOpenParen
+id	1458:55:20-1460:55:22	xs
+sym	1461:55:23-1462:55:24	SymColon
+id	1463:55:25-1467:55:29	List
+sym	1467:55:29-1468:55:30	SymCloseParen
+sym	1469:55:31-1470:55:32	SymArrow
+id	1471:55:33-1475:55:37	List
+comment	1477:57:1-1516:57:40	-- A section with all hidden parameters
+sym	1518:59:1-1518:59:1	SymCloseVirtualBrace
+sym	1518:59:1-1518:59:1	SymCloseVirtualBrace
+sym	1518:59:1-1518:59:1	SymVirtualSemi
+kw	1518:59:1-1524:59:7	KwModule
+sym	1525:59:8-1526:59:9	SymUnderscore
+sym	1527:59:10-1528:59:11	SymOpenBrace
+id	1528:59:11-1529:59:12	a
+sym	1529:59:12-1530:59:13	SymCloseBrace
+sym	1531:59:14-1532:59:15	SymOpenBrace
+id	1532:59:15-1533:59:16	A
+sym	1534:59:17-1535:59:18	SymColon
+id	1536:59:19-1539:59:22	Set
+id	1540:59:23-1541:59:24	a
+sym	1541:59:24-1542:59:25	SymCloseBrace
+kw	1543:59:26-1548:59:31	KwWhere
+sym	1552:61:3-1552:61:3	SymOpenVirtualBrace
+id	1552:61:3-1556:61:7	_++_
+sym	1557:61:8-1558:61:9	SymColon
+id	1559:61:10-1563:61:14	List
+id	1564:61:15-1565:61:16	A
+sym	1566:61:17-1567:61:18	SymArrow
+id	1568:61:19-1572:61:23	List
+id	1573:61:24-1574:61:25	A
+sym	1575:61:26-1576:61:27	SymArrow
+id	1577:61:28-1581:61:32	List
+id	1582:61:33-1583:61:34	A
+sym	1586:62:3-1586:62:3	SymVirtualSemi
+id	1586:62:3-1588:62:5	[]
+id	1595:62:12-1597:62:14	++
+id	1598:62:15-1600:62:17	ys
+sym	1601:62:18-1602:62:19	SymEqual
+id	1603:62:20-1605:62:22	ys
+sym	1608:63:3-1608:63:3	SymVirtualSemi
+sym	1608:63:3-1609:63:4	SymOpenParen
+id	1609:63:4-1610:63:5	x
+id	1611:63:6-1612:63:7	∷
+id	1613:63:8-1615:63:10	xs
+sym	1615:63:10-1616:63:11	SymCloseParen
+id	1617:63:12-1619:63:14	++
+id	1620:63:15-1622:63:17	ys
+sym	1623:63:18-1624:63:19	SymEqual
+id	1625:63:20-1626:63:21	x
+id	1627:63:22-1628:63:23	∷
+sym	1629:63:24-1630:63:25	SymOpenParen
+id	1630:63:25-1632:63:27	xs
+id	1633:63:28-1635:63:30	++
+id	1636:63:31-1638:63:33	ys
+sym	1638:63:33-1639:63:34	SymCloseParen
+sym	1643:65:3-1643:65:3	SymVirtualSemi
+kw	1643:65:3-1649:65:9	KwModule
+sym	1650:65:10-1651:65:11	SymUnderscore
+sym	1652:65:12-1653:65:13	SymOpenParen
+id	1653:65:13-1660:65:20	default
+sym	1661:65:21-1662:65:22	SymColon
+id	1663:65:23-1664:65:24	A
+sym	1664:65:24-1665:65:25	SymCloseParen
+kw	1666:65:26-1671:65:31	KwWhere
+sym	1677:67:5-1677:67:5	SymOpenVirtualBrace
+id	1677:67:5-1681:67:9	head
+sym	1682:67:10-1683:67:11	SymColon
+id	1684:67:12-1688:67:16	List
+id	1689:67:17-1690:67:18	A
+sym	1691:67:19-1692:67:20	SymArrow
+id	1693:67:21-1694:67:22	A
+sym	1699:68:5-1699:68:5	SymVirtualSemi
+id	1699:68:5-1703:68:9	head
+id	1705:68:11-1707:68:13	[]
+sym	1712:68:18-1713:68:19	SymEqual
+id	1714:68:20-1721:68:27	default
+sym	1726:69:5-1726:69:5	SymVirtualSemi
+id	1726:69:5-1730:69:9	head
+sym	1731:69:10-1732:69:11	SymOpenParen
+id	1732:69:11-1733:69:12	x
+id	1734:69:13-1735:69:14	∷
+sym	1736:69:15-1737:69:16	SymUnderscore
+sym	1737:69:16-1738:69:17	SymCloseParen
+sym	1739:69:18-1740:69:19	SymEqual
+id	1741:69:20-1742:69:21	x
+sym	1744:71:1-1744:71:1	SymCloseVirtualBrace
+sym	1744:71:1-1744:71:1	SymCloseVirtualBrace
+sym	1744:71:1-1744:71:1	SymVirtualSemi
+id	1744:71:1-1748:71:5	test
+sym	1749:71:6-1750:71:7	SymColon
+id	1751:71:8-1755:71:12	List
+id	1756:71:13-1759:71:16	Nat
+sym	1760:72:1-1760:72:1	SymVirtualSemi
+id	1760:72:1-1764:72:5	test
+sym	1765:72:6-1766:72:7	SymEqual
+id	1767:72:8-1771:72:12	head
+lit	1772:72:13-1773:72:14	LitNat	1
+id	1774:72:15-1776:72:17	[]
+id	1777:72:18-1778:72:19	∷
+sym	1779:72:20-1780:72:21	SymOpenParen
+sym	1780:72:21-1781:72:22	SymOpenParen
+lit	1781:72:22-1782:72:23	LitNat	2
+id	1783:72:24-1784:72:25	∷
+id	1785:72:26-1787:72:28	[]
+sym	1787:72:28-1788:72:29	SymCloseParen
+id	1789:72:30-1791:72:32	++
+sym	1792:72:33-1793:72:34	SymOpenParen
+lit	1793:72:34-1794:72:35	LitNat	3
+id	1795:72:36-1796:72:37	∷
+id	1797:72:38-1799:72:40	[]
+sym	1799:72:40-1800:72:41	SymCloseParen
+sym	1800:72:41-1801:72:42	SymCloseParen
+#end	ok	181

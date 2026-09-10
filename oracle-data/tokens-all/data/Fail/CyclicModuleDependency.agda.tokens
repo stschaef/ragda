@@ -1,0 +1,13 @@
+#agda-tokens	1
+#file	Fail/CyclicModuleDependency.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-30:1:30	CyclicModuleDependency
+kw	31:1:31-36:1:36	KwWhere
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-38:3:1	SymCloseVirtualBrace
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-44:3:7	KwImport
+id	45:3:8-67:3:30	CyclicModuleDependency
+#end	ok	9

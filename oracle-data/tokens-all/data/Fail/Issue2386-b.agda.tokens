@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Fail/Issue2386-b.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-12, issue #2386
+comment	38:3:1-60:3:23	-- Should be rejected:
+sym	61:4:1-61:4:1	SymOpenVirtualBrace
+kw	61:4:1-65:4:5	KwData
+id	66:4:6-68:4:8	Eq
+sym	69:4:9-70:4:10	SymOpenParen
+id	70:4:10-71:4:11	A
+sym	72:4:12-73:4:13	SymColon
+id	74:4:14-77:4:17	Set
+sym	77:4:17-78:4:18	SymCloseParen
+sym	79:4:19-80:4:20	SymColon
+sym	81:4:21-82:4:22	SymOpenParen
+id	82:4:22-83:4:23	x
+id	84:4:24-85:4:25	y
+sym	86:4:26-87:4:27	SymColon
+id	88:4:28-89:4:29	A
+sym	89:4:29-90:4:30	SymCloseParen
+sym	91:4:31-92:4:32	SymArrow
+id	93:4:33-96:4:36	Set
+kw	97:4:37-102:4:42	KwWhere
+sym	105:5:3-105:5:3	SymOpenVirtualBrace
+id	105:5:3-109:5:7	refl
+sym	110:5:8-111:5:9	SymColon
+sym	112:5:10-113:5:11	SymOpenParen
+id	113:5:11-114:5:12	x
+id	115:5:13-116:5:14	y
+sym	117:5:15-118:5:16	SymColon
+id	119:5:17-120:5:18	A
+sym	120:5:18-121:5:19	SymCloseParen
+sym	122:5:20-123:5:21	SymArrow
+id	124:5:22-126:5:24	Eq
+id	127:5:25-128:5:26	A
+id	129:5:27-130:5:28	x
+id	131:5:29-132:5:30	y
+sym	134:7:1-134:7:1	SymCloseVirtualBrace
+sym	134:7:1-134:7:1	SymVirtualSemi
+sym	134:7:1-137:7:4	SymOpenPragma
+kw	138:7:5-145:7:12	KwBUILTIN
+str	146:7:13-154:7:21	EQUALITY
+str	155:7:22-157:7:24	Eq
+sym	158:7:25-161:7:28	SymClosePragma
+comment	163:9:1-181:9:19	-- Expected error:
+comment	182:10:1-230:10:49	-- Wrong type of constructor of BUILTIN EQUALITY
+comment	231:11:1-278:11:48	-- when checking the pragma BUILTIN EQUALITY Eq
+#end	ok	44

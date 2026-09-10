@@ -1,0 +1,102 @@
+#agda-tokens	1
+#file	Compiler/with-stdlib/AllStdLibJS.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+str	25:1:25-38:1:38	--guardedness
+str	39:1:39-52:1:52	--sized-types
+sym	53:1:53-56:1:56	SymClosePragma
+sym	58:3:1-58:3:1	SymVirtualSemi
+kw	58:3:1-64:3:7	KwModule
+id	65:3:8-76:3:19	AllStdLibJS
+kw	77:3:20-82:3:25	KwWhere
+sym	84:5:1-84:5:1	SymOpenVirtualBrace
+sym	84:5:1-84:5:1	SymCloseVirtualBrace
+sym	84:5:1-84:5:1	SymVirtualSemi
+kw	84:5:1-88:5:5	KwOpen
+kw	89:5:6-95:5:12	KwImport
+qid	96:5:13-117:5:34	96:5:13-101:5:18=Data	101:5:18-106:5:23=Unit	106:5:23-117:5:34=Polymorphic
+kw	118:5:35-123:5:40	KwUsing
+sym	124:5:41-125:5:42	SymOpenParen
+id	125:5:42-126:5:43	⊤
+sym	126:5:43-127:5:44	SymCloseParen
+sym	128:6:1-128:6:1	SymVirtualSemi
+kw	128:6:1-132:6:5	KwOpen
+kw	133:6:6-139:6:12	KwImport
+qid	140:6:13-151:6:24	140:6:13-145:6:18=Data	145:6:18-151:6:24=String
+sym	152:7:1-152:7:1	SymVirtualSemi
+kw	152:7:1-156:7:5	KwOpen
+kw	157:7:6-163:7:12	KwImport
+id	164:7:13-166:7:15	IO
+kw	167:7:16-172:7:21	KwUsing
+sym	173:7:22-174:7:23	SymOpenParen
+id	174:7:23-182:7:31	putStrLn
+sym	182:7:31-183:7:32	SymSemi
+id	184:7:33-187:7:36	run
+sym	187:7:36-188:7:37	SymCloseParen
+sym	189:8:1-189:8:1	SymVirtualSemi
+kw	189:8:1-193:8:5	KwOpen
+kw	194:8:6-200:8:12	KwImport
+qid	201:8:13-218:8:30	201:8:13-204:8:16=IO	204:8:16-214:8:26=Primitive	214:8:26-218:8:30=Core
+kw	219:8:31-224:8:36	KwUsing
+sym	225:8:37-226:8:38	SymOpenParen
+id	226:8:38-228:8:40	IO
+sym	228:8:40-229:8:41	SymSemi
+id	230:8:42-235:8:47	_>>=_
+sym	235:8:47-236:8:48	SymCloseParen
+comment	238:10:1-254:10:17	-- import DivMod
+comment	255:11:1-275:11:21	-- import HelloWorld
+comment	276:12:1-300:12:25	-- import HelloWorldPrim
+comment	301:13:1-320:13:20	-- import Issue7968
+comment	321:14:1-338:14:18	-- import ShowNat
+comment	339:15:1-356:15:18	-- import TrustMe
+comment	357:16:1-370:16:14	-- import Vec
+comment	371:17:1-391:17:21	-- import dimensions
+sym	393:19:1-393:19:1	SymVirtualSemi
+kw	393:19:1-399:19:7	KwInfixR
+lit	400:19:8-401:19:9	LitNat	1
+id	402:19:10-406:19:14	_>>_
+sym	407:20:1-407:20:1	SymVirtualSemi
+id	407:20:1-411:20:5	_>>_
+sym	412:20:6-413:20:7	SymColon
+kw	414:20:8-415:20:9	KwForall
+sym	416:20:10-417:20:11	SymOpenBrace
+id	417:20:11-418:20:12	A
+id	419:20:13-420:20:14	B
+sym	421:20:15-422:20:16	SymColon
+id	423:20:17-426:20:20	Set
+sym	426:20:20-427:20:21	SymCloseBrace
+sym	428:20:22-429:20:23	SymArrow
+id	430:20:24-432:20:26	IO
+id	433:20:27-434:20:28	A
+sym	435:20:29-436:20:30	SymArrow
+id	437:20:31-439:20:33	IO
+id	440:20:34-441:20:35	B
+sym	442:20:36-443:20:37	SymArrow
+id	444:20:38-446:20:40	IO
+id	447:20:41-448:20:42	B
+sym	449:21:1-449:21:1	SymVirtualSemi
+id	449:21:1-450:21:2	m
+id	451:21:3-453:21:5	>>
+id	454:21:6-456:21:8	m₁
+sym	457:21:9-458:21:10	SymEqual
+id	459:21:11-460:21:12	m
+id	461:21:13-464:21:16	>>=
+sym	465:21:17-466:21:18	SymLambda
+sym	467:21:19-468:21:20	SymUnderscore
+sym	469:21:21-470:21:22	SymArrow
+id	471:21:23-473:21:25	m₁
+comment	475:23:1-489:23:15	-- main : IO ⊤
+comment	490:24:1-499:24:10	-- main =
+comment	500:25:1-537:25:38	--   run (putStrLn "Hello World!") >>
+comment	538:26:1-557:26:20	--   DivMod.main >>
+comment	558:27:1-581:27:24	--   HelloWorld.main >>
+comment	582:28:1-609:28:28	--   HelloWorldPrim.main >>
+comment	610:29:1-632:29:23	--   Issue7968.main >>
+comment	633:30:1-653:30:21	--   ShowNat.main >>
+comment	654:31:1-674:31:21	--   TrustMe.main >>
+comment	675:32:1-691:32:17	--   Vec.main >>
+comment	692:33:1-712:33:21	--   dimensions.main
+#end	ok	98

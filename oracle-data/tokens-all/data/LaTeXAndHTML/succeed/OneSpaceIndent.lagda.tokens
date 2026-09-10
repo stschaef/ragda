@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/OneSpaceIndent.lagda
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-43:3:1	\\usepackage{agda}\n
+tex	43:3:1-44:4:1	\n
+tex	44:4:1-61:5:1	\\begin{document}\n
+tex	61:5:1-62:6:1	\n
+tex	62:6:1-73:7:1	\\AgdaHide{\n
+markup	73:7:1-85:7:13	\\begin{code}
+sym	86:8:1-86:8:1	SymOpenVirtualBrace
+kw	86:8:1-92:8:7	KwModule
+id	93:8:8-107:8:22	OneSpaceIndent
+kw	108:8:23-113:8:28	KwWhere
+markup	114:9:1-124:9:11	\\end{code}
+tex	124:9:11-125:10:1	\n
+tex	125:10:1-127:11:1	}\n
+tex	127:11:1-128:12:1	\n
+tex	128:12:1-145:13:1	\\section{Syntax}\n
+tex	145:13:1-151:14:1	Text1\n
+tex	151:14:1-152:15:1	\n
+tex	152:15:1-163:16:1	\\AgdaHide{\n
+markup	163:16:1-175:16:13	\\begin{code}
+sym	176:17:1-176:17:1	SymOpenVirtualBrace
+sym	176:17:1-176:17:1	SymCloseVirtualBrace
+sym	176:17:1-176:17:1	SymVirtualSemi
+kw	176:17:1-182:17:7	KwModule
+id	183:17:8-187:17:12	Defs
+kw	188:17:13-193:17:18	KwWhere
+sym	196:19:2-196:19:2	SymOpenVirtualBrace
+kw	196:19:2-205:19:11	KwPostulate
+markup	206:20:1-216:20:11	\\end{code}
+tex	216:20:11-217:21:1	\n
+tex	217:21:1-219:22:1	}\n
+tex	219:22:1-220:23:1	\n
+tex	220:23:1-226:24:1	Text2\n
+tex	226:24:1-227:25:1	\n
+markup	227:25:1-239:25:13	\\begin{code}
+sym	242:26:3-242:26:3	SymOpenVirtualBrace
+id	242:26:3-246:26:7	Base
+sym	247:26:8-248:26:9	SymColon
+id	249:26:10-252:26:13	Set
+markup	253:27:1-263:27:11	\\end{code}
+tex	263:27:11-264:28:1	\n
+tex	264:28:1-265:29:1	\n
+tex	265:29:1-271:30:1	Text3\n
+tex	271:30:1-286:31:1	\\end{document}\n
+markup	286:31:1-286:31:1	
+#end	ok	45

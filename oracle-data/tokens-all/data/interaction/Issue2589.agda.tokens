@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	interaction/Issue2589.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+comment	32:4:1-96:4:65	-- splitting on a 'with' argument should not expand the ellipsis
+sym	97:5:1-97:5:1	SymVirtualSemi
+id	97:5:1-100:5:4	foo
+sym	101:5:5-102:5:6	SymColon
+id	103:5:7-106:5:10	Nat
+sym	107:5:11-108:5:12	SymArrow
+id	109:5:13-112:5:16	Nat
+sym	113:6:1-113:6:1	SymVirtualSemi
+id	113:6:1-116:6:4	foo
+id	117:6:5-118:6:6	m
+kw	119:6:7-123:6:11	KwWith
+lit	124:6:12-125:6:13	LitNat	0
+sym	126:7:1-126:7:1	SymVirtualSemi
+sym	126:7:1-129:7:4	SymEllipsis
+sym	130:7:5-131:7:6	SymBar
+id	132:7:7-133:7:8	n
+sym	134:7:9-135:7:10	SymEqual
+sym	136:7:11-141:7:16	SymQuestionMark
+comment	143:9:1-213:9:71	-- splitting on variable hidden by ellipsis should expand the ellipsis
+sym	214:10:1-214:10:1	SymVirtualSemi
+id	214:10:1-217:10:4	bar
+sym	218:10:5-219:10:6	SymColon
+id	220:10:7-223:10:10	Nat
+sym	224:10:11-225:10:12	SymArrow
+id	226:10:13-229:10:16	Nat
+sym	230:11:1-230:11:1	SymVirtualSemi
+id	230:11:1-233:11:4	bar
+id	234:11:5-235:11:6	m
+kw	236:11:7-240:11:11	KwWith
+lit	241:11:12-242:11:13	LitNat	0
+sym	243:12:1-243:12:1	SymVirtualSemi
+sym	243:12:1-246:12:4	SymEllipsis
+sym	247:12:5-248:12:6	SymBar
+id	249:12:7-250:12:8	n
+sym	251:12:9-252:12:10	SymEqual
+sym	253:12:11-258:12:16	SymQuestionMark
+comment	260:14:1-289:14:30	-- test case with nested with
+sym	290:15:1-290:15:1	SymVirtualSemi
+id	290:15:1-293:15:4	baz
+sym	294:15:5-295:15:6	SymColon
+id	296:15:7-299:15:10	Nat
+sym	300:15:11-301:15:12	SymArrow
+id	302:15:13-305:15:16	Nat
+sym	306:16:1-306:16:1	SymVirtualSemi
+id	306:16:1-309:16:4	baz
+id	310:16:5-311:16:6	m
+kw	312:16:7-316:16:11	KwWith
+id	317:16:12-318:16:13	m
+sym	319:17:1-319:17:1	SymVirtualSemi
+sym	319:17:1-322:17:4	SymEllipsis
+sym	323:17:5-324:17:6	SymBar
+id	325:17:7-326:17:8	n
+kw	327:17:9-331:17:13	KwWith
+id	332:17:14-333:17:15	n
+sym	334:18:1-334:18:1	SymVirtualSemi
+sym	334:18:1-337:18:4	SymEllipsis
+sym	338:18:5-339:18:6	SymBar
+id	340:18:7-341:18:8	p
+sym	342:18:9-343:18:10	SymEqual
+sym	344:18:11-349:18:16	SymQuestionMark
+#end	ok	64

@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	Fail/Issue1918.agda
+#filetype	AgdaFileType
+comment	1:1:1-52:1:52	-- The --no-coverage-check option has been removed.
+sym	54:3:1-54:3:1	SymOpenVirtualBrace
+sym	54:3:1-57:3:4	SymOpenPragma
+kw	58:3:5-65:3:12	KwOPTIONS
+str	66:3:13-85:3:32	--no-coverage-check
+sym	86:3:33-89:3:36	SymClosePragma
+sym	91:5:1-91:5:1	SymVirtualSemi
+kw	91:5:1-97:5:7	KwModule
+id	98:5:8-107:5:17	Issue1918
+kw	108:5:18-113:5:23	KwWhere
+sym	114:6:1-114:6:1	SymOpenVirtualBrace
+sym	114:6:1-114:6:1	SymCloseVirtualBrace
+#end	ok	12

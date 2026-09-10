@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	interaction/Issue630a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-07-16
+comment	24:2:1-92:2:69	-- For printing lambda-bound names, name _ should behave as no name.
+comment	94:4:1-133:4:40	-- {-# OPTIONS -v tc.term.lambda:60 #-}
+sym	135:6:1-135:6:1	SymOpenVirtualBrace
+kw	135:6:1-141:6:7	KwModule
+sym	142:6:8-143:6:9	SymUnderscore
+kw	144:6:10-149:6:15	KwWhere
+sym	151:8:1-151:8:1	SymOpenVirtualBrace
+sym	151:8:1-151:8:1	SymCloseVirtualBrace
+sym	151:8:1-151:8:1	SymVirtualSemi
+id	151:8:1-155:8:5	Test
+sym	156:8:6-157:8:7	SymEqual
+sym	158:8:8-159:8:9	SymOpenParen
+id	159:8:9-160:8:10	A
+sym	161:8:11-162:8:12	SymColon
+id	163:8:13-166:8:16	Set
+sym	166:8:16-167:8:17	SymCloseParen
+sym	168:8:18-169:8:19	SymOpenBrace
+id	169:8:19-170:8:20	A
+sym	171:8:21-172:8:22	SymColon
+id	173:8:23-176:8:26	Set
+sym	176:8:26-177:8:27	SymCloseBrace
+sym	178:8:28-179:8:29	SymArrow
+id	180:8:30-181:8:31	A
+sym	182:8:32-183:8:33	SymArrow
+id	184:8:34-185:8:35	A
+sym	187:10:1-187:10:1	SymVirtualSemi
+id	187:10:1-192:10:6	works
+sym	193:10:7-194:10:8	SymColon
+id	195:10:9-199:10:13	Test
+sym	200:11:1-200:11:1	SymVirtualSemi
+id	200:11:1-205:11:6	works
+sym	206:11:7-207:11:8	SymEqual
+sym	208:11:9-209:11:10	SymLambda
+id	210:11:11-211:11:12	C
+id	212:11:13-213:11:14	x
+sym	214:11:15-215:11:16	SymArrow
+sym	216:11:17-220:11:21	SymQuestionMark
+comment	222:13:1-264:13:43	-- the goal should be displayed as ?0 : .A
+sym	266:15:1-266:15:1	SymVirtualSemi
+id	266:15:1-267:15:2	g
+sym	268:15:3-269:15:4	SymColon
+id	270:15:5-274:15:9	Test
+sym	275:16:1-275:16:1	SymVirtualSemi
+id	275:16:1-276:16:2	g
+sym	277:16:3-278:16:4	SymEqual
+sym	279:16:5-280:16:6	SymLambda
+id	281:16:7-282:16:8	C
+sym	283:16:9-284:16:10	SymOpenBrace
+sym	284:16:10-285:16:11	SymUnderscore
+sym	285:16:11-286:16:12	SymCloseBrace
+id	287:16:13-288:16:14	x
+sym	289:16:15-290:16:16	SymArrow
+sym	291:16:17-295:16:21	SymQuestionMark
+comment	297:18:1-339:18:43	-- the goal should be displayed as ?1 : .A
+comment	340:19:1-363:19:24	-- not ?1 : _ or ?1 : A
+sym	365:21:1-365:21:1	SymVirtualSemi
+id	365:21:1-366:21:2	h
+sym	367:21:3-368:21:4	SymColon
+id	369:21:5-373:21:9	Test
+sym	374:22:1-374:22:1	SymVirtualSemi
+id	374:22:1-375:22:2	h
+sym	376:22:3-377:22:4	SymEqual
+sym	378:22:5-379:22:6	SymLambda
+id	380:22:7-381:22:8	C
+sym	382:22:9-383:22:10	SymOpenBrace
+sym	383:22:10-384:22:11	SymUnderscore
+sym	384:22:11-385:22:12	SymCloseBrace
+sym	386:22:13-387:22:14	SymArrow
+sym	388:22:15-389:22:16	SymLambda
+id	390:22:17-391:22:18	x
+sym	392:22:19-393:22:20	SymArrow
+sym	394:22:21-398:22:25	SymQuestionMark
+comment	400:24:1-442:24:43	-- the goal should be displayed as ?1 : .A
+comment	443:25:1-466:25:24	-- not ?1 : _ or ?1 : A
+#end	ok	75

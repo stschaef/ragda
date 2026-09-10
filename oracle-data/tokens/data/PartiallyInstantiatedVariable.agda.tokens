@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	PartiallyInstantiatedVariable.agda
+#filetype	AgdaFileType
+sym	3:3:1-3:3:1	SymOpenVirtualBrace
+kw	3:3:1-7:3:5	KwOpen
+kw	8:3:6-14:3:12	KwImport
+qid	15:3:13-31:3:29	15:3:13-20:3:18=Agda	20:3:18-28:3:26=Builtin	28:3:26-31:3:29=Nat
+sym	32:4:1-32:4:1	SymVirtualSemi
+kw	32:4:1-36:4:5	KwOpen
+kw	37:4:6-43:4:12	KwImport
+qid	44:4:13-65:4:34	44:4:13-49:4:18=Agda	49:4:18-57:4:26=Builtin	57:4:26-65:4:34=Equality
+sym	67:6:1-67:6:1	SymVirtualSemi
+kw	67:6:1-73:6:7	KwRecord
+id	74:6:8-75:6:9	R
+sym	76:6:10-77:6:11	SymColon
+id	78:6:12-81:6:15	Set
+kw	82:6:16-87:6:21	KwWhere
+sym	90:7:3-90:7:3	SymOpenVirtualBrace
+kw	90:7:3-95:7:8	KwField
+sym	100:8:5-100:8:5	SymOpenVirtualBrace
+id	100:8:5-102:8:7	r1
+id	103:8:8-105:8:10	r2
+sym	106:8:11-107:8:12	SymColon
+id	108:8:13-111:8:16	Nat
+sym	113:10:1-113:10:1	SymCloseVirtualBrace
+sym	113:10:1-113:10:1	SymCloseVirtualBrace
+sym	113:10:1-113:10:1	SymVirtualSemi
+id	113:10:1-117:10:5	test
+sym	118:10:6-119:10:7	SymColon
+sym	120:10:8-121:10:9	SymOpenParen
+id	121:10:9-122:10:10	x
+sym	123:10:11-124:10:12	SymColon
+id	125:10:13-126:10:14	R
+sym	126:10:14-127:10:15	SymCloseParen
+sym	128:10:16-129:10:17	SymArrow
+qid	130:10:18-134:10:22	130:10:18-132:10:20=R	132:10:20-134:10:22=r1
+id	135:10:23-136:10:24	x
+id	137:10:25-138:10:26	≡
+lit	139:10:27-140:10:28	LitNat	0
+sym	141:10:29-142:10:30	SymArrow
+id	143:10:31-146:10:34	Nat
+sym	147:11:1-147:11:1	SymVirtualSemi
+id	147:11:1-151:11:5	test
+id	152:11:6-153:11:7	x
+id	154:11:8-158:11:12	refl
+sym	159:11:13-160:11:14	SymEqual
+lit	161:11:15-162:11:16	LitNat	0
+#end	ok	44

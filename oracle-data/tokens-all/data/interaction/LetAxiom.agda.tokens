@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	interaction/LetAxiom.agda
+#filetype	AgdaFileType
+comment	1:1:1-69:1:69	-- Amy, PR #7572, adding let-bindings without definition (LetAxiom).
+comment	70:2:1-125:2:56	-- Andreas, Issue #8344, reported by Johannes Waldmann:
+comment	126:3:1-186:3:61	-- LetAxioms should show up in context without a definition.
+sym	188:5:1-188:5:1	SymOpenVirtualBrace
+kw	188:5:1-194:5:7	KwModule
+id	195:5:8-203:5:16	LetAxiom
+kw	204:5:17-209:5:22	KwWhere
+sym	211:7:1-211:7:1	SymOpenVirtualBrace
+sym	211:7:1-211:7:1	SymCloseVirtualBrace
+sym	211:7:1-211:7:1	SymVirtualSemi
+kw	211:7:1-215:7:5	KwOpen
+kw	216:7:6-222:7:12	KwImport
+qid	223:7:13-244:7:34	223:7:13-228:7:18=Agda	228:7:18-236:7:26=Builtin	236:7:26-244:7:34=Equality
+sym	245:8:1-245:8:1	SymVirtualSemi
+kw	245:8:1-249:8:5	KwOpen
+kw	250:8:6-256:8:12	KwImport
+qid	257:8:13-273:8:29	257:8:13-262:8:18=Agda	262:8:18-270:8:26=Builtin	270:8:26-273:8:29=Nat
+sym	275:10:1-275:10:1	SymVirtualSemi
+id	275:10:1-279:10:5	test
+sym	280:10:6-281:10:7	SymColon
+id	282:10:8-285:10:11	Nat
+sym	286:11:1-286:11:1	SymVirtualSemi
+id	286:11:1-290:11:5	test
+sym	291:11:6-292:11:7	SymEqual
+kw	295:12:3-298:12:6	KwLet
+sym	303:13:5-303:13:5	SymOpenVirtualBrace
+id	303:13:5-304:13:6	x
+sym	305:13:7-306:13:8	SymColon
+id	307:13:9-310:13:12	Nat
+sym	313:14:3-313:14:3	SymCloseVirtualBrace
+kw	313:14:3-315:14:5	KwIn
+sym	316:14:6-320:14:10	SymQuestionMark
+comment	322:14:12-332:14:22	-- C-c C-,
+comment	334:16:1-365:16:32	-- Was: not a valid let binding
+comment	366:17:1-426:17:61	-- Should be: missing definition, but type checking proceeds
+sym	428:19:1-428:19:1	SymVirtualSemi
+sym	428:19:1-429:19:2	SymUnderscore
+sym	430:19:3-431:19:4	SymColon
+lit	432:19:5-433:19:6	LitNat	2
+id	434:19:7-435:19:8	+
+lit	436:19:9-437:19:10	LitNat	2
+id	438:19:11-439:19:12	≡
+lit	440:19:13-441:19:14	LitNat	4
+sym	442:20:1-442:20:1	SymVirtualSemi
+sym	442:20:1-443:20:2	SymUnderscore
+sym	444:20:3-445:20:4	SymEqual
+id	446:20:5-450:20:9	refl
+comment	452:22:1-529:22:78	-- In the context display (C-c C-,) there should not be any definition for x,
+comment	530:23:1-547:23:18	-- only its type.
+#end	ok	49

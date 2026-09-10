@@ -1,0 +1,75 @@
+#agda-tokens	1
+#file	Fail/Erasure-Lambda-Wrong-Attribute.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-88:3:61	-- Andreas, 2018-10-16, wrong quantity in lambda-abstraction
+sym	90:5:1-90:5:1	SymVirtualSemi
+id	90:5:1-101:5:12	applyErased
+sym	102:5:13-103:5:14	SymColon
+sym	104:5:15-105:5:16	SymOpenBrace
+sym	105:5:16-106:5:17	SymAs
+lit	106:5:17-107:5:18	LitNat	0
+id	108:5:19-109:5:20	A
+id	110:5:21-111:5:22	B
+sym	112:5:23-113:5:24	SymColon
+id	114:5:25-117:5:28	Set
+sym	117:5:28-118:5:29	SymCloseBrace
+sym	119:5:30-120:5:31	SymArrow
+sym	121:5:32-122:5:33	SymOpenParen
+sym	122:5:33-123:5:34	SymAs
+lit	123:5:34-124:5:35	LitNat	0
+id	125:5:36-126:5:37	A
+sym	127:5:38-128:5:39	SymArrow
+id	129:5:40-130:5:41	B
+sym	130:5:41-131:5:42	SymCloseParen
+sym	132:5:43-133:5:44	SymArrow
+sym	134:5:45-135:5:46	SymAs
+lit	135:5:46-136:5:47	LitNat	0
+id	137:5:48-138:5:49	A
+sym	139:5:50-140:5:51	SymArrow
+id	141:5:52-142:5:53	B
+sym	143:6:1-143:6:1	SymVirtualSemi
+id	143:6:1-154:6:12	applyErased
+id	155:6:13-156:6:14	f
+id	157:6:15-158:6:16	x
+sym	159:6:17-160:6:18	SymEqual
+id	161:6:19-162:6:20	f
+id	163:6:21-164:6:22	x
+sym	166:8:1-166:8:1	SymVirtualSemi
+id	166:8:1-170:8:5	test
+sym	171:8:6-172:8:7	SymColon
+sym	173:8:8-174:8:9	SymOpenBrace
+id	174:8:9-175:8:10	A
+sym	176:8:11-177:8:12	SymColon
+id	178:8:13-181:8:16	Set
+sym	181:8:16-182:8:17	SymCloseBrace
+sym	183:8:18-184:8:19	SymArrow
+id	185:8:20-186:8:21	A
+sym	187:8:22-188:8:23	SymArrow
+id	189:8:24-190:8:25	A
+sym	191:9:1-191:9:1	SymVirtualSemi
+id	191:9:1-195:9:5	test
+id	196:9:6-197:9:7	x
+sym	198:9:8-199:9:9	SymEqual
+id	200:9:10-211:9:21	applyErased
+sym	212:9:22-213:9:23	SymOpenParen
+sym	213:9:23-214:9:24	SymLambda
+sym	215:9:25-216:9:26	SymOpenParen
+sym	216:9:26-217:9:27	SymAs
+id	217:9:27-218:9:28	ω
+id	219:9:29-220:9:30	y
+sym	220:9:30-221:9:31	SymCloseParen
+sym	222:9:32-223:9:33	SymArrow
+id	224:9:34-225:9:35	y
+sym	225:9:35-226:9:36	SymCloseParen
+id	227:9:37-228:9:38	x
+comment	230:11:1-248:11:19	-- Expected error:
+comment	249:12:1-251:12:3	--
+comment	252:13:1-294:13:43	-- Incorrect quantity annotation in lambda
+comment	295:14:1-353:14:59	-- when checking that the expression λ (@ω y) → y has type
+comment	354:15:1-371:15:18	-- @0 _A_6 → _B_7
+#end	ok	71

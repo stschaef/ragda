@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	interaction/Issue2574Import.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2017-05-17, issue #2574 reported by G. Allais
+comment	60:3:1-105:3:46	-- This module is intentionally without name.
+sym	107:5:1-107:5:1	SymOpenVirtualBrace
+kw	107:5:1-113:5:7	KwModule
+sym	114:5:8-115:5:9	SymUnderscore
+kw	116:5:10-121:5:15	KwWhere
+sym	123:7:1-123:7:1	SymOpenVirtualBrace
+sym	123:7:1-123:7:1	SymCloseVirtualBrace
+sym	123:7:1-123:7:1	SymVirtualSemi
+kw	123:7:1-130:7:8	KwPrivate
+sym	133:8:3-133:8:3	SymOpenVirtualBrace
+kw	133:8:3-142:8:12	KwPostulate
+sym	143:8:13-143:8:13	SymOpenVirtualBrace
+id	143:8:13-144:8:14	A
+sym	145:8:15-146:8:16	SymColon
+id	147:8:17-150:8:20	Set
+#end	ok	16

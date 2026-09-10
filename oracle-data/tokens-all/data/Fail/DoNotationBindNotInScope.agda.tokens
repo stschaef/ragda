@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Fail/DoNotationBindNotInScope.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-08-31
+comment	24:2:1-67:2:44	-- Trigger error related to 'do' desugaring
+sym	69:4:1-69:4:1	SymOpenVirtualBrace
+id	69:4:1-70:4:2	f
+sym	71:4:3-72:4:4	SymEqual
+kw	73:4:5-75:4:7	KwDo
+sym	76:4:8-76:4:8	SymOpenVirtualBrace
+id	76:4:8-77:4:9	x
+id	78:4:10-79:4:11	←
+id	80:4:12-83:4:15	Set
+sym	83:4:15-84:4:16	SymSemi
+id	85:4:17-86:4:18	x
+comment	88:6:1-106:6:19	-- Expected error:
+comment	107:7:1-158:7:52	-- _>>=_ needs to be in scope to desugar 'do' block
+#end	ok	14

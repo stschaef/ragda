@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	Fail/Issue480.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-02-02
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-31:3:7	KwModule
+sym	32:3:8-33:3:9	SymUnderscore
+kw	34:3:10-39:3:15	KwWhere
+sym	43:5:3-43:5:3	SymOpenVirtualBrace
+kw	43:5:3-47:5:7	KwData
+id	48:5:8-49:5:9	Q
+sym	50:5:10-51:5:11	SymColon
+id	52:5:12-55:5:15	Set
+kw	56:5:16-61:5:21	KwWhere
+sym	66:6:5-66:6:5	SymOpenVirtualBrace
+id	66:6:5-67:6:6	a
+sym	68:6:7-69:6:8	SymColon
+id	70:6:9-71:6:10	Q
+sym	75:8:3-75:8:3	SymCloseVirtualBrace
+sym	75:8:3-75:8:3	SymVirtualSemi
+kw	75:8:3-79:8:7	KwData
+id	80:8:8-87:8:15	Overlap
+sym	88:8:16-89:8:17	SymColon
+id	90:8:18-93:8:21	Set
+kw	94:8:22-99:8:27	KwWhere
+sym	104:9:5-104:9:5	SymOpenVirtualBrace
+id	104:9:5-105:9:6	a
+sym	106:9:7-107:9:8	SymColon
+id	108:9:9-115:9:16	Overlap
+sym	119:11:3-119:11:3	SymCloseVirtualBrace
+sym	119:11:3-119:11:3	SymVirtualSemi
+kw	119:11:3-128:11:12	KwPostulate
+sym	129:11:13-129:11:13	SymOpenVirtualBrace
+id	129:11:13-135:11:19	helper
+sym	136:11:20-137:11:21	SymColon
+kw	138:11:22-139:11:23	KwForall
+sym	140:11:24-141:11:25	SymOpenBrace
+id	141:11:25-142:11:26	T
+sym	143:11:27-144:11:28	SymColon
+id	145:11:29-148:11:32	Set
+sym	148:11:32-149:11:33	SymCloseBrace
+sym	150:11:34-151:11:35	SymArrow
+sym	152:11:36-153:11:37	SymOpenParen
+id	153:11:37-154:11:38	T
+sym	155:11:39-156:11:40	SymArrow
+id	157:11:41-158:11:42	T
+sym	158:11:42-159:11:43	SymCloseParen
+sym	160:11:44-161:11:45	SymArrow
+id	162:11:46-165:11:49	Set
+sym	169:13:3-169:13:3	SymCloseVirtualBrace
+sym	169:13:3-169:13:3	SymVirtualSemi
+id	169:13:3-174:13:8	test₃
+sym	175:13:9-176:13:10	SymColon
+id	177:13:11-180:13:14	Set
+sym	183:14:3-183:14:3	SymVirtualSemi
+id	183:14:3-188:14:8	test₃
+sym	189:14:9-190:14:10	SymEqual
+id	191:14:11-197:14:17	helper
+sym	198:14:18-199:14:19	SymLambda
+sym	200:14:20-201:14:21	SymOpenBrace
+id	202:14:22-203:14:23	a
+sym	204:14:24-205:14:25	SymArrow
+id	206:14:26-207:14:27	a
+sym	208:14:28-209:14:29	SymCloseBrace
+comment	211:16:1-280:16:70	-- Does not succeed, as the type of the extended lambda is ambiguous.
+comment	281:17:1-341:17:61	-- It should fail with an error or unsolved metas instead of
+comment	342:18:1-370:18:29	-- looping the type checker.
+#end	ok	64

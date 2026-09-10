@@ -1,0 +1,59 @@
+#agda-tokens	1
+#file	Issue7044Import.agda
+#filetype	AgdaFileType
+comment	1:1:1-69:1:69	-- Andreas, 2024-01-02, issue #7044, test case by Christian Sattler.
+comment	70:2:1-139:2:70	-- This module has a blocked definition, which needs to be serialized
+comment	140:3:1-182:3:43	-- correctly as postulate blocked forever.
+sym	184:5:1-184:5:1	SymOpenVirtualBrace
+sym	184:5:1-187:5:4	SymOpenPragma
+kw	188:5:5-195:5:12	KwOPTIONS
+str	196:5:13-218:5:35	--allow-unsolved-metas
+sym	219:5:36-222:5:39	SymClosePragma
+sym	224:7:1-224:7:1	SymVirtualSemi
+kw	224:7:1-230:7:7	KwModule
+id	231:7:8-246:7:23	Issue7044Import
+kw	247:7:24-252:7:29	KwWhere
+sym	254:9:1-254:9:1	SymOpenVirtualBrace
+sym	254:9:1-254:9:1	SymCloseVirtualBrace
+sym	254:9:1-254:9:1	SymVirtualSemi
+kw	254:9:1-258:9:5	KwData
+id	259:9:6-260:9:7	T
+sym	261:9:8-262:9:9	SymColon
+id	263:9:10-266:9:13	Set
+kw	267:9:14-272:9:19	KwWhere
+sym	275:10:3-275:10:3	SymOpenVirtualBrace
+id	275:10:3-276:10:4	t
+sym	277:10:5-278:10:6	SymColon
+id	279:10:7-280:10:8	T
+sym	282:12:1-282:12:1	SymCloseVirtualBrace
+sym	282:12:1-282:12:1	SymVirtualSemi
+kw	282:12:1-291:12:10	KwPostulate
+sym	294:13:3-294:13:3	SymOpenVirtualBrace
+id	294:13:3-295:13:4	X
+sym	296:13:5-297:13:6	SymColon
+id	298:13:7-301:13:10	Set
+sym	304:14:3-304:14:3	SymVirtualSemi
+id	304:14:3-305:14:4	x
+sym	306:14:5-307:14:6	SymColon
+id	308:14:7-309:14:8	X
+sym	311:16:1-311:16:1	SymCloseVirtualBrace
+sym	311:16:1-311:16:1	SymVirtualSemi
+id	311:16:1-312:16:2	A
+sym	313:16:3-314:16:4	SymColon
+id	315:16:5-318:16:8	Set
+sym	319:17:1-319:17:1	SymVirtualSemi
+id	319:17:1-320:17:2	A
+sym	321:17:3-322:17:4	SymEqual
+sym	323:17:5-327:17:9	SymQuestionMark
+sym	329:19:1-329:19:1	SymVirtualSemi
+id	329:19:1-332:19:4	foo
+sym	333:19:5-334:19:6	SymColon
+id	335:19:7-336:19:8	A
+sym	337:19:9-338:19:10	SymArrow
+id	339:19:11-340:19:12	X
+sym	341:20:1-341:20:1	SymVirtualSemi
+id	341:20:1-344:20:4	foo
+id	345:20:5-346:20:6	t
+sym	347:20:7-348:20:8	SymEqual
+id	349:20:9-350:20:10	x
+#end	ok	55

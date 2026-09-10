@@ -1,0 +1,77 @@
+#agda-tokens	1
+#file	Fail/Issue3590-1.agda
+#filetype	AgdaFileType
+comment	1:1:1-44:1:44	-- The debug output should include the text
+comment	45:2:1-85:2:41	-- "Termination checking mutual block 0"
+comment	86:3:1-111:3:26	-- once, not three times.
+sym	113:5:1-113:5:1	SymOpenVirtualBrace
+sym	113:5:1-116:5:4	SymOpenPragma
+kw	117:5:5-124:5:12	KwOPTIONS
+str	125:5:13-144:5:32	-vterm.mutual.id:40
+sym	145:5:33-148:5:36	SymClosePragma
+sym	150:7:1-150:7:1	SymVirtualSemi
+kw	150:7:1-156:7:7	KwRecord
+id	157:7:8-158:7:9	R
+sym	159:7:10-160:7:11	SymColon
+id	161:7:12-165:7:16	Set₁
+kw	166:7:17-171:7:22	KwWhere
+sym	174:8:3-174:8:3	SymOpenVirtualBrace
+kw	174:8:3-185:8:14	KwConstructor
+id	186:8:15-187:8:16	c
+sym	190:9:3-190:9:3	SymVirtualSemi
+kw	190:9:3-195:9:8	KwField
+sym	200:10:5-200:10:5	SymOpenVirtualBrace
+id	200:10:5-201:10:6	A
+sym	202:10:7-203:10:8	SymColon
+id	204:10:9-207:10:12	Set
+sym	211:12:3-211:12:3	SymCloseVirtualBrace
+sym	211:12:3-211:12:3	SymVirtualSemi
+sym	211:12:3-212:12:4	SymUnderscore
+sym	213:12:5-214:12:6	SymColon
+id	215:12:7-216:12:8	A
+sym	217:12:9-218:12:10	SymArrow
+id	219:12:11-220:12:12	A
+sym	223:13:3-223:13:3	SymVirtualSemi
+sym	223:13:3-224:13:4	SymUnderscore
+sym	225:13:5-226:13:6	SymEqual
+sym	227:13:7-228:13:8	SymLambda
+id	229:13:9-230:13:10	x
+sym	231:13:11-232:13:12	SymArrow
+id	233:13:13-234:13:14	x
+sym	238:15:3-238:15:3	SymVirtualSemi
+sym	238:15:3-239:15:4	SymUnderscore
+sym	240:15:5-241:15:6	SymColon
+id	242:15:7-243:15:8	A
+sym	244:15:9-245:15:10	SymArrow
+id	246:15:11-247:15:12	A
+sym	250:16:3-250:16:3	SymVirtualSemi
+sym	250:16:3-251:16:4	SymUnderscore
+sym	252:16:5-253:16:6	SymEqual
+sym	254:16:7-255:16:8	SymLambda
+id	256:16:9-257:16:10	x
+sym	258:16:11-259:16:12	SymArrow
+id	260:16:13-261:16:14	x
+sym	265:18:3-265:18:3	SymVirtualSemi
+sym	265:18:3-266:18:4	SymUnderscore
+sym	267:18:5-268:18:6	SymColon
+id	269:18:7-270:18:8	A
+sym	271:18:9-272:18:10	SymArrow
+id	273:18:11-274:18:12	A
+sym	277:19:3-277:19:3	SymVirtualSemi
+sym	277:19:3-278:19:4	SymUnderscore
+sym	279:19:5-280:19:6	SymEqual
+sym	281:19:7-282:19:8	SymLambda
+id	283:19:9-284:19:10	x
+sym	285:19:11-286:19:12	SymArrow
+id	287:19:13-288:19:14	x
+comment	290:21:1-347:21:58	-- Included in order to make the code fail to type-check.
+sym	349:23:1-349:23:1	SymCloseVirtualBrace
+sym	349:23:1-349:23:1	SymVirtualSemi
+id	349:23:1-352:23:4	Bad
+sym	353:23:5-354:23:6	SymColon
+id	355:23:7-358:23:10	Set
+sym	359:24:1-359:24:1	SymVirtualSemi
+id	359:24:1-362:24:4	Bad
+sym	363:24:5-364:24:6	SymEqual
+id	365:24:7-368:24:10	Set
+#end	ok	73

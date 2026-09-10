@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Succeed/Issue2824SizeU.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-11-01, issue #2824
+comment	37:2:1-108:2:72	-- Allow built-ins that define a new name to be in parametrized module.
+sym	110:4:1-110:4:1	SymOpenVirtualBrace
+sym	110:4:1-113:4:4	SymOpenPragma
+kw	114:4:5-121:4:12	KwOPTIONS
+str	122:4:13-135:4:26	--sized-types
+sym	136:4:27-139:4:30	SymClosePragma
+sym	141:6:1-141:6:1	SymVirtualSemi
+kw	141:6:1-147:6:7	KwModule
+id	148:6:8-162:6:22	Issue2824SizeU
+sym	163:6:23-164:6:24	SymOpenParen
+id	164:6:24-165:6:25	A
+sym	166:6:26-167:6:27	SymColon
+id	168:6:28-171:6:31	Set
+sym	171:6:31-172:6:32	SymCloseParen
+kw	173:6:33-178:6:38	KwWhere
+comment	180:6:40-219:6:79	-- This is the top-level module header.
+sym	221:8:1-221:8:1	SymOpenVirtualBrace
+sym	221:8:1-221:8:1	SymCloseVirtualBrace
+sym	221:8:1-221:8:1	SymVirtualSemi
+sym	221:8:1-224:8:4	SymOpenPragma
+kw	225:8:5-232:8:12	KwBUILTIN
+str	233:8:13-241:8:21	SIZEUNIV
+str	242:8:22-247:8:27	SizeU
+sym	248:8:28-251:8:31	SymClosePragma
+comment	253:10:1-271:10:19	-- Should succeed.
+#end	ok	26

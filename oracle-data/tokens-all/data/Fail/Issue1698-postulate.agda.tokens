@@ -1,0 +1,12 @@
+#agda-tokens	1
+#file	Fail/Issue1698-postulate.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-16:2:6	foo
+sym	17:2:7-18:2:8	SymEqual
+id	19:2:9-22:2:12	Foo
+comment	24:4:1-44:4:21	-- Error message is:
+comment	45:5:1-117:5:73	-- A postulate block can only contain type signatures or instance blocks
+#end	ok	8

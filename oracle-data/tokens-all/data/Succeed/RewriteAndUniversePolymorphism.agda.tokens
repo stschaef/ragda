@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	Succeed/RewriteAndUniversePolymorphism.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-39:2:38	RewriteAndUniversePolymorphism
+kw	40:2:39-45:2:44	KwWhere
+sym	47:4:1-47:4:1	SymOpenVirtualBrace
+sym	47:4:1-47:4:1	SymCloseVirtualBrace
+sym	47:4:1-47:4:1	SymVirtualSemi
+kw	47:4:1-51:4:5	KwOpen
+kw	52:4:6-58:4:12	KwImport
+qid	59:4:13-74:4:28	59:4:13-66:4:20=Common	66:4:20-74:4:28=Equality
+sym	76:6:1-76:6:1	SymVirtualSemi
+kw	76:6:1-80:6:5	KwData
+id	81:6:6-82:6:7	ℕ
+sym	83:6:8-84:6:9	SymColon
+id	85:6:10-88:6:13	Set
+kw	89:6:14-94:6:19	KwWhere
+sym	97:7:3-97:7:3	SymOpenVirtualBrace
+id	97:7:3-101:7:7	zero
+sym	102:7:8-103:7:9	SymColon
+id	104:7:10-105:7:11	ℕ
+sym	108:8:3-108:8:3	SymVirtualSemi
+id	108:8:3-111:8:6	suc
+sym	113:8:8-114:8:9	SymColon
+id	115:8:10-116:8:11	ℕ
+sym	117:8:12-118:8:13	SymArrow
+id	119:8:14-120:8:15	ℕ
+sym	122:10:1-122:10:1	SymCloseVirtualBrace
+sym	122:10:1-122:10:1	SymVirtualSemi
+id	122:10:1-126:10:5	test
+sym	127:10:6-128:10:7	SymColon
+sym	129:10:8-130:10:9	SymOpenParen
+id	130:10:9-131:10:10	a
+id	132:10:11-133:10:12	b
+sym	134:10:13-135:10:14	SymColon
+id	136:10:15-137:10:16	ℕ
+sym	137:10:16-138:10:17	SymCloseParen
+sym	139:10:18-140:10:19	SymArrow
+id	141:10:20-142:10:21	a
+id	143:10:22-144:10:23	≡
+id	145:10:24-146:10:25	b
+sym	147:10:26-148:10:27	SymArrow
+id	149:10:28-150:10:29	b
+id	151:10:30-152:10:31	≡
+id	153:10:32-154:10:33	a
+sym	155:11:1-155:11:1	SymVirtualSemi
+id	155:11:1-159:11:5	test
+id	160:11:6-161:11:7	a
+id	162:11:8-163:11:9	b
+id	164:11:10-166:11:12	eq
+kw	167:11:13-174:11:20	KwRewrite
+id	175:11:21-177:11:23	eq
+sym	178:11:24-179:11:25	SymEqual
+id	180:11:26-184:11:30	refl
+#end	ok	53

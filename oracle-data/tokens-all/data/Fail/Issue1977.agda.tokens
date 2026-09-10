@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/Issue1977.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+sym	8:1:8-9:1:9	SymUnderscore
+kw	10:1:10-15:1:15	KwWhere
+sym	17:3:1-17:3:1	SymOpenVirtualBrace
+sym	17:3:1-17:3:1	SymCloseVirtualBrace
+sym	17:3:1-17:3:1	SymVirtualSemi
+kw	17:3:1-23:3:7	KwModule
+id	24:3:8-25:3:9	M
+kw	26:3:10-31:3:15	KwWhere
+sym	35:5:3-35:5:3	SymOpenVirtualBrace
+kw	35:5:3-44:5:12	KwPostulate
+sym	49:6:5-49:6:5	SymOpenVirtualBrace
+id	49:6:5-52:6:8	[_]
+sym	53:6:9-54:6:10	SymColon
+id	55:6:11-58:6:14	Set
+sym	59:6:15-60:6:16	SymArrow
+id	61:6:17-64:6:20	Set
+sym	66:8:1-66:8:1	SymCloseVirtualBrace
+sym	66:8:1-66:8:1	SymCloseVirtualBrace
+sym	66:8:1-66:8:1	SymVirtualSemi
+id	66:8:1-69:8:4	Foo
+sym	70:8:5-71:8:6	SymEqual
+id	72:8:7-73:8:8	[
+qid	74:8:9-85:8:20	74:8:9-76:8:11=M	76:8:11-85:8:20=undefined
+id	86:8:21-87:8:22	]
+#end	ok	26

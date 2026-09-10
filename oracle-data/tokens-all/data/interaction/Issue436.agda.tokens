@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	interaction/Issue436.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-06-20
+comment	24:2:1-84:2:61	-- Issue #436 fixed by Ulf's instantiating parameters sprint
+comment	85:3:1-125:3:41	-- (Agda meeting April 2016 Strathclyde)
+sym	127:5:1-127:5:1	SymOpenVirtualBrace
+kw	127:5:1-131:5:5	KwData
+id	132:5:6-136:5:10	_==_
+sym	137:5:11-138:5:12	SymOpenBrace
+id	138:5:12-139:5:13	A
+sym	140:5:14-141:5:15	SymColon
+id	142:5:16-145:5:19	Set
+sym	145:5:19-146:5:20	SymCloseBrace
+sym	147:5:21-148:5:22	SymOpenParen
+id	148:5:22-149:5:23	x
+sym	150:5:24-151:5:25	SymColon
+id	152:5:26-153:5:27	A
+sym	153:5:27-154:5:28	SymCloseParen
+sym	155:5:29-156:5:30	SymColon
+id	157:5:31-158:5:32	A
+sym	159:5:33-161:5:35	SymArrow
+id	162:5:36-165:5:39	Set
+kw	166:5:40-171:5:45	KwWhere
+sym	174:6:3-174:6:3	SymOpenVirtualBrace
+id	174:6:3-178:6:7	refl
+sym	179:6:8-180:6:9	SymColon
+id	181:6:10-182:6:11	x
+id	183:6:12-185:6:14	==
+id	186:6:15-187:6:16	x
+sym	189:8:1-189:8:1	SymCloseVirtualBrace
+sym	189:8:1-189:8:1	SymVirtualSemi
+id	189:8:1-192:8:4	foo
+sym	193:8:5-194:8:6	SymColon
+sym	195:8:7-196:8:8	SymOpenBrace
+id	196:8:8-197:8:9	A
+sym	198:8:10-199:8:11	SymColon
+id	200:8:12-203:8:15	Set
+sym	203:8:15-204:8:16	SymCloseBrace
+sym	205:8:17-206:8:18	SymOpenParen
+id	206:8:18-207:8:19	x
+id	208:8:20-209:8:21	y
+sym	210:8:22-211:8:23	SymColon
+id	212:8:24-213:8:25	A
+sym	213:8:25-214:8:26	SymCloseParen
+sym	215:8:27-217:8:29	SymArrow
+id	218:8:30-219:8:31	x
+id	220:8:32-222:8:34	==
+id	223:8:35-224:8:36	y
+sym	225:8:37-227:8:39	SymArrow
+id	228:8:40-229:8:41	A
+sym	230:9:1-230:9:1	SymVirtualSemi
+id	230:9:1-233:9:4	foo
+id	234:9:5-235:9:6	x
+id	236:9:7-237:9:8	y
+sym	238:9:9-239:9:10	SymEqual
+sym	240:9:11-241:9:12	SymLambda
+sym	242:9:13-243:9:14	SymOpenBrace
+id	244:9:15-246:9:17	eq
+sym	247:9:18-248:9:19	SymArrow
+sym	249:9:20-255:9:26	SymQuestionMark
+sym	256:9:27-257:9:28	SymCloseBrace
+comment	258:9:29-292:9:63	-- load and do C-c C-c in the shed
+comment	294:11:1-349:11:56	-- Should work now (and is justified by new semantics).
+#end	ok	61

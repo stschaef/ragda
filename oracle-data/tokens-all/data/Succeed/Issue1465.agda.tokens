@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	Succeed/Issue1465.agda
+#filetype	AgdaFileType
+comment	1:1:1-48:1:48	-- Andreas, 2015-05-06, issue reported by Nisse
+sym	50:3:1-50:3:1	SymOpenVirtualBrace
+kw	50:3:1-59:3:10	KwPostulate
+sym	62:4:3-62:4:3	SymOpenVirtualBrace
+sym	62:4:3-63:4:4	SymUnderscore
+sym	64:4:5-65:4:6	SymColon
+id	66:4:7-69:4:10	Set
+sym	71:6:1-71:6:1	SymCloseVirtualBrace
+sym	71:6:1-71:6:1	SymVirtualSemi
+kw	71:6:1-80:6:10	KwPostulate
+sym	83:7:3-83:7:3	SymOpenVirtualBrace
+sym	83:7:3-84:7:4	SymUnderscore
+sym	85:7:5-86:7:6	SymColon
+id	87:7:7-90:7:10	Set
+comment	92:9:1-142:9:51	-- Error message WAS: "Multiple definitions of _."
+comment	143:10:1-212:10:70	-- BUT: If the first occurrence of _ is accepted, then the second one
+comment	213:11:1-240:11:28	-- should also be accepted.
+comment	242:13:1-273:13:32	-- Error NOW: "Invalid name: _"
+#end	ok	18

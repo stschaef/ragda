@@ -1,0 +1,106 @@
+#agda-tokens	1
+#file	Issue1834c.agda
+#filetype	AgdaFileType
+comment	1:1:1-45:1:45	-- Andreas & James, 2016-04-18 pre-AIM XXIII
+comment	46:2:1-89:2:44	-- order of clauses should not matter here!
+sym	91:4:1-91:4:1	SymOpenVirtualBrace
+sym	91:4:1-94:4:4	SymOpenPragma
+kw	95:4:5-102:4:12	KwOPTIONS
+str	103:4:13-116:4:26	--exact-split
+sym	117:4:27-120:4:30	SymClosePragma
+sym	122:6:1-122:6:1	SymVirtualSemi
+kw	122:6:1-126:6:5	KwOpen
+kw	127:6:6-133:6:12	KwImport
+qid	134:6:13-148:6:27	134:6:13-141:6:20=Common	141:6:20-148:6:27=Prelude
+sym	150:8:1-150:8:1	SymVirtualSemi
+kw	150:8:1-156:8:7	KwRecord
+id	157:8:8-158:8:9	R
+sym	159:8:10-160:8:11	SymOpenParen
+id	160:8:11-161:8:12	A
+sym	162:8:13-163:8:14	SymColon
+id	164:8:15-167:8:18	Set
+sym	167:8:18-168:8:19	SymCloseParen
+sym	169:8:20-170:8:21	SymColon
+id	171:8:22-174:8:25	Set
+kw	175:8:26-180:8:31	KwWhere
+sym	183:9:3-183:9:3	SymOpenVirtualBrace
+kw	183:9:3-188:9:8	KwField
+sym	189:9:9-189:9:9	SymOpenVirtualBrace
+id	189:9:9-192:9:12	out
+sym	193:9:13-194:9:14	SymColon
+id	195:9:15-196:9:16	A
+sym	198:11:1-198:11:1	SymCloseVirtualBrace
+sym	198:11:1-198:11:1	SymCloseVirtualBrace
+sym	198:11:1-198:11:1	SymVirtualSemi
+id	198:11:1-199:11:2	T
+sym	200:11:3-201:11:4	SymColon
+sym	202:11:5-203:11:6	SymOpenParen
+id	203:11:6-204:11:7	x
+id	205:11:8-206:11:9	y
+sym	207:11:10-208:11:11	SymColon
+id	209:11:12-213:11:16	Bool
+sym	213:11:16-214:11:17	SymCloseParen
+sym	215:11:18-216:11:19	SymArrow
+id	217:11:20-220:11:23	Set
+sym	221:12:1-221:12:1	SymVirtualSemi
+id	221:12:1-222:12:2	T
+id	223:12:3-227:12:7	true
+id	228:12:8-229:12:9	y
+sym	234:12:14-235:12:15	SymEqual
+id	236:12:16-237:12:17	R
+id	238:12:18-242:12:22	Bool
+sym	243:13:1-243:13:1	SymVirtualSemi
+id	243:13:1-244:13:2	T
+id	245:13:3-250:13:8	false
+id	251:13:9-255:13:13	true
+sym	256:13:14-257:13:15	SymEqual
+id	258:13:16-259:13:17	R
+id	260:13:18-263:13:21	Nat
+sym	264:14:1-264:14:1	SymVirtualSemi
+id	264:14:1-265:14:2	T
+id	266:14:3-271:14:8	false
+id	272:14:9-277:14:14	false
+sym	278:14:15-279:14:16	SymEqual
+id	280:14:17-281:14:18	R
+id	282:14:19-288:14:25	String
+sym	290:16:1-290:16:1	SymVirtualSemi
+id	290:16:1-294:16:5	test
+sym	295:16:6-296:16:7	SymColon
+sym	297:16:8-298:16:9	SymOpenParen
+id	298:16:9-299:16:10	x
+id	300:16:11-301:16:12	y
+sym	302:16:13-303:16:14	SymColon
+id	304:16:15-308:16:19	Bool
+sym	308:16:19-309:16:20	SymCloseParen
+sym	310:16:21-311:16:22	SymArrow
+id	312:16:23-313:16:24	T
+id	314:16:25-315:16:26	x
+id	316:16:27-317:16:28	y
+sym	318:17:1-318:17:1	SymVirtualSemi
+qid	318:17:1-323:17:6	318:17:1-320:17:3=R	320:17:3-323:17:6=out
+sym	324:17:7-325:17:8	SymOpenParen
+id	325:17:8-329:17:12	test
+id	330:17:13-334:17:17	true
+id	336:17:19-337:17:20	y
+sym	337:17:20-338:17:21	SymCloseParen
+sym	343:17:26-344:17:27	SymEqual
+id	345:17:28-346:17:29	y
+sym	347:18:1-347:18:1	SymVirtualSemi
+qid	347:18:1-352:18:6	347:18:1-349:18:3=R	349:18:3-352:18:6=out
+sym	353:18:7-354:18:8	SymOpenParen
+id	354:18:8-358:18:12	test
+id	359:18:13-364:18:18	false
+id	365:18:19-369:18:23	true
+sym	370:18:24-371:18:25	SymCloseParen
+sym	372:18:26-373:18:27	SymEqual
+lit	374:18:28-375:18:29	LitNat	0
+sym	376:19:1-376:19:1	SymVirtualSemi
+qid	376:19:1-381:19:6	376:19:1-378:19:3=R	378:19:3-381:19:6=out
+sym	382:19:7-383:19:8	SymOpenParen
+id	383:19:8-387:19:12	test
+id	388:19:13-393:19:18	false
+id	394:19:19-399:19:24	false
+sym	399:19:24-400:19:25	SymCloseParen
+sym	401:19:26-402:19:27	SymEqual
+lit	403:19:28-410:19:35	LitString	hallo
+#end	ok	102

@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Fail/Issue2494-pattern-hidden.agda
+#filetype	AgdaFileType
+comment	1:1:1-68:1:68	-- Andreas, 2017-04-13, issue #2494, reported by identicalsnowflake
+comment	69:2:1-145:2:77	-- Consecutive hidden record fields confused the implicit argument insertion
+comment	146:3:1-182:3:37	-- due to lack of names in NamedArg.
+comment	184:5:1-215:5:32	-- {-# OPTIONS -v tc.lhs:30 #-}
+comment	216:6:1-254:6:39	-- {-# OPTIONS -v tc.term.args:100 #-}
+sym	256:8:1-256:8:1	SymOpenVirtualBrace
+kw	256:8:1-265:8:10	KwPostulate
+sym	268:9:3-268:9:3	SymOpenVirtualBrace
+id	268:9:3-271:9:6	Red
+id	272:9:7-276:9:11	Blue
+sym	277:9:12-278:9:13	SymColon
+id	279:9:14-282:9:17	Set
+sym	284:11:1-284:11:1	SymCloseVirtualBrace
+sym	284:11:1-284:11:1	SymVirtualSemi
+kw	284:11:1-290:11:7	KwRecord
+id	291:11:8-297:11:14	Colors
+sym	298:11:15-299:11:16	SymColon
+id	300:11:17-303:11:20	Set
+kw	304:11:21-309:11:26	KwWhere
+sym	312:12:3-312:12:3	SymOpenVirtualBrace
+kw	312:12:3-317:12:8	KwField
+sym	322:13:5-322:13:5	SymOpenVirtualBrace
+sym	322:13:5-323:13:6	SymOpenBrace
+id	323:13:6-326:13:9	red
+sym	326:13:9-327:13:10	SymCloseBrace
+sym	329:13:12-330:13:13	SymColon
+id	331:13:14-334:13:17	Red
+sym	339:14:5-339:14:5	SymVirtualSemi
+sym	339:14:5-340:14:6	SymOpenBrace
+id	340:14:6-344:14:10	blue
+sym	344:14:10-345:14:11	SymCloseBrace
+sym	346:14:12-347:14:13	SymColon
+id	348:14:14-352:14:18	Blue
+sym	354:16:1-354:16:1	SymCloseVirtualBrace
+sym	354:16:1-354:16:1	SymCloseVirtualBrace
+sym	354:16:1-354:16:1	SymVirtualSemi
+id	354:16:1-355:16:2	f
+sym	356:16:3-357:16:4	SymColon
+id	358:16:5-364:16:11	Colors
+sym	365:16:12-366:16:13	SymArrow
+id	367:16:14-370:16:17	Red
+sym	371:17:1-371:17:1	SymVirtualSemi
+id	371:17:1-372:17:2	f
+kw	373:17:3-379:17:9	KwRecord
+sym	380:17:10-381:17:11	SymOpenBrace
+id	382:17:12-386:17:16	blue
+sym	387:17:17-388:17:18	SymEqual
+id	389:17:19-393:17:23	blue
+sym	394:17:24-395:17:25	SymCloseBrace
+sym	396:17:26-397:17:27	SymEqual
+id	398:17:28-402:17:32	blue
+#end	ok	51

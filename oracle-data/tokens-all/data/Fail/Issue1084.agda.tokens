@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Fail/Issue1084.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2014-12-03 Issue reported by Fabien Renaud
+sym	57:3:1-57:3:1	SymOpenVirtualBrace
+kw	57:3:1-66:3:10	KwPostulate
+sym	67:3:11-67:3:11	SymOpenVirtualBrace
+id	67:3:11-68:3:12	A
+sym	69:3:13-70:3:14	SymColon
+id	71:3:15-74:3:18	Set
+sym	76:5:1-76:5:1	SymCloseVirtualBrace
+sym	76:5:1-76:5:1	SymVirtualSemi
+id	76:5:1-77:5:2	f
+sym	78:5:3-79:5:4	SymColon
+id	80:5:5-81:5:6	A
+sym	82:5:7-83:5:8	SymArrow
+id	84:5:9-85:5:10	A
+sym	86:6:1-86:6:1	SymVirtualSemi
+id	86:6:1-87:6:2	g
+sym	88:6:3-89:6:4	SymColon
+id	90:6:5-91:6:6	A
+sym	92:6:7-93:6:8	SymArrow
+id	94:6:9-95:6:10	A
+sym	97:8:1-97:8:1	SymVirtualSemi
+id	97:8:1-98:8:2	f
+id	99:8:3-100:8:4	x
+sym	101:8:5-102:8:6	SymEqual
+id	103:8:7-104:8:8	g
+id	105:8:9-106:8:10	x
+sym	108:10:1-108:10:1	SymVirtualSemi
+id	108:10:1-110:10:3	ok
+sym	111:10:4-112:10:5	SymColon
+id	113:10:6-114:10:7	A
+sym	115:10:8-116:10:9	SymArrow
+id	117:10:10-118:10:11	A
+sym	119:11:1-119:11:1	SymVirtualSemi
+id	119:11:1-121:11:3	ok
+id	122:11:4-123:11:5	x
+sym	124:11:6-125:11:7	SymEqual
+id	126:11:8-127:11:9	x
+sym	129:13:1-129:13:1	SymVirtualSemi
+id	129:13:1-130:13:2	g
+id	131:13:3-132:13:4	x
+sym	133:13:5-134:13:6	SymEqual
+id	135:13:7-136:13:8	f
+id	137:13:9-138:13:10	x
+comment	140:15:1-192:15:53	-- Only `f` and `g` should be colored red, not `ok`.
+#end	ok	44

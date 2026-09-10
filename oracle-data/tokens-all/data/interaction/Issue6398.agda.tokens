@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	interaction/Issue6398.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- This file uses "CR LF" line endings. The error message should still
+comment	72:2:1-100:2:29	-- point to the right place.
+sym	102:4:1-102:4:1	SymOpenVirtualBrace
+id	102:4:1-103:4:2	A
+sym	104:4:3-105:4:4	SymColon
+id	106:4:5-109:4:8	Set
+sym	110:5:1-110:5:1	SymVirtualSemi
+id	110:5:1-111:5:2	A
+sym	112:5:3-113:5:4	SymEqual
+id	114:5:5-117:5:8	Set
+#end	ok	10

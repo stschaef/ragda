@@ -1,0 +1,166 @@
+#agda-tokens	1
+#file	Succeed/WithFlexibleArity.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-05-01
+comment	24:2:1-74:2:51	-- With clauses for functions with flexible arity.
+comment	76:4:1-108:4:33	-- {-# OPTIONS -v tc.with:40 #-}
+sym	110:6:1-110:6:1	SymOpenVirtualBrace
+kw	110:6:1-114:6:5	KwOpen
+kw	115:6:6-121:6:12	KwImport
+qid	122:6:13-136:6:27	122:6:13-129:6:20=Common	129:6:20-136:6:27=Prelude
+sym	137:7:1-137:7:1	SymVirtualSemi
+kw	137:7:1-141:7:5	KwOpen
+kw	142:7:6-148:7:12	KwImport
+qid	149:7:13-164:7:28	149:7:13-156:7:20=Common	156:7:20-164:7:28=Equality
+sym	166:9:1-166:9:1	SymVirtualSemi
+kw	166:9:1-172:9:7	KwMutual
+sym	175:10:3-175:10:3	SymOpenVirtualBrace
+id	175:10:3-179:10:7	even
+sym	180:10:8-181:10:9	SymColon
+id	182:10:10-185:10:13	Nat
+sym	186:10:14-187:10:15	SymArrow
+id	188:10:16-192:10:20	Bool
+sym	195:11:3-195:11:3	SymVirtualSemi
+id	195:11:3-199:11:7	even
+lit	200:11:8-201:11:9	LitNat	0
+sym	208:11:16-209:11:17	SymEqual
+id	210:11:18-214:11:22	true
+sym	217:12:3-217:12:3	SymVirtualSemi
+id	217:12:3-221:12:7	even
+sym	222:12:8-223:12:9	SymOpenParen
+id	223:12:9-226:12:12	suc
+id	227:12:13-228:12:14	n
+sym	228:12:14-229:12:15	SymCloseParen
+sym	230:12:16-231:12:17	SymEqual
+id	232:12:18-235:12:21	odd
+id	236:12:22-237:12:23	n
+sym	241:14:3-241:14:3	SymVirtualSemi
+id	241:14:3-244:14:6	odd
+sym	246:14:8-247:14:9	SymColon
+id	248:14:10-251:14:13	Nat
+sym	252:14:14-253:14:15	SymArrow
+id	254:14:16-258:14:20	Bool
+sym	261:15:3-261:15:3	SymVirtualSemi
+id	261:15:3-264:15:6	odd
+lit	265:15:7-266:15:8	LitNat	0
+sym	267:15:9-268:15:10	SymEqual
+id	269:15:11-274:15:16	false
+sym	277:16:3-277:16:3	SymVirtualSemi
+id	277:16:3-280:16:6	odd
+sym	281:16:7-282:16:8	SymOpenParen
+id	282:16:8-285:16:11	suc
+id	286:16:12-287:16:13	n
+sym	287:16:13-288:16:14	SymCloseParen
+sym	289:16:15-290:16:16	SymEqual
+id	291:16:17-295:16:21	even
+id	296:16:22-297:16:23	n
+sym	299:18:1-299:18:1	SymCloseVirtualBrace
+sym	299:18:1-299:18:1	SymVirtualSemi
+id	299:18:1-304:18:6	NPred
+sym	305:18:7-306:18:8	SymColon
+id	307:18:9-310:18:12	Nat
+sym	311:18:13-312:18:14	SymArrow
+id	313:18:15-316:18:18	Set
+sym	317:19:1-317:19:1	SymVirtualSemi
+id	317:19:1-322:19:6	NPred
+lit	323:19:7-324:19:8	LitNat	0
+sym	331:19:15-332:19:16	SymEqual
+id	333:19:17-337:19:21	Bool
+sym	338:20:1-338:20:1	SymVirtualSemi
+id	338:20:1-343:20:6	NPred
+sym	344:20:7-345:20:8	SymOpenParen
+id	345:20:8-348:20:11	suc
+id	349:20:12-350:20:13	n
+sym	350:20:13-351:20:14	SymCloseParen
+sym	352:20:15-353:20:16	SymEqual
+id	354:20:17-357:20:20	Nat
+sym	358:20:21-359:20:22	SymArrow
+id	360:20:23-365:20:28	NPred
+id	366:20:29-367:20:30	n
+sym	369:22:1-369:22:1	SymVirtualSemi
+id	369:22:1-374:22:6	const
+sym	375:22:7-376:22:8	SymColon
+id	377:22:9-381:22:13	Bool
+sym	382:22:14-383:22:15	SymArrow
+kw	384:22:16-385:22:17	KwForall
+sym	385:22:17-386:22:18	SymOpenBrace
+id	386:22:18-387:22:19	n
+sym	387:22:19-388:22:20	SymCloseBrace
+sym	389:22:21-390:22:22	SymArrow
+id	391:22:23-396:22:28	NPred
+id	397:22:29-398:22:30	n
+sym	399:23:1-399:23:1	SymVirtualSemi
+id	399:23:1-404:23:6	const
+id	405:23:7-406:23:8	b
+sym	407:23:9-408:23:10	SymOpenBrace
+lit	408:23:10-409:23:11	LitNat	0
+sym	409:23:11-410:23:12	SymCloseBrace
+sym	417:23:19-418:23:20	SymEqual
+id	419:23:21-420:23:22	b
+sym	421:24:1-421:24:1	SymVirtualSemi
+id	421:24:1-426:24:6	const
+id	427:24:7-428:24:8	b
+sym	429:24:9-430:24:10	SymOpenBrace
+id	430:24:10-433:24:13	suc
+id	434:24:14-435:24:15	n
+sym	435:24:15-436:24:16	SymCloseBrace
+id	437:24:17-438:24:18	m
+sym	439:24:19-440:24:20	SymEqual
+id	441:24:21-446:24:26	const
+id	447:24:27-448:24:28	b
+sym	449:24:29-450:24:30	SymOpenBrace
+id	450:24:30-451:24:31	n
+sym	451:24:31-452:24:32	SymCloseBrace
+sym	454:26:1-454:26:1	SymVirtualSemi
+id	454:26:1-460:26:7	allOdd
+sym	461:26:8-462:26:9	SymColon
+kw	463:26:10-464:26:11	KwForall
+id	465:26:12-466:26:13	n
+sym	467:26:14-468:26:15	SymArrow
+id	469:26:16-474:26:21	NPred
+id	475:26:22-476:26:23	n
+sym	477:27:1-477:27:1	SymVirtualSemi
+id	477:27:1-483:27:7	allOdd
+lit	484:27:8-485:27:9	LitNat	0
+sym	486:27:10-487:27:11	SymEqual
+id	488:27:12-492:27:16	true
+sym	493:28:1-493:28:1	SymVirtualSemi
+id	493:28:1-499:28:7	allOdd
+sym	500:28:8-501:28:9	SymOpenParen
+id	501:28:9-504:28:12	suc
+id	505:28:13-506:28:14	n
+sym	506:28:14-507:28:15	SymCloseParen
+id	508:28:16-509:28:17	m
+kw	510:28:18-514:28:22	KwWith
+id	515:28:23-519:28:27	even
+id	520:28:28-521:28:29	m
+sym	522:29:1-522:29:1	SymVirtualSemi
+sym	522:29:1-525:29:4	SymEllipsis
+sym	526:29:5-527:29:6	SymBar
+id	528:29:7-532:29:11	true
+sym	534:29:13-535:29:14	SymEqual
+id	536:29:15-541:29:20	const
+id	542:29:21-547:29:26	false
+sym	548:30:1-548:30:1	SymVirtualSemi
+sym	548:30:1-551:30:4	SymEllipsis
+sym	552:30:5-553:30:6	SymBar
+id	554:30:7-559:30:12	false
+sym	560:30:13-561:30:14	SymEqual
+id	562:30:15-568:30:21	allOdd
+id	569:30:22-570:30:23	n
+sym	572:32:1-572:32:1	SymVirtualSemi
+id	572:32:1-576:32:5	test
+sym	577:32:6-578:32:7	SymColon
+id	579:32:8-585:32:14	allOdd
+lit	586:32:15-587:32:16	LitNat	4
+lit	588:32:17-589:32:18	LitNat	1
+lit	590:32:19-591:32:20	LitNat	3
+lit	592:32:21-593:32:22	LitNat	5
+lit	594:32:23-595:32:24	LitNat	7
+id	596:32:25-597:32:26	≡
+id	598:32:27-602:32:31	true
+sym	603:33:1-603:33:1	SymVirtualSemi
+id	603:33:1-607:33:5	test
+sym	608:33:6-609:33:7	SymEqual
+id	610:33:8-614:33:12	refl
+#end	ok	162

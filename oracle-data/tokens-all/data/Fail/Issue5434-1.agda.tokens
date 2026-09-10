@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Fail/Issue5434-1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-33:1:33	--cubical-compatible
+str	34:1:34-43:1:43	--erasure
+sym	44:1:44-47:1:47	SymClosePragma
+sym	49:3:1-49:3:1	SymVirtualSemi
+kw	49:3:1-53:3:5	KwData
+id	54:3:6-55:3:7	D
+sym	56:3:8-57:3:9	SymColon
+id	58:3:10-61:3:13	Set
+sym	62:3:14-63:3:15	SymArrow
+id	64:3:16-68:3:20	Set₁
+kw	69:3:21-74:3:26	KwWhere
+sym	77:4:3-77:4:3	SymOpenVirtualBrace
+id	77:4:3-78:4:4	c
+sym	79:4:5-80:4:6	SymColon
+sym	81:4:7-82:4:8	SymOpenParen
+sym	82:4:8-83:4:9	SymAs
+lit	83:4:9-84:4:10	LitNat	0
+id	85:4:11-86:4:12	A
+sym	87:4:13-88:4:14	SymColon
+id	89:4:15-92:4:18	Set
+sym	92:4:18-93:4:19	SymCloseParen
+sym	94:4:20-95:4:21	SymArrow
+id	96:4:22-97:4:23	D
+id	98:4:24-99:4:25	A
+#end	ok	27

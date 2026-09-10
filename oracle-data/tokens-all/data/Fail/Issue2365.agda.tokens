@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Fail/Issue2365.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-29:1:29	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-29:1:29=Nat
+sym	30:2:1-30:2:1	SymVirtualSemi
+kw	30:2:1-34:2:5	KwOpen
+kw	35:2:6-41:2:12	KwImport
+qid	42:2:13-58:2:29	42:2:13-47:2:18=Agda	47:2:18-55:2:26=Builtin	55:2:26-58:2:29=Int
+sym	59:3:1-59:3:1	SymVirtualSemi
+kw	59:3:1-63:3:5	KwOpen
+kw	64:3:6-70:3:12	KwImport
+qid	71:3:13-92:3:34	71:3:13-76:3:18=Agda	76:3:18-84:3:26=Builtin	84:3:26-92:3:34=Equality
+sym	94:5:1-94:5:1	SymVirtualSemi
+id	94:5:1-101:5:8	fromNeg
+sym	102:5:9-103:5:10	SymColon
+id	104:5:11-107:5:14	Nat
+sym	108:5:15-109:5:16	SymArrow
+id	110:5:17-113:5:20	Int
+sym	114:6:1-114:6:1	SymVirtualSemi
+id	114:6:1-121:6:8	fromNeg
+id	122:6:9-126:6:13	zero
+sym	130:6:17-131:6:18	SymEqual
+id	132:6:19-135:6:22	pos
+lit	136:6:23-137:6:24	LitNat	0
+sym	138:7:1-138:7:1	SymVirtualSemi
+id	138:7:1-145:7:8	fromNeg
+sym	146:7:9-147:7:10	SymOpenParen
+id	147:7:10-150:7:13	suc
+id	151:7:14-152:7:15	x
+sym	152:7:15-153:7:16	SymCloseParen
+sym	154:7:17-155:7:18	SymEqual
+id	156:7:19-162:7:25	negsuc
+id	163:7:26-164:7:27	x
+sym	166:9:1-166:9:1	SymVirtualSemi
+sym	166:9:1-169:9:4	SymOpenPragma
+kw	170:9:5-177:9:12	KwBUILTIN
+str	178:9:13-185:9:20	FROMNEG
+str	186:9:21-193:9:28	fromNeg
+sym	194:9:29-197:9:32	SymClosePragma
+comment	199:11:1-219:11:21	-- A negative number
+sym	221:13:1-221:13:1	SymVirtualSemi
+id	221:13:1-224:13:4	neg
+sym	225:13:5-226:13:6	SymColon
+id	227:13:7-230:13:10	Int
+sym	231:14:1-231:14:1	SymVirtualSemi
+id	231:14:1-234:14:4	neg
+sym	235:14:5-236:14:6	SymEqual
+lit	237:14:7-240:14:10	LitNat	-20
+comment	242:16:1-278:16:37	-- Matching against negative numbers
+sym	280:18:1-280:18:1	SymVirtualSemi
+id	280:18:1-283:18:4	lit
+sym	284:18:5-285:18:6	SymColon
+id	286:18:7-289:18:10	Int
+sym	290:18:11-291:18:12	SymArrow
+id	292:18:13-295:18:16	Nat
+sym	296:19:1-296:19:1	SymVirtualSemi
+id	296:19:1-299:19:4	lit
+lit	300:19:5-303:19:8	LitNat	-20
+sym	304:19:9-305:19:10	SymEqual
+lit	306:19:11-307:19:12	LitNat	0
+comment	309:19:14-329:19:34	-- Error thrown here
+sym	330:20:1-330:20:1	SymVirtualSemi
+id	330:20:1-333:20:4	lit
+sym	334:20:5-335:20:6	SymUnderscore
+sym	338:20:9-339:20:10	SymEqual
+lit	340:20:11-341:20:12	LitNat	1
+comment	343:22:1-369:22:27	-- Testing reduction rules
+sym	371:24:1-371:24:1	SymVirtualSemi
+id	371:24:1-376:24:6	test0
+sym	377:24:7-378:24:8	SymColon
+id	379:24:9-382:24:12	lit
+lit	383:24:13-386:24:16	LitNat	-20
+id	387:24:17-388:24:18	≡
+lit	389:24:19-390:24:20	LitNat	0
+sym	391:25:1-391:25:1	SymVirtualSemi
+id	391:25:1-396:25:6	test0
+sym	397:25:7-398:25:8	SymEqual
+id	399:25:9-403:25:13	refl
+sym	405:27:1-405:27:1	SymVirtualSemi
+id	405:27:1-410:27:6	test1
+sym	411:27:7-412:27:8	SymColon
+id	413:27:9-416:27:12	lit
+lit	417:27:13-419:27:15	LitNat	-2
+id	420:27:16-421:27:17	≡
+lit	422:27:18-423:27:19	LitNat	1
+sym	424:28:1-424:28:1	SymVirtualSemi
+id	424:28:1-429:28:6	test1
+sym	430:28:7-431:28:8	SymEqual
+id	432:28:9-436:28:13	refl
+comment	438:30:1-487:30:50	-- Error WAS:  Internal error in expandLitPattern
+comment	488:31:1-564:31:77	-- Error THEN: Type mismatch when checking that the pattern -20 has type Int
+comment	565:32:1-627:32:63	-- Error NOW:  Negative literals are not supported in patterns
+comment	629:34:1-660:34:32	-- Ideally, this would succeed.
+#end	ok	93

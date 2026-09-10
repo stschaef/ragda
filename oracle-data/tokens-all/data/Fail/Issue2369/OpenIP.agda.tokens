@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Fail/Issue2369/OpenIP.agda
+#filetype	AgdaFileType
+comment	1:1:1-42:1:42	-- {-# OPTIONS --allow-unsolved-metas #-}
+sym	44:3:1-44:3:1	SymOpenVirtualBrace
+kw	44:3:1-50:3:7	KwModule
+qid	51:3:8-67:3:24	51:3:8-61:3:18=Issue2369	61:3:18-67:3:24=OpenIP
+kw	68:3:25-73:3:30	KwWhere
+sym	75:5:1-75:5:1	SymOpenVirtualBrace
+sym	75:5:1-75:5:1	SymCloseVirtualBrace
+sym	75:5:1-75:5:1	SymVirtualSemi
+id	75:5:1-79:5:5	test
+sym	80:5:6-81:5:7	SymColon
+id	82:5:8-85:5:11	Set
+sym	86:6:1-86:6:1	SymVirtualSemi
+id	86:6:1-90:6:5	test
+sym	91:6:6-92:6:7	SymEqual
+sym	93:6:8-97:6:12	SymQuestionMark
+comment	99:6:14-128:6:43	-- unsolved interaction point
+comment	131:9:1-152:9:22	-- postulate A : {!!}
+#end	ok	17

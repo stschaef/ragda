@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/BadMacroDef.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2024-10-12, trigger error Syntax.BadMacroDef
+sym	59:3:1-59:3:1	SymOpenVirtualBrace
+kw	59:3:1-64:3:6	KwMacro
+sym	67:4:3-67:4:3	SymOpenVirtualBrace
+kw	67:4:3-71:4:7	KwData
+id	72:4:8-77:4:13	Empty
+sym	78:4:14-79:4:15	SymColon
+id	80:4:16-83:4:19	Set
+comment	85:6:1-115:6:31	-- error: [Syntax.BadMacroDef]
+comment	116:7:1-161:7:46	-- Data types are not allowed in macro blocks
+#end	ok	10

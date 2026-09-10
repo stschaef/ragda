@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	interaction/Issue630.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue630
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+id	24:3:1-28:3:5	Test
+sym	29:3:6-30:3:7	SymEqual
+sym	31:3:8-32:3:9	SymOpenParen
+id	32:3:9-33:3:10	A
+sym	34:3:11-35:3:12	SymColon
+id	36:3:13-39:3:16	Set
+sym	39:3:16-40:3:17	SymCloseParen
+sym	41:3:18-42:3:19	SymArrow
+id	43:3:20-44:3:21	A
+sym	45:3:22-46:3:23	SymArrow
+id	47:3:24-48:3:25	A
+sym	50:5:1-50:5:1	SymVirtualSemi
+id	50:5:1-51:5:2	g
+sym	52:5:3-53:5:4	SymColon
+id	54:5:5-58:5:9	Test
+sym	59:6:1-59:6:1	SymVirtualSemi
+id	59:6:1-60:6:2	g
+sym	61:6:3-62:6:4	SymEqual
+sym	63:6:5-64:6:6	SymLambda
+sym	65:6:7-66:6:8	SymUnderscore
+id	67:6:9-68:6:10	x
+sym	69:6:11-70:6:12	SymArrow
+sym	71:6:13-75:6:17	SymQuestionMark
+comment	77:8:1-118:8:42	-- the goal should be displayed as ?1 : A
+comment	119:9:1-132:9:14	-- not ?1 : _
+#end	ok	32

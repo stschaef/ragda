@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Compiler/simple/Issue2486/Import.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-24:1:24	8:1:8-18:1:18=Issue2486	18:1:18-24:1:24=Import
+kw	25:1:25-30:1:30	KwWhere
+sym	32:3:1-32:3:1	SymOpenVirtualBrace
+sym	32:3:1-32:3:1	SymCloseVirtualBrace
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-36:3:5	KwOpen
+kw	37:3:6-43:3:12	KwImport
+qid	44:3:13-61:3:30	44:3:13-54:3:23=Issue2486	54:3:23-61:3:30=Haskell
+sym	63:5:1-63:5:1	SymVirtualSemi
+sym	63:5:1-66:5:4	SymOpenPragma
+kw	67:5:5-74:5:12	KwFOREIGN
+str	75:5:13-78:5:16	GHC
+str	79:5:17-85:5:23	import
+str	86:5:24-95:5:33	qualified
+str	96:5:34-126:5:64	MAlonzo.Code.Issue2486.Haskell
+sym	127:5:65-130:5:68	SymClosePragma
+sym	132:7:1-132:7:1	SymVirtualSemi
+kw	132:7:1-136:7:5	KwData
+id	137:7:6-143:7:12	MyList
+sym	144:7:13-145:7:14	SymOpenParen
+id	145:7:14-146:7:15	A
+sym	147:7:16-148:7:17	SymColon
+id	149:7:18-152:7:21	Set
+sym	152:7:21-153:7:22	SymCloseParen
+sym	154:7:23-155:7:24	SymColon
+id	156:7:25-159:7:28	Set
+kw	160:7:29-165:7:34	KwWhere
+sym	168:8:3-168:8:3	SymOpenVirtualBrace
+id	168:8:3-170:8:5	[]
+sym	171:8:6-172:8:7	SymColon
+id	173:8:8-179:8:14	MyList
+id	180:8:15-181:8:16	A
+sym	184:9:3-184:9:3	SymVirtualSemi
+id	184:9:3-188:9:7	_::_
+sym	189:9:8-190:9:9	SymColon
+id	191:9:10-192:9:11	A
+sym	193:9:12-194:9:13	SymArrow
+id	195:9:14-201:9:20	MyList
+id	202:9:21-203:9:22	A
+sym	204:9:23-205:9:24	SymArrow
+id	206:9:25-212:9:31	MyList
+id	213:9:32-214:9:33	A
+sym	216:11:1-216:11:1	SymCloseVirtualBrace
+sym	216:11:1-216:11:1	SymVirtualSemi
+sym	216:11:1-219:11:4	SymOpenPragma
+kw	220:11:5-227:11:12	KwCOMPILE
+str	228:11:13-231:11:16	GHC
+str	232:11:17-238:11:23	MyList
+str	239:11:24-240:11:25	=
+str	241:11:26-245:11:30	data
+str	246:11:31-283:11:68	MAlonzo.Code.Issue2486.Haskell.MyList
+str	284:11:69-285:11:70	(
+str	286:11:71-320:11:105	MAlonzo.Code.Issue2486.Haskell.Nil
+str	321:11:106-322:11:107	|
+str	323:11:108-358:11:143	MAlonzo.Code.Issue2486.Haskell.Cons
+str	359:11:144-360:11:145	)
+sym	361:11:146-364:11:149	SymClosePragma
+#end	ok	59

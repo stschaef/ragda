@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/Issue7955.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Szumi, 2025-06-21, issue #7955.
+comment	36:2:1-108:2:73	-- '..' followed by variable used to parse but caused an internal error.
+sym	110:4:1-110:4:1	SymOpenVirtualBrace
+id	110:4:1-111:4:2	f
+sym	112:4:3-113:4:4	SymEqual
+sym	114:4:5-116:4:7	SymDotDot
+id	116:4:7-117:4:8	x
+comment	119:6:1-151:6:33	-- Expected error: [SyntaxError]
+comment	152:7:1-184:7:33	-- Syntax error: unexpected '..'
+comment	185:8:1-211:8:27	-- when scope checking ..x
+#end	ok	10

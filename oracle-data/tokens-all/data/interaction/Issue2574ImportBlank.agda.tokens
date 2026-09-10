@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	interaction/Issue2574ImportBlank.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2017-05-17, issue #2574 reported by G. Allais
+comment	60:3:1-112:3:53	-- This file is intentionally without module header.
+sym	114:5:1-114:5:1	SymOpenVirtualBrace
+kw	114:5:1-121:5:8	KwPrivate
+sym	124:6:3-124:6:3	SymOpenVirtualBrace
+kw	124:6:3-133:6:12	KwPostulate
+sym	134:6:13-134:6:13	SymOpenVirtualBrace
+id	134:6:13-135:6:14	A
+sym	136:6:15-137:6:16	SymColon
+id	138:6:17-141:6:20	Set
+#end	ok	10

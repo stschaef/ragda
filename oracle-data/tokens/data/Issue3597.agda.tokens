@@ -1,0 +1,103 @@
+#agda-tokens	1
+#file	Issue3597.agda
+#filetype	AgdaFileType
+comment	1:1:1-51:1:51	-- Andreas, Ulf, AIM XXIX, 2019-03-18, issue #3597
+comment	53:3:1-106:3:54	-- Eta-expansion of record metas disregards freezing.
+comment	107:4:1-179:4:73	-- Meta occurs check is then insufficient, leading to cyclic assignment.
+sym	181:6:1-181:6:1	SymOpenVirtualBrace
+sym	181:6:1-184:6:4	SymOpenPragma
+kw	185:6:5-192:6:12	KwOPTIONS
+str	193:6:13-215:6:35	--allow-unsolved-metas
+sym	216:6:36-219:6:39	SymClosePragma
+comment	221:8:1-253:8:33	-- {-# OPTIONS -v tc.meta:40 #-}
+comment	254:9:1-294:9:41	-- {-# OPTIONS -v tc.meta.assign:100 #-}
+comment	295:10:1-332:10:38	-- {-# OPTIONS -v tc.meta.eta:100 #-}
+sym	334:12:1-334:12:1	SymVirtualSemi
+kw	334:12:1-343:12:10	KwPostulate
+sym	344:12:11-344:12:11	SymOpenVirtualBrace
+id	344:12:11-345:12:12	P
+sym	346:12:13-347:12:14	SymColon
+sym	348:12:15-349:12:16	SymOpenParen
+id	349:12:16-350:12:17	A
+sym	351:12:18-352:12:19	SymColon
+id	353:12:20-356:12:23	Set
+sym	356:12:23-357:12:24	SymCloseParen
+sym	358:12:25-359:12:26	SymArrow
+sym	360:12:27-361:12:28	SymOpenParen
+id	361:12:28-362:12:29	a
+sym	363:12:30-364:12:31	SymColon
+id	365:12:32-366:12:33	A
+sym	366:12:33-367:12:34	SymCloseParen
+sym	368:12:35-369:12:36	SymArrow
+id	370:12:37-373:12:40	Set
+sym	375:14:1-375:14:1	SymCloseVirtualBrace
+sym	375:14:1-375:14:1	SymVirtualSemi
+kw	375:14:1-381:14:7	KwRecord
+id	382:14:8-383:14:9	R
+sym	384:14:10-385:14:11	SymColon
+id	386:14:12-390:14:16	Set₁
+kw	391:14:17-396:14:22	KwWhere
+sym	399:15:3-399:15:3	SymOpenVirtualBrace
+kw	399:15:3-410:15:14	KwConstructor
+id	411:15:15-412:15:16	c
+comment	415:16:3-454:16:42	-- no-eta-equality -- WORKS without eta
+sym	457:17:3-457:17:3	SymVirtualSemi
+kw	457:17:3-462:17:8	KwField
+sym	467:18:5-467:18:5	SymOpenVirtualBrace
+id	467:18:5-468:18:6	A
+sym	469:18:7-470:18:8	SymColon
+id	471:18:9-474:18:12	Set
+sym	479:19:5-479:19:5	SymVirtualSemi
+id	479:19:5-480:19:6	a
+sym	481:19:7-482:19:8	SymColon
+id	483:19:9-484:19:10	A
+sym	489:20:5-489:20:5	SymVirtualSemi
+id	489:20:5-490:20:6	p
+sym	491:20:7-492:20:8	SymColon
+id	493:20:9-494:20:10	P
+id	495:20:11-496:20:12	A
+id	497:20:13-498:20:14	a
+sym	499:20:15-500:20:16	SymArrow
+id	501:20:17-502:20:18	P
+id	503:20:19-504:20:20	A
+id	505:20:21-506:20:22	a
+sym	508:22:1-508:22:1	SymCloseVirtualBrace
+sym	508:22:1-508:22:1	SymCloseVirtualBrace
+sym	508:22:1-508:22:1	SymVirtualSemi
+id	508:22:1-509:22:2	C
+sym	510:22:3-511:22:4	SymColon
+id	512:22:5-513:22:6	R
+sym	514:23:1-514:23:1	SymVirtualSemi
+id	514:23:1-515:23:2	C
+sym	516:23:3-517:23:4	SymEqual
+sym	518:23:5-522:23:9	SymQuestionMark
+sym	524:25:1-524:25:1	SymVirtualSemi
+kw	524:25:1-530:25:7	KwModule
+id	531:25:8-532:25:9	M
+sym	533:25:10-534:25:11	SymEqual
+id	535:25:12-536:25:13	R
+id	537:25:14-538:25:15	C
+sym	540:27:1-540:27:1	SymVirtualSemi
+id	540:27:1-544:27:5	test
+sym	545:27:6-546:27:7	SymColon
+id	547:27:8-548:27:9	P
+sym	549:27:10-553:27:14	SymQuestionMark
+qid	554:27:15-557:27:18	554:27:15-556:27:17=M	556:27:17-557:27:18=a
+sym	558:27:19-559:27:20	SymArrow
+id	560:27:21-561:27:22	P
+sym	562:27:23-566:27:27	SymQuestionMark
+qid	567:27:28-570:27:31	567:27:28-569:27:30=M	569:27:30-570:27:31=a
+sym	571:28:1-571:28:1	SymVirtualSemi
+id	571:28:1-575:28:5	test
+id	576:28:6-577:28:7	x
+sym	578:28:8-579:28:9	SymEqual
+qid	580:28:10-583:28:13	580:28:10-582:28:12=M	582:28:12-583:28:13=p
+id	584:28:14-585:28:15	x
+comment	587:30:1-612:30:26	-- WAS: cyclic assignment
+comment	613:31:1-625:31:13	--   C  = _5
+comment	626:32:1-641:32:16	--  _7 := _5 .A
+comment	642:33:1-657:33:16	--  _9 := _5 .A
+comment	658:34:1-681:34:24	--  _5 := c _10 _11 _12
+comment	682:35:1-696:35:15	-- _10 := C .A
+comment	698:37:1-762:37:65	-- NOW: frozed metas are eta-expanded to records of frozen metas
+#end	ok	99

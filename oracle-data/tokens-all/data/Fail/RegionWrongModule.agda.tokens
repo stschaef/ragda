@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Fail/RegionWrongModule.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2017-01-08
+comment	24:2:1-100:2:77	-- Error range when "The name of the top level module does not match" to big
+sym	102:4:1-102:4:1	SymOpenVirtualBrace
+sym	102:4:1-105:4:4	SymOpenPragma
+kw	106:4:5-113:4:12	KwOPTIONS
+str	114:4:13-136:4:35	--allow-unsolved-metas
+sym	137:4:36-140:4:39	SymClosePragma
+sym	142:6:1-142:6:1	SymVirtualSemi
+sym	142:6:1-145:6:4	SymOpenPragma
+kw	146:6:5-153:6:12	KwOPTIONS
+str	154:6:13-168:6:27	--type-in-type
+sym	169:6:28-172:6:31	SymClosePragma
+comment	174:8:1-221:8:48	-- {-# OPTIONS -v scope.checkModuleName:100 #-}
+sym	223:10:1-223:10:1	SymVirtualSemi
+kw	223:10:1-229:10:7	KwModule
+id	230:10:8-248:10:26	ThisIsTheWrongName
+kw	249:10:27-254:10:32	KwWhere
+sym	256:12:1-256:12:1	SymOpenVirtualBrace
+sym	256:12:1-256:12:1	SymCloseVirtualBrace
+sym	256:12:1-256:12:1	SymVirtualSemi
+kw	256:12:1-265:12:10	KwPostulate
+sym	266:12:11-266:12:11	SymOpenVirtualBrace
+id	266:12:11-275:12:20	Something
+sym	276:12:21-277:12:22	SymColon
+id	278:12:23-281:12:26	Set
+comment	283:14:1-327:14:45	-- WAS: Error range included option pragmas.
+comment	329:16:1-368:16:40	-- Expected range: only the module name
+#end	ok	27

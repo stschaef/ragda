@@ -1,0 +1,91 @@
+#agda-tokens	1
+#file	Fail/Issue6298.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-33:1:33	--cubical-compatible
+str	34:1:34-43:1:43	--erasure
+sym	44:1:44-47:1:47	SymClosePragma
+sym	49:3:1-49:3:1	SymVirtualSemi
+kw	49:3:1-55:3:7	KwModule
+id	56:3:8-65:3:17	Issue6298
+kw	66:3:18-71:3:23	KwWhere
+sym	73:5:1-73:5:1	SymOpenVirtualBrace
+sym	73:5:1-73:5:1	SymCloseVirtualBrace
+sym	73:5:1-73:5:1	SymVirtualSemi
+kw	73:5:1-77:5:5	KwOpen
+kw	78:5:6-84:5:12	KwImport
+qid	85:5:13-106:5:34	85:5:13-90:5:18=Agda	90:5:18-98:5:26=Builtin	98:5:26-106:5:34=Equality
+comment	108:7:1-177:7:70	-- Fails because the A argument is used to compute the transport of P
+comment	178:8:1-249:8:72	-- along the path representing eq. The x argument is forced to be y, so
+comment	250:9:1-298:9:49	-- the fact that *it* is erased does not matter.
+sym	299:10:1-299:10:1	SymVirtualSemi
+id	299:10:1-300:10:2	J
+sym	301:10:3-302:10:4	SymColon
+kw	303:10:5-304:10:6	KwForall
+sym	305:10:7-306:10:8	SymOpenParen
+sym	306:10:8-307:10:9	SymAs
+lit	307:10:9-308:10:10	LitNat	0
+id	309:10:11-310:10:12	A
+sym	311:10:13-312:10:14	SymColon
+id	313:10:15-316:10:18	Set
+sym	316:10:18-317:10:19	SymCloseParen
+sym	318:10:20-319:10:21	SymOpenParen
+sym	319:10:21-320:10:22	SymAs
+lit	320:10:22-321:10:23	LitNat	0
+id	322:10:24-323:10:25	x
+sym	324:10:26-325:10:27	SymColon
+id	326:10:28-327:10:29	A
+sym	327:10:29-328:10:30	SymCloseParen
+sym	329:10:31-330:10:32	SymOpenParen
+id	330:10:32-331:10:33	P
+sym	332:10:34-333:10:35	SymColon
+sym	334:10:36-335:10:37	SymOpenParen
+id	335:10:37-336:10:38	y
+sym	337:10:39-338:10:40	SymColon
+id	339:10:41-340:10:42	A
+sym	340:10:42-341:10:43	SymCloseParen
+sym	342:10:44-343:10:45	SymArrow
+id	344:10:46-345:10:47	x
+id	346:10:48-347:10:49	≡
+id	348:10:50-349:10:51	y
+sym	350:10:52-351:10:53	SymArrow
+id	352:10:54-355:10:57	Set
+sym	355:10:57-356:10:58	SymCloseParen
+sym	357:10:59-358:10:60	SymArrow
+sym	359:10:61-360:10:62	SymOpenParen
+id	360:10:62-365:10:67	prefl
+sym	366:10:68-367:10:69	SymColon
+id	368:10:70-369:10:71	P
+id	370:10:72-371:10:73	x
+id	372:10:74-376:10:78	refl
+sym	376:10:78-377:10:79	SymCloseParen
+sym	378:10:80-379:10:81	SymArrow
+sym	380:10:82-381:10:83	SymOpenParen
+id	381:10:83-382:10:84	y
+sym	383:10:85-384:10:86	SymColon
+id	385:10:87-386:10:88	A
+sym	386:10:88-387:10:89	SymCloseParen
+sym	388:10:90-389:10:91	SymOpenParen
+id	389:10:91-391:10:93	eq
+sym	392:10:94-393:10:95	SymColon
+id	394:10:96-395:10:97	x
+id	396:10:98-397:10:99	≡
+id	398:10:100-399:10:101	y
+sym	399:10:101-400:10:102	SymCloseParen
+sym	401:10:103-402:10:104	SymArrow
+id	403:10:105-404:10:106	P
+id	405:10:107-406:10:108	y
+id	407:10:109-409:10:111	eq
+sym	410:11:1-410:11:1	SymVirtualSemi
+id	410:11:1-411:11:2	J
+id	412:11:3-413:11:4	A
+id	414:11:5-417:11:8	xyz
+id	418:11:9-419:11:10	P
+id	420:11:11-425:11:16	prefl
+id	426:11:17-427:11:18	x
+id	428:11:19-432:11:23	refl
+sym	433:11:24-434:11:25	SymEqual
+id	435:11:26-440:11:31	prefl
+#end	ok	87

@@ -1,0 +1,84 @@
+#agda-tokens	1
+#file	Succeed/Issue1038.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-25:1:25	--copatterns
+str	26:1:26-39:1:39	--sized-types
+sym	40:1:40-43:1:43	SymClosePragma
+sym	45:3:1-45:3:1	SymVirtualSemi
+kw	45:3:1-49:3:5	KwOpen
+kw	50:3:6-56:3:12	KwImport
+qid	57:3:13-68:3:24	57:3:13-64:3:20=Common	64:3:20-68:3:24=Size
+sym	70:5:1-70:5:1	SymVirtualSemi
+kw	70:5:1-76:5:7	KwModule
+id	77:5:8-86:5:17	Issue1038
+sym	87:5:18-88:5:19	SymOpenParen
+id	88:5:19-89:5:20	A
+sym	90:5:21-91:5:22	SymColon
+id	92:5:23-95:5:26	Set
+sym	95:5:26-96:5:27	SymCloseParen
+kw	97:5:28-102:5:33	KwWhere
+sym	104:7:1-104:7:1	SymOpenVirtualBrace
+sym	104:7:1-104:7:1	SymCloseVirtualBrace
+sym	104:7:1-104:7:1	SymVirtualSemi
+kw	104:7:1-110:7:7	KwRecord
+id	111:7:8-112:7:9	S
+sym	113:7:10-114:7:11	SymOpenParen
+id	114:7:11-115:7:12	i
+sym	116:7:13-117:7:14	SymColon
+id	118:7:15-122:7:19	Size
+sym	122:7:19-123:7:20	SymCloseParen
+sym	124:7:21-125:7:22	SymColon
+id	126:7:23-129:7:26	Set
+kw	130:7:27-135:7:32	KwWhere
+sym	138:8:3-138:8:3	SymOpenVirtualBrace
+kw	138:8:3-143:8:8	KwField
+sym	148:9:5-148:9:5	SymOpenVirtualBrace
+id	148:9:5-153:9:10	force
+sym	154:9:11-155:9:12	SymColon
+kw	156:9:13-157:9:14	KwForall
+sym	158:9:15-159:9:16	SymOpenParen
+id	159:9:16-160:9:17	j
+sym	161:9:18-162:9:19	SymColon
+id	163:9:20-168:9:25	Size<
+id	169:9:26-170:9:27	i
+sym	170:9:27-171:9:28	SymCloseParen
+sym	172:9:29-173:9:30	SymArrow
+id	174:9:31-175:9:32	A
+sym	177:11:1-177:11:1	SymCloseVirtualBrace
+sym	177:11:1-177:11:1	SymCloseVirtualBrace
+sym	177:11:1-177:11:1	SymVirtualSemi
+id	177:11:1-181:11:5	head
+sym	182:11:6-183:11:7	SymColon
+kw	184:11:8-185:11:9	KwForall
+id	186:11:10-187:11:11	i
+sym	188:11:12-189:11:13	SymArrow
+id	190:11:14-191:11:15	S
+id	192:11:16-193:11:17	i
+sym	194:11:18-195:11:19	SymArrow
+sym	196:11:20-197:11:21	SymOpenParen
+id	197:11:21-198:11:22	j
+sym	199:11:23-200:11:24	SymColon
+id	201:11:25-206:11:30	Size<
+id	207:11:31-208:11:32	i
+sym	208:11:32-209:11:33	SymCloseParen
+sym	210:11:34-211:11:35	SymArrow
+id	212:11:36-213:11:37	A
+sym	214:12:1-214:12:1	SymVirtualSemi
+id	214:12:1-218:12:5	head
+id	219:12:6-220:12:7	i
+id	221:12:8-222:12:9	s
+id	223:12:10-224:12:11	j
+sym	225:12:12-226:12:13	SymEqual
+qid	227:12:14-234:12:21	227:12:14-229:12:16=S	229:12:16-234:12:21=force
+id	235:12:22-236:12:23	s
+sym	237:12:24-238:12:25	SymUnderscore
+comment	240:14:1-255:14:16	-- Problem was:
+comment	256:15:1-288:15:33	-- Cannot solve size constraints
+comment	289:16:1-331:16:43	-- (↑ _9 A i s j) =< (_i_8 A i s j) : Size
+comment	332:17:1-361:17:30	-- (_i_8 A i s j) =< i : Size
+comment	362:18:1-401:18:40	-- when checking the definition of head
+comment	403:20:1-416:20:14	-- Works now.
+#end	ok	80

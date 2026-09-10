@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Fail/Issue1413.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2015-05-06 issue reported by Jesper Cockx
+comment	56:3:1-93:3:38	-- {-# OPTIONS -v tc.lhs.split:20 #-}
+sym	95:5:1-95:5:1	SymOpenVirtualBrace
+kw	95:5:1-101:5:7	KwRecord
+id	102:5:8-105:5:11	Foo
+sym	106:5:12-107:5:13	SymOpenParen
+id	107:5:13-108:5:14	A
+sym	109:5:15-110:5:16	SymColon
+id	111:5:17-114:5:20	Set
+sym	114:5:20-115:5:21	SymCloseParen
+sym	116:5:22-117:5:23	SymColon
+id	118:5:24-121:5:27	Set
+kw	122:5:28-127:5:33	KwWhere
+sym	130:6:3-130:6:3	SymOpenVirtualBrace
+kw	130:6:3-135:6:8	KwField
+sym	140:7:5-140:7:5	SymOpenVirtualBrace
+id	140:7:5-143:7:8	foo
+sym	144:7:9-145:7:10	SymColon
+id	146:7:11-147:7:12	A
+sym	149:9:1-149:9:1	SymCloseVirtualBrace
+sym	149:9:1-149:9:1	SymCloseVirtualBrace
+sym	149:9:1-149:9:1	SymVirtualSemi
+kw	149:9:1-153:9:5	KwOpen
+id	154:9:6-157:9:9	Foo
+sym	158:9:10-160:9:12	SymDoubleOpenBrace False
+sym	160:9:12-163:9:15	SymEllipsis
+sym	163:9:15-164:9:16	SymCloseBrace
+sym	164:9:16-165:9:17	SymCloseBrace
+kw	166:9:18-172:9:24	KwPublic
+sym	174:11:1-174:11:1	SymVirtualSemi
+kw	174:11:1-180:11:7	KwRecord
+id	181:11:8-182:11:9	⊤
+sym	183:11:10-184:11:11	SymColon
+id	185:11:12-188:11:15	Set
+kw	189:11:16-194:11:21	KwWhere
+sym	196:13:1-196:13:1	SymOpenVirtualBrace
+sym	196:13:1-196:13:1	SymCloseVirtualBrace
+sym	196:13:1-196:13:1	SymVirtualSemi
+kw	196:13:1-204:13:9	KwInstance
+sym	207:14:3-207:14:3	SymOpenVirtualBrace
+id	207:14:3-211:14:7	Foo⊤
+sym	212:14:8-213:14:9	SymColon
+id	214:14:10-217:14:13	Foo
+id	218:14:14-219:14:15	⊤
+sym	222:15:3-222:15:3	SymVirtualSemi
+id	222:15:3-225:15:6	foo
+id	226:15:7-230:15:11	Foo⊤
+sym	231:15:12-232:15:13	SymEqual
+sym	233:15:14-237:15:18	SymQuestionMark
+comment	240:16:3-262:16:25	-- foo {{Foo⊤}} = {!!}
+comment	264:18:1-277:18:14	-- Error WAS:
+comment	278:19:1-341:19:64	-- An internal error has occurred. Please report this as a bug.
+comment	342:20:1-417:20:76	-- Location of the error: src/full/Agda/TypeChecking/Rules/LHS/Split.hs:103
+comment	419:22:1-435:22:17	-- Better error:
+comment	436:23:1-482:23:47	-- Not a valid projection for a copattern: foo
+comment	483:24:1-543:24:61	-- when checking that the clause foo Foo⊤ = ? has type Foo ⊤
+#end	ok	56

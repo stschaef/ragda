@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/Issue2467.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-02-20, issue #2467
+comment	37:2:1-79:2:43	-- Proper error on missing BUILTIN REWRITE
+sym	81:4:1-81:4:1	SymOpenVirtualBrace
+sym	81:4:1-84:4:4	SymOpenPragma
+kw	85:4:5-92:4:12	KwOPTIONS
+str	93:4:13-104:4:24	--rewriting
+sym	105:4:25-108:4:28	SymClosePragma
+sym	110:6:1-110:6:1	SymVirtualSemi
+kw	110:6:1-119:6:10	KwPostulate
+sym	120:6:11-120:6:11	SymOpenVirtualBrace
+id	120:6:11-121:6:12	A
+sym	122:6:13-123:6:14	SymColon
+id	124:6:15-127:6:18	Set
+sym	129:8:1-129:8:1	SymCloseVirtualBrace
+sym	129:8:1-129:8:1	SymVirtualSemi
+sym	129:8:1-132:8:4	SymOpenPragma
+kw	133:8:5-140:8:12	KwREWRITE
+str	141:8:13-142:8:14	A
+sym	143:8:15-146:8:18	SymClosePragma
+comment	148:10:1-178:10:31	-- Should fail with error like
+#end	ok	20

@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/Issue1967.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-05-06, issue 1967
+sym	37:3:1-37:3:1	SymOpenVirtualBrace
+kw	37:3:1-46:3:10	KwPostulate
+sym	49:4:3-49:4:3	SymOpenVirtualBrace
+id	49:4:3-50:4:4	D
+sym	51:4:5-52:4:6	SymColon
+sym	53:4:7-55:4:9	SymDoubleOpenBrace False
+id	55:4:9-56:4:10	A
+sym	57:4:11-58:4:12	SymColon
+id	59:4:13-62:4:16	Set
+sym	62:4:16-63:4:17	SymCloseBrace
+sym	63:4:17-64:4:18	SymCloseBrace
+sym	65:4:19-66:4:20	SymArrow
+id	67:4:21-70:4:24	Set
+sym	73:5:3-73:5:3	SymVirtualSemi
+id	73:5:3-77:5:7	test
+sym	78:5:8-79:5:9	SymColon
+sym	80:5:10-81:5:11	SymOpenParen
+id	81:5:11-82:5:12	A
+sym	83:5:13-84:5:14	SymColon
+id	85:5:15-88:5:18	Set
+sym	88:5:18-89:5:19	SymCloseParen
+sym	90:5:20-91:5:21	SymArrow
+id	92:5:22-93:5:23	D
+id	94:5:24-95:5:25	A
+comment	97:7:1-115:7:19	-- Expected error:
+comment	116:8:1-162:8:47	-- Set should be a function type, but it isn't
+comment	163:9:1-228:9:66	-- when checking that A is a valid argument to a function of type
+comment	229:10:1-254:10:26	-- {{A = A₁ : Set}} → Set
+#end	ok	29

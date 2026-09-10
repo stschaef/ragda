@@ -1,0 +1,87 @@
+#agda-tokens	1
+#file	Succeed/Issue1759-record.agda
+#filetype	AgdaFileType
+comment	1:1:1-79:1:79	-- Andreas, 2016-02-09, should not record sections have all hidden parameters?
+sym	81:3:1-81:3:1	SymOpenVirtualBrace
+kw	81:3:1-87:3:7	KwModule
+sym	88:3:8-89:3:9	SymUnderscore
+sym	90:3:10-91:3:11	SymOpenParen
+id	91:3:11-92:3:12	A
+sym	93:3:13-94:3:14	SymColon
+id	95:3:15-98:3:18	Set
+sym	98:3:18-99:3:19	SymCloseParen
+kw	100:3:20-105:3:25	KwWhere
+sym	109:5:3-109:5:3	SymOpenVirtualBrace
+kw	109:5:3-115:5:9	KwRecord
+id	116:5:10-117:5:11	R
+sym	118:5:12-119:5:13	SymColon
+id	120:5:14-123:5:17	Set
+kw	124:5:18-129:5:23	KwWhere
+sym	134:6:5-134:6:5	SymOpenVirtualBrace
+kw	134:6:5-143:6:14	KwPostulate
+sym	150:7:7-150:7:7	SymOpenVirtualBrace
+id	150:7:7-151:7:8	P
+sym	152:7:9-153:7:10	SymColon
+sym	154:7:11-155:7:12	SymOpenParen
+id	155:7:12-156:7:13	a
+sym	157:7:14-158:7:15	SymColon
+id	159:7:16-160:7:17	A
+sym	160:7:17-161:7:18	SymCloseParen
+sym	162:7:19-163:7:20	SymArrow
+id	164:7:21-167:7:24	Set
+comment	171:9:3-230:9:62	-- Records have some magic to make record parameters hidden
+comment	233:10:3-254:10:24	-- in record section.
+comment	257:11:3-302:11:48	-- This leads to an error in @checkInternal@.
+comment	305:12:3-374:12:72	-- Should the parent parameters alse be hidden in the record section?
+sym	378:14:3-378:14:3	SymCloseVirtualBrace
+sym	378:14:3-378:14:3	SymCloseVirtualBrace
+sym	378:14:3-378:14:3	SymVirtualSemi
+kw	378:14:3-384:14:9	KwRecord
+id	385:14:10-390:14:15	Fails
+sym	391:14:16-392:14:17	SymOpenParen
+id	392:14:17-393:14:18	a
+sym	394:14:19-395:14:20	SymColon
+id	396:14:21-397:14:22	A
+sym	397:14:22-398:14:23	SymCloseParen
+sym	399:14:24-400:14:25	SymColon
+id	401:14:26-404:14:29	Set
+kw	405:14:30-410:14:35	KwWhere
+sym	416:16:5-416:16:5	SymOpenVirtualBrace
+id	416:16:5-417:16:6	T
+sym	418:16:7-419:16:8	SymEqual
+sym	420:16:9-421:16:10	SymOpenParen
+id	421:16:10-422:16:11	w
+id	423:16:12-424:16:13	p
+sym	425:16:14-426:16:15	SymColon
+qid	427:16:16-430:16:19	427:16:16-429:16:18=R	429:16:18-430:16:19=P
+sym	431:16:20-432:16:21	SymUnderscore
+id	433:16:22-434:16:23	a
+sym	434:16:23-435:16:24	SymCloseParen
+sym	436:16:25-437:16:26	SymArrow
+id	438:16:27-441:16:30	Set
+comment	442:16:31-456:16:45	-- well-formed
+sym	462:18:5-462:18:5	SymVirtualSemi
+id	462:18:5-463:18:6	f
+sym	464:18:7-465:18:8	SymColon
+qid	466:18:9-469:18:12	466:18:9-468:18:11=R	468:18:11-469:18:12=P
+sym	470:18:13-471:18:14	SymUnderscore
+id	472:18:15-473:18:16	a
+sym	474:18:17-475:18:18	SymArrow
+id	476:18:19-479:18:22	Set
+sym	484:19:5-484:19:5	SymVirtualSemi
+id	484:19:5-485:19:6	f
+id	486:19:7-487:19:8	p
+kw	488:19:9-492:19:13	KwWith
+id	493:19:14-494:19:15	p
+sym	499:20:5-499:20:5	SymVirtualSemi
+sym	499:20:5-502:20:8	SymEllipsis
+sym	503:20:9-504:20:10	SymBar
+sym	505:20:11-506:20:12	SymUnderscore
+sym	507:20:13-508:20:14	SymEqual
+id	509:20:15-510:20:16	A
+comment	512:22:1-521:22:10	-- ERROR:
+comment	522:23:1-581:23:60	-- Expected a hidden argument, but found a visible argument
+comment	582:24:1-651:24:70	-- when checking that the type (w p : R.P _ a) → Set of the generated
+comment	652:25:1-683:25:32	-- with function is well-formed
+comment	685:27:1-703:27:19	-- Should succeed.
+#end	ok	83

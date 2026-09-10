@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Fail/Sections-8.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwData
+id	6:1:6-7:1:7	D
+sym	8:1:8-9:1:9	SymColon
+id	10:1:10-14:1:14	Set₁
+kw	15:1:15-20:1:20	KwWhere
+sym	23:2:3-23:2:3	SymOpenVirtualBrace
+id	23:2:3-27:2:7	⟨_⟩_
+sym	28:2:8-29:2:9	SymColon
+id	30:2:10-33:2:13	Set
+sym	34:2:14-35:2:15	SymArrow
+id	36:2:16-39:2:19	Set
+sym	40:2:20-41:2:21	SymArrow
+id	42:2:22-43:2:23	D
+sym	45:4:1-45:4:1	SymCloseVirtualBrace
+sym	45:4:1-45:4:1	SymVirtualSemi
+id	45:4:1-49:4:5	Test
+sym	50:4:6-51:4:7	SymColon
+id	52:4:8-53:4:9	D
+sym	54:4:10-55:4:11	SymArrow
+id	56:4:12-59:4:15	Set
+sym	60:5:1-60:5:1	SymVirtualSemi
+id	60:5:1-64:5:5	Test
+sym	65:5:6-66:5:7	SymOpenParen
+sym	66:5:7-67:5:8	SymOpenParen
+id	67:5:8-70:5:11	⟨_⟩
+id	71:5:12-72:5:13	X
+sym	72:5:13-73:5:14	SymCloseParen
+sym	74:5:15-75:5:16	SymUnderscore
+sym	75:5:16-76:5:17	SymCloseParen
+sym	77:5:18-78:5:19	SymEqual
+id	79:5:20-80:5:21	X
+#end	ok	32

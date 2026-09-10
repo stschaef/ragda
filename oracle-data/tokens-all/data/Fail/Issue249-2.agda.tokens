@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Fail/Issue249-2.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-19:2:18	Issue249-2
+kw	20:2:19-25:2:24	KwWhere
+sym	27:4:1-27:4:1	SymOpenVirtualBrace
+sym	27:4:1-27:4:1	SymCloseVirtualBrace
+sym	27:4:1-27:4:1	SymVirtualSemi
+kw	27:4:1-36:4:10	KwPostulate
+sym	39:5:3-39:5:3	SymOpenVirtualBrace
+id	39:5:3-40:5:4	A
+id	41:5:5-42:5:6	B
+sym	43:5:7-44:5:8	SymColon
+id	45:5:9-48:5:12	Set
+sym	50:7:1-50:7:1	SymCloseVirtualBrace
+sym	50:7:1-50:7:1	SymVirtualSemi
+kw	50:7:1-56:7:7	KwModule
+id	57:7:8-58:7:9	A
+kw	59:7:10-64:7:15	KwWhere
+sym	67:8:3-67:8:3	SymOpenVirtualBrace
+id	67:8:3-68:8:4	X
+sym	69:8:5-70:8:6	SymEqual
+id	71:8:7-72:8:8	A
+sym	75:9:3-75:9:3	SymVirtualSemi
+id	75:9:3-76:9:4	Y
+sym	77:9:5-78:9:6	SymEqual
+id	79:9:7-80:9:8	B
+comment	82:11:1-117:11:36	-- open A renaming (X to C; Y to C)
+sym	119:13:1-119:13:1	SymCloseVirtualBrace
+sym	119:13:1-119:13:1	SymVirtualSemi
+kw	119:13:1-123:13:5	KwOpen
+id	124:13:6-125:13:7	A
+kw	126:13:8-131:13:13	KwUsing
+sym	132:13:14-133:13:15	SymOpenParen
+id	133:13:15-134:13:16	X
+sym	134:13:16-135:13:17	SymCloseParen
+kw	136:13:18-144:13:26	KwRenaming
+sym	145:13:27-146:13:28	SymOpenParen
+id	146:13:28-147:13:29	Y
+id	148:13:30-150:13:32	to
+id	151:13:33-152:13:34	X
+sym	152:13:34-153:13:35	SymCloseParen
+#end	ok	41

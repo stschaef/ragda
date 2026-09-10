@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Issue836b.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2013-05-02 This ain't a bug, it is a feature.
+comment	59:2:1-94:2:36	-- {-# OPTIONS -v scope.name:10 #-}
+sym	95:3:1-95:3:1	SymOpenVirtualBrace
+kw	95:3:1-101:3:7	KwModule
+sym	102:3:8-103:3:9	SymUnderscore
+kw	104:3:10-109:3:15	KwWhere
+sym	111:5:1-111:5:1	SymOpenVirtualBrace
+sym	111:5:1-111:5:1	SymCloseVirtualBrace
+sym	111:5:1-111:5:1	SymVirtualSemi
+kw	111:5:1-115:5:5	KwOpen
+kw	116:5:6-122:5:12	KwImport
+qid	123:5:13-138:5:28	123:5:13-130:5:20=Common	130:5:20-138:5:28=Equality
+sym	140:7:1-140:7:1	SymVirtualSemi
+kw	140:7:1-146:7:7	KwModule
+id	147:7:8-148:7:9	M
+kw	149:7:10-154:7:15	KwWhere
+sym	158:9:3-158:9:3	SymOpenVirtualBrace
+kw	158:9:3-164:9:9	KwRecord
+id	165:9:10-167:9:12	R'
+sym	168:9:13-169:9:14	SymColon
+id	170:9:15-174:9:19	Set₁
+kw	175:9:20-180:9:25	KwWhere
+sym	185:10:5-185:10:5	SymOpenVirtualBrace
+kw	185:10:5-190:10:10	KwField
+sym	197:11:7-197:11:7	SymOpenVirtualBrace
+id	197:11:7-198:11:8	X
+sym	199:11:9-200:11:10	SymColon
+id	201:11:11-204:11:14	Set
+sym	206:13:1-206:13:1	SymCloseVirtualBrace
+sym	206:13:1-206:13:1	SymCloseVirtualBrace
+sym	206:13:1-206:13:1	SymCloseVirtualBrace
+sym	206:13:1-206:13:1	SymVirtualSemi
+kw	206:13:1-210:13:5	KwOpen
+id	211:13:6-212:13:7	M
+kw	213:13:8-221:13:16	KwRenaming
+sym	222:13:17-223:13:18	SymOpenParen
+id	223:13:18-225:13:20	R'
+id	226:13:21-228:13:23	to
+id	229:13:24-230:13:25	R
+sym	230:13:25-231:13:26	SymCloseParen
+sym	233:15:1-233:15:1	SymVirtualSemi
+id	233:15:1-234:15:2	X
+sym	235:15:3-236:15:4	SymColon
+id	237:15:5-238:15:6	R
+sym	239:15:7-240:15:8	SymArrow
+id	241:15:9-244:15:12	Set
+sym	245:16:1-245:16:1	SymVirtualSemi
+id	245:16:1-246:16:2	X
+sym	247:16:3-248:16:4	SymEqual
+qid	249:16:5-252:16:8	249:16:5-251:16:7=R	251:16:7-252:16:8=X
+comment	254:18:1-263:18:10	-- Nisse:
+comment	264:19:1-329:19:66	-- The open directive did not mention the /module/ R, so (I think
+comment	330:20:1-373:20:44	-- that) the code above should be rejected.
+comment	375:22:1-386:22:12	-- Andreas:
+comment	387:23:1-451:23:65	-- NO, it is a feature that projections can also be accessed via
+comment	452:24:1-473:24:22	-- the record /type/.
+comment	475:26:1-482:26:8	-- Ulf:
+comment	483:27:1-557:27:75	-- According to the suggestion in 836, if you rename the module explicitly
+comment	558:28:1-609:28:52	-- the code above breaks (test/fail/Issue836.agda).
+#end	ok	59

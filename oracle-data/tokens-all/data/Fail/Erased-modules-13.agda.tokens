@@ -1,0 +1,87 @@
+#agda-tokens	1
+#file	Fail/Erased-modules-13.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwModule
+sym	35:3:8-36:3:9	SymUnderscore
+kw	37:3:10-42:3:15	KwWhere
+sym	44:5:1-44:5:1	SymOpenVirtualBrace
+sym	44:5:1-44:5:1	SymCloseVirtualBrace
+sym	44:5:1-44:5:1	SymVirtualSemi
+kw	44:5:1-50:5:7	KwModule
+id	51:5:8-61:5:18	Not-erased
+kw	62:5:19-67:5:24	KwWhere
+sym	71:7:3-71:7:3	SymOpenVirtualBrace
+kw	71:7:3-75:7:7	KwData
+id	76:7:8-80:7:12	Unit
+sym	81:7:13-82:7:14	SymColon
+id	83:7:15-86:7:18	Set
+kw	87:7:19-92:7:24	KwWhere
+sym	97:8:5-97:8:5	SymOpenVirtualBrace
+id	97:8:5-101:8:9	unit
+sym	102:8:10-103:8:11	SymColon
+id	104:8:12-108:8:16	Unit
+sym	110:10:1-110:10:1	SymCloseVirtualBrace
+sym	110:10:1-110:10:1	SymCloseVirtualBrace
+sym	110:10:1-110:10:1	SymVirtualSemi
+kw	110:10:1-116:10:7	KwModule
+sym	117:10:8-118:10:9	SymAs
+lit	118:10:9-119:10:10	LitNat	0
+id	120:10:11-126:10:17	Erased
+sym	127:10:18-128:10:19	SymEqual
+id	129:10:20-139:10:30	Not-erased
+comment	141:12:1-203:12:63	-- The constructor Erased.unit is erased, but matching on this
+comment	204:13:1-274:13:71	-- constructor does not make the type-checker enter compile-time mode.
+sym	276:15:1-276:15:1	SymVirtualSemi
+id	276:15:1-284:15:9	rejected
+sym	285:15:10-286:15:11	SymColon
+sym	287:15:12-288:15:13	SymOpenBrace
+sym	288:15:13-289:15:14	SymAs
+lit	289:15:14-290:15:15	LitNat	0
+id	291:15:16-292:15:17	A
+sym	293:15:18-294:15:19	SymColon
+id	295:15:20-298:15:23	Set
+sym	298:15:23-299:15:24	SymCloseBrace
+sym	300:15:25-301:15:26	SymArrow
+qid	302:15:27-313:15:38	302:15:27-309:15:34=Erased	309:15:34-313:15:38=Unit
+sym	314:15:39-315:15:40	SymArrow
+sym	316:15:41-317:15:42	SymAs
+lit	317:15:42-318:15:43	LitNat	0
+id	319:15:44-320:15:45	A
+sym	321:15:46-322:15:47	SymArrow
+id	323:15:48-324:15:49	A
+sym	325:16:1-325:16:1	SymVirtualSemi
+id	325:16:1-333:16:9	rejected
+qid	334:16:10-345:16:21	334:16:10-341:16:17=Erased	341:16:17-345:16:21=unit
+id	346:16:22-347:16:23	x
+sym	348:16:24-349:16:25	SymEqual
+id	350:16:26-351:16:27	x
+comment	353:18:1-420:18:68	-- If the code above were allowed, then the following code would be
+comment	421:19:1-433:19:13	-- accepted.
+sym	435:21:1-435:21:1	SymVirtualSemi
+id	435:21:1-438:21:4	bad
+sym	439:21:5-440:21:6	SymColon
+sym	441:21:7-442:21:8	SymOpenBrace
+sym	442:21:8-443:21:9	SymAs
+lit	443:21:9-444:21:10	LitNat	0
+id	445:21:11-446:21:12	A
+sym	447:21:13-448:21:14	SymColon
+id	449:21:15-452:21:18	Set
+sym	452:21:18-453:21:19	SymCloseBrace
+sym	454:21:20-455:21:21	SymArrow
+sym	456:21:22-457:21:23	SymAs
+lit	457:21:23-458:21:24	LitNat	0
+id	459:21:25-460:21:26	A
+sym	461:21:27-462:21:28	SymArrow
+id	463:21:29-464:21:30	A
+sym	465:22:1-465:22:1	SymVirtualSemi
+id	465:22:1-468:22:4	bad
+sym	469:22:5-470:22:6	SymEqual
+id	471:22:7-479:22:15	rejected
+qid	480:22:16-495:22:31	480:22:16-491:22:27=Not-erased	491:22:27-495:22:31=unit
+#end	ok	83

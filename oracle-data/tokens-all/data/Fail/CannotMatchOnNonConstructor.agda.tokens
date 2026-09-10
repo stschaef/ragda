@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	Fail/CannotMatchOnNonConstructor.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-04-14
+comment	24:2:1-86:2:63	-- Trigger error "Cannot pattern match on non-constructor ..."
+comment	87:3:1-122:3:36	-- Renamed to InvalidPattern error.
+sym	124:5:1-124:5:1	SymOpenVirtualBrace
+kw	124:5:1-128:5:5	KwOpen
+kw	129:5:6-135:5:12	KwImport
+qid	136:5:13-152:5:29	136:5:13-141:5:18=Agda	141:5:18-149:5:26=Builtin	149:5:26-152:5:29=Nat
+id	153:5:30-155:5:32	as
+id	156:5:33-159:5:36	NAT
+sym	161:7:1-161:7:1	SymVirtualSemi
+id	161:7:1-165:7:5	test
+sym	166:7:6-167:7:7	SymColon
+id	168:7:8-171:7:11	Nat
+sym	172:7:12-173:7:13	SymArrow
+id	174:7:14-177:7:17	Nat
+sym	178:8:1-178:8:1	SymVirtualSemi
+id	178:8:1-182:8:5	test
+id	183:8:6-187:8:10	zero
+sym	188:8:11-189:8:12	SymEqual
+id	190:8:13-194:8:17	zero
+sym	195:9:1-195:9:1	SymVirtualSemi
+id	195:9:1-199:9:5	test
+sym	200:9:6-201:9:7	SymOpenParen
+id	201:9:7-204:9:10	suc
+qid	205:9:11-212:9:18	205:9:11-209:9:15=NAT	209:9:15-212:9:18=Nat
+sym	212:9:18-213:9:19	SymCloseParen
+sym	214:9:20-215:9:21	SymEqual
+id	216:9:22-220:9:26	zero
+comment	222:11:1-235:11:14	-- Error WAS:
+comment	236:12:1-286:12:51	-- Cannot pattern match on non-constructor NAT.Nat
+comment	287:13:1-298:13:12	-- when ...
+comment	299:14:1-301:14:3	--
+comment	302:15:1-309:15:8	-- NOW:
+comment	310:16:1-343:16:34	-- NAT.Nat is not a valid pattern
+comment	344:17:1-411:17:68	-- when scope checking the left-hand side test (suc NAT.Nat) in the
+comment	412:18:1-433:18:22	-- definition of test
+#end	ok	36

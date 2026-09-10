@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	interaction/Issue902.agda
+#filetype	AgdaFileType
+comment	1:1:1-41:1:41	-- Reported and fixed by Andrea Vezzosi.
+sym	43:3:1-43:3:1	SymOpenVirtualBrace
+kw	43:3:1-49:3:7	KwModule
+id	50:3:8-58:3:16	Issue902
+kw	59:3:17-64:3:22	KwWhere
+sym	66:5:1-66:5:1	SymOpenVirtualBrace
+sym	66:5:1-66:5:1	SymCloseVirtualBrace
+sym	66:5:1-66:5:1	SymVirtualSemi
+kw	66:5:1-72:5:7	KwModule
+id	73:5:8-74:5:9	M
+sym	75:5:10-76:5:11	SymOpenParen
+id	76:5:11-77:5:12	A
+sym	78:5:13-79:5:14	SymColon
+id	80:5:15-83:5:18	Set
+sym	83:5:18-84:5:19	SymCloseParen
+kw	85:5:20-90:5:25	KwWhere
+sym	92:7:1-92:7:1	SymOpenVirtualBrace
+sym	92:7:1-92:7:1	SymCloseVirtualBrace
+sym	92:7:1-92:7:1	SymVirtualSemi
+kw	92:7:1-101:7:10	KwPostulate
+sym	104:8:3-104:8:3	SymOpenVirtualBrace
+id	104:8:3-105:8:4	A
+sym	106:8:5-107:8:6	SymColon
+id	108:8:7-111:8:10	Set
+sym	114:9:3-114:9:3	SymVirtualSemi
+id	114:9:3-115:9:4	F
+sym	116:9:5-117:9:6	SymColon
+id	118:9:7-121:9:10	Set
+sym	122:9:11-124:9:13	SymArrow
+id	125:9:14-128:9:17	Set
+sym	130:11:1-130:11:1	SymCloseVirtualBrace
+sym	130:11:1-130:11:1	SymVirtualSemi
+id	130:11:1-134:11:5	test
+sym	135:11:6-136:11:7	SymColon
+id	137:11:8-138:11:9	A
+sym	139:12:1-139:12:1	SymVirtualSemi
+id	139:12:1-143:12:5	test
+sym	144:12:6-145:12:7	SymEqual
+sym	146:12:8-179:12:41	SymQuestionMark
+comment	180:13:1-223:13:44	-- C-c C-r gives  let module m = M F A in ?
+comment	224:14:1-269:14:46	--    instead of  let module m = M (F A) in ?
+#end	ok	41

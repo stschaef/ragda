@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Issue1870.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-27:4:10	KwPostulate
+sym	30:5:3-30:5:3	SymOpenVirtualBrace
+id	30:5:3-31:5:4	U
+sym	32:5:5-33:5:6	SymColon
+id	34:5:7-37:5:10	Set
+sym	40:6:3-40:6:3	SymVirtualSemi
+id	40:6:3-41:6:4	u
+sym	42:6:5-43:6:6	SymColon
+id	44:6:7-45:6:8	U
+sym	47:8:1-47:8:1	SymCloseVirtualBrace
+sym	47:8:1-47:8:1	SymVirtualSemi
+kw	47:8:1-53:8:7	KwModule
+id	54:8:8-55:8:9	M
+sym	56:8:10-57:8:11	SymOpenParen
+id	57:8:11-58:8:12	x
+sym	59:8:13-60:8:14	SymColon
+id	61:8:15-62:8:16	U
+sym	62:8:16-63:8:17	SymCloseParen
+kw	64:8:18-69:8:23	KwWhere
+sym	72:9:3-72:9:3	SymOpenVirtualBrace
+kw	72:9:3-81:9:12	KwPostulate
+sym	82:9:13-82:9:13	SymOpenVirtualBrace
+id	82:9:13-83:9:14	f
+sym	84:9:15-85:9:16	SymColon
+id	86:9:17-87:9:18	U
+sym	88:9:19-89:9:20	SymArrow
+id	90:9:21-91:9:22	U
+sym	93:11:1-93:11:1	SymCloseVirtualBrace
+sym	93:11:1-93:11:1	SymCloseVirtualBrace
+sym	93:11:1-93:11:1	SymVirtualSemi
+kw	93:11:1-99:11:7	KwModule
+id	100:11:8-102:11:10	M₁
+sym	103:11:11-104:11:12	SymEqual
+id	105:11:13-106:11:14	M
+sym	107:11:15-108:11:16	SymOpenParen
+qid	108:11:16-111:11:19	108:11:16-110:11:18=M	110:11:18-111:11:19=f
+id	112:11:20-113:11:21	u
+id	114:11:22-115:11:23	u
+sym	115:11:23-116:11:24	SymCloseParen
+comment	118:11:26-165:11:73	-- this caused a 'recursive display form' error
+#end	ok	47

@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	Fail/QualifiedDoNoMod.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-24:1:24	QualifiedDoNoMod
+kw	25:1:25-30:1:30	KwWhere
+sym	32:3:1-32:3:1	SymOpenVirtualBrace
+sym	32:3:1-32:3:1	SymCloseVirtualBrace
+sym	32:3:1-32:3:1	SymVirtualSemi
+sym	32:3:1-33:3:2	SymUnderscore
+sym	34:3:3-35:3:4	SymColon
+id	36:3:5-40:3:9	Set₁
+sym	41:4:1-41:4:1	SymVirtualSemi
+sym	41:4:1-42:4:2	SymUnderscore
+sym	43:4:3-44:4:4	SymEqual
+qual	49:4:9-49:4:9	QualDo	49:4:9-51:4:11	45:4:5-49:4:9=Foo
+sym	52:4:12-52:4:12	SymOpenVirtualBrace
+id	52:4:12-55:4:15	Set
+#end	ok	16

@@ -1,0 +1,4 @@
+#agda-tokens	1
+#file	Fail/Issue2870.agda
+#error	ParseError	103:5:3	Lexical error (unprintable character):	beforeHyphen
+#end	error

@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Succeed/Issue2372Inst.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2017-01-01, issue 2372, reported by m0davis
+comment	58:3:1-106:3:49	-- This file is imported by Issue2372ImportInst.
+sym	108:5:1-108:5:1	SymOpenVirtualBrace
+kw	108:5:1-114:5:7	KwModule
+id	115:5:8-128:5:21	Issue2372Inst
+kw	129:5:22-134:5:27	KwWhere
+sym	136:7:1-136:7:1	SymOpenVirtualBrace
+sym	136:7:1-136:7:1	SymCloseVirtualBrace
+sym	136:7:1-136:7:1	SymVirtualSemi
+kw	136:7:1-145:7:10	KwPostulate
+sym	146:7:11-146:7:11	SymOpenVirtualBrace
+id	146:7:11-147:7:12	D
+sym	148:7:13-149:7:14	SymColon
+id	150:7:15-153:7:18	Set
+sym	155:9:1-155:9:1	SymCloseVirtualBrace
+sym	155:9:1-155:9:1	SymVirtualSemi
+kw	155:9:1-161:9:7	KwRecord
+id	162:9:8-163:9:9	R
+sym	164:9:10-165:9:11	SymColon
+id	166:9:12-170:9:16	Set₁
+kw	171:9:17-176:9:22	KwWhere
+sym	179:10:3-179:10:3	SymOpenVirtualBrace
+kw	179:10:3-184:10:8	KwField
+sym	189:11:5-189:11:5	SymOpenVirtualBrace
+id	189:11:5-190:11:6	r
+sym	191:11:7-192:11:8	SymColon
+id	193:11:9-196:11:12	Set
+sym	198:13:1-198:13:1	SymCloseVirtualBrace
+sym	198:13:1-198:13:1	SymCloseVirtualBrace
+sym	198:13:1-198:13:1	SymVirtualSemi
+kw	198:13:1-202:13:5	KwOpen
+id	203:13:6-204:13:7	R
+sym	205:13:8-207:13:10	SymDoubleOpenBrace False
+sym	208:13:11-211:13:14	SymEllipsis
+sym	212:13:15-213:13:16	SymCloseBrace
+sym	213:13:16-214:13:17	SymCloseBrace
+kw	215:13:18-221:13:24	KwPublic
+sym	223:15:1-223:15:1	SymVirtualSemi
+kw	223:15:1-231:15:9	KwInstance
+sym	232:15:10-232:15:10	SymOpenVirtualBrace
+id	232:15:10-234:15:12	iR
+sym	235:15:13-236:15:14	SymEqual
+kw	237:15:15-243:15:21	KwRecord
+sym	244:15:22-245:15:23	SymOpenBrace
+id	246:15:24-247:15:25	r
+sym	248:15:26-249:15:27	SymEqual
+id	250:15:28-251:15:29	D
+sym	252:15:30-253:15:31	SymCloseBrace
+#end	ok	48

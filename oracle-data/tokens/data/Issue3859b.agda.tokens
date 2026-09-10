@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	Issue3859b.agda
+#filetype	AgdaFileType
+comment	1:1:1-588:14:3	{- Jesper, 2019-07-05: At first, the fix to #3859 causes the line below to\nraise a type error:\n\n  Cannot instantiate the metavariable _6 to solution Set\n  (Agda.Primitive.lsuc (Agda.Primitive.lsuc Agda.Primitive.lzero)\n  Agda.Primitive.⊔ Agda.Primitive.lsuc a) since it contains the\n  variable a which is not in scope of the metavariable or irrelevant\n  in the metavariable but relevant in the solution\n  when checking that the expression λ (A : Set a) → Set has type\n  (A : Set a) → Set₁\n\nNow it is no longer the case. This test case is here to make sure the\nerror doesn't come back.\n-}
+sym	590:16:1-590:16:1	SymOpenVirtualBrace
+id	590:16:1-591:16:2	F
+sym	592:16:3-593:16:4	SymEqual
+sym	594:16:5-595:16:6	SymLambda
+sym	596:16:7-597:16:8	SymOpenBrace
+id	597:16:8-598:16:9	a
+sym	598:16:9-599:16:10	SymCloseBrace
+sym	600:16:11-601:16:12	SymOpenParen
+id	601:16:12-602:16:13	A
+sym	603:16:14-604:16:15	SymColon
+id	605:16:16-608:16:19	Set
+id	609:16:20-610:16:21	a
+sym	610:16:21-611:16:22	SymCloseParen
+sym	612:16:23-613:16:24	SymArrow
+id	614:16:25-617:16:28	Set
+#end	ok	16

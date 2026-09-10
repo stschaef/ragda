@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/Issue3131.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwData
+id	7:2:6-8:2:7	A
+sym	9:2:8-10:2:9	SymColon
+id	11:2:10-15:2:14	Set₁
+sym	16:2:15-17:2:16	SymArrow
+id	18:2:17-21:2:20	Set
+kw	22:2:21-27:2:26	KwWhere
+sym	30:3:3-30:3:3	SymOpenVirtualBrace
+id	30:3:3-31:3:4	C
+sym	32:3:5-33:3:6	SymColon
+sym	34:3:7-35:3:8	SymOpenParen
+id	35:3:8-36:3:9	S
+sym	37:3:10-38:3:11	SymColon
+id	39:3:12-43:3:16	Set₁
+sym	43:3:16-44:3:17	SymCloseParen
+sym	45:3:18-46:3:19	SymArrow
+id	47:3:20-48:3:21	A
+id	49:3:22-50:3:23	S
+#end	ok	19

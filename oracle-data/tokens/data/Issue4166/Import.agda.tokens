@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Issue4166/Import.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-31:2:30	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-31:2:30=Bool
+sym	33:4:1-33:4:1	SymVirtualSemi
+kw	33:4:1-39:4:7	KwModule
+qid	40:4:8-56:4:24	40:4:8-50:4:18=Issue4166	50:4:18-56:4:24=Import
+sym	57:4:25-58:4:26	SymOpenBrace
+id	58:4:26-59:4:27	b
+sym	60:4:28-61:4:29	SymColon
+id	62:4:30-66:4:34	Bool
+sym	66:4:34-67:4:35	SymCloseBrace
+kw	68:4:36-73:4:41	KwWhere
+sym	75:6:1-75:6:1	SymOpenVirtualBrace
+sym	75:6:1-75:6:1	SymCloseVirtualBrace
+sym	75:6:1-75:6:1	SymVirtualSemi
+kw	75:6:1-83:6:9	KwInstance
+sym	87:8:3-87:8:3	SymOpenVirtualBrace
+id	87:8:3-88:8:4	i
+sym	89:8:5-90:8:6	SymColon
+id	91:8:7-95:8:11	Bool
+sym	98:9:3-98:9:3	SymVirtualSemi
+id	98:9:3-99:9:4	i
+sym	100:9:5-101:9:6	SymEqual
+id	102:9:7-103:9:8	b
+#end	ok	25

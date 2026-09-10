@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Issue7856.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue7856
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-54:3:30	37:3:13-42:3:18=Agda	42:3:18-50:3:26=Builtin	50:3:26-54:3:30=Unit
+sym	56:5:1-56:5:1	SymVirtualSemi
+id	56:5:1-61:5:6	apply
+sym	62:5:7-63:5:8	SymColon
+sym	64:5:9-65:5:10	SymOpenParen
+id	65:5:10-68:5:13	Set
+sym	69:5:14-70:5:15	SymArrow
+id	71:5:16-74:5:19	Set
+sym	74:5:19-75:5:20	SymCloseParen
+sym	76:5:21-77:5:22	SymArrow
+id	78:5:23-81:5:26	Set
+sym	82:5:27-83:5:28	SymArrow
+id	84:5:29-87:5:32	Set
+sym	88:6:1-88:6:1	SymVirtualSemi
+id	88:6:1-93:6:6	apply
+id	94:6:7-95:6:8	f
+sym	96:6:9-97:6:10	SymEqual
+id	98:6:11-99:6:12	f
+comment	101:8:1-170:8:70	-- Reported by Javier Díaz, reproducer by Szumi Xie: extended lambdas
+comment	171:9:1-236:9:66	-- defined in type signatures should not belong to opaque blocks.
+sym	238:11:1-238:11:1	SymVirtualSemi
+kw	238:11:1-244:11:7	KwOpaque
+sym	247:12:3-247:12:3	SymOpenVirtualBrace
+id	247:12:3-251:12:7	test
+sym	252:12:8-253:12:9	SymColon
+id	254:12:10-259:12:15	apply
+sym	260:12:16-261:12:17	SymOpenParen
+sym	261:12:17-262:12:18	SymLambda
+sym	263:12:19-264:12:20	SymOpenBrace
+id	264:12:20-265:12:21	x
+sym	266:12:22-267:12:23	SymArrow
+id	268:12:24-269:12:25	x
+sym	269:12:25-270:12:26	SymCloseBrace
+sym	270:12:26-271:12:27	SymCloseParen
+id	272:12:28-273:12:29	⊤
+sym	276:13:3-276:13:3	SymVirtualSemi
+id	276:13:3-280:13:7	test
+sym	281:13:8-282:13:9	SymEqual
+id	283:13:10-285:13:12	tt
+sym	287:15:1-287:15:1	SymCloseVirtualBrace
+sym	287:15:1-287:15:1	SymVirtualSemi
+sym	287:15:1-288:15:2	SymUnderscore
+sym	289:15:3-290:15:4	SymColon
+id	291:15:5-292:15:6	⊤
+sym	293:16:1-293:16:1	SymVirtualSemi
+sym	293:16:1-294:16:2	SymUnderscore
+sym	295:16:3-296:16:4	SymEqual
+id	297:16:5-301:16:9	test
+#end	ok	57

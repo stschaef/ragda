@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/ImpossibleVerboseReduceM.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-15:1:15	-v
+str	16:1:16-29:1:29	impossible:10
+sym	30:1:30-33:1:33	SymClosePragma
+comment	34:2:1-69:2:36	-- Andreas, 2021-05-12, issue #5379
+sym	70:3:1-70:3:1	SymVirtualSemi
+kw	70:3:1-76:3:7	KwModule
+id	77:3:8-101:3:32	ImpossibleVerboseReduceM
+kw	102:3:33-107:3:38	KwWhere
+comment	109:5:1-162:5:54	-- Note: keep ReduceM as first word after IMPOSSIBLE!
+sym	163:6:1-163:6:1	SymOpenVirtualBrace
+sym	163:6:1-163:6:1	SymCloseVirtualBrace
+sym	163:6:1-163:6:1	SymVirtualSemi
+sym	163:6:1-166:6:4	SymOpenPragma
+kw	167:6:5-177:6:15	KwIMPOSSIBLE
+str	178:6:16-185:6:23	ReduceM
+str	186:6:24-192:6:30	should
+str	193:6:31-197:6:35	also
+str	198:6:36-203:6:41	print
+str	204:6:42-208:6:46	this
+str	209:6:47-214:6:52	debug
+str	215:6:53-223:6:61	message.
+sym	224:6:62-227:6:65	SymClosePragma
+comment	229:8:1-304:8:76	-- Should print the text after IMPOSSIBLE and then raise an internal error.
+#end	ok	26

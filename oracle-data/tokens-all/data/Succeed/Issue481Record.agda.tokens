@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Succeed/Issue481Record.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-22:1:22	Issue481Record
+kw	23:1:23-28:1:28	KwWhere
+sym	30:3:1-30:3:1	SymOpenVirtualBrace
+sym	30:3:1-30:3:1	SymCloseVirtualBrace
+sym	30:3:1-30:3:1	SymVirtualSemi
+kw	30:3:1-36:3:7	KwRecord
+id	37:3:8-51:3:22	Issue481Record
+sym	52:3:23-53:3:24	SymColon
+id	54:3:25-57:3:28	Set
+kw	58:3:29-63:3:34	KwWhere
+sym	64:4:1-64:4:1	SymOpenVirtualBrace
+sym	64:4:1-64:4:1	SymCloseVirtualBrace
+#end	ok	14

@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Succeed/Erased-cubical.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-36:1:36	--erased-cubical
+str	37:1:37-46:1:46	--erasure
+sym	47:1:47-50:1:50	SymClosePragma
+sym	52:3:1-52:3:1	SymVirtualSemi
+kw	52:3:1-58:3:7	KwModule
+id	59:3:8-73:3:22	Erased-cubical
+kw	74:3:23-79:3:28	KwWhere
+comment	81:5:1-127:5:47	-- Modules that use --cubical can be imported.
+sym	129:7:1-129:7:1	SymOpenVirtualBrace
+sym	129:7:1-129:7:1	SymCloseVirtualBrace
+sym	129:7:1-129:7:1	SymVirtualSemi
+kw	129:7:1-133:7:5	KwOpen
+kw	134:7:6-140:7:12	KwImport
+qid	141:7:13-169:7:41	141:7:13-156:7:28=Erased-cubical	156:7:28-169:7:41=Cubical-again
+comment	171:9:1-241:9:71	-- Code from such modules that was originally defined in modules using
+comment	242:10:1-310:10:69	-- --without-K or --erased-cubical can be used without restrictions.
+sym	312:12:1-312:12:1	SymVirtualSemi
+sym	312:12:1-313:12:2	SymUnderscore
+sym	314:12:3-315:12:4	SymColon
+sym	316:12:5-317:12:6	SymOpenBrace
+id	317:12:6-318:12:7	A
+sym	319:12:8-320:12:9	SymColon
+id	321:12:10-324:12:13	Set
+sym	324:12:13-325:12:14	SymCloseBrace
+sym	326:12:15-327:12:16	SymArrow
+id	328:12:17-329:12:18	A
+sym	330:12:19-331:12:20	SymArrow
+id	332:12:21-333:12:22	∥
+id	334:12:23-335:12:24	A
+id	336:12:25-338:12:27	∥ᴱ
+sym	339:13:1-339:13:1	SymVirtualSemi
+sym	339:13:1-340:13:2	SymUnderscore
+sym	341:13:3-342:13:4	SymEqual
+id	343:13:5-346:13:8	∣_∣
+sym	348:15:1-348:15:1	SymVirtualSemi
+sym	348:15:1-349:15:2	SymUnderscore
+sym	350:15:3-351:15:4	SymColon
+id	352:15:5-353:15:6	D
+sym	354:16:1-354:16:1	SymVirtualSemi
+sym	354:16:1-355:16:2	SymUnderscore
+sym	356:16:3-357:16:4	SymEqual
+id	358:16:5-359:16:6	c
+comment	361:18:1-431:18:71	-- Matching on an erased constructor that was defined in a module that
+comment	432:19:1-494:19:63	-- uses --cubical is fine, and makes it possible to use erased
+comment	495:20:1-533:20:39	-- definitions in the right-hand side.
+sym	535:22:1-535:22:1	SymVirtualSemi
+id	535:22:1-536:22:2	f
+sym	537:22:3-538:22:4	SymColon
+id	539:22:5-541:22:7	D′
+sym	542:22:8-543:22:9	SymArrow
+id	544:22:10-546:22:12	D′
+sym	547:23:1-547:23:1	SymVirtualSemi
+id	547:23:1-548:23:2	f
+id	549:23:3-551:23:5	c′
+sym	552:23:6-553:23:7	SymEqual
+id	554:23:8-556:23:10	c′
+#end	ok	60

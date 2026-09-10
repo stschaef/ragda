@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Σ.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-9:1:9	Σ
+kw	10:1:10-15:1:15	KwWhere
+sym	17:3:1-17:3:1	SymOpenVirtualBrace
+sym	17:3:1-17:3:1	SymCloseVirtualBrace
+sym	17:3:1-17:3:1	SymVirtualSemi
+id	17:3:1-18:3:2	A
+sym	19:3:3-20:3:4	SymColon
+id	21:3:5-25:3:9	Set₁
+sym	26:4:1-26:4:1	SymVirtualSemi
+id	26:4:1-27:4:2	A
+sym	28:4:3-29:4:4	SymEqual
+id	30:4:5-33:4:8	Set
+#end	ok	14

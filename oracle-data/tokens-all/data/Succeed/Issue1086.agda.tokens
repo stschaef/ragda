@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Succeed/Issue1086.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-06-15, issue #1086
+comment	37:2:1-58:2:22	-- Reported by Andrea
+comment	59:3:1-157:3:99	-- Fixed by Jesper in https://github.com/agda/agda/commit/242684bca62fabe43e125aefae7526be4b26a135
+sym	159:5:1-159:5:1	SymOpenVirtualBrace
+kw	159:5:1-163:5:5	KwOpen
+kw	164:5:6-170:5:12	KwImport
+qid	171:5:13-182:5:24	171:5:13-178:5:20=Common	178:5:20-182:5:24=Bool
+sym	183:6:1-183:6:1	SymVirtualSemi
+kw	183:6:1-187:6:5	KwOpen
+kw	188:6:6-194:6:12	KwImport
+qid	195:6:13-210:6:28	195:6:13-202:6:20=Common	202:6:20-210:6:28=Equality
+sym	212:8:1-212:8:1	SymVirtualSemi
+id	212:8:1-215:8:4	and
+sym	216:8:5-217:8:6	SymColon
+sym	218:8:7-219:8:8	SymOpenParen
+id	219:8:8-220:8:9	a
+id	221:8:10-222:8:11	b
+sym	223:8:12-224:8:13	SymColon
+id	225:8:14-229:8:18	Bool
+sym	229:8:18-230:8:19	SymCloseParen
+sym	231:8:20-232:8:21	SymArrow
+id	233:8:22-237:8:26	Bool
+sym	238:9:1-238:9:1	SymVirtualSemi
+id	238:9:1-241:9:4	and
+id	242:9:5-246:9:9	true
+id	248:9:11-249:9:12	b
+sym	250:9:13-251:9:14	SymEqual
+id	252:9:15-253:9:16	b
+sym	254:10:1-254:10:1	SymVirtualSemi
+id	254:10:1-257:10:4	and
+id	258:10:5-263:10:10	false
+id	264:10:11-265:10:12	b
+sym	266:10:13-267:10:14	SymEqual
+id	268:10:15-273:10:20	false
+sym	275:12:1-275:12:1	SymVirtualSemi
+id	275:12:1-279:12:5	test
+sym	280:12:6-281:12:7	SymColon
+kw	282:12:8-283:12:9	KwForall
+id	284:12:10-285:12:11	a
+id	286:12:12-287:12:13	b
+sym	288:12:14-289:12:15	SymArrow
+id	290:12:16-293:12:19	and
+id	294:12:20-295:12:21	a
+id	296:12:22-297:12:23	b
+id	298:12:24-299:12:25	≡
+id	300:12:26-304:12:30	true
+sym	305:12:31-306:12:32	SymArrow
+id	307:12:33-308:12:34	a
+id	309:12:35-310:12:36	≡
+id	311:12:37-315:12:41	true
+sym	316:13:1-316:13:1	SymVirtualSemi
+id	316:13:1-320:13:5	test
+id	321:13:6-325:13:10	true
+id	326:13:11-330:13:15	true
+id	331:13:16-335:13:20	refl
+sym	336:13:21-337:13:22	SymEqual
+id	338:13:23-342:13:27	refl
+comment	344:15:1-362:15:19	-- Should succeed.
+#end	ok	58

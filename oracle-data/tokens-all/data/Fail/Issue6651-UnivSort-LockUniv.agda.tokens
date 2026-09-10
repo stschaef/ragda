@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	Fail/Issue6651-UnivSort-LockUniv.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-19, issue #6651
+comment	37:2:1-72:2:36	-- LockUniv is not a successor sort
+sym	74:4:1-74:4:1	SymOpenVirtualBrace
+sym	74:4:1-77:4:4	SymOpenPragma
+kw	78:4:5-85:4:12	KwOPTIONS
+str	86:4:13-95:4:22	--guarded
+sym	96:4:23-99:4:26	SymClosePragma
+sym	101:6:1-101:6:1	SymVirtualSemi
+kw	101:6:1-105:6:5	KwOpen
+kw	106:6:6-112:6:12	KwImport
+qid	113:6:13-127:6:27	113:6:13-118:6:18=Agda	118:6:18-127:6:27=Primitive
+sym	129:8:1-129:8:1	SymVirtualSemi
+id	129:8:1-134:8:6	BEGIN
+sym	135:8:7-136:8:8	SymEqual
+id	137:8:9-141:8:13	Set₁
+sym	142:9:1-142:9:1	SymVirtualSemi
+id	142:9:1-145:9:4	END
+sym	148:9:7-149:9:8	SymEqual
+id	150:9:9-153:9:12	Set
+sym	155:11:1-155:11:1	SymVirtualSemi
+kw	155:11:1-164:11:10	KwPrimitive
+sym	167:12:3-167:12:3	SymOpenVirtualBrace
+id	167:12:3-179:12:15	primLockUniv
+sym	180:12:16-181:12:17	SymColon
+sym	182:12:18-183:12:19	SymUnderscore
+sym	185:14:1-185:14:1	SymCloseVirtualBrace
+sym	185:14:1-185:14:1	SymVirtualSemi
+id	185:14:1-197:14:13	mutual-block
+sym	198:14:14-199:14:15	SymColon
+id	200:14:16-205:14:21	BEGIN
+sym	207:16:1-207:16:1	SymVirtualSemi
+id	207:16:1-208:16:2	Ω
+sym	209:16:3-210:16:4	SymColon
+id	211:16:5-223:16:17	primLockUniv
+sym	224:17:1-224:17:1	SymVirtualSemi
+id	224:17:1-225:17:2	Ω
+sym	226:17:3-227:17:4	SymEqual
+sym	228:17:5-229:17:6	SymUnderscore
+comment	230:17:7-244:17:21	-- No solution
+sym	246:19:1-246:19:1	SymVirtualSemi
+id	246:19:1-248:19:3	id
+sym	249:19:4-250:19:5	SymColon
+sym	251:19:6-252:19:7	SymOpenParen
+id	252:19:7-253:19:8	A
+sym	254:19:9-255:19:10	SymColon
+id	256:19:11-257:19:12	Ω
+sym	257:19:12-258:19:13	SymCloseParen
+sym	259:19:14-260:19:15	SymArrow
+id	261:19:16-262:19:17	A
+sym	263:19:18-264:19:19	SymArrow
+id	265:19:20-266:19:21	A
+sym	267:20:1-267:20:1	SymVirtualSemi
+id	267:20:1-269:20:3	id
+id	270:20:4-271:20:5	A
+id	272:20:6-273:20:7	x
+sym	274:20:8-275:20:9	SymEqual
+id	276:20:10-277:20:11	x
+sym	279:22:1-279:22:1	SymVirtualSemi
+id	279:22:1-291:22:13	mutual-block
+sym	292:22:14-293:22:15	SymEqual
+id	294:22:16-297:22:19	END
+comment	299:24:1-361:24:63	-- Expect a hard error, rather than just unsolved constraints:
+comment	362:25:1-364:25:3	--
+comment	365:26:1-394:26:30	-- univSort _ != primLockUniv
+#end	ok	64

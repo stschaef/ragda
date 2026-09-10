@@ -1,0 +1,78 @@
+#agda-tokens	1
+#file	Succeed/Issue822.agda
+#filetype	AgdaFileType
+comment	1:1:1-64:1:64	-- {-# OPTIONS -v tc.lhs:40 #-} {-# OPTIONS -v scope.pat:40 #-}
+sym	65:2:1-65:2:1	SymOpenVirtualBrace
+kw	65:2:1-71:2:7	KwModule
+id	72:2:8-80:2:16	Issue822
+kw	81:2:17-86:2:22	KwWhere
+sym	88:4:1-88:4:1	SymOpenVirtualBrace
+sym	88:4:1-88:4:1	SymCloseVirtualBrace
+sym	88:4:1-88:4:1	SymVirtualSemi
+kw	88:4:1-94:4:7	KwModule
+id	95:4:8-97:4:10	M₁
+kw	98:4:11-103:4:16	KwWhere
+sym	107:6:3-107:6:3	SymOpenVirtualBrace
+kw	107:6:3-116:6:12	KwPostulate
+sym	117:6:13-117:6:13	SymOpenVirtualBrace
+id	117:6:13-120:6:16	[_]
+sym	121:6:17-122:6:18	SymColon
+id	123:6:19-126:6:22	Set
+sym	128:8:1-128:8:1	SymCloseVirtualBrace
+sym	128:8:1-128:8:1	SymCloseVirtualBrace
+sym	128:8:1-128:8:1	SymVirtualSemi
+kw	128:8:1-134:8:7	KwModule
+id	135:8:8-137:8:10	M₂
+kw	138:8:11-143:8:16	KwWhere
+sym	147:10:3-147:10:3	SymOpenVirtualBrace
+kw	147:10:3-151:10:7	KwData
+id	152:10:8-153:10:9	D
+sym	154:10:10-155:10:11	SymColon
+id	156:10:12-160:10:16	Set₁
+kw	161:10:17-166:10:22	KwWhere
+sym	171:11:5-171:11:5	SymOpenVirtualBrace
+id	171:11:5-174:11:8	[_]
+sym	175:11:9-176:11:10	SymColon
+id	177:11:11-180:11:14	Set
+sym	181:11:15-182:11:16	SymArrow
+id	183:11:17-184:11:18	D
+sym	186:13:1-186:13:1	SymCloseVirtualBrace
+sym	186:13:1-186:13:1	SymCloseVirtualBrace
+sym	186:13:1-186:13:1	SymVirtualSemi
+kw	186:13:1-190:13:5	KwOpen
+id	191:13:6-193:13:8	M₁
+sym	194:14:1-194:14:1	SymVirtualSemi
+kw	194:14:1-198:14:5	KwOpen
+id	199:14:6-201:14:8	M₂
+sym	203:16:1-203:16:1	SymVirtualSemi
+id	203:16:1-206:16:4	Foo
+sym	207:16:5-208:16:6	SymColon
+id	209:16:7-210:16:8	D
+sym	211:16:9-212:16:10	SymArrow
+id	213:16:11-216:16:14	Set
+sym	217:17:1-217:17:1	SymVirtualSemi
+id	217:17:1-220:17:4	Foo
+id	221:17:5-222:17:6	[
+id	223:17:7-224:17:8	A
+id	225:17:9-226:17:10	]
+sym	227:17:11-228:17:12	SymEqual
+id	229:17:13-230:17:14	A
+comment	232:19:1-257:19:26	-- Strange error message:
+comment	259:21:1-278:21:20	-- Bug.agda:16,1-14
+comment	279:22:1-343:22:65	-- Left hand side gives too many arguments to a function of type
+comment	344:23:1-354:23:11	-- D → Set
+comment	355:24:1-418:24:64	-- when checking that the clause Foo [ A ] = A has type D → Set
+comment	420:26:1-481:26:62	-- If the two open statements are swapped, then we get a more
+comment	482:27:1-510:27:29	-- reasonable error message:
+comment	512:29:1-531:29:20	-- Bug.agda:16,1-10
+comment	532:30:1-583:30:52	-- Ambiguous name [_]. It could refer to any one of
+comment	584:31:1-626:31:43	--   M₂.[_] bound at [...]/Bug.agda:10,5-8
+comment	627:32:1-670:32:44	--   M₁.[_] bound at [...]/Bug.agda:5,13-16
+comment	671:33:1-740:33:70	-- when scope checking the left-hand side Foo [ A ] in the definition
+comment	741:34:1-750:34:10	-- of Foo
+comment	752:36:1-813:36:62	-- One could perhaps also argue that the code above should be
+comment	814:37:1-883:37:70	-- syntactically correct, because M₁.[_] can't be used in the pattern
+comment	884:38:1-912:38:29	-- (except for under a dot).
+comment	914:40:1-936:40:23	-- Andreas, 2013-03-21
+comment	937:41:1-953:41:17	-- Accepted now.
+#end	ok	74

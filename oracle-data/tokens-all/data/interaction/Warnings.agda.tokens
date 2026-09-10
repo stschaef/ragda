@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	interaction/Warnings.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+sym	30:3:1-30:3:1	SymVirtualSemi
+kw	30:3:1-36:3:7	KwModule
+id	37:3:8-45:3:16	Warnings
+kw	46:3:17-51:3:22	KwWhere
+comment	53:5:1-76:5:24	-- empty rewrite pragma
+sym	77:6:1-77:6:1	SymOpenVirtualBrace
+sym	77:6:1-77:6:1	SymCloseVirtualBrace
+sym	77:6:1-77:6:1	SymVirtualSemi
+sym	77:6:1-80:6:4	SymOpenPragma
+kw	81:6:5-88:6:12	KwREWRITE
+sym	89:6:13-92:6:16	SymClosePragma
+comment	94:8:1-123:8:30	-- termination checking error
+sym	124:9:1-124:9:1	SymVirtualSemi
+id	124:9:1-125:9:2	A
+sym	126:9:3-127:9:4	SymColon
+id	128:9:5-131:9:8	Set
+sym	132:10:1-132:10:1	SymVirtualSemi
+id	132:10:1-133:10:2	A
+sym	134:10:3-135:10:4	SymEqual
+id	136:10:5-137:10:6	A
+sym	139:12:1-139:12:1	SymVirtualSemi
+kw	139:12:1-143:12:5	KwData
+id	144:12:6-147:12:9	Nat
+sym	148:12:10-149:12:11	SymColon
+id	150:12:12-153:12:15	Set
+kw	154:12:16-159:12:21	KwWhere
+sym	162:13:3-162:13:3	SymOpenVirtualBrace
+id	162:13:3-166:13:7	zero
+sym	167:13:8-168:13:9	SymColon
+id	169:13:10-172:13:13	Nat
+sym	175:14:3-175:14:3	SymVirtualSemi
+id	175:14:3-178:14:6	suc
+sym	179:14:7-180:14:8	SymColon
+id	181:14:9-184:14:12	Nat
+sym	185:14:13-187:14:15	SymArrow
+id	188:14:16-191:14:19	Nat
+sym	193:16:1-193:16:1	SymCloseVirtualBrace
+sym	193:16:1-193:16:1	SymVirtualSemi
+sym	193:16:1-196:16:4	SymOpenPragma
+kw	197:16:5-204:16:12	KwBUILTIN
+str	205:16:13-212:16:20	NATURAL
+str	213:16:21-216:16:24	Nat
+sym	217:16:25-220:16:28	SymClosePragma
+comment	222:18:1-248:18:27	-- deprecated BUILTIN ZERO
+sym	249:19:1-249:19:1	SymVirtualSemi
+sym	249:19:1-252:19:4	SymOpenPragma
+kw	253:19:5-260:19:12	KwBUILTIN
+str	261:19:13-265:19:17	ZERO
+str	266:19:18-270:19:22	zero
+sym	271:19:23-274:19:26	SymClosePragma
+comment	276:21:1-291:21:16	-- An open goal
+sym	292:22:1-292:22:1	SymVirtualSemi
+id	292:22:1-293:22:2	g
+sym	294:22:3-295:22:4	SymColon
+id	296:22:5-299:22:8	Set
+sym	300:23:1-300:23:1	SymVirtualSemi
+id	300:23:1-301:23:2	g
+sym	302:23:3-303:23:4	SymEqual
+sym	304:23:5-308:23:9	SymQuestionMark
+#end	ok	64

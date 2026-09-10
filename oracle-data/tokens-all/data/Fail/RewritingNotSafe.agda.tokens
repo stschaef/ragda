@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Fail/RewritingNotSafe.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2015-08-26
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+sym	24:2:1-27:2:4	SymOpenPragma
+kw	28:2:5-35:2:12	KwOPTIONS
+str	36:2:13-47:2:24	--rewriting
+sym	48:2:25-51:2:28	SymClosePragma
+comment	52:2:29-72:2:49	-- Should give error
+sym	74:4:1-74:4:1	SymVirtualSemi
+kw	74:4:1-78:4:5	KwOpen
+kw	79:4:6-85:4:12	KwImport
+qid	86:4:13-107:4:34	86:4:13-91:4:18=Agda	91:4:18-99:4:26=Builtin	99:4:26-107:4:34=Equality
+sym	108:5:1-108:5:1	SymVirtualSemi
+kw	108:5:1-112:5:5	KwOpen
+kw	113:5:6-119:5:12	KwImport
+qid	120:5:13-131:5:24	120:5:13-127:5:20=Common	127:5:20-131:5:24=List
+sym	133:7:1-133:7:1	SymVirtualSemi
+sym	133:7:1-136:7:4	SymOpenPragma
+kw	137:7:5-144:7:12	KwBUILTIN
+kw	145:7:13-152:7:20	KwREWRITE
+str	153:7:21-156:7:24	_≡_
+sym	157:7:25-160:7:28	SymClosePragma
+sym	162:9:1-162:9:1	SymVirtualSemi
+id	162:9:1-171:9:10	lengthMap
+sym	172:9:11-173:9:12	SymColon
+sym	174:9:13-175:9:14	SymOpenBrace
+id	175:9:14-176:9:15	A
+id	177:9:16-178:9:17	B
+sym	179:9:18-180:9:19	SymColon
+id	181:9:20-184:9:23	Set
+sym	184:9:23-185:9:24	SymCloseBrace
+sym	186:9:25-187:9:26	SymOpenParen
+id	187:9:26-188:9:27	f
+sym	189:9:28-190:9:29	SymColon
+id	191:9:30-192:9:31	A
+sym	193:9:32-194:9:33	SymArrow
+id	195:9:34-196:9:35	B
+sym	196:9:35-197:9:36	SymCloseParen
+sym	198:9:37-199:9:38	SymOpenParen
+id	199:9:38-201:9:40	xs
+sym	202:9:41-203:9:42	SymColon
+id	204:9:43-208:9:47	List
+id	209:9:48-210:9:49	A
+sym	210:9:49-211:9:50	SymCloseParen
+sym	212:9:51-213:9:52	SymArrow
+id	226:10:13-232:10:19	length
+sym	233:10:20-234:10:21	SymOpenParen
+id	234:10:21-237:10:24	map
+id	238:10:25-239:10:26	f
+id	240:10:27-242:10:29	xs
+sym	242:10:29-243:10:30	SymCloseParen
+id	244:10:31-245:10:32	≡
+id	246:10:33-252:10:39	length
+id	253:10:40-255:10:42	xs
+sym	256:11:1-256:11:1	SymVirtualSemi
+id	256:11:1-265:11:10	lengthMap
+id	266:11:11-267:11:12	f
+id	268:11:13-270:11:15	[]
+sym	271:11:16-272:11:17	SymEqual
+id	273:11:18-277:11:22	refl
+sym	278:12:1-278:12:1	SymVirtualSemi
+id	278:12:1-287:12:10	lengthMap
+id	288:12:11-289:12:12	f
+sym	290:12:13-291:12:14	SymOpenParen
+id	291:12:14-292:12:15	x
+id	293:12:16-294:12:17	∷
+id	295:12:18-297:12:20	xs
+sym	297:12:20-298:12:21	SymCloseParen
+kw	299:12:22-306:12:29	KwRewrite
+id	307:12:30-316:12:39	lengthMap
+id	317:12:40-318:12:41	f
+id	319:12:42-321:12:44	xs
+sym	322:12:45-323:12:46	SymEqual
+id	324:12:47-328:12:51	refl
+sym	330:14:1-330:14:1	SymVirtualSemi
+sym	330:14:1-333:14:4	SymOpenPragma
+kw	334:14:5-341:14:12	KwREWRITE
+str	342:14:13-351:14:22	lengthMap
+sym	352:14:23-355:14:26	SymClosePragma
+#end	ok	78

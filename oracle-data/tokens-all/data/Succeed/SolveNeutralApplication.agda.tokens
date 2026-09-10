@@ -1,0 +1,121 @@
+#agda-tokens	1
+#file	Succeed/SolveNeutralApplication.agda
+#filetype	AgdaFileType
+comment	2:2:1-56:2:55	-- This example comes from the discussion on Issue423.
+sym	57:3:1-57:3:1	SymOpenVirtualBrace
+kw	57:3:1-63:3:7	KwModule
+id	64:3:8-87:3:31	SolveNeutralApplication
+kw	88:3:32-93:3:37	KwWhere
+sym	95:5:1-95:5:1	SymOpenVirtualBrace
+sym	95:5:1-95:5:1	SymCloseVirtualBrace
+sym	95:5:1-95:5:1	SymVirtualSemi
+kw	95:5:1-104:5:10	KwPostulate
+sym	107:6:3-107:6:3	SymOpenVirtualBrace
+id	107:6:3-108:6:4	A
+sym	109:6:5-110:6:6	SymColon
+id	111:6:7-114:6:10	Set
+sym	117:7:3-117:7:3	SymVirtualSemi
+id	117:7:3-118:7:4	a
+id	119:7:5-120:7:6	b
+sym	121:7:7-122:7:8	SymColon
+id	123:7:9-124:7:10	A
+sym	127:8:3-127:8:3	SymVirtualSemi
+id	127:8:3-128:8:4	T
+sym	129:8:5-130:8:6	SymColon
+id	131:8:7-132:8:8	A
+sym	133:8:9-134:8:10	SymArrow
+id	135:8:11-138:8:14	Set
+sym	141:9:3-141:9:3	SymVirtualSemi
+id	141:9:3-144:9:6	mkT
+sym	145:9:7-146:9:8	SymColon
+kw	147:9:9-148:9:10	KwForall
+id	149:9:11-150:9:12	a
+sym	151:9:13-152:9:14	SymArrow
+id	153:9:15-154:9:16	T
+id	155:9:17-156:9:18	a
+sym	159:10:3-159:10:3	SymVirtualSemi
+id	159:10:3-166:10:10	phantom
+sym	167:10:11-168:10:12	SymColon
+id	169:10:13-170:10:14	A
+sym	171:10:15-172:10:16	SymArrow
+id	173:10:17-174:10:18	A
+sym	175:10:19-176:10:20	SymArrow
+id	177:10:21-178:10:22	A
+sym	180:12:1-180:12:1	SymCloseVirtualBrace
+sym	180:12:1-180:12:1	SymVirtualSemi
+kw	180:12:1-184:12:5	KwData
+id	185:12:6-189:12:10	Bool
+sym	190:12:11-191:12:12	SymColon
+id	192:12:13-195:12:16	Set
+kw	196:12:17-201:12:22	KwWhere
+sym	204:13:3-204:13:3	SymOpenVirtualBrace
+id	204:13:3-208:13:7	true
+id	209:13:8-214:13:13	false
+sym	215:13:14-216:13:15	SymColon
+id	217:13:16-221:13:20	Bool
+sym	223:15:1-223:15:1	SymCloseVirtualBrace
+sym	223:15:1-223:15:1	SymVirtualSemi
+id	223:15:1-224:15:2	f
+sym	225:15:3-226:15:4	SymColon
+id	227:15:5-231:15:9	Bool
+sym	232:15:10-233:15:11	SymArrow
+id	234:15:12-235:15:13	A
+sym	236:15:14-237:15:15	SymArrow
+id	238:15:16-239:15:17	A
+sym	240:16:1-240:16:1	SymVirtualSemi
+id	240:16:1-241:16:2	f
+id	242:16:3-246:16:7	true
+id	248:16:9-249:16:10	x
+sym	250:16:11-251:16:12	SymEqual
+id	252:16:13-259:16:20	phantom
+id	260:16:21-261:16:22	x
+id	262:16:23-263:16:24	a
+sym	264:17:1-264:17:1	SymVirtualSemi
+id	264:17:1-265:17:2	f
+id	266:17:3-271:17:8	false
+id	272:17:9-273:17:10	x
+sym	274:17:11-275:17:12	SymEqual
+id	276:17:13-283:17:20	phantom
+id	284:17:21-285:17:22	x
+id	286:17:23-287:17:24	b
+comment	288:18:1-352:18:65	-- Andreas, 2012-09-07: the original f did not have "phantom x",
+comment	353:19:1-417:19:65	-- thus, x was cleary unused.  With fixing issue 691 Agda tracks
+comment	418:20:1-484:20:67	-- constant functions in the type system, thus, reasoning as below
+comment	485:21:1-548:21:64	-- no longer works.  We have to make f use its second argument.
+comment	550:23:1-580:23:31	-- We can solve the constraint
+comment	581:24:1-601:24:21	--   f x _4 == f x y
+comment	602:25:1-609:25:8	-- with
+comment	610:26:1-622:26:13	--   _4 := y
+comment	623:27:1-664:27:42	-- since the application of f is neutral.
+sym	665:28:1-665:28:1	SymVirtualSemi
+id	665:28:1-666:28:2	g
+sym	667:28:3-668:28:4	SymColon
+sym	669:28:5-670:28:6	SymOpenParen
+id	670:28:6-671:28:7	x
+sym	672:28:8-673:28:9	SymColon
+id	674:28:10-678:28:14	Bool
+sym	678:28:14-679:28:15	SymCloseParen
+sym	679:28:15-680:28:16	SymOpenParen
+id	680:28:16-681:28:17	y
+sym	682:28:18-683:28:19	SymColon
+id	684:28:20-685:28:21	A
+sym	685:28:21-686:28:22	SymCloseParen
+sym	687:28:23-688:28:24	SymArrow
+id	689:28:25-690:28:26	T
+sym	691:28:27-692:28:28	SymOpenParen
+id	692:28:28-693:28:29	f
+id	694:28:30-695:28:31	x
+id	696:28:32-697:28:33	y
+sym	697:28:33-698:28:34	SymCloseParen
+sym	699:29:1-699:29:1	SymVirtualSemi
+id	699:29:1-700:29:2	g
+id	701:29:3-702:29:4	x
+id	703:29:5-704:29:6	y
+sym	705:29:7-706:29:8	SymEqual
+id	707:29:9-710:29:12	mkT
+sym	711:29:13-712:29:14	SymOpenParen
+id	712:29:14-713:29:15	f
+id	714:29:16-715:29:17	x
+sym	716:29:18-717:29:19	SymUnderscore
+sym	717:29:19-718:29:20	SymCloseParen
+#end	ok	117

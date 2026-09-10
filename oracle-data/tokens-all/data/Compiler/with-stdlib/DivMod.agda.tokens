@@ -1,0 +1,118 @@
+#agda-tokens	1
+#file	Compiler/with-stdlib/DivMod.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-38:3:7	KwModule
+id	39:3:8-45:3:14	DivMod
+kw	46:3:15-51:3:20	KwWhere
+sym	53:5:1-53:5:1	SymOpenVirtualBrace
+sym	53:5:1-53:5:1	SymCloseVirtualBrace
+sym	53:5:1-53:5:1	SymVirtualSemi
+kw	53:5:1-57:5:5	KwOpen
+kw	58:5:6-64:5:12	KwImport
+id	65:5:13-67:5:15	IO
+sym	68:6:1-68:6:1	SymVirtualSemi
+kw	68:6:1-72:6:5	KwOpen
+kw	73:6:6-79:6:12	KwImport
+qid	80:6:13-88:6:21	80:6:13-85:6:18=Data	85:6:18-88:6:21=Nat
+sym	89:7:1-89:7:1	SymVirtualSemi
+kw	89:7:1-93:7:5	KwOpen
+kw	94:7:6-100:7:12	KwImport
+qid	101:7:13-116:7:28	101:7:13-106:7:18=Data	106:7:18-110:7:22=Nat	110:7:22-116:7:28=DivMod
+sym	117:8:1-117:8:1	SymVirtualSemi
+kw	117:8:1-121:8:5	KwOpen
+kw	122:8:6-128:8:12	KwImport
+qid	129:8:13-152:8:36	129:8:13-136:8:20=Codata	136:8:20-144:8:28=Musical	144:8:28-152:8:36=Notation
+sym	153:9:1-153:9:1	SymVirtualSemi
+kw	153:9:1-157:9:5	KwOpen
+kw	158:9:6-164:9:12	KwImport
+qid	165:9:13-181:9:29	165:9:13-170:9:18=Data	170:9:18-177:9:25=String	177:9:25-181:9:29=Base
+sym	182:10:1-182:10:1	SymVirtualSemi
+kw	182:10:1-186:10:5	KwOpen
+kw	187:10:6-193:10:12	KwImport
+qid	194:10:13-207:10:26	194:10:13-199:10:18=Data	199:10:18-203:10:22=Fin	203:10:22-207:10:26=Base
+kw	208:10:27-213:10:32	KwUsing
+sym	214:10:33-215:10:34	SymOpenParen
+id	215:10:34-218:10:37	toℕ
+sym	218:10:37-219:10:38	SymCloseParen
+sym	220:11:1-220:11:1	SymVirtualSemi
+kw	220:11:1-224:11:5	KwOpen
+kw	225:11:6-231:11:12	KwImport
+id	232:11:13-237:11:18	Level
+kw	238:11:19-243:11:24	KwUsing
+sym	244:11:25-245:11:26	SymOpenParen
+id	245:11:26-247:11:28	0ℓ
+sym	247:11:28-248:11:29	SymCloseParen
+sym	250:13:1-250:13:1	SymVirtualSemi
+id	250:13:1-251:13:2	g
+sym	252:13:3-253:13:4	SymColon
+id	254:13:5-255:13:6	ℕ
+sym	256:14:1-256:14:1	SymVirtualSemi
+id	256:14:1-257:14:2	g
+sym	258:14:3-259:14:4	SymEqual
+lit	260:14:5-261:14:6	LitNat	7
+id	262:14:7-265:14:10	div
+lit	266:14:11-267:14:12	LitNat	5
+sym	269:16:1-269:16:1	SymVirtualSemi
+id	269:16:1-270:16:2	k
+sym	271:16:3-272:16:4	SymColon
+id	273:16:5-274:16:6	ℕ
+sym	275:17:1-275:17:1	SymVirtualSemi
+id	275:17:1-276:17:2	k
+sym	277:17:3-278:17:4	SymEqual
+id	279:17:5-282:17:8	toℕ
+sym	283:17:9-284:17:10	SymOpenParen
+lit	284:17:10-285:17:11	LitNat	7
+id	286:17:12-289:17:15	mod
+lit	290:17:16-291:17:17	LitNat	5
+sym	291:17:17-292:17:18	SymCloseParen
+sym	294:19:1-294:19:1	SymVirtualSemi
+id	294:19:1-301:19:8	showNat
+sym	302:19:9-303:19:10	SymColon
+id	304:19:11-305:19:12	ℕ
+sym	306:19:13-307:19:14	SymArrow
+id	308:19:15-314:19:21	String
+sym	315:20:1-315:20:1	SymVirtualSemi
+id	315:20:1-322:20:8	showNat
+id	323:20:9-327:20:13	zero
+sym	328:20:14-329:20:15	SymEqual
+lit	330:20:16-333:20:19	LitString	Z
+sym	334:21:1-334:21:1	SymVirtualSemi
+id	334:21:1-341:21:8	showNat
+sym	342:21:9-343:21:10	SymOpenParen
+id	343:21:10-346:21:13	suc
+id	347:21:14-348:21:15	x
+sym	348:21:15-349:21:16	SymCloseParen
+sym	350:21:17-351:21:18	SymEqual
+lit	352:21:19-357:21:24	LitString	S (
+id	358:21:25-360:21:27	++
+id	361:21:28-368:21:35	showNat
+id	369:21:36-370:21:37	x
+id	371:21:38-373:21:40	++
+lit	374:21:41-377:21:44	LitString	)
+sym	379:23:1-379:23:1	SymVirtualSemi
+id	379:23:1-383:23:5	main
+sym	384:23:6-385:23:7	SymEqual
+id	386:23:8-389:23:11	run
+sym	390:23:12-391:23:13	SymOpenBrace
+id	391:23:13-393:23:15	0ℓ
+sym	393:23:15-394:23:16	SymCloseBrace
+sym	395:23:17-396:23:18	SymOpenParen
+id	396:23:18-404:23:26	putStrLn
+sym	405:23:27-406:23:28	SymOpenParen
+id	406:23:28-413:23:35	showNat
+id	414:23:36-415:23:37	g
+sym	415:23:37-416:23:38	SymCloseParen
+id	417:23:39-419:23:41	>>
+id	420:23:42-428:23:50	putStrLn
+sym	429:23:51-430:23:52	SymOpenParen
+id	430:23:52-437:23:59	showNat
+id	438:23:60-439:23:61	k
+sym	439:23:61-440:23:62	SymCloseParen
+sym	440:23:62-441:23:63	SymCloseParen
+#end	ok	114

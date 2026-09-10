@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	Compiler/with-stdlib/ShowNat.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-38:3:7	KwModule
+id	39:3:8-46:3:15	ShowNat
+kw	47:3:16-52:3:21	KwWhere
+sym	54:5:1-54:5:1	SymOpenVirtualBrace
+sym	54:5:1-54:5:1	SymCloseVirtualBrace
+sym	54:5:1-54:5:1	SymVirtualSemi
+kw	54:5:1-58:5:5	KwOpen
+kw	59:5:6-65:5:12	KwImport
+id	66:5:13-68:5:15	IO
+sym	69:6:1-69:6:1	SymVirtualSemi
+kw	69:6:1-73:6:5	KwOpen
+kw	74:6:6-80:6:12	KwImport
+qid	81:6:13-90:6:22	81:6:13-86:6:18=Data	86:6:18-90:6:22=Unit
+sym	91:7:1-91:7:1	SymVirtualSemi
+kw	91:7:1-95:7:5	KwOpen
+kw	96:7:6-102:7:12	KwImport
+qid	103:7:13-116:7:26	103:7:13-108:7:18=Data	108:7:18-112:7:22=Nat	112:7:22-116:7:26=Show
+sym	117:8:1-117:8:1	SymVirtualSemi
+kw	117:8:1-121:8:5	KwOpen
+kw	122:8:6-128:8:12	KwImport
+id	129:8:13-134:8:18	Level
+kw	135:8:19-140:8:24	KwUsing
+sym	141:8:25-142:8:26	SymOpenParen
+id	142:8:26-144:8:28	0ℓ
+sym	144:8:28-145:8:29	SymCloseParen
+sym	147:10:1-147:10:1	SymVirtualSemi
+id	147:10:1-151:10:5	main
+sym	152:10:6-153:10:7	SymEqual
+id	154:10:8-157:10:11	run
+sym	158:10:12-159:10:13	SymOpenBrace
+id	159:10:13-161:10:15	0ℓ
+sym	161:10:15-162:10:16	SymCloseBrace
+sym	163:10:17-164:10:18	SymOpenParen
+id	164:10:18-172:10:26	putStrLn
+sym	173:10:27-174:10:28	SymOpenParen
+qid	174:10:28-192:10:46	174:10:28-179:10:33=Data	179:10:33-183:10:37=Nat	183:10:37-188:10:42=Show	188:10:42-192:10:46=show
+lit	193:10:47-195:10:49	LitNat	10
+sym	195:10:49-196:10:50	SymCloseParen
+sym	196:10:50-197:10:51	SymCloseParen
+#end	ok	45

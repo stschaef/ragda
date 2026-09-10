@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Fail/Issue3289a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-29:1:29	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-29:1:29=Nat
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-37:3:7	KwRecord
+id	38:3:8-39:3:9	R
+sym	40:3:10-41:3:11	SymColon
+id	42:3:12-45:3:15	Set
+kw	46:3:16-51:3:21	KwWhere
+sym	54:4:3-54:4:3	SymOpenVirtualBrace
+kw	54:4:3-59:4:8	KwField
+sym	64:5:5-64:5:5	SymOpenVirtualBrace
+id	64:5:5-65:5:6	x
+sym	66:5:7-67:5:8	SymColon
+id	68:5:9-71:5:12	Nat
+sym	73:7:1-73:7:1	SymCloseVirtualBrace
+sym	73:7:1-73:7:1	SymCloseVirtualBrace
+sym	73:7:1-73:7:1	SymVirtualSemi
+kw	73:7:1-77:7:5	KwOpen
+id	78:7:6-79:7:7	R
+sym	80:7:8-82:7:10	SymDoubleOpenBrace False
+sym	82:7:10-85:7:13	SymEllipsis
+sym	85:7:13-86:7:14	SymCloseBrace
+sym	86:7:14-87:7:15	SymCloseBrace
+sym	89:9:1-89:9:1	SymVirtualSemi
+id	89:9:1-91:9:3	f₁
+id	92:9:4-94:9:6	f₂
+sym	95:9:7-96:9:8	SymColon
+id	97:9:9-98:9:10	R
+comment	100:11:1-116:11:17	-- This is fine.
+sym	117:12:1-117:12:1	SymVirtualSemi
+id	117:12:1-118:12:2	x
+sym	119:12:3-120:12:4	SymDoubleOpenBrace True
+id	121:12:5-123:12:7	f₁
+sym	124:12:8-125:12:9	SymDoubleCloseBrace True
+sym	126:12:10-127:12:11	SymEqual
+lit	128:12:12-129:12:13	LitNat	0
+comment	131:14:1-171:14:41	-- WAS: THIS WORKS BUT MAKES NO SENSE!!!
+sym	172:15:1-172:15:1	SymVirtualSemi
+id	172:15:1-174:15:3	f₂
+sym	175:15:4-176:15:5	SymDot
+sym	176:15:5-177:15:6	SymDoubleOpenBrace True
+id	178:15:7-179:15:8	x
+sym	180:15:9-181:15:10	SymDoubleCloseBrace True
+sym	182:15:11-183:15:12	SymEqual
+lit	184:15:13-185:15:14	LitNat	0
+comment	187:17:1-225:17:39	-- error: [CannotEliminateWithPattern]
+comment	226:18:1-313:18:88	-- Cannot eliminate type R with dot pattern ⦃ .x ⦄ (did you supply too many arguments?)
+comment	314:19:1-356:19:43	-- when checking the clause left hand side
+comment	357:20:1-369:20:13	-- f₂ ⦃ .x ⦄
+#end	ok	51

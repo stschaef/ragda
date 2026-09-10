@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Issue3326.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--prop
+str	20:1:20-34:1:34	--type-in-type
+sym	35:1:35-38:1:38	SymClosePragma
+sym	40:3:1-40:3:1	SymVirtualSemi
+kw	40:3:1-46:3:7	KwRecord
+id	47:3:8-48:3:9	×
+sym	49:3:10-50:3:11	SymOpenParen
+id	50:3:11-51:3:12	A
+id	52:3:13-53:3:14	B
+sym	54:3:15-55:3:16	SymColon
+id	56:3:17-60:3:21	Prop
+sym	60:3:21-61:3:22	SymCloseParen
+sym	62:3:23-63:3:24	SymColon
+id	64:3:25-68:3:29	Prop
+kw	69:3:30-74:3:35	KwWhere
+sym	77:4:3-77:4:3	SymOpenVirtualBrace
+kw	77:4:3-82:4:8	KwField
+sym	87:5:5-87:5:5	SymOpenVirtualBrace
+id	87:5:5-90:5:8	fst
+sym	91:5:9-92:5:10	SymColon
+id	93:5:11-94:5:12	A
+sym	99:6:5-99:6:5	SymVirtualSemi
+id	99:6:5-102:6:8	snd
+sym	103:6:9-104:6:10	SymColon
+id	105:6:11-106:6:12	B
+#end	ok	28

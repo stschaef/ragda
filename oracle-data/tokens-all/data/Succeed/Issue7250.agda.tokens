@@ -1,0 +1,101 @@
+#agda-tokens	1
+#file	Succeed/Issue7250.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue7250
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-51:3:27	37:3:13-42:3:18=Agda	42:3:18-51:3:27=Primitive
+sym	52:4:1-52:4:1	SymVirtualSemi
+kw	52:4:1-56:4:5	KwOpen
+kw	57:4:6-63:4:12	KwImport
+qid	64:4:13-81:4:30	64:4:13-69:4:18=Agda	69:4:18-77:4:26=Builtin	77:4:26-81:4:30=Bool
+sym	82:5:1-82:5:1	SymVirtualSemi
+kw	82:5:1-86:5:5	KwOpen
+kw	87:5:6-93:5:12	KwImport
+qid	94:5:13-110:5:29	94:5:13-99:5:18=Agda	99:5:18-107:5:26=Builtin	107:5:26-110:5:29=Nat
+sym	111:6:1-111:6:1	SymVirtualSemi
+kw	111:6:1-115:6:5	KwOpen
+kw	116:6:6-122:6:12	KwImport
+qid	123:6:13-144:6:34	123:6:13-128:6:18=Agda	128:6:18-136:6:26=Builtin	136:6:26-144:6:34=Equality
+sym	146:8:1-146:8:1	SymVirtualSemi
+kw	146:8:1-150:8:5	KwOpen
+kw	151:8:6-157:8:12	KwImport
+qid	158:8:13-169:8:24	158:8:13-168:8:23=Issue7250	168:8:23-169:8:24=B
+comment	171:10:1-183:10:13	-- open One′
+comment	184:11:1-202:11:19	-- ^ no luck again
+sym	204:13:1-204:13:1	SymVirtualSemi
+kw	204:13:1-212:13:9	KwInstance
+sym	215:14:3-215:14:3	SymOpenVirtualBrace
+id	215:14:3-228:14:16	Whatever-Bool
+sym	229:14:17-230:14:18	SymColon
+id	231:14:19-239:14:27	Whatever
+id	240:14:28-244:14:32	Bool
+sym	247:15:3-247:15:3	SymVirtualSemi
+id	247:15:3-260:15:16	Whatever-Bool
+sym	261:15:17-262:15:18	SymDot
+id	262:15:18-264:15:20	go
+id	265:15:21-270:15:26	false
+sym	271:15:27-272:15:28	SymEqual
+id	273:15:29-277:15:33	true
+sym	280:16:3-280:16:3	SymVirtualSemi
+id	280:16:3-293:16:16	Whatever-Bool
+sym	294:16:17-295:16:18	SymDot
+id	295:16:18-297:16:20	go
+id	298:16:21-302:16:25	true
+sym	304:16:27-305:16:28	SymEqual
+id	306:16:29-311:16:34	false
+sym	314:17:3-314:17:3	SymVirtualSemi
+sym	314:17:3-317:17:6	SymOpenPragma
+kw	318:17:7-330:17:19	KwOVERLAPPABLE
+str	331:17:20-344:17:33	Whatever-Bool
+sym	345:17:34-348:17:37	SymClosePragma
+comment	353:18:5-419:18:71	-- ^ practically wrong annotation but it's good to trigger the bug
+comment	420:19:1-457:19:38	--  {-# OVERLAPPING Whatever-Bool #-}
+sym	459:21:1-459:21:1	SymCloseVirtualBrace
+sym	459:21:1-459:21:1	SymVirtualSemi
+kw	459:21:1-466:21:8	KwPrivate
+sym	469:22:3-469:22:3	SymOpenVirtualBrace
+id	469:22:3-474:22:8	test₁
+sym	475:22:9-476:22:10	SymColon
+id	477:22:11-481:22:15	Bool
+sym	484:23:3-484:23:3	SymVirtualSemi
+id	484:23:3-489:23:8	test₁
+sym	490:23:9-491:23:10	SymEqual
+id	492:23:11-494:23:13	go
+id	495:23:14-500:23:19	false
+sym	504:25:3-504:25:3	SymVirtualSemi
+sym	504:25:3-505:25:4	SymUnderscore
+sym	506:25:5-507:25:6	SymColon
+id	508:25:7-513:25:12	test₁
+id	514:25:13-515:25:14	≡
+id	516:25:15-520:25:19	true
+sym	523:26:3-523:26:3	SymVirtualSemi
+sym	523:26:3-524:26:4	SymUnderscore
+sym	525:26:5-526:26:6	SymEqual
+id	527:26:7-531:26:11	refl
+sym	535:28:3-535:28:3	SymVirtualSemi
+id	535:28:3-540:28:8	test₂
+sym	541:28:9-542:28:10	SymColon
+id	543:28:11-546:28:14	Nat
+sym	549:29:3-549:29:3	SymVirtualSemi
+id	549:29:3-554:29:8	test₂
+sym	555:29:9-556:29:10	SymEqual
+id	557:29:11-559:29:13	go
+lit	560:29:14-562:29:16	LitNat	42
+sym	566:31:3-566:31:3	SymVirtualSemi
+sym	566:31:3-567:31:4	SymUnderscore
+sym	568:31:5-569:31:6	SymColon
+id	570:31:7-575:31:12	test₂
+id	576:31:13-577:31:14	≡
+lit	578:31:15-580:31:17	LitNat	42
+sym	583:32:3-583:32:3	SymVirtualSemi
+sym	583:32:3-584:32:4	SymUnderscore
+sym	585:32:5-586:32:6	SymEqual
+id	587:32:7-591:32:11	refl
+#end	ok	97

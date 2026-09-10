@@ -1,0 +1,77 @@
+#agda-tokens	1
+#file	Issue2822ParseWithPatternWithOperatorNames.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2017-11-04, while refactoring for issue #2822
+comment	60:3:1-131:3:72	-- This is a test case for a with-pattern that overloads operator names
+sym	133:5:1-133:5:1	SymOpenVirtualBrace
+kw	133:5:1-142:5:10	KwPostulate
+sym	145:6:3-145:6:3	SymOpenVirtualBrace
+id	145:6:3-146:6:4	A
+sym	147:6:5-148:6:6	SymColon
+id	149:6:7-152:6:10	Set
+sym	155:7:3-155:7:3	SymVirtualSemi
+id	155:7:3-158:7:6	_<_
+id	159:7:7-162:7:10	_>_
+sym	163:7:11-164:7:12	SymColon
+id	165:7:13-166:7:14	A
+sym	167:7:15-168:7:16	SymArrow
+id	169:7:17-170:7:18	A
+sym	171:7:19-172:7:20	SymArrow
+id	173:7:21-174:7:22	A
+sym	176:9:1-176:9:1	SymCloseVirtualBrace
+sym	176:9:1-176:9:1	SymVirtualSemi
+kw	176:9:1-180:9:5	KwData
+id	181:9:6-182:9:7	D
+sym	183:9:8-184:9:9	SymColon
+id	185:9:10-188:9:13	Set
+kw	189:9:14-194:9:19	KwWhere
+sym	197:10:3-197:10:3	SymOpenVirtualBrace
+id	197:10:3-198:10:4	c
+sym	199:10:5-200:10:6	SymColon
+id	201:10:7-202:10:8	A
+sym	203:10:9-204:10:10	SymArrow
+id	205:10:11-206:10:12	A
+sym	207:10:13-208:10:14	SymArrow
+id	209:10:15-210:10:16	D
+sym	212:12:1-212:12:1	SymCloseVirtualBrace
+sym	212:12:1-212:12:1	SymVirtualSemi
+kw	212:12:1-221:12:10	KwPostulate
+sym	224:13:3-224:13:3	SymOpenVirtualBrace
+id	224:13:3-225:13:4	f
+sym	226:13:5-227:13:6	SymColon
+id	228:13:7-229:13:8	D
+sym	231:15:1-231:15:1	SymCloseVirtualBrace
+sym	231:15:1-231:15:1	SymVirtualSemi
+id	231:15:1-234:15:4	bla
+sym	235:15:5-236:15:6	SymColon
+id	237:15:7-238:15:8	D
+sym	239:15:9-240:15:10	SymArrow
+id	241:15:11-244:15:14	Set
+sym	245:16:1-245:16:1	SymVirtualSemi
+id	245:16:1-248:16:4	bla
+sym	249:16:5-250:16:6	SymOpenParen
+id	250:16:6-251:16:7	c
+id	252:16:8-253:16:9	<
+id	254:16:10-255:16:11	>
+sym	255:16:11-256:16:12	SymCloseParen
+sym	257:16:13-258:16:14	SymEqual
+id	259:16:15-260:16:16	A
+sym	262:18:1-262:18:1	SymVirtualSemi
+id	262:18:1-266:18:5	test
+sym	267:18:6-268:18:7	SymColon
+id	269:18:8-272:18:11	Set
+sym	273:19:1-273:19:1	SymVirtualSemi
+id	273:19:1-277:19:5	test
+kw	278:19:6-282:19:10	KwWith
+id	283:19:11-284:19:12	f
+sym	285:20:1-285:20:1	SymVirtualSemi
+id	285:20:1-289:20:5	test
+sym	290:20:6-291:20:7	SymBar
+id	292:20:8-293:20:9	c
+id	294:20:10-295:20:11	<
+id	296:20:12-297:20:13	>
+sym	298:20:14-299:20:15	SymEqual
+id	300:20:16-301:20:17	A
+comment	304:21:3-389:21:88	-- This triggers a call to Agda.Syntax.Concrete.Operators.validConPattern, case WithP
+comment	391:23:1-407:23:17	-- Should parse.
+#end	ok	73

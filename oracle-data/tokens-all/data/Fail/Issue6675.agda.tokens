@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Fail/Issue6675.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-30, issue #6675
+comment	37:2:1-97:2:61	-- Need proper error for rewrite rules in data declarations.
+comment	98:3:1-145:3:48	-- Had been changed to internal error in #6615.
+sym	147:5:1-147:5:1	SymOpenVirtualBrace
+sym	147:5:1-150:5:4	SymOpenPragma
+kw	151:5:5-158:5:12	KwOPTIONS
+str	159:5:13-170:5:24	--rewriting
+sym	171:5:25-174:5:28	SymClosePragma
+sym	176:7:1-176:7:1	SymVirtualSemi
+kw	176:7:1-187:7:12	KwInterleaved
+kw	188:7:13-194:7:19	KwMutual
+sym	198:9:3-198:9:3	SymOpenVirtualBrace
+kw	198:9:3-202:9:7	KwData
+id	203:9:8-205:9:10	Id
+sym	206:9:11-207:9:12	SymOpenParen
+id	207:9:12-208:9:13	A
+sym	209:9:14-210:9:15	SymColon
+id	211:9:16-214:9:19	Set
+sym	214:9:19-215:9:20	SymCloseParen
+sym	216:9:21-217:9:22	SymOpenParen
+id	217:9:22-218:9:23	a
+sym	219:9:24-220:9:25	SymColon
+id	221:9:26-222:9:27	A
+sym	222:9:27-223:9:28	SymCloseParen
+sym	224:9:29-225:9:30	SymColon
+id	226:9:31-227:9:32	A
+sym	228:9:33-229:9:34	SymArrow
+id	230:9:35-233:9:38	Set
+sym	236:10:3-236:10:3	SymVirtualSemi
+sym	236:10:3-239:10:6	SymOpenPragma
+kw	240:10:7-247:10:14	KwBUILTIN
+kw	248:10:15-255:10:22	KwREWRITE
+str	256:10:23-258:10:25	Id
+sym	259:10:26-262:10:29	SymClosePragma
+sym	266:12:3-266:12:3	SymVirtualSemi
+kw	266:12:3-270:12:7	KwData
+id	271:12:8-273:12:10	Id
+id	274:12:11-275:12:12	A
+id	276:12:13-277:12:14	a
+kw	278:12:15-283:12:20	KwWhere
+sym	288:13:5-288:13:5	SymOpenVirtualBrace
+id	288:13:5-292:13:9	refl
+sym	293:13:10-294:13:11	SymColon
+id	295:13:12-297:13:14	Id
+id	298:13:15-299:13:16	A
+id	300:13:17-301:13:18	a
+id	302:13:19-303:13:20	a
+sym	308:14:5-308:14:5	SymVirtualSemi
+sym	308:14:5-311:14:8	SymOpenPragma
+kw	312:14:9-319:14:16	KwREWRITE
+str	320:14:17-324:14:21	refl
+sym	325:14:22-328:14:25	SymClosePragma
+comment	330:16:1-385:16:56	-- Expected error: [IllegalDeclarationInDataDefinition]
+comment	386:17:1-432:17:47	-- Illegal declaration in data type definition
+comment	433:18:1-458:18:26	--   {-# REWRITE refl #-}
+comment	459:19:1-497:19:39	-- when scope checking the declaration
+comment	498:20:1-519:20:22	--   data Id Aa where
+comment	520:21:1-542:21:23	--     refl : Id A a a
+comment	543:22:1-570:22:28	--     {-# REWRITE refl #-}
+#end	ok	59

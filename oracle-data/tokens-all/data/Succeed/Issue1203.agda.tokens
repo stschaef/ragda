@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Succeed/Issue1203.agda
+#filetype	AgdaFileType
+comment	1:1:1-79:1:79	-- {-# OPTIONS -v tc.conv.coerce:10 -v tc.conv.size:40 -v tc.size.solve:40 #-}
+comment	80:2:1-121:2:42	-- Andreas, 2014-06-16 Coercion for sizes
+sym	122:3:1-122:3:1	SymOpenVirtualBrace
+sym	122:3:1-125:3:4	SymOpenPragma
+kw	126:3:5-133:3:12	KwOPTIONS
+str	134:3:13-147:3:26	--sized-types
+sym	148:3:27-151:3:30	SymClosePragma
+sym	153:5:1-153:5:1	SymVirtualSemi
+kw	153:5:1-157:5:5	KwOpen
+kw	158:5:6-164:5:12	KwImport
+qid	165:5:13-176:5:24	165:5:13-172:5:20=Common	172:5:20-176:5:24=Size
+sym	178:7:1-178:7:1	SymVirtualSemi
+kw	178:7:1-182:7:5	KwData
+id	183:7:6-186:7:9	Nat
+sym	187:7:10-188:7:11	SymOpenParen
+id	188:7:11-189:7:12	i
+sym	190:7:13-191:7:14	SymColon
+id	192:7:15-196:7:19	Size
+sym	196:7:19-197:7:20	SymCloseParen
+sym	198:7:21-199:7:22	SymColon
+id	200:7:23-203:7:26	Set
+kw	204:7:27-209:7:32	KwWhere
+sym	212:8:3-212:8:3	SymOpenVirtualBrace
+id	212:8:3-216:8:7	zero
+sym	217:8:8-218:8:9	SymColon
+id	219:8:10-222:8:13	Nat
+id	223:8:14-224:8:15	i
+sym	227:9:3-227:9:3	SymVirtualSemi
+id	227:9:3-230:9:6	suc
+sym	232:9:8-233:9:9	SymColon
+sym	234:9:10-235:9:11	SymOpenParen
+id	235:9:11-236:9:12	j
+sym	237:9:13-238:9:14	SymColon
+id	239:9:15-244:9:20	Size<
+id	245:9:21-246:9:22	i
+sym	246:9:22-247:9:23	SymCloseParen
+sym	248:9:24-249:9:25	SymArrow
+id	250:9:26-253:9:29	Nat
+id	254:9:30-255:9:31	j
+sym	256:9:32-257:9:33	SymArrow
+id	258:9:34-261:9:37	Nat
+id	262:9:38-263:9:39	i
+sym	265:11:1-265:11:1	SymCloseVirtualBrace
+sym	265:11:1-265:11:1	SymVirtualSemi
+id	265:11:1-270:11:6	three
+sym	271:11:7-272:11:8	SymColon
+sym	273:11:9-274:11:10	SymOpenParen
+id	274:11:10-275:11:11	i
+sym	276:11:12-277:11:13	SymColon
+id	278:11:14-282:11:18	Size
+sym	282:11:18-283:11:19	SymCloseParen
+sym	284:11:20-285:11:21	SymArrow
+id	286:11:22-289:11:25	Nat
+sym	290:11:26-291:11:27	SymOpenParen
+id	291:11:27-292:11:28	↑
+id	293:11:29-294:11:30	↑
+id	295:11:31-296:11:32	↑
+id	297:11:33-298:11:34	i
+sym	298:11:34-299:11:35	SymCloseParen
+sym	300:12:1-300:12:1	SymVirtualSemi
+id	300:12:1-305:12:6	three
+id	306:12:7-307:12:8	i
+sym	308:12:9-309:12:10	SymEqual
+id	310:12:11-313:12:14	suc
+sym	314:12:15-315:12:16	SymUnderscore
+sym	316:12:17-317:12:18	SymOpenParen
+id	317:12:18-320:12:21	suc
+sym	321:12:22-322:12:23	SymUnderscore
+sym	323:12:24-324:12:25	SymOpenParen
+id	324:12:25-327:12:28	suc
+id	328:12:29-329:12:30	i
+id	330:12:31-334:12:35	zero
+sym	334:12:35-335:12:36	SymCloseParen
+sym	335:12:36-336:12:37	SymCloseParen
+comment	338:14:1-376:14:39	-- Should be ok, but we get the error:
+comment	377:15:1-400:15:24	-- ∞ !=< i of type Size
+comment	401:16:1-468:16:68	-- when checking that the expression _ has type Size< (↑ (↑ (↑ i)))
+comment	470:18:1-483:18:14	-- Works now.
+#end	ok	78

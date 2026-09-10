@@ -9,7 +9,11 @@ the two sides so the fix is mechanical.
 |---|------|-------|-----|
 | 1 | `NameId` shape | `concrete/name.rs` assumes `pub struct NameId(pub u64, pub ModuleNameHash)`, constructed in exactly one private fn (`empty_name_id`). `Agda.Syntax.Common` owns the real definition. | One-line edit at the single construction site once `common` lands. |
 | 2 | `Suffix` duplicated | `concrete/name.rs` defines `Suffix` locally because `Agda.Utils.Suffix` was not yet ported; the utils port defines `agda_utils::suffix`. | Delete the local copy, re-export from `agda_utils`. Upstream has it in `Agda.Utils.Suffix`, so utils is the correct home. |
-| 3 | `pub mod` wiring | Agents that do not own a `mod.rs` report the lines it needs. | Coordinator adds them. |
+| 3 | `pub mod` wiring | Agents that do not own a `mod.rs` report the lines it needs. | Coordinator adds them. Pending: `pub mod string_literals;` in `parser/mod.rs`. |
+| 4 | `Ranged<T>` constructor | `literal.rs` and `parser/string_literals.rs` assume `crate::common::Ranged::new(range, value)`. | Confirm against the `common` port; two call sites if it differs. |
+| 5 | `MetaId` | Assumed to live in `crate::common`. | Confirm with the `common` port. |
+| 6 | `Boolean` / `IsBool` | `concrete/glyph.rs` imports them from `crate::common`; upstream has `Agda.Utils.Boolean`. | Decide the home — utils is likelier correct — then fix the one import. |
+| 7 | `KillRange`/`Ord` for `TopLevelModuleName<Range>` | `literal.rs` assumes they exist. | Add to `top_level_module_name`. |
 
 ## Resolved
 

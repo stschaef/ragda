@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	Issue8443b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-34:1:34	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-34:1:34=Equality
+sym	35:2:1-35:2:1	SymVirtualSemi
+kw	35:2:1-39:2:5	KwOpen
+kw	40:2:6-46:2:12	KwImport
+qid	47:2:13-63:2:29	47:2:13-52:2:18=Agda	52:2:18-60:2:26=Builtin	60:2:26-63:2:29=Nat
+comment	65:4:1-83:4:19	-- Variant of #165
+sym	84:5:1-84:5:1	SymVirtualSemi
+kw	84:5:1-90:5:7	KwModule
+id	91:5:8-101:5:18	Issue8443b
+kw	102:5:19-107:5:24	KwWhere
+sym	109:7:1-109:7:1	SymOpenVirtualBrace
+sym	109:7:1-109:7:1	SymCloseVirtualBrace
+sym	109:7:1-109:7:1	SymVirtualSemi
+kw	109:7:1-118:7:10	KwPostulate
+sym	119:7:11-119:7:11	SymOpenVirtualBrace
+id	119:7:11-120:7:12	X
+sym	121:7:13-122:7:14	SymColon
+id	123:7:15-126:7:18	Set
+sym	128:9:1-128:9:1	SymCloseVirtualBrace
+sym	128:9:1-128:9:1	SymVirtualSemi
+kw	128:9:1-134:9:7	KwModule
+id	135:9:8-137:9:10	R₀
+sym	138:9:11-139:9:12	SymOpenParen
+id	139:9:12-140:9:13	X
+sym	141:9:14-142:9:15	SymColon
+id	143:9:16-146:9:19	Set
+sym	146:9:19-147:9:20	SymCloseParen
+kw	148:9:21-153:9:26	KwWhere
+sym	156:10:3-156:10:3	SymOpenVirtualBrace
+kw	156:10:3-165:10:12	KwPostulate
+sym	166:10:13-166:10:13	SymOpenVirtualBrace
+id	166:10:13-167:10:14	P
+sym	168:10:15-169:10:16	SymColon
+id	170:10:17-173:10:20	Set
+sym	175:12:1-175:12:1	SymCloseVirtualBrace
+sym	175:12:1-175:12:1	SymCloseVirtualBrace
+sym	175:12:1-175:12:1	SymVirtualSemi
+kw	175:12:1-181:12:7	KwModule
+id	182:12:8-184:12:10	R₁
+sym	185:12:11-186:12:12	SymOpenParen
+id	186:12:12-187:12:13	X
+sym	188:12:14-189:12:15	SymColon
+id	190:12:16-193:12:19	Set
+sym	193:12:19-194:12:20	SymCloseParen
+kw	195:12:21-200:12:26	KwWhere
+sym	203:13:3-203:13:3	SymOpenVirtualBrace
+kw	203:13:3-207:13:7	KwOpen
+id	208:13:8-210:13:10	R₀
+id	211:13:11-212:13:12	X
+kw	213:13:13-219:13:19	KwPublic
+sym	221:15:1-221:15:1	SymCloseVirtualBrace
+sym	221:15:1-221:15:1	SymVirtualSemi
+kw	221:15:1-225:15:5	KwOpen
+id	226:15:6-228:15:8	R₁
+id	229:15:9-230:15:10	X
+sym	231:16:1-231:16:1	SymVirtualSemi
+kw	231:16:1-240:16:10	KwPostulate
+sym	241:16:11-241:16:11	SymOpenVirtualBrace
+id	241:16:11-242:16:12	p
+sym	243:16:13-244:16:14	SymColon
+id	245:16:15-246:16:16	P
+#end	ok	64

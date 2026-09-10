@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Fail/Issue3292b.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-51:4:34	30:4:13-35:4:18=Agda	35:4:18-43:4:26=Builtin	43:4:26-51:4:34=Equality
+sym	52:5:1-52:5:1	SymVirtualSemi
+kw	52:5:1-56:5:5	KwOpen
+kw	57:5:6-63:5:12	KwImport
+qid	64:5:13-80:5:29	64:5:13-69:5:18=Agda	69:5:18-77:5:26=Builtin	77:5:26-80:5:29=Nat
+sym	82:7:1-82:7:1	SymVirtualSemi
+kw	82:7:1-88:7:7	KwModule
+id	89:7:8-93:7:12	Vars
+sym	94:7:13-95:7:14	SymOpenParen
+id	95:7:14-96:7:15	A
+sym	97:7:16-98:7:17	SymColon
+id	99:7:18-102:7:21	Set
+sym	102:7:21-103:7:22	SymCloseParen
+kw	104:7:23-109:7:28	KwWhere
+sym	112:8:3-112:8:3	SymOpenVirtualBrace
+kw	112:8:3-120:8:11	KwVariable
+sym	125:9:5-125:9:5	SymOpenVirtualBrace
+id	125:9:5-126:9:6	x
+sym	127:9:7-128:9:8	SymColon
+id	129:9:9-130:9:10	A
+comment	132:11:1-138:11:7	-- Was
+comment	139:12:1-204:12:66	--   An internal error has occurred. Please report this as a bug.
+comment	205:13:1-278:13:74	--   Location of the error: src/full/Agda/TypeChecking/Reduce/Fast.hs:148
+comment	279:14:1-291:14:13	-- Should be
+comment	292:15:1-351:15:60	--   Cannot use generalized variable from let-opened module
+sym	352:16:1-352:16:1	SymCloseVirtualBrace
+sym	352:16:1-352:16:1	SymCloseVirtualBrace
+sym	352:16:1-352:16:1	SymVirtualSemi
+kw	352:16:1-358:16:7	KwRecord
+id	359:16:8-360:16:9	R
+sym	361:16:10-362:16:11	SymColon
+id	363:16:12-367:16:16	Set₁
+kw	368:16:17-373:16:22	KwWhere
+sym	376:17:3-376:17:3	SymOpenVirtualBrace
+kw	376:17:3-381:17:8	KwField
+sym	386:18:5-386:18:5	SymOpenVirtualBrace
+id	386:18:5-387:18:6	A
+sym	388:18:7-389:18:8	SymColon
+id	390:18:9-393:18:12	Set
+sym	396:19:3-396:19:3	SymCloseVirtualBrace
+sym	396:19:3-396:19:3	SymVirtualSemi
+kw	396:19:3-400:19:7	KwOpen
+id	401:19:8-405:19:12	Vars
+id	406:19:13-407:19:14	A
+sym	410:20:3-410:20:3	SymVirtualSemi
+kw	410:20:3-415:20:8	KwField
+sym	420:21:5-420:21:5	SymOpenVirtualBrace
+id	420:21:5-421:21:6	f
+sym	422:21:7-423:21:8	SymColon
+id	424:21:9-425:21:10	x
+id	426:21:11-427:21:12	≡
+id	428:21:13-429:21:14	x
+#end	ok	61

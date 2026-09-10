@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	Issue833-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-18:1:18	Issue833-2
+kw	19:1:19-24:1:24	KwWhere
+comment	26:3:1-48:3:23	-- Arbitrary data type
+sym	49:4:1-49:4:1	SymOpenVirtualBrace
+sym	49:4:1-49:4:1	SymCloseVirtualBrace
+sym	49:4:1-49:4:1	SymVirtualSemi
+kw	49:4:1-55:4:7	KwRecord
+id	56:4:8-60:4:12	unit
+sym	61:4:13-62:4:14	SymColon
+id	63:4:15-66:4:18	Set
+kw	67:4:19-72:4:24	KwWhere
+sym	75:5:3-75:5:3	SymOpenVirtualBrace
+kw	75:5:3-83:5:11	KwInstance
+sym	84:5:12-84:5:12	SymOpenVirtualBrace
+kw	84:5:12-95:5:23	KwConstructor
+id	96:5:24-98:5:26	tt
+sym	100:7:1-100:7:1	SymCloseVirtualBrace
+sym	100:7:1-100:7:1	SymCloseVirtualBrace
+sym	100:7:1-100:7:1	SymVirtualSemi
+kw	100:7:1-106:7:7	KwModule
+id	107:7:8-111:7:12	Test
+sym	112:7:13-113:7:14	SymDoubleOpenBrace True
+id	114:7:15-115:7:16	m
+sym	116:7:17-117:7:18	SymColon
+id	118:7:19-122:7:23	unit
+sym	123:7:24-124:7:25	SymDoubleCloseBrace True
+sym	125:7:26-126:7:27	SymOpenBrace
+id	127:7:28-128:7:29	n
+sym	129:7:30-130:7:31	SymColon
+id	131:7:32-135:7:36	unit
+sym	136:7:37-137:7:38	SymCloseBrace
+kw	138:7:39-143:7:44	KwWhere
+sym	145:9:1-145:9:1	SymOpenVirtualBrace
+sym	145:9:1-145:9:1	SymCloseVirtualBrace
+sym	145:9:1-145:9:1	SymVirtualSemi
+kw	145:9:1-149:9:5	KwOpen
+id	150:9:6-154:9:10	Test
+sym	155:9:11-156:9:12	SymOpenBrace
+id	157:9:13-159:9:15	tt
+sym	160:9:16-161:9:17	SymCloseBrace
+#end	ok	42

@@ -1,0 +1,91 @@
+#agda-tokens	1
+#file	Fail/LiftDisplayIntermediate.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	LiftDisplayIntermediate
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-43:3:5	KwOpen
+kw	44:3:6-50:3:12	KwImport
+qid	51:3:13-72:3:34	51:3:13-56:3:18=Agda	56:3:18-64:3:26=Builtin	64:3:26-72:3:34=Equality
+sym	73:4:1-73:4:1	SymVirtualSemi
+kw	73:4:1-77:4:5	KwOpen
+kw	78:4:6-84:4:12	KwImport
+qid	85:4:13-101:4:29	85:4:13-90:4:18=Agda	90:4:18-98:4:26=Builtin	98:4:26-101:4:29=Nat
+sym	102:5:1-102:5:1	SymVirtualSemi
+kw	102:5:1-106:5:5	KwOpen
+qid	107:5:6-121:5:20	107:5:6-112:5:11=Agda	112:5:11-121:5:20=Primitive
+kw	122:5:21-130:5:29	KwRenaming
+sym	131:5:30-132:5:31	SymOpenParen
+id	132:5:31-135:5:34	Set
+id	136:5:35-138:5:37	to
+id	139:5:38-143:5:42	Type
+sym	143:5:42-144:5:43	SymCloseParen
+sym	146:7:1-146:7:1	SymVirtualSemi
+kw	146:7:1-152:7:7	KwRecord
+id	153:7:8-156:7:11	Foo
+sym	157:7:12-158:7:13	SymColon
+id	159:7:14-163:7:18	Type
+kw	164:7:19-169:7:24	KwWhere
+sym	172:8:3-172:8:3	SymOpenVirtualBrace
+kw	172:8:3-177:8:8	KwField
+sym	182:9:5-182:9:5	SymOpenVirtualBrace
+id	182:9:5-183:9:6	f
+sym	184:9:7-185:9:8	SymColon
+id	186:9:9-189:9:12	Nat
+sym	191:11:1-191:11:1	SymCloseVirtualBrace
+sym	191:11:1-191:11:1	SymCloseVirtualBrace
+sym	191:11:1-191:11:1	SymVirtualSemi
+kw	191:11:1-197:11:7	KwModule
+sym	198:11:8-199:11:9	SymUnderscore
+sym	200:11:10-201:11:11	SymOpenParen
+id	201:11:11-202:11:12	f
+sym	203:11:13-204:11:14	SymColon
+id	205:11:15-208:11:18	Nat
+sym	209:11:19-210:11:20	SymArrow
+id	211:11:21-214:11:24	Foo
+sym	214:11:24-215:11:25	SymCloseParen
+kw	216:11:26-221:11:31	KwWhere
+sym	224:12:3-224:12:3	SymOpenVirtualBrace
+kw	224:12:3-230:12:9	KwModule
+sym	231:12:10-232:12:11	SymUnderscore
+id	233:12:12-234:12:13	n
+kw	235:12:14-240:12:19	KwWhere
+sym	245:13:5-245:13:5	SymOpenVirtualBrace
+kw	245:13:5-249:13:9	KwOpen
+id	250:13:10-253:13:13	Foo
+sym	254:13:14-255:13:15	SymOpenParen
+id	255:13:15-256:13:16	f
+id	257:13:17-258:13:18	n
+sym	258:13:18-259:13:19	SymCloseParen
+kw	260:13:20-268:13:28	KwRenaming
+sym	269:13:29-270:13:30	SymOpenParen
+id	270:13:30-271:13:31	f
+id	272:13:32-274:13:34	to
+id	275:13:35-276:13:36	g
+sym	276:13:36-277:13:37	SymCloseParen
+kw	278:13:38-284:13:44	KwPublic
+comment	289:14:5-340:14:56	-- we get a display form [0] Foo.f (@1 @0) --> g @0
+comment	344:16:3-414:16:73	-- out here, we have [1] Foo.f (@1 @0) --> g @0, with the 'n' argument
+comment	417:17:3-472:17:58	-- of the inner module having become a pattern variable
+sym	476:19:3-476:19:3	SymCloseVirtualBrace
+sym	476:19:3-476:19:3	SymVirtualSemi
+sym	476:19:3-477:19:4	SymUnderscore
+sym	478:19:5-479:19:6	SymColon
+id	480:19:7-481:19:8	g
+id	482:19:9-486:19:13	zero
+id	487:19:14-488:19:15	≡
+id	489:19:16-493:19:20	zero
+sym	496:20:3-496:20:3	SymVirtualSemi
+sym	496:20:3-497:20:4	SymUnderscore
+sym	498:20:5-499:20:6	SymEqual
+id	500:20:7-504:20:11	refl
+comment	508:22:3-585:22:80	-- the nontrivial term above is Foo.f (@0 zero), and should display as g zero
+comment	588:23:3-673:23:88	-- previously, this would fail matching, since @1 (on the pattern) ≠ @0 (on the rhs).
+comment	676:24:3-789:24:116	-- however, note that the lhs of the display form has one more variable than the scope we're trying to use it in!
+comment	792:25:3-898:25:109	-- so really we should match [@1 @0] = [@1 zero], lifting the rhs by 1, which does succeed with @0 := zero
+comment	901:26:3-961:26:63	-- so the error printed should be g zero != zero of type Nat
+#end	ok	87

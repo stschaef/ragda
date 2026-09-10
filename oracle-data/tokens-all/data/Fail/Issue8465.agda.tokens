@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/Issue8465.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-03-13, issue #8465
+comment	37:2:1-110:2:74	-- Definition site of a renamed thing should be the site of the renaming.
+comment	111:3:1-158:3:48	-- This used to not work properly for builtins.
+sym	160:5:1-160:5:1	SymOpenVirtualBrace
+kw	160:5:1-166:5:7	KwModule
+id	167:5:8-176:5:17	Issue8465
+kw	177:5:18-182:5:23	KwWhere
+sym	184:7:1-184:7:1	SymOpenVirtualBrace
+sym	184:7:1-184:7:1	SymCloseVirtualBrace
+sym	184:7:1-184:7:1	SymVirtualSemi
+kw	184:7:1-188:7:5	KwOpen
+kw	189:7:6-195:7:12	KwImport
+qid	196:7:13-209:7:26	196:7:13-206:7:23=Issue8465	206:7:23-209:7:26=Lib
+sym	211:9:1-211:9:1	SymVirtualSemi
+kw	211:9:1-220:9:10	KwPostulate
+sym	223:10:3-223:10:3	SymOpenVirtualBrace
+id	223:10:3-224:10:4	ℕ
+sym	225:10:5-226:10:6	SymColon
+id	227:10:7-230:10:10	Set
+comment	232:10:12-255:10:35	-- Clashing with import
+comment	257:12:1-296:12:40	-- Expected error: [ClashingDefinition]
+comment	297:13:1-346:13:50	-- Multiple definitions of ℕ. Previous definition
+comment	347:14:1-366:14:20	-- ℕ is in scope as
+comment	367:15:1-428:15:62	--   * a data type Agda.Builtin.Nat.Nat brought into scope by
+comment	429:16:1-492:16:64	--     - the opening of Issue8465.Lib at << THIS FILE, ABOVE >>
+comment	493:17:1-575:17:83	--     - the opening of Agda.Builtin.Nat at << THE IMPORTED FILE, `open public` >>
+comment	576:18:1-645:18:70	--     - its definition at << THE IMPORTED FILE, `renaming` CLAUSE >>
+comment	646:19:1-684:19:39	-- when scope checking the declaration
+comment	685:20:1-697:20:13	--   ℕ : Set
+#end	ok	29

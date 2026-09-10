@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	Fail/AnonymousRecConstrAbstract.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-34:1:34	AnonymousRecConstrAbstract
+kw	35:1:35-40:1:40	KwWhere
+comment	42:3:1-105:3:64	-- Tests that you can't use Record.constructor syntax to bypass
+comment	106:4:1-143:4:38	-- 'abstract' hiding the constructor.
+sym	145:6:1-145:6:1	SymOpenVirtualBrace
+sym	145:6:1-145:6:1	SymCloseVirtualBrace
+sym	145:6:1-145:6:1	SymVirtualSemi
+kw	145:6:1-153:6:9	KwAbstract
+sym	154:6:10-154:6:10	SymOpenVirtualBrace
+kw	154:6:10-160:6:16	KwRecord
+id	161:6:17-164:6:20	Foo
+sym	165:6:21-166:6:22	SymColon
+id	167:6:23-171:6:27	Set₁
+kw	172:6:28-177:6:33	KwWhere
+sym	180:7:3-180:7:3	SymOpenVirtualBrace
+kw	180:7:3-185:7:8	KwField
+sym	190:8:5-190:8:5	SymOpenVirtualBrace
+id	190:8:5-191:8:6	x
+sym	192:8:7-193:8:8	SymColon
+id	194:8:9-197:8:12	Set
+sym	199:10:1-199:10:1	SymCloseVirtualBrace
+sym	199:10:1-199:10:1	SymCloseVirtualBrace
+sym	199:10:1-199:10:1	SymCloseVirtualBrace
+sym	199:10:1-199:10:1	SymVirtualSemi
+sym	199:10:1-200:10:2	SymUnderscore
+sym	201:10:3-202:10:4	SymColon
+id	203:10:5-206:10:8	Set
+sym	207:10:9-208:10:10	SymArrow
+id	209:10:11-212:10:14	Foo
+sym	213:11:1-213:11:1	SymVirtualSemi
+sym	213:11:1-214:11:2	SymUnderscore
+sym	215:11:3-216:11:4	SymEqual
+qid	217:11:5-232:11:20	217:11:5-221:11:9=Foo	221:11:9-232:11:20=constructor
+#end	ok	35

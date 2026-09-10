@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	BuildSucceed/Issue4338/A.agda
+#filetype	AgdaFileType
+comment	1:1:1-63:1:63	-- This would fail without the --cubical in the agda-lib file.
+sym	64:2:1-64:2:1	SymOpenVirtualBrace
+kw	64:2:1-70:2:7	KwModule
+id	71:2:8-72:2:9	A
+kw	73:2:10-78:2:15	KwWhere
+sym	80:4:1-80:4:1	SymOpenVirtualBrace
+sym	80:4:1-80:4:1	SymCloseVirtualBrace
+sym	80:4:1-80:4:1	SymVirtualSemi
+kw	80:4:1-84:4:5	KwOpen
+kw	85:4:6-91:4:12	KwImport
+qid	92:4:13-117:4:38	92:4:13-97:4:18=Agda	97:4:18-105:4:26=Builtin	105:4:26-113:4:34=Cubical	113:4:34-117:4:38=Path
+sym	118:5:1-118:5:1	SymVirtualSemi
+kw	118:5:1-122:5:5	KwOpen
+kw	123:5:6-129:5:12	KwImport
+qid	130:5:13-144:5:27	130:5:13-135:5:18=Agda	135:5:18-144:5:27=Primitive
+sym	145:6:1-145:6:1	SymVirtualSemi
+kw	145:6:1-149:6:5	KwOpen
+kw	150:6:6-156:6:12	KwImport
+qid	157:6:13-179:6:35	157:6:13-162:6:18=Agda	162:6:18-172:6:28=Primitive	172:6:28-179:6:35=Cubical
+sym	181:8:1-181:8:1	SymVirtualSemi
+kw	181:8:1-185:8:5	KwData
+id	186:8:6-192:8:12	Circle
+sym	193:8:13-194:8:14	SymColon
+id	195:8:15-198:8:18	Set
+kw	199:8:19-204:8:24	KwWhere
+sym	207:9:3-207:9:3	SymOpenVirtualBrace
+id	207:9:3-211:9:7	zero
+sym	212:9:8-213:9:9	SymColon
+id	214:9:10-220:9:16	Circle
+sym	223:10:3-223:10:3	SymVirtualSemi
+id	223:10:3-227:10:7	loop
+sym	228:10:8-229:10:9	SymColon
+id	230:10:10-234:10:14	zero
+id	235:10:15-236:10:16	≡
+id	237:10:17-241:10:21	zero
+#end	ok	35

@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Fail/Issue62.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-16:2:15	Issue62
+kw	17:2:16-22:2:21	KwWhere
+sym	24:4:1-24:4:1	SymOpenVirtualBrace
+sym	24:4:1-24:4:1	SymCloseVirtualBrace
+sym	24:4:1-24:4:1	SymVirtualSemi
+kw	24:4:1-30:4:7	KwModule
+id	31:4:8-32:4:9	A
+kw	33:4:10-38:4:15	KwWhere
+sym	42:6:3-42:6:3	SymOpenVirtualBrace
+kw	42:6:3-46:6:7	KwData
+id	47:6:8-48:6:9	A
+sym	49:6:10-50:6:11	SymColon
+id	51:6:12-54:6:15	Set
+kw	55:6:16-60:6:21	KwWhere
+sym	65:7:5-65:7:5	SymOpenVirtualBrace
+id	65:7:5-66:7:6	a
+sym	67:7:7-68:7:8	SymColon
+id	69:7:9-70:7:10	A
+sym	72:9:1-72:9:1	SymCloseVirtualBrace
+sym	72:9:1-72:9:1	SymCloseVirtualBrace
+sym	72:9:1-72:9:1	SymVirtualSemi
+kw	72:9:1-78:9:7	KwModule
+id	79:9:8-80:9:9	B
+kw	81:9:10-86:9:15	KwWhere
+sym	90:11:3-90:11:3	SymOpenVirtualBrace
+kw	90:11:3-94:11:7	KwOpen
+id	95:11:8-96:11:9	A
+sym	100:13:3-100:13:3	SymVirtualSemi
+kw	100:13:3-104:13:7	KwData
+id	105:13:8-106:13:9	B
+sym	107:13:10-108:13:11	SymColon
+id	109:13:12-112:13:15	Set
+kw	113:13:16-118:13:21	KwWhere
+sym	123:14:5-123:14:5	SymOpenVirtualBrace
+id	123:14:5-124:14:6	a
+sym	125:14:7-126:14:8	SymColon
+id	127:14:9-128:14:10	B
+sym	130:16:1-130:16:1	SymCloseVirtualBrace
+sym	130:16:1-130:16:1	SymCloseVirtualBrace
+sym	130:16:1-130:16:1	SymVirtualSemi
+kw	130:16:1-134:16:5	KwOpen
+id	135:16:6-136:16:7	B
+comment	138:18:1-208:18:71	-- Note that a : A.A is not in scope here, so the following should not
+comment	209:19:1-223:19:15	-- type check.
+sym	225:21:1-225:21:1	SymVirtualSemi
+id	225:21:1-228:21:4	foo
+sym	229:21:5-230:21:6	SymColon
+qid	231:21:7-234:21:10	231:21:7-233:21:9=A	233:21:9-234:21:10=A
+sym	235:21:11-237:21:13	SymArrow
+qid	238:21:14-241:21:17	238:21:14-240:21:16=A	240:21:16-241:21:17=A
+sym	242:22:1-242:22:1	SymVirtualSemi
+id	242:22:1-245:22:4	foo
+id	246:22:5-247:22:6	a
+sym	248:22:7-249:22:8	SymEqual
+id	250:22:9-251:22:10	a
+#end	ok	57

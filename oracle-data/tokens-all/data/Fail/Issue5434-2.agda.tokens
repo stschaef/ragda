@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue5434-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-32:1:32	--erasure
+sym	33:1:33-36:1:36	SymClosePragma
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-42:3:5	KwOpen
+kw	43:3:6-49:3:12	KwImport
+qid	50:3:13-75:3:38	50:3:13-55:3:18=Agda	55:3:18-63:3:26=Builtin	63:3:26-71:3:34=Cubical	71:3:34-75:3:38=Path
+sym	77:5:1-77:5:1	SymVirtualSemi
+kw	77:5:1-81:5:5	KwData
+id	82:5:6-83:5:7	D
+sym	84:5:8-85:5:9	SymColon
+id	86:5:10-89:5:13	Set
+kw	90:5:14-95:5:19	KwWhere
+sym	98:6:3-98:6:3	SymOpenVirtualBrace
+id	98:6:3-99:6:4	c
+sym	100:6:5-101:6:6	SymColon
+sym	102:6:7-103:6:8	SymOpenParen
+sym	103:6:8-104:6:9	SymAs
+lit	104:6:9-105:6:10	LitNat	0
+id	106:6:11-107:6:12	x
+id	108:6:13-109:6:14	y
+sym	110:6:15-111:6:16	SymColon
+id	112:6:17-113:6:18	D
+sym	113:6:18-114:6:19	SymCloseParen
+sym	115:6:20-116:6:21	SymArrow
+id	117:6:22-118:6:23	x
+id	119:6:24-120:6:25	≡
+id	121:6:26-122:6:27	y
+#end	ok	31

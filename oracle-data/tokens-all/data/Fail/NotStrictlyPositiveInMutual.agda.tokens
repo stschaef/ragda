@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Fail/NotStrictlyPositiveInMutual.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-36:2:35	NotStrictlyPositiveInMutual
+kw	37:2:36-42:2:41	KwWhere
+sym	44:4:1-44:4:1	SymOpenVirtualBrace
+sym	44:4:1-44:4:1	SymCloseVirtualBrace
+sym	44:4:1-44:4:1	SymVirtualSemi
+kw	44:4:1-50:4:7	KwMutual
+sym	53:5:3-53:5:3	SymOpenVirtualBrace
+kw	53:5:3-57:5:7	KwData
+id	58:5:8-63:5:13	Cheat
+sym	64:5:14-65:5:15	SymColon
+id	66:5:16-69:5:19	Set
+kw	70:5:20-75:5:25	KwWhere
+sym	80:6:5-80:6:5	SymOpenVirtualBrace
+id	80:6:5-85:6:10	cheat
+sym	86:6:11-87:6:12	SymColon
+id	88:6:13-92:6:17	Oops
+sym	93:6:18-95:6:20	SymArrow
+id	96:6:21-101:6:26	Cheat
+sym	105:8:3-105:8:3	SymCloseVirtualBrace
+sym	105:8:3-105:8:3	SymVirtualSemi
+kw	105:8:3-109:8:7	KwData
+id	110:8:8-114:8:12	Oops
+sym	115:8:13-116:8:14	SymColon
+id	117:8:15-120:8:18	Set
+kw	121:8:19-126:8:24	KwWhere
+sym	131:9:5-131:9:5	SymOpenVirtualBrace
+id	131:9:5-135:9:9	oops
+sym	136:9:10-137:9:11	SymColon
+sym	138:9:12-139:9:13	SymOpenParen
+id	139:9:13-144:9:18	Cheat
+sym	145:9:19-147:9:21	SymArrow
+id	148:9:22-153:9:27	Cheat
+sym	153:9:27-154:9:28	SymCloseParen
+sym	155:9:29-157:9:31	SymArrow
+id	158:9:32-162:9:36	Oops
+#end	ok	37

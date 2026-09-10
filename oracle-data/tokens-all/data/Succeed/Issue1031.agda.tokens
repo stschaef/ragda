@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Succeed/Issue1031.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwData
+id	7:2:6-11:2:10	Bool
+sym	12:2:11-13:2:12	SymColon
+id	14:2:13-17:2:16	Set
+kw	18:2:17-23:2:22	KwWhere
+sym	26:3:3-26:3:3	SymOpenVirtualBrace
+id	26:3:3-30:3:7	true
+id	31:3:8-36:3:13	false
+sym	37:3:14-38:3:15	SymColon
+id	39:3:16-43:3:20	Bool
+sym	45:5:1-45:5:1	SymCloseVirtualBrace
+sym	45:5:1-45:5:1	SymVirtualSemi
+kw	45:5:1-51:5:7	KwRecord
+id	52:5:8-55:5:11	Top
+sym	56:5:12-57:5:13	SymColon
+id	58:5:14-61:5:17	Set
+kw	62:5:18-67:5:23	KwWhere
+sym	69:7:1-69:7:1	SymOpenVirtualBrace
+sym	69:7:1-69:7:1	SymCloseVirtualBrace
+sym	69:7:1-69:7:1	SymVirtualSemi
+id	69:7:1-72:7:4	foo
+sym	73:7:5-74:7:6	SymColon
+id	75:7:7-78:7:10	Top
+sym	79:8:1-79:8:1	SymVirtualSemi
+id	79:8:1-82:8:4	foo
+kw	83:8:5-87:8:9	KwWith
+id	88:8:10-92:8:14	true
+sym	93:9:1-93:9:1	SymVirtualSemi
+sym	93:9:1-96:9:4	SymEllipsis
+sym	97:9:5-98:9:6	SymBar
+id	99:9:7-103:9:11	true
+sym	105:9:13-106:9:14	SymEqual
+sym	107:9:15-108:9:16	SymUnderscore
+sym	109:10:1-109:10:1	SymVirtualSemi
+sym	109:10:1-112:10:4	SymEllipsis
+sym	113:10:5-114:10:6	SymBar
+id	115:10:7-120:10:12	false
+sym	121:10:13-122:10:14	SymEqual
+id	123:10:15-126:10:18	top
+kw	129:11:3-134:11:8	KwWhere
+sym	139:12:5-139:12:5	SymOpenVirtualBrace
+id	139:12:5-142:12:8	top
+sym	143:12:9-144:12:10	SymEqual
+kw	145:12:11-151:12:17	KwRecord
+sym	151:12:17-152:12:18	SymOpenBrace
+sym	153:12:19-154:12:20	SymCloseBrace
+comment	156:12:22-196:12:62	-- the only purpose of this was to force
+comment	218:13:22-260:13:64	-- evaluation of the with function clauses
+comment	282:14:22-322:14:62	-- which were in an __IMPOSSIBLE__ state
+#end	ok	50

@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Succeed/NoQualifiedInstances-Import.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-37:1:37	--no-qualified-instances
+sym	38:1:38-41:1:41	SymClosePragma
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-49:3:7	KwModule
+id	50:3:8-77:3:35	NoQualifiedInstances-Import
+kw	78:3:36-83:3:41	KwWhere
+sym	85:5:1-85:5:1	SymOpenVirtualBrace
+sym	85:5:1-85:5:1	SymCloseVirtualBrace
+sym	85:5:1-85:5:1	SymVirtualSemi
+kw	85:5:1-89:5:5	KwOpen
+kw	90:5:6-96:5:12	KwImport
+qid	97:5:13-126:5:42	97:5:13-118:5:34=NoQualifiedInstances	118:5:34-125:5:41=Import	125:5:41-126:5:42=A
+id	127:5:43-129:5:45	as
+id	130:5:46-131:5:47	A
+sym	133:7:1-133:7:1	SymVirtualSemi
+kw	133:7:1-142:7:10	KwPostulate
+sym	145:8:3-145:8:3	SymOpenVirtualBrace
+id	145:8:3-146:8:4	f
+sym	147:8:5-148:8:6	SymColon
+sym	149:8:7-151:8:9	SymDoubleOpenBrace False
+qid	151:8:9-154:8:12	151:8:9-153:8:11=A	153:8:11-154:8:12=I
+sym	154:8:12-155:8:13	SymCloseBrace
+sym	155:8:13-156:8:14	SymCloseBrace
+sym	157:8:15-158:8:16	SymArrow
+qid	159:8:17-162:8:20	159:8:17-161:8:19=A	161:8:19-162:8:20=I
+sym	164:10:1-164:10:1	SymCloseVirtualBrace
+sym	164:10:1-164:10:1	SymVirtualSemi
+id	164:10:1-168:10:5	test
+sym	169:10:6-170:10:7	SymColon
+qid	171:10:8-174:10:11	171:10:8-173:10:10=A	173:10:10-174:10:11=I
+sym	175:11:1-175:11:1	SymVirtualSemi
+id	175:11:1-179:11:5	test
+sym	180:11:6-181:11:7	SymEqual
+id	182:11:8-183:11:9	f
+#end	ok	37

@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	AnonymousRecConstrInline.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	AnonymousRecConstrInline
+kw	33:1:33-38:1:38	KwWhere
+comment	40:3:1-110:3:71	-- Tests that you can mark the constructor of a no-eta-equality record
+comment	111:4:1-161:4:51	-- as INLINE even if the constructor is not named.
+sym	163:6:1-163:6:1	SymOpenVirtualBrace
+sym	163:6:1-163:6:1	SymCloseVirtualBrace
+sym	163:6:1-163:6:1	SymVirtualSemi
+kw	163:6:1-167:6:5	KwOpen
+kw	168:6:6-174:6:12	KwImport
+qid	175:6:13-191:6:29	175:6:13-180:6:18=Agda	180:6:18-188:6:26=Builtin	188:6:26-191:6:29=Nat
+sym	193:8:1-193:8:1	SymVirtualSemi
+kw	193:8:1-199:8:7	KwRecord
+id	200:8:8-201:8:9	R
+sym	202:8:10-203:8:11	SymColon
+id	204:8:12-208:8:16	Set₁
+kw	209:8:17-214:8:22	KwWhere
+sym	217:9:3-217:9:3	SymOpenVirtualBrace
+kw	217:9:3-232:9:18	KwNoEta
+sym	235:10:3-235:10:3	SymVirtualSemi
+kw	235:10:3-240:10:8	KwField
+sym	245:11:5-245:11:5	SymOpenVirtualBrace
+id	245:11:5-246:11:6	x
+sym	247:11:7-248:11:8	SymColon
+id	249:11:9-252:11:12	Set
+sym	254:13:1-254:13:1	SymCloseVirtualBrace
+sym	254:13:1-254:13:1	SymCloseVirtualBrace
+sym	254:13:1-254:13:1	SymVirtualSemi
+sym	254:13:1-257:13:4	SymOpenPragma
+kw	258:13:5-264:13:11	KwINLINE
+str	265:13:12-278:13:25	R.constructor
+sym	279:13:26-282:13:29	SymClosePragma
+#end	ok	33

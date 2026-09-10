@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Fail/EraseRecordParametersFail1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+str	23:1:23-48:1:48	--erase-record-parameters
+sym	49:1:49-52:1:52	SymClosePragma
+sym	54:3:1-54:3:1	SymVirtualSemi
+kw	54:3:1-63:3:10	KwPostulate
+sym	64:3:11-64:3:11	SymOpenVirtualBrace
+id	64:3:11-65:3:12	A
+sym	66:3:13-67:3:14	SymColon
+id	68:3:15-71:3:18	Set
+sym	73:5:1-73:5:1	SymCloseVirtualBrace
+sym	73:5:1-73:5:1	SymVirtualSemi
+kw	73:5:1-79:5:7	KwRecord
+id	80:5:8-81:5:9	R
+sym	82:5:10-83:5:11	SymOpenParen
+id	83:5:11-84:5:12	x
+sym	85:5:13-86:5:14	SymColon
+id	87:5:15-88:5:16	A
+sym	88:5:16-89:5:17	SymCloseParen
+sym	90:5:18-91:5:19	SymColon
+id	92:5:20-95:5:23	Set
+kw	96:5:24-101:5:29	KwWhere
+sym	104:6:3-104:6:3	SymOpenVirtualBrace
+id	104:6:3-105:6:4	y
+sym	106:6:5-107:6:6	SymColon
+id	108:6:7-109:6:8	A
+sym	112:7:3-112:7:3	SymVirtualSemi
+id	112:7:3-113:7:4	y
+sym	114:7:5-115:7:6	SymEqual
+id	116:7:7-117:7:8	x
+#end	ok	32

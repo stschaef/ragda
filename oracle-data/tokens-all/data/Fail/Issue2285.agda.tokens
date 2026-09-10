@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/Issue2285.agda
+#filetype	AgdaFileType
+comment	1:1:1-77:1:77	-- Andreas, 2016-11-02, issue #2285 raised by effectfully, found by dnkndnts
+comment	79:3:1-116:3:38	-- {-# OPTIONS -v tc.data.fits:15 #-}
+comment	117:4:1-154:4:38	-- {-# OPTIONS -v tc.conv.sort:30 #-}
+comment	155:5:1-194:5:40	-- {-# OPTIONS -v tc.meta.assign:50 #-}
+comment	195:6:1-231:6:37	-- {-# OPTIONS -v tc.meta.new:50 #-}
+comment	232:7:1-259:7:28	-- {-# OPTIONS -v tc:10 #-}
+comment	260:8:1-293:8:34	-- {-# OPTIONS -v tc.data:100 #-}
+sym	295:10:1-295:10:1	SymOpenVirtualBrace
+kw	295:10:1-301:10:7	KwMutual
+sym	304:11:3-304:11:3	SymOpenVirtualBrace
+id	304:11:3-308:11:7	Type
+sym	309:11:8-310:11:9	SymEqual
+sym	311:11:10-312:11:11	SymUnderscore
+sym	316:13:3-316:13:3	SymVirtualSemi
+kw	316:13:3-320:13:7	KwData
+id	321:13:8-324:13:11	Big
+sym	325:13:12-326:13:13	SymColon
+id	327:13:14-331:13:18	Type
+kw	332:13:19-337:13:24	KwWhere
+sym	342:14:5-342:14:5	SymOpenVirtualBrace
+id	342:14:5-345:14:8	big
+sym	346:14:9-347:14:10	SymColon
+sym	348:14:11-349:14:12	SymOpenParen
+kw	349:14:12-350:14:13	KwForall
+sym	351:14:14-352:14:15	SymOpenBrace
+id	352:14:15-353:14:16	α
+sym	353:14:16-354:14:17	SymCloseBrace
+sym	355:14:18-356:14:19	SymArrow
+id	357:14:20-360:14:23	Set
+id	361:14:24-362:14:25	α
+sym	362:14:25-363:14:26	SymCloseParen
+sym	364:14:27-365:14:28	SymArrow
+id	366:14:29-369:14:32	Big
+comment	371:16:1-386:16:16	-- Problem WAS:
+comment	387:17:1-430:17:44	-- new sort meta _0 : .Agda.Primitive.Level
+comment	431:18:1-459:18:29	-- new meta (?0) _1 : Set _0
+comment	460:19:1-503:19:44	-- new sort meta _2 : .Agda.Primitive.Level
+comment	504:20:1-544:20:41	-- solving _0 := .Agda.Primitive.lsuc _2
+comment	545:21:1-568:21:24	-- solving _1 := Set _2
+comment	569:22:1-590:22:22	-- solving _2 := Setω
+comment	592:24:1-617:24:26	-- Big should be rejected
+comment	619:26:1-682:26:64	-- Even with Type = Setω : Setω, we do not get Hurkens through:
+comment	683:27:1-1507:74:6	{-\n  ⊥ : Type\n  ⊥ = (A : Type) → A\n\n  ¬_ : Type → Type\n  ¬ A = A → ⊥\n\n  -- We have some form of Type : Type\n  P : Type → Type\n  P A = A → Type\n\n  U : Type\n  U = (X : Type) → (P (P X) → X) → P (P X)\n\n  test : Type\n  test = P (P U) → U\n\n{-\n\n  -- This is not accepted:\n  τ : P (P U) → U\n  τ = λ (t : P (P U)) (X : Type) (f : P (P X) → X) (p : P X) → t λ x → p (f (x X f))\n\n  σ : U → (P (P U))\n  σ = λ (s : U) → s U λ t → τ t\n\n  Δ : P U\n  Δ = \\y → ¬ ((p : P U) → σ y p → p (τ (σ y)))\n\n  Ω : U\n  Ω = τ \\p → (x : U) → σ x p → p x\n\n  D : Type\n  D = (p : P U) → σ Ω p → p (τ (σ Ω))\n\n  lem₁ : (p : P U) → ((x : U) → σ x p → p x) → p Ω\n  lem₁ p H1 = H1 Ω \\x → H1 (τ (σ x))\n\n  lem₂ : ¬ D\n  lem₂ = lem₁ Δ \\x H2 H3 → H3 Δ H2 \\p → H3 \\y → p (τ (σ y))\n\n  lem₃ : D\n  lem₃ p = lem₁ \\y → p (τ (σ y))\n\n  loop : ⊥\n  loop = lem₂ lem₃\n-- -}\n-- -}
+#end	ok	43

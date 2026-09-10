@@ -1,0 +1,107 @@
+#agda-tokens	1
+#file	Fail/NeedOptionAllowExec.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-07-23
+comment	24:2:1-60:2:37	-- Trigger error NeedOptionAllowExec
+sym	62:4:1-62:4:1	SymOpenVirtualBrace
+sym	62:4:1-65:4:4	SymOpenPragma
+kw	66:4:5-73:4:12	KwOPTIONS
+str	74:4:13-89:4:28	--no-allow-exec
+sym	90:4:29-93:4:32	SymClosePragma
+sym	95:6:1-95:6:1	SymVirtualSemi
+kw	95:6:1-99:6:5	KwOpen
+kw	100:6:6-106:6:12	KwImport
+qid	107:6:13-128:6:34	107:6:13-112:6:18=Agda	112:6:18-120:6:26=Builtin	120:6:26-128:6:34=Equality
+sym	129:7:1-129:7:1	SymVirtualSemi
+kw	129:7:1-133:7:5	KwOpen
+kw	134:7:6-140:7:12	KwImport
+qid	141:7:13-158:7:30	141:7:13-146:7:18=Agda	146:7:18-154:7:26=Builtin	154:7:26-158:7:30=List
+sym	159:8:1-159:8:1	SymVirtualSemi
+kw	159:8:1-163:8:5	KwOpen
+kw	164:8:6-170:8:12	KwImport
+qid	171:8:13-188:8:30	171:8:13-176:8:18=Agda	176:8:18-184:8:26=Builtin	184:8:26-188:8:30=Unit
+sym	189:9:1-189:9:1	SymVirtualSemi
+kw	189:9:1-193:9:5	KwOpen
+kw	194:9:6-200:9:12	KwImport
+qid	201:9:13-219:9:31	201:9:13-206:9:18=Agda	206:9:18-214:9:26=Builtin	214:9:26-219:9:31=Sigma
+sym	220:10:1-220:10:1	SymVirtualSemi
+kw	220:10:1-224:10:5	KwOpen
+kw	225:10:6-231:10:12	KwImport
+qid	232:10:13-251:10:32	232:10:13-237:10:18=Agda	237:10:18-245:10:26=Builtin	245:10:26-251:10:32=String
+sym	252:11:1-252:11:1	SymVirtualSemi
+kw	252:11:1-256:11:5	KwOpen
+kw	257:11:6-263:11:12	KwImport
+qid	264:11:13-287:11:36	264:11:13-269:11:18=Agda	269:11:18-277:11:26=Builtin	277:11:26-287:11:36=Reflection
+kw	288:11:37-296:11:45	KwRenaming
+sym	297:11:46-298:11:47	SymOpenParen
+id	298:11:47-304:11:53	bindTC
+id	305:11:54-307:11:56	to
+id	308:11:57-313:11:62	_>>=_
+sym	313:11:62-314:11:63	SymCloseParen
+sym	315:12:1-315:12:1	SymVirtualSemi
+kw	315:12:1-319:12:5	KwOpen
+kw	320:12:6-326:12:12	KwImport
+qid	327:12:13-359:12:45	327:12:13-332:12:18=Agda	332:12:18-340:12:26=Builtin	340:12:26-351:12:37=Reflection	351:12:37-359:12:45=External
+sym	361:14:1-361:14:1	SymVirtualSemi
+kw	361:14:1-366:14:6	KwMacro
+sym	369:15:3-369:15:3	SymOpenVirtualBrace
+id	369:15:3-373:15:7	echo
+sym	374:15:8-375:15:9	SymColon
+id	376:15:10-380:15:14	List
+id	381:15:15-387:15:21	String
+sym	388:15:22-389:15:23	SymArrow
+id	390:15:24-394:15:28	Term
+sym	395:15:29-396:15:30	SymArrow
+id	397:15:31-399:15:33	TC
+id	400:15:34-401:15:35	⊤
+sym	404:16:3-404:16:3	SymVirtualSemi
+id	404:16:3-408:16:7	echo
+id	409:16:8-413:16:12	args
+id	414:16:13-418:16:17	hole
+sym	419:16:18-420:16:19	SymEqual
+kw	421:16:20-423:16:22	KwDo
+sym	428:17:5-428:17:5	SymOpenVirtualBrace
+sym	428:17:5-429:17:6	SymOpenParen
+id	429:17:6-437:17:14	exitCode
+id	438:17:15-439:17:16	,
+sym	440:17:17-441:17:18	SymOpenParen
+id	441:17:18-447:17:24	stdOut
+id	448:17:25-449:17:26	,
+id	450:17:27-456:17:33	stdErr
+sym	456:17:33-457:17:34	SymCloseParen
+sym	457:17:34-458:17:35	SymCloseParen
+id	459:17:36-460:17:37	←
+id	461:17:38-467:17:44	execTC
+lit	468:17:45-474:17:51	LitString	echo
+id	475:17:52-479:17:56	args
+lit	480:17:57-482:17:59	LitString	
+sym	487:18:5-487:18:5	SymVirtualSemi
+id	487:18:5-492:18:10	unify
+id	493:18:11-497:18:15	hole
+sym	498:18:16-499:18:17	SymOpenParen
+id	499:18:17-502:18:20	lit
+sym	503:18:21-504:18:22	SymOpenParen
+id	504:18:22-510:18:28	string
+id	511:18:29-517:18:35	stdOut
+sym	517:18:35-518:18:36	SymCloseParen
+sym	518:18:36-519:18:37	SymCloseParen
+sym	521:20:1-521:20:1	SymCloseVirtualBrace
+sym	521:20:1-521:20:1	SymCloseVirtualBrace
+sym	521:20:1-521:20:1	SymVirtualSemi
+sym	521:20:1-522:20:2	SymUnderscore
+sym	523:20:3-524:20:4	SymColon
+id	525:20:5-529:20:9	echo
+sym	530:20:10-531:20:11	SymOpenParen
+lit	531:20:11-538:20:18	LitString	hello
+id	539:20:19-540:20:20	∷
+lit	541:20:21-548:20:28	LitString	world
+id	549:20:29-550:20:30	∷
+id	551:20:31-553:20:33	[]
+sym	553:20:33-554:20:34	SymCloseParen
+id	555:20:35-556:20:36	≡
+lit	557:20:37-572:20:52	LitString	hello world\n
+sym	573:21:1-573:21:1	SymVirtualSemi
+sym	573:21:1-574:21:2	SymUnderscore
+sym	575:21:3-576:21:4	SymEqual
+id	577:21:5-581:21:9	refl
+#end	ok	103

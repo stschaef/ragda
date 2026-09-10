@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Fail/Issue444.agda
+#filetype	AgdaFileType
+comment	1:1:1-49:1:49	-- 2011-09-09, submitted by mokus.4...@gmail.com
+comment	50:2:1-122:2:73	-- This bug report wins the first price in the false golfing tournament!
+comment	123:3:1-152:3:30	-- {-# OPTIONS -v term:20 #-}
+sym	153:4:1-153:4:1	SymOpenVirtualBrace
+kw	153:4:1-159:4:7	KwModule
+id	160:4:8-168:4:16	Issue444
+kw	169:4:17-174:4:22	KwWhere
+sym	176:6:1-176:6:1	SymOpenVirtualBrace
+sym	176:6:1-176:6:1	SymCloseVirtualBrace
+sym	176:6:1-176:6:1	SymVirtualSemi
+kw	176:6:1-180:6:5	KwData
+id	181:6:6-182:6:7	⊥
+sym	183:6:8-184:6:9	SymColon
+id	185:6:10-188:6:13	Set
+kw	189:6:14-194:6:19	KwWhere
+sym	196:8:1-196:8:1	SymOpenVirtualBrace
+sym	196:8:1-196:8:1	SymCloseVirtualBrace
+sym	196:8:1-196:8:1	SymVirtualSemi
+id	196:8:1-204:8:9	relevant
+sym	205:8:10-206:8:11	SymColon
+sym	207:8:12-208:8:13	SymDot
+id	208:8:13-209:8:14	⊥
+sym	210:8:15-211:8:16	SymArrow
+id	212:8:17-213:8:18	⊥
+sym	214:9:1-214:9:1	SymVirtualSemi
+id	214:9:1-222:9:9	relevant
+sym	223:9:10-224:9:11	SymOpenParen
+sym	224:9:11-225:9:12	SymCloseParen
+sym	227:11:1-227:11:1	SymVirtualSemi
+id	227:11:1-232:11:6	false
+sym	233:11:7-234:11:8	SymColon
+id	235:11:9-236:11:10	⊥
+sym	237:12:1-237:12:1	SymVirtualSemi
+id	237:12:1-242:12:6	false
+sym	243:12:7-244:12:8	SymEqual
+id	245:12:9-253:12:17	relevant
+id	254:12:18-259:12:23	false
+#end	ok	37

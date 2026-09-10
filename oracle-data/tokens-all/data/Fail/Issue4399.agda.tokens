@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Fail/Issue4399.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-01-28, issue #4399
+comment	37:2:1-106:2:70	-- Pattern @{{_ = p}}@ should not be parsed as cubical partial split.
+sym	108:4:1-108:4:1	SymOpenVirtualBrace
+kw	108:4:1-117:4:10	KwPostulate
+sym	120:5:3-120:5:3	SymOpenVirtualBrace
+id	120:5:3-121:5:4	A
+sym	122:5:5-123:5:6	SymColon
+id	124:5:7-127:5:10	Set
+sym	129:7:1-129:7:1	SymCloseVirtualBrace
+sym	129:7:1-129:7:1	SymVirtualSemi
+kw	129:7:1-133:7:5	KwData
+id	134:7:6-135:7:7	T
+sym	136:7:8-137:7:9	SymColon
+id	138:7:10-141:7:13	Set
+kw	142:7:14-147:7:19	KwWhere
+sym	150:8:3-150:8:3	SymOpenVirtualBrace
+id	150:8:3-152:8:5	tt
+sym	153:8:6-154:8:7	SymColon
+id	155:8:8-156:8:9	T
+sym	158:10:1-158:10:1	SymCloseVirtualBrace
+sym	158:10:1-158:10:1	SymVirtualSemi
+id	158:10:1-159:10:2	f
+sym	160:10:3-161:10:4	SymColon
+sym	162:10:5-163:10:6	SymOpenBrace
+id	163:10:6-164:10:7	x
+sym	165:10:8-166:10:9	SymColon
+id	167:10:10-168:10:11	A
+sym	168:10:11-169:10:12	SymCloseBrace
+sym	170:10:13-172:10:15	SymDoubleOpenBrace False
+sym	172:10:15-173:10:16	SymUnderscore
+sym	174:10:17-175:10:18	SymColon
+id	176:10:19-177:10:20	T
+sym	177:10:20-178:10:21	SymCloseBrace
+sym	178:10:21-179:10:22	SymCloseBrace
+sym	180:10:23-181:10:24	SymArrow
+id	182:10:25-185:10:28	Set
+sym	186:11:1-186:11:1	SymVirtualSemi
+id	186:11:1-187:11:2	f
+sym	188:11:3-189:11:4	SymDoubleOpenBrace True
+sym	190:11:5-191:11:6	SymUnderscore
+sym	192:11:7-193:11:8	SymEqual
+id	194:11:9-196:11:11	tt
+sym	197:11:12-198:11:13	SymDoubleCloseBrace True
+sym	199:11:14-200:11:15	SymEqual
+id	201:11:16-202:11:17	A
+comment	204:13:1-228:13:25	-- Expected: Parse error
+comment	229:14:1-266:14:38	-- Not a valid named argument: _ = tt
+#end	ok	47

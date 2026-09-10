@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	AnonymousRecConstrQuote.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	AnonymousRecConstrQuote
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-43:3:5	KwOpen
+kw	44:3:6-50:3:12	KwImport
+qid	51:3:13-74:3:36	51:3:13-56:3:18=Agda	56:3:18-64:3:26=Builtin	64:3:26-74:3:36=Reflection
+comment	76:5:1-146:5:71	-- Tests that you can quote a name obtained through Record.constructor
+comment	147:6:1-157:6:11	-- syntax.
+sym	159:8:1-159:8:1	SymVirtualSemi
+kw	159:8:1-165:8:7	KwRecord
+id	166:8:8-169:8:11	Bar
+sym	170:8:12-171:8:13	SymColon
+id	172:8:14-176:8:18	Set₁
+kw	177:8:19-182:8:24	KwWhere
+sym	185:9:3-185:9:3	SymOpenVirtualBrace
+kw	185:9:3-190:9:8	KwField
+sym	195:10:5-195:10:5	SymOpenVirtualBrace
+id	195:10:5-196:10:6	x
+sym	197:10:7-198:10:8	SymColon
+id	199:10:9-202:10:12	Set
+sym	204:12:1-204:12:1	SymCloseVirtualBrace
+sym	204:12:1-204:12:1	SymCloseVirtualBrace
+sym	204:12:1-204:12:1	SymVirtualSemi
+sym	204:12:1-205:12:2	SymUnderscore
+sym	206:12:3-207:12:4	SymColon
+id	208:12:5-212:12:9	Name
+sym	213:13:1-213:13:1	SymVirtualSemi
+sym	213:13:1-214:13:2	SymUnderscore
+sym	215:13:3-216:13:4	SymEqual
+kw	217:13:5-222:13:10	KwQuote
+qid	223:13:11-238:13:26	223:13:11-227:13:15=Bar	227:13:15-238:13:26=constructor
+#end	ok	35

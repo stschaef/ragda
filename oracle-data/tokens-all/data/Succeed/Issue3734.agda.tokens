@@ -1,0 +1,285 @@
+#agda-tokens	1
+#file	Succeed/Issue3734.agda
+#filetype	AgdaFileType
+comment	1:1:1-68:1:68	-- Andreas, 2020-06-21, issue #3734, reported 2019-05-01 by gallais
+comment	69:2:1-128:2:60	-- User warnings also on constructors and pattern synonyms.
+comment	130:4:1-174:4:45	-- {-# OPTIONS -v scope.warning.usage:50 #-}
+sym	176:6:1-176:6:1	SymOpenVirtualBrace
+kw	176:6:1-182:6:7	KwModule
+id	183:6:8-192:6:17	Issue3734
+kw	193:6:18-198:6:23	KwWhere
+sym	200:8:1-200:8:1	SymOpenVirtualBrace
+sym	200:8:1-200:8:1	SymCloseVirtualBrace
+sym	200:8:1-200:8:1	SymVirtualSemi
+kw	200:8:1-206:8:7	KwModule
+id	207:8:8-208:8:9	N
+kw	209:8:10-214:8:15	KwWhere
+sym	217:9:3-217:9:3	SymOpenVirtualBrace
+kw	217:9:3-221:9:7	KwData
+id	222:9:8-228:9:14	Unused
+sym	229:9:15-230:9:16	SymColon
+id	231:9:17-234:9:20	Set
+kw	235:9:21-240:9:26	KwWhere
+sym	245:10:5-245:10:5	SymOpenVirtualBrace
+id	245:10:5-246:10:6	a
+sym	247:10:7-248:10:8	SymColon
+id	249:10:9-255:10:15	Unused
+sym	257:12:1-257:12:1	SymCloseVirtualBrace
+sym	257:12:1-257:12:1	SymCloseVirtualBrace
+sym	257:12:1-257:12:1	SymVirtualSemi
+kw	257:12:1-261:12:5	KwData
+id	262:12:6-263:12:7	A
+sym	264:12:8-265:12:9	SymColon
+id	266:12:10-269:12:13	Set
+kw	270:12:14-275:12:19	KwWhere
+sym	278:13:3-278:13:3	SymOpenVirtualBrace
+id	278:13:3-279:13:4	s
+sym	280:13:5-281:13:6	SymColon
+id	282:13:7-283:13:8	A
+sym	284:13:9-285:13:10	SymArrow
+id	286:13:11-287:13:12	A
+sym	290:14:3-290:14:3	SymVirtualSemi
+id	290:14:3-291:14:4	a
+sym	292:14:5-293:14:6	SymColon
+id	294:14:7-295:14:8	A
+sym	297:16:1-297:16:1	SymCloseVirtualBrace
+sym	297:16:1-297:16:1	SymVirtualSemi
+kw	297:16:1-301:16:5	KwOpen
+id	302:16:6-303:16:7	N
+sym	305:18:1-305:18:1	SymVirtualSemi
+id	305:18:1-306:18:2	b
+sym	307:18:3-308:18:4	SymColon
+id	309:18:5-310:18:6	A
+sym	311:19:1-311:19:1	SymVirtualSemi
+id	311:19:1-312:19:2	b
+sym	313:19:3-314:19:4	SymEqual
+id	315:19:5-316:19:6	a
+comment	318:19:8-363:19:53	-- (usage of a, but no warning yet installed)
+sym	365:21:1-365:21:1	SymVirtualSemi
+sym	365:21:1-368:21:4	SymOpenPragma
+kw	369:21:5-385:21:21	KwWARNING_ON_USAGE
+str	386:21:22-387:21:23	a
+lit	388:21:24-408:21:44	LitString	Used constructor a
+sym	409:21:45-412:21:48	SymClosePragma
+sym	414:23:1-414:23:1	SymVirtualSemi
+sym	414:23:1-415:23:2	SymUnderscore
+sym	416:23:3-417:23:4	SymColon
+id	418:23:5-419:23:6	A
+sym	420:24:1-420:24:1	SymVirtualSemi
+sym	420:24:1-421:24:2	SymUnderscore
+sym	422:24:3-423:24:4	SymEqual
+id	424:24:5-425:24:6	a
+comment	427:24:8-440:24:21	-- usage of a
+sym	442:26:1-442:26:1	SymVirtualSemi
+sym	442:26:1-443:26:2	SymUnderscore
+sym	444:26:3-445:26:4	SymColon
+id	446:26:5-447:26:6	A
+sym	448:26:7-449:26:8	SymArrow
+id	450:26:9-451:26:10	A
+sym	452:27:1-452:27:1	SymVirtualSemi
+sym	452:27:1-453:27:2	SymUnderscore
+sym	454:27:3-455:27:4	SymEqual
+sym	456:27:5-457:27:6	SymLambda
+kw	458:27:7-463:27:12	KwWhere
+sym	466:28:3-466:28:3	SymOpenVirtualBrace
+id	466:28:3-467:28:4	a
+sym	468:28:5-469:28:6	SymArrow
+comment	471:28:8-492:28:29	-- pattern usage of a
+id	497:29:5-498:29:6	a
+comment	500:29:8-513:29:21	-- usage of a
+sym	516:30:3-516:30:3	SymVirtualSemi
+id	516:30:3-517:30:4	x
+sym	518:30:5-519:30:6	SymArrow
+id	520:30:7-521:30:8	x
+sym	523:32:1-523:32:1	SymCloseVirtualBrace
+sym	523:32:1-523:32:1	SymVirtualSemi
+sym	523:32:1-524:32:2	SymUnderscore
+sym	525:32:3-526:32:4	SymColon
+id	527:32:5-528:32:6	A
+sym	529:33:1-529:33:1	SymVirtualSemi
+sym	529:33:1-530:33:2	SymUnderscore
+sym	531:33:3-532:33:4	SymEqual
+id	533:33:5-534:33:6	s
+id	535:33:7-536:33:8	b
+comment	538:33:10-574:33:46	-- (usage of a via b, need not show)
+sym	576:35:1-576:35:1	SymVirtualSemi
+kw	576:35:1-583:35:8	KwPatternSyn
+id	584:35:9-585:35:10	c
+sym	586:35:11-587:35:12	SymEqual
+id	588:35:13-589:35:14	s
+id	590:35:15-591:35:16	a
+comment	593:35:18-606:35:31	-- usage of a
+sym	608:37:1-608:37:1	SymVirtualSemi
+sym	608:37:1-611:37:4	SymOpenPragma
+kw	612:37:5-628:37:21	KwWARNING_ON_USAGE
+str	629:37:22-630:37:23	c
+lit	631:37:24-655:37:48	LitString	Used pattern synonym c
+sym	656:37:49-659:37:52	SymClosePragma
+sym	661:39:1-661:39:1	SymVirtualSemi
+sym	661:39:1-662:39:2	SymUnderscore
+sym	663:39:3-664:39:4	SymColon
+id	665:39:5-666:39:6	A
+sym	667:40:1-667:40:1	SymVirtualSemi
+sym	667:40:1-668:40:2	SymUnderscore
+sym	669:40:3-670:40:4	SymEqual
+id	671:40:5-672:40:6	c
+comment	674:40:8-687:40:21	-- usage of c
+sym	689:42:1-689:42:1	SymVirtualSemi
+sym	689:42:1-690:42:2	SymUnderscore
+sym	691:42:3-692:42:4	SymColon
+id	693:42:5-694:42:6	A
+sym	695:42:7-696:42:8	SymArrow
+id	697:42:9-698:42:10	A
+sym	699:43:1-699:43:1	SymVirtualSemi
+sym	699:43:1-700:43:2	SymUnderscore
+sym	701:43:3-702:43:4	SymEqual
+sym	703:43:5-704:43:6	SymLambda
+kw	705:43:7-710:43:12	KwWhere
+sym	713:44:3-713:44:3	SymOpenVirtualBrace
+id	713:44:3-714:44:4	c
+sym	715:44:5-716:44:6	SymArrow
+comment	721:44:11-742:44:32	-- pattern usage of c
+id	747:45:5-748:45:6	a
+comment	753:45:11-766:45:24	-- usage of a
+sym	769:46:3-769:46:3	SymVirtualSemi
+id	769:46:3-770:46:4	x
+sym	771:46:5-772:46:6	SymArrow
+id	773:46:7-774:46:8	x
+comment	776:48:1-801:48:26	-- Ambiguous constructors
+sym	803:50:1-803:50:1	SymCloseVirtualBrace
+sym	803:50:1-803:50:1	SymVirtualSemi
+kw	803:50:1-809:50:7	KwModule
+id	810:50:8-811:50:9	M
+kw	812:50:10-817:50:15	KwWhere
+sym	820:51:3-820:51:3	SymOpenVirtualBrace
+kw	820:51:3-824:51:7	KwData
+id	825:51:8-827:51:10	D1
+sym	828:51:11-829:51:12	SymColon
+id	830:51:13-833:51:16	Set
+kw	834:51:17-839:51:22	KwWhere
+sym	840:51:23-840:51:23	SymOpenVirtualBrace
+id	840:51:23-844:51:27	cons
+sym	845:51:28-846:51:29	SymColon
+id	847:51:30-849:51:32	D1
+sym	852:52:3-852:52:3	SymCloseVirtualBrace
+sym	852:52:3-852:52:3	SymVirtualSemi
+sym	852:52:3-855:52:6	SymOpenPragma
+kw	856:52:7-872:52:23	KwWARNING_ON_USAGE
+str	873:52:24-877:52:28	cons
+lit	878:52:29-915:52:66	LitString	Warning on D1.cons (shouldn't show)
+sym	916:52:67-919:52:70	SymClosePragma
+sym	921:54:1-921:54:1	SymCloseVirtualBrace
+sym	921:54:1-921:54:1	SymVirtualSemi
+kw	921:54:1-925:54:5	KwData
+id	926:54:6-928:54:8	D2
+sym	929:54:9-930:54:10	SymColon
+id	931:54:11-934:54:14	Set
+kw	935:54:15-940:54:20	KwWhere
+sym	941:54:21-941:54:21	SymOpenVirtualBrace
+id	941:54:21-945:54:25	cons
+sym	946:54:26-947:54:27	SymColon
+id	948:54:28-950:54:30	D2
+sym	951:55:1-951:55:1	SymCloseVirtualBrace
+sym	951:55:1-951:55:1	SymVirtualSemi
+sym	951:55:1-954:55:4	SymOpenPragma
+kw	955:55:5-971:55:21	KwWARNING_ON_USAGE
+str	972:55:22-976:55:26	cons
+lit	977:55:27-1011:55:61	LitString	Warning on D2.cons (should show)
+sym	1012:55:62-1015:55:65	SymClosePragma
+sym	1017:57:1-1017:57:1	SymVirtualSemi
+kw	1017:57:1-1021:57:5	KwOpen
+id	1022:57:6-1023:57:7	M
+sym	1025:59:1-1025:59:1	SymVirtualSemi
+id	1025:59:1-1027:59:3	d2
+sym	1028:59:4-1029:59:5	SymColon
+id	1030:59:6-1032:59:8	D2
+sym	1033:60:1-1033:60:1	SymVirtualSemi
+id	1033:60:1-1035:60:3	d2
+sym	1036:60:4-1037:60:5	SymEqual
+id	1038:60:6-1042:60:10	cons
+comment	1044:60:12-1063:60:31	-- usage of D2.cons
+sym	1065:62:1-1065:62:1	SymVirtualSemi
+id	1065:62:1-1067:62:3	f2
+sym	1068:62:4-1069:62:5	SymColon
+id	1070:62:6-1072:62:8	D2
+sym	1073:62:9-1074:62:10	SymArrow
+id	1075:62:11-1078:62:14	Set
+sym	1079:63:1-1079:63:1	SymVirtualSemi
+id	1079:63:1-1081:63:3	f2
+id	1082:63:4-1086:63:8	cons
+sym	1087:63:9-1088:63:10	SymEqual
+id	1089:63:11-1090:63:12	A
+comment	1092:63:14-1119:63:41	-- pattern usage of D2.cons
+sym	1121:65:1-1121:65:1	SymVirtualSemi
+kw	1121:65:1-1128:65:8	KwPatternSyn
+id	1129:65:9-1134:65:14	pcons
+sym	1135:65:15-1136:65:16	SymEqual
+id	1137:65:17-1141:65:21	cons
+comment	1143:65:23-1171:65:51	-- ambiguous, shouldn't show
+sym	1173:67:1-1173:67:1	SymVirtualSemi
+id	1173:67:1-1176:67:4	d2′
+sym	1177:67:5-1178:67:6	SymColon
+id	1179:67:7-1181:67:9	D2
+sym	1182:68:1-1182:68:1	SymVirtualSemi
+id	1182:68:1-1185:68:4	d2′
+sym	1186:68:5-1187:68:6	SymEqual
+id	1188:68:7-1193:68:12	pcons
+comment	1197:68:16-1237:68:56	-- should show indirect usage of D2.cons
+sym	1239:70:1-1239:70:1	SymVirtualSemi
+id	1239:70:1-1242:70:4	f2′
+sym	1243:70:5-1244:70:6	SymColon
+id	1245:70:7-1247:70:9	D2
+sym	1248:70:10-1249:70:11	SymArrow
+id	1250:70:12-1253:70:15	Set
+sym	1254:71:1-1254:71:1	SymVirtualSemi
+id	1254:71:1-1257:71:4	f2′
+id	1258:71:5-1263:71:10	pcons
+sym	1264:71:11-1265:71:12	SymEqual
+id	1266:71:13-1267:71:14	A
+comment	1269:71:16-1309:71:56	-- should show indirect usage of D2.cons
+comment	1312:74:1-1384:74:73	-- Ambiguous attachments of warnings shall apply to all disambiguations.
+sym	1386:76:1-1386:76:1	SymVirtualSemi
+kw	1386:76:1-1390:76:5	KwData
+id	1391:76:6-1395:76:10	Amb1
+sym	1396:76:11-1397:76:12	SymColon
+id	1398:76:13-1401:76:16	Set
+kw	1402:76:17-1407:76:22	KwWhere
+sym	1408:76:23-1408:76:23	SymOpenVirtualBrace
+id	1408:76:23-1411:76:26	amb
+sym	1412:76:27-1413:76:28	SymColon
+id	1414:76:29-1418:76:33	Amb1
+sym	1419:77:1-1419:77:1	SymCloseVirtualBrace
+sym	1419:77:1-1419:77:1	SymVirtualSemi
+kw	1419:77:1-1423:77:5	KwData
+id	1424:77:6-1428:77:10	Amb2
+sym	1429:77:11-1430:77:12	SymColon
+id	1431:77:13-1434:77:16	Set
+kw	1435:77:17-1440:77:22	KwWhere
+sym	1441:77:23-1441:77:23	SymOpenVirtualBrace
+id	1441:77:23-1444:77:26	amb
+sym	1445:77:27-1446:77:28	SymColon
+id	1447:77:29-1451:77:33	Amb2
+sym	1453:79:1-1453:79:1	SymCloseVirtualBrace
+sym	1453:79:1-1453:79:1	SymVirtualSemi
+sym	1453:79:1-1456:79:4	SymOpenPragma
+kw	1457:79:5-1473:79:21	KwWARNING_ON_USAGE
+str	1474:79:22-1477:79:25	amb
+lit	1478:79:26-1514:79:62	LitString	Ambiguous constructor amb was used
+sym	1515:79:63-1518:79:66	SymClosePragma
+sym	1520:81:1-1520:81:1	SymVirtualSemi
+id	1520:81:1-1525:81:6	test1
+sym	1526:81:7-1527:81:8	SymColon
+id	1528:81:9-1532:81:13	Amb1
+sym	1533:82:1-1533:82:1	SymVirtualSemi
+id	1533:82:1-1538:82:6	test1
+sym	1539:82:7-1540:82:8	SymEqual
+id	1541:82:9-1544:82:12	amb
+sym	1546:84:1-1546:84:1	SymVirtualSemi
+id	1546:84:1-1551:84:6	test2
+sym	1552:84:7-1553:84:8	SymColon
+id	1554:84:9-1558:84:13	Amb2
+sym	1559:85:1-1559:85:1	SymVirtualSemi
+id	1559:85:1-1564:85:6	test2
+sym	1565:85:7-1566:85:8	SymEqual
+id	1567:85:9-1570:85:12	amb
+#end	ok	281

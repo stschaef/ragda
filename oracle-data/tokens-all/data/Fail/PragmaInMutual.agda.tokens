@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Fail/PragmaInMutual.agda
+#filetype	AgdaFileType
+comment	2:2:1-56:2:55	-- Currently pragmas are not allowed in mutual blocks.
+comment	57:3:1-78:3:22	-- This might change.
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+kw	79:4:1-85:4:7	KwModule
+id	86:4:8-100:4:22	PragmaInMutual
+kw	101:4:23-106:4:28	KwWhere
+sym	108:6:1-108:6:1	SymOpenVirtualBrace
+sym	108:6:1-108:6:1	SymCloseVirtualBrace
+sym	108:6:1-108:6:1	SymVirtualSemi
+kw	108:6:1-112:6:5	KwData
+id	113:6:6-116:6:9	Nat
+sym	117:6:10-118:6:11	SymColon
+id	119:6:12-122:6:15	Set
+kw	123:6:16-128:6:21	KwWhere
+sym	131:7:3-131:7:3	SymOpenVirtualBrace
+id	131:7:3-135:7:7	zero
+sym	136:7:8-137:7:9	SymColon
+id	138:7:10-141:7:13	Nat
+sym	144:8:3-144:8:3	SymVirtualSemi
+id	144:8:3-147:8:6	suc
+sym	149:8:8-150:8:9	SymColon
+id	151:8:10-154:8:13	Nat
+sym	155:8:14-157:8:16	SymArrow
+id	158:8:17-161:8:20	Nat
+sym	163:10:1-163:10:1	SymCloseVirtualBrace
+sym	163:10:1-163:10:1	SymVirtualSemi
+kw	163:10:1-169:10:7	KwMutual
+sym	172:11:3-172:11:3	SymOpenVirtualBrace
+sym	172:11:3-175:11:6	SymOpenPragma
+kw	176:11:7-183:11:14	KwBUILTIN
+str	184:11:15-191:11:22	NATURAL
+str	192:11:23-195:11:26	Nat
+sym	196:11:27-199:11:30	SymClosePragma
+sym	202:12:3-202:12:3	SymVirtualSemi
+id	202:12:3-203:12:4	T
+sym	204:12:5-205:12:6	SymColon
+id	206:12:7-209:12:10	Set
+sym	210:12:11-212:12:13	SymArrow
+id	213:12:14-216:12:17	Set
+sym	219:13:3-219:13:3	SymVirtualSemi
+id	219:13:3-220:13:4	T
+id	221:13:5-222:13:6	A
+sym	223:13:7-224:13:8	SymEqual
+id	225:13:9-226:13:10	A
+#end	ok	44

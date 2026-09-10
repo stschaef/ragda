@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/UnexpectedWithPatterns.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-19, PR #7379
+comment	34:2:1-73:2:40	-- Trigger error UnexpectedWithPatterns
+sym	75:4:1-75:4:1	SymOpenVirtualBrace
+id	75:4:1-76:4:2	f
+sym	77:4:3-78:4:4	SymColon
+id	79:4:5-83:4:9	Set1
+sym	84:5:1-84:5:1	SymVirtualSemi
+id	84:5:1-85:5:2	f
+sym	86:5:3-87:5:4	SymBar
+id	88:5:5-91:5:8	Set
+sym	92:5:9-93:5:10	SymEqual
+id	94:5:11-97:5:14	Set
+comment	99:7:1-117:7:19	-- Expected error:
+comment	118:8:1-152:8:35	-- Unexpected with patterns | Set₁
+comment	153:9:1-189:9:37	-- when checking the definition of f
+#end	ok	15

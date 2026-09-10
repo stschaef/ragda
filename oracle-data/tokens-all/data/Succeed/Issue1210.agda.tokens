@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	Succeed/Issue1210.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-28:2:27	14:2:13-21:2:20=Common	21:2:20-28:2:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-58:3:30	41:3:13-48:3:20=Common	48:3:20-58:3:30=Reflection
+sym	60:5:1-60:5:1	SymVirtualSemi
+id	60:5:1-62:5:3	id
+sym	63:5:4-64:5:5	SymColon
+id	65:5:6-68:5:9	Nat
+sym	69:5:10-70:5:11	SymArrow
+id	71:5:12-74:5:15	Nat
+sym	75:6:1-75:6:1	SymVirtualSemi
+id	75:6:1-77:6:3	id
+id	78:6:4-79:6:5	x
+sym	80:6:6-81:6:7	SymEqual
+id	82:6:8-83:6:9	x
+comment	85:8:1-107:8:23	-- Used to give error:
+comment	108:9:1-144:9:37	-- unquote must be applied to a term
+comment	145:10:1-203:10:59	-- when checking that the expression unquote has type _3 x
+sym	204:11:1-204:11:1	SymVirtualSemi
+id	204:11:1-205:11:2	i
+sym	206:11:3-207:11:4	SymColon
+id	208:11:5-211:11:8	Nat
+sym	212:11:9-213:11:10	SymArrow
+id	214:11:11-217:11:14	Nat
+sym	218:12:1-218:12:1	SymVirtualSemi
+id	218:12:1-219:12:2	i
+id	220:12:3-221:12:4	x
+sym	222:12:5-223:12:6	SymEqual
+kw	224:12:7-231:12:14	KwUnquote
+sym	232:12:15-233:12:16	SymOpenParen
+id	233:12:16-237:12:20	give
+sym	238:12:21-239:12:22	SymOpenParen
+id	239:12:22-242:12:25	def
+sym	243:12:26-244:12:27	SymOpenParen
+kw	244:12:27-249:12:32	KwQuote
+id	250:12:33-252:12:35	id
+sym	252:12:35-253:12:36	SymCloseParen
+id	254:12:37-256:12:39	[]
+sym	256:12:39-257:12:40	SymCloseParen
+sym	257:12:40-258:12:41	SymCloseParen
+id	259:12:42-260:12:43	x
+#end	ok	45

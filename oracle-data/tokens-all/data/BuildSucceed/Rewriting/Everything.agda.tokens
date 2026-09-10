@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	BuildSucceed/Rewriting/Everything.agda
+#filetype	AgdaFileType
+comment	1:1:1-38:1:38	-- {-# OPTIONS -v import.iface:10 #-}
+comment	40:3:1-102:3:63	-- Both of the following modules define the same rewrite rule,
+comment	103:4:1-151:4:49	-- but importing them both should still succeed,
+comment	152:5:1-178:5:27	-- even when opening them.
+sym	180:7:1-180:7:1	SymOpenVirtualBrace
+kw	180:7:1-184:7:5	KwOpen
+kw	185:7:6-191:7:12	KwImport
+id	192:7:13-196:7:17	Nat1
+sym	197:8:1-197:8:1	SymVirtualSemi
+kw	197:8:1-201:8:5	KwOpen
+kw	202:8:6-208:8:12	KwImport
+id	209:8:13-213:8:17	Nat2
+sym	214:9:1-214:9:1	SymVirtualSemi
+kw	214:9:1-220:9:7	KwImport
+id	221:9:8-226:9:13	Test1
+sym	227:10:1-227:10:1	SymVirtualSemi
+kw	227:10:1-233:10:7	KwImport
+id	234:10:8-239:10:13	Test2
+#end	ok	18

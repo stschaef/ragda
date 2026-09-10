@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	interaction/Issue1073.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+sym	8:1:8-9:1:9	SymUnderscore
+sym	10:1:10-11:1:11	SymOpenParen
+id	11:1:11-12:1:12	A
+sym	13:1:13-14:1:14	SymColon
+id	15:1:15-18:1:18	Set
+sym	18:1:18-19:1:19	SymCloseParen
+sym	20:1:20-21:1:21	SymOpenParen
+id	21:1:21-25:1:25	Sing
+sym	26:1:26-27:1:27	SymColon
+id	28:1:28-29:1:29	A
+sym	30:1:30-31:1:31	SymArrow
+id	32:1:32-35:1:35	Set
+sym	35:1:35-36:1:36	SymCloseParen
+sym	37:1:37-38:1:38	SymOpenParen
+id	38:1:38-39:1:39	F
+sym	40:1:40-41:1:41	SymColon
+sym	42:1:42-43:1:43	SymOpenParen
+id	43:1:43-44:1:44	a
+sym	45:1:45-46:1:46	SymColon
+id	47:1:47-48:1:48	A
+sym	48:1:48-49:1:49	SymCloseParen
+sym	50:1:50-51:1:51	SymArrow
+id	52:1:52-56:1:56	Sing
+id	57:1:57-58:1:58	a
+sym	59:1:59-60:1:60	SymArrow
+id	61:1:61-64:1:64	Set
+sym	64:1:64-65:1:65	SymCloseParen
+kw	66:1:66-71:1:71	KwWhere
+sym	73:3:1-73:3:1	SymOpenVirtualBrace
+sym	73:3:1-73:3:1	SymCloseVirtualBrace
+sym	73:3:1-73:3:1	SymVirtualSemi
+id	73:3:1-77:3:5	test
+sym	78:3:6-79:3:7	SymColon
+sym	80:3:8-81:3:9	SymOpenBrace
+id	81:3:9-82:3:10	a
+sym	83:3:11-84:3:12	SymColon
+id	85:3:13-86:3:14	A
+sym	86:3:14-87:3:15	SymCloseBrace
+sym	88:3:16-89:3:17	SymArrow
+id	90:3:18-94:3:22	Sing
+id	95:3:23-96:3:24	a
+sym	97:3:25-98:3:26	SymArrow
+id	99:3:27-102:3:30	Set
+sym	103:4:1-103:4:1	SymVirtualSemi
+id	103:4:1-107:4:5	test
+id	108:4:6-109:4:7	s
+sym	110:4:8-111:4:9	SymEqual
+id	112:4:10-113:4:11	F
+sym	114:4:12-118:4:16	SymQuestionMark
+id	119:4:17-120:4:18	s
+comment	122:6:1-177:6:56	-- WAS: C-c C-s inserts a, which produces a scope error
+comment	178:7:1-208:7:31	-- Instead, it should insert _
+#end	ok	54

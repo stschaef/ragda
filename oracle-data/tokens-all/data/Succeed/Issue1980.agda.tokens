@@ -1,0 +1,122 @@
+#agda-tokens	1
+#file	Succeed/Issue1980.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+comment	30:3:1-75:3:46	-- {-# OPTIONS -v rewriting.rule.check:30 #-}
+sym	77:5:1-77:5:1	SymVirtualSemi
+kw	77:5:1-81:5:5	KwOpen
+kw	82:5:6-88:5:12	KwImport
+qid	89:5:13-106:5:30	89:5:13-94:5:18=Agda	94:5:18-102:5:26=Builtin	102:5:26-106:5:30=Bool
+sym	107:6:1-107:6:1	SymVirtualSemi
+kw	107:6:1-111:6:5	KwOpen
+kw	112:6:6-118:6:12	KwImport
+qid	119:6:13-140:6:34	119:6:13-124:6:18=Agda	124:6:18-132:6:26=Builtin	132:6:26-140:6:34=Equality
+sym	142:8:1-142:8:1	SymVirtualSemi
+sym	142:8:1-145:8:4	SymOpenPragma
+kw	146:8:5-153:8:12	KwBUILTIN
+kw	154:8:13-161:8:20	KwREWRITE
+str	162:8:21-165:8:24	_≡_
+sym	166:8:25-169:8:28	SymClosePragma
+sym	171:10:1-171:10:1	SymVirtualSemi
+id	171:10:1-176:10:6	funny
+sym	177:10:7-178:10:8	SymColon
+id	179:10:9-183:10:13	true
+id	184:10:14-185:10:15	≡
+id	186:10:16-191:10:21	false
+sym	192:10:22-193:10:23	SymArrow
+id	194:10:24-198:10:28	true
+id	199:10:29-200:10:30	≡
+id	201:10:31-206:10:36	false
+sym	207:11:1-207:11:1	SymVirtualSemi
+id	207:11:1-212:11:6	funny
+id	213:11:7-214:11:8	x
+sym	215:11:9-216:11:10	SymEqual
+id	217:11:11-218:11:12	x
+sym	220:13:1-220:13:1	SymVirtualSemi
+sym	220:13:1-223:13:4	SymOpenPragma
+kw	224:13:5-231:13:12	KwREWRITE
+str	232:13:13-237:13:18	funny
+sym	238:13:19-241:13:22	SymClosePragma
+comment	243:13:24-275:13:56	-- RewriteVariablesNotBoundByLHS
+comment	277:15:1-299:15:23	-- Andreas, 2024-08-20
+comment	300:16:1-339:16:40	-- More cases of illegal rewrite rules.
+sym	341:18:1-341:18:1	SymVirtualSemi
+sym	341:18:1-344:18:4	SymOpenPragma
+kw	345:18:5-352:18:12	KwREWRITE
+str	353:18:13-357:18:17	refl
+sym	358:18:18-361:18:21	SymClosePragma
+comment	364:18:24-403:18:63	-- RewriteLHSNotDefinitionOrConstructor
+sym	405:20:1-405:20:1	SymVirtualSemi
+kw	405:20:1-411:20:7	KwRecord
+id	412:20:8-413:20:9	R
+sym	414:20:10-415:20:11	SymColon
+id	416:20:12-420:20:16	Set1
+kw	421:20:17-426:20:22	KwWhere
+sym	429:21:3-429:21:3	SymOpenVirtualBrace
+kw	429:21:3-434:21:8	KwField
+sym	435:21:9-435:21:9	SymOpenVirtualBrace
+id	435:21:9-436:21:10	f
+sym	437:21:11-438:21:12	SymColon
+id	439:21:13-442:21:16	Set
+sym	444:23:1-444:23:1	SymCloseVirtualBrace
+sym	444:23:1-444:23:1	SymCloseVirtualBrace
+sym	444:23:1-444:23:1	SymVirtualSemi
+kw	444:23:1-453:23:10	KwPostulate
+sym	456:24:3-456:24:3	SymOpenVirtualBrace
+id	456:24:3-460:24:7	proj
+sym	461:24:8-462:24:9	SymColon
+kw	463:24:10-464:24:11	KwForall
+id	465:24:12-466:24:13	A
+sym	467:24:14-468:24:15	SymArrow
+qid	469:24:16-472:24:19	469:24:16-471:24:18=R	471:24:18-472:24:19=f
+id	473:24:20-474:24:21	≡
+id	475:24:22-476:24:23	A
+sym	478:26:1-478:26:1	SymCloseVirtualBrace
+sym	478:26:1-478:26:1	SymVirtualSemi
+sym	478:26:1-481:26:4	SymOpenPragma
+kw	482:26:5-489:26:12	KwREWRITE
+str	490:26:13-494:26:17	proj
+sym	495:26:18-498:26:21	SymClosePragma
+comment	501:26:24-540:26:63	-- RewriteLHSNotDefinitionOrConstructor
+comment	564:27:24-605:27:65	-- because Agda sees it as (λ x → x .R.f)
+sym	606:28:1-606:28:1	SymVirtualSemi
+kw	606:28:1-615:28:10	KwPostulate
+sym	618:29:3-618:29:3	SymOpenVirtualBrace
+id	618:29:3-619:29:4	A
+sym	620:29:5-621:29:6	SymColon
+id	622:29:7-625:29:10	Set
+sym	628:30:3-628:30:3	SymVirtualSemi
+id	628:30:3-629:30:4	a
+sym	630:30:5-631:30:6	SymColon
+id	632:30:7-633:30:8	A
+sym	636:31:3-636:31:3	SymVirtualSemi
+id	636:31:3-637:31:4	f
+id	638:31:5-639:31:6	g
+sym	640:31:7-641:31:8	SymColon
+id	642:31:9-643:31:10	A
+sym	644:31:11-645:31:12	SymArrow
+id	646:31:13-647:31:14	A
+sym	650:32:3-650:32:3	SymVirtualSemi
+id	650:32:3-653:32:6	f=g
+sym	654:32:7-655:32:8	SymColon
+sym	656:32:9-657:32:10	SymOpenParen
+sym	657:32:10-658:32:11	SymLambda
+id	659:32:12-660:32:13	x
+sym	661:32:14-662:32:15	SymArrow
+id	663:32:16-664:32:17	f
+id	665:32:18-666:32:19	a
+sym	666:32:19-667:32:20	SymCloseParen
+id	668:32:21-669:32:22	≡
+id	670:32:23-671:32:24	g
+sym	673:34:1-673:34:1	SymCloseVirtualBrace
+sym	673:34:1-673:34:1	SymVirtualSemi
+sym	673:34:1-676:34:4	SymOpenPragma
+kw	677:34:5-684:34:12	KwREWRITE
+str	685:34:13-688:34:16	f=g
+sym	689:34:17-692:34:20	SymClosePragma
+comment	695:34:23-743:34:71	-- RewriteLHSNotDefinitionOrConstructor (lambda)
+#end	ok	118

@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	RewriteRelationNotHomogeneous.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+str	25:1:25-43:1:43	--confluence-check
+sym	44:1:44-47:1:47	SymClosePragma
+comment	49:3:1-81:3:33	-- 2014-05-27 Jesper and Andreas
+sym	83:5:1-83:5:1	SymVirtualSemi
+kw	83:5:1-92:5:10	KwPostulate
+sym	95:6:3-95:6:3	SymOpenVirtualBrace
+id	95:6:3-96:6:4	A
+id	97:6:5-98:6:6	B
+sym	99:6:7-100:6:8	SymColon
+id	101:6:9-104:6:12	Set
+sym	107:7:3-107:7:3	SymVirtualSemi
+id	107:7:3-108:7:4	R
+sym	111:7:7-112:7:8	SymColon
+id	113:7:9-114:7:10	A
+sym	115:7:11-116:7:12	SymArrow
+id	117:7:13-118:7:14	B
+sym	119:7:15-120:7:16	SymArrow
+id	121:7:17-124:7:20	Set
+sym	126:9:1-126:9:1	SymCloseVirtualBrace
+sym	126:9:1-126:9:1	SymVirtualSemi
+sym	126:9:1-129:9:4	SymOpenPragma
+kw	130:9:5-137:9:12	KwBUILTIN
+kw	138:9:13-145:9:20	KwREWRITE
+str	146:9:21-147:9:22	R
+sym	148:9:23-151:9:26	SymClosePragma
+#end	ok	29

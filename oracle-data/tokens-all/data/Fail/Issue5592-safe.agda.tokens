@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/Issue5592-safe.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+sym	20:1:20-23:1:23	SymClosePragma
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-31:3:7	A
+sym	32:3:8-33:3:9	SymColon
+id	34:3:10-37:3:13	Set
+sym	39:5:1-39:5:1	SymVirtualSemi
+kw	39:5:1-43:5:5	KwData
+id	44:5:6-45:5:7	A
+sym	46:5:8-47:5:9	SymColon
+id	48:5:10-51:5:13	Set
+kw	52:5:14-57:5:19	KwWhere
+comment	59:7:1-98:7:40	-- WAS: only [MissingDefinitions] error
+comment	99:8:1-157:8:59	-- NOW: both [MissingDefinitions] and [ClashingDefinition]
+comment	158:9:1-215:9:58	-- could be better if it only showed [ClashingDefinition]
+sym	216:10:1-216:10:1	SymOpenVirtualBrace
+sym	216:10:1-216:10:1	SymCloseVirtualBrace
+#end	ok	21

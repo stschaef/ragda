@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/Prop-NoMatch.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Pattern matching on a datatype in Prop is disallowed
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+sym	58:3:1-61:3:4	SymOpenPragma
+kw	62:3:5-69:3:12	KwOPTIONS
+str	70:3:13-76:3:19	--prop
+sym	77:3:20-80:3:23	SymClosePragma
+sym	82:5:1-82:5:1	SymVirtualSemi
+kw	82:5:1-86:5:5	KwOpen
+kw	87:5:6-93:5:12	KwImport
+qid	94:5:13-111:5:30	94:5:13-99:5:18=Agda	99:5:18-107:5:26=Builtin	107:5:26-111:5:30=Bool
+sym	113:7:1-113:7:1	SymVirtualSemi
+kw	113:7:1-117:7:5	KwData
+id	118:7:6-126:7:14	TestProp
+sym	127:7:15-128:7:16	SymColon
+id	129:7:17-133:7:21	Prop
+kw	134:7:22-139:7:27	KwWhere
+sym	142:8:3-142:8:3	SymOpenVirtualBrace
+id	142:8:3-144:8:5	p₁
+id	145:8:6-147:8:8	p₂
+sym	148:8:9-149:8:10	SymColon
+id	150:8:11-158:8:19	TestProp
+sym	160:10:1-160:10:1	SymCloseVirtualBrace
+sym	160:10:1-160:10:1	SymVirtualSemi
+id	160:10:1-166:10:7	toBool
+sym	167:10:8-168:10:9	SymColon
+id	169:10:10-177:10:18	TestProp
+sym	178:10:19-179:10:20	SymArrow
+id	180:10:21-184:10:25	Bool
+sym	185:11:1-185:11:1	SymVirtualSemi
+id	185:11:1-191:11:7	toBool
+id	192:11:8-194:11:10	p₁
+sym	195:11:11-196:11:12	SymEqual
+id	197:11:13-201:11:17	true
+sym	202:12:1-202:12:1	SymVirtualSemi
+id	202:12:1-208:12:7	toBool
+id	209:12:8-211:12:10	p₂
+sym	212:12:11-213:12:12	SymEqual
+id	214:12:13-219:12:18	false
+#end	ok	38

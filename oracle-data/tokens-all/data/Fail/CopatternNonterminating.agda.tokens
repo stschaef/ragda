@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/CopatternNonterminating.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-25:1:25	--copatterns
+str	26:1:26-39:1:39	--guardedness
+sym	40:1:40-43:1:43	SymClosePragma
+comment	44:2:1-73:2:30	-- {-# OPTIONS -v term:20 #-}
+comment	74:3:1-114:3:41	-- {-# OPTIONS --no-positivity-check #-}
+comment	115:4:1-151:4:37	-- {-# OPTIONS -v tc.def.fun:50  #-}
+sym	152:5:1-152:5:1	SymVirtualSemi
+kw	152:5:1-158:5:7	KwModule
+id	159:5:8-182:5:31	CopatternNonterminating
+kw	183:5:32-188:5:37	KwWhere
+sym	190:7:1-190:7:1	SymOpenVirtualBrace
+sym	190:7:1-190:7:1	SymCloseVirtualBrace
+sym	190:7:1-190:7:1	SymVirtualSemi
+kw	190:7:1-194:7:5	KwOpen
+kw	195:7:6-201:7:12	KwImport
+qid	202:7:13-217:7:28	202:7:13-209:7:20=Common	209:7:20-217:7:28=Equality
+sym	219:9:1-219:9:1	SymVirtualSemi
+kw	219:9:1-225:9:7	KwRecord
+id	226:9:8-232:9:14	Stream
+sym	233:9:15-234:9:16	SymOpenParen
+id	234:9:16-235:9:17	A
+sym	236:9:18-237:9:19	SymColon
+id	238:9:20-241:9:23	Set
+sym	241:9:23-242:9:24	SymCloseParen
+sym	243:9:25-244:9:26	SymColon
+id	245:9:27-248:9:30	Set
+kw	249:9:31-254:9:36	KwWhere
+sym	257:10:3-257:10:3	SymOpenVirtualBrace
+kw	257:10:3-268:10:14	KwCoInductive
+sym	271:11:3-271:11:3	SymVirtualSemi
+kw	271:11:3-276:11:8	KwField
+sym	281:12:5-281:12:5	SymOpenVirtualBrace
+id	281:12:5-285:12:9	head
+sym	286:12:10-287:12:11	SymColon
+id	288:12:12-289:12:13	A
+sym	294:13:5-294:13:5	SymVirtualSemi
+id	294:13:5-298:13:9	tail
+sym	299:13:10-300:13:11	SymColon
+id	301:13:12-307:13:18	Stream
+id	308:13:19-309:13:20	A
+sym	310:14:1-310:14:1	SymCloseVirtualBrace
+sym	310:14:1-310:14:1	SymCloseVirtualBrace
+sym	310:14:1-310:14:1	SymVirtualSemi
+kw	310:14:1-316:14:7	KwModule
+id	317:14:8-318:14:9	S
+sym	319:14:10-320:14:11	SymEqual
+id	321:14:12-327:14:18	Stream
+sym	329:16:1-329:16:1	SymVirtualSemi
+id	329:16:1-339:16:11	illdefined
+sym	340:16:12-341:16:13	SymColon
+sym	342:16:14-343:16:15	SymOpenBrace
+id	343:16:15-344:16:16	A
+sym	345:16:17-346:16:18	SymColon
+id	347:16:19-350:16:22	Set
+sym	350:16:22-351:16:23	SymCloseBrace
+sym	352:16:24-354:16:26	SymArrow
+id	355:16:27-361:16:33	Stream
+id	362:16:34-363:16:35	A
+sym	364:17:1-364:17:1	SymVirtualSemi
+qid	364:17:1-370:17:7	364:17:1-366:17:3=S	366:17:3-370:17:7=head
+id	371:17:8-381:17:18	illdefined
+sym	382:17:19-383:17:20	SymEqual
+qid	384:17:21-390:17:27	384:17:21-386:17:23=S	386:17:23-390:17:27=head
+id	391:17:28-401:17:38	illdefined
+sym	402:18:1-402:18:1	SymVirtualSemi
+qid	402:18:1-408:18:7	402:18:1-404:18:3=S	404:18:3-408:18:7=tail
+id	409:18:8-419:18:18	illdefined
+sym	420:18:19-421:18:20	SymEqual
+qid	422:18:21-428:18:27	422:18:21-424:18:23=S	424:18:23-428:18:27=tail
+id	429:18:28-439:18:38	illdefined
+comment	440:19:1-471:19:32	-- should not termination-check
+comment	473:21:1-654:26:3	{-\nillRepeat : {A : Set}(a : A) → Stream A\n(       (S.head (illRepeat a))) = a\n(S.head (S.tail (illRepeat a))) = a\n(S.tail (S.tail (illRepeat a))) = S.tail (S.tail (illRepeat a))\n-}
+comment	656:28:1-1616:57:3	{-\n-- deep copattern matches are not yet translated into something\n-- that termination checks\nillRepeat : {A : Set}(a : A) → Stream A\n(       (S.head (illRepeat a))) = a\n(S.head (S.tail (illRepeat a))) = a\n(S.tail (S.tail (illRepeat a))) = (S.tail (illRepeat a))\n\nrecord _≈_ {A : Set}(s t : Stream A) : Set where\n  field\n    head : S.head s ≡ S.head t\n    tail : S.tail s ≈ S.tail t\nmodule B = _≈_\n\nrepeat : {A : Set}(a : A) → Stream A\nS.head (repeat a) = a\nS.tail (repeat a) = repeat a\n\n-- THIS SHOULD NOT TERMINATION CHECK WITH CURRENT TRANSLATION SEMANTICS\n-- OF COPATTERNS\nrepeat′ : {A : Set}(a : A) → Stream A\n(       (S.head (repeat′ a))) = a\n(S.head (S.tail (repeat′ a))) = a\n(S.tail (S.tail (repeat′ a))) = S.tail (repeat′ a) -- invalid projection\n\nrepeat≈repeat′ : {A : Set}(a : A) → repeat a ≈ repeat′ a\n(       (B.head (repeat≈repeat′ a))) = refl\n(B.head (B.tail (repeat≈repeat′ a))) = refl\n(B.tail (B.tail (repeat≈repeat′ a))) = repeat≈repeat′ a\n-}
+#end	ok	76

@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Fail/Issue1202.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-06-16
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-31:3:7	D
+id	32:3:8-33:3:9	A
+sym	34:3:10-35:3:11	SymColon
+id	36:3:12-39:3:15	Set
+kw	40:3:16-45:3:21	KwWhere
+sym	48:4:3-48:4:3	SymOpenVirtualBrace
+id	48:4:3-49:4:4	c
+sym	50:4:5-51:4:6	SymColon
+sym	52:4:7-53:4:8	SymOpenBrace
+id	53:4:8-54:4:9	x
+sym	55:4:10-56:4:11	SymColon
+id	57:4:12-58:4:13	A
+sym	58:4:13-59:4:14	SymCloseBrace
+sym	60:4:15-61:4:16	SymArrow
+id	62:4:17-63:4:18	A
+sym	64:4:19-65:4:20	SymArrow
+id	66:4:21-67:4:22	D
+id	68:4:23-69:4:24	A
+sym	71:6:1-71:6:1	SymCloseVirtualBrace
+sym	71:6:1-71:6:1	SymVirtualSemi
+id	71:6:1-72:6:2	f
+sym	73:6:3-74:6:4	SymColon
+kw	75:6:5-76:6:6	KwForall
+sym	76:6:6-77:6:7	SymOpenParen
+id	77:6:7-78:6:8	A
+sym	79:6:9-80:6:10	SymColon
+id	81:6:11-84:6:14	Set
+sym	84:6:14-85:6:15	SymCloseParen
+sym	86:6:16-87:6:17	SymArrow
+id	88:6:18-89:6:19	D
+id	90:6:20-91:6:21	A
+sym	92:6:22-93:6:23	SymArrow
+id	94:6:24-97:6:27	Set
+sym	98:7:1-98:7:1	SymVirtualSemi
+id	98:7:1-99:7:2	f
+id	100:7:3-101:7:4	A
+sym	102:7:5-103:7:6	SymOpenParen
+id	103:7:6-104:7:7	c
+id	105:7:8-106:7:9	a
+id	107:7:10-108:7:11	b
+sym	108:7:11-109:7:12	SymCloseParen
+sym	110:7:13-111:7:14	SymEqual
+id	112:7:15-113:7:16	D
+id	114:7:17-115:7:18	A
+comment	117:9:1-135:9:19	-- Expected error:
+comment	136:10:1-205:10:70	-- The constructor c expects 2 arguments (including hidden ones), but
+comment	206:11:1-249:11:44	-- has been given 3 (including hidden ones)
+comment	250:12:1-302:12:53	-- when checking that the pattern c a b has type D A
+#end	ok	51

@@ -32,7 +32,8 @@ import           Data.Maybe             (fromMaybe)
 import qualified Data.Text              as TS
 import qualified Data.Text.Lazy         as TL
 import           Numeric                (showHex)
-import           System.Directory       (createDirectoryIfMissing, setCurrentDirectory)
+import           System.Directory       (createDirectoryIfMissing, getCurrentDirectory,
+                                         makeAbsolute, setCurrentDirectory)
 import           System.Environment     (getArgs)
 import           System.Exit            (exitFailure, exitSuccess)
 import           System.FilePath        (takeDirectory, (<.>), (</>))
@@ -109,12 +110,18 @@ main = do
   hSetEncoding stdout utf8
   hSetEncoding stderr utf8
   hSetBuffering stdout (BlockBuffering Nothing)
-  opts <- getArgs >>= \as -> parseOpts as defaultOpts
+  opts0 <- getArgs >>= \as -> parseOpts as defaultOpts
+  -- Resolve the output directory *before* chdir'ing into the corpus, so that
+  -- a relative --out-dir can never end up writing inside the corpus itself.
+  outDir <- traverse makeAbsolute (optOutDir opts0)
+  filesFrom <- mapM (\f -> if f == "-" then return f else makeAbsolute f) (optFilesFrom opts0)
+  let opts = opts0 { optOutDir = outDir, optFilesFrom = filesFrom }
   forM_ (optRoot opts) setCurrentDirectory
   extra <- concat <$> mapM readFileList (optFilesFrom opts)
   let files = optFiles opts ++ extra
   when (null files) $ hPutStrLn stderr "agda-token-oracle: no input files" >> exitFailure
-  forM_ files (processFile (optOutDir opts))
+  cwd <- getCurrentDirectory
+  forM_ files (processFile cwd (optOutDir opts))
   hFlush stdout
 
 -- | Read a list of paths.  Accepts both NUL-separated (@find -print0@,
@@ -132,24 +139,33 @@ readFileList p = do
       (chunk, _ : rest) -> chunk : splitOn q rest
 
 -- | Dump one file, either to stdout or to @outDir/<path>.tokens@.
-processFile :: Maybe FilePath -> FilePath -> IO ()
-processFile mOut path = do
+-- @cwd@ is the corpus root, stripped from any absolute path in a message.
+processFile :: FilePath -> Maybe FilePath -> FilePath -> IO ()
+processFile cwd mOut path = do
   r <- try (dumpFile path >>= \t@(s, _, _) -> evaluate (length s) >> return t)
   let (body, status, ntok) = case r of
         Right (s, st, n) -> (s, st, n)
         Left (e :: SomeException) ->
           ( unlines [ header path
-                    , field ["#error", "Exception", esc (oneLine (show e))]
-                    , "#end error"
+                    , field ["#error", "Exception", esc (oneLine (redact cwd (show e)))]
+                    , field ["#end", "error"]
                     ]
           , "exception", 0 :: Int )
-  case mOut of
+  written <- try $ case mOut of
     Nothing -> putStr body
     Just d  -> do
       let out = d </> path <.> "tokens"
       createDirectoryIfMissing True (takeDirectory out)
       withFile out WriteMode $ \h -> hSetEncoding h utf8 >> hPutStr h body
-      putStrLn (intercalate "\t" [path, status, show ntok])
+  case (written :: Either SomeException (), mOut) of
+    (Left e, _) -> do
+      -- Never let one pathological file take down the whole batch.
+      hPutStrLn stderr (path ++ ": " ++ oneLine (show e))
+      case mOut of
+        Nothing -> return ()
+        Just _  -> putStrLn (intercalate "\t" [path, "writefail", "0"])
+    (Right (), Nothing) -> return ()
+    (Right (), Just _)  -> putStrLn (intercalate "\t" [path, status, show ntok])
   where
     dumpFile f = do
       (res, warns) <- runOracle f
@@ -178,7 +194,7 @@ render ::
   -> (String, String, Int)
 render path res warns = case res of
   Left err ->
-    ( unlines ([header path] ++ map warnLine warns ++ [errLine err, "#end error"])
+    ( unlines ([header path] ++ map warnLine warns ++ [errLine err, field ["#end", "error"]])
     , "error", 0 )
   Right (toks, ft) ->
     let ls = concatMap tokenLines toks
@@ -277,6 +293,18 @@ warnLine = \case
   MultipleAttributes r s     -> field ["#warn", "MultipleAttributes", rng r, esc (oneLine (fromMaybe "" s))]
   MismatchedBrackets r b     -> field ["#warn", "MismatchedBrackets", rng r, show b]
 
+-- | Strip the corpus root from a message, so that generated data does not
+-- depend on where the corpus happens to live.  (Some exceptions, notably the
+-- UTF-8 @DecodingError@, embed the absolute file name in their message.)
+redact :: FilePath -> String -> String
+redact root = go
+  where
+    pat = if null root || last root == '/' then root else root ++ "/"
+    go [] = []
+    go s@(c : cs)
+      | not (null pat), pat == take (length pat) s = go (drop (length pat) s)
+      | otherwise = c : go cs
+
 oneLine :: String -> String
 oneLine = map (\c -> if c == '\n' then ' ' else c) . unwords . words
 
@@ -284,17 +312,28 @@ oneLine = map (\c -> if c == '\n' then ' ' else c) . unwords . words
 -- Escaping
 
 -- | The canonical escaping for payload fields.  Only characters that would
--- break the line-oriented, tab-separated framing are escaped, so the output
--- stays readable and diffable; everything else (including all non-ASCII) is
--- emitted as literal UTF-8.
+-- break the line-oriented, tab-separated framing (or that cannot be encoded
+-- as UTF-8 at all) are escaped, so the output stays readable and diffable;
+-- everything else, including all ordinary non-ASCII, is emitted as literal
+-- UTF-8.
 --
--- > \\  \n  \r  \t  \xHH   (HH = two lowercase hex digits, for C0/DEL)
+-- > \\        backslash
+-- > \n \r \t   newline, carriage return, tab
+-- > \xHH      other C0 controls and DEL, two lowercase hex digits
+-- > \uHHHH    lone surrogates D800-DFFF, four lowercase hex digits
+--
+-- Lone surrogates really do occur: Agda's lexer decodes @'\\xD800'@ in a
+-- character literal to a 'Char' that has no UTF-8 encoding (see
+-- @test/Fail/Issue4999.agda@).
 esc :: String -> String
 esc = concatMap $ \case
   '\\' -> "\\\\"
   '\n' -> "\\n"
   '\r' -> "\\r"
   '\t' -> "\\t"
-  c | ord c < 0x20 || ord c == 0x7f ->
-        let h = showHex (ord c) "" in "\\x" ++ replicate (2 - length h) '0' ++ h
+  c | ord c < 0x20 || ord c == 0x7f -> hexEsc 'x' 2 (ord c)
+    | ord c >= 0xd800 && ord c <= 0xdfff -> hexEsc 'u' 4 (ord c)
     | otherwise -> [c]
+  where
+    hexEsc tag width n =
+      let h = showHex n "" in '\\' : tag : replicate (width - length h) '0' ++ h

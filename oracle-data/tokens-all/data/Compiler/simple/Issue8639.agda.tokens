@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Compiler/simple/Issue8639.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-23:2:22	14:2:13-21:2:20=Common	21:2:20-23:2:22=IO
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-28:3:5	KwOpen
+kw	29:3:6-35:3:12	KwImport
+qid	36:3:13-47:3:24	36:3:13-43:3:20=Common	43:3:20-47:3:24=List
+sym	49:5:1-49:5:1	SymVirtualSemi
+id	49:5:1-50:5:2	s
+sym	51:5:3-52:5:4	SymEqual
+lit	53:5:5-57:5:9	LitFloat	4057c00000000000
+id	58:5:10-59:5:11	∷
+id	60:5:12-62:5:14	[]
+sym	64:7:1-64:7:1	SymVirtualSemi
+id	64:7:1-68:7:5	main
+sym	69:7:6-70:7:7	SymEqual
+id	71:7:8-79:7:16	printNat
+sym	80:7:17-81:7:18	SymOpenParen
+id	81:7:18-87:7:24	length
+id	88:7:25-89:7:26	s
+sym	89:7:26-90:7:27	SymCloseParen
+#end	ok	22

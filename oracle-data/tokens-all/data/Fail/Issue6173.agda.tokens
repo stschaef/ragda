@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	Fail/Issue6173.agda
+#filetype	AgdaFileType
+comment	1:1:1-69:1:69	-- Andreas, 2026-03-01, issue #6173, report and test case by gallais
+comment	71:3:1-129:3:59	-- We import a hierarchical module without a module header
+sym	130:4:1-130:4:1	SymOpenVirtualBrace
+kw	130:4:1-136:4:7	KwImport
+qid	137:4:8-153:4:24	137:4:8-147:4:18=Issue6173	147:4:18-153:4:24=Import
+comment	155:6:1-177:6:23	-- WAS: internal error
+comment	179:8:1-221:8:43	-- Expected  error: [ModuleNameUnexpected]
+comment	222:9:1-298:9:77	-- The name of the top level module does not match the file name. The module
+comment	299:10:1-339:10:41	-- Import (at Issue6173/Import.agda:1.1)
+comment	340:11:1-384:11:45	-- should probably be named Issue6173.Import
+comment	385:12:1-423:12:39	-- when scope checking the declaration
+comment	424:13:1-452:13:29	--   import Issue6173.Import
+#end	ok	12

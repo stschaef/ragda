@@ -1,0 +1,9 @@
+#agda-tokens	1
+#file	Fail/UnfoldingOutsideOpaque.agda
+#filetype	AgdaFileType
+comment	1:1:1-68:1:68	-- Andreas, 2024-10-12, trigger error Syntax.UnfoldingOutsideOpaque
+sym	70:3:1-70:3:1	SymOpenVirtualBrace
+kw	70:3:1-79:3:10	KwUnfolding
+comment	81:5:1-122:5:42	-- error: [Syntax.UnfoldingOutsideOpaque]
+comment	123:6:1-231:6:109	-- Unfolding declarations can only appear as the first declaration immediately contained in an opaque block.
+#end	ok	5

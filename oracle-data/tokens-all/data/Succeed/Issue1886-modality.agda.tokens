@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Succeed/Issue1886-modality.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwModule
+sym	35:3:8-36:3:9	SymUnderscore
+kw	37:3:10-42:3:15	KwWhere
+sym	44:5:1-44:5:1	SymOpenVirtualBrace
+sym	44:5:1-44:5:1	SymCloseVirtualBrace
+sym	44:5:1-44:5:1	SymVirtualSemi
+kw	44:5:1-48:5:5	KwData
+id	49:5:6-50:5:7	D
+sym	51:5:8-52:5:9	SymOpenParen
+sym	52:5:9-53:5:10	SymAs
+id	53:5:10-59:5:16	erased
+id	60:5:17-61:5:18	A
+sym	62:5:19-63:5:20	SymColon
+id	64:5:21-67:5:24	Set
+sym	67:5:24-68:5:25	SymCloseParen
+sym	69:5:26-70:5:27	SymColon
+id	71:5:28-74:5:31	Set
+comment	76:7:1-119:7:44	-- The modality should not be repeated here
+sym	120:8:1-120:8:1	SymVirtualSemi
+kw	120:8:1-124:8:5	KwData
+id	125:8:6-126:8:7	D
+sym	127:8:8-128:8:9	SymOpenParen
+sym	128:8:9-129:8:10	SymAs
+id	129:8:10-135:8:16	erased
+id	136:8:17-137:8:18	A
+sym	137:8:18-138:8:19	SymCloseParen
+kw	139:8:20-144:8:25	KwWhere
+sym	147:9:3-147:9:3	SymOpenVirtualBrace
+id	147:9:3-150:9:6	mkD
+sym	151:9:7-152:9:8	SymColon
+id	153:9:9-154:9:10	D
+id	155:9:11-156:9:12	A
+#end	ok	38

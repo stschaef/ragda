@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	Fail/Issue2027.agda
+#filetype	AgdaFileType
+comment	1:1:1-74:1:74	-- Andreas, 2016-06-13 issue #2027: Unbound variables in pattern synonyms
+comment	75:2:1-89:2:15	-- Quiz by Ulf
+sym	91:4:1-91:4:1	SymOpenVirtualBrace
+kw	91:4:1-100:4:10	KwPostulate
+sym	101:4:11-101:4:11	SymOpenVirtualBrace
+id	101:4:11-104:4:14	Nat
+sym	105:4:15-106:4:16	SymColon
+id	107:4:17-110:4:20	Set
+sym	112:6:1-112:6:1	SymCloseVirtualBrace
+sym	112:6:1-112:6:1	SymVirtualSemi
+kw	112:6:1-119:6:8	KwPatternSyn
+id	120:6:9-122:6:11	hm
+sym	123:6:12-124:6:13	SymEqual
+id	125:6:14-126:6:15	x
+comment	127:7:1-182:7:56	-- This pattern synonym should fail with a message like
+comment	183:8:1-226:8:44	-- Unbound variables in pattern synonym:  x
+sym	228:10:1-228:10:1	SymVirtualSemi
+id	228:10:1-233:10:6	quiz₁
+sym	234:10:7-235:10:8	SymColon
+id	236:10:9-239:10:12	Nat
+sym	240:10:13-241:10:14	SymArrow
+id	242:10:15-245:10:18	Nat
+sym	246:10:19-247:10:20	SymArrow
+id	248:10:21-251:10:24	Nat
+sym	252:11:1-252:11:1	SymVirtualSemi
+id	252:11:1-257:11:6	quiz₁
+id	258:11:7-260:11:9	hm
+id	261:11:10-263:11:12	hm
+sym	264:11:13-265:11:14	SymEqual
+id	266:11:15-268:11:17	hm
+sym	270:13:1-270:13:1	SymVirtualSemi
+id	270:13:1-275:13:6	quiz₂
+sym	276:13:7-277:13:8	SymColon
+id	278:13:9-281:13:12	Nat
+sym	282:13:13-283:13:14	SymArrow
+id	284:13:15-287:13:18	Nat
+sym	288:14:1-288:14:1	SymVirtualSemi
+id	288:14:1-293:14:6	quiz₂
+id	294:14:7-295:14:8	x
+sym	296:14:9-297:14:10	SymEqual
+id	298:14:11-300:14:13	hm
+sym	302:16:1-302:16:1	SymVirtualSemi
+id	302:16:1-307:16:6	quiz₃
+sym	308:16:7-309:16:8	SymColon
+id	310:16:9-313:16:12	Nat
+sym	314:16:13-315:16:14	SymArrow
+id	316:16:15-319:16:18	Nat
+sym	320:17:1-320:17:1	SymVirtualSemi
+id	320:17:1-325:17:6	quiz₃
+id	326:17:7-328:17:9	hm
+sym	329:17:10-330:17:11	SymEqual
+id	331:17:12-332:17:13	x
+comment	333:18:1-362:18:30	-- OLD ERROR: Not in scope: x
+#end	ok	53

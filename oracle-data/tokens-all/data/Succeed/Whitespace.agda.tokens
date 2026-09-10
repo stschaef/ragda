@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	Succeed/Whitespace.agda
+#filetype	AgdaFileType
+comment	1:1:1-73:1:73	-- This file starts with an (invisible) byte order mark (BOM) for utf-8.
+comment	74:2:1-122:2:49	-- (Andreas, 2023-05-08, added for issue #6524.)
+sym	124:4:1-124:4:1	SymOpenVirtualBrace
+kw	124:4:1-130:4:7	KwModule
+id	131:4:8-141:4:18	Whitespace
+kw	142:4:19-147:4:24	KwWhere
+comment	149:6:1-214:6:66	-- The following definition contains several different whitespace
+comment	215:7:1-269:7:55	-- characters, and they are all treated as whitespace.
+sym	271:9:1-271:9:1	SymOpenVirtualBrace
+sym	271:9:1-271:9:1	SymCloseVirtualBrace
+sym	271:9:1-271:9:1	SymVirtualSemi
+id	271:9:1-274:9:4	foo
+sym	275:9:5-276:9:6	SymColon
+id	278:9:8-281:9:11	Set
+sym	282:9:12-283:9:13	SymArrow
+id	284:9:14-287:9:17	Set
+sym	289:9:19-290:9:20	SymArrow
+id	292:9:22-295:9:25	Set
+sym	296:10:1-296:10:1	SymVirtualSemi
+id	296:10:1-299:10:4	foo
+id	300:10:5-301:10:6	x
+sym	302:10:7-303:10:8	SymUnderscore
+sym	304:10:9-305:10:10	SymEqual
+id	307:10:12-308:10:13	x
+comment	310:12:1-373:12:64	-- Tab characters are not treated as white space, but are still
+comment	374:13:1-441:13:68	-- allowed in character and string literals and non-pragma comments
+comment	442:14:1-449:14:8	-- (\t).
+sym	451:16:1-451:16:1	SymVirtualSemi
+kw	451:16:1-460:16:10	KwPostulate
+sym	463:17:3-463:17:3	SymOpenVirtualBrace
+id	463:17:3-469:17:9	String
+sym	470:17:10-471:17:11	SymColon
+id	472:17:12-475:17:15	Set
+sym	478:18:3-478:18:3	SymVirtualSemi
+id	478:18:3-482:18:7	Char
+sym	485:18:10-486:18:11	SymColon
+id	487:18:12-490:18:15	Set
+sym	492:20:1-492:20:1	SymCloseVirtualBrace
+sym	492:20:1-492:20:1	SymVirtualSemi
+sym	492:20:1-495:20:4	SymOpenPragma
+kw	496:20:5-503:20:12	KwBUILTIN
+str	504:20:13-510:20:19	STRING
+str	512:20:21-518:20:27	String
+sym	519:20:28-522:20:31	SymClosePragma
+sym	523:21:1-523:21:1	SymVirtualSemi
+sym	523:21:1-526:21:4	SymOpenPragma
+kw	527:21:5-534:21:12	KwBUILTIN
+str	535:21:13-539:21:17	CHAR
+str	543:21:21-547:21:25	Char
+sym	550:21:28-553:21:31	SymClosePragma
+sym	555:23:1-555:23:1	SymVirtualSemi
+id	555:23:1-561:23:7	string
+sym	562:23:8-563:23:9	SymColon
+id	564:23:10-570:23:16	String
+sym	571:24:1-571:24:1	SymVirtualSemi
+id	571:24:1-577:24:7	string
+sym	578:24:8-579:24:9	SymEqual
+lit	580:24:10-583:24:13	LitString	\t
+sym	585:26:1-585:26:1	SymVirtualSemi
+id	585:26:1-589:26:5	char
+sym	590:26:6-591:26:7	SymColon
+id	592:26:8-596:26:12	Char
+sym	597:27:1-597:27:1	SymVirtualSemi
+id	597:27:1-601:27:5	char
+sym	602:27:6-603:27:7	SymEqual
+lit	604:27:8-607:27:11	LitChar	\t
+#end	ok	66

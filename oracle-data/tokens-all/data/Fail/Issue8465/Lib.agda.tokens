@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/Issue8465/Lib.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-21:1:21	8:1:8-18:1:18=Issue8465	18:1:18-21:1:21=Lib
+kw	22:1:22-27:1:27	KwWhere
+sym	29:3:1-29:3:1	SymOpenVirtualBrace
+sym	29:3:1-29:3:1	SymCloseVirtualBrace
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-57:3:29	41:3:13-46:3:18=Agda	46:3:18-54:3:26=Builtin	54:3:26-57:3:29=Nat
+kw	58:3:30-64:3:36	KwPublic
+kw	65:3:37-70:3:42	KwUsing
+sym	71:3:43-72:3:44	SymOpenParen
+sym	72:3:44-73:3:45	SymCloseParen
+kw	76:4:3-84:4:11	KwRenaming
+sym	85:4:12-86:4:13	SymOpenParen
+id	86:4:13-89:4:16	Nat
+id	90:4:17-92:4:19	to
+id	93:4:20-94:4:21	ℕ
+sym	94:4:21-95:4:22	SymCloseParen
+comment	97:4:24-148:4:75	-- This renaming should be the definition site of ℕ
+#end	ok	21

@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	AnonymousRecConstrCopy3b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	AnonymousRecConstrCopy3b
+kw	33:1:33-38:1:38	KwWhere
+sym	40:3:1-40:3:1	SymOpenVirtualBrace
+sym	40:3:1-40:3:1	SymCloseVirtualBrace
+sym	40:3:1-40:3:1	SymVirtualSemi
+kw	40:3:1-46:3:7	KwImport
+id	47:3:8-71:3:32	AnonymousRecConstrCopy3a
+id	72:3:33-74:3:35	as
+id	75:3:36-79:3:40	Orig
+sym	80:4:1-80:4:1	SymVirtualSemi
+kw	80:4:1-84:4:5	KwOpen
+id	85:4:6-89:4:10	Orig
+id	90:4:11-93:4:14	Set
+sym	95:6:1-95:6:1	SymVirtualSemi
+sym	95:6:1-96:6:2	SymUnderscore
+sym	97:6:3-98:6:4	SymColon
+qid	99:6:5-107:6:13	99:6:5-104:6:10=Orig	104:6:10-107:6:13=Bar
+id	108:6:14-111:6:17	Set
+sym	112:7:1-112:7:1	SymVirtualSemi
+sym	112:7:1-113:7:2	SymUnderscore
+sym	114:7:3-115:7:4	SymEqual
+qid	116:7:5-131:7:20	116:7:5-120:7:9=Bar	120:7:9-131:7:20=constructor
+#end	ok	24

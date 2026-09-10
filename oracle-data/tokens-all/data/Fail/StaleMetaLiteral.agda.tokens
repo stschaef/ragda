@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	Fail/StaleMetaLiteral.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwOpen
+kw	23:4:6-29:4:12	KwImport
+qid	30:4:13-44:4:27	30:4:13-37:4:20=Common	37:4:20-44:4:27=Prelude
+kw	45:4:28-51:4:34	KwHiding
+sym	52:4:35-53:4:36	SymOpenParen
+id	53:4:36-58:4:41	_>>=_
+sym	58:4:41-59:4:42	SymCloseParen
+sym	60:5:1-60:5:1	SymVirtualSemi
+kw	60:5:1-64:5:5	KwOpen
+kw	65:5:6-71:5:12	KwImport
+qid	72:5:13-89:5:30	72:5:13-79:5:20=Common	79:5:20-89:5:30=Reflection
+sym	90:6:1-90:6:1	SymVirtualSemi
+kw	90:6:1-94:6:5	KwOpen
+kw	95:6:6-101:6:12	KwImport
+qid	102:6:13-117:6:28	102:6:13-109:6:20=Common	109:6:20-117:6:28=Equality
+sym	119:8:1-119:8:1	SymVirtualSemi
+kw	119:8:1-123:8:5	KwOpen
+kw	124:8:6-130:8:12	KwImport
+qid	131:8:13-155:8:37	131:8:13-139:8:21=Imports	139:8:21-155:8:37=StaleMetaLiteral
+sym	157:10:1-157:10:1	SymVirtualSemi
+kw	157:10:1-162:10:6	KwMacro
+sym	165:11:3-165:11:3	SymOpenVirtualBrace
+id	165:11:3-176:11:14	unquoteMeta
+sym	177:11:15-178:11:16	SymColon
+id	179:11:17-183:11:21	Meta
+sym	184:11:22-185:11:23	SymArrow
+id	186:11:24-192:11:30	Tactic
+sym	195:12:3-195:12:3	SymVirtualSemi
+id	195:12:3-206:12:14	unquoteMeta
+id	207:12:15-208:12:16	m
+sym	209:12:17-210:12:18	SymEqual
+id	211:12:19-215:12:23	give
+sym	216:12:24-217:12:25	SymOpenParen
+id	217:12:25-221:12:29	meta
+id	222:12:30-223:12:31	m
+id	224:12:32-226:12:34	[]
+sym	226:12:34-227:12:35	SymCloseParen
+sym	229:14:1-229:14:1	SymCloseVirtualBrace
+sym	229:14:1-229:14:1	SymVirtualSemi
+id	229:14:1-232:14:4	thm
+sym	233:14:5-234:14:6	SymColon
+id	235:14:7-246:14:18	unquoteMeta
+id	247:14:19-256:14:28	staleMeta
+id	257:14:29-258:14:30	≡
+lit	259:14:31-261:14:33	LitNat	42
+sym	262:15:1-262:15:1	SymVirtualSemi
+id	262:15:1-265:15:4	thm
+sym	266:15:5-267:15:6	SymEqual
+id	268:15:7-272:15:11	refl
+#end	ok	56

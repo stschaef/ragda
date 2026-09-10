@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	interaction/Issue1104.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+id	1:1:1-5:1:5	?bug
+sym	6:1:6-7:1:7	SymColon
+id	8:1:8-11:1:11	Set
+sym	12:2:1-12:2:1	SymVirtualSemi
+id	12:2:1-16:2:5	?bug
+sym	17:2:6-18:2:7	SymEqual
+sym	19:2:8-20:2:9	SymQuestionMark
+comment	22:4:1-44:4:23	-- Andreas, 2014-04-16
+comment	45:5:1-85:5:41	-- Issue 1104 reported by Fabien Renaud.
+comment	86:6:1-141:6:56	-- Emacs mode got confused by identifiers containing --
+comment	143:8:1-183:8:41	-- Problem: {!!} is not turned into hole
+sym	185:10:1-185:10:1	SymVirtualSemi
+id	185:10:1-190:10:6	bug--
+sym	191:10:7-192:10:8	SymColon
+id	193:10:9-196:10:12	Set
+sym	197:11:1-197:11:1	SymVirtualSemi
+id	197:11:1-202:11:6	bug--
+sym	203:11:7-204:11:8	SymEqual
+sym	205:11:9-206:11:10	SymQuestionMark
+sym	208:13:1-208:13:1	SymVirtualSemi
+id	208:13:1-215:13:8	another
+sym	216:13:9-217:13:10	SymColon
+id	218:13:11-221:13:14	Set
+sym	222:14:1-222:14:1	SymVirtualSemi
+id	222:14:1-229:14:8	another
+sym	230:14:9-231:14:10	SymEqual
+sym	232:14:11-233:14:12	SymOpenParen
+comment	233:14:12-247:14:26	-- Senfgurke ?
+sym	259:15:12-263:15:16	SymQuestionMark
+sym	263:15:16-264:15:17	SymCloseParen
+comment	264:15:17-288:15:41	-- Noch eine Senfgurke ?
+sym	290:17:1-290:17:1	SymVirtualSemi
+id	290:17:1-295:17:6	_:--_
+sym	296:17:7-297:17:8	SymColon
+id	298:17:9-301:17:12	Set
+sym	302:17:13-303:17:14	SymArrow
+id	304:17:15-307:17:18	Set
+sym	308:17:19-309:17:20	SymArrow
+id	310:17:21-313:17:24	Set
+sym	314:18:1-314:18:1	SymVirtualSemi
+id	314:18:1-319:18:6	_:--_
+sym	320:18:7-321:18:8	SymEqual
+sym	322:18:9-326:18:13	SymQuestionMark
+sym	328:20:1-328:20:1	SymVirtualSemi
+id	328:20:1-331:20:4	bla
+sym	332:20:5-333:20:6	SymEqual
+kw	334:20:7-337:20:10	KwLet
+sym	338:20:11-338:20:11	SymOpenVirtualBrace
+id	338:20:11-339:20:12	x
+sym	340:20:13-341:20:14	SymEqual
+id	342:20:15-345:20:18	Set
+sym	346:20:19-347:20:20	SymSemi
+comment	347:20:20-355:20:28	-- bla ?
+id	375:21:20-376:21:21	y
+sym	377:21:22-378:21:23	SymEqual
+id	379:21:24-382:21:27	Set
+kw	383:21:28-385:21:30	KwIn
+id	387:21:32-390:21:35	Set
+sym	392:23:1-392:23:1	SymCloseVirtualBrace
+sym	392:23:1-392:23:1	SymVirtualSemi
+id	392:23:1-396:23:5	bug?
+sym	397:23:6-398:23:7	SymColon
+id	399:23:8-402:23:11	Set
+sym	403:24:1-403:24:1	SymVirtualSemi
+id	403:24:1-407:24:5	bug?
+sym	408:24:6-409:24:7	SymEqual
+sym	410:24:8-414:24:12	SymQuestionMark
+#end	ok	68

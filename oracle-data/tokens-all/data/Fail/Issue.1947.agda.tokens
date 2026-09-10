@@ -1,0 +1,12 @@
+#agda-tokens	1
+#file	Fail/Issue.1947.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-06-02
+comment	24:2:1-99:2:76	-- The filename "Issue.1947.agda" is invalid as "1947" is not a valid name.
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+kw	101:4:1-107:4:7	KwModule
+sym	108:4:8-109:4:9	SymUnderscore
+kw	110:4:10-115:4:15	KwWhere
+sym	116:5:1-116:5:1	SymOpenVirtualBrace
+sym	116:5:1-116:5:1	SymCloseVirtualBrace
+#end	ok	8

@@ -1,0 +1,84 @@
+#agda-tokens	1
+#file	Succeed/Issue5334.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2021-04-21, issue #5334
+comment	37:2:1-110:2:74	-- Improve sorting of constructors to data for interleaved mutual blocks.
+sym	112:4:1-112:4:1	SymOpenVirtualBrace
+sym	112:4:1-115:4:4	SymOpenPragma
+kw	116:4:5-123:4:12	KwOPTIONS
+str	124:4:13-146:4:35	--allow-unsolved-metas
+sym	147:4:36-150:4:39	SymClosePragma
+sym	152:6:1-152:6:1	SymVirtualSemi
+kw	152:6:1-158:6:7	KwModule
+id	159:6:8-168:6:17	Issue5334
+kw	169:6:18-174:6:23	KwWhere
+sym	176:8:1-176:8:1	SymOpenVirtualBrace
+sym	176:8:1-176:8:1	SymCloseVirtualBrace
+sym	176:8:1-176:8:1	SymVirtualSemi
+kw	176:8:1-182:8:7	KwModule
+id	183:8:8-188:8:13	Works
+kw	189:8:14-194:8:19	KwWhere
+sym	198:10:3-198:10:3	SymOpenVirtualBrace
+kw	198:10:3-202:10:7	KwData
+id	203:10:8-206:10:11	Nat
+sym	207:10:12-208:10:13	SymColon
+id	209:10:14-212:10:17	Set
+kw	213:10:18-218:10:23	KwWhere
+sym	223:11:5-223:11:5	SymOpenVirtualBrace
+id	223:11:5-227:11:9	zero
+sym	228:11:10-229:11:11	SymColon
+id	230:11:12-233:11:15	Nat
+sym	236:12:3-236:12:3	SymCloseVirtualBrace
+sym	236:12:3-236:12:3	SymVirtualSemi
+kw	236:12:3-240:12:7	KwData
+id	241:12:8-244:12:11	Fin
+sym	245:12:12-246:12:13	SymColon
+id	247:12:14-250:12:17	Nat
+sym	251:12:18-252:12:19	SymArrow
+id	253:12:20-256:12:23	Set
+kw	257:12:24-262:12:29	KwWhere
+sym	267:13:5-267:13:5	SymOpenVirtualBrace
+id	267:13:5-271:13:9	zero
+sym	272:13:10-273:13:11	SymColon
+id	274:13:12-277:13:15	Fin
+sym	278:13:16-282:13:20	SymQuestionMark
+sym	284:15:1-284:15:1	SymCloseVirtualBrace
+sym	284:15:1-284:15:1	SymCloseVirtualBrace
+sym	284:15:1-284:15:1	SymVirtualSemi
+kw	284:15:1-295:15:12	KwInterleaved
+kw	296:15:13-302:15:19	KwMutual
+sym	306:17:3-306:17:3	SymOpenVirtualBrace
+kw	306:17:3-310:17:7	KwData
+id	311:17:8-314:17:11	Nat
+sym	315:17:12-316:17:13	SymColon
+id	317:17:14-320:17:17	Set
+sym	323:18:3-323:18:3	SymVirtualSemi
+kw	323:18:3-327:18:7	KwData
+id	328:18:8-331:18:11	Fin
+sym	332:18:12-333:18:13	SymColon
+id	334:18:14-337:18:17	Nat
+sym	338:18:18-339:18:19	SymArrow
+id	340:18:20-343:18:23	Set
+sym	346:19:3-346:19:3	SymVirtualSemi
+kw	346:19:3-350:19:7	KwData
+sym	351:19:8-352:19:9	SymUnderscore
+kw	353:19:10-358:19:15	KwWhere
+sym	363:20:5-363:20:5	SymOpenVirtualBrace
+id	363:20:5-367:20:9	zero
+sym	368:20:10-369:20:11	SymColon
+id	370:20:12-373:20:15	Nat
+sym	376:21:3-376:21:3	SymCloseVirtualBrace
+sym	376:21:3-376:21:3	SymVirtualSemi
+kw	376:21:3-380:21:7	KwData
+sym	381:21:8-382:21:9	SymUnderscore
+kw	383:21:10-388:21:15	KwWhere
+sym	393:22:5-393:22:5	SymOpenVirtualBrace
+id	393:22:5-397:22:9	zero
+sym	398:22:10-399:22:11	SymColon
+id	400:22:12-403:22:15	Fin
+sym	404:22:16-408:22:20	SymQuestionMark
+comment	410:22:22-424:22:36	-- should work
+comment	426:24:1-439:24:14	-- Error was:
+comment	440:25:1-504:25:65	-- Could not find a matching data signature for constructor zero
+comment	505:26:1-531:26:27	-- There was no candidate.
+#end	ok	80

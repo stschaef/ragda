@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Fail/Issue2854.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-11-19, issue #2854
+comment	38:3:1-102:3:65	-- Agda should not complain about "possibly empty type of sizes"
+comment	103:4:1-141:4:39	-- if the SIZELT builtin is not bound.
+sym	143:6:1-143:6:1	SymOpenVirtualBrace
+kw	143:6:1-147:6:5	KwData
+id	148:6:6-152:6:10	Tree
+sym	153:6:11-154:6:12	SymColon
+id	155:6:13-159:6:17	Set₁
+kw	160:6:18-165:6:23	KwWhere
+sym	168:7:3-168:7:3	SymOpenVirtualBrace
+id	168:7:3-172:7:7	node
+sym	173:7:8-174:7:9	SymColon
+sym	175:7:10-176:7:11	SymOpenBrace
+id	176:7:11-177:7:12	A
+sym	178:7:13-179:7:14	SymColon
+id	180:7:15-183:7:18	Set
+sym	183:7:18-184:7:19	SymCloseBrace
+sym	185:7:20-186:7:21	SymOpenParen
+id	186:7:21-187:7:22	f
+sym	188:7:23-189:7:24	SymColon
+id	190:7:25-191:7:26	A
+sym	192:7:27-193:7:28	SymArrow
+id	194:7:29-198:7:33	Tree
+sym	198:7:33-199:7:34	SymCloseParen
+sym	200:7:35-201:7:36	SymArrow
+id	202:7:37-206:7:41	Tree
+sym	208:9:1-208:9:1	SymCloseVirtualBrace
+sym	208:9:1-208:9:1	SymVirtualSemi
+id	208:9:1-213:9:6	const
+sym	214:9:7-215:9:8	SymColon
+id	216:9:9-220:9:13	Tree
+sym	221:9:14-222:9:15	SymArrow
+id	223:9:16-227:9:20	Tree
+sym	228:10:1-228:10:1	SymVirtualSemi
+id	228:10:1-233:10:6	const
+id	234:10:7-235:10:8	t
+sym	236:10:9-237:10:10	SymEqual
+id	238:10:11-242:10:15	node
+sym	243:10:16-244:10:17	SymLambda
+id	245:10:18-246:10:19	x
+sym	247:10:20-248:10:21	SymArrow
+id	249:10:22-250:10:23	t
+comment	252:12:1-259:12:8	-- WAS:
+comment	260:13:1-305:13:46	-- Failed to solve the following constraints:
+comment	306:14:1-345:14:40	--   Is not empty type of sizes: _A_6 t
+comment	347:16:1-359:16:13	-- Expected:
+comment	360:17:1-377:17:18	-- Unsolved meta.
+#end	ok	47

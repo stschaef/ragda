@@ -1,0 +1,106 @@
+#agda-tokens	1
+#file	Fail/Issue7943.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	27:2:1-27:2:1	SymVirtualSemi
+sym	27:2:1-30:2:4	SymOpenPragma
+kw	31:2:5-38:2:12	KwOPTIONS
+str	39:2:13-50:2:24	--without-K
+sym	51:2:25-54:2:28	SymClosePragma
+sym	56:4:1-56:4:1	SymVirtualSemi
+kw	56:4:1-60:4:5	KwOpen
+kw	61:4:6-67:4:12	KwImport
+qid	68:4:13-84:4:29	68:4:13-73:4:18=Agda	73:4:18-81:4:26=Builtin	81:4:26-84:4:29=Nat
+sym	85:5:1-85:5:1	SymVirtualSemi
+kw	85:5:1-89:5:5	KwOpen
+kw	90:5:6-96:5:12	KwImport
+qid	97:5:13-112:5:28	97:5:13-102:5:18=Agda	102:5:18-110:5:26=Builtin	110:5:26-112:5:28=IO
+sym	113:6:1-113:6:1	SymVirtualSemi
+kw	113:6:1-117:6:5	KwOpen
+kw	118:6:6-124:6:12	KwImport
+qid	125:6:13-142:6:30	125:6:13-130:6:18=Agda	130:6:18-138:6:26=Builtin	138:6:26-142:6:30=Unit
+sym	144:8:1-144:8:1	SymVirtualSemi
+kw	144:8:1-153:8:10	KwPostulate
+sym	156:9:3-156:9:3	SymOpenVirtualBrace
+id	156:9:3-161:9:8	print
+sym	162:9:9-163:9:10	SymColon
+id	164:9:11-167:9:14	Nat
+sym	168:9:15-169:9:16	SymArrow
+id	170:9:17-172:9:19	IO
+id	173:9:20-174:9:21	⊤
+sym	176:11:1-176:11:1	SymCloseVirtualBrace
+sym	176:11:1-176:11:1	SymVirtualSemi
+sym	176:11:1-179:11:4	SymOpenPragma
+kw	180:11:5-187:11:12	KwCOMPILE
+str	188:11:13-191:11:16	GHC
+str	192:11:17-197:11:22	print
+str	198:11:23-199:11:24	=
+str	200:11:25-205:11:30	print
+sym	206:11:31-209:11:34	SymClosePragma
+sym	211:13:1-211:13:1	SymVirtualSemi
+sym	211:13:1-212:13:2	SymAs
+lit	212:13:2-213:13:3	LitNat	0
+id	214:13:4-217:13:7	er5
+sym	218:13:8-219:13:9	SymColon
+id	220:13:10-223:13:13	Nat
+sym	224:14:1-224:14:1	SymVirtualSemi
+id	224:14:1-227:14:4	er5
+sym	228:14:5-229:14:6	SymEqual
+lit	230:14:7-231:14:8	LitNat	5
+sym	233:16:1-233:16:1	SymVirtualSemi
+kw	233:16:1-239:16:7	KwRecord
+id	240:16:8-241:16:9	R
+sym	242:16:10-243:16:11	SymColon
+id	244:16:12-248:16:16	Set₂
+kw	249:16:17-254:16:22	KwWhere
+sym	257:17:3-257:17:3	SymOpenVirtualBrace
+kw	257:17:3-262:17:8	KwField
+sym	267:18:5-267:18:5	SymOpenVirtualBrace
+sym	267:18:5-268:18:6	SymAs
+lit	268:18:6-269:18:7	LitNat	0
+id	270:18:8-271:18:9	f
+sym	272:18:10-273:18:11	SymColon
+id	274:18:12-278:18:16	Set₁
+sym	280:20:1-280:20:1	SymCloseVirtualBrace
+sym	280:20:1-280:20:1	SymCloseVirtualBrace
+sym	280:20:1-280:20:1	SymVirtualSemi
+id	280:20:1-283:20:4	foo
+sym	284:20:5-285:20:6	SymColon
+id	286:20:7-287:20:8	R
+sym	288:21:1-288:21:1	SymVirtualSemi
+id	288:21:1-291:21:4	foo
+sym	292:21:5-293:21:6	SymDot
+qid	293:21:6-296:21:9	293:21:6-295:21:8=R	295:21:8-296:21:9=f
+sym	297:21:10-298:21:11	SymEqual
+id	299:21:12-302:21:15	Set
+kw	305:22:3-311:22:9	KwModule
+sym	312:22:10-313:22:11	SymAs
+id	313:22:11-314:22:12	ω
+id	315:22:13-316:22:14	M
+kw	317:22:15-322:22:20	KwWhere
+comment	324:22:22-345:22:43	-- @ω is ignored here
+sym	350:23:5-350:23:5	SymOpenVirtualBrace
+id	350:23:5-354:23:9	five
+sym	355:23:10-356:23:11	SymColon
+id	357:23:12-360:23:15	Nat
+sym	365:24:5-365:24:5	SymVirtualSemi
+id	365:24:5-369:24:9	five
+sym	370:24:10-371:24:11	SymEqual
+id	372:24:12-375:24:15	er5
+comment	380:25:5-422:25:47	-- Either five should be marked as erased,
+comment	427:26:5-472:26:50	-- or one should not be able to refer to er5.
+sym	474:28:1-474:28:1	SymCloseVirtualBrace
+sym	474:28:1-474:28:1	SymVirtualSemi
+id	474:28:1-478:28:5	main
+sym	479:28:6-480:28:7	SymEqual
+id	481:28:8-486:28:13	print
+qid	487:28:14-493:28:20	487:28:14-489:28:16=M	489:28:16-493:28:20=five
+comment	495:28:22-529:28:56	-- Error, because M.five is erased
+comment	531:30:1-561:30:31	-- error: [DefinitionIsErased]
+comment	562:31:1-628:31:67	-- Identifier M.five is declared erased, so it cannot be used here
+comment	629:32:1-685:32:57	-- when checking that the expression M.five has type Nat
+#end	ok	102

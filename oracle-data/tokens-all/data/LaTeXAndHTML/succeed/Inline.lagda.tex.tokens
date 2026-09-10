@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Inline.lagda.tex
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-62:6:1	\\begin{document}\n
+tex	62:6:1-63:7:1	\n
+tex	63:7:1-95:8:1	Assume that we are given a type\n
+tex	95:8:1-97:9:1	%\n
+markup	97:9:1-133:9:37	\\begin{code}[inline=False,hide=true]
+sym	136:10:3-136:10:3	SymOpenVirtualBrace
+kw	136:10:3-142:10:9	KwModule
+sym	143:10:10-144:10:11	SymUnderscore
+sym	145:10:12-146:10:13	SymOpenParen
+markup	147:11:1-157:11:11	\\end{code}
+tex	157:11:11-158:12:1	\n
+markup	158:12:1-194:12:37	\\begin{code}[hide,inline,hide=false]
+id	199:13:5-200:13:6	A
+sym	201:13:7-202:13:8	SymColon
+id	203:13:9-206:13:12	Set
+markup	207:14:1-217:14:11	\\end{code}
+tex	217:14:11-218:15:1	\n
+markup	218:15:1-252:15:35	\\begin{code}[hide=false,hide=True]
+sym	257:16:5-258:16:6	SymCloseParen
+sym	259:16:7-260:16:8	SymOpenParen
+markup	261:17:1-271:17:11	\\end{code}
+tex	271:17:11-272:18:1	\n
+tex	272:18:1-274:19:1	%\n
+tex	274:19:1-276:20:1	,\n
+tex	276:20:1-296:21:1	and that a function\n
+tex	296:21:1-298:22:1	%\n
+markup	298:22:1-319:22:22	\\begin{code}[inline*]
+id	324:23:5-325:23:6	F
+sym	326:23:7-327:23:8	SymColon
+id	328:23:9-331:23:12	Set
+sym	332:23:13-333:23:14	SymArrow
+id	334:23:15-337:23:18	Set
+sym	338:23:19-339:23:20	SymArrow
+id	340:23:21-343:23:24	Set
+sym	344:23:25-345:23:26	SymArrow
+id	346:23:27-349:23:30	Set
+markup	350:24:1-360:24:11	\\end{code}
+tex	360:24:11-361:25:1	\n
+markup	361:25:1-379:25:19	\\begin{code}[hide]
+sym	384:26:5-385:26:6	SymCloseParen
+kw	386:26:7-391:26:12	KwWhere
+markup	392:27:1-402:27:11	\\end{code}
+tex	402:27:11-403:28:1	\n
+tex	403:28:1-405:29:1	%\n
+tex	405:29:1-420:30:1	is also given.\n
+tex	420:30:1-421:31:1	\n
+tex	421:31:1-436:32:1	\\end{document}\n
+sym	436:32:1-436:32:1	SymOpenVirtualBrace
+sym	436:32:1-436:32:1	SymCloseVirtualBrace
+markup	436:32:1-436:32:1	
+#end	ok	54

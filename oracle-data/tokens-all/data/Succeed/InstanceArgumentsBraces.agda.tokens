@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Succeed/InstanceArgumentsBraces.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	InstanceArgumentsBraces
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-45:3:7	KwRecord
+id	46:3:8-48:3:10	T'
+sym	49:3:11-50:3:12	SymColon
+id	51:3:13-54:3:16	Set
+kw	55:3:17-60:3:22	KwWhere
+sym	62:5:1-62:5:1	SymOpenVirtualBrace
+sym	62:5:1-62:5:1	SymCloseVirtualBrace
+sym	62:5:1-62:5:1	SymVirtualSemi
+kw	62:5:1-68:5:7	KwRecord
+id	69:5:8-72:5:11	T''
+sym	73:5:12-74:5:13	SymColon
+id	75:5:14-78:5:17	Set
+kw	79:5:18-84:5:23	KwWhere
+sym	87:6:3-87:6:3	SymOpenVirtualBrace
+kw	87:6:3-92:6:8	KwField
+sym	93:6:9-93:6:9	SymOpenVirtualBrace
+id	93:6:9-94:6:10	a
+sym	95:6:11-96:6:12	SymColon
+id	97:6:13-99:6:15	T'
+sym	101:8:1-101:8:1	SymCloseVirtualBrace
+sym	101:8:1-101:8:1	SymCloseVirtualBrace
+sym	101:8:1-101:8:1	SymVirtualSemi
+id	101:8:1-108:8:8	testT''
+sym	109:8:9-110:8:10	SymColon
+id	111:8:11-114:8:14	T''
+sym	115:9:1-115:9:1	SymVirtualSemi
+id	115:9:1-122:9:8	testT''
+sym	123:9:9-124:9:10	SymEqual
+kw	125:9:11-131:9:17	KwRecord
+sym	132:9:18-133:9:19	SymOpenBrace
+id	134:9:20-135:9:21	a
+sym	136:9:22-137:9:23	SymEqual
+kw	138:9:24-144:9:30	KwRecord
+sym	145:9:31-146:9:32	SymOpenBrace
+sym	146:9:32-147:9:33	SymCloseBrace
+sym	147:9:33-148:9:34	SymCloseBrace
+#end	ok	43

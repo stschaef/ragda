@@ -1,0 +1,106 @@
+#agda-tokens	1
+#file	Fail/Issue1637.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2015-09-12, Issue 1637, reported by Nisse.
+comment	56:2:1-113:2:58	-- {-# OPTIONS -v tc.display:100 -v reify.display:100 #-}
+sym	115:4:1-115:4:1	SymOpenVirtualBrace
+kw	115:4:1-121:4:7	KwRecord
+id	122:4:8-123:4:9	R
+sym	124:4:10-125:4:11	SymOpenParen
+id	125:4:11-126:4:12	X
+sym	127:4:13-128:4:14	SymColon
+id	129:4:15-133:4:19	Set₁
+sym	133:4:19-134:4:20	SymCloseParen
+sym	135:4:21-136:4:22	SymColon
+id	137:4:23-141:4:27	Set₁
+kw	142:4:28-147:4:33	KwWhere
+sym	150:5:3-150:5:3	SymOpenVirtualBrace
+kw	150:5:3-155:5:8	KwField
+sym	160:6:5-160:6:5	SymOpenVirtualBrace
+id	160:6:5-161:6:6	f
+sym	162:6:7-163:6:8	SymColon
+id	164:6:9-165:6:10	X
+sym	167:8:1-167:8:1	SymCloseVirtualBrace
+sym	167:8:1-167:8:1	SymCloseVirtualBrace
+sym	167:8:1-167:8:1	SymVirtualSemi
+kw	167:8:1-176:8:10	KwPostulate
+sym	179:9:3-179:9:3	SymOpenVirtualBrace
+id	179:9:3-180:9:4	A
+sym	181:9:5-182:9:6	SymColon
+id	183:9:7-187:9:11	Set₁
+sym	190:10:3-190:10:3	SymVirtualSemi
+id	190:10:3-191:10:4	P
+sym	192:10:5-193:10:6	SymColon
+id	194:10:7-195:10:8	A
+sym	196:10:9-197:10:10	SymArrow
+id	198:10:11-201:10:14	Set
+sym	203:12:1-203:12:1	SymCloseVirtualBrace
+sym	203:12:1-203:12:1	SymVirtualSemi
+kw	203:12:1-209:12:7	KwModule
+id	210:12:8-211:12:9	M
+sym	212:12:10-213:12:11	SymOpenParen
+sym	213:12:11-214:12:12	SymUnderscore
+sym	215:12:13-216:12:14	SymColon
+id	217:12:15-221:12:19	Set₁
+sym	221:12:19-222:12:20	SymCloseParen
+kw	223:12:21-228:12:26	KwWhere
+sym	232:14:3-232:14:3	SymOpenVirtualBrace
+id	232:14:3-250:14:21	Unrelated-function
+sym	251:14:22-252:14:23	SymColon
+id	253:14:24-254:14:25	R
+id	255:14:26-258:14:29	Set
+sym	259:14:30-260:14:31	SymArrow
+id	261:14:32-264:14:35	Set
+sym	267:15:3-267:15:3	SymVirtualSemi
+id	267:15:3-285:15:21	Unrelated-function
+id	286:15:22-287:15:23	Y
+sym	288:15:24-289:15:25	SymEqual
+qid	290:15:26-293:15:29	290:15:26-292:15:28=R	292:15:28-293:15:29=f
+id	294:15:30-295:15:31	Y
+comment	297:15:33-326:15:62	-- eta expansion is necessary
+sym	328:17:1-328:17:1	SymCloseVirtualBrace
+sym	328:17:1-328:17:1	SymVirtualSemi
+kw	328:17:1-332:17:5	KwOpen
+id	333:17:6-334:17:7	M
+id	335:17:8-338:17:11	Set
+comment	342:19:3-406:19:67	-- Here, the old implementation recursively added a display form
+comment	409:20:3-472:20:66	-- for R.f because the body of Unrelated-function has the right
+comment	475:21:3-532:21:60	-- form, looking as if it came from a module application.
+comment	536:23:3-559:23:26	-- adding display forms
+comment	562:24:3-632:24:73	--   Issue1637.M.Unrelated-function --> Issue1637._.Unrelated-function
+comment	635:25:3-688:25:56	--   Issue1637.R.f --> Issue1637._.Unrelated-function
+comment	692:27:3-749:27:60	-- If one restricts display forms to things that actually
+comment	752:28:3-808:28:59	-- come from a module applications, i.e., are a defCopy,
+comment	811:29:3-839:29:31	-- then this issue is fixed.
+sym	841:31:1-841:31:1	SymVirtualSemi
+id	841:31:1-844:31:4	Foo
+sym	845:31:5-846:31:6	SymColon
+sym	847:31:7-848:31:8	SymOpenParen
+sym	848:31:8-849:31:9	SymOpenParen
+id	849:31:9-850:31:10	Z
+sym	851:31:11-852:31:12	SymColon
+id	853:31:13-854:31:14	R
+id	855:31:15-856:31:16	A
+sym	856:31:16-857:31:17	SymCloseParen
+sym	858:31:18-859:31:19	SymArrow
+id	860:31:20-861:31:21	P
+sym	862:31:22-863:31:23	SymOpenParen
+qid	863:31:23-866:31:26	863:31:23-865:31:25=R	865:31:25-866:31:26=f
+id	867:31:27-868:31:28	Z
+sym	868:31:28-869:31:29	SymCloseParen
+sym	869:31:29-870:31:30	SymCloseParen
+sym	871:31:31-872:31:32	SymArrow
+id	873:31:33-877:31:37	Set₁
+sym	878:32:1-878:32:1	SymVirtualSemi
+id	878:32:1-881:32:4	Foo
+id	882:32:5-883:32:6	f
+sym	884:32:7-885:32:8	SymEqual
+id	886:32:9-887:32:10	f
+comment	889:34:1-931:34:43	-- The inferred type of f is (printed as?)
+comment	932:35:1-934:35:3	--
+comment	935:36:1-973:36:39	--   (Z : R A) → P Unrelated-function,
+comment	974:37:1-976:37:3	--
+comment	977:38:1-1019:38:43	-- which is not a type-correct expression.
+comment	1020:39:1-1022:39:3	--
+comment	1023:40:1-1080:40:58	-- The bug exists in Agda 2.3.2, but not in Agda 2.3.0.1.
+#end	ok	102

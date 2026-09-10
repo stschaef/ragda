@@ -1,0 +1,92 @@
+#agda-tokens	1
+#file	Fail/Issue7971LiterateMdOnlyAgdaBlocksFail.lagda.md
+#filetype	MdFileType
+tex	1:1:1-69:2:1	<!-- Test for issue #7971: https://github.com/agda/agda/issues/7971\n
+tex	69:2:1-91:3:1	     Date: 2025-12-01\n
+tex	91:3:1-92:4:1	\n
+tex	92:4:1-173:5:1	     This test demonstrates that when --literate-md-only-agda-blocks is enabled,\n
+tex	173:5:1-247:6:1	     necessary Agda code placed in unmarked code blocks is NOT picked up,\n
+tex	247:6:1-297:7:1	     causing subsequent Agda code blocks to fail.\n
+tex	297:7:1-298:8:1	\n
+tex	298:8:1-374:9:1	     Note: The option is passed via .flags file because it affects parsing,\n
+tex	374:9:1-428:10:1	     which happens before pragma options are applied.\n
+tex	428:10:1-429:11:1	\n
+tex	429:11:1-507:12:1	     Expected behavior: The module should fail to type-check because the data\n
+tex	507:12:1-568:13:1	     type definition in the unmarked block is not processed.\n
+tex	568:13:1-572:14:1	-->\n
+tex	572:14:1-573:15:1	\n
+tex	573:15:1-627:16:1	# Failing Test for Literate Markdown Only Agda Blocks\n
+tex	627:16:1-628:17:1	\n
+tex	628:17:1-702:18:1	This file demonstrates what happens when necessary Agda code is placed in\n
+tex	702:18:1-726:19:1	an unmarked code block.\n
+tex	726:19:1-727:20:1	\n
+markup	727:20:1-735:21:1	```agda\n
+sym	735:21:1-735:21:1	SymOpenVirtualBrace
+kw	735:21:1-741:21:7	KwModule
+id	742:21:8-779:21:45	Issue7971LiterateMdOnlyAgdaBlocksFail
+kw	780:21:46-785:21:51	KwWhere
+markup	786:22:1-790:23:1	```\n
+tex	790:23:1-791:24:1	\n
+tex	791:24:1-813:25:1	## Missing Definition\n
+tex	813:25:1-814:26:1	\n
+tex	814:26:1-887:27:1	The following data type is defined in an UNMARKED code block, so it will\n
+tex	887:27:1-957:28:1	NOT be type-checked when `--literate-md-only-agda-blocks` is enabled:\n
+tex	957:28:1-958:29:1	\n
+markup	958:29:1-962:30:1	```\n
+sym	962:30:1-962:30:1	SymOpenVirtualBrace
+sym	962:30:1-962:30:1	SymCloseVirtualBrace
+sym	962:30:1-962:30:1	SymVirtualSemi
+kw	962:30:1-966:30:5	KwData
+id	967:30:6-970:30:9	Nat
+sym	971:30:10-972:30:11	SymColon
+id	973:30:12-976:30:15	Set
+kw	977:30:16-982:30:21	KwWhere
+sym	985:31:3-985:31:3	SymOpenVirtualBrace
+id	985:31:3-989:31:7	zero
+sym	990:31:8-991:31:9	SymColon
+id	992:31:10-995:31:13	Nat
+sym	998:32:3-998:32:3	SymVirtualSemi
+id	998:32:3-1001:32:6	suc
+sym	1003:32:8-1004:32:9	SymColon
+id	1005:32:10-1008:32:13	Nat
+sym	1009:32:14-1010:32:15	SymArrow
+id	1011:32:16-1014:32:19	Nat
+markup	1015:33:1-1019:34:1	```\n
+tex	1019:34:1-1020:35:1	\n
+tex	1020:35:1-1038:36:1	## This Will Fail\n
+tex	1038:36:1-1039:37:1	\n
+tex	1039:37:1-1113:38:1	The following code tries to use `Nat`, but since the definition above was\n
+tex	1113:38:1-1158:39:1	in an unmarked block, `Nat` is not in scope:\n
+tex	1158:39:1-1159:40:1	\n
+markup	1159:40:1-1167:41:1	```agda\n
+comment	1167:41:1-1213:41:47	-- This should fail because Nat is not defined
+sym	1214:42:1-1214:42:1	SymCloseVirtualBrace
+sym	1214:42:1-1214:42:1	SymVirtualSemi
+id	1214:42:1-1220:42:7	double
+sym	1221:42:8-1222:42:9	SymColon
+id	1223:42:10-1226:42:13	Nat
+sym	1227:42:14-1228:42:15	SymArrow
+id	1229:42:16-1232:42:19	Nat
+sym	1233:43:1-1233:43:1	SymVirtualSemi
+id	1233:43:1-1239:43:7	double
+id	1240:43:8-1244:43:12	zero
+sym	1248:43:16-1249:43:17	SymEqual
+id	1250:43:18-1254:43:22	zero
+sym	1255:44:1-1255:44:1	SymVirtualSemi
+id	1255:44:1-1261:44:7	double
+sym	1262:44:8-1263:44:9	SymOpenParen
+id	1263:44:9-1266:44:12	suc
+id	1267:44:13-1268:44:14	n
+sym	1268:44:14-1269:44:15	SymCloseParen
+sym	1270:44:16-1271:44:17	SymEqual
+id	1272:44:18-1275:44:21	suc
+sym	1276:44:22-1277:44:23	SymOpenParen
+id	1277:44:23-1280:44:26	suc
+sym	1281:44:27-1282:44:28	SymOpenParen
+id	1282:44:28-1288:44:34	double
+id	1289:44:35-1290:44:36	n
+sym	1290:44:36-1291:44:37	SymCloseParen
+sym	1291:44:37-1292:44:38	SymCloseParen
+markup	1293:45:1-1297:46:1	```\n
+markup	1297:46:1-1297:46:1	
+#end	ok	88

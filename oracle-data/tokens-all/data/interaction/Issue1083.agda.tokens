@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	interaction/Issue1083.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2013-04-06
+comment	24:2:1-86:2:63	-- Interaction point buried in postponed type checking problem
+sym	88:4:1-88:4:1	SymOpenVirtualBrace
+kw	88:4:1-94:4:7	KwModule
+id	95:4:8-104:4:17	Issue1083
+kw	105:4:18-110:4:23	KwWhere
+sym	112:6:1-112:6:1	SymOpenVirtualBrace
+sym	112:6:1-112:6:1	SymCloseVirtualBrace
+sym	112:6:1-112:6:1	SymVirtualSemi
+kw	112:6:1-116:6:5	KwData
+id	117:6:6-121:6:10	Bool
+sym	122:6:11-123:6:12	SymColon
+id	124:6:13-127:6:16	Set
+kw	128:6:17-133:6:22	KwWhere
+sym	134:6:23-134:6:23	SymOpenVirtualBrace
+id	134:6:23-138:6:27	true
+id	139:6:28-144:6:33	false
+sym	145:6:34-146:6:35	SymColon
+id	147:6:36-151:6:40	Bool
+sym	153:8:1-153:8:1	SymCloseVirtualBrace
+sym	153:8:1-153:8:1	SymVirtualSemi
+id	153:8:1-154:8:2	T
+sym	155:8:3-156:8:4	SymColon
+id	157:8:5-161:8:9	Bool
+sym	162:8:10-163:8:11	SymArrow
+id	164:8:12-167:8:15	Set
+sym	168:9:1-168:9:1	SymVirtualSemi
+id	168:9:1-169:9:2	T
+id	170:9:3-174:9:7	true
+sym	176:9:9-177:9:10	SymEqual
+id	178:9:11-182:9:15	Bool
+sym	183:9:16-184:9:17	SymArrow
+id	185:9:18-189:9:22	Bool
+sym	190:10:1-190:10:1	SymVirtualSemi
+id	190:10:1-191:10:2	T
+id	192:10:3-197:10:8	false
+sym	198:10:9-199:10:10	SymEqual
+id	200:10:11-204:10:15	Bool
+sym	205:10:16-206:10:17	SymArrow
+id	207:10:18-211:10:22	Bool
+sym	213:12:1-213:12:1	SymVirtualSemi
+kw	213:12:1-222:12:10	KwPostulate
+sym	225:13:3-225:13:3	SymOpenVirtualBrace
+id	225:13:3-226:13:4	f
+sym	227:13:5-228:13:6	SymColon
+sym	229:13:7-230:13:8	SymOpenBrace
+id	230:13:8-231:13:9	x
+sym	232:13:10-233:13:11	SymColon
+id	234:13:12-238:13:16	Bool
+sym	238:13:16-239:13:17	SymCloseBrace
+sym	240:13:18-241:13:19	SymArrow
+id	242:13:20-243:13:21	T
+id	244:13:22-245:13:23	x
+sym	247:15:1-247:15:1	SymCloseVirtualBrace
+sym	247:15:1-247:15:1	SymVirtualSemi
+id	247:15:1-251:15:5	test
+sym	252:15:6-253:15:7	SymColon
+sym	254:15:8-255:15:9	SymOpenParen
+id	255:15:9-256:15:10	x
+sym	257:15:11-258:15:12	SymColon
+id	259:15:13-263:15:17	Bool
+sym	263:15:17-264:15:18	SymCloseParen
+sym	265:15:19-266:15:20	SymArrow
+id	267:15:21-268:15:22	T
+id	269:15:23-270:15:24	x
+sym	271:16:1-271:16:1	SymVirtualSemi
+id	271:16:1-275:16:5	test
+id	276:16:6-280:16:10	true
+sym	281:16:11-282:16:12	SymEqual
+id	283:16:13-284:16:14	f
+sym	285:16:15-289:16:19	SymQuestionMark
+sym	290:17:1-290:17:1	SymVirtualSemi
+id	290:17:1-294:17:5	test
+id	295:17:6-300:17:11	false
+sym	301:17:12-302:17:13	SymEqual
+sym	303:17:14-307:17:18	SymQuestionMark
+comment	309:19:1-358:19:50	-- Constraints show: _10 := (_ : T _x_9) ? : Bool
+comment	359:20:1-436:20:78	-- So there is a question mark which has never been seen by the type checker.
+comment	437:21:1-490:21:54	-- It is buried in a postponed type-checking problem.
+comment	492:23:1-562:23:71	-- Interaction points should probably be created by the scope checker,
+comment	563:24:1-623:24:61	-- and then hooked up to meta variables by the type checker.
+comment	625:26:1-653:26:29	-- This is how it works now.
+#end	ok	82

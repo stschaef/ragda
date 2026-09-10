@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/Issue586.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- ASR (31 December 2015). The error message for this test was changed
+comment	72:2:1-96:2:25	-- by fixing Issue 1763.
+sym	98:4:1-98:4:1	SymOpenVirtualBrace
+kw	98:4:1-104:4:7	KwModule
+id	105:4:8-113:4:16	Issue586
+kw	114:4:17-119:4:22	KwWhere
+sym	121:6:1-121:6:1	SymOpenVirtualBrace
+sym	121:6:1-121:6:1	SymCloseVirtualBrace
+sym	121:6:1-121:6:1	SymVirtualSemi
+sym	121:6:1-124:6:4	SymOpenPragma
+kw	125:6:5-145:6:25	KwNO_TERMINATION_CHECK
+sym	146:6:26-149:6:29	SymClosePragma
+sym	150:7:1-150:7:1	SymVirtualSemi
+id	150:7:1-153:7:4	Foo
+sym	154:7:5-155:7:6	SymColon
+id	156:7:7-159:7:10	Set
+sym	160:8:1-160:8:1	SymVirtualSemi
+id	160:8:1-163:8:4	Foo
+sym	164:8:5-165:8:6	SymEqual
+id	166:8:7-169:8:10	Foo
+#end	ok	20

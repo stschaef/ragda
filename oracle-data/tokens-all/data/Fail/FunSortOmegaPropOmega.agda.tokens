@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/FunSortOmegaPropOmega.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2023-05-17, AIM XXXVI code sprint PropOmega
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+sym	58:3:1-61:3:4	SymOpenPragma
+kw	62:3:5-69:3:12	KwOPTIONS
+str	70:3:13-76:3:19	--prop
+sym	77:3:20-80:3:23	SymClosePragma
+sym	82:5:1-82:5:1	SymVirtualSemi
+kw	82:5:1-86:5:5	KwOpen
+qid	87:5:6-101:5:20	87:5:6-92:5:11=Agda	92:5:11-101:5:20=Primitive
+sym	103:7:1-103:7:1	SymVirtualSemi
+sym	103:7:1-104:7:2	SymUnderscore
+sym	105:7:3-106:7:4	SymColon
+sym	107:7:5-108:7:6	SymUnderscore
+sym	109:7:7-110:7:8	SymArrow
+id	111:7:9-114:7:12	Set
+sym	115:7:13-116:7:14	SymArrow
+id	117:7:15-121:7:19	Setω
+sym	122:8:1-122:8:1	SymVirtualSemi
+sym	122:8:1-123:8:2	SymUnderscore
+sym	124:8:3-125:8:4	SymEqual
+sym	126:8:5-127:8:6	SymLambda
+id	128:8:7-129:8:8	A
+id	130:8:9-131:8:10	B
+sym	132:8:11-133:8:12	SymArrow
+id	134:8:13-135:8:14	A
+sym	136:8:15-137:8:16	SymArrow
+id	138:8:17-139:8:18	B
+comment	141:10:1-198:10:58	-- Should not be solved as it can be either Setω or Propω
+#end	ok	28

@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Succeed/Issue1886-relevance.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-22:4:5	KwData
+id	23:4:6-24:4:7	D
+sym	25:4:8-26:4:9	SymDot
+sym	26:4:9-27:4:10	SymOpenParen
+id	27:4:10-28:4:11	A
+sym	29:4:12-30:4:13	SymColon
+id	31:4:14-34:4:17	Set
+sym	34:4:17-35:4:18	SymCloseParen
+sym	36:4:19-37:4:20	SymColon
+id	38:4:21-41:4:24	Set
+comment	43:6:1-81:6:39	-- The dot should not be repeated here
+sym	82:7:1-82:7:1	SymVirtualSemi
+kw	82:7:1-86:7:5	KwData
+id	87:7:6-88:7:7	D
+sym	89:7:8-90:7:9	SymDot
+id	90:7:9-91:7:10	A
+kw	92:7:11-97:7:16	KwWhere
+sym	100:8:3-100:8:3	SymOpenVirtualBrace
+id	100:8:3-103:8:6	mkD
+sym	104:8:7-105:8:8	SymColon
+id	106:8:9-107:8:10	D
+id	108:8:11-109:8:12	A
+#end	ok	29

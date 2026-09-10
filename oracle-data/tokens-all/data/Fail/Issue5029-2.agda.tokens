@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Fail/Issue5029-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-47:1:47	-WnoSafeFlagNoCoverageCheck
+sym	48:1:48-51:1:51	SymClosePragma
+sym	53:3:1-53:3:1	SymVirtualSemi
+kw	53:3:1-57:3:5	KwOpen
+kw	58:3:6-64:3:12	KwImport
+qid	65:3:13-82:3:30	65:3:13-70:3:18=Agda	70:3:18-78:3:26=Builtin	78:3:26-82:3:30=Bool
+sym	83:4:1-83:4:1	SymVirtualSemi
+kw	83:4:1-87:4:5	KwOpen
+kw	88:4:6-94:4:12	KwImport
+qid	95:4:13-116:4:34	95:4:13-100:4:18=Agda	100:4:18-108:4:26=Builtin	108:4:26-116:4:34=Equality
+sym	118:6:1-118:6:1	SymVirtualSemi
+kw	118:6:1-122:6:5	KwData
+id	123:6:6-124:6:7	⊥
+sym	125:6:8-126:6:9	SymColon
+id	127:6:10-130:6:13	Set
+kw	131:6:14-136:6:19	KwWhere
+sym	138:8:1-138:8:1	SymOpenVirtualBrace
+sym	138:8:1-138:8:1	SymCloseVirtualBrace
+sym	138:8:1-138:8:1	SymVirtualSemi
+sym	138:8:1-141:8:4	SymOpenPragma
+kw	142:8:5-154:8:17	KwNON_COVERING
+sym	155:8:18-158:8:21	SymClosePragma
+sym	160:10:1-160:10:1	SymVirtualSemi
+id	160:10:1-161:10:2	f
+sym	162:10:3-163:10:4	SymColon
+kw	164:10:5-165:10:6	KwForall
+id	166:10:7-167:10:8	b
+sym	168:10:9-169:10:10	SymArrow
+id	170:10:11-171:10:12	b
+id	172:10:13-173:10:14	≡
+id	174:10:15-178:10:19	true
+sym	179:10:20-180:10:21	SymArrow
+id	181:10:22-182:10:23	⊥
+sym	183:11:1-183:11:1	SymVirtualSemi
+id	183:11:1-184:11:2	f
+id	185:11:3-190:11:8	false
+sym	191:11:9-192:11:10	SymOpenParen
+sym	192:11:10-193:11:11	SymCloseParen
+sym	195:13:1-195:13:1	SymVirtualSemi
+id	195:13:1-198:13:4	bad
+sym	199:13:5-200:13:6	SymColon
+id	201:13:7-202:13:8	⊥
+sym	203:14:1-203:14:1	SymVirtualSemi
+id	203:14:1-206:14:4	bad
+sym	207:14:5-208:14:6	SymEqual
+id	209:14:7-210:14:8	f
+id	211:14:9-215:14:13	true
+id	216:14:14-220:14:18	refl
+#end	ok	52

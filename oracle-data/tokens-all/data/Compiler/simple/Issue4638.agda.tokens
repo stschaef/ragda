@@ -1,0 +1,107 @@
+#agda-tokens	1
+#file	Compiler/simple/Issue4638.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- The part up to "data D" could be replaced by "open import
+comment	62:2:1-132:2:71	-- Common.Prelude", but at the time of writing that seems to slow down
+comment	133:3:1-200:3:68	-- the test by something like a factor of two or three (for the GHC
+comment	201:4:1-228:4:28	-- backend, on one system).
+sym	230:6:1-230:6:1	SymOpenVirtualBrace
+sym	230:6:1-233:6:4	SymOpenPragma
+kw	234:6:5-241:6:12	KwOPTIONS
+str	242:6:13-251:6:22	--erasure
+sym	252:6:23-255:6:26	SymClosePragma
+sym	257:8:1-257:8:1	SymVirtualSemi
+kw	257:8:1-261:8:5	KwOpen
+kw	262:8:6-268:8:12	KwImport
+qid	269:8:13-284:8:28	269:8:13-274:8:18=Agda	274:8:18-282:8:26=Builtin	282:8:26-284:8:28=IO
+sym	285:9:1-285:9:1	SymVirtualSemi
+kw	285:9:1-289:9:5	KwOpen
+kw	290:9:6-296:9:12	KwImport
+qid	297:9:13-316:9:32	297:9:13-302:9:18=Agda	302:9:18-310:9:26=Builtin	310:9:26-316:9:32=String
+sym	317:10:1-317:10:1	SymVirtualSemi
+kw	317:10:1-321:10:5	KwOpen
+kw	322:10:6-328:10:12	KwImport
+qid	329:10:13-346:10:30	329:10:13-334:10:18=Agda	334:10:18-342:10:26=Builtin	342:10:26-346:10:30=Unit
+sym	348:12:1-348:12:1	SymVirtualSemi
+kw	348:12:1-357:12:10	KwPostulate
+sym	360:13:3-360:13:3	SymOpenVirtualBrace
+id	360:13:3-366:13:9	putStr
+sym	367:13:10-368:13:11	SymColon
+id	369:13:12-375:13:18	String
+sym	376:13:19-377:13:20	SymArrow
+id	378:13:21-380:13:23	IO
+id	381:13:24-382:13:25	⊤
+sym	384:15:1-384:15:1	SymCloseVirtualBrace
+sym	384:15:1-384:15:1	SymVirtualSemi
+sym	384:15:1-387:15:4	SymOpenPragma
+kw	388:15:5-395:15:12	KwFOREIGN
+str	396:15:13-399:15:16	GHC
+str	400:15:17-406:15:23	import
+str	407:15:24-416:15:33	qualified
+str	417:15:34-429:15:46	Data.Text.IO
+sym	430:15:47-433:15:50	SymClosePragma
+sym	434:16:1-434:16:1	SymVirtualSemi
+sym	434:16:1-437:16:4	SymOpenPragma
+kw	438:16:5-445:16:12	KwCOMPILE
+str	446:16:13-449:16:16	GHC
+str	450:16:17-456:16:23	putStr
+str	457:16:24-458:16:25	=
+str	459:16:26-478:16:45	Data.Text.IO.putStr
+sym	479:16:46-482:16:49	SymClosePragma
+sym	483:17:1-483:17:1	SymVirtualSemi
+sym	483:17:1-486:17:4	SymOpenPragma
+kw	487:17:5-494:17:12	KwCOMPILE
+str	495:17:13-497:17:15	JS
+str	498:17:16-504:17:22	putStr
+str	505:17:23-506:17:24	=
+str	511:18:5-519:18:13	function
+str	520:18:14-523:18:17	(x)
+str	524:18:18-525:18:19	{
+str	532:19:7-538:19:13	return
+str	539:19:14-551:19:26	function(cb)
+str	552:19:27-553:19:28	{
+str	562:20:9-586:20:33	process.stdout.write(x);
+str	587:20:34-593:20:40	cb(0);
+str	594:20:41-596:20:43	};
+str	597:20:44-598:20:45	}
+sym	599:20:46-602:20:49	SymClosePragma
+sym	604:22:1-604:22:1	SymVirtualSemi
+kw	604:22:1-608:22:5	KwData
+id	609:22:6-610:22:7	D
+sym	611:22:8-612:22:9	SymColon
+id	613:22:10-616:22:13	Set
+kw	617:22:14-622:22:19	KwWhere
+sym	625:23:3-625:23:3	SymOpenVirtualBrace
+sym	625:23:3-626:23:4	SymAs
+lit	626:23:4-627:23:5	LitNat	0
+id	628:23:6-629:23:7	c
+sym	630:23:8-631:23:9	SymColon
+id	632:23:10-633:23:11	D
+sym	635:25:1-635:25:1	SymCloseVirtualBrace
+sym	635:25:1-635:25:1	SymVirtualSemi
+id	635:25:1-636:25:2	f
+sym	637:25:3-638:25:4	SymColon
+sym	639:25:5-640:25:6	SymAs
+lit	640:25:6-641:25:7	LitNat	0
+id	642:25:8-643:25:9	D
+sym	644:25:10-645:25:11	SymArrow
+id	646:25:12-652:25:18	String
+sym	653:26:1-653:26:1	SymVirtualSemi
+id	653:26:1-654:26:2	f
+id	655:26:3-656:26:4	c
+sym	657:26:5-658:26:6	SymEqual
+lit	659:26:7-670:26:18	LitString	Success\n
+sym	672:28:1-672:28:1	SymVirtualSemi
+id	672:28:1-676:28:5	main
+sym	677:28:6-678:28:7	SymColon
+id	679:28:8-681:28:10	IO
+id	682:28:11-683:28:12	⊤
+sym	684:29:1-684:29:1	SymVirtualSemi
+id	684:29:1-688:29:5	main
+sym	689:29:6-690:29:7	SymEqual
+id	691:29:8-697:29:14	putStr
+sym	698:29:15-699:29:16	SymOpenParen
+id	699:29:16-700:29:17	f
+id	701:29:18-702:29:19	c
+sym	702:29:19-703:29:20	SymCloseParen
+#end	ok	103

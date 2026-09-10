@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Succeed/Issue6976b.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+id	14:2:13-23:2:22	Issue6976
+sym	25:4:1-25:4:1	SymVirtualSemi
+sym	25:4:1-26:4:2	SymUnderscore
+sym	27:4:3-28:4:4	SymEqual
+id	29:4:5-34:4:10	DecEq
+id	35:4:11-36:4:12	A
+id	37:4:13-38:4:14	∋
+id	39:4:15-41:4:17	it
+kw	42:4:18-47:4:23	KwWhere
+sym	48:4:24-48:4:24	SymOpenVirtualBrace
+kw	48:4:24-52:4:28	KwOpen
+id	53:4:29-54:4:30	M
+#end	ok	15

@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Succeed/Issue836.agda
+#filetype	AgdaFileType
+comment	1:1:1-58:1:58	-- Andreas, 2013-05-02 This ain't a bug, it is a feature.
+comment	59:2:1-94:2:36	-- {-# OPTIONS -v scope.name:10 #-}
+comment	95:3:1-125:3:31	-- {-# OPTIONS -v scope:10 #-}
+sym	127:5:1-127:5:1	SymOpenVirtualBrace
+kw	127:5:1-133:5:7	KwModule
+id	134:5:8-142:5:16	Issue836
+kw	143:5:17-148:5:22	KwWhere
+sym	150:7:1-150:7:1	SymOpenVirtualBrace
+sym	150:7:1-150:7:1	SymCloseVirtualBrace
+sym	150:7:1-150:7:1	SymVirtualSemi
+kw	150:7:1-156:7:7	KwModule
+id	157:7:8-158:7:9	M
+kw	159:7:10-164:7:15	KwWhere
+sym	168:9:3-168:9:3	SymOpenVirtualBrace
+kw	168:9:3-174:9:9	KwRecord
+id	175:9:10-176:9:11	R
+sym	177:9:12-178:9:13	SymColon
+id	179:9:14-183:9:18	Set₁
+kw	184:9:19-189:9:24	KwWhere
+sym	194:10:5-194:10:5	SymOpenVirtualBrace
+kw	194:10:5-199:10:10	KwField
+sym	206:11:7-206:11:7	SymOpenVirtualBrace
+id	206:11:7-207:11:8	X
+sym	208:11:9-209:11:10	SymColon
+id	210:11:11-213:11:14	Set
+sym	215:13:1-215:13:1	SymCloseVirtualBrace
+sym	215:13:1-215:13:1	SymCloseVirtualBrace
+sym	215:13:1-215:13:1	SymCloseVirtualBrace
+sym	215:13:1-215:13:1	SymVirtualSemi
+kw	215:13:1-219:13:5	KwOpen
+id	220:13:6-221:13:7	M
+kw	222:13:8-227:13:13	KwUsing
+sym	228:13:14-229:13:15	SymOpenParen
+id	229:13:15-230:13:16	R
+sym	230:13:16-231:13:17	SymCloseParen
+sym	233:15:1-233:15:1	SymVirtualSemi
+id	233:15:1-234:15:2	X
+sym	235:15:3-236:15:4	SymColon
+id	237:15:5-238:15:6	R
+sym	239:15:7-240:15:8	SymArrow
+id	241:15:9-244:15:12	Set
+sym	245:16:1-245:16:1	SymVirtualSemi
+id	245:16:1-246:16:2	X
+sym	247:16:3-248:16:4	SymEqual
+qid	249:16:5-252:16:8	249:16:5-251:16:7=R	251:16:7-252:16:8=X
+comment	254:18:1-318:18:65	-- A glimpse at the scope (showing only concrete names, though):
+comment	319:19:1-331:19:13	--   modules
+comment	332:20:1-355:20:24	--     * scope Issue836
+comment	356:21:1-401:21:46	--       private names   R --> [Issue836.M.R]
+comment	402:22:1-445:22:44	--       public  modules M --> [Issue836.M]
+comment	446:23:1-471:23:26	--     * scope Issue836.M
+comment	472:24:1-517:24:46	--       public  names   R --> [Issue836.M.R]
+comment	518:25:1-563:25:46	--               modules R --> [Issue836.M.R]
+comment	564:26:1-591:26:28	--     * scope Issue836.M.R
+comment	592:27:1-639:27:48	--       public  names   X --> [Issue836.M.R.X]
+comment	641:29:1-650:29:10	-- Nisse:
+comment	651:30:1-716:30:66	-- The open directive did not mention the /module/ R, so (I think
+comment	717:31:1-760:31:44	-- that) the code above should be rejected.
+comment	762:33:1-773:33:12	-- Andreas:
+comment	774:34:1-838:34:65	-- NO, it is a feature that projections can also be accessed via
+comment	839:35:1-860:35:22	-- the record /type/.
+comment	862:37:1-869:37:8	-- Ulf:
+comment	870:38:1-933:38:64	-- With the fix to 836 using (R) now means using (R; module R).
+#end	ok	63

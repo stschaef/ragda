@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/AnonymousImport.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-23:1:23	AnonymousImport
+kw	24:1:24-29:1:29	KwWhere
+sym	31:3:1-31:3:1	SymOpenVirtualBrace
+sym	31:3:1-31:3:1	SymCloseVirtualBrace
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-52:3:22	43:3:13-50:3:20=Common	50:3:20-52:3:22=IO
+id	53:3:23-55:3:25	as
+sym	56:3:26-57:3:27	SymUnderscore
+sym	58:4:1-58:4:1	SymVirtualSemi
+kw	58:4:1-62:4:5	KwOpen
+kw	63:4:6-69:4:12	KwImport
+qid	70:4:13-81:4:24	70:4:13-77:4:20=Common	77:4:20-81:4:24=Unit
+id	82:4:25-84:4:27	as
+sym	85:4:28-86:4:29	SymUnderscore
+sym	88:6:1-88:6:1	SymVirtualSemi
+id	88:6:1-92:6:5	main
+sym	93:6:6-94:6:7	SymColon
+id	95:6:8-97:6:10	IO
+qid	98:6:11-114:6:27	98:6:11-105:6:18=Common	105:6:18-110:6:23=Unit	110:6:23-114:6:27=Unit
+sym	115:7:1-115:7:1	SymVirtualSemi
+id	115:7:1-119:7:5	main
+sym	120:7:6-121:7:7	SymEqual
+id	122:7:8-130:7:16	putStrLn
+lit	131:7:17-133:7:19	LitString	
+#end	ok	28

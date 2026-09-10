@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Succeed/Issue1597/Main2.agda
+#filetype	AgdaFileType
+comment	1:1:1-50:1:50	-- Andreas, Jesper, 2015-07-02 Error in copyScope
+sym	52:3:1-52:3:1	SymOpenVirtualBrace
+sym	52:3:1-55:3:4	SymOpenPragma
+kw	56:3:5-63:3:12	KwOPTIONS
+str	64:3:13-66:3:15	-v
+str	67:3:16-76:3:25	tc.decl:5
+sym	77:3:26-80:3:29	SymClosePragma
+comment	81:3:30-134:3:83	-- KEEP, this forced Agda to look at A.Decls and loop
+comment	136:5:1-179:5:44	-- To trigger the bug, it is important that
+comment	180:6:1-243:6:64	-- the main module is in a subdirectory of the imported module.
+sym	244:7:1-244:7:1	SymVirtualSemi
+kw	244:7:1-250:7:7	KwModule
+qid	251:7:8-266:7:23	251:7:8-261:7:18=Issue1597	261:7:18-266:7:23=Main2
+kw	267:7:24-272:7:29	KwWhere
+sym	274:9:1-274:9:1	SymOpenVirtualBrace
+sym	274:9:1-274:9:1	SymCloseVirtualBrace
+sym	274:9:1-274:9:1	SymVirtualSemi
+kw	274:9:1-278:9:5	KwOpen
+kw	279:9:6-285:9:12	KwImport
+id	286:9:13-295:9:22	Issue1597
+comment	298:9:25-326:9:53	-- external import is needed
+sym	328:11:1-328:11:1	SymVirtualSemi
+kw	328:11:1-334:11:7	KwModule
+id	335:11:8-336:11:9	B
+kw	337:11:10-342:11:15	KwWhere
+sym	345:12:3-345:12:3	SymOpenVirtualBrace
+kw	345:12:3-349:12:7	KwOpen
+id	350:12:8-351:12:9	A
+kw	352:12:10-358:12:16	KwPublic
+comment	360:12:18-379:12:37	-- public is needed
+sym	381:14:1-381:14:1	SymCloseVirtualBrace
+sym	381:14:1-381:14:1	SymVirtualSemi
+kw	381:14:1-387:14:7	KwModule
+id	388:14:8-389:14:9	C
+sym	390:14:10-391:14:11	SymEqual
+id	392:14:12-393:14:13	B
+comment	396:15:3-459:15:66	-- hanged when trying to print the Syntax.Abstract.Declarations
+#end	ok	37

@@ -1,0 +1,160 @@
+#agda-tokens	1
+#file	Issue6868.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-31:2:30	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-31:2:30=Bool
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-36:3:5	KwOpen
+kw	37:3:6-43:3:12	KwImport
+qid	44:3:13-61:3:30	44:3:13-49:3:18=Agda	49:3:18-57:3:26=Builtin	57:3:26-61:3:30=Unit
+sym	63:5:1-63:5:1	SymVirtualSemi
+kw	63:5:1-72:5:10	KwPostulate
+sym	75:6:3-75:6:3	SymOpenVirtualBrace
+id	75:6:3-76:6:4	D
+sym	77:6:5-78:6:6	SymColon
+id	79:6:7-82:6:10	Set
+sym	85:7:3-85:7:3	SymVirtualSemi
+id	85:7:3-88:7:6	foo
+sym	89:7:7-90:7:8	SymColon
+sym	91:7:9-92:7:10	SymDoubleOpenBrace True
+id	93:7:11-94:7:12	D
+sym	95:7:13-96:7:14	SymDoubleCloseBrace True
+sym	97:7:15-98:7:16	SymArrow
+id	99:7:17-103:7:21	Bool
+sym	105:9:1-105:9:1	SymCloseVirtualBrace
+sym	105:9:1-105:9:1	SymVirtualSemi
+id	105:9:1-107:9:3	it
+sym	108:9:4-109:9:5	SymColon
+sym	110:9:6-111:9:7	SymOpenBrace
+id	111:9:7-112:9:8	A
+sym	113:9:9-114:9:10	SymColon
+id	115:9:11-118:9:14	Set
+sym	118:9:14-119:9:15	SymCloseBrace
+sym	120:9:16-121:9:17	SymArrow
+sym	122:9:18-123:9:19	SymDoubleOpenBrace True
+id	124:9:20-125:9:21	A
+sym	126:9:22-127:9:23	SymDoubleCloseBrace True
+sym	128:9:24-129:9:25	SymArrow
+id	130:9:26-131:9:27	A
+sym	132:10:1-132:10:1	SymVirtualSemi
+id	132:10:1-134:10:3	it
+sym	135:10:4-136:10:5	SymDoubleOpenBrace True
+id	137:10:6-138:10:7	x
+sym	139:10:8-140:10:9	SymDoubleCloseBrace True
+sym	141:10:10-142:10:11	SymEqual
+id	143:10:12-144:10:13	x
+sym	146:12:1-146:12:1	SymVirtualSemi
+kw	146:12:1-150:12:5	KwData
+id	151:12:6-157:12:12	IsBool
+sym	158:12:13-159:12:14	SymColon
+id	160:12:15-164:12:19	Bool
+sym	165:12:20-166:12:21	SymArrow
+id	167:12:22-170:12:25	Set
+kw	171:12:26-176:12:31	KwWhere
+sym	179:13:3-179:13:3	SymOpenVirtualBrace
+id	179:13:3-188:13:12	its-false
+sym	189:13:13-190:13:14	SymColon
+id	191:13:15-197:13:21	IsBool
+id	198:13:22-203:13:27	false
+sym	206:14:3-206:14:3	SymVirtualSemi
+id	206:14:3-214:14:11	its-true
+sym	216:14:13-217:14:14	SymColon
+id	218:14:15-224:14:21	IsBool
+id	225:14:22-229:14:26	true
+sym	231:16:1-231:16:1	SymCloseVirtualBrace
+sym	231:16:1-231:16:1	SymVirtualSemi
+id	231:16:1-237:16:7	works₁
+sym	238:16:8-239:16:9	SymColon
+sym	240:16:10-241:16:11	SymDoubleOpenBrace True
+sym	242:16:12-243:16:13	SymUnderscore
+sym	244:16:14-245:16:15	SymColon
+id	246:16:16-247:16:17	D
+sym	248:16:18-249:16:19	SymDoubleCloseBrace True
+sym	250:16:20-251:16:21	SymArrow
+id	252:16:22-258:16:28	IsBool
+id	259:16:29-262:16:32	foo
+sym	263:17:1-263:17:1	SymVirtualSemi
+id	263:17:1-269:17:7	works₁
+kw	270:17:8-274:17:12	KwWith
+id	275:17:13-278:17:16	foo
+sym	279:17:17-280:17:18	SymBar
+id	281:17:19-284:17:22	Set
+comment	291:17:29-336:17:74	-- It works if you add more with abstractions
+sym	337:18:1-337:18:1	SymVirtualSemi
+sym	337:18:1-340:18:4	SymEllipsis
+sym	341:18:5-342:18:6	SymBar
+id	343:18:7-348:18:12	false
+sym	349:18:13-350:18:14	SymBar
+sym	351:18:15-352:18:16	SymUnderscore
+sym	353:18:17-354:18:18	SymEqual
+id	355:18:19-364:18:28	its-false
+sym	365:19:1-365:19:1	SymVirtualSemi
+sym	365:19:1-368:19:4	SymEllipsis
+sym	369:19:5-370:19:6	SymBar
+id	371:19:7-375:19:11	true
+sym	377:19:13-378:19:14	SymBar
+sym	379:19:15-380:19:16	SymUnderscore
+sym	381:19:17-382:19:18	SymEqual
+id	383:19:19-391:19:27	its-true
+sym	393:21:1-393:21:1	SymVirtualSemi
+id	393:21:1-399:21:7	works₂
+sym	400:21:8-401:21:9	SymColon
+sym	402:21:10-403:21:11	SymDoubleOpenBrace True
+sym	404:21:12-405:21:13	SymUnderscore
+sym	406:21:14-407:21:15	SymColon
+id	408:21:16-409:21:17	D
+sym	410:21:18-411:21:19	SymDoubleCloseBrace True
+sym	412:21:20-413:21:21	SymArrow
+id	414:21:22-420:21:28	IsBool
+id	421:21:29-424:21:32	foo
+sym	425:22:1-425:22:1	SymVirtualSemi
+id	425:22:1-431:22:7	works₂
+kw	432:22:8-436:22:12	KwWith
+id	437:22:13-440:22:16	foo
+sym	441:22:17-442:22:18	SymDoubleOpenBrace True
+id	443:22:19-445:22:21	it
+sym	446:22:22-447:22:23	SymDoubleCloseBrace True
+comment	453:22:29-502:22:78	-- Or if you add the instance argument explicitly
+sym	503:23:1-503:23:1	SymVirtualSemi
+sym	503:23:1-506:23:4	SymEllipsis
+sym	507:23:5-508:23:6	SymBar
+id	509:23:7-514:23:12	false
+sym	515:23:13-516:23:14	SymEqual
+id	517:23:15-526:23:24	its-false
+sym	527:24:1-527:24:1	SymVirtualSemi
+sym	527:24:1-530:24:4	SymEllipsis
+sym	531:24:5-532:24:6	SymBar
+id	533:24:7-537:24:11	true
+sym	539:24:13-540:24:14	SymEqual
+id	541:24:15-549:24:23	its-true
+sym	551:26:1-551:26:1	SymVirtualSemi
+id	551:26:1-556:26:6	fails
+sym	557:26:7-558:26:8	SymColon
+sym	559:26:9-560:26:10	SymDoubleOpenBrace True
+sym	561:26:11-562:26:12	SymUnderscore
+sym	563:26:13-564:26:14	SymColon
+id	565:26:15-566:26:16	D
+sym	567:26:17-568:26:18	SymDoubleCloseBrace True
+sym	569:26:19-570:26:20	SymArrow
+id	571:26:21-577:26:27	IsBool
+id	578:26:28-581:26:31	foo
+sym	582:27:1-582:27:1	SymVirtualSemi
+id	582:27:1-587:27:6	fails
+kw	588:27:7-592:27:11	KwWith
+id	593:27:12-596:27:15	foo
+sym	597:28:1-597:28:1	SymVirtualSemi
+sym	597:28:1-600:28:4	SymEllipsis
+sym	601:28:5-602:28:6	SymBar
+id	603:28:7-608:28:12	false
+sym	609:28:13-610:28:14	SymEqual
+id	611:28:15-620:28:24	its-false
+comment	625:28:29-672:28:76	-- false != foo because with abstraction failed
+sym	673:29:1-673:29:1	SymVirtualSemi
+sym	673:29:1-676:29:4	SymEllipsis
+sym	677:29:5-678:29:6	SymBar
+id	679:29:7-683:29:11	true
+sym	685:29:13-686:29:14	SymEqual
+id	687:29:15-695:29:23	its-true
+#end	ok	156

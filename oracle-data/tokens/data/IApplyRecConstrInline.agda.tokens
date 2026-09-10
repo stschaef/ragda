@@ -1,0 +1,141 @@
+#agda-tokens	1
+#file	IApplyRecConstrInline.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-90:3:63	-- This test case justifies why the clauses for a record value
+comment	91:4:1-150:4:60	-- definition need to be available in the state (signature)
+comment	151:5:1-198:5:48	-- during the record-to-copatterns translation,
+comment	199:6:1-228:6:30	-- at least for Cubical Agda.
+comment	229:7:1-231:7:3	--
+comment	232:8:1-307:8:76	-- For more context, see the implementation of Agda.TypeChecking.Rules.Def.
+sym	309:10:1-309:10:1	SymVirtualSemi
+kw	309:10:1-315:10:7	KwModule
+id	316:10:8-337:10:29	IApplyRecConstrInline
+kw	338:10:30-343:10:35	KwWhere
+sym	345:12:1-345:12:1	SymOpenVirtualBrace
+sym	345:12:1-345:12:1	SymCloseVirtualBrace
+sym	345:12:1-345:12:1	SymVirtualSemi
+kw	345:12:1-349:12:5	KwOpen
+kw	350:12:6-356:12:12	KwImport
+qid	357:12:13-373:12:29	357:12:13-362:12:18=Agda	362:12:18-370:12:26=Builtin	370:12:26-373:12:29=Nat
+sym	375:14:1-375:14:1	SymVirtualSemi
+kw	375:14:1-381:14:7	KwRecord
+id	382:14:8-390:14:16	Category
+sym	391:14:17-392:14:18	SymColon
+id	393:14:19-397:14:23	Set₁
+kw	398:14:24-403:14:29	KwWhere
+sym	406:15:3-406:15:3	SymOpenVirtualBrace
+kw	406:15:3-411:15:8	KwField
+sym	416:16:5-416:16:5	SymOpenVirtualBrace
+id	416:16:5-418:16:7	Ob
+sym	420:16:9-421:16:10	SymColon
+id	422:16:11-425:16:14	Set
+sym	430:17:5-430:17:5	SymVirtualSemi
+id	430:17:5-433:17:8	Hom
+sym	434:17:9-435:17:10	SymColon
+id	436:17:11-438:17:13	Ob
+sym	439:17:14-440:17:15	SymArrow
+id	441:17:16-443:17:18	Ob
+sym	444:17:19-445:17:20	SymArrow
+id	446:17:21-449:17:24	Set
+sym	454:18:5-454:18:5	SymVirtualSemi
+id	454:18:5-456:18:7	id
+sym	458:18:9-459:18:10	SymColon
+kw	460:18:11-461:18:12	KwForall
+id	462:18:13-463:18:14	x
+sym	464:18:15-465:18:16	SymArrow
+id	466:18:17-469:18:20	Hom
+id	470:18:21-471:18:22	x
+id	472:18:23-473:18:24	x
+sym	475:20:1-475:20:1	SymCloseVirtualBrace
+sym	475:20:1-475:20:1	SymCloseVirtualBrace
+sym	475:20:1-475:20:1	SymVirtualSemi
+kw	475:20:1-484:20:10	KwPostulate
+sym	485:20:11-485:20:11	SymOpenVirtualBrace
+id	485:20:11-486:20:12	X
+sym	487:20:13-488:20:14	SymColon
+id	489:20:15-492:20:18	Set
+sym	494:22:1-494:22:1	SymCloseVirtualBrace
+sym	494:22:1-494:22:1	SymVirtualSemi
+kw	494:22:1-500:22:7	KwRecord
+id	501:22:8-502:22:9	H
+sym	503:22:10-504:22:11	SymOpenParen
+id	504:22:11-505:22:12	a
+id	506:22:13-507:22:14	b
+sym	508:22:15-509:22:16	SymColon
+id	510:22:17-511:22:18	X
+sym	511:22:18-512:22:19	SymCloseParen
+sym	513:22:20-514:22:21	SymColon
+id	515:22:22-518:22:25	Set
+kw	519:22:26-524:22:31	KwWhere
+sym	527:23:3-527:23:3	SymOpenVirtualBrace
+kw	527:23:3-542:23:18	KwNoEta
+sym	545:24:3-545:24:3	SymVirtualSemi
+kw	545:24:3-550:24:8	KwField
+sym	551:24:9-551:24:9	SymOpenVirtualBrace
+id	551:24:9-552:24:10	x
+id	553:24:11-554:24:12	y
+sym	555:24:13-556:24:14	SymColon
+id	557:24:15-560:24:18	Nat
+sym	562:26:1-562:26:1	SymCloseVirtualBrace
+sym	562:26:1-562:26:1	SymCloseVirtualBrace
+sym	562:26:1-562:26:1	SymVirtualSemi
+sym	562:26:1-565:26:4	SymOpenPragma
+kw	566:26:5-572:26:11	KwINLINE
+str	573:26:12-586:26:25	H.constructor
+sym	587:26:26-590:26:29	SymClosePragma
+sym	592:28:1-592:28:1	SymVirtualSemi
+kw	592:28:1-596:28:5	KwOpen
+id	597:28:6-605:28:14	Category
+comment	607:30:1-649:30:43	-- Was: IApplyConfluence.hs __IMPOSSIBLE__
+comment	650:31:1-652:31:3	--
+comment	653:32:1-723:32:71	-- To inline a constructor in cubical code (even code that doesn't use
+comment	724:33:1-793:33:70	-- cubical features) all the resulting fields must be properly tagged
+comment	794:34:1-814:34:21	-- with their types.
+comment	815:35:1-817:35:3	--
+comment	818:36:1-889:36:72	-- The constructor inlining code can only figure out what the type of a
+comment	890:37:1-958:37:69	-- field should be if the type of the original clause reduces to the
+comment	959:38:1-987:38:29	-- record being constructed.
+comment	988:39:1-990:39:3	--
+comment	991:40:1-1057:40:67	-- The coverage checker does not reduce the type that the original
+comment	1058:41:1-1083:41:26	-- clause is tagged with.
+sym	1085:43:1-1085:43:1	SymVirtualSemi
+id	1085:43:1-1086:43:2	c
+sym	1087:43:3-1088:43:4	SymColon
+id	1089:43:5-1097:43:13	Category
+sym	1098:44:1-1098:44:1	SymVirtualSemi
+id	1098:44:1-1099:44:2	c
+sym	1100:44:3-1101:44:4	SymDot
+id	1101:44:4-1103:44:6	Ob
+sym	1106:44:9-1107:44:10	SymEqual
+id	1108:44:11-1109:44:12	X
+sym	1110:45:1-1110:45:1	SymVirtualSemi
+id	1110:45:1-1111:45:2	c
+sym	1112:45:3-1113:45:4	SymDot
+id	1113:45:4-1116:45:7	Hom
+sym	1118:45:9-1119:45:10	SymEqual
+id	1120:45:11-1121:45:12	H
+comment	1123:47:1-1189:47:67	-- The coverage checker says the following clause has type c .Hom,
+comment	1190:48:1-1259:48:70	-- but the record constructs H; so the field inliner needs to see c's
+comment	1260:49:1-1298:49:39	-- clauses for this reduction to work.
+sym	1300:51:1-1300:51:1	SymVirtualSemi
+id	1300:51:1-1301:51:2	c
+sym	1302:51:3-1303:51:4	SymDot
+id	1303:51:4-1305:51:6	id
+sym	1306:51:7-1307:51:8	SymUnderscore
+sym	1308:51:9-1309:51:10	SymEqual
+kw	1310:51:11-1316:51:17	KwRecord
+sym	1317:51:18-1318:51:19	SymOpenBrace
+id	1319:51:20-1320:51:21	x
+sym	1321:51:22-1322:51:23	SymEqual
+lit	1323:51:24-1324:51:25	LitNat	1
+sym	1325:51:26-1326:51:27	SymSemi
+id	1327:51:28-1328:51:29	y
+sym	1329:51:30-1330:51:31	SymEqual
+lit	1331:51:32-1332:51:33	LitNat	2
+sym	1333:51:34-1334:51:35	SymCloseBrace
+#end	ok	137

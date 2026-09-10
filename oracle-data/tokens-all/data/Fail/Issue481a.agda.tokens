@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	Fail/Issue481a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-10-18
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-40:2:17	Issue481a
+kw	41:2:18-46:2:23	KwWhere
+sym	48:4:1-48:4:1	SymOpenVirtualBrace
+sym	48:4:1-48:4:1	SymCloseVirtualBrace
+sym	48:4:1-48:4:1	SymVirtualSemi
+kw	48:4:1-52:4:5	KwOpen
+kw	53:4:6-59:4:12	KwImport
+qid	60:4:13-93:4:46	60:4:13-67:4:20=Common	67:4:20-93:4:46=Issue481ParametrizedModule
+id	94:4:47-98:4:51	Set1
+comment	100:6:1-159:6:60	--  ommon.Issue481ParametrizedModule should not be in scope
+sym	160:7:1-160:7:1	SymVirtualSemi
+kw	160:7:1-166:7:7	KwModule
+id	167:7:8-169:7:10	PM
+sym	170:7:11-171:7:12	SymEqual
+qid	172:7:13-205:7:46	172:7:13-179:7:20=Common	179:7:20-205:7:46=Issue481ParametrizedModule
+#end	ok	18

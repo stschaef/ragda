@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Fail/ErasedMacro1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-63:3:36	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-63:3:36=Reflection
+sym	64:4:1-64:4:1	SymVirtualSemi
+kw	64:4:1-68:4:5	KwOpen
+kw	69:4:6-75:4:12	KwImport
+qid	76:4:13-93:4:30	76:4:13-81:4:18=Agda	81:4:18-89:4:26=Builtin	89:4:26-93:4:30=Unit
+sym	95:6:1-95:6:1	SymVirtualSemi
+sym	95:6:1-96:6:2	SymAs
+lit	96:6:2-97:6:3	LitNat	0
+id	98:6:4-99:6:5	A
+sym	100:6:6-101:6:7	SymColon
+id	102:6:8-106:6:12	Set₁
+sym	107:7:1-107:7:1	SymVirtualSemi
+id	107:7:1-108:7:2	A
+sym	109:7:3-110:7:4	SymEqual
+id	111:7:5-114:7:8	Set
+sym	116:9:1-116:9:1	SymVirtualSemi
+kw	116:9:1-121:9:6	KwMacro
+sym	125:11:3-125:11:3	SymOpenVirtualBrace
+sym	125:11:3-126:11:4	SymAs
+lit	126:11:4-127:11:5	LitNat	0
+id	128:11:6-129:11:7	m
+sym	130:11:8-131:11:9	SymColon
+id	132:11:10-136:11:14	Term
+sym	137:11:15-138:11:16	SymArrow
+id	139:11:17-141:11:19	TC
+id	142:11:20-143:11:21	⊤
+sym	146:12:3-146:12:3	SymVirtualSemi
+id	146:12:3-147:12:4	m
+id	148:12:5-149:12:6	B
+sym	150:12:7-151:12:8	SymEqual
+id	156:13:5-162:13:11	bindTC
+sym	163:13:12-164:13:13	SymOpenParen
+id	164:13:13-171:13:20	quoteTC
+id	172:13:21-173:13:22	A
+sym	173:13:22-174:13:23	SymCloseParen
+sym	175:13:24-176:13:25	SymLambda
+id	177:13:26-178:13:27	A
+sym	179:13:28-180:13:29	SymArrow
+id	185:14:5-190:14:10	unify
+id	191:14:11-192:14:12	A
+id	193:14:13-194:14:14	B
+sym	196:16:1-196:16:1	SymCloseVirtualBrace
+sym	196:16:1-196:16:1	SymVirtualSemi
+id	196:16:1-197:16:2	B
+sym	198:16:3-199:16:4	SymColon
+id	200:16:5-204:16:9	Set₁
+sym	205:17:1-205:17:1	SymVirtualSemi
+id	205:17:1-206:17:2	B
+sym	207:17:3-208:17:4	SymEqual
+id	209:17:5-210:17:6	m
+#end	ok	58

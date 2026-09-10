@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	Succeed/Issue3323q.agda
+#filetype	AgdaFileType
+comment	1:1:1-68:1:68	-- Andreas, 2018-10-27, issue #3323, reported by Guillaume Brunerie
+comment	69:2:1-71:2:3	--
+comment	72:3:1-130:3:59	-- Mismatches between original and repeated parameter list
+comment	131:4:1-169:4:39	-- should not lead to internal errors.
+sym	171:6:1-171:6:1	SymOpenVirtualBrace
+sym	171:6:1-174:6:4	SymOpenPragma
+kw	175:6:5-182:6:12	KwOPTIONS
+str	183:6:13-192:6:22	--erasure
+sym	193:6:23-196:6:26	SymClosePragma
+sym	198:8:1-198:8:1	SymVirtualSemi
+kw	198:8:1-202:8:5	KwOpen
+kw	203:8:6-209:8:12	KwImport
+qid	210:8:13-227:8:30	210:8:13-215:8:18=Agda	215:8:18-223:8:26=Builtin	223:8:26-227:8:30=Bool
+sym	228:9:1-228:9:1	SymVirtualSemi
+kw	228:9:1-232:9:5	KwOpen
+kw	233:9:6-239:9:12	KwImport
+qid	240:9:13-261:9:34	240:9:13-245:9:18=Agda	245:9:18-253:9:26=Builtin	253:9:26-261:9:34=Equality
+sym	263:11:1-263:11:1	SymVirtualSemi
+kw	263:11:1-267:11:5	KwData
+id	268:11:6-269:11:7	T
+sym	270:11:8-271:11:9	SymOpenParen
+id	271:11:9-272:11:10	b
+sym	273:11:11-274:11:12	SymColon
+id	275:11:13-279:11:17	Bool
+sym	279:11:17-280:11:18	SymCloseParen
+sym	281:11:19-282:11:20	SymColon
+id	283:11:21-286:11:24	Set
+sym	287:12:1-287:12:1	SymVirtualSemi
+kw	287:12:1-291:12:5	KwData
+id	292:12:6-293:12:7	T
+sym	294:12:8-295:12:9	SymOpenParen
+sym	295:12:9-296:12:10	SymAs
+lit	296:12:10-297:12:11	LitNat	0
+id	298:12:12-299:12:13	b
+sym	299:12:13-300:12:14	SymCloseParen
+kw	301:12:15-306:12:20	KwWhere
+comment	308:12:22-333:12:47	-- Cannot change quantity
+sym	336:13:3-336:13:3	SymOpenVirtualBrace
+id	336:13:3-337:13:4	c
+sym	338:13:5-339:13:6	SymColon
+id	340:13:7-344:13:11	Bool
+sym	345:13:12-346:13:13	SymArrow
+id	347:13:14-348:13:15	T
+id	349:13:16-350:13:17	b
+comment	352:15:1-367:15:16	-- Should fail.
+#end	ok	45

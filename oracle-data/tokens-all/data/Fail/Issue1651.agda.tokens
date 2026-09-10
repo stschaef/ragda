@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Fail/Issue1651.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- Andreas, 2015-09-18, issue reported by Guillaume Brunerie
+sym	63:3:1-63:3:1	SymOpenVirtualBrace
+sym	63:3:1-66:3:4	SymOpenPragma
+kw	67:3:5-74:3:12	KwOPTIONS
+str	75:3:13-86:3:24	--rewriting
+sym	87:3:25-90:3:28	SymClosePragma
+sym	92:5:1-92:5:1	SymVirtualSemi
+kw	92:5:1-96:5:5	KwData
+id	97:5:6-101:5:10	_==_
+sym	102:5:11-103:5:12	SymOpenBrace
+id	103:5:12-104:5:13	A
+sym	105:5:14-106:5:15	SymColon
+id	107:5:16-110:5:19	Set
+sym	110:5:19-111:5:20	SymCloseBrace
+sym	112:5:21-113:5:22	SymOpenParen
+id	113:5:22-114:5:23	a
+sym	115:5:24-116:5:25	SymColon
+id	117:5:26-118:5:27	A
+sym	118:5:27-119:5:28	SymCloseParen
+sym	120:5:29-121:5:30	SymColon
+id	122:5:31-123:5:32	A
+sym	124:5:33-125:5:34	SymArrow
+id	126:5:35-129:5:38	Set
+kw	130:5:39-135:5:44	KwWhere
+sym	138:6:3-138:6:3	SymOpenVirtualBrace
+id	138:6:3-141:6:6	idp
+sym	142:6:7-143:6:8	SymColon
+id	144:6:9-145:6:10	a
+id	146:6:11-148:6:13	==
+id	149:6:14-150:6:15	a
+sym	151:7:1-151:7:1	SymCloseVirtualBrace
+sym	151:7:1-151:7:1	SymVirtualSemi
+sym	151:7:1-154:7:4	SymOpenPragma
+kw	155:7:5-162:7:12	KwBUILTIN
+kw	163:7:13-170:7:20	KwREWRITE
+str	171:7:21-175:7:25	_==_
+sym	176:7:26-179:7:29	SymClosePragma
+sym	181:9:1-181:9:1	SymVirtualSemi
+kw	181:9:1-190:9:10	KwPostulate
+sym	193:10:3-193:10:3	SymOpenVirtualBrace
+id	193:10:3-194:10:4	A
+sym	195:10:5-196:10:6	SymColon
+id	197:10:7-200:10:10	Set
+sym	203:11:3-203:11:3	SymVirtualSemi
+id	203:11:3-204:11:4	a
+id	205:11:5-206:11:6	b
+sym	207:11:7-208:11:8	SymColon
+id	209:11:9-210:11:10	A
+sym	212:13:1-212:13:1	SymCloseVirtualBrace
+sym	212:13:1-212:13:1	SymVirtualSemi
+id	212:13:1-213:13:2	r
+sym	214:13:3-215:13:4	SymColon
+id	216:13:5-217:13:6	a
+id	218:13:7-220:13:9	==
+id	221:13:10-222:13:11	b
+sym	223:14:1-223:14:1	SymVirtualSemi
+sym	223:14:1-226:14:4	SymOpenPragma
+kw	227:14:5-234:14:12	KwREWRITE
+str	235:14:13-236:14:14	r
+sym	237:14:15-240:14:18	SymClosePragma
+sym	241:15:1-241:15:1	SymVirtualSemi
+id	241:15:1-242:15:2	r
+sym	243:15:3-244:15:4	SymEqual
+id	245:15:5-248:15:8	idp
+comment	250:17:1-310:17:61	-- Should not work, as this behavior is confusing the users.
+comment	311:18:1-361:18:51	-- Instead, should give an error that rewrite rule
+comment	362:19:1-403:19:42	-- can only be added after function body.
+#end	ok	67

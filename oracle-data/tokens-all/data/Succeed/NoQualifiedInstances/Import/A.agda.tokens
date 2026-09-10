@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Succeed/NoQualifiedInstances/Import/A.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-37:1:37	8:1:8-29:1:29=NoQualifiedInstances	29:1:29-36:1:36=Import	36:1:36-37:1:37=A
+kw	38:1:38-43:1:43	KwWhere
+sym	45:3:1-45:3:1	SymOpenVirtualBrace
+sym	45:3:1-45:3:1	SymCloseVirtualBrace
+sym	45:3:1-45:3:1	SymVirtualSemi
+kw	45:3:1-51:3:7	KwRecord
+id	52:3:8-53:3:9	I
+sym	54:3:10-55:3:11	SymColon
+id	56:3:12-59:3:15	Set
+kw	60:3:16-65:3:21	KwWhere
+sym	67:5:1-67:5:1	SymOpenVirtualBrace
+sym	67:5:1-67:5:1	SymCloseVirtualBrace
+sym	67:5:1-67:5:1	SymVirtualSemi
+kw	67:5:1-75:5:9	KwInstance
+sym	78:6:3-78:6:3	SymOpenVirtualBrace
+kw	78:6:3-87:6:12	KwPostulate
+sym	88:6:13-88:6:13	SymOpenVirtualBrace
+id	88:6:13-89:6:14	i
+sym	90:6:15-91:6:16	SymColon
+id	92:6:17-93:6:18	I
+#end	ok	22

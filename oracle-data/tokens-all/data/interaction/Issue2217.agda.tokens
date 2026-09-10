@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	interaction/Issue2217.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwImport
+qid	8:1:8-19:1:19	8:1:8-18:1:18=Issue2217	18:1:18-19:1:19=M
+sym	21:3:1-21:3:1	SymVirtualSemi
+sym	21:3:1-24:3:4	SymOpenPragma
+kw	25:3:5-36:3:16	KwTERMINATING
+sym	37:3:17-40:3:20	SymClosePragma
+sym	42:5:1-42:5:1	SymVirtualSemi
+id	42:5:1-43:5:2	A
+sym	44:5:3-45:5:4	SymColon
+id	46:5:5-49:5:8	Set
+sym	50:6:1-50:6:1	SymVirtualSemi
+id	50:6:1-51:6:2	A
+sym	52:6:3-53:6:4	SymEqual
+sym	54:6:5-55:6:6	SymQuestionMark
+sym	57:8:1-57:8:1	SymVirtualSemi
+id	57:8:1-58:8:2	a
+sym	59:8:3-60:8:4	SymColon
+id	61:8:5-62:8:6	A
+sym	63:9:1-63:9:1	SymVirtualSemi
+id	63:9:1-64:9:2	a
+sym	65:9:3-66:9:4	SymEqual
+sym	67:9:5-68:9:6	SymQuestionMark
+#end	ok	23

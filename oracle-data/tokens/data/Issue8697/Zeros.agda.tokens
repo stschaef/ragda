@@ -1,0 +1,84 @@
+#agda-tokens	1
+#file	Issue8697/Zeros.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-08-29, issue #8697
+comment	37:2:1-99:2:63	-- Auxiliary module: exports both zeros through its interface.
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+sym	101:4:1-104:4:4	SymOpenPragma
+kw	105:4:5-112:4:12	KwOPTIONS
+str	113:4:13-119:4:19	--safe
+sym	120:4:20-123:4:23	SymClosePragma
+sym	125:6:1-125:6:1	SymVirtualSemi
+kw	125:6:1-131:6:7	KwModule
+qid	132:6:8-147:6:23	132:6:8-142:6:18=Issue8697	142:6:18-147:6:23=Zeros
+kw	148:6:24-153:6:29	KwWhere
+sym	155:8:1-155:8:1	SymOpenVirtualBrace
+sym	155:8:1-155:8:1	SymCloseVirtualBrace
+sym	155:8:1-155:8:1	SymVirtualSemi
+kw	155:8:1-159:8:5	KwOpen
+kw	160:8:6-166:8:12	KwImport
+qid	167:8:13-185:8:31	167:8:13-172:8:18=Agda	172:8:18-180:8:26=Builtin	180:8:26-185:8:31=Float
+comment	187:10:1-239:10:53	-- A fixity level is also a Double in the interface,
+comment	240:11:1-294:11:55	-- and fixities are serialized before the definitions.
+sym	295:12:1-295:12:1	SymVirtualSemi
+kw	295:12:1-300:12:6	KwInfix
+lit	301:12:7-302:12:8	LitNat	0
+id	303:12:9-305:12:11	_!
+sym	306:13:1-306:13:1	SymVirtualSemi
+id	306:13:1-308:13:3	_!
+sym	309:13:4-310:13:5	SymColon
+id	311:13:6-316:13:11	Float
+sym	317:13:12-318:13:13	SymArrow
+id	319:13:14-324:13:19	Float
+sym	325:14:1-325:14:1	SymVirtualSemi
+id	325:14:1-326:14:2	x
+id	327:14:3-328:14:4	!
+sym	329:14:5-330:14:6	SymEqual
+id	331:14:7-332:14:8	x
+sym	334:16:1-334:16:1	SymVirtualSemi
+id	334:16:1-339:16:6	+zero
+sym	340:16:7-341:16:8	SymColon
+id	342:16:9-347:16:14	Float
+sym	348:17:1-348:17:1	SymVirtualSemi
+id	348:17:1-353:17:6	+zero
+sym	354:17:7-355:17:8	SymEqual
+lit	356:17:9-359:17:12	LitFloat	0000000000000000
+sym	361:19:1-361:19:1	SymVirtualSemi
+id	361:19:1-366:19:6	-zero
+sym	367:19:7-368:19:8	SymColon
+id	369:19:9-374:19:14	Float
+sym	375:20:1-375:20:1	SymVirtualSemi
+id	375:20:1-380:20:6	-zero
+sym	381:20:7-382:20:8	SymEqual
+lit	383:20:9-387:20:13	LitFloat	8000000000000000
+sym	389:22:1-389:22:1	SymVirtualSemi
+id	389:22:1-392:22:4	nan
+sym	393:22:5-394:22:6	SymColon
+id	395:22:7-400:22:12	Float
+sym	401:23:1-401:23:1	SymVirtualSemi
+id	401:23:1-404:23:4	nan
+sym	405:23:5-406:23:6	SymEqual
+id	407:23:7-419:23:19	primFloatDiv
+lit	420:23:20-423:23:23	LitFloat	0000000000000000
+lit	424:23:24-427:23:27	LitFloat	0000000000000000
+sym	429:25:1-429:25:1	SymVirtualSemi
+id	429:25:1-432:25:4	inf
+sym	433:25:5-434:25:6	SymColon
+id	435:25:7-440:25:12	Float
+sym	441:26:1-441:26:1	SymVirtualSemi
+id	441:26:1-444:26:4	inf
+sym	445:26:5-446:26:6	SymEqual
+id	447:26:7-459:26:19	primFloatDiv
+lit	460:26:20-463:26:23	LitFloat	3ff0000000000000
+lit	464:26:24-467:26:27	LitFloat	0000000000000000
+sym	469:28:1-469:28:1	SymVirtualSemi
+id	469:28:1-473:28:5	-inf
+sym	474:28:6-475:28:7	SymColon
+id	476:28:8-481:28:13	Float
+sym	482:29:1-482:29:1	SymVirtualSemi
+id	482:29:1-486:29:5	-inf
+sym	487:29:6-488:29:7	SymEqual
+id	489:29:8-501:29:20	primFloatDiv
+lit	502:29:21-506:29:25	LitFloat	bff0000000000000
+lit	507:29:26-510:29:29	LitFloat	0000000000000000
+#end	ok	80

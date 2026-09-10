@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	Fail/Imports/Issue1913-M.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-27:1:27	8:1:8-16:1:16=Imports	16:1:16-27:1:27=Issue1913-M
+kw	28:1:28-33:1:33	KwWhere
+sym	35:3:1-35:3:1	SymOpenVirtualBrace
+sym	35:3:1-35:3:1	SymCloseVirtualBrace
+sym	35:3:1-35:3:1	SymVirtualSemi
+kw	35:3:1-39:3:5	KwData
+id	40:3:6-41:3:7	D
+sym	42:3:8-43:3:9	SymColon
+id	44:3:10-47:3:13	Set
+kw	48:3:14-53:3:19	KwWhere
+sym	56:4:3-56:4:3	SymOpenVirtualBrace
+id	56:4:3-57:4:4	d
+sym	58:4:5-59:4:6	SymColon
+id	60:4:7-61:4:8	D
+#end	ok	16

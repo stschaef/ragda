@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Succeed/Issue3122.agda
+#filetype	AgdaFileType
+comment	1:1:1-46:1:46	-- Andreas, 2019-03-18, issue #3122, AIM XXIX
+comment	47:2:1-98:2:52	-- Also pick up hidden record fields from a module.
+sym	100:4:1-100:4:1	SymOpenVirtualBrace
+kw	100:4:1-106:4:7	KwRecord
+id	107:4:8-108:4:9	R
+sym	109:4:10-110:4:11	SymColon
+id	111:4:12-115:4:16	Set₂
+kw	116:4:17-121:4:22	KwWhere
+sym	124:5:3-124:5:3	SymOpenVirtualBrace
+kw	124:5:3-129:5:8	KwField
+sym	130:5:9-130:5:9	SymOpenVirtualBrace
+sym	130:5:9-131:5:10	SymOpenBrace
+id	131:5:10-132:5:11	f
+sym	132:5:11-133:5:12	SymCloseBrace
+sym	134:5:13-135:5:14	SymColon
+id	136:5:15-140:5:19	Set₁
+sym	142:7:1-142:7:1	SymCloseVirtualBrace
+sym	142:7:1-142:7:1	SymCloseVirtualBrace
+sym	142:7:1-142:7:1	SymVirtualSemi
+kw	142:7:1-148:7:7	KwModule
+id	149:7:8-150:7:9	M
+kw	151:7:10-156:7:15	KwWhere
+sym	159:8:3-159:8:3	SymOpenVirtualBrace
+id	159:8:3-160:8:4	f
+sym	161:8:5-162:8:6	SymColon
+id	163:8:7-167:8:11	Set₁
+sym	170:9:3-170:9:3	SymVirtualSemi
+id	170:9:3-171:9:4	f
+sym	172:9:5-173:9:6	SymEqual
+id	174:9:7-177:9:10	Set
+sym	179:11:1-179:11:1	SymCloseVirtualBrace
+sym	179:11:1-179:11:1	SymVirtualSemi
+id	179:11:1-180:11:2	r
+sym	181:11:3-182:11:4	SymColon
+id	183:11:5-184:11:6	R
+sym	185:12:1-185:12:1	SymVirtualSemi
+id	185:12:1-186:12:2	r
+sym	187:12:3-188:12:4	SymEqual
+kw	189:12:5-195:12:11	KwRecord
+sym	196:12:12-197:12:13	SymOpenBrace
+id	198:12:14-199:12:15	M
+sym	200:12:16-201:12:17	SymCloseBrace
+comment	203:14:1-217:14:15	-- WAS: yellow
+comment	218:15:1-234:15:17	-- Should check.
+#end	ok	44

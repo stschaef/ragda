@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	interaction/Issue2183.agda
+#filetype	AgdaFileType
+comment	1:1:1-59:1:59	-- Andreas, 2016-09-22, issue #2183, issue reported by Ulf
+sym	61:3:1-61:3:1	SymOpenVirtualBrace
+kw	61:3:1-65:3:5	KwOpen
+kw	66:3:6-72:3:12	KwImport
+qid	73:3:13-89:3:29	73:3:13-78:3:18=Agda	78:3:18-86:3:26=Builtin	86:3:26-89:3:29=Nat
+sym	90:4:1-90:4:1	SymVirtualSemi
+kw	90:4:1-94:4:5	KwOpen
+kw	95:4:6-101:4:12	KwImport
+qid	102:4:13-123:4:34	102:4:13-107:4:18=Agda	107:4:18-115:4:26=Builtin	115:4:26-123:4:34=Equality
+sym	125:6:1-125:6:1	SymVirtualSemi
+kw	125:6:1-131:6:7	KwModule
+sym	132:6:8-133:6:9	SymUnderscore
+sym	134:6:10-135:6:11	SymOpenParen
+id	135:6:11-136:6:12	n
+sym	137:6:13-138:6:14	SymColon
+id	139:6:15-142:6:18	Nat
+sym	142:6:18-143:6:19	SymCloseParen
+kw	144:6:20-149:6:25	KwWhere
+sym	153:8:3-153:8:3	SymOpenVirtualBrace
+id	153:8:3-156:8:6	foo
+sym	157:8:7-158:8:8	SymColon
+sym	159:8:9-160:8:10	SymOpenParen
+id	160:8:10-161:8:11	m
+sym	162:8:12-163:8:13	SymColon
+id	164:8:14-167:8:17	Nat
+sym	167:8:17-168:8:18	SymCloseParen
+sym	169:8:19-170:8:20	SymArrow
+id	171:8:21-172:8:22	n
+id	173:8:23-174:8:24	≡
+id	175:8:25-176:8:26	m
+sym	177:8:27-178:8:28	SymArrow
+id	179:8:29-182:8:32	Nat
+sym	185:9:3-185:9:3	SymVirtualSemi
+id	185:9:3-188:9:6	foo
+id	189:9:7-190:9:8	m
+id	191:9:9-195:9:13	refl
+sym	196:9:14-197:9:15	SymEqual
+sym	198:9:16-203:9:21	SymQuestionMark
+comment	205:11:1-262:11:58	-- Splitting on m fails currently, as it internally is .n
+comment	263:12:1-317:12:55	-- We may be doing something about this in the future.
+comment	319:14:1-348:14:30	-- 2018-05-11, Jesper: Fixed!
+#end	ok	41

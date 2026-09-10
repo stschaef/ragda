@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Fail/Issue836a.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+sym	9:2:8-10:2:9	SymUnderscore
+kw	11:2:10-16:2:15	KwWhere
+sym	18:4:1-18:4:1	SymOpenVirtualBrace
+sym	18:4:1-18:4:1	SymCloseVirtualBrace
+sym	18:4:1-18:4:1	SymVirtualSemi
+kw	18:4:1-24:4:7	KwModule
+id	25:4:8-26:4:9	N
+sym	27:4:10-28:4:11	SymOpenParen
+sym	28:4:11-29:4:12	SymUnderscore
+sym	30:4:13-31:4:14	SymColon
+id	32:4:15-36:4:19	Set₁
+sym	36:4:19-37:4:20	SymCloseParen
+kw	38:4:21-43:4:26	KwWhere
+sym	47:6:3-47:6:3	SymOpenVirtualBrace
+kw	47:6:3-51:6:7	KwData
+id	52:6:8-53:6:9	D
+sym	54:6:10-55:6:11	SymColon
+id	56:6:12-60:6:16	Set₁
+kw	61:6:17-66:6:22	KwWhere
+sym	71:7:5-71:7:5	SymOpenVirtualBrace
+id	71:7:5-72:7:6	c
+sym	73:7:7-74:7:8	SymColon
+id	75:7:9-78:7:12	Set
+sym	79:7:13-80:7:14	SymArrow
+id	81:7:15-82:7:16	D
+sym	84:9:1-84:9:1	SymCloseVirtualBrace
+sym	84:9:1-84:9:1	SymCloseVirtualBrace
+sym	84:9:1-84:9:1	SymVirtualSemi
+kw	84:9:1-88:9:5	KwOpen
+id	89:9:6-90:9:7	N
+id	91:9:8-94:9:11	Set
+kw	95:9:12-100:9:17	KwUsing
+sym	101:9:18-102:9:19	SymOpenParen
+id	102:9:19-103:9:20	D
+sym	103:9:20-104:9:21	SymCloseParen
+kw	105:9:22-113:9:30	KwRenaming
+sym	114:9:31-115:9:32	SymOpenParen
+kw	115:9:32-121:9:38	KwModule
+id	122:9:39-123:9:40	D
+id	124:9:41-126:9:43	to
+id	127:9:44-129:9:46	MD
+sym	129:9:46-130:9:47	SymCloseParen
+sym	132:11:1-132:11:1	SymVirtualSemi
+kw	132:11:1-136:11:5	KwOpen
+kw	137:11:6-143:11:12	KwImport
+qid	144:11:13-159:11:28	144:11:13-151:11:20=Common	151:11:20-159:11:28=Equality
+comment	161:13:1-193:13:33	-- No longer two ways to qualify
+sym	194:14:1-194:14:1	SymVirtualSemi
+id	194:14:1-210:14:17	twoWaysToQualify
+sym	211:14:18-212:14:19	SymColon
+qid	213:14:20-216:14:23	213:14:20-215:14:22=D	215:14:22-216:14:23=c
+id	217:14:24-218:14:25	≡
+qid	219:14:26-223:14:30	219:14:26-222:14:29=MD	222:14:29-223:14:30=c
+sym	224:15:1-224:15:1	SymVirtualSemi
+id	224:15:1-240:15:17	twoWaysToQualify
+sym	241:15:18-242:15:19	SymEqual
+id	243:15:20-247:15:24	refl
+#end	ok	59

@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Fail/Issue8596a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-18:1:18	Issue8596a
+kw	19:1:19-24:1:24	KwWhere
+sym	26:3:1-26:3:1	SymOpenVirtualBrace
+sym	26:3:1-26:3:1	SymCloseVirtualBrace
+sym	26:3:1-26:3:1	SymVirtualSemi
+kw	26:3:1-30:3:5	KwOpen
+kw	31:3:6-37:3:12	KwImport
+qid	38:3:13-54:3:29	38:3:13-43:3:18=Agda	43:3:18-51:3:26=Builtin	51:3:26-54:3:29=Nat
+sym	56:5:1-56:5:1	SymVirtualSemi
+kw	56:5:1-62:5:7	KwRecord
+id	63:5:8-64:5:9	P
+sym	65:5:10-66:5:11	SymColon
+id	67:5:12-70:5:15	Set
+kw	71:5:16-76:5:21	KwWhere
+sym	79:6:3-79:6:3	SymOpenVirtualBrace
+kw	79:6:3-84:6:8	KwField
+sym	85:6:9-85:6:9	SymOpenVirtualBrace
+id	85:6:9-88:6:12	fst
+id	89:6:13-92:6:16	snd
+sym	93:6:17-94:6:18	SymColon
+id	95:6:19-98:6:22	Nat
+sym	99:7:1-99:7:1	SymCloseVirtualBrace
+sym	99:7:1-99:7:1	SymCloseVirtualBrace
+sym	99:7:1-99:7:1	SymVirtualSemi
+kw	99:7:1-103:7:5	KwOpen
+id	104:7:6-105:7:7	P
+sym	107:9:1-107:9:1	SymVirtualSemi
+id	107:9:1-108:9:2	p
+sym	109:9:3-110:9:4	SymColon
+id	111:9:5-112:9:6	P
+sym	113:10:1-113:10:1	SymVirtualSemi
+id	113:10:1-114:10:2	p
+sym	115:10:3-116:10:4	SymDot
+id	116:10:4-119:10:7	fst
+sym	120:10:8-121:10:9	SymEqual
+id	122:10:10-123:10:11	p
+sym	124:10:12-125:10:13	SymDot
+id	125:10:13-128:10:16	snd
+sym	129:11:1-129:11:1	SymVirtualSemi
+id	129:11:1-130:11:2	p
+sym	131:11:3-132:11:4	SymDot
+id	132:11:4-135:11:7	snd
+sym	136:11:8-137:11:9	SymEqual
+id	138:11:10-139:11:11	p
+sym	140:11:12-141:11:13	SymDot
+id	141:11:13-144:11:16	fst
+comment	145:12:1-176:12:32	-- should not termination-check
+#end	ok	49

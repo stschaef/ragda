@@ -1,0 +1,143 @@
+#agda-tokens	1
+#file	Fail/Issue8696.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-08-29, issue #8696
+comment	37:2:1-88:2:52	-- Issue found by Claude and reported by bdrisc-ant
+comment	90:4:1-167:4:78	-- A data or record type copied by a module application inside an open mutual
+comment	168:5:1-245:5:78	-- block had its argument occurrences recomputed from the pattern-less clause
+comment	246:6:1-322:6:77	-- N.F = M.F ⊥, which made them all Unused, so a negative occurrence through
+comment	323:7:1-350:7:28	-- the copy went unnoticed.
+sym	352:9:1-352:9:1	SymOpenVirtualBrace
+sym	352:9:1-355:9:4	SymOpenPragma
+kw	356:9:5-363:9:12	KwOPTIONS
+str	364:9:13-370:9:19	--safe
+str	371:9:20-382:9:31	--without-K
+sym	383:9:32-386:9:35	SymClosePragma
+sym	388:11:1-388:11:1	SymVirtualSemi
+kw	388:11:1-392:11:5	KwData
+id	393:11:6-394:11:7	⊥
+sym	395:11:8-396:11:9	SymColon
+id	397:11:10-400:11:13	Set
+kw	401:11:14-406:11:19	KwWhere
+sym	408:13:1-408:13:1	SymOpenVirtualBrace
+sym	408:13:1-408:13:1	SymCloseVirtualBrace
+sym	408:13:1-408:13:1	SymVirtualSemi
+kw	408:13:1-414:13:7	KwModule
+id	415:13:8-416:13:9	M
+sym	417:13:10-418:13:11	SymOpenParen
+id	418:13:11-419:13:12	A
+sym	420:13:13-421:13:14	SymColon
+id	422:13:15-425:13:18	Set
+sym	425:13:18-426:13:19	SymCloseParen
+kw	427:13:20-432:13:25	KwWhere
+sym	435:14:3-435:14:3	SymOpenVirtualBrace
+kw	435:14:3-439:14:7	KwData
+id	440:14:8-443:14:11	Neg
+sym	444:14:12-445:14:13	SymOpenParen
+id	445:14:13-446:14:14	X
+sym	447:14:15-448:14:16	SymColon
+id	449:14:17-452:14:20	Set
+sym	452:14:20-453:14:21	SymCloseParen
+sym	454:14:22-455:14:23	SymColon
+id	456:14:24-459:14:27	Set
+kw	460:14:28-465:14:33	KwWhere
+sym	470:15:5-470:15:5	SymOpenVirtualBrace
+id	470:15:5-473:15:8	neg
+sym	474:15:9-475:15:10	SymColon
+sym	476:15:11-477:15:12	SymOpenParen
+id	477:15:12-478:15:13	X
+sym	479:15:14-480:15:15	SymArrow
+id	481:15:16-482:15:17	A
+sym	482:15:17-483:15:18	SymCloseParen
+sym	484:15:19-485:15:20	SymArrow
+id	486:15:21-489:15:24	Neg
+id	490:15:25-491:15:26	X
+sym	493:17:1-493:17:1	SymCloseVirtualBrace
+sym	493:17:1-493:17:1	SymCloseVirtualBrace
+sym	493:17:1-493:17:1	SymVirtualSemi
+kw	493:17:1-499:17:7	KwMutual
+sym	502:18:3-502:18:3	SymOpenVirtualBrace
+kw	502:18:3-508:18:9	KwModule
+id	509:18:10-510:18:11	N
+sym	511:18:12-512:18:13	SymEqual
+id	513:18:14-514:18:15	M
+id	515:18:16-516:18:17	⊥
+sym	520:20:3-520:20:3	SymVirtualSemi
+id	520:20:3-521:20:4	G
+sym	522:20:5-523:20:6	SymColon
+id	524:20:7-527:20:10	Set
+sym	528:20:11-529:20:12	SymArrow
+id	530:20:13-533:20:16	Set
+sym	536:21:3-536:21:3	SymVirtualSemi
+id	536:21:3-537:21:4	G
+sym	538:21:5-539:21:6	SymEqual
+qid	540:21:7-545:21:12	540:21:7-542:21:9=N	542:21:9-545:21:12=Neg
+comment	549:23:3-595:23:49	-- This negative data type should be rejected.
+sym	598:24:3-598:24:3	SymVirtualSemi
+kw	598:24:3-602:24:7	KwData
+id	603:24:8-604:24:9	D
+sym	605:24:10-606:24:11	SymColon
+id	607:24:12-610:24:15	Set
+kw	611:24:16-616:24:21	KwWhere
+sym	621:25:5-621:25:5	SymOpenVirtualBrace
+id	621:25:5-624:25:8	lam
+sym	625:25:9-626:25:10	SymColon
+id	627:25:11-628:25:12	G
+id	629:25:13-630:25:14	D
+sym	631:25:15-632:25:16	SymArrow
+id	633:25:17-634:25:18	D
+comment	636:27:1-657:27:22	-- The rest as usual:
+comment	658:28:1-760:28:103	-- we have a representation of untyped lambda calculus which is inconsistent through self-application.
+sym	762:30:1-762:30:1	SymCloseVirtualBrace
+sym	762:30:1-762:30:1	SymCloseVirtualBrace
+sym	762:30:1-762:30:1	SymVirtualSemi
+kw	762:30:1-769:30:8	KwPatternSyn
+id	770:30:9-773:30:12	abs
+id	774:30:13-775:30:14	f
+sym	776:30:15-777:30:16	SymEqual
+id	778:30:17-781:30:20	lam
+sym	782:30:21-783:30:22	SymOpenParen
+qid	783:30:22-788:30:27	783:30:22-785:30:24=N	785:30:24-788:30:27=neg
+id	789:30:28-790:30:29	f
+sym	790:30:29-791:30:30	SymCloseParen
+sym	793:32:1-793:32:1	SymVirtualSemi
+id	793:32:1-796:32:4	app
+sym	797:32:5-798:32:6	SymColon
+id	799:32:7-800:32:8	D
+sym	801:32:9-802:32:10	SymArrow
+id	803:32:11-804:32:12	D
+sym	805:32:13-806:32:14	SymArrow
+id	807:32:15-808:32:16	⊥
+sym	809:33:1-809:33:1	SymVirtualSemi
+id	809:33:1-812:33:4	app
+sym	813:33:5-814:33:6	SymOpenParen
+id	814:33:6-817:33:9	abs
+id	818:33:10-819:33:11	f
+sym	819:33:11-820:33:12	SymCloseParen
+sym	821:33:13-822:33:14	SymEqual
+id	823:33:15-824:33:16	f
+sym	826:35:1-826:35:1	SymVirtualSemi
+id	826:35:1-831:35:6	delta
+sym	832:35:7-833:35:8	SymColon
+id	834:35:9-835:35:10	D
+sym	836:36:1-836:36:1	SymVirtualSemi
+id	836:36:1-841:36:6	delta
+sym	842:36:7-843:36:8	SymEqual
+id	844:36:9-847:36:12	abs
+sym	848:36:13-849:36:14	SymLambda
+id	850:36:15-851:36:16	d
+sym	852:36:17-853:36:18	SymArrow
+id	854:36:19-857:36:22	app
+id	858:36:23-859:36:24	d
+id	860:36:25-861:36:26	d
+sym	863:38:1-863:38:1	SymVirtualSemi
+id	863:38:1-868:38:6	Omega
+sym	869:38:7-870:38:8	SymColon
+id	871:38:9-872:38:10	⊥
+sym	873:39:1-873:39:1	SymVirtualSemi
+id	873:39:1-878:39:6	Omega
+sym	879:39:7-880:39:8	SymEqual
+id	881:39:9-884:39:12	app
+id	885:39:13-890:39:18	delta
+id	891:39:19-896:39:24	delta
+#end	ok	139

@@ -1,0 +1,98 @@
+#agda-tokens	1
+#file	Fail/Issue7892.agda
+#filetype	AgdaFileType
+comment	1:1:1-46:1:46	-- Andreas, 2025-11-17, issue #7892 is fixed.
+comment	47:2:1-89:2:43	-- Report and test case 2025-05-26 by Amy.
+comment	90:3:1-136:3:47	-- Updated to prove False by Szumi 2025-06-01.
+sym	138:5:1-138:5:1	SymOpenVirtualBrace
+kw	138:5:1-142:5:5	KwOpen
+kw	143:5:6-149:5:12	KwImport
+qid	150:5:13-169:5:32	150:5:13-155:5:18=Agda	155:5:18-163:5:26=Builtin	163:5:26-169:5:32=String
+sym	170:6:1-170:6:1	SymVirtualSemi
+kw	170:6:1-174:6:5	KwOpen
+kw	175:6:6-181:6:12	KwImport
+qid	182:6:13-198:6:29	182:6:13-187:6:18=Agda	187:6:18-195:6:26=Builtin	195:6:26-198:6:29=Nat
+sym	200:8:1-200:8:1	SymVirtualSemi
+kw	200:8:1-204:8:5	KwData
+id	205:8:6-206:8:7	⊥
+sym	207:8:8-208:8:9	SymColon
+id	209:8:10-212:8:13	Set
+kw	213:8:14-218:8:19	KwWhere
+sym	220:10:1-220:10:1	SymOpenVirtualBrace
+sym	220:10:1-220:10:1	SymCloseVirtualBrace
+sym	220:10:1-220:10:1	SymVirtualSemi
+kw	220:10:1-226:10:7	KwRecord
+id	227:10:8-228:10:9	R
+sym	229:10:10-230:10:11	SymOpenParen
+id	230:10:11-231:10:12	x
+sym	232:10:13-233:10:14	SymColon
+id	234:10:15-240:10:21	String
+sym	240:10:21-241:10:22	SymCloseParen
+sym	242:10:23-243:10:24	SymColon
+id	244:10:25-248:10:29	Set₁
+kw	249:10:30-254:10:35	KwWhere
+sym	257:11:3-257:11:3	SymOpenVirtualBrace
+kw	257:11:3-262:11:8	KwField
+sym	267:12:5-267:12:5	SymOpenVirtualBrace
+id	267:12:5-270:12:8	foo
+sym	271:12:9-272:12:10	SymColon
+id	273:12:11-276:12:14	Set
+sym	278:14:1-278:14:1	SymCloseVirtualBrace
+sym	278:14:1-278:14:1	SymCloseVirtualBrace
+sym	278:14:1-278:14:1	SymVirtualSemi
+kw	278:14:1-284:14:7	KwModule
+id	285:14:8-286:14:9	X
+sym	287:14:10-288:14:11	SymOpenBrace
+id	288:14:11-289:14:12	z
+sym	290:14:13-291:14:14	SymColon
+id	292:14:15-293:14:16	⊥
+sym	293:14:16-294:14:17	SymCloseBrace
+sym	295:14:18-296:14:19	SymOpenParen
+id	296:14:19-297:14:20	r
+sym	298:14:21-299:14:22	SymColon
+id	300:14:23-301:14:24	R
+lit	302:14:25-307:14:30	LitString	foo
+sym	307:14:30-308:14:31	SymCloseParen
+kw	309:14:32-314:14:37	KwWhere
+sym	317:15:3-317:15:3	SymOpenVirtualBrace
+kw	317:15:3-321:15:7	KwOpen
+id	322:15:8-323:15:9	R
+id	324:15:10-325:15:11	r
+kw	326:15:12-331:15:17	KwUsing
+sym	332:15:18-333:15:19	SymOpenParen
+id	333:15:19-336:15:22	foo
+sym	336:15:22-337:15:23	SymCloseParen
+kw	338:15:24-344:15:30	KwPublic
+sym	345:16:1-345:16:1	SymCloseVirtualBrace
+sym	345:16:1-345:16:1	SymVirtualSemi
+kw	345:16:1-349:16:5	KwOpen
+id	350:16:6-351:16:7	X
+sym	353:18:1-353:18:1	SymVirtualSemi
+id	353:18:1-357:18:5	test
+sym	358:18:6-359:18:7	SymColon
+id	360:18:8-361:18:9	R
+lit	362:18:10-367:18:15	LitString	bar
+sym	368:18:16-369:18:17	SymArrow
+id	370:18:18-373:18:21	Set
+sym	375:20:1-375:20:1	SymVirtualSemi
+id	375:20:1-377:20:3	it
+sym	378:20:4-379:20:5	SymColon
+id	380:20:6-381:20:7	⊥
+sym	382:21:1-382:21:1	SymVirtualSemi
+id	382:21:1-384:21:3	it
+sym	385:21:4-386:21:5	SymEqual
+sym	387:21:6-388:21:7	SymUnderscore
+comment	389:21:8-434:21:53	-- yellow.  WAS: this meta is solved to "bar"
+sym	436:23:1-436:23:1	SymVirtualSemi
+id	436:23:1-440:23:5	test
+id	441:23:6-442:23:7	r
+sym	443:23:8-444:23:9	SymEqual
+id	445:23:10-448:23:13	foo
+sym	449:23:14-450:23:15	SymOpenBrace
+id	450:23:15-452:23:17	it
+sym	452:23:17-453:23:18	SymCloseBrace
+id	454:23:19-455:23:20	r
+comment	457:25:1-490:25:34	-- Expected error: [UnequalTerms]
+comment	491:26:1-524:26:34	-- "bar" !=< "foo" of type String
+comment	525:27:1-580:27:56	-- when checking that the expression r has type R "foo"
+#end	ok	94

@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/Issue2684.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-08-13, issue #2684
+comment	37:2:1-78:2:42	-- Better error for abstract constructor.
+sym	80:4:1-80:4:1	SymOpenVirtualBrace
+kw	80:4:1-88:4:9	KwAbstract
+sym	91:5:3-91:5:3	SymOpenVirtualBrace
+kw	91:5:3-95:5:7	KwData
+id	96:5:8-97:5:9	D
+sym	98:5:10-99:5:11	SymColon
+id	100:5:12-103:5:15	Set
+kw	104:5:16-109:5:21	KwWhere
+sym	114:6:5-114:6:5	SymOpenVirtualBrace
+id	114:6:5-115:6:6	c
+sym	116:6:7-117:6:8	SymColon
+id	118:6:9-119:6:10	D
+sym	123:8:3-123:8:3	SymCloseVirtualBrace
+sym	123:8:3-123:8:3	SymVirtualSemi
+kw	123:8:3-127:8:7	KwData
+id	128:8:8-129:8:9	E
+sym	130:8:10-131:8:11	SymColon
+id	132:8:12-135:8:15	Set
+kw	136:8:16-141:8:21	KwWhere
+sym	146:9:5-146:9:5	SymOpenVirtualBrace
+id	146:9:5-147:9:6	c
+sym	148:9:7-149:9:8	SymColon
+id	150:9:9-151:9:10	E
+sym	153:11:1-153:11:1	SymCloseVirtualBrace
+sym	153:11:1-153:11:1	SymCloseVirtualBrace
+sym	153:11:1-153:11:1	SymVirtualSemi
+id	153:11:1-157:11:5	test
+sym	158:11:6-159:11:7	SymColon
+id	160:11:8-161:11:9	D
+sym	162:12:1-162:12:1	SymVirtualSemi
+id	162:12:1-166:12:5	test
+sym	167:12:6-168:12:7	SymEqual
+id	169:12:8-170:12:9	c
+comment	172:14:1-184:14:13	-- Expected:
+comment	185:15:1-238:15:54	-- Constructor c is abstract, thus, not in scope here
+comment	239:16:1-288:16:50	-- when checking that the expression c has type D
+#end	ok	38

@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	BuildFail/NoLibraryFile/Foo.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-11:1:11	Foo
+kw	12:1:12-17:1:17	KwWhere
+sym	18:2:1-18:2:1	SymOpenVirtualBrace
+sym	18:2:1-18:2:1	SymCloseVirtualBrace
+#end	ok	6

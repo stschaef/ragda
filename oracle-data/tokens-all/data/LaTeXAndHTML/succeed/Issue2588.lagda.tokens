@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2588.lagda
+#filetype	TexFileType
+tex	1:1:1-41:2:1	%% Andreas, 2021-08-19, also test #5398\n
+tex	41:2:1-42:3:1	\n
+tex	42:3:1-66:4:1	\\documentclass{article}\n
+tex	66:4:1-67:5:1	\n
+tex	67:5:1-85:6:1	\\usepackage{agda}\n
+tex	85:6:1-86:7:1	\n
+tex	86:7:1-103:8:1	\\begin{document}\n
+tex	103:8:1-104:9:1	\n
+markup	104:9:1-116:9:13	\\begin{code}
+sym	117:10:1-117:10:1	SymOpenVirtualBrace
+kw	117:10:1-123:10:7	KwModule
+id	124:10:8-133:10:17	Issue2588
+kw	134:10:18-139:10:23	KwWhere
+comment	141:12:1-146:13:3	{-\n-}
+comment	148:15:1-162:17:3	{-\nOne line\n-}
+comment	164:19:1-179:22:3	{-\nTwo\nlines\n-}
+comment	181:24:1-222:28:3	{-\nFirst paragraph.\n\nSecond paragraph.\n-}
+markup	223:29:1-233:29:11	\\end{code}
+tex	233:29:11-234:30:1	\n
+tex	234:30:1-235:31:1	\n
+tex	235:31:1-250:32:1	\\end{document}\n
+sym	250:32:1-250:32:1	SymOpenVirtualBrace
+sym	250:32:1-250:32:1	SymCloseVirtualBrace
+markup	250:32:1-250:32:1	
+#end	ok	24

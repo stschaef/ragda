@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/SyntaxForOperators.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-26:1:26	SyntaxForOperators
+kw	27:1:27-32:1:32	KwWhere
+sym	34:3:1-34:3:1	SymOpenVirtualBrace
+sym	34:3:1-34:3:1	SymCloseVirtualBrace
+sym	34:3:1-34:3:1	SymVirtualSemi
+kw	34:3:1-43:3:10	KwPostulate
+sym	44:3:11-44:3:11	SymOpenVirtualBrace
+id	44:3:11-47:3:14	_+_
+sym	48:3:15-49:3:16	SymColon
+id	50:3:17-53:3:20	Set
+sym	54:3:21-55:3:22	SymArrow
+id	56:3:23-59:3:26	Set
+sym	60:3:27-61:3:28	SymArrow
+id	62:3:29-65:3:32	Set
+sym	67:5:1-67:5:1	SymCloseVirtualBrace
+sym	67:5:1-67:5:1	SymVirtualSemi
+kw	67:5:1-73:5:7	KwSyntax
+id	74:5:8-77:5:11	_+_
+id	78:5:12-79:5:13	A
+id	80:5:14-81:5:15	B
+sym	82:5:16-83:5:17	SymEqual
+id	84:5:18-85:5:19	A
+id	86:5:20-87:5:21	⊎
+id	88:5:22-89:5:23	B
+#end	ok	26

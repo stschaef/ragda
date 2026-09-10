@@ -1,0 +1,7 @@
+#agda-tokens	1
+#file	Fail/customised/Issue4671.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwImport
+qid	8:1:8-22:1:22	8:1:8-13:1:13=Agda	13:1:13-22:1:22=PRIMITIVE
+#end	ok	3

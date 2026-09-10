@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/Cumulativity-bad-meta-solution.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-27:1:27	--cumulativity
+sym	28:1:28-31:1:31	SymClosePragma
+sym	33:3:1-33:3:1	SymVirtualSemi
+kw	33:3:1-42:3:10	KwPostulate
+sym	45:4:3-45:4:3	SymOpenVirtualBrace
+id	45:4:3-46:4:4	F
+sym	47:4:5-48:4:6	SymColon
+sym	49:4:7-50:4:8	SymOpenParen
+id	50:4:8-51:4:9	X
+sym	52:4:10-53:4:11	SymColon
+id	54:4:12-57:4:15	Set
+sym	57:4:15-58:4:16	SymCloseParen
+sym	59:4:17-60:4:18	SymArrow
+id	61:4:19-62:4:20	X
+sym	63:4:21-64:4:22	SymArrow
+id	65:4:23-68:4:26	Set
+sym	71:5:3-71:5:3	SymVirtualSemi
+id	71:5:3-72:5:4	X
+sym	73:5:5-74:5:6	SymColon
+id	75:5:7-79:5:11	Set₁
+sym	82:6:3-82:6:3	SymVirtualSemi
+id	82:6:3-83:6:4	a
+sym	84:6:5-85:6:6	SymColon
+id	86:6:7-87:6:8	X
+sym	90:7:3-90:7:3	SymVirtualSemi
+id	90:7:3-100:7:13	shouldfail
+sym	101:7:14-102:7:15	SymColon
+id	103:7:16-104:7:17	F
+sym	105:7:18-106:7:19	SymUnderscore
+id	107:7:20-108:7:21	a
+#end	ok	33

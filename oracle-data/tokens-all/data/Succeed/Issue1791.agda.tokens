@@ -1,0 +1,88 @@
+#agda-tokens	1
+#file	Succeed/Issue1791.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-01-21, issue 1791
+comment	36:2:1-101:2:66	-- With-clause stripping for copatterns with "polymorphic" field.
+comment	103:4:1-141:4:39	-- {-# OPTIONS -v tc.with.strip:60 #-}
+sym	143:6:1-143:6:1	SymOpenVirtualBrace
+kw	143:6:1-152:6:10	KwPostulate
+sym	153:6:11-153:6:11	SymOpenVirtualBrace
+id	153:6:11-161:6:19	anything
+sym	162:6:20-163:6:21	SymColon
+kw	164:6:22-165:6:23	KwForall
+sym	165:6:23-166:6:24	SymOpenBrace
+id	166:6:24-167:6:25	A
+sym	168:6:26-169:6:27	SymColon
+id	170:6:28-173:6:31	Set
+sym	173:6:31-174:6:32	SymCloseBrace
+sym	175:6:33-176:6:34	SymArrow
+id	177:6:35-178:6:36	A
+sym	180:8:1-180:8:1	SymCloseVirtualBrace
+sym	180:8:1-180:8:1	SymVirtualSemi
+kw	180:8:1-186:8:7	KwRecord
+id	187:8:8-191:8:12	Wrap
+sym	192:8:13-193:8:14	SymOpenParen
+id	193:8:14-194:8:15	A
+sym	195:8:16-196:8:17	SymColon
+id	197:8:18-200:8:21	Set
+sym	200:8:21-201:8:22	SymCloseParen
+sym	202:8:23-203:8:24	SymColon
+id	204:8:25-207:8:28	Set
+kw	208:8:29-213:8:34	KwWhere
+sym	216:9:3-216:9:3	SymOpenVirtualBrace
+kw	216:9:3-221:9:8	KwField
+sym	222:9:9-222:9:9	SymOpenVirtualBrace
+id	222:9:9-228:9:15	unwrap
+sym	229:9:16-230:9:17	SymColon
+id	231:9:18-232:9:19	A
+sym	234:11:1-234:11:1	SymCloseVirtualBrace
+sym	234:11:1-234:11:1	SymCloseVirtualBrace
+sym	234:11:1-234:11:1	SymVirtualSemi
+kw	234:11:1-240:11:7	KwRecord
+id	241:11:8-248:11:15	Pointed
+sym	249:11:16-250:11:17	SymOpenParen
+id	250:11:17-251:11:18	M
+sym	252:11:19-253:11:20	SymColon
+id	254:11:21-257:11:24	Set
+sym	258:11:25-259:11:26	SymArrow
+id	260:11:27-263:11:30	Set
+sym	263:11:30-264:11:31	SymCloseParen
+sym	265:11:32-266:11:33	SymColon
+id	267:11:34-271:11:38	Set₁
+kw	272:11:39-277:11:44	KwWhere
+sym	280:12:3-280:12:3	SymOpenVirtualBrace
+kw	280:12:3-285:12:8	KwField
+sym	286:12:9-286:12:9	SymOpenVirtualBrace
+id	286:12:9-291:12:14	point
+sym	292:12:15-293:12:16	SymColon
+kw	294:12:17-295:12:18	KwForall
+sym	295:12:18-296:12:19	SymOpenBrace
+id	296:12:19-297:12:20	A
+sym	297:12:20-298:12:21	SymCloseBrace
+sym	299:12:22-300:12:23	SymArrow
+id	301:12:24-302:12:25	M
+id	303:12:26-304:12:27	A
+comment	306:12:29-350:12:73	-- field type starts with hidden quantifier!
+sym	352:14:1-352:14:1	SymCloseVirtualBrace
+sym	352:14:1-352:14:1	SymCloseVirtualBrace
+sym	352:14:1-352:14:1	SymVirtualSemi
+id	352:14:1-356:14:5	test
+sym	357:14:6-358:14:7	SymColon
+id	359:14:8-366:14:15	Pointed
+id	367:14:16-371:14:20	Wrap
+sym	372:15:1-372:15:1	SymVirtualSemi
+qid	372:15:1-383:15:12	372:15:1-377:15:6=Wrap	377:15:6-383:15:12=unwrap
+sym	384:15:13-385:15:14	SymOpenParen
+qid	385:15:14-398:15:27	385:15:14-393:15:22=Pointed	393:15:22-398:15:27=point
+id	399:15:28-403:15:32	test
+sym	403:15:32-404:15:33	SymCloseParen
+kw	405:15:34-409:15:38	KwWith
+id	410:15:39-414:15:43	Set₂
+sym	415:16:1-415:16:1	SymVirtualSemi
+sym	415:16:1-418:16:4	SymEllipsis
+sym	419:16:5-420:16:6	SymBar
+sym	421:16:7-422:16:8	SymUnderscore
+sym	423:16:9-424:16:10	SymEqual
+id	425:16:11-433:16:19	anything
+comment	435:18:1-452:18:18	-- should succeed
+#end	ok	84

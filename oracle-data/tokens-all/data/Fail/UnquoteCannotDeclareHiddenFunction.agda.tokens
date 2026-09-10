@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	Fail/UnquoteCannotDeclareHiddenFunction.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-28:2:27	14:2:13-21:2:20=Common	21:2:20-28:2:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-58:3:30	41:3:13-48:3:20=Common	48:3:20-58:3:30=Reflection
+sym	60:5:1-60:5:1	SymVirtualSemi
+kw	60:5:1-67:5:8	KwPatternSyn
+id	68:5:9-72:5:13	`Nat
+sym	73:5:14-74:5:15	SymEqual
+id	75:5:16-78:5:19	def
+sym	79:5:20-80:5:21	SymOpenParen
+kw	80:5:21-85:5:26	KwQuote
+id	86:5:27-89:5:30	Nat
+sym	89:5:30-90:5:31	SymCloseParen
+id	91:5:32-93:5:34	[]
+sym	95:7:1-95:7:1	SymVirtualSemi
+kw	95:7:1-106:7:12	KwUnquoteDecl
+id	107:7:13-108:7:14	x
+sym	109:7:15-110:7:16	SymEqual
+id	113:8:3-119:8:9	define
+sym	120:8:10-121:8:11	SymOpenParen
+id	121:8:11-125:8:15	hArg
+id	126:8:16-127:8:17	x
+sym	127:8:17-128:8:18	SymCloseParen
+sym	129:8:19-130:8:20	SymOpenParen
+id	130:8:20-136:8:26	funDef
+id	137:8:27-141:8:31	`Nat
+sym	142:8:32-143:8:33	SymOpenParen
+id	143:8:33-149:8:39	clause
+id	150:8:40-152:8:42	[]
+id	153:8:43-155:8:45	[]
+sym	156:8:46-157:8:47	SymOpenParen
+kw	157:8:47-166:8:56	KwQuoteTerm
+lit	167:8:57-169:8:59	LitNat	15
+sym	169:8:59-170:8:60	SymCloseParen
+id	171:8:61-172:8:62	∷
+id	173:8:63-175:8:65	[]
+sym	175:8:65-176:8:66	SymCloseParen
+sym	176:8:66-177:8:67	SymCloseParen
+#end	ok	42

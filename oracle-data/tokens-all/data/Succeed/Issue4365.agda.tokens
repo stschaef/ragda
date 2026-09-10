@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Succeed/Issue4365.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	27:2:1-27:2:1	SymVirtualSemi
+kw	27:2:1-33:2:7	KwModule
+id	34:2:8-43:2:17	Issue4365
+kw	44:2:18-49:2:23	KwWhere
+sym	51:4:1-51:4:1	SymOpenVirtualBrace
+sym	51:4:1-51:4:1	SymCloseVirtualBrace
+sym	51:4:1-51:4:1	SymVirtualSemi
+kw	51:4:1-55:4:5	KwOpen
+kw	56:4:6-62:4:12	KwImport
+qid	63:4:13-85:4:35	63:4:13-68:4:18=Agda	68:4:18-78:4:28=Primitive	78:4:28-85:4:35=Cubical
+sym	86:5:1-86:5:1	SymVirtualSemi
+kw	86:5:1-90:5:5	KwOpen
+kw	91:5:6-97:5:12	KwImport
+qid	98:5:13-123:5:38	98:5:13-103:5:18=Agda	103:5:18-111:5:26=Builtin	111:5:26-119:5:34=Cubical	119:5:34-123:5:38=Path
+sym	124:6:1-124:6:1	SymVirtualSemi
+kw	124:6:1-128:6:5	KwOpen
+kw	129:6:6-135:6:12	KwImport
+qid	136:6:13-155:6:32	136:6:13-141:6:18=Agda	141:6:18-149:6:26=Builtin	149:6:26-155:6:32=String
+sym	157:8:1-157:8:1	SymVirtualSemi
+kw	157:8:1-166:8:10	KwPostulate
+sym	169:9:3-169:9:3	SymOpenVirtualBrace
+id	169:9:3-170:9:4	s
+sym	171:9:5-172:9:6	SymColon
+id	173:9:7-179:9:13	String
+sym	181:11:1-181:11:1	SymCloseVirtualBrace
+sym	181:11:1-181:11:1	SymVirtualSemi
+sym	181:11:1-182:11:2	SymUnderscore
+sym	183:11:3-184:11:4	SymColon
+id	185:11:5-195:11:15	primTransp
+sym	196:11:16-197:11:17	SymOpenParen
+sym	197:11:17-198:11:18	SymLambda
+id	199:11:19-200:11:20	i
+sym	201:11:21-202:11:22	SymArrow
+id	203:11:23-209:11:29	String
+sym	209:11:29-210:11:30	SymCloseParen
+id	211:11:31-213:11:33	i0
+id	214:11:34-215:11:35	s
+id	216:11:36-217:11:37	≡
+id	218:11:38-219:11:39	s
+sym	220:12:1-220:12:1	SymVirtualSemi
+sym	220:12:1-221:12:2	SymUnderscore
+sym	222:12:3-223:12:4	SymEqual
+sym	224:12:5-225:12:6	SymLambda
+sym	226:12:7-227:12:8	SymUnderscore
+sym	228:12:9-229:12:10	SymArrow
+id	230:12:11-231:12:12	s
+#end	ok	51

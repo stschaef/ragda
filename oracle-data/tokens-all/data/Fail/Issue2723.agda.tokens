@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Fail/Issue2723.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2017-08-28, issue #2723, reported by Andrea
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+sym	58:3:1-61:3:4	SymOpenPragma
+kw	62:3:5-69:3:12	KwOPTIONS
+str	70:3:13-92:3:35	--allow-unsolved-metas
+sym	93:3:36-96:3:39	SymClosePragma
+comment	98:5:1-132:5:35	-- {-# OPTIONS --warning=error #-}
+comment	133:6:1-166:6:34	-- {-# OPTIONS -v tc.cover:30 #-}
+sym	168:8:1-168:8:1	SymVirtualSemi
+kw	168:8:1-174:8:7	KwRecord
+id	175:8:8-179:8:12	Test
+sym	180:8:13-181:8:14	SymOpenParen
+id	181:8:14-182:8:15	A
+sym	183:8:16-184:8:17	SymColon
+id	185:8:18-188:8:21	Set
+sym	188:8:21-189:8:22	SymCloseParen
+sym	190:8:23-191:8:24	SymColon
+id	192:8:25-195:8:28	Set
+kw	196:8:29-201:8:34	KwWhere
+sym	204:9:3-204:9:3	SymOpenVirtualBrace
+kw	204:9:3-209:9:8	KwField
+sym	214:10:5-214:10:5	SymOpenVirtualBrace
+id	214:10:5-217:10:8	one
+id	218:10:9-221:10:12	two
+sym	222:10:13-223:10:14	SymColon
+id	224:10:15-225:10:16	A
+sym	226:11:1-226:11:1	SymCloseVirtualBrace
+sym	226:11:1-226:11:1	SymCloseVirtualBrace
+sym	226:11:1-226:11:1	SymVirtualSemi
+kw	226:11:1-230:11:5	KwOpen
+id	231:11:6-235:11:10	Test
+sym	237:13:1-237:13:1	SymVirtualSemi
+id	237:13:1-240:13:4	foo
+sym	241:13:5-242:13:6	SymColon
+sym	243:13:7-244:13:8	SymOpenBrace
+id	244:13:8-245:13:9	A
+sym	246:13:10-247:13:11	SymColon
+id	248:13:12-251:13:15	Set
+sym	251:13:15-252:13:16	SymCloseBrace
+sym	253:13:17-254:13:18	SymArrow
+id	255:13:19-259:13:23	Test
+id	260:13:24-261:13:25	A
+sym	262:14:1-262:14:1	SymVirtualSemi
+id	262:14:1-265:14:4	foo
+sym	266:14:5-267:14:6	SymDot
+id	267:14:6-270:14:9	one
+sym	271:14:10-272:14:11	SymEqual
+sym	273:14:12-277:14:16	SymQuestionMark
+sym	278:15:1-278:15:1	SymVirtualSemi
+id	278:15:1-281:15:4	foo
+sym	282:15:5-283:15:6	SymEqual
+sym	284:15:7-288:15:11	SymQuestionMark
+sym	289:16:1-289:16:1	SymVirtualSemi
+id	289:16:1-292:16:4	foo
+sym	293:16:5-294:16:6	SymDot
+id	294:16:6-297:16:9	two
+sym	298:16:10-299:16:11	SymEqual
+sym	300:16:12-304:16:16	SymQuestionMark
+comment	306:18:1-347:18:42	-- WAS: internal error in clause compiler
+comment	349:20:1-390:20:42	-- THEN: warning about unreachable clause
+comment	392:22:1-406:22:15	-- NOW: error:
+comment	407:23:1-470:23:64	-- Cannot split into projections because not all clauses have a
+comment	471:24:1-494:24:24	-- projection copattern
+comment	495:25:1-533:25:39	-- when checking the definition of foo
+comment	535:27:1-579:27:45	-- Andreas, 2025-10-24, issue #8139, back to
+comment	580:28:1-616:28:37	-- warning: -W[no]UnreachableClauses
+comment	617:29:1-638:29:22	-- Unreachable clause
+comment	639:30:1-677:30:39	-- when checking the definition of foo
+#end	ok	68

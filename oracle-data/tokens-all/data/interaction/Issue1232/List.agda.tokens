@@ -1,0 +1,13 @@
+#agda-tokens	1
+#file	interaction/Issue1232/List.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+qid	9:2:8-23:2:22	9:2:8-19:2:18=Issue1232	19:2:18-23:2:22=List
+kw	24:2:23-29:2:28	KwWhere
+sym	31:4:1-31:4:1	SymOpenVirtualBrace
+sym	31:4:1-31:4:1	SymCloseVirtualBrace
+sym	31:4:1-31:4:1	SymVirtualSemi
+kw	31:4:1-37:4:7	KwImport
+qid	38:4:8-51:4:21	38:4:8-48:4:18=Issue1232	48:4:18-51:4:21=Nat
+#end	ok	9

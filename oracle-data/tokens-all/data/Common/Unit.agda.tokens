@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Common/Unit.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-33:1:33	--cubical-compatible
+str	34:1:34-50:1:50	--level-universe
+str	51:1:51-57:1:57	--safe
+sym	58:1:58-61:1:61	SymClosePragma
+sym	63:3:1-63:3:1	SymVirtualSemi
+kw	63:3:1-69:3:7	KwModule
+qid	70:3:8-81:3:19	70:3:8-77:3:15=Common	77:3:15-81:3:19=Unit
+kw	82:3:20-87:3:25	KwWhere
+sym	89:5:1-89:5:1	SymOpenVirtualBrace
+sym	89:5:1-89:5:1	SymCloseVirtualBrace
+sym	89:5:1-89:5:1	SymVirtualSemi
+kw	89:5:1-93:5:5	KwOpen
+kw	94:5:6-100:5:12	KwImport
+qid	101:5:13-118:5:30	101:5:13-106:5:18=Agda	106:5:18-114:5:26=Builtin	114:5:26-118:5:30=Unit
+kw	119:5:31-125:5:37	KwPublic
+kw	126:5:38-134:5:46	KwRenaming
+sym	135:5:47-136:5:48	SymOpenParen
+id	136:5:48-137:5:49	⊤
+id	138:5:50-140:5:52	to
+id	141:5:53-145:5:57	Unit
+sym	145:5:57-146:5:58	SymSemi
+id	147:5:59-149:5:61	tt
+id	150:5:62-152:5:64	to
+id	153:5:65-157:5:69	unit
+sym	157:5:69-158:5:70	SymCloseParen
+#end	ok	28

@@ -1,0 +1,8 @@
+#agda-tokens	1
+#file	interaction/Issue4959.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+id	13:1:13-24:1:24	Issue4959-2
+#end	ok	4

@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	interaction/ParseHoleWhere.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-03-28, Issue 1920
+comment	36:2:1-97:2:62	-- Improve error message when user puts where clause in hole.
+sym	99:4:1-99:4:1	SymOpenVirtualBrace
+kw	99:4:1-104:4:6	KwInfix
+lit	105:4:7-106:4:8	LitNat	3
+id	107:4:9-109:4:11	_∎
+sym	111:6:1-111:6:1	SymVirtualSemi
+kw	111:6:1-120:6:10	KwPostulate
+sym	123:7:3-123:7:3	SymOpenVirtualBrace
+id	123:7:3-124:7:4	A
+sym	125:7:5-126:7:6	SymColon
+id	127:7:7-130:7:10	Set
+sym	133:8:3-133:8:3	SymVirtualSemi
+id	133:8:3-138:8:8	begin
+sym	139:8:9-140:8:10	SymColon
+id	141:8:11-142:8:12	A
+sym	145:9:3-145:9:3	SymVirtualSemi
+id	145:9:3-147:9:5	_∎
+sym	148:9:6-149:9:7	SymColon
+id	150:9:8-151:9:9	A
+sym	152:9:10-153:9:11	SymArrow
+id	154:9:12-155:9:13	A
+sym	157:11:1-157:11:1	SymCloseVirtualBrace
+sym	157:11:1-157:11:1	SymVirtualSemi
+id	157:11:1-162:11:6	works
+sym	163:11:7-164:11:8	SymColon
+id	165:11:9-166:11:10	A
+sym	167:12:1-167:12:1	SymVirtualSemi
+id	167:12:1-172:12:6	works
+sym	173:12:7-174:12:8	SymEqual
+id	175:12:9-180:12:14	begin
+id	183:13:3-184:13:4	∎
+kw	187:14:3-192:14:8	KwWhere
+sym	193:14:9-193:14:9	SymOpenVirtualBrace
+id	193:14:9-194:14:10	b
+sym	195:14:11-196:14:12	SymEqual
+id	197:14:13-202:14:18	begin
+sym	204:16:1-204:16:1	SymCloseVirtualBrace
+sym	204:16:1-204:16:1	SymVirtualSemi
+id	204:16:1-208:16:5	test
+sym	209:16:6-210:16:7	SymColon
+id	211:16:8-212:16:9	A
+sym	213:17:1-213:17:1	SymVirtualSemi
+id	213:17:1-217:17:5	test
+sym	218:17:6-219:17:7	SymEqual
+sym	220:17:8-252:20:3	SymQuestionMark
+#end	ok	46

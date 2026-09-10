@@ -1,0 +1,9 @@
+#agda-tokens	1
+#file	interaction/Issue2447e.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- Note that, at the time of writing, Agda does /not/ cache interfaces
+comment	72:2:1-136:2:65	-- if an internal error is encountered (at least in some cases).
+sym	138:4:1-138:4:1	SymOpenVirtualBrace
+kw	138:4:1-144:4:7	KwImport
+qid	145:4:8-169:4:32	145:4:8-155:4:18=Issue2447	155:4:18-169:4:32=Internal-error
+#end	ok	5

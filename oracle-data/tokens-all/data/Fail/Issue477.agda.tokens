@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Fail/Issue477.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-17:2:16	Issue477
+kw	18:2:17-23:2:22	KwWhere
+sym	25:4:1-25:4:1	SymOpenVirtualBrace
+sym	25:4:1-25:4:1	SymCloseVirtualBrace
+sym	25:4:1-25:4:1	SymVirtualSemi
+kw	25:4:1-29:4:5	KwData
+id	30:4:6-31:4:7	D
+kw	32:4:8-37:4:13	KwWhere
+sym	40:5:3-40:5:3	SymOpenVirtualBrace
+id	40:5:3-41:5:4	c
+sym	42:5:5-43:5:6	SymColon
+id	44:5:7-45:5:8	D
+#end	ok	14

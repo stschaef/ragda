@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/UninstantiatedDotPattern.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-33:2:32	UninstantiatedDotPattern
+kw	34:2:33-39:2:38	KwWhere
+sym	41:4:1-41:4:1	SymOpenVirtualBrace
+sym	41:4:1-41:4:1	SymCloseVirtualBrace
+sym	41:4:1-41:4:1	SymVirtualSemi
+id	41:4:1-42:4:2	f
+sym	43:4:3-44:4:4	SymColon
+id	45:4:5-48:4:8	Set
+sym	49:4:9-51:4:11	SymArrow
+id	52:4:12-55:4:15	Set
+sym	56:4:16-58:4:18	SymArrow
+id	59:4:19-62:4:22	Set
+sym	63:5:1-63:5:1	SymVirtualSemi
+id	63:5:1-64:5:2	f
+sym	65:5:3-66:5:4	SymDot
+id	66:5:4-67:5:5	X
+id	68:5:6-69:5:7	X
+sym	70:5:8-71:5:9	SymEqual
+id	72:5:10-73:5:11	X
+#end	ok	21

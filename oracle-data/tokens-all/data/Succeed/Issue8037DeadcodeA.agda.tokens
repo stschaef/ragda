@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Succeed/Issue8037DeadcodeA.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-11-18, issue #8037
+comment	37:2:1-86:2:50	-- Auxiliary module imported by Issue8037Deadcode
+comment	87:3:1-149:3:63	-- that exports a record module created by module application.
+sym	151:5:1-151:5:1	SymOpenVirtualBrace
+kw	151:5:1-157:5:7	KwModule
+id	158:5:8-176:5:26	Issue8037DeadcodeA
+kw	177:5:27-182:5:32	KwWhere
+sym	186:7:3-186:7:3	SymOpenVirtualBrace
+kw	186:7:3-192:7:9	KwRecord
+id	193:7:10-201:7:18	Whatever
+sym	202:7:19-203:7:20	SymOpenParen
+id	203:7:20-204:7:21	A
+sym	205:7:22-206:7:23	SymColon
+id	207:7:24-210:7:27	Set
+sym	210:7:27-211:7:28	SymCloseParen
+sym	212:7:29-213:7:30	SymColon
+id	214:7:31-217:7:34	Set
+kw	218:7:35-223:7:40	KwWhere
+sym	228:8:5-228:8:5	SymOpenVirtualBrace
+kw	228:8:5-243:8:20	KwNoEta
+sym	248:9:5-248:9:5	SymVirtualSemi
+kw	248:9:5-253:9:10	KwField
+sym	254:9:11-254:9:11	SymOpenVirtualBrace
+id	254:9:11-256:9:13	go
+sym	257:9:14-258:9:15	SymColon
+id	259:9:16-260:9:17	A
+sym	261:9:18-262:9:19	SymArrow
+id	263:9:20-264:9:21	A
+sym	268:11:3-268:11:3	SymCloseVirtualBrace
+sym	268:11:3-268:11:3	SymCloseVirtualBrace
+sym	268:11:3-268:11:3	SymVirtualSemi
+kw	268:11:3-274:11:9	KwModule
+id	275:11:10-276:11:11	M
+sym	277:11:12-278:11:13	SymOpenParen
+id	278:11:13-279:11:14	A
+sym	280:11:15-281:11:16	SymColon
+id	282:11:17-285:11:20	Set
+sym	285:11:20-286:11:21	SymCloseParen
+sym	287:11:22-288:11:23	SymEqual
+id	289:11:24-297:11:32	Whatever
+sym	298:11:33-299:11:34	SymOpenBrace
+id	299:11:34-300:11:35	A
+sym	301:11:36-302:11:37	SymArrow
+id	303:11:38-304:11:39	A
+sym	304:11:39-305:11:40	SymCloseBrace
+sym	308:12:3-308:12:3	SymVirtualSemi
+kw	308:12:3-312:12:7	KwOpen
+id	313:12:8-314:12:9	M
+kw	315:12:10-321:12:16	KwPublic
+#end	ok	49

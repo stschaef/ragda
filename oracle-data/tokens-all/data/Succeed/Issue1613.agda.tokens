@@ -1,0 +1,109 @@
+#agda-tokens	1
+#file	Succeed/Issue1613.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	12:2:11-12:2:11	SymOpenVirtualBrace
+id	12:2:11-13:2:12	A
+sym	14:2:13-15:2:14	SymColon
+id	16:2:15-19:2:18	Set
+sym	21:4:1-21:4:1	SymCloseVirtualBrace
+sym	21:4:1-21:4:1	SymVirtualSemi
+kw	21:4:1-27:4:7	KwRecord
+id	28:4:8-29:4:9	R
+sym	30:4:10-31:4:11	SymColon
+id	32:4:12-35:4:15	Set
+kw	36:4:16-41:4:21	KwWhere
+sym	44:5:3-44:5:3	SymOpenVirtualBrace
+kw	44:5:3-55:5:14	KwConstructor
+id	56:5:15-57:5:16	c
+sym	60:6:3-60:6:3	SymVirtualSemi
+kw	60:6:3-65:6:8	KwField
+sym	66:6:9-66:6:9	SymOpenVirtualBrace
+id	66:6:9-67:6:10	f
+sym	68:6:11-69:6:12	SymColon
+id	70:6:13-71:6:14	A
+sym	73:8:1-73:8:1	SymCloseVirtualBrace
+sym	73:8:1-73:8:1	SymCloseVirtualBrace
+sym	73:8:1-73:8:1	SymVirtualSemi
+kw	73:8:1-77:8:5	KwOpen
+id	78:8:6-79:8:7	R
+sym	80:8:8-82:8:10	SymDoubleOpenBrace False
+sym	82:8:10-85:8:13	SymEllipsis
+sym	85:8:13-86:8:14	SymCloseBrace
+sym	86:8:14-87:8:15	SymCloseBrace
+sym	89:10:1-89:10:1	SymVirtualSemi
+id	89:10:1-94:10:6	works
+sym	95:10:7-96:10:8	SymColon
+sym	97:10:9-99:10:11	SymDoubleOpenBrace False
+sym	99:10:11-100:10:12	SymUnderscore
+sym	101:10:13-102:10:14	SymColon
+id	103:10:15-104:10:16	R
+sym	104:10:16-105:10:17	SymCloseBrace
+sym	105:10:17-106:10:18	SymCloseBrace
+sym	107:10:19-108:10:20	SymArrow
+id	109:10:21-110:10:22	A
+sym	111:11:1-111:11:1	SymVirtualSemi
+id	111:11:1-116:11:6	works
+sym	117:11:7-118:11:8	SymEqual
+id	119:11:9-120:11:10	f
+sym	122:13:1-122:13:1	SymVirtualSemi
+id	122:13:1-128:13:7	works'
+sym	129:13:8-130:13:9	SymColon
+sym	131:13:10-133:13:12	SymDoubleOpenBrace False
+sym	133:13:12-134:13:13	SymUnderscore
+sym	135:13:14-136:13:15	SymColon
+id	137:13:16-138:13:17	R
+sym	138:13:17-139:13:18	SymCloseBrace
+sym	139:13:18-140:13:19	SymCloseBrace
+sym	141:13:20-142:13:21	SymArrow
+id	143:13:22-146:13:25	Set
+sym	147:13:26-148:13:27	SymArrow
+id	149:13:28-150:13:29	A
+sym	151:14:1-151:14:1	SymVirtualSemi
+id	151:14:1-157:14:7	works'
+id	158:14:8-159:14:9	B
+sym	160:14:10-161:14:11	SymEqual
+id	162:14:12-163:14:13	f
+sym	165:16:1-165:16:1	SymVirtualSemi
+id	165:16:1-169:16:5	test
+sym	170:16:6-171:16:7	SymColon
+sym	172:16:8-174:16:10	SymDoubleOpenBrace False
+sym	174:16:10-175:16:11	SymUnderscore
+sym	176:16:12-177:16:13	SymColon
+id	178:16:14-179:16:15	R
+sym	179:16:15-180:16:16	SymCloseBrace
+sym	180:16:16-181:16:17	SymCloseBrace
+sym	182:16:18-183:16:19	SymArrow
+id	184:16:20-185:16:21	A
+sym	186:17:1-186:17:1	SymVirtualSemi
+id	186:17:1-190:17:5	test
+sym	191:17:6-193:17:8	SymDoubleOpenBrace False
+sym	193:17:8-194:17:9	SymUnderscore
+sym	194:17:9-195:17:10	SymCloseBrace
+sym	195:17:10-196:17:11	SymCloseBrace
+sym	197:17:12-198:17:13	SymEqual
+id	199:17:14-200:17:15	f
+comment	202:19:1-246:19:45	-- No variable of type R was found in scope.
+comment	247:20:1-296:20:50	-- when checking that the expression f has type A
+sym	298:22:1-298:22:1	SymVirtualSemi
+id	298:22:1-303:22:6	test1
+sym	304:22:7-305:22:8	SymColon
+sym	306:22:9-308:22:11	SymDoubleOpenBrace False
+sym	308:22:11-309:22:12	SymUnderscore
+sym	310:22:13-311:22:14	SymColon
+id	312:22:15-313:22:16	R
+sym	313:22:16-314:22:17	SymCloseBrace
+sym	314:22:17-315:22:18	SymCloseBrace
+sym	316:22:19-317:22:20	SymArrow
+id	318:22:21-321:22:24	Set
+sym	322:22:25-323:22:26	SymArrow
+id	324:22:27-325:22:28	A
+sym	326:23:1-326:23:1	SymVirtualSemi
+id	326:23:1-331:23:6	test1
+id	332:23:7-333:23:8	B
+sym	334:23:9-335:23:10	SymEqual
+id	336:23:11-337:23:12	f
+comment	339:25:1-383:25:45	-- No variable of type R was found in scope.
+comment	384:26:1-433:26:50	-- when checking that the expression f has type A
+#end	ok	105

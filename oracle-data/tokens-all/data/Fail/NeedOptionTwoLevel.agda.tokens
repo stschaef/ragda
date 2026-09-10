@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/NeedOptionTwoLevel.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-19, PR #7379
+comment	34:2:1-69:2:36	-- Trigger error NeedOptionTwoLevel
+sym	71:4:1-71:4:1	SymOpenVirtualBrace
+sym	71:4:1-74:4:4	SymOpenPragma
+kw	75:4:5-82:4:12	KwOPTIONS
+str	83:4:13-97:4:27	--no-two-level
+sym	98:4:28-101:4:31	SymClosePragma
+sym	103:6:1-103:6:1	SymVirtualSemi
+kw	103:6:1-107:6:5	KwOpen
+kw	108:6:6-114:6:12	KwImport
+qid	115:6:13-129:6:27	115:6:13-120:6:18=Agda	120:6:18-129:6:27=Primitive
+sym	131:8:1-131:8:1	SymVirtualSemi
+kw	131:8:1-140:8:10	KwPostulate
+sym	143:9:3-143:9:3	SymOpenVirtualBrace
+id	143:9:3-144:9:4	A
+sym	145:9:5-146:9:6	SymColon
+id	147:9:7-151:9:11	SSet
+comment	153:11:1-171:11:19	-- Expected error:
+comment	172:12:1-240:12:69	-- Universe SSet is disabled (use option --two-level to enable SSet)
+#end	ok	19

@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Succeed/TopLevelImport.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwImport
+id	9:2:8-12:2:11	Nat
+sym	13:3:1-13:3:1	SymVirtualSemi
+kw	13:3:1-17:3:5	KwOpen
+id	20:3:8-23:3:11	Nat
+kw	24:3:12-29:3:17	KwUsing
+sym	30:3:18-31:3:19	SymOpenParen
+id	31:3:19-34:3:22	Nat
+sym	34:3:22-35:3:23	SymCloseParen
+sym	37:5:1-37:5:1	SymVirtualSemi
+kw	37:5:1-43:5:7	KwModule
+id	44:5:8-58:5:22	TopLevelImport
+sym	59:5:23-60:5:24	SymOpenParen
+id	60:5:24-61:5:25	n
+sym	62:5:26-63:5:27	SymColon
+id	64:5:28-67:5:31	Nat
+sym	67:5:31-68:5:32	SymCloseParen
+kw	69:5:33-74:5:38	KwWhere
+sym	78:7:3-78:7:3	SymOpenVirtualBrace
+id	78:7:3-80:7:5	it
+sym	81:7:6-82:7:7	SymColon
+id	83:7:8-86:7:11	Nat
+sym	89:8:3-89:8:3	SymVirtualSemi
+id	89:8:3-91:8:5	it
+sym	92:8:6-93:8:7	SymEqual
+id	94:8:8-95:8:9	n
+#end	ok	27

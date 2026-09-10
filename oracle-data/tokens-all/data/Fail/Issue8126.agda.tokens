@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Fail/Issue8126.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-10-06, issue #8126
+comment	37:2:1-90:2:54	-- Do not print generalized variables as projections.
+comment	92:4:1-147:4:56	-- {-# OPTIONS -v tc.error.mismatchedProjections:40 #-}
+sym	149:6:1-149:6:1	SymOpenVirtualBrace
+kw	149:6:1-153:6:5	KwOpen
+kw	154:6:6-160:6:12	KwImport
+qid	161:6:13-182:6:34	161:6:13-166:6:18=Agda	166:6:18-174:6:26=Builtin	174:6:26-182:6:34=Equality
+sym	184:8:1-184:8:1	SymVirtualSemi
+kw	184:8:1-193:8:10	KwPostulate
+sym	196:9:3-196:9:3	SymOpenVirtualBrace
+id	196:9:3-197:9:4	A
+sym	198:9:5-199:9:6	SymColon
+id	200:9:7-203:9:10	Set
+sym	206:10:3-206:10:3	SymVirtualSemi
+id	206:10:3-207:10:4	P
+sym	208:10:5-209:10:6	SymColon
+id	210:10:7-211:10:8	A
+sym	212:10:9-213:10:10	SymArrow
+id	214:10:11-217:10:14	Set
+sym	220:11:3-220:11:3	SymVirtualSemi
+id	220:11:3-221:11:4	c
+sym	222:11:5-223:11:6	SymColon
+id	224:11:7-225:11:8	A
+sym	227:13:1-227:13:1	SymCloseVirtualBrace
+sym	227:13:1-227:13:1	SymVirtualSemi
+kw	227:13:1-235:13:9	KwVariable
+sym	238:14:3-238:14:3	SymOpenVirtualBrace
+id	238:14:3-239:14:4	a
+id	240:14:5-241:14:6	b
+sym	242:14:7-243:14:8	SymColon
+id	244:14:9-245:14:10	A
+sym	247:16:1-247:16:1	SymCloseVirtualBrace
+sym	247:16:1-247:16:1	SymVirtualSemi
+kw	247:16:1-256:16:10	KwPostulate
+sym	259:17:3-259:17:3	SymOpenVirtualBrace
+id	259:17:3-262:17:6	foo
+sym	263:17:7-264:17:8	SymColon
+sym	265:17:9-266:17:10	SymOpenParen
+id	266:17:10-267:17:11	x
+sym	268:17:12-269:17:13	SymColon
+id	270:17:14-271:17:15	P
+id	272:17:16-273:17:17	a
+sym	273:17:17-274:17:18	SymCloseParen
+sym	275:17:19-276:17:20	SymOpenParen
+id	276:17:20-277:17:21	y
+sym	278:17:22-279:17:23	SymColon
+id	280:17:24-281:17:25	P
+id	282:17:26-283:17:27	b
+sym	283:17:27-284:17:28	SymCloseParen
+sym	285:17:29-286:17:30	SymArrow
+id	287:17:31-288:17:32	x
+id	289:17:33-290:17:34	≡
+id	291:17:35-292:17:36	y
+comment	294:19:1-336:19:43	-- WAS error: [MismatchedProjectionsError]
+comment	337:20:1-376:20:40	-- The projections b and a do not match
+comment	377:21:1-428:21:52	-- when checking that the expression y has type P a
+comment	430:23:1-463:23:34	-- Expected error: [UnequalTerms]
+comment	464:24:1-473:24:10	-- b != a
+comment	474:25:1-525:25:52	-- when checking that the expression y has type P a
+#end	ok	59

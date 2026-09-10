@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/Issue5033.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--guarded
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-37:3:10	KwPostulate
+sym	40:4:3-40:4:3	SymOpenVirtualBrace
+id	40:4:3-44:4:7	test
+sym	45:4:8-46:4:9	SymColon
+sym	47:4:10-48:4:11	SymOpenParen
+sym	48:4:11-49:4:12	SymAs
+id	49:4:12-53:4:16	tick
+sym	54:4:17-55:4:18	SymUnderscore
+sym	56:4:19-57:4:20	SymColon
+sym	58:4:21-59:4:22	SymUnderscore
+sym	59:4:22-60:4:23	SymCloseParen
+sym	61:4:24-62:4:25	SymArrow
+id	63:4:26-66:4:29	Set
+#end	ok	19

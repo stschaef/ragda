@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	Fail/Issue3457.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-02-24, issue #3457
+comment	37:2:1-76:2:40	-- Error messages for illegal as-clause
+sym	78:4:1-78:4:1	SymOpenVirtualBrace
+kw	78:4:1-84:4:7	KwImport
+qid	85:4:8-101:4:24	85:4:8-90:4:13=Agda	90:4:13-98:4:21=Builtin	98:4:21-101:4:24=Nat
+id	102:4:25-112:4:35	Fresh-name
+id	113:4:36-115:4:38	as
+sym	116:4:39-117:4:40	SymUnderscore
+comment	119:6:1-185:6:67	-- Previously, this complained about a duplicate module definition
+comment	186:7:1-211:7:26	-- with unspeakable name.
+comment	213:9:1-231:9:19	-- Expected error:
+comment	232:10:1-259:10:28	-- Not in scope: Fresh-name
+#end	ok	12

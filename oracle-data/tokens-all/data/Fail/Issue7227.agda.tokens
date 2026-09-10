@@ -1,0 +1,75 @@
+#agda-tokens	1
+#file	Fail/Issue7227.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue7227
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-60:3:36	37:3:13-42:3:18=Agda	42:3:18-50:3:26=Builtin	50:3:26-60:3:36=Reflection
+sym	61:4:1-61:4:1	SymVirtualSemi
+kw	61:4:1-65:4:5	KwOpen
+kw	66:4:6-72:4:12	KwImport
+qid	73:4:13-90:4:30	73:4:13-78:4:18=Agda	78:4:18-86:4:26=Builtin	86:4:26-90:4:30=Unit
+sym	91:5:1-91:5:1	SymVirtualSemi
+kw	91:5:1-95:5:5	KwOpen
+kw	96:5:6-102:5:12	KwImport
+qid	103:5:13-119:5:29	103:5:13-108:5:18=Agda	108:5:18-116:5:26=Builtin	116:5:26-119:5:29=Nat
+sym	120:6:1-120:6:1	SymVirtualSemi
+kw	120:6:1-124:6:5	KwOpen
+kw	125:6:6-131:6:12	KwImport
+qid	132:6:13-149:6:30	132:6:13-139:6:20=Common	139:6:20-149:6:30=Reflection
+sym	150:7:1-150:7:1	SymVirtualSemi
+kw	150:7:1-154:7:5	KwOpen
+kw	155:7:6-161:7:12	KwImport
+qid	162:7:13-173:7:24	162:7:13-169:7:20=Common	169:7:20-173:7:24=List
+sym	175:9:1-175:9:1	SymVirtualSemi
+kw	175:9:1-186:9:12	KwUnquoteDecl
+id	187:9:13-190:9:16	foo
+sym	191:9:17-192:9:18	SymEqual
+kw	193:9:19-195:9:21	KwDo
+sym	198:10:3-198:10:3	SymOpenVirtualBrace
+id	198:10:3-200:10:5	v0
+id	201:10:6-202:10:7	←
+id	203:10:8-216:10:21	extendContext
+lit	217:10:22-222:10:27	LitString	foo
+sym	223:10:28-224:10:29	SymOpenParen
+id	224:10:29-228:10:33	vArg
+sym	229:10:34-230:10:35	SymOpenParen
+kw	230:10:35-239:10:44	KwQuoteTerm
+id	240:10:45-243:10:48	Nat
+sym	243:10:48-244:10:49	SymCloseParen
+sym	244:10:49-245:10:50	SymCloseParen
+kw	246:10:51-248:10:53	KwDo
+sym	253:11:5-253:11:5	SymOpenVirtualBrace
+id	253:11:5-262:11:14	unquoteTC
+sym	263:11:15-264:11:16	SymOpenBrace
+id	264:11:16-265:11:17	A
+sym	266:11:18-267:11:19	SymEqual
+id	268:11:20-271:11:23	Nat
+sym	271:11:23-272:11:24	SymCloseBrace
+sym	273:11:25-274:11:26	SymOpenParen
+id	274:11:26-277:11:29	var
+lit	278:11:30-279:11:31	LitNat	0
+id	280:11:32-282:11:34	[]
+sym	282:11:34-283:11:35	SymCloseParen
+sym	286:12:3-286:12:3	SymCloseVirtualBrace
+sym	286:12:3-286:12:3	SymVirtualSemi
+id	286:12:3-295:12:12	typeError
+sym	296:12:13-297:12:14	SymOpenParen
+id	297:12:14-304:12:21	termErr
+sym	305:12:22-306:12:23	SymOpenParen
+id	306:12:23-309:12:26	lit
+sym	310:12:27-311:12:28	SymOpenParen
+id	311:12:28-314:12:31	nat
+id	315:12:32-317:12:34	v0
+sym	317:12:34-318:12:35	SymCloseParen
+sym	318:12:35-319:12:36	SymCloseParen
+id	320:12:37-321:12:38	∷
+id	322:12:39-324:12:41	[]
+sym	324:12:41-325:12:42	SymCloseParen
+#end	ok	71

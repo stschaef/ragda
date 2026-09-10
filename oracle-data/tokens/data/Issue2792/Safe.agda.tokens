@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Issue2792/Safe.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+sym	20:1:20-23:1:23	SymClosePragma
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-31:3:7	KwModule
+qid	32:3:8-46:3:22	32:3:8-42:3:18=Issue2792	42:3:18-46:3:22=Safe
+kw	47:3:23-52:3:28	KwWhere
+sym	53:4:1-53:4:1	SymOpenVirtualBrace
+sym	53:4:1-53:4:1	SymCloseVirtualBrace
+#end	ok	11

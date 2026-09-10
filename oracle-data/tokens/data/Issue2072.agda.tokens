@@ -1,0 +1,77 @@
+#agda-tokens	1
+#file	Issue2072.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-37:2:36	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-37:2:36=Reflection
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-42:3:5	KwOpen
+kw	43:3:6-49:3:12	KwImport
+qid	50:3:13-67:3:30	50:3:13-55:3:18=Agda	55:3:18-63:3:26=Builtin	63:3:26-67:3:30=Unit
+sym	68:4:1-68:4:1	SymVirtualSemi
+kw	68:4:1-72:4:5	KwOpen
+kw	73:4:6-79:4:12	KwImport
+qid	80:4:13-99:4:32	80:4:13-85:4:18=Agda	85:4:18-93:4:26=Builtin	93:4:26-99:4:32=String
+sym	101:6:1-101:6:1	SymVirtualSemi
+kw	101:6:1-107:6:7	KwInfixR
+lit	108:6:8-109:6:9	LitNat	4
+id	110:6:10-115:6:15	_>>=_
+sym	116:7:1-116:7:1	SymVirtualSemi
+id	116:7:1-121:7:6	_>>=_
+sym	122:7:7-123:7:8	SymEqual
+id	124:7:9-130:7:15	bindTC
+sym	132:9:1-132:9:1	SymVirtualSemi
+id	132:9:1-137:9:6	login
+sym	138:9:7-139:9:8	SymColon
+id	140:9:9-146:9:15	String
+sym	147:9:16-148:9:17	SymArrow
+id	149:9:18-155:9:24	String
+sym	156:10:1-156:10:1	SymVirtualSemi
+id	156:10:1-161:10:6	login
+lit	162:10:7-170:10:15	LitString	secret
+sym	171:10:16-172:10:17	SymEqual
+lit	173:10:18-189:10:34	LitString	access granted
+sym	190:11:1-190:11:1	SymVirtualSemi
+id	190:11:1-195:11:6	login
+sym	196:11:7-197:11:8	SymUnderscore
+sym	205:11:16-206:11:17	SymEqual
+lit	207:11:18-222:11:33	LitString	access denied
+sym	224:13:1-224:13:1	SymVirtualSemi
+kw	224:13:1-229:13:6	KwMacro
+sym	232:14:3-232:14:3	SymOpenVirtualBrace
+id	232:14:3-238:14:9	getDef
+sym	239:14:10-240:14:11	SymColon
+id	241:14:12-245:14:16	Name
+sym	246:14:17-247:14:18	SymArrow
+id	248:14:19-252:14:23	Term
+sym	253:14:24-254:14:25	SymArrow
+id	255:14:26-257:14:28	TC
+id	258:14:29-259:14:30	⊤
+sym	262:15:3-262:15:3	SymVirtualSemi
+id	262:15:3-268:15:9	getDef
+id	269:15:10-270:15:11	f
+id	271:15:12-275:15:16	hole
+sym	276:15:17-277:15:18	SymEqual
+id	282:16:5-295:16:18	getDefinition
+id	296:16:19-297:16:20	f
+id	298:16:21-301:16:24	>>=
+sym	302:16:25-303:16:26	SymLambda
+id	304:16:27-307:16:30	def
+sym	308:16:31-309:16:32	SymArrow
+id	310:16:33-317:16:40	quoteTC
+id	318:16:41-321:16:44	def
+id	322:16:45-325:16:48	>>=
+id	326:16:49-331:16:54	unify
+id	332:16:55-336:16:59	hole
+sym	338:18:1-338:18:1	SymCloseVirtualBrace
+sym	338:18:1-338:18:1	SymVirtualSemi
+id	338:18:1-342:18:5	test
+sym	343:18:6-344:18:7	SymColon
+id	345:18:8-355:18:18	Definition
+sym	356:19:1-356:19:1	SymVirtualSemi
+id	356:19:1-360:19:5	test
+sym	361:19:6-362:19:7	SymEqual
+id	363:19:8-369:19:14	getDef
+id	370:19:15-375:19:20	login
+#end	ok	73

@@ -1,0 +1,92 @@
+#agda-tokens	1
+#file	Fail/Issue4637.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-05-08, issue #4637
+comment	37:2:1-101:2:65	-- Print record pattern (in with-function) in termination error.
+comment	103:4:1-133:4:31	-- {-# OPTIONS -v reify:60 #-}
+sym	135:6:1-135:6:1	SymOpenVirtualBrace
+kw	135:6:1-141:6:7	KwRecord
+id	142:6:8-143:6:9	R
+sym	144:6:10-145:6:11	SymColon
+id	146:6:12-149:6:15	Set
+kw	150:6:16-155:6:21	KwWhere
+sym	158:7:3-158:7:3	SymOpenVirtualBrace
+kw	158:7:3-167:7:12	KwInductive
+sym	167:7:12-168:7:13	SymSemi
+kw	169:7:14-184:7:29	KwNoEta
+sym	184:7:29-185:7:30	SymSemi
+kw	186:7:31-193:7:38	KwPatternSyn
+sym	196:8:3-196:8:3	SymVirtualSemi
+kw	196:8:3-201:8:8	KwField
+sym	202:8:9-202:8:9	SymOpenVirtualBrace
+id	202:8:9-205:8:12	foo
+sym	206:8:13-207:8:14	SymColon
+id	208:8:15-209:8:16	R
+sym	211:10:1-211:10:1	SymCloseVirtualBrace
+sym	211:10:1-211:10:1	SymCloseVirtualBrace
+sym	211:10:1-211:10:1	SymVirtualSemi
+kw	211:10:1-220:10:10	KwPostulate
+sym	223:11:3-223:11:3	SymOpenVirtualBrace
+id	223:11:3-226:11:6	bar
+sym	227:11:7-228:11:8	SymColon
+id	229:11:9-230:11:10	R
+sym	231:11:11-232:11:12	SymArrow
+id	233:11:13-234:11:14	R
+sym	236:13:1-236:13:1	SymCloseVirtualBrace
+sym	236:13:1-236:13:1	SymVirtualSemi
+id	236:13:1-240:13:5	test
+sym	241:13:6-242:13:7	SymColon
+id	243:13:8-244:13:9	R
+sym	245:13:10-246:13:11	SymArrow
+id	247:13:12-248:13:13	R
+sym	249:14:1-249:14:1	SymVirtualSemi
+id	249:14:1-253:14:5	test
+id	254:14:6-255:14:7	r
+kw	256:14:8-260:14:12	KwWith
+id	261:14:13-264:14:16	bar
+id	265:14:17-266:14:18	r
+sym	267:15:1-267:15:1	SymVirtualSemi
+id	267:15:1-271:15:5	test
+id	272:15:6-273:15:7	r
+sym	274:15:8-275:15:9	SymBar
+kw	276:15:10-282:15:16	KwRecord
+sym	283:15:17-284:15:18	SymOpenBrace
+id	285:15:19-288:15:22	foo
+sym	289:15:23-290:15:24	SymEqual
+id	291:15:25-292:15:26	x
+sym	293:15:27-294:15:28	SymCloseBrace
+kw	295:15:29-299:15:33	KwWith
+id	300:15:34-303:15:37	bar
+id	304:15:38-305:15:39	x
+sym	306:16:1-306:16:1	SymVirtualSemi
+id	306:16:1-310:16:5	test
+id	311:16:6-312:16:7	r
+sym	313:16:8-314:16:9	SymBar
+kw	315:16:10-321:16:16	KwRecord
+sym	322:16:17-323:16:18	SymOpenBrace
+id	324:16:19-327:16:22	foo
+sym	328:16:23-329:16:24	SymEqual
+id	330:16:25-331:16:26	x
+sym	332:16:27-333:16:28	SymCloseBrace
+sym	334:16:29-335:16:30	SymBar
+sym	336:16:31-337:16:32	SymUnderscore
+sym	338:16:33-339:16:34	SymEqual
+id	340:16:35-344:16:39	test
+id	345:16:40-346:16:41	x
+comment	348:18:1-355:18:8	-- WAS:
+comment	356:19:1-415:19:60	-- Termination checking failed for the following functions:
+comment	416:20:1-425:20:10	--   test
+comment	426:21:1-447:21:22	-- Problematic calls:
+comment	448:22:1-467:22:20	--   test r | bar r
+comment	468:23:1-515:23:48	--   Issue4637.with-14 r (recCon-NOT-PRINTED x)
+comment	516:24:1-528:24:13	--   | bar x
+comment	529:25:1-540:25:12	--   test x
+comment	542:27:1-554:27:13	-- EXPECTED:
+comment	555:28:1-614:28:60	-- Termination checking failed for the following functions:
+comment	615:29:1-624:29:10	--   test
+comment	625:30:1-646:30:22	-- Problematic calls:
+comment	647:31:1-666:31:20	--   test r | bar r
+comment	667:32:1-712:32:46	--   Issue4637.with-14 r (record { foo = x })
+comment	713:33:1-725:33:13	--   | bar x
+comment	726:34:1-737:34:12	--   test x
+#end	ok	88

@@ -1,0 +1,84 @@
+#agda-tokens	1
+#file	interaction/Issue2051.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-06-20 issue #2051
+comment	36:2:1-82:2:47	-- Try to preserve rhs when splitting a clause
+sym	84:4:1-84:4:1	SymOpenVirtualBrace
+kw	84:4:1-88:4:5	KwData
+id	89:4:6-90:4:7	D
+sym	91:4:8-92:4:9	SymColon
+id	93:4:10-96:4:13	Set
+kw	97:4:14-102:4:19	KwWhere
+sym	105:5:3-105:5:3	SymOpenVirtualBrace
+id	105:5:3-106:5:4	d
+sym	107:5:5-108:5:6	SymColon
+id	109:5:7-110:5:8	D
+sym	113:6:3-113:6:3	SymVirtualSemi
+id	113:6:3-114:6:4	c
+sym	115:6:5-116:6:6	SymColon
+id	117:6:7-118:6:8	D
+sym	119:6:9-120:6:10	SymArrow
+id	121:6:11-122:6:12	D
+comment	124:8:1-178:8:55	-- A simple RHS that should be preserved by splitting:
+sym	180:10:1-180:10:1	SymCloseVirtualBrace
+sym	180:10:1-180:10:1	SymVirtualSemi
+id	180:10:1-183:10:4	con
+sym	184:10:5-185:10:6	SymColon
+sym	186:10:7-187:10:8	SymOpenParen
+id	187:10:8-188:10:9	x
+sym	189:10:10-190:10:11	SymColon
+id	191:10:12-192:10:13	D
+sym	192:10:13-193:10:14	SymCloseParen
+sym	194:10:15-195:10:16	SymArrow
+id	196:10:17-197:10:18	D
+sym	198:11:1-198:11:1	SymVirtualSemi
+id	198:11:1-201:11:4	con
+id	202:11:5-203:11:6	x
+sym	204:11:7-205:11:8	SymEqual
+id	206:11:9-207:11:10	c
+sym	208:11:11-213:11:16	SymQuestionMark
+comment	215:11:18-225:11:28	-- C-c C-c
+comment	227:13:1-282:13:56	-- More delicate, a meta variable applied to something:
+comment	283:14:1-339:14:57	-- This means the hole is not at the rightmost position.
+sym	341:16:1-341:16:1	SymVirtualSemi
+id	341:16:1-344:16:4	app
+sym	345:16:5-346:16:6	SymColon
+sym	347:16:7-348:16:8	SymOpenParen
+id	348:16:8-349:16:9	x
+sym	350:16:10-351:16:11	SymColon
+id	352:16:12-353:16:13	D
+sym	353:16:13-354:16:14	SymCloseParen
+sym	355:16:15-356:16:16	SymArrow
+id	357:16:17-358:16:18	D
+sym	359:17:1-359:17:1	SymVirtualSemi
+id	359:17:1-362:17:4	app
+id	363:17:5-364:17:6	x
+sym	365:17:7-366:17:8	SymEqual
+sym	367:17:9-372:17:14	SymQuestionMark
+id	373:17:15-374:17:16	x
+comment	376:19:1-430:19:55	-- A let-binding (not represented in internal syntax):
+sym	432:21:1-432:21:1	SymVirtualSemi
+id	432:21:1-436:21:5	test
+sym	437:21:6-438:21:7	SymColon
+sym	439:21:8-440:21:9	SymOpenParen
+id	440:21:9-441:21:10	x
+sym	442:21:11-443:21:12	SymColon
+id	444:21:13-445:21:14	D
+sym	445:21:14-446:21:15	SymCloseParen
+sym	447:21:16-448:21:17	SymArrow
+id	449:21:18-450:21:19	D
+sym	451:22:1-451:22:1	SymVirtualSemi
+id	451:22:1-455:22:5	test
+id	456:22:6-457:22:7	x
+sym	458:22:8-459:22:9	SymEqual
+kw	460:22:10-463:22:13	KwLet
+sym	464:22:14-464:22:14	SymOpenVirtualBrace
+id	464:22:14-465:22:15	y
+sym	466:22:16-467:22:17	SymEqual
+id	468:22:18-469:22:19	c
+kw	470:22:20-472:22:22	KwIn
+sym	473:22:23-478:22:28	SymQuestionMark
+comment	480:22:30-490:22:40	-- C-c C-c
+comment	492:24:1-537:24:46	-- Case splitting replaces entire RHS by hole
+comment	538:25:1-553:25:16	--   test c = ?
+#end	ok	80

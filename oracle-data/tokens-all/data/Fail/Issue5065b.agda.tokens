@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	Fail/Issue5065b.agda
+#filetype	AgdaFileType
+comment	2:2:1-54:2:53	-- Andreas, 2020-11-18, issue #5065, reported by nad
+comment	55:3:1-103:3:49	-- Termination checker regresssion in Agda 2.6.1
+comment	105:5:1-141:5:37	-- {-# OPTIONS -v term.reduce:80 #-}
+sym	143:7:1-143:7:1	SymOpenVirtualBrace
+kw	143:7:1-147:7:5	KwOpen
+kw	148:7:6-154:7:12	KwImport
+qid	155:7:13-172:7:30	155:7:13-160:7:18=Agda	160:7:18-168:7:26=Builtin	168:7:26-172:7:30=Bool
+sym	174:9:1-174:9:1	SymVirtualSemi
+id	174:9:1-177:9:4	bad
+sym	178:9:5-179:9:6	SymColon
+id	180:9:7-184:9:11	Bool
+sym	185:9:12-186:9:13	SymArrow
+id	187:9:14-191:9:18	Bool
+sym	192:10:1-192:10:1	SymVirtualSemi
+id	192:10:1-195:10:4	bad
+id	196:10:5-197:10:6	b
+kw	198:10:7-202:10:11	KwWith
+id	203:10:12-206:10:15	bad
+id	207:10:16-208:10:17	b
+sym	209:11:1-209:11:1	SymVirtualSemi
+sym	209:11:1-210:11:2	SymEllipsis
+sym	211:11:3-212:11:4	SymBar
+id	213:11:5-217:11:9	true
+sym	219:11:11-220:11:12	SymEqual
+id	221:11:13-224:11:16	bad
+id	225:11:17-226:11:18	b
+sym	227:12:1-227:12:1	SymVirtualSemi
+sym	227:12:1-228:12:2	SymEllipsis
+sym	229:12:3-230:12:4	SymBar
+id	231:12:5-236:12:10	false
+sym	237:12:11-238:12:12	SymEqual
+id	239:12:13-243:12:17	true
+comment	245:14:1-288:14:44	-- Termination checker loops in Agda 2.6.1.
+comment	290:16:1-351:16:62	-- Expected error (works in <= 2.6.0 and now again in 2.6.2):
+comment	352:17:1-354:17:3	--
+comment	355:18:1-414:18:60	-- Termination checking failed for the following functions:
+comment	415:19:1-423:19:9	--   bad
+comment	424:20:1-445:20:22	-- Problematic calls:
+comment	446:21:1-456:21:11	--   bad b
+#end	ok	39

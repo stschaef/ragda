@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	OpaqueNested.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-20:1:20	OpaqueNested
+kw	21:1:21-26:1:26	KwWhere
+sym	28:3:1-28:3:1	SymOpenVirtualBrace
+sym	28:3:1-28:3:1	SymCloseVirtualBrace
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-56:3:29	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-56:3:29=Nat
+sym	57:4:1-57:4:1	SymVirtualSemi
+kw	57:4:1-61:4:5	KwOpen
+kw	62:4:6-68:4:12	KwImport
+qid	69:4:13-90:4:34	69:4:13-74:4:18=Agda	74:4:18-82:4:26=Builtin	82:4:26-90:4:34=Equality
+sym	92:6:1-92:6:1	SymVirtualSemi
+kw	92:6:1-98:6:7	KwOpaque
+sym	101:7:3-101:7:3	SymOpenVirtualBrace
+id	101:7:3-104:7:6	foo
+sym	105:7:7-106:7:8	SymColon
+id	107:7:9-110:7:12	Nat
+sym	113:8:3-113:8:3	SymVirtualSemi
+id	113:8:3-116:8:6	foo
+sym	117:8:7-118:8:8	SymEqual
+lit	119:8:9-120:8:10	LitNat	2
+sym	122:10:1-122:10:1	SymCloseVirtualBrace
+sym	122:10:1-122:10:1	SymVirtualSemi
+kw	122:10:1-128:10:7	KwOpaque
+sym	131:11:3-131:11:3	SymOpenVirtualBrace
+id	131:11:3-134:11:6	bar
+sym	135:11:7-136:11:8	SymColon
+id	137:11:9-140:11:12	Nat
+sym	143:12:3-143:12:3	SymVirtualSemi
+id	143:12:3-146:12:6	bar
+sym	147:12:7-148:12:8	SymEqual
+lit	149:12:9-150:12:10	LitNat	2
+sym	152:14:1-152:14:1	SymCloseVirtualBrace
+sym	152:14:1-152:14:1	SymVirtualSemi
+kw	152:14:1-158:14:7	KwModule
+id	159:14:8-160:14:9	C
+kw	161:14:10-166:14:15	KwWhere
+comment	169:15:3-201:15:35	-- No warning should be printed:
+sym	204:16:3-204:16:3	SymOpenVirtualBrace
+kw	204:16:3-210:16:9	KwOpaque
+sym	215:17:5-215:17:5	SymOpenVirtualBrace
+kw	215:17:5-224:17:14	KwUnfolding
+id	225:17:15-228:17:18	bar
+sym	233:18:5-233:18:5	SymVirtualSemi
+kw	233:18:5-239:18:11	KwOpaque
+sym	246:19:7-246:19:7	SymOpenVirtualBrace
+kw	246:19:7-255:19:16	KwUnfolding
+id	256:19:17-259:19:20	foo
+sym	267:21:7-267:21:7	SymVirtualSemi
+sym	267:21:7-268:21:8	SymUnderscore
+sym	269:21:9-270:21:10	SymColon
+id	271:21:11-274:21:14	foo
+id	275:21:15-276:21:16	+
+id	277:21:17-280:21:20	bar
+id	281:21:21-282:21:22	≡
+lit	283:21:23-284:21:24	LitNat	4
+sym	291:22:7-291:22:7	SymVirtualSemi
+sym	291:22:7-292:22:8	SymUnderscore
+sym	293:22:9-294:22:10	SymEqual
+id	295:22:11-299:22:15	refl
+#end	ok	63

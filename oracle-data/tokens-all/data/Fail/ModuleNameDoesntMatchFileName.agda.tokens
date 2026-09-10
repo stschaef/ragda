@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	Fail/ModuleNameDoesntMatchFileName.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-29:1:29	Mmmmmmmmmmmmmmmmmmmmm
+kw	30:1:30-35:1:35	KwWhere
+sym	36:2:1-36:2:1	SymOpenVirtualBrace
+sym	36:2:1-36:2:1	SymCloseVirtualBrace
+#end	ok	6

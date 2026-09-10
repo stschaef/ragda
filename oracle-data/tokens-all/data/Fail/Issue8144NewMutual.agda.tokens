@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	Fail/Issue8144NewMutual.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-10-18, issue #8144
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+kw	38:3:1-44:3:7	KwRecord
+id	45:3:8-46:3:9	A
+sym	47:3:10-48:3:11	SymColon
+id	49:3:12-53:3:16	Set₁
+sym	54:4:1-54:4:1	SymVirtualSemi
+kw	54:4:1-58:4:5	KwOpen
+id	59:4:6-60:4:7	A
+comment	71:4:18-103:4:50	-- This open is placed too early
+sym	104:5:1-104:5:1	SymVirtualSemi
+kw	104:5:1-110:5:7	KwRecord
+id	111:5:8-112:5:9	A
+kw	113:5:10-118:5:15	KwWhere
+sym	121:6:3-121:6:3	SymOpenVirtualBrace
+kw	121:6:3-126:6:8	KwField
+sym	127:6:9-127:6:9	SymOpenVirtualBrace
+id	127:6:9-128:6:10	f
+sym	129:6:11-130:6:12	SymColon
+id	131:6:13-134:6:16	Set
+sym	135:7:1-135:7:1	SymCloseVirtualBrace
+sym	135:7:1-135:7:1	SymCloseVirtualBrace
+sym	135:7:1-135:7:1	SymVirtualSemi
+id	135:7:1-136:7:2	g
+sym	137:7:3-138:7:4	SymColon
+id	139:7:5-140:7:6	A
+sym	141:7:7-142:7:8	SymArrow
+id	143:7:9-146:7:12	Set
+sym	147:8:1-147:8:1	SymVirtualSemi
+id	147:8:1-148:8:2	g
+sym	149:8:3-150:8:4	SymEqual
+id	151:8:5-152:8:6	f
+comment	154:10:1-187:10:34	-- Expected error: [NoSuchModule]
+comment	188:11:1-256:11:69	-- No module A in scope---but a record type of that name is in scope
+comment	257:12:1-326:12:70	-- whose record module is either not defined yet or hidden (note that
+comment	327:13:1-394:13:68	-- records defined in a `mutual' block cannot be opened in the same
+comment	395:14:1-404:14:10	-- block)
+#end	ok	37

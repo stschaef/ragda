@@ -1,0 +1,60 @@
+#agda-tokens	1
+#file	NoAbsurdClause.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-30:2:29	14:2:13-19:2:18=Agda	19:2:18-27:2:26=Builtin	27:2:26-30:2:29=Nat
+sym	32:4:1-32:4:1	SymVirtualSemi
+kw	32:4:1-36:4:5	KwData
+id	37:4:6-40:4:9	Fin
+sym	41:4:10-42:4:11	SymColon
+id	43:4:12-46:4:15	Nat
+sym	47:4:16-48:4:17	SymArrow
+id	49:4:18-52:4:21	Set
+kw	53:4:22-58:4:27	KwWhere
+sym	61:5:3-61:5:3	SymOpenVirtualBrace
+id	61:5:3-65:5:7	zero
+sym	66:5:8-67:5:9	SymColon
+sym	68:5:10-69:5:11	SymOpenBrace
+id	69:5:11-70:5:12	n
+sym	71:5:13-72:5:14	SymColon
+id	73:5:15-76:5:18	Nat
+sym	76:5:18-77:5:19	SymCloseBrace
+sym	86:5:28-87:5:29	SymArrow
+id	88:5:30-91:5:33	Fin
+sym	92:5:34-93:5:35	SymOpenParen
+id	93:5:35-96:5:38	suc
+id	97:5:39-98:5:40	n
+sym	98:5:40-99:5:41	SymCloseParen
+sym	102:6:3-102:6:3	SymVirtualSemi
+id	102:6:3-105:6:6	suc
+sym	107:6:8-108:6:9	SymColon
+sym	109:6:10-110:6:11	SymOpenBrace
+id	110:6:11-111:6:12	n
+sym	112:6:13-113:6:14	SymColon
+id	114:6:15-117:6:18	Nat
+sym	117:6:18-118:6:19	SymCloseBrace
+sym	119:6:20-120:6:21	SymArrow
+id	121:6:22-124:6:25	Fin
+id	125:6:26-126:6:27	n
+sym	127:6:28-128:6:29	SymArrow
+id	129:6:30-132:6:33	Fin
+sym	133:6:34-134:6:35	SymOpenParen
+id	134:6:35-137:6:38	suc
+id	138:6:39-139:6:40	n
+sym	139:6:40-140:6:41	SymCloseParen
+sym	142:8:1-142:8:1	SymCloseVirtualBrace
+sym	142:8:1-142:8:1	SymVirtualSemi
+id	142:8:1-143:8:2	f
+sym	144:8:3-145:8:4	SymColon
+id	146:8:5-149:8:8	Fin
+lit	150:8:9-151:8:10	LitNat	1
+sym	152:8:11-153:8:12	SymArrow
+id	154:8:13-157:8:16	Nat
+sym	158:9:1-158:9:1	SymVirtualSemi
+id	158:9:1-159:9:2	f
+id	160:9:3-164:9:7	zero
+sym	165:9:8-166:9:9	SymEqual
+lit	167:9:10-168:9:11	LitNat	0
+#end	ok	56

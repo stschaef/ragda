@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	interaction/Issue599.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue599
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-28:3:5	KwData
+id	29:3:6-33:3:10	Bool
+sym	34:3:11-35:3:12	SymColon
+id	36:3:13-39:3:16	Set
+kw	40:3:17-45:3:22	KwWhere
+sym	48:4:3-48:4:3	SymOpenVirtualBrace
+id	48:4:3-52:4:7	true
+id	53:4:8-58:4:13	false
+sym	59:4:14-60:4:15	SymColon
+id	61:4:16-65:4:20	Bool
+comment	67:6:1-90:6:24	-- standard lambda here
+sym	91:7:1-91:7:1	SymCloseVirtualBrace
+sym	91:7:1-91:7:1	SymVirtualSemi
+id	91:7:1-94:7:4	foo
+sym	95:7:5-96:7:6	SymColon
+id	97:7:7-101:7:11	Bool
+sym	102:7:12-103:7:13	SymArrow
+id	104:7:14-108:7:18	Bool
+sym	109:8:1-109:8:1	SymVirtualSemi
+id	109:8:1-112:8:4	foo
+sym	113:8:5-114:8:6	SymEqual
+sym	115:8:7-116:8:8	SymQuestionMark
+comment	118:10:1-149:10:32	-- pattern matching lambda here
+sym	150:11:1-150:11:1	SymVirtualSemi
+id	150:11:1-153:11:4	bar
+sym	154:11:5-155:11:6	SymColon
+id	156:11:7-160:11:11	Bool
+sym	161:11:12-162:11:13	SymArrow
+id	163:11:14-167:11:18	Bool
+sym	168:12:1-168:12:1	SymVirtualSemi
+id	168:12:1-171:12:4	bar
+sym	172:12:5-173:12:6	SymEqual
+sym	174:12:7-175:12:8	SymQuestionMark
+#end	ok	40

@@ -1,0 +1,111 @@
+#agda-tokens	1
+#file	Fail/Issue8700a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+str	20:1:20-31:1:31	--without-K
+sym	32:1:32-35:1:35	SymClosePragma
+comment	37:3:1-98:3:62	-- Issue found by Claude and reported by bdrisc-ant on Github
+comment	100:5:1-174:5:75	-- While the clauses of a function are being checked, the function reduces
+comment	175:6:1-243:6:69	-- via the clauses checked so far.  A call that is stuck because the
+comment	244:7:1-320:7:77	-- remaining clauses are still missing is treated by the clause matcher as a
+comment	321:8:1-395:8:75	-- *definite* mismatch against a constructor pattern, so an enclosing call
+comment	396:9:1-465:9:70	-- reduces by a later clause to a value that the completed definition
+comment	466:10:1-481:10:16	-- contradicts.
+sym	483:12:1-483:12:1	SymVirtualSemi
+kw	483:12:1-487:12:5	KwOpen
+kw	488:12:6-494:12:12	KwImport
+qid	495:12:13-512:12:30	495:12:13-500:12:18=Agda	500:12:18-508:12:26=Builtin	508:12:26-512:12:30=Bool
+sym	513:13:1-513:13:1	SymVirtualSemi
+kw	513:13:1-517:13:5	KwOpen
+kw	518:13:6-524:13:12	KwImport
+qid	525:13:13-546:13:34	525:13:13-530:13:18=Agda	530:13:18-538:13:26=Builtin	538:13:26-546:13:34=Equality
+sym	548:15:1-548:15:1	SymVirtualSemi
+kw	548:15:1-552:15:5	KwData
+id	553:15:6-554:15:7	⊥
+sym	555:15:8-556:15:9	SymColon
+id	557:15:10-560:15:13	Set
+kw	561:15:14-566:15:19	KwWhere
+sym	568:17:1-568:17:1	SymOpenVirtualBrace
+sym	568:17:1-568:17:1	SymCloseVirtualBrace
+sym	568:17:1-568:17:1	SymVirtualSemi
+id	568:17:1-569:17:2	f
+sym	570:17:3-571:17:4	SymColon
+id	572:17:5-576:17:9	Bool
+sym	577:17:10-578:17:11	SymArrow
+id	579:17:12-583:17:16	Bool
+sym	584:17:17-585:17:18	SymArrow
+id	586:17:19-590:17:23	Bool
+sym	591:18:1-591:18:1	SymVirtualSemi
+id	591:18:1-592:18:2	f
+id	593:18:3-597:18:7	true
+id	599:18:9-603:18:13	true
+sym	605:18:15-606:18:16	SymEqual
+id	607:18:17-612:18:22	false
+sym	613:19:1-613:19:1	SymVirtualSemi
+id	613:19:1-614:19:2	f
+id	615:19:3-616:19:4	x
+id	621:19:9-625:19:13	true
+sym	627:19:15-628:19:16	SymEqual
+id	629:19:17-633:19:21	true
+sym	634:20:1-634:20:1	SymVirtualSemi
+id	634:20:1-635:20:2	f
+id	636:20:3-641:20:8	false
+id	642:20:9-647:20:14	false
+sym	648:20:15-649:20:16	SymEqual
+id	650:20:17-654:20:21	true
+kw	657:21:3-663:21:9	KwModule
+id	664:21:10-665:21:11	M
+kw	666:21:12-671:21:17	KwWhere
+comment	676:22:5-745:22:74	-- Checked when only the first two clauses of f are in the signature.
+comment	750:23:5-821:23:76	-- The inner call  f false false  is stuck (no clause yet); the matcher
+comment	826:24:5-896:24:75	-- reports a definite mismatch against the pattern  true  of the first
+comment	901:25:5-969:25:73	-- clause, and the outer call reduces by the second clause to  true.
+sym	974:26:5-974:26:5	SymOpenVirtualBrace
+id	974:26:5-977:26:8	lem
+sym	978:26:9-979:26:10	SymColon
+id	980:26:11-981:26:12	f
+sym	982:26:13-983:26:14	SymOpenParen
+id	983:26:14-984:26:15	f
+id	985:26:16-990:26:21	false
+id	991:26:22-996:26:27	false
+sym	996:26:27-997:26:28	SymCloseParen
+id	998:26:29-1002:26:33	true
+id	1003:26:34-1004:26:35	≡
+id	1005:26:36-1009:26:40	true
+sym	1014:27:5-1014:27:5	SymVirtualSemi
+id	1014:27:5-1017:27:8	lem
+sym	1018:27:9-1019:27:10	SymEqual
+id	1020:27:11-1024:27:15	refl
+sym	1025:28:1-1025:28:1	SymCloseVirtualBrace
+sym	1025:28:1-1025:28:1	SymVirtualSemi
+id	1025:28:1-1026:28:2	f
+id	1027:28:3-1031:28:7	true
+id	1033:28:9-1038:28:14	false
+sym	1039:28:15-1040:28:16	SymEqual
+id	1041:28:17-1046:28:22	false
+comment	1048:30:1-1117:30:70	-- Once f is complete,  f (f false false) true = f true true = false.
+sym	1119:32:1-1119:32:1	SymVirtualSemi
+id	1119:32:1-1124:32:6	discr
+sym	1125:32:7-1126:32:8	SymColon
+id	1127:32:9-1132:32:14	false
+id	1133:32:15-1134:32:16	≡
+id	1135:32:17-1139:32:21	true
+sym	1140:32:22-1141:32:23	SymArrow
+id	1142:32:24-1143:32:25	⊥
+sym	1144:33:1-1144:33:1	SymVirtualSemi
+id	1144:33:1-1149:33:6	discr
+sym	1150:33:7-1151:33:8	SymOpenParen
+sym	1151:33:8-1152:33:9	SymCloseParen
+sym	1154:35:1-1154:35:1	SymVirtualSemi
+id	1154:35:1-1158:35:5	boom
+sym	1159:35:6-1160:35:7	SymColon
+id	1161:35:8-1162:35:9	⊥
+sym	1163:36:1-1163:36:1	SymVirtualSemi
+id	1163:36:1-1167:36:5	boom
+sym	1168:36:6-1169:36:7	SymEqual
+id	1170:36:8-1175:36:13	discr
+qid	1176:36:14-1181:36:19	1176:36:14-1178:36:16=M	1178:36:16-1181:36:19=lem
+#end	ok	107

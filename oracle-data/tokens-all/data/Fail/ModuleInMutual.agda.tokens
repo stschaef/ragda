@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Fail/ModuleInMutual.agda
+#filetype	AgdaFileType
+comment	2:2:1-56:2:55	-- Currently modules are not allowed in mutual blocks.
+comment	57:3:1-78:3:22	-- This might change.
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+kw	79:4:1-85:4:7	KwModule
+id	86:4:8-100:4:22	ModuleInMutual
+kw	101:4:23-106:4:28	KwWhere
+sym	108:6:1-108:6:1	SymOpenVirtualBrace
+sym	108:6:1-108:6:1	SymCloseVirtualBrace
+sym	108:6:1-108:6:1	SymVirtualSemi
+kw	108:6:1-114:6:7	KwMutual
+sym	117:7:3-117:7:3	SymOpenVirtualBrace
+kw	117:7:3-123:7:9	KwModule
+id	124:7:10-125:7:11	A
+kw	126:7:12-131:7:17	KwWhere
+sym	136:8:5-136:8:5	SymOpenVirtualBrace
+id	136:8:5-137:8:6	T
+sym	138:8:7-139:8:8	SymColon
+id	140:8:9-143:8:12	Set
+sym	144:8:13-146:8:15	SymArrow
+id	147:8:16-150:8:19	Set
+sym	155:9:5-155:9:5	SymVirtualSemi
+id	155:9:5-156:9:6	T
+id	157:9:7-158:9:8	A
+sym	159:9:9-160:9:10	SymEqual
+id	161:9:11-162:9:12	A
+sym	166:11:3-166:11:3	SymCloseVirtualBrace
+sym	166:11:3-166:11:3	SymVirtualSemi
+kw	166:11:3-172:11:9	KwModule
+id	173:11:10-174:11:11	B
+kw	175:11:12-180:11:17	KwWhere
+sym	185:12:5-185:12:5	SymOpenVirtualBrace
+id	185:12:5-186:12:6	U
+sym	187:12:7-188:12:8	SymColon
+id	189:12:9-192:12:12	Set
+sym	193:12:13-195:12:15	SymArrow
+id	196:12:16-199:12:19	Set
+sym	204:13:5-204:13:5	SymVirtualSemi
+id	204:13:5-205:13:6	U
+id	206:13:7-207:13:8	B
+sym	208:13:9-209:13:10	SymEqual
+id	210:13:11-211:13:12	B
+#end	ok	41

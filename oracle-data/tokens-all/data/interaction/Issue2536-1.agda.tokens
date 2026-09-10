@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	interaction/Issue2536-1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+id	1:1:1-3:1:3	id
+sym	4:1:4-5:1:5	SymColon
+id	6:1:6-9:1:9	Set
+sym	10:1:10-11:1:11	SymArrow
+id	12:1:12-15:1:15	Set
+sym	16:2:1-16:2:1	SymVirtualSemi
+id	16:2:1-18:2:3	id
+id	19:2:4-20:2:5	A
+sym	21:2:6-22:2:7	SymEqual
+id	23:2:8-24:2:9	A
+#end	ok	11

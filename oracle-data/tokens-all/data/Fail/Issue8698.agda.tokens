@@ -1,0 +1,165 @@
+#agda-tokens	1
+#file	Fail/Issue8698.agda
+#filetype	AgdaFileType
+comment	1:1:1-86:1:86	-- Andreas, 2026-09-01, issue #8698, found and MWE by Claude, reported by bdrisc-ant.
+comment	87:2:1-89:2:3	--
+comment	90:3:1-151:3:62	-- With-abstraction can change the type of a module parameter
+comment	152:4:1-225:4:74	-- (namely of a parameter that is not needed to type the with-expressions
+comment	226:5:1-259:5:34	-- but whose type mentions them).
+comment	260:6:1-327:6:68	-- A named where-module in such a with-clause would get a telescope
+comment	328:7:1-401:7:74	-- that lies about the module parameters, giving us a proof of absurdity.
+comment	402:8:1-404:8:3	--
+comment	405:9:1-473:9:69	-- Since Agda 2.9.0, named where-modules are disallowed under `with`
+comment	474:10:1-502:10:29	-- and `rewrite` altogether.
+sym	504:12:1-504:12:1	SymOpenVirtualBrace
+sym	504:12:1-507:12:4	SymOpenPragma
+kw	508:12:5-515:12:12	KwOPTIONS
+str	516:12:13-522:12:19	--safe
+str	523:12:20-534:12:31	--without-K
+sym	535:12:32-538:12:35	SymClosePragma
+sym	540:14:1-540:14:1	SymVirtualSemi
+kw	540:14:1-546:14:7	KwModule
+id	547:14:8-556:14:17	Issue8698
+kw	557:14:18-562:14:23	KwWhere
+sym	564:16:1-564:16:1	SymOpenVirtualBrace
+sym	564:16:1-564:16:1	SymCloseVirtualBrace
+sym	564:16:1-564:16:1	SymVirtualSemi
+kw	564:16:1-568:16:5	KwData
+id	569:16:6-570:16:7	⊥
+sym	571:16:8-572:16:9	SymColon
+id	573:16:10-576:16:13	Set
+kw	577:16:14-582:16:19	KwWhere
+sym	584:18:1-584:18:1	SymOpenVirtualBrace
+sym	584:18:1-584:18:1	SymCloseVirtualBrace
+sym	584:18:1-584:18:1	SymVirtualSemi
+kw	584:18:1-588:18:5	KwData
+id	589:18:6-590:18:7	⊤
+sym	591:18:8-592:18:9	SymColon
+id	593:18:10-596:18:13	Set
+kw	597:18:14-602:18:19	KwWhere
+sym	605:19:3-605:19:3	SymOpenVirtualBrace
+id	605:19:3-607:19:5	tt
+sym	608:19:6-609:19:7	SymColon
+id	610:19:8-611:19:9	⊤
+sym	613:21:1-613:21:1	SymCloseVirtualBrace
+sym	613:21:1-613:21:1	SymVirtualSemi
+kw	613:21:1-617:21:5	KwData
+id	618:21:6-622:21:10	Bool
+sym	623:21:11-624:21:12	SymColon
+id	625:21:13-628:21:16	Set
+kw	629:21:17-634:21:22	KwWhere
+sym	637:22:3-637:22:3	SymOpenVirtualBrace
+id	637:22:3-641:22:7	true
+sym	643:22:9-644:22:10	SymColon
+id	645:22:11-649:22:15	Bool
+sym	652:23:3-652:23:3	SymVirtualSemi
+id	652:23:3-657:23:8	false
+sym	658:23:9-659:23:10	SymColon
+id	660:23:11-664:23:15	Bool
+sym	666:25:1-666:25:1	SymCloseVirtualBrace
+sym	666:25:1-666:25:1	SymVirtualSemi
+id	666:25:1-669:25:4	neg
+sym	670:25:5-671:25:6	SymColon
+id	672:25:7-676:25:11	Bool
+sym	677:25:12-678:25:13	SymArrow
+id	679:25:14-683:25:18	Bool
+sym	684:26:1-684:26:1	SymVirtualSemi
+id	684:26:1-687:26:4	neg
+id	688:26:5-692:26:9	true
+sym	694:26:11-695:26:12	SymEqual
+id	696:26:13-701:26:18	false
+sym	702:27:1-702:27:1	SymVirtualSemi
+id	702:27:1-705:27:4	neg
+id	706:27:5-711:27:10	false
+sym	712:27:11-713:27:12	SymEqual
+id	714:27:13-718:27:17	true
+sym	720:29:1-720:29:1	SymVirtualSemi
+id	720:29:1-721:29:2	F
+sym	722:29:3-723:29:4	SymColon
+id	724:29:5-728:29:9	Bool
+sym	729:29:10-730:29:11	SymArrow
+id	731:29:12-734:29:15	Set
+sym	735:30:1-735:30:1	SymVirtualSemi
+id	735:30:1-736:30:2	F
+id	737:30:3-741:30:7	true
+sym	743:30:9-744:30:10	SymEqual
+id	745:30:11-746:30:12	⊥
+sym	747:31:1-747:31:1	SymVirtualSemi
+id	747:31:1-748:31:2	F
+id	749:31:3-754:31:8	false
+sym	755:31:9-756:31:10	SymEqual
+id	757:31:11-758:31:12	⊤
+sym	760:33:1-760:33:1	SymVirtualSemi
+kw	760:33:1-766:33:7	KwModule
+id	767:33:8-768:33:9	M
+sym	769:33:10-770:33:11	SymOpenParen
+id	770:33:11-771:33:12	b
+sym	772:33:13-773:33:14	SymColon
+id	774:33:15-778:33:19	Bool
+sym	778:33:19-779:33:20	SymCloseParen
+sym	780:33:21-781:33:22	SymOpenParen
+id	781:33:22-782:33:23	p
+sym	783:33:24-784:33:25	SymColon
+id	785:33:26-786:33:27	F
+sym	787:33:28-788:33:29	SymOpenParen
+id	788:33:29-791:33:32	neg
+id	792:33:33-793:33:34	b
+sym	793:33:34-794:33:35	SymCloseParen
+sym	794:33:35-795:33:36	SymCloseParen
+kw	796:33:37-801:33:42	KwWhere
+sym	805:35:3-805:35:3	SymOpenVirtualBrace
+id	805:35:3-808:35:6	get
+sym	809:35:7-810:35:8	SymColon
+id	811:35:9-812:35:10	F
+sym	813:35:11-814:35:12	SymOpenParen
+id	814:35:12-817:35:15	neg
+id	818:35:16-819:35:17	b
+sym	819:35:17-820:35:18	SymCloseParen
+sym	823:36:3-823:36:3	SymVirtualSemi
+id	823:36:3-826:36:6	get
+sym	827:36:7-828:36:8	SymEqual
+id	829:36:9-830:36:10	p
+comment	834:38:3-879:38:48	-- The with-abstraction gives p the type F w,
+comment	882:39:3-946:39:67	-- so in the following clause p : F false rather than F (neg b).
+sym	949:40:3-949:40:3	SymVirtualSemi
+id	949:40:3-952:40:6	foo
+sym	953:40:7-954:40:8	SymColon
+id	955:40:9-959:40:13	Bool
+sym	962:41:3-962:41:3	SymVirtualSemi
+id	962:41:3-965:41:6	foo
+kw	966:41:7-970:41:11	KwWith
+id	971:41:12-974:41:15	neg
+id	975:41:16-976:41:17	b
+sym	979:42:3-979:42:3	SymVirtualSemi
+sym	979:42:3-982:42:6	SymEllipsis
+sym	983:42:7-984:42:8	SymBar
+id	985:42:9-989:42:13	true
+sym	991:42:15-992:42:16	SymEqual
+id	993:42:17-997:42:21	true
+sym	1000:43:3-1000:43:3	SymVirtualSemi
+sym	1000:43:3-1003:43:6	SymEllipsis
+sym	1004:43:7-1005:43:8	SymBar
+id	1006:43:9-1011:43:14	false
+sym	1012:43:15-1013:43:16	SymEqual
+id	1014:43:17-1019:43:22	false
+kw	1024:44:5-1030:44:11	KwModule
+id	1031:44:12-1032:44:13	W
+kw	1033:44:14-1038:44:19	KwWhere
+sym	1043:45:5-1043:45:5	SymOpenVirtualBrace
+id	1043:45:5-1046:45:8	val
+sym	1047:45:9-1048:45:10	SymColon
+id	1049:45:11-1050:45:12	F
+sym	1051:45:13-1052:45:14	SymOpenParen
+id	1052:45:14-1055:45:17	neg
+id	1056:45:18-1057:45:19	b
+sym	1057:45:19-1058:45:20	SymCloseParen
+comment	1061:45:23-1113:45:75	-- elaborated via the ill-typed application  get b p
+sym	1118:46:5-1118:46:5	SymVirtualSemi
+id	1118:46:5-1121:46:8	val
+sym	1122:46:9-1123:46:10	SymEqual
+id	1124:46:11-1127:46:14	get
+comment	1129:48:1-1204:48:76	-- Without the check, M.W would get the telescope (b : Bool) (p : F false),
+comment	1205:49:1-1247:49:43	-- so the following would be a proof of ⊥:
+comment	1249:51:1-1260:51:12	-- boom : ⊥
+comment	1261:52:1-1287:52:27	-- boom = M.W.val false tt
+#end	ok	161

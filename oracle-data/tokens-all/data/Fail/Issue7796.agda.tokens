@@ -1,0 +1,45 @@
+#agda-tokens	1
+#file	Fail/Issue7796.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-04-12, issue #7796
+comment	37:2:1-90:2:54	-- Do not print guardedness hint in termination error
+comment	91:3:1-138:3:48	-- when guardedness is explicitly switched off.
+sym	140:5:1-140:5:1	SymOpenVirtualBrace
+sym	140:5:1-143:5:4	SymOpenPragma
+kw	144:5:5-151:5:12	KwOPTIONS
+str	152:5:13-168:5:29	--no-guardedness
+sym	169:5:30-172:5:33	SymClosePragma
+comment	174:7:1-221:7:48	-- {-# OPTIONS -v tc.warning.termination:50 #-}
+sym	223:9:1-223:9:1	SymVirtualSemi
+kw	223:9:1-229:9:7	KwRecord
+id	230:9:8-231:9:9	U
+sym	232:9:10-233:9:11	SymColon
+id	234:9:12-237:9:15	Set
+kw	238:9:16-243:9:21	KwWhere
+sym	246:10:3-246:10:3	SymOpenVirtualBrace
+kw	246:10:3-257:10:14	KwCoInductive
+sym	260:11:3-260:11:3	SymVirtualSemi
+kw	260:11:3-265:11:8	KwField
+sym	266:11:9-266:11:9	SymOpenVirtualBrace
+id	266:11:9-269:11:12	out
+sym	270:11:13-271:11:14	SymColon
+id	272:11:15-273:11:16	U
+sym	275:13:1-275:13:1	SymCloseVirtualBrace
+sym	275:13:1-275:13:1	SymCloseVirtualBrace
+sym	275:13:1-275:13:1	SymVirtualSemi
+id	275:13:1-276:13:2	u
+sym	277:13:3-278:13:4	SymColon
+id	279:13:5-280:13:6	U
+sym	281:14:1-281:14:1	SymVirtualSemi
+id	281:14:1-282:14:2	u
+sym	283:14:3-284:14:4	SymDot
+qid	284:14:4-289:14:9	284:14:4-286:14:6=U	286:14:6-289:14:9=out
+sym	290:14:10-291:14:11	SymEqual
+id	292:14:12-293:14:13	u
+comment	295:16:1-340:16:46	-- Expecting error without --guardedness hint
+comment	341:17:1-369:17:29	-- error: [TerminationIssue]
+comment	370:18:1-429:18:60	-- Termination checking failed for the following functions:
+comment	430:19:1-436:19:7	--   u
+comment	437:20:1-458:20:22	-- Problematic calls:
+comment	459:21:1-465:21:7	--   u
+#end	ok	41

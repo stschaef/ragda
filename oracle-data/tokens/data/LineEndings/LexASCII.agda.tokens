@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	LineEndings/LexASCII.agda
+#filetype	AgdaFileType
+comment	1:1:1-28:1:28	-- All 256 ASCII characters
+sym	30:3:1-30:3:1	SymOpenVirtualBrace
+kw	30:3:1-36:3:7	KwModule
+qid	37:3:8-57:3:28	37:3:8-49:3:20=LineEndings	49:3:20-57:3:28=LexASCII
+kw	58:3:29-63:3:34	KwWhere
+comment	65:5:1-418:32:3	{- In Block comment:\n\nControl characters 0-31\n\n\x00\x01\x02\x03\x04\x05\x06\x07\x08\n\x0b\n\n\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\n\nRest of 7-bit ASCII\n\n !"#$%&'()*+,-./0123456789:;<=>?\n@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_\n`abcdefghijklmnopqrstuvwxyz{|}~\x7f\n\n8-Bit ASCII\n\n\n\n\n\n\n\n ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿\nÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß\nàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\n\n-}
+comment	420:34:1-439:34:20	-- In line comments
+comment	441:36:1-453:36:13	-- \x00\x01\x02\x03\x04\x05\x06\x07\x08
+comment	454:37:1-458:37:5	-- \x0b
+comment	460:39:1-481:39:22	-- \x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f
+comment	483:41:1-518:41:36	--  !"#$%&'()*+,-./0123456789:;<=>?
+comment	519:42:1-554:42:36	-- @ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_
+comment	555:43:1-590:43:36	-- `abcdefghijklmnopqrstuvwxyz{|}~\x7f
+comment	592:45:1-600:45:9	-- 
+comment	602:47:1-673:47:72	-- Note: Agda translates the following character (decimal: 133 xd: x85)
+comment	674:48:1-726:48:53	-- into a new line, see function convertLineEndings.
+comment	728:50:1-731:50:4	-- 
+comment	734:53:1-739:53:6	-- 
+comment	740:54:1-751:54:12	-- 
+comment	752:55:1-763:55:12	-- 
+comment	764:56:1-775:56:12	-- 
+comment	777:58:1-812:58:36	--  ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿
+comment	813:59:1-848:59:36	-- ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß
+comment	849:60:1-884:60:36	-- àáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ
+comment	886:62:1-891:62:6	-- -}
+sym	892:63:1-892:63:1	SymOpenVirtualBrace
+sym	892:63:1-892:63:1	SymCloseVirtualBrace
+#end	ok	27

@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Fail/Sections-15.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-20:1:20=Common	20:1:20-27:1:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+id	29:3:1-33:3:5	test
+sym	34:3:6-35:3:7	SymColon
+id	36:3:8-40:3:12	Bool
+sym	41:3:13-42:3:14	SymArrow
+id	43:3:15-46:3:18	Nat
+sym	47:4:1-47:4:1	SymVirtualSemi
+id	47:4:1-51:4:5	test
+sym	52:4:6-53:4:7	SymEqual
+id	54:4:8-61:4:15	if_then
+lit	62:4:16-63:4:17	LitNat	4
+qid	64:4:18-83:4:37	64:4:18-71:4:25=Common	71:4:25-79:4:33=Prelude	79:4:33-83:4:37=else
+lit	84:4:38-85:4:39	LitNat	5
+#end	ok	17

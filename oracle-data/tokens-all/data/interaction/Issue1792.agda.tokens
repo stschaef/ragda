@@ -1,0 +1,182 @@
+#agda-tokens	1
+#file	interaction/Issue1792.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-02-04
+comment	24:2:1-68:2:45	-- Printing of overapplied operator patterns
+comment	70:4:1-103:4:34	-- Expected results see comments.
+comment	105:6:1-142:6:38	-- {-# OPTIONS -v reify.clause:60 #-}
+sym	144:8:1-144:8:1	SymOpenVirtualBrace
+id	144:8:1-148:8:5	_fun
+sym	149:8:6-150:8:7	SymColon
+sym	151:8:8-152:8:9	SymOpenParen
+id	152:8:9-153:8:10	A
+sym	154:8:11-155:8:12	SymColon
+id	156:8:13-159:8:16	Set
+sym	159:8:16-160:8:17	SymCloseParen
+sym	161:8:18-162:8:19	SymArrow
+id	163:8:20-166:8:23	Set
+sym	167:9:1-167:9:1	SymVirtualSemi
+id	167:9:1-171:9:5	_fun
+sym	172:9:6-173:9:7	SymEqual
+sym	174:9:8-178:9:12	SymQuestionMark
+comment	179:10:1-199:10:21	-- C-c C-c RET gives
+comment	200:11:1-202:11:3	--
+comment	203:12:1-215:12:13	-- A fun = ?
+sym	218:15:1-218:15:1	SymVirtualSemi
+id	218:15:1-224:15:7	_nofun
+sym	225:15:8-226:15:9	SymColon
+sym	227:15:10-228:15:11	SymOpenParen
+id	228:15:11-229:15:12	A
+sym	230:15:13-231:15:14	SymColon
+id	232:15:15-236:15:19	Set₁
+sym	236:15:19-237:15:20	SymCloseParen
+sym	238:15:21-239:15:22	SymOpenParen
+id	239:15:22-240:15:23	B
+sym	241:15:24-242:15:25	SymColon
+id	243:15:26-247:15:30	Set₁
+sym	247:15:30-248:15:31	SymCloseParen
+sym	249:15:32-250:15:33	SymArrow
+id	251:15:34-255:15:38	Set₁
+sym	256:16:1-256:16:1	SymVirtualSemi
+id	256:16:1-262:16:7	_nofun
+sym	263:16:8-264:16:9	SymEqual
+sym	265:16:10-269:16:14	SymQuestionMark
+comment	270:17:1-290:17:21	-- C-c C-c RET gives
+comment	291:18:1-293:18:3	--
+comment	294:19:1-312:19:19	-- (A nofun) B = ?
+sym	314:21:1-314:21:1	SymVirtualSemi
+kw	314:21:1-320:21:7	KwModule
+id	321:21:8-326:21:13	Works
+kw	327:21:14-332:21:19	KwWhere
+sym	336:23:3-336:23:3	SymOpenVirtualBrace
+kw	336:23:3-342:23:9	KwRecord
+id	343:23:10-347:23:14	Safe
+sym	348:23:15-349:23:16	SymColon
+id	350:23:17-354:23:21	Set₁
+kw	355:23:22-360:23:27	KwWhere
+sym	365:24:5-365:24:5	SymOpenVirtualBrace
+kw	365:24:5-370:24:10	KwField
+sym	371:24:11-371:24:11	SymOpenVirtualBrace
+id	371:24:11-378:24:18	<_>safe
+sym	379:24:19-380:24:20	SymColon
+id	381:24:21-384:24:24	Set
+sym	387:25:3-387:25:3	SymCloseVirtualBrace
+sym	387:25:3-387:25:3	SymCloseVirtualBrace
+sym	387:25:3-387:25:3	SymVirtualSemi
+kw	387:25:3-391:25:7	KwOpen
+id	392:25:8-396:25:12	Safe
+sym	400:27:3-400:27:3	SymVirtualSemi
+id	400:27:3-406:27:9	mixfix
+sym	407:27:10-408:27:11	SymColon
+id	409:27:12-413:27:16	Safe
+sym	416:28:3-416:28:3	SymVirtualSemi
+id	416:28:3-422:28:9	mixfix
+sym	423:28:10-424:28:11	SymEqual
+sym	425:28:12-429:28:16	SymQuestionMark
+comment	432:29:3-452:29:23	-- C-c C-c RET gives
+comment	455:30:3-457:30:5	--
+comment	460:31:3-479:31:22	--   < mixfix >safe
+sym	481:33:1-481:33:1	SymCloseVirtualBrace
+sym	481:33:1-481:33:1	SymVirtualSemi
+kw	481:33:1-487:33:7	KwRecord
+id	488:33:8-492:33:12	Safe
+sym	493:33:13-494:33:14	SymColon
+id	495:33:15-499:33:19	Set₁
+kw	500:33:20-505:33:25	KwWhere
+sym	508:34:3-508:34:3	SymOpenVirtualBrace
+kw	508:34:3-513:34:8	KwField
+sym	514:34:9-514:34:9	SymOpenVirtualBrace
+id	514:34:9-521:34:16	<_>safe
+sym	522:34:17-523:34:18	SymColon
+id	524:34:19-527:34:22	Set
+sym	528:34:23-529:34:24	SymArrow
+id	530:34:25-533:34:28	Set
+sym	534:35:1-534:35:1	SymCloseVirtualBrace
+sym	534:35:1-534:35:1	SymCloseVirtualBrace
+sym	534:35:1-534:35:1	SymVirtualSemi
+kw	534:35:1-538:35:5	KwOpen
+id	539:35:6-543:35:10	Safe
+sym	545:37:1-545:37:1	SymVirtualSemi
+id	545:37:1-551:37:7	mixfix
+sym	552:37:8-553:37:9	SymColon
+id	554:37:10-558:37:14	Safe
+sym	559:38:1-559:38:1	SymVirtualSemi
+id	559:38:1-560:38:2	<
+id	561:38:3-567:38:9	mixfix
+id	568:38:10-573:38:15	>safe
+sym	574:38:16-575:38:17	SymEqual
+sym	576:38:18-580:38:22	SymQuestionMark
+comment	581:39:1-601:39:21	-- C-c C-c RET gives
+comment	602:40:1-604:40:3	--
+comment	605:41:1-626:41:22	--   < mixfix >safe x
+sym	628:43:1-628:43:1	SymVirtualSemi
+id	628:43:1-631:43:4	_+_
+sym	632:43:5-633:43:6	SymColon
+sym	634:43:7-635:43:8	SymOpenParen
+id	635:43:8-636:43:9	A
+id	637:43:10-638:43:11	B
+id	639:43:12-640:43:13	C
+sym	641:43:14-642:43:15	SymColon
+id	643:43:16-646:43:19	Set
+sym	646:43:19-647:43:20	SymCloseParen
+sym	648:43:21-649:43:22	SymArrow
+id	650:43:23-653:43:26	Set
+sym	654:44:1-654:44:1	SymVirtualSemi
+id	654:44:1-657:44:4	_+_
+sym	658:44:5-659:44:6	SymEqual
+sym	660:44:7-664:44:11	SymQuestionMark
+comment	665:45:1-685:45:21	-- C-c C-c RET gives
+comment	686:46:1-688:46:3	--
+comment	689:47:1-707:47:19	--   (A + B) C = ?
+sym	709:49:1-709:49:1	SymVirtualSemi
+id	709:49:1-711:49:3	-_
+sym	712:49:4-713:49:5	SymColon
+sym	714:49:6-715:49:7	SymOpenParen
+id	715:49:7-716:49:8	A
+id	717:49:9-718:49:10	B
+sym	719:49:11-720:49:12	SymColon
+id	721:49:13-724:49:16	Set
+sym	724:49:16-725:49:17	SymCloseParen
+sym	726:49:18-727:49:19	SymArrow
+id	729:49:21-732:49:24	Set
+sym	733:50:1-733:50:1	SymVirtualSemi
+id	733:50:1-735:50:3	-_
+sym	736:50:4-737:50:5	SymEqual
+sym	738:50:6-742:50:10	SymQuestionMark
+comment	743:51:1-763:51:21	-- C-c C-c RET gives
+comment	764:52:1-766:52:3	--
+comment	767:53:1-783:53:17	--   (- A) B = ?
+sym	785:55:1-785:55:1	SymVirtualSemi
+kw	785:55:1-789:55:5	KwData
+id	790:55:6-791:55:7	D
+sym	792:55:8-793:55:9	SymColon
+id	794:55:10-797:55:13	Set
+kw	798:55:14-803:55:19	KwWhere
+sym	806:56:3-806:56:3	SymOpenVirtualBrace
+id	806:56:3-809:56:6	_*_
+sym	810:56:7-811:56:8	SymColon
+sym	812:56:9-813:56:10	SymOpenParen
+id	813:56:10-814:56:11	x
+id	815:56:12-816:56:13	y
+id	817:56:14-818:56:15	z
+sym	819:56:16-820:56:17	SymColon
+id	821:56:18-822:56:19	D
+sym	822:56:19-823:56:20	SymCloseParen
+sym	824:56:21-825:56:22	SymArrow
+id	826:56:23-827:56:24	D
+sym	829:58:1-829:58:1	SymCloseVirtualBrace
+sym	829:58:1-829:58:1	SymVirtualSemi
+id	829:58:1-835:58:7	splitP
+sym	836:58:8-837:58:9	SymColon
+id	838:58:10-839:58:11	D
+sym	840:58:12-841:58:13	SymArrow
+id	842:58:14-843:58:15	D
+sym	844:59:1-844:59:1	SymVirtualSemi
+id	844:59:1-850:59:7	splitP
+id	851:59:8-852:59:9	d
+sym	853:59:10-854:59:11	SymEqual
+sym	855:59:12-861:59:18	SymQuestionMark
+comment	862:60:1-886:60:25	-- C-c C-c [d RET] gives
+comment	887:61:1-889:61:3	--
+comment	890:62:1-919:62:30	--   splitP ((d * d₁) d₂) = ?
+#end	ok	178

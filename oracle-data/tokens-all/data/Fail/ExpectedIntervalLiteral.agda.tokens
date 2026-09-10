@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Fail/ExpectedIntervalLiteral.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-08-01
+comment	24:2:1-64:2:41	-- Trigger error ExpectedIntervalLiteral
+sym	66:4:1-66:4:1	SymOpenVirtualBrace
+sym	66:4:1-69:4:4	SymOpenPragma
+kw	70:4:5-77:4:12	KwOPTIONS
+str	78:4:13-87:4:22	--cubical
+sym	88:4:23-91:4:26	SymClosePragma
+sym	93:6:1-93:6:1	SymVirtualSemi
+kw	93:6:1-97:6:5	KwOpen
+kw	98:6:6-104:6:12	KwImport
+qid	105:6:13-130:6:38	105:6:13-110:6:18=Agda	110:6:18-118:6:26=Builtin	118:6:26-126:6:34=Cubical	126:6:34-130:6:38=Path
+sym	131:7:1-131:7:1	SymVirtualSemi
+kw	131:7:1-135:7:5	KwOpen
+kw	136:7:6-142:7:12	KwImport
+qid	143:7:13-165:7:35	143:7:13-148:7:18=Agda	148:7:18-158:7:28=Primitive	158:7:28-165:7:35=Cubical
+sym	167:9:1-167:9:1	SymVirtualSemi
+kw	167:9:1-176:9:10	KwPostulate
+sym	179:10:3-179:10:3	SymOpenVirtualBrace
+id	179:10:3-182:10:6	foo
+sym	183:10:7-184:10:8	SymColon
+id	185:10:9-186:10:10	I
+sym	188:12:1-188:12:1	SymCloseVirtualBrace
+sym	188:12:1-188:12:1	SymVirtualSemi
+id	188:12:1-191:12:4	_∙_
+sym	192:12:5-193:12:6	SymColon
+kw	194:12:7-195:12:8	KwForall
+sym	196:12:9-197:12:10	SymOpenBrace
+id	197:12:10-198:12:11	ℓ
+sym	198:12:11-199:12:12	SymCloseBrace
+sym	200:12:13-201:12:14	SymOpenBrace
+id	201:12:14-202:12:15	A
+sym	203:12:16-204:12:17	SymColon
+id	205:12:18-208:12:21	Set
+id	209:12:22-210:12:23	ℓ
+sym	210:12:23-211:12:24	SymCloseBrace
+sym	212:12:25-213:12:26	SymOpenBrace
+id	213:12:26-214:12:27	x
+id	215:12:28-216:12:29	y
+id	217:12:30-218:12:31	z
+sym	219:12:32-220:12:33	SymColon
+id	221:12:34-222:12:35	A
+sym	222:12:35-223:12:36	SymCloseBrace
+sym	224:12:37-225:12:38	SymArrow
+id	226:12:39-227:12:40	x
+id	228:12:41-229:12:42	≡
+id	230:12:43-231:12:44	y
+sym	232:12:45-233:12:46	SymArrow
+id	234:12:47-235:12:48	y
+id	236:12:49-237:12:50	≡
+id	238:12:51-239:12:52	z
+sym	240:12:53-241:12:54	SymArrow
+id	242:12:55-243:12:56	x
+id	244:12:57-245:12:58	≡
+id	246:12:59-247:12:60	z
+sym	248:13:1-248:13:1	SymVirtualSemi
+sym	248:13:1-249:13:2	SymOpenParen
+id	249:13:2-250:13:3	p
+id	251:13:4-252:13:5	∙
+id	253:13:6-254:13:7	q
+sym	254:13:7-255:13:8	SymCloseParen
+id	256:13:9-257:13:10	i
+sym	258:13:11-259:13:12	SymEqual
+id	260:13:13-269:13:22	primHComp
+sym	272:14:3-273:14:4	SymOpenParen
+sym	273:14:4-274:14:5	SymLambda
+kw	275:14:6-280:14:11	KwWhere
+sym	286:15:6-286:15:6	SymOpenVirtualBrace
+id	286:15:6-287:15:7	j
+sym	288:15:8-289:15:9	SymOpenParen
+id	289:15:9-290:15:10	i
+sym	291:15:11-292:15:12	SymEqual
+id	293:15:13-295:15:15	i0
+sym	295:15:15-296:15:16	SymCloseParen
+sym	297:15:17-298:15:18	SymArrow
+id	299:15:19-300:15:20	p
+id	301:15:21-303:15:23	i0
+sym	309:16:6-309:16:6	SymVirtualSemi
+id	309:16:6-310:16:7	j
+sym	311:16:8-312:16:9	SymOpenParen
+id	312:16:9-313:16:10	i
+sym	314:16:11-315:16:12	SymEqual
+id	316:16:13-319:16:16	foo
+sym	319:16:16-320:16:17	SymCloseParen
+sym	321:16:18-322:16:19	SymArrow
+id	323:16:20-324:16:21	q
+id	325:16:22-326:16:23	j
+sym	326:16:23-327:16:24	SymCloseParen
+sym	330:17:3-330:17:3	SymCloseVirtualBrace
+sym	330:17:3-331:17:4	SymOpenParen
+id	331:17:4-332:17:5	p
+id	333:17:6-334:17:7	i
+sym	334:17:7-335:17:8	SymCloseParen
+comment	337:19:1-355:19:19	-- Expected error:
+#end	ok	93

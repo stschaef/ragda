@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Issue2462.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-02-15, issue #2462
+comment	37:2:1-84:2:48	-- Overloaded postfix projection should resolve
+sym	86:4:1-86:4:1	SymOpenVirtualBrace
+kw	86:4:1-95:4:10	KwPostulate
+sym	98:5:3-98:5:3	SymOpenVirtualBrace
+id	98:5:3-99:5:4	A
+sym	100:5:5-101:5:6	SymColon
+id	102:5:7-105:5:10	Set
+sym	107:7:1-107:7:1	SymCloseVirtualBrace
+sym	107:7:1-107:7:1	SymVirtualSemi
+kw	107:7:1-113:7:7	KwRecord
+id	114:7:8-115:7:9	R
+sym	116:7:10-117:7:11	SymColon
+id	118:7:12-121:7:15	Set
+kw	122:7:16-127:7:21	KwWhere
+sym	130:8:3-130:8:3	SymOpenVirtualBrace
+kw	130:8:3-141:8:14	KwConstructor
+id	142:8:15-145:8:18	mkR
+sym	148:9:3-148:9:3	SymVirtualSemi
+kw	148:9:3-153:9:8	KwField
+sym	154:9:9-154:9:9	SymOpenVirtualBrace
+id	154:9:9-155:9:10	f
+sym	156:9:11-157:9:12	SymColon
+id	158:9:13-159:9:14	A
+sym	160:10:1-160:10:1	SymCloseVirtualBrace
+sym	160:10:1-160:10:1	SymCloseVirtualBrace
+sym	160:10:1-160:10:1	SymVirtualSemi
+kw	160:10:1-164:10:5	KwOpen
+id	165:10:6-166:10:7	R
+sym	168:12:1-168:12:1	SymVirtualSemi
+kw	168:12:1-174:12:7	KwRecord
+id	175:12:8-176:12:9	S
+sym	177:12:10-178:12:11	SymColon
+id	179:12:12-182:12:15	Set
+kw	183:12:16-188:12:21	KwWhere
+sym	191:13:3-191:13:3	SymOpenVirtualBrace
+kw	191:13:3-196:13:8	KwField
+sym	197:13:9-197:13:9	SymOpenVirtualBrace
+id	197:13:9-198:13:10	f
+sym	199:13:11-200:13:12	SymColon
+id	201:13:13-202:13:14	R
+sym	203:14:1-203:14:1	SymCloseVirtualBrace
+sym	203:14:1-203:14:1	SymCloseVirtualBrace
+sym	203:14:1-203:14:1	SymVirtualSemi
+kw	203:14:1-207:14:5	KwOpen
+id	208:14:6-209:14:7	S
+sym	211:16:1-211:16:1	SymVirtualSemi
+id	211:16:1-215:16:5	test
+sym	216:16:6-217:16:7	SymColon
+id	218:16:8-219:16:9	S
+sym	220:16:10-221:16:11	SymArrow
+id	222:16:12-223:16:13	A
+sym	224:17:1-224:17:1	SymVirtualSemi
+id	224:17:1-228:17:5	test
+id	229:17:6-230:17:7	s
+sym	231:17:8-232:17:9	SymEqual
+kw	233:17:10-236:17:13	KwLet
+sym	237:17:14-237:17:14	SymOpenVirtualBrace
+id	237:17:14-240:17:17	mkR
+id	241:17:18-242:17:19	x
+sym	243:17:20-244:17:21	SymEqual
+id	245:17:22-246:17:23	s
+sym	247:17:24-248:17:25	SymDot
+id	248:17:25-249:17:26	f
+kw	250:17:27-252:17:29	KwIn
+id	253:17:30-254:17:31	x
+comment	256:19:1-269:19:14	-- Error WAS:
+comment	270:20:1-340:20:71	-- Cannot resolve overloaded projection f because it is not applied to
+comment	341:21:1-362:21:22	-- a visible argument
+comment	363:22:1-395:22:33	-- when inferring the type of .f
+#end	ok	70

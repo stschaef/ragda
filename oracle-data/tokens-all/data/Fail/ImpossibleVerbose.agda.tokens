@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/ImpossibleVerbose.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-15:1:15	-v
+str	16:1:16-29:1:29	impossible:10
+sym	30:1:30-33:1:33	SymClosePragma
+sym	35:3:1-35:3:1	SymVirtualSemi
+kw	35:3:1-41:3:7	KwModule
+id	42:3:8-59:3:25	ImpossibleVerbose
+kw	60:3:26-65:3:31	KwWhere
+comment	67:5:1-129:5:63	-- The only way to trigger an __IMPOSSIBLE__ that isn't a bug.
+sym	130:6:1-130:6:1	SymOpenVirtualBrace
+sym	130:6:1-130:6:1	SymCloseVirtualBrace
+sym	130:6:1-130:6:1	SymVirtualSemi
+sym	130:6:1-133:6:4	SymOpenPragma
+kw	134:6:5-144:6:15	KwIMPOSSIBLE
+str	145:6:16-149:6:20	This
+str	150:6:21-157:6:28	message
+str	158:6:29-164:6:35	should
+str	165:6:36-167:6:38	be
+str	168:6:39-181:6:52	debug-printed
+str	182:6:53-186:6:57	with
+str	187:6:58-193:6:64	option
+str	194:6:65-197:6:68	'-v
+str	198:6:69-213:6:84	impossible:10'.
+sym	214:6:85-217:6:88	SymClosePragma
+#end	ok	26

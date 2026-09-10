@@ -1,0 +1,59 @@
+#agda-tokens	1
+#file	Issue3933.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-05-18, issue #3933
+comment	37:2:1-39:2:3	--
+comment	40:3:1-102:3:63	-- Duplicate imports of the same modules should be cumulative,
+comment	103:4:1-149:4:47	-- rather than overwriting the previous scope.
+sym	151:6:1-151:6:1	SymOpenVirtualBrace
+sym	151:6:1-154:6:4	SymOpenPragma
+kw	155:6:5-162:6:12	KwOPTIONS
+str	163:6:13-165:6:15	-v
+str	166:6:16-181:6:31	scope.import:10
+sym	182:6:32-185:6:35	SymClosePragma
+sym	186:7:1-186:7:1	SymVirtualSemi
+sym	186:7:1-189:7:4	SymOpenPragma
+kw	190:7:5-197:7:12	KwOPTIONS
+str	198:7:13-200:7:15	-v
+str	201:7:16-215:7:30	scope:clash:20
+sym	216:7:31-219:7:34	SymClosePragma
+sym	221:9:1-221:9:1	SymVirtualSemi
+kw	221:9:1-225:9:5	KwOpen
+kw	226:9:6-232:9:12	KwImport
+qid	233:9:13-249:9:29	233:9:13-238:9:18=Agda	238:9:18-246:9:26=Builtin	246:9:26-249:9:29=Nat
+kw	250:9:30-255:9:35	KwUsing
+sym	256:9:36-257:9:37	SymOpenParen
+sym	257:9:37-258:9:38	SymCloseParen
+sym	260:11:1-260:11:1	SymVirtualSemi
+id	260:11:1-263:11:4	Nat
+sym	265:11:6-266:11:7	SymEqual
+qid	267:11:8-287:11:28	267:11:8-272:11:13=Agda	272:11:13-280:11:21=Builtin	280:11:21-284:11:25=Nat	284:11:25-287:11:28=Nat
+sym	288:12:1-288:12:1	SymVirtualSemi
+id	288:12:1-292:12:5	zero
+sym	293:12:6-294:12:7	SymEqual
+qid	295:12:8-316:12:29	295:12:8-300:12:13=Agda	300:12:13-308:12:21=Builtin	308:12:21-312:12:25=Nat	312:12:25-316:12:29=zero
+sym	318:14:1-318:14:1	SymVirtualSemi
+kw	318:14:1-324:14:7	KwImport
+qid	325:14:8-341:14:24	325:14:8-330:14:13=Agda	330:14:13-338:14:21=Builtin	338:14:21-341:14:24=Nat
+kw	342:14:25-347:14:30	KwUsing
+sym	348:14:31-349:14:32	SymOpenParen
+sym	349:14:32-350:14:33	SymCloseParen
+sym	352:16:1-352:16:1	SymVirtualSemi
+id	352:16:1-357:16:6	works
+sym	358:16:7-359:16:8	SymColon
+id	360:16:9-363:16:12	Nat
+sym	364:17:1-364:17:1	SymVirtualSemi
+id	364:17:1-369:17:6	works
+sym	370:17:7-371:17:8	SymEqual
+id	372:17:9-376:17:13	zero
+sym	378:19:1-378:19:1	SymVirtualSemi
+id	378:19:1-382:19:5	test
+sym	383:19:6-384:19:7	SymColon
+qid	385:19:8-405:19:28	385:19:8-390:19:13=Agda	390:19:13-398:19:21=Builtin	398:19:21-402:19:25=Nat	402:19:25-405:19:28=Nat
+sym	406:20:1-406:20:1	SymVirtualSemi
+id	406:20:1-410:20:5	test
+sym	411:20:6-412:20:7	SymEqual
+qid	413:20:8-434:20:29	413:20:8-418:20:13=Agda	418:20:13-426:20:21=Builtin	426:20:21-430:20:25=Nat	430:20:25-434:20:29=zero
+comment	436:22:1-483:22:48	-- Used to fail since the second import emptied
+comment	484:23:1-527:23:44	-- the contents of module Agda.Builtin.Nat.
+#end	ok	55

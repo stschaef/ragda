@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/UnequalPolarity.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-23:1:23	--polarity
+sym	24:1:24-27:1:27	SymClosePragma
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-35:3:7	KwModule
+id	36:3:8-51:3:23	UnequalPolarity
+kw	52:3:24-57:3:29	KwWhere
+sym	59:5:1-59:5:1	SymOpenVirtualBrace
+sym	59:5:1-59:5:1	SymCloseVirtualBrace
+sym	59:5:1-59:5:1	SymVirtualSemi
+id	59:5:1-60:5:2	f
+sym	61:5:3-62:5:4	SymColon
+sym	63:5:5-64:5:6	SymOpenParen
+sym	64:5:6-65:5:7	SymAs
+id	65:5:7-67:5:9	++
+id	68:5:10-69:5:11	A
+sym	70:5:12-71:5:13	SymColon
+id	72:5:14-75:5:17	Set
+sym	75:5:17-76:5:18	SymCloseParen
+sym	77:5:19-78:5:20	SymArrow
+id	79:5:21-82:5:24	Set
+sym	83:6:1-83:6:1	SymVirtualSemi
+id	83:6:1-84:6:2	f
+id	85:6:3-86:6:4	X
+sym	87:6:5-88:6:6	SymEqual
+id	89:6:7-90:6:8	X
+sym	92:8:1-92:8:1	SymVirtualSemi
+id	92:8:1-93:8:2	g
+sym	94:8:3-95:8:4	SymColon
+id	96:8:5-99:8:8	Set
+sym	100:8:9-101:8:10	SymArrow
+id	102:8:11-105:8:14	Set
+sym	106:9:1-106:9:1	SymVirtualSemi
+id	106:9:1-107:9:2	g
+sym	108:9:3-109:9:4	SymEqual
+id	110:9:5-111:9:6	f
+#end	ok	38

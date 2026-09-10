@@ -1,0 +1,137 @@
+#agda-tokens	1
+#file	Fail/Issue3677.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-12-17, issue #3677
+comment	37:2:1-103:2:67	-- The example is shrunk from a real-world case of Oskar (oskeri).
+comment	104:3:1-174:3:71	-- He said he stared 20 minutes at the error before finding the cause.
+sym	176:5:1-176:5:1	SymOpenVirtualBrace
+kw	176:5:1-185:5:10	KwPostulate
+sym	188:6:3-188:6:3	SymOpenVirtualBrace
+id	188:6:3-190:6:5	▸_
+sym	198:6:13-199:6:14	SymColon
+sym	200:6:15-201:6:16	SymOpenParen
+id	201:6:16-202:6:17	A
+sym	209:6:24-210:6:25	SymColon
+id	211:6:26-214:6:29	Set
+sym	214:6:29-215:6:30	SymCloseParen
+sym	216:6:31-217:6:32	SymArrow
+id	218:6:33-221:6:36	Set
+sym	224:7:3-224:7:3	SymVirtualSemi
+id	224:7:3-227:7:6	_,_
+sym	234:7:13-235:7:14	SymColon
+sym	236:7:15-237:7:16	SymOpenParen
+id	237:7:16-238:7:17	A
+id	239:7:18-240:7:19	B
+sym	245:7:24-246:7:25	SymColon
+id	247:7:26-250:7:29	Set
+sym	250:7:29-251:7:30	SymCloseParen
+sym	252:7:31-253:7:32	SymArrow
+id	254:7:33-257:7:36	Set
+sym	260:8:3-260:8:3	SymVirtualSemi
+id	260:8:3-269:8:12	⟨_,_,_,_⟩
+sym	270:8:13-271:8:14	SymColon
+sym	272:8:15-273:8:16	SymOpenParen
+id	273:8:16-274:8:17	A
+id	275:8:18-276:8:19	B
+id	277:8:20-278:8:21	C
+id	279:8:22-280:8:23	D
+sym	281:8:24-282:8:25	SymColon
+id	283:8:26-286:8:29	Set
+sym	286:8:29-287:8:30	SymCloseParen
+sym	288:8:31-289:8:32	SymArrow
+id	290:8:33-293:8:36	Set
+sym	296:9:3-296:9:3	SymVirtualSemi
+id	296:9:3-301:9:8	_⊢_∷_
+sym	306:9:13-307:9:14	SymColon
+sym	308:9:15-309:9:16	SymOpenParen
+id	309:9:16-310:9:17	A
+id	311:9:18-312:9:19	B
+id	313:9:20-314:9:21	C
+sym	317:9:24-318:9:25	SymColon
+id	319:9:26-322:9:29	Set
+sym	322:9:29-323:9:30	SymCloseParen
+sym	324:9:31-325:9:32	SymArrow
+id	326:9:33-329:9:36	Set
+sym	332:10:3-332:10:3	SymVirtualSemi
+id	332:10:3-337:10:8	Final
+sym	342:10:13-343:10:14	SymColon
+sym	344:10:15-345:10:16	SymOpenParen
+id	345:10:16-346:10:17	A
+sym	353:10:24-354:10:25	SymColon
+id	355:10:26-358:10:29	Set
+sym	358:10:29-359:10:30	SymCloseParen
+sym	360:10:31-361:10:32	SymArrow
+id	362:10:33-365:10:36	Set
+sym	367:12:1-367:12:1	SymCloseVirtualBrace
+sym	367:12:1-367:12:1	SymVirtualSemi
+kw	367:12:1-373:12:7	KwInfixR
+lit	374:12:8-375:12:9	LitNat	4
+id	376:12:10-379:12:13	_,_
+sym	381:14:1-381:14:1	SymVirtualSemi
+kw	381:14:1-390:14:10	KwPostulate
+sym	393:15:3-393:15:3	SymOpenVirtualBrace
+id	393:15:3-396:15:6	foo
+sym	397:15:7-398:15:8	SymColon
+kw	403:16:5-404:16:6	KwForall
+id	405:16:7-406:16:8	Δ
+id	407:16:9-408:16:10	H
+id	409:16:11-410:16:12	t
+id	411:16:13-412:16:14	ρ
+id	413:16:15-414:16:16	S
+id	415:16:17-416:16:18	A
+comment	435:16:37-481:16:83	-- The forgotten "→" here is punished harshly.
+id	486:17:5-487:17:6	Δ
+id	488:17:7-489:17:8	⊢
+id	490:17:9-491:17:10	⟨
+id	492:17:11-493:17:12	H
+id	494:17:13-495:17:14	,
+id	496:17:15-497:17:16	t
+id	498:17:17-499:17:18	,
+id	500:17:19-501:17:20	ρ
+id	502:17:21-503:17:22	,
+id	504:17:23-505:17:24	S
+id	506:17:25-507:17:26	⟩
+id	508:17:27-509:17:28	∷
+id	510:17:29-511:17:30	A
+sym	512:17:31-513:17:32	SymArrow
+id	518:18:5-519:18:6	▸
+id	520:18:7-521:18:8	⟨
+id	522:18:9-523:18:10	H
+id	524:18:11-525:18:12	,
+id	526:18:13-527:18:14	t
+id	528:18:15-529:18:16	,
+id	530:18:17-531:18:18	ρ
+id	532:18:19-533:18:20	,
+id	534:18:21-535:18:22	S
+id	536:18:23-537:18:24	⟩
+sym	538:18:25-539:18:26	SymArrow
+id	544:19:5-549:19:10	Final
+id	550:19:11-551:19:12	⟨
+id	552:19:13-553:19:14	H
+id	554:19:15-555:19:16	,
+id	556:19:17-557:19:18	t
+id	558:19:19-559:19:20	,
+id	560:19:21-561:19:22	ρ
+id	562:19:23-563:19:24	,
+id	564:19:25-565:19:26	S
+id	566:19:27-567:19:28	⟩
+comment	569:21:1-611:21:43	--   error: [AmbiguousParseForApplication]
+comment	612:22:1-684:22:73	--   Don't know how to parse ▸ ⟨ H , t , ρ , S ⟩. Could mean any one of:
+comment	685:23:1-727:23:43	--     ▸ ((((((((⟨ H) ,) t) ,) ρ) ,) S) ⟩)
+comment	728:24:1-756:24:29	--     ▸ (⟨ H , t , ρ , S ⟩)
+comment	757:25:1-793:25:37	--     (▸ (⟨ H)) , (t , (ρ , (S ⟩)))
+comment	794:26:1-832:26:39	--     (▸ (⟨ H)) , (t , (((ρ ,) S) ⟩))
+comment	833:27:1-871:27:39	--     (▸ (⟨ H)) , (((t ,) ρ) , (S ⟩))
+comment	872:28:1-912:28:41	--     (▸ (⟨ H)) , (((((t ,) ρ) ,) S) ⟩)
+comment	913:29:1-951:29:39	--     (▸ (((⟨ H) ,) t)) , (ρ , (S ⟩))
+comment	952:30:1-992:30:41	--     (▸ (((⟨ H) ,) t)) , (((ρ ,) S) ⟩)
+comment	993:31:1-1033:31:41	--     (▸ (((((⟨ H) ,) t) ,) ρ)) , (S ⟩)
+comment	1034:32:1-1069:32:36	--   Operators used in the grammar:
+comment	1070:33:1-1118:33:49	--     ,         (infixr operator, level 4)  _,_
+comment	1119:34:1-1166:34:48	--     ▸         (prefix operator, level 20) ▸_
+comment	1167:35:1-1221:35:55	--     ⟨_,_,_,_⟩ (closed operator)           ⟨_,_,_,_⟩
+comment	1222:36:1-1291:36:70	-- + Identifiers used in the grammar that overlap with the operators:
+comment	1292:37:1-1304:37:13	-- +   , ⟨ ⟩
+comment	1305:38:1-1349:38:45	--   when scope checking ▸ ⟨ H , t , ρ , S ⟩
+comment	1351:40:1-1395:40:45	-- The +ses mark the new parts in the error.
+#end	ok	133

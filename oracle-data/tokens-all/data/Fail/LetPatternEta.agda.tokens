@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	Fail/LetPatternEta.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2023-10-07, issue #6825, test case by Amy
+comment	55:2:1-97:2:43	-- Andreas, 2026-04-14, updated to warning
+sym	99:4:1-99:4:1	SymOpenVirtualBrace
+sym	99:4:1-102:4:4	SymOpenPragma
+kw	103:4:5-110:4:12	KwOPTIONS
+str	111:4:13-124:4:26	--exact-split
+sym	125:4:27-128:4:30	SymClosePragma
+sym	130:6:1-130:6:1	SymVirtualSemi
+kw	130:6:1-136:6:7	KwModule
+id	137:6:8-150:6:21	LetPatternEta
+kw	151:6:22-156:6:27	KwWhere
+sym	158:8:1-158:8:1	SymOpenVirtualBrace
+sym	158:8:1-158:8:1	SymCloseVirtualBrace
+sym	158:8:1-158:8:1	SymVirtualSemi
+kw	158:8:1-162:8:5	KwOpen
+kw	163:8:6-169:8:12	KwImport
+qid	170:8:13-191:8:34	170:8:13-175:8:18=Agda	175:8:18-183:8:26=Builtin	183:8:26-191:8:34=Equality
+sym	193:10:1-193:10:1	SymVirtualSemi
+kw	193:10:1-199:10:7	KwRecord
+id	200:10:8-204:10:12	Wrap
+sym	205:10:13-206:10:14	SymOpenParen
+id	206:10:14-207:10:15	A
+sym	208:10:16-209:10:17	SymColon
+id	210:10:18-213:10:21	Set
+sym	213:10:21-214:10:22	SymCloseParen
+sym	215:10:23-216:10:24	SymColon
+id	217:10:25-220:10:28	Set
+kw	221:10:29-226:10:34	KwWhere
+sym	229:11:3-229:11:3	SymOpenVirtualBrace
+kw	229:11:3-240:11:14	KwConstructor
+id	241:11:15-245:11:19	wrap
+sym	245:11:19-246:11:20	SymSemi
+kw	247:11:21-262:11:36	KwNoEta
+sym	262:11:36-263:11:37	SymSemi
+kw	264:11:38-271:11:45	KwPatternSyn
+sym	274:12:3-274:12:3	SymVirtualSemi
+kw	274:12:3-279:12:8	KwField
+sym	280:12:9-280:12:9	SymOpenVirtualBrace
+id	280:12:9-286:12:15	unwrap
+sym	287:12:16-288:12:17	SymColon
+id	289:12:18-290:12:19	A
+sym	292:14:1-292:14:1	SymCloseVirtualBrace
+sym	292:14:1-292:14:1	SymCloseVirtualBrace
+sym	292:14:1-292:14:1	SymVirtualSemi
+id	292:14:1-297:14:6	fails
+sym	298:14:7-299:14:8	SymColon
+kw	300:14:9-301:14:10	KwForall
+sym	302:14:11-303:14:12	SymOpenBrace
+id	303:14:12-304:14:13	A
+sym	305:14:14-306:14:15	SymColon
+id	307:14:16-310:14:19	Set
+sym	310:14:19-311:14:20	SymCloseBrace
+sym	312:14:21-313:14:22	SymOpenParen
+id	313:14:22-314:14:23	w
+sym	315:14:24-316:14:25	SymColon
+id	317:14:26-321:14:30	Wrap
+id	322:14:31-323:14:32	A
+sym	323:14:32-324:14:33	SymCloseParen
+sym	325:14:34-326:14:35	SymArrow
+id	327:14:36-328:14:37	w
+id	329:14:38-330:14:39	≡
+id	331:14:40-332:14:41	w
+sym	333:15:1-333:15:1	SymVirtualSemi
+id	333:15:1-338:15:6	fails
+sym	339:15:7-340:15:8	SymEqual
+sym	341:15:9-342:15:10	SymLambda
+id	343:15:11-344:15:12	w
+sym	344:15:12-345:15:13	SymAs
+sym	345:15:13-346:15:14	SymOpenParen
+id	346:15:14-350:15:18	wrap
+id	351:15:19-352:15:20	a
+sym	352:15:20-353:15:21	SymCloseParen
+sym	354:15:22-355:15:23	SymArrow
+id	356:15:24-360:15:28	refl
+sym	361:15:29-362:15:30	SymOpenBrace
+id	362:15:30-363:15:31	x
+sym	364:15:32-365:15:33	SymEqual
+id	366:15:34-370:15:38	wrap
+id	371:15:39-372:15:40	a
+sym	372:15:40-373:15:41	SymCloseBrace
+comment	375:17:1-406:17:32	-- fails : ∀ {A} → Wrap A → Set
+comment	407:18:1-439:18:33	-- fails w = let wrap a = w in _
+#end	ok	82

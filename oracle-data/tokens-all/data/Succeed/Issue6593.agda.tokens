@@ -1,0 +1,63 @@
+#agda-tokens	1
+#file	Succeed/Issue6593.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-29, issue #6593
+comment	37:2:1-100:2:64	-- Temporary regression in 2.6.4 (unreleased) reported by @nad.
+comment	101:3:1-150:3:50	-- Fixed by reverting type-directed occurs check.
+sym	152:5:1-152:5:1	SymOpenVirtualBrace
+sym	152:5:1-155:5:4	SymOpenPragma
+kw	156:5:5-163:5:12	KwOPTIONS
+str	164:5:13-175:5:24	--without-K
+str	176:5:25-182:5:31	--safe
+sym	183:5:32-186:5:35	SymClosePragma
+sym	188:7:1-188:7:1	SymVirtualSemi
+kw	188:7:1-192:7:5	KwOpen
+kw	193:7:6-199:7:12	KwImport
+qid	200:7:13-221:7:34	200:7:13-205:7:18=Agda	205:7:18-213:7:26=Builtin	213:7:26-221:7:34=Equality
+sym	222:8:1-222:8:1	SymVirtualSemi
+kw	222:8:1-226:8:5	KwOpen
+kw	227:8:6-233:8:12	KwImport
+qid	234:8:13-251:8:30	234:8:13-239:8:18=Agda	239:8:18-247:8:26=Builtin	247:8:26-251:8:30=Unit
+sym	253:10:1-253:10:1	SymVirtualSemi
+sym	253:10:1-254:10:2	SymUnderscore
+sym	255:10:3-256:10:4	SymColon
+sym	257:10:5-258:10:6	SymOpenParen
+id	258:10:6-259:10:7	f
+sym	260:10:8-261:10:9	SymColon
+id	262:10:10-263:10:11	⊤
+sym	264:10:12-265:10:13	SymArrow
+id	266:10:14-267:10:15	⊤
+sym	267:10:15-268:10:16	SymCloseParen
+sym	269:10:17-270:10:18	SymArrow
+id	271:10:19-274:10:22	_≡_
+sym	275:10:23-276:10:24	SymOpenBrace
+id	276:10:24-277:10:25	A
+sym	278:10:26-279:10:27	SymEqual
+id	280:10:28-281:10:29	⊤
+sym	282:10:30-283:10:31	SymArrow
+id	284:10:32-285:10:33	⊤
+sym	285:10:33-286:10:34	SymCloseBrace
+sym	287:10:35-288:10:36	SymOpenParen
+sym	288:10:36-289:10:37	SymLambda
+sym	290:10:38-291:10:39	SymUnderscore
+sym	292:10:40-293:10:41	SymArrow
+id	294:10:42-296:10:44	tt
+sym	296:10:44-297:10:45	SymCloseParen
+id	298:10:46-299:10:47	f
+sym	300:11:1-300:11:1	SymVirtualSemi
+sym	300:11:1-301:11:2	SymUnderscore
+sym	302:11:3-303:11:4	SymEqual
+sym	304:11:5-305:11:6	SymLambda
+sym	306:11:7-307:11:8	SymUnderscore
+sym	308:11:9-309:11:10	SymArrow
+id	310:11:11-314:11:15	refl
+sym	315:11:16-316:11:17	SymOpenBrace
+id	316:11:17-317:11:18	x
+sym	318:11:19-319:11:20	SymEqual
+sym	320:11:21-321:11:22	SymLambda
+sym	322:11:23-323:11:24	SymUnderscore
+sym	324:11:25-325:11:26	SymArrow
+id	326:11:27-328:11:29	tt
+sym	328:11:29-329:11:30	SymCloseBrace
+comment	331:13:1-349:13:19	-- Should succeed.
+#end	ok	59

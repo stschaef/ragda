@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Fail/Issue4775.agda
+#filetype	AgdaFileType
+comment	1:1:1-62:1:62	-- Andreas, 2020-06-24, issue #4775 reported by JakobBruenker
+comment	63:2:1-128:2:66	-- Non-record patterns in lets and lambdas lead to internal error
+comment	130:4:1-169:4:40	-- {-# OPTIONS -v tc.term.lambda:30 #-}
+comment	170:5:1-201:5:32	-- {-# OPTIONS -v tc.lhs:15 #-}
+comment	202:6:1-246:6:45	-- {-# OPTIONS -v tc.term.let.pattern:30 #-}
+comment	247:7:1-294:7:48	-- -- {-# OPTIONS -v tc.term.let.pattern:80 #-}
+sym	296:9:1-296:9:1	SymOpenVirtualBrace
+kw	296:9:1-300:9:5	KwOpen
+kw	301:9:6-307:9:12	KwImport
+qid	308:9:13-324:9:29	308:9:13-313:9:18=Agda	313:9:18-321:9:26=Builtin	321:9:26-324:9:29=Nat
+sym	325:10:1-325:10:1	SymVirtualSemi
+kw	325:10:1-329:10:5	KwOpen
+kw	330:10:6-336:10:12	KwImport
+qid	337:10:13-355:10:31	337:10:13-342:10:18=Agda	342:10:18-350:10:26=Builtin	350:10:26-355:10:31=Sigma
+sym	357:12:1-357:12:1	SymVirtualSemi
+kw	357:12:1-361:12:5	KwData
+id	362:12:6-367:12:11	IsSuc
+sym	368:12:12-369:12:13	SymColon
+id	370:12:14-373:12:17	Nat
+sym	374:12:18-375:12:19	SymArrow
+id	376:12:20-379:12:23	Set
+kw	380:12:24-385:12:29	KwWhere
+sym	388:13:3-388:13:3	SymOpenVirtualBrace
+id	388:13:3-393:13:8	isSuc
+sym	394:13:9-395:13:10	SymColon
+kw	396:13:11-397:13:12	KwForall
+id	398:13:13-399:13:14	y
+sym	400:13:15-401:13:16	SymArrow
+id	402:13:17-407:13:22	IsSuc
+sym	408:13:23-409:13:24	SymOpenParen
+id	409:13:24-412:13:27	suc
+id	413:13:28-414:13:29	y
+sym	414:13:29-415:13:30	SymCloseParen
+sym	417:15:1-417:15:1	SymCloseVirtualBrace
+sym	417:15:1-417:15:1	SymVirtualSemi
+id	417:15:1-421:15:5	test
+sym	422:15:6-423:15:7	SymColon
+id	424:15:8-425:15:9	Σ
+id	426:15:10-429:15:13	Nat
+id	430:15:14-435:15:19	IsSuc
+sym	436:15:20-437:15:21	SymArrow
+id	438:15:22-441:15:25	Set
+sym	442:16:1-442:16:1	SymVirtualSemi
+id	442:16:1-446:16:5	test
+sym	447:16:6-448:16:7	SymEqual
+sym	449:16:8-450:16:9	SymLambda
+sym	451:16:10-452:16:11	SymOpenParen
+id	452:16:11-454:16:13	y1
+id	455:16:14-456:16:15	,
+id	457:16:16-462:16:21	isSuc
+id	463:16:22-465:16:24	y2
+sym	465:16:24-466:16:25	SymCloseParen
+sym	467:16:26-468:16:27	SymArrow
+id	469:16:28-472:16:31	Nat
+comment	474:18:1-487:18:14	-- ERROR WAS:
+comment	488:19:1-514:19:27	-- Expected record pattern
+comment	515:20:1-579:20:65	-- when checking the let binding y1 , isSuc y2 = .patternInTele0
+comment	580:21:1-633:21:54	-- (Talks about desugaring; could still be improved.)
+comment	634:22:1-636:22:3	--
+comment	637:23:1-663:23:27	-- ERROR NOW (2024-10-17):
+comment	664:24:1-666:24:3	--
+comment	667:25:1-693:25:27	-- Expected record pattern
+comment	694:26:1-763:26:70	-- when checking that the expression λ (y1 , isSuc y2) → Nat has type
+comment	764:27:1-784:27:21	-- Σ Nat IsSuc → Set
+comment	786:29:1-829:29:44	-- As of 2026-01-20: More precise location.
+comment	830:30:1-863:30:34	-- error: [ShouldBeRecordPattern]
+comment	864:31:1-890:31:27	-- Expected record pattern
+comment	891:32:1-951:32:61	-- when checking that the pattern isSuc y2 has type IsSuc y1
+#end	ok	68

@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Succeed/Issue1692.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-01-27
+comment	24:2:1-75:2:52	-- After complaints of Wolfram Kahl and Aaron Stump
+comment	76:3:1-133:3:58	-- we decided it is imported to keep the rewrite behavior
+comment	134:4:1-176:4:43	-- that does not rewrite in rewrite terms.
+sym	178:6:1-178:6:1	SymOpenVirtualBrace
+kw	178:6:1-182:6:5	KwOpen
+kw	183:6:6-189:6:12	KwImport
+qid	190:6:13-205:6:28	190:6:13-197:6:20=Common	197:6:20-205:6:28=Equality
+sym	207:8:1-207:8:1	SymVirtualSemi
+id	207:8:1-211:8:5	test
+sym	212:8:6-213:8:7	SymColon
+kw	214:8:8-215:8:9	KwForall
+sym	215:8:9-216:8:10	SymOpenBrace
+id	216:8:10-217:8:11	A
+sym	218:8:12-219:8:13	SymColon
+id	220:8:14-223:8:17	Set
+sym	223:8:17-224:8:18	SymCloseBrace
+sym	224:8:18-225:8:19	SymOpenBrace
+id	225:8:19-226:8:20	a
+sym	227:8:21-228:8:22	SymColon
+id	229:8:23-230:8:24	A
+sym	230:8:24-231:8:25	SymCloseBrace
+sym	231:8:25-232:8:26	SymOpenBrace
+id	232:8:26-233:8:27	f
+sym	234:8:28-235:8:29	SymColon
+id	236:8:30-237:8:31	A
+sym	238:8:32-239:8:33	SymArrow
+id	240:8:34-241:8:35	A
+sym	241:8:35-242:8:36	SymCloseBrace
+sym	243:8:37-244:8:38	SymOpenParen
+id	244:8:38-245:8:39	p
+sym	246:8:40-247:8:41	SymColon
+id	248:8:42-249:8:43	f
+id	250:8:44-251:8:45	a
+id	252:8:46-253:8:47	≡
+id	254:8:48-255:8:49	a
+sym	255:8:49-256:8:50	SymCloseParen
+sym	257:8:51-258:8:52	SymArrow
+id	259:8:53-260:8:54	f
+sym	261:8:55-262:8:56	SymOpenParen
+id	262:8:56-263:8:57	f
+id	264:8:58-265:8:59	a
+sym	265:8:59-266:8:60	SymCloseParen
+id	267:8:61-268:8:62	≡
+id	269:8:63-270:8:64	a
+sym	271:9:1-271:9:1	SymVirtualSemi
+id	271:9:1-275:9:5	test
+id	276:9:6-277:9:7	p
+kw	278:9:8-285:9:15	KwRewrite
+id	286:9:16-287:9:17	p
+sym	288:9:18-289:9:19	SymEqual
+id	290:9:20-291:9:21	p
+comment	293:11:1-334:11:42	-- rewrite should not happen in p itself,
+comment	335:12:1-384:12:50	-- otherwise we get  p : a ≡ a  which is useless.
+#end	ok	54

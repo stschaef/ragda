@@ -1,0 +1,225 @@
+#agda-tokens	1
+#file	Fail/Issue1342b.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2024-02-26, issue #7148 brings back #1342.
+comment	56:2:1-110:2:55	-- We are not supposed to match on a module parameter,
+comment	111:3:1-157:3:47	-- even when it is given in eta-expanded form.
+sym	159:5:1-159:5:1	SymOpenVirtualBrace
+kw	159:5:1-163:5:5	KwOpen
+kw	164:5:6-170:5:12	KwImport
+qid	171:5:13-192:5:34	171:5:13-176:5:18=Agda	176:5:18-184:5:26=Builtin	184:5:26-192:5:34=Equality
+sym	194:7:1-194:7:1	SymVirtualSemi
+kw	194:7:1-198:7:5	KwData
+id	199:7:6-202:7:9	One
+sym	203:7:10-204:7:11	SymColon
+id	205:7:12-208:7:15	Set
+kw	209:7:16-214:7:21	KwWhere
+sym	217:8:3-217:8:3	SymOpenVirtualBrace
+id	217:8:3-220:8:6	one
+sym	221:8:7-222:8:8	SymColon
+id	223:8:9-226:8:12	One
+sym	228:10:1-228:10:1	SymCloseVirtualBrace
+sym	228:10:1-228:10:1	SymVirtualSemi
+kw	228:10:1-234:10:7	KwRecord
+id	235:10:8-239:10:12	Wrap
+sym	240:10:13-241:10:14	SymOpenParen
+id	241:10:14-242:10:15	A
+sym	243:10:16-244:10:17	SymColon
+id	245:10:18-248:10:21	Set
+sym	248:10:21-249:10:22	SymCloseParen
+sym	250:10:23-251:10:24	SymColon
+id	252:10:25-255:10:28	Set
+kw	256:10:29-261:10:34	KwWhere
+sym	264:11:3-264:11:3	SymOpenVirtualBrace
+kw	264:11:3-275:11:14	KwConstructor
+id	276:11:15-280:11:19	wrap
+sym	283:12:3-283:12:3	SymVirtualSemi
+kw	283:12:3-288:12:8	KwField
+sym	289:12:9-289:12:9	SymOpenVirtualBrace
+id	289:12:9-296:12:16	wrapped
+sym	297:12:17-298:12:18	SymColon
+id	299:12:19-300:12:20	A
+sym	301:13:1-301:13:1	SymCloseVirtualBrace
+sym	301:13:1-301:13:1	SymCloseVirtualBrace
+sym	301:13:1-301:13:1	SymVirtualSemi
+kw	301:13:1-305:13:5	KwOpen
+id	306:13:6-310:13:10	Wrap
+sym	312:15:1-312:15:1	SymVirtualSemi
+id	312:15:1-316:15:5	Unit
+sym	317:15:6-318:15:7	SymEqual
+id	319:15:8-323:15:12	Wrap
+id	324:15:13-327:15:16	One
+sym	328:16:1-328:16:1	SymVirtualSemi
+kw	328:16:1-335:16:8	KwPatternSyn
+id	336:16:9-340:16:13	unit
+sym	341:16:14-342:16:15	SymEqual
+id	343:16:16-347:16:20	wrap
+id	348:16:21-351:16:24	one
+sym	353:18:1-353:18:1	SymVirtualSemi
+id	353:18:1-355:18:3	id
+sym	356:18:4-357:18:5	SymColon
+sym	358:18:6-359:18:7	SymOpenParen
+id	359:18:7-360:18:8	A
+sym	361:18:9-362:18:10	SymColon
+id	363:18:11-366:18:14	Set
+sym	366:18:14-367:18:15	SymCloseParen
+sym	368:18:16-369:18:17	SymArrow
+id	370:18:18-371:18:19	A
+sym	372:18:20-373:18:21	SymArrow
+id	374:18:22-375:18:23	A
+sym	376:19:1-376:19:1	SymVirtualSemi
+id	376:19:1-378:19:3	id
+id	379:19:4-380:19:5	A
+id	381:19:6-382:19:7	a
+sym	383:19:8-384:19:9	SymEqual
+id	385:19:10-386:19:11	a
+sym	388:21:1-388:21:1	SymVirtualSemi
+kw	388:21:1-394:21:7	KwModule
+id	395:21:8-400:21:13	Works
+kw	401:21:14-406:21:19	KwWhere
+sym	410:23:3-410:23:3	SymOpenVirtualBrace
+id	410:23:3-412:23:5	dx
+sym	413:23:6-414:23:7	SymColon
+sym	415:23:8-416:23:9	SymOpenParen
+id	416:23:9-417:23:10	x
+sym	418:23:11-419:23:12	SymColon
+id	420:23:13-424:23:17	Unit
+sym	424:23:17-425:23:18	SymCloseParen
+sym	426:23:19-427:23:20	SymArrow
+id	428:23:21-432:23:25	Unit
+sym	433:23:26-434:23:27	SymArrow
+id	435:23:28-439:23:32	Unit
+sym	442:24:3-442:24:3	SymVirtualSemi
+id	442:24:3-444:24:5	dx
+id	445:24:6-446:24:7	x
+id	447:24:8-451:24:12	unit
+sym	452:24:13-453:24:14	SymEqual
+id	454:24:15-455:24:16	x
+sym	459:26:3-459:26:3	SymVirtualSemi
+id	459:26:3-460:26:4	g
+sym	461:26:5-462:26:6	SymColon
+sym	463:26:7-464:26:8	SymOpenParen
+id	464:26:8-465:26:9	x
+sym	466:26:10-467:26:11	SymColon
+id	468:26:12-472:26:16	Unit
+sym	472:26:16-473:26:17	SymCloseParen
+sym	474:26:18-475:26:19	SymArrow
+kw	476:26:20-477:26:21	KwForall
+id	478:26:22-479:26:23	u
+sym	480:26:24-481:26:25	SymArrow
+id	482:26:26-483:26:27	x
+id	484:26:28-485:26:29	≡
+id	486:26:30-488:26:32	dx
+id	489:26:33-490:26:34	x
+id	491:26:35-492:26:36	u
+sym	495:27:3-495:27:3	SymVirtualSemi
+id	495:27:3-496:27:4	g
+id	497:27:5-498:27:6	x
+kw	499:27:7-503:27:11	KwWith
+id	504:27:12-508:27:16	wrap
+sym	509:27:17-510:27:18	SymOpenParen
+id	510:27:18-517:27:25	wrapped
+id	518:27:26-519:27:27	x
+sym	519:27:27-520:27:28	SymCloseParen
+sym	523:28:3-523:28:3	SymVirtualSemi
+id	523:28:3-524:28:4	g
+id	525:28:5-526:28:6	x
+sym	527:28:7-528:28:8	SymBar
+id	529:28:9-533:28:13	unit
+sym	534:28:14-535:28:15	SymEqual
+id	536:28:16-538:28:18	id
+sym	539:28:19-540:28:20	SymOpenParen
+sym	540:28:20-541:28:21	SymOpenParen
+id	541:28:21-542:28:22	u
+sym	543:28:23-544:28:24	SymColon
+id	545:28:25-549:28:29	Unit
+sym	549:28:29-550:28:30	SymCloseParen
+sym	551:28:31-552:28:32	SymArrow
+id	553:28:33-557:28:37	unit
+id	558:28:38-559:28:39	≡
+id	560:28:40-562:28:42	dx
+id	563:28:43-567:28:47	unit
+id	568:28:48-569:28:49	u
+sym	569:28:49-570:28:50	SymCloseParen
+sym	571:28:51-575:28:55	SymQuestionMark
+comment	577:30:1-624:30:48	-- Now if we make (x : Unit) a module parameter
+comment	625:31:1-678:31:54	-- then we turn all applications (dx _) into just dx,
+comment	679:32:1-730:32:52	-- which actually means (dx x), i.e., dx applied to
+comment	731:33:1-760:33:30	-- the module free variables.
+comment	762:35:1-808:35:47	-- This leads to an incomprehendable rejection
+comment	809:36:1-872:36:64	-- of the following code (culprit is the first argument to id).
+sym	874:38:1-874:38:1	SymCloseVirtualBrace
+sym	874:38:1-874:38:1	SymVirtualSemi
+kw	874:38:1-880:38:7	KwModule
+id	881:38:8-882:38:9	M
+sym	883:38:10-884:38:11	SymOpenParen
+id	884:38:11-885:38:12	x
+sym	886:38:13-887:38:14	SymColon
+id	888:38:15-892:38:19	Unit
+sym	892:38:19-893:38:20	SymCloseParen
+kw	894:38:21-899:38:26	KwWhere
+sym	903:40:3-903:40:3	SymOpenVirtualBrace
+id	903:40:3-905:40:5	dx
+sym	906:40:6-907:40:7	SymColon
+id	908:40:8-912:40:12	Unit
+sym	913:40:13-914:40:14	SymArrow
+id	915:40:15-919:40:19	Unit
+sym	922:41:3-922:41:3	SymVirtualSemi
+id	922:41:3-924:41:5	dx
+id	925:41:6-929:41:10	unit
+sym	930:41:11-931:41:12	SymEqual
+id	932:41:13-933:41:14	x
+sym	937:43:3-937:43:3	SymVirtualSemi
+id	937:43:3-938:43:4	g
+sym	939:43:5-940:43:6	SymColon
+kw	941:43:7-942:43:8	KwForall
+id	943:43:9-944:43:10	u
+sym	945:43:11-946:43:12	SymArrow
+id	947:43:13-948:43:14	x
+id	949:43:15-950:43:16	≡
+id	951:43:17-953:43:19	dx
+id	954:43:20-955:43:21	u
+comment	958:44:3-1005:44:50	-- As well as rejecting `with x` we should also
+comment	1008:45:3-1046:45:41	-- reject `with (eta-expansion-of x)`.
+sym	1049:46:3-1049:46:3	SymVirtualSemi
+id	1049:46:3-1050:46:4	g
+kw	1051:46:5-1055:46:9	KwWith
+id	1056:46:10-1060:46:14	wrap
+sym	1061:46:15-1062:46:16	SymOpenParen
+id	1062:46:16-1069:46:23	wrapped
+id	1070:46:24-1071:46:25	x
+sym	1071:46:25-1072:46:26	SymCloseParen
+sym	1075:47:3-1075:47:3	SymVirtualSemi
+id	1075:47:3-1076:47:4	g
+sym	1077:47:5-1078:47:6	SymBar
+id	1079:47:7-1083:47:11	unit
+sym	1085:47:13-1086:47:14	SymEqual
+id	1087:47:15-1089:47:17	id
+sym	1090:47:18-1091:47:19	SymOpenParen
+sym	1091:47:19-1092:47:20	SymOpenParen
+id	1092:47:20-1093:47:21	u
+sym	1094:47:22-1095:47:23	SymColon
+id	1096:47:24-1100:47:28	Unit
+sym	1100:47:28-1101:47:29	SymCloseParen
+sym	1102:47:30-1103:47:31	SymArrow
+id	1104:47:32-1108:47:36	unit
+id	1109:47:37-1110:47:38	≡
+id	1111:47:39-1113:47:41	dx
+id	1114:47:42-1115:47:43	u
+sym	1115:47:43-1116:47:44	SymCloseParen
+sym	1117:47:45-1118:47:46	SymQuestionMark
+comment	1120:49:1-1133:49:14	-- Error WAS:
+comment	1134:50:1-1136:50:3	--
+comment	1137:51:1-1168:51:32	-- wrapped x != one of type One
+comment	1169:52:1-1226:52:58	-- when checking that the inferred type of an application
+comment	1227:53:1-1256:53:30	--   (u : Unit) → unit ≡ dx u
+comment	1257:54:1-1285:54:29	-- matches the expected type
+comment	1286:55:1-1319:55:34	--   (u : Wrap One) → unit ≡ dx u
+comment	1320:56:1-1322:56:3	--
+comment	1323:57:1-1345:57:23	-- Expected error NOW:
+comment	1346:58:1-1348:58:3	--
+comment	1349:59:1-1413:59:65	-- Cannot `with` on expression wrap (wrapped x) which reduces to
+comment	1414:60:1-1488:60:75	-- variable x bound in a module telescope (or patterns of a parent clause)
+comment	1489:61:1-1535:61:47	-- when inferring the type of wrap (wrapped x)
+comment	1537:63:1-1542:63:6	-- -}
+#end	ok	221

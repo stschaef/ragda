@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Issue2284.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	-WShadowingInTelescope
+sym	36:1:36-39:1:39	SymClosePragma
+sym	41:3:1-41:3:1	SymVirtualSemi
+id	41:3:1-44:3:4	bad
+sym	45:3:5-46:3:6	SymColon
+id	47:3:7-50:3:10	Set
+sym	51:3:11-52:3:12	SymArrow
+id	53:3:13-56:3:16	Set
+sym	57:3:17-58:3:18	SymArrow
+id	59:3:19-62:3:22	Set
+sym	63:4:1-63:4:1	SymVirtualSemi
+id	63:4:1-66:4:4	bad
+sym	67:4:5-68:4:6	SymEqual
+sym	69:4:7-70:4:8	SymLambda
+id	71:4:9-72:4:10	x
+id	73:4:11-74:4:12	x
+sym	75:4:13-76:4:14	SymArrow
+id	77:4:15-78:4:16	x
+#end	ok	21

@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	UnguardedEtaRecord.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2026-04-23, PR #8533
+comment	34:2:1-71:2:38	-- Trigger warning UnguardedEtaRecord
+sym	73:4:1-73:4:1	SymOpenVirtualBrace
+kw	73:4:1-79:4:7	KwRecord
+id	80:4:8-81:4:9	R
+sym	82:4:10-83:4:11	SymColon
+id	84:4:12-87:4:15	Set
+kw	88:4:16-93:4:21	KwWhere
+sym	96:5:3-96:5:3	SymOpenVirtualBrace
+kw	96:5:3-105:5:12	KwInductive
+sym	105:5:12-106:5:13	SymSemi
+kw	107:5:14-119:5:26	KwEta
+sym	122:6:3-122:6:3	SymVirtualSemi
+kw	122:6:3-127:6:8	KwField
+sym	128:6:9-128:6:9	SymOpenVirtualBrace
+id	128:6:9-129:6:10	f
+sym	130:6:11-131:6:12	SymColon
+id	132:6:13-133:6:14	R
+comment	135:8:1-189:8:55	-- Expected warning: warning: -W[no]UnguardedEtaRecord
+comment	190:9:1-260:9:71	-- Recursive occurrence of this record in its definition is unguarded,
+comment	261:10:1-328:10:68	-- so eta-equality for this record might lead to non-termination in
+comment	329:11:1-349:11:21	-- the type checker.
+comment	350:12:1-409:12:60	-- To disable this warning, use pragma {-# ETA_EQUALITY #-}
+#end	ok	23

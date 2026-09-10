@@ -1,0 +1,8 @@
+#agda-tokens	1
+#file	Fail/OnlyScopeCheckingEmacs.agda
+#filetype	AgdaFileType
+comment	1:1:1-15:1:15	-- Issue #5101
+comment	17:3:1-35:3:19	-- Expected error:
+comment	36:4:1-97:4:62	-- The --only-scope-checking flag cannot be combined with ...
+sym	98:5:1-98:5:1	SymOpenVirtualBrace
+#end	ok	4

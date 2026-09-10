@@ -1,0 +1,75 @@
+#agda-tokens	1
+#file	Compiler/simple/CompilingQNamePats.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-6:2:5	KwOpen
+kw	7:2:6-13:2:12	KwImport
+qid	14:2:13-28:2:27	14:2:13-21:2:20=Common	21:2:20-28:2:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-58:3:30	41:3:13-48:3:20=Common	48:3:20-58:3:30=Reflection
+sym	60:5:1-60:5:1	SymVirtualSemi
+kw	60:5:1-69:5:10	KwPostulate
+sym	72:6:3-72:6:3	SymOpenVirtualBrace
+id	72:6:3-73:6:4	X
+id	74:6:5-75:6:6	Y
+sym	76:6:7-77:6:8	SymColon
+id	78:6:9-81:6:12	Set
+sym	83:8:1-83:8:1	SymCloseVirtualBrace
+sym	83:8:1-83:8:1	SymVirtualSemi
+id	83:8:1-86:8:4	isX
+sym	87:8:5-88:8:6	SymColon
+id	89:8:7-94:8:12	QName
+sym	95:8:13-96:8:14	SymArrow
+id	97:8:15-101:8:19	Bool
+sym	102:9:1-102:9:1	SymVirtualSemi
+id	102:9:1-105:9:4	isX
+sym	106:9:5-107:9:6	SymOpenParen
+kw	107:9:6-112:9:11	KwQuote
+id	113:9:12-114:9:13	X
+sym	114:9:13-115:9:14	SymCloseParen
+sym	116:9:15-117:9:16	SymEqual
+id	118:9:17-122:9:21	true
+sym	123:10:1-123:10:1	SymVirtualSemi
+id	123:10:1-126:10:4	isX
+sym	127:10:5-128:10:6	SymUnderscore
+sym	129:10:7-130:10:8	SymEqual
+id	131:10:9-136:10:14	false
+sym	139:13:1-139:13:1	SymVirtualSemi
+id	139:13:1-143:13:5	main
+sym	144:13:6-145:13:7	SymColon
+id	146:13:8-148:13:10	IO
+id	149:13:11-153:13:15	Unit
+sym	154:14:1-154:14:1	SymVirtualSemi
+id	154:14:1-158:14:5	main
+sym	159:14:6-160:14:7	SymEqual
+id	161:14:8-169:14:16	putStrLn
+sym	170:14:17-171:14:18	SymOpenParen
+sym	171:14:18-172:14:19	SymOpenParen
+id	172:14:19-174:14:21	if
+id	175:14:22-178:14:25	isX
+sym	179:14:26-180:14:27	SymOpenParen
+kw	180:14:27-185:14:32	KwQuote
+id	186:14:33-187:14:34	X
+sym	187:14:34-188:14:35	SymCloseParen
+id	189:14:36-193:14:40	then
+lit	194:14:41-199:14:46	LitString	yes
+id	200:14:47-204:14:51	else
+lit	205:14:52-209:14:56	LitString	no
+sym	209:14:56-210:14:57	SymCloseParen
+id	211:14:58-214:14:61	+S+
+sym	232:15:18-233:15:19	SymOpenParen
+id	233:15:19-235:15:21	if
+id	236:15:22-239:15:25	isX
+sym	240:15:26-241:15:27	SymOpenParen
+kw	241:15:27-246:15:32	KwQuote
+id	247:15:33-248:15:34	Y
+sym	248:15:34-249:15:35	SymCloseParen
+id	250:15:36-254:15:40	then
+lit	255:15:41-260:15:46	LitString	yes
+id	261:15:47-265:15:51	else
+lit	266:15:52-270:15:56	LitString	no
+sym	270:15:56-271:15:57	SymCloseParen
+sym	271:15:57-272:15:58	SymCloseParen
+#end	ok	71

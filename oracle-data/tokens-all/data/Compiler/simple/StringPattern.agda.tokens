@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Compiler/simple/StringPattern.agda
+#filetype	AgdaFileType
+comment	1:1:1-40:1:40	-- test for pattern matching on Strings
+sym	41:2:1-41:2:1	SymOpenVirtualBrace
+kw	41:2:1-47:2:7	KwModule
+id	48:2:8-61:2:21	StringPattern
+kw	62:2:22-67:2:27	KwWhere
+sym	69:4:1-69:4:1	SymOpenVirtualBrace
+sym	69:4:1-69:4:1	SymCloseVirtualBrace
+sym	69:4:1-69:4:1	SymVirtualSemi
+kw	69:4:1-73:4:5	KwOpen
+kw	74:4:6-80:4:12	KwImport
+qid	81:4:13-90:4:22	81:4:13-88:4:20=Common	88:4:20-90:4:22=IO
+sym	91:5:1-91:5:1	SymVirtualSemi
+kw	91:5:1-95:5:5	KwOpen
+kw	96:5:6-102:5:12	KwImport
+qid	103:5:13-114:5:24	103:5:13-110:5:20=Common	110:5:20-114:5:24=Unit
+sym	115:6:1-115:6:1	SymVirtualSemi
+kw	115:6:1-119:6:5	KwOpen
+kw	120:6:6-126:6:12	KwImport
+qid	127:6:13-140:6:26	127:6:13-134:6:20=Common	134:6:20-140:6:26=String
+sym	142:8:1-142:8:1	SymVirtualSemi
+id	142:8:1-143:8:2	f
+sym	144:8:3-145:8:4	SymColon
+id	146:8:5-152:8:11	String
+sym	153:8:12-154:8:13	SymArrow
+id	155:8:14-161:8:20	String
+sym	162:9:1-162:9:1	SymVirtualSemi
+id	162:9:1-163:9:2	f
+lit	164:9:3-169:9:8	LitString	bla
+sym	170:9:9-171:9:10	SymEqual
+lit	172:9:11-183:9:22	LitString	found-bla
+sym	184:10:1-184:10:1	SymVirtualSemi
+id	184:10:1-185:10:2	f
+id	186:10:3-187:10:4	x
+sym	188:10:5-189:10:6	SymEqual
+id	190:10:7-191:10:8	x
+comment	193:12:1-205:12:13	-- expected:
+comment	206:13:1-215:13:10	-- no-bla
+comment	216:14:1-228:14:13	-- found-bla
+sym	229:15:1-229:15:1	SymVirtualSemi
+id	229:15:1-233:15:5	main
+sym	234:15:6-235:15:7	SymColon
+id	236:15:8-238:15:10	IO
+id	239:15:11-243:15:15	Unit
+sym	244:16:1-244:16:1	SymVirtualSemi
+id	244:16:1-248:16:5	main
+sym	249:16:6-250:16:7	SymEqual
+id	253:17:3-261:17:11	putStrLn
+sym	262:17:12-263:17:13	SymOpenParen
+id	263:17:13-264:17:14	f
+lit	265:17:15-273:17:23	LitString	no-bla
+sym	273:17:23-274:17:24	SymCloseParen
+id	275:17:25-277:17:27	,,
+id	280:18:3-288:18:11	putStrLn
+sym	289:18:12-290:18:13	SymOpenParen
+id	290:18:13-291:18:14	f
+lit	292:18:15-297:18:20	LitString	bla
+sym	297:18:20-298:18:21	SymCloseParen
+#end	ok	57

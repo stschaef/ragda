@@ -1,0 +1,34 @@
+#agda-tokens	1
+#file	Succeed/Issue3433.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--prop
+str	20:1:20-40:1:40	--cubical-compatible
+sym	41:1:41-44:1:44	SymClosePragma
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-50:3:5	KwData
+id	51:3:6-54:3:9	_≡_
+sym	55:3:10-56:3:11	SymOpenBrace
+id	56:3:11-57:3:12	A
+sym	58:3:13-59:3:14	SymColon
+id	60:3:15-63:3:18	Set
+sym	63:3:18-64:3:19	SymCloseBrace
+sym	65:3:20-66:3:21	SymOpenParen
+id	66:3:21-67:3:22	x
+sym	68:3:23-69:3:24	SymColon
+id	70:3:25-71:3:26	A
+sym	71:3:26-72:3:27	SymCloseParen
+sym	73:3:28-74:3:29	SymColon
+id	75:3:30-76:3:31	A
+sym	77:3:32-78:3:33	SymArrow
+id	79:3:34-83:3:38	Prop
+kw	84:3:39-89:3:44	KwWhere
+sym	92:4:3-92:4:3	SymOpenVirtualBrace
+id	92:4:3-96:4:7	refl
+sym	97:4:8-98:4:9	SymColon
+id	99:4:10-100:4:11	x
+id	101:4:12-102:4:13	≡
+id	103:4:14-104:4:15	x
+#end	ok	30

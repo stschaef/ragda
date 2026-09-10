@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	interaction/Issue8202.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-25:1:25	13:1:13-23:1:23=Issue8202	23:1:23-25:1:25=M1
+sym	26:2:1-26:2:1	SymVirtualSemi
+kw	26:2:1-32:2:7	KwImport
+qid	33:2:8-45:2:20	33:2:8-43:2:18=Issue8202	43:2:18-45:2:20=M2
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-52:3:7	KwModule
+id	53:3:8-62:3:17	Issue8202
+sym	63:3:18-64:3:19	SymOpenParen
+sym	64:3:19-65:3:20	SymUnderscore
+sym	66:3:21-67:3:22	SymColon
+id	68:3:23-71:3:26	Set
+sym	71:3:26-72:3:27	SymCloseParen
+sym	73:3:28-74:3:29	SymOpenParen
+kw	74:3:29-78:3:33	KwOpen
+qid	79:3:34-91:3:46	79:3:34-89:3:44=Issue8202	89:3:44-91:3:46=M2
+id	92:3:47-95:3:50	Set
+sym	95:3:50-96:3:51	SymCloseParen
+sym	97:3:52-98:3:53	SymOpenParen
+id	98:3:53-99:3:54	r
+sym	100:3:55-101:3:56	SymColon
+id	102:3:57-103:3:58	R
+sym	103:3:58-104:3:59	SymCloseParen
+kw	105:3:60-110:3:65	KwWhere
+sym	111:4:1-111:4:1	SymOpenVirtualBrace
+sym	111:4:1-111:4:1	SymCloseVirtualBrace
+sym	111:4:1-111:4:1	SymVirtualSemi
+kw	111:4:1-120:4:10	KwPostulate
+sym	121:4:11-121:4:11	SymOpenVirtualBrace
+sym	121:4:11-122:4:12	SymUnderscore
+sym	123:4:13-124:4:14	SymColon
+qid	125:4:15-128:4:18	125:4:15-127:4:17=R	127:4:17-128:4:18=A
+id	129:4:19-130:4:20	r
+sym	131:5:1-131:5:1	SymCloseVirtualBrace
+sym	131:5:1-131:5:1	SymVirtualSemi
+sym	131:5:1-132:5:2	SymUnderscore
+sym	133:5:3-134:5:4	SymColon
+id	135:5:5-139:5:9	Set₁
+sym	140:6:1-140:6:1	SymVirtualSemi
+sym	140:6:1-141:6:2	SymUnderscore
+sym	142:6:3-143:6:4	SymEqual
+sym	144:6:5-145:6:6	SymQuestionMark
+#end	ok	44

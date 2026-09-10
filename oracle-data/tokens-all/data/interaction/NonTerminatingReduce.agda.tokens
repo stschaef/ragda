@@ -1,0 +1,105 @@
+#agda-tokens	1
+#file	interaction/NonTerminatingReduce.agda
+#filetype	AgdaFileType
+comment	1:1:1-49:1:49	-- Testcase by Ulf (2014-07-07, commit c8128d1).
+comment	50:2:1-107:2:58	-- Revised by Andreas and Ulf 2025-09-16 for issue #2410.
+sym	109:4:1-109:4:1	SymOpenVirtualBrace
+kw	109:4:1-113:4:5	KwOpen
+kw	114:4:6-120:4:12	KwImport
+qid	121:4:13-137:4:29	121:4:13-126:4:18=Agda	126:4:18-134:4:26=Builtin	134:4:26-137:4:29=Nat
+sym	138:5:1-138:5:1	SymVirtualSemi
+kw	138:5:1-142:5:5	KwOpen
+kw	143:5:6-149:5:12	KwImport
+qid	150:5:13-167:5:30	150:5:13-155:5:18=Agda	155:5:18-163:5:26=Builtin	163:5:26-167:5:30=Bool
+sym	169:7:1-169:7:1	SymVirtualSemi
+id	169:7:1-182:7:14	if_then_else_
+sym	183:7:15-184:7:16	SymColon
+sym	185:7:17-186:7:18	SymOpenBrace
+id	186:7:18-187:7:19	A
+sym	188:7:20-189:7:21	SymColon
+id	190:7:22-193:7:25	Set
+sym	193:7:25-194:7:26	SymCloseBrace
+sym	195:7:27-196:7:28	SymArrow
+id	197:7:29-201:7:33	Bool
+sym	202:7:34-203:7:35	SymArrow
+id	204:7:36-205:7:37	A
+sym	206:7:38-207:7:39	SymArrow
+id	208:7:40-209:7:41	A
+sym	210:7:42-211:7:43	SymArrow
+id	212:7:44-213:7:45	A
+sym	214:8:1-214:8:1	SymVirtualSemi
+id	214:8:1-216:8:3	if
+id	217:8:4-221:8:8	true
+id	223:8:10-227:8:14	then
+id	228:8:15-229:8:16	a
+id	230:8:17-234:8:21	else
+id	235:8:22-236:8:23	b
+sym	237:8:24-238:8:25	SymEqual
+id	239:8:26-240:8:27	a
+sym	241:9:1-241:9:1	SymVirtualSemi
+id	241:9:1-243:9:3	if
+id	244:9:4-249:9:9	false
+id	250:9:10-254:9:14	then
+id	255:9:15-256:9:16	a
+id	257:9:17-261:9:21	else
+id	262:9:22-263:9:23	b
+sym	264:9:24-265:9:25	SymEqual
+id	266:9:26-267:9:27	b
+sym	269:11:1-269:11:1	SymVirtualSemi
+id	269:11:1-273:11:5	pred
+sym	274:11:6-275:11:7	SymColon
+id	276:11:8-279:11:11	Nat
+sym	280:11:12-281:11:13	SymArrow
+id	282:11:14-285:11:17	Nat
+sym	286:12:1-286:12:1	SymVirtualSemi
+id	286:12:1-290:12:5	pred
+id	291:12:6-295:12:10	zero
+sym	296:12:11-297:12:12	SymEqual
+id	298:12:13-302:12:17	zero
+sym	303:13:1-303:13:1	SymVirtualSemi
+id	303:13:1-307:13:5	pred
+sym	308:13:6-309:13:7	SymOpenParen
+id	309:13:7-312:13:10	suc
+id	313:13:11-314:13:12	n
+sym	314:13:12-315:13:13	SymCloseParen
+sym	316:13:14-317:13:15	SymEqual
+id	318:13:16-319:13:17	n
+comment	321:15:1-411:15:91	-- The following function diverging for unknown n, so we need to label it NON_TERMINATING.
+comment	412:16:1-499:16:88	-- At run-time it terminates, so we might want to evaluate it on some concrete numbers.
+sym	500:17:1-500:17:1	SymVirtualSemi
+sym	500:17:1-503:17:4	SymOpenPragma
+kw	504:17:5-519:17:20	KwNON_TERMINATING
+sym	520:17:21-523:17:24	SymClosePragma
+sym	524:18:1-524:18:1	SymVirtualSemi
+id	524:18:1-528:18:5	loop
+sym	529:18:6-530:18:7	SymColon
+id	531:18:8-534:18:11	Nat
+sym	535:18:12-536:18:13	SymArrow
+id	537:18:14-540:18:17	Nat
+sym	541:19:1-541:19:1	SymVirtualSemi
+id	541:19:1-545:19:5	loop
+id	546:19:6-547:19:7	n
+sym	548:19:8-549:19:9	SymEqual
+id	550:19:10-552:19:12	if
+id	553:19:13-554:19:14	n
+id	555:19:15-557:19:17	==
+lit	558:19:18-559:19:19	LitNat	0
+id	560:19:20-564:19:24	then
+lit	565:19:25-566:19:26	LitNat	0
+id	567:19:27-571:19:31	else
+id	572:19:32-576:19:36	loop
+sym	577:19:37-578:19:38	SymOpenParen
+id	578:19:38-582:19:42	pred
+id	583:19:43-584:19:44	n
+sym	584:19:44-585:19:45	SymCloseParen
+sym	587:21:1-587:21:1	SymVirtualSemi
+id	587:21:1-591:21:5	hole
+sym	592:21:6-593:21:7	SymColon
+id	594:21:8-597:21:11	Set
+sym	598:22:1-598:22:1	SymVirtualSemi
+id	598:22:1-602:22:5	hole
+sym	603:22:6-604:22:7	SymEqual
+sym	605:22:8-609:22:12	SymQuestionMark
+comment	611:24:1-675:24:65	-- Non-terminating functions do not reduce by default (C-c C-n),
+comment	676:25:1-725:25:50	-- only when more force is applied (C-u C-c C-n).
+#end	ok	101

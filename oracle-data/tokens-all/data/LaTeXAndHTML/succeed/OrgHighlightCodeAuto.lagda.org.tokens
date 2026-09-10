@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/OrgHighlightCodeAuto.lagda.org
+#filetype	OrgFileType
+tex	1:1:1-12:2:1	* Org mode\n
+tex	12:2:1-13:3:1	\n
+tex	13:3:1-28:4:1	- A list item!\n
+tex	28:4:1-39:5:1	- Another1\n
+tex	39:5:1-40:6:1	\n
+markup	40:6:1-58:7:1	#+begin_src agda2\n
+sym	58:7:1-58:7:1	SymOpenVirtualBrace
+kw	58:7:1-64:7:7	KwModule
+id	65:7:8-85:7:28	OrgHighlightCodeAuto
+kw	86:7:29-91:7:34	KwWhere
+sym	93:9:1-93:9:1	SymOpenVirtualBrace
+sym	93:9:1-93:9:1	SymCloseVirtualBrace
+sym	93:9:1-93:9:1	SymVirtualSemi
+kw	93:9:1-97:9:5	KwData
+id	98:9:6-102:9:10	Bool
+sym	103:9:11-104:9:12	SymColon
+id	105:9:13-108:9:16	Set
+kw	109:9:17-114:9:22	KwWhere
+markup	115:10:1-125:11:1	#+end_src\n
+tex	125:11:1-126:12:1	\n
+tex	126:12:1-138:13:1	Some prose.\n
+tex	138:13:1-154:14:1	Some more code.\n
+tex	154:14:1-155:15:1	\n
+markup	155:15:1-173:16:1	#+begin_src agda2\n
+sym	175:16:3-175:16:3	SymOpenVirtualBrace
+id	175:16:3-179:16:7	true
+sym	181:16:9-182:16:10	SymColon
+id	183:16:11-187:16:15	Bool
+sym	190:17:3-190:17:3	SymVirtualSemi
+id	190:17:3-195:17:8	false
+sym	196:17:9-197:17:10	SymColon
+id	198:17:11-202:17:15	Bool
+markup	203:18:1-213:19:1	#+end_src\n
+markup	213:19:1-213:19:1	
+#end	ok	34

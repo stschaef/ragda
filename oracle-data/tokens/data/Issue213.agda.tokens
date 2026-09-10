@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Issue213.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-17:2:16	Issue213
+kw	18:2:17-23:2:22	KwWhere
+sym	25:4:1-25:4:1	SymOpenVirtualBrace
+sym	25:4:1-25:4:1	SymCloseVirtualBrace
+sym	25:4:1-25:4:1	SymVirtualSemi
+kw	25:4:1-34:4:10	KwPostulate
+sym	37:5:3-37:5:3	SymOpenVirtualBrace
+id	37:5:3-41:5:7	Prod
+sym	42:5:8-43:5:9	SymColon
+id	44:5:10-47:5:13	Set
+sym	48:5:14-49:5:15	SymArrow
+id	50:5:16-53:5:19	Set
+sym	54:5:20-55:5:21	SymArrow
+id	56:5:22-59:5:25	Set
+sym	62:6:3-62:6:3	SymVirtualSemi
+id	62:6:3-63:6:4	A
+sym	67:6:8-68:6:9	SymColon
+id	69:6:10-72:6:13	Set
+sym	74:8:1-74:8:1	SymCloseVirtualBrace
+sym	74:8:1-74:8:1	SymVirtualSemi
+id	74:8:1-77:8:4	Foo
+sym	78:8:5-79:8:6	SymColon
+id	80:8:7-83:8:10	Set
+sym	84:9:1-84:9:1	SymVirtualSemi
+id	84:9:1-87:9:4	Foo
+sym	88:9:5-89:9:6	SymEqual
+kw	90:9:7-93:9:10	KwLet
+sym	94:9:11-94:9:11	SymOpenVirtualBrace
+kw	94:9:11-100:9:17	KwInfixR
+lit	101:9:18-102:9:19	LitNat	3
+id	103:9:20-106:9:23	_×_
+sym	117:10:11-117:10:11	SymVirtualSemi
+id	117:10:11-120:10:14	_×_
+sym	121:10:15-122:10:16	SymColon
+id	123:10:17-126:10:20	Set
+sym	127:10:21-128:10:22	SymArrow
+id	129:10:23-132:10:26	Set
+sym	133:10:27-134:10:28	SymArrow
+id	135:10:29-138:10:32	Set
+sym	149:11:11-149:11:11	SymVirtualSemi
+id	149:11:11-152:11:14	_×_
+sym	153:11:15-154:11:16	SymEqual
+id	155:11:17-159:11:21	Prod
+sym	166:12:7-166:12:7	SymCloseVirtualBrace
+kw	166:12:7-168:12:9	KwIn
+id	169:12:10-170:12:11	A
+id	171:12:12-172:12:13	×
+id	173:12:14-174:12:15	A
+id	175:12:16-176:12:17	×
+id	177:12:18-178:12:19	A
+#end	ok	52

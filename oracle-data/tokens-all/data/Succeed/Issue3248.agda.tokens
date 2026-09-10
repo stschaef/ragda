@@ -1,0 +1,150 @@
+#agda-tokens	1
+#file	Succeed/Issue3248.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2019-03-28, issue #3248, reported by guillaumebrunerie
+sym	69:3:1-69:3:1	SymOpenVirtualBrace
+sym	69:3:1-72:3:4	SymOpenPragma
+kw	73:3:5-80:3:12	KwOPTIONS
+str	81:3:13-94:3:26	--sized-types
+str	95:3:27-110:3:42	--show-implicit
+sym	111:3:43-114:3:46	SymClosePragma
+comment	116:5:1-143:5:28	-- {-# OPTIONS -v tc:10 #-}
+comment	144:6:1-176:6:33	-- {-# OPTIONS -v tc.term:20 #-}
+comment	177:7:1-214:7:38	-- {-# OPTIONS -v tc.conv.size:45 #-}
+comment	215:8:1-254:8:40	-- {-# OPTIONS -v tc.conv.coerce:45 #-}
+comment	255:9:1-299:9:45	-- {-# OPTIONS -v tc.term.args.target:45 #-}
+sym	301:11:1-301:11:1	SymVirtualSemi
+sym	301:11:1-304:11:4	SymOpenPragma
+kw	305:11:5-312:11:12	KwBUILTIN
+str	313:11:13-321:11:21	SIZEUNIV
+str	322:11:22-330:11:30	SizeUniv
+sym	331:11:31-334:11:34	SymClosePragma
+comment	336:11:36-359:11:59	--  SizeUniv : SizeUniv
+sym	360:12:1-360:12:1	SymVirtualSemi
+sym	360:12:1-363:12:4	SymOpenPragma
+kw	364:12:5-371:12:12	KwBUILTIN
+str	372:12:13-376:12:17	SIZE
+str	381:12:22-385:12:26	Size
+sym	390:12:31-393:12:34	SymClosePragma
+comment	395:12:36-418:12:59	--  Size     : SizeUniv
+sym	419:13:1-419:13:1	SymVirtualSemi
+sym	419:13:1-422:13:4	SymOpenPragma
+kw	423:13:5-430:13:12	KwBUILTIN
+str	431:13:13-437:13:19	SIZELT
+str	440:13:22-446:13:28	Size<_
+sym	449:13:31-452:13:34	SymClosePragma
+comment	454:13:36-486:13:68	--  Size<_   : ..Size → SizeUniv
+sym	487:14:1-487:14:1	SymVirtualSemi
+sym	487:14:1-490:14:4	SymOpenPragma
+kw	491:14:5-498:14:12	KwBUILTIN
+str	499:14:13-506:14:20	SIZESUC
+str	508:14:22-510:14:24	↑_
+sym	517:14:31-520:14:34	SymClosePragma
+comment	522:14:36-548:14:62	--  ↑_       : Size → Size
+sym	549:15:1-549:15:1	SymVirtualSemi
+sym	549:15:1-552:15:4	SymOpenPragma
+kw	553:15:5-560:15:12	KwBUILTIN
+str	561:15:13-568:15:20	SIZEINF
+str	570:15:22-571:15:23	∞
+sym	579:15:31-582:15:34	SymClosePragma
+comment	584:15:36-603:15:55	--  ∞        : Size
+sym	604:16:1-604:16:1	SymVirtualSemi
+sym	604:16:1-607:16:4	SymOpenPragma
+kw	608:16:5-615:16:12	KwBUILTIN
+str	616:16:13-623:16:20	SIZEMAX
+str	625:16:22-629:16:26	_⊔ˢ_
+sym	634:16:31-637:16:34	SymClosePragma
+comment	639:16:36-672:16:69	--  _⊔ˢ_     : Size → Size → Size
+sym	674:18:1-674:18:1	SymVirtualSemi
+kw	674:18:1-678:18:5	KwData
+id	679:18:6-680:18:7	D
+sym	681:18:8-682:18:9	SymOpenParen
+id	682:18:9-683:18:10	i
+sym	684:18:11-685:18:12	SymColon
+id	686:18:13-690:18:17	Size
+sym	690:18:17-691:18:18	SymCloseParen
+sym	692:18:19-693:18:20	SymColon
+id	694:18:21-697:18:24	Set
+kw	698:18:25-703:18:30	KwWhere
+sym	706:19:3-706:19:3	SymOpenVirtualBrace
+id	706:19:3-707:19:4	c
+sym	708:19:5-709:19:6	SymColon
+sym	710:19:7-711:19:8	SymOpenBrace
+id	711:19:8-712:19:9	j
+sym	713:19:10-714:19:11	SymColon
+id	715:19:12-720:19:17	Size<
+id	721:19:18-722:19:19	i
+sym	722:19:19-723:19:20	SymCloseBrace
+sym	724:19:21-725:19:22	SymArrow
+id	726:19:23-727:19:24	D
+id	728:19:25-729:19:26	j
+sym	730:19:27-731:19:28	SymArrow
+id	732:19:29-733:19:30	D
+id	734:19:31-735:19:32	i
+sym	737:21:1-737:21:1	SymCloseVirtualBrace
+sym	737:21:1-737:21:1	SymVirtualSemi
+id	737:21:1-738:21:2	f
+sym	739:21:3-740:21:4	SymColon
+sym	741:21:5-742:21:6	SymOpenBrace
+id	742:21:6-743:21:7	i
+sym	744:21:8-745:21:9	SymColon
+id	746:21:10-750:21:14	Size
+sym	750:21:14-751:21:15	SymCloseBrace
+sym	752:21:16-753:21:17	SymArrow
+id	754:21:18-755:21:19	D
+id	756:21:20-757:21:21	i
+sym	758:21:22-759:21:23	SymArrow
+id	760:21:24-761:21:25	D
+id	762:21:26-763:21:27	i
+sym	764:21:28-765:21:29	SymArrow
+id	766:21:30-767:21:31	D
+id	768:21:32-769:21:33	i
+sym	770:22:1-770:22:1	SymVirtualSemi
+id	770:22:1-771:22:2	f
+sym	773:22:4-774:22:5	SymOpenParen
+id	774:22:5-775:22:6	c
+sym	776:22:7-777:22:8	SymOpenBrace
+id	777:22:8-779:22:10	j₁
+sym	779:22:10-780:22:11	SymCloseBrace
+id	781:22:12-783:22:14	l1
+sym	783:22:14-784:22:15	SymCloseParen
+sym	788:23:4-789:23:5	SymOpenParen
+id	789:23:5-790:23:6	c
+sym	791:23:7-792:23:8	SymOpenBrace
+id	792:23:8-794:23:10	j₂
+sym	794:23:10-795:23:11	SymCloseBrace
+id	796:23:12-798:23:14	l2
+sym	798:23:14-799:23:15	SymCloseParen
+sym	800:23:16-801:23:17	SymEqual
+id	802:23:18-803:23:19	c
+sym	804:23:20-805:23:21	SymOpenBrace
+id	805:23:21-806:23:22	j
+sym	807:23:23-808:23:24	SymEqual
+id	809:23:25-811:23:27	j₁
+id	812:23:28-814:23:30	⊔ˢ
+id	815:23:31-817:23:33	j₂
+sym	817:23:33-818:23:34	SymCloseBrace
+sym	819:23:35-820:23:36	SymOpenParen
+id	820:23:36-821:23:37	f
+sym	822:23:38-823:23:39	SymOpenBrace
+id	823:23:39-825:23:41	j₁
+id	826:23:42-828:23:44	⊔ˢ
+id	829:23:45-831:23:47	j₂
+sym	831:23:47-832:23:48	SymCloseBrace
+id	833:23:49-835:23:51	l1
+id	836:23:52-838:23:54	l2
+sym	838:23:54-839:23:55	SymCloseParen
+comment	841:25:1-899:25:59	-- The problem was that the new "check target first" logic
+comment	900:26:1-943:26:44	-- e49d1ca276e5adbf2eb9f6cd33926b786cef78f7
+comment	944:27:1-997:27:54	-- for checking applications does not work for Size<.
+comment	998:28:1-1000:28:3	--
+comment	1001:29:1-1033:29:33	--   Checking target types first
+comment	1034:30:1-1056:30:23	--     inferred = Size
+comment	1057:31:1-1082:31:26	--     expected = Size< i
+comment	1083:32:1-1085:32:3	--
+comment	1086:33:1-1155:33:70	-- It is not the case that Size <= Size< i, however, coerce succeeds,
+comment	1156:34:1-1207:34:52	-- since e.g. j : Size <= Size< i  if  j : Size< i.
+comment	1208:35:1-1210:35:3	--
+comment	1211:36:1-1272:36:62	-- The solution is to switch off the check target first logic
+comment	1273:37:1-1340:37:68	-- if the target type of a (possibly empty) application is Size< _.
+#end	ok	146

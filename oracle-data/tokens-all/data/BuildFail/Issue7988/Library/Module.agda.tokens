@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	BuildFail/Issue7988/Library/Module.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- Andreas, 2026-02-19, issue #7988, reported by Felix Cherubini
+comment	67:3:1-151:3:85	-- The following declaration is not allowed before the top-level module declaration.
+sym	152:4:1-152:4:1	SymOpenVirtualBrace
+kw	152:4:1-160:4:9	KwVariable
+sym	163:5:3-163:5:3	SymOpenVirtualBrace
+id	163:5:3-164:5:4	A
+sym	165:5:5-166:5:6	SymColon
+id	167:5:7-170:5:10	Set
+sym	172:7:1-172:7:1	SymCloseVirtualBrace
+sym	172:7:1-172:7:1	SymVirtualSemi
+kw	172:7:1-178:7:7	KwModule
+qid	179:7:8-193:7:22	179:7:8-187:7:16=Library	187:7:16-193:7:22=Module
+kw	194:7:23-199:7:28	KwWhere
+comment	201:9:1-246:9:46	-- error WAS: [ModuleNameDoesntMatchFileName]
+comment	247:10:1-330:10:84	-- The inferred name `Module` of the top level module does not match the file name.
+comment	331:11:1-406:11:76	-- A such named module should be defined in one of the following files: ...
+comment	407:12:1-491:12:85	-- (Hint: no module header was found in this file; adding one might fix this error.)
+comment	493:14:1-552:14:60	-- Expected error: [IllegalDeclarationBeforeTopLevelModule]
+comment	553:15:1-602:15:50	-- Illegal declaration(s) before top-level module
+sym	603:16:1-603:16:1	SymOpenVirtualBrace
+sym	603:16:1-603:16:1	SymCloseVirtualBrace
+#end	ok	21

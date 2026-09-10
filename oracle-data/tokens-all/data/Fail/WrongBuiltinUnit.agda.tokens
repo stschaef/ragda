@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/WrongBuiltinUnit.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2017-01-12, re #2386
+comment	34:2:1-81:2:48	-- Correct error message for wrong BUILTIN UNIT
+sym	83:4:1-83:4:1	SymOpenVirtualBrace
+kw	83:4:1-87:4:5	KwData
+id	88:4:6-92:4:10	Bool
+sym	93:4:11-94:4:12	SymColon
+id	95:4:13-98:4:16	Set
+kw	99:4:17-104:4:22	KwWhere
+sym	107:5:3-107:5:3	SymOpenVirtualBrace
+id	107:5:3-111:5:7	true
+id	112:5:8-117:5:13	false
+sym	118:5:14-119:5:15	SymColon
+id	120:5:16-124:5:20	Bool
+sym	126:7:1-126:7:1	SymCloseVirtualBrace
+sym	126:7:1-126:7:1	SymVirtualSemi
+sym	126:7:1-129:7:4	SymOpenPragma
+kw	130:7:5-137:7:12	KwBUILTIN
+str	138:7:13-142:7:17	UNIT
+str	143:7:18-147:7:22	Bool
+sym	148:7:23-151:7:26	SymClosePragma
+comment	153:9:1-166:9:14	-- Error WAS:
+comment	167:10:1-225:10:59	-- The builtin UNIT must be a datatype with 1 constructors
+comment	226:11:1-271:11:46	-- when checking the pragma BUILTIN UNIT Bool
+comment	273:13:1-291:13:19	-- Expected error:
+comment	292:14:1-339:14:48	-- Builtin UNIT must be a singleton record type
+comment	340:15:1-385:15:46	-- when checking the pragma BUILTIN UNIT Bool
+#end	ok	26

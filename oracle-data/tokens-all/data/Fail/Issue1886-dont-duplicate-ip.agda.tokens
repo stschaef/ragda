@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	Fail/Issue1886-dont-duplicate-ip.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-12-30, issue #1886
+comment	38:3:1-91:3:54	-- Make sure we do not duplicate types of parameters.
+comment	93:5:1-134:5:42	-- {-# OPTIONS --allow-unsolved-metas #-}
+comment	135:6:1-211:6:77	-- {-# OPTIONS -v tc.data:40 -v scope.data.def:40 -v tc.decl:10 -v tc:20 #-}
+sym	213:8:1-213:8:1	SymOpenVirtualBrace
+kw	213:8:1-217:8:5	KwData
+id	218:8:6-219:8:7	D
+sym	220:8:8-221:8:9	SymOpenBrace
+id	221:8:9-222:8:10	A
+sym	223:8:11-224:8:12	SymColon
+id	225:8:13-228:8:16	Set
+sym	228:8:16-229:8:17	SymCloseBrace
+sym	230:8:18-231:8:19	SymOpenParen
+id	231:8:19-232:8:20	x
+id	233:8:21-234:8:22	y
+sym	235:8:23-236:8:24	SymColon
+sym	237:8:25-241:8:29	SymQuestionMark
+sym	241:8:29-242:8:30	SymCloseParen
+sym	243:8:31-244:8:32	SymColon
+id	245:8:33-248:8:36	Set
+kw	249:8:37-254:8:42	KwWhere
+comment	256:10:1-301:10:46	-- Expected: only one type and one sort meta.
+sym	302:11:1-302:11:1	SymOpenVirtualBrace
+sym	302:11:1-302:11:1	SymCloseVirtualBrace
+#end	ok	24

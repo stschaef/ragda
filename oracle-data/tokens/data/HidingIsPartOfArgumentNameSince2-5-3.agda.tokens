@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	HidingIsPartOfArgumentNameSince2-5-3.agda
+#filetype	AgdaFileType
+comment	1:1:1-34:1:34	-- Andreas, 2019-01-20, re #2597.
+comment	35:2:1-118:2:84	-- Undocumented language change introduced by patch 31a5982f38 (released in 2.5.3):
+comment	119:3:1-194:3:76	-- Hiding of argument now treated as part of name when inserting implicits.
+comment	196:5:1-257:5:62	-- Patch introduced in src/full/Agda/TypeChecking/Implicit.hs
+comment	258:6:1-260:6:3	--
+comment	261:7:1-325:7:65	-- ... | x == y && sameHiding hidingx a = impInsert $ reverse hs
+comment	326:8:1-380:8:55	--     | x == y && sameHiding hidingx a = BadImplicits
+comment	381:9:1-383:9:3	--
+comment	384:10:1-411:10:28	-- Intended was most likely
+comment	412:11:1-472:11:61	--     | x == y && not (sameHiding hidingx a) = BadImplicits
+comment	473:12:1-475:12:3	--
+comment	476:13:1-511:13:36	-- The patch makes this code legal:
+sym	513:15:1-513:15:1	SymOpenVirtualBrace
+id	513:15:1-517:15:5	test
+sym	518:15:6-519:15:7	SymColon
+sym	520:15:8-522:15:10	SymDoubleOpenBrace False
+id	522:15:10-523:15:11	X
+sym	524:15:12-525:15:13	SymColon
+id	526:15:14-529:15:17	Set
+sym	529:15:17-530:15:18	SymCloseBrace
+sym	530:15:18-531:15:19	SymCloseBrace
+sym	532:15:20-533:15:21	SymOpenBrace
+id	533:15:21-534:15:22	X
+sym	535:15:23-536:15:24	SymColon
+id	537:15:25-540:15:28	Set
+sym	540:15:28-541:15:29	SymCloseBrace
+sym	542:15:30-543:15:31	SymArrow
+id	544:15:32-547:15:35	Set
+sym	548:16:1-548:16:1	SymVirtualSemi
+id	548:16:1-552:16:5	test
+sym	553:16:6-554:16:7	SymOpenBrace
+id	554:16:7-555:16:8	X
+sym	556:16:9-557:16:10	SymEqual
+id	558:16:11-559:16:12	X
+sym	559:16:12-560:16:13	SymCloseBrace
+sym	561:16:14-562:16:15	SymEqual
+id	563:16:16-564:16:17	X
+comment	566:18:1-587:18:22	-- Succeeds in 2.5.3.
+comment	588:19:1-617:19:30	-- Fails in 2.5.2 with error:
+comment	618:20:1-649:20:32	-- Unexpected implicit argument
+comment	650:21:1-708:21:59	-- when checking that the clause test {X = X} = X has type
+comment	709:22:1-744:22:36	-- {{X : Set}} {X = X₁ : Set} → Set
+#end	ok	42

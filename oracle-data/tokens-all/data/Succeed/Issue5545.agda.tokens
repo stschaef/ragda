@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Succeed/Issue5545.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2021-09-06, issue #5545,
+comment	38:2:1-88:2:51	-- regression introduced by #5522 (fix for #5291).
+comment	89:3:1-91:3:3	--
+comment	92:4:1-164:4:73	-- Note: this test requires that there is no newline at the end of file.
+comment	165:5:1-229:5:65	-- So, it violates the whitespace requirement of fix-whitespace,
+comment	230:6:1-301:6:72	-- and needs to be an exception in the configuration of fix-whitespace.
+sym	303:8:1-303:8:1	SymOpenVirtualBrace
+sym	303:8:1-306:8:4	SymOpenPragma
+kw	307:8:5-314:8:12	KwOPTIONS
+str	315:8:13-337:8:35	--allow-unsolved-metas
+sym	338:8:36-341:8:39	SymClosePragma
+comment	343:10:1-406:10:64	-- No newline at end of file triggered "Unterminated {!" error.
+sym	408:12:1-408:12:1	SymVirtualSemi
+sym	408:12:1-409:12:2	SymUnderscore
+sym	410:12:3-411:12:4	SymColon
+id	412:12:5-415:12:8	Set
+sym	416:13:1-416:13:1	SymVirtualSemi
+sym	416:13:1-417:13:2	SymUnderscore
+sym	418:13:3-419:13:4	SymEqual
+sym	420:13:5-425:13:10	SymQuestionMark
+#end	ok	20

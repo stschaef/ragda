@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	RelevanceSubtyping.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-09-13
+comment	24:2:1-91:2:68	-- (The signature on the previous line does not apply to all of the
+comment	92:3:1-114:3:23	-- text in this file.)
+sym	115:4:1-115:4:1	SymOpenVirtualBrace
+kw	115:4:1-121:4:7	KwModule
+id	122:4:8-140:4:26	RelevanceSubtyping
+kw	141:4:27-146:4:32	KwWhere
+comment	148:6:1-178:6:31	-- this naturally type-checks:
+sym	179:7:1-179:7:1	SymOpenVirtualBrace
+sym	179:7:1-179:7:1	SymCloseVirtualBrace
+sym	179:7:1-179:7:1	SymVirtualSemi
+id	179:7:1-182:7:4	one
+sym	183:7:5-184:7:6	SymColon
+sym	185:7:7-186:7:8	SymOpenBrace
+id	186:7:8-187:7:9	A
+id	188:7:10-189:7:11	B
+sym	190:7:12-191:7:13	SymColon
+id	192:7:14-195:7:17	Set
+sym	195:7:17-196:7:18	SymCloseBrace
+sym	197:7:19-198:7:20	SymArrow
+sym	199:7:21-200:7:22	SymOpenParen
+sym	200:7:22-201:7:23	SymDot
+id	201:7:23-202:7:24	A
+sym	203:7:25-204:7:26	SymArrow
+id	205:7:27-206:7:28	B
+sym	206:7:28-207:7:29	SymCloseParen
+sym	208:7:30-209:7:31	SymArrow
+id	210:7:32-211:7:33	A
+sym	212:7:34-213:7:35	SymArrow
+id	214:7:36-215:7:37	B
+sym	216:8:1-216:8:1	SymVirtualSemi
+id	216:8:1-219:8:4	one
+id	220:8:5-221:8:6	f
+id	222:8:7-223:8:8	x
+sym	224:8:9-225:8:10	SymEqual
+id	226:8:11-227:8:12	f
+id	228:8:13-229:8:14	x
+comment	231:10:1-300:10:70	-- Subtyping is no longer supported for irrelevance, so the following
+comment	301:11:1-331:11:31	-- code is no longer accepted.
+comment	333:13:1-376:13:44	-- -- this type-checks because of subtyping
+comment	377:14:1-417:14:41	-- one' : {A B : Set} → (.A → B) → A → B
+comment	418:15:1-431:15:14	-- one' f = f
+#end	ok	42

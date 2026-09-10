@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Fail/BindingsInIdiomBrackets.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-08-29
+comment	24:2:1-90:2:67	-- Trigger error "Binding syntax is not allowed in idiom brackets"
+sym	92:4:1-92:4:1	SymOpenVirtualBrace
+kw	92:4:1-101:4:10	KwPostulate
+sym	104:5:3-104:5:3	SymOpenVirtualBrace
+id	104:5:3-105:5:4	F
+sym	110:5:9-111:5:10	SymColon
+id	112:5:11-115:5:14	Set
+sym	116:5:15-117:5:16	SymArrow
+id	118:5:17-121:5:20	Set
+sym	124:6:3-124:6:3	SymVirtualSemi
+id	124:6:3-128:6:7	pure
+sym	130:6:9-131:6:10	SymColon
+kw	132:6:11-133:6:12	KwForall
+sym	134:6:13-135:6:14	SymOpenBrace
+id	135:6:14-136:6:15	A
+sym	136:6:15-137:6:16	SymCloseBrace
+sym	138:6:17-139:6:18	SymArrow
+id	140:6:19-141:6:20	A
+sym	142:6:21-143:6:22	SymArrow
+id	144:6:23-145:6:24	F
+id	146:6:25-147:6:26	A
+sym	150:7:3-150:7:3	SymVirtualSemi
+id	150:7:3-155:7:8	_<*>_
+sym	156:7:9-157:7:10	SymColon
+kw	158:7:11-159:7:12	KwForall
+sym	160:7:13-161:7:14	SymOpenBrace
+id	161:7:14-162:7:15	A
+id	163:7:16-164:7:17	B
+sym	164:7:17-165:7:18	SymCloseBrace
+sym	166:7:19-167:7:20	SymArrow
+id	168:7:21-169:7:22	F
+sym	170:7:23-171:7:24	SymOpenParen
+id	171:7:24-172:7:25	A
+sym	173:7:26-174:7:27	SymArrow
+id	175:7:28-176:7:29	B
+sym	176:7:29-177:7:30	SymCloseParen
+sym	178:7:31-179:7:32	SymArrow
+id	180:7:33-181:7:34	F
+id	182:7:35-183:7:36	A
+sym	184:7:37-185:7:38	SymArrow
+id	186:7:39-187:7:40	F
+id	188:7:41-189:7:42	B
+sym	193:9:3-193:9:3	SymVirtualSemi
+id	193:9:3-197:9:7	bind
+sym	199:9:9-200:9:10	SymColon
+kw	201:9:11-202:9:12	KwForall
+sym	203:9:13-204:9:14	SymOpenBrace
+id	204:9:14-205:9:15	A
+id	206:9:16-207:9:17	B
+sym	207:9:17-208:9:18	SymCloseBrace
+sym	209:9:19-210:9:20	SymArrow
+id	211:9:21-212:9:22	F
+id	213:9:23-214:9:24	A
+sym	215:9:25-216:9:26	SymArrow
+sym	217:9:27-218:9:28	SymOpenParen
+id	218:9:28-219:9:29	A
+sym	220:9:30-221:9:31	SymArrow
+id	222:9:32-223:9:33	F
+id	224:9:34-225:9:35	B
+sym	225:9:35-226:9:36	SymCloseParen
+sym	227:9:37-228:9:38	SymArrow
+id	229:9:39-230:9:40	F
+id	231:9:41-232:9:42	B
+sym	234:11:1-234:11:1	SymCloseVirtualBrace
+sym	234:11:1-234:11:1	SymVirtualSemi
+kw	234:11:1-240:11:7	KwSyntax
+id	241:11:8-245:11:12	bind
+id	246:11:13-247:11:14	m
+sym	248:11:15-249:11:16	SymOpenParen
+sym	249:11:16-250:11:17	SymLambda
+id	251:11:18-252:11:19	x
+sym	253:11:20-254:11:21	SymArrow
+id	255:11:22-256:11:23	k
+sym	256:11:23-257:11:24	SymCloseParen
+sym	258:11:25-259:11:26	SymEqual
+id	260:11:27-261:11:28	x
+id	262:11:29-263:11:30	←
+id	264:11:31-265:11:32	m
+id	266:11:33-270:11:37	then
+id	271:11:38-272:11:39	k
+sym	274:13:1-274:13:1	SymVirtualSemi
+sym	274:13:1-275:13:2	SymUnderscore
+sym	276:13:3-277:13:4	SymEqual
+sym	278:13:5-280:13:7	SymOpenIdiomBracket False
+sym	281:13:8-282:13:9	SymUnderscore
+id	283:13:10-284:13:11	←
+sym	285:13:12-286:13:13	SymUnderscore
+id	287:13:14-291:13:18	then
+sym	292:13:19-293:13:20	SymUnderscore
+sym	294:13:21-296:13:23	SymCloseIdiomBracket False
+comment	298:15:1-316:15:19	-- Expected error:
+comment	317:16:1-367:16:51	-- Binding syntax is not allowed in idiom brackets
+#end	ok	93

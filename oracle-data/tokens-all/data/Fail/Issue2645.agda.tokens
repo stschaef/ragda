@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	Fail/Issue2645.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-07-13, issue #2645
+comment	38:3:1-71:3:34	-- Agda accepted this definition:
+sym	73:5:1-73:5:1	SymOpenVirtualBrace
+kw	73:5:1-79:5:7	KwRecord
+id	80:5:8-81:5:9	S
+sym	82:5:10-83:5:11	SymColon
+id	84:5:12-88:5:16	Set₁
+kw	89:5:17-94:5:22	KwWhere
+sym	97:6:3-97:6:3	SymOpenVirtualBrace
+kw	97:6:3-106:6:12	KwPostulate
+sym	111:7:5-111:7:5	SymOpenVirtualBrace
+kw	111:7:5-116:7:10	KwField
+sym	123:8:7-123:8:7	SymOpenVirtualBrace
+id	123:8:7-124:8:8	f
+sym	125:8:9-126:8:10	SymColon
+id	127:8:11-130:8:14	Set
+comment	132:8:16-157:8:41	-- Now: error raised here
+sym	159:10:1-159:10:1	SymCloseVirtualBrace
+sym	159:10:1-159:10:1	SymCloseVirtualBrace
+sym	159:10:1-159:10:1	SymCloseVirtualBrace
+sym	159:10:1-159:10:1	SymVirtualSemi
+id	159:10:1-160:10:2	s
+sym	161:10:3-162:10:4	SymColon
+id	163:10:5-166:10:8	Set
+sym	167:10:9-168:10:10	SymArrow
+id	169:10:11-170:10:12	S
+sym	171:11:1-171:11:1	SymVirtualSemi
+id	171:11:1-172:11:2	s
+id	173:11:3-174:11:4	A
+sym	175:11:5-176:11:6	SymEqual
+kw	177:11:7-183:11:13	KwRecord
+sym	184:11:14-185:11:15	SymOpenBrace
+id	185:11:15-186:11:16	f
+sym	187:11:17-188:11:18	SymEqual
+id	189:11:19-190:11:20	A
+sym	191:11:21-192:11:22	SymCloseBrace
+#end	ok	36

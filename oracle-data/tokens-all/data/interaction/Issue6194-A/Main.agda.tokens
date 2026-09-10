@@ -1,0 +1,17 @@
+#agda-tokens	1
+#file	interaction/Issue6194-A/Main.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-12:1:12	Main
+kw	13:1:13-18:1:18	KwWhere
+sym	20:3:1-20:3:1	SymOpenVirtualBrace
+sym	20:3:1-20:3:1	SymCloseVirtualBrace
+sym	20:3:1-20:3:1	SymVirtualSemi
+kw	20:3:1-26:3:7	KwImport
+id	27:3:8-28:3:9	M
+sym	30:5:1-30:5:1	SymVirtualSemi
+id	30:5:1-34:5:5	main
+sym	35:5:6-36:5:7	SymEqual
+qid	37:5:8-43:5:14	37:5:8-39:5:10=M	39:5:10-43:5:14=main
+#end	ok	13

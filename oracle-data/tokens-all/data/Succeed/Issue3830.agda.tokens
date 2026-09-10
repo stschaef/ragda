@@ -1,0 +1,34 @@
+#agda-tokens	1
+#file	Succeed/Issue3830.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-32:1:32	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-32:1:32=String
+sym	33:2:1-33:2:1	SymVirtualSemi
+kw	33:2:1-37:2:5	KwOpen
+kw	38:2:6-44:2:12	KwImport
+qid	45:2:13-66:2:34	45:2:13-50:2:18=Agda	50:2:18-58:2:26=Builtin	58:2:26-66:2:34=Equality
+sym	68:4:1-68:4:1	SymVirtualSemi
+sym	68:4:1-69:4:2	SymUnderscore
+sym	70:4:3-71:4:4	SymColon
+id	72:4:5-84:4:17	primShowChar
+lit	85:4:18-88:4:21	LitChar	c
+id	89:4:22-90:4:23	≡
+lit	91:4:24-96:4:29	LitString	'c'
+sym	97:5:1-97:5:1	SymVirtualSemi
+sym	97:5:1-98:5:2	SymUnderscore
+sym	99:5:3-100:5:4	SymEqual
+id	101:5:5-105:5:9	refl
+sym	107:7:1-107:7:1	SymVirtualSemi
+sym	107:7:1-108:7:2	SymUnderscore
+sym	109:7:3-110:7:4	SymColon
+id	111:7:5-125:7:19	primShowString
+lit	126:7:20-131:7:25	LitString	ccc
+id	132:7:26-133:7:27	≡
+lit	134:7:28-143:7:37	LitString	"ccc"
+sym	144:8:1-144:8:1	SymVirtualSemi
+sym	144:8:1-145:8:2	SymUnderscore
+sym	146:8:3-147:8:4	SymEqual
+id	148:8:5-152:8:9	refl
+#end	ok	30

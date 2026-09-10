@@ -1,0 +1,100 @@
+#agda-tokens	1
+#file	Fail/Issue8327.agda
+#filetype	AgdaFileType
+comment	1:1:1-86:1:86	-- Andreas, 2026-01-20, issue #8327, reported and test case by Constantine Theocharis
+comment	87:2:1-159:2:73	-- Pattern-matching definitions inbetween fields of a record declaration
+comment	160:3:1-232:3:73	-- may only contain record patterns, so we expect errors to that extend.
+comment	233:4:1-289:4:57	-- In the present case, SplitInProp was raised, however.
+comment	290:5:1-364:5:75	-- This was due to the fact that the LHS checker ran before the check that
+comment	365:6:1-410:6:46	-- the patterns are actually record patterns.
+sym	412:8:1-412:8:1	SymOpenVirtualBrace
+sym	412:8:1-415:8:4	SymOpenPragma
+kw	416:8:5-423:8:12	KwOPTIONS
+str	424:8:13-430:8:19	--prop
+sym	431:8:20-434:8:23	SymClosePragma
+comment	436:10:1-468:10:33	-- {-# OPTIONS -v tc.prop:80 #-}
+comment	469:11:1-513:11:45	-- {-# OPTIONS -v tc.term.let.pattern:10 #-}
+comment	514:12:1-545:12:32	-- {-# OPTIONS -v tc.lhs:30 #-}
+sym	547:14:1-547:14:1	SymVirtualSemi
+kw	547:14:1-551:14:5	KwData
+id	552:14:6-555:14:9	_≡_
+sym	556:14:10-557:14:11	SymOpenBrace
+id	557:14:11-558:14:12	ℓ
+sym	558:14:12-559:14:13	SymCloseBrace
+sym	560:14:14-561:14:15	SymOpenBrace
+id	561:14:15-562:14:16	A
+sym	563:14:17-564:14:18	SymColon
+id	565:14:19-568:14:22	Set
+id	569:14:23-570:14:24	ℓ
+sym	570:14:24-571:14:25	SymCloseBrace
+sym	572:14:26-573:14:27	SymOpenParen
+id	573:14:27-574:14:28	x
+sym	575:14:29-576:14:30	SymColon
+id	577:14:31-578:14:32	A
+sym	578:14:32-579:14:33	SymCloseParen
+sym	580:14:34-581:14:35	SymColon
+id	582:14:36-583:14:37	A
+sym	584:14:38-585:14:39	SymArrow
+id	586:14:40-590:14:44	Prop
+id	591:14:45-592:14:46	ℓ
+kw	593:14:47-598:14:52	KwWhere
+sym	602:15:4-602:15:4	SymOpenVirtualBrace
+id	602:15:4-606:15:8	refl
+sym	607:15:9-608:15:10	SymColon
+id	609:15:11-610:15:12	x
+id	611:15:13-612:15:14	≡
+id	613:15:15-614:15:16	x
+sym	616:17:1-616:17:1	SymCloseVirtualBrace
+sym	616:17:1-616:17:1	SymVirtualSemi
+kw	616:17:1-622:17:7	KwRecord
+id	623:17:8-626:17:11	Foo
+sym	627:17:12-628:17:13	SymOpenParen
+id	628:17:13-629:17:14	A
+sym	630:17:15-631:17:16	SymColon
+id	632:17:17-635:17:20	Set
+sym	635:17:20-636:17:21	SymCloseParen
+sym	637:17:22-638:17:23	SymColon
+id	639:17:24-642:17:27	Set
+kw	643:17:28-648:17:33	KwWhere
+sym	651:18:3-651:18:3	SymOpenVirtualBrace
+kw	651:18:3-656:18:8	KwField
+sym	661:19:5-661:19:5	SymOpenVirtualBrace
+id	661:19:5-664:19:8	bar
+sym	665:19:9-666:19:10	SymColon
+id	667:19:11-668:19:12	A
+sym	669:19:13-670:19:14	SymArrow
+id	671:19:15-672:19:16	A
+sym	676:21:3-676:21:3	SymCloseVirtualBrace
+sym	676:21:3-676:21:3	SymVirtualSemi
+id	676:21:3-679:21:6	baz
+sym	680:21:7-681:21:8	SymColon
+sym	682:21:9-683:21:10	SymOpenParen
+id	683:21:10-684:21:11	a
+sym	685:21:12-686:21:13	SymColon
+id	687:21:14-688:21:15	A
+sym	688:21:15-689:21:16	SymCloseParen
+sym	690:21:17-691:21:18	SymArrow
+id	692:21:19-693:21:20	a
+id	694:21:21-695:21:22	≡
+id	696:21:23-697:21:24	a
+sym	698:21:25-699:21:26	SymArrow
+id	700:21:27-703:21:30	bar
+id	704:21:31-705:21:32	a
+id	706:21:33-707:21:34	≡
+id	708:21:35-711:21:38	bar
+id	712:21:39-713:21:40	a
+sym	716:22:3-716:22:3	SymVirtualSemi
+id	716:22:3-719:22:6	baz
+id	720:22:7-721:22:8	a
+id	722:22:9-726:22:13	refl
+sym	727:22:14-728:22:15	SymEqual
+id	729:22:16-733:22:20	refl
+comment	739:23:6-826:23:93	-- ^ Error was: [SplitInProp] Cannot split on datatype in Prop unless target is in Prop
+comment	832:24:6-900:24:74	--   Expected error: [ShouldBeRecordPattern] Expected record pattern
+sym	903:25:3-903:25:3	SymVirtualSemi
+kw	903:25:3-908:25:8	KwField
+sym	913:26:5-913:26:5	SymOpenVirtualBrace
+id	913:26:5-917:26:9	bar'
+sym	918:26:10-919:26:11	SymColon
+id	920:26:12-921:26:13	A
+#end	ok	96

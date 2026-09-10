@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Issue3785.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+sym	41:3:1-41:3:1	SymVirtualSemi
+kw	41:3:1-45:3:5	KwOpen
+kw	46:3:6-52:3:12	KwImport
+qid	53:3:13-70:3:30	53:3:13-58:3:18=Agda	58:3:18-66:3:26=Builtin	66:3:26-70:3:30=Unit
+sym	71:4:1-71:4:1	SymVirtualSemi
+kw	71:4:1-75:4:5	KwOpen
+kw	76:4:6-82:4:12	KwImport
+qid	83:4:13-104:4:34	83:4:13-88:4:18=Agda	88:4:18-96:4:26=Builtin	96:4:26-104:4:34=Equality
+sym	106:6:1-106:6:1	SymVirtualSemi
+kw	106:6:1-115:6:10	KwPostulate
+sym	118:7:3-118:7:3	SymOpenVirtualBrace
+id	118:7:3-119:7:4	A
+sym	120:7:5-121:7:6	SymColon
+id	122:7:7-125:7:10	Set
+sym	128:8:3-128:8:3	SymVirtualSemi
+id	128:8:3-130:8:5	u₁
+id	131:8:6-133:8:8	u₂
+sym	134:8:9-135:8:10	SymColon
+id	136:8:11-137:8:12	⊤
+sym	139:10:1-139:10:1	SymCloseVirtualBrace
+sym	139:10:1-139:10:1	SymVirtualSemi
+kw	139:10:1-145:10:7	KwMutual
+sym	148:11:3-148:11:3	SymOpenVirtualBrace
+id	148:11:3-149:11:4	X
+sym	150:11:5-151:11:6	SymColon
+sym	152:11:7-153:11:8	SymOpenParen
+id	153:11:8-154:11:9	⊤
+sym	155:11:10-156:11:11	SymArrow
+id	157:11:12-158:11:13	⊤
+sym	158:11:13-159:11:14	SymCloseParen
+sym	160:11:15-161:11:16	SymArrow
+id	162:11:17-163:11:18	A
+sym	166:12:3-166:12:3	SymVirtualSemi
+id	166:12:3-167:12:4	X
+sym	168:12:5-169:12:6	SymEqual
+sym	170:12:7-171:12:8	SymUnderscore
+sym	175:14:3-175:14:3	SymVirtualSemi
+id	175:14:3-179:14:7	test
+sym	180:14:8-181:14:9	SymColon
+id	182:14:10-183:14:11	X
+sym	184:14:12-185:14:13	SymOpenParen
+sym	185:14:13-186:14:14	SymLambda
+id	187:14:15-188:14:16	x
+sym	189:14:17-190:14:18	SymArrow
+id	191:14:19-193:14:21	u₁
+sym	193:14:21-194:14:22	SymCloseParen
+id	195:14:23-196:14:24	≡
+id	197:14:25-198:14:26	X
+sym	199:14:27-200:14:28	SymOpenParen
+sym	200:14:28-201:14:29	SymLambda
+id	202:14:30-203:14:31	x
+sym	204:14:32-205:14:33	SymArrow
+id	206:14:34-208:14:36	u₂
+sym	208:14:36-209:14:37	SymCloseParen
+sym	212:15:3-212:15:3	SymVirtualSemi
+id	212:15:3-216:15:7	test
+sym	217:15:8-218:15:9	SymEqual
+id	219:15:10-223:15:14	refl
+#end	ok	63

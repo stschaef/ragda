@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	Fail/Erased-modules-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwModule
+id	35:3:8-51:3:24	Erased-modules-2
+kw	52:3:25-57:3:30	KwWhere
+comment	59:5:1-117:5:59	-- Everything in the following anonymous module is erased.
+sym	119:7:1-119:7:1	SymOpenVirtualBrace
+sym	119:7:1-119:7:1	SymCloseVirtualBrace
+sym	119:7:1-119:7:1	SymVirtualSemi
+kw	119:7:1-125:7:7	KwModule
+sym	126:7:8-127:7:9	SymAs
+lit	127:7:9-128:7:10	LitNat	0
+sym	129:7:11-130:7:12	SymUnderscore
+kw	131:7:13-136:7:18	KwWhere
+sym	140:9:3-140:9:3	SymOpenVirtualBrace
+id	140:9:3-141:9:4	F
+sym	142:9:5-143:9:6	SymColon
+sym	144:9:7-145:9:8	SymAs
+lit	145:9:8-146:9:9	LitNat	0
+id	147:9:10-150:9:13	Set
+sym	151:9:14-152:9:15	SymArrow
+id	153:9:16-156:9:19	Set
+sym	159:10:3-159:10:3	SymVirtualSemi
+id	159:10:3-160:10:4	F
+id	161:10:5-162:10:6	A
+sym	163:10:7-164:10:8	SymEqual
+id	165:10:9-166:10:10	A
+sym	168:12:1-168:12:1	SymCloseVirtualBrace
+sym	168:12:1-168:12:1	SymVirtualSemi
+sym	168:12:1-169:12:2	SymUnderscore
+sym	170:12:3-171:12:4	SymColon
+sym	172:12:5-173:12:6	SymAs
+lit	173:12:6-174:12:7	LitNat	0
+id	175:12:8-178:12:11	Set
+sym	179:12:12-180:12:13	SymArrow
+id	181:12:14-184:12:17	Set
+sym	185:13:1-185:13:1	SymVirtualSemi
+sym	185:13:1-186:13:2	SymUnderscore
+sym	187:13:3-188:13:4	SymEqual
+id	189:13:5-190:13:6	F
+#end	ok	44

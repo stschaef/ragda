@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	interaction/PragmasRespected.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-28:1:28	--show-implicit
+sym	29:1:29-32:1:32	SymClosePragma
+sym	34:3:1-34:3:1	SymVirtualSemi
+kw	34:3:1-40:3:7	KwModule
+id	41:3:8-57:3:24	PragmasRespected
+kw	58:3:25-63:3:30	KwWhere
+sym	65:5:1-65:5:1	SymOpenVirtualBrace
+sym	65:5:1-65:5:1	SymCloseVirtualBrace
+sym	65:5:1-65:5:1	SymVirtualSemi
+kw	65:5:1-74:5:10	KwPostulate
+sym	77:6:3-77:6:3	SymOpenVirtualBrace
+id	77:6:3-80:6:6	Foo
+sym	81:6:7-82:6:8	SymColon
+sym	83:6:9-84:6:10	SymOpenBrace
+id	84:6:10-85:6:11	A
+sym	86:6:12-87:6:13	SymColon
+id	88:6:14-92:6:18	Set₁
+sym	92:6:18-93:6:19	SymCloseBrace
+sym	94:6:20-95:6:21	SymArrow
+id	96:6:22-99:6:25	Set
+sym	102:7:3-102:7:3	SymVirtualSemi
+id	102:7:3-105:7:6	Bar
+sym	106:7:7-107:7:8	SymColon
+id	108:7:9-111:7:12	Foo
+sym	112:7:13-113:7:14	SymOpenBrace
+id	113:7:14-114:7:15	A
+sym	115:7:16-116:7:17	SymEqual
+id	117:7:18-120:7:21	Set
+sym	120:7:21-121:7:22	SymCloseBrace
+comment	123:9:1-154:9:32	-- Andreas, 2014-10-20, AIM XX:
+comment	155:10:1-213:10:59	-- This test used to check that the --show-implicit option
+comment	214:11:1-270:11:57	-- is turned on even if the module is just reloaded from
+comment	271:12:1-292:12:22	-- an interface file.
+comment	293:13:1-342:13:50	-- However, as we now always recheck when reload,
+comment	343:14:1-385:14:43	-- this test should now trivially succeed.
+#end	ok	38

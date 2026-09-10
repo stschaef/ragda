@@ -1,0 +1,187 @@
+#agda-tokens	1
+#file	Issue1411.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2014-01-24, Issue 1411
+comment	36:2:1-84:2:49	-- First split might not succeed in the unifier,
+comment	85:3:1-113:3:29	-- so try later splits also.
+comment	115:5:1-146:5:32	-- {-# OPTIONS -v tc.lhs:10 #-}
+sym	148:7:1-148:7:1	SymOpenVirtualBrace
+kw	148:7:1-152:7:5	KwOpen
+kw	153:7:6-159:7:12	KwImport
+qid	160:7:13-174:7:27	160:7:13-167:7:20=Common	167:7:20-174:7:27=Prelude
+sym	175:8:1-175:8:1	SymVirtualSemi
+kw	175:8:1-179:8:5	KwOpen
+kw	180:8:6-186:8:12	KwImport
+qid	187:8:13-202:8:28	187:8:13-194:8:20=Common	194:8:20-202:8:28=Equality
+sym	204:10:1-204:10:1	SymVirtualSemi
+kw	204:10:1-208:10:5	KwData
+id	209:10:6-212:10:9	Fin
+sym	213:10:10-214:10:11	SymColon
+id	215:10:12-218:10:15	Nat
+sym	219:10:16-220:10:17	SymArrow
+id	221:10:18-224:10:21	Set
+kw	225:10:22-230:10:27	KwWhere
+sym	233:11:3-233:11:3	SymOpenVirtualBrace
+id	233:11:3-238:11:8	fzero
+sym	239:11:9-240:11:10	SymColon
+sym	241:11:11-242:11:12	SymOpenParen
+id	242:11:12-243:11:13	n
+sym	244:11:14-245:11:15	SymColon
+id	246:11:16-249:11:19	Nat
+sym	249:11:19-250:11:20	SymCloseParen
+sym	251:11:21-252:11:22	SymArrow
+id	253:11:23-256:11:26	Fin
+sym	257:11:27-258:11:28	SymOpenParen
+id	258:11:28-261:11:31	suc
+id	262:11:32-263:11:33	n
+sym	263:11:33-264:11:34	SymCloseParen
+sym	267:12:3-267:12:3	SymVirtualSemi
+id	267:12:3-271:12:7	fsuc
+sym	273:12:9-274:12:10	SymColon
+sym	275:12:11-276:12:12	SymOpenParen
+id	276:12:12-277:12:13	n
+sym	278:12:14-279:12:15	SymColon
+id	280:12:16-283:12:19	Nat
+sym	283:12:19-284:12:20	SymCloseParen
+sym	285:12:21-286:12:22	SymArrow
+sym	287:12:23-288:12:24	SymOpenParen
+id	288:12:24-289:12:25	i
+sym	290:12:26-291:12:27	SymColon
+id	292:12:28-295:12:31	Fin
+id	296:12:32-297:12:33	n
+sym	297:12:33-298:12:34	SymCloseParen
+sym	299:12:35-300:12:36	SymArrow
+id	301:12:37-304:12:40	Fin
+sym	305:12:41-306:12:42	SymOpenParen
+id	306:12:42-309:12:45	suc
+id	310:12:46-311:12:47	n
+sym	311:12:47-312:12:48	SymCloseParen
+sym	314:14:1-314:14:1	SymCloseVirtualBrace
+sym	314:14:1-314:14:1	SymVirtualSemi
+kw	314:14:1-318:14:5	KwData
+id	319:14:6-322:14:9	_≅_
+sym	323:14:10-324:14:11	SymOpenBrace
+id	324:14:11-325:14:12	A
+sym	326:14:13-327:14:14	SymColon
+id	328:14:15-331:14:18	Set
+sym	331:14:18-332:14:19	SymCloseBrace
+sym	333:14:20-334:14:21	SymOpenParen
+id	334:14:21-335:14:22	a
+sym	336:14:23-337:14:24	SymColon
+id	338:14:25-339:14:26	A
+sym	339:14:26-340:14:27	SymCloseParen
+sym	341:14:28-342:14:29	SymColon
+sym	343:14:30-344:14:31	SymOpenBrace
+id	344:14:31-345:14:32	B
+sym	346:14:33-347:14:34	SymColon
+id	348:14:35-351:14:38	Set
+sym	351:14:38-352:14:39	SymCloseBrace
+sym	353:14:40-354:14:41	SymOpenParen
+id	354:14:41-355:14:42	b
+sym	356:14:43-357:14:44	SymColon
+id	358:14:45-359:14:46	B
+sym	359:14:46-360:14:47	SymCloseParen
+sym	361:14:48-362:14:49	SymArrow
+id	363:14:50-366:14:53	Set
+kw	367:14:54-372:14:59	KwWhere
+sym	375:15:3-375:15:3	SymOpenVirtualBrace
+id	375:15:3-379:15:7	refl
+sym	380:15:8-381:15:9	SymColon
+id	382:15:10-383:15:11	a
+id	384:15:12-385:15:13	≅
+id	386:15:14-387:15:15	a
+sym	389:17:1-389:17:1	SymCloseVirtualBrace
+sym	389:17:1-389:17:1	SymVirtualSemi
+kw	389:17:1-398:17:10	KwPostulate
+sym	401:18:3-401:18:3	SymOpenVirtualBrace
+id	401:18:3-410:18:12	inj-Fin-≅
+sym	411:18:13-412:18:14	SymColon
+kw	413:18:15-414:18:16	KwForall
+sym	415:18:17-416:18:18	SymOpenBrace
+id	416:18:18-417:18:19	n
+id	418:18:20-419:18:21	m
+sym	419:18:21-420:18:22	SymCloseBrace
+sym	421:18:23-422:18:24	SymOpenBrace
+id	422:18:24-423:18:25	i
+sym	424:18:26-425:18:27	SymColon
+id	426:18:28-429:18:31	Fin
+id	430:18:32-431:18:33	n
+sym	431:18:33-432:18:34	SymCloseBrace
+sym	433:18:35-434:18:36	SymOpenBrace
+id	434:18:36-435:18:37	j
+sym	436:18:38-437:18:39	SymColon
+id	438:18:40-441:18:43	Fin
+id	442:18:44-443:18:45	m
+sym	443:18:45-444:18:46	SymCloseBrace
+sym	445:18:47-446:18:48	SymArrow
+id	447:18:49-448:18:50	i
+id	449:18:51-450:18:52	≅
+id	451:18:53-452:18:54	j
+sym	453:18:55-454:18:56	SymArrow
+id	455:18:57-456:18:58	n
+id	457:18:59-458:18:60	≡
+id	459:18:61-460:18:62	m
+sym	462:20:1-462:20:1	SymCloseVirtualBrace
+sym	462:20:1-462:20:1	SymVirtualSemi
+id	462:20:1-475:20:14	suc-injective
+sym	476:20:15-477:20:16	SymColon
+kw	478:20:17-479:20:18	KwForall
+id	480:20:19-481:20:20	n
+id	482:20:21-483:20:22	m
+sym	484:20:23-485:20:24	SymOpenParen
+id	485:20:24-486:20:25	i
+sym	487:20:26-488:20:27	SymColon
+id	489:20:28-492:20:31	Fin
+id	493:20:32-494:20:33	n
+sym	494:20:33-495:20:34	SymCloseParen
+sym	496:20:35-497:20:36	SymOpenParen
+id	497:20:36-498:20:37	j
+sym	499:20:38-500:20:39	SymColon
+id	501:20:40-504:20:43	Fin
+id	505:20:44-506:20:45	m
+sym	506:20:45-507:20:46	SymCloseParen
+sym	508:20:47-509:20:48	SymArrow
+id	510:20:49-514:20:53	fsuc
+id	515:20:54-516:20:55	n
+id	517:20:56-518:20:57	i
+id	519:20:58-520:20:59	≅
+id	521:20:60-525:20:64	fsuc
+id	526:20:65-527:20:66	m
+id	528:20:67-529:20:68	j
+sym	530:20:69-531:20:70	SymArrow
+id	532:20:71-533:20:72	i
+id	534:20:73-535:20:74	≅
+id	536:20:75-537:20:76	j
+sym	538:21:1-538:21:1	SymVirtualSemi
+id	538:21:1-551:21:14	suc-injective
+id	552:21:15-553:21:16	n
+id	554:21:17-555:21:18	m
+id	556:21:19-557:21:20	i
+id	558:21:21-559:21:22	j
+id	560:21:23-561:21:24	p
+kw	562:21:25-566:21:29	KwWith
+id	567:21:30-576:21:39	inj-Fin-≅
+id	577:21:40-578:21:41	p
+sym	579:22:1-579:22:1	SymVirtualSemi
+id	579:22:1-592:22:14	suc-injective
+id	593:22:15-594:22:16	n
+sym	595:22:17-596:22:18	SymDot
+id	596:22:18-597:22:19	n
+id	598:22:20-599:22:21	i
+sym	600:22:22-601:22:23	SymDot
+id	601:22:23-602:22:24	i
+id	603:22:25-607:22:29	refl
+sym	608:22:30-609:22:31	SymBar
+id	610:22:32-614:22:36	refl
+sym	615:22:37-616:22:38	SymEqual
+id	617:22:39-621:22:43	refl
+comment	623:24:1-647:24:25	-- Splitting of p fails:
+comment	649:26:1-716:26:68	-- Refuse to solve heterogeneous constraint i : Fin n =?= j : Fin m
+comment	717:27:1-784:27:68	-- when checking that the pattern refl has type fsuc n i ≅ fsuc m j
+comment	786:29:1-822:29:37	-- But the type of p is homogeneous:
+comment	824:31:1-850:31:27	-- p : fsuc n i ≅ fsuc n j
+comment	851:32:1-863:32:13	-- j : Fin n
+comment	864:33:1-876:33:13	-- i : Fin n
+comment	877:34:1-887:34:11	-- n : Nat
+comment	889:36:1-908:36:20	-- Should work now.
+#end	ok	183

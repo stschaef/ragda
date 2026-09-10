@@ -1,0 +1,13 @@
+#agda-tokens	1
+#file	interaction/Issue2224.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue2224
+kw	18:1:18-23:1:23	KwWhere
+comment	24:2:1-85:2:62	-- This is a placeholder to ensure that the test case is run.
+comment	86:3:1-152:3:67	-- The file of interest is `Issue2224.sh`, and the associated file
+comment	153:4:1-188:4:36	-- Issue2224WrongExtension.agda.tex
+sym	189:5:1-189:5:1	SymOpenVirtualBrace
+sym	189:5:1-189:5:1	SymCloseVirtualBrace
+#end	ok	9

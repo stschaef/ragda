@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Fail/Issue6651-UnivSort-SetOmega1-Prop.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-19, issue #6651
+comment	37:2:1-108:2:72	-- Only in Agda without --prop, Setω₁ has exactly one predecessor sort.
+sym	110:4:1-110:4:1	SymOpenVirtualBrace
+sym	110:4:1-113:4:4	SymOpenPragma
+kw	114:4:5-121:4:12	KwOPTIONS
+str	122:4:13-128:4:19	--prop
+sym	129:4:20-132:4:23	SymClosePragma
+sym	134:6:1-134:6:1	SymVirtualSemi
+kw	134:6:1-138:6:5	KwOpen
+kw	139:6:6-145:6:12	KwImport
+qid	146:6:13-160:6:27	146:6:13-151:6:18=Agda	151:6:18-160:6:27=Primitive
+sym	162:8:1-162:8:1	SymVirtualSemi
+id	162:8:1-167:8:6	BEGIN
+sym	168:8:7-169:8:8	SymEqual
+id	170:8:9-174:8:13	Set₁
+sym	175:9:1-175:9:1	SymVirtualSemi
+id	175:9:1-178:9:4	END
+sym	181:9:7-182:9:8	SymEqual
+id	183:9:9-186:9:12	Set
+sym	188:11:1-188:11:1	SymVirtualSemi
+id	188:11:1-200:11:13	mutual-block
+sym	201:11:14-202:11:15	SymColon
+id	203:11:16-208:11:21	BEGIN
+sym	210:13:1-210:13:1	SymVirtualSemi
+id	210:13:1-211:13:2	Ω
+sym	212:13:3-213:13:4	SymColon
+id	214:13:5-219:13:10	Setω₁
+sym	220:14:1-220:14:1	SymVirtualSemi
+id	220:14:1-221:14:2	Ω
+sym	222:14:3-223:14:4	SymEqual
+sym	224:14:5-225:14:6	SymUnderscore
+comment	226:14:7-233:14:14	-- Setω
+sym	235:16:1-235:16:1	SymVirtualSemi
+id	235:16:1-237:16:3	id
+sym	238:16:4-239:16:5	SymColon
+sym	240:16:6-241:16:7	SymOpenParen
+id	241:16:7-242:16:8	A
+sym	243:16:9-244:16:10	SymColon
+id	245:16:11-246:16:12	Ω
+sym	246:16:12-247:16:13	SymCloseParen
+sym	248:16:14-249:16:15	SymArrow
+id	250:16:16-251:16:17	A
+sym	252:16:18-253:16:19	SymArrow
+id	254:16:20-255:16:21	A
+sym	256:17:1-256:17:1	SymVirtualSemi
+id	256:17:1-258:17:3	id
+id	259:17:4-260:17:5	A
+id	261:17:6-262:17:7	x
+sym	263:17:8-264:17:9	SymEqual
+id	265:17:10-266:17:11	x
+sym	268:19:1-268:19:1	SymVirtualSemi
+id	268:19:1-280:19:13	mutual-block
+sym	281:19:14-282:19:15	SymEqual
+id	283:19:16-286:19:19	END
+comment	288:21:1-306:21:19	-- Expected error:
+comment	307:22:1-309:22:3	--
+comment	310:23:1-355:23:46	-- Failed to solve the following constraints:
+comment	356:24:1-396:24:41	--   univSort _3 = Setω₁ (blocked on _3)
+#end	ok	58

@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Succeed/Issue3742.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2019-05-03, issue #3742, reported by nad
+comment	54:2:1-56:2:3	--
+comment	57:3:1-91:3:35	-- Regression introduced in 2.5.2:
+comment	92:4:1-94:4:3	--
+comment	95:5:1-146:5:52	-- getConstInfo applied to abstract constructor D.c
+comment	147:6:1-211:6:65	-- in metaOccurs check throws funny "not in scope" error for D.c
+sym	213:8:1-213:8:1	SymOpenVirtualBrace
+kw	213:8:1-219:8:7	KwRecord
+id	220:8:8-221:8:9	Σ
+sym	222:8:10-223:8:11	SymOpenParen
+id	223:8:11-224:8:12	A
+sym	225:8:13-226:8:14	SymColon
+id	227:8:15-230:8:18	Set
+sym	230:8:18-231:8:19	SymCloseParen
+sym	232:8:20-233:8:21	SymOpenParen
+id	233:8:21-234:8:22	B
+sym	235:8:23-236:8:24	SymColon
+id	237:8:25-238:8:26	A
+sym	239:8:27-240:8:28	SymArrow
+id	241:8:29-245:8:33	Set₁
+sym	245:8:33-246:8:34	SymCloseParen
+sym	247:8:35-248:8:36	SymColon
+id	249:8:37-253:8:41	Set₁
+kw	254:8:42-259:8:47	KwWhere
+sym	261:10:1-261:10:1	SymOpenVirtualBrace
+sym	261:10:1-261:10:1	SymCloseVirtualBrace
+sym	261:10:1-261:10:1	SymVirtualSemi
+kw	261:10:1-267:10:7	KwMutual
+sym	271:12:3-271:12:3	SymOpenVirtualBrace
+kw	271:12:3-279:12:11	KwAbstract
+sym	285:14:5-285:14:5	SymOpenVirtualBrace
+kw	285:14:5-289:14:9	KwData
+id	290:14:10-291:14:11	D
+sym	292:14:12-293:14:13	SymOpenParen
+id	293:14:13-294:14:14	A
+sym	295:14:15-296:14:16	SymColon
+id	297:14:17-300:14:20	Set
+sym	300:14:20-301:14:21	SymCloseParen
+sym	302:14:22-303:14:23	SymColon
+id	304:14:24-307:14:27	Set
+kw	308:14:28-313:14:33	KwWhere
+sym	320:15:7-320:15:7	SymOpenVirtualBrace
+id	320:15:7-321:15:8	c
+sym	322:15:9-323:15:10	SymColon
+id	324:15:11-325:15:12	D
+id	326:15:13-327:15:14	A
+sym	331:17:3-331:17:3	SymCloseVirtualBrace
+sym	331:17:3-331:17:3	SymCloseVirtualBrace
+sym	331:17:3-331:17:3	SymVirtualSemi
+id	331:17:3-332:17:4	F
+sym	333:17:5-334:17:6	SymColon
+id	335:17:7-338:17:10	Set
+sym	339:17:11-340:17:12	SymArrow
+id	341:17:13-345:17:17	Set₁
+sym	348:18:3-348:18:3	SymVirtualSemi
+id	348:18:3-349:18:4	F
+id	350:18:5-351:18:6	A
+sym	352:18:7-353:18:8	SymEqual
+id	354:18:9-355:18:10	Σ
+sym	356:18:11-357:18:12	SymUnderscore
+sym	358:18:13-359:18:14	SymLambda
+sym	360:18:15-361:18:16	SymOpenParen
+sym	361:18:16-362:18:17	SymUnderscore
+sym	363:18:18-364:18:19	SymColon
+id	365:18:20-366:18:21	D
+id	367:18:22-368:18:23	A
+sym	368:18:23-369:18:24	SymCloseParen
+sym	370:18:25-371:18:26	SymArrow
+id	372:18:27-375:18:30	Set
+comment	377:20:1-395:20:19	-- Should succeed.
+#end	ok	70

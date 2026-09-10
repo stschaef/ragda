@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	Succeed/Issue3324.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2018-10-27, issue #3324 reported by Guillaume Brunerie
+comment	68:2:1-145:2:78	-- Missing 'reduce' leads to arbitrary rejection of pattern matching on props
+sym	147:4:1-147:4:1	SymOpenVirtualBrace
+sym	147:4:1-150:4:4	SymOpenPragma
+kw	151:4:5-158:4:12	KwOPTIONS
+str	159:4:13-165:4:19	--prop
+sym	166:4:20-169:4:23	SymClosePragma
+comment	171:6:1-204:6:34	-- {-# OPTIONS -v tc.cover:60 #-}
+sym	206:8:1-206:8:1	SymVirtualSemi
+kw	206:8:1-210:8:5	KwData
+id	211:8:6-215:8:10	Unit
+sym	216:8:11-217:8:12	SymColon
+id	218:8:13-222:8:17	Prop
+kw	223:8:18-228:8:23	KwWhere
+sym	231:9:3-231:9:3	SymOpenVirtualBrace
+id	231:9:3-233:9:5	tt
+sym	234:9:6-235:9:7	SymColon
+id	236:9:8-240:9:12	Unit
+comment	242:11:1-250:11:9	-- Works
+sym	251:12:1-251:12:1	SymCloseVirtualBrace
+sym	251:12:1-251:12:1	SymVirtualSemi
+id	251:12:1-252:12:2	f
+sym	253:12:3-254:12:4	SymColon
+sym	255:12:5-256:12:6	SymOpenBrace
+id	256:12:6-257:12:7	A
+sym	258:12:8-259:12:9	SymColon
+id	260:12:10-263:12:13	Set
+sym	263:12:13-264:12:14	SymCloseBrace
+sym	265:12:15-266:12:16	SymArrow
+id	267:12:17-271:12:21	Unit
+sym	272:12:22-273:12:23	SymArrow
+id	274:12:24-278:12:28	Unit
+sym	279:13:1-279:13:1	SymVirtualSemi
+id	279:13:1-280:13:2	f
+id	281:13:3-283:13:5	tt
+sym	284:13:6-285:13:7	SymEqual
+id	286:13:8-288:13:10	tt
+comment	290:15:1-304:15:15	-- Should work
+sym	305:16:1-305:16:1	SymVirtualSemi
+id	305:16:1-306:16:2	g
+sym	307:16:3-308:16:4	SymColon
+id	309:16:5-313:16:9	Unit
+sym	314:16:10-315:16:11	SymArrow
+id	316:16:12-320:16:16	Unit
+sym	321:17:1-321:17:1	SymVirtualSemi
+id	321:17:1-322:17:2	g
+id	323:17:3-325:17:5	tt
+sym	326:17:6-327:17:7	SymEqual
+id	328:17:8-330:17:10	tt
+#end	ok	49

@@ -1,0 +1,28 @@
+#agda-tokens	1
+#file	Fail/Issue4586LetPatternAbsurd.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-04-15, issue #4586
+comment	37:2:1-77:2:41	-- Better error for invalid let pattern.
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+id	79:4:1-83:4:5	test
+sym	84:4:6-85:4:7	SymColon
+id	86:4:8-90:4:12	Set₁
+sym	91:5:1-91:5:1	SymVirtualSemi
+id	91:5:1-95:5:5	test
+sym	96:5:6-97:5:7	SymEqual
+kw	98:5:8-101:5:11	KwLet
+sym	102:5:12-102:5:12	SymOpenVirtualBrace
+sym	102:5:12-103:5:13	SymOpenParen
+sym	103:5:13-104:5:14	SymCloseParen
+sym	105:5:15-106:5:16	SymEqual
+id	107:5:17-110:5:20	Set
+sym	118:6:8-118:6:8	SymCloseVirtualBrace
+kw	118:6:8-120:6:10	KwIn
+id	122:6:12-125:6:15	Set
+comment	127:8:1-134:8:8	-- WAS:
+comment	135:9:1-188:9:54	-- Set₁ should be empty, but that's not obvious to me
+comment	189:10:1-239:10:51	-- when checking that the pattern () has type Set₁
+comment	241:12:1-253:12:13	-- EXPECTED:
+comment	254:13:1-280:13:27	-- Not a valid let pattern
+comment	281:14:1-323:14:43	-- when scope checking let () = Set in Set
+#end	ok	24

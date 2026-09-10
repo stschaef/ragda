@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/Erased-modules-10.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-86:3:59	-- Currently open public is not allowed in erased modules.
+sym	88:5:1-88:5:1	SymVirtualSemi
+kw	88:5:1-94:5:7	KwModule
+sym	95:5:8-96:5:9	SymUnderscore
+kw	97:5:10-102:5:15	KwWhere
+sym	104:7:1-104:7:1	SymOpenVirtualBrace
+sym	104:7:1-104:7:1	SymCloseVirtualBrace
+sym	104:7:1-104:7:1	SymVirtualSemi
+kw	104:7:1-110:7:7	KwImport
+qid	111:7:8-128:7:25	111:7:8-116:7:13=Agda	116:7:13-124:7:21=Builtin	124:7:21-128:7:25=Bool
+sym	130:9:1-130:9:1	SymVirtualSemi
+kw	130:9:1-136:9:7	KwModule
+sym	137:9:8-138:9:9	SymAs
+lit	138:9:9-139:9:10	LitNat	0
+id	140:9:11-144:9:15	Bool
+kw	145:9:16-150:9:21	KwWhere
+sym	154:11:3-154:11:3	SymOpenVirtualBrace
+kw	154:11:3-158:11:7	KwOpen
+kw	159:11:8-165:11:14	KwModule
+id	166:11:15-167:11:16	M
+sym	168:11:17-169:11:18	SymOpenParen
+sym	169:11:18-170:11:19	SymUnderscore
+sym	171:11:20-172:11:21	SymColon
+id	173:11:22-176:11:25	Set
+sym	176:11:25-177:11:26	SymCloseParen
+sym	178:11:27-179:11:28	SymEqual
+qid	180:11:29-197:11:46	180:11:29-185:11:34=Agda	185:11:34-193:11:42=Builtin	193:11:42-197:11:46=Bool
+kw	198:11:47-204:11:53	KwPublic
+#end	ok	33

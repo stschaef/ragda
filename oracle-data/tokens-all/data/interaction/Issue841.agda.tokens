@@ -1,0 +1,95 @@
+#agda-tokens	1
+#file	interaction/Issue841.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- {-# OPTIONS -v interaction:50 #-}
+sym	38:2:1-38:2:1	SymOpenVirtualBrace
+kw	38:2:1-44:2:7	KwModule
+id	45:2:8-53:2:16	Issue841
+kw	54:2:17-59:2:22	KwWhere
+sym	61:4:1-61:4:1	SymOpenVirtualBrace
+sym	61:4:1-61:4:1	SymCloseVirtualBrace
+sym	61:4:1-61:4:1	SymVirtualSemi
+kw	61:4:1-70:4:10	KwPostulate
+sym	73:5:3-73:5:3	SymOpenVirtualBrace
+id	73:5:3-74:5:4	D
+sym	75:5:5-76:5:6	SymColon
+id	77:5:7-80:5:10	Set
+sym	83:6:3-83:6:3	SymVirtualSemi
+id	83:6:3-84:6:4	c
+sym	85:6:5-86:6:6	SymColon
+sym	87:6:7-88:6:8	SymOpenParen
+id	88:6:8-89:6:9	A
+sym	90:6:10-91:6:11	SymColon
+id	92:6:12-95:6:15	Set
+sym	95:6:15-96:6:16	SymCloseParen
+sym	97:6:17-98:6:18	SymOpenParen
+id	98:6:18-99:6:19	B
+sym	100:6:20-101:6:21	SymColon
+id	102:6:22-106:6:26	Set1
+sym	106:6:26-107:6:27	SymCloseParen
+sym	108:6:28-109:6:29	SymArrow
+id	110:6:30-111:6:31	D
+sym	114:7:3-114:7:3	SymVirtualSemi
+id	114:7:3-115:7:4	e
+sym	116:7:5-117:7:6	SymColon
+sym	118:7:7-119:7:8	SymOpenParen
+id	119:7:8-120:7:9	A
+sym	121:7:10-122:7:11	SymColon
+id	123:7:12-126:7:15	Set
+sym	126:7:15-127:7:16	SymCloseParen
+sym	128:7:17-129:7:18	SymOpenParen
+id	129:7:18-130:7:19	B
+sym	131:7:20-132:7:21	SymColon
+id	133:7:22-137:7:26	Set1
+sym	137:7:26-138:7:27	SymCloseParen
+sym	139:7:28-140:7:29	SymOpenParen
+id	140:7:29-141:7:30	C
+sym	142:7:31-143:7:32	SymColon
+id	144:7:33-148:7:37	Set2
+sym	148:7:37-149:7:38	SymCloseParen
+sym	150:7:39-151:7:40	SymOpenParen
+id	151:7:40-152:7:41	X
+sym	153:7:42-154:7:43	SymColon
+id	155:7:44-159:7:48	Set3
+sym	159:7:48-160:7:49	SymCloseParen
+sym	161:7:50-162:7:51	SymArrow
+id	163:7:52-164:7:53	D
+comment	166:9:1-235:9:70	-- When the following is refined the goals end up being the wrong way
+comment	236:10:1-246:10:11	-- around.
+sym	247:11:1-247:11:1	SymCloseVirtualBrace
+sym	247:11:1-247:11:1	SymVirtualSemi
+id	247:11:1-250:11:4	bad
+sym	251:11:5-252:11:6	SymColon
+id	253:11:7-254:11:8	D
+sym	255:12:1-255:12:1	SymVirtualSemi
+id	255:12:1-258:12:4	bad
+sym	259:12:5-260:12:6	SymEqual
+sym	261:12:7-268:12:14	SymQuestionMark
+comment	270:14:1-309:14:40	-- I.e. bad ?3 ?2 instead of bad ?2 ?3.
+comment	311:16:1-356:16:46	-- Andreas, 2013-05-01 should now be correct.
+sym	358:18:1-358:18:1	SymVirtualSemi
+id	358:18:1-362:18:5	bad'
+sym	363:18:6-364:18:7	SymColon
+id	365:18:8-366:18:9	D
+sym	367:19:1-367:19:1	SymVirtualSemi
+id	367:19:1-371:19:5	bad'
+sym	372:19:6-373:19:7	SymEqual
+sym	374:19:8-383:19:17	SymQuestionMark
+comment	385:21:1-399:21:15	-- This works:
+sym	400:22:1-400:22:1	SymVirtualSemi
+id	400:22:1-404:22:5	good
+sym	405:22:6-406:22:7	SymColon
+id	407:22:8-408:22:9	D
+sym	409:23:1-409:23:1	SymVirtualSemi
+id	409:23:1-413:23:5	good
+sym	414:23:6-415:23:7	SymEqual
+sym	416:23:8-421:23:13	SymQuestionMark
+sym	423:25:1-423:25:1	SymVirtualSemi
+id	423:25:1-432:25:10	also-good
+sym	433:25:11-434:25:12	SymColon
+id	435:25:13-436:25:14	D
+sym	437:26:1-437:26:1	SymVirtualSemi
+id	437:26:1-446:26:10	also-good
+sym	447:26:11-448:26:12	SymEqual
+sym	449:26:13-458:26:22	SymQuestionMark
+#end	ok	91

@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Succeed/Issue6660-data-constructor.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-36:3:5	KwOpen
+kw	37:3:6-43:3:12	KwImport
+qid	44:3:13-63:3:32	44:3:13-49:3:18=Agda	49:3:18-57:3:26=Builtin	57:3:26-63:3:32=String
+sym	64:4:1-64:4:1	SymVirtualSemi
+kw	64:4:1-68:4:5	KwOpen
+kw	69:4:6-75:4:12	KwImport
+qid	76:4:13-93:4:30	76:4:13-81:4:18=Agda	81:4:18-89:4:26=Builtin	89:4:26-93:4:30=Unit
+sym	95:6:1-95:6:1	SymVirtualSemi
+kw	95:6:1-99:6:5	KwData
+id	100:6:6-104:6:10	Unit
+sym	105:6:11-106:6:12	SymColon
+id	107:6:13-110:6:16	Set
+kw	111:6:17-116:6:22	KwWhere
+sym	121:7:5-121:7:5	SymOpenVirtualBrace
+id	121:7:5-124:7:8	ttt
+sym	125:7:9-126:7:10	SymColon
+id	127:7:11-131:7:15	Unit
+comment	133:9:1-181:9:49	-- This pragma is expected to fail with an error
+sym	182:10:1-182:10:1	SymCloseVirtualBrace
+sym	182:10:1-182:10:1	SymVirtualSemi
+sym	182:10:1-185:10:4	SymOpenPragma
+kw	186:10:5-192:10:11	KwINLINE
+str	193:10:12-196:10:15	ttt
+sym	197:10:16-200:10:19	SymClosePragma
+sym	202:12:1-202:12:1	SymVirtualSemi
+id	202:12:1-203:12:2	f
+sym	204:12:3-205:12:4	SymColon
+id	206:12:5-210:12:9	Unit
+sym	211:13:1-211:13:1	SymVirtualSemi
+id	211:13:1-212:13:2	f
+sym	213:13:3-214:13:4	SymEqual
+id	215:13:5-218:13:8	ttt
+#end	ok	38

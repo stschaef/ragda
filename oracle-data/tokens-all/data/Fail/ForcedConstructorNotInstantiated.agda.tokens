@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/ForcedConstructorNotInstantiated.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-21, PR #7379
+comment	34:2:1-83:2:50	-- Trigger error ForcedConstructorNotInstantiated
+sym	85:4:1-85:4:1	SymOpenVirtualBrace
+kw	85:4:1-89:4:5	KwData
+id	90:4:6-91:4:7	D
+sym	92:4:8-93:4:9	SymColon
+id	94:4:10-97:4:13	Set
+kw	98:4:14-103:4:19	KwWhere
+sym	106:5:3-106:5:3	SymOpenVirtualBrace
+id	106:5:3-107:5:4	c
+sym	108:5:5-109:5:6	SymColon
+id	110:5:7-111:5:8	D
+sym	112:5:9-113:5:10	SymArrow
+id	114:5:11-115:5:12	D
+sym	117:7:1-117:7:1	SymCloseVirtualBrace
+sym	117:7:1-117:7:1	SymVirtualSemi
+id	117:7:1-118:7:2	f
+sym	119:7:3-120:7:4	SymColon
+id	121:7:5-122:7:6	D
+sym	123:7:7-124:7:8	SymArrow
+id	125:7:9-128:7:12	Set
+sym	129:8:1-129:8:1	SymVirtualSemi
+id	129:8:1-130:8:2	f
+sym	131:8:3-132:8:4	SymOpenParen
+sym	132:8:4-133:8:5	SymDot
+id	133:8:5-134:8:6	c
+id	135:8:7-136:8:8	x
+sym	136:8:8-137:8:9	SymCloseParen
+sym	138:8:10-139:8:11	SymEqual
+id	140:8:12-141:8:13	D
+comment	143:10:1-161:10:19	-- Expected error:
+comment	162:11:1-222:11:61	-- Failed to infer that constructor pattern unit x is forced
+comment	223:12:1-277:12:55	-- when checking that the pattern unit x has type Unit
+#end	ok	33

@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Fail/Imports/Module.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-09-01
+comment	24:2:1-57:2:34	-- This module exports a module M
+sym	59:4:1-59:4:1	SymOpenVirtualBrace
+kw	59:4:1-65:4:7	KwModule
+qid	66:4:8-80:4:22	66:4:8-74:4:16=Imports	74:4:16-80:4:22=Module
+kw	81:4:23-86:4:28	KwWhere
+sym	88:6:1-88:6:1	SymOpenVirtualBrace
+sym	88:6:1-88:6:1	SymCloseVirtualBrace
+sym	88:6:1-88:6:1	SymVirtualSemi
+kw	88:6:1-94:6:7	KwModule
+id	95:6:8-96:6:9	M
+kw	97:6:10-102:6:15	KwWhere
+sym	103:7:1-103:7:1	SymOpenVirtualBrace
+sym	103:7:1-103:7:1	SymCloseVirtualBrace
+#end	ok	14

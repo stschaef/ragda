@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	TypeInTypeAndUnivPoly.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-27:1:27	--type-in-type
+sym	28:1:28-31:1:31	SymClosePragma
+sym	33:3:1-33:3:1	SymVirtualSemi
+kw	33:3:1-39:3:7	KwModule
+id	40:3:8-61:3:29	TypeInTypeAndUnivPoly
+kw	62:3:30-67:3:35	KwWhere
+sym	69:5:1-69:5:1	SymOpenVirtualBrace
+sym	69:5:1-69:5:1	SymCloseVirtualBrace
+sym	69:5:1-69:5:1	SymVirtualSemi
+kw	69:5:1-73:5:5	KwOpen
+kw	74:5:6-80:5:12	KwImport
+id	81:5:13-101:5:33	UniversePolymorphism
+comment	103:7:1-173:7:71	-- The level metas should be solved with 0 when we have --type-in-type
+sym	174:8:1-174:8:1	SymVirtualSemi
+id	174:8:1-178:8:5	fst′
+sym	179:8:6-180:8:7	SymColon
+kw	181:8:8-182:8:9	KwForall
+sym	183:8:10-184:8:11	SymOpenBrace
+id	184:8:11-185:8:12	A
+id	186:8:13-187:8:14	B
+sym	187:8:14-188:8:15	SymCloseBrace
+sym	189:8:16-190:8:17	SymArrow
+id	191:8:18-192:8:19	Σ
+id	193:8:20-194:8:21	A
+id	195:8:22-196:8:23	B
+sym	197:8:24-198:8:25	SymArrow
+id	199:8:26-200:8:27	A
+sym	201:9:1-201:9:1	SymVirtualSemi
+id	201:9:1-205:9:5	fst′
+id	206:9:6-207:9:7	x
+sym	208:9:8-209:9:9	SymEqual
+id	210:9:10-213:9:13	fst
+id	214:9:14-215:9:15	x
+#end	ok	36

@@ -1,0 +1,111 @@
+#agda-tokens	1
+#file	Compiler/simple/Issue5288.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2021-04-10, issue #5288
+comment	37:2:1-84:2:48	-- De Bruijn index problem in treeless compiler
+comment	86:4:1-116:4:31	-- {-# OPTIONS -v tc.cc:20 #-}
+comment	117:5:1-150:5:34	-- {-# OPTIONS -v treeless:40 #-}
+comment	151:6:1-200:6:50	-- {-# OPTIONS -v treeless.convert.lambdas:40 #-}
+sym	202:8:1-202:8:1	SymOpenVirtualBrace
+kw	202:8:1-206:8:5	KwOpen
+kw	207:8:6-213:8:12	KwImport
+qid	214:8:13-235:8:34	214:8:13-219:8:18=Agda	219:8:18-227:8:26=Builtin	227:8:26-235:8:34=Equality
+sym	236:9:1-236:9:1	SymVirtualSemi
+kw	236:9:1-240:9:5	KwOpen
+kw	241:9:6-247:9:12	KwImport
+qid	248:9:13-263:9:28	248:9:13-253:9:18=Agda	253:9:18-261:9:26=Builtin	261:9:26-263:9:28=IO
+sym	264:10:1-264:10:1	SymVirtualSemi
+kw	264:10:1-268:10:5	KwOpen
+kw	269:10:6-275:10:12	KwImport
+qid	276:10:13-292:10:29	276:10:13-281:10:18=Agda	281:10:18-289:10:26=Builtin	289:10:26-292:10:29=Nat
+sym	293:11:1-293:11:1	SymVirtualSemi
+kw	293:11:1-297:11:5	KwOpen
+kw	298:11:6-304:11:12	KwImport
+qid	305:11:13-322:11:30	305:11:13-310:11:18=Agda	310:11:18-318:11:26=Builtin	318:11:26-322:11:30=Unit
+sym	324:13:1-324:13:1	SymVirtualSemi
+id	324:13:1-325:13:2	f
+sym	326:13:3-327:13:4	SymColon
+id	328:13:5-331:13:8	Nat
+sym	332:13:9-333:13:10	SymArrow
+id	334:13:11-337:13:14	Nat
+sym	338:13:15-339:13:16	SymArrow
+id	340:13:17-343:13:20	Nat
+sym	344:14:1-344:14:1	SymVirtualSemi
+id	344:14:1-345:14:2	f
+sym	346:14:3-347:14:4	SymUnderscore
+id	348:14:5-352:14:9	zero
+sym	353:14:10-354:14:11	SymEqual
+lit	355:14:12-356:14:13	LitNat	0
+sym	357:15:1-357:15:1	SymVirtualSemi
+id	357:15:1-358:15:2	f
+id	359:15:3-360:15:4	m
+sym	366:15:10-367:15:11	SymEqual
+sym	368:15:12-369:15:13	SymLambda
+sym	370:15:14-371:15:15	SymUnderscore
+sym	372:15:16-373:15:17	SymArrow
+id	374:15:18-375:15:19	m
+comment	378:15:22-416:15:60	-- this catch-all was wrongly compiled
+sym	418:17:1-418:17:1	SymVirtualSemi
+kw	418:17:1-427:17:10	KwPostulate
+sym	430:18:3-430:18:3	SymOpenVirtualBrace
+id	430:18:3-438:18:11	printNat
+sym	439:18:12-440:18:13	SymColon
+id	441:18:14-444:18:17	Nat
+sym	445:18:18-446:18:19	SymArrow
+id	447:18:20-449:18:22	IO
+id	450:18:23-451:18:24	⊤
+sym	453:20:1-453:20:1	SymCloseVirtualBrace
+sym	453:20:1-453:20:1	SymVirtualSemi
+sym	453:20:1-456:20:4	SymOpenPragma
+kw	457:20:5-464:20:12	KwCOMPILE
+str	465:20:13-468:20:16	GHC
+str	469:20:17-477:20:25	printNat
+str	478:20:26-479:20:27	=
+str	480:20:28-485:20:33	print
+sym	486:20:34-489:20:37	SymClosePragma
+sym	490:21:1-490:21:1	SymVirtualSemi
+sym	490:21:1-493:21:4	SymOpenPragma
+kw	494:21:5-501:21:12	KwCOMPILE
+str	502:21:13-504:21:15	JS
+str	506:21:17-514:21:25	printNat
+str	515:21:26-516:21:27	=
+str	517:21:28-525:21:36	function
+str	526:21:37-529:21:40	(x)
+str	530:21:41-531:21:42	{
+str	532:21:43-538:21:49	return
+str	539:21:50-551:21:62	function(cb)
+str	552:21:63-553:21:64	{
+str	554:21:65-576:21:87	process.stdout.write(x
+str	577:21:88-578:21:89	+
+str	579:21:90-585:21:96	"\\n");
+str	586:21:97-592:21:103	cb(0);
+str	593:21:104-595:21:106	};
+str	596:21:107-597:21:108	}
+sym	598:21:109-601:21:112	SymClosePragma
+sym	603:23:1-603:23:1	SymVirtualSemi
+id	603:23:1-607:23:5	test
+sym	608:23:6-609:23:7	SymColon
+id	610:23:8-613:23:11	Nat
+sym	614:24:1-614:24:1	SymVirtualSemi
+id	614:24:1-618:24:5	test
+sym	619:24:6-620:24:7	SymEqual
+id	621:24:8-622:24:9	f
+lit	623:24:10-626:24:13	LitNat	123
+lit	627:24:14-628:24:15	LitNat	1
+sym	630:26:1-630:26:1	SymVirtualSemi
+id	630:26:1-633:26:4	prf
+sym	634:26:5-635:26:6	SymColon
+id	636:26:7-640:26:11	test
+id	641:26:12-642:26:13	≡
+lit	643:26:14-646:26:17	LitNat	123
+sym	647:27:1-647:27:1	SymVirtualSemi
+id	647:27:1-650:27:4	prf
+sym	651:27:5-652:27:6	SymEqual
+id	653:27:7-657:27:11	refl
+sym	659:29:1-659:29:1	SymVirtualSemi
+id	659:29:1-663:29:5	main
+sym	664:29:6-665:29:7	SymEqual
+id	666:29:8-674:29:16	printNat
+id	675:29:17-679:29:21	test
+comment	681:31:1-700:31:20	-- Should print 123
+#end	ok	107

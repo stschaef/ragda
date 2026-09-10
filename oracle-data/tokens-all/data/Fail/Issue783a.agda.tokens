@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Fail/Issue783a.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwRecord
+id	9:2:8-10:2:9	R
+sym	11:2:10-12:2:11	SymColon
+id	13:2:12-17:2:16	Set₁
+kw	18:2:17-23:2:22	KwWhere
+sym	26:3:3-26:3:3	SymOpenVirtualBrace
+id	26:3:3-27:3:4	X
+sym	28:3:5-29:3:6	SymEqual
+id	30:3:7-31:3:8	Y
+comment	33:3:10-57:3:34	-- should get error here
+sym	60:4:3-60:4:3	SymVirtualSemi
+kw	60:4:3-65:4:8	KwField
+sym	66:4:9-66:4:9	SymOpenVirtualBrace
+id	66:4:9-67:4:10	A
+sym	68:4:11-69:4:12	SymColon
+id	70:4:13-73:4:16	Set
+#end	ok	17

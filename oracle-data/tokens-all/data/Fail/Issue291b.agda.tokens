@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Fail/Issue291b.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2011-04-14
+comment	24:2:1-76:2:53	-- {-# OPTIONS -v tc.cover:20 -v tc.lhs.unify:20 #-}
+sym	77:3:1-77:3:1	SymOpenVirtualBrace
+sym	77:3:1-80:3:4	SymOpenPragma
+kw	81:3:5-88:3:12	KwOPTIONS
+str	89:3:13-102:3:26	--guardedness
+sym	103:3:27-106:3:30	SymClosePragma
+sym	108:5:1-108:5:1	SymVirtualSemi
+kw	108:5:1-114:5:7	KwModule
+id	115:5:8-124:5:17	Issue291b
+kw	125:5:18-130:5:23	KwWhere
+sym	132:7:1-132:7:1	SymOpenVirtualBrace
+sym	132:7:1-132:7:1	SymCloseVirtualBrace
+sym	132:7:1-132:7:1	SymVirtualSemi
+kw	132:7:1-136:7:5	KwOpen
+kw	137:7:6-143:7:12	KwImport
+qid	144:7:13-162:7:31	144:7:13-151:7:20=Common	151:7:20-162:7:31=Coinduction
+sym	163:8:1-163:8:1	SymVirtualSemi
+kw	163:8:1-167:8:5	KwOpen
+kw	168:8:6-174:8:12	KwImport
+qid	175:8:13-190:8:28	175:8:13-182:8:20=Common	182:8:20-190:8:28=Equality
+sym	192:10:1-192:10:1	SymVirtualSemi
+kw	192:10:1-196:10:5	KwData
+id	197:10:6-202:10:11	RUnit
+sym	203:10:12-204:10:13	SymColon
+id	205:10:14-208:10:17	Set
+kw	209:10:18-214:10:23	KwWhere
+sym	217:11:3-217:11:3	SymOpenVirtualBrace
+id	217:11:3-222:11:8	runit
+sym	223:11:9-224:11:10	SymColon
+id	225:11:11-226:11:12	∞
+id	227:11:13-232:11:18	RUnit
+sym	233:11:19-235:11:21	SymArrow
+id	236:11:22-241:11:27	RUnit
+sym	243:13:1-243:13:1	SymCloseVirtualBrace
+sym	243:13:1-243:13:1	SymVirtualSemi
+id	243:13:1-244:13:2	j
+sym	245:13:3-246:13:4	SymColon
+sym	247:13:5-248:13:6	SymOpenParen
+id	248:13:6-249:13:7	u
+sym	250:13:8-251:13:9	SymColon
+id	252:13:10-257:13:15	RUnit
+sym	257:13:15-258:13:16	SymCloseParen
+sym	259:13:17-261:13:19	SymArrow
+id	262:13:20-263:13:21	u
+id	264:13:22-265:13:23	≡
+id	266:13:24-271:13:29	runit
+sym	272:13:30-273:13:31	SymOpenParen
+id	273:13:31-274:13:32	♯
+id	275:13:33-276:13:34	u
+sym	276:13:34-277:13:35	SymCloseParen
+sym	278:13:36-280:13:38	SymArrow
+id	281:13:39-284:13:42	Set
+sym	285:14:1-285:14:1	SymVirtualSemi
+id	285:14:1-286:14:2	j
+id	287:14:3-288:14:4	u
+sym	289:14:5-290:14:6	SymOpenParen
+sym	290:14:6-291:14:7	SymCloseParen
+comment	293:16:1-352:16:60	-- needs to fail because of a non strongly rigid occurrence
+comment	353:17:1-408:17:56	-- ♯ does not count as a constructor, and that is good!
+#end	ok	60

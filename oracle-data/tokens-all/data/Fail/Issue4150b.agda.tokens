@@ -1,0 +1,36 @@
+#agda-tokens	1
+#file	Fail/Issue4150b.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-02-28, issue #4150
+comment	37:2:1-96:2:60	-- Prefer MissingTypeSignature error over NotInScope error.
+sym	98:4:1-98:4:1	SymOpenVirtualBrace
+kw	98:4:1-104:4:7	KwMutual
+sym	107:5:3-107:5:3	SymOpenVirtualBrace
+kw	107:5:3-111:5:7	KwData
+id	112:5:8-113:5:9	D
+kw	114:5:10-119:5:15	KwWhere
+sym	124:6:5-124:6:5	SymOpenVirtualBrace
+id	124:6:5-125:6:6	c
+sym	126:6:7-127:6:8	SymColon
+sym	128:6:9-129:6:10	SymOpenParen
+id	129:6:10-130:6:11	A
+sym	131:6:12-132:6:13	SymColon
+id	133:6:14-136:6:17	Set
+sym	136:6:17-137:6:18	SymCloseParen
+sym	138:6:19-139:6:20	SymArrow
+id	140:6:21-141:6:22	F
+id	142:6:23-143:6:24	A
+sym	144:6:25-145:6:26	SymArrow
+id	146:6:27-147:6:28	D
+sym	150:7:3-150:7:3	SymCloseVirtualBrace
+sym	150:7:3-150:7:3	SymVirtualSemi
+id	150:7:3-151:7:4	F
+id	152:7:5-153:7:6	A
+sym	154:7:7-155:7:8	SymEqual
+id	156:7:9-159:7:12	Set
+comment	161:9:1-207:9:47	-- Expected error: [MissingTypeSignature.Data]
+comment	208:10:1-255:10:48	-- Missing type signature for data definition D
+comment	256:11:1-294:11:39	-- when scope checking the declaration
+comment	295:12:1-312:12:18	--   data D where
+comment	313:13:1-343:13:31	--     c : (A : Set) → F A → D
+#end	ok	32

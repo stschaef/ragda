@@ -1,0 +1,46 @@
+#agda-tokens	1
+#file	Fail/Issue2642.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-07-13, issue #2642
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+kw	38:3:1-44:3:7	KwRecord
+id	45:3:8-46:3:9	R
+sym	47:3:10-48:3:11	SymColon
+id	49:3:12-53:3:16	Set₁
+kw	54:3:17-59:3:22	KwWhere
+sym	62:4:3-62:4:3	SymOpenVirtualBrace
+kw	62:4:3-67:4:8	KwField
+sym	72:5:5-72:5:5	SymOpenVirtualBrace
+id	72:5:5-73:5:6	F
+sym	74:5:7-75:5:8	SymColon
+id	76:5:9-79:5:12	Set
+sym	84:6:5-84:6:5	SymVirtualSemi
+id	84:6:5-85:6:6	F
+sym	86:6:7-87:6:8	SymColon
+id	88:6:9-91:6:12	Set
+comment	93:6:14-131:6:52	-- duplicate field, should be rejected
+sym	136:7:5-136:7:5	SymVirtualSemi
+id	136:7:5-137:7:6	G
+id	138:7:7-139:7:8	G
+sym	140:7:9-141:7:10	SymColon
+id	142:7:11-145:7:14	Set
+comment	147:9:1-190:9:44	-- Otherwise, this gives an internal error:
+sym	192:11:1-192:11:1	SymCloseVirtualBrace
+sym	192:11:1-192:11:1	SymCloseVirtualBrace
+sym	192:11:1-192:11:1	SymVirtualSemi
+id	192:11:1-196:11:5	test
+sym	197:11:6-198:11:7	SymColon
+id	199:11:8-202:11:11	Set
+sym	203:11:12-204:11:13	SymArrow
+id	205:11:14-206:11:15	R
+sym	207:12:1-207:12:1	SymVirtualSemi
+id	207:12:1-211:12:5	test
+id	212:12:6-213:12:7	A
+sym	214:12:8-215:12:9	SymEqual
+kw	216:12:10-222:12:16	KwRecord
+sym	222:12:16-223:12:17	SymOpenBrace
+id	224:12:18-225:12:19	F
+sym	226:12:20-227:12:21	SymEqual
+id	228:12:22-229:12:23	A
+sym	230:12:24-231:12:25	SymCloseBrace
+#end	ok	42

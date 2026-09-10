@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	interaction/Issue2803.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-11-12, issue #2803
+comment	38:3:1-83:3:46	-- Problem: names of hidden variable patterns
+comment	84:4:1-122:4:39	-- can get lost during case splitting.
+comment	124:6:1-183:6:60	-- They actually get lost already during lhs type checking,
+comment	184:7:1-239:7:56	-- but it is noticed only when printed back to the user
+comment	240:8:1-265:8:26	-- during case splitting.
+comment	267:10:1-298:10:32	-- {-# OPTIONS -v tc.lhs:40 #-}
+sym	300:12:1-300:12:1	SymOpenVirtualBrace
+kw	300:12:1-306:12:7	KwRecord
+id	307:12:8-311:12:12	HFun
+sym	312:12:13-313:12:14	SymOpenParen
+id	313:12:14-314:12:15	A
+id	315:12:16-316:12:17	B
+sym	317:12:18-318:12:19	SymColon
+id	319:12:20-322:12:23	Set
+sym	322:12:23-323:12:24	SymCloseParen
+sym	324:12:25-325:12:26	SymColon
+id	326:12:27-329:12:30	Set
+kw	330:12:31-335:12:36	KwWhere
+sym	338:13:3-338:13:3	SymOpenVirtualBrace
+kw	338:13:3-343:13:8	KwField
+sym	344:13:9-344:13:9	SymOpenVirtualBrace
+id	344:13:9-349:13:14	apply
+sym	350:13:15-351:13:16	SymColon
+sym	352:13:17-353:13:18	SymOpenBrace
+id	353:13:18-354:13:19	a
+sym	355:13:20-356:13:21	SymColon
+id	357:13:22-358:13:23	A
+sym	358:13:23-359:13:24	SymCloseBrace
+sym	360:13:25-361:13:26	SymArrow
+id	362:13:27-363:13:28	B
+sym	365:15:1-365:15:1	SymCloseVirtualBrace
+sym	365:15:1-365:15:1	SymCloseVirtualBrace
+sym	365:15:1-365:15:1	SymVirtualSemi
+kw	365:15:1-374:15:10	KwPostulate
+sym	375:15:11-375:15:11	SymOpenVirtualBrace
+id	375:15:11-376:15:12	A
+sym	377:15:13-378:15:14	SymColon
+id	379:15:15-382:15:18	Set
+sym	384:17:1-384:17:1	SymCloseVirtualBrace
+sym	384:17:1-384:17:1	SymVirtualSemi
+id	384:17:1-388:17:5	test
+sym	389:17:6-390:17:7	SymColon
+id	391:17:8-395:17:12	HFun
+id	396:17:13-397:17:14	A
+sym	398:17:15-399:17:16	SymOpenParen
+id	399:17:16-400:17:17	A
+sym	401:17:18-402:17:19	SymArrow
+id	403:17:20-404:17:21	A
+sym	404:17:21-405:17:22	SymCloseParen
+sym	406:18:1-406:18:1	SymVirtualSemi
+qid	406:18:1-416:18:11	406:18:1-411:18:6=HFun	411:18:6-416:18:11=apply
+id	417:18:12-421:18:16	test
+sym	422:18:17-423:18:18	SymOpenBrace
+id	423:18:18-424:18:19	β
+sym	424:18:19-425:18:20	SymCloseBrace
+sym	426:18:21-427:18:22	SymEqual
+sym	428:18:23-432:18:27	SymQuestionMark
+comment	433:18:28-443:18:38	-- C-c C-c
+comment	445:20:1-455:20:11	-- YIELDS:
+comment	456:21:1-484:21:29	-- HFun.apply test {a} x = ?
+comment	486:23:1-498:23:13	-- EXPECTED:
+comment	499:24:1-527:24:29	-- HFun.apply test {β} x = ?
+sym	529:26:1-529:26:1	SymVirtualSemi
+kw	529:26:1-533:26:5	KwOpen
+kw	534:26:6-540:26:12	KwImport
+qid	541:26:13-558:26:30	541:26:13-546:26:18=Agda	546:26:18-554:26:26=Builtin	554:26:26-558:26:30=Bool
+sym	560:28:1-560:28:1	SymVirtualSemi
+id	560:28:1-565:28:6	test'
+sym	566:28:7-567:28:8	SymColon
+sym	568:28:9-569:28:10	SymOpenBrace
+id	569:28:10-570:28:11	a
+id	571:28:12-572:28:13	b
+sym	573:28:14-574:28:15	SymColon
+id	575:28:16-579:28:20	Bool
+sym	579:28:20-580:28:21	SymCloseBrace
+sym	581:28:22-582:28:23	SymArrow
+id	583:28:24-587:28:28	Bool
+sym	588:28:29-589:28:30	SymArrow
+id	590:28:31-594:28:35	Bool
+sym	595:29:1-595:29:1	SymVirtualSemi
+id	595:29:1-600:29:6	test'
+sym	601:29:7-602:29:8	SymOpenBrace
+id	602:29:8-603:29:9	b
+sym	604:29:10-605:29:11	SymEqual
+id	606:29:12-607:29:13	z
+sym	607:29:13-608:29:14	SymCloseBrace
+id	609:29:15-610:29:16	x
+sym	611:29:17-612:29:18	SymEqual
+sym	613:29:19-618:29:24	SymQuestionMark
+comment	620:31:1-650:31:31	-- Splitting on x should yield
+comment	652:33:1-680:33:29	-- test {b = z} false = {!!}
+comment	681:34:1-708:34:28	-- test {b = z} true = {!!}
+#end	ok	93

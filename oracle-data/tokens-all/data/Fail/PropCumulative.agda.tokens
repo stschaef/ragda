@@ -1,0 +1,104 @@
+#agda-tokens	1
+#file	Fail/PropCumulative.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2022-06-10
+comment	24:2:1-64:2:41	-- A failed attempt to break Prop ≤ Set.
+comment	65:3:1-136:3:72	-- See https://github.com/agda/agda/issues/5761#issuecomment-1151336715
+sym	138:5:1-138:5:1	SymOpenVirtualBrace
+sym	138:5:1-141:5:4	SymOpenPragma
+kw	142:5:5-149:5:12	KwOPTIONS
+str	150:5:13-156:5:19	--prop
+str	157:5:20-171:5:34	--cumulativity
+sym	172:5:35-175:5:38	SymClosePragma
+sym	177:7:1-177:7:1	SymVirtualSemi
+kw	177:7:1-181:7:5	KwData
+id	184:7:8-185:7:9	⊥
+sym	186:7:10-187:7:11	SymColon
+id	188:7:12-191:7:15	Set
+kw	192:7:16-197:7:21	KwWhere
+sym	198:8:1-198:8:1	SymOpenVirtualBrace
+sym	198:8:1-198:8:1	SymCloseVirtualBrace
+sym	198:8:1-198:8:1	SymVirtualSemi
+kw	198:8:1-204:8:7	KwRecord
+id	205:8:8-206:8:9	⊤
+sym	207:8:10-208:8:11	SymColon
+id	209:8:12-212:8:15	Set
+kw	213:8:16-218:8:21	KwWhere
+sym	221:9:3-221:9:3	SymOpenVirtualBrace
+kw	221:9:3-232:9:14	KwConstructor
+id	233:9:15-235:9:17	tt
+sym	237:11:1-237:11:1	SymCloseVirtualBrace
+sym	237:11:1-237:11:1	SymVirtualSemi
+kw	237:11:1-241:11:5	KwData
+id	242:11:6-246:11:10	Fool
+sym	247:11:11-248:11:12	SymColon
+id	249:11:13-253:11:17	Prop
+kw	254:11:18-259:11:23	KwWhere
+sym	262:12:3-262:12:3	SymOpenVirtualBrace
+id	262:12:3-266:12:7	true
+id	267:12:8-272:12:13	false
+sym	273:12:14-274:12:15	SymColon
+id	275:12:16-279:12:20	Fool
+sym	281:14:1-281:14:1	SymCloseVirtualBrace
+sym	281:14:1-281:14:1	SymVirtualSemi
+id	281:14:1-285:14:5	Bool
+sym	286:14:6-287:14:7	SymColon
+id	288:14:8-291:14:11	Set
+sym	292:15:1-292:15:1	SymVirtualSemi
+id	292:15:1-296:15:5	Bool
+sym	297:15:6-298:15:7	SymEqual
+id	299:15:8-303:15:12	Fool
+sym	305:17:1-305:17:1	SymVirtualSemi
+id	305:17:1-309:17:5	True
+sym	310:17:6-311:17:7	SymColon
+id	312:17:8-316:17:12	Bool
+sym	317:17:13-318:17:14	SymArrow
+id	319:17:15-322:17:18	Set
+sym	323:18:1-323:18:1	SymVirtualSemi
+id	323:18:1-327:18:5	True
+id	328:18:6-332:18:10	true
+sym	334:18:12-335:18:13	SymEqual
+id	336:18:14-337:18:15	⊤
+sym	338:19:1-338:19:1	SymVirtualSemi
+id	338:19:1-342:19:5	True
+id	343:19:6-348:19:11	false
+sym	349:19:12-350:19:13	SymEqual
+id	351:19:14-352:19:15	⊥
+sym	354:21:1-354:21:1	SymVirtualSemi
+id	354:21:1-355:21:2	X
+sym	356:21:3-357:21:4	SymColon
+id	358:21:5-362:21:9	Fool
+sym	363:21:10-364:21:11	SymArrow
+id	365:21:12-368:21:15	Set
+sym	370:23:1-370:23:1	SymVirtualSemi
+id	370:23:1-380:23:11	true≡false
+sym	381:23:12-382:23:13	SymColon
+id	383:23:14-384:23:15	X
+id	385:23:16-389:23:20	true
+sym	390:23:21-391:23:22	SymArrow
+id	392:23:23-393:23:24	X
+id	394:23:25-399:23:30	false
+sym	400:24:1-400:24:1	SymVirtualSemi
+id	400:24:1-410:24:11	true≡false
+id	411:24:12-412:24:13	x
+sym	413:24:14-414:24:15	SymEqual
+id	415:24:16-416:24:17	x
+sym	418:26:1-418:26:1	SymVirtualSemi
+id	418:26:1-419:26:2	X
+sym	420:26:3-421:26:4	SymEqual
+id	422:26:5-426:26:9	True
+comment	428:28:1-492:28:65	-- Now we have  True true → True false  which looks dangerous...
+comment	493:29:1-521:29:29	-- But we cannot exploit it:
+sym	523:31:1-523:31:1	SymVirtualSemi
+id	523:31:1-528:31:6	fails
+sym	529:31:7-530:31:8	SymColon
+id	531:31:9-532:31:10	⊥
+sym	533:32:1-533:32:1	SymVirtualSemi
+id	533:32:1-538:32:6	fails
+sym	539:32:7-540:32:8	SymEqual
+id	541:32:9-551:32:19	true≡false
+id	552:32:20-554:32:22	tt
+comment	556:34:1-565:34:10	-- ERROR:
+comment	566:35:1-583:35:18	-- ⊤ !=< (True _)
+comment	584:36:1-636:36:53	-- when checking that the expression tt has type X _
+#end	ok	100

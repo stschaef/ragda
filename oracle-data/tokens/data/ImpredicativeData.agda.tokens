@@ -1,0 +1,93 @@
+#agda-tokens	1
+#file	ImpredicativeData.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2017-03-08
+comment	24:2:1-94:2:71	-- Impredicative data types are incompatible with structural recursion
+comment	95:3:1-152:3:58	-- (Coquand, Pattern Matching with Dependent Types, 1992)
+sym	154:5:1-154:5:1	SymOpenVirtualBrace
+sym	154:5:1-157:5:4	SymOpenPragma
+kw	158:5:5-165:5:12	KwOPTIONS
+str	166:5:13-180:5:27	--type-in-type
+sym	181:5:28-184:5:31	SymClosePragma
+sym	186:7:1-186:7:1	SymVirtualSemi
+kw	186:7:1-190:7:5	KwData
+id	191:7:6-192:7:7	⊥
+sym	193:7:8-194:7:9	SymColon
+id	195:7:10-198:7:13	Set
+kw	199:7:14-204:7:19	KwWhere
+comment	206:9:1-235:9:30	-- An impredicative data type
+sym	237:11:1-237:11:1	SymOpenVirtualBrace
+sym	237:11:1-237:11:1	SymCloseVirtualBrace
+sym	237:11:1-237:11:1	SymVirtualSemi
+kw	237:11:1-241:11:5	KwData
+id	242:11:6-243:11:7	D
+sym	244:11:8-245:11:9	SymColon
+id	246:11:10-249:11:13	Set
+kw	250:11:14-255:11:19	KwWhere
+sym	258:12:3-258:12:3	SymOpenVirtualBrace
+id	258:12:3-259:12:4	c
+sym	260:12:5-261:12:6	SymColon
+sym	262:12:7-263:12:8	SymOpenParen
+id	263:12:8-264:12:9	f
+sym	265:12:10-266:12:11	SymColon
+sym	267:12:12-268:12:13	SymOpenParen
+id	268:12:13-269:12:14	A
+sym	270:12:15-271:12:16	SymColon
+id	272:12:17-275:12:20	Set
+sym	275:12:20-276:12:21	SymCloseParen
+sym	277:12:22-278:12:23	SymArrow
+id	279:12:24-280:12:25	A
+sym	281:12:26-282:12:27	SymArrow
+id	283:12:28-284:12:29	A
+sym	284:12:29-285:12:30	SymCloseParen
+sym	286:12:31-287:12:32	SymArrow
+id	288:12:33-289:12:34	D
+comment	291:14:1-354:14:64	-- Structural recursion with  f args < c f  is no longer valid.
+comment	355:15:1-412:15:58	-- We should not be able to demonstrated that D is empty.
+sym	414:17:1-414:17:1	SymCloseVirtualBrace
+sym	414:17:1-414:17:1	SymVirtualSemi
+id	414:17:1-419:17:6	empty
+sym	420:17:7-421:17:8	SymColon
+id	422:17:9-423:17:10	D
+sym	424:17:11-425:17:12	SymArrow
+id	426:17:13-427:17:14	⊥
+sym	428:18:1-428:18:1	SymVirtualSemi
+id	428:18:1-433:18:6	empty
+sym	434:18:7-435:18:8	SymOpenParen
+id	435:18:8-436:18:9	c
+id	437:18:10-438:18:11	f
+sym	438:18:11-439:18:12	SymCloseParen
+sym	440:18:13-441:18:14	SymEqual
+id	442:18:15-447:18:20	empty
+sym	448:18:21-449:18:22	SymOpenParen
+id	449:18:22-450:18:23	f
+id	451:18:24-452:18:25	D
+sym	453:18:26-454:18:27	SymOpenParen
+id	454:18:27-455:18:28	c
+id	456:18:29-457:18:30	f
+sym	457:18:30-458:18:31	SymCloseParen
+sym	458:18:31-459:18:32	SymCloseParen
+comment	461:20:1-498:20:38	-- This gets us to absurdity quickly:
+sym	500:22:1-500:22:1	SymVirtualSemi
+id	500:22:1-509:22:10	inhabited
+sym	510:22:11-511:22:12	SymColon
+id	512:22:13-513:22:14	D
+sym	514:23:1-514:23:1	SymVirtualSemi
+id	514:23:1-523:23:10	inhabited
+sym	524:23:11-525:23:12	SymEqual
+id	526:23:13-527:23:14	c
+sym	528:23:15-529:23:16	SymLambda
+id	530:23:17-531:23:18	A
+id	532:23:19-533:23:20	x
+sym	534:23:21-535:23:22	SymArrow
+id	536:23:23-537:23:24	x
+sym	539:25:1-539:25:1	SymVirtualSemi
+id	539:25:1-545:25:7	absurd
+sym	546:25:8-547:25:9	SymColon
+id	548:25:10-549:25:11	⊥
+sym	550:26:1-550:26:1	SymVirtualSemi
+id	550:26:1-556:26:7	absurd
+sym	557:26:8-558:26:9	SymEqual
+id	559:26:10-564:26:15	empty
+id	565:26:16-574:26:25	inhabited
+#end	ok	89

@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	Fail/Issue308a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-17:1:17	Issue308a
+kw	18:1:18-23:1:23	KwWhere
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-25:3:1	SymCloseVirtualBrace
+sym	25:3:1-25:3:1	SymVirtualSemi
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-31:3:7	D
+sym	32:3:8-33:3:9	SymColon
+id	34:3:10-37:3:13	Set
+kw	38:3:14-43:3:19	KwWhere
+sym	46:4:3-46:4:3	SymOpenVirtualBrace
+id	46:4:3-47:4:4	d
+sym	48:4:5-49:4:6	SymColon
+id	50:4:7-51:4:8	D
+sym	52:4:9-53:4:10	SymArrow
+id	54:4:11-55:4:12	D
+sym	57:6:1-57:6:1	SymCloseVirtualBrace
+sym	57:6:1-57:6:1	SymVirtualSemi
+kw	57:6:1-63:6:7	KwSyntax
+id	64:6:8-65:6:9	d
+id	66:6:10-67:6:11	x
+sym	68:6:12-69:6:13	SymEqual
+id	70:6:14-71:6:15	d
+id	72:6:16-73:6:17	d
+id	74:6:18-75:6:19	x
+sym	77:8:1-77:8:1	SymVirtualSemi
+id	77:8:1-78:8:2	f
+sym	79:8:3-80:8:4	SymColon
+id	81:8:5-82:8:6	D
+sym	83:8:7-84:8:8	SymArrow
+id	85:8:9-86:8:10	D
+sym	87:9:1-87:9:1	SymVirtualSemi
+id	87:9:1-88:9:2	f
+id	89:9:3-90:9:4	x
+sym	91:9:5-92:9:6	SymEqual
+id	93:9:7-94:9:8	d
+id	95:9:9-96:9:10	d
+id	97:9:11-98:9:12	x
+#end	ok	40

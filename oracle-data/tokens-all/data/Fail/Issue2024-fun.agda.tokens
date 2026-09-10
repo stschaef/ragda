@@ -1,0 +1,13 @@
+#agda-tokens	1
+#file	Fail/Issue2024-fun.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-06-11
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-34:3:10	KwPostulate
+sym	35:3:11-35:3:11	SymOpenVirtualBrace
+id	35:3:11-38:3:14	Foo
+sym	39:3:15-40:3:16	SymColon
+id	41:3:17-44:3:20	Foo
+sym	45:3:21-46:3:22	SymArrow
+id	47:3:23-50:3:26	Set
+#end	ok	9

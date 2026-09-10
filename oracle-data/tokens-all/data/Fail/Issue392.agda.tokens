@@ -1,0 +1,66 @@
+#agda-tokens	1
+#file	Fail/Issue392.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2011-09-11
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+sym	25:3:1-28:3:4	SymOpenPragma
+kw	29:3:5-36:3:12	KwOPTIONS
+str	37:3:13-61:3:37	--irrelevant-projections
+sym	62:3:38-65:3:41	SymClosePragma
+sym	67:5:1-67:5:1	SymVirtualSemi
+kw	67:5:1-73:5:7	KwModule
+id	74:5:8-82:5:16	Issue392
+kw	83:5:17-88:5:22	KwWhere
+sym	90:7:1-90:7:1	SymOpenVirtualBrace
+sym	90:7:1-90:7:1	SymCloseVirtualBrace
+sym	90:7:1-90:7:1	SymVirtualSemi
+kw	90:7:1-96:7:7	KwImport
+qid	97:7:8-115:7:26	97:7:8-104:7:15=Common	104:7:15-115:7:26=Irrelevance
+comment	117:9:1-185:9:69	-- Create an non-irrelevant record R1 (at least one field relevant).
+sym	186:10:1-186:10:1	SymVirtualSemi
+kw	186:10:1-192:10:7	KwRecord
+id	193:10:8-195:10:10	R1
+sym	196:10:11-197:10:12	SymColon
+id	198:10:13-202:10:17	Set1
+kw	203:10:18-208:10:23	KwWhere
+sym	211:11:3-211:11:3	SymOpenVirtualBrace
+kw	211:11:3-216:11:8	KwField
+sym	221:12:5-221:12:5	SymOpenVirtualBrace
+sym	221:12:5-222:12:6	SymDot
+id	222:12:6-224:12:8	f1
+sym	225:12:9-226:12:10	SymColon
+id	227:12:11-230:12:14	Set
+sym	235:13:5-235:13:5	SymVirtualSemi
+id	235:13:5-238:13:8	f1'
+sym	239:13:9-240:13:10	SymColon
+id	241:13:11-244:13:14	Set
+comment	246:15:1-379:20:3	{- This creates a module with an relevant record parameter\n\n   module R1 (r : R1) where\n     .f1 : Set -- = R1.f1 r\n     f1' : Set\n-}
+comment	381:22:1-423:22:43	-- Create an irrelevant instance f2 of R1.
+sym	424:23:1-424:23:1	SymCloseVirtualBrace
+sym	424:23:1-424:23:1	SymCloseVirtualBrace
+sym	424:23:1-424:23:1	SymVirtualSemi
+kw	424:23:1-430:23:7	KwRecord
+id	431:23:8-433:23:10	R2
+sym	434:23:11-435:23:12	SymColon
+id	436:23:13-440:23:17	Set2
+kw	441:23:18-446:23:23	KwWhere
+sym	449:24:3-449:24:3	SymOpenVirtualBrace
+kw	449:24:3-454:24:8	KwField
+sym	459:25:5-459:25:5	SymOpenVirtualBrace
+sym	459:25:5-460:25:6	SymDot
+id	460:25:6-462:25:8	f2
+sym	463:25:9-464:25:10	SymColon
+id	465:25:11-467:25:13	R1
+sym	472:26:5-472:26:5	SymVirtualSemi
+id	472:26:5-474:26:7	f3
+sym	476:26:9-477:26:10	SymColon
+id	478:26:11-481:26:14	Set
+comment	483:28:1-510:28:28	-- This should not succeed.
+sym	513:29:3-513:29:3	SymCloseVirtualBrace
+sym	513:29:3-513:29:3	SymVirtualSemi
+kw	513:29:3-517:29:7	KwOpen
+id	518:29:8-520:29:10	R1
+id	521:29:11-523:29:13	f2
+kw	524:29:14-530:29:20	KwPublic
+comment	532:31:1-650:34:3	{-\nidentifier f2 is declared irrelevant, so it cannot be used here\nwhen checking that the expression f2 has type R1\n-}
+#end	ok	62

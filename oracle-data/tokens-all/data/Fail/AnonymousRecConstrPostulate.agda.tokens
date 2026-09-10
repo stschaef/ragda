@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Fail/AnonymousRecConstrPostulate.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-35:1:35	AnonymousRecConstrPostulate
+kw	36:1:36-41:1:41	KwWhere
+sym	43:3:1-43:3:1	SymOpenVirtualBrace
+sym	43:3:1-43:3:1	SymCloseVirtualBrace
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-52:3:10	KwPostulate
+sym	53:3:11-53:3:11	SymOpenVirtualBrace
+id	53:3:11-56:3:14	foo
+sym	57:3:15-58:3:16	SymColon
+id	59:3:17-62:3:20	Set
+sym	64:5:1-64:5:1	SymCloseVirtualBrace
+sym	64:5:1-64:5:1	SymVirtualSemi
+sym	64:5:1-65:5:2	SymUnderscore
+sym	66:5:3-67:5:4	SymEqual
+qid	68:5:5-83:5:20	68:5:5-72:5:9=foo	72:5:9-83:5:20=constructor
+#end	ok	17

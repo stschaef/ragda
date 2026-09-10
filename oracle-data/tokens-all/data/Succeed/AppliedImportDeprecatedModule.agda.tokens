@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Succeed/AppliedImportDeprecatedModule.agda
+#filetype	AgdaFileType
+comment	1:1:1-24:1:24	-- Andreas, 2024-03-29:
+comment	25:2:1-95:2:71	-- Too large range when importing and instantiating deprecated module.
+sym	97:4:1-97:4:1	SymOpenVirtualBrace
+kw	97:4:1-101:4:5	KwOpen
+kw	102:4:6-108:4:12	KwImport
+qid	109:4:13-130:4:34	109:4:13-120:4:24=Deprecated	120:4:24-130:4:34=Deprecated
+id	131:4:35-134:4:38	Set
+sym	136:6:1-136:6:1	SymVirtualSemi
+kw	136:6:1-145:6:10	KwPostulate
+sym	148:7:3-148:7:3	SymOpenVirtualBrace
+id	148:7:3-149:7:4	A
+sym	150:7:5-151:7:6	SymColon
+id	152:7:7-155:7:10	Set
+comment	157:9:1-228:9:72	-- Problem: Warning has too large range, spanning the rest of the file.
+comment	229:10:1-231:10:3	--
+comment	232:11:1-278:11:47	-- Expected: 4.6-34:warning: -W[no]UserWarning
+comment	279:12:1-299:12:21	-- Deprecated module
+comment	300:13:1-338:13:39	-- when scope checking the declaration
+comment	339:14:1-381:14:43	--   open import Deprecated.Deprecated Set
+#end	ok	19

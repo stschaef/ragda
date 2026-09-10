@@ -1,0 +1,177 @@
+#agda-tokens	1
+#file	UnusedImports.agda
+#filetype	AgdaFileType
+comment	1:1:1-48:1:48	-- Andreas, 2025-11-27, AIM XLI, Angers, France
+comment	49:2:1-77:2:29	-- New warning UnusedImports
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+sym	79:4:1-82:4:4	SymOpenPragma
+kw	83:4:5-90:4:12	KwOPTIONS
+str	91:4:13-106:4:28	-WUnusedImports
+sym	107:4:29-110:4:32	SymClosePragma
+sym	112:6:1-112:6:1	SymVirtualSemi
+sym	112:6:1-115:6:4	SymOpenPragma
+kw	116:6:5-123:6:12	KwOPTIONS
+str	124:6:13-148:6:37	--no-qualified-instances
+sym	149:6:38-152:6:41	SymClosePragma
+comment	155:7:3-200:7:48	-- Instances have to be in scope unqualified,
+comment	203:8:3-249:8:49	-- so instances are always assumed to be used.
+comment	251:10:1-297:10:47	-- There should be no warning for the implicit
+comment	298:11:1-339:11:42	-- open import Agda.Primitive using (Set)
+comment	341:13:1-388:13:48	-- There should be no warning for public opens!
+sym	389:14:1-389:14:1	SymVirtualSemi
+kw	389:14:1-393:14:5	KwOpen
+kw	394:14:6-400:14:12	KwImport
+qid	401:14:13-418:14:30	401:14:13-406:14:18=Agda	406:14:18-414:14:26=Builtin	414:14:26-418:14:30=Bool
+kw	419:14:31-425:14:37	KwPublic
+comment	427:16:1-481:16:55	-- We are not using _≡_, so this opening is redundant.
+comment	482:17:1-554:17:73	-- (However, when we remove the 'using' clause then there is no warning,
+comment	555:18:1-587:18:33	-- since 'refl' is an instance.)
+sym	588:19:1-588:19:1	SymVirtualSemi
+kw	588:19:1-592:19:5	KwOpen
+kw	593:19:6-599:19:12	KwImport
+qid	600:19:13-621:19:34	600:19:13-605:19:18=Agda	605:19:18-613:19:26=Builtin	613:19:26-621:19:34=Equality
+kw	622:19:35-627:19:40	KwUsing
+sym	628:19:41-629:19:42	SymOpenParen
+id	629:19:42-632:19:45	_≡_
+sym	632:19:45-633:19:46	SymCloseParen
+comment	635:21:1-655:21:21	-- Expected warning:
+comment	656:22:1-701:22:46	-- Redundant opening of Agda.Builtin.Equality
+comment	703:24:1-774:24:72	-- We are not using everything we import, so there should be a warning.
+sym	775:25:1-775:25:1	SymVirtualSemi
+kw	775:25:1-779:25:5	KwOpen
+kw	780:25:6-786:25:12	KwImport
+qid	787:25:13-803:25:29	787:25:13-792:25:18=Agda	792:25:18-800:25:26=Builtin	800:25:26-803:25:29=Nat
+kw	804:25:30-809:25:35	KwUsing
+sym	810:25:36-811:25:37	SymOpenParen
+id	811:25:37-814:25:40	Nat
+sym	814:25:40-815:25:41	SymSemi
+id	816:25:42-820:25:46	zero
+sym	820:25:46-821:25:47	SymSemi
+id	822:25:48-825:25:51	suc
+sym	825:25:51-826:25:52	SymSemi
+id	827:25:53-830:25:56	_+_
+sym	830:25:56-831:25:57	SymCloseParen
+comment	833:27:1-853:27:21	-- Expected warning:
+comment	854:28:1-931:28:78	-- Opening Agda.Builtin.Nat brings the following unused names into scope: _+_
+comment	933:30:1-1003:30:71	-- We are using nothing from this import that is not already in scope,
+comment	1004:31:1-1033:31:30	-- so it should be redundant.
+sym	1034:32:1-1034:32:1	SymVirtualSemi
+kw	1034:32:1-1038:32:5	KwOpen
+kw	1039:32:6-1045:32:12	KwImport
+qid	1046:32:13-1062:32:29	1046:32:13-1051:32:18=Agda	1051:32:18-1059:32:26=Builtin	1059:32:26-1062:32:29=Nat
+comment	1064:34:1-1084:34:21	-- Expected warning:
+comment	1085:35:1-1125:35:41	-- Redundant opening of Agda.Builtin.Nat
+comment	1127:37:1-1135:37:9	-- ditto
+sym	1136:38:1-1136:38:1	SymVirtualSemi
+kw	1136:38:1-1140:38:5	KwOpen
+kw	1141:38:6-1147:38:12	KwImport
+qid	1148:38:13-1164:38:29	1148:38:13-1153:38:18=Agda	1153:38:18-1161:38:26=Builtin	1161:38:26-1164:38:29=Nat
+kw	1165:38:30-1170:38:35	KwUsing
+sym	1171:38:36-1172:38:37	SymOpenParen
+id	1172:38:37-1175:38:40	Nat
+sym	1175:38:40-1176:38:41	SymCloseParen
+comment	1178:40:1-1198:40:21	-- Expected warning:
+comment	1199:41:1-1239:41:41	-- Redundant opening of Agda.Builtin.Nat
+sym	1241:43:1-1241:43:1	SymVirtualSemi
+id	1241:43:1-1242:43:2	f
+sym	1243:43:3-1244:43:4	SymColon
+id	1245:43:5-1248:43:8	Nat
+sym	1249:43:9-1250:43:10	SymArrow
+id	1251:43:11-1254:43:14	Nat
+sym	1255:44:1-1255:44:1	SymVirtualSemi
+id	1255:44:1-1256:44:2	f
+id	1257:44:3-1261:44:7	zero
+sym	1262:44:8-1263:44:9	SymEqual
+id	1264:44:10-1268:44:14	zero
+sym	1269:45:1-1269:45:1	SymVirtualSemi
+id	1269:45:1-1270:45:2	f
+sym	1271:45:3-1272:45:4	SymOpenParen
+id	1272:45:4-1275:45:7	suc
+id	1276:45:8-1277:45:9	n
+sym	1277:45:9-1278:45:10	SymCloseParen
+sym	1279:45:11-1280:45:12	SymEqual
+id	1281:45:13-1284:45:16	suc
+sym	1285:45:17-1286:45:18	SymOpenParen
+id	1286:45:18-1287:45:19	f
+id	1288:45:20-1289:45:21	n
+sym	1289:45:21-1290:45:22	SymCloseParen
+sym	1292:47:1-1292:47:1	SymVirtualSemi
+kw	1292:47:1-1298:47:7	KwModule
+id	1299:47:8-1300:47:9	M
+kw	1301:47:10-1306:47:15	KwWhere
+sym	1309:48:3-1309:48:3	SymOpenVirtualBrace
+kw	1309:48:3-1317:48:11	KwInstance
+sym	1322:49:5-1322:49:5	SymOpenVirtualBrace
+id	1322:49:5-1323:49:6	z
+sym	1324:49:7-1325:49:8	SymColon
+id	1326:49:9-1329:49:12	Nat
+sym	1334:50:5-1334:50:5	SymVirtualSemi
+id	1334:50:5-1335:50:6	z
+sym	1336:50:7-1337:50:8	SymEqual
+id	1338:50:9-1342:50:13	zero
+comment	1344:52:1-1417:52:74	-- There should be no warning because of OPTIONS --no-qualified-instances
+sym	1418:53:1-1418:53:1	SymCloseVirtualBrace
+sym	1418:53:1-1418:53:1	SymCloseVirtualBrace
+sym	1418:53:1-1418:53:1	SymVirtualSemi
+kw	1418:53:1-1422:53:5	KwOpen
+id	1423:53:6-1424:53:7	M
+sym	1426:55:1-1426:55:1	SymVirtualSemi
+id	1426:55:1-1427:55:2	g
+sym	1428:55:3-1429:55:4	SymColon
+sym	1430:55:5-1432:55:7	SymDoubleOpenBrace False
+id	1432:55:7-1433:55:8	x
+sym	1434:55:9-1435:55:10	SymColon
+id	1436:55:11-1439:55:14	Nat
+sym	1439:55:14-1440:55:15	SymCloseBrace
+sym	1440:55:15-1441:55:16	SymCloseBrace
+sym	1442:55:17-1443:55:18	SymArrow
+id	1444:55:19-1447:55:22	Nat
+sym	1448:56:1-1448:56:1	SymVirtualSemi
+id	1448:56:1-1449:56:2	g
+sym	1450:56:3-1452:56:5	SymDoubleOpenBrace False
+id	1452:56:5-1453:56:6	x
+sym	1453:56:6-1454:56:7	SymCloseBrace
+sym	1454:56:7-1455:56:8	SymCloseBrace
+sym	1456:56:9-1457:56:10	SymEqual
+id	1458:56:11-1459:56:12	x
+sym	1461:58:1-1461:58:1	SymVirtualSemi
+id	1461:58:1-1465:58:5	test
+sym	1466:58:6-1467:58:7	SymColon
+id	1468:58:8-1471:58:11	Nat
+sym	1472:59:1-1472:59:1	SymVirtualSemi
+id	1472:59:1-1476:59:5	test
+sym	1477:59:6-1478:59:7	SymEqual
+id	1479:59:8-1480:59:9	g
+comment	1482:59:11-1500:59:29	-- uses instance z
+sym	1502:61:1-1502:61:1	SymVirtualSemi
+kw	1502:61:1-1508:61:7	KwModule
+id	1509:61:8-1514:61:13	Empty
+kw	1515:61:14-1520:61:19	KwWhere
+comment	1522:63:1-1583:63:62	-- The module exports nothing so opening should be redundant.
+sym	1584:64:1-1584:64:1	SymOpenVirtualBrace
+sym	1584:64:1-1584:64:1	SymCloseVirtualBrace
+sym	1584:64:1-1584:64:1	SymVirtualSemi
+kw	1584:64:1-1588:64:5	KwOpen
+id	1589:64:6-1594:64:11	Empty
+comment	1596:66:1-1616:66:21	-- Expected warning:
+comment	1617:67:1-1646:67:30	-- Redundant opening of Empty
+comment	1648:69:1-1699:69:52	-- Andreas, 2025-12-02, issue #8258 reported by nad
+sym	1700:70:1-1700:70:1	SymVirtualSemi
+kw	1700:70:1-1706:70:7	KwModule
+id	1707:70:8-1716:70:17	Issue8258
+kw	1717:70:18-1722:70:23	KwWhere
+comment	1726:72:3-1798:72:75	-- We use some definitions from this open, so there should be no warning
+comment	1801:73:3-1831:73:33	-- unless -WUnusedImports=all.
+sym	1834:74:3-1834:74:3	SymOpenVirtualBrace
+kw	1834:74:3-1838:74:7	KwOpen
+kw	1839:74:8-1845:74:14	KwImport
+qid	1846:74:15-1863:74:32	1846:74:15-1851:74:20=Agda	1851:74:20-1859:74:28=Builtin	1859:74:28-1863:74:32=Bool
+sym	1867:76:3-1867:76:3	SymVirtualSemi
+id	1867:76:3-1869:76:5	ff
+sym	1870:76:6-1871:76:7	SymColon
+id	1872:76:8-1876:76:12	Bool
+sym	1879:77:3-1879:77:3	SymVirtualSemi
+id	1879:77:3-1881:77:5	ff
+sym	1882:77:6-1883:77:7	SymEqual
+id	1884:77:8-1889:77:13	false
+#end	ok	173

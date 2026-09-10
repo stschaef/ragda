@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Issue1614c.agda
+#filetype	AgdaFileType
+comment	1:1:1-66:1:66	-- New NO_POSITIVITY_CHECK pragma for data definitions and mutual
+comment	67:2:1-76:2:10	-- blocks
+comment	78:4:1-145:4:68	-- Skipping an old-style mutual block: Before the `mutual` keyword.
+sym	146:5:1-146:5:1	SymOpenVirtualBrace
+sym	146:5:1-149:5:4	SymOpenPragma
+kw	150:5:5-169:5:24	KwNO_POSITIVITY_CHECK
+sym	170:5:25-173:5:28	SymClosePragma
+sym	174:6:1-174:6:1	SymVirtualSemi
+kw	174:6:1-180:6:7	KwMutual
+sym	183:7:3-183:7:3	SymOpenVirtualBrace
+kw	183:7:3-187:7:7	KwData
+id	188:7:8-193:7:13	Cheat
+sym	194:7:14-195:7:15	SymColon
+id	196:7:16-199:7:19	Set
+kw	200:7:20-205:7:25	KwWhere
+sym	210:8:5-210:8:5	SymOpenVirtualBrace
+id	210:8:5-215:8:10	cheat
+sym	216:8:11-217:8:12	SymColon
+id	218:8:13-222:8:17	Oops
+sym	223:8:18-224:8:19	SymArrow
+id	225:8:20-230:8:25	Cheat
+sym	234:10:3-234:10:3	SymCloseVirtualBrace
+sym	234:10:3-234:10:3	SymVirtualSemi
+kw	234:10:3-238:10:7	KwData
+id	239:10:8-243:10:12	Oops
+sym	244:10:13-245:10:14	SymColon
+id	246:10:15-249:10:18	Set
+kw	250:10:19-255:10:24	KwWhere
+sym	260:11:5-260:11:5	SymOpenVirtualBrace
+id	260:11:5-264:11:9	oops
+sym	265:11:10-266:11:11	SymColon
+sym	267:11:12-268:11:13	SymOpenParen
+id	268:11:13-273:11:18	Cheat
+sym	274:11:19-275:11:20	SymArrow
+id	276:11:21-281:11:26	Cheat
+sym	281:11:26-282:11:27	SymCloseParen
+sym	283:11:28-284:11:29	SymArrow
+id	285:11:30-289:11:34	Oops
+#end	ok	38

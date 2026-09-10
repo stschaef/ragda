@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	Fail/Sections-11.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-20:1:20=Common	20:1:20-27:1:27=Prelude
+sym	29:3:1-29:3:1	SymVirtualSemi
+id	29:3:1-35:3:7	_test_
+sym	36:3:8-37:3:9	SymColon
+id	38:3:10-41:3:13	Nat
+sym	42:3:14-43:3:15	SymArrow
+id	44:3:16-47:3:19	Nat
+sym	48:3:20-49:3:21	SymArrow
+id	50:3:22-53:3:25	Nat
+sym	54:4:1-54:4:1	SymVirtualSemi
+id	54:4:1-59:4:6	_test
+id	60:4:7-61:4:8	n
+sym	62:4:9-63:4:10	SymEqual
+id	64:4:11-66:4:13	_+
+id	67:4:14-68:4:15	n
+#end	ok	18

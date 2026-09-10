@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	interaction/Issue3295/Incomplete2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-29:1:29	8:1:8-18:1:18=Issue3295	18:1:18-29:1:29=Incomplete2
+kw	30:1:30-35:1:35	KwWhere
+sym	37:3:1-37:3:1	SymOpenVirtualBrace
+sym	37:3:1-37:3:1	SymCloseVirtualBrace
+sym	37:3:1-37:3:1	SymVirtualSemi
+kw	37:3:1-41:3:5	KwOpen
+kw	42:3:6-48:3:12	KwImport
+qid	49:3:13-65:3:29	49:3:13-54:3:18=Agda	54:3:18-62:3:26=Builtin	62:3:26-65:3:29=Nat
+sym	67:5:1-67:5:1	SymVirtualSemi
+sym	67:5:1-70:5:4	SymOpenPragma
+kw	71:5:5-83:5:17	KwNON_COVERING
+sym	84:5:18-87:5:21	SymClosePragma
+sym	88:6:1-88:6:1	SymVirtualSemi
+id	88:6:1-89:6:2	g
+sym	90:6:3-91:6:4	SymColon
+id	92:6:5-95:6:8	Nat
+sym	96:6:9-97:6:10	SymArrow
+id	98:6:11-101:6:14	Nat
+sym	102:7:1-102:7:1	SymVirtualSemi
+id	102:7:1-103:7:2	g
+id	104:7:3-108:7:7	zero
+sym	109:7:8-110:7:9	SymEqual
+id	111:7:10-115:7:14	zero
+#end	ok	25

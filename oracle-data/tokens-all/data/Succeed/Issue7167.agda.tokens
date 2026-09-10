@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Succeed/Issue7167.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2024-03-05, issue #7167
+comment	37:2:1-92:2:56	-- Underapplied pattern synonyms with hidden arguments.
+sym	94:4:1-94:4:1	SymOpenVirtualBrace
+kw	94:4:1-98:4:5	KwData
+id	99:4:6-100:4:7	D
+sym	101:4:8-102:4:9	SymColon
+id	103:4:10-106:4:13	Set
+kw	107:4:14-112:4:19	KwWhere
+sym	115:5:3-115:5:3	SymOpenVirtualBrace
+id	115:5:3-116:5:4	c
+sym	117:5:5-118:5:6	SymColon
+id	119:5:7-120:5:8	D
+sym	121:5:9-122:5:10	SymArrow
+sym	123:5:11-124:5:12	SymOpenBrace
+id	124:5:12-125:5:13	y
+sym	126:5:14-127:5:15	SymColon
+id	128:5:16-129:5:17	D
+sym	129:5:17-130:5:18	SymCloseBrace
+sym	131:5:19-132:5:20	SymArrow
+id	133:5:21-134:5:22	D
+sym	135:5:23-136:5:24	SymArrow
+id	137:5:25-138:5:26	D
+sym	140:7:1-140:7:1	SymCloseVirtualBrace
+sym	140:7:1-140:7:1	SymVirtualSemi
+kw	140:7:1-147:7:8	KwPatternSyn
+id	148:7:9-149:7:10	p
+id	150:7:11-151:7:12	x
+sym	152:7:13-153:7:14	SymOpenBrace
+id	153:7:14-154:7:15	y
+sym	154:7:15-155:7:16	SymCloseBrace
+id	156:7:17-157:7:18	z
+sym	158:7:19-159:7:20	SymEqual
+id	160:7:21-161:7:22	c
+id	162:7:23-163:7:24	x
+sym	164:7:25-165:7:26	SymOpenBrace
+id	165:7:26-166:7:27	y
+sym	166:7:27-167:7:28	SymCloseBrace
+id	168:7:29-169:7:30	z
+sym	171:9:1-171:9:1	SymVirtualSemi
+id	171:9:1-172:9:2	f
+sym	173:9:3-174:9:4	SymColon
+id	175:9:5-176:9:6	D
+sym	177:9:7-178:9:8	SymArrow
+sym	179:9:9-180:9:10	SymOpenBrace
+id	180:9:10-181:9:11	y
+sym	182:9:12-183:9:13	SymColon
+id	184:9:14-185:9:15	D
+sym	185:9:15-186:9:16	SymCloseBrace
+sym	187:9:17-188:9:18	SymArrow
+id	189:9:19-190:9:20	D
+sym	191:9:21-192:9:22	SymArrow
+id	193:9:23-194:9:24	D
+sym	195:10:1-195:10:1	SymVirtualSemi
+id	195:10:1-196:10:2	f
+sym	197:10:3-198:10:4	SymEqual
+id	199:10:5-200:10:6	p
+comment	202:12:1-215:12:14	-- Error was:
+comment	216:13:1-218:13:3	--
+comment	219:14:1-251:14:33	-- (z : D) → D !=< D of type Set
+comment	252:15:1-315:15:64	-- when checking that the expression λ z → c x {y} z has type D
+comment	317:17:1-335:17:19	-- Should succeed.
+#end	ok	61

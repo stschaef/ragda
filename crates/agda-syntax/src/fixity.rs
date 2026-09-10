@@ -3,7 +3,7 @@
 //!
 //! # Deviation from the Haskell original
 //!
-//! Upstream, the *types* [`Fixity`], [`FixityWithNotation`], [`Associativity`],
+//! Upstream, the *types* [`Fixity`], [`Fixity_`], [`Associativity`],
 //! [`FixityLevel`] and [`PrecedenceLevel`] were moved out of
 //! `Agda.Syntax.Fixity` into `Agda.Syntax.Common` (issue #1346, 2019-08-16),
 //! purely to break a Haskell import cycle: `Agda.Syntax.Common` needs `Fixity'`
@@ -15,12 +15,12 @@
 //!
 //! `Fixity'` cannot be spelled in Rust; following the precedent of
 //! `Position' SrcFile` -> `PositionWithFile` in [`crate::position`], it is
-//! named [`FixityWithNotation`].
+//! named [`Fixity_`].
 //!
 //! The `Lens'` values `_fixityLevel` and `_fixityAssoc` are plain public fields
 //! here; the `LensFixity`/`LensFixity'` *classes*, which are genuinely
 //! polymorphic, survive as the traits [`LensFixity`] and
-//! [`LensFixityWithNotation`].
+//! [`LensFixity_`].
 //!
 //! # Invariants
 //!
@@ -263,7 +263,7 @@ impl std::fmt::Display for Fixity {
 /// The notation is handled like the fixity in the renamer, hence they are
 /// grouped together in one type.
 #[derive(Clone, Debug, Default)]
-pub struct FixityWithNotation {
+pub struct Fixity_ {
     pub fixity: Fixity,
     pub notation: Notation,
     /// Range of the *name* in the fixity declaration.
@@ -273,16 +273,16 @@ pub struct FixityWithNotation {
     pub name_range: Range,
 }
 
-impl FixityWithNotation {
+impl Fixity_ {
     /// `noFixity'`.
-    pub const NONE: FixityWithNotation = FixityWithNotation {
+    pub const NONE: Fixity_ = Fixity_ {
         fixity: Fixity::NONE,
         notation: Notation::new(),
         name_range: Range::None,
     };
 
-    pub fn new(fixity: Fixity, notation: Notation, name_range: Range) -> FixityWithNotation {
-        FixityWithNotation {
+    pub fn new(fixity: Fixity, notation: Notation, name_range: Range) -> Fixity_ {
+        Fixity_ {
             fixity,
             notation,
             name_range,
@@ -303,26 +303,26 @@ impl FixityWithNotation {
 /// operator in different places are equal.  Note that this is not the same as
 /// ignoring all ranges: it is `Fixity`'s own `Eq` (also range-blind) and
 /// `Notation`'s (range-blind part by part) that do the rest.
-impl PartialEq for FixityWithNotation {
+impl PartialEq for Fixity_ {
     fn eq(&self, other: &Self) -> bool {
         self.fixity == other.fixity && self.notation == other.notation
     }
 }
-impl Eq for FixityWithNotation {}
+impl Eq for Fixity_ {}
 
 /// `getRange` is the *name* range, not the declaration range: the Haskell
 /// comment notes that there are ranges in `Fixity` and `Notation` too, but that
 /// error reporting wants this one.
-impl HasRange for FixityWithNotation {
+impl HasRange for Fixity_ {
     fn range(&self) -> Range {
         self.name_range.clone()
     }
 }
 
 /// Kills all ranges, not just `name_range`.
-impl KillRange for FixityWithNotation {
-    fn kill_range(self) -> FixityWithNotation {
-        FixityWithNotation {
+impl KillRange for Fixity_ {
+    fn kill_range(self) -> Fixity_ {
+        Fixity_ {
             fixity: self.fixity.kill_range(),
             notation: self.notation.kill_range(),
             name_range: Range::None,
@@ -330,7 +330,7 @@ impl KillRange for FixityWithNotation {
     }
 }
 
-impl std::fmt::Display for FixityWithNotation {
+impl std::fmt::Display for Fixity_ {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.notation.is_empty() {
             write!(f, "{}", self.fixity)
@@ -359,10 +359,10 @@ pub trait LensFixity {
     }
 }
 
-/// `class LensFixity'`: things that contain a [`FixityWithNotation`].
-pub trait LensFixityWithNotation {
-    fn fixity_with_notation(&self) -> &FixityWithNotation;
-    fn fixity_with_notation_mut(&mut self) -> &mut FixityWithNotation;
+/// `class LensFixity'`: things that contain a [`Fixity_`].
+pub trait LensFixity_ {
+    fn fixity_with_notation(&self) -> &Fixity_;
+    fn fixity_with_notation_mut(&mut self) -> &mut Fixity_;
 }
 
 impl LensFixity for Fixity {
@@ -374,7 +374,7 @@ impl LensFixity for Fixity {
     }
 }
 
-impl LensFixity for FixityWithNotation {
+impl LensFixity for Fixity_ {
     fn fixity(&self) -> &Fixity {
         &self.fixity
     }
@@ -383,24 +383,24 @@ impl LensFixity for FixityWithNotation {
     }
 }
 
-impl LensFixityWithNotation for FixityWithNotation {
-    fn fixity_with_notation(&self) -> &FixityWithNotation {
+impl LensFixity_ for Fixity_ {
+    fn fixity_with_notation(&self) -> &Fixity_ {
         self
     }
-    fn fixity_with_notation_mut(&mut self) -> &mut FixityWithNotation {
+    fn fixity_with_notation_mut(&mut self) -> &mut Fixity_ {
         self
     }
 }
 
-/// Decorating something with a [`FixityWithNotation`].
+/// Decorating something with a [`Fixity_`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThingWithFixity<X> {
     pub thing: X,
-    pub fixity: FixityWithNotation,
+    pub fixity: Fixity_,
 }
 
 impl<X> ThingWithFixity<X> {
-    pub fn new(thing: X, fixity: FixityWithNotation) -> ThingWithFixity<X> {
+    pub fn new(thing: X, fixity: Fixity_) -> ThingWithFixity<X> {
         ThingWithFixity { thing, fixity }
     }
 
@@ -413,11 +413,11 @@ impl<X> ThingWithFixity<X> {
     }
 }
 
-impl<X> LensFixityWithNotation for ThingWithFixity<X> {
-    fn fixity_with_notation(&self) -> &FixityWithNotation {
+impl<X> LensFixity_ for ThingWithFixity<X> {
+    fn fixity_with_notation(&self) -> &Fixity_ {
         &self.fixity
     }
-    fn fixity_with_notation_mut(&mut self) -> &mut FixityWithNotation {
+    fn fixity_with_notation_mut(&mut self) -> &mut Fixity_ {
         &mut self.fixity
     }
 }
@@ -758,8 +758,8 @@ mod tests {
 
     #[test]
     fn fixity_prime_equality_ignores_the_name_range() {
-        let mut a = FixityWithNotation::NONE;
-        let b = FixityWithNotation::NONE;
+        let mut a = Fixity_::NONE;
+        let b = Fixity_::NONE;
         a.name_range = Range::beginning_of_file(crate::position::SrcFile::NONE);
         assert_eq!(a, b);
         // But the range is what `getRange` reports.
@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn kill_range_of_fixity_prime_kills_everything() {
-        let f = FixityWithNotation::new(
+        let f = Fixity_::new(
             Fixity::new(
                 Range::beginning_of_file(crate::position::SrcFile::NONE),
                 FixityLevel::related(20.0),

@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	Fail/Issue5891DataInIUniv.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+comment	28:3:1-65:3:38	-- Andreas, Ulf, 2022-05-06, AIM XXXV
+comment	66:4:1-136:4:71	-- Make sure you cannot trick Agda into admitting data types in IUniv.
+comment	137:5:1-184:5:48	-- The previous check let this exploit through.
+comment	185:6:1-211:6:27	-- Note: I : IUniv : SSet₁
+sym	213:8:1-213:8:1	SymVirtualSemi
+kw	213:8:1-217:8:5	KwOpen
+kw	218:8:6-224:8:12	KwImport
+qid	225:8:13-247:8:35	225:8:13-230:8:18=Agda	230:8:18-240:8:28=Primitive	240:8:28-247:8:35=Cubical
+sym	249:10:1-249:10:1	SymVirtualSemi
+kw	249:10:1-255:10:7	KwMutual
+sym	258:11:3-258:11:3	SymOpenVirtualBrace
+id	258:11:3-262:11:7	Univ
+sym	263:11:8-264:11:9	SymEqual
+sym	265:11:10-266:11:11	SymUnderscore
+sym	269:12:3-269:12:3	SymVirtualSemi
+kw	269:12:3-273:12:7	KwData
+id	274:12:8-279:12:13	False
+sym	280:12:14-281:12:15	SymColon
+id	282:12:16-286:12:20	Univ
+kw	287:12:21-292:12:26	KwWhere
+sym	296:14:3-296:14:3	SymOpenVirtualBrace
+sym	296:14:3-296:14:3	SymCloseVirtualBrace
+sym	296:14:3-296:14:3	SymVirtualSemi
+id	296:14:3-298:14:5	I'
+sym	299:14:6-300:14:7	SymColon
+id	301:14:8-305:14:12	Univ
+sym	308:15:3-308:15:3	SymVirtualSemi
+id	308:15:3-310:15:5	I'
+sym	311:15:6-312:15:7	SymEqual
+id	313:15:8-314:15:9	I
+comment	316:17:1-331:17:16	-- Should fail.
+comment	333:19:1-342:19:10	-- Error:
+comment	343:20:1-370:20:28	-- The universe _6 of False
+comment	371:21:1-437:21:67	-- is unresolved, thus does not permit data or record declarations
+comment	438:22:1-478:22:41	-- when checking the definition of False
+#end	ok	40

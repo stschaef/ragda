@@ -1,0 +1,79 @@
+#agda-tokens	1
+#file	Fail/Issue6168a.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2022-10-11, issue #6168
+comment	37:2:1-105:2:69	-- Don't crash if BUILTIN LEVELZERO is missing, give a proper error.
+sym	107:4:1-107:4:1	SymOpenVirtualBrace
+sym	107:4:1-110:4:4	SymOpenPragma
+kw	111:4:5-118:4:12	KwOPTIONS
+str	119:4:13-139:4:33	--no-load-primitives
+sym	140:4:34-143:4:37	SymClosePragma
+sym	145:6:1-145:6:1	SymVirtualSemi
+sym	145:6:1-148:6:4	SymOpenPragma
+kw	149:6:5-156:6:12	KwBUILTIN
+str	157:6:13-161:6:17	PROP
+str	162:6:18-166:6:22	Prop
+sym	167:6:23-170:6:26	SymClosePragma
+sym	171:7:1-171:7:1	SymVirtualSemi
+sym	171:7:1-174:7:4	SymOpenPragma
+kw	175:7:5-182:7:12	KwBUILTIN
+str	183:7:13-187:7:17	TYPE
+str	188:7:18-192:7:22	Type
+sym	193:7:23-196:7:26	SymClosePragma
+sym	197:8:1-197:8:1	SymVirtualSemi
+sym	197:8:1-200:8:4	SymOpenPragma
+kw	201:8:5-208:8:12	KwBUILTIN
+str	209:8:13-218:8:22	STRICTSET
+str	219:8:23-223:8:27	SSet
+sym	224:8:28-227:8:31	SymClosePragma
+sym	229:10:1-229:10:1	SymVirtualSemi
+sym	229:10:1-232:10:4	SymOpenPragma
+kw	233:10:5-240:10:12	KwBUILTIN
+str	241:10:13-250:10:22	PROPOMEGA
+str	251:10:23-256:10:28	Propω
+sym	257:10:29-260:10:32	SymClosePragma
+sym	261:11:1-261:11:1	SymVirtualSemi
+sym	261:11:1-264:11:4	SymOpenPragma
+kw	265:11:5-272:11:12	KwBUILTIN
+str	273:11:13-281:11:21	SETOMEGA
+str	282:11:22-287:11:27	Typeω
+sym	288:11:28-291:11:31	SymClosePragma
+sym	292:12:1-292:12:1	SymVirtualSemi
+sym	292:12:1-295:12:4	SymOpenPragma
+kw	296:12:5-303:12:12	KwBUILTIN
+str	304:12:13-318:12:27	STRICTSETOMEGA
+str	319:12:28-324:12:33	SSetω
+sym	325:12:34-328:12:37	SymClosePragma
+sym	330:14:1-330:14:1	SymVirtualSemi
+kw	330:14:1-339:14:10	KwPostulate
+sym	342:15:3-342:15:3	SymOpenVirtualBrace
+id	342:15:3-347:15:8	Level
+sym	348:15:9-349:15:10	SymColon
+id	350:15:11-354:15:15	Type
+sym	356:17:1-356:17:1	SymCloseVirtualBrace
+sym	356:17:1-356:17:1	SymVirtualSemi
+sym	356:17:1-359:17:4	SymOpenPragma
+kw	360:17:5-367:17:12	KwBUILTIN
+str	368:17:13-373:17:18	LEVEL
+str	374:17:19-379:17:24	Level
+sym	380:17:25-383:17:28	SymClosePragma
+sym	385:19:1-385:19:1	SymVirtualSemi
+kw	385:19:1-394:19:10	KwPostulate
+sym	395:19:11-395:19:11	SymOpenVirtualBrace
+id	395:19:11-397:19:13	IO
+sym	398:19:14-399:19:15	SymColon
+kw	400:19:16-401:19:17	KwForall
+sym	402:19:18-403:19:19	SymOpenBrace
+id	403:19:19-404:19:20	a
+sym	404:19:20-405:19:21	SymCloseBrace
+sym	406:19:22-407:19:23	SymArrow
+id	408:19:24-412:19:28	Type
+id	413:19:29-414:19:30	a
+sym	415:19:31-416:19:32	SymArrow
+id	417:19:33-421:19:37	Type
+id	422:19:38-423:19:39	a
+comment	425:21:1-443:21:19	-- Expected Error:
+comment	445:23:1-518:23:74	-- No binding for builtin thing LEVELZERO, use {-# BUILTIN LEVEL name #-}
+comment	519:24:1-542:24:24	-- to bind it to 'name'
+comment	543:25:1-596:25:54	-- when checking that the expression Type a is a type
+#end	ok	75

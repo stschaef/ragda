@@ -1,0 +1,4 @@
+#agda-tokens	1
+#file	Fail/Issue4506.agda
+#error	Exception	DecodingError "Fail/Issue4506.agda"
+#end	error

@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	Fail/Issue4150.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-02-28, issue #4150
+comment	37:2:1-96:2:60	-- Prefer MissingTypeSignature error over NotInScope error.
+sym	98:4:1-98:4:1	SymOpenVirtualBrace
+kw	98:4:1-104:4:7	KwMutual
+sym	107:5:3-107:5:3	SymOpenVirtualBrace
+kw	107:5:3-113:5:9	KwRecord
+id	114:5:10-117:5:13	Foo
+sym	118:5:14-119:5:15	SymColon
+id	120:5:16-124:5:20	Set₁
+kw	125:5:21-130:5:26	KwWhere
+sym	135:6:5-135:6:5	SymOpenVirtualBrace
+kw	135:6:5-140:6:10	KwField
+sym	147:7:7-147:7:7	SymOpenVirtualBrace
+id	147:7:7-148:7:8	A
+sym	149:7:9-150:7:10	SymColon
+id	151:7:11-154:7:14	Set
+sym	161:8:7-161:8:7	SymVirtualSemi
+id	161:8:7-162:8:8	B
+sym	163:8:9-164:8:10	SymColon
+id	165:8:11-166:8:12	A
+sym	167:8:13-168:8:14	SymArrow
+id	169:8:15-170:8:16	F
+id	171:8:17-172:8:18	A
+comment	174:8:20-197:8:43	-- WAS: Not in scope: F
+sym	200:9:3-200:9:3	SymCloseVirtualBrace
+sym	200:9:3-200:9:3	SymCloseVirtualBrace
+sym	200:9:3-200:9:3	SymVirtualSemi
+id	200:9:3-201:9:4	F
+id	202:9:5-203:9:6	A
+sym	204:9:7-205:9:8	SymEqual
+id	206:9:9-209:9:12	Set
+comment	217:9:20-245:9:48	-- MissingTypeSignature here
+comment	247:11:1-297:11:51	-- Expected error: [MissingTypeSignature.Function]
+comment	298:12:1-346:12:49	-- Missing type signature for left hand side F A
+comment	347:13:1-385:13:39	-- when scope checking the declaration
+comment	386:14:1-400:14:15	--   F A = Set
+#end	ok	36

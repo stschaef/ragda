@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	Fail/AgdalightTelescopeSyntax.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	AgdalightTelescopeSyntax
+kw	33:1:33-38:1:38	KwWhere
+sym	40:3:1-40:3:1	SymOpenVirtualBrace
+sym	40:3:1-40:3:1	SymCloseVirtualBrace
+sym	40:3:1-40:3:1	SymVirtualSemi
+kw	40:3:1-49:3:10	KwPostulate
+sym	52:4:3-52:4:3	SymOpenVirtualBrace
+id	52:4:3-53:4:4	A
+sym	54:4:5-55:4:6	SymColon
+id	56:4:7-59:4:10	Set
+sym	62:5:3-62:5:3	SymVirtualSemi
+id	62:5:3-63:5:4	B
+sym	64:5:5-65:5:6	SymColon
+id	66:5:7-67:5:8	A
+sym	68:5:9-70:5:11	SymArrow
+id	71:5:12-74:5:15	Set
+sym	77:6:3-77:6:3	SymVirtualSemi
+id	77:6:3-78:6:4	g
+sym	79:6:5-80:6:6	SymColon
+sym	81:6:7-82:6:8	SymOpenParen
+id	82:6:8-83:6:9	x
+id	84:6:10-85:6:11	y
+sym	86:6:12-87:6:13	SymColon
+id	88:6:14-89:6:15	A
+sym	89:6:15-90:6:16	SymSemi
+id	91:6:17-92:6:18	z
+sym	93:6:19-94:6:20	SymColon
+id	95:6:21-96:6:22	B
+id	97:6:23-98:6:24	x
+sym	98:6:24-99:6:25	SymCloseParen
+sym	100:6:26-102:6:28	SymArrow
+id	103:6:29-104:6:30	A
+comment	105:7:1-150:7:46	-- this is Agdalight syntax, should not parse
+#end	ok	35

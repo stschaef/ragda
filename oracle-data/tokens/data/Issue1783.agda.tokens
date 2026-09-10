@@ -1,0 +1,129 @@
+#agda-tokens	1
+#file	Issue1783.agda
+#filetype	AgdaFileType
+comment	1:1:1-45:1:45	-- Andreas, 2016-01-19, issue raised by Twey
+comment	46:2:1-70:2:25	-- {-# OPTIONS -v 10 #-}
+sym	72:4:1-72:4:1	SymOpenVirtualBrace
+sym	72:4:1-75:4:4	SymOpenPragma
+kw	76:4:5-83:4:12	KwOPTIONS
+str	84:4:13-106:4:35	--allow-unsolved-metas
+sym	107:4:36-110:4:39	SymClosePragma
+sym	112:6:1-112:6:1	SymVirtualSemi
+id	112:6:1-115:6:4	Rel
+sym	116:6:5-117:6:6	SymColon
+id	118:6:7-121:6:10	Set
+sym	122:6:11-123:6:12	SymArrow
+id	124:6:13-128:6:17	Set₁
+sym	129:7:1-129:7:1	SymVirtualSemi
+id	129:7:1-132:7:4	Rel
+id	133:7:5-134:7:6	A
+sym	135:7:7-136:7:8	SymEqual
+id	137:7:9-138:7:10	A
+sym	139:7:11-140:7:12	SymArrow
+id	141:7:13-142:7:14	A
+sym	143:7:15-144:7:16	SymArrow
+id	145:7:17-148:7:20	Set
+sym	150:9:1-150:9:1	SymVirtualSemi
+kw	150:9:1-156:9:7	KwRecord
+id	157:9:8-165:9:16	Category
+sym	166:9:17-167:9:18	SymColon
+id	168:9:19-172:9:23	Set₁
+kw	173:9:24-178:9:29	KwWhere
+sym	181:10:3-181:10:3	SymOpenVirtualBrace
+kw	181:10:3-186:10:8	KwField
+sym	191:11:5-191:11:5	SymOpenVirtualBrace
+id	191:11:5-194:11:8	Obj
+sym	195:11:9-196:11:10	SymColon
+id	197:11:11-200:11:14	Set
+sym	205:12:5-205:12:5	SymVirtualSemi
+id	205:12:5-208:12:8	_⇒_
+sym	209:12:9-210:12:10	SymColon
+id	211:12:11-214:12:14	Rel
+id	215:12:15-218:12:18	Obj
+comment	219:12:19-271:12:71	-- unfolding the definition of Rel removes the error
+sym	273:14:1-273:14:1	SymCloseVirtualBrace
+sym	273:14:1-273:14:1	SymCloseVirtualBrace
+sym	273:14:1-273:14:1	SymVirtualSemi
+kw	273:14:1-279:14:7	KwRecord
+id	280:14:8-287:14:15	Product
+sym	288:14:16-289:14:17	SymOpenParen
+id	289:14:17-290:14:18	C
+sym	291:14:19-292:14:20	SymColon
+id	293:14:21-301:14:29	Category
+sym	301:14:29-302:14:30	SymCloseParen
+sym	303:14:31-304:14:32	SymOpenParen
+id	304:14:32-305:14:33	A
+id	306:14:34-307:14:35	B
+sym	308:14:36-309:14:37	SymColon
+qid	310:14:38-322:14:50	310:14:38-319:14:47=Category	319:14:47-322:14:50=Obj
+id	323:14:51-324:14:52	C
+sym	324:14:52-325:14:53	SymCloseParen
+sym	326:14:54-327:14:55	SymColon
+id	328:14:56-331:14:59	Set
+kw	332:14:60-337:14:65	KwWhere
+sym	340:15:3-340:15:3	SymOpenVirtualBrace
+kw	340:15:3-345:15:8	KwField
+sym	350:16:5-350:16:5	SymOpenVirtualBrace
+id	350:16:5-353:16:8	A×B
+sym	354:16:9-355:16:10	SymColon
+qid	356:16:11-368:16:23	356:16:11-365:16:20=Category	365:16:20-368:16:23=Obj
+id	369:16:24-370:16:25	C
+sym	372:18:1-372:18:1	SymCloseVirtualBrace
+sym	372:18:1-372:18:1	SymCloseVirtualBrace
+sym	372:18:1-372:18:1	SymVirtualSemi
+kw	372:18:1-381:18:10	KwPostulate
+sym	384:19:3-384:19:3	SymOpenVirtualBrace
+id	384:19:3-392:19:11	anything
+sym	393:19:12-394:19:13	SymColon
+kw	395:19:14-396:19:15	KwForall
+sym	396:19:15-397:19:16	SymOpenBrace
+id	397:19:16-398:19:17	a
+sym	398:19:17-399:19:18	SymCloseBrace
+sym	399:19:18-400:19:19	SymOpenBrace
+id	400:19:19-401:19:20	A
+sym	402:19:21-403:19:22	SymColon
+id	404:19:23-407:19:26	Set
+id	408:19:27-409:19:28	a
+sym	409:19:28-410:19:29	SymCloseBrace
+sym	411:19:30-412:19:31	SymArrow
+id	413:19:32-414:19:33	A
+sym	416:21:1-416:21:1	SymCloseVirtualBrace
+sym	416:21:1-416:21:1	SymVirtualSemi
+id	416:21:1-423:21:8	trivial
+sym	424:21:9-425:21:10	SymColon
+kw	426:21:11-427:21:12	KwForall
+sym	428:21:13-429:21:14	SymOpenBrace
+id	429:21:14-430:21:15	C
+sym	430:21:15-431:21:16	SymCloseBrace
+sym	432:21:17-433:21:18	SymArrow
+qid	434:21:19-446:21:31	434:21:19-443:21:28=Category	443:21:28-446:21:31=Obj
+id	447:21:32-448:21:33	C
+sym	449:21:34-450:21:35	SymArrow
+id	451:21:36-454:21:39	Set
+sym	455:22:1-455:22:1	SymVirtualSemi
+id	455:22:1-462:22:8	trivial
+sym	463:22:9-464:22:10	SymUnderscore
+sym	465:22:11-466:22:12	SymEqual
+id	467:22:13-475:22:21	anything
+sym	477:24:1-477:24:1	SymVirtualSemi
+id	477:24:1-484:24:8	map-obj
+sym	485:24:9-486:24:10	SymColon
+kw	487:24:11-488:24:12	KwForall
+sym	489:24:13-490:24:14	SymOpenBrace
+id	490:24:14-491:24:15	P
+sym	492:24:16-493:24:17	SymColon
+sym	494:24:18-495:24:19	SymUnderscore
+sym	495:24:19-496:24:20	SymCloseBrace
+sym	497:24:21-498:24:22	SymArrow
+id	499:24:23-506:24:30	trivial
+sym	507:24:31-508:24:32	SymOpenParen
+qid	508:24:32-519:24:43	508:24:32-516:24:40=Product	516:24:40-519:24:43=A×B
+id	520:24:44-521:24:45	P
+sym	521:24:45-522:24:46	SymCloseParen
+comment	523:24:47-555:24:79	-- Note: hole _ cannot be filled
+sym	556:25:1-556:25:1	SymVirtualSemi
+id	556:25:1-563:25:8	map-obj
+sym	564:25:9-565:25:10	SymEqual
+id	566:25:11-574:25:19	anything
+comment	576:27:1-866:33:3	{- Error thrown during printing open metas:\npiApply\n  t    = Rel _24   Def Issue1783.Rel [Apply []r(MetaV (MetaId 24) [])]}\n  args = @0        [[]r{Var 0 []}]\nAn internal error has occurred. Please report this as a bug.\nLocation of the error: src/full/Agda/TypeChecking/Substitute.hs:382\n-}
+#end	ok	125

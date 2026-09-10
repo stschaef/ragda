@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Fail/Issue1078/A.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-19:1:19	8:1:8-18:1:18=Issue1078	18:1:18-19:1:19=A
+kw	20:1:20-25:1:25	KwWhere
+sym	27:3:1-27:3:1	SymOpenVirtualBrace
+sym	27:3:1-27:3:1	SymCloseVirtualBrace
+sym	27:3:1-27:3:1	SymVirtualSemi
+kw	27:3:1-31:3:5	KwOpen
+kw	32:3:6-38:3:12	KwImport
+qid	39:3:13-51:3:25	39:3:13-46:3:20=Common	46:3:20-51:3:25=Level
+kw	52:3:26-57:3:31	KwUsing
+sym	58:3:32-59:3:33	SymOpenParen
+id	59:3:33-64:3:38	Level
+sym	64:3:38-65:3:39	SymCloseParen
+#end	ok	14

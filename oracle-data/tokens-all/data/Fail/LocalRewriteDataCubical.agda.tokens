@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Fail/LocalRewriteDataCubical.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-40:1:40	--local-rewriting
+sym	41:1:41-44:1:44	SymClosePragma
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-50:3:5	KwOpen
+kw	51:3:6-57:3:12	KwImport
+qid	58:3:13-79:3:34	58:3:13-63:3:18=Agda	63:3:18-71:3:26=Builtin	71:3:26-79:3:34=Equality
+sym	80:4:1-80:4:1	SymVirtualSemi
+kw	80:4:1-84:4:5	KwOpen
+kw	85:4:6-91:4:12	KwImport
+qid	92:4:13-121:4:42	92:4:13-97:4:18=Agda	97:4:18-105:4:26=Builtin	105:4:26-114:4:35=Equality	114:4:35-121:4:42=Rewrite
+sym	122:5:1-122:5:1	SymVirtualSemi
+kw	122:5:1-126:5:5	KwOpen
+kw	127:5:6-133:5:12	KwImport
+qid	134:5:13-150:5:29	134:5:13-139:5:18=Agda	139:5:18-147:5:26=Builtin	147:5:26-150:5:29=Nat
+sym	151:6:1-151:6:1	SymVirtualSemi
+kw	151:6:1-155:6:5	KwOpen
+kw	156:6:6-162:6:12	KwImport
+qid	163:6:13-185:6:35	163:6:13-168:6:18=Agda	168:6:18-178:6:28=Primitive	178:6:28-185:6:35=Cubical
+sym	187:8:1-187:8:1	SymVirtualSemi
+kw	187:8:1-193:8:7	KwModule
+id	194:8:8-217:8:31	LocalRewriteDataCubical
+kw	218:8:32-223:8:37	KwWhere
+sym	225:10:1-225:10:1	SymOpenVirtualBrace
+sym	225:10:1-225:10:1	SymCloseVirtualBrace
+sym	225:10:1-225:10:1	SymVirtualSemi
+kw	225:10:1-231:10:7	KwModule
+sym	232:10:8-233:10:9	SymUnderscore
+sym	234:10:10-235:10:11	SymOpenParen
+id	235:10:11-236:10:12	n
+sym	237:10:13-238:10:14	SymColon
+id	239:10:15-242:10:18	Nat
+sym	242:10:18-243:10:19	SymCloseParen
+sym	244:10:20-245:10:21	SymOpenParen
+sym	245:10:21-246:10:22	SymAs
+kw	246:10:22-253:10:29	KwRewrite
+id	254:10:30-255:10:31	p
+sym	256:10:32-257:10:33	SymColon
+id	258:10:34-259:10:35	n
+id	260:10:36-261:10:37	≡
+lit	262:10:38-263:10:39	LitNat	0
+sym	263:10:39-264:10:40	SymCloseParen
+kw	265:10:41-270:10:46	KwWhere
+sym	273:11:3-273:11:3	SymOpenVirtualBrace
+kw	273:11:3-277:11:7	KwData
+id	278:11:8-281:11:11	Foo
+sym	282:11:12-283:11:13	SymColon
+id	284:11:14-287:11:17	Set
+kw	288:11:18-293:11:23	KwWhere
+sym	294:12:1-294:12:1	SymOpenVirtualBrace
+sym	294:12:1-294:12:1	SymCloseVirtualBrace
+#end	ok	54

@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Succeed/Issue1597.agda
+#filetype	AgdaFileType
+comment	1:1:1-43:1:43	-- This file is imported by Issue1597.Main
+sym	45:3:1-45:3:1	SymOpenVirtualBrace
+kw	45:3:1-51:3:7	KwModule
+id	52:3:8-61:3:17	Issue1597
+kw	62:3:18-67:3:23	KwWhere
+sym	69:5:1-69:5:1	SymOpenVirtualBrace
+sym	69:5:1-69:5:1	SymCloseVirtualBrace
+sym	69:5:1-69:5:1	SymVirtualSemi
+kw	69:5:1-75:5:7	KwModule
+id	76:5:8-77:5:9	A
+kw	78:5:10-83:5:15	KwWhere
+sym	86:6:3-86:6:3	SymOpenVirtualBrace
+kw	86:6:3-92:6:9	KwModule
+id	93:6:10-94:6:11	M
+kw	95:6:12-100:6:17	KwWhere
+comment	101:6:18-122:6:39	-- needs to be module
+sym	127:7:5-127:7:5	SymOpenVirtualBrace
+kw	127:7:5-136:7:14	KwPostulate
+sym	137:7:15-137:7:15	SymOpenVirtualBrace
+id	137:7:15-140:7:18	Nat
+sym	141:7:19-142:7:20	SymColon
+id	143:7:21-146:7:24	Set
+#end	ok	22

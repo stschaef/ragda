@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Issue2257b.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2016-10-14, issue #2257, reported by m0davis
+comment	58:2:1-79:2:22	-- Bisected by Nisse.
+sym	81:4:1-81:4:1	SymOpenVirtualBrace
+sym	81:4:1-84:4:4	SymOpenPragma
+kw	85:4:5-92:4:12	KwOPTIONS
+str	93:4:13-115:4:35	--allow-unsolved-metas
+sym	116:4:36-119:4:39	SymClosePragma
+sym	121:6:1-121:6:1	SymVirtualSemi
+sym	121:6:1-124:6:4	SymOpenPragma
+kw	125:6:5-132:6:12	KwOPTIONS
+str	133:6:13-135:6:15	-v
+str	136:6:16-149:6:29	impossible:70
+sym	150:6:30-153:6:33	SymClosePragma
+comment	155:8:1-185:8:31	-- {-# OPTIONS -v tc.ip:20 #-}
+comment	186:9:1-213:9:28	-- {-# OPTIONS -v tc:20 #-}
+sym	215:11:1-215:11:1	SymVirtualSemi
+kw	215:11:1-221:11:7	KwRecord
+id	222:11:8-223:11:9	R
+sym	224:11:10-225:11:11	SymOpenParen
+id	225:11:11-226:11:12	A
+sym	227:11:13-228:11:14	SymColon
+id	229:11:15-232:11:18	Set
+sym	232:11:18-233:11:19	SymCloseParen
+sym	234:11:20-235:11:21	SymColon
+id	236:11:22-240:11:26	Set₁
+kw	241:11:27-246:11:32	KwWhere
+sym	249:12:3-249:12:3	SymOpenVirtualBrace
+kw	249:12:3-254:12:8	KwField
+sym	259:13:5-259:13:5	SymOpenVirtualBrace
+id	259:13:5-260:13:6	a
+sym	261:13:7-262:13:8	SymColon
+id	263:13:9-264:13:10	A
+sym	269:14:5-269:14:5	SymVirtualSemi
+id	269:14:5-270:14:6	F
+sym	271:14:7-272:14:8	SymColon
+kw	273:14:9-274:14:10	KwForall
+sym	275:14:11-276:14:12	SymOpenBrace
+id	276:14:12-277:14:13	f
+sym	277:14:13-278:14:14	SymCloseBrace
+sym	279:14:15-280:14:16	SymArrow
+id	281:14:17-284:14:20	Set
+sym	288:16:3-288:16:3	SymCloseVirtualBrace
+sym	288:16:3-288:16:3	SymVirtualSemi
+id	288:16:3-291:16:6	foo
+sym	292:16:7-293:16:8	SymColon
+id	294:16:9-297:16:12	Set
+sym	300:17:3-300:17:3	SymVirtualSemi
+id	300:17:3-303:17:6	foo
+sym	304:17:7-305:17:8	SymEqual
+kw	306:17:9-307:17:10	KwForall
+sym	308:17:11-309:17:12	SymOpenBrace
+id	309:17:12-310:17:13	f
+sym	310:17:13-311:17:14	SymCloseBrace
+sym	312:17:15-313:17:16	SymArrow
+sym	314:17:17-318:17:21	SymQuestionMark
+sym	322:19:3-322:19:3	SymVirtualSemi
+kw	322:19:3-327:19:8	KwField
+sym	332:20:5-332:20:5	SymOpenVirtualBrace
+id	332:20:5-335:20:8	bar
+sym	336:20:9-337:20:10	SymColon
+id	338:20:11-341:20:14	Set
+#end	ok	61

@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/UnsolvedMetas.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-22:2:21	UnsolvedMetas
+kw	23:2:22-28:2:27	KwWhere
+sym	30:4:1-30:4:1	SymOpenVirtualBrace
+sym	30:4:1-30:4:1	SymCloseVirtualBrace
+sym	30:4:1-30:4:1	SymVirtualSemi
+id	30:4:1-33:4:4	foo
+sym	34:4:5-35:4:6	SymEqual
+sym	36:4:7-37:4:8	SymQuestionMark
+#end	ok	10

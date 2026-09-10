@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	Fail/WithApplicationNotImplemented.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-19, PR #7379
+comment	34:2:1-65:2:32	-- Trigger error NotImplemented
+sym	67:4:1-67:4:1	SymOpenVirtualBrace
+kw	67:4:1-76:4:10	KwPostulate
+sym	79:5:3-79:5:3	SymOpenVirtualBrace
+id	79:5:3-80:5:4	A
+id	81:5:5-82:5:6	B
+sym	83:5:7-84:5:8	SymColon
+id	85:5:9-88:5:12	Set
+sym	91:6:3-91:6:3	SymVirtualSemi
+id	91:6:3-92:6:4	x
+sym	93:6:5-94:6:6	SymColon
+id	95:6:7-96:6:8	A
+sym	97:6:9-98:6:10	SymBar
+id	99:6:11-100:6:12	B
+comment	102:8:1-120:8:19	-- Expected error:
+comment	121:9:1-174:9:54	-- Not implemented: type checking of with application
+comment	175:10:1-229:10:55	-- when checking that the expression A | B has type _0
+#end	ok	18

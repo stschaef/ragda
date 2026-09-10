@@ -1,0 +1,41 @@
+#agda-tokens	1
+#file	interaction/InductiveFamilyNoTarget.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2017-01-12
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwData
+id	30:3:6-31:3:7	D
+sym	32:3:8-33:3:9	SymOpenBrace
+id	33:3:9-34:3:10	A
+sym	35:3:11-36:3:12	SymColon
+id	37:3:13-40:3:16	Set
+sym	40:3:16-41:3:17	SymCloseBrace
+sym	42:3:18-43:3:19	SymColon
+id	44:3:20-45:3:21	A
+sym	46:3:22-47:3:23	SymArrow
+id	48:3:24-51:3:27	Set
+kw	52:3:28-57:3:33	KwWhere
+sym	60:4:3-60:4:3	SymOpenVirtualBrace
+id	60:4:3-61:4:4	c
+sym	62:4:5-63:4:6	SymColon
+sym	64:4:7-65:4:8	SymOpenParen
+id	65:4:8-66:4:9	a
+sym	67:4:10-68:4:11	SymColon
+id	69:4:12-70:4:13	A
+sym	70:4:13-71:4:14	SymCloseParen
+sym	72:4:15-73:4:16	SymArrow
+id	74:4:17-75:4:18	D
+sym	76:4:19-80:4:23	SymQuestionMark
+comment	82:4:25-96:4:39	-- fill with a
+sym	99:5:3-99:5:3	SymVirtualSemi
+id	99:5:3-100:5:4	d
+sym	101:5:5-102:5:6	SymColon
+sym	103:5:7-104:5:8	SymOpenParen
+id	104:5:8-105:5:9	a
+sym	106:5:10-107:5:11	SymColon
+id	108:5:12-109:5:13	A
+sym	109:5:13-110:5:14	SymCloseParen
+sym	111:5:15-112:5:16	SymArrow
+sym	113:5:17-117:5:21	SymQuestionMark
+comment	119:5:23-135:5:39	-- fill with D a
+#end	ok	37

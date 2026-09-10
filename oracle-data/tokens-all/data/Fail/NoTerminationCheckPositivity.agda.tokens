@@ -1,0 +1,95 @@
+#agda-tokens	1
+#file	Fail/NoTerminationCheckPositivity.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2013-03-20
+comment	24:2:1-88:2:65	-- Without termination checking disabled, the positivity checker
+comment	89:3:1-112:3:24	-- will throw an error.
+sym	113:4:1-113:4:1	SymOpenVirtualBrace
+kw	113:4:1-119:4:7	KwModule
+id	120:4:8-148:4:36	NoTerminationCheckPositivity
+kw	149:4:37-154:4:42	KwWhere
+sym	156:6:1-156:6:1	SymOpenVirtualBrace
+sym	156:6:1-156:6:1	SymCloseVirtualBrace
+sym	156:6:1-156:6:1	SymVirtualSemi
+kw	156:6:1-160:6:5	KwOpen
+kw	161:6:6-167:6:12	KwImport
+qid	168:6:13-180:6:25	168:6:13-175:6:20=Common	175:6:20-180:6:25=Level
+sym	182:8:1-182:8:1	SymVirtualSemi
+kw	182:8:1-188:8:7	KwModule
+id	189:8:8-190:8:9	M
+sym	191:8:10-192:8:11	SymOpenBrace
+id	192:8:11-193:8:12	a
+sym	193:8:12-194:8:13	SymCloseBrace
+sym	194:8:13-195:8:14	SymOpenBrace
+id	195:8:14-196:8:15	A
+sym	197:8:16-198:8:17	SymColon
+id	199:8:18-202:8:21	Set
+id	203:8:22-204:8:23	a
+sym	204:8:23-205:8:24	SymCloseBrace
+sym	205:8:24-206:8:25	SymOpenParen
+id	206:8:25-207:8:26	K
+sym	208:8:27-209:8:28	SymColon
+id	210:8:29-211:8:30	A
+sym	212:8:31-213:8:32	SymArrow
+id	214:8:33-215:8:34	A
+sym	216:8:35-217:8:36	SymArrow
+id	218:8:37-219:8:38	A
+sym	219:8:38-220:8:39	SymCloseParen
+kw	221:8:40-226:8:45	KwWhere
+sym	230:10:3-230:10:3	SymOpenVirtualBrace
+sym	230:10:3-233:10:6	SymOpenPragma
+kw	234:10:7-249:10:22	KwNON_TERMINATING
+sym	250:10:23-253:10:26	SymClosePragma
+comment	256:11:3-288:11:35	-- F fails the termination check
+sym	291:12:3-291:12:3	SymVirtualSemi
+id	291:12:3-292:12:4	F
+sym	293:12:5-294:12:6	SymColon
+id	295:12:7-296:12:8	A
+sym	297:12:9-298:12:10	SymArrow
+id	299:12:11-300:12:12	A
+sym	303:13:3-303:13:3	SymVirtualSemi
+id	303:13:3-304:13:4	F
+id	305:13:5-306:13:6	X
+sym	307:13:7-308:13:8	SymEqual
+id	309:13:9-310:13:10	K
+id	311:13:11-312:13:12	X
+sym	313:13:13-314:13:14	SymOpenParen
+id	314:13:14-315:13:15	F
+id	316:13:16-317:13:17	X
+sym	317:13:17-318:13:18	SymCloseParen
+sym	320:15:1-320:15:1	SymCloseVirtualBrace
+sym	320:15:1-320:15:1	SymVirtualSemi
+id	320:15:1-321:15:2	K
+sym	322:15:3-323:15:4	SymColon
+id	324:15:5-327:15:8	Set
+sym	328:15:9-329:15:10	SymArrow
+id	330:15:11-333:15:14	Set
+sym	334:15:15-335:15:16	SymArrow
+id	336:15:17-339:15:20	Set
+sym	340:16:1-340:16:1	SymVirtualSemi
+id	340:16:1-341:16:2	K
+id	342:16:3-343:16:4	X
+id	344:16:5-345:16:6	Y
+sym	346:16:7-347:16:8	SymEqual
+id	348:16:9-349:16:10	X
+sym	351:18:1-351:18:1	SymVirtualSemi
+kw	351:18:1-355:18:5	KwOpen
+id	356:18:6-357:18:7	M
+id	358:18:8-359:18:9	K
+sym	361:20:1-361:20:1	SymVirtualSemi
+kw	361:20:1-365:20:5	KwData
+id	366:20:6-367:20:7	E
+sym	368:20:8-369:20:9	SymColon
+id	370:20:10-373:20:13	Set
+kw	374:20:14-379:20:19	KwWhere
+sym	382:21:3-382:21:3	SymOpenVirtualBrace
+id	382:21:3-383:21:4	e
+sym	384:21:5-385:21:6	SymColon
+id	386:21:7-387:21:8	F
+id	388:21:9-389:21:10	E
+sym	390:21:11-391:21:12	SymArrow
+id	392:21:13-393:21:14	E
+comment	395:23:1-458:23:64	-- Since F is non-terminating and hence excluded from unfolding
+comment	459:24:1-524:24:66	-- in the positivity checker, it will complain unless termination
+comment	525:25:1-544:25:20	-- checking is off.
+#end	ok	91

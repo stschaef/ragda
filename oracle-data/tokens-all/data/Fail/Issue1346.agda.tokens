@@ -1,0 +1,77 @@
+#agda-tokens	1
+#file	Fail/Issue1346.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	14:3:3-14:3:3	SymOpenVirtualBrace
+id	14:3:3-15:3:4	A
+id	16:3:5-17:3:6	B
+id	18:3:7-19:3:8	C
+sym	20:3:9-21:3:10	SymColon
+id	22:3:11-25:3:14	Set
+sym	27:5:1-27:5:1	SymCloseVirtualBrace
+sym	27:5:1-27:5:1	SymVirtualSemi
+kw	27:5:1-33:5:7	KwModule
+id	34:5:8-35:5:9	M
+kw	36:5:10-41:5:15	KwWhere
+sym	45:7:3-45:7:3	SymOpenVirtualBrace
+kw	45:7:3-51:7:9	KwInfixL
+lit	52:7:10-53:7:11	LitNat	4
+id	54:7:12-57:7:15	_+_
+sym	60:8:3-60:8:3	SymVirtualSemi
+kw	60:8:3-66:8:9	KwInfixL
+lit	67:8:10-68:8:11	LitNat	6
+id	69:8:12-72:8:15	_*_
+sym	76:10:3-76:10:3	SymVirtualSemi
+kw	76:10:3-85:10:12	KwPostulate
+sym	90:11:5-90:11:5	SymOpenVirtualBrace
+id	90:11:5-93:11:8	_+_
+id	94:11:9-97:11:12	_*_
+sym	98:11:13-99:11:14	SymColon
+id	100:11:15-103:11:18	Set
+sym	104:11:19-105:11:20	SymArrow
+id	106:11:21-109:11:24	Set
+sym	110:11:25-111:11:26	SymArrow
+id	112:11:27-115:11:30	Set
+sym	119:13:3-119:13:3	SymCloseVirtualBrace
+sym	119:13:3-119:13:3	SymVirtualSemi
+id	119:13:3-120:13:4	T
+sym	121:13:5-122:13:6	SymColon
+id	123:13:7-126:13:10	Set
+sym	129:14:3-129:14:3	SymVirtualSemi
+id	129:14:3-130:14:4	T
+sym	131:14:5-132:14:6	SymEqual
+id	133:14:7-134:14:8	A
+id	135:14:9-136:14:10	+
+id	137:14:11-138:14:12	B
+id	139:14:13-140:14:14	*
+id	141:14:15-142:14:16	C
+sym	144:16:1-144:16:1	SymCloseVirtualBrace
+sym	144:16:1-144:16:1	SymVirtualSemi
+kw	144:16:1-148:16:5	KwOpen
+id	149:16:6-150:16:7	M
+kw	151:16:8-159:16:16	KwRenaming
+sym	160:16:17-161:16:18	SymOpenParen
+id	161:16:18-164:16:21	_*_
+id	165:16:22-167:16:24	to
+kw	168:16:25-173:16:30	KwInfix
+lit	174:16:31-175:16:32	LitNat	2
+id	176:16:33-179:16:36	_*_
+sym	179:16:36-180:16:37	SymCloseParen
+sym	182:18:1-182:18:1	SymVirtualSemi
+id	182:18:1-186:18:5	test
+sym	187:18:6-188:18:7	SymColon
+id	189:18:8-190:18:9	T
+sym	191:18:10-192:18:11	SymArrow
+id	193:18:12-194:18:13	A
+id	195:18:14-196:18:15	+
+id	197:18:16-198:18:17	B
+id	199:18:18-200:18:19	*
+id	201:18:20-202:18:21	C
+sym	203:19:1-203:19:1	SymVirtualSemi
+id	203:19:1-207:19:5	test
+id	208:19:6-209:19:7	x
+sym	210:19:8-211:19:9	SymEqual
+id	212:19:10-213:19:11	x
+comment	215:19:13-278:19:76	-- should use the updated fixity when printing the value of T !
+#end	ok	73

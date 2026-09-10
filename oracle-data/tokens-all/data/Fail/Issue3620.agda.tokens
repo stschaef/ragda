@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Fail/Issue3620.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-29:1:29	--safe
+sym	30:1:30-33:1:33	SymClosePragma
+sym	34:2:1-34:2:1	SymVirtualSemi
+kw	34:2:1-40:2:7	KwModule
+sym	41:2:8-42:2:9	SymUnderscore
+kw	43:2:10-48:2:15	KwWhere
+sym	50:4:1-50:4:1	SymOpenVirtualBrace
+sym	50:4:1-50:4:1	SymCloseVirtualBrace
+sym	50:4:1-50:4:1	SymVirtualSemi
+kw	50:4:1-54:4:5	KwOpen
+kw	55:4:6-61:4:12	KwImport
+qid	62:4:13-76:4:27	62:4:13-67:4:18=Agda	67:4:18-76:4:27=Primitive
+sym	77:5:1-77:5:1	SymVirtualSemi
+kw	77:5:1-81:5:5	KwOpen
+kw	82:5:6-88:5:12	KwImport
+qid	89:5:13-111:5:35	89:5:13-94:5:18=Agda	94:5:18-104:5:28=Primitive	104:5:28-111:5:35=Cubical
+sym	112:6:1-112:6:1	SymVirtualSemi
+kw	112:6:1-116:6:5	KwOpen
+kw	117:6:6-123:6:12	KwImport
+qid	124:6:13-149:6:38	124:6:13-129:6:18=Agda	129:6:18-137:6:26=Builtin	137:6:26-145:6:34=Cubical	145:6:34-149:6:38=Glue
+sym	150:7:1-150:7:1	SymVirtualSemi
+kw	150:7:1-154:7:5	KwOpen
+kw	155:7:6-161:7:12	KwImport
+qid	162:7:13-179:7:30	162:7:13-167:7:18=Agda	167:7:18-175:7:26=Builtin	175:7:26-179:7:30=Bool
+comment	182:10:1-247:10:66	-- If primGlue does not reduce away we should report an error for
+comment	248:11:1-275:11:28	-- patterns of other types.
+comment	276:12:1-278:12:3	--
+comment	279:13:1-349:13:71	-- In the future we might want to allow the constructor glue itself as
+comment	350:14:1-363:14:14	-- a pattern.
+sym	364:15:1-364:15:1	SymVirtualSemi
+id	364:15:1-368:15:5	test
+sym	369:15:6-370:15:7	SymColon
+kw	371:15:8-372:15:9	KwForall
+id	373:15:10-374:15:11	φ
+sym	375:15:12-376:15:13	SymArrow
+id	377:15:14-385:15:22	primGlue
+sym	386:15:23-387:15:24	SymOpenBrace
+id	387:15:24-389:15:26	ℓ'
+sym	390:15:27-391:15:28	SymEqual
+id	392:15:29-397:15:34	lzero
+sym	397:15:34-398:15:35	SymCloseBrace
+id	399:15:36-403:15:40	Bool
+sym	404:15:41-405:15:42	SymOpenBrace
+id	405:15:42-406:15:43	φ
+sym	407:15:44-408:15:45	SymEqual
+id	409:15:46-410:15:47	φ
+sym	410:15:47-411:15:48	SymCloseBrace
+sym	412:15:49-413:15:50	SymQuestionMark
+sym	414:15:51-415:15:52	SymQuestionMark
+sym	416:15:53-417:15:54	SymArrow
+id	418:15:55-422:15:59	Bool
+sym	423:16:1-423:16:1	SymVirtualSemi
+id	423:16:1-427:16:5	test
+sym	428:16:6-429:16:7	SymUnderscore
+id	430:16:8-434:16:12	true
+sym	435:16:13-436:16:14	SymEqual
+sym	437:16:15-438:16:16	SymQuestionMark
+sym	439:17:1-439:17:1	SymVirtualSemi
+id	439:17:1-443:17:5	test
+sym	444:17:6-445:17:7	SymUnderscore
+id	446:17:8-451:17:13	false
+sym	452:17:14-453:17:15	SymEqual
+sym	454:17:16-455:17:17	SymQuestionMark
+#end	ok	67

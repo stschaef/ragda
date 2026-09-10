@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	Fail/ConflictingRelevance.agda
+#filetype	AgdaFileType
+comment	1:1:1-78:1:78	-- Andreas, 2018-06-14, issue #2513, do not allow conflicting relevance info.
+sym	80:3:1-80:3:1	SymOpenVirtualBrace
+kw	80:3:1-89:3:10	KwPostulate
+sym	92:4:3-92:4:3	SymOpenVirtualBrace
+id	92:4:3-95:4:6	Foo
+sym	96:4:7-97:4:8	SymColon
+sym	98:4:9-99:4:10	SymOpenBrace
+id	99:4:10-100:4:11	A
+sym	101:4:12-102:4:13	SymColon
+id	103:4:14-106:4:17	Set
+sym	106:4:17-107:4:18	SymCloseBrace
+sym	108:4:19-109:4:20	SymArrow
+sym	110:4:21-111:4:22	SymDot
+sym	111:4:22-112:4:23	SymOpenParen
+sym	112:4:23-113:4:24	SymAs
+id	113:4:24-121:4:32	relevant
+id	122:4:33-123:4:34	A
+sym	123:4:34-124:4:35	SymCloseParen
+sym	125:4:36-126:4:37	SymArrow
+id	127:4:38-128:4:39	A
+comment	130:6:1-171:6:42	-- Should fail.  (Currently: parse error)
+#end	ok	21

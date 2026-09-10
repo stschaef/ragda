@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/NotationDoesNotUseAllBinders.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-09-23
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-31:3:7	KwSyntax
+id	32:3:8-35:3:11	bla
+sym	36:3:12-37:3:13	SymOpenParen
+sym	37:3:13-38:3:14	SymLambda
+id	39:3:15-40:3:16	x
+sym	41:3:17-42:3:18	SymArrow
+id	43:3:19-44:3:20	e
+sym	44:3:20-45:3:21	SymCloseParen
+sym	46:3:22-47:3:23	SymEqual
+id	48:3:24-52:3:28	blub
+id	53:3:29-54:3:30	e
+comment	56:5:1-80:5:25	-- Should trigger error:
+comment	81:6:1-156:6:76	-- malformed syntax declaration: syntax must use binding holes exactly once
+#end	ok	15

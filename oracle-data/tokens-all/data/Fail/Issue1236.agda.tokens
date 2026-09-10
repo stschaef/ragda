@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/Issue1236.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- 2014-07-30 Andreas, issue reported by toporoskyy.y
+sym	56:3:1-56:3:1	SymOpenVirtualBrace
+kw	56:3:1-60:3:5	KwData
+id	61:3:6-64:3:9	Nat
+sym	65:3:10-66:3:11	SymColon
+id	67:3:12-70:3:15	Set
+kw	71:3:16-76:3:21	KwWhere
+sym	80:4:4-80:4:4	SymOpenVirtualBrace
+id	80:4:4-84:4:8	Zero
+sym	85:4:9-86:4:10	SymColon
+id	87:4:11-90:4:14	Nat
+sym	94:5:4-94:5:4	SymVirtualSemi
+id	94:5:4-98:5:8	Succ
+sym	99:5:9-100:5:10	SymColon
+id	101:5:11-104:5:14	Nat
+sym	105:5:15-107:5:17	SymArrow
+id	108:5:18-111:5:21	Nat
+sym	113:7:1-113:7:1	SymCloseVirtualBrace
+sym	113:7:1-113:7:1	SymVirtualSemi
+id	113:7:1-117:7:5	boom
+sym	118:7:6-119:7:7	SymColon
+id	120:7:8-123:7:11	Nat
+sym	124:7:12-126:7:14	SymArrow
+id	127:7:15-130:7:18	Nat
+sym	131:8:1-131:8:1	SymVirtualSemi
+id	131:8:1-135:8:5	boom
+id	136:8:6-137:8:7	n
+sym	137:8:7-138:8:8	SymAs
+sym	138:8:8-139:8:9	SymOpenParen
+id	139:8:9-143:8:13	Succ
+sym	144:8:14-145:8:15	SymUnderscore
+sym	145:8:15-146:8:16	SymCloseParen
+sym	147:8:17-148:8:18	SymEqual
+id	149:8:19-153:8:23	Zero
+comment	155:10:1-167:10:13	-- EXPECTED:
+comment	168:11:1-196:11:29	-- Not supported: @-patterns
+comment	197:12:1-261:12:65	-- when scope checking the left-hand side boom n@(Succ _) in the
+comment	262:13:1-283:13:22	-- definition of boom
+#end	ok	38

@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue2456.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2017-02-13, issue #2456 reported by identicalsnowflake
+comment	68:2:1-98:2:31	-- Introduced by fix for #1698
+sym	100:4:1-100:4:1	SymOpenVirtualBrace
+kw	100:4:1-106:4:7	KwRecord
+id	107:4:8-112:4:13	Class
+sym	113:4:14-114:4:15	SymOpenParen
+id	114:4:15-115:4:16	t
+sym	116:4:17-117:4:18	SymColon
+id	118:4:19-121:4:22	Set
+sym	121:4:22-122:4:23	SymCloseParen
+sym	123:4:24-124:4:25	SymColon
+id	125:4:26-128:4:29	Set
+kw	129:4:30-134:4:35	KwWhere
+sym	136:6:1-136:6:1	SymOpenVirtualBrace
+sym	136:6:1-136:6:1	SymCloseVirtualBrace
+sym	136:6:1-136:6:1	SymVirtualSemi
+kw	136:6:1-145:6:10	KwPostulate
+sym	148:7:3-148:7:3	SymOpenVirtualBrace
+id	148:7:3-149:7:4	t
+sym	150:7:5-151:7:6	SymColon
+id	152:7:7-155:7:10	Set
+sym	159:9:3-159:9:3	SymVirtualSemi
+kw	159:9:3-167:9:11	KwInstance
+sym	168:9:12-168:9:12	SymOpenVirtualBrace
+id	168:9:12-173:9:17	Class
+id	174:9:18-175:9:19	t
+comment	177:11:1-222:11:46	-- Should give error, but not internal error.
+comment	224:13:1-265:13:42	-- Error (#2456): Unexpected declaration.
+comment	267:15:1-314:15:48	-- Error (PR #8000): [Syntax.WrongContentBlock]
+comment	315:16:1-380:16:66	-- A 'postulate' block can only contain type signatures, possibly
+comment	381:17:1-423:17:43	-- under keywords 'instance' and 'private'
+#end	ok	31

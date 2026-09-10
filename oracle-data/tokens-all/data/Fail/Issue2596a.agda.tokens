@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Fail/Issue2596a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+str	25:1:25-27:1:27	-W
+str	28:1:28-33:1:33	error
+sym	34:1:34-37:1:37	SymClosePragma
+sym	38:2:1-38:2:1	SymVirtualSemi
+kw	38:2:1-44:2:7	KwModule
+id	45:2:8-55:2:18	Issue2596a
+kw	56:2:19-61:2:24	KwWhere
+sym	63:4:1-63:4:1	SymOpenVirtualBrace
+sym	63:4:1-63:4:1	SymCloseVirtualBrace
+sym	63:4:1-63:4:1	SymVirtualSemi
+sym	63:4:1-66:4:4	SymOpenPragma
+kw	67:4:5-74:4:12	KwREWRITE
+sym	75:4:13-78:4:16	SymClosePragma
+comment	80:6:1-147:6:68	-- We will never encounter this, because the harmless warning above
+comment	148:7:1-180:7:33	-- has been turned into an error
+sym	181:8:1-181:8:1	SymVirtualSemi
+id	181:8:1-182:8:2	f
+sym	183:8:3-184:8:4	SymColon
+id	185:8:5-188:8:8	Set
+sym	189:9:1-189:9:1	SymVirtualSemi
+id	189:9:1-190:9:2	f
+sym	191:9:3-192:9:4	SymEqual
+id	193:9:5-194:9:6	f
+#end	ok	27

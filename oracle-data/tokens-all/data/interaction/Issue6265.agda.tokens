@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	interaction/Issue6265.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPostulate
+sym	11:1:11-11:1:11	SymOpenVirtualBrace
+id	11:1:11-12:1:12	A
+sym	13:1:13-14:1:14	SymColon
+id	15:1:15-18:1:18	Set
+#end	ok	6

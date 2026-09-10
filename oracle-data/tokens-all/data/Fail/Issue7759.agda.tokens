@@ -1,0 +1,90 @@
+#agda-tokens	1
+#file	Fail/Issue7759.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2025-04-07, issue #7759, reported and test case by nad
+comment	68:2:1-70:2:3	--
+comment	71:3:1-148:3:78	-- Too few with-patterns lead to wrong calculation of the "with-substitution"
+comment	149:4:1-219:4:71	-- and subsequently an internal error when accessing the meta-variable
+comment	220:5:1-263:5:44	-- thus transported into the wrong context.
+comment	264:6:1-266:6:3	--
+comment	267:7:1-338:7:72	-- The remedy is to install a check for sufficiently many with-patterns
+comment	339:8:1-403:8:65	-- in the type checker, so that we are not entirely at the mercy
+comment	404:9:1-443:9:40	-- of syntactic checks in the nicifier.
+comment	444:10:1-499:10:56	-- In the present case, such a check was deactivated by
+comment	500:11:1-576:11:77	-- 86b3223c477ca9f640eacddab2696bfd7c387b50 deemed to be just a refactoring:
+comment	577:12:1-647:12:71	-- [ re #4704 ] Refactor: new way to track ellipsis in concrete syntax
+comment	649:14:1-681:14:33	-- {-# OPTIONS -v tc.decl:10 #-}
+comment	682:15:1-714:15:33	-- {-# OPTIONS -v tc.with:50 #-}
+comment	715:16:1-746:16:32	-- {-# OPTIONS -v tc.def:50 #-}
+comment	747:17:1-774:17:28	-- {-# OPTIONS -v tc:10 #-}
+comment	775:18:1-810:18:36	-- {-# OPTIONS -v tc.lhs.top:30 #-}
+sym	812:20:1-812:20:1	SymOpenVirtualBrace
+kw	812:20:1-816:20:5	KwData
+id	817:20:6-819:20:8	Eq
+sym	820:20:9-821:20:10	SymOpenParen
+id	821:20:10-822:20:11	A
+sym	823:20:12-824:20:13	SymColon
+id	825:20:14-828:20:17	Set
+sym	828:20:17-829:20:18	SymCloseParen
+sym	830:20:19-831:20:20	SymOpenParen
+id	831:20:20-832:20:21	a
+sym	833:20:22-834:20:23	SymColon
+id	835:20:24-836:20:25	A
+sym	836:20:25-837:20:26	SymCloseParen
+sym	838:20:27-839:20:28	SymColon
+id	840:20:29-841:20:30	A
+sym	842:20:31-843:20:32	SymArrow
+id	844:20:33-847:20:36	Set
+kw	848:20:37-853:20:42	KwWhere
+sym	856:21:3-856:21:3	SymOpenVirtualBrace
+id	856:21:3-860:21:7	refl
+sym	861:21:8-862:21:9	SymColon
+id	863:21:10-865:21:12	Eq
+id	866:21:13-867:21:14	A
+id	868:21:15-869:21:16	a
+id	870:21:17-871:21:18	a
+sym	873:23:1-873:23:1	SymCloseVirtualBrace
+sym	873:23:1-873:23:1	SymVirtualSemi
+id	873:23:1-874:23:2	f
+sym	875:23:3-876:23:4	SymColon
+sym	877:23:5-878:23:6	SymOpenParen
+id	878:23:6-879:23:7	A
+sym	880:23:8-881:23:9	SymColon
+id	882:23:10-885:23:13	Set
+sym	885:23:13-886:23:14	SymCloseParen
+sym	887:23:15-888:23:16	SymOpenParen
+id	888:23:16-889:23:17	a
+sym	890:23:18-891:23:19	SymColon
+id	892:23:20-893:23:21	A
+sym	893:23:21-894:23:22	SymCloseParen
+sym	895:23:23-896:23:24	SymArrow
+id	897:23:25-899:23:27	Eq
+sym	900:23:28-901:23:29	SymOpenParen
+id	901:23:29-903:23:31	Eq
+id	904:23:32-905:23:33	A
+id	906:23:34-907:23:35	a
+id	908:23:36-909:23:37	a
+sym	909:23:37-910:23:38	SymCloseParen
+id	911:23:39-915:23:43	refl
+id	916:23:44-920:23:48	refl
+sym	921:24:1-921:24:1	SymVirtualSemi
+id	921:24:1-922:24:2	f
+id	923:24:3-924:24:4	A
+id	925:24:5-926:24:6	a
+kw	927:24:7-931:24:11	KwWith
+id	932:24:12-933:24:13	f
+id	934:24:14-935:24:15	A
+sym	936:24:16-937:24:17	SymUnderscore
+sym	938:25:1-938:25:1	SymVirtualSemi
+sym	938:25:1-941:25:4	SymEllipsis
+sym	942:25:5-943:25:6	SymEqual
+id	944:25:7-948:25:11	refl
+comment	950:27:1-1020:27:71	-- WAS: internal error that could be triggered early by tc.lhs.top:20.
+comment	1021:28:1-1023:28:3	--
+comment	1024:29:1-1037:29:14	-- Error NOW:
+comment	1038:30:1-1079:30:42	-- Too few arguments given in with-clause
+comment	1080:31:1-1112:31:33	-- when checking that the clause
+comment	1113:32:1-1132:32:20	-- f A a with f A _
+comment	1133:33:1-1148:33:16	-- f A a = refl
+comment	1149:34:1-1204:34:56	-- has type (A : Set) (a : A) → Eq (Eq A a a) refl refl
+#end	ok	86

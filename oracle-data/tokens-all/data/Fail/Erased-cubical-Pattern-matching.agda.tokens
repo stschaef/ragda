@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/Erased-cubical-Pattern-matching.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-29:1:29	--erased-cubical
+str	30:1:30-39:1:39	--erasure
+sym	40:1:40-43:1:43	SymClosePragma
+sym	45:3:1-45:3:1	SymVirtualSemi
+kw	45:3:1-49:3:5	KwOpen
+kw	50:3:6-56:3:12	KwImport
+qid	57:3:13-96:3:52	57:3:13-89:3:45=Erased-cubical-Pattern-matching	89:3:45-96:3:52=Cubical
+comment	98:5:1-159:5:62	-- The following definition should be rejected. Matching on a
+comment	160:6:1-226:6:67	-- non-erased constructor that is treated as erased because it was
+comment	227:7:1-296:7:70	-- defined in a module that uses --cubical should not on its own make
+comment	297:8:1-361:8:65	-- it possible to use erased definitions in the right-hand side.
+sym	363:10:1-363:10:1	SymVirtualSemi
+id	363:10:1-364:10:2	f
+sym	365:10:3-366:10:4	SymColon
+id	367:10:5-368:10:6	D
+sym	369:10:7-370:10:8	SymArrow
+id	371:10:9-372:10:10	D
+sym	373:11:1-373:11:1	SymVirtualSemi
+id	373:11:1-374:11:2	f
+id	375:11:3-376:11:4	c
+sym	377:11:5-378:11:6	SymEqual
+id	379:11:7-380:11:8	c
+#end	ok	25

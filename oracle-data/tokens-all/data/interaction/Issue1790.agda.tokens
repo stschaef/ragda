@@ -1,0 +1,68 @@
+#agda-tokens	1
+#file	interaction/Issue1790.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-01-22, issue 1790
+comment	36:2:1-92:2:57	-- Projections should be highlighted as such everywhere,
+comment	93:3:1-142:3:50	-- even in the parts of a record declaration that
+comment	143:4:1-179:4:37	-- make the record constructor type.
+sym	181:6:1-181:6:1	SymOpenVirtualBrace
+kw	181:6:1-187:6:7	KwRecord
+id	188:6:8-189:6:9	Σ
+sym	190:6:10-191:6:11	SymOpenParen
+id	191:6:11-192:6:12	A
+sym	193:6:13-194:6:14	SymColon
+id	195:6:15-198:6:18	Set
+sym	198:6:18-199:6:19	SymCloseParen
+sym	200:6:20-201:6:21	SymOpenParen
+id	201:6:21-202:6:22	B
+sym	203:6:23-204:6:24	SymColon
+id	205:6:25-206:6:26	A
+sym	207:6:27-208:6:28	SymArrow
+id	209:6:29-212:6:32	Set
+sym	212:6:32-213:6:33	SymCloseParen
+sym	214:6:34-215:6:35	SymColon
+id	216:6:36-219:6:39	Set
+kw	220:6:40-225:6:45	KwWhere
+sym	228:7:3-228:7:3	SymOpenVirtualBrace
+kw	228:7:3-233:7:8	KwField
+sym	238:8:5-238:8:5	SymOpenVirtualBrace
+id	238:8:5-241:8:8	fst
+sym	242:8:9-243:8:10	SymColon
+id	244:8:11-245:8:12	A
+sym	250:9:5-250:9:5	SymVirtualSemi
+id	250:9:5-253:9:8	snd
+sym	254:9:9-255:9:10	SymColon
+id	256:9:11-257:9:12	B
+id	258:9:13-261:9:16	fst
+comment	263:9:18-310:9:65	-- fst should be highlighted as projection here
+comment	312:11:1-347:11:36	-- Should also work under 'mutual'.
+sym	349:13:1-349:13:1	SymCloseVirtualBrace
+sym	349:13:1-349:13:1	SymCloseVirtualBrace
+sym	349:13:1-349:13:1	SymVirtualSemi
+kw	349:13:1-355:13:7	KwMutual
+sym	358:14:3-358:14:3	SymOpenVirtualBrace
+kw	358:14:3-364:14:9	KwRecord
+id	365:14:10-376:14:21	IOInterface
+sym	377:14:22-378:14:23	SymColon
+id	379:14:24-383:14:28	Set₁
+kw	384:14:29-389:14:34	KwWhere
+sym	394:15:5-394:15:5	SymOpenVirtualBrace
+kw	394:15:5-405:15:16	KwConstructor
+id	406:15:17-417:15:28	ioInterface
+sym	422:16:5-422:16:5	SymVirtualSemi
+kw	422:16:5-427:16:10	KwField
+sym	429:16:12-429:16:12	SymOpenVirtualBrace
+id	429:16:12-436:16:19	Command
+sym	439:16:22-440:16:23	SymColon
+id	442:16:25-445:16:28	Set
+sym	457:17:12-457:17:12	SymVirtualSemi
+id	457:17:12-465:17:20	Response
+sym	467:17:22-468:17:23	SymColon
+sym	470:17:25-471:17:26	SymOpenParen
+id	471:17:26-472:17:27	m
+sym	473:17:28-474:17:29	SymColon
+id	475:17:30-482:17:37	Command
+sym	482:17:37-483:17:38	SymCloseParen
+sym	484:17:39-485:17:40	SymArrow
+id	486:17:41-489:17:44	Set
+#end	ok	64

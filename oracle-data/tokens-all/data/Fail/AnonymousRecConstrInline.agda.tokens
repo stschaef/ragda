@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Fail/AnonymousRecConstrInline.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-32:1:32	AnonymousRecConstrInline
+kw	33:1:33-38:1:38	KwWhere
+sym	40:3:1-40:3:1	SymOpenVirtualBrace
+sym	40:3:1-40:3:1	SymCloseVirtualBrace
+sym	40:3:1-40:3:1	SymVirtualSemi
+kw	40:3:1-44:3:5	KwOpen
+kw	45:3:6-51:3:12	KwImport
+qid	52:3:13-73:3:34	52:3:13-57:3:18=Agda	57:3:18-65:3:26=Builtin	65:3:26-73:3:34=Equality
+sym	74:4:1-74:4:1	SymVirtualSemi
+kw	74:4:1-78:4:5	KwOpen
+kw	79:4:6-85:4:12	KwImport
+qid	86:4:13-102:4:29	86:4:13-91:4:18=Agda	91:4:18-99:4:26=Builtin	99:4:26-102:4:29=Nat
+comment	104:6:1-168:6:65	-- Tests that constructor → copattern inlining works even if the
+comment	169:7:1-197:7:29	-- constructor is not named.
+sym	199:9:1-199:9:1	SymVirtualSemi
+kw	199:9:1-205:9:7	KwRecord
+id	206:9:8-207:9:9	R
+sym	208:9:10-209:9:11	SymColon
+id	210:9:12-214:9:16	Set₁
+kw	215:9:17-220:9:22	KwWhere
+sym	223:10:3-223:10:3	SymOpenVirtualBrace
+kw	223:10:3-238:10:18	KwNoEta
+sym	241:11:3-241:11:3	SymVirtualSemi
+kw	241:11:3-246:11:8	KwField
+sym	251:12:5-251:12:5	SymOpenVirtualBrace
+id	251:12:5-252:12:6	x
+sym	253:12:7-254:12:8	SymColon
+id	255:12:9-258:12:12	Set
+sym	260:14:1-260:14:1	SymCloseVirtualBrace
+sym	260:14:1-260:14:1	SymCloseVirtualBrace
+sym	260:14:1-260:14:1	SymVirtualSemi
+sym	260:14:1-263:14:4	SymOpenPragma
+kw	264:14:5-270:14:11	KwINLINE
+str	271:14:12-284:14:25	R.constructor
+sym	285:14:26-288:14:29	SymClosePragma
+sym	290:16:1-290:16:1	SymVirtualSemi
+id	290:16:1-292:16:3	t1
+id	293:16:4-295:16:6	t2
+sym	296:16:7-297:16:8	SymColon
+id	298:16:9-299:16:10	R
+sym	300:17:1-300:17:1	SymVirtualSemi
+id	300:17:1-302:17:3	t1
+sym	303:17:4-304:17:5	SymEqual
+kw	305:17:6-311:17:12	KwRecord
+sym	312:17:13-313:17:14	SymOpenBrace
+id	314:17:15-315:17:16	x
+sym	316:17:17-317:17:18	SymEqual
+id	318:17:19-321:17:22	Nat
+sym	322:17:23-323:17:24	SymCloseBrace
+sym	324:18:1-324:18:1	SymVirtualSemi
+id	324:18:1-326:18:3	t2
+sym	327:18:4-328:18:5	SymEqual
+kw	329:18:6-335:18:12	KwRecord
+sym	336:18:13-337:18:14	SymOpenBrace
+id	338:18:15-339:18:16	x
+sym	340:18:17-341:18:18	SymEqual
+id	342:18:19-345:18:22	Nat
+sym	346:18:23-347:18:24	SymCloseBrace
+sym	349:20:1-349:20:1	SymVirtualSemi
+sym	349:20:1-350:20:2	SymUnderscore
+sym	351:20:3-352:20:4	SymColon
+id	353:20:5-355:20:7	t1
+id	356:20:8-357:20:9	≡
+id	358:20:10-360:20:12	t2
+sym	361:21:1-361:21:1	SymVirtualSemi
+sym	361:21:1-362:21:2	SymUnderscore
+sym	363:21:3-364:21:4	SymEqual
+id	365:21:5-369:21:9	refl
+#end	ok	70

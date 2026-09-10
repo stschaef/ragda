@@ -1,0 +1,11 @@
+#agda-tokens	1
+#file	Fail/Issue1609e.agda
+#filetype	AgdaFileType
+comment	1:1:1-72:1:72	-- Andreas, 2015-07-13  Better parse errors for illegal type signatures
+sym	74:3:1-74:3:1	SymOpenVirtualBrace
+id	74:3:1-75:3:2	A
+kw	76:3:3-83:3:10	KwRewrite
+id	84:3:11-85:3:12	B
+sym	86:3:13-87:3:14	SymColon
+id	88:3:15-91:3:18	Set
+#end	ok	7

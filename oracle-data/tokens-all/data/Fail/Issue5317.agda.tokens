@@ -1,0 +1,66 @@
+#agda-tokens	1
+#file	Fail/Issue5317.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-57:3:30	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-57:3:30=List
+sym	58:4:1-58:4:1	SymVirtualSemi
+kw	58:4:1-62:4:5	KwOpen
+kw	63:4:6-69:4:12	KwImport
+qid	70:4:13-93:4:36	70:4:13-75:4:18=Agda	75:4:18-83:4:26=Builtin	83:4:26-93:4:36=Reflection
+sym	94:5:1-94:5:1	SymVirtualSemi
+kw	94:5:1-98:5:5	KwOpen
+kw	99:5:6-105:5:12	KwImport
+qid	106:5:13-123:5:30	106:5:13-111:5:18=Agda	111:5:18-119:5:26=Builtin	119:5:26-123:5:30=Unit
+sym	125:7:1-125:7:1	SymVirtualSemi
+kw	125:7:1-130:7:6	KwMacro
+sym	134:9:3-134:9:3	SymOpenVirtualBrace
+id	134:9:3-135:9:4	m
+sym	136:9:5-137:9:6	SymColon
+id	138:9:7-142:9:11	Term
+sym	143:9:12-144:9:13	SymArrow
+id	145:9:14-147:9:16	TC
+id	148:9:17-149:9:18	⊤
+sym	152:10:3-152:10:3	SymVirtualSemi
+id	152:10:3-153:10:4	m
+sym	154:10:5-155:10:6	SymUnderscore
+sym	156:10:7-157:10:8	SymEqual
+id	162:11:5-168:11:11	bindTC
+sym	169:11:12-170:11:13	SymOpenParen
+id	170:11:13-177:11:20	quoteTC
+sym	178:11:21-179:11:22	SymOpenParen
+id	179:11:22-182:11:25	Set
+sym	183:11:26-184:11:27	SymArrow
+sym	185:11:28-186:11:29	SymAs
+lit	186:11:29-187:11:30	LitNat	0
+id	188:11:31-191:11:34	Set
+sym	192:11:35-193:11:36	SymArrow
+id	194:11:37-197:11:40	Set
+sym	197:11:40-198:11:41	SymCloseParen
+sym	198:11:41-199:11:42	SymCloseParen
+sym	200:11:43-201:11:44	SymLambda
+id	202:11:45-203:11:46	t
+sym	204:11:47-205:11:48	SymArrow
+id	210:12:5-219:12:14	typeError
+sym	220:12:15-221:12:16	SymOpenParen
+id	221:12:16-228:12:23	termErr
+id	229:12:24-230:12:25	t
+id	231:12:26-232:12:27	∷
+id	233:12:28-235:12:30	[]
+sym	235:12:30-236:12:31	SymCloseParen
+sym	238:14:1-238:14:1	SymCloseVirtualBrace
+sym	238:14:1-238:14:1	SymVirtualSemi
+sym	238:14:1-239:14:2	SymUnderscore
+sym	240:14:3-241:14:4	SymColon
+id	242:14:5-245:14:8	Set
+sym	246:15:1-246:15:1	SymVirtualSemi
+sym	246:15:1-247:15:2	SymUnderscore
+sym	248:15:3-249:15:4	SymEqual
+id	250:15:5-251:15:6	m
+#end	ok	62

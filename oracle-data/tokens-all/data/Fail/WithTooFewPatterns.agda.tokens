@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/WithTooFewPatterns.agda
+#filetype	AgdaFileType
+comment	1:1:1-44:1:44	-- Trigger error TooFewPatternsInWithClause
+sym	46:3:1-46:3:1	SymOpenVirtualBrace
+id	46:3:1-50:3:5	test
+sym	51:3:6-52:3:7	SymColon
+id	53:3:8-56:3:11	Set
+sym	57:3:12-58:3:13	SymArrow
+id	59:3:14-62:3:17	Set
+sym	63:4:1-63:4:1	SymVirtualSemi
+id	63:4:1-67:4:5	test
+id	68:4:6-69:4:7	A
+kw	70:4:8-74:4:12	KwWith
+id	75:4:13-76:4:14	A
+sym	77:5:1-77:5:1	SymVirtualSemi
+id	77:5:1-81:5:5	test
+sym	82:5:6-83:5:7	SymBar
+id	84:5:8-85:5:9	B
+sym	86:5:10-87:5:11	SymEqual
+id	88:5:12-89:5:13	B
+comment	91:7:1-132:7:42	-- Too few arguments given in with-clause
+comment	133:8:1-165:8:33	-- when checking that the clause
+comment	166:9:1-182:9:17	-- test A with A
+comment	183:10:1-198:10:16	-- test | B = B
+comment	199:11:1-220:11:22	-- has type Set → Set
+#end	ok	23

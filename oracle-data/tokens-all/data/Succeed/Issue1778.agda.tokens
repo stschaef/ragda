@@ -1,0 +1,112 @@
+#agda-tokens	1
+#file	Succeed/Issue1778.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2016-01-18, Issue1778, reported by mechvel
+comment	56:2:1-118:2:63	-- record pattern elimination must preserve hiding information
+comment	120:4:1-154:4:35	-- {-# OPTIONS --show-implicit #-}
+sym	156:6:1-156:6:1	SymOpenVirtualBrace
+kw	156:6:1-160:6:5	KwOpen
+kw	161:6:6-167:6:12	KwImport
+qid	168:6:13-182:6:27	168:6:13-175:6:20=Common	175:6:20-182:6:27=Prelude
+kw	183:6:28-188:6:33	KwUsing
+sym	189:6:34-190:6:35	SymOpenParen
+id	190:6:35-191:6:36	⊤
+sym	191:6:36-192:6:37	SymCloseParen
+sym	193:7:1-193:7:1	SymVirtualSemi
+kw	193:7:1-197:7:5	KwOpen
+kw	198:7:6-204:7:12	KwImport
+qid	205:7:13-220:7:28	205:7:13-212:7:20=Common	212:7:20-220:7:28=Equality
+sym	221:8:1-221:8:1	SymVirtualSemi
+kw	221:8:1-225:8:5	KwOpen
+kw	226:8:6-232:8:12	KwImport
+qid	233:8:13-247:8:27	233:8:13-240:8:20=Common	240:8:20-247:8:27=Product
+comment	248:9:1-296:9:49	-- assuming _×_ is a record type (not data type)
+sym	298:11:1-298:11:1	SymVirtualSemi
+kw	298:11:1-304:11:7	KwModule
+sym	305:11:8-306:11:9	SymUnderscore
+sym	307:11:10-308:11:11	SymOpenParen
+id	308:11:11-309:11:12	A
+sym	310:11:13-311:11:14	SymColon
+id	312:11:15-315:11:18	Set
+sym	315:11:18-316:11:19	SymCloseParen
+sym	317:11:20-318:11:21	SymOpenParen
+kw	318:11:21-321:11:24	KwLet
+sym	322:11:25-322:11:25	SymOpenVirtualBrace
+id	322:11:25-323:11:26	T
+sym	324:11:27-325:11:28	SymEqual
+id	326:11:29-327:11:30	⊤
+sym	328:11:31-329:11:32	SymArrow
+sym	330:11:33-331:11:34	SymOpenBrace
+id	331:11:34-332:11:35	p
+sym	333:11:36-334:11:37	SymColon
+id	335:11:38-336:11:39	A
+id	337:11:40-338:11:41	×
+id	339:11:42-340:11:43	A
+sym	340:11:43-341:11:44	SymCloseBrace
+sym	342:11:45-343:11:46	SymArrow
+id	344:11:47-345:11:48	A
+sym	345:11:48-346:11:49	SymCloseParen
+sym	347:11:50-348:11:51	SymOpenParen
+id	348:11:51-349:11:52	f
+sym	350:11:53-351:11:54	SymColon
+id	352:11:55-353:11:56	T
+sym	353:11:56-354:11:57	SymCloseParen
+kw	355:11:58-360:11:63	KwWhere
+sym	362:13:1-362:13:1	SymOpenVirtualBrace
+sym	362:13:1-362:13:1	SymCloseVirtualBrace
+sym	362:13:1-362:13:1	SymCloseVirtualBrace
+sym	362:13:1-362:13:1	SymVirtualSemi
+id	362:13:1-366:13:5	swap
+sym	367:13:6-368:13:7	SymColon
+id	369:13:8-370:13:9	T
+sym	371:13:10-372:13:11	SymArrow
+id	373:13:12-374:13:13	T
+sym	375:14:1-375:14:1	SymVirtualSemi
+id	375:14:1-379:14:5	swap
+id	380:14:6-381:14:7	f
+sym	382:14:8-383:14:9	SymUnderscore
+sym	384:14:10-385:14:11	SymOpenBrace
+id	385:14:11-386:14:12	x
+id	387:14:13-388:14:14	,
+id	389:14:15-390:14:16	y
+sym	390:14:16-391:14:17	SymCloseBrace
+sym	392:14:18-393:14:19	SymEqual
+id	394:14:20-395:14:21	f
+sym	396:14:22-397:14:23	SymUnderscore
+sym	398:14:24-399:14:25	SymOpenBrace
+id	399:14:25-400:14:26	y
+id	401:14:27-402:14:28	,
+id	403:14:29-404:14:30	x
+sym	404:14:30-405:14:31	SymCloseBrace
+comment	406:15:1-446:15:41	-- becomes by record pattern elimination
+comment	447:16:1-496:16:50	-- WAS: swap f _ xy   = f _ {proj₂ xy , proj₁ xy}
+comment	497:17:1-546:17:50	-- NOW: swap f _ {xy} = f _ {proj₂ xy , proj₁ xy}
+sym	548:19:1-548:19:1	SymVirtualSemi
+id	548:19:1-552:19:5	test
+sym	553:19:6-554:19:7	SymColon
+id	555:19:8-556:19:9	f
+id	557:19:10-558:19:11	≡
+id	559:19:12-563:19:16	swap
+sym	564:19:17-565:19:18	SymOpenParen
+id	565:19:18-569:19:22	swap
+id	570:19:23-571:19:24	f
+sym	571:19:24-572:19:25	SymCloseParen
+sym	573:20:1-573:20:1	SymVirtualSemi
+id	573:20:1-577:20:5	test
+kw	578:20:6-582:20:10	KwWith
+id	583:20:11-587:20:15	Set₂
+comment	588:20:16-624:20:52	-- trigers internal checking of type
+sym	625:21:1-625:21:1	SymVirtualSemi
+id	625:21:1-629:21:5	test
+sym	630:21:6-631:21:7	SymBar
+sym	632:21:8-633:21:9	SymUnderscore
+sym	634:21:10-635:21:11	SymEqual
+id	636:21:12-640:21:16	refl
+comment	642:23:1-649:23:8	-- WAS:
+comment	650:24:1-709:24:60	-- Expected a hidden argument, but found a visible argument
+comment	710:25:1-740:25:31	-- when checking that the type
+comment	741:26:1-785:26:45	-- (w : Set₁) → f ≡ (λ _ xy → f (record {}))
+comment	786:27:1-834:27:49	-- of the generated with function is well-formed
+comment	836:29:1-843:29:8	-- NOW:
+comment	844:30:1-861:30:18	-- should succeed
+#end	ok	108

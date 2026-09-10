@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue7760.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2025-03-27 issue #7760
+comment	36:2:1-104:2:69	-- Regression introduced in 392294915fc2abdb2100f6cf8ce732941799c8da
+comment	105:3:1-127:3:23	-- as part of PR #7379
+sym	129:5:1-129:5:1	SymOpenVirtualBrace
+id	129:5:1-133:5:5	test
+sym	134:5:6-135:5:7	SymColon
+id	136:5:8-139:5:11	Set
+sym	140:6:1-140:6:1	SymVirtualSemi
+id	140:6:1-144:6:5	test
+kw	145:6:6-149:6:10	KwWith
+id	150:6:11-153:6:14	Set
+sym	154:7:1-154:7:1	SymVirtualSemi
+sym	154:7:1-157:7:4	SymEllipsis
+sym	158:7:5-159:7:6	SymBar
+id	160:7:7-163:7:10	Set
+kw	164:7:11-168:7:15	KwWith
+id	169:7:16-172:7:19	Set
+sym	173:7:20-174:7:21	SymEqual
+id	175:7:22-178:7:25	Set
+sym	179:8:1-179:8:1	SymVirtualSemi
+sym	179:8:1-182:8:4	SymEllipsis
+sym	183:8:5-184:8:6	SymBar
+id	185:8:7-186:8:8	x
+sym	187:8:9-188:8:10	SymEqual
+id	189:8:11-192:8:14	Set
+comment	194:10:1-229:10:36	-- Expected error: [BothWithAndRHS]
+comment	230:11:1-259:11:30	-- Unexpected right hand side
+comment	260:12:1-299:12:40	-- when scope checking the declarations
+comment	300:13:1-318:13:19	--   test with Set
+comment	319:14:1-348:14:30	--   ... | Set with Set = Set
+comment	349:15:1-367:15:19	--   ... | x = Set
+#end	ok	31

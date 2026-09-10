@@ -1,0 +1,123 @@
+#agda-tokens	1
+#file	Fail/Issue4012.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-08-20, issue #4012
+comment	37:2:1-103:2:67	-- unquoteDef and unquoteDecl should also work in abstract blocks.
+sym	105:4:1-105:4:1	SymOpenVirtualBrace
+kw	105:4:1-109:4:5	KwOpen
+kw	110:4:6-116:4:12	KwImport
+qid	117:4:13-140:4:36	117:4:13-122:4:18=Agda	122:4:18-130:4:26=Builtin	130:4:26-140:4:36=Reflection
+kw	141:4:37-149:4:45	KwRenaming
+sym	150:4:46-151:4:47	SymOpenParen
+id	151:4:47-157:4:53	bindTC
+id	158:4:54-160:4:56	to
+id	161:4:57-166:4:62	_>>=_
+sym	166:4:62-167:4:63	SymCloseParen
+sym	168:5:1-168:5:1	SymVirtualSemi
+kw	168:5:1-172:5:5	KwOpen
+kw	173:5:6-179:5:12	KwImport
+qid	180:5:13-197:5:30	180:5:13-185:5:18=Agda	185:5:18-193:5:26=Builtin	193:5:26-197:5:30=List
+sym	198:6:1-198:6:1	SymVirtualSemi
+kw	198:6:1-202:6:5	KwOpen
+kw	203:6:6-209:6:12	KwImport
+qid	210:6:13-231:6:34	210:6:13-215:6:18=Agda	215:6:18-223:6:26=Builtin	223:6:26-231:6:34=Equality
+sym	233:8:1-233:8:1	SymVirtualSemi
+kw	233:8:1-241:8:9	KwAbstract
+sym	245:10:3-245:10:3	SymOpenVirtualBrace
+kw	245:10:3-249:10:7	KwData
+id	250:10:8-251:10:9	D
+sym	252:10:10-253:10:11	SymColon
+id	254:10:12-257:10:15	Set
+kw	258:10:16-263:10:21	KwWhere
+sym	268:11:5-268:11:5	SymOpenVirtualBrace
+id	268:11:5-269:11:6	c
+sym	270:11:7-271:11:8	SymColon
+id	272:11:9-273:11:10	D
+sym	277:13:3-277:13:3	SymCloseVirtualBrace
+sym	277:13:3-277:13:3	SymVirtualSemi
+id	277:13:3-278:13:4	f
+sym	279:13:5-280:13:6	SymColon
+id	281:13:7-282:13:8	D
+sym	285:14:3-285:14:3	SymVirtualSemi
+kw	285:14:3-295:14:13	KwUnquoteDef
+id	296:14:14-297:14:15	f
+sym	298:14:16-299:14:17	SymEqual
+kw	300:14:18-302:14:20	KwDo
+sym	307:15:5-307:15:5	SymOpenVirtualBrace
+id	307:15:5-309:15:7	qc
+id	310:15:8-311:15:9	←
+id	312:15:10-319:15:17	quoteTC
+id	320:15:18-321:15:19	c
+comment	323:15:21-373:15:71	-- Previously, there was a complaint here about c.
+sym	378:16:5-378:16:5	SymVirtualSemi
+id	378:16:5-387:16:14	defineFun
+id	388:16:15-389:16:16	f
+sym	390:16:17-391:16:18	SymOpenParen
+id	391:16:18-397:16:24	clause
+id	398:16:25-400:16:27	[]
+id	401:16:28-403:16:30	[]
+id	404:16:31-406:16:33	qc
+id	407:16:34-408:16:35	∷
+id	409:16:36-411:16:38	[]
+sym	411:16:38-412:16:39	SymCloseParen
+sym	416:18:3-416:18:3	SymCloseVirtualBrace
+sym	416:18:3-416:18:3	SymVirtualSemi
+kw	416:18:3-427:18:14	KwUnquoteDecl
+id	428:18:15-429:18:16	g
+sym	430:18:17-431:18:18	SymEqual
+kw	432:18:19-434:18:21	KwDo
+sym	439:19:5-439:19:5	SymOpenVirtualBrace
+id	439:19:5-441:19:7	ty
+id	442:19:8-443:19:9	←
+id	444:19:10-451:19:17	quoteTC
+id	452:19:18-453:19:19	D
+sym	458:20:5-458:20:5	SymVirtualSemi
+sym	458:20:5-459:20:6	SymUnderscore
+id	461:20:8-462:20:9	←
+id	463:20:10-473:20:20	declareDef
+sym	485:21:12-486:21:13	SymOpenParen
+id	486:21:13-489:21:16	arg
+sym	490:21:17-491:21:18	SymOpenParen
+id	491:21:18-499:21:26	arg-info
+id	500:21:27-507:21:34	visible
+sym	508:21:35-509:21:36	SymOpenParen
+id	509:21:36-517:21:44	modality
+id	518:21:45-526:21:53	relevant
+id	527:21:54-537:21:64	quantity-ω
+sym	537:21:64-538:21:65	SymCloseParen
+sym	538:21:65-539:21:66	SymCloseParen
+id	540:21:67-541:21:68	g
+sym	541:21:68-542:21:69	SymCloseParen
+id	554:22:12-556:22:14	ty
+sym	561:23:5-561:23:5	SymVirtualSemi
+id	561:23:5-563:23:7	qc
+id	564:23:8-565:23:9	←
+id	566:23:10-573:23:17	quoteTC
+id	574:23:18-575:23:19	c
+sym	580:24:5-580:24:5	SymVirtualSemi
+id	580:24:5-589:24:14	defineFun
+id	590:24:15-591:24:16	g
+sym	592:24:17-593:24:18	SymOpenParen
+id	593:24:18-599:24:24	clause
+id	600:24:25-602:24:27	[]
+id	603:24:28-605:24:30	[]
+id	606:24:31-608:24:33	qc
+id	609:24:34-610:24:35	∷
+id	611:24:36-613:24:38	[]
+sym	613:24:38-614:24:39	SymCloseParen
+sym	616:26:1-616:26:1	SymCloseVirtualBrace
+sym	616:26:1-616:26:1	SymCloseVirtualBrace
+sym	616:26:1-616:26:1	SymVirtualSemi
+id	616:26:1-620:26:5	test
+sym	621:26:6-622:26:7	SymColon
+id	623:26:8-624:26:9	f
+id	625:26:10-626:26:11	≡
+id	627:26:12-628:26:13	g
+sym	629:27:1-629:27:1	SymVirtualSemi
+id	629:27:1-633:27:5	test
+sym	634:27:6-635:27:7	SymEqual
+id	636:27:8-640:27:12	refl
+comment	642:29:1-660:29:19	-- Expected error:
+comment	662:31:1-682:31:21	-- f !=< g of type D
+comment	683:32:1-739:32:57	-- when checking that the expression refl has type f ≡ g
+#end	ok	119

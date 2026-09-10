@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/MdQuotedDelim.lagda.md
+#filetype	MdFileType
+markup	1:1:1-5:2:1	```\n
+sym	7:2:3-7:2:3	SymOpenVirtualBrace
+kw	7:2:3-13:2:9	KwModule
+id	14:2:10-27:2:23	MdQuotedDelim
+kw	28:2:24-33:2:29	KwWhere
+sym	43:4:9-43:4:9	SymOpenVirtualBrace
+kw	43:4:9-47:4:13	KwData
+id	48:4:14-52:4:18	Bool
+sym	53:4:19-54:4:20	SymColon
+id	55:4:21-58:4:24	Set
+kw	59:4:25-64:4:30	KwWhere
+sym	77:5:13-77:5:13	SymOpenVirtualBrace
+id	77:5:13-81:5:17	true
+sym	82:5:18-83:5:19	SymColon
+id	84:5:20-88:5:24	Bool
+sym	101:6:13-101:6:13	SymVirtualSemi
+id	101:6:13-106:6:18	false
+sym	107:6:19-108:6:20	SymColon
+id	109:6:21-113:6:25	Bool
+sym	126:7:13-126:7:13	SymVirtualSemi
+id	126:7:13-128:7:15	aa
+sym	129:7:16-130:7:17	SymColon
+comment	131:7:18-140:7:27	{- ``` -}
+id	141:7:28-145:7:32	Bool
+sym	155:9:9-155:9:9	SymCloseVirtualBrace
+sym	155:9:9-155:9:9	SymVirtualSemi
+id	155:9:9-156:9:10	a
+sym	157:9:11-158:9:12	SymColon
+id	159:9:13-163:9:17	Bool
+sym	172:10:9-172:10:9	SymVirtualSemi
+id	172:10:9-173:10:10	a
+sym	174:10:11-175:10:12	SymEqual
+id	176:10:13-180:10:17	true
+markup	181:11:1-185:12:1	```\n
+markup	185:12:1-185:12:1	
+#end	ok	35

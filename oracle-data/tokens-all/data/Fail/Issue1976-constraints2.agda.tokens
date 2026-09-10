@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Fail/Issue1976-constraints2.agda
+#filetype	AgdaFileType
+comment	1:1:1-39:1:39	-- Andreas, 2016-12-31, re issue #1976
+comment	40:2:1-96:2:57	-- Allow projection pattern disambiguation by parameters
+sym	98:4:1-98:4:1	SymOpenVirtualBrace
+kw	98:4:1-107:4:10	KwPostulate
+sym	110:5:3-110:5:3	SymOpenVirtualBrace
+id	110:5:3-111:5:4	A
+id	112:5:5-113:5:6	B
+sym	114:5:7-115:5:8	SymColon
+id	116:5:9-119:5:12	Set
+sym	121:7:1-121:7:1	SymCloseVirtualBrace
+sym	121:7:1-121:7:1	SymVirtualSemi
+kw	121:7:1-127:7:7	KwModule
+id	128:7:8-129:7:9	M
+sym	130:7:10-131:7:11	SymOpenParen
+sym	131:7:11-132:7:12	SymUnderscore
+sym	133:7:13-134:7:14	SymColon
+id	135:7:15-138:7:18	Set
+sym	138:7:18-139:7:19	SymCloseParen
+kw	140:7:20-145:7:25	KwWhere
+sym	149:9:3-149:9:3	SymOpenVirtualBrace
+kw	149:9:3-155:9:9	KwRecord
+id	156:9:10-157:9:11	R
+sym	158:9:12-159:9:13	SymColon
+id	160:9:14-164:9:18	Set₂
+kw	165:9:19-170:9:24	KwWhere
+sym	175:10:5-175:10:5	SymOpenVirtualBrace
+kw	175:10:5-180:10:10	KwField
+sym	187:11:7-187:11:7	SymOpenVirtualBrace
+id	187:11:7-188:11:8	F
+sym	189:11:9-190:11:10	SymColon
+id	191:11:11-195:11:15	Set₁
+sym	199:13:3-199:13:3	SymCloseVirtualBrace
+sym	199:13:3-199:13:3	SymCloseVirtualBrace
+sym	199:13:3-199:13:3	SymVirtualSemi
+kw	199:13:3-203:13:7	KwOpen
+id	204:13:8-205:13:9	R
+kw	206:13:10-212:13:16	KwPublic
+sym	214:15:1-214:15:1	SymCloseVirtualBrace
+sym	214:15:1-214:15:1	SymVirtualSemi
+kw	214:15:1-220:15:7	KwModule
+id	221:15:8-231:15:18	ShouldFail
+kw	232:15:19-237:15:24	KwWhere
+sym	240:16:3-240:16:3	SymOpenVirtualBrace
+kw	240:16:3-244:16:7	KwOpen
+id	245:16:8-246:16:9	M
+sym	247:16:10-248:16:11	SymUnderscore
+sym	251:17:3-251:17:3	SymVirtualSemi
+kw	251:17:3-255:17:7	KwOpen
+id	256:17:8-257:17:9	M
+id	258:17:10-259:17:11	A
+sym	263:19:3-263:19:3	SymVirtualSemi
+id	263:19:3-267:19:7	test
+sym	268:19:8-269:19:9	SymColon
+qid	270:19:10-273:19:13	270:19:10-272:19:12=M	272:19:12-273:19:13=R
+id	274:19:14-275:19:15	B
+sym	278:20:3-278:20:3	SymVirtualSemi
+id	278:20:3-279:20:4	F
+id	280:20:5-284:20:9	test
+sym	285:20:10-286:20:11	SymEqual
+id	287:20:12-290:20:15	Set
+#end	ok	60

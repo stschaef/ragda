@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	interaction/Imports/ImportedDisplayForms.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+qid	9:2:8-37:2:36	9:2:8-17:2:16=Imports	17:2:16-37:2:36=ImportedDisplayForms
+kw	38:2:37-43:2:42	KwWhere
+sym	45:4:1-45:4:1	SymOpenVirtualBrace
+sym	45:4:1-45:4:1	SymCloseVirtualBrace
+sym	45:4:1-45:4:1	SymVirtualSemi
+kw	45:4:1-49:4:5	KwOpen
+kw	50:4:6-56:4:12	KwImport
+qid	57:4:13-73:4:29	57:4:13-62:4:18=Agda	62:4:18-70:4:26=Builtin	70:4:26-73:4:29=Nat
+sym	75:6:1-75:6:1	SymVirtualSemi
+kw	75:6:1-84:6:10	KwPostulate
+sym	87:7:3-87:7:3	SymOpenVirtualBrace
+id	87:7:3-93:7:9	_plus_
+sym	94:7:10-95:7:11	SymColon
+id	96:7:12-99:7:15	Set
+sym	101:9:1-101:9:1	SymCloseVirtualBrace
+sym	101:9:1-101:9:1	SymVirtualSemi
+sym	101:9:1-104:9:4	SymOpenPragma
+kw	105:9:5-112:9:12	KwDISPLAY
+str	113:9:13-116:9:16	_+_
+str	117:9:17-118:9:18	a
+str	119:9:19-120:9:20	b
+str	121:9:21-122:9:22	=
+str	123:9:23-124:9:24	a
+str	125:9:25-129:9:29	plus
+str	130:9:30-131:9:31	b
+sym	132:9:32-135:9:35	SymClosePragma
+#end	ok	28

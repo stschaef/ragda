@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	AnonymousRecConstrOpen.agda
+#filetype	AgdaFileType
+comment	1:1:1-39:1:39	-- Andreas, 2026-08-24, re issue #8625
+sym	41:3:1-41:3:1	SymOpenVirtualBrace
+kw	41:3:1-47:3:7	KwModule
+id	48:3:8-70:3:30	AnonymousRecConstrOpen
+kw	71:3:31-76:3:36	KwWhere
+comment	78:5:1-149:5:72	-- Opening a record module does not bring the pseudo-name `constructor`
+comment	150:6:1-217:6:68	-- into scope; in particular, it does not add a second name for the
+comment	218:7:1-279:7:62	-- record constructor that would make its notation ambiguous.
+sym	281:9:1-281:9:1	SymOpenVirtualBrace
+sym	281:9:1-281:9:1	SymCloseVirtualBrace
+sym	281:9:1-281:9:1	SymVirtualSemi
+kw	281:9:1-285:9:5	KwOpen
+kw	286:9:6-292:9:12	KwImport
+qid	293:9:13-309:9:29	293:9:13-298:9:18=Agda	298:9:18-306:9:26=Builtin	306:9:26-309:9:29=Nat
+sym	311:11:1-311:11:1	SymVirtualSemi
+kw	311:11:1-317:11:7	KwRecord
+id	318:11:8-319:11:9	R
+sym	320:11:10-321:11:11	SymColon
+id	322:11:12-326:11:16	Set2
+kw	327:11:17-332:11:22	KwWhere
+sym	335:12:3-335:12:3	SymOpenVirtualBrace
+kw	335:12:3-346:12:14	KwConstructor
+id	347:12:15-349:12:17	mk
+sym	352:13:3-352:13:3	SymVirtualSemi
+kw	352:13:3-357:13:8	KwField
+sym	362:14:5-362:14:5	SymOpenVirtualBrace
+id	362:14:5-365:14:8	fst
+id	366:14:9-369:14:12	snd
+sym	370:14:13-371:14:14	SymColon
+id	372:14:15-376:14:19	Set1
+sym	378:16:1-378:16:1	SymCloseVirtualBrace
+sym	378:16:1-378:16:1	SymCloseVirtualBrace
+sym	378:16:1-378:16:1	SymVirtualSemi
+kw	378:16:1-382:16:5	KwOpen
+id	383:16:6-384:16:7	R
+kw	385:16:8-391:16:14	KwPublic
+sym	393:18:1-393:18:1	SymVirtualSemi
+kw	393:18:1-399:18:7	KwSyntax
+id	400:18:8-402:18:10	mk
+id	403:18:11-404:18:12	A
+id	405:18:13-406:18:14	B
+sym	407:18:15-408:18:16	SymEqual
+id	409:18:17-410:18:18	A
+id	411:18:19-412:18:20	⟶
+id	413:18:21-414:18:22	B
+sym	416:20:1-416:20:1	SymVirtualSemi
+sym	416:20:1-417:20:2	SymUnderscore
+sym	418:20:3-419:20:4	SymColon
+id	420:20:5-421:20:6	R
+sym	422:21:1-422:21:1	SymVirtualSemi
+sym	422:21:1-423:21:2	SymUnderscore
+sym	424:21:3-425:21:4	SymEqual
+id	426:21:5-429:21:8	Set
+id	430:21:9-431:21:10	⟶
+id	432:21:11-435:21:14	Set
+sym	437:23:1-437:23:1	SymVirtualSemi
+sym	437:23:1-438:23:2	SymUnderscore
+sym	439:23:3-440:23:4	SymColon
+sym	441:23:5-442:23:6	SymOpenParen
+id	442:23:6-443:23:7	A
+id	444:23:8-445:23:9	B
+sym	446:23:10-447:23:11	SymColon
+id	448:23:12-452:23:16	Set1
+sym	452:23:16-453:23:17	SymCloseParen
+sym	454:23:18-455:23:19	SymArrow
+id	456:23:20-457:23:21	R
+sym	458:24:1-458:24:1	SymVirtualSemi
+sym	458:24:1-459:24:2	SymUnderscore
+sym	460:24:3-461:24:4	SymEqual
+qid	462:24:5-475:24:18	462:24:5-464:24:7=R	464:24:7-475:24:18=constructor
+#end	ok	70

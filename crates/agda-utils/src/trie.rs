@@ -7,9 +7,9 @@
 //! # Deviation from the Haskell original
 //!
 //! Upstream builds each level on `Data.Map.Strict`, a balanced binary tree
-//! that yields ascending-order traversal for free. We use
-//! [`BTreeMap`](std::collections::BTreeMap) for the same reason (`K: Ord`,
-//! sorted iteration, no extra dependency), so the two implementations have
+//! that yields ascending-order traversal for free. We use [`BTreeMap`] for
+//! the same reason (`K: Ord`, sorted iteration, no extra dependency), so
+//! the two implementations have
 //! matching asymptotics level-by-level. Upstream's node value is
 //! `Agda.Utils.Maybe.Strict`'s strict `Maybe`, used purely to make `Trie`
 //! strict in `V`; Rust has no laziness to opt out of, so we use `Option<V>`
@@ -45,7 +45,7 @@ pub struct Trie<K: Ord, V> {
     children: BTreeMap<K, Trie<K, V>>,
 }
 
-impl<K: Ord, V> Default for Trie<K, V> {
+impl<K: Ord + Clone, V> Default for Trie<K, V> {
     fn default() -> Self {
         Self::empty()
     }

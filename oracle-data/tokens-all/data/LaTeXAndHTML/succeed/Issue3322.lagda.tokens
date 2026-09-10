@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue3322.lagda
+#filetype	TexFileType
+tex	1:1:1-21:2:1	% Nisse, 2018-10-26\n
+tex	21:2:1-91:3:1	% Testing that record field are already highlighted by scope checker.\n
+tex	91:3:1-92:4:1	\n
+tex	92:4:1-116:5:1	\\documentclass{article}\n
+tex	116:5:1-117:6:1	\n
+tex	117:6:1-135:7:1	\\usepackage{agda}\n
+tex	135:7:1-136:8:1	\n
+tex	136:8:1-170:9:1	% This redefinition of AgdaField,\n
+tex	170:9:1-220:10:1	% in combination with the math-only command \\bot,\n
+tex	220:10:1-267:11:1	% will fail the LaTeX build if no highlighting\n
+tex	267:11:1-299:12:1	% of fields has been performed.\n
+tex	299:12:1-300:13:1	\n
+tex	300:13:1-346:14:1	\\renewcommand{\\AgdaField}[1]{\\ensuremath{#1}}\n
+tex	346:14:1-347:15:1	\n
+tex	347:15:1-368:16:1	\\usepackage{amsmath}\n
+tex	368:16:1-396:17:1	\\usepackage{newunicodechar}\n
+tex	396:17:1-443:18:1	\\newunicodechar{₁}{\\ensuremath{{}_{\\text{1}}}}\n
+tex	443:18:1-490:19:1	\\newunicodechar{₂}{\\ensuremath{{}_{\\text{2}}}}\n
+tex	490:19:1-515:20:1	\\newunicodechar{⊥}{\\bot}\n
+tex	515:20:1-516:21:1	\n
+tex	516:21:1-534:22:1	\\pagestyle{empty}\n
+tex	534:22:1-535:23:1	\n
+tex	535:23:1-552:24:1	\\begin{document}\n
+tex	552:24:1-553:25:1	\n
+markup	553:25:1-565:25:13	\\begin{code}
+sym	566:26:1-566:26:1	SymOpenVirtualBrace
+kw	566:26:1-572:26:7	KwRecord
+id	573:26:8-574:26:9	R
+sym	575:26:10-576:26:11	SymColon
+id	577:26:12-581:26:16	Set₂
+kw	582:26:17-587:26:22	KwWhere
+sym	590:27:3-590:27:3	SymOpenVirtualBrace
+kw	590:27:3-595:27:8	KwField
+sym	600:28:5-600:28:5	SymOpenVirtualBrace
+id	600:28:5-601:28:6	⊥
+sym	602:28:7-603:28:8	SymColon
+id	604:28:9-608:28:13	Set₁
+sym	610:30:1-610:30:1	SymCloseVirtualBrace
+sym	610:30:1-610:30:1	SymCloseVirtualBrace
+sym	610:30:1-610:30:1	SymVirtualSemi
+id	610:30:1-611:30:2	r
+sym	612:30:3-613:30:4	SymColon
+id	614:30:5-615:30:6	R
+sym	617:32:1-617:32:1	SymVirtualSemi
+id	617:32:1-618:32:2	r
+sym	619:32:3-620:32:4	SymEqual
+kw	621:32:5-627:32:11	KwRecord
+sym	628:32:12-629:32:13	SymOpenBrace
+id	630:32:14-631:32:15	⊥
+sym	632:32:16-633:32:17	SymEqual
+id	634:32:18-637:32:21	Set
+sym	638:32:22-639:32:23	SymCloseBrace
+markup	640:33:1-650:33:11	\\end{code}
+tex	650:33:11-651:34:1	\n
+tex	651:34:1-652:35:1	\n
+tex	652:35:1-667:36:1	\\end{document}\n
+markup	667:36:1-667:36:1	
+#end	ok	57

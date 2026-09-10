@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Fail/OpaquePrimitive.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-20:1:20	-Werror
+sym	21:1:21-24:1:24	SymClosePragma
+sym	25:2:1-25:2:1	SymVirtualSemi
+kw	25:2:1-31:2:7	KwModule
+id	32:2:8-47:2:23	OpaquePrimitive
+kw	48:2:24-53:2:29	KwWhere
+sym	55:4:1-55:4:1	SymOpenVirtualBrace
+sym	55:4:1-55:4:1	SymCloseVirtualBrace
+sym	55:4:1-55:4:1	SymVirtualSemi
+kw	55:4:1-59:4:5	KwOpen
+kw	60:4:6-66:4:12	KwImport
+qid	67:4:13-88:4:34	67:4:13-72:4:18=Agda	72:4:18-80:4:26=Builtin	80:4:26-88:4:34=Equality
+sym	90:6:1-90:6:1	SymVirtualSemi
+kw	90:6:1-99:6:10	KwPostulate
+sym	100:6:11-100:6:11	SymOpenVirtualBrace
+id	100:6:11-104:6:15	Char
+sym	105:6:16-106:6:17	SymColon
+id	107:6:18-110:6:21	Set
+sym	112:8:1-112:8:1	SymCloseVirtualBrace
+sym	112:8:1-112:8:1	SymVirtualSemi
+sym	112:8:1-115:8:4	SymOpenPragma
+kw	116:8:5-123:8:12	KwBUILTIN
+str	124:8:13-128:8:17	CHAR
+str	129:8:18-133:8:22	Char
+sym	134:8:23-137:8:26	SymClosePragma
+sym	139:10:1-139:10:1	SymVirtualSemi
+kw	139:10:1-145:10:7	KwOpaque
+sym	146:10:8-146:10:8	SymOpenVirtualBrace
+kw	146:10:8-155:10:17	KwPrimitive
+sym	158:11:3-158:11:3	SymOpenVirtualBrace
+id	158:11:3-169:11:14	primToUpper
+sym	170:11:15-171:11:16	SymColon
+id	172:11:17-176:11:21	Char
+sym	177:11:22-178:11:23	SymArrow
+id	179:11:24-183:11:28	Char
+sym	185:13:1-185:13:1	SymCloseVirtualBrace
+sym	185:13:1-185:13:1	SymCloseVirtualBrace
+sym	185:13:1-185:13:1	SymVirtualSemi
+sym	185:13:1-186:13:2	SymUnderscore
+sym	187:13:3-188:13:4	SymColon
+id	189:13:5-200:13:16	primToUpper
+lit	201:13:17-204:13:20	LitChar	a
+id	205:13:21-206:13:22	≡
+lit	207:13:23-210:13:26	LitChar	A
+sym	211:14:1-211:14:1	SymVirtualSemi
+sym	211:14:1-212:14:2	SymUnderscore
+sym	213:14:3-214:14:4	SymEqual
+id	215:14:5-219:14:9	refl
+#end	ok	51

@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/RecursiveRecordNeedsInductionDeclaration.agda
+#filetype	AgdaFileType
+comment	1:1:1-32:1:32	-- {-# OPTIONS -v tc.pos:10 #-}
+comment	33:2:1-55:2:23	-- Andreas, 2014-07-04
+sym	57:4:1-57:4:1	SymOpenVirtualBrace
+kw	57:4:1-63:4:7	KwRecord
+id	64:4:8-65:4:9	R
+sym	66:4:10-67:4:11	SymOpenParen
+id	67:4:11-68:4:12	A
+sym	69:4:13-70:4:14	SymColon
+id	71:4:15-74:4:18	Set
+sym	74:4:18-75:4:19	SymCloseParen
+sym	76:4:20-77:4:21	SymColon
+id	78:4:22-81:4:25	Set
+kw	82:4:26-87:4:31	KwWhere
+sym	90:5:3-90:5:3	SymOpenVirtualBrace
+kw	90:5:3-105:5:18	KwNoEta
+sym	108:6:3-108:6:3	SymVirtualSemi
+kw	108:6:3-113:6:8	KwField
+sym	114:6:9-114:6:9	SymOpenVirtualBrace
+id	114:6:9-115:6:10	f
+sym	116:6:11-117:6:12	SymColon
+id	118:6:13-119:6:14	R
+id	120:6:15-121:6:16	A
+comment	123:8:1-185:8:63	-- Should complain about missing 'inductive' or 'coinductive'.
+#end	ok	23

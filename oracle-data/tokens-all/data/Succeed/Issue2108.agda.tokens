@@ -1,0 +1,90 @@
+#agda-tokens	1
+#file	Succeed/Issue2108.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-07-25, issue #2108
+comment	37:2:1-70:2:34	-- test case and report by Jesper
+sym	72:4:1-72:4:1	SymOpenVirtualBrace
+sym	72:4:1-75:4:4	SymOpenPragma
+kw	76:4:5-83:4:12	KwOPTIONS
+str	84:4:13-106:4:35	--allow-unsolved-metas
+sym	107:4:36-110:4:39	SymClosePragma
+comment	112:6:1-147:6:36	-- {-# OPTIONS -v tc.pos.occ:70 #-}
+sym	149:8:1-149:8:1	SymVirtualSemi
+kw	149:8:1-153:8:5	KwOpen
+kw	154:8:6-160:8:12	KwImport
+qid	161:8:13-175:8:27	161:8:13-166:8:18=Agda	166:8:18-175:8:27=Primitive
+sym	176:9:1-176:9:1	SymVirtualSemi
+kw	176:9:1-180:9:5	KwOpen
+kw	181:9:6-187:9:12	KwImport
+qid	188:9:13-209:9:34	188:9:13-193:9:18=Agda	193:9:18-201:9:26=Builtin	201:9:26-209:9:34=Equality
+sym	211:11:1-211:11:1	SymVirtualSemi
+id	211:11:1-215:11:5	lone
+sym	216:11:6-217:11:7	SymEqual
+id	218:11:8-222:11:12	lsuc
+id	223:11:13-228:11:18	lzero
+sym	230:13:1-230:13:1	SymVirtualSemi
+kw	230:13:1-236:13:7	KwRecord
+id	237:13:8-254:13:25	Level-zero-or-one
+sym	255:13:26-256:13:27	SymColon
+id	257:13:28-260:13:31	Set
+kw	261:13:32-266:13:37	KwWhere
+sym	269:14:3-269:14:3	SymOpenVirtualBrace
+kw	269:14:3-274:14:8	KwField
+sym	279:15:5-279:15:5	SymOpenVirtualBrace
+id	279:15:5-284:15:10	level
+sym	285:15:11-286:15:12	SymColon
+id	287:15:13-292:15:18	Level
+sym	297:16:5-297:16:5	SymVirtualSemi
+id	297:16:5-305:16:13	is-lower
+sym	306:16:14-307:16:15	SymColon
+sym	308:16:16-309:16:17	SymOpenParen
+id	309:16:17-314:16:22	level
+id	315:16:23-316:16:24	⊔
+id	317:16:25-321:16:29	lone
+sym	321:16:29-322:16:30	SymCloseParen
+id	323:16:31-324:16:32	≡
+id	325:16:33-329:16:37	lone
+sym	331:18:1-331:18:1	SymCloseVirtualBrace
+sym	331:18:1-331:18:1	SymCloseVirtualBrace
+sym	331:18:1-331:18:1	SymVirtualSemi
+kw	331:18:1-335:18:5	KwOpen
+id	336:18:6-353:18:23	Level-zero-or-one
+kw	354:18:24-360:18:30	KwPublic
+sym	362:20:1-362:20:1	SymVirtualSemi
+id	362:20:1-368:20:7	Coerce
+sym	369:20:8-370:20:9	SymColon
+kw	371:20:10-372:20:11	KwForall
+sym	373:20:12-374:20:13	SymOpenBrace
+id	374:20:13-375:20:14	a
+sym	375:20:14-376:20:15	SymCloseBrace
+sym	377:20:16-378:20:17	SymArrow
+id	379:20:18-380:20:19	a
+id	381:20:20-382:20:21	≡
+id	383:20:22-387:20:26	lone
+sym	388:20:27-389:20:28	SymArrow
+id	390:20:29-394:20:33	Set₁
+sym	395:21:1-395:21:1	SymVirtualSemi
+id	395:21:1-401:21:7	Coerce
+id	402:21:8-406:21:12	refl
+sym	407:21:13-408:21:14	SymEqual
+id	409:21:15-412:21:18	Set
+sym	414:23:1-414:23:1	SymVirtualSemi
+kw	414:23:1-418:23:5	KwData
+id	419:23:6-423:23:10	Test
+sym	424:23:11-425:23:12	SymColon
+id	426:23:13-430:23:17	Set₁
+kw	431:23:18-436:23:23	KwWhere
+sym	439:24:3-439:24:3	SymOpenVirtualBrace
+id	439:24:3-443:24:7	test
+sym	444:24:8-445:24:9	SymColon
+id	446:24:10-452:24:16	Coerce
+sym	453:24:17-454:24:18	SymOpenParen
+id	454:24:18-462:24:26	is-lower
+sym	463:24:27-464:24:28	SymUnderscore
+sym	464:24:28-465:24:29	SymCloseParen
+sym	466:24:30-467:24:31	SymArrow
+id	468:24:32-472:24:36	Test
+comment	474:26:1-481:26:8	-- WAS:
+comment	482:27:1-528:27:47	-- Meta variable here triggers internal error.
+comment	530:29:1-568:29:39	-- Should succeed with unsolved metas.
+#end	ok	86

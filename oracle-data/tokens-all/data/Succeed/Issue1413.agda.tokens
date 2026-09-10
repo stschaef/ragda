@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Succeed/Issue1413.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2015-05-11 issue reported by Jesper Cockx
+sym	56:3:1-56:3:1	SymOpenVirtualBrace
+sym	56:3:1-59:3:4	SymOpenPragma
+kw	60:3:5-67:3:12	KwOPTIONS
+str	68:3:13-80:3:25	--copatterns
+sym	81:3:26-84:3:29	SymClosePragma
+sym	86:5:1-86:5:1	SymVirtualSemi
+kw	86:5:1-92:5:7	KwRecord
+id	93:5:8-96:5:11	Foo
+sym	97:5:12-98:5:13	SymOpenParen
+id	98:5:13-99:5:14	A
+sym	100:5:15-101:5:16	SymColon
+id	102:5:17-105:5:20	Set
+sym	105:5:20-106:5:21	SymCloseParen
+sym	107:5:22-108:5:23	SymColon
+id	109:5:24-112:5:27	Set
+kw	113:5:28-118:5:33	KwWhere
+sym	121:6:3-121:6:3	SymOpenVirtualBrace
+kw	121:6:3-126:6:8	KwField
+sym	131:7:5-131:7:5	SymOpenVirtualBrace
+id	131:7:5-134:7:8	foo
+sym	135:7:9-136:7:10	SymColon
+id	137:7:11-138:7:12	A
+sym	140:9:1-140:9:1	SymCloseVirtualBrace
+sym	140:9:1-140:9:1	SymCloseVirtualBrace
+sym	140:9:1-140:9:1	SymVirtualSemi
+kw	140:9:1-144:9:5	KwOpen
+id	145:9:6-148:9:9	Foo
+sym	149:9:10-151:9:12	SymDoubleOpenBrace False
+sym	151:9:12-154:9:15	SymEllipsis
+sym	154:9:15-155:9:16	SymCloseBrace
+sym	155:9:16-156:9:17	SymCloseBrace
+kw	157:9:18-163:9:24	KwPublic
+sym	165:11:1-165:11:1	SymVirtualSemi
+kw	165:11:1-171:11:7	KwRecord
+id	172:11:8-173:11:9	⊤
+sym	174:11:10-175:11:11	SymColon
+id	176:11:12-179:11:15	Set
+kw	180:11:16-185:11:21	KwWhere
+sym	187:13:1-187:13:1	SymOpenVirtualBrace
+sym	187:13:1-187:13:1	SymCloseVirtualBrace
+sym	187:13:1-187:13:1	SymVirtualSemi
+kw	187:13:1-195:13:9	KwInstance
+sym	198:14:3-198:14:3	SymOpenVirtualBrace
+id	198:14:3-202:14:7	Foo⊤
+sym	203:14:8-204:14:9	SymColon
+id	205:14:10-208:14:13	Foo
+id	209:14:14-210:14:15	⊤
+sym	213:15:3-213:15:3	SymVirtualSemi
+id	213:15:3-216:15:6	foo
+sym	217:15:7-219:15:9	SymDoubleOpenBrace False
+id	219:15:9-223:15:13	Foo⊤
+sym	223:15:13-224:15:14	SymCloseBrace
+sym	224:15:14-225:15:15	SymCloseBrace
+sym	226:15:16-227:15:17	SymEqual
+sym	228:15:18-229:15:19	SymUnderscore
+comment	231:17:1-244:17:14	-- Error WAS:
+comment	245:18:1-308:18:64	-- An internal error has occurred. Please report this as a bug.
+comment	309:19:1-384:19:76	-- Location of the error: src/full/Agda/TypeChecking/Rules/LHS/Split.hs:103
+comment	386:21:1-406:21:21	-- Better error WAS:
+comment	407:22:1-453:22:47	-- Not a valid projection for a copattern: foo
+comment	454:23:1-514:23:61	-- when checking that the clause foo Foo⊤ = ? has type Foo ⊤
+comment	516:25:1-528:25:13	-- WORKS now
+#end	ok	63

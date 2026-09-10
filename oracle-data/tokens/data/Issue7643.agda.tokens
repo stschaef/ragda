@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Issue7643.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-01-02, issue #7643
+comment	37:2:1-116:2:80	-- WAS: Uncaught pattern violation when checking isFibrant in coverage checker.
+sym	118:4:1-118:4:1	SymOpenVirtualBrace
+sym	118:4:1-121:4:4	SymOpenPragma
+kw	122:4:5-129:4:12	KwOPTIONS
+str	130:4:13-152:4:35	--allow-unsolved-metas
+sym	153:4:36-156:4:39	SymClosePragma
+sym	158:6:1-158:6:1	SymVirtualSemi
+kw	158:6:1-162:6:5	KwData
+id	163:6:6-164:6:7	⊥
+sym	165:6:8-166:6:9	SymColon
+id	167:6:10-170:6:13	Set
+kw	171:6:14-176:6:19	KwWhere
+comment	178:8:1-218:8:41	-- The sort of A is not determined here,
+comment	219:9:1-248:9:30	-- could e.g. be Set or Set1.
+sym	250:11:1-250:11:1	SymOpenVirtualBrace
+sym	250:11:1-250:11:1	SymCloseVirtualBrace
+sym	250:11:1-250:11:1	SymVirtualSemi
+kw	250:11:1-254:11:5	KwData
+id	255:11:6-259:11:10	Wrap
+sym	260:11:11-261:11:12	SymOpenParen
+id	261:11:12-262:11:13	A
+sym	263:11:14-264:11:15	SymColon
+sym	265:11:16-266:11:17	SymUnderscore
+sym	266:11:17-267:11:18	SymCloseParen
+sym	268:11:19-269:11:20	SymColon
+id	270:11:21-274:11:25	Set1
+kw	275:11:26-280:11:31	KwWhere
+sym	283:12:3-283:12:3	SymOpenVirtualBrace
+id	283:12:3-287:12:7	wrap
+sym	288:12:8-289:12:9	SymColon
+id	290:12:10-291:12:11	A
+sym	292:12:12-293:12:13	SymArrow
+id	294:12:14-298:12:18	Wrap
+id	299:12:19-300:12:20	A
+sym	302:14:1-302:14:1	SymCloseVirtualBrace
+sym	302:14:1-302:14:1	SymVirtualSemi
+id	302:14:1-306:14:5	test
+sym	307:14:6-308:14:7	SymColon
+id	309:14:8-313:14:12	Wrap
+id	314:14:13-315:14:14	⊥
+sym	316:14:15-317:14:16	SymArrow
+id	318:14:17-319:14:18	⊥
+sym	320:15:1-320:15:1	SymVirtualSemi
+id	320:15:1-324:15:5	test
+sym	325:15:6-326:15:7	SymOpenParen
+id	326:15:7-330:15:11	wrap
+sym	331:15:12-332:15:13	SymOpenParen
+sym	332:15:13-333:15:14	SymCloseParen
+sym	333:15:14-334:15:15	SymCloseParen
+comment	336:17:1-374:17:39	-- Should succeed with unsolved metas.
+#end	ok	51

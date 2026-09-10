@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	Fail/Issue6434.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-01-13, issue #6434
+comment	37:2:1-114:2:78	-- This test/Succeed/Issue1086.agda made to fail by --no-infer-absurd-clauses
+sym	116:4:1-116:4:1	SymOpenVirtualBrace
+sym	116:4:1-119:4:4	SymOpenPragma
+kw	120:4:5-127:4:12	KwOPTIONS
+str	128:4:13-153:4:38	--no-infer-absurd-clauses
+sym	154:4:39-157:4:42	SymClosePragma
+sym	159:6:1-159:6:1	SymVirtualSemi
+kw	159:6:1-163:6:5	KwOpen
+kw	164:6:6-170:6:12	KwImport
+qid	171:6:13-188:6:30	171:6:13-176:6:18=Agda	176:6:18-184:6:26=Builtin	184:6:26-188:6:30=Bool
+sym	189:7:1-189:7:1	SymVirtualSemi
+kw	189:7:1-193:7:5	KwOpen
+kw	194:7:6-200:7:12	KwImport
+qid	201:7:13-222:7:34	201:7:13-206:7:18=Agda	206:7:18-214:7:26=Builtin	214:7:26-222:7:34=Equality
+sym	224:9:1-224:9:1	SymVirtualSemi
+id	224:9:1-227:9:4	and
+sym	228:9:5-229:9:6	SymColon
+sym	230:9:7-231:9:8	SymOpenParen
+id	231:9:8-232:9:9	a
+id	233:9:10-234:9:11	b
+sym	235:9:12-236:9:13	SymColon
+id	237:9:14-241:9:18	Bool
+sym	241:9:18-242:9:19	SymCloseParen
+sym	243:9:20-244:9:21	SymArrow
+id	245:9:22-249:9:26	Bool
+sym	250:10:1-250:10:1	SymVirtualSemi
+id	250:10:1-253:10:4	and
+id	254:10:5-258:10:9	true
+id	260:10:11-261:10:12	b
+sym	262:10:13-263:10:14	SymEqual
+id	264:10:15-265:10:16	b
+sym	266:11:1-266:11:1	SymVirtualSemi
+id	266:11:1-269:11:4	and
+id	270:11:5-275:11:10	false
+id	276:11:11-277:11:12	b
+sym	278:11:13-279:11:14	SymEqual
+id	280:11:15-285:11:20	false
+sym	287:13:1-287:13:1	SymVirtualSemi
+id	287:13:1-291:13:5	test
+sym	292:13:6-293:13:7	SymColon
+kw	294:13:8-295:13:9	KwForall
+id	296:13:10-297:13:11	a
+id	298:13:12-299:13:13	b
+sym	300:13:14-301:13:15	SymArrow
+id	302:13:16-305:13:19	and
+id	306:13:20-307:13:21	a
+id	308:13:22-309:13:23	b
+id	310:13:24-311:13:25	≡
+id	312:13:26-316:13:30	true
+sym	317:13:31-318:13:32	SymArrow
+id	319:13:33-320:13:34	a
+id	321:13:35-322:13:36	≡
+id	323:13:37-327:13:41	true
+sym	328:14:1-328:14:1	SymVirtualSemi
+id	328:14:1-332:14:5	test
+id	333:14:6-337:14:10	true
+id	338:14:11-342:14:15	true
+id	343:14:16-347:14:20	refl
+sym	348:14:21-349:14:22	SymEqual
+id	350:14:23-354:14:27	refl
+comment	356:16:1-374:16:19	-- Expected error:
+comment	375:17:1-377:17:3	--
+comment	378:18:1-433:18:56	-- Incomplete pattern matching for test. Missing cases:
+comment	434:19:1-453:19:20	--   test false b x
+comment	454:20:1-476:20:23	--   test true false x
+#end	ok	66

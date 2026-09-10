@@ -1,0 +1,146 @@
+#agda-tokens	1
+#file	Issue553c.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2012-01-17
+comment	24:2:1-61:2:38	-- {-# OPTIONS -v tc.proj.like:50 #-}
+comment	62:3:1-99:3:38	-- {-# OPTIONS -v tc.conv.atom:50 #-}
+sym	100:4:1-100:4:1	SymOpenVirtualBrace
+kw	100:4:1-106:4:7	KwModule
+id	107:4:8-116:4:17	Issue553c
+kw	117:4:18-122:4:23	KwWhere
+sym	124:6:1-124:6:1	SymOpenVirtualBrace
+sym	124:6:1-124:6:1	SymCloseVirtualBrace
+sym	124:6:1-124:6:1	SymVirtualSemi
+kw	124:6:1-133:6:10	KwPostulate
+sym	136:7:3-136:7:3	SymOpenVirtualBrace
+id	136:7:3-137:7:4	A
+sym	138:7:5-139:7:6	SymColon
+id	140:7:7-143:7:10	Set
+sym	146:8:3-146:8:3	SymVirtualSemi
+id	146:8:3-147:8:4	a
+sym	148:8:5-149:8:6	SymColon
+id	150:8:7-151:8:8	A
+sym	153:10:1-153:10:1	SymCloseVirtualBrace
+sym	153:10:1-153:10:1	SymVirtualSemi
+kw	153:10:1-157:10:5	KwData
+id	158:10:6-162:10:10	Bool
+sym	163:10:11-164:10:12	SymColon
+id	165:10:13-168:10:16	Set
+kw	169:10:17-174:10:22	KwWhere
+sym	177:11:3-177:11:3	SymOpenVirtualBrace
+id	177:11:3-181:11:7	true
+id	182:11:8-187:11:13	false
+sym	188:11:14-189:11:15	SymColon
+id	190:11:16-194:11:20	Bool
+sym	196:13:1-196:13:1	SymCloseVirtualBrace
+sym	196:13:1-196:13:1	SymVirtualSemi
+kw	196:13:1-200:13:5	KwData
+id	201:13:6-209:13:14	WrapBool
+sym	210:13:15-211:13:16	SymOpenParen
+id	211:13:16-212:13:17	C
+sym	213:13:18-214:13:19	SymColon
+id	215:13:20-218:13:23	Set
+sym	218:13:23-219:13:24	SymCloseParen
+sym	220:13:25-221:13:26	SymColon
+id	222:13:27-225:13:30	Set
+kw	226:13:31-231:13:36	KwWhere
+sym	234:14:3-234:14:3	SymOpenVirtualBrace
+id	234:14:3-238:14:7	wrap
+sym	239:14:8-240:14:9	SymColon
+id	241:14:10-245:14:14	Bool
+sym	246:14:15-248:14:17	SymArrow
+id	249:14:18-257:14:26	WrapBool
+id	258:14:27-259:14:28	C
+comment	261:16:1-324:16:64	-- a projection-like function (must not be constructor-headed!)
+comment	325:17:1-383:17:59	-- the dummy C is to make Agda accept f as projection like
+sym	384:18:1-384:18:1	SymCloseVirtualBrace
+sym	384:18:1-384:18:1	SymVirtualSemi
+id	384:18:1-385:18:2	f
+sym	386:18:3-387:18:4	SymColon
+sym	388:18:5-389:18:6	SymOpenBrace
+id	389:18:6-390:18:7	C
+sym	391:18:8-392:18:9	SymColon
+id	393:18:10-396:18:13	Set
+sym	396:18:13-397:18:14	SymCloseBrace
+sym	398:18:15-400:18:17	SymArrow
+id	401:18:18-409:18:26	WrapBool
+id	410:18:27-411:18:28	C
+sym	412:18:29-414:18:31	SymArrow
+id	415:18:32-416:18:33	A
+sym	417:19:1-417:19:1	SymVirtualSemi
+id	417:19:1-418:19:2	f
+sym	419:19:3-420:19:4	SymOpenParen
+id	420:19:4-424:19:8	wrap
+id	425:19:9-429:19:13	true
+sym	429:19:13-430:19:14	SymCloseParen
+sym	432:19:16-433:19:17	SymEqual
+id	434:19:18-435:19:19	a
+sym	436:20:1-436:20:1	SymVirtualSemi
+id	436:20:1-437:20:2	f
+sym	438:20:3-439:20:4	SymOpenParen
+id	439:20:4-443:20:8	wrap
+id	444:20:9-449:20:14	false
+sym	449:20:14-450:20:15	SymCloseParen
+sym	451:20:16-452:20:17	SymEqual
+id	453:20:18-454:20:19	a
+sym	456:22:1-456:22:1	SymVirtualSemi
+kw	456:22:1-460:22:5	KwData
+id	461:22:6-464:22:9	_≡_
+sym	465:22:10-466:22:11	SymOpenBrace
+id	466:22:11-467:22:12	A
+sym	468:22:13-469:22:14	SymColon
+id	470:22:15-473:22:18	Set
+sym	473:22:18-474:22:19	SymCloseBrace
+sym	474:22:19-475:22:20	SymOpenParen
+id	475:22:20-476:22:21	a
+sym	477:22:22-478:22:23	SymColon
+id	479:22:24-480:22:25	A
+sym	480:22:25-481:22:26	SymCloseParen
+sym	482:22:27-483:22:28	SymColon
+id	484:22:29-485:22:30	A
+sym	486:22:31-488:22:33	SymArrow
+id	489:22:34-492:22:37	Set
+kw	493:22:38-498:22:43	KwWhere
+sym	501:23:3-501:23:3	SymOpenVirtualBrace
+id	501:23:3-505:23:7	refl
+sym	506:23:8-507:23:9	SymColon
+id	508:23:10-509:23:11	a
+id	510:23:12-511:23:13	≡
+id	512:23:14-513:23:15	a
+comment	515:25:1-587:25:73	-- it is important that f does not reduce, in order to enter compareAtom
+sym	588:26:1-588:26:1	SymCloseVirtualBrace
+sym	588:26:1-588:26:1	SymVirtualSemi
+id	588:26:1-592:26:5	test
+sym	593:26:6-594:26:7	SymColon
+sym	595:26:8-596:26:9	SymOpenParen
+id	596:26:9-597:26:10	b
+sym	598:26:11-599:26:12	SymColon
+id	600:26:13-604:26:17	Bool
+sym	604:26:17-605:26:18	SymCloseParen
+sym	606:26:19-608:26:21	SymArrow
+id	609:26:22-610:26:23	f
+sym	611:26:24-612:26:25	SymOpenBrace
+id	612:26:25-613:26:26	C
+sym	614:26:27-615:26:28	SymEqual
+id	616:26:29-617:26:30	A
+sym	617:26:30-618:26:31	SymCloseBrace
+sym	619:26:32-620:26:33	SymOpenParen
+id	620:26:33-624:26:37	wrap
+id	625:26:38-626:26:39	b
+sym	626:26:39-627:26:40	SymCloseParen
+id	628:26:41-629:26:42	≡
+id	630:26:43-631:26:44	f
+sym	632:26:45-633:26:46	SymOpenParen
+id	633:26:46-637:26:50	wrap
+id	638:26:51-639:26:52	b
+sym	639:26:52-640:26:53	SymCloseParen
+sym	641:27:1-641:27:1	SymVirtualSemi
+id	641:27:1-645:27:5	test
+id	646:27:6-647:27:7	b
+sym	648:27:8-649:27:9	SymEqual
+id	650:27:10-654:27:14	refl
+comment	655:28:1-718:28:64	-- An internal error has occurred. Please report this as a bug.
+comment	719:29:1-789:29:71	-- Location of the error: src/full/Agda/TypeChecking/Conversion.hs:335
+comment	791:31:1-856:31:66	-- the problem is fixed now, since f is no longer projection-like
+comment	857:32:1-884:32:28	-- because of deep matching
+#end	ok	142

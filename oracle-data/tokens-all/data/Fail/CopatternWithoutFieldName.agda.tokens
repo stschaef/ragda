@@ -1,0 +1,61 @@
+#agda-tokens	1
+#file	Fail/CopatternWithoutFieldName.agda
+#filetype	AgdaFileType
+comment	1:1:1-29:1:29	-- 2011-11-24 Andreas, James
+sym	30:2:1-30:2:1	SymOpenVirtualBrace
+sym	30:2:1-33:2:4	SymOpenPragma
+kw	34:2:5-41:2:12	KwOPTIONS
+str	42:2:13-54:2:25	--copatterns
+sym	55:2:26-58:2:29	SymClosePragma
+sym	59:3:1-59:3:1	SymVirtualSemi
+kw	59:3:1-65:3:7	KwModule
+id	66:3:8-91:3:33	CopatternWithoutFieldName
+kw	92:3:34-97:3:39	KwWhere
+sym	99:5:1-99:5:1	SymOpenVirtualBrace
+sym	99:5:1-99:5:1	SymCloseVirtualBrace
+sym	99:5:1-99:5:1	SymVirtualSemi
+kw	99:5:1-105:5:7	KwRecord
+id	106:5:8-107:5:9	R
+sym	108:5:10-109:5:11	SymColon
+id	110:5:12-114:5:16	Set2
+kw	115:5:17-120:5:22	KwWhere
+sym	123:6:3-123:6:3	SymOpenVirtualBrace
+kw	123:6:3-128:6:8	KwField
+sym	133:7:5-133:7:5	SymOpenVirtualBrace
+id	133:7:5-134:7:6	f
+sym	135:7:7-136:7:8	SymColon
+id	137:7:9-141:7:13	Set1
+sym	142:8:1-142:8:1	SymCloseVirtualBrace
+sym	142:8:1-142:8:1	SymCloseVirtualBrace
+sym	142:8:1-142:8:1	SymVirtualSemi
+kw	142:8:1-146:8:5	KwOpen
+id	147:8:6-148:8:7	R
+sym	150:10:1-150:10:1	SymVirtualSemi
+id	150:10:1-154:10:5	test
+sym	155:10:6-156:10:7	SymColon
+sym	157:10:8-158:10:9	SymOpenParen
+id	158:10:9-159:10:10	f
+sym	160:10:11-161:10:12	SymColon
+id	162:10:13-163:10:14	R
+sym	164:10:15-166:10:17	SymArrow
+id	167:10:18-171:10:22	Set1
+sym	171:10:22-172:10:23	SymCloseParen
+sym	173:10:24-175:10:26	SymArrow
+id	176:10:27-177:10:28	R
+sym	178:11:1-178:11:1	SymVirtualSemi
+id	178:11:1-182:11:5	test
+id	183:11:6-184:11:7	f
+sym	185:11:8-186:11:9	SymEqual
+id	187:11:10-190:11:13	bla
+kw	191:11:14-196:11:19	KwWhere
+sym	199:12:3-199:12:3	SymOpenVirtualBrace
+id	199:12:3-202:12:6	bla
+sym	203:12:7-204:12:8	SymColon
+id	205:12:9-206:12:10	R
+sym	209:13:3-209:13:3	SymVirtualSemi
+id	209:13:3-210:13:4	f
+id	211:13:5-214:13:8	bla
+sym	215:13:9-216:13:10	SymEqual
+id	217:13:11-220:13:14	Set
+comment	221:14:1-265:14:45	-- not a copattern, since f not a field name
+#end	ok	57

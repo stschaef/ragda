@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	interaction/Issue3095-visible.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-29:1:29	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-29:1:29=Nat
+sym	31:3:1-31:3:1	SymVirtualSemi
+id	31:3:1-34:3:4	foo
+sym	35:3:5-36:3:6	SymColon
+id	37:3:7-40:3:10	Nat
+sym	41:3:11-42:3:12	SymArrow
+id	43:3:13-46:3:16	Nat
+sym	47:4:1-47:4:1	SymVirtualSemi
+id	47:4:1-50:4:4	foo
+id	51:4:5-52:4:6	x
+sym	53:4:7-54:4:8	SymEqual
+id	55:4:9-58:4:12	bar
+id	59:4:13-60:4:14	x
+kw	63:5:3-68:5:8	KwWhere
+sym	73:6:5-73:6:5	SymOpenVirtualBrace
+id	73:6:5-76:6:8	bar
+sym	77:6:9-78:6:10	SymColon
+id	79:6:11-82:6:14	Nat
+sym	83:6:15-84:6:16	SymArrow
+id	85:6:17-88:6:20	Nat
+sym	93:7:5-93:7:5	SymVirtualSemi
+id	93:7:5-96:7:8	bar
+id	97:7:9-98:7:10	y
+sym	99:7:11-100:7:12	SymEqual
+sym	101:7:13-106:7:18	SymQuestionMark
+comment	108:9:1-162:9:55	-- WAS: Splitting on x produces the following garbage:
+comment	163:10:1-181:10:19	-- foo : Nat → Nat
+comment	182:11:1-198:11:17	-- foo x = bar x
+comment	199:12:1-209:12:11	--   where
+comment	210:13:1-232:13:23	--     bar : Nat → Nat
+comment	233:14:1-252:14:20	--     bar y = {!!}
+comment	253:15:1-272:15:20	--     bar y = {!!}
+comment	274:17:1-299:17:26	-- SHOULD: raise an error
+#end	ok	36

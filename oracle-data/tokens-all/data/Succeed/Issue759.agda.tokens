@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Succeed/Issue759.agda
+#filetype	AgdaFileType
+comment	1:1:1-47:1:47	-- Andreas, 2012-11-18: abstract record values
+sym	48:2:1-48:2:1	SymOpenVirtualBrace
+kw	48:2:1-54:2:7	KwModule
+id	55:2:8-63:2:16	Issue759
+kw	64:2:17-69:2:22	KwWhere
+sym	71:4:1-71:4:1	SymOpenVirtualBrace
+sym	71:4:1-71:4:1	SymCloseVirtualBrace
+sym	71:4:1-71:4:1	SymVirtualSemi
+kw	71:4:1-77:4:7	KwImport
+qid	78:4:8-90:4:20	78:4:8-85:4:15=Common	85:4:15-90:4:20=Level
+sym	92:6:1-92:6:1	SymVirtualSemi
+kw	92:6:1-100:6:9	KwAbstract
+sym	103:7:3-103:7:3	SymOpenVirtualBrace
+kw	103:7:3-109:7:9	KwRecord
+id	110:7:10-114:7:14	Wrap
+sym	115:7:15-116:7:16	SymOpenParen
+id	116:7:16-117:7:17	A
+sym	118:7:18-119:7:19	SymColon
+id	120:7:20-123:7:23	Set
+sym	123:7:23-124:7:24	SymCloseParen
+sym	125:7:25-126:7:26	SymColon
+id	127:7:27-130:7:30	Set
+kw	131:7:31-136:7:36	KwWhere
+sym	141:8:5-141:8:5	SymOpenVirtualBrace
+kw	141:8:5-146:8:10	KwField
+sym	147:8:11-147:8:11	SymOpenVirtualBrace
+id	147:8:11-154:8:18	wrapped
+sym	155:8:19-156:8:20	SymColon
+id	157:8:21-158:8:22	A
+sym	161:9:3-161:9:3	SymCloseVirtualBrace
+sym	161:9:3-161:9:3	SymCloseVirtualBrace
+sym	161:9:3-161:9:3	SymVirtualSemi
+kw	161:9:3-165:9:7	KwOpen
+id	166:9:8-170:9:12	Wrap
+kw	171:9:13-177:9:19	KwPublic
+sym	181:11:3-181:11:3	SymVirtualSemi
+id	181:11:3-185:11:7	wrap
+sym	186:11:8-187:11:9	SymColon
+sym	188:11:10-189:11:11	SymOpenBrace
+id	189:11:11-190:11:12	A
+sym	191:11:13-192:11:14	SymColon
+id	193:11:15-196:11:18	Set
+sym	196:11:18-197:11:19	SymCloseBrace
+sym	198:11:20-199:11:21	SymArrow
+id	200:11:22-201:11:23	A
+sym	202:11:24-203:11:25	SymArrow
+id	204:11:26-208:11:30	Wrap
+id	209:11:31-210:11:32	A
+sym	213:12:3-213:12:3	SymVirtualSemi
+id	213:12:3-217:12:7	wrap
+id	218:12:8-219:12:9	a
+sym	220:12:10-221:12:11	SymEqual
+kw	222:12:12-228:12:18	KwRecord
+sym	229:12:19-230:12:20	SymOpenBrace
+id	231:12:21-238:12:28	wrapped
+sym	239:12:29-240:12:30	SymEqual
+id	241:12:31-242:12:32	a
+sym	243:12:33-244:12:34	SymCloseBrace
+comment	246:14:1-290:14:45	-- caused 'Not in Scope: recCon-NOT-PRINTED'
+comment	291:15:1-333:15:43	-- during eta-contraction in serialization
+comment	335:17:1-353:17:19	-- should work now
+#end	ok	61

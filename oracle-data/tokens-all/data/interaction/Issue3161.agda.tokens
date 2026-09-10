@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	interaction/Issue3161.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-07-21, issue #3161
+comment	37:2:1-86:2:50	-- Insert space before brace if preceeded by `-`.
+comment	87:3:1-133:3:47	-- (Symmetric case was already fixed in #269).
+sym	135:5:1-135:5:1	SymOpenVirtualBrace
+kw	135:5:1-139:5:5	KwData
+id	140:5:6-143:5:9	Pol
+sym	144:5:10-145:5:11	SymColon
+id	146:5:12-149:5:15	Set
+kw	150:5:16-155:5:21	KwWhere
+sym	158:6:3-158:6:3	SymOpenVirtualBrace
+id	158:6:3-159:6:4	+
+id	160:6:5-161:6:6	-
+sym	162:6:7-163:6:8	SymColon
+id	164:6:9-167:6:12	Pol
+sym	169:8:1-169:8:1	SymCloseVirtualBrace
+sym	169:8:1-169:8:1	SymVirtualSemi
+id	169:8:1-170:8:2	f
+sym	171:8:3-172:8:4	SymColon
+sym	173:8:5-174:8:6	SymOpenBrace
+id	174:8:6-175:8:7	x
+sym	176:8:8-177:8:9	SymColon
+id	178:8:10-181:8:13	Pol
+sym	181:8:13-182:8:14	SymCloseBrace
+sym	183:8:15-184:8:16	SymArrow
+id	185:8:17-188:8:20	Set
+sym	189:9:1-189:9:1	SymVirtualSemi
+id	189:9:1-190:9:2	f
+sym	191:9:3-192:9:4	SymOpenBrace
+id	192:9:4-193:9:5	x
+sym	193:9:5-194:9:6	SymCloseBrace
+sym	195:9:7-196:9:8	SymEqual
+sym	197:9:9-202:9:14	SymQuestionMark
+comment	204:9:16-222:9:34	-- Split on x here
+#end	ok	33

@@ -1,0 +1,136 @@
+#agda-tokens	1
+#file	Succeed/Issue1087.agda
+#filetype	AgdaFileType
+comment	1:1:1-70:1:70	-- Andreas, 2014-04-12, Order of declaration mattered in the presence
+comment	71:2:1-107:2:37	-- of meta variables involving sizes
+comment	108:3:1-161:3:54	-- {-# OPTIONS -v tc.meta:10 -v tc.meta.assign:10 #-}
+comment	163:5:1-207:5:45	-- Error persists without option sized-types
+sym	208:6:1-208:6:1	SymOpenVirtualBrace
+sym	208:6:1-211:6:4	SymOpenPragma
+kw	212:6:5-219:6:12	KwOPTIONS
+str	220:6:13-233:6:26	--sized-types
+sym	234:6:27-237:6:30	SymClosePragma
+sym	238:7:1-238:7:1	SymVirtualSemi
+kw	238:7:1-244:7:7	KwModule
+sym	245:7:8-246:7:9	SymUnderscore
+kw	247:7:10-252:7:15	KwWhere
+sym	254:9:1-254:9:1	SymOpenVirtualBrace
+sym	254:9:1-254:9:1	SymCloseVirtualBrace
+sym	254:9:1-254:9:1	SymVirtualSemi
+kw	254:9:1-258:9:5	KwOpen
+kw	259:9:6-265:9:12	KwImport
+qid	266:9:13-277:9:24	266:9:13-273:9:20=Common	273:9:20-277:9:24=Size
+comment	278:10:1-343:10:66	-- different error if we do not use the built-ins (Size vs Size<)
+sym	345:12:1-345:12:1	SymVirtualSemi
+kw	345:12:1-351:12:7	KwModule
+id	352:12:8-357:12:13	Works
+kw	358:12:14-363:12:19	KwWhere
+sym	366:13:3-366:13:3	SymOpenVirtualBrace
+kw	366:13:3-372:13:9	KwMutual
+sym	378:15:5-378:15:5	SymOpenVirtualBrace
+kw	378:15:5-382:15:9	KwData
+id	383:15:10-390:15:17	Colist'
+id	391:15:18-392:15:19	i
+sym	393:15:20-394:15:21	SymColon
+id	395:15:22-398:15:25	Set
+kw	399:15:26-404:15:31	KwWhere
+sym	411:16:7-411:16:7	SymOpenVirtualBrace
+id	411:16:7-414:16:10	inn
+sym	416:16:12-417:16:13	SymColon
+sym	418:16:14-419:16:15	SymOpenParen
+id	419:16:15-421:16:17	xs
+sym	422:16:18-423:16:19	SymColon
+id	424:16:20-430:16:26	Colist
+id	431:16:27-432:16:28	i
+sym	432:16:28-433:16:29	SymCloseParen
+sym	434:16:30-435:16:31	SymArrow
+id	436:16:32-443:16:39	Colist'
+id	444:16:40-445:16:41	i
+sym	451:18:5-451:18:5	SymCloseVirtualBrace
+sym	451:18:5-451:18:5	SymVirtualSemi
+kw	451:18:5-457:18:11	KwRecord
+id	458:18:12-464:18:18	Colist
+id	465:18:19-466:18:20	i
+sym	467:18:21-468:18:22	SymColon
+id	469:18:23-472:18:26	Set
+kw	473:18:27-478:18:32	KwWhere
+sym	485:19:7-485:19:7	SymOpenVirtualBrace
+kw	485:19:7-496:19:18	KwCoInductive
+sym	503:20:7-503:20:7	SymVirtualSemi
+kw	503:20:7-508:20:12	KwField
+sym	509:20:13-509:20:13	SymOpenVirtualBrace
+id	509:20:13-512:20:16	out
+sym	513:20:17-514:20:18	SymColon
+kw	515:20:19-516:20:20	KwForall
+sym	517:20:21-518:20:22	SymOpenBrace
+id	518:20:22-519:20:23	j
+sym	520:20:24-521:20:25	SymColon
+id	522:20:26-527:20:31	Size<
+id	528:20:32-529:20:33	i
+sym	529:20:33-530:20:34	SymCloseBrace
+sym	531:20:35-532:20:36	SymArrow
+id	533:20:37-540:20:44	Colist'
+id	541:20:45-542:20:46	j
+sym	544:22:1-544:22:1	SymCloseVirtualBrace
+sym	544:22:1-544:22:1	SymCloseVirtualBrace
+sym	544:22:1-544:22:1	SymCloseVirtualBrace
+sym	544:22:1-544:22:1	SymCloseVirtualBrace
+sym	544:22:1-544:22:1	SymVirtualSemi
+kw	544:22:1-550:22:7	KwModule
+id	551:22:8-556:22:13	Fails
+kw	557:22:14-562:22:19	KwWhere
+sym	565:23:3-565:23:3	SymOpenVirtualBrace
+kw	565:23:3-571:23:9	KwMutual
+sym	577:25:5-577:25:5	SymOpenVirtualBrace
+kw	577:25:5-583:25:11	KwRecord
+id	584:25:12-590:25:18	Colist
+id	591:25:19-592:25:20	i
+sym	593:25:21-594:25:22	SymColon
+id	595:25:23-598:25:26	Set
+kw	599:25:27-604:25:32	KwWhere
+sym	611:26:7-611:26:7	SymOpenVirtualBrace
+kw	611:26:7-622:26:18	KwCoInductive
+sym	629:27:7-629:27:7	SymVirtualSemi
+kw	629:27:7-634:27:12	KwField
+sym	635:27:13-635:27:13	SymOpenVirtualBrace
+id	635:27:13-638:27:16	out
+sym	639:27:17-640:27:18	SymColon
+kw	641:27:19-642:27:20	KwForall
+sym	643:27:21-644:27:22	SymOpenBrace
+id	644:27:22-645:27:23	j
+sym	646:27:24-647:27:25	SymColon
+id	648:27:26-653:27:31	Size<
+id	654:27:32-655:27:33	i
+sym	655:27:33-656:27:34	SymCloseBrace
+sym	657:27:35-658:27:36	SymArrow
+id	659:27:37-666:27:44	Colist'
+id	667:27:45-668:27:46	j
+sym	674:29:5-674:29:5	SymCloseVirtualBrace
+sym	674:29:5-674:29:5	SymCloseVirtualBrace
+sym	674:29:5-674:29:5	SymVirtualSemi
+kw	674:29:5-678:29:9	KwData
+id	679:29:10-686:29:17	Colist'
+id	687:29:18-688:29:19	i
+sym	689:29:20-690:29:21	SymColon
+id	691:29:22-694:29:25	Set
+kw	695:29:26-700:29:31	KwWhere
+sym	707:30:7-707:30:7	SymOpenVirtualBrace
+id	707:30:7-710:30:10	inn
+sym	712:30:12-713:30:13	SymColon
+sym	714:30:14-715:30:15	SymOpenParen
+id	715:30:15-717:30:17	xs
+sym	718:30:18-719:30:19	SymColon
+id	720:30:20-726:30:26	Colist
+id	727:30:27-728:30:28	i
+sym	728:30:28-729:30:29	SymCloseParen
+sym	730:30:30-731:30:31	SymArrow
+id	732:30:32-739:30:39	Colist'
+id	740:30:40-741:30:41	i
+comment	743:32:1-776:32:34	-- Error: Issue1087.agda:21,45-46
+comment	777:33:1-847:33:71	-- Cannot instantiate the metavariable _20 to solution (Size< i) since
+comment	848:34:1-906:34:59	-- it contains the variable i which is not in scope of the
+comment	907:35:1-976:35:70	-- metavariable or irrelevant in the metavariable but relevant in the
+comment	977:36:1-988:36:12	-- solution
+comment	989:37:1-1040:37:52	-- when checking that the expression j has type _20
+comment	1042:39:1-1055:39:14	-- Works now.
+#end	ok	132

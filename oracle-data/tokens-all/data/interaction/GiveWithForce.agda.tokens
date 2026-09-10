@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	interaction/GiveWithForce.agda
+#filetype	AgdaFileType
+comment	1:1:1-37:1:37	-- Andreas, 2017-09-03, issue #2730:
+comment	38:2:1-76:2:39	-- Skip termination check when giving.
+comment	78:4:1-133:4:56	-- C-c C-SPC fails because of termination problems, but
+comment	134:5:1-171:5:38	-- C-u C-c C-SPC should succeed here.
+sym	173:7:1-173:7:1	SymOpenVirtualBrace
+id	173:7:1-174:7:2	f
+sym	175:7:3-176:7:4	SymColon
+id	177:7:5-180:7:8	Set
+sym	181:8:1-181:8:1	SymVirtualSemi
+id	181:8:1-182:8:2	f
+sym	183:8:3-184:8:4	SymEqual
+sym	185:8:5-192:8:12	SymQuestionMark
+#end	ok	12

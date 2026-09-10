@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Succeed/Issue263.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- There was a problem with module instantiation if a definition
+comment	66:2:1-134:2:69	-- was in scope under more than one name. For instance, constructors
+comment	135:3:1-200:3:66	-- or non-private local modules being open publicly. In this case
+comment	201:4:1-269:4:69	-- the module instantiation incorrectly generated two separate names
+comment	270:5:1-293:5:24	-- for this definition.
+sym	294:6:1-294:6:1	SymOpenVirtualBrace
+kw	294:6:1-300:6:7	KwModule
+id	301:6:8-309:6:16	Issue263
+kw	310:6:17-315:6:22	KwWhere
+sym	317:8:1-317:8:1	SymOpenVirtualBrace
+sym	317:8:1-317:8:1	SymCloseVirtualBrace
+sym	317:8:1-317:8:1	SymVirtualSemi
+kw	317:8:1-323:8:7	KwModule
+id	324:8:8-325:8:9	M
+kw	326:8:10-331:8:15	KwWhere
+sym	334:9:3-334:9:3	SymOpenVirtualBrace
+kw	334:9:3-338:9:7	KwData
+id	339:9:8-340:9:9	D
+sym	341:9:10-342:9:11	SymColon
+id	343:9:12-346:9:15	Set
+kw	347:9:16-352:9:21	KwWhere
+sym	357:10:5-357:10:5	SymOpenVirtualBrace
+id	357:10:5-358:10:6	d
+sym	359:10:7-360:10:8	SymColon
+id	361:10:9-362:10:10	D
+comment	365:11:3-409:11:47	-- 'M.D.d' is in scope both as 'd' and 'D.d'
+sym	413:13:3-413:13:3	SymCloseVirtualBrace
+sym	413:13:3-413:13:3	SymVirtualSemi
+kw	413:13:3-419:13:9	KwModule
+id	420:13:10-421:13:11	E
+kw	422:13:12-427:13:17	KwWhere
+sym	432:14:5-432:14:5	SymOpenVirtualBrace
+kw	432:14:5-441:14:14	KwPostulate
+sym	442:14:15-442:14:15	SymOpenVirtualBrace
+id	442:14:15-443:14:16	X
+sym	444:14:17-445:14:18	SymColon
+id	446:14:19-449:14:22	Set
+sym	453:16:3-453:16:3	SymCloseVirtualBrace
+sym	453:16:3-453:16:3	SymCloseVirtualBrace
+sym	453:16:3-453:16:3	SymVirtualSemi
+kw	453:16:3-457:16:7	KwOpen
+id	458:16:8-459:16:9	E
+kw	460:16:10-466:16:16	KwPublic
+comment	469:17:3-508:17:42	-- 'M.E.X' is in scope as 'X' and 'E.X'
+sym	510:19:1-510:19:1	SymCloseVirtualBrace
+sym	510:19:1-510:19:1	SymVirtualSemi
+kw	510:19:1-516:19:7	KwModule
+id	517:19:8-519:19:10	M′
+sym	520:19:11-521:19:12	SymEqual
+id	522:19:13-523:19:14	M
+sym	525:21:1-525:21:1	SymVirtualSemi
+id	525:21:1-528:21:4	bar
+sym	529:21:5-530:21:6	SymEqual
+qid	531:21:7-537:21:13	531:21:7-534:21:10=M′	534:21:10-536:21:12=E	536:21:12-537:21:13=X
+comment	539:21:15-555:21:31	-- this panicked
+sym	556:22:1-556:22:1	SymVirtualSemi
+id	556:22:1-559:22:4	foo
+sym	560:22:5-561:22:6	SymEqual
+qid	562:22:7-568:22:13	562:22:7-565:22:10=M′	565:22:10-567:22:12=D	567:22:12-568:22:13=d
+comment	570:22:15-589:22:34	-- and this as well
+#end	ok	60

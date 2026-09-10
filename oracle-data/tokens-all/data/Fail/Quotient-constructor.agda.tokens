@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/Quotient-constructor.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- This import statement is included because a bug made Agda think
+comment	68:2:1-138:2:71	-- that the current module was Agda.Builtin.Equality, which led to the
+comment	139:3:1-168:3:30	-- code below being accepted.
+sym	170:5:1-170:5:1	SymOpenVirtualBrace
+kw	170:5:1-174:5:5	KwOpen
+kw	175:5:6-181:5:12	KwImport
+qid	182:5:13-203:5:34	182:5:13-187:5:18=Agda	187:5:18-195:5:26=Builtin	195:5:26-203:5:34=Equality
+sym	205:7:1-205:7:1	SymVirtualSemi
+kw	205:7:1-214:7:10	KwPostulate
+sym	217:8:3-217:8:3	SymOpenVirtualBrace
+id	217:8:3-220:8:6	[_]
+sym	221:8:7-222:8:8	SymColon
+id	223:8:9-226:8:12	Set
+sym	228:10:1-228:10:1	SymCloseVirtualBrace
+sym	228:10:1-228:10:1	SymVirtualSemi
+sym	228:10:1-231:10:4	SymOpenPragma
+kw	232:10:5-239:10:12	KwBUILTIN
+str	240:10:13-259:10:32	QUOTIENTCONSTRUCTOR
+str	260:10:33-263:10:36	[_]
+sym	264:10:37-267:10:40	SymClosePragma
+#end	ok	20

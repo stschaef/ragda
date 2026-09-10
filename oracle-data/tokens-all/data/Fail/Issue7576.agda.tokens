@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/Issue7576.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2024-10-27, issue #7576
+comment	37:2:1-80:2:44	-- reported and test case by Mario Carneiro
+sym	82:4:1-82:4:1	SymOpenVirtualBrace
+kw	82:4:1-86:4:5	KwOpen
+kw	87:4:6-93:4:12	KwImport
+qid	94:4:13-111:4:30	94:4:13-101:4:20=Common	101:4:20-111:4:30=Reflection
+sym	113:6:1-113:6:1	SymVirtualSemi
+kw	113:6:1-124:6:12	KwUnquoteDecl
+kw	125:6:13-129:6:17	KwData
+id	130:6:18-131:6:19	D
+sym	132:6:20-133:6:21	SymEqual
+id	136:7:3-147:7:14	declareData
+id	148:7:15-149:7:16	D
+lit	150:7:17-151:7:18	LitNat	1
+sym	152:7:19-153:7:20	SymOpenParen
+kw	153:7:20-162:7:29	KwQuoteTerm
+id	163:7:30-166:7:33	Set
+sym	166:7:33-167:7:34	SymCloseParen
+comment	169:9:1-215:9:47	-- Expected error: [Unquote.TooManyParameters]
+comment	216:10:1-258:10:43	-- Cannot shave 1 parameters off type Set₀
+#end	ok	20

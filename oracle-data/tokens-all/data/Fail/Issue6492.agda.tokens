@@ -1,0 +1,81 @@
+#agda-tokens	1
+#file	Fail/Issue6492.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- Andreas, 2026-05-01, issue #6492, shrunk test case by Amelia.
+comment	66:2:1-117:2:52	-- Debug printing crashed because of wrong context.
+sym	119:4:1-119:4:1	SymOpenVirtualBrace
+sym	119:4:1-122:4:4	SymOpenPragma
+kw	123:4:5-130:4:12	KwOPTIONS
+str	131:4:13-133:4:15	-v
+str	134:4:16-148:4:30	tc.meta.eta:15
+sym	149:4:31-152:4:34	SymClosePragma
+sym	154:6:1-154:6:1	SymVirtualSemi
+kw	154:6:1-158:6:5	KwOpen
+kw	159:6:6-165:6:12	KwImport
+qid	166:6:13-184:6:31	166:6:13-171:6:18=Agda	171:6:18-179:6:26=Builtin	179:6:26-184:6:31=Sigma
+sym	185:7:1-185:7:1	SymVirtualSemi
+kw	185:7:1-189:7:5	KwOpen
+kw	190:7:6-196:7:12	KwImport
+qid	197:7:13-214:7:30	197:7:13-202:7:18=Agda	202:7:18-210:7:26=Builtin	210:7:26-214:7:30=Bool
+sym	215:8:1-215:8:1	SymVirtualSemi
+kw	215:8:1-219:8:5	KwOpen
+kw	220:8:6-226:8:12	KwImport
+qid	227:8:13-244:8:30	227:8:13-232:8:18=Agda	232:8:18-240:8:26=Builtin	240:8:26-244:8:30=Unit
+sym	246:10:1-246:10:1	SymVirtualSemi
+kw	246:10:1-250:10:5	KwData
+id	251:10:6-252:10:7	T
+sym	253:10:8-254:10:9	SymColon
+id	255:10:10-259:10:14	Bool
+sym	260:10:15-261:10:16	SymArrow
+id	262:10:17-265:10:20	Set
+kw	266:10:21-271:10:26	KwWhere
+sym	274:11:3-274:11:3	SymOpenVirtualBrace
+id	274:11:3-278:11:7	true
+sym	279:11:8-280:11:9	SymColon
+id	281:11:10-282:11:11	T
+id	283:11:12-287:11:16	true
+sym	289:13:1-289:13:1	SymCloseVirtualBrace
+sym	289:13:1-289:13:1	SymVirtualSemi
+id	289:13:1-290:13:2	f
+sym	291:13:3-292:13:4	SymColon
+sym	293:13:5-294:13:6	SymOpenParen
+id	294:13:6-295:13:7	x
+sym	296:13:8-297:13:9	SymColon
+id	298:13:10-299:13:11	Σ
+id	300:13:12-304:13:16	Bool
+sym	305:13:17-306:13:18	SymLambda
+sym	307:13:19-308:13:20	SymUnderscore
+sym	309:13:21-310:13:22	SymArrow
+id	311:13:23-315:13:27	Bool
+sym	315:13:27-316:13:28	SymCloseParen
+sym	317:13:29-318:13:30	SymArrow
+id	319:13:31-320:13:32	T
+sym	321:13:33-322:13:34	SymOpenParen
+id	322:13:34-323:13:35	x
+sym	324:13:36-325:13:37	SymDot
+id	325:13:37-328:13:40	fst
+sym	328:13:40-329:13:41	SymCloseParen
+sym	330:13:42-331:13:43	SymArrow
+id	332:13:44-333:13:45	⊤
+sym	334:14:1-334:14:1	SymVirtualSemi
+id	334:14:1-335:14:2	f
+sym	336:14:3-337:14:4	SymUnderscore
+sym	338:14:5-339:14:6	SymUnderscore
+sym	340:14:7-341:14:8	SymEqual
+id	342:14:9-344:14:11	tt
+sym	346:16:1-346:16:1	SymVirtualSemi
+id	346:16:1-349:16:4	foo
+sym	350:16:5-351:16:6	SymColon
+id	352:16:7-356:16:11	Bool
+sym	357:16:12-358:16:13	SymArrow
+id	359:16:14-360:16:15	⊤
+sym	361:17:1-361:17:1	SymVirtualSemi
+id	361:17:1-364:17:4	foo
+sym	365:17:5-366:17:6	SymUnderscore
+sym	367:17:7-368:17:8	SymEqual
+id	369:17:9-370:17:10	f
+sym	371:17:11-372:17:12	SymUnderscore
+id	373:17:13-377:17:17	true
+comment	379:19:1-410:19:32	-- WAS: debug printing crashed.
+comment	412:21:1-452:21:41	-- Expected error: UnsolvedMetaVariables
+#end	ok	77

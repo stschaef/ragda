@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	interaction/Issue2971.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2018-03-19, issue #2971, reported by Ulf
+comment	54:2:1-101:2:48	-- Splitting on result should give proper error
+comment	102:3:1-154:3:53	-- when record type is weak, i.e. lacks projections.
+sym	156:5:1-156:5:1	SymOpenVirtualBrace
+sym	156:5:1-159:5:4	SymOpenPragma
+kw	160:5:5-167:5:12	KwOPTIONS
+str	168:5:13-195:5:40	--no-irrelevant-projections
+sym	196:5:41-199:5:44	SymClosePragma
+comment	201:7:1-234:7:34	-- {-# OPTIONS -v tc.cover:20 #-}
+sym	236:9:1-236:9:1	SymVirtualSemi
+kw	236:9:1-240:9:5	KwOpen
+kw	241:9:6-247:9:12	KwImport
+qid	248:9:13-264:9:29	248:9:13-253:9:18=Agda	253:9:18-261:9:26=Builtin	261:9:26-264:9:29=Nat
+sym	265:10:1-265:10:1	SymVirtualSemi
+kw	265:10:1-269:10:5	KwOpen
+kw	270:10:6-276:10:12	KwImport
+qid	277:10:13-298:10:34	277:10:13-282:10:18=Agda	282:10:18-290:10:26=Builtin	290:10:26-298:10:34=Equality
+sym	300:12:1-300:12:1	SymVirtualSemi
+kw	300:12:1-306:12:7	KwRecord
+id	307:12:8-311:12:12	Five
+sym	312:12:13-313:12:14	SymColon
+id	314:12:15-317:12:18	Set
+kw	318:12:19-323:12:24	KwWhere
+sym	326:13:3-326:13:3	SymOpenVirtualBrace
+kw	326:13:3-331:13:8	KwField
+sym	336:14:5-336:14:5	SymOpenVirtualBrace
+id	336:14:5-340:14:9	five
+sym	341:14:10-342:14:11	SymColon
+id	343:14:12-346:14:15	Nat
+sym	351:15:5-351:15:5	SymVirtualSemi
+sym	351:15:5-352:15:6	SymDot
+id	352:15:6-355:15:9	prf
+sym	356:15:10-357:15:11	SymColon
+id	358:15:12-362:15:16	five
+id	363:15:17-364:15:18	≡
+lit	365:15:19-366:15:20	LitNat	5
+comment	368:15:22-399:15:53	-- No corresponding projection!
+sym	401:17:1-401:17:1	SymCloseVirtualBrace
+sym	401:17:1-401:17:1	SymCloseVirtualBrace
+sym	401:17:1-401:17:1	SymVirtualSemi
+id	401:17:1-412:17:12	best-number
+sym	413:17:13-414:17:14	SymColon
+id	415:17:15-419:17:19	Five
+sym	420:18:1-420:18:1	SymVirtualSemi
+id	420:18:1-431:18:12	best-number
+sym	432:18:13-433:18:14	SymEqual
+sym	434:18:15-438:18:19	SymQuestionMark
+comment	439:18:20-461:18:42	-- C-c C-c (on result)
+comment	463:20:1-476:20:14	-- Error WAS:
+comment	477:21:1-519:21:43	-- Panic: Unbound name: NoIrrProj.Five.prf
+comment	520:22:1-551:22:32	-- [0,2,10]@5465979233139828506
+comment	552:23:1-604:23:53	-- when checking that the expression ? has type Five
+comment	606:25:1-642:25:37	-- Should give proper error message.
+comment	644:27:1-713:27:70	-- Cannot split on result here, because record has irrelevant fields,
+comment	714:28:1-749:28:36	-- but no corresponding projections
+comment	750:29:1-802:29:53	-- when checking that the expression ? has type Five
+comment	804:31:1-880:31:77	-- Update, Andreas, 2018-06-09: splitting on irrelevant fields is always ok.
+comment	881:32:1-899:32:19	-- Should succeed!
+comment	902:35:1-928:35:27	-- Testing similar errors:
+sym	930:37:1-930:37:1	SymVirtualSemi
+id	930:37:1-940:37:11	not-record
+sym	941:37:12-942:37:13	SymColon
+id	943:37:14-946:37:17	Set
+sym	947:38:1-947:38:1	SymVirtualSemi
+id	947:38:1-957:38:11	not-record
+sym	958:38:12-959:38:13	SymEqual
+sym	960:38:14-964:38:18	SymQuestionMark
+comment	966:40:1-1044:40:79	-- Cannot split on result here, because target type  Set  is not a record type
+comment	1045:41:1-1096:41:52	-- when checking that the expression ? has type Set
+#end	ok	69

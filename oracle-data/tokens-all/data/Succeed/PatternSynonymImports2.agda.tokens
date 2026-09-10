@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Succeed/PatternSynonymImports2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-30:1:30	PatternSynonymImports2
+kw	31:1:31-36:1:36	KwWhere
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-38:3:1	SymCloseVirtualBrace
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-42:3:5	KwOpen
+kw	43:3:6-49:3:12	KwImport
+id	50:3:13-65:3:28	PatternSynonyms
+kw	66:3:29-72:3:35	KwHiding
+sym	73:3:36-74:3:37	SymOpenParen
+id	74:3:37-78:3:41	test
+sym	78:3:41-79:3:42	SymCloseParen
+sym	80:4:1-80:4:1	SymVirtualSemi
+kw	80:4:1-84:4:5	KwOpen
+kw	85:4:6-91:4:12	KwImport
+id	92:4:13-113:4:34	PatternSynonymImports
+sym	115:6:1-115:6:1	SymVirtualSemi
+id	115:6:1-122:6:8	myzero'
+sym	123:6:9-124:6:10	SymEqual
+id	125:6:11-126:6:12	z
+sym	127:7:1-127:7:1	SymVirtualSemi
+id	127:7:1-135:7:9	myzero''
+sym	136:7:10-137:7:11	SymEqual
+id	138:7:12-144:7:18	myzero
+sym	146:9:1-146:9:1	SymVirtualSemi
+id	146:9:1-151:9:6	list2
+sym	152:9:7-153:9:8	SymColon
+id	154:9:9-158:9:13	List
+sym	159:9:14-160:9:15	SymUnderscore
+sym	161:10:1-161:10:1	SymVirtualSemi
+id	161:10:1-166:10:6	list2
+sym	167:10:7-168:10:8	SymEqual
+lit	169:10:9-170:10:10	LitNat	1
+id	171:10:11-172:10:12	∷
+id	173:10:13-175:10:15	[]
+sym	177:12:1-177:12:1	SymVirtualSemi
+id	177:12:1-181:12:5	test
+sym	182:12:6-183:12:7	SymColon
+id	184:12:8-185:12:9	ℕ
+sym	186:12:10-187:12:11	SymArrow
+id	188:12:12-189:12:13	ℕ
+sym	190:13:1-190:13:1	SymVirtualSemi
+id	190:13:1-194:13:5	test
+id	195:13:6-201:13:12	myzero
+sym	202:13:13-203:13:14	SymEqual
+lit	204:13:15-205:13:16	LitNat	0
+sym	206:14:1-206:14:1	SymVirtualSemi
+id	206:14:1-210:14:5	test
+id	211:14:6-213:14:8	sz
+sym	218:14:13-219:14:14	SymEqual
+lit	220:14:15-221:14:16	LitNat	1
+sym	222:15:1-222:15:1	SymVirtualSemi
+id	222:15:1-226:15:5	test
+sym	227:15:6-228:15:7	SymOpenParen
+id	228:15:7-230:15:9	ss
+id	231:15:10-232:15:11	x
+sym	232:15:11-233:15:12	SymCloseParen
+sym	234:15:13-235:15:14	SymEqual
+id	236:15:15-237:15:16	x
+#end	ok	61

@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Literate.lagda
+#filetype	TexFileType
+tex	1:1:1-2:2:1	\n
+tex	2:2:1-62:3:1	In literate Agda everything that is not inside a code block\n
+tex	62:3:1-87:4:1	is considered a comment.\n
+tex	87:4:1-88:5:1	\n
+markup	88:5:1-100:5:13	\\begin{code}
+sym	101:6:1-101:6:1	SymOpenVirtualBrace
+kw	101:6:1-107:6:7	KwModule
+id	108:6:8-116:6:16	Literate
+kw	117:6:17-122:6:22	KwWhere
+markup	123:7:1-133:7:11	\\end{code}
+tex	133:7:11-134:8:1	\n
+tex	134:8:1-135:9:1	\n
+tex	135:9:1-196:10:1	We can define the natural numbers as follows. First the type\n
+tex	196:10:1-197:11:1	\n
+markup	197:11:1-209:11:13	\\begin{code}
+sym	210:12:1-210:12:1	SymOpenVirtualBrace
+sym	210:12:1-210:12:1	SymCloseVirtualBrace
+sym	210:12:1-210:12:1	SymVirtualSemi
+kw	210:12:1-214:12:5	KwData
+id	215:12:6-218:12:9	Nat
+sym	219:12:10-220:12:11	SymColon
+id	221:12:12-224:12:15	Set
+kw	225:12:16-230:12:21	KwWhere
+markup	231:13:1-241:13:11	\\end{code}
+tex	241:13:11-242:14:1	\n
+tex	242:14:1-243:15:1	\n
+tex	243:15:1-269:16:1	and then the constructors\n
+tex	269:16:1-270:17:1	\n
+markup	270:17:1-282:17:13	\\begin{code}
+sym	285:18:3-285:18:3	SymOpenVirtualBrace
+id	285:18:3-289:18:7	zero
+sym	290:18:8-291:18:9	SymColon
+id	292:18:10-295:18:13	Nat
+sym	298:19:3-298:19:3	SymVirtualSemi
+id	298:19:3-301:19:6	suc
+sym	303:19:8-304:19:9	SymColon
+id	305:19:10-308:19:13	Nat
+sym	309:19:14-311:19:16	SymArrow
+id	312:19:17-315:19:20	Nat
+markup	316:20:1-326:20:11	\\end{code}
+tex	326:20:11-327:21:1	\n
+tex	327:21:1-328:22:1	\n
+markup	328:22:1-328:22:1	
+#end	ok	43

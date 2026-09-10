@@ -1,0 +1,34 @@
+#agda-tokens	1
+#file	Issue6972c.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-18:1:18	Issue6972c
+kw	19:1:19-24:1:24	KwWhere
+sym	26:3:1-26:3:1	SymOpenVirtualBrace
+sym	26:3:1-26:3:1	SymCloseVirtualBrace
+sym	26:3:1-26:3:1	SymVirtualSemi
+kw	26:3:1-30:3:5	KwOpen
+kw	31:3:6-37:3:12	KwImport
+qid	38:3:13-59:3:34	38:3:13-43:3:18=Agda	43:3:18-51:3:26=Builtin	51:3:26-59:3:34=Equality
+sym	61:5:1-61:5:1	SymVirtualSemi
+kw	61:5:1-65:5:5	KwOpen
+kw	66:5:6-72:5:12	KwImport
+id	73:5:13-83:5:23	Issue6972b
+id	84:5:24-87:5:27	Set
+sym	89:7:1-89:7:1	SymVirtualSemi
+kw	89:7:1-95:7:7	KwOpaque
+sym	98:8:3-98:8:3	SymOpenVirtualBrace
+kw	98:8:3-107:8:12	KwUnfolding
+id	108:8:13-109:8:14	B
+sym	113:10:3-113:10:3	SymVirtualSemi
+sym	113:10:3-114:10:4	SymUnderscore
+sym	115:10:5-116:10:6	SymColon
+id	117:10:7-118:10:8	B
+id	119:10:9-120:10:10	≡
+id	121:10:11-124:10:14	Set
+sym	127:11:3-127:11:3	SymVirtualSemi
+sym	127:11:3-128:11:4	SymUnderscore
+sym	129:11:5-130:11:6	SymEqual
+id	131:11:7-135:11:11	refl
+#end	ok	30

@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2536.lagda
+#filetype	TexFileType
+tex	1:1:1-14:2:1	\\nonstopmode\n
+tex	14:2:1-38:3:1	\\documentclass{article}\n
+tex	38:3:1-39:4:1	\n
+tex	39:4:1-57:5:1	\\usepackage{agda}\n
+tex	57:5:1-58:6:1	\n
+tex	58:6:1-75:7:1	\\begin{document}\n
+tex	75:7:1-76:8:1	\n
+markup	76:8:1-88:8:13	\\begin{code}
+sym	89:9:1-89:9:1	SymOpenVirtualBrace
+kw	89:9:1-95:9:7	KwModule
+sym	96:9:8-97:9:9	SymUnderscore
+kw	98:9:10-103:9:15	KwWhere
+sym	104:10:1-104:10:1	SymOpenVirtualBrace
+sym	104:10:1-104:10:1	SymCloseVirtualBrace
+sym	104:10:1-104:10:1	SymVirtualSemi
+id	104:10:1-106:10:3	id
+sym	107:10:4-108:10:5	SymColon
+sym	109:10:6-110:10:7	SymOpenBrace
+id	110:10:7-111:10:8	A
+sym	112:10:9-113:10:10	SymColon
+id	114:10:11-117:10:14	Set
+sym	117:10:14-118:10:15	SymCloseBrace
+sym	119:10:16-120:10:17	SymArrow
+id	121:10:18-122:10:19	A
+sym	123:10:20-124:10:21	SymArrow
+id	125:10:22-126:10:23	A
+sym	127:11:1-127:11:1	SymVirtualSemi
+id	127:11:1-129:11:3	id
+id	130:11:4-131:11:5	x
+sym	132:11:6-133:11:7	SymEqual
+id	134:11:8-135:11:9	x
+markup	136:12:1-146:12:11	\\end{code}
+tex	146:12:11-147:13:1	\n
+tex	147:13:1-148:14:1	\n
+tex	148:14:1-163:15:1	\\end{document}\n
+markup	163:15:1-163:15:1	
+#end	ok	36

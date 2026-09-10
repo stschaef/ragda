@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	Fail/Issue4200.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- Andreas, 2019-12-03, issue #4200 reported and testcase by nad
+sym	67:3:1-67:3:1	SymOpenVirtualBrace
+sym	67:3:1-70:3:4	SymOpenPragma
+kw	71:3:5-78:3:12	KwOPTIONS
+str	79:3:13-88:3:22	--erasure
+sym	89:3:23-92:3:26	SymClosePragma
+sym	94:5:1-94:5:1	SymVirtualSemi
+kw	94:5:1-98:5:5	KwOpen
+kw	99:5:6-105:5:12	KwImport
+qid	106:5:13-123:5:30	106:5:13-111:5:18=Agda	111:5:18-119:5:26=Builtin	119:5:26-123:5:30=Bool
+sym	125:7:1-125:7:1	SymVirtualSemi
+kw	125:7:1-129:7:5	KwData
+id	130:7:6-131:7:7	D
+sym	132:7:8-133:7:9	SymColon
+id	134:7:10-137:7:13	Set
+kw	138:7:14-143:7:19	KwWhere
+sym	146:8:3-146:8:3	SymOpenVirtualBrace
+id	146:8:3-148:8:5	c₁
+sym	149:8:6-150:8:7	SymColon
+id	151:8:8-152:8:9	D
+sym	155:9:3-155:9:3	SymVirtualSemi
+sym	155:9:3-156:9:4	SymAs
+lit	156:9:4-157:9:5	LitNat	0
+id	158:9:6-160:9:8	c₂
+sym	161:9:9-162:9:10	SymColon
+id	163:9:11-164:9:12	D
+sym	166:11:1-166:11:1	SymCloseVirtualBrace
+sym	166:11:1-166:11:1	SymVirtualSemi
+id	166:11:1-167:11:2	f
+sym	168:11:3-169:11:4	SymColon
+id	170:11:5-171:11:6	D
+sym	172:11:7-173:11:8	SymArrow
+id	174:11:9-178:11:13	Bool
+sym	179:12:1-179:12:1	SymVirtualSemi
+id	179:12:1-180:12:2	f
+id	181:12:3-183:12:5	c₁
+sym	184:12:6-185:12:7	SymEqual
+id	186:12:8-190:12:12	true
+sym	191:13:1-191:13:1	SymVirtualSemi
+id	191:13:1-192:13:2	f
+id	193:13:3-195:13:5	c₂
+sym	196:13:6-197:13:7	SymEqual
+id	198:13:8-203:13:13	false
+sym	205:15:1-205:15:1	SymVirtualSemi
+sym	205:15:1-206:15:2	SymAs
+lit	206:15:2-207:15:3	LitNat	0
+sym	208:15:4-209:15:5	SymUnderscore
+sym	210:15:6-211:15:7	SymColon
+id	212:15:8-213:15:9	D
+sym	214:16:1-214:16:1	SymVirtualSemi
+sym	214:16:1-215:16:2	SymUnderscore
+sym	216:16:3-217:16:4	SymEqual
+id	218:16:5-220:16:7	c₂
+comment	222:16:9-228:16:15	-- OK.
+sym	230:18:1-230:18:1	SymVirtualSemi
+sym	230:18:1-231:18:2	SymUnderscore
+sym	232:18:3-233:18:4	SymColon
+id	234:18:5-235:18:6	D
+sym	236:19:1-236:19:1	SymVirtualSemi
+sym	236:19:1-237:19:2	SymUnderscore
+sym	238:19:3-239:19:4	SymEqual
+id	240:19:5-242:19:7	c₂
+comment	244:19:9-259:19:24	-- Not allowed.
+comment	261:21:1-279:21:19	-- Expected error:
+comment	281:23:1-343:23:63	-- Identifier c₂ is declared erased, so it cannot be used here
+comment	344:24:1-394:24:51	-- when checking that the expression c₂ has type D
+#end	ok	66

@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	IrrelevantLet.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2011-10-02
+sym	24:2:1-24:2:1	SymOpenVirtualBrace
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-44:2:21	IrrelevantLet
+kw	45:2:22-50:2:27	KwWhere
+sym	52:4:1-52:4:1	SymOpenVirtualBrace
+sym	52:4:1-52:4:1	SymCloseVirtualBrace
+sym	52:4:1-52:4:1	SymVirtualSemi
+kw	52:4:1-61:4:10	KwPostulate
+sym	64:5:3-64:5:3	SymOpenVirtualBrace
+id	64:5:3-65:5:4	A
+sym	66:5:5-67:5:6	SymColon
+id	68:5:7-71:5:10	Set
+sym	73:7:1-73:7:1	SymCloseVirtualBrace
+sym	73:7:1-73:7:1	SymVirtualSemi
+id	73:7:1-77:7:5	test
+sym	78:7:6-79:7:7	SymColon
+sym	80:7:8-81:7:9	SymOpenParen
+sym	81:7:9-82:7:10	SymDot
+id	82:7:10-83:7:11	A
+sym	84:7:12-85:7:13	SymArrow
+id	86:7:14-87:7:15	A
+sym	87:7:15-88:7:16	SymCloseParen
+sym	89:7:17-90:7:18	SymArrow
+sym	91:7:19-92:7:20	SymDot
+id	92:7:20-93:7:21	A
+sym	94:7:22-95:7:23	SymArrow
+id	96:7:24-97:7:25	A
+sym	98:8:1-98:8:1	SymVirtualSemi
+id	98:8:1-102:8:5	test
+sym	103:8:6-104:8:7	SymEqual
+sym	105:8:8-106:8:9	SymLambda
+id	107:8:10-108:8:11	f
+id	109:8:12-110:8:13	a
+sym	111:8:14-112:8:15	SymArrow
+kw	122:9:10-125:9:13	KwLet
+sym	126:9:14-126:9:14	SymOpenVirtualBrace
+sym	126:9:14-127:9:15	SymDot
+id	127:9:15-128:9:16	b
+sym	129:9:17-130:9:18	SymColon
+id	131:9:19-132:9:20	A
+sym	146:10:14-146:10:14	SymVirtualSemi
+id	146:10:14-147:10:15	b
+sym	149:10:17-150:10:18	SymEqual
+id	151:10:19-152:10:20	f
+id	153:10:21-154:10:22	a
+sym	164:11:10-164:11:10	SymCloseVirtualBrace
+kw	164:11:10-166:11:12	KwIn
+id	168:11:14-169:11:15	f
+id	170:11:16-171:11:17	a
+#end	ok	50

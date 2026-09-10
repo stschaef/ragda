@@ -1,0 +1,118 @@
+#agda-tokens	1
+#file	InjectivityHITs.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-65:3:38	40:3:13-45:3:18=Agda	45:3:18-53:3:26=Builtin	53:3:26-61:3:34=Cubical	61:3:34-65:3:38=Path
+sym	66:4:1-66:4:1	SymVirtualSemi
+kw	66:4:1-70:4:5	KwOpen
+kw	71:4:6-77:4:12	KwImport
+qid	78:4:13-92:4:27	78:4:13-83:4:18=Agda	83:4:18-92:4:27=Primitive
+sym	93:5:1-93:5:1	SymVirtualSemi
+kw	93:5:1-97:5:5	KwOpen
+kw	98:5:6-104:5:12	KwImport
+qid	105:5:13-127:5:35	105:5:13-110:5:18=Agda	110:5:18-120:5:28=Primitive	120:5:28-127:5:35=Cubical
+sym	128:6:1-128:6:1	SymVirtualSemi
+kw	128:6:1-132:6:5	KwOpen
+kw	133:6:6-139:6:12	KwImport
+qid	140:6:13-157:6:30	140:6:13-145:6:18=Agda	145:6:18-153:6:26=Builtin	153:6:26-157:6:30=Bool
+sym	159:8:1-159:8:1	SymVirtualSemi
+kw	159:8:1-167:8:9	KwVariable
+sym	170:9:3-170:9:3	SymOpenVirtualBrace
+id	170:9:3-171:9:4	a
+id	172:9:5-173:9:6	p
+sym	182:9:15-183:9:16	SymColon
+id	184:9:17-189:9:22	Level
+sym	192:10:3-192:10:3	SymVirtualSemi
+id	192:10:3-193:10:4	A
+sym	204:10:15-205:10:16	SymColon
+id	206:10:17-209:10:20	Set
+id	210:10:21-211:10:22	a
+sym	214:11:3-214:11:3	SymVirtualSemi
+id	214:11:3-215:11:4	P
+sym	226:11:15-227:11:16	SymColon
+id	228:11:17-229:11:18	A
+sym	230:11:19-231:11:20	SymArrow
+id	232:11:21-235:11:24	Set
+id	236:11:25-237:11:26	p
+sym	240:12:3-240:12:3	SymVirtualSemi
+id	240:12:3-241:12:4	x
+id	242:12:5-243:12:6	y
+sym	244:12:7-245:12:8	SymColon
+id	246:12:9-247:12:10	A
+sym	249:14:1-249:14:1	SymCloseVirtualBrace
+sym	249:14:1-249:14:1	SymVirtualSemi
+id	249:14:1-253:14:5	refl
+sym	254:14:6-255:14:7	SymColon
+id	256:14:8-257:14:9	x
+id	258:14:10-259:14:11	≡
+id	260:14:12-261:14:13	x
+sym	262:15:1-262:15:1	SymVirtualSemi
+id	262:15:1-266:15:5	refl
+sym	267:15:6-268:15:7	SymOpenBrace
+id	268:15:7-269:15:8	x
+sym	270:15:9-271:15:10	SymEqual
+id	272:15:11-273:15:12	x
+sym	273:15:12-274:15:13	SymCloseBrace
+sym	275:15:14-276:15:15	SymEqual
+sym	277:15:16-278:15:17	SymLambda
+sym	279:15:18-280:15:19	SymUnderscore
+sym	281:15:20-282:15:21	SymArrow
+id	283:15:22-284:15:23	x
+sym	288:19:1-288:19:1	SymVirtualSemi
+kw	288:19:1-292:19:5	KwData
+id	293:19:6-301:19:14	Interval
+sym	302:19:15-303:19:16	SymColon
+id	304:19:17-307:19:20	Set
+kw	308:19:21-313:19:26	KwWhere
+sym	316:20:3-316:20:3	SymOpenVirtualBrace
+id	316:20:3-320:20:7	left
+id	321:20:8-326:20:13	right
+sym	327:20:14-328:20:15	SymColon
+id	329:20:16-337:20:24	Interval
+sym	340:21:3-340:21:3	SymVirtualSemi
+id	340:21:3-344:21:7	line
+sym	345:21:8-346:21:9	SymColon
+id	347:21:10-351:21:14	left
+id	352:21:15-353:21:16	≡
+id	354:21:17-359:21:22	right
+sym	361:23:1-361:23:1	SymCloseVirtualBrace
+sym	361:23:1-361:23:1	SymVirtualSemi
+id	361:23:1-363:23:3	h2
+sym	364:23:4-365:23:5	SymColon
+id	366:23:6-370:23:10	Bool
+sym	371:23:11-372:23:12	SymArrow
+id	373:23:13-381:23:21	Interval
+sym	382:24:1-382:24:1	SymVirtualSemi
+id	382:24:1-384:24:3	h2
+id	385:24:4-389:24:8	true
+sym	390:24:9-391:24:10	SymEqual
+id	392:24:11-396:24:15	left
+sym	397:25:1-397:25:1	SymVirtualSemi
+id	397:25:1-399:25:3	h2
+id	400:25:4-405:25:9	false
+sym	406:25:10-407:25:11	SymEqual
+id	408:25:12-413:25:17	right
+comment	415:27:1-466:27:52	-- `left` and `right` are distinct canonical forms,
+comment	467:28:1-505:28:39	-- so `h2 ? = left` imples `? = true`.
+comment	506:29:1-508:29:3	--
+comment	509:30:1-568:30:60	-- Added this test to make sure we do not always give up on
+comment	569:31:1-605:31:37	-- injectivity when targeting a HIT.
+sym	606:32:1-606:32:1	SymVirtualSemi
+sym	606:32:1-607:32:2	SymUnderscore
+sym	608:32:3-609:32:4	SymColon
+id	610:32:5-612:32:7	h2
+sym	613:32:8-614:32:9	SymUnderscore
+id	615:32:10-616:32:11	≡
+id	617:32:12-621:32:16	left
+sym	622:33:1-622:33:1	SymVirtualSemi
+sym	622:33:1-623:33:2	SymUnderscore
+sym	624:33:3-625:33:4	SymEqual
+id	626:33:5-630:33:9	refl
+#end	ok	114

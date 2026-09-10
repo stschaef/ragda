@@ -1,0 +1,105 @@
+#agda-tokens	1
+#file	Issue1899-coind.agda
+#filetype	AgdaFileType
+comment	1:1:1-66:1:66	-- Andreas, 2017-01-13, regression introduced by the fix of #1899
+comment	67:2:1-99:2:33	-- test case and report by Nisse
+comment	101:4:1-130:4:30	-- {-# OPTIONS -v term:40 #-}
+sym	131:5:1-131:5:1	SymOpenVirtualBrace
+sym	131:5:1-134:5:4	SymOpenPragma
+kw	135:5:5-142:5:12	KwOPTIONS
+str	143:5:13-156:5:26	--guardedness
+str	157:5:27-170:5:40	--sized-types
+sym	171:5:41-174:5:44	SymClosePragma
+sym	176:7:1-176:7:1	SymVirtualSemi
+kw	176:7:1-180:7:5	KwOpen
+kw	181:7:6-187:7:12	KwImport
+qid	188:7:13-205:7:30	188:7:13-193:7:18=Agda	193:7:18-201:7:26=Builtin	201:7:26-205:7:30=Size
+sym	207:9:1-207:9:1	SymVirtualSemi
+kw	207:9:1-213:9:7	KwMutual
+sym	217:11:3-217:11:3	SymOpenVirtualBrace
+id	217:11:3-218:11:4	D
+sym	219:11:5-220:11:6	SymColon
+id	221:11:7-225:11:11	Size
+sym	226:11:12-227:11:13	SymArrow
+id	228:11:14-231:11:17	Set
+sym	234:12:3-234:12:3	SymVirtualSemi
+id	234:12:3-235:12:4	D
+id	236:12:5-237:12:6	i
+sym	238:12:7-239:12:8	SymEqual
+id	240:12:9-242:12:11	D′
+id	243:12:12-244:12:13	i
+sym	248:14:3-248:14:3	SymVirtualSemi
+kw	248:14:3-254:14:9	KwRecord
+id	255:14:10-257:14:12	D′
+sym	258:14:13-259:14:14	SymOpenParen
+id	259:14:14-260:14:15	i
+sym	261:14:16-262:14:17	SymColon
+id	263:14:18-267:14:22	Size
+sym	267:14:22-268:14:23	SymCloseParen
+sym	269:14:24-270:14:25	SymColon
+id	271:14:26-274:14:29	Set
+kw	275:14:30-280:14:35	KwWhere
+sym	285:15:5-285:15:5	SymOpenVirtualBrace
+kw	285:15:5-296:15:16	KwCoInductive
+sym	301:16:5-301:16:5	SymVirtualSemi
+kw	301:16:5-306:16:10	KwField
+sym	313:17:7-313:17:7	SymOpenVirtualBrace
+id	313:17:7-318:17:12	force
+sym	319:17:13-320:17:14	SymColon
+sym	321:17:15-322:17:16	SymOpenBrace
+id	322:17:16-323:17:17	j
+sym	324:17:18-325:17:19	SymColon
+id	326:17:20-331:17:25	Size<
+id	332:17:26-333:17:27	i
+sym	333:17:27-334:17:28	SymCloseBrace
+sym	335:17:29-336:17:30	SymArrow
+id	337:17:31-338:17:32	D
+id	339:17:33-340:17:34	j
+sym	342:19:1-342:19:1	SymCloseVirtualBrace
+sym	342:19:1-342:19:1	SymCloseVirtualBrace
+sym	342:19:1-342:19:1	SymCloseVirtualBrace
+sym	342:19:1-342:19:1	SymVirtualSemi
+id	342:19:1-346:19:5	test
+sym	347:19:6-348:19:7	SymColon
+id	349:19:8-351:19:10	D′
+id	352:19:11-353:19:12	∞
+sym	354:20:1-354:20:1	SymVirtualSemi
+qid	354:20:1-362:20:9	354:20:1-357:20:4=D′	357:20:4-362:20:9=force
+id	363:20:10-367:20:14	test
+sym	368:20:15-369:20:16	SymEqual
+id	370:20:17-374:20:21	test
+comment	376:22:1-417:22:42	-- Same without sizes (they are not used)
+sym	419:24:1-419:24:1	SymVirtualSemi
+kw	419:24:1-425:24:7	KwMutual
+sym	428:25:3-428:25:3	SymOpenVirtualBrace
+id	428:25:3-429:25:4	E
+sym	430:25:5-431:25:6	SymEqual
+id	432:25:7-434:25:9	E'
+sym	437:26:3-437:26:3	SymVirtualSemi
+kw	437:26:3-443:26:9	KwRecord
+id	444:26:10-446:26:12	E'
+sym	447:26:13-448:26:14	SymColon
+id	449:26:15-452:26:18	Set
+kw	453:26:19-458:26:24	KwWhere
+sym	463:27:5-463:27:5	SymOpenVirtualBrace
+kw	463:27:5-474:27:16	KwCoInductive
+sym	479:28:5-479:28:5	SymVirtualSemi
+kw	479:28:5-484:28:10	KwField
+sym	485:28:11-485:28:11	SymOpenVirtualBrace
+id	485:28:11-490:28:16	force
+sym	491:28:17-492:28:18	SymColon
+id	493:28:19-494:28:20	E
+sym	496:30:1-496:30:1	SymCloseVirtualBrace
+sym	496:30:1-496:30:1	SymCloseVirtualBrace
+sym	496:30:1-496:30:1	SymCloseVirtualBrace
+sym	496:30:1-496:30:1	SymVirtualSemi
+id	496:30:1-501:30:6	testE
+sym	502:30:7-503:30:8	SymColon
+id	504:30:9-506:30:11	E'
+sym	507:31:1-507:31:1	SymVirtualSemi
+qid	507:31:1-515:31:9	507:31:1-510:31:4=E'	510:31:4-515:31:9=force
+id	516:31:10-521:31:15	testE
+sym	522:31:16-523:31:17	SymEqual
+id	524:31:18-529:31:23	testE
+comment	531:33:1-577:33:47	-- Both should succeed, no termination errors.
+#end	ok	101

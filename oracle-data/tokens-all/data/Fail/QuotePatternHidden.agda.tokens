@@ -1,0 +1,31 @@
+#agda-tokens	1
+#file	Fail/QuotePatternHidden.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-09-27
+sym	25:3:1-25:3:1	SymOpenVirtualBrace
+kw	25:3:1-29:3:5	KwOpen
+kw	30:3:6-36:3:12	KwImport
+qid	37:3:13-53:3:29	37:3:13-42:3:18=Agda	42:3:18-50:3:26=Builtin	50:3:26-53:3:29=Nat
+sym	54:4:1-54:4:1	SymVirtualSemi
+kw	54:4:1-58:4:5	KwOpen
+kw	59:4:6-65:4:12	KwImport
+qid	66:4:13-89:4:36	66:4:13-71:4:18=Agda	71:4:18-79:4:26=Builtin	79:4:26-89:4:36=Reflection
+sym	91:6:1-91:6:1	SymVirtualSemi
+id	91:6:1-95:6:5	test
+sym	96:6:6-97:6:7	SymColon
+id	98:6:8-102:6:12	Name
+sym	103:6:13-104:6:14	SymArrow
+id	105:6:15-109:6:19	Set₁
+sym	110:7:1-110:7:1	SymVirtualSemi
+id	110:7:1-114:7:5	test
+sym	115:7:6-116:7:7	SymOpenParen
+kw	116:7:7-121:7:12	KwQuote
+sym	122:7:13-123:7:14	SymOpenBrace
+id	123:7:14-127:7:18	zero
+sym	127:7:18-128:7:19	SymCloseBrace
+sym	128:7:19-129:7:20	SymCloseParen
+sym	130:7:21-131:7:22	SymEqual
+id	132:7:23-135:7:26	Set
+comment	137:9:1-184:9:48	-- `quote' expects an unambiguous defined name,
+comment	185:10:1-221:10:37	-- but here the argument is implicit
+#end	ok	27

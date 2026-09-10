@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Issue2233.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2016-10-03, issue #2233
+comment	37:2:1-98:2:62	-- Positivity check should return the same result when change
+comment	99:3:1-157:3:59	-- all involved definitions from non-abstract to abstract.
+sym	159:5:1-159:5:1	SymOpenVirtualBrace
+kw	159:5:1-167:5:9	KwAbstract
+sym	170:6:3-170:6:3	SymOpenVirtualBrace
+kw	170:6:3-174:6:7	KwData
+id	175:6:8-182:6:15	Functor
+sym	183:6:16-184:6:17	SymColon
+id	185:6:18-188:6:21	Set
+kw	189:6:22-194:6:27	KwWhere
+sym	199:7:5-199:7:5	SymOpenVirtualBrace
+id	199:7:5-201:7:7	Id
+sym	202:7:8-203:7:9	SymColon
+id	204:7:10-211:7:17	Functor
+sym	215:9:3-215:9:3	SymCloseVirtualBrace
+sym	215:9:3-215:9:3	SymVirtualSemi
+id	215:9:3-218:9:6	_·_
+sym	219:9:7-220:9:8	SymColon
+id	221:9:9-228:9:16	Functor
+sym	229:9:17-230:9:18	SymArrow
+id	231:9:19-234:9:22	Set
+sym	235:9:23-236:9:24	SymArrow
+id	237:9:25-240:9:28	Set
+sym	243:10:3-243:10:3	SymVirtualSemi
+id	243:10:3-245:10:5	Id
+id	246:10:6-247:10:7	·
+id	248:10:8-249:10:9	A
+sym	250:10:10-251:10:11	SymEqual
+id	252:10:12-253:10:13	A
+sym	257:12:3-257:12:3	SymVirtualSemi
+kw	257:12:3-261:12:7	KwData
+id	262:12:8-263:12:9	ν
+sym	264:12:10-265:12:11	SymOpenParen
+id	265:12:11-266:12:12	F
+sym	267:12:13-268:12:14	SymColon
+id	269:12:15-276:12:22	Functor
+sym	276:12:22-277:12:23	SymCloseParen
+sym	278:12:24-279:12:25	SymColon
+id	280:12:26-283:12:29	Set
+kw	284:12:30-289:12:35	KwWhere
+sym	294:13:5-294:13:5	SymOpenVirtualBrace
+id	294:13:5-297:13:8	inn
+sym	298:13:9-299:13:10	SymColon
+id	300:13:11-301:13:12	F
+id	302:13:13-303:13:14	·
+id	304:13:15-305:13:16	ν
+id	306:13:17-307:13:18	F
+sym	308:13:19-309:13:20	SymArrow
+id	310:13:21-311:13:22	ν
+id	312:13:23-313:13:24	F
+comment	315:15:1-345:15:31	-- Should positivity check ok.
+#end	ok	52

@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/MissingDefinition.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-19:1:19	--safe
+sym	20:1:20-23:1:23	SymClosePragma
+sym	24:2:1-24:2:1	SymVirtualSemi
+kw	24:2:1-30:2:7	KwModule
+id	31:2:8-48:2:25	MissingDefinition
+kw	49:2:26-54:2:31	KwWhere
+sym	56:4:1-56:4:1	SymOpenVirtualBrace
+sym	56:4:1-56:4:1	SymCloseVirtualBrace
+sym	56:4:1-56:4:1	SymVirtualSemi
+id	56:4:1-57:4:2	T
+id	58:4:3-59:4:4	,
+id	60:4:5-61:4:6	U
+sym	62:4:7-63:4:8	SymColon
+id	64:4:9-67:4:12	Set
+sym	68:4:13-70:4:15	SymArrow
+id	71:4:16-74:4:19	Set
+#end	ok	19

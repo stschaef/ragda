@@ -1,0 +1,49 @@
+#agda-tokens	1
+#file	interaction/Issue1653.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-06-20
+comment	24:2:1-57:2:34	-- Issue #1653 reported by Jesper
+comment	58:3:1-131:3:74	-- Fixed by Ulf's AIM XXIII code sprint "instantiating module parameters"
+sym	133:5:1-133:5:1	SymOpenVirtualBrace
+kw	133:5:1-137:5:5	KwOpen
+kw	138:5:6-144:5:12	KwImport
+qid	145:5:13-160:5:28	145:5:13-152:5:20=Common	152:5:20-160:5:28=Equality
+sym	162:7:1-162:7:1	SymVirtualSemi
+kw	162:7:1-168:7:7	KwModule
+sym	169:7:8-170:7:9	SymUnderscore
+sym	171:7:10-172:7:11	SymOpenParen
+id	172:7:11-173:7:12	A
+sym	174:7:13-175:7:14	SymColon
+id	176:7:15-180:7:19	Set₁
+sym	180:7:19-181:7:20	SymCloseParen
+kw	182:7:21-187:7:26	KwWhere
+comment	191:9:3-260:9:72	-- Matching on refl works with new instantiateable module parameters.
+sym	264:11:3-264:11:3	SymOpenVirtualBrace
+id	264:11:3-268:11:7	test
+sym	269:11:8-270:11:9	SymColon
+id	271:11:10-272:11:11	A
+id	273:11:12-274:11:13	≡
+id	275:11:14-278:11:17	Set
+sym	279:11:18-280:11:19	SymArrow
+id	281:11:20-285:11:24	Set₁
+sym	288:12:3-288:12:3	SymVirtualSemi
+id	288:12:3-292:12:7	test
+id	293:12:8-297:12:12	refl
+sym	298:12:13-299:12:14	SymEqual
+id	300:12:15-301:12:16	A
+comment	305:14:3-345:14:43	-- Case splitting thus should also work.
+sym	349:16:3-349:16:3	SymVirtualSemi
+id	349:16:3-352:16:6	foo
+sym	353:16:7-354:16:8	SymColon
+id	355:16:9-356:16:10	A
+id	357:16:11-358:16:12	≡
+id	359:16:13-362:16:16	Set
+sym	363:16:17-364:16:18	SymArrow
+id	365:16:19-369:16:23	Set₁
+sym	372:17:3-372:17:3	SymVirtualSemi
+id	372:17:3-375:17:6	foo
+id	376:17:7-377:17:8	e
+sym	378:17:9-379:17:10	SymEqual
+sym	380:17:11-385:17:16	SymQuestionMark
+comment	386:17:17-396:17:27	-- C-c C-c
+#end	ok	45

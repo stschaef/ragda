@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	interaction/Issue3264.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2018-10-15, issue #3264 reported by Guillaume Brunerie
+comment	69:3:1-146:3:78	-- Refine should not say "cannot refine" just because of a termination error.
+sym	148:5:1-148:5:1	SymOpenVirtualBrace
+id	148:5:1-149:5:2	f
+sym	150:5:3-151:5:4	SymColon
+id	152:5:5-155:5:8	Set
+sym	156:5:9-157:5:10	SymArrow
+id	158:5:11-161:5:14	Set
+sym	162:6:1-162:6:1	SymVirtualSemi
+id	162:6:1-163:6:2	f
+id	164:6:3-165:6:4	A
+sym	166:6:5-167:6:6	SymEqual
+sym	168:6:7-173:6:12	SymQuestionMark
+comment	175:6:14-185:6:24	-- C-c C-r
+comment	187:8:1-206:8:20	-- EXPECTED ANSWER:
+comment	207:9:1-209:9:3	--
+comment	210:10:1-221:10:12	-- ?1 : Set
+comment	222:11:1-285:11:64	-- ———— Errors ————————————————————————————————————————————————
+comment	286:12:1-345:12:60	-- Termination checking failed for the following functions:
+comment	346:13:1-352:13:7	--   f
+comment	353:14:1-374:14:22	-- Problematic calls:
+comment	375:15:1-394:15:20	--   f (?1 (A = A))
+comment	395:16:1-448:16:54	-- when checking that the expression f ? has type Set
+#end	ok	23

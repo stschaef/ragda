@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	interaction/Issue1268.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	14:3:3-14:3:3	SymOpenVirtualBrace
+id	14:3:3-15:3:4	A
+sym	16:3:5-17:3:6	SymColon
+id	18:3:7-21:3:10	Set
+sym	24:4:3-24:4:3	SymVirtualSemi
+id	24:4:3-25:4:4	F
+sym	26:4:5-27:4:6	SymColon
+sym	28:4:7-29:4:8	SymOpenBrace
+id	30:4:9-31:4:10	x
+sym	32:4:11-33:4:12	SymColon
+id	34:4:13-35:4:14	A
+sym	36:4:15-37:4:16	SymCloseBrace
+sym	38:4:17-39:4:18	SymArrow
+id	40:4:19-43:4:22	Set
+sym	46:5:3-46:5:3	SymVirtualSemi
+id	46:5:3-47:5:4	G
+sym	48:5:5-49:5:6	SymColon
+sym	50:5:7-51:5:8	SymDoubleOpenBrace True
+id	52:5:9-53:5:10	x
+sym	54:5:11-55:5:12	SymColon
+id	56:5:13-57:5:14	A
+sym	58:5:15-59:5:16	SymDoubleCloseBrace True
+sym	60:5:17-61:5:18	SymArrow
+id	62:5:19-65:5:22	Set
+#end	ok	26

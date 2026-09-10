@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/FunSortOmegaLevelUniv.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-17, issue #6648
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-41:3:4	SymOpenPragma
+kw	42:3:5-49:3:12	KwOPTIONS
+str	50:3:13-66:3:29	--level-universe
+sym	67:3:30-70:3:33	SymClosePragma
+sym	72:5:1-72:5:1	SymVirtualSemi
+kw	72:5:1-76:5:5	KwOpen
+qid	77:5:6-91:5:20	77:5:6-82:5:11=Agda	82:5:11-91:5:20=Primitive
+sym	93:7:1-93:7:1	SymVirtualSemi
+sym	93:7:1-94:7:2	SymUnderscore
+sym	95:7:3-96:7:4	SymColon
+sym	97:7:5-98:7:6	SymUnderscore
+sym	99:7:7-100:7:8	SymArrow
+id	101:7:9-104:7:12	Set
+sym	105:7:13-106:7:14	SymArrow
+id	107:7:15-111:7:19	Setω
+sym	112:8:1-112:8:1	SymVirtualSemi
+sym	112:8:1-113:8:2	SymUnderscore
+sym	114:8:3-115:8:4	SymEqual
+sym	116:8:5-117:8:6	SymLambda
+id	118:8:7-119:8:8	A
+id	120:8:9-121:8:10	B
+sym	122:8:11-123:8:12	SymArrow
+id	124:8:13-125:8:14	A
+sym	126:8:15-127:8:16	SymArrow
+id	128:8:17-129:8:18	B
+comment	131:10:1-192:10:62	-- Should not be solved as it can be either Setω or LevelUniv
+#end	ok	28

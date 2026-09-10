@@ -1,0 +1,20 @@
+#agda-tokens	1
+#file	Issue3256.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- Jesper, 2018-11-23: Unsolved metas are turned into postulates
+comment	66:2:1-134:2:69	-- when --allow-unsolved-metas is enabled, but there was no internal
+comment	135:3:1-173:3:39	-- representation of postulated sorts.
+sym	175:5:1-175:5:1	SymOpenVirtualBrace
+kw	175:5:1-181:5:7	KwModule
+id	182:5:8-191:5:17	Issue3256
+kw	192:5:18-197:5:23	KwWhere
+sym	199:7:1-199:7:1	SymOpenVirtualBrace
+sym	199:7:1-199:7:1	SymCloseVirtualBrace
+sym	199:7:1-199:7:1	SymVirtualSemi
+kw	199:7:1-203:7:5	KwOpen
+kw	204:7:6-210:7:12	KwImport
+qid	211:7:13-222:7:24	211:7:13-221:7:23=Issue3256	221:7:23-222:7:24=B
+comment	224:9:1-231:9:8	-- WAS:
+comment	232:10:1-295:10:64	-- An internal error has occurred. Please report this as a bug.
+comment	296:11:1-362:11:67	-- Location of the error: src/full/Agda/TypeChecking/Reduce.hs:149
+#end	ok	16

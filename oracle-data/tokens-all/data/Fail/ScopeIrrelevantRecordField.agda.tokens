@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	Fail/ScopeIrrelevantRecordField.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-40:1:40	--no-irrelevant-projections
+sym	41:1:41-44:1:44	SymClosePragma
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-52:3:7	KwModule
+id	53:3:8-79:3:34	ScopeIrrelevantRecordField
+kw	80:3:35-85:3:40	KwWhere
+sym	87:5:1-87:5:1	SymOpenVirtualBrace
+sym	87:5:1-87:5:1	SymCloseVirtualBrace
+sym	87:5:1-87:5:1	SymVirtualSemi
+kw	87:5:1-93:5:7	KwRecord
+id	94:5:8-97:5:11	Bla
+sym	98:5:12-99:5:13	SymColon
+id	100:5:14-104:5:18	Set1
+kw	105:5:19-110:5:24	KwWhere
+sym	113:6:3-113:6:3	SymOpenVirtualBrace
+kw	113:6:3-124:6:14	KwConstructor
+id	125:6:15-130:6:20	mkBla
+sym	133:7:3-133:7:3	SymVirtualSemi
+kw	133:7:3-138:7:8	KwField
+sym	143:8:5-143:8:5	SymOpenVirtualBrace
+sym	143:8:5-144:8:6	SymDot
+id	144:8:6-148:8:10	bla0
+id	149:8:11-153:8:15	bla1
+sym	154:8:16-155:8:17	SymDot
+sym	155:8:17-156:8:18	SymOpenBrace
+id	156:8:18-160:8:22	bla2
+id	161:8:23-165:8:27	bla3
+sym	165:8:27-166:8:28	SymCloseBrace
+sym	167:8:29-168:8:30	SymOpenBrace
+id	168:8:30-172:8:34	bla4
+sym	173:8:35-174:8:36	SymDot
+id	174:8:36-178:8:40	bla5
+sym	178:8:40-179:8:41	SymCloseBrace
+sym	180:8:42-181:8:43	SymColon
+id	182:8:44-185:8:47	Set
+sym	187:10:1-187:10:1	SymCloseVirtualBrace
+sym	187:10:1-187:10:1	SymCloseVirtualBrace
+sym	187:10:1-187:10:1	SymVirtualSemi
+id	187:10:1-192:10:6	bla0'
+sym	193:10:7-194:10:8	SymColon
+id	195:10:9-198:10:12	Bla
+sym	199:10:13-201:10:15	SymArrow
+id	202:10:16-205:10:19	Set
+sym	206:11:1-206:11:1	SymVirtualSemi
+id	206:11:1-211:11:6	bla0'
+sym	212:11:7-213:11:8	SymEqual
+qid	214:11:9-222:11:17	214:11:9-218:11:13=Bla	218:11:13-222:11:17=bla0
+comment	224:13:1-266:13:43	-- WAS: should fail with bla0 not in scope
+comment	267:14:1-318:14:52	-- NOW: should complain about irrelevant projection
+#end	ok	52

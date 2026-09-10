@@ -1,0 +1,57 @@
+#agda-tokens	1
+#file	interaction/Issue1325a.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-10-23
+comment	24:2:1-64:2:41	-- We want to split on hidden variables.
+sym	66:4:1-66:4:1	SymOpenVirtualBrace
+kw	66:4:1-70:4:5	KwData
+id	71:4:6-72:4:7	ℕ
+sym	73:4:8-74:4:9	SymColon
+id	75:4:10-78:4:13	Set
+kw	79:4:14-84:4:19	KwWhere
+sym	87:5:3-87:5:3	SymOpenVirtualBrace
+id	87:5:3-91:5:7	zero
+sym	92:5:8-93:5:9	SymColon
+id	94:5:10-95:5:11	ℕ
+sym	98:6:3-98:6:3	SymVirtualSemi
+id	98:6:3-101:6:6	suc
+sym	103:6:8-104:6:9	SymColon
+id	105:6:10-106:6:11	ℕ
+sym	107:6:12-108:6:13	SymArrow
+id	109:6:14-110:6:15	ℕ
+sym	112:8:1-112:8:1	SymCloseVirtualBrace
+sym	112:8:1-112:8:1	SymVirtualSemi
+id	112:8:1-113:8:2	f
+sym	114:8:3-115:8:4	SymColon
+sym	116:8:5-117:8:6	SymOpenBrace
+id	117:8:6-118:8:7	n
+sym	119:8:8-120:8:9	SymColon
+id	121:8:10-122:8:11	ℕ
+sym	122:8:11-123:8:12	SymCloseBrace
+sym	125:8:14-126:8:15	SymArrow
+id	127:8:16-131:8:20	Set₁
+sym	132:9:1-132:9:1	SymVirtualSemi
+id	132:9:1-133:9:2	f
+sym	134:9:3-135:9:4	SymEqual
+id	136:9:5-139:9:8	Set
+kw	142:10:3-147:10:8	KwWhere
+sym	150:11:3-150:11:3	SymOpenVirtualBrace
+id	150:11:3-151:11:4	g
+sym	152:11:5-153:11:6	SymColon
+sym	154:11:7-155:11:8	SymOpenBrace
+id	155:11:8-156:11:9	m
+sym	157:11:10-158:11:11	SymColon
+id	159:11:12-160:11:13	ℕ
+sym	160:11:13-161:11:14	SymCloseBrace
+sym	162:11:15-163:11:16	SymArrow
+id	164:11:17-167:11:20	Set
+sym	168:11:21-169:11:22	SymArrow
+id	170:11:23-173:11:26	Set
+sym	176:12:3-176:12:3	SymVirtualSemi
+id	176:12:3-177:12:4	g
+sym	178:12:5-179:12:6	SymUnderscore
+sym	180:12:7-181:12:8	SymEqual
+sym	182:12:9-187:12:14	SymQuestionMark
+comment	190:13:3-243:13:56	-- Andreas, 2016-07-10, issue 2088, changed behavior:
+comment	246:14:3-266:14:23	-- m is made visible
+#end	ok	53

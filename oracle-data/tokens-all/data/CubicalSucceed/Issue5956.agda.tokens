@@ -1,0 +1,70 @@
+#agda-tokens	1
+#file	CubicalSucceed/Issue5956.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- Andreas, 2022-07-21, issue #5956, reported by kangrongji
+comment	61:2:1-81:2:21	-- Testcase by dolio
+sym	83:4:1-83:4:1	SymOpenVirtualBrace
+sym	83:4:1-86:4:4	SymOpenPragma
+kw	87:4:5-94:4:12	KwOPTIONS
+str	95:4:13-104:4:22	--cubical
+str	105:4:23-127:4:45	--allow-unsolved-metas
+sym	128:4:46-131:4:49	SymClosePragma
+sym	133:6:1-133:6:1	SymVirtualSemi
+kw	133:6:1-137:6:5	KwOpen
+kw	138:6:6-144:6:12	KwImport
+qid	145:6:13-172:6:40	145:6:13-153:6:21=Cubical	153:6:21-165:6:33=Foundations	165:6:33-172:6:40=Prelude
+sym	173:7:1-173:7:1	SymVirtualSemi
+kw	173:7:1-177:7:5	KwOpen
+kw	178:7:6-184:7:12	KwImport
+qid	185:7:13-210:7:38	185:7:13-193:7:21=Cubical	193:7:21-205:7:33=Foundations	205:7:33-210:7:38=Equiv
+sym	211:8:1-211:8:1	SymVirtualSemi
+kw	211:8:1-215:8:5	KwOpen
+kw	216:8:6-222:8:12	KwImport
+qid	223:8:13-253:8:43	223:8:13-231:8:21=Cubical	231:8:21-243:8:33=Foundations	243:8:33-253:8:43=Univalence
+sym	255:10:1-255:10:1	SymVirtualSemi
+id	255:10:1-256:10:2	p
+sym	257:10:3-258:10:4	SymColon
+id	259:10:5-260:10:6	I
+sym	261:10:7-262:10:8	SymArrow
+id	263:10:9-268:10:14	Type₁
+sym	269:11:1-269:11:1	SymVirtualSemi
+id	269:11:1-270:11:2	p
+id	271:11:3-272:11:4	i
+sym	273:11:5-274:11:6	SymEqual
+id	275:11:7-279:11:11	Glue
+id	280:11:12-284:11:16	Type
+sym	285:11:17-286:11:18	SymOpenParen
+sym	286:11:18-287:11:19	SymLambda
+sym	288:11:20-289:11:21	SymOpenBrace
+sym	290:11:22-291:11:23	SymOpenParen
+id	291:11:23-292:11:24	i
+sym	293:11:25-294:11:26	SymEqual
+id	295:11:27-297:11:29	i0
+sym	297:11:29-298:11:30	SymCloseParen
+sym	299:11:31-300:11:32	SymArrow
+sym	301:11:33-302:11:34	SymOpenParen
+id	302:11:34-306:11:38	Type
+id	307:11:39-308:11:40	,
+id	309:11:41-316:11:48	idEquiv
+sym	317:11:49-318:11:50	SymUnderscore
+sym	318:11:50-319:11:51	SymCloseParen
+sym	320:11:52-321:11:53	SymCloseBrace
+sym	321:11:53-322:11:54	SymCloseParen
+sym	324:13:1-324:13:1	SymVirtualSemi
+id	324:13:1-325:13:2	P
+sym	326:13:3-327:13:4	SymColon
+id	328:13:5-332:13:9	Type
+id	333:13:10-334:13:11	≡
+id	335:13:12-339:13:16	Glue
+id	340:13:17-344:13:21	Type
+sym	345:13:22-346:13:23	SymUnderscore
+sym	347:14:1-347:14:1	SymVirtualSemi
+id	347:14:1-348:14:2	P
+id	349:14:3-350:14:4	i
+sym	351:14:5-352:14:6	SymEqual
+id	353:14:7-354:14:8	p
+id	355:14:9-356:14:10	i
+comment	358:16:1-416:16:59	-- Used to crash when trying to reify an empty system to a
+comment	417:17:1-466:17:50	-- pattern lambda.  Now reified as absurd lambda.
+comment	467:18:1-502:18:36	-- Expected result: unsolved metas.
+#end	ok	66

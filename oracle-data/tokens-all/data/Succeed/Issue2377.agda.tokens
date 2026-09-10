@@ -1,0 +1,84 @@
+#agda-tokens	1
+#file	Succeed/Issue2377.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-01, issue #2377
+comment	37:2:1-89:2:53	-- Warn about useless `public` in `open` statements.
+comment	91:4:1-126:4:36	-- {-# OPTIONS -v scope.decl:70 #-}
+comment	128:6:1-141:6:14	-- Warning #1
+sym	142:7:1-142:7:1	SymOpenVirtualBrace
+kw	142:7:1-146:7:5	KwOpen
+kw	147:7:6-153:7:12	KwImport
+qid	154:7:13-170:7:29	154:7:13-159:7:18=Agda	159:7:18-167:7:26=Builtin	167:7:26-170:7:29=Nat
+kw	171:7:30-177:7:36	KwPublic
+sym	179:9:1-179:9:1	SymVirtualSemi
+kw	179:9:1-185:9:7	KwImport
+qid	186:9:8-203:9:25	186:9:8-191:9:13=Agda	191:9:13-199:9:21=Builtin	199:9:21-203:9:25=Bool
+id	204:9:26-206:9:28	as
+id	207:9:29-208:9:30	B
+comment	210:11:1-223:11:14	-- Warning #2
+sym	224:12:1-224:12:1	SymVirtualSemi
+kw	224:12:1-228:12:5	KwOpen
+id	229:12:6-230:12:7	B
+kw	231:12:8-237:12:14	KwPublic
+sym	239:14:1-239:14:1	SymVirtualSemi
+kw	239:14:1-245:14:7	KwModule
+sym	246:14:8-247:14:9	SymUnderscore
+kw	248:14:10-253:14:15	KwWhere
+sym	255:16:1-255:16:1	SymOpenVirtualBrace
+sym	255:16:1-255:16:1	SymCloseVirtualBrace
+sym	255:16:1-255:16:1	SymVirtualSemi
+kw	255:16:1-259:16:5	KwOpen
+kw	260:16:6-266:16:12	KwImport
+qid	267:16:13-288:16:34	267:16:13-272:16:18=Agda	272:16:18-280:16:26=Builtin	280:16:26-288:16:34=Equality
+kw	289:16:35-295:16:41	KwPublic
+comment	296:16:42-309:16:55	-- no warning
+comment	311:18:1-324:18:14	-- Warning #3
+sym	325:19:1-325:19:1	SymVirtualSemi
+id	325:19:1-333:19:9	test-let
+sym	334:19:10-335:19:11	SymColon
+id	336:19:12-340:19:16	Set₁
+sym	341:20:1-341:20:1	SymVirtualSemi
+id	341:20:1-349:20:9	test-let
+sym	350:20:10-351:20:11	SymEqual
+kw	352:20:12-355:20:15	KwLet
+sym	356:20:16-356:20:16	SymOpenVirtualBrace
+kw	356:20:16-360:20:20	KwOpen
+id	361:20:21-362:20:22	B
+kw	363:20:23-369:20:29	KwPublic
+kw	370:20:30-372:20:32	KwIn
+id	373:20:33-376:20:36	Set
+comment	378:22:1-391:22:14	-- Warning #4
+sym	392:23:1-392:23:1	SymCloseVirtualBrace
+sym	392:23:1-392:23:1	SymVirtualSemi
+id	392:23:1-401:23:10	test-letm
+sym	402:23:11-403:23:12	SymColon
+id	404:23:13-408:23:17	Set₁
+sym	409:24:1-409:24:1	SymVirtualSemi
+id	409:24:1-418:24:10	test-letm
+sym	419:24:11-420:24:12	SymEqual
+kw	421:24:13-424:24:16	KwLet
+sym	425:24:17-425:24:17	SymOpenVirtualBrace
+kw	425:24:17-429:24:21	KwOpen
+kw	430:24:22-436:24:28	KwModule
+id	437:24:29-438:24:30	C
+sym	439:24:31-440:24:32	SymEqual
+id	441:24:33-442:24:34	B
+kw	443:24:35-449:24:41	KwPublic
+kw	450:24:42-452:24:44	KwIn
+id	453:24:45-456:24:48	Set
+comment	458:26:1-471:26:14	-- Warning #5
+sym	472:27:1-472:27:1	SymCloseVirtualBrace
+sym	472:27:1-472:27:1	SymVirtualSemi
+kw	472:27:1-478:27:7	KwImport
+qid	479:27:8-496:27:25	479:27:8-484:27:13=Agda	484:27:13-492:27:21=Builtin	492:27:21-496:27:25=Bool
+id	497:27:26-499:27:28	as
+id	500:27:29-504:27:33	Bool
+kw	505:27:34-511:27:40	KwPublic
+comment	513:29:1-526:29:14	-- Warning #6
+sym	527:30:1-527:30:1	SymVirtualSemi
+kw	527:30:1-533:30:7	KwModule
+id	534:30:8-535:30:9	C
+sym	536:30:10-537:30:11	SymEqual
+id	538:30:12-539:30:13	B
+kw	540:30:14-546:30:20	KwPublic
+#end	ok	80

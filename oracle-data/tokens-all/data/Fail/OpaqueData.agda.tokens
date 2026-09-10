@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/OpaqueData.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-28:1:28	--warning=error
+sym	29:1:29-32:1:32	SymClosePragma
+sym	33:2:1-33:2:1	SymVirtualSemi
+kw	33:2:1-39:2:7	KwModule
+id	40:2:8-50:2:18	OpaqueData
+kw	51:2:19-56:2:24	KwWhere
+sym	58:4:1-58:4:1	SymOpenVirtualBrace
+sym	58:4:1-58:4:1	SymCloseVirtualBrace
+sym	58:4:1-58:4:1	SymVirtualSemi
+kw	58:4:1-64:4:7	KwOpaque
+sym	67:5:3-67:5:3	SymOpenVirtualBrace
+kw	67:5:3-71:5:7	KwData
+id	72:5:8-75:5:11	Foo
+sym	76:5:12-77:5:13	SymColon
+id	78:5:14-81:5:17	Set
+kw	82:5:18-87:5:23	KwWhere
+sym	92:6:5-92:6:5	SymOpenVirtualBrace
+id	92:6:5-95:6:8	foo
+sym	96:6:9-97:6:10	SymColon
+id	98:6:11-101:6:14	Foo
+sym	103:8:1-103:8:1	SymCloseVirtualBrace
+sym	103:8:1-103:8:1	SymCloseVirtualBrace
+sym	103:8:1-103:8:1	SymVirtualSemi
+sym	103:8:1-104:8:2	SymUnderscore
+sym	105:8:3-106:8:4	SymColon
+id	107:8:5-110:8:8	Foo
+sym	111:9:1-111:9:1	SymVirtualSemi
+sym	111:9:1-112:9:2	SymUnderscore
+sym	113:9:3-114:9:4	SymEqual
+qid	115:9:5-122:9:12	115:9:5-119:9:9=Foo	119:9:9-122:9:12=foo
+#end	ok	33

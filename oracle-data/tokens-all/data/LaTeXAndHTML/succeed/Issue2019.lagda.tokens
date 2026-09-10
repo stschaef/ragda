@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2019.lagda
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-43:3:1	\\usepackage{agda}\n
+tex	43:3:1-44:4:1	\n
+tex	44:4:1-61:5:1	\\begin{document}\n
+tex	61:5:1-62:6:1	\n
+markup	62:6:1-74:6:13	\\begin{code}
+comment	75:7:1-141:7:67	-- We use non-standard spaces between the name of the term and the
+comment	142:8:1-151:8:10	-- colon.
+sym	152:9:1-152:9:1	SymOpenVirtualBrace
+kw	152:9:1-161:9:10	KwPostulate
+sym	164:10:3-164:10:3	SymOpenVirtualBrace
+id	164:10:3-169:10:8	s00A0
+sym	170:10:9-171:10:10	SymColon
+id	172:10:11-175:10:14	Set
+comment	177:10:16-231:10:70	-- NO-BREAK SPACE        ("\\ " with Agda input method)
+sym	234:11:3-234:11:3	SymVirtualSemi
+id	234:11:3-239:11:8	s2004
+sym	240:11:9-241:11:10	SymColon
+id	242:11:11-245:11:14	Set
+comment	247:11:16-301:11:70	-- THREE-PER-EM SPACE    ("\\;" with Agda input method)
+sym	304:12:3-304:12:3	SymVirtualSemi
+id	304:12:3-309:12:8	s202F
+sym	310:12:9-311:12:10	SymColon
+id	312:12:11-315:12:14	Set
+comment	317:12:16-371:12:70	-- NARROW NO-BREAK SPACE ("\\," with Agda input method)
+markup	372:13:1-382:13:11	\\end{code}
+tex	382:13:11-383:14:1	\n
+tex	383:14:1-384:15:1	\n
+tex	384:15:1-425:16:1	% Various whitespace characters: "    ".\n
+markup	425:16:1-437:16:13	\\begin{code}
+sym	438:17:1-438:17:1	SymCloseVirtualBrace
+sym	438:17:1-438:17:1	SymVirtualSemi
+kw	438:17:1-442:17:5	KwOpen
+kw	443:17:6-449:17:12	KwImport
+qid	450:17:13-469:17:32	450:17:13-455:17:18=Agda	455:17:18-463:17:26=Builtin	463:17:26-469:17:32=String
+comment	471:19:1-512:19:42	-- Various whitespace characters: "    ".
+sym	514:21:1-514:21:1	SymVirtualSemi
+id	514:21:1-543:21:30	various-whitespace-characters
+sym	544:21:31-545:21:32	SymColon
+id	546:21:33-552:21:39	String
+sym	553:22:1-553:22:1	SymVirtualSemi
+id	553:22:1-582:22:30	various-whitespace-characters
+sym	583:22:31-584:22:32	SymEqual
+lit	585:22:33-591:22:39	LitString	    
+markup	592:23:1-602:23:11	\\end{code}
+tex	602:23:11-603:24:1	\n
+tex	603:24:1-604:25:1	\n
+tex	604:25:1-619:26:1	\\end{document}\n
+markup	619:26:1-619:26:1	
+#end	ok	49

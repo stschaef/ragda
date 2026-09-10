@@ -1,0 +1,4 @@
+#agda-tokens	1
+#file	Fail/TabsInPragmas.agda
+#error	ParseError	5:1:5	Lexical error (you may want to replace tabs with spaces):	OPTIONS
+#end	error

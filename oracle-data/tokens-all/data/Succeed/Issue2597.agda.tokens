@@ -1,0 +1,85 @@
+#agda-tokens	1
+#file	Succeed/Issue2597.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	12:2:11-12:2:11	SymOpenVirtualBrace
+id	12:2:11-13:2:12	A
+sym	14:2:13-15:2:14	SymColon
+id	16:2:15-19:2:18	Set
+sym	21:4:1-21:4:1	SymCloseVirtualBrace
+sym	21:4:1-21:4:1	SymVirtualSemi
+kw	21:4:1-27:4:7	KwRecord
+id	28:4:8-35:4:15	Overlap
+sym	36:4:16-37:4:17	SymColon
+id	38:4:18-41:4:21	Set
+kw	42:4:22-47:4:27	KwWhere
+sym	50:5:3-50:5:3	SymOpenVirtualBrace
+kw	50:5:3-61:5:14	KwConstructor
+id	62:5:15-64:5:17	mk
+sym	67:6:3-67:6:3	SymVirtualSemi
+kw	67:6:3-72:6:8	KwField
+sym	73:6:9-73:6:9	SymOpenVirtualBrace
+kw	73:6:9-80:6:16	KwOverlap
+sym	81:6:17-83:6:19	SymDoubleOpenBrace False
+id	83:6:19-84:6:20	a
+sym	84:6:20-85:6:21	SymCloseBrace
+sym	85:6:21-86:6:22	SymCloseBrace
+sym	87:6:23-88:6:24	SymColon
+id	89:6:25-90:6:26	A
+sym	92:8:1-92:8:1	SymCloseVirtualBrace
+sym	92:8:1-92:8:1	SymCloseVirtualBrace
+sym	92:8:1-92:8:1	SymVirtualSemi
+kw	92:8:1-98:8:7	KwRecord
+id	99:8:8-108:8:17	NoOverlap
+sym	109:8:18-110:8:19	SymColon
+id	111:8:20-114:8:23	Set
+kw	115:8:24-120:8:29	KwWhere
+sym	123:9:3-123:9:3	SymOpenVirtualBrace
+kw	123:9:3-134:9:14	KwConstructor
+id	135:9:15-137:9:17	mk
+sym	140:10:3-140:10:3	SymVirtualSemi
+kw	140:10:3-145:10:8	KwField
+sym	146:10:9-146:10:9	SymOpenVirtualBrace
+sym	146:10:9-148:10:11	SymDoubleOpenBrace False
+id	148:10:11-149:10:12	a
+sym	149:10:12-150:10:13	SymCloseBrace
+sym	150:10:13-151:10:14	SymCloseBrace
+sym	152:10:15-153:10:16	SymColon
+id	154:10:17-155:10:18	A
+sym	157:12:1-157:12:1	SymCloseVirtualBrace
+sym	157:12:1-157:12:1	SymCloseVirtualBrace
+sym	157:12:1-157:12:1	SymVirtualSemi
+id	157:12:1-159:12:3	ok
+sym	160:12:4-161:12:5	SymColon
+id	162:12:6-163:12:7	A
+sym	164:12:8-165:12:9	SymArrow
+id	166:12:10-175:12:19	NoOverlap
+sym	176:13:1-176:13:1	SymVirtualSemi
+id	176:13:1-178:13:3	ok
+id	179:13:4-180:13:5	a
+sym	181:13:6-182:13:7	SymEqual
+id	183:13:8-185:13:10	mk
+sym	186:13:11-188:13:13	SymDoubleOpenBrace False
+id	188:13:13-189:13:14	a
+sym	189:13:14-190:13:15	SymCloseBrace
+sym	190:13:15-191:13:16	SymCloseBrace
+sym	193:15:1-193:15:1	SymVirtualSemi
+id	193:15:1-196:15:4	bad
+sym	197:15:5-198:15:6	SymColon
+id	199:15:7-200:15:8	A
+sym	201:15:9-202:15:10	SymArrow
+id	203:15:11-210:15:18	Overlap
+sym	211:16:1-211:16:1	SymVirtualSemi
+id	211:16:1-214:16:4	bad
+id	215:16:5-216:16:6	a
+sym	217:16:7-218:16:8	SymEqual
+id	219:16:9-221:16:11	mk
+sym	222:16:12-224:16:14	SymDoubleOpenBrace False
+id	224:16:14-225:16:15	a
+sym	225:16:15-226:16:16	SymCloseBrace
+sym	226:16:16-227:16:17	SymCloseBrace
+comment	228:17:1-270:17:43	-- Function does not accept argument {{a}}
+comment	271:18:1-340:18:70	-- when checking that {{a}} is a valid argument to a function of type
+comment	341:19:1-368:19:28	-- {{a = a₁ : A}} → Overlap
+#end	ok	81

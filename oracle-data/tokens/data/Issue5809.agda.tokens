@@ -1,0 +1,111 @@
+#agda-tokens	1
+#file	Issue5809.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- Andreas, 2022-03-07, issue #5809 reported by jamestmartin
+comment	62:2:1-90:2:29	-- Regression in Agda 2.6.1.
+comment	91:3:1-162:3:72	-- Not reducing irrelevant projections lead to non-inferable elim-terms
+comment	163:4:1-202:4:40	-- and consequently to internal errors.
+comment	203:5:1-205:5:3	--
+comment	206:6:1-270:6:65	-- The fix is to treat irrelevant projections as just functions,
+comment	271:7:1-331:7:61	-- retaining their parameters, so that they remain inferable
+comment	332:8:1-362:8:31	-- even if not in normal form.
+sym	364:10:1-364:10:1	SymOpenVirtualBrace
+sym	364:10:1-367:10:4	SymOpenPragma
+kw	368:10:5-375:10:12	KwOPTIONS
+str	376:10:13-400:10:37	--irrelevant-projections
+sym	401:10:38-404:10:41	SymClosePragma
+sym	405:11:1-405:11:1	SymVirtualSemi
+sym	405:11:1-408:11:4	SymOpenPragma
+kw	409:11:5-416:11:12	KwOPTIONS
+str	417:11:13-439:11:35	--allow-unsolved-metas
+sym	440:11:36-443:11:39	SymClosePragma
+comment	445:13:1-481:13:37	-- {-# OPTIONS --no-double-check #-}
+comment	482:14:1-518:14:37	-- {-# OPTIONS -v impossible:100 #-}
+comment	519:15:1-546:15:28	-- {-# OPTIONS -v tc:40 #-}
+sym	548:17:1-548:17:1	SymVirtualSemi
+kw	548:17:1-552:17:5	KwOpen
+kw	553:17:6-559:17:12	KwImport
+qid	560:17:13-581:17:34	560:17:13-565:17:18=Agda	565:17:18-573:17:26=Builtin	573:17:26-581:17:34=Equality
+sym	583:19:1-583:19:1	SymVirtualSemi
+kw	583:19:1-589:19:7	KwRecord
+id	590:19:8-596:19:14	Squash
+sym	597:19:15-598:19:16	SymOpenBrace
+id	598:19:16-599:19:17	ℓ
+sym	599:19:17-600:19:18	SymCloseBrace
+sym	601:19:19-602:19:20	SymOpenParen
+id	602:19:20-603:19:21	A
+sym	604:19:22-605:19:23	SymColon
+id	606:19:24-609:19:27	Set
+id	610:19:28-611:19:29	ℓ
+sym	611:19:29-612:19:30	SymCloseParen
+sym	613:19:31-614:19:32	SymColon
+id	615:19:33-618:19:36	Set
+id	619:19:37-620:19:38	ℓ
+kw	621:19:39-626:19:44	KwWhere
+sym	629:20:3-629:20:3	SymOpenVirtualBrace
+kw	629:20:3-640:20:14	KwConstructor
+id	641:20:15-647:20:21	squash
+sym	650:21:3-650:21:3	SymVirtualSemi
+kw	650:21:3-655:21:8	KwField
+sym	660:22:5-660:22:5	SymOpenVirtualBrace
+sym	660:22:5-661:22:6	SymDot
+id	661:22:6-669:22:14	unsquash
+sym	670:22:15-671:22:16	SymColon
+id	672:22:17-673:22:18	A
+sym	674:23:1-674:23:1	SymCloseVirtualBrace
+sym	674:23:1-674:23:1	SymCloseVirtualBrace
+sym	674:23:1-674:23:1	SymVirtualSemi
+kw	674:23:1-678:23:5	KwOpen
+id	679:23:6-685:23:12	Squash
+sym	687:25:1-687:25:1	SymVirtualSemi
+sym	687:25:1-688:25:2	SymDot
+id	688:25:2-692:25:6	test
+sym	693:25:7-694:25:8	SymColon
+kw	695:25:9-696:25:10	KwForall
+sym	697:25:11-698:25:12	SymOpenBrace
+id	698:25:12-699:25:13	ℓ
+sym	699:25:13-700:25:14	SymCloseBrace
+sym	701:25:15-702:25:16	SymOpenBrace
+id	702:25:16-703:25:17	A
+sym	704:25:18-705:25:19	SymColon
+id	706:25:20-709:25:23	Set
+id	710:25:24-711:25:25	ℓ
+sym	711:25:25-712:25:26	SymCloseBrace
+sym	713:25:27-714:25:28	SymOpenParen
+id	714:25:28-715:25:29	x
+sym	716:25:30-717:25:31	SymColon
+id	718:25:32-719:25:33	A
+sym	719:25:33-720:25:34	SymCloseParen
+sym	721:25:35-722:25:36	SymOpenParen
+id	722:25:36-723:25:37	y
+sym	724:25:38-725:25:39	SymColon
+id	726:25:40-732:25:46	Squash
+id	733:25:47-734:25:48	A
+sym	734:25:48-735:25:49	SymCloseParen
+sym	736:25:50-737:25:51	SymArrow
+sym	738:25:52-742:25:56	SymQuestionMark
+sym	743:26:1-743:26:1	SymVirtualSemi
+id	743:26:1-747:26:5	test
+id	748:26:6-749:26:7	x
+id	750:26:8-751:26:9	y
+sym	752:26:10-753:26:11	SymEqual
+sym	754:26:12-758:26:16	SymQuestionMark
+kw	761:27:3-766:27:8	KwWhere
+sym	771:28:5-771:28:5	SymOpenVirtualBrace
+id	771:28:5-775:28:9	help
+sym	776:28:10-777:28:11	SymColon
+id	778:28:12-786:28:20	unsquash
+sym	787:28:21-788:28:22	SymOpenParen
+id	788:28:22-794:28:28	squash
+id	795:28:29-796:28:30	x
+sym	796:28:30-797:28:31	SymCloseParen
+id	798:28:32-799:28:33	≡
+id	800:28:34-808:28:42	unsquash
+id	809:28:43-810:28:44	y
+sym	815:29:5-815:29:5	SymVirtualSemi
+id	815:29:5-819:29:9	help
+sym	820:29:10-821:29:11	SymEqual
+id	822:29:12-826:29:16	refl
+comment	828:31:1-851:31:24	-- WAS: internal error.
+comment	852:32:1-890:32:39	-- Should succeed with unsolved metas.
+#end	ok	107

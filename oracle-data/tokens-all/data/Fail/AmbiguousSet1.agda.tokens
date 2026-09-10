@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	Fail/AmbiguousSet1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-30:1:30	--no-import-sorts
+str	31:1:31-37:1:37	--prop
+sym	38:1:38-41:1:41	SymClosePragma
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-47:3:5	KwOpen
+kw	48:3:6-54:3:12	KwImport
+qid	55:3:13-69:3:27	55:3:13-60:3:18=Agda	60:3:18-69:3:27=Primitive
+kw	70:3:28-78:3:36	KwRenaming
+sym	79:3:37-80:3:38	SymOpenParen
+id	80:3:38-83:3:41	Set
+id	84:3:42-86:3:44	to
+id	87:3:45-90:3:48	Set
+sym	90:3:48-91:3:49	SymSemi
+id	92:3:50-96:3:54	Prop
+id	97:3:55-99:3:57	to
+id	100:3:58-104:3:62	Set₁
+sym	104:3:62-105:3:63	SymCloseParen
+sym	107:5:1-107:5:1	SymVirtualSemi
+id	107:5:1-111:5:5	test
+sym	112:5:6-113:5:7	SymColon
+id	114:5:8-118:5:12	Set₁
+sym	119:6:1-119:6:1	SymVirtualSemi
+id	119:6:1-123:6:5	test
+sym	124:6:6-125:6:7	SymEqual
+id	126:6:8-129:6:11	Set
+#end	ok	28

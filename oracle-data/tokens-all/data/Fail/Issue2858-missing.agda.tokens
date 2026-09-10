@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/Issue2858-missing.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-12:1:12	KwInterleaved
+kw	13:1:13-19:1:19	KwMutual
+sym	23:3:3-23:3:3	SymOpenVirtualBrace
+kw	23:3:3-27:3:7	KwData
+id	28:3:8-31:3:11	Nat
+sym	32:3:12-33:3:13	SymColon
+id	34:3:14-37:3:17	Set
+sym	40:4:3-40:4:3	SymVirtualSemi
+kw	40:4:3-46:4:9	KwRecord
+id	47:4:10-52:4:15	IsNat
+sym	53:4:16-54:4:17	SymOpenParen
+id	54:4:17-55:4:18	n
+sym	56:4:19-57:4:20	SymColon
+id	58:4:21-61:4:24	Nat
+sym	61:4:24-62:4:25	SymCloseParen
+sym	63:4:26-64:4:27	SymColon
+id	65:4:28-68:4:31	Set
+sym	71:5:3-71:5:3	SymVirtualSemi
+id	71:5:3-76:5:8	isNat
+sym	77:5:9-78:5:10	SymColon
+sym	79:5:11-80:5:12	SymOpenParen
+id	80:5:12-81:5:13	n
+sym	82:5:14-83:5:15	SymColon
+id	84:5:16-87:5:19	Nat
+sym	87:5:19-88:5:20	SymCloseParen
+sym	89:5:21-90:5:22	SymArrow
+id	91:5:23-96:5:28	IsNat
+id	97:5:29-98:5:30	n
+#end	ok	29

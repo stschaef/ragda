@@ -1,0 +1,16 @@
+#agda-tokens	1
+#file	Fail/Issue4132.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-31:1:31	13:1:13-18:1:18=Agda	18:1:18-26:1:26=Builtin	26:1:26-31:1:31=Float
+sym	33:3:1-33:3:1	SymVirtualSemi
+sym	33:3:1-34:3:2	SymUnderscore
+sym	35:3:3-36:3:4	SymColon
+id	37:3:5-42:3:10	Float
+sym	43:4:1-43:4:1	SymVirtualSemi
+sym	43:4:1-44:4:2	SymUnderscore
+sym	45:4:3-46:4:4	SymEqual
+qid	47:4:5-52:4:10	47:4:5-49:4:7=1	49:4:7-52:4:10=0xA
+#end	ok	12

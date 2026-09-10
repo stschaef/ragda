@@ -1,0 +1,104 @@
+#agda-tokens	1
+#file	Fail/Issue1194d.agda
+#filetype	AgdaFileType
+comment	1:1:1-54:1:54	-- Andreas, 2014-09-23, later changed by someone else
+comment	55:2:1-105:2:51	-- Issue 1194, reported by marco.vax91, 2014-06-13
+sym	107:4:1-107:4:1	SymOpenVirtualBrace
+kw	107:4:1-113:4:7	KwModule
+sym	114:4:8-115:4:9	SymUnderscore
+kw	116:4:10-121:4:15	KwWhere
+sym	123:6:1-123:6:1	SymOpenVirtualBrace
+sym	123:6:1-123:6:1	SymCloseVirtualBrace
+sym	123:6:1-123:6:1	SymVirtualSemi
+kw	123:6:1-129:6:7	KwModule
+id	130:6:8-131:6:9	A
+kw	132:6:10-137:6:15	KwWhere
+sym	141:8:3-141:8:3	SymOpenVirtualBrace
+kw	141:8:3-145:8:7	KwData
+id	146:8:8-148:8:10	D₁
+sym	149:8:11-150:8:12	SymColon
+id	151:8:13-154:8:16	Set
+kw	155:8:17-160:8:22	KwWhere
+sym	165:9:5-165:9:5	SymOpenVirtualBrace
+id	165:9:5-166:9:6	b
+sym	167:9:7-168:9:8	SymColon
+id	169:9:9-171:9:11	D₁
+sym	176:10:5-176:10:5	SymVirtualSemi
+id	176:10:5-177:10:6	c
+sym	178:10:7-179:10:8	SymColon
+id	180:10:9-182:10:11	D₁
+sym	183:10:12-184:10:13	SymArrow
+id	185:10:14-187:10:16	D₁
+sym	191:12:3-191:12:3	SymCloseVirtualBrace
+sym	191:12:3-191:12:3	SymVirtualSemi
+kw	191:12:3-196:12:8	KwInfix
+lit	197:12:9-199:12:11	LitNat	19
+id	200:12:12-201:12:13	c
+sym	205:14:3-205:14:3	SymVirtualSemi
+kw	205:14:3-211:14:9	KwSyntax
+id	212:14:10-213:14:11	c
+id	214:14:12-215:14:13	x
+sym	216:14:14-217:14:15	SymEqual
+id	218:14:16-219:14:17	!
+id	220:14:18-221:14:19	x
+sym	223:16:1-223:16:1	SymCloseVirtualBrace
+sym	223:16:1-223:16:1	SymVirtualSemi
+kw	223:16:1-229:16:7	KwModule
+id	230:16:8-231:16:9	B
+kw	232:16:10-237:16:15	KwWhere
+sym	241:18:3-241:18:3	SymOpenVirtualBrace
+kw	241:18:3-245:18:7	KwData
+id	246:18:8-248:18:10	D₂
+sym	249:18:11-250:18:12	SymColon
+id	251:18:13-254:18:16	Set
+kw	255:18:17-260:18:22	KwWhere
+sym	265:19:5-265:19:5	SymOpenVirtualBrace
+id	265:19:5-268:19:8	_+_
+sym	269:19:9-270:19:10	SymColon
+id	271:19:11-273:19:13	D₂
+sym	274:19:14-275:19:15	SymArrow
+id	276:19:16-278:19:18	D₂
+sym	279:19:19-280:19:20	SymArrow
+id	281:19:21-283:19:23	D₂
+sym	288:20:5-288:20:5	SymVirtualSemi
+id	288:20:5-289:20:6	c
+sym	292:20:9-293:20:10	SymColon
+qid	294:20:11-298:20:15	294:20:11-296:20:13=A	296:20:13-298:20:15=D₁
+sym	299:20:16-300:20:17	SymArrow
+id	301:20:18-303:20:20	D₂
+sym	307:22:3-307:22:3	SymCloseVirtualBrace
+sym	307:22:3-307:22:3	SymVirtualSemi
+kw	307:22:3-312:22:8	KwInfix
+lit	313:22:9-315:22:11	LitNat	10
+id	316:22:12-319:22:15	_+_
+sym	322:23:3-322:23:3	SymVirtualSemi
+kw	322:23:3-327:23:8	KwInfix
+lit	328:23:9-330:23:11	LitNat	20
+id	331:23:12-332:23:13	c
+sym	336:25:3-336:25:3	SymVirtualSemi
+kw	336:25:3-342:25:9	KwSyntax
+id	343:25:10-344:25:11	c
+id	345:25:12-346:25:13	x
+sym	347:25:14-348:25:15	SymEqual
+id	349:25:16-350:25:17	!
+id	351:25:18-352:25:19	x
+sym	354:27:1-354:27:1	SymCloseVirtualBrace
+sym	354:27:1-354:27:1	SymVirtualSemi
+kw	354:27:1-358:27:5	KwOpen
+id	359:27:6-360:27:7	A
+sym	361:28:1-361:28:1	SymVirtualSemi
+kw	361:28:1-365:28:5	KwOpen
+id	366:28:6-367:28:7	B
+sym	369:30:1-369:30:1	SymVirtualSemi
+id	369:30:1-373:30:5	test
+sym	374:30:6-375:30:7	SymColon
+id	376:30:8-378:30:10	D₂
+sym	379:31:1-379:31:1	SymVirtualSemi
+id	379:31:1-383:31:5	test
+sym	384:31:6-385:31:7	SymEqual
+id	386:31:8-387:31:9	!
+id	388:31:10-389:31:11	b
+id	390:31:12-391:31:13	+
+id	392:31:14-393:31:15	!
+id	394:31:16-395:31:17	b
+#end	ok	100

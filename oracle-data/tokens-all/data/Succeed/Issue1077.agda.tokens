@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Succeed/Issue1077.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-07-28, issue #1077
+comment	38:3:1-103:3:66	-- Agda's reconstruction of the top-level module can be confusing
+comment	104:4:1-165:4:62	-- in case the user puts some illegal declarations before the
+comment	166:5:1-195:5:30	-- top level module in error.
+comment	197:7:1-268:7:72	-- Thus, Agda now rejects the following if the anon. module is omitted.
+comment	269:8:1-331:8:63	-- If the user writes the anon. module, it should be accepted,
+comment	332:9:1-374:9:43	-- (even if it looks stupid in this case).
+sym	376:11:1-376:11:1	SymOpenVirtualBrace
+kw	376:11:1-382:11:7	KwModule
+sym	383:11:8-384:11:9	SymUnderscore
+kw	385:11:10-390:11:15	KwWhere
+sym	392:13:1-392:13:1	SymOpenVirtualBrace
+sym	392:13:1-392:13:1	SymCloseVirtualBrace
+sym	392:13:1-392:13:1	SymVirtualSemi
+id	392:13:1-395:13:4	foo
+sym	396:13:5-397:13:6	SymEqual
+id	398:13:7-401:13:10	Set
+sym	403:15:1-403:15:1	SymVirtualSemi
+kw	403:15:1-409:15:7	KwModule
+id	410:15:8-419:15:17	Issue1077
+kw	420:15:18-425:15:23	KwWhere
+sym	429:17:3-429:17:3	SymOpenVirtualBrace
+id	429:17:3-432:17:6	bar
+sym	433:17:7-434:17:8	SymEqual
+id	435:17:9-438:17:12	Set
+comment	440:19:1-462:19:23	-- Should be accepted.
+#end	ok	26

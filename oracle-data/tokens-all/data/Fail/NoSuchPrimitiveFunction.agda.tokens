@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/NoSuchPrimitiveFunction.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	NoSuchPrimitiveFunction
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-48:3:10	KwPostulate
+sym	51:4:3-51:4:3	SymOpenVirtualBrace
+id	51:4:3-52:4:4	X
+sym	53:4:5-54:4:6	SymColon
+id	55:4:7-58:4:10	Set
+sym	60:6:1-60:6:1	SymCloseVirtualBrace
+sym	60:6:1-60:6:1	SymVirtualSemi
+kw	60:6:1-69:6:10	KwPrimitive
+sym	72:7:3-72:7:3	SymOpenVirtualBrace
+id	72:7:3-78:7:9	fooBar
+sym	79:7:10-80:7:11	SymColon
+id	81:7:12-82:7:13	X
+#end	ok	19

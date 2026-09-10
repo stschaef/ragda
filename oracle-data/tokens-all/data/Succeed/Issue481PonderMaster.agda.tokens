@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Succeed/Issue481PonderMaster.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+id	13:1:13-31:1:31	Issue481PonderBase
+sym	32:2:1-32:2:1	SymVirtualSemi
+kw	32:2:1-36:2:5	KwOpen
+kw	37:2:6-43:2:12	KwImport
+id	44:2:13-66:2:35	Issue481PonderImportMe
+id	67:2:36-69:2:38	as
+id	70:2:39-72:2:41	as
+sym	74:4:1-74:4:1	SymVirtualSemi
+kw	74:4:1-80:4:7	KwModule
+id	81:4:8-101:4:28	Issue481PonderMaster
+kw	102:4:29-107:4:34	KwWhere
+sym	109:6:1-109:6:1	SymOpenVirtualBrace
+sym	109:6:1-109:6:1	SymCloseVirtualBrace
+sym	109:6:1-109:6:1	SymVirtualSemi
+kw	109:6:1-115:6:7	KwModule
+id	116:6:8-117:6:9	M
+sym	118:6:10-119:6:11	SymEqual
+id	120:6:12-122:6:14	as
+id	123:6:15-125:6:17	as
+id	126:6:18-128:6:20	as
+#end	ok	23

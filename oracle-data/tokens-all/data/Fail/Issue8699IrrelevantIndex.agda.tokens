@@ -1,0 +1,119 @@
+#agda-tokens	1
+#file	Fail/Issue8699IrrelevantIndex.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2026-08-27, issue #8699
+comment	37:2:1-97:2:61	-- Variant of test case by @bdrisc-ant attributed to Claude.
+comment	98:3:1-181:3:84	-- Termination checker wrongly accepts decent in irrelevant fields in dot patterns.
+sym	183:5:1-183:5:1	SymOpenVirtualBrace
+sym	183:5:1-186:5:4	SymOpenPragma
+kw	187:5:5-194:5:12	KwOPTIONS
+str	195:5:13-212:5:30	--show-irrelevant
+sym	213:5:31-216:5:34	SymClosePragma
+sym	218:7:1-218:7:1	SymVirtualSemi
+kw	218:7:1-222:7:5	KwData
+id	223:7:6-226:7:9	Nat
+sym	227:7:10-228:7:11	SymColon
+id	229:7:12-232:7:15	Set
+kw	233:7:16-238:7:21	KwWhere
+sym	241:8:3-241:8:3	SymOpenVirtualBrace
+id	241:8:3-245:8:7	zero
+sym	246:8:8-247:8:9	SymColon
+id	248:8:10-251:8:13	Nat
+sym	254:9:3-254:9:3	SymVirtualSemi
+id	254:9:3-257:9:6	suc
+sym	258:9:7-259:9:8	SymColon
+sym	260:9:9-261:9:10	SymOpenParen
+id	261:9:10-262:9:11	n
+sym	263:9:12-264:9:13	SymColon
+id	265:9:14-268:9:17	Nat
+sym	268:9:17-269:9:18	SymCloseParen
+sym	270:9:19-271:9:20	SymArrow
+id	272:9:21-275:9:24	Nat
+sym	277:11:1-277:11:1	SymCloseVirtualBrace
+sym	277:11:1-277:11:1	SymVirtualSemi
+kw	277:11:1-281:11:5	KwData
+id	282:11:6-283:11:7	⊥
+sym	284:11:8-285:11:9	SymColon
+id	286:11:10-289:11:13	Set
+kw	290:11:14-295:11:19	KwWhere
+sym	297:13:1-297:13:1	SymOpenVirtualBrace
+sym	297:13:1-297:13:1	SymCloseVirtualBrace
+sym	297:13:1-297:13:1	SymVirtualSemi
+kw	297:13:1-301:13:5	KwData
+id	302:13:6-311:13:15	PseudoFin
+sym	312:13:16-313:13:17	SymColon
+sym	314:13:18-315:13:19	SymDot
+id	315:13:19-318:13:22	Nat
+sym	319:13:23-320:13:24	SymArrow
+id	321:13:25-324:13:28	Set
+kw	325:13:29-330:13:34	KwWhere
+sym	333:14:3-333:14:3	SymOpenVirtualBrace
+id	333:14:3-338:14:8	fzero
+sym	339:14:9-340:14:10	SymColon
+sym	341:14:11-342:14:12	SymDot
+sym	342:14:12-343:14:13	SymOpenParen
+id	343:14:13-344:14:14	m
+sym	345:14:15-346:14:16	SymColon
+id	347:14:17-350:14:20	Nat
+sym	350:14:20-351:14:21	SymCloseParen
+sym	352:14:22-353:14:23	SymArrow
+id	354:14:24-363:14:33	PseudoFin
+sym	364:14:34-365:14:35	SymOpenParen
+id	365:14:35-368:14:38	suc
+id	369:14:39-370:14:40	m
+sym	370:14:40-371:14:41	SymCloseParen
+sym	373:16:1-373:16:1	SymCloseVirtualBrace
+sym	373:16:1-373:16:1	SymVirtualSemi
+id	373:16:1-374:16:2	f
+sym	375:16:3-376:16:4	SymColon
+sym	377:16:5-378:16:6	SymDot
+sym	378:16:6-379:16:7	SymOpenParen
+id	379:16:7-380:16:8	s
+sym	381:16:9-382:16:10	SymColon
+id	383:16:11-386:16:14	Nat
+sym	386:16:14-387:16:15	SymCloseParen
+sym	388:16:16-389:16:17	SymArrow
+id	390:16:18-399:16:27	PseudoFin
+id	400:16:28-401:16:29	s
+sym	402:16:30-403:16:31	SymArrow
+id	404:16:32-405:16:33	⊥
+sym	406:17:1-406:17:1	SymVirtualSemi
+id	406:17:1-407:17:2	f
+sym	408:17:3-409:17:4	SymDot
+sym	409:17:4-410:17:5	SymOpenParen
+id	410:17:5-413:17:8	suc
+id	414:17:9-415:17:10	m
+sym	415:17:10-416:17:11	SymCloseParen
+sym	417:17:12-418:17:13	SymOpenParen
+id	418:17:13-423:17:18	fzero
+id	424:17:19-425:17:20	m
+sym	425:17:20-426:17:21	SymCloseParen
+sym	427:17:22-428:17:23	SymEqual
+id	429:17:24-430:17:25	f
+id	431:17:26-432:17:27	m
+sym	433:17:28-434:17:29	SymOpenParen
+id	434:17:29-439:17:34	fzero
+id	440:17:35-441:17:36	m
+sym	441:17:36-442:17:37	SymCloseParen
+sym	444:19:1-444:19:1	SymVirtualSemi
+id	444:19:1-448:19:5	boom
+sym	449:19:6-450:19:7	SymColon
+id	451:19:8-452:19:9	⊥
+sym	453:20:1-453:20:1	SymVirtualSemi
+id	453:20:1-457:20:5	boom
+sym	458:20:6-459:20:7	SymEqual
+id	460:20:8-461:20:9	f
+sym	462:20:10-463:20:11	SymOpenParen
+id	463:20:11-466:20:14	suc
+id	467:20:15-471:20:19	zero
+sym	471:20:19-472:20:20	SymCloseParen
+sym	473:20:21-474:20:22	SymOpenParen
+id	474:20:22-479:20:27	fzero
+id	480:20:28-484:20:32	zero
+sym	484:20:32-485:20:33	SymCloseParen
+comment	487:22:1-524:22:38	-- Expected error: [TerminationIssue]
+comment	525:23:1-583:23:59	-- Termination checking failed for the following function:
+comment	584:24:1-590:24:7	--   f
+comment	591:25:1-611:25:21	-- Problematic call:
+comment	612:26:1-630:26:19	--   f m (fzero m)
+#end	ok	115

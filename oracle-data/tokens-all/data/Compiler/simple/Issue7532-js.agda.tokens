@@ -1,0 +1,73 @@
+#agda-tokens	1
+#file	Compiler/simple/Issue7532-js.agda
+#filetype	AgdaFileType
+comment	2:2:1-57:2:56	-- Minimal code demonstrating erasure bug in JS backend
+sym	59:4:1-59:4:1	SymOpenVirtualBrace
+kw	59:4:1-65:4:7	KwModule
+id	66:4:8-78:4:20	Issue7532-js
+kw	79:4:21-84:4:26	KwWhere
+sym	86:6:1-86:6:1	SymOpenVirtualBrace
+sym	86:6:1-86:6:1	SymCloseVirtualBrace
+sym	86:6:1-86:6:1	SymVirtualSemi
+kw	86:6:1-90:6:5	KwOpen
+kw	91:6:6-97:6:12	KwImport
+qid	98:6:13-107:6:22	98:6:13-105:6:20=Common	105:6:20-107:6:22=IO
+sym	109:8:1-109:8:1	SymVirtualSemi
+kw	109:8:1-113:8:5	KwOpen
+kw	114:8:6-120:8:12	KwImport
+qid	121:8:13-140:8:32	121:8:13-126:8:18=Agda	126:8:18-134:8:26=Builtin	134:8:26-140:8:32=String
+sym	142:10:1-142:10:1	SymVirtualSemi
+id	142:10:1-144:10:3	go
+sym	145:10:4-146:10:5	SymColon
+sym	147:10:6-148:10:7	SymOpenParen
+id	148:10:7-149:10:8	F
+sym	150:10:9-151:10:10	SymColon
+id	152:10:11-155:10:14	Set
+sym	156:10:15-157:10:16	SymArrow
+id	158:10:17-161:10:20	Set
+sym	161:10:20-162:10:21	SymCloseParen
+sym	162:10:21-163:10:22	SymOpenParen
+id	163:10:22-164:10:23	f
+sym	165:10:24-166:10:25	SymColon
+id	167:10:26-170:10:29	Set
+sym	171:10:30-172:10:31	SymArrow
+id	173:10:32-179:10:38	String
+sym	179:10:38-180:10:39	SymCloseParen
+sym	181:10:40-182:10:41	SymArrow
+id	183:10:42-189:10:48	String
+sym	190:11:1-190:11:1	SymVirtualSemi
+id	190:11:1-192:11:3	go
+id	193:11:4-194:11:5	F
+id	195:11:6-196:11:7	f
+sym	197:11:8-198:11:9	SymEqual
+id	199:11:10-200:11:11	f
+sym	201:11:12-202:11:13	SymOpenParen
+id	202:11:13-203:11:14	F
+id	204:11:15-210:11:21	String
+sym	210:11:21-211:11:22	SymCloseParen
+sym	213:13:1-213:13:1	SymVirtualSemi
+id	213:13:1-218:13:6	hello
+sym	219:13:7-220:13:8	SymColon
+id	221:13:9-227:13:15	String
+sym	228:14:1-228:14:1	SymVirtualSemi
+id	228:14:1-233:14:6	hello
+sym	234:14:7-235:14:8	SymEqual
+id	236:14:9-238:14:11	go
+sym	239:14:12-240:14:13	SymOpenParen
+sym	240:14:13-241:14:14	SymLambda
+id	242:14:15-243:14:16	A
+sym	244:14:17-245:14:18	SymArrow
+id	246:14:19-247:14:20	A
+sym	247:14:20-248:14:21	SymCloseParen
+sym	249:14:22-250:14:23	SymOpenParen
+sym	250:14:23-251:14:24	SymLambda
+id	252:14:25-253:14:26	A
+sym	254:14:27-255:14:28	SymArrow
+lit	256:14:29-269:14:42	LitString	hello world
+sym	269:14:42-270:14:43	SymCloseParen
+sym	272:16:1-272:16:1	SymVirtualSemi
+id	272:16:1-276:16:5	main
+sym	277:16:6-278:16:7	SymEqual
+id	279:16:8-285:16:14	putStr
+id	286:16:15-291:16:20	hello
+#end	ok	69

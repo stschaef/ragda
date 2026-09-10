@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/Issue3188/Issue3188a.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-28:1:28	8:1:8-18:1:18=Issue3188	18:1:18-28:1:28=Issue3188a
+kw	29:1:29-34:1:34	KwWhere
+sym	36:3:1-36:3:1	SymOpenVirtualBrace
+sym	36:3:1-36:3:1	SymCloseVirtualBrace
+sym	36:3:1-36:3:1	SymVirtualSemi
+kw	36:3:1-45:3:10	KwPostulate
+sym	46:3:11-46:3:11	SymOpenVirtualBrace
+id	46:3:11-52:3:17	String
+sym	53:3:18-54:3:19	SymColon
+id	55:3:20-58:3:23	Set
+sym	59:4:1-59:4:1	SymCloseVirtualBrace
+sym	59:4:1-59:4:1	SymVirtualSemi
+sym	59:4:1-62:4:4	SymOpenPragma
+kw	63:4:5-70:4:12	KwBUILTIN
+str	71:4:13-77:4:19	STRING
+str	78:4:20-84:4:26	String
+sym	85:4:27-88:4:30	SymClosePragma
+#end	ok	19

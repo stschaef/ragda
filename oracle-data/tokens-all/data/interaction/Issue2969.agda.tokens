@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	interaction/Issue2969.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-40:1:40	--no-keep-pattern-variables
+sym	41:1:41-44:1:44	SymClosePragma
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-50:3:5	KwOpen
+kw	51:3:6-57:3:12	KwImport
+qid	58:3:13-79:3:34	58:3:13-63:3:18=Agda	63:3:18-71:3:26=Builtin	71:3:26-79:3:34=Equality
+sym	81:5:1-81:5:1	SymVirtualSemi
+kw	81:5:1-87:5:7	KwModule
+sym	88:5:8-89:5:9	SymUnderscore
+sym	90:5:10-91:5:11	SymOpenParen
+id	91:5:11-92:5:12	F
+sym	93:5:13-94:5:14	SymColon
+id	95:5:15-99:5:19	Set₁
+sym	100:5:20-101:5:21	SymArrow
+id	102:5:22-106:5:26	Set₁
+sym	106:5:26-107:5:27	SymCloseParen
+kw	108:5:28-113:5:33	KwWhere
+sym	117:7:3-117:7:3	SymOpenVirtualBrace
+id	117:7:3-118:7:4	f
+sym	119:7:5-120:7:6	SymColon
+sym	121:7:7-122:7:8	SymOpenParen
+id	122:7:8-123:7:9	B
+sym	124:7:10-125:7:11	SymColon
+id	126:7:12-130:7:16	Set₁
+sym	130:7:16-131:7:17	SymCloseParen
+sym	132:7:18-133:7:19	SymArrow
+id	134:7:20-135:7:21	B
+id	136:7:22-137:7:23	≡
+id	138:7:24-139:7:25	F
+id	140:7:26-143:7:29	Set
+sym	144:7:30-145:7:31	SymArrow
+id	146:7:32-149:7:35	Set
+sym	152:8:3-152:8:3	SymVirtualSemi
+id	152:8:3-153:8:4	f
+id	154:8:5-155:8:6	B
+id	156:8:7-158:8:9	eq
+sym	159:8:10-160:8:11	SymEqual
+sym	161:8:12-167:8:18	SymQuestionMark
+comment	169:10:1-201:10:33	-- WAS: splitting on eq produces
+comment	202:11:1-229:11:28	--   f .(_ Set) refl = {!!}
+comment	230:12:1-260:12:31	-- with unsolved metavariables
+comment	262:14:1-288:14:27	-- SHOULD: instead produce
+comment	289:15:1-316:15:28	--   f .(F Set) refl = {!!}
+#end	ok	46

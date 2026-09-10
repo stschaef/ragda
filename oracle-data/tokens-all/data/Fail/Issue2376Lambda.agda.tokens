@@ -1,0 +1,75 @@
+#agda-tokens	1
+#file	Fail/Issue2376Lambda.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-05, issue #2376
+comment	37:2:1-85:2:49	-- Ensure correct printing for termination error
+comment	87:4:1-123:4:37	-- {-# OPTIONS -v term.clause:30 #-}
+sym	125:6:1-125:6:1	SymOpenVirtualBrace
+kw	125:6:1-134:6:10	KwPostulate
+sym	137:7:3-137:7:3	SymOpenVirtualBrace
+id	137:7:3-139:7:5	id
+sym	140:7:6-141:7:7	SymColon
+kw	142:7:8-143:7:9	KwForall
+sym	143:7:9-144:7:10	SymOpenBrace
+id	144:7:10-145:7:11	a
+sym	145:7:11-146:7:12	SymCloseBrace
+sym	146:7:12-147:7:13	SymOpenBrace
+id	147:7:13-148:7:14	A
+sym	149:7:15-150:7:16	SymColon
+id	151:7:17-154:7:20	Set
+id	155:7:21-156:7:22	a
+sym	156:7:22-157:7:23	SymCloseBrace
+sym	158:7:24-159:7:25	SymArrow
+id	160:7:26-161:7:27	A
+sym	162:7:28-163:7:29	SymArrow
+id	164:7:30-165:7:31	A
+sym	168:8:3-168:8:3	SymVirtualSemi
+id	168:8:3-169:8:4	A
+sym	170:8:5-171:8:6	SymColon
+id	172:8:7-175:8:10	Set
+sym	178:9:3-178:9:3	SymVirtualSemi
+id	178:9:3-179:9:4	P
+sym	180:9:5-181:9:6	SymColon
+id	182:9:7-183:9:8	A
+sym	184:9:9-185:9:10	SymArrow
+id	186:9:11-189:9:14	Set
+sym	191:11:1-191:11:1	SymCloseVirtualBrace
+sym	191:11:1-191:11:1	SymVirtualSemi
+id	191:11:1-192:11:2	f
+sym	193:11:3-194:11:4	SymColon
+sym	195:11:5-196:11:6	SymOpenBrace
+id	196:11:6-197:11:7	a
+sym	198:11:8-199:11:9	SymColon
+id	200:11:10-201:11:11	A
+sym	201:11:11-202:11:12	SymCloseBrace
+sym	203:11:13-204:11:14	SymArrow
+id	205:11:15-206:11:16	P
+id	207:11:17-208:11:18	a
+sym	209:11:19-210:11:20	SymArrow
+sym	211:11:21-212:11:22	SymOpenBrace
+id	212:11:22-213:11:23	b
+sym	214:11:24-215:11:25	SymColon
+id	216:11:26-217:11:27	A
+sym	217:11:27-218:11:28	SymCloseBrace
+sym	219:11:29-220:11:30	SymArrow
+id	221:11:31-222:11:32	P
+id	223:11:33-224:11:34	b
+sym	225:11:35-226:11:36	SymArrow
+id	227:11:37-230:11:40	Set
+sym	231:12:1-231:12:1	SymVirtualSemi
+id	231:12:1-232:12:2	f
+sym	233:12:3-234:12:4	SymEqual
+sym	235:12:5-236:12:6	SymLambda
+id	237:12:7-238:12:8	p
+sym	239:12:9-240:12:10	SymArrow
+id	241:12:11-242:12:12	f
+sym	243:12:13-244:12:14	SymOpenParen
+id	244:12:14-246:12:16	id
+id	247:12:17-248:12:18	p
+sym	248:12:18-249:12:19	SymCloseParen
+comment	251:12:21-310:12:80	-- id to prevent eta-contration before termination checking
+comment	312:14:1-342:14:31	-- Expected termination error:
+comment	343:15:1-349:15:7	-- ...
+comment	350:16:1-371:16:22	-- Problematic calls:
+comment	372:17:1-385:17:14	--   f (id p)
+#end	ok	71

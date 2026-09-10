@@ -1,0 +1,94 @@
+#agda-tokens	1
+#file	PolarityAbstract.agda
+#filetype	AgdaFileType
+comment	1:1:1-72:1:72	-- Andreas, 2015-07-01 polarity needs to be computed for abstract defs.
+comment	73:2:1-133:2:61	-- See also issue 1599 for the same problem with positivity.
+comment	135:4:1-184:4:50	-- {-# OPTIONS -v tc.pos:10 -v tc.polarity:20 #-}
+sym	186:6:1-186:6:1	SymOpenVirtualBrace
+sym	186:6:1-189:6:4	SymOpenPragma
+kw	190:6:5-197:6:12	KwOPTIONS
+str	198:6:13-211:6:26	--sized-types
+sym	212:6:27-215:6:30	SymClosePragma
+sym	217:8:1-217:8:1	SymVirtualSemi
+kw	217:8:1-221:8:5	KwOpen
+kw	222:8:6-228:8:12	KwImport
+qid	229:8:13-240:8:24	229:8:13-236:8:20=Common	236:8:20-240:8:24=Size
+sym	241:9:1-241:9:1	SymVirtualSemi
+kw	241:9:1-245:9:5	KwOpen
+kw	246:9:6-252:9:12	KwImport
+qid	253:9:13-267:9:27	253:9:13-260:9:20=Common	260:9:20-267:9:27=Prelude
+sym	269:11:1-269:11:1	SymVirtualSemi
+kw	269:11:1-273:11:5	KwData
+id	274:11:6-275:11:7	D
+sym	276:11:8-277:11:9	SymOpenParen
+id	277:11:9-278:11:10	i
+sym	279:11:11-280:11:12	SymColon
+id	281:11:13-285:11:17	Size
+sym	285:11:17-286:11:18	SymCloseParen
+sym	287:11:19-288:11:20	SymColon
+id	289:11:21-292:11:24	Set
+kw	293:11:25-298:11:30	KwWhere
+sym	301:12:3-301:12:3	SymOpenVirtualBrace
+id	301:12:3-302:12:4	c
+sym	303:12:5-304:12:6	SymColon
+kw	305:12:7-306:12:8	KwForall
+sym	307:12:9-308:12:10	SymOpenParen
+id	308:12:10-309:12:11	j
+sym	310:12:12-311:12:13	SymColon
+id	312:12:14-317:12:19	Size<
+id	318:12:20-319:12:21	i
+sym	319:12:21-320:12:22	SymCloseParen
+sym	321:12:23-322:12:24	SymArrow
+id	323:12:25-324:12:26	D
+id	325:12:27-326:12:28	i
+sym	328:14:1-328:14:1	SymCloseVirtualBrace
+sym	328:14:1-328:14:1	SymVirtualSemi
+kw	328:14:1-336:14:9	KwAbstract
+sym	339:15:3-339:15:3	SymOpenVirtualBrace
+id	339:15:3-340:15:4	E
+sym	341:15:5-342:15:6	SymColon
+id	343:15:7-347:15:11	Bool
+sym	348:15:12-349:15:13	SymArrow
+id	350:15:14-354:15:18	Size
+sym	355:15:19-356:15:20	SymArrow
+id	357:15:21-360:15:24	Set
+sym	363:16:3-363:16:3	SymVirtualSemi
+id	363:16:3-364:16:4	E
+id	365:16:5-369:16:9	true
+id	371:16:11-372:16:12	i
+sym	373:16:13-374:16:14	SymEqual
+id	375:16:15-376:16:16	D
+id	377:16:17-378:16:18	i
+sym	381:17:3-381:17:3	SymVirtualSemi
+id	381:17:3-382:17:4	E
+id	383:17:5-388:17:10	false
+id	389:17:11-390:17:12	i
+sym	391:17:13-392:17:14	SymEqual
+id	393:17:15-394:17:16	D
+id	395:17:17-396:17:18	i
+sym	400:19:3-400:19:3	SymVirtualSemi
+id	400:19:3-404:19:7	cast
+sym	405:19:8-406:19:9	SymColon
+kw	407:19:10-408:19:11	KwForall
+sym	408:19:11-409:19:12	SymOpenBrace
+id	409:19:12-410:19:13	i
+id	411:19:14-412:19:15	b
+sym	412:19:15-413:19:16	SymCloseBrace
+sym	414:19:17-415:19:18	SymArrow
+id	416:19:19-417:19:20	E
+id	418:19:21-419:19:22	b
+id	420:19:23-421:19:24	i
+sym	422:19:25-423:19:26	SymArrow
+id	424:19:27-425:19:28	E
+id	426:19:29-427:19:30	b
+sym	428:19:31-429:19:32	SymOpenParen
+id	429:19:32-430:19:33	↑
+id	431:19:34-432:19:35	i
+sym	432:19:35-433:19:36	SymCloseParen
+sym	436:20:3-436:20:3	SymVirtualSemi
+id	436:20:3-440:20:7	cast
+id	441:20:8-442:20:9	x
+sym	443:20:10-444:20:11	SymEqual
+id	445:20:12-446:20:13	x
+comment	448:22:1-465:22:18	-- should succeed
+#end	ok	90

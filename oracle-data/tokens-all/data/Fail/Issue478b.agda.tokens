@@ -1,0 +1,37 @@
+#agda-tokens	1
+#file	Fail/Issue478b.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-18:2:17	Issue478b
+kw	19:2:18-24:2:23	KwWhere
+sym	26:4:1-26:4:1	SymOpenVirtualBrace
+sym	26:4:1-26:4:1	SymCloseVirtualBrace
+sym	26:4:1-26:4:1	SymVirtualSemi
+kw	26:4:1-32:4:7	KwRecord
+id	33:4:8-35:4:10	Ko
+sym	36:4:11-37:4:12	SymOpenParen
+id	37:4:12-38:4:13	Q
+sym	39:4:14-40:4:15	SymColon
+id	41:4:16-44:4:19	Set
+sym	44:4:19-45:4:20	SymCloseParen
+sym	46:4:21-47:4:22	SymColon
+id	48:4:23-52:4:27	Set₁
+kw	53:4:28-58:4:33	KwWhere
+sym	61:5:3-61:5:3	SymOpenVirtualBrace
+kw	61:5:3-66:5:8	KwField
+sym	71:6:5-71:6:5	SymOpenVirtualBrace
+id	71:6:5-72:6:6	T
+sym	73:6:7-74:6:8	SymColon
+id	75:6:9-78:6:12	Set
+sym	82:8:3-82:8:3	SymCloseVirtualBrace
+sym	82:8:3-82:8:3	SymVirtualSemi
+id	82:8:3-85:8:6	foo
+sym	86:8:7-87:8:8	SymColon
+id	88:8:9-89:8:10	T
+sym	92:9:3-92:9:3	SymVirtualSemi
+id	92:9:3-95:9:6	foo
+sym	96:9:7-97:9:8	SymEqual
+id	98:9:9-101:9:12	Set
+comment	103:11:1-139:11:37	-- This previously said Set₁ !=< T r
+#end	ok	33

@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/BuiltinInParameterisedModule.agda
+#filetype	AgdaFileType
+comment	1:1:1-78:1:78	-- Builtin things aren't allowed inside parameterised modules. It's not clear
+comment	79:2:1-103:2:25	-- what that would mean.
+sym	104:3:1-104:3:1	SymOpenVirtualBrace
+kw	104:3:1-110:3:7	KwModule
+id	111:3:8-139:3:36	BuiltinInParameterisedModule
+kw	140:3:37-145:3:42	KwWhere
+sym	147:5:1-147:5:1	SymOpenVirtualBrace
+sym	147:5:1-147:5:1	SymCloseVirtualBrace
+sym	147:5:1-147:5:1	SymVirtualSemi
+kw	147:5:1-153:5:7	KwModule
+id	154:5:8-155:5:9	A
+sym	156:5:10-157:5:11	SymOpenParen
+id	157:5:11-158:5:12	X
+sym	159:5:13-160:5:14	SymColon
+id	161:5:15-164:5:18	Set
+sym	164:5:18-165:5:19	SymCloseParen
+kw	166:5:20-171:5:25	KwWhere
+sym	174:6:3-174:6:3	SymOpenVirtualBrace
+sym	174:6:3-177:6:6	SymOpenPragma
+kw	178:6:7-185:6:14	KwBUILTIN
+str	186:6:15-193:6:22	INTEGER
+str	194:6:23-195:6:24	X
+sym	196:6:25-199:6:28	SymClosePragma
+#end	ok	23

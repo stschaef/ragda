@@ -1,0 +1,118 @@
+#agda-tokens	1
+#file	Issue1332.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-28:1:28	--show-implicit
+sym	29:1:29-32:1:32	SymClosePragma
+comment	33:2:1-60:2:28	-- {-# OPTIONS -v tc:10 #-}
+comment	61:3:1-93:3:33	-- {-# OPTIONS -v tc.with:40 #-}
+comment	95:5:1-117:5:23	-- Andreas, 2014-11-26
+comment	118:6:1-139:6:22	-- Reported by twanvl
+sym	141:8:1-141:8:1	SymVirtualSemi
+kw	141:8:1-145:8:5	KwData
+id	146:8:6-150:8:10	Unit
+sym	151:8:11-152:8:12	SymColon
+id	153:8:13-156:8:16	Set
+kw	157:8:17-162:8:22	KwWhere
+sym	165:9:3-165:9:3	SymOpenVirtualBrace
+id	165:9:3-169:9:7	unit
+sym	170:9:8-171:9:9	SymColon
+id	172:9:10-176:9:14	Unit
+sym	178:11:1-178:11:1	SymCloseVirtualBrace
+sym	178:11:1-178:11:1	SymVirtualSemi
+kw	178:11:1-184:11:7	KwModule
+id	185:11:8-189:11:12	Mod₁
+sym	190:11:13-191:11:14	SymOpenParen
+id	191:11:14-192:11:15	t
+sym	193:11:16-194:11:17	SymColon
+id	195:11:18-199:11:22	Unit
+sym	199:11:22-200:11:23	SymCloseParen
+kw	201:11:24-206:11:29	KwWhere
+sym	209:12:3-209:12:3	SymOpenVirtualBrace
+kw	209:12:3-218:12:12	KwPostulate
+sym	219:12:13-219:12:13	SymOpenVirtualBrace
+id	219:12:13-224:12:18	Thing
+sym	225:12:19-226:12:20	SymColon
+id	227:12:21-230:12:24	Set
+sym	232:14:1-232:14:1	SymCloseVirtualBrace
+sym	232:14:1-232:14:1	SymCloseVirtualBrace
+sym	232:14:1-232:14:1	SymVirtualSemi
+kw	232:14:1-238:14:7	KwModule
+id	239:14:8-243:14:12	Mod₂
+sym	244:14:13-245:14:14	SymOpenParen
+id	245:14:14-246:14:15	u
+sym	247:14:16-248:14:17	SymColon
+id	249:14:18-253:14:22	Unit
+sym	253:14:22-254:14:23	SymCloseParen
+kw	255:14:24-260:14:29	KwWhere
+sym	264:16:3-264:16:3	SymOpenVirtualBrace
+kw	264:16:3-268:16:7	KwOpen
+id	269:16:8-273:16:12	Mod₁
+id	274:16:13-278:16:17	unit
+sym	282:18:3-282:18:3	SymVirtualSemi
+kw	282:18:3-288:18:9	KwRecord
+id	289:18:10-292:18:13	Foo
+sym	293:18:14-294:18:15	SymColon
+id	295:18:16-298:18:19	Set
+kw	299:18:20-304:18:25	KwWhere
+sym	309:19:5-309:19:5	SymOpenVirtualBrace
+kw	309:19:5-314:19:10	KwField
+sym	321:20:7-321:20:7	SymOpenVirtualBrace
+id	321:20:7-324:20:10	foo
+sym	325:20:11-326:20:12	SymColon
+id	327:20:13-332:20:18	Thing
+sym	333:20:19-334:20:20	SymArrow
+id	335:20:21-340:20:26	Thing
+sym	346:22:5-346:22:5	SymCloseVirtualBrace
+sym	346:22:5-346:22:5	SymVirtualSemi
+id	346:22:5-349:22:8	bar
+sym	350:22:9-351:22:10	SymColon
+id	352:22:11-357:22:16	Thing
+sym	358:22:17-359:22:18	SymArrow
+id	360:22:19-365:22:24	Thing
+sym	370:23:5-370:23:5	SymVirtualSemi
+id	370:23:5-373:23:8	bar
+id	374:23:9-375:23:10	a
+kw	376:23:11-380:23:15	KwWith
+id	381:23:16-384:23:19	foo
+id	385:23:20-386:23:21	a
+sym	391:24:5-391:24:5	SymVirtualSemi
+sym	391:24:5-394:24:8	SymEllipsis
+sym	395:24:9-396:24:10	SymBar
+id	397:24:11-398:24:12	x
+sym	399:24:13-400:24:14	SymEqual
+id	401:24:15-402:24:16	x
+comment	404:26:1-434:26:31	-- checkInternal stumbles over
+comment	435:27:1-465:27:31	--   (λ u₁ → Thing) {u} : Setω
+comment	466:28:1-528:28:63	-- which is an internal representation of Thing, to be precise
+comment	529:29:1-583:29:55	--   Mod₂._.Thing u  which expands to  Mod₁.Thing unit
+comment	585:31:1-613:31:29	-- More complete transcript:
+comment	615:33:1-651:33:37	-- checking internal  Thing  :  Setω
+comment	652:34:1-702:34:51	-- reduction on defined ident. in anonymous module
+comment	703:35:1-732:35:30	-- x = Issue1332.Mod₂._.Thing
+comment	733:36:1-817:36:85	-- v = Def Issue1332.Mod₁.Thing [Apply []r(Con Issue1332.Unit.unit(inductive)[] [])]
+comment	819:38:1-840:38:22	-- elimView of  Thing
+comment	841:39:1-896:39:56	-- v = Def Issue1332.Mod₂._.Thing [Apply []r{Var 1 []}]
+comment	897:40:1-947:40:51	-- reduction on defined ident. in anonymous module
+comment	948:41:1-977:41:30	-- x = Issue1332.Mod₂._.Thing
+comment	978:42:1-1062:42:85	-- v = Def Issue1332.Mod₁.Thing [Apply []r(Con Issue1332.Unit.unit(inductive)[] [])]
+comment	1064:44:1-1107:44:44	-- elimView (projections reduced) of  Thing
+comment	1108:45:1-1158:45:51	-- reduction on defined ident. in anonymous module
+comment	1159:46:1-1188:46:30	-- x = Issue1332.Mod₂._.Thing
+comment	1189:47:1-1374:47:186	-- v = Lam (ArgInfo {argInfoHiding = NotHidden, argInfoRelevance = Relevant, argInfoColors = []}) (Abs "u" Def Issue1332.Mod₁.Thing [Apply []r(Con Issue1332.Unit.unit(inductive)[] [])])
+comment	1376:49:1-1393:49:18	-- checking spine
+comment	1394:50:1-1398:50:5	-- (
+comment	1399:51:1-1414:51:16	-- λ u₁ → Thing
+comment	1415:52:1-1420:52:6	--  :
+comment	1421:53:1-1442:53:22	-- (u₁ : Thing) → Set
+comment	1443:54:1-1447:54:5	-- )
+comment	1448:55:1-1458:55:11	-- [$ {u}]
+comment	1459:56:1-1464:56:6	--  :
+comment	1465:57:1-1472:57:8	-- Setω
+comment	1473:58:1-1527:58:55	-- /home/abel/agda/test/bugs/Issue1332.agda:23,5-24,16
+comment	1528:59:1-1587:59:60	-- Expected a visible argument, but found a hidden argument
+comment	1588:60:1-1653:60:66	-- when checking that the type (a : Thing) → Thing → Thing of the
+comment	1654:61:1-1695:61:42	-- generated with function is well-formed
+#end	ok	114

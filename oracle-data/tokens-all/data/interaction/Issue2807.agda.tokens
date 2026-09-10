@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	interaction/Issue2807.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-10-17, issue #2807
+comment	37:2:1-39:2:3	--
+comment	40:3:1-96:3:57	-- Refining with an extended lambda gave internal error.
+comment	97:4:1-161:4:65	-- Seemed to be triggered only when giving resulted in an error.
+sym	163:6:1-163:6:1	SymOpenVirtualBrace
+sym	163:6:1-166:6:4	SymOpenPragma
+kw	167:6:5-174:6:12	KwOPTIONS
+str	175:6:13-197:6:35	--allow-unsolved-metas
+sym	198:6:36-201:6:39	SymClosePragma
+comment	203:8:1-248:8:46	-- {-# OPTIONS -v scope.extendedLambda:60 #-}
+comment	249:9:1-284:9:36	-- {-# OPTIONS -v impossible:10 #-}
+sym	286:11:1-286:11:1	SymVirtualSemi
+kw	286:11:1-290:11:5	KwData
+id	291:11:6-292:11:7	⊥
+sym	293:11:8-294:11:9	SymColon
+id	295:11:10-298:11:13	Set
+kw	299:11:14-304:11:19	KwWhere
+sym	307:12:3-307:12:3	SymOpenVirtualBrace
+id	307:12:3-323:12:19	actuallyNotEmpty
+sym	324:12:20-325:12:21	SymColon
+id	326:12:22-327:12:23	⊥
+sym	329:14:1-329:14:1	SymCloseVirtualBrace
+sym	329:14:1-329:14:1	SymVirtualSemi
+kw	329:14:1-333:14:5	KwData
+id	334:14:6-335:14:7	D
+sym	336:14:8-337:14:9	SymColon
+id	338:14:10-341:14:13	Set
+kw	342:14:14-347:14:19	KwWhere
+sym	350:15:3-350:15:3	SymOpenVirtualBrace
+id	350:15:3-351:15:4	c
+sym	352:15:5-353:15:6	SymColon
+id	354:15:7-355:15:8	⊥
+sym	356:15:9-357:15:10	SymArrow
+id	358:15:11-359:15:12	D
+sym	361:17:1-361:17:1	SymCloseVirtualBrace
+sym	361:17:1-361:17:1	SymVirtualSemi
+id	361:17:1-365:17:5	test
+sym	366:17:6-367:17:7	SymColon
+id	368:17:8-369:17:9	D
+sym	370:17:10-371:17:11	SymArrow
+id	372:17:12-373:17:13	⊥
+sym	374:18:1-374:18:1	SymVirtualSemi
+id	374:18:1-378:18:5	test
+sym	379:18:6-380:18:7	SymEqual
+sym	381:18:8-397:18:24	SymQuestionMark
+comment	399:18:26-409:18:36	-- C-c C-r
+comment	411:20:1-467:20:57	-- WAS: internal error in ConcreteToAbstract (insertApp)
+comment	468:21:1-470:21:3	--
+comment	471:22:1-483:22:13	-- Expected:
+comment	484:23:1-531:23:48	-- Succeed with unsolved constraints and metas.
+#end	ok	50

@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	Fail/Issue476d.agda
+#filetype	AgdaFileType
+comment	1:1:1-22:1:22	-- Private signatures
+sym	23:2:1-23:2:1	SymOpenVirtualBrace
+kw	23:2:1-29:2:7	KwModule
+id	30:2:8-39:2:17	Issue476d
+kw	40:2:18-45:2:23	KwWhere
+sym	47:4:1-47:4:1	SymOpenVirtualBrace
+sym	47:4:1-47:4:1	SymCloseVirtualBrace
+sym	47:4:1-47:4:1	SymVirtualSemi
+kw	47:4:1-53:4:7	KwModule
+id	54:4:8-55:4:9	M
+kw	56:4:10-61:4:15	KwWhere
+sym	64:5:3-64:5:3	SymOpenVirtualBrace
+kw	64:5:3-71:5:10	KwPrivate
+sym	76:6:5-76:6:5	SymOpenVirtualBrace
+kw	76:6:5-82:6:11	KwRecord
+id	83:6:12-84:6:13	R
+sym	85:6:14-86:6:15	SymColon
+id	87:6:16-91:6:20	Set₁
+sym	95:8:3-95:8:3	SymCloseVirtualBrace
+sym	95:8:3-95:8:3	SymVirtualSemi
+kw	95:8:3-101:8:9	KwRecord
+id	102:8:10-103:8:11	R
+kw	104:8:12-109:8:17	KwWhere
+sym	114:9:5-114:9:5	SymOpenVirtualBrace
+kw	114:9:5-119:9:10	KwField
+sym	120:9:11-120:9:11	SymOpenVirtualBrace
+id	120:9:11-121:9:12	X
+sym	122:9:13-123:9:14	SymColon
+id	124:9:15-127:9:18	Set
+sym	129:11:1-129:11:1	SymCloseVirtualBrace
+sym	129:11:1-129:11:1	SymCloseVirtualBrace
+sym	129:11:1-129:11:1	SymCloseVirtualBrace
+sym	129:11:1-129:11:1	SymVirtualSemi
+id	129:11:1-130:11:2	Q
+sym	131:11:3-132:11:4	SymColon
+id	133:11:5-137:11:9	Set₁
+sym	138:12:1-138:12:1	SymVirtualSemi
+id	138:12:1-139:12:2	Q
+sym	140:12:3-141:12:4	SymEqual
+qid	142:12:5-145:12:8	142:12:5-144:12:7=M	144:12:7-145:12:8=R
+#end	ok	40

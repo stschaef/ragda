@@ -1,0 +1,215 @@
+#agda-tokens	1
+#file	Succeed/Issue8532.agda
+#filetype	AgdaFileType
+comment	1:1:1-59:1:59	-- Andreas, 2026-09-03, issue #8532, reported by WhatisRT,
+comment	60:2:1-85:2:26	-- minimized by szumixie.
+comment	86:3:1-88:3:3	--
+comment	89:4:1-134:4:46	-- Cause: Missing reduce in anti-unification.
+comment	135:5:1-137:5:3	--
+comment	138:6:1-159:6:22	-- Claude's analysis:
+comment	160:7:1-233:7:74	-- The projection @M.G.β@ was applied to a value whose type was headed by
+comment	234:8:1-310:8:77	-- @H._.G@, a copy of @M.G@ stemming from the module application @open M ℕ@.
+comment	311:9:1-386:9:76	-- Taking the "parameters" of the projection from the arguments of the copy
+comment	387:10:1-458:10:72	-- produced the ill-typed type @F.X x@ (with @x : H ℕ@ a record value),
+comment	459:11:1-507:11:49	-- which crashed the (fast) reduction machinery.
+comment	508:12:1-510:12:3	--
+comment	511:13:1-564:13:54	-- The unsolved metas are not essential to the issue,
+comment	565:14:1-618:14:54	-- they just could not be avoided when minimizing it.
+sym	620:16:1-620:16:1	SymOpenVirtualBrace
+sym	620:16:1-623:16:4	SymOpenPragma
+kw	624:16:5-631:16:12	KwOPTIONS
+str	632:16:13-654:16:35	--allow-unsolved-metas
+sym	655:16:36-658:16:39	SymClosePragma
+sym	660:18:1-660:18:1	SymVirtualSemi
+kw	660:18:1-666:18:7	KwModule
+id	667:18:8-676:18:17	Issue8532
+kw	677:18:18-682:18:23	KwWhere
+sym	684:20:1-684:20:1	SymOpenVirtualBrace
+sym	684:20:1-684:20:1	SymCloseVirtualBrace
+sym	684:20:1-684:20:1	SymVirtualSemi
+kw	684:20:1-688:20:5	KwData
+id	689:20:6-692:20:9	_≡_
+sym	693:20:10-694:20:11	SymOpenBrace
+id	694:20:11-695:20:12	a
+sym	695:20:12-696:20:13	SymCloseBrace
+sym	697:20:14-698:20:15	SymOpenBrace
+id	698:20:15-699:20:16	A
+sym	700:20:17-701:20:18	SymColon
+id	702:20:19-705:20:22	Set
+id	706:20:23-707:20:24	a
+sym	707:20:24-708:20:25	SymCloseBrace
+sym	709:20:26-710:20:27	SymOpenParen
+id	710:20:27-711:20:28	x
+sym	712:20:29-713:20:30	SymColon
+id	714:20:31-715:20:32	A
+sym	715:20:32-716:20:33	SymCloseParen
+sym	717:20:34-718:20:35	SymColon
+id	719:20:36-720:20:37	A
+sym	721:20:38-722:20:39	SymArrow
+id	723:20:40-726:20:43	Set
+id	727:20:44-728:20:45	a
+kw	729:20:46-734:20:51	KwWhere
+sym	737:21:3-737:21:3	SymOpenVirtualBrace
+id	737:21:3-741:21:7	refl
+sym	742:21:8-743:21:9	SymColon
+id	744:21:10-745:21:11	x
+id	746:21:12-747:21:13	≡
+id	748:21:14-749:21:15	x
+sym	751:23:1-751:23:1	SymCloseVirtualBrace
+sym	751:23:1-751:23:1	SymVirtualSemi
+kw	751:23:1-760:23:10	KwPostulate
+sym	763:24:3-763:24:3	SymOpenVirtualBrace
+id	763:24:3-764:24:4	ℕ
+sym	765:24:5-766:24:6	SymColon
+id	767:24:7-770:24:10	Set
+sym	772:26:1-772:26:1	SymCloseVirtualBrace
+sym	772:26:1-772:26:1	SymVirtualSemi
+kw	772:26:1-778:26:7	KwRecord
+id	779:26:8-780:26:9	F
+sym	781:26:10-782:26:11	SymColon
+id	783:26:12-787:26:16	Set₁
+kw	788:26:17-793:26:22	KwWhere
+sym	796:27:3-796:27:3	SymOpenVirtualBrace
+kw	796:27:3-801:27:8	KwField
+sym	806:28:5-806:28:5	SymOpenVirtualBrace
+id	806:28:5-807:28:6	X
+sym	808:28:7-809:28:8	SymColon
+id	810:28:9-813:28:12	Set
+sym	815:30:1-815:30:1	SymCloseVirtualBrace
+sym	815:30:1-815:30:1	SymCloseVirtualBrace
+sym	815:30:1-815:30:1	SymVirtualSemi
+kw	815:30:1-824:30:10	KwPostulate
+sym	827:31:3-827:31:3	SymOpenVirtualBrace
+id	827:31:3-830:31:6	fun
+sym	831:31:7-832:31:8	SymColon
+sym	833:31:9-834:31:10	SymOpenParen
+id	834:31:10-835:31:11	P
+sym	836:31:12-837:31:13	SymColon
+id	838:31:14-841:31:17	Set
+sym	841:31:17-842:31:18	SymCloseParen
+sym	843:31:19-844:31:20	SymArrow
+id	845:31:21-846:31:22	P
+sym	849:32:3-849:32:3	SymVirtualSemi
+id	849:32:3-851:32:5	xx
+sym	852:32:6-853:32:7	SymColon
+id	854:32:8-855:32:9	F
+sym	857:34:1-857:34:1	SymCloseVirtualBrace
+sym	857:34:1-857:34:1	SymVirtualSemi
+kw	857:34:1-863:34:7	KwModule
+id	864:34:8-865:34:9	M
+sym	866:34:10-867:34:11	SymOpenParen
+sym	867:34:11-868:34:12	SymUnderscore
+sym	869:34:13-870:34:14	SymColon
+id	871:34:15-874:34:18	Set
+sym	874:34:18-875:34:19	SymCloseParen
+kw	876:34:20-881:34:25	KwWhere
+sym	884:35:3-884:35:3	SymOpenVirtualBrace
+kw	884:35:3-890:35:9	KwRecord
+id	891:35:10-892:35:11	G
+sym	893:35:12-894:35:13	SymOpenParen
+id	894:35:13-895:35:14	m
+sym	896:35:15-897:35:16	SymColon
+id	898:35:17-899:35:18	F
+sym	899:35:18-900:35:19	SymCloseParen
+sym	901:35:20-902:35:21	SymColon
+id	903:35:22-906:35:25	Set
+kw	907:35:26-912:35:31	KwWhere
+sym	917:36:5-917:36:5	SymOpenVirtualBrace
+kw	917:36:5-922:36:10	KwField
+sym	929:37:7-929:37:7	SymOpenVirtualBrace
+id	929:37:7-930:37:8	α
+sym	931:37:9-932:37:10	SymColon
+sym	933:37:11-934:37:12	SymOpenParen
+id	934:37:12-935:37:13	i
+sym	936:37:14-937:37:15	SymColon
+id	938:37:16-939:37:17	ℕ
+sym	939:37:17-940:37:18	SymCloseParen
+sym	941:37:19-942:37:20	SymArrow
+sym	943:37:21-944:37:22	SymUnderscore
+sym	945:37:23-946:37:24	SymArrow
+id	947:37:25-948:37:26	ℕ
+sym	955:38:7-955:38:7	SymVirtualSemi
+id	955:38:7-956:38:8	β
+sym	957:38:9-958:38:10	SymColon
+qid	959:38:11-962:38:14	959:38:11-961:38:13=F	961:38:13-962:38:14=X
+id	963:38:15-964:38:16	m
+sym	965:38:17-966:38:18	SymArrow
+id	967:38:19-968:38:20	ℕ
+sym	970:40:1-970:40:1	SymCloseVirtualBrace
+sym	970:40:1-970:40:1	SymCloseVirtualBrace
+sym	970:40:1-970:40:1	SymCloseVirtualBrace
+sym	970:40:1-970:40:1	SymVirtualSemi
+kw	970:40:1-976:40:7	KwRecord
+id	977:40:8-978:40:9	H
+sym	979:40:10-980:40:11	SymOpenParen
+sym	980:40:11-981:40:12	SymUnderscore
+sym	982:40:13-983:40:14	SymColon
+id	984:40:15-987:40:18	Set
+sym	987:40:18-988:40:19	SymCloseParen
+sym	989:40:20-990:40:21	SymColon
+id	991:40:22-994:40:25	Set
+kw	995:40:26-1000:40:31	KwWhere
+sym	1003:41:3-1003:41:3	SymOpenVirtualBrace
+kw	1003:41:3-1007:41:7	KwOpen
+id	1008:41:8-1009:41:9	M
+id	1010:41:10-1011:41:11	ℕ
+sym	1015:43:3-1015:43:3	SymVirtualSemi
+id	1015:43:3-1016:43:4	f
+sym	1017:43:5-1018:43:6	SymColon
+id	1019:43:7-1020:43:8	ℕ
+sym	1021:43:9-1022:43:10	SymArrow
+id	1023:43:11-1024:43:12	ℕ
+sym	1027:44:3-1027:44:3	SymVirtualSemi
+id	1027:44:3-1028:44:4	f
+sym	1029:44:5-1030:44:6	SymUnderscore
+sym	1031:44:7-1032:44:8	SymEqual
+qid	1033:44:9-1036:44:12	1033:44:9-1035:44:11=G	1035:44:11-1036:44:12=α
+sym	1037:44:13-1038:44:14	SymOpenParen
+id	1038:44:14-1041:44:17	fun
+sym	1042:44:18-1043:44:19	SymOpenParen
+id	1043:44:19-1044:44:20	G
+id	1045:44:21-1047:44:23	xx
+sym	1047:44:23-1048:44:24	SymCloseParen
+sym	1048:44:24-1049:44:25	SymCloseParen
+sym	1050:44:26-1051:44:27	SymOpenParen
+qid	1051:44:27-1054:44:30	1051:44:27-1053:44:29=G	1053:44:29-1054:44:30=β
+sym	1055:44:31-1056:44:32	SymOpenParen
+id	1056:44:32-1059:44:35	fun
+sym	1060:44:36-1061:44:37	SymOpenParen
+id	1061:44:37-1062:44:38	G
+id	1063:44:39-1065:44:41	xx
+sym	1065:44:41-1066:44:42	SymCloseParen
+sym	1066:44:42-1067:44:43	SymCloseParen
+sym	1068:44:44-1069:44:45	SymUnderscore
+sym	1069:44:45-1070:44:46	SymCloseParen
+sym	1071:44:47-1072:44:48	SymUnderscore
+sym	1074:46:1-1074:46:1	SymCloseVirtualBrace
+sym	1074:46:1-1074:46:1	SymVirtualSemi
+id	1074:46:1-1075:46:2	x
+sym	1076:46:3-1077:46:4	SymColon
+id	1078:46:5-1079:46:6	H
+id	1080:46:7-1081:46:8	ℕ
+sym	1082:47:1-1082:47:1	SymVirtualSemi
+id	1082:47:1-1083:47:2	x
+sym	1084:47:3-1085:47:4	SymEqual
+kw	1086:47:5-1092:47:11	KwRecord
+sym	1093:47:12-1094:47:13	SymOpenBrace
+sym	1094:47:13-1095:47:14	SymCloseBrace
+sym	1097:49:1-1097:49:1	SymVirtualSemi
+id	1097:49:1-1099:49:3	pf
+sym	1100:49:4-1101:49:5	SymColon
+qid	1102:49:6-1105:49:9	1102:49:6-1104:49:8=H	1104:49:8-1105:49:9=f
+id	1106:49:10-1107:49:11	x
+sym	1108:49:12-1109:49:13	SymUnderscore
+id	1110:49:14-1111:49:15	≡
+qid	1112:49:16-1115:49:19	1112:49:16-1114:49:18=H	1114:49:18-1115:49:19=f
+id	1116:49:20-1117:49:21	x
+sym	1118:49:22-1119:49:23	SymUnderscore
+sym	1120:50:1-1120:50:1	SymVirtualSemi
+id	1120:50:1-1122:50:3	pf
+sym	1123:50:4-1124:50:5	SymEqual
+id	1125:50:6-1129:50:10	refl
+comment	1131:52:1-1203:52:73	-- WAS: internal error in Agda.TypeChecking.Reduce.Fast (fast reduction)
+comment	1204:53:1-1273:53:70	-- resp. Agda.TypeChecking.Substitute (@conApp@, ordinary reduction).
+comment	1274:54:1-1316:54:43	-- Should succeed (modulo unsolved metas).
+#end	ok	211

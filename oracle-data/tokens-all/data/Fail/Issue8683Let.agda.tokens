@@ -1,0 +1,95 @@
+#agda-tokens	1
+#file	Fail/Issue8683Let.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+str	23:1:23-29:1:29	--safe
+sym	30:1:30-33:1:33	SymClosePragma
+comment	35:3:1-95:3:61	-- Andreas, 2026-08-25, issue #8683, variant without `with`.
+comment	96:4:1-167:4:72	-- The rhs of a pattern-matching `let` is elaborated in inference mode,
+comment	168:5:1-236:5:69	-- which used to skip the side conditions of the cubical primitives.
+sym	238:7:1-238:7:1	SymVirtualSemi
+kw	238:7:1-242:7:5	KwOpen
+kw	243:7:6-249:7:12	KwImport
+qid	250:7:13-272:7:35	250:7:13-255:7:18=Agda	255:7:18-265:7:28=Primitive	265:7:28-272:7:35=Cubical
+kw	273:7:36-281:7:44	KwRenaming
+sym	282:7:45-283:7:46	SymOpenParen
+id	283:7:46-292:7:55	primHComp
+id	293:7:56-295:7:58	to
+id	296:7:59-301:7:64	hcomp
+sym	301:7:64-302:7:65	SymCloseParen
+sym	303:8:1-303:8:1	SymVirtualSemi
+kw	303:8:1-307:8:5	KwOpen
+kw	308:8:6-314:8:12	KwImport
+qid	315:8:13-331:8:29	315:8:13-320:8:18=Agda	320:8:18-328:8:26=Builtin	328:8:26-331:8:29=Nat
+sym	332:9:1-332:9:1	SymVirtualSemi
+kw	332:9:1-336:9:5	KwOpen
+kw	337:9:6-343:9:12	KwImport
+qid	344:9:13-362:9:31	344:9:13-349:9:18=Agda	349:9:18-357:9:26=Builtin	357:9:26-362:9:31=Sigma
+sym	364:11:1-364:11:1	SymVirtualSemi
+id	364:11:1-365:11:2	P
+sym	366:11:3-367:11:4	SymColon
+id	368:11:5-371:11:8	Set
+sym	372:12:1-372:12:1	SymVirtualSemi
+id	372:12:1-373:12:2	P
+sym	374:12:3-375:12:4	SymEqual
+id	376:12:5-377:12:6	Σ
+id	378:12:7-381:12:10	Nat
+sym	382:12:11-383:12:12	SymOpenParen
+sym	383:12:12-384:12:13	SymLambda
+sym	385:12:14-386:12:15	SymUnderscore
+sym	387:12:16-388:12:17	SymArrow
+id	389:12:18-392:12:21	Nat
+sym	392:12:21-393:12:22	SymCloseParen
+comment	395:14:1-467:14:73	-- The hcomp's base (1 , 1) disagrees with its side (constantly (0 , 0))
+comment	468:15:1-506:15:39	-- on φ = j, so this must be rejected.
+sym	507:16:1-507:16:1	SymVirtualSemi
+id	507:16:1-510:16:4	bad
+sym	511:16:5-512:16:6	SymColon
+id	513:16:7-514:16:8	I
+sym	515:16:9-516:16:10	SymArrow
+id	517:16:11-520:16:14	Nat
+sym	521:17:1-521:17:1	SymVirtualSemi
+id	521:17:1-524:17:4	bad
+id	525:17:5-526:17:6	j
+sym	527:17:7-528:17:8	SymEqual
+kw	529:17:9-532:17:12	KwLet
+sym	533:17:13-533:17:13	SymOpenVirtualBrace
+sym	533:17:13-534:17:14	SymOpenParen
+id	534:17:14-535:17:15	w
+id	536:17:16-537:17:17	,
+sym	538:17:18-539:17:19	SymUnderscore
+sym	539:17:19-540:17:20	SymCloseParen
+sym	541:17:21-542:17:22	SymEqual
+id	543:17:23-548:17:28	hcomp
+sym	549:17:29-550:17:30	SymOpenBrace
+id	550:17:30-551:17:31	A
+sym	552:17:32-553:17:33	SymEqual
+id	554:17:34-555:17:35	P
+sym	555:17:35-556:17:36	SymCloseBrace
+sym	557:17:37-558:17:38	SymOpenBrace
+id	558:17:38-559:17:39	φ
+sym	560:17:40-561:17:41	SymEqual
+id	562:17:42-563:17:43	j
+sym	563:17:43-564:17:44	SymCloseBrace
+sym	565:17:45-566:17:46	SymOpenParen
+sym	566:17:46-567:17:47	SymLambda
+id	568:17:48-569:17:49	i
+sym	570:17:50-571:17:51	SymUnderscore
+sym	572:17:52-573:17:53	SymArrow
+sym	574:17:54-575:17:55	SymOpenParen
+lit	575:17:55-576:17:56	LitNat	0
+id	577:17:57-578:17:58	,
+lit	579:17:59-580:17:60	LitNat	0
+sym	580:17:60-581:17:61	SymCloseParen
+sym	581:17:61-582:17:62	SymCloseParen
+sym	583:17:63-584:17:64	SymOpenParen
+lit	584:17:64-585:17:65	LitNat	1
+id	586:17:66-587:17:67	,
+lit	588:17:68-589:17:69	LitNat	1
+sym	589:17:69-590:17:70	SymCloseParen
+kw	591:17:71-593:17:73	KwIn
+id	594:17:74-595:17:75	w
+#end	ok	91

@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Nat.agda
+#filetype	AgdaFileType
+comment	1:1:1-82:1:82	-- This file is imported by other tests, can't just remove (Andreas, 2015-07-15).
+sym	84:3:1-84:3:1	SymOpenVirtualBrace
+kw	84:3:1-90:3:7	KwModule
+id	91:3:8-94:3:11	Nat
+kw	95:3:12-100:3:17	KwWhere
+sym	102:5:1-102:5:1	SymOpenVirtualBrace
+sym	102:5:1-102:5:1	SymCloseVirtualBrace
+sym	102:5:1-102:5:1	SymVirtualSemi
+kw	102:5:1-106:5:5	KwData
+id	107:5:6-110:5:9	Nat
+sym	111:5:10-112:5:11	SymColon
+id	113:5:12-116:5:15	Set
+kw	117:5:16-122:5:21	KwWhere
+sym	125:6:3-125:6:3	SymOpenVirtualBrace
+id	125:6:3-129:6:7	zero
+sym	130:6:8-131:6:9	SymColon
+id	132:6:10-135:6:13	Nat
+sym	138:7:3-138:7:3	SymVirtualSemi
+id	138:7:3-141:7:6	suc
+sym	143:7:8-144:7:9	SymColon
+id	145:7:10-148:7:13	Nat
+sym	149:7:14-151:7:16	SymArrow
+id	152:7:17-155:7:20	Nat
+#end	ok	23

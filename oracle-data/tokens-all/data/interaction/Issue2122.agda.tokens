@@ -1,0 +1,11 @@
+#agda-tokens	1
+#file	interaction/Issue2122.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2016-07-29
+comment	24:2:1-26:2:3	--
+comment	27:3:1-74:3:48	--   agda --library-file=GARBAGE Issue2122.agda
+comment	75:4:1-77:4:3	--
+comment	78:5:1-129:5:52	-- should complain about non-existent library file.
+comment	131:7:1-172:7:42	-- This file is intentionally left empty.
+sym	173:8:1-173:8:1	SymOpenVirtualBrace
+#end	ok	7

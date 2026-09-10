@@ -1,0 +1,55 @@
+#agda-tokens	1
+#file	Succeed/NullaryExtendedLambda.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Christian Sattler, 2017-08-05
+comment	34:2:1-96:2:63	-- Nullary extended lambdas are useful in the interaction mode
+comment	97:3:1-154:3:58	-- for case splitting on the result inside an expression.
+sym	155:4:1-155:4:1	SymOpenVirtualBrace
+kw	155:4:1-161:4:7	KwModule
+id	162:4:8-183:4:29	NullaryExtendedLambda
+kw	184:4:30-189:4:35	KwWhere
+sym	191:6:1-191:6:1	SymOpenVirtualBrace
+sym	191:6:1-191:6:1	SymCloseVirtualBrace
+sym	191:6:1-191:6:1	SymVirtualSemi
+id	191:6:1-192:6:2	f
+sym	193:6:3-194:6:4	SymColon
+sym	195:6:5-196:6:6	SymOpenBrace
+id	196:6:6-197:6:7	A
+sym	198:6:8-199:6:9	SymColon
+id	200:6:10-203:6:13	Set
+sym	203:6:13-204:6:14	SymCloseBrace
+sym	205:6:15-206:6:16	SymArrow
+id	207:6:17-208:6:18	A
+sym	209:6:19-210:6:20	SymArrow
+id	211:6:21-212:6:22	A
+sym	213:7:1-213:7:1	SymVirtualSemi
+id	213:7:1-214:7:2	f
+id	215:7:3-216:7:4	a
+sym	217:7:5-218:7:6	SymEqual
+sym	219:7:7-220:7:8	SymLambda
+sym	221:7:9-222:7:10	SymOpenBrace
+sym	223:7:11-224:7:12	SymArrow
+id	225:7:13-226:7:14	a
+sym	227:7:15-228:7:16	SymCloseBrace
+sym	230:9:1-230:9:1	SymVirtualSemi
+id	230:9:1-231:9:2	g
+sym	232:9:3-233:9:4	SymColon
+sym	234:9:5-235:9:6	SymOpenBrace
+id	235:9:6-236:9:7	A
+sym	237:9:8-238:9:9	SymColon
+id	239:9:10-242:9:13	Set
+sym	242:9:13-243:9:14	SymCloseBrace
+sym	244:9:15-245:9:16	SymArrow
+id	246:9:17-247:9:18	A
+sym	248:9:19-249:9:20	SymArrow
+id	250:9:21-251:9:22	A
+sym	252:10:1-252:10:1	SymVirtualSemi
+id	252:10:1-253:10:2	g
+id	254:10:3-255:10:4	a
+sym	256:10:5-257:10:6	SymEqual
+sym	258:10:7-259:10:8	SymLambda
+kw	260:10:9-265:10:14	KwWhere
+sym	268:11:3-268:11:3	SymOpenVirtualBrace
+sym	268:11:3-269:11:4	SymArrow
+id	270:11:5-271:11:6	a
+#end	ok	51

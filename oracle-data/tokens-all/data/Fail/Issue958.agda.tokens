@@ -1,0 +1,82 @@
+#agda-tokens	1
+#file	Fail/Issue958.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	12:2:11-12:2:11	SymOpenVirtualBrace
+id	12:2:11-22:2:21	FunctorOps
+sym	23:2:22-24:2:23	SymColon
+id	25:2:24-28:2:27	Set
+sym	29:3:1-29:3:1	SymCloseVirtualBrace
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-35:3:7	KwModule
+id	36:3:8-46:3:18	FunctorOps
+sym	47:3:19-48:3:20	SymOpenParen
+id	48:3:20-51:3:23	ops
+sym	52:3:24-53:3:25	SymColon
+id	54:3:26-64:3:36	FunctorOps
+sym	64:3:36-65:3:37	SymCloseParen
+kw	66:3:38-71:3:43	KwWhere
+sym	74:4:3-74:4:3	SymOpenVirtualBrace
+kw	74:4:3-83:4:12	KwPostulate
+sym	84:4:13-84:4:13	SymOpenVirtualBrace
+id	84:4:13-87:4:16	map
+sym	88:4:17-89:4:18	SymColon
+id	90:4:19-93:4:22	Set
+sym	95:6:1-95:6:1	SymCloseVirtualBrace
+sym	95:6:1-95:6:1	SymCloseVirtualBrace
+sym	95:6:1-95:6:1	SymVirtualSemi
+kw	95:6:1-104:6:10	KwPostulate
+sym	105:6:11-105:6:11	SymOpenVirtualBrace
+id	105:6:11-114:6:20	IsFunctor
+sym	115:6:21-116:6:22	SymColon
+id	117:6:23-120:6:26	Set
+sym	121:7:1-121:7:1	SymCloseVirtualBrace
+sym	121:7:1-121:7:1	SymVirtualSemi
+kw	121:7:1-127:7:7	KwModule
+id	128:7:8-137:7:17	IsFunctor
+sym	138:7:18-139:7:19	SymOpenParen
+id	139:7:19-142:7:22	fun
+sym	143:7:23-144:7:24	SymColon
+id	145:7:25-154:7:34	IsFunctor
+sym	154:7:34-155:7:35	SymCloseParen
+kw	156:7:36-161:7:41	KwWhere
+sym	164:8:3-164:8:3	SymOpenVirtualBrace
+kw	164:8:3-173:8:12	KwPostulate
+sym	174:8:13-174:8:13	SymOpenVirtualBrace
+id	174:8:13-177:8:16	ops
+sym	178:8:17-179:8:18	SymColon
+id	180:8:19-190:8:29	FunctorOps
+sym	193:9:3-193:9:3	SymCloseVirtualBrace
+sym	193:9:3-193:9:3	SymVirtualSemi
+kw	193:9:3-197:9:7	KwOpen
+id	198:9:8-208:9:18	FunctorOps
+id	209:9:19-212:9:22	ops
+kw	213:9:23-219:9:29	KwPublic
+comment	222:10:3-279:10:60	-- inside here `FunctorOps.map ops` gets printed as `map`
+sym	281:12:1-281:12:1	SymCloseVirtualBrace
+sym	281:12:1-281:12:1	SymVirtualSemi
+kw	281:12:1-285:12:5	KwOpen
+id	286:12:6-295:12:15	IsFunctor
+comment	297:14:1-322:14:26	-- out here it should too
+sym	323:15:1-323:15:1	SymVirtualSemi
+id	323:15:1-327:15:5	test
+sym	328:15:6-329:15:7	SymColon
+sym	330:15:8-331:15:9	SymOpenParen
+id	331:15:9-332:15:10	F
+sym	333:15:11-334:15:12	SymColon
+id	335:15:13-344:15:22	IsFunctor
+sym	344:15:22-345:15:23	SymCloseParen
+sym	346:15:24-347:15:25	SymArrow
+qid	348:15:26-362:15:40	348:15:26-359:15:37=FunctorOps	359:15:37-362:15:40=map
+sym	363:15:41-364:15:42	SymOpenParen
+id	364:15:42-367:15:45	ops
+id	368:15:46-369:15:47	F
+sym	369:15:47-370:15:48	SymCloseParen
+sym	371:16:1-371:16:1	SymVirtualSemi
+id	371:16:1-375:16:5	test
+id	376:16:6-377:16:7	F
+sym	378:16:8-379:16:9	SymEqual
+id	380:16:10-381:16:11	F
+comment	383:18:1-415:18:33	-- EXPECTED: IsFunctor !=< map F
+#end	ok	78

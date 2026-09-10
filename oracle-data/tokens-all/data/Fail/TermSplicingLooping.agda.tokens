@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/TermSplicingLooping.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-20:1:20=Common	20:1:20-27:1:27=Prelude
+sym	28:2:1-28:2:1	SymVirtualSemi
+kw	28:2:1-32:2:5	KwOpen
+kw	33:2:6-39:2:12	KwImport
+qid	40:2:13-57:2:30	40:2:13-47:2:20=Common	47:2:20-57:2:30=Reflection
+sym	59:4:1-59:4:1	SymVirtualSemi
+kw	59:4:1-65:4:7	KwModule
+id	66:4:8-85:4:27	TermSplicingLooping
+kw	86:4:28-91:4:33	KwWhere
+sym	93:6:1-93:6:1	SymOpenVirtualBrace
+sym	93:6:1-93:6:1	SymCloseVirtualBrace
+sym	93:6:1-93:6:1	SymVirtualSemi
+kw	93:6:1-99:6:7	KwMutual
+sym	102:7:3-102:7:3	SymOpenVirtualBrace
+id	102:7:3-103:7:4	f
+sym	104:7:5-105:7:6	SymColon
+id	106:7:7-109:7:10	Set
+sym	110:7:11-112:7:13	SymArrow
+id	113:7:14-116:7:17	Set
+sym	119:8:3-119:8:3	SymVirtualSemi
+id	119:8:3-120:8:4	f
+sym	121:8:5-122:8:6	SymEqual
+kw	123:8:7-130:8:14	KwUnquote
+sym	131:8:15-132:8:16	SymOpenParen
+id	132:8:16-136:8:20	give
+sym	137:8:21-138:8:22	SymOpenParen
+id	138:8:22-141:8:25	def
+sym	142:8:26-143:8:27	SymOpenParen
+kw	143:8:27-148:8:32	KwQuote
+id	149:8:33-150:8:34	f
+sym	150:8:34-151:8:35	SymCloseParen
+id	152:8:36-154:8:38	[]
+sym	154:8:38-155:8:39	SymCloseParen
+sym	155:8:39-156:8:40	SymCloseParen
+comment	158:10:1-176:10:19	-- Expected error:
+comment	177:11:1-179:11:3	--
+comment	180:12:1-239:12:60	-- Termination checking failed for the following functions:
+comment	240:13:1-246:13:7	--   f
+comment	247:14:1-268:14:22	-- Problematic calls:
+comment	269:15:1-275:15:7	--   f
+#end	ok	43

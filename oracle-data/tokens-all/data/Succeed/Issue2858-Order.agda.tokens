@@ -1,0 +1,194 @@
+#agda-tokens	1
+#file	Succeed/Issue2858-Order.agda
+#filetype	AgdaFileType
+comment	1:1:1-66:1:66	-- making sure that the fun clauses are kept in declaration order
+comment	67:2:1-100:2:34	-- in an interleaved mutual block
+sym	102:4:1-102:4:1	SymOpenVirtualBrace
+kw	102:4:1-106:4:5	KwOpen
+kw	107:4:6-113:4:12	KwImport
+qid	114:4:13-130:4:29	114:4:13-119:4:18=Agda	119:4:18-127:4:26=Builtin	127:4:26-130:4:29=Nat
+sym	132:6:1-132:6:1	SymVirtualSemi
+kw	132:6:1-143:6:12	KwInterleaved
+kw	144:6:13-150:6:19	KwMutual
+sym	154:8:3-154:8:3	SymOpenVirtualBrace
+id	154:8:3-158:8:7	plus
+sym	160:8:9-161:8:10	SymColon
+id	162:8:11-165:8:14	Nat
+sym	166:8:15-167:8:16	SymArrow
+id	168:8:17-171:8:20	Nat
+sym	172:8:21-173:8:22	SymArrow
+id	174:8:23-177:8:26	Nat
+sym	180:9:3-180:9:3	SymVirtualSemi
+id	180:9:3-185:9:8	minus
+sym	186:9:9-187:9:10	SymColon
+id	188:9:11-191:9:14	Nat
+sym	192:9:15-193:9:16	SymArrow
+id	194:9:17-197:9:20	Nat
+sym	198:9:21-199:9:22	SymArrow
+id	200:9:23-203:9:26	Nat
+comment	207:11:3-225:11:21	-- 0 being neutral
+sym	228:12:3-228:12:3	SymVirtualSemi
+id	228:12:3-232:12:7	plus
+lit	233:12:8-234:12:9	LitNat	0
+id	235:12:10-236:12:11	n
+sym	237:12:12-238:12:13	SymEqual
+id	239:12:14-240:12:15	n
+sym	243:13:3-243:13:3	SymVirtualSemi
+id	243:13:3-248:13:8	minus
+id	249:13:9-250:13:10	n
+lit	251:13:11-252:13:12	LitNat	0
+sym	253:13:13-254:13:14	SymEqual
+id	255:13:15-256:13:16	n
+comment	260:15:3-275:15:18	-- other 0 case
+sym	278:16:3-278:16:3	SymVirtualSemi
+id	278:16:3-282:16:7	plus
+id	283:16:8-284:16:9	n
+lit	285:16:10-286:16:11	LitNat	0
+sym	287:16:12-288:16:13	SymEqual
+id	289:16:14-290:16:15	n
+sym	293:17:3-293:17:3	SymVirtualSemi
+id	293:17:3-298:17:8	minus
+lit	299:17:9-300:17:10	LitNat	0
+id	301:17:11-302:17:12	n
+sym	303:17:13-304:17:14	SymEqual
+lit	305:17:15-306:17:16	LitNat	0
+comment	310:19:3-320:19:13	-- suc suc
+sym	323:20:3-323:20:3	SymVirtualSemi
+id	323:20:3-327:20:7	plus
+sym	328:20:8-329:20:9	SymOpenParen
+id	329:20:9-332:20:12	suc
+id	333:20:13-334:20:14	m
+sym	334:20:14-335:20:15	SymCloseParen
+sym	336:20:16-337:20:17	SymOpenParen
+id	337:20:17-340:20:20	suc
+id	341:20:21-342:20:22	n
+sym	342:20:22-343:20:23	SymCloseParen
+sym	344:20:24-345:20:25	SymEqual
+id	346:20:26-349:20:29	suc
+sym	350:20:30-351:20:31	SymOpenParen
+id	351:20:31-354:20:34	suc
+sym	355:20:35-356:20:36	SymOpenParen
+id	356:20:36-360:20:40	plus
+id	361:20:41-362:20:42	m
+id	363:20:43-364:20:44	n
+sym	364:20:44-365:20:45	SymCloseParen
+sym	365:20:45-366:20:46	SymCloseParen
+sym	369:21:3-369:21:3	SymVirtualSemi
+id	369:21:3-374:21:8	minus
+sym	375:21:9-376:21:10	SymOpenParen
+id	376:21:10-379:21:13	suc
+id	380:21:14-381:21:15	m
+sym	381:21:15-382:21:16	SymCloseParen
+sym	383:21:17-384:21:18	SymOpenParen
+id	384:21:18-387:21:21	suc
+id	388:21:22-389:21:23	n
+sym	389:21:23-390:21:24	SymCloseParen
+sym	391:21:25-392:21:26	SymEqual
+id	393:21:27-398:21:32	minus
+id	399:21:33-400:21:34	m
+id	401:21:35-402:21:36	n
+comment	404:23:1-460:23:57	-- All of these test cases should be true by computation
+comment	461:24:1-528:24:68	-- It will not be the case if the definitions have been interleaved
+comment	529:25:1-595:25:67	-- the wrong way around (because the resulting definition would be
+comment	596:26:1-630:26:35	-- strict in a different argument)
+sym	632:28:1-632:28:1	SymCloseVirtualBrace
+sym	632:28:1-632:28:1	SymVirtualSemi
+kw	632:28:1-636:28:5	KwOpen
+kw	637:28:6-643:28:12	KwImport
+qid	644:28:13-665:28:34	644:28:13-649:28:18=Agda	649:28:18-657:28:26=Builtin	657:28:26-665:28:34=Equality
+sym	667:30:1-667:30:1	SymVirtualSemi
+sym	667:30:1-668:30:2	SymUnderscore
+sym	669:30:3-670:30:4	SymColon
+kw	671:30:5-672:30:6	KwForall
+sym	673:30:7-674:30:8	SymOpenBrace
+id	674:30:8-675:30:9	n
+sym	675:30:9-676:30:10	SymCloseBrace
+sym	677:30:11-678:30:12	SymArrow
+id	679:30:13-683:30:17	plus
+lit	684:30:18-685:30:19	LitNat	0
+id	686:30:20-687:30:21	n
+id	688:30:22-689:30:23	≡
+id	690:30:24-691:30:25	n
+sym	692:31:1-692:31:1	SymVirtualSemi
+sym	692:31:1-693:31:2	SymUnderscore
+sym	694:31:3-695:31:4	SymEqual
+id	696:31:5-700:31:9	refl
+sym	702:33:1-702:33:1	SymVirtualSemi
+sym	702:33:1-703:33:2	SymUnderscore
+sym	704:33:3-705:33:4	SymColon
+kw	706:33:5-707:33:6	KwForall
+sym	708:33:7-709:33:8	SymOpenBrace
+id	709:33:8-710:33:9	n
+sym	710:33:9-711:33:10	SymCloseBrace
+sym	712:33:11-713:33:12	SymArrow
+id	714:33:13-719:33:18	minus
+id	720:33:19-721:33:20	n
+lit	722:33:21-723:33:22	LitNat	0
+id	724:33:23-725:33:24	≡
+id	726:33:25-727:33:26	n
+sym	728:34:1-728:34:1	SymVirtualSemi
+sym	728:34:1-729:34:2	SymUnderscore
+sym	730:34:3-731:34:4	SymEqual
+id	732:34:5-736:34:9	refl
+comment	738:36:1-803:36:66	-- The following should not check with refl; for the same reasons
+comment	805:38:1-832:38:28	-- _ : ∀ {n} → plus n 0 ≡ n
+comment	833:39:1-844:39:12	-- _ = refl
+comment	846:41:1-874:41:29	-- _ : ∀ {n} → minus 0 n ≡ 0
+comment	875:42:1-886:42:12	-- _ = refl
+comment	888:44:1-940:44:53	-- but they are of course provable by case analysis:
+sym	942:46:1-942:46:1	SymVirtualSemi
+sym	942:46:1-943:46:2	SymUnderscore
+sym	944:46:3-945:46:4	SymColon
+kw	946:46:5-947:46:6	KwForall
+id	948:46:7-949:46:8	n
+sym	950:46:9-951:46:10	SymArrow
+id	952:46:11-956:46:15	plus
+id	957:46:16-958:46:17	n
+lit	959:46:18-960:46:19	LitNat	0
+id	961:46:20-962:46:21	≡
+id	963:46:22-964:46:23	n
+sym	965:47:1-965:47:1	SymVirtualSemi
+sym	965:47:1-966:47:2	SymUnderscore
+sym	967:47:3-968:47:4	SymEqual
+sym	969:47:5-970:47:6	SymLambda
+kw	971:47:7-976:47:12	KwWhere
+sym	983:48:7-983:48:7	SymOpenVirtualBrace
+id	983:48:7-987:48:11	zero
+sym	988:48:12-989:48:13	SymArrow
+id	990:48:14-994:48:18	refl
+sym	1001:49:7-1001:49:7	SymVirtualSemi
+sym	1001:49:7-1002:49:8	SymOpenParen
+id	1002:49:8-1005:49:11	suc
+sym	1006:49:12-1007:49:13	SymUnderscore
+sym	1007:49:13-1008:49:14	SymCloseParen
+sym	1009:49:15-1010:49:16	SymArrow
+id	1011:49:17-1015:49:21	refl
+sym	1017:51:1-1017:51:1	SymCloseVirtualBrace
+sym	1017:51:1-1017:51:1	SymVirtualSemi
+sym	1017:51:1-1018:51:2	SymUnderscore
+sym	1019:51:3-1020:51:4	SymColon
+kw	1021:51:5-1022:51:6	KwForall
+id	1023:51:7-1024:51:8	n
+sym	1025:51:9-1026:51:10	SymArrow
+id	1027:51:11-1032:51:16	minus
+lit	1033:51:17-1034:51:18	LitNat	0
+id	1035:51:19-1036:51:20	n
+id	1037:51:21-1038:51:22	≡
+lit	1039:51:23-1040:51:24	LitNat	0
+sym	1041:52:1-1041:52:1	SymVirtualSemi
+sym	1041:52:1-1042:52:2	SymUnderscore
+sym	1043:52:3-1044:52:4	SymEqual
+sym	1045:52:5-1046:52:6	SymLambda
+kw	1047:52:7-1052:52:12	KwWhere
+sym	1059:53:7-1059:53:7	SymOpenVirtualBrace
+id	1059:53:7-1063:53:11	zero
+sym	1064:53:12-1065:53:13	SymArrow
+id	1066:53:14-1070:53:18	refl
+sym	1077:54:7-1077:54:7	SymVirtualSemi
+sym	1077:54:7-1078:54:8	SymOpenParen
+id	1078:54:8-1081:54:11	suc
+sym	1082:54:12-1083:54:13	SymUnderscore
+sym	1083:54:13-1084:54:14	SymCloseParen
+sym	1085:54:15-1086:54:16	SymArrow
+id	1087:54:17-1091:54:21	refl
+#end	ok	190

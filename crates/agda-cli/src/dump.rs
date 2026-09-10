@@ -1,0 +1,278 @@
+//! `--dump-...`: line-oriented dumps of each pipeline stage.
+//!
+//! **None of these are Agda flags.**  They exist so that a single ported stage
+//! can be diffed against the reference implementation across thousands of
+//! files without waiting for the stages behind it.  `--dump-tokens` in
+//! particular is the lexer's conformance oracle, so its format is a contract:
+//! treat a change to it as a change to a golden-file format.
+//!
+//! # Format, version 1
+//!
+//! Every dump is UTF-8, LF-terminated, and looks like this:
+//!
+//! ```text
+//! # ragda --dump-tokens v1
+//! # file: /abs/path/File.agda
+//! 0	1.1-1.7	TokKeyword	"module"
+//! 1	1.8-1.9	TokId	"X"
+//! 2	1.10-1.15	TokKeyword	"where"
+//! 3	3.1-3.1	TokEOF	""
+//! ```
+//!
+//! * Lines beginning with `#` are comments; `grep -v '^#'` leaves only data.
+//! * Data lines have exactly four TAB-separated fields:
+//!   index, range, kind, detail.  No field contains a TAB or a newline, so
+//!   `cut -f3` and `sort`/`uniq -c` work, and `diff` is line-for-line.
+//! * The range is always the full `LINE.COL-LINE.COL`, *never* abbreviated the
+//!   way Agda's `prettyInterval` abbreviates it.  Abbreviation makes a diff
+//!   depend on whether a token happens to span a line break, which is exactly
+//!   the kind of noise a 10000-file diff does not need.  Positions count from
+//!   1, and the end position is exclusive, as everywhere in
+//!   `agda_syntax::position`.
+//! * The kind is the Haskell constructor name verbatim (`TokKeyword`, not
+//!   `Keyword`), so a dump can be read against `Agda/Syntax/Parser/Tokens.hs`.
+//! * The detail is always quoted and escaped by [`escape`], even when it
+//!   cannot contain anything interesting, so that every data line has the same
+//!   shape.
+
+use crate::report::LineCol;
+use std::fmt::Write as _;
+
+/// The format version, bumped whenever a data line's shape changes.
+pub const FORMAT_VERSION: u32 = 1;
+
+/// Escape a string for the detail field: printable ASCII and non-ASCII pass
+/// through, everything that could break the line format does not.
+///
+/// Deliberately hand-written rather than `{:?}`: this is a golden-file format,
+/// and it should not shift under us if `core`'s `Debug for str` changes which
+/// code points it escapes.
+pub fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                let _ = write!(out, "\\u{{{:x}}}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The two comment lines every dump starts with.
+pub fn header(flag: &str, file: &str) -> String {
+    format!("# ragda {flag} v{FORMAT_VERSION}\n# file: {file}\n")
+}
+
+/// One data line, before it is rendered.
+///
+/// The same record serves `--dump-tokens` and `--dump-literate`: they differ
+/// only in what goes in `kind` (a `Tok...` constructor, or a `LayerRole`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Line {
+    pub index: usize,
+    pub start: LineCol,
+    pub end: LineCol,
+    pub kind: String,
+    pub detail: String,
+}
+
+impl Line {
+    pub fn new(
+        index: usize,
+        start: LineCol,
+        end: LineCol,
+        kind: impl Into<String>,
+        detail: &str,
+    ) -> Line {
+        Line {
+            index,
+            start,
+            end,
+            kind: kind.into(),
+            detail: escape(detail),
+        }
+    }
+
+    /// Render as `INDEX \t START-END \t KIND \t DETAIL`, without the newline.
+    pub fn render(&self) -> String {
+        format!(
+            "{}\t{}-{}\t{}\t{}",
+            self.index, self.start, self.end, self.kind, self.detail
+        )
+    }
+}
+
+/// Render a whole dump: header, then one line per entry.
+pub fn render(flag: &str, file: &str, lines: &[Line]) -> String {
+    let mut out = header(flag, file);
+    for l in lines {
+        out.push_str(&l.render());
+        out.push('\n');
+    }
+    out
+}
+
+/* -------------------------------------------------------------------------- */
+/* Conversions from the ported stages                                         */
+/* -------------------------------------------------------------------------- */
+
+/// The whole of a non-literate file, as the single `Code` layer that the
+/// literate stage yields for it.
+///
+/// A plain `.agda` file goes through no literate processor at all in Agda
+/// (`literateProcessors` only matches `.lagda*`), so this is exact, not an
+/// approximation, and it works today without
+/// `agda_syntax::parser::literate`.
+pub fn whole_file_as_code_layer(contents: &str) -> Vec<Line> {
+    vec![Line::new(
+        0,
+        LineCol::new(1, 1),
+        end_of(contents),
+        "Code",
+        contents,
+    )]
+}
+
+/// The position just past the last character of `s`, counting from 1.
+/// `movePosByString` restricted to line and column.
+///
+/// # Deviation from `agda_syntax::position`
+///
+/// `Position::move_by` there gives `\t` a tab-stop rule (advance the column to
+/// the next multiple of 8 plus 1).  `movePos` in Agda 2.9.0 does not: it has
+/// exactly two cases, `\n` and everything else, so a tab advances the column by
+/// one like any other character.  Column numbers in diagnostics are
+/// user-visible, so we follow 2.9.0 here; `position.rs` should be reconciled to
+/// match.
+fn end_of(s: &str) -> LineCol {
+    let mut line = 1u32;
+    let mut col = 1u32;
+    for c in s.chars() {
+        if c == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    LineCol { line, col }
+}
+
+/// Convert one token into a dump line.
+///
+/// # Reconciliation note
+///
+/// This is the *only* place in `agda-cli` that names constructors of
+/// `agda_syntax::parser::tokens::Token`, and it is written against the names
+/// PORTING.md predicts from `Agda/Syntax/Parser/Tokens.hs` rather than against
+/// a module that exists.  It is behind the off-by-default `lexer` feature so
+/// that a mismatch cannot break `cargo build -p agda-cli`; when the lexer
+/// lands, this function is what needs fixing up, and nothing else.
+#[cfg(feature = "lexer")]
+pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Line {
+    use agda_syntax::parser::tokens::Token;
+    use agda_syntax::position::HasRange;
+
+    let (kind, detail): (&'static str, String) = match tok {
+        Token::TokKeyword(kw, _) => ("TokKeyword", format!("{kw:?}")),
+        Token::TokId((_, s)) => ("TokId", s.to_string()),
+        Token::TokQId(parts) => (
+            "TokQId",
+            parts
+                .iter()
+                .map(|(_, s)| s.to_string())
+                .collect::<Vec<_>>()
+                .join(""),
+        ),
+        Token::TokQual_(q) => ("TokQual", format!("{q:?}")),
+        Token::TokLiteral(l) => ("TokLiteral", format!("{l:?}")),
+        Token::TokSymbol(sym, _) => ("TokSymbol", format!("{sym:?}")),
+        Token::TokString((_, s)) => ("TokString", s.to_string()),
+        Token::TokTeX((_, s)) => ("TokTeX", s.to_string()),
+        Token::TokMarkup((_, s)) => ("TokMarkup", s.to_string()),
+        Token::TokComment((_, s)) => ("TokComment", s.to_string()),
+        Token::TokDummy => ("TokDummy", String::new()),
+        Token::TokEOF(_) => ("TokEOF", String::new()),
+    };
+    let r = tok.get_range();
+    let (start, end) = match (r.start(), r.end()) {
+        (Some(s), Some(e)) => (
+            LineCol::new(s.line, s.col),
+            LineCol::new(e.line, e.col),
+        ),
+        _ => (LineCol::new(0, 0), LineCol::new(0, 0)),
+    };
+    Line::new(index, start, end, kind, &detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escaping_keeps_lines_intact() {
+        assert_eq!(escape("a\tb\nc"), "\"a\\tb\\nc\"");
+        assert_eq!(escape("\"\\"), "\"\\\"\\\\\"");
+        assert_eq!(escape("\u{1}"), "\"\\u{1}\"");
+        // Non-ASCII is Agda's bread and butter and must survive verbatim.
+        assert_eq!(escape("λ→"), "\"λ→\"");
+        for s in ["a\tb", "x\ny", "\u{7f}"] {
+            let e = escape(s);
+            assert!(!e.contains('\t') && !e.contains('\n'));
+        }
+    }
+
+    #[test]
+    fn data_lines_have_four_fields() {
+        let l = Line::new(3, LineCol::new(1, 1), LineCol::new(1, 7), "TokKeyword", "module");
+        assert_eq!(l.render(), "3\t1.1-1.7\tTokKeyword\t\"module\"");
+        assert_eq!(l.render().split('\t').count(), 4);
+    }
+
+    #[test]
+    fn ranges_are_never_abbreviated() {
+        // Agda would print `11.1-6` here; a dump prints both positions.
+        let l = Line::new(0, LineCol::new(11, 1), LineCol::new(11, 6), "TokId", "x");
+        assert!(l.render().contains("11.1-11.6"));
+    }
+
+    #[test]
+    fn header_is_greppable_out() {
+        let out = render(
+            "--dump-tokens",
+            "/a/F.agda",
+            &[Line::new(0, LineCol::new(1, 1), LineCol::new(1, 2), "TokId", "x")],
+        );
+        let data: Vec<&str> = out.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(data, vec!["0\t1.1-1.2\tTokId\t\"x\""]);
+        assert!(out.ends_with('\n'));
+    }
+
+    #[test]
+    fn end_of_counts_lines_and_tab_stops() {
+        assert_eq!(end_of(""), LineCol::new(1, 1));
+        assert_eq!(end_of("ab"), LineCol::new(1, 3));
+        assert_eq!(end_of("ab\n"), LineCol::new(2, 1));
+        assert_eq!(end_of("ab\ncd"), LineCol::new(2, 3));
+        // Agda 2.9.0's `movePos` has no tab-stop rule; see `end_of`.
+        assert_eq!(end_of("\t"), LineCol::new(1, 2));
+        assert_eq!(end_of("a\t"), LineCol::new(1, 3));
+    }
+
+    #[test]
+    fn a_plain_file_is_one_code_layer() {
+        let ls = whole_file_as_code_layer("module X where\n");
+        assert_eq!(ls.len(), 1);
+        assert_eq!(ls[0].kind, "Code");
+        assert_eq!(ls[0].end, LineCol::new(2, 1));
+    }
+}

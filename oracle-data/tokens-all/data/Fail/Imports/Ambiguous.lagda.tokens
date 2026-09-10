@@ -1,0 +1,6 @@
+#agda-tokens	1
+#file	Fail/Imports/Ambiguous.lagda
+#filetype	TexFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+markup	1:1:1-1:1:1	
+#end	ok	2

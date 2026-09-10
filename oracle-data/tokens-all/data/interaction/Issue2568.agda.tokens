@@ -1,0 +1,56 @@
+#agda-tokens	1
+#file	interaction/Issue2568.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-11:2:10	KwPostulate
+sym	14:3:3-14:3:3	SymOpenVirtualBrace
+id	14:3:3-15:3:4	A
+sym	16:3:5-17:3:6	SymColon
+id	18:3:7-21:3:10	Set
+sym	24:4:3-24:4:3	SymVirtualSemi
+id	24:4:3-25:4:4	T
+sym	26:4:5-27:4:6	SymColon
+id	28:4:7-29:4:8	A
+sym	30:4:9-31:4:10	SymArrow
+id	32:4:11-35:4:14	Set
+sym	38:5:3-38:5:3	SymVirtualSemi
+id	38:5:3-39:5:4	g
+sym	40:5:5-41:5:6	SymColon
+sym	42:5:7-44:5:9	SymDoubleOpenBrace False
+id	44:5:9-45:5:10	a
+sym	46:5:11-47:5:12	SymColon
+id	48:5:13-49:5:14	A
+sym	49:5:14-50:5:15	SymCloseBrace
+sym	50:5:15-51:5:16	SymCloseBrace
+sym	52:5:17-53:5:18	SymArrow
+id	54:5:19-57:5:22	Set
+sym	58:5:23-59:5:24	SymArrow
+id	60:5:25-61:5:26	T
+id	62:5:27-63:5:28	a
+sym	65:7:1-65:7:1	SymCloseVirtualBrace
+sym	65:7:1-65:7:1	SymVirtualSemi
+id	65:7:1-69:7:5	test
+sym	70:7:6-71:7:7	SymColon
+sym	72:7:8-74:7:10	SymDoubleOpenBrace False
+id	74:7:10-75:7:11	a
+id	76:7:12-77:7:13	b
+sym	78:7:14-79:7:15	SymColon
+id	80:7:16-81:7:17	A
+sym	81:7:17-82:7:18	SymCloseBrace
+sym	82:7:18-83:7:19	SymCloseBrace
+sym	84:7:20-85:7:21	SymArrow
+id	86:7:22-89:7:25	Set
+sym	90:8:1-90:8:1	SymVirtualSemi
+id	90:8:1-94:8:5	test
+sym	95:8:6-97:8:8	SymDoubleOpenBrace False
+id	97:8:8-98:8:9	a
+sym	98:8:9-99:8:10	SymCloseBrace
+sym	99:8:10-100:8:11	SymCloseBrace
+sym	101:8:12-103:8:14	SymDoubleOpenBrace False
+id	103:8:14-104:8:15	b
+sym	104:8:15-105:8:16	SymCloseBrace
+sym	105:8:16-106:8:17	SymCloseBrace
+sym	107:8:18-108:8:19	SymEqual
+sym	109:8:20-116:8:27	SymQuestionMark
+comment	117:8:28-145:8:56	-- C-u C-u C-c C-d gives T b
+#end	ok	52

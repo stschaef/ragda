@@ -1,0 +1,126 @@
+#agda-tokens	1
+#file	LibSucceed/Issue784.agda
+#filetype	AgdaFileType
+comment	1:1:1-25:1:25	-- From Dimytro Starosud
+comment	26:2:1-115:2:90	-- https://github.com/dima-starosud/Uniqueness-typing-in-Agda/blob/master/RefAPITest.agda
+sym	116:3:1-116:3:1	SymOpenVirtualBrace
+kw	116:3:1-122:3:7	KwModule
+id	123:3:8-131:3:16	Issue784
+kw	132:3:17-137:3:22	KwWhere
+sym	139:5:1-139:5:1	SymOpenVirtualBrace
+sym	139:5:1-139:5:1	SymCloseVirtualBrace
+sym	139:5:1-139:5:1	SymVirtualSemi
+kw	139:5:1-143:5:5	KwOpen
+kw	144:5:6-150:5:12	KwImport
+qid	151:5:13-166:5:28	151:5:13-160:5:22=Issue784	160:5:22-166:5:28=RefAPI
+sym	168:7:1-168:7:1	SymVirtualSemi
+kw	168:7:1-172:7:5	KwOpen
+kw	173:7:6-179:7:12	KwImport
+id	180:7:13-188:7:21	Function
+sym	189:8:1-189:8:1	SymVirtualSemi
+kw	189:8:1-193:8:5	KwOpen
+kw	194:8:6-200:8:12	KwImport
+qid	201:8:13-209:8:21	201:8:13-206:8:18=Data	206:8:18-209:8:21=Nat
+sym	210:9:1-210:9:1	SymVirtualSemi
+kw	210:9:1-214:9:5	KwOpen
+kw	215:9:6-221:9:12	KwImport
+qid	222:9:13-234:9:25	222:9:13-227:9:18=Data	227:9:18-234:9:25=Product
+comment	236:11:1-293:11:58	-- new : ∀ a n → Transformer! [] [(n , Unique (Ref-ℕ a))]
+comment	294:12:1-400:14:3	{-Here also doesn't work without type constraint.\n  Note: that type is exactly the same as of new-ℕ !!!\n-}
+sym	401:15:1-401:15:1	SymVirtualSemi
+id	401:15:1-404:15:4	new
+sym	405:15:5-406:15:6	SymEqual
+id	407:15:7-412:15:12	new-ℕ
+sym	413:16:1-413:16:1	SymVirtualSemi
+id	413:16:1-416:16:4	_++
+sym	417:16:5-418:16:6	SymEqual
+id	419:16:7-424:16:12	inc-ℕ
+sym	425:17:1-425:17:1	SymVirtualSemi
+id	425:17:1-427:17:3	*_
+sym	428:17:4-429:17:5	SymEqual
+id	430:17:6-435:17:11	get-ℕ
+sym	436:18:1-436:18:1	SymVirtualSemi
+id	436:18:1-440:18:5	free
+sym	441:18:6-442:18:7	SymEqual
+id	443:18:8-449:18:14	free-ℕ
+sym	451:20:1-451:20:1	SymVirtualSemi
+id	451:20:1-453:20:3	tr
+sym	454:20:4-455:20:5	SymColon
+sym	456:20:6-457:20:7	SymOpenParen
+id	457:20:7-458:20:8	n
+sym	459:20:9-460:20:10	SymColon
+id	461:20:11-462:20:12	ℕ
+sym	462:20:12-463:20:13	SymCloseParen
+sym	464:20:14-465:20:15	SymArrow
+id	466:20:16-478:20:28	Transformer!
+id	479:20:29-481:20:31	[]
+id	482:20:32-483:20:33	[
+sym	483:20:33-484:20:34	SymOpenParen
+sym	484:20:34-485:20:35	SymUnderscore
+id	486:20:36-487:20:37	,
+id	488:20:38-492:20:42	Pure
+sym	493:20:43-494:20:44	SymOpenParen
+id	494:20:44-499:20:49	Exact
+id	500:20:50-501:20:51	$
+id	502:20:52-505:20:55	suc
+id	506:20:56-507:20:57	n
+sym	507:20:57-508:20:58	SymCloseParen
+sym	508:20:58-509:20:59	SymCloseParen
+id	509:20:59-510:20:60	]
+sym	511:21:1-511:21:1	SymVirtualSemi
+id	511:21:1-513:21:3	tr
+id	514:21:4-515:21:5	i
+sym	516:21:6-517:21:7	SymEqual
+lit	518:21:8-521:21:11	LitString	r
+id	522:21:12-524:21:14	:=
+id	525:21:15-528:21:18	new
+id	529:21:19-530:21:20	i
+id	533:21:23-535:21:25	⇒⟦
+id	536:21:26-540:21:30	refl
+id	541:21:31-543:21:33	⟧⇒
+comment	545:21:35-556:21:46	-- new ℕ(i)
+sym	564:22:8-565:22:9	SymOpenParen
+lit	565:22:9-568:22:12	LitString	r
+id	569:22:13-571:22:15	++
+sym	571:22:15-572:22:16	SymCloseParen
+id	579:22:23-581:22:25	⇒⟦
+id	582:22:26-586:22:30	refl
+id	587:22:31-589:22:33	⟧⇒
+comment	591:22:35-597:22:41	-- r++
+lit	605:23:8-608:23:11	LitString	j
+id	609:23:12-611:23:14	:=
+sym	612:23:15-613:23:16	SymOpenParen
+id	613:23:16-614:23:17	*
+lit	615:23:18-618:23:21	LitString	r
+sym	618:23:21-619:23:22	SymCloseParen
+id	620:23:23-622:23:25	⇒⟦
+id	623:23:26-627:23:30	refl
+id	628:23:31-630:23:33	⟧⇒
+comment	632:23:35-642:23:45	-- j := *r
+id	650:24:8-654:24:12	free
+lit	655:24:13-658:24:16	LitString	r
+sym	660:26:1-660:26:1	SymVirtualSemi
+id	660:26:1-661:26:2	p
+sym	662:26:3-663:26:4	SymColon
+kw	664:26:5-665:26:6	KwForall
+id	666:26:7-667:26:8	n
+sym	668:26:9-669:26:10	SymArrow
+id	670:26:11-678:26:19	getExact
+sym	679:26:20-680:26:21	SymOpenParen
+id	680:26:21-687:26:28	extract
+id	688:26:29-689:26:30	$
+id	690:26:31-692:26:33	tr
+id	693:26:34-694:26:35	n
+sym	694:26:35-695:26:36	SymCloseParen
+id	696:26:37-697:26:38	≡
+id	698:26:39-701:26:42	suc
+id	702:26:43-703:26:44	n
+sym	704:27:1-704:27:1	SymVirtualSemi
+id	704:27:1-705:27:2	p
+sym	706:27:3-707:27:4	SymEqual
+id	708:27:5-715:27:12	≡-exact
+id	716:27:13-717:27:14	∘
+id	718:27:15-725:27:22	extract
+id	726:27:23-727:27:24	∘
+id	728:27:25-730:27:27	tr
+#end	ok	122

@@ -1,0 +1,141 @@
+#agda-tokens	1
+#file	Issue1111.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+comment	41:3:1-106:3:66	-- {-# OPTIONS -v tc.rewrite:25 -v tc.with:40 --show-implicit #-}
+comment	107:4:1-135:4:29	-- {-# OPTIONS -v tc:100 #-}
+comment	137:6:1-187:6:51	-- Andreas, 2014-05-17, reported by Fabien Renaud.
+comment	188:7:1-232:7:45	-- Error in reification of interaction metas
+comment	233:8:1-282:8:50	-- leading to strange error messages for rewrite.
+sym	284:10:1-284:10:1	SymVirtualSemi
+kw	284:10:1-290:10:7	KwModule
+sym	291:10:8-292:10:9	SymUnderscore
+kw	293:10:10-298:10:15	KwWhere
+sym	300:12:1-300:12:1	SymOpenVirtualBrace
+sym	300:12:1-300:12:1	SymCloseVirtualBrace
+sym	300:12:1-300:12:1	SymVirtualSemi
+kw	300:12:1-304:12:5	KwOpen
+kw	305:12:6-311:12:12	KwImport
+qid	312:12:13-326:12:27	312:12:13-319:12:20=Common	319:12:20-326:12:27=Prelude
+sym	327:13:1-327:13:1	SymVirtualSemi
+kw	327:13:1-331:13:5	KwOpen
+kw	332:13:6-338:13:12	KwImport
+qid	339:13:13-354:13:28	339:13:13-346:13:20=Common	346:13:20-354:13:28=Equality
+sym	356:15:1-356:15:1	SymVirtualSemi
+kw	356:15:1-365:15:10	KwPostulate
+sym	366:15:11-366:15:11	SymOpenVirtualBrace
+id	366:15:11-370:15:15	comm
+sym	371:15:16-372:15:17	SymColon
+kw	373:15:18-374:15:19	KwForall
+sym	374:15:19-375:15:20	SymOpenBrace
+id	375:15:20-376:15:21	n
+id	377:15:22-378:15:23	m
+sym	378:15:23-379:15:24	SymCloseBrace
+sym	380:15:25-381:15:26	SymArrow
+id	382:15:27-383:15:28	n
+id	384:15:29-385:15:30	+
+id	386:15:31-387:15:32	m
+id	388:15:33-389:15:34	≡
+id	390:15:35-391:15:36	m
+id	392:15:37-393:15:38	+
+id	394:15:39-395:15:40	n
+comment	397:17:1-417:17:21	-- module With where
+comment	419:19:1-464:19:46	--   foo : ∀{x y} → x + (x + y) ≡ x + (y + x)
+comment	465:20:1-507:20:43	--   foo {x} {y} with x + y | comm {x} {y}
+comment	508:21:1-535:21:28	--   foo | ._ | refl = refl
+sym	538:24:1-538:24:1	SymCloseVirtualBrace
+sym	538:24:1-538:24:1	SymVirtualSemi
+id	538:24:1-543:24:6	test0
+sym	544:24:7-545:24:8	SymColon
+kw	546:24:9-547:24:10	KwForall
+sym	547:24:10-548:24:11	SymOpenBrace
+id	548:24:11-549:24:12	x
+id	550:24:13-551:24:14	y
+sym	551:24:14-552:24:15	SymCloseBrace
+sym	553:24:16-554:24:17	SymArrow
+id	555:24:18-556:24:19	x
+id	557:24:20-558:24:21	+
+sym	559:24:22-560:24:23	SymOpenParen
+id	560:24:23-561:24:24	x
+id	562:24:25-563:24:26	+
+id	564:24:27-565:24:28	y
+sym	565:24:28-566:24:29	SymCloseParen
+id	567:24:30-568:24:31	≡
+id	569:24:32-570:24:33	x
+id	571:24:34-572:24:35	+
+sym	573:24:36-574:24:37	SymOpenParen
+id	574:24:37-575:24:38	y
+id	576:24:39-577:24:40	+
+id	578:24:41-579:24:42	x
+sym	579:24:42-580:24:43	SymCloseParen
+sym	581:25:1-581:25:1	SymVirtualSemi
+id	581:25:1-586:25:6	test0
+kw	587:25:7-594:25:14	KwRewrite
+id	595:25:15-599:25:19	comm
+sym	600:25:20-601:25:21	SymOpenBrace
+id	601:25:21-602:25:22	n
+sym	603:25:23-604:25:24	SymEqual
+sym	605:25:25-609:25:29	SymQuestionMark
+sym	609:25:29-610:25:30	SymCloseBrace
+sym	611:25:31-612:25:32	SymOpenBrace
+id	612:25:32-613:25:33	m
+sym	614:25:34-615:25:35	SymEqual
+sym	616:25:36-620:25:40	SymQuestionMark
+sym	620:25:40-621:25:41	SymCloseBrace
+sym	622:25:42-623:25:43	SymEqual
+sym	624:25:44-628:25:48	SymQuestionMark
+sym	630:27:1-630:27:1	SymVirtualSemi
+id	630:27:1-634:27:5	test
+sym	635:27:6-636:27:7	SymColon
+kw	637:27:8-638:27:9	KwForall
+sym	638:27:9-639:27:10	SymOpenBrace
+id	639:27:10-640:27:11	x
+id	641:27:12-642:27:13	y
+sym	642:27:13-643:27:14	SymCloseBrace
+sym	644:27:15-645:27:16	SymArrow
+id	646:27:17-647:27:18	x
+id	648:27:19-649:27:20	+
+sym	650:27:21-651:27:22	SymOpenParen
+id	651:27:22-652:27:23	x
+id	653:27:24-654:27:25	+
+id	655:27:26-656:27:27	y
+sym	656:27:27-657:27:28	SymCloseParen
+id	658:27:29-659:27:30	≡
+id	660:27:31-661:27:32	x
+id	662:27:33-663:27:34	+
+sym	664:27:35-665:27:36	SymOpenParen
+id	665:27:36-666:27:37	y
+id	667:27:38-668:27:39	+
+id	669:27:40-670:27:41	x
+sym	670:27:41-671:27:42	SymCloseParen
+sym	672:28:1-672:28:1	SymVirtualSemi
+id	672:28:1-676:28:5	test
+sym	677:28:6-678:28:7	SymOpenBrace
+id	678:28:7-679:28:8	x
+sym	679:28:8-680:28:9	SymCloseBrace
+sym	680:28:9-681:28:10	SymOpenBrace
+id	681:28:10-682:28:11	y
+sym	682:28:11-683:28:12	SymCloseBrace
+kw	684:28:13-691:28:20	KwRewrite
+id	692:28:21-696:28:25	comm
+sym	697:28:26-698:28:27	SymOpenBrace
+id	698:28:27-699:28:28	n
+sym	700:28:29-701:28:30	SymEqual
+sym	702:28:31-706:28:35	SymQuestionMark
+sym	706:28:35-707:28:36	SymCloseBrace
+sym	708:28:37-709:28:38	SymOpenBrace
+id	709:28:38-710:28:39	m
+sym	711:28:40-712:28:41	SymEqual
+sym	713:28:42-717:28:46	SymQuestionMark
+sym	717:28:46-718:28:47	SymCloseBrace
+sym	719:28:48-720:28:49	SymEqual
+sym	721:28:50-725:28:54	SymQuestionMark
+comment	727:30:1-740:30:14	-- Error WAS:
+comment	741:31:1-785:31:45	-- .Agda.Primitive.Level !=< Nat of type Set
+comment	786:32:1-838:32:53	-- when checking that the expression ?0 has type Nat
+comment	840:34:1-864:34:25	-- Now this type checks.
+#end	ok	137

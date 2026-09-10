@@ -1,0 +1,90 @@
+#agda-tokens	1
+#file	Fail/Issue8048.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2025-08-06, issue #8048
+comment	37:2:1-83:2:47	-- Reported and test case by Satoshi Takimoto.
+comment	84:3:1-153:3:70	-- Hidden @tick arguments were not checked, so one could have unsound
+comment	154:4:1-197:4:44	-- guarding using instance @tick arguments.
+sym	199:6:1-199:6:1	SymOpenVirtualBrace
+sym	199:6:1-202:6:4	SymOpenPragma
+kw	203:6:5-210:6:12	KwOPTIONS
+str	211:6:13-220:6:22	--cubical
+str	221:6:23-230:6:32	--guarded
+sym	231:6:33-234:6:36	SymClosePragma
+comment	236:8:1-273:8:38	-- {-# OPTIONS -v tc.term.lock:50 #-}
+sym	275:10:1-275:10:1	SymVirtualSemi
+kw	275:10:1-281:10:7	KwModule
+id	282:10:8-291:10:17	Issue8048
+kw	292:10:18-297:10:23	KwWhere
+sym	299:12:1-299:12:1	SymOpenVirtualBrace
+sym	299:12:1-299:12:1	SymCloseVirtualBrace
+sym	299:12:1-299:12:1	SymVirtualSemi
+kw	299:12:1-303:12:5	KwOpen
+kw	304:12:6-310:12:12	KwImport
+qid	311:12:13-325:12:27	311:12:13-316:12:18=Agda	316:12:18-325:12:27=Primitive
+sym	327:14:1-327:14:1	SymVirtualSemi
+kw	327:14:1-336:14:10	KwPrimitive
+sym	339:15:3-339:15:3	SymOpenVirtualBrace
+id	339:15:3-351:15:15	primLockUniv
+sym	352:15:16-353:15:17	SymColon
+id	354:15:18-358:15:22	Set₁
+comment	360:17:1-422:17:63	-- We postulate Tick as it is supposed to be an abstract sort.
+sym	423:18:1-423:18:1	SymCloseVirtualBrace
+sym	423:18:1-423:18:1	SymVirtualSemi
+kw	423:18:1-432:18:10	KwPostulate
+sym	435:19:3-435:19:3	SymOpenVirtualBrace
+id	435:19:3-439:19:7	Tick
+sym	440:19:8-441:19:9	SymColon
+id	442:19:10-454:19:22	primLockUniv
+sym	457:20:3-457:20:3	SymVirtualSemi
+id	457:20:3-458:20:4	A
+sym	462:20:8-463:20:9	SymColon
+id	464:20:10-467:20:13	Set
+sym	469:22:1-469:22:1	SymCloseVirtualBrace
+sym	469:22:1-469:22:1	SymVirtualSemi
+id	469:22:1-471:22:3	▹_
+sym	472:22:4-473:22:5	SymColon
+id	474:22:6-477:22:9	Set
+sym	478:22:10-479:22:11	SymArrow
+id	480:22:12-483:22:15	Set
+sym	484:23:1-484:23:1	SymVirtualSemi
+id	484:23:1-486:23:3	▹_
+id	487:23:4-488:23:5	A
+sym	489:23:6-490:23:7	SymEqual
+sym	491:23:8-493:23:10	SymDoubleOpenBrace False
+sym	493:23:10-494:23:11	SymAs
+id	494:23:11-498:23:15	tick
+id	499:23:16-500:23:17	α
+sym	501:23:18-502:23:19	SymColon
+id	503:23:20-507:23:24	Tick
+sym	507:23:24-508:23:25	SymCloseBrace
+sym	508:23:25-509:23:26	SymCloseBrace
+sym	510:23:27-511:23:28	SymArrow
+id	512:23:29-513:23:30	A
+comment	515:25:1-582:25:68	-- All of the following should fail, but we only activate the first
+comment	583:26:1-618:26:36	-- so that the test is more robust.
+sym	620:28:1-620:28:1	SymVirtualSemi
+id	620:28:1-624:28:5	join
+sym	625:28:6-626:28:7	SymColon
+id	627:28:8-628:28:9	▹
+id	629:28:10-630:28:11	▹
+id	631:28:12-632:28:13	A
+sym	633:28:14-634:28:15	SymArrow
+id	635:28:16-636:28:17	▹
+id	637:28:18-638:28:19	A
+sym	639:29:1-639:29:1	SymVirtualSemi
+id	639:29:1-643:29:5	join
+id	644:29:6-645:29:7	x
+sym	646:29:8-647:29:9	SymEqual
+id	648:29:10-649:29:11	x
+comment	651:31:1-701:31:51	-- Should raise error: [ReferencesFutureVariables]
+comment	702:32:1-769:32:68	-- The lock variable α can not appear simultaneously in the "later"
+comment	770:33:1-806:33:37	-- term x and in the lock term ⦃ α ⦄
+comment	807:34:1-856:34:50	-- when checking that the expression x has type A
+comment	858:36:1-885:36:28	-- -- WAS: Still typechecks
+comment	886:37:1-908:37:23	-- join1 : ▹ ▹ A → ▹ A
+comment	909:38:1-935:38:27	-- join1 x {{α}} = x {{α}}
+comment	937:40:1-989:40:53	-- -- This raises the ReferenceFutureVariables error
+comment	990:41:1-1012:41:23	-- join2 : ▹ ▹ A → ▹ A
+comment	1013:42:1-1045:42:33	-- join2 x {{α}} = x {{α}} {{α}}
+#end	ok	86

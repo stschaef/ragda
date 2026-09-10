@@ -1,0 +1,62 @@
+#agda-tokens	1
+#file	Fail/Issue2253.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-08-24, issue #2253
+comment	37:2:1-39:2:3	--
+comment	40:3:1-101:3:62	-- Better error message for matching on abstract constructor.
+comment	103:5:1-140:5:38	-- {-# OPTIONS -v tc.lhs.split:30 #-}
+comment	141:6:1-172:6:32	-- {-# OPTIONS -v tc.lhs:30 #-}
+comment	173:7:1-209:7:37	-- {-# OPTIONS -v tc.lhs.flex:60 #-}
+sym	211:9:1-211:9:1	SymOpenVirtualBrace
+kw	211:9:1-219:9:9	KwAbstract
+sym	222:10:3-222:10:3	SymOpenVirtualBrace
+kw	222:10:3-226:10:7	KwData
+id	227:10:8-228:10:9	B
+sym	229:10:10-230:10:11	SymColon
+id	231:10:12-234:10:15	Set
+kw	235:10:16-240:10:21	KwWhere
+sym	245:11:5-245:11:5	SymOpenVirtualBrace
+id	245:11:5-246:11:6	x
+sym	247:11:7-248:11:8	SymColon
+id	249:11:9-250:11:10	B
+sym	252:13:1-252:13:1	SymCloseVirtualBrace
+sym	252:13:1-252:13:1	SymCloseVirtualBrace
+sym	252:13:1-252:13:1	SymVirtualSemi
+kw	252:13:1-256:13:5	KwData
+id	257:13:6-258:13:7	C
+sym	259:13:8-260:13:9	SymColon
+id	261:13:10-264:13:13	Set
+kw	265:13:14-270:13:19	KwWhere
+sym	273:14:3-273:14:3	SymOpenVirtualBrace
+id	273:14:3-274:14:4	c
+sym	275:14:5-276:14:6	SymColon
+id	277:14:7-278:14:8	B
+sym	279:14:9-280:14:10	SymArrow
+id	281:14:11-282:14:12	C
+sym	284:16:1-284:16:1	SymCloseVirtualBrace
+sym	284:16:1-284:16:1	SymVirtualSemi
+id	284:16:1-285:16:2	f
+sym	286:16:3-287:16:4	SymColon
+id	288:16:5-289:16:6	C
+sym	290:16:7-291:16:8	SymArrow
+id	292:16:9-293:16:10	C
+sym	294:17:1-294:17:1	SymVirtualSemi
+id	294:17:1-295:17:2	f
+sym	296:17:3-297:17:4	SymOpenParen
+id	297:17:4-298:17:5	c
+id	299:17:6-300:17:7	x
+sym	300:17:7-301:17:8	SymCloseParen
+sym	302:17:9-303:17:10	SymEqual
+id	304:17:11-305:17:12	c
+id	306:17:13-307:17:14	x
+comment	309:19:1-316:19:8	-- WAS:
+comment	317:20:1-319:20:3	--
+comment	320:21:1-336:21:17	-- Not in scope:
+comment	337:22:1-379:22:43	--   AbstractPatternShadowsConstructor.B.x
+comment	380:23:1-406:23:27	--     (did you mean 'x'?)
+comment	407:24:1-455:24:49	-- when checking that the pattern c x has type C
+comment	457:26:1-469:26:13	-- Expected:
+comment	470:27:1-472:27:3	--
+comment	473:28:1-512:28:40	-- Cannot split on abstract data type B
+comment	513:29:1-559:29:47	-- when checking that the pattern x has type B
+#end	ok	58

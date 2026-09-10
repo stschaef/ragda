@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Issue2998.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Reported by Nisse on 2018-03-13
+comment	37:3:1-101:3:65	-- The `x` in the parent pattern was eta-expanded to `record{}`,
+comment	102:4:1-143:4:42	-- but with-abstraction didn't like this.
+sym	145:6:1-145:6:1	SymOpenVirtualBrace
+kw	145:6:1-149:6:5	KwOpen
+kw	150:6:6-156:6:12	KwImport
+qid	157:6:13-178:6:34	157:6:13-162:6:18=Agda	162:6:18-170:6:26=Builtin	170:6:26-178:6:34=Equality
+sym	180:8:1-180:8:1	SymVirtualSemi
+kw	180:8:1-186:8:7	KwRecord
+id	187:8:8-188:8:9	R
+sym	189:8:10-190:8:11	SymColon
+id	191:8:12-194:8:15	Set
+kw	195:8:16-200:8:21	KwWhere
+sym	202:10:1-202:10:1	SymOpenVirtualBrace
+sym	202:10:1-202:10:1	SymCloseVirtualBrace
+sym	202:10:1-202:10:1	SymVirtualSemi
+kw	202:10:1-211:10:10	KwPostulate
+sym	214:11:3-214:11:3	SymOpenVirtualBrace
+id	214:11:3-218:11:7	easy
+sym	219:11:8-220:11:9	SymColon
+sym	221:11:10-222:11:11	SymOpenParen
+id	222:11:11-223:11:12	A
+sym	224:11:13-225:11:14	SymColon
+id	226:11:15-229:11:18	Set
+sym	229:11:18-230:11:19	SymCloseParen
+sym	231:11:20-232:11:21	SymArrow
+id	233:11:22-234:11:23	A
+sym	236:13:1-236:13:1	SymCloseVirtualBrace
+sym	236:13:1-236:13:1	SymVirtualSemi
+id	236:13:1-237:13:2	F
+sym	238:13:3-239:13:4	SymColon
+sym	240:13:5-241:13:6	SymOpenParen
+id	241:13:6-242:13:7	x
+sym	243:13:8-244:13:9	SymColon
+id	245:13:10-246:13:11	R
+sym	246:13:11-247:13:12	SymCloseParen
+sym	248:13:13-249:13:14	SymArrow
+id	250:13:15-254:13:19	Set₁
+sym	255:14:1-255:14:1	SymVirtualSemi
+id	255:14:1-256:14:2	F
+id	257:14:3-258:14:4	x
+kw	259:14:5-263:14:9	KwWith
+id	264:14:10-268:14:14	easy
+sym	269:14:15-270:14:16	SymOpenParen
+id	270:14:16-271:14:17	x
+id	272:14:18-273:14:19	≡
+id	274:14:20-275:14:21	x
+sym	275:14:21-276:14:22	SymCloseParen
+sym	277:15:1-277:15:1	SymVirtualSemi
+id	277:15:1-278:15:2	F
+id	279:15:3-280:15:4	x
+sym	281:15:5-282:15:6	SymBar
+id	283:15:7-287:15:11	refl
+kw	288:15:12-292:15:16	KwWith
+id	293:15:17-296:15:20	Set
+sym	297:16:1-297:16:1	SymVirtualSemi
+id	297:16:1-298:16:2	F
+id	299:16:3-300:16:4	x
+sym	301:16:5-302:16:6	SymBar
+id	303:16:7-307:16:11	refl
+sym	308:16:12-309:16:13	SymBar
+sym	310:16:14-311:16:15	SymUnderscore
+sym	312:16:16-313:16:17	SymEqual
+id	314:16:18-317:16:21	Set
+comment	319:18:1-332:18:14	-- OLD ERROR:
+comment	333:19:1-398:19:66	-- With clause pattern x is not an instance of its parent pattern
+comment	399:20:1-411:20:13	-- record {}
+comment	413:22:1-477:22:65	-- Fixed by allowing parent patterns to be replaced by variables
+comment	478:23:1-541:23:64	-- in the with clause (but checking that their instantiation is
+comment	542:24:1-559:24:18	-- type-correct).
+#end	ok	70

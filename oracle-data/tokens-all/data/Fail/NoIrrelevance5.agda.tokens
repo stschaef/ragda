@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Fail/NoIrrelevance5.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-29:1:29	--no-irrelevance
+sym	30:1:30-33:1:33	SymClosePragma
+sym	35:3:1-35:3:1	SymVirtualSemi
+kw	35:3:1-41:3:7	KwModule
+sym	42:3:8-43:3:9	SymUnderscore
+sym	44:3:10-45:3:11	SymDot
+sym	45:3:11-46:3:12	SymOpenParen
+id	46:3:12-47:3:13	A
+sym	48:3:14-49:3:15	SymColon
+id	50:3:16-53:3:19	Set
+sym	53:3:19-54:3:20	SymCloseParen
+kw	55:3:21-60:3:26	KwWhere
+sym	61:4:1-61:4:1	SymOpenVirtualBrace
+sym	61:4:1-61:4:1	SymCloseVirtualBrace
+#end	ok	17

@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Grapheme-clusters.lagda.tex
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-62:6:1	\\begin{document}\n
+tex	62:6:1-63:7:1	\n
+tex	63:7:1-122:8:1	\\AgdaPostulate{A} and \\AgdaPostulate{B} should be aligned:\n
+markup	122:8:1-134:8:13	\\begin{code}
+sym	137:9:3-137:9:3	SymOpenVirtualBrace
+kw	137:9:3-146:9:12	KwPostulate
+sym	151:10:5-151:10:5	SymOpenVirtualBrace
+id	151:10:5-163:10:17	+̲+̲+̲+̲+̲+̲
+id	165:10:19-166:10:20	A
+id	179:11:13-180:11:14	B
+sym	181:11:15-182:11:16	SymColon
+id	183:11:17-186:11:20	Set
+markup	187:12:1-197:12:11	\\end{code}
+tex	197:12:11-198:13:1	\n
+tex	198:13:1-199:14:1	\n
+tex	199:14:1-259:15:1	The two \\AgdaKeyword{field} keywords should not be aligned:\n
+markup	259:15:1-271:15:13	\\begin{code}
+sym	274:16:3-274:16:3	SymCloseVirtualBrace
+sym	274:16:3-274:16:3	SymVirtualSemi
+kw	274:16:3-280:16:9	KwRecord
+id	281:16:10-283:16:12	+̲
+sym	284:16:13-285:16:14	SymColon
+id	286:16:15-290:16:19	Set₁
+kw	291:16:20-296:16:25	KwWhere
+sym	298:16:27-298:16:27	SymOpenVirtualBrace
+kw	298:16:27-303:16:32	KwField
+sym	304:16:33-304:16:33	SymOpenVirtualBrace
+id	304:16:33-305:16:34	C
+sym	306:16:35-307:16:36	SymColon
+id	308:16:37-311:16:40	Set
+sym	338:17:27-338:17:27	SymCloseVirtualBrace
+sym	338:17:27-338:17:27	SymVirtualSemi
+kw	338:17:27-343:17:32	KwField
+sym	344:17:33-344:17:33	SymOpenVirtualBrace
+id	344:17:33-345:17:34	D
+sym	346:17:35-347:17:36	SymColon
+id	348:17:37-351:17:40	Set
+markup	352:18:1-362:18:11	\\end{code}
+tex	362:18:11-363:19:1	\n
+tex	363:19:1-364:20:1	\n
+tex	364:20:1-379:21:1	\\end{document}\n
+markup	379:21:1-379:21:1	
+#end	ok	46

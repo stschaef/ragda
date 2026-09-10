@@ -1,0 +1,18 @@
+#agda-tokens	1
+#file	Fail/TerminationNoArgs.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-25:1:25	TerminationNoArgs
+kw	26:1:26-31:1:31	KwWhere
+sym	33:3:1-33:3:1	SymOpenVirtualBrace
+sym	33:3:1-33:3:1	SymCloseVirtualBrace
+sym	33:3:1-33:3:1	SymVirtualSemi
+id	33:3:1-37:3:5	loop
+sym	38:3:6-39:3:7	SymColon
+id	40:3:8-43:3:11	Set
+sym	44:4:1-44:4:1	SymVirtualSemi
+id	44:4:1-48:4:5	loop
+sym	49:4:6-50:4:7	SymEqual
+id	51:4:8-55:4:12	loop
+#end	ok	14

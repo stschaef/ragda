@@ -1,0 +1,86 @@
+#agda-tokens	1
+#file	Fail/TacticDataParamMismatch.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+sym	25:1:25-28:1:28	SymClosePragma
+sym	30:3:1-30:3:1	SymVirtualSemi
+kw	30:3:1-34:3:5	KwOpen
+kw	35:3:6-41:3:12	KwImport
+qid	42:3:13-58:3:29	42:3:13-47:3:18=Agda	47:3:18-55:3:26=Builtin	55:3:26-58:3:29=Nat
+sym	59:4:1-59:4:1	SymVirtualSemi
+kw	59:4:1-63:4:5	KwOpen
+kw	64:4:6-70:4:12	KwImport
+qid	71:4:13-94:4:36	71:4:13-76:4:18=Agda	76:4:18-84:4:26=Builtin	84:4:26-94:4:36=Reflection
+sym	95:5:1-95:5:1	SymVirtualSemi
+kw	95:5:1-99:5:5	KwOpen
+kw	100:5:6-106:5:12	KwImport
+qid	107:5:13-124:5:30	107:5:13-112:5:18=Agda	112:5:18-120:5:26=Builtin	120:5:26-124:5:30=Unit
+sym	125:6:1-125:6:1	SymVirtualSemi
+kw	125:6:1-129:6:5	KwOpen
+kw	130:6:6-136:6:12	KwImport
+qid	137:6:13-158:6:34	137:6:13-142:6:18=Agda	142:6:18-150:6:26=Builtin	150:6:26-158:6:34=Equality
+sym	160:8:1-160:8:1	SymVirtualSemi
+id	160:8:1-163:8:4	tac
+sym	164:8:5-165:8:6	SymColon
+id	166:8:7-170:8:11	Term
+sym	171:8:12-172:8:13	SymArrow
+id	173:8:14-175:8:16	TC
+id	176:8:17-177:8:18	⊤
+sym	178:9:1-178:9:1	SymVirtualSemi
+id	178:9:1-181:9:4	tac
+id	182:9:5-186:9:9	hole
+sym	187:9:10-188:9:11	SymEqual
+id	189:9:12-194:9:17	unify
+id	195:9:18-199:9:22	hole
+sym	200:9:23-201:9:24	SymOpenParen
+id	201:9:24-204:9:27	lit
+sym	205:9:28-206:9:29	SymOpenParen
+id	206:9:29-209:9:32	nat
+lit	210:9:33-212:9:35	LitNat	42
+sym	212:9:35-213:9:36	SymCloseParen
+sym	213:9:36-214:9:37	SymCloseParen
+sym	216:11:1-216:11:1	SymVirtualSemi
+kw	216:11:1-222:11:7	KwModule
+sym	223:11:8-224:11:9	SymUnderscore
+sym	225:11:10-226:11:11	SymOpenBrace
+sym	226:11:11-227:11:12	SymAs
+sym	227:11:12-228:11:13	SymOpenParen
+kw	228:11:13-234:11:19	KwTactic
+id	235:11:20-238:11:23	tac
+sym	238:11:23-239:11:24	SymCloseParen
+id	240:11:25-241:11:26	n
+sym	242:11:27-243:11:28	SymColon
+id	244:11:29-247:11:32	Nat
+sym	247:11:32-248:11:33	SymCloseBrace
+kw	249:11:34-254:11:39	KwWhere
+sym	257:12:3-257:12:3	SymOpenVirtualBrace
+kw	257:12:3-261:12:7	KwData
+id	262:12:8-263:12:9	D
+sym	264:12:10-265:12:11	SymColon
+id	266:12:12-269:12:15	Set
+kw	270:12:16-275:12:21	KwWhere
+sym	280:13:5-280:13:5	SymOpenVirtualBrace
+id	280:13:5-281:13:6	c
+sym	282:13:7-283:13:8	SymColon
+id	284:13:9-285:13:10	D
+sym	286:14:1-286:14:1	SymCloseVirtualBrace
+sym	286:14:1-286:14:1	SymCloseVirtualBrace
+sym	286:14:1-286:14:1	SymVirtualSemi
+id	286:14:1-290:14:5	test
+sym	291:14:6-292:14:7	SymColon
+id	293:14:8-294:14:9	D
+sym	295:15:1-295:15:1	SymVirtualSemi
+id	295:15:1-299:15:5	test
+sym	300:15:6-301:15:7	SymEqual
+id	302:15:8-303:15:9	c
+sym	304:15:10-305:15:11	SymOpenBrace
+lit	305:15:11-307:15:13	LitNat	41
+sym	307:15:13-308:15:14	SymCloseBrace
+comment	310:17:1-390:17:81	-- Curiously, if we instead provide an explicit argument to `D` this typechecks.
+comment	391:18:1-456:18:66	-- This is a bit surprising to me, but seems relatively harmless.
+comment	457:19:1-475:19:19	-- > test : D {41}
+comment	476:20:1-489:20:14	-- > test = c
+#end	ok	82

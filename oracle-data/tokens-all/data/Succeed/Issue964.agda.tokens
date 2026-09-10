@@ -1,0 +1,59 @@
+#agda-tokens	1
+#file	Succeed/Issue964.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-08-04, issue #964
+comment	36:2:1-96:2:61	-- Allow open metas and interaction points in imported files
+comment	98:4:1-130:4:33	-- {-# OPTIONS -v import:100 #-}
+comment	131:5:1-170:5:40	-- {-# OPTIONS -v meta.postulate:20 #-}
+comment	171:6:1-209:6:39	-- {-# OPTIONS -v tc.conv.level:50 #-}
+sym	211:8:1-211:8:1	SymOpenVirtualBrace
+kw	211:8:1-215:8:5	KwOpen
+kw	216:8:6-222:8:12	KwImport
+qid	223:8:13-235:8:25	223:8:13-230:8:20=Common	230:8:20-235:8:25=Level
+sym	236:9:1-236:9:1	SymVirtualSemi
+kw	236:9:1-240:9:5	KwOpen
+kw	241:9:6-247:9:12	KwImport
+qid	248:9:13-263:9:28	248:9:13-255:9:20=Common	255:9:20-263:9:28=Equality
+sym	265:11:1-265:11:1	SymVirtualSemi
+kw	265:11:1-274:11:10	KwPostulate
+sym	275:11:11-275:11:11	SymOpenVirtualBrace
+id	275:11:11-284:11:20	something
+sym	285:11:21-286:11:22	SymColon
+id	287:11:23-291:11:27	Set₁
+sym	293:13:1-293:13:1	SymCloseVirtualBrace
+sym	293:13:1-293:13:1	SymVirtualSemi
+kw	293:13:1-297:13:5	KwOpen
+kw	298:13:6-304:13:12	KwImport
+qid	305:13:13-334:13:42	305:13:13-312:13:20=Common	312:13:20-321:13:29=Issue964	321:13:29-334:13:42=UnsolvedMetas
+id	335:13:43-344:13:52	something
+sym	346:15:1-346:15:1	SymVirtualSemi
+id	346:15:1-351:15:6	test1
+sym	352:15:7-353:15:8	SymColon
+id	354:15:9-359:15:14	Level
+sym	360:16:1-360:16:1	SymVirtualSemi
+id	360:16:1-365:16:6	test1
+sym	366:16:7-367:16:8	SymEqual
+id	368:16:9-372:16:13	meta
+sym	374:18:1-374:18:1	SymVirtualSemi
+id	374:18:1-379:18:6	test2
+sym	380:18:7-381:18:8	SymColon
+sym	382:18:9-383:18:10	SymOpenParen
+id	383:18:10-384:18:11	B
+sym	385:18:12-386:18:13	SymColon
+id	387:18:14-390:18:17	Set
+sym	390:18:17-391:18:18	SymCloseParen
+sym	392:18:19-393:18:20	SymArrow
+id	394:18:21-397:18:24	Set
+id	398:18:25-403:18:30	test1
+sym	404:19:1-404:19:1	SymVirtualSemi
+id	404:19:1-409:19:6	test2
+id	410:19:7-411:19:8	B
+sym	412:19:9-413:19:10	SymEqual
+qid	414:19:11-421:19:18	414:19:11-416:19:13=M	416:19:13-421:19:18=meta2
+id	422:19:19-423:19:20	B
+sym	425:21:1-425:21:1	SymVirtualSemi
+id	425:21:1-430:21:6	test3
+sym	431:21:7-432:21:8	SymEqual
+qid	433:21:9-442:21:18	433:21:9-435:21:11=M	435:21:11-437:21:13=N	437:21:13-442:21:18=meta3
+comment	444:23:1-461:23:18	-- Should succeed
+#end	ok	55

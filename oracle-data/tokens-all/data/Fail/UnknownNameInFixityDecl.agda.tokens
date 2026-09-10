@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/UnknownNameInFixityDecl.agda
+#filetype	AgdaFileType
+comment	1:1:1-71:1:71	-- Andreas, 2026-02-14, make UnknownNameInFixityDecl an error warning.
+sym	73:3:1-73:3:1	SymOpenVirtualBrace
+kw	73:3:1-79:3:7	KwModule
+id	80:3:8-103:3:31	UnknownNameInFixityDecl
+kw	104:3:32-109:3:37	KwWhere
+sym	111:5:1-111:5:1	SymOpenVirtualBrace
+sym	111:5:1-111:5:1	SymCloseVirtualBrace
+sym	111:5:1-111:5:1	SymVirtualSemi
+kw	111:5:1-115:5:5	KwOpen
+kw	116:5:6-122:5:12	KwImport
+qid	123:5:13-141:5:31	123:5:13-128:5:18=Agda	128:5:18-136:5:26=Builtin	136:5:26-141:5:31=Sigma
+comment	143:7:1-163:7:21	-- Unknown operators
+sym	164:8:1-164:8:1	SymVirtualSemi
+kw	164:8:1-169:8:6	KwInfix
+lit	170:8:7-172:8:9	LitNat	40
+id	173:8:10-176:8:13	_+_
+comment	201:8:38-238:8:75	-- _+_ should have error highlighting
+sym	239:9:1-239:9:1	SymVirtualSemi
+kw	239:9:1-245:9:7	KwInfixR
+lit	246:9:8-248:9:10	LitNat	60
+id	249:9:11-252:9:14	_*_
+comment	276:9:38-313:9:75	-- _*_ should have error highlighting
+comment	315:11:1-367:11:53	-- Cannot assign a syntax to an imported identifier.
+sym	369:13:1-369:13:1	SymVirtualSemi
+kw	369:13:1-375:13:7	KwSyntax
+id	376:13:8-377:13:9	Σ
+id	378:13:10-379:13:11	A
+sym	380:13:12-381:13:13	SymOpenParen
+sym	381:13:13-382:13:14	SymLambda
+id	383:13:15-384:13:16	x
+sym	385:13:17-386:13:18	SymArrow
+id	387:13:19-388:13:20	B
+sym	388:13:20-389:13:21	SymCloseParen
+sym	390:13:22-391:13:23	SymEqual
+id	392:13:24-393:13:25	∃
+id	394:13:26-395:13:27	x
+id	396:13:28-397:13:29	∈
+id	398:13:30-399:13:31	A
+id	400:13:32-401:13:33	∙
+id	402:13:34-403:13:35	B
+comment	406:13:38-441:13:73	-- Σ should have error highlighting
+comment	443:15:1-526:15:84	-- This also tests #2893: warnings should be displayed even in case of hard errors:
+sym	528:17:1-528:17:1	SymVirtualSemi
+id	528:17:1-531:17:4	_×_
+sym	532:17:5-533:17:6	SymColon
+sym	534:17:7-535:17:8	SymOpenParen
+id	535:17:8-536:17:9	A
+id	537:17:10-538:17:11	B
+sym	539:17:12-540:17:13	SymColon
+id	541:17:14-544:17:17	Set
+sym	544:17:17-545:17:18	SymCloseParen
+sym	546:17:19-547:17:20	SymArrow
+id	548:17:21-551:17:24	Set
+sym	552:18:1-552:18:1	SymVirtualSemi
+id	552:18:1-553:18:2	A
+id	554:18:3-555:18:4	×
+id	556:18:5-557:18:6	B
+sym	558:18:7-559:18:8	SymEqual
+id	560:18:9-561:18:10	∃
+sym	562:18:11-563:18:12	SymUnderscore
+id	564:18:13-565:18:14	∈
+id	566:18:15-567:18:16	A
+id	568:18:17-569:18:18	∙
+id	570:18:19-571:18:20	B
+comment	589:18:38-623:18:72	-- This reports an unbound name: ∃
+comment	625:20:1-644:20:20	-- Expected errors:
+comment	645:21:1-647:21:3	--
+comment	648:22:1-670:22:23	-- error: [NotInScope]
+comment	671:23:1-687:23:17	-- Not in scope:
+comment	688:24:1-694:24:7	--   ∃
+comment	695:25:1-706:25:12	--   at ...
+comment	707:26:1-731:26:25	-- when scope checking ∃
+comment	733:28:1-769:28:37	-- error: [UnknownNamesInFixityDecl]
+comment	770:29:1-836:29:67	-- The following names are not declared in the same scope as their
+comment	837:30:1-903:30:67	-- syntax or fixity declaration (i.e., either not in scope at all,
+comment	904:31:1-980:31:77	-- imported from another module, or declared in a super module): _*_, _+_, Σ
+#end	ok	76

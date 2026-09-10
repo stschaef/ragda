@@ -1,0 +1,44 @@
+#agda-tokens	1
+#file	interaction/Issue1266whyInScope.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-09-03
+comment	24:2:1-72:2:49	-- Test explanation of local shadowed by import.
+sym	74:4:1-74:4:1	SymOpenVirtualBrace
+kw	74:4:1-80:4:7	KwModule
+sym	81:4:8-82:4:9	SymUnderscore
+kw	83:4:10-88:4:15	KwWhere
+sym	90:6:1-90:6:1	SymOpenVirtualBrace
+sym	90:6:1-90:6:1	SymCloseVirtualBrace
+sym	90:6:1-90:6:1	SymVirtualSemi
+kw	90:6:1-96:6:7	KwModule
+id	97:6:8-98:6:9	M
+kw	99:6:10-104:6:15	KwWhere
+sym	108:8:3-108:8:3	SymOpenVirtualBrace
+id	108:8:3-109:8:4	A
+sym	110:8:5-111:8:6	SymEqual
+id	112:8:7-116:8:11	Set1
+sym	118:10:1-118:10:1	SymCloseVirtualBrace
+sym	118:10:1-118:10:1	SymVirtualSemi
+id	118:10:1-122:10:5	test
+sym	123:10:6-124:10:7	SymColon
+sym	125:10:8-126:10:9	SymOpenParen
+id	126:10:9-127:10:10	A
+sym	128:10:11-129:10:12	SymColon
+id	130:10:13-133:10:16	Set
+sym	133:10:16-134:10:17	SymCloseParen
+sym	135:10:18-136:10:19	SymArrow
+kw	137:10:20-140:10:23	KwLet
+sym	141:10:24-141:10:24	SymOpenVirtualBrace
+kw	141:10:24-145:10:28	KwOpen
+id	146:10:29-147:10:30	M
+kw	148:10:31-150:10:33	KwIn
+sym	151:10:34-156:10:39	SymQuestionMark
+sym	157:11:1-157:11:1	SymCloseVirtualBrace
+sym	157:11:1-157:11:1	SymVirtualSemi
+id	157:11:1-161:11:5	test
+id	162:11:6-163:11:7	A
+sym	164:11:8-165:11:9	SymEqual
+id	166:11:10-169:11:13	Set
+comment	171:13:1-229:13:59	-- The A exported by M is in competition with the local A.
+comment	230:14:1-267:14:38	-- Ambiguous name should be reported.
+#end	ok	40

@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/Issue1296/SolvedMeta.agda
+#filetype	AgdaFileType
+comment	1:1:1-45:1:45	-- A module with a solved interaction point.
+sym	47:3:1-47:3:1	SymOpenVirtualBrace
+kw	47:3:1-53:3:7	KwModule
+qid	54:3:8-74:3:28	54:3:8-64:3:18=Issue1296	64:3:18-74:3:28=SolvedMeta
+kw	75:3:29-80:3:34	KwWhere
+sym	82:5:1-82:5:1	SymOpenVirtualBrace
+sym	82:5:1-82:5:1	SymCloseVirtualBrace
+sym	82:5:1-82:5:1	SymVirtualSemi
+kw	82:5:1-86:5:5	KwOpen
+kw	87:5:6-93:5:12	KwImport
+qid	94:5:13-110:5:29	94:5:13-99:5:18=Agda	99:5:18-107:5:26=Builtin	107:5:26-110:5:29=Nat
+sym	111:6:1-111:6:1	SymVirtualSemi
+kw	111:6:1-115:6:5	KwOpen
+kw	116:6:6-122:6:12	KwImport
+qid	123:6:13-144:6:34	123:6:13-128:6:18=Agda	128:6:18-136:6:26=Builtin	136:6:26-144:6:34=Equality
+sym	146:8:1-146:8:1	SymVirtualSemi
+id	146:8:1-150:8:5	test
+sym	151:8:6-152:8:7	SymColon
+id	153:8:8-157:8:12	zero
+id	158:8:13-159:8:14	≡
+sym	160:8:15-164:8:19	SymQuestionMark
+sym	165:9:1-165:9:1	SymVirtualSemi
+id	165:9:1-169:9:5	test
+sym	170:9:6-171:9:7	SymEqual
+id	172:9:8-176:9:12	refl
+#end	ok	25

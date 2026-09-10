@@ -1,0 +1,6 @@
+#agda-tokens	1
+#file	Issue8380.agda
+#filetype	AgdaFileType
+comment	1:1:1-4:1:4	--}
+sym	5:2:1-5:2:1	SymOpenVirtualBrace
+#end	ok	2

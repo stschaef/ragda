@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Issue7058/ModParamA.agda
+#filetype	AgdaFileType
+comment	2:2:1-11:2:10	-- A.agda
+sym	12:3:1-12:3:1	SymOpenVirtualBrace
+kw	12:3:1-18:3:7	KwModule
+qid	19:3:8-38:3:27	19:3:8-29:3:18=Issue7058	29:3:18-38:3:27=ModParamA
+kw	39:3:28-44:3:33	KwWhere
+sym	45:4:1-45:4:1	SymOpenVirtualBrace
+sym	45:4:1-45:4:1	SymCloseVirtualBrace
+sym	45:4:1-45:4:1	SymVirtualSemi
+kw	45:4:1-52:4:8	KwPrivate
+sym	53:4:9-53:4:9	SymOpenVirtualBrace
+id	53:4:9-54:4:10	P
+sym	55:4:11-56:4:12	SymEqual
+id	57:4:13-61:4:17	Set₁
+sym	62:5:1-62:5:1	SymCloseVirtualBrace
+sym	62:5:1-62:5:1	SymVirtualSemi
+kw	62:5:1-68:5:7	KwModule
+id	69:5:8-70:5:9	M
+sym	71:5:10-72:5:11	SymOpenParen
+id	72:5:11-73:5:12	x
+sym	74:5:13-75:5:14	SymColon
+id	76:5:15-77:5:16	P
+sym	77:5:16-78:5:17	SymCloseParen
+kw	79:5:18-84:5:23	KwWhere
+sym	85:6:1-85:6:1	SymOpenVirtualBrace
+sym	85:6:1-85:6:1	SymCloseVirtualBrace
+#end	ok	25

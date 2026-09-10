@@ -1,0 +1,132 @@
+#agda-tokens	1
+#file	Fail/Issue2797.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2018-06-10, issue #2797
+comment	37:2:1-69:2:33	-- Analysis and test case by Ulf
+comment	71:4:1-129:4:59	-- Relevance check was missing for overloaded projections.
+sym	131:6:1-131:6:1	SymOpenVirtualBrace
+sym	131:6:1-134:6:4	SymOpenPragma
+kw	135:6:5-142:6:12	KwOPTIONS
+str	143:6:13-167:6:37	--irrelevant-projections
+sym	168:6:38-171:6:41	SymClosePragma
+comment	173:8:1-209:8:37	-- {-# OPTIONS -v tc.proj.amb:30 #-}
+sym	211:10:1-211:10:1	SymVirtualSemi
+kw	211:10:1-215:10:5	KwOpen
+kw	216:10:6-222:10:12	KwImport
+qid	223:10:13-239:10:29	223:10:13-228:10:18=Agda	228:10:18-236:10:26=Builtin	236:10:26-239:10:29=Nat
+sym	241:12:1-241:12:1	SymVirtualSemi
+kw	241:12:1-247:12:7	KwRecord
+id	248:12:8-253:12:13	Dummy
+sym	254:12:14-255:12:15	SymColon
+id	256:12:16-260:12:20	Set₁
+kw	261:12:21-266:12:26	KwWhere
+sym	269:13:3-269:13:3	SymOpenVirtualBrace
+kw	269:13:3-274:13:8	KwField
+sym	275:13:9-275:13:9	SymOpenVirtualBrace
+id	275:13:9-278:13:12	nat
+sym	279:13:13-280:13:14	SymColon
+id	281:13:15-284:13:18	Set
+sym	285:14:1-285:14:1	SymCloseVirtualBrace
+sym	285:14:1-285:14:1	SymCloseVirtualBrace
+sym	285:14:1-285:14:1	SymVirtualSemi
+kw	285:14:1-289:14:5	KwOpen
+id	290:14:6-295:14:11	Dummy
+sym	297:16:1-297:16:1	SymVirtualSemi
+kw	297:16:1-303:16:7	KwRecord
+id	304:16:8-305:16:9	S
+sym	306:16:10-307:16:11	SymColon
+id	308:16:12-311:16:15	Set
+kw	312:16:16-317:16:21	KwWhere
+sym	320:17:3-320:17:3	SymOpenVirtualBrace
+kw	320:17:3-325:17:8	KwField
+sym	326:17:9-326:17:9	SymOpenVirtualBrace
+sym	326:17:9-327:17:10	SymDot
+id	327:17:10-330:17:13	nat
+sym	331:17:14-332:17:15	SymColon
+id	333:17:16-336:17:19	Nat
+sym	337:18:1-337:18:1	SymCloseVirtualBrace
+sym	337:18:1-337:18:1	SymCloseVirtualBrace
+sym	337:18:1-337:18:1	SymVirtualSemi
+kw	337:18:1-341:18:5	KwOpen
+id	342:18:6-343:18:7	S
+sym	345:20:1-345:20:1	SymVirtualSemi
+id	345:20:1-348:20:4	mkS
+sym	349:20:5-350:20:6	SymColon
+id	351:20:7-354:20:10	Nat
+sym	355:20:11-356:20:12	SymArrow
+id	357:20:13-358:20:14	S
+sym	359:21:1-359:21:1	SymVirtualSemi
+id	359:21:1-362:21:4	mkS
+id	363:21:5-364:21:6	n
+sym	365:21:7-366:21:8	SymDot
+id	366:21:8-369:21:11	nat
+sym	370:21:12-371:21:13	SymEqual
+id	372:21:14-373:21:15	n
+comment	375:23:1-422:23:48	-- The following should not pass, as projection
+comment	423:24:1-462:24:40	-- .nat is irrelevant for record type S
+sym	464:26:1-464:26:1	SymVirtualSemi
+id	464:26:1-467:26:4	unS
+sym	468:26:5-469:26:6	SymColon
+id	470:26:7-471:26:8	S
+sym	472:26:9-473:26:10	SymArrow
+id	474:26:11-477:26:14	Nat
+sym	478:27:1-478:27:1	SymVirtualSemi
+id	478:27:1-481:27:4	unS
+id	482:27:5-483:27:6	s
+sym	484:27:7-485:27:8	SymEqual
+id	486:27:9-487:27:10	s
+sym	488:27:11-489:27:12	SymDot
+id	489:27:12-492:27:15	nat
+comment	494:29:1-524:29:31	-- Error NOW, could be better:
+comment	525:30:1-604:30:80	-- Cannot resolve overloaded projection nat because no matching candidate found
+comment	605:31:1-661:31:57	-- when checking that the expression s .nat has type Nat
+sym	663:33:1-663:33:1	SymVirtualSemi
+id	663:33:1-667:33:5	viaS
+sym	668:33:6-669:33:7	SymColon
+id	670:33:8-673:33:11	Nat
+sym	674:33:12-675:33:13	SymArrow
+id	676:33:14-679:33:17	Nat
+sym	680:34:1-680:34:1	SymVirtualSemi
+id	680:34:1-684:34:5	viaS
+id	685:34:6-686:34:7	n
+sym	687:34:8-688:34:9	SymEqual
+id	689:34:10-692:34:13	unS
+sym	693:34:14-694:34:15	SymOpenParen
+id	694:34:15-697:34:18	mkS
+id	698:34:19-699:34:20	n
+sym	699:34:20-700:34:21	SymCloseParen
+sym	702:36:1-702:36:1	SymVirtualSemi
+id	702:36:1-705:36:4	idN
+sym	706:36:5-707:36:6	SymColon
+id	708:36:7-711:36:10	Nat
+sym	712:36:11-713:36:12	SymArrow
+id	714:36:13-717:36:16	Nat
+sym	718:37:1-718:37:1	SymVirtualSemi
+id	718:37:1-721:37:4	idN
+id	722:37:5-726:37:9	zero
+sym	730:37:13-731:37:14	SymEqual
+id	732:37:15-736:37:19	zero
+sym	737:38:1-737:38:1	SymVirtualSemi
+id	737:38:1-740:38:4	idN
+sym	741:38:5-742:38:6	SymOpenParen
+id	742:38:6-745:38:9	suc
+id	746:38:10-747:38:11	n
+sym	747:38:11-748:38:12	SymCloseParen
+sym	749:38:13-750:38:14	SymEqual
+id	751:38:15-754:38:18	suc
+id	755:38:19-756:38:20	n
+sym	758:40:1-758:40:1	SymVirtualSemi
+id	758:40:1-773:40:16	canonicity-fail
+sym	774:40:17-775:40:18	SymColon
+id	776:40:19-779:40:22	Nat
+sym	780:41:1-780:41:1	SymVirtualSemi
+id	780:41:1-795:41:16	canonicity-fail
+sym	796:41:17-797:41:18	SymEqual
+id	798:41:19-801:41:22	idN
+sym	802:41:23-803:41:24	SymOpenParen
+id	803:41:24-807:41:28	viaS
+lit	808:41:29-810:41:31	LitNat	17
+sym	810:41:31-811:41:32	SymCloseParen
+comment	812:42:1-838:42:27	-- C-c C-n canonicity-fail
+comment	839:43:1-851:43:13	-- idN .(17)
+#end	ok	128

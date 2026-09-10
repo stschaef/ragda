@@ -1,0 +1,26 @@
+#agda-tokens	1
+#file	Fail/TermSplicing1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-5:1:5	KwOpen
+kw	6:1:6-12:1:12	KwImport
+qid	13:1:13-27:1:27	13:1:13-20:1:20=Common	20:1:20-27:1:27=Prelude
+sym	28:2:1-28:2:1	SymVirtualSemi
+kw	28:2:1-32:2:5	KwOpen
+kw	33:2:6-39:2:12	KwImport
+qid	40:2:13-57:2:30	40:2:13-47:2:20=Common	47:2:20-57:2:30=Reflection
+sym	59:4:1-59:4:1	SymVirtualSemi
+kw	59:4:1-65:4:7	KwModule
+id	66:4:8-79:4:21	TermSplicing1
+kw	80:4:22-85:4:27	KwWhere
+sym	87:6:1-87:6:1	SymOpenVirtualBrace
+sym	87:6:1-87:6:1	SymCloseVirtualBrace
+sym	87:6:1-87:6:1	SymVirtualSemi
+id	87:6:1-88:6:2	x
+sym	89:6:3-90:6:4	SymEqual
+kw	91:6:5-98:6:12	KwUnquote
+sym	99:6:13-100:6:14	SymOpenParen
+id	100:6:14-104:6:18	give
+id	105:6:19-108:6:22	Set
+sym	108:6:22-109:6:23	SymCloseParen
+#end	ok	22

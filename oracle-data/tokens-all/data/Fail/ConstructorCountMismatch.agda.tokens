@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	Fail/ConstructorCountMismatch.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2024-07-22
+comment	24:2:1-76:2:53	-- Trigger error GHCBackend.ConstructorCountMismatch
+sym	78:4:1-78:4:1	SymOpenVirtualBrace
+kw	78:4:1-82:4:5	KwData
+id	83:4:6-84:4:7	D
+sym	85:4:8-86:4:9	SymColon
+id	87:4:10-90:4:13	Set
+kw	91:4:14-96:4:19	KwWhere
+sym	99:5:3-99:5:3	SymOpenVirtualBrace
+id	99:5:3-101:5:5	d1
+id	102:5:6-104:5:8	d2
+sym	105:5:9-106:5:10	SymColon
+id	107:5:11-108:5:12	D
+sym	110:7:1-110:7:1	SymCloseVirtualBrace
+sym	110:7:1-110:7:1	SymVirtualSemi
+sym	110:7:1-113:7:4	SymOpenPragma
+kw	114:7:5-121:7:12	KwFOREIGN
+str	122:7:13-125:7:16	GHC
+str	126:7:17-130:7:21	data
+str	131:7:22-132:7:23	D
+str	133:7:24-134:7:25	=
+str	135:7:26-137:7:28	D1
+sym	138:7:29-141:7:32	SymClosePragma
+sym	142:8:1-142:8:1	SymVirtualSemi
+sym	142:8:1-145:8:4	SymOpenPragma
+kw	146:8:5-153:8:12	KwCOMPILE
+str	154:8:13-157:8:16	GHC
+str	158:8:17-159:8:18	D
+str	160:8:19-161:8:20	=
+str	162:8:21-166:8:25	data
+str	167:8:26-168:8:27	D
+str	169:8:28-173:8:32	(D1)
+sym	174:8:33-177:8:36	SymClosePragma
+comment	179:10:1-209:10:31	-- Expected compilation error:
+comment	210:11:1-279:11:70	-- D has 2 constructors, but only 1 Haskell constructor is given [D1]
+#end	ok	35

@@ -1,0 +1,21 @@
+#agda-tokens	1
+#file	Fail/SafeFlagPragmas.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+str	48:2:13-69:2:34	--no-positivity-check
+str	82:3:13-104:3:35	--no-termination-check
+str	117:4:13-131:4:27	--type-in-type
+str	144:5:13-157:5:26	--sized-types
+str	170:6:13-199:6:42	--injective-type-constructors
+str	212:7:13-238:7:39	--experimental-irrelevance
+sym	239:7:40-242:7:43	SymClosePragma
+sym	243:8:1-243:8:1	SymVirtualSemi
+kw	243:8:1-249:8:7	KwModule
+id	250:8:8-265:8:23	SafeFlagPragmas
+kw	266:8:24-271:8:29	KwWhere
+sym	272:9:1-272:9:1	SymOpenVirtualBrace
+sym	272:9:1-272:9:1	SymCloseVirtualBrace
+#end	ok	17

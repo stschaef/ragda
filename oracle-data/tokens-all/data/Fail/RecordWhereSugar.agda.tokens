@@ -1,0 +1,74 @@
+#agda-tokens	1
+#file	Fail/RecordWhereSugar.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-24:1:24	RecordWhereSugar
+kw	25:1:25-30:1:30	KwWhere
+sym	32:3:1-32:3:1	SymOpenVirtualBrace
+sym	32:3:1-32:3:1	SymCloseVirtualBrace
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-36:3:5	KwOpen
+kw	37:3:6-43:3:12	KwImport
+qid	44:3:13-65:3:34	44:3:13-49:3:18=Agda	49:3:18-57:3:26=Builtin	57:3:26-65:3:34=Equality
+sym	66:4:1-66:4:1	SymVirtualSemi
+kw	66:4:1-70:4:5	KwOpen
+kw	71:4:6-77:4:12	KwImport
+qid	78:4:13-94:4:29	78:4:13-83:4:18=Agda	83:4:18-91:4:26=Builtin	91:4:26-94:4:29=Nat
+sym	96:6:1-96:6:1	SymVirtualSemi
+kw	96:6:1-102:6:7	KwRecord
+id	103:6:8-106:6:11	_×_
+sym	107:6:12-108:6:13	SymOpenParen
+id	108:6:13-109:6:14	A
+id	110:6:15-111:6:16	B
+sym	112:6:17-113:6:18	SymColon
+id	114:6:19-117:6:22	Set
+sym	117:6:22-118:6:23	SymCloseParen
+sym	119:6:24-120:6:25	SymColon
+id	121:6:26-124:6:29	Set
+kw	125:6:30-130:6:35	KwWhere
+sym	133:7:3-133:7:3	SymOpenVirtualBrace
+kw	133:7:3-138:7:8	KwField
+sym	139:7:9-139:7:9	SymOpenVirtualBrace
+id	139:7:9-142:7:12	fst
+sym	143:7:13-144:7:14	SymColon
+id	145:7:15-146:7:16	A
+sym	155:8:9-155:8:9	SymVirtualSemi
+id	155:8:9-158:8:12	snd
+sym	159:8:13-160:8:14	SymColon
+id	161:8:15-162:8:16	B
+sym	164:10:1-164:10:1	SymCloseVirtualBrace
+sym	164:10:1-164:10:1	SymCloseVirtualBrace
+sym	164:10:1-164:10:1	SymVirtualSemi
+kw	164:10:1-168:10:5	KwOpen
+id	169:10:6-172:10:9	_×_
+sym	174:12:1-174:12:1	SymVirtualSemi
+id	174:12:1-178:12:5	test
+sym	179:12:6-180:12:7	SymColon
+kw	181:12:8-187:12:14	KwRecord
+sym	188:12:15-189:12:16	SymOpenBrace
+id	190:12:17-193:12:20	fst
+sym	194:12:21-195:12:22	SymEqual
+lit	196:12:23-197:12:24	LitNat	1
+sym	197:12:24-198:12:25	SymSemi
+id	199:12:26-202:12:29	snd
+sym	203:12:30-204:12:31	SymEqual
+lit	205:12:32-206:12:33	LitNat	2
+sym	206:12:33-207:12:34	SymCloseBrace
+id	213:13:6-214:13:7	≡
+kw	215:13:8-221:13:14	KwRecord
+kw	222:13:15-227:13:20	KwWhere
+sym	237:14:10-237:14:10	SymOpenVirtualBrace
+id	237:14:10-240:14:13	fst
+sym	241:14:14-242:14:15	SymEqual
+lit	243:14:16-244:14:17	LitNat	3
+sym	254:15:10-254:15:10	SymVirtualSemi
+id	254:15:10-257:15:13	snd
+sym	258:15:14-259:15:15	SymEqual
+lit	260:15:16-261:15:17	LitNat	4
+sym	262:16:1-262:16:1	SymCloseVirtualBrace
+sym	262:16:1-262:16:1	SymVirtualSemi
+id	262:16:1-266:16:5	test
+sym	267:16:6-268:16:7	SymEqual
+id	269:16:8-273:16:12	refl
+#end	ok	70

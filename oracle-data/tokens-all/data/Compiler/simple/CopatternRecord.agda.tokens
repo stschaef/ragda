@@ -1,0 +1,134 @@
+#agda-tokens	1
+#file	Compiler/simple/CopatternRecord.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-25:1:25	--copatterns
+sym	26:1:26-29:1:29	SymClosePragma
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-35:3:5	KwOpen
+kw	36:3:6-42:3:12	KwImport
+qid	43:3:13-53:3:23	43:3:13-50:3:20=Common	50:3:20-53:3:23=Nat
+sym	54:4:1-54:4:1	SymVirtualSemi
+kw	54:4:1-58:4:5	KwOpen
+kw	59:4:6-65:4:12	KwImport
+qid	66:4:13-75:4:22	66:4:13-73:4:20=Common	73:4:20-75:4:22=IO
+sym	76:5:1-76:5:1	SymVirtualSemi
+kw	76:5:1-80:5:5	KwOpen
+kw	81:5:6-87:5:12	KwImport
+qid	88:5:13-99:5:24	88:5:13-95:5:20=Common	95:5:20-99:5:24=Unit
+sym	101:7:1-101:7:1	SymVirtualSemi
+kw	101:7:1-107:7:7	KwRecord
+id	108:7:8-112:7:12	Test
+sym	113:7:13-114:7:14	SymColon
+id	115:7:15-118:7:18	Set
+kw	119:7:19-124:7:24	KwWhere
+sym	127:8:3-127:8:3	SymOpenVirtualBrace
+kw	127:8:3-132:8:8	KwField
+sym	137:9:5-137:9:5	SymOpenVirtualBrace
+id	137:9:5-138:9:6	a
+id	139:9:7-140:9:8	b
+id	141:9:9-142:9:10	c
+sym	143:9:11-144:9:12	SymColon
+id	145:9:13-148:9:16	Nat
+sym	150:11:1-150:11:1	SymCloseVirtualBrace
+sym	150:11:1-150:11:1	SymCloseVirtualBrace
+sym	150:11:1-150:11:1	SymVirtualSemi
+id	150:11:1-151:11:2	f
+sym	152:11:3-153:11:4	SymColon
+id	154:11:5-158:11:9	Test
+sym	159:11:10-161:11:12	SymArrow
+id	162:11:13-165:11:16	Nat
+sym	166:12:1-166:12:1	SymVirtualSemi
+id	166:12:1-167:12:2	f
+id	168:12:3-169:12:4	r
+sym	170:12:5-171:12:6	SymEqual
+id	172:12:7-173:12:8	a
+id	174:12:9-175:12:10	+
+id	176:12:11-177:12:12	b
+id	178:12:13-179:12:14	+
+id	180:12:15-181:12:16	c
+kw	184:13:3-189:13:8	KwWhere
+sym	190:13:9-190:13:9	SymOpenVirtualBrace
+kw	190:13:9-194:13:13	KwOpen
+id	195:13:14-199:13:18	Test
+id	200:13:19-201:13:20	r
+sym	203:15:1-203:15:1	SymCloseVirtualBrace
+sym	203:15:1-203:15:1	SymVirtualSemi
+kw	203:15:1-207:15:5	KwOpen
+id	208:15:6-212:15:10	Test
+sym	214:17:1-214:17:1	SymVirtualSemi
+id	214:17:1-216:17:3	r1
+sym	217:17:4-218:17:5	SymColon
+id	219:17:6-223:17:10	Test
+sym	224:18:1-224:18:1	SymVirtualSemi
+id	224:18:1-225:18:2	a
+id	226:18:3-228:18:5	r1
+sym	229:18:6-230:18:7	SymEqual
+lit	231:18:8-234:18:11	LitNat	100
+sym	235:19:1-235:19:1	SymVirtualSemi
+id	235:19:1-236:19:2	b
+id	237:19:3-239:19:5	r1
+sym	240:19:6-241:19:7	SymEqual
+lit	242:19:8-245:19:11	LitNat	120
+sym	246:20:1-246:20:1	SymVirtualSemi
+id	246:20:1-247:20:2	c
+id	248:20:3-250:20:5	r1
+sym	251:20:6-252:20:7	SymEqual
+lit	253:20:8-256:20:11	LitNat	140
+sym	258:22:1-258:22:1	SymVirtualSemi
+id	258:22:1-260:22:3	r2
+sym	261:22:4-262:22:5	SymColon
+id	263:22:6-267:22:10	Test
+sym	268:23:1-268:23:1	SymVirtualSemi
+id	268:23:1-269:23:2	c
+id	270:23:3-272:23:5	r2
+sym	273:23:6-274:23:7	SymEqual
+lit	275:23:8-278:23:11	LitNat	400
+sym	279:24:1-279:24:1	SymVirtualSemi
+id	279:24:1-280:24:2	a
+id	281:24:3-283:24:5	r2
+sym	284:24:6-285:24:7	SymEqual
+lit	286:24:8-289:24:11	LitNat	200
+sym	290:25:1-290:25:1	SymVirtualSemi
+id	290:25:1-291:25:2	b
+id	292:25:3-294:25:5	r2
+sym	295:25:6-296:25:7	SymEqual
+lit	297:25:8-300:25:11	LitNat	300
+sym	302:27:1-302:27:1	SymVirtualSemi
+id	302:27:1-303:27:2	g
+sym	304:27:3-305:27:4	SymColon
+id	306:27:5-309:27:8	Nat
+sym	310:28:1-310:28:1	SymVirtualSemi
+id	310:28:1-311:28:2	g
+sym	312:28:3-313:28:4	SymEqual
+id	314:28:5-315:28:6	f
+id	316:28:7-318:28:9	r1
+id	319:28:10-320:28:11	+
+id	321:28:12-322:28:13	a
+id	323:28:14-324:28:15	m
+id	325:28:16-326:28:17	+
+id	327:28:18-328:28:19	b
+id	329:28:20-330:28:21	m
+id	331:28:22-332:28:23	+
+id	333:28:24-334:28:25	c
+id	335:28:26-336:28:27	m
+kw	339:29:3-344:29:8	KwWhere
+sym	345:29:9-345:29:9	SymOpenVirtualBrace
+id	345:29:9-346:29:10	m
+sym	347:29:11-348:29:12	SymEqual
+id	349:29:13-351:29:15	r2
+sym	353:31:1-353:31:1	SymCloseVirtualBrace
+sym	353:31:1-353:31:1	SymVirtualSemi
+id	353:31:1-357:31:5	main
+sym	358:31:6-359:31:7	SymColon
+id	360:31:8-362:31:10	IO
+id	363:31:11-367:31:15	Unit
+sym	368:32:1-368:32:1	SymVirtualSemi
+id	368:32:1-372:32:5	main
+sym	373:32:6-374:32:7	SymEqual
+id	375:32:8-383:32:16	printNat
+id	384:32:17-385:32:18	g
+comment	387:34:1-411:34:25	-- Expected Output: 1260
+#end	ok	130

@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	Fail/IUnivWithoutCubical.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwBUILTIN
+str	13:1:13-29:1:29	CUBEINTERVALUNIV
+str	30:1:30-35:1:35	IUniv
+sym	36:1:36-39:1:39	SymClosePragma
+#end	ok	6

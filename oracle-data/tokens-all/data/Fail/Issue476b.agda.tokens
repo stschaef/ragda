@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Fail/Issue476b.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-28:1:28	--warning=error
+sym	29:1:29-32:1:32	SymClosePragma
+comment	34:3:1-53:3:20	-- Useless abstract
+sym	55:5:1-55:5:1	SymVirtualSemi
+kw	55:5:1-61:5:7	KwModule
+id	62:5:8-71:5:17	Issue476b
+kw	72:5:18-77:5:23	KwWhere
+sym	79:7:1-79:7:1	SymOpenVirtualBrace
+sym	79:7:1-79:7:1	SymCloseVirtualBrace
+sym	79:7:1-79:7:1	SymVirtualSemi
+kw	79:7:1-87:7:9	KwAbstract
+sym	90:8:3-90:8:3	SymOpenVirtualBrace
+kw	90:8:3-94:8:7	KwData
+id	95:8:8-96:8:9	A
+sym	97:8:10-98:8:11	SymColon
+id	99:8:12-102:8:15	Set
+sym	104:10:1-104:10:1	SymCloseVirtualBrace
+sym	104:10:1-104:10:1	SymVirtualSemi
+kw	104:10:1-108:10:5	KwData
+id	109:10:6-110:10:7	A
+kw	111:10:8-116:10:13	KwWhere
+sym	117:11:1-117:11:1	SymOpenVirtualBrace
+sym	117:11:1-117:11:1	SymCloseVirtualBrace
+#end	ok	26

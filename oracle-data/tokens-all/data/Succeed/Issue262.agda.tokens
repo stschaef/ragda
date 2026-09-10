@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Succeed/Issue262.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Qualified imported constructors
+sym	36:2:1-36:2:1	SymOpenVirtualBrace
+kw	36:2:1-42:2:7	KwModule
+id	43:2:8-51:2:16	Issue262
+kw	52:2:17-57:2:22	KwWhere
+sym	59:4:1-59:4:1	SymOpenVirtualBrace
+sym	59:4:1-59:4:1	SymCloseVirtualBrace
+sym	59:4:1-59:4:1	SymVirtualSemi
+kw	59:4:1-63:4:5	KwOpen
+kw	64:4:6-70:4:12	KwImport
+qid	71:4:13-85:4:27	71:4:13-78:4:20=Common	78:4:20-85:4:27=Prelude
+sym	87:6:1-87:6:1	SymVirtualSemi
+id	87:6:1-88:6:2	z
+sym	89:6:3-90:6:4	SymEqual
+qid	91:6:5-99:6:13	91:6:5-95:6:9=Nat	95:6:9-99:6:13=zero
+#end	ok	15

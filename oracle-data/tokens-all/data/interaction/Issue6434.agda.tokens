@@ -1,0 +1,39 @@
+#agda-tokens	1
+#file	interaction/Issue6434.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-01-13, issue #6434
+comment	37:2:1-132:2:96	-- With the following option, case splitting should not eliminate absurd clauses automatically.
+sym	134:4:1-134:4:1	SymOpenVirtualBrace
+sym	134:4:1-137:4:4	SymOpenPragma
+kw	138:4:5-145:4:12	KwOPTIONS
+str	146:4:13-171:4:38	--no-infer-absurd-clauses
+sym	172:4:39-175:4:42	SymClosePragma
+sym	177:6:1-177:6:1	SymVirtualSemi
+kw	177:6:1-181:6:5	KwOpen
+kw	182:6:6-188:6:12	KwImport
+qid	189:6:13-206:6:30	189:6:13-194:6:18=Agda	194:6:18-202:6:26=Builtin	202:6:26-206:6:30=Bool
+sym	207:7:1-207:7:1	SymVirtualSemi
+kw	207:7:1-211:7:5	KwOpen
+kw	212:7:6-218:7:12	KwImport
+qid	219:7:13-240:7:34	219:7:13-224:7:18=Agda	224:7:18-232:7:26=Builtin	232:7:26-240:7:34=Equality
+sym	242:9:1-242:9:1	SymVirtualSemi
+id	242:9:1-248:9:7	idTrue
+sym	249:9:8-250:9:9	SymColon
+kw	251:9:10-252:9:11	KwForall
+id	253:9:12-254:9:13	b
+sym	255:9:14-256:9:15	SymArrow
+id	257:9:16-258:9:17	b
+id	259:9:18-260:9:19	≡
+id	261:9:20-265:9:24	true
+sym	266:9:25-267:9:26	SymArrow
+id	268:9:27-272:9:31	Bool
+sym	273:10:1-273:10:1	SymVirtualSemi
+id	273:10:1-279:10:7	idTrue
+id	280:10:8-281:10:9	b
+id	282:10:10-284:10:12	eq
+sym	285:10:13-286:10:14	SymEqual
+sym	287:10:15-291:10:19	SymQuestionMark
+comment	293:12:1-319:12:27	-- C-c C-c b RET gives us:
+comment	320:13:1-345:13:26	-- idTrue false eq = {!!}
+comment	346:14:1-370:14:25	-- idTrue true eq = {!!}
+#end	ok	35

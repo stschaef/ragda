@@ -1,0 +1,24 @@
+#agda-tokens	1
+#file	Fail/MisformedTypeSignature.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-30:1:30	MisformedTypeSignature
+kw	31:1:31-36:1:36	KwWhere
+sym	38:3:1-38:3:1	SymOpenVirtualBrace
+sym	38:3:1-38:3:1	SymCloseVirtualBrace
+sym	38:3:1-38:3:1	SymVirtualSemi
+kw	38:3:1-47:3:10	KwPostulate
+sym	48:3:11-48:3:11	SymOpenVirtualBrace
+id	48:3:11-49:3:12	A
+sym	50:3:13-51:3:14	SymColon
+id	52:3:15-55:3:18	Set
+sym	57:5:1-57:5:1	SymCloseVirtualBrace
+sym	57:5:1-57:5:1	SymVirtualSemi
+sym	57:5:1-58:5:2	SymOpenParen
+id	58:5:2-59:5:3	f
+id	60:5:4-61:5:5	g
+sym	61:5:5-62:5:6	SymCloseParen
+sym	63:5:7-64:5:8	SymColon
+id	65:5:9-66:5:10	A
+#end	ok	20

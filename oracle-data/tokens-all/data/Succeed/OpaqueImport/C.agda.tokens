@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Succeed/OpaqueImport/C.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-31:1:31	-vscope.opaque:667
+sym	32:1:32-35:1:35	SymClosePragma
+sym	36:2:1-36:2:1	SymVirtualSemi
+kw	36:2:1-42:2:7	KwModule
+qid	43:2:8-57:2:22	43:2:8-56:2:21=OpaqueImport	56:2:21-57:2:22=C
+kw	58:2:23-63:2:28	KwWhere
+sym	65:4:1-65:4:1	SymOpenVirtualBrace
+sym	65:4:1-65:4:1	SymCloseVirtualBrace
+sym	65:4:1-65:4:1	SymVirtualSemi
+kw	65:4:1-69:4:5	KwOpen
+kw	70:4:6-76:4:12	KwImport
+qid	77:4:13-98:4:34	77:4:13-82:4:18=Agda	82:4:18-90:4:26=Builtin	90:4:26-98:4:34=Equality
+sym	99:5:1-99:5:1	SymVirtualSemi
+kw	99:5:1-103:5:5	KwOpen
+kw	104:5:6-110:5:12	KwImport
+qid	111:5:13-125:5:27	111:5:13-124:5:26=OpaqueImport	124:5:26-125:5:27=A
+sym	126:6:1-126:6:1	SymVirtualSemi
+kw	126:6:1-130:6:5	KwOpen
+kw	131:6:6-137:6:12	KwImport
+qid	138:6:13-152:6:27	138:6:13-151:6:26=OpaqueImport	151:6:26-152:6:27=B
+sym	154:8:1-154:8:1	SymVirtualSemi
+kw	154:8:1-160:8:7	KwOpaque
+sym	163:9:3-163:9:3	SymOpenVirtualBrace
+kw	163:9:3-172:9:12	KwUnfolding
+id	173:9:13-174:9:14	z
+sym	178:11:3-178:11:3	SymVirtualSemi
+sym	178:11:3-179:11:4	SymUnderscore
+sym	180:11:5-181:11:6	SymColon
+id	182:11:7-183:11:8	x
+id	184:11:9-185:11:10	≡
+id	186:11:11-189:11:14	Nat
+sym	192:12:3-192:12:3	SymVirtualSemi
+sym	192:12:3-193:12:4	SymUnderscore
+sym	194:12:5-195:12:6	SymEqual
+id	196:12:7-200:12:11	refl
+#end	ok	38

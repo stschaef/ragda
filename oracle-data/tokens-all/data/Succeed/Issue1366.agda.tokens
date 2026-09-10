@@ -1,0 +1,207 @@
+#agda-tokens	1
+#file	Succeed/Issue1366.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2014-11-25, issue reported by Peter Divianski (divipp)
+sym	69:3:1-69:3:1	SymOpenVirtualBrace
+sym	69:3:1-72:3:4	SymOpenPragma
+kw	73:3:5-80:3:12	KwOPTIONS
+str	81:3:13-96:3:28	--show-implicit
+sym	97:3:29-100:3:32	SymClosePragma
+comment	101:4:1-128:4:28	-- {-# OPTIONS -v tc:10 #-}
+comment	129:5:1-160:5:32	-- {-# OPTIONS -v tc.inj:49 #-}
+comment	161:6:1-197:6:37	-- {-# OPTIONS -v tc.polarity:49 #-}
+comment	198:7:1-229:7:32	-- {-# OPTIONS -v tc.lhs:40 #-}
+comment	231:9:1-312:9:82	-- After loading the following Agda code, the last occurrence of 'one' is yellow.
+comment	314:11:1-325:11:12	-- Remarks:
+comment	326:12:1-385:12:60	-- Probably not an error, but it is against my expectation.
+comment	386:13:1-443:13:58	-- The code was obtained by shrinking a more complex one.
+comment	444:14:1-525:14:82	-- I guess that the lifting of the local function 'f' happens not as I expect it.
+comment	526:15:1-601:15:76	-- The code is quite fragile, the any of following changes fix the problem:
+comment	602:16:1-642:16:41	-- - using record ⊤ instead of data Unit
+comment	643:17:1-683:17:41	-- - lifting 'f' to be a global function
+comment	684:18:1-737:18:54	-- - replacing 'unit' by '_' in the definition of 'f'
+comment	738:19:1-792:19:55	-- - giving the implicit argument {v = unit ∷ []} to g
+comment	794:21:1-886:21:93	-- Tested with Agda 2.4.2.1 and with the development version of Agda on GitHub (20 Nov 2014)
+sym	888:23:1-888:23:1	SymVirtualSemi
+kw	888:23:1-892:23:5	KwOpen
+kw	893:23:6-899:23:12	KwImport
+qid	900:23:13-914:23:27	900:23:13-907:23:20=Common	907:23:20-914:23:27=Prelude
+kw	915:23:28-920:23:33	KwUsing
+sym	921:23:34-922:23:35	SymOpenParen
+id	922:23:35-925:23:38	Nat
+sym	925:23:38-926:23:39	SymSemi
+id	927:23:40-931:23:44	zero
+sym	931:23:44-932:23:45	SymSemi
+id	933:23:46-936:23:49	suc
+sym	936:23:49-937:23:50	SymSemi
+id	938:23:51-942:23:55	Unit
+sym	942:23:55-943:23:56	SymSemi
+id	944:23:57-948:23:61	unit
+sym	948:23:61-949:23:62	SymCloseParen
+sym	951:25:1-951:25:1	SymVirtualSemi
+kw	951:25:1-955:25:5	KwData
+id	956:25:6-959:25:9	Vec
+sym	960:25:10-961:25:11	SymOpenParen
+id	961:25:11-962:25:12	A
+sym	963:25:13-964:25:14	SymColon
+id	965:25:15-968:25:18	Set
+sym	968:25:18-969:25:19	SymCloseParen
+sym	970:25:20-971:25:21	SymColon
+id	972:25:22-975:25:25	Nat
+sym	976:25:26-977:25:27	SymArrow
+id	978:25:28-981:25:31	Set
+kw	982:25:32-987:25:37	KwWhere
+sym	991:26:4-991:26:4	SymOpenVirtualBrace
+id	991:26:4-993:26:6	[]
+sym	995:26:8-996:26:9	SymColon
+id	997:26:10-1000:26:13	Vec
+id	1001:26:14-1002:26:15	A
+id	1003:26:16-1007:26:20	zero
+sym	1011:27:4-1011:27:4	SymVirtualSemi
+id	1011:27:4-1014:27:7	_∷_
+sym	1015:27:8-1016:27:9	SymColon
+kw	1017:27:10-1018:27:11	KwForall
+sym	1019:27:12-1020:27:13	SymOpenBrace
+id	1020:27:13-1021:27:14	n
+sym	1021:27:14-1022:27:15	SymCloseBrace
+sym	1023:27:16-1024:27:17	SymArrow
+id	1025:27:18-1026:27:19	A
+sym	1027:27:20-1028:27:21	SymArrow
+id	1029:27:22-1032:27:25	Vec
+id	1033:27:26-1034:27:27	A
+id	1035:27:28-1036:27:29	n
+sym	1037:27:30-1038:27:31	SymArrow
+id	1039:27:32-1042:27:35	Vec
+id	1043:27:36-1044:27:37	A
+sym	1045:27:38-1046:27:39	SymOpenParen
+id	1046:27:39-1049:27:42	suc
+id	1050:27:43-1051:27:44	n
+sym	1051:27:44-1052:27:45	SymCloseParen
+comment	1054:27:47-1068:27:61	-- n is forced
+comment	1070:29:1-1087:29:18	-- Singleton type
+sym	1088:30:1-1088:30:1	SymCloseVirtualBrace
+sym	1088:30:1-1088:30:1	SymVirtualSemi
+kw	1088:30:1-1092:30:5	KwData
+id	1093:30:6-1095:30:8	Sg
+sym	1096:30:9-1097:30:10	SymOpenBrace
+id	1097:30:10-1098:30:11	A
+sym	1099:30:12-1100:30:13	SymColon
+id	1101:30:14-1104:30:17	Set
+sym	1104:30:17-1105:30:18	SymCloseBrace
+sym	1106:30:19-1107:30:20	SymOpenParen
+id	1107:30:20-1108:30:21	x
+sym	1109:30:22-1110:30:23	SymColon
+id	1111:30:24-1112:30:25	A
+sym	1112:30:25-1113:30:26	SymCloseParen
+sym	1114:30:27-1115:30:28	SymColon
+id	1116:30:29-1119:30:32	Set
+kw	1120:30:33-1125:30:38	KwWhere
+sym	1128:31:3-1128:31:3	SymOpenVirtualBrace
+id	1128:31:3-1130:31:5	sg
+sym	1131:31:6-1132:31:7	SymColon
+id	1133:31:8-1135:31:10	Sg
+id	1136:31:11-1137:31:12	x
+comment	1139:33:1-1182:33:44	-- modified length function (counts till 1)
+sym	1183:34:1-1183:34:1	SymCloseVirtualBrace
+sym	1183:34:1-1183:34:1	SymVirtualSemi
+id	1183:34:1-1189:34:7	nonNil
+sym	1190:34:8-1191:34:9	SymColon
+kw	1192:34:10-1193:34:11	KwForall
+sym	1194:34:12-1195:34:13	SymOpenBrace
+id	1195:34:13-1196:34:14	n
+sym	1196:34:14-1197:34:15	SymCloseBrace
+sym	1198:34:16-1199:34:17	SymArrow
+id	1200:34:18-1203:34:21	Vec
+id	1204:34:22-1208:34:26	Unit
+id	1209:34:27-1210:34:28	n
+sym	1211:34:29-1212:34:30	SymArrow
+id	1213:34:31-1216:34:34	Nat
+sym	1217:35:1-1217:35:1	SymVirtualSemi
+id	1217:35:1-1223:35:7	nonNil
+id	1224:35:8-1226:35:10	[]
+sym	1233:35:17-1234:35:18	SymEqual
+id	1235:35:19-1239:35:23	zero
+sym	1240:36:1-1240:36:1	SymVirtualSemi
+id	1240:36:1-1246:36:7	nonNil
+sym	1247:36:8-1248:36:9	SymOpenParen
+id	1248:36:9-1249:36:10	i
+id	1250:36:11-1251:36:12	∷
+id	1252:36:13-1254:36:15	is
+sym	1254:36:15-1255:36:16	SymCloseParen
+sym	1256:36:17-1257:36:18	SymEqual
+id	1258:36:19-1261:36:22	suc
+sym	1262:36:23-1263:36:24	SymOpenParen
+id	1263:36:24-1264:36:25	f
+id	1265:36:26-1266:36:27	i
+sym	1266:36:27-1267:36:28	SymCloseParen
+kw	1268:36:29-1273:36:34	KwWhere
+sym	1276:37:3-1276:37:3	SymOpenVirtualBrace
+id	1276:37:3-1277:37:4	f
+sym	1278:37:5-1279:37:6	SymColon
+id	1280:37:7-1284:37:11	Unit
+sym	1285:37:12-1286:37:13	SymArrow
+id	1287:37:14-1290:37:17	Nat
+sym	1293:38:3-1293:38:3	SymVirtualSemi
+id	1293:38:3-1294:38:4	f
+id	1295:38:5-1299:38:9	unit
+sym	1300:38:10-1301:38:11	SymEqual
+id	1302:38:12-1306:38:16	zero
+sym	1308:40:1-1308:40:1	SymCloseVirtualBrace
+sym	1308:40:1-1308:40:1	SymVirtualSemi
+id	1308:40:1-1309:40:2	g
+sym	1310:40:3-1311:40:4	SymColon
+kw	1312:40:5-1313:40:6	KwForall
+sym	1314:40:7-1315:40:8	SymOpenBrace
+id	1315:40:8-1316:40:9	n
+sym	1316:40:9-1317:40:10	SymCloseBrace
+sym	1318:40:11-1319:40:12	SymOpenBrace
+id	1319:40:12-1320:40:13	v
+sym	1321:40:14-1322:40:15	SymColon
+id	1323:40:16-1326:40:19	Vec
+id	1327:40:20-1331:40:24	Unit
+id	1332:40:25-1333:40:26	n
+sym	1333:40:26-1334:40:27	SymCloseBrace
+sym	1335:40:28-1336:40:29	SymArrow
+id	1337:40:30-1339:40:32	Sg
+sym	1340:40:33-1341:40:34	SymOpenParen
+id	1341:40:34-1347:40:40	nonNil
+id	1348:40:41-1349:40:42	v
+sym	1349:40:42-1350:40:43	SymCloseParen
+sym	1351:40:44-1352:40:45	SymArrow
+id	1353:40:46-1355:40:48	Sg
+id	1356:40:49-1357:40:50	v
+sym	1358:41:1-1358:41:1	SymVirtualSemi
+id	1358:41:1-1359:41:2	g
+id	1360:41:3-1362:41:5	sg
+sym	1363:41:6-1364:41:7	SymEqual
+id	1365:41:8-1367:41:10	sg
+sym	1369:43:1-1369:43:1	SymVirtualSemi
+id	1369:43:1-1372:43:4	one
+sym	1373:43:5-1374:43:6	SymColon
+id	1375:43:7-1377:43:9	Sg
+sym	1378:43:10-1379:43:11	SymOpenParen
+id	1379:43:11-1382:43:14	suc
+id	1383:43:15-1387:43:19	zero
+sym	1387:43:19-1388:43:20	SymCloseParen
+sym	1389:44:1-1389:44:1	SymVirtualSemi
+id	1389:44:1-1392:44:4	one
+sym	1393:44:5-1394:44:6	SymEqual
+id	1395:44:7-1397:44:9	sg
+sym	1399:46:1-1399:46:1	SymVirtualSemi
+id	1399:46:1-1403:46:5	test
+sym	1404:46:6-1405:46:7	SymColon
+id	1406:46:8-1408:46:10	Sg
+sym	1409:46:11-1410:46:12	SymOpenParen
+id	1410:46:12-1414:46:16	unit
+id	1415:46:17-1416:46:18	∷
+id	1417:46:19-1419:46:21	[]
+sym	1419:46:21-1420:46:22	SymCloseParen
+sym	1421:47:1-1421:47:1	SymVirtualSemi
+id	1421:47:1-1425:47:5	test
+sym	1426:47:6-1427:47:7	SymEqual
+id	1428:47:8-1429:47:9	g
+id	1430:47:10-1433:47:13	one
+comment	1437:47:17-1488:47:68	-- `one' is yellow, a meta coming from the forced n
+comment	1490:49:1-3001:101:3	{- Analysis\n\ng :=> Sg (nonNil {_n} _v) -> Sg _v\none :=> Sg (suc zero)\nsuc zero =?= nonNil {_n} _v\nuse injectivity\n_n := suc _n'\n_v := _∷_ {_nv} _i _is\nzero =?= f {_nv} {_i} {_is} _i\nusing injectivity on f creates unsolved, because "forced" meta:\n\ninverting injective function _.f :\n({.n : Nat} (i : Unit) (is : Vec Unit .n) → Unit → Nat) for zero\n(args = [$ {_32}, $ _33, $ _34, $ _33])\nmeta patterns [_35, _36, _37]\n  perm = x0,x1,x2 -> x0,x1,x2\n  tel  = {.n : Nat} (i : Unit) (is : Vec Unit .n)\n  ps   = [[]!{VarP ".n"}, []k(VarP "i"), []k(VarP "is"),\n          []r(ConP Common.Prelude.Unit.unit(inductive)[] Nothing [])]\ninversion\n  lhs  = [$ {_35}, $ _36, $ _37, $ unit]\n  rhs  = [$ {_32}, $ _33, $ _34, $ _33]\n  type = ({.n : Nat} (i : Unit) (is : Vec Unit .n) → Unit → Nat)\n  a    = ({.n : Nat} (i : Unit) (is : Vec Unit .n) → Unit → Nat)\n  v    = (_.f)\n  arg1 = {_35}\n  arg2 = {_32}\n-- Here, the equality check is skipped as n is "forced", so the\n-- assignment _35 := _32 does not happen\n  a    = ((i : Unit) (is : Vec Unit _35) → Unit → Nat)\n  v    = (_.f {_35})\n  arg1 = _36\n  arg2 = _33\nterm _36 := _33\nterm _36 := _33\nsolving _36 := _33\n  a    = ((is : Vec Unit _35) → Unit → Nat)\n  v    = (_.f {_35} _33)\n  arg1 = _37\n  arg2 = _34\nterm _37 := _34\nterm _37 := _34\nsolving _37 := _34\n  a    = (Unit → Nat)\n  v    = (_.f {_35} _33 _34)\n  arg1 = unit\n  arg2 = _33\ncompareTerm unit == _33 : Unit\nterm _33 := unit\nterm _33 := unit\nsolving _33 := unit\ncompareTerm zero == (_.f {_32} unit _34 unit) : Nat\n-}
+comment	3003:103:1-3041:103:39	-- Should work without unsolved metas.
+#end	ok	203

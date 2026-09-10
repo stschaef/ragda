@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Fail/Issue2132.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- Andreas, 2016-08-08, issue #2132 reported by effectfully
+comment	61:2:1-116:2:56	-- Pattern synonyms in lhss of display form definitions
+comment	118:4:1-162:4:45	-- {-# OPTIONS -v scope:50 -v tc.decl:10 #-}
+sym	164:6:1-164:6:1	SymOpenVirtualBrace
+kw	164:6:1-168:6:5	KwOpen
+kw	169:6:6-175:6:12	KwImport
+qid	176:6:13-191:6:28	176:6:13-183:6:20=Common	183:6:20-191:6:28=Equality
+sym	193:8:1-193:8:1	SymVirtualSemi
+kw	193:8:1-197:8:5	KwData
+id	198:8:6-199:8:7	D
+sym	200:8:8-201:8:9	SymColon
+id	202:8:10-205:8:13	Set
+kw	206:8:14-211:8:19	KwWhere
+sym	214:9:3-214:9:3	SymOpenVirtualBrace
+id	214:9:3-215:9:4	C
+id	216:9:5-217:9:6	c
+sym	218:9:7-219:9:8	SymColon
+id	220:9:9-221:9:10	D
+sym	224:10:3-224:10:3	SymVirtualSemi
+id	224:10:3-225:10:4	g
+sym	226:10:5-227:10:6	SymColon
+id	228:10:7-229:10:8	D
+sym	230:10:9-231:10:10	SymArrow
+id	232:10:11-233:10:12	D
+sym	235:12:1-235:12:1	SymCloseVirtualBrace
+sym	235:12:1-235:12:1	SymVirtualSemi
+kw	235:12:1-242:12:8	KwPatternSyn
+id	243:12:9-245:12:11	C′
+sym	246:12:12-247:12:13	SymEqual
+id	248:12:14-249:12:15	C
+sym	251:14:1-251:14:1	SymVirtualSemi
+sym	251:14:1-254:14:4	SymOpenPragma
+kw	255:14:5-262:14:12	KwDISPLAY
+str	263:14:13-265:14:15	C′
+str	266:14:16-267:14:17	=
+str	268:14:18-270:14:20	C′
+sym	271:14:21-274:14:24	SymClosePragma
+sym	275:15:1-275:15:1	SymVirtualSemi
+sym	275:15:1-278:15:4	SymOpenPragma
+kw	279:15:5-286:15:12	KwDISPLAY
+str	287:15:13-288:15:14	g
+str	289:15:15-291:15:17	C′
+str	292:15:18-293:15:19	=
+str	294:15:20-295:15:21	c
+sym	296:15:22-299:15:25	SymClosePragma
+comment	301:17:1-362:17:62	-- Since pattern synonyms are now expanded on lhs of DISPLAY,
+comment	363:18:1-381:18:19	-- this behaves as
+comment	382:19:1-407:19:26	-- {-# DISPLAY C = C′ #-}
+comment	408:20:1-434:20:27	-- {-# DISPLAY g C = c #-}
+sym	436:22:1-436:22:1	SymVirtualSemi
+id	436:22:1-440:22:5	test
+sym	441:22:6-442:22:7	SymColon
+id	443:22:8-444:22:9	C
+id	445:22:10-446:22:11	≡
+id	447:22:12-448:22:13	g
+id	449:22:14-450:22:15	C
+sym	451:23:1-451:23:1	SymVirtualSemi
+id	451:23:1-455:23:5	test
+sym	456:23:6-457:23:7	SymEqual
+id	458:23:8-462:23:12	refl
+comment	464:25:1-482:25:19	-- Expected error:
+comment	483:26:1-503:26:21	-- C′ != c of type D
+comment	504:27:1-561:27:58	-- when checking that the expression refl has type C′ ≡ c
+#end	ok	63

@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Fail/Issue1114.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-39:1:39	--experimental-irrelevance
+sym	40:1:40-43:1:43	SymClosePragma
+comment	45:3:1-97:3:53	-- Andreas, 2015-05-18  Irrelevant module parameters
+comment	98:4:1-142:4:45	-- should not be resurrected in module body.
+sym	144:6:1-144:6:1	SymVirtualSemi
+kw	144:6:1-153:6:10	KwPostulate
+sym	156:7:3-156:7:3	SymOpenVirtualBrace
+id	156:7:3-157:7:4	A
+sym	158:7:5-159:7:6	SymColon
+id	160:7:7-163:7:10	Set
+sym	165:9:1-165:9:1	SymCloseVirtualBrace
+sym	165:9:1-165:9:1	SymVirtualSemi
+kw	165:9:1-171:9:7	KwModule
+id	172:9:8-173:9:9	M
+sym	174:9:10-175:9:11	SymDot
+sym	175:9:11-176:9:12	SymOpenParen
+id	176:9:12-177:9:13	a
+sym	178:9:14-179:9:15	SymColon
+id	180:9:16-181:9:17	A
+sym	181:9:17-182:9:18	SymCloseParen
+kw	183:9:19-188:9:24	KwWhere
+sym	192:11:3-192:11:3	SymOpenVirtualBrace
+id	192:11:3-195:11:6	bad
+sym	196:11:7-197:11:8	SymColon
+sym	198:11:9-199:11:10	SymOpenParen
+sym	199:11:10-201:11:12	SymDotDot
+sym	201:11:12-202:11:13	SymOpenParen
+sym	202:11:13-203:11:14	SymUnderscore
+sym	204:11:15-205:11:16	SymColon
+id	206:11:17-207:11:18	A
+sym	207:11:18-208:11:19	SymCloseParen
+sym	209:11:20-211:11:22	SymArrow
+id	212:11:23-215:11:26	Set
+sym	215:11:26-216:11:27	SymCloseParen
+sym	217:11:28-219:11:30	SymArrow
+id	220:11:31-223:11:34	Set
+sym	226:12:3-226:12:3	SymVirtualSemi
+id	226:12:3-229:12:6	bad
+id	230:12:7-231:12:8	f
+sym	232:12:9-233:12:10	SymEqual
+id	234:12:11-235:12:12	f
+id	236:12:13-237:12:14	a
+comment	242:13:5-292:13:55	-- SHOULD FAIL: variable a is declared irrelevant,
+comment	297:14:5-326:14:34	-- so it cannot be used here.
+comment	328:16:1-352:16:25	-- This fails of course:
+comment	353:17:1-400:17:48	-- fail : .(a : A) -> (..(_ : A) -> Set) -> Set
+comment	401:18:1-418:18:18	-- fail a f = f a
+#end	ok	50

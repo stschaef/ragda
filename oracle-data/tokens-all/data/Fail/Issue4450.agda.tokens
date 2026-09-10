@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Fail/Issue4450.agda
+#filetype	AgdaFileType
+comment	1:1:1-52:1:52	-- Andreas, 2020-02-18, issue #4450 raised by Nisse
+comment	53:2:1-55:2:3	--
+comment	56:3:1-128:3:73	-- ETA pragma should be considered unsafe, since type-checking may loop.
+sym	130:5:1-130:5:1	SymOpenVirtualBrace
+sym	130:5:1-133:5:4	SymOpenPragma
+kw	134:5:5-141:5:12	KwOPTIONS
+str	142:5:13-148:5:19	--safe
+str	149:5:20-162:5:33	--guardedness
+sym	163:5:34-166:5:37	SymClosePragma
+sym	168:7:1-168:7:1	SymVirtualSemi
+kw	168:7:1-172:7:5	KwOpen
+kw	173:7:6-179:7:12	KwImport
+qid	180:7:13-201:7:34	180:7:13-185:7:18=Agda	185:7:18-193:7:26=Builtin	193:7:26-201:7:34=Equality
+sym	203:9:1-203:9:1	SymVirtualSemi
+kw	203:9:1-209:9:7	KwRecord
+id	210:9:8-211:9:9	R
+sym	212:9:10-213:9:11	SymColon
+id	214:9:12-217:9:15	Set
+kw	218:9:16-223:9:21	KwWhere
+sym	225:10:2-225:10:2	SymOpenVirtualBrace
+kw	225:10:2-236:10:13	KwCoInductive
+sym	238:11:2-238:11:2	SymVirtualSemi
+kw	238:11:2-243:11:7	KwField
+sym	247:12:4-247:12:4	SymOpenVirtualBrace
+id	247:12:4-252:12:9	force
+sym	253:12:10-254:12:11	SymColon
+id	255:12:12-256:12:13	R
+sym	257:13:1-257:13:1	SymCloseVirtualBrace
+sym	257:13:1-257:13:1	SymCloseVirtualBrace
+sym	257:13:1-257:13:1	SymVirtualSemi
+kw	257:13:1-261:13:5	KwOpen
+id	262:13:6-263:13:7	R
+sym	265:15:1-265:15:1	SymVirtualSemi
+sym	265:15:1-268:15:4	SymOpenPragma
+kw	269:15:5-272:15:8	KwETA
+str	273:15:9-274:15:10	R
+sym	275:15:11-278:15:14	SymClosePragma
+sym	280:17:1-280:17:1	SymVirtualSemi
+id	280:17:1-283:17:4	foo
+sym	284:17:5-285:17:6	SymColon
+id	286:17:7-287:17:8	R
+sym	288:18:1-288:18:1	SymVirtualSemi
+id	288:18:1-291:18:4	foo
+sym	292:18:5-293:18:6	SymDot
+id	293:18:6-298:18:11	force
+sym	299:18:12-300:18:13	SymDot
+id	300:18:13-305:18:18	force
+sym	306:18:19-307:18:20	SymEqual
+id	308:18:21-311:18:24	foo
+sym	313:20:1-313:20:1	SymVirtualSemi
+id	313:20:1-317:20:5	test
+sym	318:20:6-319:20:7	SymColon
+id	320:20:8-323:20:11	foo
+sym	324:20:12-325:20:13	SymDot
+id	325:20:13-330:20:18	force
+id	331:20:19-332:20:20	≡
+id	333:20:21-336:20:24	foo
+sym	337:21:1-337:21:1	SymVirtualSemi
+id	337:21:1-341:21:5	test
+sym	342:21:6-343:21:7	SymEqual
+id	344:21:8-348:21:12	refl
+comment	350:23:1-357:23:8	-- WAS:
+comment	358:24:1-390:24:33	-- test makes type checker loop;
+comment	391:25:1-447:25:57	-- ETA with --safe is a soft error and only raised after
+comment	448:26:1-479:26:32	-- the whole file is processed.
+comment	481:28:1-500:28:20	-- NOW, 2023-08-30:
+comment	501:29:1-535:29:35	-- ETA with --safe is a hard error
+comment	536:30:1-605:30:70	-- See https://github.com/agda/agda/pull/6798#issuecomment-1697305150
+#end	ok	68

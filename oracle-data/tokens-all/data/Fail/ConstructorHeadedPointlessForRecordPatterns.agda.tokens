@@ -1,0 +1,71 @@
+#agda-tokens	1
+#file	Fail/ConstructorHeadedPointlessForRecordPatterns.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2014-06-12
+comment	24:2:1-90:2:67	-- No inversion on one clause functions with record patterns only!
+sym	92:4:1-92:4:1	SymOpenVirtualBrace
+sym	92:4:1-95:4:4	SymOpenPragma
+kw	96:4:5-103:4:12	KwOPTIONS
+str	104:4:13-106:4:15	-v
+str	107:4:16-116:4:25	tc.inj:40
+sym	117:4:26-120:4:29	SymClosePragma
+comment	121:4:30-129:4:38	-- KEEP!
+sym	131:6:1-131:6:1	SymVirtualSemi
+kw	131:6:1-137:6:7	KwModule
+sym	138:6:8-139:6:9	SymUnderscore
+kw	140:6:10-145:6:15	KwWhere
+sym	147:8:1-147:8:1	SymOpenVirtualBrace
+sym	147:8:1-147:8:1	SymCloseVirtualBrace
+sym	147:8:1-147:8:1	SymVirtualSemi
+kw	147:8:1-151:8:5	KwOpen
+kw	152:8:6-158:8:12	KwImport
+qid	159:8:13-173:8:27	159:8:13-166:8:20=Common	166:8:20-173:8:27=Product
+comment	175:10:1-218:10:44	-- No inverse should be created for swap by
+comment	219:11:1-287:11:69	-- checkInjectivity, since we are dealing with a record constructor.
+sym	288:12:1-288:12:1	SymVirtualSemi
+id	288:12:1-292:12:5	swap
+sym	293:12:6-294:12:7	SymColon
+kw	295:12:8-296:12:9	KwForall
+sym	296:12:9-297:12:10	SymOpenBrace
+id	297:12:10-298:12:11	A
+id	299:12:12-300:12:13	B
+sym	301:12:14-302:12:15	SymColon
+id	303:12:16-306:12:19	Set
+sym	306:12:19-307:12:20	SymCloseBrace
+sym	308:12:21-309:12:22	SymArrow
+id	310:12:23-311:12:24	A
+id	312:12:25-313:12:26	×
+id	314:12:27-315:12:28	B
+sym	316:12:29-317:12:30	SymArrow
+id	318:12:31-319:12:32	B
+id	320:12:33-321:12:34	×
+id	322:12:35-323:12:36	A
+sym	324:13:1-324:13:1	SymVirtualSemi
+id	324:13:1-328:13:5	swap
+sym	329:13:6-330:13:7	SymOpenParen
+id	330:13:7-331:13:8	a
+id	332:13:9-333:13:10	,
+id	334:13:11-335:13:12	b
+sym	335:13:12-336:13:13	SymCloseParen
+sym	337:13:14-338:13:15	SymEqual
+id	339:13:16-340:13:17	b
+id	341:13:18-342:13:19	,
+id	343:13:20-344:13:21	a
+comment	346:15:1-379:15:34	-- The internal representation is
+comment	380:16:1-382:16:3	--
+comment	383:17:1-411:17:29	--   swap p = (snd p, fst p)
+comment	412:18:1-414:18:3	--
+comment	415:19:1-465:19:51	-- so trying to use injectivity is pointless here.
+comment	467:21:1-544:21:78	-- The expected output should mention that injectivity for swap is pointless.
+comment	545:22:1-551:22:7	-- ...
+comment	552:23:1-638:23:87	-- Injectivity of ConstructorHeadedPointlessForRecordPatterns.swap would be pointless.
+comment	640:25:1-680:25:41	-- Crash after typechecking swap.  KEEP!
+sym	681:26:1-681:26:1	SymVirtualSemi
+id	681:26:1-686:26:6	CRASH
+sym	687:26:7-688:26:8	SymColon
+id	689:26:9-692:26:12	Set
+sym	693:27:1-693:27:1	SymVirtualSemi
+id	693:27:1-698:27:6	CRASH
+sym	699:27:7-700:27:8	SymEqual
+id	701:27:9-704:27:12	Set
+#end	ok	67

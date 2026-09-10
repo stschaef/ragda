@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	Fail/DuplicateBuiltinBinding.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	DuplicateBuiltinBinding
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-48:3:10	KwPostulate
+sym	49:3:11-49:3:11	SymOpenVirtualBrace
+id	49:3:11-55:3:17	String
+sym	56:3:18-57:3:19	SymColon
+id	58:3:20-61:3:23	Set
+sym	63:5:1-63:5:1	SymCloseVirtualBrace
+sym	63:5:1-63:5:1	SymVirtualSemi
+sym	63:5:1-66:5:4	SymOpenPragma
+kw	67:5:5-74:5:12	KwBUILTIN
+str	75:5:13-81:5:19	STRING
+str	82:5:20-88:5:26	String
+sym	89:5:27-92:5:30	SymClosePragma
+sym	93:6:1-93:6:1	SymVirtualSemi
+sym	93:6:1-96:6:4	SymOpenPragma
+kw	97:6:5-104:6:12	KwBUILTIN
+str	105:6:13-111:6:19	STRING
+str	112:6:20-118:6:26	String
+sym	119:6:27-122:6:30	SymClosePragma
+#end	ok	25

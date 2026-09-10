@@ -1,0 +1,168 @@
+#agda-tokens	1
+#file	Succeed/Issue661.agda
+#filetype	AgdaFileType
+comment	1:1:1-59:1:59	-- Andreas, 2012-06-01, issue reported by fredrik.forsberg
+sym	60:2:1-60:2:1	SymOpenVirtualBrace
+kw	60:2:1-66:2:7	KwModule
+id	67:2:8-75:2:16	Issue661
+kw	76:2:17-81:2:22	KwWhere
+sym	83:4:1-83:4:1	SymOpenVirtualBrace
+sym	83:4:1-83:4:1	SymCloseVirtualBrace
+sym	83:4:1-83:4:1	SymVirtualSemi
+kw	83:4:1-89:4:7	KwImport
+qid	90:4:8-102:4:20	90:4:8-97:4:15=Common	97:4:15-102:4:20=Level
+sym	104:6:1-104:6:1	SymVirtualSemi
+kw	104:6:1-108:6:5	KwData
+id	109:6:6-112:6:9	Top
+sym	113:6:10-114:6:11	SymColon
+id	115:6:12-118:6:15	Set
+kw	119:6:16-124:6:21	KwWhere
+sym	127:7:3-127:7:3	SymOpenVirtualBrace
+id	127:7:3-129:7:5	tt
+sym	130:7:6-131:7:7	SymColon
+id	132:7:8-135:7:11	Top
+sym	137:9:1-137:9:1	SymCloseVirtualBrace
+sym	137:9:1-137:9:1	SymVirtualSemi
+kw	137:9:1-143:9:7	KwMutual
+sym	146:10:3-146:10:3	SymOpenVirtualBrace
+kw	146:10:3-150:10:7	KwData
+id	151:10:8-155:10:12	Ctxt
+sym	157:10:14-158:10:15	SymColon
+id	159:10:16-163:10:20	Set1
+kw	164:10:21-169:10:26	KwWhere
+sym	174:11:5-174:11:5	SymOpenVirtualBrace
+id	174:11:5-176:11:7	[]
+sym	177:11:8-178:11:9	SymColon
+id	179:11:10-183:11:14	Ctxt
+sym	188:12:5-188:12:5	SymVirtualSemi
+id	188:12:5-192:12:9	cons
+sym	193:12:10-194:12:11	SymColon
+sym	195:12:12-196:12:13	SymOpenParen
+id	196:12:13-197:12:14	G
+sym	198:12:15-199:12:16	SymColon
+id	200:12:17-204:12:21	Ctxt
+sym	204:12:21-205:12:22	SymCloseParen
+sym	206:12:23-208:12:25	SymArrow
+sym	209:12:26-210:12:27	SymOpenParen
+id	210:12:27-213:12:30	Env
+id	214:12:31-215:12:32	G
+sym	216:12:33-218:12:35	SymArrow
+id	219:12:36-222:12:39	Set
+sym	222:12:39-223:12:40	SymCloseParen
+sym	224:12:41-226:12:43	SymArrow
+id	227:12:44-231:12:48	Ctxt
+sym	235:14:3-235:14:3	SymCloseVirtualBrace
+sym	235:14:3-235:14:3	SymVirtualSemi
+id	235:14:3-238:14:6	Env
+sym	239:14:7-240:14:8	SymColon
+id	241:14:9-245:14:13	Ctxt
+sym	246:14:14-248:14:16	SymArrow
+id	249:14:17-252:14:20	Set
+comment	253:14:21-309:14:77	--only important that Env x doesn't reduce for x neutral
+sym	312:15:3-312:15:3	SymVirtualSemi
+id	312:15:3-315:15:6	Env
+id	316:15:7-318:15:9	[]
+sym	319:15:10-320:15:11	SymEqual
+id	321:15:12-324:15:15	Top
+sym	327:16:3-327:16:3	SymVirtualSemi
+id	327:16:3-330:16:6	Env
+sym	331:16:7-332:16:8	SymOpenParen
+id	332:16:8-336:16:12	cons
+id	337:16:13-338:16:14	G
+id	339:16:15-340:16:16	A
+sym	340:16:16-341:16:17	SymCloseParen
+sym	342:16:18-343:16:19	SymEqual
+id	344:16:20-347:16:23	Top
+sym	350:19:1-350:19:1	SymCloseVirtualBrace
+sym	350:19:1-350:19:1	SymVirtualSemi
+kw	350:19:1-356:19:7	KwModule
+id	357:19:8-358:19:9	M
+sym	359:19:10-360:19:11	SymOpenParen
+id	360:19:11-365:19:16	dummy
+sym	366:19:17-367:19:18	SymColon
+id	368:19:19-372:19:23	Set1
+sym	372:19:23-373:19:24	SymCloseParen
+kw	374:19:25-379:19:30	KwWhere
+sym	383:21:3-383:21:3	SymOpenVirtualBrace
+kw	383:21:3-387:21:7	KwData
+id	388:21:8-391:21:11	Uni
+sym	392:21:12-393:21:13	SymOpenParen
+id	393:21:13-394:21:14	G
+sym	395:21:15-396:21:16	SymColon
+id	397:21:17-401:21:21	Ctxt
+sym	401:21:21-402:21:22	SymCloseParen
+sym	403:21:23-404:21:24	SymColon
+id	405:21:25-409:21:29	Set1
+kw	410:21:30-415:21:35	KwWhere
+sym	420:22:5-420:22:5	SymOpenVirtualBrace
+id	420:22:5-425:22:10	empty
+sym	426:22:11-427:22:12	SymColon
+id	428:22:13-431:22:16	Uni
+id	432:22:17-433:22:18	G
+sym	438:23:5-438:23:5	SymVirtualSemi
+id	438:23:5-441:23:8	sig
+sym	442:23:9-443:23:10	SymColon
+sym	444:23:11-445:23:12	SymOpenParen
+id	445:23:12-446:23:13	A
+sym	447:23:14-448:23:15	SymColon
+id	449:23:16-452:23:19	Env
+id	453:23:20-454:23:21	G
+sym	455:23:22-457:23:24	SymArrow
+id	458:23:25-461:23:28	Set
+sym	461:23:28-462:23:29	SymCloseParen
+sym	463:23:30-465:23:32	SymArrow
+id	466:23:33-469:23:36	Uni
+sym	470:23:37-471:23:38	SymOpenParen
+id	471:23:38-475:23:42	cons
+id	476:23:43-477:23:44	G
+id	478:23:45-479:23:46	A
+sym	479:23:46-480:23:47	SymCloseParen
+sym	481:23:48-483:23:50	SymArrow
+id	484:23:51-487:23:54	Uni
+id	488:23:55-489:23:56	G
+sym	491:25:1-491:25:1	SymCloseVirtualBrace
+sym	491:25:1-491:25:1	SymCloseVirtualBrace
+sym	491:25:1-491:25:1	SymVirtualSemi
+kw	491:25:1-495:25:5	KwOpen
+id	496:25:6-497:25:7	M
+id	498:25:8-501:25:11	Set
+comment	503:27:1-565:27:63	-- This example needs special constructor application checking
+comment	566:28:1-604:28:39	-- which propagates the parameters in.
+sym	606:30:1-606:30:1	SymVirtualSemi
+id	606:30:1-607:30:2	c
+sym	608:30:3-609:30:4	SymColon
+id	610:30:5-613:30:8	Uni
+id	614:30:9-616:30:11	[]
+sym	617:31:1-617:31:1	SymVirtualSemi
+id	617:31:1-618:31:2	c
+sym	619:31:3-620:31:4	SymEqual
+id	621:31:5-624:31:8	sig
+sym	625:31:9-626:31:10	SymOpenParen
+sym	626:31:10-627:31:11	SymLambda
+sym	628:31:12-629:31:13	SymUnderscore
+sym	630:31:14-632:31:16	SymArrow
+id	633:31:17-636:31:20	Top
+sym	636:31:20-637:31:21	SymCloseParen
+sym	638:31:22-639:31:23	SymOpenParen
+id	639:31:23-642:31:26	sig
+sym	643:31:27-644:31:28	SymOpenParen
+sym	644:31:28-645:31:29	SymLambda
+sym	646:31:30-647:31:31	SymOpenBrace
+id	648:31:32-650:31:34	tt
+sym	651:31:35-653:31:37	SymArrow
+id	654:31:38-657:31:41	Top
+sym	657:31:41-658:31:42	SymCloseBrace
+sym	658:31:42-659:31:43	SymCloseParen
+id	660:31:44-665:31:49	empty
+sym	665:31:49-666:31:50	SymCloseParen
+comment	669:34:1-678:34:10	-- Types:
+comment	679:35:1-697:35:19	-- empty : Uni _18
+comment	698:36:1-757:36:60	-- sig   : (A : Env _15 → Set) → Uni (cons _15 A) → Uni _15
+comment	759:38:1-822:38:64	--  c = sig (\\ _ → Top) ?2  with ?2 : Uni (cons [] (λ _ → Top))
+comment	823:39:1-848:39:26	--  ?2 := sig ?3 ?4  with
+comment	849:40:1-889:40:41	--  ?3 : Env (cons [] (λ _ → Top)) → Set
+comment	890:41:1-934:41:45	--  ?4 : Uni (cons (cons [] (λ _ → Top)) ?3)
+comment	936:43:1-949:43:14	-- Error was:
+comment	950:44:1-966:44:17	-- Type mismatch
+comment	967:45:1-1020:45:54	-- when checking that the pattern tt has type Env _14
+#end	ok	164

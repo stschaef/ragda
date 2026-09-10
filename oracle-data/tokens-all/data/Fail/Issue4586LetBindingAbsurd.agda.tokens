@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/Issue4586LetBindingAbsurd.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-04-15, issue #4586
+comment	37:2:1-99:2:63	-- Better error message when `let` contains an absurd pattern.
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+id	101:4:1-105:4:5	test
+sym	106:4:6-107:4:7	SymColon
+id	108:4:8-112:4:12	Set₁
+sym	113:5:1-113:5:1	SymVirtualSemi
+id	113:5:1-117:5:5	test
+sym	118:5:6-119:5:7	SymEqual
+kw	120:5:8-123:5:11	KwLet
+sym	124:5:12-124:5:12	SymOpenVirtualBrace
+id	124:5:12-125:5:13	f
+sym	126:5:14-127:5:15	SymOpenParen
+sym	127:5:15-128:5:16	SymCloseParen
+sym	136:6:8-136:6:8	SymCloseVirtualBrace
+kw	136:6:8-138:6:10	KwIn
+id	140:6:12-143:6:15	Set
+comment	145:8:1-152:8:8	-- WAS:
+comment	153:9:1-183:9:31	-- Not a valid let-declaration
+comment	184:10:1-222:10:39	-- when scope checking let f () in Set
+comment	224:12:1-236:12:13	-- EXPECTED:
+comment	237:13:1-278:13:42	-- Missing right hand side in let binding
+comment	279:14:1-317:14:39	-- when scope checking let f () in Set
+#end	ok	23

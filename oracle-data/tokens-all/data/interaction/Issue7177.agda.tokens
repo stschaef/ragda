@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	interaction/Issue7177.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2024-03-10, issue #7177
+comment	37:2:1-82:2:46	-- Correct scope when introducing underscores
+comment	83:3:1-107:3:25	-- via pattern synonyms.
+sym	109:5:1-109:5:1	SymOpenVirtualBrace
+kw	109:5:1-113:5:5	KwOpen
+kw	114:5:6-120:5:12	KwImport
+qid	121:5:13-138:5:30	121:5:13-126:5:18=Agda	126:5:18-134:5:26=Builtin	134:5:26-138:5:30=Bool
+sym	139:6:1-139:6:1	SymVirtualSemi
+kw	139:6:1-143:6:5	KwOpen
+kw	144:6:6-150:6:12	KwImport
+qid	151:6:13-172:6:34	151:6:13-156:6:18=Agda	156:6:18-164:6:26=Builtin	164:6:26-172:6:34=Equality
+sym	174:8:1-174:8:1	SymVirtualSemi
+kw	174:8:1-178:8:5	KwData
+id	179:8:6-180:8:7	D
+sym	181:8:8-182:8:9	SymColon
+id	183:8:10-186:8:13	Set
+kw	187:8:14-192:8:19	KwWhere
+sym	195:9:3-195:9:3	SymOpenVirtualBrace
+id	195:9:3-196:9:4	c
+sym	197:9:5-198:9:6	SymColon
+sym	199:9:7-200:9:8	SymOpenBrace
+id	201:9:9-202:9:10	i
+sym	203:9:11-204:9:12	SymColon
+id	205:9:13-209:9:17	true
+id	210:9:18-211:9:19	≡
+id	212:9:20-217:9:25	false
+sym	218:9:26-219:9:27	SymCloseBrace
+sym	220:9:28-221:9:29	SymArrow
+id	222:9:30-223:9:31	D
+sym	225:11:1-225:11:1	SymCloseVirtualBrace
+sym	225:11:1-225:11:1	SymVirtualSemi
+kw	225:11:1-232:11:8	KwPatternSyn
+id	233:11:9-235:11:11	ff
+sym	236:11:12-237:11:13	SymOpenBrace
+id	237:11:13-238:11:14	i
+sym	238:11:14-239:11:15	SymCloseBrace
+sym	240:11:16-241:11:17	SymEqual
+id	242:11:18-243:11:19	c
+sym	244:11:20-245:11:21	SymOpenBrace
+id	245:11:21-246:11:22	i
+sym	246:11:22-247:11:23	SymCloseBrace
+sym	249:13:1-249:13:1	SymVirtualSemi
+id	249:13:1-254:13:6	works
+sym	255:13:7-256:13:8	SymColon
+id	257:13:9-258:13:10	D
+sym	259:14:1-259:14:1	SymVirtualSemi
+id	259:14:1-264:14:6	works
+sym	265:14:7-266:14:8	SymEqual
+id	267:14:9-268:14:10	c
+comment	270:16:1-280:16:11	-- yellow:
+comment	281:17:1-303:17:23	-- _i_6 : true ≡ false
+sym	305:19:1-305:19:1	SymVirtualSemi
+id	305:19:1-309:19:5	test
+sym	310:19:6-311:19:7	SymColon
+id	312:19:8-313:19:9	D
+sym	314:20:1-314:20:1	SymVirtualSemi
+id	314:20:1-318:20:5	test
+sym	319:20:6-320:20:7	SymEqual
+id	321:20:8-323:20:10	ff
+comment	325:22:1-335:22:11	-- yellow:
+comment	336:23:1-343:23:8	-- _i_8
+comment	344:24:1-402:24:59	--   : Agda.Builtin.Bool.Bool.true Agda.Builtin.Equality.≡
+comment	403:25:1-438:25:36	--     Agda.Builtin.Bool.Bool.false
+comment	440:27:1-467:27:28	-- No scope for underscore.
+comment	469:29:1-488:29:20	-- Expected output:
+comment	489:30:1-491:30:3	--
+comment	492:31:1-526:31:35	-- _i_6 : true ≡ false  [ at ... ]
+comment	527:32:1-561:32:35	-- _i_8 : true ≡ false  [ at ... ]
+#end	ok	68

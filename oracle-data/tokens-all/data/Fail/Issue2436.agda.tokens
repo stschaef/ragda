@@ -1,0 +1,38 @@
+#agda-tokens	1
+#file	Fail/Issue2436.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-01-26, issue #2436
+comment	37:2:1-84:2:48	-- Outlaw coinductive records with eta-equality
+sym	86:4:1-86:4:1	SymOpenVirtualBrace
+sym	86:4:1-89:4:4	SymOpenPragma
+kw	90:4:5-97:4:12	KwOPTIONS
+str	98:4:13-111:4:26	--guardedness
+sym	112:4:27-115:4:30	SymClosePragma
+sym	117:6:1-117:6:1	SymVirtualSemi
+kw	117:6:1-123:6:7	KwRecord
+id	124:6:8-125:6:9	U
+sym	126:6:10-127:6:11	SymColon
+id	128:6:12-131:6:15	Set
+kw	132:6:16-137:6:21	KwWhere
+sym	140:7:3-140:7:3	SymOpenVirtualBrace
+kw	140:7:3-151:7:14	KwCoInductive
+sym	154:8:3-154:8:3	SymVirtualSemi
+kw	154:8:3-166:8:15	KwEta
+sym	169:9:3-169:9:3	SymVirtualSemi
+kw	169:9:3-174:9:8	KwField
+sym	175:9:9-175:9:9	SymOpenVirtualBrace
+id	175:9:9-176:9:10	f
+sym	177:9:11-178:9:12	SymColon
+id	179:9:13-180:9:14	U
+comment	182:11:1-228:11:47	-- Infinite eta-expansion would make Agda loop
+sym	230:13:1-230:13:1	SymCloseVirtualBrace
+sym	230:13:1-230:13:1	SymCloseVirtualBrace
+sym	230:13:1-230:13:1	SymVirtualSemi
+id	230:13:1-234:13:5	test
+sym	235:13:6-236:13:7	SymColon
+id	237:13:8-238:13:9	U
+sym	239:14:1-239:14:1	SymVirtualSemi
+id	239:14:1-243:14:5	test
+sym	244:14:6-245:14:7	SymEqual
+sym	246:14:8-247:14:9	SymUnderscore
+#end	ok	34

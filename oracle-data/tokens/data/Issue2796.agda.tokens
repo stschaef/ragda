@@ -1,0 +1,156 @@
+#agda-tokens	1
+#file	Issue2796.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2017-10-11, issue #2796
+comment	38:3:1-79:3:42	-- A failed check for projection-likeness
+comment	80:4:1-126:4:47	-- made the overloaded projection not resolve.
+comment	128:6:1-166:6:39	-- {-# OPTIONS -v tc.proj.like:100 #-}
+comment	167:7:1-204:7:38	-- {-# OPTIONS -v tc.proj.amb:100 #-}
+sym	206:9:1-206:9:1	SymOpenVirtualBrace
+kw	206:9:1-215:9:10	KwPostulate
+sym	218:10:3-218:10:3	SymOpenVirtualBrace
+id	218:10:3-219:10:4	L
+sym	224:10:9-225:10:10	SymColon
+id	226:10:11-229:10:14	Set
+sym	232:11:3-232:11:3	SymVirtualSemi
+id	232:11:3-237:11:8	lzero
+sym	238:11:9-239:11:10	SymColon
+id	240:11:11-241:11:12	L
+sym	244:12:3-244:12:3	SymVirtualSemi
+id	244:12:3-248:12:7	Type
+sym	250:12:9-251:12:10	SymColon
+id	252:12:11-253:12:12	L
+sym	254:12:13-255:12:14	SymArrow
+id	256:12:15-259:12:18	Set
+sym	262:13:3-262:13:3	SymVirtualSemi
+id	262:13:3-264:13:5	El
+sym	268:13:9-269:13:10	SymColon
+kw	270:13:11-271:13:12	KwForall
+sym	271:13:12-272:13:13	SymOpenBrace
+id	272:13:13-273:13:14	l
+sym	273:13:14-274:13:15	SymCloseBrace
+sym	275:13:16-276:13:17	SymArrow
+id	277:13:18-281:13:22	Type
+id	282:13:23-283:13:24	l
+sym	284:13:25-285:13:26	SymArrow
+id	286:13:27-289:13:30	Set
+sym	291:15:1-291:15:1	SymCloseVirtualBrace
+sym	291:15:1-291:15:1	SymVirtualSemi
+kw	291:15:1-297:15:7	KwRecord
+id	298:15:8-302:15:12	Pred
+sym	303:15:13-304:15:14	SymOpenParen
+id	304:15:14-305:15:15	A
+sym	306:15:16-307:15:17	SymColon
+id	308:15:18-311:15:21	Set
+sym	311:15:21-312:15:22	SymCloseParen
+id	313:15:23-314:15:24	l
+sym	315:15:25-316:15:26	SymColon
+id	317:15:27-320:15:30	Set
+kw	321:15:31-326:15:36	KwWhere
+comment	328:15:38-346:15:56	-- Works without l
+sym	349:16:3-349:16:3	SymOpenVirtualBrace
+kw	349:16:3-354:16:8	KwField
+sym	359:17:5-359:17:5	SymOpenVirtualBrace
+id	359:17:5-362:17:8	app
+sym	363:17:9-364:17:10	SymColon
+id	365:17:11-366:17:12	A
+sym	367:17:13-368:17:14	SymArrow
+id	369:17:15-373:17:19	Type
+id	374:17:20-375:17:21	l
+sym	377:19:1-377:19:1	SymCloseVirtualBrace
+sym	377:19:1-377:19:1	SymCloseVirtualBrace
+sym	377:19:1-377:19:1	SymVirtualSemi
+kw	377:19:1-383:19:7	KwRecord
+id	384:19:8-387:19:11	Sub
+id	388:19:12-389:19:13	l
+sym	390:19:14-391:19:15	SymColon
+id	392:19:16-396:19:20	Set1
+kw	397:19:21-402:19:26	KwWhere
+sym	405:20:3-405:20:3	SymOpenVirtualBrace
+kw	405:20:3-410:20:8	KwField
+sym	415:21:5-415:21:5	SymOpenVirtualBrace
+id	415:21:5-422:21:12	Carrier
+sym	423:21:13-424:21:14	SymColon
+id	425:21:15-428:21:18	Set
+sym	433:22:5-433:22:5	SymVirtualSemi
+id	433:22:5-437:22:9	pred
+sym	441:22:13-442:22:14	SymColon
+id	443:22:15-447:22:19	Pred
+id	448:22:20-455:22:27	Carrier
+id	456:22:28-457:22:29	l
+sym	460:23:3-460:23:3	SymCloseVirtualBrace
+sym	460:23:3-460:23:3	SymVirtualSemi
+kw	460:23:3-464:23:7	KwOpen
+id	465:23:8-469:23:12	Pred
+id	470:23:13-474:23:17	pred
+kw	475:23:18-481:23:24	KwPublic
+sym	483:25:1-483:25:1	SymCloseVirtualBrace
+sym	483:25:1-483:25:1	SymVirtualSemi
+kw	483:25:1-487:25:5	KwOpen
+id	488:25:6-492:25:10	Pred
+comment	495:25:13-528:25:46	-- Works without this (of course)
+sym	529:26:1-529:26:1	SymVirtualSemi
+kw	529:26:1-533:26:5	KwOpen
+id	534:26:6-537:26:9	Sub
+sym	539:28:1-539:28:1	SymVirtualSemi
+id	539:28:1-543:28:5	test
+sym	544:28:6-545:28:7	SymColon
+sym	546:28:8-547:28:9	SymOpenParen
+id	547:28:9-548:28:10	S
+id	549:28:11-550:28:12	T
+sym	551:28:13-552:28:14	SymColon
+id	553:28:15-556:28:18	Sub
+id	557:28:19-562:28:24	lzero
+sym	562:28:24-563:28:25	SymCloseParen
+sym	564:28:26-565:28:27	SymArrow
+sym	566:28:28-567:28:29	SymOpenParen
+id	567:28:29-568:28:30	f
+sym	569:28:31-570:28:32	SymColon
+id	571:28:33-572:28:34	S
+sym	573:28:35-574:28:36	SymDot
+id	574:28:36-581:28:43	Carrier
+sym	582:28:44-583:28:45	SymArrow
+id	584:28:46-585:28:47	T
+sym	586:28:48-587:28:49	SymDot
+id	587:28:49-594:28:56	Carrier
+sym	594:28:56-595:28:57	SymCloseParen
+sym	596:28:58-597:28:59	SymArrow
+id	598:28:60-601:28:63	Set
+sym	602:29:1-602:29:1	SymVirtualSemi
+id	602:29:1-606:29:5	test
+id	607:29:6-608:29:7	S
+id	609:29:8-610:29:9	T
+id	611:29:10-612:29:11	f
+sym	613:29:12-614:29:13	SymEqual
+sym	615:29:14-616:29:15	SymOpenParen
+id	616:29:15-617:29:16	a
+sym	618:29:17-619:29:18	SymColon
+id	620:29:19-621:29:20	S
+sym	622:29:21-623:29:22	SymDot
+id	623:29:22-630:29:29	Carrier
+sym	630:29:29-631:29:30	SymCloseParen
+sym	632:29:31-633:29:32	SymArrow
+id	634:29:33-636:29:35	El
+sym	637:29:36-638:29:37	SymOpenParen
+id	638:29:37-639:29:38	S
+sym	640:29:39-641:29:40	SymDot
+id	641:29:40-644:29:43	app
+id	645:29:44-646:29:45	a
+sym	646:29:45-647:29:46	SymCloseParen
+sym	648:29:47-649:29:48	SymArrow
+id	650:29:49-652:29:51	El
+sym	653:29:52-654:29:53	SymOpenParen
+id	654:29:53-655:29:54	T
+sym	656:29:55-657:29:56	SymDot
+id	657:29:56-660:29:59	app
+sym	661:29:60-662:29:61	SymOpenParen
+id	662:29:61-663:29:62	f
+id	664:29:63-665:29:64	a
+sym	665:29:64-666:29:65	SymCloseParen
+sym	666:29:65-667:29:66	SymCloseParen
+comment	669:31:1-684:31:16	-- Problem WAS:
+comment	685:32:1-764:32:80	-- Cannot resolve overloaded projection app because no matching candidate found
+comment	765:33:1-819:33:55	-- when checking that the expression S .app a has type
+comment	820:34:1-843:34:24	-- Type (_l_22 S T f a)
+comment	845:36:1-863:36:19	-- Should succeed.
+#end	ok	152

@@ -1,0 +1,168 @@
+#agda-tokens	1
+#file	Succeed/Issue4486.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-03-19, issue #4486
+comment	37:2:1-84:2:48	-- "did you mean?" now also for invalid imports
+sym	86:4:1-86:4:1	SymOpenVirtualBrace
+kw	86:4:1-92:4:7	KwRecord
+id	93:4:8-96:4:11	Foo
+sym	97:4:12-98:4:13	SymColon
+id	99:4:14-103:4:18	Set₁
+kw	104:4:19-109:4:24	KwWhere
+sym	112:5:3-112:5:3	SymOpenVirtualBrace
+kw	112:5:3-117:5:8	KwField
+sym	118:5:9-118:5:9	SymOpenVirtualBrace
+id	118:5:9-119:5:10	Θ
+sym	120:5:11-121:5:12	SymColon
+id	122:5:13-125:5:16	Set
+sym	127:7:1-127:7:1	SymCloseVirtualBrace
+sym	127:7:1-127:7:1	SymCloseVirtualBrace
+sym	127:7:1-127:7:1	SymVirtualSemi
+kw	127:7:1-131:7:5	KwOpen
+id	132:7:6-135:7:9	Foo
+kw	136:7:10-141:7:15	KwUsing
+sym	142:7:16-143:7:17	SymOpenParen
+sym	143:7:17-144:7:18	SymCloseParen
+kw	145:7:19-153:7:27	KwRenaming
+sym	154:7:28-155:7:29	SymOpenParen
+id	155:7:29-156:7:30	θ
+id	157:7:31-159:7:33	to
+id	160:7:34-166:7:40	unwrap
+sym	166:7:40-167:7:41	SymCloseParen
+comment	169:9:1-181:9:13	-- EXPECTED:
+comment	182:10:1-229:10:48	-- The module Foo doesn't export the following:
+comment	230:11:1-256:11:27	--   θ (did you mean 'Θ'?)
+sym	258:13:1-258:13:1	SymVirtualSemi
+kw	258:13:1-264:13:7	KwModule
+id	265:13:8-266:13:9	M
+kw	267:13:10-272:13:15	KwWhere
+sym	275:14:3-275:14:3	SymOpenVirtualBrace
+kw	275:14:3-282:14:10	KwPrivate
+sym	283:14:11-283:14:11	SymOpenVirtualBrace
+kw	283:14:11-292:14:20	KwPostulate
+sym	293:14:21-293:14:21	SymOpenVirtualBrace
+id	293:14:21-294:14:22	S
+sym	295:14:23-296:14:24	SymColon
+id	297:14:25-300:14:28	Set
+sym	302:16:1-302:16:1	SymCloseVirtualBrace
+sym	302:16:1-302:16:1	SymCloseVirtualBrace
+sym	302:16:1-302:16:1	SymCloseVirtualBrace
+sym	302:16:1-302:16:1	SymVirtualSemi
+kw	302:16:1-306:16:5	KwOpen
+id	307:16:6-308:16:7	M
+kw	309:16:8-314:16:13	KwUsing
+sym	315:16:14-316:16:15	SymOpenParen
+id	316:16:15-317:16:16	S
+sym	317:16:16-318:16:17	SymCloseParen
+comment	320:18:1-332:18:13	-- EXPECTED:
+comment	333:19:1-378:19:46	-- The module M doesn't export the following:
+comment	379:20:1-385:20:7	--   S
+sym	387:22:1-387:22:1	SymVirtualSemi
+kw	387:22:1-393:22:7	KwModule
+id	394:22:8-395:22:9	N
+kw	396:22:10-401:22:15	KwWhere
+sym	404:23:3-404:23:3	SymOpenVirtualBrace
+kw	404:23:3-410:23:9	KwModule
+id	411:23:10-412:23:11	O
+kw	413:23:12-418:23:17	KwWhere
+sym	423:24:5-423:24:5	SymOpenVirtualBrace
+kw	423:24:5-429:24:11	KwRecord
+id	430:24:12-431:24:13	R
+sym	432:24:14-433:24:15	SymColon
+id	434:24:16-437:24:19	Set
+kw	438:24:20-443:24:25	KwWhere
+sym	446:25:3-446:25:3	SymOpenVirtualBrace
+sym	446:25:3-446:25:3	SymCloseVirtualBrace
+sym	446:25:3-446:25:3	SymCloseVirtualBrace
+sym	446:25:3-446:25:3	SymVirtualSemi
+kw	446:25:3-450:25:7	KwOpen
+id	451:25:8-452:25:9	O
+kw	453:25:10-459:25:16	KwPublic
+kw	460:25:17-465:25:22	KwUsing
+sym	466:25:23-467:25:24	SymOpenParen
+kw	467:25:24-473:25:30	KwModule
+id	474:25:31-475:25:32	R
+sym	475:25:32-476:25:33	SymCloseParen
+sym	478:27:1-478:27:1	SymCloseVirtualBrace
+sym	478:27:1-478:27:1	SymVirtualSemi
+kw	478:27:1-484:27:7	KwModule
+id	485:27:8-487:27:10	N'
+kw	488:27:11-493:27:16	KwWhere
+sym	496:28:3-496:28:3	SymOpenVirtualBrace
+kw	496:28:3-502:28:9	KwModule
+id	503:28:10-504:28:11	O
+kw	505:28:12-510:28:17	KwWhere
+sym	515:29:5-515:29:5	SymOpenVirtualBrace
+kw	515:29:5-521:29:11	KwRecord
+id	522:29:12-523:29:13	R
+sym	524:29:14-525:29:15	SymColon
+id	526:29:16-529:29:19	Set
+kw	530:29:20-535:29:25	KwWhere
+sym	538:30:3-538:30:3	SymOpenVirtualBrace
+sym	538:30:3-538:30:3	SymCloseVirtualBrace
+sym	538:30:3-538:30:3	SymCloseVirtualBrace
+sym	538:30:3-538:30:3	SymVirtualSemi
+kw	538:30:3-542:30:7	KwOpen
+id	543:30:8-544:30:9	O
+kw	545:30:10-551:30:16	KwPublic
+kw	552:30:17-558:30:23	KwHiding
+sym	559:30:24-560:30:25	SymOpenParen
+kw	560:30:25-566:30:31	KwModule
+id	567:30:32-568:30:33	R
+sym	568:30:33-569:30:34	SymCloseParen
+sym	571:32:1-571:32:1	SymCloseVirtualBrace
+sym	571:32:1-571:32:1	SymVirtualSemi
+kw	571:32:1-575:32:5	KwOpen
+id	576:32:6-577:32:7	N
+kw	579:32:9-584:32:14	KwUsing
+sym	585:32:15-586:32:16	SymOpenParen
+id	586:32:16-587:32:17	R
+sym	587:32:17-588:32:18	SymCloseParen
+sym	589:33:1-589:33:1	SymVirtualSemi
+kw	589:33:1-593:33:5	KwOpen
+id	594:33:6-596:33:8	N'
+kw	597:33:9-602:33:14	KwUsing
+sym	603:33:15-604:33:16	SymOpenParen
+kw	604:33:16-610:33:22	KwModule
+id	611:33:23-612:33:24	R
+sym	612:33:24-613:33:25	SymCloseParen
+comment	615:35:1-627:35:13	-- EXPECTED:
+comment	628:36:1-673:36:46	-- The module N doesn't export the following:
+comment	674:37:1-680:37:7	--   R
+comment	681:38:1-727:38:47	-- The module N' doesn't export the following:
+comment	728:39:1-741:39:14	--   module R
+sym	743:41:1-743:41:1	SymVirtualSemi
+kw	743:41:1-749:41:7	KwModule
+id	750:41:8-752:41:10	AB
+kw	753:41:11-758:41:16	KwWhere
+sym	761:42:3-761:42:3	SymOpenVirtualBrace
+kw	761:42:3-767:42:9	KwRecord
+id	768:42:10-774:42:16	Ananas
+sym	775:42:17-776:42:18	SymColon
+id	777:42:19-780:42:22	Set
+kw	781:42:23-786:42:28	KwWhere
+sym	788:44:1-788:44:1	SymOpenVirtualBrace
+sym	788:44:1-788:44:1	SymCloseVirtualBrace
+sym	788:44:1-788:44:1	SymCloseVirtualBrace
+sym	788:44:1-788:44:1	SymVirtualSemi
+kw	788:44:1-792:44:5	KwOpen
+id	793:44:6-795:44:8	AB
+kw	796:44:9-801:44:14	KwUsing
+sym	802:44:15-803:44:16	SymOpenParen
+id	803:44:16-810:44:23	Bananas
+sym	810:44:23-811:44:24	SymCloseParen
+comment	813:46:1-825:46:13	-- EXPECTED:
+comment	826:47:1-872:47:47	-- The module AB doesn't export the following:
+comment	873:48:1-910:48:38	--   Bananas (did you mean 'Ananas'?)
+sym	912:50:1-912:50:1	SymVirtualSemi
+kw	912:50:1-916:50:5	KwOpen
+id	917:50:6-919:50:8	AB
+kw	920:50:9-925:50:14	KwUsing
+sym	926:50:15-927:50:16	SymOpenParen
+kw	927:50:16-933:50:22	KwModule
+id	934:50:23-941:50:30	Bananas
+sym	941:50:30-942:50:31	SymCloseParen
+comment	944:52:1-956:52:13	-- EXPECTED:
+comment	957:53:1-1003:53:47	-- The module AB doesn't export the following:
+comment	1004:54:1-1048:54:45	--   module Bananas (did you mean 'Ananas'?)
+#end	ok	164

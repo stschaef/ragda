@@ -1,0 +1,22 @@
+#agda-tokens	1
+#file	Fail/AmbiguousNameFromImportParameterized.agda
+#filetype	AgdaFileType
+comment	1:1:1-78:1:78	-- Andreas, 2025-11-10, testcase for ambiguous name from import parametrized.
+sym	80:3:1-80:3:1	SymOpenVirtualBrace
+kw	80:3:1-84:3:5	KwOpen
+kw	85:3:6-91:3:12	KwImport
+qid	92:3:13-125:3:46	92:3:13-99:3:20=Common	99:3:20-125:3:46=Issue481ParametrizedModule
+sym	126:4:1-126:4:1	SymVirtualSemi
+kw	126:4:1-130:4:5	KwOpen
+kw	131:4:6-137:4:12	KwImport
+qid	138:4:13-171:4:46	138:4:13-145:4:20=Common	145:4:20-171:4:46=Issue481ParametrizedModule
+id	172:4:47-175:4:50	Set
+sym	177:6:1-177:6:1	SymVirtualSemi
+kw	177:6:1-186:6:10	KwPostulate
+sym	189:7:3-189:7:3	SymOpenVirtualBrace
+id	189:7:3-192:7:6	bla
+sym	193:7:7-194:7:8	SymColon
+id	195:7:9-198:7:12	Bla
+comment	200:9:1-246:9:47	-- Error mentions internal name generated from
+comment	247:10:1-294:10:48	-- import Common.Issue481ParametrizedModule Set
+#end	ok	18

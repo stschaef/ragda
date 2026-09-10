@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	Fail/Issue203.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-17:2:16	Issue203
+kw	18:2:17-23:2:22	KwWhere
+sym	25:4:1-25:4:1	SymOpenVirtualBrace
+sym	25:4:1-25:4:1	SymCloseVirtualBrace
+sym	25:4:1-25:4:1	SymVirtualSemi
+kw	25:4:1-29:4:5	KwOpen
+kw	30:4:6-36:4:12	KwImport
+qid	37:4:13-49:4:25	37:4:13-44:4:20=Common	44:4:20-49:4:25=Level
+comment	51:6:1-68:6:18	-- shouldn't work
+sym	69:7:1-69:7:1	SymVirtualSemi
+kw	69:7:1-73:7:5	KwData
+id	74:7:6-77:7:9	Bad
+sym	78:7:10-79:7:11	SymOpenBrace
+id	79:7:11-80:7:12	a
+id	81:7:13-82:7:14	b
+sym	82:7:14-83:7:15	SymCloseBrace
+sym	84:7:16-85:7:17	SymOpenParen
+id	85:7:17-86:7:18	A
+sym	87:7:19-88:7:20	SymColon
+id	89:7:21-92:7:24	Set
+id	93:7:25-94:7:26	a
+sym	94:7:26-95:7:27	SymCloseParen
+sym	96:7:28-97:7:29	SymColon
+id	98:7:30-101:7:33	Set
+id	102:7:34-103:7:35	b
+kw	104:7:36-109:7:41	KwWhere
+sym	112:8:3-112:8:3	SymOpenVirtualBrace
+id	112:8:3-115:8:6	[_]
+sym	116:8:7-117:8:8	SymColon
+sym	118:8:9-119:8:10	SymOpenParen
+id	119:8:10-120:8:11	x
+sym	121:8:12-122:8:13	SymColon
+id	123:8:14-124:8:15	A
+sym	124:8:15-125:8:16	SymCloseParen
+sym	126:8:17-127:8:18	SymArrow
+id	128:8:19-131:8:22	Bad
+id	132:8:23-133:8:24	A
+#end	ok	39

@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	Succeed/Issue49.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-15:1:15	Issue49
+kw	16:1:16-21:1:21	KwWhere
+sym	23:3:1-23:3:1	SymOpenVirtualBrace
+sym	23:3:1-23:3:1	SymCloseVirtualBrace
+sym	23:3:1-23:3:1	SymVirtualSemi
+kw	23:3:1-29:3:7	KwModule
+id	30:3:8-35:3:13	Dummy
+sym	36:3:14-37:3:15	SymOpenBrace
+id	37:3:15-38:3:16	A
+sym	39:3:17-40:3:18	SymColon
+id	41:3:19-45:3:23	Set1
+sym	45:3:23-46:3:24	SymCloseBrace
+kw	47:3:25-52:3:30	KwWhere
+sym	55:4:3-55:4:3	SymOpenVirtualBrace
+kw	55:4:3-64:4:12	KwPostulate
+sym	65:4:13-65:4:13	SymOpenVirtualBrace
+id	65:4:13-66:4:14	D
+sym	67:4:15-68:4:16	SymColon
+id	69:4:17-72:4:20	Set
+sym	74:6:1-74:6:1	SymCloseVirtualBrace
+sym	74:6:1-74:6:1	SymCloseVirtualBrace
+sym	74:6:1-74:6:1	SymVirtualSemi
+id	74:6:1-75:6:2	T
+sym	76:6:3-77:6:4	SymColon
+id	78:6:5-81:6:8	Set
+sym	82:7:1-82:7:1	SymVirtualSemi
+id	82:7:1-83:7:2	T
+sym	84:7:3-85:7:4	SymEqual
+qid	86:7:5-93:7:12	86:7:5-92:7:11=Dummy	92:7:11-93:7:12=D
+sym	94:7:13-95:7:14	SymOpenBrace
+id	95:7:14-98:7:17	Set
+sym	98:7:17-99:7:18	SymCloseBrace
+sym	101:9:1-101:9:1	SymVirtualSemi
+id	101:9:1-103:9:3	T'
+sym	104:9:4-105:9:5	SymColon
+id	106:9:6-109:9:9	Set
+sym	110:10:1-110:10:1	SymVirtualSemi
+id	110:10:1-112:10:3	T'
+sym	113:10:4-114:10:5	SymEqual
+qid	115:10:6-122:10:13	115:10:6-121:10:12=Dummy	121:10:12-122:10:13=D
+sym	123:10:14-124:10:15	SymOpenBrace
+id	124:10:15-125:10:16	A
+sym	126:10:17-127:10:18	SymEqual
+id	128:10:19-131:10:22	Set
+sym	131:10:22-132:10:23	SymCloseBrace
+#end	ok	47

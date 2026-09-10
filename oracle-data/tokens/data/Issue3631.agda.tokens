@@ -1,0 +1,78 @@
+#agda-tokens	1
+#file	Issue3631.agda
+#filetype	AgdaFileType
+comment	1:1:1-65:1:65	-- Andreas, 2019-03-18, AIM XXIX, issue #3631 reported by rrose1
+comment	66:2:1-125:2:60	-- Performance regression in 2.5.4 due to new sort handling
+sym	127:4:1-127:4:1	SymOpenVirtualBrace
+sym	127:4:1-130:4:4	SymOpenPragma
+kw	131:4:5-138:4:12	KwOPTIONS
+str	139:4:13-165:4:39	--no-universe-polymorphism
+sym	166:4:40-169:4:43	SymClosePragma
+comment	171:4:45-208:4:82	-- needed for the performance problem
+comment	210:6:1-279:6:70	-- {-# OPTIONS -v 10 -v tc.cc:15 -v tc.cc.type:60 -v tc.cover:100 #-}
+comment	280:7:1-315:7:36	-- {-# OPTIONS -v tc.cc.type:80 #-}
+sym	317:9:1-317:9:1	SymVirtualSemi
+kw	317:9:1-323:9:7	KwModule
+sym	324:9:8-325:9:9	SymUnderscore
+kw	326:9:10-331:9:15	KwWhere
+sym	335:11:3-335:11:3	SymOpenVirtualBrace
+kw	335:11:3-341:11:9	KwModule
+id	342:11:10-343:11:11	M
+sym	348:12:5-349:12:6	SymOpenParen
+id	349:12:6-350:12:7	X
+sym	351:12:8-352:12:9	SymColon
+id	353:12:10-356:12:13	Set
+sym	356:12:13-357:12:14	SymCloseParen
+sym	362:13:5-363:13:6	SymOpenParen
+id	363:13:6-365:13:8	x0
+id	367:13:10-369:13:12	x1
+id	371:13:14-373:13:16	x2
+id	375:13:18-377:13:20	x3
+id	379:13:22-381:13:24	x4
+id	383:13:26-385:13:28	x5
+id	387:13:30-389:13:32	x6
+id	391:13:34-393:13:36	x7
+id	395:13:38-397:13:40	x8
+id	399:13:42-401:13:44	x9
+sym	403:13:46-404:13:47	SymColon
+id	405:13:48-406:13:49	X
+sym	406:13:49-407:13:50	SymCloseParen
+sym	412:14:5-413:14:6	SymOpenParen
+id	413:14:6-416:14:9	x10
+id	417:14:10-420:14:13	x11
+id	421:14:14-424:14:17	x12
+id	425:14:18-428:14:21	x13
+id	429:14:22-432:14:25	x14
+id	433:14:26-436:14:29	x15
+id	437:14:30-440:14:33	x16
+id	441:14:34-444:14:37	x17
+id	445:14:38-448:14:41	x18
+id	449:14:42-452:14:45	x19
+sym	453:14:46-454:14:47	SymColon
+id	455:14:48-456:14:49	X
+sym	456:14:49-457:14:50	SymCloseParen
+sym	462:15:5-463:15:6	SymOpenParen
+id	463:15:6-466:15:9	x20
+id	467:15:10-470:15:13	x21
+id	471:15:14-474:15:17	x22
+id	475:15:18-478:15:21	x23
+id	479:15:22-482:15:25	x24
+id	483:15:26-486:15:29	x25
+id	487:15:30-490:15:33	x26
+id	491:15:34-494:15:37	x27
+id	495:15:38-498:15:41	x28
+id	499:15:42-502:15:45	x29
+sym	503:15:46-504:15:47	SymColon
+id	505:15:48-506:15:49	X
+sym	506:15:49-507:15:50	SymCloseParen
+kw	512:16:5-517:16:10	KwWhere
+sym	522:17:5-522:17:5	SymOpenVirtualBrace
+id	522:17:5-523:17:6	f
+sym	524:17:7-525:17:8	SymColon
+id	526:17:9-527:17:10	X
+sym	532:18:5-532:18:5	SymVirtualSemi
+id	532:18:5-533:18:6	f
+sym	534:18:7-535:18:8	SymEqual
+id	536:18:9-538:18:11	x0
+comment	540:20:1-564:20:25	-- Should check quickly.
+#end	ok	74

@@ -1,0 +1,50 @@
+#agda-tokens	1
+#file	Fail/Issue1886-omitted-not-in-scope.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2016-12-30, issue #1886, reported by nad
+comment	54:2:1-56:2:3	--
+comment	57:3:1-103:3:47	-- Omitted hidden parameters are not in scope.
+sym	105:5:1-105:5:1	SymOpenVirtualBrace
+kw	105:5:1-114:5:10	KwPostulate
+sym	117:6:3-117:6:3	SymOpenVirtualBrace
+id	117:6:3-118:6:4	A
+sym	119:6:5-120:6:6	SymColon
+id	121:6:7-124:6:10	Set
+sym	127:7:3-127:7:3	SymVirtualSemi
+id	127:7:3-128:7:4	P
+sym	129:7:5-130:7:6	SymColon
+id	131:7:7-132:7:8	A
+sym	133:7:9-134:7:10	SymArrow
+id	135:7:11-138:7:14	Set
+sym	140:9:1-140:9:1	SymCloseVirtualBrace
+sym	140:9:1-140:9:1	SymVirtualSemi
+kw	140:9:1-144:9:5	KwData
+id	145:9:6-146:9:7	D
+sym	147:9:8-148:9:9	SymOpenBrace
+id	148:9:9-149:9:10	a
+sym	149:9:10-150:9:11	SymCloseBrace
+sym	151:9:12-152:9:13	SymOpenParen
+id	152:9:13-153:9:14	X
+sym	154:9:15-155:9:16	SymColon
+id	156:9:17-157:9:18	P
+id	158:9:19-159:9:20	a
+sym	159:9:20-160:9:21	SymCloseParen
+sym	161:9:22-162:9:23	SymColon
+id	163:9:24-167:9:28	Set₁
+sym	169:11:1-169:11:1	SymVirtualSemi
+kw	169:11:1-173:11:5	KwData
+id	174:11:6-175:11:7	D
+id	176:11:8-177:11:9	X
+kw	178:11:10-183:11:15	KwWhere
+sym	186:12:3-186:12:3	SymOpenVirtualBrace
+id	186:12:3-187:12:4	c
+sym	188:12:5-189:12:6	SymColon
+id	190:12:7-191:12:8	P
+id	192:12:9-193:12:10	a
+sym	194:12:11-195:12:12	SymArrow
+id	196:12:13-197:12:14	D
+sym	198:12:15-199:12:16	SymUnderscore
+comment	201:14:1-219:14:19	-- Expected error:
+comment	220:15:1-222:15:3	--
+comment	223:16:1-241:16:19	-- Not in scope: a
+#end	ok	46

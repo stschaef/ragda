@@ -1,0 +1,102 @@
+#agda-tokens	1
+#file	Issue3628.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--cubical
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-32:3:5	KwOpen
+kw	33:3:6-39:3:12	KwImport
+qid	40:3:13-62:3:35	40:3:13-45:3:18=Agda	45:3:18-55:3:28=Primitive	55:3:28-62:3:35=Cubical
+sym	63:4:1-63:4:1	SymVirtualSemi
+kw	63:4:1-67:4:5	KwOpen
+kw	68:4:6-74:4:12	KwImport
+qid	75:4:13-100:4:38	75:4:13-80:4:18=Agda	80:4:18-88:4:26=Builtin	88:4:26-96:4:34=Cubical	96:4:34-100:4:38=Path
+sym	101:5:1-101:5:1	SymVirtualSemi
+kw	101:5:1-105:5:5	KwOpen
+kw	106:5:6-112:5:12	KwImport
+qid	113:5:13-130:5:30	113:5:13-118:5:18=Agda	118:5:18-126:5:26=Builtin	126:5:26-130:5:30=Unit
+sym	132:7:1-132:7:1	SymVirtualSemi
+kw	132:7:1-136:7:5	KwData
+id	137:7:6-138:7:7	S
+sym	139:7:8-140:7:9	SymColon
+id	141:7:10-144:7:13	Set
+kw	145:7:14-150:7:19	KwWhere
+sym	153:8:3-153:8:3	SymOpenVirtualBrace
+id	153:8:3-157:8:7	base
+sym	158:8:8-159:8:9	SymColon
+id	160:8:10-161:8:11	S
+sym	163:10:1-163:10:1	SymCloseVirtualBrace
+sym	163:10:1-163:10:1	SymVirtualSemi
+id	163:10:1-166:10:4	foo
+sym	167:10:5-168:10:6	SymColon
+kw	169:10:7-170:10:8	KwForall
+id	171:10:9-172:10:10	i
+id	173:10:11-174:10:12	j
+id	175:10:13-176:10:14	k
+sym	177:10:15-178:10:16	SymArrow
+id	179:10:17-186:10:24	Partial
+sym	187:10:25-188:10:26	SymUnderscore
+id	189:10:27-190:10:28	S
+sym	191:11:1-191:11:1	SymVirtualSemi
+id	191:11:1-194:11:4	foo
+id	195:11:5-196:11:6	i
+id	197:11:7-198:11:8	j
+id	199:11:9-200:11:10	k
+sym	201:11:11-202:11:12	SymOpenParen
+id	202:11:12-203:11:13	i
+sym	204:11:14-205:11:15	SymEqual
+id	206:11:16-208:11:18	i0
+sym	208:11:18-209:11:19	SymCloseParen
+sym	209:11:19-210:11:20	SymOpenParen
+id	210:11:20-211:11:21	k
+sym	212:11:22-213:11:23	SymEqual
+id	214:11:24-216:11:26	i1
+sym	216:11:26-217:11:27	SymCloseParen
+sym	218:11:28-219:11:29	SymEqual
+id	220:11:30-224:11:34	base
+sym	225:12:1-225:12:1	SymVirtualSemi
+id	225:12:1-228:12:4	foo
+id	229:12:5-230:12:6	i
+id	231:12:7-232:12:8	j
+id	233:12:9-234:12:10	k
+sym	235:12:11-236:12:12	SymOpenParen
+id	236:12:12-237:12:13	j
+sym	238:12:14-239:12:15	SymEqual
+id	240:12:16-242:12:18	i1
+sym	242:12:18-243:12:19	SymCloseParen
+sym	252:12:28-253:12:29	SymEqual
+id	254:12:30-258:12:34	base
+comment	261:15:1-329:15:69	-- Testing that fallthrough patterns get expanded when compiling the
+comment	330:16:1-348:16:19	-- clauses of foo.
+comment	349:17:1-428:17:80	-- Just because (i = i0) matches the first clause doesn't mean we commit to it.
+comment	429:18:1-498:18:70	-- `foo i0 i1 k o` should still compute to base by the second clause.
+sym	499:19:1-499:19:1	SymVirtualSemi
+id	499:19:1-504:19:6	testf
+sym	505:19:7-506:19:8	SymColon
+kw	507:19:9-508:19:10	KwForall
+id	509:19:11-510:19:12	k
+sym	511:19:13-512:19:14	SymOpenParen
+id	512:19:14-513:19:15	o
+sym	514:19:16-515:19:17	SymColon
+id	516:19:18-521:19:23	IsOne
+id	522:19:24-524:19:26	i1
+sym	524:19:26-525:19:27	SymCloseParen
+sym	526:19:28-527:19:29	SymArrow
+id	528:19:30-531:19:33	foo
+id	532:19:34-534:19:36	i0
+id	535:19:37-537:19:39	i1
+id	538:19:40-539:19:41	k
+id	540:19:42-541:19:43	o
+id	542:19:44-543:19:45	≡
+id	544:19:46-548:19:50	base
+sym	549:20:1-549:20:1	SymVirtualSemi
+id	549:20:1-554:20:6	testf
+id	555:20:7-556:20:8	k
+id	557:20:9-558:20:10	o
+id	559:20:11-560:20:12	i
+sym	561:20:13-562:20:14	SymEqual
+id	563:20:15-567:20:19	base
+#end	ok	98

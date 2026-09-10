@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue1635.agda
+#filetype	AgdaFileType
+comment	1:1:1-52:1:52	-- {-# OPTIONS -v scope:10 -v scope.inverse:100 #-}
+sym	54:3:1-54:3:1	SymOpenVirtualBrace
+kw	54:3:1-58:3:5	KwOpen
+kw	59:3:6-65:3:12	KwImport
+qid	66:3:13-81:3:28	66:3:13-73:3:20=Common	73:3:20-81:3:28=Equality
+sym	82:4:1-82:4:1	SymVirtualSemi
+kw	82:4:1-86:4:5	KwOpen
+kw	87:4:6-93:4:12	KwImport
+qid	94:4:13-105:4:24	94:4:13-96:4:15=A	96:4:15-105:4:24=Issue1635
+id	106:4:25-109:4:28	Set
+sym	111:6:1-111:6:1	SymVirtualSemi
+id	111:6:1-115:6:5	test
+sym	116:6:6-117:6:7	SymColon
+kw	118:6:8-119:6:9	KwForall
+id	120:6:10-121:6:11	x
+sym	122:6:12-123:6:13	SymArrow
+id	124:6:14-125:6:15	x
+id	126:6:16-127:6:17	≡
+id	128:6:18-131:6:21	foo
+sym	132:7:1-132:7:1	SymVirtualSemi
+id	132:7:1-136:7:5	test
+id	137:7:6-138:7:7	x
+sym	139:7:8-140:7:9	SymEqual
+id	141:7:10-145:7:14	refl
+comment	147:9:1-154:9:8	-- WAS:
+comment	155:10:1-202:10:48	-- x != .#A.Issue1635-225351734.foo of type Foo
+comment	203:11:1-261:11:59	-- when checking that the expression refl has type x ≡ foo
+comment	263:13:1-282:13:20	-- SLIGHTLY BETTER:
+comment	283:14:1-323:14:41	-- x != .A.Issue1635.Foo.foo of type Foo
+comment	324:15:1-382:15:59	-- when checking that the expression refl has type x ≡ foo
+comment	384:17:1-404:17:21	-- NOW: x != foo ...
+#end	ok	31

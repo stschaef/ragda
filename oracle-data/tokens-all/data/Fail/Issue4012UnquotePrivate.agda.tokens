@@ -1,0 +1,88 @@
+#agda-tokens	1
+#file	Fail/Issue4012UnquotePrivate.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-08-20, issue #4012
+comment	37:2:1-91:2:55	-- unquoteDef and unquoteDecl should respect `private`
+sym	93:4:1-93:4:1	SymOpenVirtualBrace
+kw	93:4:1-97:4:5	KwOpen
+kw	98:4:6-104:4:12	KwImport
+qid	105:4:13-128:4:36	105:4:13-110:4:18=Agda	110:4:18-118:4:26=Builtin	118:4:26-128:4:36=Reflection
+kw	129:4:37-137:4:45	KwRenaming
+sym	138:4:46-139:4:47	SymOpenParen
+id	139:4:47-145:4:53	bindTC
+id	146:4:54-148:4:56	to
+id	149:4:57-154:4:62	_>>=_
+sym	154:4:62-155:4:63	SymCloseParen
+sym	156:5:1-156:5:1	SymVirtualSemi
+kw	156:5:1-160:5:5	KwOpen
+kw	161:5:6-167:5:12	KwImport
+qid	168:5:13-185:5:30	168:5:13-173:5:18=Agda	173:5:18-181:5:26=Builtin	181:5:26-185:5:30=List
+sym	187:7:1-187:7:1	SymVirtualSemi
+kw	187:7:1-191:7:5	KwData
+id	192:7:6-193:7:7	D
+sym	194:7:8-195:7:9	SymColon
+id	196:7:10-199:7:13	Set
+kw	200:7:14-205:7:19	KwWhere
+sym	208:8:3-208:8:3	SymOpenVirtualBrace
+id	208:8:3-209:8:4	c
+sym	210:8:5-211:8:6	SymColon
+id	212:8:7-213:8:8	D
+sym	215:10:1-215:10:1	SymCloseVirtualBrace
+sym	215:10:1-215:10:1	SymVirtualSemi
+kw	215:10:1-221:10:7	KwModule
+id	222:10:8-223:10:9	M
+kw	224:10:10-229:10:15	KwWhere
+sym	233:12:3-233:12:3	SymOpenVirtualBrace
+kw	233:12:3-240:12:10	KwPrivate
+sym	246:14:5-246:14:5	SymOpenVirtualBrace
+kw	246:14:5-257:14:16	KwUnquoteDecl
+id	258:14:17-259:14:18	g
+sym	260:14:19-261:14:20	SymEqual
+kw	262:14:21-264:14:23	KwDo
+sym	271:15:7-271:15:7	SymOpenVirtualBrace
+id	271:15:7-273:15:9	ty
+id	274:15:10-275:15:11	←
+id	276:15:12-283:15:19	quoteTC
+id	284:15:20-285:15:21	D
+sym	292:16:7-292:16:7	SymVirtualSemi
+sym	292:16:7-293:16:8	SymUnderscore
+id	295:16:10-296:16:11	←
+id	297:16:12-307:16:22	declareDef
+sym	308:16:23-309:16:24	SymOpenParen
+id	309:16:24-312:16:27	arg
+sym	313:16:28-314:16:29	SymOpenParen
+id	314:16:29-322:16:37	arg-info
+id	323:16:38-330:16:45	visible
+id	331:16:46-339:16:54	relevant
+sym	339:16:54-340:16:55	SymCloseParen
+id	341:16:56-342:16:57	g
+sym	342:16:57-343:16:58	SymCloseParen
+id	344:16:59-346:16:61	ty
+sym	353:17:7-353:17:7	SymVirtualSemi
+id	353:17:7-355:17:9	qc
+id	356:17:10-357:17:11	←
+id	358:17:12-365:17:19	quoteTC
+id	366:17:20-367:17:21	c
+sym	374:18:7-374:18:7	SymVirtualSemi
+id	374:18:7-383:18:16	defineFun
+id	384:18:17-385:18:18	g
+sym	386:18:19-387:18:20	SymOpenParen
+id	387:18:20-393:18:26	clause
+id	394:18:27-396:18:29	[]
+id	397:18:30-399:18:32	qc
+id	400:18:33-401:18:34	∷
+id	402:18:35-404:18:37	[]
+sym	404:18:37-405:18:38	SymCloseParen
+sym	407:20:1-407:20:1	SymCloseVirtualBrace
+sym	407:20:1-407:20:1	SymCloseVirtualBrace
+sym	407:20:1-407:20:1	SymCloseVirtualBrace
+sym	407:20:1-407:20:1	SymVirtualSemi
+kw	407:20:1-411:20:5	KwOpen
+id	412:20:6-413:20:7	M
+sym	415:22:1-415:22:1	SymVirtualSemi
+id	415:22:1-419:22:5	test
+sym	420:22:6-421:22:7	SymEqual
+id	422:22:8-423:22:9	g
+comment	425:24:1-443:24:19	-- Expect failure.
+comment	444:25:1-494:25:51	-- g is private in M, thus, should not be in scope
+#end	ok	84

@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/Issue779module.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-07-28, issue #779
+sym	37:3:1-37:3:1	SymOpenVirtualBrace
+kw	37:3:1-43:3:7	KwRecord
+id	44:3:8-45:3:9	R
+sym	46:3:10-47:3:11	SymColon
+id	48:3:12-52:3:16	Set1
+kw	53:3:17-58:3:22	KwWhere
+sym	61:4:3-61:4:3	SymOpenVirtualBrace
+kw	61:4:3-67:4:9	KwModule
+id	68:4:10-71:4:13	Bla
+kw	72:4:14-77:4:19	KwWhere
+sym	80:5:3-80:5:3	SymOpenVirtualBrace
+sym	80:5:3-80:5:3	SymCloseVirtualBrace
+sym	80:5:3-80:5:3	SymVirtualSemi
+kw	80:5:3-85:5:8	KwField
+sym	86:5:9-86:5:9	SymOpenVirtualBrace
+id	86:5:9-87:5:10	F
+sym	88:5:11-89:5:12	SymColon
+id	90:5:13-93:5:16	Set
+comment	95:7:1-102:7:8	-- WAS:
+comment	103:8:1-132:8:30	-- Not a valid let-definition
+comment	134:10:1-146:10:13	-- Expected:
+comment	147:11:1-224:11:78	-- Success, or error outlawing pattern matching definition before last field.
+#end	ok	23

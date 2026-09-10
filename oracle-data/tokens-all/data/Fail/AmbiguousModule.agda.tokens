@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/AmbiguousModule.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-23:1:23	AmbiguousModule
+kw	24:1:24-29:1:29	KwWhere
+sym	31:3:1-31:3:1	SymOpenVirtualBrace
+sym	31:3:1-31:3:1	SymCloseVirtualBrace
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-37:3:7	KwModule
+id	38:3:8-39:3:9	B
+kw	40:3:10-45:3:15	KwWhere
+sym	48:4:3-48:4:3	SymOpenVirtualBrace
+kw	48:4:3-54:4:9	KwModule
+id	55:4:10-56:4:11	A
+kw	57:4:12-62:4:17	KwWhere
+sym	64:6:1-64:6:1	SymOpenVirtualBrace
+sym	64:6:1-64:6:1	SymCloseVirtualBrace
+sym	64:6:1-64:6:1	SymCloseVirtualBrace
+sym	64:6:1-64:6:1	SymVirtualSemi
+kw	64:6:1-70:6:7	KwModule
+id	71:6:8-72:6:9	A
+kw	73:6:10-78:6:15	KwWhere
+sym	80:8:1-80:8:1	SymOpenVirtualBrace
+sym	80:8:1-80:8:1	SymCloseVirtualBrace
+sym	80:8:1-80:8:1	SymVirtualSemi
+kw	80:8:1-84:8:5	KwOpen
+id	85:8:6-86:8:7	B
+sym	87:9:1-87:9:1	SymVirtualSemi
+kw	87:9:1-91:9:5	KwOpen
+id	92:9:6-93:9:7	A
+#end	ok	29

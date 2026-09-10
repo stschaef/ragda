@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	AnonymousRecConstrCopy2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-31:1:31	AnonymousRecConstrCopy2
+kw	32:1:32-37:1:37	KwWhere
+sym	39:3:1-39:3:1	SymOpenVirtualBrace
+sym	39:3:1-39:3:1	SymCloseVirtualBrace
+sym	39:3:1-39:3:1	SymVirtualSemi
+kw	39:3:1-45:3:7	KwModule
+id	46:3:8-49:3:11	Foo
+sym	50:3:12-51:3:13	SymOpenParen
+id	51:3:13-52:3:14	A
+sym	53:3:15-54:3:16	SymColon
+id	55:3:17-59:3:21	Set₁
+sym	59:3:21-60:3:22	SymCloseParen
+kw	61:3:23-66:3:28	KwWhere
+sym	69:4:3-69:4:3	SymOpenVirtualBrace
+kw	69:4:3-75:4:9	KwRecord
+id	76:4:10-79:4:13	Bar
+sym	80:4:14-81:4:15	SymColon
+id	82:4:16-85:4:19	Set
+kw	86:4:20-91:4:25	KwWhere
+sym	93:6:1-93:6:1	SymOpenVirtualBrace
+sym	93:6:1-93:6:1	SymCloseVirtualBrace
+sym	93:6:1-93:6:1	SymCloseVirtualBrace
+sym	93:6:1-93:6:1	SymVirtualSemi
+kw	93:6:1-99:6:7	KwModule
+sym	100:6:8-101:6:9	SymUnderscore
+sym	102:6:10-103:6:11	SymOpenParen
+kw	103:6:11-106:6:14	KwLet
+sym	107:6:15-107:6:15	SymOpenVirtualBrace
+kw	107:6:15-111:6:19	KwOpen
+id	112:6:20-115:6:23	Foo
+id	116:6:24-119:6:27	Set
+sym	119:6:27-120:6:28	SymCloseParen
+kw	121:6:29-126:6:34	KwWhere
+sym	129:7:3-129:7:3	SymOpenVirtualBrace
+sym	129:7:3-130:7:4	SymUnderscore
+sym	131:7:5-132:7:6	SymColon
+qid	133:7:7-140:7:14	133:7:7-137:7:11=Foo	137:7:11-140:7:14=Bar
+id	141:7:15-144:7:18	Set
+sym	147:8:3-147:8:3	SymVirtualSemi
+sym	147:8:3-148:8:4	SymUnderscore
+sym	149:8:5-150:8:6	SymEqual
+qid	151:8:7-166:8:22	151:8:7-155:8:11=Bar	155:8:11-166:8:22=constructor
+#end	ok	44

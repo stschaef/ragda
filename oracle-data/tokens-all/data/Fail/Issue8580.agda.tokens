@@ -1,0 +1,19 @@
+#agda-tokens	1
+#file	Fail/Issue8580.agda
+#filetype	AgdaFileType
+comment	1:1:1-69:1:69	-- Andreas, 2026-06-04, issue #8580, reported and test by DrpontAgon
+comment	70:2:1-124:2:55	-- Pattern synonym checking crashed if argument was _.
+comment	126:4:1-160:4:35	-- {-# OPTIONS -v scope.pat:40 #-}
+sym	162:6:1-162:6:1	SymOpenVirtualBrace
+kw	162:6:1-169:6:8	KwPatternSyn
+id	170:6:9-171:6:10	S
+sym	172:6:11-173:6:12	SymUnderscore
+sym	174:6:13-175:6:14	SymEqual
+id	176:6:15-179:6:18	Set
+comment	181:8:1-203:8:23	-- WAS: internal error
+comment	204:9:1-206:9:3	--
+comment	207:10:1-258:10:52	-- Expected error: [UnusedVariableInPatternSynonym]
+comment	259:11:1-299:11:41	-- Unused variable in pattern synonym: _
+comment	300:12:1-338:12:39	-- when scope checking the declaration
+comment	339:13:1-361:13:23	--   pattern S _ = Set
+#end	ok	15

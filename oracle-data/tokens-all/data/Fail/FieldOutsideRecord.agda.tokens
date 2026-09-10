@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/FieldOutsideRecord.agda
+#filetype	AgdaFileType
+comment	1:1:1-32:1:32	-- Andreas, 2024-07-19 PR #7379
+comment	33:2:1-68:2:36	-- Trigger error FieldOutsideRecord
+sym	70:4:1-70:4:1	SymOpenVirtualBrace
+kw	70:4:1-75:4:6	KwField
+sym	78:5:3-78:5:3	SymOpenVirtualBrace
+id	78:5:3-81:5:6	Foo
+sym	82:5:7-83:5:8	SymColon
+id	84:5:9-87:5:12	Set
+comment	89:7:1-107:7:19	-- Expected error:
+comment	108:8:1-154:8:47	-- Field appearing outside record declaration.
+#end	ok	10

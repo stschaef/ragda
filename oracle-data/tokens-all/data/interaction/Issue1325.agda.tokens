@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	interaction/Issue1325.agda
+#filetype	AgdaFileType
+comment	1:1:1-46:1:46	-- Reported by stevan.andjelkovic, 2014-10-23
+comment	48:3:1-114:3:67	-- Case splitting on n in the goal g produces the wrong output, it
+comment	115:4:1-155:4:41	-- seems like {n} in f is the problem...
+sym	157:6:1-157:6:1	SymOpenVirtualBrace
+kw	157:6:1-161:6:5	KwData
+id	162:6:6-163:6:7	ℕ
+sym	164:6:8-165:6:9	SymColon
+id	166:6:10-169:6:13	Set
+kw	170:6:14-175:6:19	KwWhere
+sym	178:7:3-178:7:3	SymOpenVirtualBrace
+id	178:7:3-182:7:7	zero
+sym	183:7:8-184:7:9	SymColon
+id	185:7:10-186:7:11	ℕ
+sym	189:8:3-189:8:3	SymVirtualSemi
+id	189:8:3-192:8:6	suc
+sym	194:8:8-195:8:9	SymColon
+id	196:8:10-197:8:11	ℕ
+sym	198:8:12-199:8:13	SymArrow
+id	200:8:14-201:8:15	ℕ
+sym	203:10:1-203:10:1	SymCloseVirtualBrace
+sym	203:10:1-203:10:1	SymVirtualSemi
+id	203:10:1-204:10:2	f
+sym	205:10:3-206:10:4	SymColon
+sym	207:10:5-208:10:6	SymOpenBrace
+sym	208:10:6-209:10:7	SymUnderscore
+sym	210:10:8-211:10:9	SymColon
+id	212:10:10-213:10:11	ℕ
+sym	213:10:11-214:10:12	SymCloseBrace
+sym	216:10:14-217:10:15	SymArrow
+id	218:10:16-222:10:20	Set₁
+sym	223:11:1-223:11:1	SymVirtualSemi
+id	223:11:1-224:11:2	f
+sym	225:11:3-226:11:4	SymOpenBrace
+id	226:11:4-227:11:5	n
+sym	227:11:5-228:11:6	SymCloseBrace
+sym	229:11:7-230:11:8	SymEqual
+id	231:11:9-234:11:12	Set
+kw	237:12:3-242:12:8	KwWhere
+sym	245:13:3-245:13:3	SymOpenVirtualBrace
+id	245:13:3-246:13:4	g
+sym	247:13:5-248:13:6	SymColon
+id	249:13:7-250:13:8	ℕ
+sym	251:13:9-252:13:10	SymArrow
+id	253:13:11-256:13:14	Set
+sym	259:14:3-259:14:3	SymVirtualSemi
+id	259:14:3-260:14:4	g
+id	261:14:5-262:14:6	n
+sym	263:14:7-264:14:8	SymEqual
+sym	265:14:9-270:14:14	SymQuestionMark
+#end	ok	49

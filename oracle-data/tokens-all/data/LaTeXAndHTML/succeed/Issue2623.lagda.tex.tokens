@@ -1,0 +1,51 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2623.lagda.tex
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-63:6:1	\\pagestyle{empty}\n
+tex	63:6:1-64:7:1	\n
+tex	64:7:1-81:8:1	\\begin{document}\n
+tex	81:8:1-82:9:1	\n
+tex	82:9:1-98:10:1	\\noindent Text.\n
+tex	98:10:1-109:11:1	\\AgdaHide{\n
+markup	109:11:1-121:11:13	\\begin{code}
+sym	124:12:3-124:12:3	SymOpenVirtualBrace
+kw	124:12:3-130:12:9	KwMutual
+markup	131:13:1-141:13:11	\\end{code}
+tex	141:13:11-143:14:1	}\n
+markup	143:14:1-155:14:13	\\begin{code}
+sym	160:15:5-160:15:5	SymOpenVirtualBrace
+kw	160:15:5-169:15:14	KwPostulate
+sym	170:15:15-170:15:15	SymOpenVirtualBrace
+id	170:15:15-171:15:16	A
+sym	172:15:17-173:15:18	SymColon
+id	174:15:19-177:15:22	Set
+markup	178:16:1-188:16:11	\\end{code}
+tex	188:16:11-189:17:1	\n
+tex	189:17:1-200:18:1	More text.\n
+tex	200:18:1-222:19:1	\\begin{AgdaMultiCode}\n
+markup	222:19:1-234:19:13	\\begin{code}
+sym	237:20:3-237:20:3	SymCloseVirtualBrace
+sym	237:20:3-237:20:3	SymCloseVirtualBrace
+sym	237:20:3-237:20:3	SymVirtualSemi
+kw	237:20:3-243:20:9	KwMutual
+markup	244:21:1-254:21:11	\\end{code}
+tex	254:21:11-255:22:1	\n
+markup	255:22:1-267:22:13	\\begin{code}
+sym	272:23:5-272:23:5	SymOpenVirtualBrace
+kw	272:23:5-281:23:14	KwPostulate
+sym	282:23:15-282:23:15	SymOpenVirtualBrace
+id	282:23:15-283:23:16	B
+sym	284:23:17-285:23:18	SymColon
+id	286:23:19-289:23:22	Set
+markup	290:24:1-300:24:11	\\end{code}
+tex	300:24:11-301:25:1	\n
+tex	301:25:1-321:26:1	\\end{AgdaMultiCode}\n
+tex	321:26:1-337:27:1	Even more text.\n
+tex	337:27:1-338:28:1	\n
+tex	338:28:1-352:28:15	\\end{document}
+markup	352:28:15-352:28:15	
+#end	ok	47

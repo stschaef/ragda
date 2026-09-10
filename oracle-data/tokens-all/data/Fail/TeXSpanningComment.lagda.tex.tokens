@@ -1,0 +1,15 @@
+#agda-tokens	1
+#file	Fail/TeXSpanningComment.lagda.tex
+#filetype	TexFileType
+markup	1:1:1-13:1:13	\\begin{code}
+comment	16:2:3-52:6:7	{- a\n          \n\n            \n  b -}
+markup	21:3:1-31:3:11	\\end{code}
+tex	31:3:11-32:4:1	\n
+tex	32:4:1-33:5:1	\n
+markup	33:5:1-45:5:13	\\begin{code}
+markup	53:7:1-63:7:11	\\end{code}
+tex	63:7:11-64:8:1	\n
+sym	64:8:1-64:8:1	SymOpenVirtualBrace
+markup	64:8:1-64:8:1	
+#warn	OverlappingTokensWarning	16:2:3-52:6:7
+#end	ok	10

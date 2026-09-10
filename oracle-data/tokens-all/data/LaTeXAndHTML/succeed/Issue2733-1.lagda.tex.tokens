@@ -1,0 +1,32 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2733-1.lagda.tex
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-62:6:1	\\begin{document}\n
+tex	62:6:1-63:7:1	\n
+tex	63:7:1-131:8:1	No indentation should be inserted before \\AgdaKeyword{postulate} or\n
+tex	131:8:1-192:9:1	the last occurrence of \\AgdaPrimitiveType{Set}, and the last\n
+tex	192:9:1-257:10:1	occurrence of \\AgdaPrimitiveType{Set} should be aligned with the\n
+tex	257:10:1-308:11:1	penultimate occurrence of \\AgdaPrimitiveType{Set}:\n
+markup	308:11:1-320:11:13	\\begin{code}
+sym	323:12:3-323:12:3	SymOpenVirtualBrace
+kw	323:12:3-332:12:12	KwPostulate
+sym	337:13:5-337:13:5	SymOpenVirtualBrace
+id	337:13:5-338:13:6	A
+sym	340:13:8-341:13:9	SymColon
+id	342:13:10-345:13:13	Set
+sym	350:14:5-350:14:5	SymVirtualSemi
+id	350:14:5-351:14:6	B
+sym	353:14:8-354:14:9	SymColon
+id	355:14:10-358:14:13	Set
+sym	359:14:14-360:14:15	SymArrow
+id	370:15:10-373:15:13	Set
+markup	374:16:1-384:16:11	\\end{code}
+tex	384:16:11-385:17:1	\n
+tex	385:17:1-386:18:1	\n
+tex	386:18:1-401:19:1	\\end{document}\n
+markup	401:19:1-401:19:1	
+#end	ok	28

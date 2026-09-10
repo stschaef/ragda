@@ -1,0 +1,64 @@
+#agda-tokens	1
+#file	Fail/Issue707-data.agda
+#filetype	AgdaFileType
+comment	1:1:1-57:1:57	-- Andreas, 2016-07-29 issue #707, comment of 2012-10-31
+sym	59:3:1-59:3:1	SymOpenVirtualBrace
+kw	59:3:1-63:3:5	KwData
+id	64:3:6-68:3:10	Bool
+sym	69:3:11-70:3:12	SymColon
+id	71:3:13-74:3:16	Set
+kw	75:3:17-80:3:22	KwWhere
+sym	81:3:23-81:3:23	SymOpenVirtualBrace
+id	81:3:23-85:3:27	true
+id	86:3:28-91:3:33	false
+sym	92:3:34-93:3:35	SymColon
+id	94:3:36-98:3:40	Bool
+sym	100:5:1-100:5:1	SymCloseVirtualBrace
+sym	100:5:1-100:5:1	SymVirtualSemi
+kw	100:5:1-106:5:7	KwMutual
+sym	110:7:3-110:7:3	SymOpenVirtualBrace
+kw	110:7:3-114:7:7	KwData
+id	115:7:8-116:7:9	D
+sym	117:7:10-118:7:11	SymColon
+id	119:7:12-123:7:16	Bool
+sym	124:7:17-125:7:18	SymArrow
+id	126:7:19-129:7:22	Set
+kw	130:7:23-135:7:28	KwWhere
+sym	140:8:5-140:8:5	SymOpenVirtualBrace
+id	140:8:5-141:8:6	c
+id	142:8:7-143:8:8	d
+sym	144:8:9-145:8:10	SymColon
+id	146:8:11-147:8:12	D
+sym	148:8:13-149:8:14	SymQuestionMark
+sym	153:10:3-153:10:3	SymCloseVirtualBrace
+sym	153:10:3-153:10:3	SymVirtualSemi
+id	153:10:3-158:10:8	fixIx
+sym	159:10:9-160:10:10	SymColon
+sym	161:10:11-162:10:12	SymOpenParen
+id	162:10:12-163:10:13	b
+sym	164:10:14-165:10:15	SymColon
+id	166:10:16-170:10:20	Bool
+sym	170:10:20-171:10:21	SymCloseParen
+sym	172:10:22-173:10:23	SymArrow
+id	174:10:24-175:10:25	D
+id	176:10:26-177:10:27	b
+sym	178:10:28-179:10:29	SymArrow
+id	180:10:30-181:10:31	D
+id	182:10:32-183:10:33	b
+sym	186:11:3-186:11:3	SymVirtualSemi
+id	186:11:3-191:11:8	fixIx
+id	192:11:9-196:11:13	true
+id	198:11:15-199:11:16	c
+sym	200:11:17-201:11:18	SymEqual
+id	202:11:19-203:11:20	c
+sym	206:12:3-206:12:3	SymVirtualSemi
+id	206:12:3-211:12:8	fixIx
+id	212:12:9-217:12:14	false
+id	218:12:15-219:12:16	d
+sym	220:12:17-221:12:18	SymEqual
+id	222:12:19-223:12:20	d
+comment	225:14:1-258:14:34	-- Works, but maybe questionable.
+comment	259:15:1-316:15:58	-- The _ is duplicated into two different internal metas.
+comment	318:17:1-385:17:68	-- Jesper, 2017-08-13: This test case now fails since instantiation
+comment	386:18:1-453:18:68	-- of metavariables during case splitting was disabled (see #2621).
+#end	ok	60

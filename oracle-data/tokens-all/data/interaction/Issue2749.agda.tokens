@@ -1,0 +1,105 @@
+#agda-tokens	1
+#file	interaction/Issue2749.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-25:1:25	--no-unicode
+sym	26:1:26-29:1:29	SymClosePragma
+sym	31:3:1-31:3:1	SymVirtualSemi
+kw	31:3:1-37:3:7	KwModule
+id	38:3:8-47:3:17	Issue2749
+kw	48:3:18-53:3:23	KwWhere
+comment	55:5:1-93:5:39	-- testing ascii only lambda and arrow
+sym	94:6:1-94:6:1	SymOpenVirtualBrace
+sym	94:6:1-94:6:1	SymCloseVirtualBrace
+sym	94:6:1-94:6:1	SymVirtualSemi
+id	94:6:1-96:6:3	id
+sym	97:6:4-98:6:5	SymColon
+sym	99:6:6-100:6:7	SymOpenBrace
+id	100:6:7-101:6:8	A
+sym	102:6:9-103:6:10	SymColon
+id	104:6:11-107:6:14	Set
+sym	107:6:14-108:6:15	SymCloseBrace
+sym	109:6:16-111:6:18	SymArrow
+id	112:6:19-113:6:20	A
+sym	114:6:21-116:6:23	SymArrow
+id	117:6:24-118:6:25	A
+sym	119:7:1-119:7:1	SymVirtualSemi
+id	119:7:1-121:7:3	id
+sym	122:7:4-123:7:5	SymEqual
+sym	124:7:6-128:7:10	SymQuestionMark
+comment	130:9:1-165:9:36	-- testing ascii only double braces
+sym	166:10:1-166:10:1	SymVirtualSemi
+id	166:10:1-168:10:3	it
+sym	169:10:4-170:10:5	SymColon
+sym	171:10:6-172:10:7	SymOpenBrace
+id	172:10:7-173:10:8	A
+sym	174:10:9-175:10:10	SymColon
+id	176:10:11-179:10:14	Set
+sym	179:10:14-180:10:15	SymCloseBrace
+sym	181:10:16-183:10:18	SymDoubleOpenBrace False
+id	183:10:18-184:10:19	a
+sym	185:10:20-186:10:21	SymColon
+id	187:10:22-188:10:23	A
+sym	188:10:23-189:10:24	SymCloseBrace
+sym	189:10:24-190:10:25	SymCloseBrace
+sym	191:10:26-192:10:27	SymArrow
+id	193:10:28-194:10:29	A
+sym	195:10:30-196:10:31	SymArrow
+id	197:10:32-198:10:33	A
+sym	199:11:1-199:11:1	SymVirtualSemi
+id	199:11:1-201:11:3	it
+sym	202:11:4-203:11:5	SymEqual
+sym	204:11:6-208:11:10	SymQuestionMark
+sym	210:13:1-210:13:1	SymVirtualSemi
+kw	210:13:1-214:13:5	KwData
+id	215:13:6-216:13:7	B
+sym	217:13:8-218:13:9	SymColon
+id	219:13:10-222:13:13	Set
+kw	223:13:14-228:13:19	KwWhere
+sym	231:14:3-231:14:3	SymOpenVirtualBrace
+id	231:14:3-234:14:6	mkB
+sym	235:14:7-236:14:8	SymColon
+id	237:14:9-238:14:10	B
+sym	239:14:11-240:14:12	SymArrow
+id	241:14:13-242:14:14	B
+sym	243:14:15-244:14:16	SymArrow
+id	245:14:17-246:14:18	B
+comment	248:16:1-278:16:31	-- testing ascii only suffixes
+sym	279:17:1-279:17:1	SymCloseVirtualBrace
+sym	279:17:1-279:17:1	SymVirtualSemi
+id	279:17:1-283:17:5	left
+sym	284:17:6-285:17:7	SymColon
+id	286:17:8-287:17:9	B
+sym	288:17:10-289:17:11	SymArrow
+id	290:17:12-291:17:13	B
+sym	292:18:1-292:18:1	SymVirtualSemi
+id	292:18:1-296:18:5	left
+id	297:18:6-299:18:8	b1
+sym	300:18:9-301:18:10	SymEqual
+sym	302:18:11-306:18:15	SymQuestionMark
+sym	308:20:1-308:20:1	SymVirtualSemi
+kw	308:20:1-312:20:5	KwOpen
+kw	313:20:6-319:20:12	KwImport
+qid	320:20:13-341:20:34	320:20:13-325:20:18=Agda	325:20:18-333:20:26=Builtin	333:20:26-341:20:34=Equality
+comment	343:22:1-371:22:29	-- testing ascii only forall
+sym	372:23:1-372:23:1	SymVirtualSemi
+id	372:23:1-376:23:5	allq
+sym	377:23:6-378:23:7	SymColon
+sym	379:23:8-380:23:9	SymOpenParen
+kw	380:23:9-381:23:10	KwForall
+id	382:23:11-383:23:12	m
+id	384:23:13-385:23:14	n
+sym	386:23:15-387:23:16	SymArrow
+id	388:23:17-389:23:18	m
+id	390:23:19-391:23:20	≡
+id	392:23:21-393:23:22	n
+sym	393:23:22-394:23:23	SymCloseParen
+id	395:23:24-396:23:25	≡
+sym	397:23:26-401:23:30	SymQuestionMark
+sym	402:24:1-402:24:1	SymVirtualSemi
+id	402:24:1-406:24:5	allq
+sym	407:24:6-408:24:7	SymEqual
+id	409:24:8-413:24:12	refl
+#end	ok	101

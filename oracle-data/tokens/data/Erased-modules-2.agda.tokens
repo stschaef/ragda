@@ -1,0 +1,390 @@
+#agda-tokens	1
+#file	Erased-modules-2.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-22:1:22	--erasure
+sym	23:1:23-26:1:26	SymClosePragma
+sym	28:3:1-28:3:1	SymVirtualSemi
+kw	28:3:1-34:3:7	KwModule
+id	35:3:8-51:3:24	Erased-modules-2
+kw	52:3:25-57:3:30	KwWhere
+comment	59:5:1-104:5:46	-- Everything in this local module is erased.
+sym	106:7:1-106:7:1	SymOpenVirtualBrace
+sym	106:7:1-106:7:1	SymCloseVirtualBrace
+sym	106:7:1-106:7:1	SymVirtualSemi
+kw	106:7:1-112:7:7	KwModule
+sym	113:7:8-114:7:9	SymAs
+lit	114:7:9-115:7:10	LitNat	0
+id	116:7:11-117:7:12	M
+sym	118:7:13-119:7:14	SymOpenParen
+sym	119:7:14-120:7:15	SymAs
+lit	120:7:15-121:7:16	LitNat	0
+id	122:7:17-123:7:18	A
+sym	124:7:19-125:7:20	SymColon
+id	126:7:21-129:7:24	Set
+sym	129:7:24-130:7:25	SymCloseParen
+kw	131:7:26-136:7:31	KwWhere
+sym	140:9:3-140:9:3	SymOpenVirtualBrace
+id	140:9:3-141:9:4	B
+sym	142:9:5-143:9:6	SymColon
+id	144:9:7-147:9:10	Set
+sym	150:10:3-150:10:3	SymVirtualSemi
+id	150:10:3-151:10:4	B
+sym	152:10:5-153:10:6	SymEqual
+id	154:10:7-155:10:8	A
+comment	159:12:3-226:12:70	-- Also definitions inside the following module which is not marked
+comment	229:13:3-242:13:16	-- as erased.
+sym	246:15:3-246:15:3	SymVirtualSemi
+kw	246:15:3-252:15:9	KwModule
+id	253:15:10-255:15:12	M′
+kw	256:15:13-261:15:18	KwWhere
+sym	267:17:5-267:17:5	SymOpenVirtualBrace
+id	267:17:5-268:17:6	C
+sym	269:17:7-270:17:8	SymColon
+id	271:17:9-274:17:12	Set
+sym	279:18:5-279:18:5	SymVirtualSemi
+id	279:18:5-280:18:6	C
+sym	281:18:7-282:18:8	SymEqual
+id	283:18:9-284:18:10	A
+comment	288:20:3-334:20:49	-- Also the following pattern-matching lambda.
+sym	338:22:3-338:22:3	SymCloseVirtualBrace
+sym	338:22:3-338:22:3	SymVirtualSemi
+id	338:22:3-339:22:4	F
+sym	340:22:5-341:22:6	SymColon
+sym	342:22:7-343:22:8	SymAs
+lit	343:22:8-344:22:9	LitNat	0
+id	345:22:10-348:22:13	Set
+sym	349:22:14-350:22:15	SymArrow
+id	351:22:16-354:22:19	Set
+sym	357:23:3-357:23:3	SymVirtualSemi
+id	357:23:3-358:23:4	F
+sym	359:23:5-360:23:6	SymEqual
+sym	361:23:7-362:23:8	SymLambda
+sym	363:23:9-364:23:10	SymOpenBrace
+id	365:23:11-366:23:12	A
+sym	367:23:13-368:23:14	SymArrow
+id	369:23:15-370:23:16	A
+sym	371:23:17-372:23:18	SymCloseBrace
+comment	376:25:3-441:25:68	-- Also the following definitions/modules which are marked as not
+comment	444:26:3-460:26:19	-- being erased.
+sym	464:28:3-464:28:3	SymVirtualSemi
+sym	464:28:3-465:28:4	SymAs
+id	465:28:4-471:28:10	plenty
+id	472:28:11-473:28:12	D
+sym	474:28:13-475:28:14	SymColon
+id	476:28:15-479:28:18	Set
+sym	482:29:3-482:29:3	SymVirtualSemi
+id	482:29:3-483:29:4	D
+sym	484:29:5-485:29:6	SymEqual
+id	486:29:7-487:29:8	A
+sym	491:31:3-491:31:3	SymVirtualSemi
+id	491:31:3-492:31:4	G
+sym	493:31:5-494:31:6	SymColon
+sym	495:31:7-496:31:8	SymAs
+lit	496:31:8-497:31:9	LitNat	0
+id	498:31:10-501:31:13	Set
+sym	502:31:14-503:31:15	SymArrow
+id	504:31:16-507:31:19	Set
+sym	510:32:3-510:32:3	SymVirtualSemi
+id	510:32:3-511:32:4	G
+sym	512:32:5-513:32:6	SymEqual
+sym	514:32:7-515:32:8	SymLambda
+sym	516:32:9-517:32:10	SymAs
+id	517:32:10-518:32:11	ω
+sym	519:32:12-520:32:13	SymOpenBrace
+id	521:32:14-522:32:15	A
+sym	523:32:16-524:32:17	SymArrow
+id	525:32:18-526:32:19	A
+sym	527:32:20-528:32:21	SymCloseBrace
+sym	532:34:3-532:34:3	SymVirtualSemi
+kw	532:34:3-538:34:9	KwModule
+sym	539:34:10-540:34:11	SymAs
+id	540:34:11-541:34:12	ω
+id	542:34:13-544:34:15	M″
+kw	545:34:16-550:34:21	KwWhere
+comment	556:36:5-598:36:47	-- However, it is fine to use @ω in types.
+sym	604:38:5-604:38:5	SymOpenVirtualBrace
+id	604:38:5-605:38:6	C
+sym	606:38:7-607:38:8	SymColon
+sym	608:38:9-609:38:10	SymAs
+id	609:38:10-610:38:11	ω
+id	611:38:12-614:38:15	Set
+sym	615:38:16-616:38:17	SymArrow
+id	617:38:18-620:38:21	Set
+sym	625:39:5-625:39:5	SymVirtualSemi
+id	625:39:5-626:39:6	C
+sym	627:39:7-628:39:8	SymUnderscore
+sym	629:39:9-630:39:10	SymEqual
+id	631:39:11-632:39:12	A
+sym	636:41:3-636:41:3	SymCloseVirtualBrace
+sym	636:41:3-636:41:3	SymVirtualSemi
+kw	636:41:3-640:41:7	KwData
+sym	641:41:8-642:41:9	SymAs
+id	642:41:9-643:41:10	ω
+id	644:41:11-645:41:12	E
+sym	646:41:13-647:41:14	SymColon
+id	648:41:15-651:41:18	Set
+kw	652:41:19-657:41:24	KwWhere
+sym	662:42:5-662:42:5	SymOpenVirtualBrace
+sym	662:42:5-663:42:6	SymAs
+id	663:42:6-669:42:12	plenty
+id	670:42:13-671:42:14	c
+sym	672:42:15-673:42:16	SymColon
+id	674:42:17-675:42:18	E
+sym	679:44:3-679:44:3	SymCloseVirtualBrace
+sym	679:44:3-679:44:3	SymVirtualSemi
+kw	679:44:3-685:44:9	KwRecord
+sym	686:44:10-687:44:11	SymAs
+id	687:44:11-688:44:12	ω
+id	689:44:13-690:44:14	R
+sym	691:44:15-692:44:16	SymColon
+id	693:44:17-697:44:21	Set₁
+kw	698:44:22-703:44:27	KwWhere
+sym	708:45:5-708:45:5	SymOpenVirtualBrace
+kw	708:45:5-719:45:16	KwConstructor
+id	720:45:17-721:45:18	q
+sym	726:46:5-726:46:5	SymVirtualSemi
+kw	726:46:5-731:46:10	KwField
+sym	738:47:7-738:47:7	SymOpenVirtualBrace
+sym	738:47:7-739:47:8	SymAs
+id	739:47:8-740:47:9	ω
+id	741:47:10-742:47:11	C
+sym	743:47:12-744:47:13	SymColon
+id	745:47:14-748:47:17	Set
+sym	754:49:5-754:49:5	SymCloseVirtualBrace
+sym	754:49:5-754:49:5	SymVirtualSemi
+sym	754:49:5-755:49:6	SymAs
+id	755:49:6-761:49:12	plenty
+id	762:49:13-764:49:15	C′
+sym	765:49:16-766:49:17	SymColon
+id	767:49:18-770:49:21	Set
+sym	775:50:5-775:50:5	SymVirtualSemi
+id	775:50:5-777:50:7	C′
+sym	778:50:8-779:50:9	SymEqual
+id	780:50:10-782:50:12	C″
+kw	789:51:7-795:51:13	KwModule
+sym	796:51:14-797:51:15	SymAs
+id	797:51:15-798:51:16	ω
+sym	799:51:17-800:51:18	SymUnderscore
+kw	801:51:19-806:51:24	KwWhere
+sym	815:52:9-815:52:9	SymOpenVirtualBrace
+id	815:52:9-817:52:11	C″
+sym	818:52:12-819:52:13	SymEqual
+id	820:52:14-821:52:15	C
+comment	823:54:1-888:54:66	-- If an erased module is opened "publicly", then the re-exported
+comment	889:55:1-915:55:27	-- definitions are erased.
+sym	917:57:1-917:57:1	SymCloseVirtualBrace
+sym	917:57:1-917:57:1	SymCloseVirtualBrace
+sym	917:57:1-917:57:1	SymCloseVirtualBrace
+sym	917:57:1-917:57:1	SymVirtualSemi
+kw	917:57:1-923:57:7	KwImport
+qid	924:57:8-941:57:25	924:57:8-929:57:13=Agda	929:57:13-937:57:21=Builtin	937:57:21-941:57:25=Bool
+sym	942:58:1-942:58:1	SymVirtualSemi
+kw	942:58:1-946:58:5	KwOpen
+kw	947:58:6-953:58:12	KwModule
+sym	954:58:13-955:58:14	SymAs
+lit	955:58:14-956:58:15	LitNat	0
+id	957:58:16-958:58:17	B
+sym	959:58:18-960:58:19	SymEqual
+qid	961:58:20-978:58:37	961:58:20-966:58:25=Agda	966:58:25-974:58:33=Builtin	974:58:33-978:58:37=Bool
+kw	979:58:38-985:58:44	KwPublic
+sym	987:60:1-987:60:1	SymVirtualSemi
+sym	987:60:1-988:60:2	SymAs
+lit	988:60:2-989:60:3	LitNat	0
+sym	990:60:4-991:60:5	SymUnderscore
+sym	992:60:6-993:60:7	SymColon
+id	994:60:8-998:60:12	Bool
+sym	999:61:1-999:61:1	SymVirtualSemi
+sym	999:61:1-1000:61:2	SymUnderscore
+sym	1001:61:3-1002:61:4	SymEqual
+id	1003:61:5-1007:61:9	true
+comment	1009:63:1-1075:63:67	-- Erased modules can be used to instantiate erased record fields.
+sym	1077:65:1-1077:65:1	SymVirtualSemi
+kw	1077:65:1-1083:65:7	KwRecord
+id	1084:65:8-1085:65:9	R
+sym	1086:65:10-1087:65:11	SymColon
+id	1088:65:12-1092:65:16	Set₂
+kw	1093:65:17-1098:65:22	KwWhere
+sym	1101:66:3-1101:66:3	SymOpenVirtualBrace
+kw	1101:66:3-1106:66:8	KwField
+sym	1111:67:5-1111:67:5	SymOpenVirtualBrace
+id	1111:67:5-1112:67:6	A
+sym	1116:67:10-1117:67:11	SymColon
+id	1118:67:12-1122:67:16	Set₁
+sym	1127:68:5-1127:68:5	SymVirtualSemi
+sym	1127:68:5-1128:68:6	SymAs
+lit	1128:68:6-1129:68:7	LitNat	0
+id	1130:68:8-1131:68:9	B
+sym	1132:68:10-1133:68:11	SymColon
+sym	1134:68:12-1135:68:13	SymAs
+lit	1135:68:13-1136:68:14	LitNat	0
+id	1137:68:15-1138:68:16	A
+sym	1139:68:17-1140:68:18	SymArrow
+id	1141:68:19-1142:68:20	A
+sym	1144:70:1-1144:70:1	SymCloseVirtualBrace
+sym	1144:70:1-1144:70:1	SymCloseVirtualBrace
+sym	1144:70:1-1144:70:1	SymVirtualSemi
+id	1144:70:1-1145:70:2	r
+sym	1146:70:3-1147:70:4	SymColon
+id	1148:70:5-1149:70:6	R
+sym	1150:71:1-1150:71:1	SymVirtualSemi
+id	1150:71:1-1151:71:2	r
+sym	1152:71:3-1153:71:4	SymEqual
+kw	1154:71:5-1160:71:11	KwRecord
+sym	1161:71:12-1162:71:13	SymOpenBrace
+id	1163:71:14-1164:71:15	A
+sym	1165:71:16-1166:71:17	SymEqual
+id	1167:71:18-1170:71:21	Set
+sym	1170:71:21-1171:71:22	SymSemi
+id	1172:71:23-1173:71:24	M
+sym	1174:71:25-1175:71:26	SymCloseBrace
+comment	1177:73:1-1240:73:64	-- Everything in the following anonymous module is also erased.
+sym	1242:75:1-1242:75:1	SymVirtualSemi
+kw	1242:75:1-1248:75:7	KwModule
+sym	1249:75:8-1250:75:9	SymAs
+lit	1250:75:9-1251:75:10	LitNat	0
+sym	1252:75:11-1253:75:12	SymUnderscore
+kw	1254:75:13-1259:75:18	KwWhere
+sym	1263:77:3-1263:77:3	SymOpenVirtualBrace
+id	1263:77:3-1264:77:4	F
+sym	1265:77:5-1266:77:6	SymColon
+sym	1267:77:7-1268:77:8	SymAs
+lit	1268:77:8-1269:77:9	LitNat	0
+id	1270:77:10-1273:77:13	Set
+sym	1274:77:14-1275:77:15	SymArrow
+id	1276:77:16-1279:77:19	Set
+sym	1282:78:3-1282:78:3	SymVirtualSemi
+id	1282:78:3-1283:78:4	F
+id	1284:78:5-1285:78:6	A
+sym	1286:78:7-1287:78:8	SymEqual
+id	1288:78:9-1289:78:10	A
+sym	1291:80:1-1291:80:1	SymCloseVirtualBrace
+sym	1291:80:1-1291:80:1	SymVirtualSemi
+id	1291:80:1-1292:80:2	G
+sym	1293:80:3-1294:80:4	SymColon
+id	1295:80:5-1299:80:9	Set₁
+sym	1300:81:1-1300:81:1	SymVirtualSemi
+id	1300:81:1-1301:81:2	G
+sym	1302:81:3-1303:81:4	SymEqual
+id	1304:81:5-1307:81:8	Set
+comment	1310:82:3-1354:82:47	-- Everything in the where module is erased.
+kw	1357:83:3-1363:83:9	KwModule
+sym	1364:83:10-1365:83:11	SymAs
+lit	1365:83:11-1366:83:12	LitNat	0
+sym	1367:83:13-1368:83:14	SymUnderscore
+kw	1369:83:15-1374:83:20	KwWhere
+sym	1380:85:5-1380:85:5	SymOpenVirtualBrace
+id	1380:85:5-1381:85:6	H
+sym	1382:85:7-1383:85:8	SymColon
+sym	1384:85:9-1385:85:10	SymAs
+lit	1385:85:10-1386:85:11	LitNat	0
+id	1387:85:12-1390:85:15	Set
+sym	1391:85:16-1392:85:17	SymArrow
+id	1393:85:18-1396:85:21	Set
+sym	1401:86:5-1401:86:5	SymVirtualSemi
+id	1401:86:5-1402:86:6	H
+id	1403:86:7-1404:86:8	A
+sym	1405:86:9-1406:86:10	SymEqual
+id	1407:86:11-1408:86:12	A
+comment	1414:88:5-1458:88:49	-- Even if it is marked as not being erased.
+sym	1464:90:5-1464:90:5	SymVirtualSemi
+sym	1464:90:5-1465:90:6	SymAs
+id	1465:90:6-1466:90:7	ω
+id	1467:90:8-1468:90:9	I
+sym	1469:90:10-1470:90:11	SymColon
+sym	1471:90:12-1472:90:13	SymAs
+lit	1472:90:13-1473:90:14	LitNat	0
+id	1474:90:15-1477:90:18	Set
+sym	1478:90:19-1479:90:20	SymArrow
+id	1480:90:21-1483:90:24	Set
+sym	1488:91:5-1488:91:5	SymVirtualSemi
+id	1488:91:5-1489:91:6	I
+id	1490:91:7-1491:91:8	A
+sym	1492:91:9-1493:91:10	SymEqual
+id	1494:91:11-1495:91:12	A
+sym	1497:93:1-1497:93:1	SymCloseVirtualBrace
+sym	1497:93:1-1497:93:1	SymVirtualSemi
+kw	1497:93:1-1503:93:7	KwRecord
+id	1504:93:8-1510:93:14	Erased
+sym	1511:93:15-1512:93:16	SymOpenParen
+sym	1512:93:16-1513:93:17	SymAs
+lit	1513:93:17-1514:93:18	LitNat	0
+id	1515:93:19-1516:93:20	A
+sym	1517:93:21-1518:93:22	SymColon
+id	1519:93:23-1522:93:26	Set
+sym	1522:93:26-1523:93:27	SymCloseParen
+sym	1524:93:28-1525:93:29	SymColon
+id	1526:93:30-1529:93:33	Set
+kw	1530:93:34-1535:93:39	KwWhere
+sym	1538:94:3-1538:94:3	SymOpenVirtualBrace
+kw	1538:94:3-1543:94:8	KwField
+sym	1548:95:5-1548:95:5	SymOpenVirtualBrace
+sym	1548:95:5-1549:95:6	SymAs
+lit	1549:95:6-1550:95:7	LitNat	0
+id	1551:95:8-1557:95:14	erased
+sym	1558:95:15-1559:95:16	SymColon
+id	1560:95:17-1561:95:18	A
+comment	1563:97:1-1604:97:42	-- Everything in the module M′ is erased.
+sym	1606:99:1-1606:99:1	SymCloseVirtualBrace
+sym	1606:99:1-1606:99:1	SymCloseVirtualBrace
+sym	1606:99:1-1606:99:1	SymVirtualSemi
+id	1606:99:1-1607:99:2	J
+sym	1608:99:3-1609:99:4	SymColon
+sym	1610:99:5-1611:99:6	SymAs
+lit	1611:99:6-1612:99:7	LitNat	0
+id	1613:99:8-1616:99:11	Set
+sym	1617:99:12-1618:99:13	SymArrow
+id	1619:99:14-1622:99:17	Set
+sym	1623:100:1-1623:100:1	SymVirtualSemi
+id	1623:100:1-1624:100:2	J
+id	1625:100:3-1626:100:4	A
+sym	1627:100:5-1628:100:6	SymEqual
+kw	1629:100:7-1632:100:10	KwLet
+sym	1633:100:11-1633:100:11	SymOpenVirtualBrace
+kw	1633:100:11-1639:100:17	KwModule
+sym	1640:100:18-1641:100:19	SymAs
+lit	1641:100:19-1642:100:20	LitNat	0
+id	1643:100:21-1645:100:23	M′
+sym	1646:100:24-1647:100:25	SymEqual
+id	1648:100:26-1649:100:27	M
+id	1650:100:28-1651:100:29	A
+kw	1652:100:30-1654:100:32	KwIn
+id	1655:100:33-1661:100:39	Erased
+qid	1662:100:40-1666:100:44	1662:100:40-1665:100:43=M′	1665:100:43-1666:100:44=B
+comment	1668:102:1-1709:102:42	-- Everything in the module M₁ is erased.
+sym	1711:104:1-1711:104:1	SymCloseVirtualBrace
+sym	1711:104:1-1711:104:1	SymVirtualSemi
+kw	1711:104:1-1717:104:7	KwModule
+sym	1718:104:8-1719:104:9	SymAs
+lit	1719:104:9-1720:104:10	LitNat	0
+id	1721:104:11-1723:104:13	M₁
+sym	1724:104:14-1725:104:15	SymOpenParen
+id	1725:104:15-1726:104:16	A
+sym	1727:104:17-1728:104:18	SymColon
+id	1729:104:19-1732:104:22	Set
+sym	1732:104:22-1733:104:23	SymCloseParen
+sym	1734:104:24-1735:104:25	SymEqual
+id	1736:104:26-1737:104:27	M
+id	1738:104:28-1739:104:29	A
+comment	1741:106:1-1810:106:70	-- Everything in the module M₂ is erased. It is fine to use an erased
+comment	1811:107:1-1881:107:71	-- argument when instantiating M₁, even though the only argument of M₁
+comment	1882:108:1-1899:108:18	-- is not erased.
+sym	1901:110:1-1901:110:1	SymVirtualSemi
+kw	1901:110:1-1905:110:5	KwOpen
+kw	1906:110:6-1912:110:12	KwModule
+sym	1913:110:13-1914:110:14	SymAs
+lit	1914:110:14-1915:110:15	LitNat	0
+id	1916:110:16-1918:110:18	M₂
+sym	1919:110:19-1920:110:20	SymOpenParen
+sym	1920:110:20-1921:110:21	SymAs
+lit	1921:110:21-1922:110:22	LitNat	0
+id	1923:110:23-1924:110:24	A
+sym	1925:110:25-1926:110:26	SymColon
+id	1927:110:27-1930:110:30	Set
+sym	1930:110:30-1931:110:31	SymCloseParen
+sym	1932:110:32-1933:110:33	SymEqual
+id	1934:110:34-1936:110:36	M₁
+id	1937:110:37-1938:110:38	A
+#end	ok	386

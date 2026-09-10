@@ -1,0 +1,154 @@
+#agda-tokens	1
+#file	interaction/Issue1534.agda
+#filetype	AgdaFileType
+comment	1:1:1-48:1:48	-- Andreas, 2015-07-16, issue reported by Nisse
+sym	50:3:1-50:3:1	SymOpenVirtualBrace
+kw	50:3:1-59:3:10	KwPostulate
+sym	62:4:3-62:4:3	SymOpenVirtualBrace
+id	62:4:3-63:4:4	A
+sym	66:4:7-67:4:8	SymColon
+id	68:4:9-72:4:13	Set₁
+sym	75:5:3-75:5:3	SymVirtualSemi
+id	75:5:3-76:5:4	P
+sym	79:5:7-80:5:8	SymColon
+id	81:5:9-82:5:10	A
+sym	83:5:11-84:5:12	SymArrow
+id	85:5:13-89:5:17	Set₁
+sym	92:6:3-92:6:3	SymVirtualSemi
+id	92:6:3-93:6:4	T
+sym	96:6:7-97:6:8	SymColon
+id	98:6:9-102:6:13	Set₁
+sym	103:6:14-104:6:15	SymArrow
+id	105:6:16-109:6:20	Set₁
+sym	112:7:3-112:7:3	SymVirtualSemi
+id	112:7:3-113:7:4	Σ
+sym	116:7:7-117:7:8	SymColon
+sym	118:7:9-119:7:10	SymOpenParen
+id	119:7:10-120:7:11	A
+sym	121:7:12-122:7:13	SymColon
+id	123:7:14-127:7:18	Set₁
+sym	127:7:18-128:7:19	SymCloseParen
+sym	129:7:20-130:7:21	SymArrow
+sym	131:7:22-132:7:23	SymOpenParen
+id	132:7:23-133:7:24	A
+sym	134:7:25-135:7:26	SymArrow
+id	136:7:27-140:7:31	Set₁
+sym	140:7:31-141:7:32	SymCloseParen
+sym	142:7:33-143:7:34	SymArrow
+id	144:7:35-148:7:39	Set₁
+sym	151:8:3-151:8:3	SymVirtualSemi
+id	151:8:3-154:8:6	T-Σ
+sym	155:8:7-156:8:8	SymColon
+sym	157:8:9-158:8:10	SymOpenBrace
+id	158:8:10-159:8:11	A
+sym	160:8:12-161:8:13	SymColon
+id	162:8:14-166:8:18	Set₁
+sym	166:8:18-167:8:19	SymCloseBrace
+sym	168:8:20-169:8:21	SymOpenBrace
+id	169:8:21-170:8:22	B
+sym	171:8:23-172:8:24	SymColon
+id	173:8:25-174:8:26	A
+sym	175:8:27-176:8:28	SymArrow
+id	177:8:29-181:8:33	Set₁
+sym	181:8:33-182:8:34	SymCloseBrace
+sym	183:8:35-184:8:36	SymArrow
+sym	185:8:37-186:8:38	SymOpenParen
+kw	186:8:38-187:8:39	KwForall
+id	188:8:40-189:8:41	x
+sym	190:8:42-191:8:43	SymArrow
+id	192:8:44-193:8:45	T
+sym	194:8:46-195:8:47	SymOpenParen
+id	195:8:47-196:8:48	B
+id	197:8:49-198:8:50	x
+sym	198:8:50-199:8:51	SymCloseParen
+sym	199:8:51-200:8:52	SymCloseParen
+sym	201:8:53-202:8:54	SymArrow
+id	203:8:55-204:8:56	T
+sym	205:8:57-206:8:58	SymOpenParen
+id	206:8:58-207:8:59	Σ
+id	208:8:60-209:8:61	A
+id	210:8:62-211:8:63	B
+sym	211:8:63-212:8:64	SymCloseParen
+sym	214:10:1-214:10:1	SymCloseVirtualBrace
+sym	214:10:1-214:10:1	SymVirtualSemi
+id	214:10:1-215:10:2	t
+sym	216:10:3-217:10:4	SymColon
+id	218:10:5-219:10:6	T
+sym	220:10:7-221:10:8	SymOpenParen
+id	221:10:8-222:10:9	Σ
+id	223:10:10-226:10:13	Set
+sym	227:10:14-228:10:15	SymLambda
+sym	229:10:16-230:10:17	SymUnderscore
+sym	231:10:18-232:10:19	SymArrow
+id	233:10:20-234:10:21	Σ
+sym	235:10:22-236:10:23	SymOpenParen
+id	236:10:23-237:10:24	A
+sym	238:10:25-239:10:26	SymArrow
+id	240:10:27-241:10:28	A
+sym	241:10:28-242:10:29	SymCloseParen
+sym	243:10:30-244:10:31	SymLambda
+id	245:10:32-246:10:33	f
+sym	247:10:34-248:10:35	SymArrow
+id	249:10:36-250:10:37	Σ
+sym	251:10:38-252:10:39	SymOpenParen
+kw	252:10:39-253:10:40	KwForall
+id	254:10:41-256:10:43	x₁
+sym	257:10:44-258:10:45	SymArrow
+id	259:10:46-260:10:47	P
+sym	261:10:48-262:10:49	SymOpenParen
+id	262:10:49-263:10:50	f
+id	264:10:51-266:10:53	x₁
+sym	266:10:53-267:10:54	SymCloseParen
+sym	267:10:54-268:10:55	SymCloseParen
+sym	269:10:56-270:10:57	SymLambda
+sym	271:10:58-272:10:59	SymUnderscore
+sym	273:10:60-274:10:61	SymArrow
+id	275:10:62-278:10:65	Set
+sym	278:10:65-279:10:66	SymCloseParen
+sym	280:11:1-280:11:1	SymVirtualSemi
+id	280:11:1-281:11:2	t
+sym	282:11:3-283:11:4	SymEqual
+id	284:11:5-287:11:8	T-Σ
+sym	288:11:9-289:11:10	SymLambda
+sym	290:11:11-291:11:12	SymUnderscore
+sym	292:11:13-293:11:14	SymArrow
+id	294:11:15-297:11:18	T-Σ
+sym	298:11:19-299:11:20	SymLambda
+sym	300:11:21-301:11:22	SymUnderscore
+sym	302:11:23-303:11:24	SymArrow
+id	304:11:25-307:11:28	T-Σ
+sym	308:11:29-312:11:33	SymQuestionMark
+comment	314:13:1-321:13:8	-- WAS:
+comment	322:14:1-347:14:26	-- Goal type and context:
+comment	348:15:1-350:15:3	--
+comment	351:16:1-396:16:46	--   Goal: (x : (x₁ : A) → P (x₁ x₁)) → T Set
+comment	397:17:1-462:17:66	--   ————————————————————————————————————————————————————————————
+comment	463:18:1-478:18:16	--   x₁ : A → A
+comment	479:19:1-492:19:14	--   x  : Set
+comment	493:20:1-495:20:3	--
+comment	496:21:1-528:21:33	-- Note the application "x₁ x₁".
+comment	530:23:1-542:23:13	-- EXPECTED:
+comment	543:24:1-587:24:45	-- Goal: (x : (x₁ : A) → P (.x₁ x₁)) → T Set
+comment	588:25:1-651:25:64	-- ————————————————————————————————————————————————————————————
+comment	652:26:1-666:26:15	-- .x₁ : A → A
+comment	667:27:1-679:27:13	-- .x  : Set
+sym	682:30:1-682:30:1	SymVirtualSemi
+id	682:30:1-684:30:3	id
+sym	685:30:4-686:30:5	SymColon
+sym	687:30:6-688:30:7	SymOpenParen
+id	688:30:7-689:30:8	x
+sym	690:30:9-691:30:10	SymColon
+id	692:30:11-693:30:12	A
+sym	693:30:12-694:30:13	SymCloseParen
+sym	695:30:14-696:30:15	SymArrow
+id	697:30:16-698:30:17	A
+comment	699:31:1-741:31:43	-- id _ = {!!}      -- Context displays .x
+sym	742:32:1-742:32:1	SymVirtualSemi
+id	742:32:1-744:32:3	id
+sym	745:32:4-746:32:5	SymEqual
+sym	747:32:6-748:32:7	SymLambda
+sym	749:32:8-750:32:9	SymUnderscore
+sym	751:32:10-752:32:11	SymArrow
+sym	753:32:12-757:32:16	SymQuestionMark
+comment	759:32:18-787:32:46	-- Context should display .x
+#end	ok	150

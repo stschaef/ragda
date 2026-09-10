@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Issue1815.agda
+#filetype	AgdaFileType
+comment	1:1:1-55:1:55	-- Andreas, 2016-02-09, issue reported by Wolfram Kahl
+comment	56:2:1-106:2:51	-- Regression, introduced by the fix of issue 1759
+sym	108:4:1-108:4:1	SymOpenVirtualBrace
+kw	108:4:1-114:4:7	KwModule
+id	115:4:8-124:4:17	Issue1815
+kw	125:4:18-130:4:23	KwWhere
+sym	132:6:1-132:6:1	SymOpenVirtualBrace
+sym	132:6:1-132:6:1	SymCloseVirtualBrace
+sym	132:6:1-132:6:1	SymVirtualSemi
+kw	132:6:1-138:6:7	KwModule
+sym	139:6:8-140:6:9	SymUnderscore
+sym	141:6:10-142:6:11	SymOpenParen
+id	142:6:11-143:6:12	A
+sym	144:6:13-145:6:14	SymColon
+id	146:6:15-149:6:18	Set
+sym	149:6:18-150:6:19	SymCloseParen
+kw	151:6:20-156:6:25	KwWhere
+sym	160:8:3-160:8:3	SymOpenVirtualBrace
+kw	160:8:3-166:8:9	KwRecord
+id	167:8:10-169:8:12	R1
+sym	170:8:13-171:8:14	SymColon
+id	172:8:15-175:8:18	Set
+kw	176:8:19-181:8:24	KwWhere
+sym	186:9:5-186:9:5	SymOpenVirtualBrace
+kw	186:9:5-191:9:10	KwField
+sym	192:9:11-192:9:11	SymOpenVirtualBrace
+id	192:9:11-194:9:13	f1
+sym	195:9:14-196:9:15	SymColon
+id	197:9:16-198:9:17	A
+sym	202:11:3-202:11:3	SymCloseVirtualBrace
+sym	202:11:3-202:11:3	SymCloseVirtualBrace
+sym	202:11:3-202:11:3	SymVirtualSemi
+kw	202:11:3-208:11:9	KwRecord
+id	209:11:10-211:11:12	R2
+sym	212:11:13-213:11:14	SymColon
+id	214:11:15-217:11:18	Set
+kw	218:11:19-223:11:24	KwWhere
+sym	228:12:5-228:12:5	SymOpenVirtualBrace
+kw	228:12:5-233:12:10	KwField
+sym	234:12:11-234:12:11	SymOpenVirtualBrace
+id	234:12:11-236:12:13	f2
+sym	237:12:14-238:12:15	SymColon
+id	239:12:16-241:12:18	R1
+sym	246:13:5-246:13:5	SymCloseVirtualBrace
+sym	246:13:5-246:13:5	SymVirtualSemi
+kw	246:13:5-250:13:9	KwOpen
+id	251:13:10-253:13:12	R1
+id	254:13:13-256:13:15	f2
+kw	257:13:16-263:13:22	KwPublic
+comment	265:15:1-319:15:55	-- Parameter A is hidden in type of field f1 in R1 ...
+sym	320:16:1-320:16:1	SymCloseVirtualBrace
+sym	320:16:1-320:16:1	SymCloseVirtualBrace
+sym	320:16:1-320:16:1	SymVirtualSemi
+id	320:16:1-325:16:6	test1
+sym	326:16:7-327:16:8	SymColon
+kw	328:16:9-329:16:10	KwForall
+id	330:16:11-331:16:12	A
+sym	332:16:13-333:16:14	SymOpenParen
+id	333:16:14-334:16:15	r
+sym	335:16:16-336:16:17	SymColon
+id	337:16:18-339:16:20	R1
+id	340:16:21-341:16:22	A
+sym	341:16:22-342:16:23	SymCloseParen
+sym	343:16:24-344:16:25	SymArrow
+id	345:16:26-346:16:27	A
+sym	347:17:1-347:17:1	SymVirtualSemi
+id	347:17:1-352:17:6	test1
+id	353:17:7-354:17:8	A
+id	355:17:9-356:17:10	r
+sym	357:17:11-358:17:12	SymEqual
+qid	359:17:13-364:17:18	359:17:13-362:17:16=R1	362:17:16-364:17:18=f1
+id	365:17:19-366:17:20	r
+comment	368:19:1-427:19:60	-- ... and should be so in the type of field f1 in R2, too.
+sym	428:20:1-428:20:1	SymVirtualSemi
+id	428:20:1-433:20:6	test2
+sym	434:20:7-435:20:8	SymColon
+kw	436:20:9-437:20:10	KwForall
+id	438:20:11-439:20:12	A
+sym	440:20:13-441:20:14	SymOpenParen
+id	441:20:14-442:20:15	r
+sym	443:20:16-444:20:17	SymColon
+id	445:20:18-447:20:20	R2
+id	448:20:21-449:20:22	A
+sym	449:20:22-450:20:23	SymCloseParen
+sym	451:20:24-452:20:25	SymArrow
+id	453:20:26-454:20:27	A
+sym	455:21:1-455:21:1	SymVirtualSemi
+id	455:21:1-460:21:6	test2
+id	461:21:7-462:21:8	A
+id	463:21:9-464:21:10	r
+sym	465:21:11-466:21:12	SymEqual
+qid	467:21:13-472:21:18	467:21:13-470:21:16=R2	470:21:16-472:21:18=f1
+id	473:21:19-474:21:20	r
+#end	ok	93

@@ -1,0 +1,109 @@
+#agda-tokens	1
+#file	Issue2405.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2017-01-14, issue #2405 reported by m0davis
+comment	57:2:1-110:2:54	-- Instance not found due to regression introduced by
+comment	111:3:1-135:3:25	-- parameter-refinement.
+comment	137:5:1-171:5:35	-- {-# OPTIONS --show-implicit #-}
+comment	172:6:1-208:6:37	-- {-# OPTIONS -v tc.instance:70 #-}
+comment	209:7:1-248:7:40	-- {-# OPTIONS -v tc.meta.assign:40 #-}
+comment	249:8:1-281:8:33	-- {-# OPTIONS -v tc.conv:40 #-}
+comment	282:9:1-320:9:39	-- {-# OPTIONS -v tc.sig.param:100 #-}
+sym	322:11:1-322:11:1	SymOpenVirtualBrace
+kw	322:11:1-331:11:10	KwPostulate
+sym	334:12:3-334:12:3	SymOpenVirtualBrace
+id	334:12:3-335:12:4	R
+sym	336:12:5-337:12:6	SymColon
+id	338:12:7-341:12:10	Set
+sym	342:12:11-343:12:12	SymArrow
+id	344:12:13-347:12:16	Set
+sym	350:13:3-350:13:3	SymVirtualSemi
+id	350:13:3-351:13:4	S
+sym	352:13:5-353:13:6	SymColon
+sym	354:13:7-355:13:8	SymOpenParen
+id	355:13:8-356:13:9	F
+sym	357:13:10-358:13:11	SymColon
+id	359:13:12-362:13:15	Set
+sym	363:13:16-364:13:17	SymArrow
+id	365:13:18-368:13:21	Set
+sym	368:13:21-369:13:22	SymCloseParen
+sym	370:13:23-371:13:24	SymDoubleOpenBrace True
+sym	372:13:25-373:13:26	SymUnderscore
+sym	374:13:27-375:13:28	SymColon
+sym	376:13:29-377:13:30	SymOpenBrace
+id	377:13:30-378:13:31	A
+sym	379:13:32-380:13:33	SymColon
+id	381:13:34-384:13:37	Set
+sym	384:13:37-385:13:38	SymCloseBrace
+sym	386:13:39-387:13:40	SymArrow
+id	388:13:41-389:13:42	R
+sym	390:13:43-391:13:44	SymOpenParen
+id	391:13:44-392:13:45	F
+id	393:13:46-394:13:47	A
+sym	394:13:47-395:13:48	SymCloseParen
+sym	396:13:49-397:13:50	SymDoubleCloseBrace True
+sym	398:13:51-399:13:52	SymArrow
+id	400:13:53-403:13:56	Set
+sym	405:15:1-405:15:1	SymCloseVirtualBrace
+sym	405:15:1-405:15:1	SymVirtualSemi
+kw	405:15:1-411:15:7	KwModule
+id	412:15:8-414:15:10	M1
+sym	415:15:11-416:15:12	SymOpenParen
+id	416:15:12-417:15:13	X
+sym	418:15:14-419:15:15	SymColon
+id	420:15:16-423:15:19	Set
+sym	423:15:19-424:15:20	SymCloseParen
+kw	425:15:21-430:15:26	KwWhere
+sym	433:16:3-433:16:3	SymOpenVirtualBrace
+kw	433:16:3-442:16:12	KwPostulate
+sym	447:17:5-447:17:5	SymOpenVirtualBrace
+id	447:17:5-448:17:6	F
+sym	449:17:7-450:17:8	SymColon
+id	451:17:9-454:17:12	Set
+sym	455:17:13-456:17:14	SymArrow
+id	457:17:15-460:17:18	Set
+sym	465:18:5-465:18:5	SymVirtualSemi
+kw	465:18:5-473:18:13	KwInstance
+sym	474:18:14-474:18:14	SymOpenVirtualBrace
+id	474:18:14-476:18:16	Ri
+sym	477:18:17-478:18:18	SymColon
+sym	479:18:19-480:18:20	SymOpenBrace
+id	480:18:20-481:18:21	A
+sym	482:18:22-483:18:23	SymColon
+id	484:18:24-487:18:27	Set
+sym	487:18:27-488:18:28	SymCloseBrace
+sym	489:18:29-490:18:30	SymArrow
+id	491:18:31-492:18:32	R
+sym	493:18:33-494:18:34	SymOpenParen
+id	494:18:34-495:18:35	F
+id	496:18:36-497:18:37	A
+sym	497:18:37-498:18:38	SymCloseParen
+sym	503:19:5-503:19:5	SymCloseVirtualBrace
+sym	503:19:5-503:19:5	SymVirtualSemi
+id	503:19:5-511:19:13	Si-works
+sym	512:19:14-513:19:15	SymColon
+id	514:19:16-515:19:17	S
+id	516:19:18-517:19:19	F
+sym	518:19:20-519:19:21	SymDoubleOpenBrace True
+id	520:19:22-522:19:24	Ri
+sym	523:19:25-524:19:26	SymDoubleCloseBrace True
+sym	529:20:5-529:20:5	SymVirtualSemi
+id	529:20:5-536:20:12	Si-test
+sym	538:20:14-539:20:15	SymColon
+id	540:20:16-541:20:17	S
+id	542:20:18-543:20:19	F
+comment	545:22:1-552:22:8	-- WAS:
+comment	553:23:1-606:23:54	-- No instance of type R (F A) was found in scope. -}
+comment	607:24:1-609:24:3	--
+comment	610:25:1-623:25:14	-- candidate:
+comment	624:26:1-660:26:37	--   Ri X    : (A : Set) → R (F X A)
+comment	661:27:1-697:27:37	--   Ri 0    : Π Set λ A → R (F 1 0)
+comment	698:28:1-729:28:32	--   Ri 0 _A : R (F 0 (_A 1 0))
+comment	730:29:1-738:29:9	-- goal:
+comment	739:30:1-755:30:17	--   getMetaType
+comment	756:31:1-788:31:33	--   ? : (X A : Set) → R (F X A)
+comment	789:32:1-832:32:44	--   ? : Π Set λ X → Pi Set λ A → R (F 1 0)
+comment	833:33:1-849:33:17	--   ? : R (F A)
+comment	850:34:1-868:34:19	--   ? : R (F 1 0)
+comment	870:36:1-888:36:19	-- Should succeed.
+#end	ok	105

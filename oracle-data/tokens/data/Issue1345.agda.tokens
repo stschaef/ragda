@@ -1,0 +1,123 @@
+#agda-tokens	1
+#file	Issue1345.agda
+#filetype	AgdaFileType
+comment	1:1:1-31:1:31	-- {-# OPTIONS -v reify:80 #-}
+sym	33:3:1-33:3:1	SymOpenVirtualBrace
+kw	33:3:1-37:3:5	KwOpen
+kw	38:3:6-44:3:12	KwImport
+qid	45:3:13-59:3:27	45:3:13-52:3:20=Common	52:3:20-59:3:27=Prelude
+sym	60:4:1-60:4:1	SymVirtualSemi
+kw	60:4:1-64:4:5	KwOpen
+kw	65:4:6-71:4:12	KwImport
+qid	72:4:13-89:4:30	72:4:13-79:4:20=Common	79:4:20-89:4:30=Reflection
+sym	90:5:1-90:5:1	SymVirtualSemi
+kw	90:5:1-94:5:5	KwOpen
+kw	95:5:6-101:5:12	KwImport
+qid	102:5:13-117:5:28	102:5:13-109:5:20=Common	109:5:20-117:5:28=Equality
+sym	118:6:1-118:6:1	SymVirtualSemi
+kw	118:6:1-122:6:5	KwOpen
+kw	123:6:6-129:6:12	KwImport
+qid	130:6:13-148:6:31	130:6:13-135:6:18=Agda	135:6:18-143:6:26=Builtin	143:6:26-148:6:31=Sigma
+sym	150:8:1-150:8:1	SymVirtualSemi
+kw	150:8:1-156:8:7	KwModule
+id	157:8:8-166:8:17	Issue1345
+sym	167:8:18-168:8:19	SymOpenParen
+id	168:8:19-169:8:20	A
+sym	170:8:21-171:8:22	SymColon
+id	172:8:23-175:8:26	Set
+sym	175:8:26-176:8:27	SymCloseParen
+kw	177:8:28-182:8:33	KwWhere
+comment	184:10:1-206:10:23	-- Andreas, 2016-07-17
+comment	207:11:1-248:11:42	-- Also test correct handling of abstract
+sym	250:13:1-250:13:1	SymOpenVirtualBrace
+sym	250:13:1-250:13:1	SymCloseVirtualBrace
+sym	250:13:1-250:13:1	SymVirtualSemi
+kw	250:13:1-258:13:9	KwAbstract
+sym	261:14:3-261:14:3	SymOpenVirtualBrace
+kw	261:14:3-272:14:14	KwUnquoteDecl
+id	273:14:15-278:14:20	idNat
+sym	279:14:21-280:14:22	SymEqual
+id	281:14:23-287:14:29	define
+sym	288:14:30-289:14:31	SymOpenParen
+id	289:14:31-293:14:35	vArg
+id	294:14:36-299:14:41	idNat
+sym	299:14:41-300:14:42	SymCloseParen
+sym	305:15:5-306:15:6	SymOpenParen
+id	306:15:6-312:15:12	funDef
+sym	313:15:13-314:15:14	SymOpenParen
+id	314:15:14-316:15:16	pi
+sym	317:15:17-318:15:18	SymOpenParen
+id	318:15:18-322:15:22	vArg
+sym	323:15:23-324:15:24	SymOpenParen
+id	324:15:24-327:15:27	def
+sym	328:15:28-329:15:29	SymOpenParen
+kw	329:15:29-334:15:34	KwQuote
+id	335:15:35-338:15:38	Nat
+sym	338:15:38-339:15:39	SymCloseParen
+id	340:15:40-342:15:42	[]
+sym	342:15:42-343:15:43	SymCloseParen
+sym	343:15:43-344:15:44	SymCloseParen
+sym	345:15:45-346:15:46	SymOpenParen
+id	346:15:46-349:15:49	abs
+lit	350:15:50-352:15:52	LitString	
+sym	353:15:53-354:15:54	SymOpenParen
+id	354:15:54-357:15:57	def
+sym	358:15:58-359:15:59	SymOpenParen
+kw	359:15:59-364:15:64	KwQuote
+id	365:15:65-368:15:68	Nat
+sym	368:15:68-369:15:69	SymCloseParen
+id	370:15:70-372:15:72	[]
+sym	372:15:72-373:15:73	SymCloseParen
+sym	373:15:73-374:15:74	SymCloseParen
+sym	374:15:74-375:15:75	SymCloseParen
+sym	388:16:13-389:16:14	SymOpenParen
+id	389:16:14-395:16:20	clause
+sym	396:16:21-397:16:22	SymOpenParen
+sym	397:16:22-398:16:23	SymOpenParen
+lit	398:16:23-400:16:25	LitString	
+id	400:16:25-401:16:26	,
+id	402:16:27-406:16:31	vArg
+id	407:16:32-414:16:39	unknown
+sym	414:16:39-415:16:40	SymCloseParen
+id	416:16:41-417:16:42	∷
+id	418:16:43-420:16:45	[]
+sym	420:16:45-421:16:46	SymCloseParen
+sym	422:16:47-423:16:48	SymOpenParen
+id	423:16:48-427:16:52	vArg
+sym	428:16:53-429:16:54	SymOpenParen
+id	429:16:54-432:16:57	var
+lit	433:16:58-434:16:59	LitNat	0
+sym	434:16:59-435:16:60	SymCloseParen
+id	436:16:61-437:16:62	∷
+id	438:16:63-440:16:65	[]
+sym	440:16:65-441:16:66	SymCloseParen
+sym	442:16:67-443:16:68	SymOpenParen
+id	443:16:68-446:16:71	var
+lit	447:16:72-448:16:73	LitNat	0
+id	449:16:74-451:16:76	[]
+sym	451:16:76-452:16:77	SymCloseParen
+id	453:16:78-454:16:79	∷
+id	455:16:80-457:16:82	[]
+sym	457:16:82-458:16:83	SymCloseParen
+sym	458:16:83-459:16:84	SymCloseParen
+comment	462:17:3-512:17:53	-- This raised the UselessAbstract error in error.
+comment	515:18:3-530:18:18	-- Should work.
+sym	532:20:1-532:20:1	SymCloseVirtualBrace
+sym	532:20:1-532:20:1	SymVirtualSemi
+kw	532:20:1-540:20:9	KwAbstract
+sym	543:21:3-543:21:3	SymOpenVirtualBrace
+id	543:21:3-546:21:6	thm
+sym	547:21:7-548:21:8	SymColon
+kw	549:21:9-550:21:10	KwForall
+id	551:21:11-552:21:12	n
+sym	553:21:13-554:21:14	SymArrow
+id	555:21:15-560:21:20	idNat
+id	561:21:21-562:21:22	n
+id	563:21:23-564:21:24	≡
+id	565:21:25-566:21:26	n
+sym	569:22:3-569:22:3	SymVirtualSemi
+id	569:22:3-572:22:6	thm
+id	573:22:7-574:22:8	n
+sym	575:22:9-576:22:10	SymEqual
+id	577:22:11-581:22:15	refl
+#end	ok	119

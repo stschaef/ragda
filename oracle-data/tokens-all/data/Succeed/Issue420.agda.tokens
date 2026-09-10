@@ -1,0 +1,30 @@
+#agda-tokens	1
+#file	Succeed/Issue420.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- named arguments should be allowed in module applications
+sym	61:2:1-61:2:1	SymOpenVirtualBrace
+kw	61:2:1-67:2:7	KwModule
+id	68:2:8-76:2:16	Issue420
+kw	77:2:17-82:2:22	KwWhere
+sym	84:4:1-84:4:1	SymOpenVirtualBrace
+sym	84:4:1-84:4:1	SymCloseVirtualBrace
+sym	84:4:1-84:4:1	SymVirtualSemi
+kw	84:4:1-90:4:7	KwModule
+id	91:4:8-92:4:9	M
+sym	93:4:10-94:4:11	SymOpenBrace
+id	94:4:11-95:4:12	A
+sym	96:4:13-97:4:14	SymColon
+id	98:4:15-102:4:19	Set₁
+sym	102:4:19-103:4:20	SymCloseBrace
+kw	104:4:21-109:4:26	KwWhere
+sym	111:6:1-111:6:1	SymOpenVirtualBrace
+sym	111:6:1-111:6:1	SymCloseVirtualBrace
+sym	111:6:1-111:6:1	SymVirtualSemi
+kw	111:6:1-115:6:5	KwOpen
+id	116:6:6-117:6:7	M
+sym	118:6:8-119:6:9	SymOpenBrace
+id	119:6:9-120:6:10	A
+sym	121:6:11-122:6:12	SymEqual
+id	123:6:13-126:6:16	Set
+sym	126:6:16-127:6:17	SymCloseBrace
+#end	ok	26

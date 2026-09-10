@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Fail/Issue2408/LevelDependentOnIrrelevant.agda
+#filetype	AgdaFileType
+comment	2:2:1-37:2:36	-- Andreas, 2017-01-18, issue #2408
+comment	39:4:1-99:4:61	-- DLubs were not serialized, thus, there was a problem with
+comment	100:5:1-140:5:41	-- level dependent on irrelevant values.
+sym	142:7:1-142:7:1	SymOpenVirtualBrace
+kw	142:7:1-148:7:7	KwModule
+qid	149:7:8-185:7:44	149:7:8-159:7:18=Issue2408	159:7:18-185:7:44=LevelDependentOnIrrelevant
+kw	186:7:45-191:7:50	KwWhere
+sym	193:9:1-193:9:1	SymOpenVirtualBrace
+sym	193:9:1-193:9:1	SymCloseVirtualBrace
+sym	193:9:1-193:9:1	SymVirtualSemi
+kw	193:9:1-197:9:5	KwOpen
+kw	198:9:6-204:9:12	KwImport
+qid	205:9:13-219:9:27	205:9:13-210:9:18=Agda	210:9:18-219:9:27=Primitive
+sym	221:11:1-221:11:1	SymVirtualSemi
+kw	221:11:1-230:11:10	KwPostulate
+sym	233:12:3-233:12:3	SymOpenVirtualBrace
+id	233:12:3-234:12:4	A
+sym	235:12:5-236:12:6	SymColon
+id	237:12:7-240:12:10	Set
+sym	243:13:3-243:13:3	SymVirtualSemi
+id	243:13:3-244:13:4	l
+sym	245:13:5-246:13:6	SymColon
+sym	247:13:7-248:13:8	SymDot
+sym	248:13:8-249:13:9	SymOpenParen
+id	249:13:9-250:13:10	a
+sym	251:13:11-252:13:12	SymColon
+id	253:13:13-254:13:14	A
+sym	254:13:14-255:13:15	SymCloseParen
+sym	256:13:16-257:13:17	SymArrow
+id	258:13:18-263:13:23	Level
+sym	266:14:3-266:14:3	SymVirtualSemi
+id	266:14:3-267:14:4	F
+sym	268:14:5-269:14:6	SymColon
+sym	270:14:7-271:14:8	SymDot
+sym	271:14:8-272:14:9	SymOpenParen
+id	272:14:9-273:14:10	a
+sym	274:14:11-275:14:12	SymColon
+id	276:14:13-277:14:14	A
+sym	277:14:14-278:14:15	SymCloseParen
+sym	279:14:16-280:14:17	SymArrow
+id	281:14:18-284:14:21	Set
+sym	285:14:22-286:14:23	SymOpenParen
+id	286:14:23-287:14:24	l
+id	288:14:25-289:14:26	a
+sym	289:14:26-290:14:27	SymCloseParen
+comment	292:16:1-317:16:26	-- checked type signature
+comment	318:17:1-347:17:30	--   F : .(a : A) → Set (l a)
+comment	348:18:1-395:18:48	--   of sort  dLub Set (λ a → Set (lsuc (l a)))
+#end	ok	48

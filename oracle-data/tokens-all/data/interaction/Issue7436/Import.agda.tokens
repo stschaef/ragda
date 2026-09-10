@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	interaction/Issue7436/Import.agda
+#filetype	AgdaFileType
+comment	1:1:1-45:1:45	-- Andreas, 2024-09-02, helper for Issue7436
+sym	47:3:1-47:3:1	SymOpenVirtualBrace
+kw	47:3:1-53:3:7	KwModule
+qid	54:3:8-70:3:24	54:3:8-64:3:18=Issue7436	64:3:18-70:3:24=Import
+sym	71:3:25-72:3:26	SymOpenParen
+sym	72:3:26-73:3:27	SymUnderscore
+sym	74:3:28-75:3:29	SymColon
+id	76:3:30-80:3:34	Set1
+sym	80:3:34-81:3:35	SymCloseParen
+kw	82:3:36-87:3:41	KwWhere
+sym	89:5:1-89:5:1	SymOpenVirtualBrace
+sym	89:5:1-89:5:1	SymCloseVirtualBrace
+sym	89:5:1-89:5:1	SymVirtualSemi
+kw	89:5:1-93:5:5	KwOpen
+kw	94:5:6-100:5:12	KwImport
+qid	101:5:13-115:5:27	101:5:13-111:5:23=Issue7436	111:5:23-115:5:27=Base
+kw	116:5:28-122:5:34	KwPublic
+kw	123:5:35-128:5:40	KwUsing
+sym	129:5:41-130:5:42	SymOpenParen
+id	130:5:42-134:5:46	cons
+sym	134:5:46-135:5:47	SymCloseParen
+#end	ok	21

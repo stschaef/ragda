@@ -1,0 +1,35 @@
+#agda-tokens	1
+#file	Fail/Issue1145.agda
+#filetype	AgdaFileType
+comment	1:1:1-30:1:30	-- Andreas, 2021-04-14, #1154
+comment	31:2:1-68:2:38	-- Andreas, 2021-04-12, BNFC/bnfc#354
+comment	69:3:1-135:3:67	-- Make sure we confirm tentative layout columns on first newline.
+sym	137:5:1-137:5:1	SymOpenVirtualBrace
+kw	137:5:1-144:5:8	KwPrivate
+sym	145:5:9-145:5:9	SymOpenVirtualBrace
+kw	145:5:9-152:5:16	KwPrivate
+sym	153:5:17-153:5:17	SymOpenVirtualBrace
+kw	153:5:17-160:5:24	KwPrivate
+sym	161:5:25-161:5:25	SymOpenVirtualBrace
+id	161:5:25-162:5:26	A
+sym	163:5:27-164:5:28	SymColon
+id	165:5:29-168:5:32	Set
+sym	193:6:25-193:6:25	SymVirtualSemi
+id	193:6:25-194:6:26	B
+sym	195:6:27-196:6:28	SymColon
+id	197:6:29-200:6:32	Set
+comment	202:6:34-256:6:88	-- all three blocks (8,16,24) should be confirmed here
+sym	273:7:17-273:7:17	SymCloseVirtualBrace
+sym	273:7:17-273:7:17	SymVirtualSemi
+kw	273:7:17-280:7:24	KwPrivate
+comment	290:7:34-335:7:79	-- the column for this block needs to be > 16
+sym	338:8:3-338:8:3	SymOpenVirtualBrace
+sym	338:8:3-338:8:3	SymCloseVirtualBrace
+sym	338:8:3-338:8:3	SymCloseVirtualBrace
+sym	338:8:3-338:8:3	SymCloseVirtualBrace
+id	338:8:3-341:8:6	Bad
+sym	342:8:7-343:8:8	SymColon
+id	344:8:9-347:8:12	Set
+comment	369:8:34-418:8:83	-- bad indentation, needs to be 0,8,16 or greater
+comment	420:10:1-454:10:35	-- Expected: Parse error after Bad
+#end	ok	31

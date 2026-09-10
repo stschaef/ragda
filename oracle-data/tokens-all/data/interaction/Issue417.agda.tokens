@@ -1,0 +1,53 @@
+#agda-tokens	1
+#file	interaction/Issue417.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-16:1:16	Issue417
+kw	17:1:17-22:1:22	KwWhere
+sym	24:3:1-24:3:1	SymOpenVirtualBrace
+sym	24:3:1-24:3:1	SymCloseVirtualBrace
+sym	24:3:1-24:3:1	SymVirtualSemi
+kw	24:3:1-28:3:5	KwData
+id	29:3:6-32:3:9	_≡_
+sym	33:3:10-34:3:11	SymOpenParen
+id	34:3:11-35:3:12	A
+sym	36:3:13-37:3:14	SymColon
+id	38:3:15-42:3:19	Set₁
+sym	42:3:19-43:3:20	SymCloseParen
+sym	44:3:21-45:3:22	SymColon
+id	46:3:23-50:3:27	Set₁
+sym	51:3:28-52:3:29	SymArrow
+id	53:3:30-57:3:34	Set₂
+kw	58:3:35-63:3:40	KwWhere
+sym	66:4:3-66:4:3	SymOpenVirtualBrace
+id	66:4:3-70:4:7	refl
+sym	71:4:8-72:4:9	SymColon
+id	73:4:10-74:4:11	A
+id	75:4:12-76:4:13	≡
+id	77:4:14-78:4:15	A
+sym	80:6:1-80:6:1	SymCloseVirtualBrace
+sym	80:6:1-80:6:1	SymVirtualSemi
+kw	80:6:1-88:6:9	KwAbstract
+sym	92:8:3-92:8:3	SymOpenVirtualBrace
+id	92:8:3-93:8:4	A
+sym	94:8:5-95:8:6	SymColon
+id	96:8:7-100:8:11	Set₁
+sym	103:9:3-103:9:3	SymVirtualSemi
+id	103:9:3-104:9:4	A
+sym	105:9:5-106:9:6	SymEqual
+id	107:9:7-110:9:10	Set
+sym	114:11:3-114:11:3	SymVirtualSemi
+id	114:11:3-122:11:11	unfold-A
+sym	123:11:12-124:11:13	SymColon
+id	125:11:14-126:11:15	A
+id	127:11:16-128:11:17	≡
+id	129:11:18-132:11:21	Set
+sym	135:12:3-135:12:3	SymVirtualSemi
+id	135:12:3-143:12:11	unfold-A
+sym	144:12:12-145:12:13	SymEqual
+id	146:12:14-150:12:18	refl
+comment	152:14:1-217:14:66	-- The result of inferring the type of unfold-A is the following:
+comment	218:15:1-220:15:3	--
+comment	221:16:1-235:16:15	--   Set ≡ Set
+#end	ok	49

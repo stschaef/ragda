@@ -1,0 +1,87 @@
+#agda-tokens	1
+#file	interaction/Issue2210.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+sym	8:1:8-9:1:9	SymUnderscore
+kw	10:1:10-15:1:15	KwWhere
+sym	17:3:1-17:3:1	SymOpenVirtualBrace
+sym	17:3:1-17:3:1	SymCloseVirtualBrace
+sym	17:3:1-17:3:1	SymVirtualSemi
+kw	17:3:1-23:3:7	KwRecord
+id	24:3:8-25:3:9	R
+sym	26:3:10-27:3:11	SymColon
+id	28:3:12-32:3:16	Set₁
+kw	33:3:17-38:3:22	KwWhere
+sym	41:4:3-41:4:3	SymOpenVirtualBrace
+kw	41:4:3-46:4:8	KwField
+sym	51:5:5-51:5:5	SymOpenVirtualBrace
+id	51:5:5-55:5:9	Type
+sym	56:5:10-57:5:11	SymColon
+id	58:5:12-61:5:15	Set
+sym	63:7:1-63:7:1	SymCloseVirtualBrace
+sym	63:7:1-63:7:1	SymCloseVirtualBrace
+sym	63:7:1-63:7:1	SymVirtualSemi
+kw	63:7:1-72:7:10	KwPostulate
+sym	75:8:3-75:8:3	SymOpenVirtualBrace
+id	75:8:3-76:8:4	A
+sym	77:8:5-78:8:6	SymColon
+id	79:8:7-82:8:10	Set
+sym	84:10:1-84:10:1	SymCloseVirtualBrace
+sym	84:10:1-84:10:1	SymVirtualSemi
+kw	84:10:1-90:10:7	KwModule
+id	91:10:8-92:10:9	M
+sym	93:10:10-94:10:11	SymOpenParen
+id	94:10:11-95:10:12	x
+sym	96:10:13-97:10:14	SymColon
+id	98:10:15-99:10:16	A
+sym	99:10:16-100:10:17	SymCloseParen
+sym	101:10:18-102:10:19	SymOpenParen
+id	102:10:19-104:10:21	r₁
+sym	105:10:22-106:10:23	SymColon
+id	107:10:24-108:10:25	R
+sym	108:10:25-109:10:26	SymCloseParen
+sym	110:10:27-111:10:28	SymOpenParen
+id	111:10:28-112:10:29	y
+sym	113:10:30-114:10:31	SymColon
+id	115:10:32-116:10:33	A
+sym	116:10:33-117:10:34	SymCloseParen
+kw	118:10:35-123:10:40	KwWhere
+sym	127:12:3-127:12:3	SymOpenVirtualBrace
+kw	127:12:3-131:12:7	KwOpen
+id	132:12:8-133:12:9	R
+id	134:12:10-136:12:12	r₁
+sym	140:14:3-140:14:3	SymVirtualSemi
+id	140:14:3-142:14:5	r₂
+sym	143:14:6-144:14:7	SymColon
+id	145:14:8-146:14:9	R
+sym	149:15:3-149:15:3	SymVirtualSemi
+id	149:15:3-151:15:5	r₂
+sym	152:15:6-153:15:7	SymEqual
+kw	154:15:8-160:15:14	KwRecord
+sym	161:15:15-162:15:16	SymOpenBrace
+id	163:15:17-167:15:21	Type
+sym	168:15:22-169:15:23	SymEqual
+id	170:15:24-171:15:25	A
+sym	172:15:26-173:15:27	SymCloseBrace
+sym	177:17:3-177:17:3	SymVirtualSemi
+id	177:17:3-180:17:6	foo
+sym	181:17:7-182:17:8	SymColon
+qid	183:17:9-189:17:15	183:17:9-185:17:11=R	185:17:11-189:17:15=Type
+id	190:17:16-192:17:18	r₂
+sym	195:18:3-195:18:3	SymVirtualSemi
+id	195:18:3-198:18:6	foo
+sym	199:18:7-200:18:8	SymEqual
+sym	201:18:9-205:18:13	SymQuestionMark
+comment	207:18:15-219:18:27	-- R.Type r₂
+sym	223:20:3-223:20:3	SymVirtualSemi
+id	223:20:3-226:20:6	bar
+sym	227:20:7-228:20:8	SymColon
+qid	229:20:9-235:20:15	229:20:9-231:20:11=R	231:20:11-235:20:15=Type
+id	236:20:16-238:20:18	r₁
+sym	241:21:3-241:21:3	SymVirtualSemi
+id	241:21:3-244:21:6	bar
+sym	245:21:7-246:21:8	SymEqual
+sym	247:21:9-251:21:13	SymQuestionMark
+comment	253:21:15-260:21:22	-- Type
+#end	ok	83

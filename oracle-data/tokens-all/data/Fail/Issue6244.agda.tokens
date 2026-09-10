@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/Issue6244.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2022-10-28, issue #6244
+comment	37:2:1-96:2:60	-- Option --no-load-primitives was decided tonot be --safe.
+sym	98:4:1-98:4:1	SymOpenVirtualBrace
+sym	98:4:1-101:4:4	SymOpenPragma
+kw	102:4:5-109:4:12	KwOPTIONS
+str	110:4:13-130:4:33	--no-load-primitives
+str	131:4:34-137:4:40	--safe
+sym	138:4:41-141:4:44	SymClosePragma
+comment	143:6:1-161:6:19	-- Expected error:
+comment	162:7:1-227:7:66	-- Cannot set OPTIONS pragma --no-load-primitives with safe flag.
+#end	ok	10

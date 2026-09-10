@@ -1,0 +1,27 @@
+#agda-tokens	1
+#file	Fail/NoEtaEquality.agda
+#filetype	AgdaFileType
+comment	1:1:1-67:1:67	-- Andreas, 2016-09-20 test whether --no-eta-equality is respected
+sym	69:3:1-69:3:1	SymOpenVirtualBrace
+sym	69:3:1-72:3:4	SymOpenPragma
+kw	73:3:5-80:3:12	KwOPTIONS
+str	81:3:13-98:3:30	--no-eta-equality
+sym	99:3:31-102:3:34	SymClosePragma
+sym	104:5:1-104:5:1	SymVirtualSemi
+kw	104:5:1-110:5:7	KwRecord
+id	111:5:8-112:5:9	⊤
+sym	113:5:10-114:5:11	SymColon
+id	115:5:12-118:5:15	Set
+kw	119:5:16-124:5:21	KwWhere
+sym	126:7:1-126:7:1	SymOpenVirtualBrace
+sym	126:7:1-126:7:1	SymCloseVirtualBrace
+sym	126:7:1-126:7:1	SymVirtualSemi
+id	126:7:1-130:7:5	test
+sym	131:7:6-132:7:7	SymColon
+id	133:7:8-134:7:9	⊤
+sym	135:8:1-135:8:1	SymVirtualSemi
+id	135:8:1-139:8:5	test
+sym	140:8:6-141:8:7	SymEqual
+sym	142:8:8-143:8:9	SymUnderscore
+comment	144:8:10-169:8:35	-- should remain unsolved
+#end	ok	23

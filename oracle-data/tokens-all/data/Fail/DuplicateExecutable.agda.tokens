@@ -1,0 +1,111 @@
+#agda-tokens	1
+#file	Fail/DuplicateExecutable.agda
+#filetype	AgdaFileType
+comment	1:1:1-23:1:23	-- Andreas, 2023-08-23
+comment	24:2:1-60:2:37	-- Trigger error DuplicateExecutable
+comment	61:3:1-63:3:3	--
+comment	64:4:1-76:4:13	-- See also:
+comment	77:5:1-106:5:30	-- * DuplicateExecutable.vars
+comment	107:6:1-156:6:50	-- * test/helpers/DuplicateExecutable/executables
+sym	158:8:1-158:8:1	SymOpenVirtualBrace
+sym	158:8:1-161:8:4	SymOpenPragma
+kw	162:8:5-169:8:12	KwOPTIONS
+str	170:8:13-182:8:25	--allow-exec
+sym	183:8:26-186:8:29	SymClosePragma
+sym	188:10:1-188:10:1	SymVirtualSemi
+kw	188:10:1-192:10:5	KwOpen
+kw	193:10:6-199:10:12	KwImport
+qid	200:10:13-221:10:34	200:10:13-205:10:18=Agda	205:10:18-213:10:26=Builtin	213:10:26-221:10:34=Equality
+sym	222:11:1-222:11:1	SymVirtualSemi
+kw	222:11:1-226:11:5	KwOpen
+kw	227:11:6-233:11:12	KwImport
+qid	234:11:13-251:11:30	234:11:13-239:11:18=Agda	239:11:18-247:11:26=Builtin	247:11:26-251:11:30=List
+sym	252:12:1-252:12:1	SymVirtualSemi
+kw	252:12:1-256:12:5	KwOpen
+kw	257:12:6-263:12:12	KwImport
+qid	264:12:13-281:12:30	264:12:13-269:12:18=Agda	269:12:18-277:12:26=Builtin	277:12:26-281:12:30=Unit
+sym	282:13:1-282:13:1	SymVirtualSemi
+kw	282:13:1-286:13:5	KwOpen
+kw	287:13:6-293:13:12	KwImport
+qid	294:13:13-312:13:31	294:13:13-299:13:18=Agda	299:13:18-307:13:26=Builtin	307:13:26-312:13:31=Sigma
+sym	313:14:1-313:14:1	SymVirtualSemi
+kw	313:14:1-317:14:5	KwOpen
+kw	318:14:6-324:14:12	KwImport
+qid	325:14:13-344:14:32	325:14:13-330:14:18=Agda	330:14:18-338:14:26=Builtin	338:14:26-344:14:32=String
+sym	345:15:1-345:15:1	SymVirtualSemi
+kw	345:15:1-349:15:5	KwOpen
+kw	350:15:6-356:15:12	KwImport
+qid	357:15:13-380:15:36	357:15:13-362:15:18=Agda	362:15:18-370:15:26=Builtin	370:15:26-380:15:36=Reflection
+kw	381:15:37-389:15:45	KwRenaming
+sym	390:15:46-391:15:47	SymOpenParen
+id	391:15:47-397:15:53	bindTC
+id	398:15:54-400:15:56	to
+id	401:15:57-406:15:62	_>>=_
+sym	406:15:62-407:15:63	SymCloseParen
+sym	408:16:1-408:16:1	SymVirtualSemi
+kw	408:16:1-412:16:5	KwOpen
+kw	413:16:6-419:16:12	KwImport
+qid	420:16:13-452:16:45	420:16:13-425:16:18=Agda	425:16:18-433:16:26=Builtin	433:16:26-444:16:37=Reflection	444:16:37-452:16:45=External
+sym	454:18:1-454:18:1	SymVirtualSemi
+kw	454:18:1-459:18:6	KwMacro
+sym	462:19:3-462:19:3	SymOpenVirtualBrace
+id	462:19:3-466:19:7	echo
+sym	467:19:8-468:19:9	SymColon
+id	469:19:10-473:19:14	List
+id	474:19:15-480:19:21	String
+sym	481:19:22-482:19:23	SymArrow
+id	483:19:24-487:19:28	Term
+sym	488:19:29-489:19:30	SymArrow
+id	490:19:31-492:19:33	TC
+id	493:19:34-494:19:35	⊤
+sym	497:20:3-497:20:3	SymVirtualSemi
+id	497:20:3-501:20:7	echo
+id	502:20:8-506:20:12	args
+id	507:20:13-511:20:17	hole
+sym	512:20:18-513:20:19	SymEqual
+kw	514:20:20-516:20:22	KwDo
+sym	521:21:5-521:21:5	SymOpenVirtualBrace
+sym	521:21:5-522:21:6	SymOpenParen
+id	522:21:6-530:21:14	exitCode
+id	531:21:15-532:21:16	,
+sym	533:21:17-534:21:18	SymOpenParen
+id	534:21:18-540:21:24	stdOut
+id	541:21:25-542:21:26	,
+id	543:21:27-549:21:33	stdErr
+sym	549:21:33-550:21:34	SymCloseParen
+sym	550:21:34-551:21:35	SymCloseParen
+id	552:21:36-553:21:37	←
+id	554:21:38-560:21:44	execTC
+lit	561:21:45-567:21:51	LitString	echo
+id	568:21:52-572:21:56	args
+lit	573:21:57-575:21:59	LitString	
+sym	580:22:5-580:22:5	SymVirtualSemi
+id	580:22:5-585:22:10	unify
+id	586:22:11-590:22:15	hole
+sym	591:22:16-592:22:17	SymOpenParen
+id	592:22:17-595:22:20	lit
+sym	596:22:21-597:22:22	SymOpenParen
+id	597:22:22-603:22:28	string
+id	604:22:29-610:22:35	stdOut
+sym	610:22:35-611:22:36	SymCloseParen
+sym	611:22:36-612:22:37	SymCloseParen
+sym	614:24:1-614:24:1	SymCloseVirtualBrace
+sym	614:24:1-614:24:1	SymCloseVirtualBrace
+sym	614:24:1-614:24:1	SymVirtualSemi
+sym	614:24:1-615:24:2	SymUnderscore
+sym	616:24:3-617:24:4	SymColon
+id	618:24:5-622:24:9	echo
+sym	623:24:10-624:24:11	SymOpenParen
+lit	624:24:11-631:24:18	LitString	hello
+id	632:24:19-633:24:20	∷
+lit	634:24:21-641:24:28	LitString	world
+id	642:24:29-643:24:30	∷
+id	644:24:31-646:24:33	[]
+sym	646:24:33-647:24:34	SymCloseParen
+id	648:24:35-649:24:36	≡
+lit	650:24:37-665:24:52	LitString	hello world\n
+sym	666:25:1-666:25:1	SymVirtualSemi
+sym	666:25:1-667:25:2	SymUnderscore
+sym	668:25:3-669:25:4	SymEqual
+id	670:25:5-674:25:9	refl
+#end	ok	107

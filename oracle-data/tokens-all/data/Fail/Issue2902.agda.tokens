@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/Issue2902.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-40:1:40	--no-print-pattern-synonyms
+sym	41:1:41-44:1:44	SymClosePragma
+sym	46:3:1-46:3:1	SymVirtualSemi
+kw	46:3:1-50:3:5	KwOpen
+kw	51:3:6-57:3:12	KwImport
+qid	58:3:13-74:3:29	58:3:13-63:3:18=Agda	63:3:18-71:3:26=Builtin	71:3:26-74:3:29=Nat
+sym	75:4:1-75:4:1	SymVirtualSemi
+kw	75:4:1-79:4:5	KwOpen
+kw	80:4:6-86:4:12	KwImport
+qid	87:4:13-108:4:34	87:4:13-92:4:18=Agda	92:4:18-100:4:26=Builtin	100:4:26-108:4:34=Equality
+sym	110:6:1-110:6:1	SymVirtualSemi
+kw	110:6:1-114:6:5	KwData
+id	115:6:6-118:6:9	Fin
+sym	119:6:10-120:6:11	SymColon
+id	121:6:12-124:6:15	Nat
+sym	125:6:16-126:6:17	SymArrow
+id	127:6:18-130:6:21	Set
+kw	131:6:22-136:6:27	KwWhere
+sym	139:7:3-139:7:3	SymOpenVirtualBrace
+id	139:7:3-144:7:8	fzero
+sym	145:7:9-146:7:10	SymColon
+kw	147:7:11-148:7:12	KwForall
+sym	149:7:13-150:7:14	SymOpenBrace
+id	150:7:14-151:7:15	n
+sym	151:7:15-152:7:16	SymCloseBrace
+sym	153:7:17-154:7:18	SymArrow
+id	155:7:19-158:7:22	Fin
+sym	159:7:23-160:7:24	SymOpenParen
+id	160:7:24-163:7:27	suc
+id	164:7:28-165:7:29	n
+sym	165:7:29-166:7:30	SymCloseParen
+sym	169:8:3-169:8:3	SymVirtualSemi
+id	169:8:3-173:8:7	fsuc
+sym	175:8:9-176:8:10	SymColon
+kw	177:8:11-178:8:12	KwForall
+sym	179:8:13-180:8:14	SymOpenBrace
+id	180:8:14-181:8:15	n
+sym	181:8:15-182:8:16	SymCloseBrace
+sym	183:8:17-184:8:18	SymArrow
+id	185:8:19-188:8:22	Fin
+id	189:8:23-190:8:24	n
+sym	191:8:25-192:8:26	SymArrow
+id	193:8:27-196:8:30	Fin
+sym	197:8:31-198:8:32	SymOpenParen
+id	198:8:32-201:8:35	suc
+id	202:8:36-203:8:37	n
+sym	203:8:37-204:8:38	SymCloseParen
+sym	206:10:1-206:10:1	SymCloseVirtualBrace
+sym	206:10:1-206:10:1	SymVirtualSemi
+kw	206:10:1-213:10:8	KwPatternSyn
+id	214:10:9-216:10:11	#1
+sym	217:10:12-218:10:13	SymEqual
+id	219:10:14-223:10:18	fsuc
+id	224:10:19-229:10:24	fzero
+sym	231:12:1-231:12:1	SymVirtualSemi
+id	231:12:1-234:12:4	prf
+sym	235:12:5-236:12:6	SymColon
+sym	237:12:7-238:12:8	SymOpenParen
+id	238:12:8-239:12:9	i
+sym	240:12:10-241:12:11	SymColon
+id	242:12:12-245:12:15	Fin
+lit	246:12:16-247:12:17	LitNat	2
+sym	247:12:17-248:12:18	SymCloseParen
+sym	249:12:19-250:12:20	SymArrow
+id	251:12:21-252:12:22	i
+id	253:12:23-254:12:24	≡
+id	255:12:25-257:12:27	#1
+sym	258:13:1-258:13:1	SymVirtualSemi
+id	258:13:1-261:13:4	prf
+id	262:13:5-263:13:6	i
+sym	264:13:7-265:13:8	SymEqual
+id	266:13:9-270:13:13	refl
+comment	272:13:15-301:13:44	-- should say i != fsuc fzero
+#end	ok	76

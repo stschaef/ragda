@@ -1,0 +1,72 @@
+#agda-tokens	1
+#file	Issue1999.agda
+#filetype	AgdaFileType
+comment	1:1:1-35:1:35	-- Andreas, 2016-06-01, issue 1999
+comment	37:3:1-82:3:46	-- Bug in TypeChecking.Signature.applySection
+comment	83:4:1-140:4:58	-- If that function was not such horrible spaghetti code,
+comment	141:5:1-179:5:39	-- there would be less bugs like this.
+comment	180:6:1-243:6:64	-- Bug was: code for applying projection used ts instead of ts'
+comment	245:8:1-282:8:38	-- {-# OPTIONS -v tc.mod.apply:80 #-}
+sym	284:10:1-284:10:1	SymOpenVirtualBrace
+kw	284:10:1-290:10:7	KwModule
+id	291:10:8-300:10:17	Issue1999
+kw	301:10:18-306:10:23	KwWhere
+sym	308:12:1-308:12:1	SymOpenVirtualBrace
+sym	308:12:1-308:12:1	SymCloseVirtualBrace
+sym	308:12:1-308:12:1	SymVirtualSemi
+kw	308:12:1-314:12:7	KwImport
+qid	315:12:8-329:12:22	315:12:8-322:12:15=Common	322:12:15-329:12:22=Product
+id	330:12:23-332:12:25	as
+id	333:12:26-334:12:27	P
+kw	335:12:28-340:12:33	KwUsing
+sym	341:12:34-342:12:35	SymOpenParen
+id	342:12:35-345:12:38	_×_
+sym	346:12:39-347:12:40	SymSemi
+id	348:12:41-353:12:46	proj₂
+sym	353:12:46-354:12:47	SymCloseParen
+sym	356:14:1-356:14:1	SymVirtualSemi
+kw	356:14:1-362:14:7	KwModule
+id	363:14:8-366:14:11	One
+sym	367:14:12-368:14:13	SymOpenParen
+id	368:14:13-369:14:14	A
+sym	370:14:15-371:14:16	SymColon
+id	372:14:17-375:14:20	Set
+sym	375:14:20-376:14:21	SymCloseParen
+kw	377:14:22-382:14:27	KwWhere
+sym	385:15:3-385:15:3	SymOpenVirtualBrace
+kw	385:15:3-389:15:7	KwOpen
+id	390:15:8-391:15:9	P
+kw	392:15:10-398:15:16	KwPublic
+sym	400:17:1-400:17:1	SymCloseVirtualBrace
+sym	400:17:1-400:17:1	SymVirtualSemi
+kw	400:17:1-406:17:7	KwModule
+id	407:17:8-410:17:11	Two
+sym	411:17:12-412:17:13	SymOpenParen
+id	412:17:13-413:17:14	A
+sym	414:17:15-415:17:16	SymColon
+id	416:17:17-419:17:20	Set
+sym	419:17:20-420:17:21	SymCloseParen
+kw	421:17:22-426:17:27	KwWhere
+sym	429:18:3-429:18:3	SymOpenVirtualBrace
+kw	429:18:3-435:18:9	KwModule
+id	436:18:10-437:18:11	M
+sym	438:18:12-439:18:13	SymEqual
+id	440:18:14-443:18:17	One
+id	444:18:18-445:18:19	A
+sym	449:20:3-449:20:3	SymVirtualSemi
+id	449:20:3-455:20:9	myproj
+sym	456:20:10-457:20:11	SymColon
+id	458:20:12-459:20:13	A
+qid	460:20:14-463:20:17	460:20:14-462:20:16=M	462:20:16-463:20:17=×
+id	464:20:18-465:20:19	A
+sym	466:20:20-467:20:21	SymArrow
+id	468:20:22-469:20:23	A
+sym	472:21:3-472:21:3	SymVirtualSemi
+id	472:21:3-478:21:9	myproj
+id	479:21:10-480:21:11	p
+sym	481:21:12-482:21:13	SymEqual
+qid	483:21:14-490:21:21	483:21:14-485:21:16=M	485:21:16-490:21:21=proj₂
+id	491:21:22-492:21:23	p
+comment	494:23:1-561:23:68	-- WAS: Internal error in Substitute (projection applied to lambda)
+comment	562:24:1-577:24:16	-- Should work.
+#end	ok	68

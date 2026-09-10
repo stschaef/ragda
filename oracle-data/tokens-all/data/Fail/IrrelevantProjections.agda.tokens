@@ -1,0 +1,65 @@
+#agda-tokens	1
+#file	Fail/IrrelevantProjections.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-37:1:37	--irrelevant-projections
+sym	38:1:38-41:1:41	SymClosePragma
+sym	43:3:1-43:3:1	SymVirtualSemi
+kw	43:3:1-49:3:7	KwModule
+id	50:3:8-71:3:29	IrrelevantProjections
+kw	72:3:30-77:3:35	KwWhere
+sym	79:5:1-79:5:1	SymOpenVirtualBrace
+sym	79:5:1-79:5:1	SymCloseVirtualBrace
+sym	79:5:1-79:5:1	SymVirtualSemi
+kw	79:5:1-85:5:7	KwImport
+qid	86:5:8-104:5:26	86:5:8-93:5:15=Common	93:5:15-104:5:26=Irrelevance
+sym	106:7:1-106:7:1	SymVirtualSemi
+kw	106:7:1-112:7:7	KwRecord
+id	113:7:8-116:7:11	[_]
+sym	117:7:12-118:7:13	SymOpenParen
+id	118:7:13-119:7:14	A
+sym	120:7:15-121:7:16	SymColon
+id	122:7:17-125:7:20	Set
+sym	125:7:20-126:7:21	SymCloseParen
+sym	127:7:22-128:7:23	SymColon
+id	129:7:24-132:7:27	Set
+kw	133:7:28-138:7:33	KwWhere
+sym	141:8:3-141:8:3	SymOpenVirtualBrace
+kw	141:8:3-146:8:8	KwField
+sym	151:9:5-151:9:5	SymOpenVirtualBrace
+sym	151:9:5-152:9:6	SymDot
+id	152:9:6-159:9:13	inflate
+sym	160:9:14-161:9:15	SymColon
+id	162:9:16-163:9:17	A
+sym	165:11:1-165:11:1	SymCloseVirtualBrace
+sym	165:11:1-165:11:1	SymCloseVirtualBrace
+sym	165:11:1-165:11:1	SymVirtualSemi
+kw	165:11:1-169:11:5	KwOpen
+id	170:11:6-173:11:9	[_]
+kw	174:11:10-179:11:15	KwUsing
+sym	180:11:16-181:11:17	SymOpenParen
+id	181:11:17-188:11:24	inflate
+sym	188:11:24-189:11:25	SymCloseParen
+comment	191:13:1-244:13:54	-- Should fail, since proj isn't declared irrelevant.
+sym	245:14:1-245:14:1	SymVirtualSemi
+id	245:14:1-249:14:5	proj
+sym	250:14:6-251:14:7	SymColon
+kw	252:14:8-253:14:9	KwForall
+sym	254:14:10-255:14:11	SymOpenBrace
+id	255:14:11-256:14:12	A
+sym	256:14:12-257:14:13	SymCloseBrace
+sym	258:14:14-259:14:15	SymArrow
+id	260:14:16-261:14:17	[
+id	262:14:18-263:14:19	A
+id	264:14:20-265:14:21	]
+sym	266:14:22-267:14:23	SymArrow
+id	268:14:24-269:14:25	A
+sym	270:15:1-270:15:1	SymVirtualSemi
+id	270:15:1-274:15:5	proj
+id	275:15:6-276:15:7	x
+sym	277:15:8-278:15:9	SymEqual
+id	279:15:10-286:15:17	inflate
+id	287:15:18-288:15:19	x
+#end	ok	61

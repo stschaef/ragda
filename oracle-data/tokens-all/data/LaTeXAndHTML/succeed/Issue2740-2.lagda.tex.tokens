@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	LaTeXAndHTML/succeed/Issue2740-2.lagda.tex
+#filetype	TexFileType
+tex	1:1:1-25:2:1	\\documentclass{article}\n
+tex	25:2:1-26:3:1	\n
+tex	26:3:1-44:4:1	\\usepackage{agda}\n
+tex	44:4:1-45:5:1	\n
+tex	45:5:1-63:6:1	\\pagestyle{empty}\n
+tex	63:6:1-64:7:1	\n
+tex	64:7:1-81:8:1	\\begin{document}\n
+tex	81:8:1-82:9:1	\n
+tex	82:9:1-111:10:1	\\noindent Beginning of line.\n
+markup	111:10:1-123:10:13	\\begin{code}
+sym	126:11:3-126:11:3	SymOpenVirtualBrace
+kw	126:11:3-135:11:12	KwPostulate
+sym	136:11:13-136:11:13	SymOpenVirtualBrace
+id	136:11:13-137:11:14	A
+sym	138:11:15-139:11:16	SymColon
+id	140:11:17-143:11:20	Set
+markup	144:12:1-154:12:11	\\end{code}
+tex	154:12:11-155:13:1	\n
+tex	155:13:1-156:14:1	\n
+tex	156:14:1-171:15:1	\\end{document}\n
+markup	171:15:1-171:15:1	
+#end	ok	21

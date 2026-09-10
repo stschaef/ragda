@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Succeed/Issue8674.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- Andreas, 2026-08-21, report, bisection, and test by Nisse
+comment	62:2:1-95:2:34	-- Regression introduced by #8602
+sym	97:4:1-97:4:1	SymOpenVirtualBrace
+sym	97:4:1-100:4:4	SymOpenPragma
+kw	101:4:5-108:4:12	KwOPTIONS
+str	109:4:13-120:4:24	--without-K
+sym	121:4:25-124:4:28	SymClosePragma
+sym	126:6:1-126:6:1	SymVirtualSemi
+kw	126:6:1-134:6:9	KwAbstract
+sym	138:8:3-138:8:3	SymOpenVirtualBrace
+kw	138:8:3-142:8:7	KwData
+id	143:8:8-144:8:9	D
+sym	145:8:10-146:8:11	SymColon
+id	147:8:12-150:8:15	Set
+kw	151:8:16-156:8:21	KwWhere
+sym	161:9:5-161:9:5	SymOpenVirtualBrace
+id	161:9:5-162:9:6	c
+sym	163:9:7-164:9:8	SymColon
+id	165:9:9-166:9:10	D
+sym	167:9:11-168:9:12	SymArrow
+id	169:9:13-170:9:14	D
+sym	174:11:3-174:11:3	SymCloseVirtualBrace
+sym	174:11:3-174:11:3	SymVirtualSemi
+id	174:11:3-175:11:4	F
+sym	176:11:5-177:11:6	SymColon
+id	178:11:7-179:11:8	D
+sym	180:11:9-181:11:10	SymArrow
+id	182:11:11-185:11:14	Set
+sym	188:12:3-188:12:3	SymVirtualSemi
+id	188:12:3-189:12:4	F
+sym	190:12:5-191:12:6	SymOpenParen
+id	191:12:6-192:12:7	c
+id	193:12:8-194:12:9	x
+sym	194:12:9-195:12:10	SymCloseParen
+sym	196:12:11-197:12:12	SymEqual
+id	198:12:13-199:12:14	F
+id	200:12:15-201:12:16	x
+comment	203:14:1-231:14:29	-- Should termination check.
+#end	ok	38

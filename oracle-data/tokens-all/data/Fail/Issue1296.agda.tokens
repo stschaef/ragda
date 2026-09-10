@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Fail/Issue1296.agda
+#filetype	AgdaFileType
+comment	1:1:1-60:1:60	-- Test importing a module with a solved interaction point.
+comment	61:2:1-112:2:52	-- See Issue1296 for the same with an unsolved one.
+sym	114:4:1-114:4:1	SymOpenVirtualBrace
+kw	114:4:1-120:4:7	KwModule
+id	121:4:8-130:4:17	Issue1296
+kw	131:4:18-136:4:23	KwWhere
+sym	138:6:1-138:6:1	SymOpenVirtualBrace
+sym	138:6:1-138:6:1	SymCloseVirtualBrace
+sym	138:6:1-138:6:1	SymVirtualSemi
+kw	138:6:1-142:6:5	KwOpen
+kw	143:6:6-149:6:12	KwImport
+qid	150:6:13-170:6:33	150:6:13-160:6:23=Issue1296	160:6:23-170:6:33=SolvedMeta
+comment	172:8:1-190:8:19	-- Expected error:
+comment	191:9:1-221:9:31	-- error: [SolvedButOpenHoles]
+comment	222:10:1-280:10:59	-- Issue1296.SolvedMeta (at Issue1296/SolvedMeta.agda:1.1)
+comment	281:11:1-339:11:59	-- cannot be imported since it has open interaction points
+comment	340:12:1-414:12:75	-- (consider adding {-# OPTIONS --allow-unsolved-metas #-} to that module)
+comment	415:13:1-453:13:39	-- when scope checking the declaration
+comment	454:14:1-491:14:38	--   open import Issue1296.SolvedMeta
+#end	ok	19

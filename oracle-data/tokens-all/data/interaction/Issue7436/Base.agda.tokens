@@ -1,0 +1,25 @@
+#agda-tokens	1
+#file	interaction/Issue7436/Base.agda
+#filetype	AgdaFileType
+comment	1:1:1-73:1:73	------------------------------------------------------------------------
+comment	74:2:1-102:2:29	-- The Agda standard library
+comment	103:3:1-105:3:3	--
+comment	106:4:1-162:4:57	-- Basic auxiliary definitions for magma-like structures
+comment	163:5:1-235:5:73	------------------------------------------------------------------------
+comment	236:6:1-280:6:45	-- Andreas, 2024-09-02, helper for Issue7436
+sym	282:8:1-282:8:1	SymOpenVirtualBrace
+kw	282:8:1-288:8:7	KwModule
+qid	289:8:8-303:8:22	289:8:8-299:8:18=Issue7436	299:8:18-303:8:22=Base
+kw	304:8:23-309:8:28	KwWhere
+sym	311:10:1-311:10:1	SymOpenVirtualBrace
+sym	311:10:1-311:10:1	SymCloseVirtualBrace
+sym	311:10:1-311:10:1	SymVirtualSemi
+kw	311:10:1-317:10:7	KwRecord
+id	318:10:8-319:10:9	R
+sym	320:10:10-321:10:11	SymColon
+id	322:10:12-325:10:15	Set
+kw	326:10:16-331:10:21	KwWhere
+sym	334:11:3-334:11:3	SymOpenVirtualBrace
+kw	334:11:3-345:11:14	KwConstructor
+id	346:11:15-350:11:19	cons
+#end	ok	21

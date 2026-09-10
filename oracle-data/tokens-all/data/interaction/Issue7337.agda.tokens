@@ -1,0 +1,48 @@
+#agda-tokens	1
+#file	interaction/Issue7337.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+str	36:1:36-45:1:45	--no-main
+sym	46:1:46-49:1:49	SymClosePragma
+sym	51:3:1-51:3:1	SymVirtualSemi
+kw	51:3:1-55:3:5	KwOpen
+kw	56:3:6-62:3:12	KwImport
+qid	63:3:13-82:3:32	63:3:13-68:3:18=Agda	68:3:18-76:3:26=Builtin	76:3:26-82:3:32=String
+sym	83:4:1-83:4:1	SymVirtualSemi
+kw	83:4:1-87:4:5	KwOpen
+kw	88:4:6-94:4:12	KwImport
+qid	95:4:13-118:4:36	95:4:13-100:4:18=Agda	100:4:18-108:4:26=Builtin	108:4:26-118:4:36=Reflection
+sym	120:6:1-120:6:1	SymVirtualSemi
+kw	120:6:1-131:6:12	KwUnquoteDecl
+sym	132:6:13-133:6:14	SymEqual
+id	134:6:15-147:6:28	pragmaForeign
+lit	148:6:29-153:6:34	LitString	GHC
+lit	154:6:35-162:6:43	LitString	x1 = 1
+sym	164:8:1-164:8:1	SymVirtualSemi
+id	164:8:1-168:8:5	HOLE
+sym	169:8:6-170:8:7	SymColon
+id	171:8:8-174:8:11	Set
+sym	175:9:1-175:9:1	SymVirtualSemi
+id	175:9:1-179:9:5	HOLE
+sym	180:9:6-181:9:7	SymEqual
+sym	182:9:8-183:9:9	SymQuestionMark
+sym	185:11:1-185:11:1	SymVirtualSemi
+kw	185:11:1-196:11:12	KwUnquoteDecl
+sym	197:11:13-198:11:14	SymEqual
+id	199:11:15-212:11:28	pragmaForeign
+lit	213:11:29-218:11:34	LitString	GHC
+lit	219:11:35-227:11:43	LitString	x2 = 2
+sym	229:13:1-229:13:1	SymVirtualSemi
+sym	229:13:1-232:13:4	SymOpenPragma
+kw	233:13:5-240:13:12	KwFOREIGN
+str	241:13:13-244:13:16	GHC
+str	245:13:17-247:13:19	xs
+str	248:13:20-249:13:21	=
+str	250:13:22-252:13:24	x1
+str	253:13:25-254:13:26	+
+str	255:13:27-257:13:29	x2
+sym	258:13:30-261:13:33	SymClosePragma
+#end	ok	44

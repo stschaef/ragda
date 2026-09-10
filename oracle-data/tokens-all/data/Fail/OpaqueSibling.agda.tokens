@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/OpaqueSibling.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-21:1:21	OpaqueSibling
+kw	22:1:22-27:1:27	KwWhere
+sym	29:3:1-29:3:1	SymOpenVirtualBrace
+sym	29:3:1-29:3:1	SymCloseVirtualBrace
+sym	29:3:1-29:3:1	SymVirtualSemi
+kw	29:3:1-33:3:5	KwOpen
+kw	34:3:6-40:3:12	KwImport
+qid	41:3:13-62:3:34	41:3:13-46:3:18=Agda	46:3:18-54:3:26=Builtin	54:3:26-62:3:34=Equality
+sym	63:4:1-63:4:1	SymVirtualSemi
+kw	63:4:1-67:4:5	KwOpen
+kw	68:4:6-74:4:12	KwImport
+qid	75:4:13-91:4:29	75:4:13-80:4:18=Agda	80:4:18-88:4:26=Builtin	88:4:26-91:4:29=Nat
+sym	93:6:1-93:6:1	SymVirtualSemi
+kw	93:6:1-99:6:7	KwOpaque
+sym	102:7:3-102:7:3	SymOpenVirtualBrace
+id	102:7:3-103:7:4	f
+sym	104:7:5-105:7:6	SymColon
+id	106:7:7-109:7:10	Nat
+sym	112:8:3-112:8:3	SymVirtualSemi
+id	112:8:3-113:8:4	f
+sym	114:8:5-115:8:6	SymEqual
+lit	116:8:7-117:8:8	LitNat	1
+sym	120:9:3-120:9:3	SymVirtualSemi
+kw	120:9:3-126:9:9	KwOpaque
+sym	131:10:5-131:10:5	SymOpenVirtualBrace
+id	131:10:5-132:10:6	g
+sym	133:10:7-134:10:8	SymColon
+id	135:10:9-138:10:12	Nat
+sym	143:11:5-143:11:5	SymVirtualSemi
+id	143:11:5-144:11:6	g
+sym	145:11:7-146:11:8	SymEqual
+lit	147:11:9-148:11:10	LitNat	2
+sym	151:12:3-151:12:3	SymCloseVirtualBrace
+sym	151:12:3-151:12:3	SymVirtualSemi
+kw	151:12:3-157:12:9	KwOpaque
+sym	162:13:5-162:13:5	SymOpenVirtualBrace
+id	162:13:5-163:13:6	h
+sym	164:13:7-165:13:8	SymColon
+id	166:13:9-169:13:12	Nat
+sym	174:14:5-174:14:5	SymVirtualSemi
+id	174:14:5-175:14:6	h
+sym	176:14:7-177:14:8	SymEqual
+lit	178:14:9-179:14:10	LitNat	3
+sym	181:16:1-181:16:1	SymCloseVirtualBrace
+sym	181:16:1-181:16:1	SymCloseVirtualBrace
+sym	181:16:1-181:16:1	SymVirtualSemi
+kw	181:16:1-187:16:7	KwOpaque
+sym	190:17:3-190:17:3	SymOpenVirtualBrace
+kw	190:17:3-199:17:12	KwUnfolding
+id	200:17:13-201:17:14	g
+sym	205:19:3-205:19:3	SymVirtualSemi
+id	205:19:3-206:19:4	k
+sym	207:19:5-208:19:6	SymColon
+id	209:19:7-212:19:10	Nat
+sym	215:20:3-215:20:3	SymVirtualSemi
+id	215:20:3-216:20:4	k
+sym	217:20:5-218:20:6	SymEqual
+sym	219:20:7-220:20:8	SymOpenParen
+id	220:20:8-221:20:9	f
+id	222:20:10-223:20:11	+
+id	224:20:12-225:20:13	g
+sym	225:20:13-226:20:14	SymCloseParen
+id	227:20:15-228:20:16	+
+id	229:20:17-230:20:18	h
+sym	234:22:3-234:22:3	SymVirtualSemi
+id	234:22:3-244:22:13	shouldFail
+sym	245:22:14-246:22:15	SymColon
+id	247:22:16-248:22:17	k
+id	249:22:18-250:22:19	≡
+lit	251:22:20-252:22:21	LitNat	6
+sym	255:23:3-255:23:3	SymVirtualSemi
+id	255:23:3-265:23:13	shouldFail
+sym	266:23:14-267:23:15	SymEqual
+id	268:23:16-272:23:20	refl
+#end	ok	76

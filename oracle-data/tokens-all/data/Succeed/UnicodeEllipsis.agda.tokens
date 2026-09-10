@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Succeed/UnicodeEllipsis.agda
+#filetype	AgdaFileType
+sym	2:2:1-2:2:1	SymOpenVirtualBrace
+kw	2:2:1-8:2:7	KwModule
+id	9:2:8-24:2:23	UnicodeEllipsis
+kw	25:2:24-30:2:29	KwWhere
+sym	32:4:1-32:4:1	SymOpenVirtualBrace
+sym	32:4:1-32:4:1	SymCloseVirtualBrace
+sym	32:4:1-32:4:1	SymVirtualSemi
+id	32:4:1-33:4:2	f
+sym	34:4:3-35:4:4	SymColon
+sym	36:4:5-37:4:6	SymOpenBrace
+id	37:4:6-38:4:7	A
+id	39:4:8-40:4:9	B
+sym	41:4:10-42:4:11	SymColon
+id	43:4:12-46:4:15	Set
+sym	46:4:15-47:4:16	SymCloseBrace
+sym	48:4:17-49:4:18	SymArrow
+sym	50:4:19-51:4:20	SymOpenParen
+id	51:4:20-52:4:21	A
+sym	53:4:22-54:4:23	SymArrow
+id	55:4:24-56:4:25	B
+sym	56:4:25-57:4:26	SymCloseParen
+sym	58:4:27-59:4:28	SymArrow
+id	60:4:29-61:4:30	A
+sym	62:4:31-63:4:32	SymArrow
+id	64:4:33-65:4:34	B
+sym	66:5:1-66:5:1	SymVirtualSemi
+id	66:5:1-67:5:2	f
+id	68:5:3-69:5:4	g
+id	70:5:5-71:5:6	a
+kw	72:5:7-76:5:11	KwWith
+id	77:5:12-78:5:13	g
+id	79:5:14-80:5:15	a
+sym	81:6:1-81:6:1	SymVirtualSemi
+sym	81:6:1-82:6:2	SymEllipsis
+sym	83:6:3-84:6:4	SymBar
+id	85:6:5-86:6:6	x
+sym	87:6:7-88:6:8	SymEqual
+id	89:6:9-90:6:10	x
+#end	ok	38

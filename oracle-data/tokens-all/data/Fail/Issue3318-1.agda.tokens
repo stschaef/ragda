@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	Fail/Issue3318-1.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-10:1:10	KwPrimitive
+sym	13:2:3-13:2:3	SymOpenVirtualBrace
+id	13:2:3-26:2:16	primLevelZero
+sym	27:2:17-28:2:18	SymColon
+sym	29:2:19-30:2:20	SymUnderscore
+#end	ok	6

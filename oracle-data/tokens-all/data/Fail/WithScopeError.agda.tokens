@@ -1,0 +1,54 @@
+#agda-tokens	1
+#file	Fail/WithScopeError.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- There was a bug when scope checking with clauses.
+sym	54:2:1-54:2:1	SymOpenVirtualBrace
+kw	54:2:1-60:2:7	KwModule
+id	61:2:8-75:2:22	WithScopeError
+kw	76:2:23-81:2:28	KwWhere
+sym	83:4:1-83:4:1	SymOpenVirtualBrace
+sym	83:4:1-83:4:1	SymCloseVirtualBrace
+sym	83:4:1-83:4:1	SymVirtualSemi
+kw	83:4:1-87:4:5	KwData
+id	88:4:6-91:4:9	Nat
+sym	92:4:10-93:4:11	SymColon
+id	94:4:12-97:4:15	Set
+kw	98:4:16-103:4:21	KwWhere
+sym	106:5:3-106:5:3	SymOpenVirtualBrace
+id	106:5:3-110:5:7	zero
+sym	111:5:8-112:5:9	SymColon
+id	113:5:10-116:5:13	Nat
+sym	119:6:3-119:6:3	SymVirtualSemi
+id	119:6:3-122:6:6	suc
+sym	124:6:8-125:6:9	SymColon
+id	126:6:10-129:6:13	Nat
+sym	130:6:14-132:6:16	SymArrow
+id	133:6:17-136:6:20	Nat
+sym	138:8:1-138:8:1	SymCloseVirtualBrace
+sym	138:8:1-138:8:1	SymVirtualSemi
+id	138:8:1-139:8:2	f
+sym	140:8:3-141:8:4	SymColon
+id	142:8:5-145:8:8	Nat
+sym	146:8:9-148:8:11	SymArrow
+id	149:8:12-152:8:15	Nat
+sym	153:9:1-153:9:1	SymVirtualSemi
+id	153:9:1-154:9:2	f
+id	155:9:3-156:9:4	n
+kw	157:9:5-161:9:9	KwWith
+id	162:9:10-163:9:11	y
+kw	166:10:3-171:10:8	KwWhere
+sym	172:10:9-172:10:9	SymOpenVirtualBrace
+id	172:10:9-173:10:10	y
+sym	174:10:11-175:10:12	SymEqual
+id	176:10:13-179:10:16	suc
+id	180:10:17-181:10:18	n
+sym	182:11:1-182:11:1	SymCloseVirtualBrace
+sym	182:11:1-182:11:1	SymVirtualSemi
+id	182:11:1-183:11:2	f
+id	184:11:3-185:11:4	n
+sym	186:11:5-187:11:6	SymBar
+id	188:11:7-189:11:8	x
+sym	190:11:9-191:11:10	SymEqual
+id	192:11:11-193:11:12	y
+id	194:11:13-195:11:14	x
+#end	ok	50

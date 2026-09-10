@@ -1,0 +1,97 @@
+#agda-tokens	1
+#file	Compiler/with-stdlib/TrustMe.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-38:3:7	KwModule
+id	39:3:8-46:3:15	TrustMe
+kw	47:3:16-52:3:21	KwWhere
+sym	54:5:1-54:5:1	SymOpenVirtualBrace
+sym	54:5:1-54:5:1	SymCloseVirtualBrace
+sym	54:5:1-54:5:1	SymVirtualSemi
+kw	54:5:1-58:5:5	KwOpen
+kw	59:5:6-65:5:12	KwImport
+qid	66:5:13-77:5:24	66:5:13-71:5:18=Data	71:5:18-77:5:24=String
+sym	78:6:1-78:6:1	SymVirtualSemi
+kw	78:6:1-82:6:5	KwOpen
+kw	83:6:6-89:6:12	KwImport
+qid	90:6:13-108:6:31	90:6:13-95:6:18=Data	95:6:18-102:6:25=String	102:6:25-108:6:31=Unsafe
+sym	109:7:1-109:7:1	SymVirtualSemi
+kw	109:7:1-113:7:5	KwOpen
+kw	114:7:6-120:7:12	KwImport
+qid	121:7:13-142:7:34	121:7:13-126:7:18=Data	126:7:18-131:7:23=Unit	131:7:23-142:7:34=Polymorphic
+kw	143:7:35-148:7:40	KwUsing
+sym	149:7:41-150:7:42	SymOpenParen
+id	150:7:42-151:7:43	⊤
+sym	151:7:43-152:7:44	SymCloseParen
+sym	153:8:1-153:8:1	SymVirtualSemi
+kw	153:8:1-157:8:5	KwOpen
+kw	158:8:6-164:8:12	KwImport
+id	165:8:13-167:8:15	IO
+sym	168:9:1-168:9:1	SymVirtualSemi
+kw	168:9:1-174:9:7	KwImport
+qid	175:9:8-192:9:25	175:9:8-178:9:11=IO	178:9:11-188:9:21=Primitive	188:9:21-192:9:25=Core
+id	193:9:26-195:9:28	as
+id	196:9:29-200:9:33	Prim
+sym	201:10:1-201:10:1	SymVirtualSemi
+kw	201:10:1-205:10:5	KwOpen
+kw	206:10:6-212:10:12	KwImport
+qid	213:10:13-250:10:50	213:10:13-222:10:22=Relation	222:10:22-229:10:29=Binary	229:10:29-250:10:50=PropositionalEquality
+sym	251:11:1-251:11:1	SymVirtualSemi
+kw	251:11:1-255:11:5	KwOpen
+kw	256:11:6-262:11:12	KwImport
+qid	263:11:13-279:11:29	263:11:13-272:11:22=Relation	272:11:22-279:11:29=Nullary
+sym	280:12:1-280:12:1	SymVirtualSemi
+kw	280:12:1-284:12:5	KwOpen
+kw	285:12:6-291:12:12	KwImport
+id	292:12:13-297:12:18	Level
+kw	298:12:19-303:12:24	KwUsing
+sym	304:12:25-305:12:26	SymOpenParen
+id	305:12:26-307:12:28	0ℓ
+sym	307:12:28-308:12:29	SymCloseParen
+comment	310:14:1-338:14:29	-- Check that trustMe works.
+sym	340:16:1-340:16:1	SymVirtualSemi
+id	340:16:1-351:16:12	testTrustMe
+sym	352:16:13-353:16:14	SymColon
+id	354:16:15-356:16:17	IO
+sym	357:16:18-358:16:19	SymOpenBrace
+id	358:16:19-360:16:21	0ℓ
+sym	360:16:21-361:16:22	SymCloseBrace
+id	362:16:23-363:16:24	⊤
+sym	364:17:1-364:17:1	SymVirtualSemi
+id	364:17:1-375:17:12	testTrustMe
+kw	376:17:13-380:17:17	KwWith
+lit	381:17:18-386:17:23	LitString	apa
+id	387:17:24-388:17:25	≟
+lit	389:17:26-394:17:31	LitString	apa
+sym	395:18:1-395:18:1	SymVirtualSemi
+sym	395:18:1-398:18:4	SymEllipsis
+sym	399:18:5-400:18:6	SymBar
+id	401:18:7-404:18:10	yes
+id	405:18:11-409:18:15	refl
+sym	410:18:16-411:18:17	SymEqual
+id	412:18:18-420:18:26	putStrLn
+lit	421:18:27-427:18:33	LitString	Yes!
+sym	428:19:1-428:19:1	SymVirtualSemi
+sym	428:19:1-431:19:4	SymEllipsis
+sym	432:19:5-433:19:6	SymBar
+id	434:19:7-436:19:9	no
+sym	438:19:11-439:19:12	SymUnderscore
+sym	443:19:16-444:19:17	SymEqual
+id	445:19:18-453:19:26	putStrLn
+lit	454:19:27-459:19:32	LitString	No.
+sym	461:21:1-461:21:1	SymVirtualSemi
+id	461:21:1-465:21:5	main
+sym	466:21:6-467:21:7	SymColon
+qid	468:21:8-475:21:15	468:21:8-473:21:13=Prim	473:21:13-475:21:15=IO
+id	476:21:16-477:21:17	⊤
+sym	478:22:1-478:22:1	SymVirtualSemi
+id	478:22:1-482:22:5	main
+sym	483:22:6-484:22:7	SymEqual
+id	485:22:8-488:22:11	run
+id	489:22:12-500:22:23	testTrustMe
+#end	ok	93

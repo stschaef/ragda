@@ -1,0 +1,23 @@
+#agda-tokens	1
+#file	Succeed/Imports/Issue3730.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-35:1:35	--allow-unsolved-metas
+sym	36:1:36-39:1:39	SymClosePragma
+sym	40:2:1-40:2:1	SymVirtualSemi
+kw	40:2:1-46:2:7	KwModule
+qid	47:2:8-64:2:25	47:2:8-55:2:16=Imports	55:2:16-64:2:25=Issue3730
+kw	65:2:26-70:2:31	KwWhere
+sym	71:3:1-71:3:1	SymOpenVirtualBrace
+sym	71:3:1-71:3:1	SymCloseVirtualBrace
+sym	71:3:1-71:3:1	SymVirtualSemi
+id	71:3:1-72:3:2	X
+sym	73:3:3-74:3:4	SymColon
+sym	75:3:5-76:3:6	SymUnderscore
+sym	77:4:1-77:4:1	SymVirtualSemi
+id	77:4:1-78:4:2	X
+sym	79:4:3-80:4:4	SymEqual
+sym	81:4:5-82:4:6	SymUnderscore
+#end	ok	19

@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Succeed/Issue2168.agda
+#filetype	AgdaFileType
+comment	1:1:1-53:1:53	-- Andreas, 2016-09-09 issue #2168 reported by Nisse
+comment	54:2:1-109:2:56	-- {-# OPTIONS -v tc.cover.splittree:30 -v tc.cc:40 #-}
+sym	111:4:1-111:4:1	SymOpenVirtualBrace
+kw	111:4:1-115:4:5	KwOpen
+kw	116:4:6-122:4:12	KwImport
+qid	123:4:13-138:4:28	123:4:13-130:4:20=Common	130:4:20-138:4:28=Equality
+sym	140:6:1-140:6:1	SymVirtualSemi
+kw	140:6:1-144:6:5	KwData
+id	145:6:6-149:6:10	Unit
+sym	150:6:11-151:6:12	SymColon
+id	152:6:13-155:6:16	Set
+kw	156:6:17-161:6:22	KwWhere
+sym	164:7:3-164:7:3	SymOpenVirtualBrace
+id	164:7:3-168:7:7	unit
+sym	169:7:8-170:7:9	SymColon
+id	171:7:10-175:7:14	Unit
+sym	177:9:1-177:9:1	SymCloseVirtualBrace
+sym	177:9:1-177:9:1	SymVirtualSemi
+kw	177:9:1-181:9:5	KwData
+id	182:9:6-186:9:10	Bool
+sym	187:9:11-188:9:12	SymColon
+id	189:9:13-192:9:16	Set
+kw	193:9:17-198:9:22	KwWhere
+sym	201:10:3-201:10:3	SymOpenVirtualBrace
+id	201:10:3-205:10:7	true
+id	206:10:8-211:10:13	false
+sym	212:10:14-213:10:15	SymColon
+id	214:10:16-218:10:20	Bool
+sym	220:12:1-220:12:1	SymCloseVirtualBrace
+sym	220:12:1-220:12:1	SymVirtualSemi
+id	220:12:1-221:12:2	f
+sym	222:12:3-223:12:4	SymColon
+id	224:12:5-228:12:9	Unit
+sym	229:12:10-230:12:11	SymArrow
+id	231:12:12-235:12:16	Bool
+sym	236:12:17-237:12:18	SymArrow
+id	238:12:19-242:12:23	Bool
+sym	243:13:1-243:13:1	SymVirtualSemi
+id	243:13:1-244:13:2	f
+id	245:13:3-249:13:7	unit
+id	250:13:8-254:13:12	true
+sym	255:13:13-256:13:14	SymEqual
+id	257:13:15-262:13:20	false
+sym	263:14:1-263:14:1	SymVirtualSemi
+id	263:14:1-264:14:2	f
+sym	265:14:3-266:14:4	SymEqual
+sym	267:14:5-268:14:6	SymLambda
+sym	269:14:7-270:14:8	SymUnderscore
+sym	271:14:9-272:14:10	SymUnderscore
+sym	273:14:11-274:14:12	SymArrow
+id	275:14:13-279:14:17	true
+comment	281:16:1-314:16:34	-- Testing definitional equality:
+sym	316:18:1-316:18:1	SymVirtualSemi
+id	316:18:1-319:18:4	f-1
+sym	320:18:5-321:18:6	SymColon
+id	322:18:7-323:18:8	f
+id	324:18:9-328:18:13	unit
+id	329:18:14-333:18:18	true
+id	334:18:19-335:18:20	≡
+id	336:18:21-341:18:26	false
+sym	342:19:1-342:19:1	SymVirtualSemi
+id	342:19:1-345:19:4	f-1
+sym	346:19:5-347:19:6	SymEqual
+id	348:19:7-352:19:11	refl
+sym	354:21:1-354:21:1	SymVirtualSemi
+id	354:21:1-357:21:4	f-2
+sym	358:21:5-359:21:6	SymColon
+id	360:21:7-361:21:8	f
+id	362:21:9-366:21:13	unit
+id	367:21:14-372:21:19	false
+id	373:21:20-374:21:21	≡
+id	375:21:22-379:21:26	true
+sym	380:22:1-380:22:1	SymVirtualSemi
+id	380:22:1-383:22:4	f-2
+sym	384:22:5-385:22:6	SymEqual
+id	386:22:7-390:22:11	refl
+#end	ok	76

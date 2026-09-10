@@ -1,0 +1,14 @@
+#agda-tokens	1
+#file	Fail/NoBindingForBuiltin.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+id	8:1:8-27:1:27	NoBindingForBuiltin
+kw	28:1:28-33:1:33	KwWhere
+sym	35:3:1-35:3:1	SymOpenVirtualBrace
+sym	35:3:1-35:3:1	SymCloseVirtualBrace
+sym	35:3:1-35:3:1	SymVirtualSemi
+id	35:3:1-38:3:4	foo
+sym	39:3:5-40:3:6	SymEqual
+lit	41:3:7-43:3:9	LitNat	42
+#end	ok	10

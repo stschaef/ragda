@@ -1,0 +1,58 @@
+#agda-tokens	1
+#file	Succeed/Issue1652-2.agda
+#filetype	AgdaFileType
+comment	1:1:1-38:1:38	{- Example by Andreas (2015-09-18) -}
+comment	39:2:1-121:2:83	{- Jesper, 2021-03-19: Since the fix of #5238 this example is no longer allowed -}
+sym	123:4:1-123:4:1	SymOpenVirtualBrace
+sym	123:4:1-126:4:4	SymOpenPragma
+kw	127:4:5-134:4:12	KwOPTIONS
+str	135:4:13-146:4:24	--rewriting
+str	147:4:25-171:4:49	--local-confluence-check
+sym	172:4:50-175:4:53	SymClosePragma
+sym	177:6:1-177:6:1	SymVirtualSemi
+kw	177:6:1-181:6:5	KwOpen
+kw	182:6:6-188:6:12	KwImport
+qid	189:6:13-203:6:27	189:6:13-196:6:20=Common	196:6:20-203:6:27=Prelude
+sym	204:7:1-204:7:1	SymVirtualSemi
+kw	204:7:1-208:7:5	KwOpen
+kw	209:7:6-215:7:12	KwImport
+qid	216:7:13-231:7:28	216:7:13-223:7:20=Common	223:7:20-231:7:28=Equality
+sym	233:9:1-233:9:1	SymVirtualSemi
+sym	233:9:1-236:9:4	SymOpenPragma
+kw	237:9:5-244:9:12	KwBUILTIN
+kw	245:9:13-252:9:20	KwREWRITE
+str	253:9:21-256:9:24	_≡_
+sym	257:9:25-260:9:28	SymClosePragma
+sym	262:11:1-262:11:1	SymVirtualSemi
+kw	262:11:1-268:11:7	KwModule
+sym	269:11:8-270:11:9	SymUnderscore
+sym	271:11:10-272:11:11	SymOpenParen
+id	272:11:11-273:11:12	A
+sym	274:11:13-275:11:14	SymColon
+id	276:11:15-279:11:18	Set
+sym	279:11:18-280:11:19	SymCloseParen
+kw	281:11:20-286:11:25	KwWhere
+sym	290:13:3-290:13:3	SymOpenVirtualBrace
+kw	290:13:3-299:13:12	KwPostulate
+sym	304:14:5-304:14:5	SymOpenVirtualBrace
+id	304:14:5-310:14:11	plus0p
+sym	311:14:12-312:14:13	SymColon
+kw	314:14:15-315:14:16	KwForall
+sym	315:14:16-316:14:17	SymOpenBrace
+id	316:14:17-317:14:18	x
+sym	317:14:18-318:14:19	SymCloseBrace
+sym	319:14:20-320:14:21	SymArrow
+sym	321:14:22-322:14:23	SymOpenParen
+id	322:14:23-323:14:24	x
+id	324:14:25-325:14:26	+
+id	326:14:27-330:14:31	zero
+sym	330:14:31-331:14:32	SymCloseParen
+id	332:14:33-333:14:34	≡
+id	334:14:35-335:14:36	x
+sym	339:16:3-339:16:3	SymCloseVirtualBrace
+sym	339:16:3-339:16:3	SymVirtualSemi
+sym	339:16:3-342:16:6	SymOpenPragma
+kw	343:16:7-350:16:14	KwREWRITE
+str	351:16:15-357:16:21	plus0p
+sym	358:16:22-361:16:25	SymClosePragma
+#end	ok	54

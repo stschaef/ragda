@@ -1,0 +1,12 @@
+#agda-tokens	1
+#file	Succeed/Issue5731.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- This file just tests that the options --no-save-metas and
+comment	62:2:1-99:2:38	-- --save-metas are parsed correctly.
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+sym	101:4:1-104:4:4	SymOpenPragma
+kw	105:4:5-112:4:12	KwOPTIONS
+str	113:4:13-128:4:28	--no-save-metas
+str	129:4:29-141:4:41	--save-metas
+sym	142:4:42-145:4:45	SymClosePragma
+#end	ok	8

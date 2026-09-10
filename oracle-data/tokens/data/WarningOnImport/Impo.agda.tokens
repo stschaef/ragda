@@ -1,0 +1,29 @@
+#agda-tokens	1
+#file	WarningOnImport/Impo.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+kw	1:1:1-7:1:7	KwModule
+qid	8:1:8-28:1:28	8:1:8-24:1:24=WarningOnImport	24:1:24-28:1:28=Impo
+kw	29:1:29-34:1:34	KwWhere
+sym	36:3:1-36:3:1	SymOpenVirtualBrace
+sym	36:3:1-36:3:1	SymCloseVirtualBrace
+sym	36:3:1-36:3:1	SymVirtualSemi
+id	36:3:1-37:3:2	B
+sym	38:3:3-39:3:4	SymEqual
+id	40:3:5-43:3:8	Set
+sym	44:4:1-44:4:1	SymVirtualSemi
+id	44:4:1-45:4:2	A
+sym	46:4:3-47:4:4	SymEqual
+id	48:4:5-49:4:6	B
+sym	51:6:1-51:6:1	SymVirtualSemi
+sym	51:6:1-54:6:4	SymOpenPragma
+kw	55:6:5-71:6:21	KwWARNING_ON_USAGE
+str	72:6:22-73:6:23	A
+lit	74:6:24-101:6:51	LitString	Deprecated: Use B instead
+sym	102:6:52-105:6:55	SymClosePragma
+sym	106:7:1-106:7:1	SymVirtualSemi
+sym	106:7:1-109:7:4	SymOpenPragma
+kw	110:7:5-127:7:22	KwWARNING_ON_IMPORT
+lit	128:7:23-164:7:59	LitString	Deprecated: Use Impossible instead
+sym	165:7:60-168:7:63	SymClosePragma
+#end	ok	25

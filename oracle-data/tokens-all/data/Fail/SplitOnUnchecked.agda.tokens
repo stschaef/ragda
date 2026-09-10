@@ -1,0 +1,33 @@
+#agda-tokens	1
+#file	Fail/SplitOnUnchecked.agda
+#filetype	AgdaFileType
+comment	1:1:1-33:1:33	-- Andreas, 2024-07-19, PR #7379
+comment	34:2:1-67:2:34	-- Trigger error SplitOnUnchecked
+sym	69:4:1-69:4:1	SymOpenVirtualBrace
+kw	69:4:1-75:4:7	KwRecord
+id	76:4:8-77:4:9	R
+sym	78:4:10-79:4:11	SymColon
+id	80:4:12-83:4:15	Set
+sym	85:6:1-85:6:1	SymVirtualSemi
+id	85:6:1-86:6:2	f
+sym	87:6:3-88:6:4	SymColon
+id	89:6:5-90:6:6	R
+sym	91:6:7-92:6:8	SymArrow
+id	93:6:9-96:6:12	Set
+sym	97:7:1-97:7:1	SymVirtualSemi
+id	97:7:1-98:7:2	f
+kw	99:7:3-105:7:9	KwRecord
+sym	105:7:9-106:7:10	SymOpenBrace
+sym	106:7:10-107:7:11	SymCloseBrace
+sym	108:7:12-109:7:13	SymEqual
+id	110:7:14-111:7:15	R
+sym	113:9:1-113:9:1	SymVirtualSemi
+kw	113:9:1-119:9:7	KwRecord
+id	120:9:8-121:9:9	R
+kw	122:9:10-127:9:15	KwWhere
+comment	129:11:1-147:11:19	-- Expected error:
+comment	148:12:1-220:12:73	-- Cannot split on data type R whose definition has not yet been checked
+comment	221:13:1-275:13:55	-- when checking that the pattern record {} has type R
+sym	276:14:1-276:14:1	SymOpenVirtualBrace
+sym	276:14:1-276:14:1	SymCloseVirtualBrace
+#end	ok	29

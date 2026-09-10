@@ -1,0 +1,10 @@
+#agda-tokens	1
+#file	interaction/Cmd_load_no_metas.agda
+#filetype	AgdaFileType
+comment	1:1:1-56:1:56	-- Andreas, 2024-08-02, cover command Cmd_load_no_metas
+sym	58:3:1-58:3:1	SymOpenVirtualBrace
+id	58:3:1-59:3:2	f
+sym	60:3:3-61:3:4	SymEqual
+sym	62:3:5-63:3:6	SymQuestionMark
+comment	65:5:1-118:5:54	-- This should fail as no unsolved metas are allowed.
+#end	ok	6

@@ -1,0 +1,40 @@
+#agda-tokens	1
+#file	Issue4049.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-10-21, issue #4049
+comment	37:2:1-77:2:41	-- reported and test case by andy-morris
+sym	79:4:1-79:4:1	SymOpenVirtualBrace
+sym	79:4:1-82:4:4	SymOpenPragma
+kw	83:4:5-90:4:12	KwOPTIONS
+str	91:4:13-104:4:26	--sized-types
+sym	105:4:27-108:4:30	SymClosePragma
+sym	110:6:1-110:6:1	SymVirtualSemi
+kw	110:6:1-114:6:5	KwOpen
+kw	115:6:6-121:6:12	KwImport
+qid	122:6:13-139:6:30	122:6:13-127:6:18=Agda	127:6:18-135:6:26=Builtin	135:6:26-139:6:30=Size
+sym	141:8:1-141:8:1	SymVirtualSemi
+kw	141:8:1-145:8:5	KwData
+id	146:8:6-147:8:7	A
+sym	148:8:8-149:8:9	SymColon
+id	150:8:10-154:8:14	Size
+sym	155:8:15-156:8:16	SymArrow
+id	157:8:17-160:8:20	Set
+sym	161:9:1-161:9:1	SymVirtualSemi
+id	161:9:1-162:9:2	B
+sym	163:9:3-164:9:4	SymEqual
+id	165:9:5-166:9:6	A
+sym	168:11:1-168:11:1	SymVirtualSemi
+kw	168:11:1-172:11:5	KwData
+id	173:11:6-174:11:7	A
+kw	175:11:8-180:11:13	KwWhere
+sym	183:12:3-183:12:3	SymOpenVirtualBrace
+id	183:12:3-184:12:4	a
+sym	185:12:5-186:12:6	SymColon
+kw	187:12:7-188:12:8	KwForall
+id	189:12:9-190:12:10	i
+sym	191:12:11-192:12:12	SymArrow
+id	193:12:13-194:12:14	B
+id	195:12:15-196:12:16	i
+comment	198:14:1-243:14:46	-- WAS (2.6.0): internal error in Polarity.hs
+comment	245:16:1-263:16:19	-- Should succeed.
+#end	ok	36

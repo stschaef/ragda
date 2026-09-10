@@ -1,0 +1,42 @@
+#agda-tokens	1
+#file	Fail/Issue147a.agda
+#filetype	AgdaFileType
+comment	1:1:1-61:1:61	-- Occurs when different mixfix operators use similar names.
+sym	62:2:1-62:2:1	SymOpenVirtualBrace
+kw	62:2:1-68:2:7	KwModule
+id	69:2:8-78:2:17	Issue147a
+kw	79:2:18-84:2:23	KwWhere
+sym	86:4:1-86:4:1	SymOpenVirtualBrace
+sym	86:4:1-86:4:1	SymCloseVirtualBrace
+sym	86:4:1-86:4:1	SymVirtualSemi
+kw	86:4:1-95:4:10	KwPostulate
+sym	98:5:3-98:5:3	SymOpenVirtualBrace
+id	98:5:3-99:5:4	X
+sym	101:5:6-102:5:7	SymColon
+id	103:5:8-106:5:11	Set
+sym	109:6:3-109:6:3	SymVirtualSemi
+id	109:6:3-110:6:4	f
+sym	112:6:6-113:6:7	SymColon
+id	114:6:8-115:6:9	X
+sym	116:6:10-118:6:12	SymArrow
+id	119:6:13-120:6:14	X
+sym	123:7:3-123:7:3	SymVirtualSemi
+id	123:7:3-125:7:5	f_
+sym	126:7:6-127:7:7	SymColon
+id	128:7:8-129:7:9	X
+sym	130:7:10-132:7:12	SymArrow
+id	133:7:13-134:7:14	X
+sym	136:9:1-136:9:1	SymCloseVirtualBrace
+sym	136:9:1-136:9:1	SymVirtualSemi
+id	136:9:1-139:9:4	bad
+sym	140:9:5-141:9:6	SymColon
+id	142:9:7-143:9:8	X
+sym	144:9:9-146:9:11	SymArrow
+id	147:9:12-148:9:13	X
+sym	149:10:1-149:10:1	SymVirtualSemi
+id	149:10:1-152:10:4	bad
+id	153:10:5-154:10:6	x
+sym	155:10:7-156:10:8	SymEqual
+id	157:10:9-158:10:10	f
+id	159:10:11-160:10:12	x
+#end	ok	38

@@ -1,0 +1,435 @@
+#agda-tokens	1
+#file	interaction/Issue3855-8.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2019-06-26, issue #3855
+comment	37:2:1-92:2:56	-- Mark erased hypotheses as such in a non-erased goal.
+comment	93:3:1-117:3:25	-- Same for irrelevance.
+comment	119:5:1-155:5:37	-- Andreas, 2023-06-26, issue #6706.
+comment	156:6:1-213:6:58	-- Shape-irrelevant hypotheses should be printed as such.
+sym	215:8:1-215:8:1	SymOpenVirtualBrace
+sym	215:8:1-218:8:4	SymOpenPragma
+kw	219:8:5-226:8:12	KwOPTIONS
+str	227:8:13-236:8:22	--erasure
+sym	237:8:23-240:8:26	SymClosePragma
+sym	242:10:1-242:10:1	SymVirtualSemi
+id	242:10:1-246:10:5	Goal
+sym	247:10:6-248:10:7	SymColon
+sym	251:11:3-252:11:4	SymOpenParen
+id	260:11:12-261:11:13	A
+sym	262:11:14-263:11:15	SymColon
+id	264:11:16-267:11:19	Set
+sym	267:11:19-268:11:20	SymCloseParen
+sym	271:12:3-272:12:4	SymOpenParen
+sym	272:12:4-273:12:5	SymAs
+lit	273:12:5-274:12:6	LitNat	0
+id	280:12:12-281:12:13	B
+sym	282:12:14-283:12:15	SymColon
+id	284:12:16-287:12:19	Set
+sym	287:12:19-288:12:20	SymCloseParen
+sym	291:13:3-292:13:4	SymOpenParen
+sym	292:13:4-293:13:5	SymAs
+id	293:13:5-296:13:8	irr
+id	300:13:12-301:13:13	C
+sym	302:13:14-303:13:15	SymColon
+id	304:13:16-307:13:19	Set
+sym	307:13:19-308:13:20	SymCloseParen
+sym	311:14:3-312:14:4	SymOpenParen
+sym	312:14:4-313:14:5	SymAs
+lit	313:14:5-314:14:6	LitNat	0
+sym	315:14:7-316:14:8	SymAs
+id	316:14:8-319:14:11	irr
+id	320:14:12-321:14:13	D
+sym	322:14:14-323:14:15	SymColon
+id	324:14:16-327:14:19	Set
+sym	327:14:19-328:14:20	SymCloseParen
+sym	331:15:3-332:15:4	SymOpenParen
+sym	332:15:4-333:15:5	SymAs
+id	333:15:5-338:15:10	shirr
+id	340:15:12-341:15:13	E
+sym	342:15:14-343:15:15	SymColon
+id	344:15:16-347:15:19	Set
+sym	347:15:19-348:15:20	SymCloseParen
+sym	351:16:3-352:16:4	SymOpenParen
+id	360:16:12-361:16:13	A
+sym	362:16:14-363:16:15	SymColon
+id	364:16:16-367:16:19	Set
+sym	367:16:19-368:16:20	SymCloseParen
+sym	371:17:3-372:17:4	SymOpenParen
+sym	372:17:4-373:17:5	SymAs
+lit	373:17:5-374:17:6	LitNat	0
+id	380:17:12-381:17:13	B
+sym	382:17:14-383:17:15	SymColon
+id	384:17:16-387:17:19	Set
+sym	387:17:19-388:17:20	SymCloseParen
+sym	391:18:3-392:18:4	SymOpenParen
+sym	392:18:4-393:18:5	SymAs
+id	393:18:5-396:18:8	irr
+id	400:18:12-401:18:13	C
+sym	402:18:14-403:18:15	SymColon
+id	404:18:16-407:18:19	Set
+sym	407:18:19-408:18:20	SymCloseParen
+sym	411:19:3-412:19:4	SymOpenParen
+sym	412:19:4-413:19:5	SymAs
+lit	413:19:5-414:19:6	LitNat	0
+sym	415:19:7-416:19:8	SymAs
+id	416:19:8-419:19:11	irr
+id	420:19:12-421:19:13	D
+sym	422:19:14-423:19:15	SymColon
+id	424:19:16-427:19:19	Set
+sym	427:19:19-428:19:20	SymCloseParen
+sym	431:20:3-432:20:4	SymOpenParen
+sym	432:20:4-433:20:5	SymAs
+id	433:20:5-438:20:10	shirr
+id	440:20:12-441:20:13	E
+sym	442:20:14-443:20:15	SymColon
+id	444:20:16-447:20:19	Set
+sym	447:20:19-448:20:20	SymCloseParen
+sym	451:21:3-452:21:4	SymArrow
+id	453:21:5-456:21:8	Set
+sym	457:22:1-457:22:1	SymVirtualSemi
+id	457:22:1-461:22:5	Goal
+id	462:22:6-463:22:7	A
+id	464:22:8-465:22:9	B
+id	466:22:10-467:22:11	C
+id	468:22:12-469:22:13	D
+id	470:22:14-471:22:15	E
+sym	472:22:16-473:22:17	SymEqual
+sym	474:22:18-475:22:19	SymLambda
+id	476:22:20-477:22:21	A
+id	478:22:22-479:22:23	B
+id	480:22:24-481:22:25	C
+id	482:22:26-483:22:27	D
+id	484:22:28-485:22:29	E
+sym	486:22:30-487:22:31	SymArrow
+sym	488:22:32-492:22:36	SymQuestionMark
+comment	494:24:1-506:24:13	-- Goal: Set
+comment	507:25:1-570:25:64	-- ————————————————————————————————————————————————————————————
+comment	571:26:1-607:26:37	-- E      : Set   (shape-irrelevant)
+comment	608:27:1-646:27:39	-- D      : Set   (erased, irrelevant)
+comment	647:28:1-677:28:31	-- C      : Set   (irrelevant)
+comment	678:29:1-704:29:27	-- B      : Set   (erased)
+comment	705:30:1-720:30:16	-- A      : Set
+comment	721:31:1-771:31:51	-- E = E₁ : Set   (not in scope, shape-irrelevant)
+comment	772:32:1-824:32:53	-- D = D₁ : Set   (not in scope, erased, irrelevant)
+comment	825:33:1-869:33:45	-- C = C₁ : Set   (not in scope, irrelevant)
+comment	870:34:1-910:34:41	-- B = B₁ : Set   (not in scope, erased)
+comment	911:35:1-943:35:33	-- A = A₁ : Set   (not in scope)
+comment	946:38:1-983:38:38	-- Don't show erasure in erased goal!
+sym	985:40:1-985:40:1	SymVirtualSemi
+sym	985:40:1-986:40:2	SymAs
+lit	986:40:2-987:40:3	LitNat	0
+id	988:40:4-998:40:14	ErasedGoal
+sym	999:40:15-1000:40:16	SymColon
+sym	1003:41:3-1004:41:4	SymOpenParen
+id	1012:41:12-1013:41:13	A
+sym	1014:41:14-1015:41:15	SymColon
+id	1016:41:16-1019:41:19	Set
+sym	1019:41:19-1020:41:20	SymCloseParen
+sym	1023:42:3-1024:42:4	SymOpenParen
+sym	1024:42:4-1025:42:5	SymAs
+lit	1025:42:5-1026:42:6	LitNat	0
+id	1032:42:12-1033:42:13	B
+sym	1034:42:14-1035:42:15	SymColon
+id	1036:42:16-1039:42:19	Set
+sym	1039:42:19-1040:42:20	SymCloseParen
+sym	1043:43:3-1044:43:4	SymOpenParen
+sym	1044:43:4-1045:43:5	SymAs
+id	1045:43:5-1048:43:8	irr
+id	1052:43:12-1053:43:13	C
+sym	1054:43:14-1055:43:15	SymColon
+id	1056:43:16-1059:43:19	Set
+sym	1059:43:19-1060:43:20	SymCloseParen
+sym	1063:44:3-1064:44:4	SymOpenParen
+sym	1064:44:4-1065:44:5	SymAs
+lit	1065:44:5-1066:44:6	LitNat	0
+sym	1067:44:7-1068:44:8	SymAs
+id	1068:44:8-1071:44:11	irr
+id	1072:44:12-1073:44:13	D
+sym	1074:44:14-1075:44:15	SymColon
+id	1076:44:16-1079:44:19	Set
+sym	1079:44:19-1080:44:20	SymCloseParen
+sym	1083:45:3-1084:45:4	SymOpenParen
+sym	1084:45:4-1085:45:5	SymAs
+id	1085:45:5-1090:45:10	shirr
+id	1092:45:12-1093:45:13	E
+sym	1094:45:14-1095:45:15	SymColon
+id	1096:45:16-1099:45:19	Set
+sym	1099:45:19-1100:45:20	SymCloseParen
+sym	1103:46:3-1104:46:4	SymOpenParen
+id	1112:46:12-1113:46:13	A
+sym	1114:46:14-1115:46:15	SymColon
+id	1116:46:16-1119:46:19	Set
+sym	1119:46:19-1120:46:20	SymCloseParen
+sym	1123:47:3-1124:47:4	SymOpenParen
+sym	1124:47:4-1125:47:5	SymAs
+lit	1125:47:5-1126:47:6	LitNat	0
+id	1132:47:12-1133:47:13	B
+sym	1134:47:14-1135:47:15	SymColon
+id	1136:47:16-1139:47:19	Set
+sym	1139:47:19-1140:47:20	SymCloseParen
+sym	1143:48:3-1144:48:4	SymOpenParen
+sym	1144:48:4-1145:48:5	SymAs
+id	1145:48:5-1148:48:8	irr
+id	1152:48:12-1153:48:13	C
+sym	1154:48:14-1155:48:15	SymColon
+id	1156:48:16-1159:48:19	Set
+sym	1159:48:19-1160:48:20	SymCloseParen
+sym	1163:49:3-1164:49:4	SymOpenParen
+sym	1164:49:4-1165:49:5	SymAs
+lit	1165:49:5-1166:49:6	LitNat	0
+sym	1167:49:7-1168:49:8	SymAs
+id	1168:49:8-1171:49:11	irr
+id	1172:49:12-1173:49:13	D
+sym	1174:49:14-1175:49:15	SymColon
+id	1176:49:16-1179:49:19	Set
+sym	1179:49:19-1180:49:20	SymCloseParen
+sym	1183:50:3-1184:50:4	SymOpenParen
+sym	1184:50:4-1185:50:5	SymAs
+id	1185:50:5-1190:50:10	shirr
+id	1192:50:12-1193:50:13	E
+sym	1194:50:14-1195:50:15	SymColon
+id	1196:50:16-1199:50:19	Set
+sym	1199:50:19-1200:50:20	SymCloseParen
+sym	1203:51:3-1204:51:4	SymArrow
+id	1205:51:5-1208:51:8	Set
+sym	1209:52:1-1209:52:1	SymVirtualSemi
+id	1209:52:1-1219:52:11	ErasedGoal
+id	1220:52:12-1221:52:13	A
+id	1222:52:14-1223:52:15	B
+id	1224:52:16-1225:52:17	C
+id	1226:52:18-1227:52:19	D
+id	1228:52:20-1229:52:21	E
+sym	1230:52:22-1231:52:23	SymEqual
+sym	1232:52:24-1233:52:25	SymLambda
+id	1234:52:26-1235:52:27	A
+id	1236:52:28-1237:52:29	B
+id	1238:52:30-1239:52:31	C
+id	1240:52:32-1241:52:33	D
+id	1242:52:34-1243:52:35	E
+sym	1244:52:36-1245:52:37	SymArrow
+sym	1246:52:38-1250:52:42	SymQuestionMark
+comment	1252:54:1-1264:54:13	-- Goal: Set
+comment	1265:55:1-1328:55:64	-- ————————————————————————————————————————————————————————————
+comment	1329:56:1-1365:56:37	-- E      : Set   (shape-irrelevant)
+comment	1366:57:1-1396:57:31	-- D      : Set   (irrelevant)
+comment	1397:58:1-1427:58:31	-- C      : Set   (irrelevant)
+comment	1428:59:1-1443:59:16	-- B      : Set
+comment	1444:60:1-1459:60:16	-- A      : Set
+comment	1460:61:1-1510:61:51	-- E = E₁ : Set   (not in scope, shape-irrelevant)
+comment	1511:62:1-1555:62:45	-- D = D₁ : Set   (not in scope, irrelevant)
+comment	1556:63:1-1600:63:45	-- C = C₁ : Set   (not in scope, irrelevant)
+comment	1601:64:1-1633:64:33	-- B = B₁ : Set   (not in scope)
+comment	1634:65:1-1666:65:33	-- A = A₁ : Set   (not in scope)
+comment	1669:68:1-1714:68:46	-- Don't show irrelevance in irrelevant goal!
+sym	1716:70:1-1716:70:1	SymVirtualSemi
+sym	1716:70:1-1717:70:2	SymAs
+id	1717:70:2-1720:70:5	irr
+id	1721:70:6-1728:70:13	IrrGoal
+sym	1729:70:14-1730:70:15	SymColon
+sym	1733:71:3-1734:71:4	SymOpenParen
+id	1742:71:12-1743:71:13	A
+sym	1744:71:14-1745:71:15	SymColon
+id	1746:71:16-1749:71:19	Set
+sym	1749:71:19-1750:71:20	SymCloseParen
+sym	1753:72:3-1754:72:4	SymOpenParen
+sym	1754:72:4-1755:72:5	SymAs
+lit	1755:72:5-1756:72:6	LitNat	0
+id	1762:72:12-1763:72:13	B
+sym	1764:72:14-1765:72:15	SymColon
+id	1766:72:16-1769:72:19	Set
+sym	1769:72:19-1770:72:20	SymCloseParen
+sym	1773:73:3-1774:73:4	SymOpenParen
+sym	1774:73:4-1775:73:5	SymAs
+id	1775:73:5-1778:73:8	irr
+id	1782:73:12-1783:73:13	C
+sym	1784:73:14-1785:73:15	SymColon
+id	1786:73:16-1789:73:19	Set
+sym	1789:73:19-1790:73:20	SymCloseParen
+sym	1793:74:3-1794:74:4	SymOpenParen
+sym	1794:74:4-1795:74:5	SymAs
+lit	1795:74:5-1796:74:6	LitNat	0
+sym	1797:74:7-1798:74:8	SymAs
+id	1798:74:8-1801:74:11	irr
+id	1802:74:12-1803:74:13	D
+sym	1804:74:14-1805:74:15	SymColon
+id	1806:74:16-1809:74:19	Set
+sym	1809:74:19-1810:74:20	SymCloseParen
+sym	1813:75:3-1814:75:4	SymOpenParen
+sym	1814:75:4-1815:75:5	SymAs
+id	1815:75:5-1820:75:10	shirr
+id	1822:75:12-1823:75:13	E
+sym	1824:75:14-1825:75:15	SymColon
+id	1826:75:16-1829:75:19	Set
+sym	1829:75:19-1830:75:20	SymCloseParen
+sym	1833:76:3-1834:76:4	SymOpenParen
+id	1842:76:12-1843:76:13	A
+sym	1844:76:14-1845:76:15	SymColon
+id	1846:76:16-1849:76:19	Set
+sym	1849:76:19-1850:76:20	SymCloseParen
+sym	1853:77:3-1854:77:4	SymOpenParen
+sym	1854:77:4-1855:77:5	SymAs
+lit	1855:77:5-1856:77:6	LitNat	0
+id	1862:77:12-1863:77:13	B
+sym	1864:77:14-1865:77:15	SymColon
+id	1866:77:16-1869:77:19	Set
+sym	1869:77:19-1870:77:20	SymCloseParen
+sym	1873:78:3-1874:78:4	SymOpenParen
+sym	1874:78:4-1875:78:5	SymAs
+id	1875:78:5-1878:78:8	irr
+id	1882:78:12-1883:78:13	C
+sym	1884:78:14-1885:78:15	SymColon
+id	1886:78:16-1889:78:19	Set
+sym	1889:78:19-1890:78:20	SymCloseParen
+sym	1893:79:3-1894:79:4	SymOpenParen
+sym	1894:79:4-1895:79:5	SymAs
+lit	1895:79:5-1896:79:6	LitNat	0
+sym	1897:79:7-1898:79:8	SymAs
+id	1898:79:8-1901:79:11	irr
+id	1902:79:12-1903:79:13	D
+sym	1904:79:14-1905:79:15	SymColon
+id	1906:79:16-1909:79:19	Set
+sym	1909:79:19-1910:79:20	SymCloseParen
+sym	1913:80:3-1914:80:4	SymOpenParen
+sym	1914:80:4-1915:80:5	SymAs
+id	1915:80:5-1920:80:10	shirr
+id	1922:80:12-1923:80:13	E
+sym	1924:80:14-1925:80:15	SymColon
+id	1926:80:16-1929:80:19	Set
+sym	1929:80:19-1930:80:20	SymCloseParen
+sym	1933:81:3-1934:81:4	SymArrow
+id	1935:81:5-1938:81:8	Set
+sym	1939:82:1-1939:82:1	SymVirtualSemi
+id	1939:82:1-1946:82:8	IrrGoal
+id	1947:82:9-1948:82:10	A
+id	1949:82:11-1950:82:12	B
+id	1951:82:13-1952:82:14	C
+id	1953:82:15-1954:82:16	D
+id	1955:82:17-1956:82:18	E
+sym	1957:82:19-1958:82:20	SymEqual
+sym	1959:82:21-1960:82:22	SymLambda
+id	1961:82:23-1962:82:24	A
+id	1963:82:25-1964:82:26	B
+id	1965:82:27-1966:82:28	C
+id	1967:82:29-1968:82:30	D
+id	1969:82:31-1970:82:32	E
+sym	1971:82:33-1972:82:34	SymArrow
+sym	1973:82:35-1977:82:39	SymQuestionMark
+comment	1979:84:1-1991:84:13	-- Goal: Set
+comment	1992:85:1-2055:85:64	-- ————————————————————————————————————————————————————————————
+comment	2056:86:1-2071:86:16	-- E      : Set
+comment	2072:87:1-2098:87:27	-- D      : Set   (erased)
+comment	2099:88:1-2114:88:16	-- C      : Set
+comment	2115:89:1-2141:89:27	-- B      : Set   (erased)
+comment	2142:90:1-2157:90:16	-- A      : Set
+comment	2158:91:1-2190:91:33	-- E = E₁ : Set   (not in scope)
+comment	2191:92:1-2231:92:41	-- D = D₁ : Set   (not in scope, erased)
+comment	2232:93:1-2264:93:33	-- C = C₁ : Set   (not in scope)
+comment	2265:94:1-2305:94:41	-- B = B₁ : Set   (not in scope, erased)
+comment	2306:95:1-2338:95:33	-- A = A₁ : Set   (not in scope)
+comment	2341:98:1-2398:98:58	-- Don't show shape-irrelevance in shape-irrelevant goal!
+sym	2400:100:1-2400:100:1	SymVirtualSemi
+sym	2400:100:1-2401:100:2	SymAs
+id	2401:100:2-2406:100:7	shirr
+id	2407:100:8-2416:100:17	ShIrrGoal
+sym	2417:100:18-2418:100:19	SymColon
+sym	2421:101:3-2422:101:4	SymOpenParen
+id	2430:101:12-2431:101:13	A
+sym	2432:101:14-2433:101:15	SymColon
+id	2434:101:16-2437:101:19	Set
+sym	2437:101:19-2438:101:20	SymCloseParen
+sym	2441:102:3-2442:102:4	SymOpenParen
+sym	2442:102:4-2443:102:5	SymAs
+lit	2443:102:5-2444:102:6	LitNat	0
+id	2450:102:12-2451:102:13	B
+sym	2452:102:14-2453:102:15	SymColon
+id	2454:102:16-2457:102:19	Set
+sym	2457:102:19-2458:102:20	SymCloseParen
+sym	2461:103:3-2462:103:4	SymOpenParen
+sym	2462:103:4-2463:103:5	SymAs
+id	2463:103:5-2466:103:8	irr
+id	2470:103:12-2471:103:13	C
+sym	2472:103:14-2473:103:15	SymColon
+id	2474:103:16-2477:103:19	Set
+sym	2477:103:19-2478:103:20	SymCloseParen
+sym	2481:104:3-2482:104:4	SymOpenParen
+sym	2482:104:4-2483:104:5	SymAs
+lit	2483:104:5-2484:104:6	LitNat	0
+sym	2485:104:7-2486:104:8	SymAs
+id	2486:104:8-2489:104:11	irr
+id	2490:104:12-2491:104:13	D
+sym	2492:104:14-2493:104:15	SymColon
+id	2494:104:16-2497:104:19	Set
+sym	2497:104:19-2498:104:20	SymCloseParen
+sym	2501:105:3-2502:105:4	SymOpenParen
+sym	2502:105:4-2503:105:5	SymAs
+id	2503:105:5-2508:105:10	shirr
+id	2510:105:12-2511:105:13	E
+sym	2512:105:14-2513:105:15	SymColon
+id	2514:105:16-2517:105:19	Set
+sym	2517:105:19-2518:105:20	SymCloseParen
+sym	2521:106:3-2522:106:4	SymOpenParen
+id	2530:106:12-2531:106:13	A
+sym	2532:106:14-2533:106:15	SymColon
+id	2534:106:16-2537:106:19	Set
+sym	2537:106:19-2538:106:20	SymCloseParen
+sym	2541:107:3-2542:107:4	SymOpenParen
+sym	2542:107:4-2543:107:5	SymAs
+lit	2543:107:5-2544:107:6	LitNat	0
+id	2550:107:12-2551:107:13	B
+sym	2552:107:14-2553:107:15	SymColon
+id	2554:107:16-2557:107:19	Set
+sym	2557:107:19-2558:107:20	SymCloseParen
+sym	2561:108:3-2562:108:4	SymOpenParen
+sym	2562:108:4-2563:108:5	SymAs
+id	2563:108:5-2566:108:8	irr
+id	2570:108:12-2571:108:13	C
+sym	2572:108:14-2573:108:15	SymColon
+id	2574:108:16-2577:108:19	Set
+sym	2577:108:19-2578:108:20	SymCloseParen
+sym	2581:109:3-2582:109:4	SymOpenParen
+sym	2582:109:4-2583:109:5	SymAs
+lit	2583:109:5-2584:109:6	LitNat	0
+sym	2585:109:7-2586:109:8	SymAs
+id	2586:109:8-2589:109:11	irr
+id	2590:109:12-2591:109:13	D
+sym	2592:109:14-2593:109:15	SymColon
+id	2594:109:16-2597:109:19	Set
+sym	2597:109:19-2598:109:20	SymCloseParen
+sym	2601:110:3-2602:110:4	SymOpenParen
+sym	2602:110:4-2603:110:5	SymAs
+id	2603:110:5-2608:110:10	shirr
+id	2610:110:12-2611:110:13	E
+sym	2612:110:14-2613:110:15	SymColon
+id	2614:110:16-2617:110:19	Set
+sym	2617:110:19-2618:110:20	SymCloseParen
+sym	2621:111:3-2622:111:4	SymArrow
+id	2623:111:5-2626:111:8	Set
+sym	2627:112:1-2627:112:1	SymVirtualSemi
+id	2627:112:1-2636:112:10	ShIrrGoal
+id	2637:112:11-2638:112:12	A
+id	2639:112:13-2640:112:14	B
+id	2641:112:15-2642:112:16	C
+id	2643:112:17-2644:112:18	D
+id	2645:112:19-2646:112:20	E
+sym	2647:112:21-2648:112:22	SymEqual
+sym	2649:112:23-2650:112:24	SymLambda
+id	2651:112:25-2652:112:26	A
+id	2653:112:27-2654:112:28	B
+id	2655:112:29-2656:112:30	C
+id	2657:112:31-2658:112:32	D
+id	2659:112:33-2660:112:34	E
+sym	2661:112:35-2662:112:36	SymArrow
+sym	2663:112:37-2667:112:41	SymQuestionMark
+comment	2669:114:1-2681:114:13	-- Goal: Set
+comment	2682:115:1-2745:115:64	-- ————————————————————————————————————————————————————————————
+comment	2746:116:1-2761:116:16	-- E      : Set
+comment	2762:117:1-2800:117:39	-- D      : Set   (erased, irrelevant)
+comment	2801:118:1-2831:118:31	-- C      : Set   (irrelevant)
+comment	2832:119:1-2858:119:27	-- B      : Set   (erased)
+comment	2859:120:1-2874:120:16	-- A      : Set
+comment	2875:121:1-2907:121:33	-- E = E₁ : Set   (not in scope)
+comment	2908:122:1-2960:122:53	-- D = D₁ : Set   (not in scope, erased, irrelevant)
+comment	2961:123:1-3005:123:45	-- C = C₁ : Set   (not in scope, irrelevant)
+comment	3006:124:1-3046:124:41	-- B = B₁ : Set   (not in scope, erased)
+comment	3047:125:1-3079:125:33	-- A = A₁ : Set   (not in scope)
+#end	ok	431

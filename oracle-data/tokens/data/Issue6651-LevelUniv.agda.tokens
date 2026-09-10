@@ -1,0 +1,67 @@
+#agda-tokens	1
+#file	Issue6651-LevelUniv.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2023-05-20, issue #6651
+comment	37:2:1-94:2:58	-- Do not solve ? : Set₁ to ? = Set if we have LevelUniv.
+sym	96:4:1-96:4:1	SymOpenVirtualBrace
+sym	96:4:1-99:4:4	SymOpenPragma
+kw	100:4:5-107:4:12	KwOPTIONS
+str	108:4:13-124:4:29	--level-universe
+sym	125:4:30-128:4:33	SymClosePragma
+comment	130:6:1-162:6:33	-- {-# OPTIONS -v tc.term:10 #-}
+comment	163:7:1-202:7:40	-- {-# OPTIONS -v tc.term.assign:15 #-}
+comment	203:8:1-240:8:38	-- {-# OPTIONS -v tc.conv.sort:35 #-}
+comment	241:9:1-273:9:33	-- {-# OPTIONS -v tc.conv:35 #-}
+comment	274:10:1-301:10:28	-- {-# OPTIONS -v tc:35 #-}
+sym	303:12:1-303:12:1	SymVirtualSemi
+kw	303:12:1-307:12:5	KwOpen
+kw	308:12:6-314:12:12	KwImport
+qid	315:12:13-329:12:27	315:12:13-320:12:18=Agda	320:12:18-329:12:27=Primitive
+sym	331:14:1-331:14:1	SymVirtualSemi
+id	331:14:1-336:14:6	BEGIN
+sym	337:14:7-338:14:8	SymEqual
+id	339:14:9-343:14:13	Set₁
+sym	344:15:1-344:15:1	SymVirtualSemi
+id	344:15:1-347:15:4	END
+sym	350:15:7-351:15:8	SymEqual
+id	352:15:9-355:15:12	Set
+sym	357:17:1-357:17:1	SymVirtualSemi
+id	357:17:1-369:17:13	mutual-block
+sym	370:17:14-371:17:15	SymColon
+id	372:17:16-377:17:21	BEGIN
+sym	379:19:1-379:19:1	SymVirtualSemi
+id	379:19:1-382:19:4	L-U
+sym	383:19:5-384:19:6	SymColon
+id	385:19:7-389:19:11	Set₁
+sym	390:20:1-390:20:1	SymVirtualSemi
+id	390:20:1-393:20:4	L-U
+sym	394:20:5-395:20:6	SymEqual
+sym	396:20:7-397:20:8	SymUnderscore
+comment	398:20:9-420:20:31	-- solves to LevelUniv
+sym	422:22:1-422:22:1	SymVirtualSemi
+id	422:22:1-423:22:2	L
+sym	424:22:3-425:22:4	SymColon
+id	426:22:5-429:22:8	L-U
+sym	430:23:1-430:23:1	SymVirtualSemi
+id	430:23:1-431:23:2	L
+sym	432:23:3-433:23:4	SymEqual
+sym	434:23:5-435:23:6	SymUnderscore
+comment	436:23:7-454:23:25	-- solves to Level
+comment	455:24:1-485:24:31	-- WAS Error: LevelUniv != Set
+sym	487:26:1-487:26:1	SymVirtualSemi
+id	487:26:1-490:26:4	foo
+sym	491:26:5-492:26:6	SymColon
+id	493:26:7-494:26:8	L
+sym	495:26:9-496:26:10	SymArrow
+id	497:26:11-498:26:12	L
+sym	499:27:1-499:27:1	SymVirtualSemi
+id	499:27:1-502:27:4	foo
+id	503:27:5-504:27:6	ℓ
+sym	505:27:7-506:27:8	SymEqual
+id	507:27:9-511:27:13	lsuc
+id	512:27:14-513:27:15	ℓ
+sym	515:29:1-515:29:1	SymVirtualSemi
+id	515:29:1-527:29:13	mutual-block
+sym	528:29:14-529:29:15	SymEqual
+id	530:29:16-533:29:19	END
+#end	ok	63

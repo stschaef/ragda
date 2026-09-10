@@ -1,0 +1,43 @@
+#agda-tokens	1
+#file	Issue2925.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-24:1:24	--rewriting
+str	25:1:25-43:1:43	--confluence-check
+sym	44:1:44-47:1:47	SymClosePragma
+sym	49:3:1-49:3:1	SymVirtualSemi
+kw	49:3:1-53:3:5	KwOpen
+kw	54:3:6-60:3:12	KwImport
+qid	61:3:13-82:3:34	61:3:13-66:3:18=Agda	66:3:18-74:3:26=Builtin	74:3:26-82:3:34=Equality
+sym	84:5:1-84:5:1	SymVirtualSemi
+sym	84:5:1-87:5:4	SymOpenPragma
+kw	88:5:5-95:5:12	KwBUILTIN
+kw	96:5:13-103:5:20	KwREWRITE
+str	104:5:21-107:5:24	_≡_
+sym	108:5:25-111:5:28	SymClosePragma
+sym	113:7:1-113:7:1	SymVirtualSemi
+kw	113:7:1-122:7:10	KwPostulate
+sym	125:8:3-125:8:3	SymOpenVirtualBrace
+id	125:8:3-126:8:4	X
+sym	129:8:7-130:8:8	SymColon
+id	131:8:9-135:8:13	Set₁
+sym	138:9:3-138:9:3	SymVirtualSemi
+id	138:9:3-141:9:6	rew
+sym	142:9:7-143:9:8	SymColon
+id	144:9:9-145:9:10	X
+id	146:9:11-147:9:12	≡
+id	148:9:13-151:9:16	Set
+sym	153:11:1-153:11:1	SymCloseVirtualBrace
+sym	153:11:1-153:11:1	SymVirtualSemi
+sym	153:11:1-156:11:4	SymOpenPragma
+kw	157:11:5-164:11:12	KwREWRITE
+str	165:11:13-168:11:16	rew
+sym	169:11:17-172:11:20	SymClosePragma
+sym	173:12:1-173:12:1	SymVirtualSemi
+sym	173:12:1-176:12:4	SymOpenPragma
+kw	177:12:5-184:12:12	KwREWRITE
+str	185:12:13-188:12:16	rew
+sym	189:12:17-192:12:20	SymClosePragma
+#end	ok	39

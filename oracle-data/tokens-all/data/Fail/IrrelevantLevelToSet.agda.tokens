@@ -1,0 +1,52 @@
+#agda-tokens	1
+#file	Fail/IrrelevantLevelToSet.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-39:1:39	--experimental-irrelevance
+sym	40:1:40-43:1:43	SymClosePragma
+sym	44:2:1-44:2:1	SymVirtualSemi
+sym	44:2:1-47:2:4	SymOpenPragma
+kw	48:2:5-55:2:12	KwOPTIONS
+str	56:2:13-79:2:36	--universe-polymorphism
+sym	80:2:37-83:2:40	SymClosePragma
+sym	84:3:1-84:3:1	SymVirtualSemi
+kw	84:3:1-90:3:7	KwModule
+id	91:3:8-111:3:28	IrrelevantLevelToSet
+kw	112:3:29-117:3:34	KwWhere
+sym	119:5:1-119:5:1	SymOpenVirtualBrace
+sym	119:5:1-119:5:1	SymCloseVirtualBrace
+sym	119:5:1-119:5:1	SymVirtualSemi
+kw	119:5:1-123:5:5	KwOpen
+kw	124:5:6-130:5:12	KwImport
+qid	131:5:13-143:5:25	131:5:13-138:5:20=Common	138:5:20-143:5:25=Level
+kw	144:5:26-152:5:34	KwRenaming
+sym	153:5:35-154:5:36	SymOpenParen
+id	154:5:36-158:5:40	lsuc
+id	159:5:41-161:5:43	to
+id	162:5:44-165:5:47	suc
+sym	165:5:47-166:5:48	SymCloseParen
+comment	168:7:1-250:7:83	-- should fail, because Set i /= Set j for i /= j, so i is not irrelevant in Set i
+sym	251:8:1-251:8:1	SymVirtualSemi
+id	251:8:1-256:8:6	MySet
+sym	257:8:7-258:8:8	SymColon
+sym	259:8:9-260:8:10	SymDot
+sym	260:8:10-261:8:11	SymOpenParen
+id	261:8:11-262:8:12	i
+sym	263:8:13-264:8:14	SymColon
+id	265:8:15-270:8:20	Level
+sym	270:8:20-271:8:21	SymCloseParen
+sym	272:8:22-274:8:24	SymArrow
+id	275:8:25-278:8:28	Set
+sym	279:8:29-280:8:30	SymOpenParen
+id	280:8:30-283:8:33	suc
+id	284:8:34-285:8:35	i
+sym	285:8:35-286:8:36	SymCloseParen
+sym	287:9:1-287:9:1	SymVirtualSemi
+id	287:9:1-292:9:6	MySet
+id	293:9:7-294:9:8	i
+sym	295:9:9-296:9:10	SymEqual
+id	297:9:11-300:9:14	Set
+id	301:9:15-302:9:16	i
+#end	ok	48

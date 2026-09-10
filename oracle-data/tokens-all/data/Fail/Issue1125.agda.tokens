@@ -1,0 +1,4 @@
+#agda-tokens	1
+#file	Fail/Issue1125.agda
+#error	ParseError	107:6:4		A-}
+#end	error

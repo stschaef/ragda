@@ -1,0 +1,80 @@
+#agda-tokens	1
+#file	Fail/Issue4135Record.agda
+#filetype	AgdaFileType
+comment	1:1:1-36:1:36	-- Andreas, 2020-06-17, issue #4135
+comment	37:2:1-99:2:63	-- Do not allow meta-solving during projection disambiguation!
+sym	101:4:1-101:4:1	SymOpenVirtualBrace
+kw	101:4:1-105:4:5	KwData
+id	106:4:6-110:4:10	Bool
+sym	111:4:11-112:4:12	SymColon
+id	113:4:13-116:4:16	Set
+kw	117:4:17-122:4:22	KwWhere
+sym	125:5:3-125:5:3	SymOpenVirtualBrace
+id	125:5:3-129:5:7	true
+id	130:5:8-135:5:13	false
+sym	136:5:14-137:5:15	SymColon
+id	138:5:16-142:5:20	Bool
+sym	144:7:1-144:7:1	SymCloseVirtualBrace
+sym	144:7:1-144:7:1	SymVirtualSemi
+kw	144:7:1-150:7:7	KwModule
+id	151:7:8-154:7:11	Foo
+sym	155:7:12-156:7:13	SymOpenParen
+id	156:7:13-157:7:14	b
+sym	158:7:15-159:7:16	SymColon
+id	160:7:17-164:7:21	Bool
+sym	164:7:21-165:7:22	SymCloseParen
+kw	166:7:23-171:7:28	KwWhere
+sym	174:8:3-174:8:3	SymOpenVirtualBrace
+kw	174:8:3-180:8:9	KwRecord
+id	181:8:10-182:8:11	R
+sym	183:8:12-184:8:13	SymColon
+id	185:8:14-188:8:17	Set
+kw	189:8:18-194:8:23	KwWhere
+sym	199:9:5-199:9:5	SymOpenVirtualBrace
+kw	199:9:5-204:9:10	KwField
+sym	205:9:11-205:9:11	SymOpenVirtualBrace
+id	205:9:11-206:9:12	f
+sym	207:9:13-208:9:14	SymColon
+id	209:9:15-213:9:19	Bool
+sym	216:10:3-216:10:3	SymCloseVirtualBrace
+sym	216:10:3-216:10:3	SymCloseVirtualBrace
+sym	216:10:3-216:10:3	SymVirtualSemi
+kw	216:10:3-220:10:7	KwOpen
+id	221:10:8-222:10:9	R
+kw	223:10:10-229:10:16	KwPublic
+sym	231:12:1-231:12:1	SymCloseVirtualBrace
+sym	231:12:1-231:12:1	SymVirtualSemi
+kw	231:12:1-235:12:5	KwOpen
+kw	236:12:6-242:12:12	KwModule
+id	243:12:13-247:12:17	True
+sym	249:12:19-250:12:20	SymEqual
+id	251:12:21-254:12:24	Foo
+id	255:12:25-259:12:29	true
+sym	260:13:1-260:13:1	SymVirtualSemi
+kw	260:13:1-264:13:5	KwOpen
+kw	265:13:6-271:13:12	KwModule
+id	272:13:13-277:13:18	False
+sym	278:13:19-279:13:20	SymEqual
+id	280:13:21-283:13:24	Foo
+id	284:13:25-289:13:30	false
+sym	291:15:1-291:15:1	SymVirtualSemi
+id	291:15:1-295:15:5	test
+sym	296:15:6-297:15:7	SymColon
+qid	298:15:8-303:15:13	298:15:8-302:15:12=Foo	302:15:12-303:15:13=R
+sym	304:15:14-308:15:18	SymQuestionMark
+sym	309:16:1-309:16:1	SymVirtualSemi
+id	309:16:1-313:16:5	test
+sym	314:16:6-315:16:7	SymDot
+id	315:16:7-316:16:8	f
+sym	317:16:9-318:16:10	SymEqual
+sym	319:16:11-323:16:15	SymQuestionMark
+comment	325:18:1-368:18:44	-- WAS: succeeds with constraint ?0 := true
+comment	369:19:1-379:19:11	-- C-c C-=
+comment	381:21:1-399:21:19	-- Expected error:
+comment	400:22:1-426:22:27	-- Ambiguous projection f.
+comment	427:23:1-454:23:28	-- It could refer to any of
+comment	455:24:1-501:24:47	--   True.f (introduced at <open module True>)
+comment	502:25:1-550:25:49	--   False.f (introduced at <open module False>)
+comment	551:26:1-593:26:43	-- when checking the clause left hand side
+comment	594:27:1-604:27:11	-- test .f
+#end	ok	76

@@ -1,0 +1,47 @@
+#agda-tokens	1
+#file	Fail/CoinductiveBuiltinNatural.agda
+#filetype	AgdaFileType
+sym	1:1:1-1:1:1	SymOpenVirtualBrace
+sym	1:1:1-4:1:4	SymOpenPragma
+kw	5:1:5-12:1:12	KwOPTIONS
+str	13:1:13-26:1:26	--guardedness
+sym	27:1:27-30:1:30	SymClosePragma
+sym	32:3:1-32:3:1	SymVirtualSemi
+kw	32:3:1-38:3:7	KwModule
+id	39:3:8-64:3:33	CoinductiveBuiltinNatural
+kw	65:3:34-70:3:39	KwWhere
+sym	72:5:1-72:5:1	SymOpenVirtualBrace
+sym	72:5:1-72:5:1	SymCloseVirtualBrace
+sym	72:5:1-72:5:1	SymVirtualSemi
+kw	72:5:1-76:5:5	KwOpen
+kw	77:5:6-83:5:12	KwImport
+qid	84:5:13-102:5:31	84:5:13-91:5:20=Common	91:5:20-102:5:31=Coinduction
+sym	104:7:1-104:7:1	SymVirtualSemi
+kw	104:7:1-108:7:5	KwData
+id	109:7:6-110:7:7	ℕ
+sym	111:7:8-112:7:9	SymColon
+id	113:7:10-116:7:13	Set
+kw	117:7:14-122:7:19	KwWhere
+sym	125:8:3-125:8:3	SymOpenVirtualBrace
+id	125:8:3-129:8:7	zero
+sym	130:8:8-131:8:9	SymColon
+id	132:8:10-133:8:11	ℕ
+sym	136:9:3-136:9:3	SymVirtualSemi
+id	136:9:3-139:9:6	suc
+sym	141:9:8-142:9:9	SymColon
+sym	143:9:10-144:9:11	SymOpenParen
+id	144:9:11-145:9:12	n
+sym	146:9:13-147:9:14	SymColon
+id	148:9:15-149:9:16	∞
+id	150:9:17-151:9:18	ℕ
+sym	151:9:18-152:9:19	SymCloseParen
+sym	153:9:20-154:9:21	SymArrow
+id	155:9:22-156:9:23	ℕ
+sym	158:11:1-158:11:1	SymCloseVirtualBrace
+sym	158:11:1-158:11:1	SymVirtualSemi
+sym	158:11:1-161:11:4	SymOpenPragma
+kw	162:11:5-169:11:12	KwBUILTIN
+str	170:11:13-177:11:20	NATURAL
+str	178:11:21-179:11:22	ℕ
+sym	183:11:26-186:11:29	SymClosePragma
+#end	ok	43
