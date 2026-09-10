@@ -4,12 +4,34 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# `Agda.Main` plus the option handling that sits directly under it.  The binary
+# is called `ragda` so that it can be installed next to a real `agda` and the
+# conformance harness can invoke both.
 [[bin]]
 name = "ragda"
 path = "src/main.rs"
 
 [dependencies]
 agda-utils.workspace = true
-agda-syntax.workspace = true
-agda-tc.workspace = true
-agda-driver.workspace = true
+# Optional while the port is in progress: `agda-syntax` does not compile yet
+# (the lexer and literate preprocessor are being written in parallel), and a
+# driver that cannot be built is worse than one that honestly reports
+# `unimplemented`.  See the `stubbed` note in `src/pipeline.rs`.
+agda-syntax = { workspace = true, optional = true }
+agda-driver = { workspace = true, optional = true }
+
+[features]
+default = []
+
+# Turn on once `agda_syntax::parser::literate` lands.  Without it the literate
+# stage handles only non-literate `.agda` files (where it is the identity) and
+# reports `unimplemented` for `.lagda*`.
+literate = ["dep:agda-syntax"]
+
+# Turn on once `agda_syntax::parser::lexer` lands.  Without it the lex stage
+# reports `unimplemented`.
+lexer = ["dep:agda-syntax"]
+
+# Turn on once `agda_driver::interaction::options` lands.  Without it the
+# option types come from the stand-in in `src/options.rs`.
+driver-options = ["dep:agda-driver"]

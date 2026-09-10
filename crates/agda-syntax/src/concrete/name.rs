@@ -39,9 +39,9 @@
 //!   in this Haskell module, is a real trait here.
 
 use crate::common::NameId;
-use crate::position::{HasRange, KillRange, Range, SetRange, fuse_range};
+use crate::position::{fuse_range, HasRange, KillRange, Range, SetRange};
 use crate::top_level_module_name::boot::ModuleNameHash;
-use agda_utils::{List1, Symbol, intern};
+use agda_utils::{intern, List1, Symbol};
 use std::cmp::Ordering;
 use std::sync::OnceLock;
 
@@ -271,13 +271,6 @@ impl Name {
         match self {
             Name::NoName { id, .. } => *id == empty_name_id(),
             Name::Name { .. } => false,
-        }
-    }
-
-    /// The name's range.  Also available through [`HasRange`].
-    pub fn range(&self) -> &Range {
-        match self {
-            Name::Name { range, .. } | Name::NoName { range, .. } => range,
         }
     }
 
@@ -854,7 +847,10 @@ impl FreshNameMode {
 /// `"x''"`.
 pub fn next_raw_name(mode: FreshNameMode, s: &str) -> String {
     let (root, suffix) = suffix_view(s);
-    add_suffix(root, suffix.map_or_else(|| mode.initial_suffix(), Suffix::next))
+    add_suffix(
+        root,
+        suffix.map_or_else(|| mode.initial_suffix(), Suffix::next),
+    )
 }
 
 /// The index of the part that `lastIdPart` focuses on: the last identifier
@@ -1019,9 +1015,7 @@ impl SetRange for QName {
     fn set_range(self, r: Range) -> QName {
         match self {
             QName::QName(x) => QName::QName(x.set_range(r)),
-            QName::Qual(n, x) => {
-                QName::Qual(n.set_range(r.clone()), Box::new(x.set_range(r)))
-            }
+            QName::Qual(n, x) => QName::Qual(n.set_range(r.clone()), Box::new(x.set_range(r))),
         }
     }
 }
@@ -1036,7 +1030,7 @@ impl KillRange for QName {
     fn kill_range(self) -> QName {
         match self {
             QName::QName(x) => QName::QName(x.kill_range()),
-            QName::Qual(n, x) => QName::Qual(n.kill_range(), Box::new(x.kill_range())),
+            QName::Qual(n, x) => QName::Qual(n.kill_range(), x.kill_range()),
         }
     }
 }
@@ -1190,11 +1184,9 @@ mod tests {
         assert!(Name::no_name_().is_no_name());
         assert!(!name("_+_").is_no_name());
         assert!(!QName::QName(simple_name("x")).is_no_name());
-        assert!(
-            !QName::QName(Name::no_name_())
-                .qualify(Name::no_name_())
-                .is_no_name()
-        );
+        assert!(!QName::QName(Name::no_name_())
+            .qualify(Name::no_name_())
+            .is_no_name());
     }
 
     /* --- equality and order ----------------------------------------------- */
@@ -1276,16 +1268,10 @@ mod tests {
         // NoName reports InScope and ignores updates.
         let u = Name::no_name_();
         assert_eq!(u.is_in_scope(), NameInScope::InScope);
-        assert_eq!(
-            u.set_not_in_scope().is_in_scope(),
-            NameInScope::InScope
-        );
+        assert_eq!(u.set_not_in_scope().is_in_scope(), NameInScope::InScope);
         // On a QName the flag lives on the head.
         let q = QName::QName(simple_name("A")).qualify(simple_name("x"));
-        assert_eq!(
-            q.set_not_in_scope().is_in_scope(),
-            NameInScope::NotInScope
-        );
+        assert_eq!(q.set_not_in_scope().is_in_scope(), NameInScope::NotInScope);
     }
 
     /* --- suffixes and fresh names ----------------------------------------- */
@@ -1361,18 +1347,10 @@ mod tests {
     #[test]
     fn first_non_taken_name_skips_taken_names() {
         let taken = |n: &Name| ["x", "x₁", "x₂"].contains(&n.to_raw_name().as_str());
-        let got = first_non_taken_name(
-            FreshNameMode::UnicodeSubscript,
-            taken,
-            simple_name("x"),
-        );
+        let got = first_non_taken_name(FreshNameMode::UnicodeSubscript, taken, simple_name("x"));
         assert_eq!(got.to_raw_name(), "x₃");
         // A name that is already free is returned unchanged, still in scope.
-        let got = first_non_taken_name(
-            FreshNameMode::UnicodeSubscript,
-            taken,
-            simple_name("y"),
-        );
+        let got = first_non_taken_name(FreshNameMode::UnicodeSubscript, taken, simple_name("y"));
         assert_eq!(got.to_raw_name(), "y");
         assert_eq!(got.is_in_scope(), NameInScope::InScope);
     }
@@ -1389,7 +1367,9 @@ mod tests {
         assert!(!x.same_root(&simple_name("y₄")));
         // Setting a suffix replaces the old one.
         assert_eq!(
-            simple_name("x₁").set_suffix(Some(Suffix::Index(9))).to_raw_name(),
+            simple_name("x₁")
+                .set_suffix(Some(Suffix::Index(9)))
+                .to_raw_name(),
             "x9"
         );
         // NoName has no suffix, and stripping it is a no-op.
@@ -1432,7 +1412,10 @@ mod tests {
         let q = QName::Qual(a, Box::new(QName::QName(x)));
         assert_eq!(
             q.range().to_interval(),
-            Some(Interval::new(Position::new(1, 1, 1), Position::new(4, 1, 4)))
+            Some(Interval::new(
+                Position::new(1, 1, 1),
+                Position::new(4, 1, 4)
+            ))
         );
     }
 

@@ -440,9 +440,11 @@ mod tests {
 
     #[test]
     fn lookup_path_collects_values_along_the_way() {
+        // `every_prefix` gives every one of [], ['a'], ['a', 'b'] the value
+        // 1 (root included), then `insert` adds ['a', 'b', 'c'] = 2.
         let trie = Trie::every_prefix(&['a', 'b'], 1).insert(&['a', 'b', 'c'], 2);
         let vs: Vec<i32> = trie.lookup_path(&['a', 'b', 'c']).into_iter().copied().collect();
-        assert_eq!(vs, vec![1, 1, 2]);
+        assert_eq!(vs, vec![1, 1, 1, 2]);
     }
 
     #[test]
@@ -455,8 +457,10 @@ mod tests {
     }
 
     #[test]
-    fn to_ascending_list_is_sorted_and_parents_precede_children() {
-        let trie = Trie::every_prefix(&['b'], 0).insert(&['a'], 1).insert(&['c'], 2);
+    fn to_ascending_list_is_sorted_by_key() {
+        // No `every_prefix` here, so the root itself carries no value and
+        // doesn't show up as an extra `([], _)` entry.
+        let trie = t(&[(&['b'], 0), (&['a'], 1), (&['c'], 2)]);
         let list: Vec<(Vec<char>, i32)> = trie.to_ascending_list().into_iter().map(|(k, v)| (k, *v)).collect();
         assert_eq!(
             list,
@@ -470,7 +474,7 @@ mod tests {
 
     #[test]
     fn to_ascending_list_orders_parent_before_child() {
-        let trie = Trie::every_prefix(&['a', 'b'], 1);
+        let trie = Trie::singleton(&['a'], 1).insert(&['a', 'b'], 2);
         let list: Vec<Vec<char>> = trie.to_ascending_list().into_iter().map(|(k, _)| k).collect();
         assert_eq!(list, vec![vec!['a'], vec!['a', 'b']]);
     }

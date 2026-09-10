@@ -14,11 +14,11 @@
 #
 #   -a  Agda checkout   (default $AGDA_REFERENCE_REPO, else ~/agda)
 #   -m  Mikan checkout  (default $MIKAN_REFERENCE_REPO, else ~/mikan)
-#   -o  output directory for the per-module diffs and the manifest
-#       (default: a temp dir; printed at the end)
+#   -o  output directory for the per-file diffs and the manifest
+#       (default: a fresh temp dir, printed at the end)
 #   -t  highest normalisation tier to apply, 0..4 (default 4)
-#   -v  also print the per-module table to stdout
-#   --tests  additionally compare the test suites (test/) instead of src/full
+#   -v  also print the whole per-file table
+#   --tests  compare the test suites (test/) instead of the sources (src/full)
 #
 # Normalisation tiers (cumulative):
 #   0  none                     -- raw byte diff
@@ -27,16 +27,19 @@
 #                                  (mikan a83929b912, 6b39d3dfda); map the
 #                                  affected identifiers and strings back
 #   3  + ImportQualifiedPost    -- `import X qualified as Y' (Mikan, forced by
-#                                  -Werror=prepositive-qualified-module, mikan
-#                                  a8a861c442/1effe5604f) -> `import qualified X as Y'
-#   4  + code-only              -- strip Haskell comments, blank lines and
-#                                  trailing whitespace, so that a module that
-#                                  differs only in haddocks counts as identical
+#                                  -Werror=prepositive-qualified-module,
+#                                  a8a861c442 / 1effe5604f) -> Agda's
+#                                  `import qualified X as Y'
+#   4  + code only              -- strip Haskell comments (keeping {-# ... #-}
+#                                  pragmas), blank lines and redundant
+#                                  whitespace, so a module differing only in
+#                                  its haddocks compares equal
 #
-# Output: $OUTDIR/manifest.tsv with one row per shared module:
-#     <bucket> <tier4-changed-lines> <tier0-changed-lines> <relative path>
-# plus $OUTDIR/diffs/<path>.diff for every module that differs at the chosen
-# tier, and $OUTDIR/{both,agda-only,mikan-only}.txt.
+# Outputs, in $OUTDIR:
+#   both.txt, agda-only.txt, mikan-only.txt   the three-way file split
+#   manifest.tsv    bucket <TAB> tier-N changed lines <TAB> raw changed lines
+#                   <TAB> relative path,  one row per shared file
+#   diffs/<path>.diff   normalised unified diff for every file that differs
 set -euo pipefail
 
 AGDA_REPO=${AGDA_REFERENCE_REPO:-$HOME/agda}
@@ -54,7 +57,7 @@ while [ $# -gt 0 ]; do
     -t) TIER=$2; shift 2 ;;
     -v) VERBOSE=1; shift ;;
     --tests) MODE=tests; shift ;;
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,50p' "$0"; exit 0 ;;
     *) echo "diff-dialects.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -63,108 +66,76 @@ done
 [ -d "$MIKAN_REPO" ] || { echo "no such Mikan checkout: $MIKAN_REPO" >&2; exit 2; }
 
 OUTDIR=${OUTDIR:-$(mktemp -d "${TMPDIR:-/tmp}/diff-dialects.XXXXXX")}
-mkdir -p "$OUTDIR/diffs"
+mkdir -p "$OUTDIR"
 
 if [ "$MODE" = src ]; then
   AGDA_ROOT=$AGDA_REPO/src/full/Agda
   MIKAN_ROOT=$MIKAN_REPO/src/full/Mikan
-  FIND_ARGS=( -name '*.hs' -o -name '*.hs-boot' -o -name '*.x' -o -name '*.y' )
 else
   AGDA_ROOT=$AGDA_REPO/test
   MIKAN_ROOT=$MIKAN_REPO/test
-  FIND_ARGS=( -type f )
 fi
 
-# ---------------------------------------------------------------- normaliser
-NORM=$OUTDIR/normalise.py
-cat > "$NORM" <<'PY'
-"""Normalise Haskell/golden files for cross-dialect comparison.
+# --------------------------------------------------------- file inventory
+inventory () {  # $1 = root
+  if [ "$MODE" = src ]; then
+    ( cd "$1" && find . -name '*.hs' -o -name '*.hs-boot' -o -name '*.x' -o -name '*.y' )
+  else
+    ( cd "$1" && find . -type f -not -name '.DS_Store' )
+  fi | sed 's|^\./||' | LC_ALL=C sort
+}
+inventory "$AGDA_ROOT"  > "$OUTDIR/agda-all.txt"
+inventory "$MIKAN_ROOT" > "$OUTDIR/mikan-all.txt"
+LC_ALL=C comm -12 "$OUTDIR/agda-all.txt" "$OUTDIR/mikan-all.txt" > "$OUTDIR/both.txt"
+LC_ALL=C comm -23 "$OUTDIR/agda-all.txt" "$OUTDIR/mikan-all.txt" > "$OUTDIR/agda-only.txt"
+LC_ALL=C comm -13 "$OUTDIR/agda-all.txt" "$OUTDIR/mikan-all.txt" > "$OUTDIR/mikan-only.txt"
+
+n_agda=$(wc -l < "$OUTDIR/agda-all.txt"  | tr -d ' ')
+n_mikan=$(wc -l < "$OUTDIR/mikan-all.txt" | tr -d ' ')
+n_both=$(wc -l < "$OUTDIR/both.txt"      | tr -d ' ')
+n_ao=$(wc -l < "$OUTDIR/agda-only.txt"   | tr -d ' ')
+n_mo=$(wc -l < "$OUTDIR/mikan-only.txt"  | tr -d ' ')
+
+# ------------------------------------------------------------- normaliser
+cat > "$OUTDIR/normalise.py" <<'PY'
+"""Normalise Haskell / golden-output files for cross-dialect comparison.
 
 Usage: normalise.py TIER SRCROOT DSTROOT FILELIST
-Reads every path listed in FILELIST relative to SRCROOT, normalises it at the
-given tier and writes it to the same relative path under DSTROOT.
+
+Every path in FILELIST is read relative to SRCROOT, normalised at TIER and
+written to the same relative path under DSTROOT.
 """
 import os, re, sys
 
-tier = int(sys.argv[1])
 
-
-def normalise(src, tier):
-
-# --- tier 1: branding -------------------------------------------------------
-# Mikan is Agda with the brand swapped, in module names, data-dir env vars,
-# executable names, --help text and error messages alike.  Fold both onto
-# "Agda" so that only real changes survive.
-    if tier >= 1:
-        src = src.replace('Mikan', 'Agda').replace('mikan', 'agda').replace('MIKAN', 'AGDA')
-
-# --- tier 2: the Set -> Type sort rename -----------------------------------
-# mikan a83929b912 renamed the sort Set to Type throughout, and 6b39d3dfda
-# re-added Set as a deprecated alias.  On the Haskell side this is a fixed,
-# enumerable set of identifier and string-literal renamings.
-if tier >= 2:
-    for a, b in [
-        ('BuiltinAgdaSortType', 'BuiltinAgdaSortSet'),
-        ('builtinAgdaSortType', 'builtinAgdaSortSet'),
-        ('BuiltinTypeOmega',    'BuiltinSetOmega'),
-        ('builtinTypeOmega',    'builtinSetOmega'),
-        ('BuiltinType',         'BuiltinSet'),
-        ('builtinType',         'builtinSet'),
-        ('"AGDASORTTYPE"',      '"AGDASORTSET"'),
-        ('"TYPEOMEGA"',         '"SETOMEGA"'),
-        ('"Type"',              '"Set"'),
-        ('"Typeω"',             '"Setω"'),
-        ('"Prop/Type/SSet',     '"Prop/Set/SSet'),
-        ('Prop/Type/SSet',      'Prop/Set/SSet'),
-        ('@Type',               '@Set'),
-        ('Typeω',               'Setω'),
-    ]:
-        src = src.replace(a, b)
-
-# --- tier 3: ImportQualifiedPost -------------------------------------------
-# Mikan builds with -Werror=prepositive-qualified-module (1effe5604f) and so
-# writes `import X qualified as Y'; Agda writes `import qualified X as Y'.
-if tier >= 3:
-    src = re.sub(r'^(\s*import\s+)([\w.]+)(\s+)qualified\b',
-                 r'\1qualified \2', src, flags=re.M)
-
-# --- tier 4: code only ------------------------------------------------------
-# Strip Haskell comments (nested {- -}, and -- to end of line outside string
-# literals), blank lines, and trailing whitespace.  A module that differs only
-# in its haddocks then compares equal.
 def strip_comments(s):
-    out, i, n = [], 0, len(s)
-    depth = 0
+    """Delete Haskell comments, keeping {-# ... #-} pragmas and newlines."""
+    out, i, n, depth = [], 0, len(s), 0
     while i < n:
         c = s[i]
-        if depth:
-            if s.startswith('{-', i):
-                depth += 1; i += 2; continue
-            if s.startswith('-}', i):
-                depth -= 1; i += 2; continue
-            if c == '\n':
-                out.append('\n')
+        if depth:                                   # inside {- -}
+            if s.startswith('{-', i):  depth += 1; i += 2; continue
+            if s.startswith('-}', i):  depth -= 1; i += 2; continue
+            if c == '\n': out.append('\n')
             i += 1; continue
-        if c == '"':                      # string literal
+        if c == '"':                                # string literal
             j = i + 1
             while j < n:
-                if s[j] == '\\': j += 2; continue
-                if s[j] == '"': j += 1; break
-                if s[j] == '\n': break
+                if s[j] == '\\':  j += 2; continue
+                if s[j] == '"':   j += 1; break
+                if s[j] == '\n':  break
                 j += 1
             out.append(s[i:j]); i = j; continue
+        if s.startswith('{-#', i):                  # pragma: load-bearing
+            j = s.find('#-}', i)
+            j = n if j < 0 else j + 3
+            out.append(s[i:j]); i = j; continue
         if s.startswith('{-', i):
-            # keep GHC/Agda pragmas, they are semantically load-bearing
-            if s.startswith('{-#', i):
-                j = s.find('#-}', i)
-                j = n if j < 0 else j + 3
-                out.append(s[i:j]); i = j; continue
             depth = 1; i += 2; continue
         if s.startswith('--', i):
             j = i
             while j < n and s[j] == '-': j += 1
-            # `-->' etc. are operators, not comments; `--' followed by a
-            # symbol character continues an operator.
+            # `-->', `--|' etc. are operators, not comments
             if j < n and s[j] in "!#$%&*+./<=>?@\\^|~:":
                 out.append(s[i:j]); i = j; continue
             j = s.find('\n', i)
@@ -173,48 +144,94 @@ def strip_comments(s):
         out.append(c); i += 1
     return ''.join(out)
 
-if tier >= 4:
-    src = strip_comments(src)
-    lines = [re.sub(r'\s+', ' ', ln).strip() for ln in src.split('\n')]
-    src = '\n'.join(ln for ln in lines if ln)
 
-sys.stdout.write(src)
+# The Set -> Type sort rename (mikan a83929b912, 6b39d3dfda) touches a fixed,
+# enumerable set of Haskell identifiers and string literals.
+SORT_RENAMES = [
+    ('BuiltinAgdaSortType', 'BuiltinAgdaSortSet'),
+    ('builtinAgdaSortType', 'builtinAgdaSortSet'),
+    ('BuiltinTypeOmega',    'BuiltinSetOmega'),
+    ('builtinTypeOmega',    'builtinSetOmega'),
+    ('BuiltinType',         'BuiltinSet'),
+    ('builtinType',         'builtinSet'),
+    ('"AGDASORTTYPE"',      '"AGDASORTSET"'),
+    ('"TYPEOMEGA"',         '"SETOMEGA"'),
+    ('Prop/Type/SSet',      'Prop/Set/SSet'),
+    ('Typeω',               'Setω'),
+    ('"Type"',              '"Set"'),
+    ('@Type',               '@Set'),
+]
+
+
+def normalise(src, tier):
+    if tier >= 1:                                   # branding
+        src = (src.replace('Mikan', 'Agda')
+                  .replace('mikan', 'agda')
+                  .replace('MIKAN', 'AGDA'))
+    if tier >= 2:                                   # Set -> Type
+        for a, b in SORT_RENAMES:
+            src = src.replace(a, b)
+    if tier >= 3:                                   # ImportQualifiedPost
+        src = re.sub(r'^(\s*import\s+)([\w.]+)(\s+)qualified\b',
+                     r'\1qualified \2', src, flags=re.M)
+    if tier >= 4:                                   # code only
+        src = strip_comments(src)
+        lines = (re.sub(r'\s+', ' ', ln).strip() for ln in src.split('\n'))
+        src = '\n'.join(ln for ln in lines if ln)
+    return src
+
+
+def main():
+    tier, srcroot, dstroot, filelist = (
+        int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4])
+    with open(filelist) as f:
+        rels = [ln.rstrip('\n') for ln in f if ln.strip()]
+    for rel in rels:
+        try:
+            with open(os.path.join(srcroot, rel), encoding='utf-8',
+                      errors='surrogateescape') as f:
+                src = f.read()
+        except (IsADirectoryError, FileNotFoundError):
+            continue
+        dst = os.path.join(dstroot, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, 'w', encoding='utf-8', errors='surrogateescape') as f:
+            f.write(normalise(src, tier))
+
+
+main()
 PY
 
-# --------------------------------------------------------- module inventory
-( cd "$AGDA_ROOT"  && find . "${FIND_ARGS[@]}" | sed 's|^\./||' | LC_ALL=C sort ) > "$OUTDIR/agda-all.txt"
-( cd "$MIKAN_ROOT" && find . "${FIND_ARGS[@]}" | sed 's|^\./||' | LC_ALL=C sort ) > "$OUTDIR/mikan-all.txt"
-LC_ALL=C comm -12 "$OUTDIR/agda-all.txt" "$OUTDIR/mikan-all.txt" > "$OUTDIR/both.txt"
-LC_ALL=C comm -23 "$OUTDIR/agda-all.txt" "$OUTDIR/mikan-all.txt" > "$OUTDIR/agda-only.txt"
-LC_ALL=C comm -13 "$OUTDIR/agda-all.txt" "$OUTDIR/mikan-all.txt" > "$OUTDIR/mikan-only.txt"
+for side in agda mikan; do
+  for t in 0 "$TIER"; do
+    rm -rf "$OUTDIR/n$t-$side"; mkdir -p "$OUTDIR/n$t-$side"
+  done
+done
+python3 "$OUTDIR/normalise.py" 0      "$AGDA_ROOT"  "$OUTDIR/n0-agda"      "$OUTDIR/both.txt"
+python3 "$OUTDIR/normalise.py" 0      "$MIKAN_ROOT" "$OUTDIR/n0-mikan"     "$OUTDIR/both.txt"
+python3 "$OUTDIR/normalise.py" "$TIER" "$AGDA_ROOT"  "$OUTDIR/n$TIER-agda"  "$OUTDIR/both.txt"
+python3 "$OUTDIR/normalise.py" "$TIER" "$MIKAN_ROOT" "$OUTDIR/n$TIER-mikan" "$OUTDIR/both.txt"
 
-n_agda=$(wc -l < "$OUTDIR/agda-all.txt")
-n_mikan=$(wc -l < "$OUTDIR/mikan-all.txt")
-n_both=$(wc -l < "$OUTDIR/both.txt")
-n_ao=$(wc -l < "$OUTDIR/agda-only.txt")
-n_mo=$(wc -l < "$OUTDIR/mikan-only.txt")
-
-# --------------------------------------------------------------- the diffing
+# ------------------------------------------------------------- the diffing
+rm -rf "$OUTDIR/diffs"; mkdir -p "$OUTDIR/diffs"
 : > "$OUTDIR/manifest.tsv"
 while IFS= read -r rel; do
-  a=$AGDA_ROOT/$rel
-  m=$MIKAN_ROOT/$rel
-  raw=$(diff <(python3 "$NORM" 0 < "$a") <(python3 "$NORM" 0 < "$m") | grep -c '^[<>]' || true)
-  n=$(diff <(python3 "$NORM" "$TIER" < "$a") <(python3 "$NORM" "$TIER" < "$m") | grep -c '^[<>]' || true)
-  if [ "$n" -eq 0 ];       then bucket=identical
-  elif [ "$n" -le 10 ];    then bucket=trivial
-  elif [ "$n" -le 100 ];   then bucket=moderate
-  else                          bucket=substantial
+  raw=$(diff "$OUTDIR/n0-agda/$rel"     "$OUTDIR/n0-mikan/$rel"     | grep -c '^[<>]' || true)
+  n=$(  diff "$OUTDIR/n$TIER-agda/$rel" "$OUTDIR/n$TIER-mikan/$rel" | grep -c '^[<>]' || true)
+  if   [ "$n" -eq 0 ];   then bucket=identical
+  elif [ "$n" -le 10 ];  then bucket=trivial
+  elif [ "$n" -le 100 ]; then bucket=moderate
+  else                        bucket=substantial
   fi
   if [ "$n" -gt 0 ]; then
     mkdir -p "$OUTDIR/diffs/$(dirname "$rel")"
-    diff -u <(python3 "$NORM" "$TIER" < "$a") <(python3 "$NORM" "$TIER" < "$m") \
+    diff -u "$OUTDIR/n$TIER-agda/$rel" "$OUTDIR/n$TIER-mikan/$rel" \
       > "$OUTDIR/diffs/$rel.diff" || true
   fi
   printf '%s\t%s\t%s\t%s\n' "$bucket" "$n" "$raw" "$rel" >> "$OUTDIR/manifest.tsv"
 done < "$OUTDIR/both.txt"
 
-# ----------------------------------------------------------------- reporting
+# ------------------------------------------------------------- the report
 echo "diff-dialects.sh  (mode=$MODE, tier=$TIER)"
 echo "  Agda : $AGDA_ROOT"
 echo "  Mikan: $MIKAN_ROOT"
@@ -225,24 +242,25 @@ printf '%-22s %6d\n' "in both"        "$n_both"
 printf '%-22s %6d\n' "Agda only"      "$n_ao"
 printf '%-22s %6d\n' "Mikan only"     "$n_mo"
 echo
-echo "shared files by divergence bucket (tier $TIER):"
+echo "shared files by divergence bucket (tier $TIER; buckets 0 / 1-10 / 11-100 / >100 changed lines):"
 for b in identical trivial moderate substantial; do
-  c=$(awk -F'\t' -v b=$b '$1==b' "$OUTDIR/manifest.tsv" | wc -l | tr -d ' ')
-  pct=$(awk -v c="$c" -v t="$n_both" 'BEGIN{printf "%5.1f", t?100*c/t:0}')
-  printf '  %-12s %5d  (%s%%)\n' "$b" "$c" "$pct"
+  c=$(awk -F'\t' -v b="$b" '$1==b' "$OUTDIR/manifest.tsv" | wc -l | tr -d ' ')
+  printf '  %-12s %5d  (%s%%)\n' "$b" "$c" \
+    "$(awk -v c="$c" -v t="$n_both" 'BEGIN{printf "%.1f", t?100*c/t:0}')"
 done
 echo
-tot=$(awk -F'\t' '{s+=$2} END{print s+0}' "$OUTDIR/manifest.tsv")
-totraw=$(awk -F'\t' '{s+=$3} END{print s+0}' "$OUTDIR/manifest.tsv")
-printf '  changed lines, tier 0 (raw)     : %d\n' "$totraw"
-printf '  changed lines, tier %d normalised: %d\n' "$TIER" "$tot"
+printf '  changed lines, tier 0 (raw)      : %d\n' \
+  "$(awk -F'\t' '{s+=$3} END{print s+0}' "$OUTDIR/manifest.tsv")"
+printf '  changed lines, tier %s normalised : %d\n' "$TIER" \
+  "$(awk -F'\t' '{s+=$2} END{print s+0}' "$OUTDIR/manifest.tsv")"
 echo
 echo "top 25 shared files by normalised divergence:"
 LC_ALL=C sort -t$'\t' -k2,2nr "$OUTDIR/manifest.tsv" | head -25 |
   awk -F'\t' '{printf "  %6d  %s\n", $2, $4}'
 
 if [ "$VERBOSE" = 1 ]; then
-  echo; echo "full manifest:"; LC_ALL=C sort -t$'\t' -k2,2nr "$OUTDIR/manifest.tsv" |
+  echo; echo "full manifest (bucket, tier-$TIER lines, raw lines, path):"
+  LC_ALL=C sort -t$'\t' -k2,2nr "$OUTDIR/manifest.tsv" |
     awk -F'\t' '{printf "  %-12s %6d %6d  %s\n", $1, $2, $3, $4}'
 fi
 

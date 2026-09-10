@@ -1,1 +1,535 @@
-//! Placeholder; being ported.
+//! Mirrors `Agda.Syntax.Literal`.
+//!
+//! A [`Literal`] is the payload of a literal expression or pattern (`3`,
+//! `3.14`, `"hi"`, `'x'`, a quoted name, or an interaction-point reference
+//! produced by `quoteGoal`/reflection). [`RLiteral`] is the range-decorated
+//! variant used in the concrete syntax (`Literal' Range` upstream, i.e.
+//! `Ranged Literal`).
+//!
+//! # Representation notes
+//!
+//! * **`LitNat`** carries an arbitrary-precision [`num_bigint::BigInt`],
+//!   exactly like Haskell's `Integer`. Agda programs genuinely compute with
+//!   bignums (unary/binary literal encodings, `Data.Nat` arithmetic reflected
+//!   into terms, GMP-scale user inputs); truncating to a fixed-width integer
+//!   would silently corrupt those programs, so we do not.
+//! * **`LitWord64`** is `u64`, matching `Data.Word.Word64` exactly.
+//! * **`LitFloat`** is `f64` (`Double` upstream), but note carefully: `Eq`
+//!   and `Ord` for [`Literal`] do *not* use `f64`'s native `PartialEq`/
+//!   `PartialOrd` (which conflate `0.0`/`-0.0` and have no total order over
+//!   `NaN`). They use [`double_denot_eq`]/[`double_denot_ord`], which mirror
+//!   Agda's `Agda.Utils.Float.doubleDenotEq`/`doubleDenotOrd`: bitwise
+//!   (IEEE-754 bit-pattern) comparison, so `0.0 /= -0.0`, every `NaN` bit
+//!   pattern is identified with every other, and the resulting order is
+//!   total. See the doc comments on those functions for the exact (and
+//!   deliberately unintuitive) ordering upstream specifies.
+//! * **`LitString`** is `Rc<str>`, not `agda_utils::Symbol`. A `Symbol` is
+//!   for identifiers: a small, closed, *reused* set of names that benefits
+//!   from being interned once into a global table addressed by index, and
+//!   whose backing memory is deliberately leaked for the run of the
+//!   compiler. Program string constants (`LitString`) are user *data*:
+//!   arbitrarily large, not looked up by name, and with no reuse benefit
+//!   from a shared table — interning them would just leak unbounded memory
+//!   for no gain. What upstream's `Text` actually buys here is O(1),
+//!   allocation-free cloning of an immutable buffer (a `Text` value is a
+//!   thin wrapper around a shared, immutable byte array), which is exactly
+//!   what `Rc<str>` gives in Rust, without global, unbounded interning.
+//! * **`LitChar`** is `char`. One deviation worth flagging: Haskell's `Char`
+//!   is (up to `chr`'s bounds check) any code point `0 ..= 0x10FFFF`,
+//!   *including* the UTF-16 surrogate range `0xD800 ..= 0xDFFF`, which is not
+//!   a valid Unicode scalar value and therefore cannot be represented by
+//!   Rust's `char` at all. A `\xD800`-style escape naming a surrogate is
+//!   thus rejected by [`crate::parser::string_literals`] as out of range,
+//!   where upstream would accept it. Such an escape denotes a value with no
+//!   sensible meaning as text in the first place, so no real Agda program
+//!   should be affected.
+//! * **`LitQName`** and **`LitMeta`** hold `QName` (from
+//!   `crate::abstract_syntax::name`) and `MetaId` (from `crate::common`)
+//!   respectively, following [`../../PORTING.md`] naming: neither type
+//!   exists yet in this port (their modules are placeholders being written
+//!   in parallel), so this file is written against the conventional path
+//!   and will need no changes once they land.
+//!
+//! Haskell's `Pretty Literal` instance is not ported: it depends on
+//! `Agda.Syntax.Common.Pretty`, which has no Rust counterpart yet. In its
+//! place, [`std::fmt::Display`] reproduces the same escaping rules
+//! (`showText`/`showChar'`/`showLitChar`) for `LitString` and `LitChar`, with
+//! one acknowledged simplification: upstream inserts an extra `\&` escape
+//! between two adjacent renderings that would otherwise be mis-parsed when
+//! read back (e.g. `\SO` immediately followed by a literal `H`, which would
+//! read back as `\SOH`). This module's `Display` is used only for
+//! diagnostics, never re-parsed, so that disambiguation is omitted.
+//!
+//! Haskell's `NFData Literal` instance (`rnf`) has no counterpart: Rust has
+//! no lazy evaluation to force, so every field here is already in normal
+//! form once constructed.
+//!
+//! # Invariants
+//!
+//! None beyond those of the payload types themselves; `Literal` is a plain
+//! sum of already-valid values.
+
+use crate::abstract_syntax::name::QName;
+use crate::common::{MetaId, Ranged};
+use crate::position::{KillRange, Range};
+use crate::top_level_module_name::TopLevelModuleName;
+use num_bigint::BigInt;
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+/// A [`Literal`] decorated with the range of its occurrence in the source.
+///
+/// `RLiteral` upstream, defined as `type RLiteral = Ranged Literal`.
+pub type RLiteral = Ranged<Literal>;
+
+/// The value of a literal expression or pattern.
+///
+/// `Literal` upstream. See the module documentation for the representation
+/// of each field.
+#[derive(Clone, Debug)]
+pub enum Literal {
+    /// An arbitrary-precision natural-or-negative integer literal, e.g. `42`
+    /// or a literal produced by reflecting `Data.Nat`/`Data.Integer` values.
+    LitNat(BigInt),
+    /// A fixed-width `Word64` literal.
+    LitWord64(u64),
+    /// A floating-point literal.
+    LitFloat(f64),
+    /// A string literal.
+    LitString(Rc<str>),
+    /// A character literal.
+    LitChar(char),
+    /// A quoted qualified name, e.g. produced by `quote`.
+    LitQName(QName),
+    /// A reference to an interaction point / metavariable inside a specific
+    /// top-level module, e.g. produced by unquoting or the interactive
+    /// toplevel. The first field never carries its own range beyond `Range`
+    /// itself (it is `killRange`d before being embedded, exactly as
+    /// `RangeFile::name` is — see `crate::position`).
+    LitMeta(TopLevelModuleName<Range>, MetaId),
+}
+
+impl Literal {
+    /// The position of this literal's constructor in the declaration order
+    /// of [`Literal`], used to totally order literals of different variants.
+    ///
+    /// Mirrors the chain of `LT`/`GT` fallback clauses in the upstream `Ord`
+    /// instance. See that instance's doc comment on [`Ord for Literal`] for
+    /// why upstream's chain is *not* total, and how this port completes it.
+    fn variant_rank(&self) -> u8 {
+        match self {
+            Literal::LitNat(_) => 0,
+            Literal::LitWord64(_) => 1,
+            Literal::LitFloat(_) => 2,
+            Literal::LitString(_) => 3,
+            Literal::LitChar(_) => 4,
+            Literal::LitQName(_) => 5,
+            Literal::LitMeta(..) => 6,
+        }
+    }
+}
+
+/// Denotational equality for `f64`, mirroring `Agda.Utils.Float.doubleDenotEq`.
+///
+/// Compares the raw IEEE-754 bit patterns (`castDoubleToWord64` upstream,
+/// `f64::to_bits` here) rather than using `==`, except that *every* `NaN` bit
+/// pattern is treated as equal to every other (upstream funnels all of them
+/// through `Nothing`, since `doubleToWord64` rejects `NaN` outright). The
+/// practical upshot, matching upstream's comment on `Eq Literal`: `0.0` and
+/// `-0.0` compare *unequal* here (unlike `f64`'s own `PartialEq`), because
+/// Haskell's `Eq Double` conflating them was exploitable to prove a
+/// contradiction (agda/agda#2169).
+pub fn double_denot_eq(x: f64, y: f64) -> bool {
+    double_denot_key(x) == double_denot_key(y)
+}
+
+/// Denotational (total) ordering for `f64`, mirroring
+/// `Agda.Utils.Float.doubleDenotOrd`.
+///
+/// Like [`double_denot_eq`], this compares raw bit patterns with all `NaN`s
+/// identified, giving a genuine total order (unlike `f64::partial_cmp`,
+/// which returns `None` for `NaN`). The order is deliberately *not* the
+/// numeric order: because the IEEE-754 sign bit is the most significant bit
+/// of the pattern, every negative number's bit pattern is numerically larger
+/// (as an unsigned integer) than every positive number's, and it grows
+/// *with* the magnitude of the negative number. So the induced order is:
+///
+/// `NaN < +0.0 < ... < +1.0 < ... < +Infinity < -0.0 < -1.0 < ... < -Infinity`
+///
+/// i.e. `NaN` sorts lowest, then positive numbers increasing, then *all*
+/// negative numbers (each larger than any positive number), increasing in
+/// magnitude, with `-Infinity` largest. This is exactly upstream's `Ord
+/// Double` via `doubleToWord64`, whose own comment calls it "deeply
+/// unintuitive" but requires a total order consistent with
+/// [`double_denot_eq`].
+pub fn double_denot_ord(x: f64, y: f64) -> Ordering {
+    double_denot_key(x).cmp(&double_denot_key(y))
+}
+
+/// `doubleToWord64`: `None` for any `NaN` (all identified with each other),
+/// `Some` of the raw bit pattern otherwise.
+fn double_denot_key(x: f64) -> Option<u64> {
+    if x.is_nan() { None } else { Some(x.to_bits()) }
+}
+
+impl PartialEq for Literal {
+    fn eq(&self, other: &Self) -> bool {
+        use Literal::*;
+        match (self, other) {
+            (LitNat(n), LitNat(m)) => n == m,
+            (LitWord64(n), LitWord64(m)) => n == m,
+            (LitFloat(x), LitFloat(y)) => double_denot_eq(*x, *y),
+            (LitString(s), LitString(t)) => s == t,
+            (LitChar(c), LitChar(d)) => c == d,
+            (LitQName(x), LitQName(y)) => x == y,
+            (LitMeta(f, x), LitMeta(g, y)) => f == g && x == y,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Literal {}
+
+/// Total ordering over [`Literal`].
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `Ord Literal` instance orders different constructors by a
+/// chain of `compare LitNat{} _ = LT; compare _ LitNat{} = GT; ...` clauses,
+/// but the chain stops one link short: the final two clauses, which would
+/// place `LitMeta` last, are commented out. Comparing a `LitMeta` against
+/// any *other* constructor is therefore a partial function in Haskell — it
+/// throws an incomplete-pattern-match error at runtime. This looks like an
+/// oversight (the commented-out clauses are exactly what the pattern
+/// naturally continues with) rather than an intentional design choice, and
+/// no valid program could depend on the crash. This port completes the
+/// order instead of replicating the partiality: constructors are ranked by
+/// their declaration order (see [`Literal::variant_rank`]), which places
+/// `LitMeta` last, i.e. exactly where the commented-out clauses would have
+/// put it.
+impl PartialOrd for Literal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Literal {
+    fn cmp(&self, other: &Self) -> Ordering {
+        use Literal::*;
+        match (self, other) {
+            (LitNat(n), LitNat(m)) => n.cmp(m),
+            (LitWord64(n), LitWord64(m)) => n.cmp(m),
+            (LitFloat(x), LitFloat(y)) => double_denot_ord(*x, *y),
+            (LitString(s), LitString(t)) => s.cmp(t),
+            (LitChar(c), LitChar(d)) => c.cmp(d),
+            (LitQName(x), LitQName(y)) => x.cmp(y),
+            (LitMeta(f, x), LitMeta(g, y)) => f.cmp(g).then_with(|| x.cmp(y)),
+            _ => self.variant_rank().cmp(&other.variant_rank()),
+        }
+    }
+}
+
+impl KillRange for Literal {
+    fn kill_range(self) -> Literal {
+        use Literal::*;
+        match self {
+            // Ranges are not forced/stored in these variants to begin with.
+            LitNat(x) => LitNat(x),
+            LitWord64(x) => LitWord64(x),
+            LitFloat(x) => LitFloat(x),
+            LitString(x) => LitString(x),
+            LitChar(x) => LitChar(x),
+            LitQName(x) => LitQName(x.kill_range()),
+            LitMeta(m, x) => LitMeta(m.kill_range(), x),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Display (in place of the upstream `Pretty Literal` instance)               */
+/* -------------------------------------------------------------------------- */
+
+impl std::fmt::Display for Literal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Literal::LitNat(n) => write!(f, "{n}"),
+            Literal::LitWord64(n) => write!(f, "{n}"),
+            Literal::LitFloat(d) => write!(f, "{d}"),
+            Literal::LitString(s) => write!(f, "{}", show_text(s)),
+            Literal::LitChar(c) => write!(f, "'{}'", render_lit_char(*c, Some('\''))),
+            Literal::LitQName(x) => write!(f, "{x:?}"),
+            Literal::LitMeta(_, x) => write!(f, "{x:?}"),
+        }
+    }
+}
+
+/// `showText`: a double-quoted, escaped rendering of a string literal's
+/// contents.
+fn show_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    out.push_str(&render_string_body(s));
+    out.push('"');
+    out
+}
+
+/// Escapes every character of `s` as `showChar'`/`showLitChar` would,
+/// resolved right-to-left so that each character's escaping decision can see
+/// the first character of what follows it (needed to special-case `"`, which
+/// `showChar'` always escapes regardless of printability).
+fn render_string_body(s: &str) -> String {
+    let mut pieces: Vec<String> = Vec::new();
+    let mut next_first: Option<char> = None;
+    for c in s.chars().rev() {
+        let piece = if c == '"' {
+            "\\\"".to_string()
+        } else {
+            render_lit_char(c, next_first)
+        };
+        next_first = piece.chars().next();
+        pieces.push(piece);
+    }
+    pieces.reverse();
+    pieces.concat()
+}
+
+/// `showLitChar`, restricted to the `escapeMe` cases (`showChar'` already
+/// passes ordinary printable characters through unescaped and handles `"`
+/// itself). `next_first` is the first character of whatever will be printed
+/// immediately after this one, used the same way upstream's `protectEsc`
+/// examines its `ShowS` continuation.
+fn render_lit_char(c: char, next_first: Option<char>) -> String {
+    if !is_print(c) || c == '\\' {
+        match c {
+            '\\' => "\\\\".to_string(),
+            '\u{7}' => "\\a".to_string(),
+            '\u{8}' => "\\b".to_string(),
+            '\u{c}' => "\\f".to_string(),
+            '\n' => "\\n".to_string(),
+            '\r' => "\\r".to_string(),
+            '\t' => "\\t".to_string(),
+            '\u{b}' => "\\v".to_string(),
+            '\u{7f}' => "\\DEL".to_string(),
+            '\u{e}' => protect_esc("\\SO", next_first, |n| n == 'H'),
+            c if (c as u32) < 0x80 => {
+                let idx = c as u32 as usize;
+                format!("\\{}", ASCII_CONTROL_NAMES[idx])
+            }
+            c => protect_esc(&format!("\\{}", c as u32), next_first, |n| n.is_ascii_digit()),
+        }
+    } else {
+        c.to_string()
+    }
+}
+
+/// `protectEsc`: append the ambiguity-breaking empty escape `\&` if the
+/// following character (as it will actually be printed) would otherwise be
+/// read as a continuation of this escape.
+fn protect_esc(rendered: &str, next_first: Option<char>, ambiguous: impl Fn(char) -> bool) -> String {
+    match next_first {
+        Some(c) if ambiguous(c) => format!("{rendered}\\&"),
+        _ => rendered.to_string(),
+    }
+}
+
+/// Approximation of Haskell's `Data.Char.isPrint`. Rust has no direct
+/// equivalent of GHC's full Unicode general-category classification; this
+/// uses `char::is_control` (Unicode category `Cc`), which agrees with
+/// `isPrint`'s negation on every ASCII control character and `DEL` — the
+/// only inputs [`render_lit_char`] is ever asked to classify from
+/// [`crate::parser::string_literals`] output. It disagrees with upstream on
+/// some non-ASCII "not really printable" categories (private-use,
+/// unassigned, .. ), which only affects cosmetic escaping of exotic
+/// characters in diagnostic output, never program semantics.
+fn is_print(c: char) -> bool {
+    !c.is_control()
+}
+
+/// The ASCII control-code names, indexed by code point `0..=31`. Shared with
+/// [`crate::parser::string_literals`]'s escape table (`sillyEscapeChars`
+/// upstream), which decodes `\NUL`..`\US` back into these same characters.
+pub(crate) const ASCII_CONTROL_NAMES: [&str; 32] = [
+    "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "HT", "LF", "VT", "FF", "CR",
+    "SO", "SI", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB", "ESC",
+    "FS", "GS", "RS", "US",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nat(n: i64) -> Literal {
+        Literal::LitNat(BigInt::from(n))
+    }
+
+    fn string(s: &str) -> Literal {
+        Literal::LitString(Rc::from(s))
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Float denotational equality / ordering                            */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn nan_equals_nan_denotationally() {
+        // Unlike f64's native PartialEq (NaN != NaN), the denotational
+        // equality upstream funnels every NaN through `Nothing`.
+        let a = Literal::LitFloat(f64::NAN);
+        let b = Literal::LitFloat(-f64::NAN);
+        assert_eq!(a, b);
+        assert_eq!(double_denot_ord(f64::NAN, -f64::NAN), Ordering::Equal);
+    }
+
+    #[test]
+    fn positive_and_negative_zero_are_denotationally_distinct() {
+        // The whole point of the `doubleDenotEq` comparison (agda/agda#2169):
+        // 0.0 == -0.0 under f64's PartialEq, but must NOT be equal here.
+        assert_ne!(0.0_f64.to_bits(), (-0.0_f64).to_bits());
+        assert!(!double_denot_eq(0.0, -0.0));
+        assert_ne!(Literal::LitFloat(0.0), Literal::LitFloat(-0.0));
+    }
+
+    #[test]
+    fn nan_sorts_below_everything_else() {
+        assert_eq!(double_denot_ord(f64::NAN, f64::NEG_INFINITY), Ordering::Less);
+        assert_eq!(double_denot_ord(f64::NAN, 0.0), Ordering::Less);
+        assert_eq!(double_denot_ord(f64::NAN, -0.0), Ordering::Less);
+    }
+
+    #[test]
+    fn negative_numbers_sort_above_all_positive_numbers() {
+        // The "deeply unintuitive" part of doubleDenotOrd: every negative
+        // number's bit pattern outranks every positive one.
+        assert_eq!(double_denot_ord(-1.0, f64::INFINITY), Ordering::Greater);
+        assert_eq!(double_denot_ord(-0.0, f64::INFINITY), Ordering::Greater);
+        assert_eq!(double_denot_ord(f64::NEG_INFINITY, 1.0), Ordering::Greater);
+    }
+
+    #[test]
+    fn among_positives_the_order_matches_numeric_order() {
+        assert_eq!(double_denot_ord(0.0, 1.0), Ordering::Less);
+        assert_eq!(double_denot_ord(1.0, f64::INFINITY), Ordering::Less);
+    }
+
+    #[test]
+    fn among_negatives_the_order_matches_magnitude() {
+        // More negative (larger magnitude) sorts greater, since the
+        // exponent/mantissa bits grow with magnitude regardless of sign bit.
+        assert_eq!(double_denot_ord(-1.0, -2.0), Ordering::Less);
+        assert_eq!(double_denot_ord(-2.0, f64::NEG_INFINITY), Ordering::Less);
+        assert_eq!(double_denot_ord(-0.0, -1.0), Ordering::Less);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* LitNat: no silent truncation                                      */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn lit_nat_holds_values_wider_than_i64() {
+        let huge: BigInt = "123456789012345678901234567890123456789".parse().unwrap();
+        let lit = Literal::LitNat(huge.clone());
+        assert_eq!(lit, Literal::LitNat(huge.clone()));
+        // Distinguishable from any i64-range approximation.
+        assert_ne!(lit, Literal::LitNat(BigInt::from(i64::MAX)));
+    }
+
+    #[test]
+    fn lit_nat_orders_by_bignum_value() {
+        assert!(nat(2) < nat(10)); // would be misordered ("10" < "2") by a naive string compare
+        assert!(nat(-5) < nat(0));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* LitString / LitChar / LitWord64 equality and ordering             */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn strings_compare_by_content() {
+        assert_eq!(string("hi"), string("hi"));
+        assert_ne!(string("hi"), string("bye"));
+        assert!(string("a") < string("b"));
+    }
+
+    #[test]
+    fn lit_string_clone_shares_the_buffer() {
+        let lit = string("shared");
+        let cloned = lit.clone();
+        if let (Literal::LitString(a), Literal::LitString(b)) = (&lit, &cloned) {
+            assert!(Rc::ptr_eq(a, b));
+        } else {
+            panic!("expected LitString");
+        }
+    }
+
+    #[test]
+    fn chars_and_word64s_compare_structurally() {
+        assert_eq!(Literal::LitChar('a'), Literal::LitChar('a'));
+        assert!(Literal::LitChar('a') < Literal::LitChar('b'));
+        assert_eq!(Literal::LitWord64(7), Literal::LitWord64(7));
+        assert!(Literal::LitWord64(1) < Literal::LitWord64(2));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Cross-variant ordering                                            */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn different_variants_never_compare_equal() {
+        assert_ne!(nat(0), Literal::LitWord64(0));
+        assert_ne!(Literal::LitWord64(0), Literal::LitFloat(0.0));
+    }
+
+    #[test]
+    fn variants_are_totally_ordered_by_declaration_order() {
+        let lits = [
+            nat(0),
+            Literal::LitWord64(0),
+            Literal::LitFloat(0.0),
+            string(""),
+            Literal::LitChar('\0'),
+        ];
+        for w in lits.windows(2) {
+            assert!(w[0] < w[1], "{:?} should sort before {:?}", w[0], w[1]);
+        }
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* KillRange                                                          */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn kill_range_is_identity_on_range_free_variants() {
+        let lit = string("unchanged");
+        assert_eq!(lit.clone().kill_range(), lit);
+        let lit = nat(42);
+        assert_eq!(lit.clone().kill_range(), lit);
+        let lit = Literal::LitFloat(1.5);
+        assert_eq!(lit.clone().kill_range(), lit);
+        let lit = Literal::LitChar('x');
+        assert_eq!(lit.clone().kill_range(), lit);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Display                                                            */
+    /* ---------------------------------------------------------------- */
+
+    #[test]
+    fn display_escapes_quotes_backslashes_and_controls() {
+        assert_eq!(string("a\"b").to_string(), "\"a\\\"b\"");
+        assert_eq!(string("a\\b").to_string(), "\"a\\\\b\"");
+        assert_eq!(string("a\nb").to_string(), "\"a\\nb\"");
+        assert_eq!(string("plain").to_string(), "\"plain\"");
+    }
+
+    #[test]
+    fn display_renders_char_literals() {
+        assert_eq!(Literal::LitChar('x').to_string(), "'x'");
+        assert_eq!(Literal::LitChar('\n').to_string(), "'\\n'");
+    }
+
+    #[test]
+    fn display_renders_nat_and_float() {
+        assert_eq!(nat(42).to_string(), "42");
+        assert_eq!(Literal::LitFloat(3.5).to_string(), "3.5");
+    }
+}
