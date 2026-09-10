@@ -35,7 +35,11 @@ use crate::exit_code::RagdaError;
 use std::time::Duration;
 
 /// How often the watchdog samples RSS.
-const POLL: Duration = Duration::from_millis(100);
+///
+/// On macOS a sample costs a `posix_spawn` of `/bin/ps`, so this is a
+/// compromise: four times a second is fine against a type-check that runs for
+/// minutes, and cheap enough not to show up in a benchmark.
+const POLL: Duration = Duration::from_millis(250);
 
 /// Whether this platform can report RSS at all.
 pub fn is_supported() -> bool {
@@ -93,12 +97,23 @@ pub fn unsupported_message() -> String {
     )
 }
 
-fn mib(bytes: u64) -> u64 {
-    bytes / (1024 * 1024)
+/// Bytes as MiB with one decimal.  Truncating to whole MiB would report
+/// "1 MiB exceeds 1", which reads like a bug rather than a budget.
+fn mib(bytes: u64) -> String {
+    let tenths = (bytes * 10).div_ceil(1024 * 1024);
+    format!("{}.{}", tenths / 10, tenths % 10)
 }
 
 /// Start the watchdog.  Returns `false` if the budget cannot be enforced here,
-/// in which case the caller should warn.
+/// in which case the caller should warn.  Does not return at all if the
+/// process is already over budget.
+///
+/// # Limitation
+///
+/// Between polls the process is unguarded, so a single allocation that goes
+/// from comfortably under budget to far over it can still be OOM-killed before
+/// the watchdog notices.  A counting `GlobalAlloc` would close that window;
+/// see the module documentation for why we do not have one.
 ///
 /// The thread is detached and never joined: it either does nothing for the
 /// life of the process or terminates it.  It is a daemon in the sense that the
@@ -109,6 +124,16 @@ pub fn install(budget_mb: u64) -> bool {
         return false;
     }
     let budget_bytes = budget_mb.saturating_mul(1024 * 1024);
+    // Check once synchronously.  A process that is already over budget should
+    // say so now rather than after the first poll interval, and a short run
+    // that finishes before the watchdog is first scheduled should still be
+    // caught.
+    if let Some(rss) = resident_bytes() {
+        if rss > budget_bytes {
+            eprintln!("{}", exceeded_message(rss, budget_mb));
+            std::process::exit(RagdaError::MemoryBudget.to_int());
+        }
+    }
     std::thread::Builder::new()
         .name("ragda-memory-watchdog".to_owned())
         .spawn(move || loop {
@@ -143,7 +168,9 @@ mod tests {
         let m = exceeded_message(3 * 1024 * 1024 * 1024, 2048);
         assert_eq!(
             m,
-            "ragda: memory budget exceeded: resident set 3072 MiB exceeds --max-heap-mb 2048"
+            "ragda: memory budget exceeded: resident set 3072.0 MiB exceeds --max-heap-mb 2048"
         );
+        // Just over the budget must not read as exactly at it.
+        assert!(exceeded_message(1024 * 1024 + 1, 1).contains("1.1 MiB"));
     }
 }

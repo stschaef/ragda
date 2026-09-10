@@ -154,12 +154,14 @@ if [ -n "$check_bin" ]; then
   [ -x "$check_bin" ] || { echo "no such ragda binary: $check_bin" >&2; exit 1; }
   echo
   echo "checking $check_bin --dump-tokens against the oracle ..."
+  # Run from inside the corpus and pass the *relative* path, so that the
+  # "#file" header line matches the oracle's byte for byte.
   tail -n +2 "$manifest" | cut -f1 | tr '\n' '\0' \
-    | xargs -0 -P "$jobs" -I{} sh -c '
-        exp="$3/$4.tokens"; [ -f "$exp" ] || exit 0
-        if ! "$1" --dump-tokens "$2/$4" 2>/dev/null | diff -q - "$exp" >/dev/null 2>&1
-        then printf "%s\n" "$4"; fi' \
-        _ "$check_bin" "$corpus" "$data" {} \
+    | ( cd "$corpus" && xargs -0 -P "$jobs" -I{} sh -c '
+          exp="$2/$3.tokens"; [ -f "$exp" ] || exit 0
+          if ! "$1" --dump-tokens "$3" 2>/dev/null | diff -q - "$exp" >/dev/null 2>&1
+          then printf "%s\n" "$3"; fi' \
+          _ "$check_bin" "$data" {} ) \
     | LC_ALL=C sort > "$out/mismatches.tsv"
   ndiff=$(wc -l < "$out/mismatches.tsv" | tr -d ' ')
   echo "  mismatches $ndiff / $total  (see $out/mismatches.tsv)"

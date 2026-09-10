@@ -15,11 +15,24 @@ the two sides so the fix is mechanical.
 | 6 | `Boolean` / `IsBool` | `concrete/glyph.rs` imports them from `crate::common`; upstream has `Agda.Utils.Boolean`. | Decide the home — utils is likelier correct — then fix the one import. |
 | 7 | `KillRange`/`Ord` for `TopLevelModuleName<Range>` | `literal.rs` assumes they exist. | Add to `top_level_module_name`. |
 | 8 | `FileType` | `parser/literate.rs` assumes `crate::common::FileType` with variants `TexFileType`/`RstFileType`/`MdFileType`/`OrgFileType`/`TypstFileType`/`TreeFileType`. | Confirm against the `common` port. |
+| 9a | `NameId` home **decided** | `NameId` is defined in `abstract_syntax::name` (16-byte `Copy` tuple struct). `concrete/name.rs` imports it from `crate::common` and constructs it positionally as `NameId(0, ModuleNameHash::NONE)`. | Add `pub use crate::abstract_syntax::name::NameId;` to `common/mod.rs` — a re-export, **not** a second definition, or `NoName`'s id field and `fresh_no_name` end up different types. Supersedes item 1. |
 | 9 | `Boolean`/`IsBool` located | The `common` port has them in `common/support.rs` but not yet re-exported from `common/mod.rs`. | Re-export, or move to `agda_utils` per `Agda.Utils.Boolean`. Resolves item 6. |
+
+## Known failing tests
+
+Reported by agents against files they do not own; fix during reconciliation.
+
+| Test | Owner |
+|------|-------|
+| `notation::tests::the_documented_example` | Fixity+Notation |
+| `parser::literate::tests::tex_marker_after_escaped_percent_does_start_a_code_block` | Glyph+Literate |
+| `parser::tokens::tests::token_stays_small` | lexer subsystem |
 
 ## Resolved
 
-_(nothing yet)_
+| # | Item | Outcome |
+|---|------|---------|
+| 1 | `NameId` shape | Superseded by 9a: it lives in `abstract_syntax::name`, positional, so `concrete/name.rs`'s construction compiles verbatim. |
 
 ## Standing checks before declaring the front end done
 
