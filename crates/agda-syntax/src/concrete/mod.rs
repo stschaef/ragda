@@ -2608,6 +2608,21 @@ pub struct Module {
     pub decls: Box<[Declaration]>,
 }
 
+/// `isAllowedBeforeModule`: may this declaration precede the top-level module
+/// declaration?
+///
+/// Upstream this is the `where`-bound predicate of `spanAllowedBeforeModule`;
+/// it is `pub` here because `parser::helpers` needs it as an index predicate
+/// (`Agda.Syntax.Parser.Helpers` gets at it through `span`).
+pub fn is_allowed_before_module(d: &Declaration) -> bool {
+    match d {
+        Declaration::Pragma(p) => matches!(**p, Pragma::OptionsPragma(..) | Pragma::BuiltinPragma(..)),
+        Declaration::Private(_, _, ds) => ds.iter().all(is_allowed_before_module),
+        Declaration::Import(_) | Declaration::ModuleMacro(..) | Declaration::Open(..) => true,
+        _ => false,
+    }
+}
+
 /// `spanAllowedBeforeModule`: split off the declarations (imports and a few
 /// pragmas) that may precede the top-level module declaration.
 ///
@@ -2616,18 +2631,7 @@ pub struct Module {
 pub fn span_allowed_before_module(
     ds: Vec<Declaration>,
 ) -> (Vec<Declaration>, Vec<Declaration>) {
-    fn allowed(d: &Declaration) -> bool {
-        match d {
-            Declaration::Pragma(p) => matches!(
-                **p,
-                Pragma::OptionsPragma(..) | Pragma::BuiltinPragma(..)
-            ),
-            Declaration::Private(_, _, ds) => ds.iter().all(allowed),
-            Declaration::Import(_) | Declaration::ModuleMacro(..) | Declaration::Open(..) => true,
-            _ => false,
-        }
-    }
-    let n = ds.iter().take_while(|d| allowed(d)).count();
+    let n = ds.iter().take_while(|d| is_allowed_before_module(d)).count();
     let mut ds = ds;
     let rest = ds.split_off(n);
     (ds, rest)
