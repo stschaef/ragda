@@ -28,31 +28,45 @@ Nothing type-checks an Agda program yet. `ragda` reads a file and stops.
 
 ## Do these first, in this order
 
-1. **Make the workspace build.** `cargo check --workspace` reports 185 errors,
-   **all in `parser/grammar.rs` (126) and `parser/helpers.rs` (59)**, and they
-   are all one disagreement:
+1. **Make the workspace build.** `cargo check --workspace` reports **64 errors,
+   all in `parser/grammar.rs` and `parser/helpers.rs`**, and they are all name
+   resolution — imports and ambiguous globs, no logic. But fixing them does
+   **not** take you to 0: it takes you to **~185**, because `rustc` aborts
+   before type checking when resolution fails, so those 64 are *gating* ~185
+   latent type errors. Plan for both layers in one pass; a session that fixes
+   only the imports will look like it tripled the error count.
 
+   **Layer 1 (64 errors, import-only).** Verified fixable last session — the
+   exact recipe, name by name, is in `docs/RECONCILE.md` item **21**, "Layer 1".
+   The headline: 42 of them are one glob collision (both files glob
+   `crate::common::*` *and* `crate::concrete::*`, which both legitimately export
+   `ImportDirective`/`Using`/`Renaming`/`ImportedName`/`RewriteEqn` — the
+   generic and its instantiation, exactly as `Common.hs` and `Concrete.hs` do).
+   Neither module is wrong; add explicit imports to shadow the globs. Do not
+   move anything.
+
+   **Layer 2 (~185 errors, the real work).** One disagreement:
    `concrete::Expr`/`Pattern`/`Declaration` were ported with **boxed payload
    structs** — `Expr::App(Range, Box<App>)` — because PORTING.md asks for it and
    it is what keeps those enums at 48 bytes. But `grammar.rs`/`helpers.rs` were
    transcribed from `Parser.y` against Haskell's **flat multi-argument
    constructors** — `App Range Expr (NamedArg Expr)`. So every construction site
    passes 3-4 arguments to a 2-argument variant and every `match` destructures
-   3 fields out of 2. That is the 57 `E0061`, the 14 `E0023` and most of the 85
-   `E0308`. The tail is small API drift (`E0599`/`E0609`), functional-vs-`&mut`
-   lens calls (`E0631`), and `Expr`/`Pattern` printed with `{}` when they
-   implement `Pretty`, not `Display` (`E0277`).
+   3 fields out of 2. That is 57 `E0061`, 14 `E0023` and most of 85 `E0308`.
+   The tail is small API drift (`E0599`/`E0609`), functional-vs-`&mut` lens
+   calls (`E0631`), and `Expr`/`Pattern` printed with `{}` when they implement
+   `Pretty`, not `Display` (`E0277` — and those strings are compared against the
+   golden `.err` files, so the formatting is not a free choice).
 
-   `docs/RECONCILE.md` item **21b** has the per-class checklist. This is
-   mechanical and large; do **not** redesign either side to fix it. In
+   `docs/RECONCILE.md` item **21** has the per-class checklist for both layers.
+   This is mechanical and large; do **not** redesign either side to fix it. In
    particular do not un-box `concrete` — the boxing is correct and load-bearing
    for memory. Update the parser to the boxed shapes.
 
-   Note the error count went 65 -> 185 during the last session, and that is
-   progress, not regression: rustc aborts after name-resolution errors, so the
-   65 were *gating* 145 latent type errors. 185 visible beats 65 visible plus
-   145 hidden. Nothing found so far implicates the grammar port itself — not one
-   error is about a production, a token, or a precedence decision.
+   Nothing found so far implicates the grammar port itself — across all 249
+   errors seen, not one is about a production, a token, or a precedence
+   decision. Preserve the `Parser.y` logic exactly; the edits are re-spellings
+   of constructor calls.
 
 2. **Wire `ragda` to the lexer.** The lexer is written and tested (it lexed 2.73M
    tokens across agda-stdlib and the Cubical library with zero errors) but sits

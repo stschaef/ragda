@@ -28,38 +28,113 @@ the two sides so the fix is mechanical.
 | 19 | **Exit-code contract conflict — must be settled** | `ragda` exits **86** for an unimplemented stage (chosen disjoint from Agda's 0/1/42/71/113/120). The conformance harness expects **3**. Both are free; they simply have to agree. | Pick one and change the other. Also: `ragda` must implement the harness's `--conformance-capabilities` handshake (print `conformance-capabilities 1` and a `suites:` line), without which the harness refuses to credit *any* pass. |
 | 20 | **`abstract_syntax::name::QName` is 320 bytes** | Measured. `ModuleName = Vec<Name>` (24) plus a `Name` that embeds *two* whole `concrete::name::Name`s by value. This makes `Literal` 320 bytes via `LitQName`, and `Token` 352 — which is why `tokens.rs::token_stays_small` (bound 128) now fails. It is also flatly incompatible with item 14, where the type-checker design wants a 4-byte `QName`. | Two independent moves: (a) box `LitQName`, which alone takes `Literal` from **320 to 32 bytes** — nothing outside `literal.rs` constructs or matches it, so it is cheap; (b) shrink `Name` itself, which embeds concrete names by value. Then re-decide the `Token` bound. This is now the largest single memory item in the front end. |
 | 9 | `Boolean`/`IsBool` located | The `common` port has them in `common/support.rs` but not yet re-exported from `common/mod.rs`. | Re-export, or move to `agda_utils` per `Agda.Utils.Boolean`. Resolves item 6. |
-| 21a | **Parser ↔ Concrete/Common helper API — RESOLVED (name resolution)** | All 65 name-resolution/ambiguity errors are gone; see the Resolved section below for the adjudication. | Done. |
-| 21b | **Parser ↔ Concrete *shape* disagreement — open, 185 errors** | Fixing 21a unblocked type checking (rustc aborts after resolution errors), revealing 185 latent type errors that were always there: `grammar.rs` 126, `helpers.rs` 59. They are **one disagreement**, not 185: `concrete::Expr`/`Pattern`/`Declaration` were ported with **boxed payload structs** (`Expr::Fun(Range, Box<Fun>)`, `Expr::App(Range, Box<App>)`, `Expr::Lam(Range, Box<Lam>)`, `Expr::Rec(KwRange, Box<Rec>)`, …) as the memory optimisation PORTING.md asks for, while `grammar.rs`/`helpers.rs` were transcribed from `Parser.y` against Haskell's **flat multi-argument constructors** (`Fun Range (Arg Expr) Expr`). Every construction site passes 3–4 arguments to a 2-argument variant and every `match` destructures 3 fields out of 2. | Mechanical but wide. Checklist below. The **grammar logic itself is not implicated** — no error is about a production, a token, or a precedence decision. |
+| 21 | **Parser ↔ Concrete/Common API — open, 64 errors; fully diagnosed, see below** | `parser/grammar.rs` and `parser/helpers.rs` are a faithful `Parser.y` transcription written against **Haskell's** names and constructor shapes; `concrete` and `common` have since landed with different Rust spellings for the same upstream entities. Two layers, and the second is invisible until the first is fixed. | Layer 1 (the 64 visible errors) is import-only and was verified fixable — the recipe is written out below. Layer 2 (a further ~185 type errors, latent behind them) is the real work. **Do them together or not at all.** |
 
-**Checklist for 21b**, by error class (counts from `cargo check -p agda-syntax`):
+### Item 21 in detail
 
-* **E0061 (57) and E0023 (14) — boxed payload structs.** For each `Expr::V(r, a, b)`
-  construction, write `Expr::V(r, Box::new(V { .. }))` with the payload struct's
-  field names (`concrete/mod.rs` defines `Fun`, `App`, `Lam`, `WithApp`, `Equal`,
-  `Rec`, `RecUpdate`, `Let`, `As`, `IdiomBrackets`, `DoBlock`, `ExtendedLam`,
-  `OpAppData`, …). For each `Expr::V(r, a, b) =>` pattern, destructure the box.
-  This is the bulk of the work and also the source of most of the E0308s.
-* **E0308 (85) — mostly `T` vs `Box<T>`** at the same sites (`Box<QName>` in
-  `Expr::Ident`, `Box<Literal>` in `Expr::Lit`, `Box<Pattern>` in
+A reconciliation pass fixed layer 1 in full, confirmed the resulting layer-2
+error set, and then **reverted the two parser files** so the tree keeps a
+coherent baseline. What survives is this diagnosis and one additive change to
+`concrete/mod.rs` (below). Nothing in `grammar.rs`/`helpers.rs` was kept.
+
+**Why the two layers must be done in one go.** `rustc` aborts before type
+checking when name resolution fails. Fixing the 64 import errors therefore does
+not take the count to 0 — it takes it to **~185**, because a second, much larger
+disagreement was hidden behind them. Anyone who fixes only the imports will
+appear to make things three times worse. Budget for both.
+
+#### Layer 1 — name resolution (64 errors). Verified fixable; no logic changes.
+
+* **Glob collision (42 × `E0659`).** Both files glob `crate::common::*` *and*
+  `crate::concrete::*`, which both export `ImportDirective`, `Using`,
+  `Renaming`, `ImportedName`, `RewriteEqn` — `common` the generic
+  (`ImportDirective<N, M>`), `concrete` the instantiation
+  (`= common::ImportDirective<Name, Name>`). That mirrors `Common.hs` and
+  `Concrete.hs` exactly, so **neither module is wrong and nothing should move**;
+  the parser just has to say which it means. Add an explicit
+  `use crate::concrete::{ImportDirective, ImportedName, Renaming, RewriteEqn, Using};`
+  to each file — an explicit import shadows a glob. Likewise `expr_to_pattern`
+  genuinely exists **twice** upstream (`Concrete.hs:852`, pure, takes a
+  fallback; `Parser/Helpers.hs:499`, raises a parse error); `grammar.rs` wants
+  the Helpers one: `use crate::parser::helpers::expr_to_pattern;`.
+* **Constructors that became inherent methods (`E0425`).** `mkBoundName` /
+  `mkBoundName_` / `mkBinder` (`Concrete.hs:280–343`) are `BoundName::new` /
+  `BoundName::from_name` / `Binder::new`. `attr_name` is not a function at all:
+  upstream `attrName` is a **field** of `Attr` (`Concrete/Attribute.hs:81`), so
+  `attr_name(a)` is `a.name`.
+* **Functional lenses became `&mut` mutators (`E0425`).** Upstream
+  `setArgInfo :: ArgInfo -> a -> a` is a `LensArgInfo` class method; the Rust
+  `common` port spells it `fn set_arg_info(&mut self, ai)`. Same for
+  `getHiding`, `getRelevance`, `setRelevance`. **Adapt the ~8 parser call sites,
+  do not add functional duplicates** — `common` is consistent about this and
+  `hide`/`make_instance_` already have the mutating shape, so a functional
+  `set_arg_info` would be a second spelling of an existing thing.
+* **Struct vs tuple struct (`E0423`).** `ExprWhere` and `WithHiding` are
+  brace structs here: `ExprWhere { expr, where_clause }`,
+  `WithHiding::new(h, x)`.
+* **Unimported trait (4 × `E0405`).** `LensAttribute` exists at
+  `concrete/attribute.rs:130`; `helpers.rs` just never imported it.
+* **Wrong module path (`E0432`).** `is_pattern` is in `concrete/mod.rs:2824`,
+  not `concrete::pattern`; it also takes `Expr` **by value**, so the call site
+  in `helpers.rs:951` needs a `.clone()`.
+* **Field-name drift**, exposed immediately after the above: `Arg.un_arg` is
+  `Arg.thing`, `Named.name_of` is `Named.name`, and `update_named_arg` takes
+  `(f, arg)` — the parser calls it `(arg, f)`.
+
+#### Layer 2 — the real disagreement (~185 errors). One cause, not 185.
+
+`concrete::Expr` / `Pattern` / `Declaration` were ported with **boxed payload
+structs** — `Expr::Fun(Range, Box<Fun>)`, `Expr::App(Range, Box<App>)`,
+`Expr::Lam(Range, Box<Lam>)`, `Expr::Rec(KwRange, Box<Rec>)`, … — which is the
+memory optimisation `PORTING.md` asks for. The parser was transcribed against
+Haskell's **flat multi-argument constructors** (`Fun Range (Arg Expr) Expr`).
+So every construction site passes 3–4 arguments to a 2-argument variant, and
+every `match` destructures 3 fields out of 2. By class:
+
+* **`E0061` (57) and `E0023` (14) — the boxed payloads themselves.** Rewrite
+  each `Expr::V(r, a, b)` as `Expr::V(r, Box::new(V { … }))` using the payload
+  struct's field names (`concrete/mod.rs` defines `Fun`, `App`, `Lam`,
+  `WithApp`, `Equal`, `Rec`, `RecUpdate`, `Let`, `As`, `IdiomBrackets`,
+  `DoBlock`, `ExtendedLam`, `OpAppData`, …), and destructure the box in each
+  pattern. This is the bulk of the work.
+* **`E0308` (85) — mostly `T` vs `Box<T>`** at those same sites (`Box<QName>`
+  in `Expr::Ident`, `Box<Literal>` in `Expr::Lit`, `Box<Pattern>` in
   `Binder::pattern`, `Box<TypedBinding>`, `Box<Named_<Expr>>` in
-  `HiddenArg`/`InstanceArg`), plus `Vec<T>` vs `Box<[T]>` where the concrete node
-  finished its child list (`LHS::rewrite_eqn`, `Expr::RawApp`), and
-  `RecordAssignment` (an enum) vs the bare `Result<FieldAssignment,
-  ModuleAssignment>` the parser builds.
-* **E0631 (8) — `&mut`-mutator lenses.** `common`'s `LensHiding`/`LensArgInfo`/
-  `LensRelevance` free helpers (`hide`, `make_instance_`, `set_hiding_arg_info`, …)
-  take `&mut A` and return `()`, where upstream's class methods are
-  `Hiding -> a -> a`. The parser calls them functionally. Adapt the call sites:
-  `let mut a = a; hide(&mut a); a`. (Same root cause as the `set_arg_info` /
-  `get_hiding` / `set_relevance` fixes already applied in 21a.)
-* **E0599 (12) / E0609 (1) — small API drift**, each a one-liner:
-  `Ranged::unranged` (use `Ranged::new(Range::None, …)`), `TacticAttribute::new`
-  and `TacticAttribute::is_null`, `PolarityModality::MIXED` and its
-  `polarity_ann` field, `Relevance::is_null`, `Annotation::is_lock`,
-  `().set_range`. Check each against `common/` before adding anything.
-* **E0277 (8) — `Display`.** `concrete::Expr`/`Pattern` are printed with `{}` /
-  `.to_string()` in error messages; the concrete AST implements `Pretty`, not
-  `Display`. Route the message text through the pretty printer.
+  `HiddenArg`/`InstanceArg`), plus `Vec<T>` vs `Box<[T]>` where the concrete
+  node has finished its child list (`LHS::rewrite_eqn`, `Expr::RawApp`), plus
+  `RecordAssignment` (an enum) vs the bare
+  `Result<FieldAssignment, ModuleAssignment>` the parser builds.
+* **`E0631` (8) — more functional-vs-`&mut` lens calls**, the same root cause as
+  layer 1's `set_arg_info`: `hide`, `make_instance_`, `set_hiding_arg_info` take
+  `&mut A` and return `()`. Adapt as `let mut a = a; hide(&mut a); a`.
+* **`E0599` / `E0609` (13) — small API drift**, each a one-liner, each to be
+  checked against `common/` before adding anything: `Ranged::unranged`,
+  `TacticAttribute::new`, `TacticAttribute::is_null`, `PolarityModality::MIXED`
+  and its `polarity_ann` field, `Relevance::is_null`, `Annotation::is_lock`,
+  `().set_range`.
+* **`E0277` (8) — `Display`.** `concrete::Expr`/`Pattern` are interpolated with
+  `{}` / `.to_string()` in error-message text, but the concrete AST implements
+  `Pretty`, not `Display`. Route those messages through the pretty printer.
+  Note these are **user-facing strings compared against the golden `.err`
+  files**, so this one is not a free choice of formatting.
+
+#### What this says about the grammar port itself
+
+**Nothing implicates it.** Across all 249 errors seen, not one is about a
+production, a token, a precedence decision, or a `SHIFT/REDUCE` note. Every
+failure is a data-shape or import mismatch at the module boundary, and the
+parser's shapes are consistently *upstream's* shapes — which is the right thing
+to have transcribed. The `Parser.y` logic should be preserved as-is through the
+whole of layer 2; the edits are purely re-spellings of constructor calls.
+
+#### The one change retained outside the parser
+
+`concrete/mod.rs`: the private `fn allowed` inside `span_allowed_before_module`
+is now `pub fn is_allowed_before_module`, with `span_allowed_before_module`
+calling it. Upstream `Concrete.hs:731` is a `where`-bound predicate of exactly
+that function, and `Parser/Helpers.hs` needs the predicate itself (it uses it as
+an index, not a span). Purely additive — no signature or behaviour change — and
+it is why the baseline now reads **64** errors rather than 65.
 
 ## Known failing tests
 
@@ -92,7 +167,6 @@ Reported by agents against files they do not own; fix during reconciliation.
 | 4/16-bis | `crate::internal` from `abstract_syntax` | `ProblemEq` is upstream's only use of `Agda.Syntax.Internal` inside `Agda.Syntax.Abstract`: its `problemInst :: Term` and `problemType :: Dom Type`. `Internal` lives in `agda-tc`, which depends on `agda-syntax`, so naming those types would be a crate cycle — and `ProblemEq` is reachable from the non-generic `RHS`/`Expr`, so a type parameter would infect the whole abstract syntax. Since `agda-tc` arena-allocates internal syntax and refers to it by 4-byte handles (`TermId`, `DomId`), what abstract syntax actually has to *store* is a handle, not a term. `abstract_syntax::{InternalTermId, InternalDomId}` are those handles — opaque here, representation-identical to `agda-tc`'s (`NonZeroU32` / `u32`), so the conversion is free — with identity `KillRange` impls, which is exact: arena `Term` nodes carry no ranges. Same shape of fix as item 16, in the other direction. |
 | 5 | `HasRange`/`KillRange` for `()` | Added in `position.rs`, as upstream's trivial instances: range-polymorphic types are instantiated at `()` where range information is deliberately absent (`concrete/mod.rs:1513`). |
 | 3-bis | `Null` for `ImportDirective`/`Using`, and `map_using` | `common/import_directive.rs` already had the `Null` impls, matching `Common.hs:3750` (null iff `UseEverything`, empty hiding, empty renaming, `public` ignored) and `:3792` (null iff `UseEverything`), and a free `map_using` matching `mapUsing` (which maps the whole *list* of imported names, not one name). The scope modules call them as methods, so both types gained inherent `is_null`, and `Using` an inherent `map_using`, delegating to what was already there. |
-| 21a | Parser ↔ Concrete/Common helper API — **the disagreement was ownership, not logic** | Every one of the 65 errors was the parser naming an upstream *Haskell* entity at the Rust path a sibling module had since taken. Four sub-cases. (i) **Glob collision, 42 errors**: `grammar.rs`/`helpers.rs` glob both `crate::common::*` and `crate::concrete::*`, which now both export `ImportDirective`, `Using`, `Renaming`, `ImportedName`, `RewriteEqn` — `common` the generic (`ImportDirective<N, M>`), `concrete` the instantiation (`= common::ImportDirective<Name, Name>`), exactly as `Common.hs` and `Concrete.hs` do. The parser always means the instantiation, so both files gained an explicit `use crate::concrete::{…}`, which shadows the globs. Likewise `expr_to_pattern` exists **in both** upstream — `Concrete.hs:852` (pure, takes a fallback) and `Parser/Helpers.hs:499` (raises a parse error) — so `grammar.rs` gained `use crate::parser::helpers::expr_to_pattern;`. Nothing moved. (ii) **Constructors that became inherent methods**: `mkBoundName`/`mkBoundName_`/`mkBinder` (`Concrete.hs:280–343`) are `BoundName::new`/`BoundName::from_name`/`Binder::new`; `attrName` is a *field* of `Attr`, not a function, so `attr_name(a)` is `a.name`. (iii) **Functional lenses became `&mut` mutators**: upstream `setArgInfo :: ArgInfo -> a -> a` is `LensArgInfo::set_arg_info(&mut self, …)` here; same for `getHiding`, `getRelevance`, `setRelevance`. Eight call sites in the parser were rewritten to the mutating form rather than adding functional duplicates, because `common` is consistent about this and `make_instance_` etc. already have the mutating shape. (iv) **`ExprWhere`/`WithHiding` are structs**, not tuple structs, and `LensAttribute` (`concrete/attribute.rs:130`) simply was not imported. Only one change landed outside the two parser files: `Concrete.hs:731`'s `where`-bound `isAllowedBeforeModule` was a private `fn allowed` inside `span_allowed_before_module`; it is now `pub fn is_allowed_before_module` in `concrete/mod.rs`, with `span_allowed_before_module` calling it — upstream's home, and `Parser/Helpers.hs` needs the predicate itself. |
 
 ## Standing checks before declaring the front end done
 
@@ -100,3 +174,23 @@ Reported by agents against files they do not own; fix during reconciliation.
 * Every module reachable from `lib.rs` compiles, and `scripts/check.sh` reports
   zero errors.
 * Sizes asserted in tests match the numbers written in the doc comments.
+
+## Correction to the git history
+
+Commit `8500f266` is titled *"Fix all name-resolution errors in the parser;
+sharpen the next-session brief"*. **That title is wrong** and the commit cannot
+be amended, having been pushed.
+
+What it actually contains: the `is_allowed_before_module` change to
+`concrete/mod.rs`, plus two documentation files. It contains **no parser
+changes**.
+
+What happened: an agent fixed the 65 name-resolution errors in
+`parser/{grammar,helpers}.rs`, which exposed ~145 latent type errors that rustc
+had not reached (it aborts after resolution failures). Asked to stabilise, the
+agent reverted those two files back to their committed state — correctly, since
+finishing the job was a session of work, not a few edits. The revert raced with
+the commit, so the parser files were never in it, and the message asserted a
+result that had been measured against a tree which had since changed.
+
+The tree is at the coherent 64-error baseline. See item 21.
