@@ -1,0 +1,809 @@
+//! Mirrors `Agda.Syntax.Position`.
+//!
+//! # Representation notes
+//!
+//! The Haskell `Range` is `Range !SrcFile (Seq IntervalWithoutFile)`, where
+//! `SrcFile` is a lifted `Maybe RangeFile` holding an `AbsolutePath` (a boxed
+//! `Text`) and a `Maybe TopLevelModuleName`.  A single-interval range therefore
+//! costs a constructor, a finger tree node and several pointer hops, and every
+//! node of the concrete and abstract syntax carries one.
+//!
+//! Here:
+//!
+//! * `AbsolutePath` is an interned 4-byte handle, so `SrcFile` is 4 bytes and
+//!   comparing two source files is an integer comparison;
+//! * the overwhelmingly common one-interval range is stored inline, with
+//!   multi-interval ranges (produced only by `fuse`-ing non-adjacent ranges)
+//!   behind a refcounted slice.
+//!
+//! The result is a 32-byte `Range` whose clone is a memcpy in the common case,
+//! against roughly 100 bytes and several allocations upstream.  The observable
+//! behaviour — the invariants below, and what `getRange`/`fuseRange` compute —
+//! is unchanged.
+//!
+//! # Invariants
+//!
+//! * [`Position::invariant`]: `pos`, `line` and `col` all count from 1.
+//! * [`Interval::invariant`]: start and end satisfy the position invariant and
+//!   `start <= end`.  The end position is *not* included in the interval.
+//! * [`Range::invariant`]: the intervals are non-empty, in order, and
+//!   consecutive-and-separated (no two of them touch or overlap).
+
+use crate::top_level_module_name::boot::TopLevelModuleName;
+use agda_utils::AbsolutePath;
+use std::cmp::Ordering;
+use std::sync::{Arc, OnceLock, RwLock};
+
+/* -------------------------------------------------------------------------- */
+/* Source files                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// File information attached to a position, interval or range.
+///
+/// Corresponds to `RangeFile`.  Values are registered once in a global table
+/// and referred to by [`SrcFile`] afterwards.
+#[derive(Clone, Debug)]
+pub struct RangeFile {
+    /// The file's path.
+    pub path: AbsolutePath,
+    /// The file's top-level module name, if it is known.
+    ///
+    /// This is optional because `parseSource` has to build a `RangeFile`
+    /// before it has parsed the module header.  The stored name never carries
+    /// a range of its own (it is `killRange`d on construction), which keeps the
+    /// `RangeFile` -> `Range` -> `SrcFile` cycle finite.
+    pub name: Option<TopLevelModuleName<()>>,
+}
+
+/// A handle to a registered [`RangeFile`], or none.
+///
+/// `SrcFile` in the Haskell sources, there a strict `Maybe RangeFile`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct SrcFile(u32);
+
+impl SrcFile {
+    /// The absent source file, `Strict.Nothing`.
+    pub const NONE: SrcFile = SrcFile(0);
+
+    pub fn is_none(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn is_some(self) -> bool {
+        self.0 != 0
+    }
+
+    /// Register a source file, returning a handle for it.
+    ///
+    /// Like the Haskell `Eq`/`Ord` instances for `RangeFile`, files are
+    /// identified by their top-level module name when they have one, so that
+    /// the same module reached by two paths gets one handle.  Files without a
+    /// module name are identified by path.
+    pub fn register(file: RangeFile) -> SrcFile {
+        let key = match &file.name {
+            Some(n) => FileKey::Module(n.to_dotted_string()),
+            None => FileKey::Path(file.path),
+        };
+        let registry = registry();
+        {
+            let guard = registry.read().unwrap();
+            if let Some(&id) = guard.by_key.get(&key) {
+                return id;
+            }
+        }
+        let mut guard = registry.write().unwrap();
+        if let Some(&id) = guard.by_key.get(&key) {
+            return id;
+        }
+        let id = SrcFile(u32::try_from(guard.files.len() + 1).expect("too many source files"));
+        guard.files.push(file);
+        guard.by_key.insert(key, id);
+        id
+    }
+
+    /// Convenience wrapper for [`SrcFile::register`].
+    pub fn from_path(path: AbsolutePath) -> SrcFile {
+        SrcFile::register(RangeFile { path, name: None })
+    }
+
+    /// The registered file, if any.
+    pub fn get(self) -> Option<RangeFile> {
+        if self.is_none() {
+            return None;
+        }
+        let guard = registry().read().unwrap();
+        guard.files.get(self.0 as usize - 1).cloned()
+    }
+
+    /// The file's path, if any.  `rangeFilePath` composed with `rangeFile`.
+    pub fn path(self) -> Option<AbsolutePath> {
+        self.get().map(|f| f.path)
+    }
+
+    /// The file's top-level module name, if it is known.
+    pub fn module_name(self) -> Option<TopLevelModuleName<()>> {
+        self.get().and_then(|f| f.name)
+    }
+
+    /// Attach (or replace) the top-level module name of this file, yielding a
+    /// handle to the updated file.  Used by `parseSource` once the module
+    /// header has been read.
+    pub fn with_module_name(self, name: TopLevelModuleName<()>) -> SrcFile {
+        match self.get() {
+            None => self,
+            Some(f) => SrcFile::register(RangeFile {
+                path: f.path,
+                name: Some(name),
+            }),
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum FileKey {
+    Module(String),
+    Path(AbsolutePath),
+}
+
+#[derive(Default)]
+struct Registry {
+    files: Vec<RangeFile>,
+    by_key: rustc_hash::FxHashMap<FileKey, SrcFile>,
+}
+
+fn registry() -> &'static RwLock<Registry> {
+    static REGISTRY: OnceLock<RwLock<Registry>> = OnceLock::new();
+    REGISTRY.get_or_init(Default::default)
+}
+
+impl std::fmt::Debug for SrcFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.path() {
+            None => f.write_str("<no file>"),
+            Some(p) => write!(f, "{p:?}"),
+        }
+    }
+}
+
+impl std::fmt::Display for SrcFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.path() {
+            None => Ok(()),
+            Some(p) => f.write_str(p.as_str()),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Positions                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// A point in the input, without file information.
+///
+/// `Position' ()` upstream.  All three fields count from 1.
+#[derive(Clone, Copy, Debug)]
+pub struct Position {
+    /// Character offset, counting from 1.
+    pub pos: u32,
+    /// Line number, counting from 1.
+    pub line: u32,
+    /// Column number, counting from 1.
+    pub col: u32,
+}
+
+impl Position {
+    /// The first position in a file: position 1, line 1, column 1.
+    pub const START: Position = Position {
+        pos: 1,
+        line: 1,
+        col: 1,
+    };
+
+    pub const fn new(pos: u32, line: u32, col: u32) -> Position {
+        Position { pos, line, col }
+    }
+
+    /// `positionInvariant`.
+    pub fn invariant(&self) -> bool {
+        self.pos > 0 && self.line > 0 && self.col > 0
+    }
+
+    /// Advance by one character.  `movePos`.
+    ///
+    /// A newline moves to the start of the next line; a tab advances to the
+    /// next multiple-of-8 column, matching Agda's `movePos`.
+    pub fn move_by(self, c: char) -> Position {
+        match c {
+            '\n' => Position {
+                pos: self.pos + 1,
+                line: self.line + 1,
+                col: 1,
+            },
+            '\t' => Position {
+                pos: self.pos + 1,
+                line: self.line,
+                col: ((self.col - 1) / 8 + 1) * 8 + 1,
+            },
+            _ => Position {
+                pos: self.pos + 1,
+                line: self.line,
+                col: self.col + 1,
+            },
+        }
+    }
+
+    /// Advance by every character of a string.  `movePosByString`.
+    pub fn move_by_str(self, s: &str) -> Position {
+        s.chars().fold(self, Position::move_by)
+    }
+
+    /// Back up by one character.  `backupPos`.
+    ///
+    /// Only sound when the character stepped over was not a newline, which is
+    /// the only way the lexer uses it.
+    pub fn backup(self) -> Position {
+        Position {
+            pos: self.pos - 1,
+            line: self.line,
+            col: self.col.saturating_sub(1).max(1),
+        }
+    }
+}
+
+/// Positions are compared by offset alone; line and column are derived
+/// information kept only to improve error messages, exactly as upstream.
+impl PartialEq for Position {
+    fn eq(&self, other: &Self) -> bool {
+        self.pos == other.pos
+    }
+}
+impl Eq for Position {}
+impl PartialOrd for Position {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Position {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.pos.cmp(&other.pos)
+    }
+}
+impl std::hash::Hash for Position {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.pos.hash(state);
+    }
+}
+
+impl std::fmt::Display for Position {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.line, self.col)
+    }
+}
+
+/// A position together with the file it points into.  `Position' SrcFile`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PositionWithFile {
+    pub file: SrcFile,
+    pub position: Position,
+}
+
+impl std::fmt::Display for PositionWithFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.file.path() {
+            None => write!(f, "{}", self.position),
+            Some(p) => write!(f, "{}:{}", p, self.position),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Intervals                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// A half-open interval: `end` is not included.  `IntervalWithoutFile`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Interval {
+    pub start: Position,
+    pub end: Position,
+}
+
+impl Interval {
+    pub const fn new(start: Position, end: Position) -> Interval {
+        Interval { start, end }
+    }
+
+    /// `posToInterval`: build an interval from two positions in either order.
+    pub fn from_positions(p1: Position, p2: Position) -> Interval {
+        if p1 <= p2 {
+            Interval::new(p1, p2)
+        } else {
+            Interval::new(p2, p1)
+        }
+    }
+
+    /// `intervalInvariant`.
+    pub fn invariant(&self) -> bool {
+        self.start.invariant() && self.end.invariant() && self.start <= self.end
+    }
+
+    /// `iLength`.
+    pub fn length(&self) -> u32 {
+        self.end.pos - self.start.pos
+    }
+
+    /// Do the two intervals touch or overlap, so that `fuse` would merge them
+    /// into one rather than keeping them separate?
+    fn adjacent_or_overlapping(self, other: Interval) -> bool {
+        self.start.pos <= other.end.pos && other.start.pos <= self.end.pos
+    }
+
+    fn hull(self, other: Interval) -> Interval {
+        Interval::new(self.start.min(other.start), self.end.max(other.end))
+    }
+}
+
+impl std::fmt::Display for Interval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.start.line == self.end.line {
+            write!(f, "{},{}-{}", self.start.line, self.start.col, self.end.col)
+        } else {
+            write!(f, "{}-{}", self.start, self.end)
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Ranges                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// A file name plus a sequence of consecutive, separated intervals in it.
+///
+/// See the module documentation for how this differs in representation (but
+/// not behaviour) from the Haskell `Range'`.
+#[derive(Clone, Default)]
+pub enum Range {
+    /// `NoRange`.
+    #[default]
+    None,
+    /// The common case: exactly one interval.
+    One { file: SrcFile, interval: Interval },
+    /// Two or more intervals, in order.
+    Many {
+        file: SrcFile,
+        intervals: Arc<[Interval]>,
+    },
+}
+
+impl Range {
+    /// `noRange`.
+    pub const NONE: Range = Range::None;
+
+    /// A range covering a single interval.
+    pub fn interval(file: SrcFile, interval: Interval) -> Range {
+        Range::One { file, interval }
+    }
+
+    /// `intervalsToRange`: a file plus intervals that already satisfy the
+    /// range invariant.
+    pub fn from_intervals(file: SrcFile, intervals: Vec<Interval>) -> Range {
+        match intervals.len() {
+            0 => Range::None,
+            1 => Range::One {
+                file,
+                interval: intervals[0],
+            },
+            _ => Range::Many {
+                file,
+                intervals: intervals.into(),
+            },
+        }
+    }
+
+    /// `posToRange`: the range between two positions in one file.
+    pub fn from_positions(file: SrcFile, p1: Position, p2: Position) -> Range {
+        Range::One {
+            file,
+            interval: Interval::from_positions(p1, p2),
+        }
+    }
+
+    /// `beginningOfFile`: the range pointing at the very first character.
+    pub fn beginning_of_file(file: SrcFile) -> Range {
+        Range::One {
+            file,
+            interval: Interval::new(Position::START, Position::START),
+        }
+    }
+
+    pub fn is_none(&self) -> bool {
+        matches!(self, Range::None)
+    }
+
+    /// The file this range points into.  `rangeFile`.
+    pub fn file(&self) -> SrcFile {
+        match self {
+            Range::None => SrcFile::NONE,
+            Range::One { file, .. } | Range::Many { file, .. } => *file,
+        }
+    }
+
+    /// The intervals making up this range, in order.  `rangeIntervals`.
+    pub fn intervals(&self) -> &[Interval] {
+        match self {
+            Range::None => &[],
+            Range::One { interval, .. } => std::slice::from_ref(interval),
+            Range::Many { intervals, .. } => intervals,
+        }
+    }
+
+    /// The initial position, if any.  `rStart`.
+    pub fn start(&self) -> Option<Position> {
+        self.intervals().first().map(|i| i.start)
+    }
+
+    /// The final position, if any.  `rEnd`.
+    pub fn end(&self) -> Option<Position> {
+        self.intervals().last().map(|i| i.end)
+    }
+
+    /// `rangeToInterval`: the convex hull as a single interval, if non-empty.
+    pub fn to_interval(&self) -> Option<Interval> {
+        match (self.start(), self.end()) {
+            (Some(s), Some(e)) => Some(Interval::new(s, e)),
+            _ => None,
+        }
+    }
+
+    /// `continuous`: the shortest contiguous range containing this one.
+    pub fn continuous(&self) -> Range {
+        match self.to_interval() {
+            None => Range::None,
+            Some(i) => Range::One {
+                file: self.file(),
+                interval: i,
+            },
+        }
+    }
+
+    /// `continuousPerLine`: remove gaps between intervals on the same line.
+    pub fn continuous_per_line(&self) -> Range {
+        let ivs = self.intervals();
+        if ivs.len() < 2 {
+            return self.clone();
+        }
+        let mut out: Vec<Interval> = Vec::with_capacity(ivs.len());
+        for &iv in ivs {
+            match out.last_mut() {
+                Some(prev) if prev.end.line == iv.start.line => {
+                    *prev = prev.hull(iv);
+                }
+                _ => out.push(iv),
+            }
+        }
+        Range::from_intervals(self.file(), out)
+    }
+
+    /// `rightMargin`: conflate the range to its final position.
+    pub fn right_margin(&self) -> Range {
+        match self.end() {
+            None => Range::None,
+            Some(e) => Range::One {
+                file: self.file(),
+                interval: Interval::new(e, e),
+            },
+        }
+    }
+
+    /// `beginningOf`: the empty range at this range's start.
+    pub fn beginning_of(&self) -> Range {
+        match self.start() {
+            None => Range::None,
+            Some(s) => Range::One {
+                file: self.file(),
+                interval: Interval::new(s, s),
+            },
+        }
+    }
+
+    /// `rangeInvariant`.
+    pub fn invariant(&self) -> bool {
+        let ivs = self.intervals();
+        ivs.iter().all(Interval::invariant)
+            && ivs
+                .windows(2)
+                // "consecutive and separated": strictly increasing with a gap.
+                .all(|w| w[0].end.pos < w[1].start.pos)
+    }
+
+    /// `fuseRange`: the union of two ranges.
+    ///
+    /// Ranges in different files do not combine; the left one wins, as
+    /// upstream's `Semigroup` instance does.
+    pub fn fuse(&self, other: &Range) -> Range {
+        match (self, other) {
+            (Range::None, r) => r.clone(),
+            (r, Range::None) => r.clone(),
+            _ => {
+                if self.file() != other.file() {
+                    return self.clone();
+                }
+                let mut all: Vec<Interval> = Vec::with_capacity(
+                    self.intervals().len() + other.intervals().len(),
+                );
+                all.extend_from_slice(self.intervals());
+                all.extend_from_slice(other.intervals());
+                all.sort_unstable_by_key(|i| (i.start.pos, i.end.pos));
+
+                // Re-establish "consecutive and separated" by merging any
+                // intervals that now touch or overlap.
+                let mut merged: Vec<Interval> = Vec::with_capacity(all.len());
+                for iv in all {
+                    match merged.last_mut() {
+                        Some(prev) if prev.adjacent_or_overlapping(iv) => {
+                            *prev = prev.hull(iv);
+                        }
+                        _ => merged.push(iv),
+                    }
+                }
+                Range::from_intervals(self.file(), merged)
+            }
+        }
+    }
+}
+
+impl PartialEq for Range {
+    fn eq(&self, other: &Self) -> bool {
+        self.file() == other.file() && self.intervals() == other.intervals()
+    }
+}
+impl Eq for Range {}
+
+impl PartialOrd for Range {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Range {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.file()
+            .cmp(&other.file())
+            .then_with(|| self.intervals().cmp(other.intervals()))
+    }
+}
+
+impl std::hash::Hash for Range {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.file().hash(state);
+        self.intervals().hash(state);
+    }
+}
+
+impl std::fmt::Debug for Range {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Range::None => f.write_str("NoRange"),
+            _ => write!(f, "Range {:?} {:?}", self.file(), self.intervals()),
+        }
+    }
+}
+
+/// Renders as Agda does in error messages: `file:line,col-col`.
+impl std::fmt::Display for Range {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let ivs = self.intervals();
+        if ivs.is_empty() {
+            return Ok(());
+        }
+        if let Some(p) = self.file().path() {
+            write!(f, "{p}:")?;
+        }
+        for (i, iv) in ivs.iter().enumerate() {
+            if i > 0 {
+                f.write_str(" ")?;
+            }
+            write!(f, "{iv}")?;
+        }
+        Ok(())
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The Range classes                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// `HasRange`: things that carry a range.
+pub trait HasRange {
+    fn range(&self) -> Range;
+}
+
+impl HasRange for Range {
+    fn range(&self) -> Range {
+        self.clone()
+    }
+}
+
+impl HasRange for Interval {
+    fn range(&self) -> Range {
+        Range::One {
+            file: SrcFile::NONE,
+            interval: *self,
+        }
+    }
+}
+
+impl<T: HasRange> HasRange for Option<T> {
+    fn range(&self) -> Range {
+        self.as_ref().map_or(Range::None, HasRange::range)
+    }
+}
+
+impl<T: HasRange> HasRange for Box<T> {
+    fn range(&self) -> Range {
+        (**self).range()
+    }
+}
+
+impl<T: HasRange> HasRange for Vec<T> {
+    /// Precondition, as upstream: the elements' ranges point to one file and
+    /// are in order.
+    fn range(&self) -> Range {
+        fuse_ranges(self.iter().map(HasRange::range))
+    }
+}
+
+impl<T: HasRange> HasRange for [T] {
+    fn range(&self) -> Range {
+        fuse_ranges(self.iter().map(HasRange::range))
+    }
+}
+
+impl<A: HasRange, B: HasRange> HasRange for (A, B) {
+    fn range(&self) -> Range {
+        self.0.range().fuse(&self.1.range())
+    }
+}
+
+/// `SetRange`: things whose range can be replaced wholesale.
+pub trait SetRange {
+    fn set_range(self, r: Range) -> Self;
+}
+
+/// `KillRange`: replace every range inside by `noRange`.
+///
+/// Agda uses this to make interface files and serialised terms independent of
+/// where they were written.
+pub trait KillRange {
+    fn kill_range(self) -> Self;
+}
+
+impl KillRange for Range {
+    fn kill_range(self) -> Range {
+        Range::None
+    }
+}
+
+impl<T: KillRange> KillRange for Option<T> {
+    fn kill_range(self) -> Self {
+        self.map(KillRange::kill_range)
+    }
+}
+
+impl<T: KillRange> KillRange for Vec<T> {
+    fn kill_range(self) -> Self {
+        self.into_iter().map(KillRange::kill_range).collect()
+    }
+}
+
+impl<T: KillRange> KillRange for Box<T> {
+    fn kill_range(self) -> Self {
+        Box::new((*self).kill_range())
+    }
+}
+
+/// `fuseRanges` over a collection.
+pub fn fuse_ranges(rs: impl IntoIterator<Item = Range>) -> Range {
+    rs.into_iter()
+        .fold(Range::None, |acc, r| acc.fuse(&r))
+}
+
+/// The range spanned by two things.  `fuseRange` on `HasRange` values.
+pub fn fuse_range<A: HasRange, B: HasRange>(a: &A, b: &B) -> Range {
+    a.range().fuse(&b.range())
+}
+
+/// `getRange`.
+pub fn get_range<T: HasRange + ?Sized>(x: &T) -> Range {
+    x.range()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pos(p: u32, l: u32, c: u32) -> Position {
+        Position::new(p, l, c)
+    }
+
+    fn iv(a: u32, b: u32) -> Interval {
+        Interval::new(pos(a, 1, a), pos(b, 1, b))
+    }
+
+    #[test]
+    fn range_is_compact() {
+        // The whole point of the representation: an ordinary one-interval
+        // range fits in 32 bytes and clones without allocating.
+        assert!(std::mem::size_of::<Range>() <= 32, "{}", std::mem::size_of::<Range>());
+        assert_eq!(std::mem::size_of::<Interval>(), 24);
+        assert_eq!(std::mem::size_of::<SrcFile>(), 4);
+    }
+
+    #[test]
+    fn move_by_handles_newlines_and_tabs() {
+        let p = Position::START;
+        assert_eq!(p.move_by('x'), pos(2, 1, 2));
+        assert_eq!(p.move_by('\n').line, 2);
+        assert_eq!(p.move_by('\n').col, 1);
+        // Column 1 with a tab advances to column 9.
+        assert_eq!(p.move_by('\t').col, 9);
+        assert_eq!(pos(1, 1, 9).move_by('\t').col, 17);
+    }
+
+    #[test]
+    fn move_by_str_counts_lines() {
+        let p = Position::START.move_by_str("ab\ncd");
+        assert_eq!((p.pos, p.line, p.col), (6, 2, 3));
+    }
+
+    #[test]
+    fn positions_compare_by_offset_only() {
+        assert_eq!(pos(3, 1, 3), pos(3, 99, 99));
+        assert!(pos(3, 1, 1) < pos(4, 1, 1));
+    }
+
+    #[test]
+    fn fusing_disjoint_ranges_keeps_them_separate() {
+        let f = SrcFile::NONE;
+        let r1 = Range::interval(f, iv(1, 2));
+        let r2 = Range::interval(f, iv(5, 6));
+        let r = r1.fuse(&r2);
+        assert_eq!(r.intervals().len(), 2);
+        assert!(r.invariant());
+        assert_eq!(r.to_interval(), Some(iv(1, 6)));
+    }
+
+    #[test]
+    fn fusing_touching_ranges_merges_them() {
+        let f = SrcFile::NONE;
+        let r = Range::interval(f, iv(1, 3)).fuse(&Range::interval(f, iv(3, 7)));
+        assert_eq!(r.intervals(), &[iv(1, 7)]);
+        assert!(r.invariant());
+    }
+
+    #[test]
+    fn fusing_is_order_insensitive() {
+        let f = SrcFile::NONE;
+        let a = Range::interval(f, iv(5, 6));
+        let b = Range::interval(f, iv(1, 2));
+        assert_eq!(a.fuse(&b), b.fuse(&a));
+    }
+
+    #[test]
+    fn no_range_is_the_unit_of_fusing() {
+        let f = SrcFile::NONE;
+        let r = Range::interval(f, iv(1, 2));
+        assert_eq!(Range::None.fuse(&r), r);
+        assert_eq!(r.fuse(&Range::None), r);
+        assert!(Range::None.fuse(&Range::None).is_none());
+    }
+
+    #[test]
+    fn continuous_per_line_merges_only_within_a_line() {
+        let f = SrcFile::NONE;
+        let same_line = Interval::new(pos(1, 1, 1), pos(2, 1, 2));
+        let also_line1 = Interval::new(pos(5, 1, 5), pos(6, 1, 6));
+        let line2 = Interval::new(pos(9, 2, 1), pos(10, 2, 2));
+        let r = Range::from_intervals(f, vec![same_line, also_line1, line2]);
+        let c = r.continuous_per_line();
+        assert_eq!(c.intervals().len(), 2);
+    }
+}

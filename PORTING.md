@@ -1,0 +1,85 @@
+# Porting conventions
+
+This repository is a port of Agda (`$AGDA_REFERENCE_REPO`, default `~/agda`,
+Haskell sources under `src/full/Agda/`) and its fork Mikan
+(`$MIKAN_REFERENCE_REPO`, default `~/mikan`, sources under `src/full/Mikan/`)
+to Rust.
+
+Mikan is a fork of Agda with the module prefix renamed and a number of
+divergences (e.g. `Set` renamed to `Type`, an extra `Packaging` subsystem).
+We port the shared core once and factor the divergences behind a dialect flag
+rather than duplicating the tree.
+
+## Ground rules
+
+1. **No `unsafe`.** Every crate carries `#![forbid(unsafe_code)]`. Do not
+   remove it. If you think you need `unsafe`, you need a different data
+   structure.
+2. **Mirror the module tree.** `Agda.Syntax.Parser.Lexer` becomes
+   `agda_syntax::parser::lexer`, in `crates/agda-syntax/src/parser/lexer.rs`.
+   Do not merge or re-shuffle modules. The one licence to subdivide is when a
+   Haskell module is over ~1500 lines: then make it a directory with private
+   submodules and re-export from `mod.rs`, so the *public* path is unchanged.
+3. **Deviate only for a reason, and write the reason down.** Where the Rust
+   representation differs from the Haskell one, say so in a `# Deviation from
+   the Haskell original` doc-comment section, stating what is preserved
+   (behaviour) and what is gained (memory, time, safety). See
+   `crates/agda-syntax/src/position.rs` for the intended style.
+4. **Port the invariants, not just the types.** Where the Haskell has an
+   `xInvariant` predicate or a comment stating a precondition, encode it as a
+   constructor that cannot produce a bad value, or as a `fn invariant()` plus
+   a test, or both.
+
+## Naming
+
+Mechanical, so that independently written modules agree:
+
+| Haskell                          | Rust                                    |
+|----------------------------------|-----------------------------------------|
+| type/constructor `Foo`           | `Foo`                                   |
+| data constructor `Bar` of `Foo`  | variant `Foo::Bar`, name kept verbatim  |
+| record field `fooBarBaz` of `Foo`| field `bar_baz` (drop the type prefix)  |
+| field `bar` with no prefix       | field `bar`                             |
+| function `fooBar`                | `foo_bar`, as a method when it takes the type as its first argument |
+| class `HasRange` / `KillRange`   | trait `HasRange` / `KillRange`          |
+| `Foo' a` (range-polymorphic)     | `Foo<A>`                                |
+| `Maybe a`                        | `Option<A>`                             |
+| `List1 a`                        | `agda_utils::List1<A>`                  |
+| `String` / `Text` for identifiers| `agda_utils::Symbol` (interned)         |
+| `String` for user-facing message text | `String`                           |
+
+Keep Haskell's constructor spelling even when it is not idiomatic Rust
+(`Hiding::NotHidden`, not `Hiding::Visible`): the point is that a reader can
+diff the two trees.
+
+## Representation defaults
+
+* Identifiers are `agda_utils::Symbol` (4 bytes, interned, integer equality),
+  never `String`.
+* Ranges are `agda_syntax::position::Range` — 32 bytes, `Clone` is a memcpy in
+  the common case. Every syntax node should carry one where the Haskell does.
+* Prefer `Box<T>` over `Rc`/`Arc` for tree-shaped data with one owner; use
+  `Arc<T>` only for genuinely shared, immutable structure.
+* Prefer `Vec<T>` to linked lists. Where the Haskell relies on laziness for
+  performance (infinite lists, knot-tying), use an iterator, and say so.
+* Enums with a payload only on some variants: box the payload if it makes the
+  enum more than ~3x the size of its smallest variant.
+
+## Tests
+
+Every module you port ships with unit tests in a `#[cfg(test)] mod tests` at
+the bottom of the file. Test the invariants and the interesting equations
+(associativity of range fusion, round-tripping, precedence of fixity
+resolution), not the trivial getters. Where the Haskell has a QuickCheck
+property in `test/Internal/`, port it as a test.
+
+## Ownership while the port is in progress
+
+Each agent owns a disjoint set of files and writes **only** those. Module
+wiring (`lib.rs`, `mod.rs` files) is owned by the coordinator. If you need a
+new module directory, create your own file inside it, and report the `pub mod`
+line you need rather than editing a `mod.rs` you do not own.
+
+If a type you need from another module does not exist yet, `use` it at the
+path the table above dictates and write your code against it. A reconciliation
+pass fixes up any mismatch; do not invent a local duplicate.
