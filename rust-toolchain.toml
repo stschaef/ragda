@@ -1,0 +1,5 @@
+# Pinned so that `nix develop`, `rustup` and CI all agree on one compiler.
+[toolchain]
+channel = "1.98.0"
+components = ["rustc", "cargo", "rustfmt", "clippy", "rust-src", "rust-analyzer"]
+profile = "default"

@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    # One crate per top-level Haskell namespace, so that Rust module paths
+    # mirror the original module tree: Agda.Syntax.Parser.Lexer becomes
+    # agda_syntax::parser::lexer, and so on.
+    "crates/agda-utils",     # Agda.Utils.*
+    "crates/agda-syntax",    # Agda.Syntax.*
+    "crates/agda-tc",        # Agda.TypeChecking.*, Agda.Termination.*
+    "crates/agda-driver",    # Agda.Interaction.*, Agda.Compiler.*
+    "crates/agda-cli",       # Main
+    "crates/conformance",    # test harness (no Haskell counterpart)
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+agda-utils = { path = "crates/agda-utils" }
+agda-syntax = { path = "crates/agda-syntax" }
+agda-tc = { path = "crates/agda-tc" }
+agda-driver = { path = "crates/agda-driver" }
+smallvec = { version = "1", features = ["union", "const_generics"] }
+rustc-hash = "2"
+indexmap = "2"
+anyhow = "1"
+thiserror = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+
+[profile.bench]
+inherits = "release"

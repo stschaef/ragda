@@ -1,0 +1,15 @@
+[package]
+name = "conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "conformance"
+path = "src/main.rs"
+
+[dependencies]
+agda-utils.workspace = true
+agda-syntax.workspace = true
+rustc-hash.workspace = true

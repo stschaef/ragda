@@ -1,0 +1,15 @@
+[package]
+name = "agda-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ragda"
+path = "src/main.rs"
+
+[dependencies]
+agda-utils.workspace = true
+agda-syntax.workspace = true
+agda-tc.workspace = true
+agda-driver.workspace = true
