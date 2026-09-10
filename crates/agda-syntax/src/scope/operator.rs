@@ -55,11 +55,7 @@ pub fn name_part_scope_lookup(
     out
 }
 
-fn find_name(
-    scope: &ScopeInfo,
-    q0: &CQName,
-    s: &Scope,
-) -> Vec<OrdMap<CName, List1<AbstractName>>> {
+fn find_name(scope: &ScopeInfo, q0: &CQName, s: &Scope) -> Vec<OrdMap<CName, List1<AbstractName>>> {
     match q0 {
         CQName::QName(x) => {
             let mut out = Vec::new();
@@ -212,9 +208,7 @@ fn go_locals(
         };
         let go_name_part = |p: &crate::concrete::name::NamePart| match p.id() {
             Some(s) => {
-                name_part_set.contains(&List1::singleton(
-                    crate::concrete::name::NamePart::Id(s),
-                ))
+                name_part_set.contains(&List1::singleton(crate::concrete::name::NamePart::Id(s)))
             }
             None => false,
         };
@@ -352,15 +346,15 @@ pub fn con_like_kinds_with_fields() -> KindsOfNames {
 
 #[cfg(test)]
 mod tests {
+    use super::super::base::{NameSpaceId, Scope};
     use super::*;
-    use crate::abstract_syntax::name::{NameId, NameMetadata, ModuleName, QName, WhyInScope};
+    use crate::abstract_syntax::name::{ModuleName, NameId, NameMetadata, QName, WhyInScope};
     use crate::concrete::name::{simple_binary_operator, simple_name};
     use crate::fixity::Fixity_;
     use crate::position::Range;
     use crate::top_level_module_name::boot::ModuleNameHash;
     use agda_utils::intern;
     use im::OrdMap;
-    use super::super::base::{NameSpaceId, Scope};
 
     fn aname(s: &str) -> Name {
         Name::make(
@@ -422,10 +416,7 @@ mod tests {
         names.insert(CQName::QName(simple_name("+")));
         let os = get_operator_scope(&names, &info());
         assert!(os.has_ops);
-        assert!(os
-            .scope
-            .keys()
-            .any(|q| q.to_string() == "_+_"));
+        assert!(os.scope.keys().any(|q| q.to_string() == "_+_"));
     }
 
     #[test]

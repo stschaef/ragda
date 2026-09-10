@@ -148,9 +148,9 @@ impl<T> List2<T> {
     }
 
     /// Split at the first element satisfying `p`, consuming `self`.
-    pub fn break_at(self, mut p: impl FnMut(&T) -> bool) -> (Vec<T>, Vec<T>) {
+    pub fn break_at(self, p: impl FnMut(&T) -> bool) -> (Vec<T>, Vec<T>) {
         let mut v = self.into_vec();
-        let idx = v.iter().position(|x| p(x)).unwrap_or(v.len());
+        let idx = v.iter().position(p).unwrap_or(v.len());
         let tail = v.split_off(idx);
         (v, tail)
     }

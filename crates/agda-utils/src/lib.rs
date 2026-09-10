@@ -5,14 +5,17 @@
 //! the Rust standard library wherever the Haskell code was working around
 //! laziness or the lack of mutable state.
 
+pub mod bag;
 pub mod bimap;
 pub mod boolean;
+pub mod cluster;
 pub mod environment;
 pub mod favorites;
 pub mod file_name;
 pub mod impossible;
 pub mod interner;
 pub mod list1;
+pub mod memo;
 pub mod null;
 pub mod partial_ord;
 pub mod permutation;
@@ -21,17 +24,25 @@ pub mod semi_ring;
 pub mod singleton;
 pub mod size;
 pub mod suffix;
+pub mod three;
 pub mod time;
 pub mod trie;
+pub mod tuple;
+pub mod update;
 pub mod var_set;
+pub mod with_default;
+pub mod zipper;
 
+pub use bag::Bag;
 pub use bimap::{BiMap, HasTag};
 pub use boolean::{Boolean, IsBool};
+pub use cluster::cluster;
 pub use environment::{expand_env_var_telescope, expand_environment_variables, expand_vars};
 pub use favorites::Favorites;
 pub use file_name::AbsolutePath;
 pub use interner::{Symbol, intern, resolve, with_resolved};
 pub use list1::List1;
+pub use memo::Memo;
 pub use null::Null;
 pub use partial_ord::{Comparable, PartialOrdering};
 pub use permutation::{DoDrop, Drop, Permutation};
@@ -40,10 +51,14 @@ pub use semi_ring::{SemiRing, StarSemiRing};
 pub use singleton::Singleton;
 pub use size::{HasSize, SizedThing};
 pub use suffix::Suffix;
+pub use three::{Either3, Three, map_either3, mk_either3, partition3, partition_eithers3};
 pub use time::measure_time;
 pub use trie::Trie;
+pub use tuple::{first_result, fst3, map_pair_result, second_result, snd3, sort_pair, swap, thd3, uncurry3, uncurry4};
+pub use update::{Dirty, eval_updater, sharing, update_option, update_vec};
 pub use var_set::VarSet;
-
+pub use with_default::WithDefault;
+pub use zipper::{ListZipper, NextHole, Zipper};
 // # `Agda.Utils.*` modules not ported here
 //
 // The Haskell `Agda.Utils.*` tree contains a long tail of modules that

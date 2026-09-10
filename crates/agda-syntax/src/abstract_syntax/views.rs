@@ -77,10 +77,10 @@ impl<A> AppView_<A> {
                 .args
                 .into_iter()
                 .map(|a| Arg {
-                    arg_info: a.arg_info,
-                    un_arg: Named {
-                        name: a.un_arg.name,
-                        named_thing: f(a.un_arg.named_thing),
+                    info: a.info,
+                    thing: Named {
+                        name: a.thing.name,
+                        thing: f(a.thing.thing),
                     },
                 })
                 .collect(),
@@ -119,7 +119,7 @@ pub fn app_view_(e: Expr) -> AppView_<(AppInfo, Expr)> {
                 // first argument.  Jesper, 2018-12-13: postfix projections are
                 // never hidden.
                 let postfix = if a.arg.get_hiding() == Hiding::NotHidden {
-                    match strip_scope(&a.arg.un_arg.named_thing) {
+                    match strip_scope(&a.arg.thing.thing) {
                         Expr::Dot(d) => maybe_proj_turn_postfix_ref(&d.expr),
                         _ => None,
                     }
@@ -134,10 +134,10 @@ pub fn app_view_(e: Expr) -> AppView_<(AppInfo, Expr)> {
                     return AppView_ { head, args };
                 }
                 args_rev.push(Arg {
-                    arg_info: arg.arg_info,
-                    un_arg: Named {
-                        name: arg.un_arg.name,
-                        named_thing: (info, arg.un_arg.named_thing),
+                    info: arg.info,
+                    thing: Named {
+                        name: arg.thing.name,
+                        thing: (info, arg.thing.thing),
                     },
                 });
                 cur = fun;
@@ -676,7 +676,7 @@ impl ExprLike for Expr {
                     expr: expr.traverse_expr(f)?,
                 }))
             }
-            Expr::DontCare(e) => Expr::DontCare(Box::new(e.traverse_expr(f)?)),
+            Expr::DontCare(e) => Expr::DontCare(e.traverse_expr(f)?),
         };
         f(rebuilt)
     }
@@ -754,24 +754,24 @@ impl<A: ExprLike, B: ExprLike> ExprLike for (A, B) {
 
 impl<A: ExprLike> ExprLike for Arg<A> {
     fn fold_expr(&self, f: &mut dyn FnMut(&Expr)) {
-        self.un_arg.fold_expr(f)
+        self.thing.fold_expr(f)
     }
     fn traverse_expr<E>(self, f: &mut dyn FnMut(Expr) -> Result<Expr, E>) -> Result<Self, E> {
         Ok(Arg {
-            arg_info: self.arg_info,
-            un_arg: self.un_arg.traverse_expr(f)?,
+            info: self.info,
+            thing: self.thing.traverse_expr(f)?,
         })
     }
 }
 
 impl<N, A: ExprLike> ExprLike for Named<N, A> {
     fn fold_expr(&self, f: &mut dyn FnMut(&Expr)) {
-        self.named_thing.fold_expr(f)
+        self.thing.fold_expr(f)
     }
     fn traverse_expr<E>(self, f: &mut dyn FnMut(Expr) -> Result<Expr, E>) -> Result<Self, E> {
         Ok(Named {
             name: self.name,
-            named_thing: self.named_thing.traverse_expr(f)?,
+            thing: self.thing.traverse_expr(f)?,
         })
     }
 }
@@ -889,7 +889,7 @@ impl ExprLike for LamBinding {
                     binder,
                 }))
             }
-            LamBinding::DomainFull(b) => LamBinding::DomainFull(Box::new(b.traverse_expr(f)?)),
+            LamBinding::DomainFull(b) => LamBinding::DomainFull(b.traverse_expr(f)?),
         })
     }
 }
@@ -1744,13 +1744,13 @@ impl<A: DeclaredNames> DeclaredNames for Box<A> {
 
 impl<A: DeclaredNames> DeclaredNames for Arg<A> {
     fn declared_names(&self, out: &mut dyn FnMut(KName)) {
-        self.un_arg.declared_names(out)
+        self.thing.declared_names(out)
     }
 }
 
 impl<N, A: DeclaredNames> DeclaredNames for Named<N, A> {
     fn declared_names(&self, out: &mut dyn FnMut(KName)) {
-        self.named_thing.declared_names(out)
+        self.thing.declared_names(out)
     }
 }
 

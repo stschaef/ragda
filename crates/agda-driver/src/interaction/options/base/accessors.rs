@@ -24,6 +24,9 @@ impl PragmaOptions {
     pub fn opt_show_irrelevant(&self) -> bool {
         self.show_irrelevant.collapse()
     }
+    pub fn opt_irrelevance(&self) -> bool {
+        self.irrelevance.collapse()
+    }
     pub fn opt_prop(&self) -> bool {
         self.prop.collapse()
     }
@@ -97,10 +100,15 @@ impl PragmaOptions {
         self.projection_like.collapse()
     }
 
-    /// `optErasure` is also implied by `optEraseRecordParameters`, and by an
-    /// explicitly-given `--erased-matches`.
+    /// `optErasure` is also implied by `optEraseRecordParameters`,
+    /// `optFunext` and `optPropext`, and by an explicitly-given
+    /// `--erased-matches`.
     pub fn opt_erasure(&self) -> bool {
-        self.erasure.collapse() || self.opt_erase_record_parameters() || self.erased_matches == WithDefault::Value(true)
+        self.erasure.collapse()
+            || self.opt_erase_record_parameters()
+            || self.opt_funext()
+            || self.opt_propext()
+            || self.erased_matches == WithDefault::Value(true)
     }
     pub fn opt_erased_matches(&self) -> bool {
         self.erased_matches.collapse() && self.opt_erasure()
@@ -110,6 +118,9 @@ impl PragmaOptions {
     }
     pub fn opt_rewriting(&self) -> bool {
         self.rewriting.collapse()
+    }
+    pub fn opt_local_rewriting(&self) -> bool {
+        self.local_rewriting.collapse()
     }
     pub fn opt_guarded(&self) -> bool {
         self.guarded.collapse()

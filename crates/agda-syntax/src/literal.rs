@@ -44,7 +44,7 @@
 //!   file that Agda accepts* — a behavioural difference, not a representation
 //!   detail — so [`Literal::LitChar`] holds the raw scalar value and
 //!   [`crate::parser::string_literals`] accepts surrogates. See that variant's
-//!   own documentation, and [`render_lit_char`] for how an unpaired surrogate
+//!   own documentation, and `render_lit_char` for how an unpaired surrogate
 //!   is printed.
 //! * **`LitQName`** and **`LitMeta`** hold `QName` (from
 //!   `crate::abstract_syntax::name`) and `MetaId` (from `crate::common`)
@@ -54,12 +54,16 @@
 //!
 //! # Size
 //!
-//! `size_of::<Literal>()` is pinned by [`tests::literal_size_is_pinned`], so
+//! `size_of::<Literal>()` is pinned by `tests::literal_size_is_pinned`, so
 //! that a change which re-inflates the enum — and with it every `RLiteral`,
 //! every `Token`, and every element of the lexer's token vector — fails
 //! loudly rather than silently costing hundreds of megabytes on a large
-//! development. See that test for the current number and for which variant
-//! sets it.
+//! development. The number is **320 bytes** on a 64-bit target, and it is
+//! [`Literal::LitQName`] that sets it: `abstract_syntax::name::QName` is
+//! itself 320 bytes, because a `Name` embeds two whole
+//! `concrete::name::Name`s by value. Every other variant fits in 40 —
+//! including [`Literal::LitMeta`], whose 88-byte payload is boxed for exactly
+//! this reason. See that test for the details.
 //!
 //! Haskell's `Pretty Literal` instance is not ported: it depends on
 //! `Agda.Syntax.Common.Pretty`, which has no Rust counterpart yet. In its
@@ -373,9 +377,12 @@ fn render_string_body(s: &str) -> String {
 /// `char`.
 fn render_lit_char(c: u32, next_first: Option<char>) -> String {
     let Some(c) = char::from_u32(c) else {
-        // Necessarily an unpaired surrogate: `read_num_acc` in
-        // `crate::parser::string_literals` has already rejected anything above
-        // `0x10FFFF`, and every other value in range is a valid `char`.
+        // In practice always an unpaired surrogate: `read_num_acc` in
+        // `crate::parser::string_literals` rejects anything above `0x10FFFF`,
+        // and every other value in range is a valid `char`. A value from some
+        // other source that is out of range entirely still renders correctly
+        // here — `showLitChar`'s `c > '\DEL'` clause is just `ord c` in
+        // decimal, which is what this is.
         return protect_esc(&format!("\\{c}"), next_first, |n| n.is_ascii_digit());
     };
     if !is_print(c) || c == '\\' {
@@ -479,6 +486,7 @@ mod tests {
     ///   contribution for nothing), and the moment `QName` shrinks, this
     ///   number follows it down instead of stopping at 88.
     #[test]
+    #[cfg(target_pointer_width = "64")]
     fn literal_size_is_pinned() {
         assert_eq!(
             std::mem::size_of::<Literal>(),
@@ -490,7 +498,9 @@ mod tests {
         assert!(std::mem::size_of::<Box<LitMetaPayload>>() <= 16);
     }
 
-    /// Pinned in a constant so the assertion message names it.
+    /// Pinned in a constant so the assertion message names it. The value is
+    /// for a 64-bit target, which is the only kind this port targets.
+    #[cfg(target_pointer_width = "64")]
     const LITERAL_SIZE_BYTES: usize = 320;
 
     /* ---------------------------------------------------------------- */
@@ -678,9 +688,13 @@ mod tests {
         // code point. 0xD800 == 55296. See `render_lit_char`'s documentation.
         assert_eq!(Literal::LitChar(0xD800).to_string(), "'\\55296'");
         assert_eq!(Literal::LitChar(0xDFFF).to_string(), "'\\57343'");
-        // Non-surrogate code points above DEL take the same clause, which is
-        // what makes the surrogate branch a lifting rather than an invention.
-        assert_eq!(Literal::LitChar(0x10FFFF).to_string(), "'\\1114111'");
+        // A non-surrogate code point above DEL takes the very same clause,
+        // which is what makes the surrogate branch a lifting of existing
+        // behaviour rather than an invention. (U+0080 rather than, say,
+        // U+10FFFF because `is_print` here is the `char::is_control`
+        // approximation documented on that function, which only classifies
+        // category Cc as unprintable.)
+        assert_eq!(ch('\u{80}').to_string(), "'\\128'");
     }
 
     #[test]

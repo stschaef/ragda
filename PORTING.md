@@ -145,6 +145,13 @@ Concretely, when you make a representation choice:
    offending goal, instead of the kernel killing the process. Keep allocation
    paths in a shape where that is possible: no unbounded recursion on
    user-controlled depth without a check.
-6. **Measure it.** Any claim that the port is better must come with numbers for
+6. **Do not reproduce the failure on the dev machine.** This box has **16 GB
+   of RAM**. Agda developments that need `-M12G`/`-M16G`/`-M32G` ceilings must
+   be measured somewhere with the headroom, or with a ceiling this machine can
+   actually survive, and **never** alongside a dozen concurrent builds. Cap
+   `cargo` parallelism (see `.cargo/config.toml`) and run memory benchmarks
+   sequentially and alone. Swapping the machine to a halt teaches us nothing we
+   did not already know from the declared ceilings.
+7. **Measure it.** Any claim that the port is better must come with numbers for
    *peak RSS* on the benchmark developments, not only wall-clock time. Peak RSS
    is a headline metric of this project, not a footnote.

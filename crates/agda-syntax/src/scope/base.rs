@@ -72,12 +72,8 @@ use crate::abstract_syntax::name::{
     AbstractModule, AbstractName, HasNameId, KindOfName, ModuleName, Name, NameId, QName, Suffix,
     WhyInScope,
 };
-use crate::common::{
-    private_access_inserted, Access, Hiding, ImportedName, Induction,
-};
-use crate::concrete::name::{
-    IsNoName, LensInScope, Name as CName, NameInScope, QName as CQName,
-};
+use crate::common::{private_access_inserted, Access, Hiding, ImportedName, Induction};
+use crate::concrete::name::{IsNoName, LensInScope, Name as CName, NameInScope, QName as CQName};
 use crate::concrete::{
     HidingDirective as CHidingDirective, ImportDirective as CImportDirective,
     ImportedName as CImportedName, Renaming as CRenaming, RenamingDirective as CRenamingDirective,
@@ -88,8 +84,6 @@ use crate::position::{HasRange, KillRange, Range, SetRange};
 use agda_utils::{List1, Symbol};
 use im::{HashMap as ImHashMap, OrdMap, OrdSet};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub use crate::abstract_syntax::name::{KindOfName as Kind, WhyInScope as Why};
 
 /* -------------------------------------------------------------------------- */
 /* Scope representation                                                       */
@@ -174,11 +168,7 @@ impl Scope {
         Scope {
             name: ModuleName::none(),
             parents: Vec::new(),
-            name_spaces: [
-                NameSpace::empty(),
-                NameSpace::empty(),
-                NameSpace::empty(),
-            ],
+            name_spaces: [NameSpace::empty(), NameSpace::empty(), NameSpace::empty()],
             imports: OrdMap::new(),
             datatype_module: None,
         }
@@ -768,8 +758,7 @@ impl LiveNames {
             LiveNames::AllLiveNames => true,
             LiveNames::SomeLiveNames { modules, .. } => {
                 let xs = m.to_list();
-                (0..=xs.len())
-                    .any(|i| modules.contains(&ModuleName::from_list(xs[..i].to_vec())))
+                (0..=xs.len()).any(|i| modules.contains(&ModuleName::from_list(xs[..i].to_vec())))
             }
         }
     }
@@ -1297,10 +1286,7 @@ pub fn list1_union<T: PartialEq + Clone>(xs: List1<T>, ys: List1<T>) -> List1<T>
 }
 
 /// `mergeNames = Map.unionWith List1.union`.
-pub fn merge_names<A: InScope>(
-    xs: ThingsInScope<A>,
-    ys: ThingsInScope<A>,
-) -> ThingsInScope<A> {
+pub fn merge_names<A: InScope>(xs: ThingsInScope<A>, ys: ThingsInScope<A>) -> ThingsInScope<A> {
     xs.union_with(ys, list1_union)
 }
 
@@ -1325,11 +1311,7 @@ impl Scope {
         mut fs: impl FnMut(NameSpaceId, InScopeSet) -> InScopeSet,
     ) -> Scope {
         self.update_name_spaces(|nsid, ns| {
-            ns.map_name_space(
-                |d| fd(nsid, d),
-                |m| fm(nsid, m),
-                |s| fs(nsid, s),
-            )
+            ns.map_name_space(|d| fd(nsid, d), |m| fm(nsid, m), |s| fs(nsid, s))
         })
     }
 
@@ -1474,8 +1456,16 @@ impl Scope {
         mut pm: impl FnMut(&CName) -> Option<CName>,
     ) -> Scope {
         self.map_scope_(
-            |m| m.into_iter().filter_map(|(k, v)| pd(&k).map(|k| (k, v))).collect(),
-            |m| m.into_iter().filter_map(|(k, v)| pm(&k).map(|k| (k, v))).collect(),
+            |m| {
+                m.into_iter()
+                    .filter_map(|(k, v)| pd(&k).map(|k| (k, v)))
+                    .collect()
+            },
+            |m| {
+                m.into_iter()
+                    .filter_map(|(k, v)| pm(&k).map(|k| (k, v)))
+                    .collect()
+            },
             |s| s,
         )
         .recompute_in_scope_sets()
@@ -1498,12 +1488,7 @@ impl Scope {
                 let acc = name_space_access(nsid);
                 A::in_name_space(ns)
                     .iter()
-                    .map(|(k, xs)| {
-                        (
-                            k.clone(),
-                            xs.clone().map(|x| (x, acc.clone())),
-                        )
-                    })
+                    .map(|(k, xs)| (k.clone(), xs.clone().map(|x| (x, acc.clone()))))
                     .collect::<ThingsInScope<(A, Access)>>()
             })
             .fold(OrdMap::new(), |a, b| a.union_with(b, list1_union))
@@ -1544,10 +1529,9 @@ impl Scope {
             names: self.all_names_in_scope(),
             name_parts: OrdMap::new(),
             modules: self.all_names_in_scope(),
-            in_scope: self
-                .name_spaces
-                .iter()
-                .fold(OrdSet::new(), |a, ns| set_union_left(a, ns.in_scope.clone())),
+            in_scope: self.name_spaces.iter().fold(OrdSet::new(), |a, ns| {
+                set_union_left(a, ns.in_scope.clone())
+            }),
         }
     }
 
@@ -1698,12 +1682,7 @@ pub fn add_name_to_name_parts(
 impl Scope {
     /// `addNamePartsToScope`: add all associated name parts of a name
     /// (operator parts, notation parts) to the scope.
-    pub fn add_name_parts_to_scope(
-        self,
-        nsid: NameSpaceId,
-        x: &CName,
-        y: &AbstractName,
-    ) -> Scope {
+    pub fn add_name_parts_to_scope(self, nsid: NameSpaceId, x: &CName, y: &AbstractName) -> Scope {
         self.modify_name_space(nsid, |mut ns| {
             ns.name_parts = add_name_to_name_parts(x, y, ns.name_parts);
             ns
@@ -2040,8 +2019,7 @@ fn use_or_hide(uh: UsingOrHiding, renaming: &CRenamingDirective, s: Scope) -> Sc
         ),
         // Filter out `xs` and the to-be-renamed names.
         UsingOrHiding::HidingOnly(xs) => {
-            let mut all: Vec<CImportedName> =
-                renaming.iter().map(|r| r.from.clone()).collect();
+            let mut all: Vec<CImportedName> = renaming.iter().map(|r| r.from.clone()).collect();
             all.extend(xs);
             filter_names(
                 |set: &BTreeSet<CName>, x: &CName| (!set.contains(x)).then(|| x.clone()),
@@ -2348,10 +2326,7 @@ pub fn public_names_of_modules(ms: Vec<Scope>) -> BTreeSet<AbstractName> {
     }
     let merged = merge_scopes(ms);
     let names: NamesInScope = merged.exported_names_in_scope();
-    names
-        .values()
-        .flat_map(|xs| xs.iter().cloned())
-        .collect()
+    names.values().flat_map(|xs| xs.iter().cloned()).collect()
 }
 
 /// `qual` of `concreteNamesInScope`: `C.QName x` becomes `C.Qual x`, and
@@ -2433,11 +2408,7 @@ impl ScopeInfo {
     }
 
     /// `inverseScopeLookupName'`.
-    pub fn inverse_scope_lookup_name_(
-        &self,
-        amb: AllowAmbiguousNames,
-        q: &QName,
-    ) -> Vec<CQName> {
+    pub fn inverse_scope_lookup_name_(&self, amb: AllowAmbiguousNames, q: &QName) -> Vec<CQName> {
         self.inverse_scope_lookup_name__(amb, q)
             .map(|e| e.concrete.into_vec())
             .unwrap_or_default()
@@ -2510,16 +2481,16 @@ impl ScopeInfo {
                 (Some(x), Some(x2)) => std::cmp::Reverse(*x == x2),
                 _ => std::cmp::Reverse(false),
             };
-            weighted.push((
-                q2.clone(),
-                (qualifiers, prefer_user_given, lineage_ranges),
-            ));
+            weighted.push((q2.clone(), (qualifiers, prefer_user_given, lineage_ranges)));
         }
 
         // `List.sortOn` is stable.
         weighted.sort_by(|a, b| a.1.cmp(&b.1));
         let xs = List1::from_vec(weighted.into_iter().map(|(q, _)| q).collect())?;
-        Some(NameMapEntry { kind: k, concrete: xs })
+        Some(NameMapEntry {
+            kind: k,
+            concrete: xs,
+        })
     }
 
     /// `inverseScopeLookupModule`: the concrete names that map (uniquely) to a
@@ -2557,7 +2528,11 @@ impl ScopeInfo {
 }
 
 /// The sorting weight of `inverseScopeLookupName''`.
-type SortingWeight = (usize, std::cmp::Reverse<bool>, Vec<std::cmp::Reverse<Range>>);
+type SortingWeight = (
+    usize,
+    std::cmp::Reverse<bool>,
+    Vec<std::cmp::Reverse<Range>>,
+);
 
 /// `getUserGivenName`: the name parts the user actually wrote, if any.
 fn user_given_name(q: &CQName) -> Option<crate::concrete::name::NameParts> {
@@ -2698,19 +2673,14 @@ impl ScopeInfo {
                     update_modules(modules, qualx.clone(), &m.name);
                     let mut quals2 = vec![x.clone()];
                     quals2.extend_from_slice(quals);
-                    self.recompute_inverse_go(
-                        &quals2,
-                        self.module_scope(&m.name),
-                        names,
-                        modules,
-                    );
+                    self.recompute_inverse_go(&quals2, self.module_scope(&m.name), names, modules);
                 }
             }
         }
 
         if quals.is_empty() {
             for (x, m) in s.imports.iter() {
-                let qualx = apply_quals_q(x.clone(), quals);
+                let qualx = apply_quals(x.clone(), quals);
                 if internal_name(&qualx) {
                     continue;
                 }
@@ -2747,10 +2717,6 @@ fn update_modules(modules: &mut ModuleMap, qualx: CQName, m: &ModuleName) {
 
 /// `applyQuals`.
 fn apply_quals(x: CQName, quals: &[CName]) -> CQName {
-    apply_quals_q(x, quals)
-}
-
-fn apply_quals_q(x: CQName, quals: &[CName]) -> CQName {
     quals
         .iter()
         .fold(x, |acc, q| CQName::Qual(q.clone(), Box::new(acc)))
@@ -2792,7 +2758,9 @@ fn internal_name(q: &CQName) -> bool {
 /// `R.constructor` are fine.
 fn unqualified_keyword(q: &CQName) -> bool {
     match q {
-        CQName::QName(x) => x.is_simple_name().is_some_and(|s| s.as_str() == "constructor"),
+        CQName::QName(x) => x
+            .is_simple_name()
+            .is_some_and(|s| s.as_str() == "constructor"),
         CQName::Qual(..) => false,
     }
 }
@@ -3128,8 +3096,17 @@ pub fn apply_import_directive_checked(
     }
 
     let not_missing = |x: &CImportedName| !missing.contains(x);
-    let usn: Vec<CImportedName> = using_list.iter().filter(|x| not_missing(x)).cloned().collect();
-    let hdn: CHidingDirective = dir.hiding.iter().filter(|x| not_missing(x)).cloned().collect();
+    let usn: Vec<CImportedName> = using_list
+        .iter()
+        .filter(|x| not_missing(x))
+        .cloned()
+        .collect();
+    let hdn: CHidingDirective = dir
+        .hiding
+        .iter()
+        .filter(|x| not_missing(x))
+        .cloned()
+        .collect();
     let ren: CRenamingDirective = dir
         .renaming
         .iter()
@@ -3214,10 +3191,7 @@ pub fn apply_import_directive_checked(
 
 /// `addExtraModules`: alongside every imported name that also names a module,
 /// import the module.
-fn add_extra_modules(
-    extra: &impl Fn(&CName) -> bool,
-    dir: CImportDirective,
-) -> CImportDirective {
+fn add_extra_modules(extra: &impl Fn(&CName) -> bool, dir: CImportDirective) -> CImportDirective {
     let add_extra = |f: CImportedName| -> Vec<CImportedName> {
         match &f {
             ImportedName::ImportedName(y) if extra(y) => {
@@ -3242,7 +3216,9 @@ fn add_extra_modules(
     };
     CImportDirective {
         range: dir.range,
-        using: dir.using.map_using(|xs| xs.into_iter().flat_map(add_extra).collect()),
+        using: dir
+            .using
+            .map_using(|xs| xs.into_iter().flat_map(add_extra).collect()),
         hiding: dir.hiding.into_iter().flat_map(add_extra).collect(),
         renaming: dir.renaming.into_iter().flat_map(extra_renaming).collect(),
         public_open: dir.public_open,
@@ -3330,7 +3306,10 @@ pub fn pretty_name_space(ns: &NameSpace) -> Vec<String> {
             .map(|(x, ys)| {
                 format!(
                     "{x} --> [{}]",
-                    ys.iter().map(|y| y.to_string()).collect::<Vec<_>>().join(", ")
+                    ys.iter()
+                        .map(|y| y.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             })
             .collect(),
@@ -3409,7 +3388,10 @@ impl std::fmt::Display for OperatorScope {
             .map(|(k, vs)| {
                 format!(
                     "({k}, [{}])",
-                    vs.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ")
+                    vs.iter()
+                        .map(|v| v.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             })
             .collect();
@@ -3513,7 +3495,11 @@ mod tests {
     }
 
     /// A scope named `m` with the given public names and modules.
-    fn scope_of(m: &[&str], names: &[(CName, AbstractName)], mods: &[(CName, AbstractModule)]) -> Scope {
+    fn scope_of(
+        m: &[&str],
+        names: &[(CName, AbstractName)],
+        mods: &[(CName, AbstractModule)],
+    ) -> Scope {
         let mut s = Scope::empty();
         s.name = mname(m);
         for (x, y) in names {
@@ -3566,8 +3552,16 @@ mod tests {
 
     #[test]
     fn merge_scope_unions_the_name_spaces() {
-        let s1 = scope_of(&["M"], &[(cname("x"), abs(&["M"], "x", KindOfName::FunName))], &[]);
-        let s2 = scope_of(&["N"], &[(cname("y"), abs(&["N"], "y", KindOfName::FunName))], &[]);
+        let s1 = scope_of(
+            &["M"],
+            &[(cname("x"), abs(&["M"], "x", KindOfName::FunName))],
+            &[],
+        );
+        let s2 = scope_of(
+            &["N"],
+            &[(cname("y"), abs(&["N"], "y", KindOfName::FunName))],
+            &[],
+        );
         let m = merge_scope(s1, s2);
         assert_eq!(names_of(&m), vec!["x", "y"]);
         // "The result has the name of the first scope."
@@ -3600,9 +3594,16 @@ mod tests {
     fn merge_scope_recomputes_nothing_but_still_knows_what_is_in_scope() {
         let a = abs(&["M"], "x", KindOfName::FunName);
         let s1 = scope_of(&["M"], &[(cname("x"), a.clone())], &[]);
-        let s2 = scope_of(&["N"], &[(cname("y"), abs(&["N"], "y", KindOfName::FunName))], &[]);
+        let s2 = scope_of(
+            &["N"],
+            &[(cname("y"), abs(&["N"], "y", KindOfName::FunName))],
+            &[],
+        );
         let m = merge_scope(s1, s2);
-        assert!(m.name_space(NameSpaceId::PublicNS).in_scope.contains(&a.name));
+        assert!(m
+            .name_space(NameSpaceId::PublicNS)
+            .in_scope
+            .contains(&a.name));
     }
 
     #[test]
@@ -3630,7 +3631,8 @@ mod tests {
     #[test]
     fn the_null_directive_is_the_identity() {
         let s = abc_scope();
-        let (s2, n, m) = apply_import_directive_(&dir(CUsing::UseEverything, vec![], vec![]), s.clone());
+        let (s2, n, m) =
+            apply_import_directive_(&dir(CUsing::UseEverything, vec![], vec![]), s.clone());
         assert_eq!(s2, s);
         assert!(n.is_empty() && m.is_empty());
     }
@@ -3656,7 +3658,10 @@ mod tests {
         let s = apply_import_directive(&d, abc_scope());
         assert!(names_of(&s).is_empty());
         let mods: ModulesInScope = s.all_names_in_scope();
-        assert_eq!(mods.keys().map(|k| k.to_string()).collect::<Vec<_>>(), vec!["Sub"]);
+        assert_eq!(
+            mods.keys().map(|k| k.to_string()).collect::<Vec<_>>(),
+            vec!["Sub"]
+        );
     }
 
     #[test]
@@ -3688,11 +3693,7 @@ mod tests {
 
     #[test]
     fn renaming_moves_a_name_and_hides_the_original() {
-        let d = dir(
-            CUsing::UseEverything,
-            vec![],
-            vec![ren("a", cname("a2"))],
-        );
+        let d = dir(CUsing::UseEverything, vec![], vec![ren("a", cname("a2"))]);
         let s = apply_import_directive(&d, abc_scope());
         assert_eq!(names_of(&s), vec!["a2", "b", "c"]);
         // The abstract name behind `a2` is still `M.a`.
@@ -3705,7 +3706,11 @@ mod tests {
 
     #[test]
     fn renaming_sets_the_binding_site_to_the_new_name() {
-        let d = dir(CUsing::UseEverything, vec![], vec![ren("a", cname_at("a2", 11))]);
+        let d = dir(
+            CUsing::UseEverything,
+            vec![],
+            vec![ren("a", cname_at("a2", 11))],
+        );
         let s = apply_import_directive(&d, abc_scope());
         let names: NamesInScope = s.all_names_in_scope();
         let a = names.get(&cname("a2")).unwrap().head().clone();
@@ -3734,7 +3739,10 @@ mod tests {
         let d = dir(CUsing::UseEverything, vec![], vec![ren("a", cname("b"))]);
         let (_, name_clashes, module_clashes) = apply_import_directive_(&d, abc_scope());
         assert_eq!(
-            name_clashes.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+            name_clashes
+                .iter()
+                .map(|k| k.to_string())
+                .collect::<Vec<_>>(),
             vec!["b"]
         );
         assert!(module_clashes.is_empty());
@@ -3765,10 +3773,9 @@ mod tests {
             vec![ImportedName::ImportedName(cname("a"))],
             vec![ren("a", cname("a2"))],
         );
-        assert!(problems(&d).iter().any(|p| matches!(
-            p,
-            ImportDirectiveProblem::RepeatedNamesInImportDirective(_)
-        )));
+        assert!(problems(&d)
+            .iter()
+            .any(|p| matches!(p, ImportDirectiveProblem::RepeatedNamesInImportDirective(_))));
     }
 
     #[test]
@@ -3804,9 +3811,10 @@ mod tests {
     fn renaming_something_not_in_scope_warns_and_is_dropped() {
         let d = dir(CUsing::UseEverything, vec![], vec![ren("zzz", cname("q"))]);
         let (d2, s, ps) = apply_import_directive_checked(&d, abc_scope());
-        match ps.iter().find(|p| {
-            matches!(p, ImportDirectiveProblem::ModuleDoesntExport { .. })
-        }) {
+        match ps
+            .iter()
+            .find(|p| matches!(p, ImportDirectiveProblem::ModuleDoesntExport { .. }))
+        {
             Some(ImportDirectiveProblem::ModuleDoesntExport { missing, .. }) => {
                 assert_eq!(missing.len(), 1);
             }
@@ -3920,7 +3928,10 @@ mod tests {
         let s = s.in_scope_because(|w| WhyInScope::Opened(q.clone(), Box::new(w)));
         let names: NamesInScope = s.all_names_in_scope();
         let a = names.get(&cname("a")).unwrap().head().clone();
-        assert_eq!(a.lineage, WhyInScope::Opened(q, Box::new(WhyInScope::Defined)));
+        assert_eq!(
+            a.lineage,
+            WhyInScope::Opened(q, Box::new(WhyInScope::Defined))
+        );
     }
 
     #[test]
@@ -3941,7 +3952,10 @@ mod tests {
                 "- its definition at "
             ]
         );
-        assert_eq!(kind_of_name_noun(KindOfName::CoConName), "coinductive constructor");
+        assert_eq!(
+            kind_of_name_noun(KindOfName::CoConName),
+            "coinductive constructor"
+        );
         assert_eq!(
             kind_of_name_noun(KindOfName::DisallowedGeneralizeName),
             "generalizable variable from let open"
@@ -3982,9 +3996,15 @@ mod tests {
 
     #[test]
     fn constructor_induction_is_approximated_only_when_unambiguous() {
-        assert_eq!(is_con_name(KindOfName::CoConName), Some(Induction::CoInductive));
+        assert_eq!(
+            is_con_name(KindOfName::CoConName),
+            Some(Induction::CoInductive)
+        );
         assert_eq!(is_con_name(KindOfName::FunName), None);
-        assert_eq!(exact_con_induction([Induction::Inductive]), Some(Induction::Inductive));
+        assert_eq!(
+            exact_con_induction([Induction::Inductive]),
+            Some(Induction::Inductive)
+        );
         assert_eq!(
             exact_con_induction([Induction::Inductive, Induction::CoInductive]),
             None
@@ -4090,9 +4110,7 @@ mod tests {
     fn ambiguous_name_reason_lists_every_alternative() {
         let a1 = abs_n(&["M"], "c", 1, KindOfName::ConName);
         let a2 = abs_n(&["M"], "c", 2, KindOfName::ConName);
-        let r = AmbiguousNameReason::AmbiguousDeclName(
-            List2::new(a1.clone(), a2.clone(), vec![]),
-        );
+        let r = AmbiguousNameReason::AmbiguousDeclName(List2::new(a1.clone(), a2.clone(), vec![]));
         assert_eq!(r.names().as_slice(), &[a1.name.clone(), a2.name.clone()]);
 
         let v = LocalVar::new(aname("c"), BindingSource::LambdaBound);
@@ -4143,22 +4161,35 @@ mod tests {
             names.get(&cname("g")).unwrap().head().kind,
             KindOfName::DisallowedGeneralizeName
         );
-        assert_eq!(names.get(&cname("f")).unwrap().head().kind, KindOfName::FunName);
+        assert_eq!(
+            names.get(&cname("f")).unwrap().head().kind,
+            KindOfName::FunName
+        );
     }
 
     #[test]
     fn rename_canonical_names_rewrites_names_modules_and_the_in_scope_set() {
         let a = abs(&["M"], "a", KindOfName::FunName);
-        let s = scope_of(&["M"], &[(cname("a"), a.clone())], &[(cname("S"), amod(&["M", "S"]))]);
+        let s = scope_of(
+            &["M"],
+            &[(cname("a"), a.clone())],
+            &[(cname("S"), amod(&["M", "S"]))],
+        );
         let mut rd = BTreeMap::new();
         rd.insert(a.name.clone(), qname(&["N"], "a"));
         let mut rm = BTreeMap::new();
         rm.insert(mname(&["M", "S"]), mname(&["N", "S"]));
         let s = s.rename_canonical_names(&rd, &rm);
         let names: NamesInScope = s.all_names_in_scope();
-        assert_eq!(names.get(&cname("a")).unwrap().head().name, qname(&["N"], "a"));
+        assert_eq!(
+            names.get(&cname("a")).unwrap().head().name,
+            qname(&["N"], "a")
+        );
         let mods: ModulesInScope = s.all_names_in_scope();
-        assert_eq!(mods.get(&cname("S")).unwrap().head().name, mname(&["N", "S"]));
+        assert_eq!(
+            mods.get(&cname("S")).unwrap().head().name,
+            mname(&["N", "S"])
+        );
         assert!(s
             .name_space(NameSpaceId::PublicNS)
             .in_scope
@@ -4265,8 +4296,14 @@ mod tests {
                 s.name_space(nsid).names.ptr_eq(&t.name_space(nsid).names),
                 "the {nsid} name map was copied"
             );
-            assert!(s.name_space(nsid).modules.ptr_eq(&t.name_space(nsid).modules));
-            assert!(s.name_space(nsid).name_parts.ptr_eq(&t.name_space(nsid).name_parts));
+            assert!(s
+                .name_space(nsid)
+                .modules
+                .ptr_eq(&t.name_space(nsid).modules));
+            assert!(s
+                .name_space(nsid)
+                .name_parts
+                .ptr_eq(&t.name_space(nsid).name_parts));
         }
         assert!(s.imports.ptr_eq(&t.imports));
     }
@@ -4285,7 +4322,10 @@ mod tests {
         let big = big_scope(2000);
         let small = scope_of(
             &["S"],
-            &[(cname("just-one"), abs(&["S"], "just-one", KindOfName::FunName))],
+            &[(
+                cname("just-one"),
+                abs(&["S"], "just-one", KindOfName::FunName),
+            )],
             &[],
         );
         let merged = merge_scope(big.clone(), small);
@@ -4360,12 +4400,21 @@ mod tests {
         assert_eq!(NameSpaceId::PrivateNS.index(), 0);
         assert_eq!(NameSpaceId::PublicNS.index(), 1);
         assert_eq!(NameSpaceId::ImportedNS.index(), 2);
-        assert_eq!(local_name_space(&Access::PublicAccess), NameSpaceId::PublicNS);
         assert_eq!(
-            local_name_space(&Access::PrivateAccess(KwRange::default(), Default::default())),
+            local_name_space(&Access::PublicAccess),
+            NameSpaceId::PublicNS
+        );
+        assert_eq!(
+            local_name_space(&Access::PrivateAccess(
+                KwRange::default(),
+                Default::default()
+            )),
             NameSpaceId::PrivateNS
         );
-        assert_eq!(name_space_access(NameSpaceId::ImportedNS), Access::PublicAccess);
+        assert_eq!(
+            name_space_access(NameSpaceId::ImportedNS),
+            Access::PublicAccess
+        );
     }
 
     #[test]
@@ -4375,11 +4424,6 @@ mod tests {
         assert!(info.modules.contains_key(&ModuleName::none()));
         assert_eq!(info, ScopeInfo::empty());
     }
-}
-
-#[cfg(test)]
-mod union_tests {
-    use super::*;
 
     #[test]
     fn map_union_is_left_biased_whichever_side_is_bigger() {
@@ -4387,7 +4431,10 @@ mod union_tests {
         // the larger one; see the note on `map_union_left`.
         let small: OrdMap<i32, i32> = OrdMap::unit(3, 30);
         let big: OrdMap<i32, i32> = vec![(2, 2), (3, 4), (5, 5)].into_iter().collect();
-        assert_eq!(map_union_left(small.clone(), big.clone()).get(&3), Some(&30));
+        assert_eq!(
+            map_union_left(small.clone(), big.clone()).get(&3),
+            Some(&30)
+        );
         assert_eq!(map_union_left(big, small).get(&3), Some(&4));
     }
 
@@ -4418,8 +4465,8 @@ mod union_tests {
             .into_iter()
             .collect();
         let u = set_union_left(small.clone(), big.clone());
-        assert_eq!(u.get(&Tagged(3, "")).unwrap().1, "left");
+        assert_eq!(u.iter().find(|t| t.0 == 3).unwrap().1, "left");
         let u = set_union_left(big, small);
-        assert_eq!(u.get(&Tagged(3, "")).unwrap().1, "right");
+        assert_eq!(u.iter().find(|t| t.0 == 3).unwrap().1, "right");
     }
 }

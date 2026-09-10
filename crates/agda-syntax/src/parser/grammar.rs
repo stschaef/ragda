@@ -1945,6 +1945,13 @@ enum BinderItem {
 
 impl<S: TokenSource> Parser<S> {
     /// `TypedBindings ::= TypedBinding TypedBindings | TypedBinding`.
+    ///
+    /// Not reachable from any entry point: in an expression the telescope is
+    /// recognised by [`Parser::expr`] out of the items it has already parsed.
+    /// It is kept because `Telescope1` is part of the grammar and a future
+    /// caller (a telescope-only entry point for the interaction mode) will
+    /// want it.
+    #[allow(dead_code)]
     fn typed_bindings(&mut self, ru: bool) -> ParseResult<List1<TypedBinding>> {
         let mut out = vec![self.typed_binding(ru)?];
         while self.at_binder_start()? {

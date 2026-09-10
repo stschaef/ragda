@@ -1,0 +1,14 @@
+# This machine has 16 GB of RAM and the port is built by many concurrent
+# agents/sessions at once.  rustc can take 1-2 GB per codegen unit, so an
+# unconstrained `cargo` (which defaults to one job per core, times N concurrent
+# cargo invocations) will thrash the machine into swap.
+#
+# Two jobs per invocation is enough to keep a single build responsive while
+# leaving headroom for other work.  Raise it if you are building alone.
+[build]
+jobs = 2
+
+[profile.dev]
+# Debug info is the single biggest contributor to peak rustc memory and to
+# target/ size; we do not routinely run a debugger over this code.
+debug = 0

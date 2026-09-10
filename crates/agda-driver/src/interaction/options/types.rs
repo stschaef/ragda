@@ -307,6 +307,7 @@ pub struct PragmaOptions {
     pub use_unicode: WithDefault<UnicodeOrAscii, true>,
     pub verbose: Verbosity,
     pub profiling: ProfileOptions,
+    pub irrelevance: WithDefault<bool, true>,
     pub prop: WithDefault<bool, false>,
     pub level_universe: WithDefault<bool, false>,
     pub two_level: WithDefault<bool, false>,
@@ -350,6 +351,8 @@ pub struct PragmaOptions {
     pub erase_record_parameters: WithDefault<bool, false>,
     /// Can rewrite rules be added and used?
     pub rewriting: WithDefault<bool, false>,
+    /// Can local rewrite rules be added and used?
+    pub local_rewriting: WithDefault<bool, false>,
     pub cubical: Option<Cubical>,
     pub guarded: WithDefault<bool, false>,
     /// Speculatively unify function applications as if they were injective?
@@ -399,6 +402,12 @@ pub struct PragmaOptions {
     pub polarity: WithDefault<bool, false>,
     /// Perform automated occurrence analysis for functions?
     pub occurrence: WithDefault<bool, true>,
+    /// Can `Agda.Builtin.Erased.Funext` be used?
+    pub funext: WithDefault<bool, false>,
+    /// Can `Agda.Builtin.Erased.Propext` be used?
+    pub propext: WithDefault<bool, false>,
+    /// Can `Agda.Builtin.Erased.Quotient` be used?
+    pub quotients: WithDefault<bool, false>,
     /// Should every top-level module start with an implicit
     /// `open import Agda.Primitive using (Set; Prop)`?
     pub import_sorts: WithDefault<bool, true>,

@@ -623,7 +623,9 @@ mod tests {
         }
     }
 
-    fn decode_char(src: &str) -> Result<(char, usize), LitLexError> {
+    /// The decoded scalar value, which may be a surrogate and so is *not*
+    /// narrowed to a `char` here.
+    fn decode_char(src: &str) -> Result<(u32, usize), LitLexError> {
         let (lit, _range, n) = decode_char_literal(src, pos1(), FILE)?;
         match lit {
             Literal::LitChar(c) => Ok((c, n)),
@@ -807,11 +809,42 @@ mod tests {
     }
 
     #[test]
-    fn numeric_escape_naming_a_surrogate_is_an_error() {
-        // Valid upstream (Haskell Char has no surrogate exclusion); not
-        // representable as a Rust `char` at all. See the module docs.
-        let err = decode_string("\\xD800\"").unwrap_err();
-        assert_eq!(err.kind, LitLexErrorKind::CharacterLiteralOutOfBounds);
+    fn numeric_escape_naming_a_surrogate_is_accepted_in_a_char_literal() {
+        // Agda's lexer has no surrogate exclusion, and `'\xD800'` really
+        // occurs in `test/Fail/Issue4999.agda`; rejecting it would make this
+        // port refuse a file Agda accepts. See the module docs.
+        let (v, n) = decode_char("\\xD800'").unwrap();
+        assert_eq!(v, 0xD800);
+        assert_eq!(n, "\\xD800'".len());
+        assert!(char::from_u32(v).is_none(), "the whole point: not a `char`");
+
+        // Both ends of the surrogate block, and via each numeral base.
+        assert_eq!(decode_char("\\xDFFF'").unwrap().0, 0xDFFF);
+        assert_eq!(decode_char("\\o154000'").unwrap().0, 0xD800); // 0o154000
+        assert_eq!(decode_char("\\55296'").unwrap().0, 0xD800); // decimal
+    }
+
+    #[test]
+    fn surrogate_in_a_string_literal_becomes_the_replacement_character() {
+        // Not a deviation: upstream's `litString` ends in `T.pack`, and
+        // `Data.Text`'s `pack` maps unpaired surrogates to U+FFFD. Only a
+        // *character* literal can carry the raw value.
+        // `\\&` terminates the hex numeral, which would otherwise swallow the
+        // following `b` as a sixth hex digit.
+        let (s, _) = decode_string("a\\xD800\\&b\"").unwrap();
+        assert_eq!(s, "a\u{FFFD}b");
+    }
+
+    #[test]
+    fn the_code_point_just_below_the_surrogate_block_is_unaffected() {
+        assert_eq!(decode_char("\\xD7FF'").unwrap().0, 0xD7FF);
+        assert_eq!(decode_char("\\xE000'").unwrap().0, 0xE000);
+    }
+
+    #[test]
+    fn the_largest_code_point_is_accepted() {
+        // `ord (maxBound :: Char)` exactly, the boundary of upstream's guard.
+        assert_eq!(decode_char("\\x10FFFF'").unwrap().0, 0x10FFFF);
     }
 
     #[test]
@@ -828,14 +861,14 @@ mod tests {
     #[test]
     fn char_literal_decodes_one_character() {
         let (c, n) = decode_char("x'").unwrap();
-        assert_eq!(c, 'x');
+        assert_eq!(c, 'x' as u32);
         assert_eq!(n, "x'".len());
     }
 
     #[test]
     fn char_literal_decodes_an_escape() {
         let (c, _) = decode_char("\\n'").unwrap();
-        assert_eq!(c, '\n');
+        assert_eq!(c, '\n' as u32);
     }
 
     #[test]

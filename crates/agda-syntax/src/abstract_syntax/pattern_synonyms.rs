@@ -67,7 +67,7 @@ fn merge(
                 || args
                     .iter()
                     .zip(c2.args.iter())
-                    .any(|(x, y)| x.arg_info != y.arg_info)
+                    .any(|(x, y)| x.info != y.info)
             {
                 return None;
             }
@@ -91,14 +91,14 @@ fn merge_arg(
     q: &NamedArg<Pattern<Void>>,
 ) -> Option<NamedArg<Pattern<Void>>> {
     let Arg {
-        arg_info,
-        un_arg: Named { name, named_thing },
+        info: arg_info,
+        thing: Named { name, thing: named_thing },
     } = p;
     Some(Arg {
-        arg_info,
-        un_arg: Named {
+        info: arg_info,
+        thing: Named {
             name,
-            named_thing: merge(ren, named_thing, &q.un_arg.named_thing)?,
+            thing: merge(ren, named_thing, &q.thing.thing)?,
         },
     })
 }
@@ -159,12 +159,12 @@ fn match_expr(p: &Pattern<Void>, e: Expr, sub: &mut BTreeMap<Name, Expr>) -> Opt
                 || c.args
                     .iter()
                     .zip(view.args.iter())
-                    .any(|(a, b)| a.arg_info != b.arg_info)
+                    .any(|(a, b)| a.info != b.info)
             {
                 return None;
             }
             for (a, b) in c.args.iter().zip(view.args.into_iter()) {
-                match_expr(&a.un_arg.named_thing, b.un_arg.named_thing, sub)?;
+                match_expr(&a.thing.thing, b.thing.thing, sub)?;
             }
             Some(())
         }
@@ -202,12 +202,12 @@ fn match_pat<E: Clone>(
                 || c.args
                     .iter()
                     .zip(c2.args.iter())
-                    .any(|(a, b)| a.arg_info != b.arg_info)
+                    .any(|(a, b)| a.info != b.info)
             {
                 return None;
             }
             for (a, b) in c.args.iter().zip(c2.args.into_vec().into_iter()) {
-                match_pat(&a.un_arg.named_thing, b.un_arg.named_thing, sub)?;
+                match_pat(&a.thing.thing, b.thing.thing, sub)?;
             }
             Some(())
         }

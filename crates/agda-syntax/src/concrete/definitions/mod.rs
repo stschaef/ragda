@@ -1749,3 +1749,1795 @@ impl Nicifier<'_> {
         ))
     }
 }
+
+/* ========================================================================== */
+/* Function clauses                                                           */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// The `FunClause` case of `nice1`.
+    ///
+    /// `d` is the clause that was just popped off `ds`; it is pushed back so
+    /// that `d : ds` — which upstream spans over — is one contiguous sequence.
+    fn nice_fun_clause(
+        &mut self,
+        d: Declaration,
+        ds: &mut VecDeque<Declaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let Declaration::FunClause(fc) = &d else {
+            unreachable!("niceFunClause on a non-clause")
+        };
+        let ai = fc.info.clone();
+        let lhs = fc.lhs.clone();
+
+        let term_check = self.n.state.term_chk.clone();
+        let cov_check = self.n.state.cov_chk;
+        let catchall = self.n.pop_catchall_pragma();
+        // For each type signature `x` waiting for clauses, we try if we have
+        // some clauses for `x`.
+        let xs = self.n.lone_funs();
+
+        ds.push_front(d);
+
+        let mut candidates: Vec<(Name, Arg<Name>, usize)> = Vec::new();
+        for (x, ax) in xs {
+            // Anonymous declarations only have one clause each!
+            let fits = if x.is_no_name() {
+                1
+            } else {
+                let fix = self.fixs.get(&x);
+                ds.iter()
+                    .take_while(|e| could_be_fun_clause_of(fix, &x, e))
+                    .count()
+            };
+            if fits >= 1 {
+                candidates.push((x, ax, fits));
+            }
+        }
+
+        match candidates.len() {
+            // Case: the clauses match none of the signatures.
+            0 => {
+                let d = ds.pop_front().expect("just pushed");
+                if lhs.rewrite_eqn.is_empty() && lhs.with_expr.is_empty() {
+                    // Subcase: the lhs is a single identifier (potentially
+                    // anonymous).  Treat it as a function clause without a type
+                    // signature.
+                    if let Some(x) = is_single_identifier_p(&lhs.original_pattern) {
+                        let mut ai = ai;
+                        ai.origin = Origin::Inserted;
+                        // A fun def without a type signature can have modality.
+                        return self.mk_fun_def(
+                            ai,
+                            term_check,
+                            cov_check,
+                            x,
+                            None,
+                            List1::singleton(d),
+                        );
+                    }
+                }
+                // Subcase: the lhs is a proper pattern.  This could be a
+                // let-pattern binding.  Pass it on; a missing type signature
+                // error might be raised in ConcreteToAbstract.
+                let r = d.range();
+                Ok(vec![NiceDeclaration::NiceFunClause(
+                    r,
+                    Box::new(NiceFunClause {
+                        access: Access::PublicAccess,
+                        is_abstract: IsAbstract::ConcreteDef,
+                        term_check,
+                        cov_check,
+                        catchall,
+                        decl: d,
+                    }),
+                )])
+            }
+
+            // Case: the clauses match exactly one of the signatures.
+            1 => {
+                let (x, ax, k) = candidates.pop().expect("length checked");
+                // `x'` is the unique version of an anonymous `x`.
+                let info = ax.info;
+                let x_ = ax.thing;
+                self.n.remove_lone_sig(&x);
+                let fits: Vec<Declaration> = ds.drain(..k).collect();
+                let fits = List1::from_vec(fits).expect("at least one clause");
+                let r = fuse_ranges(fits.iter().map(HasRange::range));
+                let expanded = self.expand_ellipsis1(fits.clone())?;
+                let cs = self.mk_clauses1(&info, &x_, expanded, Catchall::empty())?;
+                Ok(vec![NiceDeclaration::FunDef(
+                    r,
+                    Box::new(FunDef {
+                        decls: fits,
+                        is_abstract: IsAbstract::ConcreteDef,
+                        instance: IsInstance::NotInstanceDef,
+                        term_check,
+                        cov_check,
+                        name: x_,
+                        clauses: cs,
+                    }),
+                )])
+            }
+
+            // Case: the clauses match more than one signature (ambiguity).
+            // "ambiguous function clause; cannot assign it uniquely to one type
+            // signature"
+            _ => {
+                let mut names: Vec<Name> = candidates.into_iter().map(|(x, _, _)| x).collect();
+                names.reverse();
+                let names = List1::from_vec(names).expect("at least two candidates");
+                self.n.declaration_exception(DeclarationException_::AmbiguousFunClauses(
+                    Box::new(lhs),
+                    names,
+                ))
+            }
+        }
+    }
+
+    /// `mkFunDef`: create a function definition.
+    fn mk_fun_def(
+        &mut self,
+        info: ArgInfo,
+        term_check: TerminationCheck,
+        cov_check: CoverageCheck,
+        x: Name,
+        mt: Option<Expr>,
+        ds0: List1<Declaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let ds = self.expand_ellipsis1(ds0.clone())?;
+        let cs = self.mk_clauses1(&info, &x, ds, Catchall::empty())?;
+        let t = mt.unwrap_or_else(|| underscore(x.range()));
+        let sig_range = x.range().fuse(&t.range());
+        let def_range = fuse_ranges(ds0.iter().map(HasRange::range));
+        Ok(vec![
+            NiceDeclaration::FunSig(
+                sig_range,
+                Box::new(FunSig {
+                    access: Access::PublicAccess,
+                    is_abstract: IsAbstract::ConcreteDef,
+                    instance: IsInstance::NotInstanceDef,
+                    macro_: IsMacro::NotMacroDef,
+                    info: info.clone(),
+                    term_check: term_check.clone(),
+                    cov_check,
+                    name: x.clone(),
+                    ty: t,
+                }),
+            ),
+            NiceDeclaration::FunDef(
+                def_range,
+                Box::new(FunDef {
+                    decls: ds0,
+                    is_abstract: IsAbstract::ConcreteDef,
+                    instance: IsInstance::NotInstanceDef,
+                    term_check,
+                    cov_check,
+                    name: x,
+                    clauses: cs,
+                }),
+            ),
+        ])
+    }
+
+    /// `expandEllipsis`.
+    fn expand_ellipsis(&mut self, ds: Vec<Declaration>) -> NiceResult<Vec<Declaration>> {
+        match List1::from_vec(ds) {
+            None => Ok(Vec::new()),
+            Some(ds) => Ok(self.expand_ellipsis1(ds)?.into_vec()),
+        }
+    }
+
+    /// `expandEllipsis1`.
+    ///
+    /// Search for the first clause that does not have an ellipsis (usually the
+    /// very first one) and then use its lhs pattern to replace ellipses in the
+    /// subsequent clauses (if any).
+    fn expand_ellipsis1(&mut self, ds: List1<Declaration>) -> NiceResult<List1<Declaration>> {
+        let (d, rest) = ds.into_head_tail();
+        let Declaration::FunClause(fc) = &d else {
+            unreachable!("expandEllipsis1 on a non-clause")
+        };
+        let p = fc.lhs.original_pattern.clone();
+        let rest = if has_ellipsis(&p) {
+            self.expand_ellipsis(rest)?
+        } else {
+            self.expand(p.kill_range(), rest)?
+        };
+        Ok(List1::cons(d, rest))
+    }
+
+    fn expand(&mut self, p: Pattern, ds: Vec<Declaration>) -> NiceResult<Vec<Declaration>> {
+        let mut p = p;
+        let mut out = Vec::with_capacity(ds.len());
+        for d in ds {
+            match d {
+                d @ Declaration::Pragma(_)
+                    if matches!(
+                        d.is_pragma(),
+                        Some(Pragma::CatchallPragma(_))
+                    ) =>
+                {
+                    out.push(d);
+                }
+                Declaration::FunClause(fc) => {
+                    let mut fc = *fc;
+                    let p0 = fc.lhs.original_pattern;
+                    let es_empty = fc.lhs.with_expr.is_empty();
+                    match ellipsis_hole(&p0) {
+                        EllipsisHole::ManyHoles => {
+                            return self.n.declaration_exception(
+                                DeclarationException_::MultipleEllipses(Box::new(p0)),
+                            );
+                        }
+                        EllipsisHole::OneHole(r) => {
+                            // Replace the ellipsis by `p`.
+                            let p1 = fill_ellipsis(p0, p.clone().set_range(r));
+                            // If we have with-expressions then the following
+                            // ellipses also get the additional patterns in `p0`.
+                            let next = if es_empty {
+                                p.clone()
+                            } else {
+                                p1.clone().kill_range()
+                            };
+                            fc.lhs.original_pattern = p1;
+                            out.push(Declaration::FunClause(Box::new(fc)));
+                            p = next;
+                        }
+                        EllipsisHole::ZeroHoles => {
+                            // We can have ellipses after a fun clause without
+                            // one.  They refer to the last clause that introduced
+                            // new with-expressions.  Same here: if we have new
+                            // with-expressions, the next ellipses will refer to
+                            // us.
+                            //
+                            // Andreas, Jesper, 2017-05-13, issue #2578: need to
+                            // update the range also on the next with-patterns.
+                            let next = if es_empty {
+                                p.clone()
+                            } else {
+                                p0.clone().kill_range()
+                            };
+                            fc.lhs.original_pattern = p0;
+                            out.push(Declaration::FunClause(Box::new(fc)));
+                            p = next;
+                        }
+                    }
+                }
+                _ => unreachable!("expandEllipsis on a non-clause"),
+            }
+        }
+        Ok(out)
+    }
+
+    /// `mkClauses1`.
+    fn mk_clauses1(
+        &mut self,
+        info: &ArgInfo,
+        x: &Name,
+        ds: List1<Declaration>,
+        ca: Catchall,
+    ) -> NiceResult<List1<Clause>> {
+        let cs = self.mk_clauses(info, x, ds.into_vec(), ca)?;
+        Ok(List1::from_vec(cs).expect("mkClauses1: no clauses"))
+    }
+
+    /// `mkClauses`: turn function clauses into nice function clauses.
+    ///
+    /// `info` is the `ArgInfo` the clauses need to conform to.
+    fn mk_clauses(
+        &mut self,
+        info: &ArgInfo,
+        x: &Name,
+        ds: Vec<Declaration>,
+        catchall: Catchall,
+    ) -> NiceResult<Vec<Clause>> {
+        let mut catchall = catchall;
+        let mut ds: VecDeque<Declaration> = ds.into();
+        let mut out = Vec::new();
+        loop {
+            let Some(d) = ds.pop_front() else { return Ok(out) };
+            match d {
+                Declaration::Pragma(p) if matches!(*p, Pragma::CatchallPragma(_)) => {
+                    let Pragma::CatchallPragma(r) = *p else {
+                        unreachable!()
+                    };
+                    if ds.is_empty() {
+                        // A CATCHALL pragma after the last clause is useless.
+                        self.n
+                            .declaration_warning(DeclarationWarning_::InvalidCatchallPragma(r));
+                        return Ok(out);
+                    }
+                    // Warn about consecutive CATCHALL pragmas.
+                    if !catchall.null() {
+                        self.n
+                            .declaration_warning(DeclarationWarning_::InvalidCatchallPragma(
+                                r.clone(),
+                            ));
+                    }
+                    catchall = Catchall::YesCatchall(r);
+                }
+                Declaration::FunClause(fc) => {
+                    let fc = *fc;
+                    let ai = self.check_modality(info, fc.info)?;
+                    let ca = fc.catchall.append(std::mem::take(&mut catchall));
+                    if fc.lhs.with_expr.is_empty() || has_ellipsis(&fc.lhs.original_pattern) {
+                        out.push(Clause {
+                            name: x.clone(),
+                            catchall: ca,
+                            info: ai,
+                            lhs: fc.lhs,
+                            rhs: fc.rhs,
+                            where_clause: fc.where_clause,
+                            with_clauses: Vec::new(),
+                        });
+                        continue;
+                    }
+                    // A clause is a subclause if its number of with-patterns is
+                    // greater than or equal to the current number of
+                    // with-patterns plus the number of with-arguments.
+                    let num_with = number_of_with_patterns(&fc.lhs.original_pattern)
+                        + fc.lhs.with_expr.iter().filter(|e| visible(*e)).count();
+                    let k = sub_clauses(&ds, num_with);
+                    if k == 0 {
+                        return self.n.declaration_exception(
+                            DeclarationException_::MissingWithClauses(
+                                x.clone(),
+                                Box::new(fc.lhs),
+                            ),
+                        );
+                    }
+                    let with_clauses: Vec<Declaration> = ds.drain(..k).collect();
+                    let wcs =
+                        self.mk_clauses(info, x, with_clauses, Catchall::empty())?;
+                    out.push(Clause {
+                        name: x.clone(),
+                        catchall: ca,
+                        info: ai,
+                        lhs: fc.lhs,
+                        rhs: fc.rhs,
+                        where_clause: fc.where_clause,
+                        with_clauses: wcs,
+                    });
+                }
+                _ => unreachable!("mkClauses on a non-clause"),
+            }
+        }
+    }
+
+    /// `checkModality`: conform the clause's modality to the authoritative one
+    /// from the type signature.
+    fn check_modality(&mut self, info: &ArgInfo, ai: ArgInfo) -> NiceResult<ArgInfo> {
+        if ai.null() || same_modality(info, &ai) {
+            Ok(ai)
+        } else {
+            self.n
+                .declaration_warning(DeclarationWarning_::DivergentModalityInClause(
+                    Box::new(info.clone()),
+                    Box::new(ai),
+                ));
+            Ok(info.clone())
+        }
+    }
+}
+
+/// The `subClauses` helper of `mkClauses`: how many of the following
+/// declarations belong to the with-block.
+fn sub_clauses(ds: &VecDeque<Declaration>, num_with: usize) -> usize {
+    let mut k = 0;
+    // A trailing run of CATCHALL pragmas does not by itself start a with-block.
+    let mut pending_pragmas = 0;
+    for d in ds.iter() {
+        match d {
+            Declaration::FunClause(fc) => {
+                let p0 = &fc.lhs.original_pattern;
+                if is_ellipsis(p0) || number_of_with_patterns(p0) >= num_with {
+                    k += pending_pragmas + 1;
+                    pending_pragmas = 0;
+                } else {
+                    return k;
+                }
+            }
+            Declaration::Pragma(p) if matches!(**p, Pragma::CatchallPragma(_)) => {
+                pending_pragmas += 1;
+            }
+            _ => unreachable!("subClauses on a non-clause"),
+        }
+    }
+    k
+}
+
+fn underscore(r: Range) -> Expr {
+    Expr::Underscore(r, None)
+}
+
+/* ========================================================================== */
+/* Recognising the clauses of a signature                                     */
+/* ========================================================================== */
+
+/// `couldBeCallOf`.
+pub fn could_be_call_of(m_fixity: Option<&Fixity_>, x: &Name, p: &Pattern) -> bool {
+    let pns = pattern_qnames(p);
+    let x_strings = x.string_parts();
+    let pat_strings: Vec<_> = pns
+        .iter()
+        .filter_map(|y| y.is_unqualified())
+        .flat_map(|n| n.string_parts())
+        .collect();
+
+    // Is the first identifier in the patterns the function symbol?
+    if let Some(y) = pns.first() {
+        if y.is_unqualified() == Some(x) {
+            return true;
+        }
+    }
+    // Are the parts of `x` contained in `p`?
+    if is_subsequence_of(&x_strings, &pat_strings) {
+        return true;
+    }
+    // Looking for a mixfix function symbol.  (This also matches in the case of a
+    // postfix operator.)
+    match m_fixity {
+        Some(fix) => {
+            let not_strings = string_parts(&fix.notation);
+            !not_strings.is_empty() && is_subsequence_of(&not_strings, &pat_strings)
+        }
+        // Not a notation, not the first identifier: give up.
+        None => false,
+    }
+}
+
+fn is_subsequence_of<T: PartialEq>(xs: &[T], ys: &[T]) -> bool {
+    let mut it = ys.iter();
+    xs.iter().all(|x| it.any(|y| y == x))
+}
+
+/// `couldBeFunClauseOf`: for finding clauses for a type signature in mutual
+/// blocks.
+pub fn could_be_fun_clause_of(m_fixity: Option<&Fixity_>, x: &Name, d: &Declaration) -> bool {
+    match d {
+        Declaration::Pragma(p) if matches!(**p, Pragma::CatchallPragma(_)) => true,
+        Declaration::FunClause(fc) => {
+            let p = &fc.lhs.original_pattern;
+            has_ellipsis(p) || could_be_call_of(m_fixity, x, p)
+        }
+        _ => false,
+    }
+}
+
+/// `couldBeNiceFunClauseOf`: for finding nice clauses for a type signature in
+/// mutual blocks.
+fn could_be_nice_fun_clause_of(
+    m_fixity: Option<&Fixity_>,
+    n: &Name,
+    d: &NiceDeclaration,
+) -> Option<(MutualChecks, Declaration)> {
+    let NiceDeclaration::NiceFunClause(_, b) = d else {
+        return None;
+    };
+    if !could_be_fun_clause_of(m_fixity, n, &b.decl) {
+        return None;
+    }
+    Some((
+        MutualChecks {
+            termination: vec![b.term_check.clone()],
+            coverage: vec![b.cov_check],
+            positivity: Vec::new(),
+        },
+        b.decl.clone(),
+    ))
+}
+
+/* ========================================================================== */
+/* Interleaved mutual blocks                                                  */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// `mkInterleavedMutual`: turn a new-style `interleaved mutual` block into a
+    /// new-style mutual block by grouping the declarations in blocks.
+    ///
+    /// Returns a `NiceMutual` unless the block is empty.
+    fn mk_interleaved_mutual(
+        &mut self,
+        kwr: KwRange,
+        ds_: Vec<NiceDeclaration>,
+    ) -> NiceResult<Option<NiceDeclaration>> {
+        let r = kwr.range().fuse(&fuse_ranges(ds_.iter().map(HasRange::range)));
+
+        let mut st = InterleavedState::default();
+        let other = self.group_by_blocks(&mut st, &kwr, ds_)?;
+
+        let mut idecls = other;
+        for (k, idecl) in std::mem::take(&mut st.mutual) {
+            idecls.extend(self.interleaved_decl(k, idecl)?);
+        }
+        // `List.sortBy` is stable, and so is `sort_by_key`.
+        idecls.sort_by_key(|(i, _)| *i);
+        let decls0: Vec<NiceDeclaration> = idecls.into_iter().map(|(_, d)| d).collect();
+
+        let ps = self.n.take_lone_sigs();
+        let decls = self.n.turn_lone_signatures_into_axioms(decls0, ps);
+
+        // Process the checks.
+        let tc = combine_termination_checks(&r, st.checks.termination)?;
+        let cc = combine_coverage_checks(st.checks.coverage);
+        let pc = combine_positivity_checks(st.checks.positivity);
+
+        Ok(List1::from_vec(decls).map(|decls| {
+            NiceDeclaration::NiceMutual(
+                kwr,
+                Box::new(NiceMutual {
+                    term_check: tc,
+                    cov_check: cc,
+                    pos_check: pc,
+                    decls,
+                }),
+            )
+        }))
+    }
+
+    /// `addType`.
+    fn add_type(
+        &mut self,
+        st: &mut InterleavedState,
+        n: Name,
+        c: impl FnOnce(DeclNum) -> InterleavedDecl,
+        mc: MutualChecks,
+    ) -> NiceResult<()> {
+        if let Some(y) = st.mutual.get(&n) {
+            return self
+                .n
+                .declaration_exception(DeclarationException_::DuplicateDefinition(
+                    n.clone(),
+                    y.range(),
+                ));
+        }
+        let i = st.current_decl_num;
+        st.mutual.insert(n, c(i));
+        st.checks = mc.appended(std::mem::take(&mut st.checks));
+        st.current_decl_num = i + 1;
+        Ok(())
+    }
+
+    /// `addFunType`.
+    fn add_fun_type(&mut self, st: &mut InterleavedState, d: NiceDeclaration) -> NiceResult<()> {
+        let NiceDeclaration::FunSig(_, b) = &d else {
+            unreachable!("addFunType on a non-signature")
+        };
+        let (n, tc, cc) = (b.name.clone(), b.term_check.clone(), b.cov_check);
+        let checks = MutualChecks {
+            termination: vec![tc],
+            coverage: vec![cc],
+            positivity: Vec::new(),
+        };
+        self.add_type(
+            st,
+            n,
+            move |i| InterleavedDecl::InterleavedFun {
+                num: i,
+                sig: d,
+                fun_clauses: None,
+            },
+            checks,
+        )
+    }
+
+    /// `addDataType`.
+    fn add_data_type(&mut self, st: &mut InterleavedState, d: NiceDeclaration) -> NiceResult<()> {
+        let NiceDeclaration::NiceDataSig(_, b) = &d else {
+            unreachable!("addDataType on a non-signature")
+        };
+        let (n, pc) = (b.name.clone(), b.pos_check);
+        let checks = MutualChecks {
+            termination: Vec::new(),
+            coverage: Vec::new(),
+            positivity: vec![pc],
+        };
+        self.add_type(
+            st,
+            n,
+            move |i| InterleavedDecl::InterleavedData {
+                num: i,
+                sig: d,
+                data_cons: None,
+            },
+            checks,
+        )
+    }
+
+    /// `addDataConstructors`.
+    ///
+    /// `known` is the data type the constructors belong to, together with the
+    /// parameter telescope of the data definition.
+    fn add_data_constructors(
+        &mut self,
+        st: &mut InterleavedState,
+        known: Option<(Name, DefParameters)>,
+        ds: Vec<NiceConstructor>,
+    ) -> NiceResult<()> {
+        // If we know the type's name, we can go ahead.
+        if let Some((n, pars)) = known {
+            let i = st.current_decl_num;
+            match st.mutual.remove(&n) {
+                Some(InterleavedDecl::InterleavedData {
+                    num: i0,
+                    sig,
+                    data_cons,
+                }) => {
+                    self.n.remove_lone_sig(&n);
+                    // Add the constructors to the existing ones (if any).
+                    let (cs_, i_) = match data_cons {
+                        None => ((i, List1::singleton((pars, ds))), i + 1),
+                        Some((i1, ds1)) => {
+                            let mut v = vec![(pars, ds)];
+                            v.extend(ds1.into_vec());
+                            ((i1, List1::from_vec(v).expect("non-empty")), i)
+                        }
+                    };
+                    st.mutual.insert(
+                        n,
+                        InterleavedDecl::InterleavedData {
+                            num: i0,
+                            sig,
+                            data_cons: Some(cs_),
+                        },
+                    );
+                    st.current_decl_num = i_;
+                }
+                other => {
+                    if let Some(other) = other {
+                        st.mutual.insert(n.clone(), other);
+                    }
+                    self.n
+                        .declaration_warning(DeclarationWarning_::MissingDataDeclaration(n));
+                }
+            }
+            return Ok(());
+        }
+
+        // Otherwise we try to guess which data signature the constructor refers
+        // to.
+        let mut ds: VecDeque<NiceConstructor> = ds.into();
+        while let Some(d) = ds.pop_front() {
+            // Get the candidate data types that are in this interleaved mutual
+            // block.
+            let sigs: Vec<Name> = st
+                .mutual
+                .iter()
+                .filter(|(_, d)| d.is_interleaved_data())
+                .map(|(n, _)| n.clone())
+                .collect();
+            // Check whether this constructor matches any of them.
+            match self.is_constructor(&sigs, &d) {
+                Ok(n) => {
+                    // If so, grab the whole block that may work and add it.
+                    let one = [n.clone()];
+                    let k = ds
+                        .iter()
+                        .take_while(|e| self.is_constructor(&one, e).is_ok())
+                        .count();
+                    let mut block = vec![d];
+                    block.extend(ds.drain(..k));
+                    self.add_data_constructors(st, Some((n, Box::new([]))), block)?;
+                    // And then repeat the process for the rest of the block.
+                }
+                Err((n, ns)) => {
+                    return self.n.declaration_exception(
+                        DeclarationException_::AmbiguousConstructor(d.range(), n, ns),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `addFunDef`.
+    fn add_fun_def(&mut self, st: &mut InterleavedState, d: NiceDeclaration) -> NiceResult<()> {
+        let NiceDeclaration::FunDef(_, b) = d else {
+            unreachable!("addFunDef on a non-definition")
+        };
+        let b = *b;
+        let checks = MutualChecks {
+            termination: vec![b.term_check],
+            coverage: vec![b.cov_check],
+            positivity: Vec::new(),
+        };
+        self.add_interleaved_fun(st, &b.name, b.decls, b.clauses, checks)
+    }
+
+    /// `addInterleavedFun`.
+    fn add_interleaved_fun(
+        &mut self,
+        st: &mut InterleavedState,
+        n: &Name,
+        ds: List1<Declaration>,
+        cs: List1<Clause>,
+        checks_: MutualChecks,
+    ) -> NiceResult<()> {
+        let i = st.current_decl_num;
+        match st.mutual.remove(n) {
+            Some(InterleavedDecl::InterleavedFun {
+                num: i0,
+                sig,
+                fun_clauses,
+            }) => {
+                let (cs_, i_) = match fun_clauses {
+                    None => ((i, List1::singleton((ds, cs))), i + 1),
+                    Some((i1, cs1)) => {
+                        let mut v = vec![(ds, cs)];
+                        v.extend(cs1.into_vec());
+                        ((i1, List1::from_vec(v).expect("non-empty")), i)
+                    }
+                };
+                st.mutual.insert(
+                    n.clone(),
+                    InterleavedDecl::InterleavedFun {
+                        num: i0,
+                        sig,
+                        fun_clauses: Some(cs_),
+                    },
+                );
+                st.checks = checks_.appended(std::mem::take(&mut st.checks));
+                st.current_decl_num = i_;
+                Ok(())
+            }
+            // A `FunDef` always comes after an existing `FunSig`.
+            _ => unreachable!("addInterleavedFun without a signature"),
+        }
+    }
+
+    /// `addFunClauses`.
+    ///
+    /// The front of `ds` is the `NiceFunClause` to attach.  Unlike upstream this
+    /// does not recurse into `groupByBlocks`; the caller's loop continues with
+    /// whatever is left in `ds`.
+    fn add_fun_clauses(
+        &mut self,
+        st: &mut InterleavedState,
+        ds: &mut VecDeque<NiceDeclaration>,
+    ) -> NiceResult<Vec<(DeclNum, NiceDeclaration)>> {
+        let NiceDeclaration::NiceFunClause(_, b) = ds.front().expect("non-empty") else {
+            unreachable!("addFunClauses on a non-clause")
+        };
+        let (tc, cc) = (b.term_check.clone(), b.cov_check);
+        let Declaration::FunClause(fc) = &b.decl else {
+            unreachable!("NiceFunClause wrapping a non-clause")
+        };
+        let ai = fc.info.clone();
+        let lhs = fc.lhs.clone();
+
+        // Get the candidate functions that are in this interleaved mutual block.
+        let sigs: Vec<Name> = st
+            .mutual
+            .iter()
+            .filter(|(_, d)| d.is_interleaved_fun())
+            .map(|(n, _)| n.clone())
+            .collect();
+
+        // Find the funsig candidates for the funclause of interest.
+        let mut candidates: Vec<(Name, Vec<(MutualChecks, Declaration)>)> = Vec::new();
+        for x in sigs {
+            let fix = self.fixs.get(&x);
+            let fits: Vec<(MutualChecks, Declaration)> = ds
+                .iter()
+                .map_while(|d| could_be_nice_fun_clause_of(fix, &x, d))
+                .collect();
+            if !fits.is_empty() {
+                candidates.push((x, fits));
+            }
+        }
+
+        match candidates.len() {
+            // No candidate: keep the isolated fun clause, we'll complain about
+            // it later.
+            0 => {
+                let nd = ds.pop_front().expect("non-empty");
+                let i = st.current_decl_num;
+                let check = MutualChecks {
+                    termination: vec![tc],
+                    coverage: vec![cc],
+                    positivity: Vec::new(),
+                };
+                st.checks = check.appended(std::mem::take(&mut st.checks));
+                st.current_decl_num = i + 1;
+                Ok(vec![(i, nd)])
+            }
+            // Exactly one candidate: attach the funclause to the definition.
+            1 => {
+                let (n, fits0) = candidates.pop().expect("length checked");
+                let k = fits0.len();
+                ds.drain(..k);
+                let mut checkss = MutualChecks::new();
+                let mut fits = Vec::with_capacity(k);
+                for (c, d) in fits0 {
+                    checkss.append(c);
+                    fits.push(d);
+                }
+                let fits = List1::from_vec(fits).expect("non-empty");
+                let expanded = self.expand_ellipsis1(fits.clone())?;
+                let cs = self.mk_clauses1(&ai, &n, expanded, Catchall::empty())?;
+                self.add_interleaved_fun(st, &n, fits, cs, checkss)?;
+                Ok(Vec::new())
+            }
+            // More than one candidate: fail, complaining about the ambiguity!
+            _ => {
+                let mut names: Vec<Name> = candidates.into_iter().map(|(x, _)| x).collect();
+                names.reverse();
+                let names = List1::from_vec(names).expect("at least two candidates");
+                self.n.declaration_exception(
+                    DeclarationException_::AmbiguousFunClauses(Box::new(lhs), names),
+                )
+            }
+        }
+    }
+
+    /// `groupByBlocks`.
+    fn group_by_blocks(
+        &mut self,
+        st: &mut InterleavedState,
+        _kwr: &KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<(DeclNum, NiceDeclaration)>> {
+        let mut ds: VecDeque<NiceDeclaration> = ds.into();
+        let mut out = Vec::new();
+        while let Some(d) = ds.pop_front() {
+            match &d {
+                NiceDeclaration::NiceDataSig(..) => self.add_data_type(st, d)?,
+                NiceDeclaration::NiceDataDef(..) => {
+                    let NiceDeclaration::NiceDataDef(_, b) = d else {
+                        unreachable!()
+                    };
+                    let b = *b;
+                    self.add_data_constructors(
+                        st,
+                        Some((b.name, b.params)),
+                        b.constructors,
+                    )?;
+                }
+                NiceDeclaration::NiceLoneConstructor(..) => {
+                    let NiceDeclaration::NiceLoneConstructor(_, cs) = d else {
+                        unreachable!()
+                    };
+                    self.add_data_constructors(st, None, cs)?;
+                }
+                NiceDeclaration::FunSig(..) => self.add_fun_type(st, d)?,
+                NiceDeclaration::FunDef(_, b) if !b.name.is_no_name() => {
+                    self.add_fun_def(st, d)?
+                }
+                // It is a bit different for fun clauses because we may need to
+                // grab a lot of clauses to handle ellipses properly.
+                NiceDeclaration::NiceFunClause(..) => {
+                    ds.push_front(d);
+                    out.extend(self.add_fun_clauses(st, &mut ds)?);
+                }
+                // We do not need to worry about RecSig vs. RecDef: we know
+                // there is exactly one of each for record definitions and
+                // leaving them in place should be enough.
+                _ => {
+                    let i = st.current_decl_num;
+                    st.current_decl_num = i + 1;
+                    out.push((i, d));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// `isConstructor`: extract the name of the return type (if any) of a
+    /// potential constructor.
+    ///
+    /// On failure, returns the name of the constructor and the list of
+    /// candidates for the return type.
+    fn is_constructor(
+        &self,
+        ns: &[Name],
+        d: &NiceDeclaration,
+    ) -> Result<Name, (Name, Vec<Name>)> {
+        // A `constructor` block should only contain `NiceConstructor`s.
+        let NiceDeclaration::Axiom(_, b) = d else {
+            unreachable!("isConstructor on a non-axiom")
+        };
+        // Extract the return type and see it as an LHS-style pattern.  This may
+        // fail, e.g. if the "return type" is a hole.
+        let Some(e) = return_expr(&b.ty) else {
+            return Err((b.name.clone(), Vec::new()));
+        };
+        let p = expr_to_pattern_with_holes(e.clone());
+        let xs: Vec<Name> = ns
+            .iter()
+            .filter(|x| could_be_call_of(self.fixs.get(x), x, &p))
+            .cloned()
+            .collect();
+        match <[Name; 1]>::try_from(xs.clone()) {
+            Ok([x]) => Ok(x),
+            Err(_) => Err((b.name.clone(), xs)),
+        }
+    }
+
+    /// `interleavedDecl`: emit the bits attached to the given name that have
+    /// been accumulated during processing of the interleaved mutual block.
+    ///
+    /// Warns about mistakes in parameters in data definition blocks; but those
+    /// parameters are finally ignored, taking the parameters of the data
+    /// signature instead.
+    fn interleaved_decl(
+        &mut self,
+        k: Name,
+        d: InterleavedDecl,
+    ) -> NiceResult<Vec<(DeclNum, NiceDeclaration)>> {
+        match d {
+            InterleavedDecl::InterleavedData {
+                num: i,
+                sig,
+                data_cons,
+            } => {
+                let NiceDeclaration::NiceDataSig(_, b) = &sig else {
+                    unreachable!("InterleavedData without a data signature")
+                };
+                let (is_abstract, pc, uc) = (b.is_abstract, b.pos_check, b.uni_check);
+                let fpars = parameters_to_def_parameters(b.params.clone());
+                let r = k
+                    .range()
+                    .fuse(&fuse_ranges(fpars.iter().map(|p| p.thing.thing.range())));
+                let Some((j, dds)) = data_cons else {
+                    // Signature only.
+                    return Ok(vec![(i, sig)]);
+                };
+                let mut all: Vec<NiceConstructor> = Vec::new();
+                for (defpars, cs) in dds.into_vec().into_iter().rev() {
+                    if !(defpars.is_empty() || defpars == fpars) {
+                        let dr = fuse_ranges(defpars.iter().map(|p| p.thing.thing.range()));
+                        self.n.declaration_warning(
+                            DeclarationWarning_::InvalidDataOrRecDefParameter(
+                                dr,
+                                DataOrRecordBare::IsData,
+                                "parameter names".to_owned(),
+                                "(in `interleaved mutual' blocks, parameters of a data definition must either be omitted or match exactly the parameters given in the data signature)".to_owned(),
+                            ),
+                        );
+                    }
+                    all.extend(cs);
+                }
+                let ddef_range = r.fuse(&fuse_ranges(all.iter().map(HasRange::range)));
+                let ddef = NiceDeclaration::NiceDataDef(
+                    ddef_range,
+                    Box::new(NiceDataDef {
+                        origin: Origin::UserWritten,
+                        is_abstract,
+                        pos_check: pc,
+                        uni_check: uc,
+                        name: k,
+                        params: fpars,
+                        constructors: all,
+                    }),
+                );
+                Ok(vec![(i, sig), (j, ddef)])
+            }
+
+            InterleavedDecl::InterleavedFun {
+                num: i,
+                sig,
+                fun_clauses,
+            } => {
+                let NiceDeclaration::FunSig(r, b) = &sig else {
+                    unreachable!("InterleavedFun without a function signature")
+                };
+                let (r, is_abstract, instance, tc, cc, n) = (
+                    r.clone(),
+                    b.is_abstract,
+                    b.instance.clone(),
+                    b.term_check.clone(),
+                    b.cov_check,
+                    b.name.clone(),
+                );
+                let Some((j, dcs)) = fun_clauses else {
+                    return Ok(vec![(i, sig)]);
+                };
+                let mut dss: Vec<Declaration> = Vec::new();
+                let mut css: Vec<Clause> = Vec::new();
+                for (ds, cs) in dcs.into_vec().into_iter().rev() {
+                    dss.extend(ds.into_vec());
+                    css.extend(cs.into_vec());
+                }
+                let fdef = NiceDeclaration::FunDef(
+                    r,
+                    Box::new(FunDef {
+                        decls: List1::from_vec(dss).expect("non-empty"),
+                        is_abstract,
+                        instance,
+                        term_check: tc,
+                        cov_check: cc,
+                        name: n,
+                        clauses: List1::from_vec(css).expect("non-empty"),
+                    }),
+                );
+                Ok(vec![(i, sig), (j, fdef)])
+            }
+        }
+    }
+}
+
+/* ========================================================================== */
+/* Old-style mutual blocks                                                    */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// `mkOldMutual`: turn an old-style mutual block into a new-style mutual
+    /// block by pushing the definitions to the end.
+    ///
+    /// Returns a `NiceMutual` unless the block is empty.
+    fn mk_old_mutual(
+        &mut self,
+        kwr: KwRange,
+        ds_: Vec<NiceDeclaration>,
+    ) -> NiceResult<Option<NiceDeclaration>> {
+        let r = kwr.range().fuse(&fuse_ranges(ds_.iter().map(HasRange::range)));
+
+        let sig_names: Vec<(Range, Name, DataRecOrFun)> = ds_
+            .iter()
+            .filter_map(|d| match decl_kind(d) {
+                DeclKind::LoneSigDecl(r, k, x) => Some((r, k, x)),
+                _ => None,
+            })
+            .collect();
+        let def_names: Vec<(Name, DataRecOrFun)> = ds_
+            .iter()
+            .flat_map(|d| match decl_kind(d) {
+                DeclKind::LoneDefs(k, xs) => {
+                    xs.into_iter().map(|x| (x, k.clone())).collect::<Vec<_>>()
+                }
+                _ => Vec::new(),
+            })
+            .collect();
+        // The set difference, with equality just on names.
+        let lone_sig_names: Vec<(Range, Name, DataRecOrFun)> = sig_names
+            .iter()
+            .filter(|(_, x, _)| def_names.iter().all(|(y, _)| x != y))
+            .map(|(r, x, k)| (r.clone(), x.clone(), k.clone()))
+            .collect();
+        let sig_name_set: BTreeSet<Name> =
+            sig_names.iter().map(|(_, x, _)| x.clone()).collect();
+        let lone_def_names: BTreeSet<Name> = def_names
+            .iter()
+            .filter(|(x, _)| !sig_name_set.contains(x))
+            .map(|(x, _)| x.clone())
+            .collect();
+
+        // Turn the missing definitions into postulates.
+        let ds = self
+            .n
+            .turn_lone_signatures_into_axioms(ds_, lone_sigs_from_lone_names(lone_sig_names));
+
+        // Compute the termination, coverage and positivity checking flags for
+        // the mutual block.  (Done before the partition below, which consumes
+        // `ds`; upstream computes them afterwards, but they are pure.)
+        let tc0 = self.n.state.term_chk.clone();
+        let mut tcs = vec![tc0];
+        tcs.extend(ds.iter().map(term_check));
+        let cc0 = self.n.state.cov_chk;
+        let mut ccs = vec![cc0];
+        ccs.extend(ds.iter().map(cov_check));
+        let pc0 = self.n.state.pos_chk;
+        let mut pcs = vec![pc0];
+        pcs.extend(ds.iter().map(positivity_check_old_mutual));
+
+        // Sort the declarations in the mutual block.  Declarations of names go
+        // to the top (this includes module definitions); definitions of names go
+        // to the bottom.  Some declarations are forbidden, as their positioning
+        // could confuse the user.
+        let mut top: Vec<NiceDeclaration> = Vec::new();
+        let mut bottom: Vec<NiceDeclaration> = Vec::new();
+        for d in ds {
+            match self.old_mutual_slot(&d, &lone_def_names)? {
+                Slot::Top => top.push(d),
+                Slot::Bottom => bottom.push(d),
+                Slot::Invalid(s) => {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::NotAllowedInMutual(
+                            d.range(),
+                            s.to_owned(),
+                        ));
+                }
+            }
+        }
+
+        let tc = combine_termination_checks(&r, tcs)?;
+        let cc = combine_coverage_checks(ccs);
+        let pc = combine_positivity_checks(pcs);
+
+        top.extend(bottom);
+        Ok(List1::from_vec(top).map(|decls| {
+            NiceDeclaration::NiceMutual(
+                kwr,
+                Box::new(NiceMutual {
+                    term_check: tc,
+                    cov_check: cc,
+                    pos_check: pc,
+                    decls,
+                }),
+            )
+        }))
+    }
+
+    fn old_mutual_slot(
+        &mut self,
+        d: &NiceDeclaration,
+        lone_def_names: &BTreeSet<Name>,
+    ) -> NiceResult<Slot> {
+        use NiceDeclaration as N;
+        Ok(match d {
+            // Andreas, 2013-11-23: allow postulates in mutual blocks.
+            N::Axiom(..) => Slot::Top,
+            N::NiceField(..) => Slot::Top,
+            N::PrimitiveFunction(..) => Slot::Top,
+            // Andreas, 2019-07-23, issue #3932: nested mutual blocks are not
+            // supported.
+            N::NiceMutual(..) => Slot::Invalid("mutual blocks"),
+            // Andreas, 2018-10-29, issue #3246: we could allow modules (top),
+            // but this is potentially confusing.
+            N::NiceModule(..) => Slot::Invalid("Module definitions"),
+            // Lone constructors are only allowed in new-style mutual blocks.
+            N::NiceLoneConstructor(..) => Slot::Invalid("Lone constructors"),
+            N::NiceModuleMacro(..) => Slot::Top,
+            N::NiceOpen(..) => Slot::Top,
+            N::NiceImport(..) => Slot::Top,
+            N::NiceRecSig(..) => Slot::Top,
+            N::NiceDataSig(..) => Slot::Top,
+            // Andreas, 2017-10-09, issue #2576: keep `NiceFunClause` in, to
+            // raise the error about a missing type signature in
+            // ConcreteToAbstract rather than here.
+            // Andreas, 2026-02-28, issue #4150: sort it up to give the
+            // `MissingTypeSignature` error priority over potential `NotInScope`
+            // errors.
+            N::NiceFunClause(..) => Slot::Top,
+            N::FunSig(..) => Slot::Top,
+            N::FunDef(..) => Slot::Bottom,
+            // Andreas, 2026-02-28, issue #4150: sort lone defs up to prioritise
+            // the `MissingTypeSignature` error.
+            N::NiceDataDef(_, b) => {
+                if lone_def_names.contains(&b.name) {
+                    Slot::Top
+                } else {
+                    Slot::Bottom
+                }
+            }
+            N::NiceRecDef(_, b) => {
+                if lone_def_names.contains(&b.name) {
+                    Slot::Top
+                } else {
+                    Slot::Bottom
+                }
+            }
+            // Andreas, 2018-05-11, issue #3051: allow pattern synonyms in mutual
+            // blocks.  Andreas, 2018-10-29: we shift them to the bottom since
+            // they might refer to constructors defined in a data type just above
+            // them.
+            N::NicePatternSyn(..) => Slot::Bottom,
+            N::NiceGeneralize(..) => Slot::Top,
+            N::NiceUnquoteDecl(..) => Slot::Top,
+            N::NiceUnquoteDef(..) => Slot::Bottom,
+            N::NiceUnquoteData(..) => Slot::Top,
+            // Opaque blocks can not participate in old-style mutual recursion.
+            // If some of the definitions are opaque then they all need to be.
+            N::NiceOpaque(r, _) => {
+                return self
+                    .n
+                    .declaration_exception(DeclarationException_::OpaqueInMutual(r.clone()));
+            }
+            N::NicePragma(_, p) => match &**p {
+                // Error thrown in the type checker.
+                Pragma::OptionsPragma(..) => Slot::Top,
+                // Some builtins require a definition, and they affect type
+                // checking.  Thus, we do not handle BUILTINs in mutual blocks
+                // (at least for now).
+                Pragma::BuiltinPragma(..) => Slot::Invalid("BUILTIN pragmas"),
+                // The REWRITE pragma behaves differently before or after the
+                // definition, and affects type checking.  Thus, we refuse it
+                // here.
+                Pragma::RewritePragma(..) => Slot::Invalid("REWRITE pragmas"),
+                // Compiler pragmas are not needed for type checking, thus they
+                // can go to the bottom.
+                Pragma::ForeignPragma(..) => Slot::Bottom,
+                Pragma::CompilePragma(..) => Slot::Bottom,
+                Pragma::StaticPragma(..) => Slot::Bottom,
+                Pragma::InlinePragma(..) => Slot::Bottom,
+                Pragma::NotProjectionLikePragma(..) => Slot::Bottom,
+                Pragma::OverlapPragma(..) => Slot::Top,
+                // Error thrown in the scope checker.
+                Pragma::ImpossiblePragma(..) => Slot::Top,
+                // Does not matter, the pragma is removed.
+                Pragma::EtaPragma(..) => Slot::Top,
+                Pragma::WarningOnUsage(..) => Slot::Top,
+                Pragma::WarningOnImport(..) => Slot::Top,
+                // Only needs the name, not the definition.
+                Pragma::InjectivePragma(..) => Slot::Top,
+                Pragma::InjectiveForInferencePragma(..) => Slot::Top,
+                // Only for printing.
+                Pragma::DisplayPragma(..) => Slot::Top,
+                // The attached pragmas have already been handled at this point.
+                Pragma::CatchallPragma(..)
+                | Pragma::EtaEqualityPragma(..)
+                | Pragma::TerminationCheckPragma(..)
+                | Pragma::NoPositivityCheckPragma(..)
+                | Pragma::PolarityPragma(..)
+                | Pragma::NoUniverseCheckPragma(..)
+                | Pragma::NoCoverageCheckPragma(..) => {
+                    unreachable!("attached pragma survived into a mutual block")
+                }
+            },
+        })
+    }
+}
+
+/// Where a declaration goes in an old-style mutual block.
+enum Slot {
+    Top,
+    Bottom,
+    Invalid(&'static str),
+}
+
+/// `termCheck`.
+///
+/// Andreas, 2013-02-28 (issue #804): do not termination check a mutual block if
+/// any of its inner declarations comes with a `{-# NO_TERMINATION_CHECK #-}`.
+fn term_check(d: &NiceDeclaration) -> TerminationCheck {
+    use NiceDeclaration as N;
+    match d {
+        N::FunSig(_, b) => b.term_check.clone(),
+        N::FunDef(_, b) => b.term_check.clone(),
+        N::NiceMutual(_, b) => b.term_check.clone(),
+        N::NiceUnquoteDecl(_, b) => b.term_check.clone(),
+        N::NiceUnquoteDef(_, b) => b.term_check.clone(),
+        _ => TerminationCheck::TerminationCheck,
+    }
+}
+
+/// `covCheck`.
+fn cov_check(d: &NiceDeclaration) -> CoverageCheck {
+    use NiceDeclaration as N;
+    match d {
+        N::FunSig(_, b) => b.cov_check,
+        N::FunDef(_, b) => b.cov_check,
+        N::NiceMutual(_, b) => b.cov_check,
+        N::NiceUnquoteDecl(_, b) => b.cov_check,
+        N::NiceUnquoteDef(_, b) => b.cov_check,
+        _ => CoverageCheck::YesCoverageCheck,
+    }
+}
+
+/// `positivityCheckOldMutual`.
+///
+/// ASR (26 December 2015): do not positivity check a mutual block if any of its
+/// inner declarations comes with a `NO_POSITIVITY_CHECK` pragma.  See issue
+/// #1614.
+fn positivity_check_old_mutual(d: &NiceDeclaration) -> PositivityCheck {
+    use NiceDeclaration as N;
+    match d {
+        N::NiceDataDef(_, b) => b.pos_check,
+        N::NiceDataSig(_, b) => b.pos_check,
+        N::NiceMutual(_, b) => b.pos_check,
+        N::NiceRecSig(_, b) => b.pos_check,
+        N::NiceRecDef(_, b) => b.pos_check,
+        _ => PositivityCheck::YesPositivityCheck,
+    }
+}
+
+/* ========================================================================== */
+/* abstract / private / instance / macro blocks                               */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// `abstractBlock`.
+    ///
+    /// Deviation: upstream returns the *unmodified* list when nothing was marked
+    /// dirty, which persistent data structures make free; here the modified copy
+    /// is built separately and thrown away in that case.
+    fn abstract_block(
+        &mut self,
+        r: KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let mut ds_ = ds.clone();
+        let any_change = self.mk_abstract_all(&r, &mut ds_)?;
+        // Hack to avoid failing on inherited abstract blocks in where clauses.
+        let inherited = r.null();
+        if any_change {
+            Ok(ds_)
+        } else {
+            if !inherited {
+                self.n
+                    .declaration_warning(DeclarationWarning_::UselessAbstract(r));
+            }
+            Ok(ds)
+        }
+    }
+
+    /// `privateBlock`.
+    fn private_block(
+        &mut self,
+        r: KwRange,
+        o: Origin,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let mut ds_ = ds.clone();
+        let any_change = self.mk_private_all(&r, o, &mut ds_)?;
+        // Warn if a user-written `private` does not accomplish anything.
+        if o == Origin::UserWritten {
+            // Andreas, 2025-03-29: a user-written `private` is useless in
+            // anonymous `where` modules, since Agda automatically inserts a
+            // `private` there.
+            let warn = if any_change {
+                self.n.env.checking_where == crate::concrete::WhereClause_::AnyWhere_
+            } else {
+                true
+            };
+            if warn {
+                self.n
+                    .declaration_warning(DeclarationWarning_::UselessPrivate(r));
+            }
+        }
+        Ok(if any_change { ds_ } else { ds })
+    }
+
+    /// `instanceBlock`.
+    fn instance_block(
+        &mut self,
+        r: KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let mut ds_ = ds.clone();
+        let any_change = ds_.iter_mut().fold(false, |acc, d| mk_instance(&r, d) || acc);
+        if any_change {
+            Ok(ds_)
+        } else {
+            self.n
+                .declaration_warning(DeclarationWarning_::UselessInstance(r));
+            Ok(ds)
+        }
+    }
+
+    /// `macroBlock`.
+    fn macro_block(
+        &mut self,
+        r: KwRange,
+        ds: Vec<NiceDeclaration>,
+    ) -> NiceResult<Vec<NiceDeclaration>> {
+        let mut ds_ = ds.clone();
+        let mut any_change = false;
+        for d in ds_.iter_mut() {
+            any_change |= self.mk_macro(d)?;
+        }
+        if any_change {
+            Ok(ds_)
+        } else {
+            self.n.declaration_warning(DeclarationWarning_::UselessMacro(r));
+            Ok(ds)
+        }
+    }
+
+    /// The `MakeMacro NiceDeclaration` instance.
+    fn mk_macro(&mut self, d: &mut NiceDeclaration) -> NiceResult<bool> {
+        match d {
+            NiceDeclaration::FunSig(_, b) => {
+                b.macro_ = IsMacro::MacroDef;
+                Ok(true)
+            }
+            NiceDeclaration::FunDef(..) => Ok(false),
+            d => self
+                .n
+                .declaration_exception(DeclarationException_::BadMacroDef(Box::new(d.clone()))),
+        }
+    }
+
+    /// The `MakeAbstract [NiceDeclaration]` instance.
+    fn mk_abstract_all(
+        &mut self,
+        kwr: &KwRange,
+        ds: &mut [NiceDeclaration],
+    ) -> NiceResult<bool> {
+        let mut dirty = false;
+        for d in ds.iter_mut() {
+            dirty |= self.mk_abstract(kwr, d)?;
+        }
+        Ok(dirty)
+    }
+
+    /// Make a declaration abstract.
+    ///
+    /// Returns whether there was a declaration that could be made abstract; if
+    /// no abstraction is taking place, we want to complain about
+    /// `UselessAbstract`.
+    fn mk_abstract(&mut self, kwr: &KwRange, d: &mut NiceDeclaration) -> NiceResult<bool> {
+        use NiceDeclaration as N;
+        Ok(match d {
+            N::NiceMutual(_, b) => {
+                let mut ds = std::mem::take(&mut b.decls).into_vec();
+                let dirty = self.mk_abstract_all(kwr, &mut ds)?;
+                b.decls = List1::from_vec(ds).expect("non-empty");
+                dirty
+            }
+            N::NiceLoneConstructor(_, ds) => self.mk_abstract_all(kwr, ds)?,
+            N::FunDef(_, b) => {
+                let dirty = set_abstract(&mut b.is_abstract);
+                let mut cs = std::mem::take(&mut b.clauses).into_vec();
+                let dirty2 = self.mk_abstract_clauses(kwr, &mut cs)?;
+                b.clauses = List1::from_vec(cs).expect("non-empty");
+                dirty || dirty2
+            }
+            N::NiceDataDef(_, b) => {
+                let dirty = set_abstract(&mut b.is_abstract);
+                let dirty2 = self.mk_abstract_all(kwr, &mut b.constructors)?;
+                dirty || dirty2
+            }
+            N::NiceRecDef(_, b) => set_abstract(&mut b.is_abstract),
+            N::NiceFunClause(_, b) => set_abstract(&mut b.is_abstract),
+            // The following declarations have an `IsAbstract` field but are not
+            // really definitions, so we do not count them into the declarations
+            // that can be made abstract (thus, do not notify progress).
+            N::Axiom(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                false
+            }
+            N::FunSig(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                false
+            }
+            N::NiceRecSig(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                false
+            }
+            N::NiceDataSig(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                false
+            }
+            N::NiceField(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                false
+            }
+            N::PrimitiveFunction(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                false
+            }
+            // Andreas, 2016-07-17: it does have an effect on unquoted defs.
+            // Need to set the updater state to dirty!
+            N::NiceUnquoteDecl(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                true
+            }
+            N::NiceUnquoteDef(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                true
+            }
+            N::NiceUnquoteData(_, b) => {
+                b.is_abstract = IsAbstract::AbstractDef;
+                true
+            }
+            N::NiceModule(..) | N::NiceModuleMacro(..) | N::NicePragma(..) => false,
+            N::NiceOpen(..) => {
+                if !kwr.null() {
+                    let r = d.range();
+                    self.n
+                        .declaration_warning(DeclarationWarning_::OpenImportAbstract(
+                            r,
+                            kwr.clone(),
+                            OpenOrImport::OpenNotImport,
+                        ));
+                }
+                false
+            }
+            N::NiceImport(..) => {
+                if !kwr.null() {
+                    let r = d.range();
+                    self.n
+                        .declaration_warning(DeclarationWarning_::OpenImportAbstract(
+                            r,
+                            kwr.clone(),
+                            OpenOrImport::ImportMayOpen,
+                        ));
+                }
+                false
+            }
+            N::NicePatternSyn(..) | N::NiceGeneralize(..) => false,
+            N::NiceOpaque(_, b) => self.mk_abstract_all(kwr, &mut b.decls)?,
+        })
+    }
+
+    fn mk_abstract_clauses(&mut self, kwr: &KwRange, cs: &mut [Clause]) -> NiceResult<bool> {
+        let mut dirty = false;
+        for c in cs.iter_mut() {
+            dirty |= mk_abstract_where(&mut c.where_clause);
+            dirty |= self.mk_abstract_clauses(kwr, &mut c.with_clauses)?;
+        }
+        Ok(dirty)
+    }
+
+    /// The `MakePrivate [NiceDeclaration]` instance.
+    fn mk_private_all(
+        &mut self,
+        kwr: &KwRange,
+        o: Origin,
+        ds: &mut [NiceDeclaration],
+    ) -> NiceResult<bool> {
+        let mut dirty = false;
+        for d in ds.iter_mut() {
+            dirty |= self.mk_private(kwr, o, d)?;
+        }
+        Ok(dirty)
+    }
+
+    /// Make a declaration private.
+    ///
+    /// Andreas, 2012-11-17: returns whether there was a declaration that could
+    /// be privatized.  If no privatization is taking place, we want to complain
+    /// about `UselessPrivate`.
+    fn mk_private(
+        &mut self,
+        kwr: &KwRange,
+        o: Origin,
+        d: &mut NiceDeclaration,
+    ) -> NiceResult<bool> {
+        use NiceDeclaration as N;
+        Ok(match d {
+            N::NiceMutual(_, b) => {
+                let mut ds = std::mem::take(&mut b.decls).into_vec();
+                let dirty = self.mk_private_all(kwr, o, &mut ds)?;
+                b.decls = List1::from_vec(ds).expect("non-empty");
+                dirty
+            }
+            N::NiceOpaque(_, b) => self.mk_private_all(kwr, o, &mut b.decls)?,
+            N::NicePragma(..) => false,
+            N::NiceOpen(_, b) => {
+                if !kwr.null() {
+                    if let Some(kwr_public) = b.directive.public_open.clone() {
+                        let r = d.range();
+                        self.n
+                            .declaration_warning(DeclarationWarning_::OpenImportPrivate(
+                                r,
+                                kwr_public,
+                                kwr.clone(),
+                                OpenOrImport::OpenNotImport,
+                            ));
+                    }
+                }
+                false
+            }
+            N::NiceImport(b) => {
+                if !kwr.null() {
+                    if let Some(kwr_public) = b.directive.public_open.clone() {
+                        let r = d.range();
+                        self.n
+                            .declaration_warning(DeclarationWarning_::OpenImportPrivate(
+                                r,
+                                kwr_public,
+                                kwr.clone(),
+                                OpenOrImport::ImportMayOpen,
+                            ));
+                    }
+                }
+                false
+            }
+            // Andreas, 2016-07-08, issue #2089: we need to propagate `private`
+            // to the named where modules.
+            N::FunDef(_, b) => {
+                let mut cs = std::mem::take(&mut b.clauses).into_vec();
+                let dirty = mk_private_clauses(kwr, o, &mut cs);
+                b.clauses = List1::from_vec(cs).expect("non-empty");
+                dirty
+            }
+            // Issue #7998: constructors cannot be private.
+            N::NiceLoneConstructor(..)
+            | N::NiceDataDef(..)
+            | N::NiceRecDef(..)
+            | N::NiceUnquoteData(..) => false,
+            d => match d.access_mut() {
+                Some(p) => set_private(kwr, o, p),
+                None => false,
+            },
+        })
+    }
+}
+
+/// The `MakeAbstract IsAbstract` instance.
+fn set_abstract(a: &mut IsAbstract) -> bool {
+    match a {
+        IsAbstract::AbstractDef => false,
+        IsAbstract::ConcreteDef => {
+            *a = IsAbstract::AbstractDef;
+            true
+        }
+    }
+}
+
+/// The `MakePrivate Access` instance.
+fn set_private(kwr: &KwRange, o: Origin, p: &mut Access) -> bool {
+    match p {
+        Access::PrivateAccess(..) => false,
+        Access::PublicAccess => {
+            *p = Access::PrivateAccess(kwr.clone(), o);
+            true
+        }
+    }
+}
+
+/// The `MakeAbstract WhereClause` instance: the contents of a `where` clause are
+/// abstract if the parent is.
+///
+/// These are inherited `abstract` blocks, indicated by an empty range for the
+/// `abstract` keyword.
+fn mk_abstract_where(wh: &mut WhereClause) -> bool {
+    match wh {
+        WhereClause::NoWhere => false,
+        WhereClause::AnyWhere(_, ds) => {
+            let ds = std::mem::take(ds);
+            let inner = Declaration::Abstract(KwRange::empty(), ds);
+            if let WhereClause::AnyWhere(_, slot) = wh {
+                *slot = Box::new([inner]);
+            }
+            true
+        }
+        WhereClause::SomeWhere(_, b) => {
+            let ds = std::mem::take(&mut b.decls);
+            b.decls = Box::new([Declaration::Abstract(KwRange::empty(), ds)]);
+            true
+        }
+    }
+}
+
+/// The `MakePrivate Clause` instance.
+fn mk_private_clauses(kwr: &KwRange, o: Origin, cs: &mut [Clause]) -> bool {
+    let mut dirty = false;
+    for c in cs.iter_mut() {
+        dirty |= mk_private_where(kwr, o, &mut c.where_clause);
+        dirty |= mk_private_clauses(kwr, o, &mut c.with_clauses);
+    }
+    dirty
+}
+
+/// The `MakePrivate WhereClause` instance.
+fn mk_private_where(kwr: &KwRange, o: Origin, wh: &mut WhereClause) -> bool {
+    match wh {
+        WhereClause::NoWhere => false,
+        // `where`-declarations are protected behind an anonymous module, thus
+        // they are effectively private by default.
+        WhereClause::AnyWhere(..) => false,
+        // Andreas, 2016-07-08: a named `where` module is private if the parent
+        // function is private.  The contents of this module are not private,
+        // unless declared so; thus, we do not recurse into the declarations.
+        WhereClause::SomeWhere(_, b) => set_private(kwr, o, &mut b.access),
+    }
+}
+
+/// Make a declaration eligible for instance search (`mkInstance`).
+fn mk_instance(r0: &KwRange, d: &mut NiceDeclaration) -> bool {
+    use NiceDeclaration as N;
+    match d {
+        N::NiceMutual(_, b) => b
+            .decls
+            .iter_mut()
+            .fold(false, |acc, d| mk_instance(r0, d) || acc),
+        N::NiceLoneConstructor(_, ds) => {
+            ds.iter_mut().fold(false, |acc, d| mk_instance(r0, d) || acc)
+        }
+        N::NiceOpaque(_, b) => b
+            .decls
+            .iter_mut()
+            .fold(false, |acc, d| mk_instance(r0, d) || acc),
+        N::NiceFunClause(..) => false,
+        // Field instances are handled by the parser.
+        N::NiceField(..) => false,
+        d => match d.is_instance_mut() {
+            Some(i) => set_instance(r0, i),
+            None => false,
+        },
+    }
+}
+
+/// `setInstance`.
+fn set_instance(r0: &KwRange, i: &mut IsInstance) -> bool {
+    match i {
+        IsInstance::InstanceDef(_) => false,
+        IsInstance::NotInstanceDef => {
+            *i = IsInstance::InstanceDef(r0.clone());
+            true
+        }
+    }
+}
+
+/* ========================================================================== */
+/* Parameters, tactics and rewrite attributes                                 */
+/* ========================================================================== */
+
+impl Nicifier<'_> {
+    /// `niceDefParameters`: check data/record definition parameters for parts
+    /// that are not allowed (allowed, if at all, in data/record signatures).
+    fn nice_def_parameters(
+        &mut self,
+        data_or_rec: DataOrRecordBare,
+        ps: Parameters,
+    ) -> NiceResult<DefParameters> {
+        let mut out = Vec::new();
+        for p in ps.into_vec() {
+            match p {
+                crate::concrete::LamBinding::DomainFree(x) => {
+                    out.push(self.strip_def_parameter(data_or_rec, *x)?);
+                }
+                crate::concrete::LamBinding::DomainFull(t) => match *t {
+                    crate::concrete::TypedBinding::TBind(_, b) => {
+                        self.warn_def_parameter(data_or_rec, b.ty.range(), "parameter type");
+                        for x in b.binders.into_vec() {
+                            out.push(self.strip_def_parameter(data_or_rec, x)?);
+                        }
+                    }
+                    crate::concrete::TypedBinding::TLet(r, _) => {
+                        self.warn_def_parameter(data_or_rec, r, "parameter `let'");
+                    }
+                },
+            }
+        }
+        Ok(out.into_boxed_slice())
+    }
+
+    fn warn_def_parameter(&mut self, data_or_rec: DataOrRecordBare, r: Range, what: &str) {
+        self.n
+            .declaration_warning(DeclarationWarning_::InvalidDataOrRecDefParameter(
+                r,
+                data_or_rec,
+                what.to_owned(),
+                "(note: parameters may not repeat information from signature)".to_owned(),
+            ));
+    }
+
+    fn strip_def_parameter(
+        &mut self,
+        data_or_rec: DataOrRecordBare,
+        x: crate::common::NamedArg<crate::concrete::Binder>,
+    ) -> NiceResult<crate::common::WithHiding<crate::common::Named_<Name>>> {
+        let info = x.info;
+        let named = x.thing;
+        let binder = named.thing;
+        if !info.modality.null() {
+            self.warn_def_parameter(data_or_rec, info.modality_range(), "parameter modality");
+        }
+        if !info.annotation.null() {
+            self.warn_def_parameter(data_or_rec, Range::None, "parameter annotation");
+        }
+        if let Some(p) = &binder.pattern {
+            self.warn_def_parameter(data_or_rec, p.range(), "pattern attached to parameter");
+        }
+        if !binder.name.tactic.is_empty() {
+            let r = binder
+                .name
+                .tactic
+                .the_tactic_attribute()
+                .map_or(Range::None, HasRange::range);
+            self.warn_def_parameter(data_or_rec, r, "tactic argument");
+        }
+        debug_assert!(
+            binder.name.fixity == Fixity_::NONE,
+            "fixity on a data/record definition parameter"
+        );
+        Ok(crate::common::WithHiding::new(
+            info.hiding,
+            crate::common::Named::new(named.name, binder.name.name),
+        ))
+    }
+
+    /// `dropTactic`: make sure that the `TacticAttribute` is empty.
+    fn drop_tactic(&mut self, tac: &TacticAttribute) {
+        if let Some(re) = tac.the_tactic_attribute() {
+            self.n
+                .declaration_warning(DeclarationWarning_::InvalidTacticAttribute(re.range()));
+        }
+    }
+
+    /// `dropRew`: ensure there is no local rewrite attribute.
+    fn drop_rew<A: LensRewriteAnn>(&mut self, mut info: A) -> A {
+        if is_rewrite(&info) {
+            let r = info.get_rewrite_ann().range();
+            self.n
+                .declaration_warning(DeclarationWarning_::InvalidRewriteAttribute(r));
+            info.set_rewrite_ann(RewriteAnn::IsNotRewrite);
+        }
+        info
+    }
+}

@@ -601,7 +601,7 @@ impl SetRange for PatInfo {
 }
 
 /// `ConPatInfo`: what a constructor or record pattern remembers.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ConPatInfo {
     /// `conPatOrigin`: did the user write this constructor pattern, or did it
     /// come from eta-expanding an implicit one?
@@ -615,6 +615,18 @@ pub struct ConPatInfo {
 impl ConPatInfo {
     pub fn new(origin: ConOrigin, info: PatInfo, lazy: ConPatLazy) -> ConPatInfo {
         ConPatInfo { origin, info, lazy }
+    }
+}
+
+/// Upstream has no `Null ConPatInfo`; this is the value the port uses where
+/// a constructor pattern is generated rather than written.
+impl Default for ConPatInfo {
+    fn default() -> ConPatInfo {
+        ConPatInfo {
+            origin: ConOrigin::ConOSystem,
+            info: PatInfo::default(),
+            lazy: ConPatLazy::ConPatEager,
+        }
     }
 }
 

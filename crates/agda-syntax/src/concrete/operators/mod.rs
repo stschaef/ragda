@@ -95,7 +95,6 @@ use crate::notation::{
     notation_kind, string_parts, NewNotation, Notation, NotationKind, NotationPart,
     NotationSection,
 };
-use crate::position::HasRange;
 use agda_utils::{intern, List1, Symbol};
 
 use monad::{Cont, MemoKey, Pos, PrecedenceKey, St};
@@ -1357,7 +1356,7 @@ pub fn always_build_parsers<E: IsExpr + 'static>(
     /* -- Assemble the grammar -- */
 
     let mut sections: Vec<SectInfo> = Vec::new();
-    let mut push = |s: &NotationSection<a::Name>, sections: &mut Vec<SectInfo>| -> usize {
+    let push = |s: &NotationSection<a::Name>, sections: &mut Vec<SectInfo>| -> usize {
         sections.push(sect_info(s, parse_sections));
         sections.len() - 1
     };
@@ -2116,5 +2115,591 @@ pub fn full_paren_<E: IsExpr>(e: E) -> E {
             par(E::un_expr_view(ExprView::OpAppV(x, ns, es)))
         }
         ExprView::LamV(bs, body) => par(E::un_expr_view(ExprView::LamV(bs, full_paren(body)))),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstract_syntax::name::NameId;
+    use crate::common::ModuleNameHash;
+    use crate::concrete::name::{string_name_parts, NameInScope};
+    use crate::fixity::{Fixity, Fixity_};
+    use crate::notation::syntax_of;
+    use crate::position::Range;
+
+    /* ---- building concrete syntax ---- */
+
+    fn cname(s: &str) -> Name {
+        Name::Name {
+            range: Range::None,
+            in_scope: NameInScope::InScope,
+            parts: string_name_parts(s),
+        }
+    }
+
+    fn qn(s: &str) -> QName {
+        QName::QName(cname(s))
+    }
+
+    fn ident(s: &str) -> Expr {
+        Expr::Ident(Box::new(qn(s)))
+    }
+
+    fn aname(s: &str) -> a::Name {
+        a::Name::make(
+            NameId(s.len() as u64, ModuleNameHash::NONE),
+            cname(s),
+            Range::None,
+            Fixity_::NONE,
+            false,
+        )
+    }
+
+    fn fixity(level: f64, assoc: Associativity) -> Fixity {
+        Fixity::new(Range::None, FixityLevel::related(level), assoc)
+    }
+
+    /// An operator, i.e. a name with holes and a fixity declaration.
+    fn op(name: &str, f: Fixity) -> NewNotation {
+        let n = cname(name);
+        NewNotation {
+            name: QName::QName(n.clone()),
+            names: List1::singleton(aname(name)),
+            fixity: f,
+            notation: syntax_of(&n),
+            is_operator: true,
+        }
+    }
+
+    /// A plain name with no notation of its own.
+    fn plain(name: &str) -> NewNotation {
+        let n = cname(name);
+        NewNotation {
+            name: QName::QName(n.clone()),
+            names: List1::singleton(aname(name)),
+            fixity: Fixity::NONE,
+            notation: syntax_of(&n),
+            is_operator: true,
+        }
+    }
+
+    /* ---- a hand-built scope ---- */
+
+    /// A [`NotationsInScope`] built by hand, standing in for the scope checker.
+    struct TestScope {
+        /// Everything in scope, operators included.
+        all: Vec<NewNotation>,
+        /// Which of them are constructor-like.
+        constructors: BTreeSet<QName>,
+        /// Which of them are record fields.
+        fields: BTreeSet<QName>,
+    }
+
+    impl TestScope {
+        fn new(mut all: Vec<NewNotation>) -> TestScope {
+            // Upstream reads the notations out of a `Map` keyed by `QName`, so
+            // they arrive in `Ord` order; the order is observable, because it
+            // decides the order of the alternatives in an ambiguity report.
+            all.sort_by(|x, y| x.name.cmp(&y.name));
+            TestScope {
+                all,
+                constructors: BTreeSet::new(),
+                fields: BTreeSet::new(),
+            }
+        }
+    }
+
+    impl NotationsInScope for TestScope {
+        fn has_operators(&self, _names: &BTreeSet<QName>) -> bool {
+            true
+        }
+
+        fn local_names(
+            &self,
+            _names: &BTreeSet<QName>,
+            kind: ExprKind,
+            top: Option<&QName>,
+        ) -> (Vec<QName>, Vec<NewNotation>) {
+            let keep = |n: &NewNotation| match kind {
+                ExprKind::IsExpr | ExprKind::IsPattern(DisplayLHS::YesDisplayLHS) => true,
+                ExprKind::IsPattern(DisplayLHS::NoDisplayLHS) => {
+                    self.constructors.contains(&n.name)
+                        || self.fields.contains(&n.name)
+                        || top == Some(&n.name)
+                }
+            };
+            let ns: Vec<&NewNotation> = self.all.iter().filter(|n| keep(n)).collect();
+            (
+                ns.iter().map(|n| n.name.clone()).collect(),
+                ns.into_iter()
+                    .filter(|n| !n.notation.is_empty())
+                    .cloned()
+                    .map(NewNotation::use_default_fixity)
+                    .collect(),
+            )
+        }
+
+        fn defined_names(
+            &self,
+            _names: &BTreeSet<QName>,
+            kinds: &[KindOfName],
+        ) -> Vec<List1<NewNotation>> {
+            self.all
+                .iter()
+                .filter(|n| {
+                    (kinds.contains(&KindOfName::ConName) && self.constructors.contains(&n.name))
+                        || (kinds.contains(&KindOfName::FldName) && self.fields.contains(&n.name))
+                })
+                .cloned()
+                .map(NewNotation::use_default_fixity)
+                .map(List1::singleton)
+                .collect()
+        }
+    }
+
+    /* ---- rendering, for readable assertions ---- */
+
+    fn show(e: &Expr) -> String {
+        match e {
+            Expr::Ident(q) => q.to_string(),
+            Expr::App(_, b) => format!("({} {})", show(&b.fun), show(named_arg(&b.arg))),
+            Expr::OpApp(_, b) => {
+                let mut s = format!("({}", b.name);
+                for a in b.args.iter() {
+                    match named_arg(a) {
+                        MaybePlaceholder::Placeholder(_) => s.push_str(" _"),
+                        MaybePlaceholder::NoPlaceholder(_, o) => match o {
+                            crate::concrete::OpApp::Ordinary(x) => {
+                                s.push(' ');
+                                s.push_str(&show(x));
+                            }
+                            crate::concrete::OpApp::SyntaxBindingLambda(_, b) => {
+                                s.push_str(" (\\ ");
+                                s.push_str(&show(&b.body));
+                                s.push(')');
+                            }
+                        },
+                    }
+                }
+                s.push(')');
+                s
+            }
+            Expr::Paren(_, x) => format!("[{}]", show(x)),
+            Expr::Underscore(_, _) => "_".to_string(),
+            _ => "?".to_string(),
+        }
+    }
+
+    /// Parse a whitespace-separated list of identifiers, returning the
+    /// renderings of every parse, in the order the parser found them.
+    fn parses(scope: &TestScope, input: &str) -> Vec<String> {
+        let es: Vec<Expr> = input.split_whitespace().map(ident).collect();
+        let names: BTreeSet<QName> = expr_names(&es);
+        let p = always_build_parsers::<Expr>(scope, ExprKind::IsExpr, None, &names);
+        p.parse(es).iter().map(show).collect()
+    }
+
+    /* ---- the tests ---- */
+
+    #[test]
+    fn plain_application_is_left_nested() {
+        let s = TestScope::new(vec![plain("f"), plain("a"), plain("b")]);
+        assert_eq!(parses(&s, "f a b"), vec!["((f a) b)".to_string()]);
+    }
+
+    #[test]
+    fn infixl_associates_to_the_left() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert_eq!(parses(&s, "a + b + c"), vec!["(_+_ (_+_ a b) c)".to_string()]);
+    }
+
+    #[test]
+    fn infixr_associates_to_the_right() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::RightAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert_eq!(parses(&s, "a + b + c"), vec!["(_+_ a (_+_ b c))".to_string()]);
+    }
+
+    /// `infix 20 _+_` cannot chain with itself: `nonAssoc` is `higher op
+    /// higher`, and `higher` is the level above.
+    #[test]
+    fn a_non_associative_operator_does_not_chain() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::NonAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert_eq!(parses(&s, "a + b"), vec!["(_+_ a b)".to_string()]);
+        assert!(parses(&s, "a + b + c").is_empty());
+    }
+
+    /// Observed from `agda 2.9.0`: `infix 5 _+_` and `infix 5 _*_` make
+    /// `a + b * c` *unparseable*, not ambiguous.
+    #[test]
+    fn two_non_associative_operators_at_one_level_do_not_mix() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(5.0, Associativity::NonAssoc)),
+            op("_*_", fixity(5.0, Associativity::NonAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert!(parses(&s, "a + b * c").is_empty());
+    }
+
+    /// Likewise `infixl 5` and `infixr 5`; cf. Agda's
+    /// `test/Fail/Same-Precedence-Different-Associativity.agda`.
+    #[test]
+    fn left_and_right_associative_at_one_level_do_not_mix() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(5.0, Associativity::LeftAssoc)),
+            op("_*_", fixity(5.0, Associativity::RightAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert!(parses(&s, "a + b * c").is_empty());
+    }
+
+    #[test]
+    fn precedence_binds_the_tighter_operator_first() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(6.0, Associativity::LeftAssoc)),
+            op("_*_", fixity(7.0, Associativity::LeftAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert_eq!(parses(&s, "a + b * c"), vec!["(_+_ a (_*_ b c))".to_string()]);
+        assert_eq!(parses(&s, "a * b + c"), vec!["(_+_ (_*_ a b) c)".to_string()]);
+    }
+
+    /// Observed from `agda 2.9.0`: prefix operators compose with prefix
+    /// operators and postfix with postfix, at one and the same level, but a
+    /// prefix and a postfix operator of the same level cannot be mixed.
+    #[test]
+    fn prefix_and_postfix_at_one_level() {
+        let s = TestScope::new(vec![
+            op("-_", fixity(20.0, Associativity::NonAssoc)),
+            op("_!", fixity(20.0, Associativity::NonAssoc)),
+            plain("n"),
+        ]);
+        assert_eq!(parses(&s, "- - - n").len(), 1);
+        assert_eq!(parses(&s, "n ! ! !").len(), 1);
+        assert!(parses(&s, "- n !").is_empty());
+    }
+
+    /// A weaker prefix operator does reach over a tighter infix one.
+    #[test]
+    fn a_weaker_prefix_operator_scopes_over_an_infix_one() {
+        let s = TestScope::new(vec![
+            op("-_", fixity(10.0, Associativity::NonAssoc)),
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("a"),
+            plain("b"),
+        ]);
+        assert_eq!(parses(&s, "- a + b"), vec!["(-_ (_+_ a b))".to_string()]);
+    }
+
+    /// A closed notation is an atom, so it may appear anywhere an atom may.
+    #[test]
+    fn closed_notations_are_atoms() {
+        let s = TestScope::new(vec![
+            op("[[_]]", Fixity::NONE),
+            op("_+_", fixity(6.0, Associativity::LeftAssoc)),
+            plain("a"),
+            plain("b"),
+        ]);
+        assert_eq!(
+            parses(&s, "[[ a + b ]]"),
+            vec!["([[_]] (_+_ a b))".to_string()]
+        );
+        assert_eq!(
+            parses(&s, "[[ a ]] + b"),
+            vec!["(_+_ ([[_]] a) b)".to_string()]
+        );
+    }
+
+    /// The headline case: `if_then_` and `if_then_else_` both match, and the
+    /// parser must find *both* parses rather than stopping at the first.
+    /// Cf. Agda's `test/Fail/AmbiguousParseForApplication.agda`.
+    #[test]
+    fn ambiguity_is_detected_not_short_circuited() {
+        let s = TestScope::new(vec![
+            op("if_then_else_", fixity(0.0, Associativity::NonAssoc)),
+            op("if_then_", fixity(0.0, Associativity::NonAssoc)),
+            plain("x"),
+        ]);
+        let rs = parses(&s, "if x then if x then x else x");
+        // `agda 2.9.0` reports exactly these two, in this order:
+        //     if x then (if x then x else x)
+        //     if x then (if x then x) else x
+        assert_eq!(
+            rs,
+            vec![
+                "(if_then_ x (if_then_else_ x x x))".to_string(),
+                "(if_then_else_ x (if_then_ x x) x)".to_string(),
+            ]
+        );
+    }
+
+    /// Agda issue #307: a name part is not reserved, so `then` can be both a
+    /// name part of `_then_` and an identifier — and then the application is
+    /// genuinely ambiguous.  Observed from `agda 2.9.0`.
+    #[test]
+    fn an_operator_part_may_also_be_an_identifier() {
+        let s = TestScope::new(vec![
+            op("_then_", fixity(5.0, Associativity::LeftAssoc)),
+            plain("then"),
+            plain("x"),
+        ]);
+        // `agda 2.9.0` reports exactly these two, in this order:
+        //     (x then) x
+        //     _then_ x x
+        assert_eq!(
+            parses(&s, "x then x"),
+            vec!["((x then) x)".to_string(), "(_then_ x x)".to_string()]
+        );
+    }
+
+    /// With the identifier `then` *not* in scope there is only one parse: the
+    /// name part cannot be used as an atom.
+    #[test]
+    fn an_operator_part_alone_is_not_an_atom() {
+        let s = TestScope::new(vec![
+            op("_then_", fixity(5.0, Associativity::LeftAssoc)),
+            plain("x"),
+        ]);
+        assert_eq!(parses(&s, "x then x"), vec!["(_then_ x x)".to_string()]);
+    }
+
+    /* ---- sections ---- */
+
+    #[test]
+    fn sections() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(5.0, Associativity::LeftAssoc)),
+            plain("a"),
+            plain("b"),
+        ]);
+        // A left section `_+ b`: the operator with its left argument missing.
+        assert_eq!(parses(&s, "_+ b"), vec!["(_+_ _ b)".to_string()]);
+        // A right section `a +_`.
+        assert_eq!(parses(&s, "a +_"), vec!["(_+_ a _)".to_string()]);
+        // `_+_` with both arguments missing is just the name.
+        assert_eq!(parses(&s, "_+_"), vec!["_+_".to_string()]);
+    }
+
+    /// A section of a three-hole operator, with an interior hole left open.
+    #[test]
+    fn interior_sections() {
+        let s = TestScope::new(vec![
+            op("_[_]=_", fixity(5.0, Associativity::NonAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        assert_eq!(
+            parses(&s, "a [ b ]= c"),
+            vec!["(_[_]=_ a b c)".to_string()]
+        );
+        assert_eq!(parses(&s, "a [_]= c"), vec!["(_[_]=_ a _ c)".to_string()]);
+        assert_eq!(parses(&s, "_[ b ]= c"), vec!["(_[_]=_ _ b c)".to_string()]);
+        assert_eq!(parses(&s, "a [ b ]=_"), vec!["(_[_]=_ a b _)".to_string()]);
+    }
+
+    /// A section does not lift out of a surrounding application; observed from
+    /// `agda 2.9.0` (`f _+ a` is a parse error, `f (_+ a)` is not).
+    #[test]
+    fn a_section_is_not_an_argument() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(5.0, Associativity::LeftAssoc)),
+            plain("f"),
+            plain("a"),
+        ]);
+        assert!(parses(&s, "f _+ a").is_empty());
+    }
+
+    /* ---- qualified names ---- */
+
+    #[test]
+    fn a_qualified_operator_part_is_matched_by_rendering() {
+        let m = cname("M");
+        let plus = cname("_+_");
+        let notation = syntax_of(&plus);
+        let n = NewNotation {
+            name: QName::Qual(m.clone(), Box::new(QName::QName(plus))),
+            names: List1::singleton(aname("_+_")),
+            fixity: fixity(5.0, Associativity::LeftAssoc),
+            notation,
+            is_operator: true,
+        };
+        let s = TestScope::new(vec![n, plain("a"), plain("b")]);
+        let es = vec![
+            ident("a"),
+            Expr::Ident(Box::new(QName::Qual(
+                m,
+                Box::new(QName::QName(cname("+"))),
+            ))),
+            ident("b"),
+        ];
+        let names = expr_names(&es);
+        let p = always_build_parsers::<Expr>(&s, ExprKind::IsExpr, None, &names);
+        let rs: Vec<String> = p.parse(es).iter().map(show).collect();
+        assert_eq!(rs, vec!["(M._+_ a b)".to_string()]);
+    }
+
+    /* ---- the memoisation contract ---- */
+
+    /// A chain of `n` left-associative operators must stay cheap.  Without the
+    /// memo table `postLefts` would not even terminate; with it, and with a
+    /// grammar that admits exactly one parse, the work is linear in `n`.
+    #[test]
+    fn left_recursion_is_linear() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("a"),
+        ]);
+        for n in [1usize, 2, 4, 8, 16, 32, 64] {
+            let input = std::iter::repeat("a")
+                .take(n + 1)
+                .collect::<Vec<_>>()
+                .join(" + ");
+            let rs = parses(&s, &input);
+            assert_eq!(rs.len(), 1, "n = {n}");
+        }
+    }
+
+    /// A grammar with several precedence levels must not cost exponentially in
+    /// the number of levels.  Six levels over a 21-token input finishes
+    /// instantly with the memo table and would not without it.
+    #[test]
+    fn many_precedence_levels_stay_cheap() {
+        let mut ns = vec![plain("a")];
+        let ops = ["_+_", "_*_", "_^_", "_%_", "_$_", "_#_"];
+        for (i, o) in ops.iter().enumerate() {
+            ns.push(op(o, fixity(10.0 + i as f64, Associativity::LeftAssoc)));
+        }
+        let s = TestScope::new(ns);
+        let mut input = String::from("a");
+        for i in 0..10 {
+            input.push_str(&format!(" {} a", &ops[i % ops.len()][1..2]));
+        }
+        let t = std::time::Instant::now();
+        let rs = parses(&s, &input);
+        assert_eq!(rs.len(), 1, "{rs:?}");
+        assert!(t.elapsed().as_secs() < 5, "took {:?}", t.elapsed());
+    }
+
+    /// The parser must report every parse, not the first: a `syntax`-free
+    /// grammar in which `_,_` is right associative and `<_,_,_>` is closed has
+    /// several derivations for `< a , b , c >` once `,` is also an identifier.
+    /// Cf. Agda's `test/Fail/Issue3677.agda`.
+    #[test]
+    fn several_parses_are_all_reported() {
+        let s = TestScope::new(vec![
+            op("_,_", fixity(4.0, Associativity::RightAssoc)),
+            op("<_,_>", Fixity::NONE),
+            plain(","),
+            plain("<"),
+            plain(">"),
+            plain("a"),
+            plain("b"),
+        ]);
+        let rs = parses(&s, "< a , b >");
+        assert!(rs.len() > 1, "expected an ambiguity, got {rs:?}");
+        assert!(rs.contains(&"(<_,_> a b)".to_string()), "{rs:?}");
+    }
+
+    /* ---- the entry points ---- */
+
+    #[test]
+    fn parse_application_reports_ambiguity() {
+        let s = TestScope::new(vec![
+            op("if_then_else_", fixity(0.0, Associativity::NonAssoc)),
+            op("if_then_", fixity(0.0, Associativity::NonAssoc)),
+            plain("x"),
+        ]);
+        let es: Vec<Expr> = "if x then if x then x else x"
+            .split_whitespace()
+            .map(ident)
+            .collect();
+        let (a, b, rest) = {
+            let mut it = es.into_iter();
+            let a = it.next().unwrap();
+            let b = it.next().unwrap();
+            (a, b, it.collect::<Vec<_>>())
+        };
+        let err = parse_application(&s, List2::new(a, b, rest)).unwrap_err();
+        match err.error {
+            OperatorError::AmbiguousParseForApplication(_, alts) => {
+                assert_eq!(alts.len(), 2)
+            }
+            other => panic!("expected an ambiguity, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_application_reports_no_parse() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(5.0, Associativity::NonAssoc)),
+            op("_*_", fixity(5.0, Associativity::NonAssoc)),
+            plain("a"),
+            plain("b"),
+            plain("c"),
+        ]);
+        let es: Vec<Expr> = "a + b * c".split_whitespace().map(ident).collect();
+        let mut it = es.into_iter();
+        let a = it.next().unwrap();
+        let b = it.next().unwrap();
+        let err =
+            parse_application(&s, List2::new(a, b, it.collect::<Vec<_>>())).unwrap_err();
+        assert!(matches!(
+            err.error,
+            OperatorError::NoParseForApplication(_)
+        ));
+    }
+
+    #[test]
+    fn full_paren_parenthesises_every_application() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("a"),
+        ]);
+        let es: Vec<Expr> = "a + a + a".split_whitespace().map(ident).collect();
+        let names = expr_names(&es);
+        let p = always_build_parsers::<Expr>(&s, ExprKind::IsExpr, None, &names);
+        let e = p.parse(es).pop().expect("one parse");
+        assert_eq!(show(&full_paren(e)), "(_+_ [(_+_ a a)] a)");
+    }
+
+    #[test]
+    fn arguments_are_parsed_on_their_own() {
+        let s = TestScope::new(vec![
+            op("_+_", fixity(20.0, Associativity::LeftAssoc)),
+            plain("a"),
+            plain("b"),
+        ]);
+        let es: Vec<Expr> = "a b".split_whitespace().map(ident).collect();
+        let names = expr_names(&es);
+        let p = always_build_parsers::<Expr>(&s, ExprKind::IsExpr, None, &names);
+        let rs = p.parse_args(es);
+        assert_eq!(rs.len(), 1);
+        assert_eq!(rs[0].len(), 2);
     }
 }

@@ -191,8 +191,7 @@ pub fn unused_imports(
         }
 
         let warn_each = |out: &mut Vec<UnusedImports>| {
-            if let Some(unused1) =
-                List1::from_vec(unused.iter().map(|(x, _)| x.clone()).collect())
+            if let Some(unused1) = List1::from_vec(unused.iter().map(|(x, _)| x.clone()).collect())
             {
                 out.push(UnusedImports {
                     range: om.range.range().fuse(&om.module.range()),
@@ -282,10 +281,10 @@ pub fn to_imported_name(x: &AbstractName) -> Option<ImportedName> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::base::{NameSpaceId, Scope};
+    use super::*;
     use crate::abstract_syntax::name::{KindOfName, NameId, NameMetadata};
-    use crate::common::{Using as CUsing, ImportedName as CImportedName};
+    use crate::common::{ImportedName as CImportedName, Using as CUsing};
     use crate::concrete::name::{simple_name, Name as CName};
     use crate::fixity::Fixity_;
     use crate::position::{Interval, Position, SrcFile};
@@ -301,7 +300,9 @@ mod tests {
 
     fn cname_at(s: &str, p: u32) -> CName {
         match simple_name(s) {
-            CName::Name { in_scope, parts, .. } => CName::Name {
+            CName::Name {
+                in_scope, parts, ..
+            } => CName::Name {
                 range: at(p),
                 in_scope,
                 parts,

@@ -30,30 +30,21 @@ pub type NAP = NamedArg<Pattern>;
 /// `fmap` over a [`NamedArg`], preserving the argument info and the name.
 fn map_named_arg<A, B>(p: NamedArg<A>, f: impl FnOnce(A) -> B) -> NamedArg<B> {
     let Arg {
-        arg_info,
-        un_arg: Named { name, named_thing },
+        info: arg_info,
+        thing: Named { name, thing: named_thing },
     } = p;
     Arg {
-        arg_info,
-        un_arg: Named {
+        info: arg_info,
+        thing: Named {
             name,
-            named_thing: f(named_thing),
+            thing: f(named_thing),
         },
     }
 }
 
 /// `setNamedArg`: replace the thing, keeping the argument info and the name.
-fn set_named_arg<A: Clone, B>(p: &NamedArg<A>, x: B) -> NamedArg<B>
-where
-    ArgInfo: Clone,
-{
-    Arg {
-        arg_info: p.arg_info.clone(),
-        un_arg: Named {
-            name: p.un_arg.name.clone(),
-            named_thing: x,
-        },
-    }
+fn set_named_arg<A, B>(p: NamedArg<A>, x: B) -> NamedArg<B> {
+    crate::common::set_named_arg(p, x)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -67,53 +58,79 @@ pub trait MapNamedArgPattern: Sized {
 
 impl MapNamedArgPattern for NAP {
     fn map_named_arg_pattern(self, f: &mut dyn FnMut(NAP) -> NAP) -> NAP {
-        match self.un_arg.named_thing {
+        // The argument info and the name are peeled off first, so that the
+        // pattern underneath can be taken apart without leaving `self` half
+        // moved; `outer` is upstream's `p` with its payload erased.
+        let Arg {
+            info: ai,
+            thing: Named { name: nm, thing: p0 },
+        } = self;
+        let outer: NamedArg<()> = Arg {
+            info: ai,
+            thing: Named {
+                name: nm,
+                thing: (),
+            },
+        };
+        let rebuild = |q: Pattern| set_named_arg(outer.clone(), q);
+        match p0 {
             // No subpatterns.
-            Pattern::VarP(_)
+            p @ (Pattern::VarP(_)
             | Pattern::WildP(_)
             | Pattern::DotP(_)
             | Pattern::EqualP(_)
             | Pattern::LitP(_)
             | Pattern::AbsurdP(_)
-            | Pattern::ProjP(_) => f(self),
+            | Pattern::ProjP(_)) => f(rebuild(p)),
             // A list of NamedArg subpatterns.
             Pattern::ConP(p) => {
                 let pat::ConP { info, name, args } = *p;
                 let args = args.map_named_arg_pattern(f);
-                let p = Pattern::ConP(Box::new(pat::ConP { info, name, args }));
-                f(map_named_arg(self, |_| p))
+                f(rebuild(Pattern::ConP(Box::new(pat::ConP {
+                    info,
+                    name,
+                    args,
+                }))))
             }
             Pattern::DefP(p) => {
                 let pat::DefP { info, name, args } = *p;
                 let args = args.map_named_arg_pattern(f);
-                let p = Pattern::DefP(Box::new(pat::DefP { info, name, args }));
-                f(map_named_arg(self, |_| p))
+                f(rebuild(Pattern::DefP(Box::new(pat::DefP {
+                    info,
+                    name,
+                    args,
+                }))))
             }
             Pattern::PatternSynP(p) => {
                 let pat::PatternSynP { info, name, args } = *p;
                 let args = args.map_named_arg_pattern(f);
-                let p = Pattern::PatternSynP(Box::new(pat::PatternSynP { info, name, args }));
-                f(map_named_arg(self, |_| p))
+                f(rebuild(Pattern::PatternSynP(Box::new(pat::PatternSynP {
+                    info,
+                    name,
+                    args,
+                }))))
             }
             // `RecP`: the NamedArg info is copied onto the subpatterns for the
             // recursion and discarded again afterwards.
             Pattern::RecP(p) => {
                 let pat::RecP { kw, info, fields } = *p;
-                let outer = map_named_arg(self, |_| ());
                 let fields: Box<[FieldAssignment<Pattern>]> = fields
                     .into_vec()
                     .into_iter()
                     .map(|a| {
-                        let wrapped = set_named_arg(&outer, a.expr);
-                        let done = wrapped.map_named_arg_pattern(f);
+                        let done = set_named_arg(outer.clone(), a.expr)
+                            .map_named_arg_pattern(f);
                         FieldAssignment {
                             name: a.name,
-                            expr: done.un_arg.named_thing,
+                            expr: done.thing.thing,
                         }
                     })
                     .collect();
-                let p = Pattern::RecP(Box::new(pat::RecP { kw, info, fields }));
-                f(set_named_arg(&outer, p))
+                f(rebuild(Pattern::RecP(Box::new(pat::RecP {
+                    kw,
+                    info,
+                    fields,
+                }))))
             }
             // `AsP`: the NamedArg info is handed to the subpattern.
             Pattern::AsP(p) => {
@@ -122,8 +139,8 @@ impl MapNamedArgPattern for NAP {
                     name,
                     pattern,
                 } = *p;
-                let outer = map_named_arg(self, |_| ());
-                let inner = set_named_arg(&outer, pattern).map_named_arg_pattern(f);
+                let inner =
+                    set_named_arg(outer.clone(), pattern).map_named_arg_pattern(f);
                 f(map_named_arg(inner, |q| {
                     Pattern::AsP(Box::new(pat::AsP {
                         info,
@@ -135,8 +152,8 @@ impl MapNamedArgPattern for NAP {
             // `WithP`: like `AsP`.
             Pattern::WithP(p) => {
                 let pat::WithP { info, pattern } = *p;
-                let outer = map_named_arg(self, |_| ());
-                let inner = set_named_arg(&outer, pattern).map_named_arg_pattern(f);
+                let inner =
+                    set_named_arg(outer.clone(), pattern).map_named_arg_pattern(f);
                 f(map_named_arg(inner, |q| {
                     Pattern::WithP(Box::new(pat::WithP { info, pattern: q }))
                 }))
@@ -338,7 +355,7 @@ impl<A: APatternLike> APatternLike for Box<A> {
 impl<A: APatternLike> APatternLike for Arg<A> {
     type Dot = A::Dot;
     fn fold_a_pattern(&self, f: &mut dyn FnMut(&Pattern<Self::Dot>)) {
-        self.un_arg.fold_a_pattern(f)
+        self.thing.fold_a_pattern(f)
     }
     fn traverse_a_pattern<E>(
         self,
@@ -346,8 +363,8 @@ impl<A: APatternLike> APatternLike for Arg<A> {
         post: &mut dyn FnMut(Pattern<Self::Dot>) -> Result<Pattern<Self::Dot>, E>,
     ) -> Result<Self, E> {
         Ok(Arg {
-            arg_info: self.arg_info,
-            un_arg: self.un_arg.traverse_a_pattern(pre, post)?,
+            info: self.info,
+            thing: self.thing.traverse_a_pattern(pre, post)?,
         })
     }
 }
@@ -355,7 +372,7 @@ impl<A: APatternLike> APatternLike for Arg<A> {
 impl<N, A: APatternLike> APatternLike for Named<N, A> {
     type Dot = A::Dot;
     fn fold_a_pattern(&self, f: &mut dyn FnMut(&Pattern<Self::Dot>)) {
-        self.named_thing.fold_a_pattern(f)
+        self.thing.fold_a_pattern(f)
     }
     fn traverse_a_pattern<E>(
         self,
@@ -364,7 +381,7 @@ impl<N, A: APatternLike> APatternLike for Named<N, A> {
     ) -> Result<Self, E> {
         Ok(Named {
             name: self.name,
-            named_thing: self.named_thing.traverse_a_pattern(pre, post)?,
+            thing: self.thing.traverse_a_pattern(pre, post)?,
         })
     }
 }
@@ -688,14 +705,14 @@ pub fn no_dot_or_eq_pattern<A, E>(
         let mut out = Vec::with_capacity(ps.len());
         for a in ps.into_vec() {
             let Arg {
-                arg_info,
-                un_arg: Named { name, named_thing },
+                info: arg_info,
+                thing: Named { name, thing: named_thing },
             } = a;
             out.push(Arg {
-                arg_info,
-                un_arg: Named {
+                info: arg_info,
+                thing: Named {
                     name,
-                    named_thing: no_dot_or_eq_pattern(err, named_thing)?,
+                    thing: no_dot_or_eq_pattern(err, named_thing)?,
                 },
             });
         }
@@ -803,7 +820,7 @@ impl<E> IsWithP for Pattern<E> {
 pub fn split_off_trailing_with_patterns(ps: Vec<NAP>) -> (Vec<NAP>, Vec<NAP>) {
     let n = ps.len();
     let mut i = n;
-    while i > 0 && ps[i - 1].un_arg.named_thing.has_with_p() {
+    while i > 0 && ps[i - 1].thing.thing.has_with_p() {
         i -= 1;
     }
     let mut ps = ps;
@@ -836,14 +853,14 @@ pub fn lhs_pattern_view<E>(
     let mut ps = ps.into_iter();
     let p0 = ps.next()?;
     let rest: Vec<NamedArg<Pattern<E>>> = ps.collect();
-    match &p0.un_arg.named_thing {
+    match &p0.thing.thing {
         Pattern::ProjP(d) => {
             let (o, x) = (d.origin, d.name.clone());
             Some((LHSPatternView::LHSProjP(o, x, p0), rest))
         }
         // If the next pattern is a with-pattern, collect the following ones.
         Pattern::WithP(_) => {
-            let p = match p0.un_arg.named_thing {
+            let p = match p0.thing.thing {
                 Pattern::WithP(w) => w.pattern,
                 _ => unreachable!(),
             };
@@ -851,12 +868,12 @@ pub fn lhs_pattern_view<E>(
             let mut rest = rest.into_iter().peekable();
             while rest
                 .peek()
-                .is_some_and(|q| q.un_arg.named_thing.has_with_p())
+                .is_some_and(|q| q.thing.thing.has_with_p())
             {
                 let q = rest.next().expect("peeked");
                 ws.push(
-                    q.un_arg
-                        .named_thing
+                    q.thing
+                        .thing
                         .is_with_p()
                         .expect("checked by has_with_p"),
                 );
@@ -868,7 +885,7 @@ pub fn lhs_pattern_view<E>(
             let mut app = List1::singleton(p0);
             let mut rest = rest.into_iter().peekable();
             while rest.peek().is_some_and(|q| {
-                let p = &q.un_arg.named_thing;
+                let p = &q.thing.thing;
                 !matches!(p, Pattern::ProjP(_)) && !p.has_with_p()
             }) {
                 app.push(rest.next().expect("peeked"));
@@ -926,15 +943,15 @@ pub fn lhs_core_to_spine<E>(core: LHSCore<E>) -> QNamed<Vec<NamedArg<Pattern<E>>
             pats,
         } => {
             let Arg {
-                arg_info,
-                un_arg: Named { name, named_thing },
+                info: arg_info,
+                thing: Named { name, thing: named_thing },
             } = *focus;
             let mut inner = lhs_core_to_spine(named_thing);
             inner.qnamed.push(Arg {
-                arg_info,
-                un_arg: Named {
+                info: arg_info,
+                thing: Named {
                     name,
-                    named_thing: Pattern::ProjP(Box::new(pat::ProjP {
+                    thing: Pattern::ProjP(Box::new(pat::ProjP {
                         info: pat_no_range(),
                         origin: ProjOrigin::ProjPrefix,
                         name: destructor,
@@ -962,14 +979,14 @@ pub fn lhs_core_to_spine<E>(core: LHSCore<E>) -> QNamed<Vec<NamedArg<Pattern<E>>
 /// The `fromWithPat` local of `lhsCoreToSpine`: wrap an `Arg` with-pattern back
 /// up as an unnamed [`Pattern::WithP`].
 fn from_with_pat<E>(w: Arg<Pattern<E>>) -> NamedArg<Pattern<E>> {
-    let r = w.un_arg.range();
+    let r = w.thing.range();
     Arg {
-        arg_info: w.arg_info,
-        un_arg: Named {
+        info: w.info,
+        thing: Named {
             name: None,
-            named_thing: Pattern::WithP(Box::new(pat::WithP {
+            thing: Pattern::WithP(Box::new(pat::WithP {
                 info: PatInfo::new(r),
-                pattern: w.un_arg,
+                pattern: w.thing,
             })),
         },
     }
@@ -1034,10 +1051,10 @@ pub fn lhs_core_add_chunk<E>(core: LHSCore<E>, chunk: LHSPatternView<E>) -> LHSC
         LHSPatternView::LHSProjP(ProjOrigin::ProjPrefix, d, np) => LHSCore::LHSProj {
             destructor: d,
             focus: Box::new(Arg {
-                arg_info: np.arg_info,
-                un_arg: Named {
-                    name: np.un_arg.name,
-                    named_thing: core,
+                info: np.info,
+                thing: Named {
+                    name: np.thing.name,
+                    thing: core,
                 },
             }),
             pats: Vec::new(),
@@ -1083,7 +1100,7 @@ pub fn lhs_core_all_patterns<E>(core: LHSCore<E>) -> Vec<Pattern<E>> {
     lhs_core_to_spine(core)
         .qnamed
         .into_iter()
-        .map(|a| a.un_arg.named_thing)
+        .map(|a| a.thing.thing)
         .collect()
 }
 
@@ -1109,14 +1126,14 @@ pub fn lhs_core_to_pattern(core: LHSCore) -> Pattern {
             pats,
         } => {
             let Arg {
-                arg_info,
-                un_arg: Named { name, named_thing },
+                info: arg_info,
+                thing: Named { name, thing: named_thing },
             } = *focus;
             let mut args = vec![Arg {
-                arg_info,
-                un_arg: Named {
+                info: arg_info,
+                thing: Named {
                     name,
-                    named_thing: lhs_core_to_pattern(named_thing),
+                    thing: lhs_core_to_pattern(named_thing),
                 },
             }];
             args.extend(pats);
@@ -1159,16 +1176,16 @@ pub fn map_lhs_head(
             pats,
         } => {
             let Arg {
-                arg_info,
-                un_arg: Named { name, named_thing },
+                info: arg_info,
+                thing: Named { name, thing: named_thing },
             } = *focus;
             LHSCore::LHSProj {
                 destructor,
                 focus: Box::new(Arg {
-                    arg_info,
-                    un_arg: Named {
+                    info: arg_info,
+                    thing: Named {
                         name,
-                        named_thing: map_lhs_head(f, named_thing),
+                        thing: map_lhs_head(f, named_thing),
                     },
                 }),
                 pats,

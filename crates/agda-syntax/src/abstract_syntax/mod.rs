@@ -85,10 +85,11 @@ use crate::common::{
     Arg, ArgInfo, BackendName, BinderNameOrigin, Catchall, ConOrigin, Erased, ForceRecordEta,
     Hiding, ImportDirective as CommonImportDirective, ImportedName as CommonImportedName,
     InteractionId, KwRange, LensHiding, Named, NamedArg, OverlapMode, PositivityCheck,
-    PragmaPolarities, ProjOrigin, RString, Ranged, Renaming as CommonRenaming, RecordDirectives as CommonRecordDirectives,
+    ProjOrigin, RString, Ranged, Renaming as CommonRenaming, RecordDirectives as CommonRecordDirectives,
     RewriteEqn as CommonRewriteEqn, UniverseCheck, WithHiding,
 };
 use crate::common::aspect::Aspects;
+use crate::concrete::fixity::PragmaPolarities;
 use crate::concrete::{self as c, FieldAssignment, TacticAttribute as CTacticAttribute};
 use crate::info::{
     default_app_info_, expr_no_range, AppInfo, ConPatInfo, DeclInfo, DefInfo as DefInfo_, ExprInfo,
@@ -106,6 +107,22 @@ pub use name::{
 
 /// `Data.Void`.
 pub type Void = std::convert::Infallible;
+
+/// `killRange` on the uninhabited type, needed by `KillRange (Pattern' Void)`.
+impl KillRange for Void {
+    fn kill_range(self) -> Void {
+        match self {}
+    }
+}
+
+impl KillRange for RecordAssign {
+    fn kill_range(self) -> RecordAssign {
+        match self {
+            RecordAssign::Field(a) => RecordAssign::Field(a.kill_range()),
+            RecordAssign::Module(m) => RecordAssign::Module(m.kill_range()),
+        }
+    }
+}
 
 /* -------------------------------------------------------------------------- */
 /* Small helpers                                                              */
@@ -631,7 +648,7 @@ impl HasRange for Expr {
 impl KillRange for Expr {
     fn kill_range(self) -> Expr {
         match self {
-            Expr::Var(x) => Expr::Var(Box::new(x.kill_range())),
+            Expr::Var(x) => Expr::Var(x.kill_range()),
             Expr::Def_(d) => Expr::Def_(Box::new(expr::Def_ {
                 name: d.name.kill_range(),
                 // `instance KillRange Suffix where killRange = id`.
@@ -641,9 +658,9 @@ impl KillRange for Expr {
                 origin: p.origin,
                 name: p.name.kill_range(),
             })),
-            Expr::Con(x) => Expr::Con(Box::new(x.kill_range())),
-            Expr::PatternSyn(x) => Expr::PatternSyn(Box::new(x.kill_range())),
-            Expr::Macro(x) => Expr::Macro(Box::new(x.kill_range())),
+            Expr::Con(x) => Expr::Con(x.kill_range()),
+            Expr::PatternSyn(x) => Expr::PatternSyn(x.kill_range()),
+            Expr::Macro(x) => Expr::Macro(x.kill_range()),
             Expr::Lit(l) => Expr::Lit(Box::new(expr::Lit {
                 info: l.info.kill_range(),
                 literal: l.literal.kill_range(),
@@ -652,7 +669,7 @@ impl KillRange for Expr {
                 info: q.info.kill_range(),
                 id: q.id,
             })),
-            Expr::Underscore(i) => Expr::Underscore(Box::new(i.kill_range())),
+            Expr::Underscore(i) => Expr::Underscore(i.kill_range()),
             Expr::Dot(d) => Expr::Dot(Box::new(expr::Dot {
                 info: d.info.kill_range(),
                 expr: d.expr.kill_range(),
@@ -727,9 +744,9 @@ impl KillRange for Expr {
                 bindings: kill_slice(r.bindings),
                 assigns: kill_slice(r.assigns),
             })),
-            Expr::Quote(i) => Expr::Quote(Box::new(i.kill_range())),
-            Expr::QuoteTerm(i) => Expr::QuoteTerm(Box::new(i.kill_range())),
-            Expr::Unquote(i) => Expr::Unquote(Box::new(i.kill_range())),
+            Expr::Quote(i) => Expr::Quote(i.kill_range()),
+            Expr::QuoteTerm(i) => Expr::QuoteTerm(i.kill_range()),
+            Expr::Unquote(i) => Expr::Unquote(i.kill_range()),
             Expr::ScopedExpr(s) => Expr::ScopedExpr(Box::new(expr::ScopedExpr {
                 // Upstream: `killRangeN (ScopedExpr s) e` — the scope survives.
                 scope: s.scope,
@@ -743,7 +760,7 @@ impl KillRange for Expr {
                 aspects: h.aspects,
                 expr: h.expr.kill_range(),
             })),
-            Expr::DontCare(e) => Expr::DontCare(Box::new(e.kill_range())),
+            Expr::DontCare(e) => Expr::DontCare(e.kill_range()),
         }
     }
 }
@@ -1147,7 +1164,7 @@ impl KillRange for ModuleApplication {
                 args: kill_slice(a.args),
             })),
             ModuleApplication::RecordModuleInstance(m) => {
-                ModuleApplication::RecordModuleInstance(Box::new(m.kill_range()))
+                ModuleApplication::RecordModuleInstance(m.kill_range())
             }
         }
     }
@@ -1206,10 +1223,10 @@ impl HasRange for Declaration {
             Declaration::RecSig(d) => d.info.range(),
             Declaration::RecDef(d) => d.info.range(),
             Declaration::PatternSynDef(d) => d.name.range(),
-            Declaration::UnquoteDecl(d) => d.infos.range(),
-            Declaration::UnquoteDef(d) => d.infos.range(),
+            Declaration::UnquoteDecl(d) => d.infos[..].range(),
+            Declaration::UnquoteDef(d) => d.infos[..].range(),
             // Upstream: `getRange (i, j)` for the two lists of DefInfos.
-            Declaration::UnquoteData(d) => fuse_range(&*d.infos, &*d.con_infos),
+            Declaration::UnquoteData(d) => d.infos[..].range().fuse(&d.con_infos[..].range()),
             Declaration::ScopedDecl(d) => d.decls.as_slice().range(),
             Declaration::UnfoldingDecl(d) => d.range.clone(),
         }
@@ -1704,7 +1721,7 @@ impl KillRange for LamBinding {
                 tactic: b.tactic.kill_range(),
                 binder: b.binder.kill_range(),
             })),
-            LamBinding::DomainFull(b) => LamBinding::DomainFull(Box::new(b.kill_range())),
+            LamBinding::DomainFull(b) => LamBinding::DomainFull(b.kill_range()),
         }
     }
 }
@@ -1717,10 +1734,10 @@ impl LensHiding for LamBinding {
         }
     }
 
-    fn set_hiding(&mut self, h: Hiding) {
+    fn map_hiding(&mut self, f: impl FnOnce(Hiding) -> Hiding) {
         match self {
-            LamBinding::DomainFree(b) => b.binder.set_hiding(h),
-            LamBinding::DomainFull(b) => b.set_hiding(h),
+            LamBinding::DomainFree(b) => b.binder.map_hiding(f),
+            LamBinding::DomainFull(b) => b.map_hiding(f),
         }
     }
 }
@@ -1820,8 +1837,11 @@ impl LensHiding for TypedBinding {
         }
     }
 
-    fn set_hiding(&mut self, h: Hiding) {
+    /// Upstream maps the function over *every* name of a `TBind` and leaves a
+    /// `TLet` alone.
+    fn map_hiding(&mut self, f: impl FnOnce(Hiding) -> Hiding) {
         if let TypedBinding::TBind(b) = self {
+            let h = f(b.names.head().get_hiding());
             for x in b.names.iter_mut() {
                 x.set_hiding(h);
             }
@@ -2118,9 +2138,9 @@ impl HasRange for RHS {
         match self {
             RHS::AbsurdRHS => Range::None,
             RHS::RHS(r) => r.expr.range(),
-            RHS::WithRHS(r) => fuse_range(r.exprs.as_slice(), r.clauses.as_slice()),
+            RHS::WithRHS(r) => r.exprs.as_slice().range().fuse(&r.clauses.as_slice().range()),
             RHS::RewriteRHS(r) => fuse_ranges([
-                r.eqns.range(),
+                r.eqns[..].range(),
                 r.rhs.range(),
                 r.where_decls.range(),
             ]),
@@ -2279,12 +2299,12 @@ impl<E> LHSCore<E> {
 impl<E: HasRange> HasRange for LHSCore<E> {
     fn range(&self) -> Range {
         match self {
-            LHSCore::LHSHead { def_name, pats } => fuse_range(def_name, &pats[..]),
+            LHSCore::LHSHead { def_name, pats } => def_name.range().fuse(&pats[..].range()),
             LHSCore::LHSProj {
                 destructor,
                 focus,
                 pats,
-            } => fuse_ranges([destructor.range(), focus.range(), pats[..].range()]),
+            } => fuse_ranges([destructor.range(), focus.thing.range(), pats[..].range()]),
             LHSCore::LHSWith {
                 head,
                 with_patterns,
@@ -2529,7 +2549,7 @@ impl<E> SetRange for Pattern<E> {
 impl<E: KillRange> KillRange for Pattern<E> {
     fn kill_range(self) -> Pattern<E> {
         match self {
-            Pattern::VarP(x) => Pattern::VarP(Box::new(x.kill_range())),
+            Pattern::VarP(x) => Pattern::VarP(x.kill_range()),
             Pattern::ConP(p) => Pattern::ConP(Box::new(pat::ConP {
                 info: p.info.kill_range(),
                 name: p.name.kill_range(),
@@ -2545,7 +2565,7 @@ impl<E: KillRange> KillRange for Pattern<E> {
                 name: p.name.kill_range(),
                 args: kill_slice(p.args),
             })),
-            Pattern::WildP(i) => Pattern::WildP(Box::new(i.kill_range())),
+            Pattern::WildP(i) => Pattern::WildP(i.kill_range()),
             Pattern::AsP(p) => Pattern::AsP(Box::new(pat::AsP {
                 info: p.info.kill_range(),
                 name: p.name.kill_range(),
@@ -2555,7 +2575,7 @@ impl<E: KillRange> KillRange for Pattern<E> {
                 info: p.info.kill_range(),
                 expr: p.expr.kill_range(),
             })),
-            Pattern::AbsurdP(i) => Pattern::AbsurdP(Box::new(i.kill_range())),
+            Pattern::AbsurdP(i) => Pattern::AbsurdP(i.kill_range()),
             Pattern::LitP(p) => Pattern::LitP(Box::new(pat::LitP {
                 info: p.info.kill_range(),
                 literal: p.literal.kill_range(),
@@ -2653,9 +2673,9 @@ impl NameToExpr for ResolvedName {
 /// The total version of [`NameToExpr::name_to_expr`] for [`ResolvedName`].
 pub fn resolved_name_to_expr(r: &ResolvedName) -> Option<Expr> {
     match r {
-        ResolvedName::VarName { var, .. } => Some(Expr::Var(Box::new(var.clone()))),
+        ResolvedName::VarName { var, .. } => Some(Expr::Var(var.clone())),
         ResolvedName::DefinedName(_, x, s) => {
-            let e = x.name_to_expr();
+            let e = (**x).name_to_expr();
             Some(match (s, &e) {
                 (Suffix::NoSuffix, _) => e,
                 (Suffix::Suffix(_), _) => match e {
@@ -2756,8 +2776,8 @@ impl<A: SubstExpr> SubstExpr for List1<A> {
 impl<A: SubstExpr> SubstExpr for Arg<A> {
     fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
         Arg {
-            arg_info: self.arg_info,
-            un_arg: self.un_arg.subst_expr(s),
+            info: self.info,
+            thing: self.thing.subst_expr(s),
         }
     }
 }
@@ -2766,7 +2786,7 @@ impl<N, A: SubstExpr> SubstExpr for Named<N, A> {
     fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
         Named {
             name: self.name,
-            named_thing: self.named_thing.subst_expr(s),
+            thing: self.thing.subst_expr(s),
         }
     }
 }
@@ -2879,7 +2899,7 @@ pub fn insert_implicit_pat_syn_args<A: HasRange + Clone>(
                 let p = if let Some(a) = as_.first() {
                     if matches_next(n, a) {
                         as_ = &as_[1..];
-                        a.un_arg.named_thing.clone()
+                        a.thing.thing.clone()
                     } else if crate::common::visible(n) {
                         return None;
                     } else {

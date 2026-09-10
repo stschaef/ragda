@@ -140,13 +140,13 @@ impl<A: BoundAndUsed> BoundAndUsed for Box<A> {
 
 impl<A: BoundAndUsed> BoundAndUsed for Arg<A> {
     fn bound_and_used(&self, acc: &mut BoundAndUsedNames) {
-        self.un_arg.bound_and_used(acc)
+        self.thing.bound_and_used(acc)
     }
 }
 
 impl<N, A: BoundAndUsed> BoundAndUsed for Named<N, A> {
     fn bound_and_used(&self, acc: &mut BoundAndUsedNames) {
-        self.named_thing.bound_and_used(acc)
+        self.thing.bound_and_used(acc)
     }
 }
 
@@ -348,7 +348,7 @@ impl<Q, X: BoundAndUsed, P: BoundAndUsed, E: BoundAndUsed> BoundAndUsed
             }
             CommonRewriteEqn::Invert(_, bs) => {
                 for b in bs.iter() {
-                    par(acc, &b.named_thing)
+                    par(acc, &b.thing)
                 }
                 for b in bs.iter() {
                     if let Some(n) = &b.name {

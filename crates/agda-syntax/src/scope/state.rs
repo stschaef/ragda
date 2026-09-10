@@ -105,9 +105,8 @@ mod tests {
             .modules
             .update(mname(&["M"]), super::super::base::Scope::empty());
         let old = get_current_module(&scope);
-        let (seen, scope) = with_current_module(scope, mname(&["M"]), |s| {
-            (get_current_module(&s), s)
-        });
+        let (seen, scope) =
+            with_current_module(scope, mname(&["M"]), |s| (get_current_module(&s), s));
         assert_eq!(seen, mname(&["M"]));
         assert_eq!(get_current_module(&scope), old);
     }
