@@ -19,7 +19,12 @@ for f in "$@"; do
   # in kilobytes on Linux; normalise to bytes.
   tmp=$(mktemp)
   start=$(python3 -c 'import time;print(time.time())')
-  /usr/bin/time -l "$agda_bin" --no-libraries --ignore-interfaces "$f" > /dev/null 2> "$tmp"
+  # Upstream's runner puts the test directory (and test/Common, which many
+  # cases import) on the include path; without it every case fails the
+  # module-name check instead of exercising the type checker.
+  dir=$(dirname "$f")
+  /usr/bin/time -l "$agda_bin" --no-libraries --ignore-interfaces \
+      -i "$dir" ${COMMON_INCLUDE:+-i "$COMMON_INCLUDE"} "$f" > /dev/null 2> "$tmp"
   status=$?
   end=$(python3 -c 'import time;print(time.time())')
 
