@@ -47,11 +47,11 @@
 //! * the notation is not a single hole (Agda issue #3285: this crashes the
 //!   operator parser).
 
-use crate::common::{NamedArg, Ranged, default_named_arg, named_arg, set_named_arg};
-use crate::concrete::name::{Name, NamePart, QName, simple_name};
+use crate::common::{default_named_arg, named_arg, set_named_arg, NamedArg, Ranged};
+use crate::concrete::name::{simple_name, Name, NamePart, QName};
 use crate::fixity::{Associativity, Fixity, FixityLevel, LensFixity};
 use crate::position::{HasRange, KillRange, Range, SetRange};
-use agda_utils::{List1, Symbol, intern};
+use agda_utils::{intern, List1, Symbol};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
@@ -171,10 +171,9 @@ impl PartialEq for NotationPart {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (NotationPart::IdPart(x), NotationPart::IdPart(y)) => x == y,
-            (
-                NotationPart::HolePart { hole: x, .. },
-                NotationPart::HolePart { hole: y, .. },
-            ) => x == y,
+            (NotationPart::HolePart { hole: x, .. }, NotationPart::HolePart { hole: y, .. }) => {
+                x == y
+            }
             (
                 NotationPart::VarPart { position: x, .. },
                 NotationPart::VarPart { position: y, .. },
@@ -196,10 +195,9 @@ impl Ord for NotationPart {
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
             (NotationPart::IdPart(x), NotationPart::IdPart(y)) => x.cmp(y),
-            (
-                NotationPart::HolePart { hole: x, .. },
-                NotationPart::HolePart { hole: y, .. },
-            ) => x.cmp(y),
+            (NotationPart::HolePart { hole: x, .. }, NotationPart::HolePart { hole: y, .. }) => {
+                x.cmp(y)
+            }
             (
                 NotationPart::VarPart { position: x, .. },
                 NotationPart::VarPart { position: y, .. },
@@ -228,10 +226,7 @@ impl SetRange for NotationPart {
     fn set_range(self, r: Range) -> Self {
         match self {
             NotationPart::IdPart(x) => NotationPart::IdPart(x),
-            NotationPart::VarPart { position, .. } => NotationPart::VarPart {
-                range: r,
-                position,
-            },
+            NotationPart::VarPart { position, .. } => NotationPart::VarPart { range: r, position },
             NotationPart::WildPart(position) => NotationPart::WildPart(position),
             NotationPart::HolePart { hole, .. } => NotationPart::HolePart { range: r, hole },
         }
@@ -437,10 +432,12 @@ pub fn mk_notation(holes: &[NamedArg<HoleName>], ids: &[RString]) -> Result<Nota
     // that the *first* matching entry wins, as `lookup` does.
     let xs: Notation = ids
         .iter()
-        .map(|ident| match hole_map.iter().find(|(name, _)| *name == ident.thing) {
-            None => NotationPart::IdPart(ident.clone()),
-            Some((_, part)) => part.clone().set_range(ident.range.clone()),
-        })
+        .map(
+            |ident| match hole_map.iter().find(|(name, _)| *name == ident.thing) {
+                None => NotationPart::IdPart(ident.clone()),
+                Some((_, part)) => part.clone().set_range(ident.range.clone()),
+            },
+        )
         .collect();
 
     // Every hole of the name is filled exactly once, and no others.
@@ -628,7 +625,13 @@ impl<N> NewNotation<N> {
                 _ => None,
             })
             .enumerate()
-            .map(|(i, n)| if i == 0 { re_qualify(n) } else { QName::QName(n) })
+            .map(|(i, n)| {
+                if i == 0 {
+                    re_qualify(n)
+                } else {
+                    QName::QName(n)
+                }
+            })
             .collect()
     }
 }
@@ -747,9 +750,7 @@ fn group_if_levels_match<N>(group: &mut [NewNotation<N>]) -> Vec<&mut [NewNotati
 
     // Give all unrelated operators the level of the related ones (they all
     // share one, by the check above), or leave everything unrelated.
-    let level = related
-        .first()
-        .map_or(FixityLevel::Unrelated, |f| f.level);
+    let level = related.first().map_or(FixityLevel::Unrelated, |f| f.level);
     // If all related operators have the same associativity, then the unrelated
     // operators get that associativity, and otherwise all operators get
     // `NonAssoc`.
@@ -769,10 +770,7 @@ fn group_if_levels_match<N>(group: &mut [NewNotation<N>]) -> Vec<&mut [NewNotati
 fn merge<N: Ord + Clone>(group: &[NewNotation<N>]) -> NewNotation<N> {
     // `Set1.unions`: a `BTreeSet` sorts and deduplicates, which is what the
     // sorted, duplicate-free [`List1`] standing in for `Set1` needs.
-    let names: BTreeSet<N> = group
-        .iter()
-        .flat_map(|n| n.names.iter().cloned())
-        .collect();
+    let names: BTreeSet<N> = group.iter().flat_map(|n| n.names.iter().cloned()).collect();
     NewNotation {
         names: List1::from_iter_checked(names)
             .expect("the union of non-empty name sets is non-empty"),
@@ -883,10 +881,16 @@ mod tests {
                 NotationPart::IdPart(x) => x.thing.as_str().to_string(),
                 NotationPart::HolePart { hole, .. } => format!("#{}", named_arg(hole).thing),
                 NotationPart::VarPart { position, .. } => {
-                    format!("x{}.{}", position.thing.hole_number, position.thing.var_number)
+                    format!(
+                        "x{}.{}",
+                        position.thing.hole_number, position.thing.var_number
+                    )
                 }
                 NotationPart::WildPart(position) => {
-                    format!("_{}.{}", position.thing.hole_number, position.thing.var_number)
+                    format!(
+                        "_{}.{}",
+                        position.thing.hole_number, position.thing.var_number
+                    )
                 }
             })
             .collect::<Vec<_>>()
@@ -943,8 +947,11 @@ mod tests {
         //
         // The wildcard has nothing to correspond to on the right-hand side, so
         // it is inserted next to the body of its lambda, which is hole 0.
-        let n = mk_notation(&[lambda_hole(&["x", "_", "y"], "A")], &ids(&["y", "!", "A", "!", "x"]))
-            .expect("well-formed");
+        let n = mk_notation(
+            &[lambda_hole(&["x", "_", "y"], "A")],
+            &ids(&["y", "!", "A", "!", "x"]),
+        )
+        .expect("well-formed");
         assert_eq!(show(&n), "x0.2 ! _0.1 #0 ! x0.0");
     }
 
@@ -972,13 +979,7 @@ mod tests {
             Err("syntax must use unique argument names".to_string())
         );
         // ... but repeated wildcards are fine.
-        assert!(
-            mk_notation(
-                &[lambda_hole(&["_", "_"], "A")],
-                &ids(&["!", "A", "!"])
-            )
-            .is_ok()
-        );
+        assert!(mk_notation(&[lambda_hole(&["_", "_"], "A")], &ids(&["!", "A", "!"])).is_ok());
     }
 
     #[test]
@@ -1044,7 +1045,8 @@ mod tests {
             range: Range::None,
             position: Ranged::new(Range::None, BoundVariablePosition::new(0, 0)),
         };
-        let wild = NotationPart::WildPart(Ranged::new(Range::None, BoundVariablePosition::new(0, 0)));
+        let wild =
+            NotationPart::WildPart(Ranged::new(Range::None, BoundVariablePosition::new(0, 0)));
         let hole = NotationPart::HolePart {
             range: Range::None,
             hole: default_named_arg(Ranged::new(Range::None, 0)),
@@ -1083,7 +1085,12 @@ mod tests {
 
     /* --- merging ------------------------------------------------------- */
 
-    fn nota(fixity: Fixity, notation: Notation, names: &[u32], is_operator: bool) -> NewNotation<u32> {
+    fn nota(
+        fixity: Fixity,
+        notation: Notation,
+        names: &[u32],
+        is_operator: bool,
+    ) -> NewNotation<u32> {
         NewNotation {
             name: QName::QName(simple_name("_⊕_")),
             names: List1::from_vec(names.to_vec()).expect("non-empty"),
@@ -1191,7 +1198,10 @@ mod tests {
         let merged = merge_notations(ns);
         assert_eq!(merged.len(), 2);
         // Merging never loses a name.
-        let mut names: Vec<u32> = merged.iter().flat_map(|n| n.names.iter().copied()).collect();
+        let mut names: Vec<u32> = merged
+            .iter()
+            .flat_map(|n| n.names.iter().copied())
+            .collect();
         names.sort_unstable();
         assert_eq!(names, vec![1, 2]);
     }

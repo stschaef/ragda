@@ -60,7 +60,11 @@ impl PrecedenceLevel {
     /// The stored level with `-0.0` normalised to `0.0`, so that `Eq`, `Ord`
     /// and `Hash` agree.
     fn key(self) -> f64 {
-        if self.0 == 0.0 { 0.0 } else { self.0 }
+        if self.0 == 0.0 {
+            0.0
+        } else {
+            self.0
+        }
     }
 }
 
@@ -593,34 +597,30 @@ pub fn op_brackets_lam(is_lam: bool, f: &Fixity, ps: &PrecedenceStack) -> bool {
         // Note the fall-through structure of the Haskell guards: when a clause
         // matches but its guard fails, the *next* clause is tried, and the
         // catch-all is `True`.
-        Some(Precedence::LeftOperandCtx(f2)) => {
-            match (f.level.level(), f2.level.level()) {
-                (Some(n1), Some(n2)) => {
-                    let both_left = f.assoc == Associativity::LeftAssoc
-                        && f2.assoc == Associativity::LeftAssoc;
-                    if (both_left && n1 >= n2) || n1 > n2 {
-                        no
-                    } else {
-                        true
-                    }
+        Some(Precedence::LeftOperandCtx(f2)) => match (f.level.level(), f2.level.level()) {
+            (Some(n1), Some(n2)) => {
+                let both_left =
+                    f.assoc == Associativity::LeftAssoc && f2.assoc == Associativity::LeftAssoc;
+                if (both_left && n1 >= n2) || n1 > n2 {
+                    no
+                } else {
+                    true
                 }
-                _ => true,
             }
-        }
-        Some(Precedence::RightOperandCtx(f2, _)) => {
-            match (f.level.level(), f2.level.level()) {
-                (Some(n1), Some(n2)) => {
-                    let both_right = f.assoc == Associativity::RightAssoc
-                        && f2.assoc == Associativity::RightAssoc;
-                    if (both_right && n1 >= n2) || n1 > n2 {
-                        no
-                    } else {
-                        true
-                    }
+            _ => true,
+        },
+        Some(Precedence::RightOperandCtx(f2, _)) => match (f.level.level(), f2.level.level()) {
+            (Some(n1), Some(n2)) => {
+                let both_right =
+                    f.assoc == Associativity::RightAssoc && f2.assoc == Associativity::RightAssoc;
+                if (both_right && n1 >= n2) || n1 > n2 {
+                    no
+                } else {
+                    true
                 }
-                _ => true,
             }
-        }
+            _ => true,
+        },
         // `TopCtx` cannot occur in a stack; the empty stack means it.
         None
         | Some(Precedence::TopCtx)
@@ -724,9 +724,7 @@ mod tests {
     #[test]
     fn fixity_order_is_by_level_then_associativity() {
         assert!(fixity(10.0, Associativity::NonAssoc) < fixity(20.0, Associativity::NonAssoc));
-        assert!(
-            fixity(20.0, Associativity::NonAssoc) < fixity(20.0, Associativity::LeftAssoc)
-        );
+        assert!(fixity(20.0, Associativity::NonAssoc) < fixity(20.0, Associativity::LeftAssoc));
         // Unrelated sorts below every declared level.
         assert!(Fixity::NONE < fixity(0.0, Associativity::NonAssoc));
     }
@@ -737,7 +735,10 @@ mod tests {
         assert_eq!(FixityLevel::related(20.0).to_string(), "20");
         assert_eq!(FixityLevel::related(0.5).to_string(), "0.5");
         assert_eq!(FixityLevel::Unrelated.to_string(), "");
-        assert_eq!(fixity(20.0, Associativity::LeftAssoc).to_string(), "infixl 20");
+        assert_eq!(
+            fixity(20.0, Associativity::LeftAssoc).to_string(),
+            "infixl 20"
+        );
         assert_eq!(Fixity::NONE.to_string(), "");
     }
 
@@ -799,7 +800,9 @@ mod tests {
         // Empty stack: a lambda at the top level needs no brackets.
         assert!(!lam_brackets(&PrecedenceStack::new()));
         // An argument position preferring parens needs them.
-        assert!(lam_brackets(&stack(&[Precedence::ArgumentCtx(PreferParen)])));
+        assert!(lam_brackets(&stack(&[Precedence::ArgumentCtx(
+            PreferParen
+        )])));
         // A parenless right operand at the top does not ...
         assert!(!lam_brackets(&stack(&[Precedence::RightOperandCtx(
             Fixity::DEFAULT,
@@ -824,7 +827,10 @@ mod tests {
 
         // `(a + b) + c` with a left associative `+` needs no brackets on the
         // left operand ...
-        assert!(!op_brackets(&l20, &stack(&[Precedence::LeftOperandCtx(l20.clone())])));
+        assert!(!op_brackets(
+            &l20,
+            &stack(&[Precedence::LeftOperandCtx(l20.clone())])
+        ));
         // ... but `a + (b + c)` does, on the right.
         assert!(op_brackets(
             &l20,
@@ -841,9 +847,15 @@ mod tests {
                 ParenPreference::PreferParenless
             )])
         ));
-        assert!(op_brackets(&r20, &stack(&[Precedence::LeftOperandCtx(r20.clone())])));
+        assert!(op_brackets(
+            &r20,
+            &stack(&[Precedence::LeftOperandCtx(r20.clone())])
+        ));
         // Non-associative at equal level always brackets.
-        assert!(op_brackets(&n20, &stack(&[Precedence::LeftOperandCtx(n20.clone())])));
+        assert!(op_brackets(
+            &n20,
+            &stack(&[Precedence::LeftOperandCtx(n20.clone())])
+        ));
     }
 
     #[test]
@@ -851,7 +863,10 @@ mod tests {
         let tight = fixity(30.0, Associativity::NonAssoc);
         let loose = fixity(10.0, Associativity::NonAssoc);
         // A tighter operator inside a looser one needs no brackets, either side.
-        assert!(!op_brackets(&tight, &stack(&[Precedence::LeftOperandCtx(loose.clone())])));
+        assert!(!op_brackets(
+            &tight,
+            &stack(&[Precedence::LeftOperandCtx(loose.clone())])
+        ));
         assert!(!op_brackets(
             &tight,
             &stack(&[Precedence::RightOperandCtx(
@@ -860,7 +875,10 @@ mod tests {
             )])
         ));
         // A looser one inside a tighter one does.
-        assert!(op_brackets(&loose, &stack(&[Precedence::LeftOperandCtx(tight.clone())])));
+        assert!(op_brackets(
+            &loose,
+            &stack(&[Precedence::LeftOperandCtx(tight.clone())])
+        ));
         // An operator with no declared level always brackets inside another.
         assert!(op_brackets(
             &Fixity::NONE,
@@ -908,7 +926,9 @@ mod tests {
 
         assert!(!with_app_brackets(&PrecedenceStack::new()));
         assert!(!with_app_brackets(&stack(&[Precedence::WithFunCtx])));
-        assert!(!with_app_brackets(&stack(&[Precedence::FunctionSpaceDomainCtx])));
+        assert!(!with_app_brackets(&stack(&[
+            Precedence::FunctionSpaceDomainCtx
+        ])));
         assert!(with_app_brackets(&stack(&[Precedence::WithArgCtx])));
 
         assert!(round_fix_brackets(&stack(&[Precedence::DotPatternCtx])));

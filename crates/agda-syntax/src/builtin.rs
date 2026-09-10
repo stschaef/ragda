@@ -770,7 +770,7 @@ impl BuiltinId {
     /// length-specialised comparisons, so a miss usually costs one integer
     /// compare.  Builtin lookup happens once per pragma, so even a linear scan
     /// would do; this is simply the cheapest thing that is also the simplest.
-    pub fn from_str(s: &str) -> Option<BuiltinId> {
+    pub fn by_id(s: &str) -> Option<BuiltinId> {
         match s {
             "NATURAL" => Some(BuiltinId::BuiltinNat),
             "SUC" => Some(BuiltinId::BuiltinSuc),
@@ -1440,8 +1440,8 @@ impl PrimitiveId {
 
     /// Look a primitive up by its identifier.  `primitiveById` upstream.
     ///
-    /// See [`BuiltinId::from_str`] for why this is a `match` and not a map.
-    pub fn from_str(s: &str) -> Option<PrimitiveId> {
+    /// See [`BuiltinId::by_id`] for why this is a `match` and not a map.
+    pub fn by_id(s: &str) -> Option<PrimitiveId> {
         match s {
             // Cubical
             "primIMin" => Some(PrimitiveId::PrimIMin),
@@ -1599,9 +1599,9 @@ impl std::fmt::Display for PrimitiveId {
 /// disjoint (builtins are `SHOUTY`, primitives are `primCamelCase`), so the
 /// preference never actually has to break a tie — see the test below.
 pub fn some_builtin_by_id(s: &str) -> Option<SomeBuiltin> {
-    BuiltinId::from_str(s)
+    BuiltinId::by_id(s)
         .map(SomeBuiltin::BuiltinName)
-        .or_else(|| PrimitiveId::from_str(s).map(SomeBuiltin::PrimitiveName))
+        .or_else(|| PrimitiveId::by_id(s).map(SomeBuiltin::PrimitiveName))
 }
 
 #[cfg(test)]
@@ -1611,10 +1611,10 @@ mod tests {
     #[test]
     fn every_builtin_round_trips_through_its_string() {
         for &b in BuiltinId::ALL {
-            assert_eq!(BuiltinId::from_str(b.as_str()), Some(b), "{b:?}");
+            assert_eq!(BuiltinId::by_id(b.as_str()), Some(b), "{b:?}");
         }
         for &p in PrimitiveId::ALL {
-            assert_eq!(PrimitiveId::from_str(p.as_str()), Some(p), "{p:?}");
+            assert_eq!(PrimitiveId::by_id(p.as_str()), Some(p), "{p:?}");
         }
     }
 
@@ -1658,10 +1658,10 @@ mod tests {
     #[test]
     fn the_two_namespaces_are_disjoint() {
         for &p in PrimitiveId::ALL {
-            assert_eq!(BuiltinId::from_str(p.as_str()), None, "{p:?}");
+            assert_eq!(BuiltinId::by_id(p.as_str()), None, "{p:?}");
         }
         for &b in BuiltinId::ALL {
-            assert_eq!(PrimitiveId::from_str(b.as_str()), None, "{b:?}");
+            assert_eq!(PrimitiveId::by_id(b.as_str()), None, "{b:?}");
         }
     }
 
@@ -1693,10 +1693,10 @@ mod tests {
 
     #[test]
     fn unknown_names_are_rejected() {
-        assert_eq!(BuiltinId::from_str("NOTABUILTIN"), None);
-        assert_eq!(BuiltinId::from_str(""), None);
-        assert_eq!(BuiltinId::from_str("natural"), None);
-        assert_eq!(PrimitiveId::from_str("primNotAPrimitive"), None);
+        assert_eq!(BuiltinId::by_id("NOTABUILTIN"), None);
+        assert_eq!(BuiltinId::by_id(""), None);
+        assert_eq!(BuiltinId::by_id("natural"), None);
+        assert_eq!(PrimitiveId::by_id("primNotAPrimitive"), None);
         assert_eq!(some_builtin_by_id("NOTABUILTIN"), None);
     }
 
