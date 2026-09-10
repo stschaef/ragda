@@ -69,14 +69,14 @@
 //! * `Benchmarking` (`billToPure`): there is no benchmarking monad yet.
 
 use crate::abstract_syntax::name::{
-    AbstractModule, AbstractName, HasNameBindingSite, HasNameId, KindOfName, ModuleName, Name,
-    NameId, QName, Suffix, WhyInScope,
+    AbstractModule, AbstractName, HasNameId, KindOfName, ModuleName, Name, NameId, QName, Suffix,
+    WhyInScope,
 };
 use crate::common::{
-    private_access_inserted, Access, Induction, ImportedName, Renaming, Using,
+    private_access_inserted, Access, Hiding, ImportedName, Induction,
 };
 use crate::concrete::name::{
-    IsNoName, LensInScope, Name as CName, NameInScope, NamePart, QName as CQName,
+    IsNoName, LensInScope, Name as CName, NameInScope, QName as CQName,
 };
 use crate::concrete::{
     HidingDirective as CHidingDirective, ImportDirective as CImportDirective,
@@ -281,7 +281,9 @@ impl NameMapEntry {
     /// nothing.
     pub fn append(self, other: NameMapEntry) -> NameMapEntry {
         let mut concrete = self.concrete;
-        concrete.extend(other.concrete);
+        for q in other.concrete {
+            concrete.push(q);
+        }
         NameMapEntry {
             kind: self.kind,
             concrete,
@@ -326,7 +328,7 @@ impl ScopeInfo {
     /// The scope of a module known to be in this `ScopeInfo`.
     ///
     /// Panics where upstream's `fromMaybe __IMPOSSIBLE__` would.
-    fn module_scope(&self, m: &ModuleName) -> &Scope {
+    pub fn module_scope(&self, m: &ModuleName) -> &Scope {
         self.modules
             .get(m)
             .unwrap_or_else(|| panic!("module not in scope info: {m}"))
@@ -383,7 +385,7 @@ pub enum BindingSource {
     /// The [`Hiding`](crate::common::Hiding) of pattern variables `{x}` and
     /// `{{x}}` is remembered because the pattern-synonym checker needs it; it
     /// is not serialised.
-    PatternBound(crate::common::Hiding),
+    PatternBound(Hiding),
     /// `let ... in`.
     LetBound,
     /// `| ... in q`.
@@ -1605,7 +1607,7 @@ pub fn add_name_to_name_parts(
 ) -> NamePartsInScope {
     // Operator parts of the name itself: only if the name has holes.
     let parts = x.name_parts();
-    let name_op_parts: Vec<Symbol> = if parts.iter().any(NamePart::is_hole) {
+    let name_op_parts: Vec<Symbol> = if parts.iter().any(|p| p.is_hole()) {
         parts.iter().filter_map(|p| p.id()).collect()
     } else {
         Vec::new()
@@ -1901,14 +1903,9 @@ pub enum UsingOrHiding {
 pub fn using_or_hiding(i: &CImportDirective) -> UsingOrHiding {
     match (&i.using, i.hiding.as_slice()) {
         (CUsing::UseEverything, ys) => UsingOrHiding::HidingOnly(ys.to_vec()),
-        (CUsing::Using(xs), []) => UsingOnly_(xs.to_vec()),
+        (CUsing::Using(xs), []) => UsingOrHiding::UsingOnly(xs.to_vec()),
         _ => panic!("import directive with both `using` and `hiding`"),
     }
-}
-
-#[allow(non_snake_case)]
-fn UsingOnly_(xs: Vec<CImportedName>) -> UsingOrHiding {
-    UsingOrHiding::UsingOnly(xs)
 }
 
 /// Apply an `ImportDirective` to a scope:
@@ -2096,4 +2093,1281 @@ fn update_things_in_scope<A: InScope>(
             })
         })
         .collect()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Looking things up                                                          */
+/* -------------------------------------------------------------------------- */
+
+impl ScopeInfo {
+    /// `publicModules`: the public parts of the public modules of a scope.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// `chase` is memoised with a visited set.  Upstream builds a lazy,
+    /// possibly infinite list and asks `elem` of it, which terminates only
+    /// because the module graph is acyclic; the visited set gives the same
+    /// answer and terminates either way (PORTING.md, "no unbounded recursion").
+    pub fn public_modules(&self) -> OrdMap<ModuleName, Scope> {
+        let all_mods: OrdMap<ModuleName, Scope> = self
+            .modules
+            .iter()
+            .map(|(k, s)| (k.clone(), s.clone().restrict_private()))
+            .collect();
+
+        let mut reachable: BTreeSet<ModuleName> = BTreeSet::new();
+        let mut stack = vec![self.current.clone()];
+        while let Some(m) = stack.pop() {
+            if !reachable.insert(m.clone()) {
+                continue;
+            }
+            let s = all_mods
+                .get(&m)
+                .unwrap_or_else(|| panic!("module not in scope info: {m}"));
+            let mods: ModulesInScope = s.all_names_in_scope();
+            for xs in mods.values() {
+                for a in xs.iter() {
+                    stack.push(a.name.clone());
+                }
+            }
+        }
+
+        all_mods
+            .into_iter()
+            .filter(|(m, _)| reachable.contains(m))
+            .collect()
+    }
+
+    /// `publicNames`.
+    pub fn public_names(&self) -> BTreeSet<AbstractName> {
+        let mods: Vec<Scope> = self.public_modules().values().cloned().collect();
+        public_names_of_modules(mods)
+    }
+
+    /// `everythingInScope`.
+    pub fn everything_in_scope(&self) -> NameSpace {
+        let s0 = self.module_scope(&self.current);
+        let mut ss = vec![s0.clone()];
+        ss.extend(s0.parents.iter().map(|m| self.module_scope(m).clone()));
+        merge_scopes(ss).all_things_in_scope()
+    }
+
+    /// `concreteNamesInScope`: all concrete names in scope, including bound
+    /// variables.
+    pub fn concrete_names_in_scope(&self) -> BTreeSet<CQName> {
+        let current = self.module_scope(&self.current);
+        let mut ss = vec![current.clone()];
+        ss.extend(current.parents.iter().map(|m| self.module_scope(m).clone()));
+        let root = merge_scopes(ss);
+
+        let mut out: BTreeSet<CQName> = BTreeSet::new();
+        self.build_concrete_names(&mut out, &|q| q, &root, false);
+
+        for (c, a) in root.imports.iter() {
+            let qual = c.clone();
+            self.build_concrete_names(
+                &mut out,
+                &|q| qualify_with(&qual, q),
+                self.module_scope(a),
+                true,
+            );
+        }
+
+        for (x, _) in self.locals.iter() {
+            out.insert(CQName::QName(x.clone()));
+        }
+        out
+    }
+
+    fn build_concrete_names(
+        &self,
+        out: &mut BTreeSet<CQName>,
+        qual: &dyn Fn(CQName) -> CQName,
+        s: &Scope,
+        exported_only: bool,
+    ) {
+        let names: NamesInScope = if exported_only {
+            s.exported_names_in_scope()
+        } else {
+            s.all_names_in_scope()
+        };
+        for x in names.keys() {
+            out.insert(qual(CQName::QName(x.clone())));
+        }
+        let mods: ModulesInScope = if exported_only {
+            s.exported_names_in_scope()
+        } else {
+            s.all_names_in_scope()
+        };
+        for (x, ms) in mods.iter() {
+            if x.is_no_name() {
+                continue;
+            }
+            for m in ms.iter() {
+                let x = x.clone();
+                self.build_concrete_names(
+                    out,
+                    &|q| qual(CQName::Qual(x.clone(), Box::new(q))),
+                    self.module_scope(&m.name),
+                    true,
+                );
+            }
+        }
+    }
+
+    /// `scopeLookup`: look up a name in the scope.
+    pub fn scope_lookup<A: InScope>(&self, q: &CQName) -> Vec<A> {
+        self.scope_lookup_(q).into_iter().map(|(a, _)| a).collect()
+    }
+
+    /// `scopeLookup'`.
+    pub fn scope_lookup_<A: InScope>(&self, q: &CQName) -> Vec<(A, Access)> {
+        let all_scopes: Vec<&Scope> = {
+            let current = self.module_scope(&self.current);
+            let mut v = vec![current];
+            v.extend(current.parents.iter().map(|m| self.module_scope(m)));
+            v
+        };
+
+        // The modules reachable through `scopeImports` of the scopes in play.
+        let imported = |q: &CQName| -> Vec<(ModuleName, Access)> {
+            all_scopes
+                .iter()
+                .filter_map(|s| s.imports.get(q).cloned())
+                .map(|m| (m, Access::PublicAccess))
+                .collect()
+        };
+
+        // 1. Finding a name in the current scope and its parents.
+        let mut out: Vec<(A, Access)> = Vec::new();
+        for s in &all_scopes {
+            out.extend(self.find_name(q, s));
+        }
+
+        // 2. Finding a name in the top imports.
+        for (m, acc) in imported(q) {
+            if let Some(a) = A::from_imported_module(m) {
+                out.push((a, acc));
+            }
+        }
+
+        // 3. Finding a name in the imports belonging to an initial part of the
+        //    qualifier.
+        for (m, x) in split_name(q) {
+            for (m, _) in imported(&m) {
+                let s = self.module_scope(&m).clone().restrict_private();
+                out.extend(self.find_name(&x, &s));
+            }
+        }
+
+        nub_on_fst(out)
+    }
+
+    /// Find a concrete, possibly qualified, name in one scope.
+    fn find_name<A: InScope>(&self, q0: &CQName, s: &Scope) -> Vec<(A, Access)> {
+        match q0 {
+            CQName::QName(x) => s.find_name_in_scope(x),
+            CQName::Qual(x, q) => {
+                // Get the modules named `x` in scope `s`.
+                //
+                // Agda issue #836 debates also interpreting the *definitions*
+                // named `x` as modules, so that a constructor may be qualified
+                // by its datatype; that feature is off, exactly as upstream.
+                let mods: Vec<ModuleName> = s
+                    .find_name_in_scope::<AbstractModule>(x)
+                    .into_iter()
+                    .map(|(a, _)| a.name)
+                    .collect();
+                let mut out = Vec::new();
+                for m in mods {
+                    if let Some(s2) = self.modules.get(&m) {
+                        let s2 = s2.clone().restrict_private();
+                        out.extend(self.find_name(q, &s2));
+                    }
+                }
+                out
+            }
+        }
+    }
+}
+
+/// `publicNamesOfModules`.
+pub fn public_names_of_modules(ms: Vec<Scope>) -> BTreeSet<AbstractName> {
+    if ms.is_empty() {
+        return BTreeSet::new();
+    }
+    let merged = merge_scopes(ms);
+    let names: NamesInScope = merged.exported_names_in_scope();
+    names
+        .values()
+        .flat_map(|xs| xs.iter().cloned())
+        .collect()
+}
+
+/// `qual` of `concreteNamesInScope`: `C.QName x` becomes `C.Qual x`, and
+/// `C.Qual m x` recurses.
+fn qualify_with(prefix: &CQName, q: CQName) -> CQName {
+    match prefix {
+        CQName::QName(x) => CQName::Qual(x.clone(), Box::new(q)),
+        CQName::Qual(m, x) => CQName::Qual(m.clone(), Box::new(qualify_with(x, q))),
+    }
+}
+
+/// All the ways to split a qualified name, e.g.
+/// `splitName X.Y.Z = [(X, Y.Z), (X.Y, Z)]`.
+fn split_name(q: &CQName) -> Vec<(CQName, CQName)> {
+    match q {
+        CQName::QName(_) => Vec::new(),
+        CQName::Qual(x, q) => {
+            let mut out = vec![(CQName::QName(x.clone()), (**q).clone())];
+            out.extend(
+                split_name(q)
+                    .into_iter()
+                    .map(|(m, r)| (CQName::Qual(x.clone(), Box::new(m)), r)),
+            );
+            out
+        }
+    }
+}
+
+/// `nubOn fst`, keeping the first occurrence.
+fn nub_on_fst<A: Ord + Clone, B>(xs: Vec<(A, B)>) -> Vec<(A, B)> {
+    let mut seen: BTreeSet<A> = BTreeSet::new();
+    let mut out = Vec::with_capacity(xs.len());
+    for (a, b) in xs {
+        if seen.insert(a.clone()) {
+            out.push((a, b));
+        }
+    }
+    out
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inverse look-up                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// `AllowAmbiguousNames`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AllowAmbiguousNames {
+    /// Used for instance arguments, to check whether a name is in scope
+    /// without caring whether it is ambiguous.
+    AmbiguousAnything,
+    /// Ambiguous constructors, projections or pattern synonyms.
+    AmbiguousConProjs,
+    AmbiguousNothing,
+}
+
+impl ScopeInfo {
+    /// `isNameInScope`.
+    pub fn is_name_in_scope(&self, q: &QName) -> bool {
+        self.in_scope.contains(q)
+    }
+
+    /// `isNameInScopeUnqualified`.
+    ///
+    /// Relies on [`ScopeInfo::inverse_scope_lookup_name_`] putting unqualified
+    /// names first.
+    pub fn is_name_in_scope_unqualified(&self, q: &QName) -> bool {
+        matches!(
+            self.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousNothing, q)
+                .first(),
+            Some(CQName::QName(_))
+        )
+    }
+
+    /// `inverseScopeLookupName`: the concrete names that map (uniquely) to a
+    /// given abstract qualified name, sorted by number of modules in the
+    /// qualified name, unqualified names first.
+    pub fn inverse_scope_lookup_name(&self, q: &QName) -> Vec<CQName> {
+        self.inverse_scope_lookup_name_(AllowAmbiguousNames::AmbiguousConProjs, q)
+    }
+
+    /// `inverseScopeLookupName'`.
+    pub fn inverse_scope_lookup_name_(
+        &self,
+        amb: AllowAmbiguousNames,
+        q: &QName,
+    ) -> Vec<CQName> {
+        self.inverse_scope_lookup_name__(amb, q)
+            .map(|e| e.concrete.into_vec())
+            .unwrap_or_default()
+    }
+
+    /// `inverseScopeLookupName''`: as [`ScopeInfo::inverse_scope_lookup_name_`],
+    /// but also delivering the [`KindOfName`].  Used in highlighting.
+    pub fn inverse_scope_lookup_name__(
+        &self,
+        amb: AllowAmbiguousNames,
+        q: &QName,
+    ) -> Option<NameMapEntry> {
+        let entry = self.inverse_name.get(&q.name_id())?;
+        let k = entry.kind;
+
+        // The unqualified original concrete name, which is probably what the
+        // user wrote.
+        let user_given = user_given_name(&CQName::QName(q.name.concrete.clone()));
+
+        let mut weighted: Vec<(CQName, SortingWeight)> = Vec::new();
+        let mut seen: BTreeSet<CQName> = BTreeSet::new();
+        for q2 in entry.concrete.iter() {
+            if !seen.insert(q2.clone()) {
+                continue;
+            }
+            let resolved: Vec<(AbstractName, Access)> = self.scope_lookup_(q2);
+            let (y, ys) = resolved
+                .split_first()
+                .expect("a name in the inverse map resolves");
+            let k2 = y.0.kind;
+
+            let unambiguous = amb == AllowAmbiguousNames::AmbiguousAnything
+                || ys.is_empty()
+                || (amb == AllowAmbiguousNames::AmbiguousConProjs
+                    && (resolved.iter().all(|(a, _)| is_con_name(a.kind).is_some())
+                        || ((k2 == KindOfName::FldName || k2 == KindOfName::PatternSynName)
+                            && ys.iter().all(|(a, _)| a.kind == k2))));
+            if !unambiguous {
+                continue;
+            }
+
+            // Priority for name printing, in lexicographic order:
+            //
+            // 1. less qualified names are preferred;
+            // 2. names whose unqualified part is what the user originally
+            //    wrote are preferred;
+            // 3. names introduced later are preferred, by source position; if
+            //    one module opening introduces several printable names, prefer
+            //    recursively the ones introduced later within the module.
+            //
+            // Caveat: rule 3 only fires within the current source file, since
+            // interfaces do not store ranges.
+            let mut lineage_ranges: Vec<std::cmp::Reverse<Range>> = Vec::new();
+            let mut why = &y.0.lineage;
+            loop {
+                match why {
+                    WhyInScope::Defined => {
+                        lineage_ranges.push(std::cmp::Reverse(q2.range()));
+                        break;
+                    }
+                    WhyInScope::Opened(x, w) | WhyInScope::Applied(x, w) => {
+                        lineage_ranges.push(std::cmp::Reverse(x.range()));
+                        why = w;
+                    }
+                }
+            }
+
+            let qualifiers = q2.qname_parts().len();
+            let prefer_user_given = match (&user_given, user_given_name(q2)) {
+                (Some(x), Some(x2)) => std::cmp::Reverse(*x == x2),
+                _ => std::cmp::Reverse(false),
+            };
+            weighted.push((
+                q2.clone(),
+                (qualifiers, prefer_user_given, lineage_ranges),
+            ));
+        }
+
+        // `List.sortOn` is stable.
+        weighted.sort_by(|a, b| a.1.cmp(&b.1));
+        let xs = List1::from_vec(weighted.into_iter().map(|(q, _)| q).collect())?;
+        Some(NameMapEntry { kind: k, concrete: xs })
+    }
+
+    /// `inverseScopeLookupModule`: the concrete names that map (uniquely) to a
+    /// given abstract module name, shortest first.
+    pub fn inverse_scope_lookup_module(&self, m: &ModuleName) -> Vec<CQName> {
+        self.inverse_scope_lookup_module_(AllowAmbiguousNames::AmbiguousNothing, m)
+    }
+
+    /// `inverseScopeLookupModule'`.
+    pub fn inverse_scope_lookup_module_(
+        &self,
+        amb: AllowAmbiguousNames,
+        m: &ModuleName,
+    ) -> Vec<CQName> {
+        let mut best: Vec<CQName> = self
+            .inverse_module
+            .get(m)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|q| {
+                amb == AllowAmbiguousNames::AmbiguousAnything || {
+                    let rs: Vec<AbstractModule> = self.scope_lookup(q);
+                    match rs.len() {
+                        0 => panic!("module in the inverse map does not resolve"),
+                        1 => true,
+                        _ => false,
+                    }
+                }
+            })
+            .collect();
+        best.sort_by_key(|q| q.qname_parts().len());
+        best
+    }
+}
+
+/// The sorting weight of `inverseScopeLookupName''`.
+type SortingWeight = (usize, std::cmp::Reverse<bool>, Vec<std::cmp::Reverse<Range>>);
+
+/// `getUserGivenName`: the name parts the user actually wrote, if any.
+fn user_given_name(q: &CQName) -> Option<crate::concrete::name::NameParts> {
+    match q {
+        CQName::QName(x) => match x {
+            CName::NoName { .. } => None,
+            CName::Name { range, parts, .. } => {
+                if range.is_none() {
+                    None
+                } else {
+                    Some(parts.clone())
+                }
+            }
+        },
+        CQName::Qual(_, x) => user_given_name(x),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Recomputing the cached maps                                                */
+/* -------------------------------------------------------------------------- */
+
+impl ScopeInfo {
+    /// `recomputeInScopeSet`.
+    pub fn recompute_in_scope_set(&self) -> InScopeSet {
+        let mut out: InScopeSet = OrdSet::new();
+        let mut seen: BTreeSet<ModuleName> = BTreeSet::new();
+        let s0 = self.current.clone();
+        self.recompute_in_scope_go(true, &s0, &mut out, &mut seen);
+        for m in self.module_scope(&s0).parents.clone() {
+            self.recompute_in_scope_go(true, &m, &mut out, &mut seen);
+        }
+        out
+    }
+
+    fn recompute_in_scope_go(
+        &self,
+        is_current: bool,
+        m: &ModuleName,
+        out: &mut InScopeSet,
+        seen: &mut BTreeSet<ModuleName>,
+    ) {
+        if !seen.insert(m.clone()) {
+            return;
+        }
+        let s = self.module_scope(m);
+        // Names and submodules.
+        for (nsid, ns) in s.name_spaces_with_id() {
+            if is_current || nsid != NameSpaceId::PrivateNS {
+                for q in ns.in_scope.iter() {
+                    out.insert(q.clone());
+                }
+                for (k, ms) in ns.modules.iter() {
+                    if k.is_in_scope() == NameInScope::InScope {
+                        for m2 in ms.iter() {
+                            self.recompute_in_scope_go(false, &m2.name.clone(), out, seen);
+                        }
+                    }
+                }
+            }
+        }
+        // Imports.
+        if is_current {
+            for m2 in s.imports.values() {
+                self.recompute_in_scope_go(false, &m2.clone(), out, seen);
+            }
+        }
+    }
+
+    /// `recomputeInverseNamesAndModules`.
+    ///
+    /// Outer scopes are traversed first, so that inner names come first in the
+    /// name lists: printing prefers inner names.
+    pub fn recompute_inverse_names_and_modules(&self) -> (NameMap, ModuleMap) {
+        let mut names: NameMap = ImHashMap::new();
+        let mut modules: ModuleMap = ImHashMap::new();
+        let s0 = self.module_scope(&self.current);
+        // `goParents` walks the parents from the outermost inwards.
+        for m in s0.parents.iter().rev() {
+            self.recompute_inverse_go(&[], self.module_scope(m), &mut names, &mut modules);
+        }
+        self.recompute_inverse_go(&[], s0, &mut names, &mut modules);
+        (names, modules)
+    }
+
+    fn recompute_inverse_go(
+        &self,
+        quals: &[CName],
+        s: &Scope,
+        names: &mut NameMap,
+        modules: &mut ModuleMap,
+    ) {
+        for (nsid, ns) in s.name_spaces_with_id() {
+            if !(quals.is_empty() || nsid != NameSpaceId::PrivateNS) {
+                continue;
+            }
+
+            for (x, ys) in ns.names.iter() {
+                let qualx = apply_quals(CQName::QName(x.clone()), quals);
+                if internal_name(&qualx) || unqualified_keyword(&qualx) {
+                    continue;
+                }
+                for y in ys.iter() {
+                    let nid = y.name_id();
+                    let entry = NameMapEntry::new(y.kind, List1::singleton(qualx.clone()));
+                    match names.get(&nid).cloned() {
+                        // `insertWith upd`, where `upd _ (NameMapEntry k xs) =
+                        // NameMapEntry k (qualx <| xs)`.
+                        Some(old) => {
+                            let mut concrete = List1::singleton(qualx.clone());
+                            for q in old.concrete.iter() {
+                                concrete.push(q.clone());
+                            }
+                            names.insert(
+                                nid,
+                                NameMapEntry {
+                                    kind: old.kind,
+                                    concrete,
+                                },
+                            );
+                        }
+                        None => {
+                            names.insert(nid, entry);
+                        }
+                    }
+                }
+            }
+
+            for (x, ms) in ns.modules.iter() {
+                if x.is_in_scope() != NameInScope::InScope {
+                    continue;
+                }
+                let qualx = apply_quals(CQName::QName(x.clone()), quals);
+                if internal_name(&qualx) {
+                    continue;
+                }
+                for m in ms.iter() {
+                    update_modules(modules, qualx.clone(), &m.name);
+                    let mut quals2 = vec![x.clone()];
+                    quals2.extend_from_slice(quals);
+                    self.recompute_inverse_go(
+                        &quals2,
+                        self.module_scope(&m.name),
+                        names,
+                        modules,
+                    );
+                }
+            }
+        }
+
+        if quals.is_empty() {
+            for (x, m) in s.imports.iter() {
+                let qualx = apply_quals_q(x.clone(), quals);
+                if internal_name(&qualx) {
+                    continue;
+                }
+                update_modules(modules, qualx, m);
+                self.recompute_inverse_go(
+                    &upd_quals(x, quals),
+                    self.module_scope(m),
+                    names,
+                    modules,
+                );
+            }
+        }
+    }
+
+    /// `recomputeInverseScope'`.
+    pub fn recompute_inverse_scope(mut self) -> ScopeInfo {
+        let (names, modules) = self.recompute_inverse_names_and_modules();
+        let in_scope = self.recompute_in_scope_set();
+        self.inverse_name = names;
+        self.inverse_module = modules;
+        self.in_scope = in_scope;
+        self
+    }
+}
+
+fn update_modules(modules: &mut ModuleMap, qualx: CQName, m: &ModuleName) {
+    match modules.get_mut(m) {
+        Some(v) => v.insert(0, qualx),
+        None => {
+            modules.insert(m.clone(), vec![qualx]);
+        }
+    }
+}
+
+/// `applyQuals`.
+fn apply_quals(x: CQName, quals: &[CName]) -> CQName {
+    apply_quals_q(x, quals)
+}
+
+fn apply_quals_q(x: CQName, quals: &[CName]) -> CQName {
+    quals
+        .iter()
+        .fold(x, |acc, q| CQName::Qual(q.clone(), Box::new(acc)))
+}
+
+/// `updQuals`.
+fn upd_quals(x: &CQName, quals: &[CName]) -> Vec<CName> {
+    match x {
+        CQName::QName(x) => {
+            let mut v = vec![x.clone()];
+            v.extend_from_slice(quals);
+            v
+        }
+        CQName::Qual(x, n) => {
+            let mut v = vec![x.clone()];
+            v.extend_from_slice(quals);
+            upd_quals(n, &v)
+        }
+    }
+}
+
+/// Recognise the fresh names created by `Parser.y`, whose single part starts
+/// with `.#`.
+fn internal_name(q: &CQName) -> bool {
+    match q {
+        CQName::QName(_) => false,
+        CQName::Qual(m, n) => {
+            let intern = m
+                .is_simple_name()
+                .is_some_and(|s| s.as_str().starts_with(".#"));
+            intern || internal_name(n)
+        }
+    }
+}
+
+/// The pseudo-name `constructor` bound in a record module is a keyword, so it
+/// cannot be parsed unqualified and must not be offered as an unqualified
+/// rendering of the record constructor.  Qualified renderings like
+/// `R.constructor` are fine.
+fn unqualified_keyword(q: &CQName) -> bool {
+    match q {
+        CQName::QName(x) => x.is_simple_name().is_some_and(|s| s.as_str() == "constructor"),
+        CQName::Qual(..) => false,
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Update binding site                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// `SetBindingSite`: set the `nameBindingSite` in an abstract name.
+pub trait SetBindingSite: Sized {
+    fn set_binding_site(self, r: Range) -> Self;
+}
+
+impl SetBindingSite for Name {
+    fn set_binding_site(mut self, r: Range) -> Name {
+        self.binding_site = r;
+        self
+    }
+}
+
+impl SetBindingSite for QName {
+    fn set_binding_site(mut self, r: Range) -> QName {
+        self.name = self.name.set_binding_site(r);
+        self
+    }
+}
+
+/// Sets the binding site of all names in the path.
+impl SetBindingSite for ModuleName {
+    fn set_binding_site(self, r: Range) -> ModuleName {
+        ModuleName::from_list(
+            self.into_list()
+                .into_iter()
+                .map(|x| x.set_binding_site(r.clone()))
+                .collect(),
+        )
+    }
+}
+
+impl SetBindingSite for AbstractName {
+    fn set_binding_site(mut self, r: Range) -> AbstractName {
+        self.name = self.name.set_binding_site(r);
+        self
+    }
+}
+
+impl SetBindingSite for AbstractModule {
+    fn set_binding_site(mut self, r: Range) -> AbstractModule {
+        self.name = self.name.set_binding_site(r);
+        self
+    }
+}
+
+impl<A: SetBindingSite> SetBindingSite for Vec<A> {
+    fn set_binding_site(self, r: Range) -> Vec<A> {
+        self.into_iter()
+            .map(|x| x.set_binding_site(r.clone()))
+            .collect()
+    }
+}
+
+impl<A: SetBindingSite> SetBindingSite for List1<A> {
+    fn set_binding_site(self, r: Range) -> List1<A> {
+        self.map(|x| x.set_binding_site(r.clone()))
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Scope copy info                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// Renaming (generic).  `Agda.Syntax.Abstract.Ren`.
+pub type Ren<A> = BTreeMap<A, List1<A>>;
+
+/// `renamingSize`: the size of the range of the renaming.
+pub fn renaming_size<A>(r: &Ren<A>) -> usize {
+    r.values().map(|xs| xs.len()).sum()
+}
+
+/// Information created by the scope checker, necessary for type-checking a
+/// module copy.
+///
+/// # Deviation from the Haskell original
+///
+/// `ScopeCopyInfo` and `Ren` live in `Agda.Syntax.Abstract` upstream, i.e. in
+/// `crate::abstract_syntax`, which has not been ported yet.  They are here
+/// because module application is a scope operation and this is the module that
+/// owns it; when `Agda.Syntax.Abstract` lands, move them and re-export.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ScopeCopyInfo {
+    /// `renModules`: for each original module name, the copies to create.
+    pub modules: Ren<ModuleName>,
+    /// `renNames`: the same, for definitions.
+    pub names: Ren<QName>,
+}
+
+impl ScopeCopyInfo {
+    pub fn is_empty(&self) -> bool {
+        self.modules.is_empty() && self.names.is_empty()
+    }
+}
+
+impl std::fmt::Display for ScopeCopyInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fn pr_ren<A: std::fmt::Display>(
+            f: &mut std::fmt::Formatter<'_>,
+            s: &str,
+            r: &Ren<A>,
+        ) -> std::fmt::Result {
+            writeln!(f, "{s}")?;
+            for (k, vs) in r {
+                for v in vs.iter() {
+                    writeln!(f, "  {k} -> {v}")?;
+                }
+            }
+            Ok(())
+        }
+        pr_ren(f, "renModules =", &self.modules)?;
+        pr_ren(f, "renNames   =", &self.names)
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Checking an import directive                                               */
+/* -------------------------------------------------------------------------- */
+
+/// A diagnostic produced while checking an import directive.
+///
+/// # Deviation from the Haskell original
+///
+/// `Agda.Syntax.Scope.Monad.applyImportDirectiveM` performs these checks in
+/// `ScopeM`, raising type errors and warnings as it goes.  The checks
+/// themselves are pure; they are ported here, *returning* the diagnostics, so
+/// that they can be tested without a type-checking monad and so that the
+/// `Scope.Monad` port has only to translate them into `TypeError`s and
+/// `Warning`s.  The variant names are the upstream error/warning constructors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportDirectiveProblem {
+    /// `RepeatedNamesInImportDirective`: a name occurs more than once across
+    /// `using`, `hiding` and the left-hand sides of `renaming`.  A type error.
+    RepeatedNamesInImportDirective(List1<List2<CImportedName>>),
+    /// `DuplicateImports`: a name is imported more than once.  A type error.
+    DuplicateImports(List1<CImportedName>),
+    /// `ModuleDoesntExport`: the directive mentions names the module does not
+    /// export.  A warning; the names are dropped.
+    ModuleDoesntExport {
+        names_in_scope: Vec<CName>,
+        modules_in_scope: Vec<CName>,
+        missing: List1<CImportedName>,
+    },
+    /// `DuplicateUsing`: duplicates in a `using` directive.  A warning; they
+    /// are dropped.
+    DuplicateUsing(List1<CImportedName>),
+    /// `UselessHiding`: `hiding` next to `using` may only mention modules whose
+    /// twins are mentioned.  A warning.
+    UselessHiding(List1<CImportedName>),
+    /// `FixityInRenamingModule`: a fixity annotation on `renaming module`.  A
+    /// warning; module names have no fixity.
+    FixityInRenamingModule(List1<Range>),
+    /// `ClashesViaRenaming`: `renaming` introduced a name that is already in
+    /// scope.  A warning.
+    ClashesViaRenaming(NameOrModule, BTreeSet<CName>),
+}
+
+/// `checkNoFixityInRenamingModule`.
+pub fn check_no_fixity_in_renaming_module(
+    ren: &CRenamingDirective,
+) -> Option<ImportDirectiveProblem> {
+    let rs: Vec<Range> = ren
+        .iter()
+        .filter_map(|r| match (&r.from, &r.fixity) {
+            (ImportedName::ImportedModule(_), Some(fx)) => Some(fx.range()),
+            _ => None,
+        })
+        .collect();
+    List1::from_vec(rs).map(ImportDirectiveProblem::FixityInRenamingModule)
+}
+
+/// `verifyImportDirective`: check that an import directive does not contain
+/// repeated names.
+pub fn verify_import_directive(
+    usn: &[CImportedName],
+    hdn: &CHidingDirective,
+    ren: &CRenamingDirective,
+) -> Option<ImportDirectiveProblem> {
+    let mut all: Vec<CImportedName> = usn.to_vec();
+    all.extend(hdn.iter().cloned());
+    all.extend(ren.iter().map(|r| r.from.clone()));
+    all.sort();
+    let mut groups: Vec<List2<CImportedName>> = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        let mut j = i + 1;
+        while j < all.len() && all[j] == all[i] {
+            j += 1;
+        }
+        if let Some(g) = List2::from_vec(all[i..j].to_vec()) {
+            groups.push(g);
+        }
+        i = j;
+    }
+    List1::from_vec(groups).map(ImportDirectiveProblem::RepeatedNamesInImportDirective)
+}
+
+/// `discardDuplicatesInUsing`: the names of a `using` directive, without
+/// duplicates, plus the duplicates that were dropped.
+pub fn discard_duplicates_in_using(
+    u: &CUsing,
+) -> (Vec<CImportedName>, Option<ImportDirectiveProblem>) {
+    match u {
+        CUsing::UseEverything => (Vec::new(), None),
+        CUsing::Using(xs) => {
+            let mut kept: Vec<CImportedName> = Vec::new();
+            let mut dups: Vec<CImportedName> = Vec::new();
+            for x in xs {
+                if kept.contains(x) {
+                    dups.push(x.clone());
+                } else {
+                    kept.push(x.clone());
+                }
+            }
+            (
+                kept,
+                List1::from_vec(dups).map(ImportDirectiveProblem::DuplicateUsing),
+            )
+        }
+    }
+}
+
+/// `allDuplicates`: the elements occurring more than once, each once.
+fn all_duplicates(xs: &[CImportedName]) -> Vec<CImportedName> {
+    let mut seen: Vec<CImportedName> = Vec::new();
+    let mut dups: Vec<CImportedName> = Vec::new();
+    for x in xs {
+        if seen.contains(x) {
+            if !dups.contains(x) {
+                dups.push(x.clone());
+            }
+        } else {
+            seen.push(x.clone());
+        }
+    }
+    dups
+}
+
+/// The names of the directive that the scope does not export, and the ones it
+/// does, resolved.  `checkExist`.
+#[allow(clippy::type_complexity)]
+pub fn check_exist(
+    xs: &[CImportedName],
+    scope: &Scope,
+) -> (
+    Vec<CImportedName>,
+    Vec<ImportedName<(CName, QName), (CName, ModuleName)>>,
+) {
+    let names: NamesInScope = scope.all_names_in_scope();
+    let modules: ModulesInScope = scope.all_names_in_scope();
+    let mut missing = Vec::new();
+    let mut found = Vec::new();
+    for x in xs {
+        match x {
+            ImportedName::ImportedName(n) => match names.get(n) {
+                None => missing.push(x.clone()),
+                Some(ys) => found.push(ImportedName::ImportedName((
+                    n.clone(),
+                    ys.head().name.clone().set_range(n.range()),
+                ))),
+            },
+            ImportedName::ImportedModule(m) => match modules.get(m) {
+                None => missing.push(x.clone()),
+                Some(ys) => found.push(ImportedName::ImportedModule((
+                    m.clone(),
+                    ys.head().name.clone().set_range(m.range()),
+                ))),
+            },
+        }
+    }
+    (missing, found)
+}
+
+/// The pure core of `applyImportDirectiveM`: check the directive against the
+/// scope, clean it up, and apply it.
+///
+/// Returns the cleaned-up directive, the resulting scope, and every problem
+/// found, in the order upstream reports them.  A
+/// [`ImportDirectiveProblem::RepeatedNamesInImportDirective`] or
+/// [`ImportDirectiveProblem::DuplicateImports`] is a *type error* upstream, so
+/// a caller that mirrors `applyImportDirectiveM` should abort on those.
+///
+/// As upstream, the private parts of the scope are removed before the directive
+/// is applied: an import directive may not mention private things (issue
+/// #4773), and a module copy never needs to copy private definitions, since
+/// they can be referred to neither qualified nor by `open`.
+pub fn apply_import_directive_checked(
+    dir: &CImportDirective,
+    scope0: Scope,
+) -> (CImportDirective, Scope, Vec<ImportDirectiveProblem>) {
+    let mut problems = Vec::new();
+    let scope = scope0.restrict_private();
+
+    // Module names have no fixities, so complain about fixity annotations on
+    // `renaming module` clauses.
+    problems.extend(check_no_fixity_in_renaming_module(&dir.renaming));
+
+    // Duplicates in a `using` directive are dropped with a warning (#4707).
+    let (using_list, dup) = discard_duplicates_in_using(&dir.using);
+    problems.extend(dup);
+
+    // A check originally performed by the parser.
+    problems.extend(verify_import_directive(
+        &using_list,
+        &dir.hiding,
+        &dir.renaming,
+    ));
+
+    // All of the names talked about in the directive must exist; those that do
+    // not are removed, with a warning.
+    let mentioned: Vec<CImportedName> = using_list
+        .iter()
+        .cloned()
+        .chain(dir.hiding.iter().cloned())
+        .chain(dir.renaming.iter().map(|r| r.from.clone()))
+        .collect();
+    let (missing, _resolved) = check_exist(&mentioned, &scope);
+    if let Some(missing1) = List1::from_vec(missing.clone()) {
+        let names: NamesInScope = scope.all_names_in_scope();
+        let modules: ModulesInScope = scope.all_names_in_scope();
+        problems.push(ImportDirectiveProblem::ModuleDoesntExport {
+            names_in_scope: names.keys().cloned().collect(),
+            modules_in_scope: modules.keys().cloned().collect(),
+            missing: missing1,
+        });
+    }
+
+    let not_missing = |x: &CImportedName| !missing.contains(x);
+    let usn: Vec<CImportedName> = using_list.iter().filter(|x| not_missing(x)).cloned().collect();
+    let hdn: CHidingDirective = dir.hiding.iter().filter(|x| not_missing(x)).cloned().collect();
+    let ren: CRenamingDirective = dir
+        .renaming
+        .iter()
+        .filter(|r| not_missing(&r.from))
+        .cloned()
+        .collect();
+    let mut dir = CImportDirective {
+        range: dir.range.clone(),
+        using: match &dir.using {
+            CUsing::UseEverything => CUsing::UseEverything,
+            CUsing::Using(_) => CUsing::Using(usn.clone()),
+        },
+        hiding: hdn.clone(),
+        renaming: ren.clone(),
+        public_open: dir.public_open.clone(),
+    };
+
+    // Convenient shorthands.
+    let mut names: Vec<CImportedName> = ren.iter().map(|r| r.from.clone()).collect();
+    names.extend(hdn.iter().cloned());
+    names.extend(usn.iter().cloned());
+    let defined_names: Vec<CImportedName> = ren.iter().map(|r| r.to.clone()).collect();
+    let mut target_names = usn.clone();
+    target_names.extend(defined_names.iter().cloned());
+
+    let in_names = |x: &CImportedName| names.contains(x);
+    // Whether a module import should be added alongside the import of a
+    // definition (as for a data or record definition).  The last conjunct means
+    // that `hiding (module M)` prevents `module M` from entering the `using`
+    // list.
+    let extra = |x: &CName| {
+        in_names(&ImportedName::ImportedName(x.clone()))
+            && not_missing(&ImportedName::ImportedModule(x.clone()))
+            && !in_names(&ImportedName::ImportedModule(x.clone()))
+    };
+
+    dir = add_extra_modules(&extra, dir);
+
+    // If both `using` and `hiding` are present, `hiding` may only mention
+    // modules whose twins are mentioned; it has then served its purpose and can
+    // be emptied.
+    if matches!(dir.using, CUsing::Using(_)) {
+        let useless: Vec<CImportedName> = dir
+            .hiding
+            .iter()
+            .filter(|y| match y {
+                ImportedName::ImportedName(_) => true,
+                ImportedName::ImportedModule(y) => {
+                    !in_names(&ImportedName::ImportedName(y.clone()))
+                }
+            })
+            .cloned()
+            .collect();
+        problems.extend(List1::from_vec(useless).map(ImportDirectiveProblem::UselessHiding));
+        dir.hiding = Vec::new();
+    }
+
+    // Duplicate imports in a single import directive.
+    problems.extend(
+        List1::from_vec(all_duplicates(&target_names))
+            .map(ImportDirectiveProblem::DuplicateImports),
+    );
+
+    let (scope, name_clashes, module_clashes) = apply_import_directive_(&dir, scope);
+
+    // Clashes introduced by the `renaming` (issue #4154).
+    if !name_clashes.is_empty() {
+        problems.push(ImportDirectiveProblem::ClashesViaRenaming(
+            NameOrModule::NameNotModule,
+            name_clashes,
+        ));
+    }
+    if !module_clashes.is_empty() {
+        problems.push(ImportDirectiveProblem::ClashesViaRenaming(
+            NameOrModule::ModuleNotName,
+            module_clashes,
+        ));
+    }
+
+    (dir, scope, problems)
+}
+
+/// `addExtraModules`: alongside every imported name that also names a module,
+/// import the module.
+fn add_extra_modules(
+    extra: &impl Fn(&CName) -> bool,
+    dir: CImportDirective,
+) -> CImportDirective {
+    let add_extra = |f: CImportedName| -> Vec<CImportedName> {
+        match &f {
+            ImportedName::ImportedName(y) if extra(y) => {
+                vec![f.clone(), ImportedName::ImportedModule(y.clone())]
+            }
+            _ => vec![f],
+        }
+    };
+    let extra_renaming = |r: CRenaming| -> Vec<CRenaming> {
+        match (&r.from, &r.to) {
+            (ImportedName::ImportedName(y), ImportedName::ImportedName(z)) if extra(y) => {
+                let m = CRenaming {
+                    from: ImportedName::ImportedModule(y.clone()),
+                    to: ImportedName::ImportedModule(z.clone()),
+                    fixity: None,
+                    to_range: r.to_range.clone(),
+                };
+                vec![r, m]
+            }
+            _ => vec![r],
+        }
+    };
+    CImportDirective {
+        range: dir.range,
+        using: dir.using.map_using(|xs| xs.into_iter().flat_map(add_extra).collect()),
+        hiding: dir.hiding.into_iter().flat_map(add_extra).collect(),
+        renaming: dir.renaming.into_iter().flat_map(extra_renaming).collect(),
+        public_open: dir.public_open,
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* (Debug) printing                                                           */
+/* -------------------------------------------------------------------------- */
+//
+// # Deviation from the Haskell original
+//
+// Upstream renders these with `Agda.Syntax.Common.Pretty`'s `Doc`, whose `sep`
+// and `fsep` break lines depending on the available width.  There is no `Doc`
+// in the port yet, so these instances lay the output out with fixed
+// indentation, which agrees with the Haskell whenever the Haskell does not
+// need to break a line.  They exist for debugging (`reportS "scope"`); nothing
+// asserts their exact shape.
+
+impl std::fmt::Display for NameSpaceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NameSpaceId::PublicNS => "public",
+            NameSpaceId::PrivateNS => "private",
+            NameSpaceId::ImportedNS => "imported",
+        })
+    }
+}
+
+/// `blockOfLines`: add the header only if the list is non-empty.
+fn block_of_lines(out: &mut Vec<String>, hd: &str, ss: Vec<String>) {
+    if ss.is_empty() {
+        return;
+    }
+    out.push(hd.to_string());
+    out.extend(ss.into_iter().map(|s| format!("  {s}")));
+}
+
+/// `prettyNameSpace`.
+pub fn pretty_name_space(ns: &NameSpace) -> Vec<String> {
+    let mut out = Vec::new();
+    block_of_lines(
+        &mut out,
+        "names",
+        ns.names
+            .iter()
+            .map(|(x, ys)| {
+                let ys: Vec<String> = ys
+                    .iter()
+                    .map(|y| {
+                        // `PrettyWithInstance`.
+                        use crate::common::IsInstanceDef;
+                        if y.metadata.is_instance_def().is_some() {
+                            format!("instance {y}")
+                        } else {
+                            y.to_string()
+                        }
+                    })
+                    .collect();
+                format!("{x} --> [{}]", ys.join(", "))
+            })
+            .collect(),
+    );
+    block_of_lines(
+        &mut out,
+        "name parts",
+        ns.name_parts
+            .iter()
+            .map(|(x, ys)| {
+                format!(
+                    "{x} --> [{}]",
+                    ys.keys()
+                        .map(|k| k.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })
+            .collect(),
+    );
+    block_of_lines(
+        &mut out,
+        "modules",
+        ns.modules
+            .iter()
+            .map(|(x, ys)| {
+                format!(
+                    "{x} --> [{}]",
+                    ys.iter().map(|y| y.to_string()).collect::<Vec<_>>().join(", ")
+                )
+            })
+            .collect(),
+    );
+    out
+}
+
+impl std::fmt::Display for NameSpace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&pretty_name_space(self).join("\n"))
+    }
+}
+
+impl std::fmt::Display for Scope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut lines = vec![format!("scope {}", self.name)];
+        for (nsid, ns) in self.name_spaces_with_id() {
+            let mut block = Vec::new();
+            block_of_lines(&mut block, &nsid.to_string(), pretty_name_space(ns));
+            lines.extend(block.into_iter().map(|s| format!("  {s}")));
+        }
+        if !self.imports.is_empty() {
+            let ks: Vec<String> = self.imports.keys().map(|k| k.to_string()).collect();
+            let mut block = Vec::new();
+            block_of_lines(&mut block, "imports", vec![format!("[{}]", ks.join(", "))]);
+            lines.extend(block.into_iter().map(|s| format!("  {s}")));
+        }
+        f.write_str(&lines.join("\n"))
+    }
+}
+
+impl std::fmt::Display for ScopeInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut lines = vec![
+            "ScopeInfo".to_string(),
+            format!("  current = {}", self.current),
+        ];
+        if !self.vars_to_bind.is_empty() {
+            lines.push(format!("  toBind  = {}", show_locals(&self.vars_to_bind)));
+        }
+        if !self.locals.is_empty() {
+            lines.push(format!("  locals  = {}", show_locals(&self.locals)));
+        }
+        if !self.fixities.is_empty() {
+            let fs: Vec<String> = self
+                .fixities
+                .iter()
+                .map(|(k, v)| format!("({k}, {v})"))
+                .collect();
+            lines.push(format!("  fixities= [{}]", fs.join(", ")));
+        }
+        lines.push(format!("  context = {:?}", self.precedence));
+        lines.push("  modules".to_string());
+        for s in self.modules.values() {
+            lines.extend(s.to_string().lines().map(|l| format!("    {l}")));
+        }
+        f.write_str(&lines.join("\n"))
+    }
+}
+
+fn show_locals(ls: &LocalVars) -> String {
+    format!(
+        "[{}]",
+        ls.iter()
+            .map(|(c, v)| format!("({c}, {v})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+impl std::fmt::Display for OperatorScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let scope: Vec<String> = self
+            .scope
+            .iter()
+            .map(|(k, vs)| {
+                format!(
+                    "({k}, [{}])",
+                    vs.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ")
+                )
+            })
+            .collect();
+        let locals: Vec<String> = self
+            .locals
+            .iter()
+            .map(|(k, v)| format!("({k}, {v})"))
+            .collect();
+        write!(f, "([{}], [{}])", scope.join(", "), locals.join(", "))
+    }
 }

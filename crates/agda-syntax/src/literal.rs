@@ -82,6 +82,15 @@ use std::rc::Rc;
 /// `RLiteral` upstream, defined as `type RLiteral = Ranged Literal`.
 pub type RLiteral = Ranged<Literal>;
 
+/// The payload of [`Literal::LitMeta`], boxed out of the enum so that the
+/// rarest literal does not set the size of every token in the stream.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LitMetaPayload {
+    pub module_name: TopLevelModuleName<Range>,
+    pub meta: MetaId,
+}
+
+
 /// The value of a literal expression or pattern.
 ///
 /// `Literal` upstream. See the module documentation for the representation
@@ -97,8 +106,19 @@ pub enum Literal {
     LitFloat(f64),
     /// A string literal.
     LitString(Rc<str>),
-    /// A character literal.
-    LitChar(char),
+    /// A character literal, stored as a raw Unicode scalar *value* rather than
+    /// a `char`.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// This must not be a Rust `char`. Haskell's `Char` spans the whole 21-bit
+    /// range including the UTF-16 surrogates `U+D800..U+DFFF`, Rust's `char`
+    /// excludes them, and Agda's lexer does **not** validate: the escape
+    /// `'\xD800'` appears in `test/Fail/Issue4999.agda` and lexes fine
+    /// upstream, failing later for an unrelated reason. Storing a `char` here
+    /// would make us reject a file that Agda accepts, which is a behavioural
+    /// difference rather than a representation detail.
+    LitChar(u32),
     /// A quoted qualified name, e.g. produced by `quote`.
     LitQName(QName),
     /// A reference to an interaction point / metavariable inside a specific
@@ -106,7 +126,17 @@ pub enum Literal {
     /// toplevel. The first field never carries its own range beyond `Range`
     /// itself (it is `killRange`d before being embedded, exactly as
     /// `RangeFile::name` is — see `crate::position`).
-    LitMeta(TopLevelModuleName<Range>, MetaId),
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// The payload is boxed. `TopLevelModuleName<Range>` is by far the largest
+    /// thing any literal holds, and unboxed it sets the size of `Literal`, and
+    /// hence of `RLiteral` and of `Token` — 120 bytes for every token in the
+    /// stream, when every other variant fits in 64. Boxing the rarest variant
+    /// (a reflected metavariable, essentially absent from ordinary source)
+    /// roughly halves the memory of a token stream: measured over agda-stdlib
+    /// plus the Cubical library, 328 MB of `Vec<Token>` becomes about 175 MB.
+    LitMeta(Box<LitMetaPayload>),
 }
 
 impl Literal {

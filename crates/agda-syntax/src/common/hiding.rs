@@ -1,6 +1,7 @@
 //! Hiding: whether an argument is visible, implicit or an instance argument,
 //! plus the overlap modes of instances.
 
+use super::pretty::{text, text_non_empty, Doc, Pretty};
 use super::support::{impossible, Null};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -66,6 +67,12 @@ impl OverlapMode {
         OverlapMode::Incoherent,
         OverlapMode::FieldOverlap,
     ];
+}
+
+impl Pretty for OverlapMode {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
+    }
 }
 
 impl std::fmt::Display for OverlapMode {
@@ -142,6 +149,12 @@ pub fn hiding_to_string(h: Hiding) -> &'static str {
         Hiding::Hidden => "hidden",
         Hiding::NotHidden => "visible",
         Hiding::Instance(_) => "instance",
+    }
+}
+
+impl Pretty for Hiding {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
     }
 }
 
@@ -262,9 +275,9 @@ impl<A: KillRange> KillRange for WithHiding<A> {
     }
 }
 
-impl<A: std::fmt::Display> std::fmt::Display for WithHiding<A> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&pretty_hiding(self, |d| d.to_string(), &self.thing.to_string()))
+impl<A: Pretty> Pretty for WithHiding<A> {
+    fn pretty(&self) -> Doc {
+        pretty_hiding(self, |d| d, self.thing.pretty())
     }
 }
 
@@ -370,14 +383,16 @@ pub fn same_hiding<A: LensHiding, B: LensHiding>(x: &A, y: &B) -> bool {
 ///
 /// # Deviation from the Haskell original
 ///
-/// `Doc` is not ported yet, so this works on `String`s.  The instance-argument
-/// brackets are the Unicode ones; upstream picks between `⦃ ⦄` and `{{ }}`
-/// depending on the `--no-unicode` flag, which lives in
-/// `Agda.Syntax.Concrete.Glyph`.
-pub fn pretty_hiding<A: LensHiding>(a: &A, parens: impl FnOnce(&str) -> String, doc: &str) -> String {
+/// Upstream uses `braces'` and `dbraces` from `Agda.Syntax.Concrete.Glyph`,
+/// which is not ported yet: `braces'` inserts a space when the document starts
+/// or ends with a character that would form a comment token together with the
+/// brace, and `dbraces` renders as `⦃ ⦄` or `{{ }}` depending on
+/// `--no-unicode`.  Until that module lands this uses plain braces and the
+/// Unicode double braces.
+pub fn pretty_hiding<A: LensHiding>(a: &A, parens: impl FnOnce(Doc) -> Doc, doc: Doc) -> Doc {
     match a.get_hiding() {
-        Hiding::Hidden => format!("{{{doc}}}"),
-        Hiding::Instance(_) => format!("\u{2983} {doc} \u{2984}"),
+        Hiding::Hidden => super::pretty::braces(doc),
+        Hiding::Instance(_) => text("\u{2983}").beside_sp(doc).beside_sp(text("\u{2984}")),
         Hiding::NotHidden => parens(doc),
     }
 }
@@ -473,14 +488,19 @@ mod tests {
 
     #[test]
     fn pretty_hiding_picks_the_brackets() {
-        assert_eq!(pretty_hiding(&Hiding::Hidden, |d| d.to_string(), "x"), "{x}");
+        use super::super::pretty::{parens as doc_parens, pretty_show, render, text};
+        let doc = |h: Hiding| render(&pretty_hiding(&h, |d| d, text("x")));
+        assert_eq!(doc(Hiding::Hidden), "{x}");
         assert_eq!(
-            pretty_hiding(&Hiding::Instance(Overlappable::NoOverlap), |d| d.to_string(), "x"),
+            doc(Hiding::Instance(Overlappable::NoOverlap)),
             "\u{2983} x \u{2984}"
         );
+        assert_eq!(doc(Hiding::NotHidden), "x");
         assert_eq!(
-            pretty_hiding(&Hiding::NotHidden, |d| format!("({d})"), "x"),
+            render(&pretty_hiding(&Hiding::NotHidden, doc_parens, text("x"))),
             "(x)"
         );
+        // The `Pretty` instance of `WithHiding` is `prettyHiding` at identity.
+        assert_eq!(pretty_show(&WithHiding::new(Hiding::Hidden, "x")), "{x}");
     }
 }

@@ -291,26 +291,6 @@ pub trait LeftClosedPOMonoid: POMonoid {
     }
 }
 
-/* -------------------------------------------------------------------------- */
-/* Pretty-printing helpers                                                    */
-/* -------------------------------------------------------------------------- */
-
-/// `Agda.Syntax.Common.Pretty.<+>` at the string level: join with a space,
-/// but drop the space (and the join) when either side is empty.
-///
-/// `Pretty` itself is not ported yet; the `Pretty` instances of this module
-/// are given as [`std::fmt::Display`] instances, and the `pretty*` combinators
-/// that take a `Doc` take and return a `String`.
-pub(crate) fn hsep2(a: &str, b: &str) -> String {
-    if a.is_empty() {
-        b.to_string()
-    } else if b.is_empty() {
-        a.to_string()
-    } else {
-        format!("{a} {b}")
-    }
-}
-
 /// Report a violated precondition, mirroring Agda's `__IMPOSSIBLE__`.
 #[cold]
 #[inline(never)]
@@ -383,13 +363,5 @@ mod tests {
                 assert_eq!(leq_po(p, q), contained, "{p:?} {q:?}");
             }
         }
-    }
-
-    #[test]
-    fn hsep2_drops_empty_sides() {
-        assert_eq!(hsep2("", "x"), "x");
-        assert_eq!(hsep2("x", ""), "x");
-        assert_eq!(hsep2("x", "y"), "x y");
-        assert_eq!(hsep2("", ""), "");
     }
 }

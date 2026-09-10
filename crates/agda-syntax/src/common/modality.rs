@@ -12,6 +12,7 @@ use super::relevance::*;
 use super::support::{
     or_po, Comparable, LeftClosedPOMonoid, Null, POMonoid, POSemigroup, PartialOrdering, POLE,
 };
+use super::pretty::{hsep, Doc, Pretty};
 use crate::position::{fuse_ranges, HasRange, KillRange, Range};
 
 /* -------------------------------------------------------------------------- */
@@ -93,21 +94,16 @@ impl Comparable for Modality {
     }
 }
 
-impl std::fmt::Display for Modality {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let parts = [
-            self.relevance.to_string(),
-            self.quantity.to_string(),
-            self.cohesion.to_string(),
-            self.polarity.to_string(),
-        ];
-        let joined = parts
-            .iter()
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
-        f.write_str(&joined)
+/// `hsep [pretty r, pretty q, pretty c, pretty p]`: the components that print
+/// as nothing simply disappear.
+impl Pretty for Modality {
+    fn pretty(&self) -> Doc {
+        hsep([
+            self.relevance.pretty(),
+            self.quantity.pretty(),
+            self.cohesion.pretty(),
+            self.polarity.pretty(),
+        ])
     }
 }
 
@@ -600,6 +596,20 @@ mod tests {
         // ... while the quantity is untouched, because the divisor's quantity
         // was replaced by the linear one.
         assert!(has_quantity0(&m.quantity));
+    }
+
+    #[test]
+    fn printing_a_modality_drops_its_silent_components() {
+        use super::super::pretty::pretty_show;
+        // The default modality is entirely silent.
+        assert_eq!(pretty_show(&default_modality()), "");
+        let m = Modality {
+            relevance: irrelevant(),
+            quantity: zero_quantity(),
+            cohesion: Cohesion::Flat,
+            polarity: negative_polarity(),
+        };
+        assert_eq!(pretty_show(&m), ". @0 @♭ @-");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Numbers, file types, Agda variants, and the small enumerations at the top of
 //! `Agda.Syntax.Common`.
 
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::support::{Boolean, IsBool, Null};
 use agda_utils::Symbol;
 
@@ -66,6 +67,12 @@ pub enum FileType {
     OrgFileType,
     TypstFileType,
     TreeFileType,
+}
+
+impl Pretty for FileType {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
+    }
 }
 
 impl std::fmt::Display for FileType {
@@ -146,6 +153,12 @@ impl ConstructorOrPatternSynonym {
         ConstructorOrPatternSynonym::IsConstructor,
         ConstructorOrPatternSynonym::IsPatternSynonym,
     ];
+}
+
+impl Pretty for ConstructorOrPatternSynonym {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
+    }
 }
 
 impl std::fmt::Display for ConstructorOrPatternSynonym {

@@ -2,6 +2,7 @@
 //! interaction points.
 
 use super::basics::Nat;
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::support::Null;
 use crate::position::KillRange;
 use crate::top_level_module_name::boot::ModuleNameHash;
@@ -199,6 +200,18 @@ impl KillRange for InteractionId {
         self
     }
 }
+
+macro_rules! pretty_via_display {
+    ($($t:ty),* $(,)?) => {$(
+        impl Pretty for $t {
+            fn pretty(&self) -> Doc {
+                text_non_empty(&self.to_string())
+            }
+        }
+    )*};
+}
+
+pretty_via_display!(NameId, MetaId, ProblemId, OpaqueId, InteractionId);
 
 #[cfg(test)]
 mod tests {

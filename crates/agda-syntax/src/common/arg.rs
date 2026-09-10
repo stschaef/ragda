@@ -8,6 +8,7 @@ use super::lock::{
 };
 use super::modality::*;
 use super::origin::{LensOrigin, Origin};
+use super::pretty::{parens, Doc, Pretty};
 use super::polarity::{LensModalPolarity, PolarityModality};
 use super::quantity::{LensQuantity, Quantity};
 use super::relevance::{irrelevant, LensRelevance, Relevance};
@@ -489,17 +490,14 @@ impl<E> LensModalPolarity for Arg<E> {
 
 /// Relevance is not printed in general, only in function types and record
 /// fields; the hiding, on the other hand, always is.
-impl<E: std::fmt::Display> std::fmt::Display for Arg<E> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let inner = self.thing.to_string();
-        let local_parens = |d: &str| {
-            if self.info.origin == Origin::Substitution {
-                format!("({d})")
-            } else {
-                d.to_string()
-            }
-        };
-        f.write_str(&pretty_hiding(self, local_parens, &inner))
+impl<E: Pretty> Pretty for Arg<E> {
+    fn pretty_prec(&self, p: i32) -> Doc {
+        // A hidden or instance argument is already bracketed, so its payload
+        // needs no parentheses of its own.
+        let p2 = if super::hiding::visible(self) { p } else { 0 };
+        let substitution = self.info.origin == Origin::Substitution;
+        let local_parens = move |d: Doc| if substitution { parens(d) } else { d };
+        pretty_hiding(self, local_parens, self.thing.pretty_prec(p2))
     }
 }
 
@@ -616,13 +614,14 @@ mod tests {
     }
 
     #[test]
-    fn display_wraps_the_payload_according_to_the_hiding() {
+    fn printing_wraps_the_payload_according_to_the_hiding() {
+        use super::super::pretty::pretty_show;
         let mut a = default_arg("x");
-        assert_eq!(a.to_string(), "x");
+        assert_eq!(pretty_show(&a), "x");
         a.set_hiding(Hiding::Hidden);
-        assert_eq!(a.to_string(), "{x}");
+        assert_eq!(pretty_show(&a), "{x}");
         a.set_hiding(Hiding::NotHidden);
         a.set_origin(Origin::Substitution);
-        assert_eq!(a.to_string(), "(x)");
+        assert_eq!(pretty_show(&a), "(x)");
     }
 }

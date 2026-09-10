@@ -36,9 +36,7 @@ use super::edit_distance::restricted_damerau_levenshtein_distance;
 use super::getopt::{get_opt_prime, ArgOrder, OptDescr};
 use super::profile_options::ProfileOptions;
 use super::types::{CommandLineOptions, PragmaOptions};
-use super::warnings::{
-    error_warnings, incomplete_match_warnings, unsolved_warnings, WarningMode, WarningModeError, WarningName,
-};
+use super::warnings::{incomplete_match_warnings, unsolved_warnings, WarningModeError, WarningName};
 use super::with_default::WithDefault;
 
 // Re-export the option records at this path too, matching upstream's

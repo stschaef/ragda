@@ -1,0 +1,1445 @@
+//! Mirrors `Agda.Syntax.Concrete.Operators`: the mixfix operator parser.
+//!
+//! Agda's grammar of expressions is not fixed.  The ordinary parser reads a
+//! juxtaposition `e1 e2 .. en` as a flat [`Expr::RawApp`] without deciding
+//! which of the `ei` are operators; this module builds a grammar out of the
+//! fixity and `syntax` declarations that are in scope at that point and
+//! re-parses the flat list into an [`Expr::OpApp`] tree.
+//!
+//! # The generated grammar
+//!
+//! Writing `↑` for "the parser one precedence level up", each precedence level
+//! `l` contributes
+//!
+//! ```text
+//! node(l)      ::= ↑ | nonAssoc | preRights | postLefts
+//! nonAssoc     ::= ↑ op(infix, non-assoc) ↑
+//! preRights    ::= preRight (preRights | ↑)
+//! preRight     ::= op(prefix) | ↑ op(infix, right-assoc)
+//! postLefts    ::= (postLefts | ↑) postLeft
+//! postLeft     ::= op(postfix) | op(infix, left-assoc) ↑
+//! ```
+//!
+//! and the whole expression parser is
+//!
+//! ```text
+//! top          ::= node(l0) | node(unrelated_0) | node(unrelated_1) | ...
+//! app          ::= nonfix nonfix*
+//! nonfix       ::= atom | op(closed) | section
+//! ```
+//!
+//! with `node(l0)` the lowest declared level, whose `↑` is the next level up,
+//! and the topmost level's `↑` being `app`.  Two consequences fall out of this
+//! shape and are worth stating because they surprise users:
+//!
+//! * `postLefts` is *left recursive*.  That is the whole reason
+//!   [`monad`] implements Johnson's memoising parser rather than a
+//!   backtracking one.
+//! * at one level, prefix operators compose with prefix operators and postfix
+//!   with postfix, but a prefix and a postfix operator of the *same* level
+//!   cannot be mixed (`- n !` with both at level 20 has no parse), because
+//!   `preRights` and `postLefts` are separate alternatives of `node(l)`.
+//!
+//! # Ambiguity
+//!
+//! The generated grammar is genuinely ambiguous — `if_then_` and
+//! `if_then_else_` both match a prefix of `if x then if x then x else x` — and
+//! Agda's contract is that it finds **every** parse and reports an error if
+//! there is more than one.  Nothing in this module or in [`monad`] stops at the
+//! first result; see the note on [`monad::St::memoise`] about subsumption
+//! checking being deliberately absent.
+//!
+//! # Deviation from the Haskell original
+//!
+//! * The parser is not a value built from combinators; the grammar is reified
+//!   as [`Grammar`] (a `Vec` of levels and a `Vec` of notation sections,
+//!   referring to each other by index) and interpreted by the mutually
+//!   recursive functions below.  See [`monad`] for why, and for the argument
+//!   that the complexity behaviour is unchanged.
+//! * Values are passed around as `Rc<E>`, so that forwarding a parsed
+//!   subexpression through a continuation, storing it in the memo table and
+//!   replaying it are all pointer copies.  A node is deep-copied only where
+//!   upstream would allocate a new node too — except that upstream *shares*
+//!   the subterms of the new node and we copy them, since [`Expr`] is a
+//!   `Box`-tree.  This is the one place where the port is asymptotically worse
+//!   than the original, and it is bounded by (number of parses) × (size of the
+//!   parse), which for the non-error case is one parse.
+//! * Upstream's laziness means that when a parse is ambiguous only the two
+//!   trees actually printed are built.  We build all of them.  For a
+//!   pathologically ambiguous input (`test/Fail/Issue3677.agda`) that is nine
+//!   trees rather than two.
+//! * `TypeError`/`ScopeM` live in the type checker, which does not depend on
+//!   this crate.  The four errors this module raises are [`OperatorError`],
+//!   wrapped in [`OperatorInformation`] exactly as upstream wraps them; the
+//!   type checker should map them onto its own `TypeError` constructors.
+//! * `Bench.billTo` (`billToParser`) is not ported; there is no benchmarking
+//!   subsystem yet.
+//! * `Agda.Utils.Trie` is not ported.  `partListsInExpr` is a
+//!   `Trie NamePart ()` built by `Trie.everyPrefix` and only ever queried with
+//!   `Trie.member`, i.e. it is exactly "the set of all prefixes of the name
+//!   part lists occurring in the expression"; that set is stored directly.
+
+pub mod monad;
+pub mod parser;
+
+use crate::abstract_syntax::name::{self as a, KindOfName};
+use crate::common::{DisplayLHS, ExprKind, MaybePlaceholder, NamedArg, PositionInName};
+use crate::concrete::name::{Name, NamePart, QName};
+use crate::concrete::pattern::{lhs_core_add_spine, pattern_app_view, pattern_qnames};
+use crate::concrete::{
+    remove_paren_p, AppP, Expr, LHSCore, LHSHead, LHSProj, List2, Pattern, RecP,
+};
+use crate::fixity::{Associativity, FixityLevel, PrecedenceLevel};
+use crate::notation::{
+    merge_notations, notation_kind, string_parts, NewNotation, Notation, NotationKind,
+    NotationPart, NotationSection,
+};
+use crate::position::{HasRange, Range};
+use agda_utils::{intern, List1, Symbol};
+
+use monad::{Cont, MemoKey, Pos, PrecedenceKey, St};
+use parser::{
+    app, at_least_two_parts, atom_p, mk_arg, op_p, placeholder, ExprView, Input, IsExpr, NKind,
+    OpMatch, ParseSections, Tok,
+};
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/* -------------------------------------------------------------------------- */
+/* The interface to the scope                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// Everything the operator parser needs to know about the scope.
+///
+/// This is the seam where `Agda.Syntax.Scope.Operator` will plug in.  Upstream,
+/// `buildParsers` calls `getOperatorScope namesInExpr <$> getScope` to narrow
+/// the scope to the names the expression could possibly mention, and then
+/// `localNames` and `getDefinedNames` to read the narrowed scope; the three
+/// methods here are those three operations, with the narrowing folded into each
+/// (the `names_in_expr` argument) so that an implementation is free to cache it
+/// or not.
+///
+/// `names_in_expr` is the set of every [`QName`] occurring in the expression
+/// being parsed, including the name of the function whose left-hand side is
+/// being parsed, if any.
+pub trait NotationsInScope {
+    /// `osHasOps . getOperatorScope`: does any name part of the expression
+    /// occur in an operator or notation in scope?
+    ///
+    /// When this is false the expression can only be a plain application, and
+    /// [`parse_application`] does not build a parser at all.
+    fn has_operators(&self, names_in_expr: &BTreeSet<QName>) -> bool;
+
+    /// `localNames`: all names in scope (first component) and all their
+    /// operators/notations (second component).
+    ///
+    /// For `ExprKind::IsPattern NoDisplayLHS` only constructor-like names are
+    /// returned, plus `top`.  The notations must already have had
+    /// `useDefaultFixity` applied.
+    fn local_names(
+        &self,
+        names_in_expr: &BTreeSet<QName>,
+        kind: ExprKind,
+        top: Option<&QName>,
+    ) -> (Vec<QName>, Vec<NewNotation>);
+
+    /// `getDefinedNames`: the notations of every name in scope whose
+    /// [`KindOfName`] is one of `kinds`, grouped by name and merged with
+    /// `mergeNotations`.
+    fn defined_names(
+        &self,
+        names_in_expr: &BTreeSet<QName>,
+        kinds: &[KindOfName],
+    ) -> Vec<List1<NewNotation>>;
+}
+
+/// `conLikeNameKinds`, from `Agda.Syntax.Scope.Base`.
+pub const CON_LIKE_NAME_KINDS: &[KindOfName] = &[
+    KindOfName::ConName,
+    KindOfName::CoConName,
+    KindOfName::PatternSynName,
+];
+
+/// `defNameKinds`, from `Agda.Syntax.Scope.Base`.
+pub const DEF_NAME_KINDS: &[KindOfName] = &[
+    KindOfName::DataName,
+    KindOfName::RecName,
+    KindOfName::FunName,
+    KindOfName::AxiomName,
+    KindOfName::PrimName,
+    KindOfName::OtherDefName,
+];
+
+/// The kinds `buildParsersFromOperatorScope` asks for when computing `cons`.
+const CONS_KINDS: &[KindOfName] = &[
+    KindOfName::ConName,
+    KindOfName::CoConName,
+    KindOfName::FldName,
+    KindOfName::PatternSynName,
+];
+
+/* -------------------------------------------------------------------------- */
+/* Errors                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// Are we parsing a left-hand side or a pattern synonym?  For error reporting
+/// only.  `LHSOrPatSyn`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LHSOrPatSyn {
+    IsLHS,
+    IsPatSyn,
+}
+
+/// The errors the operator parser raises.
+///
+/// Upstream these are constructors of `TypeError`; see the module deviation
+/// note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OperatorError {
+    /// `NoParseForApplication`.
+    NoParseForApplication(List2<Expr>),
+    /// `AmbiguousParseForApplication`: the input, and at least two fully
+    /// parenthesised parses.
+    AmbiguousParseForApplication(List2<Expr>, List1<Expr>),
+    /// `NoParseForLHS`: the offending subpatterns found while classifying the
+    /// parses, and the pattern.
+    NoParseForLHS(LHSOrPatSyn, Vec<Pattern>, Pattern),
+    /// `AmbiguousParseForLHS`.
+    AmbiguousParseForLHS(LHSOrPatSyn, Pattern, List2<Pattern>),
+}
+
+/// An [`OperatorError`] together with the grammar it was raised against.
+///
+/// `OperatorInformation` upstream, which prints the "Operators used in the
+/// grammar:" table under the error proper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OperatorInformation {
+    /// All operators, notations and sections that were used to generate the
+    /// grammar.
+    pub sections: Vec<NotationSection<a::Name>>,
+    pub error: OperatorError,
+}
+
+type Res<T> = Result<T, Box<OperatorInformation>>;
+
+/* -------------------------------------------------------------------------- */
+/* The reified grammar                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// Which parser plays the role of "an expression of higher precedence".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Higher {
+    /// One of [`Grammar::levels`].
+    Level(usize),
+    /// `pApp`.
+    App,
+}
+
+/// One `mkP` call: a single precedence level of the grammar.
+#[derive(Debug)]
+struct Level {
+    /// Memoisation key, `RightPK l` for a declared level and `LeftPK k` for the
+    /// `k`th operator of unrelated precedence.
+    key: PrecedenceKey,
+    higher: Higher,
+    /// Is `higher` one of the alternatives of this level?
+    include_higher: bool,
+    /// `filter (isInfix NonAssoc) ops`.
+    non_assoc: Vec<usize>,
+    /// `filter isPrefix ops`, the first half of `preRight`.
+    pre_prefix: Vec<usize>,
+    /// `filter (isInfix RightAssoc) ops`, the second half of `preRight`.
+    pre_infix: Vec<usize>,
+    /// `filter isPostfix ops`, the first half of `postLeft`.
+    post_postfix: Vec<usize>,
+    /// `filter (isInfix LeftAssoc) ops`, the second half of `postLeft`.
+    post_infix: Vec<usize>,
+}
+
+impl Level {
+    fn has_pre_right(&self) -> bool {
+        !(self.pre_prefix.is_empty() && self.pre_infix.is_empty())
+    }
+    fn has_post_left(&self) -> bool {
+        !(self.post_postfix.is_empty() && self.post_infix.is_empty())
+    }
+}
+
+/// The interned renderings of one `IdPart` of a notation: qualified by the
+/// notation's module prefix (which only the first identifier part gets), and
+/// bare.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PartSym {
+    pub qualified: Symbol,
+    pub bare: Symbol,
+}
+
+/// Everything `opP` needs about one notation section, precomputed.
+#[derive(Debug)]
+pub(crate) struct SectInfo {
+    /// `notaName`.
+    pub name: QName,
+    /// `notaNames`.
+    pub names: List1<a::Name>,
+    /// `notaIsOperator`.
+    pub is_operator: bool,
+    /// `notationKind (notation n)`: the kind of the *underlying* notation, not
+    /// of the section.
+    pub kind: NotationKind,
+    /// `withoutExternalHoles`: the notation with its leading and trailing
+    /// normal holes removed.
+    pub body: Vec<NotationPart>,
+    /// Index-aligned with `body`; only meaningful at `IdPart` positions.
+    pub body_parts: Vec<PartSym>,
+    /// The single leading hole, if the notation has one.
+    pub leading_hole: Option<NamedArg<crate::common::Ranged<usize>>>,
+    /// The single trailing hole, if the notation has one.
+    pub trailing_hole: Option<NamedArg<crate::common::Ranged<usize>>>,
+    /// `lastHole`: the largest hole number, or `-1` if there are none.
+    pub last_hole: isize,
+    /// `isOp && parseSections == ParseSections`: may the internal holes of this
+    /// notation be written as `_`?
+    pub split_holes: bool,
+}
+
+/// The reified grammar.  Upstream's `InternalParsers`, defunctionalised.
+#[derive(Debug)]
+pub(crate) struct Grammar {
+    pub sections: Vec<SectInfo>,
+    levels: Vec<Level>,
+    /// The alternatives of `pTop`.
+    top: Vec<Higher>,
+    /// `nonWithSections`: the alternatives of `pNonfix` besides `pAtom`.
+    nonfix: Vec<usize>,
+    atom: AtomTest,
+}
+
+/// `isAtom`.
+#[derive(Debug, Default)]
+struct AtomTest {
+    kind_is_pattern: bool,
+    con_parts: BTreeSet<QName>,
+    con_names: BTreeSet<QName>,
+    all_parts: BTreeSet<QName>,
+    all_names: BTreeSet<QName>,
+}
+
+impl AtomTest {
+    /// If a string is a part of a notation, it cannot be used as an identifier,
+    /// unless it is also used as an identifier.  See Agda issue #307.
+    fn is_atom(&self, x: &QName) -> bool {
+        if self.kind_is_pattern && !x.is_qualified() {
+            !self.con_parts.contains(x) || self.con_names.contains(x)
+        } else {
+            !self.all_parts.contains(x) || self.all_names.contains(x)
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The run-time context                                                       */
+/* -------------------------------------------------------------------------- */
+
+/// Memoised values.  See the module deviation note on `Rc`.
+pub(crate) type V<E> = Rc<E>;
+/// The parser state.
+pub(crate) type S<E> = St<Run<E>, V<E>>;
+/// A continuation consuming a `T`.
+pub(crate) type K<E, T> = Cont<Run<E>, V<E>, T>;
+
+/// The read-only context of one parse: the grammar and the tokenised input.
+pub(crate) struct Run<E: IsExpr> {
+    pub g: Rc<Grammar>,
+    pub input: Input<E>,
+}
+
+/* -------------------------------------------------------------------------- */
+/* The interpreter                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// An operator that has been parsed but is still missing one operand.
+///
+/// This is what upstream's `preRight`/`postLeft` parsers return as a function
+/// `MaybePlaceholder e -> e`; see the deviation note on
+/// [`parser::op_p`](parser::op_p).
+#[derive(Clone, Debug)]
+struct Partial<E> {
+    sect: usize,
+    kind: NK,
+    /// The operand that *is* known: the left one for a `preRight`, the right
+    /// one for a `postLeft`.  `None` for a genuine prefix/postfix operator.
+    other: Option<MaybePlaceholder<E>>,
+    m: OpMatch<E>,
+}
+
+impl<E: IsExpr> Partial<E> {
+    /// Supply the missing operand on the right (`preRight`).
+    fn apply_right(self, g: &Grammar, y: E) -> E {
+        let Partial {
+            sect,
+            kind,
+            other,
+            m,
+        } = self;
+        m.build(
+            &g.sections[sect],
+            kind,
+            other,
+            Some(MaybePlaceholder::no_placeholder(y)),
+        )
+    }
+
+    /// Supply the missing operand on the left (`postLeft`).
+    fn apply_left(self, g: &Grammar, x: E) -> E {
+        let Partial {
+            sect,
+            kind,
+            other,
+            m,
+        } = self;
+        m.build(
+            &g.sections[sect],
+            kind,
+            Some(MaybePlaceholder::no_placeholder(x)),
+            other,
+        )
+    }
+}
+
+/// `pTop`.
+pub(crate) fn p_top<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, V<E>>) {
+    st.memoise(run, MemoKey::TopK, pos, k, |run, st, pos, k| {
+        for i in 0..run.g.top.len() {
+            let alt = run.g.top[i];
+            p_higher(run, st, alt, pos, k.clone());
+        }
+    })
+}
+
+fn p_higher<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    h: Higher,
+    pos: Pos,
+    k: K<E, V<E>>,
+) {
+    match h {
+        Higher::App => p_app(run, st, pos, k),
+        Higher::Level(i) => p_level(run, st, i, pos, k),
+    }
+}
+
+/// `mkP`: one precedence level.
+fn p_level<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, i: usize, pos: Pos, k: K<E, V<E>>) {
+    let key = run.g.levels[i].key;
+    st.memoise(run, MemoKey::NodeK(key), pos, k, move |run, st, pos, k| {
+        let lv = &run.g.levels[i];
+        if lv.include_higher {
+            p_higher(run, st, lv.higher, pos, k.clone());
+        }
+        if !lv.non_assoc.is_empty() {
+            p_non_assoc(run, st, i, pos, k.clone());
+        }
+        if lv.has_pre_right() {
+            p_pre_rights(run, st, i, pos, k.clone());
+        }
+        if lv.has_post_left() {
+            p_post_lefts(run, st, i, pos, k);
+        }
+    })
+}
+
+/// `nonAssoc = (\x f y -> f x y) <$> higher <*> choiceIn ops <*> higher`.
+fn p_non_assoc<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    i: usize,
+    pos: Pos,
+    k: K<E, V<E>>,
+) {
+    let higher = run.g.levels[i].higher;
+    p_higher(
+        run,
+        st,
+        higher,
+        pos,
+        Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, x: &V<E>| {
+            for j in 0..run.g.levels[i].non_assoc.len() {
+                let sect = run.g.levels[i].non_assoc[j];
+                let x = x.clone();
+                let k = k.clone();
+                op_p(
+                    run,
+                    st,
+                    sect,
+                    p1,
+                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, m: &OpMatch<E>| {
+                        let x = x.clone();
+                        let m = m.clone();
+                        let k = k.clone();
+                        p_higher(
+                            run,
+                            st,
+                            higher,
+                            p2,
+                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p3, y: &V<E>| {
+                                let e = m.clone().build(
+                                    &run.g.sections[sect],
+                                    NK::In,
+                                    Some(MaybePlaceholder::no_placeholder((*x).clone())),
+                                    Some(MaybePlaceholder::no_placeholder((**y).clone())),
+                                );
+                                k(run, st, p3, &Rc::new(e));
+                            }),
+                        );
+                    }),
+                );
+            }
+        }),
+    );
+}
+
+/// `preRights = preRight <*> (noPlaceholder <$> (preRights <|> higher))`.
+///
+/// Not memoised: upstream uses `memoiseIfPrinting`, which is the identity when
+/// parsing.  Termination is not at risk because `preRight` consumes at least
+/// one token (a notation always has at least one identifier part).
+fn p_pre_rights<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    i: usize,
+    pos: Pos,
+    k: K<E, V<E>>,
+) {
+    p_pre_right(
+        run,
+        st,
+        i,
+        pos,
+        Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, f: &Partial<E>| {
+            let f = f.clone();
+            let k = k.clone();
+            let cont: K<E, V<E>> =
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, y: &V<E>| {
+                    let e = f.clone().apply_right(&run.g, (**y).clone());
+                    k(run, st, p2, &Rc::new(e));
+                });
+            p_pre_rights(run, st, i, p1, cont.clone());
+            let higher = run.g.levels[i].higher;
+            p_higher(run, st, higher, p1, cont);
+        }),
+    );
+}
+
+/// `preRight = choicePre prefixOps <|> ((\x f -> f x) <$> higher <*> choiceIn rightAssocOps)`.
+fn p_pre_right<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    i: usize,
+    pos: Pos,
+    k: K<E, Partial<E>>,
+) {
+    // choicePre
+    for j in 0..run.g.levels[i].pre_prefix.len() {
+        let sect = run.g.levels[i].pre_prefix[j];
+        let kind = run.g.sections[sect].kind;
+        let k = k.clone();
+        if kind == NotationKind::InfixNotation || kind == NotationKind::PostfixNotation {
+            // flip ($) <$> placeholder Beginning <*> opP n In
+            if placeholder(&run.input, pos, PositionInName::Beginning) {
+                op_p(
+                    run,
+                    st,
+                    sect,
+                    pos + 1,
+                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                        k(
+                            run,
+                            st,
+                            p,
+                            &Partial {
+                                sect,
+                                kind: NK::In,
+                                other: Some(MaybePlaceholder::Placeholder(
+                                    PositionInName::Beginning,
+                                )),
+                                m: m.clone(),
+                            },
+                        )
+                    }),
+                );
+            }
+        } else {
+            op_p(
+                run,
+                st,
+                sect,
+                pos,
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                    k(
+                        run,
+                        st,
+                        p,
+                        &Partial {
+                            sect,
+                            kind: NK::Pre,
+                            other: None,
+                            m: m.clone(),
+                        },
+                    )
+                }),
+            );
+        }
+    }
+    // higher <**> choiceIn rightAssocOps
+    if !run.g.levels[i].pre_infix.is_empty() {
+        let higher = run.g.levels[i].higher;
+        p_higher(
+            run,
+            st,
+            higher,
+            pos,
+            Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, x: &V<E>| {
+                for j in 0..run.g.levels[i].pre_infix.len() {
+                    let sect = run.g.levels[i].pre_infix[j];
+                    let x = x.clone();
+                    let k = k.clone();
+                    op_p(
+                        run,
+                        st,
+                        sect,
+                        p1,
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, m: &OpMatch<E>| {
+                            k(
+                                run,
+                                st,
+                                p2,
+                                &Partial {
+                                    sect,
+                                    kind: NK::In,
+                                    other: Some(MaybePlaceholder::no_placeholder((*x).clone())),
+                                    m: m.clone(),
+                                },
+                            )
+                        }),
+                    );
+                }
+            }),
+        );
+    }
+}
+
+/// `postLefts = (noPlaceholder <$> (postLefts <|> higher)) <**> postLeft`.
+///
+/// Left recursive; memoised, which is what makes it terminate.
+fn p_post_lefts<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    i: usize,
+    pos: Pos,
+    k: K<E, V<E>>,
+) {
+    let key = run.g.levels[i].key;
+    st.memoise(
+        run,
+        MemoKey::PostLeftsK(key),
+        pos,
+        k,
+        move |run, st, pos, k| {
+            let cont: K<E, V<E>> =
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, x: &V<E>| {
+                    let x = x.clone();
+                    let k = k.clone();
+                    p_post_left(
+                        run,
+                        st,
+                        i,
+                        p1,
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, f: &Partial<E>| {
+                            let e = f.clone().apply_left(&run.g, (*x).clone());
+                            k(run, st, p2, &Rc::new(e));
+                        }),
+                    );
+                });
+            p_post_lefts(run, st, i, pos, cont.clone());
+            let higher = run.g.levels[i].higher;
+            p_higher(run, st, higher, pos, cont);
+        },
+    );
+}
+
+/// `postLeft = choicePost postfixOps <|> (flip <$> choiceIn leftAssocOps <*> higher)`.
+fn p_post_left<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    i: usize,
+    pos: Pos,
+    k: K<E, Partial<E>>,
+) {
+    // choicePost
+    for j in 0..run.g.levels[i].post_postfix.len() {
+        let sect = run.g.levels[i].post_postfix[j];
+        let kind = run.g.sections[sect].kind;
+        let k = k.clone();
+        if kind == NotationKind::InfixNotation || kind == NotationKind::PrefixNotation {
+            // flip <$> opP n In <*> placeholder End
+            op_p(
+                run,
+                st,
+                sect,
+                pos,
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                    if placeholder(&run.input, p, PositionInName::End) {
+                        k(
+                            run,
+                            st,
+                            p + 1,
+                            &Partial {
+                                sect,
+                                kind: NK::In,
+                                other: Some(MaybePlaceholder::Placeholder(PositionInName::End)),
+                                m: m.clone(),
+                            },
+                        )
+                    }
+                }),
+            );
+        } else {
+            op_p(
+                run,
+                st,
+                sect,
+                pos,
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                    k(
+                        run,
+                        st,
+                        p,
+                        &Partial {
+                            sect,
+                            kind: NK::Post,
+                            other: None,
+                            m: m.clone(),
+                        },
+                    )
+                }),
+            );
+        }
+    }
+    // choiceIn leftAssocOps <**> higher
+    for j in 0..run.g.levels[i].post_infix.len() {
+        let sect = run.g.levels[i].post_infix[j];
+        let higher = run.g.levels[i].higher;
+        let k = k.clone();
+        op_p(
+            run,
+            st,
+            sect,
+            pos,
+            Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, m: &OpMatch<E>| {
+                let m = m.clone();
+                let k = k.clone();
+                p_higher(
+                    run,
+                    st,
+                    higher,
+                    p1,
+                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, y: &V<E>| {
+                        k(
+                            run,
+                            st,
+                            p2,
+                            &Partial {
+                                sect,
+                                kind: NK::In,
+                                other: Some(MaybePlaceholder::no_placeholder((**y).clone())),
+                                m: m.clone(),
+                            },
+                        )
+                    }),
+                );
+            }),
+        );
+    }
+}
+
+/// A persistent, reversed list of arguments.
+///
+/// Deviation: `argsP` is `many (mkArg <$> p)` and `appP` folds the resulting
+/// list.  Folding incrementally would rebuild (and, since `Expr` is a
+/// `Box`-tree, deep-copy) the accumulated application at every step; keeping
+/// the arguments in a shared cons list and folding once per complete parse
+/// costs one copy of the head instead of one per argument.
+#[derive(Debug)]
+pub(crate) enum ArgList<E> {
+    Nil,
+    Cons(NamedArg<E>, Rc<ArgList<E>>),
+}
+
+impl<E: Clone> ArgList<E> {
+    /// The arguments in the order they were written.
+    fn to_vec(&self) -> Vec<NamedArg<E>> {
+        let mut v = Vec::new();
+        let mut cur = self;
+        while let ArgList::Cons(x, next) = cur {
+            v.push(x.clone());
+            cur = next;
+        }
+        v.reverse();
+        v
+    }
+}
+
+/// `pApp = memoise AppK $ appP (pNonfix p) (pArgs p)`.
+fn p_app<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, V<E>>) {
+    st.memoise(run, MemoKey::AppK, pos, k, |run, st, pos, k| {
+        p_nonfix(
+            run,
+            st,
+            pos,
+            Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, e: &V<E>| {
+                let e = e.clone();
+                let k = k.clone();
+                p_args(
+                    run,
+                    st,
+                    p1,
+                    Rc::new(ArgList::Nil),
+                    Rc::new(
+                        move |run: &Run<E>, st: &mut S<E>, p2, args: &Rc<ArgList<E>>| {
+                            let mut acc = (*e).clone();
+                            for x in args.to_vec() {
+                                acc = app(acc, x);
+                            }
+                            k(run, st, p2, &Rc::new(acc));
+                        },
+                    ),
+                );
+            }),
+        );
+    })
+}
+
+/// `pArgs = argsP (pNonfix p)`, i.e. `many (mkArg <$> pNonfix)`.
+///
+/// `many p = some p <|> pure []`, so the "one more argument" alternative comes
+/// first and the results are longest-first, as upstream.
+pub(crate) fn p_args<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    pos: Pos,
+    acc: Rc<ArgList<E>>,
+    k: K<E, Rc<ArgList<E>>>,
+) {
+    let acc2 = acc.clone();
+    let k2 = k.clone();
+    p_nonfix(
+        run,
+        st,
+        pos,
+        Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, e: &V<E>| {
+            let next = Rc::new(ArgList::Cons(mk_arg((**e).clone()), acc2.clone()));
+            p_args(run, st, p1, next, k2.clone());
+        }),
+    );
+    k(run, st, pos, &acc);
+}
+
+/// `pNonfix = memoise NonfixK $ asum (pAtom : map (...) nonWithSections)`.
+fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, V<E>>) {
+    st.memoise(run, MemoKey::NonfixK, pos, k, |run, st, pos, k| {
+        // pAtom
+        if let Some(e) = atom_p(&run.input, pos, &|x| run.g.atom.is_atom(x)) {
+            let e = Rc::new(e.clone());
+            k(run, st, pos + 1, &e);
+        }
+        for j in 0..run.g.nonfix.len() {
+            let sect = run.g.nonfix[j];
+            let k = k.clone();
+            match run.g.sections[sect].kind {
+                NotationKind::InfixNotation => {
+                    // flip ($) <$> placeholder Beginning <*> inner In <*> placeholder End
+                    if placeholder(&run.input, pos, PositionInName::Beginning) {
+                        op_p(
+                            run,
+                            st,
+                            sect,
+                            pos + 1,
+                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                                if placeholder(&run.input, p, PositionInName::End) {
+                                    let e = m.clone().build(
+                                        &run.g.sections[sect],
+                                        NK::In,
+                                        Some(MaybePlaceholder::Placeholder(
+                                            PositionInName::Beginning,
+                                        )),
+                                        Some(MaybePlaceholder::Placeholder(PositionInName::End)),
+                                    );
+                                    k(run, st, p + 1, &Rc::new(e));
+                                }
+                            }),
+                        );
+                    }
+                }
+                NotationKind::PrefixNotation => {
+                    // inner Pre <*> placeholder End
+                    op_p(
+                        run,
+                        st,
+                        sect,
+                        pos,
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                            if placeholder(&run.input, p, PositionInName::End) {
+                                let e = m.clone().build(
+                                    &run.g.sections[sect],
+                                    NK::Pre,
+                                    None,
+                                    Some(MaybePlaceholder::Placeholder(PositionInName::End)),
+                                );
+                                k(run, st, p + 1, &Rc::new(e));
+                            }
+                        }),
+                    );
+                }
+                NotationKind::PostfixNotation => {
+                    // flip ($) <$> placeholder Beginning <*> inner Post
+                    if placeholder(&run.input, pos, PositionInName::Beginning) {
+                        op_p(
+                            run,
+                            st,
+                            sect,
+                            pos + 1,
+                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                                let e = m.clone().build(
+                                    &run.g.sections[sect],
+                                    NK::Post,
+                                    Some(MaybePlaceholder::Placeholder(PositionInName::Beginning)),
+                                    None,
+                                );
+                                k(run, st, p, &Rc::new(e));
+                            }),
+                        );
+                    }
+                }
+                NotationKind::NonfixNotation => {
+                    op_p(
+                        run,
+                        st,
+                        sect,
+                        pos,
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                            let e =
+                                m.clone()
+                                    .build(&run.g.sections[sect], NK::Non, None, None);
+                            k(run, st, p, &Rc::new(e));
+                        }),
+                    );
+                }
+                NotationKind::NoNotation => unreachable!("pNonfix: NoNotation section"),
+            }
+        }
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* Building the parser                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// A parser for expressions or patterns, and the grammar it was built from.
+///
+/// `Parsers e` upstream, whose `parser`/`argsParser` fields are closures; here
+/// they are the two methods below.
+pub struct Parsers<E: IsExpr> {
+    g: Rc<Grammar>,
+    parse_sections: ParseSections,
+    /// All operators, notations and sections that were used to generate the
+    /// grammar.  Only used for error reporting.
+    pub operators: Vec<NotationSection<a::Name>>,
+    _e: std::marker::PhantomData<fn(E)>,
+}
+
+impl<E: IsExpr + 'static> Parsers<E> {
+    /// `parser`: all the ways of reading the flat list as one expression.
+    pub fn parse(&self, es: Vec<E>) -> Vec<E> {
+        let input = parser::to_tokens(self.parse_sections, es);
+        let n = input.len();
+        let run = Run {
+            g: self.g.clone(),
+            input,
+        };
+        let mut st: S<E> = St::new(n);
+        let acc = st.accept();
+        p_top(&run, &mut st, 0, acc);
+        st.take_results()
+            .into_iter()
+            .map(|r| Rc::try_unwrap(r).unwrap_or_else(|r| (*r).clone()))
+            .collect()
+    }
+
+    /// `argsParser`: all the ways of reading the flat list as a sequence of
+    /// arguments.
+    pub fn parse_args(&self, es: Vec<E>) -> Vec<Vec<NamedArg<E>>> {
+        let input = parser::to_tokens(self.parse_sections, es);
+        let n = input.len();
+        let run = Run {
+            g: self.g.clone(),
+            input,
+        };
+        let mut st: S<E> = St::new(n);
+        let out: Rc<std::cell::RefCell<Vec<Vec<NamedArg<E>>>>> = Default::default();
+        let sink = out.clone();
+        let acc: K<E, Rc<ArgList<E>>> = Rc::new(
+            move |_run: &Run<E>, st: &mut S<E>, j, args: &Rc<ArgList<E>>| {
+                if j == st.input_len() {
+                    sink.borrow_mut().push(args.to_vec());
+                }
+            },
+        );
+        p_args(&run, &mut st, 0, Rc::new(ArgList::Nil), acc);
+        out.take()
+    }
+}
+
+/// `notationKind . notation`, i.e. the kind of the underlying notation.
+fn nota_kind<N>(n: &NewNotation<N>) -> NotationKind {
+    notation_kind(&n.notation)
+}
+
+/// `spanEnd isAHole` applied after `span isAHole`: the notation minus its
+/// leading and trailing normal holes, and those holes.
+fn split_external_holes(
+    syn: &Notation,
+) -> (
+    Option<NamedArg<crate::common::Ranged<usize>>>,
+    Vec<NotationPart>,
+    Option<NamedArg<crate::common::Ranged<usize>>>,
+) {
+    let n = syn.len();
+    let mut i = 0;
+    while i < n && syn[i].is_a_hole() {
+        i += 1;
+    }
+    let mut j = n;
+    while j > i && syn[j - 1].is_a_hole() {
+        j -= 1;
+    }
+    // Upstream forces exactly one leading/trailing hole via `__IMPOSSIBLE__`;
+    // more than one cannot occur because two adjacent holes are rejected when
+    // the notation is built.
+    let hole = |k: usize| match &syn[k] {
+        NotationPart::HolePart { hole, .. } => Some(hole.clone()),
+        _ => None,
+    };
+    let leading = (i == 1).then(|| hole(0)).flatten();
+    let trailing = (n - j == 1).then(|| hole(n - 1)).flatten();
+    (leading, syn[i..j].to_vec(), trailing)
+}
+
+/// Precompute everything [`parser::op_p`] needs about one section.
+fn sect_info(s: &NotationSection<a::Name>, parse_sections: ParseSections) -> SectInfo {
+    let n = &s.notation;
+    let (leading_hole, body, trailing_hole) = split_external_holes(&n.notation);
+    let modules: Vec<Name> = n.name.qname_parts().init().to_vec();
+    let body_parts = body
+        .iter()
+        .map(|p| match p {
+            NotationPart::IdPart(x) => {
+                let bare = x.thing;
+                let mut q = QName::QName(crate::concrete::name::simple_name(x.thing.as_str()));
+                for m in modules.iter().rev() {
+                    q = QName::Qual(m.clone(), Box::new(q));
+                }
+                PartSym {
+                    qualified: intern(&q.to_string()),
+                    bare,
+                }
+            }
+            _ => PartSym {
+                qualified: Symbol::default(),
+                bare: Symbol::default(),
+            },
+        })
+        .collect();
+    let last_hole = n
+        .notation
+        .iter()
+        .filter_map(NotationPart::hole_target)
+        .map(|h| h as isize)
+        .max()
+        .unwrap_or(-1);
+    SectInfo {
+        name: n.name.clone(),
+        names: n.names.clone(),
+        is_operator: n.is_operator,
+        kind: nota_kind(n),
+        body,
+        body_parts,
+        leading_hole,
+        trailing_hole,
+        last_hole,
+        split_holes: n.is_operator && parse_sections == ParseSections::ParseSections,
+    }
+}
+
+/// Builds parsers for operator applications from all the operators and
+/// function symbols in scope.
+///
+/// When parsing a pattern we do not use bound names.  The effect is that
+/// unqualified operator parts (that are not constructor parts) can be used as
+/// atomic names in the pattern (so they can be rebound); see
+/// `test/Succeed/OpBind.agda`.
+///
+/// When parsing a pattern we also disallow the use of sections, mainly because
+/// there is little need for sections in patterns.  Note that sections are
+/// parsed by splitting up names into multiple tokens (`_+_` is replaced by
+/// `_`, `+` and `_`), and if we were to support sections in patterns then we
+/// would have to accept certain such sequences of tokens as single pattern
+/// variables.
+///
+/// `buildParsersFromOperatorScope` / `alwaysBuildParsers`.
+pub fn always_build_parsers<E: IsExpr + 'static>(
+    scope: &dyn NotationsInScope,
+    kind: ExprKind,
+    top: Option<&QName>,
+    names_in_expr: &BTreeSet<QName>,
+) -> Parsers<E> {
+    let is_pattern = matches!(kind, ExprKind::IsPattern(_));
+    let (names, ops0) = scope.local_names(names_in_expr, kind, top);
+    let ops: Vec<NewNotation> = if is_pattern {
+        ops0.into_iter()
+            .filter(|n| !n.is_lambda_notation())
+            .collect()
+    } else {
+        ops0
+    };
+
+    /* -- The name parts occurring in the expression -- */
+
+    let part_lists: Vec<Vec<NamePart>> = names_in_expr
+        .iter()
+        .map(|q| q.unqualify().name_parts().as_slice().to_vec())
+        .collect();
+    // `Trie.everyPrefix`: the set of all prefixes.
+    let prefixes = |lists: &[Vec<NamePart>]| -> BTreeSet<Vec<NamePart>> {
+        let mut s = BTreeSet::new();
+        for ps in lists {
+            for i in 0..=ps.len() {
+                s.insert(ps[..i].to_vec());
+            }
+        }
+        s
+    };
+    let part_lists_in_expr = prefixes(&part_lists);
+    let reversed: Vec<Vec<NamePart>> = part_lists
+        .iter()
+        .map(|ps| ps.iter().rev().cloned().collect())
+        .collect();
+    let reversed_part_lists_in_expr = prefixes(&reversed);
+    let parts_in_expr: BTreeSet<Symbol> = part_lists
+        .iter()
+        .flatten()
+        .filter_map(|p| p.id())
+        .collect();
+
+    let parts_present = |n: &Notation| -> Vec<bool> {
+        string_parts(n)
+            .into_iter()
+            .map(|s| parts_in_expr.contains(&s))
+            .collect()
+    };
+    let add_hole = |with_hole: bool, p: Symbol| -> Vec<NamePart> {
+        if with_hole {
+            vec![NamePart::Hole, NamePart::Id(p)]
+        } else {
+            vec![NamePart::Id(p)]
+        }
+    };
+    // The first identifier part of `n`, as `firstPartPresent` finds it.
+    let first_id = |n: &[NotationPart]| -> Symbol {
+        match n {
+            [NotationPart::HolePart { .. }, NotationPart::IdPart(p), ..] => p.thing,
+            [NotationPart::IdPart(p), ..] => p.thing,
+            _ => unreachable!("firstPartPresent: notation starts with a binder"),
+        }
+    };
+    let correct_underscores = |with_initial: bool, with_final: bool, n: &Notation| -> bool {
+        let first = first_id(n);
+        let rev: Vec<NotationPart> = n.iter().rev().cloned().collect();
+        let last = first_id(&rev);
+        part_lists_in_expr.contains(&add_hole(with_initial, first))
+            && reversed_part_lists_in_expr.contains(&add_hole(with_final, last))
+    };
+
+    // Should be used with operators (not sections) and notations coming from
+    // `syntax` declarations.
+    let filter_correct_underscores_op = |ns: &[NewNotation]| -> Vec<NotationSection<a::Name>> {
+        ns.iter()
+            .filter(|n| {
+                if n.is_operator {
+                    correct_underscores(false, false, &n.notation)
+                } else {
+                    string_parts(&n.notation)
+                        .into_iter()
+                        .all(|s| part_lists_in_expr.contains(&vec![NamePart::Id(s)]))
+                }
+            })
+            .cloned()
+            .map(NotationSection::no_section)
+            .collect()
+    };
+
+    // Should be used with sections.
+    let correct_underscores_sect = |k: NotationKind, n: &Notation| -> bool {
+        use NotationKind::*;
+        match (k, notation_kind(n)) {
+            (PrefixNotation, InfixNotation) => correct_underscores(true, false, n),
+            (PostfixNotation, InfixNotation) => correct_underscores(false, true, n),
+            (NonfixNotation, InfixNotation) => correct_underscores(true, true, n),
+            (NonfixNotation, PrefixNotation) => correct_underscores(false, true, n),
+            (NonfixNotation, PostfixNotation) => correct_underscores(true, false, n),
+            _ => unreachable!("correctUnderscoresSect: bad kind combination"),
+        }
+    };
+
+    // If "or" is replaced by "and" in conParts/allParts below, then the
+    // misspelled operator application "if x thenn x else x" can be parsed as
+    // "if" applied to five arguments, resulting in a confusing error message
+    // claiming that "if" is not in scope.
+    let (non, fix): (Vec<NewNotation>, Vec<NewNotation>) = ops
+        .iter()
+        .filter(|n| parts_present(&n.notation).into_iter().all(|b| b))
+        .cloned()
+        .partition(|n| nota_kind(n) == NotationKind::NonfixNotation);
+
+    let cons = scope.defined_names(names_in_expr, CONS_KINDS);
+    let con_names: BTreeSet<QName> = cons
+        .iter()
+        .map(|c| c.head().name.clone())
+        .filter(|q| names_in_expr.contains(q))
+        .collect();
+    let con_part_notations: Vec<NewNotation> = cons
+        .iter()
+        .flat_map(|c| c.iter())
+        .filter(|n| parts_present(&n.notation).into_iter().any(|b| b))
+        .cloned()
+        .collect();
+    let con_parts: BTreeSet<QName> = con_part_notations
+        .iter()
+        .flat_map(|n| n.notation_names())
+        .collect();
+
+    let all_names: BTreeSet<QName> = names
+        .into_iter()
+        .filter(|q| names_in_expr.contains(q))
+        .collect();
+    let mut all_parts = con_parts.clone();
+    all_parts.extend(
+        ops.iter()
+            .filter(|n| parts_present(&n.notation).into_iter().any(|b| b))
+            .flat_map(|n| n.notation_names()),
+    );
+
+    let parse_sections = if is_pattern {
+        ParseSections::DoNotParseSections
+    } else {
+        ParseSections::ParseSections
+    };
+
+    /* -- The operator sections -- */
+
+    let non_closed_sections = |l: FixityLevel, ns: &[NewNotation]| -> Vec<NotationSection<a::Name>> {
+        if parse_sections == ParseSections::DoNotParseSections {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for n in ns {
+            if nota_kind(n) != NotationKind::InfixNotation || !n.is_operator {
+                continue;
+            }
+            for k in [NotationKind::PrefixNotation, NotationKind::PostfixNotation] {
+                if correct_underscores_sect(k, &n.notation) {
+                    out.push(NotationSection {
+                        notation: n.clone(),
+                        kind: k,
+                        level: Some(l),
+                        is_section: true,
+                    });
+                }
+            }
+        }
+        out
+    };
+
+    let unrelated: Vec<NewNotation> = fix
+        .iter()
+        .filter(|n| n.fixity.level == FixityLevel::Unrelated)
+        .cloned()
+        .collect();
+    let mut unrelated_operators = filter_correct_underscores_op(&unrelated);
+    unrelated_operators.extend(non_closed_sections(FixityLevel::Unrelated, &unrelated));
+
+    let mut non_with_sections: Vec<NotationSection<a::Name>> =
+        filter_correct_underscores_op(&non)
+            .into_iter()
+            .map(|mut s| {
+                s.level = None;
+                s
+            })
+            .collect();
+    if parse_sections == ParseSections::ParseSections {
+        for n in &fix {
+            if n.is_operator && correct_underscores_sect(NotationKind::NonfixNotation, &n.notation)
+            {
+                non_with_sections.push(NotationSection {
+                    notation: n.clone(),
+                    kind: NotationKind::NonfixNotation,
+                    level: None,
+                    is_section: true,
+                });
+            }
+        }
+    }
+
+    // The pairs have the form (level, operators).  The lowest level comes
+    // first.  `groupOn` sorts, and the sort is stable, so within a level the
+    // order of `fix` is preserved.
+    let mut by_level: BTreeMap<PrecedenceLevel, Vec<NotationSection<a::Name>>> = BTreeMap::new();
+    for n in &fix {
+        if let FixityLevel::Related(l) = n.fixity.level {
+            let e = by_level.entry(l).or_default();
+            e.extend(filter_correct_underscores_op(std::slice::from_ref(n)));
+            e.extend(non_closed_sections(FixityLevel::Related(l), std::slice::from_ref(n)));
+        }
+    }
+    let related_operators: Vec<(PrecedenceLevel, Vec<NotationSection<a::Name>>)> =
+        by_level.into_iter().collect();
+
+    let mut almost_everything: Vec<NotationSection<a::Name>> = related_operators
+        .iter()
+        .flat_map(|(_, ns)| ns.iter().cloned())
+        .collect();
+    almost_everything.extend(unrelated_operators.iter().cloned());
+    almost_everything.extend(non_with_sections.iter().cloned());
+
+    // Agda issue #5839: add constructor parts to the used-operators list, so
+    // that failing lhs parses become more comprehensible.
+    let keys: BTreeSet<QName> = almost_everything
+        .iter()
+        .map(|s| s.notation.name.clone())
+        .collect();
+    let mut everything = almost_everything;
+    everything.extend(
+        con_part_notations
+            .into_iter()
+            .filter(|n| !keys.contains(&n.name))
+            .map(NotationSection::no_section),
+    );
+
+    /* -- Assemble the grammar -- */
+
+    let mut sections: Vec<SectInfo> = Vec::new();
+    let mut push = |s: &NotationSection<a::Name>, sections: &mut Vec<SectInfo>| -> usize {
+        sections.push(sect_info(s, parse_sections));
+        sections.len() - 1
+    };
+
+    let is_infix = |s: &NotationSection<a::Name>, ass: Associativity| {
+        s.kind == NotationKind::InfixNotation && s.notation.fixity.assoc == ass
+    };
+
+    let n_related = related_operators.len();
+    let mut levels: Vec<Level> = Vec::new();
+    for (r, (l, ops)) in related_operators.iter().enumerate() {
+        let idx: Vec<usize> = ops.iter().map(|s| push(s, &mut sections)).collect();
+        levels.push(Level {
+            key: PrecedenceKey::right(*l),
+            higher: if r + 1 < n_related {
+                Higher::Level(r + 1)
+            } else {
+                Higher::App
+            },
+            include_higher: true,
+            non_assoc: pick(&idx, ops, |s| is_infix(s, Associativity::NonAssoc)),
+            pre_prefix: pick(&idx, ops, |s| s.kind == NotationKind::PrefixNotation),
+            pre_infix: pick(&idx, ops, |s| is_infix(s, Associativity::RightAssoc)),
+            post_postfix: pick(&idx, ops, |s| s.kind == NotationKind::PostfixNotation),
+            post_infix: pick(&idx, ops, |s| is_infix(s, Associativity::LeftAssoc)),
+        });
+    }
+    for (k, s) in unrelated_operators.iter().enumerate() {
+        let idx = vec![push(s, &mut sections)];
+        let ops = std::slice::from_ref(s);
+        levels.push(Level {
+            key: PrecedenceKey::left(PrecedenceLevel::new(k as f64)),
+            higher: Higher::App,
+            include_higher: false,
+            non_assoc: pick(&idx, ops, |s| is_infix(s, Associativity::NonAssoc)),
+            pre_prefix: pick(&idx, ops, |s| s.kind == NotationKind::PrefixNotation),
+            pre_infix: pick(&idx, ops, |s| is_infix(s, Associativity::RightAssoc)),
+            post_postfix: pick(&idx, ops, |s| s.kind == NotationKind::PostfixNotation),
+            post_infix: pick(&idx, ops, |s| is_infix(s, Associativity::LeftAssoc)),
+        });
+    }
+
+    let mut top_alts: Vec<Higher> = vec![if n_related == 0 {
+        Higher::App
+    } else {
+        Higher::Level(0)
+    }];
+    for k in 0..unrelated_operators.len() {
+        top_alts.push(Higher::Level(n_related + k));
+    }
+
+    let nonfix: Vec<usize> = non_with_sections
+        .iter()
+        .map(|s| push(s, &mut sections))
+        .collect();
+
+    let g = Grammar {
+        sections,
+        levels,
+        top: top_alts,
+        nonfix,
+        atom: AtomTest {
+            kind_is_pattern: is_pattern,
+            con_parts,
+            con_names,
+            all_parts,
+            all_names,
+        },
+    };
+
+    Parsers {
+        g: Rc::new(g),
+        parse_sections,
+        operators: everything,
+        _e: std::marker::PhantomData,
+    }
+}
+
+/// The indices of the sections satisfying a predicate.
+fn pick(
+    idx: &[usize],
+    ops: &[NotationSection<a::Name>],
+    f: impl Fn(&NotationSection<a::Name>) -> bool,
+) -> Vec<usize> {
+    idx.iter()
+        .zip(ops)
+        .filter(|(_, s)| f(s))
+        .map(|(i, _)| *i)
+        .collect()
+}
+
+/// Only build parsers if there is at least one relevant operator or notation in
+/// scope.  `buildParsers`.
+pub fn build_parsers<E: IsExpr + 'static>(
+    scope: &dyn NotationsInScope,
+    kind: ExprKind,
+    top: Option<&QName>,
+    names_in_expr: &BTreeSet<QName>,
+) -> Option<Parsers<E>> {
+    scope
+        .has_operators(names_in_expr)
+        .then(|| always_build_parsers(scope, kind, top, names_in_expr))
+}

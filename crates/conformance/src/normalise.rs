@@ -39,7 +39,23 @@ pub struct CleanConfig {
 }
 
 /// `cleanOutput'` (`test/Utils.hs:305-345`, `mikan:test/Utils.hs:295-333`).
+///
+/// Applied line by line. `mkRegex` (`test/Utils.hs:301-303`) compiles with
+/// `defaultCompOpt`, and `regex-tdfa`'s `defaultCompOpt` sets `multiline = True`
+/// (`regex-tdfa-1.3.2.2/lib/Text/Regex/TDFA/Common.hs:160-165`), which means
+/// "inverted bracket expressions `[^` and `.` never match newline" (ibid.:94).
+/// None of these patterns contains `^`, `$` or an explicit newline, so
+/// per-line rewriting is exactly equivalent — and getting this wrong makes
+/// `[^ (]*test.Fail.` swallow whole paragraphs between two absolute paths.
 pub fn clean_output(input: &str, cfg: &CleanConfig) -> String {
+    input
+        .split('\n')
+        .map(|line| clean_output_line(line, cfg))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn clean_output_line(input: &str, cfg: &CleanConfig) -> String {
     let mut t = input.to_owned();
     match cfg.dialect {
         Dialect::Agda => {
@@ -783,6 +799,17 @@ mod tests {
         let input = "/home/me/agda/test/Fail/Issue1146.agda:8,10-11: error: [UnequalTerms]";
         let out = clean_output(input, &agda_cfg());
         assert_eq!(out, "Issue1146.agda:8,10-11: error: [UnequalTerms]");
+    }
+
+
+    #[test]
+    fn strips_every_occurrence_across_lines() {
+        let input = "/home/me/agda/test/Fail/A.agda:30.13-18: warning: -W[no]X\nbadRw x\n\n/home/me/agda/test/Fail/A.agda:33.9-13: error: [UnequalTerms]\n";
+        let out = clean_output(input, &agda_cfg());
+        assert_eq!(
+            out,
+            "A.agda:30.13-18: warning: -W[no]X\nbadRw x\n\nA.agda:33.9-13: error: [UnequalTerms]\n"
+        );
     }
 
     #[test]

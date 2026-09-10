@@ -57,11 +57,16 @@
 //!   the type also implements `Default` with `mempty` as the default value.
 //!   Partial semigroups (`Hiding`, `Overlappable`) panic on the combinations
 //!   upstream marks `__IMPOSSIBLE__`.
-//! * **`Pretty` becomes `Display`.**  `Agda.Syntax.Common.Pretty` is not ported
-//!   yet, so `pretty` is [`std::fmt::Display`] and the combinators that take a
-//!   `Doc` (`prettyHiding`, `prettyQuantity`, ...) take and return a `String`.
-//!   `prettyPrec` is not represented: no type in this module uses the
-//!   precedence argument for anything but forwarding it.
+//! * **`Pretty` is [`pretty::Pretty`], with `Display` alongside it for the
+//!   flat cases.**  Every Haskell `Pretty` instance is a `Pretty` impl here,
+//!   and the combinators that take a `Doc` (`prettyHiding`, `prettyQuantity`,
+//!   ...) take and return a [`pretty::Doc`].  The enumerations whose
+//!   `pretty` is a fixed string additionally implement
+//!   [`std::fmt::Display`] — that is where the string lives, and their
+//!   `pretty` is `text_non_empty` of it — so that `format!("{h}")` works on a
+//!   `Hiding` without building a document.  Structured printers
+//!   (`Modality`, `Arg`, `Named`, `ImportDirective`, `RewriteEqn`, ...) have
+//!   `Pretty` only.
 //! * **Primed names lose the prime.**  `Foo' a` becomes `Foo<A>` as the porting
 //!   rules prescribe, which means the unparametrised aliases that upstream
 //!   calls `Foo` (`HasEta`, `DataOrRecord`) have no Rust counterpart: write
@@ -98,6 +103,12 @@ mod origin;
 mod placeholder;
 mod polarity;
 mod quantity;
+/// `Agda.Syntax.Common.Pretty`: the annotated `Doc` and the layout engine.
+///
+/// Unlike `Aspect` and `KeywordRange`, this module is *not* re-exported flat:
+/// `Agda.Syntax.Common` imports it without re-exporting it, so its names stay
+/// under `agda_syntax::common::pretty`.
+pub mod pretty;
 mod ranged;
 mod record;
 mod relevance;

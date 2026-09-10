@@ -1097,6 +1097,15 @@ pub fn lex_file(
     Lexer::new(file, input, flags).collect()
 }
 
+/// Lex exactly one token from a string, in the `normal` start code.
+///
+/// `parse defaultParseFlags [0] (lexer return)` upstream, used by
+/// `mkName`'s `isValidId` to check that a part of a mixfix name is a plain
+/// identifier.
+pub fn lex_one_token(input: &str) -> Result<Token, ParseError> {
+    Lexer::new_expression(SrcFile::NONE, input, ParseFlags::DEFAULT).next_token()
+}
+
 /// Lex a string as an expression, without a top-level layout block.
 pub fn lex_expression(
     file: SrcFile,
@@ -1141,7 +1150,7 @@ mod tests {
                     .map(|(_, s)| s.as_str())
                     .collect::<Vec<_>>()
                     .join("."),
-                TokQual(q) => format!("qual({:?})", q.token),
+                TokQual_(q) => format!("qual({:?})", q.token),
                 TokLiteral(l) => format!("{:?}", l.thing),
                 TokSymbol(s, _) => format!("{s:?}"),
                 TokString(_, s) => format!("str({s})"),
@@ -1224,9 +1233,9 @@ mod tests {
             TokQId(parts) => {
                 assert_eq!(parts.len(), 3);
                 // "A." spans columns 1..3, "B." 3..5, "x" 5..6.
-                assert_eq!((parts[0].0.start().col, parts[0].0.end().col), (1, 3));
-                assert_eq!((parts[1].0.start().col, parts[1].0.end().col), (3, 5));
-                assert_eq!((parts[2].0.start().col, parts[2].0.end().col), (5, 6));
+                assert_eq!((parts[0].0.start.col, parts[0].0.end.col), (1, 3));
+                assert_eq!((parts[1].0.start.col, parts[1].0.end.col), (3, 5));
+                assert_eq!((parts[2].0.start.col, parts[2].0.end.col), (5, 6));
             }
             t => panic!("{t:?}"),
         }
@@ -1240,7 +1249,7 @@ mod tests {
     #[test]
     fn qualified_do_is_a_layout_keyword() {
         let ts = lexe("M.do x");
-        assert!(matches!(&ts[0], TokQual(q) if q.token == crate::parser::tokens::QualifiableToken::QualDo));
+        assert!(matches!(&ts[0], TokQual_(q) if q.token == crate::parser::tokens::QualifiableToken::QualDo));
         // The virtual open brace follows, exactly as for an unqualified `do`.
         assert!(matches!(ts[1], TokSymbol(SymOpenVirtualBrace, _)));
     }
@@ -1249,7 +1258,7 @@ mod tests {
     fn qualified_idiom_brackets() {
         use crate::parser::tokens::QualifiableToken as Q;
         let ts = lexe("M.(| x |)");
-        assert!(matches!(&ts[0], TokQual(q) if q.token == Q::QualOpenIdiom(false)));
+        assert!(matches!(&ts[0], TokQual_(q) if q.token == Q::QualOpenIdiom(false)));
         assert_eq!(show(&lexe("M.(|)")), "qual(QualEmptyIdiom)");
         // Unqualified, these are plain symbols.
         assert_eq!(show(&lexe("(|)")), "SymEmptyIdiomBracket");
@@ -1553,6 +1562,58 @@ mod tests {
         assert_eq!(
             show(&lex("a = 1\n-- note\nb = 2\n")),
             "SymOpenVirtualBrace a SymEqual LitNat(1) SymVirtualSemi b SymEqual LitNat(2)"
+        );
+    }
+
+    #[test]
+    fn lex_one_token_sees_only_the_first_token() {
+        // What `mkName`'s `isValidId` does: re-lex a name part with a trailing
+        // space and check that a single identifier comes back.
+        assert!(matches!(lex_one_token("foo ").unwrap(), TokId(..)));
+        assert!(matches!(lex_one_token("A.foo ").unwrap(), TokQId(..)));
+        assert!(matches!(lex_one_token(" ").unwrap(), TokEOF(_)));
+        assert!(matches!(
+            lex_one_token("where ").unwrap(),
+            TokKeyword(KwWhere, _)
+        ));
+    }
+
+    #[test]
+    fn a_realistic_module() {
+        // Everything at once: a pragma, a module header, nested layout, a line
+        // comment, a hole, literals, unicode and qualified names.
+        let src = concat!(
+            "{-# OPTIONS --cubical #-}\n",
+            "module Demo where\n",
+            "\n",
+            "open import Agda.Primitive using (Level) renaming (lsuc to lsuc\u{27})\n",
+            "\n",
+            "-- A definition.\n",
+            "f : (A : Set) \u{2192} A \u{2192} A\n",
+            "f A x = g x\n",
+            "  where\n",
+            "    g : A \u{2192} A\n",
+            "    g y = {! y !}\n",
+            "\n",
+            "n\u{2081} = 0x1F\n",
+        );
+        let ts = lex_file(SrcFile::NONE, src, ParseFlags::DEFAULT).unwrap();
+        assert_eq!(
+            show(&ts),
+            // Note the `{} ;` after the header's `where`: the declarations that
+            // follow are at column 1, which is *not* to the right of the
+            // top-level layout column, so the module's block is lexed as empty
+            // and the declarations land in the top-level block.  That is
+            // upstream behaviour, and it is why `Parser.y` has
+            // `figureOutTopLevelModule` to move them back inside.
+            "SymOpenVirtualBrace SymOpenPragma KwOPTIONS str(--cubical) SymClosePragma \
+             SymVirtualSemi KwModule Demo KwWhere SymOpenVirtualBrace SymCloseVirtualBrace \
+             SymVirtualSemi KwOpen KwImport Agda.Primitive KwUsing SymOpenParen Level \
+             SymCloseParen KwRenaming SymOpenParen lsuc to lsuc\u{27} SymCloseParen \
+             SymVirtualSemi f SymColon SymOpenParen A SymColon Set SymCloseParen SymArrow A \
+             SymArrow A SymVirtualSemi f A x SymEqual g x KwWhere SymOpenVirtualBrace g \
+             SymColon A SymArrow A SymVirtualSemi g y SymEqual SymQuestionMark \
+             SymCloseVirtualBrace SymVirtualSemi n\u{2081} SymEqual LitNat(31) EOF"
         );
     }
 

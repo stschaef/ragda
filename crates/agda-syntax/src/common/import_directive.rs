@@ -3,6 +3,7 @@
 
 use super::fixity::Fixity;
 use super::keyword_range::KwRange;
+use super::pretty::{empty, fsep, hsep, parens, punctuate, semi, sep, text, Doc, Pretty};
 use super::support::Null;
 use crate::position::{fuse_ranges, HasRange, KillRange, Range};
 
@@ -257,67 +258,71 @@ impl<N: KillRange, M: KillRange> KillRange for ImportedName<N, M> {
 /* Pretty                                                                     */
 /* -------------------------------------------------------------------------- */
 
-fn punctuate_semi<T: std::fmt::Display>(xs: &[T]) -> String {
-    xs.iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ")
+/// `parens (fsep (punctuate ";" (map pretty xs)))`, the shape every clause of
+/// an import directive is printed in.
+fn semicolon_list<'a, T: Pretty + 'a>(xs: impl IntoIterator<Item = &'a T>) -> Doc {
+    parens(fsep(punctuate(
+        semi(),
+        xs.into_iter().map(Pretty::pretty),
+    )))
 }
 
-impl<N: std::fmt::Display, M: std::fmt::Display> std::fmt::Display for ImportDirective<N, M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut parts: Vec<String> = Vec::new();
-        if self.public_open.is_some() {
-            parts.push("public".to_string());
-        }
-        let using = self.using.to_string();
-        if !using.is_empty() {
-            parts.push(using);
-        }
-        if !self.hiding.is_empty() {
-            parts.push(format!("hiding ({})", punctuate_semi(&self.hiding)));
-        }
-        if !self.renaming.is_empty() {
-            parts.push(format!("renaming ({})", punctuate_semi(&self.renaming)));
-        }
-        f.write_str(&parts.join(" "))
+impl<N: Pretty, M: Pretty> Pretty for ImportDirective<N, M> {
+    fn pretty(&self) -> Doc {
+        sep([
+            if self.public_open.is_some() {
+                text("public")
+            } else {
+                empty()
+            },
+            self.using.pretty(),
+            if self.hiding.is_empty() {
+                empty()
+            } else {
+                text("hiding").beside_sp(semicolon_list(&self.hiding))
+            },
+            if self.renaming.is_empty() {
+                empty()
+            } else {
+                hsep([text("renaming"), semicolon_list(&self.renaming)])
+            },
+        ])
     }
 }
 
-impl<N: std::fmt::Display, M: std::fmt::Display> std::fmt::Display for Using<N, M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<N: Pretty, M: Pretty> Pretty for Using<N, M> {
+    fn pretty(&self) -> Doc {
         match self {
-            Using::UseEverything => Ok(()),
-            Using::Using(xs) => write!(f, "using ({})", punctuate_semi(xs)),
+            Using::UseEverything => empty(),
+            Using::Using(xs) => text("using").beside_sp(semicolon_list(xs)),
         }
     }
 }
 
-impl<N: std::fmt::Display, M: std::fmt::Display> std::fmt::Display for ImportedName<N, M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<N: Pretty, M: Pretty> Pretty for ImportedName<N, M> {
+    fn pretty(&self) -> Doc {
         match self {
-            ImportedName::ImportedName(a) => write!(f, "{a}"),
-            ImportedName::ImportedModule(b) => write!(f, "module {b}"),
+            ImportedName::ImportedName(a) => a.pretty(),
+            ImportedName::ImportedModule(b) => text("module").beside_sp(b.pretty()),
         }
     }
 }
 
-impl<N: std::fmt::Display, M: std::fmt::Display> std::fmt::Display for Renaming<N, M> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let fix = match &self.fixity {
-            None => String::new(),
-            Some(x) => x.to_string(),
-        };
-        // The "module" keyword is deliberately not printed for the target.
-        let to = match &self.to {
-            ImportedName::ImportedName(a) => a.to_string(),
-            ImportedName::ImportedModule(b) => b.to_string(),
-        };
-        let parts: Vec<String> = [self.from.to_string(), "to".to_string(), fix, to]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect();
-        f.write_str(&parts.join(" "))
+impl<N: Pretty, M: Pretty> Pretty for Renaming<N, M> {
+    fn pretty(&self) -> Doc {
+        hsep([
+            self.from.pretty(),
+            text("to"),
+            match &self.fixity {
+                None => empty(),
+                Some(x) => x.pretty(),
+            },
+            // The `module` keyword is deliberately not printed for the target.
+            match &self.to {
+                ImportedName::ImportedName(a) => a.pretty(),
+                ImportedName::ImportedModule(b) => b.pretty(),
+            },
+        ])
     }
 }
 
@@ -396,20 +401,22 @@ mod tests {
     }
 
     #[test]
-    fn display_renders_the_clauses() {
+    fn printing_renders_the_clauses() {
+        use super::super::pretty::pretty_show;
         let d = Dir {
             using: Using::Using(vec![ImportedName::ImportedName(1)]),
             hiding: vec![ImportedName::ImportedModule(2)],
             public_open: Some(KwRange::empty()),
             ..default_import_dir()
         };
-        assert_eq!(d.to_string(), "public using (1) hiding (module 2)");
+        assert_eq!(pretty_show(&d), "public using (1) hiding (module 2)");
         let r = Renaming {
             from: ImportedName::ImportedName(1u8),
             to: ImportedName::ImportedModule(2u8),
             fixity: None,
             to_range: Range::None,
         };
-        assert_eq!(r.to_string(), "1 to 2");
+        assert_eq!(pretty_show(&r), "1 to 2");
+        assert_eq!(pretty_show(&Dir::default()), "");
     }
 }

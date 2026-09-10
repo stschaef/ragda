@@ -30,21 +30,21 @@
 //!   until they are handed to a syntax node.
 
 use crate::common::*;
-use crate::concrete::*;
 use crate::concrete::attribute::{
-    Attr, Attribute, attr_name, expr_to_attribute, is_quantity_attribute, is_relevance_attribute,
-    is_tactic_attribute, set_pristine_attribute, tactic_attributes,
+    attr_name, expr_to_attribute, is_quantity_attribute, is_relevance_attribute,
+    is_tactic_attribute, set_pristine_attribute, tactic_attributes, Attr, Attribute,
 };
-use crate::concrete::name::{Name, NamePart, QName, string_name_parts};
+use crate::concrete::name::{string_name_parts, Name, NamePart, QName};
 use crate::concrete::pattern::is_pattern;
+use crate::concrete::*;
 use crate::literal::Literal;
 use crate::notation::RString;
 use crate::parser::monad::{ParseError, ParseWarning};
 use crate::parser::tokens::{Keyword, QualifiableToken, QualifiedToken, Symbol as Sym, Token};
 use crate::position::{
-    HasRange, Interval, Position, Range, SetRange, SrcFile, fuse_range, get_range,
+    fuse_range, get_range, HasRange, Interval, Position, Range, SetRange, SrcFile,
 };
-use agda_utils::{List1, Symbol, intern};
+use agda_utils::{intern, List1, Symbol};
 
 /// `Parser a`, minus the state.
 pub type ParseResult<T> = Result<T, ParseError>;
@@ -146,8 +146,7 @@ pub fn figure_out_top_level_module(ds00: Vec<Declaration>) -> Module {
     // come after the declarations allowed before the top-level module.
     let split = match ds.iter().position(is_module) {
         Some(i) if module_name_is_qualified(&ds[i]) => Some(i),
-        _ => span_allowed_before_module(&ds)
-            .filter(|&i| i < ds.len() && is_module(&ds[i])),
+        _ => span_allowed_before_module(&ds).filter(|&i| i < ds.len() && is_module(&ds[i])),
     };
 
     let (name, decls) = match split {
@@ -562,11 +561,7 @@ pub fn add_type(b: LamBinding) -> TypedBinding {
         LamBinding::DomainFull(b) => b,
         LamBinding::DomainFree(x) => {
             let r = x.range();
-            TypedBinding::TBind(
-                r.clone(),
-                List1::singleton(x),
-                Expr::Underscore(r, None),
-            )
+            TypedBinding::TBind(r.clone(), List1::singleton(x), Expr::Underscore(r, None))
         }
     }
 }
@@ -674,11 +669,7 @@ pub fn ext_or_abs_lam(
             let r = fuse_range(&lambda_range, &bs);
             match List1::from_vec(bs) {
                 None => Ok(Expr::AbsurdLam(r, h)),
-                Some(bs) => Ok(Expr::Lam(
-                    r.clone(),
-                    bs,
-                    Box::new(Expr::AbsurdLam(r, h)),
-                )),
+                Some(bs) => Ok(Expr::Lam(r.clone(), bs, Box::new(Expr::AbsurdLam(r, h)))),
             }
         }
     }
@@ -767,7 +758,9 @@ pub fn bound_names_or_absurd(
             name: mk_bound_name_(n),
         }));
     }
-    Ok(Ok(List1::from_vec(out).expect("boundNamesOrAbsurd: non-empty")))
+    Ok(Ok(
+        List1::from_vec(out).expect("boundNamesOrAbsurd: non-empty")
+    ))
 }
 
 fn is_absurd(e: &Expr) -> bool {
@@ -948,11 +941,7 @@ pub fn default_build_do_stmt(
 }
 
 /// `buildDoStmt`.
-pub fn build_do_stmt(
-    ctx: &mut dyn ParseCtx,
-    e: Expr,
-    cs: Vec<LamClause>,
-) -> ParseResult<DoStmt> {
+pub fn build_do_stmt(ctx: &mut dyn ParseCtx, e: Expr, cs: Vec<LamClause>) -> ParseResult<DoStmt> {
     match e {
         Expr::Let(r, ds, None) if cs.is_empty() => Ok(DoStmt::DoLet(r, ds)),
         e @ Expr::RawApp(..) => match expr_to_assignment(ctx, &e)? {
@@ -1042,10 +1031,7 @@ fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<W
     let shown = x.to_string();
     macro_rules! abort {
         ($s:expr) => {{
-            let msg = format!(
-                "Illegal pattern synonym argument  {shown}\n({}.)",
-                $s
-            );
+            let msg = format!("Illegal pattern synonym argument  {shown}\n({}.)", $s);
             return parse_error(ctx, msg);
         }};
     }
@@ -1191,8 +1177,10 @@ pub fn fun_clause_or_type_sigs(
                 ));
             }
             // Issue #7989: extract irrelevance info from the lhs pattern.
-            let Arg { info, un_arg: p } =
-                pattern_to_arg_pattern(std::mem::replace(&mut lhs.original_pattern, Pattern::WildP(Range::None)));
+            let Arg { info, un_arg: p } = pattern_to_arg_pattern(std::mem::replace(
+                &mut lhs.original_pattern,
+                Pattern::WildP(Range::None),
+            ));
             // Issue #7988: allow attributes in a function clause.
             let info = apply_attrs(ctx, attrs, info)?;
             lhs.original_pattern = p;
@@ -1243,7 +1231,10 @@ pub fn type_sig(i: ArgInfo, tac: TacticAttribute, n: Name, e: Expr) -> Declarati
 
 /// `makeIrrelevant`.
 pub fn make_irrelevant<A: HasRange + ?Sized, B: LensRelevance>(a: &A, b: B) -> B {
-    set_relevance(Relevance::Irrelevant(OriginIrrelevant::OIrrDot(a.range())), b)
+    set_relevance(
+        Relevance::Irrelevant(OriginIrrelevant::OIrrDot(a.range())),
+        b,
+    )
 }
 
 /// `makeShapeIrrelevant`.
@@ -1326,11 +1317,7 @@ pub fn to_attribute(ctx: &mut dyn ParseCtx, r: Range, e: &Expr) -> ParseResult<O
 ///
 /// Fails if the attribute is already set in the thing to something other than
 /// its default value.
-pub fn apply_attr<A: LensAttribute>(
-    ctx: &mut dyn ParseCtx,
-    attr: &Attr,
-    a: A,
-) -> ParseResult<A> {
+pub fn apply_attr<A: LensAttribute>(ctx: &mut dyn ParseCtx, attr: &Attr, a: A) -> ParseResult<A> {
     match set_pristine_attribute(&attr.attr, a) {
         Some(a) => Ok(a),
         None => error_conflicting_attribute(ctx, attr),
@@ -1344,8 +1331,7 @@ pub fn apply_attrs_drop_tactic<A: LensAttribute>(
     rattrs: &[Attr],
     arg: A,
 ) -> ParseResult<A> {
-    let (tactics, attrs): (Vec<&Attr>, Vec<&Attr>) =
-        rattrs.iter().partition(|a| is_tactic(a));
+    let (tactics, attrs): (Vec<&Attr>, Vec<&Attr>) = rattrs.iter().partition(|a| is_tactic(a));
     if !tactics.is_empty() {
         let r = crate::position::fuse_ranges(tactics.iter().map(|a| a.range.clone()));
         ctx.parse_warning(ParseWarning::MisplacedAttributes(
@@ -1439,7 +1425,11 @@ pub fn check_for_unique_attribute(
 /// `errorConflictingAttribute`.
 pub fn error_conflicting_attribute<T>(ctx: &mut dyn ParseCtx, a: &Attr) -> ParseResult<T> {
     let r = a.range.clone();
-    parse_error_range(ctx, &r, format!("Conflicting attribute: {}", pretty_attr(a)))
+    parse_error_range(
+        ctx,
+        &r,
+        format!("Conflicting attribute: {}", pretty_attr(a)),
+    )
 }
 
 /// `errorConflictingAttributes`.  Precondition: the list is not empty.

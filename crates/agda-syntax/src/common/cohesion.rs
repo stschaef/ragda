@@ -7,6 +7,7 @@
 use super::support::{
     comparable_ord, Comparable, LeftClosedPOMonoid, Null, POMonoid, POSemigroup, PartialOrdering,
 };
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::{UnderAddition, UnderComposition};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 use std::cmp::Ordering;
@@ -55,6 +56,12 @@ impl SetRange for Cohesion {
 impl KillRange for Cohesion {
     fn kill_range(self) -> Self {
         self
+    }
+}
+
+impl Pretty for Cohesion {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
     }
 }
 
@@ -230,8 +237,8 @@ pub fn default_cohesion() -> Cohesion {
 }
 
 /// `prettyCohesion`.
-pub fn pretty_cohesion<A: LensCohesion>(a: &A, doc: &str) -> String {
-    super::support::hsep2(&a.get_cohesion().to_string(), doc)
+pub fn pretty_cohesion<A: LensCohesion>(a: &A, doc: Doc) -> Doc {
+    a.get_cohesion().pretty().beside_sp(doc)
 }
 
 /* --- Cohesion as a partially ordered monoid ------------------------------- */
@@ -358,7 +365,9 @@ mod tests {
         assert_eq!(Continuous.to_string(), "");
         assert_eq!(Sharp.to_string(), "@♯");
         assert_eq!(Squash.to_string(), "@⊤");
-        assert_eq!(pretty_cohesion(&Flat, "x"), "@♭ x");
-        assert_eq!(pretty_cohesion(&Continuous, "x"), "x");
+        use crate::common::pretty::{render, text};
+        let p = |c: &Cohesion| render(&pretty_cohesion(c, text("x")));
+        assert_eq!(p(&Flat), "@♭ x");
+        assert_eq!(p(&Continuous), "x");
     }
 }

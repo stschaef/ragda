@@ -1,6 +1,7 @@
 //! Range decoration and raw names.
 
 use super::support::Decoration;
+use super::pretty::{Doc, Pretty};
 use crate::position::{HasRange, KillRange, Range};
 use agda_utils::Symbol;
 
@@ -91,9 +92,9 @@ impl<A> Decoration for Ranged<A> {
 }
 
 /// Ignores the range.
-impl<A: std::fmt::Display> std::fmt::Display for Ranged<A> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.thing)
+impl<A: Pretty> Pretty for Ranged<A> {
+    fn pretty(&self) -> Doc {
+        self.thing.pretty()
     }
 }
 

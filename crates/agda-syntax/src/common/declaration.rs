@@ -4,6 +4,7 @@
 use super::ids::OpaqueId;
 use super::keyword_range::KwRange;
 use super::origin::Origin;
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::support::{Boolean, IsBool, Null};
 use crate::position::{HasRange, KillRange, Range};
 use rustc_hash::FxHashSet;
@@ -26,6 +27,12 @@ pub enum Access {
 /// `privateAccessInserted`.
 pub fn private_access_inserted() -> Access {
     Access::PrivateAccess(KwRange::empty(), Origin::Inserted)
+}
+
+impl Pretty for Access {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
+    }
 }
 
 impl std::fmt::Display for Access {

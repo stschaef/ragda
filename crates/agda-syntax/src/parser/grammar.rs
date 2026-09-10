@@ -88,18 +88,18 @@
 
 use crate::common::*;
 use crate::concrete::attribute::Attr;
-use crate::concrete::name::{Name, QName, simple_hole};
+use crate::concrete::name::{simple_hole, Name, QName};
 use crate::concrete::*;
 use crate::fixity::{Associativity, Fixity, FixityLevel, PrecedenceLevel};
 use crate::literal::Literal;
-use crate::notation::{HoleName, RString, mk_notation};
+use crate::notation::{mk_notation, HoleName, RString};
 use crate::parser::helpers::*;
 use crate::parser::monad::{LexState, ParseError, ParseWarning};
 use crate::parser::tokens::{Keyword, QualifiableToken, QualifiedToken, Symbol as Sym, Token};
 use crate::position::{
-    HasRange, Interval, Position, Range, SetRange, SrcFile, fuse_ranges, get_range,
+    fuse_ranges, get_range, HasRange, Interval, Position, Range, SetRange, SrcFile,
 };
-use agda_utils::{List1, Symbol, intern};
+use agda_utils::{intern, List1, Symbol};
 use std::collections::VecDeque;
 
 /* -------------------------------------------------------------------------- */
@@ -151,6 +151,26 @@ pub trait TokenSource {
 
     /// `modify' \ st -> st { parseAttributes = a : parseAttributes st }`.
     fn record_attribute(&mut self, a: Attr);
+
+    /// `parsePosString pos defaultParseFlags [normal] … s`: a fresh token
+    /// source over `s`, starting at `pos`.
+    ///
+    /// Used only by the `DISPLAY` pragma, which re-parses its own contents as
+    /// a function clause.  The default implementation returns `None`, which
+    /// makes every `DISPLAY` pragma the parse error upstream gives for a
+    /// malformed one; a real lexer should override it.
+    fn sub_lexer(&self, _pos: Position, _s: &str) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        None
+    }
+
+    /// `null (parseInp s)`: has all the input been consumed?  Checked after
+    /// re-parsing a `DISPLAY` pragma.
+    fn input_exhausted(&self) -> bool {
+        true
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -461,7 +481,10 @@ impl<S: TokenSource> Parser<S> {
 
     /// `"(|" ::= "i_(|" {% openBracket $1 }`.
     fn open_idiom(&mut self) -> ParseResult<Option<Range>> {
-        let is = matches!(self.peek()?, Token::TokSymbol(Sym::SymOpenIdiomBracket(_), _));
+        let is = matches!(
+            self.peek()?,
+            Token::TokSymbol(Sym::SymOpenIdiomBracket(_), _)
+        );
         if !is {
             return Ok(None);
         }
@@ -484,7 +507,10 @@ impl<S: TokenSource> Parser<S> {
 
     /// `"{{" ::= "i_{{" {% openBracket $1 }`.
     fn try_open_double_brace(&mut self) -> ParseResult<Option<Range>> {
-        let is = matches!(self.peek()?, Token::TokSymbol(Sym::SymDoubleOpenBrace(_), _));
+        let is = matches!(
+            self.peek()?,
+            Token::TokSymbol(Sym::SymDoubleOpenBrace(_), _)
+        );
         if !is {
             return Ok(None);
         }
@@ -981,12 +1007,7 @@ impl<S: TokenSource> Parser<S> {
             } else {
                 apply_attrs_drop_tactic(self, &attrs, dom)?
             };
-            let r = fuse_ranges([
-                get_range(attrs.as_slice()),
-                dom_range,
-                arrow,
-                body.range(),
-            ]);
+            let r = fuse_ranges([get_range(attrs.as_slice()), dom_range, arrow, body.range()]);
             return Ok(Expr::Fun(r, dom, Box::new(body)));
         }
         if !attrs.is_empty() {
@@ -1013,9 +1034,7 @@ impl<S: TokenSource> Parser<S> {
             let es = self.items_as_exprs(items)?;
             rest.push(raw_app(es));
         }
-        let r = fuse_ranges(
-            std::iter::once(first.range()).chain(rest.iter().map(|e| e.range())),
-        );
+        let r = fuse_ranges(std::iter::once(first.range()).chain(rest.iter().map(|e| e.range())));
         let rest = List1::from_vec(rest).expect("WithApp: non-empty");
         Ok(Expr::WithApp(r, Box::new(first), rest))
     }
@@ -1129,9 +1148,10 @@ impl<S: TokenSource> Parser<S> {
                     | Sym::SymEmptyIdiomBracket
             ),
             Token::TokKeyword(k, _) => match k {
-                Keyword::KwQuote | Keyword::KwQuoteTerm | Keyword::KwUnquote | Keyword::KwRecord => {
-                    true
-                }
+                Keyword::KwQuote
+                | Keyword::KwQuoteTerm
+                | Keyword::KwUnquote
+                | Keyword::KwRecord => true,
                 Keyword::KwLambda_ => allow_expr2,
                 Keyword::KwForall | Keyword::KwLet | Keyword::KwDo | Keyword::KwTactic => {
                     allow_expr2
@@ -1469,12 +1489,7 @@ impl<S: TokenSource> Parser<S> {
         }
         let w = self.expect_kw(Keyword::KwWhere)?;
         let ds = self.declarations0()?;
-        let r = fuse_ranges([
-            self.r(kw),
-            e.range(),
-            self.r(w),
-            get_range(ds.as_slice()),
-        ]);
+        let r = fuse_ranges([self.r(kw), e.range(), self.r(w), get_range(ds.as_slice())]);
         Ok(Expr::RecUpdateWhere(kwr, r, Box::new(e), ds))
     }
 
@@ -1672,10 +1687,7 @@ impl<S: TokenSource> Parser<S> {
             (GroupKind::Paren, GroupBody::Expr(e)) => Ok(Expr::Paren(g.range, Box::new(e))),
             (GroupKind::Brace, GroupBody::Empty) => {
                 let r = g.open.fuse(&g.close);
-                Ok(Expr::HiddenArg(
-                    r.clone(),
-                    unnamed(Expr::Absurd(r)),
-                ))
+                Ok(Expr::HiddenArg(r.clone(), unnamed(Expr::Absurd(r))))
             }
             (GroupKind::Brace, GroupBody::Expr(e)) => {
                 let ne = maybe_named(self, e)?;
@@ -1683,10 +1695,7 @@ impl<S: TokenSource> Parser<S> {
             }
             (GroupKind::DoubleBrace, GroupBody::Empty) => {
                 let r = g.open.fuse(&g.close);
-                Ok(Expr::InstanceArg(
-                    r.clone(),
-                    unnamed(Expr::Absurd(r)),
-                ))
+                Ok(Expr::InstanceArg(r.clone(), unnamed(Expr::Absurd(r))))
             }
             (GroupKind::DoubleBrace, GroupBody::Expr(e)) => {
                 let ne = maybe_named(self, e)?;
@@ -2053,11 +2062,2729 @@ impl<S: TokenSource> Parser<S> {
                 }
                 BinderItem::Typed(b) => out.push(LamBinding::DomainFull(b)),
                 BinderItem::Absurd(_) | BinderItem::Exprs(_) => {
-                    return self
-                        .fail("expected sequence of bound identifiers, not absurd pattern");
+                    return self.fail("expected sequence of bound identifiers, not absurd pattern");
                 }
             }
         }
         Ok(out)
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Lambdas                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// The accumulated result of `LamBinds` / `LamBindsAbsurd`.
+#[derive(Default)]
+struct LamBindsAcc {
+    bindings: Vec<LamBinding>,
+    /// `absurdBinding`: a final `()`, `{}` or `{{}}`.
+    absurd: Option<Hiding>,
+    /// The `Right es` case of `LamBindsAbsurd`: `\ { p () }`.
+    exprs: Option<List1<Expr>>,
+}
+
+impl<S: TokenSource> Parser<S> {
+    /// The `'\\' …` productions:
+    ///
+    /// ```text
+    /// Expr2               : '\\' LamBindings Expr
+    /// ExtendedOrAbsurdLam : '\\' [Attributes1] '{' LamClauses '}'
+    ///                     | '\\' [Attributes1] 'where' vopen LamWhereClauses close
+    ///                     | '\\' [Attributes1] AbsurdLamBindings
+    /// ```
+    fn lambda(&mut self, ru: bool) -> ParseResult<Expr> {
+        let lam = self.expect_sym(Sym::SymLambda)?;
+        let lam_r = self.r(lam);
+        let attrs = self.attributes()?;
+
+        // `'\\' 'where' vopen LamWhereClauses close`
+        if let Some(w) = self.try_kw(Keyword::KwWhere)? {
+            let vo = self.vopen()?;
+            let cs = self.lam_where_clauses(ru)?;
+            self.close()?;
+            let r = fuse_ranges([lam_r, self.r(w), self.r(vo)]);
+            return ext_lam(self, r, &attrs, reversed(cs));
+        }
+
+        // `'\\' '{' …`: either an extended lambda or a hidden binder group.
+        // SHIFT/REDUCE: the LALR automaton decides by lookahead over the whole
+        // group; we parse the first group once and classify it by the token
+        // that follows.
+        if self.at_sym(Sym::SymOpenBrace)? {
+            let open = self.expect_sym(Sym::SymOpenBrace)?;
+            return self.lambda_after_open_brace(ru, lam_r, attrs, open);
+        }
+
+        // `'\\' LamBinds …`
+        let acc = self.lam_binds(ru, LamBindsAcc::default())?;
+        self.lam_after_binds(ru, lam_r, attrs, acc)
+    }
+
+    /// The `\ { …` case, after the opening brace has been consumed.
+    fn lambda_after_open_brace(
+        &mut self,
+        ru: bool,
+        lam_r: Range,
+        attrs: Vec<Attr>,
+        open: Interval,
+    ) -> ParseResult<Expr> {
+        // `\ {}`: `LamBinds ::= '{' '}'`, the hidden absurd binding.
+        if self.at_sym(Sym::SymCloseBrace)? {
+            let _ = self.expect_sym(Sym::SymCloseBrace)?;
+            let acc = self.lam_binds(
+                ru,
+                LamBindsAcc {
+                    absurd: Some(Hiding::Hidden),
+                    ..Default::default()
+                },
+            )?;
+            return self.lam_after_binds(ru, lam_r, attrs, acc);
+        }
+        // A `{-# CATCHALL #-}` can only introduce a clause.
+        if self.at_catchall_pragma()? {
+            let cs = self.lam_clauses(ru)?;
+            let close = self.expect_sym(Sym::SymCloseBrace)?;
+            let r = fuse_ranges([lam_r, self.r(open), self.r(close)]);
+            return ext_lam(self, r, &attrs, reversed(cs));
+        }
+        let gattrs = self.attributes()?;
+        let items = self.application3_possibly_empty(ru)?;
+
+        // `p₁ … pₙ -> e`: an extended lambda.
+        if self.at_sym(Sym::SymArrow)? || self.at_semi()? {
+            if !gattrs.is_empty() {
+                return self.fail_unexpected();
+            }
+            let first = if self.try_sym(Sym::SymArrow)?.is_some() {
+                let e = self.expr(ru)?;
+                mk_lam_clause(self, Catchall::NoCatchall, items, RHS::RHS(e))?
+            } else {
+                match List1::from_vec(items) {
+                    None => return self.fail_unexpected(),
+                    Some(es) => mk_absurd_lam_clause(self, Catchall::NoCatchall, es)?,
+                }
+            };
+            let mut cs = vec![first];
+            while self.try_semi()?.is_some() {
+                cs.push(self.lam_clause(ru)?);
+            }
+            let close = self.expect_sym(Sym::SymCloseBrace)?;
+            let r = fuse_ranges([lam_r, self.r(open), self.r(close)]);
+            let cs = List1::from_vec(cs).expect("LamClauses: non-empty");
+            return ext_lam(self, r, &attrs, reversed(cs));
+        }
+
+        // Otherwise a hidden binder group: `{x y}`, `{x = y}` or `{x : A}`.
+        let e = match List1::from_vec(items) {
+            None => return self.fail_unexpected(),
+            Some(items) => raw_app(items),
+        };
+        let e = if let Some(eq) = self.try_sym(Sym::SymEqual)? {
+            let rhs = self.expr(ru)?;
+            let r = fuse_ranges([e.range(), self.r(eq), rhs.range()]);
+            Expr::Equal(r, Box::new(e), Box::new(rhs))
+        } else {
+            e
+        };
+        let item = if self.try_sym(Sym::SymColon)?.is_some() {
+            // `LamBinds ::= TypedBinding`, `TypedBinding ::= '{' TBind '}'`.
+            let ty = self.expr(ru)?;
+            let bs = self.comma_bids(e)?;
+            let close = self.expect_sym(Sym::SymCloseBrace)?;
+            let r = fuse_ranges([self.r(open), self.r(close)]);
+            let bs = if gattrs.is_empty() {
+                bs
+            } else {
+                let mut out = Vec::with_capacity(bs.len());
+                for b in bs {
+                    out.push(apply_attrs(self, &gattrs, set_tactic_attr(&gattrs, b))?);
+                }
+                List1::from_vec(out).expect("ModalTBind: non-empty")
+            };
+            let b = hide(TypedBinding::TBind(r.clone(), bs, ty));
+            BinderItem::Typed(b.set_range(r))
+        } else {
+            let close = self.expect_sym(Sym::SymCloseBrace)?;
+            let _ = close;
+            match self.comma_bid_and_absurds(e)? {
+                Err(es) => BinderItem::Exprs(es),
+                Ok(bs) => {
+                    let ai = hide(default_arg_info());
+                    let bs = if gattrs.is_empty() {
+                        bs.map(|b| set_arg_info(ai.clone(), b))
+                    } else {
+                        apply_attributes(self, &gattrs, ai, bs)?
+                    };
+                    BinderItem::Free(bs)
+                }
+            }
+        };
+        let mut acc = LamBindsAcc::default();
+        self.push_binder_item(&mut acc, item);
+        let acc = self.lam_binds(ru, acc)?;
+        self.lam_after_binds(ru, lam_r, attrs, acc)
+    }
+
+    /// `LamBinds` / `LamBindsAbsurd`: keep taking binder items until one of
+    /// them ends the sequence.
+    fn lam_binds(&mut self, ru: bool, mut acc: LamBindsAcc) -> ParseResult<LamBindsAcc> {
+        while acc.absurd.is_none() && acc.exprs.is_none() && self.at_binder_start()? {
+            let item = self.binder_item(ru)?;
+            self.push_binder_item(&mut acc, item);
+        }
+        Ok(acc)
+    }
+
+    fn push_binder_item(&mut self, acc: &mut LamBindsAcc, item: BinderItem) {
+        match item {
+            BinderItem::Free(bs) => acc
+                .bindings
+                .extend(bs.into_vec().into_iter().map(LamBinding::DomainFree)),
+            BinderItem::Typed(b) => acc.bindings.push(LamBinding::DomainFull(b)),
+            BinderItem::Absurd(h) => acc.absurd = Some(h),
+            BinderItem::Exprs(es) => acc.exprs = Some(es),
+        }
+    }
+
+    /// Dispatch on what follows a `LamBinds`:
+    ///
+    /// ```text
+    /// LamBindings       : LamBinds '->'     -- "Absurd lambda cannot have a body."
+    /// AbsurdLamBindings : LamBindsAbsurd    -- "Missing body for lambda"
+    /// ```
+    fn lam_after_binds(
+        &mut self,
+        ru: bool,
+        lam_r: Range,
+        attrs: Vec<Attr>,
+        acc: LamBindsAcc,
+    ) -> ParseResult<Expr> {
+        if let Some(es) = acc.exprs {
+            return ext_or_abs_lam(self, lam_r, &attrs, Err(es));
+        }
+        if let Some(arrow) = self.try_sym(Sym::SymArrow)? {
+            if acc.absurd.is_some() {
+                return self.fail("Absurd lambda cannot have a body.");
+            }
+            if !attrs.is_empty() {
+                // `'\\' Attributes1 AbsurdLamBindings` is the only production
+                // with attributes, and it has no body.
+                return self.fail("Missing body for lambda");
+            }
+            let body = self.expr(ru)?;
+            let bs = match List1::from_vec(acc.bindings) {
+                Some(bs) => bs,
+                None => return self.fail_unexpected(),
+            };
+            let r = fuse_ranges([lam_r, bs.range(), self.r(arrow), body.range()]);
+            return Ok(Expr::Lam(r, bs, Box::new(body)));
+        }
+        match acc.absurd {
+            None => self.fail("Missing body for lambda"),
+            Some(h) => ext_or_abs_lam(self, lam_r, &attrs, Ok((acc.bindings, h))),
+        }
+    }
+
+    /// `LamClause ::= NonAbsurdLamClause | AbsurdLamClause`.
+    fn lam_clause(&mut self, ru: bool) -> ParseResult<LamClause> {
+        let catchall = match self.try_catchall_pragma()? {
+            Some(r) => Catchall::YesCatchall(r),
+            None => Catchall::NoCatchall,
+        };
+        let items = self.application3_possibly_empty(ru)?;
+        if self.try_sym(Sym::SymArrow)?.is_some() {
+            let e = self.expr(ru)?;
+            return mk_lam_clause(self, catchall, items, RHS::RHS(e));
+        }
+        // Andreas/FNF: by being more liberal here we avoid shift/reduce and
+        // reduce/reduce errors.  Later stages such as scope checking complain
+        // if we let something through that we should not.
+        match List1::from_vec(items) {
+            None => self.fail_unexpected(),
+            Some(es) => mk_absurd_lam_clause(self, catchall, es),
+        }
+    }
+
+    /// `LamClauses ::= LamClauses semi LamClause | AbsurdLamClause semi
+    /// LamClause | NonAbsurdLamClause`, in source order.
+    fn lam_clauses(&mut self, ru: bool) -> ParseResult<List1<LamClause>> {
+        let mut cs = vec![self.lam_clause(ru)?];
+        while self.try_semi()?.is_some() {
+            cs.push(self.lam_clause(ru)?);
+        }
+        Ok(List1::from_vec(cs).expect("LamClauses: non-empty"))
+    }
+
+    /// `LamWhereClauses ::= LamWhereClauses semi LamClause | LamClause`, in
+    /// source order.
+    fn lam_where_clauses(&mut self, ru: bool) -> ParseResult<List1<LamClause>> {
+        let mut cs = vec![self.lam_clause(ru)?];
+        while self.try_semi()?.is_some() {
+            if self.at_sym(Sym::SymCloseVirtualBrace)? {
+                break;
+            }
+            cs.push(self.lam_clause(ru)?);
+        }
+        Ok(List1::from_vec(cs).expect("LamWhereClauses: non-empty"))
+    }
+
+    fn at_semi(&mut self) -> ParseResult<bool> {
+        let t = self.peek()?;
+        Ok(Self::is_sym(t, Sym::SymSemi) || Self::is_sym(t, Sym::SymVirtualSemi))
+    }
+
+    /* --- Do-notation ------------------------------------------------------ */
+
+    /// `vopen DoStmts close`.
+    fn do_block(&mut self) -> ParseResult<List1<DoStmt>> {
+        let _ = self.vopen()?;
+        let stmts = self.do_stmts()?;
+        self.close()?;
+        Ok(stmts)
+    }
+
+    /// `DoStmts ::= DoStmt | DoStmt vsemi | DoStmt semi DoStmts`.
+    ///
+    /// The `DoStmt vsemi` alternative is issue #3046: a trailing virtual semi
+    /// before the block closes.
+    fn do_stmts(&mut self) -> ParseResult<List1<DoStmt>> {
+        let mut out = vec![self.do_stmt()?];
+        while self.try_semi()?.is_some() {
+            if self.at_sym(Sym::SymCloseVirtualBrace)? || !self.starts_atom(true)? {
+                break;
+            }
+            out.push(self.do_stmt()?);
+        }
+        Ok(List1::from_vec(out).expect("DoStmts: non-empty"))
+    }
+
+    /// `DoStmt ::= Expr DoWhere`.
+    fn do_stmt(&mut self) -> ParseResult<DoStmt> {
+        let e = self.expr(true)?;
+        let cs = self.do_where()?;
+        build_do_stmt(self, e, cs)
+    }
+
+    /// `DoWhere ::= | 'where' vopen LamWhereClauses close`.
+    fn do_where(&mut self) -> ParseResult<Vec<LamClause>> {
+        if self.try_kw(Keyword::KwWhere)?.is_none() {
+            return Ok(Vec::new());
+        }
+        let _ = self.vopen()?;
+        let cs = self.lam_where_clauses(true)?;
+        self.close()?;
+        Ok(cs.into_vec())
+    }
+}
+
+/// Reverse a non-empty list.  The `LamClauses` productions build their list
+/// backwards and `extLam` reverses it again; we build forwards and reverse
+/// here, so that `extLam` stays a literal port.
+fn reversed<T>(xs: List1<T>) -> List1<T> {
+    let mut v = xs.into_vec();
+    v.reverse();
+    List1::from_vec(v).expect("reversed: non-empty")
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modules and imports                                                        */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// `ImportDirective ::= ImportDirective1 ImportDirective | `.
+    fn import_directive(&mut self) -> ParseResult<ImportDirective> {
+        let mut dir = default_import_dir();
+        while let Some(d) = self.import_directive1()? {
+            dir = append_import_dir(dir, d);
+        }
+        Ok(dir)
+    }
+
+    /// `ImportDirective1 ::= 'public' | Using | Hiding | RenamingDir`.
+    fn import_directive1(&mut self) -> ParseResult<Option<ImportDirective>> {
+        if let Some(i) = self.try_kw(Keyword::KwPublic)? {
+            let mut d = default_import_dir();
+            d.range = self.r(i);
+            d.public_open = Some(self.kwr(i));
+            return Ok(Some(d));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwUsing)? {
+            // `using` can have an empty list.
+            let open = self.expect_sym(Sym::SymOpenParen)?;
+            let ns = self.comma_import_names()?;
+            let close = self.expect_sym(Sym::SymCloseParen)?;
+            let mut d = default_import_dir();
+            d.range = fuse_ranges([
+                self.r(i),
+                self.r(open),
+                get_range(ns.as_slice()),
+                self.r(close),
+            ]);
+            d.using = Using::Using(ns);
+            return Ok(Some(d));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwHiding)? {
+            // If you want to hide nothing that's fine, isn't it?
+            let open = self.expect_sym(Sym::SymOpenParen)?;
+            let ns = self.comma_import_names()?;
+            let close = self.expect_sym(Sym::SymCloseParen)?;
+            let mut d = default_import_dir();
+            d.range = fuse_ranges([
+                self.r(i),
+                self.r(open),
+                get_range(ns.as_slice()),
+                self.r(close),
+            ]);
+            d.hiding = ns;
+            return Ok(Some(d));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwRenaming)? {
+            let open = self.expect_sym(Sym::SymOpenParen)?;
+            let mut rs = Vec::new();
+            if !self.at_sym(Sym::SymCloseParen)? {
+                rs.push(self.renaming()?);
+                while self.try_sym(Sym::SymSemi)?.is_some() {
+                    rs.push(self.renaming()?);
+                }
+            }
+            let close = self.expect_sym(Sym::SymCloseParen)?;
+            let mut d = default_import_dir();
+            d.range = fuse_ranges([
+                self.r(i),
+                self.r(open),
+                get_range(rs.as_slice()),
+                self.r(close),
+            ]);
+            d.renaming = rs;
+            return Ok(Some(d));
+        }
+        Ok(None)
+    }
+
+    /// `Renaming ::= ImportName_ 'to' RenamingTarget`.
+    fn renaming(&mut self) -> ParseResult<Renaming> {
+        let from = self.import_name_(true)?;
+        let to_kw = self.to_keyword()?;
+        let (fixity, y) = self.renaming_target()?;
+        let to = set_imported_name(&from, y);
+        Ok(Renaming {
+            from,
+            to,
+            fixity,
+            to_range: self.r(to_kw),
+        })
+    }
+
+    /// `RenamingTarget ::= Id | 'infix' Float Id | 'infixl' Float Id |
+    /// 'infixr' Float Id`.
+    fn renaming_target(&mut self) -> ParseResult<(Option<Fixity>, Name)> {
+        for (kw, assoc) in [
+            (Keyword::KwInfix, Associativity::NonAssoc),
+            (Keyword::KwInfixL, Associativity::LeftAssoc),
+            (Keyword::KwInfixR, Associativity::RightAssoc),
+        ] {
+            if let Some(i) = self.try_kw(kw)? {
+                let d = self.float()?;
+                let x = self.id()?;
+                let r = self.r(i).fuse(&d.range);
+                let f = Fixity::new(r, FixityLevel::Related(PrecedenceLevel(d.thing)), assoc);
+                return Ok((Some(f), x));
+            }
+        }
+        Ok((None, self.id()?))
+    }
+
+    /// `ImportName_ ::= beginImpDir Id | 'module' beginImpDir Id` and
+    /// `ImportName ::= Id | 'module' Id`.
+    ///
+    /// `imp_dir` says whether we are in the position where upstream pushes the
+    /// `imp_dir` lexer state, in which `to` is a keyword and so cannot be used
+    /// as the name.
+    fn import_name_(&mut self, imp_dir: bool) -> ParseResult<ImportedName> {
+        if self.try_kw(Keyword::KwModule)?.is_some() {
+            if imp_dir {
+                self.begin_imp_dir();
+                self.reject_to_as_name()?;
+            }
+            return Ok(ImportedName::ImportedModule(self.id()?));
+        }
+        if imp_dir {
+            self.begin_imp_dir();
+            self.reject_to_as_name()?;
+        }
+        Ok(ImportedName::ImportedName(self.id()?))
+    }
+
+    /// In the `imp_dir` lexer state the identifier `to` lexes as the keyword
+    /// `to`, so it cannot be a name there.
+    fn reject_to_as_name(&mut self) -> ParseResult<()> {
+        if let Token::TokId(_, s) = self.peek()? {
+            if s.as_str() == "to" {
+                return self.fail_unexpected();
+            }
+        }
+        Ok(())
+    }
+
+    /// `CommaImportNames ::= | CommaImportNames1`, semicolon separated.
+    fn comma_import_names(&mut self) -> ParseResult<Vec<ImportedName>> {
+        if self.at_sym(Sym::SymCloseParen)? {
+            return Ok(Vec::new());
+        }
+        let mut out = vec![self.import_name_(false)?];
+        while self.try_sym(Sym::SymSemi)?.is_some() {
+            out.push(self.import_name_(false)?);
+        }
+        Ok(out)
+    }
+
+    /// `OpenArgs ::= | Expr3 OpenArgs`.
+    fn open_args(&mut self, ru: bool) -> ParseResult<Vec<Expr>> {
+        let mut out = Vec::new();
+        while self.starts_atom(false)? {
+            let (item, _) = self.atom(ru, false, false, false)?;
+            out.push(self.item_as_expr(item)?);
+        }
+        Ok(out)
+    }
+
+    /// Is the next thing `"{{" '...' "}}"`, the record-module-instance
+    /// marker?
+    ///
+    /// LOOKAHEAD: two tokens.  Safe: `{{` and `...` are ordinary tokens on the
+    /// same line as the module name and cannot trigger a layout decision.
+    fn at_record_module_instance(&mut self) -> ParseResult<bool> {
+        if !self.at_open_double_brace()? {
+            return Ok(false);
+        }
+        Ok(Self::is_sym(self.peek_at(1)?, Sym::SymEllipsis))
+    }
+
+    /// `"{{" '...' "}}"`.
+    fn record_module_instance(&mut self) -> ParseResult<Range> {
+        let open = self
+            .try_open_double_brace()?
+            .expect("record_module_instance: called on `{{`");
+        let dots = self.expect_sym(Sym::SymEllipsis)?;
+        let close = self.close_double_brace()?;
+        Ok(fuse_ranges([open, self.r(dots), close]))
+    }
+}
+
+/// `defaultImportDir`.
+fn default_import_dir() -> ImportDirective {
+    ImportDirective {
+        range: Range::None,
+        using: Using::UseEverything,
+        hiding: Vec::new(),
+        renaming: Vec::new(),
+        public_open: None,
+    }
+}
+
+/// The `Semigroup` instance of `ImportDirective'`.
+fn append_import_dir(i1: ImportDirective, i2: ImportDirective) -> ImportDirective {
+    ImportDirective {
+        range: i1.range.fuse(&i2.range),
+        using: match (i1.using, i2.using) {
+            (Using::UseEverything, u) => u,
+            (u, Using::UseEverything) => u,
+            (Using::Using(mut xs), Using::Using(ys)) => {
+                xs.extend(ys);
+                Using::Using(xs)
+            }
+        },
+        hiding: {
+            let mut xs = i1.hiding;
+            xs.extend(i2.hiding);
+            xs
+        },
+        renaming: {
+            let mut xs = i1.renaming;
+            xs.extend(i2.renaming);
+            xs
+        },
+        public_open: i1.public_open.or(i2.public_open),
+    }
+}
+
+/// `setImportedName`.
+fn set_imported_name(x: &ImportedName, y: Name) -> ImportedName {
+    match x {
+        ImportedName::ImportedName(_) => ImportedName::ImportedName(y),
+        ImportedName::ImportedModule(_) => ImportedName::ImportedModule(y),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Function clauses                                                           */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// `LHS ::= Expr1_P(NoRecordUpdate) {% exprToLHS $1 }`.
+    ///
+    /// A left-hand side is parsed as an expression and then checked to be a
+    /// valid one, so that declarations like `x :: xs ++ ys = e` work when `::`
+    /// binds tighter than `++`.  Record updates are excluded at the top level
+    /// to keep `record r where …` from clashing with `record R where`.
+    fn lhs(&mut self) -> ParseResult<Pattern> {
+        let e = self.expr1(false)?;
+        expr_to_lhs(self, &e)
+    }
+
+    /// `WHS ::= | 'with' WithExprs WHS | 'rewrite' UnnamedWithExprs WHS |
+    /// 'using' UnnamedWithExprs WHS` — the "With Hand Side", in between the
+    /// left and the right hand ones.
+    #[allow(clippy::type_complexity)]
+    fn whs(&mut self) -> ParseResult<Vec<Result<RewriteEqn, List1<Named<Name, Expr>>>>> {
+        let mut out = Vec::new();
+        loop {
+            if self.try_kw(Keyword::KwWith)?.is_some() {
+                let es = self.with_exprs(true)?;
+                out.extend(build_with_stmt(self, es)?);
+            } else if self.try_kw(Keyword::KwRewrite)?.is_some() {
+                let es = self.unnamed_with_exprs(true)?;
+                out.push(Ok(RewriteEqn::Rewrite(es.map(|e| ((), e)))));
+            } else if self.try_kw(Keyword::KwUsing)?.is_some() {
+                let es = self.unnamed_with_exprs(true)?;
+                let eqn = build_using_stmt(self, es)?;
+                out.push(Ok(eqn));
+            } else {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// `RHS ::= | '=' Expr | ':' Expr`.
+    fn rhs(&mut self) -> ParseResult<RHSOrTypeSigs> {
+        if self.try_sym(Sym::SymEqual)?.is_some() {
+            return Ok(RHSOrTypeSigs::JustRHS(RHS::RHS(self.expr(true)?)));
+        }
+        if self.try_sym(Sym::SymColon)?.is_some() {
+            return Ok(RHSOrTypeSigs::TypeSigsRHS(self.expr(true)?));
+        }
+        Ok(RHSOrTypeSigs::JustRHS(RHS::AbsurdRHS))
+    }
+
+    /// `WhereClause`.
+    ///
+    /// ```text
+    /// WhereClause : {- empty -}
+    ///             | 'where' Declarations0
+    ///             | 'module' Attributes Id         'where' Declarations0
+    ///             | 'module' Attributes Underscore 'where' Declarations0
+    /// ```
+    ///
+    /// The access modifier on `SomeWhere` is a dummy; it is computed in the
+    /// nicifier.
+    fn where_clause(&mut self) -> ParseResult<WhereClause> {
+        if let Some(w) = self.try_kw(Keyword::KwWhere)? {
+            let ds = self.declarations0()?;
+            return Ok(WhereClause::AnyWhere(self.r(w), ds));
+        }
+        if let Some(m) = self.try_kw(Keyword::KwModule)? {
+            let attrs = self.attributes()?;
+            let x = if let Some(u) = self.try_sym(Sym::SymUnderscore)? {
+                Name::no_name(self.r(u))
+            } else {
+                self.id()?
+            };
+            let w = self.expect_kw(Keyword::KwWhere)?;
+            let ds = self.declarations0()?;
+            let erased = only_erased(self, &attrs)?;
+            return Ok(WhereClause::SomeWhere(
+                self.r(m).fuse(&self.r(w)),
+                erased,
+                x,
+                Access::PublicAccess,
+                ds,
+            ));
+        }
+        Ok(WhereClause::NoWhere)
+    }
+
+    /// `FunClause ::= [Attributes1] LHS WHS RHS WhereClause`.
+    fn fun_clause(&mut self) -> ParseResult<List1<Declaration>> {
+        let attrs = self.attributes()?;
+        let lhs = self.lhs()?;
+        let with = self.whs()?;
+        let rhs = self.rhs()?;
+        let wh = self.where_clause()?;
+        fun_clause_or_type_sigs(self, &attrs, lhs, with, rhs, wh)
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sequences of declarations                                                  */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// `Declarations ::= vopen Declarations1 close`.
+    fn declarations(&mut self) -> ParseResult<List1<Declaration>> {
+        let _ = self.vopen()?;
+        let ds = self.declarations1()?;
+        self.close()?;
+        Ok(ds)
+    }
+
+    /// `Declarations0 ::= vopen close | Declarations`.
+    fn declarations0(&mut self) -> ParseResult<Vec<Declaration>> {
+        let _ = self.vopen()?;
+        if self.at_sym(Sym::SymCloseVirtualBrace)? {
+            self.close()?;
+            return Ok(Vec::new());
+        }
+        // An empty layout block can also be closed by a parse error, e.g.
+        // `record R where` immediately followed by a dedented declaration.
+        if !self.starts_declaration()? {
+            self.close()?;
+            return Ok(Vec::new());
+        }
+        let ds = self.declarations1()?;
+        self.close()?;
+        Ok(ds.into_vec())
+    }
+
+    /// `Declarations1 ::= Declaration semi Declarations1 | Declaration vsemi |
+    /// Declaration`.
+    fn declarations1(&mut self) -> ParseResult<List1<Declaration>> {
+        let mut out: Vec<Declaration> = self.declaration()?.into_vec();
+        while self.try_semi()?.is_some() {
+            // Issue #3046: a trailing (virtual) semicolon is allowed.
+            if !self.starts_declaration()? {
+                break;
+            }
+            out.extend(self.declaration()?.into_vec());
+        }
+        Ok(List1::from_vec(out).expect("Declarations1: non-empty"))
+    }
+
+    /// `TopDeclarations ::= | Declarations1`.
+    fn top_declarations(&mut self) -> ParseResult<Vec<Declaration>> {
+        if !self.starts_declaration()? {
+            return Ok(Vec::new());
+        }
+        Ok(self.declarations1()?.into_vec())
+    }
+
+    /// Could the next token begin a `Declaration`?
+    ///
+    /// Used only to recognise the end of a block; a token that cannot begin a
+    /// declaration ends the block, and [`Parser::close`] then either consumes
+    /// the `vclose` or pops the layout block, exactly as the `close ::= vclose
+    /// | error {% popBlock }` production does.
+    fn starts_declaration(&mut self) -> ParseResult<bool> {
+        if self.starts_atom(false)? {
+            return Ok(true);
+        }
+        let t = self.peek()?;
+        Ok(match t {
+            Token::TokKeyword(k, _) => matches!(
+                k,
+                Keyword::KwField
+                    | Keyword::KwData
+                    | Keyword::KwCoData
+                    | Keyword::KwRecord
+                    | Keyword::KwInfix
+                    | Keyword::KwInfixL
+                    | Keyword::KwInfixR
+                    | Keyword::KwVariable
+                    | Keyword::KwMutual
+                    | Keyword::KwInterleaved
+                    | Keyword::KwAbstract
+                    | Keyword::KwPrivate
+                    | Keyword::KwInstance
+                    | Keyword::KwMacro
+                    | Keyword::KwPostulate
+                    | Keyword::KwPrimitive
+                    | Keyword::KwImport
+                    | Keyword::KwOpen
+                    | Keyword::KwModule
+                    | Keyword::KwSyntax
+                    | Keyword::KwPatternSyn
+                    | Keyword::KwUnquoteDecl
+                    | Keyword::KwUnquoteDef
+                    | Keyword::KwOpaque
+                    | Keyword::KwUnfolding
+                    | Keyword::KwConstructor
+                    | Keyword::KwInductive
+                    | Keyword::KwCoInductive
+                    | Keyword::KwEta
+                    | Keyword::KwNoEta
+            ),
+            Token::TokSymbol(Sym::SymOpenPragma, _) => true,
+            _ => false,
+        })
+    }
+
+    /// `Declaration`: the dispatcher over all the kinds of declaration.
+    fn declaration(&mut self) -> ParseResult<List1<Declaration>> {
+        let one = |d| Ok(List1::singleton(d));
+        let t = self.peek()?.clone();
+        match &t {
+            Token::TokSymbol(Sym::SymOpenPragma, _) => {
+                let p = self.declaration_pragma()?;
+                one(Declaration::Pragma(p))
+            }
+            Token::TokKeyword(k, i) => {
+                let i = *i;
+                match k {
+                    Keyword::KwField => one(self.fields()?),
+                    Keyword::KwData => self.data_decl().map(List1::singleton),
+                    Keyword::KwRecord => self.record_decl().map(List1::singleton),
+                    Keyword::KwInfix | Keyword::KwInfixL | Keyword::KwInfixR => {
+                        one(self.infix_decl()?)
+                    }
+                    Keyword::KwVariable => one(self.generalize()?),
+                    Keyword::KwMutual | Keyword::KwInterleaved => one(self.mutual()?),
+                    Keyword::KwAbstract => {
+                        let _ = self.advance()?;
+                        one(Declaration::Abstract(self.kwr(i), self.declarations0()?))
+                    }
+                    Keyword::KwPrivate => {
+                        let _ = self.advance()?;
+                        one(Declaration::Private(
+                            self.kwr(i),
+                            Origin::UserWritten,
+                            self.declarations0()?,
+                        ))
+                    }
+                    Keyword::KwInstance => {
+                        let _ = self.advance()?;
+                        one(Declaration::InstanceB(self.kwr(i), self.declarations0()?))
+                    }
+                    Keyword::KwMacro => {
+                        let _ = self.advance()?;
+                        one(Declaration::Macro(self.kwr(i), self.declarations0()?))
+                    }
+                    Keyword::KwPostulate => {
+                        let _ = self.advance()?;
+                        one(Declaration::Postulate(self.kwr(i), self.declarations0()?))
+                    }
+                    Keyword::KwPrimitive => {
+                        let _ = self.advance()?;
+                        one(Declaration::Primitive(self.kwr(i), self.declarations0()?))
+                    }
+                    Keyword::KwOpaque => {
+                        let _ = self.advance()?;
+                        one(Declaration::Opaque(self.kwr(i), self.declarations0()?))
+                    }
+                    Keyword::KwUnfolding => {
+                        let _ = self.advance()?;
+                        let mut ns = Vec::new();
+                        while self.at_qid()? {
+                            ns.push(self.qid()?);
+                        }
+                        one(Declaration::Unfolding(self.kwr(i), ns))
+                    }
+                    Keyword::KwImport => one(self.import_decl(OpenShortHand::DontOpen)?),
+                    Keyword::KwOpen => self.open_or_import().map(List1::singleton),
+                    Keyword::KwModule => self.module_or_macro().map(List1::singleton),
+                    Keyword::KwSyntax => one(self.syntax_decl()?),
+                    Keyword::KwPatternSyn => one(self.pattern_syn()?),
+                    Keyword::KwUnquoteDecl | Keyword::KwUnquoteDef => one(self.unquote_decl()?),
+                    _ => self.fun_clause(),
+                }
+            }
+            _ => self.fun_clause(),
+        }
+    }
+
+    /* --- data ------------------------------------------------------------ */
+
+    /// `Data`, `DataSig` and `Constructor`.
+    fn data_decl(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwData)?;
+        // `Constructor ::= 'data' '_' 'where' Declarations0`
+        if let Some(u) = self.try_sym(Sym::SymUnderscore)? {
+            let w = self.expect_kw(Keyword::KwWhere)?;
+            let ds = self.declarations0()?;
+            let r = fuse_ranges([self.r(kw), self.r(u), self.r(w)]);
+            return Ok(Declaration::LoneConstructor(kw_range(&r), ds));
+        }
+        let attrs = self.attributes()?;
+        let x = self.id()?;
+        let tel = self.typed_untyped_bindings()?;
+        if let Some(c) = self.try_sym(Sym::SymColon)? {
+            let e = self.expr(true)?;
+            let erased = only_erased(self, &attrs)?;
+            if let Some(w) = self.try_kw(Keyword::KwWhere)? {
+                let ds = self.declarations0()?;
+                let r = fuse_ranges([
+                    self.r(kw),
+                    get_range(attrs.as_slice()),
+                    x.range(),
+                    get_range(tel.as_slice()),
+                    self.r(c),
+                    e.range(),
+                    self.r(w),
+                    get_range(ds.as_slice()),
+                ]);
+                return Ok(Declaration::Data(r, erased, x, tel, e, ds));
+            }
+            let r = fuse_ranges([
+                self.r(kw),
+                get_range(attrs.as_slice()),
+                x.range(),
+                get_range(tel.as_slice()),
+                self.r(c),
+                e.range(),
+            ]);
+            return Ok(Declaration::DataSig(r, erased, x, tel, e));
+        }
+        // New case for when we already had a `DataSig`: the sort may be
+        // omitted.
+        if !attrs.is_empty() {
+            return self.fail_unexpected();
+        }
+        let w = self.expect_kw(Keyword::KwWhere)?;
+        let ds = self.declarations0()?;
+        let r = fuse_ranges([
+            self.r(kw),
+            x.range(),
+            get_range(tel.as_slice()),
+            self.r(w),
+            get_range(ds.as_slice()),
+        ]);
+        Ok(Declaration::DataDef(r, x, tel, ds))
+    }
+
+    /* --- record ----------------------------------------------------------- */
+
+    /// `Record`, `RecordSig` and `RecordDef`.
+    fn record_decl(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwRecord)?;
+        let attrs = self.attributes()?;
+        // Andreas, 2012-03-16: `Expr3NoCurly` instead of `Id` here removes the
+        // (harmless) shift/reduce conflict with record update expressions.
+        let ne = self.expr3_no_curly(true, true)?;
+        let x = expr_to_name(self, &ne)?;
+        let tel = self.typed_untyped_bindings()?;
+        if let Some(c) = self.try_sym(Sym::SymColon)? {
+            let e = self.expr(true)?;
+            let erased = only_erased(self, &attrs)?;
+            if let Some(w) = self.try_kw(Keyword::KwWhere)? {
+                let (dir, ds) = self.record_declarations()?;
+                let r = fuse_ranges([
+                    self.r(kw),
+                    get_range(attrs.as_slice()),
+                    ne.range(),
+                    get_range(tel.as_slice()),
+                    self.r(c),
+                    e.range(),
+                    self.r(w),
+                    get_range(dir.as_slice()),
+                    get_range(ds.as_slice()),
+                ]);
+                return Ok(Declaration::Record(r, erased, x, dir, tel, e, ds));
+            }
+            let r = fuse_ranges([
+                self.r(kw),
+                get_range(attrs.as_slice()),
+                ne.range(),
+                get_range(tel.as_slice()),
+                self.r(c),
+                e.range(),
+            ]);
+            return Ok(Declaration::RecordSig(r, erased, x, tel, e));
+        }
+        if !attrs.is_empty() {
+            return self.fail_unexpected();
+        }
+        let w = self.expect_kw(Keyword::KwWhere)?;
+        let (dir, ds) = self.record_declarations()?;
+        let r = fuse_ranges([
+            self.r(kw),
+            ne.range(),
+            get_range(tel.as_slice()),
+            self.r(w),
+            get_range(dir.as_slice()),
+            get_range(ds.as_slice()),
+        ]);
+        Ok(Declaration::RecordDef(r, x, dir, tel, ds))
+    }
+
+    /// `RecordDeclarations ::= vopen RecordDirectives [semi Declarations1]
+    /// close`.
+    fn record_declarations(&mut self) -> ParseResult<(Vec<RecordDirective>, Vec<Declaration>)> {
+        let _ = self.vopen()?;
+        let mut dirs = Vec::new();
+        let mut decls = Vec::new();
+        loop {
+            if self.at_sym(Sym::SymCloseVirtualBrace)? || !self.starts_declaration()? {
+                break;
+            }
+            if !self.at_record_directive()? {
+                decls = self.declarations1()?.into_vec();
+                break;
+            }
+            dirs.push(self.record_directive()?);
+            if self.try_semi()?.is_none() {
+                break;
+            }
+        }
+        self.close()?;
+        Ok((dirs, decls))
+    }
+
+    /// Does the next token start a `RecordDirective` rather than an ordinary
+    /// declaration?
+    ///
+    /// LOOKAHEAD: `pattern` and `instance` also start declarations, so we need
+    /// to look one or two tokens further.  Safe: the extra tokens are on the
+    /// same line as the keyword, and `instance` has already produced its
+    /// `vopen` by the time we look.
+    fn at_record_directive(&mut self) -> ParseResult<bool> {
+        let t = self.peek()?;
+        Ok(match t {
+            Token::TokKeyword(Keyword::KwConstructor, _)
+            | Token::TokKeyword(Keyword::KwInductive, _)
+            | Token::TokKeyword(Keyword::KwCoInductive, _)
+            | Token::TokKeyword(Keyword::KwEta, _)
+            | Token::TokKeyword(Keyword::KwNoEta, _) => true,
+            // `RecordPatternMatching ::= 'pattern'`, as opposed to
+            // `PatternSyn ::= 'pattern' Id …`.
+            Token::TokKeyword(Keyword::KwPatternSyn, _) => {
+                let next = self.peek_at(1)?;
+                Self::is_sym(next, Sym::SymSemi)
+                    || Self::is_sym(next, Sym::SymVirtualSemi)
+                    || Self::is_sym(next, Sym::SymCloseVirtualBrace)
+            }
+            // `'instance' vopen 'constructor' Id close`, as opposed to
+            // `InstanceB ::= 'instance' Declarations0`.
+            Token::TokKeyword(Keyword::KwInstance, _) => {
+                Self::is_sym(self.peek_at(1)?, Sym::SymOpenVirtualBrace)
+                    && Self::is_kw(self.peek_at(2)?, Keyword::KwConstructor)
+            }
+            _ => false,
+        })
+    }
+
+    /// `RecordDirective`.
+    fn record_directive(&mut self) -> ParseResult<RecordDirective> {
+        if let Some(i) = self.try_kw(Keyword::KwInductive)? {
+            return Ok(RecordDirective::Induction(Ranged::new(
+                self.r(i),
+                Induction::Inductive,
+            )));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwCoInductive)? {
+            return Ok(RecordDirective::Induction(Ranged::new(
+                self.r(i),
+                Induction::CoInductive,
+            )));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwEta)? {
+            return Ok(RecordDirective::Eta(Ranged::new(
+                self.r(i),
+                HasEta0::YesEta,
+            )));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwNoEta)? {
+            return Ok(RecordDirective::Eta(Ranged::new(
+                self.r(i),
+                HasEta0::NoEta(()),
+            )));
+        }
+        if let Some(i) = self.try_kw(Keyword::KwPatternSyn)? {
+            return Ok(RecordDirective::PatternOrCopattern(self.r(i)));
+        }
+        // `RecordConstructorName`.
+        if let Some(i) = self.try_kw(Keyword::KwInstance)? {
+            let _ = self.vopen()?;
+            let _ = self.expect_kw(Keyword::KwConstructor)?;
+            let x = self.id()?;
+            self.close()?;
+            return Ok(RecordDirective::Constructor(
+                x,
+                IsInstance::InstanceDef(self.kwr(i)),
+            ));
+        }
+        let _ = self.expect_kw(Keyword::KwConstructor)?;
+        let x = self.id()?;
+        Ok(RecordDirective::Constructor(x, IsInstance::NotInstanceDef))
+    }
+
+    /* --- fields, generalisation, fixity ----------------------------------- */
+
+    /// `Fields ::= 'field' ArgTypeSignaturesOrEmpty`.
+    fn fields(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwField)?;
+        let sigs = self.arg_type_signatures_or_empty()?;
+        let fs = sigs
+            .into_iter()
+            .map(|Arg { info, un_arg }| match un_arg {
+                Declaration::TypeSig(info2, tac, x, t) => {
+                    let inst = match get_hiding(&info2) {
+                        Hiding::Instance(_) => IsInstance::InstanceDef(KwRange::default()),
+                        _ => IsInstance::NotInstanceDef,
+                    };
+                    Declaration::FieldSig(inst, tac, x, Arg { info, un_arg: t })
+                }
+                _ => unreachable!("Fields: ArgTypeSigs produces only type signatures"),
+            })
+            .collect();
+        Ok(Declaration::Field(self.kwr(kw), fs))
+    }
+
+    /// `ArgTypeSignaturesOrEmpty ::= vopen ArgTypeSignatures0 close`.
+    fn arg_type_signatures_or_empty(&mut self) -> ParseResult<Vec<Arg<Declaration>>> {
+        let _ = self.vopen()?;
+        let mut out = Vec::new();
+        loop {
+            if self.at_sym(Sym::SymCloseVirtualBrace)? || !self.starts_arg_type_sigs()? {
+                break;
+            }
+            out.extend(self.arg_type_sigs()?.into_vec());
+            if self.try_semi()?.is_none() {
+                break;
+            }
+        }
+        self.close()?;
+        Ok(out)
+    }
+
+    /// `ArgTypeSignatures ::= vopen ArgTypeSignatures1 close`, the non-empty
+    /// variant used by `'instance' ArgTypeSignatures`.
+    fn arg_type_signatures(&mut self) -> ParseResult<List1<Arg<Declaration>>> {
+        let _ = self.vopen()?;
+        let mut out: Vec<Arg<Declaration>> = self.arg_type_sigs()?.into_vec();
+        while self.try_semi()?.is_some() {
+            if self.at_sym(Sym::SymCloseVirtualBrace)? || !self.starts_arg_type_sigs()? {
+                break;
+            }
+            out.extend(self.arg_type_sigs()?.into_vec());
+        }
+        self.close()?;
+        Ok(List1::from_vec(out).expect("ArgTypeSignatures: non-empty"))
+    }
+
+    fn starts_arg_type_sigs(&mut self) -> ParseResult<bool> {
+        if self.at_open_double_brace()? {
+            return Ok(true);
+        }
+        let t = self.peek()?;
+        Ok(matches!(t, Token::TokId(..))
+            || Self::is_sym(t, Sym::SymAs)
+            || Self::is_sym(t, Sym::SymDot)
+            || Self::is_sym(t, Sym::SymDotDot)
+            || Self::is_sym(t, Sym::SymOpenBrace)
+            || Self::is_kw(t, Keyword::KwOverlap)
+            || Self::is_kw(t, Keyword::KwInstance))
+    }
+
+    /// `ArgTypeSigs`.
+    fn arg_type_sigs(&mut self) -> ParseResult<List1<Arg<Declaration>>> {
+        if let Some(kw) = self.try_kw(Keyword::KwOverlap)? {
+            let (tac, xs) = self.modal_arg_ids()?;
+            let _ = self.expect_sym(Sym::SymColon)?;
+            let e = self.expr(true)?;
+            let mut out = Vec::with_capacity(xs.len());
+            for x in xs {
+                let d = x.map(|x| type_sig(default_arg_info(), tac.clone(), x, e.clone()));
+                match get_hiding(&d) {
+                    Hiding::Instance(_) => out.push(make_instance_(Overlappable::YesOverlap, d)),
+                    _ => {
+                        let r = self.r(kw);
+                        return parse_error_range(
+                            self,
+                            &r,
+                            "The 'overlap' keyword only applies to instance fields (fields marked with {{ }})",
+                        );
+                    }
+                }
+            }
+            return Ok(List1::from_vec(out).expect("ArgTypeSigs: non-empty"));
+        }
+        if self.at_kw(Keyword::KwInstance)? {
+            let _ = self.expect_kw(Keyword::KwInstance)?;
+            let sigs = self.arg_type_signatures()?;
+            return Ok(sigs.map(|a| {
+                a.map(|d| match d {
+                    Declaration::TypeSig(info, tac, x, t) => {
+                        Declaration::TypeSig(make_instance(info), tac, x, t)
+                    }
+                    _ => unreachable!("ArgTypeSigs: not a type signature"),
+                })
+            }));
+        }
+        let (tac, xs) = self.modal_arg_ids()?;
+        let _ = self.expect_sym(Sym::SymColon)?;
+        let e = self.expr(true)?;
+        Ok(xs.map(|x| x.map(|x| type_sig(default_arg_info(), tac.clone(), x, e.clone()))))
+    }
+
+    /// `ModalArgTypeSigs ::= ModalArgIds ':' Expr`.
+    fn modal_arg_type_sigs(&mut self) -> ParseResult<List1<Declaration>> {
+        let (tac, xs) = self.modal_arg_ids()?;
+        let _ = self.expect_sym(Sym::SymColon)?;
+        let e = self.expr(true)?;
+        Ok(xs.map(|Arg { info, un_arg: x }| type_sig(info, tac.clone(), x, e.clone())))
+    }
+
+    /// `Generalize ::= 'variable' Block0(ModalArgTypeSigs)`.
+    fn generalize(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwVariable)?;
+        let _ = self.vopen()?;
+        let mut out: Vec<Declaration> = Vec::new();
+        loop {
+            if self.at_sym(Sym::SymCloseVirtualBrace)? || !self.starts_arg_type_sigs()? {
+                break;
+            }
+            out.extend(self.modal_arg_type_sigs()?.into_vec());
+            if self.try_semi()?.is_none() {
+                break;
+            }
+        }
+        self.close()?;
+        Ok(Declaration::Generalize(self.kwr(kw), out))
+    }
+
+    /// `Infix ::= ('infix' | 'infixl' | 'infixr') Float SpaceBIds`.
+    fn infix_decl(&mut self) -> ParseResult<Declaration> {
+        for (kw, assoc) in [
+            (Keyword::KwInfix, Associativity::NonAssoc),
+            (Keyword::KwInfixL, Associativity::LeftAssoc),
+            (Keyword::KwInfixR, Associativity::RightAssoc),
+        ] {
+            if let Some(i) = self.try_kw(kw)? {
+                let d = self.float()?;
+                let xs = self.space_bids()?;
+                let r = fuse_ranges([self.r(i), d.range.clone(), xs.range()]);
+                let f = Fixity::new(r, FixityLevel::Related(PrecedenceLevel(d.thing)), assoc);
+                return Ok(Declaration::Infix(f, xs));
+            }
+        }
+        self.fail_unexpected()
+    }
+
+    /// `Mutual ::= 'mutual' Declarations0 | 'interleaved' 'mutual'
+    /// Declarations0`.
+    fn mutual(&mut self) -> ParseResult<Declaration> {
+        if let Some(i) = self.try_kw(Keyword::KwInterleaved)? {
+            let j = self.expect_kw(Keyword::KwMutual)?;
+            let ds = self.declarations0()?;
+            let r = self.r(i).fuse(&self.r(j));
+            return Ok(Declaration::InterleavedMutual(kw_range(&r), ds));
+        }
+        let i = self.expect_kw(Keyword::KwMutual)?;
+        Ok(Declaration::Mutual(self.kwr(i), self.declarations0()?))
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modules, imports and the rest of the declarations                          */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// `Import ::= MaybeOpen 'import' ModuleName OpenArgs ImportDirective`.
+    fn import_decl(&mut self, open: OpenShortHand) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwImport)?;
+        let m = self.module_name()?;
+        let es = self.open_args(true)?;
+        let dir = self.import_directive()?;
+        Ok(Declaration::Import(open, self.kwr(kw), m, Ok(es), dir))
+    }
+
+    /// The three things that can start with `open`.
+    fn open_or_import(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwOpen)?;
+        // `MaybeOpen 'import' …`
+        if self.at_kw(Keyword::KwImport)? {
+            return self.import_decl(OpenShortHand::DoOpen(self.kwr(kw)));
+        }
+        // `'open' 'module' Attributes Id TypedUntypedBindings '='
+        //   ModuleApplication ImportDirective`
+        if let Some(m) = self.try_kw(Keyword::KwModule)? {
+            let attrs = self.attributes()?;
+            let x = self.id()?;
+            let tel = self.typed_untyped_bindings()?;
+            let _ = self.expect_sym(Sym::SymEqual)?;
+            let ma = self.module_application(tel.into_iter().map(add_type).collect())?;
+            let dir = self.import_directive()?;
+            let erased = only_erased(self, &attrs)?;
+            let r = fuse_ranges([
+                self.r(kw),
+                self.r(m),
+                get_range(attrs.as_slice()),
+                x.range(),
+                ma.range(),
+                dir.range(),
+            ]);
+            return Ok(Declaration::ModuleMacro(
+                r,
+                erased,
+                x,
+                ma,
+                OpenShortHand::DoOpen(self.kwr(kw)),
+                dir,
+            ));
+        }
+        self.open_decl_after_kw(kw)
+    }
+
+    /// `Open`, from the `open` keyword on.
+    fn open_decl(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwOpen)?;
+        self.open_decl_after_kw(kw)
+    }
+
+    fn open_decl_after_kw(&mut self, kw: Interval) -> ParseResult<Declaration> {
+        let m = self.module_name()?;
+        // `'open' ModuleName "{{" '...' "}}" ImportDirective`
+        if self.at_record_module_instance()? {
+            let _ = self.record_module_instance()?;
+            let dir = self.import_directive()?;
+            let r = m.range();
+            return Ok(Declaration::Private(
+                KwRange::default(),
+                Origin::Inserted,
+                vec![Declaration::ModuleMacro(
+                    r.clone(),
+                    default_erased(),
+                    Name::no_name(r.beginning_of()),
+                    ModuleApplication::RecordModuleInstance(r, m),
+                    OpenShortHand::DoOpen(self.kwr(kw)),
+                    dir,
+                )],
+            ));
+        }
+        let es = self.open_args(true)?;
+        let dir = self.import_directive()?;
+        if es.is_empty() {
+            return Ok(Declaration::Open(self.kwr(kw), m, dir));
+        }
+        // `open M e₁ … eₙ` is sugar for an inserted private module macro.
+        let r = fuse_ranges([self.r(kw), m.range(), get_range(es.as_slice()), dir.range()]);
+        let app_range = m.range().fuse(&get_range(es.as_slice()));
+        let name = Name::no_name(m.range().beginning_of());
+        Ok(Declaration::Private(
+            KwRange::default(),
+            Origin::Inserted,
+            vec![Declaration::ModuleMacro(
+                r,
+                default_erased(),
+                name,
+                ModuleApplication::SectionApp(app_range, Vec::new(), m, es),
+                OpenShortHand::DoOpen(self.kwr(kw)),
+                dir,
+            )],
+        ))
+    }
+
+    /// `ModuleApplication ::= ModuleName "{{" '...' "}}" | ModuleName
+    /// OpenArgs`.
+    fn module_application(&mut self, ts: Vec<TypedBinding>) -> ParseResult<ModuleApplication> {
+        let m = self.module_name()?;
+        if self.at_record_module_instance()? {
+            let dots = self.record_module_instance()?;
+            if !ts.is_empty() {
+                return self
+                    .fail("No bindings allowed for record module with non-canonical implicits");
+            }
+            return Ok(ModuleApplication::RecordModuleInstance(
+                m.range().fuse(&dots),
+                m,
+            ));
+        }
+        let es = self.open_args(true)?;
+        let r = m.range().fuse(&get_range(es.as_slice()));
+        Ok(ModuleApplication::SectionApp(r, ts, m, es))
+    }
+
+    /// `Module` and the unqualified `ModuleMacro`.
+    fn module_or_macro(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwModule)?;
+        let attrs = self.attributes()?;
+        let (m, underscore) = if let Some(u) = self.try_sym(Sym::SymUnderscore)? {
+            (QName::QName(Name::no_name(self.r(u))), true)
+        } else {
+            (self.module_name()?, false)
+        };
+        let tel = self.typed_untyped_bindings()?;
+        if self.try_sym(Sym::SymEqual)?.is_some() {
+            if underscore {
+                return self.fail_unexpected();
+            }
+            let ma = self.module_application(tel.into_iter().map(add_type).collect())?;
+            let dir = self.import_directive()?;
+            let erased = only_erased(self, &attrs)?;
+            let name = ensure_unqual(self, m)?;
+            let r = fuse_ranges([
+                self.r(kw),
+                get_range(attrs.as_slice()),
+                name.range(),
+                ma.range(),
+                dir.range(),
+            ]);
+            return Ok(Declaration::ModuleMacro(
+                r,
+                erased,
+                name,
+                ma,
+                OpenShortHand::DontOpen,
+                dir,
+            ));
+        }
+        let w = self.expect_kw(Keyword::KwWhere)?;
+        let ds = self.declarations0()?;
+        let erased = only_erased(self, &attrs)?;
+        let tel: Vec<TypedBinding> = tel.into_iter().map(add_type).collect();
+        let r = fuse_ranges([
+            self.r(kw),
+            get_range(attrs.as_slice()),
+            m.range(),
+            get_range(tel.as_slice()),
+            self.r(w),
+            get_range(ds.as_slice()),
+        ]);
+        Ok(Declaration::Module {
+            range: r,
+            erased,
+            name: m,
+            telescope: tel,
+            decls: ds,
+        })
+    }
+
+    /* --- syntax, pattern synonyms, unquoting ------------------------------ */
+
+    /// `Syntax ::= 'syntax' Id HoleNames '=' SimpleIds`.
+    ///
+    /// Syntax declarations are allowed only for simple names (without holes).
+    fn syntax_decl(&mut self) -> ParseResult<Declaration> {
+        let _ = self.expect_kw(Keyword::KwSyntax)?;
+        let x = self.id()?;
+        let holes = self.hole_names()?;
+        let _ = self.expect_sym(Sym::SymEqual)?;
+        let ids = self.simple_ids()?;
+        if x.name_parts().len() != 1 {
+            return self
+                .fail("Syntax declarations are allowed only for simple names (without holes)");
+        }
+        match mk_notation(&holes, &ids) {
+            Err(err) => self.fail(format!("Malformed syntax declaration: {err}")),
+            Ok(n) => Ok(Declaration::Syntax(x, n)),
+        }
+    }
+
+    /// `HoleNames ::= | HoleNames HoleName`.
+    fn hole_names(&mut self) -> ParseResult<Vec<NamedArg<HoleName>>> {
+        let mut out = Vec::new();
+        while self.at_hole_name()? {
+            out.push(self.hole_name()?);
+        }
+        Ok(out)
+    }
+
+    fn at_hole_name(&mut self) -> ParseResult<bool> {
+        if self.at_open_double_brace()? {
+            return Ok(true);
+        }
+        let t = self.peek()?;
+        Ok(matches!(t, Token::TokId(..))
+            || Self::is_sym(t, Sym::SymOpenBrace)
+            || Self::is_sym(t, Sym::SymOpenParen))
+    }
+
+    /// `HoleName`.
+    fn hole_name(&mut self) -> ParseResult<NamedArg<HoleName>> {
+        if self.at_open_double_brace()? {
+            let _ = self.try_open_double_brace()?;
+            let h = self.simple_hole_or_named()?;
+            let _ = self.close_double_brace()?;
+            return Ok(make_instance(h));
+        }
+        if self.try_sym(Sym::SymOpenBrace)?.is_some() {
+            let h = self.simple_hole_or_named()?;
+            let _ = self.expect_sym(Sym::SymCloseBrace)?;
+            return Ok(hide(h));
+        }
+        Ok(default_named_arg(self.simple_top_hole()?))
+    }
+
+    /// `'{' SimpleHole '}'` versus `'{' SimpleId '=' SimpleHole '}'`.
+    ///
+    /// LOOKAHEAD: one token past the identifier.  Safe: a `syntax`
+    /// declaration is a single logical line and the braces are concrete.
+    fn simple_hole_or_named(&mut self) -> ParseResult<NamedArg<HoleName>> {
+        if self.at_id()? && Self::is_sym(self.peek_at(1)?, Sym::SymEqual) {
+            let x = self.simple_id()?;
+            let _ = self.expect_sym(Sym::SymEqual)?;
+            let h = self.simple_hole()?;
+            return Ok(default_arg(user_named(x, h)));
+        }
+        Ok(default_named_arg(self.simple_hole()?))
+    }
+
+    /// `SimpleTopHole ::= SimpleId | '(' '\\' SimpleIdsOrWildcards '->'
+    /// SimpleId ')'`.
+    fn simple_top_hole(&mut self) -> ParseResult<HoleName> {
+        if self.try_sym(Sym::SymOpenParen)?.is_some() {
+            let _ = self.expect_sym(Sym::SymLambda)?;
+            let xs = self.simple_ids_or_wildcards()?;
+            let _ = self.expect_sym(Sym::SymArrow)?;
+            let y = self.simple_id()?;
+            let _ = self.expect_sym(Sym::SymCloseParen)?;
+            return Ok(HoleName::LambdaHole {
+                bind_hole_names: xs,
+                name: y,
+            });
+        }
+        Ok(HoleName::ExprHole {
+            name: self.simple_id()?,
+        })
+    }
+
+    /// `SimpleHole ::= SimpleId | '\\' SimpleIdsOrWildcards '->' SimpleId`.
+    fn simple_hole(&mut self) -> ParseResult<HoleName> {
+        if self.try_sym(Sym::SymLambda)?.is_some() {
+            let xs = self.simple_ids_or_wildcards()?;
+            let _ = self.expect_sym(Sym::SymArrow)?;
+            let y = self.simple_id()?;
+            return Ok(HoleName::LambdaHole {
+                bind_hole_names: xs,
+                name: y,
+            });
+        }
+        Ok(HoleName::ExprHole {
+            name: self.simple_id()?,
+        })
+    }
+
+    /// `SimpleId ::= id`, discarding the interval structure of the name.
+    fn simple_id(&mut self) -> ParseResult<RString> {
+        match self.peek()? {
+            Token::TokId(i, s) => {
+                let (i, s) = (*i, *s);
+                let _ = self.advance()?;
+                Ok(Ranged::new(self.r(i), s))
+            }
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// `SimpleIdOrWildcard ::= SimpleId | '_'`.
+    fn simple_id_or_wildcard(&mut self) -> ParseResult<RString> {
+        if let Some(i) = self.try_sym(Sym::SymUnderscore)? {
+            return Ok(Ranged::new(self.r(i), intern("_")));
+        }
+        self.simple_id()
+    }
+
+    /// `SimpleIdsOrWildcards`, in source order.
+    fn simple_ids_or_wildcards(&mut self) -> ParseResult<List1<RString>> {
+        let mut out = vec![self.simple_id_or_wildcard()?];
+        while self.at_id()? || self.at_sym(Sym::SymUnderscore)? {
+            out.push(self.simple_id_or_wildcard()?);
+        }
+        Ok(List1::from_vec(out).expect("SimpleIdsOrWildcards: non-empty"))
+    }
+
+    /// `SimpleIds`, in source order (the grammar builds it reversed and
+    /// reverses it again in `Syntax`).
+    fn simple_ids(&mut self) -> ParseResult<Vec<RString>> {
+        let mut out = vec![self.simple_id()?];
+        while self.at_id()? {
+            out.push(self.simple_id()?);
+        }
+        Ok(out)
+    }
+
+    /// `PatternSyn ::= 'pattern' Id PatternSynArgs '=' Expr`.
+    fn pattern_syn(&mut self) -> ParseResult<Declaration> {
+        let kw = self.expect_kw(Keyword::KwPatternSyn)?;
+        let x = self.id()?;
+        let args = self.domain_free_bindings(true)?;
+        let args_range = get_range(args.as_slice());
+        let args = pattern_syn_args(self, args)?;
+        let eq = self.expect_sym(Sym::SymEqual)?;
+        let e = self.expr(true)?;
+        let p = expr_to_pattern(self, &e)?;
+        let r = fuse_ranges([self.r(kw), x.range(), args_range, self.r(eq), e.range()]);
+        Ok(Declaration::PatternSyn(r, x, args, p))
+    }
+
+    /// `UnquoteDecl`.
+    fn unquote_decl(&mut self) -> ParseResult<Declaration> {
+        if let Some(kw) = self.try_kw(Keyword::KwUnquoteDef)? {
+            let xs = self.space_ids()?;
+            let _ = self.expect_sym(Sym::SymEqual)?;
+            let e = self.expr(true)?;
+            let r = self.r(kw).fuse(&e.range());
+            return Ok(Declaration::UnquoteDef(r, xs.into_vec(), e));
+        }
+        let kw = self.expect_kw(Keyword::KwUnquoteDecl)?;
+        if let Some(d) = self.try_kw(Keyword::KwData)? {
+            let x = self.id()?;
+            let cs = if let Some(c) = self.try_kw(Keyword::KwConstructor)? {
+                let xs = self.space_ids()?;
+                let _ = c;
+                xs.into_vec()
+            } else {
+                Vec::new()
+            };
+            let _ = self.expect_sym(Sym::SymEqual)?;
+            let e = self.expr(true)?;
+            let r = fuse_ranges([self.r(kw), self.r(d), e.range()]);
+            return Ok(Declaration::UnquoteData(r, x, cs, e));
+        }
+        let xs = if self.at_id()? {
+            self.space_ids()?.into_vec()
+        } else {
+            Vec::new()
+        };
+        let _ = self.expect_sym(Sym::SymEqual)?;
+        let e = self.expr(true)?;
+        let r = self.r(kw).fuse(&e.range());
+        Ok(Declaration::UnquoteDecl(r, xs, e))
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pragmas                                                                    */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// Is the next thing a `{-# CATCHALL #-}` pragma?
+    ///
+    /// LOOKAHEAD: two tokens, both inside pragma braces, where the layout
+    /// algorithm is quiescent.
+    fn at_catchall_pragma(&mut self) -> ParseResult<bool> {
+        if !self.at_sym(Sym::SymOpenPragma)? {
+            return Ok(false);
+        }
+        Ok(Self::is_kw(self.peek_at(1)?, Keyword::KwCATCHALL))
+    }
+
+    /// `CatchallPragma ::= '{-#' 'CATCHALL' '#-}'`.
+    fn try_catchall_pragma(&mut self) -> ParseResult<Option<Range>> {
+        if !self.at_catchall_pragma()? {
+            return Ok(None);
+        }
+        let open = self.expect_sym(Sym::SymOpenPragma)?;
+        let kw = self.expect_kw(Keyword::KwCATCHALL)?;
+        let close = self.expect_sym(Sym::SymClosePragma)?;
+        Ok(Some(fuse_ranges([self.r(open), self.r(kw), self.r(close)])))
+    }
+
+    /// `DeclarationPragma`: every pragma the grammar knows.
+    fn declaration_pragma(&mut self) -> ParseResult<Pragma> {
+        let open = self.expect_sym(Sym::SymOpenPragma)?;
+        let open_r = self.r(open);
+        let (kw, kwi) = match self.peek()? {
+            Token::TokKeyword(k, i) => (*k, *i),
+            _ => return self.fail_unexpected(),
+        };
+        let _ = self.advance()?;
+        let kw_r = self.r(kwi);
+        // A pragma with no arguments.
+        macro_rules! nullary {
+            ($mk:expr) => {{
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r.clone(), kw_r.clone(), self.r(close)]);
+                #[allow(clippy::redundant_closure_call)]
+                return Ok(($mk)(r));
+            }};
+        }
+        // A pragma taking exactly one qualified name.
+        macro_rules! one_qname {
+            ($mk:expr) => {{
+                let q = self.pragma_qname()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r.clone(), kw_r.clone(), q.range(), self.r(close)]);
+                #[allow(clippy::redundant_closure_call)]
+                return Ok(($mk)(r, q));
+            }};
+        }
+        match kw {
+            // OPTIONS pragmas are not allowed everywhere, but we do not give a
+            // parse error here; a better error comes from the type checker.
+            Keyword::KwOPTIONS => {
+                let ss = self.strings()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([
+                    open_r,
+                    kw_r,
+                    fuse_ranges(ss.iter().map(|(i, _)| self.r(*i))),
+                    self.r(close),
+                ]);
+                Ok(Pragma::OptionsPragma(
+                    r,
+                    ss.into_iter().map(|(_, s)| s).collect(),
+                ))
+            }
+            Keyword::KwBUILTIN => {
+                // Extra rule to accept the keyword REWRITE also as a built-in.
+                let name = if let Some(i) = self.try_kw(Keyword::KwREWRITE)? {
+                    Ranged::new(self.r(i), intern("REWRITE"))
+                } else {
+                    let (i, s) = self.string()?;
+                    mk_rstring(self, i, &s)
+                };
+                let q = self.pragma_qname()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, name.range.clone(), q.range(), self.r(close)]);
+                Ok(Pragma::BuiltinPragma(r, name, q))
+            }
+            Keyword::KwREWRITE => {
+                let qs = self.pragma_qnames()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([
+                    open_r,
+                    kw_r.clone(),
+                    get_range(qs.as_slice()),
+                    self.r(close),
+                ]);
+                Ok(Pragma::RewritePragma(r, kw_r, qs))
+            }
+            Keyword::KwFOREIGN => {
+                let (i, s) = self.string()?;
+                let name = mk_rtext(self, i, &s);
+                let code = self.foreign_code()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, self.r(i), self.r(close)]);
+                Ok(Pragma::ForeignPragma(r, name, recover_layout(&code)))
+            }
+            Keyword::KwCOMPILE => {
+                let (i, s) = self.string()?;
+                let name = mk_rtext(self, i, &s);
+                let q = self.pragma_qname()?;
+                let ss = self.strings()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([
+                    open_r,
+                    kw_r,
+                    self.r(i),
+                    q.range(),
+                    fuse_ranges(ss.iter().map(|(i, _)| self.r(*i))),
+                    self.r(close),
+                ]);
+                let words: Vec<&str> = ss.iter().map(|(_, s)| s.as_str()).collect();
+                Ok(Pragma::CompilePragma(r, name, q, words.join(" ")))
+            }
+            Keyword::KwSTATIC => one_qname!(Pragma::StaticPragma),
+            Keyword::KwINLINE => {
+                let q = self.pragma_qname()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, q.range(), self.r(close)]);
+                Ok(Pragma::InlinePragma(r, true, q))
+            }
+            Keyword::KwNOINLINE => {
+                let q = self.pragma_qname()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, q.range(), self.r(close)]);
+                Ok(Pragma::InlinePragma(r, false, q))
+            }
+            Keyword::KwNOT_PROJECTION_LIKE => one_qname!(Pragma::NotProjectionLikePragma),
+            Keyword::KwINJECTIVE => one_qname!(Pragma::InjectivePragma),
+            Keyword::KwINJECTIVE_FOR_INFERENCE => {
+                one_qname!(Pragma::InjectiveForInferencePragma)
+            }
+            Keyword::KwETA => one_qname!(Pragma::EtaPragma),
+            Keyword::KwOVERLAPPABLE
+            | Keyword::KwOVERLAPPING
+            | Keyword::KwOVERLAPS
+            | Keyword::KwINCOHERENT => {
+                let mode = match kw {
+                    Keyword::KwOVERLAPPABLE => OverlapMode::Overlappable,
+                    Keyword::KwOVERLAPPING => OverlapMode::Overlapping,
+                    Keyword::KwOVERLAPS => OverlapMode::Overlaps,
+                    _ => OverlapMode::Incoherent,
+                };
+                let qs = self.pragma_qnames1()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, get_range(qs.as_slice()), self.r(close)]);
+                Ok(Pragma::OverlapPragma(r, qs, mode))
+            }
+            Keyword::KwDISPLAY => {
+                let (i, s) = self.string()?;
+                let ss = self.strings()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([
+                    open_r,
+                    kw_r,
+                    self.r(i),
+                    fuse_ranges(ss.iter().map(|(i, _)| self.r(*i))),
+                    self.r(close),
+                ]);
+                let mut words = vec![s];
+                words.extend(ss.into_iter().map(|(_, s)| s));
+                self.parse_display_pragma(r, i.start, &words.join(" "))
+            }
+            Keyword::KwNO_TERMINATION_CHECK => nullary!(|r| Pragma::TerminationCheckPragma(
+                r,
+                TerminationCheck::NoTerminationCheck
+            )),
+            Keyword::KwNON_TERMINATING => {
+                nullary!(|r| Pragma::TerminationCheckPragma(r, TerminationCheck::NonTerminating))
+            }
+            Keyword::KwTERMINATING => {
+                nullary!(|r| Pragma::TerminationCheckPragma(r, TerminationCheck::Terminating))
+            }
+            Keyword::KwNON_COVERING => nullary!(Pragma::NoCoverageCheckPragma),
+            Keyword::KwCATCHALL => nullary!(Pragma::CatchallPragma),
+            Keyword::KwNO_POSITIVITY_CHECK => nullary!(Pragma::NoPositivityCheckPragma),
+            Keyword::KwNO_UNIVERSE_CHECK => nullary!(Pragma::NoUniverseCheckPragma),
+            Keyword::KwMEASURE => {
+                let x = self.pragma_name()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, x.range(), self.r(close)]);
+                Ok(Pragma::TerminationCheckPragma(
+                    r.clone(),
+                    TerminationCheck::TerminationMeasure(r, x),
+                ))
+            }
+            Keyword::KwIMPOSSIBLE => {
+                let ss = self.strings()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([
+                    open_r,
+                    kw_r,
+                    fuse_ranges(ss.iter().map(|(i, _)| self.r(*i))),
+                    self.r(close),
+                ]);
+                Ok(Pragma::ImpossiblePragma(
+                    r,
+                    ss.into_iter().map(|(_, s)| s).collect(),
+                ))
+            }
+            Keyword::KwPOLARITY => {
+                let x = self.pragma_name()?;
+                let mut occs = Vec::new();
+                while matches!(self.peek()?, Token::TokString(..)) {
+                    let (i, s) = self.string()?;
+                    occs.push(parse_polarity(self, i, &s)?);
+                }
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([
+                    open_r,
+                    kw_r,
+                    x.range(),
+                    get_range(occs.as_slice()),
+                    self.r(close),
+                ]);
+                Ok(Pragma::PolarityPragma(r, x, occs))
+            }
+            Keyword::KwWARNING_ON_USAGE => {
+                let q = self.pragma_qname()?;
+                let (lr, s) = self.string_literal()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, q.range(), lr, self.r(close)]);
+                Ok(Pragma::WarningOnUsage(r, q, s))
+            }
+            Keyword::KwWARNING_ON_IMPORT => {
+                let (lr, s) = self.string_literal()?;
+                let close = self.expect_sym(Sym::SymClosePragma)?;
+                let r = fuse_ranges([open_r, kw_r, lr, self.r(close)]);
+                Ok(Pragma::WarningOnImport(r, s))
+            }
+            _ => self.fail_unexpected(),
+        }
+    }
+
+    /// A `literal` token that has to be a string, as `WARNING_ON_USAGE` and
+    /// `WARNING_ON_IMPORT` require.
+    fn string_literal(&mut self) -> ParseResult<(Range, Symbol)> {
+        let l = match self.peek()? {
+            Token::TokLiteral(l) => l.clone(),
+            _ => return self.fail("Expected string literal"),
+        };
+        let _ = self.advance()?;
+        match l.thing {
+            Literal::LitString(s) => Ok((l.range, s)),
+            _ => self.fail("Expected string literal"),
+        }
+    }
+
+    /// `parseDisplayPragma`: re-parse the contents of a `DISPLAY` pragma as a
+    /// single function clause.
+    fn parse_display_pragma(&mut self, r: Range, pos: Position, s: &str) -> ParseResult<Pragma> {
+        let bad = "Invalid DISPLAY pragma. Should have form {-# DISPLAY LHS = RHS #-}.";
+        let Some(src) = self.src.sub_lexer(pos, s) else {
+            return self.fail(bad);
+        };
+        let mut sub = Parser::new(src);
+        let ok = sub.fun_clause();
+        let exhausted = sub.src.input_exhausted();
+        match ok {
+            Ok(ds) if ds.len() == 1 && exhausted => match ds.into_vec().pop() {
+                Some(Declaration::FunClause {
+                    lhs,
+                    rhs: RHS::RHS(rhs),
+                    where_clause: WhereClause::NoWhere,
+                    ..
+                }) if lhs.rewrite_eqn.is_empty() && lhs.with_expr.is_empty() => {
+                    Ok(Pragma::DisplayPragma(r, lhs.original_pattern, rhs))
+                }
+                _ => self.fail(bad),
+            },
+            _ => self.fail(bad),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Entry points                                                               */
+/* -------------------------------------------------------------------------- */
+
+impl<S: TokenSource> Parser<S> {
+    /// `moduleParser`: parse a whole module.
+    ///
+    /// `File ::= vopen TopDeclarations maybe_vclose`.
+    pub fn module_parser(&mut self) -> ParseResult<Module> {
+        let _ = self.vopen()?;
+        let ds = self.top_declarations()?;
+        self.maybe_vclose()?;
+        Ok(figure_out_top_level_module(ds))
+    }
+
+    /// `moduleNameParser`: parse a module name.
+    pub fn module_name_parser(&mut self) -> ParseResult<QName> {
+        self.module_name()
+    }
+
+    /// `exprParser`: parse an expression.  Used in interaction.
+    pub fn expr_parser(&mut self) -> ParseResult<Expr> {
+        self.expr(true)
+    }
+
+    /// `exprWhereParser`: parse an expression followed by a where clause.
+    /// Used in interaction.
+    pub fn expr_where_parser(&mut self) -> ParseResult<ExprWhere> {
+        let e = self.expr(true)?;
+        let w = self.where_clause()?;
+        Ok(ExprWhere(e, w))
+    }
+
+    /// `funclauseParser`: parse a single function clause.  Used by
+    /// `parseDisplayPragma`.
+    pub fn funclause_parser(&mut self) -> ParseResult<List1<Declaration>> {
+        self.fun_clause()
+    }
+
+    /// `holeContentParser`: parse either an expression `e` or a
+    /// `(rewrite | with p <-) e₁ | … | eₙ`.  Used by the interaction mode.
+    pub fn hole_content_parser(&mut self) -> ParseResult<HoleContent> {
+        if self.at_kw(Keyword::KwWith)?
+            || self.at_kw(Keyword::KwRewrite)?
+            || self.at_kw(Keyword::KwUsing)?
+        {
+            let whs = self.whs()?;
+            let mut out = Vec::with_capacity(whs.len());
+            for w in whs {
+                match w {
+                    Ok(r) => out.push(r),
+                    Err(_) => {
+                        return self
+                            .fail("Cannot declare a 'with' abstraction from inside a hole.");
+                    }
+                }
+            }
+            return Ok(HoleContent::HoleContentRewrite(out));
+        }
+        Ok(HoleContent::HoleContentExpr(self.expr(true)?))
+    }
+
+    /// `tokensParser`: parse the token stream.  Used by the TeX compiler.
+    pub fn tokens_parser(&mut self) -> ParseResult<Vec<Token>> {
+        let mut out = Vec::new();
+        loop {
+            let t = self.advance()?;
+            if matches!(t, Token::TokEOF(_)) {
+                return Ok(out);
+            }
+            out.push(t);
+        }
+    }
+}
+
+/// `moduleParser`, as a free function mirroring `Agda.Syntax.Parser`.
+pub fn module_parser<S: TokenSource>(src: S) -> ParseResult<Module> {
+    Parser::new(src).module_parser()
+}
+
+/// `moduleNameParser`.
+pub fn module_name_parser<S: TokenSource>(src: S) -> ParseResult<QName> {
+    Parser::new(src).module_name_parser()
+}
+
+/// `exprParser`.
+pub fn expr_parser<S: TokenSource>(src: S) -> ParseResult<Expr> {
+    Parser::new(src).expr_parser()
+}
+
+/// `exprWhereParser`.
+pub fn expr_where_parser<S: TokenSource>(src: S) -> ParseResult<ExprWhere> {
+    Parser::new(src).expr_where_parser()
+}
+
+/// `funclauseParser`.
+pub fn funclause_parser<S: TokenSource>(src: S) -> ParseResult<List1<Declaration>> {
+    Parser::new(src).funclause_parser()
+}
+
+/// `holeContentParser`.
+pub fn hole_content_parser<S: TokenSource>(src: S) -> ParseResult<HoleContent> {
+    Parser::new(src).hole_content_parser()
+}
+
+/// `tokensParser`.
+pub fn tokens_parser<S: TokenSource>(src: S) -> ParseResult<Vec<Token>> {
+    Parser::new(src).tokens_parser()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::lexer::Lexer;
+
+    /// A parser over a string of Agda source.
+    ///
+    /// `Lexer::for_source` is the constructor this module needs from
+    /// `crate::parser::lexer`; it runs the layout algorithm and implements
+    /// [`TokenSource`].
+    fn p(src: &str) -> Parser<Lexer> {
+        Parser::new(Lexer::for_source(src))
+    }
+
+    fn parse_module(src: &str) -> Module {
+        p(src).module_parser().expect("parse should succeed")
+    }
+
+    fn parse_expr(src: &str) -> Expr {
+        p(src).expr_parser().expect("parse should succeed")
+    }
+
+    /// The declarations of the single top-level module.
+    fn top_decls(m: &Module) -> &[Declaration] {
+        match m.decls.as_slice() {
+            [Declaration::Module { decls, .. }] => decls,
+            ds => ds,
+        }
+    }
+
+    /* --- the module header ------------------------------------------------ */
+
+    #[test]
+    fn module_header_names_the_module() {
+        let m = parse_module("module Foo.Bar where\n\npostulate A : Set\n");
+        assert_eq!(m.name.to_string(), "Foo.Bar");
+        assert!(m.pragmas.is_empty());
+        assert!(matches!(top_decls(&m), [Declaration::Postulate(..)]));
+    }
+
+    #[test]
+    fn a_missing_module_header_inserts_an_anonymous_module() {
+        // Issue #2229: everything except OPTIONS pragmas goes into an
+        // anonymous module.
+        let m = parse_module("postulate A : Set\n");
+        assert!(m.name.is_underscore());
+        assert!(matches!(m.decls.as_slice(), [Declaration::Module { .. }]));
+    }
+
+    #[test]
+    fn leading_options_pragmas_are_split_off() {
+        let m = parse_module("{-# OPTIONS --safe #-}\nmodule M where\n");
+        assert_eq!(m.pragmas.len(), 1);
+        assert!(matches!(m.pragmas[0], Pragma::OptionsPragma(..)));
+        assert_eq!(m.name.to_string(), "M");
+    }
+
+    #[test]
+    fn unindented_declarations_move_into_the_top_level_module() {
+        // The declarations of the top-level module may be unindented; the
+        // parser sees an empty module followed by declarations and rectifies.
+        let m = parse_module("module M where\npostulate A : Set\n");
+        assert!(matches!(top_decls(&m), [Declaration::Postulate(..)]));
+    }
+
+    /* --- application stays unresolved ------------------------------------- */
+
+    #[test]
+    fn application_is_a_flat_raw_app() {
+        // Operator precedence is not resolved here: `a + b * c` is six atoms
+        // in one `RawApp`, for the mixfix parser to sort out later.
+        let e = parse_expr("a + b * c");
+        match e {
+            Expr::RawApp(_, es) => assert_eq!(es.len(), 5),
+            e => panic!("expected RawApp, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn no_op_app_is_ever_built() {
+        let e = parse_expr("f x (g y)");
+        assert!(!matches!(e, Expr::OpApp(..)));
+    }
+
+    /* --- data and record -------------------------------------------------- */
+
+    #[test]
+    fn data_declaration_with_constructors() {
+        let m = parse_module(
+            "module M where\ndata Nat : Set where\n  zero : Nat\n  suc  : Nat -> Nat\n",
+        );
+        match top_decls(&m) {
+            [Declaration::Data(_, _, x, tel, _, cs)] => {
+                assert_eq!(x.to_string(), "Nat");
+                assert!(tel.is_empty());
+                assert_eq!(cs.len(), 2);
+            }
+            ds => panic!("expected one Data, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn lone_data_signature_and_definition() {
+        let m = parse_module("module M where\nmutual\n  data D : Set\n  data D where\n    c : D\n");
+        match top_decls(&m) {
+            [Declaration::Mutual(_, ds)] => {
+                assert!(matches!(ds[0], Declaration::DataSig(..)));
+                assert!(matches!(ds[1], Declaration::DataDef(..)));
+            }
+            ds => panic!("expected a mutual block, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn lone_constructor_block() {
+        let m = parse_module("module M where\ndata _ where\n  c : D\n");
+        assert!(matches!(top_decls(&m), [Declaration::LoneConstructor(..)]));
+    }
+
+    #[test]
+    fn record_with_all_directives() {
+        let m = parse_module(
+            "module M where\n\
+             record R : Set where\n\
+             \x20 inductive\n\
+             \x20 no-eta-equality\n\
+             \x20 pattern\n\
+             \x20 constructor mk\n\
+             \x20 field\n\
+             \x20   fst : Set\n",
+        );
+        match top_decls(&m) {
+            [Declaration::Record(_, _, x, dirs, _, _, ds)] => {
+                assert_eq!(x.to_string(), "R");
+                assert_eq!(dirs.len(), 4);
+                assert!(matches!(dirs[0], RecordDirective::Induction(_)));
+                assert!(matches!(dirs[1], RecordDirective::Eta(_)));
+                assert!(matches!(dirs[2], RecordDirective::PatternOrCopattern(_)));
+                assert!(matches!(dirs[3], RecordDirective::Constructor(..)));
+                assert!(matches!(ds.as_slice(), [Declaration::Field(..)]));
+            }
+            ds => panic!("expected a record, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn instance_constructor_is_a_record_directive_not_a_block() {
+        let m = parse_module("module M where\nrecord R : Set where\n  instance constructor mk\n");
+        match top_decls(&m) {
+            [Declaration::Record(_, _, _, dirs, ..)] => match &dirs[0] {
+                RecordDirective::Constructor(_, IsInstance::InstanceDef(_)) => {}
+                d => panic!("expected an instance constructor, got {d:?}"),
+            },
+            ds => panic!("expected a record, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn a_lone_pattern_directive_is_not_a_pattern_synonym() {
+        let m = parse_module("module M where\nrecord R : Set where\n  pattern\n");
+        match top_decls(&m) {
+            [Declaration::Record(_, _, _, dirs, ..)] => {
+                assert!(matches!(dirs[0], RecordDirective::PatternOrCopattern(_)));
+            }
+            ds => panic!("expected a record, got {ds:?}"),
+        }
+    }
+
+    /* --- where blocks ----------------------------------------------------- */
+
+    #[test]
+    fn where_blocks_nest() {
+        let m = parse_module(
+            "module M where\n\
+             f : Set\n\
+             f = g\n\
+             \x20 where\n\
+             \x20 g : Set\n\
+             \x20 g = h\n\
+             \x20   where\n\
+             \x20   h : Set\n\
+             \x20   h = i\n\
+             \x20     where\n\
+             \x20     i : Set\n\
+             \x20     i = Set\n",
+        );
+        fn depth(w: &WhereClause) -> usize {
+            match w {
+                WhereClause::NoWhere => 0,
+                WhereClause::AnyWhere(_, ds) | WhereClause::SomeWhere(_, _, _, _, ds) => {
+                    1 + ds
+                        .iter()
+                        .filter_map(|d| match d {
+                            Declaration::FunClause { where_clause, .. } => {
+                                Some(depth(where_clause))
+                            }
+                            _ => None,
+                        })
+                        .max()
+                        .unwrap_or(0)
+                }
+            }
+        }
+        let outer = top_decls(&m)
+            .iter()
+            .find_map(|d| match d {
+                Declaration::FunClause { where_clause, .. } => Some(where_clause),
+                _ => None,
+            })
+            .expect("a function clause");
+        assert_eq!(depth(outer), 3);
+    }
+
+    #[test]
+    fn named_where_module() {
+        let m = parse_module("module M where\nf : Set\nf = A\n  module N where\n  A : Set\n");
+        let w = top_decls(&m)
+            .iter()
+            .find_map(|d| match d {
+                Declaration::FunClause { where_clause, .. } => Some(where_clause),
+                _ => None,
+            })
+            .expect("a function clause");
+        match w {
+            WhereClause::SomeWhere(_, _, x, Access::PublicAccess, _) => {
+                assert_eq!(x.to_string(), "N")
+            }
+            w => panic!("expected a named where, got {w:?}"),
+        }
+    }
+
+    /* --- let and lambdas -------------------------------------------------- */
+
+    #[test]
+    fn let_in_closes_its_layout_block_on_the_in() {
+        // The lexer cannot know that the block ends before `in`; the parser
+        // pops it (`close ::= vclose | error {% popBlock }`).
+        let e = parse_expr("let x = a in x");
+        match e {
+            Expr::Let(_, ds, Some(_)) => assert_eq!(ds.len(), 1),
+            e => panic!("expected a let with a body, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn let_without_a_body_is_do_notation_let() {
+        let e = parse_expr("let x = a");
+        assert!(matches!(e, Expr::Let(_, _, None)));
+    }
+
+    #[test]
+    fn ascii_and_unicode_lambdas_agree() {
+        let a = parse_expr("\\ x -> x");
+        let u = parse_expr("\u{3bb} x \u{2192} x");
+        assert!(matches!(a, Expr::Lam(..)));
+        assert!(matches!(u, Expr::Lam(..)));
+    }
+
+    #[test]
+    fn pattern_lambda_with_several_clauses() {
+        let e = parse_expr("\\ { zero -> a ; (suc n) -> b }");
+        match e {
+            Expr::ExtendedLam(_, _, cs) => assert_eq!(cs.len(), 2),
+            e => panic!("expected an extended lambda, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn lambda_where_is_an_extended_lambda() {
+        let e = parse_expr("\\ where\n  zero -> a\n  (suc n) -> b\n");
+        match e {
+            Expr::ExtendedLam(_, _, cs) => assert_eq!(cs.len(), 2),
+            e => panic!("expected an extended lambda, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn hidden_lambda_binder_is_not_an_extended_lambda() {
+        // `\ {x} -> e` is a lambda over a hidden binder; `\ { x -> e }` is an
+        // extended lambda.  The distinguishing token is the `->`.
+        assert!(matches!(parse_expr("\\ {x} -> x"), Expr::Lam(..)));
+        assert!(matches!(parse_expr("\\ { x -> x }"), Expr::ExtendedLam(..)));
+    }
+
+    #[test]
+    fn typed_lambda_binder() {
+        assert!(matches!(parse_expr("\\ {A : Set} -> A"), Expr::Lam(..)));
+    }
+
+    #[test]
+    fn absurd_lambdas() {
+        assert!(matches!(parse_expr("\\ ()"), Expr::AbsurdLam(..)));
+        assert!(matches!(parse_expr("\\ {}"), Expr::AbsurdLam(..)));
+        assert!(matches!(parse_expr("\\ x ()"), Expr::Lam(..)));
+    }
+
+    #[test]
+    fn an_absurd_lambda_may_not_have_a_body() {
+        let err = p("\\ () -> x").expr_parser().unwrap_err();
+        assert!(format!("{err}").contains("Absurd lambda cannot have a body."));
+    }
+
+    /* --- telescopes ------------------------------------------------------- */
+
+    #[test]
+    fn telescopes_with_all_four_binder_kinds() {
+        // Explicit, hidden, instance and let bindings, in one pi type.
+        let e = parse_expr("(x : A) {y : B} {{z : C}} (let w = d) -> R");
+        match e {
+            Expr::Pi(tel, _) => {
+                assert_eq!(tel.len(), 4);
+                assert!(matches!(get_hiding(&tel[0]), Hiding::NotHidden));
+                assert!(matches!(get_hiding(&tel[1]), Hiding::Hidden));
+                assert!(matches!(get_hiding(&tel[2]), Hiding::Instance(_)));
+                assert!(matches!(tel[3], TypedBinding::TLet(..)));
+            }
+            e => panic!("expected a Pi, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn irrelevant_and_shape_irrelevant_binders() {
+        let e = parse_expr(".(x : A) -> B");
+        match e {
+            Expr::Pi(tel, _) => assert!(matches!(get_relevance(&tel[0]), Relevance::Irrelevant(_))),
+            e => panic!("expected a Pi, got {e:?}"),
+        }
+        let e = parse_expr("..(x : A) -> B");
+        match e {
+            Expr::Pi(tel, _) => assert!(matches!(
+                get_relevance(&tel[0]),
+                Relevance::ShapeIrrelevant(_)
+            )),
+            e => panic!("expected a Pi, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn a_parenthesised_expression_is_not_a_telescope() {
+        assert!(matches!(parse_expr("(A) -> B"), Expr::Fun(..)));
+    }
+
+    #[test]
+    fn forall_binders_get_underscore_types() {
+        let e = parse_expr("forall x {y} -> A");
+        match e {
+            Expr::Pi(tel, _) => {
+                assert_eq!(tel.len(), 2);
+                assert!(matches!(
+                    &tel[0],
+                    TypedBinding::TBind(_, _, Expr::Underscore(..))
+                ));
+            }
+            e => panic!("expected a Pi, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn an_open_in_a_telescope_is_a_let_binding() {
+        let e = parse_expr("(open M using (x)) -> A");
+        match e {
+            Expr::Pi(tel, _) => assert!(matches!(tel[0], TypedBinding::TLet(..))),
+            e => panic!("expected a Pi, got {e:?}"),
+        }
+    }
+
+    /* --- with and rewrite ------------------------------------------------- */
+
+    #[test]
+    fn with_clause() {
+        let m = parse_module("module M where\nf x with g x\n... | y = y\n");
+        let lhs = top_decls(&m)
+            .iter()
+            .find_map(|d| match d {
+                Declaration::FunClause { lhs, .. } => Some(lhs),
+                _ => None,
+            })
+            .expect("a function clause");
+        assert_eq!(lhs.with_expr.len(), 1);
+        assert!(lhs.rewrite_eqn.is_empty());
+    }
+
+    #[test]
+    fn rewrite_clause() {
+        let m = parse_module("module M where\nf x rewrite p x = q\n");
+        let lhs = top_decls(&m)
+            .iter()
+            .find_map(|d| match d {
+                Declaration::FunClause { lhs, .. } => Some(lhs),
+                _ => None,
+            })
+            .expect("a function clause");
+        assert_eq!(lhs.rewrite_eqn.len(), 1);
+        assert!(matches!(lhs.rewrite_eqn[0], RewriteEqn::Rewrite(_)));
+    }
+
+    #[test]
+    fn with_in_names_the_equation() {
+        let m = parse_module("module M where\nf x with g x in eq\n... | y = y\n");
+        let lhs = top_decls(&m)
+            .iter()
+            .find_map(|d| match d {
+                Declaration::FunClause { lhs, .. } => Some(lhs),
+                _ => None,
+            })
+            .expect("a function clause");
+        assert!(lhs.with_expr[0].name_of.is_some());
+    }
+
+    #[test]
+    fn rewrite_after_with_is_rejected() {
+        let err = p("module M where\nf x with a rewrite b = c\n")
+            .module_parser()
+            .unwrap_err();
+        assert!(format!("{err}")
+            .contains("Cannot use rewrite / pattern-matching with after a with-abstraction."));
+    }
+
+    #[test]
+    fn a_type_signature_may_not_have_a_where_clause() {
+        let err = p("module M where\nf : Set\n  where\n  g : Set\n")
+            .module_parser()
+            .unwrap_err();
+        assert!(format!("{err}").contains("A type signature cannot have a where clause"));
+    }
+
+    /* --- do-notation ------------------------------------------------------ */
+
+    #[test]
+    fn do_block_with_bind_then_and_let() {
+        let e = parse_expr("do\n  x <- m\n  let y = x\n  f y\n");
+        match e {
+            Expr::DoBlock(_, None, stmts) => {
+                assert_eq!(stmts.len(), 3);
+                assert!(matches!(stmts[0], DoStmt::DoBind(..)));
+                assert!(matches!(stmts[1], DoStmt::DoLet(..)));
+                assert!(matches!(stmts[2], DoStmt::DoThen(_)));
+            }
+            e => panic!("expected a do block, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn do_bind_with_where_clauses() {
+        let e = parse_expr("do\n  just x <- m\n    where nothing -> n\n  f x\n");
+        match e {
+            Expr::DoBlock(_, _, stmts) => match &stmts[0] {
+                DoStmt::DoBind(_, _, _, cs) => assert_eq!(cs.len(), 1),
+                s => panic!("expected a bind, got {s:?}"),
+            },
+            e => panic!("expected a do block, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn unicode_left_arrow_binds_too() {
+        let e = parse_expr("do\n  x \u{2190} m\n  f x\n");
+        match e {
+            Expr::DoBlock(_, _, stmts) => assert!(matches!(stmts[0], DoStmt::DoBind(..))),
+            e => panic!("expected a do block, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn only_pattern_matching_do_statements_may_have_where_clauses() {
+        let err = p("do\n  m\n    where x -> y\n").expr_parser().unwrap_err();
+        assert!(format!("{err}")
+            .contains("Only pattern matching do-statements can have where clauses."));
+    }
+
+    /* --- mixfix and syntax ------------------------------------------------ */
+
+    #[test]
+    fn fixity_declaration() {
+        let m = parse_module("module M where\ninfixl 6 _+_ _-_\n");
+        match top_decls(&m) {
+            [Declaration::Infix(f, xs)] => {
+                assert_eq!(f.associativity, Associativity::LeftAssoc);
+                assert_eq!(xs.len(), 2);
+            }
+            ds => panic!("expected a fixity declaration, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn syntax_declaration_with_a_binder_hole() {
+        let m = parse_module(
+            "module M where\nsyntax fmap (\\ x -> e) xs = for x \u{2208} xs return e\n",
+        );
+        match top_decls(&m) {
+            [Declaration::Syntax(x, n)] => {
+                assert_eq!(x.to_string(), "fmap");
+                // for _ ∈ _ return _, with the first hole a binder.
+                assert_eq!(n.len(), 6);
+                assert!(n.iter().any(|part| part.is_binder()));
+            }
+            ds => panic!("expected a syntax declaration, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn syntax_declarations_need_a_simple_name() {
+        let err = p("module M where\nsyntax _+_ x y = x plus y\n")
+            .module_parser()
+            .unwrap_err();
+        assert!(format!("{err}")
+            .contains("Syntax declarations are allowed only for simple names (without holes)"));
+    }
+
+    #[test]
+    fn pattern_synonym() {
+        let m = parse_module("module M where\npattern one = suc zero\n");
+        assert!(matches!(top_decls(&m), [Declaration::PatternSyn(..)]));
+    }
+
+    /* --- pragmas ---------------------------------------------------------- */
+
+    /// Parse a module whose only declaration is the given pragma.
+    fn pragma(src: &str) -> Pragma {
+        let m = parse_module(&format!("module M where\n{src}\n"));
+        match top_decls(&m) {
+            [Declaration::Pragma(p)] => p.clone(),
+            ds => panic!("expected one pragma, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn every_pragma_form_parses() {
+        assert!(matches!(
+            pragma("{-# BUILTIN NATURAL Nat #-}"),
+            Pragma::BuiltinPragma(..)
+        ));
+        // The keyword REWRITE is accepted as a built-in name too.
+        assert!(matches!(
+            pragma("{-# BUILTIN REWRITE _\u{2261}_ #-}"),
+            Pragma::BuiltinPragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# REWRITE p q #-}"),
+            Pragma::RewritePragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# COMPILE GHC f = id #-}"),
+            Pragma::CompilePragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# FOREIGN GHC import Data.List #-}"),
+            Pragma::ForeignPragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# STATIC f #-}"),
+            Pragma::StaticPragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# INJECTIVE f #-}"),
+            Pragma::InjectivePragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# INJECTIVE_FOR_INFERENCE f #-}"),
+            Pragma::InjectiveForInferencePragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# INLINE f #-}"),
+            Pragma::InlinePragma(_, true, _)
+        ));
+        assert!(matches!(
+            pragma("{-# NOINLINE f #-}"),
+            Pragma::InlinePragma(_, false, _)
+        ));
+        assert!(matches!(
+            pragma("{-# NOT_PROJECTION_LIKE f #-}"),
+            Pragma::NotProjectionLikePragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# IMPOSSIBLE oh no #-}"),
+            Pragma::ImpossiblePragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# TERMINATING #-}"),
+            Pragma::TerminationCheckPragma(_, TerminationCheck::Terminating)
+        ));
+        assert!(matches!(
+            pragma("{-# NON_TERMINATING #-}"),
+            Pragma::TerminationCheckPragma(_, TerminationCheck::NonTerminating)
+        ));
+        assert!(matches!(
+            pragma("{-# NO_TERMINATION_CHECK #-}"),
+            Pragma::TerminationCheckPragma(_, TerminationCheck::NoTerminationCheck)
+        ));
+        assert!(matches!(
+            pragma("{-# MEASURE m #-}"),
+            Pragma::TerminationCheckPragma(_, TerminationCheck::TerminationMeasure(..))
+        ));
+        assert!(matches!(
+            pragma("{-# NON_COVERING #-}"),
+            Pragma::NoCoverageCheckPragma(_)
+        ));
+        assert!(matches!(
+            pragma("{-# CATCHALL #-}"),
+            Pragma::CatchallPragma(_)
+        ));
+        assert!(matches!(
+            pragma("{-# NO_POSITIVITY_CHECK #-}"),
+            Pragma::NoPositivityCheckPragma(_)
+        ));
+        assert!(matches!(
+            pragma("{-# NO_UNIVERSE_CHECK #-}"),
+            Pragma::NoUniverseCheckPragma(_)
+        ));
+        assert!(matches!(pragma("{-# ETA R #-}"), Pragma::EtaPragma(..)));
+        assert!(matches!(
+            pragma("{-# POLARITY f ++ - * _ #-}"),
+            Pragma::PolarityPragma(..)
+        ));
+        assert!(matches!(
+            pragma("{-# WARNING_ON_USAGE f \"don't\" #-}"),
+            Pragma::WarningOnUsage(..)
+        ));
+        assert!(matches!(
+            pragma("{-# WARNING_ON_IMPORT \"don't\" #-}"),
+            Pragma::WarningOnImport(..)
+        ));
+        assert!(matches!(
+            pragma("{-# DISPLAY f x = g x #-}"),
+            Pragma::DisplayPragma(..)
+        ));
+        for (src, mode) in [
+            ("{-# OVERLAPPABLE i #-}", OverlapMode::Overlappable),
+            ("{-# OVERLAPPING i #-}", OverlapMode::Overlapping),
+            ("{-# OVERLAPS i #-}", OverlapMode::Overlaps),
+            ("{-# INCOHERENT i #-}", OverlapMode::Incoherent),
+        ] {
+            match pragma(src) {
+                Pragma::OverlapPragma(_, qs, m) => {
+                    assert_eq!(qs.len(), 1);
+                    assert_eq!(m, mode);
+                }
+                p => panic!("expected an overlap pragma, got {p:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn options_pragma_keeps_its_words() {
+        let m = parse_module("{-# OPTIONS --safe --cubical #-}\nmodule M where\n");
+        match &m.pragmas[0] {
+            Pragma::OptionsPragma(_, ws) => assert_eq!(ws, &["--safe", "--cubical"]),
+            p => panic!("expected an OPTIONS pragma, got {p:?}"),
+        }
+    }
+
+    #[test]
+    fn foreign_pragma_recovers_its_layout() {
+        match pragma("{-# FOREIGN GHC\n  data X = X\n  #-}") {
+            Pragma::ForeignPragma(_, _, code) => assert!(code.contains("data X = X")),
+            p => panic!("expected a FOREIGN pragma, got {p:?}"),
+        }
+    }
+
+    /* --- imports and modules ---------------------------------------------- */
+
+    #[test]
+    fn import_directives_accumulate() {
+        let m =
+            parse_module("module M where\nopen import N using (a; b) renaming (c to d) public\n");
+        match top_decls(&m) {
+            [Declaration::Import(OpenShortHand::DoOpen(_), _, _, _, dir)] => {
+                match &dir.using {
+                    Using::Using(ns) => assert_eq!(ns.len(), 2),
+                    u => panic!("expected a using directive, got {u:?}"),
+                }
+                assert_eq!(dir.renaming.len(), 1);
+                assert!(dir.public_open.is_some());
+            }
+            ds => panic!("expected an import, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn renaming_to_a_fixity() {
+        let m = parse_module("module M where\nopen N renaming (a to infixl 5 b)\n");
+        let d = &top_decls(&m)[0];
+        let dir = match d {
+            Declaration::Open(_, _, dir) => dir,
+            d => panic!("expected an open, got {d:?}"),
+        };
+        assert!(dir.renaming[0].fixity.is_some());
+    }
+
+    #[test]
+    fn open_with_arguments_becomes_a_private_module_macro() {
+        let m = parse_module("module M where\nopen N a b\n");
+        match top_decls(&m) {
+            [Declaration::Private(_, Origin::Inserted, ds)] => {
+                assert!(matches!(ds[0], Declaration::ModuleMacro(..)))
+            }
+            ds => panic!("expected an inserted private block, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn module_macro() {
+        let m = parse_module("module M where\nmodule N = P Q\n");
+        assert!(matches!(top_decls(&m), [Declaration::ModuleMacro(..)]));
+    }
+
+    #[test]
+    fn record_module_instance() {
+        let m = parse_module("module M where\nmodule N = P {{...}}\n");
+        match top_decls(&m) {
+            [Declaration::ModuleMacro(_, _, _, ma, ..)] => {
+                assert!(matches!(ma, ModuleApplication::RecordModuleInstance(..)))
+            }
+            ds => panic!("expected a module macro, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn a_qualified_module_macro_name_is_rejected() {
+        let err = p("module M where\nmodule N.O = P\n")
+            .module_parser()
+            .unwrap_err();
+        assert!(format!("{err}").contains("Qualified name not allowed here"));
+    }
+
+    /* --- assorted error messages ------------------------------------------ */
+
+    #[test]
+    fn a_name_may_not_contain_two_underscores() {
+        let err = p("module M where\npostulate a__b : Set\n")
+            .module_parser()
+            .unwrap_err();
+        assert!(format!("{err}").contains("a name cannot contain two consecutive underscores"));
+    }
+
+    #[test]
+    fn an_invalid_left_hand_side_says_so() {
+        let err = p("module M where\n1 = 2\n").module_parser().unwrap_err();
+        assert!(format!("{err}").contains("Not a valid pattern"));
+    }
+
+    #[test]
+    fn with_in_a_type_signature_is_illegal() {
+        let err = p("module M where\nf x with a : Set\n")
+            .module_parser()
+            .unwrap_err();
+        assert!(format!("{err}").contains("Illegal: with in type signature"));
     }
 }

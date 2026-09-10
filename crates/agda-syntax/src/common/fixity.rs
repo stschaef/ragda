@@ -3,6 +3,7 @@
 //! Note that `Agda.Syntax.Fixity` is a *different* module (ported as
 //! [`crate::fixity`]); the types below live in `Agda.Syntax.Common` upstream.
 
+use super::pretty::{hcat, hl_keyword, text, text_non_empty, Doc, Pretty};
 use super::support::Null;
 use crate::position::{HasRange, KillRange, Range};
 
@@ -55,15 +56,16 @@ impl std::fmt::Display for FixityLevel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FixityLevel::Unrelated => Ok(()),
-            // `toStringWithoutDotZero`: 20.0 prints as "20".
             FixityLevel::Related(d) => {
-                if d.fract() == 0.0 && d.is_finite() {
-                    write!(f, "{}", *d as i64)
-                } else {
-                    write!(f, "{d}")
-                }
+                f.write_str(&super::pretty::to_string_without_dot_zero(*d))
             }
         }
+    }
+}
+
+impl Pretty for FixityLevel {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
     }
 }
 
@@ -83,6 +85,12 @@ impl std::fmt::Display for Associativity {
             Associativity::RightAssoc => "infixr",
             Associativity::NonAssoc => "infix",
         })
+    }
+}
+
+impl Pretty for Associativity {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
     }
 }
 
@@ -164,6 +172,15 @@ impl KillRange for Fixity {
     }
 }
 
+impl Pretty for Fixity {
+    fn pretty(&self) -> Doc {
+        match self.level {
+            FixityLevel::Unrelated => super::pretty::empty(),
+            FixityLevel::Related(_) => self.assoc.pretty().beside_sp(self.level.pretty()),
+        }
+    }
+}
+
 impl std::fmt::Display for Fixity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.level {
@@ -233,16 +250,14 @@ impl KillRange for Fixity_ {
     }
 }
 
-impl std::fmt::Display for Fixity_ {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Pretty for Fixity_ {
+    fn pretty(&self) -> Doc {
         if self.notation.is_empty() {
-            write!(f, "{}", self.fixity)
+            self.fixity.pretty()
         } else {
-            write!(f, "syntax ")?;
-            for p in &self.notation {
-                write!(f, "{p}")?;
-            }
-            Ok(())
+            // `prettyList` for a notation is `hcat . map pretty`.
+            hl_keyword(text("syntax"))
+                .beside_sp(hcat(self.notation.iter().map(Pretty::pretty)))
         }
     }
 }
@@ -334,6 +349,8 @@ mod tests {
         assert_eq!(FixityLevel::Unrelated.to_string(), "");
         assert_eq!(default_fixity().to_string(), "infix 20");
         assert_eq!(no_fixity().to_string(), "");
+        assert_eq!(super::super::pretty::pretty_show(&default_fixity()), "infix 20");
+        assert_eq!(super::super::pretty::pretty_show(&no_fixity_()), "");
     }
 
     #[test]

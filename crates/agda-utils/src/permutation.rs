@@ -269,9 +269,20 @@ pub fn topo_sort<T>(parent: impl Fn(&T, &T) -> bool, xs: &[T]) -> Option<Permuta
 }
 
 /// Delayed dropping, which allows undropping: `Agda.Utils.Permutation.Drop`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `dropN :: !Int` is occasionally constructed directly with a
+/// *negative* count as a delayed "undrop beyond what was ever dropped" (used
+/// by `unDrop`'s doc comment: "allow picking up more than dropped"), which
+/// `doDrop` then interprets as prepending fresh identity picks. That case
+/// has no exerciser yet anywhere in this port, so [`Drop::drop_n`] is a
+/// `usize`, ruling it out by construction rather than mirroring the sign
+/// trick; a caller that needs to grow a permutation with fresh leading
+/// identity picks should reach for [`Permutation::lift`] instead.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Drop<A> {
-    /// Non-negative number of things to drop.
+    /// Number of things to drop.
     pub drop_n: usize,
     /// Where to drop from.
     pub drop_from: A,
@@ -290,8 +301,9 @@ pub trait DoDrop: Sized {
     /// `unDrop`: pick up dropped stuff.
     ///
     /// # Panics
-    /// If `n > d.drop_n` (nothing more was dropped than is being undropped),
-    /// matching upstream's `__IMPOSSIBLE__`.
+    /// If `n > d.drop_n` (picking up more than was ever dropped — see the
+    /// [`Drop`] deviation note for why this port makes that an error rather
+    /// than a delayed negative count), matching upstream's `__IMPOSSIBLE__`.
     fn un_drop(n: usize, d: Drop<Self>) -> Drop<Self> {
         assert!(n <= d.drop_n, "un_drop: picking up more than was dropped");
         Drop { drop_n: d.drop_n - n, drop_from: d.drop_from }
@@ -305,15 +317,17 @@ impl<T: Clone> DoDrop for Vec<T> {
 }
 
 impl DoDrop for Permutation {
+    /// `doDrop (Drop k (Perm n xs)) = Perm (n-k) (map (subtract k) (drop k xs))`
+    /// (upstream states this as `Perm (n+m) ([0..m-1] ++ map (+m) (drop k xs))`
+    /// with `m = -k`; for a non-negative `k`, `[0..m-1]` is empty and `+m` is
+    /// `subtract k`, which is what is implemented directly here).
     fn do_drop(d: &Drop<Self>) -> Self {
-        let Drop { drop_n: k, drop_from: Permutation { range: n, picks: xs } } = d;
-        // m = -k in the Haskell source, where `k` there may be negative
-        // (dropMore/unDrop can make it so); here `drop_n` is a `usize`, so
-        // this port only supports the (overwhelmingly common) case k >= 0.
-        let dropped: Vec<usize> = xs.iter().copied().skip(*k).map(|x| x + 0).collect();
-        let mut picks: Vec<usize> = Vec::new();
-        picks.extend(dropped);
-        Permutation { range: *n, picks }
+        let k = d.drop_n;
+        let Permutation { range: n, picks: xs } = &d.drop_from;
+        Permutation {
+            range: *n - k,
+            picks: xs.iter().copied().skip(k).map(|x| x - k).collect(),
+        }
     }
 }
 
@@ -321,7 +335,6 @@ impl DoDrop for Permutation {
 mod tests {
     use super::*;
     use crate::null::Null;
-    use crate::size::HasSize;
 
     #[test]
     fn permute_matches_the_doc_examples() {
@@ -394,7 +407,9 @@ mod tests {
         // permute (reverseP p) xs == reverse (permute p (reverse xs))
         let p = Permutation::new(4, vec![1, 3, 0]);
         let xs = ["x0", "x1", "x2", "x3"];
-        let rev = |v: &[&str]| -> Vec<&str> { v.iter().rev().copied().collect() };
+        fn rev<'a>(v: &[&'a str]) -> Vec<&'a str> {
+            v.iter().rev().copied().collect()
+        }
         let lhs = p.reverse().permute(&xs);
         let rhs = rev(&p.permute(&rev(&xs)));
         assert_eq!(lhs, rhs);

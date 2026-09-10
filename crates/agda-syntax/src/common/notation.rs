@@ -5,6 +5,7 @@
 
 use super::basics::Underscore;
 use super::named::NamedArg;
+use super::pretty::{hcat, text, Doc, Pretty};
 use super::ranged::{RString, Ranged};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 use agda_utils::Symbol;
@@ -139,12 +140,17 @@ impl KillRange for NotationPart {
 }
 
 /// Everything but an identifier part prints as an underscore.
-impl std::fmt::Display for NotationPart {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Pretty for NotationPart {
+    fn pretty(&self) -> Doc {
         match self {
-            NotationPart::IdPart(x) => f.write_str(x.thing.as_str()),
-            _ => f.write_str(Symbol::underscore().as_str()),
+            NotationPart::IdPart(x) => text(x.thing.as_str()),
+            _ => text(Symbol::underscore().as_str()),
         }
+    }
+
+    /// `prettyList = hcat . map pretty`: a notation prints as one word.
+    fn pretty_list(xs: &[Self]) -> Doc {
+        hcat(xs.iter().map(Pretty::pretty))
     }
 }
 
@@ -201,12 +207,20 @@ mod tests {
 
     #[test]
     fn holes_and_variables_print_as_underscores() {
+        use super::super::pretty::{pretty_show, render};
         let id = NotationPart::IdPart(unranged(string_to_raw_name("+")));
-        assert_eq!(id.to_string(), "+");
+        assert_eq!(pretty_show(&id), "+");
         assert_eq!(
-            NotationPart::WildPart(unranged(bvp(0, 0))).to_string(),
+            pretty_show(&NotationPart::WildPart(unranged(bvp(0, 0)))),
             "_"
         );
+        // A whole notation is printed with no spaces between the parts.
+        let n: Notation = vec![
+            NotationPart::HolePart(Range::None, default_named_arg(unranged(0))),
+            id,
+            NotationPart::HolePart(Range::None, default_named_arg(unranged(1))),
+        ];
+        assert_eq!(render(&NotationPart::pretty_list(&n)), "_+_");
         assert!(no_notation().is_empty());
     }
 }

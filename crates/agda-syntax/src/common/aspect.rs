@@ -36,6 +36,37 @@ pub enum Induction {
     CoInductive,
 }
 
+// The instances below are declared in `Agda.Syntax.Common` rather than in
+// `Agda.Syntax.Common.Aspect`, but they belong to the type, so they live next
+// to it.  `PatternMatchingAllowed` is in `common::record`, with the class.
+
+impl std::fmt::Display for Induction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Induction::Inductive => "inductive",
+            Induction::CoInductive => "coinductive",
+        })
+    }
+}
+
+impl super::pretty::Pretty for Induction {
+    fn pretty(&self) -> super::pretty::Doc {
+        super::pretty::text_non_empty(&self.to_string())
+    }
+}
+
+impl HasRange for Induction {
+    fn range(&self) -> Range {
+        Range::None
+    }
+}
+
+impl crate::position::KillRange for Induction {
+    fn kill_range(self) -> Self {
+        self
+    }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Aspects                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -202,6 +233,12 @@ impl TokenBased {
     }
 }
 
+impl super::support::Null for TokenBased {
+    fn null(&self) -> bool {
+        self.is_null()
+    }
+}
+
 /// The defining site of an annotated thing.
 #[derive(Clone, Debug)]
 pub struct DefinitionSite {
@@ -274,6 +311,12 @@ impl Aspects {
             aspect: Some(a),
             ..Aspects::default()
         }
+    }
+}
+
+impl super::support::Null for Aspects {
+    fn null(&self) -> bool {
+        self.is_null()
     }
 }
 

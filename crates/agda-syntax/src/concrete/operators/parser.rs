@@ -1,0 +1,636 @@
+//! Mirrors `Agda.Syntax.Concrete.Operators.Parser`: the view of expressions
+//! that the operator parser works over, the tokenisation that turns an
+//! identifier into a sequence of name parts so that sections can be parsed,
+//! and the parser for the "operator part" of one notation.
+//!
+//! # Deviation from the Haskell original
+//!
+//! * `Parser e a` is not a value here; see
+//!   [`monad`](super::monad) for why.  Every parser is a function taking the
+//!   run context, the state, a position and a continuation.  Parsers that
+//!   cannot match more than one token — [`part_p`], [`atom_p`],
+//!   [`placeholder`] — are plain predicates returning an `Option`, since a
+//!   continuation would buy nothing.
+//! * `opP` returns a *function* upstream, of a type computed by the type
+//!   family `OperatorType` from a `NotationKind` singleton.  Rust has no
+//!   equivalent, and would in any case need to allocate a closure per match.
+//!   [`op_p`] instead produces the data that function would have closed over
+//!   — an [`OpMatch`] — and [`OpMatch::build`] plays the role of `app`,
+//!   taking the missing outer operands explicitly.  The [`NK`] singleton
+//!   becomes an ordinary enum.
+//! * `partP` compares `prettyShow`n names.  We keep that (a name part is
+//!   matched by *rendering*, which is what makes `_.x` match `x`), but both
+//!   sides are rendered once and interned, so the inner loop compares
+//!   [`Symbol`]s rather than building a `String` per token per notation part.
+//! * `instance HasRange (ExprView e)` is not ported; it is `getRange .
+//!   unExprView`, which in Rust would have to rebuild the expression, and
+//!   nothing in the operator parser uses it.
+//! * `exprView` consumes its argument, because Rust has no sharing to fall
+//!   back on and the view would otherwise deep-copy the subterms.  The one
+//!   place upstream inspects a view without wanting the payload — testing for
+//!   `LocalV` — gets its own borrowing method, [`IsExpr::local_v`].
+
+use crate::abstract_syntax::name as a;
+use crate::common::{
+    default_arg, default_named_arg, hide, make_instance, named_arg, set_named_arg,
+    MaybePlaceholder, Named_, NamedArg, PositionInName, Ranged,
+};
+use crate::concrete::name::{Name, NamePart, QName};
+use crate::concrete::{
+    is_binder_p, Binder, LamBinding, OpApp, Pattern, Set1, SyntaxBindingLambda,
+};
+use crate::notation::{BoundVariablePosition, NotationPart};
+use crate::position::{fuse_ranges, HasRange, Range, SetRange};
+use agda_utils::{intern, List1, Symbol};
+
+use super::monad::Pos;
+use super::{Run, SectInfo, K, S, V};
+
+/* -------------------------------------------------------------------------- */
+/* The expression view                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// The shapes of expression the operator parser has to look at.
+///
+/// `ExprView e`.
+#[derive(Clone, Debug)]
+pub enum ExprView<E> {
+    LocalV(QName),
+    WildV(E),
+    OtherV(E),
+    AppV(E, NamedArg<E>),
+    /// The [`QName`] is possibly ambiguous, but it must correspond to one of
+    /// the names in the set.
+    OpAppV(QName, Set1<a::Name>, List1<NamedArg<MaybePlaceholder<OpApp<E>>>>),
+    HiddenArgV(Named_<E>),
+    InstanceArgV(Named_<E>),
+    LamV(List1<LamBinding>, E),
+    ParenV(E),
+}
+
+/// What the operator parser needs of the thing it is parsing.
+///
+/// Instantiated at `Expr` and at `Pattern`; `class IsExpr e` upstream.
+pub trait IsExpr: HasRange + Clone + Sized {
+    /// `exprView`.
+    fn expr_view(self) -> ExprView<Self>;
+    /// `unExprView`.
+    fn un_expr_view(v: ExprView<Self>) -> Self;
+    /// `patternView`.
+    fn pattern_view(self) -> Option<Pattern>;
+    /// `case exprView e of LocalV x -> Just x; _ -> Nothing`, without copying.
+    ///
+    /// Deviation: see the module note.
+    fn local_v(&self) -> Option<&QName>;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tokens                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// One token of the operator parser's input.
+pub type Tok<E> = MaybePlaceholder<E>;
+
+/// Should sections be parsed?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParseSections {
+    ParseSections,
+    DoNotParseSections,
+}
+
+/// A tokenised input: the tokens, plus the rendered name of each token that is
+/// an identifier.
+///
+/// The second component is the deviation described in the module docs: `partP`
+/// needs `prettyShow` of the identifier at the current position, and computing
+/// it once per token rather than once per (token, notation part) pair is the
+/// difference between the tokenisation being `O(n)` and the parse being
+/// `O(n * grammar)` in string building.
+pub struct Input<E> {
+    pub toks: Vec<Tok<E>>,
+    /// `Some(interned prettyShow q)` when the token is `NoPlaceholder _ e` with
+    /// `exprView e == LocalV q`.
+    pub names: Vec<Option<Symbol>>,
+}
+
+impl<E> Input<E> {
+    pub fn len(&self) -> Pos {
+        self.toks.len() as Pos
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.toks.is_empty()
+    }
+}
+
+/// Tokenises the input.
+///
+/// `parse (parseSections, p) es` upstream: if sections should be parsed then
+/// identifiers with at least two name parts are split up into several tokens,
+/// using [`PositionInName`] to record the tokens' original positions within
+/// their respective identifiers.
+pub fn to_tokens<E: IsExpr>(parse_sections: ParseSections, es: Vec<E>) -> Input<E> {
+    let mut toks = Vec::with_capacity(es.len());
+    match parse_sections {
+        ParseSections::DoNotParseSections => {
+            toks.extend(es.into_iter().map(MaybePlaceholder::no_placeholder));
+        }
+        ParseSections::ParseSections => {
+            for e in es {
+                split_expr(e, &mut toks);
+            }
+        }
+    }
+    let names = toks
+        .iter()
+        .map(|t| match t {
+            MaybePlaceholder::Placeholder(_) => None,
+            MaybePlaceholder::NoPlaceholder(_, e) => e.local_v().map(|q| intern(&q.to_string())),
+        })
+        .collect();
+    Input { toks, names }
+}
+
+/// `splitExpr`.
+fn split_expr<E: IsExpr>(e: E, out: &mut Vec<Tok<E>>) {
+    let Some(q) = e.local_v() else {
+        out.push(MaybePlaceholder::no_placeholder(e));
+        return;
+    };
+    let ns = q.qname_parts();
+    let Name::Name {
+        range,
+        in_scope,
+        parts,
+    } = ns.last().clone()
+    else {
+        out.push(MaybePlaceholder::no_placeholder(e));
+        return;
+    };
+    if parts.len() < 2 {
+        out.push(MaybePlaceholder::no_placeholder(e));
+        return;
+    }
+    // Note that the same range is used for every name part.  This is not
+    // entirely correct, but will hopefully not lead to any problems.
+    //
+    // Note also that the module qualifier, if any, is only applied to the
+    // first name part.
+    let modules: Vec<Name> = ns.init().to_vec();
+    let parts = parts.as_slice();
+    let last = parts.len() - 1;
+    let mut mods: &[Name] = &modules;
+    let mut w = PositionInName::Beginning;
+    for (i, p) in parts.iter().enumerate() {
+        let at_end = i == last;
+        match p {
+            NamePart::Hole => {
+                let pos = if at_end {
+                    PositionInName::End
+                } else {
+                    w
+                };
+                out.push(MaybePlaceholder::Placeholder(pos));
+            }
+            NamePart::Id(s) => {
+                let pos = if at_end { PositionInName::End } else { w };
+                let mut q = QName::QName(Name::Name {
+                    range: range.clone(),
+                    in_scope,
+                    parts: List1::singleton(NamePart::Id(*s)),
+                });
+                for m in mods.iter().rev() {
+                    q = QName::Qual(m.clone(), Box::new(q));
+                }
+                mods = &[];
+                out.push(MaybePlaceholder::NoPlaceholder(
+                    Some(pos),
+                    E::un_expr_view(ExprView::LocalV(q)),
+                ));
+            }
+        }
+        w = PositionInName::Middle;
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Token-level parsers                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// `placeholder p`: is the token at `pos` a placeholder at position `p`?
+pub fn placeholder<E>(input: &Input<E>, pos: Pos, p: PositionInName) -> bool {
+    matches!(input.toks.get(pos as usize), Some(MaybePlaceholder::Placeholder(p2)) if *p2 == p)
+}
+
+/// `satNoPlaceholder`: the expression at `pos`, if the token is not a
+/// placeholder.
+pub fn no_placeholder_at<E>(input: &Input<E>, pos: Pos) -> Option<&E> {
+    match input.toks.get(pos as usize) {
+        Some(MaybePlaceholder::NoPlaceholder(_, e)) => Some(e),
+        _ => None,
+    }
+}
+
+/// `partP ms s`: parse a specific (possibly qualified) identifier as a name
+/// part, returning its range.
+///
+/// `expected` is the interned `prettyShow` of the qualified name part, computed
+/// once when the grammar is built.
+pub fn part_p<E: IsExpr>(input: &Input<E>, pos: Pos, expected: Symbol) -> Option<Range> {
+    if input.names.get(pos as usize).copied().flatten()? != expected {
+        return None;
+    }
+    let e = no_placeholder_at(input, pos)?;
+    Some(e.local_v()?.range())
+}
+
+/// `atomP p`: any non-placeholder token which, if it is an identifier, passes
+/// the test.
+pub fn atom_p<E: IsExpr>(input: &Input<E>, pos: Pos, is_atom: &dyn Fn(&QName) -> bool) -> Option<&E> {
+    let e = no_placeholder_at(input, pos)?;
+    match e.local_v() {
+        Some(x) if !is_atom(x) => None,
+        _ => Some(e),
+    }
+}
+
+/// The `PositionInName` recorded on a token, if any.
+fn tok_position<E>(t: &Tok<E>) -> Option<PositionInName> {
+    match t {
+        MaybePlaceholder::Placeholder(p) => Some(*p),
+        MaybePlaceholder::NoPlaceholder(p, _) => *p,
+    }
+}
+
+/// One part of [`at_least_two_parts`]: a token that came from splitting an
+/// identifier at the given position within the name.
+///
+/// `part pos` in upstream's `atLeastTwoParts`.
+fn split_part<E: IsExpr>(
+    input: &Input<E>,
+    pos: Pos,
+    at: PositionInName,
+) -> Option<(Option<(Range, crate::concrete::name::NameInScope)>, NamePart)> {
+    let t = input.toks.get(pos as usize)?;
+    if tok_position(t) != Some(at) {
+        return None;
+    }
+    match t {
+        MaybePlaceholder::Placeholder(_) => Some((None, NamePart::Hole)),
+        MaybePlaceholder::NoPlaceholder(_, e) => match e.local_v()? {
+            QName::QName(n @ Name::Name { range, in_scope, parts }) if parts.len() == 1 => {
+                match parts.head() {
+                    NamePart::Id(s) => {
+                        let _ = n;
+                        Some((Some((range.clone(), *in_scope)), NamePart::Id(*s)))
+                    }
+                    NamePart::Hole => None,
+                }
+            }
+            _ => None,
+        },
+    }
+}
+
+/// Parses a split-up, unqualified name consisting of at least two name parts.
+///
+/// The parser does not check that underscores and other name parts alternate.
+/// The range of the resulting name is the range of the first name part that is
+/// not an underscore.
+///
+/// `atLeastTwoParts`.  Calls `k` once per way of parsing, which — since a token
+/// carries exactly one [`PositionInName`] — is at most once.
+pub fn at_least_two_parts<E: IsExpr>(
+    input: &Input<E>,
+    pos: Pos,
+    mut k: impl FnMut(Pos, Name),
+) {
+    let Some(first) = split_part(input, pos, PositionInName::Beginning) else {
+        return;
+    };
+    let mut acc = vec![first];
+    let mut i = pos + 1;
+    loop {
+        // `part End` closes the name off.
+        if let Some(last) = split_part(input, i, PositionInName::End) {
+            let mut all = acc.clone();
+            all.push(last);
+            let (range, in_scope) = all
+                .iter()
+                .find_map(|(x, _)| x.clone())
+                .expect("atLeastTwoParts: all parts are holes");
+            let parts = List1::from_vec(all.into_iter().map(|(_, p)| p).collect())
+                .expect("atLeastTwoParts: at least two parts");
+            k(
+                i + 1,
+                Name::Name {
+                    range,
+                    in_scope,
+                    parts,
+                },
+            );
+        }
+        // `many (part Middle)` continues it.
+        match split_part(input, i, PositionInName::Middle) {
+            None => return,
+            Some(p) => {
+                acc.push(p);
+                i += 1;
+            }
+        }
+    }
+}
+
+/// Parses a potentially pattern-matching binder.
+///
+/// `patternBinder`.
+pub fn pattern_binder<E: IsExpr>(input: &Input<E>, pos: Pos, mut k: impl FnMut(Pos, Binder)) {
+    // inOnePart
+    if let Some(e) = no_placeholder_at(input, pos) {
+        if let Some(b) = e.clone().pattern_view().as_ref().and_then(is_binder_p) {
+            k(pos + 1, b);
+        }
+    }
+    // mkBinder_ <$> atLeastTwoParts
+    at_least_two_parts(input, pos, |p, n| k(p, Binder::from_name(n)));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Operator parsers                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// A singleton type for `NotationKind` (except for the constructor
+/// `NoNotation`).
+///
+/// `NK k` upstream, where it is a GADT indexing the type family
+/// `OperatorType`; here it is a plain enum and the "type" it computes is the
+/// shape of the arguments [`OpMatch::build`] takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NK {
+    In,
+    Pre,
+    Post,
+    Non,
+}
+
+/// The result of parsing the "operator part" of a notation: everything
+/// upstream's `opP` closes over before the missing outer operands arrive.
+#[derive(Clone, Debug)]
+pub struct OpMatch<E> {
+    /// The fusion of the ranges of the matched identifier parts.
+    pub range: Range,
+    /// The `Left` half of upstream's `hs`: the notation's *internal* holes,
+    /// paired with the hole they fill.
+    pub normal: Vec<(MaybePlaceholder<E>, NamedArg<Ranged<usize>>)>,
+    /// The `Right` half of `hs`: the variables the notation binds.
+    pub binders: Vec<(LamBinding, Ranged<BoundVariablePosition>)>,
+}
+
+impl<E: IsExpr> OpMatch<E> {
+    /// Builds the expression for this match.  Upstream's `app`, with the outer
+    /// operands passed in rather than closed over.
+    ///
+    /// `left` is required exactly for [`NK::In`] and [`NK::Post`], `right`
+    /// exactly for [`NK::In`] and [`NK::Pre`].
+    pub fn build(
+        self,
+        sect: &SectInfo,
+        kind: NK,
+        left: Option<MaybePlaceholder<E>>,
+        right: Option<MaybePlaceholder<E>>,
+    ) -> E {
+        let OpMatch {
+            range,
+            mut normal,
+            binders,
+        } = self;
+        let leading = || {
+            (
+                left.clone().expect("opP: missing leading operand"),
+                sect.leading_hole
+                    .clone()
+                    .expect("opP: notation has no leading hole"),
+            )
+        };
+        let trailing = || {
+            (
+                right.clone().expect("opP: missing trailing operand"),
+                sect.trailing_hole
+                    .clone()
+                    .expect("opP: notation has no trailing hole"),
+            )
+        };
+        match kind {
+            NK::In => {
+                normal.insert(0, leading());
+                normal.push(trailing());
+            }
+            NK::Pre => normal.push(trailing()),
+            NK::Post => normal.insert(0, leading()),
+            NK::Non => {}
+        }
+
+        let args: Vec<NamedArg<MaybePlaceholder<OpApp<E>>>> = (0..=sect.last_hole)
+            .filter(|n| *n >= 0)
+            .map(|n| find_expr_for(&normal, &binders, n as usize))
+            .collect();
+
+        let q = sect.name.clone().set_range(range);
+
+        // If we have an operator and there is exactly one placeholder for
+        // every hole, then we only return the operator.
+        let all_placeholders = args
+            .iter()
+            .filter(|a| matches!(named_arg(a), MaybePlaceholder::Placeholder(_)))
+            .count();
+        if sect.is_operator && sect.last_hole >= 0 && all_placeholders as isize == sect.last_hole + 1
+        {
+            // Note that the information in the set `names` is thrown away here.
+            return E::un_expr_view(ExprView::LocalV(q));
+        }
+        match List1::from_vec(args) {
+            None => E::un_expr_view(ExprView::LocalV(q)),
+            Some(args) => E::un_expr_view(ExprView::OpAppV(q, sect.names.clone(), args)),
+        }
+    }
+}
+
+/// `findExprFor`.
+fn find_expr_for<E: IsExpr>(
+    normal: &[(MaybePlaceholder<E>, NamedArg<Ranged<usize>>)],
+    binders: &[(LamBinding, Ranged<BoundVariablePosition>)],
+    n: usize,
+) -> NamedArg<MaybePlaceholder<OpApp<E>>> {
+    let mut it = normal
+        .iter()
+        .filter(|(_, m)| named_arg(m).thing == n);
+    let (h, arg) = it.next().expect("findExprFor: no hole with this number");
+    assert!(it.next().is_none(), "findExprFor: duplicate hole number");
+    match h {
+        MaybePlaceholder::Placeholder(p) => {
+            set_named_arg(arg.clone(), MaybePlaceholder::Placeholder(*p))
+        }
+        MaybePlaceholder::NoPlaceholder(_, e) => {
+            let mut bs: Vec<(usize, LamBinding)> = binders
+                .iter()
+                .filter(|(_, m)| m.thing.hole_number == n)
+                .map(|(b, m)| (m.thing.var_number, b.clone()))
+                .collect();
+            bs.sort_by_key(|(v, _)| *v);
+            match List1::from_vec(bs.into_iter().map(|(_, b)| b).collect()) {
+                // No variable to bind.
+                None => set_named_arg(
+                    arg.clone(),
+                    MaybePlaceholder::no_placeholder(OpApp::Ordinary(e.clone())),
+                ),
+                Some(bs) => {
+                    let r = fuse_ranges([
+                        fuse_ranges(bs.iter().map(|b| b.range())),
+                        e.range(),
+                    ]);
+                    set_named_arg(
+                        arg.clone(),
+                        MaybePlaceholder::no_placeholder(OpApp::SyntaxBindingLambda(
+                            r,
+                            Box::new(SyntaxBindingLambda {
+                                bindings: bs,
+                                body: e.clone(),
+                            }),
+                        )),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// A continuation of [`op_p`].
+pub type OpCont<E> = K<E, OpMatch<E>>;
+
+/// Parse the "operator part" of the given notation.
+///
+/// Normal holes (but not binders) at the beginning and end are ignored.  If
+/// the notation does not contain any binders, then a section notation is
+/// allowed.
+///
+/// `opP`, minus the assembly of the result, which is [`OpMatch::build`].
+pub fn op_p<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, sect: usize, pos: Pos, k: OpCont<E>) {
+    worker(
+        run,
+        st,
+        sect,
+        0,
+        true,
+        pos,
+        OpMatch {
+            range: Range::None,
+            normal: Vec::new(),
+            binders: Vec::new(),
+        },
+        k,
+    )
+}
+
+/// `worker`.  `qualified` is upstream's `ms`: only the first identifier part of
+/// a notation may be qualified.
+fn worker<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    sect: usize,
+    idx: usize,
+    qualified: bool,
+    pos: Pos,
+    acc: OpMatch<E>,
+    k: OpCont<E>,
+) {
+    let info = &run.g.sections[sect];
+    let Some(part) = info.body.get(idx) else {
+        k(run, st, pos, &acc);
+        return;
+    };
+    match part {
+        NotationPart::IdPart(_) => {
+            let expected = if qualified {
+                info.body_parts[idx].qualified
+            } else {
+                info.body_parts[idx].bare
+            };
+            if let Some(r) = part_p(&run.input, pos, expected) {
+                let mut acc = acc;
+                acc.range = acc.range.fuse(&r);
+                worker(run, st, sect, idx + 1, false, pos + 1, acc, k);
+            }
+        }
+        NotationPart::HolePart { hole, .. } => {
+            let hole = hole.clone();
+            // `maybePlaceholder`: the placeholder alternative comes first.
+            if info.split_holes && placeholder(&run.input, pos, PositionInName::Middle) {
+                let mut acc2 = acc.clone();
+                acc2.normal.push((
+                    MaybePlaceholder::Placeholder(PositionInName::Middle),
+                    hole.clone(),
+                ));
+                worker(run, st, sect, idx + 1, qualified, pos + 1, acc2, k.clone());
+            }
+            let k2 = k.clone();
+            super::p_top(
+                run,
+                st,
+                pos,
+                std::rc::Rc::new(move |run, st, p1, e: &V<E>| {
+                    let mut acc2 = acc.clone();
+                    acc2.normal.push((
+                        MaybePlaceholder::no_placeholder((**e).clone()),
+                        hole.clone(),
+                    ));
+                    worker(run, st, sect, idx + 1, qualified, p1, acc2, k2.clone());
+                }),
+            );
+        }
+        NotationPart::WildPart(h) => {
+            let mut acc = acc;
+            acc.binders.push((
+                mk_binding(Binder::from_name(crate::concrete::name::simple_hole())),
+                h.clone(),
+            ));
+            worker(run, st, sect, idx + 1, qualified, pos, acc, k);
+        }
+        NotationPart::VarPart { position, .. } => {
+            let position = position.clone();
+            // `patternBinder` matches at most twice and consumes at least one
+            // token, so recursing directly is fine.
+            let mut results: Vec<(Pos, Binder)> = Vec::new();
+            pattern_binder(&run.input, pos, |p, b| results.push((p, b)));
+            for (p, b) in results {
+                let mut acc2 = acc.clone();
+                acc2.binders.push((mk_binding(b), position.clone()));
+                worker(run, st, sect, idx + 1, qualified, p, acc2, k.clone());
+            }
+        }
+    }
+}
+
+/// `mkBinding`: a bound variable of a notation becomes a domain-free lambda
+/// binding.
+fn mk_binding(b: Binder) -> LamBinding {
+    LamBinding::DomainFree(Box::new(default_named_arg(b)))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Application                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `mkArg` from `argsP`.
+pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
+    match e.expr_view() {
+        ExprView::HiddenArgV(e) => hide(default_arg(e)),
+        ExprView::InstanceArgV(e) => make_instance(default_arg(e)),
+        v => default_named_arg(E::un_expr_view(v)),
+    }
+}
+
+/// `app` from `appP`.
+pub fn app<E: IsExpr>(f: E, x: NamedArg<E>) -> E {
+    E::un_expr_view(ExprView::AppV(f, x))
+}
+

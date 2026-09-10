@@ -22,7 +22,7 @@
 
 use crate::parser::look_ahead::{LookAhead, LookAheadError};
 use crate::parser::monad::{LexInput, ParseError, ParseFlags, ParseState};
-use crate::parser::tokens::{IntervalWithFile, Symbol, Token};
+use crate::parser::tokens::{Symbol, Token};
 use crate::position::Interval;
 
 /// `keepComments`: should comment tokens be output?
@@ -76,7 +76,7 @@ impl<'a> ParseState<'a> {
             return Ok(None);
         }
         let end = self.lex_input();
-        let i = IntervalWithFile::new(self.src_file, Interval::new(inp.pos, end.pos));
+        let i = Interval::new(inp.pos, end.pos);
         let s = self.input[inp.offset..end.offset].to_owned();
         Ok(Some(Token::TokComment(i, s)))
     }
@@ -88,7 +88,7 @@ impl<'a> ParseState<'a> {
         self.set_lex_input(after_open);
         let mut la = LookAhead::new(self, LookAheadError::At(inp.pos, "Unterminated '{!'"));
         skip_block(&mut la, "{!", "!}")?;
-        let i = IntervalWithFile::new(self.src_file, Interval::new(inp.pos, self.pos));
+        let i = Interval::new(inp.pos, self.pos);
         Ok(Token::TokSymbol(Symbol::SymQuestionMark, i))
     }
 }

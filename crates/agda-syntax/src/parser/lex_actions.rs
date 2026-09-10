@@ -39,10 +39,8 @@ use crate::parser::string_literals::{self, LitLexError};
 use num_bigint::BigInt;
 use crate::parser::lexer::Step;
 use crate::parser::monad::{ParseError, ParseState};
-use crate::parser::tokens::{
-    IntervalWithFile, Keyword, QualifiableToken, QualifiedToken, Symbol, Token,
-};
-use crate::position::{HasRange, Interval, Position};
+use crate::parser::tokens::{Keyword, QualifiableToken, QualifiedToken, Symbol, Token};
+use crate::position::{Interval, Position, Range};
 use agda_utils::{intern, Symbol as InternedStr};
 
 /* -------------------------------------------------------------------------- */
@@ -144,7 +142,7 @@ impl<'a> ParseState<'a> {
 
     /// `withInterval`: consume `len` bytes and hand the lexeme and its interval
     /// to `f`.
-    pub fn with_interval<T>(&mut self, len: usize, f: impl FnOnce(IntervalWithFile, &'a str) -> T) -> T {
+    pub fn with_interval<T>(&mut self, len: usize, f: impl FnOnce(Interval, &'a str) -> T) -> T {
         let s = self.take_token(len);
         let i = self.parse_interval();
         f(i, s)
@@ -152,7 +150,7 @@ impl<'a> ParseState<'a> {
 
     /// `withInterval_`: consume `len` bytes and return a token built from the
     /// interval alone.
-    pub fn with_interval_<T>(&mut self, len: usize, f: impl FnOnce(IntervalWithFile) -> T) -> T {
+    pub fn with_interval_<T>(&mut self, len: usize, f: impl FnOnce(Interval) -> T) -> T {
         self.take_token(len);
         let i = self.parse_interval();
         f(i)
@@ -178,7 +176,7 @@ impl<'a> ParseState<'a> {
     pub fn literal_token(&mut self, len: usize, f: impl FnOnce(&str) -> Literal) -> Token {
         let s = self.take_token(len);
         let i = self.parse_interval();
-        Token::TokLiteral(RLiteral::new(i.range(), f(s)))
+        Token::TokLiteral(RLiteral::new(Range::interval(self.src_file, i), f(s)))
     }
 
     /// `stringToken`: the shared action behind `litString` and `litChar`.
@@ -257,24 +255,18 @@ impl<'a> ParseState<'a> {
     /// `A.`, `B.` and `x`.
     fn mk_name(
         &self,
-        i: IntervalWithFile,
+        i: Interval,
         parts: &[&str],
-    ) -> Vec<(IntervalWithFile, InternedStr)> {
+    ) -> Vec<(Interval, InternedStr)> {
         let mut out = Vec::with_capacity(parts.len());
-        let mut p0: Position = i.start();
-        let p1 = i.end();
+        let mut p0: Position = i.start;
+        let p1 = i.end;
         for (k, part) in parts.iter().enumerate() {
             if k + 1 == parts.len() {
-                out.push((
-                    IntervalWithFile::new(i.file, Interval::new(p0, p1)),
-                    intern(part),
-                ));
+                out.push((Interval::new(p0, p1), intern(part)));
             } else {
                 let p = p0.move_by_str(part).move_by('.');
-                out.push((
-                    IntervalWithFile::new(i.file, Interval::new(p0, p)),
-                    intern(part),
-                ));
+                out.push((Interval::new(p0, p), intern(part)));
                 p0 = p;
             }
         }
@@ -299,7 +291,7 @@ impl<'a> ParseState<'a> {
             1 => Ok(Token::TokId(i, intern(words[0]))),
             _ => {
                 let mut parts = self.mk_name(i, &words);
-                let (last_i, last_s) = *parts.last().expect("non-empty");
+                let (keyword, last_s) = *parts.last().expect("non-empty");
                 let qual = match last_s.as_str() {
                     // For qualified `do` we have to pretend to be a layout
                     // keyword.
@@ -313,10 +305,10 @@ impl<'a> ParseState<'a> {
                     _ => return Ok(Token::TokQId(parts)),
                 };
                 parts.pop();
-                Ok(Token::TokQual(QualifiedToken {
+                Ok(Token::TokQual_(QualifiedToken {
                     token: qual,
-                    qualifier: parts,
-                    interval: last_i,
+                    parts,
+                    keyword,
                 }))
             }
         }
@@ -387,7 +379,7 @@ mod tests {
 
     #[test]
     fn post_token_rewrites_unicode_symbols() {
-        let i = IntervalWithFile::from_positions(SrcFile::NONE, Position::START, Position::START);
+        let i = Interval::from_positions(Position::START, Position::START);
         let id = |s: &str| Token::TokId(i, intern(s));
         assert_eq!(
             post_token(id("λ")),
@@ -409,17 +401,13 @@ mod tests {
     #[test]
     fn mk_name_includes_the_trailing_dot() {
         let s = state("A.B.x");
-        let i = IntervalWithFile::from_positions(
-            SrcFile::NONE,
-            Position::new(1, 1, 1),
-            Position::new(6, 1, 6),
-        );
+        let i = Interval::from_positions(Position::new(1, 1, 1), Position::new(6, 1, 6));
         let parts = s.mk_name(i, &["A", "B", "x"]);
         assert_eq!(parts.len(), 3);
         // "A." spans columns 1..3, "B." 3..5, "x" 5..6.
-        assert_eq!((parts[0].0.start().col, parts[0].0.end().col), (1, 3));
-        assert_eq!((parts[1].0.start().col, parts[1].0.end().col), (3, 5));
-        assert_eq!((parts[2].0.start().col, parts[2].0.end().col), (5, 6));
+        assert_eq!((parts[0].0.start.col, parts[0].0.end.col), (1, 3));
+        assert_eq!((parts[1].0.start.col, parts[1].0.end.col), (3, 5));
+        assert_eq!((parts[2].0.start.col, parts[2].0.end.col), (5, 6));
         assert_eq!(parts[2].1.as_str(), "x");
     }
 
@@ -429,8 +417,8 @@ mod tests {
         let lexeme = s.take_token(3);
         assert_eq!(lexeme, "abc");
         let i = s.parse_interval();
-        assert_eq!(i.start().col, 1);
-        assert_eq!(i.end().col, 4);
+        assert_eq!(i.start.col, 1);
+        assert_eq!(i.end.col, 4);
         assert_eq!(s.prev_token, "abc");
         assert_eq!(s.rest(), " def");
     }

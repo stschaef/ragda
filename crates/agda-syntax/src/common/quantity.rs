@@ -17,6 +17,7 @@ use super::support::{
     Comparable, LeftClosedPOMonoid, Null, POAny, POEQ, POGT, POLT, POMonoid, POSemigroup,
     PartialOrdering,
 };
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::{UnderAddition, UnderComposition};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -115,6 +116,12 @@ macro_rules! quantity_origin_instances {
                 })
             }
         }
+
+        impl Pretty for $t {
+            fn pretty(&self) -> Doc {
+                text_non_empty(&self.to_string())
+            }
+        }
     };
 }
 
@@ -169,6 +176,12 @@ impl Comparable for Quantity {
                 _ => POAny,
             }
         }
+    }
+}
+
+impl Pretty for Quantity {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
     }
 }
 
@@ -318,8 +331,8 @@ pub fn is_quantity_omega<A: LensQuantity>(a: &A) -> bool {
 }
 
 /// `prettyQuantity`: prefix `doc` with the quantity annotation.
-pub fn pretty_quantity<A: LensQuantity>(a: &A, doc: &str) -> String {
-    super::support::hsep2(&a.get_quantity().to_string(), doc)
+pub fn pretty_quantity<A: LensQuantity>(a: &A, doc: Doc) -> Doc {
+    a.get_quantity().pretty().beside_sp(doc)
 }
 
 /// A lens to access the `Quantity` attribute in data structures.
@@ -505,6 +518,12 @@ impl KillRange for Erased {
     }
 }
 
+impl Pretty for Erased {
+    fn pretty(&self) -> Doc {
+        self.as_quantity().pretty()
+    }
+}
+
 impl std::fmt::Display for Erased {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.as_quantity())
@@ -512,7 +531,7 @@ impl std::fmt::Display for Erased {
 }
 
 /// `prettyErased`.
-pub fn pretty_erased(e: &Erased, doc: &str) -> String {
+pub fn pretty_erased(e: &Erased, doc: Doc) -> Doc {
     pretty_quantity(&e.as_quantity(), doc)
 }
 
@@ -655,8 +674,10 @@ mod tests {
             "@1"
         );
         assert_eq!(top_quantity().to_string(), "");
-        assert_eq!(pretty_quantity(&zero_quantity(), "x"), "@0 x");
-        assert_eq!(pretty_quantity(&top_quantity(), "x"), "x");
+        use crate::common::pretty::{render, text};
+        let render_q = |q: &Quantity| render(&pretty_quantity(q, text("x")));
+        assert_eq!(render_q(&zero_quantity()), "@0 x");
+        assert_eq!(render_q(&top_quantity()), "x");
     }
 
     #[test]

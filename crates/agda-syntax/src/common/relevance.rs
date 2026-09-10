@@ -6,6 +6,7 @@
 use super::support::{
     comparable_ord, Comparable, LeftClosedPOMonoid, Null, POMonoid, POSemigroup, PartialOrdering,
 };
+use super::pretty::{render, text_non_empty, Doc, Pretty};
 use super::{UnderAddition, UnderComposition};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 use std::cmp::Ordering;
@@ -145,6 +146,18 @@ origin_range_instances!(
     OShIrrShIrr,
     OShIrrShapeIrrelevant
 );
+
+macro_rules! pretty_via_display {
+    ($($t:ty),* $(,)?) => {$(
+        impl Pretty for $t {
+            fn pretty(&self) -> Doc {
+                text_non_empty(&self.to_string())
+            }
+        }
+    )*};
+}
+
+pretty_via_display!(OriginRelevant, OriginIrrelevant, OriginShapeIrrelevant, Relevance);
 
 impl std::fmt::Display for OriginRelevant {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -472,12 +485,12 @@ pub fn shape_irrelevant_to_irrelevant(rel: Relevance) -> Relevance {
 
 /// `prettyRelevance`: prefix `doc` with the relevance annotation, without a
 /// separating space when the annotation ends in a dot.
-pub fn pretty_relevance<A: LensRelevance>(a: &A, doc: &str) -> String {
-    let d = a.get_relevance().to_string();
-    if d.ends_with('.') {
-        format!("{d}{doc}")
+pub fn pretty_relevance<A: LensRelevance>(a: &A, doc: Doc) -> Doc {
+    let d = a.get_relevance().pretty();
+    if render(&d).ends_with('.') {
+        d.beside(doc)
     } else {
-        super::support::hsep2(&d, doc)
+        d.beside_sp(doc)
     }
 }
 
@@ -620,11 +633,13 @@ mod tests {
             "@relevant"
         );
         // No space after a trailing dot.
-        assert_eq!(pretty_relevance(&irrelevant(), "x"), ".x");
-        assert_eq!(pretty_relevance(&shape_irrelevant(), "x"), "..x");
-        assert_eq!(pretty_relevance(&relevant(), "x"), "x");
+        use crate::common::pretty::text;
+        let p = |r: &Relevance| render(&pretty_relevance(r, text("x")));
+        assert_eq!(p(&irrelevant()), ".x");
+        assert_eq!(p(&shape_irrelevant()), "..x");
+        assert_eq!(p(&relevant()), "x");
         assert_eq!(
-            pretty_relevance(&Relevance::Irrelevant(OriginIrrelevant::OIrrIrr(range(1, 2))), "x"),
+            p(&Relevance::Irrelevant(OriginIrrelevant::OIrrIrr(range(1, 2)))),
             "@irr x"
         );
     }

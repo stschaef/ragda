@@ -1,0 +1,351 @@
+//! Mirrors `Agda.Syntax.Scope.Operator`: computing the scope of the names that
+//! are relevant to parsing some raw expression.
+//!
+//! # Deviation from the Haskell original
+//!
+//! `localNames` is `ScopeM ([QName], [NewNotation])` upstream, but the monad is
+//! used only for a `reportS "scope.operators"` debug printout.  It is a pure
+//! function here; a caller in the scope monad can do the reporting itself.
+//!
+//! [`OperatorScope`] itself is declared in [`super::base`], as upstream
+//! declares it in `Scope.Base` and merely re-exports it here.
+
+use super::base::{KindsOfNames, OperatorScope, Scope, ScopeInfo, CON_LIKE_NAME_KINDS};
+use crate::abstract_syntax::name::{AbstractModule, AbstractName, KindOfName, Name};
+use crate::common::{DisplayLHS, ExprKind};
+use crate::concrete::name::{Name as CName, NameParts, QName as CQName};
+use crate::notation::{merge_notations, names_to_notation, NewNotation, NotationPart};
+use agda_utils::List1;
+use im::OrdMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Looking up all name parts of a `QName`.  `namePartScopeLookup`.
+pub fn name_part_scope_lookup(
+    q: &CQName,
+    scope: &ScopeInfo,
+) -> Vec<OrdMap<CName, List1<AbstractName>>> {
+    let all_scopes: Vec<Scope> = {
+        let current = scope.module_scope(&scope.current).clone();
+        let mut v = vec![current.clone()];
+        v.extend(
+            current
+                .parents
+                .iter()
+                .map(|m| scope.module_scope(m).clone()),
+        );
+        v
+    };
+
+    // 1. Finding a name in the current scope and its parents.
+    let mut out: Vec<OrdMap<CName, List1<AbstractName>>> = Vec::new();
+    for s in &all_scopes {
+        out.extend(find_name(scope, q, s));
+    }
+
+    // 2. Finding a name in the imports belonging to an initial part of the
+    //    qualifier.
+    for (m, x) in split_name(q) {
+        for s in &all_scopes {
+            if let Some(m) = s.imports.get(&m) {
+                let s2 = scope.module_scope(m).clone().restrict_private();
+                out.extend(find_name(scope, &x, &s2));
+            }
+        }
+    }
+    out
+}
+
+fn find_name(
+    scope: &ScopeInfo,
+    q0: &CQName,
+    s: &Scope,
+) -> Vec<OrdMap<CName, List1<AbstractName>>> {
+    match q0 {
+        CQName::QName(x) => {
+            let mut out = Vec::new();
+            for n in x.string_parts() {
+                for ns in s.name_spaces.iter() {
+                    if let Some(m) = ns.name_parts.get(&n) {
+                        out.push(m.clone());
+                    }
+                }
+            }
+            out
+        }
+        CQName::Qual(x, q) => {
+            let mut out = Vec::new();
+            for (a, _) in s.find_name_in_scope::<AbstractModule>(x) {
+                if let Some(s2) = scope.modules.get(&a.name) {
+                    let s2 = s2.clone().restrict_private();
+                    out.extend(find_name(scope, q, &s2));
+                }
+            }
+            out
+        }
+    }
+}
+
+/// `splitName X.Y.Z = [(X, Y.Z), (X.Y, Z)]`.
+fn split_name(q: &CQName) -> Vec<(CQName, CQName)> {
+    match q {
+        CQName::QName(_) => Vec::new(),
+        CQName::Qual(x, q) => {
+            let mut out = vec![(CQName::QName(x.clone()), (**q).clone())];
+            out.extend(
+                split_name(q)
+                    .into_iter()
+                    .map(|(m, r)| (CQName::Qual(x.clone(), Box::new(m)), r)),
+            );
+            out
+        }
+    }
+}
+
+/// `getOperatorScope`.
+pub fn get_operator_scope(names: &BTreeSet<CQName>, scope: &ScopeInfo) -> OperatorScope {
+    let name_list: Vec<CQName> = names.iter().cloned().collect();
+
+    // Every name, and every individual identifier part of every name.
+    let name_part_set: BTreeSet<NameParts> = {
+        fn get_parts(q: &CQName) -> NameParts {
+            match q {
+                CQName::QName(x) => x.name_parts(),
+                CQName::Qual(_, x) => get_parts(x),
+            }
+        }
+        let mut acc = BTreeSet::new();
+        for x in &name_list {
+            let parts = get_parts(x);
+            acc.insert(parts.clone());
+            for p in parts.iter() {
+                if let Some(s) = p.id() {
+                    acc.insert(List1::singleton(crate::concrete::name::NamePart::Id(s)));
+                }
+            }
+        }
+        acc
+    };
+
+    // Look the name up as a full identifier.
+    let mut full_name_lookups: Vec<(CQName, List1<AbstractName>)> = Vec::new();
+    for qname in &name_list {
+        let as_: Vec<AbstractName> = scope.scope_lookup(qname);
+        if let Some(as_) = List1::from_vec(as_) {
+            full_name_lookups.push((qname.clone(), as_));
+        }
+    }
+
+    fn requalify(qn: &CQName, n: CName) -> CQName {
+        match qn {
+            CQName::QName(_) => CQName::QName(n),
+            CQName::Qual(x, qn) => CQName::Qual(x.clone(), Box::new(requalify(qn, n))),
+        }
+    }
+
+    // Look every part of a name up as an operator/notation part.
+    let mut name_part_lookups: Vec<(CQName, List1<AbstractName>)> = Vec::new();
+    for qname in &name_list {
+        for m in name_part_scope_lookup(qname, scope) {
+            for (name, as_) in m.iter() {
+                name_part_lookups.push((requalify(qname, name.clone()), as_.clone()));
+            }
+        }
+    }
+
+    let (locals, has_local_op) = go_locals(&scope.locals, &name_part_set);
+
+    if name_part_lookups.is_empty() && !has_local_op {
+        OperatorScope {
+            has_ops: false,
+            scope: from_list_with_union(full_name_lookups),
+            locals,
+        }
+    } else {
+        let mut all = full_name_lookups;
+        all.extend(name_part_lookups);
+        OperatorScope {
+            has_ops: true,
+            scope: from_list_with_union(all),
+            locals,
+        }
+    }
+}
+
+/// `Map.fromListWith (flip List1.union)`: earlier entries come first.
+fn from_list_with_union(
+    xs: Vec<(CQName, List1<AbstractName>)>,
+) -> BTreeMap<CQName, List1<AbstractName>> {
+    let mut m: BTreeMap<CQName, List1<AbstractName>> = BTreeMap::new();
+    for (k, v) in xs {
+        match m.remove(&k) {
+            None => {
+                m.insert(k, v);
+            }
+            Some(old) => {
+                m.insert(k, super::base::list1_union(old, v));
+            }
+        }
+    }
+    m
+}
+
+/// `goLocals`: keep the local variables whose name, or one of whose operator
+/// or notation parts, is relevant to the expression being parsed.  The `bool`
+/// says whether any of the kept locals is an operator.
+fn go_locals(
+    ls: &super::base::LocalVars,
+    name_part_set: &BTreeSet<NameParts>,
+) -> (Vec<(CName, Name)>, bool) {
+    fn go(
+        ls: &[(CName, super::base::LocalVar)],
+        seen: &mut BTreeSet<CName>,
+        name_part_set: &BTreeSet<NameParts>,
+    ) -> (Vec<(CName, Name)>, bool) {
+        let Some(((x, a), rest)) = ls.split_first() else {
+            return (Vec::new(), false);
+        };
+        if seen.contains(x) {
+            return go(rest, seen, name_part_set);
+        }
+        let Some(a) = a.not_shadowed_local().cloned() else {
+            return go(rest, seen, name_part_set);
+        };
+        let go_name_part = |p: &crate::concrete::name::NamePart| match p.id() {
+            Some(s) => {
+                name_part_set.contains(&List1::singleton(
+                    crate::concrete::name::NamePart::Id(s),
+                ))
+            }
+            None => false,
+        };
+        let go_not_part = |p: &NotationPart| match p {
+            NotationPart::IdPart(s) => name_part_set.contains(&List1::singleton(
+                crate::concrete::name::NamePart::Id(s.thing),
+            )),
+            _ => false,
+        };
+        let not = &a.fixity.notation;
+        let parts = x.name_parts();
+        let any_op = (parts.iter().any(|p| p.is_hole()) && parts.iter().any(go_name_part))
+            || not.iter().any(go_not_part);
+        let any_name = name_part_set.contains(&parts);
+        seen.insert(x.clone());
+        let (ls2, any_op2) = go(rest, seen, name_part_set);
+        let any_op_out = any_op || any_op2;
+        let mut out = Vec::with_capacity(ls2.len() + 1);
+        if any_op || any_name {
+            out.push((x.clone(), a));
+        }
+        out.extend(ls2);
+        (out, any_op_out)
+    }
+    let mut seen = BTreeSet::new();
+    go(ls, &mut seen, name_part_set)
+}
+
+/// `getDefinedNames'`: all defined names in scope and their
+/// fixities/notations.
+///
+/// Overloaded names (constructors) can have several fixities/notations, which
+/// are merged with [`merge_notations`] (Agda issue #1194).  A name is included
+/// if *any* of its resolvents matches, not only the first, since one concrete
+/// name can be both `defined` and `constructor` (issue #822).
+pub fn get_defined_names_(
+    f: impl Fn(&AbstractName) -> bool,
+    op_scope: &OperatorScope,
+) -> Vec<List1<NewNotation>> {
+    op_scope
+        .scope
+        .iter()
+        .filter(|(_, ds)| ds.iter().any(|d| f(d)))
+        .map(|(x, ds)| {
+            merge_notations(
+                ds.clone()
+                    .map(|d| names_to_notation(x.clone(), d.name.name.clone())),
+            )
+        })
+        .collect()
+}
+
+/// `getDefinedNames`.
+pub fn get_defined_names(
+    kinds: &KindsOfNames,
+    op_scope: &OperatorScope,
+) -> Vec<List1<NewNotation>> {
+    get_defined_names_(|a| filter_by_kind(kinds, a), op_scope)
+}
+
+/// `filterByKind`.
+pub fn filter_by_kind(kinds: &KindsOfNames, a: &AbstractName) -> bool {
+    kinds.contains(a.kind)
+}
+
+/// `localNames`: all names (first component) and operators/notations (second
+/// component) in scope.
+///
+/// For a pattern, only constructor-like names are returned.
+pub fn local_names(
+    k: ExprKind,
+    top: Option<&CQName>,
+    op_scope: &OperatorScope,
+) -> (Vec<CQName>, Vec<NewNotation>) {
+    // The filter for the names we consider.
+    let kinds = {
+        let mut ks = vec![KindOfName::FldName];
+        ks.extend_from_slice(CON_LIKE_NAME_KINDS);
+        KindsOfNames::some(ks)
+    };
+    let f = |a: &AbstractName| -> bool {
+        match k {
+            ExprKind::IsExpr => true,
+            // #8228: non-constructor-like operators are useful in DISPLAY
+            // pragmas.
+            ExprKind::IsPattern(DisplayLHS::YesDisplayLHS) => true,
+            ExprKind::IsPattern(DisplayLHS::NoDisplayLHS) => {
+                // Issue #7722: return only the constructor-like operators,
+                // otherwise the pattern parser blows up.  The name under
+                // definition (`top`) is kept in regardless.
+                let fk = filter_by_kind(&kinds, a);
+                match top {
+                    None => fk,
+                    Some(y) => y.unqualify() == a.name.name.concrete || fk,
+                }
+            }
+        }
+    };
+
+    let defs = get_defined_names_(f, op_scope);
+
+    let local_nots: Vec<NewNotation> = op_scope
+        .locals
+        .iter()
+        .map(|(x, y)| names_to_notation(CQName::QName(x.clone()), y.clone()))
+        .collect();
+    let local_names_: Vec<CQName> = local_nots.iter().map(|n| n.name.clone()).collect();
+    let other_nots: Vec<NewNotation> = defs
+        .into_iter()
+        .flat_map(|ns| {
+            ns.into_vec()
+                .into_iter()
+                .filter(|n| !local_names_.contains(&n.name))
+        })
+        .collect();
+
+    let mut names = Vec::new();
+    let mut notations = Vec::new();
+    for n in local_nots.into_iter().chain(other_nots) {
+        names.push(n.name.clone());
+        if !n.notation.is_empty() {
+            notations.push(n.use_default_fixity());
+        }
+    }
+    (names, notations)
+}
+
+/// The kinds of names an operator scope must contain for a name to be usable
+/// as a constructor in a pattern.  Shared with [`local_names`].
+pub fn con_like_kinds_with_fields() -> KindsOfNames {
+    let mut ks = vec![KindOfName::FldName];
+    ks.extend_from_slice(CON_LIKE_NAME_KINDS);
+    KindsOfNames::some(ks)
+}

@@ -3,6 +3,7 @@
 use super::arg::{default_arg_info, Arg, ArgInfo};
 use super::hiding::{same_hiding, visible, LensHiding};
 use super::origin::{Origin, WithOrigin};
+use super::pretty::{mparens, sep, text, Doc, Pretty};
 use super::ranged::Ranged;
 use super::support::Decoration;
 use crate::position::{HasRange, KillRange, Range, SetRange};
@@ -147,11 +148,17 @@ impl<N, A: LensHiding> LensHiding for Named<N, A> {
     }
 }
 
-impl<E: std::fmt::Display> std::fmt::Display for Named_<E> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<E: Pretty> Pretty for Named_<E> {
+    fn pretty_prec(&self, p: i32) -> Doc {
         match bare_name_of(self) {
-            Some(s) => write!(f, "{} = {}", s.as_str(), self.thing),
-            None => write!(f, "{}", self.thing),
+            Some(s) => mparens(
+                p > 0,
+                sep([
+                    text(s.as_str()).beside_sp(text("=")),
+                    self.thing.pretty(),
+                ]),
+            ),
+            None => self.thing.pretty_prec(p),
         }
     }
 }
@@ -458,11 +465,12 @@ mod tests {
     }
 
     #[test]
-    fn display_shows_the_name_when_there_is_one() {
+    fn printing_shows_the_name_when_there_is_one() {
+        use super::super::pretty::pretty_show;
         let mut a: Named_<u8> = unnamed(4);
-        assert_eq!(a.to_string(), "4");
+        assert_eq!(pretty_show(&a), "4");
         a.set_name_of(Some(name("x")));
-        assert_eq!(a.to_string(), "x = 4");
+        assert_eq!(pretty_show(&a), "x = 4");
     }
 
     #[test]

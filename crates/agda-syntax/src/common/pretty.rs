@@ -1510,6 +1510,12 @@ impl<T: Pretty> Pretty for List1<T> {
     }
 }
 
+impl<T: Pretty + ?Sized> Pretty for &T {
+    fn pretty_prec(&self, p: i32) -> Doc {
+        (**self).pretty_prec(p)
+    }
+}
+
 impl<T: Pretty + ?Sized> Pretty for Box<T> {
     fn pretty_prec(&self, p: i32) -> Doc {
         (**self).pretty_prec(p)
@@ -2080,4 +2086,631 @@ fn show_double(x: f64) -> String {
         out.push_str(&(e - 1).to_string());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::position::{Interval as Iv, Position as Pn, Range as Rg, SrcFile};
+
+    /// Shorthand for the annotated documents Agda actually uses.
+    fn t(s: &str) -> Doc {
+        text(s)
+    }
+
+    fn ts(ss: &[&str]) -> Vec<Doc> {
+        ss.iter().map(|s| t(s)).collect()
+    }
+
+    /* -- representation ---------------------------------------------------- */
+
+    #[test]
+    fn a_document_is_a_small_handle() {
+        // `Empty`/`NoDoc` are constructor tags, everything else is one
+        // refcounted node, so a `Doc` is a pointer plus a discriminant and
+        // cloning never walks the tree.
+        assert_eq!(std::mem::size_of::<Doc>(), 16);
+        assert_eq!(std::mem::size_of::<Doc<()>>(), 16);
+        // `text` is one node for the whole string, not one per character.
+        let d: Doc = t("a rather long piece of text");
+        match d.kind() {
+            Kind::TextBeside(AnnotDetails::NoAnnot(TextDetails::Str(s), w), rest) => {
+                assert_eq!(&**s, "a rather long piece of text");
+                assert_eq!(*w, 27);
+                assert!(rest.is_empty());
+            }
+            _ => panic!("text should be a single TextBeside node"),
+        }
+        // A single character does not allocate a string at all.
+        let c: Doc = char('(');
+        assert!(matches!(
+            c.kind(),
+            Kind::TextBeside(AnnotDetails::NoAnnot(TextDetails::Chr('('), 1), _)
+        ));
+    }
+
+    #[test]
+    fn text_width_counts_characters_not_bytes() {
+        // Agda's messages are full of `→` and `₁`; Haskell's `length` counts
+        // characters, so the widths that drive the layout must too.
+        let d: Doc = t("→ Set₁");
+        match d.kind() {
+            Kind::TextBeside(s, _) => assert_eq!(s.size(), 6),
+            _ => unreachable!(),
+        }
+        assert_eq!("→ Set₁".len(), 10, "…and it is 10 bytes");
+    }
+
+    /* -- the layout algorithm ---------------------------------------------- */
+
+    #[test]
+    fn dollar_dollar_overlaps_when_the_nesting_leaves_room() {
+        // The documented behaviour of `$$`: `text "hi" $$ nest 5 (text "there")`
+        // lays out as `hi   there`, because the last line of the left operand
+        // stops before the first line of the right one begins.
+        assert_eq!(render(&t("hi").above(nest(5, t("there")))), "hi   there");
+        // `$+$` never overlaps.
+        assert_eq!(
+            render(&t("hi").above_no_overlap(nest(5, t("there")))),
+            "hi\n     there"
+        );
+        // Exactly no room: the indentation equals the width of the left line.
+        assert_eq!(render(&t("hi").above(nest(2, t("there")))), "hi\n  there");
+        // Not enough room: no overlap either.
+        assert_eq!(
+            render(&t("hello").above(nest(2, t("there")))),
+            "hello\n  there"
+        );
+    }
+
+    #[test]
+    fn nest_accumulates_and_distributes() {
+        // `nest k (nest k' x) = nest (k+k') x`.
+        assert_eq!(render(&nest(2, nest(3, t("x")))), "     x");
+        // `nest k empty = empty`.
+        assert!(nest(4, empty::<Aspects>()).is_empty());
+        // Accumulation down a chain of `$$`s, each of which overlaps.
+        let d = nest(
+            2,
+            t("a").above(nest(2, t("b").above(nest(2, t("c"))))),
+        );
+        assert_eq!(render(&d), "  a b c");
+        // A negative nest can pull a line back out to the margin.
+        assert_eq!(render(&t("aaaa").above(nest(-2, t("b")))), "aaaa\nb");
+        // `x <> nest k y = x <> y` when `x` is non-empty: `<>` eats nests.
+        assert_eq!(render(&t("abc").beside(nest(10, t("d")))), "abcd");
+    }
+
+    #[test]
+    fn sep_is_hsep_when_it_fits_and_vcat_when_it_does_not() {
+        assert_eq!(render(&sep(ts(&["alpha", "beta", "gamma"]))), "alpha beta gamma");
+        let long = sep(ts(&[&"x".repeat(40), &"y".repeat(40), &"z".repeat(40)]));
+        assert_eq!(
+            render(&long),
+            format!("{}\n{}\n{}", "x".repeat(40), "y".repeat(40), "z".repeat(40))
+        );
+    }
+
+    #[test]
+    fn sep_switches_at_the_ribbon_width_not_the_line_width() {
+        // The default style is 100 columns with 1.5 ribbons per line, so the
+        // ribbon — the part of a line that is not indentation — is
+        // `round (100 / 1.5) = 67` columns.  `nicest1` measures against
+        // `min lineLength ribbonLength`, so 67 is what decides the break, even
+        // though there are 100 columns available.
+        assert_eq!(Style::default().ribbon_length(), 67);
+        let fits = sep(ts(&[&"a".repeat(30), &"b".repeat(36)]));
+        assert_eq!(render(&fits).lines().count(), 1, "30 + 1 + 36 = 67");
+        let does_not = sep(ts(&[&"a".repeat(30), &"b".repeat(37)]));
+        assert_eq!(render(&does_not).lines().count(), 2, "68 > 67");
+    }
+
+    #[test]
+    fn nesting_a_sep_shifts_where_it_breaks() {
+        let d = nest(4, sep(ts(&[&"a".repeat(40), &"b".repeat(40)])));
+        assert_eq!(
+            render(&d),
+            format!("    {}\n    {}", "a".repeat(40), "b".repeat(40))
+        );
+    }
+
+    #[test]
+    fn hang_is_sep_of_the_head_and_the_nested_body() {
+        assert_eq!(render(&hang(t("foo"), 2, t("bar"))), "foo bar");
+        assert_eq!(
+            render(&hang(t("foo"), 2, t(&"b".repeat(80)))),
+            format!("foo\n  {}", "b".repeat(80))
+        );
+        // A multi-line body always hangs, because `oneLiner` rejects it.
+        let d = hang(t("case x of"), 2, vcat(ts(&["a -> 1", "b -> 2"])));
+        assert_eq!(render(&d), "case x of\n  a -> 1\n  b -> 2");
+        // `<?>` is `hang _ 2 _`.
+        assert_eq!(render(&t("foo").hang_2(t("bar"))), "foo bar");
+    }
+
+    #[test]
+    fn fsep_reflows_a_paragraph_at_the_ribbon_width() {
+        let d = fsep(pwords(
+            "the quick brown fox jumps over the lazy dog and keeps on running \
+             past the end of the line to force a break",
+        ));
+        assert_eq!(
+            render(&d),
+            "the quick brown fox jumps over the lazy dog and keeps on running\n\
+             past the end of the line to force a break"
+        );
+        // `fwords` is exactly this.
+        assert_eq!(render(&d), render(&fwords(
+            "the quick brown fox jumps over the lazy dog and keeps on running \
+             past the end of the line to force a break"
+        )));
+    }
+
+    #[test]
+    fn fsep_fills_greedily_and_cannot_break_a_word() {
+        // 60 + 1 + 6 = 67 fits exactly; the next word starts a new line.
+        let d = fsep(vec![t(&"a".repeat(60)), t("bbbbbb"), t("c")]);
+        assert_eq!(render(&d), format!("{} bbbbbb\nc", "a".repeat(60)));
+        // A word wider than the whole line still goes out in one piece, on a
+        // line of its own.
+        let w = "w".repeat(120);
+        let d = fsep(vec![t("short"), t(&w), t("tail")]);
+        assert_eq!(render(&d), format!("short\n{w}\ntail"));
+    }
+
+    #[test]
+    fn fcat_packs_without_separating_spaces() {
+        let d = fcat(pwords(
+            "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll \
+             mmmm nnnn oooo pppp qqqq",
+        ));
+        assert_eq!(
+            render(&d),
+            "aaaabbbbccccddddeeeeffffgggghhhhiiiijjjjkkkkllllmmmmnnnnoooopppp\nqqqq"
+        );
+    }
+
+    #[test]
+    fn empty_is_absorbed_but_the_empty_string_is_a_line() {
+        // `empty` disappears from list combinators and from the operators.
+        assert_eq!(render(&vcat(vec![t("a"), empty(), t("b")])), "a\nb");
+        assert_eq!(render(&hsep(vec![t("a"), empty(), t("b"), empty()])), "a b");
+        assert_eq!(render(&empty::<Aspects>().beside(t("cd"))), "cd");
+        assert_eq!(render(&t("ab").beside_sp(empty())), "ab");
+        // `text ""` is one line high and zero wide, so it *does* show up.
+        assert_eq!(render(&vcat(vec![t("a"), t(""), t("b")])), "a\n\nb");
+        assert_eq!(render(&vsep(vec![t("a"), t("b")])), "a\n\nb");
+    }
+
+    #[test]
+    fn the_doc_calculus_laws() {
+        // <m1> (text s <> x) $$ y
+        assert_eq!(render(&t("abc").beside(t("de")).above(t("xyz"))), "abcde\nxyz");
+        // <m2> (x $$ y) <> z = x $$ (y <> z), for non-empty y.
+        assert_eq!(render(&t("a").above(t("b")).beside(t("c"))), "a\nbc");
+        // <t1> text s <> text t = text (s ++ t)
+        assert_eq!(render(&t("ab").beside(t("cd"))), render(&t("abcd")));
+        // <n1> nest 0 x = x
+        assert_eq!(render(&nest(0, t("x"))), "x");
+    }
+
+    #[test]
+    fn a_union_survives_being_combined_with_more_material() {
+        // The choice `sep` makes is still open when the result is put beside or
+        // above something else; the vertical branch wins here either way.
+        let s = sep(ts(&[&"a".repeat(40), &"b".repeat(40)]));
+        assert_eq!(
+            render(&s.clone().beside(t("!"))),
+            format!("{}\n{}!", "a".repeat(40), "b".repeat(40))
+        );
+        assert_eq!(
+            render(&s.above(t("tail"))),
+            format!("{}\n{}\ntail", "a".repeat(40), "b".repeat(40))
+        );
+    }
+
+    #[test]
+    fn punctuate_puts_the_separator_after_all_but_the_last() {
+        assert_eq!(
+            render(&fsep(punctuate(t(","), ts(&["one", "two", "three", "four", "five"])))),
+            "one, two, three, four, five"
+        );
+        assert_eq!(
+            render(&vcat(punctuate(t(";"), ts(&["one", "two", "three"])))),
+            "one;\ntwo;\nthree"
+        );
+        assert_eq!(render(&fsep(punctuate(t(","), ts(&["only"])))), "only");
+        assert!(punctuate(t(","), Vec::<Doc>::new()).is_empty());
+    }
+
+    #[test]
+    fn the_other_rendering_modes() {
+        let d = t("one").above(nest(5, t("two"))).beside(t("!"));
+        assert_eq!(render(&d), "one  two!");
+        // OneLineMode turns newlines into spaces and ignores the width.
+        let wide = sep(ts(&[&"a".repeat(40), &"b".repeat(40)]));
+        assert_eq!(
+            render_style(Style::one_line(), &wide),
+            format!("{} {}", "a".repeat(40), "b".repeat(40))
+        );
+        // LeftMode keeps explicit newlines but drops indentation.
+        let left = Style {
+            mode: Mode::LeftMode,
+            ..Style::default()
+        };
+        assert_eq!(render_style(left, &nest(8, vcat(ts(&["a", "b"])))), "a\nb");
+    }
+
+    /* -- annotations -------------------------------------------------------- */
+
+    #[test]
+    fn annotations_are_zero_width_and_do_not_move_the_breaks() {
+        let plain = fsep(vec![t(&"a".repeat(60)), t("bbbbbb"), t("c")]);
+        let fancy = fsep(vec![
+            hl_string(t(&"a".repeat(60))),
+            hl_keyword(t("bbbbbb")),
+            t("c"),
+        ]);
+        assert_eq!(render(&plain), render(&fancy));
+    }
+
+    #[test]
+    fn a_null_aspects_does_not_produce_an_annotation_node() {
+        let d = annotate(Aspects::empty(), t("x"));
+        let (_, spans) = render_spans(&d);
+        assert!(spans.is_empty(), "null Aspects are skipped");
+        let d = annotate_aspect(Aspect::Keyword, t("x"));
+        let (_, spans) = render_spans(&d);
+        assert_eq!(spans.len(), 1);
+    }
+
+    #[test]
+    fn render_decorated_brackets_each_annotated_region() {
+        let d: Doc<()> = text::<()>("a")
+            .beside(text::<()>("b").annotate_with(Rc::new(())))
+            .beside(text::<()>("c"))
+            .annotate_with(Rc::new(()));
+        assert_eq!(
+            render_decorated(&d, |_| "<".to_string(), |_| ">".to_string()),
+            "<a<b>c>"
+        );
+    }
+
+    #[test]
+    fn render_spans_reports_offsets_ordered_by_where_regions_open() {
+        let d: Doc<()> = text::<()>("a")
+            .beside(text::<()>("b").annotate_with(Rc::new(())))
+            .annotate_with(Rc::new(()));
+        let (s, spans) = render_spans(&d);
+        assert_eq!(s, "ab");
+        let got: Vec<(i32, i32)> = spans.iter().map(|x| (x.start, x.length)).collect();
+        assert_eq!(got, vec![(0, 2), (1, 1)]);
+    }
+
+    /* -- golden files ------------------------------------------------------- */
+
+    /// `hsep [ <range> <> ":", "error:", brackets (text <code>) ]`, the header
+    /// `Agda.TypeChecking.Errors.prettyTCM` puts on every type error.
+    fn err_header(loc: &str, code: &str) -> Doc {
+        hsep(vec![
+            t(loc).beside(t(":")),
+            t("error:"),
+            brackets(t(code)),
+        ])
+    }
+
+    const WITH_ABSTRACTION_URL: &str = "https://agda.readthedocs.io/en/v2.9.0/\
+         language/with-abstraction.html#ill-typed-with-abstractions";
+
+    /// The `UnequalTerms` error inside a `CheckWithFunctionType` call, which is
+    /// what a good handful of `test/Fail/*.err` files are.
+    ///
+    /// * `Agda.TypeChecking.Conversion.Errors` builds the `vcat`;
+    /// * `Agda.TypeChecking.Pretty.Call` builds the `fsep`;
+    /// * `Agda.TypeChecking.Errors` puts them under the header with `vcat`.
+    fn with_function_type_error(
+        loc: &str,
+        lhs: &str,
+        rhs: &str,
+        ty: &str,
+        fn_ty: &str,
+    ) -> Doc {
+        vcat(vec![
+            err_header(loc, "UnequalTerms"),
+            vcat(vec![
+                t("The terms"),
+                nest(2, t(lhs)),
+                t("and"),
+                nest(2, t(rhs)),
+                t("are not equal at type ").beside(t(ty)),
+                empty(),
+            ]),
+            fsep(
+                pwords("when checking that the type")
+                    .into_iter()
+                    .chain([t(fn_ty)])
+                    .chain(pwords("of the generated with function is well-formed"))
+                    .chain([parens(url(WITH_ABSTRACTION_URL))])
+                    .collect::<Vec<_>>(),
+            ),
+        ])
+    }
+
+    #[test]
+    fn golden_issue206_err() {
+        // agda/test/Fail/Issue206.err, byte for byte.
+        let d = with_function_type_error(
+            "Issue206.agda:12.1-19",
+            "w",
+            "i",
+            "I",
+            "(w : I) (p : P w) (q : Q p) → Set₁",
+        );
+        assert_eq!(
+            render(&d),
+            "Issue206.agda:12.1-19: error: [UnequalTerms]\n\
+             The terms\n\
+             \x20 w\n\
+             and\n\
+             \x20 i\n\
+             are not equal at type I\n\
+             when checking that the type (w : I) (p : P w) (q : Q p) → Set₁ of\n\
+             the generated with function is well-formed\n\
+             (https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions)"
+        );
+    }
+
+    #[test]
+    fn golden_magicwith_err() {
+        // agda/test/Fail/MagicWith.err.  Here the type is too long to sit on
+        // the first line at all, so `fsep` breaks before it.
+        let d = with_function_type_error(
+            "MagicWith.agda:35.1-36.16",
+            "fst p",
+            "w",
+            "Nat",
+            "(p : Nat × IsZero) (w : Nat) → F w (snd p)",
+        );
+        assert_eq!(
+            render(&d),
+            "MagicWith.agda:35.1-36.16: error: [UnequalTerms]\n\
+             The terms\n\
+             \x20 fst p\n\
+             and\n\
+             \x20 w\n\
+             are not equal at type Nat\n\
+             when checking that the type\n\
+             (p : Nat × IsZero) (w : Nat) → F w (snd p) of the generated with\n\
+             function is well-formed\n\
+             (https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions)"
+        );
+    }
+
+    #[test]
+    fn golden_issue530_err() {
+        // agda/test/Fail/Issue530.err.
+        let d = with_function_type_error(
+            "Issue530.agda:20.1-10",
+            "k a",
+            "w",
+            "Unit",
+            "(w : Unit) → F w p",
+        );
+        assert_eq!(
+            render(&d),
+            "Issue530.agda:20.1-10: error: [UnequalTerms]\n\
+             The terms\n\
+             \x20 k a\n\
+             and\n\
+             \x20 w\n\
+             are not equal at type Unit\n\
+             when checking that the type (w : Unit) → F w p of the generated\n\
+             with function is well-formed\n\
+             (https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions)"
+        );
+    }
+
+    #[test]
+    fn golden_issue2771_err() {
+        // agda/test/Fail/Issue2771.err.
+        let d = with_function_type_error(
+            "Issue2771.agda:15.1-19",
+            "¬ho-shr-morph ind",
+            "w",
+            "IndexL",
+            "(ind : IndexL) → ⊤ → (w : IndexL) → ¬ord-morph w (pres-¬ord ind)",
+        );
+        assert_eq!(
+            render(&d),
+            "Issue2771.agda:15.1-19: error: [UnequalTerms]\n\
+             The terms\n\
+             \x20 ¬ho-shr-morph ind\n\
+             and\n\
+             \x20 w\n\
+             are not equal at type IndexL\n\
+             when checking that the type\n\
+             (ind : IndexL) → ⊤ → (w : IndexL) → ¬ord-morph w (pres-¬ord ind) of\n\
+             the generated with function is well-formed\n\
+             (https://agda.readthedocs.io/en/v2.9.0/language/with-abstraction.html#ill-typed-with-abstractions)"
+        );
+    }
+
+    #[test]
+    fn golden_ambiguous_parse_err() {
+        // The first five lines of agda/test/Fail/AmbiguousParseForApplication.err.
+        // (The rest of that file is a table laid out by `Text.PrettyPrint.Boxes`,
+        // which is a different printer.)  This is `fsep ... $$ nest 2 (vcat ...)`
+        // from `Agda.TypeChecking.Errors.AmbiguousParseForApplication`.
+        let alternatives = ["if x then (if x then x else x)", "if x then (if x then x) else x"];
+        let d = vcat(vec![
+            err_header(
+                "AmbiguousParseForApplication.agda:12.9-37",
+                "AmbiguousParseForApplication",
+            ),
+            fsep(
+                pwords("Don't know how to parse")
+                    .into_iter()
+                    .chain([t("if x then if x then x else x").beside(t("."))])
+                    .chain(pwords("Could mean any one of:"))
+                    .collect::<Vec<_>>(),
+            )
+            .above(nest(2, vcat(ts(&alternatives)))),
+        ]);
+        assert_eq!(
+            render(&d),
+            "AmbiguousParseForApplication.agda:12.9-37: error: [AmbiguousParseForApplication]\n\
+             Don't know how to parse if x then if x then x else x. Could mean\n\
+             any one of:\n\
+             \x20 if x then (if x then x else x)\n\
+             \x20 if x then (if x then x) else x"
+        );
+    }
+
+    /* -- the Agda layer ----------------------------------------------------- */
+
+    #[test]
+    fn delimiters_wrap_and_are_highlighted_as_symbols() {
+        assert_eq!(render(&parens(t("x"))), "(x)");
+        assert_eq!(render(&brackets(t("x"))), "[x]");
+        assert_eq!(render(&braces(t("x"))), "{x}");
+        assert_eq!(render(&quotes(t("x"))), "'x'");
+        assert_eq!(render(&double_quotes(t("x"))), "\"x\"");
+        assert_eq!(render(&mparens(true, t("x"))), "(x)");
+        assert_eq!(render(&mparens(false, t("x"))), "x");
+        assert!(parens_non_empty(empty()).is_empty());
+        assert_eq!(render(&parens_non_empty(t("x"))), "(x)");
+        assert!(text_non_empty("").is_empty());
+        // Each delimiter carries the `Symbol` aspect.
+        let (_, spans) = render_spans(&parens(t("x")));
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].annotation.aspect, Some(Aspect::Symbol));
+        assert_eq!((spans[0].start, spans[0].length), (0, 1));
+        assert_eq!((spans[1].start, spans[1].length), (2, 1));
+    }
+
+    #[test]
+    fn pretty_instances_for_primitives() {
+        assert_eq!(pretty_show(&true), "true");
+        assert_eq!(pretty_show(&42i32), "42");
+        assert_eq!(pretty_show(&(-7i64)), "-7");
+        assert_eq!(pretty_show(&"hi"), "hi");
+        assert_eq!(pretty_show(&'c'), "c");
+        assert_eq!(pretty_show(&()), "");
+        assert_eq!(pretty_show(&(1i32, 2i32)), "(1, 2)");
+        assert_eq!(pretty_show(&None::<i32>), "");
+        assert_eq!(pretty_show(&Some(3i32)), "3");
+        assert_eq!(pretty_show(&vec![1i32, 2, 3]), "[1, 2, 3]");
+        // `prettyList` for `Char` is `text`, so a list of characters is a word.
+        assert_eq!(pretty_show(&vec!['a', 'b', 'c']), "abc");
+        assert_eq!(pretty_show(&t("already a doc")), "already a doc");
+    }
+
+    #[test]
+    fn pretty_instances_for_containers() {
+        let s: BTreeSet<i32> = [3, 1, 2].into_iter().collect();
+        assert_eq!(pretty_show(&s), "{1, 2, 3}");
+        let m: BTreeMap<i32, &str> = [(1, "one"), (2, "two")].into_iter().collect();
+        assert_eq!(pretty_show(&m), "{1 -> one, 2 -> two}");
+        assert_eq!(render(&pretty_list_(&[1i32, 2, 3])), "1, 2, 3");
+    }
+
+    #[test]
+    fn pretty_instances_for_positions_and_ranges() {
+        let f = SrcFile::NONE;
+        let p = |pos, l, c| Pn::new(pos, l, c);
+        assert_eq!(pretty_show(&p(1, 12, 1)), "12.1");
+        // A single-line range prints only the end column, as in `12.1-19`.
+        let r = Rg::interval(f, Iv::new(p(1, 12, 1), p(19, 12, 19)));
+        assert_eq!(pretty_show(&r), "12.1-19");
+        // A multi-line one prints both.
+        let r = Rg::interval(f, Iv::new(p(1, 35, 1), p(90, 36, 16)));
+        assert_eq!(pretty_show(&r), "35.1-36.16");
+        // A point range collapses.
+        let r = Rg::interval(f, Iv::new(p(5, 2, 3), p(5, 2, 3)));
+        assert_eq!(pretty_show(&r), "2.3");
+        // `noRange` prints as nothing.
+        assert_eq!(pretty_show(&Rg::None), "");
+    }
+
+    #[test]
+    fn align_lines_up_the_second_column() {
+        let d = align(
+            20,
+            vec![
+                ("short".to_string(), t("a")),
+                ("much longer key".to_string(), t("b")),
+            ],
+        );
+        assert_eq!(render(&d), "short           a\nmuch longer key b");
+        // Keys at or beyond `max` do not widen the column.
+        let d = align(
+            8,
+            vec![
+                ("k".to_string(), t("a")),
+                ("a very long key".to_string(), t("b")),
+            ],
+        );
+        assert_eq!(render(&d), "k a\na very long key\n  b");
+    }
+
+    #[test]
+    fn multi_line_text_preserves_the_line_structure() {
+        assert_eq!(render(&multi_line_text("a\nb\nc")), "a\nb\nc");
+        assert_eq!(render(&multi_line_text("a\n")), "a");
+        assert!(multi_line_text("").is_empty());
+        assert_eq!(render(&nest(2, multi_line_text("a\nb"))), "  a\n  b");
+    }
+
+    #[test]
+    fn assorted_helpers() {
+        assert_eq!(render(&hsep_with(t("|"), t("a"), t("b"))), "a | b");
+        assert_eq!(render(&hsep_with(t("|"), t("a"), empty())), "a");
+        assert_eq!(render(&hsep_with(t("|"), empty(), t("b"))), "b");
+        assert_eq!(render(&plural_s(1, t("thing"))), "thing");
+        assert_eq!(render(&plural_s(2, t("thing"))), "things");
+        assert_eq!(sing_plural(1, "is", "are"), "is");
+        assert_eq!(sing_plural(0, "is", "are"), "are");
+        assert_eq!(
+            render(&prefixed_things(t("with"), ts(&["p", "q", "r"]))),
+            "with p | q | r"
+        );
+        assert!(prefixed_things(t("with"), vec![]).is_empty());
+        assert_eq!(render(&pretty_assign(&1i32, &"x")), "1 -> x");
+        assert_eq!(render(&pshow(&Some(1i32))), "Some(1)");
+        assert_eq!(render(&github_issue(8161)), "https://github.com/agda/agda/issues/8161");
+    }
+
+    #[test]
+    fn haskell_show_for_doubles() {
+        assert_eq!(show_double(1.0), "1.0");
+        assert_eq!(show_double(-1.5), "-1.5");
+        assert_eq!(show_double(0.0), "0.0");
+        assert_eq!(show_double(0.1), "0.1");
+        assert_eq!(show_double(100.0), "100.0");
+        assert_eq!(show_double(1.0e7), "1.0e7");
+        assert_eq!(show_double(1.0e-2), "1.0e-2");
+        assert_eq!(show_double(0.5), "0.5");
+        assert_eq!(show_double(1234567.0), "1234567.0");
+        assert_eq!(show_double(f64::INFINITY), "Infinity");
+        assert!(show_double(f64::NAN) == "NaN");
+        // `toStringWithoutDotZero` drops a trailing `.0`.
+        assert_eq!(to_string_without_dot_zero(1.0), "1");
+        assert_eq!(to_string_without_dot_zero(1.5), "1.5");
+        assert_eq!(pretty_show(&2.0f64), "2");
+    }
+
+    #[test]
+    fn style_defaults_are_agdas() {
+        let s = Style::default();
+        assert_eq!(s.mode, Mode::PageMode);
+        assert_eq!(s.line_length, 100);
+        assert_eq!(s.ribbons_per_line, 1.5);
+        assert_eq!(s.ribbon_length(), 67);
+        assert_eq!(Style::one_line().mode, Mode::OneLineMode);
+        // Haskell's `round` breaks ties to even.
+        assert_eq!(round_half_even(0.5), 0);
+        assert_eq!(round_half_even(1.5), 2);
+        assert_eq!(round_half_even(2.5), 2);
+        assert_eq!(round_half_even(-0.5), 0);
+    }
 }

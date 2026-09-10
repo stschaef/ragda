@@ -3,6 +3,7 @@
 //! Locks are Fitch-style dependent right adjoints; see "Modal Dependent Type
 //! Theory and Dependent Right Adjoints" (arXiv:1804.05236).
 
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::support::Null;
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -45,6 +46,12 @@ impl Null for Lock {
     }
 }
 
+impl Pretty for Lock {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
+    }
+}
+
 impl std::fmt::Display for Lock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -76,8 +83,8 @@ impl LensLock for Lock {
 }
 
 /// `prettyLock`.
-pub fn pretty_lock<A: LensLock>(a: &A, doc: &str) -> String {
-    super::support::hsep2(&a.get_lock().to_string(), doc)
+pub fn pretty_lock<A: LensLock>(a: &A, doc: Doc) -> Doc {
+    a.get_lock().pretty().beside_sp(doc)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -156,6 +163,12 @@ impl KillRange for RewriteAnn {
     }
 }
 
+impl Pretty for RewriteAnn {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
+    }
+}
+
 impl std::fmt::Display for RewriteAnn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -205,8 +218,8 @@ pub fn ignore_rew<A: LensRewriteAnn>(warn: impl FnOnce(RewriteAnn), info: &mut A
 }
 
 /// `prettyRewriteAnn`.
-pub fn pretty_rewrite_ann<A: LensRewriteAnn>(a: &A, doc: &str) -> String {
-    super::support::hsep2(&a.get_rewrite_ann().to_string(), doc)
+pub fn pretty_rewrite_ann<A: LensRewriteAnn>(a: &A, doc: Doc) -> Doc {
+    a.get_rewrite_ann().pretty().beside_sp(doc)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -315,8 +328,10 @@ mod tests {
         assert!(RewriteAnn::IsNotRewrite.null());
         assert_eq!(a.range(), r);
         assert!(a.clone().kill_range().range().is_none());
-        assert_eq!(pretty_rewrite_ann(&a, "x"), "@rewrite x");
-        assert_eq!(pretty_rewrite_ann(&RewriteAnn::IsNotRewrite, "x"), "x");
+        use crate::common::pretty::{render, text};
+        let p = |r: &RewriteAnn| render(&pretty_rewrite_ann(r, text("x")));
+        assert_eq!(p(&a), "@rewrite x");
+        assert_eq!(p(&RewriteAnn::IsNotRewrite), "x");
     }
 
     #[test]
@@ -336,7 +351,9 @@ mod tests {
         a.set_lock(Lock::IsLock(LockOrigin::LockOTick));
         assert_eq!(a.get_lock(), Lock::IsLock(LockOrigin::LockOTick));
         assert!(!a.null());
-        assert_eq!(pretty_lock(&a, "x"), "@tick x");
-        assert_eq!(pretty_lock(&default_annotation(), "x"), "x");
+        use crate::common::pretty::{render, text};
+        let p = |ann: &Annotation| render(&pretty_lock(ann, text("x")));
+        assert_eq!(p(&a), "@tick x");
+        assert_eq!(p(&default_annotation()), "x");
     }
 }

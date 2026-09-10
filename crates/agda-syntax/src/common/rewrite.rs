@@ -1,6 +1,7 @@
 //! `rewrite` and irrefutable `with` clauses on the left-hand side.
 
 use super::named::Named;
+use super::pretty::{prefixed_things, text, Doc, Pretty};
 use crate::position::{fuse_ranges, HasRange, KillRange, Range};
 use agda_utils::List1;
 
@@ -55,34 +56,35 @@ impl<QN: KillRange, NM: KillRange, P: KillRange, E: KillRange> KillRange
     }
 }
 
-impl<QN, NM: std::fmt::Display, P: std::fmt::Display, E: std::fmt::Display> std::fmt::Display
-    for RewriteEqn<QN, NM, P, E>
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (keyword, things): (&str, Vec<String>) = match self {
-            RewriteEqn::Rewrite(es) => (
-                "rewrite",
-                es.iter().map(|(_, e)| e.to_string()).collect(),
-            ),
+impl<QN, NM: Pretty, P: Pretty, E: Pretty> Pretty for RewriteEqn<QN, NM, P, E> {
+    fn pretty(&self) -> Doc {
+        let (keyword, things): (&str, Vec<Doc>) = match self {
+            RewriteEqn::Rewrite(es) => ("rewrite", es.iter().map(|(_, e)| e.pretty()).collect()),
             RewriteEqn::LeftLet(pes) => (
                 "using",
-                pes.iter().map(|(p, e)| format!("{p} <- {e}")).collect(),
+                pes.iter()
+                    .map(|(p, e)| p.pretty().beside_sp(text("<-")).beside_sp(e.pretty()))
+                    .collect(),
             ),
             RewriteEqn::Invert(_, pes) => (
                 "invert",
                 pes.iter()
                     .map(|n| {
-                        let pat_exp = format!("{} <- {}", n.thing.0, n.thing.1);
+                        let pat_exp = n
+                            .thing
+                            .0
+                            .pretty()
+                            .beside_sp(text("<-"))
+                            .beside_sp(n.thing.1.pretty());
                         match &n.name {
                             None => pat_exp,
-                            Some(nm) => format!("{nm} : {pat_exp}"),
+                            Some(nm) => nm.pretty().beside_sp(text(":")).beside_sp(pat_exp),
                         }
                     })
                     .collect(),
             ),
         };
-        // `prefixedThings`: the keyword, then the items separated by `|`.
-        write!(f, "{keyword} {}", things.join(" | "))
+        prefixed_things(text(keyword), things)
     }
 }
 
@@ -122,8 +124,8 @@ mod tests {
     }
 
     #[test]
-    fn display_prefixes_the_keyword() {
+    fn printing_prefixes_the_keyword() {
         let e: Eqn = RewriteEqn::LeftLet(List1::singleton((Range::None, Range::None)));
-        assert!(e.to_string().starts_with("using "));
+        assert!(super::super::pretty::pretty_show(&e).starts_with("using "));
     }
 }

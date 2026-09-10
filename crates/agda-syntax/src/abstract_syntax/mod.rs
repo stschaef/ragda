@@ -2597,3 +2597,412 @@ impl<E> crate::abstract_syntax::name::IsProjP for Pattern<E> {
 
 /// `type HoleContent = C.HoleContent' () BindName Pattern Expr`.
 pub type HoleContent = c::HoleContent<(), BindName, Pattern, Expr>;
+
+/* -------------------------------------------------------------------------- */
+/* Queries                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// `class NameToExpr`: turn a name into an expression.
+pub trait NameToExpr {
+    fn name_to_expr(&self) -> Expr;
+}
+
+impl NameToExpr for AbstractName {
+    fn name_to_expr(&self) -> Expr {
+        let x = self.name.clone();
+        let ux = AmbiguousQName::unambiguous(x.clone());
+        match self.kind {
+            KindOfName::DataName
+            | KindOfName::RecName
+            | KindOfName::AxiomName
+            | KindOfName::PrimName
+            | KindOfName::FunName
+            | KindOfName::OtherDefName
+            | KindOfName::GeneralizeName
+            | KindOfName::DisallowedGeneralizeName => Expr::def(x),
+            KindOfName::FldName => Expr::Proj(Box::new(expr::Proj {
+                origin: ProjOrigin::ProjSystem,
+                name: ux,
+            })),
+            KindOfName::ConName | KindOfName::CoConName => Expr::Con(Box::new(ux)),
+            KindOfName::PatternSynName => Expr::PatternSyn(Box::new(ux)),
+            KindOfName::MacroName => Expr::Macro(Box::new(x)),
+            KindOfName::QuotableName => {
+                let r = x.range();
+                Expr::App(Box::new(expr::App {
+                    info: crate::info::default_app_info(r.clone()),
+                    fun: Expr::Quote(Box::new(ExprInfo::new(r))),
+                    arg: crate::common::default_named_arg(Expr::def(x)),
+                }))
+            }
+        }
+    }
+}
+
+/// `nameToExpr` for a [`ResolvedName`].
+///
+/// Upstream this is the `NameToExpr ResolvedName` instance, which assumes the
+/// name is not `UnknownName` and calls `__IMPOSSIBLE__` if it is; here the
+/// partiality is explicit.
+impl NameToExpr for ResolvedName {
+    fn name_to_expr(&self) -> Expr {
+        resolved_name_to_expr(self).expect("nameToExpr: UnknownName")
+    }
+}
+
+/// The total version of [`NameToExpr::name_to_expr`] for [`ResolvedName`].
+pub fn resolved_name_to_expr(r: &ResolvedName) -> Option<Expr> {
+    match r {
+        ResolvedName::VarName { var, .. } => Some(Expr::Var(Box::new(var.clone()))),
+        ResolvedName::DefinedName(_, x, s) => {
+            let e = x.name_to_expr();
+            Some(match (s, &e) {
+                (Suffix::NoSuffix, _) => e,
+                (Suffix::Suffix(_), _) => match e {
+                    Expr::Def_(d) if d.suffix == Suffix::NoSuffix => Expr::def_(d.name, *s),
+                    // Upstream: `withSuffix _ _ = __IMPOSSIBLE__`.
+                    _ => return None,
+                },
+            })
+        }
+        ResolvedName::FieldName(xs) => Some(Expr::Proj(Box::new(expr::Proj {
+            origin: ProjOrigin::ProjSystem,
+            name: AmbiguousQName::ambig_name(xs.clone()),
+        }))),
+        ResolvedName::ConstructorName(_, xs) => {
+            Some(Expr::Con(Box::new(AmbiguousQName::ambig_name(xs.clone()))))
+        }
+        ResolvedName::PatternSynResName(xs) => Some(Expr::PatternSyn(Box::new(
+            AmbiguousQName::ambig_name(xs.clone()),
+        ))),
+        ResolvedName::UnknownName => None,
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pattern synonyms                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// The definition of a pattern synonym, excluding its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternSynDefn {
+    /// `patSynParams`.
+    pub params: Box<[WithHiding<Name>]>,
+    /// `patSynPat`: the defining pattern.  Dot and equality patterns are ruled
+    /// out by the type — `E` is uninhabited.
+    pub pattern: Pattern<Void>,
+}
+
+/// `type PatternSynDefns = Map QName PatternSynDefn`.
+pub type PatternSynDefns = BTreeMap<QName, PatternSynDefn>;
+
+impl KillRange for PatternSynDefn {
+    fn kill_range(self) -> PatternSynDefn {
+        PatternSynDefn {
+            params: kill_slice(self.params),
+            pattern: self.pattern.kill_range(),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Substitution into pattern-synonym right-hand sides                         */
+/* -------------------------------------------------------------------------- */
+
+/// `class SubstExpr`.
+///
+/// Note: only ever applied to expressions coming from the right-hand side of a
+/// pattern synonym, so it does not have to handle every form of expression.
+/// The forms it cannot handle are `__IMPOSSIBLE__` upstream; here they are
+/// left unchanged, which is the only total behaviour available and is
+/// unobservable given the precondition.
+pub trait SubstExpr: Sized {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self;
+}
+
+impl<A: SubstExpr> SubstExpr for Option<A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        self.map(|x| x.subst_expr(s))
+    }
+}
+
+impl<A: SubstExpr> SubstExpr for Box<A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        Box::new((*self).subst_expr(s))
+    }
+}
+
+impl<A: SubstExpr> SubstExpr for Box<[A]> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        self.into_vec()
+            .into_iter()
+            .map(|x| x.subst_expr(s))
+            .collect()
+    }
+}
+
+impl<A: SubstExpr> SubstExpr for Vec<A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        self.into_iter().map(|x| x.subst_expr(s)).collect()
+    }
+}
+
+impl<A: SubstExpr> SubstExpr for List1<A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        self.map(|x| x.subst_expr(s))
+    }
+}
+
+impl<A: SubstExpr> SubstExpr for Arg<A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        Arg {
+            arg_info: self.arg_info,
+            un_arg: self.un_arg.subst_expr(s),
+        }
+    }
+}
+
+impl<N, A: SubstExpr> SubstExpr for Named<N, A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        Named {
+            name: self.name,
+            named_thing: self.named_thing.subst_expr(s),
+        }
+    }
+}
+
+impl<A: SubstExpr> SubstExpr for FieldAssignment<A> {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        FieldAssignment {
+            name: self.name,
+            expr: self.expr.subst_expr(s),
+        }
+    }
+}
+
+impl<A: SubstExpr, B: SubstExpr> SubstExpr for (A, B) {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        (self.0.subst_expr(s), self.1.subst_expr(s))
+    }
+}
+
+impl SubstExpr for crate::concrete::name::Name {
+    fn subst_expr(self, _s: &[(Name, Expr)]) -> Self {
+        self
+    }
+}
+
+impl SubstExpr for ModuleName {
+    fn subst_expr(self, _s: &[(Name, Expr)]) -> Self {
+        self
+    }
+}
+
+impl SubstExpr for RecordAssign {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Self {
+        match self {
+            RecordAssign::Field(a) => RecordAssign::Field(a.subst_expr(s)),
+            RecordAssign::Module(m) => RecordAssign::Module(m.subst_expr(s)),
+        }
+    }
+}
+
+impl SubstExpr for Expr {
+    fn subst_expr(self, s: &[(Name, Expr)]) -> Expr {
+        match self {
+            Expr::Var(ref n) => match s.iter().find(|(m, _)| m == &**n) {
+                Some((_, e)) => e.clone(),
+                None => self,
+            },
+            Expr::App(a) => Expr::App(Box::new(expr::App {
+                info: a.info,
+                fun: a.fun.subst_expr(s),
+                arg: a.arg.subst_expr(s),
+            })),
+            Expr::Rec(r) => Expr::Rec(Box::new(expr::Rec {
+                kw: r.kw,
+                info: r.info,
+                assigns: r.assigns.subst_expr(s),
+            })),
+            Expr::ScopedExpr(e) => Expr::ScopedExpr(Box::new(expr::ScopedExpr {
+                scope: e.scope,
+                expr: e.expr.subst_expr(s),
+            })),
+            // Generated only for `do` at the moment, so it cannot occur in a
+            // pattern synonym right-hand side; handled anyway, as upstream.
+            Expr::Qualified(q) => Expr::Qualified(Box::new(expr::Qualified {
+                module: q.module,
+                expr: q.expr.subst_expr(s),
+            })),
+            // `Con`, `Proj`, `Def'`, `PatternSyn`, `Lit`, `Underscore`: no
+            // subexpressions.  Everything else is `__IMPOSSIBLE__` upstream.
+            _ => self,
+        }
+    }
+}
+
+/// `insertImplicitPatSynArgs`.
+///
+/// Matches the arguments a pattern synonym is used with against the parameters
+/// it was defined with, inserting wildcards for the omitted implicit ones.
+/// Returns the substitution together with any left-over parameters (the
+/// synonym being under-applied), or `None` if the arguments do not match.
+pub fn insert_implicit_pat_syn_args<A: HasRange + Clone>(
+    wild: &dyn Fn(Hiding, Range) -> A,
+    r: Range,
+    ns: &[WithHiding<Name>],
+    as_: &[NamedArg<A>],
+) -> Option<(Vec<(Name, A)>, Vec<WithHiding<Name>>)> {
+    fn matches_next<A>(n: &WithHiding<Name>, a: &NamedArg<A>) -> bool {
+        crate::common::same_hiding(n, a)
+            && crate::common::bare_name_of(a)
+                .is_none_or(|x| x.as_str() == n.thing.concrete.to_raw_name())
+    }
+
+    let mut sub = Vec::with_capacity(ns.len());
+    let mut r = r;
+    let mut ns = ns;
+    let mut as_ = as_;
+    loop {
+        match (ns.split_first(), as_.is_empty()) {
+            (None, true) => return Some((sub, Vec::new())),
+            // Too many arguments.
+            (None, false) => return None,
+            (Some((n, rest)), _) => {
+                // Under-applied: stop at the first visible parameter with no
+                // argument left.
+                if as_.is_empty() && crate::common::visible(n) {
+                    let mut left = vec![n.clone()];
+                    left.extend_from_slice(rest);
+                    return Some((sub, left));
+                }
+                let p = if let Some(a) = as_.first() {
+                    if matches_next(n, a) {
+                        as_ = &as_[1..];
+                        a.un_arg.named_thing.clone()
+                    } else if crate::common::visible(n) {
+                        return None;
+                    } else {
+                        wild(n.hiding, r.clone())
+                    }
+                } else if crate::common::visible(n) {
+                    return None;
+                } else {
+                    wild(n.hiding, r.clone())
+                };
+                r = p.range();
+                sub.push((n.thing.clone(), p));
+                ns = rest;
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Declaration spines                                                         */
+/* -------------------------------------------------------------------------- */
+
+/// Declaration spines, used in debugging to make it easy to see where
+/// constructors such as `ScopedDecl` and `Mutual` sit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeclarationSpine {
+    AxiomS,
+    GeneralizeS,
+    FieldS,
+    PrimitiveS,
+    MutualS(List1<DeclarationSpine>),
+    SectionS(Box<[DeclarationSpine]>),
+    ApplyS,
+    ImportS,
+    PragmaS,
+    OpenS,
+    FunDefS(List1<ClauseSpine>),
+    DataSigS,
+    DataDefS,
+    RecSigS,
+    RecDefS(Box<[DeclarationSpine]>),
+    PatternSynDefS,
+    UnquoteDeclS,
+    UnquoteDefS,
+    UnquoteDataS,
+    ScopedDeclS(List1<DeclarationSpine>),
+    UnfoldingDeclS,
+}
+
+/// Clause spines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClauseSpine(pub RHSSpine, pub WhereDeclarationsSpine);
+
+/// Right-hand side spines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RHSSpine {
+    RHSS,
+    AbsurdRHSS,
+    WithRHSS(List1<ClauseSpine>),
+    RewriteRHSS(Box<RHSSpine>, Box<WhereDeclarationsSpine>),
+}
+
+/// Spines corresponding to [`WhereDeclarations`] values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhereDeclarationsSpine(pub Option<Box<DeclarationSpine>>);
+
+/// `declarationSpine`.
+pub fn declaration_spine(d: &Declaration) -> DeclarationSpine {
+    use DeclarationSpine as S;
+    match d {
+        Declaration::Axiom(_) => S::AxiomS,
+        Declaration::Generalize(_) => S::GeneralizeS,
+        Declaration::Field(_) => S::FieldS,
+        Declaration::Primitive(_) => S::PrimitiveS,
+        Declaration::Mutual(m) => S::MutualS(m.decls.clone().map(|d| declaration_spine(&d))),
+        Declaration::Section(s) => {
+            S::SectionS(s.decls.iter().map(declaration_spine).collect())
+        }
+        Declaration::Apply(_) => S::ApplyS,
+        Declaration::Import(_) => S::ImportS,
+        Declaration::Pragma(_) => S::PragmaS,
+        Declaration::Open(_) => S::OpenS,
+        Declaration::FunDef(f) => S::FunDefS(f.clauses.clone().map(|c| clause_spine(&c))),
+        Declaration::DataSig(_) => S::DataSigS,
+        Declaration::DataDef(_) => S::DataDefS,
+        Declaration::RecSig(_) => S::RecSigS,
+        Declaration::RecDef(r) => S::RecDefS(r.decls.iter().map(declaration_spine).collect()),
+        Declaration::PatternSynDef(_) => S::PatternSynDefS,
+        Declaration::UnquoteDecl(_) => S::UnquoteDeclS,
+        Declaration::UnquoteDef(_) => S::UnquoteDefS,
+        Declaration::UnquoteData(_) => S::UnquoteDataS,
+        Declaration::ScopedDecl(s) => S::ScopedDeclS(s.decls.clone().map(|d| declaration_spine(&d))),
+        // Upstream really does answer `UnquoteDeclS` here.
+        Declaration::UnfoldingDecl(_) => S::UnquoteDeclS,
+    }
+}
+
+/// `clauseSpine`.
+pub fn clause_spine(c: &Clause) -> ClauseSpine {
+    ClauseSpine(
+        rhs_spine(&c.rhs),
+        where_declarations_spine(&c.where_decls),
+    )
+}
+
+/// `rhsSpine`.
+pub fn rhs_spine(r: &RHS) -> RHSSpine {
+    match r {
+        RHS::RHS(_) => RHSSpine::RHSS,
+        RHS::AbsurdRHS => RHSSpine::AbsurdRHSS,
+        RHS::WithRHS(w) => RHSSpine::WithRHSS(w.clauses.clone().map(|c| clause_spine(&c))),
+        RHS::RewriteRHS(w) => RHSSpine::RewriteRHSS(
+            Box::new(rhs_spine(&w.rhs)),
+            Box::new(where_declarations_spine(&w.where_decls)),
+        ),
+    }
+}
+
+/// `whereDeclarationsSpine`.
+pub fn where_declarations_spine(w: &WhereDeclarations) -> WhereDeclarationsSpine {
+    WhereDeclarationsSpine(
+        w.decls
+            .as_ref()
+            .map(|d| Box::new(declaration_spine(d))),
+    )
+}

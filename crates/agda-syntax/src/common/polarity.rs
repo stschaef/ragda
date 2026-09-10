@@ -5,6 +5,7 @@ use super::support::{
     impossible, Comparable, LeftClosedPOMonoid, Null, POAny, POEQ, POGT, POLE, POLT, POMonoid,
     POSemigroup, PartialOrdering,
 };
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::{UnderAddition, UnderComposition};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -57,6 +58,12 @@ impl Comparable for ModalPolarity {
             (StrictlyPositive, Positive) => POGT,
             _ => impossible("comparable: ModalPolarity"),
         }
+    }
+}
+
+impl Pretty for ModalPolarity {
+    fn pretty(&self) -> Doc {
+        text_non_empty(&self.to_string())
     }
 }
 
@@ -218,6 +225,12 @@ impl KillRange for PolarityModality {
     }
 }
 
+impl Pretty for PolarityModality {
+    fn pretty(&self) -> Doc {
+        self.ann.pretty()
+    }
+}
+
 impl std::fmt::Display for PolarityModality {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.ann)
@@ -341,8 +354,8 @@ pub fn default_polarity() -> PolarityModality {
 }
 
 /// `prettyPolarity`.
-pub fn pretty_polarity<A: LensModalPolarity>(a: &A, doc: &str) -> String {
-    super::support::hsep2(&a.get_modal_polarity().to_string(), doc)
+pub fn pretty_polarity<A: LensModalPolarity>(a: &A, doc: Doc) -> Doc {
+    a.get_modal_polarity().pretty().beside_sp(doc)
 }
 
 /* --- Polarity as a partially ordered monoid ------------------------------- */
@@ -493,7 +506,9 @@ mod tests {
         assert_eq!(Positive.to_string(), "@+");
         assert_eq!(Negative.to_string(), "@-");
         assert_eq!(MixedPolarity.to_string(), "");
-        assert_eq!(pretty_polarity(&mixed_polarity(), "x"), "x");
-        assert_eq!(pretty_polarity(&negative_polarity(), "x"), "@- x");
+        use crate::common::pretty::{render, text};
+        let p = |m: &PolarityModality| render(&pretty_polarity(m, text("x")));
+        assert_eq!(p(&mixed_polarity()), "x");
+        assert_eq!(p(&negative_polarity()), "@- x");
     }
 }

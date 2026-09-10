@@ -43,15 +43,17 @@
 //!
 //! * `ParseError::ReadFileError` stores the `IOError`'s rendering rather than
 //!   the error itself, because `std::io::Error` is neither `Clone` nor `PartialEq`
-//!   and the value is only ever printed.
+//!   and the value is only ever printed.  Its `errPath :: RangeFile` becomes a
+//!   [`SrcFile`] handle, whose [`SrcFile::NONE`] is exactly the "empty" file
+//!   that `killRange` installs upstream.
 //!
 //! * `parseAttributes` is omitted until `Agda.Syntax.Concrete.Attribute` is
 //!   ported; nothing in the lexer touches it.  Likewise `parseWarningName`
 //!   returns a `&'static str` rather than an `Agda.Interaction.Options.Warnings`
 //!   `WarningName`, which lives in a crate that does not exist yet.
 
-use crate::parser::tokens::{IntervalWithFile, Keyword, QualifiableToken, Symbol, Token};
-use crate::position::{HasRange, Interval, Position, PositionWithFile, Range, RangeFile, SrcFile};
+use crate::parser::tokens::{Keyword, QualifiableToken, Symbol, Token};
+use crate::position::{HasRange, Interval, Position, PositionWithFile, Range, SrcFile};
 
 /* -------------------------------------------------------------------------- */
 /* Lexer start codes                                                          */
@@ -116,14 +118,14 @@ pub enum OpenBracket {
         /// `true` if the user wrote `⦇`.
         unicode: bool,
         /// Position of the opening bracket.
-        interval: IntervalWithFile,
+        interval: Interval,
     },
     /// An opening double brace.
     OpenDoubleBrace {
         /// `true` if the user wrote `⦃`.
         unicode: bool,
         /// Position of the opening bracket.
-        interval: IntervalWithFile,
+        interval: Interval,
     },
 }
 
@@ -135,7 +137,7 @@ impl OpenBracket {
         }
     }
 
-    pub fn interval(self) -> IntervalWithFile {
+    pub fn interval(self) -> Interval {
         match self {
             OpenBracket::OpenIdiomBracket { interval, .. }
             | OpenBracket::OpenDoubleBrace { interval, .. } => interval,
@@ -197,12 +199,13 @@ pub enum ParseError {
     },
     /// Parse errors that concern a whole file.
     InvalidExtensionError {
-        /// The file which the error concerns.
-        path: Option<RangeFile>,
+        /// The file which the error concerns; [`SrcFile::NONE`] after
+        /// [`ParseError::kill_range`].
+        path: SrcFile,
         valid_exts: Vec<String>,
     },
     ReadFileError {
-        path: Option<RangeFile>,
+        path: SrcFile,
         /// The rendering of the underlying `IOError`; see the module note.
         io_error: String,
     },
@@ -228,12 +231,12 @@ impl ParseError {
             },
             ParseError::InvalidExtensionError { valid_exts, .. } => {
                 ParseError::InvalidExtensionError {
-                    path: None,
+                    path: SrcFile::NONE,
                     valid_exts,
                 }
             }
             ParseError::ReadFileError { io_error, .. } => ParseError::ReadFileError {
-                path: None,
+                path: SrcFile::NONE,
                 io_error,
             },
         }
@@ -249,10 +252,13 @@ impl HasRange for ParseError {
             }
             ParseError::OverlappingTokensError { range } => range.clone(),
             ParseError::InvalidExtensionError { path, .. }
-            | ParseError::ReadFileError { path, .. } => match path {
-                None => Range::None,
-                Some(f) => Range::beginning_of_file(SrcFile::register(f.clone())),
-            },
+            | ParseError::ReadFileError { path, .. } => {
+                if path.is_none() {
+                    Range::None
+                } else {
+                    Range::beginning_of_file(*path)
+                }
+            }
         }
     }
 }
@@ -292,8 +298,8 @@ impl std::fmt::Display for ParseError {
                 )
             }
             ParseError::InvalidExtensionError { path, valid_exts } => {
-                if let Some(p) = path {
-                    write!(f, "{}: ", p.path)?;
+                if let Some(p) = path.path() {
+                    write!(f, "{p}: ")?;
                 }
                 write!(
                     f,
@@ -302,8 +308,8 @@ impl std::fmt::Display for ParseError {
                 )
             }
             ParseError::ReadFileError { path, io_error } => {
-                if let Some(p) = path {
-                    writeln!(f, "Cannot read file {}", p.path)?;
+                if let Some(p) = path.path() {
+                    writeln!(f, "Cannot read file {p}")?;
                 }
                 write!(f, "Error: {io_error}")
             }
@@ -580,13 +586,22 @@ impl<'a> ParseState<'a> {
     }
 
     /// `getParseInterval`: between the last position and the current position.
-    pub fn parse_interval(&self) -> IntervalWithFile {
-        IntervalWithFile::from_positions(self.src_file, self.last_pos, self.pos)
+    pub fn parse_interval(&self) -> Interval {
+        Interval::from_positions(self.last_pos, self.pos)
     }
 
     /// A zero-width interval at `p`.  `posToInterval f p p`.
-    pub fn point_interval(&self, p: Position) -> IntervalWithFile {
-        IntervalWithFile::new(self.src_file, Interval::new(p, p))
+    pub fn point_interval(&self, p: Position) -> Interval {
+        Interval::new(p, p)
+    }
+
+    /// The range of a token in *this* file.
+    ///
+    /// Tokens carry a file-less [`Interval`] (see [`crate::parser::tokens`]),
+    /// so this is what stands in for the upstream `HasRange Token` instance
+    /// where the file matters.
+    pub fn token_range(&self, t: &Token) -> Range {
+        Range::from_intervals(self.src_file, t.range().intervals().to_vec())
     }
 
     /* ---------------------------------------------------------------- */
@@ -690,16 +705,16 @@ impl<'a> ParseState<'a> {
                 unicode: *u,
                 interval: *i,
             },
-            Token::TokQual(q) => match q.token {
+            Token::TokQual_(q) => match q.token {
                 QualifiableToken::QualOpenIdiom(u) => OpenBracket::OpenIdiomBracket {
                     unicode: u,
-                    interval: q.interval,
+                    interval: q.keyword,
                 },
                 _ => return None,
             },
             _ => return None,
         };
-        let r = brk.interval().range();
+        let r = Range::interval(self.src_file, brk.interval());
         self.brackets.push(brk);
         Some(r)
     }
@@ -716,7 +731,7 @@ impl<'a> ParseState<'a> {
             Token::TokSymbol(s, i) => (*s, *i),
             _ => return None,
         };
-        let rng = ivl.range();
+        let rng = Range::interval(self.src_file, ivl);
         let open = *self.brackets.last()?;
         let closing_unicode = match (open, sym) {
             (OpenBracket::OpenIdiomBracket { .. }, Symbol::SymCloseIdiomBracket(u)) => u,
