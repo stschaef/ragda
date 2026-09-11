@@ -56,18 +56,21 @@
 //!   referring to each other by index) and interpreted by the mutually
 //!   recursive functions below.  See [`monad`] for why, and for the argument
 //!   that the complexity behaviour is unchanged.
-//! * Values are passed around as `Rc<E>`, so that forwarding a parsed
-//!   subexpression through a continuation, storing it in the memo table and
-//!   replaying it are all pointer copies.  A node is deep-copied only where
-//!   upstream would allocate a new node too — except that upstream *shares*
-//!   the subterms of the new node and we copy them, since [`Expr`] is a
-//!   `Box`-tree.  This is the one place where the port is asymptotically worse
-//!   than the original, and it is bounded by (number of parses) × (size of the
-//!   parse), which for the non-error case is one parse.
+//! * Values are passed around as [`V<E>`] — an `Rc`-shared [`Val`], a *record
+//!   of the expression to build* rather than the expression — so that
+//!   forwarding a parsed subexpression through a continuation, storing it in
+//!   the memo table, replaying it and making it an operand of a larger
+//!   notation are all pointer copies.  [`Expr`] is a `Box`-tree, so building
+//!   eagerly would copy each operand into its parent, and a result would cost
+//!   its own size; since the parser produces a quadratic number of
+//!   intermediate results on an `infixr` chain, that made the whole parse
+//!   cubic.  [`Val`] restores upstream's sharing, and [`force`] does the
+//!   building once, on the results that survive.  See [`Val`] for the
+//!   measurements.
 //! * Upstream's laziness means that when a parse is ambiguous only the two
-//!   trees actually printed are built.  We build all of them.  For a
-//!   pathologically ambiguous input (`test/Fail/Issue3677.agda`) that is nine
-//!   trees rather than two.
+//!   trees actually printed are built.  We build all of them, at [`force`].
+//!   For a pathologically ambiguous input (`test/Fail/Issue3677.agda`) that is
+//!   nine trees rather than two.
 //! * `TypeError`/`ScopeM` live in the type checker, which does not depend on
 //!   this crate.  The four errors this module raises are [`OperatorError`],
 //!   wrapped in [`OperatorInformation`] exactly as upstream wraps them; the
@@ -99,7 +102,8 @@ use agda_utils::{intern, List1, Symbol};
 
 use monad::{Cont, MemoKey, Pos, PrecedenceKey, St};
 use parser::{
-    app, atom_p, mk_arg, op_p, placeholder, ExprView, Input, IsExpr, OpMatch, ParseSections, NK,
+    app, atom_p, mk_arg, mk_arg_v, op_p, placeholder, ExprView, Input, IsExpr, OpMatch,
+    ParseSections, NK,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -358,8 +362,99 @@ impl AtomTest {
 /* The run-time context                                                       */
 /* -------------------------------------------------------------------------- */
 
-/// Memoised values.  See the module deviation note on `Rc`.
-pub(crate) type V<E> = Rc<E>;
+/// One way of parsing a prefix of the input — *not yet built*.
+///
+/// # Why this is not just the expression
+///
+/// Upstream's parser stores `e` itself in the memo table, and building
+/// `x ∷ rest` costs one thunk because Haskell *shares* `rest`: the new node
+/// points at the old one.  `Expr` is a `Box` tree, so the same construction in
+/// Rust has to copy `rest`, at a cost proportional to its size.
+///
+/// That difference is not a constant factor.  In an `infixr` chain of `n`
+/// operands, `preRights` is entered at every one of the `n` positions and has
+/// `Θ(n - i)` distinct parses at position `i`, each of size `Θ(n - i)` — so
+/// copying every result as it is produced is `Θ(n³)`, and `Succeed/Issue1108.agda`
+/// (`n = 3803`) does not finish.  Upstream is `Θ(n²)` *thunks*, and most of
+/// them are never forced.
+///
+/// `Val` restores that: a result is an `Rc`-shared DAG node recording the
+/// build that has not been performed, so producing one is `O(1)` and sharing
+/// a sub-result is an `Rc` bump.  [`force`] performs the build, and is called
+/// only on the results that reach the end of the input — which is exactly
+/// which thunks Haskell forces.  The values built are identical, so the
+/// parses, their order and the ambiguity count are all unchanged.
+#[derive(Debug)]
+pub(crate) enum Val<E> {
+    /// A token taken straight from the input: `pAtom`, and nothing else.
+    Done(E),
+    /// A deferred [`OpMatch::build`].
+    Op {
+        /// Index into [`Grammar::sections`].
+        sect: usize,
+        kind: NK,
+        m: OpMatch<Rc<Val<E>>>,
+        /// The outer operand on the left, for [`NK::In`] and [`NK::Post`].
+        left: Option<MaybePlaceholder<Rc<Val<E>>>>,
+        /// The outer operand on the right, for [`NK::In`] and [`NK::Pre`].
+        right: Option<MaybePlaceholder<Rc<Val<E>>>>,
+    },
+    /// A deferred `appP` fold: `List.foldl' app head args`.
+    App {
+        head: Rc<Val<E>>,
+        args: Rc<ArgList<Rc<Val<E>>>>,
+    },
+}
+
+/// Memoised values.  See the module deviation note on `Rc`, and [`Val`].
+pub(crate) type V<E> = Rc<Val<E>>;
+
+/// Perform the deferred builds.
+///
+/// Deliberately *not* memoised: a `Val` reached twice from one surviving
+/// result would be built twice.  That cannot happen — the DAG under a single
+/// parse is a tree, because each operand slot is filled by exactly one
+/// sub-parse — and the alternative (an interior mutable cache) would cost a
+/// cell per node for nothing.
+///
+/// Recurses as deep as the result is tall; the pipeline already runs the
+/// parser on a large stack for the recursive-descent parser's sake, and
+/// `Expr`'s own `Drop` recurses just as far.
+pub(crate) fn force<E: IsExpr>(g: &Grammar, v: &Val<E>) -> E {
+    match v {
+        Val::Done(e) => e.clone(),
+        Val::Op {
+            sect,
+            kind,
+            m,
+            left,
+            right,
+        } => {
+            let m = m.clone().map_operands(|x| force(g, x));
+            let outer = |o: &Option<MaybePlaceholder<V<E>>>| {
+                o.as_ref().map(|x| match x {
+                    MaybePlaceholder::Placeholder(p) => MaybePlaceholder::Placeholder(*p),
+                    MaybePlaceholder::NoPlaceholder(s, v) => {
+                        MaybePlaceholder::NoPlaceholder(*s, force(g, v))
+                    }
+                })
+            };
+            m.build(&g.sections[*sect], *kind, outer(left), outer(right))
+        }
+        Val::App { head, args } => {
+            let mut acc = force(g, head);
+            for x in args.to_vec() {
+                acc = app(acc, crate::common::update_named_arg(|v| force(g, &v), x));
+            }
+            acc
+        }
+    }
+}
+
+/// [`force`] on one argument of an application.
+fn force_arg<E: IsExpr>(g: &Grammar, a: NamedArg<V<E>>) -> NamedArg<E> {
+    crate::common::update_named_arg(|v| force(g, &v), a)
+}
 /// The parser state.
 pub(crate) type S<E> = St<Run<E>, V<E>>;
 /// A continuation consuming a `T`.
@@ -386,41 +481,43 @@ struct Partial<E> {
     kind: NK,
     /// The operand that *is* known: the left one for a `preRight`, the right
     /// one for a `postLeft`.  `None` for a genuine prefix/postfix operator.
-    other: Option<MaybePlaceholder<E>>,
-    m: OpMatch<E>,
+    other: Option<MaybePlaceholder<V<E>>>,
+    m: OpMatch<V<E>>,
 }
 
 impl<E: IsExpr> Partial<E> {
     /// Supply the missing operand on the right (`preRight`).
-    fn apply_right(self, g: &Grammar, y: E) -> E {
+    fn apply_right(self, y: V<E>) -> Val<E> {
         let Partial {
             sect,
             kind,
             other,
             m,
         } = self;
-        m.build(
-            &g.sections[sect],
+        Val::Op {
+            sect,
             kind,
-            other,
-            Some(no_placeholder(y)),
-        )
+            m,
+            left: other,
+            right: Some(no_placeholder(y)),
+        }
     }
 
     /// Supply the missing operand on the left (`postLeft`).
-    fn apply_left(self, g: &Grammar, x: E) -> E {
+    fn apply_left(self, x: V<E>) -> Val<E> {
         let Partial {
             sect,
             kind,
             other,
             m,
         } = self;
-        m.build(
-            &g.sections[sect],
+        Val::Op {
+            sect,
             kind,
-            Some(no_placeholder(x)),
-            other,
-        )
+            m,
+            left: Some(no_placeholder(x)),
+            right: other,
+        }
     }
 }
 
@@ -491,7 +588,7 @@ fn p_non_assoc<E: IsExpr + 'static>(
                     st,
                     sect,
                     p1,
-                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, m: &OpMatch<E>| {
+                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, m: &OpMatch<V<E>>| {
                         let x = x.clone();
                         let m = m.clone();
                         let k = k.clone();
@@ -501,12 +598,13 @@ fn p_non_assoc<E: IsExpr + 'static>(
                             higher,
                             p2,
                             Rc::new(move |run: &Run<E>, st: &mut S<E>, p3, y: &V<E>| {
-                                let e = m.clone().build(
-                                    &run.g.sections[sect],
-                                    NK::In,
-                                    Some(no_placeholder((*x).clone())),
-                                    Some(no_placeholder((**y).clone())),
-                                );
+                                let e = Val::Op {
+                                    sect,
+                                    kind: NK::In,
+                                    m: m.clone(),
+                                    left: Some(no_placeholder(x.clone())),
+                                    right: Some(no_placeholder(y.clone())),
+                                };
                                 k(run, st, p3, &Rc::new(e));
                             }),
                         );
@@ -539,7 +637,7 @@ fn p_pre_rights<E: IsExpr + 'static>(
             let k = k.clone();
             let cont: K<E, V<E>> =
                 Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, y: &V<E>| {
-                    let e = f.clone().apply_right(&run.g, (**y).clone());
+                    let e = f.clone().apply_right(y.clone());
                     k(run, st, p2, &Rc::new(e));
                 });
             p_pre_rights(run, st, i, p1, cont.clone());
@@ -570,7 +668,7 @@ fn p_pre_right<E: IsExpr + 'static>(
                     st,
                     sect,
                     pos + 1,
-                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                    Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
                         k(
                             run,
                             st,
@@ -593,7 +691,7 @@ fn p_pre_right<E: IsExpr + 'static>(
                 st,
                 sect,
                 pos,
-                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
                     k(
                         run,
                         st,
@@ -627,7 +725,7 @@ fn p_pre_right<E: IsExpr + 'static>(
                         st,
                         sect,
                         p1,
-                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, m: &OpMatch<E>| {
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, m: &OpMatch<V<E>>| {
                             k(
                                 run,
                                 st,
@@ -635,7 +733,7 @@ fn p_pre_right<E: IsExpr + 'static>(
                                 &Partial {
                                     sect,
                                     kind: NK::In,
-                                    other: Some(no_placeholder((*x).clone())),
+                                    other: Some(no_placeholder(x.clone())),
                                     m: m.clone(),
                                 },
                             )
@@ -674,7 +772,7 @@ fn p_post_lefts<E: IsExpr + 'static>(
                         i,
                         p1,
                         Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, f: &Partial<E>| {
-                            let e = f.clone().apply_left(&run.g, (*x).clone());
+                            let e = f.clone().apply_left(x.clone());
                             k(run, st, p2, &Rc::new(e));
                         }),
                     );
@@ -706,7 +804,7 @@ fn p_post_left<E: IsExpr + 'static>(
                 st,
                 sect,
                 pos,
-                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
                     if placeholder(&run.input, p, PositionInName::End) {
                         k(
                             run,
@@ -728,7 +826,7 @@ fn p_post_left<E: IsExpr + 'static>(
                 st,
                 sect,
                 pos,
-                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
                     k(
                         run,
                         st,
@@ -754,7 +852,7 @@ fn p_post_left<E: IsExpr + 'static>(
             st,
             sect,
             pos,
-            Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, m: &OpMatch<E>| {
+            Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, m: &OpMatch<V<E>>| {
                 let m = m.clone();
                 let k = k.clone();
                 p_higher(
@@ -770,7 +868,7 @@ fn p_post_left<E: IsExpr + 'static>(
                             &Partial {
                                 sect,
                                 kind: NK::In,
-                                other: Some(no_placeholder((**y).clone())),
+                                other: Some(no_placeholder(y.clone())),
                                 m: m.clone(),
                             },
                         )
@@ -784,10 +882,9 @@ fn p_post_left<E: IsExpr + 'static>(
 /// A persistent, reversed list of arguments.
 ///
 /// Deviation: `argsP` is `many (mkArg <$> p)` and `appP` folds the resulting
-/// list.  Folding incrementally would rebuild (and, since `Expr` is a
-/// `Box`-tree, deep-copy) the accumulated application at every step; keeping
-/// the arguments in a shared cons list and folding once per complete parse
-/// costs one copy of the head instead of one per argument.
+/// list.  Folding incrementally would rebuild the accumulated application at
+/// every step; keeping the arguments in a shared cons list and folding once,
+/// in [`force`], costs one `Rc` bump per argument instead.
 #[derive(Debug)]
 pub(crate) enum ArgList<E> {
     Nil,
@@ -824,11 +921,11 @@ fn p_app<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, V<E
                     p1,
                     Rc::new(ArgList::Nil),
                     Rc::new(
-                        move |run: &Run<E>, st: &mut S<E>, p2, args: &Rc<ArgList<E>>| {
-                            let mut acc = (*e).clone();
-                            for x in args.to_vec() {
-                                acc = app(acc, x);
-                            }
+                        move |run: &Run<E>, st: &mut S<E>, p2, args: &Rc<ArgList<V<E>>>| {
+                            let acc = Val::App {
+                                head: e.clone(),
+                                args: args.clone(),
+                            };
                             k(run, st, p2, &Rc::new(acc));
                         },
                     ),
@@ -846,8 +943,8 @@ pub(crate) fn p_args<E: IsExpr + 'static>(
     run: &Run<E>,
     st: &mut S<E>,
     pos: Pos,
-    acc: Rc<ArgList<E>>,
-    k: K<E, Rc<ArgList<E>>>,
+    acc: Rc<ArgList<V<E>>>,
+    k: K<E, Rc<ArgList<V<E>>>>,
 ) {
     let acc2 = acc.clone();
     let k2 = k.clone();
@@ -856,7 +953,7 @@ pub(crate) fn p_args<E: IsExpr + 'static>(
         st,
         pos,
         Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, e: &V<E>| {
-            let next = Rc::new(ArgList::Cons(mk_arg((**e).clone()), acc2.clone()));
+            let next = Rc::new(ArgList::Cons(mk_arg_v(e), acc2.clone()));
             p_args(run, st, p1, next, k2.clone());
         }),
     );
@@ -868,7 +965,7 @@ fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, 
     st.memoise(run, MemoKey::NonfixK, pos, k, |run, st, pos, k| {
         // pAtom
         if let Some(e) = atom_p(&run.input, pos, &|x| run.g.atom.is_atom(x)) {
-            let e = Rc::new(e.clone());
+            let e = Rc::new(Val::Done(e.clone()));
             k(run, st, pos + 1, &e);
         }
         for j in 0..run.g.nonfix.len() {
@@ -883,16 +980,19 @@ fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, 
                             st,
                             sect,
                             pos + 1,
-                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
                                 if placeholder(&run.input, p, PositionInName::End) {
-                                    let e = m.clone().build(
-                                        &run.g.sections[sect],
-                                        NK::In,
-                                        Some(MaybePlaceholder::Placeholder(
+                                    let e = Val::Op {
+                                        sect,
+                                        kind: NK::In,
+                                        m: m.clone(),
+                                        left: Some(MaybePlaceholder::Placeholder(
                                             PositionInName::Beginning,
                                         )),
-                                        Some(MaybePlaceholder::Placeholder(PositionInName::End)),
-                                    );
+                                        right: Some(MaybePlaceholder::Placeholder(
+                                            PositionInName::End,
+                                        )),
+                                    };
                                     k(run, st, p + 1, &Rc::new(e));
                                 }
                             }),
@@ -906,14 +1006,17 @@ fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, 
                         st,
                         sect,
                         pos,
-                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
                             if placeholder(&run.input, p, PositionInName::End) {
-                                let e = m.clone().build(
-                                    &run.g.sections[sect],
-                                    NK::Pre,
-                                    None,
-                                    Some(MaybePlaceholder::Placeholder(PositionInName::End)),
-                                );
+                                let e = Val::Op {
+                                    sect,
+                                    kind: NK::Pre,
+                                    m: m.clone(),
+                                    left: None,
+                                    right: Some(MaybePlaceholder::Placeholder(
+                                        PositionInName::End,
+                                    )),
+                                };
                                 k(run, st, p + 1, &Rc::new(e));
                             }
                         }),
@@ -927,13 +1030,16 @@ fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, 
                             st,
                             sect,
                             pos + 1,
-                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
-                                let e = m.clone().build(
-                                    &run.g.sections[sect],
-                                    NK::Post,
-                                    Some(MaybePlaceholder::Placeholder(PositionInName::Beginning)),
-                                    None,
-                                );
+                            Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
+                                let e = Val::Op {
+                                    sect,
+                                    kind: NK::Post,
+                                    m: m.clone(),
+                                    left: Some(MaybePlaceholder::Placeholder(
+                                        PositionInName::Beginning,
+                                    )),
+                                    right: None,
+                                };
                                 k(run, st, p, &Rc::new(e));
                             }),
                         );
@@ -945,10 +1051,14 @@ fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, 
                         st,
                         sect,
                         pos,
-                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<E>| {
-                            let e =
-                                m.clone()
-                                    .build(&run.g.sections[sect], NK::Non, None, None);
+                        Rc::new(move |run: &Run<E>, st: &mut S<E>, p, m: &OpMatch<V<E>>| {
+                            let e = Val::Op {
+                                sect,
+                                kind: NK::Non,
+                                m: m.clone(),
+                                left: None,
+                                right: None,
+                            };
                             k(run, st, p, &Rc::new(e));
                         }),
                     );
@@ -988,9 +1098,11 @@ impl<E: IsExpr + 'static> Parsers<E> {
         let mut st: S<E> = St::new(n);
         let acc = st.accept();
         p_top(&run, &mut st, 0, acc);
+        // The builds deferred during the parse are performed here, and only
+        // for the results that reached the end of the input.  See [`Val`].
         st.take_results()
             .into_iter()
-            .map(|r| Rc::try_unwrap(r).unwrap_or_else(|r| (*r).clone()))
+            .map(|r| force(&run.g, &r))
             .collect()
     }
 
@@ -1004,10 +1116,10 @@ impl<E: IsExpr + 'static> Parsers<E> {
             input,
         };
         let mut st: S<E> = St::new(n);
-        let out: Rc<std::cell::RefCell<Vec<Vec<NamedArg<E>>>>> = Default::default();
+        let out: Rc<std::cell::RefCell<Vec<Vec<NamedArg<V<E>>>>>> = Default::default();
         let sink = out.clone();
-        let acc: K<E, Rc<ArgList<E>>> = Rc::new(
-            move |_run: &Run<E>, st: &mut S<E>, j, args: &Rc<ArgList<E>>| {
+        let acc: K<E, Rc<ArgList<V<E>>>> = Rc::new(
+            move |_run: &Run<E>, st: &mut S<E>, j, args: &Rc<ArgList<V<E>>>| {
                 if j == st.input_len() {
                     sink.borrow_mut().push(args.to_vec());
                 }
@@ -1015,6 +1127,9 @@ impl<E: IsExpr + 'static> Parsers<E> {
         );
         p_args(&run, &mut st, 0, Rc::new(ArgList::Nil), acc);
         out.take()
+            .into_iter()
+            .map(|args| args.into_iter().map(|a| force_arg(&run.g, a)).collect())
+            .collect()
     }
 }
 
@@ -2624,6 +2739,127 @@ mod tests {
         let rs = parses(&s, "< a , b >");
         assert!(rs.len() > 1, "expected an ambiguity, got {rs:?}");
         assert!(rs.contains(&"(<_,_> a b)".to_string()), "{rs:?}");
+    }
+
+    /* ---- scaling ---- */
+
+    /// Build an `n`-element chain `t :: t :: ... :: t` at the given
+    /// associativity, as a single `RawApp`.  This is `Succeed/Issue1108.agda`
+    /// (`infixr`) and `Succeed/Issue1904.agda` (`infixl`), which have
+    /// `n = 3803`.
+    fn chain(assoc: Associativity, n: usize) -> (TestScope, List2<Expr>) {
+        let s = TestScope::new(vec![op("_::_", fixity(6.0, assoc)), plain("t")]);
+        let mut es: Vec<Expr> = Vec::with_capacity(2 * n - 1);
+        for i in 0..n {
+            if i > 0 {
+                // The operator as it is *written*: the bare name part.
+                es.push(ident("::"));
+            }
+            es.push(ident("t"));
+        }
+        let mut it = es.into_iter();
+        let a = it.next().unwrap();
+        let b = it.next().unwrap();
+        (s, List2::new(a, b, it.collect::<Vec<_>>()))
+    }
+
+    /// Chain lengths to measure; overridable with `CHAIN_SIZES=25,50,...`.
+    fn sizes() -> Vec<usize> {
+        match std::env::var("CHAIN_SIZES") {
+            Ok(s) => s.split(',').map(|x| x.trim().parse().unwrap()).collect(),
+            Err(_) => vec![25, 50, 100, 200, 400, 800, 1600, 3200],
+        }
+    }
+
+    fn time_chain(assoc: Associativity, n: usize) -> std::time::Duration {
+        // The pipeline runs the parser on a 256 MB stack; mirror that here so
+        // the measurement is of the algorithm and not of the test harness's
+        // 2 MB default.
+        std::thread::Builder::new()
+            .stack_size(256 * 1024 * 1024)
+            .spawn(move || {
+                let (s, es) = chain(assoc, n);
+                let es0: Vec<Expr> = es.iter().cloned().collect();
+                let t = std::time::Instant::now();
+                let r = parse_application(&s, es);
+                let d = t.elapsed();
+                assert!(r.is_ok(), "n = {n} did not parse");
+                if std::env::var_os("CHAIN_PHASES").is_some() {
+                    let t0 = std::time::Instant::now();
+                    let names = expr_names(&es0);
+                    let p = build_parsers::<Expr>(&s, ExprKind::IsExpr, None, &names).unwrap();
+                    let t1 = std::time::Instant::now();
+                    let input = parser::to_tokens(p.parse_sections, es0);
+                    let ntok = input.len();
+                    let run = Run {
+                        g: p.g.clone(),
+                        input,
+                    };
+                    let t2 = std::time::Instant::now();
+                    let mut st: S<Expr> = St::new(ntok);
+                    let acc = st.accept();
+                    p_top(&run, &mut st, 0, acc);
+                    let rs = st.take_results();
+                    let t3 = std::time::Instant::now();
+                    let out: Vec<Expr> = rs.iter().map(|r| force(&run.g, r)).collect();
+                    let t4 = std::time::Instant::now();
+                    println!(
+                        "    n = {n:5}  build {:?}  tokenise {:?}  parse {:?}  force {:?}  \
+                         entries {}  results {}  deliveries {}  out {}",
+                        t1 - t0,
+                        t2 - t1,
+                        t3 - t2,
+                        t4 - t3,
+                        st.memo_entries(),
+                        st.memo_results(),
+                        st.memo_deliveries(),
+                        out.len(),
+                    );
+                }
+                d
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    /// The regression guard for [`Val`].
+    ///
+    /// `Succeed/Issue1108.agda` and `Succeed/Issue1904.agda` are 3803-element
+    /// operator chains.  When building a result copied its operands, an
+    /// `infixr` chain cost `Θ(n³)` and neither file finished in eleven
+    /// minutes; at this size the same code took over five minutes in a debug
+    /// build.  It now takes well under a second, so the bound below has two
+    /// orders of magnitude of slack and is about catching the algorithm
+    /// changing, not about timing this machine.
+    #[test]
+    fn a_400_element_chain_parses_promptly() {
+        for assoc in [Associativity::RightAssoc, Associativity::LeftAssoc] {
+            let d = time_chain(assoc, 400);
+            assert!(
+                d < std::time::Duration::from_secs(30),
+                "a 400-element {assoc:?} chain took {d:?}; \
+                 the operator parser has gone superquadratic again"
+            );
+        }
+    }
+
+    /// Release-only scaling measurements; run by hand with
+    /// `cargo test --release -p agda-syntax -- --ignored --nocapture chain_growth`.
+    #[test]
+    #[ignore]
+    fn chain_growth_right() {
+        for n in sizes() {
+            println!("infixr n = {n:5}  {:?}", time_chain(Associativity::RightAssoc, n));
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn chain_growth_left() {
+        for n in sizes() {
+            println!("infixl n = {n:5}  {:?}", time_chain(Associativity::LeftAssoc, n));
+        }
     }
 
     /* ---- the entry points ---- */

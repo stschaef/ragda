@@ -81,6 +81,16 @@
 //! each holding its results and its continuation list, and the parsed values
 //! are `Rc`-shared rather than copied into every entry that mentions them.
 //!
+//! The bounds above count *deliveries*, and are only the whole story if a
+//! delivery is `O(1)`.  That is a property of the value type, not of this
+//! module, and it is not free: `Expr` is a `Box` tree, so making a result an
+//! operand of a larger result by *building* it copies the operand, and a
+//! delivery costs the size of what it carries.  On an `infixr` chain the
+//! parser produces `Θ(n²)` intermediate results, so that turned the `Θ(n²)`
+//! into `Θ(n³)` and `Succeed/Issue1108.agda` did not finish.  The values this
+//! table stores are therefore [`Val`](super::Val)s: `Rc`-shared records of the
+//! build still to be done, exactly as lazy as upstream's thunks.
+//!
 //! # Deviation from the Haskell original
 //!
 //! * Upstream's `Parser k r tok a` is `forall b. Array tok -> Pos -> (Pos -> a
@@ -215,6 +225,9 @@ pub struct St<G, V> {
     results: Vec<V>,
     /// The length of the input; a parse counts only if it ends here.
     n: Pos,
+    /// Deliveries made by `memoise`; instrumentation for the complexity
+    /// tests, with no upstream counterpart.
+    deliveries: u64,
     _ctx: PhantomData<fn(&G)>,
 }
 
@@ -225,6 +238,7 @@ impl<G, V> St<G, V> {
             table: FxHashMap::default(),
             results: Vec::new(),
             n,
+            deliveries: 0,
             _ctx: PhantomData,
         }
     }
@@ -239,6 +253,24 @@ impl<G, V> St<G, V> {
     /// Exposed for the complexity tests; there is no upstream counterpart.
     pub fn memo_entries(&self) -> usize {
         self.table.len()
+    }
+
+    /// The number of results recorded across all memo entries.
+    ///
+    /// Exposed for the complexity tests; there is no upstream counterpart.
+    pub fn memo_results(&self) -> usize {
+        self.table
+            .values()
+            .map(|e| e.results.values().map(Vec::len).sum::<usize>())
+            .sum()
+    }
+
+    /// The number of `(result, continuation)` pairs delivered by
+    /// [`St::memoise`].
+    ///
+    /// Exposed for the complexity tests; there is no upstream counterpart.
+    pub fn memo_deliveries(&self) -> u64 {
+        self.deliveries
     }
 }
 
@@ -300,6 +332,7 @@ impl<G: 'static, V: Clone + 'static> St<G, V> {
                         .expect("memo entry disappeared while its body was running");
                     entry.results.entry(j).or_default().push(r.clone());
                     let ks: Vec<Cont<G, V, V>> = entry.conts.clone();
+                    st.deliveries += ks.len() as u64;
                     for k in ks.iter().rev() {
                         k(g, st, j, r);
                     }
@@ -315,6 +348,7 @@ impl<G: 'static, V: Clone + 'static> St<G, V> {
                     .iter()
                     .flat_map(|(j, rs)| rs.iter().rev().map(move |r| (*j, r.clone())))
                     .collect();
+                self.deliveries += rs.len() as u64;
                 for (j, r) in &rs {
                     k(g, self, *j, r);
                 }
