@@ -565,7 +565,7 @@ fn check_lambda_binders(
     let (t1, v) = add_context_var(tc, Some(n.id), CxEntry { name: xs, dom: d }, |tc| {
         let t1 = new_type_meta(tc)?;
         let v = check_lambda_binders(tc, cmp, rest, typ, body, t1)?;
-        Ok((t1, v))
+        crate::monad::TCM::Ok((t1, v))
     })?;
     let target0 = mk_pi(tc, d, xs, t1)?;
     let lam = tc.st.terms.lam(Tier::Scratch, di, Abs::abs(xs, v));
