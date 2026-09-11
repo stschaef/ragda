@@ -229,6 +229,47 @@ fn a_shape_mismatch_is_refused_even_when_the_version_matches() {
 }
 
 #[test]
+fn the_two_byte_cursors_encode_the_same_bytes() {
+    // The reconciliation left two `Reader`/`Writer` pairs: `bytes`, which the
+    // payload encoder is written against, and `base`, which the container is.
+    // That is duplicated *code*, and it must not become a duplicated *format*
+    // — a container that wrote a length one way and a payload that read it
+    // another would be a file that decodes into a wrong term rather than an
+    // error.  So: same bytes, and `bytes::Reader` reads what `base::Writer`
+    // wrote.
+    for v in [
+        0u64,
+        1,
+        127,
+        128,
+        300,
+        16_383,
+        16_384,
+        u64::from(u32::MAX),
+        u64::MAX,
+    ] {
+        let mut a = bytes::Writer::new();
+        a.uvar(v);
+        let mut b = super::base::Writer::new();
+        b.uvarint(v);
+        assert_eq!(a.as_slice(), b.as_slice(), "uvar({v}) differs");
+
+        let bs = b.into_vec();
+        let mut r = bytes::Reader::new(&bs, "test");
+        assert_eq!(r.uvar(), Ok(v));
+        let mut r2 = super::base::Reader::new(&bs);
+        assert_eq!(r2.uvarint().unwrap(), v);
+    }
+    for v in [0i64, -1, 1, -64, 63, i64::MIN, i64::MAX] {
+        let mut a = bytes::Writer::new();
+        a.ivar(v);
+        let mut b = super::base::Writer::new();
+        b.ivarint(v);
+        assert_eq!(a.as_slice(), b.as_slice(), "ivar({v}) differs");
+    }
+}
+
+#[test]
 fn the_format_id_agrees_with_the_format_version() {
     // Two constants naming the same thing is how a format ends up disagreeing
     // with itself.  `FORMAT_VERSION` is documentation; `FORMAT_ID` is what is
