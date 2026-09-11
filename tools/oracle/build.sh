@@ -3,7 +3,9 @@
 # reference checkout.  No part of the reference checkout is modified: we only
 # read its package database and its compiled interface files.
 #
-#   ./build.sh            # build bin/agda-token-oracle
+#   ./build.sh            # build bin/agda-token-oracle and bin/agda-ast-oracle
+#   ./build.sh tokens     # only the token oracle (Main.hs)
+#   ./build.sh ast        # only the AST oracle   (AstMain.hs)
 #   ./build.sh --check    # only report which GHC / package dbs would be used
 #
 # Environment:
@@ -16,7 +18,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 agda_repo="${AGDA_REFERENCE_REPO:-$HOME/agda}"
 cabal_store="${CABAL_STORE:-$HOME/.cabal/store}"
 check_only=0
-[ "${1:-}" = "--check" ] && check_only=1
+targets="tokens ast"
+case "${1:-}" in
+  --check)    check_only=1 ;;
+  tokens|ast) targets="$1" ;;
+  "")         ;;
+  *)          echo "build.sh: unknown argument: $1" >&2; exit 1 ;;
+esac
 
 die() { echo "build.sh: $*" >&2; exit 1; }
 
@@ -73,13 +81,25 @@ echo "agda pkgdb: $pkgdb"
 echo "store dbs:  ${store_dbs[*]}"
 [ "$check_only" = 1 ] && exit 0
 
-mkdir -p "$here/bin" "$here/build"
-"$ghc_bin" -O1 -Wall -Wno-x-partial --make "$here/Main.hs" \
-  -o "$here/bin/agda-token-oracle" \
-  -outputdir "$here/build" \
-  "${store_dbs[@]}" \
-  -package-db "$pkgdb" \
-  -package Agda
+mkdir -p "$here/bin"
 
-echo "built:      $here/bin/agda-token-oracle"
-"$here/bin/agda-token-oracle" --version
+# One build directory per target: the two programs share no modules, and a
+# shared -outputdir would make them fight over Main.hi/Main.o.
+build_one() { # $1 = source, $2 = binary name, $3 = build subdir
+  mkdir -p "$here/build/$3"
+  "$ghc_bin" -O1 -Wall -Wno-x-partial --make "$here/$1" \
+    -o "$here/bin/$2" \
+    -outputdir "$here/build/$3" \
+    "${store_dbs[@]}" \
+    -package-db "$pkgdb" \
+    -package Agda
+  echo "built:      $here/bin/$2"
+  "$here/bin/$2" --version
+}
+
+for t in $targets; do
+  case "$t" in
+    tokens) build_one Main.hs    agda-token-oracle tokens ;;
+    ast)    build_one AstMain.hs agda-ast-oracle   ast    ;;
+  esac
+done

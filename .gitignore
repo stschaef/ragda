@@ -13,3 +13,4 @@
 .claude/
 crates/bench/target/
 crates/bench/Cargo.lock
+.scratch*/
