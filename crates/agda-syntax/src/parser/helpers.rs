@@ -30,6 +30,7 @@
 //!   until they are handed to a syntax node.
 
 use crate::common::*;
+use crate::common::pretty::pretty_show;
 use crate::concrete::attribute::{
     expr_to_attribute, is_quantity_attribute, is_relevance_attribute,
     is_tactic_attribute, set_pristine_attribute, tactic_attributes, Attr, Attribute,
@@ -53,25 +54,6 @@ use std::sync::OnceLock;
 
 /// `Parser a`, minus the state.
 pub type ParseResult<T> = Result<T, ParseError>;
-
-/// `prettyShow` for the concrete-syntax nodes that the error messages here
-/// embed (`Expr`, `Pattern`, `NamedArg Binder`).
-///
-/// FIXME(concrete::pretty): `Agda.Syntax.Concrete.Pretty` is not ported yet,
-/// so these types have no `Pretty` (let alone `Display`) instance and this
-/// renders with `Debug` as a placeholder.  The messages that embed one will
-/// not match their golden `.err` files until that module lands and this is
-/// replaced by `pretty_show`.  Same placeholder, same name, as the one in
-/// `concrete::definitions::errors`.
-fn pretty_show_concrete<T: std::fmt::Debug + ?Sized>(x: &T) -> String {
-    format!("{x:?}")
-}
-
-/// [`pretty_show_concrete`] at [`Expr`], to hand to `exprToAttribute`, which
-/// takes its `prettyShow` as a closure for the same reason.
-fn render_expr(e: &Expr) -> String {
-    pretty_show_concrete(e)
-}
 
 /* -------------------------------------------------------------------------- */
 /* The slice of the parser monad that the semantic actions need               */
@@ -858,7 +840,7 @@ pub fn expr_to_assignment(
         return parse_error_range(
             ctx,
             &r,
-            format!("Unexpected {}", pretty_show_concrete(arr2)),
+            format!("Unexpected {}", pretty_show(arr2)),
         );
     }
     // Issue #5365: handle pathological cases like `do <-` and `do x <-`.
@@ -867,7 +849,7 @@ pub fn expr_to_assignment(
         return parse_error_range(
             ctx,
             &r,
-            format!("Incomplete binding {}", pretty_show_concrete(e)),
+            format!("Incomplete binding {}", pretty_show(e)),
         );
     }
     let p = expr_to_pattern(ctx, &raw_app(list1_from_slice(es1)))?;
@@ -1056,6 +1038,12 @@ pub fn expr_to_lhs(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern> {
 }
 
 /// `exprToPattern`.  Fails if the expression is not a valid pattern.
+///
+/// The `e.clone()` is what `is_pattern`'s by-value signature costs a borrowing
+/// caller; [`is_pattern_shape`] exists to remove it, but only once this
+/// function takes its argument by value too — checking the shape first and
+/// *then* cloning would pay for an extra traversal on the path that already
+/// pays for the clone.
 pub fn expr_to_pattern(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern> {
     match is_pattern(e.clone()) {
         None => {
@@ -1063,7 +1051,7 @@ pub fn expr_to_pattern(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern>
             parse_error_range(
                 ctx,
                 &r,
-                format!("Not a valid pattern: {}", pretty_show_concrete(e)),
+                format!("Not a valid pattern: {}", pretty_show(e)),
             )
         }
         Some(p) => Ok(p),
@@ -1081,7 +1069,7 @@ pub fn expr_to_name(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Name> {
     parse_error_range(
         ctx,
         &r,
-        format!("Not a valid identifier: {}", pretty_show_concrete(e)),
+        format!("Not a valid identifier: {}", pretty_show(e)),
     )
 }
 
@@ -1108,7 +1096,7 @@ pub fn maybe_named(ctx: &mut dyn ParseCtx, e: Expr) -> ParseResult<Named_<Expr>>
             parse_error_range(
                 ctx,
                 &r,
-                format!("Not a valid named argument: {}", pretty_show_concrete(&e)),
+                format!("Not a valid named argument: {}", pretty_show(&e)),
             )
         }
         e => Ok(unnamed(e)),
@@ -1131,7 +1119,7 @@ pub fn pattern_syn_args(
 }
 
 fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<WithHiding<Name>> {
-    let shown = pretty_show_concrete(&x);
+    let shown = pretty_show(&x);
     macro_rules! abort {
         ($s:expr) => {{
             let msg = format!("Illegal pattern synonym argument  {shown}\n({}.)", $s);
@@ -1245,7 +1233,7 @@ pub fn pattern_to_names(ctx: &mut dyn ParseCtx, p: &Pattern) -> ParseResult<List
         ctx,
         format!(
             "Illegal name in type signature: {}",
-            pretty_show_concrete(p)
+            pretty_show(p)
         ),
     )
 }
@@ -1431,8 +1419,8 @@ pub fn assert_pristine_relevance<A: HasRange + ?Sized, B: LensRelevance>(
 /// `toAttribute`: parse an attribute.  Unknown attributes cause a warning and
 /// are ignored.
 pub fn to_attribute(ctx: &mut dyn ParseCtx, r: Range, e: &Expr) -> ParseResult<Option<Attr>> {
-    let s = render_expr(e);
-    match expr_to_attribute(r.clone(), e.clone(), &render_expr) {
+    let s = pretty_show(e);
+    match expr_to_attribute(r.clone(), e, &s) {
         None => {
             ctx.parse_warning(ParseWarning::UnknownAttribute(r, s));
             Ok(None)

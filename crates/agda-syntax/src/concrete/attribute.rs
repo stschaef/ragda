@@ -15,9 +15,9 @@
 //!   ([`relevance_attribute_table`] and friends) are kept as separate look-up
 //!   tables, because they are also useful on their own, e.g. for a
 //!   "did you mean ...?" message.
-//! * `exprToAttribute` calls `prettyShow` on the expression.
-//!   `Agda.Syntax.Common.Pretty` is not ported yet, so [`expr_to_attribute`]
-//!   takes the rendering as a closure.
+//! * `exprToAttribute` calls `prettyShow` on the expression.  Its only caller
+//!   needs that same string anyway, so [`expr_to_attribute`] borrows the
+//!   expression and takes the rendering as a `&str`; see its documentation.
 //! * The `LensAttribute` constraint synonym becomes a blanket-implemented
 //!   marker trait of the same name.
 
@@ -238,14 +238,19 @@ pub fn string_to_attribute(s: &str) -> Option<Attribute> {
 
 /// `exprToAttribute`: parse an expression into an attribute.
 ///
-/// Deviation: `render` stands in for `prettyShow`, which needs a pretty
-/// printer that has not been ported yet.
-pub fn expr_to_attribute(
-    r: Range,
-    e: Expr,
-    render: &dyn Fn(&Expr) -> String,
-) -> Option<Attribute> {
-    if let Expr::Paren(_, inner) = &e {
+/// # Deviation from the Haskell original
+///
+/// * The expression is borrowed.  Upstream takes it by value only because
+///   Haskell has nothing else to take it as; the only thing this function
+///   keeps is the `@(tactic e)` payload, which it has to clone in either
+///   case.
+/// * `rendered` is `prettyShow e`, passed in rather than computed.  Upstream's
+///   sole caller, `toAttribute`, has already computed the very same string —
+///   it needs it for the `UnknownAttribute` warning and for `attrName` — and
+///   recomputing it here would pretty-print the expression twice per
+///   `@attribute`.
+pub fn expr_to_attribute(r: Range, e: &Expr, rendered: &str) -> Option<Attribute> {
+    if let Expr::Paren(_, inner) = e {
         if let Expr::Tactic(_, t) = &**inner {
             return Some(Attribute::TacticAttribute(Box::new(Ranged::new(
                 r,
@@ -253,7 +258,7 @@ pub fn expr_to_attribute(
             ))));
         }
     }
-    string_to_attribute(&render(&e)).map(|a| a.set_range(r))
+    string_to_attribute(rendered).map(|a| a.set_range(r))
 }
 
 /* -------------------------------------------------------------------------- */

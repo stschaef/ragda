@@ -38,6 +38,7 @@
 //!   have to guess at a trait it does not own.  `IsNoName`, which *is* declared
 //!   in this Haskell module, is a real trait here.
 
+use crate::common::pretty::{hcat, text, Doc, Pretty};
 use crate::common::NameId;
 use crate::position::{fuse_range, HasRange, KillRange, Range, SetRange};
 use crate::top_level_module_name::boot::ModuleNameHash;
@@ -631,6 +632,51 @@ impl std::fmt::Display for QName {
                 }
             }
             QName::QName(x) => write!(f, "{x}"),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pretty                                                                     */
+/* -------------------------------------------------------------------------- */
+
+// The three `Pretty` instances of `Agda.Syntax.Concrete.Name`.  They agree
+// with the `Display` instances above character for character — upstream's
+// `prettyShow` *is* this crate's `Display` — but they are transcribed from the
+// Haskell rather than defined as `text(self.to_string())`, so that a document
+// built from a name is a document tree with the right shape (one `text` node
+// per name part) instead of one flat string.
+
+impl Pretty for NamePart {
+    fn pretty(&self) -> Doc {
+        match self {
+            NamePart::Hole => text("_"),
+            NamePart::Id(s) => text(s.as_str()),
+        }
+    }
+}
+
+impl Pretty for Name {
+    fn pretty(&self) -> Doc {
+        match self {
+            Name::Name { parts, .. } => hcat(parts.iter().map(Pretty::pretty)),
+            Name::NoName { .. } => text("_"),
+        }
+    }
+}
+
+/// Anonymous modules are not printed, so `_.x` renders as `x`.
+impl Pretty for QName {
+    fn pretty(&self) -> Doc {
+        match self {
+            QName::Qual(m, x) => {
+                if m.is_underscore() {
+                    x.pretty()
+                } else {
+                    m.pretty().beside(text(".")).beside(x.pretty())
+                }
+            }
+            QName::QName(x) => x.pretty(),
         }
     }
 }

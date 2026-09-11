@@ -22,15 +22,20 @@
 //!   observe — even though no `unsafe` keyword is involved on either side).
 //! * Upstream's glyphs are `Doc` values built with `hlSymbol`, which also
 //!   attaches a syntax-highlighting annotation (`Aspect.Symbol`) for emacs/
-//!   VS Code. Neither `Doc` nor the highlighting-annotation machinery
-//!   (`Agda.Syntax.Common.Pretty`) has been ported yet, so glyphs here are
-//!   plain `&'static str`/`String` — the text upstream's `render` would
-//!   produce. The pretty-printer module that eventually replaces `String`
-//!   output with `Doc` should wrap these in `hlSymbol` at that point; no
-//!   information is lost, since a `Doc` that's just `hlSymbol s` prints as `s`.
+//!   VS Code. The table below stores the plain text instead — `&'static str`,
+//!   which is what upstream's `render` would produce — and the `Doc` layer is
+//!   a thin set of accessors on top of it: [`arrow_doc`], [`lambda_doc`],
+//!   [`forall_q_doc`], [`braces_prime_doc`], [`dbraces_doc`] and friends, each
+//!   of which is the corresponding `&str` accessor wrapped in `hlSymbol`.
+//!   Nothing is lost either way, since a `Doc` that is just `hlSymbol s`
+//!   renders as `s`; the string accessors stay because the lexer and the
+//!   option handling want the text rather than a document. The `_doc` suffix
+//!   is the one naming deviation, and it is forced: Rust has no return-type
+//!   overloading, so `arrow` cannot be both.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::common::pretty::{braces, empty, hl_symbol, render, text, Doc};
 use crate::common::{Boolean, IsBool};
 
 /* -------------------------------------------------------------------------- */
@@ -233,6 +238,99 @@ pub fn from_arrow() -> &'static str {
     special_characters().from_arrow
 }
 
+/* -------------------------------------------------------------------------- */
+/* The same glyphs, as documents                                              */
+/* -------------------------------------------------------------------------- */
+
+/// Wrap a document in `{...}`, padding with a space next to a leading or
+/// trailing `-` so the result cannot be misread as the start (`{-`) or the end
+/// (`-}`) of an Agda block comment. `braces'`.
+///
+/// Like upstream, this has to [`render`](crate::common::pretty::render) its
+/// argument in order to see the first and last character; the rendering is
+/// then thrown away.
+pub fn braces_prime_doc(d: Doc) -> Doc {
+    let s = render(&d);
+    let space_if_dash = |c: Option<char>| {
+        if c == Some('-') {
+            text(" ")
+        } else {
+            empty()
+        }
+    };
+    // `caseList (render d) (braces d) $ \ c cs -> ...`: an empty rendering
+    // needs no padding.
+    if s.is_empty() {
+        braces(d)
+    } else {
+        braces(
+            space_if_dash(s.chars().next())
+                .beside(d)
+                .beside(space_if_dash(s.chars().last())),
+        )
+    }
+}
+
+/// Double braces around a document, in the process-global mode: `⦃ d ⦄` for
+/// Unicode, `{{d}}` (with [`braces_prime_doc`]'s dash padding on the inner
+/// pair) for ASCII. `dbraces`.
+///
+/// Note that the Unicode form pads unconditionally — upstream is
+/// `("⦃ " <>) . (<> " ⦄")`, not `<+>` — so `dbraces_doc(empty())` renders as
+/// `⦃  ⦄` with two spaces, which is how an absurd instance lambda prints.
+pub fn dbraces_doc(d: Doc) -> Doc {
+    match unsafe_unicode_or_ascii() {
+        UnicodeOk => hl_symbol(text("\u{2983} "))
+            .beside(d)
+            .beside(hl_symbol(text(" \u{2984}"))),
+        AsciiOnly => braces(braces_prime_doc(d)),
+    }
+}
+
+macro_rules! glyph_doc {
+    ($($name:ident => $str_fn:ident, $doc:expr;)*) => {$(
+        #[doc = $doc]
+        pub fn $name() -> Doc {
+            hl_symbol(text($str_fn()))
+        }
+    )*};
+}
+
+glyph_doc! {
+    forall_q_doc => forall_q,
+        "The universal quantifier, `∀` or `forall`. `forallQ`.";
+    left_idiom_brkt_doc => left_idiom_brkt,
+        "The left idiom bracket, `⦇` or `(|`. `leftIdiomBrkt`.";
+    right_idiom_brkt_doc => right_idiom_brkt,
+        "The right idiom bracket, `⦈` or `|)`. `rightIdiomBrkt`.";
+    empty_idiom_brkt_doc => empty_idiom_brkt,
+        "The empty idiom brackets, `⦇⦈` or `(|)`. `emptyIdiomBrkt`.";
+    arrow_doc => arrow,
+        "The function arrow, `→` or `->`. `arrow`.";
+    lambda_doc => lambda,
+        "The lambda binder, `λ` or `\\`. `lambda`.";
+    from_arrow_doc => from_arrow,
+        "The backwards arrow of a `do` bind, `←` or `<-`. `fromArrow`.";
+}
+
+/// A lock serialising the tests that *read* the process-global glyph mode
+/// against the one test that *changes* it.
+///
+/// The mode is a global by design — upstream reaches it through
+/// `unsafePerformIO` — so flipping it races with every test anywhere in the
+/// crate that renders an arrow, a lambda or a pair of instance braces, and
+/// Rust runs test functions in parallel threads.  Every such test takes this
+/// lock; the flipping test holds it while the mode is not the default.
+///
+/// Poisoning is ignored: the guarded data is `()`, so a panicking test leaves
+/// nothing inconsistent behind except possibly the mode itself, and the
+/// flipping test restores that before it can panic.
+#[cfg(test)]
+pub(crate) fn unicode_mode_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,8 +382,11 @@ mod tests {
 
     #[test]
     fn global_mode_round_trips_and_is_read_by_every_accessor() {
-        // The only test touching process-global state; restore the default
-        // afterwards so other tests in this process see `UnicodeOk`.
+        // The only test that *writes* process-global state.  It restores the
+        // default afterwards so that other tests in this process see
+        // `UnicodeOk`, and holds [`unicode_mode_lock`] meanwhile so that no
+        // test reading the mode in another thread observes the excursion.
+        let _mode = unicode_mode_lock();
         unsafe_set_unicode_or_ascii(AsciiOnly);
         assert_eq!(unsafe_unicode_or_ascii(), AsciiOnly);
         assert_eq!(arrow(), "->");

@@ -77,6 +77,7 @@ pub mod glyph;
 pub mod name;
 pub mod operators;
 pub mod pattern;
+pub mod pretty;
 
 use crate::common::aspect::{Aspects, Induction};
 use crate::common::{
@@ -2829,6 +2830,59 @@ pub fn is_pattern(e: Expr) -> Option<Pattern> {
     expr_to_pattern(e, &|_| None)
 }
 
+/// Would [`is_pattern`] succeed?  One allocation-free traversal, for callers
+/// that hold a `&Expr` and must report an error on the original expression if
+/// the answer is no.
+///
+/// # Deviation from the Haskell original
+///
+/// No counterpart upstream, where `isPattern e` is free to examine `e` and
+/// still hand it back: the conversion shares the whole tree with its input.
+/// [`expr_to_pattern`] takes its argument **by value** on purpose — it moves
+/// the boxed payloads straight into the `Pattern` (`Expr::Ident(x)` becomes
+/// `Pattern::IdentP(true, x)`, reusing the `Box<QName>`), which is the
+/// allocation-free path and must stay that way.  A caller that only has a
+/// borrow would otherwise have to clone the whole expression just to ask the
+/// question; this answers it without touching the heap.
+///
+/// `is_pattern_shape(&e) == is_pattern(e.clone()).is_some()` for every `e`;
+/// `tests::is_pattern_shape_agrees_with_is_pattern` holds the two together.
+pub fn is_pattern_shape(e: &Expr) -> bool {
+    match e {
+        Expr::Ident(_) => true,
+        Expr::App(_, b) => is_pattern_shape(&b.fun) && is_pattern_shape(&b.arg.thing.thing),
+        Expr::Paren(_, e) => is_pattern_shape(e),
+        Expr::Underscore(..) => true,
+        Expr::Absurd(_) => true,
+        Expr::As(_, b) => is_pattern_shape(&b.expr),
+        // `pushUnderBracesE` is total, so a `Dot` always converts.
+        Expr::Dot(..) => true,
+        // Float patterns are disallowed; see `expr_to_pattern`.
+        Expr::Lit(_, l) => !matches!(**l, Literal::LitFloat(_)),
+        Expr::HiddenArg(_, n) => is_pattern_shape(&n.thing),
+        Expr::InstanceArg(_, n) => is_pattern_shape(&n.thing),
+        Expr::RawApp(_, es) => es.as_slice().iter().all(is_pattern_shape),
+        Expr::Quote(_) => true,
+        // The two sides stay expressions, so they need no check.
+        Expr::Equal(..) => true,
+        Expr::Ellipsis(_) => true,
+        // Record expressions with module parts cannot be translated.
+        Expr::Rec(_, b) => {
+            b.assignments
+                .iter()
+                .all(RecordAssignment::is_field_assignment)
+                && b.assignments.iter().all(|a| match a {
+                    RecordAssignment::FieldAssignment(f) => is_pattern_shape(&f.expr),
+                    RecordAssignment::ModuleAssignment(_) => false,
+                })
+        }
+        Expr::WithApp(_, b) => {
+            is_pattern_shape(&b.head) && b.alternatives.iter().all(is_pattern_shape)
+        }
+        _ => false,
+    }
+}
+
 /// `exprToPatternWithHoles`: turn an expression into a pattern, replacing
 /// non-pattern subexpressions by `_`.
 pub fn expr_to_pattern_with_holes(e: Expr) -> Pattern {
@@ -3039,6 +3093,139 @@ mod tests {
 
     fn und(a: u32, b: u32) -> Expr {
         Expr::Underscore(r(a, b), None)
+    }
+
+    /// [`is_pattern_shape`] duplicates [`expr_to_pattern`]'s case analysis, so
+    /// it is checked against it on a corpus covering every arm of both — every
+    /// `Expr` constructor that converts, every one that does not, and the two
+    /// conditional cases (a float literal, and a record expression with a
+    /// module part).
+    #[test]
+    fn is_pattern_shape_agrees_with_is_pattern() {
+        use crate::common::{default_named_arg, unnamed, KwRange};
+        let x = || Expr::Ident(Box::new(QName::QName(name::simple_name("x"))));
+        let bad = || Expr::QuoteTerm(Range::None);
+
+        let corpus: Vec<Expr> = vec![
+            // Converts.
+            x(),
+            und(1, 2),
+            Expr::Absurd(Range::None),
+            Expr::Quote(Range::None),
+            Expr::Ellipsis(Range::None),
+            Expr::Lit(Range::None, Box::new(Literal::LitNat(1u32.into()))),
+            Expr::Paren(Range::None, Box::new(x())),
+            Expr::Dot(KwRange::default(), Box::new(bad())),
+            Expr::As(
+                Range::None,
+                Box::new(As {
+                    name: name::simple_name("y"),
+                    expr: x(),
+                }),
+            ),
+            Expr::HiddenArg(Range::None, Box::new(unnamed(x()))),
+            Expr::InstanceArg(Range::None, Box::new(unnamed(x()))),
+            raw_app(List1::cons(x(), vec![und(1, 2)])),
+            Expr::App(
+                Range::None,
+                Box::new(App {
+                    fun: x(),
+                    arg: default_named_arg(x()),
+                }),
+            ),
+            Expr::Equal(
+                Range::None,
+                Box::new(Equal { lhs: x(), rhs: x() }),
+            ),
+            Expr::WithApp(
+                Range::None,
+                Box::new(WithApp {
+                    head: x(),
+                    alternatives: List1::singleton(x()),
+                }),
+            ),
+            Expr::Rec(
+                KwRange::default(),
+                Box::new(Rec {
+                    range: Range::None,
+                    assignments: vec![RecordAssignment::FieldAssignment(FieldAssignment {
+                        name: name::simple_name("f"),
+                        expr: x(),
+                    })]
+                    .into_boxed_slice(),
+                }),
+            ),
+            // Does not convert.
+            bad(),
+            // A float literal is rejected even though `Lit` converts.
+            Expr::Lit(Range::None, Box::new(Literal::LitFloat(1.5))),
+            // A record expression with a module part is rejected even though
+            // `Rec` converts.
+            Expr::Rec(
+                KwRange::default(),
+                Box::new(Rec {
+                    range: Range::None,
+                    assignments: vec![RecordAssignment::ModuleAssignment(ModuleAssignment {
+                        qname: QName::QName(name::simple_name("M")),
+                        expr: Box::new([]),
+                        import_dir: ImportDirective::default(),
+                    })]
+                    .into_boxed_slice(),
+                }),
+            ),
+            // Failure propagates out of every recursive position.
+            Expr::Paren(Range::None, Box::new(bad())),
+            Expr::App(
+                Range::None,
+                Box::new(App {
+                    fun: bad(),
+                    arg: default_named_arg(x()),
+                }),
+            ),
+            Expr::App(
+                Range::None,
+                Box::new(App {
+                    fun: x(),
+                    arg: default_named_arg(bad()),
+                }),
+            ),
+            Expr::As(
+                Range::None,
+                Box::new(As {
+                    name: name::simple_name("y"),
+                    expr: bad(),
+                }),
+            ),
+            Expr::HiddenArg(Range::None, Box::new(unnamed(bad()))),
+            Expr::InstanceArg(Range::None, Box::new(unnamed(bad()))),
+            raw_app(List1::cons(x(), vec![bad()])),
+            Expr::WithApp(
+                Range::None,
+                Box::new(WithApp {
+                    head: x(),
+                    alternatives: List1::singleton(bad()),
+                }),
+            ),
+            Expr::Rec(
+                KwRange::default(),
+                Box::new(Rec {
+                    range: Range::None,
+                    assignments: vec![RecordAssignment::FieldAssignment(FieldAssignment {
+                        name: name::simple_name("f"),
+                        expr: bad(),
+                    })]
+                    .into_boxed_slice(),
+                }),
+            ),
+        ];
+
+        for e in corpus {
+            assert_eq!(
+                is_pattern_shape(&e),
+                is_pattern(e.clone()).is_some(),
+                "disagreement on {e:?}"
+            );
+        }
     }
 
     #[test]
