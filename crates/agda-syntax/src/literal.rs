@@ -135,7 +135,7 @@ pub enum Literal {
     /// difference rather than a representation detail.
     LitChar(u32),
     /// A quoted qualified name, e.g. produced by `quote`.
-    LitQName(QName),
+    LitQName(Box<QName>),
     /// A reference to an interaction point / metavariable inside a specific
     /// top-level module, e.g. produced by unquoting or the interactive
     /// toplevel. The first field never carries its own range beyond `Range`
@@ -284,7 +284,7 @@ impl KillRange for Literal {
             LitFloat(x) => LitFloat(x),
             LitString(x) => LitString(x),
             LitChar(x) => LitChar(x),
-            LitQName(x) => LitQName(x.kill_range()),
+            LitQName(x) => LitQName(Box::new((*x).kill_range())),
             LitMeta(payload) => {
                 // Destructure the box rather than rebuilding it, so that
                 // `kill_range` on a `LitMeta` reuses the existing allocation.
@@ -478,13 +478,14 @@ mod tests {
     ///   measured against the then-current tree it took `Token` from 120 bytes
     ///   to 64, i.e. 328 MB of `Vec<Token>` over agda-stdlib plus the Cubical
     ///   library down to about 175 MB.
-    /// * The variant that sets the size *today* is [`Literal::LitQName`]:
-    ///   `abstract_syntax::name::QName` is a `ModuleName` (a `Vec`) plus a
-    ///   `Name`, and a `Name` embeds two whole `concrete::name::Name`s by
-    ///   value. Boxing `LitMeta` no longer shrinks `Literal` on its own while
-    ///   that is true — but it is still strictly right (it removes 88 bytes of
-    ///   contribution for nothing), and the moment `QName` shrinks, this
-    ///   number follows it down instead of stopping at 88.
+    /// * [`Literal::LitQName`] is boxed for the same reason, and it is the
+    ///   change that actually brought this number down.
+    ///   `abstract_syntax::name::QName` is 320 bytes — a `ModuleName` (a `Vec`)
+    ///   plus a `Name`, and a `Name` embeds two whole `concrete::name::Name`s
+    ///   by value — so unboxed it set `Literal`s size single-handedly. Boxing
+    ///   it took `Literal` from 320 bytes to 32 and `Token` from 352 to 64.
+    ///   Shrinking `abstract_syntax::name::QName` itself (RECONCILE item 20b)
+    ///   is still worth doing, but it no longer gates this number.
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn literal_size_is_pinned() {
@@ -501,7 +502,7 @@ mod tests {
     /// Pinned in a constant so the assertion message names it. The value is
     /// for a 64-bit target, which is the only kind this port targets.
     #[cfg(target_pointer_width = "64")]
-    const LITERAL_SIZE_BYTES: usize = 320;
+    const LITERAL_SIZE_BYTES: usize = 32;
 
     /* ---------------------------------------------------------------- */
     /* Float denotational equality / ordering                            */
