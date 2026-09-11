@@ -282,17 +282,126 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         a::Declaration::FunDef(_) => Err(TCErr::NotImplemented(
             "function definition (Rules/Def.hs checkFunDef)",
         )),
-        a::Declaration::DataDef(_) => Err(TCErr::NotImplemented(
-            "data definition (Rules/Data.hs checkDataDef)",
-        )),
-        a::Declaration::RecDef(_) => Err(TCErr::NotImplemented(
-            "record definition (Rules/Record.hs checkRecDef)",
-        )),
+        // `A.DataDef i x pc uc ps cs -> impossible $ check x i $ checkDataDef i x pc uc ps cs`
+        a::Declaration::DataDef(d) => check_data_def(tc, d),
+        // `A.RecDef i x pc uc eta dir ps tel cs -> impossible $ check x i $ checkRecDef …`
+        a::Declaration::RecDef(r) => check_rec_def(tc, r),
         a::Declaration::UnquoteDecl(_)
         | a::Declaration::UnquoteDef(_)
         | a::Declaration::UnquoteData(_) => Err(TCErr::NotImplemented(
             "unquote (Rules/Decl.hs checkUnquoteDecl, needs TypeChecking/Unquote.hs)",
         )),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkDataDef / checkRecDef                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// `A.DataDef i x pc uc ps cs -> impossible $ check x i $ checkDataDef i x pc uc ps cs`.
+///
+/// # Why the undo scope
+///
+/// [`data::check_data_def`](crate::rules::data::check_data_def) registers the
+/// data type as a `Defn::Datatype` with **no constructors** before it checks
+/// any of them — it has to, because `constructs` resolves the constructors'
+/// target against the entry it finds in the signature.  Upstream does the same
+/// thing and leaves the half-built `Datatype` behind on failure, because its
+/// `checkDecl` is inside `Imports.createInterface`'s state rollback anyway.
+/// There is no such enclosing rollback here, so the scope is taken at the
+/// point where the partial state is created.
+///
+/// The `PatternErr` asymmetry is [`try_speculative`](crate::monad::base::try_speculative)'s
+/// and upstream's `catchError`: a pattern violation keeps whatever pruning it
+/// managed (Agda issue #2978).  It is re-raised either way — this combinator
+/// undoes state, it does not swallow errors, which is the difference between
+/// it and `try_speculative`.
+///
+/// # What is *not* here
+///
+/// Upstream's `check x i` is `Bench.billTo` plus `checkMaybeAbstractly i`,
+/// which sets `envAbstractMode` from `anyIsAbstract i`.  `Defn::AbstractDefn`
+/// is never constructed in this port, so `envAbstractMode` is read by exactly
+/// one line ([`crate::reduce::may_unfold`]) that nothing can reach; setting it
+/// would be observationally the identity.  This is the same omission, for the
+/// same reason, that [`check_type_signature`] records for `inConcreteMode`.
+/// `data::check_data_def` does record `Info.defAbstract i` on the
+/// `DatatypeData`, so the information is not lost, only unused.
+fn check_data_def(tc: &mut Tc<'_>, d: &a::decl::DataDef) -> TCM<()> {
+    undo_on_error(tc, |tc| {
+        crate::rules::data::check_data_def(
+            tc,
+            &d.info,
+            &d.name,
+            d.positivity_check,
+            d.universe_check,
+            &d.params,
+            &d.constructors,
+        )
+    })
+}
+
+/// `A.RecDef i x pc uc eta dir ps tel cs -> impossible $ check x i $ checkRecDef …`.
+///
+/// # `checkProjs` falls through to `checkDecl`
+///
+/// Upstream's `checkProjs` walks the record body and hands anything that is
+/// not an `A.Field` to `checkDecl` — that is how a `record` body may contain
+/// an ordinary definition after the last field.  `Rules/Record.hs` cannot call
+/// `Rules/Decl.hs` without a cycle, so the port passes it in as
+/// [`record::CheckDecl`](crate::rules::record::CheckDecl); the callback is
+/// this module's own [`check_decl`], so a nested declaration gets the full
+/// treatment, `in_declaration` included.
+///
+/// # `A.RecDef`'s `tel` is not passed on
+///
+/// Upstream threads the record constructor's telescope (`recordConstructorType
+/// fields`) as a separate argument.  `record::check_rec_def` re-derives it from
+/// the `A.Field` declarations in the body instead and takes no `tel`, so
+/// `r.ty` is deliberately unread here rather than passed to an argument that
+/// does not exist.  That is `record.rs`'s interface, not an approximation made
+/// at this call site.
+///
+/// The undo scope and the omitted `check x i` are as in [`check_data_def`].
+fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
+    undo_on_error(tc, |tc| {
+        crate::rules::record::check_rec_def(
+            tc,
+            &r.info,
+            &r.name,
+            r.positivity_check,
+            r.universe_check,
+            r.eta,
+            &r.directives,
+            &r.params,
+            &r.decls,
+            &mut check_decl,
+        )
+    })
+}
+
+/// Run `k`; if it fails, undo everything it did to the state, and **re-raise**.
+///
+/// Not [`try_speculative`](crate::monad::base::try_speculative): that one
+/// returns `Option` and drops the error, which at declaration level would turn
+/// a rejection into a silent skip.  The rollback is the same journal and the
+/// `PatternErr` asymmetry is the same.
+fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> TCM<T> {
+    let mark = tc.st.undo_mark();
+    match k(tc) {
+        Ok(v) => {
+            tc.st.commit(mark);
+            Ok(v)
+        }
+        // Deliberately no rollback: see `try_speculative`, issue #2978.
+        Err(e @ TCErr::PatternErr(_)) => {
+            tc.st.commit(mark);
+            Err(e)
+        }
+        Err(e) => {
+            tc.st.rollback(mark);
+            Err(e)
+        }
     }
 }
 
@@ -465,7 +574,13 @@ pub fn check_axiom(
         })
     })?;
 
-    add_constant(tc, x, ty, md, kind);
+    // `npars`, upstream's `size ptel`.  `check_pi_telescope` fuses the
+    // telescope into the `Pi` rather than materialising it, so the count comes
+    // from the abstract binders; [`data::sig_n_pars`] counts exactly the ones
+    // that become a `Pi`, which is what `bindParameters` will strip back off.
+    let n_pars = tel.map_or(0, crate::rules::data::sig_n_pars);
+
+    add_constant(tc, x, ty, md, kind, n_pars);
     Ok(())
 }
 
@@ -480,6 +595,7 @@ fn add_constant(
     ty: Type,
     md: Modality,
     kind: KindOfName,
+    n_pars: u32,
 ) {
     let qid = tc.st.terms.intern_qname(x.clone());
     let ty = tc.st.terms.promote_ty(ty);
@@ -489,12 +605,14 @@ fn add_constant(
     };
     let the_def = match kind {
         KindOfName::DataName | KindOfName::RecName => {
-            // `DataOrRecSig npars`.  `npars` is the length of the *generalised*
-            // parameter telescope, which is 0 here because
-            // `checkGeneralizeTelescope` is rejected above; the plain telescope
-            // has already been absorbed into `ty` by `check_pi_telescope`, as
-            // upstream's `abstract ptel t` does.
-            Defn::DataOrRecSig { n_pars: 0 }
+            // `DataOrRecSig npars`.  The telescope has already been absorbed
+            // into `ty` by `check_pi_telescope`, as upstream's `abstract ptel
+            // t` does, so `npars` is how many of `ty`'s leading `Pi`s came from
+            // it — which is what `checkDataDef`/`checkRecDef` peel back off.
+            // Getting this wrong is not cosmetic: `bind_parameters` splits the
+            // signature's type at `npars`, so a 0 here would make every
+            // parameter of a parameterised `data` look like an *index*.
+            Defn::DataOrRecSig { n_pars }
         }
         KindOfName::FunName | KindOfName::MacroName => Defn::Function(Box::new(empty_function())),
         // `AxiomName -> defaultAxiom`.  Upstream's comment: "NB: used also for
@@ -727,4 +845,278 @@ fn warn(tc: &mut Tc<'_>, message: String) {
 #[must_use]
 pub fn is_unresumed_postponement(tc: &Tc<'_>, c: crate::monad::state::ConstraintId) -> bool {
     matches!(tc.st.constraint(c).constraint.value, Constraint::UnBlock(_))
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monad::state::TCState;
+
+    /// Parse, scope-check and run the *real* [`check_decls`] over a source
+    /// text.
+    ///
+    /// Deliberately not `rules/tests.rs`'s measuring `Driver` nor
+    /// `rules/data/tests.rs`'s: both are instruments that call the entry points
+    /// directly and neither goes through this module, so neither can tell
+    /// whether the wiring exists.  This one does nothing but what
+    /// `Imports.createInterface` does — `checkDecls` over the scope checker's
+    /// output — and stops at the first error, as `mapM_ checkDecl` does.
+    fn run(src: &str) -> (TCState, Vec<a::Declaration>, Option<TCErr>) {
+        let decls = crate::rules::tests::front_end(src).expect("parses and scope-checks");
+        let mut st = TCState::new();
+        // A Rust test thread gets 2 MiB of stack; see `rules::tests::check_source`.
+        st.set_depth_limit(512);
+        let e = {
+            let mut tc = Tc::new(&mut st);
+            check_decls(&mut tc, &decls).err()
+        };
+        (st, decls, e)
+    }
+
+    #[track_caller]
+    fn accepts(src: &str) -> (TCState, Vec<a::Declaration>) {
+        let (st, ds, e) = run(src);
+        assert!(e.is_none(), "expected acceptance, got {e:?}");
+        (st, ds)
+    }
+
+    #[track_caller]
+    fn rejects(src: &str) -> TCErr {
+        let (_st, _ds, e) = run(src);
+        e.unwrap_or_else(|| panic!("WRONG ACCEPT"))
+    }
+
+    /// Which `Defn` constructor `s` ended up with, or `None` if the name never
+    /// reached the signature.
+    fn defn_kind(st: &mut TCState, ds: &[a::Declaration], s: &str) -> Option<&'static str> {
+        let q = find_name(ds, s)?;
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid)?;
+        Some(match &st.definition(did)?.the_def {
+            Defn::Axiom { .. } => "Axiom",
+            Defn::DataOrRecSig { .. } => "DataOrRecSig",
+            Defn::GeneralizableVar => "GeneralizableVar",
+            Defn::AbstractDefn(_) => "AbstractDefn",
+            Defn::Function(_) => "Function",
+            Defn::Datatype(_) => "Datatype",
+            Defn::Record(_) => "Record",
+            Defn::Constructor(_) => "Constructor",
+            Defn::Primitive(_) => "Primitive",
+        })
+    }
+
+    /// The `QName` a source-level identifier was scope-checked to.
+    fn find_name(ds: &[a::Declaration], s: &str) -> Option<a::name::QName> {
+        for d in ds {
+            let hit = match d {
+                a::Declaration::ScopedDecl(sd) => find_name(&sd.decls.clone().into_vec(), s),
+                a::Declaration::Mutual(m) => find_name(&m.decls.clone().into_vec(), s),
+                a::Declaration::Section(sec) => find_name(&sec.decls, s),
+                a::Declaration::DataDef(dd) => {
+                    if dd.name.name.to_arg_name() == s {
+                        Some(dd.name.clone())
+                    } else {
+                        find_name(&dd.constructors, s)
+                    }
+                }
+                a::Declaration::RecDef(r) => {
+                    if r.name.name.to_arg_name() == s {
+                        Some(r.name.clone())
+                    } else {
+                        find_name(&r.decls, s)
+                    }
+                }
+                a::Declaration::DataSig(x) if x.name.name.to_arg_name() == s => {
+                    Some(x.name.clone())
+                }
+                a::Declaration::RecSig(x) if x.name.name.to_arg_name() == s => Some(x.name.clone()),
+                a::Declaration::Field(f) if f.name.name.to_arg_name() == s => Some(f.name.clone()),
+                a::Declaration::Axiom(x) if x.name.name.to_arg_name() == s => Some(x.name.clone()),
+                _ => None,
+            };
+            if hit.is_some() {
+                return hit;
+            }
+        }
+        None
+    }
+
+    /* ---- the wiring itself -------------------------------------------- */
+
+    #[test]
+    fn an_unparameterised_data_definition_reaches_check_data_def() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+            \u{20}\u{20}suc  : Nat → Nat\n",
+        );
+        assert_eq!(defn_kind(&mut st, &ds, "Nat"), Some("Datatype"));
+        assert_eq!(defn_kind(&mut st, &ds, "zero"), Some("Constructor"));
+        assert_eq!(defn_kind(&mut st, &ds, "suc"), Some("Constructor"));
+    }
+
+    /// The `npars` half of the interface contract.  With `DataOrRecSig`'s
+    /// `n_pars` left at 0 — which is what `check_sig` used to register —
+    /// `bind_parameters` binds nothing, the parameter `A` is taken for an
+    /// index, and `List A` in the constructor does not check.
+    #[test]
+    fn a_parameterised_data_definition_gets_its_npars_from_the_signature() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             data List (A : Set) : Set where\n\
+            \u{20}\u{20}nil  : List A\n\
+            \u{20}\u{20}cons : A → List A → List A\n",
+        );
+        assert_eq!(defn_kind(&mut st, &ds, "List"), Some("Datatype"));
+        assert_eq!(defn_kind(&mut st, &ds, "cons"), Some("Constructor"));
+    }
+
+    #[test]
+    fn a_record_definition_reaches_check_rec_def() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             record Pair (A B : Set) : Set where\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}fst : A\n\
+            \u{20}\u{20}\u{20}\u{20}snd : B\n",
+        );
+        assert_eq!(defn_kind(&mut st, &ds, "Pair"), Some("Record"));
+        assert_eq!(defn_kind(&mut st, &ds, "fst"), Some("Function"));
+    }
+
+    /// A data type defined *after* another one can use it: the wiring has to
+    /// leave the first definition in the signature, not roll it back.
+    #[test]
+    fn a_later_declaration_sees_an_earlier_data_definition() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+            \u{20}\u{20}suc  : Nat → Nat\n\
+             data Vec (A : Set) : Nat → Set where\n\
+            \u{20}\u{20}nil  : Vec A zero\n\
+            \u{20}\u{20}cons : (n : Nat) → A → Vec A n → Vec A (suc n)\n",
+        );
+        assert_eq!(defn_kind(&mut st, &ds, "Vec"), Some("Datatype"));
+    }
+
+    /// `checkProjs`'s fall-through: a declaration after the last field is
+    /// handed back to [`check_decl`], not skipped.  The measuring driver in
+    /// `rules/data/tests.rs` passes `|_, _| Ok(())` there, which is exactly the
+    /// silent accept this module forbids.
+    #[test]
+    fn a_declaration_after_the_last_field_is_handed_to_check_decl() {
+        // A `data` inside a record body is a declaration `check_decl` can
+        // reach; if the callback were a skip, `D` would never be defined.
+        let src = "module M where\n\
+                   record R : Set₁ where\n\
+                  \u{20}\u{20}field\n\
+                  \u{20}\u{20}\u{20}\u{20}f : Set\n\
+                  \u{20}\u{20}postulate A : Set\n";
+        let (mut st, ds, e) = run(src);
+        // Whatever the verdict, it is not "the RecDef arm is unimplemented".
+        assert!(
+            !matches!(
+                e,
+                Some(TCErr::NotImplemented(
+                    "record definition (Rules/Record.hs checkRecDef)"
+                ))
+            ),
+            "the RecDef arm is still unwired"
+        );
+        // And it is not a silent skip either: either `A` is in the signature
+        // or the whole declaration was rejected.
+        assert!(
+            e.is_some() || defn_kind(&mut st, &ds, "A").is_some(),
+            "the trailing `postulate` was neither checked nor reported"
+        );
+    }
+
+    /* ---- soundness ----------------------------------------------------- */
+
+    #[test]
+    fn a_constructor_that_does_not_target_its_data_type_is_rejected() {
+        let e = rejects(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+             data D : Set where\n\
+            \u{20}\u{20}c : Nat\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// The undo scope on [`check_data_def`].  `data::check_data_def` registers
+    /// the type as a `Datatype` with **no constructors** before it checks any
+    /// of them, because `constructs` has to find it in the signature.  Without
+    /// the scope a failure leaves that behind — and a `Datatype` with no
+    /// constructors is an empty type, i.e. a licence to prove anything.
+    #[test]
+    fn a_failed_data_definition_leaves_no_partial_datatype_behind() {
+        let (mut st, ds, e) = run(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+             data D : Set where\n\
+            \u{20}\u{20}c : Nat\n",
+        );
+        assert!(e.is_some(), "WRONG ACCEPT");
+        assert_ne!(
+            defn_kind(&mut st, &ds, "D"),
+            Some("Datatype"),
+            "a half-built Datatype survived the failure"
+        );
+    }
+
+    /// `data.rs`/`record.rs` emit one warning per definition naming the checks
+    /// that did not run.  The wiring must not swallow it.
+    #[test]
+    fn the_unrun_positivity_check_is_still_warned_about() {
+        let (st, _ds) = accepts(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n",
+        );
+        let ws: Vec<&str> = st.warnings().iter().map(|w| &*w.message).collect();
+        assert!(
+            ws.iter().any(|w| w.contains("positivity")),
+            "the `checks did not run` warning was lost: {ws:?}"
+        );
+    }
+
+    /// The `mutual_block` half of the interface contract:
+    /// `data::add_definition` reads `env.cold.mutual_block` and mints a fresh
+    /// block when it is `None`, so `check_mutual` has to set it or every
+    /// definition in a `mutual` block lands in a block of its own.
+    #[test]
+    fn check_mutual_puts_every_definition_in_one_block() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             mutual\n\
+            \u{20}\u{20}data A : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}a : A\n\
+            \u{20}\u{20}data B : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}b : B\n",
+        );
+        let ma = block_of(&mut st, &ds, "A");
+        let mb = block_of(&mut st, &ds, "B");
+        assert_eq!(ma, mb, "A and B landed in different mutual blocks");
+    }
+
+    fn block_of(
+        st: &mut TCState,
+        ds: &[a::Declaration],
+        s: &str,
+    ) -> crate::monad::state::MutualId {
+        let q = find_name(ds, s).unwrap_or_else(|| panic!("{s} is declared"));
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid).unwrap_or_else(|| panic!("{s} is in the signature"));
+        st.definition(did).unwrap().mutual
+    }
 }

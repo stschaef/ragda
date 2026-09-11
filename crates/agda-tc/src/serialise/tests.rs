@@ -1,0 +1,1657 @@
+//! Round-trip properties for the interface format.
+//!
+//! These are the correctness argument for the serialiser.  There is no other
+//! one: a format is right exactly when what comes back is what went in, and
+//! interning makes "what went in" subtler than it looks, because a `QNameId`
+//! or a `MetaIdx` is meaningful only relative to its table.  So the properties
+//! below are about **identity**, not only structure:
+//!
+//! * decoding into the arena the image came from returns *the same handles*
+//!   ([`the_same_arena_gives_back_the_same_handles`]);
+//! * decoding into a fresh arena returns handles that are equal exactly when
+//!   the originals were
+//!   ([`distinct_names_stay_distinct_in_a_fresh_arena`]);
+//! * a name the target arena already holds keeps *its* id
+//!   ([`a_name_the_target_already_knows_keeps_its_id`]).
+//!
+//! And the layout property §1.10 phase 2 depends on is checked directly, on a
+//! module built to have sharing: [`the_layout_supports_per_definition_relocation`].
+
+use super::*;
+use crate::monad::state::{
+    ConstructorData, DatatypeData, Defn, DisplayForm, EtaEquality, FunctionData, FunctionFlags,
+    IsAbstract, IsForced, IsOpaque, Language, MutualId, Polarity, PrimitiveData, RecordData,
+};
+use crate::syntax_internal::{
+    Abs, AbsKind, Blocker, ConHead, Dom, Elim, Level, NamedNameId, NodeTag, Tele, TeleEntry, Term,
+    Univ,
+};
+use agda_syntax::abstract_syntax::name::{ModuleName, Name, QName};
+use agda_syntax::common::{
+    default_arg_info, default_modality, ConOrigin, DataOrRecord, Hiding, Induction, Modality,
+    NameId, OriginIrrelevant, OriginShapeIrrelevant, ProjOrigin, Quantity, QωOrigin, Relevance,
+};
+use agda_syntax::concrete::name::{Name as CName, NameInScope, NamePart};
+use agda_syntax::fixity::Fixity_;
+use agda_syntax::literal::Literal;
+use agda_syntax::position::Range;
+use agda_syntax::top_level_module_name::boot::ModuleNameHash;
+use agda_utils::{intern, List1};
+use rustc_hash::FxHashSet;
+
+/* -------------------------------------------------------------------------- */
+/* Fixture                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const P: Tier = Tier::Persistent;
+
+fn cname(s: &str) -> CName {
+    CName::Name {
+        range: Range::None,
+        in_scope: NameInScope::InScope,
+        parts: List1::from_vec(vec![NamePart::Id(intern(s))]).unwrap(),
+    }
+}
+
+fn a_name(s: &str, id: u64) -> Name {
+    Name {
+        id: NameId(id, ModuleNameHash(7)),
+        concrete: cname(s),
+        canonical: cname(s),
+        binding_site: Range::None,
+        fixity: Fixity_::default(),
+        is_record_name: false,
+    }
+}
+
+fn a_qname(s: &str, id: u64) -> QName {
+    QName::new(
+        ModuleName::from_list(vec![a_name("M", 1000 + id)]),
+        a_name(s, id),
+    )
+}
+
+fn a_module() -> ModuleName {
+    ModuleName::from_list(vec![a_name("M", 1000)])
+}
+
+struct F {
+    t: Terms,
+    info: ArgInfoId,
+}
+
+fn f() -> F {
+    let mut t = Terms::new();
+    let info = t.intern_arg_info(default_arg_info());
+    F { t, info }
+}
+
+impl F {
+    fn set(&mut self, n: u32) -> SortId {
+        let l = self.t.closed_level(P, n);
+        self.t.univ_sort(P, Univ::UType, l)
+    }
+    /// The type `Set n`.
+    fn set_ty(&mut self, n: u32) -> Type {
+        let s = self.set(n);
+        let s1 = self.set(n + 1);
+        let term = self.t.sort_term(P, s);
+        Type { sort: s1, term }
+    }
+    fn q(&mut self, s: &str, id: u64) -> QNameId {
+        self.t.intern_qname(a_qname(s, id))
+    }
+    fn def_term(&mut self, q: QNameId, args: &[TermId]) -> TermId {
+        let info = self.info;
+        let es: Vec<Elim> = args.iter().map(|a| Elim::Apply(info, *a)).collect();
+        self.t.def(P, q, &es)
+    }
+}
+
+/// A minimal `Definition`: an axiom of the given type.
+fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
+    Definition {
+        name,
+        ty: t.promote_ty(ty),
+        modality: agda_syntax::common::default_modality(),
+        polarity: Box::new([]),
+        arg_occurrences: Vec::new(),
+        generalized_params: Box::new([]),
+        display: Box::new([]),
+        mutual: MutualId(0),
+        compiled_rep: None,
+        instance: None,
+        copy: false,
+        matchable: FxHashSet::default(),
+        no_compilation: false,
+        injective: false,
+        copattern_lhs: false,
+        blocked: Blocker::never(),
+        language: Language::WithoutK,
+        the_def: Defn::Axiom {
+            constr_transp: false,
+        },
+    }
+}
+
+fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
+    super::encode_module(t, &a_module(), 0xdead_beef, ds).expect("encode")
+}
+
+/* -------------------------------------------------------------------------- */
+/* The header and the failure modes                                           */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn an_empty_image_round_trips() {
+    let fx = f();
+    let bs = encode(&fx.t, &[]);
+    let mut t2 = Terms::new();
+    let d = decode_module(&bs, &mut t2).expect("decode");
+    assert!(d.defs.is_empty());
+    assert_eq!(d.module, a_module());
+    assert_eq!(d.header.source_hash, 0xdead_beef);
+}
+
+#[test]
+fn the_header_is_readable_without_relocating_anything() {
+    // §6.2's benchmark 4 needs "is this interface current?" to be cheap.  It
+    // is the first 32 bytes and no arena is touched.
+    let mut fx = f();
+    let ty = fx.set_ty(0);
+    let q = fx.q("f", 1);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+    let h = read_header(&bs).unwrap();
+    assert_eq!(h.format_version, FORMAT_VERSION);
+    assert_eq!(h.shape_hash, SHAPE_HASH);
+    assert_eq!(h.source_hash, 0xdead_beef);
+}
+
+#[test]
+fn a_file_that_is_not_an_image_is_refused() {
+    // Long enough to have a header, so the magic is what rejects it.
+    let junk = b"not an agda interface at all, not even a little bit";
+    assert!(read_header(junk).unwrap_err().kind_is_magic());
+    // Too short to have one: refused before the magic is even looked at.
+    assert!(read_header(&[]).unwrap_err().is_truncated());
+    assert!(read_header(&MAGIC).unwrap_err().is_truncated());
+}
+
+#[test]
+fn a_version_mismatch_is_refused_rather_than_reinterpreted() {
+    let fx = f();
+    let mut bs = encode(&fx.t, &[]);
+    bs[8] = bs[8].wrapping_add(1);
+    let mut t2 = Terms::new();
+    assert!(matches!(
+        decode_module(&bs, &mut t2),
+        Err(Error::VersionMismatch { .. })
+    ));
+}
+
+#[test]
+fn a_shape_mismatch_is_refused_even_when_the_version_matches() {
+    // The belt to the version number's braces: if someone adds a `Defn`
+    // constructor and forgets to bump the version, the shape hash still
+    // rejects the old image instead of reading it with the codes shifted.
+    let fx = f();
+    let mut bs = encode(&fx.t, &[]);
+    bs[12] ^= 0x01;
+    let mut t2 = Terms::new();
+    assert!(matches!(
+        decode_module(&bs, &mut t2),
+        Err(Error::ShapeMismatch { .. })
+    ));
+}
+
+#[test]
+fn truncation_is_an_error_not_a_short_read() {
+    let mut fx = f();
+    let ty = fx.set_ty(0);
+    let q = fx.q("f", 1);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+    for cut in [0, 8, 16, 31, 40, bs.len() / 2, bs.len() - 1] {
+        let mut t2 = Terms::new();
+        let r = decode_module(&bs[..cut.min(bs.len())], &mut t2);
+        assert!(r.is_err(), "a {cut}-byte prefix decoded");
+    }
+}
+
+#[test]
+fn a_flipped_bit_is_a_checksum_error_not_a_wrong_term() {
+    // The standing rule, mechanised: a mangled definition accepted on the next
+    // run is a soundness bug with a long fuse, so every section is checksummed.
+    let mut fx = f();
+    let ty = fx.set_ty(0);
+    let q = fx.q("f", 1);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+    let body_start = 32 + 13 * 20;
+    let mut flipped = 0;
+    for i in body_start..bs.len() {
+        let mut b = bs.clone();
+        b[i] ^= 0x20;
+        let mut t2 = Terms::new();
+        match decode_module(&b, &mut t2) {
+            Err(Error::Checksum { .. }) => flipped += 1,
+            Err(e) => panic!("byte {i}: expected a checksum error, got {e}"),
+            Ok(_) => panic!("byte {i}: a corrupted image decoded"),
+        }
+    }
+    assert!(flipped > 0);
+}
+
+#[test]
+fn an_over_long_varint_is_refused() {
+    // One value, one encoding: otherwise a content hash over the image is not
+    // stable and two byte-different files can mean the same thing.
+    let mut r = bytes::Reader::new(&[0x80, 0x00], "test");
+    assert_eq!(r.uvar(), Err(Error::BadVarint));
+    let mut r = bytes::Reader::new(&[0x7f], "test");
+    assert_eq!(r.uvar(), Ok(127));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Interning identity                                                         */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn the_same_arena_gives_back_the_same_handles() {
+    // The strongest form of the round-trip property.  It holds because the
+    // decoder rebuilds through the arena's own constructors and the persistent
+    // tier is hash-consed all the way down (§1.4): every node, spine, domain
+    // and level summand the image describes is already in the table, so
+    // relocating finds it rather than appending a copy.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let g = fx.q("g", 2);
+    let ty = fx.set_ty(0);
+    let arg = fx.def_term(g, &[]);
+    let body = fx.def_term(q, &[arg]);
+    let s = fx.set(0);
+    let d = {
+        let mut d = axiom(&mut fx.t, q, ty);
+        d.display = Box::new([DisplayForm {
+            free_vars: 0,
+            pats: Box::new([fx.t.promote(arg)]),
+            rhs: fx.t.promote(body),
+        }]);
+        d
+    };
+    let bs = encode(&fx.t, &[&d]);
+    let before = fx.t.node_counts();
+    let out = decode_module(&bs, &mut fx.t).expect("decode");
+    assert_eq!(
+        fx.t.node_counts(),
+        before,
+        "relocating into the source arena allocated new nodes"
+    );
+    let got = &out.defs[0];
+    assert_eq!(got.name, q);
+    assert_eq!(got.ty.get(), ty);
+    assert_eq!(got.display[0].rhs.get(), body);
+    assert_eq!(got.display[0].pats[0].get(), arg);
+    let _ = s;
+}
+
+#[test]
+fn distinct_names_stay_distinct_in_a_fresh_arena() {
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let g = fx.q("g", 2);
+    assert_ne!(q, g);
+    let ty = fx.set_ty(0);
+    let d1 = axiom(&mut fx.t, q, ty);
+    let d2 = axiom(&mut fx.t, g, ty);
+    let bs = encode(&fx.t, &[&d1, &d2]);
+
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    assert_ne!(out.defs[0].name, out.defs[1].name);
+    assert_eq!(
+        t2.qname(out.defs[0].name).name.id,
+        NameId(1, ModuleNameHash(7))
+    );
+    assert_eq!(
+        t2.qname(out.defs[1].name).name.id,
+        NameId(2, ModuleNameHash(7))
+    );
+}
+
+#[test]
+fn one_name_used_twice_decodes_to_one_id() {
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let a = fx.def_term(q, &[]);
+    let b = fx.def_term(q, &[a]);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([fx.t.promote(a)]),
+        rhs: fx.t.promote(b),
+    }]);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let got = &out.defs[0];
+    // The name in the definition, the name in the `Def` head of `a` and the
+    // one in `b` must all be the same id in the target arena.
+    let Term::Def(n1, _) = t2.term(got.display[0].pats[0].get()) else {
+        panic!("not a Def")
+    };
+    let Term::Def(n2, _) = t2.term(got.display[0].rhs.get()) else {
+        panic!("not a Def")
+    };
+    assert_eq!(got.name, n1);
+    assert_eq!(n1, n2);
+}
+
+#[test]
+fn a_name_the_target_already_knows_keeps_its_id() {
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+
+    // A target arena that has interned some *other* names first, so that a
+    // naive "append the table" decoder would give `f` a different id.
+    let mut t2 = Terms::new();
+    let _junk = t2.intern_qname(a_qname("junk", 90));
+    let existing = t2.intern_qname(a_qname("f", 1));
+    let _junk2 = t2.intern_qname(a_qname("junk2", 91));
+    assert_ne!(existing, q, "the fixture is not testing anything");
+
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    assert_eq!(out.defs[0].name, existing);
+}
+
+#[test]
+fn arg_info_identity_survives() {
+    // §1.9's interning: two eliminations sharing an `ArgInfoId` must still
+    // share one after a round trip, and a different `ArgInfo` must still be a
+    // different id.
+    let mut fx = f();
+    let mut hidden = default_arg_info();
+    hidden.hiding = Hiding::Hidden;
+    let hid = fx.t.intern_arg_info(hidden);
+    assert_ne!(hid, fx.info);
+
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let x = fx.t.var(P, 0, &[]);
+    let es = [
+        Elim::Apply(fx.info, x),
+        Elim::Apply(hid, x),
+        Elim::Apply(fx.info, x),
+    ];
+    let body = fx.t.def(P, q, &es);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([]),
+        rhs: fx.t.promote(body),
+    }]);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let sp: Vec<Elim> = t2.spine(out.defs[0].display[0].rhs.get()).to_vec();
+    assert_eq!(sp.len(), 3);
+    let Elim::Apply(i0, _) = sp[0] else { panic!() };
+    let Elim::Apply(i1, _) = sp[1] else { panic!() };
+    let Elim::Apply(i2, _) = sp[2] else { panic!() };
+    assert_eq!(i0, i2, "equal ArgInfos did not share an id");
+    assert_ne!(i0, i1, "different ArgInfos merged");
+    assert_eq!(t2.arg_info(i1).hiding, Hiding::Hidden);
+}
+
+#[test]
+fn a_modality_that_is_not_the_default_round_trips() {
+    let mut fx = f();
+    let mut ai = default_arg_info();
+    ai.modality.quantity =
+        Quantity::Quantity0(agda_syntax::common::Q0Origin::Q0Erased(Range::None));
+    ai.modality.cohesion = agda_syntax::common::Cohesion::Flat;
+    ai.hiding = Hiding::Instance(agda_syntax::common::Overlappable::YesOverlap);
+    let id = fx.t.intern_arg_info(ai.clone());
+
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let x = fx.t.var(P, 0, &[]);
+    let body = fx.t.def(P, q, &[Elim::Apply(id, x)]);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([]),
+        rhs: fx.t.promote(body),
+    }]);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let Elim::Apply(got, _) = t2.spine(out.defs[0].display[0].rhs.get())[0] else {
+        panic!()
+    };
+    let back = t2.arg_info(got).clone();
+    assert_eq!(back.hiding, ai.hiding);
+    assert_eq!(back.modality.quantity, ai.modality.quantity);
+    assert_eq!(back.modality.cohesion, ai.modality.cohesion);
+    // `Quantityω` must not have been substituted for `Quantity0`.
+    assert_ne!(
+        back.modality.quantity,
+        Quantity::Quantityω(QωOrigin::QωInferred)
+    );
+}
+
+#[test]
+fn symbols_round_trip_by_content_not_by_index() {
+    // `Symbol` is an index into a *process-global* interner, so writing the
+    // index would be meaningless in another process.  The image carries the
+    // text.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let x = fx.t.var(P, 0, &[]);
+    let body = fx.t.lam(
+        P,
+        fx.info,
+        Abs {
+            name: intern("some-unusual-binder-name-ξ"),
+            kind: AbsKind::Abs,
+            body: x,
+        },
+    );
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([]),
+        rhs: fx.t.promote(body),
+    }]);
+    let bs = encode(&fx.t, &[&d]);
+    assert!(
+        bs.windows(2).any(|w| w == "ξ".as_bytes()),
+        "the binder name is not in the image"
+    );
+
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let Term::Lam(_, ab) = t2.term(out.defs[0].display[0].rhs.get()) else {
+        panic!()
+    };
+    assert_eq!(ab.name.as_str(), "some-unusual-binder-name-ξ");
+    assert_eq!(ab.kind, AbsKind::Abs);
+}
+
+#[test]
+fn meta_identity_survives() {
+    // A `MetaIdx` is an index into `Terms`'s own table; the image carries the
+    // `MetaId` and the decoder re-interns, so two occurrences of one meta stay
+    // one meta and two metas stay two.
+    let mut fx = f();
+    let m1 = agda_syntax::common::MetaId::new(17, ModuleNameHash(7));
+    let m2 = agda_syntax::common::MetaId::new(18, ModuleNameHash(7));
+    let a = fx.t.meta_v(P, m1, &[]);
+    let b = fx.t.meta_v(P, m2, &[]);
+    let c = fx.t.meta_v(P, m1, &[]);
+    assert_eq!(a, c);
+
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([fx.t.promote(a), fx.t.promote(b)]),
+        rhs: fx.t.promote(c),
+    }]);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut t2 = Terms::new();
+    // Intern an unrelated meta first, so a naive index copy would be wrong.
+    let _ = t2.intern_meta_id(agda_syntax::common::MetaId::new(99, ModuleNameHash(3)));
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let df = &out.defs[0].display[0];
+    assert_eq!(df.pats[0].get(), df.rhs.get(), "one meta became two");
+    assert_ne!(df.pats[0].get(), df.pats[1].get(), "two metas became one");
+    let Term::MetaV(got, _) = t2.term(df.rhs.get()) else {
+        panic!()
+    };
+    assert_eq!(got, m1);
+}
+
+/* -------------------------------------------------------------------------- */
+/* The internal syntax                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// Round-trip a single term through a fresh arena and give back the decoded
+/// handle plus the arena it lives in.
+fn round_trip_term(fx: &mut F, x: TermId) -> (Terms, TermId) {
+    let q = fx.q("root", 999);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([]),
+        rhs: fx.t.promote(x),
+    }]);
+    let bs = encode(&fx.t, &[&d]);
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let got = out.defs[0].display[0].rhs.get();
+    (t2, got)
+}
+
+#[test]
+fn every_term_shape_round_trips() {
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ch = fx.t.intern_con_head(ConHead {
+        name: q,
+        data_record: DataOrRecord::IsData,
+        inductive: Induction::Inductive,
+        fields: Box::new([]),
+    });
+    let lit = fx.t.intern_literal(Literal::LitNat(42.into()));
+    let s = fx.set(0);
+    let l = fx.t.closed_level(P, 3);
+    let x = fx.t.var(P, 2, &[]);
+    let cases: Vec<TermId> = vec![
+        fx.t.var(P, 0, &[]),
+        fx.t.lam(
+            P,
+            fx.info,
+            Abs {
+                name: intern("x"),
+                kind: AbsKind::Abs,
+                body: x,
+            },
+        ),
+        fx.t.lam(
+            P,
+            fx.info,
+            Abs {
+                name: intern("y"),
+                kind: AbsKind::NoAbs,
+                body: x,
+            },
+        ),
+        fx.t.lit(P, lit),
+        fx.t.def(P, q, &[]),
+        fx.t.con(P, ch, ConOrigin::ConORecWhere, &[]),
+        fx.t.sort_term(P, s),
+        fx.t.level_term(P, l),
+        fx.t.dont_care(P, x),
+        fx.t.dummy(P, intern("a-dummy"), &[]),
+    ];
+    let brave = fx.t.dummy_brave(P, x, &[]);
+    let mut cases = cases;
+    cases.push(brave);
+    // A `Pi`, which pulls in a `Dom`.
+    let dom = fx.t.alloc_dom(
+        P,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: true,
+            tactic: Some(x),
+            sort: Some(s),
+            value: x,
+        },
+    );
+    let ty = fx.set_ty(0);
+    cases.push(fx.t.pi(
+        P,
+        dom,
+        Abs {
+            name: intern("z"),
+            kind: AbsKind::Abs,
+            body: ty,
+        },
+    ));
+
+    for (i, c) in cases.iter().enumerate() {
+        let (t2, got) = round_trip_term(&mut fx, *c);
+        // The shape must survive.  `Term` is not `PartialEq` across arenas —
+        // its payloads are handles — so the comparison is on the constructor,
+        // with the per-shape payload checks in the tests below.
+        assert_eq!(
+            std::mem::discriminant(&t2.term(got)),
+            std::mem::discriminant(&fx.t.term(*c)),
+            "case {i} changed shape"
+        );
+        // And the spine length, which is the one payload every shape has.
+        assert_eq!(
+            t2.spine(got).len(),
+            fx.t.spine(*c).len(),
+            "case {i} changed spine length"
+        );
+    }
+}
+
+#[test]
+fn every_sort_shape_round_trips() {
+    let mut fx = f();
+    let q = fx.q("S", 3);
+    let l = fx.t.closed_level(P, 1);
+    let s0 = fx.t.univ_sort(P, Univ::UProp, l);
+    let s1 = fx.t.univ_sort(P, Univ::USSet, l);
+    let x = fx.t.var(P, 0, &[]);
+    let dom = fx.t.alloc_dom(
+        P,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: None,
+            value: x,
+        },
+    );
+    let sorts = vec![
+        s0,
+        s1,
+        fx.t.inf_sort(P, Univ::UType, 4),
+        fx.t.nullary_sort(P, NodeTag::SizeUniv),
+        fx.t.nullary_sort(P, NodeTag::LockUniv),
+        fx.t.nullary_sort(P, NodeTag::LevelUniv),
+        fx.t.nullary_sort(P, NodeTag::IntervalUniv),
+        fx.t.fun_sort(P, s0, s1),
+        fx.t.univ_sort_of(P, s0),
+        fx.t.pi_sort(
+            P,
+            dom,
+            s0,
+            Abs {
+                name: intern("w"),
+                kind: AbsKind::Abs,
+                body: s1,
+            },
+        ),
+        fx.t.meta_s(
+            P,
+            agda_syntax::common::MetaId::new(5, ModuleNameHash(7)),
+            &[],
+        ),
+        fx.t.def_s(P, q, &[]),
+        fx.t.dummy_s(P, intern("dummy-sort")),
+    ];
+    for (i, s) in sorts.iter().enumerate() {
+        let wrapped = fx.t.sort_term(P, *s);
+        let (t2, got) = round_trip_term(&mut fx, wrapped);
+        let Term::Sort(gs) = t2.term(got) else {
+            panic!("case {i}: not a Sort")
+        };
+        assert_eq!(
+            std::mem::discriminant(&t2.sort(gs)),
+            std::mem::discriminant(&fx.t.sort(*s)),
+            "sort case {i} changed shape"
+        );
+    }
+    // The `Univ` flag must survive: a `Prop` that came back as a `Set` would
+    // be a soundness bug of exactly the long-fuse kind.
+    let wrapped = fx.t.sort_term(P, s0);
+    let (t2, got) = round_trip_term(&mut fx, wrapped);
+    let Term::Sort(gs) = t2.term(got) else {
+        panic!()
+    };
+    assert_eq!(t2.sort(gs).univ(), Some(Univ::UProp));
+}
+
+#[test]
+fn levels_round_trip_with_their_summands() {
+    let mut fx = f();
+    let a = fx.t.var(P, 0, &[]);
+    let b = fx.t.var(P, 1, &[]);
+    let l = fx.t.max_level(
+        P,
+        5,
+        &[
+            crate::syntax_internal::PlusLevel { n: 1, atom: a },
+            crate::syntax_internal::PlusLevel { n: 2, atom: b },
+        ],
+    );
+    let term = fx.t.level_term(P, l);
+    let (t2, got) = round_trip_term(&mut fx, term);
+    let Term::Level(gl) = t2.term(got) else {
+        panic!()
+    };
+    let lv: Level = t2.level(gl);
+    assert_eq!(lv.constant, 5);
+    let ps = t2.level_plus(gl).to_vec();
+    assert_eq!(ps.len(), 2);
+    assert_eq!(ps[0].n, 1);
+    assert_eq!(ps[1].n, 2);
+    assert_ne!(ps[0].atom, ps[1].atom);
+}
+
+#[test]
+fn all_three_elimination_shapes_round_trip() {
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let p = fx.q("fst", 2);
+    let x = fx.t.var(P, 0, &[]);
+    let y = fx.t.var(P, 1, &[]);
+    let z = fx.t.var(P, 2, &[]);
+    let es = [
+        Elim::Apply(fx.info, x),
+        Elim::Proj(ProjOrigin::ProjPostfix, p),
+        Elim::IApply(x, y, z),
+    ];
+    let term = fx.t.def(P, q, &es);
+    let (t2, got) = round_trip_term(&mut fx, term);
+    let sp = t2.spine(got).to_vec();
+    assert_eq!(sp.len(), 3);
+    assert!(matches!(sp[0], Elim::Apply(..)));
+    match sp[1] {
+        Elim::Proj(o, n) => {
+            assert_eq!(o, ProjOrigin::ProjPostfix);
+            assert_eq!(t2.qname(n).name.id, NameId(2, ModuleNameHash(7)));
+        }
+        _ => panic!("not a Proj"),
+    }
+    match sp[2] {
+        Elim::IApply(a, b, c) => {
+            assert_ne!(a, b);
+            assert_ne!(b, c);
+        }
+        _ => panic!("not an IApply"),
+    }
+}
+
+#[test]
+fn every_dom_field_round_trips() {
+    let mut fx = f();
+    let x = fx.t.var(P, 0, &[]);
+    let s = fx.set(0);
+    let tac = fx.t.var(P, 1, &[]);
+    let dom = fx.t.alloc_dom(
+        P,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: true,
+            tactic: Some(tac),
+            sort: Some(s),
+            value: x,
+        },
+    );
+    let ty = fx.set_ty(0);
+    let term = fx.t.pi(
+        P,
+        dom,
+        Abs {
+            name: intern("q"),
+            kind: AbsKind::NoAbs,
+            body: ty,
+        },
+    );
+    let (t2, got) = round_trip_term(&mut fx, term);
+    let Term::Pi(gd, ab) = t2.term(got) else {
+        panic!()
+    };
+    let d = *t2.dom(gd);
+    assert!(d.is_finite);
+    assert!(d.tactic.is_some());
+    assert!(d.sort.is_some());
+    assert_eq!(ab.kind, AbsKind::NoAbs);
+    assert_eq!(ab.name.as_str(), "q");
+}
+
+#[test]
+fn every_literal_shape_round_trips() {
+    let mut fx = f();
+    let qn = a_qname("quoted", 77);
+    let lits = [
+        Literal::LitNat(num_bigint::BigInt::from(-123_456_789_012_345i64)),
+        Literal::LitNat(0.into()),
+        Literal::LitWord64(u64::MAX),
+        Literal::LitFloat(-0.5),
+        Literal::LitString("hello, κόσμε".into()),
+        // A lone surrogate: the port keeps `LitChar` as a raw scalar value
+        // precisely so this does not become a decode error.
+        Literal::LitChar(0xD800),
+        Literal::LitQName(Box::new(qn.clone())),
+    ];
+    for (i, l) in lits.iter().enumerate() {
+        let id = fx.t.intern_literal(l.clone());
+        let term = fx.t.lit(P, id);
+        let (t2, got) = round_trip_term(&mut fx, term);
+        let Term::Lit(gid) = t2.term(got) else {
+            panic!("case {i}: not a Lit")
+        };
+        assert_eq!(t2.literal(gid), l, "literal case {i}");
+    }
+}
+
+#[test]
+fn a_deep_term_round_trips_without_the_rust_stack() {
+    // Both the encoder's post-order walk and the decoder's relocation are
+    // iterative; §6.1 item 3 forbids a deep recursion here, and a stack
+    // overflow is a SIGSEGV rather than an error message.
+    const DEPTH: u32 = 20_000;
+    let mut fx = f();
+    let mut x = fx.t.var(P, 0, &[]);
+    for _ in 0..DEPTH {
+        x = fx.t.lam(
+            P,
+            fx.info,
+            Abs {
+                name: intern("x"),
+                kind: AbsKind::Abs,
+                body: x,
+            },
+        );
+    }
+    let (t2, got) = round_trip_term(&mut fx, x);
+    let mut n = 0u32;
+    let mut cur = got;
+    while let Term::Lam(_, ab) = t2.term(cur) {
+        n += 1;
+        cur = ab.body;
+    }
+    assert_eq!(n, DEPTH);
+}
+
+/* -------------------------------------------------------------------------- */
+/* The layout                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// Two definitions that share a subterm, which is the case §1.10's
+/// per-definition relocation has to cope with.
+fn sharing_module() -> (F, Vec<Definition>) {
+    let mut fx = f();
+    let shared_q = fx.q("shared", 1);
+    let f1 = fx.q("f", 2);
+    let f2 = fx.q("g", 3);
+    let ty = fx.set_ty(0);
+    let shared = fx.def_term(shared_q, &[]);
+    let a = fx.def_term(f1, &[shared]);
+    let b = fx.def_term(f2, &[shared]);
+    let mut d1 = axiom(&mut fx.t, f1, ty);
+    d1.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([]),
+        rhs: fx.t.promote(a),
+    }]);
+    let mut d2 = axiom(&mut fx.t, f2, ty);
+    d2.display = Box::new([DisplayForm {
+        free_vars: 0,
+        pats: Box::new([]),
+        rhs: fx.t.promote(b),
+    }]);
+    (fx, vec![d1, d2])
+}
+
+#[test]
+fn a_node_two_definitions_reach_lands_in_the_shared_region() {
+    let (fx, ds) = sharing_module();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let g = graph::Graph::build(&fx.t, &roots).unwrap();
+    assert!(
+        g.shared.node_len > 0,
+        "nothing was shared, so this test proves nothing"
+    );
+    assert_eq!(g.regions.len(), 2);
+    // Each definition's own `Def f [shared]` node is private to it.
+    assert!(g.regions[0].node_len > 0);
+    assert!(g.regions[1].node_len > 0);
+}
+
+#[test]
+fn the_layout_supports_per_definition_relocation() {
+    // This is the property §1.10 phase 2 rests on, and the reason the layout
+    // is two-tier rather than one range per definition: relocating definition
+    // `k` must need only the shared region and `k`'s own range.
+    let (fx, ds) = sharing_module();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let g = graph::Graph::build(&fx.t, &roots).unwrap();
+    g.check_layout().expect("layout invariant");
+
+    // Spelled out again here rather than trusting `check_layout`, because
+    // `check_layout` is the thing under test.
+    let shared_end = g.shared.node_end();
+    for (k, reg) in g.regions.iter().enumerate() {
+        for ix in reg.node_start..reg.node_end() {
+            let n = g.nodes[ix as usize];
+            for (kind, w) in graph::node_shape(n.tag, n.flags)
+                .unwrap()
+                .iter()
+                .zip([n.a, n.b, n.c, n.d])
+            {
+                if *kind == graph::Word::NodeRef {
+                    assert!(w < ix, "def {k}: node {ix} references {w}, ahead of it");
+                    assert!(
+                        w < shared_end || (w >= reg.node_start && w < reg.node_end()),
+                        "def {k}: node {ix} references {w} in another definition's range"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_regions_tile_the_image_without_gaps_or_overlap() {
+    let (fx, ds) = sharing_module();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let g = graph::Graph::build(&fx.t, &roots).unwrap();
+    let mut at = 0u32;
+    for r in std::iter::once(&g.shared).chain(g.regions.iter()) {
+        assert_eq!(r.node_start, at, "regions are not contiguous");
+        at += r.node_len;
+    }
+    assert_eq!(at as usize, g.nodes.len());
+}
+
+#[test]
+fn the_definition_index_addresses_each_payload_separately() {
+    // §1.10 phase 2 needs the payloads addressable one at a time, not as one
+    // blob to be read front to back.
+    let (fx, ds) = sharing_module();
+    let refs: Vec<&Definition> = ds.iter().collect();
+    let bs = encode(&fx.t, &refs);
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).unwrap();
+    assert_eq!(out.defs.len(), 2);
+    assert_eq!(out.regions.len(), 2);
+    let slots = out.undecoded_slots(crate::monad::base::ModuleId(0));
+    assert_eq!(slots.len(), 2);
+    for (s, r) in slots.iter().zip(out.regions.iter()) {
+        match s {
+            crate::monad::state::DefSlot::Undecoded { range, .. } => {
+                assert_eq!(range.start, r.node_start);
+                assert_eq!(range.len, r.node_len);
+            }
+            crate::monad::state::DefSlot::Decoded(_) => panic!("not undecoded"),
+        }
+    }
+}
+
+#[test]
+fn encoding_is_deterministic() {
+    // Two encodings of the same module must be byte-equal, or content hashing
+    // an interface is meaningless and a rebuild always looks dirty.  The risk
+    // is real: the shared region's roots come out of a `HashMap`.
+    let (fx, ds) = sharing_module();
+    let refs: Vec<&Definition> = ds.iter().collect();
+    let a = encode(&fx.t, &refs);
+    let b = encode(&fx.t, &refs);
+    assert_eq!(a, b);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Definitions                                                                */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn every_defn_shape_round_trips() {
+    let mut fx = f();
+    let q = fx.q("d", 1);
+    let other = fx.q("c", 2);
+    let ty = fx.set_ty(0);
+    let ch = fx.t.intern_con_head(ConHead {
+        name: other,
+        data_record: DataOrRecord::IsRecord(
+            agda_syntax::common::PatternOrCopattern::CopatternMatching,
+        ),
+        inductive: Induction::CoInductive,
+        fields: Box::new([agda_syntax::common::Arg::new(default_arg_info(), other)]),
+    });
+    let x = fx.t.var(P, 0, &[]);
+    let dom = fx.t.alloc_dom(
+        P,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: None,
+            value: x,
+        },
+    );
+    let tel = Tele {
+        entries: vec![TeleEntry {
+            name: intern("a"),
+            dom,
+        }],
+    };
+    let cases: Vec<Defn> = vec![
+        Defn::Axiom {
+            constr_transp: true,
+        },
+        Defn::DataOrRecSig { n_pars: 3 },
+        Defn::GeneralizableVar,
+        Defn::AbstractDefn(Box::new(Defn::DataOrRecSig { n_pars: 1 })),
+        Defn::Function(Box::new(FunctionData {
+            clauses: Box::new([]),
+            compiled: None,
+            split_tree: None,
+            treeless: None,
+            mutual: Some(Box::new([other])),
+            terminates: Some(true),
+            abstr: IsAbstract::AbstractDef,
+            projection: Some(Box::new(crate::monad::state::Projection {
+                orig: Some(other),
+                from_type: q,
+                index: 2,
+            })),
+            flags: FunctionFlags(FunctionFlags::INLINE | FunctionFlags::MACRO),
+            ext_lam: Some((1, 2)),
+            with: Some(other),
+            is_kan_op: None,
+            opaque: IsOpaque::OpaqueDef(9),
+        })),
+        Defn::Datatype(Box::new(DatatypeData {
+            n_pars: 1,
+            n_ixs: 2,
+            clause: None,
+            cons: Box::new([other]),
+            sort: fx.t.promote_ty(ty),
+            mutual: None,
+            abstr: IsAbstract::ConcreteDef,
+            path_cons: Box::new([other]),
+            transp: Some(other),
+        })),
+        Defn::Record(Box::new(RecordData {
+            clause: None,
+            con_head: ch,
+            named_con: true,
+            fields: Box::new([agda_syntax::common::Arg::new(default_arg_info(), other)]),
+            tel: tel.clone(),
+            mutual: Some(Box::new([])),
+            eta_equality: EtaEquality::Specified(true),
+            pattern_matching: true,
+            induction: Some(Induction::CoInductive),
+            terminates: Some(false),
+            abstr: IsAbstract::AbstractDef,
+            comp: Some(other),
+        })),
+        Defn::Constructor(Box::new(ConstructorData {
+            n_pars: 2,
+            arity: 3,
+            src_con: ch,
+            data_name: q,
+            abstr: IsAbstract::ConcreteDef,
+            inductive: Induction::Inductive,
+            comp: Some((q, other)),
+            proj: Some(Box::new([other])),
+            forced: Box::new([IsForced::Forced, IsForced::NotForced]),
+            erased: Some(Box::new([true, false])),
+            erasure: true,
+        })),
+        Defn::Primitive(Box::new(PrimitiveData {
+            abstr: IsAbstract::ConcreteDef,
+            name: intern("primIMax"),
+            clauses: Box::new([]),
+            inv: None,
+            compiled: None,
+            opaque: IsOpaque::TransparentDef,
+        })),
+    ];
+
+    for (i, dn) in cases.into_iter().enumerate() {
+        let mut d = axiom(&mut fx.t, q, ty);
+        d.the_def = dn;
+        d.polarity = Box::new([Polarity::Contravariant, Polarity::Nonvariant]);
+        d.arg_occurrences = vec![
+            crate::positivity::occurrence::Occurrence::GuardPos,
+            crate::positivity::occurrence::Occurrence::Unused,
+        ];
+        d.generalized_params = Box::new([None, Some(intern("gp"))]);
+        d.mutual = MutualId(4);
+        d.compiled_rep = Some(Box::new(crate::monad::state::CompiledRepresentation {
+            ghc: Some("ghc-code".into()),
+            js: None,
+        }));
+        d.instance = Some(other);
+        d.copy = true;
+        d.matchable = [q, other].into_iter().collect();
+        d.no_compilation = true;
+        d.injective = true;
+        d.copattern_lhs = true;
+        d.language = Language::Cubical(true);
+
+        let bs = encode(&fx.t, &[&d]);
+        let mut t2 = Terms::new();
+        let out = decode_module(&bs, &mut t2)
+            .unwrap_or_else(|e| panic!("defn case {i} did not decode: {e}"));
+        let got = &out.defs[0];
+        assert_eq!(
+            std::mem::discriminant(&got.the_def),
+            std::mem::discriminant(&d.the_def),
+            "defn case {i} changed shape"
+        );
+        assert_eq!(got.polarity.len(), 2);
+        assert_eq!(got.polarity[0], Polarity::Contravariant);
+        assert_eq!(got.arg_occurrences.len(), 2);
+        assert_eq!(
+            got.arg_occurrences[0],
+            crate::positivity::occurrence::Occurrence::GuardPos
+        );
+        assert_eq!(got.generalized_params[0], None);
+        assert_eq!(got.generalized_params[1].unwrap().as_str(), "gp");
+        assert_eq!(got.mutual, MutualId(4));
+        assert_eq!(
+            got.compiled_rep.as_ref().unwrap().ghc.as_deref(),
+            Some("ghc-code")
+        );
+        assert!(got.copy && got.no_compilation && got.injective && got.copattern_lhs);
+        assert_eq!(got.matchable.len(), 2);
+        assert_eq!(got.language, Language::Cubical(true));
+    }
+}
+
+#[test]
+fn a_function_with_a_clause_round_trips() {
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let x = fx.t.var(P, 0, &[]);
+    let dom = fx.t.alloc_dom(
+        P,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: None,
+            value: x,
+        },
+    );
+    let clause = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele {
+            entries: vec![TeleEntry {
+                name: intern("n"),
+                dom,
+            }],
+        },
+        named_pats: Box::new([]),
+        body: Some(x),
+        ty: Some(agda_syntax::common::Arg::new(default_arg_info(), ty)),
+        catchall: agda_syntax::common::Catchall::YesCatchall(Range::None),
+        recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+        unreachable: Some(false),
+        ellipsis: agda_syntax::common::ExpandedEllipsis::ExpandedEllipsis {
+            range: Range::None,
+            with_args: 2,
+        },
+        where_module: Some(a_module()),
+    };
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(FunctionData {
+        clauses: Box::new([clause]),
+        compiled: None,
+        split_tree: None,
+        treeless: None,
+        mutual: None,
+        terminates: None,
+        abstr: IsAbstract::ConcreteDef,
+        projection: None,
+        flags: FunctionFlags(0),
+        ext_lam: None,
+        with: None,
+        is_kan_op: None,
+        opaque: IsOpaque::TransparentDef,
+    }));
+
+    let bs = encode(&fx.t, &[&d]);
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    let Defn::Function(gf) = &out.defs[0].the_def else {
+        panic!()
+    };
+    let c = &gf.clauses[0];
+    assert_eq!(c.tel.entries.len(), 1);
+    assert_eq!(c.tel.entries[0].name.as_str(), "n");
+    assert!(c.body.is_some());
+    assert!(c.ty.is_some());
+    assert!(matches!(
+        c.catchall,
+        agda_syntax::common::Catchall::YesCatchall(_)
+    ));
+    assert_eq!(c.unreachable, Some(false));
+    assert!(matches!(
+        c.ellipsis,
+        agda_syntax::common::ExpandedEllipsis::ExpandedEllipsis { with_args: 2, .. }
+    ));
+    assert_eq!(c.where_module.as_ref(), Some(&a_module()));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Loud refusals                                                              */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
+    // `Terms` has no `intern_pattern_info`, so a `PatternInfoId` cannot be
+    // relocated into another arena at all.  Writing the clause with an empty
+    // pattern list would change which clause matches on the next run.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let pat = agda_syntax::common::Arg::new(
+        default_arg_info(),
+        agda_syntax::common::unnamed(crate::syntax_internal::Pattern::VarP(
+            crate::syntax_internal::PatternInfoId(0),
+            crate::syntax_internal::DBPatVar {
+                name: intern("n"),
+                index: 0,
+            },
+        )),
+    );
+    let clause = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele::empty(),
+        named_pats: Box::new([pat]),
+        body: None,
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::MaybeRecursive,
+        unreachable: None,
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    };
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(FunctionData {
+        clauses: Box::new([clause]),
+        compiled: None,
+        split_tree: None,
+        treeless: None,
+        mutual: None,
+        terminates: None,
+        abstr: IsAbstract::ConcreteDef,
+        projection: None,
+        flags: FunctionFlags(0),
+        ext_lam: None,
+        with: None,
+        is_kan_op: None,
+        opaque: IsOpaque::TransparentDef,
+    }));
+    assert_eq!(
+        super::encode_module(&fx.t, &a_module(), 0, &[&d]),
+        Err(Error::NoInterner {
+            table: "PatternInfo"
+        })
+    );
+}
+
+#[test]
+fn a_compiled_case_tree_is_refused_rather_than_dropped() {
+    // A function whose case tree vanished reduces differently, and the wrong
+    // thing would be accepted on the next run.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(FunctionData {
+        clauses: Box::new([]),
+        compiled: Some(crate::monad::state::CCId(0)),
+        split_tree: None,
+        treeless: None,
+        mutual: None,
+        terminates: None,
+        abstr: IsAbstract::ConcreteDef,
+        projection: None,
+        flags: FunctionFlags(0),
+        ext_lam: None,
+        with: None,
+        is_kan_op: None,
+        opaque: IsOpaque::TransparentDef,
+    }));
+    assert_eq!(
+        super::encode_module(&fx.t, &a_module(), 0, &[&d]),
+        Err(Error::Unsupported {
+            what: "funCompiled"
+        })
+    );
+}
+
+#[test]
+fn a_scratch_handle_is_refused() {
+    // §8 risk 1 with the longest possible fuse: an image written from
+    // reduction garbage would be read back as a wrong term on the next run.
+    let mut fx = f();
+    let s = fx.t.var(Tier::Scratch, 0, &[]);
+    assert!(s.is_scratch());
+    assert_eq!(
+        graph::Ref::Term(s).check_persistent(),
+        Err(Error::ScratchHandle { raw: s.raw() })
+    );
+    let p = fx.t.var(P, 0, &[]);
+    assert_eq!(graph::Ref::Term(p).check_persistent(), Ok(()));
+}
+
+#[test]
+fn a_name_with_a_mixfix_notation_is_refused() {
+    // The notation belongs to the `ScopeInfo` half of an interface, which is
+    // not ported.  Dropping it would make the *next* run parse the importing
+    // module differently.
+    let mut fx = f();
+    let mut q = a_qname("_+_", 1);
+    q.name.fixity.notation = vec![agda_syntax::common::NotationPart::IdPart(
+        agda_syntax::common::Ranged::new(Range::None, intern("+")),
+    )];
+    let qid = fx.t.intern_qname(q);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, qid, ty);
+    assert_eq!(
+        super::encode_module(&fx.t, &a_module(), 0, &[&d]),
+        Err(Error::Unsupported {
+            what: "mixfix notation on a serialised name"
+        })
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* The format's own invariants                                                */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn the_shape_string_is_accurate() {
+    // The shape hash is only worth anything if the counts in it are the real
+    // ones.  Each of these is a variant count that, if it changed without the
+    // string changing, would let an old image be misread.
+    let claim = |name: &str, n: usize| {
+        let needle = format!("{name}={n};");
+        assert!(
+            SHAPE_STRING.contains(&needle),
+            "SHAPE_STRING is stale: {name} has {n} variants"
+        );
+    };
+    claim("NodeTag", graph::tag::COUNT as usize);
+    claim("Defn", 9);
+    claim("Term", 11);
+    claim("Sort", 12);
+    claim("Elim", 3);
+    claim("ConOrigin", ConOrigin::ALL.len());
+    claim("ProjOrigin", ProjOrigin::ALL.len());
+    claim("Occurrence", 6);
+    claim("Origin", 9);
+}
+
+#[test]
+fn the_node_tag_codes_are_a_bijection() {
+    let mut seen = std::collections::BTreeSet::new();
+    for c in 0..graph::tag::COUNT {
+        assert!(seen.insert(c));
+        graph::node_shape(c, 0).unwrap_or_else(|_| panic!("tag {c} has no shape"));
+    }
+    assert!(graph::node_shape(graph::tag::COUNT, 0).is_err());
+    assert!(graph::node_shape(255, 0).is_err());
+}
+
+#[test]
+fn a_dummy_brave_and_a_dummy_named_are_told_apart_by_the_shape() {
+    // The only tag whose word kinds depend on the flag bits.  Getting this
+    // wrong would read a `Symbol` index as a node index, which is exactly the
+    // kind of silent mangling the format is built to prevent.
+    assert_eq!(
+        graph::node_shape(graph::tag::DUMMY, graph::FLAG_BRAVE).unwrap()[0],
+        graph::Word::NodeRef
+    );
+    assert_eq!(
+        graph::node_shape(graph::tag::DUMMY, 0).unwrap()[0],
+        graph::Word::TableRef
+    );
+}
+
+#[test]
+fn a_section_named_twice_is_refused() {
+    let fx = f();
+    let bs = encode(&fx.t, &[]);
+    // Overwrite the second table entry's kind with the first's.
+    let mut b = bs.clone();
+    let first_kind = u32::from_le_bytes([b[32], b[33], b[34], b[35]]);
+    b[52..56].copy_from_slice(&first_kind.to_le_bytes());
+    let mut t2 = Terms::new();
+    assert!(matches!(
+        decode_module(&b, &mut t2),
+        Err(Error::BadSectionTable { .. }) | Err(Error::Checksum { .. })
+    ));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small helpers on `Error`, for the tests above                              */
+/* -------------------------------------------------------------------------- */
+
+impl Error {
+    fn kind_is_magic(&self) -> bool {
+        matches!(self, Error::BadMagic)
+    }
+    fn is_truncated(&self) -> bool {
+        matches!(self, Error::Truncated { .. })
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Definition::modality                                                       */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn a_definitions_modality_round_trips_and_is_never_defaulted() {
+    // `Definition::modality` is the field whose loss is unsound in the
+    // *accepting* direction.  `rules::modality::check_definition_modality`
+    // reads it on every use of a definition; a `postulate .a : A` whose
+    // irrelevance came back as `default_modality` would make `bad = a`
+    // compile on the next run, and the error only ever appears on the cold run
+    // that wrote the image.  So: encode it, and check every component
+    // individually rather than through one `==`.
+    let mut fx = f();
+    let ty = fx.set_ty(0);
+
+    let mut cases: Vec<Modality> = Vec::new();
+    // Irrelevant, as `postulate .a : A` produces.
+    let mut m = default_modality();
+    m.relevance = Relevance::Irrelevant(OriginIrrelevant::OIrrDot(Range::None));
+    cases.push(m);
+    // Shape-irrelevant.
+    let mut m = default_modality();
+    m.relevance = Relevance::ShapeIrrelevant(OriginShapeIrrelevant::OShIrrDotDot(Range::None));
+    cases.push(m);
+    // Erased, as `@0` produces.
+    let mut m = default_modality();
+    m.quantity = Quantity::Quantity0(agda_syntax::common::Q0Origin::Q0Erased(Range::None));
+    cases.push(m);
+    // Linear.
+    let mut m = default_modality();
+    m.quantity = Quantity::Quantity1(agda_syntax::common::Q1Origin::Q1Linear(Range::None));
+    cases.push(m);
+    // Cohesion and polarity, which no guard reads yet but which must not be
+    // quietly normalised either.
+    let mut m = default_modality();
+    m.cohesion = agda_syntax::common::Cohesion::Sharp;
+    m.polarity = agda_syntax::common::PolarityModality {
+        ann: agda_syntax::common::ModalPolarity::StrictlyPositive,
+        origin: agda_syntax::common::ModalPolarity::Negative,
+        lock: agda_syntax::common::ModalPolarity::UnusedPolarity,
+    };
+    cases.push(m);
+    // Everything at once.
+    let mut m = default_modality();
+    m.relevance = Relevance::Irrelevant(OriginIrrelevant::OIrrIrrelevant(Range::None));
+    m.quantity = Quantity::Quantity0(agda_syntax::common::Q0Origin::Q0(Range::None));
+    m.cohesion = agda_syntax::common::Cohesion::Squash;
+    cases.push(m);
+
+    for (i, m) in cases.into_iter().enumerate() {
+        let q = fx.q("irr", 500 + i as u64);
+        let mut d = axiom(&mut fx.t, q, ty);
+        d.modality = m.clone();
+
+        let bs = encode(&fx.t, &[&d]);
+        let mut t2 = Terms::new();
+        let out = decode_module(&bs, &mut t2).expect("decode");
+        let got = out.defs[0].modality.clone();
+
+        assert_eq!(
+            std::mem::discriminant(&got.relevance),
+            std::mem::discriminant(&m.relevance),
+            "case {i}: relevance changed constructor"
+        );
+        assert_eq!(got.relevance, m.relevance, "case {i}: relevance");
+        assert_eq!(got.quantity, m.quantity, "case {i}: quantity");
+        assert_eq!(got.cohesion, m.cohesion, "case {i}: cohesion");
+        // `PolarityModality`'s `PartialEq` looks only at `ann`, exactly as
+        // upstream, so the other two components are compared by hand.
+        assert_eq!(got.polarity.ann, m.polarity.ann, "case {i}: polarity ann");
+        assert_eq!(
+            got.polarity.origin, m.polarity.origin,
+            "case {i}: polarity origin"
+        );
+        assert_eq!(
+            got.polarity.lock, m.polarity.lock,
+            "case {i}: polarity lock"
+        );
+
+        // The failure this test exists to catch: a decoder that filled the
+        // field in with `default_modality()` would still pass a structural
+        // comparison of everything else in the definition.
+        let d0 = default_modality();
+        let defaulted = got.relevance == d0.relevance
+            && got.quantity == d0.quantity
+            && got.cohesion == d0.cohesion
+            && got.polarity.ann == d0.polarity.ann
+            && got.polarity.origin == d0.polarity.origin
+            && got.polarity.lock == d0.polarity.lock;
+        assert!(!defaulted, "case {i}: the modality was defaulted away");
+    }
+}
+
+#[test]
+fn an_irrelevant_postulate_stays_irrelevant_through_the_image() {
+    // The end-to-end version of the field's point, spelled out because the
+    // consequence is a soundness bug rather than a wrong pretty-print: the
+    // guard in `rules::modality` runs against what comes out of the image.
+    let mut fx = f();
+    let ty = fx.set_ty(0);
+    let q = fx.q("a", 600);
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.modality.relevance = Relevance::Irrelevant(OriginIrrelevant::OIrrDot(Range::None));
+
+    let bs = encode(&fx.t, &[&d]);
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    assert!(
+        matches!(out.defs[0].modality.relevance, Relevance::Irrelevant(_)),
+        "an irrelevant postulate came back relevant; `bad = a` would now compile"
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Field coverage, mechanised                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// Every field of `Definition`, destructured exhaustively.
+///
+/// # Why this exists
+///
+/// A field added to `Definition` while this module is not looking is the exact
+/// failure the standing rule is about: the encoder keeps compiling, the round
+/// trip keeps passing, and the new field is silently `Default` on the way back.
+/// That is how `modality` — whose loss makes an irrelevant postulate usable —
+/// would have escaped.
+///
+/// Rust has one mechanism that catches it: an exhaustive struct pattern with
+/// no `..`.  Adding a field makes **this test fail to compile**, which is a
+/// build break rather than a soundness bug with a long fuse.  Anyone who adds
+/// a field must come here, decide what the image does with it, and say so.
+#[test]
+fn every_definition_field_is_accounted_for() {
+    let mut fx = f();
+    let ty = fx.set_ty(0);
+    let q = fx.q("f", 1);
+    let d = axiom(&mut fx.t, q, ty);
+
+    let Definition {
+        // -- encoded exactly -------------------------------------------------
+        name: _,
+        ty: _,
+        modality: _,
+        polarity: _,
+        arg_occurrences: _,
+        generalized_params: _,
+        display: _,
+        mutual: _,
+        compiled_rep: _,
+        instance: _,
+        copy: _,
+        matchable: _,
+        no_compilation: _,
+        injective: _,
+        copattern_lhs: _,
+        blocked: _,
+        language: _,
+        // -- encoded, with refusals inside: a `CCId` or a pattern is an
+        //    `Unsupported`/`NoInterner` error rather than a dropped field.
+        the_def: _,
+    } = d;
+}
+
+/// The same guard for `Clause`, whose `named_pats` is the field the format
+/// currently refuses rather than encodes.
+#[test]
+fn every_clause_field_is_accounted_for() {
+    let c = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele::empty(),
+        named_pats: Box::new([]),
+        body: None,
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::MaybeRecursive,
+        unreachable: None,
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    };
+    let crate::syntax_internal::Clause {
+        // Dropped, as upstream drops every `Range` (`instance EmbPrj Range`).
+        lhs_range: _,
+        full_range: _,
+        // Encoded.
+        tel: _,
+        body: _,
+        ty: _,
+        catchall: _,
+        recursive: _,
+        unreachable: _,
+        ellipsis: _,
+        where_module: _,
+        // Refused when non-empty: no `intern_pattern_info` exists.
+        named_pats: _,
+    } = c;
+}
+
+/// And for `Dom`, where `name` is the refused field.
+#[test]
+fn every_dom_field_is_accounted_for() {
+    let mut fx = f();
+    let x = fx.t.var(P, 0, &[]);
+    let d = Dom {
+        info: fx.info,
+        name: NamedNameId::NONE,
+        is_finite: false,
+        tactic: None,
+        sort: None,
+        value: x,
+    };
+    let Dom {
+        info: _,
+        is_finite: _,
+        tactic: _,
+        sort: _,
+        value: _,
+        // Refused when it is not `NONE`: no `intern_named_name` exists.
+        name: _,
+    } = d;
+    // The sparse side table hanging off a `DomId` is refused too.
+    let id = fx.t.alloc_dom(P, d);
+    assert!(fx.t.dom_rew(id).is_none());
+}

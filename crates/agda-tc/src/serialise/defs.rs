@@ -1,0 +1,1157 @@
+//! The `Definition` payloads: what §1.10's per-definition index points at.
+//!
+//! Each definition contributes two things to the image:
+//!
+//! * a *region* of the four arena arrays ([`graph`](super::graph)), holding
+//!   the nodes, spines, level summands and domains it privately reaches;
+//! * a *payload*, a contiguous byte blob in the `DEFS` section, holding the
+//!   rest of the record — the flags, the clause structure, the name lists —
+//!   with every term referred to by image node index and every name by image
+//!   table index.
+//!
+//! The definition index records both, which is what makes "relocate this one
+//! definition" a bounded operation: `shared region ++ region[k] ++ payload[k]`,
+//! read forward, no back-patching.
+//!
+//! # What is refused rather than dropped
+//!
+//! Three things a `Definition` can hold have no representation here, and each
+//! is an [`Error::Unsupported`] or [`Error::NoInterner`] rather than a field
+//! quietly written as `None`:
+//!
+//! * a **compiled case tree** (`funCompiled`, `funSplitTree`, `funTreeless`,
+//!   `primInv`, `primCompiled`).  These are `CCId`s into `Signature`'s private
+//!   `cc` arena, which has no public accessor.  Writing `None` instead would
+//!   be worse than refusing: a function whose case tree vanished reduces
+//!   differently, and the wrong thing would be accepted on the *next* run.
+//! * a **clause with patterns**.  A `DeBruijnPattern` holds `PatternInfoId`s,
+//!   and `Terms` has no `intern_pattern_info`, so a pattern cannot be
+//!   relocated into another arena at all.  See the interface requests.
+//! * a **`@rewrite` domain**, refused in [`graph`](super::graph) for the same
+//!   reason.
+//!
+//! Everything else round-trips, and the round trip is checked by construction:
+//! the decoder rebuilds through `Terms`'s own interning constructors, so a
+//! definition decoded into the arena it came from comes back with *the same
+//! handles*, not merely equal ones.
+
+use super::bytes::{Reader, Writer};
+use super::graph::{Graph, Key, Ref};
+use super::tables;
+use super::{Error, Result};
+use crate::monad::state::{
+    CompiledRepresentation, ConstructorData, DatatypeData, DefId, Definition, Defn, DisplayForm,
+    EtaEquality, FunctionData, FunctionFlags, IsAbstract, IsForced, IsOpaque, Language, MutualId,
+    Polarity, PrimitiveData, Projection, RecordData,
+};
+use crate::positivity::occurrence::Occurrence;
+use crate::syntax_internal::{
+    Blocker, Clause, ClauseRecursive, ConHeadId, DomId, Persistent, QNameId, Tele, TeleEntry,
+    Telescope, Terms, Type,
+};
+use agda_syntax::common::{Arg, Catchall, ExpandedEllipsis, MetaId, ProblemId};
+use agda_syntax::position::Range;
+use agda_utils::Symbol;
+
+/* -------------------------------------------------------------------------- */
+/* Roots                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// Every arena reference a definition holds directly.
+///
+/// This must be *complete*: the payload encoder looks every reference up in
+/// the image and a missing one is [`Error::Unplaced`], so an omission here is
+/// a loud failure at encode time rather than a definition that decodes short.
+pub fn roots(d: &Definition) -> Result<Vec<Ref>> {
+    let mut out = Vec::new();
+    push_type(&mut out, d.ty.get());
+    for df in &d.display {
+        for p in &df.pats {
+            out.push(Ref::Term(p.get()));
+        }
+        out.push(Ref::Term(df.rhs.get()));
+    }
+    defn_roots(&mut out, &d.the_def)?;
+    Ok(out)
+}
+
+fn push_type(out: &mut Vec<Ref>, t: Type) {
+    out.push(Ref::Sort(t.sort));
+    out.push(Ref::Term(t.term));
+}
+
+fn push_tele(out: &mut Vec<Ref>, t: &Tele) {
+    for e in &t.entries {
+        out.push(Ref::Dom(e.dom));
+    }
+}
+
+fn clause_roots(out: &mut Vec<Ref>, c: &Clause) -> Result<()> {
+    if !c.named_pats.is_empty() {
+        return Err(Error::NoInterner {
+            table: "PatternInfo",
+        });
+    }
+    push_tele(out, &c.tel);
+    if let Some(b) = c.body {
+        out.push(Ref::Term(b));
+    }
+    if let Some(t) = &c.ty {
+        push_type(out, t.thing);
+    }
+    Ok(())
+}
+
+fn defn_roots(out: &mut Vec<Ref>, d: &Defn) -> Result<()> {
+    match d {
+        Defn::Axiom { .. } | Defn::DataOrRecSig { .. } | Defn::GeneralizableVar => {}
+        Defn::AbstractDefn(inner) => defn_roots(out, inner)?,
+        Defn::Function(f) => {
+            no_cc(f.compiled, "funCompiled")?;
+            no_cc(f.split_tree, "funSplitTree")?;
+            no_cc(f.treeless, "funTreeless")?;
+            for c in f.clauses.iter() {
+                clause_roots(out, c)?;
+            }
+        }
+        Defn::Datatype(dt) => {
+            if let Some(c) = &dt.clause {
+                clause_roots(out, c)?;
+            }
+            push_type(out, dt.sort.get());
+        }
+        Defn::Record(r) => {
+            if let Some(c) = &r.clause {
+                clause_roots(out, c)?;
+            }
+            push_tele(out, &r.tel);
+        }
+        Defn::Constructor(_) => {}
+        Defn::Primitive(p) => {
+            no_cc(p.inv, "primInv")?;
+            no_cc(p.compiled, "primCompiled")?;
+            for c in p.clauses.iter() {
+                clause_roots(out, c)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn no_cc(c: Option<crate::monad::state::CCId>, what: &'static str) -> Result<()> {
+    if c.is_some() {
+        Err(Error::Unsupported { what })
+    } else {
+        Ok(())
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small codes                                                                */
+/* -------------------------------------------------------------------------- */
+
+fn abstract_code(a: IsAbstract) -> u8 {
+    match a {
+        IsAbstract::ConcreteDef => 0,
+        IsAbstract::AbstractDef => 1,
+    }
+}
+
+fn abstract_of(c: u8) -> Result<IsAbstract> {
+    Ok(match c {
+        0 => IsAbstract::ConcreteDef,
+        1 => IsAbstract::AbstractDef,
+        t => {
+            return Err(Error::BadTag {
+                what: "IsAbstract",
+                tag: u32::from(t),
+            })
+        }
+    })
+}
+
+fn polarity_code(p: Polarity) -> u8 {
+    match p {
+        Polarity::Covariant => 0,
+        Polarity::Contravariant => 1,
+        Polarity::Invariant => 2,
+        Polarity::Nonvariant => 3,
+    }
+}
+
+fn polarity_of(c: u8) -> Result<Polarity> {
+    Ok(match c {
+        0 => Polarity::Covariant,
+        1 => Polarity::Contravariant,
+        2 => Polarity::Invariant,
+        3 => Polarity::Nonvariant,
+        t => {
+            return Err(Error::BadTag {
+                what: "Polarity",
+                tag: u32::from(t),
+            })
+        }
+    })
+}
+
+fn occurrence_code(o: Occurrence) -> u8 {
+    match o {
+        Occurrence::Mixed => 0,
+        Occurrence::JustNeg => 1,
+        Occurrence::JustPos => 2,
+        Occurrence::StrictPos => 3,
+        Occurrence::GuardPos => 4,
+        Occurrence::Unused => 5,
+    }
+}
+
+fn occurrence_of(c: u8) -> Result<Occurrence> {
+    Ok(match c {
+        0 => Occurrence::Mixed,
+        1 => Occurrence::JustNeg,
+        2 => Occurrence::JustPos,
+        3 => Occurrence::StrictPos,
+        4 => Occurrence::GuardPos,
+        5 => Occurrence::Unused,
+        t => {
+            return Err(Error::BadTag {
+                what: "Occurrence",
+                tag: u32::from(t),
+            })
+        }
+    })
+}
+
+fn recursive_code(c: ClauseRecursive) -> u8 {
+    match c {
+        ClauseRecursive::YesRecursive => 0,
+        ClauseRecursive::NotRecursive => 1,
+        ClauseRecursive::MaybeRecursive => 2,
+    }
+}
+
+fn recursive_of(c: u8) -> Result<ClauseRecursive> {
+    Ok(match c {
+        0 => ClauseRecursive::YesRecursive,
+        1 => ClauseRecursive::NotRecursive,
+        2 => ClauseRecursive::MaybeRecursive,
+        t => {
+            return Err(Error::BadTag {
+                what: "ClauseRecursive",
+                tag: u32::from(t),
+            })
+        }
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* The encoder                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// Everything the payload encoder needs: the laid-out graph plus mutable
+/// access to the local tables it may still extend.
+pub struct Enc<'a> {
+    pub g: &'a mut Graph,
+}
+
+impl Enc<'_> {
+    fn qname(&mut self, q: QNameId) -> u32 {
+        self.g.qnames.intern(q)
+    }
+    fn sym(&mut self, s: Symbol) -> u32 {
+        self.g.syms.intern(s)
+    }
+    fn con_head(&mut self, c: ConHeadId) -> u32 {
+        self.g.con_heads.intern(c)
+    }
+    fn term(&mut self, t: crate::syntax_internal::TermId) -> Result<u32> {
+        self.g.term_ix(t)
+    }
+    fn dom(&mut self, d: DomId) -> Result<u32> {
+        self.g.ix(Key::Dom(d.0))
+    }
+    fn ty(&mut self, w: &mut Writer, t: Type) -> Result<()> {
+        let (s, x) = self.g.type_ix(t)?;
+        w.uvar(u64::from(s));
+        w.uvar(u64::from(x));
+        Ok(())
+    }
+    fn tele(&mut self, w: &mut Writer, t: &Tele) -> Result<()> {
+        w.uvar(t.entries.len() as u64);
+        for e in &t.entries {
+            let s = self.sym(e.name);
+            let d = self.dom(e.dom)?;
+            w.uvar(u64::from(s));
+            w.uvar(u64::from(d));
+        }
+        Ok(())
+    }
+    fn qname_list(&mut self, w: &mut Writer, qs: &[QNameId]) {
+        w.uvar(qs.len() as u64);
+        for q in qs {
+            let i = self.qname(*q);
+            w.uvar(u64::from(i));
+        }
+    }
+    fn opt_qname(&mut self, w: &mut Writer, q: Option<QNameId>) {
+        match q {
+            None => w.bool(false),
+            Some(q) => {
+                w.bool(true);
+                let i = self.qname(q);
+                w.uvar(u64::from(i));
+            }
+        }
+    }
+
+    fn blocker(&mut self, w: &mut Writer, b: &Blocker) {
+        match b {
+            Blocker::UnblockOnAll(s) => {
+                w.u8(0);
+                w.uvar(s.len() as u64);
+                for x in s.iter() {
+                    self.blocker(w, x);
+                }
+            }
+            Blocker::UnblockOnAny(s) => {
+                w.u8(1);
+                w.uvar(s.len() as u64);
+                for x in s.iter() {
+                    self.blocker(w, x);
+                }
+            }
+            Blocker::UnblockOnMeta(m) => {
+                w.u8(2);
+                w.uvar(m.id);
+                w.uvar(m.module.0);
+            }
+            Blocker::UnblockOnProblem(p) => {
+                w.u8(3);
+                w.uvar(p.0);
+            }
+            Blocker::UnblockOnDef(q) => {
+                w.u8(4);
+                let i = self.qname(*q);
+                w.uvar(u64::from(i));
+            }
+        }
+    }
+
+    fn clause(&mut self, w: &mut Writer, c: &Clause) -> Result<()> {
+        if !c.named_pats.is_empty() {
+            return Err(Error::NoInterner {
+                table: "PatternInfo",
+            });
+        }
+        self.tele(w, &c.tel)?;
+        match c.body {
+            None => w.bool(false),
+            Some(b) => {
+                w.bool(true);
+                let i = self.term(b)?;
+                w.uvar(u64::from(i));
+            }
+        }
+        match &c.ty {
+            None => w.bool(false),
+            Some(a) => {
+                w.bool(true);
+                tables::enc_arg_info(w, &a.info);
+                self.ty(w, a.thing)?;
+            }
+        }
+        w.bool(matches!(c.catchall, Catchall::YesCatchall(_)));
+        w.u8(recursive_code(c.recursive));
+        w.opt(c.unreachable, Writer::bool);
+        match &c.ellipsis {
+            ExpandedEllipsis::NoEllipsis => w.bool(false),
+            ExpandedEllipsis::ExpandedEllipsis { with_args, .. } => {
+                w.bool(true);
+                w.ivar(i64::from(*with_args));
+            }
+        }
+        match &c.where_module {
+            None => w.bool(false),
+            Some(m) => {
+                w.bool(true);
+                tables::enc_module_name(w, m)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Encode one definition's payload.
+    pub fn definition(&mut self, w: &mut Writer, d: &Definition) -> Result<()> {
+        let name = self.qname(d.name);
+        w.uvar(u64::from(name));
+        self.ty(w, d.ty.get())?;
+        // `defArgInfo`'s modality.  Written next to the type because it is
+        // part of what a *use* of this definition is checked against: losing
+        // it would turn an irrelevant or erased postulate back into a usable
+        // one on the next run, which is the accepting direction and so the
+        // dangerous one.  See `tables::dec_modality` for why there is no
+        // default on the way back.
+        tables::enc_modality(w, &d.modality);
+        w.seq(d.polarity.iter(), |w, p| w.u8(polarity_code(*p)));
+        w.seq(d.arg_occurrences.iter(), |w, o| {
+            w.u8(occurrence_code(*o));
+        });
+        w.uvar(d.generalized_params.len() as u64);
+        for g in d.generalized_params.iter() {
+            match g {
+                None => w.bool(false),
+                Some(s) => {
+                    w.bool(true);
+                    let i = self.sym(*s);
+                    w.uvar(u64::from(i));
+                }
+            }
+        }
+        w.uvar(d.display.len() as u64);
+        for df in d.display.iter() {
+            w.uvar(u64::from(df.free_vars));
+            w.uvar(df.pats.len() as u64);
+            for p in df.pats.iter() {
+                let i = self.term(p.get())?;
+                w.uvar(u64::from(i));
+            }
+            let r = self.term(df.rhs.get())?;
+            w.uvar(u64::from(r));
+        }
+        w.uvar(u64::from(d.mutual.0));
+        match &d.compiled_rep {
+            None => w.bool(false),
+            Some(c) => {
+                w.bool(true);
+                w.opt(c.ghc.as_deref(), Writer::str);
+                w.opt(c.js.as_deref(), Writer::str);
+            }
+        }
+        self.opt_qname(w, d.instance);
+        w.bool(d.copy);
+        // Sorted, so that two encodings of the same definition are byte-equal:
+        // a `HashSet`'s iteration order is not stable across runs.
+        let mut matchable: Vec<QNameId> = d.matchable.iter().copied().collect();
+        matchable.sort_unstable();
+        self.qname_list(w, &matchable);
+        w.bool(d.no_compilation);
+        w.bool(d.injective);
+        w.bool(d.copattern_lhs);
+        self.blocker(w, &d.blocked);
+        match d.language {
+            Language::WithoutK => w.u8(0),
+            Language::WithK => w.u8(1),
+            Language::Cubical(b) => {
+                w.u8(2);
+                w.bool(b);
+            }
+        }
+        self.defn(w, &d.the_def)
+    }
+
+    fn defn(&mut self, w: &mut Writer, d: &Defn) -> Result<()> {
+        match d {
+            Defn::Axiom { constr_transp } => {
+                w.u8(0);
+                w.bool(*constr_transp);
+            }
+            Defn::DataOrRecSig { n_pars } => {
+                w.u8(1);
+                w.uvar(u64::from(*n_pars));
+            }
+            Defn::GeneralizableVar => w.u8(2),
+            Defn::AbstractDefn(inner) => {
+                w.u8(3);
+                self.defn(w, inner)?;
+            }
+            Defn::Function(f) => {
+                w.u8(4);
+                no_cc(f.compiled, "funCompiled")?;
+                no_cc(f.split_tree, "funSplitTree")?;
+                no_cc(f.treeless, "funTreeless")?;
+                w.uvar(f.clauses.len() as u64);
+                for c in f.clauses.iter() {
+                    self.clause(w, c)?;
+                }
+                match &f.mutual {
+                    None => w.bool(false),
+                    Some(m) => {
+                        w.bool(true);
+                        self.qname_list(w, m);
+                    }
+                }
+                w.opt(f.terminates, Writer::bool);
+                w.u8(abstract_code(f.abstr));
+                match &f.projection {
+                    None => w.bool(false),
+                    Some(p) => {
+                        w.bool(true);
+                        self.opt_qname(w, p.orig);
+                        let ft = self.qname(p.from_type);
+                        w.uvar(u64::from(ft));
+                        w.uvar(u64::from(p.index));
+                    }
+                }
+                w.u16(f.flags.0);
+                match f.ext_lam {
+                    None => w.bool(false),
+                    Some((a, b)) => {
+                        w.bool(true);
+                        w.uvar(u64::from(a));
+                        w.uvar(u64::from(b));
+                    }
+                }
+                self.opt_qname(w, f.with);
+                self.opt_qname(w, f.is_kan_op);
+                enc_opaque(w, f.opaque);
+            }
+            Defn::Datatype(dt) => {
+                w.u8(5);
+                w.uvar(u64::from(dt.n_pars));
+                w.uvar(u64::from(dt.n_ixs));
+                match &dt.clause {
+                    None => w.bool(false),
+                    Some(c) => {
+                        w.bool(true);
+                        self.clause(w, c)?;
+                    }
+                }
+                self.qname_list(w, &dt.cons);
+                self.ty(w, dt.sort.get())?;
+                match &dt.mutual {
+                    None => w.bool(false),
+                    Some(m) => {
+                        w.bool(true);
+                        self.qname_list(w, m);
+                    }
+                }
+                w.u8(abstract_code(dt.abstr));
+                self.qname_list(w, &dt.path_cons);
+                self.opt_qname(w, dt.transp);
+            }
+            Defn::Record(r) => {
+                w.u8(6);
+                match &r.clause {
+                    None => w.bool(false),
+                    Some(c) => {
+                        w.bool(true);
+                        self.clause(w, c)?;
+                    }
+                }
+                let ch = self.con_head(r.con_head);
+                w.uvar(u64::from(ch));
+                w.bool(r.named_con);
+                w.uvar(r.fields.len() as u64);
+                for f in r.fields.iter() {
+                    tables::enc_arg_info(w, &f.info);
+                    let q = self.qname(f.thing);
+                    w.uvar(u64::from(q));
+                }
+                self.tele(w, &r.tel)?;
+                match &r.mutual {
+                    None => w.bool(false),
+                    Some(m) => {
+                        w.bool(true);
+                        self.qname_list(w, m);
+                    }
+                }
+                match r.eta_equality {
+                    EtaEquality::Specified(b) => {
+                        w.u8(0);
+                        w.bool(b);
+                    }
+                    EtaEquality::Inferred(b) => {
+                        w.u8(1);
+                        w.bool(b);
+                    }
+                }
+                w.bool(r.pattern_matching);
+                w.opt(r.induction, |w, i| w.u8(tables::induction_code(i)));
+                w.opt(r.terminates, Writer::bool);
+                w.u8(abstract_code(r.abstr));
+                self.opt_qname(w, r.comp);
+            }
+            Defn::Constructor(c) => {
+                w.u8(7);
+                w.uvar(u64::from(c.n_pars));
+                w.uvar(u64::from(c.arity));
+                let sc = self.con_head(c.src_con);
+                w.uvar(u64::from(sc));
+                let dn = self.qname(c.data_name);
+                w.uvar(u64::from(dn));
+                w.u8(abstract_code(c.abstr));
+                w.u8(tables::induction_code(c.inductive));
+                match c.comp {
+                    None => w.bool(false),
+                    Some((a, b)) => {
+                        w.bool(true);
+                        let a = self.qname(a);
+                        let b = self.qname(b);
+                        w.uvar(u64::from(a));
+                        w.uvar(u64::from(b));
+                    }
+                }
+                match &c.proj {
+                    None => w.bool(false),
+                    Some(p) => {
+                        w.bool(true);
+                        self.qname_list(w, p);
+                    }
+                }
+                w.seq(c.forced.iter(), |w, f| {
+                    w.bool(matches!(f, IsForced::Forced));
+                });
+                match &c.erased {
+                    None => w.bool(false),
+                    Some(e) => {
+                        w.bool(true);
+                        w.seq(e.iter(), |w, b| w.bool(*b));
+                    }
+                }
+                w.bool(c.erasure);
+            }
+            Defn::Primitive(p) => {
+                w.u8(8);
+                w.u8(abstract_code(p.abstr));
+                let n = self.sym(p.name);
+                w.uvar(u64::from(n));
+                w.uvar(p.clauses.len() as u64);
+                for c in p.clauses.iter() {
+                    self.clause(w, c)?;
+                }
+                no_cc(p.inv, "primInv")?;
+                no_cc(p.compiled, "primCompiled")?;
+                enc_opaque(w, p.opaque);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn enc_opaque(w: &mut Writer, o: IsOpaque) {
+    match o {
+        IsOpaque::TransparentDef => w.u8(0),
+        IsOpaque::OpaqueDef(i) => {
+            w.u8(1);
+            w.uvar(u64::from(i));
+        }
+    }
+}
+
+fn dec_opaque(r: &mut Reader<'_>) -> Result<IsOpaque> {
+    Ok(match r.u8()? {
+        0 => IsOpaque::TransparentDef,
+        1 => IsOpaque::OpaqueDef(r.uvar32()?),
+        t => {
+            return Err(Error::BadTag {
+                what: "IsOpaque",
+                tag: u32::from(t),
+            })
+        }
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* The decoder                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// What the payload decoder needs: the relocated image, i.e. the mapping from
+/// image indices back to live arena handles.
+pub struct Dec<'a> {
+    /// Image node index to live handle; a node is a term, a sort or a level.
+    pub nodes: &'a [Live],
+    pub doms: &'a [DomId],
+    pub qnames: &'a [QNameId],
+    pub con_heads: &'a [ConHeadId],
+    pub syms: &'a [Symbol],
+}
+
+/// A relocated image node.
+#[derive(Clone, Copy, Debug)]
+pub enum Live {
+    Term(crate::syntax_internal::TermId),
+    Sort(crate::syntax_internal::SortId),
+    Level(crate::syntax_internal::LevelId),
+}
+
+impl Live {
+    pub fn term(self) -> Result<crate::syntax_internal::TermId> {
+        match self {
+            Live::Term(t) => Ok(t),
+            _ => Err(Error::WrongNodeKind { want: "Term" }),
+        }
+    }
+    pub fn sort(self) -> Result<crate::syntax_internal::SortId> {
+        match self {
+            Live::Sort(s) => Ok(s),
+            _ => Err(Error::WrongNodeKind { want: "Sort" }),
+        }
+    }
+    pub fn level(self) -> Result<crate::syntax_internal::LevelId> {
+        match self {
+            Live::Level(l) => Ok(l),
+            _ => Err(Error::WrongNodeKind { want: "Level" }),
+        }
+    }
+}
+
+impl Dec<'_> {
+    fn node(&self, i: u32) -> Result<Live> {
+        self.nodes
+            .get(i as usize)
+            .copied()
+            .ok_or(Error::BadIndex { what: "node", i })
+    }
+    fn term(&self, r: &mut Reader<'_>) -> Result<crate::syntax_internal::TermId> {
+        let i = r.uvar32()?;
+        self.node(i)?.term()
+    }
+    fn ty(&self, r: &mut Reader<'_>) -> Result<Type> {
+        let s = r.uvar32()?;
+        let x = r.uvar32()?;
+        Ok(Type {
+            sort: self.node(s)?.sort()?,
+            term: self.node(x)?.term()?,
+        })
+    }
+    fn dom(&self, i: u32) -> Result<DomId> {
+        self.doms
+            .get(i as usize)
+            .copied()
+            .ok_or(Error::BadIndex { what: "dom", i })
+    }
+    fn qname(&self, i: u32) -> Result<QNameId> {
+        self.qnames
+            .get(i as usize)
+            .copied()
+            .ok_or(Error::BadIndex { what: "qname", i })
+    }
+    fn con_head(&self, i: u32) -> Result<ConHeadId> {
+        self.con_heads
+            .get(i as usize)
+            .copied()
+            .ok_or(Error::BadIndex { what: "conhead", i })
+    }
+    fn sym(&self, i: u32) -> Result<Symbol> {
+        self.syms
+            .get(i as usize)
+            .copied()
+            .ok_or(Error::BadIndex { what: "symbol", i })
+    }
+
+    fn tele(&self, r: &mut Reader<'_>) -> Result<Telescope> {
+        let n = r.seq_len()?;
+        let mut entries = Vec::new();
+        entries.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
+        for _ in 0..n {
+            let name = self.sym(r.uvar32()?)?;
+            let dom = self.dom(r.uvar32()?)?;
+            entries.push(TeleEntry { name, dom });
+        }
+        Ok(Tele { entries })
+    }
+
+    fn qname_list(&self, r: &mut Reader<'_>) -> Result<Box<[QNameId]>> {
+        let n = r.seq_len()?;
+        let mut v = Vec::new();
+        v.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
+        for _ in 0..n {
+            v.push(self.qname(r.uvar32()?)?);
+        }
+        Ok(v.into_boxed_slice())
+    }
+
+    fn opt_qname(&self, r: &mut Reader<'_>) -> Result<Option<QNameId>> {
+        if r.bool()? {
+            Ok(Some(self.qname(r.uvar32()?)?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn blocker(&self, r: &mut Reader<'_>) -> Result<Blocker> {
+        Ok(match r.u8()? {
+            0 => {
+                let n = r.seq_len()?;
+                let mut v = Vec::new();
+                for _ in 0..n {
+                    v.push(self.blocker(r)?);
+                }
+                Blocker::all(v)
+            }
+            1 => {
+                let n = r.seq_len()?;
+                let mut v = Vec::new();
+                for _ in 0..n {
+                    v.push(self.blocker(r)?);
+                }
+                Blocker::any(v)
+            }
+            2 => Blocker::UnblockOnMeta(MetaId {
+                id: r.uvar()?,
+                module: agda_syntax::top_level_module_name::boot::ModuleNameHash(r.uvar()?),
+            }),
+            3 => Blocker::UnblockOnProblem(ProblemId(r.uvar()?)),
+            4 => Blocker::UnblockOnDef(self.qname(r.uvar32()?)?),
+            t => {
+                return Err(Error::BadTag {
+                    what: "Blocker",
+                    tag: u32::from(t),
+                })
+            }
+        })
+    }
+
+    fn clause(&self, r: &mut Reader<'_>) -> Result<Clause> {
+        let tel = self.tele(r)?;
+        let body = if r.bool()? { Some(self.term(r)?) } else { None };
+        let ty = if r.bool()? {
+            let info = tables::dec_arg_info(r)?;
+            let thing = self.ty(r)?;
+            Some(Arg { info, thing })
+        } else {
+            None
+        };
+        let catchall = if r.bool()? {
+            Catchall::YesCatchall(Range::None)
+        } else {
+            Catchall::NoCatchall
+        };
+        let recursive = recursive_of(r.u8()?)?;
+        let unreachable = r.opt(Reader::bool)?;
+        let ellipsis = if r.bool()? {
+            ExpandedEllipsis::ExpandedEllipsis {
+                range: Range::None,
+                with_args: i32::try_from(r.ivar()?).map_err(|_| Error::TooLarge)?,
+            }
+        } else {
+            ExpandedEllipsis::NoEllipsis
+        };
+        let where_module = if r.bool()? {
+            Some(tables::dec_module_name(r)?)
+        } else {
+            None
+        };
+        Ok(Clause {
+            lhs_range: Range::None,
+            full_range: Range::None,
+            tel,
+            named_pats: Box::new([]),
+            body,
+            ty,
+            catchall,
+            recursive,
+            unreachable,
+            ellipsis,
+            where_module,
+        })
+    }
+
+    /// Decode one definition's payload.
+    ///
+    /// `persist` wraps a handle as [`Persistent`]; the caller supplies it
+    /// because only the decoder knows the handles came out of the persistent
+    /// tier, and `Persistent` is deliberately not constructible otherwise.
+    pub fn definition(&self, r: &mut Reader<'_>, t: &mut Terms) -> Result<Definition> {
+        let name = self.qname(r.uvar32()?)?;
+        let ty = t.promote_ty(self.ty(r)?);
+        let modality = tables::dec_modality(r)?;
+        let polarity = r.seq(|r| polarity_of(r.u8()?))?.into_boxed_slice();
+        let arg_occurrences = r.seq(|r| occurrence_of(r.u8()?))?;
+        let n = r.seq_len()?;
+        let mut generalized_params = Vec::new();
+        generalized_params
+            .try_reserve(n)
+            .map_err(|_| Error::OutOfMemory)?;
+        for _ in 0..n {
+            generalized_params.push(if r.bool()? {
+                Some(self.sym(r.uvar32()?)?)
+            } else {
+                None
+            });
+        }
+        let n = r.seq_len()?;
+        let mut display = Vec::new();
+        display.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
+        for _ in 0..n {
+            let free_vars = r.uvar32()?;
+            let np = r.seq_len()?;
+            let mut pats = Vec::new();
+            for _ in 0..np {
+                pats.push(t.promote(self.term(r)?));
+            }
+            let rhs = t.promote(self.term(r)?);
+            display.push(DisplayForm {
+                free_vars,
+                pats: pats.into_boxed_slice(),
+                rhs,
+            });
+        }
+        let mutual = MutualId(r.uvar32()?);
+        let compiled_rep = if r.bool()? {
+            let ghc = r.opt(|r| Ok(r.str()?.into()))?;
+            let js = r.opt(|r| Ok(r.str()?.into()))?;
+            Some(Box::new(CompiledRepresentation { ghc, js }))
+        } else {
+            None
+        };
+        let instance = self.opt_qname(r)?;
+        let copy = r.bool()?;
+        let matchable = self.qname_list(r)?.iter().copied().collect();
+        let no_compilation = r.bool()?;
+        let injective = r.bool()?;
+        let copattern_lhs = r.bool()?;
+        let blocked = self.blocker(r)?;
+        let language = match r.u8()? {
+            0 => Language::WithoutK,
+            1 => Language::WithK,
+            2 => Language::Cubical(r.bool()?),
+            tg => {
+                return Err(Error::BadTag {
+                    what: "Language",
+                    tag: u32::from(tg),
+                })
+            }
+        };
+        let the_def = self.defn(r, t)?;
+        Ok(Definition {
+            name,
+            ty,
+            modality,
+            polarity,
+            arg_occurrences,
+            generalized_params: generalized_params.into_boxed_slice(),
+            display: display.into_boxed_slice(),
+            mutual,
+            compiled_rep,
+            instance,
+            copy,
+            matchable,
+            no_compilation,
+            injective,
+            copattern_lhs,
+            blocked,
+            language,
+            the_def,
+        })
+    }
+
+    fn defn(&self, r: &mut Reader<'_>, t: &mut Terms) -> Result<Defn> {
+        Ok(match r.u8()? {
+            0 => Defn::Axiom {
+                constr_transp: r.bool()?,
+            },
+            1 => Defn::DataOrRecSig {
+                n_pars: r.uvar32()?,
+            },
+            2 => Defn::GeneralizableVar,
+            3 => Defn::AbstractDefn(Box::new(self.defn(r, t)?)),
+            4 => {
+                let n = r.seq_len()?;
+                let mut clauses = Vec::new();
+                for _ in 0..n {
+                    clauses.push(self.clause(r)?);
+                }
+                let mutual = if r.bool()? {
+                    Some(self.qname_list(r)?)
+                } else {
+                    None
+                };
+                let terminates = r.opt(Reader::bool)?;
+                let abstr = abstract_of(r.u8()?)?;
+                let projection = if r.bool()? {
+                    let orig = self.opt_qname(r)?;
+                    let from_type = self.qname(r.uvar32()?)?;
+                    let index = r.uvar32()?;
+                    Some(Box::new(Projection {
+                        orig,
+                        from_type,
+                        index,
+                    }))
+                } else {
+                    None
+                };
+                let flags = FunctionFlags(r.u16()?);
+                let ext_lam = if r.bool()? {
+                    Some((r.uvar32()?, r.uvar32()?))
+                } else {
+                    None
+                };
+                let with = self.opt_qname(r)?;
+                let is_kan_op = self.opt_qname(r)?;
+                let opaque = dec_opaque(r)?;
+                Defn::Function(Box::new(FunctionData {
+                    clauses: clauses.into_boxed_slice(),
+                    compiled: None,
+                    split_tree: None,
+                    treeless: None,
+                    mutual,
+                    terminates,
+                    abstr,
+                    projection,
+                    flags,
+                    ext_lam,
+                    with,
+                    is_kan_op,
+                    opaque,
+                }))
+            }
+            5 => {
+                let n_pars = r.uvar32()?;
+                let n_ixs = r.uvar32()?;
+                let clause = if r.bool()? {
+                    Some(self.clause(r)?)
+                } else {
+                    None
+                };
+                let cons = self.qname_list(r)?;
+                let sort = t.promote_ty(self.ty(r)?);
+                let mutual = if r.bool()? {
+                    Some(self.qname_list(r)?)
+                } else {
+                    None
+                };
+                let abstr = abstract_of(r.u8()?)?;
+                let path_cons = self.qname_list(r)?;
+                let transp = self.opt_qname(r)?;
+                Defn::Datatype(Box::new(DatatypeData {
+                    n_pars,
+                    n_ixs,
+                    clause,
+                    cons,
+                    sort,
+                    mutual,
+                    abstr,
+                    path_cons,
+                    transp,
+                }))
+            }
+            6 => {
+                let clause = if r.bool()? {
+                    Some(self.clause(r)?)
+                } else {
+                    None
+                };
+                let con_head = self.con_head(r.uvar32()?)?;
+                let named_con = r.bool()?;
+                let n = r.seq_len()?;
+                let mut fields = Vec::new();
+                for _ in 0..n {
+                    let info = tables::dec_arg_info(r)?;
+                    let thing = self.qname(r.uvar32()?)?;
+                    fields.push(Arg { info, thing });
+                }
+                let tel = self.tele(r)?;
+                let mutual = if r.bool()? {
+                    Some(self.qname_list(r)?)
+                } else {
+                    None
+                };
+                let eta_equality = match r.u8()? {
+                    0 => EtaEquality::Specified(r.bool()?),
+                    1 => EtaEquality::Inferred(r.bool()?),
+                    tg => {
+                        return Err(Error::BadTag {
+                            what: "EtaEquality",
+                            tag: u32::from(tg),
+                        })
+                    }
+                };
+                let pattern_matching = r.bool()?;
+                let induction = r.opt(|r| tables::induction_of(r.u8()?))?;
+                let terminates = r.opt(Reader::bool)?;
+                let abstr = abstract_of(r.u8()?)?;
+                let comp = self.opt_qname(r)?;
+                Defn::Record(Box::new(RecordData {
+                    clause,
+                    con_head,
+                    named_con,
+                    fields: fields.into_boxed_slice(),
+                    tel,
+                    mutual,
+                    eta_equality,
+                    pattern_matching,
+                    induction,
+                    terminates,
+                    abstr,
+                    comp,
+                }))
+            }
+            7 => {
+                let n_pars = r.uvar32()?;
+                let arity = r.uvar32()?;
+                let src_con = self.con_head(r.uvar32()?)?;
+                let data_name = self.qname(r.uvar32()?)?;
+                let abstr = abstract_of(r.u8()?)?;
+                let inductive = tables::induction_of(r.u8()?)?;
+                let comp = if r.bool()? {
+                    Some((self.qname(r.uvar32()?)?, self.qname(r.uvar32()?)?))
+                } else {
+                    None
+                };
+                let proj = if r.bool()? {
+                    Some(self.qname_list(r)?)
+                } else {
+                    None
+                };
+                let forced = r
+                    .seq(|r| {
+                        Ok(if r.bool()? {
+                            IsForced::Forced
+                        } else {
+                            IsForced::NotForced
+                        })
+                    })?
+                    .into_boxed_slice();
+                let erased = if r.bool()? {
+                    Some(r.seq(Reader::bool)?.into_boxed_slice())
+                } else {
+                    None
+                };
+                let erasure = r.bool()?;
+                Defn::Constructor(Box::new(ConstructorData {
+                    n_pars,
+                    arity,
+                    src_con,
+                    data_name,
+                    abstr,
+                    inductive,
+                    comp,
+                    proj,
+                    forced,
+                    erased,
+                    erasure,
+                }))
+            }
+            8 => {
+                let abstr = abstract_of(r.u8()?)?;
+                let name = self.sym(r.uvar32()?)?;
+                let n = r.seq_len()?;
+                let mut clauses = Vec::new();
+                for _ in 0..n {
+                    clauses.push(self.clause(r)?);
+                }
+                let opaque = dec_opaque(r)?;
+                Defn::Primitive(Box::new(PrimitiveData {
+                    abstr,
+                    name,
+                    clauses: clauses.into_boxed_slice(),
+                    inv: None,
+                    compiled: None,
+                    opaque,
+                }))
+            }
+            t => {
+                return Err(Error::BadTag {
+                    what: "Defn",
+                    tag: u32::from(t),
+                })
+            }
+        })
+    }
+}
+
+/// Re-exported so the tests can name it without importing the monad module.
+pub type DefIdAlias = DefId;
+/// Re-exported for the same reason.
+pub type PersistentTerm = Persistent<crate::syntax_internal::TermId>;

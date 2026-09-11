@@ -24,6 +24,7 @@ pub mod positivity;
 pub mod pretty;
 pub mod reduce;
 pub mod rules;
+pub mod serialise;
 pub mod substitute;
 pub mod syntax_internal;
 pub mod telescope;
