@@ -1107,6 +1107,11 @@ impl<S: TokenSource> Parser<S> {
     /// cubical face constraint.
     fn expr4(&mut self, ru: bool) -> ParseResult<Expr> {
         let e = self.expr(ru)?;
+        self.expr4_tail(ru, e)
+    }
+
+    /// The `'=' Expr` of `Expr4 ::= Expr1 '=' Expr`, given the `Expr1`.
+    fn expr4_tail(&mut self, ru: bool, e: Expr) -> ParseResult<Expr> {
         if let Some(eq) = self.try_sym(Sym::SymEqual)? {
             let rhs = self.expr(ru)?;
             let r = fuse_ranges([e.range(), self.r(eq), rhs.range()]);
@@ -1356,6 +1361,16 @@ impl<S: TokenSource> Parser<S> {
 
     /// `Expr3NoCurly`.
     fn expr3_no_curly(&mut self, ru: bool, no_curly: bool) -> ParseResult<Expr> {
+        // `Expr3NoCurly_P : … | '(' ')' | … | ExprOrAttr` and
+        // `ExprOrAttr : … | '(' Expr4 ')'`.  Callers that arrive through
+        // [`Parser::expr3`] have already dealt with brackets (there a `(…)`
+        // may also be a `TypedBinding`), but the ones that ask for an
+        // `Expr3NoCurly` in its own right — the `'record' Expr3NoCurly …` of
+        // `RecordUpdate`, `Record` and `RecordSig` — have not.
+        if self.at_sym(Sym::SymOpenParen)? {
+            let g = self.group(ru)?;
+            return self.group_as_expr(g);
+        }
         let t = self.peek()?.clone();
         match &t {
             Token::TokSymbol(Sym::SymQuestionMark, i) => {
@@ -1701,21 +1716,49 @@ impl<S: TokenSource> Parser<S> {
         let attrs = self.attributes()?;
 
         // `'(' 'let' Declarations ')'` and `'(' Open ')'`.
+        //
+        // The first of these is one of the seven documented shift/reduce
+        // conflicts (`Parser.y`'s `%expect` comment):
+        //
+        // ```text
+        //   Expr2        -> 'let' Declarations . LetBody
+        //   TypedBinding -> '(' 'let' Declarations . ')'
+        //     ')'   shift, and enter state 486
+        // ```
+        //
+        // Happy shifts, so a `)` here commits to the telescoping-let
+        // `TypedBinding`.  Anything else — in practice `in` — is the
+        // `LetBody` of an `Expr2`, which a parenthesised `Expr4` can reach
+        // through `ExprOrAttr : '(' Expr4 ')'` and
+        // `Application_P : Expr2_P(recordUpdate)`.
+        let mut lead: Option<Expr> = None;
         if kind == GroupKind::Paren && attrs.is_empty() {
-            if self.at_kw(Keyword::KwLet)? {
-                let _ = self.expect_kw(Keyword::KwLet)?;
+            if let Some(i) = self.try_kw(Keyword::KwLet)? {
                 let ds = self.declarations()?;
-                let close = self.group_close(kind)?;
-                return Ok(Group {
-                    kind,
-                    range: open.fuse(&close),
-                    open,
-                    close,
-                    attrs,
-                    body: GroupBody::Let(ds),
-                });
+                if self.at_sym(Sym::SymCloseParen)? {
+                    let close = self.group_close(kind)?;
+                    return Ok(Group {
+                        kind,
+                        range: open.fuse(&close),
+                        open,
+                        close,
+                        attrs,
+                        body: GroupBody::Let(ds),
+                    });
+                }
+                // `LetBody : 'in' Expr`.
+                let _ = self.expect_kw(Keyword::KwIn)?;
+                let b = self.expr(ru)?;
+                let r = fuse_ranges([self.r(i), ds.range(), b.range()]);
+                lead = Some(Expr::Let(
+                    r,
+                    Box::new(Let {
+                        decls: ds,
+                        body: Some(b),
+                    }),
+                ));
             }
-            if self.at_kw(Keyword::KwOpen)? {
+            if lead.is_none() && self.at_kw(Keyword::KwOpen)? {
                 let d = self.open_decl()?;
                 let close = self.group_close(kind)?;
                 return Ok(Group {
@@ -1729,7 +1772,12 @@ impl<S: TokenSource> Parser<S> {
             }
         }
 
-        let e = self.expr4(ru)?;
+        let e = match lead {
+            // The `Expr2` is already a whole `Expr1`, so only `Expr4`'s
+            // `Expr1 '=' Expr` can still follow it.
+            Some(e) => self.expr4_tail(ru, e)?,
+            None => self.expr4(ru)?,
+        };
         let body = if self.try_sym(Sym::SymColon)?.is_some() {
             let t = self.expr(ru)?;
             GroupBody::Typed(e, t)
@@ -3013,6 +3061,27 @@ impl<S: TokenSource> Parser<S> {
                 match k {
                     Keyword::KwField => one(self.fields()?),
                     Keyword::KwData => self.data_decl().map(List1::singleton),
+                    // `record` begins either a `Record`/`RecordSig`
+                    // declaration or a `FunClause` whose left-hand side is
+                    // one of the two `Expr3NoCurly_P` record expressions:
+                    //
+                    // ```text
+                    // Record   : 'record' [Attributes1] Expr3NoCurly TypedUntypedBindings …
+                    // Expr3NoCurly_P : … | 'record' '{' RecordAssignments '}'
+                    //                    | 'record' 'where' Declarations0
+                    // ```
+                    //
+                    // `Expr3NoCurly` can start with neither `{` (that is
+                    // `Expr3Curly`) nor `where`, so those two tokens decide
+                    // it.  LOOKAHEAD: one token past `record`; safe, because
+                    // `record` is not a layout keyword, so no virtual token
+                    // can appear between the two.
+                    Keyword::KwRecord
+                        if Self::is_sym(self.peek_at(1)?, Sym::SymOpenBrace)
+                            || Self::is_kw(self.peek_at(1)?, Keyword::KwWhere) =>
+                    {
+                        self.fun_clause()
+                    }
                     Keyword::KwRecord => self.record_decl().map(List1::singleton),
                     Keyword::KwInfix | Keyword::KwInfixL | Keyword::KwInfixR => {
                         one(self.infix_decl()?)
@@ -4606,6 +4675,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_record_update_may_update_a_parenthesised_expression() {
+        // `Succeed/RecordUpdateSyntax.agda`.  `RecordUpdate : 'record'
+        // Expr3NoCurly '{' FieldAssignments '}'`, and `Expr3NoCurly_P` reaches
+        // `ExprOrAttr : … | '(' Expr4 ')'`, so the updated expression need not
+        // be a bare name.
+        let e = parse_expr("record (f x) { p = a }");
+        match e {
+            Expr::RecUpdate(_, u) => {
+                assert!(matches!(u.expr, Expr::Paren(..)), "got {:?}", u.expr);
+                assert_eq!(u.fields.len(), 1);
+            }
+            e => panic!("expected a record update, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn a_record_pattern_may_be_the_left_hand_side_of_a_declaration() {
+        // `Succeed/Issue3200.agda`, `Succeed/RecordWhere.agda`.  A `record`
+        // at declaration position is a `Record`/`RecordSig` only if what
+        // follows can start the `Expr3NoCurly` of `Record : 'record'
+        // Expr3NoCurly TypedUntypedBindings …`.  Neither `{` (that is
+        // `Expr3Curly`) nor `where` can, so both of those instead begin the
+        // `Expr3NoCurly_P` record expressions, i.e. a `FunClause` left-hand
+        // side.
+        let m = parse_module("module M where\nrecord { fld = bla } = r\n");
+        match top_decls(&m) {
+            [Declaration::FunClause(fc)] => {
+                assert!(
+                    matches!(&fc.lhs.original_pattern, Pattern::RecP(..)),
+                    "got {:?}",
+                    fc.lhs.original_pattern
+                );
+            }
+            ds => panic!("expected a function clause, got {ds:?}"),
+        }
+    }
+
+    #[test]
+    fn record_followed_by_a_name_is_still_a_record_declaration() {
+        // The other side of the same decision: anything that can start an
+        // `Expr3NoCurly` keeps `record` a declaration.
+        let m = parse_module("module M where\nrecord R : Set where\n  field f : Set\n");
+        assert!(matches!(top_decls(&m), [Declaration::Record(..)]));
+    }
+
     /* --- where blocks ----------------------------------------------------- */
 
     #[test]
@@ -4687,6 +4802,37 @@ mod tests {
     fn let_without_a_body_is_do_notation_let() {
         let e = parse_expr("let x = a");
         assert!(matches!(&e, Expr::Let(_, l) if l.body.is_none()));
+    }
+
+    #[test]
+    fn a_parenthesised_let_may_have_a_body() {
+        // `Succeed/Lambda.agda`, `Succeed/Issue427.agda`.  A parenthesis
+        // reaches `Expr2` — `ExprOrAttr : '(' Expr4 ')'`, `Expr4 : Expr`,
+        // `Expr : Expr1`, `Application_P : Expr2_P(recordUpdate)` — so
+        // `Expr2_P : 'let' Declarations LetBody` applies inside it too.
+        let e = parse_expr("(let x = a in x)");
+        match e {
+            Expr::Paren(_, b) => match *b {
+                Expr::Let(_, l) => {
+                    assert_eq!(l.decls.len(), 1);
+                    assert!(l.body.is_some());
+                }
+                e => panic!("expected a let with a body, got {e:?}"),
+            },
+            e => panic!("expected a parenthesised expression, got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn a_parenthesised_let_without_in_is_a_telescoping_let() {
+        // The other half of the same shift/reduce conflict: on `)` Happy
+        // shifts, committing to `TypedBinding : '(' 'let' Declarations ')'`.
+        // A telescoping let is not an expression, so this must not parse as
+        // one.
+        assert!(pe("(let x = a)").expr_parser().is_err());
+        // But it is fine where a telescope is expected.
+        let e = parse_expr("(let x = a) -> B");
+        assert!(matches!(e, Expr::Pi(..)), "expected a Pi, got {e:?}");
     }
 
     #[test]
