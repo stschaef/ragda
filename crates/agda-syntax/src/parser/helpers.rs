@@ -1421,6 +1421,21 @@ pub fn assert_pristine_relevance<A: HasRange + ?Sized, B: LensRelevance>(
 
 /// `toAttribute`: parse an attribute.  Unknown attributes cause a warning and
 /// are ignored.
+/// `rewAttribute`: the `@rewrite` attribute.
+///
+/// `rewrite` is a keyword, so it never reaches `ExprOrAttr` as an identifier
+/// and needs its own production -- upstream `Parser.y:519` carries exactly
+/// that comment.
+pub fn rew_attribute(ctx: &mut dyn ParseCtx, r: Range) -> ParseResult<Option<Attr>> {
+    let attr = Attr {
+        range: r.clone(),
+        name: "rewrite".into(),
+        attr: Attribute::RewriteAttribute(RewriteAnn::IsRewrite(r)),
+    };
+    ctx.record_attribute(attr.clone());
+    Ok(Some(attr))
+}
+
 pub fn to_attribute(ctx: &mut dyn ParseCtx, r: Range, e: &Expr) -> ParseResult<Option<Attr>> {
     let s = pretty_show(e);
     match expr_to_attribute(r.clone(), e, &s) {

@@ -792,6 +792,13 @@ impl<S: TokenSource> Parser<S> {
     /// attributes cause a warning and are ignored.
     fn attribute(&mut self) -> ParseResult<Option<Attr>> {
         let at = self.expect_sym(Sym::SymAs)?;
+        // Upstream `Parser.y:519` gives `@ rewrite` its own alternative, with
+        // the comment: "`rewrite` is a keyword so does not get parsed as an
+        // identifier in ExprOrAttr".
+        if let Some(kw) = self.try_kw(Keyword::KwRewrite)? {
+            let r = self.r(at).fuse(&self.r(kw));
+            return rew_attribute(self, r);
+        }
         let e = self.expr_or_attr()?;
         let r = self.r(at).fuse(&e.range());
         to_attribute(self, r, &e)
