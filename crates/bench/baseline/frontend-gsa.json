@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "generated_unix": 1789103021,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "gsa",
+      "subject": "ragda",
+      "subject_version": "Ragda version 0.1.0",
+      "mode": "per-file",
+      "entry": "per-file sweep of every source file",
+      "depth": "Parse",
+      "depth_class": "front-end:parse",
+      "status": "ok",
+      "census": {
+        "files": 389,
+        "lines": 50177,
+        "by_extension": [
+          [
+            ".agda",
+            389
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "sweep": {
+        "files_attempted": 389,
+        "files_exit_zero": 0,
+        "total_wall_ms": 1615,
+        "total_child_wall_ms": 50,
+        "max_per_file_peak_rss_bytes": 7774208,
+        "median_per_file_peak_rss_bytes": 4349952,
+        "max_per_file_wall_ms": 33,
+        "exit_codes": [
+          [
+            86,
+            389
+          ]
+        ],
+        "stages_blocked": [],
+        "files_with_diagnostics": 0,
+        "tokens": 0,
+        "files_harness_error": 0,
+        "aggregation": "per-file: one process per file, wall summed, peak RSS maximised, full pipeline as far as the port goes. Deepest stage verified by probing the binary's own dumps: front-end:parse"
+      },
+      "counters": {
+        "unavailable_reason": "ragda emits no §6.2 counters yet: no term arena, no intern table, so no intern hit rate. The harness passes --stats-json and ingests them the moment the binary accepts the flag."
+      }
+    }
+  ]
+}

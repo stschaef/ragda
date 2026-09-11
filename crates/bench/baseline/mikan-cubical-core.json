@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "generated_unix": 1789101988,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "d554214"
+  },
+  "outcomes": [
+    {
+      "workload": "cubical-core",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "module:Cubical/Core/Glue.agda",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "ok",
+      "census": {
+        "files": 1192,
+        "lines": 196513,
+        "by_extension": [
+          [
+            ".agda",
+            1192
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "Cubical/Core/Glue.agda",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/cubical-core-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 0,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 764,
+        "child_wall_ms": 730,
+        "user_ms": 530,
+        "sys_ms": 40,
+        "peak_rss_bytes": 103178240,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 103510016,
+        "cgroup_peak_bytes": 104779776,
+        "sampled_rss_curve": [
+          {
+            "t_ms": 4,
+            "rss_bytes": 7401472
+          },
+          {
+            "t_ms": 104,
+            "rss_bytes": 41971712,
+            "cgroup_bytes": 41148416
+          },
+          {
+            "t_ms": 204,
+            "rss_bytes": 65490944,
+            "cgroup_bytes": 66179072
+          },
+          {
+            "t_ms": 305,
+            "rss_bytes": 77492224,
+            "cgroup_bytes": 77012992
+          },
+          {
+            "t_ms": 405,
+            "rss_bytes": 85151744,
+            "cgroup_bytes": 84606976
+          },
+          {
+            "t_ms": 505,
+            "rss_bytes": 94277632,
+            "cgroup_bytes": 93769728
+          },
+          {
+            "t_ms": 605,
+            "rss_bytes": 100573184,
+            "cgroup_bytes": 100061184
+          },
+          {
+            "t_ms": 705,
+            "rss_bytes": 105328640,
+            "cgroup_bytes": 104779776
+          }
+        ],
+        "rts": {
+          "allocated_bytes": 1018895752,
+          "max_residency_bytes": 14424472,
+          "total_memory_in_use_bytes": 45088768,
+          "residency_samples": 9,
+          "gc_seconds": 0.182,
+          "mut_seconds": 0.386,
+          "productivity_percent": 67.9
+        },
+        "machine": {
+          "loadavg_1min": 2.72,
+          "mem_available_bytes_before": 29555363840,
+          "mem_available_bytes_after": 29572026368,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking Cubical.Core.Glue (/home/steven/cubical/Cubical/Core/Glue.agda).",
+          " Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda).",
+          "  Checking Agda.Builtin.Cubical.Sub (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Sub.agda).",
+          "  Checking Agda.Builtin.Cubical.Glue (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Glue.agda).",
+          "   Checking Agda.Builtin.Cubical.Equiv (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Equiv.agda)."
+        ],
+        "output_tail": [
+          "/home/steven/cubical/cubical.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --cubical no longer has any effect, and is only accepted for compatibility.",
+          "when scope checking the declaration",
+          "  open import Cubical.Core.Primitives",
+          "",
+          "/home/steven/cubical/cubical.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --guardedness no longer has any effect, and is only accepted for compatibility.",
+          "",
+          "/home/steven/cubical/cubical.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --guardedness no longer has any effect, and is only accepted for compatibility.",
+          "when scope checking the declaration",
+          "  open import Cubical.Core.Primitives"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/cubical-core-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

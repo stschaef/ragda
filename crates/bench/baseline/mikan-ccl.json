@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "generated_unix": 1789103485,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "ccl",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 472,
+        "lines": 61586,
+        "by_extension": [
+          [
+            ".agda",
+            472
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/ccl-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical-categorical-logic",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 15,
+        "child_wall_ms": 0,
+        "user_ms": 0,
+        "sys_ms": 0,
+        "peak_rss_bytes": 21557248,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 7421952,
+        "rts": {
+          "allocated_bytes": 4993416,
+          "max_residency_bytes": 92224,
+          "total_memory_in_use_bytes": 6291456,
+          "residency_samples": 1,
+          "gc_seconds": 0.0,
+          "mut_seconds": 0.002,
+          "productivity_percent": 75.9
+        },
+        "machine": {
+          "loadavg_1min": 2.51,
+          "mem_available_bytes_before": 23309967360,
+          "mem_available_bytes_after": 23244005376,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "/home/steven/cubical-categorical-logic/cubical-categorical-logic.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --cubical no longer has any effect, and is only accepted for compatibility.",
+          "",
+          "/home/steven/cubical-categorical-logic/cubical-categorical-logic.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --guardedness no longer has any effect, and is only accepted for compatibility."
+        ],
+        "output_tail": [
+          "/home/steven/cubical-categorical-logic/cubical-categorical-logic.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --cubical no longer has any effect, and is only accepted for compatibility.",
+          "",
+          "/home/steven/cubical-categorical-logic/cubical-categorical-logic.agda-lib:1.1: warning: -W[no]OptionRedundant",
+          "Option --guardedness no longer has any effect, and is only accepted for compatibility.",
+          "",
+          "/home/steven/cubical-categorical-logic/cubical-categorical-logic.agda-lib:1.1: error: [OptionError]",
+          "Option --guarded has been removed because Mikan does not support",
+          "guarded type theory"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/ccl-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

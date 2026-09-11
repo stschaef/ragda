@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "generated_unix": 1789101843,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "d554214"
+  },
+  "outcomes": [
+    {
+      "workload": "1lab",
+      "subject": "agda",
+      "subject_version": "Agda version 2.9.0",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 762,
+        "lines": 187703,
+        "by_extension": [
+          [
+            ".lagda.md",
+            708
+          ],
+          [
+            ".agda",
+            54
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "agda",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/1lab-agda-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/1lab",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 163,
+        "child_wall_ms": 130,
+        "user_ms": 110,
+        "sys_ms": 20,
+        "peak_rss_bytes": 128004096,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 126644224,
+        "cgroup_peak_bytes": 25522176,
+        "sampled_rss_curve": [
+          {
+            "t_ms": 4,
+            "rss_bytes": 7462912
+          },
+          {
+            "t_ms": 105,
+            "rss_bytes": 128466944,
+            "cgroup_bytes": 25522176
+          }
+        ],
+        "rts": {
+          "allocated_bytes": 187353464,
+          "max_residency_bytes": 4111312,
+          "total_memory_in_use_bytes": 15728640,
+          "residency_samples": 5,
+          "gc_seconds": 0.064,
+          "mut_seconds": 0.06,
+          "productivity_percent": 47.9
+        },
+        "machine": {
+          "loadavg_1min": 5.25,
+          "mem_available_bytes_before": 22801510400,
+          "mem_available_bytes_after": 22801289216,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "/home/steven/1lab/wip: /home/steven/1lab/wip: getSymbolicLinkStatus: does not exist (No such file or directory)",
+          "/home/steven/1lab/_build: /home/steven/1lab/_build: getSymbolicLinkStatus: does not exist (No such file or directory)",
+          "Checking 1Lab.Classical (/home/steven/1lab/src/1Lab/Classical.lagda.md).",
+          " Checking 1Lab.Prelude (/home/steven/1lab/src/1Lab/Prelude.agda).",
+          "  Checking 1Lab.Type (/home/steven/1lab/src/1Lab/Type.lagda.md)."
+        ],
+        "output_tail": [
+          "/home/steven/1lab/wip: /home/steven/1lab/wip: getSymbolicLinkStatus: does not exist (No such file or directory)",
+          "/home/steven/1lab/_build: /home/steven/1lab/_build: getSymbolicLinkStatus: does not exist (No such file or directory)",
+          "Checking 1Lab.Classical (/home/steven/1lab/src/1Lab/Classical.lagda.md).",
+          " Checking 1Lab.Prelude (/home/steven/1lab/src/1Lab/Prelude.agda).",
+          "  Checking 1Lab.Type (/home/steven/1lab/src/1Lab/Type.lagda.md).",
+          "   Checking Prim.Type (/home/steven/1lab/src/Prim/Type.lagda.md).",
+          "/home/steven/1lab/src/Prim/Type.lagda.md:13.1-32: error: [NotInScope]",
+          "Not in scope:",
+          "  Typeω at /home/steven/1lab/src/Prim/Type.lagda.md:13.23-28",
+          "    (did you mean 'Type'?)",
+          "when scope checking the declaration",
+          "  {-# BUILTIN TYPEOMEGA Typeω #-}"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/1lab-agda-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "agda is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

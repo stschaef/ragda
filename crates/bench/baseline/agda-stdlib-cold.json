@@ -1,0 +1,617 @@
+{
+  "schema": 1,
+  "generated_unix": 1789101843,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "d554214"
+  },
+  "outcomes": [
+    {
+      "workload": "stdlib",
+      "subject": "agda",
+      "subject_version": "Agda version 2.9.0",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 1221,
+        "lines": 147524,
+        "by_extension": [
+          [
+            ".agda",
+            1221
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "agda",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/stdlib-agda-cold.rts",
+          "-M4.0G",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/agda-stdlib",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 10176,
+        "child_wall_ms": 10150,
+        "user_ms": 10010,
+        "sys_ms": 90,
+        "peak_rss_bytes": 337862656,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 337862656,
+        "cgroup_peak_bytes": 234622976,
+        "sampled_rss_curve": [
+          {
+            "t_ms": 8,
+            "rss_bytes": 7450624
+          },
+          {
+            "t_ms": 108,
+            "rss_bytes": 128512000,
+            "cgroup_bytes": 26427392
+          },
+          {
+            "t_ms": 208,
+            "rss_bytes": 141529088,
+            "cgroup_bytes": 37961728
+          },
+          {
+            "t_ms": 308,
+            "rss_bytes": 142004224,
+            "cgroup_bytes": 38223872
+          },
+          {
+            "t_ms": 408,
+            "rss_bytes": 149409792,
+            "cgroup_bytes": 45322240
+          },
+          {
+            "t_ms": 508,
+            "rss_bytes": 149409792,
+            "cgroup_bytes": 45322240
+          },
+          {
+            "t_ms": 608,
+            "rss_bytes": 149409792,
+            "cgroup_bytes": 45322240
+          },
+          {
+            "t_ms": 709,
+            "rss_bytes": 149975040,
+            "cgroup_bytes": 45846528
+          },
+          {
+            "t_ms": 809,
+            "rss_bytes": 164352000,
+            "cgroup_bytes": 60264448
+          },
+          {
+            "t_ms": 909,
+            "rss_bytes": 164417536,
+            "cgroup_bytes": 60264448
+          },
+          {
+            "t_ms": 1009,
+            "rss_bytes": 165179392,
+            "cgroup_bytes": 60264448
+          },
+          {
+            "t_ms": 1109,
+            "rss_bytes": 165244928,
+            "cgroup_bytes": 60264448
+          },
+          {
+            "t_ms": 1209,
+            "rss_bytes": 165810176,
+            "cgroup_bytes": 61050880
+          },
+          {
+            "t_ms": 1309,
+            "rss_bytes": 165949440,
+            "cgroup_bytes": 61247488
+          },
+          {
+            "t_ms": 1410,
+            "rss_bytes": 165949440,
+            "cgroup_bytes": 61247488
+          },
+          {
+            "t_ms": 1510,
+            "rss_bytes": 166514688,
+            "cgroup_bytes": 61771776
+          },
+          {
+            "t_ms": 1610,
+            "rss_bytes": 169979904,
+            "cgroup_bytes": 65441792
+          },
+          {
+            "t_ms": 1710,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 1810,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 1910,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2011,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2111,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2211,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2311,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2411,
+            "rss_bytes": 195588096,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2511,
+            "rss_bytes": 195698688,
+            "cgroup_bytes": 91131904
+          },
+          {
+            "t_ms": 2611,
+            "rss_bytes": 196423680,
+            "cgroup_bytes": 91918336
+          },
+          {
+            "t_ms": 2712,
+            "rss_bytes": 196423680,
+            "cgroup_bytes": 91918336
+          },
+          {
+            "t_ms": 2812,
+            "rss_bytes": 196423680,
+            "cgroup_bytes": 91918336
+          },
+          {
+            "t_ms": 2912,
+            "rss_bytes": 225538048,
+            "cgroup_bytes": 121016320
+          },
+          {
+            "t_ms": 3012,
+            "rss_bytes": 225538048,
+            "cgroup_bytes": 121016320
+          },
+          {
+            "t_ms": 3112,
+            "rss_bytes": 225538048,
+            "cgroup_bytes": 121016320
+          },
+          {
+            "t_ms": 3212,
+            "rss_bytes": 225538048,
+            "cgroup_bytes": 121016320
+          },
+          {
+            "t_ms": 3312,
+            "rss_bytes": 225538048,
+            "cgroup_bytes": 121016320
+          },
+          {
+            "t_ms": 3413,
+            "rss_bytes": 225705984,
+            "cgroup_bytes": 121278464
+          },
+          {
+            "t_ms": 3513,
+            "rss_bytes": 225783808,
+            "cgroup_bytes": 121278464
+          },
+          {
+            "t_ms": 3613,
+            "rss_bytes": 225824768,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 3713,
+            "rss_bytes": 226021376,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 3813,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 3913,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 4013,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 4114,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 4214,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 4314,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 121044992
+          },
+          {
+            "t_ms": 4414,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 120823808
+          },
+          {
+            "t_ms": 4514,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 120823808
+          },
+          {
+            "t_ms": 4614,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 120823808
+          },
+          {
+            "t_ms": 4714,
+            "rss_bytes": 226373632,
+            "cgroup_bytes": 120823808
+          },
+          {
+            "t_ms": 4815,
+            "rss_bytes": 275759104,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 4915,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5015,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5115,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5215,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5315,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5415,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5515,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5616,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5716,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5816,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170369024
+          },
+          {
+            "t_ms": 5916,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170139648
+          },
+          {
+            "t_ms": 6016,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170139648
+          },
+          {
+            "t_ms": 6116,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170139648
+          },
+          {
+            "t_ms": 6216,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170139648
+          },
+          {
+            "t_ms": 6317,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170139648
+          },
+          {
+            "t_ms": 6417,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170139648
+          },
+          {
+            "t_ms": 6517,
+            "rss_bytes": 275804160,
+            "cgroup_bytes": 170397696
+          },
+          {
+            "t_ms": 6617,
+            "rss_bytes": 276013056,
+            "cgroup_bytes": 170659840
+          },
+          {
+            "t_ms": 6717,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 6817,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 6917,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7018,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7118,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7218,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7318,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7418,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7518,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7619,
+            "rss_bytes": 276705280,
+            "cgroup_bytes": 171446272
+          },
+          {
+            "t_ms": 7719,
+            "rss_bytes": 298602496,
+            "cgroup_bytes": 193466368
+          },
+          {
+            "t_ms": 7819,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 7919,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8019,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8119,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8219,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8320,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8420,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8520,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8620,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8720,
+            "rss_bytes": 339439616,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8820,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 8920,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234360832
+          },
+          {
+            "t_ms": 9021,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9121,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9221,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9321,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9421,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9521,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9622,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9722,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9822,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 9922,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 10022,
+            "rss_bytes": 339619840,
+            "cgroup_bytes": 234618880
+          },
+          {
+            "t_ms": 10122,
+            "rss_bytes": 339685376,
+            "cgroup_bytes": 234504192
+          }
+        ],
+        "rts": {
+          "allocated_bytes": 5422275688,
+          "max_residency_bytes": 83680768,
+          "total_memory_in_use_bytes": 222298112,
+          "residency_samples": 12,
+          "gc_seconds": 0.862,
+          "mut_seconds": 9.227,
+          "productivity_percent": 91.5
+        },
+        "machine": {
+          "loadavg_1min": 5.21,
+          "mem_available_bytes_before": 25405513728,
+          "mem_available_bytes_after": 22797623296,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking Algebra (/home/steven/agda-stdlib/src/Algebra.agda).",
+          " Checking Algebra.Core (/home/steven/agda-stdlib/src/Algebra/Core.agda).",
+          "  Checking Level (/home/steven/agda-stdlib/src/Level.agda).",
+          "  Checking Level (/home/steven/agda-stdlib/src/Level.agda).",
+          " Checking Algebra.Definitions (/home/steven/agda-stdlib/src/Algebra/Definitions.agda)."
+        ],
+        "output_tail": [
+          "  Checking Relation.Binary.Core (/home/steven/agda-stdlib/src/Relation/Binary/Core.agda).",
+          " Checking Algebra.Structures (/home/steven/agda-stdlib/src/Algebra/Structures.agda).",
+          "  Checking Relation.Binary.Bundles (/home/steven/agda-stdlib/src/Relation/Binary/Bundles.agda).",
+          "   Checking Relation.Binary.Bundles.Raw (/home/steven/agda-stdlib/src/Relation/Binary/Bundles/Raw.agda).",
+          "   Checking Relation.Binary.Structures (/home/steven/agda-stdlib/src/Relation/Binary/Structures.agda).",
+          "    Checking Relation.Binary.PropositionalEquality.Core (/home/steven/agda-stdlib/src/Relation/Binary/PropositionalEquality/Core.agda).",
+          "     Checking Relation.Binary.Definitions (/home/steven/agda-stdlib/src/Relation/Binary/Definitions.agda).",
+          "      Checking Relation.Nullary (/home/steven/agda-stdlib/src/Relation/Nullary.agda).",
+          "       Checking Relation.Nullary.Recomputable (/home/steven/agda-stdlib/src/Relation/Nullary/Recomputable.agda).",
+          "/home/steven/agda-stdlib/src/Relation/Nullary/Recomputable.agda:48.43-44: error: [VariableIsIrrelevant]",
+          "Variable a is declared irrelevant, so it cannot be used here",
+          "when checking that the expression a has type A"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/stdlib-agda-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "agda is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

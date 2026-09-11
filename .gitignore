@@ -11,3 +11,5 @@
 # ~/agda/dist-newstyle and so is machine-specific. Rebuild, do not commit.
 /tools/oracle/bin/
 .claude/
+crates/bench/target/
+crates/bench/Cargo.lock

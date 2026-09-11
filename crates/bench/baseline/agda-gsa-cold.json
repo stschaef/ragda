@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "generated_unix": 1789104687,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "gsa",
+      "subject": "agda",
+      "subject_version": "Agda version 2.9.0",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "timed-out",
+      "census": {
+        "files": 389,
+        "lines": 50177,
+        "by_extension": [
+          [
+            ".agda",
+            389
+          ]
+        ]
+      },
+      "interfaces_present": 415,
+      "run": {
+        "argv": [
+          "agda",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/gsa-agda-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/grammars-and-semantic-actions/src",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": null,
+        "signal": 9,
+        "timed_out": true,
+        "oom_killed": 0,
+        "wall_ms": 300025,
+        "peak_rss_source": "proc_vmhwm",
+        "sampled_vmhwm_bytes": 4982972416,
+        "cgroup_peak_bytes": 4885188608,
+        "machine": {
+          "loadavg_1min": 2.28,
+          "mem_available_bytes_before": 26153852928,
+          "mem_available_bytes_after": 25917902848,
+          "other_agda_processes": 1
+        },
+        "output_head": [
+          "Checking Automata.DFA (/home/steven/grammars-and-semantic-actions/src/Automata/DFA.agda).",
+          " Checking Cubical.Foundations.Prelude (/home/steven/cubical/Cubical/Foundations/Prelude.agda).",
+          "  Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda).",
+          " Checking Cubical.Foundations.HLevels (/home/steven/cubical/Cubical/Foundations/HLevels.agda).",
+          "  Checking Cubical.Foundations.Function (/home/steven/cubical/Cubical/Foundations/Function.agda)."
+        ],
+        "output_tail": [
+          "      Checking Grammar.Epsilon.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/Epsilon/Base.agda).",
+          "       Checking Grammar.Epsilon.AsEquality.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/Epsilon/AsEquality/Base.agda).",
+          "        Checking Term.Nullary (/home/steven/grammars-and-semantic-actions/src/Term/Nullary.agda).",
+          "       Checking Grammar.Epsilon.AsEquality.Properties (/home/steven/grammars-and-semantic-actions/src/Grammar/Epsilon/AsEquality/Properties.agda).",
+          "        Checking Grammar.Epsilon.AsPath.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/Epsilon/AsPath/Base.agda).",
+          "      Checking Grammar.Negation.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/Negation/Base.agda).",
+          "       Checking Grammar.Function.AsPrimitive.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/Function/AsPrimitive/Base.agda).",
+          "        Checking Grammar.Product.Binary.AsPrimitive.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/Product/Binary/AsPrimitive/Base.agda).",
+          "         Checking Grammar.LinearProduct.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/LinearProduct/Base.agda).",
+          "          Checking Grammar.LinearProduct.AsEquality.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/LinearProduct/AsEquality/Base.agda).",
+          "          Checking Grammar.LinearProduct.AsEquality.Properties (/home/steven/grammars-and-semantic-actions/src/Grammar/LinearProduct/AsEquality/Properties.agda).",
+          "           Checking Grammar.LinearProduct.AsPath.Base (/home/steven/grammars-and-semantic-actions/src/Grammar/LinearProduct/AsPath/Base.agda)."
+        ],
+        "log_file": "/tmp/ragda-bench-logs/gsa-agda-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "agda is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "generated_unix": 1789103484,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "cubical",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 1192,
+        "lines": 196513,
+        "by_extension": [
+          [
+            ".agda",
+            1192
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/cubical-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 6472,
+        "child_wall_ms": 6450,
+        "user_ms": 6100,
+        "sys_ms": 150,
+        "peak_rss_bytes": 454008832,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 454266880,
+        "cgroup_peak_bytes": 459567104,
+        "rts": {
+          "allocated_bytes": 12051883280,
+          "max_residency_bytes": 143076712,
+          "total_memory_in_use_bytes": 395313152,
+          "residency_samples": 16,
+          "gc_seconds": 1.807,
+          "mut_seconds": 4.426,
+          "productivity_percent": 71.0
+        },
+        "machine": {
+          "loadavg_1min": 2.47,
+          "mem_available_bytes_before": 26373275648,
+          "mem_available_bytes_after": 23673634816,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking Cubical.Algebra.AbGroup (/home/steven/cubical/Cubical/Algebra/AbGroup.agda).",
+          " Checking Cubical.Algebra.AbGroup.Base (/home/steven/cubical/Cubical/Algebra/AbGroup/Base.agda).",
+          "  Checking Cubical.Foundations.Prelude (/home/steven/cubical/Cubical/Foundations/Prelude.agda).",
+          "   Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda).",
+          "    Checking Agda.Builtin.Cubical.Sub (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Sub.agda)."
+        ],
+        "output_tail": [
+          "when scope checking the declaration",
+          "  open import Cubical.Reflection.Base",
+          "",
+          "/home/steven/cubical/Cubical/Reflection/Base.agda:30.1-85: error: [NoParseForLHS]",
+          "Could not parse the pattern synonym right-hand side",
+          "R.arg (R.arg-info R.visible (R.modality R.relevant R.quantity-ω)) t",
+          "Problematic expression: ((R.modality R.relevant) R.quantity-ω)",
+          "Operators used in the grammar:",
+          "  None",
+          "when scope checking the declaration",
+          "  pattern varg t = R.arg",
+          "                   (R.arg-info R.visible (R.modality R.relevant R.quantity-ω)) t"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/cubical-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

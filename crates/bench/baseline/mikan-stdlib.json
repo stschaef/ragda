@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "generated_unix": 1789103485,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "stdlib",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 1221,
+        "lines": 147524,
+        "by_extension": [
+          [
+            ".agda",
+            1221
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/stdlib-mikan-cold.rts",
+          "-M4.0G",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/agda-stdlib",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 413,
+        "child_wall_ms": 380,
+        "user_ms": 360,
+        "sys_ms": 20,
+        "peak_rss_bytes": 105877504,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 95297536,
+        "cgroup_peak_bytes": 42639360,
+        "rts": {
+          "allocated_bytes": 691401176,
+          "max_residency_bytes": 16075328,
+          "total_memory_in_use_bytes": 47185920,
+          "residency_samples": 8,
+          "gc_seconds": 0.135,
+          "mut_seconds": 0.248,
+          "productivity_percent": 64.8
+        },
+        "machine": {
+          "loadavg_1min": 2.51,
+          "mem_available_bytes_before": 23660179456,
+          "mem_available_bytes_after": 23375978496,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking Algebra (/home/steven/agda-stdlib/src/Algebra.agda).",
+          " Checking Algebra.Core (/home/steven/agda-stdlib/src/Algebra/Core.agda).",
+          "  Checking Level (/home/steven/agda-stdlib/src/Level.agda).",
+          "",
+          "/home/steven/agda-stdlib/src/Level.agda:7.1-44: warning: -W[no]OptionRedundant"
+        ],
+        "output_tail": [
+          "when scope checking Set",
+          "",
+          "/home/steven/agda-stdlib/src/Data/Product/Base.agda:182.54-57: warning: -W[no]UserWarning",
+          "DEPRECATED: Use Type instead of Set",
+          "when scope checking Set",
+          "    Checking Agda.Builtin.Sigma (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Sigma.agda).",
+          "  Checking Relation.Nullary.Negation.Core (/home/steven/agda-stdlib/src/Relation/Nullary/Negation/Core.agda).",
+          "   Checking Data.Empty (/home/steven/agda-stdlib/src/Data/Empty.agda).",
+          "    Checking Data.Irrelevant (/home/steven/agda-stdlib/src/Data/Irrelevant.agda).",
+          "/home/steven/agda-stdlib/src/Data/Irrelevant.agda:30.9: error: [ParseError]",
+          ".<ERROR> irrelevant : A",
+          "open Irrelevant..."
+        ],
+        "log_file": "/tmp/ragda-bench-logs/stdlib-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

@@ -1,0 +1,347 @@
+{
+  "schema": 1,
+  "generated_unix": 1789102005,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "d554214"
+  },
+  "outcomes": [
+    {
+      "workload": "cubical-subset",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "module:RagdaBenchSubset.agda",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 1193,
+        "lines": 196554,
+        "by_extension": [
+          [
+            ".agda",
+            1193
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "RagdaBenchSubset.agda",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/cubical-subset-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 4769,
+        "child_wall_ms": 4740,
+        "user_ms": 4580,
+        "sys_ms": 130,
+        "peak_rss_bytes": 362119168,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 362168320,
+        "cgroup_peak_bytes": 309956608,
+        "sampled_rss_curve": [
+          {
+            "t_ms": 5,
+            "rss_bytes": 7413760
+          },
+          {
+            "t_ms": 105,
+            "rss_bytes": 74072064,
+            "cgroup_bytes": 20090880
+          },
+          {
+            "t_ms": 205,
+            "rss_bytes": 84455424,
+            "cgroup_bytes": 29528064
+          },
+          {
+            "t_ms": 305,
+            "rss_bytes": 94220288,
+            "cgroup_bytes": 39489536
+          },
+          {
+            "t_ms": 405,
+            "rss_bytes": 95305728,
+            "cgroup_bytes": 40275968
+          },
+          {
+            "t_ms": 505,
+            "rss_bytes": 108101632,
+            "cgroup_bytes": 53121024
+          },
+          {
+            "t_ms": 605,
+            "rss_bytes": 108937216,
+            "cgroup_bytes": 53907456
+          },
+          {
+            "t_ms": 706,
+            "rss_bytes": 119422976,
+            "cgroup_bytes": 64655360
+          },
+          {
+            "t_ms": 806,
+            "rss_bytes": 119455744,
+            "cgroup_bytes": 64647168
+          },
+          {
+            "t_ms": 906,
+            "rss_bytes": 138031104,
+            "cgroup_bytes": 83251200
+          },
+          {
+            "t_ms": 1006,
+            "rss_bytes": 138342400,
+            "cgroup_bytes": 83513344
+          },
+          {
+            "t_ms": 1106,
+            "rss_bytes": 138342400,
+            "cgroup_bytes": 83513344
+          },
+          {
+            "t_ms": 1206,
+            "rss_bytes": 138342400,
+            "cgroup_bytes": 83513344
+          },
+          {
+            "t_ms": 1306,
+            "rss_bytes": 172945408,
+            "cgroup_bytes": 118116352
+          },
+          {
+            "t_ms": 1407,
+            "rss_bytes": 172945408,
+            "cgroup_bytes": 118116352
+          },
+          {
+            "t_ms": 1507,
+            "rss_bytes": 172945408,
+            "cgroup_bytes": 118116352
+          },
+          {
+            "t_ms": 1607,
+            "rss_bytes": 172945408,
+            "cgroup_bytes": 118116352
+          },
+          {
+            "t_ms": 1707,
+            "rss_bytes": 183734272,
+            "cgroup_bytes": 128864256
+          },
+          {
+            "t_ms": 1807,
+            "rss_bytes": 186576896,
+            "cgroup_bytes": 131747840
+          },
+          {
+            "t_ms": 1907,
+            "rss_bytes": 186593280,
+            "cgroup_bytes": 132009984
+          },
+          {
+            "t_ms": 2007,
+            "rss_bytes": 186593280,
+            "cgroup_bytes": 132009984
+          },
+          {
+            "t_ms": 2108,
+            "rss_bytes": 186593280,
+            "cgroup_bytes": 132009984
+          },
+          {
+            "t_ms": 2208,
+            "rss_bytes": 218714112,
+            "cgroup_bytes": 164253696
+          },
+          {
+            "t_ms": 2308,
+            "rss_bytes": 219099136,
+            "cgroup_bytes": 164515840
+          },
+          {
+            "t_ms": 2408,
+            "rss_bytes": 219222016,
+            "cgroup_bytes": 164491264
+          },
+          {
+            "t_ms": 2508,
+            "rss_bytes": 219238400,
+            "cgroup_bytes": 164491264
+          },
+          {
+            "t_ms": 2608,
+            "rss_bytes": 219238400,
+            "cgroup_bytes": 164491264
+          },
+          {
+            "t_ms": 2708,
+            "rss_bytes": 219238400,
+            "cgroup_bytes": 164491264
+          },
+          {
+            "t_ms": 2809,
+            "rss_bytes": 219238400,
+            "cgroup_bytes": 164491264
+          },
+          {
+            "t_ms": 2909,
+            "rss_bytes": 258154496,
+            "cgroup_bytes": 203550720
+          },
+          {
+            "t_ms": 3009,
+            "rss_bytes": 285298688,
+            "cgroup_bytes": 230813696
+          },
+          {
+            "t_ms": 3109,
+            "rss_bytes": 285298688,
+            "cgroup_bytes": 230813696
+          },
+          {
+            "t_ms": 3209,
+            "rss_bytes": 285298688,
+            "cgroup_bytes": 230813696
+          },
+          {
+            "t_ms": 3309,
+            "rss_bytes": 285306880,
+            "cgroup_bytes": 230809600
+          },
+          {
+            "t_ms": 3409,
+            "rss_bytes": 285323264,
+            "cgroup_bytes": 230805504
+          },
+          {
+            "t_ms": 3510,
+            "rss_bytes": 285323264,
+            "cgroup_bytes": 230805504
+          },
+          {
+            "t_ms": 3610,
+            "rss_bytes": 285331456,
+            "cgroup_bytes": 230797312
+          },
+          {
+            "t_ms": 3710,
+            "rss_bytes": 285331456,
+            "cgroup_bytes": 230797312
+          },
+          {
+            "t_ms": 3810,
+            "rss_bytes": 285331456,
+            "cgroup_bytes": 230797312
+          },
+          {
+            "t_ms": 3910,
+            "rss_bytes": 285343744,
+            "cgroup_bytes": 230789120
+          },
+          {
+            "t_ms": 4010,
+            "rss_bytes": 315629568,
+            "cgroup_bytes": 261197824
+          },
+          {
+            "t_ms": 4110,
+            "rss_bytes": 363413504,
+            "cgroup_bytes": 309170176
+          },
+          {
+            "t_ms": 4211,
+            "rss_bytes": 363986944,
+            "cgroup_bytes": 309694464
+          },
+          {
+            "t_ms": 4311,
+            "rss_bytes": 363986944,
+            "cgroup_bytes": 309694464
+          },
+          {
+            "t_ms": 4411,
+            "rss_bytes": 363986944,
+            "cgroup_bytes": 309956608
+          },
+          {
+            "t_ms": 4511,
+            "rss_bytes": 363986944,
+            "cgroup_bytes": 309751808
+          },
+          {
+            "t_ms": 4611,
+            "rss_bytes": 363986944,
+            "cgroup_bytes": 309751808
+          },
+          {
+            "t_ms": 4711,
+            "rss_bytes": 363991040,
+            "cgroup_bytes": 309747712
+          }
+        ],
+        "rts": {
+          "allocated_bytes": 8403051808,
+          "max_residency_bytes": 108145672,
+          "total_memory_in_use_bytes": 301989888,
+          "residency_samples": 16,
+          "gc_seconds": 1.376,
+          "mut_seconds": 3.324,
+          "productivity_percent": 70.7
+        },
+        "machine": {
+          "loadavg_1min": 2.54,
+          "mem_available_bytes_before": 29696131072,
+          "mem_available_bytes_after": 29699268608,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking RagdaBenchSubset (/home/steven/cubical/RagdaBenchSubset.agda).",
+          " Checking Cubical.Foundations.CartesianKanOps (/home/steven/cubical/Cubical/Foundations/CartesianKanOps.agda).",
+          "  Checking Cubical.Foundations.Prelude (/home/steven/cubical/Cubical/Foundations/Prelude.agda).",
+          "   Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda).",
+          "    Checking Agda.Builtin.Cubical.Sub (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Sub.agda)."
+        ],
+        "output_tail": [
+          "when scope checking the declaration",
+          "  open import Cubical.Reflection.Base",
+          "",
+          "/home/steven/cubical/Cubical/Reflection/Base.agda:30.1-85: error: [NoParseForLHS]",
+          "Could not parse the pattern synonym right-hand side",
+          "R.arg (R.arg-info R.visible (R.modality R.relevant R.quantity-ω)) t",
+          "Problematic expression: ((R.modality R.relevant) R.quantity-ω)",
+          "Operators used in the grammar:",
+          "  None",
+          "when scope checking the declaration",
+          "  pattern varg t = R.arg",
+          "                   (R.arg-info R.visible (R.modality R.relevant R.quantity-ω)) t"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/cubical-subset-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

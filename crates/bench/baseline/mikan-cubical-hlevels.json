@@ -1,0 +1,522 @@
+{
+  "schema": 1,
+  "generated_unix": 1789102236,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "d554214"
+  },
+  "outcomes": [
+    {
+      "workload": "cubical-hlevels",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "module:Cubical/Foundations/HLevels.agda",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 1193,
+        "lines": 196554,
+        "by_extension": [
+          [
+            ".agda",
+            1193
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "Cubical/Foundations/HLevels.agda",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/cubical-hlevels-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 8274,
+        "child_wall_ms": 8230,
+        "user_ms": 8000,
+        "sys_ms": 180,
+        "peak_rss_bytes": 548802560,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 549023744,
+        "cgroup_peak_bytes": 497594368,
+        "sampled_rss_curve": [
+          {
+            "t_ms": 4,
+            "rss_bytes": 7467008
+          },
+          {
+            "t_ms": 104,
+            "rss_bytes": 74104832,
+            "cgroup_bytes": 21803008
+          },
+          {
+            "t_ms": 204,
+            "rss_bytes": 86061056,
+            "cgroup_bytes": 32026624
+          },
+          {
+            "t_ms": 304,
+            "rss_bytes": 96415744,
+            "cgroup_bytes": 42250240
+          },
+          {
+            "t_ms": 404,
+            "rss_bytes": 96595968,
+            "cgroup_bytes": 42774528
+          },
+          {
+            "t_ms": 505,
+            "rss_bytes": 111276032,
+            "cgroup_bytes": 57454592
+          },
+          {
+            "t_ms": 605,
+            "rss_bytes": 111276032,
+            "cgroup_bytes": 57454592
+          },
+          {
+            "t_ms": 705,
+            "rss_bytes": 121761792,
+            "cgroup_bytes": 67940352
+          },
+          {
+            "t_ms": 805,
+            "rss_bytes": 121761792,
+            "cgroup_bytes": 67940352
+          },
+          {
+            "t_ms": 905,
+            "rss_bytes": 142815232,
+            "cgroup_bytes": 88911872
+          },
+          {
+            "t_ms": 1005,
+            "rss_bytes": 143781888,
+            "cgroup_bytes": 89960448
+          },
+          {
+            "t_ms": 1105,
+            "rss_bytes": 143781888,
+            "cgroup_bytes": 89960448
+          },
+          {
+            "t_ms": 1205,
+            "rss_bytes": 143781888,
+            "cgroup_bytes": 89960448
+          },
+          {
+            "t_ms": 1306,
+            "rss_bytes": 181153792,
+            "cgroup_bytes": 127447040
+          },
+          {
+            "t_ms": 1406,
+            "rss_bytes": 181530624,
+            "cgroup_bytes": 127709184
+          },
+          {
+            "t_ms": 1506,
+            "rss_bytes": 181530624,
+            "cgroup_bytes": 127709184
+          },
+          {
+            "t_ms": 1606,
+            "rss_bytes": 181530624,
+            "cgroup_bytes": 127709184
+          },
+          {
+            "t_ms": 1706,
+            "rss_bytes": 198979584,
+            "cgroup_bytes": 145272832
+          },
+          {
+            "t_ms": 1806,
+            "rss_bytes": 199356416,
+            "cgroup_bytes": 145534976
+          },
+          {
+            "t_ms": 1906,
+            "rss_bytes": 199356416,
+            "cgroup_bytes": 145534976
+          },
+          {
+            "t_ms": 2007,
+            "rss_bytes": 199372800,
+            "cgroup_bytes": 145534976
+          },
+          {
+            "t_ms": 2107,
+            "rss_bytes": 199372800,
+            "cgroup_bytes": 145534976
+          },
+          {
+            "t_ms": 2207,
+            "rss_bytes": 207716352,
+            "cgroup_bytes": 153923584
+          },
+          {
+            "t_ms": 2307,
+            "rss_bytes": 238186496,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 2407,
+            "rss_bytes": 238186496,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 2507,
+            "rss_bytes": 238186496,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 2607,
+            "rss_bytes": 238186496,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 2707,
+            "rss_bytes": 238252032,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 2808,
+            "rss_bytes": 238252032,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 2908,
+            "rss_bytes": 238252032,
+            "cgroup_bytes": 184594432
+          },
+          {
+            "t_ms": 3008,
+            "rss_bytes": 299741184,
+            "cgroup_bytes": 246198272
+          },
+          {
+            "t_ms": 3108,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3208,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3308,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3408,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3508,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3609,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3709,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3809,
+            "rss_bytes": 300118016,
+            "cgroup_bytes": 246460416
+          },
+          {
+            "t_ms": 3909,
+            "rss_bytes": 330981376,
+            "cgroup_bytes": 277393408
+          },
+          {
+            "t_ms": 4009,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4109,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4209,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4309,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4410,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4510,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4610,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4710,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4810,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 4910,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 5010,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 5110,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 5211,
+            "rss_bytes": 382955520,
+            "cgroup_bytes": 329560064
+          },
+          {
+            "t_ms": 5311,
+            "rss_bytes": 458960896,
+            "cgroup_bytes": 405581824
+          },
+          {
+            "t_ms": 5411,
+            "rss_bytes": 493334528,
+            "cgroup_bytes": 440184832
+          },
+          {
+            "t_ms": 5511,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440709120
+          },
+          {
+            "t_ms": 5611,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440709120
+          },
+          {
+            "t_ms": 5711,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 5811,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 5911,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6012,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6112,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6212,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6312,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6412,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6512,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6612,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6713,
+            "rss_bytes": 494104576,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6813,
+            "rss_bytes": 494108672,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 6913,
+            "rss_bytes": 494108672,
+            "cgroup_bytes": 440971264
+          },
+          {
+            "t_ms": 7013,
+            "rss_bytes": 540315648,
+            "cgroup_bytes": 487108608
+          },
+          {
+            "t_ms": 7113,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7213,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7313,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7413,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7514,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7614,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7714,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7814,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 7914,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 8014,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 8114,
+            "rss_bytes": 550731776,
+            "cgroup_bytes": 497594368
+          },
+          {
+            "t_ms": 8214,
+            "rss_bytes": 550846464,
+            "cgroup_bytes": 497573888
+          }
+        ],
+        "rts": {
+          "allocated_bytes": 16799576656,
+          "max_residency_bytes": 163916208,
+          "total_memory_in_use_bytes": 488636416,
+          "residency_samples": 20,
+          "gc_seconds": 2.317,
+          "mut_seconds": 5.843,
+          "productivity_percent": 71.6
+        },
+        "machine": {
+          "loadavg_1min": 4.15,
+          "mem_available_bytes_before": 29486206976,
+          "mem_available_bytes_after": 29569699840,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking Cubical.Foundations.HLevels (/home/steven/cubical/Cubical/Foundations/HLevels.agda).",
+          " Checking Cubical.Foundations.Prelude (/home/steven/cubical/Cubical/Foundations/Prelude.agda).",
+          "  Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda).",
+          "   Checking Agda.Builtin.Cubical.Sub (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Sub.agda).",
+          "   Checking Agda.Builtin.Cubical.Glue (/home/steven/.cabal/share/x86_64-linux-ghc-9.10.3-40b8/Mikan-2.9.0/lib/prim/Agda/Builtin/Cubical/Glue.agda)."
+        ],
+        "output_tail": [
+          "when scope checking the declaration",
+          "  open import Cubical.Reflection.Base",
+          "",
+          "/home/steven/cubical/Cubical/Reflection/Base.agda:30.1-85: error: [NoParseForLHS]",
+          "Could not parse the pattern synonym right-hand side",
+          "R.arg (R.arg-info R.visible (R.modality R.relevant R.quantity-ω)) t",
+          "Problematic expression: ((R.modality R.relevant) R.quantity-ω)",
+          "Operators used in the grammar:",
+          "  None",
+          "when scope checking the declaration",
+          "  pattern varg t = R.arg",
+          "                   (R.arg-info R.visible (R.modality R.relevant R.quantity-ω)) t"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/cubical-hlevels-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "generated_unix": 1789103486,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "1lab-path",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "module:src/1Lab/Path.lagda.md",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "ok",
+      "census": {
+        "files": 762,
+        "lines": 187703,
+        "by_extension": [
+          [
+            ".lagda.md",
+            708
+          ],
+          [
+            ".agda",
+            54
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "src/1Lab/Path.lagda.md",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "--prop",
+          "--no-load-primitives",
+          "--postfix-projections",
+          "-WnoUnsupportedIndexedMatch",
+          "--experimental-lazy-instances",
+          "--quote-metas",
+          "-isrc",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/1lab-path-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/1lab",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 0,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 764,
+        "child_wall_ms": 750,
+        "user_ms": 700,
+        "sys_ms": 30,
+        "peak_rss_bytes": 141422592,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 141053952,
+        "cgroup_peak_bytes": 87998464,
+        "rts": {
+          "allocated_bytes": 1401157688,
+          "max_residency_bytes": 36551544,
+          "total_memory_in_use_bytes": 81788928,
+          "residency_samples": 11,
+          "gc_seconds": 0.239,
+          "mut_seconds": 0.494,
+          "productivity_percent": 67.4
+        },
+        "machine": {
+          "loadavg_1min": 2.51,
+          "mem_available_bytes_before": 22878203904,
+          "mem_available_bytes_after": 22820798464,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking 1Lab.Path (/home/steven/1lab/src/1Lab/Path.lagda.md).",
+          " Checking 1Lab.Type (/home/steven/1lab/src/1Lab/Type.lagda.md).",
+          "  Checking Prim.Type (/home/steven/1lab/src/Prim/Type.lagda.md).",
+          "  Checking Prim.Data.Sigma (/home/steven/1lab/src/Prim/Data/Sigma.lagda.md).",
+          "   Checking Prim.Extension (/home/steven/1lab/src/Prim/Extension.lagda.md)."
+        ],
+        "output_tail": [
+          "  Checking Prim.Data.Sigma (/home/steven/1lab/src/Prim/Data/Sigma.lagda.md).",
+          "   Checking Prim.Extension (/home/steven/1lab/src/Prim/Extension.lagda.md).",
+          "    Checking Prim.Interval (/home/steven/1lab/src/Prim/Interval.lagda.md).",
+          "    Checking Prim.Interval (/home/steven/1lab/src/Prim/Interval.lagda.md).",
+          "   Checking Prim.Kan (/home/steven/1lab/src/Prim/Kan.lagda.md).",
+          "   Checking Prim.Interval (/home/steven/1lab/src/Prim/Interval.lagda.md).",
+          "   Checking Prim.Extension (/home/steven/1lab/src/Prim/Extension.lagda.md).",
+          "   Checking Prim.Kan (/home/steven/1lab/src/Prim/Kan.lagda.md).",
+          "  Checking Prim.Data.Nat (/home/steven/1lab/src/Prim/Data/Nat.lagda.md).",
+          "   Checking Prim.Data.Bool (/home/steven/1lab/src/Prim/Data/Bool.lagda.md).",
+          "   Checking Prim.Data.Bool (/home/steven/1lab/src/Prim/Data/Bool.lagda.md).",
+          "  Checking Prim.Literals (/home/steven/1lab/src/Prim/Literals.lagda.md)."
+        ],
+        "log_file": "/tmp/ragda-bench-logs/1lab-path-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

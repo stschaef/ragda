@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "generated_unix": 1789101989,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "d554214"
+  },
+  "outcomes": [
+    {
+      "workload": "cubical-core",
+      "subject": "agda",
+      "subject_version": "Agda version 2.9.0",
+      "mode": "cold",
+      "entry": "module:Cubical/Core/Glue.agda",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "ok",
+      "census": {
+        "files": 1192,
+        "lines": 196513,
+        "by_extension": [
+          [
+            ".agda",
+            1192
+          ]
+        ]
+      },
+      "interfaces_present": 285,
+      "run": {
+        "argv": [
+          "agda",
+          "Cubical/Core/Glue.agda",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/cubical-core-agda-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 0,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 514,
+        "child_wall_ms": 470,
+        "user_ms": 440,
+        "sys_ms": 20,
+        "peak_rss_bytes": 159371264,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 147329024,
+        "cgroup_peak_bytes": 44072960,
+        "sampled_rss_curve": [
+          {
+            "t_ms": 5,
+            "rss_bytes": 7434240
+          },
+          {
+            "t_ms": 105,
+            "rss_bytes": 127705088,
+            "cgroup_bytes": 24150016
+          },
+          {
+            "t_ms": 206,
+            "rss_bytes": 135467008,
+            "cgroup_bytes": 30441472
+          },
+          {
+            "t_ms": 306,
+            "rss_bytes": 144199680,
+            "cgroup_bytes": 39092224
+          },
+          {
+            "t_ms": 406,
+            "rss_bytes": 149147648,
+            "cgroup_bytes": 44072960
+          }
+        ],
+        "rts": {
+          "allocated_bytes": 343073232,
+          "max_residency_bytes": 11456576,
+          "total_memory_in_use_bytes": 45088768,
+          "residency_samples": 7,
+          "gc_seconds": 0.099,
+          "mut_seconds": 0.365,
+          "productivity_percent": 78.6
+        },
+        "machine": {
+          "loadavg_1min": 2.72,
+          "mem_available_bytes_before": 29571129344,
+          "mem_available_bytes_after": 29584146432,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking Cubical.Core.Glue (/home/steven/cubical/Cubical/Core/Glue.agda).",
+          " Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda)."
+        ],
+        "log_file": "/tmp/ragda-bench-logs/cubical-core-agda-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "agda is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "generated_unix": 1789103486,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "1lab-path",
+      "subject": "agda",
+      "subject_version": "Agda version 2.9.0",
+      "mode": "cold",
+      "entry": "module:src/1Lab/Path.lagda.md",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "failed",
+      "census": {
+        "files": 762,
+        "lines": 187703,
+        "by_extension": [
+          [
+            ".lagda.md",
+            708
+          ],
+          [
+            ".agda",
+            54
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "agda",
+          "src/1Lab/Path.lagda.md",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "--prop",
+          "--no-load-primitives",
+          "--postfix-projections",
+          "-WnoUnsupportedIndexedMatch",
+          "--experimental-lazy-instances",
+          "--quote-metas",
+          "-isrc",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/1lab-path-agda-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/1lab",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": 42,
+        "timed_out": false,
+        "oom_killed": 0,
+        "wall_ms": 464,
+        "child_wall_ms": 440,
+        "user_ms": 410,
+        "sys_ms": 20,
+        "peak_rss_bytes": 158121984,
+        "peak_rss_source": "gnu_time_ru_maxrss",
+        "sampled_vmhwm_bytes": 154132480,
+        "cgroup_peak_bytes": 52985856,
+        "rts": {
+          "allocated_bytes": 892624592,
+          "max_residency_bytes": 14013264,
+          "total_memory_in_use_bytes": 46137344,
+          "residency_samples": 9,
+          "gc_seconds": 0.178,
+          "mut_seconds": 0.253,
+          "productivity_percent": 58.5
+        },
+        "machine": {
+          "loadavg_1min": 2.51,
+          "mem_available_bytes_before": 23156379648,
+          "mem_available_bytes_after": 22865080320,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "Checking 1Lab.Path (/home/steven/1lab/src/1Lab/Path.lagda.md).",
+          " Checking 1Lab.Type (/home/steven/1lab/src/1Lab/Type.lagda.md).",
+          "  Checking Prim.Type (/home/steven/1lab/src/Prim/Type.lagda.md).",
+          "/home/steven/1lab/src/Prim/Type.lagda.md:13.1-32: error: [NotInScope]",
+          "Not in scope:"
+        ],
+        "output_tail": [
+          "Checking 1Lab.Path (/home/steven/1lab/src/1Lab/Path.lagda.md).",
+          " Checking 1Lab.Type (/home/steven/1lab/src/1Lab/Type.lagda.md).",
+          "  Checking Prim.Type (/home/steven/1lab/src/Prim/Type.lagda.md).",
+          "/home/steven/1lab/src/Prim/Type.lagda.md:13.1-32: error: [NotInScope]",
+          "Not in scope:",
+          "  Typeω at /home/steven/1lab/src/Prim/Type.lagda.md:13.23-28",
+          "    (did you mean 'Type'?)",
+          "when scope checking the declaration",
+          "  {-# BUILTIN TYPEOMEGA Typeω #-}"
+        ],
+        "log_file": "/tmp/ragda-bench-logs/1lab-path-agda-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "agda is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

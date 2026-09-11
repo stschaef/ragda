@@ -632,6 +632,8 @@ fn only_erased_one(ctx: &mut dyn ParseCtx, a: &Attr) -> Option<Erased> {
         Attribute::RelevanceAttribute(_) => unsup(ctx, "Relevance"),
         Attribute::CohesionAttribute(_) => unsup(ctx, "Cohesion"),
         Attribute::LockAttribute(_) => unsup(ctx, "Lock"),
+        // Upstream `Helpers.hs:320`: `RewriteAttribute{} -> unsup "Rewrite"`.
+        Attribute::RewriteAttribute(_) => unsup(ctx, "Rewrite"),
         Attribute::TacticAttribute(_) => unsup(ctx, "Tactic"),
         Attribute::PolarityAttribute(_) => unsup(ctx, "Polarity"),
         Attribute::QuantityAttribute(q) => match erased_from_quantity(q) {

@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "generated_unix": 1789104387,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "not built",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "ccl",
+      "subject": "agda",
+      "subject_version": "Agda version 2.9.0",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "timed-out",
+      "census": {
+        "files": 472,
+        "lines": 61586,
+        "by_extension": [
+          [
+            ".agda",
+            472
+          ]
+        ]
+      },
+      "interfaces_present": 569,
+      "run": {
+        "argv": [
+          "agda",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/ccl-agda-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/cubical-categorical-logic",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": null,
+        "signal": 9,
+        "timed_out": true,
+        "oom_killed": 0,
+        "wall_ms": 300026,
+        "peak_rss_source": "proc_vmhwm",
+        "sampled_vmhwm_bytes": 5851086848,
+        "cgroup_peak_bytes": 5778440192,
+        "machine": {
+          "loadavg_1min": 3.94,
+          "mem_available_bytes_before": 23944011776,
+          "mem_available_bytes_after": 25368686592,
+          "other_agda_processes": 1
+        },
+        "output_head": [
+          "Checking Cubical.Algebra.State (/home/steven/cubical-categorical-logic/Cubical/Algebra/State.agda).",
+          " Checking Cubical.Foundations.Prelude (/home/steven/cubical/Cubical/Foundations/Prelude.agda).",
+          "  Checking Cubical.Core.Primitives (/home/steven/cubical/Cubical/Core/Primitives.agda).",
+          " Checking Cubical.Foundations.Equiv.Dependent (/home/steven/cubical/Cubical/Foundations/Equiv/Dependent.agda).",
+          "  Checking Cubical.Foundations.Function (/home/steven/cubical/Cubical/Foundations/Function.agda)."
+        ],
+        "output_tail": [
+          "     Checking Cubical.HITs.S1.Properties (/home/steven/cubical/Cubical/HITs/S1/Properties.agda).",
+          "   Checking Cubical.Data.Equality.PropositionalTruncation (/home/steven/cubical/Cubical/Data/Equality/PropositionalTruncation.agda).",
+          "Checking Cubical.Categories.Adjoint.2Var (/home/steven/cubical-categorical-logic/Cubical/Categories/Adjoint/2Var.agda).",
+          " Checking Cubical.Categories.Category (/home/steven/cubical/Cubical/Categories/Category.agda).",
+          "  Checking Cubical.Categories.Category.Base (/home/steven/cubical/Cubical/Categories/Category/Base.agda).",
+          "  Checking Cubical.Categories.Category.Properties (/home/steven/cubical/Cubical/Categories/Category/Properties.agda).",
+          " Checking Cubical.Categories.Functor (/home/steven/cubical/Cubical/Categories/Functor.agda).",
+          "  Checking Cubical.Categories.Functor.Base (/home/steven/cubical/Cubical/Categories/Functor/Base.agda).",
+          "  Checking Cubical.Categories.Functor.Compose (/home/steven/cubical/Cubical/Categories/Functor/Compose.agda).",
+          "   Checking Cubical.Categories.NaturalTransformation.Base (/home/steven/cubical/Cubical/Categories/NaturalTransformation/Base.agda).",
+          "    Checking Cubical.Categories.Functor.Properties (/home/steven/cubical/Cubical/Categories/Functor/Properties.agda).",
+          "     Checking Cubical.Categories.Isomorphism (/home/steven/cubical/Cubical/Categories/Isomorphism.agda)."
+        ],
+        "log_file": "/tmp/ragda-bench-logs/ccl-agda-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "agda is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

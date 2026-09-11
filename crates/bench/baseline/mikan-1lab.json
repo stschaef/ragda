@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "generated_unix": 1789104086,
+  "host": {
+    "kernel": "6.18.46",
+    "nproc": 12,
+    "mem_total_bytes": 33483665408,
+    "cap_policy": "systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=0 (hard maximum 12G)",
+    "agda_version": "Agda version 2.9.0",
+    "mikan_version": "Agda version 2.9.0-3cfbd4e",
+    "ragda_version": "Ragda version 0.1.0",
+    "ragda_commit": "b869607"
+  },
+  "outcomes": [
+    {
+      "workload": "1lab",
+      "subject": "mikan",
+      "subject_version": "Agda version 2.9.0-3cfbd4e",
+      "mode": "cold",
+      "entry": "build-library",
+      "depth": "FullCheck",
+      "depth_class": "full-check",
+      "status": "timed-out",
+      "census": {
+        "files": 762,
+        "lines": 187703,
+        "by_extension": [
+          [
+            ".lagda.md",
+            708
+          ],
+          [
+            ".agda",
+            54
+          ]
+        ]
+      },
+      "interfaces_present": 0,
+      "run": {
+        "argv": [
+          "/home/steven/mikan/dist-newstyle/build/x86_64-linux/ghc-9.10.3/Mikan-2.9.0/x/mikan/build/mikan/mikan",
+          "--build-library",
+          "-j1",
+          "--ignore-interfaces",
+          "--no-write-interfaces",
+          "+RTS",
+          "-s/tmp/ragda-bench-logs/1lab-mikan-cold.rts",
+          "-M9216M",
+          "-RTS"
+        ],
+        "cwd": "/home/steven/1lab",
+        "cap": {
+          "memory_max": "10G",
+          "memory_swap_max": "0"
+        },
+        "exit_code": null,
+        "signal": 9,
+        "timed_out": true,
+        "oom_killed": 0,
+        "wall_ms": 600016,
+        "peak_rss_source": "proc_vmhwm",
+        "sampled_vmhwm_bytes": 7700258816,
+        "cgroup_peak_bytes": 7662198784,
+        "machine": {
+          "loadavg_1min": 2.55,
+          "mem_available_bytes_before": 22825881600,
+          "mem_available_bytes_after": 22746230784,
+          "other_agda_processes": 0
+        },
+        "output_head": [
+          "/home/steven/1lab/wip: /home/steven/1lab/wip: getSymbolicLinkStatus: does not exist (No such file or directory)",
+          "/home/steven/1lab/_build: /home/steven/1lab/_build: getSymbolicLinkStatus: does not exist (No such file or directory)",
+          "Checking 1Lab.Classical (/home/steven/1lab/src/1Lab/Classical.lagda.md).",
+          " Checking 1Lab.Prelude (/home/steven/1lab/src/1Lab/Prelude.agda).",
+          "  Checking 1Lab.Type (/home/steven/1lab/src/1Lab/Type.lagda.md)."
+        ],
+        "output_tail": [
+          "             Checking 1Lab.Path.Groupoid (/home/steven/1lab/src/1Lab/Path/Groupoid.lagda.md).",
+          "             Checking 1Lab.Path.Groupoid (/home/steven/1lab/src/1Lab/Path/Groupoid.lagda.md).",
+          "            Checking 1Lab.HLevel (/home/steven/1lab/src/1Lab/HLevel.lagda.md).",
+          "           Checking Data.Bool.Base (/home/steven/1lab/src/Data/Bool/Base.lagda.md).",
+          "            Checking 1Lab.Path.IdentitySystem (/home/steven/1lab/src/1Lab/Path/IdentitySystem.lagda.md).",
+          "             Checking 1Lab.Function.Embedding (/home/steven/1lab/src/1Lab/Function/Embedding.lagda.md).",
+          "              Checking 1Lab.Equiv.Fibrewise (/home/steven/1lab/src/1Lab/Equiv/Fibrewise.lagda.md).",
+          "               Checking 1Lab.Equiv.FromPath (/home/steven/1lab/src/1Lab/Equiv/FromPath.lagda.md).",
+          "                Checking 1Lab.Path.Cartesian (/home/steven/1lab/src/1Lab/Path/Cartesian.lagda.md).",
+          "                Checking 1Lab.Path.Cartesian (/home/steven/1lab/src/1Lab/Path/Cartesian.lagda.md).",
+          "               Checking 1Lab.HLevel.Closure (/home/steven/1lab/src/1Lab/HLevel/Closure.lagda.md).",
+          "                Checking 1Lab.Type.Sigma (/home/steven/1lab/src/1Lab/Type/Sigma.lagda.md)."
+        ],
+        "log_file": "/tmp/ragda-bench-logs/1lab-mikan-cold.log"
+      },
+      "counters": {
+        "unavailable_reason": "mikan is a Haskell program; §6.2's self-reported counters (intern hit rate, arena high-water) exist only in the Rust port"
+      }
+    }
+  ]
+}

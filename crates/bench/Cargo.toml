@@ -1,0 +1,32 @@
+# Deliberately *not* a member of the root workspace.
+#
+# The benchmark harness runs reference `agda`, `mikan` and `ragda` as external
+# processes; it links none of the port's crates.  That independence is not
+# theoretical: at the start of this session `agda-syntax` did not compile at
+# all (64 errors in the parser), and a harness that cannot be built on the days
+# you most need a measurement is useless.  So this crate stands alone:
+#
+#     cargo build --release --manifest-path crates/bench/Cargo.toml
+#
+# The empty `[workspace]` table below is what makes that legal inside the
+# workspace directory tree; nothing in the root `Cargo.toml` needs to change,
+# which also means this crate cannot collide with the other ports in flight.
+[package]
+name = "ragda-bench"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "ragda-bench"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 2
