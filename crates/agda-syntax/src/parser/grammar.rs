@@ -123,10 +123,12 @@ use crate::common::*;
 use crate::concrete::attribute::Attr;
 use crate::concrete::name::{simple_hole, Name, QName};
 use crate::concrete::*;
+use crate::concrete::{ImportDirective, ImportedName, Renaming, RewriteEqn, Using};
 use crate::fixity::{Associativity, Fixity, FixityLevel, PrecedenceLevel};
 use crate::literal::Literal;
 use crate::notation::{mk_notation, HoleName, RString};
 use crate::parser::helpers::*;
+use crate::parser::helpers::expr_to_pattern;
 use crate::parser::monad::{LexState, ParseError, ParseWarning};
 use crate::parser::tokens::{Keyword, QualifiableToken, QualifiedToken, Symbol as Sym, Token};
 use crate::position::{
@@ -716,12 +718,18 @@ impl<S: TokenSource> Parser<S> {
                 let _ = self.try_open_double_brace()?;
                 let xs = self.dotted_or_plain_ids(dot.as_ref())?;
                 let _ = self.close_double_brace()?;
-                out.extend(xs.into_vec().into_iter().map(make_instance));
+                out.extend(xs.into_vec().into_iter().map(|mut a| {
+                    make_instance(&mut a);
+                    a
+                }));
             } else if self.at_sym(Sym::SymOpenBrace)? {
                 let _ = self.expect_sym(Sym::SymOpenBrace)?;
                 let xs = self.dotted_or_plain_ids(dot.as_ref())?;
                 let _ = self.expect_sym(Sym::SymCloseBrace)?;
-                out.extend(xs.into_vec().into_iter().map(hide));
+                out.extend(xs.into_vec().into_iter().map(|mut a| {
+                    hide(&mut a);
+                    a
+                }));
             } else {
                 // A bare (possibly dotted) identifier; the dot we may already
                 // have consumed belongs to it.
@@ -953,7 +961,7 @@ enum Item {
     Binding(TypedBinding),
 }
 
-impl Item {
+impl HasRange for Item {
     fn range(&self) -> Range {
         match self {
             Item::Expr(e) => e.range(),
@@ -1041,7 +1049,13 @@ impl<S: TokenSource> Parser<S> {
                 apply_attrs_drop_tactic(self, &attrs, dom)?
             };
             let r = fuse_ranges([get_range(attrs.as_slice()), dom_range, arrow, body.range()]);
-            return Ok(Expr::Fun(r, dom, Box::new(body)));
+            return Ok(Expr::Fun(
+                r,
+                Box::new(Fun {
+                    domain: dom,
+                    codomain: body,
+                }),
+            ));
         }
         if !attrs.is_empty() {
             // `Attributes1 Application3` is only a production when followed by
@@ -1069,7 +1083,13 @@ impl<S: TokenSource> Parser<S> {
         }
         let r = fuse_ranges(std::iter::once(first.range()).chain(rest.iter().map(|e| e.range())));
         let rest = List1::from_vec(rest).expect("WithApp: non-empty");
-        Ok(Expr::WithApp(r, Box::new(first), rest))
+        Ok(Expr::WithApp(
+            r,
+            Box::new(WithApp {
+                head: first,
+                alternatives: rest,
+            }),
+        ))
     }
 
     /// `Expr1`.
@@ -1089,7 +1109,7 @@ impl<S: TokenSource> Parser<S> {
         if let Some(eq) = self.try_sym(Sym::SymEqual)? {
             let rhs = self.expr(ru)?;
             let r = fuse_ranges([e.range(), self.r(eq), rhs.range()]);
-            return Ok(Expr::Equal(r, Box::new(e), Box::new(rhs)));
+            return Ok(Expr::Equal(r, Box::new(Equal { lhs: e, rhs })));
         }
         Ok(e)
     }
@@ -1232,17 +1252,32 @@ impl<S: TokenSource> Parser<S> {
                     ds.range(),
                     body.as_ref().map(|e| e.range()).unwrap_or(Range::None),
                 ]);
-                return Ok((Item::Expr(Expr::Let(r, ds, body.map(Box::new))), true));
+                return Ok((
+                    Item::Expr(Expr::Let(r, Box::new(Let { decls: ds, body }))),
+                    true,
+                ));
             }
             if let Some(i) = self.try_kw(Keyword::KwDo)? {
                 let stmts = self.do_block()?;
-                return Ok((Item::Expr(Expr::DoBlock(self.kwr(i), None, stmts)), true));
+                return Ok((
+                    Item::Expr(Expr::DoBlock(
+                        self.kwr(i),
+                        Box::new(DoBlock { name: None, stmts }),
+                    )),
+                    true,
+                ));
             }
             if matches!(self.peek()?, Token::TokQual_(q) if q.token == QualifiableToken::QualDo) {
                 let (q, kwr) = self.qualified_token()?;
                 let stmts = self.do_block()?;
                 return Ok((
-                    Item::Expr(Expr::DoBlock(kw_range(&kwr), Some(q), stmts)),
+                    Item::Expr(Expr::DoBlock(
+                        kw_range(&kwr),
+                        Box::new(DoBlock {
+                            name: Some(q),
+                            stmts,
+                        }),
+                    )),
                     true,
                 ));
             }
@@ -1355,12 +1390,24 @@ impl<S: TokenSource> Parser<S> {
             Token::TokSymbol(Sym::SymEmptyIdiomBracket, i) => {
                 let r = self.r(*i);
                 let _ = self.advance()?;
-                Ok(Expr::IdiomBrackets(r, None, Vec::new()))
+                Ok(Expr::IdiomBrackets(
+                    r,
+                    Box::new(IdiomBrackets {
+                        name: None,
+                        exprs: Box::new([]),
+                    }),
+                ))
             }
             Token::TokSymbol(Sym::SymOpenIdiomBracket(_), _) => self.idiom_brackets(ru, None),
             Token::TokQual_(q) if q.token == QualifiableToken::QualEmptyIdiom => {
                 let (q, r) = self.qualified_token()?;
-                Ok(Expr::IdiomBrackets(r, Some(q), Vec::new()))
+                Ok(Expr::IdiomBrackets(
+                    r,
+                    Box::new(IdiomBrackets {
+                        name: Some(q),
+                        exprs: Box::new([]),
+                    }),
+                ))
             }
             Token::TokQual_(q) if matches!(q.token, QualifiableToken::QualOpenIdiom(_)) => {
                 let (q, r) = self.qualified_token()?;
@@ -1384,16 +1431,16 @@ impl<S: TokenSource> Parser<S> {
                         let (item, _) = self.atom(ru, false, false, no_curly)?;
                         let e = self.item_as_expr(item)?;
                         let r = fuse_ranges([x.range(), self.r(at), e.range()]);
-                        return Ok(Expr::As(r, x, Box::new(e)));
+                        return Ok(Expr::As(r, Box::new(As { name: x, expr: e })));
                     }
                     return self.fail_unexpected();
                 }
-                Ok(Expr::Ident(q))
+                Ok(Expr::Ident(Box::new(q)))
             }
             Token::TokLiteral(l) => {
                 let l = l.clone();
                 let _ = self.advance()?;
-                Ok(Expr::Lit(l.range, l.thing))
+                Ok(Expr::Lit(l.range, Box::new(l.thing)))
             }
             _ => self.fail_unexpected(),
         }
@@ -1406,11 +1453,11 @@ impl<S: TokenSource> Parser<S> {
             return self.group_as_expr(g);
         }
         match self.peek()? {
-            Token::TokId(..) | Token::TokQId(_) => Ok(Expr::Ident(self.qid()?)),
+            Token::TokId(..) | Token::TokQId(_) => Ok(Expr::Ident(Box::new(self.qid()?))),
             Token::TokLiteral(l) => {
                 let l = l.clone();
                 let _ = self.advance()?;
-                Ok(Expr::Lit(l.range, l.thing))
+                Ok(Expr::Lit(l.range, Box::new(l.thing)))
             }
             _ => self.fail_unexpected(),
         }
@@ -1433,7 +1480,13 @@ impl<S: TokenSource> Parser<S> {
         let es = self.unnamed_with_exprs(ru)?;
         let close = self.close_idiom()?;
         let r = fuse_ranges([open, es.range(), close]);
-        Ok(Expr::IdiomBrackets(r, q, es.into_vec()))
+        Ok(Expr::IdiomBrackets(
+            r,
+            Box::new(IdiomBrackets {
+                name: q,
+                exprs: es.into_vec().into_boxed_slice(),
+            }),
+        ))
     }
 
     /// `UnnamedWithExprs ::= Application3 '|' UnnamedWithExprs | Application`.
@@ -1493,12 +1546,24 @@ impl<S: TokenSource> Parser<S> {
                 get_range(fs.as_slice()),
                 self.r(close),
             ]);
-            return Ok(Expr::Rec(kwr, r, fs));
+            return Ok(Expr::Rec(
+                kwr,
+                Box::new(Rec {
+                    range: r,
+                    assignments: fs.into_boxed_slice(),
+                }),
+            ));
         }
         if let Some(w) = self.try_kw(Keyword::KwWhere)? {
             let ds = self.declarations0()?;
             let r = fuse_ranges([self.r(kw), self.r(w), get_range(ds.as_slice())]);
-            return Ok(Expr::RecWhere(kwr, r, ds));
+            return Ok(Expr::RecWhere(
+                kwr,
+                Box::new(RecWhere {
+                    range: r,
+                    decls: ds.into_boxed_slice(),
+                }),
+            ));
         }
         if !ru {
             // `NoRecordUpdate ::= fail`.
@@ -1517,12 +1582,26 @@ impl<S: TokenSource> Parser<S> {
                 get_range(fs.as_slice()),
                 self.r(close),
             ]);
-            return Ok(Expr::RecUpdate(kwr, r, Box::new(e), fs));
+            return Ok(Expr::RecUpdate(
+                kwr,
+                Box::new(RecUpdate {
+                    range: r,
+                    expr: e,
+                    fields: fs.into_boxed_slice(),
+                }),
+            ));
         }
         let w = self.expect_kw(Keyword::KwWhere)?;
         let ds = self.declarations0()?;
         let r = fuse_ranges([self.r(kw), e.range(), self.r(w), get_range(ds.as_slice())]);
-        Ok(Expr::RecUpdateWhere(kwr, r, Box::new(e), ds))
+        Ok(Expr::RecUpdateWhere(
+            kwr,
+            Box::new(RecUpdateWhere {
+                range: r,
+                expr: e,
+                decls: ds.into_boxed_slice(),
+            }),
+        ))
     }
 
     /// `RecordAssignments ::= | RecordAssignments1`, the elements separated by
@@ -1546,15 +1625,17 @@ impl<S: TokenSource> Parser<S> {
     fn record_assignment(&mut self, ru: bool) -> ParseResult<RecordAssignment> {
         let is_field = self.at_id()? && Self::is_sym(self.peek_at(1)?, Sym::SymEqual);
         if is_field {
-            return Ok(Ok(self.field_assignment(ru)?));
+            return Ok(RecordAssignment::FieldAssignment(
+                self.field_assignment(ru)?,
+            ));
         }
         // `ModuleAssignment ::= ModuleName OpenArgs ImportDirective`.
         let m = self.module_name()?;
         let es = self.open_args(ru)?;
         let dir = self.import_directive()?;
-        Ok(Err(ModuleAssignment {
+        Ok(RecordAssignment::ModuleAssignment(ModuleAssignment {
             qname: m,
-            expr: es,
+            expr: es.into_boxed_slice(),
             import_dir: dir,
         }))
     }
@@ -1717,19 +1798,25 @@ impl<S: TokenSource> Parser<S> {
             (GroupKind::Paren, GroupBody::Expr(e)) => Ok(Expr::Paren(g.range, Box::new(e))),
             (GroupKind::Brace, GroupBody::Empty) => {
                 let r = g.open.fuse(&g.close);
-                Ok(Expr::HiddenArg(r.clone(), unnamed(Expr::Absurd(r))))
+                Ok(Expr::HiddenArg(
+                    r.clone(),
+                    Box::new(unnamed(Expr::Absurd(r))),
+                ))
             }
             (GroupKind::Brace, GroupBody::Expr(e)) => {
                 let ne = maybe_named(self, e)?;
-                Ok(Expr::HiddenArg(g.range, ne))
+                Ok(Expr::HiddenArg(g.range, Box::new(ne)))
             }
             (GroupKind::DoubleBrace, GroupBody::Empty) => {
                 let r = g.open.fuse(&g.close);
-                Ok(Expr::InstanceArg(r.clone(), unnamed(Expr::Absurd(r))))
+                Ok(Expr::InstanceArg(
+                    r.clone(),
+                    Box::new(unnamed(Expr::Absurd(r))),
+                ))
             }
             (GroupKind::DoubleBrace, GroupBody::Expr(e)) => {
                 let ne = maybe_named(self, e)?;
-                Ok(Expr::InstanceArg(g.range, ne))
+                Ok(Expr::InstanceArg(g.range, Box::new(ne)))
             }
             _ => self.fail_unexpected(),
         }
@@ -1752,10 +1839,11 @@ impl<S: TokenSource> Parser<S> {
             attrs,
             body,
         } = g;
-        let GroupBody::Expr(Expr::Fun(r, dom, b)) = body else {
+        let GroupBody::Expr(Expr::Fun(r, f)) = body else {
             return self.fail_unexpected();
         };
-        let dom = apply_attrs_drop_tactic(self, &attrs, dom)?;
+        let Fun { domain, codomain } = *f;
+        let dom = apply_attrs_drop_tactic(self, &attrs, domain)?;
         let r = get_range(attrs.as_slice()).fuse(&r);
         Ok(Group {
             kind,
@@ -1763,7 +1851,13 @@ impl<S: TokenSource> Parser<S> {
             close,
             range,
             attrs: Vec::new(),
-            body: GroupBody::Expr(Expr::Fun(r, dom, b)),
+            body: GroupBody::Expr(Expr::Fun(
+                r,
+                Box::new(Fun {
+                    domain: dom,
+                    codomain,
+                }),
+            )),
         })
     }
 
@@ -1812,15 +1906,23 @@ impl<S: TokenSource> Parser<S> {
                 };
                 // The range is approximate only for `TypedBindings`.
                 let r = range.clone();
-                TypedBinding::TBind(r, bs, ty)
+                TypedBinding::TBind(r, Box::new(TBind { binders: bs, ty }))
             }
             GroupBody::Empty | GroupBody::Expr(_) => return self.fail_unexpected(),
         };
         // Hiding.
         let b = match kind {
             GroupKind::Paren => b,
-            GroupKind::Brace => hide(b),
-            GroupKind::DoubleBrace => make_instance(b),
+            GroupKind::Brace => {
+                let mut b = b;
+                hide(&mut b);
+                b
+            }
+            GroupKind::DoubleBrace => {
+                let mut b = b;
+                make_instance(&mut b);
+                b
+            }
         };
         // Irrelevance, then the range of the whole thing.
         let b = match dot {
@@ -1858,16 +1960,19 @@ impl<S: TokenSource> Parser<S> {
         }
         let mut out = Vec::with_capacity(good.len());
         for x in good {
-            let (n, me) = x.un_arg.thing.clone();
+            let (n, me) = x.thing.thing.clone();
             let p = match me {
                 None => None,
                 Some(e) => Some(expr_to_pattern(self, &e)?),
             };
-            out.push(update_named_arg(x, |_| Binder {
-                pattern: p,
-                name_origin: BinderNameOrigin::UserBinderName,
-                name: mk_bound_name_(n),
-            }));
+            out.push(update_named_arg(
+                |_| Binder {
+                    pattern: p.map(Box::new),
+                    name_origin: BinderNameOrigin::UserBinderName,
+                    name: BoundName::from_name(n),
+                },
+                x,
+            ));
         }
         Ok(List1::from_vec(out).expect("BIdsWithHiding: non-empty"))
     }
@@ -1895,20 +2000,20 @@ impl<S: TokenSource> Parser<S> {
         &mut self,
         e: Expr,
     ) -> ParseResult<Result<List1<NamedArg<Binder>>, List1<Expr>>> {
-        if let Expr::Equal(_, l, r) = &e {
-            let lhs = match &**l {
-                Expr::Ident(q) => Some(Some(q.clone())),
+        if let Expr::Equal(_, eq) = &e {
+            let lhs = match &eq.lhs {
+                Expr::Ident(q) => Some(Some((**q).clone())),
                 Expr::Underscore(..) => Some(None),
                 _ => None,
             };
-            let rhs = match &**r {
-                Expr::Ident(q) => Some(Ok(q.clone())),
+            let rhs = match &eq.rhs {
+                Expr::Ident(q) => Some(Ok((**q).clone())),
                 Expr::Underscore(rr, _) => Some(Err(rr.clone())),
                 _ => None,
             };
             if let (Some(lhs), Some(rhs)) = (lhs, rhs) {
                 let na = mk_named_arg(self, lhs, rhs)?;
-                let b = update_named_arg(na, mk_binder);
+                let b = update_named_arg(Binder::new, na);
                 return Ok(Ok(List1::singleton(b)));
             }
             return self.fail_unexpected();
@@ -2057,10 +2162,10 @@ impl<S: TokenSource> Parser<S> {
         };
         // The argument info the group's attributes and modality apply to.
         let mut ai = default_arg_info();
-        ai = match kind {
-            GroupKind::Paren => ai,
-            GroupKind::Brace => hide(ai),
-            GroupKind::DoubleBrace => make_instance(ai),
+        match kind {
+            GroupKind::Paren => {}
+            GroupKind::Brace => hide(&mut ai),
+            GroupKind::DoubleBrace => make_instance(&mut ai),
         };
         if let Some((r, shape)) = &dot {
             ai = if *shape {
@@ -2072,7 +2177,7 @@ impl<S: TokenSource> Parser<S> {
         let bs = if attrs.is_empty() {
             match kind {
                 GroupKind::Paren if dot.is_none() => bs,
-                _ => bs.map(|b| set_arg_info(ai.clone(), b)),
+                _ => bs.map(|mut b| { b.set_arg_info(ai.clone()); b }),
             }
         } else {
             apply_attributes(self, &attrs, ai, bs)?
@@ -2127,9 +2232,13 @@ impl<S: TokenSource> Parser<S> {
         while self.at_binder_start()? {
             match self.binder_item(true)? {
                 BinderItem::Free(bs) => {
-                    out.extend(bs.into_vec().into_iter().map(LamBinding::DomainFree));
+                    out.extend(
+                        bs.into_vec()
+                            .into_iter()
+                            .map(|b| LamBinding::DomainFree(Box::new(b))),
+                    );
                 }
-                BinderItem::Typed(b) => out.push(LamBinding::DomainFull(b)),
+                BinderItem::Typed(b) => out.push(LamBinding::DomainFull(Box::new(b))),
                 BinderItem::Absurd(_) | BinderItem::Exprs(_) => {
                     return self.fail("expected sequence of bound identifiers, not absurd pattern");
                 }
@@ -2252,7 +2361,7 @@ impl<S: TokenSource> Parser<S> {
         let e = if let Some(eq) = self.try_sym(Sym::SymEqual)? {
             let rhs = self.expr(ru)?;
             let r = fuse_ranges([e.range(), self.r(eq), rhs.range()]);
-            Expr::Equal(r, Box::new(e), Box::new(rhs))
+            Expr::Equal(r, Box::new(Equal { lhs: e, rhs }))
         } else {
             e
         };
@@ -2271,7 +2380,8 @@ impl<S: TokenSource> Parser<S> {
                 }
                 List1::from_vec(out).expect("ModalTBind: non-empty")
             };
-            let b = hide(TypedBinding::TBind(r.clone(), bs, ty));
+            let mut b = TypedBinding::TBind(r.clone(), Box::new(TBind { binders: bs, ty }));
+            hide(&mut b);
             BinderItem::Typed(b.set_range(r))
         } else {
             let close = self.expect_sym(Sym::SymCloseBrace)?;
@@ -2279,9 +2389,10 @@ impl<S: TokenSource> Parser<S> {
             match self.comma_bid_and_absurds(e)? {
                 Err(es) => BinderItem::Exprs(es),
                 Ok(bs) => {
-                    let ai = hide(default_arg_info());
+                    let mut ai = default_arg_info();
+                    hide(&mut ai);
                     let bs = if gattrs.is_empty() {
-                        bs.map(|b| set_arg_info(ai.clone(), b))
+                        bs.map(|mut b| { b.set_arg_info(ai.clone()); b })
                     } else {
                         apply_attributes(self, &gattrs, ai, bs)?
                     };
@@ -2309,8 +2420,8 @@ impl<S: TokenSource> Parser<S> {
         match item {
             BinderItem::Free(bs) => acc
                 .bindings
-                .extend(bs.into_vec().into_iter().map(LamBinding::DomainFree)),
-            BinderItem::Typed(b) => acc.bindings.push(LamBinding::DomainFull(b)),
+                .extend(bs.into_vec().into_iter().map(|b| LamBinding::DomainFree(Box::new(b)))),
+            BinderItem::Typed(b) => acc.bindings.push(LamBinding::DomainFull(Box::new(b))),
             BinderItem::Absurd(h) => acc.absurd = Some(h),
             BinderItem::Exprs(es) => acc.exprs = Some(es),
         }
@@ -2347,7 +2458,13 @@ impl<S: TokenSource> Parser<S> {
                 None => return self.fail_unexpected(),
             };
             let r = fuse_ranges([lam_r, bs.range(), self.r(arrow), body.range()]);
-            return Ok(Expr::Lam(r, bs, Box::new(body)));
+            return Ok(Expr::Lam(
+                r,
+                Box::new(Lam {
+                    bindings: bs,
+                    body,
+                }),
+            ));
         }
         match acc.absurd {
             None => self.fail("Missing body for lambda"),
@@ -2750,7 +2867,7 @@ impl<S: TokenSource> Parser<S> {
     fn where_clause(&mut self) -> ParseResult<WhereClause> {
         if let Some(w) = self.try_kw(Keyword::KwWhere)? {
             let ds = self.declarations0()?;
-            return Ok(WhereClause::AnyWhere(self.r(w), ds));
+            return Ok(WhereClause::AnyWhere(self.r(w), ds.into_boxed_slice()));
         }
         if let Some(m) = self.try_kw(Keyword::KwModule)? {
             let attrs = self.attributes()?;
@@ -2764,10 +2881,12 @@ impl<S: TokenSource> Parser<S> {
             let erased = only_erased(self, &attrs)?;
             return Ok(WhereClause::SomeWhere(
                 self.r(m).fuse(&self.r(w)),
-                erased,
-                x,
-                Access::PublicAccess,
-                ds,
+                Box::new(SomeWhere {
+                    erased,
+                    name: x,
+                    access: Access::PublicAccess,
+                    decls: ds.into_boxed_slice(),
+                }),
             ));
         }
         Ok(WhereClause::NoWhere)
@@ -2894,7 +3013,7 @@ impl<S: TokenSource> Parser<S> {
         match &t {
             Token::TokSymbol(Sym::SymOpenPragma, _) => {
                 let p = self.declaration_pragma()?;
-                one(Declaration::Pragma(p))
+                one(Declaration::Pragma(Box::new(p)))
             }
             Token::TokKeyword(k, i) => {
                 let i = *i;
@@ -2909,35 +3028,53 @@ impl<S: TokenSource> Parser<S> {
                     Keyword::KwMutual | Keyword::KwInterleaved => one(self.mutual()?),
                     Keyword::KwAbstract => {
                         let _ = self.advance()?;
-                        one(Declaration::Abstract(self.kwr(i), self.declarations0()?))
+                        one(Declaration::Abstract(
+                            self.kwr(i),
+                            self.declarations0()?.into_boxed_slice(),
+                        ))
                     }
                     Keyword::KwPrivate => {
                         let _ = self.advance()?;
                         one(Declaration::Private(
                             self.kwr(i),
                             Origin::UserWritten,
-                            self.declarations0()?,
+                            self.declarations0()?.into_boxed_slice(),
                         ))
                     }
                     Keyword::KwInstance => {
                         let _ = self.advance()?;
-                        one(Declaration::InstanceB(self.kwr(i), self.declarations0()?))
+                        one(Declaration::InstanceB(
+                            self.kwr(i),
+                            self.declarations0()?.into_boxed_slice(),
+                        ))
                     }
                     Keyword::KwMacro => {
                         let _ = self.advance()?;
-                        one(Declaration::Macro(self.kwr(i), self.declarations0()?))
+                        one(Declaration::Macro(
+                            self.kwr(i),
+                            self.declarations0()?.into_boxed_slice(),
+                        ))
                     }
                     Keyword::KwPostulate => {
                         let _ = self.advance()?;
-                        one(Declaration::Postulate(self.kwr(i), self.declarations0()?))
+                        one(Declaration::Postulate(
+                            self.kwr(i),
+                            self.declarations0()?.into_boxed_slice(),
+                        ))
                     }
                     Keyword::KwPrimitive => {
                         let _ = self.advance()?;
-                        one(Declaration::Primitive(self.kwr(i), self.declarations0()?))
+                        one(Declaration::Primitive(
+                            self.kwr(i),
+                            self.declarations0()?.into_boxed_slice(),
+                        ))
                     }
                     Keyword::KwOpaque => {
                         let _ = self.advance()?;
-                        one(Declaration::Opaque(self.kwr(i), self.declarations0()?))
+                        one(Declaration::Opaque(
+                            self.kwr(i),
+                            self.declarations0()?.into_boxed_slice(),
+                        ))
                     }
                     Keyword::KwUnfolding => {
                         let _ = self.advance()?;
@@ -2945,7 +3082,7 @@ impl<S: TokenSource> Parser<S> {
                         while self.at_qid()? {
                             ns.push(self.qid()?);
                         }
-                        one(Declaration::Unfolding(self.kwr(i), ns))
+                        one(Declaration::Unfolding(self.kwr(i), ns.into_boxed_slice()))
                     }
                     Keyword::KwImport => one(self.import_decl(OpenShortHand::DontOpen)?),
                     Keyword::KwOpen => self.open_or_import().map(List1::singleton),
@@ -2970,7 +3107,10 @@ impl<S: TokenSource> Parser<S> {
             let w = self.expect_kw(Keyword::KwWhere)?;
             let ds = self.declarations0()?;
             let r = fuse_ranges([self.r(kw), self.r(u), self.r(w)]);
-            return Ok(Declaration::LoneConstructor(kw_range(&r), ds));
+            return Ok(Declaration::LoneConstructor(
+                kw_range(&r),
+                ds.into_boxed_slice(),
+            ));
         }
         let attrs = self.attributes()?;
         let x = self.id()?;
@@ -2990,7 +3130,16 @@ impl<S: TokenSource> Parser<S> {
                     self.r(w),
                     get_range(ds.as_slice()),
                 ]);
-                return Ok(Declaration::Data(r, erased, x, tel, e, ds));
+                return Ok(Declaration::Data(
+                    r,
+                    Box::new(Data {
+                        erased,
+                        name: x,
+                        params: tel.into_boxed_slice(),
+                        ty: e,
+                        constructors: ds.into_boxed_slice(),
+                    }),
+                ));
             }
             let r = fuse_ranges([
                 self.r(kw),
@@ -3000,7 +3149,15 @@ impl<S: TokenSource> Parser<S> {
                 self.r(c),
                 e.range(),
             ]);
-            return Ok(Declaration::DataSig(r, erased, x, tel, e));
+            return Ok(Declaration::DataSig(
+                r,
+                Box::new(DataSig {
+                    erased,
+                    name: x,
+                    params: tel.into_boxed_slice(),
+                    ty: e,
+                }),
+            ));
         }
         // New case for when we already had a `DataSig`: the sort may be
         // omitted.
@@ -3016,7 +3173,14 @@ impl<S: TokenSource> Parser<S> {
             self.r(w),
             get_range(ds.as_slice()),
         ]);
-        Ok(Declaration::DataDef(r, x, tel, ds))
+        Ok(Declaration::DataDef(
+            r,
+            Box::new(DataDef {
+                name: x,
+                params: tel.into_boxed_slice(),
+                constructors: ds.into_boxed_slice(),
+            }),
+        ))
     }
 
     /* --- record ----------------------------------------------------------- */
@@ -3046,7 +3210,17 @@ impl<S: TokenSource> Parser<S> {
                     get_range(dir.as_slice()),
                     get_range(ds.as_slice()),
                 ]);
-                return Ok(Declaration::Record(r, erased, x, dir, tel, e, ds));
+                return Ok(Declaration::Record(
+                    r,
+                    Box::new(Record {
+                        erased,
+                        name: x,
+                        directives: dir.into_boxed_slice(),
+                        params: tel.into_boxed_slice(),
+                        ty: e,
+                        decls: ds.into_boxed_slice(),
+                    }),
+                ));
             }
             let r = fuse_ranges([
                 self.r(kw),
@@ -3056,7 +3230,15 @@ impl<S: TokenSource> Parser<S> {
                 self.r(c),
                 e.range(),
             ]);
-            return Ok(Declaration::RecordSig(r, erased, x, tel, e));
+            return Ok(Declaration::RecordSig(
+                r,
+                Box::new(RecordSig {
+                    erased,
+                    name: x,
+                    params: tel.into_boxed_slice(),
+                    ty: e,
+                }),
+            ));
         }
         if !attrs.is_empty() {
             return self.fail_unexpected();
@@ -3071,7 +3253,15 @@ impl<S: TokenSource> Parser<S> {
             get_range(dir.as_slice()),
             get_range(ds.as_slice()),
         ]);
-        Ok(Declaration::RecordDef(r, x, dir, tel, ds))
+        Ok(Declaration::RecordDef(
+            r,
+            Box::new(RecordDef {
+                name: x,
+                directives: dir.into_boxed_slice(),
+                params: tel.into_boxed_slice(),
+                decls: ds.into_boxed_slice(),
+            }),
+        ))
     }
 
     /// `RecordDeclarations ::= vopen RecordDirectives [semi Declarations1]
@@ -3119,9 +3309,16 @@ impl<S: TokenSource> Parser<S> {
             // `PatternSyn ::= 'pattern' Id …`.
             Keyword::KwPatternSyn => {
                 let next = self.peek_at(1)?;
+                // `TokEOF` counts too: `returnEOF` upstream does not close open
+                // layout blocks, so a record ending at end-of-input never gets
+                // its `vclose`.  Happy reduces `RecordPatternMatching` here
+                // because lookahead `EOF` admits no shift for `PatternSyn`, and
+                // `close ::= vclose | error {%% popContext }` takes its error
+                // alternative.
                 Self::is_sym(next, Sym::SymSemi)
                     || Self::is_sym(next, Sym::SymVirtualSemi)
                     || Self::is_sym(next, Sym::SymCloseVirtualBrace)
+                    || matches!(next, Token::TokEOF(_))
             }
             // `'instance' vopen 'constructor' Id close`, as opposed to
             // `InstanceB ::= 'instance' Declarations0`.
@@ -3186,13 +3383,24 @@ impl<S: TokenSource> Parser<S> {
         let sigs = self.arg_type_signatures_or_empty()?;
         let fs = sigs
             .into_iter()
-            .map(|Arg { info, un_arg }| match un_arg {
-                Declaration::TypeSig(info2, tac, x, t) => {
-                    let inst = match get_hiding(&info2) {
+            .map(|Arg { info, thing }| match thing {
+                Declaration::TypeSig(sig) => {
+                    let TypeSig {
+                        info: info2,
+                        tactic: tac,
+                        name: x,
+                        ty: t,
+                    } = *sig;
+                    let inst = match info2.get_hiding() {
                         Hiding::Instance(_) => IsInstance::InstanceDef(KwRange::default()),
                         _ => IsInstance::NotInstanceDef,
                     };
-                    Declaration::FieldSig(inst, tac, x, Arg { info, un_arg: t })
+                    Declaration::FieldSig(Box::new(FieldSig {
+                        instance: inst,
+                        tactic: tac,
+                        name: x,
+                        ty: Arg { info, thing: t },
+                    }))
                 }
                 _ => unreachable!("Fields: ArgTypeSigs produces only type signatures"),
             })
@@ -3254,9 +3462,12 @@ impl<S: TokenSource> Parser<S> {
             let e = self.expr(true)?;
             let mut out = Vec::with_capacity(xs.len());
             for x in xs {
-                let d = x.map(|x| type_sig(default_arg_info(), tac.clone(), x, e.clone()));
-                match get_hiding(&d) {
-                    Hiding::Instance(_) => out.push(make_instance_(Overlappable::YesOverlap, d)),
+                let mut d = x.map(|x| type_sig(default_arg_info(), tac.clone(), x, e.clone()));
+                match d.get_hiding() {
+                    Hiding::Instance(_) => {
+                        make_instance_(Overlappable::YesOverlap, &mut d);
+                        out.push(d);
+                    }
                     _ => {
                         let r = self.r(kw);
                         return parse_error_range(
@@ -3274,8 +3485,9 @@ impl<S: TokenSource> Parser<S> {
             let sigs = self.arg_type_signatures()?;
             return Ok(sigs.map(|a| {
                 a.map(|d| match d {
-                    Declaration::TypeSig(info, tac, x, t) => {
-                        Declaration::TypeSig(make_instance(info), tac, x, t)
+                    Declaration::TypeSig(mut sig) => {
+                        make_instance(&mut sig.info);
+                        Declaration::TypeSig(sig)
                     }
                     _ => unreachable!("ArgTypeSigs: not a type signature"),
                 })
@@ -3292,7 +3504,7 @@ impl<S: TokenSource> Parser<S> {
         let (tac, xs) = self.modal_arg_ids()?;
         let _ = self.expect_sym(Sym::SymColon)?;
         let e = self.expr(true)?;
-        Ok(xs.map(|Arg { info, un_arg: x }| type_sig(info, tac.clone(), x, e.clone())))
+        Ok(xs.map(|Arg { info, thing: x }| type_sig(info, tac.clone(), x, e.clone())))
     }
 
     /// `Generalize ::= 'variable' Block0(ModalArgTypeSigs)`.
@@ -3310,7 +3522,10 @@ impl<S: TokenSource> Parser<S> {
             }
         }
         self.close()?;
-        Ok(Declaration::Generalize(self.kwr(kw), out))
+        Ok(Declaration::Generalize(
+            self.kwr(kw),
+            out.into_boxed_slice(),
+        ))
     }
 
     /// `Infix ::= ('infix' | 'infixl' | 'infixr') Float SpaceBIds`.
@@ -3325,7 +3540,10 @@ impl<S: TokenSource> Parser<S> {
                 let xs = self.space_bids()?;
                 let r = fuse_ranges([self.r(i), d.range.clone(), xs.range()]);
                 let f = Fixity::new(r, FixityLevel::Related(PrecedenceLevel(d.thing)), assoc);
-                return Ok(Declaration::Infix(f, xs));
+                return Ok(Declaration::Infix(Box::new(Infix {
+                    fixity: f,
+                    names: xs,
+                })));
             }
         }
         self.fail_unexpected()
@@ -3338,10 +3556,13 @@ impl<S: TokenSource> Parser<S> {
             let j = self.expect_kw(Keyword::KwMutual)?;
             let ds = self.declarations0()?;
             let r = self.r(i).fuse(&self.r(j));
-            return Ok(Declaration::InterleavedMutual(kw_range(&r), ds));
+            return Ok(Declaration::InterleavedMutual(
+                kw_range(&r),
+                ds.into_boxed_slice(),
+            ));
         }
         let i = self.expect_kw(Keyword::KwMutual)?;
-        Ok(Declaration::Mutual(self.kwr(i), self.declarations0()?))
+        Ok(Declaration::Mutual(self.kwr(i), self.declarations0()?.into_boxed_slice()))
     }
 }
 
@@ -3356,7 +3577,13 @@ impl<S: TokenSource> Parser<S> {
         let m = self.module_name()?;
         let es = self.open_args(true)?;
         let dir = self.import_directive()?;
-        Ok(Declaration::Import(open, self.kwr(kw), m, Ok(es), dir))
+        Ok(Declaration::Import(Box::new(Import {
+            open,
+            kw: self.kwr(kw),
+            name: m,
+            as_or_args: ImportAs::RawOpenArgs(es.into_boxed_slice()),
+            directive: dir,
+        })))
     }
 
     /// The three things that can start with `open`.
@@ -3386,11 +3613,13 @@ impl<S: TokenSource> Parser<S> {
             ]);
             return Ok(Declaration::ModuleMacro(
                 r,
-                erased,
-                x,
-                ma,
-                OpenShortHand::DoOpen(self.kwr(kw)),
-                dir,
+                Box::new(ModuleMacro {
+                    erased,
+                    name: x,
+                    application: ma,
+                    open: OpenShortHand::DoOpen(self.kwr(kw)),
+                    directive: dir,
+                }),
             ));
         }
         self.open_decl_after_kw(kw)
@@ -3412,20 +3641,28 @@ impl<S: TokenSource> Parser<S> {
             return Ok(Declaration::Private(
                 KwRange::default(),
                 Origin::Inserted,
-                vec![Declaration::ModuleMacro(
+                Box::new([Declaration::ModuleMacro(
                     r.clone(),
-                    default_erased(),
-                    Name::no_name(r.beginning_of()),
-                    ModuleApplication::RecordModuleInstance(r, m),
-                    OpenShortHand::DoOpen(self.kwr(kw)),
-                    dir,
-                )],
+                    Box::new(ModuleMacro {
+                        erased: default_erased(),
+                        name: Name::no_name(r.beginning_of()),
+                        application: ModuleApplication::RecordModuleInstance(r, Box::new(m)),
+                        open: OpenShortHand::DoOpen(self.kwr(kw)),
+                        directive: dir,
+                    }),
+                )]),
             ));
         }
         let es = self.open_args(true)?;
         let dir = self.import_directive()?;
         if es.is_empty() {
-            return Ok(Declaration::Open(self.kwr(kw), m, dir));
+            return Ok(Declaration::Open(
+                self.kwr(kw),
+                Box::new(Open {
+                    name: m,
+                    directive: dir,
+                }),
+            ));
         }
         // `open M e₁ … eₙ` is sugar for an inserted private module macro.
         let r = fuse_ranges([self.r(kw), m.range(), get_range(es.as_slice()), dir.range()]);
@@ -3434,14 +3671,23 @@ impl<S: TokenSource> Parser<S> {
         Ok(Declaration::Private(
             KwRange::default(),
             Origin::Inserted,
-            vec![Declaration::ModuleMacro(
+            Box::new([Declaration::ModuleMacro(
                 r,
-                default_erased(),
-                name,
-                ModuleApplication::SectionApp(app_range, Vec::new(), m, es),
-                OpenShortHand::DoOpen(self.kwr(kw)),
-                dir,
-            )],
+                Box::new(ModuleMacro {
+                    erased: default_erased(),
+                    name,
+                    application: ModuleApplication::SectionApp(
+                        app_range,
+                        Box::new(SectionApp {
+                            telescope: Box::new([]),
+                            name: m,
+                            args: es.into_boxed_slice(),
+                        }),
+                    ),
+                    open: OpenShortHand::DoOpen(self.kwr(kw)),
+                    directive: dir,
+                }),
+            )]),
         ))
     }
 
@@ -3457,12 +3703,19 @@ impl<S: TokenSource> Parser<S> {
             }
             return Ok(ModuleApplication::RecordModuleInstance(
                 m.range().fuse(&dots),
-                m,
+                Box::new(m),
             ));
         }
         let es = self.open_args(true)?;
         let r = m.range().fuse(&get_range(es.as_slice()));
-        Ok(ModuleApplication::SectionApp(r, ts, m, es))
+        Ok(ModuleApplication::SectionApp(
+            r,
+            Box::new(SectionApp {
+                telescope: ts.into_boxed_slice(),
+                name: m,
+                args: es.into_boxed_slice(),
+            }),
+        ))
     }
 
     /// `Module` and the unqualified `ModuleMacro`.
@@ -3492,11 +3745,13 @@ impl<S: TokenSource> Parser<S> {
             ]);
             return Ok(Declaration::ModuleMacro(
                 r,
-                erased,
-                name,
-                ma,
-                OpenShortHand::DontOpen,
-                dir,
+                Box::new(ModuleMacro {
+                    erased,
+                    name,
+                    application: ma,
+                    open: OpenShortHand::DontOpen,
+                    directive: dir,
+                }),
             ));
         }
         let w = self.expect_kw(Keyword::KwWhere)?;
@@ -3511,7 +3766,15 @@ impl<S: TokenSource> Parser<S> {
             self.r(w),
             get_range(ds.as_slice()),
         ]);
-        Ok(Declaration::Module(r, erased, m, tel, ds))
+        Ok(Declaration::Module(
+            r,
+            Box::new(ModuleDecl {
+                erased,
+                name: m,
+                telescope: tel.into_boxed_slice(),
+                decls: ds.into_boxed_slice(),
+            }),
+        ))
     }
 
     /* --- syntax, pattern synonyms, unquoting ------------------------------ */
@@ -3531,7 +3794,10 @@ impl<S: TokenSource> Parser<S> {
         }
         match mk_notation(&holes, &ids) {
             Err(err) => self.fail(format!("Malformed syntax declaration: {err}")),
-            Ok(n) => Ok(Declaration::Syntax(x, n)),
+            Ok(n) => Ok(Declaration::Syntax(Box::new(Syntax {
+                name: x,
+                notation: n,
+            }))),
         }
     }
 
@@ -3560,12 +3826,16 @@ impl<S: TokenSource> Parser<S> {
             let _ = self.try_open_double_brace()?;
             let h = self.simple_hole_or_named()?;
             let _ = self.close_double_brace()?;
-            return Ok(make_instance(h));
+            let mut h = h;
+            make_instance(&mut h);
+            return Ok(h);
         }
         if self.try_sym(Sym::SymOpenBrace)?.is_some() {
             let h = self.simple_hole_or_named()?;
             let _ = self.expect_sym(Sym::SymCloseBrace)?;
-            return Ok(hide(h));
+            let mut h = h;
+            hide(&mut h);
+            return Ok(h);
         }
         Ok(default_named_arg(self.simple_top_hole()?))
     }
@@ -3669,7 +3939,14 @@ impl<S: TokenSource> Parser<S> {
         let e = self.expr(true)?;
         let p = expr_to_pattern(self, &e)?;
         let r = fuse_ranges([self.r(kw), x.range(), args_range, self.r(eq), e.range()]);
-        Ok(Declaration::PatternSyn(r, x, args, p))
+        Ok(Declaration::PatternSyn(
+            r,
+            Box::new(PatternSyn {
+                name: x,
+                args: args.into_boxed_slice(),
+                pattern: p,
+            }),
+        ))
     }
 
     /// `UnquoteDecl`.
@@ -3679,7 +3956,13 @@ impl<S: TokenSource> Parser<S> {
             let _ = self.expect_sym(Sym::SymEqual)?;
             let e = self.expr(true)?;
             let r = self.r(kw).fuse(&e.range());
-            return Ok(Declaration::UnquoteDef(r, xs.into_vec(), e));
+            return Ok(Declaration::UnquoteDef(
+                r,
+                Box::new(Unquote {
+                    names: xs.into_vec().into_boxed_slice(),
+                    expr: e,
+                }),
+            ));
         }
         let kw = self.expect_kw(Keyword::KwUnquoteDecl)?;
         if let Some(d) = self.try_kw(Keyword::KwData)? {
@@ -3694,7 +3977,14 @@ impl<S: TokenSource> Parser<S> {
             let _ = self.expect_sym(Sym::SymEqual)?;
             let e = self.expr(true)?;
             let r = fuse_ranges([self.r(kw), self.r(d), e.range()]);
-            return Ok(Declaration::UnquoteData(r, x, cs, e));
+            return Ok(Declaration::UnquoteData(
+                r,
+                Box::new(UnquoteData {
+                    name: x,
+                    constructors: cs.into_boxed_slice(),
+                    expr: e,
+                }),
+            ));
         }
         let xs = if self.at_id()? {
             self.space_ids()?.into_vec()
@@ -3704,7 +3994,13 @@ impl<S: TokenSource> Parser<S> {
         let _ = self.expect_sym(Sym::SymEqual)?;
         let e = self.expr(true)?;
         let r = self.r(kw).fuse(&e.range());
-        Ok(Declaration::UnquoteDecl(r, xs, e))
+        Ok(Declaration::UnquoteDecl(
+            r,
+            Box::new(Unquote {
+                names: xs.into_boxed_slice(),
+                expr: e,
+            }),
+        ))
     }
 }
 
@@ -3761,7 +4057,7 @@ impl<S: TokenSource> Parser<S> {
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r.clone(), kw_r.clone(), q.range(), self.r(close)]);
                 #[allow(clippy::redundant_closure_call)]
-                return Ok(($mk)(r, q));
+                return Ok(($mk)(r, Box::new(q)));
             }};
         }
         match kw {
@@ -3792,7 +4088,7 @@ impl<S: TokenSource> Parser<S> {
                 let q = self.pragma_qname()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, name.range.clone(), q.range(), self.r(close)]);
-                Ok(Pragma::BuiltinPragma(r, name, q))
+                Ok(Pragma::BuiltinPragma(r, name, Box::new(q)))
             }
             Keyword::KwREWRITE => {
                 let qs = self.pragma_qnames()?;
@@ -3803,7 +4099,7 @@ impl<S: TokenSource> Parser<S> {
                     get_range(qs.as_slice()),
                     self.r(close),
                 ]);
-                Ok(Pragma::RewritePragma(r, kw_r, qs))
+                Ok(Pragma::RewritePragma(r, kw_r, qs.into_boxed_slice()))
             }
             Keyword::KwFOREIGN => {
                 let (i, s) = self.string()?;
@@ -3811,7 +4107,13 @@ impl<S: TokenSource> Parser<S> {
                 let code = self.foreign_code()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, self.r(i), self.r(close)]);
-                Ok(Pragma::ForeignPragma(r, name, recover_layout(&code)))
+                Ok(Pragma::ForeignPragma(
+                    r,
+                    Box::new(ForeignPragma {
+                        backend: name,
+                        code: recover_layout(&code),
+                    }),
+                ))
             }
             Keyword::KwCOMPILE => {
                 let (i, s) = self.string()?;
@@ -3828,20 +4130,27 @@ impl<S: TokenSource> Parser<S> {
                     self.r(close),
                 ]);
                 let words: Vec<&str> = ss.iter().map(|(_, s)| s.as_str()).collect();
-                Ok(Pragma::CompilePragma(r, name, q, words.join(" ")))
+                Ok(Pragma::CompilePragma(
+                    r,
+                    Box::new(CompilePragma {
+                        backend: name,
+                        name: q,
+                        text: words.join(" "),
+                    }),
+                ))
             }
             Keyword::KwSTATIC => one_qname!(Pragma::StaticPragma),
             Keyword::KwINLINE => {
                 let q = self.pragma_qname()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, q.range(), self.r(close)]);
-                Ok(Pragma::InlinePragma(r, true, q))
+                Ok(Pragma::InlinePragma(r, true, Box::new(q)))
             }
             Keyword::KwNOINLINE => {
                 let q = self.pragma_qname()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, q.range(), self.r(close)]);
-                Ok(Pragma::InlinePragma(r, false, q))
+                Ok(Pragma::InlinePragma(r, false, Box::new(q)))
             }
             Keyword::KwNOT_PROJECTION_LIKE => one_qname!(Pragma::NotProjectionLikePragma),
             Keyword::KwINJECTIVE => one_qname!(Pragma::InjectivePragma),
@@ -3862,7 +4171,7 @@ impl<S: TokenSource> Parser<S> {
                 let qs = self.pragma_qnames1()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, get_range(qs.as_slice()), self.r(close)]);
-                Ok(Pragma::OverlapPragma(r, qs, mode))
+                Ok(Pragma::OverlapPragma(r, qs.into_boxed_slice(), mode))
             }
             Keyword::KwDISPLAY => {
                 let (i, s) = self.string()?;
@@ -3881,13 +4190,19 @@ impl<S: TokenSource> Parser<S> {
             }
             Keyword::KwNO_TERMINATION_CHECK => nullary!(|r| Pragma::TerminationCheckPragma(
                 r,
-                TerminationCheck::NoTerminationCheck
+                Box::new(TerminationCheck::NoTerminationCheck)
             )),
             Keyword::KwNON_TERMINATING => {
-                nullary!(|r| Pragma::TerminationCheckPragma(r, TerminationCheck::NonTerminating))
+                nullary!(|r| Pragma::TerminationCheckPragma(
+                    r,
+                    Box::new(TerminationCheck::NonTerminating)
+                ))
             }
             Keyword::KwTERMINATING => {
-                nullary!(|r| Pragma::TerminationCheckPragma(r, TerminationCheck::Terminating))
+                nullary!(|r| Pragma::TerminationCheckPragma(
+                    r,
+                    Box::new(TerminationCheck::Terminating)
+                ))
             }
             Keyword::KwNON_COVERING => nullary!(Pragma::NoCoverageCheckPragma),
             Keyword::KwCATCHALL => nullary!(Pragma::CatchallPragma),
@@ -3899,7 +4214,7 @@ impl<S: TokenSource> Parser<S> {
                 let r = fuse_ranges([open_r, kw_r, x.range(), self.r(close)]);
                 Ok(Pragma::TerminationCheckPragma(
                     r.clone(),
-                    TerminationCheck::TerminationMeasure(r, x),
+                    Box::new(TerminationCheck::TerminationMeasure(r, x)),
                 ))
             }
             Keyword::KwIMPOSSIBLE => {
@@ -3931,20 +4246,26 @@ impl<S: TokenSource> Parser<S> {
                     get_range(occs.as_slice()),
                     self.r(close),
                 ]);
-                Ok(Pragma::PolarityPragma(r, x, occs))
+                Ok(Pragma::PolarityPragma(
+                    r,
+                    Box::new(PolarityPragma {
+                        name: x,
+                        occurrences: occs.into_boxed_slice(),
+                    }),
+                ))
             }
             Keyword::KwWARNING_ON_USAGE => {
                 let q = self.pragma_qname()?;
                 let (lr, s) = self.string_literal()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, q.range(), lr, self.r(close)]);
-                Ok(Pragma::WarningOnUsage(r, q, s))
+                Ok(Pragma::WarningOnUsage(r, Box::new(q), s.as_ref().into()))
             }
             Keyword::KwWARNING_ON_IMPORT => {
                 let (lr, s) = self.string_literal()?;
                 let close = self.expect_sym(Sym::SymClosePragma)?;
                 let r = fuse_ranges([open_r, kw_r, lr, self.r(close)]);
-                Ok(Pragma::WarningOnImport(r, s))
+                Ok(Pragma::WarningOnImport(r, s.as_ref().into()))
             }
             _ => self.fail_unexpected(),
         }
@@ -3976,10 +4297,21 @@ impl<S: TokenSource> Parser<S> {
         let exhausted = sub.src.input_exhausted();
         match ok {
             Ok(ds) if ds.len() == 1 && exhausted => match ds.into_vec().pop() {
-                Some(Declaration::FunClause(_, lhs, RHS::RHS(rhs), WhereClause::NoWhere, _))
-                    if lhs.rewrite_eqn.is_empty() && lhs.with_expr.is_empty() =>
+                Some(Declaration::FunClause(fc))
+                    if matches!(fc.rhs, RHS::RHS(_))
+                        && matches!(fc.where_clause, WhereClause::NoWhere)
+                        && fc.lhs.rewrite_eqn.is_empty()
+                        && fc.lhs.with_expr.is_empty() =>
                 {
-                    Ok(Pragma::DisplayPragma(r, lhs.original_pattern, rhs))
+                    let FunClause { lhs, rhs, .. } = *fc;
+                    let RHS::RHS(rhs) = rhs else { unreachable!() };
+                    Ok(Pragma::DisplayPragma(
+                        r,
+                        Box::new(DisplayPragma {
+                            lhs: lhs.original_pattern,
+                            rhs,
+                        }),
+                    ))
                 }
                 _ => self.fail(bad),
             },
@@ -4018,7 +4350,7 @@ impl<S: TokenSource> Parser<S> {
     pub fn expr_where_parser(&mut self) -> ParseResult<ExprWhere> {
         let e = self.expr(true)?;
         let w = self.where_clause()?;
-        Ok(ExprWhere(e, w))
+        Ok(ExprWhere { expr: e, where_clause: w })
     }
 
     /// `funclauseParser`: parse a single function clause.  Used by
@@ -4045,7 +4377,7 @@ impl<S: TokenSource> Parser<S> {
                     }
                 }
             }
-            return Ok(HoleContent::HoleContentRewrite(out));
+            return Ok(HoleContent::HoleContentRewrite(out.into_boxed_slice()));
         }
         Ok(HoleContent::HoleContentExpr(self.expr(true)?))
     }
@@ -4107,13 +4439,20 @@ mod tests {
     use super::*;
     use crate::parser::lexer::Lexer;
 
-    /// A parser over a string of Agda source.
-    ///
-    /// `Lexer::for_source` is the constructor this module needs from
-    /// `crate::parser::lexer`; it runs the layout algorithm and implements
-    /// [`TokenSource`].
-    fn p(src: &str) -> Parser<Lexer> {
+    /// A parser over a *file*: `Lexer::for_source` opens the top-level layout
+    /// block, so the first token is the `vopen` that `File ::= vopen TopLevel
+    /// maybe_vclose` consumes.  This is `parseFileFromString`'s
+    /// `layoutLexState` and is what [`Parser::module_parser`] needs.
+    fn p(src: &str) -> Parser<Lexer<'_>> {
         Parser::new(Lexer::for_source(src))
+    }
+
+    /// A parser over a *string*, with no top-level layout block:
+    /// `Agda.Syntax.Parser.parse`'s `normalLexState`.  This is what upstream
+    /// runs `exprParser` and the other non-file entry points with; they have
+    /// no `vopen` to consume.
+    fn pe(src: &str) -> Parser<Lexer<'_>> {
+        Parser::new(Lexer::for_expression(src))
     }
 
     fn parse_module(src: &str) -> Module {
@@ -4121,13 +4460,13 @@ mod tests {
     }
 
     fn parse_expr(src: &str) -> Expr {
-        p(src).expr_parser().expect("parse should succeed")
+        pe(src).expr_parser().expect("parse should succeed")
     }
 
     /// The declarations of the single top-level module.
     fn top_decls(m: &Module) -> &[Declaration] {
-        match m.decls.as_slice() {
-            [Declaration::Module(.., decls)] => decls,
+        match &m.decls[..] {
+            [Declaration::Module(_, m)] => &m.decls,
             ds => ds,
         }
     }
@@ -4148,7 +4487,7 @@ mod tests {
         // anonymous module.
         let m = parse_module("postulate A : Set\n");
         assert!(m.name.is_underscore());
-        assert!(matches!(m.decls.as_slice(), [Declaration::Module(..)]));
+        assert!(matches!(&m.decls[..], [Declaration::Module(..)]));
     }
 
     #[test]
@@ -4194,7 +4533,8 @@ mod tests {
             "module M where\ndata Nat : Set where\n  zero : Nat\n  suc  : Nat -> Nat\n",
         );
         match top_decls(&m) {
-            [Declaration::Data(_, _, x, tel, _, cs)] => {
+            [Declaration::Data(_, d)] => {
+                let (x, tel, cs) = (&d.name, &d.params, &d.constructors);
                 assert_eq!(x.to_string(), "Nat");
                 assert!(tel.is_empty());
                 assert_eq!(cs.len(), 2);
@@ -4234,14 +4574,15 @@ mod tests {
              \x20   fst : Set\n",
         );
         match top_decls(&m) {
-            [Declaration::Record(_, _, x, dirs, _, _, ds)] => {
+            [Declaration::Record(_, rd)] => {
+                let (x, dirs, ds) = (&rd.name, &rd.directives, &rd.decls);
                 assert_eq!(x.to_string(), "R");
                 assert_eq!(dirs.len(), 4);
                 assert!(matches!(dirs[0], RecordDirective::Induction(_)));
                 assert!(matches!(dirs[1], RecordDirective::Eta(_)));
                 assert!(matches!(dirs[2], RecordDirective::PatternOrCopattern(_)));
                 assert!(matches!(dirs[3], RecordDirective::Constructor(..)));
-                assert!(matches!(ds.as_slice(), [Declaration::Field(..)]));
+                assert!(matches!(&ds[..], [Declaration::Field(..)]));
             }
             ds => panic!("expected a record, got {ds:?}"),
         }
@@ -4251,7 +4592,7 @@ mod tests {
     fn instance_constructor_is_a_record_directive_not_a_block() {
         let m = parse_module("module M where\nrecord R : Set where\n  instance constructor mk\n");
         match top_decls(&m) {
-            [Declaration::Record(_, _, _, dirs, ..)] => match &dirs[0] {
+            [Declaration::Record(_, rd)] => match &rd.directives[0] {
                 RecordDirective::Constructor(_, IsInstance::InstanceDef(_)) => {}
                 d => panic!("expected an instance constructor, got {d:?}"),
             },
@@ -4263,7 +4604,8 @@ mod tests {
     fn a_lone_pattern_directive_is_not_a_pattern_synonym() {
         let m = parse_module("module M where\nrecord R : Set where\n  pattern\n");
         match top_decls(&m) {
-            [Declaration::Record(_, _, _, dirs, ..)] => {
+            [Declaration::Record(_, rd)] => {
+                let dirs = &rd.directives;
                 assert!(matches!(dirs[0], RecordDirective::PatternOrCopattern(_)));
             }
             ds => panic!("expected a record, got {ds:?}"),
@@ -4289,26 +4631,26 @@ mod tests {
              \x20     i = Set\n",
         );
         fn depth(w: &WhereClause) -> usize {
+            fn inner(ds: &[Declaration]) -> usize {
+                1 + ds
+                    .iter()
+                    .filter_map(|d| match d {
+                        Declaration::FunClause(fc) => Some(depth(&fc.where_clause)),
+                        _ => None,
+                    })
+                    .max()
+                    .unwrap_or(0)
+            }
             match w {
                 WhereClause::NoWhere => 0,
-                WhereClause::AnyWhere(_, ds) | WhereClause::SomeWhere(_, _, _, _, ds) => {
-                    1 + ds
-                        .iter()
-                        .filter_map(|d| match d {
-                            Declaration::FunClause(.., where_clause, _) => {
-                                Some(depth(where_clause))
-                            }
-                            _ => None,
-                        })
-                        .max()
-                        .unwrap_or(0)
-                }
+                WhereClause::AnyWhere(_, ds) => inner(ds),
+                WhereClause::SomeWhere(_, sw) => inner(&sw.decls),
             }
         }
         let outer = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause(.., where_clause, _) => Some(where_clause),
+                Declaration::FunClause(fc) => Some(&fc.where_clause),
                 _ => None,
             })
             .expect("a function clause");
@@ -4321,12 +4663,13 @@ mod tests {
         let w = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause(.., where_clause, _) => Some(where_clause),
+                Declaration::FunClause(fc) => Some(&fc.where_clause),
                 _ => None,
             })
             .expect("a function clause");
         match w {
-            WhereClause::SomeWhere(_, _, x, Access::PublicAccess, _) => {
+            WhereClause::SomeWhere(_, sw) if sw.access == Access::PublicAccess => {
+                let x = &sw.name;
                 assert_eq!(x.to_string(), "N")
             }
             w => panic!("expected a named where, got {w:?}"),
@@ -4341,7 +4684,7 @@ mod tests {
         // pops it (`close ::= vclose | error {% popBlock }`).
         let e = parse_expr("let x = a in x");
         match e {
-            Expr::Let(_, ds, Some(_)) => assert_eq!(ds.len(), 1),
+            Expr::Let(_, l) if l.body.is_some() => assert_eq!(l.decls.len(), 1),
             e => panic!("expected a let with a body, got {e:?}"),
         }
     }
@@ -4349,7 +4692,7 @@ mod tests {
     #[test]
     fn let_without_a_body_is_do_notation_let() {
         let e = parse_expr("let x = a");
-        assert!(matches!(e, Expr::Let(_, _, None)));
+        assert!(matches!(&e, Expr::Let(_, l) if l.body.is_none()));
     }
 
     #[test]
@@ -4364,7 +4707,7 @@ mod tests {
     fn pattern_lambda_with_several_clauses() {
         let e = parse_expr("\\ { zero -> a ; (suc n) -> b }");
         match e {
-            Expr::ExtendedLam(_, _, cs) => assert_eq!(cs.len(), 2),
+            Expr::ExtendedLam(_, el) => assert_eq!(el.clauses.len(), 2),
             e => panic!("expected an extended lambda, got {e:?}"),
         }
     }
@@ -4373,7 +4716,7 @@ mod tests {
     fn lambda_where_is_an_extended_lambda() {
         let e = parse_expr("\\ where\n  zero -> a\n  (suc n) -> b\n");
         match e {
-            Expr::ExtendedLam(_, _, cs) => assert_eq!(cs.len(), 2),
+            Expr::ExtendedLam(_, el) => assert_eq!(el.clauses.len(), 2),
             e => panic!("expected an extended lambda, got {e:?}"),
         }
     }
@@ -4400,7 +4743,7 @@ mod tests {
 
     #[test]
     fn an_absurd_lambda_may_not_have_a_body() {
-        let err = p("\\ () -> x").expr_parser().unwrap_err();
+        let err = pe("\\ () -> x").expr_parser().unwrap_err();
         assert!(format!("{err}").contains("Absurd lambda cannot have a body."));
     }
 
@@ -4413,9 +4756,9 @@ mod tests {
         match e {
             Expr::Pi(tel, _) => {
                 assert_eq!(tel.len(), 4);
-                assert!(matches!(get_hiding(&tel[0]), Hiding::NotHidden));
-                assert!(matches!(get_hiding(&tel[1]), Hiding::Hidden));
-                assert!(matches!(get_hiding(&tel[2]), Hiding::Instance(_)));
+                assert!(matches!(tel[0].get_hiding(), Hiding::NotHidden));
+                assert!(matches!(tel[1].get_hiding(), Hiding::Hidden));
+                assert!(matches!(tel[2].get_hiding(), Hiding::Instance(_)));
                 assert!(matches!(tel[3], TypedBinding::TLet(..)));
             }
             e => panic!("expected a Pi, got {e:?}"),
@@ -4426,13 +4769,15 @@ mod tests {
     fn irrelevant_and_shape_irrelevant_binders() {
         let e = parse_expr(".(x : A) -> B");
         match e {
-            Expr::Pi(tel, _) => assert!(matches!(get_relevance(&tel[0]), Relevance::Irrelevant(_))),
+            Expr::Pi(tel, _) => {
+                assert!(matches!(tel[0].get_relevance(), Relevance::Irrelevant(_)))
+            }
             e => panic!("expected a Pi, got {e:?}"),
         }
         let e = parse_expr("..(x : A) -> B");
         match e {
             Expr::Pi(tel, _) => assert!(matches!(
-                get_relevance(&tel[0]),
+                tel[0].get_relevance(),
                 Relevance::ShapeIrrelevant(_)
             )),
             e => panic!("expected a Pi, got {e:?}"),
@@ -4452,7 +4797,7 @@ mod tests {
                 assert_eq!(tel.len(), 2);
                 assert!(matches!(
                     &tel[0],
-                    TypedBinding::TBind(_, _, Expr::Underscore(..))
+                    TypedBinding::TBind(_, b) if matches!(b.ty, Expr::Underscore(..))
                 ));
             }
             e => panic!("expected a Pi, got {e:?}"),
@@ -4476,7 +4821,7 @@ mod tests {
         let lhs = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause(_, lhs, ..) => Some(lhs),
+                Declaration::FunClause(fc) => Some(&fc.lhs),
                 _ => None,
             })
             .expect("a function clause");
@@ -4490,7 +4835,7 @@ mod tests {
         let lhs = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause(_, lhs, ..) => Some(lhs),
+                Declaration::FunClause(fc) => Some(&fc.lhs),
                 _ => None,
             })
             .expect("a function clause");
@@ -4504,11 +4849,11 @@ mod tests {
         let lhs = top_decls(&m)
             .iter()
             .find_map(|d| match d {
-                Declaration::FunClause(_, lhs, ..) => Some(lhs),
+                Declaration::FunClause(fc) => Some(&fc.lhs),
                 _ => None,
             })
             .expect("a function clause");
-        assert!(lhs.with_expr[0].name_of.is_some());
+        assert!(lhs.with_expr[0].name.is_some());
     }
 
     #[test]
@@ -4534,7 +4879,8 @@ mod tests {
     fn do_block_with_bind_then_and_let() {
         let e = parse_expr("do\n  x <- m\n  let y = x\n  f y\n");
         match e {
-            Expr::DoBlock(_, None, stmts) => {
+            Expr::DoBlock(_, db) if db.name.is_none() => {
+                let stmts = &db.stmts;
                 assert_eq!(stmts.len(), 3);
                 assert!(matches!(stmts[0], DoStmt::DoBind(..)));
                 assert!(matches!(stmts[1], DoStmt::DoLet(..)));
@@ -4548,8 +4894,8 @@ mod tests {
     fn do_bind_with_where_clauses() {
         let e = parse_expr("do\n  just x <- m\n    where nothing -> n\n  f x\n");
         match e {
-            Expr::DoBlock(_, _, stmts) => match &stmts[0] {
-                DoStmt::DoBind(_, _, _, cs) => assert_eq!(cs.len(), 1),
+            Expr::DoBlock(_, db) => match &db.stmts[0] {
+                DoStmt::DoBind(_, b) => assert_eq!(b.clauses.len(), 1),
                 s => panic!("expected a bind, got {s:?}"),
             },
             e => panic!("expected a do block, got {e:?}"),
@@ -4560,14 +4906,14 @@ mod tests {
     fn unicode_left_arrow_binds_too() {
         let e = parse_expr("do\n  x \u{2190} m\n  f x\n");
         match e {
-            Expr::DoBlock(_, _, stmts) => assert!(matches!(stmts[0], DoStmt::DoBind(..))),
+            Expr::DoBlock(_, db) => assert!(matches!(db.stmts[0], DoStmt::DoBind(..))),
             e => panic!("expected a do block, got {e:?}"),
         }
     }
 
     #[test]
     fn only_pattern_matching_do_statements_may_have_where_clauses() {
-        let err = p("do\n  m\n    where x -> y\n").expr_parser().unwrap_err();
+        let err = pe("do\n  m\n    where x -> y\n").expr_parser().unwrap_err();
         assert!(format!("{err}")
             .contains("Only pattern matching do-statements can have where clauses."));
     }
@@ -4578,7 +4924,8 @@ mod tests {
     fn fixity_declaration() {
         let m = parse_module("module M where\ninfixl 6 _+_ _-_\n");
         match top_decls(&m) {
-            [Declaration::Infix(f, xs)] => {
+            [Declaration::Infix(inf)] => {
+                let (f, xs) = (&inf.fixity, &inf.names);
                 assert_eq!(f.assoc, Associativity::LeftAssoc);
                 assert_eq!(xs.len(), 2);
             }
@@ -4592,7 +4939,8 @@ mod tests {
             "module M where\nsyntax fmap (\\ x -> e) xs = for x \u{2208} xs return e\n",
         );
         match top_decls(&m) {
-            [Declaration::Syntax(x, n)] => {
+            [Declaration::Syntax(syn)] => {
+                let (x, n) = (&syn.name, &syn.notation);
                 assert_eq!(x.to_string(), "fmap");
                 // for _ ∈ _ return _, with the first hole a binder.
                 assert_eq!(n.len(), 6);
@@ -4623,7 +4971,7 @@ mod tests {
     fn pragma(src: &str) -> Pragma {
         let m = parse_module(&format!("module M where\n{src}\n"));
         match top_decls(&m) {
-            [Declaration::Pragma(p)] => p.clone(),
+            [Declaration::Pragma(p)] => (**p).clone(),
             ds => panic!("expected one pragma, got {ds:?}"),
         }
     }
@@ -4681,19 +5029,20 @@ mod tests {
         ));
         assert!(matches!(
             pragma("{-# TERMINATING #-}"),
-            Pragma::TerminationCheckPragma(_, TerminationCheck::Terminating)
+            Pragma::TerminationCheckPragma(_, tc) if *tc == TerminationCheck::Terminating
         ));
         assert!(matches!(
             pragma("{-# NON_TERMINATING #-}"),
-            Pragma::TerminationCheckPragma(_, TerminationCheck::NonTerminating)
+            Pragma::TerminationCheckPragma(_, tc) if *tc == TerminationCheck::NonTerminating
         ));
         assert!(matches!(
             pragma("{-# NO_TERMINATION_CHECK #-}"),
-            Pragma::TerminationCheckPragma(_, TerminationCheck::NoTerminationCheck)
+            Pragma::TerminationCheckPragma(_, tc) if *tc == TerminationCheck::NoTerminationCheck
         ));
         assert!(matches!(
             pragma("{-# MEASURE m #-}"),
-            Pragma::TerminationCheckPragma(_, TerminationCheck::TerminationMeasure(..))
+            Pragma::TerminationCheckPragma(_, tc)
+                if matches!(*tc, TerminationCheck::TerminationMeasure(..))
         ));
         assert!(matches!(
             pragma("{-# NON_COVERING #-}"),
@@ -4748,7 +5097,7 @@ mod tests {
     fn options_pragma_keeps_its_words() {
         let m = parse_module("{-# OPTIONS --safe --cubical #-}\nmodule M where\n");
         match &m.pragmas[0] {
-            Pragma::OptionsPragma(_, ws) => assert_eq!(ws, &["--safe", "--cubical"]),
+            Pragma::OptionsPragma(_, ws) => assert_eq!(&ws[..], &["--safe", "--cubical"]),
             p => panic!("expected an OPTIONS pragma, got {p:?}"),
         }
     }
@@ -4756,7 +5105,7 @@ mod tests {
     #[test]
     fn foreign_pragma_recovers_its_layout() {
         match pragma("{-# FOREIGN GHC\n  data X = X\n  #-}") {
-            Pragma::ForeignPragma(_, _, code) => assert!(code.contains("data X = X")),
+            Pragma::ForeignPragma(_, fp) => assert!(fp.code.contains("data X = X")),
             p => panic!("expected a FOREIGN pragma, got {p:?}"),
         }
     }
@@ -4768,7 +5117,8 @@ mod tests {
         let m =
             parse_module("module M where\nopen import N using (a; b) renaming (c to d) public\n");
         match top_decls(&m) {
-            [Declaration::Import(OpenShortHand::DoOpen(_), _, _, _, dir)] => {
+            [Declaration::Import(imp)] if matches!(imp.open, OpenShortHand::DoOpen(_)) => {
+                let dir = &imp.directive;
                 match &dir.using {
                     Using::Using(ns) => assert_eq!(ns.len(), 2),
                     u => panic!("expected a using directive, got {u:?}"),
@@ -4785,7 +5135,7 @@ mod tests {
         let m = parse_module("module M where\nopen N renaming (a to infixl 5 b)\n");
         let d = &top_decls(&m)[0];
         let dir = match d {
-            Declaration::Open(_, _, dir) => dir,
+            Declaration::Open(_, o) => &o.directive,
             d => panic!("expected an open, got {d:?}"),
         };
         assert!(dir.renaming[0].fixity.is_some());
@@ -4812,7 +5162,8 @@ mod tests {
     fn record_module_instance() {
         let m = parse_module("module M where\nmodule N = P {{...}}\n");
         match top_decls(&m) {
-            [Declaration::ModuleMacro(_, _, _, ma, ..)] => {
+            [Declaration::ModuleMacro(_, mm)] => {
+                let ma = &mm.application;
                 assert!(matches!(ma, ModuleApplication::RecordModuleInstance(..)))
             }
             ds => panic!("expected a module macro, got {ds:?}"),

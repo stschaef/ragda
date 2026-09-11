@@ -31,13 +31,16 @@
 
 use crate::common::*;
 use crate::concrete::attribute::{
-    attr_name, expr_to_attribute, is_quantity_attribute, is_relevance_attribute,
+    expr_to_attribute, is_quantity_attribute, is_relevance_attribute,
     is_tactic_attribute, set_pristine_attribute, tactic_attributes, Attr, Attribute,
 };
+use crate::concrete::attribute::LensAttribute;
 use crate::concrete::is_allowed_before_module;
 use crate::concrete::name::{string_name_parts, Name, NamePart, QName};
-use crate::concrete::pattern::{has_ellipsis, has_with_patterns, is_pattern};
+use crate::concrete::is_pattern;
+use crate::concrete::pattern::{has_ellipsis, has_with_patterns};
 use crate::concrete::*;
+use crate::concrete::RewriteEqn;
 use crate::literal::Literal;
 use crate::notation::RString;
 use crate::parser::monad::{ParseError, ParseWarning};
@@ -49,6 +52,25 @@ use agda_utils::{intern, List1, Symbol};
 
 /// `Parser a`, minus the state.
 pub type ParseResult<T> = Result<T, ParseError>;
+
+/// `prettyShow` for the concrete-syntax nodes that the error messages here
+/// embed (`Expr`, `Pattern`, `NamedArg Binder`).
+///
+/// FIXME(concrete::pretty): `Agda.Syntax.Concrete.Pretty` is not ported yet,
+/// so these types have no `Pretty` (let alone `Display`) instance and this
+/// renders with `Debug` as a placeholder.  The messages that embed one will
+/// not match their golden `.err` files until that module lands and this is
+/// replaced by `pretty_show`.  Same placeholder, same name, as the one in
+/// `concrete::definitions::errors`.
+fn pretty_show_concrete<T: std::fmt::Debug + ?Sized>(x: &T) -> String {
+    format!("{x:?}")
+}
+
+/// [`pretty_show_concrete`] at [`Expr`], to hand to `exprToAttribute`, which
+/// takes its `prettyShow` as a closure for the same reason.
+fn render_expr(e: &Expr) -> String {
+    pretty_show_concrete(e)
+}
 
 /* -------------------------------------------------------------------------- */
 /* The slice of the parser monad that the semantic actions need               */
@@ -131,7 +153,9 @@ pub fn figure_out_top_level_module(ds00: Vec<Declaration>) -> Module {
     let mut ds: Vec<Declaration> = Vec::new();
     for d in rest.by_ref() {
         match d {
-            Declaration::Pragma(p @ Pragma::OptionsPragma(..)) => option_pragmas.push(p),
+            Declaration::Pragma(p) if matches!(*p, Pragma::OptionsPragma(..)) => {
+                option_pragmas.push(*p)
+            }
             other => {
                 ds.push(other);
                 break;
@@ -156,12 +180,26 @@ pub fn figure_out_top_level_module(ds00: Vec<Declaration>) -> Module {
             let mut ds2: Vec<Declaration> = ds.split_off(i);
             let mut ds0 = ds;
             let m = match ds2.remove(0) {
-                Declaration::Module(range, erased, name, telescope, ds1) => {
+                Declaration::Module(range, md) => {
+                    let ModuleDecl {
+                        erased,
+                        name,
+                        telescope,
+                        decls: ds1,
+                    } = *md;
                     // Move unindented declarations into the top-level module.
-                    let (ds1, ds2new) = rectify_non_indented_decls(ds1, ds2);
+                    let (ds1, ds2new) = rectify_non_indented_decls(ds1.into_vec(), ds2);
                     ds2 = ds2new;
                     let m = name.clone();
-                    ds0.push(Declaration::Module(range, erased, name, telescope, ds1));
+                    ds0.push(Declaration::Module(
+                        range,
+                        Box::new(ModuleDecl {
+                            erased,
+                            name,
+                            telescope,
+                            decls: ds1.into_boxed_slice(),
+                        }),
+                    ));
                     m
                 }
                 _ => unreachable!("figureOutTopLevelModule: not a module"),
@@ -176,15 +214,23 @@ pub fn figure_out_top_level_module(ds00: Vec<Declaration>) -> Module {
             // needs a range: the beginning of the file.
             let r = get_range(ds.as_slice()).beginning_of();
             let m = QName::QName(Name::no_name(r.clone()));
-            let d = Declaration::Module(r, default_erased(), m.clone(), Vec::new(), ds);
+            let d = Declaration::Module(
+                r,
+                Box::new(ModuleDecl {
+                    erased: default_erased(),
+                    name: m.clone(),
+                    telescope: Box::new([]),
+                    decls: ds.into_boxed_slice(),
+                }),
+            );
             (m, vec![d])
         }
     };
 
     Module {
         name,
-        pragmas: option_pragmas,
-        decls,
+        pragmas: option_pragmas.into_boxed_slice(),
+        decls: decls.into_boxed_slice(),
     }
 }
 
@@ -210,7 +256,7 @@ pub fn is_module(d: &Declaration) -> bool {
 
 fn module_name_is_qualified(d: &Declaration) -> bool {
     match d {
-        Declaration::Module(_, _, name, ..) => name.is_qualified(),
+        Declaration::Module(_, md) => md.name.is_qualified(),
         _ => false,
     }
 }
@@ -379,9 +425,9 @@ pub fn mk_domain_free_(
     n: Name,
 ) -> NamedArg<Binder> {
     f(default_named_arg(Binder {
-        pattern: p,
+        pattern: p.map(Box::new),
         name_origin: BinderNameOrigin::UserBinderName,
-        name: mk_bound_name_(n),
+        name: BoundName::from_name(n),
     }))
 }
 
@@ -417,7 +463,7 @@ pub fn mk_named_arg(
     let lbl = match x {
         None => Some(WithOrigin::new(
             Origin::UserWritten,
-            Ranged::unranged(intern("_")),
+            unranged(intern("_")),
         )),
         Some(QName::QName(x)) => Some(WithOrigin::new(
             Origin::UserWritten,
@@ -426,12 +472,12 @@ pub fn mk_named_arg(
         Some(_) => return parse_error(ctx, "expected unqualified variable name"),
     };
     let var = match y {
-        Ok(QName::QName(y)) => mk_bound_name(y, no_fixity_()),
+        Ok(QName::QName(y)) => BoundName::new(y, no_fixity_()),
         Ok(_) => return parse_error(ctx, "expected unqualified variable name"),
-        Err(r) => mk_bound_name(Name::no_name(r), no_fixity_()),
+        Err(r) => BoundName::new(Name::no_name(r), no_fixity_()),
     };
     Ok(default_arg(Named {
-        name_of: lbl,
+        name: lbl,
         thing: var,
     }))
 }
@@ -540,10 +586,16 @@ pub fn forall_pi(bs: List1<LamBinding>, e: Expr) -> Expr {
 /// one the type `_`.
 pub fn add_type(b: LamBinding) -> TypedBinding {
     match b {
-        LamBinding::DomainFull(b) => b,
+        LamBinding::DomainFull(b) => *b,
         LamBinding::DomainFree(x) => {
             let r = x.range();
-            TypedBinding::TBind(r.clone(), List1::singleton(x), Expr::Underscore(r, None))
+            TypedBinding::TBind(
+                r.clone(),
+                Box::new(TBind {
+                    binders: List1::singleton(*x),
+                    ty: Expr::Underscore(r, None),
+                }),
+            )
         }
     }
 }
@@ -625,7 +677,13 @@ pub fn ext_lam(
     v.reverse();
     let cs = List1::from_vec(v).expect("extLam: non-empty");
     let r = fuse_ranges3(&symbol_range, &e.range(), &cs.range());
-    Ok(Expr::ExtendedLam(r, e, cs))
+    Ok(Expr::ExtendedLam(
+        r,
+        Box::new(ExtendedLam {
+            erased: e,
+            clauses: cs,
+        }),
+    ))
 }
 
 /// `extOrAbsLam`: construct an extended or absurd lambda.
@@ -642,7 +700,13 @@ pub fn ext_or_abs_lam(
             let esr = es.range();
             let cl = mk_absurd_lam_clause(ctx, Catchall::NoCatchall, es)?;
             let r = fuse_ranges3(&lambda_range, &e.range(), &esr);
-            Ok(Expr::ExtendedLam(r, e, List1::singleton(cl)))
+            Ok(Expr::ExtendedLam(
+                r,
+                Box::new(ExtendedLam {
+                    erased: e,
+                    clauses: List1::singleton(cl),
+                }),
+            ))
         }
         Ok((bs, h)) => {
             for a in attrs.iter().rev() {
@@ -651,7 +715,13 @@ pub fn ext_or_abs_lam(
             let r = fuse_range(&lambda_range, &bs);
             match List1::from_vec(bs) {
                 None => Ok(Expr::AbsurdLam(r, h)),
-                Some(bs) => Ok(Expr::Lam(r.clone(), bs, Box::new(Expr::AbsurdLam(r, h)))),
+                Some(bs) => Ok(Expr::Lam(
+                    r.clone(),
+                    Box::new(Lam {
+                        bindings: bs,
+                        body: Expr::AbsurdLam(r, h),
+                    }),
+                )),
             }
         }
     }
@@ -682,12 +752,15 @@ fn expr_as_tele(e: &Expr) -> Vec<&Expr> {
 /// `exprAsNameAndPattern`.
 pub fn expr_as_name_and_pattern(e: &Expr) -> Option<(Name, Option<Expr>)> {
     match e {
-        Expr::Ident(QName::QName(x)) => Some((x.clone(), None)),
+        Expr::Ident(q) => match &**q {
+            QName::QName(x) => Some((x.clone(), None)),
+            _ => None,
+        },
         Expr::Underscore(r, _) => Some((
             crate::concrete::name::simple_hole().set_range(r.clone()),
             None,
         )),
-        Expr::As(_, n, e) => Some((n.clone(), Some((**e).clone()))),
+        Expr::As(_, a) => Some((a.name.clone(), Some(a.expr.clone()))),
         Expr::Paren(r, e) => Some((
             crate::concrete::name::simple_hole().set_range(r.clone()),
             Some((**e).clone()),
@@ -700,11 +773,19 @@ pub fn expr_as_name_and_pattern(e: &Expr) -> Option<(Name, Option<Expr>)> {
 /// hidden / instance names.
 pub fn expr_as_name_or_hidden_names(e: &Expr) -> Option<List1<NamedArg<(Name, Option<Expr>)>>> {
     match e {
-        Expr::HiddenArg(_, n) if n.name_of.is_none() => {
-            Some(expr_as_names_and_patterns(&n.thing)?.map(|x| hide(default_named_arg(x))))
+        Expr::HiddenArg(_, n) if n.name.is_none() => {
+            Some(expr_as_names_and_patterns(&n.thing)?.map(|x| {
+                let mut a = default_named_arg(x);
+                hide(&mut a);
+                a
+            }))
         }
-        Expr::InstanceArg(_, n) if n.name_of.is_none() => {
-            Some(expr_as_names_and_patterns(&n.thing)?.map(|x| make_instance(default_named_arg(x))))
+        Expr::InstanceArg(_, n) if n.name.is_none() => {
+            Some(expr_as_names_and_patterns(&n.thing)?.map(|x| {
+                let mut a = default_named_arg(x);
+                make_instance(&mut a);
+                a
+            }))
         }
         e => Some(List1::singleton(default_named_arg(
             expr_as_name_and_pattern(e)?,
@@ -735,9 +816,9 @@ pub fn bound_names_or_absurd(
             Some(e) => Some(expr_to_pattern(ctx, &e)?),
         };
         out.push(default_named_arg(Binder {
-            pattern: p,
+            pattern: p.map(Box::new),
             name_origin: BinderNameOrigin::UserBinderName,
-            name: mk_bound_name_(n),
+            name: BoundName::from_name(n),
         }));
     }
     Ok(Ok(
@@ -751,7 +832,7 @@ fn is_absurd(e: &Expr) -> bool {
         Expr::HiddenArg(_, n) => is_absurd(&n.thing),
         Expr::InstanceArg(_, n) => is_absurd(&n.thing),
         Expr::Paren(_, e) => is_absurd(e),
-        Expr::As(_, _, e) => is_absurd(e),
+        Expr::As(_, a) => is_absurd(&a.expr),
         Expr::RawApp(_, es) => es.iter().any(is_absurd),
         _ => false,
     }
@@ -779,12 +860,20 @@ pub fn expr_to_assignment(
     let es2 = &rest[1..];
     if let Some(arr2) = es2.iter().find(|x| is_left_arrow(x)) {
         let r = arr2.range();
-        return parse_error_range(ctx, &r, format!("Unexpected {arr2}"));
+        return parse_error_range(
+            ctx,
+            &r,
+            format!("Unexpected {}", pretty_show_concrete(arr2)),
+        );
     }
     // Issue #5365: handle pathological cases like `do <-` and `do x <-`.
     if es1.is_empty() || es2.is_empty() {
         let r = e.range();
-        return parse_error_range(ctx, &r, format!("Incomplete binding {e}"));
+        return parse_error_range(
+            ctx,
+            &r,
+            format!("Incomplete binding {}", pretty_show_concrete(e)),
+        );
     }
     let p = expr_to_pattern(ctx, &raw_app(list1_from_slice(es1)))?;
     Ok(Some((p, arr.range(), raw_app(list1_from_slice(es2)))))
@@ -792,14 +881,17 @@ pub fn expr_to_assignment(
 
 /// `<-` or `←`.  Issue #5465: the unicode form has to be compared as a string.
 fn is_left_arrow(e: &Expr) -> bool {
-    match e {
-        Expr::Ident(QName::QName(Name::Name { parts, .. })) => match parts.as_slice() {
-            [NamePart::Id(a)] => {
-                let s = a.as_str();
-                s == "<-" || s == "\u{2190}"
-            }
-            _ => false,
-        },
+    let Expr::Ident(q) = e else {
+        return false;
+    };
+    let QName::QName(Name::Name { parts, .. }) = &**q else {
+        return false;
+    };
+    match parts.as_slice() {
+        [NamePart::Id(a)] => {
+            let s = a.as_str();
+            s == "<-" || s == "\u{2190}"
+        }
         _ => false,
     }
 }
@@ -824,6 +916,17 @@ pub fn build_with_block(
     Ok((rs, es))
 }
 
+/// `getRange` of one `Either (List1 a) (List1 (List1 b))` group.
+///
+/// `HasRange` is not implemented for `Result` here, so the two sides are
+/// fused by hand; upstream simply uses the `Either` instance.
+fn with_group_range(g: &Result<Vec<RewriteEqn>, Vec<List1<Named<Name, Expr>>>>) -> Range {
+    match g {
+        Ok(rs) => get_range(rs.as_slice()),
+        Err(ees) => crate::position::fuse_ranges(ees.iter().map(|e| e.range())),
+    }
+}
+
 fn final_with(
     ctx: &mut dyn ParseCtx,
     mut groups: Vec<Result<Vec<RewriteEqn>, Vec<List1<Named<Name, Expr>>>>>,
@@ -839,7 +942,7 @@ fn final_with(
     }
     match &groups[0] {
         Err(_) => {
-            let r = get_range(&groups[1..]);
+            let r = crate::position::fuse_ranges(groups[1..].iter().map(with_group_range));
             parse_error_range(
                 ctx,
                 &r,
@@ -897,7 +1000,7 @@ pub fn build_single_with_stmt(
 ) -> ParseResult<Result<Named<Name, (Pattern, Expr)>, Named<Name, Expr>>> {
     match expr_to_assignment(ctx, &e.thing)? {
         Some((pat, _, expr)) => Ok(Ok(Named {
-            name_of: e.name_of,
+            name: e.name,
             thing: (pat, expr),
         })),
         None => Ok(Err(e)),
@@ -925,9 +1028,16 @@ pub fn default_build_do_stmt(
 /// `buildDoStmt`.
 pub fn build_do_stmt(ctx: &mut dyn ParseCtx, e: Expr, cs: Vec<LamClause>) -> ParseResult<DoStmt> {
     match e {
-        Expr::Let(r, ds, None) if cs.is_empty() => Ok(DoStmt::DoLet(r, ds)),
+        Expr::Let(r, b) if b.body.is_none() && cs.is_empty() => Ok(DoStmt::DoLet(r, b.decls)),
         e @ Expr::RawApp(..) => match expr_to_assignment(ctx, &e)? {
-            Some((pat, r, expr)) => Ok(DoStmt::DoBind(r, pat, expr, cs)),
+            Some((pat, r, expr)) => Ok(DoStmt::DoBind(
+                r,
+                Box::new(DoBind {
+                    pattern: pat,
+                    expr,
+                    clauses: cs.into_boxed_slice(),
+                }),
+            )),
             None => default_build_do_stmt(ctx, e, cs),
         },
         e => default_build_do_stmt(ctx, e, cs),
@@ -948,10 +1058,14 @@ pub fn expr_to_lhs(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern> {
 
 /// `exprToPattern`.  Fails if the expression is not a valid pattern.
 pub fn expr_to_pattern(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern> {
-    match is_pattern(e) {
+    match is_pattern(e.clone()) {
         None => {
             let r = e.range();
-            parse_error_range(ctx, &r, format!("Not a valid pattern: {e}"))
+            parse_error_range(
+                ctx,
+                &r,
+                format!("Not a valid pattern: {}", pretty_show_concrete(e)),
+            )
         }
         Some(p) => Ok(p),
     }
@@ -959,13 +1073,17 @@ pub fn expr_to_pattern(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern>
 
 /// `exprToName`.  Fails if the expression is not a valid identifier.
 pub fn expr_to_name(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Name> {
-    match e {
-        Expr::Ident(QName::QName(x)) => Ok(x.clone()),
-        e => {
-            let r = e.range();
-            parse_error_range(ctx, &r, format!("Not a valid identifier: {e}"))
+    if let Expr::Ident(q) = e {
+        if let QName::QName(x) = &**q {
+            return Ok(x.clone());
         }
     }
+    let r = e.range();
+    parse_error_range(
+        ctx,
+        &r,
+        format!("Not a valid identifier: {}", pretty_show_concrete(e)),
+    )
 }
 
 /// `maybeNamed`: when the given expression is `e1 = e2`, turn it into a named
@@ -975,21 +1093,25 @@ pub fn expr_to_name(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Name> {
 /// be a named argument rather than a cubical partial match.
 pub fn maybe_named(ctx: &mut dyn ParseCtx, e: Expr) -> ParseResult<Named_<Expr>> {
     match e {
-        Expr::Equal(_, ref e1, ref e2) => match &**e1 {
-            Expr::Ident(QName::QName(x)) => {
-                let lbl = WithOrigin::new(
-                    Origin::UserWritten,
-                    Ranged::new(e1.range(), intern(&x.to_raw_name())),
-                );
-                Ok(named(lbl, (**e2).clone()))
+        Expr::Equal(_, ref eq) => {
+            if let Expr::Ident(q) = &eq.lhs {
+                if let QName::QName(x) = &**q {
+                    let lbl = WithOrigin::new(
+                        Origin::UserWritten,
+                        Ranged::new(eq.lhs.range(), intern(&x.to_raw_name())),
+                    );
+                    return Ok(named(lbl, eq.rhs.clone()));
+                }
             }
             // We could also allow `Underscore`, but names of arguments cannot
             // be `_`.
-            _ => {
-                let r = e.range();
-                parse_error_range(ctx, &r, format!("Not a valid named argument: {e}"))
-            }
-        },
+            let r = e.range();
+            parse_error_range(
+                ctx,
+                &r,
+                format!("Not a valid named argument: {}", pretty_show_concrete(&e)),
+            )
+        }
         e => Ok(unnamed(e)),
     }
 }
@@ -1010,7 +1132,7 @@ pub fn pattern_syn_args(
 }
 
 fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<WithHiding<Name>> {
-    let shown = x.to_string();
+    let shown = pretty_show_concrete(&x);
     macro_rules! abort {
         ($s:expr) => {{
             let msg = format!("Illegal pattern synonym argument  {shown}\n({}.)", $s);
@@ -1020,8 +1142,8 @@ fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<W
     let no_ann = |s: &str| format!("{s} annotations not allowed in pattern synonym arguments");
 
     let ai = x.info.clone();
-    let mn = x.un_arg.name_of.clone();
-    let b = x.un_arg.thing;
+    let mn = x.thing.name.clone();
+    let b = x.thing.thing;
 
     // Invariant: fixity is not used here, and neither is finiteness.
     debug_assert!(b.name.fixity.is_null());
@@ -1030,7 +1152,7 @@ fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<W
     if b.pattern.is_some() {
         abort!("Arguments to pattern synonyms cannot be patterns themselves");
     }
-    if !b.name.tactic.is_null() {
+    if !b.name.tactic.is_empty() {
         abort!(no_ann("Tactic"));
     }
     let n = b.name.name;
@@ -1042,7 +1164,7 @@ fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<W
     if !named_ok {
         abort!("Arguments to pattern synonyms cannot be named");
     }
-    if ai.annotation.is_lock() {
+    if matches!(ai.annotation.lock, Lock::IsLock(_)) {
         abort!(no_ann("Lock"));
     }
     let m = &ai.modality;
@@ -1052,13 +1174,13 @@ fn pattern_syn_arg(ctx: &mut dyn ParseCtx, x: NamedArg<Binder>) -> ParseResult<W
     if !is_quantity_omega(&m.quantity) {
         abort!(no_ann("Quantity"));
     }
-    if m.polarity.polarity_ann != PolarityModality::MIXED {
+    if m.polarity.ann != ModalPolarity::MixedPolarity {
         abort!(no_ann("Polarity"));
     }
     if m.cohesion != Cohesion::Continuous {
         abort!(no_ann("Cohesion"));
     }
-    Ok(WithHiding(ai.hiding, n))
+    Ok(WithHiding { hiding: ai.hiding, thing: n })
 }
 
 /// `mkLamClause`.
@@ -1073,7 +1195,7 @@ pub fn mk_lam_clause(
         ps.push(expr_to_pattern(ctx, e)?);
     }
     Ok(LamClause {
-        lhs: ps,
+        lhs: ps.into_boxed_slice(),
         rhs,
         catchall,
     })
@@ -1098,30 +1220,47 @@ pub enum RHSOrTypeSigs {
 /// `patternToNames`.
 pub fn pattern_to_names(ctx: &mut dyn ParseCtx, p: &Pattern) -> ParseResult<List1<Arg<Name>>> {
     match p {
-        Pattern::IdentP(_, QName::QName(i)) => Ok(List1::singleton(default_arg(i.clone()))),
-        Pattern::WildP(r) => Ok(List1::singleton(default_arg(Name::no_name(r.clone())))),
-        Pattern::DotP(kwr, _, _, Expr::Ident(QName::QName(i))) => Ok(List1::singleton(
-            make_irrelevant(kwr, default_arg(i.clone())),
-        )),
+        Pattern::IdentP(_, q) => {
+            if let QName::QName(i) = &**q {
+                return Ok(List1::singleton(default_arg(i.clone())));
+            }
+        }
+        Pattern::WildP(r) => return Ok(List1::singleton(default_arg(Name::no_name(r.clone())))),
+        Pattern::DotP(kwr, d) => {
+            if let Expr::Ident(q) = &d.expr {
+                if let QName::QName(i) = &**q {
+                    return Ok(List1::singleton(make_irrelevant(kwr, default_arg(i.clone()))));
+                }
+            }
+        }
         Pattern::RawAppP(_, ps) => {
             let mut out: Vec<Arg<Name>> = Vec::new();
             for p in ps.iter() {
                 out.extend(pattern_to_names(ctx, p)?.into_vec());
             }
-            Ok(List1::from_vec(out).expect("patternToNames: non-empty"))
+            return Ok(List1::from_vec(out).expect("patternToNames: non-empty"));
         }
-        p => parse_error(ctx, format!("Illegal name in type signature: {p}")),
+        _ => {}
     }
+    parse_error(
+        ctx,
+        format!(
+            "Illegal name in type signature: {}",
+            pretty_show_concrete(p)
+        ),
+    )
 }
 
 /// `patternToArgPattern`: interpret a leading dot as irrelevance.
 pub fn pattern_to_arg_pattern(p: Pattern) -> Arg<Pattern> {
     match p {
-        Pattern::DotP(kwr, _, _, Expr::Ident(x)) => {
-            make_irrelevant(&kwr, default_arg(Pattern::IdentP(true, x)))
-        }
-        Pattern::DotP(kwr, _, _, Expr::Underscore(r, _)) => {
-            make_irrelevant(&kwr, default_arg(Pattern::WildP(r)))
+        Pattern::DotP(kwr, d) => {
+            let DotP { range, expr } = *d;
+            match expr {
+                Expr::Ident(x) => make_irrelevant(&kwr, default_arg(Pattern::IdentP(true, x))),
+                Expr::Underscore(r, _) => make_irrelevant(&kwr, default_arg(Pattern::WildP(r))),
+                expr => default_arg(Pattern::DotP(kwr, Box::new(DotP { range, expr }))),
+            }
         }
         p => default_arg(p),
     }
@@ -1140,11 +1279,11 @@ pub fn fun_clause_or_type_sigs(
     let (rs, es) = build_with_block(ctx, with)?;
     let mut lhs = LHS {
         original_pattern: lhs_pattern,
-        rewrite_eqn: rs,
+        rewrite_eqn: rs.into_boxed_slice(),
         with_expr: es
             .into_iter()
             .map(|e| Named {
-                name_of: e.name_of,
+                name: e.name,
                 thing: observe_modifiers(e.thing),
             })
             .collect(),
@@ -1159,20 +1298,22 @@ pub fn fun_clause_or_type_sigs(
                 ));
             }
             // Issue #7989: extract irrelevance info from the lhs pattern.
-            let Arg { info, un_arg: p } = pattern_to_arg_pattern(std::mem::replace(
+            let Arg { info, thing: p } = pattern_to_arg_pattern(std::mem::replace(
                 &mut lhs.original_pattern,
                 Pattern::WildP(Range::None),
             ));
             // Issue #7988: allow attributes in a function clause.
             let info = apply_attrs(ctx, attrs, info)?;
             lhs.original_pattern = p;
-            Ok(List1::singleton(Declaration::FunClause(
-                info,
-                lhs,
-                rhs,
-                wh,
-                Catchall::NoCatchall,
-            )))
+            Ok(List1::singleton(Declaration::FunClause(Box::new(
+                FunClause {
+                    info,
+                    lhs,
+                    rhs,
+                    where_clause: wh,
+                    catchall: Catchall::NoCatchall,
+                },
+            ))))
         }
         RHSOrTypeSigs::TypeSigsRHS(e) => {
             if !matches!(wh, WhereClause::NoWhere) {
@@ -1193,7 +1334,7 @@ pub fn fun_clause_or_type_sigs(
             let names = pattern_to_names(ctx, &lhs.original_pattern)?;
             let tac = get_tactic_attr(attrs);
             let mut out = Vec::with_capacity(names.len());
-            for Arg { info, un_arg: x } in names {
+            for Arg { info, thing: x } in names {
                 let info = apply_attrs(ctx, attrs, info)?;
                 out.push(type_sig(info, tac.clone(), x, e.clone()));
             }
@@ -1204,7 +1345,12 @@ pub fn fun_clause_or_type_sigs(
 
 /// `typeSig`.
 pub fn type_sig(i: ArgInfo, tac: TacticAttribute, n: Name, e: Expr) -> Declaration {
-    Declaration::TypeSig(i, tac, n, Expr::Generalized(Box::new(e)))
+    Declaration::TypeSig(Box::new(TypeSig {
+        info: i,
+        tactic: tac,
+        name: n,
+        ty: Expr::Generalized(Box::new(e)),
+    }))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1212,19 +1358,17 @@ pub fn type_sig(i: ArgInfo, tac: TacticAttribute, n: Name, e: Expr) -> Declarati
 /* -------------------------------------------------------------------------- */
 
 /// `makeIrrelevant`.
-pub fn make_irrelevant<A: HasRange + ?Sized, B: LensRelevance>(a: &A, b: B) -> B {
-    set_relevance(
-        Relevance::Irrelevant(OriginIrrelevant::OIrrDot(a.range())),
-        b,
-    )
+pub fn make_irrelevant<A: HasRange + ?Sized, B: LensRelevance>(a: &A, mut b: B) -> B {
+    b.set_relevance(Relevance::Irrelevant(OriginIrrelevant::OIrrDot(a.range())));
+    b
 }
 
 /// `makeShapeIrrelevant`.
-pub fn make_shape_irrelevant<A: HasRange + ?Sized, B: LensRelevance>(a: &A, b: B) -> B {
-    set_relevance(
-        Relevance::ShapeIrrelevant(OriginShapeIrrelevant::OShIrrDotDot(a.range())),
-        b,
-    )
+pub fn make_shape_irrelevant<A: HasRange + ?Sized, B: LensRelevance>(a: &A, mut b: B) -> B {
+    b.set_relevance(Relevance::ShapeIrrelevant(
+        OriginShapeIrrelevant::OShIrrDotDot(a.range()),
+    ));
+    b
 }
 
 /// `defaultIrrelevantArg`.
@@ -1263,7 +1407,7 @@ pub fn assert_pristine_relevance<A: HasRange + ?Sized, B: LensRelevance>(
     a: &A,
     b: &B,
 ) -> ParseResult<()> {
-    if !get_relevance(b).is_null() {
+    if !b.get_relevance().null() {
         let r = a.range();
         return parse_error_range(ctx, &r, "Conflicting relevance information");
     }
@@ -1277,8 +1421,8 @@ pub fn assert_pristine_relevance<A: HasRange + ?Sized, B: LensRelevance>(
 /// `toAttribute`: parse an attribute.  Unknown attributes cause a warning and
 /// are ignored.
 pub fn to_attribute(ctx: &mut dyn ParseCtx, r: Range, e: &Expr) -> ParseResult<Option<Attr>> {
-    let s = e.to_string();
-    match expr_to_attribute(&r, e) {
+    let s = render_expr(e);
+    match expr_to_attribute(r.clone(), e.clone(), &render_expr) {
         None => {
             ctx.parse_warning(ParseWarning::UnknownAttribute(r, s));
             Ok(None)
@@ -1286,7 +1430,7 @@ pub fn to_attribute(ctx: &mut dyn ParseCtx, r: Range, e: &Expr) -> ParseResult<O
         Some(a) => {
             let attr = Attr {
                 range: r,
-                name: s,
+                name: s.into(),
                 attr: a,
             };
             ctx.record_attribute(attr.clone());
@@ -1326,7 +1470,7 @@ pub fn apply_attrs_drop_tactic<A: LensAttribute>(
 }
 
 fn is_tactic(a: &Attr) -> bool {
-    !is_tactic_attribute(&a.attr).is_null()
+    !is_tactic_attribute(&a.attr).is_empty()
 }
 
 /// `applyAttrs`: apply attributes to a thing (usually an `Arg`).
@@ -1341,7 +1485,7 @@ pub fn apply_attrs<A: LensAttribute>(
     let attrs: Vec<&Attr> = rattrs.iter().rev().collect();
     check_for_unique_attribute(ctx, |a| is_quantity_attribute(a).is_some(), &attrs)?;
     check_for_unique_attribute(ctx, |a| is_relevance_attribute(a).is_some(), &attrs)?;
-    check_for_unique_attribute(ctx, |a| !is_tactic_attribute(a).is_null(), &attrs)?;
+    check_for_unique_attribute(ctx, |a| !is_tactic_attribute(a).is_empty(), &attrs)?;
     let mut arg = arg;
     for a in attrs {
         arg = apply_attr(ctx, a, arg)?;
@@ -1364,27 +1508,30 @@ pub fn set_tactic_attr(as_: &[Attr], b: NamedArg<Binder>) -> NamedArg<Binder> {
         return b;
     }
     let t = get_tactic_attr(as_);
-    if t.is_null() {
+    if t.is_empty() {
         return b;
     }
-    update_named_arg(b, |mut b: Binder| {
-        b.name.tactic = t;
-        b
-    })
+    update_named_arg(
+        |mut b: Binder| {
+            b.name.tactic = t;
+            b
+        },
+        b,
+    )
 }
 
 /// `getTacticAttr`.
 pub fn get_tactic_attr(as_: &[Attr]) -> TacticAttribute {
-    TacticAttribute::new(have_tactic_attr(as_))
+    TacticAttribute(have_tactic_attr(as_).map(Box::new))
 }
 
 /// `haveTacticAttr`: the tactic attribute, if present.
 pub fn have_tactic_attr(as_: &[Attr]) -> Option<Ranged<Expr>> {
-    let attrs: Vec<&Attribute> = as_.iter().map(|a| &a.attr).collect();
-    let mut ts = tactic_attributes(&attrs);
+    let attrs: Vec<Attribute> = as_.iter().map(|a| a.attr.clone()).collect();
+    let mut ts = tactic_attributes(attrs);
     match ts.len() {
         0 => None,
-        1 => Some(ts.remove(0)),
+        1 => is_tactic_attribute(&ts.remove(0)).0.map(|t| *t),
         // `checkForUniqueAttribute` has already rejected this.
         _ => unreachable!("haveTacticAttr: multiple tactic attributes"),
     }
@@ -1430,7 +1577,7 @@ pub fn error_conflicting_attributes<T>(ctx: &mut dyn ParseCtx, as_: &[&Attr]) ->
 
 /// `prettyAttr`.
 pub fn pretty_attr(a: &Attr) -> String {
-    format!("@{}", attr_name(a))
+    format!("@{}", a.name)
 }
 
 /// `applyAttributes`: apply some attributes to some binders.
@@ -1444,7 +1591,10 @@ pub fn apply_attributes(
     bs: List1<NamedArg<Binder>>,
 ) -> ParseResult<List1<NamedArg<Binder>>> {
     let ai2 = apply_attrs(ctx, attrs, ai)?;
-    Ok(bs.map(|b| set_tactic_attr(attrs, set_arg_info(ai2.clone(), b))))
+    Ok(bs.map(|mut b| {
+        b.set_arg_info(ai2.clone());
+        set_tactic_attr(attrs, b)
+    }))
 }
 
 /* -------------------------------------------------------------------------- */
