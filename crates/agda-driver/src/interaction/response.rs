@@ -1,0 +1,165 @@
+//! Mirrors `Agda.Interaction.Response` and `Agda.Interaction.Response.Base`.
+//!
+//! One [`Response`] is one thing Agda tells the editor.  Upstream the type is
+//! parameterised over `tcErr`/`tcWarning` so that `Response.Base` can be
+//! compiled before the type checker; the TCM-aware aliases in
+//! `Agda.Interaction.Response` then instantiate it.  Here there is no type
+//! checker yet at all, so the parameters are instantiated with *rendered
+//! text* — see below.
+//!
+//! # Deviation from the Haskell original
+//!
+//! Two kinds of payload cannot be carried faithfully today, and they are
+//! treated differently on purpose.
+//!
+//! **Already-rendered text.**  Wherever upstream carries a `TCErr`,
+//! `TCWarning` or `DocTree` that the frontends immediately turn into a string
+//! (via `prettyError`, `prettyTCWarnings'`, `treeToTextNoAnn`), this port
+//! carries the `String`.  The encoders do exactly what upstream's do; only
+//! the *producer* of the text is missing, and it is missing in a way the
+//! caller cannot get wrong — you have to hand over a real message.  The one
+//! thing lost is the annotated (`treeToTextWithAnn`) rendering of the info
+//! buffer, which needs `Agda.Utils.DocTree`; that is `--color=never`
+//! behaviour, i.e. a cosmetic loss, never a wrong answer.
+//!
+//! **Structured internal syntax.**  Wherever upstream carries reified
+//! internal syntax — `OutputForm`/`OutputConstraint` (constraints, goals),
+//! `A.Expr` (normal forms, inferred types), `I.Telescope`/`I.Type` (module
+//! contents, search-about hits), `WhyInScopeData`, `ResponseContextEntry` —
+//! the variant is **not ported at all**.  A placeholder would let a caller
+//! emit a syntactically valid but *wrong* goal list, and a wrong goal list is
+//! worse for the user than no goal list.  The parked variants are:
+//! `Info_Constraints`, `Info_AllGoalsWarnings`, `Info_ModuleContents`,
+//! `Info_SearchAbout`, `Info_WhyInScope`, `Info_NormalForm`,
+//! `Info_InferredType`, `Info_Context` and `Info_GoalSpecific` (with its
+//! whole `GoalDisplayInfo`/`GoalTypeAux`/`ResponseContextEntry` subtree).
+//! [`crate::interaction::interaction_top`] reports the commands that would
+//! need them as [`crate::interaction::interaction_top::Unimplemented`].
+
+use crate::interaction::base::{
+    CompilerBackend, HighlightingMethod, ModuleToSource,
+};
+use crate::interaction::highlighting::precise::{HighlightingInfo, TokenBased};
+use agda_syntax::common::InteractionId;
+use agda_syntax::concrete::Expr;
+
+/// `Response_boot`: one message to the editor.
+#[derive(Clone, Debug)]
+#[allow(non_camel_case_types)]
+pub enum Response {
+    /// New highlighting information for the current file.
+    Resp_HighlightingInfo(
+        HighlightingInfo,
+        RemoveTokenBasedHighlighting,
+        HighlightingMethod,
+        ModuleToSource,
+    ),
+    Resp_Status(Status),
+    /// `Resp_JumpToError file position`.
+    Resp_JumpToError(String, u32),
+    Resp_InteractionPoints(Vec<InteractionId>),
+    Resp_GiveAction(InteractionId, GiveResult),
+    /// The printed clauses of a case split.
+    Resp_MakeCase(InteractionId, MakeCaseVariant, Vec<String>),
+    /// Solutions for one or more meta-variables.
+    Resp_SolveAll(Vec<(InteractionId, Expr)>),
+    Resp_Mimer(InteractionId, Option<String>),
+    Resp_DisplayInfo(DisplayInfo),
+    /// `Resp_RunningInfo debugLevel message`.
+    ///
+    /// Upstream the message is a `DocTree`; see the module docs.
+    Resp_RunningInfo(i32, String),
+    Resp_ClearRunningInfo,
+    /// Clear highlighting of the given kind.
+    Resp_ClearHighlighting(TokenBased),
+    /// Sent when an abort command has completed successfully.
+    Resp_DoneAborting,
+    /// Sent when an exit command is about to be completed.
+    Resp_DoneExiting,
+}
+
+/// Should token-based highlighting be removed in conjunction with the
+/// application of new highlighting (to reduce the risk of flicker)?
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RemoveTokenBasedHighlighting {
+    /// Yes, remove all token-based highlighting from the file.
+    RemoveHighlighting,
+    /// No.
+    KeepHighlighting,
+}
+
+/// There are two kinds of "make case" command.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MakeCaseVariant {
+    Function,
+    ExtendedLambda,
+}
+
+/// `DisplayInfo_boot`: info to display at the end of an interactive command.
+///
+/// See the module docs for the nine parked variants.
+#[derive(Clone, Debug)]
+#[allow(non_camel_case_types)]
+pub enum DisplayInfo {
+    /// `Info_CompilationOk backend warnings errors`.
+    ///
+    /// The two lists are the rendered `tcWarnings`/`nonFatalErrors` of
+    /// upstream's `WarningsAndNonFatalErrors`.
+    Info_CompilationOk(CompilerBackend, Vec<String>, Vec<String>),
+    /// The elapsed CPU time of a command, in milliseconds.
+    ///
+    /// Upstream's `CPUTime` is a `newtype` over `Integer` picoseconds with a
+    /// `Pretty` instance that renders milliseconds; `agda_utils::time` is not
+    /// wired into this crate, so the response carries the milliseconds the
+    /// instance would have printed.
+    Info_Time(i64),
+    Info_Error(InfoError),
+    Info_Intro_NotFound,
+    Info_Intro_ConstructorUnknown(Vec<String>),
+    /// Either an error or a success, depending on whether a
+    /// [`Response::Resp_GiveAction`] accompanies it.  (Upstream TODO: split.)
+    Info_Auto(String),
+    /// `Info_Version`, carrying the version string.
+    ///
+    /// Upstream reads the global `versionWithCommitInfo`; the port passes it
+    /// in, because this crate deliberately has no opinion about what version
+    /// it claims to be (see `agda-cli`'s `print_version`).
+    Info_Version(String),
+}
+
+/// `Info_Error_boot`: errors that go into [`DisplayInfo::Info_Error`].
+#[derive(Clone, Debug)]
+#[allow(non_camel_case_types)]
+pub enum InfoError {
+    /// `Info_GenericError err`, pre-rendered: the error message, and the
+    /// warnings `getAllWarningsOfTCErr` found attached to it.
+    Info_GenericError { error: String, warnings: Vec<String> },
+    /// `Info_CompilationError warnings`, pre-rendered.
+    Info_CompilationError(Vec<String>),
+    Info_HighlightingParseError(InteractionId),
+    Info_HighlightingScopeCheckError(InteractionId),
+}
+
+/// Status information.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Status {
+    /// Are implicit arguments displayed?
+    pub show_implicit_arguments: bool,
+    /// Are irrelevant arguments displayed?
+    pub show_irrelevant_arguments: bool,
+    /// Has the module been successfully type checked?
+    pub checked: bool,
+}
+
+/// The result of a "give".
+///
+/// From `agda2-mode.el`: for `Give_String s` the goal is replaced by `s`;
+/// otherwise the text inside the goal is retained, parenthesised iff the
+/// result is `Give_Paren`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(non_camel_case_types)]
+pub enum GiveResult {
+    Give_String(String),
+    Give_Paren,
+    Give_NoParen,
+}
