@@ -386,15 +386,36 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::ScopeCheck) {
         return o;
     }
-    let _ = &module;
+    let checked = match scope_check(inv, abs.as_path(), &module) {
+        Ok(c) => c,
+        Err(Scoped::Rendered(text)) => {
+            return Outcome::Failed {
+                text,
+                error: AgdaError::TCMError,
+            }
+        }
+        Err(Scoped::Incomplete(detail)) => {
+            return Outcome::unsupported(Stage::ScopeCheck, detail)
+        }
+        Err(Scoped::Missing) => return Outcome::unsupported(Stage::ScopeCheck, SCOPE_CHECKER_MISSING),
+    };
+
     if inv.ragda.dump == Some(Dump::Ast) {
-        return Outcome::unsupported(Stage::ScopeCheck, SCOPE_CHECKER_MISSING);
+        return Outcome::Ok {
+            stdout: crate::dump::render_with_notes(
+                Dump::Ast.flag(),
+                file,
+                &crate::dump::scope_notes(&checked),
+                &crate::dump::ast_lines(&checked),
+            ),
+        };
     }
 
     // ---- typecheck --------------------------------------------------------
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
+    let _ = &checked;
     Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
 }
 
@@ -415,8 +436,8 @@ const LEXER_MISSING: &str = "the lexer is not in this build \
 const PARSER_MISSING: &str = "the parser is not in this build \
      (agda_syntax::parser::grammar::module_parser; rebuild with --features parser, \
      which needs agda-syntax to compile -- see port/parser-reconciliation)";
-const SCOPE_CHECKER_MISSING: &str = "the scope checker is not wired up \
-     (agda_syntax::scope; rebuild with --features scope)";
+const SCOPE_CHECKER_MISSING: &str = "the scope checker is not in this build \
+     (agda_syntax::translation::concrete_to_abstract; rebuild with --features scope)";
 const TYPECHECKER_MISSING: &str = "there is no type checker yet \
      (agda_tc; see docs/TYPECHECKER-DESIGN.md)";
 
@@ -437,6 +458,230 @@ enum Parsed {
     /// The parser is not linkable yet; see [`PARSER_MISSING`].
     Missing,
 }
+
+/// Why scope checking did not produce abstract syntax.
+///
+/// Three arms rather than [`Lexed`]'s two, and the extra one is the whole
+/// point of this stage's error handling.  `ScopeError` mixes two things that
+/// the exit-code contract must keep apart:
+///
+/// * **A real diagnostic.**  `NotInScope`, `ClashingDefinition`,
+///   `AmbiguousName`, … — Agda would reject this program too, so we render an
+///   Agda-shaped error and exit 42.  That is [`Scoped::Rendered`].
+/// * **A gap in the port.**  `ScopeError::Unsupported` says in so many words
+///   "this module has not been taught this construct", and the same is true
+///   of a `NotInScope` raised only because an `import` could not be resolved
+///   and the imported module was treated as empty.  Reporting either as a
+///   diagnostic would be a wrong answer dressed as a right one, which is the
+///   one thing the conformance harness must never be handed, so both become
+///   [`Scoped::Incomplete`] and exit 86 with the `unimplemented` marker.
+#[allow(dead_code)] // The first two arms need `--features scope`.
+#[derive(Debug)]
+enum Scoped {
+    /// A real scope error, rendered as Agda renders it.
+    Rendered(String),
+    /// The scope checker ran and did not finish the job.  One line of
+    /// English, for the `unimplemented` marker.
+    Incomplete(String),
+    /// The scope checker is not linked in; see [`SCOPE_CHECKER_MISSING`].
+    Missing,
+}
+
+/// Everything one scope check produced, with the `ScopeM` itself dropped.
+///
+/// `ScopeM` borrows the [`ImportResolver`], so it cannot outlive
+/// [`scope_check`]; the three fields a caller can still use are lifted out.
+///
+/// [`ImportResolver`]: agda_syntax::scope::monad::ImportResolver
+#[cfg(feature = "scope")]
+pub struct Checked {
+    /// `TopLevelInfo`: the abstract declarations and the scope they were
+    /// checked in.
+    pub info: agda_syntax::translation::concrete_to_abstract::TopLevelInfo,
+    /// `stTCWarnings`, filtered to the scope checker's own.
+    ///
+    /// Collected and **not printed**.  Agda prints its scope warnings on
+    /// stdout, but rendering them needs the `Pretty` instances for the
+    /// warning payloads, which are not ported; printing approximations would
+    /// corrupt a stdout comparison.  A build that advertises a suite has to
+    /// deal with this — see `crate::conformance`, which advertises none.
+    pub warnings: Vec<agda_syntax::scope::monad::ScopeWarning>,
+    /// Modules an `import` named that the resolver could not find.  Non-empty
+    /// means this scope check was done against an incomplete scope.
+    pub unresolved_imports: Vec<agda_syntax::concrete::name::QName>,
+    /// `(module name, why)` for every load [`crate::imports`] gave up on,
+    /// including ones a *transitively* imported module asked for.  A superset
+    /// of `unresolved_imports`, which names only this file's own imports.
+    pub import_failures: Vec<(String, String)>,
+}
+
+/// The type the scope stage produces when it cannot run: uninhabited, as
+/// [`NoModule`] is.
+#[cfg(not(feature = "scope"))]
+pub enum NoChecked {}
+
+/// `scopeCheckModule`: resolve every name and produce abstract syntax.
+///
+/// Upstream this is `Agda.Interaction.Imports.createInterface`'s middle,
+/// `toAbstract (TopLevel …)` run in `TCM`.  Here the state is a [`ScopeM`],
+/// which needs one service this binary has to supply: an
+/// [`ImportResolver`].  [`crate::imports::FileImports`] is it — see there for
+/// where it looks and what it does not do — and [`Scoped::Incomplete`] for
+/// what an import it cannot load costs and how that is kept honest.
+///
+/// [`ScopeM`]: agda_syntax::scope::monad::ScopeM
+/// [`ImportResolver`]: agda_syntax::scope::monad::ImportResolver
+#[cfg(feature = "scope")]
+fn scope_check(
+    inv: &Invocation,
+    input: &std::path::Path,
+    m: &ParsedModule,
+) -> Result<Checked, Scoped> {
+    use agda_syntax::scope::monad::{ScopeError, ScopeM};
+    use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+
+    let mut imports = crate::imports::FileImports::new(&inv.agda.include_paths, input, &m.name);
+    let mut sm = ScopeM::new(&mut imports);
+    let result = scope_check_module(&mut sm, m);
+    let unresolved = std::mem::take(&mut sm.unresolved_imports);
+    let warnings = std::mem::take(&mut sm.warnings);
+    drop(sm);
+    let failures = std::mem::take(&mut imports.failures);
+
+    // The one load the *scope checker* asks for rather than the program:
+    // `importPrimitives` probes for `Agda.Primitive` on every file, and when
+    // it is not there it synthesises the sorts instead (see
+    // `concrete_to_abstract::import_primitives`).  So its failure is already
+    // compensated and must not count as a reason a name went missing — if it
+    // did, then with no `Agda.Primitive` on the include path *every* scope
+    // error would be excused and exit 86, and the 42 arm would be dead.
+    //
+    // A file that writes `open import Agda.Primitive` itself is unaffected:
+    // that import goes through `scopeCheckImport`, which records it in
+    // `ScopeM::unresolved_imports`, which is consulted separately.
+    let blameable: Vec<(String, String)> = failures
+        .iter()
+        .filter(|(n, _)| n != "Agda.Primitive")
+        .cloned()
+        .collect();
+
+    match result {
+        Ok(info) => Ok(Checked {
+            info,
+            warnings,
+            unresolved_imports: unresolved,
+            import_failures: failures,
+        }),
+        // Not a gap in the port: this file really is ill-scoped.
+        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
+            Err(Scoped::Rendered(scope_diagnostic(&e).to_string()))
+        }
+        Err(ScopeError::Unsupported(_, what)) => Err(Scoped::Incomplete(format!(
+            "{what} (agda_syntax::translation::concrete_to_abstract)"
+        ))),
+        Err(e) => Err(Scoped::Incomplete(format!(
+            "{e}, but only because {}: an import that could not be loaded is \
+             treated as an empty module (crate::imports)",
+            why_unresolved(&unresolved, &blameable)
+        ))),
+    }
+}
+
+/// One line naming each import that could not be loaded, and why.
+///
+/// The reason matters: "no such file on the include path" is a missing `-i`,
+/// while "…: Not in scope: x" is a gap in *this* port that happened to show up
+/// one module away.  Without it every blocked file looks the same.
+///
+/// Direct imports first, because they are the ones the file names; a purely
+/// transitive failure falls back to the resolver's own list.
+#[cfg(feature = "scope")]
+fn why_unresolved(
+    unresolved: &[agda_syntax::concrete::name::QName],
+    failures: &[(String, String)],
+) -> String {
+    let named = |name: String| match failures.iter().find(|(n, _)| *n == name) {
+        Some((_, why)) => format!("{name} ({why})"),
+        None => name,
+    };
+    if unresolved.is_empty() {
+        return failures
+            .iter()
+            .map(|(n, why)| format!("{n} ({why}), imported indirectly,"))
+            .collect::<Vec<_>>()
+            .join(" and ");
+    }
+    unresolved
+        .iter()
+        .map(|q| named(q.to_string()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Is this error the port's fault rather than the program's?
+///
+/// Two cases, and no others: the scope checker said so itself
+/// (`ScopeError::Unsupported`), or a name went missing because a module it
+/// should have come from did.  Every other `ScopeError` is a genuine
+/// rejection.
+///
+/// The second case looks at *both* lists, and the difference is load-bearing.
+/// `unresolved` holds only this file's own `import`s; `failures` holds every
+/// module anywhere in the transitive closure that [`crate::imports`] gave up
+/// on.  A file that imports `B`, where `B` re-exports `C` and `C` is the one
+/// that failed, is missing `C`'s names with an empty `unresolved` — and
+/// calling that a diagnostic would be blaming the program for our gap one
+/// module away.  Measured over `~/agda/test/Succeed`: 43 files.
+///
+/// It is still narrow in the other direction: only the errors an *absent*
+/// module can cause.  A `ClashingDefinition` in a file that also imports
+/// something is still a clash, so it still exits 42.
+#[cfg(feature = "scope")]
+fn blames_the_port(
+    e: &agda_syntax::scope::monad::ScopeError,
+    unresolved: &[agda_syntax::concrete::name::QName],
+    failures: &[(String, String)],
+) -> bool {
+    use agda_syntax::scope::monad::ScopeError;
+    match e {
+        ScopeError::Unsupported(..) => true,
+        ScopeError::NotInScope(_)
+        | ScopeError::NoSuchModule(_)
+        | ScopeError::AmbiguousName(..)
+        | ScopeError::AmbiguousModule(..) => !unresolved.is_empty() || !failures.is_empty(),
+        _ => false,
+    }
+}
+
+/// A `ScopeError` as Agda prints it: `FILE:RANGE: error: [ErrorName]` and the
+/// message.
+///
+/// The `ErrorName` is `ScopeError::name`, which is the upstream `TypeError`
+/// constructor, so it matches the bracketed tag in `test/Fail/*.err`.  The
+/// *body* is this port's own wording and is not expected to match upstream's
+/// yet; that is a `Fail`-suite conformance job, not this one.
+#[cfg(feature = "scope")]
+fn scope_diagnostic(e: &agda_syntax::scope::monad::ScopeError) -> Diagnostic {
+    let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
+    Diagnostic::new(location, e.name(), e.to_string())
+}
+
+#[cfg(not(feature = "scope"))]
+fn scope_check(
+    _inv: &Invocation,
+    _input: &std::path::Path,
+    _m: &ParsedModule,
+) -> Result<NoChecked, Scoped> {
+    Err(Scoped::Missing)
+}
+
+/// Whatever the parse stage yields in this build: the real concrete `Module`,
+/// or the uninhabited [`NoModule`].  Lets the scope stage have one signature.
+#[cfg(feature = "parser")]
+pub type ParsedModule = agda_syntax::concrete::Module;
+
+#[cfg(not(feature = "parser"))]
+pub type ParsedModule = NoModule;
 
 /// Split a literate file into its layers and extract the Agda code.
 ///
@@ -693,6 +938,126 @@ mod tests {
             }
             o => panic!("expected Unsupported, got {o:?}"),
         }
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* The scope stage                                                   */
+    /* ---------------------------------------------------------------- */
+
+    /// Scope-check a fixture the way [`run`] does.
+    ///
+    /// The input path is in a directory that does not exist, so the resolver
+    /// has nothing to find and every `import` is unresolved — which is the
+    /// case these tests are about.
+    #[cfg(feature = "scope")]
+    fn check(src: &str) -> Result<Checked, Scoped> {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        let text = agda_utils::utf8::decode_text(src.as_bytes()).expect("valid UTF-8");
+        let m = module_parser(Lexer::for_source(&text)).expect("the fixture parses");
+        let i = inv(&["-i/nonexistent-ragda-scope-fixture"]);
+        scope_check(
+            &i,
+            std::path::Path::new("/nonexistent-ragda-scope-fixture/F.agda"),
+            &m,
+        )
+    }
+
+    #[cfg(feature = "scope")]
+    #[test]
+    fn a_well_scoped_file_produces_abstract_syntax() {
+        let c = check("module M where\npostulate A : Set\n").expect("checks");
+        assert!(!c.info.decls.is_empty());
+        assert!(c.unresolved_imports.is_empty());
+        let lines = crate::dump::ast_lines(&c);
+        assert_eq!(lines[0].kind, "Module");
+        assert!(
+            lines.iter().any(|l| l.detail.contains("M.A")),
+            "the resolved name should be in the dump: {lines:?}"
+        );
+    }
+
+    /// The exit-code contract's sharp edge: a name that is really out of scope
+    /// is a *diagnostic* (42), not an unimplemented stage (86).
+    ///
+    /// Also the regression test for the `Agda.Primitive` exemption in
+    /// [`scope_check`]: `check` runs with no include path, so
+    /// `importPrimitives`' probe fails on every fixture here.  Were that
+    /// counted as a reason a name went missing, this test would see 86 and
+    /// the 42 arm would be unreachable for anyone without the primitive
+    /// library on disk.
+    #[cfg(feature = "scope")]
+    #[test]
+    fn an_out_of_scope_name_is_a_diagnostic_and_not_an_unimplemented_stage() {
+        match check("module M where\nf : Nope\nf = f\n") {
+            Err(Scoped::Rendered(text)) => {
+                assert!(text.contains("error: [NotInScope]"), "{text}");
+                // One diagnostic, Agda-shaped: header line then the message.
+                assert!(text.lines().count() >= 2, "{text}");
+            }
+            other => panic!(
+                "expected a rendered diagnostic, got {}",
+                match other {
+                    Ok(_) => "a successful check".to_owned(),
+                    Err(Scoped::Incomplete(d)) => format!("unimplemented: {d}"),
+                    Err(Scoped::Missing) => "Missing".to_owned(),
+                    Err(Scoped::Rendered(_)) => unreachable!(),
+                }
+            ),
+        }
+    }
+
+    /// The other side of the same edge: a name that is missing only because an
+    /// `import` could not be resolved must *not* be reported as a diagnostic,
+    /// because Agda would have found it.  86, with the reason named.
+    #[cfg(feature = "scope")]
+    #[test]
+    fn a_name_lost_to_an_unresolvable_import_is_not_a_diagnostic() {
+        match check("module M where\nopen import Agda.Builtin.Nat\nx : Nat\nx = x\n") {
+            Err(Scoped::Incomplete(detail)) => {
+                assert!(detail.contains("Agda.Builtin.Nat"), "{detail}");
+                // The marker is one line; see `unimplemented_line`.
+                assert_eq!(detail.lines().count(), 1, "{detail}");
+            }
+            other => panic!(
+                "expected Incomplete, got {}",
+                match other {
+                    Ok(_) => "a successful check",
+                    Err(Scoped::Rendered(_)) => "a diagnostic",
+                    Err(Scoped::Missing) => "Missing",
+                    Err(Scoped::Incomplete(_)) => unreachable!(),
+                }
+            ),
+        }
+    }
+
+    /// A clash is a clash even in a file that also imports something: the
+    /// import escape hatch is narrow on purpose.
+    #[cfg(feature = "scope")]
+    #[test]
+    fn an_unresolved_import_does_not_excuse_an_unrelated_error() {
+        use agda_syntax::concrete::name::{simple_name, QName as CQName};
+        use agda_syntax::scope::monad::ScopeError;
+        let unresolved = vec![CQName::QName(simple_name("Whatever"))];
+        let clash = ScopeError::ClashingModule(
+            agda_syntax::abstract_syntax::name::ModuleName::none(),
+            agda_syntax::abstract_syntax::name::ModuleName::none(),
+        );
+        assert!(!blames_the_port(&clash, &unresolved, &[]));
+        assert!(!blames_the_port(&clash, &[], &[]));
+        let missing = ScopeError::NotInScope(CQName::QName(simple_name("x")));
+        assert!(blames_the_port(&missing, &unresolved, &[]));
+        assert!(!blames_the_port(&missing, &[], &[]));
+        assert!(blames_the_port(
+            &ScopeError::Unsupported(agda_syntax::position::Range::None, "nope"),
+            &[],
+            &[]
+        ));
+        // A failure one module away, with nothing wrong with this file's own
+        // imports, still blames the port.
+        let indirect = [("C".to_owned(), "no such file".to_owned())];
+        assert!(blames_the_port(&missing, &[], &indirect));
+        assert!(!blames_the_port(&clash, &[], &indirect));
     }
 
     /// Byte-for-byte against `agda Bad.txt` (2.9.0).
