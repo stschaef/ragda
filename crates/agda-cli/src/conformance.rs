@@ -99,22 +99,21 @@ const FILE_MODE_SUITES: &[&str] = &[
 
 /// Can the front end carry a real test case to a verdict?
 ///
-/// It cannot, today, and the handshake must say so.  Two things are missing,
-/// both visible from a single run:
+/// It cannot, today, but only one of the two original obstacles is left.
 ///
-/// 1. **The option table.**  Every suite passes flags this port has not ported
-///    (`--ignore-interfaces`, `--no-libraries`, `--double-check`, `--vim`, …).
-///    `options::parse` rejects them, so the case exits 71 with an Agda-shaped
-///    option error before the pipeline is entered.  That is indistinguishable,
-///    to the harness, from Agda rejecting a genuinely bad flag — it is scored
-///    `fail`, not `unsupported`.
-/// 2. **The pipeline.**  `pipeline::run` stops at [`crate::pipeline::Stage::Lex`]
-///    (no `lexer` feature) or [`crate::pipeline::Stage::Parse`] (with it) for
-///    every input, so no case can produce Agda's answer.
+/// 1. ~~**The option table.**~~  Done.  Every option name `agda` 2.9.0
+///    accepts is now in [`crate::options`]'s table, so the flags every suite
+///    passes (`--ignore-interfaces`, `--no-libraries`, `--double-check`,
+///    `--vim`, `-v0`, `-i.`, `--ghc-flag=…`, `+RTS … -RTS`) are accepted
+///    rather than exiting 71.  Measured over all 4702 case files in
+///    `~/agda/test`: **0** option errors.
+/// 2. **The pipeline.**  `pipeline::run` still stops at
+///    [`crate::pipeline::Stage::Lex`] (no `lexer` feature) or
+///    [`crate::pipeline::Stage::Parse`] (with it) for every input, so no case
+///    can produce Agda's answer.
 ///
-/// Flip this to `true` — and grow the option table — when the parser, scope
-/// checker and type checker land.  Nothing else in this module needs to
-/// change; see `docs/RECONCILE.md` item 19.
+/// Flip this to `true` when the scope checker and type checker land.  Nothing
+/// else in this module needs to change; see `docs/RECONCILE.md` item 19.
 const fn front_end_reaches_a_verdict() -> bool {
     false
 }

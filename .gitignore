@@ -10,3 +10,4 @@
 # Built by tools/oracle/build.sh; 78 MB, links against the Agda library in
 # ~/agda/dist-newstyle and so is machine-specific. Rebuild, do not commit.
 /tools/oracle/bin/
+.claude/
