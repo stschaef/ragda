@@ -340,7 +340,9 @@ fn nice_decls<A>(
             }
         }
         match result {
-            Err(e) => Err(ScopeError::NicifierError(Box::new(e))),
+            // `NiceResult`'s error is already boxed: `DeclarationException` is
+            // >=648 bytes, so the nicifier boxes it to keep its `Ok` path cheap.
+            Err(e) => Err(ScopeError::NicifierError(e)),
             Ok(nds) => k(sm, nds),
         }
     })
