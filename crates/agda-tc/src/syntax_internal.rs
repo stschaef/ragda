@@ -2020,6 +2020,24 @@ impl Terms {
     #[track_caller]
     pub fn spine(&self, id: TermId) -> &[Elim] {
         let n = self.node(id);
+        // # Bug fix, Wave 4
+        //
+        // `b` is the elims *start* only for the tags that have a spine
+        // (`Var`/`Def`/`Con`/`MetaV`/`Dummy`).  A `Lam` or a `Pi` stores the
+        // binder's `Symbol` index there instead, and `Lit`/`Sort`/`Level`/
+        // `DontCare` store nothing.  All of them have `len == 0`, so the slice
+        // is empty either way — but `&slab[start..start]` still panics when
+        // `start > slab.len()`, which is exactly what happens as soon as a
+        // binder's symbol index outruns the tier's elims slab.
+        //
+        // `meta_vars::all_metas_in` walks *every* term node and asks for its
+        // spine unconditionally, so this fired on five files of
+        // `test/Succeed` (`range start index 29 out of range for slice of
+        // length 18`).  Fixing it here rather than at that one call site fixes
+        // every caller, and costs one already-loaded comparison.
+        if n.len == 0 {
+            return &[];
+        }
         self.elims(
             Tier::of(id.raw()),
             Elims {
@@ -2035,6 +2053,11 @@ impl Terms {
     pub fn sort_spine(&self, id: SortId) -> &[Elim] {
         self.check_live(id.raw());
         let n = self.tier(id.raw()).nodes[id.index()];
+        // Same fix as [`Terms::spine`]: only `MetaS` and `DefS` have a spine,
+        // and the other tags' `b` field means something else.
+        if n.len == 0 {
+            return &[];
+        }
         self.elims(
             Tier::of(id.raw()),
             Elims {

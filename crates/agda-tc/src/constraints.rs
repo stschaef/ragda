@@ -606,10 +606,13 @@ fn solve_unblock(tc: &mut Tc<'_>, m: MetaId) -> TCM<()> {
     }
     match tc.st.meta(m).instantiation.clone() {
         MetaInstantiation::BlockedConst(t) => crate::meta_vars::assign_term(tc, m, &[], t.get()),
-        // Solving a postponed type-checking problem is `Rules/*.hs` (Wave 4);
-        // see `TypeCheckingProblem`'s defunctionalisation note.
-        MetaInstantiation::PostponedTypeCheckingProblem(_) => {
-            pattern_violation(Blocker::UnblockOnMeta(m))
+        // Wave 4: `Rules/*.hs` is here now, so the problem can actually be run.
+        // This is the only line of `constraints.rs` the elaborator touches; the
+        // dispatcher itself lives in `rules::check_type_checking_problem`,
+        // because the problem is plain data (`TypeCheckingProblem`'s
+        // defunctionalisation note).
+        MetaInstantiation::PostponedTypeCheckingProblem(p) => {
+            crate::rules::solve_postponed(tc, m, p)
         }
         MetaInstantiation::InstV(_) | MetaInstantiation::OpenMeta(_) => {
             crate::monad::base::impossible()
