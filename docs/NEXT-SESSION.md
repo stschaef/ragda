@@ -43,33 +43,52 @@ The **front end is done and measured**, not merely written:
 | option parsing | 214 long names, **0 unrecognised**, exit-71 failures 4384 -> **0** |
 | `Token` / `Literal` | 352 -> **64** bytes / 320 -> **32** bytes |
 
-The **type checker has Waves 0 and 1** (`docs/TYPECHECKER-DESIGN.md` §5):
-`free`, `compiled_clause` (types), `positivity::occurrence`, a `pretty`
-skeleton, the **TCM monad + undo journal**, `substitute`, `telescope`,
-`dialect::DialectPolicy`, and the `arena-paranoia` validation mode. 171 tests
-(175 with paranoia).
+The **type checker has Waves 0 through 3** (`docs/TYPECHECKER-DESIGN.md` §5):
+`free`, `compiled_clause`, `positivity::occurrence`, `pretty`, the **TCM monad
++ undo journal**, `substitute`, `telescope`, `dialect::DialectPolicy`, the
+`arena-paranoia` mode, **`reduce`** (one explicit-stack machine),
+`patterns::match`, and the solver core —
+`conversion/{mod,atom,elims,sorts,levels,cubical}`, `meta_vars`,
+`meta_vars::occurs`, `constraints`. **269 tests** (273 with paranoia).
 
-**Nothing type-checks an Agda program yet.** `ragda` reads, de-literates,
-lexes and parses, then reports `unimplemented: scope-check` (exit 86).
+The **scope checker works**: `scope/monad.rs` and
+`translation/concrete_to_abstract.rs` produce `TopLevelInfo { decls, scope }`.
+916 of 1959 parsed `Succeed` files scope-check (46.8%), or **89.5%** of those
+not blocked by an unresolvable import (the sweep runs with `NoImports`).
+
+**Nothing type-checks an Agda program yet** — Wave 4 (the rule files) is what
+remains, and §5 says it is the highly parallel wave: one agent per file over
+`Rules/{Term,Application,LHS,LHS/Unify,Def,Data,Record,Builtin,Decl}.hs`, then
+`Coverage`, `Positivity`, `Termination/*`, `InstanceArguments`, `Serialise`,
+`Interface`.
 
 ## Do these next
 
-1. **Wave 2, `reduce`** — §4 of the design doc. §5: "on the critical path for
-   everything after it. Give it the strongest agent." One agent, not many; it
-   does not parallelise.
-2. **Wave 3** — `meta_vars`, `constraints`, `conversion`, `sorts`. §5 says
-   these four are mutually recursive: one agent, or one per file with a shared
-   design review.
-3. **`Scope.Monad` + `Translation.ConcreteToAbstract`** (5387 Haskell lines).
-   This is the largest unported front-end module and **it is absent from §5's
-   wave plan entirely** — there is no `Translation/` directory. It is what
-   stands between us and a working scope-check stage. The monad is ready for
-   it: `monad/base.rs`'s `a_scope_checker_can_use_the_monad` pins that an
-   empty `TCState` suffices and that `TypeError::ScopeError` needs no interned
-   name. Suggested entry point:
-   `scope_check_module(&mut TCM, &concrete::Module) -> Result<abstract_syntax::Module, TypeError>`.
-   Watch the dependency direction: `agda-syntax` does not depend on `agda-tc`.
-4. **Wave 4** — the rule files. Highly parallel, one agent per file.
+1. **Wave 4, the rule files** — §5 calls this the highly parallel wave, one
+   agent per file. Start with `Rules/Term.hs` and `Rules/Application.hs`, and
+   do §3.6's defunctionalisation of `TypeCheckingProblem` FIRST: §5 lists it
+   under "start early, do not leave to the end" because it constrains
+   `Rules/Application.hs`'s signature. Then `LHS`, `LHS/Unify`, `Def`, `Data`,
+   `Record`, `Builtin`, `Decl`, then `Coverage`, `Positivity`,
+   `Termination/*`, `InstanceArguments`, `Serialise`, `Interface`.
+2. **`Monad/Builtin.hs`** — several Wave 2/3 features are implemented but
+   inert without it: the nat literal/`suc` duality needs
+   `set_nat_constructors`, the cubical shortcuts need `set_cubical_names`, and
+   the `Level` primitives need the builtin table.
+3. **§3.2's meta path compression** — the chains pruning creates are still
+   walked rather than compressed. `instantiate` lives in `reduce.rs` and the
+   `Undo::MetaInstantiation` record already exists, so it is small and
+   self-contained.
+4. **Import resolution** — the scope checker runs with `NoImports`, which is
+   the whole difference between its 46.8% and 89.5% figures. A resolver that
+   finds a module on the include path, with a cycle guard and a cache, closes
+   that gap.
+5. **The mixfix parser does not memoise.** `Issue1108.agda` and
+   `Issue1904.agda` (2000-4000 element operator chains) do not finish in ten
+   minutes in release; upstream uses `Agda.Utils.Parser.MemoisedCPS` and the
+   port does not. `Issue1108-2.agda` (one 37 kB line) overflows the parser
+   stack separately.
+
 
 Beyond the type checker, **858 test cases sit behind three subsystems nobody
 has touched**: interaction mode (585 cases, ~8.5k lines), the compiler
