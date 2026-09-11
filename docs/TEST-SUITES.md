@@ -666,9 +666,17 @@ suites: Succeed Fail
 A binary that does not answer gets every case classified `unsupported` — it is
 still executed, so the run still carries real time and peak-RSS numbers, unless
 `--fast-unsupported` is given. `--reference` and `--assume-capable` bypass the
-handshake. Per-case, `unsupported` is also inferred from exit code 3 or from
-"not implemented"-style text in the output; that inference is *never* applied to
-a `--reference` run.
+handshake. Per-case, `unsupported` is also inferred from exit code **86** —
+`RagdaError::Unimplemented` in `crates/agda-cli/src/exit_code.rs`, paired with 87
+for the `--max-heap-mb` budget; RECONCILE item 19 settled this against the
+harness's earlier 3 — or from "not implemented"-style text in the output; that
+inference is *never* applied to a `--reference` run.
+
+`ragda` answers the handshake today with an empty `suites:` line: the front end
+stops before any case can reach a verdict, so nothing is claimed, and every case
+is reported `unsupported` with the reason `binary does not advertise suite X`.
+The one place to change when that stops being true is
+`front_end_reaches_a_verdict` in `crates/agda-cli/src/conformance.rs`.
 
 ### 9.3 Measurements
 

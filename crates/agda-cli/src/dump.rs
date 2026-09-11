@@ -196,7 +196,7 @@ pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Lin
             "TokQId",
             parts.iter().map(|(_, s)| s.as_str()).collect::<String>(),
         ),
-        Token::TokQual(q) => ("TokQual", format!("{:?}", q.token)),
+        Token::TokQual_(q) => ("TokQual", format!("{:?}", q.token)),
         Token::TokLiteral(l) => ("TokLiteral", format!("{l:?}")),
         Token::TokSymbol(sym, _) => ("TokSymbol", format!("{sym:?}")),
         Token::TokString(_, s) => ("TokString", s.clone()),

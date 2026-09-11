@@ -71,14 +71,28 @@ Nothing type-checks an Agda program yet. `ragda` reads a file and stops.
 2. **Wire `ragda` to the lexer.** The lexer is written and tested (it lexed 2.73M
    tokens across agda-stdlib and the Cubical library with zero errors) but sits
    behind an off-by-default `lexer` cargo feature because `agda-syntax` did not
-   compile. Turn it on, implement the conformance harness's
-   `--conformance-capabilities` handshake, and settle the exit-code conflict
-   (RECONCILE item 19: the CLI uses 86 for "unimplemented", the harness expects
-   3 — either is fine, they must agree).
+   compile. Turn it on.
 
-   This is the highest-value item after (1), because it converts
-   `0 / 4554 unsupported` into a real conformance number and lets the token
-   oracle diff us against real Agda across the whole corpus.
+   RECONCILE item 19 is **done**: the exit-code conflict is settled at **86**
+   (the harness moved; `ragda` did not), and `ragda --conformance-capabilities`
+   is implemented in `crates/agda-cli/src/conformance.rs`.
+
+   What is still needed to turn `0 / 4554 unsupported` into a real conformance
+   number, in order:
+
+   a. **The option table.** Every suite passes `--ignore-interfaces`,
+      `--no-libraries`, `--double-check` and (for `Succeed`) `--vim`, none of
+      which `options::parse` knows, so every case exits **71** with an option
+      error before the pipeline runs. Until this is fixed, advertising any
+      suite in the handshake would score ~4554 `fail`s for cases that are
+      really "not ported yet".
+   b. **The pipeline reaching a verdict** (lexer on, then parser).
+   c. Then flip `front_end_reaches_a_verdict()` in
+      `crates/agda-cli/src/conformance.rs`, which is the single place the
+      advertised suite list comes from.
+
+   This is the highest-value item after (1), and it also lets the token oracle
+   diff us against real Agda across the whole corpus.
 
 3. **Shrink `Name` and `QName`.** `abstract_syntax::name::Name` is **296 bytes**
    (two whole concrete names plus a `Fixity_`, inline) and `QName` is **320**.

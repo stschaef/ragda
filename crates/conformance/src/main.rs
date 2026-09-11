@@ -421,9 +421,22 @@ const UNSUPPORTED_MARKERS: [&str; 6] = [
     "not supported yet",
 ];
 
-/// Exit code by which `ragda` may report "unimplemented" (0, 1, 42, 71, 113 and
+/// Exit code by which `ragda` reports "unimplemented" (0, 1, 42, 71, 113 and
 /// 120 are taken by Agda itself, `docs/TEST-SUITES.md` §1.2).
-const UNSUPPORTED_EXIT_CODE: i32 = 3;
+///
+/// 86 is `RagdaError::Unimplemented` in `crates/agda-cli/src/exit_code.rs`,
+/// which is the definition of record: it is documented there, in
+/// `crates/agda-cli/src/pipeline.rs`, and in `ragda --help`, and it is paired
+/// with 87 for the `--max-heap-mb` budget.  This constant used to read 3;
+/// `docs/RECONCILE.md` item 19 settled the disagreement in favour of the side
+/// that had published the contract.
+const UNSUPPORTED_EXIT_CODE: i32 = 86;
+
+/// The codes upstream `agda` 2.9.0 itself returns (`docs/TEST-SUITES.md` §1.2).
+/// [`UNSUPPORTED_EXIT_CODE`] must not be one of them, or "not ported yet" and
+/// "ported and wrong" become indistinguishable.
+#[cfg(test)]
+const AGDA_EXIT_CODES: [i32; 6] = [0, 1, 42, 71, 113, 120];
 
 // ---------------------------------------------------------------------------
 // run
@@ -1127,11 +1140,32 @@ mod tests {
     fn unsupported_detection_reads_markers_and_exit_code() {
         let mut r = RunResult::spawn_failure("x".into());
         r.spawn_error = None;
-        r.exit_code = Some(3);
+        r.exit_code = Some(UNSUPPORTED_EXIT_CODE);
         assert!(unsupported_reason(&r).is_some());
         r.exit_code = Some(42);
         assert!(unsupported_reason(&r).is_none());
         r.stderr = "ragda: parser not implemented yet".into();
+        assert!(unsupported_reason(&r).is_some());
+    }
+
+    /// The whole point of a dedicated code: it must not be one Agda can return,
+    /// or `unsupported` and `fail` collapse into each other. Mirrors
+    /// `ragda_codes_are_disjoint_from_agdas` in `crates/agda-cli/src/exit_code.rs`.
+    #[test]
+    fn the_unsupported_code_is_not_one_of_agdas() {
+        assert!(!AGDA_EXIT_CODES.contains(&UNSUPPORTED_EXIT_CODE));
+        // Codes above 125 are claimed by POSIX shells (126, 127, 128+n).
+        assert!((2..=125).contains(&UNSUPPORTED_EXIT_CODE));
+    }
+
+    /// `ragda`'s marker line and this harness's markers must overlap, so that a
+    /// build which loses the exit code is still classified honestly.
+    #[test]
+    fn the_unimplemented_marker_line_is_recognised() {
+        let mut r = RunResult::spawn_failure("x".into());
+        r.spawn_error = None;
+        r.exit_code = Some(1);
+        r.stderr = "ragda: unimplemented: parse: the parser is not in this build".into();
         assert!(unsupported_reason(&r).is_some());
     }
 }

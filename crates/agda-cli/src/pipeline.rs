@@ -378,7 +378,15 @@ fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> 
         path: file,
         name: None,
     });
-    match agda_syntax::parser::parse_tokens(src, code) {
+    // `tokensParser` runs in `normalLexState` upstream, so no top-level
+    // layout block; `Lexer::new_expression` is that shape.  The registered
+    // `SrcFile` is threaded through so token positions carry the real path.
+    let lexer = agda_syntax::parser::lexer::Lexer::new_expression(
+        src,
+        code,
+        agda_syntax::parser::monad::ParseFlags::DEFAULT,
+    );
+    match agda_syntax::parser::grammar::tokens_parser(lexer) {
         Ok(tokens) => Ok(tokens
             .iter()
             .enumerate()

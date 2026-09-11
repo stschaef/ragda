@@ -39,13 +39,20 @@
 //! `ragda: unimplemented: <stage>: <detail>`, and exit 86.  The contract is
 //! spelled out in [`pipeline`].
 //!
+//! **The capability handshake.**  `ragda --conformance-capabilities` prints
+//! which upstream test suites this build claims and exits 0; see
+//! [`conformance`].  The harness credits a binary with nothing until it
+//! answers, because upstream `Succeed` cases pass on silence.
+//!
 //! # Options
 //!
 //! Everything under "Agda options" in `--help` behaves as the real flag does.
 //! Everything under "ragda-only options" is an addition of this port and has
-//! no counterpart in Agda; they are named `--dump-...`, `--max-heap-mb` and
-//! `--errors-to-stderr` so that they cannot be mistaken for Agda flags.
+//! no counterpart in Agda; they are named `--dump-...`, `--max-heap-mb`,
+//! `--errors-to-stderr` and `--conformance-capabilities` so that they cannot
+//! be mistaken for Agda flags.
 
+mod conformance;
 mod dump;
 mod exit_code;
 mod memory;
@@ -102,6 +109,17 @@ fn run() -> i32 {
     // use (`getProgName`); the port's own markers use `PROGRAM_NAME`.
     let program_name = inv.agda.program_name.clone();
     let errors = Stream::for_options(inv.ragda.errors_to_stderr);
+
+    // The conformance handshake answers and stops, before any other task and
+    // whatever else is on the command line: it is a question about the binary,
+    // not about a file.  It must exit 0 — the harness only believes an
+    // advertisement from a process that did (`conformance::render`).
+    if inv.ragda.conformance_capabilities {
+        print!("{}", conformance::render());
+        use std::io::Write as _;
+        let _ = std::io::stdout().flush();
+        return exit_code::SUCCESS;
+    }
 
     // A budget is worth installing before anything allocates in earnest.
     if let Some(mb) = inv.ragda.max_heap_mb {
@@ -287,6 +305,9 @@ ragda-only options (these are NOT Agda flags):
                           waiting to be OOM-killed
       --errors-to-stderr  send diagnostics to stderr; by default they go to
                           stdout, which is where Agda puts them
+      --conformance-capabilities
+                          print the conformance harness's handshake (which
+                          test suites this build claims) and stop
 
 Exit codes:
 
@@ -329,6 +350,7 @@ mod tests {
             "--dump-ast",
             "--max-heap-mb",
             "--errors-to-stderr",
+            conformance::FLAG,
         ] {
             let after = USAGE_BODY.split("ragda-only options").nth(1).unwrap();
             assert!(after.contains(f), "{f} is not in the ragda-only section");

@@ -71,9 +71,14 @@ So: the tree does **not** build end to end yet. Fixing item 21 is the first job.
    bytes, which inflates `Literal` (320) and `Token` (352). Boxing
    `LitQName` alone takes `Literal` to 32 bytes.
 3. `ragda` is not yet wired to the landed lexer — it is behind the
-   off-by-default `lexer` cargo feature. Wiring it, plus implementing the
-   harness's `--conformance-capabilities` handshake, is what turns
-   `0 / 4554` into a real conformance number.
+   off-by-default `lexer` cargo feature. The harness's
+   `--conformance-capabilities` handshake is now implemented
+   (`crates/agda-cli/src/conformance.rs`) and the exit-code conflict is settled
+   at 86 (RECONCILE item 19), but the handshake still advertises *no* suite:
+   every case exits 71 on unported flags before the pipeline runs. Wiring the
+   lexer, porting the option table, and then flipping
+   `front_end_reaches_a_verdict()` is what turns `0 / 4554` into a real
+   conformance number.
 4. The type checker is designed (`docs/TYPECHECKER-DESIGN.md`) and its core
    datatypes are written (`crates/agda-tc/src/syntax_internal.rs`), but no
    type checking is implemented.

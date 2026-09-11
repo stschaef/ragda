@@ -190,6 +190,12 @@ pub struct RagdaOptions {
     /// with Agda's byte for byte, and offer this flag for harnesses that would
     /// rather split the streams.
     pub errors_to_stderr: bool,
+    /// `--conformance-capabilities`: print the conformance harness's handshake
+    /// and stop, whatever else is on the command line.
+    ///
+    /// See [`crate::conformance`] for the wire format and for why the harness
+    /// insists on it.
+    pub conformance_capabilities: bool,
 }
 
 /// Everything a command line parses to.
@@ -317,6 +323,11 @@ const SPECS: &[Spec] = &[
     Spec {
         short: None,
         long: "errors-to-stderr",
+        arg: None,
+    },
+    Spec {
+        short: None,
+        long: "conformance-capabilities",
         arg: None,
     },
 ];
@@ -519,6 +530,7 @@ fn apply(inv: &mut Invocation, spec: &Spec, value: Option<&str>) -> Result<(), O
             inv.ragda.max_heap_mb = Some(n);
         }
         "errors-to-stderr" => inv.ragda.errors_to_stderr = true,
+        "conformance-capabilities" => inv.ragda.conformance_capabilities = true,
         other => unreachable!("option table and applier disagree about {other}"),
     }
     Ok(())
@@ -648,5 +660,25 @@ mod tests {
         );
         assert!(p(&["--max-heap-mb=0"]).is_err());
         assert!(p(&["--max-heap-mb=lots"]).is_err());
+    }
+
+    /// The harness spells the flag exactly once, in `crate::conformance::FLAG`;
+    /// the option table has to agree with it or the handshake is unreachable.
+    #[test]
+    fn conformance_capabilities_is_spelled_as_the_harness_calls_it() {
+        let flag = crate::conformance::FLAG;
+        assert_eq!(
+            flag.strip_prefix("--")
+                .and_then(spec_for_long)
+                .map(|s| s.long),
+            Some(flag.trim_start_matches('-'))
+        );
+        assert!(p(&[flag]).unwrap().ragda.conformance_capabilities);
+        // It takes no argument and does not swallow the next word.
+        let inv = p(&[flag, "File.agda"]).unwrap();
+        assert!(inv.ragda.conformance_capabilities);
+        assert_eq!(inv.agda.input_file, Some(PathBuf::from("File.agda")));
+        // Absent by default.
+        assert!(!p(&["File.agda"]).unwrap().ragda.conformance_capabilities);
     }
 }
