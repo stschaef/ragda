@@ -68,8 +68,12 @@
 //!   the type checker's `stGeneralizedVars`.
 //! * **Interaction points** are not registered (there is no interaction
 //!   state here); `?` becomes an `A.QuestionMark` with id `0`.
-//! * **Pragmas** are dropped rather than scope-checked: `A.Pragma` needs the
-//!   names a `BUILTIN`/`COMPILE` mentions resolved against the builtin table.
+//! * **Pragmas** are, with one exception, dropped rather than scope-checked:
+//!   `A.Pragma` needs the names a `COMPILE`/`DISPLAY`/`REWRITE` mentions
+//!   resolved, and those resolutions have no effect on the scope.  The
+//!   exception is the half of `toAbstract (C.BuiltinPragma ..)` that *does*
+//!   affect the scope: a `BUILTIN` naming one of `builtinsNoDef` binds the
+//!   name it mentions.  See [`scope_check_pragma`].
 
 use crate::abstract_syntax as a;
 use crate::abstract_syntax::name::{
@@ -79,6 +83,7 @@ use crate::common::{
     default_arg_info, default_named_arg, unnamed, Access, Arg, Erased, Hiding, IsAbstract, KwRange,
     Named, NamedArg, Null, ProjOrigin, WithHiding,
 };
+use crate::builtin::BuiltinId;
 use crate::concrete as c;
 use crate::concrete::definitions::monad::{run_nice, Nice, NiceEnv};
 use crate::concrete::definitions::types::NiceDeclaration as ND;
@@ -91,7 +96,9 @@ use crate::info::{
     PatInfo,
 };
 use crate::position::{HasRange, Range, SetRange};
-use crate::scope::base::{BindingSource, KindsOfNames, LocalVar, LocalVars, ResolvedName, ScopeInfo};
+use crate::scope::base::{
+    BindingSource, KindsOfNames, LocalVar, LocalVars, NameSpaceId, ResolvedName, ScopeInfo,
+};
 use crate::scope::monad::{OpenKind, ScopeError, ScopeM, ScopeResult, ScopeWarning};
 use agda_utils::List1;
 
@@ -2125,10 +2132,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         ND::NiceImport(imp) => scope_check_import(sm, *imp),
 
         /* -- other --------------------------------------------------------- */
-        // Pragmas are carried through unresolved: resolving the names they
-        // mention needs the builtin table and the type checker's own pragma
-        // handling, and dropping a pragma is safe for a scope check.
-        ND::NicePragma(..) => Ok(Vec::new()),
+        ND::NicePragma(r, p) => scope_check_pragma(sm, r, &p),
 
         ND::NiceFunClause(_, fc) => {
             let r = match &fc.decl {
@@ -2311,6 +2315,50 @@ enum DataOrRec {
 
 /// `scopeCheckDataOrRecSig`.
 #[allow(clippy::too_many_arguments)]
+/// `ensureNoLetStms`: `let` bindings and pattern bindings are not allowed in a
+/// `data` or `record` telescope.
+///
+/// Upstream's comment (`ConcreteToAbstract.hs:1395`): this is about nested
+/// datatypes, where
+///
+/// ```text
+/// data D (A : Set) (open M A) (b : B) : Set where
+///   c : D (A × A) b → D A b
+/// ```
+///
+/// has no easy interpretation when `open M A` is what brings `B` into scope.
+///
+/// Note upstream's warning at `LamBinding'`: do *not* write this as a generic
+/// traversal.  `LamBinding'` uses its type parameter only in `DomainFull`, so
+/// `traverse` would skip every `DomainFree` binder and miss the illegal
+/// patterns among them (issue #4402).
+fn ensure_no_let_stms(ps: &[c::LamBinding]) -> ScopeResult<()> {
+    fn no_pattern(b: &c::Binder) -> ScopeResult<()> {
+        match &b.pattern {
+            // `IllegalPatternInTelescope`.
+            Some(p) => Err(ScopeError::IllegalBindingInTelescope(p.range())),
+            None => Ok(()),
+        }
+    }
+    for p in ps {
+        match p {
+            c::LamBinding::DomainFree(x) => no_pattern(&x.thing.thing)?,
+            c::LamBinding::DomainFull(t) => match &**t {
+                // `IllegalLetInTelescope`.
+                c::TypedBinding::TLet(r, _) => {
+                    return Err(ScopeError::IllegalBindingInTelescope(r.clone()))
+                }
+                c::TypedBinding::TBind(_, b) => {
+                    for x in b.binders.iter() {
+                        no_pattern(&x.thing.thing)?;
+                    }
+                }
+            },
+        }
+    }
+    Ok(())
+}
+
 fn scope_check_data_or_rec_sig(
     sm: &mut ScopeM<'_>,
     kind: DataOrRec,
@@ -2322,6 +2370,7 @@ fn scope_check_data_or_rec_sig(
     ls: c::Parameters,
     t: c::Expr,
 ) -> ScopeResult<a::Declaration> {
+    ensure_no_let_stms(&ls)?;
     let (tel, ty) = sm.with_local_vars(|sm| {
         let tel = to_abstract_params(sm, ls)?;
         let ty = to_abstract_ctx(sm, Precedence::TopCtx, t)?;
@@ -2859,6 +2908,151 @@ fn to_abstract_import_directive(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Pragmas                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// The [`KindOfName`] a `BUILTIN` pragma gives to the name it *declares*.
+///
+/// This is `builtinKindOfName` (`TypeChecking/Rules/Builtin.hs:1052`)
+/// restricted to [`BUILTINS_NO_DEF`], the only builtins whose name is bound
+/// during scope checking.  Upstream reads the kind off the builtin's
+/// `BuiltinDescriptor` in `coreBuiltins`:
+///
+/// | descriptor          | kind        |
+/// |---------------------|-------------|
+/// | `BuiltinSort`       | `PrimName`  |
+/// | `BuiltinPrim`       | `PrimName`  |
+/// | `BuiltinData`       | `DataName`  |
+/// | `BuiltinDataCons`   | `ConName`   |
+/// | `BuiltinPostulate`  | `AxiomName` |
+///
+/// Returns `None` for every builtin that is *not* in [`BUILTINS_NO_DEF`]:
+/// those come with their own declaration, so the pragma resolves a name
+/// rather than binding one.  Spelling the table out here rather than porting
+/// all of `coreBuiltins` keeps the type checker's 300-entry builtin table out
+/// of the syntax crate; the test below checks it is total on
+/// [`BUILTINS_NO_DEF`].
+fn builtin_no_def_kind_of_name(b: BuiltinId) -> Option<KindOfName> {
+    use BuiltinId as B;
+    use KindOfName as K;
+    Some(match b {
+        // `BuiltinSort`.
+        B::BuiltinIntervalUniv
+        | B::BuiltinLevelUniv
+        | B::BuiltinProp
+        | B::BuiltinSet
+        | B::BuiltinStrictSet
+        | B::BuiltinPropOmega
+        | B::BuiltinSetOmega
+        | B::BuiltinSSetOmega => K::PrimName,
+        // `BuiltinPrim`.
+        B::BuiltinPartial | B::BuiltinPartialP => K::PrimName,
+        // `BuiltinData`.
+        B::BuiltinInterval => K::DataName,
+        // `BuiltinDataCons`.
+        B::BuiltinIZero | B::BuiltinIOne => K::ConName,
+        // `BuiltinPostulate`.
+        B::BuiltinSub
+        | B::BuiltinIsOne
+        | B::BuiltinSizeUniv
+        | B::BuiltinSize
+        | B::BuiltinSizeLt
+        | B::BuiltinSizeSuc
+        | B::BuiltinSizeInf
+        | B::BuiltinSizeMax => K::AxiomName,
+        _ => return None,
+    })
+}
+
+/// `toAbstract (p :: C.Pragma)`, restricted to the cases that change the
+/// scope.
+///
+/// Upstream's instance splits `BUILTIN` three ways
+/// (`ConcreteToAbstract.hs:3154`), and only one of the three binds a name:
+///
+/// 1. `isUntypedBuiltin b` (`FROMNAT`, `FROMNEG`, `FROMSTRING`) — resolve the
+///    name and record it with `bindUntypedBuiltin`.  That writes to the type
+///    checker's builtin map, not to the scope.
+/// 2. `isBuiltinNoDef b` — **binds** the (unqualified) name the pragma
+///    mentions, because these builtins name Agda-internal concepts that have
+///    no writable Agda type, so there is no declaration to bind them.
+///    `{-# BUILTIN TYPE Set #-}` in `Agda.Primitive` is what puts `Set` in
+///    scope at all.
+/// 3. otherwise — resolve the name, and possibly `rebindName` it at a
+///    `PrimName`/`AxiomName` kind for highlighting.  The name is already
+///    bound; only its kind can move.
+///
+/// Case 2 is ported here.  Cases 1 and 3, and every non-`BUILTIN` pragma,
+/// only *resolve* names, and a resolution the scope checker throws away is
+/// indistinguishable from not performing it — except for the error a bad name
+/// would raise, which `agda-tc` will raise when it checks the pragma for
+/// real.  So they stay dropped; see the module header.
+///
+/// The nicifier already agrees with this split: `declaredNames`
+/// (`Concrete/Fixity.hs:262`, ported at `concrete::fixity::declared_names`)
+/// counts a `builtinsNoDef` pragma as declaring its name, so a fixity
+/// declaration for it is accepted.
+fn scope_check_pragma(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    p: &c::Pragma,
+) -> ScopeResult<Vec<a::Declaration>> {
+    let c::Pragma::BuiltinPragma(_, rb, qx) = p else {
+        return Ok(Vec::new());
+    };
+    let Some(kind) = BuiltinId::by_id(rb.thing.as_str()).and_then(builtin_no_def_kind_of_name)
+    else {
+        return Ok(Vec::new());
+    };
+    let CQName::QName(x) = &**qx else {
+        // `uselessPragma`: "expected unqualified identifier, but found ...".
+        sm.warn(ScopeWarning::Useless(
+            r,
+            "a BUILTIN pragma for a builtin without a definition, \
+             applied to a qualified name",
+        ));
+        return Ok(Vec::new());
+    };
+    // The name should not exist yet.  If it does, upstream warns
+    // (`BuiltinDeclaresIdentifier`) and drops the existing definition before
+    // binding its own.
+    if !matches!(
+        sm.resolve_name(&CQName::QName(x.clone()))?,
+        ResolvedName::UnknownName
+    ) {
+        sm.warn(ScopeWarning::Useless(
+            r.clone(),
+            "a declaration for a name that a BUILTIN pragma declares by itself",
+        ));
+        let x = x.clone();
+        sm.modify_current_scope(|s| s.remove_name_from_scope(NameSpaceId::PublicNS, &x));
+        sm.recompute_inverse_scope();
+    }
+    let y = sm.fresh_abstract_qname_(x.clone());
+    sm.bind_name(Access::PublicAccess, kind, x.clone(), y.clone())?;
+    // `canHaveSuffixTest` asks the builtin table which `QName`s are the six
+    // sorts, so that `Set₁` resolves as `Set` with `Suffix 1`.  Binding one of
+    // them here is exactly what puts it in that table upstream.
+    if matches!(
+        BuiltinId::by_id(rb.thing.as_str()),
+        Some(
+            BuiltinId::BuiltinProp
+                | BuiltinId::BuiltinSet
+                | BuiltinId::BuiltinStrictSet
+                | BuiltinId::BuiltinPropOmega
+                | BuiltinId::BuiltinSetOmega
+                | BuiltinId::BuiltinSSetOmega
+        )
+    ) {
+        sm.sort_names.insert(y.clone());
+    }
+    Ok(vec![a::Declaration::Pragma(Box::new(a::decl::Pragma {
+        range: r,
+        pragma: a::Pragma::BuiltinNoDefPragma(Box::new((rb.clone(), kind, y))),
+    }))])
+}
+
+/* -------------------------------------------------------------------------- */
 /* Small helpers                                                              */
 /* -------------------------------------------------------------------------- */
 
@@ -2917,6 +3111,70 @@ mod tests {
         let mut i = NoImports;
         let mut sm = ScopeM::new(&mut i);
         scope_check_module(&mut sm, &m)
+    }
+
+    #[test]
+    fn every_definitionless_builtin_has_a_kind_and_no_other_one_does() {
+        for b in crate::builtin::BUILTINS_NO_DEF {
+            assert!(
+                builtin_no_def_kind_of_name(*b).is_some(),
+                "{b:?} is in builtinsNoDef but has no KindOfName"
+            );
+        }
+        for b in BuiltinId::ALL {
+            assert_eq!(
+                builtin_no_def_kind_of_name(*b).is_some(),
+                b.is_builtin_no_def(),
+                "{b:?}"
+            );
+        }
+    }
+
+    /// `{-# BUILTIN TYPE Set #-}` is the only thing that puts `Set` in scope
+    /// in `Agda.Primitive`; the pragma has to bind it.
+    #[test]
+    fn a_definitionless_builtin_pragma_binds_its_name() {
+        let t = check("module M where\n{-# BUILTIN LEVELUNIV LevelUniv #-}\n").expect("checks");
+        assert!(t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "LevelUniv"));
+        // The `A.BuiltinNoDefPragma` survives, and `declaredNames` reports the
+        // name it declares at the kind `builtinKindOfName` gives it.
+        let declared = crate::abstract_syntax::views::declared_names_vec(&t.decls);
+        assert!(
+            declared.iter().any(|k| {
+                k.kind == KindOfName::PrimName && k.thing.name.concrete.to_string() == "LevelUniv"
+            }),
+            "{declared:?}"
+        );
+    }
+
+    /// A `BUILTIN` that *does* come with a definition binds nothing: the
+    /// declaration it names did that.
+    #[test]
+    fn a_builtin_pragma_with_a_definition_binds_nothing() {
+        let t = check("module M where\npostulate Nat : Set\n{-# BUILTIN NATURAL Nat #-}\n")
+            .expect("checks");
+        assert!(!t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "NATURAL"));
+    }
+
+    /// `Fail/TelescopingLet4`: upstream rejects this with
+    /// `IllegalLetInTelescope`.  Before `ensure_no_let_stms` was wired in, the
+    /// nicifier reached `parametersToDefParameters` first and aborted.
+    #[test]
+    fn a_let_in_a_data_telescope_is_rejected() {
+        let e = check("module M where\nmodule S where\ndata D (open S) : Set where\n")
+            .expect_err("rejected");
+        assert!(
+            matches!(e, ScopeError::IllegalBindingInTelescope(_)),
+            "{e:?}"
+        );
     }
 
     #[test]

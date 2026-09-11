@@ -1370,10 +1370,20 @@ pub type DefParameters = Box<[WithHiding<Named_<Name>>]>;
 /// Also drops let, patterns, fixity and tactics, but those cannot occur in
 /// `data` and `record` parameters in the first place.
 ///
-/// # Panics
+/// # Deviation from the Haskell original
 ///
-/// On a `let` binding among the parameters, which the parser cannot produce
-/// here (upstream this is `__IMPOSSIBLE__`).
+/// Upstream a `let` among the parameters is `__IMPOSSIBLE__`.  It is reachable
+/// in practice — `data D (open M) : Set where` and `data D (let x = e) : Set
+/// where` both parse — and upstream survives it only because the nicifier's
+/// `parametersToDefParameters tel` is never forced: scope checking the
+/// telescope raises `IllegalLetInTelescope` first, and Haskell never evaluates
+/// the thunk.  The nicifier here is strict, so the same programs would abort
+/// (`Fail/TelescopingLet*`, `Fail/Issue8580`'s neighbours) before the scope
+/// checker got the chance to reject them.  Dropping the binding instead keeps
+/// the nicifier total and lets `IllegalBindingInTelescope` be the diagnostic,
+/// which is what upstream prints.  For programs where upstream's
+/// `__IMPOSSIBLE__` really is impossible, the two agree: there is nothing to
+/// drop.
 pub fn parameters_to_def_parameters(ps: Parameters) -> DefParameters {
     fn strip(x: NamedArg<Binder>) -> WithHiding<Named_<Name>> {
         un_arg_keep_hiding(x).map(|n| n.map(|b| b.name.name))
@@ -1384,9 +1394,8 @@ pub fn parameters_to_def_parameters(ps: Parameters) -> DefParameters {
             LamBinding::DomainFree(x) => out.push(strip(*x)),
             LamBinding::DomainFull(t) => match *t {
                 TypedBinding::TBind(_, b) => out.extend(b.binders.into_vec().into_iter().map(strip)),
-                TypedBinding::TLet(..) => {
-                    unreachable!("let binding in data/record parameters")
-                }
+                // Upstream `__IMPOSSIBLE__`; see the note on this function.
+                TypedBinding::TLet(..) => {}
             },
         }
     }
