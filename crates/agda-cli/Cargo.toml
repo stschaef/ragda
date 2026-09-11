@@ -18,6 +18,7 @@ agda-utils.workspace = true
 # which is no longer the case.
 agda-syntax = { workspace = true, optional = true }
 agda-driver = { workspace = true, optional = true }
+agda-tc = { workspace = true, optional = true }
 
 [features]
 # The front end is on by default.  `parser` implies `lexer`; `literate` is
@@ -25,7 +26,7 @@ agda-driver = { workspace = true, optional = true }
 # `--dump-tokens` succeeds on 4688 and `--dump-cst` on 4679, with no
 # unrecognised-option failures and no crashes.  The literate stage is
 # byte-exact against Agda 2.9.0 on all 708 `.lagda.md` files of `~/1lab`.
-default = ["lexer", "literate", "parser", "scope"]
+default = ["lexer", "literate", "parser", "scope", "warnings", "pragma-options", "typecheck"]
 
 # `agda_syntax::parser::literate`.  Without it the literate stage handles only
 # non-literate `.agda` files (where it is the identity) and reports
@@ -48,6 +49,38 @@ parser = ["dep:agda-syntax", "lexer"]
 # `unimplemented` and `--dump-ast` produces nothing.
 scope = ["dep:agda-syntax", "parser"]
 
+# `agda_driver::interaction::options::warnings::error_warnings`: Agda's
+# always-fatal warning set.  A warning the front end collected whose
+# `WarningName` is in that set is an error, not a note, and must stop the run.
+# Implies `scope`, because the scope checker and the nicifier are where this
+# build's warnings come from.  Without it `src/warnings.rs` promotes nothing
+# and `--dump-ast` only counts them; see `docs/SOUNDNESS-AUDIT.md` §4, which
+# measured that gap at 62 of 157 presently-unsound cases and 440 of the 1364
+# verdicts a type checker would gate.
+warnings = ["dep:agda-driver", "scope"]
+
+# `{-# OPTIONS ... #-}` at the top of a file, read through
+# `agda_driver::interaction::options::parse_pragma_options` and then applied to
+# this crate's own option table exactly as a command-line flag is.  Implies
+# `parser`, because the pragmas come off the parsed `Module`.  Without it an
+# in-file `--safe` is silently inert (`docs/SOUNDNESS-AUDIT.md` §5).
+pragma-options = ["dep:agda-driver", "parser"]
+
+# `agda_tc`: the elaborator, driven over the scope checker's abstract
+# declarations by `src/typecheck.rs`.  Implies `scope`, because that is where
+# the abstract syntax comes from.
+#
+# `Agda.TypeChecking.Rules.{Decl,Def,Data,Record,LHS}` are **not** ported, so
+# this stage checks what it can and reports everything else as `Unsupported`;
+# it returns success only when every declaration in the file was checked.  See
+# `src/typecheck.rs` for exactly what that covers.
+typecheck = ["dep:agda-tc", "scope"]
+
 # Turn on once `agda_driver::interaction::options` lands.  Without it the
 # option types come from the stand-in in `src/options.rs`.
+#
+# Distinct from `warnings`/`pragma-options`/`typecheck`: those *link*
+# `agda-driver` and use individual functions from it, while this one swaps the
+# whole `CommandLineOptions`/`PragmaOptions` record over, which the option
+# parser in `src/options.rs` is not written against yet.
 driver-options = ["dep:agda-driver"]

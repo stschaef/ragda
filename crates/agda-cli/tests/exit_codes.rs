@@ -199,7 +199,10 @@ fn print_options_lists_the_table() {
     let (code, stdout, _) = run(&["--print-options"]);
     assert_eq!(code, SUCCESS);
     let names: Vec<&str> = stdout.lines().collect();
-    assert_eq!(names.len(), 172 + 24 + 11 + 7);
+    // `+ 6`: `--erased-funext`, `--erased-propext`, `--erased-quotients` and
+    // the `--no-` twins `lookup_long` derives for them.  See
+    // `options::tests::the_irregular_pragma_flags_are_present`.
+    assert_eq!(names.len(), 172 + 24 + 11 + 7 + 6);
     assert!(names.iter().all(|l| l.starts_with("--")));
     // A spot check across the groups the test suites actually use.
     for f in [
@@ -429,4 +432,144 @@ fn no_arguments_is_no_task_given() {
     let (code, stdout, _) = run(&[]);
     assert_eq!(code, OPTION_ERROR);
     assert!(stdout.starts_with("Error: No task given."), "{stdout:?}");
+}
+
+/* -------------------------------------------------------------------------- */
+/* The soundness wiring: errorWarnings, OPTIONS pragmas, imports, typecheck    */
+/*                                                                            */
+/* Each of these was a silent accept before `agda-tc` and `agda-driver` were   */
+/* linked in; see `docs/SOUNDNESS-AUDIT.md` sections 4, 5 and 6.  They are     */
+/* here rather than in `src/` because what regressed last time lived in the    */
+/* exit code, not in a function.                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `errorWarnings`: a lone type signature is `MissingDefinitions`, which Agda
+/// reports as a *warning* and which is fatal only because it is in that set.
+/// This build used to collect it and print "N scope warning(s), not rendered
+/// by this build".  `test/Fail/MissingDefinition.agda`.
+#[test]
+fn a_lone_type_signature_is_an_error_not_a_note() {
+    let f = scratch_file(
+        "LoneSig.agda",
+        "module LoneSig where\n\npostulate A : Set\n\nf : A\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("error: [MissingDefinitions]"), "{stdout:?}");
+}
+
+/// A warning that is *not* in `errorWarnings` must stay benign.  An empty
+/// `where` is `EmptyWhere`; promoting it would reject most of `test/Succeed`.
+#[test]
+fn a_benign_warning_does_not_become_an_error() {
+    let f = scratch_file(
+        "EmptyWhere.agda",
+        "module EmptyWhere where\n\npostulate A : Set\n\nf : Set\nf = A where\n",
+    );
+    let (code, stdout, _) = run(&[f.to_str().unwrap()]);
+    assert_ne!(code, TCM_ERROR, "{stdout:?}");
+    assert!(!stdout.contains("EmptyWhere"), "{stdout:?}");
+}
+
+/// `{-# OPTIONS #-}` is read.  In-file `--safe` over a `TERMINATING` pragma is
+/// `SafeFlagTerminating`, another `errorWarnings` member.  Before this, the
+/// pragma had no consumer anywhere in the crate and the file walked straight
+/// through.  `test/Fail/Issue3983.agda`.
+#[test]
+fn an_in_file_safe_flag_is_obeyed() {
+    let f = scratch_file(
+        "InFileSafe.agda",
+        "{-# OPTIONS --safe #-}\nmodule InFileSafe where\n\ndata Empty : Set where\n\n\
+         {-# TERMINATING #-}\nloop : Empty\nloop = loop\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("error: [SafeFlagTerminating]"), "{stdout:?}");
+}
+
+/// The same file without the pragma is not rejected for that reason: the
+/// pragma has to be what did it, or the test above proves nothing.
+#[test]
+fn without_the_pragma_the_same_file_is_not_a_safe_flag_error() {
+    let f = scratch_file(
+        "NoInFileSafe.agda",
+        "module NoInFileSafe where\n\ndata Empty : Set where\n\n\
+         {-# TERMINATING #-}\nloop : Empty\nloop = loop\n",
+    );
+    let (_, stdout, _) = run(&[f.to_str().unwrap()]);
+    assert!(!stdout.contains("SafeFlagTerminating"), "{stdout:?}");
+}
+
+/// An option that does not exist, in a pragma, is `[OptionError]` — not
+/// silence.  `test/Fail/Issue424.agda`.
+#[test]
+fn an_unknown_option_in_a_pragma_is_an_option_error() {
+    let f = scratch_file(
+        "BadOpt.agda",
+        "{-# OPTIONS --no-such-option-at-all #-}\nmodule BadOpt where\n",
+    );
+    let (code, stdout, _) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "{stdout:?}");
+    assert!(stdout.contains("error: [OptionError]"), "{stdout:?}");
+}
+
+/// An option that exists and is a real `pragmaFlag` is *not* an option error,
+/// however irregularly it is spelled.  `--erased-quotients` was missing from
+/// the table and put `test/Succeed/Quotient.agda` at `[OptionError]`.
+#[test]
+fn an_irregularly_named_pragma_flag_is_not_an_option_error() {
+    for opt in ["--erased-quotients", "--erased-propext", "--erased-funext"] {
+        let f = scratch_file(
+            "GoodOpt.agda",
+            &format!("{{-# OPTIONS {opt} #-}}\nmodule GoodOpt where\n"),
+        );
+        let (_, stdout, _) = run(&[f.to_str().unwrap()]);
+        assert!(!stdout.contains("OptionError"), "{opt}: {stdout:?}");
+    }
+}
+
+/// `--safe` plus an option in `unsafePragmaOptions` is `[SafeFlagPragma]`.
+/// `test/Fail/SafeFlagPragmas.agda`.
+#[test]
+fn safe_plus_an_unsafe_option_is_refused() {
+    let f = scratch_file(
+        "SafeUnsafe.agda",
+        "{-# OPTIONS --safe --type-in-type #-}\nmodule SafeUnsafe where\n",
+    );
+    let (code, stdout, _) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "{stdout:?}");
+    assert!(stdout.contains("error: [SafeFlagPragma]"), "{stdout:?}");
+}
+
+/// An import that cannot be found is `[FileNotFound]`, not an empty module.
+/// `test/Fail/FileNotFound.agda` used to pass: its whole content is an import
+/// of a module that does not exist, so nothing went wrong *afterwards* and
+/// nothing was reported.
+#[test]
+fn an_unloadable_import_is_not_an_empty_module() {
+    let f = scratch_file(
+        "MissingImport.agda",
+        "module MissingImport where\n\nimport No.Such.Module.At.All\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("error: [FileNotFound]"), "{stdout:?}");
+}
+
+/// The typecheck stage has no success arm, and must not grow one by accident:
+/// termination, positivity, coverage and `checkSolvedMetas` are all absent and
+/// all raise `errorWarnings` members.  A file the expression checker is
+/// perfectly happy with still exits 86.
+#[test]
+fn the_typechecker_never_reports_success() {
+    // Nothing here is skipped by the declaration walk and nothing fails: one
+    // postulate and one clause with variable patterns only.
+    let f = scratch_file(
+        "Checkable.agda",
+        "module Checkable where\n\npostulate A : Set\n\nid' : A -> A\nid' x = x\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stderr.starts_with(MARKER), "{stderr:?}");
+    assert!(stderr.contains("typecheck:"), "{stderr:?}");
 }

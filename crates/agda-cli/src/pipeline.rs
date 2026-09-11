@@ -379,6 +379,17 @@ pub fn run(inv: &Invocation) -> Outcome {
         };
     }
 
+    // ---- the file's own options -------------------------------------------
+    //
+    // `parseSource` → `setPragmaOptions`: `{-# OPTIONS ... #-}` is read here,
+    // *after* the parse (it takes a parser to find it) and *before* anything
+    // that could be affected by it.  See `crate::pragma` for why this had to
+    // exist and what it is that the two option tables each decide.
+    let inv = &match file_options(inv, &module) {
+        Ok(i) => i,
+        Err(o) => return o,
+    };
+
     // ---- scope-check ------------------------------------------------------
     //
     // `--dump-ast` reports `Stage::ScopeCheck`, because abstract syntax is
@@ -411,12 +422,214 @@ pub fn run(inv: &Invocation) -> Outcome {
         };
     }
 
+    // ---- imports that did not load ----------------------------------------
+    //
+    // `scope_check` uses these to *suppress* an error a missing module caused,
+    // which is the sound direction.  The converse was not handled: a failed
+    // import that produced no scope error at all was reported as nothing, and
+    // the file — every name the missing module would have provided now merely
+    // absent rather than wrong — was accepted.  `Fail/FileNotFound.agda`,
+    // whose entire content is an import of a module that does not exist,
+    // passed.  So did all four `CyclicModuleDependency*`.
+    //
+    // See `docs/SOUNDNESS-AUDIT.md` §6, which calls this the most dangerous
+    // shape of bug in the report, because it is silent and it scales.
+    if let Some(o) = unloadable_imports(&checked) {
+        return o;
+    }
+
+    // ---- warnings that are errors -----------------------------------------
+    //
+    // `Agda.Interaction.Imports`'s `getAllWarnings`/`NonFatalErrors` step.
+    // Agda's data type calls `MissingDefinitions`, `NotAllowedInMutual` and
+    // every `SafeFlag*` warnings; `errorWarnings` is what makes them fatal.
+    // Until this was wired, `crate::dump` printed "N scope warning(s), not
+    // rendered by this build" and the pipeline carried on.
+    if let Some(o) = fatal_warnings(inv, &checked) {
+        return o;
+    }
+
     // ---- typecheck --------------------------------------------------------
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    let _ = &checked;
+    typecheck(&checked)
+}
+
+/// An `import` whose module could not be loaded, turned into the verdict it
+/// deserves.
+///
+/// The reason [`crate::imports`] recorded decides which of the two it is, and
+/// the distinction is the whole point:
+///
+/// * **the program's fault** — the module is not on the include path
+///   (`FileNotFound`, `Agda.Interaction.FindFile`) or the imports form a cycle
+///   (`CyclicModuleDependency`).  Agda rejects these too, so we exit 42 with
+///   its `ErrorName`.
+/// * **ours** — the module was found but we could not parse or scope-check it,
+///   or the chain got too deep for the loader.  Saying `FileNotFound` there
+///   would be a wrong answer dressed as a right one, so it is `Unsupported`.
+///
+/// Either way it is not `Ok`.
+#[cfg(feature = "scope")]
+fn unloadable_imports(c: &Checked) -> Option<Outcome> {
+    let own: Vec<String> = c.unresolved_imports.iter().map(|q| q.to_string()).collect();
+    // `importPrimitives` probes for `Agda.Primitive` on every file and
+    // synthesises the sorts when it is absent, so its failure is already
+    // compensated — unless the file asked for it itself, which puts it in
+    // `unresolved_imports`.  Same reasoning as `scope_check`'s `blameable`.
+    let blamed: Vec<&(String, String)> = c
+        .import_failures
+        .iter()
+        .filter(|(n, _)| n != "Agda.Primitive" || own.iter().any(|o| o == n))
+        .collect();
+    let (name, why) = blamed.first()?;
+
+    // Agda points at the `import` statement.  We can only do that for an
+    // import this file made itself; a transitive one has no range here, and
+    // `NoRange` is what Agda prints for a diagnostic that carries none.
+    let at = {
+        use agda_syntax::position::HasRange;
+        let r = c
+            .unresolved_imports
+            .iter()
+            .find(|q| q.to_string() == *name)
+            .map(HasRange::range)
+            .unwrap_or(agda_syntax::position::Range::None);
+        report::src_range(&r).map_or(Location::NoRange, Location::Range)
+    };
+
+    let list = || {
+        blamed
+            .iter()
+            .map(|(n, w)| format!("{n} ({w})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match why.as_str() {
+        "no such file on the include path" => Some(Outcome::failed(Diagnostic::new(
+            at.clone(),
+            "FileNotFound",
+            format!(
+                "Failed to find source of module {name} in any of the following \
+                 locations: (the include path)"
+            ),
+        ))),
+        "cyclic import" => Some(Outcome::failed(Diagnostic::new(
+            at,
+            "CyclicModuleDependency",
+            format!("Cyclic module dependency: {name}"),
+        ))),
+        _ => Some(Outcome::unsupported(
+            Stage::ScopeCheck,
+            format!(
+                "{} import(s) could not be loaded, and the failure is this port's, \
+                 not the program's: {} (crate::imports)",
+                blamed.len(),
+                list()
+            ),
+        )),
+    }
+}
+
+#[cfg(not(feature = "scope"))]
+fn unloadable_imports(c: &NoChecked) -> Option<Outcome> {
+    match *c {}
+}
+
+/// The collected warnings that `errorWarnings` makes fatal, rendered as Agda
+/// renders them: one `RANGE: error: [Name]` block each, blank line separated,
+/// in the order they were raised.
+#[cfg(feature = "scope")]
+fn fatal_warnings(inv: &Invocation, c: &Checked) -> Option<Outcome> {
+    let fatal = crate::warnings::fatal(&c.warnings, inv.agda.pragma_options.warn_to_error);
+    if fatal.is_empty() {
+        return None;
+    }
+    let text = fatal
+        .iter()
+        .map(|w| {
+            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
+            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(Outcome::Failed {
+        text,
+        error: AgdaError::TCMError,
+    })
+}
+
+#[cfg(not(feature = "scope"))]
+fn fatal_warnings(_inv: &Invocation, c: &NoChecked) -> Option<Outcome> {
+    match *c {}
+}
+
+/// The typecheck stage: [`crate::typecheck`] over the abstract declarations.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn typecheck(c: &Checked) -> Outcome {
+    use crate::typecheck::Verdict;
+    match crate::typecheck::check(&c.info.decls) {
+        Verdict::Error {
+            name,
+            message,
+            range,
+        } => {
+            let loc = report::src_range(&range).map_or(Location::NoRange, Location::Range);
+            Outcome::failed(Diagnostic::new(loc, name, message))
+        }
+        Verdict::Unsupported(detail) => Outcome::unsupported(Stage::TypeCheck, detail),
+    }
+}
+
+#[cfg(all(feature = "scope", not(feature = "typecheck")))]
+fn typecheck(_c: &Checked) -> Outcome {
     Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
+}
+
+#[cfg(not(feature = "scope"))]
+fn typecheck(c: &NoChecked) -> Outcome {
+    match *c {}
+}
+
+/// Apply the file's own `{-# OPTIONS #-}` pragmas to the invocation.
+///
+/// Returns the invocation the rest of the pipeline should use, or the outcome
+/// the pragma itself forces.  See [`crate::pragma`].
+#[cfg(all(feature = "parser", feature = "pragma-options"))]
+fn file_options(inv: &Invocation, m: &ParsedModule) -> Result<Invocation, Outcome> {
+    // Agda ignores an `OPTIONS` pragma that is not before the top-level
+    // module, with a benign `UselessPragma` warning
+    // (`test/Succeed/Issue1076.agda`).  So do we — but a `--safe` that nothing
+    // read is worth being able to see, so `-v1` says so.
+    if let Some(r) = crate::pragma::misplaced(m) {
+        crate::trace(
+            inv,
+            &format!(
+                "an OPTIONS pragma at {} is not before the top-level module, so \
+                 Agda ignores it and so do we (UselessPragma)",
+                report::src_range(&r).map_or("?".to_owned(), |s| s.to_string())
+            ),
+        );
+    }
+
+    let opts = match crate::pragma::read(inv, m) {
+        Ok(o) => o,
+        Err(d) => return Err(Outcome::failed(d)),
+    };
+    if opts.count == 0 {
+        return Ok(inv.clone());
+    }
+    let mut inv = inv.clone();
+    inv.agda.pragma_options.safe = opts.safe;
+    inv.agda.pragma_options.warn_to_error = opts.warn_to_error;
+    inv.ragda.unhonoured.extend(opts.unhonoured);
+    Ok(inv)
+}
+
+#[cfg(not(all(feature = "parser", feature = "pragma-options")))]
+fn file_options(inv: &Invocation, _m: &ParsedModule) -> Result<Invocation, Outcome> {
+    Ok(inv.clone())
 }
 
 // The details name the module a reader should go and look at, and how to get
@@ -438,6 +651,7 @@ const PARSER_MISSING: &str = "the parser is not in this build \
      which needs agda-syntax to compile -- see port/parser-reconciliation)";
 const SCOPE_CHECKER_MISSING: &str = "the scope checker is not in this build \
      (agda_syntax::translation::concrete_to_abstract; rebuild with --features scope)";
+#[cfg(all(feature = "scope", not(feature = "typecheck")))]
 const TYPECHECKER_MISSING: &str = "there is no type checker yet \
      (agda_tc; see docs/TYPECHECKER-DESIGN.md)";
 
@@ -542,6 +756,12 @@ fn scope_check(
 
     let mut imports = crate::imports::FileImports::new(&inv.agda.include_paths, input, &m.name);
     let mut sm = ScopeM::new(&mut imports);
+    // `optSafe`, from the command line or from this file's own
+    // `{-# OPTIONS --safe #-}`.  This is what makes the nicifier raise
+    // `SafeFlagTerminating` and the rest of `unsafeDeclarationWarning`;
+    // `crate::warnings` is what then makes them fatal.  Before both, an
+    // in-file `--safe` had no effect whatsoever.
+    sm.options.safe_mode = inv.agda.pragma_options.safe;
     let result = scope_check_module(&mut sm, m);
     let unresolved = std::mem::take(&mut sm.unresolved_imports);
     let warnings = std::mem::take(&mut sm.warnings);
