@@ -144,6 +144,8 @@ pub enum Undo {
     },
     /// A constraint was registered in the wake-up index under a meta.
     ConstraintIndexed(MetaId, ConstraintId),
+    /// `stealConstraints` retagged a constraint with an extra problem.
+    ConstraintStolen(ConstraintId, ProblemId),
     DefAdded(DefId),
     /// A later-filled `Defn` field.
     DefField(DefId, Box<DefnPatch>),
@@ -370,6 +372,28 @@ pub struct ExprRef(pub u32);
 /* Constraints                                                                */
 /* -------------------------------------------------------------------------- */
 
+/// How a [`Constraint::ValueCmp`] compares its two sides: upstream's
+/// `CompareAs`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `CompareAs` is `AsTermsOf Type | AsSizes | AsTypes`, i.e. the
+/// type is *inside* the constructor.  Here the type stays in
+/// [`Constraint::ValueCmp`]'s `ty` field and this is the three-way tag, so
+/// that the common `AsTermsOf` case costs no extra word and `AsSizes`/`AsTypes`
+/// (which upstream carries no type for) can leave `ty` holding a dummy the
+/// solver never reads.  [`crate::conversion::CompareAs`] is the view that puts
+/// the two back together.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CompareAsKind {
+    /// `AsTermsOf a`: the `ty` field is `a`.
+    TermsOf,
+    /// `AsSizes`: `ty` is meaningless.
+    Sizes,
+    /// `AsTypes`: `ty` is meaningless.
+    Types,
+}
+
 /// `Constraint`.  A starting subset; the constraint solver (Wave 3) adds the
 /// rest.
 #[derive(Clone, PartialEq, Debug)]
@@ -377,22 +401,50 @@ pub enum Constraint {
     /// `ValueCmp`.
     ValueCmp {
         cmp: crate::monad::base::Comparison,
+        /// `CompareAs`: `as_kind` says whether `ty` is meaningful.
+        as_kind: CompareAsKind,
+        ty: Persistent<Type>,
+        lhs: Persistent<TermId>,
+        rhs: Persistent<TermId>,
+    },
+    /// `ValueCmpOnFace`: compare under a cofibration.
+    ValueCmpOnFace {
+        cmp: crate::monad::base::Comparison,
+        /// The face `phi : I`.
+        phi: Persistent<TermId>,
         ty: Persistent<Type>,
         lhs: Persistent<TermId>,
         rhs: Persistent<TermId>,
     },
     /// `ElimCmp`.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// The spines are `Box<[Elim]>` rather than an
+    /// [`Elims`](crate::syntax_internal::Elims) handle: an `Elims` is a
+    /// `(start, len)` pair into *one* tier's slab, and a constraint outlives
+    /// the scratch tier, so storing the handle would dangle the moment the two
+    /// spines were built during reduction.  The elements are still arena ids
+    /// and must be persistent.
     ElimCmp {
+        pols: Box<[Polarity]>,
+        fors: Box<[IsForced]>,
         ty: Persistent<Type>,
         head: Persistent<TermId>,
+        es1: Box<[crate::syntax_internal::Elim]>,
+        es2: Box<[crate::syntax_internal::Elim]>,
     },
-    /// `SortCmp`.
+    /// `SortCmp`.  The two sides are `Term::Sort` nodes: sorts and terms share
+    /// one arena (see [`crate::syntax_internal::NodeTag`]), so a `SortId`
+    /// wrapped in a `Sort` node is the cheapest way to get the
+    /// [`Persistent`] marker on a sort without a second wrapper type.
     SortCmp {
         cmp: crate::monad::base::Comparison,
         lhs: Persistent<TermId>,
         rhs: Persistent<TermId>,
     },
-    /// `LevelCmp`.
+    /// `LevelCmp`.  The two sides are `Term::Level` nodes; see
+    /// [`Constraint::SortCmp`].
     LevelCmp {
         cmp: crate::monad::base::Comparison,
         lhs: Persistent<TermId>,
@@ -982,6 +1034,10 @@ pub struct TCState {
     reduce_cache: crate::reduce::ReduceCache,
 
     /* -- configuration: built once, then read only -------------------- */
+    /// The cubical interval names, registered rather than looked up; see
+    /// [`TCState::set_cubical_names`].
+    cubical: CubicalNames,
+
     /// The Agda/Mikan semantic forks, as ~20 named switches.
     ///
     /// PORTING.md rule 2 for dialect support: "a plain struct of ~20 named
@@ -993,6 +1049,36 @@ pub struct TCState {
 }
 
 type StateFlagKey = u8;
+
+/// The cubical interval names the conversion checker recognises.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream reaches these through `Monad/Builtin.hs`'s `getBuiltinName'` /
+/// `getPrimitiveName'`, which is a `Map String Term` in `TCState` filled by
+/// `{-# BUILTIN #-}` pragmas.  That module is unported, so — exactly as
+/// `reduce.rs` does for `zero`/`suc` — the names a landed pass needs are
+/// registered by hand.  `i0` and `i1` are *constructors*, so no amount of
+/// looking at `Defn::Primitive`'s name would find them; the rest could be
+/// recognised that way but are kept here so that one struct answers the whole
+/// question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct CubicalNames {
+    /// `builtinIZero`, the constructor `i0`.
+    pub izero: Option<QNameId>,
+    /// `builtinIOne`, the constructor `i1`.
+    pub ione: Option<QNameId>,
+    /// `primIMin`.
+    pub imin: Option<QNameId>,
+    /// `primIMax`.
+    pub imax: Option<QNameId>,
+    /// `primINeg`.
+    pub ineg: Option<QNameId>,
+    /// `builtinInterval`, the type `I`.
+    pub interval: Option<QNameId>,
+    /// `builtinIsOne`.
+    pub is_one: Option<QNameId>,
+}
 
 /// `InteractionPoint`.
 #[derive(Clone, Debug)]
@@ -1032,6 +1118,7 @@ impl TCState {
             depth_limit: 4096,
             reduce_generation: 0,
             reduce_cache: crate::reduce::ReduceCache::default(),
+            cubical: CubicalNames::default(),
             policy: DialectPolicy::agda(),
         }
     }
@@ -1134,6 +1221,18 @@ impl TCState {
                 if let Some(v) = self.constraints.by_meta.get_mut(meta_slot(m)) {
                     if let Some(p) = v.iter().rposition(|x| *x == c) {
                         v.remove(p);
+                    }
+                }
+            }
+            Undo::ConstraintStolen(c, p) => {
+                if let Some(pc) = self.constraints.arena.get_mut(c.0 as usize) {
+                    if let Some(i) = pc.problems.iter().rposition(|x| *x == p) {
+                        pc.problems.remove(i);
+                    }
+                }
+                if let Some(v) = self.constraints.by_problem.get_mut(&p) {
+                    if let Some(i) = v.iter().rposition(|x| *x == c) {
+                        v.remove(i);
                     }
                 }
             }
@@ -1244,6 +1343,23 @@ impl TCState {
     /// The §6.2 counters for the reduction cache.
     pub fn reduce_cache_stats(&self) -> crate::reduce::CacheStats {
         self.reduce_cache.stats()
+    }
+
+    /// The cubical interval names the conversion checker needs.
+    #[must_use]
+    pub fn cubical_names(&self) -> CubicalNames {
+        self.cubical
+    }
+
+    /// Register the cubical interval names.
+    ///
+    /// Same shape and same reason as [`TCState::set_nat_constructors`]:
+    /// `Monad/Builtin.hs` is unported, so the handful of builtin names that a
+    /// *landed* pass genuinely needs are registered explicitly rather than
+    /// looked up.  When the builtin table lands this becomes one of its
+    /// clients and the setter goes away.
+    pub fn set_cubical_names(&mut self, names: CubicalNames) {
+        self.cubical = names;
     }
 
     /// Tell the evaluator which constructors are `zero` and `suc`, enabling
@@ -1485,8 +1601,25 @@ impl TCState {
         }
         let id = ConstraintId(self.constraints.arena.len() as u32);
         let blocker = pc.unblocker.clone();
+        let problems = pc.problems.clone();
         self.push_undo(Undo::ConstraintAdded(id));
         self.constraints.arena.push(pc);
+        // Index the constraint under the problems it *belongs to* as well as
+        // (below) the problems its blocker mentions.  The two are different
+        // relations — upstream's `constraintProblems` and `allBlockingProblems`
+        // — but they share one index, because `wake_constraints_on_problem`
+        // only ever acts when the *blocker* mentions the problem, so a
+        // membership entry is inert there, and `constraints_for_problem` wants
+        // exactly the membership relation.  Without this,
+        // `getConstraintsForProblem` would have to scan every constraint, which
+        // is the quadratic `is_problem_solved` §3.3 is trying to avoid.
+        for p in problems {
+            let v = self.constraints.by_problem.entry(p).or_default();
+            if !v.contains(&id) {
+                v.push(id);
+                self.push_undo(Undo::ConstraintStolen(id, p));
+            }
+        }
         if blocker.is_always() {
             self.constraints.awake.push_back(id);
         } else {
@@ -1579,6 +1712,118 @@ impl TCState {
                 None
             }
         })
+    }
+
+    /// Is constraint `c` still live — i.e. awake or sleeping rather than
+    /// already taken off the queue and solved?
+    ///
+    /// A constraint is never removed from the arena (ids must stay stable for
+    /// the wake-up index), so "solved" is "in neither queue".
+    #[must_use]
+    pub fn constraint_is_live(&self, c: ConstraintId) -> bool {
+        // The bounds check matters: the wake-up index is not cleaned on
+        // rollback (the arena is truncated instead), so a stale id can outlive
+        // its constraint.
+        (c.0 as usize) < self.constraints.arena.len()
+            && (bitset_get(&self.constraints.sleeping, c.0 as usize)
+                || self.constraints.awake.contains(&c))
+    }
+
+    /// `getConstraintsForProblem`: the live constraints tagged with `pid`.
+    ///
+    /// Upstream filters the whole list; the `by_problem` index of §3.3 makes
+    /// this proportional to the answer.
+    #[must_use]
+    pub fn constraints_for_problem(&self, pid: ProblemId) -> Vec<ConstraintId> {
+        match self.constraints.by_problem.get(&pid) {
+            None => Vec::new(),
+            Some(v) => v
+                .iter()
+                .copied()
+                .filter(|c| self.constraint_is_live(*c))
+                .collect(),
+        }
+    }
+
+    /// `stealConstraints`: retag every constraint of `pid` with `into` as well.
+    ///
+    /// Journaled through [`Undo::ConstraintStolen`], because a speculative
+    /// branch that steals and then fails must not leave the tag behind.
+    pub fn steal_constraints(&mut self, pid: ProblemId, into: &[ProblemId]) {
+        let cs = match self.constraints.by_problem.get(&pid) {
+            None => return,
+            Some(v) => v.clone(),
+        };
+        for c in cs {
+            if !self.constraint_is_live(c) {
+                continue;
+            }
+            for &p in into {
+                if !self.constraints.arena[c.0 as usize].problems.contains(&p) {
+                    self.push_undo(Undo::ConstraintStolen(c, p));
+                    self.constraints.arena[c.0 as usize].problems.push(p);
+                    self.constraints.by_problem.entry(p).or_default().push(c);
+                }
+            }
+        }
+    }
+
+    /// Move a constraint back to sleep on a (necessarily non-`always`) blocker.
+    ///
+    /// Used by the solver when it takes an awake constraint off the queue and
+    /// the attempt throws `PatternErr` again: upstream re-`addConstraint`s,
+    /// which allocates a second `ProblemConstraint` for the same problem.  Here
+    /// the arena entry is reused, so a constraint that is woken and re-slept a
+    /// thousand times costs one slot, not a thousand.
+    pub fn resleep_constraint(&mut self, c: ConstraintId, b: Blocker) {
+        debug_assert!(!b.is_always(), "resleeping on alwaysUnblock would spin");
+        let old = self.constraints.arena[c.0 as usize].unblocker.clone();
+        if old != b {
+            self.push_undo(Undo::ConstraintBlocker(c, old));
+            self.constraints.arena[c.0 as usize].unblocker = b.clone();
+        }
+        if !bitset_get(&self.constraints.sleeping, c.0 as usize) {
+            self.push_undo(Undo::ConstraintMoved {
+                c,
+                from: Queue::Awake,
+                to: Queue::Sleeping,
+            });
+            self.constraints
+                .move_queue_raw(c, Queue::Awake, Queue::Sleeping);
+        }
+        self.index_constraint(c, &b);
+    }
+
+    /// Wake everything whose blocker mentions no *problem* any more.
+    ///
+    /// Upstream's `wakeupConstraints_`; used after a problem is discharged.
+    pub fn wake_constraints_on_problem(&mut self, p: ProblemId) -> Vec<ConstraintId> {
+        let cs: Vec<ConstraintId> = match self.constraints.by_problem.get(&p) {
+            Some(v) => v.clone().into_vec(),
+            None => return Vec::new(),
+        };
+        let mut woken = Vec::new();
+        for c in cs {
+            if !bitset_get(&self.constraints.sleeping, c.0 as usize) {
+                continue;
+            }
+            let old = self.constraints.arena[c.0 as usize].unblocker.clone();
+            let new = old.unblock_problem(p);
+            if new.is_always() {
+                self.push_undo(Undo::ConstraintMoved {
+                    c,
+                    from: Queue::Sleeping,
+                    to: Queue::Awake,
+                });
+                self.constraints
+                    .move_queue_raw(c, Queue::Sleeping, Queue::Awake);
+                woken.push(c);
+            } else if new != old {
+                self.push_undo(Undo::ConstraintBlocker(c, old));
+                self.constraints.arena[c.0 as usize].unblocker = new;
+            }
+        }
+        woken
     }
 
     /* -- the signature --------------------------------------------------- */

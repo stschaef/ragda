@@ -13,8 +13,11 @@
 //! `docs/TYPECHECKER-DESIGN.md`.  Read it before adding a module here.
 
 pub mod compiled_clause;
+pub mod constraints;
+pub mod conversion;
 pub mod dialect;
 pub mod free;
+pub mod meta_vars;
 pub mod monad;
 pub mod patterns;
 pub mod positivity;
