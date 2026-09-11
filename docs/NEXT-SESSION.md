@@ -5,13 +5,35 @@ Read `PORTING.md` first — **it is the contract, and it outranks
 `docs/TYPECHECKER-DESIGN.md` where they disagree, which they do** (see the
 dialect note below). Then `docs/HANDOFF.md`.
 
-Work is on branch **`port/parser-reconciliation`**, 24+ commits ahead of
+Work is on branch **`port/parser-reconciliation`**, 73+ commits ahead of
 `master`. `master` does not compile. Start with:
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 1454+ passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 1863 passing, 0 failing
 ```
+
+## Soundness comes first
+
+A wrong *accept* is the one unacceptable outcome. Over-rejection is always the
+safe direction: if something cannot be checked correctly, raise
+`TCErr::NotImplemented` and exit 86 rather than letting it pass.
+
+This is not abstract. Twice now an agent has built a success arm that looked
+reasonable and silently accepted `test/Fail` cases — most recently 64 of them
+in the CLI, all gated on post-passes (`checkSolvedMetas`, termination,
+positivity, coverage, the data universe check, confluence) that a
+declaration-level guard structurally cannot see. The arm was deleted rather
+than shipped. **Measure every change against `~/agda/test/Fail` and treat any
+case moving to exit 0 as a bug you introduced, never as progress.**
+
+Two related traps, both hit in practice:
+
+* **A crash can hide a wrong answer.** Three `Fail` cases only started passing
+  once an unrelated abort was fixed; `ensureNoLetStms` had never been ported.
+* **A missing case in a "does this start X" predicate does not fail loudly, it
+  truncates.** `starts_declaration` was missing `SymAs` and silently dropped
+  the tail of layout blocks. Hit twice.
 
 ## The goal, unchanged
 
@@ -29,40 +51,45 @@ Steven's standing priorities, as of 2026-09-11:
 * **Behaviour parity does not mean implementation parity.** Diverging from
   Agda's internal design to win memory is wanted, provided observable
   behaviour matches.
+* **Order of work, set explicitly:** finish the type checker, then coverage,
+  positivity, termination, serialisation, interaction.
 
 ## Where things actually stand
 
-The **front end is done and measured**, not merely written:
+**The type checker is now reachable from the binary.** Until commit `85f34d9`
+it was not: `cargo tree -p agda-cli` listed only `agda-syntax` and
+`agda-utils`, so every claim that "ragda type-checks expressions" was true of
+the library and false of the product. All four crates are now linked.
 
 | | |
 |---|---|
-| workspace tests | **1454 passing, 0 failing** |
-| lex, `~/agda/test` | 4813 / 4827 exit 0 (the 14 are correct rejections; 4 match golden `.err` byte-for-byte) |
-| parse (`--dump-cst`), `~/agda/test` | **4679 / 4827** exit 0 |
-| literate vs real Agda 2.9.0, `~/1lab` | **708 / 708 byte-exact**, all three position components |
-| option parsing | 214 long names, **0 unrecognised**, exit-71 failures 4384 -> **0** |
-| `Token` / `Literal` | 352 -> **64** bytes / 320 -> **32** bytes |
+| workspace tests | **1863 passing, 0 failing** |
+| `test/Fail` rejections (exit 42) | 353 -> **393** |
+| `test/Fail` **unsound** (silently accepted) | 149 -> **85** |
+| rejections carrying the golden's own `[ErrorName]` | 169 -> **228** |
+| `test/Succeed` false rejects | 94 -> **69** |
+| `test/Fail` exit 0 | **0**, in both sweep modes |
+| literate vs real Agda 2.9.0, `~/1lab` | **708 / 708 byte-exact** |
+| scope-only, 51 files: agda vs ragda | 3.56 s / 124,008 KB vs **0.18 s / 14,448 KB** (19.8x faster, 8.6x smaller) |
 
-The **type checker has Waves 0 through 3** (`docs/TYPECHECKER-DESIGN.md` §5):
-`free`, `compiled_clause`, `positivity::occurrence`, `pretty`, the **TCM monad
-+ undo journal**, `substitute`, `telescope`, `dialect::DialectPolicy`, the
-`arena-paranoia` mode, **`reduce`** (one explicit-stack machine),
-`patterns::match`, and the solver core —
-`conversion/{mod,atom,elims,sorts,levels,cubical}`, `meta_vars`,
-`meta_vars::occurs`, `constraints`. **269 tests** (273 with paranoia).
+That last row is the only genuinely like-for-like performance number we have
+(`agda --only-scope-checking` against `ragda --dump-ast`). **It says nothing
+about type checking.** Do not generalise it.
 
-The **scope checker works**: `scope/monad.rs` and
-`translation/concrete_to_abstract.rs` produce `TopLevelInfo { decls, scope }`.
-916 of 1959 parsed `Succeed` files scope-check (46.8%), or **89.5%** of those
-not blocked by an unresolvable import (the sweep runs with `NoImports`).
+## The largest open gap
 
-**Nothing type-checks an Agda program yet** — Wave 4 (the rule files) is what
+`rules/decl.rs`, `rules/data.rs` and `rules/record.rs` all exist, and
+**`decl` does not call `data`/`record`**. A `data` or `record` declaration
+reaching `decl` raises `NotImplemented`. Wiring them is the single highest-
+value integration step, and it is what makes `Fail/Issue5920a` and
+`Issue5920b` reachable at all — both currently exit 86.
+
 remains, and §5 says it is the highly parallel wave: one agent per file over
 `Rules/{Term,Application,LHS,LHS/Unify,Def,Data,Record,Builtin,Decl}.hs`, then
 `Coverage`, `Positivity`, `Termination/*`, `InstanceArguments`, `Serialise`,
 `Interface`.
 
-## Soundness comes first
+## Known false accepts
 
 An incomplete checker is fine and honest. An **unsound** one accepts false
 proofs, and every coverage number measured above it is worthless. A wrong
@@ -95,52 +122,62 @@ exiting 0. Re-run the `Fail` suite after fixing any panic.
 
 ## Do these next
 
-1. **Wave 4, the rule files** — §5 calls this the highly parallel wave, one
-   agent per file. Start with `Rules/Term.hs` and `Rules/Application.hs`, and
-   do §3.6's defunctionalisation of `TypeCheckingProblem` FIRST: §5 lists it
-   under "start early, do not leave to the end" because it constrains
-   `Rules/Application.hs`'s signature. Then `LHS`, `LHS/Unify`, `Def`, `Data`,
-   `Record`, `Builtin`, `Decl`, then `Coverage`, `Positivity`,
-   `Termination/*`, `InstanceArguments`, `Serialise`, `Interface`.
-2. **`Monad/Builtin.hs`** — several Wave 2/3 features are implemented but
-   inert without it: the nat literal/`suc` duality needs
-   `set_nat_constructors`, the cubical shortcuts need `set_cubical_names`, and
-   the `Level` primitives need the builtin table.
-3. **§3.2's meta path compression** — the chains pruning creates (`?0 := ?1
-   args`) are still walked rather than compressed. `instantiate` is in
-   `reduce.rs` and already iterates with a `MAX_META_CHAIN` cap; the undo
-   record exists and `TCState::set_instantiation` already journals it and
-   bumps `reduce_generation`, so rollback safety is free.
+Ordered by value. Items 1-6 are running as agents as of 2026-09-11; check
+`git log` before starting one, it may already have landed.
 
-   **But it is not the small fix it looks like, and §3.2 understates it.** The
-   doc says to "rewrite `?a`'s instantiation to point at the composed result".
-   The composed result of *this* walk is spine-dependent, whereas an
-   `Instantiation { tel, body }` must be spine-independent — it is applied to
-   whatever elims a future occurrence carries. So compression means
-   instantiating the solved metas *inside* `?a`'s body while keeping `tel`,
-   which is a deep traversal, not a pointer swap.
+1. **Wire `decl` -> `data`/`record`.** The largest open gap, described above.
+   `DataSig`/`RecSig` must register as `Defn::DataOrRecSig { n_pars }` (use
+   `data::sig_n_pars`), `checkMutual` must set `tc.env.cold.mutual_block`, and
+   `check_data_def` must run inside an undo scope because a failure leaves a
+   partially built `Datatype` in the signature.
 
-   That traversal carries the sharing hazard that OOM-killed the pretty
-   printer and that made Wave 3 decline to port `occursCheck` as specified:
-   rebuilding every node on every path is what you must not do. Rebuild only
-   changed paths, and measure on a dag before believing it.
+2. **`Rules/LHS`** — pattern matching. **Coverage is blocked on this** and
+   cannot start until it lands. It is also what caps the elaborator: five of
+   the six new `Succeed` false rejects are implicit-argument insertion.
 
+3. **Five `agda-syntax` front-end gaps**, each with a measured cost:
+   * `HiddenArg`/`InstanceArg` do not know argument position, so
+     `HiddenNotInArgumentPosition` fires on legal code. Worth **32 `Succeed`
+     files**, and lets `agda-cli`'s `warnings.rs::UNRELIABLE` suppression list
+     be deleted.
+   * `recordConstructorType` is dropped (`RecDef::ty = underscore()`), so
+     **every dependent record** parks on `NotImplemented("projection
+     application")`. This is what caps record coverage at 71.6%.
+   * `bind_def_params` drops parameter names and modalities, making
+     `NoParameterOfName` undetectable. `rules/term.rs`'s `mk_dom` never sets
+     `Dom::name` either, so the match fails from both sides.
+   * `OverlappingTokensWarning` is never *detected*; promotion is already
+     wired, so three `*SpanningComment` cases land the moment it fires.
+   * The useless-`import M args` short-circuit (`Issue2579UselessImport`).
 
-4. **Import resolution** — the scope checker runs with `NoImports`, which is
-   the whole difference between its 46.8% and 89.5% figures. A resolver that
-   finds a module on the include path, with a cycle guard and a cache, closes
-   that gap.
-5. **The mixfix parser does not memoise.** `Issue1108.agda` and
-   `Issue1904.agda` (2000-4000 element operator chains) do not finish in ten
-   minutes in release; upstream uses `Agda.Utils.Parser.MemoisedCPS` and the
-   port does not. `Issue1108-2.agda` (one 37 kB line) overflows the parser
-   stack separately.
+4. **Split `TypeError::GenericError`.** It is `agda-tc`'s catch-all for ~290
+   upstream constructors, and **no `.err` in all 1850 `Fail` cases contains
+   `[GenericError]`** — so the tag is a guaranteed mismatch, and an unported
+   construct is currently indistinguishable from a real type error. This is
+   why 26 otherwise-good rejections had to be dropped. Needs a real error
+   variant and a separate `NotImplemented`. ~290 sites: do it when nothing
+   else is editing `agda-tc`.
 
+5. **Positivity, termination, serialisation** — running. `data.rs`/`record.rs`
+   currently emit one `TCWarning` per definition naming the checks that did
+   not run, and leave `mutual` as `None`. Nothing pretends.
 
-Beyond the type checker, **858 test cases sit behind three subsystems nobody
-has touched**: interaction mode (585 cases, ~8.5k lines), the compiler
-backends (160), and LaTeX/HTML (92). "Feature parity" includes an editor
-protocol and two code generators.
+6. **Coverage** — blocked on item 2. Dispatch it the moment `Rules/LHS` lands.
+
+7. **Interaction** — ported as far as it can be; 461/465 cases gate on
+   `Cmd_load`, which needs the full pipeline.
+
+Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
+
+* `MetaInstantiation::is_open` omits `PostponedTypeCheckingProblem`.
+* `check_mutual` does not run `mutualChecks`.
+* 21 scope checks do not exist.
+* `Issue1145` layout silently drops a declaration.
+* The remaining 85 unsound cases are mostly `agda-syntax`'s:
+  `AttributeKindNotEnabled` 10, `NotValidBeforeField` 6, `NotInScope` 6,
+  `NoBindingForBuiltin` 5, `InvalidDottedExpression` 4, plus
+  `Infective`/`CoInfectiveImport` 11 which need option infection across
+  imports we do not load.
 
 ## Infrastructure that now exists (it did not before)
 
