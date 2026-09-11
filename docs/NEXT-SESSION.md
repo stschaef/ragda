@@ -2,16 +2,79 @@
 
 You are continuing a Rust port of Agda and its fork Mikan, in this repository.
 Read `PORTING.md` first — **it is the contract, and it outranks
-`docs/TYPECHECKER-DESIGN.md` where they disagree, which they do** (see the
-dialect note below). Then `docs/HANDOFF.md`.
+`docs/TYPECHECKER-DESIGN.md` where they disagree, which they do.**
 
-Work is on branch **`port/parser-reconciliation`**, 73+ commits ahead of
-`master`. `master` does not compile. Start with:
+Work is on branch **`port/parser-reconciliation`**. `master` does not compile.
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 1863 passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
+scripts/score.sh                               # THE metric — see below
 ```
+
+## The scorecard is the only progress metric
+
+Steven set this explicitly: report the **number of Agda test cases we pass**,
+and whether we are faster and lighter than the system we are porting. Nothing
+else. Not our own test count, not counts of cases that "moved", not
+percentages of subsets.
+
+`scripts/score.sh` is that measurement, in the repo. As of 2026-09-11:
+
+```
+  Succeed        0 / 2002
+  Fail         265 / 1850   (432 rejected, 163 with the wrong error)
+  interaction    0 /  523
+  ---------------------------
+  TOTAL        265 / 4375   (6%)
+```
+
+**A `Fail` case passes only if we exit 42 AND name the same `[ErrorName]` the
+golden `.err` names.** Rejecting a broken program for the wrong reason is not
+a pass. We catch 432 of the 1850 broken programs and name the right error for
+265 of them.
+
+**`Succeed` is 0 by design, not by accident.** The type checker never reports
+"this program is fine", because termination and coverage do not run, and
+claiming success while they are silent would be a lie. `typecheck.rs`'s
+`Ok(())` deliberately returns `Unsupported`. That row stays at 0 until those
+checks actually run — and making it non-zero by adding a success arm, without
+making the checks run, is the single worst thing you could do to this project.
+It has been attempted twice; the most recent attempt silently accepted **64**
+`test/Fail` cases and was deleted rather than repaired.
+
+### Never make the scorecard lie
+
+Two failure modes, both of which have nearly happened:
+
+1. **Relabelling.** Converting a wrong-error case by giving our wrong reason
+   the right name. The score climbs, the checker stays broken.
+2. **A generous criterion.** Earlier reports in this project used looser
+   measures and were misleading as a result. If a case half-works, it does not
+   pass.
+
+## Performance: the other half of the goal
+
+Measured 2026-09-11, 60 files, **the same task on both sides** — name
+resolution only (`agda --only-scope-checking` vs `ragda --dump-ast`), which is
+the only task both systems can currently do:
+
+| | total time | median RSS | worst file |
+|---|---:|---:|---:|
+| agda 2.9.0 | 2.47 s | 121,340 KB | 123,612 KB |
+| **ragda** | **0.92 s** | **9,096 KB** | 98,420 KB |
+
+**2.7x faster, 13.3x less memory on a typical file.**
+
+The worst-file column is the standing risk. Agda's memory barely moves from
+median to worst (121 -> 124 MB). Ragda's spans 9 MB -> 98 MB on *easy* files,
+and the worst known case is 1.8 GB — down from 4.4 GB after the constraint-loop
+fix, but still far above Agda's ceiling. **Agda's practical failure mode on
+real developments is OOM, so the tail is the number that matters.** Until it
+is flat, "smaller footprint" is true only on easy inputs.
+
+Absolute times are not comparable across runs — the machine is often running
+several agents. Only the within-run ratio means anything.
 
 ## Soundness comes first
 
@@ -56,38 +119,45 @@ Steven's standing priorities, as of 2026-09-11:
 
 ## Where things actually stand
 
-**The type checker is reachable from the binary** as of `85f34d9`. Before
-that, `cargo tree -p agda-cli` listed only `agda-syntax` and `agda-utils`, so
-every claim that "ragda type-checks expressions" was true of the library and
-false of the product.
+The scorecard above is the state. This section is the shape behind it.
 
-**But there are two declaration drivers, and the binary uses the wrong one.**
-`agda-cli/src/typecheck.rs` has its own private `Driver` that skips `RecDef`
-and parameterised `DataDef` and calls only `rules::term`. It **never calls
-`rules::decl`**, so every improvement to `decl` — including the `Issue5920`
-modality fix — is invisible from the binary. Unifying them is item 2 below and
-is gated on `mutualChecks`.
+**Ported, and actually runs on real source:** the whole front end (lexer,
+parser, layout, literate, scope checker, options); the type checker's
+`Rules/{Term,Application,Decl,Data,Record,LHS}`; **positivity**; and
+serialisation, which writes and reads a real `.agdai`.
 
-| | |
-|---|---|
-| workspace tests | **2236 passing, 0 failing** |
-| `test/Fail` rejections (exit 42) | **427** |
-| `test/Fail` **exit 0 (wrong accepts)** | **0** |
-| `test/Fail` unimplemented (exit 86) | 1418 |
-| `test/Succeed` false rejects | **69** of 1996 |
-| `test/Fail` **unsound** (accepted on a ground Agda rejects) | 149 -> **85** |
-| rejections carrying the golden's own `[ErrorName]` | 169 -> **228** |
-| literate vs real Agda 2.9.0, `~/1lab` | **708 / 708 byte-exact** |
+**Ported, and nothing calls it:** **coverage** and **termination**. Both are
+complete and tested in isolation. Coverage has a known call site — upstream
+invokes `coverageCheck` from `compileClauses`, and `compiled_clause.rs`
+documents the hole — but wiring it before its `NotImplemented` table shrinks
+would push every definition touching records, copatterns, indexed families or
+`Prop` splits to exit 86. Termination is blocked on `TermCheck.hs`, which is
+unported: `termination/` has the complete size-change machinery and nothing
+builds a call graph to feed it.
 
-The corpus rows predate several merges; measure your own baseline before
-claiming movement, and use the same script for both columns.
+**Not ported:** `Rules/Def.hs` (`checkFunDef`) — no clause-bearing
+`Defn::Function` from a user `A.FunDef` reaches the signature at all, which is
+why termination has nothing to check even in principle. And interaction's
+`Cmd_load`, which gates 523 test cases.
 
-### Performance: the honest three-way picture
+### The pattern to watch for
 
-All three subjects, one process per file, identical `systemd-run` cap on each,
-restricted to the **1143 files all three exit 0 on**. `agda`/`mikan
---only-scope-checking` against `ragda --dump-ast` — the same work in every
-column.
+This project has repeatedly finished a module that nothing then called.
+`agda-driver/src/interaction/serialise/` — 4234 lines — turned out never to
+have been **compiled**: no `mod.rs`, not declared anywhere. Declaring it added
+67 passing tests with zero edits. Positivity sat finished and uncalled until
+someone wired it, and wiring it immediately produced 16 correct rejections.
+
+**Wiring is part of porting, not a follow-up.** If you finish a module with no
+caller, say so in your first paragraph.
+
+### Where Mikan sits
+
+A three-way run over the **1143 files all three accept**. Absolute times here
+are superseded by the top-of-file table (different machine load), but the
+shape and the Mikan column are current. One process per file, identical
+`systemd-run` cap on each, `agda`/`mikan --only-scope-checking` against
+`ragda --dump-ast` — the same work in every column.
 
 | subject | total wall | median | p95 | RSS median | RSS p95 | **RSS max** |
 |---|---:|---:|---:|---:|---:|---:|
