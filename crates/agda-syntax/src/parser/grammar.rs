@@ -1949,7 +1949,7 @@ impl<S: TokenSource> Parser<S> {
             let (n, me) = x.thing.thing.clone();
             let p = match me {
                 None => None,
-                Some(e) => Some(expr_to_pattern(self, &e)?),
+                Some(e) => Some(expr_to_pattern(self, e)?),
             };
             out.push(update_named_arg(
                 |_| Binder {
@@ -2130,7 +2130,7 @@ impl<S: TokenSource> Parser<S> {
         // `'(' Application ')'`: without attributes and without a dot, a
         // parenthesised *pattern* binder.
         if kind == GroupKind::Paren && attrs.is_empty() && dot.is_none() {
-            let p = expr_to_pattern(self, &e)?;
+            let p = expr_to_pattern(self, e)?;
             return Ok(BinderItem::Free(List1::singleton(mk_domain_free_(
                 |b| b,
                 Some(p),
@@ -2178,7 +2178,7 @@ impl<S: TokenSource> Parser<S> {
         }
         let (item, _) = self.atom(ru, false, false, false)?;
         let e = self.item_as_expr(item)?;
-        Ok(Some(expr_to_pattern(self, &e)?))
+        Ok(Some(expr_to_pattern(self, e)?))
     }
 
     /// `DomainFreeBinding`: rejects the absurd case.
@@ -2802,7 +2802,7 @@ impl<S: TokenSource> Parser<S> {
     /// to keep `record r where …` from clashing with `record R where`.
     fn lhs(&mut self) -> ParseResult<Pattern> {
         let e = self.expr1(false)?;
-        expr_to_lhs(self, &e)
+        expr_to_lhs(self, e)
     }
 
     /// `WHS ::= | 'with' WithExprs WHS | 'rewrite' UnnamedWithExprs WHS |
@@ -3919,8 +3919,10 @@ impl<S: TokenSource> Parser<S> {
         let args = pattern_syn_args(self, args)?;
         let eq = self.expect_sym(Sym::SymEqual)?;
         let e = self.expr(true)?;
-        let p = expr_to_pattern(self, &e)?;
-        let r = fuse_ranges([self.r(kw), x.range(), args_range, self.r(eq), e.range()]);
+        // `e` is moved into `expr_to_pattern`, so take its range first.
+        let e_range = e.range();
+        let p = expr_to_pattern(self, e)?;
+        let r = fuse_ranges([self.r(kw), x.range(), args_range, self.r(eq), e_range]);
         Ok(Declaration::PatternSyn(
             r,
             Box::new(PatternSyn {

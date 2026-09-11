@@ -38,7 +38,7 @@ use crate::concrete::attribute::{
 use crate::concrete::attribute::LensAttribute;
 use crate::concrete::is_allowed_before_module;
 use crate::concrete::name::{string_name_parts, Name, NamePart, QName};
-use crate::concrete::is_pattern;
+use crate::concrete::{is_pattern, is_pattern_shape};
 use crate::concrete::pattern::{has_ellipsis, has_with_patterns};
 use crate::concrete::*;
 use crate::concrete::RewriteEqn;
@@ -790,7 +790,7 @@ pub fn bound_names_or_absurd(
     for (n, me) in good {
         let p = match me {
             None => None,
-            Some(e) => Some(expr_to_pattern(ctx, &e)?),
+            Some(e) => Some(expr_to_pattern(ctx, e)?),
         };
         out.push(default_named_arg(Binder {
             pattern: p.map(Box::new),
@@ -852,7 +852,7 @@ pub fn expr_to_assignment(
             format!("Incomplete binding {}", pretty_show(e)),
         );
     }
-    let p = expr_to_pattern(ctx, &raw_app(list1_from_slice(es1)))?;
+    let p = expr_to_pattern(ctx, raw_app(list1_from_slice(es1)))?;
     Ok(Some((p, arr.range(), raw_app(list1_from_slice(es2)))))
 }
 
@@ -1033,29 +1033,30 @@ pub fn build_do_stmt(ctx: &mut dyn ParseCtx, e: Expr, cs: Vec<LamClause>) -> Par
 ///
 /// Upstream this returns a partially applied `LHS` constructor; here it
 /// returns the pattern, and the caller assembles the `LHS`.
-pub fn expr_to_lhs(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern> {
+pub fn expr_to_lhs(ctx: &mut dyn ParseCtx, e: Expr) -> ParseResult<Pattern> {
     expr_to_pattern(ctx, e)
 }
 
 /// `exprToPattern`.  Fails if the expression is not a valid pattern.
 ///
-/// The `e.clone()` is what `is_pattern`'s by-value signature costs a borrowing
-/// caller; [`is_pattern_shape`] exists to remove it, but only once this
-/// function takes its argument by value too — checking the shape first and
-/// *then* cloning would pay for an extra traversal on the path that already
-/// pays for the clone.
-pub fn expr_to_pattern(ctx: &mut dyn ParseCtx, e: &Expr) -> ParseResult<Pattern> {
-    match is_pattern(e.clone()) {
-        None => {
-            let r = e.range();
-            parse_error_range(
-                ctx,
-                &r,
-                format!("Not a valid pattern: {}", pretty_show(e)),
-            )
-        }
-        Some(p) => Ok(p),
+/// Takes its argument by value so that `is_pattern` can *move* the boxed
+/// payloads into the `Pattern`: `Expr::Ident(x) => Pattern::IdentP(true, x)`
+/// reuses the `Box<QName>` rather than allocating a fresh one.  That is what
+/// `is_pattern`'s by-value signature is for, and a borrowing caller had to
+/// defeat it with a deep `clone`, paying one allocation per node of every
+/// function-clause left-hand side, lambda clause, `do` binder and as-pattern.
+///
+/// The price is one extra allocation-free traversal by [`is_pattern_shape`],
+/// which is also what keeps the failing `Expr` alive for the error message.
+pub fn expr_to_pattern(ctx: &mut dyn ParseCtx, e: Expr) -> ParseResult<Pattern> {
+    if !is_pattern_shape(&e) {
+        let r = e.range();
+        let shown = pretty_show(&e);
+        return parse_error_range(ctx, &r, format!("Not a valid pattern: {shown}"));
     }
+    // `is_pattern_shape` agrees with `is_pattern` by construction; the
+    // `is_pattern_shape_agrees_with_is_pattern` test in `concrete` pins it.
+    Ok(is_pattern(e).expect("is_pattern_shape agreed"))
 }
 
 /// `exprToName`.  Fails if the expression is not a valid identifier.
@@ -1178,7 +1179,7 @@ pub fn mk_lam_clause(
     rhs: RHS,
 ) -> ParseResult<LamClause> {
     let mut ps = Vec::with_capacity(es.len());
-    for e in &es {
+    for e in es {
         ps.push(expr_to_pattern(ctx, e)?);
     }
     Ok(LamClause {
