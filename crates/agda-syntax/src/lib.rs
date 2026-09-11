@@ -19,3 +19,4 @@ pub mod parser;
 pub mod position;
 pub mod scope;
 pub mod top_level_module_name;
+pub mod translation;
