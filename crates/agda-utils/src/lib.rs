@@ -20,6 +20,7 @@ pub mod null;
 pub mod partial_ord;
 pub mod permutation;
 pub mod po_monoid;
+pub mod range;
 pub mod semi_ring;
 pub mod singleton;
 pub mod size;
