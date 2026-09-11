@@ -353,19 +353,55 @@ impl VarSet {
 
     /// Shift every index up by `n`. The de Bruijn "add `n` binders"
     /// operation.
+    ///
+    /// # Why the single-word fast path
+    ///
+    /// `raise` calls this on every substitution, so it is one of the hottest
+    /// paths in the type checker, and the overwhelmingly common input is a
+    /// single-word set (see the module docs). Sizing the result buffer at
+    /// `len + word_shift + 1` unconditionally — as this used to — spills a
+    /// one-word set past `SmallVec`'s inline capacity of 1 on *every* call,
+    /// and `canonicalize` shrinking the length back down does not un-spill
+    /// the (already heap-allocated) buffer. Upstream avoids this with the
+    /// primop test `clz# w >= n`: if the word's high `n` bits are clear, the
+    /// shift stays inside one word. That test is reproduced here as
+    /// `w.leading_zeros() >= n`.
     pub fn weaken(&self, n: usize) -> VarSet {
         if n == 0 {
             return self.clone();
         }
+        // One word in, one word out.
+        if let [w] = self.words[..] {
+            if w == 0 {
+                // Weakening the empty set is the empty set, at any `n`.
+                return Self::new();
+            }
+            if n < BITS && (w.leading_zeros() as usize) >= n {
+                return VarSet {
+                    words: smallvec![w << n],
+                };
+            }
+        }
         let word_shift = n / BITS;
         let bit_shift = (n % BITS) as u32;
-        let mut words: SmallVec<[u64; 1]> = smallvec![0; self.words.len() + word_shift + 1];
+        // Only the *top* word's shifted-out high bits can need a word beyond
+        // `len + word_shift`: for any lower word `i`, slot `i + word_shift +
+        // 1` is already covered by word `i + 1`. So allocate the extra word
+        // only when the top word really overflows into it — otherwise a
+        // multi-word set would also over-allocate (and `canonicalize` would
+        // again shrink the length without shrinking the buffer).
+        let top_word = self.words[self.words.len() - 1];
+        let top_overflows = bit_shift != 0 && top_word.leading_zeros() < bit_shift;
+        let len = self.words.len() + word_shift + usize::from(top_overflows);
+        let mut words: SmallVec<[u64; 1]> = smallvec![0; len];
         for (i, &w) in self.words.iter().enumerate() {
             if bit_shift == 0 {
                 words[i + word_shift] |= w;
             } else {
                 words[i + word_shift] |= w << bit_shift;
-                words[i + word_shift + 1] |= w >> (BITS as u32 - bit_shift);
+                if let Some(hi) = words.get_mut(i + word_shift + 1) {
+                    *hi |= w >> (BITS as u32 - bit_shift);
+                }
             }
         }
         let mut result = VarSet { words };
@@ -725,6 +761,59 @@ mod tests {
         assert!(s.is_inline(), "index 63 is still in the first word");
         s.insert(64);
         assert!(!s.is_inline(), "index 64 requires a second word");
+    }
+
+    /// Regression test for the hottest allocation in the type checker.
+    ///
+    /// `weaken` used to size its result at `len + word_shift + 1` words
+    /// unconditionally, so *every* `raise` on a one-word set — which is
+    /// essentially every `raise` — spilled past `SmallVec`'s inline capacity
+    /// of 1 and heap-allocated. `canonicalize` popping the empty high word
+    /// afterwards restores `len`, but not inline storage.
+    #[test]
+    fn weakening_a_single_word_set_stays_inline() {
+        for n in 0..BITS {
+            let s = VarSet::from_list([0, 3, 17]);
+            let w = s.weaken(n);
+            assert_eq!(w.to_asc_list(), vec![n, n + 3, n + 17], "weaken({n})");
+            assert_eq!(
+                w.is_inline(),
+                n + 17 < BITS,
+                "weaken({n}) should{} be inline",
+                if n + 17 < BITS { "" } else { " not" }
+            );
+        }
+        // The empty set is one (zero) word, so it never needs to grow.
+        for n in [0usize, 1, 63, 64, 1000] {
+            assert!(VarSet::new().weaken(n).is_inline(), "empty.weaken({n})");
+        }
+        // The boundary: bit 63 has room for a shift of 0 and no more.
+        assert!(VarSet::singleton(63).weaken(0).is_inline());
+        assert!(!VarSet::singleton(63).weaken(1).is_inline());
+    }
+
+    /// The same over-allocation was also paid by multi-word sets: the extra
+    /// high word is needed only when the *top* word's bits actually shift
+    /// out of it.
+    #[test]
+    fn weaken_grows_by_a_word_only_when_the_top_word_overflows() {
+        // Top word is `1 << 0`; shifting by 1 keeps it in two words.
+        let w = VarSet::from_list([0, 64]).weaken(1);
+        assert_eq!(w.to_asc_list(), vec![1, 65]);
+        assert_eq!(w.words.len(), 2);
+        assert_eq!(w.words.capacity(), 2, "over-allocated");
+
+        // Top word is `1 << 63`; shifting by 1 carries into a third word.
+        let w = VarSet::from_list([0, 127]).weaken(1);
+        assert_eq!(w.to_asc_list(), vec![1, 128]);
+        assert_eq!(w.words.len(), 3);
+        assert_eq!(w.words.capacity(), 3, "over-allocated");
+
+        // A whole-word shift never needs an extra word at all.
+        let w = VarSet::from_list([0, 127]).weaken(BITS);
+        assert_eq!(w.to_asc_list(), vec![64, 191]);
+        assert_eq!(w.words.len(), 3);
+        assert_eq!(w.words.capacity(), 3, "over-allocated");
     }
 
     #[test]
