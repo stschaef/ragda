@@ -87,7 +87,7 @@ use crate::abstract_syntax::name::{
     AbstractModule, AbstractName, KindOfName, ModuleName, Name, NameId, NameIdSupply, NameMetadata,
     QName, Suffix, WhyInScope,
 };
-use crate::common::{Access, KwRange};
+use crate::common::{Access, ConstructorOrPatternSynonym, KwRange};
 use crate::concrete::fixity::{fixities_and_polarities, DoWarn, MonadFixityError, Polarities};
 use crate::concrete::name::{IsNoName, Name as CName, QName as CQName, Suffix as CSuffix};
 use crate::concrete::{ImportDirective as CImportDirective, Set1};
@@ -153,6 +153,63 @@ pub enum ScopeError {
     OperatorError(Range, Box<crate::concrete::operators::OperatorError>),
     /// Repeated or otherwise malformed import directive.
     BadImportDirective(Range, Box<ImportDirectiveProblem>),
+
+    /// `RepeatedVariablesInPattern`: a user-written pattern variable occurs
+    /// more than once where upstream's `checkPatternLinearity` forbids it.
+    ///
+    /// Note that an ordinary clause left-hand side is *not* one of those
+    /// places: `f x x = x` is accepted by the scope checker and rejected
+    /// later, by `TypeChecking.Rules.LHS.checkPatternLinearity`, which can
+    /// see whether the two occurrences are provably equal.  The four places
+    /// `ConcreteToAbstract` checks are a binder's pattern, a `let` pattern
+    /// binding, a pattern synonym, and a `with`/`rewrite` pattern.
+    RepeatedVariablesInPattern(List1<CName>),
+    /// `NotAllowedInDotPatterns`.
+    NotAllowedInDotPatterns(Range, NotAllowedInDotPatterns),
+    /// `InvalidPattern`: this concrete pattern is not a pattern at all.
+    InvalidPattern(Range, Box<crate::concrete::Pattern>),
+    /// `InvalidDottedExpression`: `.e` outside a postfix-projection position.
+    InvalidDottedExpression(Range),
+    /// `IllegalHidingInPostfixProjection`: `e {.p}` or `e ⦃ .p ⦄`.
+    IllegalHidingInPostfixProjection(Range, Box<crate::concrete::Expr>),
+    /// `NotAValidLetExpression`.
+    NotAValidLetExpression(Range, NotAValidLetExpression),
+
+    /// `AsPatternInPatternSynonym`.
+    AsPatternInPatternSynonym(Range),
+    /// `DotPatternInPatternSynonym`.
+    DotPatternInPatternSynonym(Range),
+    /// `UnusedVariableInPatternSynonym`: a parameter the right-hand side does
+    /// not bind as a pattern variable.
+    UnusedVariableInPatternSynonym(CName),
+    /// `IllegalInstanceVariableInPatternSynonym`.
+    IllegalInstanceVariableInPatternSynonym(CName),
+    /// `PatternSynonymArgumentShadows`.
+    PatternSynonymArgumentShadows(ConstructorOrPatternSynonym, CName, List1<AbstractName>),
+    /// `UnboundVariablesInPatternSynonym`: the right-hand side binds a
+    /// variable that is not one of the parameters.
+    UnboundVariablesInPatternSynonym(List1<Name>),
+
+    /// `DuplicateConstructors`: two constructors of one data type share a name.
+    DuplicateConstructors(List1<CName>),
+    /// `DuplicateFields`: two fields of one record share a name.
+    DuplicateFields(List1<CName>),
+    /// `PrivateRecordField`: `private` in front of a `field`.
+    PrivateRecordField(Range),
+    /// `NotValidBeforeField`: a declaration in a record before its last
+    /// `field` that cannot become part of the constructor's telescope.
+    NotValidBeforeField(Range),
+    /// `DefinitionInDifferentModule`: the definition of a data or record type
+    /// is not in the module its signature was declared in.
+    DefinitionInDifferentModule(Range, Box<QName>),
+    /// `NamedWhereModuleUnderWith`: `module M where` under `with`/`rewrite`.
+    NamedWhereModuleUnderWith(Range),
+    /// `GeneralizeNotSupportedHere`: a `variable` used where there is nowhere
+    /// to generalise it to.
+    GeneralizeNotSupportedHere(Range, Box<QName>),
+    /// `GeneralizedVarInLetOpenedModule`.
+    GeneralizedVarInLetOpenedModule(Range, Box<QName>),
+
     /// A construct this port does not handle yet.
     ///
     /// Distinguished from every other variant precisely so that a coverage
@@ -160,6 +217,76 @@ pub enum ScopeError {
     /// taught this program".  It is never produced for input Agda itself
     /// rejects.
     Unsupported(Range, &'static str),
+}
+
+/// `fsep` of a non-empty list: the items separated by single spaces.
+///
+/// Upstream's `fsep` would line-break a long list; the error bodies here are
+/// one line, so this is `unwords`, which is what `fsep` degrades to for the
+/// short lists these errors carry.
+struct Spaced<'a, A>(&'a List1<A>);
+
+impl<A: std::fmt::Display> std::fmt::Display for Spaced<'_, A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, x) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(" ")?;
+            }
+            write!(f, "{x}")?;
+        }
+        Ok(())
+    }
+}
+
+/// `Agda.Interaction.Options.Errors.NotAllowedInDotPatterns`: the things a dot
+/// pattern may not contain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAllowedInDotPatterns {
+    /// `LetExpressions`.
+    LetExpressions,
+    /// `PatternLambdas`.
+    PatternLambdas,
+}
+
+impl NotAllowedInDotPatterns {
+    /// `"NotAllowedInDotPatterns." ++ notAllowedInDotPatternsString`.
+    fn error_name(self) -> &'static str {
+        match self {
+            NotAllowedInDotPatterns::LetExpressions => "NotAllowedInDotPatterns.LetExpressions",
+            NotAllowedInDotPatterns::PatternLambdas => "NotAllowedInDotPatterns.PatternLambdas",
+        }
+    }
+
+    /// `verb` in `Agda.TypeChecking.Errors`.
+    fn verbalize(self) -> &'static str {
+        match self {
+            NotAllowedInDotPatterns::LetExpressions => "Let expressions",
+            NotAllowedInDotPatterns::PatternLambdas => "Pattern lambdas",
+        }
+    }
+}
+
+/// `Agda.Interaction.Options.Errors.NotAValidLetExpression`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAValidLetExpression {
+    /// `MissingBody`: `let ds` with no `in e`, outside a `do` block.
+    MissingBody,
+}
+
+impl NotAValidLetExpression {
+    /// `"NotAValidLetExpression." ++ notAValidLetExpressionString`.
+    fn error_name(self) -> &'static str {
+        match self {
+            NotAValidLetExpression::MissingBody => "NotAValidLetExpression.MissingBody",
+        }
+    }
+
+    /// `verbalizeNotAValidLetExpression`.
+    fn verbalize(self) -> &'static str {
+        match self {
+            NotAValidLetExpression::MissingBody => "Missing body in let-expression",
+        }
+    }
 }
 
 /// What a `ClashingDefinition` clashed with.
@@ -190,7 +317,33 @@ impl ScopeError {
             | ScopeError::IllegalBindingInTelescope(r)
             | ScopeError::OperatorError(r, _)
             | ScopeError::BadImportDirective(r, _)
+            | ScopeError::NotAllowedInDotPatterns(r, _)
+            | ScopeError::InvalidPattern(r, _)
+            | ScopeError::InvalidDottedExpression(r)
+            | ScopeError::IllegalHidingInPostfixProjection(r, _)
+            | ScopeError::NotAValidLetExpression(r, _)
+            | ScopeError::AsPatternInPatternSynonym(r)
+            | ScopeError::DotPatternInPatternSynonym(r)
+            | ScopeError::PrivateRecordField(r)
+            | ScopeError::NotValidBeforeField(r)
+            | ScopeError::DefinitionInDifferentModule(r, _)
+            | ScopeError::NamedWhereModuleUnderWith(r)
+            | ScopeError::GeneralizeNotSupportedHere(r, _)
+            | ScopeError::GeneralizedVarInLetOpenedModule(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
+            // `setCurrentRange bad`: upstream reports the whole run of
+            // offending names, so the range is their union.
+            ScopeError::RepeatedVariablesInPattern(xs)
+            | ScopeError::DuplicateConstructors(xs)
+            | ScopeError::DuplicateFields(xs) => {
+                xs.iter().fold(Range::None, |r, x| r.fuse(&x.range()))
+            }
+            ScopeError::UnboundVariablesInPatternSynonym(xs) => {
+                xs.iter().fold(Range::None, |r, x| r.fuse(&x.range()))
+            }
+            ScopeError::UnusedVariableInPatternSynonym(x)
+            | ScopeError::IllegalInstanceVariableInPatternSynonym(x)
+            | ScopeError::PatternSynonymArgumentShadows(_, x, _) => x.range(),
             ScopeError::FixityError(_) | ScopeError::NicifierError(_) => Range::None,
         }
     }
@@ -217,6 +370,35 @@ impl ScopeError {
             ScopeError::NicifierError(_) => "NicifierError",
             ScopeError::OperatorError(..) => "OperatorError",
             ScopeError::BadImportDirective(..) => "BadImportDirective",
+            ScopeError::RepeatedVariablesInPattern(_) => "RepeatedVariablesInPattern",
+            ScopeError::NotAllowedInDotPatterns(_, w) => w.error_name(),
+            ScopeError::InvalidPattern(..) => "InvalidPattern",
+            ScopeError::InvalidDottedExpression(_) => "InvalidDottedExpression",
+            ScopeError::IllegalHidingInPostfixProjection(..) => "IllegalHidingInPostfixProjection",
+            ScopeError::NotAValidLetExpression(_, w) => w.error_name(),
+            ScopeError::AsPatternInPatternSynonym(_) => "AsPatternInPatternSynonym",
+            ScopeError::DotPatternInPatternSynonym(_) => "DotPatternInPatternSynonym",
+            ScopeError::UnusedVariableInPatternSynonym(_) => "UnusedVariableInPatternSynonym",
+            ScopeError::IllegalInstanceVariableInPatternSynonym(_) => {
+                "IllegalInstanceVariableInPatternSynonym"
+            }
+            ScopeError::PatternSynonymArgumentShadows(k, ..) => match k {
+                ConstructorOrPatternSynonym::IsConstructor => {
+                    "PatternSynonymArgumentShadows.Constructor"
+                }
+                ConstructorOrPatternSynonym::IsPatternSynonym => {
+                    "PatternSynonymArgumentShadows.PatternSynonym"
+                }
+            },
+            ScopeError::UnboundVariablesInPatternSynonym(_) => "UnboundVariablesInPatternSynonym",
+            ScopeError::DuplicateConstructors(_) => "DuplicateConstructors",
+            ScopeError::DuplicateFields(_) => "DuplicateFields",
+            ScopeError::PrivateRecordField(_) => "PrivateRecordField",
+            ScopeError::NotValidBeforeField(_) => "NotValidBeforeField",
+            ScopeError::DefinitionInDifferentModule(..) => "DefinitionInDifferentModule",
+            ScopeError::NamedWhereModuleUnderWith(_) => "NamedWhereModuleUnderWith",
+            ScopeError::GeneralizeNotSupportedHere(..) => "GeneralizeNotSupportedHere",
+            ScopeError::GeneralizedVarInLetOpenedModule(..) => "GeneralizedVarInLetOpenedModule",
             ScopeError::Unsupported(..) => "Unsupported",
         }
     }
@@ -258,6 +440,72 @@ impl std::fmt::Display for ScopeError {
             ScopeError::NicifierError(e) => write!(f, "{e:?}"),
             ScopeError::OperatorError(..) => f.write_str("Could not parse the application"),
             ScopeError::BadImportDirective(..) => f.write_str("Bad import directive"),
+            ScopeError::RepeatedVariablesInPattern(xs) => {
+                write!(f, "Repeated variables in pattern: {}", Spaced(xs))
+            }
+            ScopeError::NotAllowedInDotPatterns(_, w) => {
+                write!(f, "{} are not allowed in dot patterns", w.verbalize())
+            }
+            ScopeError::InvalidPattern(_, p) => {
+                let p = crate::common::pretty::pretty_show(p.as_ref());
+                write!(f, "{p} is not a valid pattern")
+            }
+            ScopeError::InvalidDottedExpression(_) => f.write_str("Invalid dotted expression"),
+            ScopeError::IllegalHidingInPostfixProjection(_, e) => {
+                let e = crate::common::pretty::pretty_show(e.as_ref());
+                write!(f, "Illegal hiding in postfix projection {e}")
+            }
+            ScopeError::NotAValidLetExpression(_, w) => f.write_str(w.verbalize()),
+            ScopeError::AsPatternInPatternSynonym(_) => {
+                f.write_str("@-patterns are not allowed in pattern synonyms")
+            }
+            ScopeError::DotPatternInPatternSynonym(_) => f.write_str(
+                "Dot or equality patterns are not allowed in pattern synonyms. \
+                 Maybe use '_' instead.",
+            ),
+            ScopeError::UnusedVariableInPatternSynonym(x) => {
+                write!(f, "Unused variable in pattern synonym: {x}")
+            }
+            ScopeError::IllegalInstanceVariableInPatternSynonym(x) => write!(
+                f,
+                "Variable is bound as instance in pattern synonym, \
+                 but does not resolve as instance in pattern: {x}"
+            ),
+            ScopeError::PatternSynonymArgumentShadows(k, x, ys) => write!(
+                f,
+                "Pattern synonym variable {x} shadows {k} defined at: {}",
+                ys.head().name.name.binding_site
+            ),
+            ScopeError::UnboundVariablesInPatternSynonym(xs) => {
+                write!(f, "Unbound variables in pattern synonym: {}", Spaced(xs))
+            }
+            ScopeError::DuplicateConstructors(xs) => {
+                let s = if xs.len() == 1 { "constructor" } else { "constructors" };
+                write!(f, "Duplicate {s} in datatype: {}", Spaced(xs))
+            }
+            ScopeError::DuplicateFields(xs) => {
+                let s = if xs.len() == 1 { "field" } else { "fields" };
+                write!(f, "Duplicate {s} in record: {}", Spaced(xs))
+            }
+            ScopeError::PrivateRecordField(_) => f.write_str("Record fields cannot be private"),
+            ScopeError::NotValidBeforeField(_) => {
+                f.write_str("This declaration is illegal in a record before the last field")
+            }
+            ScopeError::DefinitionInDifferentModule(..) => {
+                f.write_str("Definition in different module than its type signature")
+            }
+            ScopeError::NamedWhereModuleUnderWith(_) => f.write_str(
+                "Named 'where' modules are disallowed under 'with' or 'rewrite' \
+                 since Agda 2.9.0 (see https://github.com/agda/agda/issues/8698)",
+            ),
+            ScopeError::GeneralizeNotSupportedHere(_, x) => {
+                write!(f, "Generalizable variable {x} is not supported here")
+            }
+            ScopeError::GeneralizedVarInLetOpenedModule(_, x) => write!(
+                f,
+                "Cannot use generalized variable from let-opened module: {}",
+                x.name
+            ),
             ScopeError::Unsupported(_, what) => write!(f, "unsupported by this port: {what}"),
         }
     }
@@ -426,6 +674,18 @@ pub struct ScopeM<'a> {
     /// the scope checker's `importPrimitives` does exactly that.  Without it
     /// `Set₁` would not resolve, and a tenth of the corpus writes `Set₁`.
     pub sort_names: BTreeSet<QName>,
+    /// `stGeneralizedVars`: the generalizable `variable`s seen so far, or
+    /// `None` when there is nowhere to generalise to.
+    ///
+    /// `Some` exactly inside a `collectGeneralizables` bracket — the three
+    /// places upstream opens one: a `forall`-generalised expression, a
+    /// generalisable telescope, and a `data`/`record` signature.  The set
+    /// itself is *collected but not yet consumed*: building the
+    /// `A.GeneralizeTel` binding map from it is the `unGeneralized` half of
+    /// generalisation, which this port does not do yet.  The flag is what
+    /// `addGeneralizable` branches on, and without it a `variable` mentioned
+    /// on a right-hand side is silently accepted (issues #7575, #3292b).
+    pub generalized_vars: Option<BTreeSet<QName>>,
     /// The import service; see [`ImportResolver`].
     pub imports: &'a mut dyn ImportResolver,
     /// Modules that `import` mentioned but [`ImportResolver`] could not find.
@@ -450,8 +710,54 @@ impl<'a> ScopeM<'a> {
             options: ScopeOptions::default(),
             unused_imports: UnusedImportsState::default(),
             sort_names: BTreeSet::new(),
+            generalized_vars: None,
             imports,
             unresolved_imports: Vec::new(),
+        }
+    }
+
+    /// `collectGeneralizables`: run `k` with generalisation enabled.
+    ///
+    /// Upstream returns the collected set; here it is dropped, because the
+    /// consumer (`createBoundNamesForGeneralizables`) is not ported.  What the
+    /// bracket is needed for right now is `addGeneralizable`'s branch on
+    /// whether generalisation is possible at all.
+    pub fn collect_generalizables<A>(&mut self, k: impl FnOnce(&mut Self) -> A) -> A {
+        // `#5683: No nested generalization` — an inner bracket keeps the
+        // outer set rather than starting a fresh one.
+        if self.generalized_vars.is_some() {
+            return k(self);
+        }
+        self.generalized_vars = Some(BTreeSet::new());
+        let a = k(self);
+        self.generalized_vars = None;
+        a
+    }
+
+    /// `addGeneralizable`: note a `variable` used here, or say why it cannot
+    /// be generalised.
+    pub fn add_generalizable(&mut self, d: &AbstractName) -> ScopeResult<()> {
+        match d.kind {
+            KindOfName::GeneralizeName => match &mut self.generalized_vars {
+                // `Set.union`, left-biased: an already-recorded occurrence
+                // keeps its range, so generalisation can sort by source
+                // location (issue #3354).
+                Some(s) => {
+                    s.insert(d.name.clone());
+                    Ok(())
+                }
+                None => Err(ScopeError::GeneralizeNotSupportedHere(
+                    d.name.range(),
+                    Box::new(d.name.clone()),
+                )),
+            },
+            KindOfName::DisallowedGeneralizeName => {
+                Err(ScopeError::GeneralizedVarInLetOpenedModule(
+                    d.name.range(),
+                    Box::new(d.name.clone()),
+                ))
+            }
+            _ => Ok(()),
         }
     }
 

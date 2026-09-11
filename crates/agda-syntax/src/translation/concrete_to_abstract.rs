@@ -80,8 +80,10 @@ use crate::abstract_syntax::name::{
     AbstractName, AmbiguousQName, KindOfName, ModuleName, Name, NameMetadata, QName,
 };
 use crate::common::{
-    default_arg_info, default_named_arg, unnamed, Access, Arg, Erased, Hiding, IsAbstract, KwRange,
-    Named, NamedArg, Null, Origin, ProjOrigin, WithHiding,
+    default_arg_info, default_named_arg, unnamed, Access, Arg, ArgInfo,
+    ConstructorOrPatternSynonym, Erased, Hiding, IsAbstract, KwRange, Named, NamedArg, Null,
+    Origin, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, ProjOrigin, Relevance,
+    WithHiding,
 };
 use crate::builtin::BuiltinId;
 use crate::concrete as c;
@@ -100,7 +102,10 @@ use crate::position::{HasRange, Range, SetRange};
 use crate::scope::base::{
     BindingSource, KindsOfNames, LocalVar, LocalVars, NameSpaceId, ResolvedName, ScopeInfo,
 };
-use crate::scope::monad::{OpenKind, ScopeError, ScopeM, ScopeResult, ScopeWarning};
+use crate::scope::monad::{
+    NotAValidLetExpression, NotAllowedInDotPatterns, OpenKind, ScopeError, ScopeM, ScopeResult,
+    ScopeWarning,
+};
 use agda_utils::List1;
 
 /* -------------------------------------------------------------------------- */
@@ -386,7 +391,12 @@ fn maybe_old_qname(
     crate::scope::unused_imports::looked_up_name(&mut sm.unused_imports, x, &qx);
     Ok(match qx {
         ResolvedName::VarName { var, .. } => Some(a::Expr::Var(var)),
-        ResolvedName::DefinedName(_, d, suffix) => Some(name_to_expr(&d, suffix)),
+        ResolvedName::DefinedName(_, d, suffix) => {
+            // `addGeneralizable d`: take note of a `variable` used here, or
+            // explain why it cannot be generalised.
+            sm.add_generalizable(&d)?;
+            Some(name_to_expr(&d, suffix))
+        }
         ResolvedName::FieldName(ds) => Some(a::Expr::Proj(Box::new(a::expr::Proj {
             origin: ProjOrigin::ProjPrefix,
             name: AmbiguousQName::ambig_name(ds),
@@ -443,6 +453,42 @@ fn to_abstract_old_name(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<QName> {
             return Err(ScopeError::NotInScope(q))
         }
     })
+}
+
+/// `Agda.Utils.List.duplicates`: the elements that occur more than once,
+/// each reported once, in order of first repeat.
+fn duplicates(xs: impl IntoIterator<Item = CName>) -> Vec<CName> {
+    let mut seen: Vec<CName> = Vec::new();
+    let mut dups: Vec<CName> = Vec::new();
+    for x in xs {
+        if seen.contains(&x) {
+            if !dups.contains(&x) {
+                dups.push(x);
+            }
+        } else {
+            seen.push(x);
+        }
+    }
+    dups
+}
+
+/// `livesInCurrentModule`: issue #2862.  A `data`/`record` *definition* must
+/// sit in the same module as the signature it completes, or a later module
+/// could give the type constructors a body its own parameters see.
+fn lives_in_current_module(sm: &mut ScopeM<'_>, x: &QName) -> ScopeResult<()> {
+    if x.module_name == sm.current_module() {
+        Ok(())
+    } else {
+        Err(ScopeError::DefinitionInDifferentModule(
+            x.range(),
+            Box::new(x.clone()),
+        ))
+    }
+}
+
+/// The range of a list of expressions, for an error about the list as a whole.
+fn fuse_all(es: &[c::Expr]) -> Range {
+    es.iter().fold(Range::None, |r, e| r.fuse(&e.range()))
 }
 
 /// `checkForModuleClash`.
@@ -593,8 +639,32 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
         c::Expr::ExtendedLam(r, l) => scope_check_extended_lam(sm, r, l.erased, l.clauses),
 
         c::Expr::Fun(r, f) => {
-            let info = f.domain.info.clone();
-            let dom = to_abstract_ctx(sm, Precedence::FunctionSpaceDomainCtx, f.domain.thing)?;
+            // `mkArg' info1 e1`, then `toAbstractDotHiding`: in `.A -> B` the
+            // dot is not an expression, it is the domain's *relevance*, and
+            // `{A} -> B`'s braces are its hiding.
+            let arg = mk_arg_(f.domain.info.clone(), f.domain.thing);
+            let mr = match &arg.info.modality.relevance {
+                Relevance::Relevant(_) => None,
+                rel => Some(rel.clone()),
+            };
+            let mh = match arg.info.hiding {
+                Hiding::NotHidden => None,
+                h => Some(h),
+            };
+            let mut info = arg.info;
+            let (dom, rel, hid) = to_abstract_dot_hiding(
+                sm,
+                mr,
+                mh,
+                Precedence::FunctionSpaceDomainCtx,
+                arg.thing,
+            )?;
+            if !matches!(rel, Relevance::Relevant(_)) {
+                info.modality.relevance = rel;
+            }
+            if hid != Hiding::NotHidden {
+                info.hiding = hid;
+            }
             let cod = to_abstract_ctx(sm, Precedence::TopCtx, f.codomain)?;
             Ok(a::Expr::Fun(Box::new(a::expr::Fun {
                 info: ExprInfo::new(r),
@@ -616,12 +686,20 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
 
         c::Expr::Let(r, l) => {
             if sm.env.inside_dot_pattern {
-                return Err(ScopeError::Unsupported(r, "let inside a dot pattern"));
+                return Err(ScopeError::NotAllowedInDotPatterns(
+                    r,
+                    NotAllowedInDotPatterns::LetExpressions,
+                ));
             }
             let l = *l;
             let (decls, body) = (l.decls, l.body);
+            // `C.Let _ _ Nothing`: only a `do` block's `let` has no body, and
+            // `desugarDoNotation` consumes that before it reaches here.
             let Some(body) = body else {
-                return Err(ScopeError::Unsupported(r, "let without a body (do-notation)"));
+                return Err(ScopeError::NotAValidLetExpression(
+                    r,
+                    NotAValidLetExpression::MissingBody,
+                ));
             };
             sm.with_local_vars(|sm| {
                 let bs = to_abstract_let_defs(sm, decls.into_vec())?;
@@ -639,13 +717,13 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
 
         c::Expr::Paren(_, e) => to_abstract_ctx(sm, Precedence::TopCtx, *e),
 
-        c::Expr::Dot(kw, e) => {
-            let e = to_abstract_expr(sm, *e)?;
-            Ok(a::Expr::Dot(Box::new(a::expr::Dot {
-                info: ExprInfo::new(kw.range()),
-                expr: e,
-            })))
-        }
+        // `C.Dot _ _ -> typeError InvalidDottedExpression`.  A dot is only an
+        // expression in one place: an *unparenthesised, visible* argument of
+        // an application, where it is a postfix projection.  That case is
+        // caught in `to_abstract_argument` before the argument gets here, so
+        // reaching this arm means the dot is somewhere it cannot be read as a
+        // projection — `.Set` (issue #2167) or `r (.proj)` (issue #7954).
+        e0 @ c::Expr::Dot(..) => Err(ScopeError::InvalidDottedExpression(e0.range())),
         c::Expr::DoubleDot(kw, _) => Err(ScopeError::Unsupported(kw.range(), "`..` expression")),
 
         c::Expr::Rec(kw, rec) => {
@@ -703,7 +781,11 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
             let e = to_abstract_expr_(sm, *e)?;
             Ok(a::Expr::DontCare(Box::new(e)))
         }
-        c::Expr::Generalized(e) => to_abstract_expr_(sm, *e),
+        // `C.Generalized e`: the `forall`-generalisation marker the nicifier
+        // wraps a type signature in.  `A.generalized` is not built — see
+        // `ScopeM::generalized_vars` — but the bracket has to be opened, or a
+        // `variable` used in a signature would be rejected.
+        c::Expr::Generalized(e) => sm.collect_generalizables(|sm| to_abstract_expr_(sm, *e)),
 
         c::Expr::IdiomBrackets(r, _) => Err(ScopeError::Unsupported(r, "idiom brackets")),
         c::Expr::DoBlock(kw, _) => Err(ScopeError::Unsupported(kw.range(), "do notation")),
@@ -732,9 +814,9 @@ fn scope_check_extended_lam(
     cs: List1<c::LamClause>,
 ) -> ScopeResult<a::Expr> {
     if sm.env.inside_dot_pattern {
-        return Err(ScopeError::Unsupported(
+        return Err(ScopeError::NotAllowedInDotPatterns(
             r,
-            "a pattern lambda inside a dot pattern",
+            NotAllowedInDotPatterns::PatternLambdas,
         ));
     }
     let cname = sm.fresh_concrete_name(r.clone(), 0, EXTENDED_LAMBDA_NAME)?;
@@ -795,6 +877,92 @@ fn scope_check_extended_lam(
     })))
 }
 
+/// `mkArg'` (`ConcreteToAbstract.hs:734`): peel one layer of braces off an
+/// expression and record it as the argument's `Hiding` instead.
+fn mk_arg_(info: ArgInfo, e: c::Expr) -> Arg<c::Expr> {
+    match e {
+        c::Expr::HiddenArg(_, n) => {
+            let mut i = info;
+            i.hiding = Hiding::Hidden;
+            Arg::new(i, n.thing)
+        }
+        c::Expr::InstanceArg(_, n) => {
+            let mut i = info;
+            i.hiding = Hiding::Instance(crate::common::Overlappable::NoOverlap);
+            Arg::new(i, n.thing)
+        }
+        e => {
+            let mut i = info;
+            i.hiding = Hiding::NotHidden;
+            Arg::new(i, e)
+        }
+    }
+}
+
+/// `toAbstractDotHiding` (`ConcreteToAbstract.hs:781`).
+///
+/// > Parse a possibly dotted and braced `C.Expr` as `A.Expr`, interpreting
+/// > dots as relevance and braces as hiding.  Only accept a layer of
+/// > dotting/bracing if the respective accumulator is `Nothing`.
+///
+/// This is why `.A -> B` is legal even though `.A` is not an expression: in a
+/// function-space domain the dot is the domain's *relevance annotation*, and
+/// it is consumed here rather than reaching the `C.Dot` arm of
+/// `to_abstract_expr_` (which raises `InvalidDottedExpression`).
+fn to_abstract_dot_hiding(
+    sm: &mut ScopeM<'_>,
+    mr: Option<Relevance>,
+    mh: Option<Hiding>,
+    prec: Precedence,
+    e: c::Expr,
+) -> ScopeResult<(a::Expr, Relevance, Hiding)> {
+    match e {
+        c::Expr::RawApp(r, es) => {
+            let e = parse_application(&sm.scope, *es)
+                .map_err(|err| ScopeError::OperatorError(r, Box::new(err.error)))?;
+            to_abstract_dot_hiding(sm, mr, mh, prec, e)
+        }
+        c::Expr::Paren(_, e) => to_abstract_dot_hiding(sm, mr, mh, Precedence::TopCtx, *e),
+
+        c::Expr::Dot(kwr, e) if mr.is_none() => to_abstract_dot_hiding(
+            sm,
+            Some(Relevance::Irrelevant(OriginIrrelevant::OIrrDot(kwr.range()))),
+            mh,
+            prec,
+            *e,
+        ),
+        c::Expr::DoubleDot(kwr, e) if mr.is_none() => to_abstract_dot_hiding(
+            sm,
+            Some(Relevance::ShapeIrrelevant(
+                OriginShapeIrrelevant::OShIrrDotDot(kwr.range()),
+            )),
+            mh,
+            prec,
+            *e,
+        ),
+
+        c::Expr::HiddenArg(_, n) if mh.is_none() && n.name.is_none() => {
+            to_abstract_dot_hiding(sm, mr, Some(Hiding::Hidden), Precedence::TopCtx, n.thing)
+        }
+        c::Expr::InstanceArg(_, n) if mh.is_none() && n.name.is_none() => to_abstract_dot_hiding(
+            sm,
+            mr,
+            Some(Hiding::Instance(crate::common::Overlappable::NoOverlap)),
+            Precedence::TopCtx,
+            n.thing,
+        ),
+
+        e => {
+            let a = to_abstract_ctx(sm, prec, e)?;
+            Ok((
+                a,
+                mr.unwrap_or(Relevance::Relevant(OriginRelevant::ORelInferred)),
+                mh.unwrap_or(Hiding::NotHidden),
+            ))
+        }
+    }
+}
+
 /// `toAbstractArgument`.
 fn to_abstract_argument(
     sm: &mut ScopeM<'_>,
@@ -802,6 +970,30 @@ fn to_abstract_argument(
 ) -> ScopeResult<NamedArg<a::Expr>> {
     let info = e.info.clone();
     let name = e.thing.name.clone();
+    // `toAbstractArgument`: a `C.Dot` argument is the one place a dot is an
+    // expression, and only as a *postfix projection*, so it must be visible
+    // with no modality and its body must be a bare identifier.
+    if let c::Expr::Dot(_, inner) = &e.thing.thing {
+        let r = e.thing.thing.range();
+        if !info.null() {
+            // `e {.p}` / `e ⦃ .p ⦄`, issue #3289.
+            return Err(ScopeError::IllegalHidingInPostfixProjection(
+                r,
+                Box::new(e.thing.thing.clone()),
+            ));
+        }
+        let y = match inner.as_ref() {
+            c::Expr::Ident(x) => old_qname(sm, x, None)?,
+            c::Expr::KnownIdent(_, x) => old_qname(sm, x, None)?,
+            // `r (.proj)`, issue #7954: parentheses are not an identifier.
+            _ => return Err(ScopeError::InvalidDottedExpression(r)),
+        };
+        let dot = a::Expr::Dot(Box::new(a::expr::Dot {
+            info: ExprInfo::new(r),
+            expr: y,
+        }));
+        return Ok(default_named_arg(dot));
+    }
     let hidden = info.hiding != Hiding::NotHidden;
     let x = if hidden {
         to_abstract_ctx(sm, Precedence::TopCtx, e.thing.thing)?
@@ -886,7 +1078,11 @@ fn to_abstract_binder(
     // scope over it.
     let pattern = match b.pattern {
         None => None,
-        Some(p) => Some(Box::new(to_abstract_pattern(sm, *p)?)),
+        Some(p) => {
+            let p = to_abstract_pattern(sm, *p)?;
+            check_pattern_linearity(&p)?;
+            Some(Box::new(p))
+        }
     };
     let name = new_bound_name(sm, src, &b.name);
     Ok(Arg::new(
@@ -959,9 +1155,12 @@ fn to_abstract_gen_tel(
     sm: &mut ScopeM<'_>,
     tel: &c::Telescope,
 ) -> ScopeResult<a::GeneralizeTelescope> {
+    // `collectAndBindGeneralizables`: the telescope is one of the three places
+    // a generalisable `variable` may be mentioned.
+    let telescope = sm.collect_generalizables(|sm| to_abstract_telescope(sm, tel))?;
     Ok(a::GeneralizeTelescope {
         vars: Default::default(),
-        telescope: to_abstract_telescope(sm, tel)?.into(),
+        telescope: telescope.into(),
     })
 }
 
@@ -1293,6 +1492,36 @@ pub fn to_abstract_pattern_c(
     }
 }
 
+/// `checkPatternLinearity p $ \ys -> typeError $ RepeatedVariablesInPattern ys`.
+///
+/// Upstream calls this at exactly four places, and *not* on an ordinary clause
+/// left-hand side: there, two occurrences of one variable are legal as long as
+/// the type checker can prove them equal, so the check lives in
+/// `TypeChecking.Rules.LHS.checkPatternLinearity` instead.  The four places are
+///
+/// * `instance ToAbstract C.Binder` — the pattern of `x@p` in a telescope,
+/// * the `let p = e` case of `scopeCheckLetDef`,
+/// * `NicePatternSyn` — a pattern synonym's right-hand side,
+/// * `toAbsPat` in `instance ToAbstract C.RewriteEqn` — a `with`/`rewrite`
+///   pattern.
+///
+/// # Deviation
+///
+/// Upstream reports at the ambient `envRange`, which is the whole binder or
+/// declaration; this reports at the repeated names themselves, which is
+/// strictly more precise and is what upstream does for the sibling errors
+/// `DuplicateFields` and `DuplicateConstructors`.
+fn check_pattern_linearity<E>(p: &a::Pattern<E>) -> ScopeResult<()>
+where
+    a::Pattern<E>: crate::abstract_syntax::pattern::APatternLike,
+{
+    let dups = crate::abstract_syntax::pattern::check_pattern_linearity(p);
+    match List1::from_vec(dups) {
+        None => Ok(()),
+        Some(xs) => Err(ScopeError::RepeatedVariablesInPattern(xs)),
+    }
+}
+
 fn to_abstract_named_arg_pattern(
     sm: &mut ScopeM<'_>,
     p: NamedArg<c::Pattern>,
@@ -1506,8 +1735,14 @@ fn pat_name(sm: &mut ScopeM<'_>, x: &CQName, h: Hiding) -> ScopeResult<APatName>
         ResolvedName::PatternSynResName(ds) => APatName::PatternSynPatName(ds),
         _ => match x {
             CQName::QName(y) => APatName::VarPatName(bind_pattern_variable(sm, h, y)),
+            // `C.Qual{} -> typeError $ InvalidPattern $ C.IdentP True x`: a
+            // qualified name in a pattern cannot be a variable binding, and
+            // it did not resolve as a constructor, so it is not a pattern.
             CQName::Qual(..) => {
-                return Err(ScopeError::NotInScope(x.clone()));
+                return Err(ScopeError::InvalidPattern(
+                    x.range(),
+                    Box::new(c::Pattern::IdentP(true, Box::new(x.clone()))),
+                ));
             }
         },
     })
@@ -1541,6 +1776,23 @@ fn to_abstract_clause(
     cl: crate::concrete::definitions::types::Clause,
 ) -> ScopeResult<a::Clause> {
     sm.with_local_vars(|sm| {
+        // Andreas, 2026-09-06, issue #8698: no named `where` module under a
+        // `with` or a `rewrite`.  With-abstraction can change the types of
+        // the module parameters `M` inherits, so instantiating `M` from
+        // outside would be unsound.  `using p <- e` is only a let binding and
+        // does not with-abstract, so it does not trigger the check.
+        let with_abstracting = !cl.lhs.with_expr.is_empty()
+            || cl.lhs.rewrite_eqn.iter().any(|e| {
+                use crate::common::RewriteEqn as RE;
+                matches!(e, RE::Rewrite(_) | RE::Invert(..))
+            });
+        if with_abstracting {
+            reject_named_where_under_with(&cl.where_clause)?;
+            for wc in &cl.with_clauses {
+                reject_named_where_under_with(&wc.where_clause)?;
+            }
+        }
+
         // Jesper, 2018-12-10, issue #3095: pattern variables bound outside
         // the module are locally treated as module parameters.
         sm.scope.update_locals(|vs| {
@@ -1605,6 +1857,19 @@ fn to_abstract_clause(
             catchall: cl.catchall,
         })
     })
+}
+
+/// `rejectNamedWhereUnderWith`: issue #8698.
+///
+/// An anonymous named `where` — the `_` the nicifier invents for an ordinary
+/// `where` block — is fine; only a user-written `module M where` is rejected.
+fn reject_named_where_under_with(wh: &c::WhereClause) -> ScopeResult<()> {
+    match wh {
+        c::WhereClause::SomeWhere(r, sw) if !sw.name.is_underscore() => {
+            Err(ScopeError::NamedWhereModuleUnderWith(r.clone()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// `withFunctionName`: a fresh `QName` for a generated with-function.
@@ -1677,6 +1942,7 @@ fn to_abstract_pattern_binding(sm: &mut ScopeM<'_>, p: c::Pattern) -> ScopeResul
     let p = parse_pattern(&sm.scope, p)
         .map_err(|e| ScopeError::OperatorError(r, Box::new(e.error)))?;
     let p = to_abstract_pattern_c(sm, p)?;
+    check_pattern_linearity(&p)?;
     sm.bind_vars_to_bind();
     expand_dots(sm, p)
 }
@@ -2118,8 +2384,9 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         }
 
         ND::NiceField(r, f) => {
+            // `unless (p == PublicAccess) $ typeError PrivateRecordField`.
             if f.access != Access::PublicAccess {
-                return Err(ScopeError::Unsupported(r, "private record field"));
+                return Err(ScopeError::PrivateRecordField(r));
             }
             let ai = f.ty.info.clone();
             let ty = to_abstract_ctx(sm, Precedence::TopCtx, mask_interaction_points(f.ty.thing))?;
@@ -2331,30 +2598,13 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                     .map_err(|e| ScopeError::OperatorError(pr.clone(), Box::new(e.error)))?;
                 let p = to_abstract_pattern_c(sm, p)?;
                 if crate::abstract_syntax::pattern::contains_as_pattern(&p) {
-                    return Err(ScopeError::Unsupported(
-                        pr.clone(),
-                        "an `@` pattern in a pattern synonym",
-                    ));
+                    return Err(ScopeError::AsPatternInPatternSynonym(pr.clone()));
                 }
-                if let Some(ys) =
-                    crate::abstract_syntax::pattern::check_pattern_linearity(&p).first()
-                {
-                    return Err(ScopeError::ClashingDefinition(
-                        CQName::QName(ys.clone()),
-                        Box::new(crate::scope::monad::ClashingWith::QName(Box::new(
-                            QName::new(ModuleName::none(), sm.fresh_abstract_name_(ys.clone())),
-                        ))),
-                    ));
-                }
+                check_pattern_linearity(&p)?;
                 sm.bind_vars_to_bind();
                 let p = expand_dots(sm, p)?;
                 let p = crate::abstract_syntax::pattern::no_dot_or_eq_pattern(
-                    &mut || {
-                        Err(ScopeError::Unsupported(
-                            pr.clone(),
-                            "a dot or equality pattern in a pattern synonym",
-                        ))
-                    },
+                    &mut || Err(ScopeError::DotPatternInPatternSynonym(pr.clone())),
                     p,
                 )?;
                 // `checkPatSynParam`: each parameter must have been bound by
@@ -2362,20 +2612,55 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 let mut params = Vec::new();
                 for wx in &ps.args {
                     let x = &wx.thing;
+                    if x.is_underscore() {
+                        return Err(ScopeError::UnusedVariableInPatternSynonym(x.clone()));
+                    }
                     match sm.resolve_name(&CQName::QName(x.clone()))? {
-                        ResolvedName::VarName { var, .. } if !x.is_no_name() => {
+                        ResolvedName::VarName {
+                            var,
+                            binding_source: BindingSource::PatternBound(h),
+                        } => {
+                            let is_inst =
+                                |h: Hiding| matches!(h, Hiding::Instance(_));
+                            if is_inst(wx.hiding) && !is_inst(h) {
+                                return Err(
+                                    ScopeError::IllegalInstanceVariableInPatternSynonym(x.clone()),
+                                );
+                            }
                             params.push(WithHiding {
                                 hiding: wx.hiding,
                                 thing: a::mk_bind_name(*var),
                             });
                         }
-                        _ => {
-                            return Err(ScopeError::Unsupported(
-                                x.range(),
-                                "an unused or shadowing pattern-synonym parameter",
+                        ResolvedName::ConstructorName(_, ys) => {
+                            return Err(ScopeError::PatternSynonymArgumentShadows(
+                                ConstructorOrPatternSynonym::IsConstructor,
+                                x.clone(),
+                                ys,
                             ))
                         }
+                        ResolvedName::PatternSynResName(ys) => {
+                            return Err(ScopeError::PatternSynonymArgumentShadows(
+                                ConstructorOrPatternSynonym::IsPatternSynonym,
+                                x.clone(),
+                                ys,
+                            ))
+                        }
+                        // Every remaining resolution — a definition, a field,
+                        // a lambda/let/with/macro-bound variable, or nothing
+                        // at all — means the right-hand side did not bind `x`.
+                        _ => return Err(ScopeError::UnusedVariableInPatternSynonym(x.clone())),
                     }
+                }
+                // `List1.unlessNull (patternVars p \\ map whThing as)`: the
+                // right-hand side may not bind anything but the parameters.
+                let bound = crate::abstract_syntax::pattern::pattern_vars(&p);
+                let unbound: Vec<Name> = bound
+                    .into_iter()
+                    .filter(|y| !params.iter().any(|w| w.thing.un_bind() == y))
+                    .collect();
+                if let Some(xs) = List1::from_vec(unbound) {
+                    return Err(ScopeError::UnboundVariablesInPatternSynonym(xs));
                 }
                 Ok((params, p))
             })?;
@@ -2497,10 +2782,14 @@ fn scope_check_data_or_rec_sig(
     t: c::Expr,
 ) -> ScopeResult<a::Declaration> {
     ensure_no_let_stms(&ls)?;
+    // `GenTelAndType`: a `data`/`record` signature generalises over the
+    // `variable`s its parameters and its type mention.
     let (tel, ty) = sm.with_local_vars(|sm| {
-        let tel = to_abstract_params(sm, ls)?;
-        let ty = to_abstract_ctx(sm, Precedence::TopCtx, t)?;
-        Ok::<_, ScopeError>((tel, ty))
+        sm.collect_generalizables(|sm| {
+            let tel = to_abstract_params(sm, ls)?;
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, t)?;
+            Ok::<_, ScopeError>((tel, ty))
+        })
     })?;
     let fx = sm.concrete_fixity(&x);
     let y = sm.fresh_abstract_qname(fx.clone(), x.clone());
@@ -2552,8 +2841,23 @@ fn scope_check_data_def(
     def: crate::concrete::definitions::types::NiceDataDef,
 ) -> ScopeResult<a::Declaration> {
     let x = to_abstract_old_name(sm, &def.name)?;
+    // `retrieveDataOrRecName`: the definition completes a signature, so it
+    // must be in the module the signature was declared in (issue #2862).
+    lives_in_current_module(sm, &x)?;
     let m = module_of(sm, &def.name)?;
     let fx = sm.concrete_fixity(&def.name);
+
+    // `checkConstructors`: reject duplicates *before* binding any of them, so
+    // that the diagnostic names the datatype rather than reporting whichever
+    // pair `bindName` happened to see as a `ClashingDefinition`.
+    if let Some(dups) = List1::from_vec(duplicates(def.constructors.iter().filter_map(|d| {
+        match d {
+            ND::Axiom(_, ax) => Some(ax.name.clone()),
+            _ => None,
+        }
+    }))) {
+        return Err(ScopeError::DuplicateConstructors(dups));
+    }
 
     let (params, cons) = sm.with_local_vars(|sm| {
         let params = bind_def_params(sm, &def.params);
@@ -2614,6 +2918,80 @@ fn scope_check_data_def(
     })))
 }
 
+/// The classification half of `recordConstructorType`.
+///
+/// Upstream builds the record constructor's type out of the declarations up
+/// to and including the *last* `field`, turning each into a telescope entry:
+/// a `field` becomes a binding, an `open`, a module application or a simple
+/// `x : A; x = e` becomes a `let`, and **anything else is
+/// `NotValidBeforeField`**.  Issue #779: a `data`, `module`, `postulate`,
+/// `record` or `with` before the last field is rejected.
+///
+/// # Deviation from the Haskell original
+///
+/// Only the rejection is ported.  The constructor type itself is computed by
+/// the type checker in this port (`RecDef::ty` is an underscore), so the
+/// accepted declarations are classified and dropped rather than translated;
+/// nothing is bound here.  That makes this a pure check, which is what it has
+/// to be, since the record body is scope-checked properly right afterwards.
+fn check_nothing_invalid_before_field(
+    sm: &mut ScopeM<'_>,
+    decls: &[c::Declaration],
+) -> ScopeResult<()> {
+    // `niceDecls NoWarn`: the warnings would be raised twice otherwise, once
+    // here and once when the record module is built.
+    nice_decls(sm, DoWarn::NoWarn, decls.to_vec(), |_sm, nds| {
+        // `takeFields = List.dropWhileEnd notField`.
+        let last_field = nds
+            .iter()
+            .rposition(|d| matches!(d, ND::NiceField(..)))
+            .map_or(0, |i| i + 1);
+        for d in &nds[..last_field] {
+            match d {
+                ND::NiceField(..) => {}
+                // A `public open` is allowed; it takes effect when the body
+                // is scope checked as ordinary declarations.
+                ND::NiceOpen(..) | ND::NiceModuleMacro(..) => {}
+                // "Do some rudimentary matching here to get
+                // NotValidBeforeField instead of NotAValidLetDecl."
+                ND::NiceMutual(_, m) => {
+                    if !is_simple_let_in_record(&m.decls) {
+                        return Err(ScopeError::NotValidBeforeField(nice_range(d)));
+                    }
+                }
+                _ => return Err(ScopeError::NotValidBeforeField(nice_range(d))),
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The `C.NiceMutual` pattern `recordConstructorType` lets through: exactly a
+/// signature plus a one-clause, pattern-less, `where`-less, non-`abstract`,
+/// non-`macro` definition, which is what a `let` in a record body looks like
+/// after the nicifier has paired it up.
+fn is_simple_let_in_record(ds: &List1<ND>) -> bool {
+    let [ND::FunSig(_, sig), ND::FunDef(_, def)] = ds.as_slice() else {
+        return false;
+    };
+    if sig.macro_ != crate::common::IsMacro::NotMacroDef
+        || def.is_abstract != IsAbstract::ConcreteDef
+    {
+        return false;
+    }
+    let [cl] = def.clauses.as_slice() else {
+        return false;
+    };
+    // The left-hand side's pattern is deliberately unconstrained: upstream
+    // matches `C.LHS _p [] []`, so only the absence of `rewrite`/`with` and
+    // of a `where` block matters.
+    cl.lhs.rewrite_eqn.is_empty()
+        && cl.lhs.with_expr.is_empty()
+        && matches!(cl.rhs, c::RHS::RHS(_))
+        && matches!(cl.where_clause, c::WhereClause::NoWhere)
+        && cl.with_clauses.is_empty()
+}
+
 /// `scopeCheckRecDef`.
 fn scope_check_rec_def(
     sm: &mut ScopeM<'_>,
@@ -2621,8 +2999,32 @@ fn scope_check_rec_def(
     def: crate::concrete::definitions::types::NiceRecDef,
 ) -> ScopeResult<a::Declaration> {
     let x = to_abstract_old_name(sm, &def.name)?;
+    // `retrieveDataOrRecName`, issue #2862: as for `data`.
+    lives_in_current_module(sm, &x)?;
     let m = module_of(sm, &def.name)?;
     let fx = sm.concrete_fixity(&def.name);
+
+    // Issue #2642: two `field`s of one record may not share a name.  As for
+    // `data`, this has to precede binding them.
+    let field_names = def.decls.iter().flat_map(|d| match d {
+        c::Declaration::Field(_, fs) => fs
+            .iter()
+            .filter_map(|f| match f {
+                // "a Field block only contains field signatures"
+                c::Declaration::FieldSig(s) => Some(s.name.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    });
+    if let Some(dups) = List1::from_vec(duplicates(field_names)) {
+        return Err(ScopeError::DuplicateFields(dups));
+    }
+
+    // `recordConstructorType`: issue #779.  Runs before the body is scope
+    // checked, as upstream, so that a `data` before the last `field` is
+    // reported as such rather than as whatever it fails as later.
+    check_nothing_invalid_before_field(sm, &def.decls)?;
 
     let params = sm.with_local_vars(|sm| {
         let params = bind_def_params(sm, &def.params);
@@ -2887,14 +3289,60 @@ fn check_module_macro_(
     mm: crate::concrete::definitions::types::NiceModuleMacro,
     open_kind: OpenKind,
 ) -> ScopeResult<ModuleMacro> {
-    let (old_c, args) = match mm.application {
+    let (tel, old_c, args) = match mm.application {
         c::ModuleApplication::SectionApp(_, app) => {
             // `tel M es`: the head of the `RawApp` is the module.
-            let (m, es) = split_section_app(&app)?;
-            (m, es)
+            let (tel, m, es) = split_section_app(&app)?;
+            (tel, m, es)
         }
-        c::ModuleApplication::RecordModuleInstance(_, q) => (*q, Vec::new()),
+        c::ModuleApplication::RecordModuleInstance(_, q) => {
+            (Default::default(), *q, Vec::new())
+        }
     };
+    // `checkModuleApplication (C.SectionApp _ tel m es)`, in its order:
+    //
+    // ```haskell
+    // args  <- parseArguments (C.Ident m) es
+    // tel'  <- catMaybes <$> toAbstract tel   -- introduces bindings!
+    // m1    <- toAbstract $ OldModuleName m
+    // args' <- toAbstractCtx (ArgumentCtx PreferParen) args
+    // ```
+    //
+    // Two things this port used to skip, both of which matter:
+    //
+    // * `parseArguments` (`Concrete/Operators.hs:931`).  Its `go`/`mkArg` is
+    //   what turns `C.HiddenArg` into a *hidden* `NamedArg`.  Handing the raw
+    //   `C.Expr` to `toAbstractArgument` instead leaves the braces in
+    //   expression position, where `HiddenNotInArgumentPosition` fires on
+    //   `open M {R = e}`, which Agda accepts.
+    //
+    // * the section telescope.  `open module R' {ℓ} = R (r ℓ)` binds `ℓ` for
+    //   the arguments; dropping the telescope left `ℓ` resolving to whatever
+    //   was in scope outside — a generalizable `variable ℓ` in
+    //   `test/Succeed/Issue3960a`.
+    //
+    // The telescope's bindings are local to the application: `checkModuleMacro`
+    // wraps the whole call in `withLocalVars`.
+    //
+    // Deviation: the abstract `SectionApp::telescope` is still left empty, as
+    // it was, because nothing downstream reads it yet; only the *binding*
+    // effect is ported.
+    let aargs = sm.with_local_vars(|sm| {
+        let arg_range = fuse_all(&args);
+        let args = crate::concrete::operators::parse_arguments(
+            &sm.scope,
+            c::Expr::Ident(Box::new(old_c.clone())),
+            args,
+        )
+        .map_err(|e| ScopeError::OperatorError(arg_range, Box::new(e.error)))?;
+        let _tel = to_abstract_telescope(sm, &tel)?;
+        let mut aargs = Vec::new();
+        for e in args {
+            aargs.push(to_abstract_argument(sm, e)?);
+        }
+        Ok::<_, ScopeError>(aargs)
+    })?;
+
     let old = old_module_name(sm, &old_c)?;
 
     // "If we're opening a *named* module, the import directive is applied to
@@ -2930,11 +3378,6 @@ fn check_module_macro_(
             &CQName::QName(mm.name.clone()),
             &open_dir,
         )?;
-    }
-
-    let mut aargs = Vec::new();
-    for e in args {
-        aargs.push(to_abstract_argument(sm, default_named_arg(e))?);
     }
 
     // An anonymous module application binds `_`; strip it so that the next
@@ -3176,6 +3619,22 @@ fn scope_check_pragma(
     };
     let Some(kind) = BuiltinId::by_id(rb.thing.as_str()).and_then(builtin_no_def_kind_of_name)
     else {
+        // The `otherwise` branch: a builtin that comes with its own
+        // declaration.  Upstream `resolveQName`s the name and, via
+        // `addGeneralizable`, rejects a generalizable `variable` here
+        // (issue #7575) — there is nothing to generalise a pragma over.
+        //
+        // # Deviation
+        //
+        // `resolveQName` also raises `NotInScope`, and the pragma is turned
+        // into an `A.BuiltinPragma`.  Neither is ported: this arm still
+        // drops the pragma, so an unresolvable name stays silently ignored
+        // as it was before.  Only the generalisation check is added.
+        if let Ok(ResolvedName::DefinedName(_, d, crate::abstract_syntax::Suffix::NoSuffix)) =
+            sm.resolve_name(qx)
+        {
+            sm.add_generalizable(&d)?;
+        }
         return Ok(Vec::new());
     };
     let CQName::QName(x) = &**qx else {
@@ -3265,11 +3724,13 @@ fn is_plain_name_lhs(lhs: &c::LHS) -> bool {
 
 /// `tel M es` of a `C.SectionApp`: the module and the arguments it is applied
 /// to.  Just after parsing, `M es` is a single `RawApp`.
-fn split_section_app(app: &c::SectionApp) -> ScopeResult<(CQName, Vec<c::Expr>)> {
+fn split_section_app(
+    app: &c::SectionApp,
+) -> ScopeResult<(c::Telescope, CQName, Vec<c::Expr>)> {
     // The parser has already split `tel M es` into the module name and its
     // arguments; upstream has to peel a `RawApp` apart here because it stores
     // the application unsplit.
-    Ok((app.name.clone(), app.args.to_vec()))
+    Ok((app.telescope.clone(), app.name.clone(), app.args.to_vec()))
 }
 
 #[cfg(test)]
@@ -3285,6 +3746,16 @@ mod tests {
         let mut i = NoImports;
         let mut sm = ScopeM::new(&mut i);
         scope_check_module(&mut sm, &m)
+    }
+
+    /// As `check`, but also hands back the warnings the run posted.
+    fn check_warnings(src: &str) -> (Result<TopLevelInfo, ScopeError>, Vec<ScopeWarning>) {
+        let text = agda_utils::utf8::decode_text(src.as_bytes()).expect("valid UTF-8");
+        let m = module_parser(Lexer::for_source(&text)).expect("the fixture parses");
+        let mut i = NoImports;
+        let mut sm = ScopeM::new(&mut i);
+        let r = scope_check_module(&mut sm, &m);
+        (r, sm.warnings)
     }
 
     #[test]
@@ -3786,6 +4257,544 @@ mod tests {
         p.is_dir().then_some(p)
     }
 
+    /* ---------------------------------------------------------------- */
+    /* Checks ported in the `SOUNDNESS-AUDIT.md` §7 sweep                */
+    /*                                                                  */
+    /* Every case below was first run through the installed `agda`      */
+    /* 2.9.0 to confirm both that it is an error and which one; the     */
+    /* `ScopeError` asserted is the `ErrorName` that binary printed.    */
+    /* ---------------------------------------------------------------- */
+
+    const PAIR: &str = "module M where\n\
+                        data Nat : Set where\n\
+                        \x20 zero : Nat\n\
+                        \x20 suc : Nat -> Nat\n\
+                        data Pair : Set where\n\
+                        \x20 pair : Nat -> Nat -> Pair\n";
+
+    #[test]
+    fn a_repeated_variable_in_a_binder_pattern_is_rejected() {
+        // `checkPatternLinearity` in `instance ToAbstract C.Binder`.
+        let e = check(&format!(
+            "{PAIR}\
+             f : (p@(pair x x) : Pair) -> Nat\n\
+             f _ = zero\n"
+        ))
+        .expect_err("RepeatedVariablesInPattern");
+        assert!(
+            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            "got {e:?}"
+        );
+        // The linear version is still accepted.
+        check(&format!(
+            "{PAIR}\
+             g : (p@(pair x y) : Pair) -> Nat\n\
+             g _ = zero\n"
+        ))
+        .expect("a linear binder pattern checks");
+    }
+
+    #[test]
+    fn a_repeated_variable_in_a_with_pattern_is_rejected() {
+        // `checkPatternLinearity` in `toAbsPat`, the `C.RewriteEqn` instance.
+        let e = check(&format!(
+            "{PAIR}\
+             f : Pair -> Nat\n\
+             f p with pair x x <- p = x\n"
+        ))
+        .expect_err("RepeatedVariablesInPattern");
+        assert!(
+            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            "got {e:?}"
+        );
+        check(&format!(
+            "{PAIR}\
+             g : Pair -> Nat\n\
+             g p with pair x y <- p = x\n"
+        ))
+        .expect("a linear with-pattern checks");
+    }
+
+    #[test]
+    fn a_repeated_variable_in_a_pattern_synonym_is_rejected() {
+        // `checkPatternLinearity` in `NicePatternSyn`.  This used to be
+        // reported as a `ClashingDefinition`, which is a different error.
+        let e = check(&format!("{PAIR}pattern two x x = pair x x\n"))
+            .expect_err("RepeatedVariablesInPattern");
+        assert!(
+            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn an_ordinary_clause_may_still_repeat_a_pattern_variable() {
+        // The scope checker must *not* check linearity here: `f x x = x` is
+        // legal as long as the type checker can prove the two equal, which is
+        // `TypeChecking.Rules.LHS.checkPatternLinearity`'s job.  A check in
+        // the wrong place would reject a perfectly good program.
+        check(&format!(
+            "{PAIR}\
+             f : Nat -> Nat -> Nat\n\
+             f x x = x\n"
+        ))
+        .expect("checks");
+    }
+
+    #[test]
+    fn an_at_pattern_in_a_pattern_synonym_is_rejected() {
+        let e = check(&format!("{PAIR}pattern two x = pair x y@zero\n"))
+            .expect_err("AsPatternInPatternSynonym");
+        assert!(
+            matches!(e, ScopeError::AsPatternInPatternSynonym(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_dot_pattern_in_a_pattern_synonym_is_rejected() {
+        let e = check(&format!("{PAIR}pattern two x = pair x .zero\n"))
+            .expect_err("DotPatternInPatternSynonym");
+        assert!(
+            matches!(e, ScopeError::DotPatternInPatternSynonym(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_synonym_may_not_bind_a_variable_that_is_not_a_parameter() {
+        let e = check(&format!("{PAIR}pattern two x = pair x y\n"))
+            .expect_err("UnboundVariablesInPatternSynonym");
+        assert!(
+            matches!(e, ScopeError::UnboundVariablesInPatternSynonym(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_synonym_parameter_the_pattern_does_not_bind_is_rejected() {
+        let e = check(&format!("{PAIR}pattern two x y = pair x x\n"))
+            .expect_err("the right-hand side does not bind `y`");
+        // Upstream reports the repeated `x` first, before it ever looks at
+        // the parameters.
+        assert!(
+            matches!(e, ScopeError::RepeatedVariablesInPattern(_)),
+            "got {e:?}"
+        );
+        let e = check(&format!("{PAIR}pattern two x y = pair x zero\n"))
+            .expect_err("UnusedVariableInPatternSynonym");
+        assert!(
+            matches!(e, ScopeError::UnusedVariableInPatternSynonym(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_synonym_parameter_may_not_shadow_a_constructor() {
+        let e = check(&format!("{PAIR}pattern two zero = pair zero zero\n"))
+            .expect_err("PatternSynonymArgumentShadows.Constructor");
+        assert!(
+            matches!(
+                e,
+                ScopeError::PatternSynonymArgumentShadows(
+                    ConstructorOrPatternSynonym::IsConstructor,
+                    ..
+                )
+            ),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_let_expression_is_not_allowed_in_a_dot_pattern() {
+        let e = check(&format!(
+            "{PAIR}\
+             data Good : Nat -> Set where\n\
+             \x20 goo : (n : Nat) -> Good (suc n)\n\
+             good : (n : Nat) -> Good n -> Nat\n\
+             good .(let m = zero in suc m) (goo _) = zero\n"
+        ))
+        .expect_err("NotAllowedInDotPatterns.LetExpressions");
+        assert!(
+            matches!(
+                e,
+                ScopeError::NotAllowedInDotPatterns(
+                    _,
+                    NotAllowedInDotPatterns::LetExpressions
+                )
+            ),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_lambda_is_not_allowed_in_a_dot_pattern() {
+        let e = check(&format!(
+            "{PAIR}\
+             data Good : (Nat -> Nat) -> Set where\n\
+             \x20 goo : Good (\\ n -> n)\n\
+             good : (f : Nat -> Nat) -> Good f -> Nat\n\
+             good .(\\ where n -> n) goo = zero\n"
+        ))
+        .expect_err("NotAllowedInDotPatterns.PatternLambdas");
+        assert!(
+            matches!(
+                e,
+                ScopeError::NotAllowedInDotPatterns(
+                    _,
+                    NotAllowedInDotPatterns::PatternLambdas
+                )
+            ),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_dotted_expression_outside_a_postfix_projection_is_rejected() {
+        // Issue #2167: `.Set` is not an expression.
+        let e = check("module M where\nloop : Set\nloop = .Set\n")
+            .expect_err("InvalidDottedExpression");
+        assert!(
+            matches!(e, ScopeError::InvalidDottedExpression(_)),
+            "got {e:?}"
+        );
+    }
+
+    const RECORD_R: &str = "module M where\n\
+                            record R (A : Set) : Set where\n\
+                            \x20 field\n\
+                            \x20   proj : A\n\
+                            open R\n";
+
+    #[test]
+    fn a_parenthesised_postfix_projection_is_rejected() {
+        // Issue #7954: `r (.proj)` is not a postfix projection.
+        let e = check(&format!(
+            "{RECORD_R}\
+             example : {{A : Set}} -> R A -> A\n\
+             example r = r (.proj)\n"
+        ))
+        .expect_err("InvalidDottedExpression");
+        assert!(
+            matches!(e, ScopeError::InvalidDottedExpression(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_postfix_projection_still_checks() {
+        // The other side of the previous two: the one shape a dot *is* an
+        // expression must keep working.
+        check(&format!(
+            "{RECORD_R}\
+             example : {{A : Set}} -> R A -> A\n\
+             example r = r .proj\n"
+        ))
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_hidden_postfix_projection_is_rejected() {
+        // Issue #3289.
+        let e = check(&format!(
+            "{RECORD_R}\
+             example : {{A : Set}} -> R A -> A\n\
+             example r = r {{.proj}}\n"
+        ))
+        .expect_err("IllegalHidingInPostfixProjection");
+        assert!(
+            matches!(e, ScopeError::IllegalHidingInPostfixProjection(..)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_private_record_field_is_rejected() {
+        let e = check(
+            "module M where\n\
+             record R : Set where\n\
+             \x20 private\n\
+             \x20   field\n\
+             \x20     f : Set\n",
+        )
+        .expect_err("PrivateRecordField");
+        assert!(matches!(e, ScopeError::PrivateRecordField(_)), "got {e:?}");
+    }
+
+    #[test]
+    fn two_constructors_of_one_datatype_may_not_share_a_name() {
+        let e = check(
+            "module M where\n\
+             data D : Set where\n\
+             \x20 c : D\n\
+             \x20 c : D\n",
+        )
+        .expect_err("DuplicateConstructors");
+        assert!(
+            matches!(e, ScopeError::DuplicateConstructors(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn two_fields_of_one_record_may_not_share_a_name() {
+        // Issue #2642.
+        let e = check(
+            "module M where\n\
+             record R : Set where\n\
+             \x20 field\n\
+             \x20   F : Set\n\
+             \x20   F : Set\n",
+        )
+        .expect_err("DuplicateFields");
+        assert!(matches!(e, ScopeError::DuplicateFields(_)), "got {e:?}");
+    }
+
+    #[test]
+    fn a_declaration_before_the_last_field_must_be_telescope_shaped() {
+        // Issue #779: a `data` cannot become part of the record
+        // constructor's telescope.
+        let e = check(
+            "module M where\n\
+             record R : Set where\n\
+             \x20 data Bla : Set where\n\
+             \x20 field\n\
+             \x20   F : Set\n",
+        )
+        .expect_err("NotValidBeforeField");
+        assert!(
+            matches!(e, ScopeError::NotValidBeforeField(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn an_open_and_a_let_before_the_last_field_are_still_fine() {
+        // The other side: the three shapes `recordConstructorType` turns into
+        // `let`s must keep working, and a `data` *after* the last field is
+        // not before it.
+        check(
+            "module M where\n\
+             postulate A : Set\n\
+             module Q where\n\
+             \x20 postulate B : Set\n\
+             record R : Set where\n\
+             \x20 open Q\n\
+             \x20 C : Set\n\
+             \x20 C = A\n\
+             \x20 field\n\
+             \x20   F : C\n\
+             \x20   G : B\n\
+             \x20 data Bla : Set where\n",
+        )
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_definition_must_live_in_its_signatures_module() {
+        // Issue #2862.  Without this the constructors of `N` would be added
+        // from inside `Z`, whose parameters they would then appear to see.
+        let e = check(
+            "module M where\n\
+             data N : Set\n\
+             module Z where\n\
+             \x20 data N where\n\
+             \x20   zero : N\n\
+             data N where\n\
+             \x20 zero : N\n",
+        )
+        .expect_err("DefinitionInDifferentModule");
+        assert!(
+            matches!(e, ScopeError::DefinitionInDifferentModule(..)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_named_where_module_under_with_is_rejected() {
+        // Issue #8698: with-abstraction can change the types of the module
+        // parameters `M` inherits, so `M` must not be nameable from outside.
+        let e = check(&format!(
+            "{PAIR}\
+             f : Nat -> Nat\n\
+             f n with n\n\
+             ... | m = q\n\
+             \x20 module W where\n\
+             \x20 q : Nat\n\
+             \x20 q = zero\n"
+        ))
+        .expect_err("NamedWhereModuleUnderWith");
+        assert!(
+            matches!(e, ScopeError::NamedWhereModuleUnderWith(_)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn an_anonymous_where_under_with_is_still_fine() {
+        check(&format!(
+            "{PAIR}\
+             f : Nat -> Nat\n\
+             f n with n\n\
+             ... | m = q\n\
+             \x20 where\n\
+             \x20 q : Nat\n\
+             \x20 q = zero\n"
+        ))
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_generalizable_variable_on_a_right_hand_side_is_rejected() {
+        // `GeneralizeRHS`: `Y = X` has no type signature, so there is no
+        // `collectGeneralizables` bracket around the right-hand side.
+        let e = check(
+            "module M where\n\
+             variable\n\
+             \x20 X : Set\n\
+             Y = X\n",
+        )
+        .expect_err("GeneralizeNotSupportedHere");
+        assert!(
+            matches!(e, ScopeError::GeneralizeNotSupportedHere(..)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_generalizable_variable_in_a_type_signature_is_still_fine() {
+        // The other side: a `variable` in a signature is the whole point of
+        // the feature, and the bracket has to let it through.
+        check(
+            "module M where\n\
+             variable\n\
+             \x20 X : Set\n\
+             postulate f : X -> X\n",
+        )
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_generalizable_variable_in_a_builtin_pragma_is_rejected() {
+        // Issue #7575: a `BUILTIN` pragma has nothing to generalise over.
+        let e = check(
+            "module M where\n\
+             postulate Nat : Set\n\
+             variable x : Nat\n\
+             {-# BUILTIN NATPLUS x #-}\n",
+        )
+        .expect_err("GeneralizeNotSupportedHere");
+        assert!(
+            matches!(e, ScopeError::GeneralizeNotSupportedHere(..)),
+            "got {e:?}"
+        );
+    }
+
+    #[test]
+    fn a_qualified_name_in_a_pattern_is_not_a_pattern() {
+        // `CannotMatchOnNonConstructor`: a qualified name cannot bind a
+        // pattern variable, so if it is not constructor-like it is not a
+        // pattern at all.  This used to be reported as `NotInScope`, which
+        // is wrong: `N.A` *is* in scope.
+        let e = check(
+            "module M where\n\
+             module N where\n\
+             \x20 postulate A : Set\n\
+             data D : Set where\n\
+             \x20 c : D\n\
+             f : D -> D\n\
+             f N.A = c\n",
+        )
+        .expect_err("InvalidPattern");
+        assert!(matches!(e, ScopeError::InvalidPattern(..)), "got {e:?}");
+    }
+
+    #[test]
+    fn a_generalizable_variable_from_a_let_opened_module_is_rejected() {
+        // Issue #3292b.
+        let e = check(
+            "module M where\n\
+             module Vars where\n\
+             \x20 variable\n\
+             \x20   x : Set\n\
+             g : Set\n\
+             g = let open Vars in x\n",
+        )
+        .expect_err("GeneralizedVarInLetOpenedModule");
+        assert!(
+            matches!(e, ScopeError::GeneralizedVarInLetOpenedModule(..)),
+            "got {e:?}"
+        );
+    }
+
+
+
+    #[test]
+    fn a_section_telescope_binds_for_the_module_arguments() {
+        // `checkModuleApplication`: "Scope check the telescope (introduces
+        // bindings!)".  `open module R' {a} = R a` must resolve the `a` in
+        // the argument to the telescope's `a`, not to whatever is in scope
+        // outside — in `test/Succeed/Issue3960a` that outer name is a
+        // generalizable `variable`, so dropping the telescope turned a valid
+        // file into a `GeneralizeNotSupportedHere`.
+        check(
+            "module M where\n\
+             postulate Lvl : Set\n\
+             variable a : Lvl\n\
+             module R (l : Lvl) where\n\
+             \x20 postulate t : Lvl\n\
+             postulate r : Lvl -> Lvl\n\
+             open module R2 {a : Lvl} = R (r a)\n",
+        )
+        .expect("checks");
+    }
+    #[test]
+    fn a_named_hidden_module_argument_is_an_argument_not_an_expression() {
+        // `open M {R = e}` is an ordinary hidden module argument.  Upstream
+        // runs the arguments of a module application through `parseArguments`
+        // (`Concrete/Operators.hs:931`), whose `go`/`mkArg` turns
+        // `C.HiddenArg` into a *hidden* `NamedArg`.  Handing the raw
+        // `C.Expr` to `toAbstractArgument` instead leaves the braces in
+        // expression position, where `HiddenNotInArgumentPosition` fires on
+        // code Agda accepts.
+        let (r, warns) = check_warnings(
+            "module M where\n\
+             postulate T : Set\n\
+             module IOTree {R : Set} where\n\
+             \x20 postulate x : R\n\
+             open IOTree {R = T}\n\
+             y : T\n\
+             y = x\n",
+        );
+        r.expect("checks");
+        assert!(
+            !warns.iter().any(|w| matches!(
+                w,
+                ScopeWarning::Useless(_, "HiddenNotInArgumentPosition")
+            )),
+            "a module argument must not be reported as a misplaced hidden \
+             argument; got {warns:?}"
+        );
+    }
+
+    #[test]
+    fn a_misplaced_hidden_argument_is_still_warned_about() {
+        // The other side: outside argument position the warning must stay.
+        let (r, warns) = check_warnings(
+            "module M where\n\
+             postulate T : Set\n\
+             y : Set\n\
+             y = {T}\n",
+        );
+        r.expect("checks");
+        assert!(
+            warns.iter().any(|w| matches!(
+                w,
+                ScopeWarning::Useless(_, "HiddenNotInArgumentPosition")
+            )),
+            "got {warns:?}"
+        );
+    }
     #[test]
     fn an_unresolved_import_is_recorded_not_fatal() {
         let text = agda_utils::utf8::decode_text(b"open import Agda.Builtin.Nat\nmodule M where\n")
