@@ -418,6 +418,17 @@ fn raw_apps_in_expr(e: &Expr, out: &mut Vec<List2<Expr>>) {
 /// `Expr` type; that is enough to reach thousands of `RawApp`s.
 fn type_exprs(d: &Declaration, out: &mut Vec<Expr>) {
     use Declaration as D;
+    // Clause right-hand sides are where the pathological operator chains live
+    // (`Succeed/Issue1108.agda` is a single 3803-element `RawApp`), so the
+    // scaling measurements ask for them.  Off by default, because including
+    // them would move the headline `raw_apps` figure.
+    if std::env::var_os("AGDA_TEST_RHS").is_some() {
+        if let D::FunClause(c) = d {
+            if let agda_syntax::concrete::RHS::RHS(e) = &c.rhs {
+                out.push(e.clone());
+            }
+        }
+    }
     match d {
         D::TypeSig(t) => out.push(t.ty.clone()),
         D::FieldSig(t) => out.push(t.ty.thing.clone()),
@@ -506,6 +517,14 @@ struct Tally {
     /// constructors, fields and pattern synonyms.  Not a failure.
     inverse_ambiguous: usize,
     inverse_roundtrip_failures: usize,
+    /// An order-independent digest of *every* expression the mixfix parser
+    /// produced, so that a change to the operator parser that keeps the counts
+    /// but changes a result shows up as a different number.
+    mixfix_digest: u64,
+    /// Total time inside `parse_application`, and the worst single call.
+    mixfix_micros: u128,
+    mixfix_worst_micros: u128,
+    mixfix_worst_len: usize,
 }
 
 /// One file, all six steps.  Returns `Err` with a short reason for the stages
@@ -600,20 +619,41 @@ fn run_file(path: &Path, t: &mut Tally) -> Result<(), String> {
         let complete = mentioned
             .iter()
             .all(|q| !info.scope_lookup::<AbstractName>(q).is_empty());
-        let shown: String = format!("{app:?}").chars().take(160).collect();
-        match parse_application(&info, app) {
-            Ok(_) => t.raw_apps_parsed += 1,
+        let len = app.len();
+        // Cloned outside the clock: only the parse is being timed, and `app`
+        // is still needed for the error message.
+        let input = app.clone();
+        let clock = std::time::Instant::now();
+        let parsed = parse_application(&info, input);
+        let micros = clock.elapsed().as_micros();
+        t.mixfix_micros += micros;
+        if micros > t.mixfix_worst_micros {
+            t.mixfix_worst_micros = micros;
+            t.mixfix_worst_len = len;
+        }
+        // Rendered lazily: on `Succeed/Issue1108.agda` this is a megabyte of
+        // `Debug` output that is then truncated to 160 characters.
+        let shown = || -> String { format!("{app:?}").chars().take(160).collect() };
+        match parsed {
+            Ok(e) => {
+                t.raw_apps_parsed += 1;
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                format!("{e:?}").hash(&mut h);
+                // Sum, not chain: independent of the order files are visited.
+                t.mixfix_digest = t.mixfix_digest.wrapping_add(h.finish());
+            }
             Err(e) => match &e.error {
                 agda_syntax::concrete::operators::OperatorError::AmbiguousParseForApplication(
                     ..,
                 ) => {
                     t.raw_apps_ambiguous += 1;
-                    eprintln!("ambiguous: {}: {shown}", path.display());
+                    eprintln!("ambiguous: {}: {}", path.display(), shown());
                 }
                 _ if !complete => t.raw_apps_incomplete_scope += 1,
                 _ => {
                     t.raw_apps_no_parse += 1;
-                    eprintln!("no parse: {}: {shown}", path.display());
+                    eprintln!("no parse: {}: {}", path.display(), shown());
                 }
             },
         }

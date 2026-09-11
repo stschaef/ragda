@@ -377,6 +377,11 @@ pub enum NK {
     Non,
 }
 
+/// One filled normal hole of a notation: what fills it, and which hole it is.
+///
+/// One element of the `Left` half of upstream's `hs`.
+pub type Hole<E> = (MaybePlaceholder<E>, NamedArg<Ranged<usize>>);
+
 /// The result of parsing the "operator part" of a notation: everything
 /// upstream's `opP` closes over before the missing outer operands arrive.
 #[derive(Clone, Debug)]
@@ -385,9 +390,38 @@ pub struct OpMatch<E> {
     pub range: Range,
     /// The `Left` half of upstream's `hs`: the notation's *internal* holes,
     /// paired with the hole they fill.
-    pub normal: Vec<(MaybePlaceholder<E>, NamedArg<Ranged<usize>>)>,
+    pub normal: Vec<Hole<E>>,
     /// The `Right` half of `hs`: the variables the notation binds.
     pub binders: Vec<(LamBinding, Ranged<BoundVariablePosition>)>,
+}
+
+impl<T> OpMatch<T> {
+    /// Replace every operand.  Used to force a deferred
+    /// [`OpMatch`](OpMatch)`<`[`V<E>`](super::V)`>` into an `OpMatch<E>` just
+    /// before [`OpMatch::build`] is finally run; see [`super::Val`].
+    pub(crate) fn map_operands<U>(self, mut f: impl FnMut(&T) -> U) -> OpMatch<U> {
+        let OpMatch {
+            range,
+            normal,
+            binders,
+        } = self;
+        OpMatch {
+            range,
+            normal: normal
+                .into_iter()
+                .map(|(h, arg)| {
+                    let h = match h {
+                        MaybePlaceholder::Placeholder(p) => MaybePlaceholder::Placeholder(p),
+                        MaybePlaceholder::NoPlaceholder(s, t) => {
+                            MaybePlaceholder::NoPlaceholder(s, f(&t))
+                        }
+                    };
+                    (h, arg)
+                })
+                .collect(),
+            binders,
+        }
+    }
 }
 
 impl<E: IsExpr> OpMatch<E> {
@@ -408,17 +442,17 @@ impl<E: IsExpr> OpMatch<E> {
             mut normal,
             binders,
         } = self;
-        let leading = || {
+        let leading = |left: Option<MaybePlaceholder<E>>| {
             (
-                left.clone().expect("opP: missing leading operand"),
+                left.expect("opP: missing leading operand"),
                 sect.leading_hole
                     .clone()
                     .expect("opP: notation has no leading hole"),
             )
         };
-        let trailing = || {
+        let trailing = |right: Option<MaybePlaceholder<E>>| {
             (
-                right.clone().expect("opP: missing trailing operand"),
+                right.expect("opP: missing trailing operand"),
                 sect.trailing_hole
                     .clone()
                     .expect("opP: notation has no trailing hole"),
@@ -426,17 +460,44 @@ impl<E: IsExpr> OpMatch<E> {
         };
         match kind {
             NK::In => {
-                normal.insert(0, leading());
-                normal.push(trailing());
+                normal.insert(0, leading(left));
+                normal.push(trailing(right));
             }
-            NK::Pre => normal.push(trailing()),
-            NK::Post => normal.insert(0, leading()),
+            NK::Pre => normal.push(trailing(right)),
+            NK::Post => normal.insert(0, leading(left)),
             NK::Non => {}
+        }
+
+        // Upstream's `findExprFor` re-scans `normal` for each hole number and
+        // reads the operand out of it.  Reading means *copying* a `Box` tree,
+        // once per operand — which is what made building a result cost its own
+        // size and the whole parse `O(n²)`.  Each hole number occurs exactly
+        // once (upstream's `_ -> __IMPOSSIBLE__`), so bucket the operands once
+        // and hand each to `find_expr_for` by value.
+        let width = normal
+            .iter()
+            .map(|(_, m)| named_arg(m).thing + 1)
+            .chain(std::iter::once((sect.last_hole + 1).max(0) as usize))
+            .max()
+            .unwrap_or(0);
+        let mut slots: Vec<Option<Hole<E>>> = std::iter::repeat_with(|| None).take(width).collect();
+        for (h, arg) in normal {
+            let n = named_arg(&arg).thing;
+            assert!(
+                slots[n].is_none(),
+                "findExprFor: duplicate hole number {n}"
+            );
+            slots[n] = Some((h, arg));
         }
 
         let args: Vec<NamedArg<MaybePlaceholder<OpApp<E>>>> = (0..=sect.last_hole)
             .filter(|n| *n >= 0)
-            .map(|n| find_expr_for(&normal, &binders, n as usize))
+            .map(|n| {
+                let (h, arg) = slots[n as usize]
+                    .take()
+                    .expect("findExprFor: no hole with this number");
+                find_expr_for(h, arg, &binders, n as usize)
+            })
             .collect();
 
         let q = sect.name.clone().set_range(range);
@@ -459,20 +520,18 @@ impl<E: IsExpr> OpMatch<E> {
     }
 }
 
-/// `findExprFor`.
+/// `findExprFor`, given the (unique) hole it applies to.
+///
+/// The operand arrives by value; see the note in [`OpMatch::build`].
 fn find_expr_for<E: IsExpr>(
-    normal: &[(MaybePlaceholder<E>, NamedArg<Ranged<usize>>)],
+    h: MaybePlaceholder<E>,
+    arg: NamedArg<Ranged<usize>>,
     binders: &[(LamBinding, Ranged<BoundVariablePosition>)],
     n: usize,
 ) -> NamedArg<MaybePlaceholder<OpApp<E>>> {
-    let mut it = normal
-        .iter()
-        .filter(|(_, m)| named_arg(m).thing == n);
-    let (h, arg) = it.next().expect("findExprFor: no hole with this number");
-    assert!(it.next().is_none(), "findExprFor: duplicate hole number");
     match h {
         MaybePlaceholder::Placeholder(p) => {
-            set_named_arg(arg.clone(), MaybePlaceholder::Placeholder(*p))
+            set_named_arg(arg, MaybePlaceholder::Placeholder(p))
         }
         MaybePlaceholder::NoPlaceholder(_, e) => {
             let mut bs: Vec<(usize, LamBinding)> = binders
@@ -483,22 +542,19 @@ fn find_expr_for<E: IsExpr>(
             bs.sort_by_key(|(v, _)| *v);
             match List1::from_vec(bs.into_iter().map(|(_, b)| b).collect()) {
                 // No variable to bind.
-                None => set_named_arg(
-                    arg.clone(),
-                    no_placeholder(OpApp::Ordinary(e.clone())),
-                ),
+                None => set_named_arg(arg, no_placeholder(OpApp::Ordinary(e))),
                 Some(bs) => {
                     let r = fuse_ranges([
                         fuse_ranges(bs.iter().map(|b| b.range())),
                         e.range(),
                     ]);
                     set_named_arg(
-                        arg.clone(),
+                        arg,
                         no_placeholder(OpApp::SyntaxBindingLambda(
                             r,
                             Box::new(SyntaxBindingLambda {
                                 bindings: bs,
-                                body: e.clone(),
+                                body: e,
                             }),
                         )),
                     )
@@ -509,7 +565,10 @@ fn find_expr_for<E: IsExpr>(
 }
 
 /// A continuation of [`op_p`].
-pub(crate) type OpCont<E> = K<E, OpMatch<E>>;
+///
+/// The operands the match has collected are [`V<E>`](super::V)s — deferred
+/// results — not built expressions; see [`super::Val`].
+pub(crate) type OpCont<E> = K<E, OpMatch<V<E>>>;
 
 /// Parse the "operator part" of the given notation.
 ///
@@ -544,7 +603,7 @@ fn worker<E: IsExpr + 'static>(
     idx: usize,
     qualified: bool,
     pos: Pos,
-    acc: OpMatch<E>,
+    acc: OpMatch<V<E>>,
     k: OpCont<E>,
 ) {
     let info = &run.g.sections[sect];
@@ -583,10 +642,9 @@ fn worker<E: IsExpr + 'static>(
                 pos,
                 std::rc::Rc::new(move |run, st, p1, e: &V<E>| {
                     let mut acc2 = acc.clone();
-                    acc2.normal.push((
-                        no_placeholder((**e).clone()),
-                        hole.clone(),
-                    ));
+                    // An `Rc` bump, not a deep copy of the operand: the whole
+                    // point of `Val`.
+                    acc2.normal.push((no_placeholder(e.clone()), hole.clone()));
                     worker(run, st, sect, idx + 1, qualified, p1, acc2, k2.clone());
                 }),
             );
@@ -638,6 +696,28 @@ pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
             a
         }
         v => default_named_arg(E::un_expr_view(v)),
+    }
+}
+
+/// `mkArg` on a *deferred* result.
+///
+/// `mkArg` only looks at the head constructor of the expression, and only to
+/// tell `{e}` and `⦃ e ⦄` apart from everything else.  A
+/// [`Val::Done`](super::Val::Done) is a token straight out of the input, so it
+/// can be any shape and gets the real [`mk_arg`].  Every *other* `Val` is a
+/// deferred [`OpMatch::build`] or a deferred `appP` fold, and those produce
+/// only `LocalV`, `OpAppV` and `AppV` — never `HiddenArgV` or `InstanceArgV` —
+/// so the answer is `defaultNamedArg` without forcing anything.
+///
+/// This is what keeps `mkArg` `O(1)`; forcing here would reintroduce the deep
+/// copy that [`super::Val`] exists to avoid.
+pub(crate) fn mk_arg_v<E: IsExpr>(v: &V<E>) -> NamedArg<V<E>> {
+    match &**v {
+        super::Val::Done(e) => crate::common::update_named_arg(
+            |e| std::rc::Rc::new(super::Val::Done(e)),
+            mk_arg(e.clone()),
+        ),
+        _ => default_named_arg(v.clone()),
     }
 }
 
