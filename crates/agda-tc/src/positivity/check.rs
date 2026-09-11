@@ -14,11 +14,16 @@
 //! the counting part separately testable, and a test can hand
 //! [`run_plans`] a plan directly without going anywhere near the reducer.
 //!
-//! # What is not here yet
+//! # The caller
 //!
-//! Nothing calls this yet — see the wiring note below.  Everything is written
-//! against the `Definition`/`Defn` shapes `monad::state` defines, and
-//! `check::tests` builds those by hand.
+//! [`crate::rules::decl::check_positivity`], reached from `checkMutual`'s
+//! `mutualChecks`.  It deliberately calls [`plan_block`] and [`run_plans`]
+//! directly rather than [`check_strictly_positive`], because it needs the
+//! [`OccGraph`](crate::positivity::graph::OccGraph) as well as the verdicts:
+//! upstream's `checkStrictlyPositive` also does `setMutual` and
+//! `setArgOccurrences` from that graph, and leaving `defArgOccurrences` empty
+//! makes every argument of an already-checked data type read back `Mixed`,
+//! which rejects `data Rose where node : List Rose -> Rose`.
 //!
 //! # Wiring: why `rules::data::warn_checks_not_run` still fires
 //!
@@ -28,16 +33,20 @@
 //! for three reasons:
 //!
 //! 1. It covers termination as well as positivity, and termination genuinely
-//!    has not run.  Removing it wholesale would drop a true statement.
+//!    has not run.  It has since been **narrowed to termination alone**, which
+//!    is still a true statement and still the only one left.
 //! 2. [`check_strictly_positive`] takes a *mutual block* — upstream is called
-//!    once per block from `Rules/Decl.hs`'s `mutualChecks`.  There is no block
-//!    yet: `DatatypeData::mutual` and `RecordData::mutual` are `None` and
-//!    nothing forms them.  Calling this per definition instead would silently
-//!    miss every mutual-recursion cycle, which is the interesting half of the
-//!    check — see `check::tests::a_mutual_block_rejects_both_halves_of_a_negative_cycle`.
-//! 3. `rules/**` is outside this change's blast radius.
+//!    once per block from `Rules/Decl.hs`'s `mutualChecks`.  `check_mutual`
+//!    now forms real blocks (`TCState::set_mutual_block`, called from
+//!    `add_definition`) and `DatatypeData::mutual`/`RecordData::mutual` are
+//!    written by `decl::set_mutual` from this module's own SCCs.  Calling
+//!    this per definition instead would silently miss every mutual-recursion
+//!    cycle, which is the interesting half of the check — see
+//!    `check::tests::a_mutual_block_rejects_both_halves_of_a_negative_cycle`
+//!    and `decl::tests::a_negative_cycle_through_a_mutual_block_is_rejected`.
+//! 3. `rules/**` was outside that change's blast radius.
 //!
-//! The wiring, for whoever owns `Rules/Decl.hs`, is:
+//! The wiring that landed, in `Rules/Decl.hs`, is:
 //!
 //! ```text
 //! let qs = /* the names of the mutual block */;
@@ -52,10 +61,11 @@
 //! }
 //! ```
 //!
-//! and `warn_checks_not_run` should then narrow to termination only for the
-//! names that came back `StrictlyPositive`.  It must **not** be dropped for a
-//! name that came back `CannotDecide`: that is the case where this module is
-//! saying it does not know, and the warning is the honest report of that.
+//! and `warn_checks_not_run` has narrowed to termination only.  It was not
+//! dropped for a name that comes back `CannotDecide`: that case does not
+//! reach a warning at all, because `check_positivity` turns it into
+//! `TCErr::NotImplemented` — this module saying it does not know, reported as
+//! "we did not check this" (exit 86) rather than as "your program is wrong".
 
 //! Within that, the pieces that are *deliberately* parked are all recorded as
 //! [`Incompleteness`] rather than skipped, so a definition that hits one gets
@@ -545,9 +555,18 @@ fn record_has_eta(r: &crate::monad::state::RecordData) -> bool {
 /// block.
 ///
 /// Does *not* write to the signature.  Upstream also calls `setMutual`,
-/// `setArgOccurrences` and `unguardedRecord` from here; all three need a
-/// `DefnPatch` variant that `monad::state` does not have yet (see the port
-/// notes), so this returns the verdicts and lets the caller apply them.
+/// `setArgOccurrences` and `unguardedRecord` from here; this returns the
+/// verdicts and lets the caller apply them.
+///
+/// # This is the convenience form; the driver does not use it
+///
+/// [`crate::rules::decl::check_positivity` ] is the real caller of this
+/// module, and it inlines these three lines rather than calling this, because
+/// it needs the [`OccGraph`] as well: the three signature writes upstream
+/// makes here all read the graph, and `setArgOccurrences` in particular is
+/// not optional (see the module header).  Keep the two in step — this is the
+/// definition of `checkStrictlyPositive`'s *verdict*, and the driver must
+/// not reach a different one.
 pub fn check_strictly_positive(
     tc: &mut Tc<'_>,
     policy: PositivityPolicy,

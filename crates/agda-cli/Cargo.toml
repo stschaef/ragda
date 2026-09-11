@@ -70,10 +70,12 @@ pragma-options = ["dep:agda-driver", "parser"]
 # declarations by `src/typecheck.rs`.  Implies `scope`, because that is where
 # the abstract syntax comes from.
 #
-# `Agda.TypeChecking.Rules.{Decl,Def,Data,Record,LHS}` are **not** ported, so
-# this stage checks what it can and reports everything else as `Unsupported`;
-# it returns success only when every declaration in the file was checked.  See
-# `src/typecheck.rs` for exactly what that covers.
+# The stage is `agda_tc::rules::decl::check_decls` — `Imports.createInterface`'s
+# second half — and nothing else.  `Rules/{Def,Builtin,Display}.hs` are not
+# ported, so a declaration that needs one raises `NotImplemented` and the stage
+# reports `Unsupported`.  It has **no success arm**: three of the six post-passes
+# in `errorWarnings` (termination, coverage, confluence) are still missing, so
+# `Ok(())` from `check_decls` is not an accept.  See `src/typecheck.rs`.
 typecheck = ["dep:agda-tc", "scope"]
 
 # Turn on once `agda_driver::interaction::options` lands.  Without it the

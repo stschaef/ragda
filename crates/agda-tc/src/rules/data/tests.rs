@@ -584,7 +584,10 @@ fn an_erased_parameter_may_not_be_used_relevantly_in_a_constructor() {
         "module M where\n\
          data D : Set → Set₁ where\n\
         \u{20}\u{20}c : (@0 A : Set) → A → D A\n",
-        "not usable at the required modality",
+        // The error is `TypeError::UnusableAtModality` since it stopped being a
+        // `GenericError`: `agda-cli` prints a tag only for constructors it has
+        // vetted, and the goldens' tag is `[UnusableAtModality]`.
+        "UnusableAtModality",
     );
 }
 

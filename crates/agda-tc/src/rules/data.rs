@@ -78,13 +78,13 @@ use agda_syntax::common::{
 use agda_syntax::info::DefInfo;
 use agda_utils::Symbol;
 
-use crate::monad::base::{Call, Tc, TCErr, TCM};
+use crate::monad::base::{Call, Tc, TCErr, TCM, TypeError};
 use crate::monad::context::CxEntry;
 use crate::monad::state::{
     ConstructorData, DatatypeData, Definition, Defn, DefnPatch, IsAbstract, IsForced, Language,
     TCWarning,
 };
-use crate::rules::{add_context_var, generic_error, term};
+use crate::rules::{add_context_var, generic_error, term, type_error};
 use crate::syntax_internal::{
     Abs, AbsKind, Blocker, ConHead, DomId, Elim, Persistent, QNameId, Sort, SortId, Tele,
     TeleEntry, Telescope, Term, TermId, Tier, Type, Univ,
@@ -1159,11 +1159,11 @@ pub fn usable_at_modality(
     if usable_mod(tc, m, t)? {
         return Ok(());
     }
-    let name = tc.st.terms.qname(what).clone();
-    generic_error(
-        tc,
-        format!("The type of {name} is not usable at the required modality"),
-    )
+    // Upstream's own constructor, not `GenericError`: this is the tag the
+    // `test/Fail` goldens carry (`[UnusableAtModality]`), and `agda-cli`
+    // declines to print a tag for `GenericError` — so raising one here made
+    // a correct rejection indistinguishable from an unported construct.
+    type_error(tc, TypeError::UnusableAtModality(what))
 }
 
 /// `modalityOfConst f = getModality <$> getConstInfo f`.

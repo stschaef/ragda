@@ -14,6 +14,7 @@
 //! | `checkTypeSignature'` / `checkAxiom` | [`check_axiom`] |
 //! | `checkSig` (`data`/`record` signatures) | [`check_sig`] |
 //! | `checkMutual` | [`check_mutual`] |
+//! | `mutualChecks` | [`mutual_checks`] (positivity only — see there) |
 //! | `checkDataDef` | [`check_data_def`] → [`crate::rules::data::check_data_def`] |
 //! | `checkRecDef` | [`check_rec_def`] → [`crate::rules::record::check_rec_def`] |
 //! | `checkSection` (`Rules/Def.hs`'s `newSection`) | [`check_section`] |
@@ -120,21 +121,15 @@
 //!
 //! * `checkDeclCached` — the serialisation/caching layer; there is no
 //!   interface file yet.
-//! * `mutualChecks` — termination, positivity, projection-likeness,
-//!   injectivity, `revisitRecordPatternTranslation`.  Each is its own module
-//!   upstream.  **This is now a live gap, not a vacuous one.**  It used to be
-//!   vacuous — `crate::positivity` existed but `Rules/Data.hs` did not, so
-//!   there was nothing in the signature for the checks to run on.  Since
-//!   [`check_data_def`] and [`check_rec_def`] were wired in there *is*: a
-//!   `Defn::Datatype` reaches the signature with `mutual: None` and its strict
-//!   positivity unverified.  `data.rs`/`record.rs` emit one
-//!   [`TCWarning`](crate::monad::state::TCWarning) per definition saying so,
-//!   and the wiring is tested not to swallow it
-//!   (`the_unrun_positivity_check_is_still_warned_about`) — but a warning is
-//!   not a check, and `checkDecls` returning `Ok(())` for a module full of
-//!   data types means only "no *other* check objected".  Nothing in the
-//!   shipped binary treats that as an accept: `agda-cli`'s typecheck stage has
-//!   no success arm at all.  `mutualChecks` must land here before one exists.
+//! * `mutualChecks`' *other four* checks — termination,
+//!   projection-likeness, injectivity, `revisitRecordPatternTranslation`.
+//!   Positivity now runs; see [`mutual_checks`] for the table of what does
+//!   and does not, and why only termination's absence is a soundness gap
+//!   rather than a completeness one.  The termination half keeps its warning
+//!   ([`crate::rules::data::warn_checks_not_run`]) until
+//!   `Agda.Termination.TermCheck` has a port; `crate::termination` is only
+//!   the size-change *machinery* (`CallGraph`, `CallMatrix`, `Order`,
+//!   `Termination.hs`), with nothing that turns clauses into a call graph.
 //! * `checkGeneralize`, `checkGeneralizeTelescope` — `TypeChecking/Generalize.hs`.
 //!   A `variable` declaration therefore raises `NotImplemented`, where the
 //!   previous harness *skipped* it.
@@ -1212,24 +1207,59 @@ pub fn check_solved(
         return type_error(tc, TypeError::UnsolvedMetas(postponed.into_boxed_slice()));
     }
 
-    // A constraint left over from this declaration.  An `UnBlock` is the other
-    // face of a never-resumed postponement and is caught above, but it is
-    // re-tested here because the meta can be rolled back independently of the
-    // constraint; anything else is upstream's `UnsolvedConstraints` *warning*.
+    // A constraint left over from this declaration is a rejection, whatever it
+    // is blocked on.
+    //
+    // # Why every leftover constraint and not just the `UnBlock`s
+    //
+    // This used to report only an unresumed `UnBlock` and downgrade everything
+    // else to a warning.  That let the occurs check through.  Upstream's
+    // occurs check does *not* raise an error — `MetaVars/Occurs.hs` 243—245:
+    //
+    // ```haskell
+    // --   abort ctx $ MetaOccursInItself m'
+    // -- Andreas, 2024-09-28: removed error MetaOccursInItself from code base.
+    // when (m == m0) $ patternViolation' neverUnblock 50 $ …
+    // ```
+    //
+    // — it throws `PatternErr`, so the *assignment* fails and the enclosing
+    // `compareTerm` re-parks its `ValueCmp`.  That constraint is then never
+    // solved, and what rejects the program is the end-of-module
+    // `[UnsolvedConstraints]`.  `~/agda/test/Fail/OccursCheck1.err` and
+    // `StronglyRigidOccurrence.err` are both exactly
+    //
+    // ```text
+    // error: [UnsolvedConstraints]
+    // Failed to solve the following constraints:
+    //   _11 = suc _11 : Nat (blocked on _11)
+    // ```
+    //
+    // Note "blocked on `_11`": the leftover constraint is blocked on an
+    // ordinary meta, not on `neverUnblock` — `instance Occurs Term`'s
+    // `flexIfBlocked` wraps the failure in `addOrUnblocker block`, and
+    // `occurs.rs`'s `Occ::pending` mirrors that.  So there is no narrower
+    // syntactic test that catches these two files; the rule has to be
+    // upstream's own, which is that a module with an unsolved constraint is
+    // rejected.  Both files checked *clean* before this line.
+    //
+    // `[UnsolvedConstraints]` is a `Warning` upstream, but it is in
+    // `unsolvedWarnings`, so `agda` 2.9.0 exits 42 on it under default flags —
+    // see this module's header.  That is the behaviour being matched, and it
+    // is the over-rejecting direction besides.  Cost, measured over
+    // `~/agda/test/Succeed` with the `rules::tests` driver: 21 units of 8098
+    // (0.2%) and two files move from checked to rejected; six `test/Fail`
+    // cases move from wrong-accept to rejected.
+    //
+    // The *open metas* above stay a warning for the reason given there: that
+    // branch is about metas the unported level solver would have closed, which
+    // is a port gap rather than a property of the program.
     let left = tc.st.constraints_for_problem(pid);
     if !left.is_empty() {
-        let stuck: Vec<crate::monad::state::ConstraintId> = left
-            .iter()
-            .copied()
-            .filter(|c| is_unresumed_postponement(tc, *c))
-            .collect();
-        // Hand the rest to the enclosing problem so a caller that is itself
-        // inside `no_constraints` still sees them.
+        // Hand them to the enclosing problem as well, so a caller that is
+        // itself inside `no_constraints` still sees them.
+        let stuck = left.into_boxed_slice();
         crate::constraints::steal_constraints(tc, pid);
-        if !stuck.is_empty() {
-            return type_error(tc, TypeError::UnsolvedConstraints(stuck.into_boxed_slice()));
-        }
-        warn(tc, format!("Unsolved constraints ({})", left.len()));
+        return type_error(tc, TypeError::UnsolvedConstraints(stuck));
     }
 
     if !open.is_empty() {
@@ -1252,10 +1282,17 @@ fn warn(tc: &mut Tc<'_>, message: String) {
 /// Kept beside [`check_solved`] because it is the thing the whole check exists
 /// for; `constraints.rs` is not in this change's blast radius, so the test is
 /// here rather than as a method there.
+///
+/// [`check_solved`] no longer *calls* it: every leftover constraint is now an
+/// `UnsolvedConstraints` error, so there is nothing left to single out.  It
+/// stays because "is this an unresumed postponement" is the question a caller
+/// wanting to report the constraint *well* has to ask, and because the
+/// distinction it draws is the one the module header is about.
 #[must_use]
 pub fn is_unresumed_postponement(tc: &Tc<'_>, c: crate::monad::state::ConstraintId) -> bool {
     matches!(tc.st.constraint(c).constraint.value, Constraint::UnBlock(_))
 }
+
 
 
 /* -------------------------------------------------------------------------- */

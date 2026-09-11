@@ -245,6 +245,15 @@ pub enum TypeError {
     UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
     /// `GenericError`.
     GenericError(Box<str>),
+    /// `UnusableAtModality`.
+    ///
+    /// `Irrelevance.hs`'s `usableMod` failing: the named thing's type mentions
+    /// something not usable at the required modality.  A real `TypeError`
+    /// upstream, and the tag `test/Fail/Issue5920a`/`b` and the rest of the
+    /// modality goldens carry.  Was a [`TypeError::GenericError`], which
+    /// `agda-cli` refuses to print a tag for, so the rejection was invisible
+    /// as anything but "unsupported".
+    UnusableAtModality(QNameId),
     /// `NotStrictlyPositive`.
     ///
     /// Upstream this is a `Warning`, but it is in `errorWarnings`, so

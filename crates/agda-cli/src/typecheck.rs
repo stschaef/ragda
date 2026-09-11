@@ -286,6 +286,9 @@ const NAMES: &[&str] = &[
     "NotAnExpression",
     "NotAProperTerm",
     "SetOmegaNotValidType",
+    // `Irrelevance.hs`'s `usableMod`.  A real `TypeError` upstream, and the tag
+    // `Fail/Issue5920a`/`b` and the rest of the modality goldens carry.
+    "UnusableAtModality",
     // `mutualChecks`.  Both are `errorWarnings` members upstream, so `agda`
     // exits 42 on them and the goldens carry these exact tags.
     "NotStrictlyPositive",
