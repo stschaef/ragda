@@ -116,6 +116,14 @@ impl PragmaOptions {
     pub fn opt_erase_record_parameters(&self) -> bool {
         self.erase_record_parameters.collapse()
     }
+    /// `optFunext`.
+    pub fn opt_funext(&self) -> bool {
+        self.funext.collapse()
+    }
+    /// `optPropext`.
+    pub fn opt_propext(&self) -> bool {
+        self.propext.collapse()
+    }
     pub fn opt_rewriting(&self) -> bool {
         self.rewriting.collapse()
     }
