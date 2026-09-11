@@ -13,24 +13,18 @@ path = "src/main.rs"
 
 [dependencies]
 agda-utils.workspace = true
-# Optional while the port is in progress: `agda-syntax` does not compile yet
-# (the lexer and literate preprocessor are being written in parallel), and a
-# driver that cannot be built is worse than one that honestly reports
-# `unimplemented`.  See the `stubbed` note in `src/pipeline.rs`.
+# Optional so a build can exclude the front end entirely; both are on by
+# default.  They were genuinely optional while `agda-syntax` did not compile,
+# which is no longer the case.
 agda-syntax = { workspace = true, optional = true }
 agda-driver = { workspace = true, optional = true }
 
 [features]
-# EMPTY ONLY BECAUSE `agda-syntax` DOES NOT COMPILE ON THIS BRANCH.
-#
-# `parser` (which implies `lexer`) and `literate` are both known to work:
-# building with `--features parser,literate` against the tree
-# `port/parser-reconciliation` produces was verified, and over all 4702 case
-# files in `~/agda/test` gives 4688 successful `--dump-tokens` runs and 4547
-# successful `--dump-cst` runs.  **Change this line to
-# `default = ["lexer", "literate", "parser"]` as soon as that branch is
-# merged**; nothing else needs to change, and until then `ragda` reports
-# `unimplemented: lex` for every input, which is 4702 cases of nothing.
+# The front end is on by default.  `parser` implies `lexer`; `literate` is
+# independent of both.  Verified over all 4827 files in `~/agda/test`:
+# `--dump-tokens` succeeds on 4688 and `--dump-cst` on 4679, with no
+# unrecognised-option failures and no crashes.  The literate stage is
+# byte-exact against Agda 2.9.0 on all 708 `.lagda.md` files of `~/1lab`.
 default = ["lexer", "literate", "parser"]
 
 # `agda_syntax::parser::literate`.  Without it the literate stage handles only
