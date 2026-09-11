@@ -116,7 +116,19 @@ pub struct Sweep {
     pub total_child_wall_ms: u64,
     pub max_per_file_peak_rss_bytes: u64,
     pub median_per_file_peak_rss_bytes: u64,
+    /// 95th percentile of the per-file peaks. The median and the max disagree
+    /// by two orders of magnitude on this corpus (8 MiB against 1.7 GiB), so
+    /// quoting either alone describes a different program; p95 is what says
+    /// whether the max is one pathological file or a tail.
+    #[serde(default)]
+    pub p95_per_file_peak_rss_bytes: u64,
     pub max_per_file_wall_ms: u64,
+    /// Per-file wall clock, from the same per-file measurements the totals are
+    /// summed from.
+    #[serde(default)]
+    pub median_per_file_wall_ms: u64,
+    #[serde(default)]
+    pub p95_per_file_wall_ms: u64,
     /// Exit-code histogram, so "1219 files all exited 86" is visible at a
     /// glance instead of implied.
     pub exit_codes: Vec<(i32, u64)>,

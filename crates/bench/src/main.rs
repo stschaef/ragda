@@ -97,6 +97,9 @@ fn usage() -> String {
      \x20 --rts-max ARG    +RTS -M value; default: the workload's declared\n\
      \x20                  ceiling, clamped to fit under the cap\n\
      \x20 --sweep-limit N  measure only the first N files in a front-end sweep\n\
+     \x20 --stop-at scope  in a per-file sweep, stop agda/mikan after scope\n\
+     \x20                  checking (--only-scope-checking), the one setting that\n\
+     \x20                  puts all three subjects at the same depth\n\
      \x20 --ragda-dump D   tokens|cst|ast|literate: measure one stage and count\n\
      \x20                  its output; pins the reported depth at that stage\n\
      \x20 --out FILE       JSON scoreboard (default: stdout)\n\
@@ -151,6 +154,14 @@ struct RunOpts {
     /// `--ragda-dump tokens|cst|ast|literate`: measure one stage in isolation
     /// and count its output. Absent by default; see `Depth::ceiling_for_dump`.
     ragda_dump: Option<String>,
+    /// `--stop-at scope`: in a per-file sweep, tell the *Haskell* subjects to
+    /// stop after scope checking (`--only-scope-checking`). This is the single
+    /// flag that makes a three-way comparison possible at all today, because
+    /// it puts `agda` and `mikan` at exactly the depth `ragda` already
+    /// reaches. Without it the Haskell columns are `full-check` and the
+    /// reporter — correctly — refuses to compare them with anything of
+    /// ragda's.
+    stop_at_scope: bool,
     out: Option<PathBuf>,
     log_dir: PathBuf,
     keep_curves: bool,
@@ -170,6 +181,7 @@ fn cmd_run(args: &[String]) -> i32 {
         rts_max: None,
         sweep_limit: None,
         ragda_dump: None,
+        stop_at_scope: false,
         out: None,
         log_dir: std::env::temp_dir().join("ragda-bench-logs"),
         keep_curves: true,
@@ -188,6 +200,7 @@ fn cmd_run(args: &[String]) -> i32 {
             "--mode" => {
                 o.mode = match next(&mut i).as_str() {
                     "warm" => Mode::Warm,
+                    "build" => Mode::Build,
                     _ => Mode::Cold,
                 }
             }
@@ -199,6 +212,7 @@ fn cmd_run(args: &[String]) -> i32 {
             "--rts-max" => o.rts_max = Some(next(&mut i)),
             "--sweep-limit" => o.sweep_limit = next(&mut i).parse().ok(),
             "--ragda-dump" => o.ragda_dump = Some(next(&mut i)),
+            "--stop-at" => o.stop_at_scope = next(&mut i) == "scope",
             "--out" => o.out = Some(PathBuf::from(next(&mut i))),
             "--log-dir" => o.log_dir = PathBuf::from(next(&mut i)),
             "--no-curves" => o.keep_curves = false,
@@ -232,6 +246,13 @@ fn cmd_run(args: &[String]) -> i32 {
         }
     }
     let _ = std::fs::create_dir_all(&o.log_dir);
+    // Subjects run with the *workload* as their working directory, so a
+    // relative `--log-dir` would put the logs — and, for a per-file sweep, the
+    // rusage files the measurement is read back out of — somewhere inside the
+    // user's library checkout, or nowhere at all. Resolve it once, here.
+    if let Ok(p) = o.log_dir.canonicalize() {
+        o.log_dir = p;
+    }
 
     // Subject binaries are launched with the *workload* as the working
     // directory, so a relative path like `target/release/ragda` would be
@@ -336,6 +357,7 @@ fn haskell_outcome(
         entry: match w.entry {
             Entry::BuildLibrary => "build-library".to_owned(),
             Entry::Module(rel) => format!("module:{rel}"),
+            Entry::EverySourceFile => "per-file sweep of every source file".to_owned(),
         },
         depth: Depth::FullCheck,
         depth_class: Depth::FullCheck.class(),
@@ -363,6 +385,11 @@ fn haskell_outcome(
     out.subject_version = version.unwrap();
     if let Some(v) = version_number(&out.subject_version) {
         out.interfaces_present = workload::interfaces_present(Path::new(w.dir), &v);
+    }
+
+    if w.entry == Entry::EverySourceFile {
+        haskell_sweep(harness, o, w, subject, &bin, &mut out);
+        return Some(out);
     }
 
     // The entry module must exist, or the measurement is of an error message.
@@ -403,6 +430,276 @@ fn haskell_outcome(
     out.run = Some(run);
     Some(out)
 }
+
+/// Per-file sweep of a Haskell subject over a corpus of independent test
+/// modules (`Entry::EverySourceFile`).
+///
+/// # Why one scope rather than one scope per file
+///
+/// The safety rule is that *every* reference-Agda or Mikan process runs inside
+/// a 10 GiB cgroup cap. One `systemd-run --scope` per file would honour that
+/// literally and cost ~50 ms of scope setup against files that take 20 ms to
+/// check — the measurement would mostly be systemd. So the whole loop is put
+/// inside **one** scope instead: a cgroup bounds every process in it, not just
+/// the first, so the cap is exactly as binding, and the per-file wall clocks
+/// stop being dominated by the harness.
+///
+/// # Why the aggregation is the same shape as ragda's
+///
+/// The outer GNU `time` reports `ru_maxrss` for the whole tree, which for a
+/// *sequential* loop of one-shot children is the maximum of the per-file
+/// peaks — the same aggregation `ragda_outcome` uses, and recorded under the
+/// same field name. Per-file wall clock and peak RSS come from an inner GNU
+/// `time` per file, so the median is measured rather than modelled.
+fn haskell_sweep(
+    harness: &Harness,
+    o: &RunOpts,
+    w: &workload::Workload,
+    subject: &str,
+    bin: &str,
+    out: &mut Outcome,
+) {
+    let Some(time_bin) = harness.time_bin.clone() else {
+        out.skip_reason = Some(
+            "a per-file Haskell sweep needs GNU time for the inner per-file rusage, and none \
+             was found (on NixOS it is /run/current-system/sw/bin/time, not /usr/bin/time)"
+                .to_owned(),
+        );
+        return;
+    };
+    // `--only-scope-checking` is what makes a same-depth comparison possible:
+    // it stops `agda`/`mikan` exactly where `ragda` stops. Without it the
+    // Haskell subjects are at `full-check` and the reporter refuses — rightly
+    // — to put them in a table with a front end.
+    out.depth = if o.stop_at_scope {
+        Depth::ScopeCheck
+    } else {
+        Depth::FullCheck
+    };
+    out.depth_class = out.depth.class();
+    out.mode = "per-file".to_owned();
+    // A scope-check pass is a *different measurement of the same subject*, so
+    // it gets its own name — exactly as `ragda[tokens]` does. Without this the
+    // scope and full-check sweeps of one workload collide on
+    // `(workload, subject)` and a merge silently keeps whichever ran last,
+    // which is the shallower one.
+    if o.stop_at_scope {
+        out.subject = format!("{subject}[scope]");
+    }
+
+    let files = source_files(Path::new(w.dir));
+    let files: Vec<PathBuf> = match o.sweep_limit {
+        Some(n) => files.into_iter().take(n).collect(),
+        None => files,
+    };
+    if files.is_empty() {
+        out.skip_reason = Some(format!("no source files under {}", w.dir));
+        return;
+    }
+
+    let mut flags: Vec<String> = vec![
+        "-v0".to_owned(),
+        "--ignore-interfaces".to_owned(),
+        "--no-libraries".to_owned(),
+    ];
+    if o.stop_at_scope {
+        flags.push("--only-scope-checking".to_owned());
+    }
+    // Everything the workload declares *except* the path to `lib/prim`. That
+    // one exists for `ragda`, which has no data directory; handing it to
+    // `agda` or `mikan` gives them two copies of `Agda.Primitive` on the
+    // include path and every single file dies with
+    // `[AmbiguousTopLevelModuleName]` in 30 ms. A 2069-file sweep of that
+    // looks exactly like a very fast type checker.
+    flags.extend(
+        w.extra_flags
+            .iter()
+            .filter(|f| **f != workload::PRIM)
+            .map(|s| s.to_string()),
+    );
+
+    let dir = o.log_dir.join(format!("{}-{subject}-sweep", w.id));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        out.skip_reason = Some(format!("cannot create {}", dir.display()));
+        return;
+    }
+    let list = dir.join("files.txt");
+    let rusage = dir.join("rusage");
+    let _ = std::fs::create_dir_all(&rusage);
+    let body: String = files
+        .iter()
+        .map(|f| format!("{}\n", f.display()))
+        .collect::<String>();
+    if std::fs::write(&list, body).is_err() {
+        out.skip_reason = Some(format!("cannot write {}", list.display()));
+        return;
+    }
+
+    // A per-file timeout inside the loop, so one pathological module cannot
+    // consume the whole sweep's budget. `timeout` is inside `time`, so `%x` is
+    // 124 for a killed file and the row is still recorded.
+    let script = dir.join("sweep.sh");
+    let text = format!(
+        // Both streams into one per-sweep log, with the file name first: Agda
+        // puts its diagnostics on *stdout*, so discarding stdout would leave a
+        // sweep in which 2069 files failed and nothing said why.
+        "set -u\n\
+         n=0\n\
+         while IFS= read -r f; do\n\
+         \x20 n=$((n+1))\n\
+         \x20 echo \"### $f\" >>'{errs}'\n\
+         \x20 '{time}' -f '%e %M %x' -o '{rus}'/$n.r timeout {per_file} '{bin}' {flags} \"$f\" \
+             >>'{errs}' 2>&1 || true\n\
+         done < '{list}'\n",
+        time = time_bin.display(),
+        rus = rusage.display(),
+        per_file = PER_FILE_TIMEOUT_S,
+        bin = bin,
+        flags = flags
+            .iter()
+            .map(|f| format!("'{f}'"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        errs = dir.join("stderr.log").display(),
+        list = list.display(),
+    );
+    if std::fs::write(&script, text).is_err() {
+        out.skip_reason = Some(format!("cannot write {}", script.display()));
+        return;
+    }
+
+    let spec = RunSpec {
+        argv: vec!["bash".to_owned(), script.display().to_string()],
+        cwd: PathBuf::from(w.dir),
+        cap: Some(Cap::of(&o.cap)),
+        timeout: o.timeout,
+        rts_stats_file: None,
+        stdout_file: None,
+        log_file: Some(dir.join("harness.log")),
+    };
+    if o.dry_run {
+        println!(
+            "cd {} && bash {}   # {} files, one '{}' per file",
+            spec.cwd.display(),
+            script.display(),
+            files.len(),
+            bin
+        );
+        out.skip_reason = Some("dry run".to_owned());
+        return;
+    }
+    let run = match harness.run(&spec) {
+        Ok(r) => r,
+        Err(e) => {
+            out.skip_reason = Some(format!("could not spawn the sweep: {e}"));
+            return;
+        }
+    };
+
+    let mut sweep = Sweep {
+        aggregation: format!(
+            "per-file: one `{subject}` process per file inside ONE {} cgroup scope; wall summed \
+             from the inner GNU time, peak RSS maximised. Stopping point: {}",
+            o.cap,
+            if o.stop_at_scope {
+                "--only-scope-checking (same depth as ragda today)"
+            } else {
+                "full type check"
+            },
+        ),
+        ..Sweep::default()
+    };
+    let mut peaks: Vec<u64> = Vec::new();
+    let mut walls: Vec<u64> = Vec::new();
+    for i in 1..=files.len() {
+        let Ok(t) = std::fs::read_to_string(rusage.join(format!("{i}.r"))) else {
+            // No rusage file: the loop never reached this file, because the
+            // whole sweep was killed or timed out. Not counted as attempted.
+            continue;
+        };
+        // GNU time prepends `Command exited with non-zero status N` *before*
+        // the `-f` line whenever the child fails, and a test corpus is mostly
+        // children that fail. Reading the first token therefore parsed
+        // "Command" and dropped every unsuccessful file — which on a Fail
+        // suite is nearly all of them, leaving a sweep of one row.
+        let mut it = t.lines().rev().find(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .split_whitespace();
+        let (Some(e), Some(m), Some(x)) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        let (Ok(secs), Ok(kb), Ok(code)) = (e.parse::<f64>(), m.parse::<u64>(), x.parse::<i32>())
+        else {
+            continue;
+        };
+        sweep.files_attempted += 1;
+        let ms = (secs * 1000.0) as u64;
+        sweep.total_child_wall_ms += ms;
+        sweep.total_wall_ms += ms;
+        sweep.max_per_file_wall_ms = sweep.max_per_file_wall_ms.max(ms);
+        peaks.push(kb * 1024);
+        walls.push(ms);
+        if code == 0 {
+            sweep.files_exit_zero += 1;
+        } else if code != 124 {
+            // Any non-zero, non-timeout exit from a Haskell subject is a real
+            // diagnostic: these binaries have a type checker, so they are
+            // never `unimplemented`.
+            sweep.files_with_diagnostics += 1;
+        }
+        match sweep.exit_codes.iter_mut().find(|(c, _)| *c == code) {
+            Some((_, n)) => *n += 1,
+            None => sweep.exit_codes.push((code, 1)),
+        }
+    }
+    sweep.exit_codes.sort_by_key(|(c, _)| *c);
+    summarise(&mut sweep, &mut peaks, &mut walls);
+
+    out.status = if sweep.files_attempted == 0 {
+        Status::Failed
+    } else if run.timed_out || sweep.files_attempted < files.len() as u64 {
+        // A partial sweep is a bounded result, never a completion.
+        Status::TimedOut
+    } else if run.oom_killed > 0 {
+        Status::OomKilled
+    } else {
+        Status::Ok
+    };
+    out.sweep = Some(sweep);
+    out.run = Some(run);
+}
+
+/// Fill a sweep's per-file distribution fields.
+///
+/// Median *and* p95 *and* max, because on this corpus they are three different
+/// stories: `~/agda/test` has a per-file peak-RSS median of 8 MiB, a p95of
+/// 14 MiB and a max of 1.7 GiB. A table with only the median describes a
+/// program that never needs memory; one with only the max describes a program
+/// that always does. Both would be true numbers and both would mislead.
+fn summarise(sweep: &mut Sweep, peaks: &mut Vec<u64>, walls: &mut Vec<u64>) {
+    peaks.sort_unstable();
+    walls.sort_unstable();
+    sweep.max_per_file_peak_rss_bytes = peaks.last().copied().unwrap_or(0);
+    sweep.median_per_file_peak_rss_bytes = percentile(peaks, 0.50);
+    sweep.p95_per_file_peak_rss_bytes = percentile(peaks, 0.95);
+    sweep.median_per_file_wall_ms = percentile(walls, 0.50);
+    sweep.p95_per_file_wall_ms = percentile(walls, 0.95);
+}
+
+/// Nearest-rank percentile of an already sorted slice.
+fn percentile(sorted: &[u64], p: f64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let i = ((sorted.len() - 1) as f64 * p).round() as usize;
+    sorted[i.min(sorted.len() - 1)]
+}
+
+/// Per-file wall-clock budget inside a sweep. Generous for a single-module
+/// regression test, small enough that one pathological file cannot eat an
+/// hour of a 2000-file sweep.
+const PER_FILE_TIMEOUT_S: u64 = 120;
 
 fn classify(run: &measure::Run) -> Status {
     if run.oom_killed > 0 {
@@ -524,6 +821,7 @@ fn ragda_outcome(
         ..Sweep::default()
     };
     let mut peaks: Vec<u64> = Vec::new();
+    let mut walls: Vec<u64> = Vec::new();
     let mut depth = ceiling.clone();
     let log = o.log_dir.join(format!("{}-ragda.log", w.id));
     let _ = std::fs::write(&log, "");
@@ -537,6 +835,26 @@ fn ragda_outcome(
         if supports_stats {
             argv.push(format!("--stats-json={}", stats_json.display()));
         }
+        // The workload's own include paths, and *only* those. Omitting them
+        // used to be invisible: without `-i…/lib/prim` ragda cannot find
+        // `Agda.Builtin.*`, so 1933 files of ~/agda/test stopped with
+        // `unimplemented: scope-check: Not in scope: Bool`, and the sweep
+        // reported a shallower depth for the port than it actually has — a
+        // harness fault charged to the subject.
+        //
+        // The rest of `extra_flags` is deliberately *not* passed. Those are
+        // dialect and warning options a library needs from a type checker
+        // (`--prop`, `-WnoUnsupportedIndexedMatch`); handing them to a front
+        // end that correctly answers `unimplemented: lex: -W…` would pin the
+        // whole workload's depth to the flag rather than to the pipeline.
+        // Include paths say *where the files are*; the others say *how to
+        // check them*, and only the first question is one this sweep asks.
+        argv.extend(
+            w.extra_flags
+                .iter()
+                .filter(|f| f.starts_with("-i"))
+                .map(|s| s.to_string()),
+        );
         argv.push(f.display().to_string());
         let spec = RunSpec {
             argv,
@@ -562,6 +880,10 @@ fn ragda_outcome(
         sweep.total_wall_ms += run.wall_ms;
         sweep.total_child_wall_ms += run.child_wall_ms.unwrap_or(run.wall_ms);
         sweep.max_per_file_wall_ms = sweep.max_per_file_wall_ms.max(run.wall_ms);
+        // Harness-observed, not GNU time's `%e`: `%e` has 10 ms resolution and
+        // a 5 ms lexer run underflows it to zero, which would put a median of
+        // 0 ms in the table.
+        walls.push(run.wall_ms);
         if let Some(p) = run.peak_for_report() {
             peaks.push(p);
         }
@@ -606,9 +928,7 @@ fn ragda_outcome(
                 let _ = writeln!(h, "{} -> exit {code}: {}", f.display(), text.trim());
             });
     }
-    peaks.sort_unstable();
-    sweep.max_per_file_peak_rss_bytes = peaks.last().copied().unwrap_or(0);
-    sweep.median_per_file_peak_rss_bytes = peaks.get(peaks.len() / 2).copied().unwrap_or(0);
+    summarise(&mut sweep, &mut peaks, &mut walls);
 
     if supports_stats {
         if let Some(c) = std::fs::read_to_string(&stats_json)

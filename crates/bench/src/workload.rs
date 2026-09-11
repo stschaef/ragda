@@ -159,6 +159,16 @@ pub enum Entry {
     BuildLibrary,
     /// A single module, for calibration runs.
     Module(&'static str),
+    /// Every source file under `dir`, one process per file, for *all* three
+    /// subjects rather than only `ragda`.
+    ///
+    /// This exists for `~/agda/test`, which is not a library and has no
+    /// `.agda-lib`: its files are independent single-module regression tests,
+    /// so "check the library" is not a thing that can be asked of it. It is
+    /// also the only corpus on which the three subjects can be put at the
+    /// *same* depth, because `agda --only-scope-checking` stops exactly where
+    /// `ragda` stops today. See [`crate::main`]'s `haskell_sweep`.
+    EverySourceFile,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -176,6 +186,15 @@ pub struct Workload {
     pub extra_flags: &'static [&'static str],
     pub note: &'static str,
 }
+
+/// Where `Agda.Builtin.*` and `Agda.Primitive` actually live.
+///
+/// `agda` resolves these through its compiled-in data directory, so its own
+/// test suite never has to say where they are. `ragda` has no data directory,
+/// so a sweep that does not pass this measures 1933 files failing to resolve
+/// `Bool` — which is a broken harness, not a front-end result. This cost one
+/// whole sweep before it was noticed.
+pub const PRIM: &str = "-i/home/steven/agda/src/data/lib/prim";
 
 /// Everything the design doc lists as a real-world workload, plus the two
 /// calibration entries the safety rules demand before a whole-library run.
@@ -265,6 +284,47 @@ pub const WORKLOADS: &[Workload] = &[
         extra_flags: &[],
         note: "708 .lagda.md + 54 .agda, 179k lines of literate Agda markdown.",
     },
+    // ---------------------------------------------------------------------
+    // The conformance corpus, measured as a benchmark.
+    //
+    // These are the only workloads on which all three subjects can be given
+    // the *same* argv and the *same* stopping point, because the files are
+    // independent single-module tests and `--only-scope-checking` is a real
+    // Agda flag. Everything above is a library, where the depth classes do
+    // not overlap at all.
+    Workload {
+        id: "agda-test-succeed",
+        dir: "/home/steven/agda/test/Succeed",
+        entry: Entry::EverySourceFile,
+        declared_rts_max: None,
+        // `-i..` is where `Common.*` lives. The third is not optional and is
+        // easy to get wrong: `Agda.Builtin.*` ships inside the Agda *binary's*
+        // data directory, which `agda` finds by itself and `ragda` cannot, so
+        // without it every file that imports a builtin fails to resolve and
+        // the sweep measures a broken include path rather than a front end.
+        extra_flags: &["-i.", "-i..", PRIM],
+        note: "~/agda/test/Succeed: independent single-module tests that reference agda is \
+               expected to accept. The only corpus where agda, mikan and ragda can be measured \
+               at the same depth (`--only-scope-checking` vs ragda's own stopping point).",
+    },
+    Workload {
+        id: "agda-test",
+        dir: "/home/steven/agda/test",
+        entry: Entry::EverySourceFile,
+        declared_rts_max: None,
+        extra_flags: &[
+            "-i.",
+            "-iSucceed",
+            "-iFail",
+            "-iBugs",
+            "-iUserManual",
+            "-iInteraction",
+            PRIM,
+        ],
+        note: "The whole ~/agda/test corpus, every suite: Succeed, Fail, Bugs, UserManual, \
+               Interaction fixtures and the rest. Most of it is *expected* to be rejected, so \
+               exit codes here are not a pass rate; it is a throughput and footprint workload.",
+    },
 ];
 
 pub fn workload(id: &str) -> Option<&'static Workload> {
@@ -308,6 +368,7 @@ impl Mode {
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Cold => "cold",
+            Mode::Build => "build",
             Mode::Warm => "warm",
         }
     }
@@ -315,6 +376,7 @@ impl Mode {
     pub fn flags(self) -> &'static [&'static str] {
         match self {
             Mode::Cold => &["--ignore-interfaces", "--no-write-interfaces"],
+            Mode::Build => &["--ignore-interfaces"],
             Mode::Warm => &["--no-write-interfaces"],
         }
     }
@@ -332,6 +394,12 @@ pub fn haskell_argv(
     match w.entry {
         Entry::BuildLibrary => argv.push("--build-library".to_owned()),
         Entry::Module(rel) => argv.push(rel.to_owned()),
+        // Dispatched before this point: a per-file workload has no single
+        // entry module, so there is no argv to build here. Returning a
+        // plausible-looking one would measure the wrong thing silently.
+        Entry::EverySourceFile => unreachable!(
+            "EverySourceFile workloads are measured per file, not with one whole-library argv"
+        ),
     }
     // §6.2: "Pin -j1 for reproducible residency."
     argv.push("-j1".to_owned());
