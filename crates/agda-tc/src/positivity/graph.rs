@@ -45,14 +45,41 @@
 //!   throwing an exception. A Rust recursion here would follow the *graph*
 //!   depth, which on a real mutual block is thousands of nodes deep, so this is
 //!   an explicit-stack worklist and the short circuit is a `return`.
-//! * `stronglyConnComp` is Tarjan's algorithm, also with an explicit stack, for
-//!   the same reason. Upstream calls `Data.Graph.stronglyConnComp`, which is
-//!   Kosaraju via `Data.Tree`, and gets the components in reverse topological
-//!   order; [`OccGraph::sccs`] produces the same order.
+//! * `stronglyConnComp` is [`agda_utils::graph::scc::sccs`], Tarjan's
+//!   algorithm with an explicit stack, for the same reason. Upstream calls
+//!   `Data.Graph.stronglyConnComp`, which is Kosaraju via `Data.Tree`, and gets
+//!   the components in reverse topological order; [`OccGraph::sccs`] produces
+//!   the same kind of order, and wraps the components back up as
+//!   `Data.Graph.SCC`'s [`Scc::Acyclic`]/[`Scc::Cyclic`].
+//!
+//! # Why this is not `Agda.Utils.Graph.AdjacencyMap.Unidirectional`
+//!
+//! [`OccGraph`] looks superficially like the adjacency-map graph in
+//! [`agda_utils::graph::adjacency_map::unidirectional`], and it is *not* the
+//! same type, upstream or here. Upstream's occurrence graph is
+//! `NodeMap (NodeMap (Edge OccursWhere))` — mutable hash tables in `IO`, built
+//! by side effect during the syntax traversal — and lives in
+//! `Agda.TypeChecking.Positivity.OccurrenceAnalysis`, entirely separately from
+//! the immutable `Agda.Utils` graph, which the positivity checker stopped using
+//! in PR 8411. The differences are load-bearing, not cosmetic:
+//!
+//! * this graph interns its nodes to a dense index, which is what makes the
+//!   `seen` bitset in [`OccGraph::transitive_occurrence`] an array rather than
+//!   a hash set — that is the whole performance argument of the query;
+//! * `add_edge` merges with `mergeEdges`, which is `oplus` on `Edge` and keeps
+//!   an asymmetrically-chosen witness, not a caller-supplied combining
+//!   function;
+//! * it carries [`Incompleteness`], which has no meaning for a general graph.
+//!
+//! What the two genuinely share is the strongly-connected-components search —
+//! and upstream shares exactly that too, since both of its graphs delegate to
+//! `Data.Graph.stronglyConnComp`. So that, and only that, is factored out into
+//! [`agda_utils::graph::scc`].
 
 use std::collections::HashMap;
 
 use agda_utils::SemiRing;
+use agda_utils::graph::scc;
 
 use crate::positivity::occurrence::{Edge, Node, Occurrence, OccursPath, OccursWhere};
 
@@ -402,18 +429,10 @@ impl OccGraph {
     /// the length of the longest simple path.
     #[must_use]
     pub fn sccs(&self) -> Vec<Scc> {
-        let n = self.nodes.len();
-        // `index[v] == u32::MAX` means "not yet visited".
-        let mut index = vec![u32::MAX; n];
-        let mut lowlink = vec![0u32; n];
-        let mut on_stack = vec![false; n];
-        let mut tarjan_stack: Vec<NodeIx> = Vec::new();
-        let mut next_index: u32 = 0;
-        let mut out: Vec<Scc> = Vec::new();
-
-        // Successors are iterated from a snapshot so that the frame can hold a
-        // plain cursor rather than a borrowed iterator.
-        let adj: Vec<Vec<NodeIx>> = (0..n)
+        // Successors are snapshotted, and sorted so that the search — and
+        // hence the order of the components — does not depend on the hash
+        // map's iteration order.
+        let adjacency: Vec<Vec<NodeIx>> = (0..self.nodes.len())
             .map(|v| {
                 let mut ws: Vec<NodeIx> = self.succ[v].keys().copied().collect();
                 ws.sort_unstable();
@@ -421,66 +440,20 @@ impl OccGraph {
             })
             .collect();
 
-        // An explicit call stack: `(node, next successor to visit)`.
-        let mut frames: Vec<(NodeIx, usize)> = Vec::new();
-
-        for root in 0..n {
-            if index[root] != u32::MAX {
-                continue;
-            }
-            frames.push((root as NodeIx, 0));
-            index[root] = next_index;
-            lowlink[root] = next_index;
-            next_index += 1;
-            tarjan_stack.push(root as NodeIx);
-            on_stack[root] = true;
-
-            while let Some(&mut (v, ref mut cursor)) = frames.last_mut() {
-                let vs = v as usize;
-                if *cursor < adj[vs].len() {
-                    let w = adj[vs][*cursor];
-                    *cursor += 1;
-                    let ws = w as usize;
-                    if index[ws] == u32::MAX {
-                        index[ws] = next_index;
-                        lowlink[ws] = next_index;
-                        next_index += 1;
-                        tarjan_stack.push(w);
-                        on_stack[ws] = true;
-                        frames.push((w, 0));
-                    } else if on_stack[ws] {
-                        lowlink[vs] = lowlink[vs].min(index[ws]);
-                    }
-                } else {
-                    frames.pop();
-                    if lowlink[vs] == index[vs] {
-                        let mut component: Vec<Node> = Vec::new();
-                        loop {
-                            let w = tarjan_stack.pop().expect("tarjan stack underflow");
-                            on_stack[w as usize] = false;
-                            component.push(self.nodes[w as usize]);
-                            if w == v {
-                                break;
-                            }
-                        }
-                        component.reverse();
-                        let cyclic = component.len() > 1
-                            || self.succ[vs].contains_key(&v);
-                        out.push(if cyclic {
-                            Scc::Cyclic(component)
-                        } else {
-                            Scc::Acyclic(component[0])
-                        });
-                    }
-                    if let Some(&mut (parent, _)) = frames.last_mut() {
-                        let ps = parent as usize;
-                        lowlink[ps] = lowlink[ps].min(lowlink[vs]);
-                    }
-                }
-            }
-        }
-
-        out
+        scc::sccs(&adjacency)
+            .into_iter()
+            .map(|component| {
+                // `scc::sccs` unwinds Tarjan's stack, so the component's root
+                // — the node the DFS entered it at — comes last.
+                let root = *component.last().expect("a component is never empty");
+                let mut nodes: Vec<Node> =
+                    component.into_iter().map(|i| self.nodes[i as usize]).collect();
+                nodes.reverse();
+                // A single node is cyclic only if it has a self-loop.
+                let cyclic = nodes.len() > 1 || self.succ[root as usize].contains_key(&root);
+                if cyclic { Scc::Cyclic(nodes) } else { Scc::Acyclic(nodes[0]) }
+            })
+            .collect()
     }
 }
 

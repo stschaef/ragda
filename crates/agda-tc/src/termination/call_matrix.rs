@@ -48,19 +48,16 @@
 //! * **`(>*<)` is [`CallComb::comb`]** and takes the cut-off explicitly, for
 //!   the reason given in [`super::semiring`]'s deviation note.
 //!
-//! * **[`CMSet`] carries its own favorites-comparison helper.**
-//!   `agda_utils::favorites` (already ported, and reused here for storage,
-//!   `insert`, `union` and `from_list`) is missing `compareFavorites` and
-//!   `unionCompared`, which `CallGraph`'s `CombineNewOld` needs, and offers no
-//!   way to build a `Favorites` from an already-pairwise-incomparable `Vec`
-//!   without re-running the `O(n²)` comparison.  [`compare_favorites`] here is
-//!   a faithful port of the two missing functions; it should move to
-//!   `agda_utils` when that crate's owner can take it (see the report).
+//! * **The favorites machinery is all in `agda_utils::favorites`.**
+//!   `Agda.Utils.Favorites` is one module upstream and one module here;
+//!   [`CMSet`] is storage plus the `CallMatrixAug` instantiation, and
+//!   `compareFavorites`/`unionCompared` — which `CallGraph`'s `CombineNewOld`
+//!   needs — live with the rest of `Favorites` rather than being copied here.
 
 use agda_utils::Favorites;
 use agda_utils::favorites;
 use agda_utils::null::Null;
-use agda_utils::partial_ord::{Comparable, PartialOrdering, POAny, POEQ, POGE, POGT, POLE, POLT};
+use agda_utils::partial_ord::{Comparable, PartialOrdering};
 use agda_utils::singleton::Singleton;
 
 use super::cut_off::CutOff;
@@ -324,75 +321,23 @@ impl<C> std::fmt::Display for CMSet<C> {
 }
 
 // ---------------------------------------------------------------------------
-// The missing half of `agda_utils::favorites`
+// `CombineNewOld` at `CMSet`
 // ---------------------------------------------------------------------------
 
-/// `Agda.Utils.Favorites.compareWithFavorites`, over a slice.
-///
-/// Returns the favorites *not* dominated by `a` if `a` survives, and `None` if
-/// some favorite dominates `a`.  Written against a slice rather than going
-/// through `agda_utils::favorites::compare_with_favorites` because the caller
-/// needs to feed the surviving list straight back in, and `Favorites` has no
-/// constructor from an already-incomparable `Vec`.
-fn compare_with_slice<A: Comparable + Clone>(a: &A, favs: &[A]) -> Option<Vec<A>> {
-    let mut not_dominated = Vec::new();
-    for b in favs {
-        match a.comparable(b) {
-            // `a` is a new favorite; bye-bye `b`.
-            POLT | POLE => {}
-            // `b` is at least as good as `a`; bye-bye `a`.
-            POEQ | POGE | POGT => return None,
-            // Don't know; compare with the other favorites.
-            POAny => not_dominated.push(b.clone()),
-        }
-    }
-    Some(not_dominated)
-}
-
-/// `Agda.Utils.Favorites.compareFavorites`: discard the new favorites that
-/// are dominated by the old ones and vice versa.  Skewed conservatively:
-/// faithful to the old favorites.
-///
-/// Returns `(really_new, surviving_old)`.
-pub fn compare_favorites<A: Comparable + Clone>(
-    new: &[A],
-    old: &[A],
-) -> (Vec<A>, Vec<A>) {
-    let mut kept_new: Vec<A> = Vec::new();
-    let mut current_old: Vec<A> = old.to_vec();
-    for a in new {
-        if let Some(surviving) = compare_with_slice(a, &current_old) {
-            kept_new.push(a.clone());
-            current_old = surviving;
-        }
-    }
-    (kept_new, current_old)
-}
-
 /// `combineNewOld` at `Favorites`: `(new', unionCompared (new', old'))`.
-pub fn combine_new_old_cmset<C: Clone>(new: CMSet<C>, old: CMSet<C>) -> (CMSet<C>, CMSet<C>) {
-    let (kept_new, surviving_old) = compare_favorites(new.as_slice(), old.as_slice());
-    let mut all = kept_new.clone();
-    all.extend(surviving_old);
-    // `Favorites` from an already-incomparable list: `kept_new` is an
-    // antichain because `new` was, `surviving_old` because `old` was, and
-    // `compare_favorites` has just established that no element of one
-    // dominates an element of the other.
-    (
-        CMSet { cm_set: favorites_from_antichain(kept_new) },
-        CMSet { cm_set: favorites_from_antichain(all) },
-    )
-}
-
-/// Build a [`Favorites`] from a list already known to be pairwise
-/// incomparable, without re-running the `O(n²)` check.
 ///
-/// Implemented via `Singleton` + `union` with an empty set, which for an
-/// antichain is the identity: `insert` into the empty set can never find a
-/// dominator, and elements inserted later are incomparable to the earlier
-/// ones by assumption.
-fn favorites_from_antichain<A: Comparable + Clone>(xs: Vec<A>) -> Favorites<A> {
-    favorites::from_list(xs)
+/// `new'` is what this step genuinely learned — the completion loop stops when
+/// it is empty — and the second component is the updated set.  Both are built
+/// by [`agda_utils::favorites::compare_favorites`] and
+/// [`agda_utils::favorites::union_compared`], which is where the antichain
+/// reasoning lives: `new'` is a sublist of `new`, the surviving old favorites
+/// are a sublist of `old`, and `compare_favorites` has just established that
+/// no element of one dominates an element of the other, so the concatenation
+/// needs no further comparison.
+pub fn combine_new_old_cmset<C: Clone>(new: CMSet<C>, old: CMSet<C>) -> (CMSet<C>, CMSet<C>) {
+    let (really_new, surviving_old) = favorites::compare_favorites(&new.cm_set, &old.cm_set);
+    let all = favorites::union_compared((really_new.clone(), surviving_old));
+    (CMSet { cm_set: really_new }, CMSet { cm_set: all })
 }
 
 #[cfg(test)]
@@ -474,18 +419,18 @@ mod tests {
         let worse: CallMatrixAug<()> = CallMatrixAug::no_aug(cm(vec![vec![le()]]));
         let better: CallMatrixAug<()> = CallMatrixAug::no_aug(cm(vec![vec![lt()]]));
 
+        let one = |a: &CallMatrixAug<()>| Favorites::singleton(a.clone());
+
         // A new element dominated by an old one is dropped; the old survives.
-        let (new, old) =
-            compare_favorites(std::slice::from_ref(&better), std::slice::from_ref(&worse));
+        let (new, old) = favorites::compare_favorites(&one(&better), &one(&worse));
         assert!(new.is_empty());
         assert_eq!(old.len(), 1);
-        assert_eq!(old[0].aug_call_matrix, worse.aug_call_matrix);
+        assert_eq!(old.as_slice()[0].aug_call_matrix, worse.aug_call_matrix);
 
         // A new element that dominates an old one evicts it.
-        let (new, old) =
-            compare_favorites(std::slice::from_ref(&worse), std::slice::from_ref(&better));
+        let (new, old) = favorites::compare_favorites(&one(&worse), &one(&better));
         assert_eq!(new.len(), 1);
-        assert_eq!(new[0].aug_call_matrix, worse.aug_call_matrix);
+        assert_eq!(new.as_slice()[0].aug_call_matrix, worse.aug_call_matrix);
         assert!(old.is_empty());
 
         // `unionCompared` puts the two halves back together, and the result

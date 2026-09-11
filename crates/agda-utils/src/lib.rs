@@ -12,6 +12,7 @@ pub mod cluster;
 pub mod environment;
 pub mod favorites;
 pub mod file_name;
+pub mod graph;
 pub mod impossible;
 pub mod interner;
 pub mod list1;

@@ -1,5 +1,5 @@
-//! Mirrors `Agda.Termination.CallGraph`, and the slice of
-//! `Agda.Utils.Graph.AdjacencyMap.Unidirectional` that it needs.
+//! Mirrors `Agda.Termination.CallGraph`, over the adjacency-map graph in
+//! [`agda_utils::graph::adjacency_map::unidirectional`].
 //!
 //! Call graphs as defined in "A Predicative Analysis of Structural Recursion"
 //! by Abel and Altenkirch, originally copied from the Agda 1 sources.
@@ -35,13 +35,10 @@
 //!
 //! # Deviation from the Haskell original
 //!
-//! * **The graph type is local and cut down.**  `Agda.Utils.Graph.AdjacencyMap.Unidirectional`
-//!   is a 900-line module with strongly-connected components, transitive
-//!   closure, reachability and a Gauss-Jordan-Floyd-Warshall-McNaughton-Yamada
-//!   solver; it is not ported in `agda_utils` yet.  [`Graph`] here is only the
-//!   ten functions `CallGraph` uses, plus [`Graph::sccs`].  It should move to
-//!   `agda_utils::graph::adjacency_map::unidirectional` when that lands; see
-//!   the report.
+//! * **The graph type comes from `agda_utils`.**  [`Graph`] is a type alias
+//!   for [`agda_utils::graph::adjacency_map::unidirectional::Graph`] at
+//!   [`Node`]; the reachability and transitive-closure layers of that module
+//!   are not ported, and its own "Not ported" list says which and why.
 //!
 //! * **`BTreeMap`, not `HashMap`.**  The completion's result depends on the
 //!   *order* in which call matrices are offered to a `CMSet`, because
@@ -62,6 +59,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use agda_utils::graph::adjacency_map::unidirectional;
 use agda_utils::null::Null;
 use agda_utils::singleton::Singleton;
 
@@ -73,265 +71,18 @@ use super::cut_off::CutOff;
 pub type Node = i32;
 
 // ---------------------------------------------------------------------------
-// The graph, cut down from `Agda.Utils.Graph.AdjacencyMap.Unidirectional`
+// The graph
 // ---------------------------------------------------------------------------
 
-/// `Agda.Utils.Graph.AdjacencyMap.Unidirectional.Edge`.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Edge<E> {
-    /// `source`.
-    pub source: Node,
-    /// `target`.
-    pub target: Node,
-    /// `label`.
-    pub label: E,
-}
+/// `Agda.Utils.Graph.AdjacencyMap.Unidirectional.Edge`, at [`Node`].
+pub type Edge<E> = unidirectional::Edge<Node, E>;
 
-/// A directed graph with at most one edge between any two nodes, represented
-/// as an adjacency map from source to (target -> label).
+/// `Agda.Utils.Graph.AdjacencyMap.Unidirectional.Graph`, at [`Node`].
 ///
-/// Invariant (upstream's, maintained by [`Graph::insert_with`]): every node
-/// that occurs as a target is also a key of the outer map, possibly with an
-/// empty adjacency map.
-#[derive(Clone, Debug)]
-pub struct Graph<E> {
-    graph: BTreeMap<Node, BTreeMap<Node, E>>,
-}
-
-impl<E> Default for Graph<E> {
-    fn default() -> Self {
-        Graph { graph: BTreeMap::new() }
-    }
-}
-
-impl<E> Graph<E> {
-    /// `empty`.
-    pub fn empty() -> Graph<E> {
-        Graph::default()
-    }
-
-    /// `invariant`: every target is also a key.
-    pub fn invariant(&self) -> bool {
-        self.graph.values().all(|m| m.keys().all(|t| self.graph.contains_key(t)))
-    }
-
-    /// `nodes`.
-    pub fn nodes(&self) -> impl Iterator<Item = Node> + '_ {
-        self.graph.keys().copied()
-    }
-
-    /// `edges`.  `O(n + e)`.
-    pub fn edges(&self) -> impl Iterator<Item = (Node, Node, &E)> + '_ {
-        self.graph.iter().flat_map(|(s, tes)| tes.iter().map(move |(t, e)| (*s, *t, e)))
-    }
-
-    /// Number of edges.  `O(n)`.
-    pub fn edge_count(&self) -> usize {
-        self.graph.values().map(|m| m.len()).sum()
-    }
-
-    /// `loops`: all self-loops.  `O(n log n)`.
-    pub fn loops(&self) -> impl Iterator<Item = (Node, &E)> + '_ {
-        self.graph.iter().filter_map(|(s, m)| m.get(s).map(|e| (*s, e)))
-    }
-
-    /// `targetNodes`: nodes with incoming edges.  `O(n + e log n)`.
-    pub fn target_nodes(&self) -> BTreeSet<Node> {
-        self.graph.values().flat_map(|m| m.keys().copied()).collect()
-    }
-
-    /// `lookup`.
-    pub fn lookup(&self, s: Node, t: Node) -> Option<&E> {
-        self.graph.get(&s)?.get(&t)
-    }
-
-    /// `insertWith`.  `O(log n)`.
-    pub fn insert_with(&mut self, f: impl FnOnce(E, E) -> E, s: Node, t: Node, e: E) {
-        // `insNode`: make sure the target exists as a key.
-        self.graph.entry(t).or_default();
-        let row = self.graph.entry(s).or_default();
-        match row.remove(&t) {
-            // Upstream's `Map.insertWith f t e m` applies `f new old`.
-            Some(old) => {
-                row.insert(t, f(e, old));
-            }
-            None => {
-                row.insert(t, e);
-            }
-        }
-    }
-
-    /// `unionWith`.  The labels of the *first* graph are the first argument
-    /// to `f`.
-    pub fn union_with(mut self, f: impl Fn(E, E) -> E, other: Graph<E>) -> Graph<E> {
-        for (s, row) in other.graph {
-            let target = self.graph.entry(s).or_default();
-            for (t, e) in row {
-                match target.remove(&t) {
-                    Some(left) => {
-                        target.insert(t, f(left, e));
-                    }
-                    None => {
-                        target.insert(t, e);
-                    }
-                }
-            }
-        }
-        self.ensure_targets_are_keys();
-        self
-    }
-
-    /// Restore the "every target is also a key" invariant.
-    fn ensure_targets_are_keys(&mut self) {
-        let missing: Vec<Node> = self
-            .graph
-            .values()
-            .flat_map(|m| m.keys().copied())
-            .filter(|t| !self.graph.contains_key(t))
-            .collect();
-        for t in missing {
-            self.graph.entry(t).or_default();
-        }
-    }
-}
-
-impl<E: Clone> Graph<E> {
-    /// `fromEdgesWith`.
-    pub fn from_edges_with(
-        f: impl Fn(E, E) -> E + Copy,
-        edges: impl IntoIterator<Item = Edge<E>>,
-    ) -> Graph<E> {
-        let mut g = Graph::empty();
-        for Edge { source, target, label } in edges {
-            g.insert_with(f, source, target, label);
-        }
-        g
-    }
-
-    /// `composeWith times plus g g'`: all paths `s --c--> t --d--> u` with the
-    /// first edge in `g` and the second in `g'`, giving
-    /// `edge(s, u) = Σ_i (c_i `times` d_i)`.
-    ///
-    /// For every edge `s --> t` of `g` we look up all edges out of `t` in
-    /// `g'`, so this costs `Σ_{s→t ∈ g} outdeg_{g'}(t)` calls to `times`.
-    pub fn compose_with<C, D>(
-        times: impl Fn(&C, &D) -> E,
-        plus: impl Fn(E, E) -> E,
-        g: &Graph<C>,
-        g2: &Graph<D>,
-    ) -> Graph<E> {
-        let mut out: BTreeMap<Node, BTreeMap<Node, E>> = BTreeMap::new();
-        for (s, row) in &g.graph {
-            let dest = out.entry(*s).or_default();
-            for (t, c) in row {
-                let Some(row2) = g2.graph.get(t) else { continue };
-                for (u, d) in row2 {
-                    let e = times(c, d);
-                    match dest.remove(u) {
-                        // `Map.fromListWith plus` applies `plus new old`.
-                        Some(old) => {
-                            dest.insert(*u, plus(e, old));
-                        }
-                        None => {
-                            dest.insert(*u, e);
-                        }
-                    }
-                }
-            }
-        }
-        Graph { graph: out }
-    }
-
-    /// `sccs'`, as strongly connected components in reverse topological
-    /// order: an iterative Tarjan, matching `Data.Graph.stronglyConnComp`'s
-    /// output order.
-    ///
-    /// Not used by the completion; it is what `Agda.Termination.RecCheck`
-    /// needs in order to decide that a formally-mutual block is not actually
-    /// recursive and skip the termination check entirely.  The rest of
-    /// `RecCheck` needs the signature, and is parked.
-    pub fn sccs(&self) -> Vec<Vec<Node>> {
-        // Tarjan, with an explicit stack: the recursion depth would otherwise
-        // be the length of the longest path in the call graph, which follows
-        // the size of a mutual block.
-        #[derive(Clone, Copy)]
-        struct Frame {
-            node: Node,
-            child: usize,
-        }
-        let mut index: BTreeMap<Node, u32> = BTreeMap::new();
-        let mut low: BTreeMap<Node, u32> = BTreeMap::new();
-        let mut on_stack: BTreeSet<Node> = BTreeSet::new();
-        let mut stack: Vec<Node> = Vec::new();
-        let mut next_index: u32 = 0;
-        let mut result: Vec<Vec<Node>> = Vec::new();
-
-        let successors: BTreeMap<Node, Vec<Node>> =
-            self.graph.iter().map(|(s, m)| (*s, m.keys().copied().collect())).collect();
-
-        for root in self.graph.keys().copied() {
-            if index.contains_key(&root) {
-                continue;
-            }
-            let mut frames: Vec<Frame> = vec![Frame { node: root, child: 0 }];
-            index.insert(root, next_index);
-            low.insert(root, next_index);
-            next_index += 1;
-            stack.push(root);
-            on_stack.insert(root);
-
-            while let Some(frame) = frames.last_mut() {
-                let v = frame.node;
-                let succ = successors.get(&v).map_or(&[][..], |s| s.as_slice());
-                if frame.child < succ.len() {
-                    let w = succ[frame.child];
-                    frame.child += 1;
-                    if let std::collections::btree_map::Entry::Vacant(slot) = index.entry(w) {
-                        slot.insert(next_index);
-                        low.insert(w, next_index);
-                        next_index += 1;
-                        stack.push(w);
-                        on_stack.insert(w);
-                        frames.push(Frame { node: w, child: 0 });
-                    } else if on_stack.contains(&w) {
-                        let lw = index[&w];
-                        let lv = low[&v];
-                        low.insert(v, lv.min(lw));
-                    }
-                } else {
-                    frames.pop();
-                    if low[&v] == index[&v] {
-                        let mut component = Vec::new();
-                        while let Some(w) = stack.pop() {
-                            on_stack.remove(&w);
-                            component.push(w);
-                            if w == v {
-                                break;
-                            }
-                        }
-                        component.sort_unstable();
-                        result.push(component);
-                    }
-                    if let Some(parent) = frames.last() {
-                        let lp = low[&parent.node];
-                        let lv = low[&v];
-                        low.insert(parent.node, lp.min(lv));
-                    }
-                }
-            }
-        }
-        result
-    }
-
-    /// The cyclic strongly connected components: `RecCheck.recursive`'s
-    /// `recs`.  A single node counts as cyclic only if it has a self-loop.
-    pub fn cyclic_sccs(&self) -> Vec<Vec<Node>> {
-        self.sccs()
-            .into_iter()
-            .filter(|c| c.len() > 1 || c.first().is_some_and(|n| self.lookup(*n, *n).is_some()))
-            .collect()
-    }
-}
+/// The adjacency-map graph itself lives in
+/// [`agda_utils::graph::adjacency_map::unidirectional`]; this alias fixes the
+/// node type, exactly as upstream's `CallGraph` fixes it to `Int`.
+pub type Graph<E> = unidirectional::Graph<Node, E>;
 
 // ---------------------------------------------------------------------------
 // Calls and call graphs
@@ -368,7 +119,7 @@ impl<C> Default for CallGraph<C> {
 /// it has no edges, but that no edge carries a call matrix.
 impl<C> Null for CallGraph<C> {
     fn is_null(&self) -> bool {
-        self.the_call_graph.edges().all(|(_, _, l)| l.is_null())
+        self.the_call_graph.edges_iter().all(|(_, _, l)| l.is_null())
     }
 }
 
@@ -380,7 +131,7 @@ impl<C> CallGraph<C> {
 
     /// `loops`.
     pub fn loops(&self) -> impl Iterator<Item = (Node, &CMSet<C>)> + '_ {
-        self.the_call_graph.loops()
+        self.the_call_graph.loops_iter().map(|(s, e)| (*s, e))
     }
 
     /// `targetNodes`.
@@ -390,13 +141,13 @@ impl<C> CallGraph<C> {
 
     /// `toList`.
     pub fn calls(&self) -> impl Iterator<Item = (Node, Node, &CMSet<C>)> + '_ {
-        self.the_call_graph.edges()
+        self.the_call_graph.edges_iter().map(|(s, t, e)| (*s, *t, e))
     }
 
     /// Total number of stored call matrices.  Not upstream; the growth-curve
     /// measurements need it.
     pub fn matrix_count(&self) -> usize {
-        self.the_call_graph.edges().map(|(_, _, l)| l.len()).sum()
+        self.the_call_graph.edges_iter().map(|(_, _, l)| l.len()).sum()
     }
 }
 
@@ -468,9 +219,9 @@ pub fn combine_new_old_graph<C: Clone>(
 ) -> (Graph<CMSet<C>>, Graph<CMSet<C>>) {
     let mut new_out: BTreeMap<Node, BTreeMap<Node, CMSet<C>>> = BTreeMap::new();
     let mut old_out: BTreeMap<Node, BTreeMap<Node, CMSet<C>>> = BTreeMap::new();
-    let mut old_map = old.graph;
+    let mut old_map = old.into_adjacency_map();
 
-    for (s, row) in new.graph {
+    for (s, row) in new.into_adjacency_map() {
         let mut old_row = old_map.remove(&s).unwrap_or_default();
         let mut n_row: BTreeMap<Node, CMSet<C>> = BTreeMap::new();
         let mut o_row: BTreeMap<Node, CMSet<C>> = BTreeMap::new();
@@ -507,11 +258,9 @@ pub fn combine_new_old_graph<C: Clone>(
         old_out.insert(s, row);
     }
 
-    let mut new_g = Graph { graph: new_out };
-    let mut old_g = Graph { graph: old_out };
-    new_g.ensure_targets_are_keys();
-    old_g.ensure_targets_are_keys();
-    (new_g, old_g)
+    // `from_adjacency_map` restores the "every target is also a key"
+    // invariant, which the two maps built above need not satisfy on their own.
+    (Graph::from_adjacency_map(new_out), Graph::from_adjacency_map(old_out))
 }
 
 /// `complete`: a call graph is complete if it contains all indirect calls —
@@ -643,7 +392,7 @@ mod tests {
         g.insert_with(|a, _| a, 1, 2, 10);
         g.insert_with(|a, _| a, 2, 3, 20);
         assert!(g.invariant());
-        assert_eq!(g.nodes().collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(g.nodes_iter().copied().collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(g.edge_count(), 2);
     }
 
