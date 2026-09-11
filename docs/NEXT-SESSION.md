@@ -62,6 +62,37 @@ remains, and §5 says it is the highly parallel wave: one agent per file over
 `Coverage`, `Positivity`, `Termination/*`, `InstanceArguments`, `Serialise`,
 `Interface`.
 
+## Soundness comes first
+
+An incomplete checker is fine and honest. An **unsound** one accepts false
+proofs, and every coverage number measured above it is worthless. A wrong
+accept is strictly worse than a crash, because a crash is visible.
+
+Two rules follow, and they are not negotiable:
+
+1. **A missing feature raises `Unsupported`/`NotImplemented`. It never
+   silently succeeds.** That property is the only reason the coverage numbers
+   in this document mean anything.
+2. **`~/agda/test/Fail` is the soundness oracle.** 1904 cases that must all
+   fail, each with a golden `.err`. *Any `Fail` case ragda exits 0 on is a
+   candidate soundness bug.* When triaging one, separate **unsound** (we
+   accept on a semantic ground Agda rejects) from **not-yet-reached** (the
+   rejecting stage is unported and nothing claims success).
+
+Known false accepts, all of which passed silently until something else
+exposed them:
+
+| | |
+|---|---|
+| `ensureNoLetStms` never ported | three `Fail` cases *passed* |
+| `is_problem_solved` | silently **always true** |
+| modality guards absent in `rules::inferHead` | irrelevant variable use accepted |
+| `let` in a function telescope | bindings leak out; upstream says `NotInScope` |
+
+**A crash can hide a wrong answer.** The `ensureNoLetStms` gap was invisible
+until an unrelated abort was fixed, at which point three `Fail` cases started
+exiting 0. Re-run the `Fail` suite after fixing any panic.
+
 ## Do these next
 
 1. **Wave 4, the rule files** — §5 calls this the highly parallel wave, one
