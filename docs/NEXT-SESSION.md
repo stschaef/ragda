@@ -75,10 +75,26 @@ remains, and §5 says it is the highly parallel wave: one agent per file over
    inert without it: the nat literal/`suc` duality needs
    `set_nat_constructors`, the cubical shortcuts need `set_cubical_names`, and
    the `Level` primitives need the builtin table.
-3. **§3.2's meta path compression** — the chains pruning creates are still
-   walked rather than compressed. `instantiate` lives in `reduce.rs` and the
-   `Undo::MetaInstantiation` record already exists, so it is small and
-   self-contained.
+3. **§3.2's meta path compression** — the chains pruning creates (`?0 := ?1
+   args`) are still walked rather than compressed. `instantiate` is in
+   `reduce.rs` and already iterates with a `MAX_META_CHAIN` cap; the undo
+   record exists and `TCState::set_instantiation` already journals it and
+   bumps `reduce_generation`, so rollback safety is free.
+
+   **But it is not the small fix it looks like, and §3.2 understates it.** The
+   doc says to "rewrite `?a`'s instantiation to point at the composed result".
+   The composed result of *this* walk is spine-dependent, whereas an
+   `Instantiation { tel, body }` must be spine-independent — it is applied to
+   whatever elims a future occurrence carries. So compression means
+   instantiating the solved metas *inside* `?a`'s body while keeping `tel`,
+   which is a deep traversal, not a pointer swap.
+
+   That traversal carries the sharing hazard that OOM-killed the pretty
+   printer and that made Wave 3 decline to port `occursCheck` as specified:
+   rebuilding every node on every path is what you must not do. Rebuild only
+   changed paths, and measure on a dag before believing it.
+
+
 4. **Import resolution** — the scope checker runs with `NoImports`, which is
    the whole difference between its 46.8% and 89.5% figures. A resolver that
    finds a module on the include path, with a cycle guard and a cache, closes
