@@ -1034,8 +1034,25 @@ pub struct TCState {
     reduce_cache: crate::reduce::ReduceCache,
 
     /* -- configuration: built once, then read only -------------------- */
+    /// `stLocalBuiltins` + `stImportedBuiltins`: what the `{-# BUILTIN #-}`
+    /// pragmas and `primitive` blocks of this module and its imports bound.
+    ///
+    /// It lives in this section, rather than being journaled, because a builtin
+    /// is bound by a pragma at the top level of a module and never inside a
+    /// speculative block; see [`crate::monad::builtin`]'s deviation note.
+    /// [`crate::monad::builtin::refresh_derived_registries`] keeps
+    /// [`TCState::cubical`] and the evaluator's nat constructors in step with
+    /// it.
+    builtins: crate::monad::builtin::BuiltinThings,
+
     /// The cubical interval names, registered rather than looked up; see
     /// [`TCState::set_cubical_names`].
+    ///
+    /// A *derived* cache of [`TCState::builtins`] rather than an independent
+    /// registry: [`crate::monad::builtin::refresh_derived_registries`]
+    /// recomputes it on every binding.  It is a cache because the conversion
+    /// checker's inner loop should compare seven `QNameId`s rather than do
+    /// seven hash lookups.
     cubical: CubicalNames,
 
     /// The Agda/Mikan semantic forks, as ~20 named switches.
@@ -1118,6 +1135,7 @@ impl TCState {
             depth_limit: 4096,
             reduce_generation: 0,
             reduce_cache: crate::reduce::ReduceCache::default(),
+            builtins: crate::monad::builtin::BuiltinThings::new(),
             cubical: CubicalNames::default(),
             policy: DialectPolicy::agda(),
         }
@@ -1343,6 +1361,25 @@ impl TCState {
     /// The §6.2 counters for the reduction cache.
     pub fn reduce_cache_stats(&self) -> crate::reduce::CacheStats {
         self.reduce_cache.stats()
+    }
+
+    /// `stBuiltinThings`: the builtin/primitive table.
+    ///
+    /// Read it through [`crate::monad::builtin::HasBuiltins`] rather than
+    /// directly; this accessor exists so that the trait's impl has something to
+    /// call.
+    #[must_use]
+    pub fn builtins(&self) -> &crate::monad::builtin::BuiltinThings {
+        &self.builtins
+    }
+
+    /// The builtin table, for [`crate::monad::builtin`]'s binding functions.
+    ///
+    /// Handed out from a method rather than as a public field so that the
+    /// derived registries cannot be left stale: every writer in that module
+    /// calls [`crate::monad::builtin::refresh_derived_registries`] afterwards.
+    pub fn builtins_mut(&mut self) -> &mut crate::monad::builtin::BuiltinThings {
+        &mut self.builtins
     }
 
     /// The cubical interval names the conversion checker needs.

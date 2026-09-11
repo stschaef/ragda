@@ -11,6 +11,7 @@
 //! | `Monad/Base.hs` (types) | [`base`] — `TCEnv`, `TCErr`, `TypeError`, `Closure`, `MetaVariable`, `Judgement` |
 //! | `Monad/Base.hs` (state) | [`state`] — `TCState`, the undo journal, the meta store, the constraint queue, the signature |
 //! | `Monad/Context.hs` | [`context`] — the context stack and `CheckpointId` |
+//! | `Monad/Builtin.hs` | [`builtin`] — the `{-# BUILTIN #-}` table, `HasBuiltins`, and the registries it derives |
 //! | `Monad/{Signature,MetaVars,Constraints,State}.hs` | the journaled accessors in [`state`] |
 //! | the ~40 mtl classes | nothing; they are plain functions (§2.1) |
 //!
@@ -37,13 +38,21 @@
 //!
 //! # What is deliberately not here yet
 //!
-//! `Monad/{Debug,Options,Statistics,Builtin,Trace,Caching,Benchmark}.hs`.
+//! `Monad/{Debug,Options,Statistics,Trace,Caching,Benchmark}.hs`.
 //! §2.3 puts statistics and benchmarking "behind a compile-time feature *and*
 //! a runtime flag, default off" (item 7 on the §1.8 retention list is that
 //! they grow monotonically upstream), and options belong with the driver.
 //! Neither constrains the interface this wave freezes.
+//!
+//! `Monad/Builtin.hs` **was** on that list and is now [`builtin`].  It turned
+//! out to constrain rather more than the interface: four landed passes
+//! (`reduce`'s literal/constructor duality for naturals, `conversion::atom`'s
+//! `constructorForm`, `conversion::cubical`'s entire interval lattice, and
+//! `conversion::levels`' `levelType'`) were implemented, tested, and **inert**
+//! for want of a table to ask which `QName` is `suc`.
 
 pub mod base;
+pub mod builtin;
 pub mod context;
 pub mod state;
 
