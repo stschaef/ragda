@@ -10,6 +10,10 @@ agda-syntax.workspace = true
 rustc-hash.workspace = true
 indexmap.workspace = true
 smallvec.workspace = true
+# The evaluator needs `Literal::LitNat`'s payload to implement §4.2's
+# literal/constructor duality for naturals ("without this, `1000000 + 1`
+# unary-expands").  Same version `agda-syntax` already pins.
+num-bigint = "0.5.1"
 
 [features]
 default = []

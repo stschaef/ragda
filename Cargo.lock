@@ -41,6 +41,7 @@ dependencies = [
  "agda-syntax",
  "agda-utils",
  "indexmap",
+ "num-bigint",
  "rustc-hash",
  "smallvec",
 ]
