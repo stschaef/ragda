@@ -27,3 +27,4 @@ pub mod rules;
 pub mod substitute;
 pub mod syntax_internal;
 pub mod telescope;
+pub mod termination;
