@@ -241,6 +241,10 @@ impl<S: TokenSource> ParseCtx for Parser<S> {
     fn record_attribute(&mut self, a: Attr) {
         self.src.record_attribute(a)
     }
+    fn lookahead_start(&mut self) -> Option<Position> {
+        // `peek` fills a lookahead buffer; it does not consume.
+        self.peek().ok().and_then(|t| t.interval()).map(|i| i.start)
+    }
     fn src_file(&self) -> SrcFile {
         self.src.src_file()
     }

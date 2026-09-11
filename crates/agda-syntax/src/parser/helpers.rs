@@ -76,6 +76,17 @@ pub trait ParseCtx {
     /// `modify' \ st -> st { parseAttributes = attr : parseAttributes st }`.
     fn record_attribute(&mut self, a: Attr);
 
+    /// The start of the *next* token, if there is one.
+    ///
+    /// Upstream is LALR, so by the time Happy runs a reduction's semantic
+    /// action it has already read the lookahead token, and `parseError` in
+    /// that action reports at the lookahead rather than at what was reduced.
+    /// Recursive descent has not advanced yet, so an error raised from the
+    /// equivalent place lands one token earlier.  Productions that upstream
+    /// raises from a *reduce* use this to match; productions it raises from a
+    /// *shift* must not, because there the current position is already right.
+    fn lookahead_start(&mut self) -> Option<Position>;
+
     /// The file being parsed; needed to turn a `Position` back into a range.
     fn src_file(&self) -> SrcFile;
 }
@@ -373,7 +384,14 @@ pub fn mk_name_(
     let r = Range::interval(ctx.src_file(), i);
     match mk_valid_name(constructor, r, s) {
         Ok(n) => Ok(n),
-        Err(msg) => parse_error(ctx, msg),
+        // Upstream raises this from the semantic action of a REDUCE
+        // (`Id : id {%% mkName $1 }`), by which point Happy has read the
+        // lookahead, so `parseError` reports at the *next* token.  See
+        // `ParseCtx::lookahead_start`.
+        Err(msg) => match ctx.lookahead_start() {
+            Some(p) => parse_error_at(ctx, Some(p), msg),
+            None => parse_error(ctx, msg),
+        },
     }
 }
 
