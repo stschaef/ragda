@@ -1311,6 +1311,8 @@ impl Pretty for Pragma {
                     .chain(strs.iter().map(text)),
             ),
             Pragma::EtaPragma(_, x) => hsep([hl_keyword(text("ETA")), x.pretty()]),
+            // Upstream `Pretty.hs:583`: `hsep $ [hlKeyword "ETA_EQUALITY"]`.
+            Pragma::EtaEqualityPragma(_) => hsep([hl_keyword(text("ETA_EQUALITY"))]),
             Pragma::TerminationCheckPragma(_, tc) => match &**tc {
                 TerminationCheck::TerminationCheck => {
                     impossible("Pretty Pragma: TerminationCheck")

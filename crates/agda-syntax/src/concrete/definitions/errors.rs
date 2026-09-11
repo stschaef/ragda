@@ -422,6 +422,8 @@ pub fn unsafe_pragma(p: &Pragma) -> Option<DeclarationWarning_> {
         Pragma::CompilePragma(..) => Some(W::PragmaCompiled(r)),
         Pragma::DisplayPragma(..) => None,
         Pragma::EtaPragma(..) => None,
+        // Upstream `Errors.hs:317`: `EtaEqualityPragma{} -> empty`.
+        Pragma::EtaEqualityPragma(..) => None,
         Pragma::ForeignPragma(..) => None,
         Pragma::ImpossiblePragma(..) => None,
         Pragma::InjectivePragma(..) => Some(W::SafeFlagInjective(r)),

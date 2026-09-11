@@ -2449,6 +2449,9 @@ pub enum Pragma {
     /// For coinductive records, used instead of a regular `eta-equality`
     /// definition (which might make Agda loop).
     EtaPragma(Range, Box<QName>),
+    /// `ETA_EQUALITY`.  Upstream `Concrete.hs:689`; it replaces the older
+    /// `EtaPragma`, which upstream marks "Removed".
+    EtaEqualityPragma(Range),
     /// Applies to the named function.
     WarningOnUsage(Range, Box<QName>, Box<str>),
     /// Applies to the current module.
@@ -2525,6 +2528,7 @@ impl HasRange for Pragma {
             | InlinePragma(r, _, _)
             | ImpossiblePragma(r, _)
             | EtaPragma(r, _)
+            | EtaEqualityPragma(r)
             | TerminationCheckPragma(r, _)
             | NoCoverageCheckPragma(r)
             | WarningOnUsage(r, _, _)
@@ -2576,6 +2580,7 @@ impl KillRange for Pragma {
                 }),
             ),
             EtaPragma(_, q) => EtaPragma(Range::None, q.kill_range()),
+            EtaEqualityPragma(_) => EtaEqualityPragma(Range::None),
             NoPositivityCheckPragma(_) => NoPositivityCheckPragma(Range::None),
             PolarityPragma(_, b) => PolarityPragma(
                 Range::None,

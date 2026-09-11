@@ -4142,6 +4142,9 @@ impl<S: TokenSource> Parser<S> {
                 one_qname!(Pragma::InjectiveForInferencePragma)
             }
             Keyword::KwETA => one_qname!(Pragma::EtaPragma),
+            // `ETA_EQUALITY` takes no argument; it attaches to the record that
+            // follows.  Upstream `Parser.y` treats it as a nullary pragma.
+            Keyword::KwETA_EQUALITY => nullary!(Pragma::EtaEqualityPragma),
             Keyword::KwOVERLAPPABLE
             | Keyword::KwOVERLAPPING
             | Keyword::KwOVERLAPS

@@ -1350,16 +1350,24 @@ impl Nicifier<'_> {
                 }
             }
 
-            // FIXME(concrete::Pragma): upstream has `EtaEqualityPragma Range`,
-            // which `crate::concrete::Pragma` is missing.  When it is added,
-            // restore here:
-            //
-            //     P::EtaEqualityPragma(r) =>
-            //         if can_have_eta_equality_pragma(ds) {
-            //             self.with_eta_equality_pragma(YesForceRecordEta, ds)
-            //         } else {
-            //             warn InvalidEtaEqualityPragma(r); self.nice1(ds)
-            //         }
+            // Upstream `Definitions.hs:620`.  Context-sensitive, like
+            // `NoUniverseCheckPragma` above: it attaches to a following record
+            // declaration, and warns if there is none to attach to.
+            P::EtaEqualityPragma(r) => {
+                if can_have_eta_equality_pragma(ds) {
+                    let old = std::mem::replace(
+                        &mut self.n.state.force_eta,
+                        ForceRecordEta::YesForceRecordEta,
+                    );
+                    let out = self.nice1(ds);
+                    self.n.state.force_eta = old;
+                    out
+                } else {
+                    self.n
+                        .declaration_warning(DeclarationWarning_::InvalidEtaEqualityPragma(r));
+                    self.nice1(ds)
+                }
+            }
 
             // Polarity pragmas have been handled with fixity declarations, and
             // can be deleted.
@@ -2919,6 +2927,8 @@ impl Nicifier<'_> {
                 Pragma::ImpossiblePragma(..) => Slot::Top,
                 // Does not matter, the pragma is removed.
                 Pragma::EtaPragma(..) => Slot::Top,
+                // Attaches to the record declaration that follows it.
+                Pragma::EtaEqualityPragma(..) => Slot::Top,
                 Pragma::WarningOnUsage(..) => Slot::Top,
                 Pragma::WarningOnImport(..) => Slot::Top,
                 // Only needs the name, not the definition.
