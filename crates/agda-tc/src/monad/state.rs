@@ -50,7 +50,7 @@ use crate::syntax_internal::{
     Blocker, Clause, Persistent, QNameId, Telescope, TermId, Terms, Type, WakeUp,
 };
 use agda_syntax::abstract_syntax::name::ModuleName;
-use agda_syntax::common::{Arg, Induction, MetaId, ProblemId};
+use agda_syntax::common::{Arg, Induction, MetaId, Modality, ProblemId};
 use agda_syntax::position::Range;
 use agda_syntax::top_level_module_name::ModuleNameHash;
 use agda_utils::Symbol;
@@ -633,6 +633,33 @@ dense_handle! {
 pub struct Definition {
     pub name: QNameId,
     pub ty: Persistent<Type>,
+    /// `defArgInfo`, modality component.
+    ///
+    /// # Why only the modality, and why it is here at all
+    ///
+    /// Upstream stores a whole `ArgInfo` on a `Definition`, but only two of
+    /// its fields are ever *read back*: `getRelevance` and `getQuantity`, by
+    /// `TypeChecking.Modalities`'s `checkRelevance'` / `checkQuantity'` on a
+    /// **definition use**.  The hiding and the origin are set from the
+    /// declaration and never consulted again — `inferDef` builds its spine
+    /// from the *type*, not from `defArgInfo`.  So the field is the
+    /// [`Modality`], which is what the guard needs and is `Clone`-cheap.
+    ///
+    /// This field is the blocker that made `inferDef` **unsound** until it
+    /// landed: with nothing to test, `postulate .a : A` followed by `bad = a`
+    /// was accepted, where `agda` 2.9.0 reports `[DefinitionIsIrrelevant]`.
+    /// It is populated in
+    /// [`crate::rules::decl::check_axiom`] — upstream's
+    /// `checkAxiom`'s `let info = setModality mod info0` — and read in
+    /// [`crate::rules::modality::check_definition_modality`].
+    ///
+    /// Not dialect-gated: PORTING.md rule 1 forbids a `#[cfg]` on a struct
+    /// field, and Mikan keeps the field at [`default_modality`] because
+    /// [`DialectPolicy::modalities`](crate::dialect::DialectPolicy) is off, not
+    /// because the field is absent.
+    ///
+    /// [`default_modality`]: agda_syntax::common::default_modality
+    pub modality: Modality,
     /// `defPolarity`.
     pub polarity: Box<[Polarity]>,
     /// `defArgOccurrences`.
@@ -2510,6 +2537,7 @@ mod tests {
         let d = st.add_definition(Definition {
             name: q,
             ty,
+            modality: agda_syntax::common::default_modality(),
             polarity: Box::new([]),
             arg_occurrences: Vec::new(),
             generalized_params: Box::new([]),
@@ -2563,6 +2591,7 @@ mod tests {
         let _ = st.add_definition(Definition {
             name: q,
             ty,
+            modality: agda_syntax::common::default_modality(),
             polarity: Box::new([]),
             arg_occurrences: Vec::new(),
             generalized_params: Box::new([]),

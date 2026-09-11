@@ -6,6 +6,7 @@
 //! |---|---|
 //! | `Rules/Term.hs` | [`term`] — `checkExpr`, `isType`, `inferExpr`, lambdas, lets, literals, metas |
 //! | `Rules/Application.hs` | [`application`] — `checkApplication`, `inferHead`, `checkArguments` |
+//! | `Rules/Decl.hs` | [`decl`] — `checkDecls`, `checkAxiom`, `checkSig`, `checkMutual`, `checkSection`, the post-typing check |
 //! | `Constraints.hs`'s `checkTypeCheckingProblem` | [`check_type_checking_problem`] |
 //! | `MetaVars.hs`'s `postponeTypeCheckingProblem` | [`postpone_type_checking_problem`] |
 //!
@@ -39,31 +40,33 @@
 //!
 //! # What is deliberately not here
 //!
-//! `Rules/{Decl,Def,Data,Record,LHS,Builtin,Display}.hs`.  Declarations,
-//! pattern matching, records, data types and the builtin table are later
-//! waves; the test harness in `rules/tests.rs` contains the ~60 lines of
-//! declaration driver needed to *measure* what the expression checker covers,
-//! and that driver is deliberately not exported.
+//! `Rules/{Def,Data,Record,LHS,Builtin,Display}.hs`.  Pattern matching,
+//! records, data types and the builtin table are later waves.  `Rules/Decl.hs`
+//! *is* here now — see [`decl`] — but only the part that does not need them;
+//! everything it cannot check raises `NotImplemented` rather than being
+//! skipped.  The harness in `rules/tests.rs` still exists, but it is now a
+//! *tally* wrapped around [`decl`] rather than a second implementation of it.
 //!
-//! # An accept that is not a check, and where it has to be fixed
+//! # An accept that is not a check, and where it is now fixed
 //!
 //! [`postpone_type_checking_problem`] returns `Ok` with a *meta* standing for
 //! an expression that has not been elaborated.  If the blocker is never
 //! solved, the problem is never resumed and the expression is never checked —
 //! but `check_expr` has already returned `Ok`.
 //!
-//! Upstream that is caught one level up: `Rules/Decl.hs` ends a mutual block
-//! with `checkSolved` and raises `UnsolvedMetaVariables` /
-//! `UnsolvedConstraints`.  `Rules/Decl.hs` is not in this wave, and neither
-//! `rules/tests.rs`'s `run_unit` nor anything in `constraints.rs` performs that
-//! final check, so a unit can be tallied `Ok` while still holding an open
-//! [`MetaInstantiation::PostponedTypeCheckingProblem`].  **The fix belongs in
-//! `Rules/Decl.hs`, not here**: the postponement itself is upstream's design,
-//! and `TypeError::UnsolvedMetas` and `TypeError::UnsolvedConstraints` already
-//! exist to report it.  Until then, "units checked" in the corpus sweep is an
-//! upper bound, not a count of fully elaborated expressions.
+//! That is caught in [`decl::check_solved`], which every declaration goes
+//! through via [`decl::in_declaration`].  A meta left holding a
+//! [`MetaInstantiation::PostponedTypeCheckingProblem`] at the end of a
+//! declaration is now `TypeError::UnsolvedMetas`.
+//!
+//! **The note that used to be here was wrong about upstream** and the
+//! correction is recorded on [`decl`]: Agda 2.9.0's `Rules/Decl.hs` has no
+//! `checkSolved`, and `UnsolvedMetaVariables` is a `Warning`, not a
+//! `TypeError`.  It is nonetheless a *rejection* (`agda` exits 42 under
+//! default flags), so the port raising here is faithful in outcome.
 
 pub mod application;
+pub mod decl;
 pub mod modality;
 pub mod term;
 

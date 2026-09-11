@@ -29,14 +29,14 @@
 //!   into by the shape of `useTargetType`.  This is strictly more coverage and
 //!   the same semantics: the abstract domain expression is re-checked in each
 //!   extended context, which is what the raising in `namedBindsToTel1` does.
-//! * Irrelevance, erasure, cohesion and polarity **are** checked on variable
-//!   use — upstream's four `unless (usable…)` guards in `inferHead`, ported in
-//!   [`crate::rules::modality`] together with the `applyModalityToContext` /
-//!   `workOnTypes` machinery they depend on.  They are **not** checked on
-//!   *definition* use (upstream's `checkModality` in `inferDef`), because
-//!   `Definition` has no `defArgInfo` field yet: see the note on
-//!   [`crate::rules::application::infer_def`].  That gap is still unsound and
-//!   is listed as such.
+//! * Irrelevance, erasure, cohesion and polarity are checked on variable use —
+//!   upstream's four `unless (usable…)` guards in `inferHead` — and on
+//!   *definition* use — upstream's `checkModality` in `inferDef`.  Both live in
+//!   [`crate::rules::modality`], together with the `applyModalityToContext` /
+//!   `workOnTypes` machinery they depend on.  The definition-use half was
+//!   missing and **unsound** until `Rules/Decl` landed
+//!   [`Definition::modality`](crate::monad::state::Definition::modality); see
+//!   [`crate::rules::modality::check_definition_modality`].
 
 
 

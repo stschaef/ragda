@@ -88,6 +88,7 @@ impl Fix {
         self.st.add_definition(Definition {
             name,
             ty,
+            modality: agda_syntax::common::default_modality(),
             polarity: Box::new([]),
             arg_occurrences: Vec::new(),
             generalized_params: Box::new([]),

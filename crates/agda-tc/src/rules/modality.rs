@@ -10,6 +10,13 @@
 //! checker accepts `bad : (@irr x : A) → A; bad x = x`, which is a proof of
 //! `A` from nothing — a *wrong accept*, the worst failure mode a checker has.
 //!
+//! Both halves are here: [`check_variable_modality`] and
+//! [`check_definition_modality`].  The second arrived with `Rules/Decl`,
+//! because it needs
+//! [`Definition::modality`](crate::monad::state::Definition::modality), which
+//! only `checkAxiom` can populate; until then `inferDef` was marked
+//! `# KNOWN UNSOUND` and accepted `postulate .a : A; bad = a`.
+//!
 //! A guard is only meaningful if the thing it tests is maintained, which means
 //! the other half of upstream's machinery has to be here too:
 //!
@@ -388,6 +395,96 @@ pub fn check_variable_modality(
                 "Variable {x} is bound with {p} polarity, so it cannot be used here"
             ),
         );
+    }
+
+    Ok(())
+}
+
+/// `checkModality x d` (`TypeChecking/Modalities.hs`): the *definition*-use
+/// guard, the counterpart of [`check_variable_modality`].
+///
+/// ```haskell
+/// checkRelevance' x def = case getRelevance def of
+///   Relevant{} -> return Nothing
+///   drel -> do
+///     let isProj = theDef def ^. funProj
+///     ifM (pure isProj `and2M` (not . optIrrelevantProjections <$> pragmaOptions))
+///       {-then-} (return $ Just $ ProjectionIsIrrelevant x)
+///       {-else-} $ do
+///         rel <- viewTC eRelevance
+///         return $ boolToMaybe (not $ drel `moreRelevant` rel) $ DefinitionIsIrrelevant x
+///
+/// checkQuantity' x def = case getQuantity def of
+///   Quantityω{} -> return Nothing
+///   dq -> do
+///     q <- viewTC eQuantityZeroHardCompile
+///     return $ boolToMaybe (not $ dq `moreQuantity` q) $ DefinitionIsErased x
+/// ```
+///
+/// # Why this took a new field, and why it was a wrong accept until it landed
+///
+/// The rule is four lines; the blocker was that
+/// [`Definition`](crate::monad::state::Definition) had no `defArgInfo`, so
+/// there was nothing to test.  With nothing to test,
+///
+/// ```agda
+/// postulate
+///   A : Set
+///   .a : A          -- or  @0 a : A
+/// bad : A
+/// bad = a
+/// ```
+///
+/// was **accepted** — a proof of `A` from nothing — where `agda` 2.9.0 reports
+/// `[DefinitionIsIrrelevant]` / `[DefinitionIsErased]`.
+/// [`Definition::modality`](crate::monad::state::Definition::modality) is that
+/// field; [`crate::rules::decl::check_axiom`] populates it.
+///
+/// # Two deviations, both in the over-rejecting direction
+///
+/// * **`--irrelevant-projections` is not implemented.**  It is off by default
+///   upstream, so the `then` branch is taken unconditionally for an irrelevant
+///   projection: `ProjectionIsIrrelevant`, never an accept.  When pragma
+///   options land this becomes one `&&`.
+/// * The errors are `GenericError`s carrying upstream's message text, for the
+///   reason given on [`check_variable_modality`].
+pub fn check_definition_modality(
+    tc: &mut Tc<'_>,
+    x: &a::name::QName,
+    d: &Modality,
+    is_projection: bool,
+) -> TCM<()> {
+    if !tc.st.policy().modalities {
+        return Ok(());
+    }
+
+    // `checkRelevance'`.  A `Relevant` definition may be used anywhere.
+    if !common::is_relevant(&d.relevance) {
+        if is_projection {
+            // `--irrelevant-projections` is off, so this is unconditional.
+            return generic_error(
+                tc,
+                format!("Projection {x} is irrelevant, so it can only be used in an irrelevant position"),
+            );
+        }
+        let want = tc.env.cold.modality.relevance.clone();
+        if !common::more_relevant(&d.relevance, &want) {
+            return generic_error(
+                tc,
+                format!("Identifier {x} is declared irrelevant, so it cannot be used here"),
+            );
+        }
+    }
+
+    // `checkQuantity'`.  An `ω` definition may be used anywhere.
+    if tc.st.policy().erasure && !matches!(d.quantity, Quantity::Quantityω(_)) {
+        let want = tc.env.cold.modality.quantity.clone();
+        if !common::more_quantity(&d.quantity, &want) {
+            return generic_error(
+                tc,
+                format!("Identifier {x} is declared erased, so it cannot be used here"),
+            );
+        }
     }
 
     Ok(())

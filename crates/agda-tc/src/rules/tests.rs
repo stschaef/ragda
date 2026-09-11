@@ -115,20 +115,55 @@ impl Driver {
                 if s.telescope.telescope.is_empty() {
                     self.decls(tc, &s.decls);
                 } else {
-                    // A parameterised module needs `Rules/Decl.hs`'s
-                    // `freeVarsToApply`; nothing inside it can be checked
-                    // soundly here, so the whole section is skipped.
-                    self.tally.skipped.push("parameterised module");
+                    // `Rules/Decl.hs`'s `checkSection` now *reports* a
+                    // parameterised module instead of the harness skipping it:
+                    // it is a checkable unit whose outcome is `NotImplemented`.
+                    // See `decl::check_section` for why it cannot be checked
+                    // and why a skip was the wrong shape for the claim.
+                    let r = run_unit(tc, |tc| {
+                        crate::rules::decl::check_section(
+                            tc,
+                            &s.erased,
+                            &s.telescope,
+                            &s.decls,
+                        )
+                    });
+                    self.tally.outcomes.push(match r {
+                        Ok(()) => Outcome::Ok,
+                        Err(e) => Outcome::of(&e),
+                    });
                 }
             }
-            a::Declaration::Axiom(ax) => self.signature(tc, &ax.name, &ax.ty),
-            a::Declaration::Primitive(p) => self.signature(tc, &p.name, &p.ty.thing),
+            a::Declaration::Axiom(ax) => {
+                self.signature(tc, ax.kind, &ax.arg_info, &ax.name, &ax.ty);
+            }
+            a::Declaration::Primitive(p) => self.signature(
+                tc,
+                a::name::KindOfName::PrimName,
+                &p.ty.info,
+                &p.name,
+                &p.ty.thing,
+            ),
             a::Declaration::Generalize(_) => self.tally.skipped.push("generalize"),
             a::Declaration::DataSig(s) => {
-                self.signature_tel(tc, &s.name, &s.telescope.telescope, &s.ty);
+                self.signature_tel(
+                    tc,
+                    a::name::KindOfName::DataName,
+                    &s.erased,
+                    &s.name,
+                    &s.telescope,
+                    &s.ty,
+                );
             }
             a::Declaration::RecSig(s) => {
-                self.signature_tel(tc, &s.name, &s.telescope.telescope, &s.ty);
+                self.signature_tel(
+                    tc,
+                    a::name::KindOfName::RecName,
+                    &s.erased,
+                    &s.name,
+                    &s.telescope,
+                    &s.ty,
+                );
             }
             a::Declaration::FunDef(f) => {
                 for c in f.clauses.iter() {
@@ -164,22 +199,27 @@ impl Driver {
     }
 
     /// Check a type signature and put it in the signature.
-    fn signature(&mut self, tc: &mut Tc<'_>, name: &a::name::QName, ty: &a::Expr) {
-        // `checkAxiom`: `workOnTypes $ isType_ e` (`Rules/Decl.hs:577`).  The
-        // `workOnTypes` is not decoration — it is what makes an erased variable
-        // usable inside a *type*, e.g. `(@0 A : Set) → A → A`, which `agda`
-        // 2.9.0 accepts.
+    ///
+    /// This is now `Rules/Decl.hs`'s `checkAxiom` verbatim — including the
+    /// `workOnTypes` that makes an erased variable usable inside a *type*, and
+    /// including the `defArgInfo` that `checkModality` later reads.  The
+    /// harness no longer has its own copy: having one is what let the
+    /// definition-use modality guard go missing.
+    fn signature(
+        &mut self,
+        tc: &mut Tc<'_>,
+        kind: a::name::KindOfName,
+        info: &agda_syntax::common::ArgInfo,
+        name: &a::name::QName,
+        ty: &a::Expr,
+    ) {
         let r = run_unit(tc, |tc| {
-            let t = crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, ty))?;
-            Ok(t)
+            crate::rules::decl::check_axiom(tc, kind, info, name, None, ty)
         });
-        match r {
-            Ok(t) => {
-                self.tally.outcomes.push(Outcome::Ok);
-                add_axiom(tc, name, t);
-            }
-            Err(e) => self.tally.outcomes.push(Outcome::of(&e)),
-        }
+        self.tally.outcomes.push(match r {
+            Ok(()) => Outcome::Ok,
+            Err(e) => Outcome::of(&e),
+        });
     }
 
     /// A data constructor: the same as a signature, but registered as a
@@ -204,24 +244,23 @@ impl Driver {
     }
 
     /// A signature whose type is `telescope → ty`, as `data`/`record`
-    /// signatures are.
+    /// signatures are: `Rules/Decl.hs`'s `checkSig`.
     fn signature_tel(
         &mut self,
         tc: &mut Tc<'_>,
+        kind: a::name::KindOfName,
+        erased: &agda_syntax::common::Erased,
         name: &a::name::QName,
-        tel: &[a::TypedBinding],
+        gtel: &a::GeneralizeTelescope,
         ty: &a::Expr,
     ) {
         let r = run_unit(tc, |tc| {
-            crate::rules::modality::work_on_types(tc, |tc| term::check_pi_telescope(tc, tel, ty))
+            crate::rules::decl::check_sig(tc, kind, erased, name, gtel, ty)
         });
-        match r {
-            Ok(t) => {
-                self.tally.outcomes.push(Outcome::Ok);
-                add_axiom(tc, name, t);
-            }
-            Err(e) => self.tally.outcomes.push(Outcome::of(&e)),
-        }
+        self.tally.outcomes.push(match r {
+            Ok(()) => Outcome::Ok,
+            Err(e) => Outcome::of(&e),
+        });
     }
 
     /// Check a clause whose left-hand side is only variables.
@@ -314,13 +353,17 @@ fn bind_and_check(
 /// Run one checkable unit inside its own problem, so that a failure does not
 /// poison the next one, and so that constraints it left behind are attributed
 /// to it.
+///
+/// The body is [`crate::rules::decl::in_declaration`], which is upstream's
+/// `metasCreatedBy (…)` plus the post-typing block at the end of `checkDecl`.
+/// It is called and not reimplemented on purpose: before it existed, this
+/// function ended at `solve_awake_constraints`, and a unit holding a
+/// never-resumed `PostponedTypeCheckingProblem` was tallied `Ok` — an accept
+/// without a check.  See `decl::check_solved`.
 fn run_unit<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> TCM<T> {
     let saved_env = tc.env.clone();
     let mark = tc.st.undo_mark();
-    let r = k(tc).and_then(|v| {
-        crate::constraints::solve_awake_constraints(tc, true)?;
-        Ok(v)
-    });
+    let r = crate::rules::decl::in_declaration(tc, k);
     match &r {
         Ok(_) => tc.st.commit(mark),
         Err(_) => tc.st.rollback(mark),
@@ -329,15 +372,11 @@ fn run_unit<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> TCM<T>
     r
 }
 
-/// Put a checked signature into the signature table as an axiom.
-fn add_axiom(tc: &mut Tc<'_>, name: &a::name::QName, ty: Type) {
-    let d = Defn::Axiom {
-        constr_transp: false,
-    };
-    add_def(tc, name, ty, d);
-}
-
 /// Put a checked constructor signature into the signature table.
+///
+/// The `add_axiom` that used to live here is gone: `decl::check_axiom` does it
+/// now, and has to, because it is what populates `Definition::modality`.
+/// Constructors still go through here because `Rules/Data.hs` is not ported.
 fn add_constructor(tc: &mut Tc<'_>, data: &a::name::QName, name: &a::name::QName, ty: Type) {
     let qid = tc.st.terms.intern_qname(name.clone());
     let data_name = tc.st.terms.intern_qname(data.clone());
@@ -383,6 +422,7 @@ fn add_def(tc: &mut Tc<'_>, name: &a::name::QName, ty: Type, the_def: Defn) {
     tc.st.add_definition(Definition {
         name: qid,
         ty,
+        modality: agda_syntax::common::default_modality(),
         polarity: Box::new([]),
         arg_occurrences: Vec::new(),
         generalized_params: Box::new([]),
@@ -1110,6 +1150,90 @@ fn the_modality_guards_are_a_policy_switch_not_a_cfg() {
 }
 
 /* -------------------------------------------------------------------------- */
+/* The whole Fail suite: wrong accepts                                        */
+/* -------------------------------------------------------------------------- */
+
+/// **`~/agda/test/Fail` is the oracle**: every file in it must fail.
+///
+/// This sweep asks the only question that matters of it — *how many files does
+/// the port check clean?* — over the whole suite rather than the modality
+/// subset.  A file counts as a **wrong accept** when the front end succeeds, it
+/// produces at least one checkable unit, and **every** unit is `Ok`: the port
+/// looked at the file and found nothing wrong with any of it.
+///
+/// It is a measurement, not a regression test, for the same reason
+/// [`succeed_corpus_coverage`] is: most Fail files are rejected for reasons
+/// this wave's driver cannot even reach, and the absolute number is dominated
+/// by what is not ported yet.  What it is *for* is the before/after
+/// comparison: run it on both sides of a change and the list of names must not
+/// grow.  Print `RAGDA_FAIL_NAMES=1` to get the names.
+#[test]
+#[ignore = "corpus sweep: measurement, not a regression test"]
+fn fail_corpus_wrong_accepts() {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(fail_corpus_wrong_accepts_go)
+        .expect("spawn")
+        .join()
+        .expect("the sweep");
+}
+
+fn fail_corpus_wrong_accepts_go() {
+    let dir = std::path::Path::new(&std::env::var("HOME").unwrap()).join("agda/test/Fail");
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .expect("the Agda test suite is at ~/agda/test/Fail")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "agda"))
+        .collect();
+    files.sort();
+
+    let (mut front_end_ok, mut rejected, mut no_units, mut inconclusive) = (0, 0, 0, 0);
+    let mut accepted: Vec<String> = Vec::new();
+    for path in &files {
+        let Ok(src) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(move || {
+                let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                    || check_source(&src),
+                )));
+            })
+            .expect("spawn");
+        match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(Ok(Ok(t))) => {
+                front_end_ok += 1;
+                if t.units() == 0 {
+                    no_units += 1;
+                } else if t.ok() == t.units() {
+                    accepted.push(name);
+                } else {
+                    rejected += 1;
+                }
+            }
+            // The front end rejected it, which for a Fail case is a rejection.
+            Ok(Ok(Err(_))) => rejected += 1,
+            _ => inconclusive += 1,
+        }
+    }
+
+    println!("Fail/ suite: {} files", files.len());
+    println!("  front end succeeded: {front_end_ok}");
+    println!("  rejected:            {rejected}");
+    println!("  no checkable units:  {no_units}");
+    println!("  inconclusive:        {inconclusive}");
+    println!("  WRONG ACCEPTS:       {}", accepted.len());
+    if std::env::var_os("RAGDA_FAIL_NAMES").is_some() {
+        for n in &accepted {
+            println!("    {n}");
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Modality: the Fail-suite sweep                                             */
 /* -------------------------------------------------------------------------- */
 
@@ -1250,23 +1374,25 @@ fn experimental_irrelevance_is_absent_and_over_rejects() {
 
 /// `freeVarsToApply` is the identity in this port (see
 /// [`crate::rules::application`]), which would be *wrong* for a definition
-/// living in a parameterised module: its recorded type would be the closed one
-/// and a use of it would apply no module parameters.
+/// living in a parameterised module: its recorded type would mention the
+/// module parameter and a use of it would apply nothing, leaving a dangling de
+/// Bruijn index.
 ///
-/// The claim on record is that parameterised modules are "skipped by the
-/// harness rather than mis-checked".  This test is that claim, stated as an
-/// assertion rather than as prose, in both directions:
+/// # This test was designed to fail when `Rules/Decl` landed, and it did
 ///
-/// 1. Nothing inside the section becomes a checked unit — the body, which is
-///    ill-typed, is never reported `Ok`.
-/// 2. Nothing inside the section reaches the signature either, so a reference
-///    from outside is an *error* (`NoSuchName`) and not a silent success.
+/// Its previous form asserted `t.skipped.contains("parameterised module")` and
+/// `t.units() == 4` — i.e. that the *harness* silently walked past the section.
+/// `decl::check_section` replaced the skip with a reported
+/// `NotImplemented`, so the section is now a **checkable unit with a failing
+/// outcome**, the skip list is empty, and the unit count is five.  That is the
+/// deliberate update: "not checked" is now visible in the tally instead of
+/// being invisible beside it.
 ///
-/// Both hold, so the identity `freeVarsToApply` is currently unreachable rather
-/// than unsound.  When `Rules/Decl.hs` lands and sections start being checked,
-/// this test starts failing, which is the point.
+/// What has *not* changed, and is what the test is really for, is that
+/// `freeVarsToApply` stays unreachable: nothing inside the section reaches the
+/// signature, so the reference from outside is still an error.
 #[test]
-fn a_parameterised_module_is_skipped_and_not_silently_accepted() {
+fn a_parameterised_module_is_reported_and_not_silently_skipped() {
     let src = "module M where\n\
                \n\
                postulate A : Set\n\
@@ -1280,27 +1406,183 @@ fn a_parameterised_module_is_skipped_and_not_silently_accepted() {
                use = P.bad\n";
     let t = check_source(src).expect("the fixture parses and scope-checks");
 
+    // No longer a silent skip.
     assert!(
-        t.skipped.contains(&"parameterised module"),
-        "the section must be skipped, not checked: {:?}",
+        !t.skipped.contains(&"parameterised module"),
+        "the section must be a reported unit, not a skip: {:?}",
         t.skipped
     );
 
-    // `bad : B` and `bad = x` are inside the section, so the only units are
-    // `A`, `B`, `use`'s signature and `use`'s clause.
-    assert_eq!(
-        t.units(),
-        4,
-        "nothing inside the section may become a unit: {:?}",
+    // The section itself is a unit, and it fails.
+    assert!(
+        t.outcomes.iter().any(|o| matches!(
+            o,
+            Outcome::NotImplemented(s) if s.contains("parameterised module")
+        )),
+        "the section must be reported as NotImplemented: {:?}",
         t.outcomes
     );
 
-    // And the reference to it is an error, not an accept.
-    assert!(
+    // `A`, `B`, the section, `use`'s signature and `use`'s clause.
+    assert_eq!(
+        t.units(),
+        5,
+        "the section is now a unit of its own: {:?}",
         t.outcomes
-            .iter()
-            .any(|o| matches!(o, Outcome::TypeError(_) | Outcome::NotImplemented(_))),
-        "a use of a definition from a skipped section must not check clean: {:?}",
+    );
+
+    // `freeVarsToApply` is still unreachable: nothing inside the section
+    // reached the signature, so the use of it from outside does not check.
+    assert!(
+        t.outcomes.iter().filter(|o| **o != Outcome::Ok).count() >= 2,
+        "a use of a definition from an unchecked section must not check clean: {:?}",
+        t.outcomes
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Negative tests for `Rules/Decl.hs`                                          */
+/*                                                                            */
+/* Every test in this block was written *before* the corresponding fix and    */
+/* observed to fail.  See `rules/decl.rs`'s header for the three findings     */
+/* they pin down.                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// `checkModality`'s relevance half, on a *definition* use.
+///
+/// `agda` 2.9.0 rejects this with `[DefinitionIsIrrelevant]`.  Before
+/// [`Definition::modality`](crate::monad::state::Definition::modality) existed
+/// there was nothing to test and every unit here was reported `Ok` — a wrong
+/// accept, and a proof of `A` from nothing.
+#[test]
+fn an_irrelevant_definition_may_not_be_used_in_a_relevant_position() {
+    let src = "module M where\n\
+               postulate\n\
+               \u{20}\u{20}A : Set\n\
+               \u{20}\u{20}.a : A\n\
+               \n\
+               bad : A\n\
+               bad = a\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes.iter().any(|o| matches!(
+            o,
+            Outcome::TypeError(m) if m.contains("declared irrelevant")
+        )),
+        "expected DefinitionIsIrrelevant: {:?}",
+        t.outcomes
+    );
+}
+
+/// `checkModality`'s quantity half.  `agda` 2.9.0: `[DefinitionIsErased]`.
+#[test]
+fn an_erased_definition_may_not_be_used_in_a_present_position() {
+    let src = "module M where\n\
+               postulate\n\
+               \u{20}\u{20}A : Set\n\
+               \u{20}\u{20}@0 a : A\n\
+               \n\
+               bad : A\n\
+               bad = a\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes.iter().any(|o| matches!(
+            o,
+            Outcome::TypeError(m) if m.contains("declared erased")
+        )),
+        "expected DefinitionIsErased: {:?}",
+        t.outcomes
+    );
+}
+
+/// The dual direction: the guard must not over-reject.  An erased definition
+/// *is* usable inside a **type**, because `workOnTypes` checks a type at
+/// quantity 0 — that is the whole point of `work_on_types`.
+///
+/// Checked against the oracle rather than reasoned about, and the first
+/// attempt at this test was *wrong*: `good : Set; good = F a` puts `F a` in
+/// **term** position, where the judgement's quantity is ω, and `agda --erasure`
+/// 2.9.0 rejects it with exactly the message this port produces
+/// (`[DefinitionIsErased] Identifier F is declared erased, so it cannot be used
+/// here`).  Moving `F a` into a signature makes it the accepted program below.
+#[test]
+fn an_erased_definition_is_usable_inside_a_type() {
+    expect_all_ok(
+        "module M where\n\
+         postulate\n\
+         \u{20}\u{20}A : Set\n\
+         \u{20}\u{20}@0 F : A \u{2192} Set\n\
+         \u{20}\u{20}a : A\n\
+         \u{20}\u{20}g : F a \u{2192} A\n",
+    );
+}
+
+/// An *irrelevant* postulate is still usable where relevance is not demanded —
+/// e.g. in a type, which `checkRelevance'` compares against `eRelevance`, and
+/// `eRelevance` is `Relevant` there.  So this one must still be rejected; the
+/// point of the test is that the guard fires on the *definition*, not on some
+/// incidental property of the expression.
+#[test]
+fn the_definition_modality_guard_is_a_policy_switch_not_a_cfg() {
+    let src = "module M where\n\
+               postulate\n\
+               \u{20}\u{20}A : Set\n\
+               \u{20}\u{20}.a : A\n\
+               \n\
+               bad : A\n\
+               bad = a\n";
+    let decls = front_end(src).expect("parses");
+
+    // Agda: rejected.
+    let mut st = TCState::new();
+    st.set_depth_limit(512);
+    {
+        let mut tc = Tc::new(&mut st);
+        let mut d = Driver::new();
+        d.decls(&mut tc, &decls);
+        assert!(
+            d.tally.ok() < d.tally.units(),
+            "agda dialect must reject: {:?}",
+            d.tally.outcomes
+        );
+    }
+
+    // Mikan has no modalities at all, so the guard is vacuous — by policy, not
+    // by `#[cfg]`.
+    let mut st = TCState::with_policy(crate::dialect::DialectPolicy::mikan());
+    st.set_depth_limit(512);
+    let mut tc = Tc::new(&mut st);
+    let mut d = Driver::new();
+    d.decls(&mut tc, &decls);
+    assert_eq!(
+        d.tally.ok(),
+        d.tally.units(),
+        "mikan has no modalities: {:?}",
+        d.tally.outcomes
+    );
+}
+
+/// **A postponed problem that is never resumed is an accept without a check.**
+///
+/// `_ a` postpones `checkArguments` on a function type that is a meta.  The
+/// meta is never solved, so the problem is never resumed and `a` is never
+/// elaborated against anything — yet `check_expr` has already returned `Ok`
+/// with the alias meta standing in for the result.
+///
+/// Before `check_solved` this fixture reported every unit `Ok`.
+#[test]
+fn a_never_resumed_postponement_is_not_an_accept() {
+    let src = "module M where\n\
+               postulate\n\
+               \u{20}\u{20}A : Set\n\
+               \u{20}\u{20}a : A\n\
+               \n\
+               bad : A\n\
+               bad = _ a\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.ok() < t.units(),
+        "a unit holding an unresumed postponed problem must not be Ok: {:?}",
         t.outcomes
     );
 }

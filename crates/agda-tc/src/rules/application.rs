@@ -34,9 +34,14 @@
 //!   elaborator constructs.  It differs from upstream only for a `Dom` whose
 //!   `domName` was set independently of its binder, which nothing in this wave
 //!   does.
-//! * **`freeVarsToApply` is the identity.**  Module sections are
-//!   `Rules/Decl.hs`; until they land, a definition's type is its closed type
-//!   and a use of it applies no module parameters.
+//! * **`freeVarsToApply` is the identity, and is unreachable.**  It would be
+//!   wrong for a definition inside a parameterised module — the recorded type
+//!   would mention the module parameter and the use would apply nothing — so
+//!   [`decl::check_section`](crate::rules::decl::check_section) refuses a
+//!   parameterised module outright rather than letting one reach the
+//!   signature.  With an empty section telescope the identity is correct.  The
+//!   real `moduleParamsToApply` needs `sigSections`, which `Signature` does not
+//!   have.
 //! * The spine loop is iterative with an explicit `while`, per PORTING.md's ban
 //!   on unbounded recursion over user-controlled depth.  Upstream's
 //!   `checkArgumentsE'` is tail-recursive, which Haskell makes free and Rust
@@ -161,38 +166,42 @@ fn infer_meta(tc: &mut Tc<'_>, i: &agda_syntax::info::MetaInfo) -> TCM<(HeadApp,
 
 /// `inferDef` / `inferHeadDef`.
 ///
-/// # KNOWN UNSOUND: `checkModality x d` is missing
-///
-/// Upstream `inferDef` calls `checkModality x d` (`TypeChecking/Modalities.hs`),
-/// which is `checkRelevance'` (a non-`Relevant` definition may only be used
-/// where `eRelevance` allows it, and an irrelevant *projection* needs
-/// `--irrelevant-projections`) and `checkQuantity'` (a non-`ω` definition may
-/// only be used where `eQuantityZeroHardCompile` allows it).  Neither is here,
-/// so
-///
-/// ```agda
-/// postulate
-///   A : Set
-///   .a : A          -- or  @0 a : A
-/// bad : A
-/// bad = a
+/// ```haskell
+/// inferDef x = do
+///   d <- getConstInfo x
+///   checkModality x d
+///   ...
 /// ```
 ///
-/// is **accepted**, where `agda` 2.9.0 reports `DefinitionIsIrrelevant` /
-/// `DefinitionIsErased`.
-///
-/// The blocker is a missing *field*, not a missing rule:
-/// [`Definition`](crate::monad::state::Definition) has no `defArgInfo`, so
-/// there is nothing to test.  Adding `pub modality: Modality` to `Definition`
-/// (in `monad/state.rs`) and populating it from the declaration's `ArgInfo` in
-/// `Rules/Decl.hs` is the whole fix; the guard itself is four lines and is
-/// already spelled out in [`crate::rules::modality`]'s header.
+/// The `checkModality` call is
+/// [`modality::check_definition_modality`](crate::rules::modality::check_definition_modality).
+/// It was missing until `Rules/Decl` landed, and its absence was a **wrong
+/// accept**: see that function's header, and
+/// [`Definition::modality`](crate::monad::state::Definition::modality) for the
+/// field it needed.
 pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
     let qid = tc.st.terms.intern_qname(x.clone());
     tc.trace_call(Call::InferDef(qid), |tc| {
         let Some((qid, ty, defn)) = term::const_info(tc, x)? else {
             return term::no_such_def(tc, x);
         };
+        // `checkModality x d`.  Upstream reads `defArgInfo` and `funProj` off
+        // the very `Definition` `getConstInfo` returned, so this is that same
+        // lookup and not a second one.
+        {
+            let m = tc
+                .st
+                .def_id(qid)
+                .and_then(|d| tc.st.definition(d))
+                .map(|d| d.modality.clone());
+            if let Some(m) = m {
+                let is_proj = match &defn {
+                    Defn::Function(f) => f.projection.is_some(),
+                    _ => false,
+                };
+                crate::rules::modality::check_definition_modality(tc, x, &m, is_proj)?;
+            }
+        }
         match defn {
             Defn::GeneralizableVar => Err(TCErr::NotImplemented(
                 "generalisable variable in a term",
