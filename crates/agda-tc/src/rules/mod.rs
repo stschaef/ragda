@@ -9,6 +9,7 @@
 //! | `Rules/Decl.hs` | [`decl`] — `checkDecls`, `checkAxiom`, `checkSig`, `checkMutual`, `checkSection`, the post-typing check |
 //! | `Rules/Data.hs` | [`data`] — `checkDataDef`, `checkConstructor`, `fitsIn`, `constructs` |
 //! | `Rules/Record.hs` | [`record`] — `checkRecDef`, `checkRecordProjections` |
+//! | `Rules/LHS.hs` + `Rules/LHS/{Unify,Problem,Implicit,ProblemRest}.hs` | [`lhs`] — `checkLeftHandSide`, the split loop, `unifyIndices` |
 //! | `Constraints.hs`'s `checkTypeCheckingProblem` | [`check_type_checking_problem`] |
 //! | `MetaVars.hs`'s `postponeTypeCheckingProblem` | [`postpone_type_checking_problem`] |
 //!
@@ -78,6 +79,7 @@
 pub mod application;
 pub mod data;
 pub mod decl;
+pub mod lhs;
 pub mod modality;
 pub mod record;
 pub mod term;

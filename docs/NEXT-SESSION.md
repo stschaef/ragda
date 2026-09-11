@@ -63,18 +63,41 @@ the library and false of the product. All four crates are now linked.
 
 | | |
 |---|---|
-| workspace tests | **1863 passing, 0 failing** |
-| `test/Fail` rejections (exit 42) | 353 -> **393** |
-| `test/Fail` **unsound** (silently accepted) | 149 -> **85** |
+| workspace tests | **2041 passing, 0 failing** |
+| `test/Fail` rejections (exit 42) | **408** |
+| `test/Fail` **exit 0 (wrong accepts)** | **0** |
+| `test/Fail` unimplemented (exit 86) | 1437 |
+| `test/Succeed` false rejects | **69** of 1996 |
+| `test/Fail` **unsound** (accepted on a semantic ground Agda rejects) | 149 -> **85** |
 | rejections carrying the golden's own `[ErrorName]` | 169 -> **228** |
-| `test/Succeed` false rejects | 94 -> **69** |
-| `test/Fail` exit 0 | **0**, in both sweep modes |
 | literate vs real Agda 2.9.0, `~/1lab` | **708 / 708 byte-exact** |
 | scope-only, 51 files: agda vs ragda | 3.56 s / 124,008 KB vs **0.18 s / 14,448 KB** (19.8x faster, 8.6x smaller) |
 
 That last row is the only genuinely like-for-like performance number we have
 (`agda --only-scope-checking` against `ragda --dump-ast`). **It says nothing
 about type checking.** Do not generalise it.
+
+### How to sweep the corpora — get this right or your numbers are fiction
+
+```sh
+for f in ~/agda/test/Fail/*.agda; do
+  timeout 20 ./target/release/ragda \
+    -i ~/agda/src/data/lib/prim -i ~/agda/test -i ~/agda/test/Fail "$f"
+  echo "$? $(basename $f)"
+done
+```
+
+**`-i ~/agda/test` is not optional.** Corpus files import `Common.Level`,
+`Common.Bool` and friends from `~/agda/test/Common/`. Omit it and those become
+`FileNotFound`, which is exit 42 — a *rejection* — so the false-reject count
+inflates from 69 to 104 with pure artefacts and the `Fail` rejection count
+inflates from 408 to 429. I made exactly that mistake and briefly believed a
+merge had caused a 35-case regression. It had not.
+
+The corollary is the rule that matters: **use one script for both columns of
+any before/after**, and say which script. Two different methodologies produced
+"4784 -> 4733" (an apparent loss) where the comparable measurement was
+"4728 -> 4733" (a gain).
 
 ## The largest open gap
 
@@ -84,10 +107,21 @@ reaching `decl` raises `NotImplemented`. Wiring them is the single highest-
 value integration step, and it is what makes `Fail/Issue5920a` and
 `Issue5920b` reachable at all — both currently exit 86.
 
-remains, and §5 says it is the highly parallel wave: one agent per file over
-`Rules/{Term,Application,LHS,LHS/Unify,Def,Data,Record,Builtin,Decl}.hs`, then
-`Coverage`, `Positivity`, `Termination/*`, `InstanceArguments`, `Serialise`,
-`Interface`.
+## There are two independent serialisation formats
+
+`agda-tc/src/serialise/` (the `Definition`/`Signature` payload, the region
+layout, the interning-identity argument) and
+`agda-driver/src/interaction/serialise/` (the container, sections, hashing,
+invalidation) were written by different agents and **have not been
+reconciled**. The driver declares `SectionKind::DEFINITION_INDEX` and
+`DEFINITION_BLOB` and nothing reads or writes them — which is exactly what
+`agda-tc`'s half fills. Before wiring either, note that the driver's image
+invariants have **no cross-region property** and its doc says one contiguous
+range per definition, which cannot hold: hash-consing means every definition
+shares the same `Set` and `Level 0` nodes, so a contiguous range either
+duplicates them (losing precisely the sharing the arena exists for) or
+degenerates to the transitive closure, which for a module's last definition is
+the whole module. `agda-tc`'s shared-region layout is the fix; port it across.
 
 ## Known false accepts
 
@@ -122,50 +156,64 @@ exiting 0. Re-run the `Fail` suite after fixing any panic.
 
 ## Do these next
 
-Ordered by value. Items 1-6 are running as agents as of 2026-09-11; check
-`git log` before starting one, it may already have landed.
+Ordered by value. Several are running as agents as of 2026-09-11 — check
+`git log` before starting one.
 
-1. **Wire `decl` -> `data`/`record`.** The largest open gap, described above.
+1. **Wire `decl` -> `data`/`record`.** The largest open gap, above.
    `DataSig`/`RecSig` must register as `Defn::DataOrRecSig { n_pars }` (use
    `data::sig_n_pars`), `checkMutual` must set `tc.env.cold.mutual_block`, and
    `check_data_def` must run inside an undo scope because a failure leaves a
    partially built `Datatype` in the signature.
 
-2. **`Rules/LHS`** — pattern matching. **Coverage is blocked on this** and
-   cannot start until it lands. It is also what caps the elaborator: five of
-   the six new `Succeed` false rejects are implicit-argument insertion.
+2. **`Rules/LHS`** — pattern matching. **Coverage is blocked on this.** It also
+   caps the elaborator: five of the six newest `Succeed` false rejects are
+   implicit-argument insertion. `TermCheck.hs` is blocked on it too.
 
-3. **Five `agda-syntax` front-end gaps**, each with a measured cost:
+3. **Wire positivity and termination into `rules::data::warn_checks_not_run`**,
+   after item 1. Both checkers now exist and **neither has a caller**. Two
+   traps the authors flagged: `check_strictly_positive` takes a *mutual block*,
+   and `DatatypeData::mutual`/`RecordData::mutual` are still `None`, so calling
+   it per-definition silently misses every recursion cycle — the interesting
+   half. And do **not** drop the warning for a name that comes back
+   `CannotDecide`.
+
+4. **Five `agda-syntax` front-end gaps**, each with a measured cost:
    * `HiddenArg`/`InstanceArg` do not know argument position, so
      `HiddenNotInArgumentPosition` fires on legal code. Worth **32 `Succeed`
-     files**, and lets `agda-cli`'s `warnings.rs::UNRELIABLE` suppression list
-     be deleted.
+     files**, and lets `agda-cli`'s `warnings.rs::UNRELIABLE` list be deleted.
    * `recordConstructorType` is dropped (`RecDef::ty = underscore()`), so
      **every dependent record** parks on `NotImplemented("projection
-     application")`. This is what caps record coverage at 71.6%.
+     application")`. This caps record coverage at 71.6%.
    * `bind_def_params` drops parameter names and modalities, making
      `NoParameterOfName` undetectable. `rules/term.rs`'s `mk_dom` never sets
-     `Dom::name` either, so the match fails from both sides.
+     `Dom::name` either, so it fails from both sides.
    * `OverlappingTokensWarning` is never *detected*; promotion is already
      wired, so three `*SpanningComment` cases land the moment it fires.
    * The useless-`import M args` short-circuit (`Issue2579UselessImport`).
 
-4. **Split `TypeError::GenericError`.** It is `agda-tc`'s catch-all for ~290
-   upstream constructors, and **no `.err` in all 1850 `Fail` cases contains
-   `[GenericError]`** — so the tag is a guaranteed mismatch, and an unported
-   construct is currently indistinguishable from a real type error. This is
-   why 26 otherwise-good rejections had to be dropped. Needs a real error
-   variant and a separate `NotImplemented`. ~290 sites: do it when nothing
-   else is editing `agda-tc`.
+5. **Split `TypeError::GenericError`.** It is `agda-tc`'s catch-all for ~290
+   upstream constructors, and **no `.err` in any `Fail` case contains
+   `[GenericError]`** — so the tag is a guaranteed mismatch and an unported
+   construct is indistinguishable from a real type error. That is why 26
+   otherwise-good rejections had to be dropped. Needs a real variant plus a
+   separate `NotImplemented`. ~290 sites: do it when nothing else is editing
+   `agda-tc`.
 
-5. **Positivity, termination, serialisation** — running. `data.rs`/`record.rs`
-   currently emit one `TCWarning` per definition naming the checks that did
-   not run, and leave `mutual` as `None`. Nothing pretends.
+6. **Reconcile the two serialisation formats** (see above), then wire one in.
+   Nothing writes or reads an `.agdai` today, so §6.2's benchmark 4 has never
+   run: no image size, load time or RSS has been measured on a real module.
 
-6. **Coverage** — blocked on item 2. Dispatch it the moment `Rules/LHS` lands.
+7. **Interface-file interning gaps**, which block serialisation coverage:
+   `Terms::intern_pattern_info` (blocks **every clause with patterns**; note
+   `pattern_infos` is `Vec::new()` today and `pattern_info(id)` panics for any
+   id) and `Terms::intern_named_name`. Also `Signature` needs an iterator and
+   a way to install `DefSlot::Undecoded` — the type exists and nothing can put
+   one anywhere, so §1.10 phase 2 cannot be wired from outside `state.rs`.
 
-7. **Interaction** — ported as far as it can be; 461/465 cases gate on
-   `Cmd_load`, which needs the full pipeline.
+8. **Coverage** — blocked on item 2. Dispatch the moment `Rules/LHS` lands.
+
+9. **Interaction** — 461/465 cases gate on `Cmd_load`, which needs the full
+   pipeline.
 
 Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
 
@@ -224,6 +272,29 @@ Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
   in `Reduce` and the constraint solver.
 * **Some upstream golden `.err` files are stale.** When one disagrees with both
   the Haskell source and the installed `agda` 2.9.0, trust the sources.
+* **A `#[derive]` can recurse where your hand-written code does not.**
+  `OccursPath`'s derived `Drop`, `Clone` and `PartialEq` walked a `Box` chain
+  recursively and overflowed the stack on a 200,000-step path. `steps()` and
+  `depth()` were already loops, which is exactly why it hid: the three that
+  recursed are the three nobody writes by hand. Path depth follows normalised
+  type nesting, so it is user-controlled. Check derived impls on every
+  recursive-shaped type.
+* **`bytemuck::Pod` is not available for the arena's records, and that is a
+  soundness fact rather than an inconvenience.** `NodeTag` is a fieldless enum
+  with 24 of 256 valid bit patterns and `TermId`/`SortId`/`LevelId` wrap
+  `NonZeroU32`; a `&[Node]` built from a corrupt file and then matched on is UB
+  inside a crate that says `forbid(unsafe_code)`. Store plain `u32`/`u8` and
+  validate on relocation. `Elim` and `Dom` are `repr(Rust)` besides, so their
+  layout is not even stable across compilations.
+* **A session rate limit kills every running subagent at once.** It has
+  happened three times. The recovery is to resume each one with `SendMessage`
+  using its task-id, not to read its worktree and finish the work yourself: the
+  worktree has half-written code and none of the intent, while the transcript
+  has both. Quote its own last step back to it, confirm its files are intact,
+  and list what landed on the branch while it was stopped, because its base is
+  now stale. Agents killed within a minute have no worktree — re-dispatch
+  those instead. Fold a dead agent's scope into a survivor's brief so no crate
+  silently loses its owner.
 * **Agent worktrees branch from `master`, not the current branch.** Any
   subagent must first run
   `git merge port/parser-reconciliation --no-edit`, or, if a permission

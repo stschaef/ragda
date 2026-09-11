@@ -13,6 +13,8 @@
 //! not a type checker, and shipping it would invite someone to mistake it for
 //! one.
 
+mod lhs;
+
 use agda_syntax::abstract_syntax as a;
 use agda_syntax::common::ProblemId;
 use agda_syntax::parser::grammar::module_parser;
@@ -21,9 +23,8 @@ use agda_syntax::scope::monad::{NoImports, ScopeM};
 use agda_syntax::translation::concrete_to_abstract::scope_check_module;
 
 use crate::monad::base::{Tc, TCErr, TCM};
-use crate::monad::state::{Definition, Defn, Language, TCState};
+use crate::monad::state::{Defn, TCState};
 use crate::rules::term;
-use crate::syntax_internal::{Blocker, Term, Tier, Type};
 
 /* -------------------------------------------------------------------------- */
 /* The measuring driver                                                       */
@@ -170,20 +171,30 @@ impl Driver {
                     self.clause(tc, &f.name, c);
                 }
             }
-            // The constructors of a data type are ordinary type signatures, so
-            // they are checkable units too — but only when the data type has no
-            // parameters, because with parameters they live in the parameter
-            // context and `Rules/Data.hs` is what puts them there.
-            a::Declaration::DataDef(d) if d.params.params.is_empty() => {
-                for c in d.constructors.iter() {
-                    let a::Declaration::Axiom(ax) = c else {
-                        self.tally.skipped.push("unexpected constructor shape");
-                        continue;
-                    };
-                    self.constructor(tc, &d.name, &ax.name, &ax.ty);
-                }
+            // `Rules/Data.hs`'s `checkDataDef`, which is what registers the
+            // `Defn::Datatype` — and therefore what `Rules/LHS.hs`'s
+            // `isDataOrRecordType` needs in order to split on a constructor
+            // pattern at all.  The whole definition is *one* unit: upstream
+            // checks it as one `checkDecl`, and its constructors cannot be
+            // tallied separately because `checkConstructor` runs inside the
+            // parameter telescope.
+            a::Declaration::DataDef(d) => {
+                let r = run_unit(tc, |tc| {
+                    crate::rules::data::check_data_def(
+                        tc,
+                        &d.info,
+                        &d.name,
+                        d.positivity_check,
+                        d.universe_check,
+                        &d.params,
+                        &d.constructors,
+                    )
+                });
+                self.tally.outcomes.push(match r {
+                    Ok(()) => Outcome::Ok,
+                    Err(e) => Outcome::of(&e),
+                });
             }
-            a::Declaration::DataDef(_) => self.tally.skipped.push("parameterised data definition"),
             a::Declaration::RecDef(_) => self.tally.skipped.push("record definition"),
             a::Declaration::Field(_) => self.tally.skipped.push("record field"),
             a::Declaration::Apply(_) => self.tally.skipped.push("module application"),
@@ -222,27 +233,6 @@ impl Driver {
         });
     }
 
-    /// A data constructor: the same as a signature, but registered as a
-    /// `Constructor` so that `inferHead`'s `A.Con` case can find it.
-    fn constructor(
-        &mut self,
-        tc: &mut Tc<'_>,
-        data: &a::name::QName,
-        name: &a::name::QName,
-        ty: &a::Expr,
-    ) {
-        let r = run_unit(tc, |tc| {
-            crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, ty))
-        });
-        match r {
-            Ok(t) => {
-                self.tally.outcomes.push(Outcome::Ok);
-                add_constructor(tc, data, name, t);
-            }
-            Err(e) => self.tally.outcomes.push(Outcome::of(&e)),
-        }
-    }
-
     /// A signature whose type is `telescope → ty`, as `data`/`record`
     /// signatures are: `Rules/Decl.hs`'s `checkSig`.
     fn signature_tel(
@@ -255,7 +245,9 @@ impl Driver {
         ty: &a::Expr,
     ) {
         let r = run_unit(tc, |tc| {
-            crate::rules::decl::check_sig(tc, kind, erased, name, gtel, ty)
+            crate::rules::decl::check_sig(tc, kind, erased, name, gtel, ty)?;
+            repair_n_pars(tc, name, &gtel.telescope);
+            Ok(())
         });
         self.tally.outcomes.push(match r {
             Ok(()) => Outcome::Ok,
@@ -263,7 +255,13 @@ impl Driver {
         });
     }
 
-    /// Check a clause whose left-hand side is only variables.
+    /// Check a clause: `Rules/LHS.hs` for the left, `checkExpr` for the right.
+    ///
+    /// This used to accept only left-hand sides that were nothing but
+    /// variables, and to bind them with a hand-rolled `bind_and_check`.  Both
+    /// are gone: [`crate::rules::lhs::check_left_hand_side`] does the whole
+    /// job, so a clause with constructor, literal, dot, as- or absurd patterns
+    /// is now a checkable unit — and an omitted right-hand side is one too.
     fn clause(&mut self, tc: &mut Tc<'_>, name: &a::name::QName, c: &a::Clause) {
         let a::LHSCore::LHSHead { pats, .. } = &c.lhs.core else {
             self.tally.skipped.push("copattern or with clause");
@@ -273,83 +271,103 @@ impl Driver {
             self.tally.skipped.push("where block");
             return;
         }
-        let a::RHS::RHS(rhs) = &c.rhs else {
-            self.tally.skipped.push("absurd/with/rewrite right-hand side");
-            return;
-        };
-        let mut vars: Vec<&a::BindName> = Vec::new();
-        for p in pats {
-            match &p.thing.thing {
-                a::Pattern::VarP(x) => vars.push(x),
-                _ => {
-                    self.tally.skipped.push("non-variable pattern");
-                    return;
-                }
-            }
-        }
         let qid = tc.st.terms.intern_qname(name.clone());
         let Some(ty) = tc.st.def_id(qid).and_then(|d| tc.st.definition(d)).map(|d| d.ty.get())
         else {
             self.tally.skipped.push("clause with no checked signature");
             return;
         };
-        let r = run_unit(tc, |tc| bind_and_check(tc, &vars, ty, &rhs.expr));
+        let ps = pats.clone();
+        let r = match &c.rhs {
+            a::RHS::RHS(rhs) => {
+                let e = rhs.expr.clone();
+                run_unit(tc, |tc| {
+                    crate::rules::lhs::check_left_hand_side(tc, &ps, ty, |tc, res| {
+                        if res.has_absurd {
+                            // `AbsurdPatternRequiresNoRHS` upstream.
+                            return crate::rules::generic_error(
+                                tc,
+                                "The right-hand side must be omitted \
+                                 when there is an absurd pattern",
+                            );
+                        }
+                        crate::rules::lhs::bind_as_patterns(tc, &res.as_bindings, |tc| {
+                            term::check_expr(tc, &e, res.target)
+                        })
+                        .map(|_| ())
+                    })
+                })
+            }
+            a::RHS::AbsurdRHS => run_unit(tc, |tc| {
+                crate::rules::lhs::check_left_hand_side(tc, &ps, ty, |tc, res| {
+                    if res.has_absurd {
+                        Ok(())
+                    } else {
+                        // `AbsurdPatternRequiresAbsurdClause` upstream.
+                        crate::rules::generic_error(
+                            tc,
+                            "No pattern matching or absurd pattern in this clause",
+                        )
+                    }
+                })
+            }),
+            _ => {
+                self.tally.skipped.push("with/rewrite right-hand side");
+                return;
+            }
+        };
         self.tally.outcomes.push(match r {
-            Ok(_) => Outcome::Ok,
+            Ok(()) => Outcome::Ok,
             Err(e) => Outcome::of(&e),
         });
     }
 }
 
-/// Peel `vars.len()` `Pi`s off `ty`, bind them, and check the body.
-fn bind_and_check(
-    tc: &mut Tc<'_>,
-    vars: &[&a::BindName],
-    ty: Type,
-    body: &a::Expr,
-) -> TCM<crate::syntax_internal::TermId> {
-    let Some((x, rest)) = vars.split_first() else {
-        return term::check_expr(tc, body, ty);
-    };
-    let b = crate::reduce::whnf(tc, ty.term)?;
-    let Term::Pi(d, cod) = tc.st.terms.term(b.ignore()) else {
-        return Err(TCErr::NotImplemented("clause with more patterns than Pis"));
-    };
-    let di = tc.st.terms.dom(d).info;
-    let dh = tc.st.terms.arg_info(di).hiding;
-    // `insertImplicitPatterns`: a visible pattern variable does not match a
-    // hidden domain, so the binder is inserted.  Upstream does this in
-    // `Rules/LHS.hs`, which is not in this wave; the inserted binder has no
-    // source name, so the right-hand side cannot mention it.
-    if agda_syntax::common::not_visible(&dh) {
-        let name = cod.name;
-        let cod_ty = term::body_of(tc, cod);
-        let v = crate::rules::add_context_var(
-            tc,
-            None,
-            crate::monad::context::CxEntry { name, dom: d },
-            |tc| bind_and_check(tc, vars, cod_ty, body),
-        )?;
-        return Ok(tc
-            .st
-            .terms
-            .lam(Tier::Scratch, di, crate::syntax_internal::Abs::abs(name, v)));
-    }
-    let n = x.un_bind();
-    let s = agda_utils::intern(&n.to_arg_name());
-    let cod_ty = term::body_of(tc, cod);
-    let v = crate::rules::add_context_var(
-        tc,
-        Some(n.id),
-        crate::monad::context::CxEntry { name: s, dom: d },
-        |tc| bind_and_check(tc, rest, cod_ty, body),
-    )?;
-    Ok(tc
-        .st
-        .terms
-        .lam(Tier::Scratch, di, crate::syntax_internal::Abs::abs(s, v)))
-}
 
+/// Set `Defn::DataOrRecSig`'s `n_pars` to the length of the signature's
+/// parameter telescope.
+///
+/// # Why this is here at all
+///
+/// `decl::check_axiom` registers a `data`/`record` signature as
+/// `Defn::DataOrRecSig { n_pars: 0 }` unconditionally.  Upstream's `checkAxiom`
+/// gets `npars` from `checkGeneralizeTelescope`:
+///
+/// ```haskell
+/// Just gentel -> checkGeneralizeTelescope kind gentel $ \ genParams ptel -> do
+///   t <- workOnTypes $ isType_ e
+///   return (genParams, size ptel, abstract ptel t)
+/// ```
+///
+/// — `size ptel`, the *whole* parameter telescope, not just the generalised
+/// part.  With it pinned to 0, `data::check_data_def` rejects every
+/// parameterised data type with "Unexpected parameter", and `Rules/LHS.hs` can
+/// then never split on one.
+///
+/// `rules/decl.rs` is owned by another change this session, so the fix is not
+/// applied there; this is the measuring instrument compensating, and it should
+/// be deleted the moment `check_axiom` is corrected.  It re-registers rather
+/// than patches because [`crate::monad::state::DefnPatch`] has no variant for
+/// this field — and it re-registers by **cloning the definition
+/// `check_axiom` already made**, so the `modality` it computed is carried over
+/// rather than invented.
+fn repair_n_pars(tc: &mut Tc<'_>, name: &a::name::QName, tel: &[a::TypedBinding]) {
+    let n_pars = crate::rules::data::sig_n_pars(tel);
+    if n_pars == 0 {
+        return;
+    }
+    let qid = tc.st.terms.intern_qname(name.clone());
+    let Some(did) = tc.st.def_id(qid) else { return };
+    let Some(def) = tc.st.definition(did) else {
+        return;
+    };
+    if !matches!(def.the_def, Defn::DataOrRecSig { .. }) {
+        return;
+    }
+    let mut d = def.clone();
+    d.the_def = Defn::DataOrRecSig { n_pars };
+    tc.st.add_definition(d);
+}
 /// Run one checkable unit inside its own problem, so that a failure does not
 /// poison the next one, and so that constraints it left behind are attributed
 /// to it.
@@ -370,75 +388,6 @@ fn run_unit<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> TCM<T>
     }
     tc.env = saved_env;
     r
-}
-
-/// Put a checked constructor signature into the signature table.
-///
-/// The `add_axiom` that used to live here is gone: `decl::check_axiom` does it
-/// now, and has to, because it is what populates `Definition::modality`.
-/// Constructors still go through here because `Rules/Data.hs` is not ported.
-fn add_constructor(tc: &mut Tc<'_>, data: &a::name::QName, name: &a::name::QName, ty: Type) {
-    let qid = tc.st.terms.intern_qname(name.clone());
-    let data_name = tc.st.terms.intern_qname(data.clone());
-    let src_con = tc.st.terms.intern_con_head(crate::syntax_internal::ConHead {
-        name: qid,
-        data_record: agda_syntax::common::DataOrRecord::IsData,
-        inductive: agda_syntax::common::Induction::Inductive,
-        fields: Box::new([]),
-    });
-    let arity = {
-        let mut n = 0u32;
-        let mut t = ty;
-        while let Term::Pi(_, cod) = tc.st.terms.term(t.term) {
-            n += 1;
-            t = cod.body;
-        }
-        n
-    };
-    add_def(
-        tc,
-        name,
-        ty,
-        Defn::Constructor(Box::new(crate::monad::state::ConstructorData {
-            n_pars: 0,
-            arity,
-            src_con,
-            data_name,
-            abstr: crate::monad::state::IsAbstract::ConcreteDef,
-            inductive: agda_syntax::common::Induction::Inductive,
-            comp: None,
-            proj: None,
-            forced: Box::new([]),
-            erased: None,
-            erasure: false,
-        })),
-    );
-}
-
-fn add_def(tc: &mut Tc<'_>, name: &a::name::QName, ty: Type, the_def: Defn) {
-    let qid = tc.st.terms.intern_qname(name.clone());
-    let ty = tc.st.terms.promote_ty(ty);
-    let mutual = tc.st.new_mutual_block();
-    tc.st.add_definition(Definition {
-        name: qid,
-        ty,
-        modality: agda_syntax::common::default_modality(),
-        polarity: Box::new([]),
-        arg_occurrences: Vec::new(),
-        generalized_params: Box::new([]),
-        display: Box::new([]),
-        mutual,
-        compiled_rep: None,
-        instance: None,
-        copy: false,
-        matchable: Default::default(),
-        no_compilation: false,
-        injective: false,
-        copattern_lhs: false,
-        blocked: Blocker::never(),
-        language: Language::WithoutK,
-        the_def,
-    });
 }
 
 /* -------------------------------------------------------------------------- */
