@@ -3047,6 +3047,13 @@ impl<S: TokenSource> Parser<S> {
                     | Keyword::KwNoEta
             ),
             Token::TokSymbol(Sym::SymOpenPragma, _) => true,
+            // Upstream `Parser.y:1313`:
+            //   `Declaration : .. | Attributes1 LHS WHS RHS WhereClause`
+            // so an attribute starts a declaration.  Omitting this did not
+            // produce a parse error -- it silently ENDED the layout block, so
+            // `postulate { @0 A : Set }` parsed as an empty postulate and the
+            // declaration vanished from the tree.
+            Token::TokSymbol(Sym::SymAs, _) => true,
             _ => false,
         })
     }
