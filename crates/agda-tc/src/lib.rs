@@ -12,4 +12,8 @@
 //! the single abstract-machine evaluator — is specified in
 //! `docs/TYPECHECKER-DESIGN.md`.  Read it before adding a module here.
 
+pub mod compiled_clause;
+pub mod free;
+pub mod positivity;
+pub mod pretty;
 pub mod syntax_internal;
