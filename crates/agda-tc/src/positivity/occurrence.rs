@@ -233,7 +233,27 @@ pub fn modal_polarity_to_occurrence(p: ModalPolarity) -> Occurrence {
 /// be shared between two *sibling* paths without an `Rc`. Positivity errors
 /// are rare and each one keeps exactly one path, so that is not worth an
 /// atomic refcount.
-#[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// # Amendment, Wave 4: the sharing argument no longer holds, and the derived
+/// traversals were unsound at depth
+///
+/// The paragraph above is right that a `Vec<Step>` would be quadratic *if* the
+/// path were extended one step at a time as the checker descends.  It is not,
+/// any more: `positivity::analysis::PathArena` does the sharing, storing
+/// `(parent, step)` pairs and handing the traversal a four-byte handle, and an
+/// `OccursPath` is materialised exactly once — complete — at the moment an edge
+/// is recorded.  So the `Box` chain buys nothing it is still paying for, and a
+/// `Vec<Step>` would now be strictly better.  It is left alone because it is
+/// the shape upstream has and because `pretty.rs` renders it; see the port
+/// notes.
+///
+/// What *was* a defect, and is fixed below: [`OccursPath::steps`] and
+/// [`OccursPath::depth`] were written iteratively, but `Clone`, `PartialEq` and
+/// — worst — `Drop` were derived, and derived glue on a `Box` chain recurses.
+/// A path 200 000 steps deep overflowed the stack when it went out of scope.
+/// Path depth follows the nesting depth of a *normalised* type, so it is
+/// user-controlled; all three are now explicit loops.
+#[derive(Eq, Debug)]
 pub enum OccursPath {
     Root,
     /// To the left of an arrow.
@@ -307,6 +327,59 @@ pub enum Step {
 }
 
 impl OccursPath {
+    /// Rebuild a path from its [`OccursPath::steps`], root first.
+    ///
+    /// The inverse of [`OccursPath::steps`], and the only constructor anything
+    /// outside this module should need.
+    #[must_use]
+    pub fn from_steps(steps: &[Step]) -> OccursPath {
+        let mut path = OccursPath::Root;
+        for &s in steps {
+            let b = Box::new(path);
+            path = match s {
+                Step::LeftOfArrow => OccursPath::LeftOfArrow(b),
+                Step::DefArg(q, i) => OccursPath::DefArg(b, q, i),
+                Step::MutDefArg(q, i) => OccursPath::MutDefArg(b, q, i),
+                Step::UnderInf => OccursPath::UnderInf(b),
+                Step::VarArg(i, o) => OccursPath::VarArg(b, i, o),
+                Step::MetaArg => OccursPath::MetaArg(b),
+                Step::ConArgType(q) => OccursPath::ConArgType(b, q),
+                Step::IndArgType(q) => OccursPath::IndArgType(b, q),
+                Step::ConEndpoint(q) => OccursPath::ConEndpoint(b, q),
+                Step::InClause(i) => OccursPath::InClause(b, i),
+                Step::Matched => OccursPath::Matched(b),
+                Step::InIndex => OccursPath::InIndex(b),
+                Step::InSort => OccursPath::InSort(b),
+                Step::InDefOf(q) => OccursPath::InDefOf(b, q),
+            };
+        }
+        path
+    }
+
+    /// The tail of this path, or `None` at [`OccursPath::Root`].
+    ///
+    /// `&mut` because the only callers are [`Drop`] and the iterative
+    /// traversals, which need to move values out of the chain.
+    fn tail_mut(&mut self) -> Option<&mut OccursPath> {
+        match self {
+            OccursPath::Root => None,
+            OccursPath::LeftOfArrow(t)
+            | OccursPath::DefArg(t, _, _)
+            | OccursPath::MutDefArg(t, _, _)
+            | OccursPath::UnderInf(t)
+            | OccursPath::VarArg(t, _, _)
+            | OccursPath::MetaArg(t)
+            | OccursPath::ConArgType(t, _)
+            | OccursPath::IndArgType(t, _)
+            | OccursPath::ConEndpoint(t, _)
+            | OccursPath::InClause(t, _)
+            | OccursPath::Matched(t)
+            | OccursPath::InIndex(t)
+            | OccursPath::InSort(t)
+            | OccursPath::InDefOf(t, _) => Some(t),
+        }
+    }
+
     /// The steps of the path, **root first** — the order upstream's `Show`
     /// prints them in.
     pub fn steps(&self) -> Vec<Step> {
@@ -362,6 +435,84 @@ impl OccursPath {
             n += 1;
         }
     }
+}
+
+/// An iterative `Drop`, because the derived one recurses down the `Box` chain
+/// and a deep path is a stack overflow.
+///
+/// The loop repeatedly pulls the *grandchild* up into `self`'s own tail slot,
+/// shortening the chain by one and leaving behind a one-cell shell whose tail
+/// is [`OccursPath::Root`].  Dropping such a shell re-enters this function, but
+/// it takes the `Root` early return immediately, so the recursion depth is a
+/// constant rather than the length of the chain.
+///
+/// `#![forbid(unsafe_code)]` rules out the usual "move the `Box` out" idiom, so
+/// this is the shape that works without a placeholder allocation per step.
+impl Drop for OccursPath {
+    fn drop(&mut self) {
+        loop {
+            let Some(tail) = self.tail_mut() else { return };
+            // A tail that is already `Root` means the remaining glue is O(1).
+            let Some(grandchild_slot) = tail.tail_mut() else {
+                return;
+            };
+            let grandchild = std::mem::replace(grandchild_slot, OccursPath::Root);
+            // `*tail` is now a shell with a `Root` tail; replacing it drops it
+            // through the early return above.
+            let _ = std::mem::replace(tail, grandchild);
+        }
+    }
+}
+
+/// An iterative `Clone`, for the same reason.
+///
+/// Goes through [`OccursPath::steps`], which allocates one `Vec` — cheaper
+/// than the chain of `Box`es it is about to build anyway.
+impl Clone for OccursPath {
+    fn clone(&self) -> OccursPath {
+        OccursPath::from_steps(&self.steps())
+    }
+}
+
+/// An iterative `PartialEq`, for the same reason.
+///
+/// Walks both chains in lockstep and stops at the first difference, so it does
+/// not allocate and does not run the whole length when the paths differ early.
+impl PartialEq for OccursPath {
+    fn eq(&self, other: &OccursPath) -> bool {
+        let (mut a, mut b) = (self, other);
+        loop {
+            match (step_and_tail(a), step_and_tail(b)) {
+                (None, None) => return true,
+                (Some((sa, ta)), Some((sb, tb))) if sa == sb => {
+                    a = ta;
+                    b = tb;
+                }
+                _ => return false,
+            }
+        }
+    }
+}
+
+/// The outermost [`Step`] and the rest, or `None` at [`OccursPath::Root`].
+fn step_and_tail(p: &OccursPath) -> Option<(Step, &OccursPath)> {
+    Some(match p {
+        OccursPath::Root => return None,
+        OccursPath::LeftOfArrow(t) => (Step::LeftOfArrow, t),
+        OccursPath::DefArg(t, q, i) => (Step::DefArg(*q, *i), t),
+        OccursPath::MutDefArg(t, q, i) => (Step::MutDefArg(*q, *i), t),
+        OccursPath::UnderInf(t) => (Step::UnderInf, t),
+        OccursPath::VarArg(t, i, o) => (Step::VarArg(*i, *o), t),
+        OccursPath::MetaArg(t) => (Step::MetaArg, t),
+        OccursPath::ConArgType(t, q) => (Step::ConArgType(*q), t),
+        OccursPath::IndArgType(t, q) => (Step::IndArgType(*q), t),
+        OccursPath::ConEndpoint(t, q) => (Step::ConEndpoint(*q), t),
+        OccursPath::InClause(t, i) => (Step::InClause(*i), t),
+        OccursPath::Matched(t) => (Step::Matched, t),
+        OccursPath::InIndex(t) => (Step::InIndex, t),
+        OccursPath::InSort(t) => (Step::InSort, t),
+        OccursPath::InDefOf(t, q) => (Step::InDefOf(*q), t),
+    })
 }
 
 /// `OccursWhere`: a range and the path that reached it.
@@ -707,6 +858,65 @@ mod tests {
     }
 
     /* -- Paths ----------------------------------------------------------- */
+
+    /// A 200 000-step path must be constructible, comparable, clonable and —
+    /// the one that actually broke — **droppable** without the Rust stack.
+    ///
+    /// The derived `Drop`, `Clone` and `PartialEq` on a `Box` chain all recurse
+    /// once per link.  `steps`/`depth` were written as loops from the start,
+    /// which is presumably why this went unnoticed: the three that recursed are
+    /// the three nobody writes by hand.  Path depth follows the nesting depth
+    /// of a normalised type, so it is user-controlled and this was reachable.
+    #[test]
+    fn a_deep_path_is_iterative_in_every_traversal() {
+        let deep = || OccursPath::from_steps(&vec![Step::LeftOfArrow; 200_000]);
+
+        let p = deep();
+        assert_eq!(p.depth(), 200_000);
+        assert_eq!(p.steps().len(), 200_000);
+
+        // Clone.
+        let cloned = p.clone();
+        assert_eq!(cloned.depth(), 200_000);
+
+        // PartialEq, on two paths that are equal all the way down.
+        assert!(p == cloned);
+
+        // And inequality, which must not walk further than the difference.
+        let mut other = vec![Step::LeftOfArrow; 200_000];
+        other[0] = Step::InIndex;
+        assert!(p != OccursPath::from_steps(&other));
+
+        // Drop: all of these go out of scope here, which is what overflowed.
+        drop(p);
+        drop(cloned);
+        drop(deep());
+    }
+
+    /// `from_steps` is the inverse of `steps`.
+    #[test]
+    fn from_steps_inverts_steps() {
+        let all = [
+            Step::LeftOfArrow,
+            Step::DefArg(q(1), 0),
+            Step::MutDefArg(q(2), 1),
+            Step::UnderInf,
+            Step::VarArg(2, Occurrence::JustNeg),
+            Step::MetaArg,
+            Step::ConArgType(q(3)),
+            Step::IndArgType(q(4)),
+            Step::ConEndpoint(q(5)),
+            Step::InClause(3),
+            Step::Matched,
+            Step::InIndex,
+            Step::InSort,
+            Step::InDefOf(q(6)),
+        ];
+        let p = OccursPath::from_steps(&all);
+        assert_eq!(p.steps(), all.to_vec());
+        assert_eq!(p.depth(), all.len());
+        assert_eq!(OccursPath::from_steps(&[]), OccursPath::Root);
+    }
 
     #[test]
     fn steps_come_out_root_first() {
