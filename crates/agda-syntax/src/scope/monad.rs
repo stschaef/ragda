@@ -93,12 +93,13 @@ use crate::concrete::name::{IsNoName, Name as CName, QName as CQName, Suffix as 
 use crate::concrete::{ImportDirective as CImportDirective, Set1};
 use crate::fixity::{Fixity_, Precedence, PrecedenceStack};
 use crate::notation::{merge_notations, names_to_notation, NewNotation};
-use crate::position::{HasRange, Range, SetRange};
+use crate::position::{HasRange, KillRange, Range, SetRange};
 use crate::scope::base::{
     local_name_space, merge_scope, AmbiguousNameReason, BindingSource, ImportDirectiveProblem,
-    KindsOfNames, List2, LocalVar, LocalVars, NameMapEntry, NameSpaceId, ResolvedName, Scope,
-    ScopeInfo,
+    KindsOfNames, List2, LocalVar, LocalVars, ModulesInScope, NameMapEntry, NameSpace, NameSpaceId,
+    NamesInScope, ResolvedName, Scope, ScopeInfo,
 };
+use crate::abstract_syntax::ScopeCopyInfo;
 use crate::scope::base::UnusedImportsState;
 use crate::top_level_module_name::boot::ModuleNameHash;
 use agda_utils::List1;
@@ -1417,21 +1418,210 @@ impl<'a> ScopeM<'a> {
         self.recompute_inverse_scope();
     }
 
-    /// `copyScope`.
+    /// `copyScope`: create a new scope with the given name from an old scope.
     ///
-    /// **Not ported.**  `copyScope` (170 lines upstream) freshens every name
-    /// of a module's scope so that `module M' = M args` gets its own copies,
-    /// and returns the `ScopeCopyInfo` the type checker needs to relate them.
-    /// Until it lands, a module application binds the new module name to the
-    /// *old* module's scope: names resolve, but they resolve to the original
-    /// `QName`s, so the type checker would instantiate the wrong telescope.
-    /// Every caller records that by returning an empty
-    /// [`crate::abstract_syntax::ScopeCopyInfo`].
-    pub fn copy_scope(&mut self, _oldc: &CQName, new: ModuleName, s: Scope) -> Scope {
+    /// Every public name of the old scope is given a fresh [`NameId`] under the
+    /// new module, and the renamings are returned as a
+    /// [`crate::abstract_syntax::ScopeCopyInfo`] so that the type checker can relate
+    /// the copies to their originals.
+    pub fn copy_scope(
+        &mut self,
+        oldc: &CQName,
+        new0: ModuleName,
+        s: Scope,
+    ) -> (Scope, ScopeCopyInfo) {
+        let mut memo = ScopeMemo::default();
+        let s = drop_record_constructor_pseudo_name(s);
+        let s = self.copy_scope_go(&new0, &new0, s, &mut memo);
+        let oldc = oldc.clone();
+        let s = s.in_scope_because(move |w| WhyInScope::Applied(oldc.clone(), Box::new(w)));
+        (s, memo.into_scope_copy_info())
+    }
+
+    /// `copy` of `copyScope`.
+    fn copy_scope_go(
+        &mut self,
+        new0: &ModuleName,
+        new: &ModuleName,
+        s: Scope,
+        memo: &mut ScopeMemo,
+    ) -> Scope {
+        let s0 = self.named_scope(new);
+        let old = s.name.clone();
+        let rnew = new.range();
+        let new_ = new.clone().kill_range();
+
+        // Delete private names, then copy names and modules.  The `inScope`
+        // sets and name parts are recomputed rather than copied.
+        let mut s = s.set_name_space(NameSpaceId::PrivateNS, NameSpace::empty());
+        for nsid in NameSpaceId::ALL {
+            let ns = std::mem::take(&mut s.name_spaces[nsid.index()]);
+            let mut names = NamesInScope::new();
+            for (x, ds) in ns.names {
+                let mut out = Vec::with_capacity(ds.len());
+                for d in ds {
+                    // Pattern synonyms are simply aliased, not renamed.
+                    if d.kind == KindOfName::PatternSynName {
+                        out.push(d);
+                        continue;
+                    }
+                    let y = self.copy_scope_ren_name_for(
+                        new0, &old, &new_, &rnew, &x, &d.name, memo,
+                    );
+                    out.push(AbstractName { name: y, ..d });
+                }
+                names.insert(
+                    x,
+                    List1::from_vec(out).expect("a non-empty list stays non-empty"),
+                );
+            }
+            let mut modules = ModulesInScope::new();
+            for (x, ms) in ns.modules {
+                let mut out = Vec::with_capacity(ms.len());
+                for m in ms {
+                    let y = self.copy_scope_ren_mod(new0, &old, &new_, true, &m.name, memo);
+                    out.push(AbstractModule { name: y, ..m });
+                }
+                modules.insert(
+                    x,
+                    List1::from_vec(out).expect("a non-empty list stays non-empty"),
+                );
+            }
+            s.name_spaces[nsid.index()] = NameSpace {
+                names,
+                modules,
+                ..ns_empty()
+            };
+        }
+        let s = s.recompute_in_scope_sets().recompute_name_parts();
+        // Fix name and parent.
         Scope {
-            name: new,
+            name: s0.name,
+            parents: s0.parents,
             ..s
         }
+    }
+
+    /// `renNameFor` of `copyScope`.
+    ///
+    /// The pseudo-name `constructor` bound in a record module is only an alias
+    /// for the record constructor; reuse the existing copy rather than making a
+    /// second one.
+    #[allow(clippy::too_many_arguments)]
+    fn copy_scope_ren_name_for(
+        &mut self,
+        new0: &ModuleName,
+        old: &ModuleName,
+        new_: &ModuleName,
+        rnew: &Range,
+        x: &CName,
+        y: &QName,
+        memo: &mut ScopeMemo,
+    ) -> QName {
+        if *x == record_constructor_pseudo_name() {
+            if let Some(ys) = memo.names.get(y) {
+                return ys.head().clone();
+            }
+        }
+        self.copy_scope_ren_name(new0, old, new_, rnew, y, memo)
+    }
+
+    /// `renName` of `copyScope`: change a binding `M.x -> old.M'.y` to
+    /// `M.x -> new.M'.y`.
+    fn copy_scope_ren_name(
+        &mut self,
+        new0: &ModuleName,
+        old: &ModuleName,
+        new_: &ModuleName,
+        rnew: &Range,
+        x: &QName,
+        memo: &mut ScopeMemo,
+    ) -> QName {
+        // Issue #1985: a re-exported name cannot use `new'` as its module,
+        // since that has the wrong telescope; copy it to a fresh module
+        // instead.  Do not copy recursively here — we only know that the
+        // current name `x` should be copied.
+        let m = if x.is_in_module(old) {
+            new_.clone()
+        } else {
+            self.copy_scope_ren_mod(new0, old, new_, false, &x.module_name, memo)
+        };
+        // Issue #1619: names copied by a module macro get the new module
+        // name's range as their declaration range.
+        let y = QName::new(m, self.refresh_name(&x.name)).set_range(rnew.clone());
+        memo.names
+            .entry(x.clone())
+            .and_modify(|ys| ys.push(y.clone()))
+            .or_insert_with(|| List1::singleton(y.clone()));
+        y
+    }
+
+    /// `renMod'` of `copyScope`.
+    fn copy_scope_ren_mod(
+        &mut self,
+        new0: &ModuleName,
+        old: &ModuleName,
+        new_: &ModuleName,
+        rec: bool,
+        x: &ModuleName,
+        memo: &mut ScopeMemo,
+    ) -> ModuleName {
+        // Issue #1607: if we have already copied this module, return the copy.
+        match memo.modules.get(x) {
+            Some((y, false)) if rec => {
+                let y = y.clone();
+                memo.modules.insert(x.clone(), (y.clone(), true));
+                self.copy_scope_copy_rec(new0, x, &y, memo);
+                return y;
+            }
+            Some((y, _)) => return y.clone(),
+            None => {}
+        }
+        // Issue #1985: a re-exported module is put at the top level, so that
+        // all names `M.f` share the argument telescope of `M`.
+        let new_m: &[Name] = if x.is_lt_child_module_of(old) {
+            new_.to_list()
+        } else {
+            new0.to_list()
+        };
+        let Some(last) = x.to_list().last() else {
+            return x.clone();
+        };
+        let mut v = new_m.to_vec();
+        v.push(self.refresh_name(last));
+        let y = ModuleName::from_list(v);
+        // Issue #1597: do not copy a module over itself, that would just empty
+        // it of its contents.
+        if *x == y {
+            return x.clone();
+        }
+        memo.modules.insert(x.clone(), (y.clone(), rec));
+        self.create_module(None, y.clone());
+        // The contents of included modules are copied recursively.
+        if rec {
+            self.copy_scope_copy_rec(new0, x, &y, memo);
+        }
+        y
+    }
+
+    /// `copyRec` of `copyScope`.
+    fn copy_scope_copy_rec(
+        &mut self,
+        new0: &ModuleName,
+        x: &ModuleName,
+        y: &ModuleName,
+        memo: &mut ScopeMemo,
+    ) {
+        let s0 = self.named_scope(x);
+        let s = self.with_current_module(y.clone(), |sm| sm.copy_scope_go(new0, y, s0, memo));
+        self.modify_named_scope(y, |_| s);
+    }
+
+    /// `refresh` of `copyScope`: the same name with a fresh [`NameId`].
+    fn refresh_name(&mut self, x: &Name) -> Name {
+        let mut y = x.clone();
+        y.id = self.fresh_name_id();
+        y
     }
 
     /* -- annotations ------------------------------------------------------ */
@@ -1563,6 +1753,37 @@ fn strip_suffix(x: &CQName) -> Option<(CQName, CSuffix)> {
     let mut base = x.clone();
     *base.name_mut() = last.clone().set_suffix(None);
     Some((base, s))
+}
+
+/// `ScopeMemo`: what [`ScopeM::copy_scope`] has copied so far.
+#[derive(Debug, Default)]
+struct ScopeMemo {
+    /// `memoNames`.
+    names: BTreeMap<QName, List1<QName>>,
+    /// `memoModules`.  The flag records whether the module was copied
+    /// *recursively*: re-exported modules (issue #1985) are created without
+    /// their contents, and may have to be filled in later.
+    modules: BTreeMap<ModuleName, (ModuleName, bool)>,
+}
+
+impl ScopeMemo {
+    /// `memoToScopeInfo`.
+    fn into_scope_copy_info(self) -> ScopeCopyInfo {
+        ScopeCopyInfo {
+            names: self.names,
+            modules: self
+                .modules
+                .into_iter()
+                .map(|(k, (v, _))| (k, List1::singleton(v)))
+                .collect(),
+        }
+    }
+}
+
+/// `emptyNameSpace`, spelled out so that [`ScopeM::copy_scope_go`] can use
+/// functional-record-update syntax.
+fn ns_empty() -> NameSpace {
+    NameSpace::empty()
 }
 
 /// `dropRecordConstructorPseudoName`: remove the `constructor` alias from a

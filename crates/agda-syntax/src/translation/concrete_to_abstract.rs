@@ -81,7 +81,7 @@ use crate::abstract_syntax::name::{
 };
 use crate::common::{
     default_arg_info, default_named_arg, unnamed, Access, Arg, Erased, Hiding, IsAbstract, KwRange,
-    Named, NamedArg, Null, ProjOrigin, WithHiding,
+    Named, NamedArg, Null, Origin, ProjOrigin, WithHiding,
 };
 use crate::builtin::BuiltinId;
 use crate::concrete as c;
@@ -90,7 +90,8 @@ use crate::concrete::definitions::types::NiceDeclaration as ND;
 use crate::concrete::fixity::DoWarn;
 use crate::concrete::name::{IsNoName, Name as CName, QName as CQName};
 use crate::concrete::operators::{parse_application, parse_lhs, parse_pattern, parse_pattern_syn};
-use crate::fixity::{Fixity_, Precedence};
+use crate::fixity::{Fixity_, ParenPreference, Precedence};
+use crate::notation::NotationPart;
 use crate::info::{
     default_app_info, DefInfo, ExprInfo, LHSInfo, LetInfo, MetaInfo, ModuleInfo, MutualInfo,
     PatInfo,
@@ -810,19 +811,30 @@ fn to_abstract_argument(
     Ok(Arg::new(info, Named::new(name, x)))
 }
 
-/// `toAbstractLam`.
+/// `toAbstractLam` with `ctx = TopCtx`.
 fn to_abstract_lam(
     sm: &mut ScopeM<'_>,
     r: Range,
     bs: List1<c::LamBinding>,
     body: c::Expr,
 ) -> ScopeResult<a::Expr> {
+    to_abstract_lam_ctx(sm, r, bs, body, Precedence::TopCtx)
+}
+
+/// `toAbstractLam`.
+fn to_abstract_lam_ctx(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    bs: List1<c::LamBinding>,
+    body: c::Expr,
+    ctx: Precedence,
+) -> ScopeResult<a::Expr> {
     sm.with_local_vars(|sm| {
         let mut abs = Vec::new();
         for b in bs {
             abs.extend(to_abstract_lam_binding(sm, b)?);
         }
-        let body = to_abstract_ctx(sm, Precedence::TopCtx, body)?;
+        let body = to_abstract_ctx(sm, ctx, body)?;
         let Some(abs) = List1::from_vec(abs) else {
             return Ok(body);
         };
@@ -953,7 +965,55 @@ fn to_abstract_gen_tel(
     })
 }
 
+/// `inferParenPreference`.
+fn infer_paren_preference(e: &c::Expr) -> ParenPreference {
+    match e {
+        c::Expr::Paren(..) => ParenPreference::PreferParen,
+        _ => ParenPreference::PreferParenless,
+    }
+}
+
+/// `toAbstractOpArg`.
+///
+/// An argument of an operator application can have binders, when the operator
+/// comes from a `syntax` declaration; those become lambda abstractions.
+fn to_abstract_op_arg(
+    sm: &mut ScopeM<'_>,
+    ctx: Precedence,
+    e: c::OpApp<c::Expr>,
+) -> ScopeResult<a::Expr> {
+    match e {
+        c::OpApp::Ordinary(e) => to_abstract_ctx(sm, ctx, e),
+        c::OpApp::SyntaxBindingLambda(r, b) => to_abstract_lam_ctx(sm, r, b.bindings, b.body, ctx),
+    }
+}
+
+/// One argument of an operator application after `replacePlaceholders`: either
+/// an expression inserted by section expansion (upstream's `Left`) or a
+/// concrete argument still to be translated (upstream's `Right`).
+enum OpArg {
+    /// A variable inserted for a `_` of a section.
+    Inserted(a::Expr),
+    /// A concrete argument.
+    Concrete(c::OpApp<c::Expr>),
+}
+
+impl OpArg {
+    /// `inferParenPref`.
+    fn paren_preference(&self) -> ParenPreference {
+        match self {
+            OpArg::Concrete(c::OpApp::Ordinary(e)) => infer_paren_preference(e),
+            // A variable inserted by section expansion, or a syntax lambda.
+            _ => ParenPreference::PreferParenless,
+        }
+    }
+}
+
 /// `toAbstractOpApp`.
+///
+/// Rebuilds the application from the operator's notation, so that each argument
+/// is translated in the right precedence context and so that the placeholders
+/// of a section (`_+ 1`) become lambda-bound variables.
 fn to_abstract_op_app(
     sm: &mut ScopeM<'_>,
     r: Range,
@@ -961,35 +1021,101 @@ fn to_abstract_op_app(
     ns: &c::Set1<Name>,
     args: c::OpAppArgs,
 ) -> ScopeResult<a::Expr> {
-    // Upstream `toAbstractOpApp` rebuilds the application from the notation so
-    // that sections (`_+ 1`) become lambdas.  Sections are rejected here (see
-    // the `Placeholder` arm) and everything else is an ordinary application of
-    // the operator to its arguments, in order.
-    let f = old_qname(sm, &op, Some(ns))?;
-    let mut e = f;
-    for arg in args {
-        let info = arg.info;
-        let name = arg.thing.name;
-        let x = match arg.thing.thing {
+    // `replacePlaceholders`: replace the placeholders by fresh bound variables.
+    let mut binders: Vec<a::LamBinding> = Vec::new();
+    let mut es: Vec<NamedArg<OpArg>> = Vec::new();
+    for a in args {
+        let info = a.info;
+        let name = a.thing.name;
+        match a.thing.thing {
+            crate::common::MaybePlaceholder::NoPlaceholder(_, x) => {
+                es.push(Arg::new(info, Named::new(name, OpArg::Concrete(x))));
+            }
             crate::common::MaybePlaceholder::Placeholder(_) => {
-                return Err(ScopeError::Unsupported(r, "operator section"))
+                let x = sm.fresh_abstract_name_(crate::concrete::name::simple_name("section"));
+                let mut i = info.clone();
+                i.origin = Origin::Inserted;
+                binders.push(a::mk_domain_free(Arg::new(
+                    i,
+                    unnamed(a::inserted_binder_(x.clone())),
+                )));
+                es.push(Arg::new(
+                    info,
+                    Named::new(name, OpArg::Inserted(a::Expr::Var(Box::new(x)))),
+                ));
             }
-            crate::common::MaybePlaceholder::NoPlaceholder(_, c::OpApp::Ordinary(x)) => x,
-            crate::common::MaybePlaceholder::NoPlaceholder(
-                _,
-                c::OpApp::SyntaxBindingLambda(r, _),
-            ) => {
-                return Err(ScopeError::Unsupported(
-                    r,
-                    "binding argument of a `syntax` declaration",
-                ))
-            }
+        }
+    }
+
+    // Get the notation for the operator.
+    let nota = sm.notation(&op, ns)?;
+    let fixity = nota.fixity.clone();
+    // The `VarPart`s can be thrown away: binders have already been preprocessed
+    // into `OpApp C.Expr`.
+    let parts: Vec<NotationPart> = nota
+        .notation
+        .iter()
+        .filter(|p| !p.is_binder())
+        .cloned()
+        .collect();
+    // We should be left with as many holes as we have arguments.  Upstream
+    // crashes here (`__IMPOSSIBLE__`); report it rather than panicking.
+    if parts.iter().filter(|p| p.is_a_hole()).count() != es.len() {
+        return Err(ScopeError::Unsupported(
+            r,
+            "operator application whose notation does not match its arguments",
+        ));
+    }
+
+    let f = old_qname(sm, &op, Some(ns))?;
+
+    // `left`/`inside`/`right`: the hole left of the first `IdPart` is filled in
+    // `LeftOperandCtx`, the holes in between in `InsideOperandCtx`, and the hole
+    // right of the last `IdPart` in `RightOperandCtx`.
+    let n_parts = parts.len();
+    let mut out: Vec<(ParenPreference, NamedArg<a::Expr>)> = Vec::with_capacity(es.len());
+    let mut es = es.into_iter();
+    for (i, part) in parts.into_iter().enumerate() {
+        let is_last = i + 1 == n_parts;
+        if matches!(part, NotationPart::IdPart(_)) && !is_last {
+            continue;
+        }
+        // `right _ (IdPart _) [] = return []`.
+        let Some(e) = es.next() else { break };
+        let pref = e.thing.thing.paren_preference();
+        let ctx = if is_last {
+            Precedence::RightOperandCtx(fixity.clone(), pref)
+        } else if i == 0 {
+            Precedence::LeftOperandCtx(fixity.clone())
+        } else {
+            Precedence::InsideOperandCtx
         };
-        let arg_e = to_abstract_ctx(sm, Precedence::ARGUMENT_CTX, x)?;
-        e = a::Expr::App(Box::new(a::expr::App {
-            info: default_app_info(r.clone()),
-            fun: e,
-            arg: Arg::new(info, Named::new(name, arg_e)),
+        let info = e.info;
+        let name = e.thing.name;
+        let x = match e.thing.thing {
+            OpArg::Inserted(x) => x,
+            OpArg::Concrete(x) => to_abstract_op_arg(sm, ctx, x)?,
+        };
+        out.push((pref, Arg::new(info, Named::new(name, x))));
+    }
+
+    let mut e = f;
+    for (pref, arg) in out {
+        let origin = crate::common::LensOrigin::get_origin(&arg);
+        let r = crate::position::fuse_range(&e, &arg);
+        let mut info = default_app_info(r);
+        info.origin = origin;
+        info.parens = pref;
+        e = a::Expr::App(Box::new(a::expr::App { info, fun: e, arg }));
+    }
+
+    // Prepend the generated section binders (if any).
+    let body_range = e.range();
+    for b in binders.into_iter().rev() {
+        e = a::Expr::Lam(Box::new(a::expr::Lam {
+            info: ExprInfo::new(body_range.clone()),
+            binding: b,
+            body: e,
         }));
     }
     Ok(e)
@@ -2713,6 +2839,54 @@ fn check_module_macro(
     r: Range,
     mm: crate::concrete::definitions::types::NiceModuleMacro,
 ) -> ScopeResult<a::Declaration> {
+    let m = check_module_macro_(sm, r, mm, OpenKind::TopOpenModule)?;
+    Ok(a::Declaration::Apply(Box::new(a::decl::Apply {
+        info: m.info,
+        erased: m.erased,
+        name: m.name,
+        application: m.application,
+        copy_info: m.copy_info,
+        directive: m.directive,
+    })))
+}
+
+/// `checkModuleMacro` in a `let`: `let module M' = M args`.
+///
+/// Upstream passes `A.LetApply` and `LetOpenModule`, and forces the access to
+/// be private (issue #1299).
+fn check_let_module_macro(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    mut mm: crate::concrete::definitions::types::NiceModuleMacro,
+) -> ScopeResult<a::LetBinding> {
+    mm.access = Access::PrivateAccess(KwRange::empty(), Origin::Inserted);
+    let m = check_module_macro_(sm, r, mm, OpenKind::LetOpenModule)?;
+    Ok(a::LetBinding::LetApply(Box::new(a::binding::LetApply {
+        info: m.info,
+        erased: m.erased,
+        name: m.name,
+        application: m.application,
+        copy_info: m.copy_info,
+        directive: m.directive,
+    })))
+}
+
+/// The components `checkModuleMacro` hands to its `apply` argument.
+struct ModuleMacro {
+    info: ModuleInfo,
+    erased: Erased,
+    name: ModuleName,
+    application: a::ModuleApplication,
+    copy_info: a::ScopeCopyInfo,
+    directive: a::ImportDirective,
+}
+
+fn check_module_macro_(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    mm: crate::concrete::definitions::types::NiceModuleMacro,
+    open_kind: OpenKind,
+) -> ScopeResult<ModuleMacro> {
     let (old_c, args) = match mm.application {
         c::ModuleApplication::SectionApp(_, app) => {
             // `tel M es`: the head of the `RawApp` is the module.
@@ -2742,7 +2916,7 @@ fn check_module_macro(
 
     let aname = new_module_name(sm, &mm.name)?;
     let s = sm.named_scope(&old);
-    let s = sm.copy_scope(&old_c, aname.clone(), s);
+    let (s, copy_info) = sm.copy_scope(&old_c, aname.clone(), s);
     let (adir, s) = sm.apply_import_directive_m(&old_c, &module_dir, s)?;
     sm.scope.modules.insert(aname.clone(), s);
     sm.recompute_inverse_scope();
@@ -2751,7 +2925,7 @@ fn check_module_macro(
     if opening {
         sm.open_module(
             KwRange::empty(),
-            OpenKind::TopOpenModule,
+            open_kind,
             Some(aname.clone()),
             &CQName::QName(mm.name.clone()),
             &open_dir,
@@ -2767,7 +2941,7 @@ fn check_module_macro(
     // one does not collide with it.
     sm.strip_no_names();
 
-    Ok(a::Declaration::Apply(Box::new(a::decl::Apply {
+    Ok(ModuleMacro {
         info: ModuleInfo {
             range: r,
             as_to: Range::None,
@@ -2782,9 +2956,9 @@ fn check_module_macro(
             module: old,
             args: aargs.into(),
         })),
-        copy_info: a::ScopeCopyInfo::default(),
+        copy_info,
         directive: to_abstract_import_directive(sm, &adir)?,
-    })))
+    })
 }
 
 /// `scopeCheckImport`.
