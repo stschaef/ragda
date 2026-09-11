@@ -294,79 +294,163 @@ pub struct MetaAux {
 /// ```
 ///
 /// A `Box<dyn FnOnce>` would work but is a retention hazard — the closure
-/// captures whatever it captures, invisibly — and cannot be serialised.  Only
-/// two of the six constructors carry a continuation, and in both cases the
-/// continuation comes from a small enumerable set of call sites, so the
+/// captures whatever it captures, invisibly — and cannot be serialised.  So the
 /// continuation is an explicit enum and the whole problem is plain data:
 /// storable, `Debug`-printable, serialisable, pinning nothing.
 ///
-/// # What is deferred
+/// # Where §3.6 was wrong
 ///
-/// The payload types (`A.Expr` and friends) belong to `agda-syntax`'s abstract
-/// syntax and to Wave 4's `Rules/Application.hs`.  What is frozen here is the
-/// *shape*: six data-only constructors and an explicit continuation enum.
+/// §3.6 predicted the continuation enum would be
+/// `{ Return, CoerceTo(Type), ApplyTo(Term), ConstructorAt { con, data_ty } }`.
+/// It is not.  The two call sites that actually build a `CheckArgs`
+/// continuation — `Rules/Application.hs`'s `checkHeadApplication.defaultResult'`
+/// (line 438) and `inferApplication` (line 275) — both capture the **head
+/// function** `Elims -> Term` that `inferHead` returns.  That is a *function*,
+/// not a term: a constructor head drops its parameters and a projection head
+/// drops and re-orders them, so a `Persistent<TermId>` cannot express it.  The
+/// head function therefore needs its own defunctionalisation, [`HeadApp`], and
+/// once it has one the continuation collapses to two variants that differ only
+/// in whether the result is coerced.  §3.6's `CoerceTo` and `ConstructorAt` do
+/// not occur at any call site.
+///
+/// The target type is not in the continuation either: it is already
+/// `CheckArgs::ty1`, exactly as upstream's `checkArguments` passes `t` to both
+/// `checkArgumentsE` and `k`.
 #[derive(Clone, PartialEq, Debug)]
 pub enum TypeCheckingProblem {
+    /// `CheckExpr cmp e t`.
     CheckExpr {
         cmp: crate::monad::base::Comparison,
         expr: ExprRef,
         ty: Persistent<Type>,
     },
+    /// `CheckArgs cmp eh hd args t0 t1 k`.
     CheckArgs {
         cmp: crate::monad::base::Comparison,
+        /// `ExpandHidden`: insert trailing hidden arguments?
+        expand_last: bool,
+        /// The *partially applied* head, i.e. upstream's `acFun` — the head
+        /// with the already-checked prefix applied to it, which is what
+        /// `postponeArgs` passes on as its `fun`.
         head: ExprRef,
-        args: Box<[ExprRef]>,
+        /// The arguments still to check.
+        args: ArgsRef,
+        /// `acCheckedArgs`: the spine checked before the block, which the
+        /// continuation's head must still be applied to.
+        ///
+        /// A `Box<[Elim]>` rather than an
+        /// [`Elims`](crate::syntax_internal::Elims) handle, and for the same
+        /// reason [`Constraint::ElimCmp`] is: an `Elims` is a `(start, len)`
+        /// pair into one tier's slab and a postponed problem outlives the
+        /// scratch tier.  The elements must be persistent.
+        prefix: Box<[crate::syntax_internal::Elim]>,
+        /// `t1`: the type of `head` after the checked prefix.
         ty0: Persistent<Type>,
+        /// `t`: the expected type of the whole application.
         ty1: Persistent<Type>,
         k: ArgsContinuation,
     },
+    /// `CheckProjAppToKnownPrincipalArg`.  Not ported; see [`crate::rules`].
     CheckProjAppToKnownPrincipalArg {
         expr: ExprRef,
         ty: Persistent<Type>,
     },
+    /// `CheckLambda cmp args body target`.
+    ///
+    /// Upstream's two `postpone` paths inside `checkLambda'` both *rebuild the
+    /// lambda* and post a `CheckExpr`, so the only producer of this constructor
+    /// is `splitImplicitBinderT`'s postponement, which is not ported.  The
+    /// payload is therefore the reassembled `A.Lam`, which is what a resumption
+    /// needs anyway.
     CheckLambda {
         cmp: crate::monad::base::Comparison,
-        body: ExprRef,
+        lam: ExprRef,
         target: Persistent<Type>,
     },
+    /// `DoQuoteTerm cmp et t`.  Not ported; reflection is not in this wave.
     DoQuoteTerm {
         cmp: crate::monad::base::Comparison,
         term: Persistent<TermId>,
         ty: Persistent<Type>,
     },
+    /// `DisambiguateConstructor bcd k`.
+    ///
+    /// Upstream's continuation is `ConHead -> TCM Term`, and both call sites
+    /// instantiate it with `checkConstructorApplication cmp e t · hd args`.  So
+    /// this continuation is not a separate enum at all: it *is* the application
+    /// being checked, which is already here as `expr`/`args`/`ty`.  Not ported.
     DisambiguateConstructor {
         candidates: Box<[QNameId]>,
-        k: ArgsContinuation,
+        expr: ExprRef,
+        args: ArgsRef,
+        ty: Persistent<Type>,
     },
 }
 
-/// The continuations `CheckArgs` and `DisambiguateConstructor` carry, as data.
-#[derive(Clone, PartialEq, Debug)]
+/// The head function `Elims -> Term` that `inferHead` returns, as data.
+///
+/// This is the piece §3.6 missed; see [`TypeCheckingProblem`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeadApp {
+    /// `\es -> Def x es`.
+    Def(QNameId),
+    /// `\es -> Con c ConOCon (drop n es)`: a constructor drops its parameters.
+    Con {
+        con: crate::syntax_internal::ConHeadId,
+        /// `conPars`.
+        drop_pars: u32,
+    },
+    /// ``\es -> u `applyE` es``, for a head whose term is already built — a
+    /// variable, a metavariable, or anything `inferExpr` handled.
+    Term(Persistent<TermId>),
+}
+
+/// The continuation `CheckArgs` carries, as data.
+///
+/// Two variants, one per call site in `Rules/Application.hs`.  See
+/// [`TypeCheckingProblem`] for why §3.6's four-variant guess does not match.
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ArgsContinuation {
-    /// The continuation is `return`, i.e. the elaborated term is the answer.
-    Return,
-    /// Coerce the result to a known type (`checkArguments`' commonest caller).
-    CoerceTo(Persistent<Type>),
-    /// Apply the elaborated spine to a known head.
-    ApplyTo(Persistent<TermId>),
-    /// Build a constructor application at a known data type.
-    ConstructorAt {
-        con: QNameId,
-        data_ty: Persistent<Type>,
-    },
+    /// `checkHeadApplication.defaultResult'`: apply the head to the checked
+    /// spine, then `coerce' cmp checkedTarget v t1 t`.
+    CoerceHead(HeadApp),
+    /// `inferApplication`: apply the head to the checked spine and stop —
+    /// inference has no expected type to coerce to.
+    ApplyHead(HeadApp),
 }
 
-/// A handle into `agda-syntax`'s abstract-syntax arena, so that a postponed
-/// problem holds no owned expression tree.
+impl ArgsContinuation {
+    #[must_use]
+    pub fn head(self) -> HeadApp {
+        match self {
+            ArgsContinuation::CoerceHead(h) | ArgsContinuation::ApplyHead(h) => h,
+        }
+    }
+}
+
+/// A handle into [`crate::rules::ExprArena`], so that a postponed problem holds
+/// no owned expression tree and pins no heap.
 ///
-/// # Interface request
+/// # How this became real
 ///
-/// `agda-syntax` does not currently expose such a handle; the abstract syntax
-/// is an owned tree.  Until it does this is an opaque index and the
-/// application checker will have to keep the expressions somewhere it can
-/// index.  Ask for `ExprId` before Wave 4 starts.
+/// §3.6 left this as "an opaque index" with an *interface request* attached:
+/// "`agda-syntax` does not currently expose such a handle; the abstract syntax
+/// is an owned tree.  Ask for `ExprId` before Wave 4 starts."  The request was
+/// not granted and, on inspection, should not be: making the whole abstract
+/// syntax arena-allocated would mean rewriting `ConcreteToAbstract`, and the
+/// type checker does not need it.  Instead the rules pass `&a::Expr` borrowed
+/// from the declaration being checked — no handle at all on the hot path — and
+/// intern into [`crate::rules::ExprArena`] only when a problem is actually
+/// postponed, which is rare.  The arena is append-only and is deliberately
+/// *not* journaled, so a handle stored in a meta can never dangle across a
+/// rollback.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct ExprRef(pub u32);
+
+/// A handle to an argument list (`[NamedArg A.Expr]`), for the same reason.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct ArgsRef(pub u32);
+
 
 /* -------------------------------------------------------------------------- */
 /* Constraints                                                                */
@@ -1000,6 +1084,14 @@ pub struct TCState {
     /// The context checkpoint tree.  Append-only; see
     /// [`crate::monad::context::Checkpoints`].
     pub checkpoints: Checkpoints,
+    /// **Added by Wave 4.**  The abstract expressions a postponed
+    /// [`TypeCheckingProblem`] refers to by [`ExprRef`]/[`ArgsRef`].
+    ///
+    /// Monotone and deliberately *not* journaled, like the intern tables above:
+    /// a postponed problem lives inside a metavariable and must survive any
+    /// rollback that does not also discard the metavariable, so the handles must
+    /// never be invalidated.  See [`ExprRef`].
+    pub exprs: crate::rules::ExprArena,
 
     /* -- backtrackable: journaled -------------------------------------- */
     metas: MetaStore,
@@ -1102,6 +1194,7 @@ impl TCState {
             side: SideTables::new(),
             contexts: ContextTable::new(),
             checkpoints: Checkpoints::new(),
+            exprs: crate::rules::ExprArena::new(),
             metas: MetaStore::default(),
             constraints: Constraints::default(),
             signature: Signature::default(),

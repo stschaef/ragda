@@ -591,6 +591,23 @@ pub struct TCEnv {
     pub active_problems: Option<Rc<Box<[ProblemId]>>>,
     /// `envLetBindings`.
     pub let_bindings: Option<Rc<LetBindings>>,
+    /// **Added by Wave 4.**  Which abstract [`NameId`] each context slot and
+    /// each `let` binding belongs to.
+    ///
+    /// # Why this is not in [`Context`]
+    ///
+    /// Upstream's `envContext` is `[Dom (Name, Type)]` and `getVarInfo` looks a
+    /// variable up by its `NameId`.  A [`CxEntry`] here carries only a
+    /// `Symbol`, because that is all the *reducer* and the *printer* need, and
+    /// widening it to 12 bytes would cost every context operation in the crate.
+    /// So the name↔slot correspondence lives beside the context, in the same
+    /// `Rc`-linked shape, and only the elaborator pays for it.
+    ///
+    /// It also carries `let`-bound names, which occupy no context slot at all
+    /// (upstream keeps them in `envLetBindings` and resolves them to their
+    /// *value*, not to a variable).  One stack serves both because a lookup has
+    /// to walk them interleaved to get shadowing right.
+    pub vars: Option<Rc<crate::rules::VarStack>>,
     /// `envCall`: what we are doing, for error messages.
     pub call: Option<Rc<CallNode>>,
     pub cold: Rc<ColdEnv>,
@@ -620,6 +637,7 @@ impl Default for TCEnv {
             },
             active_problems: None,
             let_bindings: None,
+            vars: None,
             call: None,
             cold: Rc::new(ColdEnv::default()),
         }
