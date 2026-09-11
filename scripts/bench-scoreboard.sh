@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BENCH="$ROOT/crates/bench/target/release/ragda-bench"
 OUT="${1:-$ROOT/crates/bench/baseline}"
 
-inputs=$(ls "$OUT"/agda-*.json "$OUT"/mikan-*.json "$OUT"/frontend-*.json 2>/dev/null)
+inputs=$(ls "$OUT"/agda-*.json "$OUT"/mikan-*.json "$OUT"/frontend-*.json "$OUT"/testsuite-*.json 2>/dev/null)
 if [ -z "$inputs" ]; then
   echo "no per-run JSON in $OUT" >&2
   exit 1
