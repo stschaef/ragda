@@ -14,6 +14,27 @@
 //! | `Monad/{Signature,MetaVars,Constraints,State}.hs` | the journaled accessors in [`state`] |
 //! | the ~40 mtl classes | nothing; they are plain functions (§2.1) |
 //!
+//! # The front end runs in `TCM` too, and §5 does not say so
+//!
+//! `Agda.Syntax.Scope.Monad` (1168 lines) and
+//! `Agda.Syntax.Translation.ConcreteToAbstract` (4219 lines) are both
+//! unported and both blocked on this interface.  **`ConcreteToAbstract` does
+//! not appear in TYPECHECKER-DESIGN §5's wave plan at all**, and there is no
+//! `Translation/` directory in the repo, so nothing in the design document
+//! constrains it — yet 5387 lines of front end will be written against
+//! [`base::Tc`].
+//!
+//! The consequence for this interface is that `TCM` must be usable by a caller
+//! that has **no signature and no metavariables**.  It is, deliberately; see
+//! the note on [`base::Tc`] and the `a_scope_checker_can_use_the_monad` test,
+//! which pins the three properties that make it so.  The intended entry point
+//! is
+//!
+//! ```text
+//! scope_check_module(tc: &mut Tc<'_>, m: &concrete::Module)
+//!     -> TCM<abstract_syntax::Module>
+//! ```
+//!
 //! # What is deliberately not here yet
 //!
 //! `Monad/{Debug,Options,Statistics,Builtin,Trace,Caching,Benchmark}.hs`.

@@ -39,7 +39,8 @@
 
 use crate::syntax_internal::arena::{loose_join, loose_under_binder, LOOSE_UNKNOWN};
 use crate::syntax_internal::{
-    Abs, AbsKind, Dom, DomId, Elim, LevelId, PlusLevel, Sort, SortId, Subst, SubstId, SubstLookup,
+    Abs, AbsKind, Dom, DomId, Elim, LevelId, LocalEquation, PlusLevel, RewDom, Sort, SortId,
+    Subst, SubstId, SubstLookup,
     Tele, TeleEntry, Telescope, Term, TermId, Terms, Tier, Type,
 };
 
@@ -570,6 +571,19 @@ pub fn apply_subst_elim(terms: &mut Terms, tier: Tier, rho: SubstId, e: Elim) ->
 }
 
 /// `applySubst` on a domain.
+///
+/// # The `@rewrite` annotation
+///
+/// A `@rewrite` domain's `rewDomRew` is documented upstream as
+///
+/// > `Nothing` iff invalidated by a substitution.
+///
+/// so substituting through one carries the equation across and **drops the
+/// directed rule**, which is exactly what makes `invalidRew`
+/// ([`Terms::dom_rew_invalid`]) mean what it says.  Getting this wrong in
+/// either direction is silent: keeping the rule would apply a rewrite rule
+/// whose variables have moved, and dropping the whole annotation would lose
+/// the fact that a rewrite was requested at all.
 pub fn apply_subst_dom(terms: &mut Terms, tier: Tier, rho: SubstId, d: DomId) -> DomId {
     let dom = *terms.dom(d);
     if rho == SubstId::ID || terms.loose_dom(d) == 0 {
@@ -578,7 +592,7 @@ pub fn apply_subst_dom(terms: &mut Terms, tier: Tier, rho: SubstId, d: DomId) ->
     let value = apply_subst_term(terms, tier, rho, dom.value);
     let sort = dom.sort.map(|s| apply_subst_sort(terms, tier, rho, s));
     let tactic = dom.tactic.map(|t| apply_subst_term(terms, tier, rho, t));
-    terms.alloc_dom(
+    let out = terms.alloc_dom(
         tier,
         Dom {
             info: dom.info,
@@ -588,7 +602,23 @@ pub fn apply_subst_dom(terms: &mut Terms, tier: Tier, rho: SubstId, d: DomId) ->
             sort,
             value,
         },
-    )
+    );
+    if let Some(rew) = terms.dom_rew(d) {
+        let eq = rew.eq.clone();
+        let moved = RewDom {
+            // The equation's own terms move with the substitution.
+            eq: LocalEquation {
+                context: eq.context,
+                lhs: apply_subst_term(terms, tier, rho, eq.lhs),
+                rhs: apply_subst_term(terms, tier, rho, eq.rhs),
+                ty: apply_subst_type(terms, tier, rho, eq.ty),
+            },
+            // Invalidated: see the note above.
+            rule: None,
+        };
+        terms.set_dom_rew(out, moved);
+    }
+    out
 }
 
 /// `applySubst` on a telescope.
@@ -1107,5 +1137,84 @@ mod tests {
         // persistent ids are valid everywhere.
         assert!(!out.is_scratch());
         t.audit_persistent_tier();
+    }
+
+    /// Substituting through a `@rewrite` domain must carry the equation across
+    /// and **invalidate the directed rule**, which is what upstream's
+    /// "`Nothing` iff invalidated by a substitution" means and what
+    /// `invalidRew` tests for.
+    #[test]
+    fn substitution_invalidates_a_rewrite_domains_rule() {
+        let (mut t, i) = setup();
+        let l = t.closed_level(Tier::Scratch, 0);
+        let s = t.univ_sort(Tier::Scratch, crate::syntax_internal::Univ::UType, l);
+        let v0 = t.var(Tier::Scratch, 0, &[]);
+        let ty = Type { sort: s, term: v0 };
+        let d = t.alloc_dom(
+            Tier::Scratch,
+            Dom {
+                info: i,
+                name: crate::syntax_internal::NamedNameId::NONE,
+                is_finite: false,
+                tactic: None,
+                sort: Some(s),
+                value: v0,
+            },
+        );
+        t.set_dom_rew(
+            d,
+            RewDom {
+                eq: LocalEquation {
+                    context: Tele::empty(),
+                    lhs: v0,
+                    rhs: v0,
+                    ty,
+                },
+                rule: Some(crate::syntax_internal::RewriteRuleId(7)),
+            },
+        );
+        assert!(!t.dom_rew_invalid(d), "the rule starts out valid");
+
+        let u = t.var(Tier::Scratch, 12, &[]);
+        let rho = parallel_s(&mut t, &[u]);
+        let d2 = apply_subst_dom(&mut t, Tier::Scratch, rho, d);
+        assert_ne!(d2, d);
+
+        // The annotation survives ...
+        let rew = t.dom_rew(d2).expect("the @rewrite annotation must survive");
+        // ... with its equation substituted ...
+        assert_eq!(rew.eq.lhs, u);
+        assert_eq!(rew.eq.rhs, u);
+        // ... and its rule dropped.
+        assert!(
+            rew.rule.is_none(),
+            "the directed rule must be invalidated by the substitution"
+        );
+        assert!(t.dom_rew_invalid(d2));
+    }
+
+    /// An ordinary domain pays nothing for the `@rewrite` side table.
+    #[test]
+    fn ordinary_domains_have_no_rewrite_entry() {
+        let (mut t, i) = setup();
+        let l = t.closed_level(Tier::Persistent, 0);
+        let s = t.univ_sort(Tier::Persistent, crate::syntax_internal::Univ::UType, l);
+        let value = t.sort_term(Tier::Persistent, s);
+        let d = t.alloc_dom(
+            Tier::Persistent,
+            Dom {
+                info: i,
+                name: crate::syntax_internal::NamedNameId::NONE,
+                is_finite: false,
+                tactic: None,
+                sort: Some(s),
+                value,
+            },
+        );
+        assert!(t.dom_rew(d).is_none());
+        assert!(!t.dom_rew_invalid(d), "no annotation is not an invalid one");
+        assert_eq!(t.rew_dom_count(), 0);
+        // And the record itself did not grow to make room for it.
+        assert_eq!(std::mem::size_of::<Dom>(), 24);
     }
 }
