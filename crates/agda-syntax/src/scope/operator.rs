@@ -344,6 +344,62 @@ pub fn con_like_kinds_with_fields() -> KindsOfNames {
     KindsOfNames::some(ks)
 }
 
+/* -------------------------------------------------------------------------- */
+/* The seam to the mixfix operator parser                                     */
+/* -------------------------------------------------------------------------- */
+
+/// A [`ScopeInfo`] is what the mixfix operator parser wants to be told about.
+///
+/// Upstream there is no trait: `Agda.Syntax.Concrete.Operators` is in `ScopeM`
+/// and calls `getOperatorScope`, `localNames` and `getDefinedNames` directly.
+/// Here `concrete::operators` is monad-free and abstracts over its scope with
+/// [`crate::concrete::operators::NotationsInScope`], so the three functions
+/// above have to be *installed*
+/// into it.  Without this impl the only implementor is the test mock inside
+/// `concrete::operators`, and [`crate::concrete::operators::parse_application`]
+/// cannot be called with a real scope at all.
+///
+/// Each method builds the [`OperatorScope`] it needs, exactly as upstream's
+/// `getOperatorScope` is re-run per call site; there is nothing cached in
+/// `ScopeM` either.
+impl crate::concrete::operators::NotationsInScope for ScopeInfo {
+    /// `osHasOps . getOperatorScope`.
+    fn has_operators(&self, names_in_expr: &BTreeSet<CQName>) -> bool {
+        get_operator_scope(names_in_expr, self).has_ops
+    }
+
+    /// `localNames`.
+    ///
+    /// The two `ExprKind`s are structurally identical; see the deviation note
+    /// on [`crate::concrete::operators::ExprKind`], which is a duplicate of
+    /// [`crate::common::ExprKind`] that should be deleted.  The match below is
+    /// what that duplication costs.
+    fn local_names(
+        &self,
+        names_in_expr: &BTreeSet<CQName>,
+        kind: crate::concrete::operators::ExprKind,
+        top: Option<&CQName>,
+    ) -> (Vec<CQName>, Vec<NewNotation>) {
+        let kind = match kind {
+            crate::concrete::operators::ExprKind::IsExpr => ExprKind::IsExpr,
+            crate::concrete::operators::ExprKind::IsPattern(d) => ExprKind::IsPattern(d),
+        };
+        local_names(kind, top, &get_operator_scope(names_in_expr, self))
+    }
+
+    /// `getDefinedNames`.
+    fn defined_names(
+        &self,
+        names_in_expr: &BTreeSet<CQName>,
+        kinds: &[KindOfName],
+    ) -> Vec<List1<NewNotation>> {
+        get_defined_names(
+            &KindsOfNames::some(kinds.iter().copied()),
+            &get_operator_scope(names_in_expr, self),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::base::{NameSpaceId, Scope};
