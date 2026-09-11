@@ -12,41 +12,7 @@ indexmap.workspace = true
 smallvec.workspace = true
 
 [features]
-# Agda 2.9.0 parity is the primary target, so the subsystems Agda has and
-# Mikan deletes are on by default.  TYPECHECKER-DESIGN.md §7: the Mikan
-# dialect is a compile-time `cfg` over whole subsystems plus optional
-# `Definition`/`Defn` fields, never a runtime branch.  Build the Mikan dialect
-# with `--no-default-features --features dialect-mikan`.
-default = ["dialect-agda"]
-
-dialect-agda = [
-    "rewriting",
-    "sized-types",
-    "erasure",
-    "polarity",
-    "guardedness",
-    "backends",
-    "agda-language-modes",
-]
-dialect-mikan = []
-
-# `Agda.TypeChecking.Rewriting.*`, `sigRewriteRules`, and `Definition.matchable`
-# — a `Set QName` *per definition*, which §7 says is worth dropping when
-# rewriting is off.
-rewriting = []
-# `Agda.TypeChecking.SizedTypes.*` and `Sort::SizeUniv`.
-sized-types = []
-# `conErased`, `conErasure`, and the erasure modality checks.
-erasure = []
-# `Agda.TypeChecking.Polarity` and `Definition.polarity`.
-polarity = []
-# Guardedness / coinduction checking.
-guardedness = []
-# `defCompiledRep`, `funTreeless`, `funStatic`: the compiler backends.
-backends = []
-# `--without-K` / `--with-K` / `--cubical` as distinct language modes, and
-# `defLanguage`.  Mikan's only mode is `--cubical`, so it has no such field.
-agda-language-modes = []
+default = []
 
 # Validate every arena read against a per-slot liveness stamp, and stop the
 # scratch tier from reusing index space, so that a handle outliving its reset
@@ -58,3 +24,16 @@ agda-language-modes = []
 # monotonically leaky by construction — never take a peak-RSS measurement from
 # a build with it on.
 arena-paranoia = []
+
+# There are deliberately **no dialect features here**.  PORTING.md's
+# dialect-support rule 3 allows a feature to gate "a `pub mod` and a call
+# site, never a field inside a `struct` or `enum`", and rejects
+# compile-time-only dialect selection outright ("kills the single binary and
+# the language server, and puts `#[cfg]` inside core enums").  The Agda/Mikan
+# forks are therefore runtime switches on `agda_tc::dialect::DialectPolicy`,
+# threaded through `TCState`.
+#
+# Features for the genuinely detachable *modules* — `TypeChecking::Rewriting`,
+# `TypeChecking::SizedTypes`, `Compiler::*`, `Rules::Positivity` — belong here
+# when those modules land, gating the `pub mod` and its call sites.  None exist
+# yet, so none are declared.

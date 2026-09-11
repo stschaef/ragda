@@ -836,7 +836,7 @@ pub fn dump_terms(terms: &Terms, ts: &[TermId]) -> Doc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::syntax_internal::{Abs, Elims, Terms};
+    use crate::syntax_internal::{Abs, Terms};
     use agda_syntax::common::{default_arg_info, ProjOrigin};
 
     fn show(m: &mut dyn MonadPretty, a: &impl PrettyTCM) -> String {

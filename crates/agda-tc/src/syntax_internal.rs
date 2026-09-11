@@ -507,6 +507,57 @@ pub struct Dom {
     pub value: TermId,
 }
 
+/// `LocalEquation' t`: an elaborated `@rewrite` equation.
+#[derive(Clone, Debug)]
+pub struct LocalEquation {
+    /// `lEqContext`.
+    pub context: Tele,
+    /// `lEqLHS`.
+    pub lhs: TermId,
+    /// `lEqRHS`.
+    pub rhs: TermId,
+    /// `lEqType`.
+    pub ty: Type,
+}
+
+/// `RewDom' t`: the `@rewrite` annotation on a function-type domain.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream this is a sixth `DomInfo` field, `domInfoRew :: Maybe (RewDom' t)`.
+/// Here it lives in a **sparse side table** keyed by [`DomId`]
+/// ([`Terms::dom_rew`]), for two reasons:
+///
+/// * `@rewrite` is an opt-in annotation, so the overwhelming majority of
+///   domains do not have one.  A sixth field would cost four bytes in *every*
+///   `Dom` — the record is 24 bytes and full — to represent something almost
+///   always absent.  This is the same "big cold record referenced by identity"
+///   treatment §1.9 gives `ArgInfo`, `Literal` and `ConHead`.
+/// * It keeps `size_of::<Dom>() == 24`, which the node-size test pins.
+///
+/// Nothing is lost: the datum is present in every build, `Dom` still *has* an
+/// `@rewrite` annotation as far as every caller is concerned, and no `#[cfg]`
+/// is involved.  Whether a `@rewrite` domain may be *created* is
+/// [`DialectPolicy::rewriting`](crate::dialect::DialectPolicy), not a feature.
+#[derive(Clone, Debug)]
+pub struct RewDom {
+    /// `rewDomEq`: the elaborated equation.
+    pub eq: LocalEquation,
+    /// `rewDomRew`: the equation as a directed rewrite rule.
+    ///
+    /// `None` **iff invalidated by a substitution**, which is upstream's
+    /// documented meaning and not merely "not computed yet": checking *against*
+    /// a `@rewrite` domain with this absent is fine, but being *inside* a
+    /// `@rewrite` context with it absent is an internal error.  See
+    /// [`Terms::dom_rew_invalid`] and the propagation note on
+    /// `substitute::apply_subst_dom`.
+    pub rule: Option<RewriteRuleId>,
+}
+
+/// A directed rewrite rule, in `Signature`'s table.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct RewriteRuleId(pub u32);
+
 impl Dom {
     /// The payload as a [`Type`].  Panics if this is a `Dom' Term Term`.
     #[inline]
@@ -1793,6 +1844,10 @@ pub struct Terms {
     /// which would gut interning for the commonest compound term in a
     /// signature.
     dom_intern: FxHashMap<DomKey, DomId>,
+    /// The `@rewrite` annotations, sparse.  See [`RewDom`]: an opt-in
+    /// annotation almost no domain carries, so it is a side table rather than
+    /// a sixth field in a full 24-byte record.
+    rew_doms: FxHashMap<DomId, RewDom>,
     /// §6.1: one allocation point, one budget check.  `0` means unlimited.
     node_budget: u32,
     /// `--features arena-paranoia`.  A zero-sized no-op without the feature.
@@ -1827,6 +1882,7 @@ impl Terms {
             elim_intern: FxHashMap::default(),
             plus_intern: FxHashMap::default(),
             dom_intern: FxHashMap::default(),
+            rew_doms: FxHashMap::default(),
             node_budget: 0,
             paranoia: arena::Paranoia::default(),
             con_heads: Vec::new(),
@@ -1991,6 +2047,53 @@ impl Terms {
         }
         &self.tier(d.0).doms[idx]
     }
+
+    /// `rewDom`: the `@rewrite` annotation on a domain, if it has one.
+    ///
+    /// A hash lookup, and only on the paths that ask; an ordinary domain costs
+    /// nothing.  See [`RewDom`] for why this is a side table.
+    #[inline]
+    #[must_use]
+    pub fn dom_rew(&self, d: DomId) -> Option<&RewDom> {
+        self.rew_doms.get(&d)
+    }
+
+    /// Attach a `@rewrite` annotation to a domain.
+    #[track_caller]
+    pub fn set_dom_rew(&mut self, d: DomId, rew: RewDom) {
+        self.rew_doms.insert(d, rew);
+    }
+
+    /// `invalidRew`: is this a `@rewrite` domain whose rule was invalidated by
+    /// a substitution?
+    ///
+    /// Upstream:
+    ///
+    /// ```haskell
+    /// invalidRew d = case rewDom d of
+    ///   Just (RewDom {rewDomRew = Nothing}) -> True
+    ///   _ -> False
+    /// ```
+    #[inline]
+    #[must_use]
+    pub fn dom_rew_invalid(&self, d: DomId) -> bool {
+        matches!(self.rew_doms.get(&d), Some(r) if r.rule.is_none())
+    }
+
+    /// `domEq`: the elaborated equation of a `@rewrite` domain.
+    #[inline]
+    #[must_use]
+    pub fn dom_eq(&self, d: DomId) -> Option<&LocalEquation> {
+        self.rew_doms.get(&d).map(|r| &r.eq)
+    }
+
+    /// How many `@rewrite` domains exist.  A §6.2 counter, and the number that
+    /// says whether the side table was the right call.
+    #[must_use]
+    pub fn rew_dom_count(&self) -> usize {
+        self.rew_doms.len()
+    }
+
     pub fn con_head(&self, c: ConHeadId) -> &ConHead {
         &self.con_heads[c.0 as usize]
     }

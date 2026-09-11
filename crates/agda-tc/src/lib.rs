@@ -13,7 +13,11 @@
 //! `docs/TYPECHECKER-DESIGN.md`.  Read it before adding a module here.
 
 pub mod compiled_clause;
+pub mod dialect;
 pub mod free;
+pub mod monad;
 pub mod positivity;
 pub mod pretty;
+pub mod substitute;
 pub mod syntax_internal;
+pub mod telescope;

@@ -2016,7 +2016,7 @@ mod tests {
     // below cover variables, definitions and binders, and the elimination
     // cases are driven through `impl Free for [Elim]`, which needs no slab.
 
-    use crate::syntax_internal::{ArgInfoId, ClauseRecursive, Elims, QNameId};
+    use crate::syntax_internal::{ArgInfoId, ClauseRecursive, QNameId};
     use agda_syntax::common::{default_arg_info, ProjOrigin};
     use agda_syntax::position::Range;
 

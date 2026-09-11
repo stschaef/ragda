@@ -245,9 +245,37 @@ pub enum TypeError {
     UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
     /// `GenericError`.
     GenericError(Box<str>),
+    /// A scope error, raised by the front end.
+    ///
+    /// `Agda.Syntax.Scope.Monad` and `Agda.Syntax.Translation.ConcreteToAbstract`
+    /// run in `TCM` upstream and raise `TypeError`s from it (`NotInScope`,
+    /// `AmbiguousName`, `NoSuchModule`, `ClashingDefinition`, … — roughly
+    /// thirty constructors).  They cannot use [`TypeError::NoSuchName`],
+    /// because at scope-check time there is no [`QNameId`] yet: the name being
+    /// complained about is *concrete*.
+    ///
+    /// The payload is boxed and opaque here so that the front end can carry
+    /// whatever it needs without widening [`TCErr`] and without `agda-tc`
+    /// depending on the concrete syntax.  See the scope-checking note on
+    /// [`Tc`].
+    ScopeError(Box<ScopeErrorData>),
     /// `__IMPOSSIBLE__` reached.  Carries the source location, which
     /// `#[track_caller]` supplies.
     Impossible(&'static std::panic::Location<'static>),
+}
+
+/// The payload of [`TypeError::ScopeError`].
+///
+/// Deliberately stringly-typed at this boundary: the structured version lives
+/// in the front end, which owns the concrete syntax, and is rendered there.
+/// `agda-tc` only has to be able to *carry* and *report* the error.
+#[derive(Clone, Debug)]
+pub struct ScopeErrorData {
+    /// The upstream `TypeError` constructor name, for the
+    /// `(ErrorName, Dialect)` message catalogue PORTING.md rule 5 asks for.
+    pub name: &'static str,
+    pub range: RangeId,
+    pub message: Box<str>,
 }
 
 /// `ParseError`, as it crosses the crate boundary.
@@ -616,6 +644,39 @@ const _: () = assert!(std::mem::size_of::<TCEnv>() <= 96);
 ///
 /// `tc` first, then arguments, `TCM<_>` out.  No traits, no generics over the
 /// monad, no `impl MonadTCM`.
+///
+/// # `TCM` is the front end's monad too
+///
+/// `Agda.Syntax.Scope.Monad` (1168 lines) and
+/// `Agda.Syntax.Translation.ConcreteToAbstract` (4219 lines) both run in `TCM`
+/// upstream, and both are unported.  `ConcreteToAbstract` is **absent from
+/// TYPECHECKER-DESIGN §5's wave plan entirely**, so nothing in that document
+/// constrains this, and it is 5387 lines that will be written against this
+/// type.  The intended entry point is
+///
+/// ```text
+/// pub fn scope_check_module(
+///     tc: &mut Tc<'_>,
+///     m: &agda_syntax::concrete::Module,
+/// ) -> TCM<agda_syntax::abstract_syntax::Module>
+/// ```
+///
+/// Three properties make that work, and they are deliberate rather than
+/// accidental — do not break them:
+///
+/// 1. **A `Tc` is usable with an empty state.**  `TCState::new()` has no
+///    signature entries, no metas, no constraints and no checkpoints beyond the
+///    root, and nothing in `Tc`'s construction or in [`Tc::scoped`],
+///    [`Tc::trace_call`] or the speculation combinators touches any of them.  A
+///    scope checker never has to fabricate a `Definition` to get started.
+/// 2. **Errors do not require the type checker.**  [`TypeError::ScopeError`]
+///    carries a concrete-syntax complaint with no [`QNameId`] and no term, so
+///    the front end can fail before anything is interned.
+/// 3. **The journal works without metas.**  [`try_speculative`] is useful to a
+///    scope checker (trying an interpretation of an operator application and
+///    backing out) and its rollback does not assume a meta store.
+///
+/// The test `a_scope_checker_can_use_the_monad` pins all three.
 pub struct Tc<'a> {
     pub st: &'a mut crate::monad::state::TCState,
     /// By value: `Clone` is a ~88-byte memcpy plus a few refcount bumps.
@@ -1006,5 +1067,87 @@ mod tests {
             16,
             "a Closure must pin nothing but four 4-byte ids"
         );
+    }
+
+    /// The front end (`Scope.Monad`, `ConcreteToAbstract` — 5387 unported
+    /// lines, and `ConcreteToAbstract` is not in §5's wave plan at all) runs in
+    /// `TCM` with no signature and no metas.  This pins the three properties
+    /// that make that possible; see the note on [`Tc`].
+    #[test]
+    fn a_scope_checker_can_use_the_monad() {
+        use crate::monad::state::TCState;
+
+        // A stand-in for `scope_check_module`, with the shape the front end
+        // will actually have.
+        fn scope_check(tc: &mut Tc<'_>, in_scope: bool) -> TCM<u32> {
+            tc.trace_call(Call::ScopeCheckDeclaration, |tc| {
+                // Property 3: speculation is available and does not assume a
+                // meta store.
+                let tried = try_speculative(tc, |tc| {
+                    tc.st.warn(crate::monad::state::TCWarning {
+                        range: RangeId::NONE,
+                        message: "considered an interpretation".into(),
+                    });
+                    if in_scope {
+                        Ok(7u32)
+                    } else {
+                        // Property 2: a scope error needs no QNameId, no term
+                        // and no signature.
+                        Err(TCErr::TypeError(Box::new(TypeErrorData {
+                            call: tc.env.call.clone(),
+                            range: RangeId::NONE,
+                            context: ContextId::EMPTY,
+                            checkpoint: CheckpointId::ROOT,
+                            kind: TypeError::ScopeError(Box::new(ScopeErrorData {
+                                name: "NotInScope",
+                                range: RangeId::NONE,
+                                message: "nope".into(),
+                            })),
+                        })))
+                    }
+                });
+                tried.ok_or_else(|| {
+                    TCErr::TypeError(Box::new(TypeErrorData {
+                        call: None,
+                        range: RangeId::NONE,
+                        context: ContextId::EMPTY,
+                        checkpoint: CheckpointId::ROOT,
+                        kind: TypeError::ScopeError(Box::new(ScopeErrorData {
+                            name: "NotInScope",
+                            range: RangeId::NONE,
+                            message: "nope".into(),
+                        })),
+                    }))
+                })
+            })
+        }
+
+        // Property 1: an empty state is enough.
+        let mut st = TCState::new();
+        assert_eq!(st.meta_count(), 0);
+        let mut tc = Tc::new(&mut st);
+        assert_eq!(scope_check(&mut tc, true).unwrap(), 7);
+        assert!(matches!(
+            scope_check(&mut tc, false),
+            Err(TCErr::TypeError(d)) if matches!(d.kind, TypeError::ScopeError(_))
+        ));
+        // Still no metas, no definitions: the front end did not have to
+        // fabricate any type-checker state to run.
+        assert_eq!(st.meta_count(), 0);
+        assert!(st.def_id(QNameId(0)).is_none());
+    }
+
+    /// The dialect is a runtime policy on the state, not a compile-time
+    /// feature — PORTING.md forbids `#[cfg]` on a field, so both dialects must
+    /// be reachable from one binary.
+    #[test]
+    fn both_dialects_are_reachable_from_one_binary() {
+        use crate::dialect::DialectPolicy;
+        use crate::monad::state::TCState;
+        let agda = TCState::with_policy(DialectPolicy::agda());
+        let mikan = TCState::with_policy(DialectPolicy::mikan());
+        assert!(!agda.policy().is_mikan());
+        assert!(mikan.policy().is_mikan());
+        assert!(agda.policy().rewriting && !mikan.policy().rewriting);
     }
 }

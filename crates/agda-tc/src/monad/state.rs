@@ -42,7 +42,9 @@
 use crate::monad::base::{
     Closure, Frozen, Judgement, MetaInstantiation, MetaVariable, ModuleId, RangeId, ScopeId,
 };
+use crate::dialect::DialectPolicy;
 use crate::monad::context::{Checkpoints, ContextTable};
+use crate::positivity::occurrence::Occurrence;
 use crate::syntax_internal::{
     Blocker, Clause, Persistent, QNameId, Telescope, TermId, Terms, Type, WakeUp,
 };
@@ -494,17 +496,23 @@ pub struct Definition {
     pub name: QNameId,
     pub ty: Persistent<Type>,
     /// `defPolarity`.
-    #[cfg(feature = "polarity")]
     pub polarity: Box<[Polarity]>,
     /// `defArgOccurrences`.
-    pub arg_occurrences: Box<[Occurrence]>,
+    /// `defArgOccurrences`.  Populated by the positivity checker.
+    ///
+    /// A `Vec`, and `Occurrence` is `crate::positivity::occurrence::Occurrence`
+    /// — the same type the termination checker uses.  Neither the type nor this
+    /// field is dialect-gated: PORTING.md forbids a `#[cfg]` on a struct field,
+    /// and the gate for "is the positivity checker run" belongs on
+    /// `Rules::Positivity` and on
+    /// [`DialectPolicy::positivity`](crate::dialect::DialectPolicy).
+    pub arg_occurrences: Vec<Occurrence>,
     /// `defGeneralizedParams`.
     pub generalized_params: Box<[Option<Symbol>]>,
     /// `defDisplay`.
     pub display: Box<[DisplayForm]>,
     pub mutual: MutualId,
     /// `defCompiledRep` is a backend concern.
-    #[cfg(feature = "backends")]
     pub compiled_rep: Option<Box<CompiledRepresentation>>,
     /// `defInstance`.
     pub instance: Option<QNameId>,
@@ -514,7 +522,6 @@ pub struct Definition {
     ///
     /// A `Set` per definition.  §7 says it "is worth dropping when rewriting
     /// is off", and with the feature off this field does not exist.
-    #[cfg(feature = "rewriting")]
     pub matchable: FxHashSet<QNameId>,
     /// `defNoCompilation`.
     pub no_compilation: bool,
@@ -526,7 +533,6 @@ pub struct Definition {
     pub blocked: Blocker,
     /// `defLanguage`: which language the definition was checked in.  Removed in
     /// the Mikan dialect (§7).
-    #[cfg(feature = "agda-language-modes")]
     pub language: Language,
     /// `theDef`.
     pub the_def: Defn,
@@ -570,7 +576,6 @@ pub struct FunctionData {
     /// `funSplitTree`.
     pub split_tree: Option<CCId>,
     /// `funTreeless`: a Mikan removal (§7).
-    #[cfg(feature = "backends")]
     pub treeless: Option<CCId>,
     /// `funMutual`: `None` until the termination checker has run.
     pub mutual: Option<Box<[QNameId]>>,
@@ -639,10 +644,8 @@ pub struct ConstructorData {
     /// `conForced`.
     pub forced: Box<[IsForced]>,
     /// `conErased`: removed in the Mikan dialect (§7).
-    #[cfg(feature = "erasure")]
     pub erased: Option<Box<[bool]>>,
     /// `conErasure`: removed in the Mikan dialect (§7).
-    #[cfg(feature = "erasure")]
     pub erasure: bool,
 }
 
@@ -670,7 +673,6 @@ impl FunctionFlags {
     pub const FIRST_ORDER: u16 = 8;
     pub const ERASURE: u16 = 16;
     /// `funStatic`: removed in the Mikan dialect.
-    #[cfg(feature = "backends")]
     pub const STATIC: u16 = 32;
 
     #[inline]
@@ -720,19 +722,12 @@ pub struct Projection {
     pub index: u32,
 }
 
-/// `Occurrence`.  `Positivity/Occurrence.hs`; Wave 0.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Occurrence {
-    Mixed,
-    JustNeg,
-    JustPos,
-    StrictPos,
-    GuardPos,
-    Unused,
-}
-
-/// `Polarity`.  A `cfg`-gated subsystem (§7).
-#[cfg(feature = "polarity")]
+/// `Polarity`.
+///
+/// Inferred by `TypeChecking::Polarity`, which Mikan deletes; the type and the
+/// `Definition::polarity` field are part of the union, and
+/// [`DialectPolicy::polarity_inference`](crate::dialect::DialectPolicy) is what
+/// says whether the pass runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Polarity {
     Covariant,
@@ -741,8 +736,10 @@ pub enum Polarity {
     Nonvariant,
 }
 
-/// `Language`.  Removed in the Mikan dialect, whose only mode is `--cubical`.
-#[cfg(feature = "agda-language-modes")]
+/// `Language`: which language mode a definition was checked in.
+///
+/// Mikan has only `--cubical`, so the field always holds the same value there;
+/// see [`DialectPolicy::language_modes`](crate::dialect::DialectPolicy).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Language {
     WithoutK,
@@ -750,7 +747,6 @@ pub enum Language {
     Cubical(bool),
 }
 
-#[cfg(feature = "backends")]
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct CompiledRepresentation {
     pub ghc: Option<Box<str>>,
@@ -779,7 +775,6 @@ pub struct Signature {
     defs: Vec<DefSlot>,
     by_name: FxHashMap<QNameId, DefId>,
     /// `sigRewriteRules`.
-    #[cfg(feature = "rewriting")]
     rewrite_rules: FxHashMap<QNameId, Box<[RewriteRule]>>,
     /// `sigInstances`.
     instances: FxHashMap<QNameId, SmallVec<[DefId; 2]>>,
@@ -817,7 +812,6 @@ pub struct NodeRange {
     pub len: u32,
 }
 
-#[cfg(feature = "rewriting")]
 #[derive(Clone, PartialEq, Debug)]
 pub struct RewriteRule {
     pub name: QNameId,
@@ -959,6 +953,16 @@ pub struct TCState {
     /* -- reporting ----------------------------------------------------- */
     warnings: Vec<TCWarning>,
     depth_limit: u32,
+
+    /* -- configuration: built once, then read only -------------------- */
+    /// The Agda/Mikan semantic forks, as ~20 named switches.
+    ///
+    /// PORTING.md rule 2 for dialect support: "a plain struct of ~20 named
+    /// behavioural switches, one per semantic fork, built once and threaded
+    /// through the type-checker state.  Greppable and testable.  Explicitly
+    /// *not* scattered `if dialect == Mikan` tests."  This is that struct's
+    /// home.  It is `Copy` and read-only after construction.
+    policy: DialectPolicy,
 }
 
 type StateFlagKey = u8;
@@ -999,6 +1003,7 @@ impl TCState {
             // Deep enough for any real development, shallow enough to be
             // nowhere near the 8 MB default thread stack.  §6.1 item 3.
             depth_limit: 4096,
+            policy: DialectPolicy::agda(),
         }
     }
 
@@ -1171,6 +1176,24 @@ impl TCState {
     /// an error handler.
     pub fn reclaim_scratch(&mut self, mark: UndoMark) {
         self.terms.truncate_scratch(mark.scratch);
+    }
+
+    /// The dialect policy.  Read a named switch off this; never write
+    /// `if dialect == Mikan`.
+    #[inline]
+    #[must_use]
+    pub fn policy(&self) -> DialectPolicy {
+        self.policy
+    }
+
+    /// Build the state for a given dialect.  The policy is set once, here,
+    /// and is read-only thereafter.
+    #[must_use]
+    pub fn with_policy(policy: DialectPolicy) -> TCState {
+        TCState {
+            policy,
+            ..TCState::new()
+        }
     }
 
     pub fn depth_limit(&self) -> u32 {
@@ -1609,14 +1632,23 @@ impl TCState {
         &self.pending_instances
     }
 
-    /// `sigRewriteRules`.  Only present in the Agda dialect; §7 deletes
-    /// rewriting wholesale in Mikan.
-    #[cfg(feature = "rewriting")]
+    /// `sigRewriteRules`.
+    ///
+    /// The *table* exists in every build — PORTING.md forbids gating a field —
+    /// and the dialect fork is that Mikan never writes to it.  That is what
+    /// [`DialectPolicy::rewriting`] says, and the `debug_assert!` is how
+    /// "enforce always-default with a constructor, not with the type" (rule 1)
+    /// is discharged here: the field stays empty because nothing may fill it,
+    /// not because it is absent.
     pub fn add_rewrite_rules(&mut self, head: QNameId, rules: Box<[RewriteRule]>) {
+        debug_assert!(
+            self.policy.rewriting,
+            "rewrite rules added with the rewriting policy off; \
+             the Mikan dialect has no rewriting (TYPECHECKER-DESIGN §7)"
+        );
         self.signature.rewrite_rules.insert(head, rules);
     }
 
-    #[cfg(feature = "rewriting")]
     #[must_use]
     pub fn rewrite_rules(&self, head: QNameId) -> &[RewriteRule] {
         self.signature
@@ -2010,29 +2042,24 @@ mod tests {
         let d = st.add_definition(Definition {
             name: q,
             ty,
-            #[cfg(feature = "polarity")]
             polarity: Box::new([]),
-            arg_occurrences: Box::new([]),
+            arg_occurrences: Vec::new(),
             generalized_params: Box::new([]),
             display: Box::new([]),
             mutual: MutualId(0),
-            #[cfg(feature = "backends")]
             compiled_rep: None,
             instance: None,
             copy: false,
-            #[cfg(feature = "rewriting")]
             matchable: FxHashSet::default(),
             no_compilation: false,
             injective: false,
             copattern_lhs: false,
             blocked: Blocker::always(),
-            #[cfg(feature = "agda-language-modes")]
             language: Language::WithoutK,
             the_def: Defn::Function(Box::new(FunctionData {
                 clauses: Box::new([]),
                 compiled: None,
                 split_tree: None,
-                #[cfg(feature = "backends")]
                 treeless: None,
                 mutual: None,
                 terminates: None,
@@ -2068,23 +2095,19 @@ mod tests {
         let _ = st.add_definition(Definition {
             name: q,
             ty,
-            #[cfg(feature = "polarity")]
             polarity: Box::new([]),
-            arg_occurrences: Box::new([]),
+            arg_occurrences: Vec::new(),
             generalized_params: Box::new([]),
             display: Box::new([]),
             mutual: MutualId(0),
-            #[cfg(feature = "backends")]
             compiled_rep: None,
             instance: None,
             copy: false,
-            #[cfg(feature = "rewriting")]
             matchable: FxHashSet::default(),
             no_compilation: false,
             injective: false,
             copattern_lhs: false,
             blocked: Blocker::always(),
-            #[cfg(feature = "agda-language-modes")]
             language: Language::WithoutK,
             the_def: Defn::Axiom {
                 constr_transp: false,
