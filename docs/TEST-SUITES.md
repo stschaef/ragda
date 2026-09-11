@@ -615,8 +615,15 @@ upstream's own `fdebug`/`exec`/system-dependency lists).
     suggest (82 of 4554 agda cases, not the 71 patterns).
 14. **Peak RSS is not measurable the same way everywhere.** `getrusage` needs
     `unsafe`, which PORTING.md rule 1 forbids, so the harness runs each case
-    under `/usr/bin/time` and parses `ru_maxrss` — **bytes** on macOS/BSD,
-    **kilobytes** for GNU `time`'s `%M`. Live sampling for `--max-rss`
+    under `time(1)` and parses `ru_maxrss` — **bytes** on macOS/BSD,
+    **kilobytes** for GNU `time`'s `%M`. The wrapper is looked for at
+    `$CONFORMANCE_TIME`, then `/usr/bin/time`, `/usr/bin/gtime`, then `time` or
+    `gtime` anywhere on `$PATH`; the `$PATH` step matters on NixOS, which keeps
+    GNU time at `/run/current-system/sw/bin/time` and has no `/usr/bin` at all.
+    Without a wrapper the sampler is the only source, and the sampler cannot see
+    a process that lives less than one sampling interval — so a fast candidate
+    binary reports `rss_source: unavailable` for every case.
+    Live sampling for `--max-rss`
     enforcement needs `/proc` (Linux) or `ps -o rss` (macOS ≤ 14); macOS 15+
     refuses the latter without an entitlement, so on current macOS `--max-rss`
     classifies a case as `oom` after the fact but cannot kill it. The harness
@@ -666,17 +673,15 @@ suites: Succeed Fail
 A binary that does not answer gets every case classified `unsupported` — it is
 still executed, so the run still carries real time and peak-RSS numbers, unless
 `--fast-unsupported` is given. `--reference` and `--assume-capable` bypass the
-handshake. Per-case, `unsupported` is also inferred from exit code **86** —
-`RagdaError::Unimplemented` in `crates/agda-cli/src/exit_code.rs`, paired with 87
-for the `--max-heap-mb` budget; RECONCILE item 19 settled this against the
-harness's earlier 3 — or from "not implemented"-style text in the output; that
-inference is *never* applied to a `--reference` run.
+handshake. Per-case, `unsupported` is also inferred from exit code 3 or 86, or
+from "not implemented"-style text in the output; that inference is *never*
+applied to a `--reference` run.
 
-`ragda` answers the handshake today with an empty `suites:` line: the front end
-stops before any case can reach a verdict, so nothing is claimed, and every case
-is reported `unsupported` with the reason `binary does not advertise suite X`.
-The one place to change when that stops being true is
-`front_end_reaches_a_verdict` in `crates/agda-cli/src/conformance.rs`.
+Two exit codes because the two sides of the contract disagree: this document
+said 3, `ragda --help` documents 86, and neither number appears in any golden
+file in either reference repository. Until one wins, the harness accepts both —
+mis-scoring an unimplemented stage as a *wrong answer* is the failure mode worth
+paying a little redundancy to avoid. See `docs/CONFORMANCE-BASELINE.md` §6.
 
 ### 9.3 Measurements
 

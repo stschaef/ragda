@@ -88,14 +88,45 @@ pub struct TimeWrapper {
 }
 
 impl TimeWrapper {
-    /// Probe for a usable `/usr/bin/time`. `probe_child` is a command that exits
+    /// Probe for a usable `time(1)`. `probe_child` is a command that exits
     /// 0 quickly (we use this very binary's `__nop` subcommand, so the probe does
     /// not depend on `true` being installed anywhere in particular).
+    ///
+    /// Candidates, in order: `$CONFORMANCE_TIME`, `/usr/bin/time`,
+    /// `/usr/bin/gtime`, then any `time` or `gtime` on `$PATH`. The `$PATH`
+    /// search matters on distributions that do not populate `/usr/bin` —
+    /// NixOS puts GNU time at `/run/current-system/sw/bin/time` — where a
+    /// hard-coded `/usr/bin/time` silently costs every peak-RSS and CPU-time
+    /// number in the run.
     pub fn detect(probe_child: &Path) -> Option<TimeWrapper> {
-        let time_path = PathBuf::from("/usr/bin/time");
-        if !time_path.exists() {
-            return None;
+        Self::candidates()
+            .into_iter()
+            .find_map(|p| Self::detect_at(p, probe_child))
+    }
+
+    fn candidates() -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        let mut push = |p: PathBuf| {
+            if p.is_file() && !out.contains(&p) {
+                out.push(p);
+            }
+        };
+        if let Some(p) = std::env::var_os("CONFORMANCE_TIME") {
+            push(PathBuf::from(p));
         }
+        push(PathBuf::from("/usr/bin/time"));
+        push(PathBuf::from("/usr/bin/gtime"));
+        if let Some(path) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path) {
+                for name in ["time", "gtime"] {
+                    push(dir.join(name));
+                }
+            }
+        }
+        out
+    }
+
+    fn detect_at(time_path: PathBuf, probe_child: &Path) -> Option<TimeWrapper> {
         let tmp =
             std::env::temp_dir().join(format!("conformance-timeprobe-{}", std::process::id()));
 
@@ -105,6 +136,8 @@ impl TimeWrapper {
             .arg(&tmp)
             .arg(probe_child)
             .arg("__nop")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
@@ -125,6 +158,8 @@ impl TimeWrapper {
             .arg(&tmp)
             .arg(probe_child)
             .arg("__nop")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false);

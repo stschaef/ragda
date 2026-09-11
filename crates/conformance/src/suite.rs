@@ -335,7 +335,12 @@ pub fn discover(repo: &Repo, suite: Suite) -> Vec<Case> {
         }
         Suite::CubicalSucceed => {
             let dir = "test/CubicalSucceed";
-            let missing = !repo.abs("cubical").exists();
+            // `.gitmodules` maps the `cubical` submodule onto `cubical/`; an
+            // uninitialised submodule leaves that directory *present but
+            // empty*, so probe for the library's module root rather than the
+            // mount point (the same mistake would make `LibSucceed` above
+            // report spurious failures).
+            let missing = !repo.abs("cubical/Cubical").exists();
             agda_files_in(repo, dir, true)
                 .into_iter()
                 .map(|f| {

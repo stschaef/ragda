@@ -4,6 +4,10 @@ Numbers the port has to beat. Measured with `scripts/baseline-agda.sh` against
 the installed reference binary, on this machine (Darwin 25.5.0, aarch64, 8
 cores).
 
+This document is about *cost* (time and memory). For *correctness* — how many
+of the 4553 agda and 3575 mikan test cases we pass — see
+`docs/CONFORMANCE-BASELINE.md`.
+
 ```
 $ agda --version
 Agda version 2.9.0
