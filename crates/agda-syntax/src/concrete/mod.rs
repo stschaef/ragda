@@ -1367,13 +1367,33 @@ pub type DefParameters = Box<[WithHiding<Named_<Name>>]>;
 
 /// `parametersToDefParameters`: drop type annotations and modalities.
 ///
-/// Also drops let, patterns, fixity and tactics, but those cannot occur in
-/// `data` and `record` parameters in the first place.
+/// Also drops let, patterns, fixity and tactics.
 ///
-/// # Panics
+/// # `let` among the parameters
 ///
-/// On a `let` binding among the parameters, which the parser cannot produce
-/// here (upstream this is `__IMPOSSIBLE__`).
+/// Upstream this case is `__IMPOSSIBLE__`:
+///
+/// ```haskell
+/// parametersToDefParameters = concatMap \case
+///     DomainFree x              -> [strip x]
+///     DomainFull (TBind _ xs _) -> map strip $ List1.toList xs
+///     DomainFull TLet{}         -> __IMPOSSIBLE__
+/// ```
+///
+/// It never fires there because Haskell is lazy: the two call sites in
+/// `Agda.Syntax.Concrete.Definitions` build `Just (parametersToDefParameters
+/// tel, cs)` as a thunk, and on the inputs that can carry a parameter `let`
+/// — `data D (let B = A) : … where …`, `Fail/TelescopingLet*.agda` — scope
+/// checking rejects the *signature* with `IllegalLetInTelescope` before
+/// anything forces it.
+///
+/// We are strict, so we must do something.  Dropping the binding is what
+/// `niceDefParameters` (the sibling that *is* reachable, for a bare `data D
+/// …` definition) does with the very same input, and it leaves the diagnosis
+/// to the scope checker, which is where upstream diagnoses it.  Our scope
+/// checker does not yet raise `IllegalLetInTelescope` for a `data`/`record`
+/// signature, so these inputs currently get past it; that is a gap on the
+/// scope side, not a reason to abort the process here.
 pub fn parameters_to_def_parameters(ps: Parameters) -> DefParameters {
     fn strip(x: NamedArg<Binder>) -> WithHiding<Named_<Name>> {
         un_arg_keep_hiding(x).map(|n| n.map(|b| b.name.name))
@@ -1384,9 +1404,10 @@ pub fn parameters_to_def_parameters(ps: Parameters) -> DefParameters {
             LamBinding::DomainFree(x) => out.push(strip(*x)),
             LamBinding::DomainFull(t) => match *t {
                 TypedBinding::TBind(_, b) => out.extend(b.binders.into_vec().into_iter().map(strip)),
-                TypedBinding::TLet(..) => {
-                    unreachable!("let binding in data/record parameters")
-                }
+                // See the note on this function: upstream's
+                // `__IMPOSSIBLE__` is never forced, and dropping is what its
+                // reachable sibling `niceDefParameters` does.
+                TypedBinding::TLet(..) => {}
             },
         }
     }
@@ -3369,6 +3390,42 @@ mod tests {
             a.get_relevance(),
             Relevance::Relevant(OriginRelevant::ORelInferred)
         ));
+    }
+
+    /// `Fail/TelescopingLetDataRecord.agda`: `data D (A : Set) (let B = A) :
+    /// … where …` puts a `TLet` among the parameters of a `data` that carries
+    /// its signature and its definition at once.  Upstream's
+    /// `parametersToDefParameters` has `__IMPOSSIBLE__` there, but never
+    /// forces it — scope checking rejects the signature first.  We are
+    /// strict, so the binding is dropped instead of aborting the process.
+    #[test]
+    fn a_let_among_data_parameters_is_dropped_not_fatal() {
+        use crate::common::{default_named_arg, WithHiding};
+        let bind = |s: &str| {
+            LamBinding::DomainFull(Box::new(TypedBinding::TBind(
+                Range::None,
+                Box::new(TBind {
+                    binders: List1::singleton(default_named_arg(Binder::from_name(
+                        name::simple_name(s),
+                    ))),
+                    ty: und(1, 2),
+                }),
+            )))
+        };
+        let tlet = LamBinding::DomainFull(Box::new(TypedBinding::TLet(
+            Range::None,
+            List1::singleton(Declaration::Postulate(
+                crate::common::kw_range(&Range::None),
+                Box::new([]),
+            )),
+        )));
+        let ps: Parameters = vec![bind("A"), tlet, bind("C")].into_boxed_slice();
+        let out = parameters_to_def_parameters(ps);
+        let names: Vec<String> = out
+            .iter()
+            .map(|WithHiding { thing, .. }| thing.thing.to_string())
+            .collect();
+        assert_eq!(names, vec!["A".to_owned(), "C".to_owned()]);
     }
 
     #[test]
