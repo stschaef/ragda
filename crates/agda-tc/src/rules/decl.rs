@@ -3,8 +3,10 @@
 //! # What this is, and what it is not
 //!
 //! Upstream's `Rules/Decl.hs` is 1227 lines and delegates the bulk of the work
-//! to `Rules/{Def,Data,Record,LHS,Builtin,Display}.hs`, none of which exist
-//! here yet.  What is ported is the part that does not need them:
+//! to `Rules/{Def,Data,Record,LHS,Builtin,Display}.hs`.  `Rules/Data.hs` and
+//! `Rules/Record.hs` are now ported and this module dispatches to them;
+//! `Rules/{Def,Builtin,Display}.hs` are not, and a declaration that needs one
+//! of them raises [`TCErr::NotImplemented`].
 //!
 //! | upstream | here |
 //! |---|---|
@@ -12,6 +14,8 @@
 //! | `checkTypeSignature'` / `checkAxiom` | [`check_axiom`] |
 //! | `checkSig` (`data`/`record` signatures) | [`check_sig`] |
 //! | `checkMutual` | [`check_mutual`] |
+//! | `checkDataDef` | [`check_data_def`] → [`crate::rules::data::check_data_def`] |
+//! | `checkRecDef` | [`check_rec_def`] → [`crate::rules::record::check_rec_def`] |
 //! | `checkSection` (`Rules/Def.hs`'s `newSection`) | [`check_section`] |
 //! | the post-typing check at the end of `checkDecl` | [`check_solved`] |
 //!
@@ -118,8 +122,19 @@
 //!   interface file yet.
 //! * `mutualChecks` — termination, positivity, projection-likeness,
 //!   injectivity, `revisitRecordPatternTranslation`.  Each is its own module
-//!   upstream; `crate::positivity` exists but `Rules/Data.hs` does not, so
-//!   there is nothing in the signature for them to run on.
+//!   upstream.  **This is now a live gap, not a vacuous one.**  It used to be
+//!   vacuous — `crate::positivity` existed but `Rules/Data.hs` did not, so
+//!   there was nothing in the signature for the checks to run on.  Since
+//!   [`check_data_def`] and [`check_rec_def`] were wired in there *is*: a
+//!   `Defn::Datatype` reaches the signature with `mutual: None` and its strict
+//!   positivity unverified.  `data.rs`/`record.rs` emit one
+//!   [`TCWarning`](crate::monad::state::TCWarning) per definition saying so,
+//!   and the wiring is tested not to swallow it
+//!   (`the_unrun_positivity_check_is_still_warned_about`) — but a warning is
+//!   not a check, and `checkDecls` returning `Ok(())` for a module full of
+//!   data types means only "no *other* check objected".  Nothing in the
+//!   shipped binary treats that as an accept: `agda-cli`'s typecheck stage has
+//!   no success arm at all.  `mutualChecks` must land here before one exists.
 //! * `checkGeneralize`, `checkGeneralizeTelescope` — `TypeChecking/Generalize.hs`.
 //!   A `variable` declaration therefore raises `NotImplemented`, where the
 //!   previous harness *skipped* it.
@@ -1118,5 +1133,43 @@ mod tests {
         let qid = st.terms.intern_qname(q);
         let did = st.def_id(qid).unwrap_or_else(|| panic!("{s} is in the signature"));
         st.definition(did).unwrap().mutual
+    }
+
+    /* ---- Fail/Issue5920a and Fail/Issue5920b -------------------------- */
+
+    /// `test/Fail/Issue5920b.agda`.  `agda` 2.9.0 rejects it with
+    /// `[UnusableAtModality]`: `P c` is not usable at `@ω`, because `c` is an
+    /// erased constructor and `d`'s type mentions it in a relevant position.
+    ///
+    /// This was a **wrong accept** the moment `check_decl` gained its
+    /// `A.DataDef` arm, and it is what settled the open question of whether
+    /// `check_constructor_go` threading the constructor's quantity through was
+    /// enough on its own.  It was not: `usableMod`'s `Con` case read no
+    /// modality at all.  See [`crate::rules::data::usable_at_modality`].
+    #[test]
+    fn an_erased_constructor_may_not_be_used_relevantly_in_a_data_index() {
+        let e = rejects(
+            "module M where\n\
+             data D : Set where\n\
+            \u{20}\u{20}@0 c : D\n\
+             data P : D → Set where\n\
+            \u{20}\u{20}d : P c\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `test/Fail/Issue5920a.agda`: the same datum through a record field.
+    #[test]
+    fn an_erased_constructor_may_not_be_used_relevantly_in_a_record_field() {
+        let e = rejects(
+            "module M where\n\
+             data D : Set where\n\
+            \u{20}\u{20}@0 c : D\n\
+             data P (x : D) : Set where\n\
+             record R : Set where\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}f : P c\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
     }
 }

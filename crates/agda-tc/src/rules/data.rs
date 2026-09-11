@@ -1100,14 +1100,24 @@ pub fn is_coinductive(tc: &mut Tc<'_>, t: Type) -> TCM<Option<bool>> {
 /// radius.  **Move it to `crates/agda-tc/src/irrelevance.rs`** the moment
 /// `Rules/LHS.hs` or a second caller needs it.
 ///
-/// # Where it is weaker than upstream, and why that direction is chosen
+/// # The `Def`/`Con`/`Proj` gap is closed
 ///
-/// `modalityOfConst f = getModality <$> getConstInfo f` reads `defArgInfo`, a
-/// field `monad/state.rs`'s `Definition` does not have.  A `Def`/`Con`/`Proj`
-/// head is therefore treated as `defaultModality`, i.e. always usable, which is
-/// an over-acceptance.  It is the **one interface request this file has for
-/// whoever owns `monad/state.rs`**: `Definition` needs upstream's `defArgInfo`.
-/// The `Var` case — the one `Fail/Issue5434-3.agda` turns on — is exact.
+/// This file used to record an interface request: `modalityOfConst f =
+/// getModality <$> getConstInfo f` reads `defArgInfo`, and `monad/state.rs`'s
+/// `Definition` had no such field, so a `Def`/`Con`/`Proj` head was treated as
+/// `defaultModality` — always usable, an over-acceptance.  The field landed as
+/// [`Definition::modality`](crate::monad::state::Definition::modality) (the
+/// same field that closed `inferDef`'s modality hole), so
+/// [`modality_of_const`] now reads it and the three cases follow upstream.
+///
+/// That was **measured, not assumed**: with the heads assumed default,
+/// `Fail/Issue5920a.agda` and `Fail/Issue5920b.agda` — whose whole content is
+/// an `@0` constructor used in a relevant position — were *accepted* by
+/// `Rules/Decl.hs`'s `checkDecls`.  See
+/// `an_erased_constructor_may_not_be_used_relevantly_in_a_data_index`.
+///
+/// The `Var` case — the one `Fail/Issue5434-3.agda` turns on — was already
+/// exact and is unchanged.
 pub fn usable_at_modality(
     tc: &mut Tc<'_>,
     what: QNameId,
@@ -1125,6 +1135,21 @@ pub fn usable_at_modality(
         tc,
         format!("The type of {name} is not usable at the required modality"),
     )
+}
+
+/// `modalityOfConst f = getModality <$> getConstInfo f`.
+///
+/// A name the signature does not know gets `defaultModality`, which is
+/// upstream's behaviour for a `Def` head whose `Definition` has no `defArgInfo`
+/// override — and is the only thing available when the definition has not been
+/// added yet (the constructors of the type being defined are checked before
+/// they are in the signature, and their *own* modality is applied by
+/// `check_constructor_go` rather than read back from here).
+fn modality_of_const(tc: &Tc<'_>, f: QNameId) -> Modality {
+    tc.st
+        .def_id(f)
+        .and_then(|d| tc.st.definition(d))
+        .map_or_else(common::default_modality, |d| d.modality.clone())
 }
 
 fn usable_mod(tc: &mut Tc<'_>, m: &Modality, u: TermId) -> TCM<bool> {
@@ -1145,9 +1170,37 @@ fn usable_mod(tc: &mut Tc<'_>, m: &Modality, u: TermId) -> TCM<bool> {
                 }
                 usable_mod_elims(tc, m, &es)
             }
-            // See the doc comment: `defArgInfo` is not in `Definition`, so a
-            // definition head's own modality is assumed default.
-            Term::Def(..) | Term::Con(..) => usable_mod_elims(tc, m, &es),
+            // ```haskell
+            // Def f vs -> do
+            //   fmod <- modalityOfConst f
+            //   -- Pure modalities don't matter here, only positional ones.
+            //   let ok = setModalPolarity (withStandardLock MixedPolarity)
+            //              (setCohesion Flat fmod) `moreUsableModality` mod
+            //   return ok `and2M` usableMod mod vs
+            // ```
+            Term::Def(f, _) => {
+                let mut fmod = modality_of_const(tc, f);
+                fmod.cohesion = common::Cohesion::Flat;
+                fmod.polarity =
+                    common::with_standard_lock(common::ModalPolarity::MixedPolarity);
+                if !common::more_usable_modality(&fmod, m) {
+                    return Ok(false);
+                }
+                usable_mod_elims(tc, m, &es)
+            }
+            // ```haskell
+            // Con c o vs -> do
+            //   cmod <- modalityOfConst (conName c)
+            //   return (cmod `moreUsableModality` mod) `and2M` usableMod mod vs
+            // ```
+            Term::Con(c, ..) => {
+                let q = tc.st.terms.con_head(c).name;
+                let cmod = modality_of_const(tc, q);
+                if !common::more_usable_modality(&cmod, m) {
+                    return Ok(false);
+                }
+                usable_mod_elims(tc, m, &es)
+            }
             Term::Lit(_) | Term::Level(_) | Term::Dummy(..) | Term::Sort(_) => Ok(true),
             Term::Lam(info, b) => {
                 let ai = tc.st.terms.arg_info(info).clone();
@@ -1223,8 +1276,17 @@ fn usable_mod_elims(tc: &mut Tc<'_>, m: &Modality, es: &[Elim]) -> TCM<bool> {
                     return Ok(false);
                 }
             }
-            // `modalityOfConst p`; see the doc comment on [`usable_at_modality`].
-            Elim::Proj(..) => {}
+            // ```haskell
+            // usableMod mod (Proj _ p) = do
+            //   pmod <- modalityOfConst p
+            //   return $ pmod `moreUsableModality` mod
+            // ```
+            Elim::Proj(_, p) => {
+                let pmod = modality_of_const(tc, p);
+                if !common::more_usable_modality(&pmod, m) {
+                    return Ok(false);
+                }
+            }
             Elim::IApply(_, _, v) => {
                 if !usable_mod(tc, m, v)? {
                     return Ok(false);
