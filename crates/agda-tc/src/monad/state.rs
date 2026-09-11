@@ -42,6 +42,7 @@
 use crate::monad::base::{
     Closure, Frozen, Judgement, MetaInstantiation, MetaVariable, ModuleId, RangeId, ScopeId,
 };
+use crate::compiled_clause::CompiledClauses;
 use crate::dialect::DialectPolicy;
 use crate::monad::context::{Checkpoints, ContextTable};
 use crate::positivity::occurrence::Occurrence;
@@ -55,6 +56,7 @@ use agda_syntax::top_level_module_name::ModuleNameHash;
 use agda_utils::Symbol;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
+use std::rc::Rc;
 
 /* -------------------------------------------------------------------------- */
 /* Handles                                                                    */
@@ -787,6 +789,19 @@ pub struct Signature {
     /// then the slot count is tracked so [`CCId`]s can be handed out and the
     /// §6.2 counters are complete.
     cc_len: u32,
+    /// **Added by the Wave-2 evaluator.**  The case trees themselves.
+    ///
+    /// §4.3 says "trees live in a per-signature arena addressed by
+    /// `CCId(u32)`, so a definition's whole case tree is contiguous".  The
+    /// `compiled_clause` module that actually landed makes
+    /// [`CompiledClauses`] a *boxed recursive* tree rather than a node arena,
+    /// so a `CCId` addresses one whole tree, not one node.  That is fine — a
+    /// tree is still one contiguous allocation per definition in the sense
+    /// that matters — but it means the entry is `Rc<_>` rather than a slice:
+    /// the evaluator must hold a tree while it mutably borrows the arena to
+    /// reduce the scrutinee, and an `Rc` clone is the only way to do that
+    /// without `unsafe`.
+    cc: Vec<Option<Rc<CompiledClauses>>>,
 }
 
 /// A signature slot.
@@ -954,6 +969,18 @@ pub struct TCState {
     warnings: Vec<TCWarning>,
     depth_limit: u32,
 
+    /// **Added by the Wave-2 evaluator.**  §4.6's `meta_generation`: bumped on
+    /// every meta assignment and on every signature change, so that the
+    /// reduction and conversion caches can treat a stale entry as a miss.
+    ///
+    /// Deliberately *not* journaled and deliberately monotone: rolling back a
+    /// meta assignment must also invalidate, and a counter that only ever goes
+    /// up gets that for free (the rollback bumps it again).
+    reduce_generation: u64,
+    /// **Added by the Wave-2 evaluator.**  §4.6's whnf memo table.  Derived
+    /// data: never journaled, dropped wholesale when the generation moves.
+    reduce_cache: crate::reduce::ReduceCache,
+
     /* -- configuration: built once, then read only -------------------- */
     /// The Agda/Mikan semantic forks, as ~20 named switches.
     ///
@@ -1003,6 +1030,8 @@ impl TCState {
             // Deep enough for any real development, shallow enough to be
             // nowhere near the 8 MB default thread stack.  §6.1 item 3.
             depth_limit: 4096,
+            reduce_generation: 0,
+            reduce_cache: crate::reduce::ReduceCache::default(),
             policy: DialectPolicy::agda(),
         }
     }
@@ -1196,6 +1225,40 @@ impl TCState {
         }
     }
 
+    /// §4.6's cache generation.  A cached reduction or conversion result is
+    /// valid only for the generation it was computed in.
+    pub fn reduce_generation(&self) -> u64 {
+        self.reduce_generation
+    }
+
+    /// §4.6's whnf memo table.
+    ///
+    /// Handed out as `&mut` from a method rather than as a public field so
+    /// that a caller cannot hold it across a mutation of [`TCState::terms`] —
+    /// which is exactly what the evaluator must not do, since a cached
+    /// `TermId` is only meaningful in the persistent tier.
+    pub fn reduce_cache_mut(&mut self) -> &mut crate::reduce::ReduceCache {
+        &mut self.reduce_cache
+    }
+
+    /// The §6.2 counters for the reduction cache.
+    pub fn reduce_cache_stats(&self) -> crate::reduce::CacheStats {
+        self.reduce_cache.stats()
+    }
+
+    /// Tell the evaluator which constructors are `zero` and `suc`, enabling
+    /// §4.2's literal/constructor duality for naturals.  `Monad/Builtin.hs` is
+    /// unported; this is the seam it will plug into.
+    pub fn set_nat_constructors(&mut self, zero: QNameId, suc: QNameId) {
+        self.reduce_cache.set_nat_constructors(zero, suc);
+        self.reduce_generation += 1;
+    }
+
+    /// Invalidate every reduction and conversion cache entry.
+    pub fn bump_reduce_generation(&mut self) {
+        self.reduce_generation += 1;
+    }
+
     pub fn depth_limit(&self) -> u32 {
         self.depth_limit
     }
@@ -1304,6 +1367,8 @@ impl TCState {
             bitset_set(&mut self.metas.open, meta_slot(m), now_open);
         }
         self.metas.local[meta_slot(m)].instantiation = inst;
+        // §4.6: every reduction cached before this point may now be wrong.
+        self.reduce_generation += 1;
     }
 
     pub fn set_frozen(&mut self, m: MetaId, f: Frozen) {
@@ -1526,6 +1591,8 @@ impl TCState {
         self.push_undo(Undo::DefAdded(id));
         self.signature.defs.push(DefSlot::Decoded(Box::new(d)));
         self.signature.by_name.insert(name, id);
+        // §4.6: a signature change invalidates the reduction caches too.
+        self.reduce_generation += 1;
         id
     }
 
@@ -1550,6 +1617,9 @@ impl TCState {
         let old = self.read_defn_field(d, &patch);
         self.push_undo(Undo::DefField(d, Box::new(old)));
         self.apply_defn_patch_raw(d, patch);
+        // §4.6: filling in `funCompiled` or `funTerminates` changes what
+        // reduces.
+        self.reduce_generation += 1;
     }
 
     fn read_defn_field(&self, d: DefId, patch: &DefnPatch) -> DefnPatch {
@@ -1601,7 +1671,30 @@ impl TCState {
     pub fn fresh_cc_id(&mut self) -> CCId {
         let id = CCId(self.signature.cc_len);
         self.signature.cc_len += 1;
+        self.signature.cc.push(None);
         id
+    }
+
+    /// Store a compiled case tree and return its handle.
+    ///
+    /// Monotone and not journaled, for the same reason the term arena is not
+    /// (§2.3): a rolled-back branch leaves an unreferenced tree behind, and
+    /// nothing can reach it because the `Defn` field that named it *is*
+    /// journaled.
+    pub fn add_cc(&mut self, cc: CompiledClauses) -> CCId {
+        let id = self.fresh_cc_id();
+        self.signature.cc[id.0 as usize] = Some(Rc::new(cc));
+        self.bump_reduce_generation();
+        id
+    }
+
+    /// The case tree behind a handle.
+    ///
+    /// Returns an `Rc` clone rather than a reference: the evaluator walks a
+    /// tree while mutably borrowing [`TCState::terms`] to reduce the
+    /// scrutinee, which a borrow of `self` would forbid.
+    pub fn cc_tree(&self, id: CCId) -> Option<Rc<CompiledClauses>> {
+        self.signature.cc.get(id.0 as usize)?.clone()
     }
 
     /// How many compiled-clause nodes exist.  A §6.2 counter.

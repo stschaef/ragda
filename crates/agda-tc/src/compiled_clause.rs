@@ -44,8 +44,15 @@
 //! trees never see one — by the time clauses are compiled, masked patterns
 //! have already been erased.
 
-use crate::syntax_internal::{ClauseRecursive, ConHeadId, LitId, QNameId, TermId};
-use agda_syntax::common::Arg;
+use crate::monad::base::{DepthErrorData, TCErr, TCM};
+use crate::monad::state::{CCId, DefId, Defn, DefnPatch};
+use crate::monad::Tc;
+use crate::substitute::{apply_subst_term, cons_s, lift_s, raise_s};
+use crate::syntax_internal::{
+    Clause, ClauseRecursive, ConHeadId, DeBruijnPattern, Elim, LitId, Pattern, QNameId, TermId,
+    Tier,
+};
+use agda_syntax::common::{Arg, ConOrigin, NamedArg};
 use agda_utils::Symbol;
 
 /// `ClauseNumber`: the index of a `Clause` (from 0) in a `FunctionData`'s
@@ -541,6 +548,495 @@ impl<A, B> MapDone<A, B> for CompiledClauses<A> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* The compiler: Agda.TypeChecking.CompiledClauses.Compile                    */
+/* -------------------------------------------------------------------------- */
+
+/// `Cl`: a clause reduced to what the case-tree compiler needs.
+///
+/// Upstream's `Cl` holds `[Arg Pattern]` — that is, patterns whose variables
+/// have been *unnumbered* (`unnumberPatVars`), because the compiler relies on
+/// the canonical correspondence between pattern-variable position and de
+/// Bruijn index rather than on the stored indices:
+///
+/// > pattern variables, read left to right, are de Bruijn `n-1` down to `0`
+///
+/// which is also the convention [`crate::reduce`]'s `Done` case assumes when
+/// it builds `parallelS (reverse args)`.  The two must agree and this is the
+/// only place either is written down.
+#[derive(Clone, Debug)]
+pub struct Cl {
+    pub pats: Vec<Arg<Pattern<Symbol>>>,
+    /// `Nothing` for an absurd clause.
+    pub body: Option<TermId>,
+}
+
+/// `compileClauses'` without the split tree.
+///
+/// Upstream drives the compilation from the coverage checker's `SplitTree`
+/// when it has one and falls back to left-to-right `nextSplit` when it does
+/// not.  The coverage checker is Wave 3, so only the fallback exists here; the
+/// entry point takes the same shape so that adding the split-tree path later
+/// does not change any caller.
+///
+/// The result is *not* stored; see [`compile_definition`].
+pub fn compile_clauses(tc: &mut Tc<'_>, clauses: &[Clause]) -> TCM<CompiledClauses> {
+    let mut cls = Vec::with_capacity(clauses.len());
+    for c in clauses {
+        cls.push(Cl {
+            pats: c
+                .named_pats
+                .iter()
+                .map(|p| Arg::new(p.info.clone(), unnumber(&p.thing.thing)))
+                .collect(),
+            body: c.body,
+        });
+    }
+    compile(tc, &cls, 0)
+}
+
+/// Compile a function's clauses and install the tree in the signature.
+///
+/// Journals the `funCompiled` write through
+/// [`TCState::patch_defn`](crate::monad::state::TCState::patch_defn), so a
+/// rolled-back mutual block does not leave a definition pointing at a tree
+/// compiled from clauses that no longer exist.
+pub fn compile_definition(tc: &mut Tc<'_>, d: DefId) -> TCM<Option<CCId>> {
+    let clauses: Vec<Clause> = match tc.st.definition(d) {
+        Some(def) => match &def.the_def {
+            Defn::Function(fd) => fd.clauses.to_vec(),
+            Defn::Primitive(pd) => pd.clauses.to_vec(),
+            _ => return Ok(None),
+        },
+        None => return Ok(None),
+    };
+    if clauses.is_empty() {
+        return Ok(None);
+    }
+    let cc = compile_clauses(tc, &clauses)?;
+    let id = tc.st.add_cc(cc);
+    tc.st.patch_defn(d, DefnPatch::FunCompiled(Some(id)));
+    Ok(Some(id))
+}
+
+/// How deep the compiler may recurse.  The recursion is on the *pattern*
+/// structure of the clauses, which is bounded by the source text, but §6.1
+/// item 3 wants an error rather than a SIGSEGV for every recursion whose depth
+/// a user can choose.
+const COMPILE_DEPTH_LIMIT: u32 = 1000;
+
+/// `compile`.
+fn compile(tc: &mut Tc<'_>, cs: &[Cl], depth: u32) -> TCM<CompiledClauses> {
+    if depth > COMPILE_DEPTH_LIMIT {
+        return Err(TCErr::DepthExceeded(Box::new(DepthErrorData {
+            what: "clause compilation",
+            limit: COMPILE_DEPTH_LIMIT,
+            call: tc.env.call.clone(),
+        })));
+    }
+    match next_split(cs) {
+        Some((is_rec, n)) => {
+            let branches = split_on(tc, is_rec, n.thing as usize, cs)?;
+            let mut err = None;
+            let compiled = branches.map(&mut |group: Vec<Cl>| match compile(tc, &group, depth + 1) {
+                Ok(t) => t,
+                Err(e) => {
+                    err = Some(e);
+                    CompiledClauses::Fail(Box::new([]))
+                }
+            });
+            match err {
+                Some(e) => Err(e),
+                None => Ok(CompiledClauses::Case(n, Box::new(compiled))),
+            }
+        }
+        None => {
+            // It is possible to get more than one clause here, because
+            // `expand_catchalls` duplicates them.
+            let Some(first) = cs.first() else {
+                return Ok(CompiledClauses::Fail(Box::new([])));
+            };
+            let bound: Box<[Arg<Symbol>]> = first
+                .pats
+                .iter()
+                .map(|p| Arg::new(p.info.clone(), pattern_name(&p.thing)))
+                .collect();
+            Ok(match cs.iter().find_map(|c| c.body) {
+                Some(t) => CompiledClauses::done(0, ClauseRecursive::MaybeRecursive, bound, t),
+                None => CompiledClauses::Fail(bound),
+            })
+        }
+    }
+}
+
+/// `nextSplit`: which argument to split on next.
+///
+/// Upstream's rule, in two passes:
+///
+/// 1. the first position of the *first* clause that does a non-lazy match;
+/// 2. failing that, the first position that is a lazy (record) match on which
+///    *all* clauses agree — the `single`/`isRecP` case, which needs no
+///    catch-all expansion because there is only one constructor.
+///
+/// Returning `None` means every remaining pattern is a variable, so the
+/// clauses are done.
+fn next_split(cs: &[Cl]) -> Option<(bool, Arg<u32>)> {
+    let first = cs.first()?;
+    // Pass 1: a proper, non-lazy match.
+    for (i, p) in first.pats.iter().enumerate() {
+        if is_proper_match(&p.thing) && !is_lazy_con(&p.thing) {
+            return Some((false, Arg::new(p.info.clone(), i as u32)));
+        }
+    }
+    // Pass 2: a lazy match all clauses agree on.
+    for (i, p) in first.pats.iter().enumerate() {
+        let Pattern::ConP(c, _, _) = &p.thing else {
+            continue;
+        };
+        let agree = cs.iter().all(|cl| match cl.pats.get(i).map(|q| &q.thing) {
+            Some(Pattern::ConP(c2, _, _)) => c2 == c,
+            _ => false,
+        });
+        if agree {
+            return Some((true, Arg::new(p.info.clone(), i as u32)));
+        }
+    }
+    None
+}
+
+fn is_proper_match(p: &Pattern<Symbol>) -> bool {
+    matches!(
+        p,
+        Pattern::ConP(..) | Pattern::LitP(..) | Pattern::ProjP(..) | Pattern::DefP(..)
+    )
+}
+
+fn is_lazy_con(p: &Pattern<Symbol>) -> bool {
+    matches!(p, Pattern::ConP(_, ci, _) if ci.lazy)
+}
+
+/// `splitOn`.
+fn split_on(tc: &mut Tc<'_>, single: bool, n: usize, cs: &[Cl]) -> TCM<Case<Vec<Cl>>> {
+    let expanded = expand_catchalls(tc, single, n, cs)?;
+    let mut acc: Case<Vec<Cl>> = Case::empty();
+    for cl in expanded {
+        let one = split_c(&tc.st.terms, n, cl).map(&mut |c: Cl| vec![c]);
+        acc = acc.union(one, &mut |mut a: Vec<Cl>, b: Vec<Cl>| {
+            a.extend(b);
+            a
+        });
+    }
+    Ok(acc)
+}
+
+/// `splitC`: the single-clause case tree for a split at position `n`.
+fn split_c(terms: &crate::syntax_internal::Terms, n: usize, cl: Cl) -> Case<Cl> {
+    let Some(p) = cl.pats.get(n).cloned() else {
+        return Case::catchall(cl);
+    };
+    let ps0: Vec<Arg<Pattern<Symbol>>> = cl.pats[..n].to_vec();
+    let ps1: Vec<Arg<Pattern<Symbol>>> = cl.pats[n + 1..].to_vec();
+    let without = || {
+        let mut v = ps0.clone();
+        v.extend(ps1.clone());
+        v
+    };
+    match p.thing {
+        Pattern::ProjP(_, d) => Case::proj_case(
+            d,
+            Cl {
+                pats: without(),
+                body: cl.body,
+            },
+        ),
+        Pattern::ConP(c, ci, qs) => {
+            let arity = qs.len() as u32;
+            let mut pats = ps0.clone();
+            pats.extend(
+                qs.iter()
+                    .map(|q| Arg::new(q.info.clone(), q.thing.thing.clone())),
+            );
+            pats.extend(ps1.clone());
+            Case::con_case(
+                terms.con_head(c).name,
+                ci.fall_through,
+                WithArity::new(
+                    arity,
+                    Cl {
+                        pats,
+                        body: cl.body,
+                    },
+                ),
+            )
+        }
+        Pattern::DefP(_, q, qs) => {
+            let arity = qs.len() as u32;
+            let mut pats = ps0.clone();
+            pats.extend(
+                qs.iter()
+                    .map(|r| Arg::new(r.info.clone(), r.thing.thing.clone())),
+            );
+            pats.extend(ps1.clone());
+            Case::con_case(
+                q,
+                false,
+                WithArity::new(
+                    arity,
+                    Cl {
+                        pats,
+                        body: cl.body,
+                    },
+                ),
+            )
+        }
+        Pattern::LitP(_, l) => Case::lit_case(
+            l,
+            Cl {
+                pats: without(),
+                body: cl.body,
+            },
+        ),
+        Pattern::VarP(..) | Pattern::DotP(..) | Pattern::IApplyP(..) => Case::catchall(cl),
+    }
+}
+
+/// `expandCatchAlls`: duplicate catch-all clauses into each concrete branch.
+///
+/// Upstream's worked example, which is also the first test:
+///
+/// ```text
+///    true  y            true  y
+///    x     false   ==>  true  false
+///    false y            false false
+///                       false y
+/// ```
+///
+/// The subtle part is not the pattern rewriting, it is the *body*: the
+/// catch-all's variable at position `n` becomes `c x1 .. xm`, so the body has
+/// to be substituted under the `n'` pattern variables that are bound to its
+/// right.  That is upstream's
+///
+/// ```haskell
+/// substBody n' m v b = applySubst (liftS n' (v :# raiseS m)) b
+/// ```
+///
+/// and getting `n'` wrong is invisible until a clause has both a catch-all and
+/// a later argument that matches (#1650, #2168, #3628).
+fn expand_catchalls(tc: &mut Tc<'_>, single: bool, n: usize, cs: &[Cl]) -> TCM<Vec<Cl>> {
+    // Splitting on a single record constructor needs no catch-alls: there is
+    // no other branch for them to be expanded into.
+    if single || cs.iter().all(|c| is_catchall_nth(c, n)) {
+        return Ok(cs.to_vec());
+    }
+    let mut out: Vec<Cl> = Vec::with_capacity(cs.len());
+    for (i, c) in cs.iter().enumerate() {
+        if is_catchall_nth(c, n) {
+            // Expand into every distinct concrete pattern that appears at
+            // position `n` in a *later* clause.
+            let mut seen: Vec<PatKey> = Vec::new();
+            for later in &cs[i + 1..] {
+                let Some(q) = later.pats.get(n) else { continue };
+                let Some(key) = pat_key(&q.thing) else {
+                    continue;
+                };
+                if seen.contains(&key) {
+                    continue;
+                }
+                seen.push(key);
+                if let Some(e) = expand_one(tc, n, c, q)? {
+                    out.push(e);
+                }
+            }
+        }
+        out.push(c.clone());
+    }
+    Ok(out)
+}
+
+/// The identity a catch-all expansion is deduplicated by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PatKey {
+    Con(ConHeadId),
+    Def(QNameId),
+    Lit(LitId),
+}
+
+fn pat_key(p: &Pattern<Symbol>) -> Option<PatKey> {
+    match p {
+        Pattern::ConP(c, _, _) => Some(PatKey::Con(*c)),
+        Pattern::DefP(_, q, _) => Some(PatKey::Def(*q)),
+        Pattern::LitP(_, l) => Some(PatKey::Lit(*l)),
+        _ => None,
+    }
+}
+
+fn is_catchall_nth(c: &Cl, n: usize) -> bool {
+    match c.pats.get(n).map(|p| &p.thing) {
+        None => true,
+        Some(Pattern::VarP(..)) | Some(Pattern::DotP(..)) | Some(Pattern::IApplyP(..)) => true,
+        Some(_) => false,
+    }
+}
+
+/// One catch-all expanded against one concrete pattern.
+fn expand_one(
+    tc: &mut Tc<'_>,
+    n: usize,
+    cl: &Cl,
+    q: &Arg<Pattern<Symbol>>,
+) -> TCM<Option<Cl>> {
+    let ps0 = &cl.pats[..n];
+    let ps1 = if n + 1 <= cl.pats.len() {
+        &cl.pats[n + 1..]
+    } else {
+        &[][..]
+    };
+    // `n'` is the number of pattern variables bound to the *right* of the
+    // position being expanded — those are de Bruijn 0 .. n'-1 and must be kept.
+    let n_right: u32 = ps1.iter().map(|p| count_pattern_vars(&p.thing)).sum();
+    let wild = agda_utils::intern("y");
+
+    let (new_pat, replacement, m) = match &q.thing {
+        Pattern::ConP(c, ci, qs) => {
+            let m = qs.len() as u32;
+            // The subpatterns become fresh variables ...
+            let sub: Box<[NamedArg<Pattern<Symbol>>]> = qs
+                .iter()
+                .map(|r| {
+                    Arg::new(
+                        r.info.clone(),
+                        agda_syntax::common::unnamed(Pattern::VarP(
+                            crate::syntax_internal::PatternInfoId(0),
+                            wild,
+                        )),
+                    )
+                })
+                .collect();
+            // ... and the term that replaces the old variable is
+            // `c (var (m-1)) .. (var 0)`.
+            let mut args: Vec<Elim> = Vec::with_capacity(qs.len());
+            for (k, r) in qs.iter().enumerate() {
+                let info = tc.st.terms.intern_arg_info(r.info.clone());
+                let v = tc
+                    .st
+                    .terms
+                    .var(Tier::Persistent, m - 1 - k as u32, &[]);
+                args.push(Elim::Apply(info, v));
+            }
+            let v = tc
+                .st
+                .terms
+                .con(Tier::Persistent, *c, ConOrigin::ConOSystem, &args);
+            (
+                Pattern::ConP(*c, ci.clone(), sub),
+                v,
+                m,
+            )
+        }
+        Pattern::LitP(i, l) => {
+            let v = tc.st.terms.lit(Tier::Persistent, *l);
+            (Pattern::LitP(*i, *l), v, 0)
+        }
+        Pattern::DefP(i, f, qs) => {
+            let m = qs.len() as u32;
+            let sub: Box<[NamedArg<Pattern<Symbol>>]> = qs
+                .iter()
+                .map(|r| {
+                    Arg::new(
+                        r.info.clone(),
+                        agda_syntax::common::unnamed(Pattern::VarP(
+                            crate::syntax_internal::PatternInfoId(0),
+                            wild,
+                        )),
+                    )
+                })
+                .collect();
+            let mut args: Vec<Elim> = Vec::with_capacity(qs.len());
+            for (k, r) in qs.iter().enumerate() {
+                let info = tc.st.terms.intern_arg_info(r.info.clone());
+                let v = tc
+                    .st
+                    .terms
+                    .var(Tier::Persistent, m - 1 - k as u32, &[]);
+                args.push(Elim::Apply(info, v));
+            }
+            let v = tc.st.terms.def(Tier::Persistent, *f, &args);
+            (Pattern::DefP(*i, *f, sub), v, m)
+        }
+        // A projection copattern binds nothing, so there is nothing to expand
+        // a variable into.
+        Pattern::ProjP(..) => return Ok(None),
+        Pattern::VarP(..) | Pattern::DotP(..) | Pattern::IApplyP(..) => return Ok(None),
+    };
+
+    let body = match cl.body {
+        None => None,
+        Some(b) => {
+            // `applySubst (liftS n' (v :# raiseS m)) b`
+            let tail = raise_s(&mut tc.st.terms, m);
+            let rho = cons_s(&mut tc.st.terms, replacement, tail);
+            let rho = lift_s(&mut tc.st.terms, n_right, rho);
+            Some(apply_subst_term(
+                &mut tc.st.terms,
+                Tier::Persistent,
+                rho,
+                b,
+            ))
+        }
+    };
+
+    let mut pats: Vec<Arg<Pattern<Symbol>>> = ps0.to_vec();
+    pats.push(Arg::new(q.info.clone(), new_pat));
+    pats.extend(ps1.iter().cloned());
+    Ok(Some(Cl { pats, body }))
+}
+
+/// How many de Bruijn variables a pattern binds.
+fn count_pattern_vars(p: &Pattern<Symbol>) -> u32 {
+    match p {
+        Pattern::VarP(..) | Pattern::DotP(..) | Pattern::IApplyP(..) => 1,
+        Pattern::LitP(..) | Pattern::ProjP(..) => 0,
+        Pattern::ConP(_, _, qs) => qs.iter().map(|q| count_pattern_vars(&q.thing.thing)).sum(),
+        Pattern::DefP(_, _, qs) => qs.iter().map(|q| count_pattern_vars(&q.thing.thing)).sum(),
+    }
+}
+
+/// `unnumberPatVars`: drop the stored de Bruijn indices, keeping the names.
+///
+/// The compiler relies on the canonical left-to-right order instead; see
+/// [`Cl`].
+fn unnumber(p: &DeBruijnPattern) -> Pattern<Symbol> {
+    match p {
+        Pattern::VarP(i, x) => Pattern::VarP(*i, x.name),
+        Pattern::DotP(i, t) => Pattern::DotP(*i, *t),
+        Pattern::LitP(i, l) => Pattern::LitP(*i, *l),
+        Pattern::ProjP(o, f) => Pattern::ProjP(*o, *f),
+        Pattern::IApplyP(i, x, y, v) => Pattern::IApplyP(*i, *x, *y, v.name),
+        Pattern::ConP(c, ci, qs) => Pattern::ConP(
+            *c,
+            ci.clone(),
+            qs.iter()
+                .map(|q| Arg::new(q.info.clone(), q.thing.clone().map(|p| unnumber(&p))))
+                .collect(),
+        ),
+        Pattern::DefP(i, f, qs) => Pattern::DefP(
+            *i,
+            *f,
+            qs.iter()
+                .map(|q| Arg::new(q.info.clone(), q.thing.clone().map(|p| unnumber(&p))))
+                .collect(),
+        ),
+    }
+}
+
+/// The name a `Done` leaf records for a pattern variable.
+fn pattern_name(p: &Pattern<Symbol>) -> Symbol {
+    match p {
+        Pattern::VarP(_, x) | Pattern::IApplyP(_, _, _, x) => *x,
+        _ => agda_utils::intern("_"),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Tests                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -550,6 +1046,205 @@ mod tests {
 
     fn q(n: u32) -> QNameId {
         QNameId(n)
+    }
+
+    /* ---- the compiler ------------------------------------------------ */
+
+    mod compiler {
+        use super::super::*;
+        use crate::monad::state::TCState;
+        use crate::syntax_internal::{
+            ConHead, ConHeadId, ConPatternInfo, DBPatVar, DeBruijnPattern, PatternInfoId,
+            Telescope,
+        };
+        use agda_syntax::common::{
+            default_arg_info, unnamed, Catchall, DataOrRecord, ExpandedEllipsis, Induction,
+        };
+        use agda_syntax::position::Range;
+        use agda_utils::intern;
+
+        fn con_head(st: &mut TCState, name: u32) -> ConHeadId {
+            st.terms.intern_con_head(ConHead {
+                name: QNameId(name),
+                data_record: DataOrRecord::IsData,
+                inductive: Induction::Inductive,
+                fields: Box::new([]),
+            })
+        }
+
+        fn pv(name: &str) -> NamedArg<DeBruijnPattern> {
+            Arg::new(
+                default_arg_info(),
+                unnamed(Pattern::VarP(
+                    PatternInfoId(0),
+                    DBPatVar {
+                        name: intern(name),
+                        index: 0,
+                    },
+                )),
+            )
+        }
+
+        fn pc(c: ConHeadId) -> NamedArg<DeBruijnPattern> {
+            Arg::new(
+                default_arg_info(),
+                unnamed(Pattern::ConP(
+                    c,
+                    Box::new(ConPatternInfo {
+                        info: PatternInfoId(0),
+                        record: false,
+                        fall_through: false,
+                        ty: None,
+                        lazy: false,
+                    }),
+                    Box::new([]),
+                )),
+            )
+        }
+
+        fn clause(pats: Vec<NamedArg<DeBruijnPattern>>, body: Option<TermId>) -> Clause {
+            Clause {
+                lhs_range: Range::NONE,
+                full_range: Range::NONE,
+                tel: Telescope::empty(),
+                named_pats: pats.into_boxed_slice(),
+                body,
+                ty: None,
+                catchall: Catchall::NoCatchall,
+                recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+                unreachable: Some(false),
+                ellipsis: ExpandedEllipsis::NoEllipsis,
+                where_module: None,
+            }
+        }
+
+        /// `nextSplit` picks the first proper match in the *first* clause,
+        /// which is what makes clause order observable in the tree.
+        #[test]
+        fn next_split_takes_the_first_proper_match_of_the_first_clause() {
+            let mut st = TCState::new();
+            let t = con_head(&mut st, 10);
+            let body = st.terms.var(Tier::Persistent, 0, &[]);
+            // `f x true = b`: argument 0 is a variable, so the split is at 1.
+            let cs = vec![clause(vec![pv("x"), pc(t)], Some(body))];
+            let mut tc = Tc::new(&mut st);
+            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            match tree {
+                CompiledClauses::Case(arg, _) => assert_eq!(arg.thing, 1),
+                other => panic!("expected a Case at argument 1, got {other:?}"),
+            }
+        }
+
+        /// All-variable patterns need no split at all.
+        #[test]
+        fn a_clause_with_only_variables_compiles_to_done() {
+            let mut st = TCState::new();
+            let body = st.terms.var(Tier::Persistent, 0, &[]);
+            let cs = vec![clause(vec![pv("x"), pv("y")], Some(body))];
+            let mut tc = Tc::new(&mut st);
+            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            match tree {
+                CompiledClauses::Done(d) => {
+                    assert_eq!(d.bound_vars.len(), 2);
+                    assert_eq!(d.bound_vars[0].thing, intern("x"));
+                    assert_eq!(d.bound_vars[1].thing, intern("y"));
+                }
+                other => panic!("expected Done, got {other:?}"),
+            }
+        }
+
+        /// A leading all-variable clause catches everything, so there is
+        /// nothing to split on — exactly as upstream, whose `nextSplit` also
+        /// looks only at the *first* clause.  Later clauses are unreachable
+        /// and the coverage checker is what complains about them.
+        #[test]
+        fn a_leading_catch_all_clause_swallows_the_rest() {
+            let mut st = TCState::new();
+            let t = con_head(&mut st, 10);
+            let body = st.terms.var(Tier::Persistent, 0, &[]);
+            let cs = vec![clause(vec![pv("x")], Some(body)), clause(vec![pc(t)], Some(body))];
+            let mut tc = Tc::new(&mut st);
+            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            assert!(matches!(tree, CompiledClauses::Done(_)));
+        }
+
+        /// The catch-all is expanded into every *later* concrete pattern, and
+        /// kept as the catch-all branch as well.
+        #[test]
+        fn expand_catchalls_duplicates_into_each_constructor() {
+            let mut st = TCState::new();
+            let t = con_head(&mut st, 10);
+            let fl = con_head(&mut st, 11);
+            let body = st.terms.var(Tier::Persistent, 0, &[]);
+            //   f true  = b
+            //   f x     = b     -- the catch-all
+            //   f false = b
+            //
+            // The split is at argument 0 because the first clause matches
+            // there; the catch-all must be copied into the `false` branch, or
+            // `f false` would answer the third clause instead of the second.
+            let cs = vec![
+                clause(vec![pc(t)], Some(body)),
+                clause(vec![pv("x")], Some(body)),
+                clause(vec![pc(fl)], Some(body)),
+            ];
+            let mut tc = Tc::new(&mut st);
+            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            match tree {
+                CompiledClauses::Case(_, bs) => {
+                    assert_eq!(bs.con_branches.len(), 2, "one branch per constructor");
+                    assert!(
+                        bs.catchall_branch.is_some(),
+                        "the original catch-all is kept too"
+                    );
+                }
+                other => panic!("expected a Case, got {other:?}"),
+            }
+        }
+
+        /// Empty input is `Fail`, not a panic: upstream reaches
+        /// `__IMPOSSIBLE__` here and §8 risk 7 says report instead.
+        #[test]
+        fn no_clauses_compiles_to_fail() {
+            let mut st = TCState::new();
+            let mut tc = Tc::new(&mut st);
+            let tree = compile_clauses(&mut tc, &[]).expect("compile");
+            assert!(matches!(tree, CompiledClauses::Fail(_)));
+        }
+
+        /// Counting pattern variables is what `expandCatchAlls`'s body
+        /// substitution is indexed by; a nested constructor pattern contributes
+        /// its leaves, not one.
+        #[test]
+        fn pattern_variables_are_counted_through_constructors() {
+            let mut st = TCState::new();
+            let c = con_head(&mut st, 10);
+            let nested: Pattern<Symbol> = Pattern::ConP(
+                c,
+                Box::new(ConPatternInfo {
+                    info: PatternInfoId(0),
+                    record: false,
+                    fall_through: false,
+                    ty: None,
+                    lazy: false,
+                }),
+                Box::new([
+                    Arg::new(
+                        default_arg_info(),
+                        unnamed(Pattern::VarP(PatternInfoId(0), intern("a"))),
+                    ),
+                    Arg::new(
+                        default_arg_info(),
+                        unnamed(Pattern::VarP(PatternInfoId(0), intern("b"))),
+                    ),
+                ]),
+            );
+            assert_eq!(count_pattern_vars(&nested), 2);
+            assert_eq!(
+                count_pattern_vars(&Pattern::<Symbol>::LitP(PatternInfoId(0), LitId(0))),
+                0
+            );
+        }
     }
 
     fn lit(n: u32) -> LitId {

@@ -1,0 +1,1637 @@
+//! `Agda.TypeChecking.Reduce`: the one evaluator.
+//!
+//! `docs/TYPECHECKER-DESIGN.md` §4.  Upstream has two reducers — `Reduce.hs`
+//! and the 1477-line `Reduce/Fast.hs` — and §4.1 argues at length that porting
+//! both is the liability not to inherit.  This module is the single
+//! explicit-stack abstract machine that replaces them.
+//!
+//! # Map to the Haskell
+//!
+//! | upstream | here |
+//! |---|---|
+//! | `instantiate'` | [`instantiate`] — follow meta links only, no reduction |
+//! | `reduceB' / reduce'` | [`whnf`] |
+//! | `normalise'` | [`normalise`] |
+//! | `Reduce/Fast.hs`'s `AM` | [`Machine`], private |
+//! | `unfoldDefinitionStep`'s permission test | [`may_unfold`] — **the only copy** (§4.4) |
+//! | `match'` / `runAM'`'s `Match` | [`Focus::Match`], one implementation |
+//! | `MaybeReduced` | [`Slot::reduced`] |
+//!
+//! # The machine (§4.2)
+//!
+//! Three focus states and one control stack:
+//!
+//! * [`Focus::Eval`] — an unevaluated closure: a term, an environment of
+//!   thunks, and a spine.
+//! * [`Focus::Value`] — a weak-head normal form, already decoded to a
+//!   [`TermId`], with the reason it stopped.
+//! * [`Focus::Match`] — walking a definition's case tree against a spine.
+//!
+//! Points carried over from `Fast.hs` verbatim because they are measured
+//! wins: `BlackHole` on force (a reduction loop becomes an error, not a
+//! hang — which is also what §6 wants), batched `UpdateThunk`, `MaybeReduced`
+//! on every spine slot, and the literal/constructor duality for naturals.
+//!
+//! Everything the machine allocates goes in the **scratch** tier, so a
+//! reduction that makes a million dead nodes costs one
+//! [`Terms::truncate_scratch`].  [`whnf_promoting`] makes that explicit:
+//! mark, reduce, promote the single survivor, truncate.
+//!
+//! # Deviations from §4.2's sketch, and why
+//!
+//! * **The environment is a cons list, not `(start, len)` into a slab.**  §4.2
+//!   proposes `envs: Vec<ThunkId>` with `EnvId = (start, len)`.  Extending an
+//!   environment under a binder is then O(n) copying and it happens once per
+//!   beta step; a cons list in a `Vec` shares tails and is O(1).  Both are
+//!   arena-index-only, so `#![forbid(unsafe_code)]` is untouched.
+//! * **The spine is a `SmallVec` per closure, not a range into one slab.**
+//!   Case-tree matching *splices* a constructor's arguments into the middle of
+//!   the spine and must keep the pre-splice spine alive for the catch-all
+//!   stack, which a single bump-allocated slab cannot express without copying
+//!   anyway.
+//! * **`Frame::Case` does not exist; [`Frame::CaseArg`] does.**  The only
+//!   reason matching ever has to suspend is that it needs a spine argument in
+//!   whnf, so that is exactly what the frame records.  This is the frame that
+//!   keeps `f (f (f (f ...)))` off the Rust stack.
+//! * **The case tree is a boxed tree behind an `Rc`, not a `CCId` node
+//!   arena.**  §4.3 says the trees "live in a per-signature arena addressed by
+//!   `CCId(u32)`"; the `compiled_clause` module that actually landed made
+//!   `CompiledClauses` recursive-with-`Box`, so a `CCId` names a whole tree.
+//!   The machine therefore navigates by a [`Path`] from the root rather than
+//!   by child ids.
+//!
+//! # What is stubbed
+//!
+//! * **Primitives** (`primitive.rs`, §5) — a `Primitive` definition with a
+//!   compiled case tree reduces like a function; one without is neutral.  No
+//!   `primNatPlus`, no `primForce`, no `hcomp`.
+//! * **Rewrite rules** — [`TCState::rewrite_rules`] is not consulted.
+//! * **Records** (`records.rs`, §5) — eta-expansion at a
+//!   [`Case::eta_branch`] is implemented from the `ConHead`'s field list,
+//!   which is all the machine needs; `etaContractRecord` is not here.
+//! * **`reduceIApply`** (§4.5) — `IApply` elims are carried, decoded and used
+//!   as applications, but the interval argument is not separately reduced and
+//!   its blocker is not propagated.
+//! * **Literal/constructor duality for naturals** is *implemented* but inert
+//!   until something says which `QName` is `zero` and which is `suc`:
+//!   `Monad/Builtin.hs` is unported, so there is no builtin table to ask.
+//!   Call [`TCState::set_nat_constructors`] and the rule switches on; the
+//!   tests do exactly that.
+
+use crate::compiled_clause::{CCDone, Case, CompiledClauses};
+use crate::monad::base::{
+    AbstractMode, AllowedReductions, BudgetErrorData, DepthErrorData, MetaInstantiation,
+    ReduceDefs, TCErr, TCM,
+};
+use crate::monad::state::{CCId, Defn, Definition, FunctionFlags, InstantiationId, IsOpaque};
+use crate::monad::Tc;
+use crate::substitute::{apply_elims, apply_subst_term, binder_kind, cons_s, id_s, parallel_s, wk_s};
+use crate::syntax_internal::{
+    Abs, AbsKind, ArgInfoId, Blocked, Blocker, ConHeadId, DummyKind, Elim, NotBlocked, QNameId,
+    SubstId, Term, TermId, Terms, Tier,
+};
+use agda_syntax::common::ProjOrigin;
+use agda_syntax::literal::Literal;
+use num_bigint::BigInt;
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
+use std::rc::Rc;
+
+/* -------------------------------------------------------------------------- */
+/* §4.6: the caches upstream cannot have                                      */
+/* -------------------------------------------------------------------------- */
+
+/// The whnf memo table (§4.6), plus the counters §6.2 asks to report.
+///
+/// Keyed on *persistent* (interned) [`TermId`]s only, because only those have
+/// canonical identity — a scratch id is a bump-allocated address, and two
+/// structurally equal scratch terms get different ids.  That is also the whole
+/// argument for interning: it is what turns "the same `isEquiv` subterm
+/// reduced in a thousand different problems" into a thousand hits.
+///
+/// Invalidation is by generation, per §4.6.  Every meta assignment and every
+/// signature change bumps [`crate::monad::state::TCState::reduce_generation`],
+/// and the table is dropped wholesale when the generation moves.  Dropping
+/// beats per-entry validation here, because a meta assignment invalidates
+/// almost everything anyway and per-entry stamps cost a word per entry
+/// forever.
+#[derive(Debug)]
+pub struct ReduceCache {
+    map: FxHashMap<(TermId, u16), CacheEntry>,
+    generation: u64,
+    /// The flat size bound; see [`ReduceCache::insert`].
+    capacity: usize,
+    /// Which `QName` is `zero` and which is `suc`, once something knows.
+    nat: Option<(QNameId, QNameId)>,
+    hits: u64,
+    misses: u64,
+    evictions: u64,
+}
+
+/// Entries.  At ~56 bytes each this is ~14 MB, which is nothing against the
+/// 9.69 GiB peak this evaluator exists to beat, and small enough that the
+/// table itself never becomes the problem.
+const DEFAULT_CACHE_CAPACITY: usize = 1 << 18;
+
+impl Default for ReduceCache {
+    fn default() -> Self {
+        ReduceCache {
+            map: FxHashMap::default(),
+            generation: 0,
+            capacity: DEFAULT_CACHE_CAPACITY,
+            nat: None,
+            hits: 0,
+            misses: 0,
+            evictions: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct CacheEntry {
+    value: TermId,
+    blocker: Blocker,
+    why: NotBlocked,
+}
+
+/// The §6.2 counters.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct CacheStats {
+    pub hits: u64,
+    pub misses: u64,
+    /// Whole-table drops caused by a generation change.
+    pub evictions: u64,
+    pub live: usize,
+}
+
+impl ReduceCache {
+    fn sync(&mut self, generation: u64) {
+        if self.generation != generation {
+            if !self.map.is_empty() {
+                self.evictions += 1;
+                self.map.clear();
+            }
+            self.generation = generation;
+        }
+    }
+
+    fn lookup(&mut self, generation: u64, key: (TermId, u16)) -> Option<Blocked<TermId>> {
+        self.sync(generation);
+        match self.map.get(&key) {
+            Some(e) => {
+                self.hits += 1;
+                Some(if e.blocker.is_always() {
+                    Blocked::NotBlocked(e.why, e.value)
+                } else {
+                    Blocked::Blocked(e.blocker.clone(), e.value)
+                })
+            }
+            None => {
+                self.misses += 1;
+                None
+            }
+        }
+    }
+
+    fn insert(&mut self, generation: u64, key: (TermId, u16), v: &Blocked<TermId>) {
+        self.sync(generation);
+        // §4.6 specifies invalidation but not a size bound, and it needs one:
+        // every *distinct* persistent term that is ever reduced earns an
+        // entry, so a linear recursion such as `plus n 0` inserts `n` of them
+        // and hits none.  Measured at n = 20000: 20001 inserts, 0 hits.
+        //
+        // A flat cap with a wholesale drop is the crudest policy that is
+        // bounded; a real one (LRU, or "only cache terms above a size
+        // threshold") wants measurements on a real library first, so this is
+        // deliberately dumb and deliberately visible in `CacheStats`.
+        if self.map.len() >= self.capacity {
+            self.evictions += 1;
+            self.map.clear();
+        }
+        let e = match v {
+            Blocked::Blocked(b, t) => CacheEntry {
+                value: *t,
+                blocker: b.clone(),
+                why: NotBlocked::ReallyNotBlocked,
+            },
+            Blocked::NotBlocked(w, t) => CacheEntry {
+                value: *t,
+                blocker: Blocker::always(),
+                why: *w,
+            },
+        };
+        self.map.insert(key, e);
+    }
+
+    pub fn stats(&self) -> CacheStats {
+        CacheStats {
+            hits: self.hits,
+            misses: self.misses,
+            evictions: self.evictions,
+            live: self.map.len(),
+        }
+    }
+
+    /// Tell the evaluator which constructors are `zero` and `suc`, enabling
+    /// §4.2's literal/constructor duality.
+    pub fn set_nat_constructors(&mut self, zero: QNameId, suc: QNameId) {
+        self.nat = Some((zero, suc));
+    }
+
+    pub fn nat_constructors(&self) -> Option<(QNameId, QNameId)> {
+        self.nat
+    }
+
+    /// The flat size bound.  Lowering it drops the table.
+    pub fn set_capacity(&mut self, n: usize) {
+        self.capacity = n.max(1);
+        if self.map.len() >= self.capacity {
+            self.evictions += 1;
+            self.map.clear();
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Entry points                                                               */
+/* -------------------------------------------------------------------------- */
+
+const MAX_META_CHAIN: usize = 1000;
+
+/// `instantiate'`: follow instantiated metavariable links, and nothing else.
+///
+/// No delta, no iota.  The specification is
+/// [`MetaStore::instantiation_spec`](crate::monad::state::MetaStore::instantiation_spec):
+/// it must handle under- *and* over-application, which is the part that only
+/// shows up on eta-expanded record metas.
+pub fn instantiate(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
+    let mut t = t;
+    for _ in 0..MAX_META_CHAIN {
+        let Term::MetaV(m, _) = tc.st.terms.term(t) else {
+            return Ok(t);
+        };
+        let MetaInstantiation::InstV(id) = tc.st.meta(m).instantiation.clone() else {
+            return Ok(t);
+        };
+        let es: SmallVec<[Elim; 6]> = tc.st.terms.spine(t).to_vec().into();
+        t = expand_instantiation(tc, id, &es)?;
+    }
+    Err(TCErr::DepthExceeded(Box::new(DepthErrorData {
+        what: "metavariable instantiation chain",
+        limit: MAX_META_CHAIN as u32,
+        call: tc.env.call.clone(),
+    })))
+}
+
+/// `reduceB'`: weak-head normalise, reporting what blocked (§4.5).
+///
+/// The result lives in the **scratch** tier unless it came out of the cache.
+/// Callers that need it to survive a `reclaim_scratch` want
+/// [`whnf_promoting`].
+pub fn whnf(tc: &mut Tc<'_>, t: TermId) -> TCM<Blocked<TermId>> {
+    let allowed = tc.env.allowed_reductions;
+    whnf_with(tc, t, allowed)
+}
+
+/// [`whnf`] with an explicit [`AllowedReductions`] rather than the
+/// environment's (§4.4).
+pub fn whnf_with(tc: &mut Tc<'_>, t: TermId, allowed: AllowedReductions) -> TCM<Blocked<TermId>> {
+    // §4.6's cheap probe first.  Only persistent ids have the canonical
+    // identity that makes a memo table sound.
+    let cacheable = !t.is_scratch();
+    let key = (t, allowed.0);
+    if cacheable {
+        let gen = tc.st.reduce_generation();
+        if let Some(hit) = tc.st.reduce_cache_mut().lookup(gen, key) {
+            return Ok(hit);
+        }
+    }
+    let res = tc.scoped(
+        |e| e.allowed_reductions = allowed,
+        |tc| Machine::new().run(tc, t),
+    )?;
+    if cacheable {
+        // Promote only survivors (§1.5): the whole intermediate graph stays in
+        // scratch and dies at the next truncate, but a cached value has to
+        // outlive that, so it is hash-consed on the way into the table.
+        let value = tc.st.terms.promote(*res.value()).get();
+        let res = res.map(|_| value);
+        let gen = tc.st.reduce_generation();
+        tc.st.reduce_cache_mut().insert(gen, key, &res);
+        return Ok(res);
+    }
+    Ok(res)
+}
+
+/// [`whnf`] with the scratch tier reclaimed and the answer promoted.
+///
+/// Trap 4 made into an API: unfolding something large makes a great many nodes
+/// that die immediately, so mark the scratch tier, reduce, promote the single
+/// survivor, truncate back.  The returned id is persistent and therefore
+/// stable across any later `reclaim_scratch`.
+///
+/// Not the default, because the promotion hash-conses the whole result and
+/// most callers reduce and immediately discard.
+pub fn whnf_promoting(tc: &mut Tc<'_>, t: TermId) -> TCM<Blocked<TermId>> {
+    let mark = tc.st.terms.scratch_mark();
+    let res = whnf(tc, t)?;
+    let value = tc.st.terms.promote(*res.value()).get();
+    tc.st.terms.truncate_scratch(mark);
+    Ok(res.map(|_| value))
+}
+
+/// `reduce'`: [`whnf`] discarding the blocking information.
+pub fn reduce(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
+    Ok(whnf(tc, t)?.ignore())
+}
+
+/// `normalise'`: reduce to full normal form.
+///
+/// **Iterative, like [`whnf`], and for the same reason.**  The obvious
+/// implementation recurses on the term structure, and the structure of a
+/// normal form is *not* bounded by the source text: `plus 20000 0` normalises
+/// to twenty thousand nested `suc`s.  A recursive `normalise` overflows on
+/// that — it was written recursively first, and the measurement test below
+/// found it — so the descent runs on an explicit job stack too.
+///
+/// PORTING.md's "no unbounded recursion on user-controlled depth" and §6's
+/// "deep terms produce an error rather than a stack overflow" apply to
+/// `normalise` exactly as much as to `whnf`.
+pub fn normalise(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
+    /// The head a `Rebuild` job will put back together.
+    enum Head {
+        Var(u32),
+        Def(QNameId),
+        Con(ConHeadId, crate::syntax_internal::ConInfo),
+        Meta(agda_syntax::common::MetaId),
+        Dummy(DummyKind),
+        Lam(ArgInfoId, AbsKind, agda_utils::Symbol),
+        DontCare,
+    }
+
+    enum Job {
+        /// Normalise this term and push the result.
+        Norm(TermId),
+        /// Pop `holes` results and rebuild.
+        Rebuild {
+            head: Head,
+            /// The original spine; its term slots are refilled from the value
+            /// stack, left to right.
+            elims: SmallVec<[Elim; 6]>,
+            holes: usize,
+        },
+    }
+
+    let mut jobs: Vec<Job> = vec![Job::Norm(t)];
+    let mut vals: Vec<TermId> = Vec::new();
+    let limit = tc.st.depth_limit() as usize;
+
+    while let Some(job) = jobs.pop() {
+        if jobs.len() > limit * 16 {
+            return Err(TCErr::DepthExceeded(Box::new(DepthErrorData {
+                what: "normalise job stack",
+                limit: tc.st.depth_limit(),
+                call: tc.env.call.clone(),
+            })));
+        }
+        match job {
+            Job::Norm(t) => {
+                let t = whnf(tc, t)?.ignore();
+                let node = tc.st.terms.term(t);
+                let head = match node {
+                    Term::Var(i, _) => Head::Var(i),
+                    Term::Def(f, _) => Head::Def(f),
+                    Term::Con(c, ci, _) => Head::Con(c, ci),
+                    Term::MetaV(m, _) => Head::Meta(m),
+                    Term::Dummy(k, _) => Head::Dummy(k),
+                    Term::Lam(info, b) => {
+                        jobs.push(Job::Rebuild {
+                            head: Head::Lam(info, b.kind, b.name),
+                            elims: SmallVec::new(),
+                            holes: 1,
+                        });
+                        jobs.push(Job::Norm(b.body));
+                        continue;
+                    }
+                    Term::DontCare(u) => {
+                        jobs.push(Job::Rebuild {
+                            head: Head::DontCare,
+                            elims: SmallVec::new(),
+                            holes: 1,
+                        });
+                        jobs.push(Job::Norm(u));
+                        continue;
+                    }
+                    Term::Lit(_) | Term::Sort(_) | Term::Level(_) | Term::Pi(..) => {
+                        vals.push(t);
+                        continue;
+                    }
+                };
+                let elims: SmallVec<[Elim; 6]> = tc.st.terms.spine(t).to_vec().into();
+                if elims.is_empty() {
+                    vals.push(t);
+                    continue;
+                }
+                let mut subs: SmallVec<[TermId; 8]> = SmallVec::new();
+                for e in elims.iter() {
+                    match *e {
+                        Elim::Apply(_, u) => subs.push(u),
+                        Elim::Proj(..) => {}
+                        Elim::IApply(x, y, r) => {
+                            subs.push(x);
+                            subs.push(y);
+                            subs.push(r);
+                        }
+                    }
+                }
+                let holes = subs.len();
+                jobs.push(Job::Rebuild { head, elims, holes });
+                // LIFO: push in reverse so the results land left to right.
+                for u in subs.into_iter().rev() {
+                    jobs.push(Job::Norm(u));
+                }
+            }
+            Job::Rebuild { head, elims, holes } => {
+                let at = vals.len() - holes;
+                let parts: Vec<TermId> = vals.split_off(at);
+                let mut k = 0usize;
+                let mut out: SmallVec<[Elim; 6]> = SmallVec::with_capacity(elims.len());
+                for e in elims.iter() {
+                    out.push(match *e {
+                        Elim::Apply(i, _) => {
+                            let u = parts[k];
+                            k += 1;
+                            Elim::Apply(i, u)
+                        }
+                        Elim::Proj(o, f) => Elim::Proj(o, f),
+                        Elim::IApply(..) => {
+                            let e = Elim::IApply(parts[k], parts[k + 1], parts[k + 2]);
+                            k += 3;
+                            e
+                        }
+                    });
+                }
+                let v = match head {
+                    Head::Var(i) => tc.st.terms.var(Tier::Scratch, i, &out),
+                    Head::Def(f) => tc.st.terms.def(Tier::Scratch, f, &out),
+                    Head::Con(c, ci) => tc.st.terms.con(Tier::Scratch, c, ci, &out),
+                    Head::Meta(m) => tc.st.terms.meta_v(Tier::Scratch, m, &out),
+                    Head::Dummy(DummyKind::DummyNamed(s)) => {
+                        tc.st.terms.dummy(Tier::Scratch, s, &out)
+                    }
+                    Head::Dummy(DummyKind::DummyBrave(u)) => {
+                        tc.st.terms.dummy_brave(Tier::Scratch, u, &out)
+                    }
+                    Head::Lam(info, kind, name) => tc.st.terms.lam(
+                        Tier::Scratch,
+                        info,
+                        Abs {
+                            kind,
+                            name,
+                            body: parts[0],
+                        },
+                    ),
+                    Head::DontCare => tc.st.terms.dont_care(Tier::Scratch, parts[0]),
+                };
+                vals.push(v);
+            }
+        }
+    }
+    debug_assert_eq!(vals.len(), 1, "normalise leaves exactly one value");
+    vals.pop().ok_or(TCErr::NotImplemented("normalise produced no value"))
+}
+
+/* -------------------------------------------------------------------------- */
+/* §4.4: the reduction-permission gate.  Exactly one copy.                    */
+/* -------------------------------------------------------------------------- */
+
+/// Which [`AllowedReductions`] flag governs unfolding this definition.
+///
+/// Upstream's `unfoldDefinitionStep` decides this inline and `compactDef`
+/// decides it again, differently; §4.1 counts that as one of the reasons not
+/// to have two evaluators.  Here it is a function and [`may_unfold`] is its
+/// only caller.
+fn reduction_kind(def: &Definition) -> AllowedReductions {
+    fn go(d: &Defn, copattern_lhs: bool) -> AllowedReductions {
+        match d {
+            Defn::Function(fd) => {
+                if fd.projection.is_some() {
+                    AllowedReductions::PROJECTION
+                } else if fd.flags.has(FunctionFlags::INLINE) {
+                    AllowedReductions::INLINE
+                } else if copattern_lhs {
+                    AllowedReductions::COPATTERN
+                } else {
+                    AllowedReductions::FUNCTION
+                }
+            }
+            Defn::AbstractDefn(inner) => go(inner, copattern_lhs),
+            _ => AllowedReductions::FUNCTION,
+        }
+    }
+    go(&def.the_def, def.copattern_lhs)
+}
+
+/// Upstream's `unfoldDefinitionStep` permission test, in one place (§4.4:
+/// "there must be exactly one copy of it in the tree").
+///
+/// The conditions, in upstream's order:
+///
+/// 1. `envReduceDefs` names the definition (or refuses to);
+/// 2. the definition failed the termination check and
+///    `NonTerminatingReductions` is not allowed;
+/// 3. termination is *unconfirmed* — `funTerminates == Nothing`, i.e. the
+///    checker has not run — and `UnconfirmedReductions` is not allowed.  Note
+///    that [`AllowedReductions::ALL`] excludes that flag, exactly as upstream's
+///    `allReductions` does, so a function inside its own not-yet-checked mutual
+///    block does **not** unfold.  This surprises people; it is upstream's
+///    behaviour;
+/// 4. the definition is `abstract` and we are not in `ConcreteMode`;
+/// 5. the definition is `opaque`;
+/// 6. the definition's category is not in `envAllowedReductions`.
+pub fn may_unfold(tc: &Tc<'_>, f: QNameId, def: &Definition) -> bool {
+    match &tc.env.cold.reduce_defs {
+        ReduceDefs::Everything => {}
+        ReduceDefs::OnlyReduceDefs(s) => {
+            if !s.contains(&f) {
+                return false;
+            }
+        }
+        ReduceDefs::DontReduceDefs(s) => {
+            if s.contains(&f) {
+                return false;
+            }
+        }
+    }
+    let allowed = tc.env.allowed_reductions;
+    let concrete = tc.env.cold.abstract_mode != AbstractMode::AbstractMode;
+    let inner = match &def.the_def {
+        Defn::AbstractDefn(d) => {
+            if !concrete {
+                return false;
+            }
+            &**d
+        }
+        d => d,
+    };
+    if let Defn::Function(fd) = inner {
+        match fd.terminates {
+            Some(false) if !allowed.contains(AllowedReductions::NON_TERMINATING) => return false,
+            None if !allowed.contains(AllowedReductions::UNCONFIRMED) => return false,
+            _ => {}
+        }
+        if matches!(fd.opaque, IsOpaque::OpaqueDef(_)) {
+            return false;
+        }
+    }
+    allowed.contains(reduction_kind(def))
+}
+
+/* -------------------------------------------------------------------------- */
+/* The machine                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// A thunk handle into [`Machine::thunks`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ThunkId(u32);
+
+/// An environment handle: an index into [`Machine::envs`], or [`NIL_ENV`].
+type EnvId = u32;
+const NIL_ENV: EnvId = u32::MAX;
+
+#[derive(Clone, Copy)]
+struct EnvNode {
+    head: ThunkId,
+    tail: EnvId,
+    /// Number of bindings, so a variable lookup can tell "bound here" from
+    /// "free in the ambient context" in O(1).
+    len: u32,
+}
+
+/// `Thunk (Closure s)` in §4.2's sketch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ThunkState {
+    Unevaled,
+    /// Being forced.  Meeting one is a reduction loop; §4.2 and §6 both want
+    /// that to be an error rather than a hang.
+    BlackHole,
+    Whnf(TermId),
+}
+
+#[derive(Clone, Copy)]
+struct ThunkSlot {
+    term: TermId,
+    env: EnvId,
+    state: ThunkState,
+    /// The closure with its environment substituted in but *not* reduced.
+    /// Computed at most once — this is the sharing trap 3 is about.
+    quoted: Option<TermId>,
+}
+
+/// One spine entry, carrying §4.2's `MaybeReduced` tag.
+///
+/// > This is not an optimisation, it is *required for correctness*: when
+/// > matching gets stuck, the `NoReduction` result must carry the
+/// > already-reduced arguments back out, or the caller re-reduces them and the
+/// > blocker is wrong.
+#[derive(Clone)]
+struct Slot {
+    elim: SElim,
+    /// `NotReduced` is `None`, `Reduced b` is `Some(b)`.
+    reduced: Option<Blocked<()>>,
+}
+
+/// An [`Elim`] whose terms are thunks rather than arena ids.
+#[derive(Clone, Copy)]
+enum SElim {
+    Apply(ArgInfoId, ThunkId),
+    Proj(ProjOrigin, QNameId),
+    IApply(ThunkId, ThunkId, ThunkId),
+}
+
+impl SElim {
+    /// `isApplyElim`: as upstream, `IApply _ _ r` counts as applying `r`.
+    fn applied(self) -> Option<ThunkId> {
+        match self {
+            SElim::Apply(_, p) | SElim::IApply(_, _, p) => Some(p),
+            SElim::Proj(..) => None,
+        }
+    }
+}
+
+type Spine = SmallVec<[Slot; 6]>;
+
+/// A step in a case tree: enough to re-find a node from the root.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PathStep {
+    Con(usize),
+    Eta,
+    Lit(usize),
+    Catchall,
+}
+
+type Path = SmallVec<[PathStep; 8]>;
+
+/// A pending alternative: where to resume, and with which spine.
+///
+/// The spine snapshot is the point.  Descending into a constructor branch
+/// *splices* the constructor's arguments into the spine, so backtracking has
+/// to restore the pre-splice one — which is exactly what upstream's `match'`
+/// stack carries.
+#[derive(Clone)]
+struct CatchAll {
+    path: Path,
+    spine: Spine,
+}
+
+#[derive(Clone)]
+struct MatchState {
+    f: QNameId,
+    root: Rc<CompiledClauses>,
+    path: Path,
+    spine: Spine,
+    catchalls: Vec<CatchAll>,
+    why: NotBlocked,
+    blocker: Blocker,
+}
+
+enum Frame {
+    /// Apply a spine to whatever value comes back.
+    Apply(Spine),
+    /// `UpdateThunk ps`: write the value into these thunks.  Batched, as §4.2
+    /// asks.
+    UpdateThunk(SmallVec<[ThunkId; 4]>),
+    /// Matching suspended because it needed spine slot `idx` in whnf.
+    CaseArg(Box<CaseArgFrame>),
+}
+
+struct CaseArgFrame {
+    st: MatchState,
+    idx: usize,
+    thunk: ThunkId,
+}
+
+enum Focus {
+    Eval {
+        term: TermId,
+        env: EnvId,
+        spine: Spine,
+    },
+    Value {
+        term: TermId,
+        why: NotBlocked,
+        blocker: Blocker,
+    },
+    Match(Box<MatchState>),
+}
+
+struct Machine {
+    ctrl: Vec<Frame>,
+    thunks: Vec<ThunkSlot>,
+    envs: Vec<EnvNode>,
+    env_subst: Vec<Option<SubstId>>,
+    steps: u64,
+}
+
+/// How many machine transitions one `whnf` may take before it is declared a
+/// runaway.  §6.1: budget overrun is an Agda error, not an OOM kill.
+const STEP_BUDGET: u64 = 20_000_000;
+
+impl Machine {
+    fn new() -> Machine {
+        Machine {
+            ctrl: Vec::new(),
+            thunks: Vec::new(),
+            envs: Vec::new(),
+            env_subst: Vec::new(),
+            steps: 0,
+        }
+    }
+
+    /* -- the thunk heap ----------------------------------------------- */
+
+    fn new_thunk(&mut self, term: TermId, env: EnvId) -> ThunkId {
+        self.thunks.push(ThunkSlot {
+            term,
+            env,
+            state: ThunkState::Unevaled,
+            // With no environment there is nothing to substitute, so the
+            // decoded form is the term itself.
+            quoted: if env == NIL_ENV { Some(term) } else { None },
+        });
+        ThunkId((self.thunks.len() - 1) as u32)
+    }
+
+    fn value_thunk(&mut self, term: TermId) -> ThunkId {
+        let p = self.new_thunk(term, NIL_ENV);
+        self.thunks[p.0 as usize].state = ThunkState::Whnf(term);
+        p
+    }
+
+    fn push_env(&mut self, head: ThunkId, tail: EnvId) -> EnvId {
+        let len = if tail == NIL_ENV {
+            1
+        } else {
+            self.envs[tail as usize].len + 1
+        };
+        self.envs.push(EnvNode { head, tail, len });
+        self.env_subst.push(None);
+        (self.envs.len() - 1) as EnvId
+    }
+
+    fn env_len(&self, e: EnvId) -> u32 {
+        if e == NIL_ENV {
+            0
+        } else {
+            self.envs[e as usize].len
+        }
+    }
+
+    /// The `i`-th binding, counting from the innermost.
+    fn env_nth(&self, mut e: EnvId, mut i: u32) -> Option<ThunkId> {
+        while i > 0 && e != NIL_ENV {
+            e = self.envs[e as usize].tail;
+            i -= 1;
+        }
+        if e == NIL_ENV {
+            None
+        } else {
+            Some(self.envs[e as usize].head)
+        }
+    }
+
+    /* -- quoting: closure -> TermId ----------------------------------- */
+
+    /// The substitution an environment denotes: `parallelS [q0, .., q(n-1)]`.
+    ///
+    /// Memoised per environment.  Recomputing it is what makes a naive closure
+    /// machine quadratic.
+    fn env_substitution(&mut self, terms: &mut Terms, e: EnvId) -> SubstId {
+        if e == NIL_ENV {
+            return id_s();
+        }
+        if let Some(s) = self.env_subst[e as usize] {
+            return s;
+        }
+        let n = self.env_len(e) as usize;
+        let mut us: SmallVec<[TermId; 8]> = SmallVec::with_capacity(n);
+        let mut cur = e;
+        while cur != NIL_ENV {
+            let node = self.envs[cur as usize];
+            let q = self.quote(terms, node.head);
+            us.push(q);
+            cur = node.tail;
+        }
+        let s = parallel_s(terms, &us);
+        self.env_subst[e as usize] = Some(s);
+        s
+    }
+
+    /// Decode a thunk to a term without reducing it.
+    ///
+    /// A thunk that has already been forced decodes to its whnf — a more
+    /// reduced but equal term, which is exactly the sharing the thunk heap
+    /// exists for.
+    fn quote(&mut self, terms: &mut Terms, p: ThunkId) -> TermId {
+        if let ThunkState::Whnf(v) = self.thunks[p.0 as usize].state {
+            self.thunks[p.0 as usize].quoted = Some(v);
+            return v;
+        }
+        if let Some(q) = self.thunks[p.0 as usize].quoted {
+            return q;
+        }
+        let slot = self.thunks[p.0 as usize];
+        let rho = self.env_substitution(terms, slot.env);
+        let q = apply_subst_term(terms, Tier::Scratch, rho, slot.term);
+        self.thunks[p.0 as usize].quoted = Some(q);
+        q
+    }
+
+    fn quote_slot(&mut self, terms: &mut Terms, s: &Slot) -> Elim {
+        match s.elim {
+            SElim::Apply(i, p) => Elim::Apply(i, self.quote(terms, p)),
+            SElim::Proj(o, f) => Elim::Proj(o, f),
+            SElim::IApply(x, y, r) => Elim::IApply(
+                self.quote(terms, x),
+                self.quote(terms, y),
+                self.quote(terms, r),
+            ),
+        }
+    }
+
+    fn quote_spine(&mut self, terms: &mut Terms, sp: &Spine) -> SmallVec<[Elim; 6]> {
+        let mut out = SmallVec::with_capacity(sp.len());
+        for s in sp.iter() {
+            let e = self.quote_slot(terms, s);
+            out.push(e);
+        }
+        out
+    }
+
+    /// Turn a term's stored spine into machine slots under an environment.
+    fn slots_of(&mut self, es: &[Elim], env: EnvId) -> Spine {
+        let mut out: Spine = SmallVec::with_capacity(es.len());
+        for e in es {
+            let elim = match *e {
+                Elim::Apply(i, u) => SElim::Apply(i, self.new_thunk(u, env)),
+                Elim::Proj(o, f) => SElim::Proj(o, f),
+                Elim::IApply(x, y, r) => {
+                    let tx = self.new_thunk(x, env);
+                    let ty = self.new_thunk(y, env);
+                    let tr = self.new_thunk(r, env);
+                    SElim::IApply(tx, ty, tr)
+                }
+            };
+            out.push(Slot {
+                elim,
+                reduced: None,
+            });
+        }
+        out
+    }
+
+    /* -- the loop ------------------------------------------------------ */
+
+    fn run(&mut self, tc: &mut Tc<'_>, t: TermId) -> TCM<Blocked<TermId>> {
+        let mut focus = Focus::Eval {
+            term: t,
+            env: NIL_ENV,
+            spine: SmallVec::new(),
+        };
+        loop {
+            self.steps += 1;
+            if self.steps > STEP_BUDGET {
+                return Err(TCErr::OutOfMemory(Box::new(BudgetErrorData {
+                    what: "reduction steps",
+                    budget: STEP_BUDGET,
+                    call: tc.env.call.clone(),
+                })));
+            }
+            // §6.1 item 3 and PORTING.md's "no unbounded recursion on
+            // user-controlled depth": one `if` on an explicit stack is the
+            // whole reason §4.1 requires a machine.
+            if self.ctrl.len() as u32 > tc.st.depth_limit() {
+                return Err(TCErr::DepthExceeded(Box::new(DepthErrorData {
+                    what: "reduction control stack",
+                    limit: tc.st.depth_limit(),
+                    call: tc.env.call.clone(),
+                })));
+            }
+            focus = match focus {
+                Focus::Eval { term, env, spine } => self.step_eval(tc, term, env, spine)?,
+                Focus::Match(m) => self.step_match(tc, *m)?,
+                Focus::Value { term, why, blocker } => match self.ctrl.pop() {
+                    None => {
+                        return Ok(if blocker.is_always() {
+                            Blocked::NotBlocked(why, term)
+                        } else {
+                            Blocked::Blocked(blocker, term)
+                        })
+                    }
+                    Some(Frame::UpdateThunk(ps)) => {
+                        for p in ps {
+                            self.thunks[p.0 as usize].state = ThunkState::Whnf(term);
+                            self.thunks[p.0 as usize].quoted = Some(term);
+                        }
+                        Focus::Value { term, why, blocker }
+                    }
+                    Some(Frame::Apply(spine)) => {
+                        if spine.is_empty() {
+                            Focus::Value { term, why, blocker }
+                        } else {
+                            Focus::Eval {
+                                term,
+                                env: NIL_ENV,
+                                spine,
+                            }
+                        }
+                    }
+                    Some(Frame::CaseArg(fr)) => {
+                        let CaseArgFrame {
+                            mut st,
+                            idx,
+                            thunk,
+                        } = *fr;
+                        self.thunks[thunk.0 as usize].state = ThunkState::Whnf(term);
+                        self.thunks[thunk.0 as usize].quoted = Some(term);
+                        st.spine[idx].reduced = Some(if blocker.is_always() {
+                            Blocked::NotBlocked(why, ())
+                        } else {
+                            Blocked::Blocked(blocker, ())
+                        });
+                        Focus::Match(Box::new(st))
+                    }
+                },
+            };
+        }
+    }
+
+    fn value(&self, term: TermId) -> Focus {
+        Focus::Value {
+            term,
+            why: NotBlocked::ReallyNotBlocked,
+            blocker: Blocker::always(),
+        }
+    }
+
+    /* -- Eval ---------------------------------------------------------- */
+
+    fn step_eval(
+        &mut self,
+        tc: &mut Tc<'_>,
+        term: TermId,
+        env: EnvId,
+        spine: Spine,
+    ) -> TCM<Focus> {
+        match tc.st.terms.term(term) {
+            /* ---- a variable: the environment, or the ambient context ---- */
+            Term::Var(i, _) => {
+                let all = self.spine_of(tc, term, env, spine);
+                let n = self.env_len(env);
+                if i < n {
+                    let p = self.env_nth(env, i).expect("i < env_len");
+                    self.force(p, all)
+                } else {
+                    let es = self.quote_spine(&mut tc.st.terms, &all);
+                    let v = tc.st.terms.var(Tier::Scratch, i - n, &es);
+                    Ok(self.value(v))
+                }
+            }
+
+            /* ---- beta ---- */
+            Term::Lam(info, b) => {
+                if let Some(first) = spine.first().cloned() {
+                    let Some(p) = first.elim.applied() else {
+                        // `applyE`'s impossible case.  §8 risk 7: a real
+                        // error, never a panic.
+                        return Err(TCErr::NotImplemented("projection applied to a lambda"));
+                    };
+                    let rest: Spine = spine.into_iter().skip(1).collect();
+                    // `NoAbs` means the body does not mention the binder, so
+                    // the argument is dropped — which is the whole reason the
+                    // flag is worth a bit (§1.6).
+                    let env2 = match b.kind {
+                        AbsKind::NoAbs => env,
+                        AbsKind::Abs => self.push_env(p, env),
+                    };
+                    Ok(Focus::Eval {
+                        term: b.body,
+                        env: env2,
+                        spine: rest,
+                    })
+                } else {
+                    let rho = self.env_substitution(&mut tc.st.terms, env);
+                    let rho1 = crate::substitute::lift_s(&mut tc.st.terms, 1, rho);
+                    let body = apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho1, b.body);
+                    let v = tc.st.terms.lam(
+                        Tier::Scratch,
+                        info,
+                        Abs {
+                            kind: b.kind,
+                            name: b.name,
+                            body,
+                        },
+                    );
+                    Ok(self.value(v))
+                }
+            }
+
+            /* ---- iota: a projection applied to a record value ---- */
+            Term::Con(c, ci, _) => {
+                let all = self.spine_of(tc, term, env, spine);
+                if let Some(f) = self.project(tc, c, &all)? {
+                    return Ok(f);
+                }
+                if all.iter().any(|s| matches!(s.elim, SElim::Proj(..))) {
+                    // A `Con` node's spine holds only applications, so this
+                    // term cannot even be built.  Upstream's `applyE` reaches
+                    // `__IMPOSSIBLE__` here; §8 risk 7 says report, never
+                    // panic.
+                    return Err(TCErr::NotImplemented(
+                        "a projection that is not a field of the constructor it eliminates",
+                    ));
+                }
+                let es = self.quote_spine(&mut tc.st.terms, &all);
+                let v = tc.st.terms.con(Tier::Scratch, c, ci, &es);
+                Ok(self.value(v))
+            }
+
+            /* ---- delta ---- */
+            Term::Def(f, _) => {
+                let all = self.spine_of(tc, term, env, spine);
+                self.unfold_def(tc, f, all)
+            }
+
+            /* ---- metavariables: §4.5's only source of `Blocked` ---- */
+            Term::MetaV(m, _) => {
+                let all = self.spine_of(tc, term, env, spine);
+                let es = self.quote_spine(&mut tc.st.terms, &all);
+                match tc.st.meta(m).instantiation.clone() {
+                    MetaInstantiation::InstV(id) => {
+                        let v = expand_instantiation(tc, id, &es)?;
+                        Ok(Focus::Eval {
+                            term: v,
+                            env: NIL_ENV,
+                            spine: SmallVec::new(),
+                        })
+                    }
+                    _ => {
+                        let v = tc.st.terms.meta_v(Tier::Scratch, m, &es);
+                        Ok(Focus::Value {
+                            term: v,
+                            why: NotBlocked::ReallyNotBlocked,
+                            blocker: Blocker::UnblockOnMeta(m),
+                        })
+                    }
+                }
+            }
+
+            /* ---- inert heads ---- */
+            Term::Lit(_) | Term::Pi(..) | Term::Sort(_) | Term::Level(_) | Term::DontCare(_) => {
+                if !spine.is_empty() {
+                    return Err(TCErr::NotImplemented(
+                        "eliminating a literal, sort, level, function type or DontCare",
+                    ));
+                }
+                let rho = self.env_substitution(&mut tc.st.terms, env);
+                let v = apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, term);
+                Ok(self.value(v))
+            }
+            Term::Dummy(k, _) => {
+                let all = self.spine_of(tc, term, env, spine);
+                let es = self.quote_spine(&mut tc.st.terms, &all);
+                let v = match k {
+                    DummyKind::DummyNamed(s) => tc.st.terms.dummy(Tier::Scratch, s, &es),
+                    DummyKind::DummyBrave(u) => tc.st.terms.dummy_brave(Tier::Scratch, u, &es),
+                };
+                Ok(self.value(v))
+            }
+        }
+    }
+
+    /// The stored spine of `term` under `env`, with the incoming spine appended.
+    fn spine_of(&mut self, tc: &Tc<'_>, term: TermId, env: EnvId, mut spine: Spine) -> Spine {
+        let stored: SmallVec<[Elim; 6]> = tc.st.terms.spine(term).to_vec().into();
+        let mut all = self.slots_of(&stored, env);
+        all.extend(spine.drain(..));
+        all
+    }
+
+    /// `Con c vs `applyE` (Proj f : es)`: a record projection redex.
+    ///
+    /// The constructor's arguments are the record's fields, so the field name
+    /// gives the position; the *last* `|fields|` applications are taken,
+    /// because a `Con` spine may carry erased parameters in front.
+    fn project(&mut self, tc: &mut Tc<'_>, c: ConHeadId, all: &Spine) -> TCM<Option<Focus>> {
+        let Some(pos) = all.iter().position(|s| matches!(s.elim, SElim::Proj(..))) else {
+            return Ok(None);
+        };
+        let SElim::Proj(_, field) = all[pos].elim else {
+            unreachable!()
+        };
+        let (nfields, idx) = {
+            let ch = tc.st.terms.con_head(c);
+            (
+                ch.fields.len(),
+                ch.fields.iter().position(|a| *a.un_arg() == field),
+            )
+        };
+        let Some(idx) = idx else { return Ok(None) };
+        let applies: SmallVec<[usize; 8]> = all[..pos]
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.elim.applied().is_some())
+            .map(|(i, _)| i)
+            .collect();
+        if applies.len() < nfields {
+            return Ok(None);
+        }
+        let at = applies[applies.len() - nfields + idx];
+        let p = all[at].elim.applied().expect("filtered to applications");
+        let rest: Spine = all[pos + 1..].iter().cloned().collect();
+        Ok(Some(self.force(p, rest)?))
+    }
+
+    /// Force a thunk, then apply `spine` to the result.
+    fn force(&mut self, p: ThunkId, spine: Spine) -> TCM<Focus> {
+        match self.thunks[p.0 as usize].state {
+            ThunkState::BlackHole => Err(TCErr::GenericException(
+                "reduction loop: a thunk was forced while it was already being forced".into(),
+            )),
+            ThunkState::Whnf(v) => Ok(Focus::Eval {
+                term: v,
+                env: NIL_ENV,
+                spine,
+            }),
+            ThunkState::Unevaled => {
+                let slot = self.thunks[p.0 as usize];
+                self.thunks[p.0 as usize].state = ThunkState::BlackHole;
+                // Order matters: the value written back into the thunk must be
+                // the thunk's *own* value, so the `Apply` frame goes on first
+                // and the update pops before it.
+                if !spine.is_empty() {
+                    self.ctrl.push(Frame::Apply(spine));
+                }
+                match self.ctrl.last_mut() {
+                    Some(Frame::UpdateThunk(ps)) if ps.len() < 4 => ps.push(p),
+                    _ => self.ctrl.push(Frame::UpdateThunk(SmallVec::from_buf_and_len(
+                        [p, p, p, p],
+                        1,
+                    ))),
+                }
+                Ok(Focus::Eval {
+                    term: slot.term,
+                    env: slot.env,
+                    spine: SmallVec::new(),
+                })
+            }
+        }
+    }
+
+    /* -- delta and the case tree --------------------------------------- */
+
+    fn unfold_def(&mut self, tc: &mut Tc<'_>, f: QNameId, spine: Spine) -> TCM<Focus> {
+        // One immutable borrow window: decide everything about the definition
+        // before touching the arena again.
+        let decision: Option<(bool, Option<CCId>, bool)> = match tc.st.def_id(f) {
+            None => None,
+            Some(d) => {
+                let probe: &Tc<'_> = tc;
+                probe.st.definition(d).map(|def| {
+                    (
+                        may_unfold(probe, f, def),
+                        def_compiled(def),
+                        matches!(&def.the_def, Defn::Function(fd) if fd.clauses.is_empty()),
+                    )
+                })
+            }
+        };
+        let Some((unfoldable, compiled, no_clauses)) = decision else {
+            return self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always());
+        };
+        if !unfoldable {
+            return self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always());
+        }
+        let root = compiled.and_then(|cc| tc.st.cc_tree(cc));
+        let Some(root) = root else {
+            // No case tree: an axiom, a data or record type, or a function
+            // whose clauses have not been compiled.  `MissingClauses` is the
+            // reason the lhs and coverage checkers read, so report it when the
+            // function genuinely has none yet.
+            let why = if no_clauses {
+                NotBlocked::MissingClauses(f)
+            } else {
+                NotBlocked::ReallyNotBlocked
+            };
+            return self.stuck_def(tc, f, &spine, why, Blocker::always());
+        };
+        Ok(Focus::Match(Box::new(MatchState {
+            f,
+            root,
+            path: SmallVec::new(),
+            spine,
+            catchalls: Vec::new(),
+            why: NotBlocked::ReallyNotBlocked,
+            blocker: Blocker::always(),
+        })))
+    }
+
+    fn stuck_def(
+        &mut self,
+        tc: &mut Tc<'_>,
+        f: QNameId,
+        spine: &Spine,
+        why: NotBlocked,
+        blocker: Blocker,
+    ) -> TCM<Focus> {
+        let es = self.quote_spine(&mut tc.st.terms, spine);
+        let v = tc.st.terms.def(Tier::Scratch, f, &es);
+        Ok(Focus::Value {
+            term: v,
+            why,
+            blocker,
+        })
+    }
+
+    /// `match'`: one step of the case-tree walk.
+    fn step_match(&mut self, tc: &mut Tc<'_>, m: MatchState) -> TCM<Focus> {
+        let node = match resolve(&m.root, &m.path) {
+            Some(n) => n.clone(),
+            None => return self.backtrack(tc, m),
+        };
+        match node {
+            CompiledClauses::Fail(_) => {
+                let why = m.why.join(NotBlocked::AbsurdMatch);
+                let blocker = m.blocker.clone();
+                self.stuck_def(tc, m.f, &m.spine, why, blocker)
+            }
+            CompiledClauses::Done(d) => self.finish_done(tc, &m, &d),
+            CompiledClauses::Case(arg, bs) => {
+                let n = arg.thing as usize;
+                if n >= m.spine.len() {
+                    let why = m.why.join(NotBlocked::Underapplied);
+                    let blocker = m.blocker.clone();
+                    return self.stuck_def(tc, m.f, &m.spine, why, blocker);
+                }
+                match m.spine[n].elim {
+                    SElim::Proj(_, p) => self.split_proj(tc, m, n, &bs, p),
+                    SElim::Apply(_, thunk) | SElim::IApply(_, _, thunk) => {
+                        if m.spine[n].reduced.is_none() {
+                            // Suspend.  This is the frame that keeps
+                            // `f (f (f ...))` off the Rust stack.
+                            let fr = CaseArgFrame {
+                                st: m,
+                                idx: n,
+                                thunk,
+                            };
+                            self.ctrl.push(Frame::CaseArg(Box::new(fr)));
+                            return self.force(thunk, SmallVec::new());
+                        }
+                        self.split_value(tc, m, n, &bs, thunk)
+                    }
+                }
+            }
+        }
+    }
+
+    fn split_proj(
+        &mut self,
+        tc: &mut Tc<'_>,
+        mut m: MatchState,
+        n: usize,
+        bs: &Case<CompiledClauses>,
+        p: QNameId,
+    ) -> TCM<Focus> {
+        if let Ok(at) = bs.con_branches.binary_search_by_key(&p, |(k, _)| *k) {
+            self.push_catchall(&mut m, bs);
+            m.spine.remove(n);
+            m.path.push(PathStep::Con(at));
+            return Ok(Focus::Match(Box::new(m)));
+        }
+        self.take_catchall_or_backtrack(tc, m, bs)
+    }
+
+    fn split_value(
+        &mut self,
+        tc: &mut Tc<'_>,
+        mut m: MatchState,
+        n: usize,
+        bs: &Case<CompiledClauses>,
+        thunk: ThunkId,
+    ) -> TCM<Focus> {
+        let v = match self.thunks[thunk.0 as usize].state {
+            ThunkState::Whnf(v) => v,
+            _ => self.quote(&mut tc.st.terms, thunk),
+        };
+        let arg_blocked = m.spine[n].reduced.clone();
+
+        // An eta-record branch matches anything: expand and take it.  The
+        // invariant recorded on `Case::eta_branch` is that it excludes
+        // constructor and literal branches, so this test comes first.
+        if let Some(eta) = bs.eta_branch.clone() {
+            let (c, wa) = (eta.0, eta.1);
+            let args = self.eta_expand(tc, c, v);
+            self.push_catchall(&mut m, bs);
+            self.splice(&mut m, n, &args, wa.arity as usize);
+            m.path.push(PathStep::Eta);
+            return Ok(Focus::Match(Box::new(m)));
+        }
+
+        match tc.st.terms.term(v) {
+            Term::Con(c, _, _) => {
+                let cname = tc.st.terms.con_head(c).name;
+                if let Ok(at) = bs.con_branches.binary_search_by_key(&cname, |(k, _)| *k) {
+                    let arity = bs.con_branches[at].1.arity as usize;
+                    let stored: SmallVec<[Elim; 6]> = tc.st.terms.spine(v).to_vec().into();
+                    let args = self.slots_of(&stored, NIL_ENV);
+                    self.push_catchall(&mut m, bs);
+                    self.splice(&mut m, n, &args, arity);
+                    m.path.push(PathStep::Con(at));
+                    return Ok(Focus::Match(Box::new(m)));
+                }
+                self.take_catchall_or_backtrack(tc, m, bs)
+            }
+            Term::Lit(l) => {
+                if let Ok(at) = bs.lit_branches.binary_search_by_key(&l, |(k, _)| *k) {
+                    self.push_catchall(&mut m, bs);
+                    m.spine.remove(n);
+                    m.path.push(PathStep::Lit(at));
+                    return Ok(Focus::Match(Box::new(m)));
+                }
+                if let Some(f) = self.split_nat_literal(tc, &mut m, n, bs, l)? {
+                    return Ok(f);
+                }
+                self.take_catchall_or_backtrack(tc, m, bs)
+            }
+            _ => {
+                // Neutral or blocked.  `fallThrough` says a non-canonical
+                // scrutinee may still take the catch-all.
+                if bs.fall_through == Some(true) && bs.catchall_branch.is_some() {
+                    return self.take_catchall_or_backtrack(tc, m, bs);
+                }
+                let slot = m.spine[n].clone();
+                let elim = self.quote_slot(&mut tc.st.terms, &slot);
+                let (why, blocker) = match arg_blocked {
+                    // §4.5: a bare instantiated-`MetaV` head is the only thing
+                    // that becomes `Blocked` from plain reduction.
+                    Some(Blocked::Blocked(b, ())) => (m.why, m.blocker.clone().both(b)),
+                    Some(Blocked::NotBlocked(w, ())) => {
+                        (m.why.join(w).stuck_on(elim), m.blocker.clone())
+                    }
+                    None => (m.why.stuck_on(elim), m.blocker.clone()),
+                };
+                self.stuck_def(tc, m.f, &m.spine, why, blocker)
+            }
+        }
+    }
+
+    /// §4.2's literal/constructor duality for naturals.
+    ///
+    /// > `Lit (LitNat 0)` matches a `zero` branch, `Lit (LitNat n)` matches
+    /// > `suc` by subtracting one and pushing a literal onto the spine.
+    /// > Without this, `1000000 + 1` unary-expands.
+    ///
+    /// Inert until [`ReduceCache::set_nat_constructors`] has been told which
+    /// names those are; see the module's "what is stubbed".
+    fn split_nat_literal(
+        &mut self,
+        tc: &mut Tc<'_>,
+        m: &mut MatchState,
+        n: usize,
+        bs: &Case<CompiledClauses>,
+        l: crate::syntax_internal::LitId,
+    ) -> TCM<Option<Focus>> {
+        let Some((zero, suc)) = tc.st.reduce_cache_mut().nat_constructors() else {
+            return Ok(None);
+        };
+        let Literal::LitNat(k) = tc.st.terms.literal(l).clone() else {
+            return Ok(None);
+        };
+        let is_zero = k == BigInt::from(0u32);
+        let want = if is_zero { zero } else { suc };
+        let Ok(at) = bs.con_branches.binary_search_by_key(&want, |(k, _)| *k) else {
+            return Ok(None);
+        };
+        self.push_catchall(m, bs);
+        if is_zero {
+            m.spine.remove(n);
+        } else {
+            let lid = tc.st.terms.intern_literal(Literal::LitNat(k - BigInt::from(1u32)));
+            let t = tc.st.terms.lit(Tier::Scratch, lid);
+            let p = self.value_thunk(t);
+            let info = tc
+                .st
+                .terms
+                .intern_arg_info(agda_syntax::common::default_arg_info());
+            let args: Spine = SmallVec::from_vec(vec![Slot {
+                elim: SElim::Apply(info, p),
+                reduced: Some(Blocked::not_blocked(())),
+            }]);
+            self.splice(m, n, &args, 1);
+        }
+        m.path.push(PathStep::Con(at));
+        Ok(Some(Focus::Match(Box::new(m.clone()))))
+    }
+
+    /// Replace slot `n` by the last `arity` of `args`.
+    ///
+    /// The case tree's arity is authoritative: a `Con` spine may carry erased
+    /// data parameters in front of the constructor's own arguments.
+    fn splice(&mut self, m: &mut MatchState, n: usize, args: &Spine, arity: usize) {
+        let mut spine: Spine = SmallVec::with_capacity(m.spine.len() + arity);
+        spine.extend(m.spine[..n].iter().cloned());
+        let start = args.len().saturating_sub(arity);
+        spine.extend(args[start..].iter().cloned());
+        spine.extend(m.spine[n + 1..].iter().cloned());
+        m.spine = spine;
+    }
+
+    fn push_catchall(&mut self, m: &mut MatchState, bs: &Case<CompiledClauses>) {
+        if bs.catchall_branch.is_some() {
+            let mut path = m.path.clone();
+            path.push(PathStep::Catchall);
+            m.catchalls.push(CatchAll {
+                path,
+                spine: m.spine.clone(),
+            });
+        }
+    }
+
+    fn take_catchall_or_backtrack(
+        &mut self,
+        tc: &mut Tc<'_>,
+        mut m: MatchState,
+        bs: &Case<CompiledClauses>,
+    ) -> TCM<Focus> {
+        if bs.catchall_branch.is_some() {
+            // Take this node's own catch-all.  Nothing is popped: the stack
+            // holds the catch-alls of the nodes we descended *through*, which
+            // are still live alternatives if this branch fails deeper.
+            m.path.push(PathStep::Catchall);
+            return Ok(Focus::Match(Box::new(m)));
+        }
+        self.backtrack(tc, m)
+    }
+
+    fn backtrack(&mut self, tc: &mut Tc<'_>, mut m: MatchState) -> TCM<Focus> {
+        match m.catchalls.pop() {
+            Some(CatchAll { path, spine }) => {
+                m.path = path;
+                m.spine = spine;
+                Ok(Focus::Match(Box::new(m)))
+            }
+            None => {
+                let why = m.why.join(NotBlocked::MissingClauses(m.f));
+                let blocker = m.blocker.clone();
+                self.stuck_def(tc, m.f, &m.spine, why, blocker)
+            }
+        }
+    }
+
+    /// `Done xs t`: substitute the matched arguments into the body.
+    fn finish_done(&mut self, tc: &mut Tc<'_>, m: &MatchState, d: &CCDone<TermId>) -> TCM<Focus> {
+        let n = d.bound_vars.len();
+        if m.spine.len() < n {
+            let why = m.why.join(NotBlocked::Underapplied);
+            let blocker = m.blocker.clone();
+            return self.stuck_def(tc, m.f, &m.spine, why, blocker);
+        }
+        // `applySubst (parallelS (reverse (take n args))) body`: the *last*
+        // bound variable is de Bruijn 0.
+        let mut us: SmallVec<[TermId; 8]> = SmallVec::with_capacity(n);
+        for s in m.spine[..n].iter().rev() {
+            let Some(p) = s.elim.applied() else {
+                return Err(TCErr::NotImplemented(
+                    "a projection where a pattern variable was expected",
+                ));
+            };
+            let u = self.quote(&mut tc.st.terms, p);
+            us.push(u);
+        }
+        let rho = parallel_s(&mut tc.st.terms, &us);
+        let body = apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, d.body);
+        let rest: Spine = m.spine[n..].iter().cloned().collect();
+        Ok(Focus::Eval {
+            term: body,
+            env: NIL_ENV,
+            spine: rest,
+        })
+    }
+
+    /// Eta-expand `v` at record constructor `c`: `c (f1 v) .. (fk v)`.
+    fn eta_expand(&mut self, tc: &mut Tc<'_>, c: ConHeadId, v: TermId) -> Spine {
+        let fields: SmallVec<[(ArgInfoId, QNameId); 8]> = {
+            let raw: SmallVec<[(agda_syntax::common::ArgInfo, QNameId); 8]> = tc
+                .st
+                .terms
+                .con_head(c)
+                .fields
+                .iter()
+                .map(|a| (a.info.clone(), *a.un_arg()))
+                .collect();
+            raw.into_iter()
+                .map(|(i, q)| (tc.st.terms.intern_arg_info(i), q))
+                .collect()
+        };
+        let mut out: Spine = SmallVec::with_capacity(fields.len());
+        for (info, q) in fields {
+            let proj = tc.st.terms.def(Tier::Scratch, q, &[Elim::Apply(info, v)]);
+            let p = self.new_thunk(proj, NIL_ENV);
+            out.push(Slot {
+                elim: SElim::Apply(info, p),
+                reduced: None,
+            });
+        }
+        out
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
+fn def_compiled(def: &Definition) -> Option<CCId> {
+    fn go(d: &Defn) -> Option<CCId> {
+        match d {
+            Defn::Function(fd) => fd.compiled,
+            Defn::Primitive(pd) => pd.compiled,
+            Defn::AbstractDefn(inner) => go(inner),
+            _ => None,
+        }
+    }
+    go(&def.the_def)
+}
+
+fn resolve<'t>(root: &'t CompiledClauses, path: &[PathStep]) -> Option<&'t CompiledClauses> {
+    let mut cur = root;
+    for step in path {
+        let CompiledClauses::Case(_, bs) = cur else {
+            return None;
+        };
+        cur = match *step {
+            PathStep::Con(i) => &bs.con_branches.get(i)?.1.content,
+            PathStep::Eta => &bs.eta_branch.as_ref()?.1.content,
+            PathStep::Lit(i) => &bs.lit_branches.get(i)?.1,
+            PathStep::Catchall => bs.catchall_branch.as_ref()?,
+        };
+    }
+    Some(cur)
+}
+
+/// `instantiate'`'s specification, implemented: it handles under- *and*
+/// over-application against the instantiation's telescope.
+///
+/// ```text
+/// instantiate (MetaV m es) =
+///   let (es1, es2) = splitAt |tel| es
+///       vs1        = reverse (map unArg (allApplyElims es1))
+///       rho        = vs1 ++# wkS |vs1| idS
+///   in applySubst rho (foldr mkLam body (drop |es1| tel)) `applyE` es2
+/// ```
+fn expand_instantiation(tc: &mut Tc<'_>, id: InstantiationId, es: &[Elim]) -> TCM<TermId> {
+    let (tel, body) = {
+        let i = tc.st.instantiation(id);
+        (i.tel.clone(), i.body.get())
+    };
+    let split = es.len().min(tel.len());
+    let (es1, es2) = es.split_at(split);
+    let mut vs1: SmallVec<[TermId; 8]> = SmallVec::with_capacity(es1.len());
+    for e in es1.iter().rev() {
+        match e.is_apply() {
+            Some(u) => vs1.push(u),
+            None => {
+                return Err(TCErr::NotImplemented(
+                    "projection in a metavariable's instantiation spine",
+                ))
+            }
+        }
+    }
+    // Under-application: the leftover telescope entries become lambdas.
+    let mut lam_body = body;
+    for entry in tel[split..].iter().rev() {
+        let info = tc.st.terms.intern_arg_info(entry.info.clone());
+        let name = entry.thing;
+        let kind = binder_kind(&tc.st.terms, lam_body);
+        lam_body = tc.st.terms.lam(
+            Tier::Scratch,
+            info,
+            Abs {
+                kind,
+                name,
+                body: lam_body,
+            },
+        );
+    }
+    // `vs1 ++# wkS |vs1| idS`: `vs1[0]` must end up at index 0, so cons from
+    // the back.
+    let k = vs1.len() as u32;
+    let mut rho = wk_s(&mut tc.st.terms, k, id_s());
+    for u in vs1.iter().rev() {
+        rho = cons_s(&mut tc.st.terms, *u, rho);
+    }
+    let inst = apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, lam_body);
+    Ok(apply_elims(&mut tc.st.terms, Tier::Scratch, inst, es2))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1854,6 +1854,11 @@ pub struct Terms {
     paranoia: arena::Paranoia,
     con_heads: Vec<ConHead>,
     literals: Vec<Literal>,
+    /// Canonicalising index for [`Terms::intern_con_head`].
+    con_head_intern: FxHashMap<QNameId, ConHeadId>,
+    /// Canonicalising index for [`Terms::intern_literal`], bucketed by a
+    /// hand-rolled hash because `Literal` is `Eq` but not `Hash`.
+    lit_intern: FxHashMap<u64, smallvec::SmallVec<[LitId; 2]>>,
     arg_infos: Vec<ArgInfo>,
     /// The [`QNameId`] table.  Unlike everything else here it is never
     /// truncated; see [`QNames`].
@@ -1887,6 +1892,8 @@ impl Terms {
             paranoia: arena::Paranoia::default(),
             con_heads: Vec::new(),
             literals: Vec::new(),
+            con_head_intern: FxHashMap::default(),
+            lit_intern: FxHashMap::default(),
             arg_infos: Vec::new(),
             qnames: QNames::new(),
             meta_ids: MetaIds::new(),
@@ -2403,6 +2410,101 @@ impl Terms {
     #[inline]
     pub fn intern_meta_id(&mut self, m: MetaId) -> MetaIdx {
         self.meta_ids.intern(m)
+    }
+
+    /// Intern a [`ConHead`].
+    ///
+    /// **Added by the Wave-2 evaluator** (`reduce.rs`): `con_heads` and
+    /// `literals` were private fields with a reader and no writer, so nothing
+    /// outside this module could build a `Con` or a `Lit` node at all.
+    ///
+    /// `ConHead`'s `Eq` is by `conName` alone (upstream's), which is exactly
+    /// the identity a handle wants: two `ConHead`s with the same name are the
+    /// same constructor, and the field list is derived data.
+    pub fn intern_con_head(&mut self, c: ConHead) -> ConHeadId {
+        if let Some(&id) = self.con_head_intern.get(&c.name) {
+            return id;
+        }
+        let id = ConHeadId(self.con_heads.len() as u32);
+        self.con_head_intern.insert(c.name, id);
+        self.con_heads.push(c);
+        id
+    }
+
+    /// Look a constructor handle up by name without interning.
+    pub fn lookup_con_head(&self, q: QNameId) -> Option<ConHeadId> {
+        self.con_head_intern.get(&q).copied()
+    }
+
+    /// Intern a `Literal`.
+    ///
+    /// Canonical, so `LitId` equality *is* `Literal` equality — which
+    /// `compiled_clause`'s sorted `lit_branches` table already assumes and
+    /// which the evaluator's literal/constructor duality for naturals relies
+    /// on.
+    ///
+    /// `Literal` is `Eq` but not `Hash` (it contains an `f64`), so the index
+    /// is a hash bucket over a cheap hand-rolled key with an `Eq` scan inside
+    /// the bucket.  O(1), and it does not require changing `Literal`.
+    pub fn intern_literal(&mut self, l: Literal) -> LitId {
+        /// Consistent with `Eq`: equal literals have equal tags and payloads.
+        /// Collisions are resolved by the `Eq` scan inside the bucket.
+        fn lit_hash(l: &Literal) -> u64 {
+            use std::hash::{Hash, Hasher};
+            let mut h = rustc_hash::FxHasher::default();
+            match l {
+                Literal::LitNat(n) => {
+                    0u8.hash(&mut h);
+                    n.to_string().hash(&mut h);
+                }
+                Literal::LitWord64(w) => {
+                    1u8.hash(&mut h);
+                    w.hash(&mut h);
+                }
+                Literal::LitFloat(f) => {
+                    2u8.hash(&mut h);
+                    f.to_bits().hash(&mut h);
+                }
+                Literal::LitString(s) => {
+                    3u8.hash(&mut h);
+                    s.hash(&mut h);
+                }
+                Literal::LitChar(c) => {
+                    4u8.hash(&mut h);
+                    c.hash(&mut h);
+                }
+                Literal::LitQName(q) => {
+                    5u8.hash(&mut h);
+                    format!("{q:?}").hash(&mut h);
+                }
+                Literal::LitMeta(m) => {
+                    6u8.hash(&mut h);
+                    format!("{m:?}").hash(&mut h);
+                }
+            }
+            h.finish()
+        }
+        let h = lit_hash(&l);
+        if let Some(bucket) = self.lit_intern.get(&h) {
+            for &id in bucket.iter() {
+                if self.literals[id.0 as usize] == l {
+                    return id;
+                }
+            }
+        }
+        let id = LitId(self.literals.len() as u32);
+        self.literals.push(l);
+        self.lit_intern.entry(h).or_default().push(id);
+        id
+    }
+
+    /// How many distinct constructors have been interned.  A §6.2 counter.
+    pub fn con_head_count(&self) -> usize {
+        self.con_heads.len()
+    }
+    /// How many distinct literals have been interned.  A §6.2 counter.
+    pub fn literal_count(&self) -> usize {
+        self.literals.len()
     }
 
     /// Intern an `ArgInfo`.
