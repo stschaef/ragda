@@ -65,15 +65,16 @@
 //! including [`Literal::LitMeta`], whose 88-byte payload is boxed for exactly
 //! this reason. See that test for the details.
 //!
-//! Haskell's `Pretty Literal` instance is not ported: it depends on
-//! `Agda.Syntax.Common.Pretty`, which has no Rust counterpart yet. In its
-//! place, [`std::fmt::Display`] reproduces the same escaping rules
-//! (`showText`/`showChar'`/`showLitChar`) for `LitString` and `LitChar`, with
-//! one acknowledged simplification: upstream inserts an extra `\&` escape
-//! between two adjacent renderings that would otherwise be mis-parsed when
-//! read back (e.g. `\SO` immediately followed by a literal `H`, which would
-//! read back as `\SOH`). This module's `Display` is used only for
-//! diagnostics, never re-parsed, so that disambiguation is omitted.
+//! Haskell's `Pretty Literal` instance *is* ported (see below); it is what
+//! the concrete-syntax pretty-printer uses, so it is the one whose output is
+//! compared against golden files. [`std::fmt::Display`] is kept alongside it
+//! for diagnostics that have no `Doc` to hand. Both reproduce the same
+//! escaping rules (`showText`/`showChar'`/`showLitChar`) for `LitString` and
+//! `LitChar`, with one acknowledged simplification: upstream inserts an extra
+//! `\&` escape between two adjacent renderings that would otherwise be
+//! mis-parsed when read back (e.g. `\SO` immediately followed by a literal
+//! `H`, which would read back as `\SOH`). These renderings are never
+//! re-parsed, so that disambiguation is omitted.
 //!
 //! Haskell's `NFData Literal` instance (`rnf`) has no counterpart: Rust has
 //! no lazy evaluation to force, so every field here is already in normal
@@ -85,6 +86,7 @@
 //! sum of already-valid values.
 
 use crate::abstract_syntax::name::QName;
+use crate::common::pretty::{hl_number, hl_string, text, Doc, Pretty};
 use crate::common::{MetaId, Ranged};
 use crate::position::{KillRange, Range};
 use crate::top_level_module_name::TopLevelModuleName;
@@ -316,9 +318,52 @@ impl std::fmt::Display for Literal {
     }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Pretty                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `instance Pretty Literal`.
+///
+/// This is the instance `Agda.Syntax.Concrete.Pretty` needs for
+/// [`Expr::Lit`](crate::concrete::Expr::Lit) and
+/// [`Pattern::LitP`](crate::concrete::Pattern::LitP), so its output is
+/// compared byte for byte against the golden `.err` files.
+///
+/// # Deviation from the Haskell original
+///
+/// Two variants cannot be produced by the pretty-printer faithfully here and
+/// fall back on [`std::fmt::Display`]:
+///
+/// * `LitQName` needs `Pretty` for
+///   [`abstract_syntax::name::QName`](crate::abstract_syntax::name::QName),
+///   whose instance lives in `Agda.Syntax.Abstract.Name`, not yet ported.
+/// * `LitMeta` prints the module name too, which `Display` does not know how
+///   to spell either.
+///
+/// Neither variant can occur in concrete syntax: both are built by the type
+/// checker (reflection and interaction metas respectively), never by the
+/// parser, so no concrete-syntax document can contain one.
+impl Pretty for Literal {
+    fn pretty(&self) -> Doc {
+        match self {
+            Literal::LitNat(n) => hl_number(text(n.to_string())),
+            Literal::LitWord64(n) => hl_number(text(n.to_string())),
+            // Not `format!("{d}")`: `Pretty f64` is Haskell's `show` minus a
+            // trailing `.0`, which differs from Rust's `Display` on large and
+            // small magnitudes (`1.0e20` vs `100000000000000000000`).
+            Literal::LitFloat(d) => hl_number(d.pretty()),
+            Literal::LitString(s) => hl_string(text(show_text(s))),
+            Literal::LitChar(c) => {
+                hl_string(text(format!("'{}'", render_lit_char(*c, Some('\'')))))
+            }
+            Literal::LitQName(_) | Literal::LitMeta(_) => text(self.to_string()),
+        }
+    }
+}
+
 /// `showText`: a double-quoted, escaped rendering of a string literal's
 /// contents.
-fn show_text(s: &str) -> String {
+pub(crate) fn show_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     out.push_str(&render_string_body(s));

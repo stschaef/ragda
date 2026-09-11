@@ -571,7 +571,7 @@ impl DeclarationException_ {
         match self {
             MultipleEllipses(p) => fsep_all([
                 pwords("Multiple ellipses in left-hand side"),
-                vec![pretty_concrete(&**p)],
+                vec![Pretty::pretty(&**p)],
             ]),
             DuplicateDefinition(x, y) => fsep_all([
                 pwords("Duplicate definition of"),
@@ -599,7 +599,7 @@ impl DeclarationException_ {
             AmbiguousFunClauses(lhs, xs) => {
                 let mut ds = vec![
                     pretty::text("More than one matching type signature for left hand side"),
-                    pretty_concrete(&**lhs),
+                    Pretty::pretty(&**lhs),
                     pretty::text("Candidates:"),
                 ];
                 ds.extend(xs.iter().map(|x| pretty::text("-").beside_sp(print_range(x))));
@@ -902,17 +902,6 @@ fn twords(s: &str) -> Vec<Doc> {
 /// has upstream (`fsep $ concat [...]`).
 fn fsep_all<const N: usize>(dss: [Vec<Doc>; N]) -> Doc {
     pretty::fsep(dss.into_iter().flatten())
-}
-
-/// `pretty` for the concrete-syntax nodes whose `Pretty` instances live in
-/// `Agda.Syntax.Concrete.Pretty`.
-///
-/// FIXME(concrete::pretty): that module is not ported yet, so this renders with
-/// `Debug` as a placeholder.  The two messages that embed a `Pattern` or an
-/// `LHS` — `MultipleEllipses` and `AmbiguousFunClauses` — will not match their
-/// golden `.err` files until it is replaced by `Pretty::pretty`.
-fn pretty_concrete<T: fmt::Debug + ?Sized>(x: &T) -> Doc {
-    pretty::text(format!("{x:?}"))
 }
 
 /// `pretty x` for anything whose `Pretty` instance is its `Display` instance.

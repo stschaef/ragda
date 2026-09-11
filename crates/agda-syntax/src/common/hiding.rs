@@ -1,7 +1,7 @@
 //! Hiding: whether an argument is visible, implicit or an instance argument,
 //! plus the overlap modes of instances.
 
-use super::pretty::{text, text_non_empty, Doc, Pretty};
+use super::pretty::{text_non_empty, Doc, Pretty};
 use super::support::{impossible, Null};
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -381,18 +381,14 @@ pub fn same_hiding<A: LensHiding, B: LensHiding>(x: &A, y: &B) -> bool {
 /// `prettyHiding info parens doc` puts the correct braces around `doc`
 /// according to `info`, and returns `parens doc` for a visible thing.
 ///
-/// # Deviation from the Haskell original
-///
-/// Upstream uses `braces'` and `dbraces` from `Agda.Syntax.Concrete.Glyph`,
-/// which is not ported yet: `braces'` inserts a space when the document starts
-/// or ends with a character that would form a comment token together with the
-/// brace, and `dbraces` renders as `⦃ ⦄` or `{{ }}` depending on
-/// `--no-unicode`.  Until that module lands this uses plain braces and the
-/// Unicode double braces.
+/// `braces'` inserts a space when the document starts or ends with a character
+/// that would form a comment token together with the brace, and `dbraces`
+/// renders as `⦃ ⦄` or `{{ }}` depending on `--no-unicode`; both come from
+/// [`crate::concrete::glyph`], as upstream.
 pub fn pretty_hiding<A: LensHiding>(a: &A, parens: impl FnOnce(Doc) -> Doc, doc: Doc) -> Doc {
     match a.get_hiding() {
-        Hiding::Hidden => super::pretty::braces(doc),
-        Hiding::Instance(_) => text("\u{2983}").beside_sp(doc).beside_sp(text("\u{2984}")),
+        Hiding::Hidden => crate::concrete::glyph::braces_prime_doc(doc),
+        Hiding::Instance(_) => crate::concrete::glyph::dbraces_doc(doc),
         Hiding::NotHidden => parens(doc),
     }
 }
@@ -489,6 +485,8 @@ mod tests {
     #[test]
     fn pretty_hiding_picks_the_brackets() {
         use super::super::pretty::{parens as doc_parens, pretty_show, render, text};
+        // `dbraces` reads the process-global glyph mode.
+        let _mode = crate::concrete::glyph::unicode_mode_lock();
         let doc = |h: Hiding| render(&pretty_hiding(&h, |d| d, text("x")));
         assert_eq!(doc(Hiding::Hidden), "{x}");
         assert_eq!(
