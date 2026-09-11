@@ -59,10 +59,13 @@
 use crate::parser::comments::keep_comments;
 use crate::parser::layout::Offside;
 use crate::parser::lex_actions::{integer, is_print};
-use crate::parser::monad::{LexState, ParseError, ParseFlags, ParseState};
+use crate::concrete::attribute::Attr;
+use crate::parser::grammar::TokenSource;
+use crate::parser::monad::{LexState, ParseError, ParseFlags, ParseState, ParseWarning};
 use crate::parser::tokens::{Keyword, Symbol, Token};
 use crate::literal::Literal;
-use crate::position::SrcFile;
+use crate::position::{Position, PositionWithFile, Range, SrcFile};
+use agda_utils::intern;
 
 /* -------------------------------------------------------------------------- */
 /* Lex states                                                                 */
@@ -1031,6 +1034,12 @@ pub struct Lexer<'a> {
     /// stack (`pushLexState imp_dir`) and read the accumulated warnings.
     pub state: ParseState<'a>,
     finished: bool,
+    /// `parseAttributes`: the attributes the grammar has recorded, most
+    /// recently recorded first, as upstream's `a : parseAttributes st`.
+    ///
+    /// This is the one piece of upstream's `ParseState` that the scanner never
+    /// touches, so it lives here rather than in [`ParseState`].
+    attributes: Vec<Attr>,
 }
 
 impl<'a> Lexer<'a> {
@@ -1054,12 +1063,133 @@ impl<'a> Lexer<'a> {
         Lexer {
             state: ParseState::new(file, flags, input, lex_state),
             finished: false,
+            attributes: Vec::new(),
         }
+    }
+
+    /// A token source over a string of Agda source, *with* the top-level
+    /// layout block: `parseFileFromString`'s `layoutLexState`.
+    ///
+    /// This is the shape `moduleParser` needs — `File ::= vopen TopLevel
+    /// maybe_vclose` starts on the virtual open brace that the `layout` start
+    /// code emits.  For the entry points upstream runs with `normalLexState`
+    /// (`exprParser` and friends) use [`Lexer::for_expression`].
+    pub fn for_source(input: &'a str) -> Lexer<'a> {
+        Lexer::new(SrcFile::NONE, input, ParseFlags::DEFAULT)
+    }
+
+    /// A token source over a string, *without* the top-level layout block:
+    /// `Agda.Syntax.Parser.parse`'s `normalLexState`.
+    ///
+    /// `exprParser`, `exprWhereParser`, `funclauseParser`,
+    /// `holeContentParser`, `moduleNameParser` and `tokensParser` are all run
+    /// this way upstream; none of them has a `vopen` to consume.
+    pub fn for_expression(input: &'a str) -> Lexer<'a> {
+        Lexer::new_expression(SrcFile::NONE, input, ParseFlags::DEFAULT)
     }
 
     /// `lexToken`: the next token, `TokEOF` at the end.
     pub fn next_token(&mut self) -> Result<Token, ParseError> {
         self.state.lex_token()
+    }
+
+    /// The attributes recorded through [`TokenSource::record_attribute`], most
+    /// recently recorded first.  `parseAttributes`.
+    pub fn attributes(&self) -> &[Attr] {
+        &self.attributes
+    }
+
+    /// The warnings the lexer and the parser have accumulated.
+    /// `parseWarnings`.
+    pub fn warnings(&self) -> &[ParseWarning] {
+        &self.state.warnings
+    }
+}
+
+/// The seam between the scanner and the grammar.
+///
+/// Almost every method is a one-line forward to [`ParseState`], which already
+/// holds the pieces of `Agda.Syntax.Parser.Monad`'s state that the grammar's
+/// semantic actions touch: the layout context (`popBlock`), the start-code
+/// stack (`pushLexState`), the bracket stack (`openBracket` / `closeBracket`),
+/// the warnings and the two error constructors.  Nothing here changes what the
+/// scanner recognises.
+impl<'a> TokenSource for Lexer<'a> {
+    fn next_token(&mut self) -> Result<Token, ParseError> {
+        Lexer::next_token(self)
+    }
+
+    fn pop_block(&mut self) -> Result<(), ParseError> {
+        self.state.pop_block()
+    }
+
+    fn push_lex_state(&mut self, s: LexState) {
+        self.state.push_lex_state(s)
+    }
+
+    fn open_bracket(&mut self, tok: &Token) -> Result<Range, ParseError> {
+        // Upstream this is `__IMPOSSIBLE__`: the parser only calls it for the
+        // three opening tokens `ParseState::open_bracket` knows about.
+        match self.state.open_bracket(tok) {
+            Some(r) => Ok(r),
+            None => Err(self.state.parse_error("Not an opening bracket")),
+        }
+    }
+
+    fn close_bracket(&mut self, tok: &Token) -> Result<Range, ParseError> {
+        // Likewise `__IMPOSSIBLE__` upstream.
+        match self.state.close_bracket(tok) {
+            Some(r) => Ok(r),
+            None => Err(self.state.parse_error("Not a closing bracket")),
+        }
+    }
+
+    fn warn(&mut self, w: ParseWarning) {
+        self.state.parse_warning(w)
+    }
+
+    fn error(&mut self, msg: String) -> ParseError {
+        self.state.parse_error(msg)
+    }
+
+    fn error_at(&mut self, pos: Position, msg: String) -> ParseError {
+        self.state.parse_error_at(pos, msg)
+    }
+
+    fn src_file(&self) -> SrcFile {
+        self.state.src_file
+    }
+
+    fn record_attribute(&mut self, a: Attr) {
+        self.attributes.insert(0, a);
+    }
+
+    /// `parsePosString pos defaultParseFlags [normal] funclauseParser s`.
+    ///
+    /// The sub-lexer has to borrow its input for `'a`, but `s` is a string the
+    /// caller has just built by re-joining the pragma's tokens, so the text is
+    /// interned — which leaks it, deduplicated.  `DISPLAY` pragmas are rare
+    /// and their contents repeat across a library, so this is bounded.
+    fn sub_lexer(&self, pos: Position, s: &str) -> Option<Lexer<'a>> {
+        let input: &'static str = intern(s).as_str();
+        Some(Lexer {
+            state: ParseState::new_at(
+                PositionWithFile {
+                    file: self.state.src_file,
+                    position: pos,
+                },
+                ParseFlags::DEFAULT,
+                input,
+                normal_lex_state(),
+            ),
+            finished: false,
+            attributes: Vec::new(),
+        })
+    }
+
+    /// `null (parseInp s)`.
+    fn input_exhausted(&self) -> bool {
+        self.state.rest().is_empty()
     }
 }
 
