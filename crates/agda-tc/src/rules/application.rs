@@ -68,9 +68,10 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             let Some(vi) = crate::rules::get_var_info(tc, x)? else {
                 return generic_error(tc, format!("variable {x} is not in scope"));
             };
-            // NOTE: upstream checks `usableRelevance`, `usableCohesion`,
-            // `usablePolarity` and the quantity ordering here.  Modality is
-            // Wave 5; see the module note on `rules::term`.
+            // `unless (usableRelevance a) …` and its three siblings.  This is
+            // the *only* place compile-time irrelevance and run-time erasure
+            // are enforced on a variable; see `rules::modality`.
+            crate::rules::modality::check_variable_modality(tc, x, &vi.modality)?;
             let u = tc.st.terms.promote(vi.term);
             Ok((HeadApp::Term(u), vi.ty))
         }
@@ -94,6 +95,10 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             // is correct for both spellings and costs one walk of a stack that
             // is a handful of entries deep.
             if let Some(vi) = crate::rules::get_var_info(tc, &d.name.name)? {
+                // A `let`-bound name resolves here rather than in the `A.Var`
+                // case (see the note above), so the guards have to be repeated:
+                // upstream's `getVarInfo` covers `envLetBindings` too.
+                crate::rules::modality::check_variable_modality(tc, &d.name.name, &vi.modality)?;
                 let u = tc.st.terms.promote(vi.term);
                 return Ok((HeadApp::Term(u), vi.ty));
             }
@@ -155,6 +160,33 @@ fn infer_meta(tc: &mut Tc<'_>, i: &agda_syntax::info::MetaInfo) -> TCM<(HeadApp,
 }
 
 /// `inferDef` / `inferHeadDef`.
+///
+/// # KNOWN UNSOUND: `checkModality x d` is missing
+///
+/// Upstream `inferDef` calls `checkModality x d` (`TypeChecking/Modalities.hs`),
+/// which is `checkRelevance'` (a non-`Relevant` definition may only be used
+/// where `eRelevance` allows it, and an irrelevant *projection* needs
+/// `--irrelevant-projections`) and `checkQuantity'` (a non-`ω` definition may
+/// only be used where `eQuantityZeroHardCompile` allows it).  Neither is here,
+/// so
+///
+/// ```agda
+/// postulate
+///   A : Set
+///   .a : A          -- or  @0 a : A
+/// bad : A
+/// bad = a
+/// ```
+///
+/// is **accepted**, where `agda` 2.9.0 reports `DefinitionIsIrrelevant` /
+/// `DefinitionIsErased`.
+///
+/// The blocker is a missing *field*, not a missing rule:
+/// [`Definition`](crate::monad::state::Definition) has no `defArgInfo`, so
+/// there is nothing to test.  Adding `pub modality: Modality` to `Definition`
+/// (in `monad/state.rs`) and populating it from the declaration's `ArgInfo` in
+/// `Rules/Decl.hs` is the whole fix; the guard itself is four lines and is
+/// already spelled out in [`crate::rules::modality`]'s header.
 pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
     let qid = tc.st.terms.intern_qname(x.clone());
     tc.trace_call(Call::InferDef(qid), |tc| {
@@ -502,7 +534,14 @@ fn check_arguments_e_go(
             return generic_error(tc, "wrong hiding or argument name in application");
         }
         let a = term::dom_type(tc, d);
-        let u = check_named_arg(tc, arg, a)?;
+        // `applyDomToContext dom $ checkNamedArg …` (`Rules/Application.hs`
+        // 811): the domain's modality says what modal position the argument is
+        // in, so an irrelevant argument may mention irrelevant variables and an
+        // erased one erased variables.  Without this the guards in `inferHead`
+        // would reject every well-typed use of a modality.
+        let u = crate::rules::modality::apply_dom_to_context(tc, d, |tc| {
+            check_named_arg(tc, arg, a)
+        })?;
         elims.push(Elim::Apply(di, u));
         fun_type = apply_cod(tc, cod, u);
         i += 1;

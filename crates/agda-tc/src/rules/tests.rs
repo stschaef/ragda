@@ -165,8 +165,12 @@ impl Driver {
 
     /// Check a type signature and put it in the signature.
     fn signature(&mut self, tc: &mut Tc<'_>, name: &a::name::QName, ty: &a::Expr) {
+        // `checkAxiom`: `workOnTypes $ isType_ e` (`Rules/Decl.hs:577`).  The
+        // `workOnTypes` is not decoration — it is what makes an erased variable
+        // usable inside a *type*, e.g. `(@0 A : Set) → A → A`, which `agda`
+        // 2.9.0 accepts.
         let r = run_unit(tc, |tc| {
-            let t = term::is_type_(tc, ty)?;
+            let t = crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, ty))?;
             Ok(t)
         });
         match r {
@@ -187,7 +191,9 @@ impl Driver {
         name: &a::name::QName,
         ty: &a::Expr,
     ) {
-        let r = run_unit(tc, |tc| term::is_type_(tc, ty));
+        let r = run_unit(tc, |tc| {
+            crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, ty))
+        });
         match r {
             Ok(t) => {
                 self.tally.outcomes.push(Outcome::Ok);
@@ -206,7 +212,9 @@ impl Driver {
         tel: &[a::TypedBinding],
         ty: &a::Expr,
     ) {
-        let r = run_unit(tc, |tc| term::check_pi_telescope(tc, tel, ty));
+        let r = run_unit(tc, |tc| {
+            crate::rules::modality::work_on_types(tc, |tc| term::check_pi_telescope(tc, tel, ty))
+        });
         match r {
             Ok(t) => {
                 self.tally.outcomes.push(Outcome::Ok);
@@ -790,4 +798,509 @@ fn succeed_corpus_coverage_go() {
     for (k, n) in ss.iter().take(30) {
         println!("  {n:6}  {k}");
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modality: the negative tests                                               */
+/* -------------------------------------------------------------------------- */
+//
+// # Why these come first
+//
+// Every one of these fixtures was run against this checker *before* the guards
+// in `rules::modality` existed, and every `expect_rejected` case was accepted.
+// The wrong-accept for `(@irr x : A) → A ; bad x = x` is a proof of an
+// arbitrary postulate from nothing.  A guard with no failing test behind it is
+// a guard nobody has shown does anything.
+//
+// Each expected message was checked against the `agda` 2.9.0 on `PATH`
+// (`--erasure`, `--cohesion --flat-split` where the attribute needs them) and
+// against `~/agda/test/Fail/*.err`:
+//
+//   [VariableIsIrrelevant]          Variable x is declared irrelevant, so it
+//                                   cannot be used here
+//   [VariableIsErased]              Variable x is declared erased, so it cannot
+//                                   be used here
+//   [VariableIsOfUnusableCohesion]  Variable x is declared Squash so it cannot
+//                                   be used here
+
+/// The fixture must be rejected by at least one unit, with a message
+/// containing `needle`.
+#[track_caller]
+fn expect_rejected(src: &str, needle: &str) {
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(t.units() > 0, "the fixture has no checkable units");
+    let msgs: Vec<&Outcome> = t
+        .outcomes
+        .iter()
+        .filter(|o| matches!(o, Outcome::TypeError(_)))
+        .collect();
+    assert!(
+        !msgs.is_empty(),
+        "WRONG ACCEPT: every unit checked.  outcomes = {:?}",
+        t.outcomes
+    );
+    assert!(
+        msgs.iter().any(|o| match o {
+            Outcome::TypeError(m) => m.contains(needle),
+            _ => false,
+        }),
+        "rejected, but not for the right reason: wanted {needle:?}, got {msgs:?}"
+    );
+}
+
+/// `inferHead` guard 1, `unless (usableRelevance a) $ typeError $
+/// VariableIsIrrelevant x`.
+///
+/// Before the fix this checked clean: `outcomes = [Ok, Ok, Ok]`.
+#[test]
+fn an_irrelevant_variable_may_not_be_used_relevantly() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         \n\
+         bad : (@irr x : A) → A\n\
+         bad x = x\n",
+        "is declared irrelevant",
+    );
+}
+
+/// The same through a lambda rather than a clause, which is what exercises
+/// `lambdaModalityCheck`: the lambda binder carries no annotation, so the
+/// modality has to be copied off the function type or the guard never fires.
+///
+/// Before the fix: `outcomes = [Ok, Ok, Ok]`.
+#[test]
+fn an_irrelevant_lambda_binder_may_not_be_used_relevantly() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         \n\
+         bad : (@irr x : A) → A\n\
+         bad = λ x → x\n",
+        "is declared irrelevant",
+    );
+}
+
+/// `inferHead` guard 2, the Conor McBride quantity judgement:
+/// `unlessM ((getQuantity a `moreQuantity`) <$> viewTC eQuantity) $
+/// typeError $ VariableIsErased x`.
+///
+/// Before the fix: `outcomes = [Ok, Ok, Ok]`.  `agda --erasure` reports
+/// `[VariableIsErased]` at `bad x = x`.
+#[test]
+fn an_erased_variable_may_not_be_used_at_runtime() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         \n\
+         bad : (@0 x : A) → A\n\
+         bad x = x\n",
+        "is declared erased",
+    );
+}
+
+/// Same, through a lambda.  Before the fix: `outcomes = [Ok, Ok, Ok]`.
+#[test]
+fn an_erased_lambda_binder_may_not_be_used_at_runtime() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         \n\
+         bad : (@0 x : A) → A\n\
+         bad = λ x → x\n",
+        "is declared erased",
+    );
+}
+
+/// An erased variable passed to a *relevant* parameter.  This is the case that
+/// needs `applyDomToContext` to be right in the other direction: the domain is
+/// `ω`, so nothing is divided and the guard must still fire.
+///
+/// Before the fix: `outcomes = [Ok, Ok, Ok, Ok]`.
+#[test]
+fn an_erased_variable_may_not_fill_a_relevant_parameter() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         postulate f : (x : A) → A\n\
+         \n\
+         bad : (@0 x : A) → A\n\
+         bad x = f x\n",
+        "is declared erased",
+    );
+}
+
+/// An erased variable used in a *term* of type `Set` — as opposed to in a
+/// type, which is legal.  `agda --erasure` rejects this with
+/// `[VariableIsErased]`; it is the companion to
+/// [`an_erased_variable_may_be_used_inside_a_type`], and the pair is what
+/// pins `workOnTypes` down.
+///
+/// Before the fix: `outcomes = [Ok, Ok, Ok]`.
+#[test]
+fn an_erased_variable_may_not_be_used_in_a_term_of_type_set() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate F : Set → Set\n\
+         \n\
+         bad : (@0 B : Set) → Set\n\
+         bad B = F B\n",
+        "is declared erased",
+    );
+}
+
+/// `inferHead` guard 3, `unless (usableCohesion a) $ typeError $
+/// VariableIsOfUnusableCohesion x (getCohesion a)`.
+///
+/// A *continuous* variable used in a `@♭` argument.  Left-dividing the context
+/// by `Flat` sends `Continuous` to `Squash` (`inverseComposeCohesion`), and
+/// `Squash` is not `moreCohesion` than `Continuous`.  `agda --cohesion
+/// --flat-split` reports `Variable x is declared Squash so it cannot be used
+/// here`, naming the *divided* cohesion — which is only reachable if the
+/// context division is actually performed.
+///
+/// Before the fix: `outcomes = [Ok, Ok, Ok, Ok]`.
+#[test]
+fn a_continuous_variable_may_not_fill_a_flat_parameter() {
+    expect_rejected(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         postulate f : (@♭ x : A) → A\n\
+         \n\
+         bad : (x : A) → A\n\
+         bad x = f x\n",
+        "Squash",
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modality: the positive tests (no false rejects)                            */
+/* -------------------------------------------------------------------------- */
+//
+// A guard that rejects everything is not sound, it is useless.  Each of these
+// is accepted by `agda` 2.9.0 and must stay accepted here.
+
+/// `applyDomToContext`: in an irrelevant argument, irrelevant variables wake up.
+#[test]
+fn an_irrelevant_variable_may_fill_an_irrelevant_parameter() {
+    expect_all_ok(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         postulate f : (@irr x : A) → A\n\
+         \n\
+         good : (@irr x : A) → A\n\
+         good x = f x\n",
+    );
+}
+
+/// The same for erasure.
+#[test]
+fn an_erased_variable_may_fill_an_erased_parameter() {
+    expect_all_ok(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         postulate f : (@0 x : A) → A\n\
+         \n\
+         good : (@0 x : A) → A\n\
+         good x = f x\n",
+    );
+}
+
+/// "Going to an erased argument: everything is usable."
+#[test]
+fn a_relevant_variable_may_fill_an_erased_parameter() {
+    expect_all_ok(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         postulate f : (@0 x : A) → A\n\
+         \n\
+         good : (x : A) → A\n\
+         good x = f x\n",
+    );
+}
+
+/// `workOnTypes`: a *type* is checked at quantity 0, so an erased variable is
+/// usable in one.  `agda --erasure` accepts `id0`; without `work_on_types`
+/// this file is rejected, which would be a false reject of ordinary
+/// erased-polymorphic code.
+#[test]
+fn an_erased_variable_may_be_used_inside_a_type() {
+    expect_all_ok(
+        "module M where\n\
+         \n\
+         id0 : (@0 A : Set) → A → A\n\
+         id0 A x = x\n",
+    );
+}
+
+/// A `@♭` variable filling a `@♭` parameter: `inverseComposeCohesion Flat Flat
+/// = Flat`, and `Flat` is `moreCohesion` than `Continuous`.
+#[test]
+fn a_flat_variable_may_fill_a_flat_parameter() {
+    expect_all_ok(
+        "module M where\n\
+         \n\
+         postulate A : Set\n\
+         postulate f : (@♭ x : A) → A\n\
+         \n\
+         good : (@♭ x : A) → A\n\
+         good x = f x\n",
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modality: the dialect switch                                               */
+/* -------------------------------------------------------------------------- */
+
+/// Check one source under an explicit dialect policy.
+fn check_source_with(policy: crate::dialect::DialectPolicy, src: &str) -> Result<Tally, String> {
+    let decls = front_end(src)?;
+    let mut st = TCState::with_policy(policy);
+    st.set_depth_limit(512);
+    let mut tc = Tc::new(&mut st);
+    let mut d = Driver::new();
+    d.decls(&mut tc, &decls);
+    Ok(d.tally)
+}
+
+/// Mikan deletes modalities, so the four guards are vacuously true there.
+///
+/// The point of the test is *how* that is expressed: one runtime read of
+/// [`DialectPolicy::modalities`](crate::dialect::DialectPolicy::modalities),
+/// with the same binary, the same `ArgInfo` fields and the same `Modality`
+/// struct in both dialects.  PORTING.md rules 2 and 3 forbid a `#[cfg]` on a
+/// struct or enum field, and they outrank `TYPECHECKER-DESIGN`.
+#[test]
+fn the_modality_guards_are_a_policy_switch_not_a_cfg() {
+    let src = "module M where\n\
+               \n\
+               postulate A : Set\n\
+               \n\
+               bad : (@0 x : A) → A\n\
+               bad x = x\n";
+
+    let agda = check_source_with(crate::dialect::DialectPolicy::agda(), src).expect("parses");
+    assert!(
+        agda.ok() < agda.units(),
+        "Agda must reject an erased variable used at runtime: {:?}",
+        agda.outcomes
+    );
+
+    let mikan = check_source_with(crate::dialect::DialectPolicy::mikan(), src).expect("parses");
+    assert_eq!(
+        mikan.ok(),
+        mikan.units(),
+        "Mikan has no modalities, so the guard is vacuous: {:?}",
+        mikan.outcomes
+    );
+
+    // And the switch that did it is a named one, readable off the policy.
+    assert!(crate::dialect::DialectPolicy::agda().modalities);
+    assert!(!crate::dialect::DialectPolicy::mikan().modalities);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modality: the Fail-suite sweep                                             */
+/* -------------------------------------------------------------------------- */
+
+/// How many of `~/agda/test/Fail`'s modality cases do we reject?
+///
+/// Run with `cargo test -p agda-tc -- --ignored fail_corpus_modality`.
+/// Measurement, not a regression test: the driver in this file checks type
+/// signatures and variable-only clauses, so most Fail files are out of its
+/// reach for reasons that have nothing to do with modality.  The number that
+/// matters is **wrong accepts**: a file whose golden says "irrelevant" and
+/// every unit of which we check clean.
+#[test]
+#[ignore = "corpus sweep: measurement, not a regression test"]
+fn fail_corpus_modality() {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(fail_corpus_modality_go)
+        .expect("spawn")
+        .join()
+        .expect("the sweep");
+}
+
+fn fail_corpus_modality_go() {
+    let dir = std::path::Path::new(&std::env::var("HOME").unwrap()).join("agda/test/Fail");
+    let needles = [
+        "VariableIsIrrelevant",
+        "VariableIsErased",
+        "VariableIsOfUnusableCohesion",
+        "VariableIsOfUnusablePolarity",
+        "DefinitionIsIrrelevant",
+        "DefinitionIsErased",
+        "ProjectionIsIrrelevant",
+        "UnusableAtModality",
+        "InvalidModalTelescopeUse",
+        "declared irrelevant",
+        "declared erased",
+    ];
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+        .expect("the Agda test suite is at ~/agda/test/Fail")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "err"))
+        .filter(|p| {
+            std::fs::read_to_string(p)
+                .map(|g| needles.iter().any(|n| g.contains(n)))
+                .unwrap_or(false)
+        })
+        .map(|p| p.with_extension("agda"))
+        .filter(|p| p.exists())
+        .collect();
+    files.sort();
+
+    let (mut rejected, mut accepted, mut inconclusive) = (0usize, 0usize, 0usize);
+    let mut wrong: Vec<String> = Vec::new();
+    for path in &files {
+        let Ok(src) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(256 << 20)
+            .spawn(move || {
+                let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                    || check_source(&src),
+                )));
+            })
+            .expect("spawn");
+        let Ok(Ok(Ok(t))) = rx.recv_timeout(std::time::Duration::from_secs(10)) else {
+            inconclusive += 1;
+            continue;
+        };
+        let errs = t
+            .outcomes
+            .iter()
+            .filter(|o| matches!(o, Outcome::TypeError(_)))
+            .count();
+        let unimpl = t
+            .outcomes
+            .iter()
+            .filter(|o| matches!(o, Outcome::NotImplemented(_) | Outcome::Other(_)))
+            .count();
+        if errs > 0 {
+            rejected += 1;
+        } else if t.units() > 0 && unimpl == 0 {
+            accepted += 1;
+            wrong.push(name);
+        } else {
+            inconclusive += 1;
+        }
+    }
+    println!(
+        "Fail/ modality corpus: {} files; rejected {}, ACCEPTED {}, inconclusive {}",
+        files.len(),
+        rejected,
+        accepted,
+        inconclusive
+    );
+    println!("wrongly accepted: {wrong:?}");
+}
+
+/// `--experimental-irrelevance` is not implemented, and this records exactly
+/// what that costs, so that the day the pragma options land someone deletes
+/// this test rather than discovering the behaviour by accident.
+///
+/// With the flag, `agda` 2.9.0 accepts `.(n : Nat) → Good n` where `Good`'s
+/// index is `..`-shape-irrelevant; *without* it — checked by hand against the
+/// installed 2.9.0 — it rejects it with the very message this port produces.
+/// The port has no pragma options, so it always behaves as if the flag is off:
+/// over-rejection, never over-acceptance.  It costs 3 units in
+/// `~/agda/test/Succeed` (`IrrelevantDataParameter.agda`,
+/// `ShapeIrrelevantIndex.agda`).
+#[test]
+fn experimental_irrelevance_is_absent_and_over_rejects() {
+    let src = "module M where\n\
+               \n\
+               data Nat : Set where\n\
+                 Z : Nat\n\
+                 S : Nat → Nat\n\
+               \n\
+               data Good : ..(_ : Nat) → Set where\n\
+                 goo : (@irr n : Nat) → Good (S n)\n\
+               \n\
+               postulate good : (@irr n : Nat) → Good n → Nat\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes.iter().any(|o| matches!(
+            o,
+            Outcome::TypeError(m) if m.contains("is declared irrelevant")
+        )),
+        "expected the default-flag behaviour of agda 2.9.0: {:?}",
+        t.outcomes
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Audit: is a parameterised module a skip, or a silent accept?                */
+/* -------------------------------------------------------------------------- */
+
+/// `freeVarsToApply` is the identity in this port (see
+/// [`crate::rules::application`]), which would be *wrong* for a definition
+/// living in a parameterised module: its recorded type would be the closed one
+/// and a use of it would apply no module parameters.
+///
+/// The claim on record is that parameterised modules are "skipped by the
+/// harness rather than mis-checked".  This test is that claim, stated as an
+/// assertion rather than as prose, in both directions:
+///
+/// 1. Nothing inside the section becomes a checked unit — the body, which is
+///    ill-typed, is never reported `Ok`.
+/// 2. Nothing inside the section reaches the signature either, so a reference
+///    from outside is an *error* (`NoSuchName`) and not a silent success.
+///
+/// Both hold, so the identity `freeVarsToApply` is currently unreachable rather
+/// than unsound.  When `Rules/Decl.hs` lands and sections start being checked,
+/// this test starts failing, which is the point.
+#[test]
+fn a_parameterised_module_is_skipped_and_not_silently_accepted() {
+    let src = "module M where\n\
+               \n\
+               postulate A : Set\n\
+               postulate B : Set\n\
+               \n\
+               module P (x : A) where\n\
+               \u{20}\u{20}bad : B\n\
+               \u{20}\u{20}bad = x\n\
+               \n\
+               use : B\n\
+               use = P.bad\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+
+    assert!(
+        t.skipped.contains(&"parameterised module"),
+        "the section must be skipped, not checked: {:?}",
+        t.skipped
+    );
+
+    // `bad : B` and `bad = x` are inside the section, so the only units are
+    // `A`, `B`, `use`'s signature and `use`'s clause.
+    assert_eq!(
+        t.units(),
+        4,
+        "nothing inside the section may become a unit: {:?}",
+        t.outcomes
+    );
+
+    // And the reference to it is an error, not an accept.
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(_) | Outcome::NotImplemented(_))),
+        "a use of a definition from a skipped section must not check clean: {:?}",
+        t.outcomes
+    );
 }

@@ -29,11 +29,14 @@
 //!   into by the shape of `useTargetType`.  This is strictly more coverage and
 //!   the same semantics: the abstract domain expression is re-checked in each
 //!   extended context, which is what the raising in `namedBindsToTel1` does.
-//! * Irrelevance, erasure, cohesion and polarity are *not* checked on variable
-//!   or definition use (upstream's four `unless (usable…)` guards in
-//!   `inferHead`).  Modality is Wave 5; a use of an irrelevant variable is
-//!   accepted here rather than rejected.  This is unsound and is listed as
-//!   such.
+//! * Irrelevance, erasure, cohesion and polarity **are** checked on variable
+//!   use — upstream's four `unless (usable…)` guards in `inferHead`, ported in
+//!   [`crate::rules::modality`] together with the `applyModalityToContext` /
+//!   `workOnTypes` machinery they depend on.  They are **not** checked on
+//!   *definition* use (upstream's `checkModality` in `inferDef`), because
+//!   `Definition` has no `defArgInfo` field yet: see the note on
+//!   [`crate::rules::application::infer_def`].  That gap is still unsound and
+//!   is listed as such.
 
 
 
@@ -267,7 +270,8 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
     match e {
         // `A → B`, non-dependent.
         a::Expr::Fun(f) => {
-            let a = is_type_(tc, &f.domain.thing)?;
+            // `a <- uncurry (defaultArgDomRew info) <$> checkPiDomain Nothing (info :| []) t`.
+            let a = check_domain(tc, &f.domain.info, &f.domain.thing)?;
             let b = is_type_(tc, &f.codomain)?;
             let d = mk_dom(tc, &f.domain.info, a);
             let s = match crate::conversion::sorts::fun_sort_of(
@@ -394,6 +398,32 @@ pub fn check_pi_telescope(
     }
 }
 
+/// `checkDomain PiNotLam` (`Rules/Term.hs:314`), the modality part:
+///
+/// ```haskell
+/// t <- applyQuantityToJudgement q $
+///      applyCohesionToContext c $
+///      applyWhenM (optPolarity …) (applyPolarityToContext negativePolarity) $
+///      modEnv lamOrPi $ isType_ e
+/// ```
+///
+/// `modEnv PiNotLam = id` — a Pi domain is *not* `workOnTypes`'d, a lambda's
+/// ascribed domain is (see `check_lambda_binders`).  The `--polarity` branch is
+/// omitted: the pragma options are not threaded into `TCState` in this wave, so
+/// the conservative choice is not to divide, which can only over-reject and
+/// never over-accept.
+pub(crate) fn check_domain(
+    tc: &mut Tc<'_>,
+    info: &common::ArgInfo,
+    e: &a::Expr,
+) -> TCM<Type> {
+    let q = info.modality.quantity.clone();
+    let c = info.modality.cohesion;
+    crate::rules::modality::apply_quantity_to_judgement(tc, &q, |tc| {
+        crate::rules::modality::apply_cohesion_to_context(tc, c, |tc| is_type_(tc, e))
+    })
+}
+
 fn check_pi_binders(
     tc: &mut Tc<'_>,
     names: &[NamedArg<a::Binder>],
@@ -409,7 +439,7 @@ fn check_pi_binders(
     }
     // The domain is re-checked in the current context for every name, which is
     // exactly the raising `namedBindsToTel1` performs.
-    let a = is_type_(tc, ty)?;
+    let a = check_domain(tc, &x.info, ty)?;
     let d = mk_dom(tc, &x.info, a);
     let n = x.thing.thing.name.un_bind();
     let s = sym(&n.to_arg_name());
@@ -446,18 +476,24 @@ fn check_let_binding<R>(
 ) -> TCM<R> {
     match b {
         a::LetBinding::LetBind(lb) => {
-            let t = is_type_(tc, &lb.ty)?;
-            let v = check_expr(tc, &lb.body, t)?;
-            add_let_binding(tc, lb.name.un_bind().id, v, t, k)
+            // `checkLetBinding'`: the type is a type (`workOnTypes`), and the
+            // body is checked in the binding's own modal position
+            // (`applyModalityToContext info`).
+            let t = crate::rules::modality::work_on_types(tc, |tc| is_type_(tc, &lb.ty))?;
+            let m = lb.arg_info.modality.clone();
+            let v = crate::rules::modality::apply_modality_to_context(tc, &m, |tc| {
+                check_expr(tc, &lb.body, t)
+            })?;
+            add_let_binding(tc, lb.name.un_bind().id, v, t, m, k)
         }
         // `let f : A` with no body: upstream binds it as an axiom in the
         // signature.  There is no signature entry to make here without
         // `Rules/Decl.hs`, so it is bound to a fresh meta of that type, which
         // is sound (it is an opaque inhabitant) but loses the name.
         a::LetBinding::LetAxiom(lb) => {
-            let t = is_type_(tc, &lb.ty)?;
+            let t = crate::rules::modality::work_on_types(tc, |tc| is_type_(tc, &lb.ty))?;
             let (_, v) = crate::meta_vars::new_value_meta(tc, t)?;
-            add_let_binding(tc, lb.name.un_bind().id, v, t, k)
+            add_let_binding(tc, lb.name.un_bind().id, v, t, lb.arg_info.modality.clone(), k)
         }
         // Only for highlighting; upstream's `checkLetBinding' A.LetOpen{} ret = ret`.
         a::LetBinding::LetOpen(_) => k(tc),
@@ -529,7 +565,15 @@ fn check_lambda_binders(
             // `useTargetType`.
             let a = dom_type(tc, d);
             let argt = is_type_equal_to(tc, typ, a)?;
-            let d2 = mk_dom(tc, &x.info, argt);
+            // `info <- lambdaModalityCheck dom info`.  Soundness, not cosmetics:
+            // `λ x → x` against `(@0 x : A) → A` must bind `x` *erased*, or the
+            // guard on the body's `x` never fires.
+            let dm = {
+                let dinfo = tc.st.terms.dom(d).info;
+                tc.st.terms.arg_info(dinfo).modality.clone()
+            };
+            let xinfo = crate::rules::modality::lambda_modality_check(tc, &dm, &x.info)?;
+            let d2 = mk_dom(tc, &xinfo, argt);
             let cod_ty = body_of(tc, cod);
             let v = add_context_var(
                 tc,
@@ -559,7 +603,8 @@ fn check_lambda_binders(
     }
 
     // `dontUseTargetType`: build the function type from the ascribed domain.
-    let argst = is_type_(tc, typ)?;
+    // `argsT <- workOnTypes $ isType_ typ`.
+    let argst = crate::rules::modality::work_on_types(tc, |tc| is_type_(tc, typ))?;
     let d = mk_dom(tc, &x.info, argst);
     let di = tc.st.terms.dom(d).info;
     let (t1, v) = add_context_var(tc, Some(n.id), CxEntry { name: xs, dom: d }, |tc| {

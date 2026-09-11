@@ -44,8 +44,27 @@
 //! waves; the test harness in `rules/tests.rs` contains the ~60 lines of
 //! declaration driver needed to *measure* what the expression checker covers,
 //! and that driver is deliberately not exported.
+//!
+//! # An accept that is not a check, and where it has to be fixed
+//!
+//! [`postpone_type_checking_problem`] returns `Ok` with a *meta* standing for
+//! an expression that has not been elaborated.  If the blocker is never
+//! solved, the problem is never resumed and the expression is never checked —
+//! but `check_expr` has already returned `Ok`.
+//!
+//! Upstream that is caught one level up: `Rules/Decl.hs` ends a mutual block
+//! with `checkSolved` and raises `UnsolvedMetaVariables` /
+//! `UnsolvedConstraints`.  `Rules/Decl.hs` is not in this wave, and neither
+//! `rules/tests.rs`'s `run_unit` nor anything in `constraints.rs` performs that
+//! final check, so a unit can be tallied `Ok` while still holding an open
+//! [`MetaInstantiation::PostponedTypeCheckingProblem`].  **The fix belongs in
+//! `Rules/Decl.hs`, not here**: the postponement itself is upstream's design,
+//! and `TypeError::UnsolvedMetas` and `TypeError::UnsolvedConstraints` already
+//! exist to report it.  Until then, "units checked" in the corpus sweep is an
+//! upper bound, not a count of fully elaborated expressions.
 
 pub mod application;
+pub mod modality;
 pub mod term;
 
 #[cfg(test)]
@@ -54,7 +73,7 @@ mod tests;
 use std::rc::Rc;
 
 use agda_syntax::abstract_syntax as a;
-use agda_syntax::common::{MetaId, NamedArg};
+use agda_syntax::common::{MetaId, Modality, NamedArg};
 
 use crate::monad::base::{
     Comparison, Judgement, MetaInstantiation, MetaKind, Tc, Teletype, TCErr, TCM, TypeError,
@@ -160,18 +179,51 @@ impl ExprArena {
 /* -------------------------------------------------------------------------- */
 
 /// One entry of [`TCEnv::vars`](crate::monad::base::TCEnv::vars).
+///
+/// # Why the modality is here and not (only) in the `Dom`
+///
+/// Upstream's `envContext` is `[Dom (Name, Type)]`, and
+/// `applyModalityToContext` rewrites the `Dom`s in place
+/// (`fmap inverseApplyModalityButNotQuantity`).  Here the context proper is
+/// [`Context`](crate::monad::context::Context), whose `CxEntry` points at an
+/// *arena* [`DomId`](crate::syntax_internal::DomId); rewriting it would mean
+/// re-allocating domains in a tier this module cannot name, and those `DomId`s
+/// are interned into long-lived `ContextId`s.
+///
+/// So the *divided* modality — the only part of the divided context that any
+/// ported rule reads — lives on this stack instead, which is
+/// elaborator-private, `Rc`-linked exactly like the context, and free of the
+/// arena.  [`modality::apply_modality_to_context`] rewrites it;
+/// [`get_var_info`] reads it; `inferHead`'s four guards test it.
+///
+/// **Divergence**: a reader of a context `Dom`'s `ArgInfo` that is *not* the
+/// variable-lookup path sees the *undivided* modality where upstream would see
+/// the divided one.  In the ported subset the only such readers are
+/// `Context::to_telescope` (used for printing and for the telescope recorded
+/// with a meta) and `conversion`'s `Pi` comparison, neither of which is a
+/// usability test.  When `Rules/LHS.hs` lands and pattern variables start
+/// being *split* on, that list has to be re-checked.
 #[derive(Clone, Debug)]
 pub enum VarEntry {
     /// A context variable.  `None` for a binder the checker inserted itself
     /// (a hidden lambda, a telescope slot with no user name): it occupies a de
     /// Bruijn slot but no source name can resolve to it.
-    Bound(Option<a::name::NameId>),
+    Bound {
+        name: Option<a::name::NameId>,
+        /// The binder's modality, left-divided by every modality we have gone
+        /// under since it was bound.
+        modality: Modality,
+    },
     /// A `let`-bound name.  Occupies *no* de Bruijn slot; resolving it yields
     /// the value directly, as upstream's `envLetBindings` does.
     Let {
         name: a::name::NameId,
         value: Persistent<TermId>,
         ty: Persistent<Type>,
+        /// `A.LetBind`'s `arg_info` modality, divided as above.  Upstream keeps
+        /// it on the `Dom` in `envLetBindings` and divides it in
+        /// `applyModalityToContext'`.
+        modality: Modality,
     },
 }
 
@@ -186,14 +238,25 @@ pub struct VarStack {
 }
 
 impl VarStack {
-    fn push(parent: &Option<Rc<VarStack>>, entry: VarEntry) -> Rc<VarStack> {
+    pub(crate) fn push(parent: &Option<Rc<VarStack>>, entry: VarEntry) -> Rc<VarStack> {
         let below = parent.as_ref().map_or(0, |p| p.bound);
-        let bound = below + u32::from(matches!(entry, VarEntry::Bound(_)));
+        let bound = below + u32::from(matches!(entry, VarEntry::Bound { .. }));
         Rc::new(VarStack {
             entry,
             parent: parent.clone(),
             bound,
         })
+    }
+
+    /// The entries, innermost first.
+    pub(crate) fn to_vec(stack: &Option<Rc<VarStack>>) -> Vec<VarEntry> {
+        let mut out = Vec::new();
+        let mut cur = stack.clone();
+        while let Some(n) = cur {
+            out.push(n.entry.clone());
+            cur = n.parent.clone();
+        }
+        out
     }
 }
 
@@ -203,6 +266,12 @@ pub struct VarInfo {
     pub term: TermId,
     /// Its type, in the *current* context.
     pub ty: Type,
+    /// The binder's modality, as divided by the context we are under.
+    ///
+    /// Upstream `getVarInfo` returns a `Dom Type` and `inferHead` reads the
+    /// modality straight off it; here the `Dom` in the context is not divided
+    /// (see [`VarEntry`]), so the divided modality travels beside the type.
+    pub modality: Modality,
 }
 
 /// Enter a scope with one more context variable, recording its abstract name.
@@ -216,7 +285,14 @@ pub fn add_context_var<R>(
     entry: crate::monad::context::CxEntry,
     k: impl FnOnce(&mut Tc<'_>) -> R,
 ) -> R {
-    let vs = VarStack::push(&tc.env.vars, VarEntry::Bound(name));
+    // The binder's own modality, undivided: a variable bound *inside* a
+    // divided context is not itself divided (upstream divides `eContext`
+    // before `addContext` pushes).
+    let modality = {
+        let info = tc.st.terms.dom(entry.dom).info;
+        tc.st.terms.arg_info(info).modality.clone()
+    };
+    let vs = VarStack::push(&tc.env.vars, VarEntry::Bound { name, modality });
     tc.add_context(entry, |tc| {
         tc.scoped(|e| e.vars = Some(vs), k)
     })
@@ -228,11 +304,20 @@ pub fn add_let_binding<R>(
     name: a::name::NameId,
     value: TermId,
     ty: Type,
+    modality: Modality,
     k: impl FnOnce(&mut Tc<'_>) -> R,
 ) -> R {
     let value = tc.st.terms.promote(value);
     let ty = tc.st.terms.promote_ty(ty);
-    let vs = VarStack::push(&tc.env.vars, VarEntry::Let { name, value, ty });
+    let vs = VarStack::push(
+        &tc.env.vars,
+        VarEntry::Let {
+            name,
+            value,
+            ty,
+            modality,
+        },
+    );
     tc.scoped(|e| e.vars = Some(vs), k)
 }
 
@@ -249,8 +334,9 @@ pub fn get_var_info(tc: &mut Tc<'_>, x: &a::name::Name) -> TCM<Option<VarInfo>> 
     let mut idx: u32 = 0;
     while let Some(node) = cur {
         match &node.entry {
-            VarEntry::Bound(n) => {
+            VarEntry::Bound { name: n, modality } => {
                 if *n == Some(x.id) {
+                    let modality = modality.clone();
                     let Some(e) = tc.env.context.lookup(idx) else {
                         return crate::monad::base::impossible();
                     };
@@ -264,19 +350,33 @@ pub fn get_var_info(tc: &mut Tc<'_>, x: &a::name::Name) -> TCM<Option<VarInfo>> 
                         ty,
                     );
                     let term = tc.st.terms.var(Tier::Scratch, idx, &[]);
-                    return Ok(Some(VarInfo { term, ty }));
+                    return Ok(Some(VarInfo {
+                        term,
+                        ty,
+                        modality,
+                    }));
                 }
                 idx += 1;
             }
-            VarEntry::Let { name, value, ty } => {
+            VarEntry::Let {
+                name,
+                value,
+                ty,
+                modality,
+            } => {
                 if *name == x.id {
+                    let modality = modality.clone();
                     let (v, t) = (value.get(), ty.get());
                     let rho = crate::substitute::raise_s(&mut tc.st.terms, idx);
                     let term =
                         crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, v);
                     let ty =
                         crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t);
-                    return Ok(Some(VarInfo { term, ty }));
+                    return Ok(Some(VarInfo {
+                        term,
+                        ty,
+                        modality,
+                    }));
                 }
             }
         }
