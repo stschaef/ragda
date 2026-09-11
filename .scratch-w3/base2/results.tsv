@@ -1,0 +1,1993 @@
+0	Abstract.agda	
+0	AbstractCoinduction.agda	
+0	AbstractData.agda	
+0	AbstractMutual.agda	
+86	absurddo.agda	ragda: unimplemented: scope-check: do notation (agda_syntax::translation::concrete_to_abstract) 
+0	AbsurdIrrelevance.agda	
+0	AbsurdLam.agda	
+0	AbsurdMatchIsNeutral.agda	
+0	AbsurdPattern.agda	
+0	AbsurdPatternRequiresAbsentRHS.agda	
+0	AgdaAbstractMachine.agda	
+0	AnonymousDecl.agda	
+0	AnonymousImport.agda	
+0	AnonymousModule.agda	
+0	AnonymousModuleWithParameter.agda	
+0	AnonymousRecConstrAbstract.agda	
+0	AnonymousRecConstr.agda	
+86	AnonymousRecConstrCopy2.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	AnonymousRecConstrCopy3a.agda	
+42	AnonymousRecConstrCopy3b.agda	/home/steven/agda/test/Succeed/AnonymousRecConstrCopy3b.agda:4.6-10: error: [NoSuchModule] 
+0	AnonymousRecConstrCopy.agda	
+0	AnonymousRecConstrImport.agda	
+0	AnonymousRecConstrInline.agda	
+0	AnonymousRecConstrOpen.agda	
+0	AnonymousRecConstrQual.agda	
+86	AnonymousRecConstrQuote.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	AnonymousRecConstrRecordModule.agda	
+0	AnonymousRecConstrRename.agda	
+0	AntiUnifyBug.agda	
+0	AppliedImportDeprecatedModule.agda	
+42	AsInTele.agda	/home/steven/agda/test/Succeed/AsInTele.agda:31.26-27: error: [NotInScope] 
+86	AsPatterns.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Attributes.agda	
+0	BadForcedIrrelevance.agda	
+0	Berry.agda	
+86	BlockOnFreshMeta.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Builtin.agda	
+0	BuiltinAmbiguousConstructor.agda	
+0	BuiltinEqualityInProp.agda	
+0	builtinInModule.agda	
+0	BuiltinSucWarning.agda	
+0	Bush.agda	
+0	By-default-no-fixity.agda	
+42	ByeByeSet.agda	/home/steven/agda/test/Succeed/ByeByeSet.agda:18.7-12: error: [NotInScope] 
+0	CheckIApplyConfluenceOnlyWhenCubical.agda	
+0	ClauseEval.agda	
+0	ClauseWithAttributes.agda	
+0	CoinductiveAfterEvaluation.agda	
+0	Comments.agda	
+0	CompareLevel.agda	
+0	CompileBuiltinListWarning.agda	
+0	CompileTimeInlining.agda	
+0	ComputedLevels.agda	
+0	Conat-Sized.agda	
+0	ConflictingPragmaOptions.agda	
+0	ConInlineTypeAlias.agda	
+0	Const.agda	
+0	ConstructorRewriteConfluence.agda	
+0	ConstructorsInstance.agda	
+86	ConstructorWithTacticArg.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	CoPatStream.agda	
+86	Copatterns.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	CopatternsAndDotPatterns.agda	
+0	CopatternsToRHS.agda	
+86	CopatternsWith.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	CopatternTrailingImplicit.agda	
+86	CovariantConstructors.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	CoverStrategy.agda	
+86	CubicalPrims.agda	ragda: unimplemented: scope-check: No such module Helpers, but only because Agda.Builtin.Cubical.Glue (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Cubical/Glue.agda: Not in scope: ≃): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Cumulativity.agda	
+86	CumulCat.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	dataInLevelUnivWhenSet.agda	
+0	DataPolarity.agda	
+0	DataRecordInductive.agda	
+0	DeadCodePatSyn.agda	
+0	DeepTerminationDepth.agda	
+42	DefaultFixity.agda	/home/steven/agda/test/Succeed/DefaultFixity.agda:26.6-11: error: [AmbiguousModule] 
+0	DefinitionalEquality.agda	
+0	DependentInstanceSearch.agda	
+0	DependentIrrelevance.agda	
+0	DifferentArities.agda	
+0	DigitsInNames.agda	
+0	Div2.agda	
+0	Div.agda	
+0	DoNotEtaExpandMVarsWhenComparingAgainstRecord.agda	
+0	DontIgnoreIrrelevantVars.agda	
+86	DontPruneBlocked.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	DotPatternIrrelevantIndex.agda	
+0	DotPatternPropIndex.agda	
+0	DotPatternTermination.agda	
+0	DotPatternTerminationCubical.agda	
+0	DotSubTermination.agda	
+0	DuplicateFields.agda	
+0	EmptyInductiveRecord.agda	
+0	emptyprimitive.agda	
+0	EmptyRenamingAndHiding.agda	
+0	EqTest.agda	
+86	Erased-cubical.agda	ragda: unimplemented: scope-check: Not in scope: ∥, but only because Erased-cubical.Cubical-again (/home/steven/agda/test/Succeed/Erased-cubical/Cubical-again.agda: Not in scope: ∥): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Erased-data-and-record.agda	
+0	ErasedMacro.agda	
+0	ErasedMatchesImpliesErasure.agda	
+0	Erased-modules-1.agda	
+0	Erased-modules-2.agda	
+0	EraseRecordParameters.agda	
+0	Erase-record-parameters-without-erasure.agda	
+0	EraseSingleConstructorMatches.agda	
+0	Erasure-subtyping.agda	
+0	Erasure-succeed-Issue3855.agda	
+0	EtaAndMetas.agda	
+0	EtaColist.agda	
+0	EtaContractionDefBody.agda	
+0	EtaContractIrrelevant.agda	
+0	EtaContractToMillerPattern.agda	
+86	EtaExpandEmptyRecord.agda	ragda: unimplemented: scope-check: Not in scope: Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	EtaHComp.agda	ragda: unimplemented: scope-check: No such module Helpers, but only because Agda.Builtin.Cubical.Glue (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Cubical/Glue.agda: Not in scope: ≃): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	EtaInductiveRecord.agda	
+0	EtaInMutual.agda	
+86	EtaSingletonField.agda	ragda: unimplemented: scope-check: Not in scope: Arg, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	ExactSplit.agda	
+86	ExecAgda.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section), Agda.Builtin.Reflection.External (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection/External.agda: Not in scope: TC): an import that could not be loaded is treated as an empty module
+0	Exist.agda	
+86	ExplicitLambdaExperimentalIrrelevance.agda	ragda: unimplemented: scope-check: `..` expression (agda_syntax::translation::concrete_to_abstract) 
+0	FancyRecordModule.agda	
+0	FastReduceProjections.agda	
+0	Filter.agda	
+0	FilterSub.agda	
+0	FlatSplit.agda	
+0	FlatUnderscore.agda	
+42	FlexibleConArgs.agda	/home/steven/agda/test/Succeed/FlexibleConArgs.agda:13.44-48: error: [NotInScope] 
+0	FlexibleFunArity.agda	
+0	FlexRemoval.agda	
+42	ForallForParameters.agda	/home/steven/agda/test/Succeed/ForallForParameters.agda:17.20-21: error: [NotInScope] 
+0	ForcedConstructorPattern.agda	
+0	ForcingRelevance.agda	
+0	ForeignPragma.agda	
+0	FreezingTest.agda	
+0	FunExt.agda	
+42	FunSortOmega.agda	/home/steven/agda/test/Succeed/FunSortOmega.agda:11.6-20: error: [NoSuchModule] 
+42	FunSortOmegaNoProp.agda	/home/steven/agda/test/Succeed/FunSortOmegaNoProp.agda:10.6-20: error: [NoSuchModule] 
+42	FunSortPropIUniv.agda	/home/steven/agda/test/Succeed/FunSortPropIUniv.agda:8.6-20: error: [NoSuchModule] 
+0	Generalize.agda	
+0	GeneralizeIssue1.agda	
+0	GeneralizeWithPatternLambda.agda	
+86	GetInstanceCandidates.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	GHCInfixConstructor.agda	
+0	GuardedRecord.agda	
+0	GuardedRecordEta.agda	
+0	HaveEtaForImportedRecords.agda	
+0	HDUfallback.agda	
+0	HereditarilySingletonRecord.agda	
+0	HeterogeneousRewriting.agda	
+86	HiddenMacroArgs.agda	ragda: unimplemented: scope-check: Not in scope: Tactic, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	HidingIsPartOfArgumentNameSince2-5-3.agda	
+42	HigherOrderPathRewriting.agda	/home/steven/agda/test/Succeed/HigherOrderPathRewriting.agda:27.22-25: error: [NotInScope] 
+0	HigherOrderRewriting.agda	
+42	HITs.agda	/home/steven/agda/test/Succeed/HITs.agda:7.16-19: error: [NotInScope] 
+0	HORewriting.agda	
+0	HORewritingInParametrizedModule.agda	
+0	HoTTAndStructuralOrderingIncompatibleMaximeDenes.agda	
+0	Hurkens.agda	
+0	IApplyRecConstrInline.agda	
+86	IdiomBrackets.agda	ragda: unimplemented: scope-check: idiom brackets (agda_syntax::translation::concrete_to_abstract) 
+0	IgnoreWarnings.agda	
+0	ImplicitLambdaDifferent.agda	
+0	ImplicitlyDottedVariable.agda	
+0	ImplicitRecordFields.agda	
+0	ImplicitsAndWhere.agda	
+0	implicit-with.agda	
+0	ImportAnonymousModule.agda	
+0	ImportWarnings.agda	
+0	ImportWarningsB.agda	
+0	ImpredicativeData.agda	
+0	ImprovedInjectivity.agda	
+0	ImproveInertRHS.agda	
+0	IndexOnBuiltin.agda	
+0	InductiveAndCoinductiveConstructors.agda	
+0	InertFailure.agda	
+0	Inference-of-implicit-function-space.agda	
+0	InferrableFields.agda	
+0	InferRecordTypes.agda	
+0	InfixRecordFields.agda	
+0	InjectiveForInferencePragma.agda	
+0	InjectivePragma.agda	
+0	InjectiveTypeConstructors.agda	
+0	Injectivity.agda	
+42	InjectivityHITs.agda	/home/steven/agda/test/Succeed/InjectivityHITs.agda:21.10-14: error: [NotInScope] 
+0	InlineCompiled.agda	
+0	Inlining-Builtin-Reflection-did-not-work.agda	
+42	InstanceArguments.agda	/home/steven/agda/test/Succeed/InstanceArguments.agda:29.49-50: error: [NotInScope] 
+0	InstanceArgumentsBraces.agda	
+0	InstanceArgumentsConstraints.agda	
+0	InstanceArgumentsConstraintsModule.agda	
+0	InstanceArgumentsDontDiscardCandidateUponUnsolvedConstraints.agda	
+0	InstanceArgumentsHidden.agda	
+0	InstanceArgumentsSections.agda	
+0	InstanceDiscrimEta.agda	
+0	InstanceEta.agda	
+0	InstanceExpensiveContext.agda	
+0	InstanceGuessesMeta2.agda	
+0	InstanceGuessesMeta.agda	
+0	InstanceMetaType.agda	
+0	InstanceSearchExplicitArgumentNoLooping.agda	
+0	InstanceSolvesVisible2.agda	
+0	InstanceSolvesVisible.agda	
+0	InstantiatedRecordModuleNoCopattern2.agda	
+0	IntegerLiteral.agda	
+0	InvalidDisplayForm.agda	
+0	InvalidFieldModality.agda	
+0	InvalidPolarity.agda	
+86	IrrelevanceCaseStudyPartialFunctions.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	IrrelevantApplication.agda	
+0	IrrelevantConstructor.agda	
+0	IrrelevantDataParameter.agda	
+0	IrrelevantDeclaration.agda	
+0	IrrelevantInstance.agda	
+0	IrrelevantLambda.agda	
+0	IrrelevantLambdasDoNotNeedDotsAlways.agda	
+0	IrrelevantLet.agda	
+0	IrrelevantLevel.agda	
+0	IrrelevantProjections.agda	
+0	IrrelevantRecordFields.agda	
+0	IrrelevantSizes.agda	
+0	IrrelevantWith.agda	
+0	Issue1009.agda	
+0	Issue100.agda	
+0	Issue1013.agda	
+0	Issue1016.agda	
+86	Issue1028.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1031.agda	
+0	Issue1035.agda	
+0	Issue1038.agda	
+0	Issue1039.agda	
+0	Issue1048.agda	
+0	Issue1055.agda	
+0	Issue1063.agda	
+0	Issue1069.agda	
+0	Issue106.agda	
+0	Issue1070.agda	
+0	Issue1071.agda	
+0	Issue1074.agda	
+86	Issue1075.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1076.agda	
+0	Issue1077.agda	
+0	Issue107.agda	
+0	Issue1086.agda	
+0	Issue1087.agda	
+42	Issue1094.agda	/home/steven/agda/test/Succeed/Issue1094.agda:12.34-35: error: [NotInScope] 
+0	Issue1099.agda	
+0	Issue1109.agda	
+0	Issue1110.agda	
+0	Issue1110ReflWithArg.agda	
+0	Issue1111.agda	
+0	Issue1115.agda	
+0	Issue1124.agda	
+0	Issue1136.agda	
+0	Issue1137.agda	
+86	Issue1145.agda	ragda: unimplemented: scope-check: do notation (agda_syntax::translation::concrete_to_abstract) 
+42	Issue1147.agda	/home/steven/agda/test/Succeed/Issue1147.agda:17.73-123: error: [OperatorError] 
+42	Issue1153.agda	/home/steven/agda/test/Succeed/Issue1153.agda:18.23-20.47: error: [OperatorError] 
+0	Issue1159.agda	
+0	Issue117.agda	
+86	Issue1182.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1184.agda	
+0	Issue1186.agda	
+0	Issue1187.agda	
+0	Issue1194a.agda	
+0	Issue1194.agda	
+0	Issue1194b.agda	
+0	Issue1194c.agda	
+0	Issue1194e.agda	
+0	Issue1194f.agda	
+0	Issue1194g.agda	
+0	Issue1194k.agda	
+0	Issue1194l.agda	
+0	Issue1203.agda	
+86	Issue1207.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1209-1.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1209-2.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1209-3.agda	
+0	Issue1209-4.agda	
+0	Issue1209-5.agda	
+0	Issue1209-6.agda	
+86	Issue1210.agda	ragda: unimplemented: scope-check: Not in scope: give, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1214.agda	
+86	Issue1218.agda	ragda: unimplemented: scope-check: `unquoteDecl` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue121.agda	
+42	Issue1221.agda	/home/steven/agda/test/Succeed/Issue1221.agda:11.3-12.39: error: [OperatorError] 
+86	Issue1227.agda	ragda: unimplemented: scope-check: Not in scope: Definition, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1231.agda	
+86	Issue1237.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1238.agda	
+42	Issue1245.agda	/home/steven/agda/test/Succeed/Issue1245.agda:9.22-23: error: [NotInScope] 
+42	Issue124.agda	/home/steven/agda/test/Succeed/Issue124.agda:13.8-9: error: [AmbiguousModule] 
+0	Issue1254.agda	
+0	Issue1259.agda	
+0	Issue1264.agda	
+42	Issue1269.agda	/home/steven/agda/test/Succeed/Issue1269.agda:16.3-21.13: error: [OperatorError] 
+0	Issue1271a.agda	
+0	Issue1273.agda	
+86	Issue1280.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1281.agda	
+0	Issue1282.agda	
+0	Issue1290.agda	
+0	Issue1290b.agda	
+0	Issue1292.agda	
+0	Issue1292b.agda	
+86	Issue1294.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1299.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue1316.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1317a.agda	
+0	Issue1320.agda	
+0	Issue1322.agda	
+0	Issue1323.agda	
+86	Issue1324.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1332.agda	
+0	Issue1333.agda	
+0	Issue1337.agda	
+0	Issue133.agda	
+86	Issue1344.agda	ragda: unimplemented: scope-check: Not in scope: give, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1345.agda	ragda: unimplemented: scope-check: `unquoteDecl` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1346.agda	
+0	Issue1346Import.agda	
+0	Issue1346ModuleFixity.agda	
+0	Issue1351.agda	
+42	Issue1357.agda	/home/steven/agda/test/Succeed/Issue1357.agda:15.12-13: error: [ClashingDefinition] 
+86	Issue1363.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1366a.agda	
+0	Issue1366.agda	
+0	Issue1366b.agda	
+0	Issue1369.agda	
+0	Issue1377.agda	
+0	Issue137.agda	
+0	Issue1380a.agda	
+0	Issue1380b.agda	
+0	Issue1381.agda	
+0	Issue1383.agda	
+86	Issue1386.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue138.agda	
+0	Issue1391.agda	
+0	Issue1396.agda	
+0	Issue1402.agda	
+0	Issue1407.agda	
+0	Issue1409.agda	
+0	Issue140.agda	
+0	Issue1411-2.agda	
+0	Issue1411.agda	
+0	Issue1413.agda	
+0	Issue1420.agda	
+0	Issue1422.agda	
+0	Issue1425.agda	
+0	Issue1431.agda	
+0	Issue1435.agda	
+0	Issue1436-13.agda	
+0	Issue1436-14.agda	
+0	Issue1436-15.agda	
+0	Issue1436-16.agda	
+0	Issue1436-18.agda	
+0	Issue1436-3.agda	
+0	Issue1436-4.agda	
+0	Issue1436-5.agda	
+0	Issue1436-6.agda	
+0	Issue1436-7.agda	
+0	Issue1436.agda	
+0	Issue1444.agda	
+0	Issue1450.agda	
+0	Issue1452.agda	
+0	Issue1452-warn.agda	
+0	Issue1454.agda	
+0	Issue1456.agda	
+0	Issue1465.agda	
+0	Issue1466.agda	
+0	Issue1470.agda	
+0	Issue1484.agda	
+0	Issue148.agda	
+0	Issue151.agda	
+0	Issue1523a.agda	
+0	Issue1523b.agda	
+0	Issue1523d.agda	
+0	Issue152.agda	
+0	Issue1530.agda	
+0	Issue1532.agda	
+86	Issue1538.agda	ragda: unimplemented: scope-check: Not in scope: Tactic, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue153.agda	
+86	Issue1544.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1545.agda	
+0	Issue1546.agda	
+0	Issue154.agda	
+0	Issue1550a.agda	
+0	Issue1550.agda	
+86	Issue1551a.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1551.agda	
+0	Issue1552.agda	
+0	Issue1553.agda	
+0	Issue1556.agda	
+86	Issue155.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1560a.agda	
+0	Issue1563-6.agda	
+86	Issue1583.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1584.agda	ragda: unimplemented: scope-check: Not in scope: ∃, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1592a.agda	
+0	Issue1592.agda	
+0	Issue1595.agda	
+0	Issue1596.agda	
+0	Issue1597.agda	
+0	Issue1605.agda	
+0	Issue1605b.agda	
+0	Issue1606.agda	
+0	Issue1607.agda	
+0	Issue1608.agda	
+86	Issue1610.agda	ragda: unimplemented: scope-check: `quote` pattern (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1613.agda	
+0	Issue1614a.agda	
+0	Issue1614b.agda	
+0	Issue1614c.agda	
+0	Issue1614d.agda	
+0	Issue1614e.agda	
+0	Issue1614f.agda	
+0	Issue1614Useless.agda	
+0	Issue162.agda	
+0	Issue1634.agda	
+86	Issue1645.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1648.agda	
+86	Issue1650.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1652-2.agda	
+0	Issue1652-3.agda	
+0	Issue165.agda	
+0	Issue1660.agda	
+0	Issue1663.agda	
+0	Issue166.agda	
+0	Issue1677.agda	
+0	Issue1679.agda	
+0	Issue1680.agda	
+0	Issue1681.agda	
+0	Issue168.agda	
+0	Issue168b.agda	
+0	Issue168-irrelevant.agda	
+0	Issue1691.agda	
+0	Issue1692.agda	
+0	Issue1701a.agda	
+0	Issue1701.agda	
+0	Issue1701b.agda	
+0	Issue1701c.agda	
+0	Issue1701e.agda	
+0	Issue1701II.agda	
+0	Issue1710.agda	
+0	Issue1719.agda	
+0	Issue1724.agda	
+0	Issue1726.agda	
+0	Issue1734.agda	
+0	Issue1740.agda	
+0	Issue1751.agda	
+0	Issue1755a.agda	
+0	Issue1755b.agda	
+0	Issue1757.agda	
+0	Issue1759.agda	
+0	Issue1759-record.agda	
+0	Issue175.agda	
+0	Issue175b.agda	
+0	Issue1760a.agda	
+0	Issue1760b.agda	
+0	Issue1760c.agda	
+0	Issue1760d.agda	
+0	Issue1760e.agda	
+0	Issue1760f.agda	
+0	Issue1760g.agda	
+0	Issue1764.agda	
+0	Issue1770.agda	
+0	Issue1774.agda	
+0	Issue1775.agda	
+86	Issue1778.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1783.agda	
+0	Issue1791.agda	
+0	Issue1791-long.agda	
+0	Issue1795.agda	
+0	Issue1796.agda	
+0	Issue1796rewrite.agda	
+0	Issue1809.agda	
+0	Issue180.agda	
+0	Issue1810.agda	
+86	Issue1811.agda	ragda: unimplemented: scope-check: do notation (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1815.agda	
+0	Issue1817.agda	
+0	Issue1820.agda	
+0	Issue1821.agda	
+0	Issue1825.agda	
+42	Issue1826.agda	/home/steven/agda/test/Succeed/Issue1826.agda:19.32-33: error: [NotInScope] 
+86	Issue1827.agda	ragda: unimplemented: scope-check: Not in scope: sort, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1833.agda	ragda: unimplemented: scope-check: Not in scope: Tactic, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1834b.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1834c.agda	
+0	Issue1834e.agda	
+0	Issue1847.agda	
+0	Issue1865.agda	
+0	Issue1870.agda	
+0	Issue1872.agda	
+0	Issue1874.agda	
+0	Issue1885.agda	
+0	Issue1886.agda	
+0	Issue1886-modality.agda	
+0	Issue1886-omit-hidden.agda	
+0	Issue1886-relevance.agda	
+0	Issue1886-type.agda	
+86	Issue1890.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue1890b.agda	ragda: unimplemented: scope-check: Not in scope: Type, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1899-coind.agda	
+86	Issue1906.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue1914.agda	
+0	Issue1915.agda	
+0	Issue1922.agda	
+0	Issue1931.agda	
+0	Issue1934.agda	
+86	Issue1943.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1944-1.agda	
+42	Issue1944-module-copy.agda	/home/steven/agda/test/Succeed/Issue1944-module-copy.agda:9.18-19: error: [NotInScope] 
+0	Issue1944-nested.agda	
+0	Issue1944-poly-record.agda	
+0	Issue1944-Stream.agda	
+0	Issue1944-UnappliedOverloadedProjection.agda	
+0	Issue1946-1.agda	
+0	Issue1946-2.agda	
+0	Issue1946-3.agda	
+86	Issue1951.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+86	Issue1954a.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Issue1954.agda	/home/steven/agda/test/Succeed/Issue1954.agda:20.21-22: error: [NotInScope] 
+42	Issue1954b.agda	/home/steven/agda/test/Succeed/Issue1954b.agda:9.21-22: error: [NotInScope] 
+0	Issue1960.agda	
+0	Issue1963.agda	
+0	Issue1963WrongFixProjectionInWithClause.agda	
+0	Issue1973.agda	
+0	Issue1976-ambiguous.agda	
+0	Issue1980.agda	
+0	Issue1983.agda	
+42	Issue1985.agda	/home/steven/agda/test/Succeed/Issue1985.agda:18.32-33: error: [NotInScope] 
+0	Issue1985b.agda	
+0	Issue1985c.agda	
+0	Issue1986.agda	
+0	Issue1987.agda	
+0	Issue1988.agda	
+86	Issue1989.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue1997.agda	
+0	Issue1998.agda	
+86	Issue1999.agda	ragda: unimplemented: scope-check: No such module P, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2007.agda	
+0	Issue2008a.agda	
+0	Issue2008b.agda	
+0	Issue2008c.agda	
+0	Issue2018.agda	
+0	Issue2018b.agda	
+0	Issue2025.agda	
+0	Issue202.agda	
+0	Issue2034.agda	
+0	Issue203.agda	
+0	Issue2045.agda	
+0	Issue2046.agda	
+0	Issue204.agda	
+0	Issue2053.agda	
+0	Issue2054.agda	
+0	Issue2056.agda	
+86	Issue2072.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2090.agda	
+0	Issue209.agda	
+0	Issue2102.agda	
+0	Issue2108.agda	
+0	Issue2115.agda	
+0	Issue2117.agda	
+86	Issue2119.agda	ragda: unimplemented: scope-check: Not in scope: Type, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue211.agda	
+0	Issue2128.agda	
+86	Issue2129.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue2130.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2131.agda	
+0	Issue2136.agda	
+0	Issue213.agda	
+0	Issue2147.agda	
+0	Issue2150.agda	
+86	Issue2151-ClauseTelescope.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2155.agda	
+0	Issue2159.agda	
+0	Issue215.agda	
+86	Issue2165.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2168.agda	
+0	Issue2168b.agda	
+0	Issue2169.agda	
+0	Issue2171.agda	
+0	Issue2172.agda	
+0	Issue2177.agda	
+86	Issue2182.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2193.agda	
+0	Issue2194.agda	
+0	Issue2196.agda	
+0	Issue2197.agda	
+86	Issue2203.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2208.agda	
+0	Issue2211.agda	
+86	Issue2220.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2223.agda	
+0	Issue2223b.agda	
+0	Issue2223c.agda	
+0	Issue2223-constraints-in-frontmatter.agda	
+0	Issue2223-function.agda	
+86	Issue2226.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2229-1.agda	
+0	Issue2229-2.agda	
+0	Issue2229Base.agda	
+0	Issue2229Reexport1.agda	
+0	Issue2229Reexport2.agda	
+0	Issue222.agda	
+0	Issue2231sharp.agda	
+0	Issue2233.agda	
+0	Issue2235.agda	
+86	Issue2240.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2243.agda	
+0	Issue2248.agda	
+0	Issue224.agda	
+0	Issue2255.agda	
+0	Issue2257.agda	
+0	Issue2257b.agda	
+0	Issue2260.agda	
+0	Issue2265.agda	
+0	Issue227.agda	
+0	Issue2284.agda	
+0	Issue2288.agda	
+0	Issue2288b.agda	
+0	Issue2289.agda	
+0	Issue2290.agda	
+0	Issue2292.agda	
+0	Issue2296.agda	
+0	Issue2296b.agda	
+0	Issue2296c.agda	
+0	Issue2297.agda	
+0	Issue2299.agda	
+0	Issue229.agda	
+0	Issue2300.agda	
+0	Issue2302.agda	
+0	Issue2308.agda	
+0	Issue2313.agda	
+0	Issue2320.agda	
+0	Issue2321.agda	
+0	Issue2322.agda	
+0	Issue2327.agda	
+0	Issue2328.agda	
+0	Issue2329.agda	
+0	Issue232.agda	
+0	Issue2332.agda	
+0	Issue233.agda	
+0	Issue2341.agda	
+0	Issue2341with.agda	
+0	Issue234.agda	
+0	Issue2354.agda	
+0	Issue2360.agda	
+0	Issue2363.agda	
+0	Issue2372ImportInst.agda	
+0	Issue2372Inst.agda	
+0	Issue2374.agda	
+0	Issue2376.agda	
+42	Issue2377.agda	/home/steven/agda/test/Succeed/Issue2377.agda:12.6-7: error: [NoSuchModule] 
+0	Issue237.agda	
+0	Issue2384.agda	
+0	Issue2386BuiltinEqualityId.agda	
+0	Issue2386BuiltinEqualityPolyNext.agda	
+0	Issue2386BuiltinEqualityPolySet.agda	
+0	Issue2386BuiltinEqualitySet.agda	
+0	Issue2386BuiltinEqualitySmall.agda	
+0	Issue2386BuiltinEqualityUniverseLub.agda	
+0	Issue2386ReflId.agda	
+86	Issue2404.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2405.agda	
+0	Issue2408.agda	
+0	Issue2408Unused.agda	
+0	Issue2412.agda	
+0	Issue2415.agda	
+0	Issue2422.agda	
+0	Issue242.agda	
+0	Issue2430.agda	
+0	Issue2434.agda	
+0	Issue2442.agda	
+0	Issue2451.agda	
+0	Issue245.agda	
+86	Issue2462.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue246.agda	
+0	Issue2477.agda	
+0	Issue2482.agda	
+0	Issue2484-10.agda	
+0	Issue2484-11.agda	
+0	Issue2484-1.agda	
+0	Issue2484-2.agda	
+0	Issue2484-3.agda	
+0	Issue2484-4.agda	
+0	Issue2484-5.agda	
+0	Issue2484-6.agda	
+0	Issue2484-7.agda	
+0	Issue2484-8.agda	
+0	Issue2484-9.agda	
+0	Issue2487-1.agda	
+0	Issue2487-2.agda	
+0	Issue2489.agda	
+0	Issue248.agda	
+0	Issue2498.agda	
+0	Issue2500.agda	
+0	Issue251.agda	
+0	Issue252.agda	
+0	Issue253.agda	
+0	Issue2549.agda	
+0	Issue2553.agda	
+0	Issue2554-size-mutual.agda	
+0	Issue2554-size-plus2.agda	
+0	Issue2558.agda	
+0	Issue2571.agda	
+0	Issue2572.agda	
+0	Issue2573.agda	
+0	Issue2577.agda	
+0	Issue2579.agda	
+0	Issue2579UselessImport.agda	
+0	Issue2582.agda	
+0	Issue2585.agda	
+0	Issue2586.agda	
+0	Issue258.agda	
+0	Issue2596.agda	
+0	Issue2597.agda	
+0	Issue259.agda	
+0	Issue259b.agda	
+0	Issue259c.agda	
+0	Issue2603.agda	
+0	Issue2606.agda	
+0	Issue2607.agda	
+0	Issue2607b.agda	
+0	Issue2613.agda	
+86	Issue2618.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue261.agda	
+0	Issue2626.agda	
+0	Issue2627.agda	
+0	Issue2629.agda	
+0	Issue262.agda	
+86	Issue2634.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	Issue2636.agda	
+86	Issue2637.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2639.agda	
+0	Issue263.agda	
+0	Issue263b.agda	
+0	Issue2641.agda	
+0	Issue2644.agda	
+0	Issue2650.agda	
+0	Issue2666.agda	
+0	Issue2667.agda	
+0	Issue2668.agda	
+0	Issue2670.agda	
+0	Issue2686.agda	
+0	Issue268.agda	
+0	Issue2690.agda	
+0	Issue26.agda	
+0	Issue2703.agda	
+0	Issue2713.agda	
+0	Issue2717.agda	
+0	Issue2722.agda	
+0	Issue2726.agda	
+0	Issue2727-1.agda	
+0	Issue2727-2.agda	
+0	Issue2727.agda	
+0	Issue2732-termination.agda	
+0	Issue274.agda	
+0	Issue2752.agda	
+0	Issue2753.agda	
+0	Issue2754.agda	
+0	Issue2759.agda	
+0	Issue2760.agda	
+0	Issue276.agda	
+42	Issue2775.agda	/home/steven/agda/test/Succeed/Issue2775.agda:20.19-23: error: [NotInScope] 
+0	Issue2780.agda	
+86	Issue2782.agda	ragda: unimplemented: scope-check: `unquoteDecl` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue2787.agda	
+0	Issue2790.agda	
+0	Issue2792.agda	
+0	Issue2796.agda	
+0	Issue2799.agda	
+0	Issue279.agda	
+0	Issue2814.agda	
+0	Issue2822ParseWithPatternWithOperatorNames.agda	
+0	Issue2824.agda	
+0	Issue2824BuiltinRewriteInParametrizedModule.agda	
+0	Issue2824Nat.agda	
+0	Issue2824SizeU.agda	
+0	Issue2827.agda	
+0	Issue282.agda	
+0	Issue2831.agda	
+0	Issue2833.agda	
+0	Issue2845.agda	
+0	Issue2849.agda	
+0	Issue2850.agda	
+0	Issue2855.agda	
+0	Issue2856.agda	
+0	Issue2858-EvenOdd.agda	
+0	Issue2858-Fresh.agda	
+86	Issue2858-invalid.agda	ragda: unimplemented: scope-check: lone `constructor` block (agda_syntax::translation::concrete_to_abstract) 
+0	Issue2858-IR-record.agda	
+0	Issue2858-nbe.agda	
+0	Issue2858-Order.agda	
+0	Issue2858-with.agda	
+0	Issue286.agda	
+0	Issue2880.agda	
+42	Issue2883.agda	/home/steven/agda/test/Succeed/Issue2883.agda:49.8-12: error: [AmbiguousModule] 
+86	Issue2883b.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue2888.agda	
+0	Issue2894.agda	
+0	Issue2896.agda	
+86	Issue2899.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Issue2908.agda	
+0	Issue2909-5.agda	
+0	Issue2909-6.agda	
+0	Issue291-1775.agda	
+0	Issue2911.agda	
+0	Issue2912.agda	
+0	Issue2913.agda	
+0	Issue2916.agda	
+0	Issue2917.agda	
+0	Issue2919.agda	
+0	Issue291.agda	
+0	Issue292-14.agda	
+0	Issue292-16.agda	
+0	Issue292-16b.agda	
+0	Issue292-17.agda	
+0	Issue292-19.agda	
+0	Issue292-23.agda	
+0	Issue292-27.agda	
+0	Issue2925.agda	
+0	Issue2944.agda	
+0	Issue2945.agda	
+0	Issue2947.agda	
+0	Issue2953.agda	
+0	Issue2954.agda	
+0	Issue2964b.agda	
+86	Issue2965.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue2968.agda	
+0	Issue296.agda	
+0	Issue2974.agda	
+0	Issue2975.agda	
+0	Issue2978.agda	
+0	Issue2979.agda	
+0	Issue2981.agda	
+0	Issue2986.agda	
+0	Issue298.agda	
+0	Issue298b.agda	
+0	Issue2998.agda	
+86	Issue3019.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Issue3031.agda	/home/steven/agda/test/Succeed/Issue3031.agda:41.35-38: error: [NotInScope] 
+0	Issue3034.agda	
+42	Issue3046.agda	/home/steven/agda/test/Succeed/Issue3046.agda:17.5-6: error: [ClashingDefinition] 
+0	Issue3050.agda	
+0	Issue3051.agda	
+0	Issue3054.agda	
+0	Issue3062.agda	
+0	Issue3063.agda	
+0	Issue3065.agda	
+86	Issue3075.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue3075b.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Issue3079.agda	/home/steven/agda/test/Succeed/Issue3079.agda:11.34-35: error: [NotInScope] 
+0	Issue307.agda	
+86	Issue3083.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue3085.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue3089.agda	
+0	Issue3102.agda	
+0	Issue3108.agda	
+0	Issue3109.agda	
+0	Issue3115.agda	
+0	Issue311.agda	
+0	Issue3122.agda	
+0	Issue3123.agda	
+86	Issue312.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	Issue3130.agda	
+0	Issue3134.agda	
+0	Issue313.agda	
+0	Issue3164.agda	
+0	Issue3167.agda	
+0	Issue3167prop.agda	
+0	Issue3175.agda	
+0	Issue3176.agda	
+86	Issue3177a.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue3177.agda	
+0	Issue3187.agda	
+0	Issue318.agda	
+0	Issue31.agda	
+86	Issue3200.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue3211a.agda	
+0	Issue3211.agda	
+0	Issue3218.agda	
+0	Issue3227.agda	
+0	Issue323.agda	
+0	Issue3246.agda	
+0	Issue3248.agda	
+0	Issue3256.agda	
+0	Issue3274.agda	
+86	Issue327.agda	ragda: unimplemented: scope-check: Not in scope: QName, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue3289.agda	
+0	Issue3290.agda	
+0	Issue3291.agda	
+86	Issue3292.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue3296.agda	
+0	Issue3301.agda	
+0	Issue3302.agda	
+0	Issue3306.agda	
+0	Issue3309.agda	
+0	Issue330.agda	
+42	Issue3314.agda	/home/steven/agda/test/Succeed/Issue3314.agda:12.14-17: error: [NotInScope] 
+0	Issue331.agda	
+0	Issue3323a.agda	
+0	Issue3323.agda	
+0	Issue3323q.agda	
+0	Issue3323r.agda	
+0	Issue3324.agda	
+0	Issue3326.agda	
+0	Issue3332.agda	
+0	Issue3332-rewrite.agda	
+0	Issue3335.agda	
+0	Issue333.agda	
+0	Issue334.agda	
+0	Issue334b.agda	
+86	Issue3354.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Issue335.agda	
+0	Issue3361.agda	
+0	Issue3362.agda	
+0	Issue3364.agda	
+42	Issue3378.agda	/home/steven/agda/test/Succeed/Issue3378.agda:16.23-26: error: [NotInScope] 
+0	Issue337.agda	
+0	Issue3382.agda	
+0	Issue3390.agda	
+86	Issue3399.agda	ragda: unimplemented: scope-check: Not in scope: ≃, but only because Agda.Builtin.Cubical.Glue (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Cubical/Glue.agda: Not in scope: ≃): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue3400.agda	
+0	Issue3407.agda	
+86	Issue3415.agda	ragda: unimplemented: scope-check: Not in scope: isEquiv, but only because Agda.Builtin.Cubical.Glue (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Cubical/Glue.agda: Not in scope: ≃): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue3433.agda	
+0	Issue3434.agda	
+0	Issue3435.agda	
+42	Issue3437.agda	/home/steven/agda/test/Succeed/Issue3437.agda:8.6-20: error: [NoSuchModule] 
+0	Issue3438.agda	
+0	Issue3439.agda	
+0	Issue3439omega.agda	
+0	Issue3443.agda	
+0	Issue3463.agda	
+0	Issue3470.agda	
+0	Issue348.agda	
+86	Issue34.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+42	Issue3511.agda	/home/steven/agda/test/Succeed/Issue3511.agda:12.9-10: error: [NotInScope] 
+0	Issue3516.agda	
+0	Issue3518.agda	
+0	Issue3519.agda	
+0	Issue351.agda	
+0	Issue351b.agda	
+0	Issue3525.agda	
+0	Issue3536.agda	
+0	Issue3538.agda	
+0	Issue353.agda	
+0	Issue3544.agda	
+0	Issue3545.agda	
+0	Issue3547.agda	
+0	Issue354.agda	
+0	Issue3554.agda	
+0	Issue3564-2.agda	
+0	Issue3564.agda	
+42	Issue3577.agda	/home/steven/agda/test/Succeed/Issue3577.agda:17.27-32: error: [NotInScope] 
+0	Issue3579.agda	
+0	Issue357a.agda	
+0	Issue357.agda	
+0	Issue3581.agda	
+0	Issue3597.agda	
+0	Issue3600.agda	
+0	Issue3601.agda	
+0	Issue3618.agda	
+0	Issue3619.agda	
+0	Issue361.agda	
+0	Issue3621.agda	
+0	Issue3627.agda	
+0	Issue3628.agda	
+0	Issue3631.agda	
+86	Issue3639.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue3640.agda	
+0	Issue3647.agda	
+0	Issue3651.agda	
+0	Issue3655.agda	
+0	Issue3659.agda	
+0	Issue365.agda	
+42	Issue3661.agda	/home/steven/agda/test/Succeed/Issue3661.agda:12.24-25: error: [NotInScope] 
+0	Issue3662.agda	
+0	Issue3666.agda	
+0	Issue3667.agda	
+0	Issue366.agda	
+0	Issue3672.agda	
+0	Issue3673.agda	
+42	Issue3683.agda	/home/steven/agda/test/Succeed/Issue3683.agda:12.9-10: error: [NotInScope] 
+0	Issue3684.agda	
+0	Issue3684-alien-duplicate-fields.agda	
+0	Issue3694.agda	
+42	Issue3695.agda	/home/steven/agda/test/Succeed/Issue3695.agda:16.34-35: error: [NotInScope] 
+0	Issue3697.agda	
+0	Issue3724.agda	
+0	Issue3724b.agda	
+0	Issue3730.agda	
+0	Issue3731.agda	
+0	Issue3734.agda	
+0	Issue3742.agda	
+0	Issue376-2.agda	
+42	Issue376.agda	/home/steven/agda/test/Succeed/Issue376.agda:26.7-8: error: [ClashingDefinition] 
+0	Issue376-irrelevant-projections.agda	
+0	Issue376Loop.agda	
+0	Issue3774.agda	
+0	Issue3776.agda	
+0	Issue3779.agda	
+0	Issue3785.agda	
+0	Issue3795.agda	
+0	Issue3803.agda	
+0	Issue3818.agda	
+0	Issue382.agda	
+0	Issue3830.agda	
+0	Issue383.agda	
+0	Issue383b.agda	
+0	Issue3843.agda	
+0	Issue384.agda	
+0	Issue3853.agda	
+0	Issue3859.agda	
+0	Issue3859b.agda	
+0	Issue3870.agda	
+0	Issue3872.agda	
+0	Issue387.agda	
+86	Issue3889.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Issue3900.agda	
+0	Issue3901.agda	
+0	Issue3903.agda	
+0	Issue392.agda	
+0	Issue3930.agda	
+0	Issue3933.agda	
+86	Issue394.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	Issue395.agda	
+0	Issue3960a.agda	
+0	Issue3960b.agda	
+0	Issue3960h.agda	
+0	Issue3960i.agda	
+0	Issue396.agda	
+0	Issue396b.agda	
+0	Issue3971.agda	
+0	Issue3972.agda	
+0	Issue3982.agda	
+0	Issue3989.agda	
+0	Issue3991FractionalPrecedence.agda	
+0	Issue4005.agda	
+0	Issue4006.agda	
+86	Issue400.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+86	Issue4010.agda	ragda: unimplemented: scope-check: `unquoteDef` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue4016.agda	ragda: unimplemented: scope-check: `unquoteDecl` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue4020.agda	
+0	Issue4020b.agda	
+0	Issue4026.agda	
+0	Issue4032.agda	
+0	Issue4044.agda	
+0	Issue4048.agda	
+0	Issue4049.agda	
+42	Issue4066.agda	/home/steven/agda/test/Succeed/Issue4066.agda:31.44-46: error: [NotInScope] 
+0	Issue4079.agda	
+0	Issue4081.agda	
+0	Issue4088.agda	
+0	Issue408.agda	
+0	Issue4090.agda	
+0	Issue4109.agda	
+0	Issue4115.agda	
+0	Issue411.agda	
+0	Issue4120.agda	
+0	Issue4122.agda	
+0	Issue4122-implicit.agda	
+0	Issue4122-match.agda	
+0	Issue4122-yellow.agda	
+86	Issue4124.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue4130.agda	
+86	Issue4131.agda	ragda: unimplemented: scope-check: `let` binding with patterns or several clauses (agda_syntax::translation::concrete_to_abstract) 
+0	Issue4137.agda	
+0	Issue4142.agda	
+0	Issue4148.agda	
+0	Issue4149.agda	
+0	Issue414.agda	
+0	Issue4152.agda	
+0	Issue4157.agda	
+0	Issue4158.agda	
+0	Issue4166.agda	
+86	Issue4170.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Issue4172-K.agda	/home/steven/agda/test/Succeed/Issue4172-K.agda:24.53-54: error: [NotInScope] 
+42	Issue4172-without-K.agda	/home/steven/agda/test/Succeed/Issue4172-without-K.agda:16.53-54: error: [NotInScope] 
+0	Issue4179.agda	
+0	Issue4185.agda	
+0	Issue4203.agda	
+0	Issue420.agda	
+0	Issue4211.agda	
+42	Issue4214.agda	/home/steven/agda/test/Succeed/Issue4214.agda:12.10-14: error: [NotInScope] 
+0	Issue421.agda	
+0	Issue422.agda	
+0	Issue423.agda	
+0	Issue4253.agda	
+0	Issue4254.agda	
+0	Issue4255.agda	
+0	Issue4259.agda	
+0	Issue425.agda	
+0	Issue4261.agda	
+0	Issue4265.agda	
+0	Issue4265b.agda	
+0	Issue4267.agda	
+0	Issue4269.agda	
+0	Issue427.agda	
+86	Issue4291.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue4292.agda	
+0	Issue4312.agda	
+0	Issue4314.agda	
+42	Issue4320.agda	/home/steven/agda/test/Succeed/Issue4320.agda:6.10-15: error: [NotInScope] 
+0	Issue435.agda	
+0	Issue4365.agda	
+0	Issue4380.agda	
+0	Issue4382.agda	
+0	Issue4383.agda	
+42	Issue4384.agda	/home/steven/agda/test/Succeed/Issue4384.agda:8.8-9: error: [NotInScope] 
+0	Issue438.agda	
+0	Issue439.agda	
+0	Issue4404.agda	
+0	Issue4408.agda	
+0	Issue4408b.agda	
+0	Issue4410.agda	
+0	Issue441.agda	
+0	Issue4420.agda	
+0	Issue4429Injectivity.agda	
+0	Issue442.agda	
+0	Issue443.agda	
+0	Issue4447.agda	
+0	Issue447.agda	
+42	Issue4480.agda	/home/steven/agda/test/Succeed/Issue4480.agda:30.45-46: error: [NotInScope] 
+0	Issue4481.agda	
+0	Issue4486.agda	
+0	Issue448.agda	
+0	Issue44.agda	
+0	Issue450.agda	
+0	Issue451.agda	
+0	Issue4525.agda	
+0	Issue4528.agda	
+86	Issue4534a.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue455.agda	
+0	Issue4570.agda	
+86	Issue4585.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue458.agda	
+0	Issue458b.agda	
+0	Issue4615-missing-reduce.agda	
+0	Issue462.agda	
+0	Issue4638.agda	
+0	Issue4638-Cubical.agda	
+0	Issue468.agda	
+0	Issue469.agda	
+0	Issue4702.agda	
+0	Issue4704.agda	
+0	Issue4704-nested-with.agda	
+0	Issue470.agda	
+0	Issue4721.agda	
+0	Issue4721b.agda	
+0	Issue4725.agda	
+0	Issue472.agda	
+0	Issue473-1606.agda	
+86	Issue4735.agda	ragda: unimplemented: scope-check: Not in scope: primShowQName, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue473a.agda	
+0	Issue473.agda	
+0	Issue473b.agda	
+0	Issue4743.agda	
+0	Issue474.agda	
+0	Issue4750.agda	
+0	Issue475.agda	
+86	Issue4763.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue4769.agda	
+0	Issue4773.agda	
+0	Issue4784.agda	
+42	Issue4786.agda	/home/steven/agda/test/Succeed/Issue4786.agda:37.45-46: error: [NotInScope] 
+0	Issue479.agda	
+0	Issue480.agda	
+42	Issue481.agda	/home/steven/agda/test/Succeed/Issue481.agda:25.12-14: error: [NoSuchModule] 
+0	Issue481PonderBase.agda	
+0	Issue481PonderImportMe.agda	
+42	Issue481PonderMaster.agda	/home/steven/agda/test/Succeed/Issue481PonderMaster.agda:6.12-14: error: [NoSuchModule] 
+0	Issue481Record.agda	
+0	Issue482.agda	
+0	Issue4833.agda	
+0	Issue483.agda	
+42	Issue483c.agda	/home/steven/agda/test/Succeed/Issue483c.agda:23.13-14: error: [ClashingDefinition] 
+0	Issue4868.agda	
+0	Issue4869.agda	
+0	Issue486.agda	
+86	Issue4880.agda	ragda: unimplemented: scope-check: `..` expression (agda_syntax::translation::concrete_to_abstract) 
+0	Issue4893.agda	
+0	Issue4899.agda	
+86	Issue4907.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Issue4909.agda	
+42	Issue4925.agda	/home/steven/agda/test/Succeed/Issue4925.agda:11.6-13: error: [NoSuchModule] 
+0	Issue4928.agda	
+0	Issue4929.agda	
+0	Issue493.agda	
+0	Issue4944.agda	
+0	Issue4946.agda	
+86	Issue4949.agda	ragda: unimplemented: scope-check: Not in scope: isEquiv, but only because Agda.Builtin.Cubical.Glue (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Cubical/Glue.agda: Not in scope: ≃): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue4969.agda	
+0	Issue4970.agda	
+0	Issue498.agda	
+0	Issue498b.agda	
+0	Issue4994.agda	
+0	Issue4999.agda	
+0	Issue49.agda	
+86	Issue5007.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Issue5007-easteregg.agda	
+0	Issue5007-sizedtypes.agda	
+0	Issue500.agda	
+0	Issue501.agda	
+0	Issue502.agda	
+86	Issue5048.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue5058b.agda	
+0	Issue505.agda	
+86	Issue5075.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue5093.agda	
+0	Issue509.agda	
+86	Issue5128.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue5147.agda	
+0	Issue5191.agda	
+0	Issue5198.agda	
+86	Issue5201.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	Issue520.agda	
+0	Issue5236.agda	
+0	Issue5238-unbound-parameter.agda	
+0	Issue5291.agda	
+0	Issue5305.agda	
+86	Issue5317.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue532.agda	
+0	Issue5334.agda	
+42	Issue5336.agda	/home/steven/agda/test/Succeed/Issue5336.agda:78.37-44: error: [NotInScope] 
+0	Issue5339.agda	
+0	Issue533.agda	
+86	Issue5358.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue5363.agda	
+86	Issue5410.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue5411.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue5424.agda	
+0	Issue5434.agda	
+0	Issue5462.agda	
+42	Issue5469.agda	/home/steven/agda/test/Succeed/Issue5469.agda:8.18-73: error: [OperatorError] 
+0	Issue5470.agda	
+0	Issue5478.agda	
+0	Issue5478-orig.agda	
+0	Issue5506.agda	
+0	Issue550.agda	
+0	Issue551b.agda	
+0	Issue552.agda	
+0	Issue553a.agda	
+0	Issue553b.agda	
+0	Issue553c.agda	
+86	Issue5544.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue5545.agda	
+0	Issue5563.agda	
+0	Issue5565.agda	
+42	Issue5576.agda	/home/steven/agda/test/Succeed/Issue5576.agda:43.10-14: error: [NotInScope] 
+0	Issue5579.agda	
+0	Issue557.agda	
+0	Issue5583.agda	
+86	Issue5584.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue5589a.agda	
+42	Issue558.agda	/home/steven/agda/test/Succeed/Issue558.agda:19.63-64: error: [NotInScope] 
+0	Issue558c.agda	
+0	Issue5610.agda	
+0	Issue5611.agda	
+0	Issue5620.agda	
+0	Issue566.agda	
+0	Issue5683.agda	
+86	Issue5699c.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue5699d.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue5712.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue5727.agda	
+0	Issue5730.agda	
+0	Issue5731.agda	
+86	Issue5734.agda	ragda: unimplemented: scope-check: Not in scope: Telescope, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue574.agda	
+0	Issue5765.agda	
+0	Issue5784.agda	
+0	Issue5787.agda	
+0	Issue5789.agda	
+0	Issue578.agda	
+0	Issue57.agda	
+0	Issue5801.agda	
+0	Issue5809.agda	
+0	Issue5816.agda	
+0	Issue5823.agda	
+0	Issue5845.agda	
+0	Issue585-17.agda	
+0	Issue585.agda	
+0	Issue586.agda	
+0	Issue5891DataOfPiSort.agda	
+86	Issue5922.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue5923-OP.agda	
+42	Issue593.agda	/home/steven/agda/test/Succeed/Issue593.agda:19.7-8: error: [ClashingDefinition] 
+0	Issue5944.agda	
+0	Issue5953.agda	
+86	Issue5955.agda	ragda: unimplemented: scope-check: Not in scope: _≃, but only because Agda.Builtin.Cubical.Glue (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Cubical/Glue.agda: Not in scope: ≃): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue596.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+42	Issue597.agda	/home/steven/agda/test/Succeed/Issue597.agda:43.10-32: error: [OperatorError] 
+86	Issue5989.agda	ragda: unimplemented: scope-check: Not in scope: use-tactic, but only because Issue5989.Import (/home/steven/agda/test/Succeed/Issue5989/Import.agda: Not in scope: Term): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue59b.agda	
+0	Issue5.agda	
+0	Issue6001.agda	
+0	Issue6003.agda	
+0	Issue6005.agda	
+0	Issue6008.agda	
+0	Issue602-2.agda	
+0	Issue6047.agda	
+0	Issue6067.agda	
+0	Issue6067b.agda	
+42	Issue6073.agda	/home/steven/agda/test/Succeed/Issue6073.agda:15.16-20: error: [NotInScope] 
+0	Issue6074.agda	
+0	Issue6095.agda	
+0	Issue6097-1.agda	
+0	Issue6097-2.agda	
+0	Issue6097-3.agda	
+0	Issue6097-4.agda	
+0	Issue6097-5.agda	
+0	Issue611.agda	
+0	Issue6124.agda	
+0	Issue6165.agda	
+0	Issue616.agda	
+42	Issue6181.agda	/home/steven/agda/test/Succeed/Issue6181.agda:29.73-75: error: [NotInScope] 
+0	Issue6185.agda	
+86	Issue619.agda	ragda: unimplemented: scope-check: Not in scope: primQNameEquality, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue6205.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue6211.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Issue6220.agda	
+0	Issue6238.agda	
+0	Issue6298.agda	
+0	Issue6298-b.agda	
+0	Issue6298-c.agda	
+0	Issue6298-d.agda	
+0	Issue629a.agda	
+0	Issue629.agda	
+86	Issue6320.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Issue6325-4.agda	/home/steven/agda/test/Succeed/Issue6325-4.agda:11.13-22: error: [NotInScope] 
+42	Issue6325.agda	/home/steven/agda/test/Succeed/Issue6325.agda:72.18-20: error: [NotInScope] 
+42	Issue6336.agda	/home/steven/agda/test/Succeed/Issue6336.agda:13.11-16: error: [NotInScope] 
+0	Issue6349.agda	
+86	Issue635.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue6380.agda	
+0	Issue6446.agda	
+0	Issue6506.agda	
+42	Issue6542.agda	/home/steven/agda/test/Succeed/Issue6542.agda:8.36-39: error: [NotInScope] 
+0	Issue655.agda	
+0	Issue6581.agda	
+0	Issue658.agda	
+0	Issue6593.agda	
+0	Issue6594.agda	
+0	Issue661.agda	
+0	Issue6651-LevelUniv.agda	
+0	Issue6651-LockUniv.agda	
+0	Issue6651-SizeUniv.agda	
+0	Issue6651-SizeUniv-Prop.agda	
+42	Issue6651-UnivSort-SetOmega.agda	/home/steven/agda/test/Succeed/Issue6651-UnivSort-SetOmega.agda:30.7-12: error: [NotInScope] 
+0	Issue6651-UnivSort-SetOmega-PropOmega.agda	
+0	Issue6651-UnivSort-SetOmega-SizedTypes.agda	
+0	Issue665.agda	
+0	Issue6660-data-constructor.agda	
+86	Issue6660-greet.agda	ragda: unimplemented: scope-check: do notation (agda_syntax::translation::concrete_to_abstract) 
+86	Issue6660-greet-inline-scoping.agda	ragda: unimplemented: scope-check: do notation (agda_syntax::translation::concrete_to_abstract) 
+0	Issue6660-Pair.agda	
+0	Issue6660-Pair-pattern.agda	
+0	Issue6660-Stream.agda	
+0	Issue6667.agda	
+0	Issue670a.agda	
+0	Issue6715.agda	
+86	Issue671.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue6720.agda	
+0	Issue6744.agda	
+86	Issue6745.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue674.agda	
+0	Issue675.agda	
+0	Issue6767.agda	
+86	Issue6770.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue6770NAD.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue6770OMelkonian.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue678.agda	
+0	Issue679.agda	
+0	Issue679u.agda	
+0	Issue6802a.agda	
+0	Issue6802.agda	
+0	Issue680-NeutralLevels.agda	
+0	Issue6841.agda	
+0	Issue6856.agda	
+0	Issue6867.agda	
+0	Issue6868.agda	
+0	Issue689-stevana.agda	
+0	Issue6930.agda	
+86	Issue6931.agda	ragda: unimplemented: scope-check: No such module Three.Public, but only because Issue6931.Three (/home/steven/agda/test/Succeed/Issue6931/Three.agda: unsupported by this port: declaration in a `let`): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue6941.agda	
+0	Issue6945.agda	
+0	Issue695.agda	
+0	Issue6972a.agda	
+0	Issue6972b.agda	
+0	Issue6972c.agda	
+0	Issue6976.agda	
+0	Issue6976b.agda	
+0	Issue6999.agda	
+0	Issue7001.agda	
+0	Issue700.agda	
+0	Issue701-c.agda	
+0	Issue7034-2.agda	
+0	Issue7044.agda	
+0	Issue7044Import.agda	
+0	Issue707-Vec.agda	
+0	Issue708.agda	
+86	Issue708quote.agda	ragda: unimplemented: scope-check: Not in scope: QName, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue709.agda	
+0	Issue7113.agda	
+0	Issue712.agda	
+0	Issue7136.agda	
+0	Issue7139.agda	
+0	Issue7148.agda	
+0	Issue7150.agda	
+0	Issue7167.agda	
+0	Issue7181.agda	
+86	Issue7182.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue7187.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Issue7231.agda	/home/steven/agda/test/Succeed/Issue7231.agda:7.18-73: error: [OperatorError] 
+0	Issue7236.agda	
+0	Issue723.agda	
+0	Issue7245.agda	
+0	Issue7250.agda	
+0	Issue7286.agda	
+0	Issue7295.agda	
+0	Issue7304.agda	
+0	Issue7304b.agda	
+86	Issue7329.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	Issue7332.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue735.agda	
+0	Issue7364.agda	
+0	Issue7392.agda	
+0	Issue739.agda	
+86	Issue7440.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue7442.agda	
+0	Issue7442-M.agda	
+0	Issue745.agda	
+0	Issue745b.agda	
+0	Issue745c.agda	
+0	Issue747.agda	
+0	Issue7486.agda	
+86	Issue7515.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue7529.agda	
+42	Issue7537.agda	/home/steven/agda/test/Succeed/Issue7537.agda:11.17-18: error: [NotInScope] 
+0	Issue754.agda	
+86	Issue7576b.agda	ragda: unimplemented: scope-check: `unquoteData` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue7590.agda	
+0	Issue759.agda	
+0	Issue760.agda	
+0	Issue7616.agda	
+0	Issue7618.agda	
+42	Issue7629Regression.agda	/home/steven/agda/test/Succeed/Issue7629Regression.agda:41.36-37: error: [NotInScope] 
+0	Issue7643.agda	
+0	Issue7654.agda	
+0	Issue7654b.agda	
+0	Issue7654c.agda	
+0	Issue7669.agda	
+0	Issue7696.agda	
+0	Issue7709.agda	
+0	Issue7738.agda	
+0	Issue7738b.agda	
+0	Issue7753.agda	
+0	Issue7761.agda	
+86	Issue7777.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue777.agda	
+0	Issue778.agda	
+0	Issue778b.agda	
+0	Issue778M.agda	
+0	Issue7795.agda	
+0	Issue7797.agda	
+0	Issue7799.agda	
+86	Issue7805.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue7805b.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue7805c.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue7805d.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue7836.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	Issue7838.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue7846.agda	
+0	Issue7853.agda	
+0	Issue7856.agda	
+0	Issue7876.agda	
+0	Issue7876b.agda	
+0	Issue7882.agda	
+42	Issue7906.agda	/home/steven/agda/test/Succeed/Issue7906.agda:16.6-20: error: [NoSuchModule] 
+0	Issue790.agda	
+0	Issue7943.agda	
+0	Issue794a.agda	
+0	Issue794.agda	
+0	Issue795.agda	
+0	Issue796.agda	
+0	Issue7987.agda	
+0	Issue7989.agda	
+0	Issue802.agda	
+0	Issue802b.agda	
+42	Issue8037DeadcodeA.agda	/home/steven/agda/test/Succeed/Issue8037DeadcodeA.agda:11.34-35: error: [NotInScope] 
+86	Issue8037Deadcode.agda	ragda: unimplemented: scope-check: No such module Issue8037DeadcodeA, but only because Issue8037DeadcodeA (/home/steven/agda/test/Succeed/Issue8037DeadcodeA.agda: Not in scope: A): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue804.agda	
+0	Issue8068.agda	
+0	Issue807.agda	
+0	Issue807b.agda	
+0	Issue8112.agda	
+0	Issue814.agda	
+0	Issue818.agda	
+0	Issue81.agda	
+0	Issue8206.agda	
+0	Issue8212.agda	
+0	Issue8218a.agda	
+0	Issue8218b.agda	
+0	Issue8218ListUtils.agda	
+0	Issue8218Rewrite.agda	
+0	Issue8228.agda	
+0	Issue822.agda	
+0	Issue8231a.agda	
+86	Issue8231b.agda	ragda: unimplemented: scope-check: `..` expression (agda_syntax::translation::concrete_to_abstract) 
+0	Issue8242.agda	
+0	Issue8242b.agda	
+0	Issue824.agda	
+0	Issue826-2.agda	
+0	Issue8263.agda	
+0	Issue826.agda	
+0	Issue8273.agda	
+0	Issue8273Rewrite.agda	
+0	Issue827.agda	
+0	Issue8300.agda	
+0	Issue8312.agda	
+0	Issue833-2.agda	
+0	Issue8336.agda	
+0	Issue8337.agda	
+0	Issue833.agda	
+0	Issue8352.agda	
+0	Issue8363.agda	
+0	Issue836a.agda	
+0	Issue836.agda	
+0	Issue836b.agda	
+0	Issue8380.agda	
+0	Issue8393.agda	
+0	Issue8395.agda	
+0	Issue840a.agda	
+0	Issue8423.agda	
+0	Issue8425.agda	
+0	Issue8435.agda	
+86	Issue843.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue8443.agda	
+0	Issue8443b.agda	
+0	Issue848.agda	
+0	Issue8519.agda	
+0	Issue8521.agda	
+0	Issue8532.agda	
+86	Issue854.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue8552.agda	
+0	Issue8559.agda	
+86	Issue8561.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue856.agda	
+0	Issue857.agda	
+86	Issue858.agda	ragda: unimplemented: scope-check: `..` expression (agda_syntax::translation::concrete_to_abstract) 
+0	Issue8596.agda	
+42	Issue8599.agda	/home/steven/agda/test/Succeed/Issue8599.agda:34.10-14: error: [AmbiguousName] 
+0	Issue860.agda	
+0	Issue8621.agda	
+0	Issue8626.agda	
+0	Issue8636.agda	
+0	Issue8649-global.agda	
+0	Issue8649-local.agda	
+0	Issue8655.agda	
+0	Issue8674.agda	
+0	Issue867.agda	
+86	Issue8687.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	Issue8697.agda	
+0	Issue8698.agda	
+0	Issue870.agda	
+42	Issue8710.agda	/home/steven/agda/test/Succeed/Issue8710.agda:10.7-10: error: [NotInScope] 
+0	Issue8725.agda	
+0	Issue874.agda	
+0	Issue87.agda	
+0	Issue882a.agda	
+0	Issue883.agda	
+0	Issue892.agda	
+42	Issue892b.agda	/home/steven/agda/test/Succeed/Issue892b.agda:23.28-29: error: [NotInScope] 
+0	Issue893.agda	
+0	Issue899.agda	
+0	Issue89.agda	
+0	Issue901.agda	
+0	Issue906.agda	
+0	Issue906EtAl.agda	
+0	Issue906WithoutK.agda	
+86	Issue907a.agda	ragda: unimplemented: scope-check: Not in scope: Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue907.agda	
+86	Issue917.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	Issue918.agda	
+0	Issue919.agda	
+0	Issue922.agda	
+0	Issue927.agda	
+0	Issue930.agda	
+86	Issue937a.agda	ragda: unimplemented: scope-check: Not in scope: Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue937.agda	
+0	Issue939.agda	
+0	Issue940.agda	
+0	Issue941.agda	
+0	Issue942.agda	
+0	Issue947.agda	
+0	Issue952.agda	
+0	Issue953.agda	
+86	Issue959.agda	ragda: unimplemented: scope-check: Not in scope: _×_, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Issue964.agda	
+0	Issue977a.agda	
+0	Issue977.agda	
+0	Issue981.agda	
+0	Issue985.agda	
+0	Issue999.agda	
+0	JMEq.agda	
+0	Lambda.agda	
+0	LargeIndices.agda	
+0	LateExpansionOfRecordMeta.agda	
+0	LaterPrims.agda	
+86	Less-normalisation-in-reflection-machinery.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section), Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty mod
+0	LetInstance.agda	
+86	LetLHS.agda	ragda: unimplemented: scope-check: `let` binding with patterns or several clauses (agda_syntax::translation::concrete_to_abstract) 
+86	LetPair.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+86	LetRecordPattern.agda	ragda: unimplemented: scope-check: `let` binding with patterns or several clauses (agda_syntax::translation::concrete_to_abstract) 
+0	LevelConstraints.agda	
+0	LevelLeqGeq.agda	
+0	LevelMetaLeqNeutralLevel.agda	
+0	LevelMetaLeqZero.agda	
+0	LevelTriplets.agda	
+0	LevelUnification.agda	
+0	LevelUnivAsSet.agda	
+42	LevelUnivFunSorts.agda	/home/steven/agda/test/Succeed/LevelUnivFunSorts.agda:10.5-10: error: [NotInScope] 
+0	LevelWithBug.agda	
+0	LinearConstructor.agda	
+0	LinearTemporalLogic.agda	
+0	list.agda	
+42	ListElemTactic.agda	/home/steven/agda/test/Succeed/ListElemTactic.agda:20.18-73: error: [OperatorError] 
+0	ListsWithIrrelevantProofs.agda	
+0	LitDistinct.agda	
+0	local.agda	
+0	localInstances.agda	
+0	LocalOpenImplicit.agda	
+0	LocalRewrite.agda	
+0	LocalRewriteBenignMatch2.agda	
+0	LocalRewriteBenignMatch.agda	
+0	LocalRewriteBiggerMatch.agda	
+0	LocalRewriteBool.agda	
+0	LocalRewriteBoolSlow.agda	
+0	LocalRewriteBoolTele.agda	
+0	LocalRewriteBoolTeleSlow.agda	
+0	LocalRewriteCopattern.agda	
+0	LocalRewriteEtaMatch.agda	
+0	LocalRewriteExt.agda	
+0	LocalRewriteGeneralised.agda	
+0	LocalRewriteInductive.agda	
+0	LocalRewriteLet.agda	
+0	LocalRewriteMisplaced.agda	
+86	LocalRewriteMonoid.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	LocalRewriteNested.agda	
+0	LocalRewriteNonConfluent.agda	
+0	LocalRewritePartialApp.agda	
+42	LocalRewriteQuotient.agda	/home/steven/agda/test/Succeed/LocalRewriteQuotient.agda:117.32-37: error: [NotInScope] 
+86	LocalRewriteSubst.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	LocalRewriteUpdateInjectivity.agda	
+0	LocalRewriteVarLHS.agda	
+0	LocalRewriteWith.agda	
+0	lonesig.agda	
+0	LossyUnification.agda	
+86	MacroArgs.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	MacroEval.agda	/home/steven/agda/test/Succeed/MacroEval.agda:6.20-58: error: [OperatorError] 
+0	MagicWith.agda	
+0	MeasureMutual.agda	
+86	MetaLiteral.agda	ragda: unimplemented: scope-check: Not in scope: Tactic, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	MixfixBinders.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	ModuleDoesntExport.agda	
+86	ModuleInstInLet.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+0	MultipleIdentifiersOneSignature.agda	
+0	MultipleRewriteRelations.agda	
+0	NamedImplicit.agda	
+0	NamedWhere.agda	
+0	NameFirstIfHidden.agda	
+0	Nat.agda	
+0	NatEquals.agda	
+0	NestedInj.agda	
+0	NestedRecConstrInline.agda	
+0	NewEquations.agda	
+0	NewUnifierTooRestrictive.agda	
+0	NewWithoutK.agda	
+0	NoAbsurdClause.agda	
+86	NoBlockOnLevel.agda	ragda: unimplemented: scope-check: Not in scope: ∃, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	NoConstraints.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	NonRigidlyConstrained.agda	
+86	NonTerminatingClauseInDefByCopatterns.agda	ragda: unimplemented: scope-check: Not in scope: ∃, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	NonvariantPolarity.agda	
+0	NoPatternMatching.agda	
+0	NoQualifiedInstances-AnonymousInstance.agda	
+42	NoQualifiedInstances-Import.agda	/home/steven/agda/test/Succeed/NoQualifiedInstances-Import.agda:8.9-12: error: [NotInScope] 
+0	NoQualifiedInstances-InAnonymousModule.agda	
+42	NoQualifiedInstances-ParameterizedImport.agda	/home/steven/agda/test/Succeed/NoQualifiedInstances-ParameterizedImport.agda:11.9-12: error: [NotInScope] 
+86	normalise-bug.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	NoTerminationCheck5.agda	
+0	NoTerminationCheck.agda	
+0	NoTerminationCheckPositivity.agda	
+0	NotProjectionLike.agda	
+0	NoUniverseCheck.agda	
+0	NoUniverseCheckPragma.agda	
+0	NullaryExtendedLambda.agda	
+0	OccurrenceAnalysis1.agda	
+0	OccurrenceAnalysis2.agda	
+0	OccurrenceAnalysis3.agda	
+0	OmegaInOmega.agda	
+0	OpaqueCopy.agda	
+0	OpaqueNested.agda	
+0	OpaqueParentAfter.agda	
+0	OpaqueParent.agda	
+0	OpaqueUnfolding.agda	
+0	OpaqueUnfoldLiftType.agda	
+0	OpaqueUselessNested.agda	
+0	OpaqueWhereData.agda	
+0	OpBind.agda	
+42	OpenModule.agda	/home/steven/agda/test/Succeed/OpenModule.agda:24.9-12: error: [NotInScope] 
+0	OpenModuleShortHand.agda	
+0	OpenPublicTermination.agda	
+0	Operators.agda	
+0	Options-in-right-order.agda	
+0	optionsPragma.agda	
+86	OutStream.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	Overlap1.agda	/home/steven/agda/test/Succeed/Overlap1.agda:3.6-20: error: [NoSuchModule] 
+0	Overlap2.agda	
+0	OverlapCtx.agda	
+0	OverlapDupe.agda	
+0	OverlapLocal1.agda	
+0	OverlapLocal2.agda	
+0	OverlapNonInstance1.agda	
+0	OverlapNonInstance2.agda	
+0	OverlapNonInstance3.agda	
+0	OverlapNonInstance4.agda	
+0	OverlapsPragmaWrongKindOfName.agda	
+0	OverloadedConInParamModule.agda	
+0	OverloadedConstructors.agda	
+0	OverloadedNat.agda	
+0	OverloadedString.agda	
+42	para.agda	/home/steven/agda/test/Succeed/para.agda:9.28-29: error: [NotInScope] 
+0	ParameterisedAnonymousModule.agda	
+86	ParenthesizedAlias.agda	ragda: unimplemented: scope-check: `let` binding with patterns or several clauses (agda_syntax::translation::concrete_to_abstract) 
+0	Parity.agda	
+0	ParseErrorGHCPragma.agda	
+0	PartialityMonad.agda	
+0	PartiallyInstantiatedVariable.agda	
+0	PathWith.agda	
+0	PatternMatchingLambda.agda	
+42	PatternShadowsConstructor.agda	/home/steven/agda/test/Succeed/PatternShadowsConstructor.agda:102.8-9: error: [AmbiguousModule] 
+0	PatternSynonymImports2.agda	
+0	PatternSynonymImports.agda	
+0	PatternSynonyms.agda	
+0	PatternSynVarInstance.agda	
+0	PiInSet.agda	
+0	Point.agda	
+0	PolarityAbstract.agda	
+0	PolarityAnnotations.agda	
+0	PolarityAnnotations-n-ary-product.agda	
+0	PolarityAnnotations-unused-convert.agda	
+0	PolarityAnnotations-WithoutK.agda	
+0	Polarity-pragma.agda	
+0	PolaritySucSizeData.agda	
+0	PosFunction.agda	
+0	Positivity.agda	
+86	PostfixConstructorInPattern.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	PostponedTypeChecking.agda	
+0	PostponedUnification.agda	
+0	PostponeLHS.agda	
+86	PostponeRecordExpr.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	PostponeTactic.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Prefix-Right-Postfix-Left.agda	
+0	Primitive.agda	
+0	PrimitiveInstance.agda	
+0	PrimSeq.agda	
+0	Printf.agda	
+42	ProjectingRecordMeta.agda	/home/steven/agda/test/Succeed/ProjectingRecordMeta.agda:23.7-8: error: [ClashingDefinition] 
+0	ProjectionLike1963.agda	
+0	ProjectionLikeAndConstructorHeaded.agda	
+0	ProjectionLikeAndMatching.agda	
+0	ProjectionLikeAndModules1.agda	
+0	ProjectionLikeAndModules.agda	
+0	ProjectionLikeFunctions.agda	
+0	ProjectionLikeRecursive.agda	
+86	ProjectionNotNormalized.agda	ragda: unimplemented: scope-check: No such module Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ProjectionsPreserveGuardednessTrivialExample.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	ProjectionsTakeModuleTelAsParameters.agda	
+0	PropSquash.agda	
+0	PropTests.agda	
+0	PruneINeg.agda	
+0	PruneLHS.agda	
+86	PruneRecord.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	PruningNonMillerPattern.agda	/home/steven/agda/test/Succeed/PruningNonMillerPattern.agda:31.13-14: error: [ClashingDefinition] 
+0	qsort.agda	
+0	QualifiedConstructors.agda	
+86	QualifiedDo.agda	ragda: unimplemented: scope-check: do notation (agda_syntax::translation::concrete_to_abstract) 
+86	QualifiedIdiom.agda	ragda: unimplemented: scope-check: idiom brackets (agda_syntax::translation::concrete_to_abstract) 
+0	QualifiedPatternInMutualBlock.agda	
+86	QuoteAbstract.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	QuoteAbsurdClause.agda	ragda: unimplemented: scope-check: Not in scope: Arg, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	QuoteExtLam.agda	ragda: unimplemented: scope-check: Not in scope: Definition, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	QuotePatternLambda.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	QuoteProp.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	QuoteSet.agda	
+86	QuoteSetOmega.agda	ragda: unimplemented: scope-check: Not in scope: agda-sort, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	QuoteTC.agda	/home/steven/agda/test/Succeed/QuoteTC.agda:13.17-36: error: [OperatorError] 
+86	QuoteTerm.agda	ragda: unimplemented: scope-check: Not in scope: lam, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Quotient.agda	
+0	RawFunctor.agda	
+0	RecomputeInstanceCandidates.agda	
+86	recons-tele.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	recons-with-reducedefs.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	RecordConstructorPatternMatching.agda	
+0	RecordConstructors.agda	
+42	RecordFieldAndModules.agda	/home/steven/agda/test/Succeed/RecordFieldAndModules.agda:13.26-27: error: [NotInScope] 
+0	RecordFromModule2.agda	
+0	RecordFromModule.agda	
+0	RecordInMutual.agda	
+0	RecordInParModule.agda	
+86	RecordPattern.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	RecordPatternMatching.agda	
+0	RecordsAndModules.agda	
+0	RecordUpdateSyntax.agda	
+86	RecordWhere.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	RecordWhereInCtx.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	RecordWhereNamedCopy.agda	ragda: unimplemented: scope-check: `record where` (agda_syntax::translation::concrete_to_abstract) 
+86	RecursiveInstanceSearch.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	RecursiveInstanceSearchLevel.agda	ragda: unimplemented: scope-check: Not in scope: Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	ReduceDefs.agda	/home/steven/agda/test/Succeed/ReduceDefs.agda:9.18-73: error: [OperatorError] 
+0	ReducingConstructorsInWith.agda	
+86	RefineParam.agda	ragda: unimplemented: scope-check: `let` binding with patterns or several clauses (agda_syntax::translation::concrete_to_abstract) 
+86	RefineParamsBugs.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+86	Reflection.agda	ragda: unimplemented: scope-check: Not in scope: Type, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectionBlockOnMeta.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectionCopatterns.agda	ragda: unimplemented: scope-check: `unquoteDef` (agda_syntax::translation::concrete_to_abstract) 
+86	ReflectionGetDef.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectionGetType.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section), Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectionInstanceOrdering.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectionRunSpeculative.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectionSolveInstances.agda	ragda: unimplemented: scope-check: Not in scope: TC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	ReflectTC.agda	ragda: unimplemented: scope-check: Not in scope: Type, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	ReifyConstructorParametersForWith.agda	
+0	RelevanceSubtyping.agda	
+42	RenameSetToMixfix.agda	/home/steven/agda/test/Succeed/RenameSetToMixfix.agda:5.8-14: error: [NotInScope] 
+0	RepeatedCase.agda	
+0	RewriteAfterWithStripping.agda	
+0	Rewrite.agda	
+0	RewriteAndUniversePolymorphism.agda	
+0	RewriteAndWhere.agda	
+0	RewriteConstructorParsAreGeneral.agda	
+0	RewriteConstructorParsNotGeneral.agda	
+0	RewriteExt.agda	
+0	RewriteLhsReduction.agda	
+0	RewriteMatchComplexity.agda	
+0	RewriteNotInScope.agda	
+42	RewriteQualified.agda	/home/steven/agda/test/Succeed/RewriteQualified.agda:14.8-10: error: [NoSuchModule] 
+0	RewriteRelationNotHomogeneous.agda	
+0	RewriteRuleNotTargetRelation.agda	
+0	RewriteRuleUnboundVars.agda	
+0	Rewrite-with-doubly-indexed-equality.agda	
+0	RewritingBlocked.agda	
+0	RewritingConfluence.agda	
+0	RewritingEmptyPragma.agda	
+0	RewritingEtaContract.agda	
+0	RewritingGlobalConfluence.agda	
+0	RewritingGlobalConfluenceWithClauses.agda	
+0	RewritingGlobalConfluenceWithProp.agda	
+0	RewritingIgnoreUnusedParameter.agda	
+0	RewritingNat.agda	
+0	RewritingRuleInParametrizedModule.agda	
+0	RewritingRuleInWhereBlock.agda	
+0	Rose.agda	
+86	Russell.agda	ragda: unimplemented: scope-check: Not in scope: Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	SafeFlagSafePragmas.agda	
+0	SameMeta.agda	
+86	Sections.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	Shadow.agda	
+42	ShadowedLetBoundVar.agda	/home/steven/agda/test/Succeed/ShadowedLetBoundVar.agda:12.15-16: error: [ClashingDefinition] 
+86	ShadowingLetWithLet.agda	ragda: unimplemented: scope-check: pattern `let` binding (agda_syntax::translation::concrete_to_abstract) 
+0	ShapeIrrelevantField.agda	
+0	ShapeIrrelevantIndex.agda	
+0	SharedDefinitions.agda	
+0	SharedSuperclasses.agda	
+0	Sharp.agda	
+0	SharpData.agda	
+0	SharpOccurs.agda	
+42	simple.agda	/home/steven/agda/test/Succeed/simple.agda:34.8-11: error: [AmbiguousModule] 
+0	SingletonInstance.agda	
+0	SizedBTree.agda	
+0	SizedCoinductiveRecords.agda	
+0	SizedNatNew.agda	
+86	SizedQuicksort.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	SizedTypesExtendedLambda.agda	
+0	SizedTypesLeqInfty.agda	
+86	SizedTypesMergeSort.agda	ragda: unimplemented: scope-check: Not in scope: ×, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	SizedTypesMutual.agda	
+0	SizeInfinity.agda	
+0	SizeSucMonotone.agda	
+0	SolveNeutralApplication.agda	
+0	SplitOnDotPattern.agda	
+0	SplitPropRecord.agda	
+0	Squash.agda	
+0	SST.agda	
+0	StreamProcEat.agda	
+0	strictlypositiveio.agda	
+0	Subset.agda	
+0	SubTermAndProjections.agda	
+0	SubTermination.agda	
+0	SubtermTermination.agda	
+0	SuperClasses.agda	
+86	TacticDataRecordParam.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	TacticModality.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	TacticModuleParam.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	TacticModuleParamCoinductiveRecord.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	TCFlags.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	TelescopingLet5.agda	ragda: unimplemented: scope-check: declaration in a `let` (agda_syntax::translation::concrete_to_abstract) 
+42	TelescopingLet.agda	/home/steven/agda/test/Succeed/TelescopingLet.agda:15.12-13: error: [ClashingDefinition] 
+0	TerminationArgumentSwapping.agda	
+0	TerminationInductionInduction.agda	
+0	TerminationInductiveProjectionFromVariable.agda	
+0	TerminationInfiniteRecord.agda	
+0	TerminationListInsertionNaive.agda	
+0	TerminationNonExactClause.agda	
+0	TerminationRecordPatternCoerce.agda	
+0	TerminationSubExpression.agda	
+0	TerminationSubpattern.agda	
+0	TerminationWithTwoConstructors.agda	
+86	TermSplicing.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Test4687.agda	
+0	TestDefaultIncludePath.agda	
+86	test-recons.agda	ragda: unimplemented: scope-check: Not in scope: Definition, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	TickConstants.agda	
+0	TooManyFields.agda	
+0	TooManyPolarities.agda	
+42	TopLevelImport.agda	/home/steven/agda/test/Succeed/TopLevelImport.agda:3.8-11: error: [AmbiguousModule] 
+0	TransColist.agda	
+42	TranspComputing.agda	/home/steven/agda/test/Succeed/TranspComputing.agda:15.10-14: error: [NotInScope] 
+0	TranspErasedPi.agda	
+86	TranspPathPLevel.agda	ragda: unimplemented: scope-check: Not in scope: bindTC, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	TranspPiOnMeta.agda	
+0	TranspReflPair.agda	
+0	TrustMe.agda	
+0	TrustMe-with-doubly-indexed-equality.agda	
+0	TypeInTypeAndUnivPoly.agda	
+0	uncons.agda	
+0	UncurryMeta.agda	
+42	UnderappliedConstructor.agda	/home/steven/agda/test/Succeed/UnderappliedConstructor.agda:32.12-13: error: [ClashingDefinition] 
+0	UnderscoresAsDataParam.agda	
+0	UnguardedEtaRecord.agda	
+0	UnicodeEllipsis.agda	
+0	UnicodeSetIndex.agda	
+0	UnifyLiteral.agda	
+42	UnifyWithIrrelevantArgument.agda	/home/steven/agda/test/Succeed/UnifyWithIrrelevantArgument.agda:19.12-13: error: [ClashingDefinition] 
+0	UniqueFloatNaN.agda	
+0	UniversePolymorphism.agda	
+0	UnknownWarning.agda	
+42	UnquoteDecl.agda	/home/steven/agda/test/Succeed/UnquoteDecl.agda:10.20-43: error: [OperatorError] 
+86	UnquoteDeclData.agda	ragda: unimplemented: scope-check: Not in scope: Name, but only because Agda.Builtin.Reflection (/home/steven/agda/src/data/lib/prim/Agda/Builtin/Reflection.agda: unsupported by this port: operator section), Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+42	UnquoteDef.agda	/home/steven/agda/test/Succeed/UnquoteDef.agda:18.18-38: error: [OperatorError] 
+42	UnquoteExtLam.agda	/home/steven/agda/test/Succeed/UnquoteExtLam.agda:7.16-34: error: [OperatorError] 
+86	UnquoteInstance.agda	ragda: unimplemented: scope-check: `unquoteDecl` (agda_syntax::translation::concrete_to_abstract) 
+86	UnquoteLevel.agda	ragda: unimplemented: scope-check: Not in scope: def, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	UnquoteSetOmega.agda	ragda: unimplemented: scope-check: Not in scope: Term, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+86	UnquoteWithArgs.agda	ragda: unimplemented: scope-check: Not in scope: Tactic, but only because Common.Reflection (/home/steven/agda/test/Common/Reflection.agda: Could not parse the application): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	Unreachable.agda	
+0	UnusedImports.agda	
+0	UnusedImportsAll.agda	
+0	UnusedImportsData.agda	
+0	UnusedNamedImplicits.agda	
+0	UselessHiding.agda	
+0	Using.agda	
+0	UsingEq.agda	
+0	ValidNamePartSet.agda	
+0	WarnBuiltinDeclaresIdentifier.agda	
+0	WarningInstanceWithExplicitArg.agda	
+0	WarningOnImport.agda	
+0	WarningOnUsage2.agda	
+0	WarningOnUsage.agda	
+0	WarningProblem.agda	
+0	WErrorOverride.agda	
+0	Whitespace.agda	
+0	WhyWeNeedTypedLambda.agda	
+0	WhyWeNeedUntypedLambda.agda	
+86	WildcardNotation.agda	ragda: unimplemented: scope-check: binding argument of a `syntax` declaration (agda_syntax::translation::concrete_to_abstract) 
+0	WithAbstractTwiceInApplication.agda	
+0	WithAbstractUnderBinder.agda	
+0	WithConstructorToVariable.agda	
+86	with-equalities.agda	ragda: unimplemented: scope-check: operator section (agda_syntax::translation::concrete_to_abstract) 
+0	WithFlexibleArity.agda	
+0	WithInParModule.agda	
+0	WithInWhere.agda	
+0	WithLeftLet.agda	
+0	WithOfFunctionType.agda	
+0	WithoutK.agda	
+0	WithoutKDisjointSum.agda	
+86	WithoutKRestrictive.agda	ragda: unimplemented: scope-check: Not in scope: Σ, but only because Common.Product (/home/steven/agda/test/Common/Product.agda: unsupported by this port: binding argument of a `syntax` declaration): an import that could not be loaded is treated as an empty module (crate::imports) 
+0	WithoutKRestrictiveNoUniPoly.agda	
