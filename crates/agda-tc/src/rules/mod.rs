@@ -6,6 +6,8 @@
 //! |---|---|
 //! | `Rules/Term.hs` | [`term`] — `checkExpr`, `isType`, `inferExpr`, lambdas, lets, literals, metas |
 //! | `Rules/Application.hs` | [`application`] — `checkApplication`, `inferHead`, `checkArguments` |
+//! | `Rules/Data.hs` | [`data`] — `checkDataDef`, `checkConstructor`, `fitsIn`, `constructs` |
+//! | `Rules/Record.hs` | [`record`] — `checkRecDef`, `checkRecordProjections` |
 //! | `Constraints.hs`'s `checkTypeCheckingProblem` | [`check_type_checking_problem`] |
 //! | `MetaVars.hs`'s `postponeTypeCheckingProblem` | [`postpone_type_checking_problem`] |
 //!
@@ -39,11 +41,16 @@
 //!
 //! # What is deliberately not here
 //!
-//! `Rules/{Decl,Def,Data,Record,LHS,Builtin,Display}.hs`.  Declarations,
-//! pattern matching, records, data types and the builtin table are later
-//! waves; the test harness in `rules/tests.rs` contains the ~60 lines of
-//! declaration driver needed to *measure* what the expression checker covers,
-//! and that driver is deliberately not exported.
+//! `Rules/{Decl,Def,LHS,Builtin,Display}.hs`.  Declarations, pattern matching
+//! and the builtin table are later waves; the test harness in `rules/tests.rs`
+//! contains the ~60 lines of declaration driver needed to *measure* what the
+//! expression checker covers, and that driver is deliberately not exported.
+//!
+//! `Rules/Data.hs` and `Rules/Record.hs` **are** here, in [`data`] and
+//! [`record`], but nothing in `src/` calls them yet: the entry points are
+//! [`data::check_data_def`] and [`record::check_rec_def`], and wiring them up
+//! is `Rules/Decl.hs`'s job.  Their own measuring driver lives in
+//! `rules/data/tests.rs`, next to them, for the same reason.
 //!
 //! # An accept that is not a check, and where it has to be fixed
 //!
@@ -64,7 +71,9 @@
 //! upper bound, not a count of fully elaborated expressions.
 
 pub mod application;
+pub mod data;
 pub mod modality;
+pub mod record;
 pub mod term;
 
 #[cfg(test)]

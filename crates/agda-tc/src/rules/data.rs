@@ -1,0 +1,1228 @@
+//! `Agda.TypeChecking.Rules.Data`: data type and constructor declarations.
+//!
+//! # What is here
+//!
+//! | upstream | here |
+//! |---|---|
+//! | `checkDataDef` | [`check_data_def`] |
+//! | `bindParameters` / `bindParameter` | [`bind_parameters`] |
+//! | `checkDataSort` | [`check_data_sort`] |
+//! | `forceSort` | [`force_sort`] |
+//! | `checkConstructor` | [`check_constructor`] |
+//! | `constructs` | [`constructs`] |
+//! | `fitsIn` | [`fits_in`] |
+//! | `checkIndexSorts` | [`check_index_sorts`] |
+//! | `isCoinductive` | [`is_coinductive`] |
+//! | `Irrelevance.hs`'s `usableMod` | [`usable_at_modality`] (see below) |
+//!
+//! # What is parked, and why each park is an over-rejection
+//!
+//! Every one of these raises [`TCErr::NotImplemented`] rather than quietly
+//! succeeding, so a definition that needs one is *not* counted as checked.
+//!
+//! * **Generalized parameters** (`getGeneralizedParameters`,
+//!   `bindGeneralizedParameters`).  `variable` declarations are not elaborated
+//!   in this wave at all, so a data type whose signature generalises would be
+//!   checked against the wrong telescope.  Parked on
+//!   `DataDefParams::generalized_params` being non-empty.
+//! * **Higher inductive types.**  [`constructs`] returns
+//!   [`IsPathCons::PathCons`] for a constructor whose target is reached through
+//!   a `Path`; upstream then builds `transp`/`hcomp` for the type
+//!   (`defineTranspIx`, `defineTranspFun`, `defineCompData`).  None of that Kan
+//!   machinery is ported, and a HIT without it is a data type whose equations
+//!   do not hold, so a path constructor is parked.
+//! * **`defineProjections`.**  Upstream gives every data constructor `c` a set
+//!   of projections `c-0 … c-(n-1)` used *only* by the Kan operations.  With
+//!   the Kan operations parked these have no consumers, so they are not built,
+//!   and `ConstructorData::proj` is `None` — which is exactly what upstream
+//!   stores when `--cubical` is off.
+//! * **Forcing** (`computeForcingAnnotations`).  `ConstructorData::forced` is
+//!   all [`IsForced::NotForced`].  In [`fits_in`] a *forced* argument skips the
+//!   sort check, so the conservative default checks strictly more.
+//! * **The instance table.**  A constructor declared `instance` is not
+//!   registered, so instance search cannot find it.  Over-rejection.
+//!
+//! # Positivity and termination are deliberately **not** approximated
+//!
+//! Upstream runs the positivity checker over a mutual block from
+//! `Rules/Decl.hs` and reports a failure as a *warning* that `errorWarnings`
+//! promotes to fatal.  Neither the checker nor that promotion is in this
+//! change, and approximating either would be worse than not having it: a
+//! hand-rolled "looks positive to me" is exactly the kind of unsound accept the
+//! porting rules forbid.
+//!
+//! So [`check_data_def`] emits one `TCWarning` per data type recording that the
+//! check did not run, and `DatatypeData::mutual` stays `None` (upstream's "the
+//! positivity checker has not run yet").  The fact is then observable rather
+//! than invisible.
+//!
+//! # Where a deviation would be an over-*acceptance*, it is named and closed
+//!
+//! Two upstream checks are gated on pragma options that this wave does not
+//! thread into `TCState` at all:
+//!
+//! * `fitsIn`'s `usableAtModality'` call is `whenM withoutKOption`;
+//! * `checkIndexSorts` is `whenM withoutKOption` (and `unless (uc ==
+//!   NoUniverseCheck)`).
+//!
+//! Both are run **unconditionally** here.  That over-rejects a file compiled
+//! *without* `--without-K` and never over-accepts, which is the direction the
+//! porting rules require.  [`WITHOUT_K`] is the single constant to replace with
+//! `optWithoutK <$> pragmaOptions` when pragma options land, and the cost of
+//! the choice is measured by this file's tests.
+
+use agda_syntax::abstract_syntax as a;
+use agda_syntax::common::{
+    self, ArgInfo, DataOrRecord, Induction, Modality, PositivityCheck, UniverseCheck,
+};
+use agda_syntax::info::DefInfo;
+use agda_utils::Symbol;
+
+use crate::monad::base::{Call, Tc, TCErr, TCM};
+use crate::monad::context::CxEntry;
+use crate::monad::state::{
+    ConstructorData, DatatypeData, Definition, Defn, DefnPatch, IsAbstract, IsForced, Language,
+    TCWarning,
+};
+use crate::rules::{add_context_var, generic_error, term};
+use crate::syntax_internal::{
+    Abs, AbsKind, Blocker, ConHead, DomId, Elim, Persistent, QNameId, Sort, SortId, Tele,
+    TeleEntry, Telescope, Term, TermId, Tier, Type, Univ,
+};
+
+/// Stand-in for `optWithoutK <$> pragmaOptions`.
+///
+/// `true` is the sound setting: it runs every check upstream gates on
+/// `--without-K`.  See the module header.
+pub const WITHOUT_K: bool = true;
+
+/// `IsPathCons`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IsPathCons {
+    PathCons,
+    PointCons,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small shared helpers                                                       */
+/* -------------------------------------------------------------------------- */
+
+/// `sortType s = El (univSort s) (Sort s)`: the type a sort inhabits.
+///
+/// The copy in [`crate::rules::term`] is private, so this is a second one.
+pub(crate) fn sort_as_type(tc: &mut Tc<'_>, s: SortId) -> Type {
+    let up = term::univ_sort(tc, s);
+    let t = tc.st.terms.sort_term(Tier::Scratch, s);
+    Type { sort: up, term: t }
+}
+
+/// The sort of a `Dom`.
+pub(crate) fn dom_sort_of(tc: &mut Tc<'_>, d: DomId) -> SortId {
+    term::dom_type(tc, d).sort
+}
+
+/// Store a `Sort` in a `DatatypeData::sort`.
+///
+/// # Deviation from the Haskell original, and a discrepancy worth fixing
+///
+/// Upstream's `_dataSort` is a `Sort`.  `monad/state.rs` types the field as
+/// `Persistent<Type>`, so the sort is stored as the *type of the sort*, `El
+/// (univSort s) (Sort s)`, and read back by [`data_sort_of`] matching the
+/// `Term::Sort` node.  The round trip is lossless, but the field should be a
+/// `SortId`; changing it is a `monad/state.rs` edit, outside this change.
+fn store_data_sort(tc: &mut Tc<'_>, s: SortId) -> Persistent<Type> {
+    let t = sort_as_type(tc, s);
+    tc.st.terms.promote_ty(t)
+}
+
+/// The inverse of [`store_data_sort`].
+#[must_use]
+pub fn data_sort_of(tc: &Tc<'_>, d: &DatatypeData) -> Option<SortId> {
+    match tc.st.terms.term(d.sort.get().term) {
+        Term::Sort(s) => Some(s),
+        _ => None,
+    }
+}
+
+/// `telView`: [`crate::telescope::tele_view`] is `telView'`, which does not
+/// reduce.  This is the monadic one.
+///
+/// # An explicit loop, not a recursion
+///
+/// The depth of this walk follows the *normal form* of the type, not the source
+/// text, so it is a loop with an accumulator.
+pub(crate) fn tele_view_m(tc: &mut Tc<'_>, mut t: Type) -> TCM<(Telescope, Type)> {
+    let mut tel = Tele::empty();
+    loop {
+        let b = crate::reduce::whnf(tc, t.term)?;
+        let head = b.ignore();
+        let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
+            return Ok((
+                tel,
+                Type {
+                    sort: t.sort,
+                    term: head,
+                },
+            ));
+        };
+        tel.extend(cod.name, dom);
+        t = match cod.kind {
+            AbsKind::Abs => cod.body,
+            AbsKind::NoAbs => {
+                let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+                crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, cod.body)
+            }
+        };
+    }
+}
+
+/// `hideAndRelParams = hideOrKeepInstance . mapRelevance nonStrictToRelevant`.
+fn hide_and_rel_params(info: &ArgInfo) -> ArgInfo {
+    let mut out = info.clone();
+    common::hide_or_keep_instance(&mut out);
+    if matches!(out.modality.relevance, common::Relevance::ShapeIrrelevant(_)) {
+        out.modality.relevance = common::relevant();
+    }
+    out
+}
+
+/// `fmap hideAndRelParams` over a telescope.
+pub(crate) fn hide_and_rel_tele(tc: &mut Tc<'_>, tel: &Telescope) -> Telescope {
+    let mut out = Tele::empty();
+    for e in &tel.entries {
+        let mut d = *tc.st.terms.dom(e.dom);
+        let info = tc.st.terms.arg_info(d.info).clone();
+        let info = hide_and_rel_params(&info);
+        d.info = tc.st.terms.intern_arg_info(info);
+        let dom = tc.st.terms.alloc_dom(Tier::Scratch, d);
+        out.entries.push(TeleEntry { name: e.name, dom });
+    }
+    out
+}
+
+/// `addContext tel`, keeping [`crate::rules::VarStack`] in step.
+///
+/// `Tc::add_context_tele` pushes context entries without pushing the matching
+/// `VarEntry::Bound`, which would desynchronise the de Bruijn accounting
+/// `get_var_info` does.  These binders carry no source name, so nothing can
+/// resolve to them; they still occupy a slot.
+pub(crate) fn add_context_tele_anon<R>(
+    tc: &mut Tc<'_>,
+    tel: &[TeleEntry],
+    k: impl FnOnce(&mut Tc<'_>) -> R,
+) -> R {
+    let Some((e, rest)) = tel.split_first() else {
+        return k(tc);
+    };
+    let entry = CxEntry {
+        name: e.name,
+        dom: e.dom,
+    };
+    let rest = rest.to_vec();
+    add_context_var(tc, None, entry, move |tc| {
+        add_context_tele_anon(tc, &rest, k)
+    })
+}
+
+/// How many parameters a data/record *signature* telescope binds.
+///
+/// Upstream this is `size ptel` inside `checkAxiom`'s
+/// `checkGeneralizeTelescope`; the port's `check_pi_telescope` fuses the
+/// telescope into the `Pi` and never materialises it, so `Rules/Decl` needs
+/// this to fill `Defn::DataOrRecSig { n_pars }`.
+#[must_use]
+pub fn sig_n_pars(tel: &[a::TypedBinding]) -> u32 {
+    tel.iter()
+        .map(|b| match b {
+            a::TypedBinding::TBind(t) => t.names.len() as u32,
+            a::TypedBinding::TLet(_) => 0,
+        })
+        .sum()
+}
+
+/// `Info.defAbstract i`.
+pub(crate) fn is_abstract(i: &DefInfo) -> IsAbstract {
+    match i.is_abstract {
+        common::IsAbstract::AbstractDef => IsAbstract::AbstractDef,
+        common::IsAbstract::ConcreteDef => IsAbstract::ConcreteDef,
+    }
+}
+
+/// `addConstant'`, with every `Definition` field at upstream's default.
+pub(crate) fn add_definition(
+    tc: &mut Tc<'_>,
+    qid: QNameId,
+    ty: Persistent<Type>,
+    the_def: Defn,
+) {
+    let mutual = match tc.env.cold.mutual_block {
+        Some(m) => m,
+        None => tc.st.new_mutual_block(),
+    };
+    tc.st.add_definition(Definition {
+        name: qid,
+        ty,
+        polarity: Box::new([]),
+        arg_occurrences: Vec::new(),
+        generalized_params: Box::new([]),
+        display: Box::new([]),
+        mutual,
+        compiled_rep: None,
+        instance: None,
+        copy: false,
+        matchable: Default::default(),
+        no_compilation: false,
+        injective: false,
+        copattern_lhs: false,
+        blocked: Blocker::never(),
+        language: Language::WithoutK,
+        the_def,
+    });
+}
+
+/// One warning per data/record type recording the checks that did not run.
+///
+/// See the module header: positivity and termination are not this change's
+/// work, and *silently* not running them is what the porting rules forbid, not
+/// the not-running itself.
+pub(crate) fn warn_checks_not_run(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+    pc: PositivityCheck,
+    what: &str,
+) {
+    if pc == PositivityCheck::NoPositivityCheck {
+        // The user asked for it not to run.
+        return;
+    }
+    let range = tc.env.cold.range;
+    tc.st.warn(TCWarning {
+        range,
+        message: format!(
+            "the positivity and termination checkers have not run for the {what} {name}; \
+             its strict positivity is unverified"
+        )
+        .into(),
+    });
+}
+
+/// `propToType`: `Prop l` becomes `Type l`, everything else is unchanged.
+pub(crate) fn prop_to_type(tc: &mut Tc<'_>, s: SortId) -> SortId {
+    match tc.st.terms.sort(s) {
+        Sort::Univ(Univ::UProp, l) => {
+            tc.st
+                .terms
+                .univ_sort(Tier::Scratch, Univ::UType, l)
+        }
+        _ => s,
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkDataDef                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// `checkDataDef i name pc uc (A.DataDefParams gpars ps) cs`.
+///
+/// Assumes the *signature* has already been checked and is in the signature
+/// table as `Defn::DataOrRecSig { n_pars }` (upstream's `checkAxiom` with
+/// `kind = DataName`).
+pub fn check_data_def(
+    tc: &mut Tc<'_>,
+    i: &DefInfo,
+    name: &a::name::QName,
+    pc: PositivityCheck,
+    uc: UniverseCheck,
+    params: &a::DataDefParams,
+    cs: &[a::Constructor],
+) -> TCM<()> {
+    let qid = tc.st.terms.intern_qname(name.clone());
+    tc.trace_call(Call::CheckDataDef(qid), |tc| {
+        check_data_def_go(tc, qid, i, name, pc, uc, params, cs)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_data_def_go(
+    tc: &mut Tc<'_>,
+    qid: QNameId,
+    i: &DefInfo,
+    name: &a::name::QName,
+    pc: PositivityCheck,
+    uc: UniverseCheck,
+    params: &a::DataDefParams,
+    cs: &[a::Constructor],
+) -> TCM<()> {
+    if !params.generalized_params.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "generalized parameters of a data type (bindGeneralizedParameters)",
+        ));
+    }
+
+    // `def <- instantiateDef =<< getConstInfo name; t <- instantiateFull $ defType def`
+    let Some(did) = tc.st.def_id(qid) else {
+        return term::no_such_def(tc, name);
+    };
+    let (t, npars) = {
+        let Some(def) = tc.st.definition(did) else {
+            return term::no_such_def(tc, name);
+        };
+        let npars = match &def.the_def {
+            Defn::DataOrRecSig { n_pars } => *n_pars,
+            // Upstream `__IMPOSSIBLE__`: the signature is checked first.  Here
+            // it is reachable when a driver registers the signature as a plain
+            // axiom, so it is an error rather than a panic.
+            _ => {
+                return generic_error(
+                    tc,
+                    "the data type's signature was not registered as a DataOrRecSig",
+                )
+            }
+        };
+        (def.ty.get(), npars)
+    };
+
+    // `t <- unTelV <$> telView t`: force the `Pi` shape into view.
+    let (sig_tel, sig_core) = tele_view_m(tc, t)?;
+    let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &sig_tel, sig_core);
+    let t_persist = tc.st.terms.promote_ty(t);
+
+    let mut tel_acc = Tele::empty();
+    let (cons, has_path_cons) = bind_parameters(
+        tc,
+        npars,
+        &params.params,
+        t,
+        &mut tel_acc,
+        &mut |tc, tel, t0| {
+            // `TelV ixTel s0 = telView' t0` — the *pure* view, as upstream: the
+            // indices must be syntactically present.
+            let (ix_tel, s0) = crate::telescope::tele_view(&mut tc.st.terms, t0);
+            let nof_ixs = ix_tel.len() as u32;
+
+            let s = check_data_target_sort(tc, name, &ix_tel, nof_ixs, s0)?;
+
+            let tel_prime = hide_and_rel_tele(tc, tel);
+            let npars = tel.len() as u32;
+
+            // Change the datatype from an axiom to a datatype with no
+            // constructors, so that `constructs` can look it up.
+            let sort = store_data_sort(tc, s);
+            add_definition(
+                tc,
+                qid,
+                t_persist,
+                Defn::Datatype(Box::new(DatatypeData {
+                    n_pars: npars,
+                    n_ixs: nof_ixs,
+                    clause: None,
+                    cons: Box::new([]),
+                    sort,
+                    mutual: None,
+                    abstr: is_abstract(i),
+                    path_cons: Box::new([]),
+                    transp: None,
+                })),
+            );
+
+            // Check the types of the constructors.
+            let mut cons: Vec<QNameId> = Vec::with_capacity(cs.len());
+            let mut has_path = false;
+            for c in cs {
+                let (cq, kind) = check_constructor(tc, qid, uc, &tel_prime, s, c)?;
+                has_path |= kind == IsPathCons::PathCons;
+                cons.push(cq);
+            }
+
+            // The interval universe does not contain data types; nor do
+            // `SizeUniv`, `LockUniv`, `LevelUniv`.
+            check_data_sort(tc, name, s)?;
+
+            if WITHOUT_K && uc != UniverseCheck::NoUniverseCheck {
+                // `Prop l` is widened to `Type l` first, as upstream does.
+                let s_pt = prop_to_type(tc, s);
+                check_index_sorts(tc, s_pt, &ix_tel)?;
+            }
+
+            Ok((cons, has_path))
+        },
+    )?;
+
+    if has_path_cons {
+        return Err(TCErr::NotImplemented(
+            "higher inductive type (the Kan operations defineTranspIx/defineTranspFun are \
+             not ported, so the path constructor's equations would not hold)",
+        ));
+    }
+
+    // Add the constructors.  Journaled, so a rollback restores the empty list.
+    let Some(did) = tc.st.def_id(qid) else {
+        return crate::monad::base::impossible();
+    };
+    tc.st
+        .patch_defn(did, DefnPatch::DataCons(cons.into_boxed_slice()));
+
+    warn_checks_not_run(tc, name, pc, "data type");
+    Ok(())
+}
+
+/// The sort-of-the-data-type half of `checkDataDef`:
+///
+/// ```haskell
+/// s <- newSortMetaBelowInf
+/// catchError_ (addContext ixTel $ equalType s0 $ raise nofIxs $ sort s) $ \err ->
+///   if any (`freeIn` s0) [0..nofIxs-1] then typeError $ SortCannotDependOnItsIndex name t0
+///   else throwError err
+/// reduce s
+/// ```
+///
+/// The meta is created *outside* the index telescope on purpose: that is what
+/// makes the equality fail when the sort depends on an index (Agda issue #2290).
+fn check_data_target_sort(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+    ix_tel: &Telescope,
+    nof_ixs: u32,
+    s0: Type,
+) -> TCM<SortId> {
+    // `newSortMetaBelowInf`: the "below Inf" refinement is not ported, so this
+    // is `newSortMeta`.  The difference can only let a sort solve *higher*, and
+    // `check_data_sort` admits `Inf` anyway.
+    let s = crate::meta_vars::new_sort_meta(tc)?;
+    let r = add_context_tele_anon(tc, &ix_tel.entries, |tc| {
+        let s_raised = if nof_ixs == 0 {
+            s
+        } else {
+            let rho = crate::substitute::raise_s(&mut tc.st.terms, nof_ixs);
+            crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s)
+        };
+        let rhs = sort_as_type(tc, s_raised);
+        crate::conversion::equal_type(tc, s0, rhs)
+    });
+    if let Err(e) = r {
+        let depends = (0..nof_ixs).any(|k| crate::free::free_in(&tc.st.terms, k, &s0));
+        if depends {
+            return generic_error(
+                tc,
+                format!("The sort of {name} cannot depend on its indices"),
+            );
+        }
+        return Err(e);
+    }
+    Ok(crate::conversion::sorts::reduce_sort(tc, s)?.ignore())
+}
+
+/* -------------------------------------------------------------------------- */
+/* bindParameters                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// `bindParameters npars ps t ret`.
+///
+/// Hidden parameters may be omitted at the definition site, so the bindings the
+/// user wrote are matched against the *signature's* domains rather than counted.
+///
+/// # Deviation from the Haskell original
+///
+/// The telescope is accumulated on the way *in* (`acc`) rather than rebuilt on
+/// the way out.  `Tele` is a flat `Vec` whose entry `j` is valid under `j`
+/// binders, which is exactly the context each domain is already in, so
+/// upstream's `ExtendTel a (tel <$ b)` reconstruction is unnecessary.
+pub(crate) fn bind_parameters<R>(
+    tc: &mut Tc<'_>,
+    npars: u32,
+    ps: &[a::LamBinding],
+    t: Type,
+    acc: &mut Telescope,
+    k: &mut dyn FnMut(&mut Tc<'_>, &Telescope, Type) -> TCM<R>,
+) -> TCM<R> {
+    if npars == 0 {
+        if !ps.is_empty() {
+            return generic_error(tc, "Unexpected parameter");
+        }
+        return k(tc, acc, t);
+    }
+
+    // The signature's next domain.  `bind_parameters` is only ever called on a
+    // type whose leading `Pi`s have already been brought into view.
+    let Term::Pi(dom, cod) = tc.st.terms.term(t.term) else {
+        // Upstream `__IMPOSSIBLE__` for `npars > 0` with no `Pi` left.
+        return generic_error(
+            tc,
+            "the data type's signature has fewer parameters than its definition",
+        );
+    };
+
+    let Some((par, rest)) = ps.split_first() else {
+        // No more user bindings: only hidden parameters may be omitted.
+        let dh = {
+            let info = tc.st.terms.dom(dom).info;
+            tc.st.terms.arg_info(info).hiding
+        };
+        if common::visible(&dh) {
+            return generic_error(tc, "Expected binding for parameter");
+        }
+        return bind_parameter(tc, npars, ps, cod.name, None, dom, cod, acc, k);
+    };
+
+    let arg = match par {
+        a::LamBinding::DomainFull(tb) => match &**tb {
+            a::TypedBinding::TBind(_) => {
+                return generic_error(
+                    tc,
+                    "Unexpected type signature for parameter (the parameter types come from \
+                     the data signature)",
+                )
+            }
+            // Upstream `__IMPOSSIBLE__`.
+            a::TypedBinding::TLet(_) => return crate::monad::base::impossible(),
+        },
+        a::LamBinding::DomainFree(f) => &f.binder,
+    };
+
+    if !common::noinline_eq_modality(&arg.info.modality, &common::default_modality()) {
+        return generic_error(tc, "Unexpected modality annotation in parameter");
+    }
+
+    // `insertImplicit arg (telToList tel)`, specialised to the single domain we
+    // are looking at.  `Agda.TypeChecking.Implicit` is not ported; the four
+    // outcomes are spelled out.
+    let (dh, dname) = {
+        let d = *tc.st.terms.dom(dom);
+        let info = tc.st.terms.arg_info(d.info);
+        (info.hiding, d.name)
+    };
+    let ah = arg.info.hiding;
+    match arg.thing.name.as_ref() {
+        // `{x = y}`: the name must match this domain's, or hidden domains are
+        // skipped until it does.
+        Some(n) => {
+            let want = n.thing.thing;
+            let have = tc.st.terms.named_name(dname).map(|nn| nn.thing.thing);
+            if have == Some(want) {
+                let bn = arg.thing.thing.name.un_bind();
+                let (x, xid) = (agda_utils::intern(&bn.to_arg_name()), bn.id);
+                return bind_parameter(tc, npars, rest, x, Some(xid), dom, cod, acc, k);
+            }
+            if common::not_visible(&dh) {
+                return bind_parameter(tc, npars, ps, cod.name, None, dom, cod, acc, k);
+            }
+            generic_error(tc, format!("No parameter of name {want}"))
+        }
+        None => {
+            if common::same_hiding(&dh, &ah) {
+                let bn = arg.thing.thing.name.un_bind();
+                let (x, xid) = (agda_utils::intern(&bn.to_arg_name()), bn.id);
+                return bind_parameter(tc, npars, rest, x, Some(xid), dom, cod, acc, k);
+            }
+            if common::not_visible(&dh) && common::visible(&ah) {
+                // `ImpInsert`: skip the hidden domain, keep the binding.
+                return bind_parameter(tc, npars, ps, cod.name, None, dom, cod, acc, k);
+            }
+            // `BadImplicits`: e.g. `{x}` against a visible domain.
+            generic_error(tc, "Unexpected parameter")
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bind_parameter<R>(
+    tc: &mut Tc<'_>,
+    npars: u32,
+    ps: &[a::LamBinding],
+    x: Symbol,
+    // `None` for a parameter the user omitted at the definition site: upstream
+    // invents the name with `freshName_`, so nothing can resolve to it, but it
+    // still occupies a de Bruijn slot.
+    xid: Option<a::name::NameId>,
+    dom: DomId,
+    cod: Abs<Type>,
+    acc: &mut Telescope,
+    k: &mut dyn FnMut(&mut Tc<'_>, &Telescope, Type) -> TCM<R>,
+) -> TCM<R> {
+    acc.extend(x, dom);
+    let body = term::body_of(tc, cod);
+    add_context_var(tc, xid, CxEntry { name: x, dom }, |tc| {
+        bind_parameters(tc, npars - 1, ps, body, acc, k)
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkDataSort, forceSort                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `checkDataSort`: does the target universe admit data type definitions?
+pub fn check_data_sort(tc: &mut Tc<'_>, name: &a::name::QName, s: SortId) -> TCM<()> {
+    let b = crate::conversion::sorts::reduce_sort(tc, s)?;
+    let blocker = b.blocker();
+    let s = b.ignore();
+    let no = |tc: &mut Tc<'_>, what: &str| -> TCM<()> {
+        generic_error(
+            tc,
+            format!("The sort {what} does not admit data or record declarations ({name})"),
+        )
+    };
+    match tc.st.terms.sort(s) {
+        Sort::Univ(..) | Sort::Inf(..) | Sort::DefS(..) => Ok(()),
+        Sort::SizeUniv => no(tc, "SizeUniv"),
+        Sort::LockUniv => no(tc, "LockUniv"),
+        Sort::LevelUniv => no(tc, "LevelUniv"),
+        Sort::IntervalUniv => no(tc, "IntervalUniv"),
+        // Upstream postpones with a `CheckDataSort` constraint.  There is no
+        // such constraint here, so a blocked sort is a pattern violation: the
+        // caller retries or reports, never accepts.
+        Sort::MetaS(m, _) => {
+            let b = if blocker.is_never() {
+                Blocker::UnblockOnMeta(m)
+            } else {
+                blocker
+            };
+            crate::monad::base::pattern_violation(b)
+        }
+        // `PiSort`/`FunSort`/`UnivSort`/`DummyS` are `__IMPOSSIBLE__` upstream
+        // because the sort has been reduced; report rather than panic.
+        _ => Err(TCErr::NotImplemented(
+            "a data or record type whose sort does not reduce to a universe",
+        )),
+    }
+}
+
+/// `forceSort`: make a type into a sort, inventing one if necessary.
+pub fn force_sort(tc: &mut Tc<'_>, t: Type) -> TCM<SortId> {
+    let v = crate::reduce::reduce(tc, t.term)?;
+    if let Term::Sort(s) = tc.st.terms.term(v) {
+        return Ok(s);
+    }
+    let s = crate::meta_vars::new_sort_meta(tc)?;
+    let rhs = sort_as_type(tc, s);
+    crate::conversion::equal_type(
+        tc,
+        Type {
+            sort: t.sort,
+            term: v,
+        },
+        rhs,
+    )?;
+    Ok(s)
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkConstructor                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `checkConstructor d uc tel nofIxs s con`.
+///
+/// Returns the constructor's interned name and whether it is a path
+/// constructor.
+pub fn check_constructor(
+    tc: &mut Tc<'_>,
+    d: QNameId,
+    uc: UniverseCheck,
+    tel: &Telescope,
+    s: SortId,
+    con: &a::Constructor,
+) -> TCM<(QNameId, IsPathCons)> {
+    match con {
+        a::Declaration::ScopedDecl(sd) if sd.decls.len() == 1 => {
+            let inner = sd.decls.clone().into_vec();
+            check_constructor(tc, d, uc, tel, s, &inner[0])
+        }
+        a::Declaration::Axiom(ax) => {
+            let cq = tc.st.terms.intern_qname(ax.name.clone());
+            tc.trace_call(Call::CheckConstructor(cq), |tc| {
+                check_constructor_go(tc, d, cq, uc, tel, s, ax)
+            })
+        }
+        // Upstream `__IMPOSSIBLE__`: constructors are axioms.
+        _ => Err(TCErr::NotImplemented(
+            "a data constructor that is not a plain type signature",
+        )),
+    }
+}
+
+fn check_constructor_go(
+    tc: &mut Tc<'_>,
+    d: QNameId,
+    cq: QNameId,
+    uc: UniverseCheck,
+    tel: &Telescope,
+    s: SortId,
+    ax: &a::decl::Axiom,
+) -> TCM<(QNameId, IsPathCons)> {
+    // `unless (isRelevant ai) __IMPOSSIBLE__`.
+    //
+    // Upstream can assert this because `ConcreteToAbstract` has already
+    // *repaired* an irrelevant constructor, emitting the `FixingRelevance`
+    // warning (`test/Succeed/IrrelevantConstructor.agda` is exactly that, and
+    // `agda` 2.9.0 accepts it).  The port's `scope_check_*` does not repair,
+    // so the repair happens here: warn, and carry on as if the annotation had
+    // been `relevant`.  Nothing downstream reads the constructor's own
+    // `ArgInfo` — `Definition` has no `defArgInfo` field — so "carry on" is
+    // literally "ignore", which is what the repair amounts to.
+    if !common::usable_relevance(&ax.arg_info.modality.relevance) {
+        let range = tc.env.cold.range;
+        let n = tc.st.terms.qname(cq).clone();
+        tc.st.warn(TCWarning {
+            range,
+            message: format!("Ignoring irrelevance annotation on constructor {n}").into(),
+        });
+    }
+
+    // `checkConstructorType e d`.
+    let (t, is_path_cons) = check_constructor_type(tc, d, &ax.ty)?;
+
+    // `arity <- applyQuantityToJudgement ai $ fitsIn IsData c uc forcedArgs t s`.
+    let q = ax.arg_info.modality.quantity.clone();
+    let arity = crate::rules::modality::apply_quantity_to_judgement(tc, &q, |tc| {
+        fits_in(tc, DataOrRecord::IsData, cq, uc, &[], t, s)
+    })?;
+
+    // `telePi tel t`: put the parameters back on.
+    let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, tel, t);
+    let full = tc.st.terms.promote_ty(full);
+
+    // `conFields` is for record constructors; `defineProjections` is parked, so
+    // `conProj` is `None`.
+    let src_con = tc.st.terms.intern_con_head(ConHead {
+        name: cq,
+        data_record: DataOrRecord::IsData,
+        inductive: Induction::Inductive,
+        fields: Box::new([]),
+    });
+
+    add_definition(
+        tc,
+        cq,
+        full,
+        Defn::Constructor(Box::new(ConstructorData {
+            n_pars: tel.len() as u32,
+            arity,
+            src_con,
+            data_name: d,
+            abstr: IsAbstract::ConcreteDef,
+            inductive: Induction::Inductive,
+            comp: None,
+            proj: None,
+            forced: vec![IsForced::NotForced; arity as usize].into_boxed_slice(),
+            erased: None,
+            erasure: false,
+        })),
+    );
+
+    Ok((cq, is_path_cons))
+}
+
+/// `checkConstructorType e d`, from `checkConstructor`'s `where` clause.
+fn check_constructor_type(tc: &mut Tc<'_>, d: QNameId, e: &a::Expr) -> TCM<(Type, IsPathCons)> {
+    match term::scoped_expr(e) {
+        a::Expr::Generalized(_) => Err(TCErr::NotImplemented(
+            "a data constructor whose type generalises (generalizeType')",
+        )),
+        e => {
+            let t = crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, e))?;
+            let n = tc.env.context.len();
+            let is_path = constructs(tc, n, 0, t, d)?;
+            Ok((t, is_path))
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* constructs                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// `constructs nofPars nofExtraVars t q`: does `t` end in an application of the
+/// data type `q` to its parameters?
+///
+/// # Deviation from the Haskell original
+///
+/// The `MetaV` arm — where the target is still a meta and upstream builds
+/// `q pars ?ixs` and unifies — is not ported: it needs `newArgsMeta`, which is
+/// not in this wave.  A constructor whose target type is a bare meta is
+/// reported, never accepted.
+pub fn constructs(
+    tc: &mut Tc<'_>,
+    nof_pars: u32,
+    nof_extra_vars: u32,
+    t: Type,
+    q: QNameId,
+) -> TCM<IsPathCons> {
+    constr_t(tc, nof_pars, nof_extra_vars, t, q)
+}
+
+fn constr_t(tc: &mut Tc<'_>, nof_pars: u32, n: u32, t: Type, q: QNameId) -> TCM<IsPathCons> {
+    crate::conversion::deeper(tc, "constructs", |tc| {
+        let v = crate::reduce::reduce(tc, t.term)?;
+        match tc.st.terms.term(v) {
+            Term::Pi(dom, cod) => {
+                // `Pi _ (NoAbs _ b) -> constrT n b`: a `NoAbs` body already
+                // lives in the *outer* context, so it is neither raised (as
+                // `term::body_of` would) nor counted as a proper argument.
+                if cod.is_no_abs() {
+                    return constr_t(tc, nof_pars, n, cod.body, q);
+                }
+                let body = cod.body;
+                add_context_var(
+                    tc,
+                    None,
+                    CxEntry {
+                        name: cod.name,
+                        dom,
+                    },
+                    |tc| constr_t(tc, nof_pars, n + 1, body, q),
+                )
+            }
+            Term::Def(f, _) if f == q => {
+                let es: Vec<Elim> = tc.st.terms.spine(v).to_vec();
+                let Some(vs) = crate::conversion::all_apply_elims(&es) else {
+                    return generic_error(
+                        tc,
+                        "the constructor's target is the data type eliminated by a projection",
+                    );
+                };
+                let npars = (nof_pars as usize).min(vs.len());
+                check_params(tc, n, &vs[..npars])?;
+                Ok(IsPathCons::PointCons)
+            }
+            Term::MetaV(..) => Err(TCErr::NotImplemented(
+                "a data constructor whose target type is an unsolved metavariable",
+            )),
+            _ => generic_error(
+                tc,
+                "The target of a constructor must be an application of its data type",
+            ),
+        }
+    })
+}
+
+/// `checkParams n vs`: the constructor's parameter arguments must be exactly
+/// the parameter variables, in order.
+fn check_params(
+    tc: &mut Tc<'_>,
+    n: u32,
+    vs: &[(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let nvs = vs.len() as u32;
+    // `ps = reverse $ take nvs [n..]`
+    for (k, (info, v)) in vs.iter().enumerate() {
+        if common::is_irrelevant(&tc.st.terms.arg_info(*info).modality) {
+            continue;
+        }
+        let i = n + nvs - 1 - k as u32;
+        let Some(ty) = crate::conversion::elims::type_of_bv_shifted(tc, i) else {
+            return generic_error(
+                tc,
+                "the constructor applies its data type to more arguments than it has parameters",
+            );
+        };
+        let var = tc.st.terms.var(Tier::Scratch, i, &[]);
+        crate::conversion::equal_term(tc, ty, *v, var)?;
+    }
+    Ok(())
+}
+
+/* -------------------------------------------------------------------------- */
+/* fitsIn                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `fitsIn dataOrRecord con uc forceds conT s`: do the constructor's arguments
+/// fit inside the sort of the data/record type?  Returns the arity.
+///
+/// # Deviation from the Haskell original
+///
+/// * The `--polarity` `checkInternal` re-check of every argument type is
+///   omitted: `CheckInternal.hs` is not ported and the option is off by
+///   default.
+/// * `pathViewAsPi` is not ported, so a `Path`-shaped argument is not peeled;
+///   it falls through to the base case, which is the stricter branch.
+/// * `fitSort` upstream catches the failure and turns it into a
+///   `ConstructorDoesNotFitInData` warning that `errorWarnings` promotes.  Here
+///   it is an error directly, which is the same verdict by a shorter route.
+pub fn fits_in(
+    tc: &mut Tc<'_>,
+    data_or_record: DataOrRecord<()>,
+    con: QNameId,
+    uc: UniverseCheck,
+    forceds: &[IsForced],
+    con_t: Type,
+    s: SortId,
+) -> TCM<u32> {
+    if WITHOUT_K {
+        // `q <- viewTC eQuantityZeroHardCompile
+        //  applyPolarityToContext (withStandardLock UnusedPolarity) $
+        //    usableAtModality' (Just s) ConstructorType (setQuantity q unitModality) (unEl conT)`
+        //
+        // `eQuantityZeroHardCompile` is `zeroQuantity` in hard compile-time
+        // mode and `eQuantity` otherwise.  Hard compile-time mode is entered
+        // exactly when the constructor is erased, and the caller has already
+        // run `applyQuantityToJudgement` with the constructor's own quantity,
+        // so `eQuantity` here already holds the value upstream would compute.
+        let mut m = common::unit_modality();
+        m.quantity = tc.env.cold.modality.quantity.clone();
+        usable_at_modality(tc, con, &m, con_t.term)?;
+    }
+    // To allow propositional squash in *data* constructors, `Prop ℓ` becomes
+    // `Set ℓ` for the purpose of the sort check.  This would be invalid for a
+    // record constructor, which can unsquash by projecting.
+    let s_target = if data_or_record == DataOrRecord::IsData {
+        prop_to_type(tc, s)
+    } else {
+        s
+    };
+    fits_in_go(tc, uc, forceds, con_t, s_target)
+}
+
+fn fits_in_go(
+    tc: &mut Tc<'_>,
+    uc: UniverseCheck,
+    forceds: &[IsForced],
+    t: Type,
+    s: SortId,
+) -> TCM<u32> {
+    crate::conversion::deeper(tc, "fitsIn", |tc| {
+        let v = crate::reduce::reduce(tc, t.term)?;
+        let Term::Pi(dom, cod) = tc.st.terms.term(v) else {
+            fit_sort(tc, t.sort, s)?;
+            return Ok(0);
+        };
+        let (forced, forceds2) = match forceds.split_first() {
+            Some((f, r)) => (*f, r),
+            None => (IsForced::NotForced, &[] as &[IsForced]),
+        };
+        if forced == IsForced::NotForced && uc != UniverseCheck::NoUniverseCheck {
+            let ds = dom_sort_of(tc, dom);
+            let sa = crate::conversion::sorts::reduce_sort(tc, ds)?.ignore();
+            if !matches!(tc.st.terms.sort(sa), Sort::SizeUniv) {
+                fit_sort(tc, sa, s)?;
+            }
+        }
+        let body = term::body_of(tc, cod);
+        let n = add_context_var(
+            tc,
+            None,
+            CxEntry {
+                name: cod.name,
+                dom,
+            },
+            |tc| {
+                let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+                let s = crate::substitute::apply_subst_sort(
+                    &mut tc.st.terms,
+                    Tier::Scratch,
+                    rho,
+                    s,
+                );
+                fits_in_go(tc, uc, forceds2, body, s)
+            },
+        )?;
+        Ok(n + 1)
+    })
+}
+
+fn fit_sort(tc: &mut Tc<'_>, sa: SortId, s: SortId) -> TCM<()> {
+    crate::conversion::sorts::leq_sort(tc, sa, s)
+}
+
+/// `checkIndexSorts`: with `--without-K`, the index sorts must fit in the data
+/// type's sort.
+pub fn check_index_sorts(tc: &mut Tc<'_>, s: SortId, tel: &Telescope) -> TCM<()> {
+    let Some((e, rest)) = tel.entries.split_first() else {
+        return Ok(());
+    };
+    let sa = dom_sort_of(tc, e.dom);
+    if !matches!(tc.st.terms.sort(sa), Sort::SizeUniv) {
+        crate::conversion::sorts::leq_sort(tc, sa, s)?;
+    }
+    // `underAbstraction a tel' $ checkIndexSorts (raise 1 s)`: the *context*
+    // has to grow too, or entry `j + 1`'s free variables index nothing.
+    let rest = Tele {
+        entries: rest.to_vec(),
+    };
+    let (name, dom) = (e.name, e.dom);
+    add_context_var(tc, None, CxEntry { name, dom }, |tc| {
+        let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+        let s = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s);
+        check_index_sorts(tc, s, &rest)
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* isCoinductive                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `isCoinductive t`: `None` when the answer cannot be determined.
+pub fn is_coinductive(tc: &mut Tc<'_>, t: Type) -> TCM<Option<bool>> {
+    let v = crate::reduce::reduce(tc, t.term)?;
+    match tc.st.terms.term(v) {
+        Term::Def(q, _) => {
+            let Some(did) = tc.st.def_id(q) else {
+                return Ok(None);
+            };
+            let Some(def) = tc.st.definition(did) else {
+                return Ok(None);
+            };
+            Ok(match &def.the_def {
+                Defn::Axiom { .. } | Defn::Datatype(_) => Some(false),
+                Defn::Record(r) => Some(r.induction == Some(Induction::CoInductive)),
+                _ => None,
+            })
+        }
+        Term::Pi(..) | Term::Sort(_) => Ok(Some(false)),
+        _ => Ok(None),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* usableAtModality — this is `TypeChecking/Irrelevance.hs`                   */
+/* -------------------------------------------------------------------------- */
+
+/// `usableAtModality' (Just s) why mod t`, specialised to what [`fits_in`] needs.
+///
+/// # This belongs in `TypeChecking/Irrelevance.hs`, not here
+///
+/// `usableMod` is a whole-module concern with a dozen instances upstream.  It
+/// lives in `rules/data.rs` because [`fits_in`] is its only ported caller and
+/// because `rules/modality.rs` and `monad/` are outside this change's blast
+/// radius.  **Move it to `crates/agda-tc/src/irrelevance.rs`** the moment
+/// `Rules/LHS.hs` or a second caller needs it.
+///
+/// # Where it is weaker than upstream, and why that direction is chosen
+///
+/// `modalityOfConst f = getModality <$> getConstInfo f` reads `defArgInfo`, a
+/// field `monad/state.rs`'s `Definition` does not have.  A `Def`/`Con`/`Proj`
+/// head is therefore treated as `defaultModality`, i.e. always usable, which is
+/// an over-acceptance.  It is the **one interface request this file has for
+/// whoever owns `monad/state.rs`**: `Definition` needs upstream's `defArgInfo`.
+/// The `Var` case — the one `Fail/Issue5434-3.agda` turns on — is exact.
+pub fn usable_at_modality(
+    tc: &mut Tc<'_>,
+    what: QNameId,
+    m: &Modality,
+    t: TermId,
+) -> TCM<()> {
+    if !tc.st.policy().modalities {
+        return Ok(());
+    }
+    if usable_mod(tc, m, t)? {
+        return Ok(());
+    }
+    let name = tc.st.terms.qname(what).clone();
+    generic_error(
+        tc,
+        format!("The type of {name} is not usable at the required modality"),
+    )
+}
+
+fn usable_mod(tc: &mut Tc<'_>, m: &Modality, u: TermId) -> TCM<bool> {
+    crate::conversion::deeper(tc, "usableMod", |tc| {
+        let node = tc.st.terms.term(u);
+        let es: Vec<Elim> = tc.st.terms.spine(u).to_vec();
+        match node {
+            Term::Var(i, _) => {
+                let Some(d) = crate::conversion::elims::dom_of_bv(tc, i) else {
+                    return Ok(true);
+                };
+                let imod = {
+                    let info = tc.st.terms.dom(d).info;
+                    tc.st.terms.arg_info(info).modality.clone()
+                };
+                if !common::more_usable_modality(&imod, m) {
+                    return Ok(false);
+                }
+                usable_mod_elims(tc, m, &es)
+            }
+            // See the doc comment: `defArgInfo` is not in `Definition`, so a
+            // definition head's own modality is assumed default.
+            Term::Def(..) | Term::Con(..) => usable_mod_elims(tc, m, &es),
+            Term::Lit(_) | Term::Level(_) | Term::Dummy(..) | Term::Sort(_) => Ok(true),
+            Term::Lam(info, b) => {
+                let ai = tc.st.terms.arg_info(info).clone();
+                let ds = tc
+                    .st
+                    .terms
+                    .dummy_s(Tier::Scratch, agda_utils::intern("usableMod"));
+                let dv = tc
+                    .st
+                    .terms
+                    .dummy(Tier::Scratch, agda_utils::intern("usableMod"), &[]);
+                let d = term::mk_dom(tc, &ai, Type { sort: ds, term: dv });
+                add_context_var(
+                    tc,
+                    None,
+                    CxEntry {
+                        name: b.name,
+                        dom: d,
+                    },
+                    |tc| usable_mod(tc, m, b.body),
+                )
+            }
+            Term::Pi(dom, cod) => {
+                let dmod = {
+                    let info = tc.st.terms.dom(dom).info;
+                    tc.st.terms.arg_info(info).modality.clone()
+                };
+                // `domMod = mapQuantity (composeQuantity (getQuantity a)) .
+                //           mapCohesion (composeCohesion (getCohesion a)) .
+                //           mapModalPolarity (composePolarity (getModalPolarity a)) $ mod`
+                let dom_mod = Modality {
+                    relevance: m.relevance.clone(),
+                    quantity: common::compose_quantity(&dmod.quantity, &m.quantity),
+                    cohesion: common::compose_cohesion(dmod.cohesion, m.cohesion),
+                    polarity: common::compose_polarity(dmod.polarity, m.polarity),
+                };
+                let dt = term::dom_type(tc, dom);
+                if !usable_mod(tc, &dom_mod, dt.term)? {
+                    return Ok(false);
+                }
+                let body = term::body_of(tc, cod);
+                add_context_var(
+                    tc,
+                    None,
+                    CxEntry {
+                        name: cod.name,
+                        dom,
+                    },
+                    |tc| usable_mod(tc, m, body.term),
+                )
+            }
+            Term::MetaV(mv, _) => {
+                // Upstream blocks on the meta if the head is still a meta after
+                // instantiation.  Blocking is the sound answer: never accept.
+                let v = crate::reduce::instantiate(tc, u)?;
+                if matches!(tc.st.terms.term(v), Term::MetaV(..)) {
+                    return crate::monad::base::pattern_violation(Blocker::UnblockOnMeta(mv));
+                }
+                usable_mod(tc, m, v)
+            }
+            Term::DontCare(v) => usable_mod(tc, m, v),
+        }
+    })
+}
+
+fn usable_mod_elims(tc: &mut Tc<'_>, m: &Modality, es: &[Elim]) -> TCM<bool> {
+    for e in es {
+        match *e {
+            Elim::Apply(info, v) => {
+                let amod = tc.st.terms.arg_info(info).modality.clone();
+                let m2 = common::compose_modality(m, &amod);
+                if !usable_mod(tc, &m2, v)? {
+                    return Ok(false);
+                }
+            }
+            // `modalityOfConst p`; see the doc comment on [`usable_at_modality`].
+            Elim::Proj(..) => {}
+            Elim::IApply(_, _, v) => {
+                if !usable_mod(tc, m, v)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests, and the measuring driver for data and record definitions            */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests;
