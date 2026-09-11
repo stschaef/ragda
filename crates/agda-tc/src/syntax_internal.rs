@@ -41,6 +41,9 @@
 //! * `ArgInfo`, `Literal`, `ConHead`, `NamedName` and `PatternInfo` are
 //!   *interned* and referred to by 4-byte ids.  A whole development contains a
 //!   few dozen distinct `ArgInfo` values.
+//! * `QName` is interned too, as [`QNameId`] into [`QNames`].  The syntax
+//!   `QName` is a whole `ModuleName` plus a `Name` and cannot be four bytes;
+//!   see [`QNameId`] and `docs/RECONCILE.md` item 14.
 //! * `argInfoFreeVariables` is not consulted: the arena caches a free-variable
 //!   bound per node (see [`Terms::loose`]), which subsumes it and is available
 //!   for every node rather than only for domains.
@@ -78,21 +81,36 @@
 //! a reconciliation pass fixes up any mismatch, and each item is used at the
 //! path the naming table in `PORTING.md` dictates.
 //!
-//! From `agda_syntax::abstract_syntax::name`:
-//! `QName` (**must be a 4-byte `Copy` handle**, see the `const _` assertion
-//! below, with `QName::from_raw(u32)` / `QName::to_raw() -> u32`), `ModuleName`.
+//! From `agda_syntax::abstract_syntax::name`: `QName` (`Clone + Eq + Hash`,
+//! compared by identity) and `ModuleName`.  A `QName` there is a `ModuleName`
+//! plus a `Name`, and is *not* a handle: scope checking and printing need
+//! every part of it.  The internal syntax therefore names definitions by
+//! [`QNameId`], a four-byte index into [`QNames`], and calls [`QNames::qname`]
+//! when it needs the record back.
 //!
 //! From `agda_syntax::common`: `Arg<A>`, `NamedArg<A>`, `ArgInfo` (`Clone +
 //! PartialEq`; its `FreeVariables` field is not read here), `NamedName`,
-//! `Hiding`, `Origin`, `ProjOrigin` (`Copy`), `ConOrigin` (`Copy`, with a
-//! 6-bit `from_raw`/`to_raw`), `Induction`, `DataOrRecord`, `Catchall`,
-//! `ExpandedEllipsis`, `MetaId` and `ProblemId` (both newtypes over `u32`
-//! with `from_raw`/`to_raw`; `MetaId`s are allocated densely, which the meta
-//! store relies on).
+//! `Hiding`, `Origin`, `ProjOrigin` (`Copy`), `ConOrigin` (`Copy`),
+//! `Induction`, `DataOrRecord`, `Catchall`, `ExpandedEllipsis`, `MetaId` and
+//! `ProblemId`.
+//!
+//! This contract was written before those modules landed and predicted a
+//! narrower shape for three of them.  What was actually ported is upstream's
+//! shape, and the arena adapts:
+//!
+//! * `ConOrigin` is a plain five-variant fieldless enum, not a newtype with
+//!   `from_raw`/`to_raw`.  The node encoding is local to this module: see
+//!   [`con_info`].
+//! * `MetaId` is upstream's `{ id: u64, module: ModuleNameHash }`, not a `u32`
+//!   newtype, so it does not fit a node field.  It is interned like `QName`:
+//!   see [`MetaIdx`] and [`MetaIds`].
+//! * `ProblemId` is used only outside the arena ([`Blocker`]), so its
+//!   representation does not matter here.
 //!
 //! From `agda_syntax::literal`: `Literal`.
 //! From `agda_syntax::position`: `Range`.
-//! From `agda_utils`: `Symbol` (with `from_raw`/`to_raw`).
+//! From `agda_utils`: `Symbol` (a `u32` newtype, with
+//! `Symbol::index`/`Symbol::from_index`).
 //!
 //! # Note on module placement
 //!
@@ -105,18 +123,22 @@
 use agda_syntax::abstract_syntax::name::{ModuleName, QName};
 use agda_syntax::common::{
     Arg, ArgInfo, Catchall, ConOrigin, DataOrRecord, ExpandedEllipsis, Induction, MetaId, NamedArg,
-    NamedName, ProblemId, ProjOrigin,
+    NamedName, PatternOrCopattern, ProblemId, ProjOrigin,
 };
 use agda_syntax::literal::Literal;
 use agda_syntax::position::Range;
 use agda_utils::Symbol;
 use std::num::NonZeroU32;
 
-/// `QName` appears in every [`Term::Def`], [`Term::Con`] and [`Elim::Proj`].
-/// The node layout budgets four bytes for it.  If this assertion fires, the
-/// internal syntax has silently doubled in size: intern `QName` behind a
-/// 4-byte handle rather than widening the node.
-const _: () = assert!(std::mem::size_of::<QName>() == 4);
+/// [`QNameId`] appears in every [`Term::Def`], [`Term::Con`] and
+/// [`Elim::Proj`].  The node layout budgets four bytes for it.  If this
+/// assertion fires, the internal syntax has silently doubled in size.
+///
+/// The assertion used to be on `agda_syntax::abstract_syntax::name::QName`
+/// itself.  That name is 320 bytes and stays that way — see [`QNameId`] — so
+/// the four-byte requirement moved onto the handle, which is where
+/// `docs/RECONCILE.md` item 14 puts it.
+const _: () = assert!(std::mem::size_of::<QNameId>() == 4);
 
 /* -------------------------------------------------------------------------- */
 /* Handles                                                                    */
@@ -177,6 +199,34 @@ node_handle! {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct DomId(pub u32);
 
+/// An interned `QName`: the four-byte handle by which the internal syntax
+/// names a definition, a constructor or a projection.  Resolved through
+/// [`QNames::qname`].
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `Term` carries `Agda.Syntax.Abstract.Name.QName` — a
+/// `ModuleName` and a `Name` — by value.  Ported faithfully, that record is
+/// 320 bytes: a `Name` embeds two whole concrete names and a `Fixity'`, and
+/// scope checking and printing need all of it.  Shrinking it would cost the
+/// front end more than it saves the back end, so the two layers keep the
+/// representation each needs and the type checker interns instead
+/// (`docs/TYPECHECKER-DESIGN.md` §1.9, `docs/RECONCILE.md` item 14).
+///
+/// Interning is exact rather than approximate, because upstream's `Eq QName`
+/// already looks only at the `NameId`: two `QName`s are equal exactly when
+/// they denote the same definition, so equal names always get the same id and
+/// `==` on ids *is* upstream's `==` on names — one integer compare in the hot
+/// path of every `Def`/`Con`/`Proj` comparison.
+///
+/// One caveat: [`Ord`] here is the order names were first interned in, not
+/// upstream's order by `NameId`.  That is fine for the canonical forms that
+/// need only *a* total order ([`BlockerSet`], sorted branch tables), but
+/// anything reporting names in a user-visible order must resolve through
+/// [`QNames::qname`] and compare the records.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct QNameId(pub u32);
+
 /// An interned `ConHead`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ConHeadId(pub u32);
@@ -209,6 +259,27 @@ pub struct PatternInfoId(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct SubstId(pub u32);
 
+/// An interned `MetaId`: the four-byte handle a `MetaV`/`MetaS` node stores.
+///
+/// # Deviation from the Haskell original
+///
+/// `docs/TYPECHECKER-DESIGN.md` (the summary table, and §3.1) assumes metas
+/// are named by a dense `u32`, which is what makes them a node field and the
+/// meta store a `Vec`.  `agda_syntax::common::MetaId`, however, is the
+/// faithful port of upstream's `MetaId { metaId :: !Word64, metaModule ::
+/// !ModuleNameHash }` — twelve bytes of payload, dense only *within* one
+/// module, exactly as §3.1's `local`/`remote` split describes.  A `u32` node
+/// field cannot round-trip that.
+///
+/// So `MetaId` is interned, in the same way and for the same reason as
+/// [`QNameId`]: the node holds a [`MetaIdx`], [`MetaIds`] holds the record,
+/// and [`Terms::term`] resolves one to the other so that the *view* still
+/// carries upstream's `MetaId`.  Blockers, the meta store and everything else
+/// outside the arena keep using `MetaId` and are unaffected, which also keeps
+/// `Ord` on metas upstream's order rather than interning order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct MetaIdx(pub u32);
+
 impl NamedNameId {
     /// `Nothing`.
     pub const NONE: NamedNameId = NamedNameId(0);
@@ -228,6 +299,167 @@ impl SubstId {
 pub struct TermSlice {
     pub start: u32,
     pub len: u32,
+}
+
+/* -------------------------------------------------------------------------- */
+/* The name table                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// The name table: [`QNameId`] to `QName` and back.
+///
+/// This is the interning layer of `docs/TYPECHECKER-DESIGN.md` §1.9 and the
+/// resolution of `docs/RECONCILE.md` item 14.  It is a field of [`Terms`] (and
+/// so, transitively, of `TCState`), reached through [`Terms::qname`] and
+/// [`Terms::intern_qname`].
+///
+/// Unlike the term arena this table has no scratch tier and is never
+/// truncated: a name interned once is interned for the life of the process,
+/// which is what makes a [`QNameId`] safe to store in long-lived state and in
+/// an interface image.  It is also small — one entry per *definition* in the
+/// development, not per node — so it is not the permanent leak §1.5 warns
+/// about for terms.
+///
+/// A future serialiser writes `names` out as the "name tables" part of the
+/// interface image (§1.10) and rebuilds `ids` on load.
+pub struct QNames {
+    /// id to name; indexed by [`QNameId`], append-only.
+    names: Vec<QName>,
+    /// name to id.  `QName`'s `Hash` and `Eq` are by `NameId` alone, so this
+    /// hashes 16 bytes rather than the whole record.
+    ids: rustc_hash::FxHashMap<QName, QNameId>,
+}
+
+impl Default for QNames {
+    fn default() -> Self {
+        QNames::new()
+    }
+}
+
+impl QNames {
+    /// An empty table.
+    pub fn new() -> QNames {
+        QNames {
+            names: Vec::new(),
+            ids: rustc_hash::FxHashMap::default(),
+        }
+    }
+
+    /// Intern a name.  Idempotent: equal names always get the same id.
+    pub fn intern(&mut self, q: QName) -> QNameId {
+        if let Some(&id) = self.ids.get(&q) {
+            return id;
+        }
+        let idx = self.names.len() as u32;
+        assert!(idx != u32::MAX, "name table exhausted");
+        let id = QNameId(idx);
+        self.names.push(q.clone());
+        self.ids.insert(q, id);
+        id
+    }
+
+    /// The name behind a handle: the `qname()` accessor of §1.9.  Printing,
+    /// error reporting and signature lookup go through it.
+    ///
+    /// Panics if the handle was not produced by this table.
+    #[inline]
+    pub fn qname(&self, id: QNameId) -> &QName {
+        &self.names[id.0 as usize]
+    }
+
+    /// The handle of an already-interned name, without interning it.
+    #[inline]
+    pub fn lookup(&self, q: &QName) -> Option<QNameId> {
+        self.ids.get(q).copied()
+    }
+
+    /// How many distinct names are interned.  Reported by the memory
+    /// statistics as the intern-table size (§6.1).
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Is the table empty?
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// Every interned name, in handle order.
+    pub fn iter(&self) -> impl Iterator<Item = (QNameId, &QName)> + '_ {
+        self.names
+            .iter()
+            .enumerate()
+            .map(|(i, q)| (QNameId(i as u32), q))
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The meta table                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// The meta table: [`MetaIdx`] to `MetaId` and back.
+///
+/// The same shape as [`QNames`], and for the same reason (see [`MetaIdx`]): a
+/// `MetaId` does not fit in the four bytes a node field has.  It is likewise
+/// never truncated, so a [`MetaIdx`] stays valid for the life of the process.
+///
+/// It is small — one entry per *metavariable ever mentioned in a stored term*,
+/// not per node — and metas within a module are already dense, so in practice
+/// the handle is nearly the module-local `metaId` with a compressed module
+/// hash.
+#[derive(Default)]
+pub struct MetaIds {
+    /// handle to meta; indexed by [`MetaIdx`], append-only.
+    metas: Vec<MetaId>,
+    /// meta to handle.
+    ids: rustc_hash::FxHashMap<MetaId, MetaIdx>,
+}
+
+impl MetaIds {
+    /// An empty table.
+    pub fn new() -> MetaIds {
+        MetaIds::default()
+    }
+
+    /// Intern a meta.  Idempotent: equal `MetaId`s always get the same handle.
+    pub fn intern(&mut self, m: MetaId) -> MetaIdx {
+        if let Some(&idx) = self.ids.get(&m) {
+            return idx;
+        }
+        let i = self.metas.len() as u32;
+        assert!(i != u32::MAX, "meta table exhausted");
+        let idx = MetaIdx(i);
+        self.metas.push(m);
+        self.ids.insert(m, idx);
+        idx
+    }
+
+    /// The meta behind a handle.
+    ///
+    /// Panics if the handle was not produced by this table.
+    #[inline]
+    pub fn meta_id(&self, idx: MetaIdx) -> MetaId {
+        self.metas[idx.0 as usize]
+    }
+
+    /// The handle of an already-interned meta, without interning it.
+    #[inline]
+    pub fn lookup(&self, m: MetaId) -> Option<MetaIdx> {
+        self.ids.get(&m).copied()
+    }
+
+    /// How many distinct metas are interned.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.metas.len()
+    }
+
+    /// Is the table empty?
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.metas.is_empty()
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -301,15 +533,20 @@ impl PartialEq for Dom {
 #[derive(Clone, Debug)]
 pub struct ConHead {
     /// `conName`.
-    pub name: QName,
+    pub name: QNameId,
     /// `conDataRecord`: data or record constructor?
-    pub data_record: DataOrRecord,
+    ///
+    /// Upstream's field is the alias `type DataOrRecord = DataOrRecord'
+    /// PatternOrCopattern`.  That alias collides with the base type's name in
+    /// Rust and was dropped when `agda_syntax::common::record` was ported, so
+    /// it is spelled out here.
+    pub data_record: DataOrRecord<PatternOrCopattern>,
     /// `conInductive`: record constructors can be coinductive.
     pub inductive: Induction,
     /// `conFields`: the names of the record fields.  `Arg` is stored because the
     /// info in the constructor arguments might not be accurate, because of
     /// subtyping (issue #2170).
-    pub fields: Box<[Arg<QName>]>,
+    pub fields: Box<[Arg<QNameId>]>,
 }
 
 /// Upstream compares and orders `ConHead` by `conName` alone.
@@ -416,7 +653,7 @@ pub enum Elim {
     /// `Apply (Arg a)`.
     Apply(ArgInfoId, TermId),
     /// `Proj o f`: projection at a record projection name.
-    Proj(ProjOrigin, QName),
+    Proj(ProjOrigin, QNameId),
     /// `IApply x y r`: path elimination; `x` and `y` are the endpoints.
     IApply(TermId, TermId, TermId),
 }
@@ -435,7 +672,7 @@ impl Elim {
         matches!(self, Elim::Apply(..))
     }
     /// `isProjElim`.
-    pub fn is_proj(self) -> Option<(ProjOrigin, QName)> {
+    pub fn is_proj(self) -> Option<(ProjOrigin, QNameId)> {
         match self {
             Elim::Proj(o, f) => Some((o, f)),
             _ => None,
@@ -604,7 +841,7 @@ pub enum Term {
     Lam(ArgInfoId, Abs<TermId>),
     Lit(LitId),
     /// `f es`, possibly a delta/iota redex.
-    Def(QName, Elims),
+    Def(QNameId, Elims),
     /// `c es` or `record { fs = es }`.  The spine allows only `Apply` and
     /// `IApply` eliminations, and `IApply` only for data constructors.
     Con(ConHeadId, ConInfo, Elims),
@@ -657,7 +894,7 @@ pub enum Sort {
     UnivSort(SortId),
     MetaS(MetaId, Elims),
     /// A postulated sort.
-    DefS(QName, Elims),
+    DefS(QNameId, Elims),
     /// Replaces the abuse of `Prop` for a dummy sort.
     DummyS(Symbol),
 }
@@ -747,7 +984,7 @@ pub enum NotBlocked {
     /// We ran out of clauses for the name: all considered clauses produced an
     /// actual mismatch.  Happens when a function application is reduced before
     /// all its clauses have been added.
-    MissingClauses(QName),
+    MissingClauses(QNameId),
     /// Reduction was not blocked; we reached a whnf that can be anything but a
     /// stuck `Def`.
     ReallyNotBlocked,
@@ -806,7 +1043,7 @@ pub enum Blocker {
     UnblockOnMeta(MetaId),
     UnblockOnProblem(ProblemId),
     /// Unblock when the function is defined.
-    UnblockOnDef(QName),
+    UnblockOnDef(QNameId),
 }
 
 /// A `Set Blocker`: sorted and deduplicated.  Shared, because the same blocker
@@ -929,7 +1166,7 @@ impl Blocker {
     }
 
     /// `allBlockingDefs`.
-    pub fn blocking_defs(&self, out: &mut Vec<QName>) {
+    pub fn blocking_defs(&self, out: &mut Vec<QNameId>) {
         match self {
             Blocker::UnblockOnAll(s) | Blocker::UnblockOnAny(s) => {
                 for b in s.iter() {
@@ -963,7 +1200,7 @@ impl Blocker {
     }
 
     /// `unblockDef`.
-    pub fn unblock_def(&self, q: QName) -> Blocker {
+    pub fn unblock_def(&self, q: QNameId) -> Blocker {
         match self {
             Blocker::UnblockOnDef(r) if *r == q => Blocker::always(),
             Blocker::UnblockOnAll(s) => Blocker::all(s.iter().map(|b| b.unblock_def(q))),
@@ -1219,8 +1456,9 @@ pub struct ConPatternInfo {
 
 /// `Pattern' x`: variables, constructors, literals and wildcards.
 ///
-/// `QName` rather than `Name` in `ConP`, since a constructor may come from a
-/// particular namespace (and it meshes with values using `QName`).
+/// A `QName` rather than a `Name` in `ConP`, since a constructor may come from
+/// a particular namespace (and it meshes with values using `QName`); here that
+/// name is interned, as a [`QNameId`].
 #[derive(Clone, Debug)]
 pub enum Pattern<X> {
     /// `x`.
@@ -1232,12 +1470,12 @@ pub enum Pattern<X> {
     /// e.g. `5`, `"hello"`.
     LitP(PatternInfoId, LitId),
     /// A projection copattern.  Can only appear by itself.
-    ProjP(ProjOrigin, QName),
+    ProjP(ProjOrigin, QNameId),
     /// Path elimination pattern: like `VarP` but keeps track of the endpoints.
     IApplyP(PatternInfoId, TermId, TermId, X),
-    /// Used for higher inductive types; the `QName` should be the one from
+    /// Used for higher inductive types; the name should be the one from
     /// `primHComp`.
-    DefP(PatternInfoId, QName, Box<[NamedArg<Pattern<X>>]>),
+    DefP(PatternInfoId, QNameId, Box<[NamedArg<Pattern<X>>]>),
 }
 
 /// `DBPatVar`: a pattern variable numbered by its de Bruijn index, with a name
@@ -1268,7 +1506,7 @@ impl<X> Pattern<X> {
         }
     }
     /// `isProjP`.
-    pub fn is_proj(&self) -> Option<(ProjOrigin, QName)> {
+    pub fn is_proj(&self) -> Option<(ProjOrigin, QNameId)> {
         match self {
             Pattern::ProjP(o, d) => Some((*o, *d)),
             _ => None,
@@ -1435,6 +1673,11 @@ pub struct Terms {
     con_heads: Vec<ConHead>,
     literals: Vec<Literal>,
     arg_infos: Vec<ArgInfo>,
+    /// The [`QNameId`] table.  Unlike everything else here it is never
+    /// truncated; see [`QNames`].
+    qnames: QNames,
+    /// The [`MetaIdx`] table.  Never truncated either; see [`MetaIds`].
+    meta_ids: MetaIds,
     named_names: Vec<Option<NamedName>>,
     pattern_infos: Vec<PatternInfo>,
     substs: Vec<Subst>,
@@ -1458,6 +1701,8 @@ impl Terms {
             con_heads: Vec::new(),
             literals: Vec::new(),
             arg_infos: Vec::new(),
+            qnames: QNames::new(),
+            meta_ids: MetaIds::new(),
             named_names: vec![None],
             pattern_infos: Vec::new(),
             substs: vec![Subst::IdS],
@@ -1521,6 +1766,23 @@ impl Terms {
     pub fn arg_info(&self, i: ArgInfoId) -> &ArgInfo {
         &self.arg_infos[i.0 as usize]
     }
+    /// The name behind a [`QNameId`]; the `qname()` accessor of §1.9.
+    pub fn qname(&self, q: QNameId) -> &QName {
+        self.qnames.qname(q)
+    }
+    /// The whole name table, for the statistics and the serialiser.
+    pub fn qnames(&self) -> &QNames {
+        &self.qnames
+    }
+    /// The `MetaId` behind a [`MetaIdx`]; the meta counterpart of
+    /// [`Terms::qname`].
+    pub fn meta_id(&self, m: MetaIdx) -> MetaId {
+        self.meta_ids.meta_id(m)
+    }
+    /// The whole meta table, for the statistics and the serialiser.
+    pub fn meta_ids(&self) -> &MetaIds {
+        &self.meta_ids
+    }
     pub fn named_name(&self, n: NamedNameId) -> Option<&NamedName> {
         self.named_names[n.0 as usize].as_ref()
     }
@@ -1548,18 +1810,18 @@ impl Terms {
             NodeTag::Lam => Term::Lam(
                 ArgInfoId(n.a),
                 Abs {
-                    name: Symbol::from_raw(n.b),
+                    name: Symbol::from_index(n.b),
                     kind: abs_kind(n.flags),
                     body: TermId::from_raw(n.c),
                 },
             ),
             NodeTag::Lit => Term::Lit(LitId(n.a)),
-            NodeTag::Def => Term::Def(QName::from_raw(n.a), spine),
+            NodeTag::Def => Term::Def(QNameId(n.a), spine),
             NodeTag::Con => Term::Con(ConHeadId(n.a), con_info(n.flags), spine),
             NodeTag::Pi => Term::Pi(
                 DomId(n.a),
                 Abs {
-                    name: Symbol::from_raw(n.b),
+                    name: Symbol::from_index(n.b),
                     kind: abs_kind(n.flags),
                     body: Type {
                         sort: SortId::from_raw(n.c),
@@ -1569,13 +1831,13 @@ impl Terms {
             ),
             NodeTag::Sort => Term::Sort(SortId::from_raw(n.a)),
             NodeTag::Level => Term::Level(LevelId::from_raw(n.a)),
-            NodeTag::MetaV => Term::MetaV(MetaId::from_raw(n.a), spine),
+            NodeTag::MetaV => Term::MetaV(self.meta_id(MetaIdx(n.a)), spine),
             NodeTag::DontCare => Term::DontCare(TermId::from_raw(n.a)),
             NodeTag::Dummy => {
                 let k = if n.flags & FLAG_BRAVE != 0 {
                     DummyKind::DummyBrave(TermId::from_raw(n.a))
                 } else {
-                    DummyKind::DummyNamed(Symbol::from_raw(n.a))
+                    DummyKind::DummyNamed(Symbol::from_index(n.a))
                 };
                 Term::Dummy(k, spine)
             }
@@ -1601,16 +1863,16 @@ impl Terms {
                 DomId(n.a),
                 SortId::from_raw(n.b),
                 Abs {
-                    name: Symbol::from_raw(n.c),
+                    name: Symbol::from_index(n.c),
                     kind: abs_kind(n.flags),
                     body: SortId::from_raw(n.d),
                 },
             ),
             NodeTag::FunSort => Sort::FunSort(SortId::from_raw(n.a), SortId::from_raw(n.b)),
             NodeTag::UnivSort => Sort::UnivSort(SortId::from_raw(n.a)),
-            NodeTag::MetaS => Sort::MetaS(MetaId::from_raw(n.a), spine),
-            NodeTag::DefS => Sort::DefS(QName::from_raw(n.a), spine),
-            NodeTag::DummyS => Sort::DummyS(Symbol::from_raw(n.a)),
+            NodeTag::MetaS => Sort::MetaS(self.meta_id(MetaIdx(n.a)), spine),
+            NodeTag::DefS => Sort::DefS(QNameId(n.a), spine),
+            NodeTag::DummyS => Sort::DummyS(Symbol::from_index(n.a)),
             _ => panic!("not a Sort node: {:?}", n.tag),
         }
     }
@@ -1706,12 +1968,12 @@ impl Terms {
     }
 
     /// Build `Def f es`.
-    pub fn def(&mut self, tier: Tier, f: QName, es: Elims, loose: u32) -> TermId {
+    pub fn def(&mut self, tier: Tier, f: QNameId, es: Elims, loose: u32) -> TermId {
         let n = Node {
             tag: NodeTag::Def,
             flags: 0,
             len: es.len,
-            a: f.to_raw(),
+            a: f.0,
             b: es.start,
             c: 0,
             d: 0,
@@ -1734,11 +1996,26 @@ impl Terms {
             flags: abs_flag(b.kind),
             len: 0,
             a: info.0,
-            b: b.name.to_raw(),
+            b: b.name.index(),
             c: b.body.raw(),
             d: 0,
         };
         TermId::from_raw(self.alloc(tier, n, loose))
+    }
+
+    /// Intern a `QName`, returning the four-byte handle the nodes store.
+    ///
+    /// Unlike [`Terms::intern_arg_info`] this is a hash lookup rather than a
+    /// linear scan: a development has a few dozen distinct `ArgInfo`s but tens
+    /// of thousands of names.
+    pub fn intern_qname(&mut self, q: QName) -> QNameId {
+        self.qnames.intern(q)
+    }
+
+    /// Intern a `MetaId`, returning the four-byte handle a `MetaV`/`MetaS`
+    /// node stores.  See [`MetaIdx`] for why a meta is not stored directly.
+    pub fn intern_meta_id(&mut self, m: MetaId) -> MetaIdx {
+        self.meta_ids.intern(m)
     }
 
     /// Intern an `ArgInfo`.
@@ -1860,9 +2137,22 @@ fn univ(flags: u8) -> Univ {
     }
 }
 
+/// The [`ConInfo`] of a `Con` node.
+///
+/// Bits 0 and 1 of `flags` are [`FLAG_NO_ABS`] and [`FLAG_BRAVE`], which a
+/// `Con` node does not use; the constructor origin is the index into
+/// [`ConOrigin::ALL`] stored in bits 2 and up.  Like [`univ`] this is total on
+/// the six bits so that a corrupt node cannot make the decoder panic; the
+/// writer must store an index `< ConOrigin::ALL.len()`.
 #[inline]
 fn con_info(flags: u8) -> ConInfo {
-    ConInfo::from_raw(flags >> 2)
+    match flags >> 2 {
+        0 => ConOrigin::ConOSystem,
+        1 => ConOrigin::ConOCon,
+        2 => ConOrigin::ConORec,
+        3 => ConOrigin::ConOSplit,
+        _ => ConOrigin::ConORecWhere,
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1872,7 +2162,15 @@ fn con_info(flags: u8) -> ConInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agda_syntax::top_level_module_name::ModuleNameHash;
     use std::mem::size_of;
+
+    /// A `MetaId` in the anonymous module, for the blocker tests.  Upstream's
+    /// `MetaId` is a module hash plus a module-local counter; these tests only
+    /// need distinct metas, so they all live in `ModuleNameHash::NONE`.
+    fn meta(n: u64) -> MetaId {
+        MetaId::new(n, ModuleNameHash::NONE)
+    }
 
     /// The whole design rests on these numbers.  If one of them moves, either
     /// the change is deliberate and this test and
@@ -1891,6 +2189,18 @@ mod tests {
         // The niche in NonZeroU32 is what keeps `Maybe Term` at four bytes.
         assert_eq!(size_of::<Option<TermId>>(), 4);
         assert_eq!(size_of::<Type>(), 8, "Type is an inline pair, not a node");
+        assert_eq!(
+            size_of::<QNameId>(),
+            4,
+            "the syntax QName is 320 bytes; the internal syntax must only ever \
+             hold the interned handle (docs/RECONCILE.md item 14)"
+        );
+        assert_eq!(
+            size_of::<MetaIdx>(),
+            4,
+            "the syntax MetaId is a u64 plus a module hash; a node must only \
+             ever hold the interned handle (see MetaIdx)"
+        );
         assert_eq!(size_of::<Elim>(), 16);
         assert_eq!(size_of::<Elims>(), 8);
         assert_eq!(size_of::<PlusLevel>(), 8);
@@ -1927,22 +2237,22 @@ mod tests {
 
     #[test]
     fn blocker_singletons_collapse() {
-        let m = Blocker::UnblockOnMeta(MetaId::from_raw(7));
+        let m = Blocker::UnblockOnMeta(meta(7));
         assert_eq!(Blocker::all([m.clone()]), m);
         assert_eq!(Blocker::any([m.clone()]), m);
     }
 
     #[test]
     fn blocker_nesting_flattens() {
-        let m1 = Blocker::UnblockOnMeta(MetaId::from_raw(1));
-        let m2 = Blocker::UnblockOnMeta(MetaId::from_raw(2));
-        let m3 = Blocker::UnblockOnMeta(MetaId::from_raw(3));
+        let m1 = Blocker::UnblockOnMeta(meta(1));
+        let m2 = Blocker::UnblockOnMeta(meta(2));
+        let m3 = Blocker::UnblockOnMeta(meta(3));
         let inner = Blocker::all([m1.clone(), m2.clone()]);
         let outer = Blocker::all([inner, m3.clone()]);
         assert_eq!(outer, Blocker::all([m1, m2, m3]));
         // and the flattened form is a set: idempotent and order-insensitive.
-        let a = Blocker::UnblockOnMeta(MetaId::from_raw(1));
-        let b = Blocker::UnblockOnMeta(MetaId::from_raw(2));
+        let a = Blocker::UnblockOnMeta(meta(1));
+        let b = Blocker::UnblockOnMeta(meta(2));
         assert_eq!(
             Blocker::all([a.clone(), b.clone(), a.clone()]),
             Blocker::all([b, a])
@@ -1953,7 +2263,7 @@ mod tests {
     /// `neverUnblock`.  This asymmetry is upstream's and is load-bearing.
     #[test]
     fn blocker_absorption_is_asymmetric() {
-        let m = Blocker::UnblockOnMeta(MetaId::from_raw(1));
+        let m = Blocker::UnblockOnMeta(meta(1));
         assert_eq!(
             Blocker::any([m.clone(), Blocker::always()]),
             Blocker::always()
@@ -1970,8 +2280,8 @@ mod tests {
     /// `All` only sheds one conjunct.
     #[test]
     fn unblock_meta_collapses_correctly() {
-        let x = MetaId::from_raw(1);
-        let y = MetaId::from_raw(2);
+        let x = meta(1);
+        let y = meta(2);
         let mx = Blocker::UnblockOnMeta(x);
         let my = Blocker::UnblockOnMeta(y);
 
@@ -1997,7 +2307,7 @@ mod tests {
     #[test]
     fn not_blocked_monoid() {
         use NotBlocked::*;
-        let q = QName::from_raw(1);
+        let q = QNameId(1);
         assert_eq!(ReallyNotBlocked.join(Underapplied), Underapplied);
         assert_eq!(Underapplied.join(ReallyNotBlocked), Underapplied);
         // MissingClauses is absorptive, from either side.
@@ -2010,9 +2320,9 @@ mod tests {
     #[test]
     fn stuck_on_propagation() {
         use NotBlocked::*;
-        let q = QName::from_raw(1);
-        let e = Elim::Proj(ProjOrigin::default(), q);
-        let e2 = Elim::Proj(ProjOrigin::default(), QName::from_raw(2));
+        let q = QNameId(1);
+        let e = Elim::Proj(ProjOrigin::ProjSystem, q);
+        let e2 = Elim::Proj(ProjOrigin::ProjSystem, QNameId(2));
         // MissingClauses and StuckOn are propagated ...
         assert_eq!(MissingClauses(q).stuck_on(e), MissingClauses(q));
         assert_eq!(StuckOn(e2).stuck_on(e), StuckOn(e2));
@@ -2024,15 +2334,15 @@ mod tests {
 
     #[test]
     fn blocked_combination_blocks_on_all() {
-        let b1 = Blocked::on_meta(MetaId::from_raw(1), ());
-        let b2 = Blocked::on_meta(MetaId::from_raw(2), ());
+        let b1 = Blocked::on_meta(meta(1), ());
+        let b2 = Blocked::on_meta(meta(2), ());
         let c = b1.combine(b2, |_, _| ());
         match c {
             Blocked::Blocked(b, ()) => {
                 let mut ms = Vec::new();
                 b.blocking_metas(&mut ms);
                 ms.sort();
-                assert_eq!(ms, vec![MetaId::from_raw(1), MetaId::from_raw(2)]);
+                assert_eq!(ms, vec![meta(1), meta(2)]);
             }
             _ => panic!("expected Blocked"),
         }
@@ -2057,10 +2367,10 @@ mod tests {
 
     #[test]
     fn elim_classification() {
-        let q = QName::from_raw(1);
+        let q = QNameId(1);
         let t = TermId::from_raw(1);
         let a = Elim::Apply(ArgInfoId(0), t);
-        let p = Elim::Proj(ProjOrigin::default(), q);
+        let p = Elim::Proj(ProjOrigin::ProjSystem, q);
         let i = Elim::IApply(t, t, t);
         assert_eq!(a.is_apply(), Some(t));
         assert_eq!(
@@ -2071,7 +2381,7 @@ mod tests {
         assert_eq!(p.is_apply(), None);
         assert!(a.is_proper_apply());
         assert!(!i.is_proper_apply());
-        assert_eq!(p.is_proj(), Some((ProjOrigin::default(), q)));
+        assert_eq!(p.is_proj(), Some((ProjOrigin::ProjSystem, q)));
     }
 
     /// The `Var i []` prefix, the empty spine and `IdS` are all index zero or a
@@ -2094,6 +2404,66 @@ mod tests {
         assert_eq!(p.index(), 5);
         assert_eq!(s.index(), 5, "the arena bit must not leak into the index");
         assert_ne!(p, s);
+    }
+
+    /// Interning is exact: upstream compares `QName`s by `NameId` alone, so
+    /// equal names must always come back as the same handle, and distinct
+    /// names as distinct handles.
+    #[test]
+    fn qname_interning_is_exact() {
+        use agda_syntax::abstract_syntax::name::NameIdSupply;
+        use agda_syntax::top_level_module_name::ModuleNameHash;
+
+        let mut supply = NameIdSupply::new(ModuleNameHash::NONE);
+        let f = supply.fresh_no_name_().qualify_();
+        let g = supply.fresh_no_name_().qualify_();
+        assert_ne!(f, g, "the supply hands out distinct NameIds");
+
+        let mut names = QNames::new();
+        assert!(names.is_empty());
+        let fi = names.intern(f.clone());
+        let gi = names.intern(g.clone());
+        assert_ne!(fi, gi);
+        assert_eq!(names.len(), 2);
+
+        // Idempotent: an equal name interns to the same handle and does not
+        // grow the table.
+        assert_eq!(names.intern(f.clone()), fi);
+        assert_eq!(names.len(), 2);
+
+        // Round trip, and the lookup that does not intern.
+        assert_eq!(names.qname(fi), &f);
+        assert_eq!(names.qname(gi), &g);
+        assert_eq!(names.lookup(&g), Some(gi));
+        assert_eq!(
+            names.iter().map(|(i, _)| i).collect::<Vec<_>>(),
+            vec![fi, gi]
+        );
+    }
+
+    /// The arena is the type checker's route to the table (§1.9).
+    #[test]
+    fn arena_interns_qnames() {
+        use agda_syntax::abstract_syntax::name::NameIdSupply;
+        use agda_syntax::top_level_module_name::ModuleNameHash;
+
+        let mut supply = NameIdSupply::new(ModuleNameHash::NONE);
+        let f = supply.fresh_no_name_().qualify_();
+        let mut a = Terms::new();
+        let fi = a.intern_qname(f.clone());
+        assert_eq!(a.intern_qname(f.clone()), fi);
+        assert_eq!(a.qname(fi), &f);
+        assert_eq!(a.qnames().len(), 1);
+
+        // A `Def` node stores the handle, and the view hands it back.
+        let t = a.def(Tier::Persistent, fi, Elims::EMPTY, 0);
+        match a.term(t) {
+            Term::Def(g, es) => {
+                assert_eq!(g, fi);
+                assert!(es.is_empty());
+            }
+            other => panic!("expected Def, got {other:?}"),
+        }
     }
 
     #[test]
@@ -2131,13 +2501,13 @@ mod tests {
     #[test]
     fn con_head_equality_is_by_name_only() {
         let mk = |n: u32, ind| ConHead {
-            name: QName::from_raw(n),
-            data_record: DataOrRecord::default(),
+            name: QNameId(n),
+            data_record: DataOrRecord::IsData,
             inductive: ind,
             fields: Box::new([]),
         };
-        assert_eq!(mk(1, Induction::default()), mk(1, Induction::default()));
-        assert_ne!(mk(1, Induction::default()), mk(2, Induction::default()));
+        assert_eq!(mk(1, Induction::Inductive), mk(1, Induction::Inductive));
+        assert_ne!(mk(1, Induction::Inductive), mk(2, Induction::Inductive));
     }
 
     #[test]
