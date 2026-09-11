@@ -427,12 +427,23 @@ fn check_data_def_go(
 
             // Change the datatype from an axiom to a datatype with no
             // constructors, so that `constructs` can look it up.
+            //
+            // This REPLACES an existing `Definition`, so it must carry that
+            // definition's modality forward.  Passing `default_modality()`
+            // here discards what `check_axiom` computed and makes `@0 data D`
+            // usable -- `test/Fail/Erased-data-4.agda` checks clean without
+            // this lookup.  Upstream never re-registers, it patches `theDef`.
             let sort = store_data_sort(tc, s);
+            let md = tc
+                .st
+                .def_id(qid)
+                .and_then(|did| tc.st.definition(did).map(|d| d.modality.clone()))
+                .unwrap_or_else(common::default_modality);
             add_definition(
                 tc,
                 qid,
                 t_persist,
-                common::default_modality(),
+                md,
                 Defn::Datatype(Box::new(DatatypeData {
                     n_pars: npars,
                     n_ixs: nof_ixs,

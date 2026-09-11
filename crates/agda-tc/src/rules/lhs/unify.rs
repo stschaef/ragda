@@ -534,8 +534,55 @@ pub fn unify_indices(
     })
 }
 
-/// The "no refinement needed" fragment: walk the index telescope, demanding
-/// that each pair is already convertible.
+/// Stand-in for `optWithoutK <$> pragmaOptions`, the same constant
+/// [`crate::rules::data::WITHOUT_K`] is, and for the same reason: `true` is the
+/// sound setting, because it turns *off* the unification steps upstream gates
+/// on the K rule.
+///
+/// This is the one switch in this file that changes what is *accepted*.  With
+/// it `true`, `Deletion` is refused, so
+///
+/// ```text
+/// K : {A : Set} (P : {x : A} → x ≡ x → Set) → (∀ x → P refl) → ∀ {x} (p : x ≡ x) → P p
+/// K P p refl = p _
+/// ```
+///
+/// does not check — which is what `--without-K` and `--cubical-compatible`
+/// require, and what `~/agda/test/Fail/WithoutK1.agda` and `Issue865Big.agda`
+/// assert.  With it `false` those two would check clean, and the port has no
+/// other pass that would catch them.
+pub const WITHOUT_K: bool = true;
+
+/// One equation still to be decided.
+///
+/// `ty` is the type the two sides inhabit, when it is known.  It is `Some` for
+/// the equations `unifyIndices` was handed (their types come from the index
+/// telescope) and `None` for those produced by `Injectivity`, which would need
+/// the constructor's argument telescope instantiated at the arguments already
+/// consumed.  It is only ever *read* on the `Deletion` path, which
+/// [`WITHOUT_K`] disables.
+struct Eqn {
+    ty: Option<Type>,
+    lhs: TermId,
+    rhs: TermId,
+}
+
+/// The "no refinement needed" fragment of `unify`.
+///
+/// Upstream's `completeStrategyAt` tries ten steps per equation and backtracks;
+/// this tries the three that need no refinement, in upstream's order, and gives
+/// up otherwise:
+///
+/// | upstream step | here |
+/// |---|---|
+/// | `Injectivity` (`dataStrategy`) | same constructor both sides: decompose |
+/// | `Conflict` (`dataStrategy`) | different constructors of a `data` type: `NoUnify` |
+/// | `Deletion` (`checkEqualityStrategy`) | definitional equality — **only when [`WITHOUT_K`] is off** |
+/// | `Solution`, `EtaExpandVar`, `EtaExpandEquation`, `TypeConInjectivity`, `InjectivePragma`, `StripSizeSuc`, `SkipIrrelevantEquation` | `Stuck` |
+///
+/// The worklist is explicit: `Injectivity` recurses into constructor arguments,
+/// whose depth follows the *normal form* of the index and not the source text,
+/// which §6.1 says must not go on the Rust stack.
 fn unify_equal_indices(
     tc: &mut Tc<'_>,
     gamma: &Telescope,
@@ -543,37 +590,133 @@ fn unify_equal_indices(
     us: &[TermId],
     vs: &[TermId],
 ) -> TCM<UnifyResult> {
-    let mut ty = a;
-    for k in 0..us.len() {
-        let b = crate::reduce::whnf(tc, ty.term)?;
-        let head = b.ignore();
-        let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
-            return Ok(UnifyResult::Stuck("index telescope is not a function type"));
-        };
-        let dt = crate::rules::term::dom_type(tc, dom);
-        let (u, v) = (us[k], vs[k]);
-        match crate::rules::lhs::try_soft(tc, |tc| crate::conversion::equal_term(tc, dt, u, v)) {
-            Ok(()) => {}
-            Err(crate::monad::base::TCErr::PatternErr(bl)) => {
-                return Ok(UnifyResult::Blocked(bl))
+    // The types of the top-level equations, read off the index telescope.  As
+    // upstream's `initUnifyState` does with `telView a`, and instantiated as we
+    // go because a later index may depend on an earlier one.
+    let mut work: Vec<Eqn> = Vec::with_capacity(us.len());
+    {
+        let mut ty = a;
+        for k in 0..us.len() {
+            let b = crate::reduce::whnf(tc, ty.term)?;
+            let head = b.ignore();
+            let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
+                return Ok(UnifyResult::Stuck("index telescope is not a function type"));
+            };
+            let dt = crate::rules::term::dom_type(tc, dom);
+            work.push(Eqn {
+                ty: Some(dt),
+                lhs: us[k],
+                rhs: vs[k],
+            });
+            // The remaining index types depend on this one.  Instantiating with
+            // the *constructor's* index is what upstream does (`cixs` is the
+            // left-hand side); if the equation turns out not to hold we return
+            // `NoUnify` or `Stuck` and the instantiation is discarded.
+            ty = crate::substitute::abs_app_ty(&mut tc.st.terms, Tier::Scratch, cod, us[k]);
+        }
+    }
+    // Innermost-last, so that `pop` walks them left to right.
+    work.reverse();
+
+    // A fuel counter: `Injectivity` on a cyclic term cannot happen (terms are
+    // well-founded) but a bug here would hang the checker rather than fail it.
+    let mut fuel: u32 = 1_000_000;
+
+    while let Some(e) = work.pop() {
+        fuel = fuel.saturating_sub(1);
+        if fuel == 0 {
+            return Ok(UnifyResult::Stuck("index unification did not terminate"));
+        }
+        let bl = crate::reduce::whnf(tc, e.lhs)?;
+        if bl.blocker().is_never() {
+        } else {
+            return Ok(UnifyResult::Blocked(bl.blocker()));
+        }
+        let br = crate::reduce::whnf(tc, e.rhs)?;
+        if !br.blocker().is_never() {
+            return Ok(UnifyResult::Blocked(br.blocker()));
+        }
+        let (lu, rv) = (bl.ignore(), br.ignore());
+        match (tc.st.terms.term(lu), tc.st.terms.term(rv)) {
+            // `Injectivity`: `c us =?= c vs` decomposes.  No K needed — this is
+            // just congruence, and it is what makes `f c = …` at `Ix zero`
+            // work without ever reaching `Deletion`.
+            (Term::Con(c1, _, es1), Term::Con(c2, _, es2)) if c1 == c2 => {
+                let a1: Vec<Elim> = tc.st.terms.elims(Tier::of(lu.raw()), es1).to_vec();
+                let a2: Vec<Elim> = tc.st.terms.elims(Tier::of(rv.raw()), es2).to_vec();
+                let (Some(x1), Some(x2)) = (
+                    crate::conversion::all_apply_elims(&a1),
+                    crate::conversion::all_apply_elims(&a2),
+                ) else {
+                    return Ok(UnifyResult::Stuck(
+                        "a constructor applied to a projection in an index",
+                    ));
+                };
+                if x1.len() != x2.len() {
+                    // Different arities at the same constructor: the spines
+                    // are not both fully applied, which `getFullyAppliedConType`
+                    // would have to sort out.
+                    return Ok(UnifyResult::Stuck(
+                        "the same constructor at two different arities in an index",
+                    ));
+                }
+                for k in (0..x1.len()).rev() {
+                    work.push(Eqn {
+                        ty: None,
+                        lhs: x1[k].1,
+                        rhs: x2[k].1,
+                    });
+                }
             }
-            Err(crate::monad::base::TCErr::TypeError(_)) => {
-                // Upstream's `Conflict`/`Cycle` steps decide this properly.  We
-                // decide only the case we can decide *soundly*: two distinct
-                // constructors of a `data` type can never be equal.
-                return if constructor_conflict(tc, dt, u, v)? {
+            // `Conflict`: two *different* constructors of a `data` type can
+            // never be equal.  This is the only refutation the port performs,
+            // and it is what makes `f (x ∷ xs)` at `Vec A zero` a rejection
+            // rather than a mystery.
+            (Term::Con(c1, _, _), Term::Con(c2, _, _)) => {
+                let _ = (c1, c2);
+                return if in_data_type(tc, &e)? {
                     Ok(UnifyResult::NoUnify)
                 } else {
                     Ok(UnifyResult::Stuck(
-                        "index unification needs a solution or injectivity step",
+                        "a constructor clash at a type that is not a `data` type",
                     ))
                 };
             }
-            Err(e) => return Err(e),
+            (Term::Lit(l1), Term::Lit(l2)) => {
+                if l1 != l2 {
+                    // Upstream's `LitConflict` needs the literal's type to be a
+                    // `data` type with a `BUILTIN`; the table is unported.
+                    return Ok(UnifyResult::Stuck("a literal clash in an index"));
+                }
+            }
+            // Everything else is `Deletion` or a step that refines.
+            _ => {
+                if WITHOUT_K {
+                    return Ok(UnifyResult::Stuck(
+                        "index unification needs Deletion (the K rule), which --without-K forbids",
+                    ));
+                }
+                let Some(t) = e.ty else {
+                    return Ok(UnifyResult::Stuck(
+                        "index unification needs Deletion at a type this port did not track",
+                    ));
+                };
+                match crate::rules::lhs::try_soft(tc, |tc| {
+                    crate::conversion::equal_term(tc, t, lu, rv)
+                }) {
+                    Ok(()) => {}
+                    Err(crate::monad::base::TCErr::PatternErr(b)) => {
+                        return Ok(UnifyResult::Blocked(b))
+                    }
+                    Err(crate::monad::base::TCErr::TypeError(_)) => {
+                        return Ok(UnifyResult::Stuck(
+                            "index unification needs a solution or injectivity step",
+                        ))
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
         }
-        // The remaining index types depend on this one; instantiate with `u`,
-        // which by the check above is convertible with `v`.
-        ty = crate::substitute::abs_app_ty(&mut tc.st.terms, Tier::Scratch, cod, u);
     }
     Ok(UnifyResult::Unifies {
         tel: gamma.clone(),
@@ -581,32 +724,16 @@ fn unify_equal_indices(
     })
 }
 
-/// Are `u` and `v` headed by *different* constructors of a `data` type?
+/// Is this equation's type a `data` type?
 ///
-/// This is the only refutation this port performs, and it is the only one that
-/// is unconditionally sound without the rest of the unifier: canonicity gives
-/// that `c us` and `c' vs` with `c /= c'` are never convertible, *provided* the
-/// type is a `data` type (a record type with eta has exactly one constructor,
-/// so the question does not arise, but a record *without* eta could in
-/// principle be given more later, and we refuse rather than assume).
-fn constructor_conflict(tc: &mut Tc<'_>, ty: Type, u: TermId, v: TermId) -> TCM<bool> {
-    let bu = crate::reduce::whnf(tc, u)?;
-    if !bu.blocker().is_never() {
-        return Ok(false);
-    }
-    let bv = crate::reduce::whnf(tc, v)?;
-    if !bv.blocker().is_never() {
-        return Ok(false);
-    }
-    let (Term::Con(c1, _, _), Term::Con(c2, _, _)) =
-        (tc.st.terms.term(bu.ignore()), tc.st.terms.term(bv.ignore()))
-    else {
+/// `Conflict` is sound only there: a record type with eta has one constructor,
+/// and a record *without* eta could in principle acquire more, so we refuse
+/// rather than assume.  An equation with no recorded type (one produced by
+/// `Injectivity`) is refused for the same reason.
+fn in_data_type(tc: &mut Tc<'_>, e: &Eqn) -> TCM<bool> {
+    let Some(ty) = e.ty else {
         return Ok(false);
     };
-    if c1 == c2 {
-        return Ok(false);
-    }
-    // The type must be a `data` type, applied or not.
     let bt = crate::reduce::whnf(tc, ty.term)?;
     if !bt.blocker().is_never() {
         return Ok(false);
@@ -619,7 +746,6 @@ fn constructor_conflict(tc: &mut Tc<'_>, ty: Type, u: TermId, v: TermId) -> TCM<
     };
     Ok(matches!(def.the_def, Defn::Datatype(_)))
 }
-
 /// `ConPatternInfo` for a split that this port performed.
 #[must_use]
 pub fn con_pattern_info(

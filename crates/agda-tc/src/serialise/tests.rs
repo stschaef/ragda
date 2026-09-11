@@ -228,6 +228,42 @@ fn a_shape_mismatch_is_refused_even_when_the_version_matches() {
     );
 }
 
+#[test]
+fn the_format_id_agrees_with_the_format_version() {
+    // Two constants naming the same thing is how a format ends up disagreeing
+    // with itself.  `FORMAT_VERSION` is documentation; `FORMAT_ID` is what is
+    // on disk; this is the assertion that keeps the first honest.
+    assert_eq!(
+        super::prefix::FORMAT_ID & 0xffff_ffff,
+        u64::from(super::FORMAT_VERSION)
+    );
+    // And the format id must stay out of the range upstream's date stamps can
+    // reach, or the two implementations would misread each other's files.
+    assert!(super::prefix::FORMAT_ID > super::prefix::UPSTREAM_VERSION_CEILING);
+}
+
+#[test]
+fn the_shape_hash_is_covered_by_the_header_section_not_the_prefix() {
+    // The prefix is the *probe*: 24 bytes that decide staleness without
+    // reading a body.  Putting the shape hash there would make a format change
+    // look like a stale interface, which is the same outcome by the wrong
+    // route and hides a real incompatibility behind a recheck.
+    let fx = f();
+    let bs = encode(&fx.t, &[]);
+    assert!(
+        !bs[..super::prefix::PREFIX_SIZE]
+            .windows(8)
+            .any(|w| w == super::SHAPE_HASH.to_le_bytes()),
+        "the shape hash leaked into the probe"
+    );
+    let at = shape_hash_offset(&bs);
+    assert_eq!(
+        &bs[at..at + 8],
+        &super::SHAPE_HASH.to_le_bytes(),
+        "the shape hash is not the first field of HEADER"
+    );
+}
+
 /// Where in the file the `HEADER` section's shape hash starts.
 fn shape_hash_offset(bs: &[u8]) -> usize {
     let img = super::section::Image::parse(bs).expect("parse");
@@ -987,12 +1023,14 @@ fn the_regions_tile_the_image_without_gaps_or_overlap() {
     let (fx, ds) = sharing_module();
     let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
-    let mut at = 0u32;
+    // Index 0 is the reserved sentinel, so the shared region starts at 1.
+    let mut at = 1u32;
     for r in std::iter::once(&g.shared).chain(g.regions.iter()) {
         assert_eq!(r.node_start, at, "regions are not contiguous");
         at += r.node_len;
     }
     assert_eq!(at as usize, g.nodes.len());
+    assert_eq!(g.shared.node_start, 1, "the sentinel was not reserved");
 }
 
 #[test]
@@ -1463,7 +1501,9 @@ fn a_section_named_twice_is_refused() {
     let mut t2 = Terms::new();
     assert!(matches!(
         decode_module(&b, &mut t2),
-        Err(Error::BadSectionTable { .. }) | Err(Error::Checksum { .. })
+        Err(Error::BadSectionTable { .. })
+            | Err(Error::Checksum { .. })
+            | Err(Error::Container(super::base::Error::BadSection { .. }))
     ));
 }
 
@@ -1473,10 +1513,16 @@ fn a_section_named_twice_is_refused() {
 
 impl Error {
     fn kind_is_magic(&self) -> bool {
-        matches!(self, Error::BadMagic)
+        matches!(
+            self,
+            Error::BadMagic | Error::Container(super::base::Error::WrongFormat { .. })
+        )
     }
     fn is_truncated(&self) -> bool {
-        matches!(self, Error::Truncated { .. })
+        matches!(
+            self,
+            Error::Truncated { .. } | Error::Container(super::base::Error::UnexpectedEof { .. })
+        )
     }
 }
 

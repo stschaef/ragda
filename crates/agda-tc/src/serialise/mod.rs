@@ -9,18 +9,35 @@
 //! # The format
 //!
 //! ```text
-//! [ magic "RAGDAI\0\0" ][ format version ][ shape hash ][ source hash ]
-//! [ section count ][ section table: (kind, offset, length, checksum) * n ]
-//! [ STRINGS ][ QNAMES ][ METAS ][ ARGINFOS ][ LITERALS ][ CONHEADS ]
-//! [ NODES ][ ELIMS ][ PLUS ][ DOMS ][ REGIONS ][ DEFS ][ MODULE ]
+//! [ 24-byte prefix: source hash | full hash | format id ]   <- prefix
+//! [ section count ][ flags ]
+//! [ directory: (kind, encoding, offset, length) * n ]       <- section
+//! [ HEADER: shape hash | module name | (kind, checksum) * n ]
+//! [ STRINGS ]                                               <- strings
+//! [ ARENA_NODES ][ ARENA_ELIMS ][ ARENA_PLUS ][ ARENA_DOMS ] <- image
+//! [ ARENA_ARG_INFOS ][ ARENA_CON_HEADS ][ ARENA_LITERALS ]
+//! [ ARENA_QNAMES ][ ARENA_METAS ][ ARENA_REGIONS ]
+//! [ DEFINITION_INDEX ][ DEFINITION_BLOB ]                   <- defs
 //! ```
 //!
+//! This is **one** format, reconciled from two that were written in parallel:
+//! the container — [`prefix`], [`section`], [`strings`], [`hash`], [`image`] —
+//! and the payload — [`graph`], [`defs`], [`tables`].  The container won on
+//! three counts the flat header it replaced could not be given without
+//! becoming it: a `full_hash` so that staleness can be decided transitively
+//! from a 16-byte read, an open [`section::SectionKind`] space where an
+//! unknown section is skipped rather than fatal, and per-section alignment so
+//! the arena is read as records rather than decoded.  What came the other way
+//! is the checking: the shape hash and a checksum per section.
+//!
 //! The four arena arrays — nodes, elims, level summands, domains — are stored
-//! in the arena's own shape, with every index rewritten to be image-local.
-//! [`graph`] lays them out as `[shared][def 0][def 1]...` so that relocating
-//! one definition is a bounded forward pass; see that module for why the
-//! two-tier layout is what §1.10's "a `Definition` occupies a contiguous node
-//! range" has to become in the presence of hash-consing.
+//! in the arena's own shape, as fixed-size records, with every index rewritten
+//! to be image-local and index 0 reserved as the sentinel so that a zero means
+//! `None` in four bytes.  [`graph`] lays them out as
+//! `[sentinel][shared][def 0][def 1]...` so that relocating one definition is
+//! a bounded forward pass; see that module for why the two-tier layout is what
+//! §1.10's "a `Definition` occupies a contiguous node range" has to become in
+//! the presence of hash-consing.
 //!
 //! # How it fails
 //!
@@ -28,13 +45,13 @@
 //! definition is a soundness bug with a long fuse: the wrong thing gets
 //! accepted on the *next* run.  So:
 //!
-//! * the magic, the format version and a **shape hash** are checked before
-//!   anything else is read.  The shape hash is a compile-time hash of a string
-//!   naming every type the format encodes and its variant count, so adding a
-//!   `Defn` constructor without bumping [`FORMAT_VERSION`] still rejects old
-//!   images rather than misreading them;
-//! * every section carries its own length and checksum, so truncation and bit
-//!   rot are errors rather than garbage;
+//! * the format id, and a **shape hash**, are checked before anything else is
+//!   read.  The shape hash is a compile-time hash of a string naming every
+//!   type the format encodes and its variant count, so adding a `Defn`
+//!   constructor without bumping [`FORMAT_VERSION`] still rejects old images
+//!   rather than misreading them;
+//! * every section carries its own length, and a checksum in the `HEADER`
+//!   section, so truncation and bit rot are errors rather than garbage;
 //! * every index, tag and length is bounds-checked on the way in
 //!   ([`bytes::Reader`]), and no `unsafe` and no `transmute` is involved —
 //!   see [`bytes`] for why `bytemuck::cast_slice` on the arena's records is
@@ -94,11 +111,12 @@ use strings::{StringTable, StringTableBuilder};
 /* Versioning                                                                 */
 /* -------------------------------------------------------------------------- */
 
-/// `RAGDAI` plus a two-byte generation, so that a file from a completely
-/// different layout generation is rejected by the very first eight bytes.
-pub const MAGIC: [u8; 8] = *b"RAGDAI\x01\x00";
-
 /// Bumped in the same commit as any change to the byte layout.
+///
+/// This is the low word of [`prefix::FORMAT_ID`], which is what is actually on
+/// disk; `format_id_agrees_with_the_format_version` pins the two together, so
+/// bumping one without the other is a test failure rather than a file two
+/// builds disagree about.
 ///
 /// Upstream carries the same discipline and the same warning:
 ///
@@ -141,7 +159,9 @@ pub const SHAPE_HASH: u64 = fnv1a_str(SHAPE_STRING);
 /// "read it anyway".
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Error {
-    /// The first eight bytes are not [`MAGIC`].
+    /// The prefix does not carry our [`prefix::FORMAT_ID`].  Kept as a
+    /// distinct variant because the tests name it; the container raises
+    /// [`base::Error::WrongFormat`] for the same condition.
     BadMagic,
     /// Written by a different [`FORMAT_VERSION`].
     VersionMismatch { found: u32, expected: u32 },

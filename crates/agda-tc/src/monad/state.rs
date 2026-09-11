@@ -2040,6 +2040,84 @@ impl TCState {
         self.signature.by_name.get(&q).copied()
     }
 
+    /// How many slots the signature has, decoded or not.
+    ///
+    /// # Why this exists
+    ///
+    /// `defs` is private and there was no iterator, so
+    /// [`crate::serialise::encode_module`] had to be handed a `&[&Definition]`
+    /// by its caller and no caller could build one.  Writing an interface
+    /// means enumerating the signature, so enumerating the signature has to
+    /// be possible.
+    pub fn definition_count(&self) -> usize {
+        self.signature.defs.len()
+    }
+
+    /// Every *decoded* definition in the signature, in `DefId` order.
+    ///
+    /// Undecoded interface slots are skipped rather than forced: forcing one
+    /// needs the image it came from, which is the phase-2 relocation
+    /// [`TCState::install_undecoded`] stages.
+    pub fn definitions(&self) -> impl Iterator<Item = &Definition> + '_ {
+        self.signature.defs.iter().filter_map(|s| match s {
+            DefSlot::Decoded(d) => Some(&**d),
+            DefSlot::Undecoded { .. } => None,
+        })
+    }
+
+    /// Install a slot that has *not* been relocated yet: §1.10's phase 2.
+    ///
+    /// # Why this exists
+    ///
+    /// [`DefSlot::Undecoded`] existed, and
+    /// `crate::serialise::Decoded::undecoded_slots` produced values of it, but
+    /// nothing could put one anywhere — so the lazy-loading half of §1.10
+    /// could not be wired from outside this module however complete the
+    /// serialiser was.  `by_name` is populated eagerly, because resolving a
+    /// name must not force the definition; that is the whole point.
+    ///
+    /// Journaled like [`TCState::add_definition`], so a failed import does not
+    /// leave a slot behind that nothing can decode.
+    pub fn install_undecoded(
+        &mut self,
+        name: QNameId,
+        module: crate::monad::base::ModuleId,
+        range: NodeRange,
+    ) -> DefId {
+        let id = DefId(self.signature.defs.len() as u32);
+        let previous = self.signature.by_name.get(&name).copied();
+        self.push_undo(Undo::DefAdded(id, previous));
+        self.signature
+            .defs
+            .push(DefSlot::Undecoded { module, range });
+        self.signature.by_name.insert(name, id);
+        self.reduce_generation += 1;
+        id
+    }
+
+    /// Whether a slot is still undecoded, and where its image range is.
+    pub fn undecoded_slot(&self, d: DefId) -> Option<(crate::monad::base::ModuleId, NodeRange)> {
+        match self.signature.defs.get(d.0 as usize)? {
+            DefSlot::Undecoded { module, range } => Some((*module, *range)),
+            DefSlot::Decoded(_) => None,
+        }
+    }
+
+    /// Replace an undecoded slot with the definition relocation produced.
+    ///
+    /// Refuses to overwrite a decoded slot: that would be a second relocation
+    /// of the same definition, and the two copies could differ.
+    pub fn resolve_undecoded(&mut self, d: DefId, def: Definition) -> bool {
+        match self.signature.defs.get_mut(d.0 as usize) {
+            Some(slot @ DefSlot::Undecoded { .. }) => {
+                *slot = DefSlot::Decoded(Box::new(def));
+                self.reduce_generation += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// `getConstInfo`, for an already-decoded slot.
     ///
     /// Returns `None` for an undecoded interface slot; the relocation pass

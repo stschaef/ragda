@@ -4913,6 +4913,66 @@ mod tests {
         );
     }
 
+    /// Dig the `DataDef` out of a checked module.
+    fn the_data_def(t: &TopLevelInfo) -> &a::decl::DataDef {
+        fn go<'a>(ds: &'a [a::Declaration]) -> Option<&'a a::decl::DataDef> {
+            for d in ds {
+                match d {
+                    a::Declaration::DataDef(x) => return Some(x),
+                    a::Declaration::Section(s) => {
+                        if let Some(r) = go(&s.decls) {
+                            return Some(r);
+                        }
+                    }
+                    a::Declaration::Mutual(m) => {
+                        if let Some(r) = go(&m.decls) {
+                            return Some(r);
+                        }
+                    }
+                    a::Declaration::ScopedDecl(s) => {
+                        if let Some(r) = go(&s.decls) {
+                            return Some(r);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        go(&t.decls).expect("the fixture defines a data type")
+    }
+
+    #[test]
+    fn a_definition_site_parameter_keeps_the_name_it_was_given() {
+        // `defParametersToParameters` preserves the `Named_` wrapper, and
+        // `Rules/Data.hs`'s `bindParameters` matches that name against the
+        // signature's telescope with `insertImplicit`.  Drop it and
+        // `NoParameterOfName` — `test/Fail/NoParameterOfName.agda` — cannot
+        // be raised at all.
+        let t = check(
+            "module M where\n\
+             data D {A : Set} : Set\n\
+             data D {B = B} where\n",
+        )
+        .expect("checks");
+        let [p] = the_data_def(&t).params.params.as_ref() else {
+            panic!("expected one parameter");
+        };
+        let a::LamBinding::DomainFree(p) = p else {
+            panic!("a definition-site parameter is domain free");
+        };
+        assert_eq!(
+            p.binder
+                .thing
+                .name
+                .as_ref()
+                .map(|n| n.thing.thing.to_string()),
+            Some("B".to_string()),
+            "the `{{B = B}}` name was dropped"
+        );
+        assert_eq!(p.binder.info.hiding, Hiding::Hidden);
+    }
+
     #[test]
     fn a_definition_must_live_in_its_signatures_module() {
         // Issue #2862.  Without this the constructors of `N` would be added

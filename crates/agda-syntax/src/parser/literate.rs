@@ -747,6 +747,104 @@ pub fn literate_processors(only_agda_blocks: bool) -> Vec<(String, (Processor, F
     ]
 }
 
+/// Weave the prose layers of a literate file back into its token stream, and
+/// report every multi-line comment that swallowed some prose.
+///
+/// This is the body of `parseLiterateWithComments` from
+/// `Agda.Syntax.Parser`:
+///
+/// ```haskell
+/// parseLiterateWithComments :: LiterateParser [Token]
+/// parseLiterateWithComments p f layers = do
+///   (code, coh) <- parseLiterateWithoutComments p f layers
+///   let literate = filter (not . isCodeLayer) layers
+///   let (terms, overlaps) = interleaveRanges (map Left code) (map Right literate)
+///   forM_ (map fst overlaps) $ \c ->
+///     warning $ OverlappingTokensWarning { warnRange = f <$ getRangeWithoutFile c }
+///   return . (,coh) . forMaybe terms $ \case
+///       Left t                           -> Just t
+///       Right (Layer Comment interval s) -> Just $ TokTeX    (f <$ interval, s)
+///       Right (Layer Markup  interval s) -> Just $ TokMarkup (f <$ interval, s)
+///       Right (Layer Code _ _)           -> Nothing
+/// ```
+///
+/// `code` is the result of lexing [`illiterate`]d source with
+/// `parseKeepComments = True`, so a `{- … -}` that opens in one code block and
+/// closes in another is one `TokComment` whose interval spans the prose in
+/// between.  That is exactly the overlap
+/// [`interleave_ranges`](crate::position::interleave_ranges) finds, and the
+/// warning it produces is `OverlappingTokensWarning`, which is a member of
+/// `errorWarnings` — see `Agda.Interaction.Options.Warnings.errorWarnings` —
+/// so it is fatal by default.  `test/Fail/{Md,RsT,TeX}SpanningComment` are the
+/// three cases.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream this lives in `Agda.Syntax.Parser`, whose Rust counterpart
+/// (`crate::parser`) is a wiring-only `mod.rs` this port's ownership rules
+/// reserve for the coordinator; it is here instead, beside the [`Layer`] type
+/// it consumes.  The public path is the only thing that differs.
+///
+/// Upstream also *runs* the code parser; here the caller passes the already
+/// lexed token stream in, because the port's lexer entry point is the
+/// caller's to choose (`parseFlags` and the initial `LexState` both vary) and
+/// threading a parser through a `fn` pointer would buy nothing.  The `f <$`
+/// re-attachment of the `SrcFile` is likewise the caller's: the port's
+/// [`Interval`] carries no file at all, so there is nothing to overwrite.
+///
+/// Returns the woven token stream and the range of each overlapping token, in
+/// source order — `map fst overlaps`, which is all the caller uses.
+pub fn interleave_literate_tokens(
+    code: Vec<crate::parser::tokens::Token>,
+    layers: &[Layer],
+) -> (Vec<crate::parser::tokens::Token>, Vec<Range>) {
+    use crate::parser::tokens::Token;
+
+    /// `Either Token Layer`, so that one [`interleave_ranges`] call can sort
+    /// both.
+    #[derive(Clone)]
+    enum Item {
+        Code(Token),
+        Prose(Layer),
+    }
+
+    impl HasRange for Item {
+        fn range(&self) -> Range {
+            match self {
+                Item::Code(t) => t.range(),
+                Item::Prose(l) => l.range(),
+            }
+        }
+    }
+
+    // `map Left code` and `map Right (filter (not . isCodeLayer) layers)`.
+    let xs: Vec<Item> = code.into_iter().map(Item::Code).collect();
+    let ys: Vec<Item> = layers
+        .iter()
+        .filter(|l| !is_code_layer(l))
+        .cloned()
+        .map(Item::Prose)
+        .collect();
+    let (terms, overlaps) = crate::position::interleave_ranges(xs, ys);
+
+    // `map fst overlaps`, and then `getRangeWithoutFile`.
+    let warn_ranges = overlaps.into_iter().map(|(a, _)| a.range()).collect();
+
+    let tokens = terms
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Code(t) => Some(t),
+            Item::Prose(l) => match l.role {
+                Comment => Some(Token::TokTeX(l.interval, l.content)),
+                Markup => Some(Token::TokMarkup(l.interval, l.content)),
+                // Filtered out above; upstream keeps the arm all the same.
+                Code => None,
+            },
+        })
+        .collect();
+    (tokens, warn_ranges)
+}
+
 /// The valid literate file extensions. `literateExts`.
 pub fn literate_exts() -> Vec<String> {
     literate_processors(false)
@@ -1385,5 +1483,142 @@ mod tests {
             .map(|l| l.content.as_str())
             .collect();
         assert_eq!(code, "\nx = 1\n");
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* parseLiterateWithComments                                              */
+    /* ---------------------------------------------------------------------- */
+
+    /// Lex the illiterated source of `src` keeping comments, then weave the
+    /// prose layers back in.  This is `parseLiterateWithComments` end to end,
+    /// minus the `warning` call, which belongs to the caller's monad.
+    fn spanning_comments(f: Processor, src: &str) -> (Vec<crate::parser::tokens::Token>, Vec<Range>) {
+        use crate::parser::lexer::Lexer;
+        use crate::parser::monad::ParseFlags;
+        use crate::position::SrcFile;
+
+        let layers = f(Position::START, src);
+        let code = illiterate(&layers);
+        // `tokensParser`'s `parseFlags` is `withComments`; with the default
+        // flags the comment tokens are dropped and no overlap can be seen.
+        let flags = ParseFlags {
+            keep_comments: true,
+        };
+        let tokens = crate::parser::grammar::tokens_parser(Lexer::new(
+            SrcFile::NONE,
+            &code,
+            flags,
+        ))
+        .expect("the fixture lexes");
+        interleave_literate_tokens(tokens, &layers)
+    }
+
+    #[test]
+    fn a_comment_that_stays_inside_one_code_block_does_not_overlap() {
+        // The control: `illiterate` blanks the prose, so an ordinary comment
+        // inside a fenced block ends before the next prose layer begins.
+        let (_, overlaps) = spanning_comments(
+            literate_md_default,
+            "```\n{- just a comment -}\nx = Set\n```\n\nprose\n",
+        );
+        assert!(overlaps.is_empty(), "{overlaps:?}");
+    }
+
+    /// `test/Fail/MdSpanningComment.lagda.md`, verbatim.
+    const MD_SPANNING: &str = "```\n   {- The only thing in between\n```\n\n```\n      is markup -}\n```\n\n```\n  {- a\n```\n\nThis is intermediate text.\n\n```\n  b -}\n```\n";
+
+    #[test]
+    fn a_markdown_comment_spanning_a_text_block_is_an_overlap() {
+        let (_, overlaps) = spanning_comments(literate_md_default, MD_SPANNING);
+        // Two comments, as in `MdSpanningComment.err`, at 2.4-6.19 and
+        // 10.3-16.7 — the `.err` positions, which are what the warning
+        // reports.
+        let spans: Vec<(u32, u32, u32, u32)> = overlaps
+            .iter()
+            .map(|r| {
+                let s = r.start().expect("a token has a range");
+                let e = r.end().expect("a token has a range");
+                (s.line, s.col, e.line, e.col)
+            })
+            .collect();
+        assert_eq!(spans, vec![(2, 4, 6, 19), (10, 3, 16, 7)]);
+    }
+
+    /// `test/Fail/RsTSpanningComment.lagda.rst`, verbatim.
+    const RST_SPANNING: &str =
+        "::\n   {- The only thing in between\n\n::\n      is markup -}\n\n::\n  {- a\n\nThis is intermediate text.\n\n::\n  b -}\n";
+
+    #[test]
+    fn an_rst_comment_spanning_a_text_block_is_an_overlap() {
+        let (_, overlaps) = spanning_comments(literate_rst, RST_SPANNING);
+        // `RsTSpanningComment.err`: 2.4-5.19 and 8.3-13.7.
+        let spans: Vec<(u32, u32, u32, u32)> = overlaps
+            .iter()
+            .map(|r| {
+                let s = r.start().expect("a token has a range");
+                let e = r.end().expect("a token has a range");
+                (s.line, s.col, e.line, e.col)
+            })
+            .collect();
+        assert_eq!(spans, vec![(2, 4, 5, 19), (8, 3, 13, 7)]);
+    }
+
+    /// `test/Fail/TeXSpanningComment.lagda.tex`, verbatim.
+    const TEX_SPANNING: &str =
+        "\\begin{code}\n  {- a\n\\end{code}\n\n\\begin{code}\n  b -}\n\\end{code}\n";
+
+    #[test]
+    fn a_tex_comment_spanning_a_text_block_is_an_overlap() {
+        let (_, overlaps) = spanning_comments(literate_tex, TEX_SPANNING);
+        // `TeXSpanningComment.err`: 2.3-6.7.
+        let spans: Vec<(u32, u32, u32, u32)> = overlaps
+            .iter()
+            .map(|r| {
+                let s = r.start().expect("a token has a range");
+                let e = r.end().expect("a token has a range");
+                (s.line, s.col, e.line, e.col)
+            })
+            .collect();
+        assert_eq!(spans, vec![(2, 3, 6, 7)]);
+    }
+
+    #[test]
+    fn the_prose_layers_come_back_as_tex_and_markup_tokens() {
+        // The other half of `parseLiterateWithComments`: a `Comment` layer
+        // becomes `TokTeX` and a `Markup` layer `TokMarkup`, and the code
+        // tokens keep their places between them.
+        use crate::parser::tokens::Token;
+        let (tokens, _) =
+            spanning_comments(literate_md_default, "prose\n\n```\nx = Set\n```\n");
+        assert!(
+            tokens.iter().any(|t| matches!(t, Token::TokTeX(..))),
+            "no TokTeX in {tokens:?}"
+        );
+        assert!(
+            tokens.iter().any(|t| matches!(t, Token::TokMarkup(..))),
+            "no TokMarkup"
+        );
+        // Weaving must not lose a code token.
+        assert!(tokens.iter().any(|t| matches!(t, Token::TokId(..))));
+    }
+
+    #[test]
+    fn interleaving_is_order_preserving_and_loses_nothing() {
+        use crate::parser::tokens::Token;
+        let src = "prose\n\n```\nx = Set\n```\n\nmore\n\n```\ny = Set\n```\n";
+        let layers = literate_md_default(Position::START, src);
+        let n_prose = layers.iter().filter(|l| !is_code_layer(l)).count();
+        let (tokens, _) = spanning_comments(literate_md_default, src);
+        let n_woven = tokens
+            .iter()
+            .filter(|t| matches!(t, Token::TokTeX(..) | Token::TokMarkup(..)))
+            .count();
+        assert_eq!(n_woven, n_prose);
+        // Starts are non-decreasing: the merge is a merge.
+        let starts: Vec<Option<Position>> =
+            tokens.iter().map(|t| t.range().start()).collect();
+        let mut sorted = starts.clone();
+        sorted.sort();
+        assert_eq!(starts, sorted, "the woven stream is out of order");
     }
 }

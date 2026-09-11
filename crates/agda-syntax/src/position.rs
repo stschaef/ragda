@@ -766,6 +766,76 @@ pub fn get_range<T: HasRange + ?Sized>(x: &T) -> Range {
     x.range()
 }
 
+/// `interleaveRanges`: merge two range-sorted sequences into one, and report
+/// every pair that overlaps.
+///
+/// ```haskell
+/// interleaveRanges :: forall a. (HasRangeWithoutFile a) => [a] -> [a] -> ([a], [(a,a)])
+/// ```
+///
+/// Both inputs are assumed sorted by range.  An element of the first list is
+/// emitted when it ends no later than the next element of the second starts,
+/// and vice versa; when neither holds the two *overlap*, which is recorded,
+/// and the one that starts earlier (ties broken by the earlier end) is emitted
+/// first so that the merge still makes progress.
+///
+/// Its one caller is `parseLiterateWithComments`, which merges a literate
+/// file's code tokens with its prose layers: an overlap there is a `{- … -}`
+/// comment that swallowed a stretch of prose, i.e.
+/// `OverlappingTokensWarning`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `go` is a `Writer`-monadic recursion over two lists; this is a
+/// loop over two iterators.  The input is user-sized — one element per token
+/// of the file — so the recursion is not an option.
+///
+/// `HasRangeWithoutFile` is not a separate trait here: [`Position`] carries no
+/// file, and the two instantiations ([`crate::parser::tokens::Token`] and
+/// [`crate::parser::literate::Layer`]) both derive their range from an
+/// [`Interval`], whose [`HasRange`] is already file-free.  The algorithm only
+/// ever compares [`Range::start`] and [`Range::end`], so a file would not
+/// change its answer even if one were attached.
+pub fn interleave_ranges<T: HasRange + Clone>(xs: Vec<T>, ys: Vec<T>) -> (Vec<T>, Vec<(T, T)>) {
+    let mut out = Vec::with_capacity(xs.len() + ys.len());
+    let mut overlaps = Vec::new();
+    let mut xs = xs.into_iter().peekable();
+    let mut ys = ys.into_iter().peekable();
+    loop {
+        // `go [] as = return as` / `go as [] = return as`.
+        if xs.peek().is_none() {
+            out.extend(ys);
+            return (out, overlaps);
+        }
+        if ys.peek().is_none() {
+            out.extend(xs);
+            return (out, overlaps);
+        }
+        let ra = xs.peek().expect("just checked").range();
+        let rb = ys.peek().expect("just checked").range();
+        // `Nothing < Just` in Haskell's `Ord (Maybe a)`, and `None < Some` in
+        // Rust's, so an empty range behaves the same in both.
+        let (ra0, ra1) = (ra.start(), ra.end());
+        let (rb0, rb1) = (rb.start(), rb.end());
+        if ra1 <= rb0 {
+            out.push(xs.next().expect("just peeked"));
+        } else if rb1 <= ra0 {
+            out.push(ys.next().expect("just peeked"));
+        } else {
+            // `tell [(a,b)]`.
+            overlaps.push((
+                xs.peek().expect("just checked").clone(),
+                ys.peek().expect("just checked").clone(),
+            ));
+            if ra0 < rb0 || (ra0 == rb0 && ra1 <= rb1) {
+                out.push(xs.next().expect("just peeked"));
+            } else {
+                out.push(ys.next().expect("just peeked"));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,6 +940,59 @@ mod tests {
         assert_eq!(Range::None.fuse(&r), r);
         assert_eq!(r.fuse(&Range::None), r);
         assert!(Range::None.fuse(&Range::None).is_none());
+    }
+
+    /// `interleaveRanges`, exercised on bare [`Range`]s: they are their own
+    /// `HasRange`, so the algorithm is visible without a token in the way.
+    #[test]
+    fn interleave_ranges_merges_disjoint_inputs_in_order() {
+        let f = SrcFile::NONE;
+        let r = |a, b| Range::interval(f, iv(a, b));
+        let (out, overlaps) =
+            interleave_ranges(vec![r(1, 2), r(5, 6)], vec![r(3, 4), r(7, 8)]);
+        assert_eq!(out, vec![r(1, 2), r(3, 4), r(5, 6), r(7, 8)]);
+        assert!(overlaps.is_empty());
+    }
+
+    #[test]
+    fn interleave_ranges_reports_an_overlap_and_still_makes_progress() {
+        let f = SrcFile::NONE;
+        let r = |a, b| Range::interval(f, iv(a, b));
+        // `1..9` swallows `3..4`: exactly the spanning-comment shape.
+        let (out, overlaps) = interleave_ranges(vec![r(1, 9)], vec![r(3, 4)]);
+        assert_eq!(overlaps, vec![(r(1, 9), r(3, 4))]);
+        // Both elements are still emitted, earlier start first.
+        assert_eq!(out, vec![r(1, 9), r(3, 4)]);
+    }
+
+    #[test]
+    fn interleave_ranges_with_an_empty_side_is_the_identity() {
+        let f = SrcFile::NONE;
+        let r = |a, b| Range::interval(f, iv(a, b));
+        let xs = vec![r(1, 2), r(3, 4)];
+        let (out, overlaps) = interleave_ranges(xs.clone(), Vec::new());
+        assert_eq!(out, xs);
+        assert!(overlaps.is_empty());
+        let (out, overlaps) = interleave_ranges(Vec::new(), xs.clone());
+        assert_eq!(out, xs);
+        assert!(overlaps.is_empty());
+    }
+
+    #[test]
+    fn interleave_ranges_is_iterative_on_a_user_sized_input() {
+        // 200k elements: a recursive `go` would overflow the stack here, and
+        // `PORTING.md` forbids that on anything user-sized.
+        let f = SrcFile::NONE;
+        let n = 200_000u32;
+        let xs: Vec<Range> = (0..n)
+            .map(|i| Range::interval(f, iv(2 * i + 1, 2 * i + 2)))
+            .collect();
+        let ys: Vec<Range> = (0..n)
+            .map(|i| Range::interval(f, iv(2 * n + 2 * i + 1, 2 * n + 2 * i + 2)))
+            .collect();
+        let (out, overlaps) = interleave_ranges(xs, ys);
+        assert_eq!(out.len() as u32, 2 * n);
+        assert!(overlaps.is_empty());
     }
 
     #[test]

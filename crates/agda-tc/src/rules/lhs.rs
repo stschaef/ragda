@@ -1432,6 +1432,7 @@ pub fn with_lhs_context<R>(
     tc.add_context_tele(&tel, |tc| tc.scoped(|e| e.vars = vs, k))
 }
 
+
 /// `bindAsPatterns`: bring `x@p` bindings into scope.
 ///
 /// Upstream deliberately does *not* do this around `checkLeftHandSide`'s

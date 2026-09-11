@@ -33,6 +33,7 @@ pub mod emacs;
 pub mod emacs_command;
 pub mod emacs_top;
 pub mod highlighting;
+pub mod imports;
 pub mod interaction_top;
 pub mod json;
 pub mod json_top;

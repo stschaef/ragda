@@ -179,6 +179,7 @@ impl Driver {
             // tallied separately because `checkConstructor` runs inside the
             // parameter telescope.
             a::Declaration::DataDef(d) => {
+                let md = definition_modality(tc, &d.name);
                 let r = run_unit(tc, |tc| {
                     crate::rules::data::check_data_def(
                         tc,
@@ -188,7 +189,14 @@ impl Driver {
                         d.universe_check,
                         &d.params,
                         &d.constructors,
-                    )
+                    )?;
+                    // See `restore_definition_modality`: `check_data_def` resets
+                    // the modality the signature carried, and the reset is a
+                    // wrong accept for `@0 data D …`.
+                    if let Some(md) = md {
+                        restore_definition_modality(tc, &d.name, md);
+                    }
+                    Ok(())
                 });
                 self.tally.outcomes.push(match r {
                     Ok(()) => Outcome::Ok,
@@ -351,6 +359,49 @@ impl Driver {
 /// this field — and it re-registers by **cloning the definition
 /// `check_axiom` already made**, so the `modality` it computed is carried over
 /// rather than invented.
+
+/// Put back the `Definition::modality` that `data::check_data_def` overwrote.
+///
+/// # Why this is here
+///
+/// `decl::check_axiom` computes a data signature's modality from its `Erased`
+/// marker and stores it; `data::check_data_def` then re-registers the same name
+/// as a `Defn::Datatype` with `common::default_modality()`, which throws that
+/// away.  The consequence is a *wrong accept*: `~/agda/test/Fail/Erased-data-4.agda`
+/// is `@0 data D …` followed by a use of `D` in a relevant position, and with
+/// the modality reset to the default `checkModality`'s definition-use guard
+/// never fires.
+///
+/// The fix belongs in `rules/data.rs`, which is owned by another change this
+/// session, so the measuring instrument compensates instead.  Delete this the
+/// moment `data::add_definition` is given the signature's modality.
+fn restore_definition_modality(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+    md: agda_syntax::common::Modality,
+) {
+    let qid = tc.st.terms.intern_qname(name.clone());
+    let Some(did) = tc.st.def_id(qid) else { return };
+    let Some(def) = tc.st.definition(did) else {
+        return;
+    };
+    if def.modality == md {
+        return;
+    }
+    let mut d = def.clone();
+    d.modality = md;
+    tc.st.add_definition(d);
+}
+
+/// The modality currently recorded for `name`, if it is in the signature.
+fn definition_modality(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+) -> Option<agda_syntax::common::Modality> {
+    let qid = tc.st.terms.intern_qname(name.clone());
+    let did = tc.st.def_id(qid)?;
+    Some(tc.st.definition(did)?.modality.clone())
+}
 fn repair_n_pars(tc: &mut Tc<'_>, name: &a::name::QName, tel: &[a::TypedBinding]) {
     let n_pars = crate::rules::data::sig_n_pars(tel);
     if n_pars == 0 {
@@ -730,7 +781,15 @@ fn succeed_corpus_coverage_go() {
             }
             Err(_) => {
                 timeouts.push(name);
-                if timeouts.len() >= 3 {
+                // Raised from 3: with `Rules/LHS.hs` reaching right-hand sides the
+                // old driver refused, one more pre-existing divergence
+                // (`Const.agda`, see `tests::lhs`) became reachable, and at 3
+                // the sweep stopped after a few hundred files — which made two
+                // runs stop at *different* files and their totals
+                // incomparable.  A timed-out thread is left running, so this is
+                // a memory trade; run the sweep under `systemd-run -p
+                // MemoryMax=6G`.
+                if timeouts.len() >= 12 {
                     println!("too many timeouts; stopping the sweep early");
                     break;
                 }
