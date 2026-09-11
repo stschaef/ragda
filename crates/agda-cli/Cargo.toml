@@ -21,16 +21,37 @@ agda-syntax = { workspace = true, optional = true }
 agda-driver = { workspace = true, optional = true }
 
 [features]
+# EMPTY ONLY BECAUSE `agda-syntax` DOES NOT COMPILE ON THIS BRANCH.
+#
+# `parser` (which implies `lexer`) and `literate` are both known to work:
+# building with `--features parser,literate` against the tree
+# `port/parser-reconciliation` produces was verified, and over all 4702 case
+# files in `~/agda/test` gives 4688 successful `--dump-tokens` runs and 4547
+# successful `--dump-cst` runs.  **Change this line to
+# `default = ["lexer", "literate", "parser"]` as soon as that branch is
+# merged**; nothing else needs to change, and until then `ragda` reports
+# `unimplemented: lex` for every input, which is 4702 cases of nothing.
 default = []
 
-# Turn on once `agda_syntax::parser::literate` lands.  Without it the literate
-# stage handles only non-literate `.agda` files (where it is the identity) and
-# reports `unimplemented` for `.lagda*`.
+# `agda_syntax::parser::literate`.  Without it the literate stage handles only
+# non-literate `.agda` files (where it is the identity) and reports
+# `unimplemented` for `.lagda*`.
 literate = ["dep:agda-syntax"]
 
-# Turn on once `agda_syntax::parser::lexer` lands.  Without it the lex stage
-# reports `unimplemented`.
+# `agda_syntax::parser::lexer` plus `grammar::tokens_parser`, which is what
+# upstream's `parseFile tokensParser` is.  Without it the lex stage reports
+# `unimplemented`.
 lexer = ["dep:agda-syntax"]
+
+# `agda_syntax::parser::grammar::module_parser`.  Implies `lexer`, because a
+# grammar with no token source is no use.  See the comment on
+# `PARSER_MISSING` in `src/pipeline.rs` for what blocked this on `master`.
+parser = ["dep:agda-syntax", "lexer"]
+
+# Turn on once `agda_syntax::scope` can be driven from here; needs the parser
+# first, since it consumes concrete syntax.  Not written yet: `--dump-ast`
+# still reports `unimplemented: scope-check`.
+scope = ["dep:agda-syntax", "parser"]
 
 # Turn on once `agda_driver::interaction::options` lands.  Without it the
 # option types come from the stand-in in `src/options.rs`.

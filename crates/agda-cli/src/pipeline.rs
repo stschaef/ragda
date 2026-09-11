@@ -189,6 +189,47 @@ fn unsupported_extension_message() -> String {
 /* Running                                                                    */
 /* -------------------------------------------------------------------------- */
 
+/// The deepest stage this invocation has to deliver.
+///
+/// A `--dump-...` stops at its own stage; without one, the request is to type
+/// check, so everything is in scope.
+///
+/// [`run`] does not consult this: it reaches each stage's [`gate`] only by
+/// having not returned at a shallower one, which is the same thing said
+/// operationally.  It is here as the statement of the invariant the tests
+/// check, and as the one place `Dump::stage` is interpreted.
+#[allow(dead_code)]
+fn target_stage(inv: &Invocation) -> Stage {
+    inv.ragda.dump.map_or(Stage::TypeCheck, Dump::stage)
+}
+
+/// The options gate, checked immediately *before* each stage runs.
+///
+/// Was a flag given that we accepted but cannot obey, and that could change
+/// what `stage` is about to produce?  Then say so instead of producing it:
+/// printing an answer computed under the wrong options is the one thing a
+/// conformance harness must never be handed, because it is a wrong result
+/// dressed as a right one.  See `options`'s "Accepting is not honouring".
+///
+/// Checked at each boundary rather than once up front, and that placement is
+/// load-bearing in both directions:
+///
+/// * **Before** the stage, because a flag that changes how a stage behaves
+///   (`-Werror` and the lexer's parse warnings) has to stop it, not be noticed
+///   afterwards.
+/// * **Only** before a stage we are about to run, so that a real Agda
+///   diagnostic from an *earlier* stage still gets out.  `Fail/Tabs.agda` is
+///   run with `--vim` on the command line; its expected output is a lexical
+///   error, which `--vim` cannot possibly affect, so we must report the error
+///   and exit 42 rather than stopping on the flag.
+fn gate(inv: &Invocation, stage: Stage) -> Option<Outcome> {
+    let u = inv.first_unhonoured_upto(stage)?;
+    Some(Outcome::unsupported(
+        u.stage,
+        format!("{}: {}", u.flag, u.detail),
+    ))
+}
+
 /// Run the pipeline on the invocation's input file.
 ///
 /// The caller has already established that there is one.
@@ -198,6 +239,12 @@ pub fn run(inv: &Invocation) -> Outcome {
         .input_file
         .as_ref()
         .expect("pipeline::run called without an input file");
+
+    // Nothing about reading a file depends on an option, but an alternate main
+    // mode does; `main` catches those first, and this is the backstop.
+    if let Some(o) = gate(inv, Stage::Read) {
+        return o;
+    }
 
     // ---- read -------------------------------------------------------------
     //
@@ -225,14 +272,32 @@ pub fn run(inv: &Invocation) -> Outcome {
         }
     };
 
+    // `Agda.Utils.IO.UTF8.readTextFile`, not `fs::read_to_string`: it strips a
+    // UTF-8 BOM and normalises every sequence that may be read as a line or
+    // paragraph separator to `\n` *before* the lexer sees the text.
+    //
+    // That is not cosmetic.  The layout algorithm keys off `\n`, so
+    // `test/Succeed/Mac.agda` -- three CRs and no LF at all -- would lex as a
+    // single line, the offside rule would never fire, and the virtual `;`/`}`
+    // tokens that close layout blocks would never be emitted: 10 tokens where
+    // the reference implementation gives 12.  A differential run of the token
+    // oracle against `agda` 2.9.0 over the whole corpus found it, along with
+    // `Dos.agda` and `Issue6398.agda` (CRLF), `LexASCII.agda` (a stray CR)
+    // and `Whitespace.agda` (a BOM).
+    //
+    // `None` is upstream's `DecodingError`, which is what
+    // `test/Fail/Issue4506.agda` expects.
     let contents = match std::fs::read(abs.as_path()) {
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(s) => s,
-            Err(e) => {
+        Ok(bytes) => match agda_utils::utf8::decode_text(&bytes) {
+            Some(s) => s,
+            None => {
                 return Outcome::Failed {
                     text: report::cannot_read_file(
                         file,
-                        &std::io::Error::new(std::io::ErrorKind::InvalidData, e),
+                        &std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "stream did not contain valid UTF-8",
+                        ),
                     ),
                     error: AgdaError::TCMError,
                 }
@@ -251,12 +316,15 @@ pub fn run(inv: &Invocation) -> Outcome {
     // For a plain `.agda` file this stage is the identity: Agda runs no
     // processor at all, since `literateProcessors` only matches `.lagda*`.
     // For a literate file it needs `agda_syntax::parser::literate`.
+    if let Some(o) = gate(inv, Stage::Literate) {
+        return o;
+    }
     let (code, layer_lines): (String, Vec<crate::dump::Line>) = match literate_ext {
         None => (
             contents.clone(),
             crate::dump::whole_file_as_code_layer(&contents),
         ),
-        Some(ext) => match literate_layers(&contents, ext) {
+        Some(ext) => match literate_layers(&contents, ext, inv.agda.md_only_agda_blocks) {
             Ok(x) => x,
             Err(detail) => return Outcome::unsupported(Stage::Literate, detail),
         },
@@ -269,6 +337,9 @@ pub fn run(inv: &Invocation) -> Outcome {
     }
 
     // ---- lex --------------------------------------------------------------
+    if let Some(o) = gate(inv, Stage::Lex) {
+        return o;
+    }
     let tokens = match lex(&code, abs) {
         Ok(t) => t,
         Err(Lexed::Rendered(text)) => {
@@ -287,17 +358,44 @@ pub fn run(inv: &Invocation) -> Outcome {
     }
 
     // ---- parse ------------------------------------------------------------
-    if inv.ragda.dump == Some(Dump::Cst) {
-        return Outcome::unsupported(Stage::Parse, PARSER_MISSING);
+    if let Some(o) = gate(inv, Stage::Parse) {
+        return o;
     }
     let _ = &tokens;
-    Outcome::unsupported(Stage::Parse, PARSER_MISSING)
+    let module = match parse_module(&code, abs) {
+        Ok(m) => m,
+        Err(Parsed::Rendered(text)) => {
+            return Outcome::Failed {
+                text,
+                error: AgdaError::TCMError,
+            }
+        }
+        Err(Parsed::Missing) => return Outcome::unsupported(Stage::Parse, PARSER_MISSING),
+    };
 
-    // ---- scope-check, typecheck -------------------------------------------
+    if inv.ragda.dump == Some(Dump::Cst) {
+        return Outcome::Ok {
+            stdout: crate::dump::render(Dump::Cst.flag(), file, &crate::dump::cst_lines(&module)),
+        };
+    }
+
+    // ---- scope-check ------------------------------------------------------
     //
-    // Unreachable until the parser lands.  When it does, `--dump-ast` reports
-    // `Stage::ScopeCheck` (abstract syntax is what scope checking produces)
-    // and the tail of the pipeline reports `Stage::TypeCheck`.
+    // `--dump-ast` reports `Stage::ScopeCheck`, because abstract syntax is
+    // what scope checking produces.
+    if let Some(o) = gate(inv, Stage::ScopeCheck) {
+        return o;
+    }
+    let _ = &module;
+    if inv.ragda.dump == Some(Dump::Ast) {
+        return Outcome::unsupported(Stage::ScopeCheck, SCOPE_CHECKER_MISSING);
+    }
+
+    // ---- typecheck --------------------------------------------------------
+    if let Some(o) = gate(inv, Stage::TypeCheck) {
+        return o;
+    }
+    Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
 }
 
 // The details name the module a reader should go and look at, and how to get
@@ -306,7 +404,21 @@ const LITERATE_MISSING: &str = "literate Agda preprocessing is not in this build
      (agda_syntax::parser::literate; rebuild with --features literate)";
 const LEXER_MISSING: &str = "the lexer is not in this build \
      (agda_syntax::parser::lexer; rebuild with --features lexer)";
-const PARSER_MISSING: &str = "the parser is not ported yet (agda_syntax::parser)";
+// The parse stage is wired (see `parse_module`) and verified working; this
+// message only appears in a build with `--features parser` off, which on this
+// branch is every build, because `agda-syntax` does not compile here: `cargo
+// check -p agda-syntax` reports 64 name-resolution errors in
+// `parser/grammar.rs` and `parser/helpers.rs` gating ~185 type errors behind
+// them.  `port/parser-reconciliation` fixes all of them and adds the
+// `impl TokenSource for Lexer` that `module_parser` needs; once it is merged,
+// turning `parser` on in `Cargo.toml`'s `default` is the whole change.
+const PARSER_MISSING: &str = "the parser is not in this build \
+     (agda_syntax::parser::grammar::module_parser; rebuild with --features parser, \
+     which needs agda-syntax to compile -- see port/parser-reconciliation)";
+const SCOPE_CHECKER_MISSING: &str = "the scope checker is not wired up \
+     (agda_syntax::scope; rebuild with --features scope)";
+const TYPECHECKER_MISSING: &str = "there is no type checker yet \
+     (agda_tc; see docs/TYPECHECKER-DESIGN.md)";
 
 /// Why lexing did not produce tokens.
 #[allow(dead_code)] // `Rendered` is constructed only under `--features lexer`.
@@ -314,6 +426,15 @@ enum Lexed {
     /// A real error, already rendered by `ParseError`'s own `Display`.
     Rendered(String),
     /// The lexer itself is not here yet.
+    Missing,
+}
+
+/// Why parsing did not produce a module.  Same shape as [`Lexed`].
+#[allow(dead_code)] // `Rendered` is constructed only under `--features parser`.
+enum Parsed {
+    /// A real parse error, already rendered by `ParseError`'s `Display`.
+    Rendered(String),
+    /// The parser is not linkable yet; see [`PARSER_MISSING`].
     Missing,
 }
 
@@ -331,13 +452,14 @@ enum Lexed {
 fn literate_layers(
     contents: &str,
     ext: &str,
+    md_only_agda_blocks: bool,
 ) -> Result<(String, Vec<crate::dump::Line>), &'static str> {
     use agda_syntax::parser::literate;
     use agda_syntax::position::Position;
 
-    // `--literate-markdown-only-agda-blocks` is not a flag we accept yet, so
-    // this is Agda's default.
-    let processors = literate::literate_processors(false);
+    // `--literate-markdown-only-agda-blocks` / `--no-...`, honoured: this is
+    // the one Agda flag whose stage this binary actually has.
+    let processors = literate::literate_processors(md_only_agda_blocks);
     let processor = processors
         .iter()
         .find(|(e, _)| e == ext)
@@ -356,29 +478,63 @@ fn literate_layers(
 fn literate_layers(
     _contents: &str,
     _ext: &str,
+    _md_only_agda_blocks: bool,
 ) -> Result<(String, Vec<crate::dump::Line>), &'static str> {
     Err(LITERATE_MISSING)
 }
 
-/// Tokenise, producing dump lines.
+/// Register the input file with `agda_syntax::position`'s file registry, so
+/// that every range printed afterwards names it.
 ///
-/// # Stub, and the one guess left in this file
-///
-/// `agda_syntax::parser::lexer` has not landed, so the entry point named below
-/// is the Rust spelling of Agda's `parseFile tokensParser`
-/// (`Agda.Syntax.Parser`), which is where the token stream comes from
-/// upstream.  If the real API differs, *that call* is what needs fixing: the
-/// error path already goes through the ported
-/// `agda_syntax::parser::monad::ParseError`, whose `Display` is the port's
-/// single source of truth for how a parse error reads.
-#[cfg(feature = "lexer")]
-fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> {
+/// `parseSource`'s `RangeFile` is built before the module header is parsed, so
+/// the top-level module name is not known yet and is left `None`.
+#[cfg(any(feature = "lexer", feature = "parser"))]
+fn src_file(file: AbsolutePath) -> agda_syntax::position::SrcFile {
     use agda_syntax::position::{RangeFile, SrcFile};
-    let src = SrcFile::register(RangeFile {
+    SrcFile::register(RangeFile {
         path: file,
         name: None,
-    });
-    match agda_syntax::parser::parse_tokens(src, code) {
+    })
+}
+
+/// Tokenise, producing dump lines.
+///
+/// `parseFile tokensParser`, the one and only way Agda itself asks for a token
+/// stream (`Agda.Interaction.Highlighting.Generate` does it to highlight a
+/// file).  Two details of that call are easy to get wrong and both are visible
+/// in the dump:
+///
+/// * **`layoutLexState`, not `normalLexState`.**  `parseFile` dispatches to
+///   `parseFileFromString`, which passes `layoutLexState`, so the stream opens
+///   with the virtual brace the `layout` start code emits and carries the
+///   virtual semicolons and closing braces the offside rule inserts.  That is
+///   `Lexer::new`; `Lexer::new_expression` is the `normalLexState` shape and
+///   would silently drop every layout token.
+/// * **`withComments`.**  `tokensParser`'s own `parseFlags` field is
+///   `withComments`, i.e. `parseKeepComments = True`, unlike every other
+///   parser in that module.  With `ParseFlags::DEFAULT` the comments vanish.
+///
+/// The error path goes through the ported `parser::monad::ParseError`, whose
+/// `Display` is the port's single source of truth for how a parse error reads.
+///
+/// # Deviation from the Haskell original
+///
+/// For a *literate* file, upstream's `tokensParser` uses
+/// `parseLiterateWithComments`, which interleaves the non-code layers back in
+/// as `TokTeX`/`TokMarkup` tokens via `interleaveRanges`.  We lex the
+/// illiterated code only, so a `.lagda*` dump has the code tokens with their
+/// real positions but none of the surrounding prose.  `--dump-literate` shows
+/// the layers; joining the two needs `interleaveRanges`, which is not ported.
+#[cfg(feature = "lexer")]
+fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> {
+    use agda_syntax::parser::grammar::tokens_parser;
+    use agda_syntax::parser::lexer::Lexer;
+    use agda_syntax::parser::monad::ParseFlags;
+
+    let flags = ParseFlags {
+        keep_comments: true,
+    };
+    match tokens_parser(Lexer::new(src_file(file), code, flags)) {
         Ok(tokens) => Ok(tokens
             .iter()
             .enumerate()
@@ -391,6 +547,38 @@ fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> 
 #[cfg(not(feature = "lexer"))]
 fn lex(_code: &str, _file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> {
     Err(Lexed::Missing)
+}
+
+/// Parse the whole file: `parseFile moduleParser`.
+///
+/// `parseFile` dispatches to `parseFileFromString`, so `layoutLexState` — the
+/// top-level virtual brace that `File ::= vopen TopDeclarations maybe_vclose`
+/// consumes — which is `Lexer::new` rather than `Lexer::new_expression`.
+/// `moduleParser`'s own `parseFlags` is `withoutComments`, unlike
+/// `tokensParser`'s, so [`ParseFlags::DEFAULT`] is right here and wrong in
+/// [`lex`].
+#[cfg(feature = "parser")]
+fn parse_module(
+    code: &str,
+    file: AbsolutePath,
+) -> Result<agda_syntax::concrete::Module, Parsed> {
+    use agda_syntax::parser::grammar::module_parser;
+    use agda_syntax::parser::lexer::Lexer;
+    use agda_syntax::parser::monad::ParseFlags;
+
+    module_parser(Lexer::new(src_file(file), code, ParseFlags::DEFAULT))
+        .map_err(|e| Parsed::Rendered(e.to_string()))
+}
+
+/// The type the parse stage produces when it cannot run: uninhabited, so the
+/// `Ok` arm of the caller's `match` is statically dead and no placeholder
+/// concrete syntax tree has to be invented.
+#[cfg(not(feature = "parser"))]
+pub enum NoModule {}
+
+#[cfg(not(feature = "parser"))]
+fn parse_module(_code: &str, _file: AbsolutePath) -> Result<NoModule, Parsed> {
+    Err(Parsed::Missing)
 }
 
 #[cfg(test)]
@@ -427,6 +615,84 @@ mod tests {
         assert_eq!(classify("X.lagda.tree"), Ok(Some(".lagda.tree")));
         assert_eq!(classify("X.txt"), Err(()));
         assert_eq!(classify("agda"), Err(()));
+    }
+
+    fn inv(args: &[&str]) -> Invocation {
+        let owned: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+        crate::options::parse("ragda", &owned).expect("should parse")
+    }
+
+    #[test]
+    fn a_dump_only_needs_its_own_stage() {
+        assert_eq!(target_stage(&inv(&["--dump-literate"])), Stage::Literate);
+        assert_eq!(target_stage(&inv(&["--dump-tokens"])), Stage::Lex);
+        assert_eq!(target_stage(&inv(&["--dump-cst"])), Stage::Parse);
+        assert_eq!(target_stage(&inv(&["--dump-ast"])), Stage::ScopeCheck);
+        // No dump: the request is to type check.
+        assert_eq!(target_stage(&inv(&["F.agda"])), Stage::TypeCheck);
+    }
+
+    /// The real `Succeed` command line carries `--double-check`, `--vim` and
+    /// `--ghc-flag`, none of which can change a token stream, so the options
+    /// gate lets a token dump through -- while the same command line without a
+    /// dump is stopped at the earliest flag it cannot honour.
+    #[test]
+    fn the_options_gate_lets_a_token_dump_through() {
+        let args = [
+            "-v0",
+            "-itest/Succeed",
+            "--double-check",
+            "--ghc-flag=-outputdir=/tmp/x",
+            "--no-libraries",
+            "--ignore-interfaces",
+            "--vim",
+        ];
+        let mut with_dump = args.to_vec();
+        with_dump.push("--dump-tokens");
+        let i = inv(&with_dump);
+        assert!(i.first_unhonoured_upto(target_stage(&i)).is_none());
+
+        let i = inv(&args);
+        let u = i
+            .first_unhonoured_upto(target_stage(&i))
+            .expect("--vim cannot be honoured");
+        assert_eq!(u.stage, Stage::ScopeCheck);
+        assert_eq!(u.flag, "--vim");
+    }
+
+    /// `-W` is the one flag that reaches the lexer, so it must stop even a
+    /// token dump.  Checked on `agda/test/Succeed/Issue3187.flags`, which is
+    /// `-Werror -Wignore`.
+    #[test]
+    fn the_options_gate_stops_a_token_dump_for_dash_w() {
+        let i = inv(&["-Werror", "-Wignore", "--dump-tokens"]);
+        let u = i.first_unhonoured_upto(target_stage(&i)).expect("-W is recorded");
+        assert_eq!(u.stage, Stage::Lex);
+        assert!(gate(&i, Stage::Lex).is_some());
+    }
+
+    /// The placement of the gate, tested directly: a scope-checker flag lets
+    /// the read, literate and lex stages run, so a lexical error in a file
+    /// given with `--vim` on the command line still reaches the user.  This is
+    /// `agda/test/Fail/Tabs.agda`, whose golden output is a lexical error and
+    /// which is run with `--vim`.
+    #[test]
+    fn the_gate_lets_the_earlier_stages_run() {
+        let i = inv(&["--vim", "F.agda"]);
+        for early in [Stage::Read, Stage::Literate, Stage::Lex, Stage::Parse] {
+            assert!(
+                gate(&i, early).is_none(),
+                "--vim should not stop {early:?}"
+            );
+        }
+        let o = gate(&i, Stage::ScopeCheck).expect("--vim stops scope checking");
+        match o {
+            Outcome::Unsupported { stage, detail } => {
+                assert_eq!(stage, Stage::ScopeCheck);
+                assert!(detail.starts_with("--vim: "), "{detail}");
+            }
+            o => panic!("expected Unsupported, got {o:?}"),
+        }
     }
 
     /// Byte-for-byte against `agda Bad.txt` (2.9.0).

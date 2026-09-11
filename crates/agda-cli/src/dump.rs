@@ -187,7 +187,6 @@ fn end_of(s: &str) -> LineCol {
 #[cfg(feature = "lexer")]
 pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Line {
     use agda_syntax::parser::tokens::Token;
-    use agda_syntax::position::HasRange;
 
     let (kind, detail): (&'static str, String) = match tok {
         Token::TokKeyword(kw, _) => ("TokKeyword", format!("{kw:?}")),
@@ -196,7 +195,7 @@ pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Lin
             "TokQId",
             parts.iter().map(|(_, s)| s.as_str()).collect::<String>(),
         ),
-        Token::TokQual(q) => ("TokQual", format!("{:?}", q.token)),
+        Token::TokQual_(q) => ("TokQual", format!("{:?}", q.token)),
         Token::TokLiteral(l) => ("TokLiteral", format!("{l:?}")),
         Token::TokSymbol(sym, _) => ("TokSymbol", format!("{sym:?}")),
         Token::TokString(_, s) => ("TokString", s.clone()),
@@ -211,18 +210,141 @@ pub fn token_line(index: usize, tok: &agda_syntax::parser::tokens::Token) -> Lin
 
 /// A token's start and end as the dump prints them.  A token with no range at
 /// all (only `TokDummy`) gets `0.0-0.0`, which no real position can be.
-#[cfg(feature = "lexer")]
+#[cfg(any(feature = "lexer", feature = "parser"))]
 fn start_of<T: agda_syntax::position::HasRange>(x: &T) -> LineCol {
     x.range()
         .start()
         .map_or(LineCol::new(0, 0), |p| LineCol::new(p.line, p.col))
 }
 
-#[cfg(feature = "lexer")]
+#[cfg(any(feature = "lexer", feature = "parser"))]
 fn end_of_range<T: agda_syntax::position::HasRange>(x: &T) -> LineCol {
     x.range()
         .end()
         .map_or(LineCol::new(0, 0), |p| LineCol::new(p.line, p.col))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reading a constructor name off a `Debug` impl                              */
+/* -------------------------------------------------------------------------- */
+
+/// A [`std::fmt::Write`] sink that accepts at most `limit` bytes and then
+/// makes every further write fail.
+///
+/// The dump's `kind` field is a constructor name, and for the concrete syntax
+/// tree the cheapest way to obtain one without a 40-arm match per enum is to
+/// read it off the derived `Debug`.  Formatting a whole `Declaration` to get
+/// its first word would be absurd — a single top-level `data` declaration can
+/// debug-print to megabytes — so the sink refuses everything past the head.
+/// `write!` propagates the error, `Debug` gives up, and what was captured is
+/// exactly the prefix we wanted.
+// Reached only from `cst_lines`, which needs `--features parser`, and from the
+// tests.  It is deliberately not behind that feature: the sink and the prefix
+// extraction are the part of `--dump-cst` that can be tested today.
+#[allow(dead_code)]
+struct Head {
+    out: String,
+    limit: usize,
+}
+
+impl std::fmt::Write for Head {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        if self.out.len() >= self.limit {
+            return Err(std::fmt::Error);
+        }
+        self.out.push_str(s);
+        Ok(())
+    }
+}
+
+/// The constructor name at the head of `x`'s derived `Debug` output.
+///
+/// `App(Range, ...)` gives `App`; a struct `Module { .. }` gives `Module`; a
+/// unit variant gives itself.  Never reads more than 64 bytes of output, and
+/// never panics: an unrecognisable shape yields the empty string, which shows
+/// up in a dump as a blank `kind` field rather than as a crash.
+#[allow(dead_code)] // See the note on `Head`.
+pub fn debug_head<T: std::fmt::Debug + ?Sized>(x: &T) -> String {
+    use std::fmt::Write as _;
+    let mut head = Head {
+        out: String::new(),
+        limit: 64,
+    };
+    // The error is the sink's own back-pressure, not a failure.
+    let _ = write!(head, "{x:?}");
+    head.out
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .find(|w| !w.is_empty())
+        .unwrap_or("")
+        .to_owned()
+}
+
+/* -------------------------------------------------------------------------- */
+/* The concrete syntax tree                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `--dump-cst`: the parsed module as one line per top-level pragma and
+/// declaration.
+///
+/// Line 0 is the module itself: `kind` `Module`, `detail` the name
+/// `figureOutTopLevelModule` settled on (`_` where the parser inserted one).
+/// Then one line per top-level `OPTIONS` pragma, and one per declaration of
+/// the module's *body*, with `kind` the `Declaration` constructor's name and
+/// `detail` empty.
+///
+/// `Module::decls` is normally a single `Declaration::Module` wrapping
+/// everything — `figureOutTopLevelModule` builds it that way — so listing it
+/// verbatim would print one useless line.  We unwrap that one level, exactly
+/// as `grammar.rs`'s own `top_decls` test helper does, and no further.
+///
+/// Deliberately shallow.  The dump format is a golden-file contract (see the
+/// module docs), and a *flat* list of the body's declarations with exact
+/// ranges is enough to diff our parse against Agda's tree shape across
+/// thousands of files while the operator parser and the nicifier are still
+/// moving; deeper nesting would bake a traversal order into the contract
+/// before anything needs one.
+#[cfg(feature = "parser")]
+pub fn cst_lines(m: &agda_syntax::concrete::Module) -> Vec<Line> {
+    use agda_syntax::concrete::Declaration;
+
+    let body: &[Declaration] = match m.decls.as_ref() {
+        [Declaration::Module(_, md)] => md.decls.as_ref(),
+        ds => ds,
+    };
+
+    let mut out = vec![Line::new(
+        0,
+        start_of(&m.name),
+        end_of_range(&m.name),
+        "Module",
+        &m.name.to_string(),
+    )];
+    for p in m.pragmas.iter() {
+        out.push(Line::new(
+            out.len(),
+            start_of(p),
+            end_of_range(p),
+            debug_head(p),
+            "",
+        ));
+    }
+    for d in body {
+        out.push(Line::new(
+            out.len(),
+            start_of(d),
+            end_of_range(d),
+            debug_head(d),
+            "",
+        ));
+    }
+    out
+}
+
+/// `--dump-cst` with the parser not linked in: statically unreachable, because
+/// `pipeline::NoModule` is uninhabited.
+#[cfg(not(feature = "parser"))]
+pub fn cst_lines(m: &crate::pipeline::NoModule) -> Vec<Line> {
+    match *m {}
 }
 
 /// Convert one literate layer into a dump line.  The kind is the `LayerRole`
@@ -308,6 +430,49 @@ mod tests {
         // Agda 2.9.0's `movePos` has no tab-stop rule; see `end_of`.
         assert_eq!(end_of("\t"), LineCol::new(1, 2));
         assert_eq!(end_of("a\t"), LineCol::new(1, 3));
+    }
+
+    /// `debug_head` is how `--dump-cst` names a constructor, so it has to
+    /// behave on the shapes `derive(Debug)` produces.
+    #[test]
+    fn debug_head_reads_the_constructor_name() {
+        #[derive(Debug)]
+        #[allow(dead_code)]
+        enum E {
+            Unit,
+            Tuple(u32, &'static str),
+            Struct { a: u32 },
+        }
+        assert_eq!(debug_head(&E::Unit), "Unit");
+        assert_eq!(debug_head(&E::Tuple(1, "x")), "Tuple");
+        assert_eq!(debug_head(&E::Struct { a: 1 }), "Struct");
+        // A name with an underscore survives, as `Fixity_` and friends must.
+        #[derive(Debug)]
+        struct Fixity_;
+        assert_eq!(debug_head(&Fixity_), "Fixity_");
+    }
+
+    /// The whole point of the bounded sink: a declaration whose `Debug` output
+    /// is enormous must cost us 64 bytes, not all of it.
+    #[test]
+    fn debug_head_does_not_format_the_whole_value() {
+        struct Huge;
+        impl std::fmt::Debug for Huge {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "Huge(")?;
+                for _ in 0..1_000_000 {
+                    write!(f, "x")?;
+                }
+                write!(f, ")")
+            }
+        }
+        assert_eq!(debug_head(&Huge), "Huge");
+    }
+
+    #[test]
+    fn debug_head_of_an_unnameable_shape_is_empty() {
+        assert_eq!(debug_head(&[1u8, 2, 3][..]), "1");
+        assert_eq!(debug_head(&()), "");
     }
 
     #[test]

@@ -1,34 +1,86 @@
-//! Command-line option types and the argv parser.
+//! Command-line option types, the full `agda` option table, and the argv
+//! parser.
 //!
 //! The Agda-facing option *types* belong to `Agda.Interaction.Options`, which
 //! this port places at `agda_driver::interaction::options`.  That module is
-//! being written in parallel; until it lands, the [`compat`] submodule below
-//! supplies the subset `ragda` actually reads, with the field names that
+//! written (≈6.3k lines: `getopt.rs`, `types.rs`, `base/flags.rs`, …) but
+//! `agda-syntax`, which `agda-driver` depends on, does not compile yet, so
+//! `agda-driver` cannot be linked.  Until it can, the [`compat`] submodule
+//! below supplies the subset `ragda` actually reads, with the field names that
 //! PORTING.md's naming rules predict (`optInputFile` of `CommandLineOptions`
 //! becomes `input_file`, and so on).  Build with `--features driver-options`
 //! to switch over; nothing outside this file needs to change.
 //!
-//! The *parser* has no Haskell counterpart worth porting: Agda uses
-//! `System.Console.GetOpt`, so what is ported here is GetOpt's behaviour, not
-//! Agda code.  The behaviours that matter, all checked against `agda` 2.9.0:
+//! # The table
+//!
+//! [`SPECS`] plus [`PRAGMA_PAIRS`] plus [`DEAD`] is `standardOptions ++
+//! deadStandardOptions ++ backend options`, i.e. every option name `agda`
+//! 2.9.0 accepts.  It was not transcribed by eye: the name set is
+//! `agda --print-options` (172 long names) plus the backend sections of
+//! `agda --help` (26 more), and each one's `NoArg`/`ReqArg`/`OptArg` kind and
+//! argument placeholder were recovered by *probing the reference binary*
+//! (`agda --flag` reports `requires an argument DIR`; `agda --flag=` reports
+//! `doesn't allow an argument`).  `crates/agda-driver`'s ported
+//! `base/flags.rs` was used to cross-check.  See [`tests`] for the
+//! consistency checks that keep the table honest.
+//!
+//! # Accepting is not honouring
+//!
+//! `ragda`'s pipeline stops well short of type checking, so most of these
+//! flags cannot be obeyed.  The table therefore records, per option, *what
+//! accepting it costs* ([`Effect`]):
+//!
+//! * [`Effect::Honoured`] — the flag does what the real one does.
+//! * [`Effect::Vacuous`] — accepting and ignoring it is *exactly* faithful,
+//!   because the thing it switches does not exist in this binary at all
+//!   (`--ignore-interfaces` when no interface is ever read or written).
+//! * [`Effect::Unhonoured`] — parsed, recorded, **not** obeyed.  Each one
+//!   carries the earliest [`Stage`] at which it could change what we print.
+//!   If the pipeline is asked to deliver that stage or a later one, it reports
+//!   `unimplemented` (exit 86) and names the flag, rather than quietly
+//!   producing an answer computed under the wrong options.
+//! * [`Effect::Removed`] / [`Effect::Renamed`] — Agda's own dead options,
+//!   with Agda's own messages.
+//!
+//! The stage attribution is what makes `--dump-tokens` usable on the real test
+//! suite.  It is safe to be coarse *later* in the pipeline and must be exact
+//! *early*, so the rule is: an option is attributed to `Lex` or earlier only
+//! if it genuinely reaches that far.  Exactly one does — `-W`/`--warning`,
+//! because the lexer emits parse warnings and `-Werror` would turn them into
+//! errors.  Nothing in `ParseFlags` (which has one field, `keep_comments`) is
+//! set by any flag, so no other option can alter a token stream; the earliest
+//! any *pragma* option bites is scope checking.
+//!
+//! # The parser
+//!
+//! Agda uses its own `Agda.Utils.GetOpt`, so what is ported here is that
+//! module's behaviour rather than Agda code.  The behaviours that matter, all
+//! checked against `agda` 2.9.0:
 //!
 //! * long options take their argument attached (`--include-path=DIR`) or
 //!   separate (`--include-path DIR`);
 //! * short options take theirs attached (`-iDIR`) or separate (`-i DIR`), and
 //!   argument-less short options cluster (`-VI`);
-//! * `--help[=TOPIC]` and `-?[TOPIC]` take an *optional* argument, which must
-//!   therefore be attached;
+//! * `--help[=TOPIC]`, `-?[TOPIC]`, `-j[N]`, `--colour[=…]` and friends take
+//!   an *optional* argument, which must therefore be attached;
+//! * long option names are matched **exactly** — there is no unique-prefix
+//!   abbreviation (`agda --no-lib` is an *unrecognized option*, not
+//!   `--no-libraries`);
 //! * a bare `--` ends option processing;
-//! * unrecognised options are collected and reported together.
-//!
-//! # Deviation from the Haskell original
-//!
-//! Agda's GetOpt suggests a near-miss for an unrecognised short option
-//! (``-x (did you mean --js ?)``).  We do not, because the suggestion is drawn
-//! from Agda's full option table and we implement a fraction of it; a wrong
-//! suggestion is worse than none.  The surrounding text is byte-identical.
+//! * `+RTS … -RTS` groups are dropped and `--RTS` ends the dropping
+//!   (`stripRTS`).  GHC's runtime removes these before Agda's `main` sees
+//!   them; `ragda` is not a GHC program, so it has to do it itself, and it
+//!   must, because 8 cases in `agda/test` pass `+RTS -M10M -A1M -RTS`;
+//! * unrecognised options and argument errors are *collected* and reported
+//!   together, with `did you mean` suggestions drawn from the whole table by
+//!   restricted Damerau-Levenshtein distance ≤ 3;
+//! * an error raised by a flag's own action (a second input file, a removed
+//!   option) aborts at the first one and is reported alone, because upstream
+//!   applies the flags in a `foldl (>>=)` only after `getOpt'` has succeeded.
 
 use std::path::PathBuf;
+
+use crate::pipeline::Stage;
 
 /* -------------------------------------------------------------------------- */
 /* Option types                                                               */
@@ -87,6 +139,36 @@ pub mod compat {
         HelpFor(HelpTopic),
     }
 
+    /// `EmacsModeCommand`.
+    // The repeated prefix is Haskell's spelling, kept so the two trees diff
+    // (PORTING.md, "Naming"), as in `exit_code::AgdaError`.
+    #[allow(clippy::enum_variant_names)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum EmacsModeCommand {
+        EmacsModeSetup,
+        EmacsModeCompile,
+        EmacsModeLocate,
+    }
+
+    impl EmacsModeCommand {
+        /// The `EMACS_MODE_COMMAND`s, in `agda --help`'s order.
+        pub const ALL: &'static [(&'static str, EmacsModeCommand)] = &[
+            ("setup", EmacsModeCommand::EmacsModeSetup),
+            ("compile", EmacsModeCommand::EmacsModeCompile),
+            ("locate", EmacsModeCommand::EmacsModeLocate),
+        ];
+    }
+
+    /// `DiagnosticsColours`.
+    // Haskell's spelling; see the note on `EmacsModeCommand`.
+    #[allow(clippy::enum_variant_names)]
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum DiagnosticsColours {
+        AlwaysColour,
+        AutoColour,
+        NeverColour,
+    }
+
     /// `Verbosity`, in Haskell a `Strict.Maybe (Trie VerboseKeyItem
     /// VerboseLevel)`.  A `Vec` of key paths is enough for a driver that only
     /// has to record what `-v` was given; the trie belongs with the code that
@@ -110,16 +192,40 @@ pub mod compat {
         pub input_file: Option<PathBuf>,
         /// `optIncludePaths`.
         pub include_paths: Vec<PathBuf>,
+        /// `optLibraries`.
+        pub libraries: Vec<String>,
+        /// `optOverrideLibrariesFile`.
+        pub override_libraries_file: Option<PathBuf>,
+        /// `optUseLibs`.  `--no-libraries` clears it.
+        pub use_libs: bool,
+        /// `optDefaultLibs`.  `--no-default-libraries` clears it.
+        pub default_libs: bool,
         /// `optPrintVersion`.
         pub print_version: Option<PrintAgdaVersion>,
         /// `optPrintHelp`.
         pub print_help: Option<Help>,
+        /// `optPrintOptions`.
+        pub print_options: bool,
+        /// `optPrintAgdaAppDir`.
+        pub print_agda_app_dir: bool,
+        /// `optPrintAgdaDataDir`.
+        pub print_agda_data_dir: bool,
+        /// `optSetup`.
+        pub setup: bool,
+        /// `optEmacsMode`.
+        pub emacs_mode: Option<EmacsModeCommand>,
+        /// `optBuildLibrary`.
+        pub build_library: bool,
         /// `optInteractive` (`-I`, the Agda REPL).
         pub interactive: bool,
         /// `optGHCiInteraction` (`--interaction`).
         pub ghci_interaction: bool,
         /// `optJSONInteraction` (`--interaction-json`).
         pub json_interaction: bool,
+        /// `optMdOnlyAgdaBlocks`.
+        pub md_only_agda_blocks: bool,
+        /// `optDiagnosticsColour`.
+        pub diagnostics_colour: DiagnosticsColours,
         /// `optPragmaOptions`.
         pub pragma_options: PragmaOptions,
     }
@@ -131,16 +237,34 @@ pub mod compat {
                 program_name: crate::PROGRAM_NAME.to_owned(),
                 input_file: None,
                 include_paths: Vec::new(),
+                libraries: Vec::new(),
+                override_libraries_file: None,
+                use_libs: true,
+                default_libs: true,
                 print_version: None,
                 print_help: None,
+                print_options: false,
+                print_agda_app_dir: false,
+                print_agda_data_dir: false,
+                setup: false,
+                emacs_mode: None,
+                build_library: false,
                 interactive: false,
                 ghci_interaction: false,
                 json_interaction: false,
+                md_only_agda_blocks: false,
+                diagnostics_colour: DiagnosticsColours::AutoColour,
                 pragma_options: PragmaOptions::default(),
             }
         }
     }
 }
+
+#[cfg(not(feature = "driver-options"))]
+pub use compat::{DiagnosticsColours, EmacsModeCommand};
+
+#[cfg(feature = "driver-options")]
+pub use agda_driver::interaction::options::{DiagnosticsColours, EmacsModeCommand};
 
 /* -------------------------------------------------------------------------- */
 /* Options with no Agda counterpart                                           */
@@ -172,6 +296,30 @@ impl Dump {
             Dump::Ast => "--dump-ast",
         }
     }
+
+    /// The last pipeline stage this dump needs to have run.
+    ///
+    /// A flag we cannot honour only matters if it could have changed the
+    /// answer at or before this stage; see the module documentation.
+    pub fn stage(self) -> Stage {
+        match self {
+            Dump::Literate => Stage::Literate,
+            Dump::Tokens => Stage::Lex,
+            Dump::Cst => Stage::Parse,
+            Dump::Ast => Stage::ScopeCheck,
+        }
+    }
+}
+
+/// A flag that was accepted but is not obeyed.  See [`Effect::Unhonoured`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Unhonoured {
+    /// The flag as the user wrote it, e.g. `--double-check` or `-W`.
+    pub flag: String,
+    /// The earliest stage whose output it could have changed.
+    pub stage: Stage,
+    /// One line of English, for the `unimplemented` marker.
+    pub detail: &'static str,
 }
 
 /// Options this port adds.  Kept apart from [`CommandLineOptions`] so that the
@@ -190,6 +338,11 @@ pub struct RagdaOptions {
     /// with Agda's byte for byte, and offer this flag for harnesses that would
     /// rather split the streams.
     pub errors_to_stderr: bool,
+    /// `--conformance-capabilities`: answer the conformance harness's
+    /// handshake and exit.  See `crates/conformance/src/main.rs`.
+    pub conformance_capabilities: bool,
+    /// Flags accepted but not obeyed, in the order they were given.
+    pub unhonoured: Vec<Unhonoured>,
 }
 
 /// Everything a command line parses to.
@@ -197,6 +350,23 @@ pub struct RagdaOptions {
 pub struct Invocation {
     pub agda: CommandLineOptions,
     pub ragda: RagdaOptions,
+}
+
+impl Invocation {
+    /// The first flag we could not honour that could have changed the answer
+    /// at or before `target`.
+    ///
+    /// This is the whole point of recording them: it lets `--dump-tokens` work
+    /// under a real test-suite command line (nothing on it reaches the lexer)
+    /// while still refusing to pretend that, say, `--safe` was obeyed once the
+    /// pipeline goes deep enough for it to matter.
+    pub fn first_unhonoured_upto(&self, target: Stage) -> Option<&Unhonoured> {
+        self.ragda
+            .unhonoured
+            .iter()
+            .filter(|u| u.stage <= target)
+            .min_by_key(|u| u.stage)
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -214,119 +384,623 @@ impl OptionError {
     fn message(msg: impl Into<String>) -> OptionError {
         OptionError(msg.into())
     }
+}
 
-    /// GetOpt's rendering of a required argument that was not supplied.  The
-    /// trailing blank line is GetOpt's, and is reproduced deliberately.
-    fn missing_argument(opt: &str, arg_name: &str) -> OptionError {
-        OptionError(format!(
-            "Option error:\noption `{opt}' requires an argument {arg_name}\n\n"
-        ))
+/// `String.pluralS`: `"Option error"` becomes `"Option errors"` for more than
+/// one.
+fn plural_s(n: usize, word: &str) -> String {
+    if n == 1 {
+        word.to_owned()
+    } else {
+        format!("{word}s")
     }
+}
 
-    fn unrecognized(opts: &[String]) -> OptionError {
-        let head = if opts.len() == 1 {
-            "Unrecognized option:"
-        } else {
-            "Unrecognized options:"
-        };
-        let mut s = String::from(head);
-        for o in opts {
+/// `getOptSimple`'s error report: the unrecognised options with their
+/// suggestions, then the argument errors, each block introduced by a
+/// correctly pluralised caption.
+///
+/// Byte-for-byte against `agda --nonsense --other` and `agda --safe=1
+/// --vim=2` (2.9.0), blank lines included: the individual GetOpt errors
+/// already end in a newline and `unlines` adds another.
+fn report(unrecognized: &[String], errs: &[String]) -> OptionError {
+    let mut s = String::new();
+    if !unrecognized.is_empty() {
+        s.push_str(&plural_s(unrecognized.len(), "Unrecognized option"));
+        s.push_str(":\n");
+        for u in unrecognized {
+            s.push_str(&suggest(u));
             s.push('\n');
-            s.push_str(o);
         }
-        s.push('\n');
-        OptionError(s)
     }
+    if !errs.is_empty() {
+        s.push_str(&plural_s(errs.len(), "Option error"));
+        s.push_str(":\n");
+        for e in errs {
+            s.push_str(e);
+            s.push('\n');
+        }
+    }
+    OptionError(s)
+}
+
+/// GetOpt's rendering of a required argument that was not supplied.
+fn missing_argument(opt: &str, arg_name: &str) -> String {
+    format!("option `{opt}' requires an argument {arg_name}\n")
+}
+
+/// GetOpt's rendering of `--flag=value` where `--flag` takes no value.
+fn unexpected_argument(opt: &str) -> String {
+    format!("option `{opt}' doesn't allow an argument\n")
+}
+
+/* -------------------------------------------------------------------------- */
+/* did you mean                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// The restricted (optimal string alignment) Damerau-Levenshtein distance.
+///
+/// `restrictedDamerauLevenshteinDistance defaultEditCosts` from the
+/// `edit-distance` package, which upstream's `getOptSimple` uses for its
+/// suggestions.  Duplicated from the port's own
+/// `agda_driver::interaction::options::edit_distance`, which cannot be linked
+/// while `agda-syntax` does not compile; **delete this when
+/// `driver-options` becomes the default.**
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let (n, m) = (a.len(), b.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut best = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                best = best.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = best;
+        }
+    }
+    d[n][m]
+}
+
+/// `suggest`: append `(did you mean X ?)` — or `(did you mean any of X Y ?)`
+/// — naming the closest long options within distance 3.
+fn suggest(s: &str) -> String {
+    let mut close: Vec<(usize, String)> = Vec::new();
+    for name in all_long_names() {
+        let candidate = format!("--{name}");
+        let d = edit_distance(s, &candidate);
+        if d <= 3 {
+            close.push((d, candidate));
+        }
+    }
+    if close.is_empty() {
+        return s.to_owned();
+    }
+    let best = close.iter().map(|(d, _)| *d).min().unwrap();
+    // `List1.groupOn fst` keeps the table's order within a distance class.
+    let alts: Vec<&str> = close
+        .iter()
+        .filter(|(d, _)| *d == best)
+        .map(|(_, n)| n.as_str())
+        .collect();
+    let sugs = if alts.len() == 1 {
+        alts[0].to_owned()
+    } else {
+        format!("any of {}", alts.join(" "))
+    };
+    format!("{s} (did you mean {sugs} ?)")
+}
+
+/* -------------------------------------------------------------------------- */
+/* The table                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// `ArgDescr`, restricted to what the table needs: the action is looked up by
+/// name in [`apply`] rather than stored as a closure, because a `const` table
+/// cannot hold one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arg {
+    /// `NoArg`.
+    No,
+    /// `ReqArg _ NAME`.
+    Req(&'static str),
+    /// `OptArg _ NAME`.
+    Opt(&'static str),
+}
+
+/// What accepting an option actually buys.  See the module documentation.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Effect {
+    /// `ragda` does what `agda` does.
+    Honoured,
+    /// Ignoring it is faithful, because what it switches does not exist here.
+    /// The string says why, and is what `-v1` prints if asked.
+    Vacuous(&'static str),
+    /// Parsed and recorded; the pipeline refuses to deliver `Stage` or later.
+    Unhonoured(Stage, &'static str),
+    /// Removed upstream.  The string is `removedOption`'s remark.
+    Removed(&'static str),
+    /// Renamed upstream; behaves as the named replacement.
+    Renamed(&'static str),
+}
+
+/// One entry of the option table.  `long` is a slice because two entries have
+/// two spellings (`--colour`/`--color`, `--compile`/`--ghc`), exactly as
+/// `OptDescr`'s `[String]` does.
+pub struct Spec {
+    pub short: Option<char>,
+    pub long: &'static [&'static str],
+    pub arg: Arg,
+    pub effect: Effect,
+}
+
+/// Type checking is where all but a handful of pragma options first bite, and
+/// `ragda` does not have a type checker, so this is the common case.
+const TC: Effect = Effect::Unhonoured(
+    Stage::TypeCheck,
+    "the option is accepted and recorded but there is no type checker to obey it",
+);
+
+/// Scope checking, for the options that change what a name means rather than
+/// what a term reduces to.
+const SC: Effect = Effect::Unhonoured(
+    Stage::ScopeCheck,
+    "the option is accepted and recorded but the scope checker is not wired up yet",
+);
+
+/// `informationOptions`, `mainModeOptions`, `projectOptions`,
+/// `essentialConfigurationOptions`, `literateOptions`, `diagnosticsOptions`,
+/// `compilationOptions`, the non-paired pragma options, and the backends'
+/// own tables.  The `--x`/`--no-x` pragma pairs are in [`PRAGMA_PAIRS`].
+pub const SPECS: &[Spec] = &[
+    /* --- Setup and basic information ------------------------------------- */
+    Spec { short: Some('V'), long: &["version"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["numeric-version"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: Some('?'), long: &["help"], arg: Arg::Opt("HELP_TOPIC"), effect: Effect::Honoured },
+    Spec {
+        short: None,
+        long: &["emacs-mode"],
+        arg: Arg::Req("EMACS_MODE_COMMAND"),
+        effect: Effect::Unhonoured(
+            Stage::Interaction,
+            "administering the Emacs mode needs the data directory and the interaction layer",
+        ),
+    },
+    Spec {
+        short: None,
+        long: &["print-agda-dir", "print-agda-data-dir"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Read, "this build has no Agda data directory"),
+    },
+    Spec {
+        short: None,
+        long: &["print-agda-app-dir"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Read, "this build has no Agda application directory"),
+    },
+    Spec { short: None, long: &["print-options"], arg: Arg::No, effect: Effect::Honoured },
+    Spec {
+        short: None,
+        long: &["setup"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Read, "there is no Agda data directory to set up"),
+    },
+    /* --- Main modes of operation ----------------------------------------- */
+    Spec {
+        short: None,
+        long: &["build-library"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Read, "building a library needs the .agda-lib reader"),
+    },
+    Spec {
+        short: Some('I'),
+        long: &["interactive"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Interaction, "the Agda REPL is not ported"),
+    },
+    Spec {
+        short: None,
+        long: &["interaction"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Interaction, "the Emacs protocol is not ported"),
+    },
+    Spec {
+        short: None,
+        long: &["interaction-json"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(Stage::Interaction, "the JSON protocol is not ported"),
+    },
+    /* --- Project configuration ------------------------------------------- */
+    Spec { short: Some('i'), long: &["include-path"], arg: Arg::Req("DIR"), effect: Effect::Honoured },
+    Spec { short: Some('l'), long: &["library"], arg: Arg::Req("LIB"), effect: SC },
+    Spec { short: None, long: &["library-file"], arg: Arg::Req("FILE"), effect: SC },
+    Spec {
+        short: None,
+        long: &["no-libraries"],
+        arg: Arg::No,
+        effect: Effect::Honoured,
+    },
+    Spec {
+        short: None,
+        long: &["no-default-libraries"],
+        arg: Arg::No,
+        effect: Effect::Honoured,
+    },
+    /* --- Essential type checker configuration ---------------------------- */
+    Spec {
+        short: None,
+        long: &["ignore-interfaces"],
+        arg: Arg::No,
+        effect: Effect::Vacuous("no interface file is ever read, so ignoring them is the default"),
+    },
+    Spec {
+        short: None,
+        long: &["no-write-interfaces"],
+        arg: Arg::No,
+        effect: Effect::Vacuous("no interface file is ever written"),
+    },
+    Spec {
+        short: None,
+        long: &["only-scope-checking"],
+        arg: Arg::No,
+        effect: SC,
+    },
+    Spec {
+        short: None,
+        long: &["interaction-exit-on-error"],
+        arg: Arg::No,
+        effect: Effect::Vacuous("only has an effect under --interaction, which is not ported"),
+    },
+    Spec { short: None, long: &["vim"], arg: Arg::No, effect: SC },
+    Spec { short: Some('j'), long: &["parallel"], arg: Arg::Opt("N"), effect: TC },
+    /* --- Literate Agda ---------------------------------------------------
+     *
+     * Honoured for real: this is the one group of flags whose stage exists.
+     */
+    Spec {
+        short: None,
+        long: &["literate-markdown-only-agda-blocks"],
+        arg: Arg::No,
+        effect: Effect::Honoured,
+    },
+    Spec {
+        short: None,
+        long: &["no-literate-markdown-only-agda-blocks"],
+        arg: Arg::No,
+        effect: Effect::Honoured,
+    },
+    /* --- Diagnostics and output ------------------------------------------ */
+    // `--colour=always` would change every byte we print, so it is recorded;
+    // `auto` and `never` are what we already do.  `apply` decides which.
+    Spec {
+        short: None,
+        long: &["colour", "color"],
+        arg: Arg::Opt("always|auto|never"),
+        effect: Effect::Honoured,
+    },
+    Spec { short: None, long: &["trace-imports"], arg: Arg::Opt("IMPORT_TRACING_LEVEL"), effect: TC },
+    Spec {
+        short: None,
+        long: &["transliterate"],
+        arg: Arg::No,
+        effect: Effect::Vacuous("output is always UTF-8, so nothing needs transliterating"),
+    },
+    /* --- Warnings --------------------------------------------------------
+     *
+     * The only option in the whole table that reaches the lexer: the lexer
+     * emits parse warnings, and `-Werror` would make them errors.
+     */
+    Spec {
+        short: Some('W'),
+        long: &["warning"],
+        arg: Arg::Req("WARNING"),
+        effect: Effect::Unhonoured(
+            Stage::Lex,
+            "the warning subsystem is not ported, and -Werror would change how a \
+             parse warning is reported",
+        ),
+    },
+    /* --- Consistency checking (non-paired) ------------------------------- */
+    Spec { short: None, long: &["termination-depth"], arg: Arg::Req("N"), effect: TC },
+    Spec { short: None, long: &["safe"], arg: Arg::No, effect: SC },
+    /* --- Language variant ------------------------------------------------ */
+    Spec { short: None, long: &["without-K"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["with-K"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["cubical"], arg: Arg::Opt("VARIANT"), effect: SC },
+    Spec { short: None, long: &["cubical-compatible"], arg: Arg::No, effect: SC },
+    Spec { short: None, long: &["erased-cubical"], arg: Arg::No, effect: SC },
+    /* --- Instances, rewriting, equality (non-paired) --------------------- */
+    Spec { short: None, long: &["instance-search-depth"], arg: Arg::Req("N"), effect: TC },
+    Spec { short: None, long: &["inversion-max-depth"], arg: Arg::Req("N"), effect: TC },
+    Spec { short: None, long: &["local-confluence-check"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["no-syntactic-equality"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["syntactic-equality"], arg: Arg::Opt("FUEL"), effect: TC },
+    /* --- Debugging and profiling ----------------------------------------- */
+    Spec { short: Some('v'), long: &["verbose"], arg: Arg::Req("N"), effect: Effect::Honoured },
+    Spec { short: None, long: &["profile"], arg: Arg::Req("TO_PROFILE"), effect: TC },
+    /* --- Compilation ----------------------------------------------------- */
+    Spec { short: None, long: &["compile-dir"], arg: Arg::Req("DIR"), effect: TC },
+    /* --- Backends --------------------------------------------------------
+     *
+     * `Agda.Compiler.Backend`'s `parseBackendOptions`: not part of
+     * `standardOptions`, but `agda` accepts them and `agda/test` uses them
+     * (27 cases pass `--ghc`, 4 pass `--ghc-flag=...`).
+     */
+    Spec { short: Some('c'), long: &["compile", "ghc"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["ghc-dont-call-ghc"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["ghc-flag"], arg: Arg::Req("GHC-FLAG"), effect: TC },
+    Spec { short: None, long: &["with-compiler"], arg: Arg::Req("PATH"), effect: TC },
+    Spec { short: None, long: &["ghc-strict-data"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["ghc-strict"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["ghc-trace"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js-optimize"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js-minify"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js-verify"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js-es6"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js-cjs"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["js-amd"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["dependency-graph"], arg: Arg::Req("FILE"), effect: TC },
+    Spec { short: None, long: &["dependency-graph-include"], arg: Arg::Req("LIBRARY"), effect: TC },
+    Spec { short: None, long: &["html"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["html-dir"], arg: Arg::Req("DIR"), effect: TC },
+    Spec { short: None, long: &["highlight-occurrences"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["css"], arg: Arg::Req("URL"), effect: TC },
+    Spec { short: None, long: &["html-highlight"], arg: Arg::Req("[code,all,auto]"), effect: TC },
+    Spec { short: None, long: &["latex"], arg: Arg::No, effect: TC },
+    Spec { short: None, long: &["latex-dir"], arg: Arg::Req("DIR"), effect: TC },
+    /* --- ragda-only, below ----------------------------------------------- */
+    Spec { short: None, long: &["dump-literate"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["dump-tokens"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["dump-cst"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["dump-ast"], arg: Arg::No, effect: Effect::Honoured },
+    Spec { short: None, long: &["max-heap-mb"], arg: Arg::Req("N"), effect: Effect::Honoured },
+    Spec { short: None, long: &["errors-to-stderr"], arg: Arg::No, effect: Effect::Honoured },
+    Spec {
+        short: None,
+        long: &["conformance-capabilities"],
+        arg: Arg::No,
+        effect: Effect::Honoured,
+    },
+];
+
+/// The pragma options that come as a `--x` / `--no-x` pair, every one of them
+/// `NoArg`.
+///
+/// `pragmaFlag` upstream builds both entries from one name; so does
+/// [`lookup_long`].  63 names, 126 options.  Grouped as in
+/// `Agda.Interaction.Options.Base`'s `pragmaOptions`.
+pub const PRAGMA_PAIRS: &[&str] = &[
+    // Consistency checking
+    "allow-unsolved-metas",
+    "allow-incomplete-matches",
+    "positivity-check",
+    "termination-check",
+    "allow-exec",
+    // Universes
+    "type-in-type",
+    "omega-in-omega",
+    "cumulativity",
+    "prop",
+    "level-universe",
+    "two-level",
+    "universe-polymorphism",
+    "large-indices",
+    "import-sorts",
+    "load-primitives",
+    // Modalities
+    "erasure",
+    "erased-matches",
+    "erase-record-parameters",
+    "cohesion",
+    "flat-split",
+    "guarded",
+    "polarity",
+    "occurrence-analysis",
+    "irrelevance",
+    "irrelevant-projections",
+    "experimental-irrelevance",
+    // Termination
+    "sized-types",
+    "guardedness",
+    "forced-argument-recursion",
+    // Pattern matching
+    "pattern-matching",
+    "copatterns",
+    "exact-split",
+    "hidden-argument-puns",
+    "injective-type-constructors",
+    // Instances
+    "backtracking-instance-search",
+    "qualified-instances",
+    "experimental-lazy-instances",
+    // Rewriting
+    "rewriting",
+    "confluence-check",
+    "local-rewriting",
+    // Equality checking
+    "eta-equality",
+    "lossy-unification",
+    "require-unique-meta-solutions",
+    // Optimisation
+    "auto-inline",
+    "fast-reduce",
+    "call-by-name",
+    "caching",
+    "double-check",
+    "forcing",
+    "projection-like",
+    "infer-absurd-clauses",
+    "save-metas",
+    // Printing
+    "show-implicit",
+    "show-irrelevant",
+    "show-identity-substitutions",
+    "print-pattern-synonyms",
+    "postfix-projections",
+    "keep-pattern-variables",
+    "keep-covering-clauses",
+    // Unicode
+    "unicode",
+    // LaTeX
+    "count-clusters",
+    // Backend
+    "main",
+    // Reflection
+    "quote-metas",
+];
+
+/// The pragma pairs whose effect is felt at scope checking rather than type
+/// checking.  Everything else in [`PRAGMA_PAIRS`] gets [`TC`].
+const SCOPE_STAGE_PRAGMAS: &[&str] = &[
+    // `{x}` in a pattern becomes a pun rather than a binder.
+    "hidden-argument-puns",
+    // Which primitives and sorts are brought into scope at all.
+    "load-primitives",
+    "import-sorts",
+    // Whether `{-# REWRITE #-}` pragmas are legal.
+    "rewriting",
+    "local-rewriting",
+];
+
+/// `deadStandardOptions ++ deadPragmaOptions`: names `agda` still recognises
+/// in order to give a good message, and which therefore must not be reported
+/// as unrecognised.
+///
+/// # Deviation from the Haskell original
+///
+/// `no-flat-split` is in upstream's `deadPragmaOptions` *and*, as the negative
+/// half of `flat-split`, in `pragmaOptions`, so real `agda` reports it as
+/// `ambiguous; could be one of:` and lists both.  We take the live one.
+/// Reproducing the ambiguity would mean carrying both entries' help text
+/// purely to reprint it; no test case passes the flag.
+pub const DEAD: &[(&str, Effect)] = &[
+    ("sharing", Effect::Removed("(in favor of the Agda abstract machine)")),
+    ("no-sharing", Effect::Removed("(in favor of the Agda abstract machine)")),
+    ("local-interfaces", Effect::Removed("(in 2.8.0)")),
+    // Not deprecated, just hidden: `agda --ignore-all-interfaces` works.
+    (
+        "ignore-all-interfaces",
+        Effect::Vacuous("no interface file is ever read, built-in or not"),
+    ),
+    ("guardedness-preserving-type-constructors", Effect::Removed("")),
+    ("no-coverage-check", Effect::Removed("in version 2.5.1")),
+    ("no-sort-comparison", Effect::Removed("")),
+    ("subtyping", Effect::Removed("in version 2.6.3")),
+    ("no-subtyping", Effect::Removed("in version 2.6.3")),
+    ("experimental-lossy-unification", Effect::Renamed("lossy-unification")),
+    ("overlapping-instances", Effect::Renamed("backtracking-instance-search")),
+];
+
+/// A resolved table entry: what [`lookup_long`] and [`lookup_short`] return.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Found {
+    /// The canonical long name, for messages and for [`apply`]'s dispatch.
+    pub long: &'static str,
+    pub arg: Arg,
+    pub effect: Effect,
+}
+
+/// Resolve a long option name.  Exact match only; see the module docs.
+pub fn lookup_long(name: &str) -> Option<Found> {
+    for s in SPECS {
+        if s.long.contains(&name) {
+            return Some(Found { long: s.long[0], arg: s.arg, effect: s.effect });
+        }
+    }
+    for base in PRAGMA_PAIRS {
+        let positive = name == *base;
+        let negative = name.strip_prefix("no-") == Some(base);
+        if positive || negative {
+            let effect = if SCOPE_STAGE_PRAGMAS.contains(base) { SC } else { TC };
+            return Some(Found { long: base, arg: Arg::No, effect });
+        }
+    }
+    for (n, e) in DEAD {
+        if *n == name {
+            return Some(Found { long: n, arg: Arg::No, effect: *e });
+        }
+    }
+    None
+}
+
+/// Resolve a short option.
+pub fn lookup_short(c: char) -> Option<Found> {
+    SPECS
+        .iter()
+        .find(|s| s.short == Some(c))
+        .map(|s| Found { long: s.long[0], arg: s.arg, effect: s.effect })
+}
+
+/// Every long option name, in table order: `printedOptions`, minus the
+/// enumerated-argument variants upstream also prints.
+///
+/// This is what `--print-options` prints and what `did you mean` searches.
+pub fn all_long_names() -> Vec<String> {
+    let mut out = Vec::new();
+    for s in SPECS {
+        for l in s.long {
+            out.push((*l).to_owned());
+        }
+    }
+    for base in PRAGMA_PAIRS {
+        out.push((*base).to_owned());
+        out.push(format!("no-{base}"));
+    }
+    for (n, _) in DEAD {
+        out.push((*n).to_owned());
+    }
+    out
 }
 
 /* -------------------------------------------------------------------------- */
 /* The parser                                                                 */
 /* -------------------------------------------------------------------------- */
 
-/// One entry of the option table.  `arg` is `None` for a flag, `Some(name)`
-/// for a flag with a required argument; optional-argument options
-/// (`--help`, `-?`) are special-cased in the parser, as they are in GetOpt.
-struct Spec {
-    short: Option<char>,
-    long: &'static str,
-    arg: Option<&'static str>,
+/// One option occurrence, resolved but not yet applied.
+struct Action {
+    /// The flag as written, for messages.
+    written: String,
+    found: Found,
+    value: Option<String>,
 }
 
-const SPECS: &[Spec] = &[
-    Spec {
-        short: Some('V'),
-        long: "version",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "numeric-version",
-        arg: None,
-    },
-    Spec {
-        short: Some('I'),
-        long: "interactive",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "interaction",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "interaction-json",
-        arg: None,
-    },
-    Spec {
-        short: Some('i'),
-        long: "include-path",
-        arg: Some("DIR"),
-    },
-    Spec {
-        short: Some('v'),
-        long: "verbose",
-        arg: Some("N"),
-    },
-    // ragda-only, below.
-    Spec {
-        short: None,
-        long: "dump-literate",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "dump-tokens",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "dump-cst",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "dump-ast",
-        arg: None,
-    },
-    Spec {
-        short: None,
-        long: "max-heap-mb",
-        arg: Some("N"),
-    },
-    Spec {
-        short: None,
-        long: "errors-to-stderr",
-        arg: None,
-    },
-];
-
-fn spec_for_long(name: &str) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.long == name)
-}
-
-fn spec_for_short(c: char) -> Option<&'static Spec> {
-    SPECS.iter().find(|s| s.short == Some(c))
+/// `stripRTS`: drop `+RTS … -RTS` groups; `--RTS` ends the stripping and is
+/// itself dropped.
+fn strip_rts(args: &[String]) -> Vec<String> {
+    // `is x arg = [x] == take 1 (words arg)`: the marker is the first word,
+    // so `"+RTS -M10M"` as a single argv entry counts too.
+    let is = |x: &str, arg: &str| arg.split_whitespace().next() == Some(x);
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--RTS" {
+            out.extend_from_slice(&args[i + 1..]);
+            return out;
+        }
+        if is("+RTS", &args[i]) {
+            i += 1;
+            while i < args.len() && !is("-RTS", &args[i]) {
+                i += 1;
+            }
+            // Drop the `-RTS` too, if it is there.
+            i += 1;
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    out
 }
 
 /// Parse a command line, excluding argv[0].
@@ -334,23 +1008,20 @@ fn spec_for_short(c: char) -> Option<&'static Spec> {
 /// `program_name` is argv[0]'s file name, used only in messages, exactly as
 /// Agda uses `getProgName`.
 pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionError> {
-    let mut inv = Invocation {
-        agda: CommandLineOptions {
-            program_name: program_name.to_owned(),
-            ..CommandLineOptions::default()
-        },
-        ragda: RagdaOptions::default(),
-    };
+    let args = strip_rts(args);
+    let mut actions: Vec<Action> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
     let mut unrecognized: Vec<String> = Vec::new();
+    let mut errs: Vec<String> = Vec::new();
     let mut only_positionals = false;
     let mut i = 0;
 
     while i < args.len() {
-        let arg = args[i].as_str();
+        let arg = args[i].clone();
         i += 1;
 
         if only_positionals || arg == "-" || !arg.starts_with('-') {
-            set_input_file(&mut inv, arg)?;
+            files.push(arg);
             continue;
         }
         if arg == "--" {
@@ -363,73 +1034,98 @@ pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionEr
                 Some((n, v)) => (n, Some(v.to_owned())),
                 None => (body, None),
             };
-            if name == "help" {
-                apply_help(&mut inv, attached.as_deref())?;
+            let Some(found) = lookup_long(name) else {
+                unrecognized.push(arg);
                 continue;
-            }
-            match spec_for_long(name) {
-                None => unrecognized.push(arg.to_owned()),
-                Some(spec) => {
-                    let value = match spec.arg {
-                        None => None,
-                        Some(arg_name) => Some(match attached {
-                            Some(v) => v,
-                            None => {
-                                let next = args
-                                    .get(i)
-                                    .cloned()
-                                    .ok_or_else(|| OptionError::missing_argument(arg, arg_name))?;
-                                i += 1;
-                                next
-                            }
-                        }),
-                    };
-                    apply(&mut inv, spec, value.as_deref())?;
+            };
+            let value = match found.arg {
+                Arg::No => {
+                    if attached.is_some() {
+                        errs.push(unexpected_argument(&format!("--{name}")));
+                        continue;
+                    }
+                    None
                 }
-            }
+                Arg::Opt(_) => attached,
+                Arg::Req(arg_name) => match attached {
+                    Some(v) => Some(v),
+                    None => match args.get(i) {
+                        Some(next) => {
+                            i += 1;
+                            Some(next.clone())
+                        }
+                        None => {
+                            errs.push(missing_argument(&format!("--{name}"), arg_name));
+                            continue;
+                        }
+                    },
+                },
+            };
+            actions.push(Action { written: arg, found, value });
             continue;
         }
 
         // A cluster of short options: `-VI`, `-iDIR`, `-i DIR`, `-?TOPIC`.
-        let mut rest = arg[1..].chars();
-        while let Some(c) = rest.next() {
-            let tail: String = rest.clone().collect();
-            if c == '?' {
-                let topic = if tail.is_empty() {
-                    None
-                } else {
-                    Some(tail.clone())
-                };
-                apply_help(&mut inv, topic.as_deref())?;
-                rest = "".chars();
+        let chars: Vec<char> = arg[1..].chars().collect();
+        let mut k = 0;
+        while k < chars.len() {
+            let c = chars[k];
+            k += 1;
+            let tail: String = chars[k..].iter().collect();
+            let Some(found) = lookup_short(c) else {
+                unrecognized.push(format!("-{c}"));
                 continue;
-            }
-            match spec_for_short(c) {
-                None => {
-                    unrecognized.push(format!("-{c}"));
+            };
+            let written = format!("-{c}");
+            let value = match found.arg {
+                Arg::No => None,
+                Arg::Opt(_) => {
+                    let v = if tail.is_empty() { None } else { Some(tail) };
+                    k = chars.len();
+                    v
                 }
-                Some(spec) => match spec.arg {
-                    None => apply(&mut inv, spec, None)?,
-                    Some(arg_name) => {
-                        let value = if tail.is_empty() {
-                            let next = args.get(i).cloned().ok_or_else(|| {
-                                OptionError::missing_argument(&format!("-{c}"), arg_name)
-                            })?;
-                            i += 1;
-                            next
-                        } else {
-                            tail
-                        };
-                        apply(&mut inv, spec, Some(&value))?;
-                        rest = "".chars();
-                    }
-                },
-            }
+                Arg::Req(arg_name) => {
+                    let v = if tail.is_empty() {
+                        match args.get(i) {
+                            Some(next) => {
+                                i += 1;
+                                next.clone()
+                            }
+                            None => {
+                                errs.push(missing_argument(&written, arg_name));
+                                k = chars.len();
+                                continue;
+                            }
+                        }
+                    } else {
+                        tail
+                    };
+                    k = chars.len();
+                    Some(v)
+                }
+            };
+            actions.push(Action { written, found, value });
         }
     }
 
-    if !unrecognized.is_empty() {
-        return Err(OptionError::unrecognized(&unrecognized));
+    if !unrecognized.is_empty() || !errs.is_empty() {
+        return Err(report(&unrecognized, &errs));
+    }
+
+    // `foldl (>>=) (return defaults)`: only now are the flags applied, and the
+    // first one that objects aborts alone.
+    let mut inv = Invocation {
+        agda: CommandLineOptions {
+            program_name: program_name.to_owned(),
+            ..CommandLineOptions::default()
+        },
+        ragda: RagdaOptions::default(),
+    };
+    for f in &files {
+        set_input_file(&mut inv, f)?;
+    }
+    for a in &actions {
+        apply(&mut inv, a)?;
     }
     Ok(inv)
 }
@@ -472,7 +1168,44 @@ fn apply_help(inv: &mut Invocation, topic: Option<&str>) -> Result<(), OptionErr
     }
 }
 
-fn apply(inv: &mut Invocation, spec: &Spec, value: Option<&str>) -> Result<(), OptionError> {
+/// `removedOption`'s message: `unwords ["Option", "--name", "has been
+/// removed", remark]`, trailing space and all when the remark is empty.
+fn removed_message(name: &str, remark: &str) -> String {
+    ["Option", &format!("--{name}"), "has been removed", remark].join(" ")
+}
+
+fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
+    // Dead options first: they are about the *name*, not the effect.
+    match a.found.effect {
+        Effect::Removed(remark) => {
+            return Err(OptionError::message(removed_message(a.found.long, remark)));
+        }
+        Effect::Renamed(new) => {
+            // Upstream emits an `OptionRenamed` warning and then runs the new
+            // flag.  We have no warning subsystem, so record the new flag's
+            // cost; the name it resolves to is the honest thing to report.
+            inv.ragda.unhonoured.push(Unhonoured {
+                flag: format!("--{} (renamed to --{new})", a.found.long),
+                stage: Stage::TypeCheck,
+                detail: "the option is accepted and recorded but there is no type \
+                         checker to obey it",
+            });
+            return Ok(());
+        }
+        Effect::Unhonoured(stage, detail) => {
+            inv.ragda.unhonoured.push(Unhonoured {
+                flag: a.written.clone(),
+                stage,
+                detail,
+            });
+            // Fall through: a few unhonoured flags still need their value
+            // validated and their field set, so that `main` can special-case
+            // them (the interaction modes, `--emacs-mode`).
+        }
+        Effect::Vacuous(_) | Effect::Honoured => {}
+    }
+
+    let v = a.value.as_deref();
     let mut set_dump = |d: Dump| -> Result<(), OptionError> {
         match inv.ragda.dump {
             Some(prev) if prev != d => Err(OptionError::message(format!(
@@ -486,29 +1219,119 @@ fn apply(inv: &mut Invocation, spec: &Spec, value: Option<&str>) -> Result<(), O
             }
         }
     };
-    match spec.long {
+    match a.found.long {
         "version" => inv.agda.print_version = Some(PrintAgdaVersion::PrintAgdaVersion),
         "numeric-version" => {
             inv.agda.print_version = Some(PrintAgdaVersion::PrintAgdaNumericVersion)
         }
+        "help" => apply_help(inv, v)?,
+        "print-options" => inv.agda.print_options = true,
+        "print-agda-dir" => inv.agda.print_agda_data_dir = true,
+        "print-agda-app-dir" => inv.agda.print_agda_app_dir = true,
+        "setup" => inv.agda.setup = true,
+        "emacs-mode" => {
+            let s = v.unwrap_or("");
+            match EmacsModeCommand::ALL.iter().find(|(n, _)| *n == s) {
+                Some((_, c)) => inv.agda.emacs_mode = Some(*c),
+                None => {
+                    return Err(OptionError::message(format!(
+                        "Unknown emacs-mode command {s}. Valid commands are: {}.",
+                        EmacsModeCommand::ALL
+                            .iter()
+                            .map(|(n, _)| *n)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )))
+                }
+            }
+        }
+        "build-library" => inv.agda.build_library = true,
         "interactive" => inv.agda.interactive = true,
         "interaction" => inv.agda.ghci_interaction = true,
         "interaction-json" => inv.agda.json_interaction = true,
         "include-path" => inv
             .agda
             .include_paths
-            .push(PathBuf::from(value.unwrap_or(""))),
+            .push(PathBuf::from(v.unwrap_or(""))),
+        "library" => inv.agda.libraries.push(v.unwrap_or("").to_owned()),
+        "library-file" => {
+            inv.agda.override_libraries_file = Some(PathBuf::from(v.unwrap_or("")));
+            inv.agda.use_libs = true;
+        }
+        "no-libraries" => inv.agda.use_libs = false,
+        "no-default-libraries" => inv.agda.default_libs = false,
+        "literate-markdown-only-agda-blocks" => inv.agda.md_only_agda_blocks = true,
+        "no-literate-markdown-only-agda-blocks" => inv.agda.md_only_agda_blocks = false,
+        "colour" => {
+            // `diagnosticsColour`.  `always` is the only value that would
+            // change a byte we print, so it is the only one we cannot honour.
+            inv.agda.diagnostics_colour = match v {
+                None | Some("auto") => DiagnosticsColours::AutoColour,
+                Some("never") => DiagnosticsColours::NeverColour,
+                Some("always") => {
+                    inv.ragda.unhonoured.push(Unhonoured {
+                        flag: "--colour=always".to_owned(),
+                        stage: Stage::Lex,
+                        detail: "diagnostics are never coloured by this build",
+                    });
+                    DiagnosticsColours::AlwaysColour
+                }
+                Some(other) => {
+                    return Err(OptionError::message(format!(
+                        "unknown colour setting {other}, should be one of always, auto, never"
+                    )))
+                }
+            }
+        }
         "verbose" => {
-            let (key, level) = parse_verbose(value.unwrap_or(""))?;
+            let (key, level) = parse_verbose(v.unwrap_or(""))?;
             inv.agda.pragma_options.verbose.0.push((key, level));
+        }
+        // Numeric arguments are validated even when the flag is not honoured:
+        // `agda --termination-depth=x` is an option error, and a harness that
+        // sees us accept it would be told the wrong thing.
+        "termination-depth" | "instance-search-depth" | "inversion-max-depth" => {
+            integer_argument(a.found.long, v.unwrap_or(""))?;
+        }
+        "parallel" => {
+            if let Some(s) = v {
+                s.parse::<u32>().map_err(|_| {
+                    OptionError::message(format!(
+                        "the parallelism should be a number, and {s:?} isn't."
+                    ))
+                })?;
+            }
+        }
+        "syntactic-equality" => {
+            if let Some(s) = v {
+                integer_argument("syntactic-equality", s)?;
+            }
+        }
+        "trace-imports" => {
+            if let Some(s) = v {
+                if !matches!(s, "0" | "1" | "2" | "3") {
+                    return Err(OptionError::message(format!(
+                        "unknown printing option {s}. Please specify a number."
+                    )));
+                }
+            }
+        }
+        "cubical" => {
+            if let Some(s) = v {
+                if !matches!(s, "full" | "erased" | "no-glue" | "compatible") {
+                    return Err(OptionError::message(
+                        "Cubical variant can be omitted or one of {compatible, no-glue, erased, full}.",
+                    ));
+                }
+            }
         }
         "dump-literate" => set_dump(Dump::Literate)?,
         "dump-tokens" => set_dump(Dump::Tokens)?,
         "dump-cst" => set_dump(Dump::Cst)?,
         "dump-ast" => set_dump(Dump::Ast)?,
         "max-heap-mb" => {
-            let v = value.unwrap_or("");
-            let n: u64 = v.parse().map_err(|_| {
+            let s = v.unwrap_or("");
+            let n: u64 = s.parse().map_err(|_| {
                 OptionError::message("argument to --max-heap-mb should be a number of MiB")
             })?;
             if n == 0 {
@@ -519,9 +1342,21 @@ fn apply(inv: &mut Invocation, spec: &Spec, value: Option<&str>) -> Result<(), O
             inv.ragda.max_heap_mb = Some(n);
         }
         "errors-to-stderr" => inv.ragda.errors_to_stderr = true,
-        other => unreachable!("option table and applier disagree about {other}"),
+        "conformance-capabilities" => inv.ragda.conformance_capabilities = true,
+        // Everything else is either vacuous or recorded above and has no field
+        // of its own in the cut-down `CommandLineOptions`.
+        _ => {}
     }
     Ok(())
+}
+
+/// `integerArgument`.
+fn integer_argument(flag: &str, s: &str) -> Result<i64, OptionError> {
+    s.parse::<i64>().map_err(|_| {
+        OptionError::message(format!(
+            "option '--{flag}' requires an integer argument, but received {s}"
+        ))
+    })
 }
 
 /// `parseVerbose`: the argument is `x.y.z:N` or plain `N`; the key is split on
@@ -543,13 +1378,19 @@ mod tests {
         parse("ragda", &owned)
     }
 
+    fn ok(args: &[&str]) -> Invocation {
+        p(args).unwrap_or_else(|e| panic!("{args:?} should parse, got {:?}", e.0))
+    }
+
+    /* --- GetOpt behaviour -------------------------------------------------- */
+
     #[test]
     fn long_argument_attached_or_separate() {
         for args in [
             vec!["--include-path=/a", "--include-path", "/b"],
             vec!["--include-path", "/a", "--include-path=/b"],
         ] {
-            let inv = p(&args).unwrap();
+            let inv = ok(&args);
             assert_eq!(
                 inv.agda.include_paths,
                 vec![PathBuf::from("/a"), PathBuf::from("/b")]
@@ -559,7 +1400,7 @@ mod tests {
 
     #[test]
     fn short_argument_attached_or_separate() {
-        let inv = p(&["-i/a", "-i", "/b"]).unwrap();
+        let inv = ok(&["-i/a", "-i", "/b"]);
         assert_eq!(
             inv.agda.include_paths,
             vec![PathBuf::from("/a"), PathBuf::from("/b")]
@@ -568,7 +1409,7 @@ mod tests {
 
     #[test]
     fn argumentless_shorts_cluster() {
-        let inv = p(&["-VI"]).unwrap();
+        let inv = ok(&["-VI"]);
         assert_eq!(
             inv.agda.print_version,
             Some(PrintAgdaVersion::PrintAgdaVersion)
@@ -578,12 +1419,13 @@ mod tests {
 
     #[test]
     fn double_dash_ends_options() {
-        let inv = p(&["--", "--version"]).unwrap();
+        let inv = ok(&["--", "--version"]);
         assert_eq!(inv.agda.print_version, None);
         assert_eq!(inv.agda.input_file, Some(PathBuf::from("--version")));
     }
 
-    /// Byte-for-byte against `agda --nonsense --other` (2.9.0).
+    /// Byte-for-byte against `agda --nonsense --other` (2.9.0).  Neither has a
+    /// real flag within distance 3, so neither gets a suggestion.
     #[test]
     fn unrecognized_options_are_reported_together() {
         let e = p(&["--nonsense", "--other"]).unwrap_err();
@@ -606,6 +1448,17 @@ mod tests {
         );
     }
 
+    /// Byte-for-byte against `agda --safe=1 --vim=2` (2.9.0).
+    #[test]
+    fn unexpected_argument_matches_getopt() {
+        assert_eq!(
+            p(&["--safe=1", "--vim=2"]).unwrap_err().0,
+            "Option errors:\n\
+             option `--safe' doesn't allow an argument\n\n\
+             option `--vim' doesn't allow an argument\n\n"
+        );
+    }
+
     /// Byte-for-byte against `agda a.agda b.agda` (2.9.0).
     #[test]
     fn only_one_input_file() {
@@ -617,7 +1470,7 @@ mod tests {
 
     #[test]
     fn verbose_accepts_both_forms() {
-        let inv = p(&["-v", "10", "-v", "tc.meta:20"]).unwrap();
+        let inv = ok(&["-v", "10", "-v", "tc.meta:20"]);
         assert_eq!(
             inv.agda.pragma_options.verbose.0,
             vec![(vec![], 10), (vec!["tc".to_owned(), "meta".to_owned()], 20)]
@@ -625,14 +1478,300 @@ mod tests {
         assert!(p(&["-v", "x"]).is_err());
     }
 
+    /// `-vimpossible:10` and `-vwarning:1` appear verbatim on every `Succeed`
+    /// command line, attached because the comment there says "BEWARE: no
+    /// spaces allowed here".
+    #[test]
+    fn attached_verbose_keys_parse() {
+        let inv = ok(&["-vimpossible:10", "-vwarning:1", "-v0"]);
+        assert_eq!(
+            inv.agda.pragma_options.verbose.0,
+            vec![
+                (vec!["impossible".to_owned()], 10),
+                (vec!["warning".to_owned()], 1),
+                (vec![], 0)
+            ]
+        );
+    }
+
     #[test]
     fn help_argument_must_be_attached() {
         // `--help` with a following word: the word is the input file, as with
         // GetOpt's OptArg.
-        let inv = p(&["--help", "File.agda"]).unwrap();
+        let inv = ok(&["--help", "File.agda"]);
         assert_eq!(inv.agda.print_help, Some(Help::GeneralHelp));
         assert_eq!(inv.agda.input_file, Some(PathBuf::from("File.agda")));
     }
+
+    /// Checked against `agda --no-lib` (2.9.0): Agda's GetOpt does *not*
+    /// abbreviate long names, it suggests.
+    #[test]
+    fn long_names_are_not_abbreviated() {
+        let e = p(&["--no-lib"]).unwrap_err();
+        assert_eq!(e.0, "Unrecognized option:\n--no-lib (did you mean --no-main ?)\n");
+    }
+
+    #[test]
+    fn a_typo_is_suggested() {
+        let e = p(&["--cubial"]).unwrap_err();
+        assert!(e.0.contains("did you mean --cubical ?"), "{}", e.0);
+    }
+
+    /* --- stripRTS --------------------------------------------------------- */
+
+    /// 8 cases in `agda/test` pass `+RTS … -RTS`; GHC eats them before Agda's
+    /// `main`, so `ragda` must.
+    #[test]
+    fn rts_groups_are_stripped() {
+        let inv = ok(&["+RTS", "-M10M", "-A1M", "-RTS", "--safe", "F.agda"]);
+        assert_eq!(inv.agda.input_file, Some(PathBuf::from("F.agda")));
+        let inv = ok(&["--safe", "+RTS", "-K200000", "-RTS", "F.agda"]);
+        assert_eq!(inv.agda.input_file, Some(PathBuf::from("F.agda")));
+    }
+
+    #[test]
+    fn double_dash_rts_ends_stripping() {
+        let inv = ok(&["--RTS", "--vim", "F.agda"]);
+        assert_eq!(inv.agda.input_file, Some(PathBuf::from("F.agda")));
+    }
+
+    /* --- the table -------------------------------------------------------- */
+
+    /// Every long name `agda --print-options` and the backend sections of
+    /// `agda --help` list must resolve.  These are the ones the test suite
+    /// actually uses, plus a sample across every option group.
+    #[test]
+    fn the_real_flags_resolve() {
+        for f in [
+            "no-libraries",
+            "no-default-libraries",
+            "ignore-interfaces",
+            "ignore-all-interfaces",
+            "no-write-interfaces",
+            "double-check",
+            "no-double-check",
+            "vim",
+            "safe",
+            "only-scope-checking",
+            "without-K",
+            "no-prop",
+            "no-forcing",
+            "no-main",
+            "allow-unsolved-metas",
+            "literate-markdown-only-agda-blocks",
+            "library",
+            "library-file",
+            "build-library",
+            "warning",
+            "ghc",
+            "compile",
+            "ghc-flag",
+            "ghc-dont-call-ghc",
+            "js",
+            "js-es6",
+            "html",
+            "latex",
+            "dependency-graph",
+            "dependency-graph-include",
+            "count-clusters",
+            "no-count-clusters",
+            "cubical",
+            "erased-cubical",
+            "profile",
+            "trace-imports",
+            "colour",
+            "color",
+            "parallel",
+            "syntactic-equality",
+            "no-syntactic-equality",
+            "termination-depth",
+            "instance-search-depth",
+            "inversion-max-depth",
+            "print-options",
+            "print-agda-dir",
+            "transliterate",
+            "unicode",
+            "no-unicode",
+        ] {
+            assert!(lookup_long(f).is_some(), "--{f} is not in the table");
+        }
+    }
+
+    /// Nothing before the parser may be attributed a flag we cannot honour,
+    /// except `-W`, which really does reach the lexer.  This is the invariant
+    /// that makes `--dump-tokens` usable on the test suite; see the module
+    /// docs.
+    #[test]
+    fn only_the_warning_flag_reaches_the_lexer() {
+        for name in all_long_names() {
+            let Some(found) = lookup_long(&name) else {
+                panic!("{name} is listed but does not resolve")
+            };
+            if let Effect::Unhonoured(stage, _) = found.effect {
+                if stage <= Stage::Lex && stage != Stage::Read {
+                    assert_eq!(
+                        found.long, "warning",
+                        "--{name} claims to affect {:?}, which would break --dump-tokens",
+                        stage
+                    );
+                }
+            }
+        }
+    }
+
+    /// The table is the size the reference binary says it is.
+    ///
+    /// `agda --print-options | grep '^--' | sed 's/=.*//' | sort -u` is 172
+    /// names; the backend sections of `agda --help` add 24 more that
+    /// `--print-options` omits (`standardOptions` does not include backends);
+    /// `deadStandardOptions ++ deadPragmaOptions` add 11; and 7 are ours.
+    /// `--print-options` on *this* binary prints exactly the union, and
+    /// `comm` against the reference binary's list is empty in the
+    /// agda-has-it-we-do-not direction.
+    #[test]
+    fn the_table_has_every_name_exactly_once() {
+        let names = all_long_names();
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), names.len(), "a long name appears twice");
+        // 63 pairs, 126 names.
+        assert_eq!(PRAGMA_PAIRS.len(), 63);
+        assert_eq!(DEAD.len(), 11);
+        assert_eq!(names.len(), 172 + 24 + 11 + 7, "the table changed size");
+    }
+
+    #[test]
+    fn removed_options_use_agdas_message() {
+        assert_eq!(
+            p(&["--sharing"]).unwrap_err().0,
+            "Option --sharing has been removed (in favor of the Agda abstract machine)"
+        );
+        // `unwords` with an empty remark leaves a trailing space, and upstream
+        // does not trim it.
+        assert_eq!(
+            p(&["--no-sort-comparison"]).unwrap_err().0,
+            "Option --no-sort-comparison has been removed "
+        );
+    }
+
+    #[test]
+    fn renamed_options_are_accepted_and_recorded() {
+        let inv = ok(&["--overlapping-instances"]);
+        assert_eq!(inv.ragda.unhonoured.len(), 1);
+        assert!(inv.ragda.unhonoured[0]
+            .flag
+            .contains("backtracking-instance-search"));
+    }
+
+    /* --- accepting is not honouring --------------------------------------- */
+
+    /// The real `Succeed` command line, verbatim from
+    /// `agda/test/Succeed/Tests.hs` plus `Utils.hs`.  It must parse, and none
+    /// of it may stop a token dump.
+    #[test]
+    fn the_real_succeed_command_line_parses() {
+        let inv = ok(&[
+            "-v0",
+            "-itest/Succeed",
+            "-itest/",
+            "test/Succeed/Nat.agda",
+            "-vimpossible:10",
+            "-vwarning:1",
+            "--double-check",
+            "--ghc-flag=-outputdir=/tmp/x",
+            "--no-libraries",
+            "--ignore-interfaces",
+            "--vim",
+        ]);
+        assert_eq!(
+            inv.agda.input_file,
+            Some(PathBuf::from("test/Succeed/Nat.agda"))
+        );
+        assert_eq!(inv.agda.include_paths.len(), 2);
+        assert!(!inv.agda.use_libs);
+        // `--double-check` and `--ghc-flag` are type-checker and backend
+        // options; `--vim` is a scope-checker one.  None of them can change a
+        // token stream.
+        assert!(inv.first_unhonoured_upto(Stage::Lex).is_none());
+        assert!(inv.first_unhonoured_upto(Stage::Parse).is_none());
+        assert!(inv.first_unhonoured_upto(Stage::ScopeCheck).is_some());
+    }
+
+    #[test]
+    fn a_lexer_affecting_flag_stops_a_token_dump() {
+        let inv = ok(&["-Werror", "--dump-tokens", "F.agda"]);
+        let u = inv.first_unhonoured_upto(Stage::Lex).expect("-W is recorded");
+        assert_eq!(u.flag, "-W");
+        assert_eq!(u.stage, Stage::Lex);
+    }
+
+    #[test]
+    fn the_earliest_unhonoured_flag_is_the_one_reported() {
+        let inv = ok(&["--double-check", "--vim", "--safe"]);
+        let u = inv.first_unhonoured_upto(Stage::TypeCheck).unwrap();
+        assert_eq!(u.stage, Stage::ScopeCheck);
+    }
+
+    #[test]
+    fn vacuous_flags_are_not_recorded() {
+        let inv = ok(&["--ignore-interfaces", "--no-write-interfaces", "--transliterate"]);
+        assert!(inv.ragda.unhonoured.is_empty());
+    }
+
+    #[test]
+    fn honoured_flags_are_not_recorded() {
+        let inv = ok(&["--no-libraries", "-i.", "-v0", "--dump-tokens"]);
+        assert!(inv.ragda.unhonoured.is_empty());
+    }
+
+    /* --- argument validation ---------------------------------------------- */
+
+    #[test]
+    fn numeric_arguments_are_validated_even_when_not_honoured() {
+        assert!(p(&["--termination-depth=3"]).is_ok());
+        assert!(p(&["--termination-depth=x"]).is_err());
+        assert!(p(&["--instance-search-depth=x"]).is_err());
+        assert!(p(&["--parallel=2"]).is_ok());
+        assert!(p(&["--parallel"]).is_ok());
+        assert!(p(&["--parallel=x"]).is_err());
+    }
+
+    /// Byte-for-byte against `agda --cubical=` and `agda --trace-imports=`
+    /// (2.9.0).
+    #[test]
+    fn enumerated_arguments_are_validated() {
+        assert!(p(&["--cubical"]).is_ok());
+        assert!(p(&["--cubical=erased"]).is_ok());
+        assert_eq!(
+            p(&["--cubical="]).unwrap_err().0,
+            "Cubical variant can be omitted or one of {compatible, no-glue, erased, full}."
+        );
+        assert_eq!(
+            p(&["--trace-imports="]).unwrap_err().0,
+            "unknown printing option . Please specify a number."
+        );
+        assert!(p(&["--trace-imports=2"]).is_ok());
+    }
+
+    #[test]
+    fn colour_always_is_recorded_but_auto_is_not() {
+        let inv = ok(&["--colour=auto"]);
+        assert!(inv.ragda.unhonoured.is_empty());
+        let inv = ok(&["--color=never"]);
+        assert_eq!(inv.agda.diagnostics_colour, DiagnosticsColours::NeverColour);
+        let inv = ok(&["--colour=always"]);
+        assert_eq!(inv.ragda.unhonoured.len(), 1);
+        assert!(p(&["--colour=sometimes"]).is_err());
+    }
+
+    #[test]
+    fn emacs_mode_validates_its_command() {
+        assert!(p(&["--emacs-mode=setup"]).is_ok());
+        assert!(p(&["--emacs-mode=nonsense"]).is_err());
+    }
+
+    /* --- ragda-only ------------------------------------------------------- */
 
     #[test]
     fn dumps_are_exclusive() {
@@ -648,5 +1787,32 @@ mod tests {
         );
         assert!(p(&["--max-heap-mb=0"]).is_err());
         assert!(p(&["--max-heap-mb=lots"]).is_err());
+    }
+
+    /// The harness spells the flag exactly once, in `crate::conformance::FLAG`;
+    /// the option table has to agree with it or the handshake is unreachable.
+    #[test]
+    fn conformance_capabilities_is_spelled_as_the_harness_calls_it() {
+        let flag = crate::conformance::FLAG;
+        let name = flag.trim_start_matches('-');
+        assert_eq!(lookup_long(name).map(|f| f.long), Some(name));
+        assert!(ok(&[flag]).ragda.conformance_capabilities);
+        // It takes no argument and does not swallow the next word.
+        let inv = ok(&[flag, "File.agda"]);
+        assert!(inv.ragda.conformance_capabilities);
+        assert_eq!(inv.agda.input_file, Some(PathBuf::from("File.agda")));
+        // Absent by default.
+        assert!(!ok(&["File.agda"]).ragda.conformance_capabilities);
+    }
+
+    /* --- the distance metric ---------------------------------------------- */
+
+    #[test]
+    fn edit_distance_is_the_restricted_variant() {
+        assert_eq!(edit_distance("safe", "safe"), 0);
+        assert_eq!(edit_distance("safe", "cafe"), 1);
+        assert_eq!(edit_distance("ab", "ba"), 1);
+        // True Damerau-Levenshtein would say 2.
+        assert_eq!(edit_distance("ca", "abc"), 3);
     }
 }

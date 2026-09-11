@@ -29,6 +29,7 @@ pub mod time;
 pub mod trie;
 pub mod tuple;
 pub mod update;
+pub mod utf8;
 pub mod var_set;
 pub mod with_default;
 pub mod zipper;

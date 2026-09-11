@@ -93,6 +93,11 @@ impl fmt::Display for SrcRange {
 ///
 /// Returns `None` for `NoRange`, matching `Pretty (Range' a)`, which prints
 /// nothing at all in that case.
+// No caller yet: the lex and parse stages report through `ParseError`'s own
+// `Display`, so nothing has needed to render a bare `Range` since.  It stays
+// because the back stages will, and because deleting the one place that
+// converts a `position::Range` into a printable one would be a step backwards.
+#[allow(dead_code)]
 #[cfg(any(feature = "lexer", feature = "literate"))]
 pub fn src_range(r: &agda_syntax::position::Range) -> Option<SrcRange> {
     let ivs = r.intervals();
