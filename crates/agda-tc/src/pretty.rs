@@ -1007,8 +1007,8 @@ mod tests {
     fn raw_terms_print_de_bruijn_indices() {
         let mut a = Terms::new();
         let ai = a.intern_arg_info(default_arg_info());
-        let v0 = a.var(Tier::Persistent, 0, Elims::EMPTY);
-        let v3 = a.var(Tier::Persistent, 3, Elims::EMPTY);
+        let v0 = a.var(Tier::Persistent, 0, &[]);
+        let v3 = a.var(Tier::Persistent, 3, &[]);
         assert_eq!(render(&raw_term(&a, v0)), "@0");
         assert_eq!(render(&raw_term(&a, v3)), "@3");
 
@@ -1031,7 +1031,7 @@ mod tests {
     fn raw_eliminations() {
         let mut a = Terms::new();
         let ai = a.intern_arg_info(default_arg_info());
-        let v0 = a.var(Tier::Persistent, 0, Elims::EMPTY);
+        let v0 = a.var(Tier::Persistent, 0, &[]);
         let mut m = RawPretty::new(&a);
         assert_eq!(show(&mut m, &Elim::Apply(ai, v0)), "$ @0");
         assert_eq!(show(&mut m, &Elim::IApply(v0, v0, v0)), "I$ @0");
@@ -1042,8 +1042,8 @@ mod tests {
     #[test]
     fn dump_is_one_term_per_line() {
         let mut a = Terms::new();
-        let v0 = a.var(Tier::Persistent, 0, Elims::EMPTY);
-        let v1 = a.var(Tier::Persistent, 1, Elims::EMPTY);
+        let v0 = a.var(Tier::Persistent, 0, &[]);
+        let v1 = a.var(Tier::Persistent, 1, &[]);
         let s = render(&dump_terms(&a, &[v0, v1]));
         assert_eq!(s.lines().count(), 2);
         assert!(s.contains("@0") && s.contains("@1"));

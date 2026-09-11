@@ -86,8 +86,33 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The Agda release this port tracks.  Bump it deliberately.
 pub const AGDA_VERSION: &str = "2.9.0";
 
+/// The stack the pipeline runs on.
+///
+/// The parser is recursive descent with no depth limit, mirroring `Parser.y`,
+/// so nesting depth in the source costs stack.  Linux gives the main thread
+/// 8 MB, which is not enough for the deepest cases upstream accepts:
+/// `test/Succeed/Issue1108-2.agda` nests 2500 parenthesised applications and
+/// is itself Agda's regression test for a stack overflow, and
+/// `test/Succeed/Issue5801.agda` is comparable.  GHC grows the stack on
+/// demand up to `-K`, so upstream passes both; we have to ask for the room.
+///
+/// A depth *limit* would be the wrong fix here: these are `Succeed` cases, so
+/// rejecting them would be a conformance failure, not a safety net.
+const PIPELINE_STACK_BYTES: usize = 256 * 1024 * 1024;
+
 fn main() {
-    std::process::exit(run());
+    // Run on a thread with a stack large enough for the deepest accepted
+    // input, and propagate the child's exit code.
+    let child = std::thread::Builder::new()
+        .name("ragda-pipeline".to_owned())
+        .stack_size(PIPELINE_STACK_BYTES)
+        .spawn(run)
+        .expect("spawning the pipeline thread");
+    match child.join() {
+        Ok(code) => std::process::exit(code),
+        // The panic message has already gone out through the default hook.
+        Err(_) => std::process::exit(AgdaError::UnknownError.to_int()),
+    }
 }
 
 fn run() -> i32 {

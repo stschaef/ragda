@@ -2029,7 +2029,7 @@ mod tests {
     #[test]
     fn free_variables_of_a_variable() {
         let mut a = Terms::new();
-        let t = a.var(Tier::Persistent, 3, Elims::EMPTY);
+        let t = a.var(Tier::Persistent, 3, &[]);
         assert_eq!(free_var_set(&a, &t), VarSet::singleton(3));
         assert_eq!(free_var_list(&a, &t), vec![3]);
         assert!(free_in(&a, 3, &t));
@@ -2048,7 +2048,7 @@ mod tests {
         assert!(relevant_in_ignoring_sort_ann(&a, 3, &t));
         assert!(!relevant_in_ignoring_sort_ann(&a, 4, &t));
         // A `Def` with an empty spine is closed.
-        let d = a.def(Tier::Persistent, QNameId(0), Elims::EMPTY, 0);
+        let d = a.def(Tier::Persistent, QNameId(0), &[]);
         assert!(closed(&a, &d));
         assert_eq!(free_var_set(&a, &d), VarSet::new());
     }
@@ -2059,14 +2059,14 @@ mod tests {
         let ai = a.intern_arg_info(default_arg_info());
 
         // \x. x  is closed.
-        let v0 = a.var(Tier::Persistent, 0, Elims::EMPTY);
+        let v0 = a.var(Tier::Persistent, 0, &[]);
         let id = a.lam(Tier::Persistent, ai, Abs::abs(sym(0), v0));
         assert_eq!(free_var_set(&a, &id), VarSet::new());
         assert!(closed(&a, &id));
         assert!(is_binder_used(&a, &Abs::abs(sym(0), v0)));
 
         // \x. y  with `y` the outer variable 0.
-        let v1 = a.var(Tier::Persistent, 1, Elims::EMPTY);
+        let v1 = a.var(Tier::Persistent, 1, &[]);
         let k = a.lam(Tier::Persistent, ai, Abs::abs(sym(0), v1));
         assert_eq!(free_var_set(&a, &k), VarSet::singleton(0));
         assert!(!closed(&a, &k));
@@ -2096,8 +2096,8 @@ mod tests {
         irr_info.modality.relevance = irrelevant();
         let irr = a.intern_arg_info(irr_info);
 
-        let x = a.var(Tier::Persistent, 0, Elims::EMPTY);
-        let y = a.var(Tier::Persistent, 1, Elims::EMPTY);
+        let x = a.var(Tier::Persistent, 0, &[]);
+        let y = a.var(Tier::Persistent, 1, &[]);
 
         // `Apply` visits the argument; `Proj` visits nothing.
         let spine = [
@@ -2144,7 +2144,7 @@ mod tests {
     #[test]
     fn first_proj_finds_the_split_point() {
         let mut a = Terms::new();
-        let t = a.var(Tier::Persistent, 0, Elims::EMPTY);
+        let t = a.var(Tier::Persistent, 0, &[]);
         let p = Elim::Proj(ProjOrigin::ProjPrefix, QNameId(0));
         let ap = Elim::Apply(ArgInfoId(0), t);
         assert_eq!(first_proj(&[]), None);
@@ -2164,9 +2164,9 @@ mod tests {
     fn any_free_var_short_circuits() {
         let mut a = Terms::new();
         let ai = a.intern_arg_info(default_arg_info());
-        let x = a.var(Tier::Persistent, 0, Elims::EMPTY);
-        let y = a.var(Tier::Persistent, 1, Elims::EMPTY);
-        let z = a.var(Tier::Persistent, 2, Elims::EMPTY);
+        let x = a.var(Tier::Persistent, 0, &[]);
+        let y = a.var(Tier::Persistent, 1, &[]);
+        let z = a.var(Tier::Persistent, 2, &[]);
         let spine = [Elim::Apply(ai, x), Elim::Apply(ai, y), Elim::Apply(ai, z)];
 
         // The predicate must not be called again once the answer is known.
@@ -2206,7 +2206,7 @@ mod tests {
     fn set_rel_in_ignoring_empties_and_stops() {
         let mut a = Terms::new();
         let ai = a.intern_arg_info(default_arg_info());
-        let x = a.var(Tier::Persistent, 1, Elims::EMPTY);
+        let x = a.var(Tier::Persistent, 1, &[]);
         let spine = [Elim::Apply(ai, x)];
 
         // Candidates {0,1,2}: only 1 occurs, so {0,2} come back.
@@ -2223,8 +2223,8 @@ mod tests {
     #[test]
     fn tuples_options_and_slices_are_traversable() {
         let mut a = Terms::new();
-        let x = a.var(Tier::Persistent, 0, Elims::EMPTY);
-        let y = a.var(Tier::Persistent, 4, Elims::EMPTY);
+        let x = a.var(Tier::Persistent, 0, &[]);
+        let y = a.var(Tier::Persistent, 4, &[]);
         assert_eq!(free_var_set(&a, &(x, y)), VarSet::from_list([0, 4]));
         assert_eq!(free_var_set(&a, &Some(y)), VarSet::singleton(4));
         assert_eq!(free_var_set(&a, &None::<TermId>), VarSet::new());
@@ -2241,7 +2241,7 @@ mod tests {
     #[test]
     fn a_clause_visits_only_its_body() {
         let mut a = Terms::new();
-        let x = a.var(Tier::Persistent, 0, Elims::EMPTY);
+        let x = a.var(Tier::Persistent, 0, &[]);
         let tel = Tele::empty();
         assert!(closed(&a, &tel));
         assert_eq!(free_var_set(&a, &tel), VarSet::new());
@@ -2281,8 +2281,8 @@ mod tests {
     fn free_variable_sets_of_shallow_terms_do_not_allocate() {
         let mut a = Terms::new();
         let ai = a.intern_arg_info(default_arg_info());
-        let x = a.var(Tier::Persistent, 0, Elims::EMPTY);
-        let y = a.var(Tier::Persistent, 63, Elims::EMPTY);
+        let x = a.var(Tier::Persistent, 0, &[]);
+        let y = a.var(Tier::Persistent, 63, &[]);
         let spine = [Elim::Apply(ai, x), Elim::Apply(ai, y)];
 
         assert!(free_var_set(&a, &x).is_inline());
@@ -2290,7 +2290,7 @@ mod tests {
         assert!(free_var_set(&a, &&spine[..]).is_inline());
         assert!(free_var_set(&a, &None::<TermId>).is_inline());
         // Index 64 is the crossover: from here on an allocation is expected.
-        let z = a.var(Tier::Persistent, 64, Elims::EMPTY);
+        let z = a.var(Tier::Persistent, 64, &[]);
         assert!(!free_var_set(&a, &z).is_inline());
     }
 
@@ -2404,13 +2404,13 @@ mod tests {
     #[test]
     fn a_deep_index_forces_the_overflow_path() {
         let mut a = Terms::new();
-        let t = a.var(Tier::Persistent, 200, Elims::EMPTY);
+        let t = a.var(Tier::Persistent, 200, &[]);
         let s = free_var_set(&a, &t);
         assert!(!s.is_inline());
         assert_eq!(s, VarSet::singleton(200));
         assert_eq!(s.len(), 1);
         // A context of 64 variables still fits one word.
-        let t = a.var(Tier::Persistent, 63, Elims::EMPTY);
+        let t = a.var(Tier::Persistent, 63, &[]);
         assert!(free_var_set(&a, &t).is_inline());
     }
 }
