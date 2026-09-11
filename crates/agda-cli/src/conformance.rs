@@ -99,7 +99,7 @@ const FILE_MODE_SUITES: &[&str] = &[
 
 /// Can the front end carry a real test case to a verdict?
 ///
-/// It cannot, today, but only one of the two original obstacles is left.
+/// It cannot, today, but the obstacle has moved twice.
 ///
 /// 1. ~~**The option table.**~~  Done.  Every option name `agda` 2.9.0
 ///    accepts is now in [`crate::options`]'s table, so the flags every suite
@@ -107,13 +107,26 @@ const FILE_MODE_SUITES: &[&str] = &[
 ///    `--vim`, `-v0`, `-i.`, `--ghc-flag=…`, `+RTS … -RTS`) are accepted
 ///    rather than exiting 71.  Measured over all 4702 case files in
 ///    `~/agda/test`: **0** option errors.
-/// 2. **The pipeline.**  `pipeline::run` still stops at
-///    [`crate::pipeline::Stage::Lex`] (no `lexer` feature) or
-///    [`crate::pipeline::Stage::Parse`] (with it) for every input, so no case
-///    can produce Agda's answer.
+/// 2. ~~**The lexer and the parser.**~~  Done.
+/// 3. ~~**The scope checker.**~~  Done, and wired: `pipeline::run` now runs
+///    [`crate::pipeline::Stage::ScopeCheck`] on every input.  Measured with
+///    `--dump-ast` over the 4922 case files of `~/agda/test` that are not the
+///    three known parser pathologies: 3254 reached the end of scope checking,
+///    560 produced a diagnostic, 1106 reported a stage or a construct that is
+///    not ported.
+/// 4. **The type checker.**  `agda_tc` does not exist, so every file that
+///    scope-checks stops at [`crate::pipeline::Stage::TypeCheck`] and exits
+///    86.  *This* is what makes the answer unobtainable: a `Succeed` case is
+///    judged on type checking succeeding silently, and a `Fail` case on the
+///    text of a type error.
 ///
-/// Flip this to `true` when the scope checker and type checker land.  Nothing
-/// else in this module needs to change; see `docs/RECONCILE.md` item 19.
+/// So the list stays empty.  Advertising `Succeed` now would convert ~1900
+/// honest `unsupported` verdicts into `fail`s whose real cause is "not ported
+/// yet", which is the dishonesty this module exists to prevent, pointed the
+/// other way (see the note at the top).
+///
+/// Flip this to `true` when the type checker lands.  Nothing else in this
+/// module needs to change; see `docs/RECONCILE.md` item 19.
 const fn front_end_reaches_a_verdict() -> bool {
     false
 }
@@ -156,8 +169,9 @@ pub fn render() -> String {
     ));
     if suites.is_empty() {
         out.push_str(
-            "note: no suite is claimed yet: the front end stops before any case\n\
-             note: can reach a verdict, so every case is honestly unsupported\n",
+            "note: no suite is claimed yet: this build lexes, parses and scope\n\
+             note: checks, but has no type checker, so no case can reach the\n\
+             note: verdict it is judged on and every case is honestly unsupported\n",
         );
     }
     out

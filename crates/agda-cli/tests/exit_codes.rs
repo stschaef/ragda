@@ -269,6 +269,53 @@ fn a_real_error_exits_42_on_stdout() {
     assert!(!stderr.contains(MARKER), "{stderr:?}");
 }
 
+/// A scope error is a real diagnostic too: exit 42, on stdout, with the
+/// upstream `ErrorName` in brackets, and *no* `unimplemented` marker.
+///
+/// This is the pair the exit-code contract turns on.  A build whose scope
+/// checker cannot reach a verdict must say 86; one that reaches it and rejects
+/// the program must say 42.  Letting the second masquerade as the first would
+/// hide real progress, and letting the first masquerade as the second would
+/// hand the harness a wrong answer dressed as a right one.
+#[test]
+fn a_scope_error_exits_42_and_is_not_an_unimplemented_stage() {
+    let f = scratch_file("OutOfScope.agda", "module OutOfScope where\nf : Nope\nf = f\n");
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    if stderr.contains(MARKER) {
+        // A build without `--features scope`.  Nothing to check.
+        assert_eq!(code, UNIMPLEMENTED, "{stderr:?}");
+        return;
+    }
+    assert_eq!(code, TCM_ERROR, "stdout {stdout:?} stderr {stderr:?}");
+    assert!(stdout.contains("[NotInScope]"), "{stdout:?}");
+    assert!(stdout.contains("OutOfScope.agda:2."), "{stdout:?}");
+}
+
+/// `--dump-ast` prints the scope-checked module: the dump header, then one
+/// data line per top-level declaration with the *resolved* qualified name.
+#[test]
+fn dump_ast_prints_the_scope_checked_module() {
+    let f = scratch_file("Dumped.agda", "module Dumped where\npostulate A : Set\n");
+    let (code, stdout, stderr) = run(&["--dump-ast", f.to_str().unwrap()]);
+    if stderr.contains(MARKER) {
+        assert_eq!(code, UNIMPLEMENTED, "{stderr:?}");
+        return;
+    }
+    assert_eq!(code, SUCCESS, "stdout {stdout:?} stderr {stderr:?}");
+    assert!(stdout.starts_with("# ragda --dump-ast v1\n"), "{stdout:?}");
+    // Comments strip cleanly, and what is left is TAB-separated data.
+    let data: Vec<&str> = stdout.lines().filter(|l| !l.starts_with('#')).collect();
+    assert!(!data.is_empty(), "{stdout:?}");
+    for l in &data {
+        assert_eq!(l.split('\t').count(), 4, "{l:?}");
+    }
+    assert!(data[0].contains("\tModule\t"), "{:?}", data[0]);
+    assert!(
+        data.iter().any(|l| l.contains("Dumped.A")),
+        "the resolved name is missing: {stdout:?}"
+    );
+}
+
 /// `--errors-to-stderr` moves it, and nothing else.
 #[test]
 fn errors_to_stderr_moves_the_diagnostic() {

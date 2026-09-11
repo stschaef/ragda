@@ -62,6 +62,8 @@
 mod conformance;
 mod dump;
 mod exit_code;
+#[cfg(feature = "scope")]
+mod imports;
 mod memory;
 mod options;
 mod pipeline;

@@ -117,7 +117,24 @@ impl Line {
 
 /// Render a whole dump: header, then one line per entry.
 pub fn render(flag: &str, file: &str, lines: &[Line]) -> String {
+    render_with_notes(flag, file, &[], lines)
+}
+
+/// [`render`], with extra `#` comment lines between the header and the data.
+///
+/// Each note is emitted verbatim after a `# ` prefix, so it must be one line
+/// and must not start the line itself.  Notes are comments in the format's
+/// sense — `grep -v '^#'` removes them — so adding one never changes the data
+/// a golden comparison sees.
+pub fn render_with_notes(flag: &str, file: &str, notes: &[String], lines: &[Line]) -> String {
     let mut out = header(flag, file);
+    for n in notes {
+        out.push_str("# ");
+        // Defensive: a note is documentation, and a stray newline in one would
+        // silently forge a data line.
+        out.push_str(&n.replace('\n', " "));
+        out.push('\n');
+    }
     for l in lines {
         out.push_str(&l.render());
         out.push('\n');
@@ -345,6 +362,185 @@ pub fn cst_lines(m: &agda_syntax::concrete::Module) -> Vec<Line> {
 #[cfg(not(feature = "parser"))]
 pub fn cst_lines(m: &crate::pipeline::NoModule) -> Vec<Line> {
     match *m {}
+}
+
+/* -------------------------------------------------------------------------- */
+/* The abstract syntax tree                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `--dump-ast`: the scope-checked module as one line per top-level abstract
+/// declaration.
+///
+/// Deliberately the same shape as [`cst_lines`], so that the two dumps can be
+/// read side by side: line 0 is the module — `kind` `Module`, `detail` the
+/// `ModuleName` scope checking settled on, which is the *abstract* name and so
+/// carries the `NameId`s — then one line per declaration of the module's body.
+///
+/// `TopLevelInfo::decls` is the declarations that preceded the top-level
+/// module (`import`s and `open`s) followed by exactly one `Section` for the
+/// module itself; we unwrap that `Section` one level, as `cst_lines` unwraps
+/// the concrete `Declaration::Module`, and no further.  The declarations
+/// before it keep their place, so an `open import` still shows up as a line of
+/// its own.
+///
+/// Shallow for the same reason `cst_lines` is: the format is a golden-file
+/// contract and a flat list with exact ranges is what a cross-implementation
+/// diff needs.
+#[cfg(feature = "scope")]
+pub fn ast_lines(c: &crate::pipeline::Checked) -> Vec<Line> {
+    use agda_syntax::abstract_syntax::Declaration;
+
+    let decls: &[Declaration] = match c.info.decls.as_slice() {
+        // The one `Section` the top-level module became, with nothing before
+        // it: unwrap it, exactly as `cst_lines` unwraps its counterpart.
+        [Declaration::Section(s)] => s.decls.as_ref(),
+        ds => ds,
+    };
+
+    let name = c.info.module_name();
+    let mut out = vec![Line::new(
+        0,
+        start_of(&name),
+        end_of_range(&name),
+        "Module",
+        &name.to_string(),
+    )];
+    for d in decls {
+        push_ast_line(&mut out, d);
+    }
+    out
+}
+
+/// One declaration, or — for the wrappers that carry no syntax of their own —
+/// the declarations inside it.
+///
+/// `A.ScopedDecl` is not a declaration a user wrote: `scopeCheckDeclarations`
+/// wraps every block in one to record the scope it was checked in, so a dump
+/// that listed them would be a list of `ScopedDecl`s and nothing else.  We see
+/// through them, and through them only; everything a user wrote gets exactly
+/// one line.
+#[cfg(feature = "scope")]
+fn push_ast_line(out: &mut Vec<Line>, d: &agda_syntax::abstract_syntax::Declaration) {
+    use agda_syntax::abstract_syntax::Declaration;
+    match d {
+        Declaration::ScopedDecl(s) => {
+            for inner in s.decls.iter() {
+                push_ast_line(out, inner);
+            }
+            return;
+        }
+        // The nicifier puts *every* definition in a mutual block, whether or
+        // not the user wrote `mutual`, and gives the inserted ones
+        // `MutualInfo::default()` -- `Range::None`.  Listing them would be a
+        // dump of range-less `Mutual` lines with the declarations hidden
+        // inside, so they are seen through too.
+        Declaration::Mutual(m) => {
+            for inner in m.decls.iter() {
+                push_ast_line(out, inner);
+            }
+            return;
+        }
+        _ => {}
+    }
+    out.push(Line::new(
+        out.len(),
+        start_of(d),
+        end_of_range(d),
+        debug_head(d),
+        &declared_name(d),
+    ));
+}
+
+/// The name a declaration defines, fully qualified, or the empty string for
+/// the few that define none.
+///
+/// This is the field that makes `--dump-ast` worth having next to
+/// `--dump-cst`: the concrete dump can only echo what was written, whereas
+/// this one prints the `QName` the scope checker *resolved* it to, so the
+/// module path is visible and an unqualified name that was captured by the
+/// wrong module shows up as a difference.
+///
+/// `Display for QName` prints the qualified concrete spelling, not the
+/// `NameId`, so the dump does not shift when an unrelated change perturbs the
+/// order names are minted in.
+#[cfg(feature = "scope")]
+fn declared_name(d: &agda_syntax::abstract_syntax::Declaration) -> String {
+    use agda_syntax::abstract_syntax::Declaration as D;
+    match d {
+        D::Axiom(x) => x.name.to_string(),
+        D::Generalize(x) => x.name.to_string(),
+        D::Field(x) => x.name.to_string(),
+        D::Primitive(x) => x.name.to_string(),
+        D::Section(x) => x.name.to_string(),
+        D::Apply(x) => x.name.to_string(),
+        D::Import(x) => x.name.to_string(),
+        D::Open(x) => x.name.to_string(),
+        D::FunDef(x) => x.name.to_string(),
+        D::DataSig(x) => x.name.to_string(),
+        D::DataDef(x) => x.name.to_string(),
+        D::RecSig(x) => x.name.to_string(),
+        D::RecDef(x) => x.name.to_string(),
+        D::PatternSynDef(x) => x.name.to_string(),
+        D::UnquoteData(x) => x.name.to_string(),
+        D::UnquoteDecl(x) => join_names(&x.names),
+        D::UnquoteDef(x) => join_names(&x.names),
+        D::UnfoldingDecl(x) => join_names(&x.names),
+        // A pragma names nothing of its own; `Mutual` and `ScopedDecl` never
+        // reach here (see [`push_ast_line`]).
+        D::Pragma(_) | D::Mutual(_) | D::ScopedDecl(_) => String::new(),
+    }
+}
+
+#[cfg(feature = "scope")]
+fn join_names(ns: &[agda_syntax::abstract_syntax::name::QName]) -> String {
+    ns.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `--dump-ast` with the scope checker not linked in: statically unreachable,
+/// because `pipeline::NoChecked` is uninhabited.
+#[cfg(not(feature = "scope"))]
+pub fn ast_lines(c: &crate::pipeline::NoChecked) -> Vec<Line> {
+    match *c {}
+}
+
+/// The `#` comment lines `--dump-ast` puts under the header.
+///
+/// Only ever *caveats*, never data: a reader who strips comments gets the same
+/// declarations either way.  They exist because a scope check done against an
+/// incomplete scope is not the same answer as one done against the real one,
+/// and a dump that did not say so would be quietly misleading.
+#[cfg(feature = "scope")]
+pub fn scope_notes(c: &crate::pipeline::Checked) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !c.unresolved_imports.is_empty() {
+        notes.push(format!(
+            "note: {} unresolved import(s), treated as empty modules: {}",
+            c.unresolved_imports.len(),
+            c.unresolved_imports
+                .iter()
+                .map(|q| q.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+    }
+    for (name, why) in &c.import_failures {
+        notes.push(format!("note: could not load {name}: {why}"));
+    }
+    if !c.warnings.is_empty() {
+        notes.push(format!(
+            "note: {} scope warning(s), not rendered by this build",
+            c.warnings.len()
+        ));
+    }
+    notes
+}
+
+#[cfg(not(feature = "scope"))]
+pub fn scope_notes(c: &crate::pipeline::NoChecked) -> Vec<String> {
+    match *c {}
 }
 
 /// Convert one literate layer into a dump line.  The kind is the `LayerRole`

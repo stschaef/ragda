@@ -25,7 +25,7 @@ agda-driver = { workspace = true, optional = true }
 # `--dump-tokens` succeeds on 4688 and `--dump-cst` on 4679, with no
 # unrecognised-option failures and no crashes.  The literate stage is
 # byte-exact against Agda 2.9.0 on all 708 `.lagda.md` files of `~/1lab`.
-default = ["lexer", "literate", "parser"]
+default = ["lexer", "literate", "parser", "scope"]
 
 # `agda_syntax::parser::literate`.  Without it the literate stage handles only
 # non-literate `.agda` files (where it is the identity) and reports
@@ -42,9 +42,10 @@ lexer = ["dep:agda-syntax"]
 # `PARSER_MISSING` in `src/pipeline.rs` for what blocked this on `master`.
 parser = ["dep:agda-syntax", "lexer"]
 
-# Turn on once `agda_syntax::scope` can be driven from here; needs the parser
-# first, since it consumes concrete syntax.  Not written yet: `--dump-ast`
-# still reports `unimplemented: scope-check`.
+# `agda_syntax::translation::concrete_to_abstract::scope_check_module`, driven
+# through `agda_syntax::scope::monad::ScopeM`.  Implies `parser`, because it
+# consumes concrete syntax.  Without it the scope stage reports
+# `unimplemented` and `--dump-ast` produces nothing.
 scope = ["dep:agda-syntax", "parser"]
 
 # Turn on once `agda_driver::interaction::options` lands.  Without it the
