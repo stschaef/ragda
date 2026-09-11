@@ -23,10 +23,11 @@
 
 use super::Expr;
 use crate::common::{
-    default_lock, default_polarity, no_user_quantity, with_standard_lock, Cohesion,
-    LensCohesion, LensLock, LensModalPolarity, LensQuantity, LensRelevance, Lock, LockOrigin,
-    ModalPolarity, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, PolarityModality,
-    Q0Origin, Quantity, Ranged, Relevance, QωOrigin,
+    default_lock, default_polarity, default_rewrite, no_user_quantity, with_standard_lock,
+    Cohesion, LensCohesion, LensLock, LensModalPolarity, LensQuantity, LensRelevance,
+    LensRewriteAnn, Lock, LockOrigin, ModalPolarity, OriginIrrelevant, OriginRelevant,
+    OriginShapeIrrelevant, PolarityModality, Q0Origin, Quantity, Ranged, Relevance, RewriteAnn,
+    QωOrigin,
 };
 use crate::position::{HasRange, KillRange, Range, SetRange};
 
@@ -40,6 +41,8 @@ pub enum Attribute {
     CohesionAttribute(Cohesion),
     PolarityAttribute(PolarityModality),
     LockAttribute(Lock),
+    /// `@rewrite`, marking a local rewrite-rule argument.
+    RewriteAttribute(RewriteAnn),
 }
 
 impl HasRange for Attribute {
@@ -51,6 +54,8 @@ impl HasRange for Attribute {
             Attribute::PolarityAttribute(p) => p.range(),
             Attribute::TacticAttribute(e) => e.range(),
             Attribute::LockAttribute(_) => Range::None,
+            // Upstream `Concrete/Attribute.hs:55`: `RewriteAttribute _r -> NoRange`.
+            Attribute::RewriteAttribute(_) => Range::None,
         }
     }
 }
@@ -66,6 +71,8 @@ impl SetRange for Attribute {
             // left alone.
             Attribute::TacticAttribute(e) => Attribute::TacticAttribute(e),
             Attribute::LockAttribute(l) => Attribute::LockAttribute(l),
+            // Upstream `Concrete/Attribute.hs:65`: the range is *not* set.
+            Attribute::RewriteAttribute(r) => Attribute::RewriteAttribute(r),
         }
     }
 }
@@ -79,6 +86,8 @@ impl KillRange for Attribute {
             Attribute::PolarityAttribute(p) => Attribute::PolarityAttribute(p.kill_range()),
             Attribute::TacticAttribute(e) => Attribute::TacticAttribute(e.kill_range()),
             Attribute::LockAttribute(l) => Attribute::LockAttribute(l),
+            // Upstream `Concrete/Attribute.hs:75`: the range is *not* killed.
+            Attribute::RewriteAttribute(r) => Attribute::RewriteAttribute(r),
         }
     }
 }
@@ -128,12 +137,12 @@ impl KillRange for Attr {
 /// The conjunctive constraint upstream spells
 /// `type LensAttribute a = (LensRelevance a, LensQuantity a, ...)`.
 pub trait LensAttribute:
-    LensRelevance + LensQuantity + LensCohesion + LensModalPolarity + LensLock
+    LensRelevance + LensQuantity + LensCohesion + LensModalPolarity + LensLock + LensRewriteAnn
 {
 }
 
 impl<A> LensAttribute for A where
-    A: LensRelevance + LensQuantity + LensCohesion + LensModalPolarity + LensLock
+    A: LensRelevance + LensQuantity + LensCohesion + LensModalPolarity + LensLock + LensRewriteAnn
 {
 }
 
@@ -214,6 +223,16 @@ pub const LOCK_ATTRIBUTE_TABLE: [(&str, Lock); 3] = [
     ("lock", Lock::IsLock(LockOrigin::LockOLock)),
 ];
 
+/// `rewriteAttributeTable`: the modifiers for [`RewriteAnn`].
+///
+/// Upstream notes that this is never actually hit, because `rewrite` is a
+/// keyword and so never reaches [`string_to_attribute`]; `@rewrite` is built
+/// by the dedicated `'@' 'rewrite'` production instead.  The table is kept
+/// because upstream keeps it, and because aliases may be added later.
+pub fn rewrite_attribute_table() -> [(&'static str, RewriteAnn); 1] {
+    [("rewrite", RewriteAnn::IsRewrite(Range::None))]
+}
+
 /// `stringToAttribute`: parse a string into an attribute.
 ///
 /// This is `attributesMap` as a function; see the module deviation note.
@@ -232,6 +251,9 @@ pub fn string_to_attribute(s: &str) -> Option<Attribute> {
     }
     if let Some((_, l)) = LOCK_ATTRIBUTE_TABLE.iter().find(|(k, _)| *k == s) {
         return Some(Attribute::LockAttribute(*l));
+    }
+    if let Some((_, r)) = rewrite_attribute_table().into_iter().find(|(k, _)| *k == s) {
+        return Some(Attribute::RewriteAttribute(r));
     }
     None
 }
@@ -274,6 +296,7 @@ pub fn set_attribute<A: LensAttribute>(attr: &Attribute, mut a: A) -> A {
         Attribute::CohesionAttribute(c) => a.set_cohesion(*c),
         Attribute::PolarityAttribute(p) => a.set_modal_polarity(*p),
         Attribute::LockAttribute(l) => a.set_lock(*l),
+        Attribute::RewriteAttribute(r) => a.set_rewrite_ann(r.clone()),
         Attribute::TacticAttribute(_) => {}
     }
     a
@@ -346,6 +369,15 @@ pub fn set_pristine_lock<A: LensLock>(l: Lock, mut a: A) -> Option<A> {
     Some(a)
 }
 
+/// `setPristineRewriteAnn`: set the `@rewrite` annotation if it is unset.
+pub fn set_pristine_rewrite_ann<A: LensRewriteAnn>(r: RewriteAnn, mut a: A) -> Option<A> {
+    if a.get_rewrite_ann() != default_rewrite() {
+        return None;
+    }
+    a.set_rewrite_ann(r);
+    Some(a)
+}
+
 /// `setPristineAttribute`: set an attribute only if it has not been set.
 pub fn set_pristine_attribute<A: LensAttribute>(attr: &Attribute, a: A) -> Option<A> {
     match attr {
@@ -354,6 +386,7 @@ pub fn set_pristine_attribute<A: LensAttribute>(attr: &Attribute, a: A) -> Optio
         Attribute::CohesionAttribute(c) => set_pristine_cohesion(*c, a),
         Attribute::PolarityAttribute(p) => set_pristine_polarity(*p, a),
         Attribute::LockAttribute(l) => set_pristine_lock(*l, a),
+        Attribute::RewriteAttribute(r) => set_pristine_rewrite_ann(r.clone(), a),
         Attribute::TacticAttribute(_) => Some(a),
     }
 }
