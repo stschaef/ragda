@@ -1549,6 +1549,16 @@ fn base_name_of(x: &CQName) -> CName {
 /// Returns the name with the suffix removed, and the suffix.
 fn strip_suffix(x: &CQName) -> Option<(CQName, CSuffix)> {
     let last = x.unqualify().set_range(crate::position::Range::None);
+    // A no-name has no suffix.  Upstream `nameSuffix` gives `Nothing` for the
+    // `NoName` constructor and `__IMPOSSIBLE__` for a `Name` whose parts are a
+    // lone `Hole`; the parser here can produce either spelling of `_` (see
+    // `IsNoName for Name`, which accepts `[Hole]`), and `Name::suffix` panics
+    // on the second.  `_` never carries a suffix either way, so rule both out
+    // before asking.  Without this, `pattern S _ = Set` (`Fail/Issue8580`)
+    // aborts instead of reporting the unused parameter.
+    if last.is_no_name() {
+        return None;
+    }
     let s = last.suffix()?;
     let mut base = x.clone();
     *base.name_mut() = last.clone().set_suffix(None);
