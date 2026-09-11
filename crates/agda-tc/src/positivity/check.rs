@@ -1,0 +1,602 @@
+//! `checkStrictlyPositive` and `buildOccurrenceGraph`: the driver.
+//!
+//! Upstream interleaves three things in one `TCM` traversal — reducing types,
+//! walking syntax, and mutating the graph.  Here they are separated into two
+//! passes, and the reason is the borrow checker rather than taste:
+//! [`analysis::Analyser`] holds `&TCState` for the whole walk, while
+//! `normalise` and `telView` need `&mut`.  So:
+//!
+//! 1. [`plan_block`] takes `&mut Tc` and does *all* the reduction, producing a
+//!    [`DefPlan`] per definition: plain data, no borrows.
+//! 2. [`run_plans`] takes `&TCState` and walks the plans, building the graph.
+//!
+//! The split is also a decent thing on its own: it makes the reducing part and
+//! the counting part separately testable, and a test can hand
+//! [`run_plans`] a plan directly without going anywhere near the reducer.
+//!
+//! # What is not here yet
+//!
+//! Nothing calls this yet — see the wiring note below.  Everything is written
+//! against the `Definition`/`Defn` shapes `monad::state` defines, and
+//! `check::tests` builds those by hand.
+//!
+//! # Wiring: why `rules::data::warn_checks_not_run` still fires
+//!
+//! `rules/data.rs` and `rules/record.rs` now exist and emit one `TCWarning` per
+//! data/record type saying "the positivity and termination checkers have not
+//! run".  That warning is **still correct and is deliberately left in place**,
+//! for three reasons:
+//!
+//! 1. It covers termination as well as positivity, and termination genuinely
+//!    has not run.  Removing it wholesale would drop a true statement.
+//! 2. [`check_strictly_positive`] takes a *mutual block* — upstream is called
+//!    once per block from `Rules/Decl.hs`'s `mutualChecks`.  There is no block
+//!    yet: `DatatypeData::mutual` and `RecordData::mutual` are `None` and
+//!    nothing forms them.  Calling this per definition instead would silently
+//!    miss every mutual-recursion cycle, which is the interesting half of the
+//!    check — see `check::tests::a_mutual_block_rejects_both_halves_of_a_negative_cycle`.
+//! 3. `rules/**` is outside this change's blast radius.
+//!
+//! The wiring, for whoever owns `Rules/Decl.hs`, is:
+//!
+//! ```text
+//! let qs = /* the names of the mutual block */;
+//! let verdicts = positivity::check::check_strictly_positive(tc, policy, inf, &qs)?;
+//! for (q, v) in verdicts {
+//!     match v {
+//!         Positivity::StrictlyPositive { .. } => {}       // drop the warning
+//!         Positivity::NotStrictlyPositive { .. } => /* NotStrictlyPositive, fatal */,
+//!         Positivity::CannotDecide { why, .. } => /* keep a warning, naming `why` */,
+//!         Positivity::NotChecked { .. } => {}             // the user asked
+//!     }
+//! }
+//! ```
+//!
+//! and `warn_checks_not_run` should then narrow to termination only for the
+//! names that came back `StrictlyPositive`.  It must **not** be dropped for a
+//! name that came back `CannotDecide`: that is the case where this module is
+//! saying it does not know, and the warning is the honest report of that.
+
+//! Within that, the pieces that are *deliberately* parked are all recorded as
+//! [`Incompleteness`] rather than skipped, so a definition that hits one gets
+//! [`Positivity::CannotDecide`] and not a pass.  Grep
+//! `Incompleteness::Unported` in this file for the list.
+
+use rustc_hash::FxHashMap;
+
+use crate::monad::base::{Tc, TCM};
+use crate::monad::state::{Defn, TCState};
+use crate::positivity::analysis::{Analyser, DefArgInEnv, PathId, Start};
+use crate::positivity::graph::{Incompleteness, OccGraph};
+use crate::positivity::occurrence::{Node, Occurrence, Step};
+use crate::positivity::{decide_positivity, Positivity, PositivityPolicy};
+use crate::syntax_internal::{
+    DeBruijnPattern, Elim, QNameId, Telescope, Term, TermId, Tier,
+};
+
+/// `maxBound :: Int` — the "formal arity" of anything that is not a function,
+/// i.e. no argument is ever considered to be beyond it.
+const UNBOUNDED_ARITY: u32 = u32::MAX;
+
+/* -------------------------------------------------------------------------- */
+/* Plans                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// Everything the traversal needs about one definition, with all reduction
+/// already done.
+#[derive(Clone, Debug)]
+pub enum DefPlan {
+    /// `Function{}`: the clauses, already taken apart.
+    Function {
+        clauses: Vec<(Vec<DeBruijnPattern>, Option<TermId>)>,
+    },
+    /// `Datatype{}`.
+    Datatype {
+        /// `dataPars`.
+        n_pars: u32,
+        /// The length of the type's full telescope: parameters *and* indices.
+        n_tel: u32,
+        constructors: Vec<ConPlan>,
+    },
+    /// `Record{}`: the field telescope, minus the parameters.
+    Record {
+        /// The parameter prefix, whose entries become the argument
+        /// environment.
+        n_pars: u32,
+        /// The fields, i.e. the telescope past the parameters.
+        fields: Telescope,
+    },
+    /// `Constructor{}`, `Axiom{}`, `DataOrRecSig{}`, `Primitive{}`,
+    /// `GeneralizableVar{}`: arguments are hard-wired, nothing to walk.
+    Nothing,
+    /// Something the planner could not handle.  Becomes a `Mixed` self-edge
+    /// and a [`Positivity::CannotDecide`].
+    Gap(Incompleteness),
+}
+
+/// One constructor of a datatype, with its argument telescope split out.
+#[derive(Clone, Debug)]
+pub struct ConPlan {
+    pub name: QNameId,
+    /// The constructor's arguments — the telescope past the datatype's
+    /// parameters.  Normalised, as upstream does (`test/succeed/Bush.agda`).
+    pub arguments: Telescope,
+    /// The datatype's parameters, as an argument environment.
+    pub parameters: Vec<DefArgInEnv>,
+    /// The index arguments of the constructor's target type.
+    pub target_indices: Vec<TermId>,
+    /// The number of binders the target's indices sit under.
+    pub locals: u32,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pass 1: planning                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `preprocessMutuals`: the names of the block, mapped to the formal arity
+/// beyond which an argument occurs `Mixed` in its definition.
+///
+/// Upstream eta-expands the clauses first, so that a function defined by
+/// `f = \x -> ...` counts `x`.  This port does not have `etaExpandClause`, so
+/// the arity is the minimum *pattern count*, which can be an under-estimate.
+/// Under-estimating is the conservative direction — more arguments fall past
+/// the arity and get `Mixed` — so it is not recorded as a gap.
+#[must_use]
+pub fn preprocess_mutuals(st: &TCState, qs: &[QNameId]) -> FxHashMap<QNameId, u32> {
+    let mut mutuals = FxHashMap::default();
+    for &q in qs {
+        let Some(def) = st.def_id(q).and_then(|i| st.definition(i)) else {
+            continue;
+        };
+        match &def.the_def {
+            // Postulates and primitives are external to the block.
+            Defn::Axiom { .. } | Defn::Primitive(_) => {}
+            Defn::Function(f) => {
+                let arity = f
+                    .clauses
+                    .iter()
+                    .map(|c| u32::try_from(c.named_pats.len()).unwrap_or(UNBOUNDED_ARITY))
+                    .min()
+                    .unwrap_or(0);
+                mutuals.insert(q, arity);
+            }
+            _ => {
+                mutuals.insert(q, UNBOUNDED_ARITY);
+            }
+        }
+    }
+    mutuals
+}
+
+/// Reduce everything the traversal will need, for one mutual block.
+///
+/// This is the only part that touches `&mut Tc`.
+pub fn plan_block(tc: &mut Tc<'_>, qs: &[QNameId]) -> TCM<Vec<(QNameId, DefPlan)>> {
+    let mut out = Vec::with_capacity(qs.len());
+    for &q in qs {
+        out.push((q, plan_definition(tc, q)?));
+    }
+    Ok(out)
+}
+
+fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
+    let Some(def) = tc.st.def_id(q).and_then(|i| tc.st.definition(i)) else {
+        return Ok(DefPlan::Gap(Incompleteness::MissingDefinition(
+            "definition in the mutual block",
+        )));
+    };
+    let ty = def.ty.get();
+    let the_def = def.the_def.clone();
+
+    Ok(match the_def {
+        Defn::Function(f) => {
+            let clauses = f
+                .clauses
+                .iter()
+                .map(|c| {
+                    (
+                        c.named_pats.iter().map(|p| p.thing.thing.clone()).collect(),
+                        c.body,
+                    )
+                })
+                .collect();
+            DefPlan::Function { clauses }
+        }
+
+        // Issue #8696: a data or record type created by a module application is
+        // defined by the pattern-less clause `N.D = M.D args`, which upstream
+        // eta-expands before analysing.  `etaExpandClause` is not ported, and
+        // *not* eta-expanding makes the analysis see no occurrence of the
+        // parameters at all — which would read as `Unused`, i.e. as a pass.
+        // That is the exact failure mode this module exists to prevent.
+        Defn::Datatype(d) if d.clause.is_some() => {
+            DefPlan::Gap(Incompleteness::Unported("data type copy (issue #8696)"))
+        }
+        Defn::Record(r) if r.clause.is_some() => {
+            DefPlan::Gap(Incompleteness::Unported("record type copy (issue #8696)"))
+        }
+
+        Defn::Datatype(d) => {
+            if !d.path_cons.is_empty() {
+                // Higher constructors need `telViewPathBoundary` for their
+                // endpoints, which is not ported.
+                return Ok(DefPlan::Gap(Incompleteness::Unported(
+                    "higher constructor endpoints (telViewPathBoundary)",
+                )));
+            }
+            if d.transp.is_some() {
+                return Ok(DefPlan::Gap(Incompleteness::Unported(
+                    "transport constructor of an indexed cubical family",
+                )));
+            }
+            let (tel_d, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+            let n_tel = u32::try_from(tel_d.entries.len()).unwrap_or(0);
+            let n_pars = d.n_pars;
+
+            // Upstream counts a leading index of type `Size` as a parameter
+            // (`isSizeType`, issue #2554).  `isSizeType` is not available here.
+            // Treating such an index as an index gives it `Mixed`, which is the
+            // conservative direction, so this is a note and not a gap.
+
+            let mut constructors = Vec::new();
+            for &c in d.cons.iter() {
+                match plan_constructor(tc, c, n_pars)? {
+                    Ok(plan) => constructors.push(plan),
+                    Err(gap) => return Ok(DefPlan::Gap(gap)),
+                }
+            }
+            DefPlan::Datatype {
+                n_pars,
+                n_tel,
+                constructors,
+            }
+        }
+
+        Defn::Record(r) => {
+            // Upstream reads `recPars` directly.  `RecordData` has no such
+            // field (see the port notes: it should gain one), so the count is
+            // recovered from the invariant `recTel = parameters ++ fields`.
+            // If that invariant does not hold the split is meaningless, and a
+            // meaningless split is exactly how a field would go uncounted.
+            let entries = r.tel.entries.clone();
+            let Some(n_pars) = entries.len().checked_sub(r.fields.len()) else {
+                return Ok(DefPlan::Gap(Incompleteness::MissingDefinition(
+                    "record has more fields than telescope entries (no recPars to fall back on)",
+                )));
+            };
+            let n_pars = u32::try_from(n_pars).unwrap_or(0);
+            if (n_pars as usize) > entries.len() {
+                return Ok(DefPlan::Gap(Incompleteness::MissingDefinition(
+                    "record parameter count exceeds its telescope",
+                )));
+            }
+            let fields = Telescope {
+                entries: entries[n_pars as usize..].to_vec(),
+            };
+            DefPlan::Record { n_pars, fields }
+        }
+
+        Defn::AbstractDefn(_) => DefPlan::Gap(Incompleteness::Unported(
+            "abstract definition (upstream __IMPOSSIBLE__)",
+        )),
+
+        Defn::Constructor(_)
+        | Defn::Axiom { .. }
+        | Defn::DataOrRecSig { .. }
+        | Defn::Primitive(_)
+        | Defn::GeneralizableVar => DefPlan::Nothing,
+    })
+}
+
+/// Take a constructor's type apart into "the datatype's parameters", "the
+/// constructor's own arguments" and "the indices of the target".
+fn plan_constructor(
+    tc: &mut Tc<'_>,
+    c: QNameId,
+    n_pars: u32,
+) -> TCM<Result<ConPlan, Incompleteness>> {
+    let Some(def) = tc.st.def_id(c).and_then(|i| tc.st.definition(i)) else {
+        return Ok(Err(Incompleteness::MissingDefinition("constructor")));
+    };
+    let ty = def.ty.get();
+    let (tel, target) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+    if (n_pars as usize) > tel.entries.len() {
+        return Ok(Err(Incompleteness::MissingDefinition(
+            "constructor telescope shorter than the datatype's parameters",
+        )));
+    }
+    let (_tel0, tel1) = tel.entries.split_at(n_pars as usize);
+    let parameters: Vec<DefArgInEnv> = (0..n_pars)
+        .map(|i| DefArgInEnv {
+            arg_index: i,
+            // `paramsToDefArgs` fills this from `getOccurrencesFromType`, which
+            // needs `--polarity` and a reduction.  Empty means "every argument
+            // of this parameter is `Mixed`", which is what `--polarity` off
+            // gives and is the conservative direction.
+            polarities: Vec::new(),
+        })
+        .collect();
+
+    // Upstream normalises the constructor's argument telescope before counting
+    // (`test/succeed/Bush.agda` needs it).  Without normalisation an occurrence
+    // can hide behind an unreduced `Def`, which is the unsound direction, so a
+    // failure here is a gap rather than a shrug.
+    let mut arguments = Telescope {
+        entries: tel1.to_vec(),
+    };
+    match normalise_telescope(tc, &mut arguments) {
+        Ok(()) => {}
+        Err(why) => return Ok(Err(why)),
+    }
+
+    // The indices of the target `D pars ixs`.
+    let target_term = target.term;
+    let indices = match tc.st.terms.term(target_term) {
+        Term::Def(_, es) => {
+            let tier = Tier::of(target_term.raw());
+            let es: Vec<Elim> = tc.st.terms.elims(tier, es).to_vec();
+            let mut ixs = Vec::new();
+            for e in es.into_iter().skip(n_pars as usize) {
+                match e {
+                    Elim::Apply(_, t) => ixs.push(t),
+                    // `allApplyElims` returns `Nothing`, which upstream turns
+                    // into `__IMPOSSIBLE__`.
+                    _ => {
+                        return Ok(Err(Incompleteness::Unported(
+                            "non-application elimination in a constructor target",
+                        )))
+                    }
+                }
+            }
+            ixs
+        }
+        // Upstream is `__IMPOSSIBLE__` for everything else, but issue #4447
+        // records that it was reachable: the target may be something that only
+        // reduces to the datatype once unconfirmed reductions are confirmed.
+        _ => {
+            return Ok(Err(Incompleteness::NotNormalised(
+                "constructor target is not a datatype application (issue #4447)",
+            )))
+        }
+    };
+
+    Ok(Ok(ConPlan {
+        name: c,
+        arguments,
+        parameters,
+        target_indices: indices,
+        locals: u32::try_from(tel.entries.len()).unwrap_or(0) - n_pars,
+    }))
+}
+
+/// Normalise every domain of a telescope in place.
+///
+/// The domains are normalised *without* extending the context, which is the
+/// one place this differs from upstream's `addContext tel0 $ normalise tel1`.
+/// A domain with free variables therefore normalises as far as its free
+/// variables allow and no further — which is exactly what `normalise` does
+/// under a context of variables anyway, since a variable is already a normal
+/// form.
+fn normalise_telescope(tc: &mut Tc<'_>, tel: &mut Telescope) -> Result<(), Incompleteness> {
+    for entry in &mut tel.entries {
+        let dom = *tc.st.terms.dom(entry.dom);
+        let value = match crate::reduce::normalise(tc, dom.value) {
+            Ok(v) => v,
+            Err(_) => {
+                return Err(Incompleteness::NotNormalised(
+                    "constructor argument telescope",
+                ))
+            }
+        };
+        if value != dom.value {
+            let tier = Tier::of(value.raw());
+            let mut d = dom;
+            d.value = value;
+            entry.dom = tc.st.terms.alloc_dom(tier, d);
+        }
+    }
+    Ok(())
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pass 2: walking                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// Walk the plans, building the occurrence graph.
+///
+/// `buildOccurrenceGraph`, minus the reduction that [`plan_block`] already did.
+#[must_use]
+pub fn run_plans(
+    st: &TCState,
+    policy: PositivityPolicy,
+    inf: Option<QNameId>,
+    plans: &[(QNameId, DefPlan)],
+) -> OccGraph {
+    let qs: Vec<QNameId> = plans.iter().map(|(q, _)| *q).collect();
+    let mutuals = preprocess_mutuals(st, &qs);
+    let mut a = Analyser::new(st, policy, mutuals, inf);
+
+    for (q, plan) in plans {
+        let q = *q;
+        // Every definition's occurrences start under `InDefOf q`.
+        let root = a.paths_mut().push(PathId::ROOT, Step::InDefOf(q));
+        let def_occ = mutual_def_occ(st, q);
+
+        match plan {
+            DefPlan::Nothing => {}
+            DefPlan::Gap(why) => a.note_gap(why.clone(), q),
+
+            DefPlan::Function { clauses } => {
+                for (i, (pats, body)) in clauses.iter().enumerate() {
+                    let iu = u32::try_from(i).unwrap_or(u32::MAX);
+                    let path = a.paths_mut().push(root, Step::InClause(iu));
+                    a.occurrences_in_clause(
+                        q,
+                        Node::DefNode(q),
+                        path,
+                        def_occ,
+                        pats,
+                        *body,
+                    );
+                }
+            }
+
+            DefPlan::Datatype {
+                n_pars,
+                n_tel,
+                constructors,
+            } => {
+                // Every index of an inductive family occurs `Mixed` in the
+                // family: an index is neither co- nor contravariant.
+                let index_path = a.paths_mut().push(root, Step::InIndex);
+                for i in *n_pars..*n_tel {
+                    a.add_plain_edge(
+                        Node::ArgNode(q, i),
+                        Node::DefNode(q),
+                        Occurrence::Mixed,
+                        index_path,
+                    );
+                }
+
+                for con in constructors {
+                    let arg_path = a.paths_mut().push(root, Step::ConArgType(con.name));
+                    a.occurrences_in_telescope(
+                        Start {
+                            top_def: q,
+                            target: Node::DefNode(q),
+                            arg_env: con.parameters.clone(),
+                            path: arg_path,
+                            occ: def_occ,
+                            locals: 0,
+                        },
+                        &con.arguments,
+                    );
+
+                    // The indices the constructor's target is applied to occur
+                    // `Mixed`: the family is invariant in them.
+                    let ix_path = a.paths_mut().push(root, Step::IndArgType(con.name));
+                    for &t in &con.target_indices {
+                        a.occurrences_in_term(
+                            Start {
+                                top_def: q,
+                                target: Node::DefNode(q),
+                                arg_env: con.parameters.clone(),
+                                path: ix_path,
+                                occ: Occurrence::Mixed,
+                                locals: con.locals,
+                            },
+                            t,
+                        );
+                    }
+                }
+            }
+
+            DefPlan::Record { n_pars, fields } => {
+                let parameters: Vec<DefArgInEnv> = (0..*n_pars)
+                    .map(|i| DefArgInEnv {
+                        arg_index: i,
+                        polarities: Vec::new(),
+                    })
+                    .collect();
+                a.occurrences_in_telescope(
+                    Start {
+                        top_def: q,
+                        target: Node::DefNode(q),
+                        arg_env: parameters,
+                        path: root,
+                        occ: def_occ,
+                        locals: 0,
+                    },
+                    fields,
+                );
+            }
+        }
+    }
+
+    a.finish()
+}
+
+/// `mutualDefOcc`, for the driver (the analyser has its own copy for the
+/// `Def` case).
+fn mutual_def_occ(st: &TCState, q: QNameId) -> Occurrence {
+    let Some(def) = st.def_id(q).and_then(|i| st.definition(i)) else {
+        return Occurrence::StrictPos;
+    };
+    match &def.the_def {
+        Defn::Datatype(_) => Occurrence::GuardPos,
+        Defn::Record(r) if !record_has_eta(r) => Occurrence::GuardPos,
+        _ => Occurrence::StrictPos,
+    }
+}
+
+fn record_has_eta(r: &crate::monad::state::RecordData) -> bool {
+    use crate::monad::state::EtaEquality;
+    matches!(
+        r.eta_equality,
+        EtaEquality::Specified(true) | EtaEquality::Inferred(true)
+    )
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkStrictlyPositive                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `checkStrictlyPositive`: the verdict for every definition of a mutual
+/// block.
+///
+/// Does *not* write to the signature.  Upstream also calls `setMutual`,
+/// `setArgOccurrences` and `unguardedRecord` from here; all three need a
+/// `DefnPatch` variant that `monad::state` does not have yet (see the port
+/// notes), so this returns the verdicts and lets the caller apply them.
+pub fn check_strictly_positive(
+    tc: &mut Tc<'_>,
+    policy: PositivityPolicy,
+    inf: Option<QNameId>,
+    qs: &[QNameId],
+) -> TCM<Vec<(QNameId, Positivity)>> {
+    let plans = plan_block(tc, qs)?;
+    let graph = run_plans(tc.st, policy, inf, &plans);
+    Ok(qs
+        .iter()
+        .map(|&q| (q, decide_positivity(&graph, policy, q)))
+        .collect())
+}
+
+/// The argument occurrences upstream would write into
+/// `Definition::arg_occurrences`.
+///
+/// `transitiveOccurrence g (ArgNode q i) (DefNode q)` for each argument, which
+/// is `arity` closure queries and the reason the closure's cost matters.
+#[must_use]
+pub fn arg_occurrences(g: &OccGraph, q: QNameId, arity: u32) -> Vec<Occurrence> {
+    (0..arity)
+        .map(|i| g.transitive_occurrence(Node::ArgNode(q, i), Node::DefNode(q)))
+        .collect()
+}
+
+/// `mergeOccs`: the user's explicit polarities win over the inferred ones,
+/// except that `Mixed` means "not annotated" and defers to the analysis.
+///
+/// Upstream's comment is worth keeping: "Alas, this is hard to enforce given
+/// that non-annotated variables are always annotated with Mixed polarity."
+#[must_use]
+pub fn merge_occurrences(inferred: &[Occurrence], given: &[Occurrence]) -> Vec<Occurrence> {
+    let n = inferred.len().max(given.len());
+    (0..n)
+        .map(|i| match (inferred.get(i), given.get(i)) {
+            (Some(&a), Some(&b)) => {
+                if b == Occurrence::Mixed {
+                    a
+                } else {
+                    b
+                }
+            }
+            (Some(&a), None) => a,
+            (None, Some(&b)) => b,
+            (None, None) => unreachable!("i < max of the two lengths"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
