@@ -1,0 +1,889 @@
+//! The splitting half of `Agda.TypeChecking.Coverage`: `split'`,
+//! `computeNeighbourhood`, `isDatatype`, `fixTargetType` and
+//! `insertTrailingArgs`.
+//!
+//! # What a split may and may not do
+//!
+//! A [`Covering`] is a claim: *these* are all the shapes a value of the split
+//! variable's type can have.  Losing one constructor here makes the coverage
+//! check accept an incomplete match, so every way of losing one is closed
+//! explicitly:
+//!
+//! * The constructor list comes from `DatatypeData::cons` and nowhere else,
+//!   and [`is_datatype`] refuses a `DataOrRecSig` (a signature whose
+//!   constructors have not been checked yet) and an `AbstractDefn` rather than
+//!   reading an empty or hidden list.
+//! * A constructor is dropped from the covering only when
+//!   [`unify_indices`](crate::rules::lhs::unify::unify_indices) answers
+//!   `NoUnify`, which it does only for a genuine constructor clash at a `data`
+//!   type.  Every other answer — including "I cannot tell" — refuses the whole
+//!   split.
+//! * An *empty* covering therefore means "this type has no inhabitants", and
+//!   [`super::cover`] is allowed to treat it as covered.  That is sound
+//!   because the only routes to it are "the datatype declares no
+//!   constructors" and "every constructor was refuted by a clash".
+//!
+//! # What raises `NotImplemented`
+//!
+//! | case | why |
+//! |---|---|
+//! | a record type | needs eta-expansion and `Rules/Record.hs` |
+//! | a coinductive record | `CoinductiveDatatype` needs the same |
+//! | an erased split variable | upstream's `ErasedDatatype` rules are subtle and getting them wrong admits erased matches |
+//! | a `Prop`-sorted split variable | `checkSortOfSplitVar`; accepting wrongly is large elimination from a proposition |
+//! | an irrelevant split variable | `usableRelevance`, same reason |
+//! | a higher inductive type | path constructors need `telViewPathBoundary` and the cubical machinery |
+//! | an indexed type whose unifier answer is `Stuck` | `Rules/LHS/Unify` has no `Solution` step |
+//! | a literal split at a type that is not the literal's | upstream errors; we refuse, which is weaker but never wrong |
+
+use agda_syntax::common::{Arg, ArgInfo, NamedArg};
+use agda_utils::Permutation;
+
+use crate::monad::base::{Tc, TCErr, TCM};
+use crate::monad::state::Defn;
+use crate::substitute::{apply_subst_type, raise_s};
+use crate::syntax_internal::{
+    DeBruijnPattern, Dom, DomId, Elim, Pattern, PatternInfoId, QNameId, Tele, Telescope, Term,
+    TermId, Tier, Type,
+};
+
+use super::r#match::BlockingVar;
+use super::split_clause::{Covering, SplitClause};
+use super::split_pattern::{
+    from_split_patterns, underscore, SplitPatSubst, SplitPatVar, SplitPattern,
+};
+use super::split_tree::{SplitArg, SplitTag};
+
+/* -------------------------------------------------------------------------- */
+/* Knobs                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `InsertTrailing`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InsertTrailing {
+    DoInsertTrailing,
+    DontInsertTrailing,
+}
+
+/// `AllowPartialCover`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AllowPartialCover {
+    YesAllowPartialCover,
+    NoAllowPartialCover,
+}
+
+/// `CheckEmpty`: use `isEmptyType` to prune constructors?
+///
+/// Only `NoCheckEmpty` is implemented.  `CheckEmpty` exists upstream to break
+/// the cycle between `split'` and `isEmptyType`, and it is reached only from
+/// the interactive case splitter, which this port does not have.  Pruning
+/// *fewer* constructors can only produce more branches to cover, so the
+/// missing case is the over-rejecting one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CheckEmpty {
+    NoCheckEmpty,
+}
+
+/// `DataOrRecord`, as [`is_datatype`] reports it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SplitTarget {
+    IsData,
+}
+
+/* -------------------------------------------------------------------------- */
+/* isDatatype                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// What [`is_datatype`] found.
+pub struct DataInfo {
+    pub kind: SplitTarget,
+    pub name: QNameId,
+    /// The data type's parameters.
+    pub pars: Vec<TermId>,
+    /// Its indices.
+    pub ixs: Vec<TermId>,
+    /// `dataCons`.
+    pub cons: Vec<QNameId>,
+}
+
+/// `isDatatype`, restricted to `data`.
+///
+/// The `Induction` argument upstream exists only to reject coinductive records
+/// when an inductive split was asked for; records are refused outright here, so
+/// it is not taken.
+pub fn is_datatype(tc: &mut Tc<'_>, at: DomId) -> TCM<DataInfo> {
+    let t = crate::rules::term::dom_type(tc, at);
+    let b = crate::reduce::whnf(tc, t.term)?;
+    if !b.blocker().is_never() {
+        return crate::monad::base::pattern_violation(b.blocker());
+    }
+    let head = b.ignore();
+    let Term::Def(d, es) = tc.st.terms.term(head) else {
+        return crate::rules::generic_error(
+            tc,
+            "Cannot split on argument of non-datatype".to_string(),
+        );
+    };
+    let es: Vec<Elim> = tc.st.terms.elims(Tier::of(head.raw()), es).to_vec();
+    let Some(args) = crate::conversion::all_apply_elims(&es) else {
+        return Err(TCErr::NotImplemented(
+            "splitting at a datatype applied to a projection",
+        ));
+    };
+    let Some(def) = tc.st.def_id(d).and_then(|i| tc.st.definition(i)) else {
+        return crate::rules::generic_error(
+            tc,
+            "Cannot split on argument of non-datatype".to_string(),
+        );
+    };
+    match &def.the_def {
+        Defn::Datatype(dd) => {
+            if !dd.path_cons.is_empty() {
+                return Err(TCErr::NotImplemented(
+                    "splitting a higher inductive type (needs telViewPathBoundary)",
+                ));
+            }
+            let cons: Vec<QNameId> = dd.cons.to_vec();
+            let n = (dd.n_pars as usize).min(args.len());
+            let pars: Vec<TermId> = args[..n].iter().map(|(_, u)| *u).collect();
+            let ixs: Vec<TermId> = args[n..].iter().map(|(_, u)| *u).collect();
+            Ok(DataInfo {
+                kind: SplitTarget::IsData,
+                name: d,
+                pars,
+                ixs,
+                cons,
+            })
+        }
+        // `dataCons` is only complete once the definition is, so a bare
+        // signature must never be read as "this type has no constructors".
+        Defn::DataOrRecSig { .. } => Err(TCErr::NotImplemented(
+            "splitting a datatype whose constructors have not been checked yet",
+        )),
+        Defn::Record(_) => Err(TCErr::NotImplemented(
+            "splitting a record type (needs eta-expansion and Rules/Record.hs)",
+        )),
+        Defn::AbstractDefn(_) => Err(TCErr::NotImplemented(
+            "splitting an abstract datatype (needs the abstract-mode machinery)",
+        )),
+        _ => crate::rules::generic_error(
+            tc,
+            "Cannot split on argument of non-datatype".to_string(),
+        ),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* computeNeighbourhood                                                       */
+/* -------------------------------------------------------------------------- */
+
+/// `computeNeighbourhood delta1 n delta2 d pars ixs hix tel ps con`.
+///
+/// `Ok(None)` means the constructor is *refuted* by the indices, which is the
+/// only licence to drop it from a covering.  See the module documentation.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_neighbourhood(
+    tc: &mut Tc<'_>,
+    delta1: &Telescope,
+    delta2: &Telescope,
+    d: QNameId,
+    pars: &[TermId],
+    ixs: &[TermId],
+    hix: u32,
+    dom: DomId,
+    ps: &[NamedArg<SplitPattern>],
+    c: QNameId,
+) -> TCM<Option<SplitClause>> {
+    let info: ArgInfo = tc.st.terms.arg_info(tc.st.terms.dom(dom).info).clone();
+    let a = crate::rules::term::dom_type(tc, dom);
+
+    // `getConForm c`: the constructor head recorded when the constructor was
+    // checked, with the name we were asked about.
+    let Some(cdef) = tc.st.def_id(c).and_then(|i| tc.st.definition(i)) else {
+        return crate::monad::base::impossible();
+    };
+    let Defn::Constructor(cd) = &cdef.the_def else {
+        return crate::monad::base::impossible();
+    };
+    let con = cd.src_con;
+    let cty = cdef.ty.get();
+
+    // The constructor's type at the data type's parameters.
+    let Some(b) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, cty, pars) else {
+        return crate::monad::base::impossible();
+    };
+
+    // `telViewPathBoundary`, minus the boundary: path constructors are refused
+    // by `is_datatype` before we get here.
+    let d1 = delta1.clone();
+    let (gamma0, ctarget) = tc.add_context_tele(&d1, |tc| pi_view(tc, b))?;
+
+    // "Andreas 2010-09-07 propagate relevance info to new vars /
+    //  Andreas 2018-10-17 propagate modality": the variables a split binds are
+    // no more usable than the thing that was split on.  Dropping this would
+    // let a match on an erased or irrelevant argument hand out unrestricted
+    // variables, which is a wrong accept with no symptom.
+    let gamma = compose_modality_onto(tc, &info, &gamma0);
+    let ng = gamma.len() as u32;
+
+    // The constructor's own indices.
+    let cixs: Vec<TermId> = {
+        let g = gamma.clone();
+        let bt = tc.add_context_tele(&d1, |tc| {
+            tc.add_context_tele(&g, |tc| crate::reduce::whnf(tc, ctarget.term))
+        })?;
+        let head = bt.ignore();
+        let Term::Def(d2, es) = tc.st.terms.term(head) else {
+            return Err(TCErr::NotImplemented(
+                "a constructor whose target is not a datatype application",
+            ));
+        };
+        if d2 != d {
+            return crate::monad::base::impossible();
+        }
+        let es: Vec<Elim> = tc.st.terms.elims(Tier::of(head.raw()), es).to_vec();
+        let Some(args) = crate::conversion::all_apply_elims(&es) else {
+            return Err(TCErr::NotImplemented(
+                "a constructor target with a projection",
+            ));
+        };
+        args[pars.len().min(args.len())..]
+            .iter()
+            .map(|(_, u)| *u)
+            .collect()
+    };
+
+    // Δ₁Γ, and the target's indices raised into it.
+    let mut delta1_gamma = delta1.clone();
+    delta1_gamma.entries.extend(gamma.entries.iter().copied());
+    let given_ixs: Vec<TermId> = ixs
+        .iter()
+        .map(|u| crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, ng, *u))
+        .collect();
+
+    // The index telescope: `defType d `piApply` pars`, raised into Δ₁Γ.
+    let dtype = {
+        let Some(ddef) = tc.st.def_id(d).and_then(|i| tc.st.definition(i)) else {
+            return crate::monad::base::impossible();
+        };
+        let dty = ddef.ty.get();
+        let Some(t) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, dty, pars) else {
+            return crate::monad::base::impossible();
+        };
+        let rho = raise_s(&mut tc.st.terms, ng);
+        apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t)
+    };
+
+    use crate::rules::lhs::unify::{unify_indices, UnifyResult};
+    match unify_indices(tc, &delta1_gamma, dtype, &cixs, &given_ixs)? {
+        // The one licence to drop a constructor from a covering.
+        UnifyResult::NoUnify => Ok(None),
+        UnifyResult::Blocked(bl) => crate::monad::base::pattern_violation(bl),
+        UnifyResult::Stuck(why) => Err(TCErr::NotImplemented(why)),
+        UnifyResult::Unifies { tel: delta1p, sigma } => {
+            if !sigma.is_id() {
+                // Everything below assumes ρ₀ = idS, which is what the ported
+                // fragment of the unifier always returns.  If that changes,
+                // refuse rather than build the wrong substitution.
+                return Err(TCErr::NotImplemented(
+                    "index unification produced a refinement this port cannot apply",
+                ));
+            }
+            // ρ₁ = dropS |Γ| ρ₀ = raiseS |Γ|.
+            let rho1 = SplitPatSubst::raise(ng);
+            // The type of the split position, in Δ₁'.
+            let aprime = {
+                let rho = raise_s(&mut tc.st.terms, ng);
+                apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, a)
+            };
+            let cpi = crate::rules::lhs::unify::con_pattern_info(
+                false,
+                Some(Arg::new(info.clone(), aprime)),
+            );
+            let args = tele_split_patterns(tc, &gamma);
+            let conp = Pattern::ConP(con, cpi, args.into_boxed_slice());
+
+            // ρ₃ = consS conp ρ₁ : Δ₁' ⊢ Δ₁(x:D)
+            let rho3 = rho1.then_cons(conp);
+            let delta2p = rho3.apply_tele(tc, delta2)?;
+            let mut delta = delta1p;
+            delta.entries.extend(delta2p.entries.iter().copied());
+            // ρ = liftS |Δ₂| ρ₃ : Δ' ⊢ Δ₁(x:D)Δ₂
+            let rho = rho3.then_lift(delta2.len() as u32);
+            let pats = rho.apply_patterns(tc, ps)?;
+            let _ = hix;
+            Ok(Some(SplitClause {
+                tel: delta,
+                pats,
+                subst: rho,
+                // Fixed later by `fix_target_type`.
+                target: None,
+            }))
+        }
+    }
+}
+
+/// `telViewUpTo (-1)`, reducing.  `crate::telescope::tele_view` does not
+/// reduce, and a constructor's type may well be a definition that unfolds to a
+/// function type.
+pub fn pi_view(tc: &mut Tc<'_>, t0: Type) -> TCM<(Telescope, Type)> {
+    let mut tel = Tele::empty();
+    let mut t = t0;
+    // The loop is bounded by the arity of the type.
+    loop {
+        let so_far = tel.clone();
+        let b = tc.add_context_tele(&so_far, |tc| crate::reduce::whnf(tc, t.term))?;
+        let head = b.ignore();
+        t = Type {
+            sort: t.sort,
+            term: head,
+        };
+        let Term::Pi(dom, cod) = tc.st.terms.term(head) else {
+            return Ok((tel, t));
+        };
+        tel.extend(cod.name, dom);
+        t = if cod.is_no_abs() {
+            let rho = raise_s(&mut tc.st.terms, 1);
+            apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, cod.body)
+        } else {
+            cod.body
+        };
+    }
+}
+
+/// `mapModality (composeModality m)` over a telescope.
+fn compose_modality_onto(tc: &mut Tc<'_>, outer: &ArgInfo, tel: &Telescope) -> Telescope {
+    let mut out = tel.clone();
+    for e in out.entries.iter_mut() {
+        let d = *tc.st.terms.dom(e.dom);
+        let mut info = tc.st.terms.arg_info(d.info).clone();
+        info.modality = agda_syntax::common::compose_modality(&outer.modality, &info.modality);
+        let id = tc.st.terms.intern_arg_info(info);
+        if id != d.info {
+            let d2 = Dom { info: id, ..d };
+            e.dom = tc.st.terms.alloc_dom(Tier::Scratch, d2);
+        }
+    }
+    out
+}
+
+/// `telePatterns`, at [`SplitPattern`].
+pub fn tele_split_patterns(tc: &mut Tc<'_>, tel: &Telescope) -> Vec<NamedArg<SplitPattern>> {
+    let n = tel.len();
+    let mut out = Vec::with_capacity(n);
+    for (j, e) in tel.entries.iter().enumerate() {
+        let info: ArgInfo = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+        let p = Pattern::VarP(
+            PatternInfoId(0),
+            SplitPatVar::new(e.name, (n - j - 1) as u32),
+        );
+        out.push(Arg::new(info, agda_syntax::common::unnamed(p)));
+    }
+    out
+}
+
+/* -------------------------------------------------------------------------- */
+/* fixTargetType and insertTrailingArgs                                       */
+/* -------------------------------------------------------------------------- */
+
+/// `fixTargetType`: move the target type across the split's substitution, and
+/// compose the constructor's quantity onto it.
+///
+/// The quantity half is not cosmetic.  Upstream:
+///
+/// ```haskell
+/// SplitCon c -> getQuantity <$> getOriginalConstInfo c >>= \case
+///   Quantity0{} -> return $ mapQuantity (composeQuantity q)
+///   _           -> return id
+/// ```
+///
+/// Matching an **erased constructor** makes the right-hand side erased, and
+/// dropping that would check the right-hand side in a *more* permissive
+/// modality than it is entitled to.  Nothing in this port reads the result
+/// today (the right-hand side is checked by `Rules/Def`, which does not call
+/// coverage), but the wrong direction of an omission here is the accepting
+/// one, so it is done rather than documented as a hole.
+///
+/// Upstream's other branch — "do nothing if the split variable is itself
+/// erased" — is unreachable: [`split_prime`] refuses an erased split variable
+/// outright.
+pub fn fix_target_type(
+    tc: &mut Tc<'_>,
+    sc: &mut SplitClause,
+    tag: &SplitTag,
+    target: DomId,
+) -> TCM<()> {
+    let d = sc.subst.apply_dom(tc, target)?;
+    let SplitTag::SplitCon(c) = tag else {
+        sc.target = Some(d);
+        return Ok(());
+    };
+    // `getOriginalConstInfo` resolves through module copies; there is no copy
+    // machinery here, so the definition is looked up directly.  A missing
+    // definition leaves the quantity alone, which is the only direction that
+    // can be wrong — and it cannot happen, because `is_datatype` got the name
+    // out of a `DatatypeData` whose constructors have been checked.
+    let Some(def) = tc.st.def_id(*c).and_then(|i| tc.st.definition(i)) else {
+        sc.target = Some(d);
+        return Ok(());
+    };
+    let q = def.modality.quantity.clone();
+    if !agda_syntax::common::has_quantity0(&q) {
+        sc.target = Some(d);
+        return Ok(());
+    }
+    let dom = *tc.st.terms.dom(d);
+    let mut info = tc.st.terms.arg_info(dom.info).clone();
+    info.modality.quantity =
+        agda_syntax::common::compose_quantity(&q, &info.modality.quantity);
+    let id = tc.st.terms.intern_arg_info(info);
+    sc.target = Some(if id == dom.info {
+        d
+    } else {
+        tc.st.terms.alloc_dom(Tier::Scratch, Dom { info: id, ..dom })
+    });
+    Ok(())
+}
+
+/// `hiddenInserted`.  Agda issue #819: visible arguments must be
+/// `UserWritten`, or they print as `_`.
+fn hidden_inserted(info: &ArgInfo) -> ArgInfo {
+    let mut out = info.clone();
+    out.origin = if agda_syntax::common::visible(info) {
+        agda_syntax::common::Origin::UserWritten
+    } else {
+        agda_syntax::common::Origin::Inserted
+    };
+    out
+}
+
+/// `insertTrailingArgs`: if the target is still a function type, introduce the
+/// remaining arguments as pattern variables.
+///
+/// Returns the telescope of what was introduced (empty if nothing was).
+pub fn insert_trailing_args(
+    tc: &mut Tc<'_>,
+    sc: &SplitClause,
+) -> TCM<(Telescope, SplitClause)> {
+    let Some(a) = sc.target else {
+        return Ok((Tele::empty(), sc.clone()));
+    };
+    if tc.st.terms.dom(a).tactic.is_some() {
+        // Upstream only forces insertion past a `@tactic` when asked to
+        // (issue #5712), and the only caller that asks is the one that infers
+        // a missing tactic clause, which is not ported.
+        return Err(TCErr::NotImplemented(
+            "inserting trailing arguments past a @tactic domain",
+        ));
+    }
+    let at = crate::rules::term::dom_type(tc, a);
+    let sctel = sc.tel.clone();
+    let (tel, b) = tc.add_context_tele(&sctel, |tc| pi_view(tc, at))?;
+    let n = tel.len() as u32;
+    let dom_a = *tc.st.terms.dom(a);
+    let new_target = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            sort: Some(b.sort),
+            value: b.term,
+            ..dom_a
+        },
+    );
+    if n == 0 {
+        let mut sc2 = sc.clone();
+        sc2.target = Some(new_target);
+        return Ok((Tele::empty(), sc2));
+    }
+    // The new variables extend the telescope, so everything already in the
+    // patterns has to be raised past them (Agda issue #1298: dot patterns!).
+    let mut sctel2 = crate::telescope::raise_tele(&mut tc.st.terms, Tier::Scratch, n, &sc.tel);
+    sctel2.entries.extend(tel.entries.iter().copied());
+    let raised = SplitPatSubst::raise(n);
+    let mut pats = raised.apply_patterns(tc, &sc.pats)?;
+    for (j, e) in tel.entries.iter().enumerate() {
+        let info: ArgInfo = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+        let p = Pattern::VarP(
+            PatternInfoId(0),
+            SplitPatVar::new(e.name, (tel.len() - j - 1) as u32),
+        );
+        pats.push(Arg::new(
+            hidden_inserted(&info),
+            agda_syntax::common::unnamed(p),
+        ));
+    }
+    Ok((
+        tel,
+        SplitClause {
+            tel: sctel2,
+            pats,
+            // `wkS n`, not `liftS n`: the variables were added to the *new*
+            // part of the telescope only.
+            subst: sc.subst.clone().then_wk(n),
+            target: Some(new_target),
+        },
+    ))
+}
+
+/* -------------------------------------------------------------------------- */
+/* lookupPatternVar                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `dbPatPerm`: the permutation from telescope order to pattern order, dot
+/// patterns counted.
+///
+/// Iterative; the patterns are user-sized.
+pub fn db_pat_perm(ps: &[NamedArg<DeBruijnPattern>]) -> Option<Permutation> {
+    let mut ixs: Vec<Option<u32>> = Vec::new();
+    // Depth-first, left to right.
+    let mut work: Vec<&DeBruijnPattern> = ps.iter().map(|p| &p.thing.thing).rev().collect();
+    while let Some(p) = work.pop() {
+        match p {
+            Pattern::VarP(_, x) | Pattern::IApplyP(_, _, _, x) => ixs.push(Some(x.index)),
+            Pattern::DotP(..) => ixs.push(None),
+            Pattern::LitP(..) | Pattern::ProjP(..) => {}
+            Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
+                for q in qs.iter().rev() {
+                    work.push(&q.thing.thing);
+                }
+            }
+        }
+    }
+    let n = ixs.iter().filter(|x| x.is_some()).count();
+    let mut picks = Vec::with_capacity(n);
+    // `forM (downFrom n) $ \i -> findIndex (Just i ==) ixs`.
+    for i in (0..n).rev() {
+        let j = ixs.iter().position(|x| *x == Some(i as u32))?;
+        picks.push(j);
+    }
+    Some(Permutation::new(ixs.len(), picks))
+}
+
+/// `lookupPatternVar`: turn a de Bruijn index in the split clause telescope
+/// into the argument position (from the left, dot patterns included) to split
+/// at.
+pub fn lookup_pattern_var(tc: &Tc<'_>, sc: &SplitClause, x: u32) -> TCM<SplitArg> {
+    let size = sc.tel.len();
+    let Some(k) = size.checked_sub(x as usize + 1) else {
+        return Err(TCErr::NotImplemented(
+            "a blocking variable outside the split clause telescope",
+        ));
+    };
+    let dbp = from_split_patterns(&sc.pats);
+    let Some(perm) = db_pat_perm(&dbp) else {
+        return Err(TCErr::NotImplemented(
+            "the split clause patterns do not form a permutation",
+        ));
+    };
+    let Some(n) = perm.picks().get(k).copied() else {
+        return Err(TCErr::NotImplemented(
+            "a blocking variable with no pattern position",
+        ));
+    };
+    let info = tc.st.terms.dom(sc.tel.entries[k].dom).info;
+    Ok(SplitArg { info, arg: n as u32 })
+}
+
+/* -------------------------------------------------------------------------- */
+/* splitStrategy                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `splitStrategy`: which blocking variable to try first.
+///
+/// Strict splits before lazy ones, and the last one tried is marked
+/// overlapping so that the final attempt does not insist on a precomputed
+/// cover and can therefore produce a decent error.
+#[must_use]
+pub fn split_strategy(bs: &[BlockingVar]) -> Vec<BlockingVar> {
+    let (lazy, strict): (Vec<_>, Vec<_>) = bs.iter().cloned().partition(|b| b.lazy);
+    let mut xs: Vec<BlockingVar> = strict;
+    xs.extend(lazy);
+    if let Some(last) = xs.last_mut() {
+        last.overlap = true;
+    }
+    xs
+}
+
+/* -------------------------------------------------------------------------- */
+/* split and split'                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `split ind allowPartialCover sc x`.
+///
+/// Upstream's `blendInAbsurdClause` turns the "absurd" answer into an *empty*
+/// covering.  That is kept, because [`super::cover`] reads an empty covering
+/// as "this branch is unreachable"; see [`Covering::clauses`] for why that is
+/// sound.
+pub fn split(
+    tc: &mut Tc<'_>,
+    allow_partial_cover: AllowPartialCover,
+    sc: &SplitClause,
+    x: &BlockingVar,
+) -> TCM<Covering> {
+    let n = lookup_pattern_var(tc, sc, x.var)?;
+    match split_prime(
+        tc,
+        CheckEmpty::NoCheckEmpty,
+        allow_partial_cover,
+        InsertTrailing::DoInsertTrailing,
+        sc,
+        x,
+    )? {
+        Ok(cov) => Ok(cov),
+        Err(_absurd) => Ok(Covering {
+            split_arg: n,
+            clauses: Vec::new(),
+        }),
+    }
+}
+
+/// `split'`.
+///
+/// `Err(SplitClause)` is upstream's `Right (Left sc)`: the split variable's
+/// type has no valid constructors, so the clause is absurd.
+#[allow(clippy::type_complexity)]
+pub fn split_prime(
+    tc: &mut Tc<'_>,
+    check_empty: CheckEmpty,
+    allow_partial_cover: AllowPartialCover,
+    insert_trailing: InsertTrailing,
+    sc: &SplitClause,
+    bv: &BlockingVar,
+) -> TCM<Result<Covering, SplitClause>> {
+    let CheckEmpty::NoCheckEmpty = check_empty;
+    let x = bv.var;
+    let size = sc.tel.len();
+    let Some(pos) = size.checked_sub(x as usize + 1) else {
+        return Err(TCErr::NotImplemented(
+            "a split variable outside the telescope",
+        ));
+    };
+    let delta1 = Tele {
+        entries: sc.tel.entries[..pos].to_vec(),
+    };
+    let dom = sc.tel.entries[pos].dom;
+    let delta2 = Tele {
+        entries: sc.tel.entries[pos + 1..].to_vec(),
+    };
+
+    // `usableRelevance` / `usableQuantity`.  Both are refusals, never
+    // approximations: see the module documentation.
+    let info: ArgInfo = tc.st.terms.arg_info(tc.st.terms.dom(dom).info).clone();
+    if !agda_syntax::common::usable_relevance(&info) {
+        return Err(TCErr::NotImplemented(
+            "splitting an irrelevant variable (needs Irrelevance.hs)",
+        ));
+    }
+    if !agda_syntax::common::usable_quantity(&info) {
+        return Err(TCErr::NotImplemented(
+            "splitting an erased variable (needs upstream's ErasedDatatype rules)",
+        ));
+    }
+
+    // `checkSortOfSplitVar`, conservatively: accepting a `Prop`-sorted split
+    // wrongly is large elimination from a proposition, so the whole class is
+    // refused rather than approximated.  `rules/lhs.rs`'s `split_con` does the
+    // same and for the same reason.
+    let a = crate::rules::term::dom_type(tc, dom);
+    let d1 = delta1.clone();
+    let asort = tc.add_context_tele(&d1, |tc| {
+        crate::conversion::sorts::reduce_sort(tc, a.sort)
+    })?;
+    if tc.st.terms.sort(asort.ignore()).is_prop() {
+        return Err(TCErr::NotImplemented(
+            "splitting a Prop-sorted variable (needs checkSortOfSplitVar)",
+        ));
+    }
+
+    // Either a constructor split or a literal one.
+    let (num_matching, mut ns) = if bv.cons.is_empty() && !bv.lits.is_empty() {
+        compute_lit_neighbourhoods(tc, sc, &delta1, dom, &delta2, x, &bv.lits)?
+    } else {
+        compute_neighbourhoods(tc, sc, &delta1, dom, &delta2, x)?
+    };
+
+    // `fixTargetType`.
+    if let Some(target) = sc.target {
+        for (tag, c) in ns.iter_mut() {
+            fix_target_type(tc, c, &tag.clone(), target)?;
+        }
+    }
+
+    // `insertTrailingArgs`.
+    if insert_trailing == InsertTrailing::DoInsertTrailing {
+        for (_, c) in ns.iter_mut() {
+            let (_, c2) = insert_trailing_args(tc, c)?;
+            *c = c2;
+        }
+    }
+
+    if num_matching == 0 {
+        // The type has no inhabitants: the clause is absurd.  Upstream builds
+        // an absurd pattern here; we build the same variable pattern it does,
+        // with no `PatOAbsurd` origin because the `PatternInfo` table has no
+        // writer (see `coverage/mod.rs`'s interface requests).
+        let absurdp = super::split_pattern::var_pat(0);
+        let rho = SplitPatSubst::raise(1).then_cons(absurdp).then_lift(x);
+        let pats = rho.apply_patterns(tc, &sc.pats)?;
+        return Ok(Err(SplitClause {
+            tel: sc.tel.clone(),
+            pats,
+            // `__IMPOSSIBLE__` upstream: not used.  The identity is the
+            // harmless stand-in, and nothing downstream reads it.
+            subst: SplitPatSubst::id(),
+            target: None,
+        }));
+    }
+
+    // Agda issue #2594: fail if the constructor set the clauses mention does
+    // not cover all of the data type's constructors — unless partial covering
+    // is explicitly allowed, which is the second attempt `cover` makes so that
+    // the error names the missing case rather than the split.
+    if allow_partial_cover == AllowPartialCover::NoAllowPartialCover && !bv.overlap {
+        let mut all: Vec<SplitTag> = bv
+            .cons
+            .iter()
+            .map(|c| SplitTag::SplitCon(tc.st.terms.con_head(*c).name))
+            .collect();
+        all.extend(bv.lits.iter().map(|l| SplitTag::SplitLit(*l)));
+        // Upstream also lets a neighbourhood through when `isEmptyTel (scTel sc)`
+        // says the branch is impossible.  `isEmptyTel` lives in
+        // `TypeChecking/Empty.hs`, which is not ported, so this port takes the
+        // conservative reading — "not known to be impossible" — and complains.
+        // That only ever costs a second attempt: `cover` immediately retries
+        // with `YesAllowPartialCover`, which skips this check altogether and
+        // reports the genuinely missing cases.  The *verdict* is the same
+        // either way; this check only decides which error the user sees first.
+        for (tag, _) in &ns {
+            if !all.contains(tag) {
+                return crate::rules::generic_error(
+                    tc,
+                    "precomputed set of constructors does not cover all cases".to_string(),
+                );
+            }
+        }
+    }
+
+    let split_arg = lookup_pattern_var(tc, sc, x)?;
+    Ok(Ok(Covering {
+        split_arg,
+        clauses: ns,
+    }))
+}
+
+/// The constructor half of `split'`'s `computeNeighborhoods`.
+fn compute_neighbourhoods(
+    tc: &mut Tc<'_>,
+    sc: &SplitClause,
+    delta1: &Telescope,
+    dom: DomId,
+    delta2: &Telescope,
+    x: u32,
+) -> TCM<(usize, Vec<(SplitTag, SplitClause)>)> {
+    let d1 = delta1.clone();
+    let info = tc.add_context_tele(&d1, |tc| is_datatype(tc, dom))?;
+    let mut ns: Vec<(SplitTag, SplitClause)> = Vec::with_capacity(info.cons.len());
+    for c in &info.cons {
+        if let Some(sc2) = compute_neighbourhood(
+            tc,
+            delta1,
+            delta2,
+            info.name,
+            &info.pars,
+            &info.ixs,
+            x,
+            dom,
+            &sc.pats,
+            *c,
+        )? {
+            ns.push((SplitTag::SplitCon(*c), sc2));
+        }
+    }
+    let n = ns.len();
+    Ok((n, ns))
+}
+
+/// The literal half: `computeLitNeighborhoods`.
+///
+/// One branch per literal the clauses mention, plus a catchall whose pattern
+/// variable *records the excluded literals* — see
+/// [`super::split_pattern`] for why that is load-bearing.
+fn compute_lit_neighbourhoods(
+    tc: &mut Tc<'_>,
+    sc: &SplitClause,
+    delta1: &Telescope,
+    dom: DomId,
+    delta2: &Telescope,
+    x: u32,
+    lits: &[crate::syntax_internal::LitId],
+) -> TCM<(usize, Vec<(SplitTag, SplitClause)>)> {
+    // "check that the type of the variable is the type of the literals".
+    let a = crate::rules::term::dom_type(tc, dom);
+    let d1 = delta1.clone();
+    let Some(first) = lits.first().copied() else {
+        return crate::monad::base::impossible();
+    };
+    let l0 = tc.st.terms.literal(first).clone();
+    let ok = tc.add_context_tele(&d1, |tc| {
+        let lt = crate::monad::builtin::lit_type(tc, &l0)?;
+        let r: Option<()> = crate::monad::base::try_speculative(tc, |tc| {
+            crate::conversion::equal_type(tc, a, lt)
+        });
+        TCM::<bool>::Ok(r.is_some())
+    })?;
+    if !ok {
+        return crate::rules::generic_error(
+            tc,
+            "Cannot split on argument of non-datatype".to_string(),
+        );
+    }
+
+    let mut ns: Vec<(SplitTag, SplitClause)> = Vec::with_capacity(lits.len() + 1);
+    for l in lits {
+        // Δ₂[x := lit], and the patterns with `lit` plugged in.
+        let lt = tc.st.terms.lit(Tier::Scratch, *l);
+        let rho_t = crate::substitute::singleton_s(&mut tc.st.terms, lt);
+        let delta2p =
+            crate::substitute::apply_subst_tele(&mut tc.st.terms, Tier::Scratch, rho_t, delta2);
+        let mut delta = delta1.clone();
+        delta.entries.extend(delta2p.entries.iter().copied());
+        let rho = SplitPatSubst::id()
+            .then_cons(Pattern::LitP(PatternInfoId(0), *l))
+            .then_lift(x);
+        let pats = rho.apply_patterns(tc, &sc.pats)?;
+        ns.push((
+            SplitTag::SplitLit(*l),
+            SplitClause {
+                tel: delta,
+                pats,
+                subst: rho,
+                target: None,
+            },
+        ));
+    }
+    // The catchall.  The telescope is unchanged, and the variable remembers
+    // every literal that has already been ruled out here.
+    {
+        let varp = Pattern::VarP(
+            PatternInfoId(0),
+            SplitPatVar {
+                name: underscore(),
+                index: 0,
+                excluded_lits: lits.to_vec(),
+            },
+        );
+        let rho = SplitPatSubst::raise(1).then_cons(varp).then_lift(x);
+        let pats = rho.apply_patterns(tc, &sc.pats)?;
+        ns.push((
+            SplitTag::SplitCatchall,
+            SplitClause {
+                tel: sc.tel.clone(),
+                pats,
+                subst: rho,
+                target: None,
+            },
+        ));
+    }
+    let n = ns.len();
+    Ok((n, ns))
+}
+
