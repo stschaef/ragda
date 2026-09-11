@@ -245,6 +245,15 @@ pub enum TypeError {
     UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
     /// `GenericError`.
     GenericError(Box<str>),
+    /// `NotStrictlyPositive`.
+    ///
+    /// Upstream this is a `Warning`, but it is in `errorWarnings`, so
+    /// `agda` exits 42 on it and the golden carries `error:
+    /// [NotStrictlyPositive]`.  The port has no fatal-warning channel out of
+    /// `agda-tc`, so it is raised as a `TypeError` — same verdict, same tag.
+    NotStrictlyPositive(QNameId),
+    /// `RecursiveRecordNeedsInductivity`.  Also an `errorWarnings` member.
+    RecursiveRecordNeedsInductivity(QNameId),
     /// A scope error, raised by the front end.
     ///
     /// `Agda.Syntax.Scope.Monad` and `Agda.Syntax.Translation.ConcreteToAbstract`

@@ -146,7 +146,13 @@ pub enum Undo {
     ConstraintIndexed(MetaId, ConstraintId),
     /// `stealConstraints` retagged a constraint with an extra problem.
     ConstraintStolen(ConstraintId, ProblemId),
-    DefAdded(DefId),
+    /// A definition was appended to the signature.  The second field is the
+    /// [`DefId`] `by_name` was pointing at *before*, which is `Some` exactly
+    /// when the name is being re-registered — `checkDataDef` promoting a
+    /// `DataOrRecSig` to a `Datatype`, say.  Rolling back by *removing* the
+    /// `by_name` entry would delete the signature the earlier pass put there;
+    /// the previous binding has to be restored instead.
+    DefAdded(DefId, Option<DefId>),
     /// A later-filled `Defn` field.
     DefField(DefId, Box<DefnPatch>),
     InstanceAdded(QNameId, DefId),
@@ -154,6 +160,8 @@ pub enum Undo {
     Flag(StateFlag, bool),
     Fresh(Counter, u32),
     MutualBlockAdded(MutualId),
+    /// `setMutualBlock`: a name joined a mutual block's name set.
+    MutualBlockMember(MutualId, QNameId),
     CheckpointAdded,
 }
 
@@ -201,10 +209,18 @@ pub enum DefnPatch {
     FunClauses(Box<[Clause]>),
     DataCons(Box<[QNameId]>),
     DataMutual(Option<Box<[QNameId]>>),
+    /// `recMutual`.
+    RecMutual(Option<Box<[QNameId]>>),
+    /// `recEtaEquality'`.  `unguardedRecord` switches eta off once the
+    /// positivity checker has found the record unguardedly recursive.
+    RecEta(EtaEquality),
     RecComp(Option<QNameId>),
     /// `defCopatternLHS`, `defBlocked`, and the other `Definition`-level
     /// fields; one variant per field as they are needed.
     DefBlocked(Blocker),
+    /// `defArgOccurrences`, written by `setArgOccurrences` at the end of
+    /// `checkStrictlyPositive`.
+    DefArgOccurrences(Vec<Occurrence>),
 }
 
 #[derive(Clone, Debug)]
@@ -1374,9 +1390,20 @@ impl TCState {
                     }
                 }
             }
-            Undo::DefAdded(_) => {
+            Undo::DefAdded(_, previous) => {
                 if let Some(DefSlot::Decoded(d)) = self.signature.defs.pop() {
-                    self.signature.by_name.remove(&d.name);
+                    match previous {
+                        // The name was already bound before this `addConstant`
+                        // — `checkDataDef` re-registering a `DataOrRecSig` as
+                        // a `Datatype`.  Undoing that must give the signature
+                        // back, not delete it.
+                        Some(old) => {
+                            self.signature.by_name.insert(d.name, old);
+                        }
+                        None => {
+                            self.signature.by_name.remove(&d.name);
+                        }
+                    }
                 }
             }
             Undo::DefField(d, patch) => {
@@ -1402,6 +1429,11 @@ impl TCState {
             }
             Undo::MutualBlockAdded(_) => {
                 self.mutual_blocks.pop();
+            }
+            Undo::MutualBlockMember(m, q) => {
+                if let Some(names) = self.mutual_blocks.get_mut(m.0 as usize) {
+                    names.remove(&q);
+                }
             }
             Undo::CheckpointAdded => {
                 self.checkpoints.pop();
@@ -1990,9 +2022,15 @@ impl TCState {
     pub fn add_definition(&mut self, d: Definition) -> DefId {
         let id = DefId(self.signature.defs.len() as u32);
         let name = d.name;
-        self.push_undo(Undo::DefAdded(id));
+        let mutual = d.mutual;
+        let previous = self.signature.by_name.get(&name).copied();
+        self.push_undo(Undo::DefAdded(id, previous));
         self.signature.defs.push(DefSlot::Decoded(Box::new(d)));
         self.signature.by_name.insert(name, id);
+        // `addConstant`'s trailing `setMutualBlock i q` (`Monad/Mutual.hs`).
+        // Without it a block's `mutualNames` is always empty and
+        // `Rules/Decl.hs`'s `mutualChecks` has nothing to check.
+        self.set_mutual_block(mutual, name);
         // §4.6: a signature change invalidates the reduction caches too.
         self.reduce_generation += 1;
         id
@@ -2041,8 +2079,13 @@ impl TCState {
             (DefnPatch::DataMutual(_), Defn::Datatype(dt)) => {
                 DefnPatch::DataMutual(dt.mutual.clone())
             }
+            (DefnPatch::RecMutual(_), Defn::Record(r)) => DefnPatch::RecMutual(r.mutual.clone()),
+            (DefnPatch::RecEta(_), Defn::Record(r)) => DefnPatch::RecEta(r.eta_equality),
             (DefnPatch::RecComp(_), Defn::Record(r)) => DefnPatch::RecComp(r.comp),
             (DefnPatch::DefBlocked(_), _) => DefnPatch::DefBlocked(def.blocked.clone()),
+            (DefnPatch::DefArgOccurrences(_), _) => {
+                DefnPatch::DefArgOccurrences(def.arg_occurrences.clone())
+            }
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }
@@ -2059,8 +2102,11 @@ impl TCState {
             (DefnPatch::FunClauses(v), Defn::Function(f)) => f.clauses = v,
             (DefnPatch::DataCons(v), Defn::Datatype(dt)) => dt.cons = v,
             (DefnPatch::DataMutual(v), Defn::Datatype(dt)) => dt.mutual = v,
+            (DefnPatch::RecMutual(v), Defn::Record(r)) => r.mutual = v,
+            (DefnPatch::RecEta(v), Defn::Record(r)) => r.eta_equality = v,
             (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,
             (DefnPatch::DefBlocked(v), _) => def.blocked = v,
+            (DefnPatch::DefArgOccurrences(v), _) => def.arg_occurrences = v,
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }
@@ -2162,6 +2208,21 @@ impl TCState {
 
     pub fn mutual_block(&self, m: MutualId) -> &FxHashSet<QNameId> {
         &self.mutual_blocks[m.0 as usize]
+    }
+
+    /// `setMutualBlock m x`, minus the `defMutual` write, which
+    /// [`Self::add_definition`] does when it builds the [`Definition`].
+    ///
+    /// Tolerates an out-of-range [`MutualId`]: a hand-built `Definition` in a
+    /// test may name a block that was never created, and a name missing from
+    /// a block that does not exist is not worth a panic.
+    pub fn set_mutual_block(&mut self, m: MutualId, q: QNameId) {
+        let Some(names) = self.mutual_blocks.get_mut(m.0 as usize) else {
+            return;
+        };
+        if names.insert(q) {
+            self.push_undo(Undo::MutualBlockMember(m, q));
+        }
     }
 }
 

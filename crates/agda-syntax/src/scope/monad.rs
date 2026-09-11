@@ -905,6 +905,31 @@ impl<'a> ScopeM<'a> {
         a
     }
 
+    /// `localScope` (`Agda.TypeChecking.Monad.State.localScope`): run `k` and
+    /// then put the *whole* scope back, not just the local variables.
+    ///
+    /// This is what `localToAbstract` uses
+    /// (`Agda.Syntax.Translation.ConcreteToAbstract.localToAbstract`,
+    /// `localToAbstract x ret = localScope $ ret =<< toAbstract x`).  It is
+    /// stronger than [`ScopeM::with_local_vars`]: `recordConstructorType` may
+    /// run a `let open M` while building the constructor telescope, and that
+    /// binds names in the *scope*, not in the local-variable stack, so those
+    /// bindings have to be rolled back too before the record body is scope
+    /// checked a second time as ordinary declarations.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream's `setScope` also reruns `updateInverseScopeMaps`; here the
+    /// inverse maps are part of [`ScopeInfo`] and travel with the snapshot, so
+    /// restoring is a plain assignment.  [`ScopeInfo`]'s maps are persistent
+    /// (`OrdMap`), so the clone shares structure rather than copying it.
+    pub fn local_scope<A>(&mut self, k: impl FnOnce(&mut Self) -> A) -> A {
+        let saved = self.scope.clone();
+        let a = k(self);
+        self.scope = saved;
+        a
+    }
+
     /// `outsideLocalVars`: run `k` without the innermost `n` local variables,
     /// then put them back.  Used when binding generalizable variables.
     pub fn outside_local_vars<A>(&mut self, n: usize, k: impl FnOnce(&mut Self) -> A) -> A {

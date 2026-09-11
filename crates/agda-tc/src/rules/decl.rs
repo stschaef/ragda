@@ -149,9 +149,14 @@ use agda_syntax::abstract_syntax::name::KindOfName;
 use agda_syntax::common::{self, ArgInfo, Erased, Modality};
 
 use crate::monad::base::{MetaInstantiation, Tc, TCErr, TCM, TypeError};
-use crate::monad::state::{Constraint, Defn, Definition, Language};
+use crate::monad::state::{
+    Constraint, Defn, Definition, DefnPatch, EtaEquality, Language, MutualId,
+};
+use crate::positivity::graph::OccGraph;
+use crate::positivity::occurrence::{Node, Occurrence};
+use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
 use crate::rules::{modality, term, type_error};
-use crate::syntax_internal::{Blocker, Type};
+use crate::syntax_internal::{Blocker, QNameId, Type};
 
 /* -------------------------------------------------------------------------- */
 /* checkDecls / checkDecl                                                     */
@@ -182,7 +187,30 @@ pub fn check_decls(tc: &mut Tc<'_>, ds: &[a::Declaration]) -> TCM<()> {
 /// `eMutualBlock` test is the same, so a declaration inside a `mutual` block
 /// does not get its own final check — [`check_mutual`] does it for the block.
 pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
-    in_declaration(tc, |tc| check_decl_body(tc, d))
+    match d {
+        // `A.Mutual i ds -> mutual i $ checkMutual i ds`: the one arm whose
+        // `finalChecks` is `Just (mutualChecks ...)`.  It is dispatched here
+        // rather than from [`check_decl_body`] because upstream's `checkDecl`
+        // has exactly one `metasCreatedBy`, and `checkMutual` supplies it.
+        a::Declaration::Mutual(m) => check_mutual(tc, m),
+
+        // Upstream's `A.DataDef`/`A.RecDef` arms are `impossible`: the
+        // nicifier is supposed to have wrapped every definition in an
+        // `A.Mutual`, so `eMutualBlock` is always set by the time one is
+        // reached.  *Asserting* that would trade a wrong accept for a crash
+        // and *assuming* it would mean [`mutual_checks`] — and so the
+        // positivity check — silently not running for a definition the front
+        // end did not wrap.  Make it true instead: a definition with no
+        // enclosing block gets a block of its own, and the checks run on it.
+        a::Declaration::DataDef(dd) if tc.env.cold.mutual_block.is_none() => {
+            check_mutual_block(tc, dd.positivity_check, std::slice::from_ref(d))
+        }
+        a::Declaration::RecDef(r) if tc.env.cold.mutual_block.is_none() => {
+            check_mutual_block(tc, r.positivity_check, std::slice::from_ref(d))
+        }
+
+        _ => in_declaration(tc, |tc| check_decl_body(tc, d)),
+    }
 }
 
 /// `metasCreatedBy (…)` followed by the `whenNothingM (viewTC eMutualBlock)`
@@ -433,30 +461,397 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> T
 ///   (blockId, ) . mutualNames <$> lookupMutualBlock blockId
 /// ```
 ///
-/// The `mutualChecks` that upstream runs on the result — termination,
-/// positivity, projection-likeness, injectivity — need `Rules/Data.hs` and
-/// `Rules/Def.hs` to have put something in the signature first, so they are
-/// not here.  That is a *missing check*, not a wrong accept: nothing in this
-/// wave can define a recursive function, so there is nothing whose termination
-/// could be assumed.  When `Rules/Def.hs` lands, `checkMutual` must gain them
-/// before any `FunDef` is accepted, or a non-terminating definition becomes a
-/// proof of anything.
+/// `mutualChecks` runs from here — see [`mutual_checks`] for which of its
+/// five checks are actually ported.  It runs *after* [`in_declaration`], which
+/// is upstream's order: the block's metas are given their last chance to be
+/// solved before the positivity checker looks at the types.
 pub fn check_mutual(tc: &mut Tc<'_>, m: &a::decl::Mutual) -> TCM<()> {
+    let ds: Vec<a::Declaration> = m.decls.clone().into_vec();
+    check_mutual_block(tc, m.info.positivity_check, &ds)
+}
+
+/// The body of [`check_mutual`], shared with the synthesised singleton block
+/// that [`check_decl`] wraps an unwrapped `A.DataDef`/`A.RecDef` in.
+///
+/// `pc` is `Info.mutualPositivityCheck mi` — the `NO_POSITIVITY_CHECK` pragma
+/// of the block.  The nicifier has already folded each member's own pragma
+/// into it (`combine_positivity_checks`), which is why one flag suffices here
+/// where upstream reads `dataPositivityCheck` per definition.
+fn check_mutual_block(
+    tc: &mut Tc<'_>,
+    pc: common::PositivityCheck,
+    ds: &[a::Declaration],
+) -> TCM<()> {
+    // `inMutualBlock`: "Don't create a new mutual block if we're already
+    // inside one."  The enclosing block's `mutualChecks` covers these names
+    // too, so this level runs none of its own.
+    if tc.env.cold.mutual_block.is_some() {
+        return in_declaration(tc, |tc| check_decls(tc, ds));
+    }
+
     // `inMutualBlock`.  The block is entered *inside* `in_declaration`, so the
     // `eMutualBlock` test there sees the enclosing state and the block as a
     // whole gets exactly one `check_solved` — which is upstream's structure,
     // where the inner `checkDecl`s see `eMutualBlock` set and skip their own.
     let block = tc.st.new_mutual_block();
-    let ds: Vec<a::Declaration> = m.decls.clone().into_vec();
     in_declaration(tc, |tc| {
         tc.scoped(
             |e| {
                 let cold = std::rc::Rc::make_mut(&mut e.cold);
                 cold.mutual_block = Some(block);
             },
-            |tc| check_decls(tc, &ds),
+            |tc| check_decls(tc, ds),
         )
-    })
+    })?;
+
+    // `whenJust finalChecks \ theMutualChecks -> ... theMutualChecks`.
+    mutual_checks(tc, pc, block)
+}
+
+/* -------------------------------------------------------------------------- */
+/* mutualChecks                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// `mutualChecks mi d mid names`.
+///
+/// ```haskell
+/// mutualChecks mi d mid names = do
+///   mapM_ instantiateDefinitionType nameList
+///   modifyAllowedReductions (SmallSet.delete UnconfirmedReductions) $
+///     checkPositivity_ mi names
+///   localTC (set eMutualBlock (Just mid)) $ checkTermination_ d
+///   revisitRecordPatternTranslation nameList
+///   mapM_ checkIApplyConfluence_ nameList
+///   checkInjectivity_        names
+///   checkProjectionLikeness_ names
+/// ```
+///
+/// # What runs, and what does not
+///
+/// | upstream | here |
+/// |---|---|
+/// | `checkPositivity_` | [`check_positivity`] — **runs** |
+/// | `checkTermination_` | **does not run**: needs `Termination/TermCheck.hs`, which needs `Rules/LHS.hs` |
+/// | `instantiateDefinitionType` | not needed; see below |
+/// | `revisitRecordPatternTranslation` | needs `translateCompiledClauses` |
+/// | `checkIApplyConfluence_` | needs the cubical `--confluence` machinery |
+/// | `checkInjectivity_` | needs `TypeChecking/Injectivity.hs` |
+/// | `checkProjectionLikeness_` | needs `TypeChecking/ProjectionLike.hs` |
+///
+/// The four at the bottom are *optimisations and refinements*, not
+/// rejections: injectivity and projection-likeness only ever make more
+/// programs check, and `revisitRecordPatternTranslation` rewrites compiled
+/// clauses that this port does not produce.  Not running them is a loss of
+/// completeness, never of soundness.
+///
+/// `checkTermination_` is the one that is not in that class, and it is
+/// **not** faked.  The warning
+/// [`rules::data::warn_checks_not_run`](crate::rules::data::warn_checks_not_run)
+/// emits for every data and record type is left in place, narrowed to name
+/// termination alone now that positivity does run.  Nothing in this wave can
+/// define a recursive *function* — `A.FunDef` is [`TCErr::NotImplemented`] —
+/// so there is currently nothing whose termination could be wrongly assumed;
+/// the day `Rules/Def.hs` lands, this is the line that has to gain
+/// `checkTermination_` before a `FunDef` may be accepted.
+///
+/// `instantiateDefinitionType` instantiates the metas in each definition's
+/// type before the analysis.  [`check_solved`] has already run for this block
+/// and *rejects* any declaration that left an open meta behind, so there is no
+/// uninstantiated meta left for it to find; and [`check_positivity`]'s planner
+/// normalises the telescopes it walks anyway.
+fn mutual_checks(
+    tc: &mut Tc<'_>,
+    pc: common::PositivityCheck,
+    block: MutualId,
+) -> TCM<()> {
+    // `(blockId, ) . mutualNames <$> lookupMutualBlock blockId`.
+    let mut names: Vec<QNameId> = tc.st.mutual_block(block).iter().copied().collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    // Upstream's `Set QName` iterates in name order; this is an `FxHashSet`,
+    // whose order is the hash's.  The verdicts below are reported in this
+    // order and `QNameId` is allocated in declaration order, so sorting makes
+    // the *first* rejection the textually first one, deterministically.
+    names.sort_unstable();
+
+    check_positivity(tc, pc, &names)
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkPositivity_                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `checkPositivity_ mi names` → `Positivity.checkStrictlyPositive`.
+///
+/// Deliberately *not* [`positivity::check::check_strictly_positive`], which
+/// throws the occurrence graph away and returns only the verdicts: upstream's
+/// `checkStrictlyPositive` also writes `setMutual` and `setArgOccurrences`
+/// from that graph, and the second of those is load-bearing rather than
+/// cosmetic.  With `defArgOccurrences` left empty, every argument of an
+/// *already-checked* data type reads back as
+/// [`Occurrence::Mixed`](crate::positivity::occurrence::Occurrence::Mixed)
+/// (see `analysis.rs`'s `Def` case), so
+///
+/// ```agda
+/// data List (A : Set) : Set where … cons : A → List A → List A
+/// data Rose : Set where node : List Rose → Rose
+/// ```
+///
+/// would be rejected — `Rose` occurring `Mixed` in itself through `List`'s
+/// parameter.  That is the conservative direction, so it is not a soundness
+/// hole, but it rejects a pattern half the standard library is built on.  So
+/// the graph is built here and used for all three of upstream's writes.
+///
+/// # The verdict ladder
+///
+/// * [`Positivity::StrictlyPositive`] — the only pass.
+/// * [`Positivity::NotStrictlyPositive`] — upstream's `NotStrictlyPositive`
+///   warning, which is in `errorWarnings`; raised here as
+///   [`TypeError::NotStrictlyPositive`], same verdict and same tag.
+/// * [`Positivity::CannotDecide`] — **this port could not see enough of the
+///   definition to answer**, which is not a pass.  It becomes
+///   [`TCErr::NotImplemented`]: exit 86, "we did not check this", rather than
+///   exit 42, "your program is wrong".
+/// * [`Positivity::NotChecked`] — `NO_POSITIVITY_CHECK`.  The user has taken
+///   responsibility for positivity; the *record* half of the check (eta and
+///   inductivity) still runs, because upstream computes the loop occurrence
+///   for it regardless of the pragma.
+fn check_positivity(
+    tc: &mut Tc<'_>,
+    pc: common::PositivityCheck,
+    names: &[QNameId],
+) -> TCM<()> {
+    let policy = PositivityPolicy::from_dialect(tc.st.policy())
+        .with_check(pc != common::PositivityCheck::NoPositivityCheck);
+
+    // `getBuiltinName' builtinInf`: `Nothing` until the module binds `∞`,
+    // which is what makes `UnderInf` unreachable in a plain development.
+    let inf = crate::monad::builtin::get_builtin_name(
+        tc,
+        agda_syntax::builtin::BuiltinId::BuiltinInf,
+    );
+
+    // `buildOccurrenceGraph qs`, in this port's two passes.
+    let plans = positivity::check::plan_block(tc, names)?;
+    let graph = positivity::check::run_plans(tc.st, policy, inf, &plans);
+
+    // `inAbstractMode $ forM_ qs $ whenM (isNothing <$> getMutual q) $
+    //    setMutual q (sccMap ! q)`
+    for &q in names {
+        set_mutual(tc, &graph, names, q);
+    }
+
+    // `when (arity > 0) $ setArgOccurrences q (mergeOccs args oldOccs)`
+    for &q in names {
+        set_arg_occurrences(tc, &graph, q);
+    }
+
+    // `forM_ blockInfo $ \(q, _, dataTypeOrRec, _) -> case dataTypeOrRec of …`
+    for &q in names {
+        let Some(is_record) = data_or_record(tc, q) else {
+            continue;
+        };
+        let verdict = positivity::decide_positivity(&graph, policy, q);
+        match &verdict {
+            Positivity::StrictlyPositive { .. } | Positivity::NotChecked { .. } => {}
+            Positivity::NotStrictlyPositive { .. } => {
+                return type_error(tc, TypeError::NotStrictlyPositive(q));
+            }
+            Positivity::CannotDecide { .. } => {
+                return Err(TCErr::NotImplemented(
+                    "the positivity checker met syntax it cannot analyse                      (TypeChecking/Positivity.hs); see Incompleteness",
+                ));
+            }
+        }
+        if is_record {
+            check_record_recursion(tc, &graph, &verdict, q)?;
+        }
+    }
+    Ok(())
+}
+
+/// The `IsRecord`/`IsData` half of upstream's `isDatatype`: `Some(true)` for a
+/// record, `Some(false)` for a data type, `None` for everything else — and for
+/// a data or record type that is a *copy* (`dataClause`/`recClause` set),
+/// which upstream also declines to check here.
+fn data_or_record(tc: &Tc<'_>, q: QNameId) -> Option<bool> {
+    let def = tc.st.def_id(q).and_then(|i| tc.st.definition(i))?;
+    match &def.the_def {
+        Defn::Datatype(d) if d.clause.is_none() => Some(false),
+        Defn::Record(r) if r.clause.is_none() => Some(true),
+        _ => None,
+    }
+}
+
+/// `setMutual q qs`, with `qs` read off the occurrence graph's strongly
+/// connected components exactly as upstream's `sccMap` is.
+///
+/// Upstream guards with `whenM (isNothing <$> getMutual q)`: a definition that
+/// already knows its block is left alone.
+fn set_mutual(tc: &mut Tc<'_>, g: &OccGraph, names: &[QNameId], q: QNameId) {
+    let Some(did) = tc.st.def_id(q) else { return };
+    let Some(def) = tc.st.definition(did) else { return };
+    let already = match &def.the_def {
+        Defn::Datatype(d) => d.mutual.is_some(),
+        Defn::Record(r) => r.mutual.is_some(),
+        Defn::Function(f) => f.mutual.is_some(),
+        // `getMutual_` is `Nothing` for every other `Defn`, and `setMutual`
+        // has nowhere to write it.
+        _ => return,
+    };
+    if already {
+        return;
+    }
+    let scc = scc_of(g, names, q);
+    let patch = match &def.the_def {
+        Defn::Datatype(_) => DefnPatch::DataMutual(Some(scc)),
+        Defn::Record(_) => DefnPatch::RecMutual(Some(scc)),
+        Defn::Function(_) => DefnPatch::FunMutual(Some(scc)),
+        _ => return,
+    };
+    tc.st.patch_defn(did, patch);
+}
+
+/// Upstream's `sccMap`: `[]` for an acyclic node, the whole component for a
+/// cyclic one.
+///
+/// `stronglyConnComp` is not ported; the component is recovered from the
+/// graph's own reachability instead, which is the same set — `p` and `q` are
+/// in one SCC exactly when each reaches the other — at the cost of `O(n²)`
+/// reachability queries over the names of *one mutual block*.
+fn scc_of(g: &OccGraph, names: &[QNameId], q: QNameId) -> Box<[QNameId]> {
+    let reaches = |a: QNameId, b: QNameId| {
+        g.transitive_occurrence(Node::DefNode(a), Node::DefNode(b)) != Occurrence::Unused
+    };
+    // `AcyclicSCC (DefNode q) -> Map.singleton q []`.
+    if !reaches(q, q) {
+        return Box::new([]);
+    }
+    names
+        .iter()
+        .copied()
+        .filter(|&p| p == q || (reaches(q, p) && reaches(p, q)))
+        .collect()
+}
+
+/// `setArgOccurrences q (mergeOccs args oldOccs)`.
+fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
+    let Some(did) = tc.st.def_id(q) else { return };
+    let Some(def) = tc.st.definition(did) else { return };
+    // `hasDefinition`: upstream declines to give argument occurrences to
+    // anything without a body, because "things without a definition would be
+    // judged constant in all arguments, since no occurrence could possibly be
+    // found" (issue #3404) — i.e. the empty analysis would read as `Unused`,
+    // which is a *pass*.
+    if !matches!(
+        def.the_def,
+        Defn::Function(_) | Defn::Datatype(_) | Defn::Record(_)
+    ) {
+        return;
+    }
+    let old = def.arg_occurrences.clone();
+    let ty = def.ty.get();
+    // `getDefArity`: the number of `Pi`s, minus `projectionArgs`.
+    let projection_args = match &def.the_def {
+        Defn::Function(f) => f
+            .projection
+            .as_ref()
+            .map_or(0, |p| p.index.saturating_sub(1)),
+        _ => 0,
+    };
+    let (tel, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+    let arity = u32::try_from(tel.entries.len())
+        .unwrap_or(0)
+        .saturating_sub(projection_args);
+    if arity == 0 {
+        return;
+    }
+    let inferred = positivity::check::arg_occurrences(g, q, arity);
+    let merged = positivity::check::merge_occurrences(&inferred, &old);
+    tc.st
+        .patch_defn(did, DefnPatch::DefArgOccurrences(merged));
+}
+
+/// The record arm of `checkStrictlyPositive`: eta must be off for an
+/// unguardedly recursive record, and a recursive record must have declared
+/// itself `inductive` or `coinductive`.
+///
+/// ```haskell
+/// case loop of
+///   o | o <= StrictPos -> unguardedRecord q >> checkInduction q
+///   o | o <= GuardPos  -> checkInduction q
+///   Unused             -> {- not recursive -}
+///   _                  -> return ()
+/// ```
+///
+/// Leaving eta *on* for an unguardedly recursive record is not a cosmetic
+/// miss: `etaExpandRecord` on one does not terminate.  So a verdict this port
+/// cannot turn into one of the three cases is
+/// [`TCErr::NotImplemented`](crate::monad::base::TCErr::NotImplemented)
+/// rather than "assume not recursive".
+fn check_record_recursion(
+    tc: &mut Tc<'_>,
+    g: &OccGraph,
+    verdict: &Positivity,
+    q: QNameId,
+) -> TCM<()> {
+    // `loop <- case loop of Nothing -> transitiveOccurrence …; Just l -> pure l`:
+    // under `NO_POSITIVITY_CHECK` upstream still computes the occurrence for
+    // *this* ladder.  Reading it off a graph that gave up would be a guess, so
+    // that case raises instead.
+    let recursion = match verdict {
+        Positivity::StrictlyPositive { .. } => positivity::record_recursion(verdict),
+        Positivity::NotChecked { .. } if g.is_complete() => {
+            let loop_occurrence =
+                g.transitive_occurrence(Node::DefNode(q), Node::DefNode(q));
+            positivity::record_recursion(&Positivity::StrictlyPositive { loop_occurrence })
+        }
+        _ => None,
+    };
+    let Some(recursion) = recursion else {
+        return Err(TCErr::NotImplemented(
+            "the recursion of a record the positivity checker could not decide              (Positivity.hs: unguardedRecord / checkInduction)",
+        ));
+    };
+    match recursion {
+        RecordRecursion::NotRecursive => Ok(()),
+        RecordRecursion::Guarded => check_induction(tc, q),
+        RecordRecursion::Unguarded => {
+            unguarded_record(tc, q);
+            check_induction(tc, q)
+        }
+    }
+}
+
+/// `unguardedRecord q`: `recEtaEquality' = Inferred NoEta`.
+fn unguarded_record(tc: &mut Tc<'_>, q: QNameId) {
+    let Some(did) = tc.st.def_id(q) else { return };
+    // Only overrides an *inferred* eta: a `Specified` one is the user's
+    // `eta-equality` directive, which `checkRecDef` has already vetted.
+    let specified = matches!(
+        tc.st.definition(did).map(|d| &d.the_def),
+        Some(Defn::Record(r)) if matches!(r.eta_equality, EtaEquality::Specified(_))
+    );
+    if specified {
+        return;
+    }
+    tc.st
+        .patch_defn(did, DefnPatch::RecEta(EtaEquality::Inferred(false)));
+}
+
+/// `checkInduction q`: a recursive record must say whether it is `inductive`
+/// or `coinductive`.  Upstream's `RecursiveRecordNeedsInductivity` warning is
+/// in `errorWarnings`, so it is a rejection.
+fn check_induction(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
+    let declared = matches!(
+        tc.st.def_id(q).and_then(|i| tc.st.definition(i)).map(|d| &d.the_def),
+        Some(Defn::Record(r)) if r.induction.is_some()
+    );
+    if declared {
+        return Ok(());
+    }
+    type_error(tc, TypeError::RecursiveRecordNeedsInductivity(q))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1091,8 +1486,14 @@ mod tests {
 
     /// `data.rs`/`record.rs` emit one warning per definition naming the checks
     /// that did not run.  The wiring must not swallow it.
+    ///
+    /// It now names **termination only**: `mutual_checks` runs the positivity
+    /// checker, so the positivity half of the old sentence was dropped — but
+    /// only because that check genuinely runs and genuinely answers.  A name
+    /// it cannot decide is [`TCErr::NotImplemented`], not a silent pass; see
+    /// [`check_positivity`].
     #[test]
-    fn the_unrun_positivity_check_is_still_warned_about() {
+    fn the_unrun_termination_check_is_still_warned_about() {
         let (st, _ds) = accepts(
             "module M where\n\
              data Nat : Set where\n\
@@ -1100,7 +1501,7 @@ mod tests {
         );
         let ws: Vec<&str> = st.warnings().iter().map(|w| &*w.message).collect();
         assert!(
-            ws.iter().any(|w| w.contains("positivity")),
+            ws.iter().any(|w| w.contains("termination")),
             "the `checks did not run` warning was lost: {ws:?}"
         );
     }
@@ -1136,6 +1537,191 @@ mod tests {
     }
 
     /* ---- Fail/Issue5920a and Fail/Issue5920b -------------------------- */
+
+    /* ---- mutualChecks: positivity ------------------------------------- */
+
+    /// The check this whole wiring exists for.  Before `mutual_checks` ran,
+    /// `check_decls` returned `Ok(())` for this module: a data type whose
+    /// constructor takes `Bad → Bad` is not strictly positive, and a
+    /// non-positive data type is a fixed point of `X → X`, i.e. a licence to
+    /// build a looping term of any type.
+    #[test]
+    fn a_negative_occurrence_is_rejected() {
+        let e = rejects(
+            "module M where\n\
+             data Bad : Set where\n\
+            \u{20}\u{20}c : (Bad → Bad) → Bad\n",
+        );
+        assert!(
+            matches!(
+                &e,
+                TCErr::TypeError(d)
+                    if matches!(d.kind, TypeError::NotStrictlyPositive(_))
+            ),
+            "got {e:?}"
+        );
+    }
+
+    /// `test/Fail/NotStrictlyPositiveInMutual.agda`'s shape, and the reason
+    /// [`check_positivity`] takes a *block* rather than a definition.  Neither
+    /// `A` nor `B` mentions itself; the negative occurrence only exists round
+    /// the cycle, so a per-definition call would accept both halves.
+    #[test]
+    fn a_negative_cycle_through_a_mutual_block_is_rejected() {
+        let e = rejects(
+            "module M where\n\
+             mutual\n\
+            \u{20}\u{20}data A : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}a : (B → A) → A\n\
+            \u{20}\u{20}data B : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}b : A → B\n",
+        );
+        assert!(
+            matches!(
+                &e,
+                TCErr::TypeError(d)
+                    if matches!(d.kind, TypeError::NotStrictlyPositive(_))
+            ),
+            "got {e:?}"
+        );
+    }
+
+    /// The `setArgOccurrences` half.  `Rose` occurs in itself only through
+    /// `List`'s *parameter*, so the verdict depends on `List`'s recorded
+    /// argument occurrences.  With `defArgOccurrences` left empty every
+    /// argument reads back `Mixed` and this is rejected — which is what
+    /// `check_strictly_positive` alone would have done.
+    #[test]
+    fn a_data_type_nested_in_an_earlier_one_is_accepted() {
+        let (_st, _ds, e) = run(
+            "module M where\n\
+             data List (A : Set) : Set where\n\
+            \u{20}\u{20}nil : List A\n\
+            \u{20}\u{20}cons : A → List A → List A\n\
+             data Rose : Set where\n\
+            \u{20}\u{20}node : List Rose → Rose\n",
+        );
+        assert!(e.is_none(), "expected acceptance, got {e:?}");
+    }
+
+    /// `checkInduction`: a recursive record must declare itself `inductive`
+    /// or `coinductive`.  Upstream's `RecursiveRecordNeedsInductivity` is an
+    /// `errorWarnings` member, so this is a rejection, not a warning.
+    #[test]
+    fn a_recursive_record_must_declare_its_inductivity() {
+        let e = rejects(
+            "module M where\n\
+             record R : Set where\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}f : R\n",
+        );
+        assert!(
+            matches!(
+                &e,
+                TCErr::TypeError(d)
+                    if matches!(d.kind, TypeError::RecursiveRecordNeedsInductivity(_))
+            ),
+            "got {e:?}"
+        );
+    }
+
+    /// A non-recursive record is not touched by the ladder.
+    #[test]
+    fn a_non_recursive_record_needs_no_inductivity() {
+        let (_st, _ds, e) = run(
+            "module M where\n\
+             record R : Set₁ where\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}f : Set\n",
+        );
+        assert!(e.is_none(), "expected acceptance, got {e:?}");
+    }
+
+    /// `setMutual`.  `DatatypeData::mutual` used to stay `None` forever,
+    /// which is what made a per-definition positivity call look plausible.
+    #[test]
+    fn check_mutual_records_the_block_on_each_definition() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+            \u{20}\u{20}suc  : Nat → Nat\n",
+        );
+        let q = find_name(&ds, "Nat").expect("Nat is declared");
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid).expect("Nat is in the signature");
+        let Defn::Datatype(d) = &st.definition(did).expect("decoded").the_def else {
+            panic!("Nat is not a Datatype")
+        };
+        // `Nat` is recursive, so its SCC is itself — not `None`, and not empty.
+        assert_eq!(d.mutual.as_deref(), Some(&[qid][..]), "dataMutual was not set");
+    }
+
+    /// A definition the front end did *not* wrap in an `A.Mutual` still gets
+    /// a block and still gets checked.  Upstream asserts this case away with
+    /// `__IMPOSSIBLE__`; [`check_decl`] makes it true instead.
+    #[test]
+    fn an_unwrapped_data_definition_still_reaches_the_positivity_check() {
+        // Hand the driver the `A.DataDef` with the enclosing `A.Mutual`
+        // stripped off, which is exactly the shape the assertion assumes
+        // cannot happen.
+        let decls = crate::rules::tests::front_end(
+            "module M where\n\
+             data Bad : Set where\n\
+            \u{20}\u{20}c : (Bad → Bad) → Bad\n",
+        )
+        .expect("parses and scope-checks");
+        let flat = unwrap_mutuals(&decls);
+        assert!(
+            has_bare_data_def(&flat),
+            "the test did not actually find a DataDef to unwrap"
+        );
+        let mut st = TCState::new();
+        st.set_depth_limit(512);
+        let e = {
+            let mut tc = Tc::new(&mut st);
+            check_decls(&mut tc, &flat).err()
+        };
+        assert!(
+            matches!(
+                &e,
+                Some(TCErr::TypeError(d))
+                    if matches!(d.kind, TypeError::NotStrictlyPositive(_))
+            ),
+            "an unwrapped data definition was accepted: {e:?}"
+        );
+    }
+
+    /// Is there an `A.DataDef` with no `A.Mutual` between it and the root?
+    fn has_bare_data_def(ds: &[a::Declaration]) -> bool {
+        ds.iter().any(|d| match d {
+            a::Declaration::DataDef(_) => true,
+            a::Declaration::Section(sec) => has_bare_data_def(&sec.decls),
+            _ => false,
+        })
+    }
+
+    /// Strip every `A.Mutual` wrapper, keeping the declarations in order.
+    fn unwrap_mutuals(ds: &[a::Declaration]) -> Vec<a::Declaration> {
+        let mut out = Vec::new();
+        for d in ds {
+            match d {
+                a::Declaration::Mutual(m) => {
+                    out.extend(unwrap_mutuals(&m.decls.clone().into_vec()))
+                }
+                a::Declaration::ScopedDecl(sd) => {
+                    out.extend(unwrap_mutuals(&sd.decls.clone().into_vec()))
+                }
+                a::Declaration::Section(sec) => {
+                    let mut sec = sec.clone();
+                    sec.decls = unwrap_mutuals(&sec.decls).into();
+                    out.push(a::Declaration::Section(sec));
+                }
+                _ => out.push(d.clone()),
+            }
+        }
+        out
+    }
 
     /// `test/Fail/Issue5920b.agda`.  `agda` 2.9.0 rejects it with
     /// `[UnusableAtModality]`: `P c` is not usable at `@ω`, because `c` is an

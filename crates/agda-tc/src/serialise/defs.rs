@@ -660,7 +660,9 @@ fn dec_opaque(r: &mut Reader<'_>) -> Result<IsOpaque> {
 pub struct Dec<'a> {
     /// Image node index to live handle; a node is a term, a sort or a level.
     pub nodes: &'a [Live],
-    pub doms: &'a [DomId],
+    /// Index 0 is the reserved sentinel and is `None`; see
+    /// [`super::Live::Null`].
+    pub doms: &'a [Option<DomId>],
     pub qnames: &'a [QNameId],
     pub con_heads: &'a [ConHeadId],
     pub syms: &'a [Symbol],
@@ -669,6 +671,10 @@ pub struct Dec<'a> {
 /// A relocated image node.
 #[derive(Clone, Copy, Debug)]
 pub enum Live {
+    /// Image index 0: the reserved sentinel.  It is never relocated, and
+    /// dereferencing it is [`Error::NullHandle`] rather than a fabricated
+    /// term.
+    Null,
     Term(crate::syntax_internal::TermId),
     Sort(crate::syntax_internal::SortId),
     Level(crate::syntax_internal::LevelId),
@@ -678,18 +684,21 @@ impl Live {
     pub fn term(self) -> Result<crate::syntax_internal::TermId> {
         match self {
             Live::Term(t) => Ok(t),
+            Live::Null => Err(Error::NullHandle),
             _ => Err(Error::WrongNodeKind { want: "Term" }),
         }
     }
     pub fn sort(self) -> Result<crate::syntax_internal::SortId> {
         match self {
             Live::Sort(s) => Ok(s),
+            Live::Null => Err(Error::NullHandle),
             _ => Err(Error::WrongNodeKind { want: "Sort" }),
         }
     }
     pub fn level(self) -> Result<crate::syntax_internal::LevelId> {
         match self {
             Live::Level(l) => Ok(l),
+            Live::Null => Err(Error::NullHandle),
             _ => Err(Error::WrongNodeKind { want: "Level" }),
         }
     }
@@ -718,7 +727,8 @@ impl Dec<'_> {
         self.doms
             .get(i as usize)
             .copied()
-            .ok_or(Error::BadIndex { what: "dom", i })
+            .ok_or(Error::BadIndex { what: "dom", i })?
+            .ok_or(Error::NullHandle)
     }
     fn qname(&self, i: u32) -> Result<QNameId> {
         self.qnames

@@ -56,26 +56,87 @@ Steven's standing priorities, as of 2026-09-11:
 
 ## Where things actually stand
 
-**The type checker is now reachable from the binary.** Until commit `85f34d9`
-it was not: `cargo tree -p agda-cli` listed only `agda-syntax` and
-`agda-utils`, so every claim that "ragda type-checks expressions" was true of
-the library and false of the product. All four crates are now linked.
+**The type checker is reachable from the binary** as of `85f34d9`. Before
+that, `cargo tree -p agda-cli` listed only `agda-syntax` and `agda-utils`, so
+every claim that "ragda type-checks expressions" was true of the library and
+false of the product.
+
+**But there are two declaration drivers, and the binary uses the wrong one.**
+`agda-cli/src/typecheck.rs` has its own private `Driver` that skips `RecDef`
+and parameterised `DataDef` and calls only `rules::term`. It **never calls
+`rules::decl`**, so every improvement to `decl` — including the `Issue5920`
+modality fix — is invisible from the binary. Unifying them is item 2 below and
+is gated on `mutualChecks`.
 
 | | |
 |---|---|
-| workspace tests | **2041 passing, 0 failing** |
+| workspace tests | **2140 passing, 0 failing** |
 | `test/Fail` rejections (exit 42) | **408** |
 | `test/Fail` **exit 0 (wrong accepts)** | **0** |
 | `test/Fail` unimplemented (exit 86) | 1437 |
 | `test/Succeed` false rejects | **69** of 1996 |
-| `test/Fail` **unsound** (accepted on a semantic ground Agda rejects) | 149 -> **85** |
+| `test/Fail` **unsound** (accepted on a ground Agda rejects) | 149 -> **85** |
 | rejections carrying the golden's own `[ErrorName]` | 169 -> **228** |
 | literate vs real Agda 2.9.0, `~/1lab` | **708 / 708 byte-exact** |
-| scope-only, 51 files: agda vs ragda | 3.56 s / 124,008 KB vs **0.18 s / 14,448 KB** (19.8x faster, 8.6x smaller) |
 
-That last row is the only genuinely like-for-like performance number we have
-(`agda --only-scope-checking` against `ragda --dump-ast`). **It says nothing
-about type checking.** Do not generalise it.
+The corpus rows predate several merges; measure your own baseline before
+claiming movement, and use the same script for both columns.
+
+### Performance: the honest three-way picture
+
+All three subjects, one process per file, identical `systemd-run` cap on each,
+restricted to the **1143 files all three exit 0 on**. `agda`/`mikan
+--only-scope-checking` against `ragda --dump-ast` — the same work in every
+column.
+
+| subject | total wall | median | p95 | RSS median | RSS p95 | **RSS max** |
+|---|---:|---:|---:|---:|---:|---:|
+| `agda` 2.9.0 | 72.41 s | 50 ms | 150 ms | 113.7 MiB | 122.0 MiB | **144.2 MiB** |
+| `mikan` | **25.12 s** | 10 ms | 40 ms | 61.3 MiB | 65.5 MiB | 4029.7 MiB |
+| `ragda` | 70.72 s | <10 ms | 30 ms | **9.2 MiB** | **19.0 MiB** | 1817.2 MiB |
+
+**ragda's typical footprint is 12x smaller than Agda's and its worst case is
+12x larger.** Agda's RSS is flat from median to worst (113.7 -> 144.2); ragda's
+spans two orders of magnitude (9.2 -> 1817). For a project whose purpose is to
+stop OOM on hard developments, **the tail is the number that matters and it
+currently points the wrong way.** Fixing that class of blow-up is the highest-
+value performance work available.
+
+Caveats that must travel with this table: fastest overall is **mikan**, but
+641 of mikan's 641 rejections are `Set`-vs-`Type` dialect, so the three-way set
+is biased toward files that dodge the divergence — the mikan column is not a
+fair reading of mikan. 789 of 1143 files are under GNU time's 10 ms resolution,
+so ragda's median wall clock is a ceiling, not a measurement. And **no
+full-type-check row exists for ragda at all**, because `typecheck.rs` has no
+success arm; the harness refuses to manufacture one.
+
+### The worst single defect
+
+`~/agda/test/Succeed/Issue3859b.agda` — **16 lines, one definition**:
+
+| | wall | peak RSS |
+|---|---:|---:|
+| agda | 0.05 s | 117.6 MiB |
+| mikan | 0.02 s | 64.2 MiB |
+| **ragda** | >60 s, killed | **6.54 GiB** |
+
+57x agda's memory and >1200x its time. It is a metavariable regression test,
+so the meta solver or level machinery is the suspicion — **but that is not
+verified**, and the last three confident diagnoses in this project were all
+wrong. Four more files time out at 20 s and are probably the same family:
+`Issue1108-2` (finishes at ~40 s), `Issue3960i`, `Issue427`, `Issue655`.
+
+### Figures that were wrong, not merely stale
+
+* `BENCHMARKS.md`'s "686 of 1192 modules (58%)" counted `Checking` **lines**.
+  They name **155 distinct modules (13.0%)** — `Cubical.Data.Vec.Properties`
+  was checked 96 times. Progress was overstated 4.4x.
+* `CONFORMANCE-BASELINE.md` §7 said Mikan had never been built on this machine
+  while `BENCHMARKS.md` §8, committed the same session, gave its path and
+  version.
+* `crates/conformance/src/main.rs` hard-codes `rss_backend: "/usr/bin/time"`
+  in every JSON it writes — a path that does not exist on this host.
+* `ragda --version` under-reports its own build by five features.
 
 ### How to sweep the corpora — get this right or your numbers are fiction
 
@@ -99,13 +160,48 @@ any before/after**, and say which script. Two different methodologies produced
 "4784 -> 4733" (an apparent loss) where the comparable measurement was
 "4728 -> 4733" (a gain).
 
-## The largest open gap
+## The largest open gap: three checkers exist and none of them run
 
-`rules/decl.rs`, `rules/data.rs` and `rules/record.rs` all exist, and
-**`decl` does not call `data`/`record`**. A `data` or `record` declaration
-reaching `decl` raises `NotImplemented`. Wiring them is the single highest-
-value integration step, and it is what makes `Fail/Issue5920a` and
-`Issue5920b` reachable at all — both currently exit 86.
+`positivity/`, `termination/` and `serialise/` are all ported, tested, and
+**have no caller**. `rules/decl.rs` now calls `data`/`record`, but
+`check_mutual` does not run `mutualChecks`, so `check_decls` returns `Ok(())`
+for a module whose data types have **unverified positivity** — exactly the
+wrong-accept shape this project forbids. And `agda-cli` does not call
+`rules::decl` at all.
+
+So the chain from a source file to a positivity verdict is broken in two
+places, and closing it is the highest-value work available. Order matters:
+`mutualChecks` first, then the CLI, never the other way round.
+
+Two traps recorded by the authors of those modules:
+
+* `check_strictly_positive` takes a **mutual block**, and
+  `DatatypeData::mutual`/`RecordData::mutual` are still `None`. Calling it
+  per-definition would silently miss every recursion cycle — the interesting
+  half of positivity.
+* `rules::data::warn_checks_not_run` emits one `TCWarning` per definition
+  naming the checks that did not run. Do **not** drop it for a name that comes
+  back `CannotDecide`. Drop it only for a check that genuinely ran and
+  genuinely answered.
+
+### The lesson from `Issue5920a`/`Issue5920b`
+
+Worth reading before you trust a plausible-sounding fix. `Definition` gained a
+`modality` field and `check_constructor_go` was made to thread the
+constructor's quantity through it, with relevance repaired. That was correct,
+it was necessary, and I recorded in a code comment that it *should* close
+those two cases — marked unverified, because both still exited 86.
+
+Wired up, `check_decls` **accepted both**. `usable_mod` had
+
+```rust
+Term::Def(..) | Term::Con(..) => usable_mod_elims(...)
+```
+
+so the head's own modality was never read. The threading was necessary and not
+sufficient, and the only reason anyone found out is that someone ran it.
+`data.rs`'s own doc comment had even named the blocker. **An unverified claim
+in a comment is a liability, not a note.** Mark it, and settle it.
 
 ## There are two independent serialisation formats
 

@@ -98,7 +98,7 @@ use crate::info::{
     default_app_info, DefInfo, ExprInfo, LHSInfo, LetInfo, MetaInfo, ModuleInfo, MutualInfo,
     PatInfo,
 };
-use crate::position::{HasRange, Range, SetRange};
+use crate::position::{fuse_ranges, HasRange, Range, SetRange};
 use crate::scope::base::{
     BindingSource, KindsOfNames, LocalVar, LocalVars, NameSpaceId, ResolvedName, ScopeInfo,
 };
@@ -2860,7 +2860,7 @@ fn scope_check_data_def(
     }
 
     let (params, cons) = sm.with_local_vars(|sm| {
-        let params = bind_def_params(sm, &def.params);
+        let params = bind_def_params(sm, &def.params)?;
         // The constructors live in the data module.
         let cons = sm.with_current_module(m.clone(), |sm| {
             let mut cons = Vec::new();
@@ -2918,52 +2918,148 @@ fn scope_check_data_def(
     })))
 }
 
-/// The classification half of `recordConstructorType`.
+/// `recordConstructorType`: the type of the record constructor, with a bogus
+/// target type.
 ///
-/// Upstream builds the record constructor's type out of the declarations up
-/// to and including the *last* `field`, turning each into a telescope entry:
-/// a `field` becomes a binding, an `open`, a module application or a simple
-/// `x : A; x = e` becomes a `let`, and **anything else is
-/// `NotValidBeforeField`**.  Issue #779: a `data`, `module`, `postulate`,
-/// `record` or `with` before the last field is rejected.
+/// Upstream:
+/// `Agda.Syntax.Translation.ConcreteToAbstract.recordConstructorType`.
 ///
-/// # Deviation from the Haskell original
+/// The constructor's type is built out of the declarations up to and including
+/// the *last* `field`, each turned into a telescope entry: a `field` becomes a
+/// binding, an `open`, a module application or a simple `x : A; x = e` becomes
+/// a `let`, and **anything else is `NotValidBeforeField`** (issue #779: a
+/// `data`, `module`, `postulate`, `record` or `with` before the last field is
+/// rejected).
 ///
-/// Only the rejection is ported.  The constructor type itself is computed by
-/// the type checker in this port (`RecDef::ty` is an underscore), so the
-/// accepted declarations are classified and dropped rather than translated;
-/// nothing is bound here.  That makes this a pure check, which is what it has
-/// to be, since the record body is scope-checked properly right afterwards.
-fn check_nothing_invalid_before_field(
+/// The point of building the telescope rather than just checking it is that
+/// the *fields are bound as variables while the later field types are scope
+/// checked*.  In a dependent record
+///
+/// ```agda
+/// record R : Set₁ where
+///   field A : Set
+///         f : A → A
+/// ```
+///
+/// the `A` in `f`'s type resolves to the telescope variable `A`, not to the
+/// projection `R.A`.  Without this the type checker sees an `A.Proj` where it
+/// expects a bound variable.
+///
+/// The target type is a dummy: upstream, "the constructor target type is
+/// computed in the type checker" and, per issue #6165, the placeholder is a
+/// `LitString "TYPE"` rather than `Set`, which "might not be defined yet".
+fn record_constructor_type(
     sm: &mut ScopeM<'_>,
     decls: &[c::Declaration],
-) -> ScopeResult<()> {
-    // `niceDecls NoWarn`: the warnings would be raised twice otherwise, once
-    // here and once when the record module is built.
-    nice_decls(sm, DoWarn::NoWarn, decls.to_vec(), |_sm, nds| {
+) -> ScopeResult<a::Expr> {
+    // `niceDecls NoWarn`: "Nicify all declarations since there might be fixity
+    // declarations after the last field.  Use NoWarn to silence fixity
+    // warnings.  We'll get them again when scope checking the declarations to
+    // build the record module."
+    nice_decls(sm, DoWarn::NoWarn, decls.to_vec(), |sm, nds| {
         // `takeFields = List.dropWhileEnd notField`.
         let last_field = nds
             .iter()
             .rposition(|d| matches!(d, ND::NiceField(..)))
             .map_or(0, |i| i + 1);
-        for d in &nds[..last_field] {
-            match d {
-                ND::NiceField(..) => {}
-                // A `public open` is allowed; it takes effect when the body
-                // is scope checked as ordinary declarations.
-                ND::NiceOpen(..) | ND::NiceModuleMacro(..) => {}
-                // "Do some rudimentary matching here to get
-                // NotValidBeforeField instead of NotAValidLetDecl."
-                ND::NiceMutual(_, m) => {
-                    if !is_simple_let_in_record(&m.decls) {
-                        return Err(ScopeError::NotValidBeforeField(nice_range(d)));
-                    }
-                }
-                _ => return Err(ScopeError::NotValidBeforeField(nice_range(d))),
+        let mut nds = nds;
+        nds.truncate(last_field);
+        // `getRange ds`, taken before the list is consumed.
+        let r = fuse_ranges(nds.iter().map(nice_range));
+        // `tel <- catMaybes <$> mapM makeBinding ds`.
+        let mut tel = Vec::with_capacity(nds.len());
+        for d in nds {
+            if let Some(b) = record_constructor_binding(sm, d)? {
+                tel.push(b);
             }
         }
-        Ok(())
+        // "Andreas, 2022-10-06, issue #6165: The dummy was builtinSet, but
+        // this might not be defined yet."
+        let dummy = a::Expr::Lit(Box::new(a::expr::Lit {
+            info: crate::info::expr_no_range(),
+            literal: crate::literal::Literal::LitString("TYPE".into()),
+        }));
+        Ok(a::mk_pi(ExprInfo::new(r), tel.into_boxed_slice(), dummy))
     })
+}
+
+/// `makeBinding`, the per-declaration half of [`record_constructor_type`].
+///
+/// Returns `None` only when a `let` group turns out to bind nothing, which
+/// upstream cannot express (its `scopeCheckLetDef` returns a `List1`) and
+/// which is in any case an empty telescope entry.
+fn record_constructor_binding(
+    sm: &mut ScopeM<'_>,
+    d: ND,
+) -> ScopeResult<Option<a::TypedBinding>> {
+    let r = nice_range(&d);
+    // `setCurrentRange r $ case d of ...`.
+    sm.with_range(r.clone(), move |sm| match d {
+        ND::NiceField(fr, f) => {
+            // `fx <- getConcreteFixity x`;
+            // `bv = Arg ai $ unnamed $ C.mkBinder $ (C.mkBoundName x fx) { bnameTactic = tac }`.
+            let fx = sm.concrete_fixity(&f.name);
+            let mut bn = c::BoundName::new(f.name.clone(), fx);
+            bn.tactic = f.tactic.clone();
+            // `ai <- checkFieldArgInfo True ai`: `ensureLeftAdjoint` /
+            // `ensureMixedPolarity` / `ensureNotRew` are not ported (the
+            // `NiceField` case of `to_abstract_decl` does not apply them
+            // either, and upstream's own comment there says the warning was
+            // already raised here).  The `ArgInfo` is passed through
+            // unchanged, which is what both sites do today; porting the check
+            // in one place only would make them disagree.
+            let bv = Arg::new(f.ty.info.clone(), unnamed(c::Binder::new(bn)));
+            // `toAbstract $ C.TBind r (singleton bv) t`.  Note that, unlike
+            // the `NiceField` case of `to_abstract_decl`, the question marks
+            // are *not* masked: this is the site that introduces the
+            // interaction points, and that one masks them to avoid
+            // introducing them twice (issue #1138).
+            let t = c::TypedBinding::TBind(
+                fr,
+                Box::new(c::TBind {
+                    binders: List1::singleton(bv),
+                    ty: f.ty.thing,
+                }),
+            );
+            let mut bs = to_abstract_typed_binding(sm, t)?;
+            Ok(bs.pop())
+        }
+
+        // "Public open is allowed and will take effect when scope checking as
+        // proper declarations."  So it is stripped here: `dir{ publicOpen =
+        // Nothing }`.
+        ND::NiceOpen(kwr, mut o) => {
+            o.directive.public_open = None;
+            record_constructor_let(sm, ND::NiceOpen(kwr, o), r)
+        }
+        ND::NiceModuleMacro(mr, mut mm) => {
+            mm.directive.public_open = None;
+            record_constructor_let(sm, ND::NiceModuleMacro(mr, mm), r)
+        }
+
+        // "Do some rudimentary matching here to get NotValidBeforeField
+        // instead of NotAValidLetDecl."
+        ND::NiceMutual(mr, m) => {
+            if is_simple_let_in_record(&m.decls) {
+                record_constructor_let(sm, ND::NiceMutual(mr, m), r)
+            } else {
+                Err(ScopeError::NotValidBeforeField(r))
+            }
+        }
+
+        // Everything else: `failure = typeError $ NotValidBeforeField d`.
+        _ => Err(ScopeError::NotValidBeforeField(r)),
+    })
+}
+
+/// `mkLet d = Just . A.TLet r <$> scopeCheckLetDef RecordLetDef d`.
+fn record_constructor_let(
+    sm: &mut ScopeM<'_>,
+    d: ND,
+    r: Range,
+) -> ScopeResult<Option<a::TypedBinding>> {
+    let bs = scope_check_let_def(sm, d)?;
+    Ok(a::mk_t_let(r, bs))
 }
 
 /// The `C.NiceMutual` pattern `recordConstructorType` lets through: exactly a
@@ -3021,21 +3117,27 @@ fn scope_check_rec_def(
         return Err(ScopeError::DuplicateFields(dups));
     }
 
-    // `recordConstructorType`: issue #779.  Runs before the body is scope
-    // checked, as upstream, so that a `data` before the last `field` is
-    // reported as such rather than as whatever it fails as later.
-    check_nothing_invalid_before_field(sm, &def.decls)?;
-
     let params = sm.with_local_vars(|sm| {
-        let params = bind_def_params(sm, &def.params);
+        let params = bind_def_params(sm, &def.params)?;
+        // "We scope check the fields a first time when putting together the
+        // type of the constructor":
+        // `contel <- localToAbstract (RecordConstructorType fields) return`.
+        //
+        // This runs *after* the parameters are bound, so a field type may
+        // mention them, and inside `localScope`, so the field variables and
+        // any `let open` it performs are rolled back before the body is
+        // scope checked a second time as ordinary declarations.  Issue #779's
+        // `NotValidBeforeField` is reported from here, hence before anything
+        // in the body has had a chance to fail for a worse reason.
+        let contel = sm.local_scope(|sm| record_constructor_type(sm, &def.decls))?;
         // Fields and everything else in the record body live in the record
         // module, which is parameterised over the record value.
         let decls = sm.with_current_module(m.clone(), |sm| {
             scope_check_declarations(sm, def.decls)
         })?;
-        Ok::<_, ScopeError>((params, decls))
+        Ok::<_, ScopeError>((params, contel, decls))
     })?;
-    let (params, decls) = params;
+    let (params, contel, decls) = params;
 
     // The record constructor, if the user named one.
     // The record constructor: named by the user, or made up.
@@ -3094,8 +3196,9 @@ fn scope_check_rec_def(
             generalized_params: Default::default(),
             params: params.into(),
         },
-        // The constructor's type telescope is built by the type checker.
-        ty: a::Expr::underscore(),
+        // `contel`: the constructor's type, a `Pi` over the fields with a
+        // dummy target.  See `record_constructor_type`.
+        ty: contel,
         decls: decls.into(),
     })))
 }
@@ -3106,22 +3209,34 @@ fn module_of(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<ModuleName> {
     Ok(sm.resolve_module(&CQName::QName(x.clone()))?.name)
 }
 
-/// Bind the (untyped) parameters of a data/record *definition*.
-fn bind_def_params(sm: &mut ScopeM<'_>, ps: &c::DefParameters) -> Vec<a::LamBinding> {
+/// Bind the (untyped) parameters of a data/record *definition*:
+/// `pars <- catMaybes <$> toAbstract (defParametersToParameters pars)`, from
+/// `scopeCheckDataDef` and `scopeCheckRecDef` in
+/// `Agda.Syntax.Translation.ConcreteToAbstract`.
+///
+/// It really is that one line.  The point of going through
+/// [`c::def_parameters_to_parameters`] and [`to_abstract_lam_binding`] rather
+/// than building the `A.LamBinding` by hand is the `Named_` wrapper: a
+/// definition-site parameter may be written `{B = B}`, and the *outer* name
+/// `B` is what `Rules/Data.hs`'s `bindParameters` matches against the
+/// signature's telescope with `insertImplicit`.  Drop it and `NoParameterOfName`
+/// becomes undetectable, which is `test/Fail/NoParameterOfName.agda`.
+///
+/// The modality is *not* carried: `parametersToDefParameters` is documented
+/// upstream as "Drop type annotations and modalities from bindings", and
+/// `C.DefParameters = [WithHiding (Named_ Name)]` has nowhere to put one, so
+/// `defParametersToParameters` rebuilds a `defaultArg` with only the hiding
+/// restored.  This is faithful, not an omission — see the report note on
+/// `UnexpectedModalityAnnotationInParameter`.
+fn bind_def_params(
+    sm: &mut ScopeM<'_>,
+    ps: &c::DefParameters,
+) -> ScopeResult<Vec<a::LamBinding>> {
     let mut out = Vec::new();
-    for p in ps.iter() {
-        let x = &p.thing.thing;
-        let y = new_name(sm, BindingSource::LambdaBound, x.clone());
-        out.push(a::mk_domain_free(Arg::new(
-            {
-                let mut i = default_arg_info();
-                i.hiding = p.hiding;
-                i
-            },
-            unnamed(a::mk_binder_(y)),
-        )));
+    for p in c::def_parameters_to_parameters(ps.clone()).into_vec() {
+        out.extend(to_abstract_lam_binding(sm, p)?);
     }
-    out
+    Ok(out)
 }
 
 /// `toAbstract` on `C.Parameters` (a data/record signature's telescope).
@@ -4588,6 +4703,214 @@ mod tests {
              \x20 data Bla : Set where\n",
         )
         .expect("checks");
+    }
+
+    /// Peel the `ScopedExpr` wrappers `annotateExpr` leaves behind.
+    fn unscope(e: &a::Expr) -> &a::Expr {
+        let mut e = e;
+        while let a::Expr::ScopedExpr(s) = e {
+            e = &s.expr;
+        }
+        e
+    }
+
+    /// Dig the `RecDef` out of a checked module.
+    fn the_rec_def(t: &TopLevelInfo) -> &a::decl::RecDef {
+        fn go<'a>(ds: &'a [a::Declaration]) -> Option<&'a a::decl::RecDef> {
+            for d in ds {
+                match d {
+                    a::Declaration::RecDef(r) => return Some(r),
+                    a::Declaration::Section(s) => {
+                        if let Some(r) = go(&s.decls) {
+                            return Some(r);
+                        }
+                    }
+                    a::Declaration::Mutual(m) => {
+                        if let Some(r) = go(&m.decls) {
+                            return Some(r);
+                        }
+                    }
+                    a::Declaration::ScopedDecl(s) => {
+                        if let Some(r) = go(&s.decls) {
+                            return Some(r);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        go(&t.decls).expect("the fixture defines a record")
+    }
+
+    #[test]
+    fn a_record_constructors_type_is_a_pi_over_the_fields() {
+        // `recordConstructorType`.  Two fields, so two `TBind`s, and the
+        // target is the `LitString "TYPE"` dummy of issue #6165 — *not* `Set`,
+        // which "might not be defined yet".
+        let t = check(
+            "module M where\n\
+             record R : Set₁ where\n\
+             \x20 field\n\
+             \x20   A : Set\n\
+             \x20   B : Set\n",
+        )
+        .expect("checks");
+        let a::Expr::Pi(pi) = &the_rec_def(&t).ty else {
+            panic!("not a Pi: {:?}", the_rec_def(&t).ty);
+        };
+        assert_eq!(pi.telescope.len(), 2);
+        assert!(
+            matches!(
+                &pi.body,
+                a::Expr::Lit(l)
+                    if matches!(&l.literal, crate::literal::Literal::LitString(s) if &**s == "TYPE")
+            ),
+            "target is not the dummy: {:?}",
+            pi.body
+        );
+    }
+
+    #[test]
+    fn a_later_field_sees_an_earlier_one_as_a_variable_not_a_projection() {
+        // The point of building the telescope rather than only checking it:
+        // in `f : A → A` the `A` must be the telescope variable, so the type
+        // checker sees a `Var`, not the projection `R.A`.
+        let t = check(
+            "module M where\n\
+             record R : Set₁ where\n\
+             \x20 field\n\
+             \x20   A : Set\n\
+             \x20   f : A → A\n",
+        )
+        .expect("checks");
+        let a::Expr::Pi(pi) = &the_rec_def(&t).ty else {
+            panic!("not a Pi");
+        };
+        let [_a, f] = pi.telescope.as_slice() else {
+            panic!("expected two bindings, got {}", pi.telescope.len());
+        };
+        let a::TypedBinding::TBind(f) = f else {
+            panic!("expected a TBind");
+        };
+        // `A → A` is `Fun`; both sides must be a `Var`.
+        let a::Expr::Fun(fun) = unscope(&f.ty) else {
+            panic!("expected a function type, got {:?}", f.ty)
+        };
+        assert!(
+            matches!(unscope(&fun.domain.thing), a::Expr::Var(_)),
+            "domain is not a variable: {:?}",
+            fun.domain.thing
+        );
+        assert!(
+            matches!(unscope(&fun.codomain), a::Expr::Var(_)),
+            "codomain is not a variable: {:?}",
+            fun.codomain
+        );
+    }
+
+    #[test]
+    fn a_field_may_mention_a_record_parameter() {
+        // `recordConstructorType` runs after `bind_def_params`, so the
+        // parameters are in scope in the constructor telescope.
+        let t = check(
+            "module M where\n\
+             record R (X : Set) : Set where\n\
+             \x20 field\n\
+             \x20   x : X\n",
+        )
+        .expect("checks");
+        let a::Expr::Pi(pi) = &the_rec_def(&t).ty else {
+            panic!("not a Pi");
+        };
+        let [a::TypedBinding::TBind(x)] = pi.telescope.as_slice() else {
+            panic!("expected one TBind, got {:?}", pi.telescope);
+        };
+        assert!(
+            matches!(unscope(&x.ty), a::Expr::Var(_)),
+            "the parameter did not resolve to a variable: {:?}",
+            x.ty
+        );
+    }
+
+    #[test]
+    fn the_constructor_telescope_does_not_leak_into_the_record_body() {
+        // `localToAbstract`/`localScope`: the field variables bound while the
+        // constructor type is built must be gone before the body is scope
+        // checked a second time as ordinary declarations, or the field `f`'s
+        // own type would see `A` as a variable rather than as the projection
+        // it is there.
+        let t = check(
+            "module M where\n\
+             record R : Set₁ where\n\
+             \x20 field\n\
+             \x20   A : Set\n\
+             \x20   f : A → A\n",
+        )
+        .expect("checks");
+        fn fields<'a>(ds: &'a [a::Declaration], out: &mut Vec<&'a a::decl::Field>) {
+            for d in ds {
+                match d {
+                    a::Declaration::Field(f) => out.push(f),
+                    a::Declaration::ScopedDecl(s) => fields(&s.decls, out),
+                    a::Declaration::Mutual(m) => fields(&m.decls, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut fs = Vec::new();
+        fields(&the_rec_def(&t).decls, &mut fs);
+        let fields = fs;
+        assert_eq!(fields.len(), 2);
+        let a::Expr::Fun(fun) = unscope(&fields[1].ty.thing) else {
+            panic!("expected a function type, got {:?}", fields[1].ty.thing)
+        };
+        assert!(
+            matches!(unscope(&fun.domain.thing), a::Expr::Def_(_) | a::Expr::Proj(_)),
+            "the field type still sees the telescope variable: {:?}",
+            fun.domain.thing
+        );
+    }
+
+    #[test]
+    fn a_let_before_the_last_field_becomes_a_tlet_in_the_constructor_type() {
+        // `mkLet`: an `open` and a simple definition are telescope entries,
+        // not dropped declarations.
+        let t = check(
+            "module M where\n\
+             postulate A : Set\n\
+             record R : Set where\n\
+             \x20 C : Set\n\
+             \x20 C = A\n\
+             \x20 field\n\
+             \x20   F : C\n",
+        )
+        .expect("checks");
+        let a::Expr::Pi(pi) = &the_rec_def(&t).ty else {
+            panic!("not a Pi: {:?}", the_rec_def(&t).ty);
+        };
+        assert!(
+            pi.telescope
+                .iter()
+                .any(|b| matches!(b, a::TypedBinding::TLet(_))),
+            "no TLet in {:?}",
+            pi.telescope
+        );
+    }
+
+    #[test]
+    fn a_record_with_no_fields_has_a_constructor_type_that_is_just_the_dummy() {
+        // `mkPi` with an empty telescope is the body alone.
+        let t = check(
+            "module M where\n\
+             record R : Set where\n",
+        )
+        .expect("checks");
+        assert!(
+            matches!(&the_rec_def(&t).ty, a::Expr::Lit(_)),
+            "got {:?}",
+            the_rec_def(&t).ty
+        );
     }
 
     #[test]

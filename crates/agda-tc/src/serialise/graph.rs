@@ -587,6 +587,23 @@ impl Graph {
 
         let mut g = Graph::default();
 
+        // Index 0 of every array is the reserved sentinel, so that an image
+        // index has the same meaning as a live handle: `TermId` and friends
+        // wrap `NonZeroU32` and `Tier1::new` puts a dummy node at 0, so a
+        // zero in an image record can mean `None` in exactly four bytes.
+        // `place` never hands out 0, so nothing ever references these; the
+        // decoder refuses to dereference index 0 rather than relocating them.
+        g.nodes.push(ImgNode::default());
+        g.elims.push(ImgElim::Apply { info: 0, term: 0 });
+        g.plus.push(ImgPlus { n: 0, atom: 0 });
+        g.doms.push(ImgDom {
+            info: 0,
+            is_finite: false,
+            tactic: None,
+            sort: None,
+            value: 0,
+        });
+
         // The shared region first.  It is downward-closed, so a post-order
         // walk from any shared reference stays inside it.  Sorted, because a
         // `HashMap`'s iteration order would make two runs over the same module

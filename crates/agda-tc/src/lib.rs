@@ -22,6 +22,7 @@ pub mod monad;
 pub mod patterns;
 pub mod positivity;
 pub mod pretty;
+pub mod probe;
 pub mod reduce;
 pub mod rules;
 pub mod serialise;

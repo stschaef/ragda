@@ -38,3 +38,4 @@ pub mod json;
 pub mod json_top;
 pub mod options;
 pub mod response;
+pub mod serialise;

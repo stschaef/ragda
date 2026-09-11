@@ -75,6 +75,12 @@ fn a_module() -> ModuleName {
     ModuleName::from_list(vec![a_name("M", 1000)])
 }
 
+/// A prefix with distinguishable, non-zero hashes, so that a test that loses
+/// one notices.
+fn a_prefix() -> super::prefix::InterfacePrefix {
+    super::prefix::InterfacePrefix::new(0xdead_beef, 0xfeed_face)
+}
+
 struct F {
     t: Terms,
     info: ArgInfoId,
@@ -135,7 +141,7 @@ fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
 }
 
 fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
-    super::encode_module(t, &a_module(), 0xdead_beef, ds).expect("encode")
+    super::encode_module(t, &a_module(), &a_prefix(), ds).expect("encode")
 }
 
 /* -------------------------------------------------------------------------- */
@@ -170,24 +176,35 @@ fn the_header_is_readable_without_relocating_anything() {
 
 #[test]
 fn a_file_that_is_not_an_image_is_refused() {
-    // Long enough to have a header, so the magic is what rejects it.
+    // Long enough to have a prefix, so the format id is what rejects it.
     let junk = b"not an agda interface at all, not even a little bit";
     assert!(read_header(junk).unwrap_err().kind_is_magic());
-    // Too short to have one: refused before the magic is even looked at.
+    // Too short to have one: refused before the format id is even looked at.
     assert!(read_header(&[]).unwrap_err().is_truncated());
-    assert!(read_header(&MAGIC).unwrap_err().is_truncated());
+    assert!(read_header(&[0u8; 16]).unwrap_err().is_truncated());
+    // An upstream `.agdai` is rejected on the format word rather than being
+    // half-read; that is the property that lets the two implementations share
+    // a `_build` directory.
+    let mut upstream = [0u8; 64];
+    upstream[16..24].copy_from_slice(&(202_608_290u64).to_le_bytes());
+    assert!(read_header(&upstream).unwrap_err().kind_is_magic());
 }
 
 #[test]
 fn a_version_mismatch_is_refused_rather_than_reinterpreted() {
     let fx = f();
     let mut bs = encode(&fx.t, &[]);
-    bs[8] = bs[8].wrapping_add(1);
+    // The format id lives at offset 16 of the 24-byte prefix, uncompressed,
+    // exactly where upstream's `currentInterfaceVersion` does.
+    bs[16] = bs[16].wrapping_add(1);
     let mut t2 = Terms::new();
-    assert!(matches!(
-        decode_module(&bs, &mut t2),
-        Err(Error::VersionMismatch { .. })
-    ));
+    assert!(
+        matches!(
+            decode_module(&bs, &mut t2),
+            Err(Error::Container(super::base::Error::WrongFormat { .. }))
+        ),
+        "a bumped format id was not refused"
+    );
 }
 
 #[test]
@@ -197,12 +214,29 @@ fn a_shape_mismatch_is_refused_even_when_the_version_matches() {
     // rejects the old image instead of reading it with the codes shifted.
     let fx = f();
     let mut bs = encode(&fx.t, &[]);
-    bs[12] ^= 0x01;
+    // The shape hash is the first field of the `HEADER` section, and is
+    // checked before any section body is read.
+    let at = shape_hash_offset(&bs);
+    bs[at] ^= 0x01;
     let mut t2 = Terms::new();
-    assert!(matches!(
-        decode_module(&bs, &mut t2),
-        Err(Error::ShapeMismatch { .. })
-    ));
+    assert!(
+        matches!(
+            decode_module(&bs, &mut t2),
+            Err(Error::ShapeMismatch { .. })
+        ),
+        "a corrupted shape hash was not refused"
+    );
+}
+
+/// Where in the file the `HEADER` section's shape hash starts.
+fn shape_hash_offset(bs: &[u8]) -> usize {
+    let img = super::section::Image::parse(bs).expect("parse");
+    let e = img
+        .directory()
+        .iter()
+        .find(|e| e.kind == super::section::SectionKind::HEADER)
+        .expect("a HEADER section");
+    e.offset as usize
 }
 
 #[test]
@@ -228,16 +262,30 @@ fn a_flipped_bit_is_a_checksum_error_not_a_wrong_term() {
     let q = fx.q("f", 1);
     let d = axiom(&mut fx.t, q, ty);
     let bs = encode(&fx.t, &[&d]);
-    let body_start = 32 + 13 * 20;
+
+    // Every byte of every section *except* `HEADER`, which is where the
+    // checksums themselves live.  Padding between sections is deliberately
+    // not covered: it is read by nobody, so a flip there changes nothing.
+    let img = super::section::Image::parse(&bs).expect("parse");
+    let ranges: Vec<(usize, usize)> = img
+        .directory()
+        .iter()
+        .filter(|e| e.kind != super::section::SectionKind::HEADER)
+        .map(|e| (e.offset as usize, (e.offset + e.len) as usize))
+        .collect();
+    assert!(ranges.len() > 5, "an image with almost no sections");
+
     let mut flipped = 0;
-    for i in body_start..bs.len() {
-        let mut b = bs.clone();
-        b[i] ^= 0x20;
-        let mut t2 = Terms::new();
-        match decode_module(&b, &mut t2) {
-            Err(Error::Checksum { .. }) => flipped += 1,
-            Err(e) => panic!("byte {i}: expected a checksum error, got {e}"),
-            Ok(_) => panic!("byte {i}: a corrupted image decoded"),
+    for (lo, hi) in ranges {
+        for i in lo..hi {
+            let mut b = bs.clone();
+            b[i] ^= 0x20;
+            let mut t2 = Terms::new();
+            match decode_module(&b, &mut t2) {
+                Err(Error::Checksum { .. }) => flipped += 1,
+                Err(e) => panic!("byte {i}: expected a checksum error, got {e}"),
+                Ok(_) => panic!("byte {i}: a corrupted image decoded"),
+            }
         }
     }
     assert!(flipped > 0);
@@ -1275,7 +1323,7 @@ fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
         opaque: IsOpaque::TransparentDef,
     }));
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), 0, &[&d]),
+        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
         Err(Error::NoInterner {
             table: "PatternInfo"
         })
@@ -1306,7 +1354,7 @@ fn a_compiled_case_tree_is_refused_rather_than_dropped() {
         opaque: IsOpaque::TransparentDef,
     }));
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), 0, &[&d]),
+        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
         Err(Error::Unsupported {
             what: "funCompiled"
         })
@@ -1342,7 +1390,7 @@ fn a_name_with_a_mixfix_notation_is_refused() {
     let ty = fx.set_ty(0);
     let d = axiom(&mut fx.t, qid, ty);
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), 0, &[&d]),
+        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
         Err(Error::Unsupported {
             what: "mixfix notation on a serialised name"
         })
@@ -1406,10 +1454,12 @@ fn a_dummy_brave_and_a_dummy_named_are_told_apart_by_the_shape() {
 fn a_section_named_twice_is_refused() {
     let fx = f();
     let bs = encode(&fx.t, &[]);
-    // Overwrite the second table entry's kind with the first's.
+    // Overwrite the second directory entry's kind with the first's.  The
+    // directory starts at 24 (prefix) + 4 (count) + 4 (flags) and each entry
+    // is (kind, encoding, offset, len).
     let mut b = bs.clone();
     let first_kind = u32::from_le_bytes([b[32], b[33], b[34], b[35]]);
-    b[52..56].copy_from_slice(&first_kind.to_le_bytes());
+    b[48..52].copy_from_slice(&first_kind.to_le_bytes());
     let mut t2 = Terms::new();
     assert!(matches!(
         decode_module(&b, &mut t2),

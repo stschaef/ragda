@@ -57,9 +57,16 @@
 //!
 //! Both are pinned by tests.
 
+pub mod base;
 pub mod bytes;
 pub mod defs;
 pub mod graph;
+pub mod hash;
+pub mod image;
+pub mod instances;
+pub mod prefix;
+pub mod section;
+pub mod strings;
 pub mod tables;
 
 #[cfg(test)]
@@ -77,6 +84,11 @@ use agda_utils::Symbol;
 use bytes::{fnv1a, fnv1a_str, Reader, Writer};
 use defs::Live;
 use graph::{tag, Graph, ImgDom, ImgElim, ImgNode, ImgPlus, Region};
+use hash::Hash;
+use image::{ArenaImage, ArenaWriter, RawDom, RawElim, RawNode, RawPlusLevel};
+use prefix::InterfacePrefix;
+use section::{Image, ImageBuilder, SectionKind};
+use strings::{StringTable, StringTableBuilder};
 
 /* -------------------------------------------------------------------------- */
 /* Versioning                                                                 */
@@ -189,6 +201,15 @@ pub enum Error {
     /// The datum has no representation in this version of the format, and
     /// dropping it would change what the next run accepts.
     Unsupported { what: &'static str },
+    /// The container — prefix, section directory, string table, arena
+    /// records — rejected the file.  See [`base::Error`].
+    Container(base::Error),
+}
+
+impl From<base::Error> for Error {
+    fn from(e: base::Error) -> Error {
+        Error::Container(e)
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -251,6 +272,7 @@ impl std::fmt::Display for Error {
             Error::Unsupported { what } => {
                 write!(f, "the interface format cannot represent {what} yet")
             }
+            Error::Container(e) => write!(f, "{e}"),
         }
     }
 }
@@ -263,64 +285,65 @@ pub type Result<T> = std::result::Result<T, Error>;
 /* Sections                                                                   */
 /* -------------------------------------------------------------------------- */
 
-mod kind {
-    pub const STRINGS: u32 = 1;
-    pub const QNAMES: u32 = 2;
-    pub const METAS: u32 = 3;
-    pub const ARGINFOS: u32 = 4;
-    pub const LITERALS: u32 = 5;
-    pub const CONHEADS: u32 = 6;
-    pub const NODES: u32 = 7;
-    pub const ELIMS: u32 = 8;
-    pub const PLUS: u32 = 9;
-    pub const DOMS: u32 = 10;
-    pub const REGIONS: u32 = 11;
-    pub const DEFS: u32 = 12;
-    pub const MODULE: u32 = 13;
-    pub const ALL: [u32; 13] = [
-        STRINGS, QNAMES, METAS, ARGINFOS, LITERALS, CONHEADS, NODES, ELIMS, PLUS, DOMS, REGIONS,
-        DEFS, MODULE,
-    ];
-}
+/* -------------------------------------------------------------------------- */
+/* The container                                                              */
+/* -------------------------------------------------------------------------- */
 
-/// The fixed-size prefix: 8 + 4 + 8 + 8 + 4 bytes.
-const HEADER_LEN: usize = 32;
-/// One section-table entry: kind, offset, length, checksum.
-const ENTRY_LEN: usize = 4 + 4 + 4 + 8;
+//  The container is [`section`] — 24-byte [`prefix::InterfacePrefix`], then a
+//  section directory of `(kind, encoding, offset, len)`, then the bodies at
+//  their natural alignment.  It won over the flat magic-plus-table this module
+//  used to carry for three reasons, all of them properties the flat one could
+//  not be given without becoming it:
+//
+//  1. **`full_hash`.**  The prefix stores the hash of the module's whole
+//     dependency cone next to the hash of its own source, so
+//     `getStoredInterface`'s recursive freshness check is 16 bytes read at
+//     offset 0 per module.  A header with only `source_hash` cannot decide
+//     whether an interface is stale, because staleness is transitive.
+//  2. **An open kind space.**  Unknown [`SectionKind`]s are skipped, so a
+//     highlighting index or a profiling table can be added without a format
+//     bump.  The flat table was a 16-slot array with all thirteen kinds
+//     required; adding one was a format break.
+//  3. **Alignment.**  The arena sections hold fixed-size records at their
+//     natural alignment, so relocation reads records rather than decoding
+//     varints.  That is also what [`image::Records`] is for.
+//
+//  What came the other way, from the flat table, is the checking: the
+//  directory carries no checksums, so [`SectionKind::HEADER`] carries a
+//  `(kind, fnv1a)` pair for every other section, and [`SHAPE_HASH`] is checked
+//  before any of them is read.
 
-/// What can be learned from an image without relocating any of it.
+/// The shape hash and the module name: what [`SectionKind::HEADER`] holds
+/// besides the checksum table.
 ///
 /// This is the cheap half of §6.2's benchmark 4: deciding whether a cached
-/// interface is still current must not cost a relocation.
+/// interface is still current must not cost a relocation, and
+/// [`prefix::probe_hashes`] does it in sixteen bytes without even coming here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Header {
     pub format_version: u32,
     pub shape_hash: u64,
-    /// Whatever the driver hashes the source with; this module does not
-    /// interpret it.
-    pub source_hash: u64,
+    /// `iSourceHash`: the hash of the module's own source text.
+    pub source_hash: Hash,
+    /// `iFullHash`: the hash of its whole dependency cone.
+    pub full_hash: Hash,
 }
 
-/// Read and validate the header only.
+/// Read and validate the prefix and the header section, relocating nothing.
 pub fn read_header(bs: &[u8]) -> Result<Header> {
-    if bs.len() < HEADER_LEN {
-        return Err(Error::Truncated {
-            what: "header",
-            need: HEADER_LEN,
-            have: bs.len(),
-        });
-    }
-    if bs[0..8] != MAGIC {
-        return Err(Error::BadMagic);
-    }
-    let mut r = Reader::new(&bs[8..HEADER_LEN], "header");
-    let format_version = r.u32()?;
-    if format_version != FORMAT_VERSION {
-        return Err(Error::VersionMismatch {
-            found: format_version,
-            expected: FORMAT_VERSION,
-        });
-    }
+    let img = Image::parse(bs)?;
+    let (shape_hash, _module, _sums) = read_header_section(&img)?;
+    Ok(Header {
+        format_version: FORMAT_VERSION,
+        shape_hash,
+        source_hash: img.prefix().source_hash,
+        full_hash: img.prefix().full_hash,
+    })
+}
+
+/// The `HEADER` section: shape hash, module name, then the checksum table.
+fn read_header_section(img: &Image<'_>) -> Result<(u64, ModuleName, Vec<(u32, u64)>)> {
+    let mut r = Reader::new(img.require(SectionKind::HEADER)?, "HEADER");
     let shape_hash = r.u64()?;
     if shape_hash != SHAPE_HASH {
         return Err(Error::ShapeMismatch {
@@ -328,90 +351,63 @@ pub fn read_header(bs: &[u8]) -> Result<Header> {
             expected: SHAPE_HASH,
         });
     }
-    let source_hash = r.u64()?;
-    Ok(Header {
-        format_version,
-        shape_hash,
-        source_hash,
-    })
+    let module = tables::dec_module_name(&mut r)?;
+    let sums = r.seq(|r| Ok((r.u32()?, r.u64()?)))?;
+    r.finish()?;
+    Ok((shape_hash, module, sums))
 }
 
-struct Sections<'a> {
-    map: [Option<&'a [u8]>; 16],
-}
-
-impl<'a> Sections<'a> {
-    fn parse(bs: &'a [u8]) -> Result<Sections<'a>> {
-        read_header(bs)?;
-        let mut r = Reader::new(&bs[HEADER_LEN - 4..HEADER_LEN], "section count");
-        let n = r.u32()? as usize;
-        let table_end = HEADER_LEN
-            .checked_add(n.checked_mul(ENTRY_LEN).ok_or(Error::TooLarge)?)
-            .ok_or(Error::TooLarge)?;
-        if table_end > bs.len() {
-            return Err(Error::Truncated {
-                what: "section table",
-                need: table_end,
-                have: bs.len(),
+/// Every section body hashes to what the header says it does.
+///
+/// The directory has no checksum field, so this is where truncation and bit
+/// rot become errors rather than garbage.  A section present in the file but
+/// absent from the table, or the other way round, is equally an error: a
+/// silently ignored section is a silently dropped definition.
+fn check_checksums(img: &Image<'_>, sums: &[(u32, u64)]) -> Result<()> {
+    for (kind, expected) in sums {
+        let body = img
+            .section(SectionKind(*kind))?
+            .ok_or(Error::BadSectionTable { kind: *kind })?;
+        let found = fnv1a(body);
+        if found != *expected {
+            return Err(Error::Checksum {
+                kind: *kind,
+                found,
+                expected: *expected,
             });
         }
-        let mut map: [Option<&[u8]>; 16] = [None; 16];
-        let mut tr = Reader::new(&bs[HEADER_LEN..table_end], "section table");
-        for _ in 0..n {
-            let kind = tr.u32()?;
-            let off = tr.u32()? as usize;
-            let len = tr.u32()? as usize;
-            let sum = tr.u64()?;
-            let end = off.checked_add(len).ok_or(Error::TooLarge)?;
-            if end > bs.len() {
-                return Err(Error::Truncated {
-                    what: "section",
-                    need: end,
-                    have: bs.len(),
-                });
-            }
-            let body = &bs[off..end];
-            let found = fnv1a(body);
-            if found != sum {
-                return Err(Error::Checksum {
-                    kind,
-                    found,
-                    expected: sum,
-                });
-            }
-            let slot = map
-                .get_mut(kind as usize)
-                .ok_or(Error::BadSectionTable { kind })?;
-            if slot.is_some() {
-                return Err(Error::BadSectionTable { kind });
-            }
-            *slot = Some(body);
+    }
+    for e in img.directory() {
+        if e.kind != SectionKind::HEADER && !sums.iter().any(|(k, _)| *k == e.kind.0) {
+            return Err(Error::BadSectionTable { kind: e.kind.0 });
         }
-        Ok(Sections { map })
     }
-
-    fn get(&self, kind: u32) -> Result<Reader<'a>> {
-        let body = self.map[kind as usize].ok_or(Error::BadSectionTable { kind })?;
-        Ok(Reader::new(body, section_name(kind)))
-    }
+    Ok(())
 }
 
-fn section_name(kind: u32) -> &'static str {
-    match kind {
-        kind::STRINGS => "STRINGS",
-        kind::QNAMES => "QNAMES",
-        kind::METAS => "METAS",
-        kind::ARGINFOS => "ARGINFOS",
-        kind::LITERALS => "LITERALS",
-        kind::CONHEADS => "CONHEADS",
-        kind::NODES => "NODES",
-        kind::ELIMS => "ELIMS",
-        kind::PLUS => "PLUS",
-        kind::DOMS => "DOMS",
-        kind::REGIONS => "REGIONS",
-        kind::DEFS => "DEFS",
-        kind::MODULE => "MODULE",
-        _ => "section",
+/// A section body under construction, with its checksum recorded as it is
+/// handed over.
+#[derive(Default)]
+struct Sections {
+    b: ImageBuilder,
+    sums: Vec<(u32, u64)>,
+}
+
+impl Sections {
+    fn push(&mut self, kind: SectionKind, body: Vec<u8>) {
+        self.sums.push((kind.0, fnv1a(&body)));
+        self.b.push(kind, body);
+    }
+
+    /// Hand over what an [`ArenaWriter`] produced, recording each section's
+    /// checksum.  The writer's own `install` cannot do this because it does
+    /// not know about the header.
+    fn push_arena(&mut self, w: ArenaWriter) {
+        let mut inner = ImageBuilder::new();
+        w.install(&mut inner);
+        for (kind, body) in inner.into_sections() {
+            self.push(kind, body);
+        }
     }
 }
 
@@ -424,10 +420,14 @@ fn section_name(kind: u32) -> &'static str {
 /// `defs` is given explicitly rather than taken from a `Signature`, because
 /// `Signature::defs` is private and has no iterator; see the interface
 /// requests.
+///
+/// `prefix` carries `iSourceHash` and `iFullHash`; this module does not
+/// compute them, because the dependency cone is the driver's business
+/// (`agda_driver::interaction::serialise::invalidation`).
 pub fn encode_module(
     t: &Terms,
     module: &ModuleName,
-    source_hash: u64,
+    prefix: &InterfacePrefix,
     defs: &[&Definition],
 ) -> Result<Vec<u8>> {
     let roots: Vec<Vec<graph::Ref>> = defs
@@ -449,7 +449,7 @@ pub fn encode_module(
     // format promises, and finding out at *load* time would be too late.
     g.check_layout()?;
 
-    let mut secs: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut secs = Sections::default();
 
     // CONHEADS, first of the tables to be *written*, because a `ConHead`
     // refers to names by id and so may still extend the name table.  Nothing
@@ -462,12 +462,18 @@ pub fn encode_module(
         let qs = &mut g.qnames;
         tables::enc_con_head(&mut w, &ch, |q| qs.intern(q));
     }
-    secs.push((kind::CONHEADS, w.into_vec()));
+    secs.push(SectionKind::ARENA_CON_HEADS, w.into_vec());
 
-    // STRINGS: the symbol table.
-    let mut w = Writer::new();
-    w.seq(g.syms.items.iter(), |w, s| w.str(s.as_str()));
-    secs.push((kind::STRINGS, w.into_vec()));
+    // STRINGS: the symbol table, in the container's own offset-array form, so
+    // that a lookup is one bounds check and no per-entry length header.
+    let mut sb = StringTableBuilder::new();
+    for (i, s) in g.syms.items.iter().enumerate() {
+        // `Table` is an interner, so this is injective and order-preserving;
+        // if it ever stops being, an image index would mean two symbols.
+        let ix = sb.intern(s.as_str());
+        debug_assert_eq!(ix as usize, i, "the symbol table is not injective");
+    }
+    secs.push(SectionKind::STRINGS, sb.finish());
 
     // QNAMES.
     let mut w = Writer::new();
@@ -475,7 +481,7 @@ pub fn encode_module(
     for q in &g.qnames.items {
         tables::enc_qname(&mut w, t.qname(*q))?;
     }
-    secs.push((kind::QNAMES, w.into_vec()));
+    secs.push(SectionKind::ARENA_QNAMES, w.into_vec());
 
     // METAS.
     let mut w = Writer::new();
@@ -484,7 +490,7 @@ pub fn encode_module(
         w.uvar(id.id);
         w.uvar(id.module.0);
     });
-    secs.push((kind::METAS, w.into_vec()));
+    secs.push(SectionKind::ARENA_METAS, w.into_vec());
 
     // ARGINFOS.
     let mut w = Writer::new();
@@ -492,7 +498,7 @@ pub fn encode_module(
     for i in &g.arg_infos.items {
         tables::enc_arg_info(&mut w, t.arg_info(*i));
     }
-    secs.push((kind::ARGINFOS, w.into_vec()));
+    secs.push(SectionKind::ARENA_ARG_INFOS, w.into_vec());
 
     // LITERALS.
     let mut w = Writer::new();
@@ -500,66 +506,68 @@ pub fn encode_module(
     for l in &g.lits.items {
         tables::enc_literal(&mut w, t.literal(*l))?;
     }
-    secs.push((kind::LITERALS, w.into_vec()));
+    secs.push(SectionKind::ARENA_LITERALS, w.into_vec());
 
-    // NODES.
-    let mut w = Writer::new();
-    w.reserve(g.nodes.len() * 20)?;
-    w.uvar(g.nodes.len() as u64);
+    // The four arena arrays, as fixed-size records at their natural
+    // alignment.  No varints here: these sections are the bulk of the file
+    // and the point of the layout is that relocation reads records.
+    let mut arena = ArenaWriter::new();
     for n in &g.nodes {
-        w.u8(n.tag);
-        w.u8(n.flags);
-        w.u16(n.len);
-        w.u32(n.a);
-        w.u32(n.b);
-        w.u32(n.c);
-        w.u32(n.d);
+        arena.push_node_unbounded(RawNode {
+            tag: n.tag,
+            flags: n.flags,
+            len: n.len,
+            a: n.a,
+            b: n.b,
+            c: n.c,
+            d: n.d,
+        });
     }
-    secs.push((kind::NODES, w.into_vec()));
-
-    // ELIMS.
-    let mut w = Writer::new();
-    w.uvar(g.elims.len() as u64);
     for e in &g.elims {
-        match e {
-            ImgElim::Apply { info, term } => {
-                w.u8(0);
-                w.uvar(u64::from(*info));
-                w.uvar(u64::from(*term));
-            }
-            ImgElim::Proj { origin, name } => {
-                w.u8(1);
-                w.u8(*origin);
-                w.uvar(u64::from(*name));
-            }
-            ImgElim::IApply { x, y, r } => {
-                w.u8(2);
-                w.uvar(u64::from(*x));
-                w.uvar(u64::from(*y));
-                w.uvar(u64::from(*r));
-            }
-        }
+        arena.push_elim(match *e {
+            ImgElim::Apply { info, term } => RawElim {
+                tag: RawElim::APPLY,
+                a: info,
+                b: term,
+                c: 0,
+            },
+            ImgElim::Proj { origin, name } => RawElim {
+                tag: RawElim::PROJ,
+                a: u32::from(origin),
+                b: name,
+                c: 0,
+            },
+            ImgElim::IApply { x, y, r } => RawElim {
+                tag: RawElim::IAPPLY,
+                a: x,
+                b: y,
+                c: r,
+            },
+        });
     }
-    secs.push((kind::ELIMS, w.into_vec()));
-
-    // PLUS.
-    let mut w = Writer::new();
-    w.seq(g.plus.iter(), |w, p| {
-        w.uvar(u64::from(p.n));
-        w.uvar(u64::from(p.atom));
-    });
-    secs.push((kind::PLUS, w.into_vec()));
-
-    // DOMS.
-    let mut w = Writer::new();
-    w.seq(g.doms.iter(), |w, d| {
-        w.uvar(u64::from(d.info));
-        w.bool(d.is_finite);
-        w.opt(d.tactic, |w, x| w.uvar(u64::from(x)));
-        w.opt(d.sort, |w, x| w.uvar(u64::from(x)));
-        w.uvar(u64::from(d.value));
-    });
-    secs.push((kind::DOMS, w.into_vec()));
+    for p in &g.plus {
+        arena.push_plus(RawPlusLevel {
+            n: p.n,
+            atom: p.atom,
+        });
+    }
+    for d in &g.doms {
+        if d.info & RawDom::IS_FINITE != 0 {
+            // `is_finite` rides in the top bit of the `ArgInfo` index, which
+            // is only sound while the table is small.  Refuse rather than
+            // corrupt the index.
+            return Err(Error::TooLarge);
+        }
+        arena.push_dom(RawDom {
+            info: d.info | if d.is_finite { RawDom::IS_FINITE } else { 0 },
+            // Named domains are refused at encode time; see `defs::roots`.
+            name: image::SENTINEL,
+            tactic: d.tactic.unwrap_or(image::SENTINEL),
+            sort: d.sort.unwrap_or(image::SENTINEL),
+            value: d.value,
+        });
+    }
+    secs.push_arena(arena);
 
     // REGIONS: the shared region, then one per definition.
     let mut w = Writer::new();
@@ -578,9 +586,10 @@ pub fn encode_module(
             w.uvar(u64::from(v));
         }
     }
-    secs.push((kind::REGIONS, w.into_vec()));
+    secs.push(SectionKind::ARENA_REGIONS, w.into_vec());
 
-    // DEFS: the index, then the payload blobs.
+    // The definition index and the payload blobs, which is what the container
+    // declared `DEFINITION_INDEX` and `DEFINITION_BLOB` for and never wrote.
     let mut w = Writer::new();
     w.uvar(payloads.len() as u64);
     let mut off = 0u64;
@@ -589,48 +598,27 @@ pub fn encode_module(
         w.uvar(p.len() as u64);
         off += p.len() as u64;
     }
+    secs.push(SectionKind::DEFINITION_INDEX, w.into_vec());
+
+    let mut w = Writer::new();
     for p in &payloads {
         w.raw(p);
     }
-    secs.push((kind::DEFS, w.into_vec()));
+    secs.push(SectionKind::DEFINITION_BLOB, w.into_vec());
 
-    // MODULE.
+    // HEADER last, because it carries every other section's checksum.
     let mut w = Writer::new();
+    w.u64(SHAPE_HASH);
     tables::enc_module_name(&mut w, module)?;
-    secs.push((kind::MODULE, w.into_vec()));
+    let sums = std::mem::take(&mut secs.sums);
+    w.seq(sums.iter(), |w, (k, s)| {
+        w.u32(*k);
+        w.u64(*s);
+    });
+    secs.b.push(SectionKind::HEADER, w.into_vec());
 
-    assemble(source_hash, &secs)
+    Ok(secs.b.finish(prefix)?)
 }
-
-fn assemble(source_hash: u64, secs: &[(u32, Vec<u8>)]) -> Result<Vec<u8>> {
-    let mut out = Writer::new();
-    out.raw(&MAGIC);
-    out.u32(FORMAT_VERSION);
-    out.u64(SHAPE_HASH);
-    out.u64(source_hash);
-    out.u32(Writer::len32(secs.len())?);
-    debug_assert_eq!(out.len(), HEADER_LEN);
-
-    let body_start = HEADER_LEN + secs.len() * ENTRY_LEN;
-    let mut off = Writer::len32(body_start)?;
-    for (k, body) in secs {
-        out.u32(*k);
-        out.u32(off);
-        out.u32(Writer::len32(body.len())?);
-        out.u64(fnv1a(body));
-        off = off
-            .checked_add(Writer::len32(body.len())?)
-            .ok_or(Error::TooLarge)?;
-    }
-    for (_, body) in secs {
-        out.raw(body);
-    }
-    Ok(out.into_vec())
-}
-
-/* -------------------------------------------------------------------------- */
-/* Decoding                                                                   */
-/* -------------------------------------------------------------------------- */
 
 /// A module image, relocated into a live [`Terms`].
 pub struct Decoded {
@@ -675,18 +663,30 @@ impl Decoded {
 /// definition at a time; the layout [`graph`] produces is what makes that a
 /// bounded operation, and [`Decoded::undecoded_slots`] is where it starts.
 pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
-    let header = read_header(bs)?;
-    let secs = Sections::parse(bs)?;
-    for k in kind::ALL {
-        secs.get(k)?;
-    }
+    let img = Image::parse(bs)?;
+    let (shape_hash, module, sums) = read_header_section(&img)?;
+    check_checksums(&img, &sums)?;
+    let header = Header {
+        format_version: FORMAT_VERSION,
+        shape_hash,
+        source_hash: img.prefix().source_hash,
+        full_hash: img.prefix().full_hash,
+    };
+
+    let sec = |k: SectionKind| -> Result<Reader<'_>> {
+        Ok(Reader::new(img.require(k)?, k.name()))
+    };
 
     // -- the tables, in dependency order ----------------------------------
-    let mut r = secs.get(kind::STRINGS)?;
-    let syms: Vec<Symbol> = r.seq(|r| Ok(agda_utils::interner::intern(r.str()?)))?;
-    r.finish()?;
+    let st = StringTable::parse(img.require(SectionKind::STRINGS)?)?;
+    let mut syms: Vec<Symbol> = Vec::new();
+    syms.try_reserve(st.len() as usize)
+        .map_err(|_| Error::OutOfMemory)?;
+    for i in 0..st.len() {
+        syms.push(agda_utils::interner::intern(st.get(i)?));
+    }
 
-    let mut r = secs.get(kind::QNAMES)?;
+    let mut r = sec(SectionKind::ARENA_QNAMES)?;
     let n = r.seq_len()?;
     let mut qnames: Vec<QNameId> = Vec::new();
     qnames.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
@@ -696,7 +696,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     }
     r.finish()?;
 
-    let mut r = secs.get(kind::METAS)?;
+    let mut r = sec(SectionKind::ARENA_METAS)?;
     let metas: Vec<MetaId> = r.seq(|r| {
         let id = r.uvar()?;
         let m = r.uvar()?;
@@ -707,7 +707,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     })?;
     r.finish()?;
 
-    let mut r = secs.get(kind::ARGINFOS)?;
+    let mut r = sec(SectionKind::ARENA_ARG_INFOS)?;
     let n = r.seq_len()?;
     let mut arg_infos: Vec<ArgInfoId> = Vec::new();
     arg_infos.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
@@ -717,7 +717,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     }
     r.finish()?;
 
-    let mut r = secs.get(kind::LITERALS)?;
+    let mut r = sec(SectionKind::ARENA_LITERALS)?;
     let n = r.seq_len()?;
     let mut lits: Vec<LitId> = Vec::new();
     lits.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
@@ -727,7 +727,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     }
     r.finish()?;
 
-    let mut r = secs.get(kind::CONHEADS)?;
+    let mut r = sec(SectionKind::ARENA_CON_HEADS)?;
     let n = r.seq_len()?;
     let mut con_heads: Vec<ConHeadId> = Vec::new();
     con_heads.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
@@ -742,72 +742,91 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     }
     r.finish()?;
 
-    // -- the slabs --------------------------------------------------------
-    let mut r = secs.get(kind::ELIMS)?;
-    let img_elims: Vec<ImgElim> = r.seq(|r| {
-        Ok(match r.u8()? {
-            0 => ImgElim::Apply {
-                info: r.uvar32()?,
-                term: r.uvar32()?,
-            },
-            1 => ImgElim::Proj {
-                origin: r.u8()?,
-                name: r.uvar32()?,
-            },
-            2 => ImgElim::IApply {
-                x: r.uvar32()?,
-                y: r.uvar32()?,
-                r: r.uvar32()?,
-            },
-            tg => {
-                return Err(Error::BadTag {
-                    what: "Elim",
-                    tag: u32::from(tg),
-                })
-            }
-        })
-    })?;
-    r.finish()?;
+    // -- the slabs, read as records rather than decoded -------------------
+    let arena = ArenaImage::open(&img)?;
+    arena.validate()?;
 
-    let mut r = secs.get(kind::PLUS)?;
-    let img_plus: Vec<ImgPlus> = r.seq(|r| {
-        Ok(ImgPlus {
-            n: r.uvar32()?,
-            atom: r.uvar32()?,
-        })
-    })?;
-    r.finish()?;
-
-    let mut r = secs.get(kind::DOMS)?;
-    let img_doms: Vec<ImgDom> = r.seq(|r| {
-        Ok(ImgDom {
-            info: r.uvar32()?,
-            is_finite: r.bool()?,
-            tactic: r.opt(Reader::uvar32)?,
-            sort: r.opt(Reader::uvar32)?,
-            value: r.uvar32()?,
-        })
-    })?;
-    r.finish()?;
-
-    let mut r = secs.get(kind::NODES)?;
-    let n = r.seq_len()?;
-    let mut img_nodes: Vec<ImgNode> = Vec::new();
-    img_nodes.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
-    for _ in 0..n {
-        img_nodes.push(ImgNode {
-            tag: r.u8()?,
-            flags: r.u8()?,
-            len: r.u16()?,
-            a: r.u32()?,
-            b: r.u32()?,
-            c: r.u32()?,
-            d: r.u32()?,
+    let mut img_elims: Vec<ImgElim> = Vec::new();
+    img_elims
+        .try_reserve(arena.elims.len())
+        .map_err(|_| Error::OutOfMemory)?;
+    for i in 0..arena.elims.len() as u32 {
+        let e = arena.elim(i)?;
+        img_elims.push(match e.tag {
+            RawElim::APPLY => ImgElim::Apply {
+                info: e.a,
+                term: e.b,
+            },
+            RawElim::PROJ => ImgElim::Proj {
+                origin: u8::try_from(e.a).map_err(|_| Error::BadTag {
+                    what: "ProjOrigin",
+                    tag: e.a,
+                })?,
+                name: e.b,
+            },
+            RawElim::IAPPLY => ImgElim::IApply {
+                x: e.a,
+                y: e.b,
+                r: e.c,
+            },
+            tg => return Err(Error::BadTag { what: "Elim", tag: tg }),
         });
     }
-    r.finish()?;
 
-    let mut r = secs.get(kind::REGIONS)?;
+    let mut img_plus: Vec<ImgPlus> = Vec::new();
+    img_plus
+        .try_reserve(arena.plus.len())
+        .map_err(|_| Error::OutOfMemory)?;
+    for i in 0..arena.plus.len() as u32 {
+        let p = arena.plus(i)?;
+        img_plus.push(ImgPlus {
+            n: p.n,
+            atom: p.atom,
+        });
+    }
+
+    let mut img_doms: Vec<ImgDom> = Vec::new();
+    img_doms
+        .try_reserve(arena.doms.len())
+        .map_err(|_| Error::OutOfMemory)?;
+    for i in 0..arena.doms.len() as u32 {
+        let d = arena.dom(i)?;
+        if d.name != image::SENTINEL {
+            // The encoder refuses named domains, so a name here is either a
+            // file from a future format or a corrupt one.  Either way it must
+            // not be dropped: a `Dom` that loses its name prints differently
+            // and resolves named arguments differently.
+            return Err(Error::Unsupported {
+                what: "a named domain",
+            });
+        }
+        img_doms.push(ImgDom {
+            info: d.arg_info(),
+            is_finite: d.is_finite(),
+            tactic: (d.tactic != image::SENTINEL).then_some(d.tactic),
+            sort: (d.sort != image::SENTINEL).then_some(d.sort),
+            value: d.value,
+        });
+    }
+
+    let mut img_nodes: Vec<ImgNode> = Vec::new();
+    img_nodes
+        .try_reserve(arena.nodes.len())
+        .map_err(|_| Error::OutOfMemory)?;
+    for i in 0..arena.nodes.len() as u32 {
+        let n = arena.node(i)?;
+        img_nodes.push(ImgNode {
+            tag: n.tag,
+            flags: n.flags,
+            len: n.len,
+            a: n.a,
+            b: n.b,
+            c: n.c,
+            d: n.d,
+        });
+    }
+
+    let mut r = sec(SectionKind::ARENA_REGIONS)?;
     let regions_all: Vec<Region> = r.seq(|r| {
         Ok(Region {
             node_start: r.uvar32()?,
@@ -825,10 +844,6 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
         .split_first()
         .ok_or(Error::Empty { what: "REGIONS" })?;
 
-    let mut r = secs.get(kind::MODULE)?;
-    let module = tables::dec_module_name(&mut r)?;
-    r.finish()?;
-
     // -- relocation -------------------------------------------------------
     let reloc = Relocator {
         img_nodes: &img_nodes,
@@ -845,16 +860,15 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     let (nodes, doms) = reloc.run(t)?;
 
     // -- the definition payloads ------------------------------------------
-    let mut r = secs.get(kind::DEFS)?;
+    let mut r = sec(SectionKind::DEFINITION_INDEX)?;
     let n = r.seq_len()?;
     let mut index: Vec<(usize, usize)> = Vec::new();
     index.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
     for _ in 0..n {
         index.push((r.uvar_usize()?, r.uvar_usize()?));
     }
-    let blob_at = r.pos();
-    let blob = r.raw(r.remaining())?;
-    let _ = blob_at;
+    r.finish()?;
+    let blob = img.require(SectionKind::DEFINITION_BLOB)?;
     let dec = defs::Dec {
         nodes: &nodes,
         doms: &doms,
@@ -868,7 +882,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
         let end = off.checked_add(len).ok_or(Error::TooLarge)?;
         if end > blob.len() {
             return Err(Error::Truncated {
-                what: "DEFS payload",
+                what: "DEFINITION_BLOB payload",
                 need: end,
                 have: blob.len(),
             });
@@ -925,7 +939,7 @@ macro_rules! lookup {
 }
 
 impl Relocator<'_> {
-    fn run(&self, t: &mut Terms) -> Result<(Vec<Live>, Vec<DomId>)> {
+    fn run(&self, t: &mut Terms) -> Result<(Vec<Live>, Vec<Option<DomId>>)> {
         let mut live: Vec<Live> = Vec::new();
         live.try_reserve(self.img_nodes.len())
             .map_err(|_| Error::OutOfMemory)?;
@@ -933,6 +947,14 @@ impl Relocator<'_> {
 
         for (i, n) in self.img_nodes.iter().enumerate() {
             let i = i as u32;
+            if i == image::SENTINEL {
+                // Index 0 is the reserved sentinel and is never a term.  It is
+                // not relocated — a fabricated `Var 0 []` here would be a real
+                // node in the target arena that no source term asked for — and
+                // dereferencing it is `NullHandle`.
+                live.push(Live::Null);
+                continue;
+            }
             let v = match n.tag {
                 tag::VAR => {
                     let es = self.spine(&live, i, n)?;
@@ -1092,15 +1114,18 @@ impl Relocator<'_> {
         // after that is an encoder bug and stays `Unplaced` rather than
         // becoming a fabricated domain.
         let ceiling = u32::try_from(live.len()).map_err(|_| Error::TooLarge)?;
-        for i in 0..self.img_doms.len() {
+        for i in 1..self.img_doms.len() {
             let i = u32::try_from(i).map_err(|_| Error::TooLarge)?;
             self.dom(t, &mut doms, &live, ceiling, i)?;
         }
-
-        let doms = doms
-            .into_iter()
-            .map(|d| d.ok_or(Error::Unplaced))
-            .collect::<Result<Vec<_>>>()?;
+        // Domain 0 is the reserved sentinel: nothing references it, so nothing
+        // built it, and it stays `None`.  Every *other* missing domain is an
+        // encoder bug and is `Unplaced` rather than a fabricated domain.
+        for (i, d) in doms.iter().enumerate() {
+            if i != image::SENTINEL as usize && d.is_none() {
+                return Err(Error::Unplaced);
+            }
+        }
         Ok((live, doms))
     }
 
@@ -1191,6 +1216,9 @@ impl Relocator<'_> {
 }
 
 fn at(live: &[Live], at: u32, j: u32) -> Result<Live> {
+    if j == image::SENTINEL {
+        return Err(Error::NullHandle);
+    }
     if j >= at {
         return Err(Error::LayoutForward { at, to: j });
     }

@@ -20,7 +20,7 @@
 //!
 //! 1. Neither `--ignore-interfaces` (unless `M` is a builtin module) nor
 //!    `--ignore-all-interfaces` is in force.
-//! 2. The file exists and its 24-byte prefix carries our [`super::prefix::FORMAT_ID`].
+//! 2. The file exists and its 24-byte prefix carries our [`prefix::FORMAT_ID`](agda_tc::serialise::prefix::FORMAT_ID).
 //! 3. `prefix.source_hash == hash_text(current source of p)`.
 //! 4. `iTopLevelModuleName == M` — otherwise it is not a staleness error at
 //!    all but the hard error `OverlappingProjects`.
@@ -48,9 +48,9 @@
 //! * A decode failure of any kind — truncation, wrong format, corruption —
 //!   maps to [`Staleness::Corrupt`], never to a panic and never to a hard
 //!   error.  Upstream gets this from `tryDecode` catching `ErrorCall`; we get
-//!   it from `super::base::Error`.
+//!   it from `agda_tc::serialise::base::Error`.
 
-use super::hash::Hash;
+use agda_tc::serialise::hash::Hash;
 use crate::interaction::options::types::PragmaOptions;
 use agda_syntax::top_level_module_name::boot::TopLevelModuleName;
 
@@ -348,7 +348,7 @@ mod tests {
         let parts: Vec<_> = dotted.split('.').map(intern).collect();
         TopLevelModuleName {
             range: (),
-            id: ModuleNameHash(super::super::hash::hash_string(dotted)),
+            id: ModuleNameHash(agda_tc::serialise::hash::hash_string(dotted)),
             parts: List1::from_vec(parts).expect("non-empty module name"),
             inferred: false,
         }

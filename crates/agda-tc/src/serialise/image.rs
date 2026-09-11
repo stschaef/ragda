@@ -380,6 +380,19 @@ impl ArenaWriter {
         self.loose_count += 1;
     }
 
+    /// Append a node without a free-variable bound.
+    ///
+    /// `ARENA_LOOSE` is then omitted entirely, which the format allows: an
+    /// absent bound reads as `u32::MAX`, "unknown", and an upper bound of
+    /// `u32::MAX` is always sound.  Mixing this with [`ArenaWriter::push_node`]
+    /// would produce a `loose` section shorter than the node section, which
+    /// [`ArenaImage::validate`] rejects; [`ArenaWriter::install`] asserts
+    /// against it rather than letting it reach a file.
+    pub fn push_node_unbounded(&mut self, n: RawNode) {
+        n.write(&mut self.nodes);
+        self.node_count += 1;
+    }
+
     pub fn push_elim(&mut self, e: RawElim) {
         e.write(&mut self.elims);
     }
@@ -418,6 +431,10 @@ impl ArenaWriter {
 
     /// Hand the sections to the image builder.
     pub fn install(self, b: &mut ImageBuilder) {
+        assert!(
+            self.loose_count == 0 || self.loose_count == self.node_count,
+            "free-variable bounds were written for some nodes but not all"
+        );
         b.push_nonempty(SectionKind::ARENA_NODES, self.nodes.into_vec());
         b.push_nonempty(SectionKind::ARENA_LOOSE, self.loose.into_vec());
         b.push_nonempty(SectionKind::ARENA_ELIMS, self.elims.into_vec());
@@ -613,7 +630,7 @@ impl<'a> ArenaImage<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interaction::serialise::prefix::InterfacePrefix;
+    use crate::serialise::prefix::InterfacePrefix;
 
     fn build(w: ArenaWriter) -> Vec<u8> {
         let mut b = ImageBuilder::new();

@@ -44,7 +44,7 @@
 //!   `Range::One` / `Range::Many` distinction by reconstructing through
 //!   `Range::from_intervals`, which restores the representation invariant.
 
-use crate::interaction::serialise::base::{Dec, Decode, Enc, Encode, Error, Result};
+use crate::serialise::base::{Dec, Decode, Enc, Encode, Error, Result};
 use agda_syntax::common::{FileType, MetaId, ModuleNameHash, NameId, OpaqueId, ProblemId};
 use agda_syntax::position::{Interval, Position, Range};
 use agda_syntax::top_level_module_name::boot::TopLevelModuleName;
@@ -383,8 +383,8 @@ impl Decode for FileType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interaction::serialise::base::Reader;
-    use crate::interaction::serialise::strings::StringTable;
+    use crate::serialise::base::Reader;
+    use crate::serialise::strings::StringTable;
 
     fn round_trip<T: Encode + Decode + PartialEq + std::fmt::Debug>(x: &T) -> T {
         let mut e = Enc::new();
@@ -401,7 +401,7 @@ mod tests {
     fn module_name(dotted: &str) -> TopLevelModuleName<()> {
         TopLevelModuleName {
             range: (),
-            id: ModuleNameHash(crate::interaction::serialise::hash::hash_string(dotted)),
+            id: ModuleNameHash(crate::serialise::hash::hash_string(dotted)),
             parts: List1::from_vec(dotted.split('.').map(intern).collect()).unwrap(),
             inferred: false,
         }

@@ -163,6 +163,17 @@ impl SectionKind {
     pub const ARENA_NAMED_NAMES: SectionKind = SectionKind(42);
     /// Interned `PatternInfo` values.
     pub const ARENA_PATTERN_INFOS: SectionKind = SectionKind(43);
+    /// Interned `QName` values.  A `QNameId` means nothing outside the
+    /// `Terms` whose table it indexes, so the table is part of the image and
+    /// the decoder rebuilds it through `Terms::intern_qname`.
+    pub const ARENA_QNAMES: SectionKind = SectionKind(44);
+    /// Interned `MetaId` values.
+    pub const ARENA_METAS: SectionKind = SectionKind(45);
+    /// The region table: the shared region, then one per definition.
+    ///
+    /// This is the section that makes `DEFINITION_INDEX`'s promise true; see
+    /// the two-tier layout note in `super::graph`.
+    pub const ARENA_REGIONS: SectionKind = SectionKind(46);
 
     // -- The signature ------------------------------------------------------
 
@@ -222,6 +233,9 @@ impl SectionKind {
             SectionKind::ARENA_LITERALS => "arena.literals",
             SectionKind::ARENA_NAMED_NAMES => "arena.named-names",
             SectionKind::ARENA_PATTERN_INFOS => "arena.pattern-infos",
+            SectionKind::ARENA_QNAMES => "arena.qnames",
+            SectionKind::ARENA_METAS => "arena.metas",
+            SectionKind::ARENA_REGIONS => "arena.regions",
             SectionKind::DEFINITION_INDEX => "definition-index",
             SectionKind::DEFINITION_BLOB => "definition-blob",
             SectionKind::SIG_SECTIONS => "sig.sections",
@@ -292,6 +306,15 @@ impl ImageBuilder {
         if !body.is_empty() {
             self.push(kind, body);
         }
+    }
+
+    /// Hand back the sections, so that a caller assembling a larger image can
+    /// record a checksum for each before pushing it on.
+    pub fn into_sections(self) -> Vec<(SectionKind, Vec<u8>)> {
+        self.sections
+            .into_iter()
+            .map(|(k, _, body)| (k, body))
+            .collect()
     }
 
     /// Lay the file out.
