@@ -59,7 +59,11 @@ use std::collections::BTreeMap;
 ///
 /// Deviation: upstream this is the `MonadError DeclarationException` of the
 /// `Nice` monad.
-pub type NiceResult<T> = Result<T, DeclarationException>;
+/// Boxed deliberately.  `DeclarationException` is >=648 bytes, so an
+/// unboxed `Err` variant makes every `Ok` return from the nicifier move that
+/// much -- clippy flags it 73 times across this module.  Errors here are rare
+/// and cold; the `Ok` path is the whole nicifier.
+pub type NiceResult<T> = Result<T, Box<DeclarationException>>;
 
 /// Nicifier parameters (`NiceEnv`).
 #[derive(Clone, Debug, Default)]
@@ -216,11 +220,11 @@ impl Nice {
             },
         );
         if let Some(y) = previous {
-            return Err(self.exception(if !x.is_no_name() {
+            return Err(Box::new(self.exception(if !x.is_no_name() {
                 DeclarationException_::DuplicateDefinition(x, y.range)
             } else {
                 DeclarationException_::DuplicateAnonDeclaration(r, y.range)
-            }));
+            })));
         }
         Ok(x_)
     }
@@ -277,13 +281,13 @@ impl Nice {
         if let Some(xs) =
             List1::from_iter_checked(self.state.lone_sigs.values().map(|s| s.name.clone()))
         {
-            return Err(
+            return Err(Box::new(
                 self.exception(DeclarationException_::DisallowedInterleavedMutual(
                     r,
                     why.to_owned(),
                     xs,
                 )),
-            );
+            ));
         }
         Ok(())
     }
@@ -394,7 +398,7 @@ impl Nice {
     /// `declarationException`.
     #[track_caller]
     pub fn declaration_exception<T>(&self, e: DeclarationException_) -> NiceResult<T> {
-        Err(DeclarationException::new(e))
+        Err(Box::new(DeclarationException::new(e)))
     }
 
     /// `declarationWarning`.

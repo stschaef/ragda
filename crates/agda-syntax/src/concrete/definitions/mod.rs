@@ -114,9 +114,9 @@ fn combine2_termination_checks(
         TerminationMeasure,
     };
     let failure = |r: &Range| -> NiceResult<TerminationCheck> {
-        Err(DeclarationException::new(
+        Err(Box::new(DeclarationException::new(
             DeclarationException_::InvalidMeasureMutual(r.clone()),
-        ))
+        )))
     };
     Ok(match (tc, tc2) {
         (TCheck, tc2) => tc2,
