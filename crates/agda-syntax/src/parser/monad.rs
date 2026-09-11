@@ -320,7 +320,11 @@ impl std::fmt::Display for ParseError {
 impl std::error::Error for ParseError {}
 
 /// Warnings for parsing.
-#[derive(Clone, PartialEq, Debug)]
+///
+/// `Eq` as well as `PartialEq` because `ScopeWarning::Parse` wraps this and
+/// that enum is `Eq`; every payload here (`Range`, `String`, `OpenBracket`)
+/// already is.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ParseWarning {
     /// A multi-line comment spanning one or more literate text blocks; the
     /// range is that of the bigger overlapping token.

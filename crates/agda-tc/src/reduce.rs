@@ -88,7 +88,7 @@ use crate::monad::Tc;
 use crate::substitute::{apply_elims, apply_subst_term, binder_kind, cons_s, id_s, parallel_s, wk_s};
 use crate::syntax_internal::{
     Abs, AbsKind, ArgInfoId, Blocked, Blocker, ConHeadId, DummyKind, Elim, NotBlocked, QNameId,
-    SubstId, Term, TermId, Terms, Tier,
+    Sort, SortId, SubstId, Term, TermId, Terms, Tier,
 };
 use agda_syntax::common::ProjOrigin;
 use agda_syntax::literal::Literal;
@@ -281,6 +281,45 @@ pub fn instantiate(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
         limit: MAX_META_CHAIN as u32,
         call: tc.env.call.clone(),
     })))
+}
+
+/// `instance Instantiate Sort`: follow instantiated *sort* metavariables.
+///
+/// The sort counterpart of [`instantiate`], and, like it, no delta and no iota.
+/// A `MetaS` is re-read as the term `MetaV`, instantiated there — which is
+/// where the instantiation table lives — and read back as a sort.
+///
+/// # Why this has to exist separately
+///
+/// [`instantiate`] is term-shaped, so nothing was following a solved `MetaS`
+/// link. `Occurs` is the caller that makes that fatal rather than merely
+/// incomplete: `metaCheck`'s "meta is already solved" arm blocks on that meta,
+/// `updateBlocker` rewrites a blocker on a solved meta to `alwaysUnblock`, and
+/// an always-blocked constraint is re-queued *awake*, so the solver retries the
+/// same violation for ever.  See the comment in
+/// [`crate::meta_vars::occurs`]'s `step_sort`.
+pub fn instantiate_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<SortId> {
+    let Sort::MetaS(m, _) = tc.st.terms.sort(s) else {
+        return Ok(s);
+    };
+    let es: SmallVec<[Elim; 6]> = tc.st.terms.sort_spine(s).to_vec().into();
+    let t = tc.st.terms.meta_v(Tier::Scratch, m, &es);
+    let t = instantiate(tc, t)?;
+    Ok(match tc.st.terms.term(t) {
+        Term::Sort(s2) => s2,
+        Term::MetaV(m2, _) if m2 != m => {
+            let es2: SmallVec<[Elim; 6]> = tc.st.terms.spine(t).to_vec().into();
+            tc.st.terms.meta_s(Tier::Scratch, m2, &es2)
+        }
+        Term::Def(d, _) => {
+            let es2: SmallVec<[Elim; 6]> = tc.st.terms.spine(t).to_vec().into();
+            tc.st.terms.def_s(Tier::Scratch, d, &es2)
+        }
+        // Upstream has `__IMPOSSIBLE__` here.  Returning the sort unchanged is
+        // the conservative reading: it is what the caller saw before this
+        // function existed, so a surprise cannot turn into a wrong answer.
+        _ => s,
+    })
 }
 
 /// `reduceB'`: weak-head normalise, reporting what blocked (§4.5).

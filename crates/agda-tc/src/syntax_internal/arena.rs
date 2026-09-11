@@ -457,7 +457,6 @@ impl Terms {
     /// a 128-entry `varTable` in a GHC compact region aliased behind a
     /// bidirectional pattern synonym; here it falls out of §1.4 rather than
     /// being special-cased for one constructor.
-    #[track_caller]
     pub fn var(&mut self, tier: Tier, i: u32, es: &[Elim]) -> TermId {
         let (spine, spine_loose) = self.alloc_elims(tier, es);
         let loose = loose_join(i.saturating_add(1), spine_loose);
@@ -474,7 +473,6 @@ impl Terms {
     }
 
     /// `Def f es`.
-    #[track_caller]
     pub fn def(&mut self, tier: Tier, f: QNameId, es: &[Elim]) -> TermId {
         let (spine, loose) = self.alloc_elims(tier, es);
         let n = Node {
@@ -490,7 +488,6 @@ impl Terms {
     }
 
     /// `Con c ci es`.
-    #[track_caller]
     pub fn con(&mut self, tier: Tier, c: ConHeadId, ci: ConInfo, es: &[Elim]) -> TermId {
         debug_assert!(
             es.iter().all(|e| !matches!(e, Elim::Proj(..))),
@@ -511,7 +508,6 @@ impl Terms {
 
     /// `MetaV m es`.  Takes the global `MetaId` and interns it, as the node
     /// stores the four-byte handle.
-    #[track_caller]
     pub fn meta_v(&mut self, tier: Tier, m: MetaId, es: &[Elim]) -> TermId {
         let idx = self.intern_meta_id(m);
         let (spine, loose) = self.alloc_elims(tier, es);
@@ -532,7 +528,6 @@ impl Terms {
     /// The [`AbsKind`] can be chosen in O(1) from [`Terms::loose`]: a body that
     /// does not mention variable 0 can be stored as `NoAbs` after
     /// strengthening.  This constructor takes the kind the caller decided on.
-    #[track_caller]
     pub fn lam(&mut self, tier: Tier, info: ArgInfoId, b: Abs<TermId>) -> TermId {
         let body_loose = self.loose(b.body);
         let loose = match b.kind {
@@ -552,7 +547,6 @@ impl Terms {
     }
 
     /// `Lit l`.
-    #[track_caller]
     pub fn lit(&mut self, tier: Tier, l: LitId) -> TermId {
         let n = Node {
             tag: NodeTag::Lit,
@@ -567,7 +561,6 @@ impl Terms {
     }
 
     /// `Pi dom (Abs x cod)`.
-    #[track_caller]
     pub fn pi(&mut self, tier: Tier, dom: DomId, cod: Abs<Type>) -> TermId {
         let dl = self.loose_dom(dom);
         let cl = self.loose_ty(cod.body);
@@ -591,7 +584,6 @@ impl Terms {
     }
 
     /// `Sort s` as a term.
-    #[track_caller]
     pub fn sort_term(&mut self, tier: Tier, s: SortId) -> TermId {
         let loose = self.loose_sort(s);
         let n = Node {
@@ -607,7 +599,6 @@ impl Terms {
     }
 
     /// `Level l` as a term.
-    #[track_caller]
     pub fn level_term(&mut self, tier: Tier, l: LevelId) -> TermId {
         let loose = self.loose_level(l);
         let n = Node {
@@ -623,7 +614,6 @@ impl Terms {
     }
 
     /// `DontCare t`.
-    #[track_caller]
     pub fn dont_care(&mut self, tier: Tier, t: TermId) -> TermId {
         let loose = self.loose(t);
         let n = Node {
@@ -639,7 +629,6 @@ impl Terms {
     }
 
     /// `Dummy (DummyNamed s) es`.
-    #[track_caller]
     pub fn dummy(&mut self, tier: Tier, s: Symbol, es: &[Elim]) -> TermId {
         let (spine, loose) = self.alloc_elims(tier, es);
         let n = Node {
@@ -655,7 +644,6 @@ impl Terms {
     }
 
     /// `Dummy (DummyBrave t) es`.
-    #[track_caller]
     pub fn dummy_brave(&mut self, tier: Tier, t: TermId, es: &[Elim]) -> TermId {
         if tier == Tier::Persistent {
             assert!(
@@ -684,7 +672,6 @@ impl Terms {
 
 impl Terms {
     /// `Univ u l`, i.e. `Prop l` / `Set l` / `SSet l`.
-    #[track_caller]
     pub fn univ_sort(&mut self, tier: Tier, u: Univ, l: LevelId) -> SortId {
         let loose = self.loose_level(l);
         let n = Node {
@@ -700,7 +687,6 @@ impl Terms {
     }
 
     /// `Inf u k`: `Setomega_k` and friends.
-    #[track_caller]
     pub fn inf_sort(&mut self, tier: Tier, u: Univ, k: u32) -> SortId {
         let n = Node {
             tag: NodeTag::Inf,
@@ -716,7 +702,6 @@ impl Terms {
 
     /// One of the nullary sorts: `SizeUniv`, `LockUniv`, `LevelUniv`,
     /// `IntervalUniv`.
-    #[track_caller]
     pub fn nullary_sort(&mut self, tier: Tier, tag: NodeTag) -> SortId {
         assert!(
             matches!(
@@ -738,7 +723,6 @@ impl Terms {
     }
 
     /// `FunSort a b`.
-    #[track_caller]
     pub fn fun_sort(&mut self, tier: Tier, a: SortId, b: SortId) -> SortId {
         let loose = loose_join(self.loose_sort(a), self.loose_sort(b));
         let n = Node {
@@ -754,7 +738,6 @@ impl Terms {
     }
 
     /// `UnivSort s`.
-    #[track_caller]
     pub fn univ_sort_of(&mut self, tier: Tier, s: SortId) -> SortId {
         let loose = self.loose_sort(s);
         let n = Node {
@@ -770,7 +753,6 @@ impl Terms {
     }
 
     /// `PiSort dom s (Abs x s')`.
-    #[track_caller]
     pub fn pi_sort(&mut self, tier: Tier, dom: DomId, s: SortId, cod: Abs<SortId>) -> SortId {
         let cl = self.loose_sort(cod.body);
         let loose = loose_join(
@@ -793,7 +775,6 @@ impl Terms {
     }
 
     /// `MetaS m es`.
-    #[track_caller]
     pub fn meta_s(&mut self, tier: Tier, m: MetaId, es: &[Elim]) -> SortId {
         let idx = self.intern_meta_id(m);
         let (spine, loose) = self.alloc_elims(tier, es);
@@ -810,7 +791,6 @@ impl Terms {
     }
 
     /// `DefS f es`: a postulated sort.
-    #[track_caller]
     pub fn def_s(&mut self, tier: Tier, f: QNameId, es: &[Elim]) -> SortId {
         let (spine, loose) = self.alloc_elims(tier, es);
         let n = Node {
@@ -826,7 +806,6 @@ impl Terms {
     }
 
     /// `DummyS s`.
-    #[track_caller]
     pub fn dummy_s(&mut self, tier: Tier, s: Symbol) -> SortId {
         let n = Node {
             tag: NodeTag::DummyS,
@@ -841,7 +820,6 @@ impl Terms {
     }
 
     /// `Max n ps`.
-    #[track_caller]
     pub fn max_level(&mut self, tier: Tier, constant: u32, ps: &[PlusLevel]) -> LevelId {
         let (plus, loose) = self.alloc_plus(tier, ps);
         let n = Node {
@@ -857,7 +835,6 @@ impl Terms {
     }
 
     /// The closed level `n`.
-    #[track_caller]
     pub fn closed_level(&mut self, tier: Tier, n: u32) -> LevelId {
         self.max_level(tier, n, &[])
     }

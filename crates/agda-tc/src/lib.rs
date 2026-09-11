@@ -15,6 +15,7 @@
 pub mod compiled_clause;
 pub mod constraints;
 pub mod conversion;
+pub mod coverage;
 pub mod dialect;
 pub mod free;
 pub mod meta_vars;
@@ -22,7 +23,6 @@ pub mod monad;
 pub mod patterns;
 pub mod positivity;
 pub mod pretty;
-pub mod probe;
 pub mod reduce;
 pub mod rules;
 pub mod serialise;

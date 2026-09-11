@@ -573,3 +573,56 @@ fn the_typechecker_never_reports_success() {
     assert!(stderr.starts_with(MARKER), "{stderr:?}");
     assert!(stderr.contains("typecheck:"), "{stderr:?}");
 }
+
+/* -------------------------------------------------------------------------- */
+/* parseLiterateWithComments                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// `test/Fail/MdSpanningComment.lagda.md`, verbatim, and its `.err` file,
+/// verbatim bar the path prefix the Agda test suite strips.
+///
+/// A `{- … -}` that opens in one code block and closes in another is one
+/// `TokComment` spanning the prose in between; `interleaveRanges` reports the
+/// overlap and `parseLiterateWithComments` turns it into
+/// `OverlappingTokensWarning`, which is in `errorWarnings`
+/// (`Agda.Interaction.Options.Warnings`) and therefore fatal.
+///
+/// The detection and the promotion were both ported and were never connected:
+/// `ParseWarning` had no consumer outside `agda-syntax`, so all three
+/// `*SpanningComment` cases exited 86.  This is the end-to-end check that they
+/// stay connected -- the unit tests in `parser::literate` verify the ranges,
+/// but only the process verifies that the ranges reach stdout.
+#[test]
+fn a_comment_spanning_a_literate_text_block_is_a_fatal_warning() {
+    let f = scratch_file(
+        "MdSpanningComment.lagda.md",
+        "```\n   {- The only thing in between\n```\n\n```\n      is markup -}\n```\n\n\
+         ```\n  {- a\n```\n\nThis is intermediate text.\n\n```\n  b -}\n```\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    let want = format!(
+        "{p}:2.4-6.19: error: [OverlappingTokensWarning]\n\
+         Multi-line comment spans one or more literate text blocks.\n\n\
+         {p}:10.3-16.7: error: [OverlappingTokensWarning]\n\
+         Multi-line comment spans one or more literate text blocks.\n",
+        p = f.to_str().unwrap()
+    );
+    assert_eq!(stdout, want);
+}
+
+/// The control: an ordinary comment that stays inside one code block is not an
+/// overlap, so a literate file is not rejected merely for having comments.
+#[test]
+fn a_comment_inside_one_literate_code_block_is_not_a_warning() {
+    let f = scratch_file(
+        "Contained.lagda.md",
+        "```\n{- just a comment -}\npostulate A : Set\n```\n\nprose\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(
+        !stdout.contains("OverlappingTokensWarning"),
+        "{stdout:?}"
+    );
+}

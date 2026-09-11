@@ -549,6 +549,31 @@ fn abort_var(tc: &Tc<'_>, c: &OccCtx, m: MetaId, i: u32) -> TCM<()> {
     }
 }
 
+/// `unfold`, at a sort.
+///
+/// Upstream's `instance Occurs Sort` opens with `unfold s`, which is
+/// `instantiate` under `NoUnfold` and `reduce` under `YesUnfold`.  The sort
+/// walker below had neither, and that omission is not merely a missed
+/// simplification: it is a non-termination bug.  A *solved* `MetaS` reaching
+/// `meta_check` takes its "meta is already solved" arm, which blocks on that
+/// meta; `update_blocker` then rewrites a blocker naming a solved meta to
+/// `alwaysUnblock`; and `TCState::add_constraint` files an always-blocked
+/// constraint on the **awake** queue, which the enclosing
+/// `solve_awake_constraints` drains straight back into the same violation.
+/// The loop makes no progress and allocates a fresh constraint, a fresh
+/// closure and fresh scratch nodes on every turn.
+///
+/// Measured on `test/Succeed/Issue3859b.agda` before this call existed:
+/// 1.79 M `meta_check` failures, every one of them the already-solved arm,
+/// every one reached from the sort walker, 0 from the term walker (the term
+/// walker calls `unfold_b`, which is why it never saw one).
+fn unfold_sort(tc: &mut Tc<'_>, c: &OccCtx, s: SortId) -> TCM<SortId> {
+    match c.unfold {
+        Unfold::NoUnfold => crate::reduce::instantiate_sort(tc, s),
+        Unfold::YesUnfold => Ok(*crate::conversion::sorts::reduce_sort(tc, s)?.value()),
+    }
+}
+
 fn step_sort(
     tc: &mut Tc<'_>,
     o: &mut Occ<'_>,
@@ -556,6 +581,7 @@ fn step_sort(
     ci: u32,
     c: &OccCtx,
 ) -> TCM<()> {
+    let s = unfold_sort(tc, c, s)?;
     match tc.st.terms.sort(s) {
         Sort::Univ(_, l) => {
             o.push(Item::L(l), ci);

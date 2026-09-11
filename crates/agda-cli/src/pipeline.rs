@@ -319,16 +319,21 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::Literate) {
         return o;
     }
-    let (code, layer_lines): (String, Vec<crate::dump::Line>) = match literate_ext {
-        None => (
-            contents.clone(),
-            crate::dump::whole_file_as_code_layer(&contents),
-        ),
-        Some(ext) => match literate_layers(&contents, ext, inv.agda.md_only_agda_blocks) {
-            Ok(x) => x,
-            Err(detail) => return Outcome::unsupported(Stage::Literate, detail),
-        },
-    };
+    // `layers` is `None` for a plain `.agda` file, where upstream runs no
+    // processor at all; for a `.lagda*` it is what
+    // `parseLiterateWithComments` weaves back into the token stream below.
+    let (code, layer_lines, layers): (String, Vec<crate::dump::Line>, Option<Layers>) =
+        match literate_ext {
+            None => (
+                contents.clone(),
+                crate::dump::whole_file_as_code_layer(&contents),
+                None,
+            ),
+            Some(ext) => match literate_layers(&contents, ext, inv.agda.md_only_agda_blocks) {
+                Ok((code, lines, ls)) => (code, lines, Some(ls)),
+                Err(detail) => return Outcome::unsupported(Stage::Literate, detail),
+            },
+        };
 
     if inv.ragda.dump == Some(Dump::Literate) {
         return Outcome::Ok {
@@ -351,9 +356,24 @@ pub fn run(inv: &Invocation) -> Outcome {
         Err(Lexed::Missing) => return Outcome::unsupported(Stage::Lex, LEXER_MISSING),
     };
 
+    // `parseLiterateWithComments` (`Agda.Syntax.Parser`): weave the prose
+    // layers back into the token stream and `warning $ OverlappingTokensWarning`
+    // for every comment token that swallowed one.  A `{- … -}` that opens in
+    // one code block and closes in another is a single `TokComment` spanning
+    // the prose in between, which is what `interleaveRanges` reports as an
+    // overlap.  `OverlappingTokensWarning` is in `errorWarnings`, so these are
+    // fatal; they are collected here and handed to `fatal_warnings` below
+    // alongside the scope checker's, because upstream has one warning set and
+    // one `getAllWarnings`.
+    let parse_warnings = literate_overlaps(&tokens, layers.as_ref(), abs);
+
     if inv.ragda.dump == Some(Dump::Tokens) {
         return Outcome::Ok {
-            stdout: crate::dump::render(Dump::Tokens.flag(), file, &tokens),
+            stdout: crate::dump::render(
+                Dump::Tokens.flag(),
+                file,
+                &token_lines(&tokens),
+            ),
         };
     }
 
@@ -445,7 +465,7 @@ pub fn run(inv: &Invocation) -> Outcome {
     // every `SafeFlag*` warnings; `errorWarnings` is what makes them fatal.
     // Until this was wired, `crate::dump` printed "N scope warning(s), not
     // rendered by this build" and the pipeline carried on.
-    if let Some(o) = fatal_warnings(inv, &checked) {
+    if let Some(o) = fatal_warnings(inv, &parse_warnings, &checked) {
         return o;
     }
 
@@ -540,9 +560,18 @@ fn unloadable_imports(c: &NoChecked) -> Option<Outcome> {
 /// The collected warnings that `errorWarnings` makes fatal, rendered as Agda
 /// renders them: one `RANGE: error: [Name]` block each, blank line separated,
 /// in the order they were raised.
+///
+/// The parse warnings come first, as they do upstream: `parseSource` runs
+/// before `checkDecls`, and `getAllWarnings` reports what is in the state in
+/// the order it went in.
 #[cfg(feature = "scope")]
-fn fatal_warnings(inv: &Invocation, c: &Checked) -> Option<Outcome> {
-    let fatal = crate::warnings::fatal(&c.warnings, inv.agda.pragma_options.warn_to_error);
+fn fatal_warnings(
+    inv: &Invocation,
+    parse: &[agda_syntax::scope::monad::ScopeWarning],
+    c: &Checked,
+) -> Option<Outcome> {
+    let all: Vec<_> = parse.iter().chain(c.warnings.iter()).cloned().collect();
+    let fatal = crate::warnings::fatal(&all, inv.agda.pragma_options.warn_to_error);
     if fatal.is_empty() {
         return None;
     }
@@ -561,7 +590,7 @@ fn fatal_warnings(inv: &Invocation, c: &Checked) -> Option<Outcome> {
 }
 
 #[cfg(not(feature = "scope"))]
-fn fatal_warnings(_inv: &Invocation, c: &NoChecked) -> Option<Outcome> {
+fn fatal_warnings(_inv: &Invocation, _parse: &[ParseWarn], c: &NoChecked) -> Option<Outcome> {
     match *c {}
 }
 
@@ -918,7 +947,7 @@ fn literate_layers(
     contents: &str,
     ext: &str,
     md_only_agda_blocks: bool,
-) -> Result<(String, Vec<crate::dump::Line>), &'static str> {
+) -> Result<(String, Vec<crate::dump::Line>, Layers), &'static str> {
     use agda_syntax::parser::literate;
     use agda_syntax::position::Position;
 
@@ -936,7 +965,9 @@ fn literate_layers(
         .enumerate()
         .map(|(i, l)| crate::dump::layer_line(i, l))
         .collect();
-    Ok((literate::illiterate(&layers), lines))
+    // The layers themselves go back to the caller as well as their rendering:
+    // `parseLiterateWithComments` needs them, not their dump lines.
+    Ok((literate::illiterate(&layers), lines, layers))
 }
 
 #[cfg(not(feature = "literate"))]
@@ -944,9 +975,22 @@ fn literate_layers(
     _contents: &str,
     _ext: &str,
     _md_only_agda_blocks: bool,
-) -> Result<(String, Vec<crate::dump::Line>), &'static str> {
+) -> Result<(String, Vec<crate::dump::Line>, Layers), &'static str> {
     Err(LITERATE_MISSING)
 }
+
+/// The literate layers of the input, as `literateProcessors` produced them.
+///
+/// Uninhabited without the `literate` feature, where [`literate_layers`]
+/// always fails, so the `Some` arm of the caller's `match` is statically dead.
+#[cfg(feature = "literate")]
+type Layers = Vec<agda_syntax::parser::literate::Layer>;
+
+#[cfg(not(feature = "literate"))]
+type Layers = NoLayers;
+
+#[cfg(not(feature = "literate"))]
+pub enum NoLayers {}
 
 /// Register the input file with `agda_syntax::position`'s file registry, so
 /// that every range printed afterwards names it.
@@ -989,9 +1033,11 @@ fn src_file(file: AbsolutePath) -> agda_syntax::position::SrcFile {
 /// as `TokTeX`/`TokMarkup` tokens via `interleaveRanges`.  We lex the
 /// illiterated code only, so a `.lagda*` dump has the code tokens with their
 /// real positions but none of the surrounding prose.  `--dump-literate` shows
-/// the layers; joining the two needs `interleaveRanges`, which is not ported.
+/// the layers.  Only the *warning* half of `parseLiterateWithComments` is
+/// wired up, in [`literate_overlaps`]; the woven token stream it also returns
+/// has no consumer, because nothing downstream reads `TokTeX`/`TokMarkup`.
 #[cfg(feature = "lexer")]
-fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> {
+fn lex(code: &str, file: AbsolutePath) -> Result<Tokens, Lexed> {
     use agda_syntax::parser::grammar::tokens_parser;
     use agda_syntax::parser::lexer::Lexer;
     use agda_syntax::parser::monad::ParseFlags;
@@ -999,20 +1045,118 @@ fn lex(code: &str, file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> 
     let flags = ParseFlags {
         keep_comments: true,
     };
-    match tokens_parser(Lexer::new(src_file(file), code, flags)) {
-        Ok(tokens) => Ok(tokens
-            .iter()
-            .enumerate()
-            .map(|(i, t)| crate::dump::token_line(i, t))
-            .collect()),
-        Err(e) => Err(Lexed::Rendered(e.to_string())),
-    }
+    tokens_parser(Lexer::new(src_file(file), code, flags))
+        .map_err(|e| Lexed::Rendered(e.to_string()))
 }
 
 #[cfg(not(feature = "lexer"))]
-fn lex(_code: &str, _file: AbsolutePath) -> Result<Vec<crate::dump::Line>, Lexed> {
+fn lex(_code: &str, _file: AbsolutePath) -> Result<Tokens, Lexed> {
     Err(Lexed::Missing)
 }
+
+/// The token stream `tokensParser` produces.
+///
+/// Uninhabited without the `lexer` feature, where [`lex`] always fails.
+#[cfg(feature = "lexer")]
+type Tokens = Vec<agda_syntax::parser::tokens::Token>;
+
+#[cfg(not(feature = "lexer"))]
+type Tokens = NoTokens;
+
+#[cfg(not(feature = "lexer"))]
+pub enum NoTokens {}
+
+/// `--dump-tokens`' rendering, split out of [`lex`] because the token stream
+/// itself now has a second consumer.
+#[cfg(feature = "lexer")]
+fn token_lines(tokens: &Tokens) -> Vec<crate::dump::Line> {
+    tokens
+        .iter()
+        .enumerate()
+        .map(|(i, t)| crate::dump::token_line(i, t))
+        .collect()
+}
+
+#[cfg(not(feature = "lexer"))]
+fn token_lines(tokens: &Tokens) -> Vec<crate::dump::Line> {
+    match *tokens {}
+}
+
+/// The `warning $ OverlappingTokensWarning` half of `parseLiterateWithComments`
+/// (`Agda.Syntax.Parser`):
+///
+/// ```haskell
+/// let (terms, overlaps) = interleaveRanges (map Left code) (map Right literate)
+/// forM_ (map fst overlaps) $ \c ->
+///   warning $ OverlappingTokensWarning { warnRange = f <$ getRangeWithoutFile c }
+/// ```
+///
+/// `code` here is the already-lexed illiterated source, which [`lex`] produced
+/// with `parseKeepComments = True` — `tokensParser`'s own `parseFlags`, and
+/// the reason a `{- … -}` straddling two code blocks survives as one
+/// `TokComment` whose interval covers the prose in between.  That is the
+/// overlap; `OverlappingTokensWarning` is in `errorWarnings`
+/// (`Agda.Interaction.Options.Warnings`), so it is fatal, and
+/// `test/Fail/{Md,RsT,TeX}SpanningComment` are the three cases.
+///
+/// Empty for a non-literate file, where upstream runs no processor and
+/// `parseLiterateWithComments` is never reached.
+///
+/// The woven token stream is dropped: nothing downstream of here reads
+/// `TokTeX`/`TokMarkup`, and the parse stage re-lexes the illiterated code
+/// with `moduleParser`'s own flags anyway.
+#[cfg(all(feature = "lexer", feature = "literate", feature = "scope"))]
+fn literate_overlaps(
+    tokens: &Tokens,
+    layers: Option<&Layers>,
+    file: AbsolutePath,
+) -> Vec<ParseWarn> {
+    use agda_syntax::parser::literate::interleave_literate_tokens;
+    use agda_syntax::parser::monad::ParseWarning;
+    use agda_syntax::position::Range;
+    use agda_syntax::scope::monad::ScopeWarning;
+
+    let Some(layers) = layers else {
+        return Vec::new();
+    };
+    let (_woven, overlaps) = interleave_literate_tokens(tokens.clone(), layers);
+    if overlaps.is_empty() {
+        return Vec::new();
+    }
+    // `warnRange = f <$ getRangeWithoutFile c`.  `interleaveRanges` compares
+    // ranges without their file and this port's `Token`/`Layer` ranges carry
+    // `SrcFile::NONE` accordingly, so the file has to be put back or the
+    // warning prints with no `FILE:LINE.COL-LINE.COL:` header at all — which
+    // is how `MdSpanningComment` first came out: right text, right exit code,
+    // no location.
+    let f = src_file(file);
+    overlaps
+        .into_iter()
+        .map(|r| {
+            let range = Range::from_intervals(f, r.intervals().to_vec());
+            ScopeWarning::Parse(Box::new(ParseWarning::OverlappingTokensWarning { range }))
+        })
+        .collect()
+}
+
+#[cfg(not(all(feature = "lexer", feature = "literate", feature = "scope")))]
+fn literate_overlaps(
+    _tokens: &Tokens,
+    _layers: Option<&Layers>,
+    _file: AbsolutePath,
+) -> Vec<ParseWarn> {
+    Vec::new()
+}
+
+/// The warning type [`fatal_warnings`] consumes: upstream's `Warning`, of
+/// which both `ParseWarning` and the scope checker's constructors are arms.
+#[cfg(feature = "scope")]
+type ParseWarn = agda_syntax::scope::monad::ScopeWarning;
+
+/// Without the scope checker there is no warning sink at all, so the vector is
+/// always empty and its element type uninhabited.
+#[cfg(not(feature = "scope"))]
+pub enum ParseWarn {}
 
 /// Parse the whole file: `parseFile moduleParser`.
 ///

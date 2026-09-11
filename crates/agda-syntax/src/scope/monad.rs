@@ -529,6 +529,20 @@ pub enum ScopeWarning {
     /// `AbstractInLetBindings` etc.: a construct that is legal but useless
     /// where it is written.
     Useless(Range, &'static str),
+    /// `Warning.ParseWarning` (`Agda.TypeChecking.Monad.Base`, the `Warning`
+    /// data type; `warningName` dispatches to `parseWarningName` for it).
+    ///
+    /// A warning raised by the lexer or the parser rather than by the scope
+    /// checker, carried here because this enum is what the driver's
+    /// `getAllWarnings`/`classifyWarnings` step reads — upstream both kinds
+    /// are constructors of the one `Warning` type and reach `errorWarnings`
+    /// through the one `warningName`.  Without this arm nothing outside
+    /// `crate::parser` could ever consume a [`ParseWarning`], and
+    /// `OverlappingTokensWarning` — a member of `errorWarnings` — was
+    /// detected and then dropped.
+    ///
+    /// [`ParseWarning`]: crate::parser::monad::ParseWarning
+    Parse(Box<crate::parser::monad::ParseWarning>),
 }
 
 /// `ScopeM`'s result type: `TCM a` restricted to what the scope checker can do.

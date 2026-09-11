@@ -94,6 +94,15 @@ pub fn named(w: &ScopeWarning) -> Named {
             range: r.clone(),
             message: String::new(),
         },
+        // `warningName (ParseWarning pw) = parseWarningName pw`
+        // (`Agda.TypeChecking.Monad.Base`).  `ParseWarning`'s `Display` is
+        // upstream's `Pretty ParseWarning`, which prints the body without the
+        // range, exactly as the `RANGE: error: [Name]` header wants.
+        ScopeWarning::Parse(p) => Named {
+            name: p.warning_name(),
+            range: p.range(),
+            message: p.to_string(),
+        },
     }
 }
 
@@ -131,46 +140,99 @@ fn fixity_named(f: &agda_syntax::concrete::fixity::FixityWarning) -> (&'static s
     }
 }
 
-/// Warnings that are in `errorWarnings` upstream but that **this build raises
-/// where Agda does not**, and so must not be promoted yet.
-///
-/// Promoting a warning is only sound if the warning is.  Both of these come
-/// from `ConcreteToAbstract`'s `Expr::HiddenArg`/`Expr::InstanceArg` cases,
-/// which fire on *any* `{…}` the expression translator meets — including the
-/// named arguments of a module application, `open IOTree {R = λ _ → ⊤}`,
-/// which is a hidden argument squarely *in* argument position.
-///
-/// Measured over `~/agda/test/Succeed`, which Agda accepts in full: promoting
-/// them rejected **32 valid files** (23 `InstanceNotInArgumentPosition`, 9
-/// `HiddenNotInArgumentPosition`), among them `Issue1551`, `Issue394` and
-/// `EraseRecordParameters`.  Against that, over all 1850 `test/Fail` cases it
-/// bought **9 rejections of which 8 are for the wrong reason** — their
-/// goldens say `InstanceNoCandidate` or `UnsolvedConstraints`, not this —
-/// leaving exactly one case, `Issue4880`, where the tag is right.
-///
-/// Thirty-two wrong answers for one right one is not a trade; and a wrong
-/// answer that carries an Agda `ErrorName` is the specific thing
-/// `crate::pipeline`'s contract says must never be produced.  **Delete this
-/// list when the two call sites in `concrete_to_abstract.rs` learn about
-/// argument position** — there is an interface request to that effect.
-#[cfg(feature = "warnings")]
-const UNRELIABLE: &[&str] = &["HiddenNotInArgumentPosition", "InstanceNotInArgumentPosition"];
+// `HiddenNotInArgumentPosition` and `InstanceNotInArgumentPosition` used to be
+// suppressed here by an `UNRELIABLE` list, and are not any more.
+//
+// Both are in upstream's `errorWarnings`, under the heading "Recoverable
+// scope-checking errors" (`Agda.Interaction.Options.Warnings:210-211`), so
+// suppressing them was a deliberate unsoundness: this build raised them where
+// Agda does not.  `ConcreteToAbstract`'s `Expr::HiddenArg`/`Expr::InstanceArg`
+// cases fire on *any* `{…}` the expression translator meets, and the arguments
+// of a module application — `open IOTree {R = λ _ → ⊤}` — used to reach them,
+// because this port skipped `parseArguments` (`Concrete/Operators.hs:931`),
+// whose `go`/`mkArg` is what turns a `C.HiddenArg` into a hidden `NamedArg`.
+// Promoting them then cost **32 valid `test/Succeed` files** (23
+// `InstanceNotInArgumentPosition`, 9 `HiddenNotInArgumentPosition`).
+//
+// `to_abstract_module_application` now runs `parseArguments`, and the
+// suppression was re-measured rather than deleted on the strength of that.  A
+// `--dump-ast` sweep of all 1994 `test/Succeed` cases (432 of which report
+// scope warnings at all) finds **zero** raising either name, and of all 1849
+// `test/Fail` cases exactly one does — `Issue4880`, whose `.err` is two
+// `[HiddenNotInArgumentPosition]` blocks at 7.9-14 and 9.9-14.  So the list
+// bought nothing and cost one correct rejection, and it is gone.
+//
+// What is still missing is the *body*: `ScopeWarning::Useless` carries only a
+// range and a name, so the block prints with an empty message where upstream
+// prints "`{A}` cannot appear by itself…" (`prettyWarning`, which needs the
+// offending expression).  The name and the range are right; the prose is not
+// there yet.
 
 /// The warnings in `warns` that `errorWarnings` makes fatal, in the order
-/// they were raised.
+/// they were raised, with duplicates removed.
 ///
 /// `warn_to_error` is `-Werror`/`--warning=error`: it promotes *every*
 /// warning, not just this set, which is what upstream's
 /// `warningsToError`/`classifyWarnings` does with `optWarningMode`.
+///
+/// # Deduplication
+///
+/// Upstream's warning sink is a **set**: `addWarning` is
+/// `stTCWarnings `modifyTCLens` Set.insert tcwarn`
+/// (`Agda/TypeChecking/Warnings.hs:85`), so raising the same warning twice
+/// prints it once.  [`ScopeM::warn`] pushes to a `Vec`, and it does raise some
+/// twice — a warning from inside a record field's *type* comes out once per
+/// scope-checking pass over the record, which `--dump-ast` on
+/// `record R : Set₁ where field g : {T}` reports as two.  Left alone that is a
+/// doubled block in a `.err` transcript.
+///
+/// This is deduplicated **here**, at the reporting boundary, and not by giving
+/// `ScopeM::warn` a `contains()` guard:
+///
+/// * the guard would run a derived `PartialEq` over a boxed
+///   `DeclarationWarning` once per already-collected warning, on a list whose
+///   length is user-controlled — `Issue3983` alone raises twelve.  Here `n` is
+///   the number of *fatal* warnings in a file that is about to be rejected,
+///   which is a handful, and the comparison is over three small rendered
+///   fields rather than a syntax tree;
+/// * a `BTreeSet` in the sink would reorder the report, as upstream's does.
+///   Keeping first-occurrence order changes nothing about the order.
+///
+/// The key is the rendered triple — name, range, message — because that is
+/// exactly what distinguishes two blocks of output: two warnings that agree on
+/// all three print identical text, so dropping the second cannot lose
+/// information.  It is *weaker* than upstream's `Ord TCWarning`, which also
+/// compares the payload; the direction of the difference is that we may merge
+/// two warnings upstream would print twice, and that can only happen when the
+/// two are indistinguishable in print.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's set is ordered by `Ord TCWarning`, so its report is in that
+/// order and not in the order the warnings were raised.  This one is in the
+/// order they were raised, which is *not* source order either: the nicifier
+/// walks declaration groups, so `Fail/Issue3983` reports lines 14, 20, 26, 37,
+/// 43, 49 and only then 8, 31, 55, 61, 68, 73.  Port `Ord TCWarning` before
+/// trusting the *order* of a multi-warning golden; only the content and the
+/// count are matched here.
+///
+/// Measured, so that the next reader does not have to: over all 1849
+/// `~/agda/test/Fail` cases this dedup removes **nothing** — every repeat
+/// there (`Issue3983` x12, `Issue2880` x3, `Issue2250-2` x3, `Issue5558` x2,
+/// `ModuleInMutual` x2, `Issue4880` x2) is at a distinct range.  The path it
+/// does fire on is the record one above, which only became reachable when
+/// `HiddenNotInArgumentPosition` stopped being suppressed.
+///
+/// [`ScopeM::warn`]: agda_syntax::scope::monad::ScopeM::warn
 #[cfg(feature = "warnings")]
 pub fn fatal(warns: &[ScopeWarning], warn_to_error: bool) -> Vec<Named> {
     use agda_driver::interaction::options::warnings::{error_warnings, WarningName};
 
     let set = error_warnings();
+    let mut seen: Vec<(&'static str, Range, String)> = Vec::new();
     warns
         .iter()
         .map(named)
-        .filter(|n| !UNRELIABLE.contains(&n.name))
         .filter(|n| match WarningName::from_str(n.name) {
             Some(w) => warn_to_error || set.contains(&w),
             // A name with no `WarningName` is not in any set, so it cannot be
@@ -178,6 +240,16 @@ pub fn fatal(warns: &[ScopeWarning], warn_to_error: bool) -> Vec<Named> {
             // because upstream's `-Werror` is about the warning mode and not
             // about the name.  See `unclassified`.
             None => warn_to_error,
+        })
+        // `Set.insert`: keep the first of any set of indistinguishable ones.
+        .filter(|n| {
+            let key = (n.name, n.range.clone(), n.message.clone());
+            if seen.contains(&key) {
+                false
+            } else {
+                seen.push(key);
+                true
+            }
         })
         .collect()
 }
@@ -216,7 +288,65 @@ pub fn unclassified(_warns: &[ScopeWarning]) -> Vec<&'static str> {
 #[cfg(test)]
 #[cfg(feature = "warnings")]
 mod tests {
+    use super::*;
     use agda_driver::interaction::options::warnings::{error_warnings, WarningName};
+
+    /// A one-interval range in a registered file, so that `Named::range`
+    /// round-trips and two warnings can be given the *same* range.
+    fn at(start: u32, end: u32) -> Range {
+        use agda_syntax::position::{Interval, Position, RangeFile, SrcFile};
+        let f = SrcFile::register(RangeFile {
+            path: agda_utils::AbsolutePath::new("/tmp/warnings-test.agda").expect("absolute"),
+            name: None,
+        });
+        Range::interval(
+            f,
+            Interval::new(Position::new(start, 1, start), Position::new(end, 1, end)),
+        )
+    }
+
+    fn overlapping(r: Range) -> ScopeWarning {
+        use agda_syntax::parser::monad::ParseWarning;
+        ScopeWarning::Parse(Box::new(ParseWarning::OverlappingTokensWarning { range: r }))
+    }
+
+    /// `Warning.ParseWarning` reaches `errorWarnings` through
+    /// `parseWarningName`.  Before this arm existed, `ParseWarning` had no
+    /// consumer outside `agda-syntax` at all, and `OverlappingTokensWarning`
+    /// — which *is* in the set — could be detected and never reported.
+    #[test]
+    fn a_parse_warning_is_named_located_and_promoted() {
+        let w = overlapping(at(3, 9));
+        let n = named(&w);
+        assert_eq!(n.name, "OverlappingTokensWarning");
+        assert_eq!(n.range, at(3, 9));
+        assert_eq!(
+            n.message,
+            "Multi-line comment spans one or more literate text blocks."
+        );
+        assert_eq!(fatal(std::slice::from_ref(&w), false).len(), 1);
+    }
+
+    /// `Set.insert` (`Agda/TypeChecking/Warnings.hs:85`): the same warning
+    /// raised twice is reported once.  The record scope-checker does raise
+    /// warnings from a field's type twice, so this is not hypothetical.
+    #[test]
+    fn an_identical_warning_raised_twice_is_reported_once() {
+        let ws = vec![overlapping(at(3, 9)), overlapping(at(3, 9))];
+        assert_eq!(fatal(&ws, false).len(), 1);
+    }
+
+    /// And two warnings that differ only in *where* they are stay two: the
+    /// dedup key is the whole rendered block, not the name.  Both goldens for
+    /// `MdSpanningComment` are `OverlappingTokensWarning`.
+    #[test]
+    fn two_warnings_at_different_ranges_both_survive() {
+        let ws = vec![overlapping(at(3, 9)), overlapping(at(20, 40))];
+        let f = fatal(&ws, false);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].range, at(3, 9));
+        assert_eq!(f[1].range, at(20, 40), "first-occurrence order is kept");
+    }
 
     /// Every name this crate can produce has to resolve to a `WarningName`,
     /// or the promotion silently does not happen for it.  The names come from

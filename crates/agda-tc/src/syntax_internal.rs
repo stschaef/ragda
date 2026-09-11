@@ -2300,7 +2300,6 @@ impl Terms {
     /// and it is where the persistent-child invariant is enforced.
     #[track_caller]
     pub(crate) fn alloc(&mut self, tier: Tier, n: Node, loose: u32) -> u32 {
-        crate::probe::hit(std::panic::Location::caller());
         match tier {
             Tier::Persistent => {
                 // The invariant that makes §8 risk 1 unreachable: nothing

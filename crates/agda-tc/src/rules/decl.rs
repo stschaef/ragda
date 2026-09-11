@@ -254,10 +254,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         // `A.ScopedDecl scope ds -> none $ setScope scope >> mapM_ checkDeclCached ds`.
         // `setScope` is a no-op here: `ScopeInfo` is the front end's and the
         // rules never consult it (name resolution already happened).
-        a::Declaration::ScopedDecl(s) => {
-            let ds: Vec<a::Declaration> = s.decls.clone().into_vec();
-            check_decls(tc, &ds)
-        }
+        a::Declaration::ScopedDecl(s) => check_decls(tc, s.decls.as_slice()),
         a::Declaration::Mutual(m) => check_mutual(tc, m),
 
         // `A.Axiom{} -> meta $ checkTypeSignature d`.
@@ -461,8 +458,7 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> T
 /// is upstream's order: the block's metas are given their last chance to be
 /// solved before the positivity checker looks at the types.
 pub fn check_mutual(tc: &mut Tc<'_>, m: &a::decl::Mutual) -> TCM<()> {
-    let ds: Vec<a::Declaration> = m.decls.clone().into_vec();
-    check_mutual_block(tc, m.info.positivity_check, &ds)
+    check_mutual_block(tc, m.info.positivity_check, m.decls.as_slice())
 }
 
 /// The body of [`check_mutual`], shared with the synthesised singleton block

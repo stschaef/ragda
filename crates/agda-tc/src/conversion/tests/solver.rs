@@ -220,3 +220,59 @@ fn an_unknown_head_blocks_on_its_name() {
             if *b == Blocker::UnblockOnDef(QNameId(99))
     ));
 }
+
+/// Regression, `test/Succeed/Issue3859b.agda`: a **solved** sort metavariable
+/// must never reach `metaCheck`, because `metaCheck`'s "meta is already
+/// solved" arm blocks on it — and a blocker naming a solved meta is not a
+/// blocker at all.
+///
+/// The chain, each link measured rather than assumed: `update_blocker`
+/// rewrites a blocker on a solved meta to `alwaysUnblock`;
+/// `TCState::add_constraint` files an always-blocked constraint on the
+/// **awake** queue; and the enclosing `solve_awake_constraints` drains it
+/// straight back into the same violation.  No progress, and one fresh
+/// constraint, closure and batch of scratch nodes per turn: 6.5 GiB and a
+/// 120 s timeout on a sixteen-line file.
+///
+/// Upstream never gets there, because `instance Occurs Sort` opens with
+/// `unfold s` (`instantiate` under `NoUnfold`).  `occurs::unfold_sort` is that
+/// call, and this is what pins it.  The irrelevant modality below is what
+/// makes `metaCheck` look past its early `moreUsableModality` exit, which is
+/// the configuration the failing file reached.
+#[test]
+fn a_solved_sort_meta_never_reaches_meta_check() {
+    let mut fx = fix();
+    let s0 = fx.set(0);
+    let ty = fx.ty_set0;
+    let mut tc = fx.tc();
+    let (m, _) = new_meta(&mut tc, ty);
+
+    let sm = crate::meta_vars::new_sort_meta(&mut tc).unwrap();
+    let crate::syntax_internal::Sort::MetaS(ms, _) = tc.st.terms.sort(sm) else {
+        panic!("new_sort_meta must produce a MetaS");
+    };
+    sorts::equal_sort(&mut tc, sm, s0).unwrap();
+    assert!(!tc.st.is_open_meta(ms), "?s := Set 0 must have been recorded");
+
+    let mut md = agda_syntax::common::default_modality();
+    md.relevance = agda_syntax::common::irrelevant();
+    tc.st.set_meta_modality(ms, md);
+
+    // The candidate solution still *spells* `?s`: `instantiate` is term-shaped
+    // and never looked inside a `Sort` node, so the occurs walker is the first
+    // thing that sees it.
+    let v = tc.st.terms.sort_term(Tier::Scratch, sm);
+    let xs = crate::free::free_var_map(&tc.st.terms, &Vec::<crate::syntax_internal::Elim>::new());
+    match crate::meta_vars::occurs::occurs_check(&mut tc, m, &xs, v) {
+        Ok(_) => {}
+        Err(crate::monad::base::TCErr::PatternErr(b)) => {
+            let after = crate::constraints::update_blocker(&mut tc, b.clone()).unwrap();
+            assert!(
+                !after.is_always(),
+                "the occurs check blocked on {b:?}; update_blocker collapses that to \
+                 {after:?}, and an always-blocked constraint is re-queued awake for ever"
+            );
+        }
+        Err(e) => panic!("unexpected error: {e:?}"),
+    }
+}
