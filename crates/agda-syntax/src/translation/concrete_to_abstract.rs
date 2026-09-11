@@ -1,0 +1,3365 @@
+//! Mirrors `Agda.Syntax.Translation.ConcreteToAbstract`: the scope checker
+//! proper.
+//!
+//! This is the stage between the parser and the type checker.  It takes the
+//! [`crate::concrete`] syntax the parser produced, resolves every name against
+//! the scope, runs the mixfix operator parser now that the notations *are*
+//! known, and produces [`crate::abstract_syntax`].
+//!
+//! # Entry points
+//!
+//! * [`scope_check_module`] — a whole file: `Agda.Syntax.Concrete.Module` in,
+//!   [`TopLevelInfo`] out.  This is `instance ToAbstract (TopLevel
+//!   [C.Declaration])` upstream.
+//! * [`scope_check_declarations`] — a declaration block, nicified first.
+//! * [`to_abstract_expr`] — a single expression, for the interaction layer.
+//!
+//! # Deviation from the Haskell original: functions, not a class
+//!
+//! Upstream is one class,
+//!
+//! ```haskell
+//! class ToAbstract c where
+//!   type AbsOfCon c
+//!   toAbstract :: c -> ScopeM (AbsOfCon c)
+//! ```
+//!
+//! with ~40 instances, several of them on `newtype` wrappers (`OldQName`,
+//! `NewName`, `PatName`, `NewModuleName`, …) that exist only to pick a
+//! different instance for the same underlying type.  A Rust trait with an
+//! associated type would reproduce that faithfully but would also reproduce
+//! the wrappers, so each conversion is a plain function named after the
+//! instance it comes from: `old_qname`, `new_name`, `pat_name`,
+//! `new_module_name`.  The instances on the *syntactic* types keep the type's
+//! name: [`to_abstract_expr`], [`to_abstract_pattern`], `to_abstract_decl`.
+//!
+//! # Coverage
+//!
+//! `ConcreteToAbstract.hs` is 4219 lines and this is not all of it.  What is
+//! *not* handled produces [`ScopeError::Unsupported`] with a short reason —
+//! never a wrong answer and never a panic — so a corpus sweep can count
+//! exactly what is missing.  The measurement is
+//! `tests::the_scope_checker_survives_the_succeed_corpus`.
+//!
+//! Handled: modules and sections, `import`/`open` with directives, `data` and
+//! `record` (signatures, definitions, constructors, fields, the
+//! `R.constructor` pseudo-name), `postulate`, `primitive`, type signatures,
+//! function clauses with `with`, `rewrite`, copatterns, `where` blocks, dot
+//! patterns, pattern synonyms, `variable`, pattern lambdas, `let`, mixfix
+//! operator parsing, and the `Set₁` suffix rule.
+//!
+//! Not handled, each of them an `Unsupported` at its call site:
+//!
+//! * **Module applications** (`module M = N args`) bind the new module to the
+//!   old module's scope rather than to a fresh copy: [`ScopeM::copy_scope`] is
+//!   a stub, so the `ScopeCopyInfo` is empty.  Scope checking succeeds and
+//!   names resolve, but to the *original* `QName`s, so the type checker would
+//!   instantiate the wrong telescope.  This is the largest single gap.
+//! * **`unquoteDecl` / `unquoteDef` / `unquoteData`**, **`record where`**,
+//!   **idiom brackets**, **`do` notation**, **operator sections**, the
+//!   binding arguments of a `syntax` declaration, `..A`, and `let` bindings
+//!   that are not a single clause.
+//! * **Literal overloading** (`fromNat`/`fromNeg`/`fromString`) is not
+//!   applied: it needs the builtin table.  A literal becomes `A.Lit`, which
+//!   is what Agda produces when the builtins are not bound.
+//! * **Generalisation** binds `variable`s but does not collect them: the
+//!   `A.Generalize`'s variable set and a `GeneralizeTelescope`'s map are
+//!   always empty, because `addGeneralizable` tracks *uses* and that needs
+//!   the type checker's `stGeneralizedVars`.
+//! * **Interaction points** are not registered (there is no interaction
+//!   state here); `?` becomes an `A.QuestionMark` with id `0`.
+//! * **Pragmas** are dropped rather than scope-checked: `A.Pragma` needs the
+//!   names a `BUILTIN`/`COMPILE` mentions resolved against the builtin table.
+
+use crate::abstract_syntax as a;
+use crate::abstract_syntax::name::{
+    AbstractName, AmbiguousQName, KindOfName, ModuleName, Name, NameMetadata, QName,
+};
+use crate::common::{
+    default_arg_info, default_named_arg, unnamed, Access, Arg, Erased, Hiding, IsAbstract, KwRange,
+    Named, NamedArg, Null, ProjOrigin, WithHiding,
+};
+use crate::concrete as c;
+use crate::concrete::definitions::monad::{run_nice, Nice, NiceEnv};
+use crate::concrete::definitions::types::NiceDeclaration as ND;
+use crate::concrete::fixity::DoWarn;
+use crate::concrete::name::{IsNoName, Name as CName, QName as CQName};
+use crate::concrete::operators::{parse_application, parse_lhs, parse_pattern, parse_pattern_syn};
+use crate::fixity::{Fixity_, Precedence};
+use crate::info::{
+    default_app_info, DefInfo, ExprInfo, LHSInfo, LetInfo, MetaInfo, ModuleInfo, MutualInfo,
+    PatInfo,
+};
+use crate::position::{HasRange, Range, SetRange};
+use crate::scope::base::{BindingSource, KindsOfNames, LocalVar, LocalVars, ResolvedName, ScopeInfo};
+use crate::scope::monad::{OpenKind, ScopeError, ScopeM, ScopeResult, ScopeWarning};
+use agda_utils::List1;
+
+/* -------------------------------------------------------------------------- */
+/* The result of scope-checking a file                                        */
+/* -------------------------------------------------------------------------- */
+
+/// `TopLevelInfo`: everything a scope check of one file produces.
+#[derive(Clone, Debug)]
+pub struct TopLevelInfo {
+    /// `topLevelDecls`.
+    pub decls: Vec<a::Declaration>,
+    /// `topLevelScope`: the scope *as seen from inside* the module.
+    pub scope: ScopeInfo,
+}
+
+impl TopLevelInfo {
+    /// `topLevelModuleName`.
+    pub fn module_name(&self) -> ModuleName {
+        self.scope.current.clone()
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Entry points                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract (TopLevel src expectedMName ds)`: scope-check a whole file.
+///
+/// The file is a run of `import`/`open`/pragma declarations followed by
+/// exactly one `module` declaration; the parser guarantees the shape (it
+/// inserts the module if the user left it out).
+pub fn scope_check_module(sm: &mut ScopeM<'_>, m: &c::Module) -> ScopeResult<TopLevelInfo> {
+    let (outside, rest) = c::span_allowed_before_module(m.decls.to_vec());
+
+    let (r, erased, m0, tel, inside) = match rest.split_first() {
+        Some((c::Declaration::Module(r, d), after)) => {
+            if let Some(d2) = after.first() {
+                return Err(ScopeError::DeclarationsAfterTopLevelModule(d2.range()));
+            }
+            (
+                r.clone(),
+                d.erased.clone(),
+                d.name.clone(),
+                d.telescope.clone(),
+                d.decls.to_vec(),
+            )
+        }
+        Some((d, _)) => {
+            return Err(ScopeError::IllegalDeclarationBeforeTopLevelModule(d.range()))
+        }
+        // `__IMPOSSIBLE__` upstream: the parser inserts the module.
+        None => {
+            return Err(ScopeError::IllegalDeclarationBeforeTopLevelModule(
+                m.decls.range(),
+            ))
+        }
+    };
+
+    // If the module name is `_`, upstream reconstructs it from the file path.
+    // We do not have the path, so we use the name the parser recorded on the
+    // `Module`, which is the same thing when the parser inserted the module.
+    let name = if m0.unqualify().is_no_name() {
+        m.name.clone()
+    } else {
+        m0
+    };
+
+    // The root scope must exist before anything can be bound into it.
+    if !sm.scope.modules.contains_key(&ModuleName::none()) {
+        sm.scope
+            .modules
+            .insert(ModuleName::none(), crate::scope::base::Scope::empty());
+    }
+
+    let am = new_module_qname(sm, &name)?;
+    read_options_pragmas(sm, &m.pragmas);
+    let mut decls_before = import_primitives(sm)?;
+    decls_before.extend(scope_check_declarations(sm, outside)?);
+    let outside = decls_before;
+    let (inside_scope, inside_decl) =
+        scope_check_module_(sm, r, erased, &name, am, &tel, |sm| {
+            scope_check_declarations(sm, inside)
+        })?;
+
+    sm.scope = inside_scope.clone();
+    let mut decls = outside;
+    decls.push(inside_decl);
+    Ok(TopLevelInfo {
+        decls,
+        scope: inside_scope,
+    })
+}
+
+/// Read the top-level `OPTIONS` pragmas for the three flags that change what
+/// `importPrimitives` brings into scope.
+///
+/// Upstream this is done by the option parser before scope checking starts;
+/// here it is inline, because the option table is the type checker's.
+fn read_options_pragmas(sm: &mut ScopeM<'_>, ps: &[c::Pragma]) {
+    for p in ps {
+        let c::Pragma::OptionsPragma(_, opts) = p else {
+            continue;
+        };
+        for o in opts.iter() {
+            match o.as_str() {
+                "--prop" => sm.options.prop = true,
+                "--no-prop" => sm.options.prop = false,
+                "--two-level" => sm.options.two_level = true,
+                "--no-two-level" => sm.options.two_level = false,
+                "--no-import-sorts" => sm.options.import_sorts = false,
+                "--import-sorts" => sm.options.import_sorts = true,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `importPrimitives`: the implicit `open import Agda.Primitive using (Set)`
+/// that `--import-sorts` (on by default) prepends to every file.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream this really does go through the import machinery, so `Set` is the
+/// `Agda.Primitive.Set` of the interface file.  If the [`ImportResolver`] can
+/// supply `Agda.Primitive` we do the same.  If it cannot — a single-file check
+/// with no library path — the three sort names are bound into a synthesised
+/// `Agda.Primitive` module instead, because without them essentially no Agda
+/// file scope-checks and the stage could not be exercised at all.  The names
+/// are postulates of a module that is opened privately, exactly as the real
+/// ones are, so nothing downstream can tell the difference except that the
+/// `QName`s are local.
+///
+/// [`ImportResolver`]: crate::scope::monad::ImportResolver
+fn import_primitives(sm: &mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>> {
+    if !sm.options.import_sorts {
+        return Ok(Vec::new());
+    }
+    let prim = CQName::Qual(
+        crate::concrete::name::simple_name("Agda"),
+        Box::new(CQName::QName(crate::concrete::name::simple_name("Primitive"))),
+    );
+    let mut sorts: Vec<&str> = Vec::new();
+    if sm.options.prop {
+        sorts.push("Prop");
+    }
+    sorts.push("Set");
+    if sm.options.two_level {
+        sorts.push("SSet");
+    }
+
+    let m = match sm.imports.resolve_import(&prim)? {
+        Some(loaded) => {
+            for (mn, s) in loaded.modules {
+                sm.scope.modules.insert(mn, s);
+            }
+            loaded.name
+        }
+        None => {
+            let root = sm.current_module();
+            let am = sm.fresh_qmodule(&root, crate::concrete::name::simple_name("Primitive"));
+            sm.create_module(None, am.clone());
+            sm.with_current_module(am.clone(), |sm| {
+                for s in &sorts {
+                    let x = crate::concrete::name::simple_name(s);
+                    let y = sm.fresh_abstract_qname(Fixity_::NONE, x.clone());
+                    sm.bind_name(Access::PublicAccess, KindOfName::AxiomName, x, y)?;
+                }
+                Ok::<_, ScopeError>(())
+            })?;
+            am
+        }
+    };
+
+    let dir = c::ImportDirective {
+        range: Range::None,
+        using: crate::common::Using::Using(
+            sorts
+                .iter()
+                .map(|s| {
+                    crate::common::ImportedName::ImportedName(
+                        crate::concrete::name::simple_name(s),
+                    )
+                })
+                .collect(),
+        ),
+        hiding: Vec::new(),
+        renaming: Vec::new(),
+        public_open: None,
+    };
+    sm.open_module(
+        KwRange::empty(),
+        OpenKind::TopOpenModule,
+        Some(m),
+        &prim,
+        &dir,
+    )?;
+
+    // `canHaveSuffixTest`: record which names may be written `Set₁`.  See
+    // [`ScopeM::sort_names`] for why this is here rather than in the builtin
+    // table.
+    for s in &sorts {
+        let q = CQName::QName(crate::concrete::name::simple_name(s));
+        if let Ok(ResolvedName::DefinedName(_, d, _)) = sm.resolve_name(&q) {
+            sm.sort_names.insert(d.name);
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// `scopeCheckDeclarations`: nicify and then scope-check a declaration block.
+pub fn scope_check_declarations(
+    sm: &mut ScopeM<'_>,
+    ds: Vec<c::Declaration>,
+) -> ScopeResult<Vec<a::Declaration>> {
+    nice_decls(sm, DoWarn::DoWarn, ds, |sm, nds| {
+        let mut out = Vec::new();
+        for d in nds {
+            if let Some(d) = to_abstract_decl(sm, d)? {
+                out.push(d);
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// `niceDecls`: run the nicifier with the fixities of `ds` installed.
+fn nice_decls<A>(
+    sm: &mut ScopeM<'_>,
+    warn: DoWarn,
+    ds: Vec<c::Declaration>,
+    k: impl FnOnce(&mut ScopeM<'_>, Vec<ND>) -> ScopeResult<A>,
+) -> ScopeResult<A> {
+    let ds_for_fixities = ds.clone();
+    sm.compute_fixities_and_polarities(warn, &ds_for_fixities, move |sm| {
+        let fixs = sm.scope.fixities.clone();
+        let env = NiceEnv {
+            safe_but_not_builtin: sm.options.safe_mode,
+            checking_where: sm.env.checking_where,
+        };
+        let (result, warns) =
+            run_nice(env, |n: &mut Nice| n.nice_declarations(&fixs, ds));
+        if warn == DoWarn::DoWarn {
+            for w in warns {
+                sm.warn(ScopeWarning::Nicifier(Box::new(w)));
+            }
+        }
+        match result {
+            Err(e) => Err(ScopeError::NicifierError(Box::new(e))),
+            Ok(nds) => k(sm, nds),
+        }
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* Names                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract (NewName x)`: a fresh abstract name for a binder, bound as a
+/// local variable.
+fn new_name(sm: &mut ScopeM<'_>, b: BindingSource, x: CName) -> Name {
+    let y = sm.fresh_abstract_name_(x.clone());
+    sm.bind_variable(b, x, y.clone());
+    y
+}
+
+/// `toAbstract (NewName (BName x fx ..))`.
+fn new_bound_name(sm: &mut ScopeM<'_>, b: BindingSource, x: &c::BoundName) -> a::BindName {
+    let y = sm.fresh_abstract_name(x.fixity.clone(), x.name.clone());
+    sm.bind_variable(b, x.name.clone(), y.clone());
+    a::mk_bind_name(y)
+}
+
+/// `toAbstract (MaybeOldQName (OldQName x ns))`: resolve a name that is
+/// already in scope, or `None`.
+fn maybe_old_qname(
+    sm: &mut ScopeM<'_>,
+    x: &CQName,
+    ns: Option<&c::Set1<Name>>,
+) -> ScopeResult<Option<a::Expr>> {
+    let qx = sm.resolve_name_(KindsOfNames::all(), ns, x)?;
+    crate::scope::unused_imports::looked_up_name(&mut sm.unused_imports, x, &qx);
+    Ok(match qx {
+        ResolvedName::VarName { var, .. } => Some(a::Expr::Var(var)),
+        ResolvedName::DefinedName(_, d, suffix) => Some(name_to_expr(&d, suffix)),
+        ResolvedName::FieldName(ds) => Some(a::Expr::Proj(Box::new(a::expr::Proj {
+            origin: ProjOrigin::ProjPrefix,
+            name: AmbiguousQName::ambig_name(ds),
+        }))),
+        ResolvedName::ConstructorName(_, ds) => {
+            Some(a::Expr::Con(Box::new(AmbiguousQName::ambig_name(ds))))
+        }
+        ResolvedName::PatternSynResName(ds) => {
+            Some(a::Expr::PatternSyn(Box::new(AmbiguousQName::ambig_name(ds))))
+        }
+        ResolvedName::UnknownName => None,
+    })
+}
+
+/// `toAbstract (OldQName x ns)`: as [`maybe_old_qname`], but not in scope is
+/// an error.
+fn old_qname(
+    sm: &mut ScopeM<'_>,
+    x: &CQName,
+    ns: Option<&c::Set1<Name>>,
+) -> ScopeResult<a::Expr> {
+    maybe_old_qname(sm, x, ns)?.ok_or_else(|| ScopeError::NotInScope(x.clone()))
+}
+
+/// `nameToExpr` plus the `withSuffix` of the `MaybeOldQName` instance.
+fn name_to_expr(d: &AbstractName, suffix: a::Suffix) -> a::Expr {
+    let q = d.name.clone();
+    match d.kind {
+        KindOfName::ConName | KindOfName::CoConName => {
+            a::Expr::Con(Box::new(AmbiguousQName::unambiguous(q)))
+        }
+        KindOfName::FldName => a::Expr::Proj(Box::new(a::expr::Proj {
+            origin: ProjOrigin::ProjPrefix,
+            name: AmbiguousQName::unambiguous(q),
+        })),
+        KindOfName::PatternSynName => {
+            a::Expr::PatternSyn(Box::new(AmbiguousQName::unambiguous(q)))
+        }
+        KindOfName::MacroName => a::Expr::Macro(Box::new(q)),
+        _ => a::Expr::def_(q, suffix),
+    }
+}
+
+/// `toAbstractOldName`: resolve a name we ourselves bound to an `A.Def`.
+fn to_abstract_old_name(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<QName> {
+    let q = CQName::QName(x.clone());
+    Ok(match sm.resolve_name(&q)? {
+        ResolvedName::DefinedName(_, d, _) => d.name,
+        ResolvedName::ConstructorName(_, ds)
+        | ResolvedName::FieldName(ds)
+        | ResolvedName::PatternSynResName(ds) => ds.head().name.clone(),
+        // `__IMPOSSIBLE__` upstream: the signature was bound moments ago.
+        ResolvedName::VarName { .. } | ResolvedName::UnknownName => {
+            return Err(ScopeError::NotInScope(q))
+        }
+    })
+}
+
+/// `checkForModuleClash`.
+fn check_for_module_clash(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<()> {
+    let ms: Vec<crate::abstract_syntax::name::AbstractModule> =
+        sm.scope.scope_lookup(&CQName::QName(x.clone()));
+    match List1::from_vec(ms.into_iter().map(|m| m.name.set_range(x.range())).collect()) {
+        None => Ok(()),
+        Some(ms) => Err(ScopeError::ShadowedModule(x.clone(), ms)),
+    }
+}
+
+/// `toAbstract (NewModuleName x)`.
+fn new_module_name(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<ModuleName> {
+    check_for_module_clash(sm, x)?;
+    let m = sm.current_module();
+    let y = sm.fresh_qmodule(&m, x.clone());
+    sm.create_module(None, y.clone());
+    Ok(y)
+}
+
+/// `toAbstract (NewModuleQName m)`.
+fn new_module_qname(sm: &mut ScopeM<'_>, q: &CQName) -> ScopeResult<ModuleName> {
+    fn go(sm: &mut ScopeM<'_>, m: ModuleName, q: &CQName) -> ModuleName {
+        match q {
+            CQName::QName(x) => {
+                let y = sm.fresh_qmodule(&m, x.clone());
+                sm.create_module(None, y.clone());
+                y
+            }
+            CQName::Qual(x, rest) => {
+                let m_ = sm.fresh_qmodule(&m, x.clone());
+                go(sm, m_, rest)
+            }
+        }
+    }
+    Ok(go(sm, ModuleName::none(), q))
+}
+
+/// `toAbstract (OldModuleName q)`.
+fn old_module_name(sm: &mut ScopeM<'_>, q: &CQName) -> ScopeResult<ModuleName> {
+    Ok(sm.resolve_module(q)?.name)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Expressions                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract :: C.Expr -> ScopeM A.Expr`.
+pub fn to_abstract_expr(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
+    let e = to_abstract_expr_(sm, e)?;
+    Ok(sm.annotate_expr(e))
+}
+
+/// `toAbstractCtx ctx e`.
+fn to_abstract_ctx(sm: &mut ScopeM<'_>, ctx: Precedence, e: c::Expr) -> ScopeResult<a::Expr> {
+    sm.with_context_precedence(ctx, |sm| to_abstract_expr(sm, e))
+}
+
+fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
+    let range = e.range();
+    match e {
+        c::Expr::Ident(x) => old_qname(sm, &x, None),
+        c::Expr::KnownIdent(_, x) => old_qname(sm, &x, None),
+
+        // Literal overloading (`fromNat`, `fromNeg`, `fromString`) needs the
+        // builtin table; without it Agda produces exactly this.
+        c::Expr::Lit(r, l) => Ok(a::Expr::Lit(Box::new(a::expr::Lit {
+            info: ExprInfo::new(r),
+            literal: *l,
+        }))),
+
+        c::Expr::QuestionMark(r, _n) => Ok(a::Expr::QuestionMark(Box::new(a::expr::QuestionMark {
+            info: MetaInfo {
+                range: r,
+                scope: sm.scope.clone(),
+                number: None,
+                suggestion: None,
+                kind: crate::info::MetaKind::UnificationMeta,
+            },
+            // Interaction points are registered by the interaction layer,
+            // which does not exist here.
+            id: crate::common::InteractionId(0),
+        }))),
+
+        c::Expr::Underscore(r, n) => Ok(a::Expr::Underscore(Box::new(MetaInfo {
+            range: r,
+            scope: sm.scope.clone(),
+            number: None,
+            suggestion: n,
+            kind: crate::info::MetaKind::UnificationMeta,
+        }))),
+
+        // The mixfix parser: this is why scope-checking and parsing cannot be
+        // separated.
+        c::Expr::RawApp(r, es) => {
+            let e = parse_application(&sm.scope, *es)
+                .map_err(|err| ScopeError::OperatorError(r, Box::new(err.error)))?;
+            to_abstract_expr_(sm, e)
+        }
+
+        c::Expr::App(r, app) => {
+            let fun = to_abstract_ctx(sm, Precedence::FunctionCtx, app.fun)?;
+            let arg = to_abstract_argument(sm, app.arg)?;
+            Ok(a::Expr::App(Box::new(a::expr::App {
+                info: default_app_info(r),
+                fun,
+                arg,
+            })))
+        }
+
+        c::Expr::OpApp(r, d) => to_abstract_op_app(sm, r, d.name, &d.names, d.args),
+        c::Expr::KnownOpApp(d) => {
+            to_abstract_op_app(sm, d.range, d.name, &d.names, d.args)
+        }
+
+        c::Expr::WithApp(r, w) => {
+            let fun = to_abstract_ctx(sm, Precedence::WithFunCtx, w.head)?;
+            let mut args = Vec::new();
+            for e in w.alternatives {
+                args.push(to_abstract_ctx(sm, Precedence::WithArgCtx, e)?);
+            }
+            Ok(a::Expr::WithApp(Box::new(a::expr::WithApp {
+                info: ExprInfo::new(r),
+                fun,
+                args: List1::from_vec(args).expect("a WithApp has at least one alternative"),
+            })))
+        }
+
+        // A hidden argument outside argument position is treated as a
+        // parenthesis, with a warning.
+        c::Expr::HiddenArg(r, e) => {
+            sm.warn(ScopeWarning::Useless(r, "HiddenNotInArgumentPosition"));
+            to_abstract_expr_(sm, e.thing)
+        }
+        c::Expr::InstanceArg(r, e) => {
+            sm.warn(ScopeWarning::Useless(r, "InstanceNotInArgumentPosition"));
+            to_abstract_expr_(sm, e.thing)
+        }
+
+        c::Expr::AbsurdLam(r, h) => Ok(a::Expr::AbsurdLam(Box::new(a::expr::AbsurdLam {
+            info: ExprInfo::new(r),
+            hiding: h,
+        }))),
+
+        c::Expr::Lam(r, l) => to_abstract_lam(sm, r, l.bindings, l.body),
+
+        c::Expr::ExtendedLam(r, l) => scope_check_extended_lam(sm, r, l.erased, l.clauses),
+
+        c::Expr::Fun(r, f) => {
+            let info = f.domain.info.clone();
+            let dom = to_abstract_ctx(sm, Precedence::FunctionSpaceDomainCtx, f.domain.thing)?;
+            let cod = to_abstract_ctx(sm, Precedence::TopCtx, f.codomain)?;
+            Ok(a::Expr::Fun(Box::new(a::expr::Fun {
+                info: ExprInfo::new(r),
+                domain: Arg::new(info, dom),
+                codomain: cod,
+            })))
+        }
+
+        c::Expr::Pi(tel, body) => {
+            let lvars0 = sm.local_vars();
+            sm.with_local_vars(|sm| {
+                let tel = to_abstract_telescope1(sm, tel)?;
+                let lvars1 = sm.local_vars();
+                sm.check_no_shadowing(&lvars0, &lvars1);
+                let body = to_abstract_ctx(sm, Precedence::TopCtx, *body)?;
+                Ok(a::mk_pi(ExprInfo::new(range), tel.into(), body))
+            })
+        }
+
+        c::Expr::Let(r, l) => {
+            if sm.env.inside_dot_pattern {
+                return Err(ScopeError::Unsupported(r, "let inside a dot pattern"));
+            }
+            let l = *l;
+            let (decls, body) = (l.decls, l.body);
+            let Some(body) = body else {
+                return Err(ScopeError::Unsupported(r, "let without a body (do-notation)"));
+            };
+            sm.with_local_vars(|sm| {
+                let bs = to_abstract_let_defs(sm, decls.into_vec())?;
+                let body = to_abstract_ctx(sm, Precedence::TopCtx, body)?;
+                Ok(match List1::from_vec(bs) {
+                    None => body,
+                    Some(bindings) => a::Expr::Let(Box::new(a::expr::Let {
+                        info: ExprInfo::new(r),
+                        bindings,
+                        body,
+                    })),
+                })
+            })
+        }
+
+        c::Expr::Paren(_, e) => to_abstract_ctx(sm, Precedence::TopCtx, *e),
+
+        c::Expr::Dot(kw, e) => {
+            let e = to_abstract_expr(sm, *e)?;
+            Ok(a::Expr::Dot(Box::new(a::expr::Dot {
+                info: ExprInfo::new(kw.range()),
+                expr: e,
+            })))
+        }
+        c::Expr::DoubleDot(kw, _) => Err(ScopeError::Unsupported(kw.range(), "`..` expression")),
+
+        c::Expr::Rec(kw, rec) => {
+            let mut assigns = Vec::new();
+            for f in rec.assignments.into_vec() {
+                match f {
+                    c::RecordAssignment::FieldAssignment(f) => {
+                        let e = to_abstract_ctx(sm, Precedence::TopCtx, f.expr)?;
+                        assigns.push(a::RecordAssign::Field(c::FieldAssignment {
+                            name: f.name,
+                            expr: e,
+                        }));
+                    }
+                    c::RecordAssignment::ModuleAssignment(m) => {
+                        let mn = old_module_name(sm, &m.qname)?;
+                        assigns.push(a::RecordAssign::Module(mn));
+                    }
+                }
+            }
+            Ok(a::Expr::Rec(Box::new(a::expr::Rec {
+                kw,
+                info: ExprInfo::new(range),
+                assigns: assigns.into(),
+            })))
+        }
+
+        c::Expr::RecUpdate(kw, u) => {
+            let e = to_abstract_ctx(sm, Precedence::TopCtx, u.expr)?;
+            let mut assigns = Vec::new();
+            for f in u.fields.into_vec() {
+                let x = to_abstract_ctx(sm, Precedence::TopCtx, f.expr)?;
+                assigns.push(c::FieldAssignment {
+                    name: f.name,
+                    expr: x,
+                });
+            }
+            Ok(a::Expr::RecUpdate(Box::new(a::expr::RecUpdate {
+                kw,
+                info: ExprInfo::new(range),
+                expr: e,
+                assigns: assigns.into(),
+            })))
+        }
+
+        c::Expr::RecWhere(kw, _) | c::Expr::RecUpdateWhere(kw, _) => {
+            Err(ScopeError::Unsupported(kw.range(), "`record where`"))
+        }
+
+        c::Expr::Quote(r) => Ok(a::Expr::Quote(Box::new(ExprInfo::new(r)))),
+        c::Expr::QuoteTerm(r) => Ok(a::Expr::QuoteTerm(Box::new(ExprInfo::new(r)))),
+        c::Expr::Unquote(r) => Ok(a::Expr::Unquote(Box::new(ExprInfo::new(r)))),
+
+        c::Expr::Tactic(r, _) => Err(ScopeError::Unsupported(r, "`@(tactic e)` in this position")),
+        c::Expr::DontCare(e) => {
+            let e = to_abstract_expr_(sm, *e)?;
+            Ok(a::Expr::DontCare(Box::new(e)))
+        }
+        c::Expr::Generalized(e) => to_abstract_expr_(sm, *e),
+
+        c::Expr::IdiomBrackets(r, _) => Err(ScopeError::Unsupported(r, "idiom brackets")),
+        c::Expr::DoBlock(kw, _) => Err(ScopeError::Unsupported(kw.range(), "do notation")),
+
+        // Pattern-only forms: legal input, but not in expression position.
+        c::Expr::Absurd(r) => Err(ScopeError::Unsupported(r, "`()` outside a pattern")),
+        c::Expr::As(r, _) => Err(ScopeError::Unsupported(r, "`x@p` outside a pattern")),
+        c::Expr::Equal(r, _) => Err(ScopeError::Unsupported(r, "`a = b` outside a pattern")),
+        c::Expr::Ellipsis(r) => Err(ScopeError::Unsupported(r, "`...` outside a left-hand side")),
+        c::Expr::Highlighted(_, e) => to_abstract_expr_(sm, *e),
+    }
+}
+
+/// `extendedLambdaName`.
+const EXTENDED_LAMBDA_NAME: &str = ".extendedlambda";
+
+/// `scopeCheckExtendedLam`: `λ where { ps → e; … }`.
+///
+/// Desugared exactly as upstream does: a private top-level function of a
+/// generated name, whose clauses are the lambda's with the name prepended to
+/// each left-hand side, checked through the ordinary `FunDef` path.
+fn scope_check_extended_lam(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    erased: Erased,
+    cs: List1<c::LamClause>,
+) -> ScopeResult<a::Expr> {
+    if sm.env.inside_dot_pattern {
+        return Err(ScopeError::Unsupported(
+            r,
+            "a pattern lambda inside a dot pattern",
+        ));
+    }
+    let cname = sm.fresh_concrete_name(r.clone(), 0, EXTENDED_LAMBDA_NAME)?;
+    let name = sm.fresh_abstract_name_(cname.clone());
+    let is_abstract = if sm.env.abstract_mode {
+        IsAbstract::AbstractDef
+    } else {
+        IsAbstract::ConcreteDef
+    };
+    let qname = QName::new(sm.current_module(), name);
+    sm.bind_name(
+        crate::common::private_access_inserted(),
+        KindOfName::FunName,
+        cname.clone(),
+        qname.clone(),
+    )?;
+
+    let mut clauses = Vec::new();
+    for cl in cs {
+        let mut ps = vec![c::Pattern::IdentP(
+            true,
+            Box::new(CQName::QName(cname.clone())),
+        )];
+        ps.extend(cl.lhs.into_vec());
+        let p = c::raw_app_p(List1::from_vec(ps).expect("at least the head"));
+        clauses.push(crate::concrete::definitions::types::Clause {
+            name: cname.clone(),
+            catchall: cl.catchall,
+            info: default_arg_info(),
+            lhs: c::LHS {
+                original_pattern: p,
+                rewrite_eqn: Box::new([]),
+                with_expr: Box::new([]),
+            },
+            rhs: cl.rhs,
+            where_clause: c::WhereClause::NoWhere,
+            with_clauses: Vec::new(),
+        });
+    }
+
+    let mut acs = Vec::new();
+    for cl in clauses {
+        acs.push(to_abstract_clause(sm, &qname, cl)?);
+    }
+    let di = DefInfo::new(
+        qname.name.clone(),
+        Fixity_::NONE,
+        crate::common::private_access_inserted(),
+        is_abstract,
+        r.clone(),
+    );
+    Ok(a::Expr::ExtendedLam(Box::new(a::expr::ExtendedLam {
+        info: ExprInfo::new(r),
+        def_info: di,
+        erased,
+        name: qname,
+        clauses: List1::from_vec(acs).expect("a pattern lambda has at least one clause"),
+    })))
+}
+
+/// `toAbstractArgument`.
+fn to_abstract_argument(
+    sm: &mut ScopeM<'_>,
+    e: NamedArg<c::Expr>,
+) -> ScopeResult<NamedArg<a::Expr>> {
+    let info = e.info.clone();
+    let name = e.thing.name.clone();
+    let hidden = info.hiding != Hiding::NotHidden;
+    let x = if hidden {
+        to_abstract_ctx(sm, Precedence::TopCtx, e.thing.thing)?
+    } else {
+        to_abstract_ctx(sm, Precedence::ARGUMENT_CTX, e.thing.thing)?
+    };
+    Ok(Arg::new(info, Named::new(name, x)))
+}
+
+/// `toAbstractLam`.
+fn to_abstract_lam(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    bs: List1<c::LamBinding>,
+    body: c::Expr,
+) -> ScopeResult<a::Expr> {
+    sm.with_local_vars(|sm| {
+        let mut abs = Vec::new();
+        for b in bs {
+            abs.extend(to_abstract_lam_binding(sm, b)?);
+        }
+        let body = to_abstract_ctx(sm, Precedence::TopCtx, body)?;
+        let Some(abs) = List1::from_vec(abs) else {
+            return Ok(body);
+        };
+        let info = ExprInfo::new(r);
+        let mut e = body;
+        for b in abs.into_vec().into_iter().rev() {
+            e = a::Expr::Lam(Box::new(a::expr::Lam {
+                info: info.clone(),
+                binding: b,
+                body: e,
+            }));
+        }
+        Ok(e)
+    })
+}
+
+/// `toAbstract :: C.LamBinding -> ScopeM (Maybe A.LamBinding)`.
+fn to_abstract_lam_binding(
+    sm: &mut ScopeM<'_>,
+    b: c::LamBinding,
+) -> ScopeResult<Vec<a::LamBinding>> {
+    match b {
+        c::LamBinding::DomainFree(x) => {
+            let b = to_abstract_binder(sm, *x, BindingSource::LambdaBound)?;
+            Ok(vec![a::LamBinding::DomainFree(Box::new(
+                a::binding::DomainFree {
+                    tactic: a::TacticAttribute::default(),
+                    binder: b,
+                },
+            ))])
+        }
+        c::LamBinding::DomainFull(t) => Ok(to_abstract_typed_binding(sm, *t)?
+            .into_iter()
+            .map(|t| a::LamBinding::DomainFull(Box::new(t)))
+            .collect()),
+    }
+}
+
+/// `toAbstract (C.Binder' (NewName C.BoundName))`.
+fn to_abstract_binder(
+    sm: &mut ScopeM<'_>,
+    x: NamedArg<c::Binder>,
+    src: BindingSource,
+) -> ScopeResult<NamedArg<a::Binder>> {
+    let info = x.info;
+    let outer = x.thing.name;
+    let b = x.thing.thing;
+    // The pattern of `x@p` is checked *before* `x` is bound, so `x` does not
+    // scope over it.
+    let pattern = match b.pattern {
+        None => None,
+        Some(p) => Some(Box::new(to_abstract_pattern(sm, *p)?)),
+    };
+    let name = new_bound_name(sm, src, &b.name);
+    Ok(Arg::new(
+        info,
+        Named::new(
+            outer,
+            a::Binder {
+                pattern,
+                name_origin: b.name_origin,
+                name,
+            },
+        ),
+    ))
+}
+
+/// `toAbstract :: C.TypedBinding -> ScopeM (Maybe A.TypedBinding)`.
+fn to_abstract_typed_binding(
+    sm: &mut ScopeM<'_>,
+    t: c::TypedBinding,
+) -> ScopeResult<Vec<a::TypedBinding>> {
+    match t {
+        c::TypedBinding::TBind(r, b) => {
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, b.ty)?;
+            let mut names = Vec::new();
+            for x in b.binders {
+                names.push(to_abstract_binder(sm, x, BindingSource::LambdaBound)?);
+            }
+            Ok(vec![a::mk_t_bind(
+                r,
+                List1::from_vec(names).expect("a TBind binds at least one name"),
+                ty,
+            )])
+        }
+        c::TypedBinding::TLet(r, ds) => {
+            let bs = to_abstract_let_defs(sm, ds.into_vec())?;
+            Ok(a::mk_t_let(r, bs).into_iter().collect())
+        }
+    }
+}
+
+/// `toAbstract :: C.Telescope -> ScopeM A.Telescope`, binding as it goes.
+fn to_abstract_telescope(
+    sm: &mut ScopeM<'_>,
+    tel: &c::Telescope,
+) -> ScopeResult<Vec<a::TypedBinding>> {
+    let mut out = Vec::new();
+    for t in tel.iter() {
+        out.extend(to_abstract_typed_binding(sm, t.clone())?);
+    }
+    Ok(out)
+}
+
+fn to_abstract_telescope1(
+    sm: &mut ScopeM<'_>,
+    tel: c::Telescope1,
+) -> ScopeResult<Vec<a::TypedBinding>> {
+    let mut out = Vec::new();
+    for t in tel {
+        out.extend(to_abstract_typed_binding(sm, t)?);
+    }
+    Ok(out)
+}
+
+/// `toAbstract (GenTel tel)`.
+///
+/// Generalisation over `variable`s is not implemented, so the variable map is
+/// always empty; a telescope that mentions no generalisable variable — which
+/// is every telescope until `NiceGeneralize` is supported — is unaffected.
+fn to_abstract_gen_tel(
+    sm: &mut ScopeM<'_>,
+    tel: &c::Telescope,
+) -> ScopeResult<a::GeneralizeTelescope> {
+    Ok(a::GeneralizeTelescope {
+        vars: Default::default(),
+        telescope: to_abstract_telescope(sm, tel)?.into(),
+    })
+}
+
+/// `toAbstractOpApp`.
+fn to_abstract_op_app(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    op: CQName,
+    ns: &c::Set1<Name>,
+    args: c::OpAppArgs,
+) -> ScopeResult<a::Expr> {
+    // Upstream `toAbstractOpApp` rebuilds the application from the notation so
+    // that sections (`_+ 1`) become lambdas.  Sections are rejected here (see
+    // the `Placeholder` arm) and everything else is an ordinary application of
+    // the operator to its arguments, in order.
+    let f = old_qname(sm, &op, Some(ns))?;
+    let mut e = f;
+    for arg in args {
+        let info = arg.info;
+        let name = arg.thing.name;
+        let x = match arg.thing.thing {
+            crate::common::MaybePlaceholder::Placeholder(_) => {
+                return Err(ScopeError::Unsupported(r, "operator section"))
+            }
+            crate::common::MaybePlaceholder::NoPlaceholder(_, c::OpApp::Ordinary(x)) => x,
+            crate::common::MaybePlaceholder::NoPlaceholder(
+                _,
+                c::OpApp::SyntaxBindingLambda(r, _),
+            ) => {
+                return Err(ScopeError::Unsupported(
+                    r,
+                    "binding argument of a `syntax` declaration",
+                ))
+            }
+        };
+        let arg_e = to_abstract_ctx(sm, Precedence::ARGUMENT_CTX, x)?;
+        e = a::Expr::App(Box::new(a::expr::App {
+            info: default_app_info(r.clone()),
+            fun: e,
+            arg: Arg::new(info, Named::new(name, arg_e)),
+        }));
+    }
+    Ok(e)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Patterns                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract :: C.Pattern -> ScopeM A.Pattern`, both phases.
+///
+/// Use this where the pattern's variables scope over nothing else; a clause's
+/// left-hand side needs [`to_abstract_pattern_c`] and [`expand_dots`] instead.
+pub fn to_abstract_pattern(sm: &mut ScopeM<'_>, p: c::Pattern) -> ScopeResult<a::Pattern> {
+    let p = to_abstract_pattern_c(sm, p)?;
+    expand_dots(sm, p)
+}
+
+/// Phase one of `toAbstract :: C.Pattern -> ...`: resolve the *names*, leave
+/// the dot patterns' expressions concrete.
+///
+/// # Why two phases
+///
+/// Upstream, `A.Pattern' e` is parameterised over the type of dot patterns
+/// precisely so that this can be a two-pass translation, and
+/// `instance ToAbstract LeftHandSide` performs both passes with
+/// `bindVarsToBind` in between.  It has to: in
+///
+/// ```agda
+/// good .(S n) (goo n) = Z
+/// ```
+///
+/// the dot pattern `.(S n)` mentions `n`, which the *next* pattern binds.  A
+/// single pass would report `n` as not in scope — and did, on 20-odd files of
+/// the corpus, before this split.
+///
+/// Upstream also splits this into `toAbstract` on `C.Pattern` and the
+/// `PatName` instance; that split is preserved by `pat_name`.
+pub fn to_abstract_pattern_c(
+    sm: &mut ScopeM<'_>,
+    p: c::Pattern,
+) -> ScopeResult<a::Pattern<c::Expr>> {
+    let range = p.range();
+    match p {
+        c::Pattern::IdentP(allow_con, x) => {
+            if !allow_con {
+                // A pun expansion: `x` must be a variable.
+                let CQName::QName(y) = *x else {
+                    return Err(ScopeError::Unsupported(range, "qualified name in a pattern"));
+                };
+                let y = bind_pattern_variable(sm, Hiding::NotHidden, &y);
+                return Ok(a::Pattern::VarP(Box::new(a::mk_bind_name(y))));
+            }
+            match pat_name(sm, &x, Hiding::NotHidden)? {
+                APatName::VarPatName(y) => {
+                    Ok(a::Pattern::VarP(Box::new(a::mk_bind_name(y))))
+                }
+                APatName::ConPatName(ds) => Ok(a::Pattern::ConP(Box::new(a::pat::ConP {
+                    info: crate::info::ConPatInfo::new(
+                        crate::common::ConOrigin::ConOCon,
+                        PatInfo::new(range),
+                        crate::info::ConPatLazy::ConPatEager,
+                    ),
+                    name: AmbiguousQName::ambig_name(ds),
+                    args: Box::new([]),
+                }))),
+                APatName::PatternSynPatName(ds) => {
+                    Ok(a::Pattern::PatternSynP(Box::new(a::pat::PatternSynP {
+                        info: PatInfo::new(range),
+                        name: AmbiguousQName::ambig_name(ds),
+                        args: Box::new([]),
+                    })))
+                }
+            }
+        }
+
+        c::Pattern::RawAppP(r, ps) => {
+            let p = parse_pattern(&sm.scope, c::Pattern::RawAppP(r.clone(), ps))
+                .map_err(|e| ScopeError::OperatorError(r, Box::new(e.error)))?;
+            to_abstract_pattern_c(sm, p)
+        }
+
+        c::Pattern::AppP(app) => {
+            let head = to_abstract_pattern_c(sm, app.fun)?;
+            let arg = to_abstract_named_arg_pattern(sm, app.arg)?;
+            Ok(apply_pattern(head, arg, range))
+        }
+
+        c::Pattern::OpAppP(r, op) => {
+            let head = c::Pattern::IdentP(true, Box::new(op.name));
+            let mut p = to_abstract_pattern_c(sm, head)?;
+            for arg in op.args {
+                let arg = to_abstract_named_arg_pattern(sm, arg)?;
+                p = apply_pattern(p, arg, r.clone());
+            }
+            Ok(p)
+        }
+
+        c::Pattern::HiddenP(r, _) | c::Pattern::InstanceP(r, _) => {
+            Err(ScopeError::Unsupported(r, "hidden pattern outside argument position"))
+        }
+
+        c::Pattern::ParenP(_, p) => to_abstract_pattern_c(sm, *p),
+        c::Pattern::WildP(r) => Ok(a::Pattern::WildP(Box::new(PatInfo::new(r)))),
+        c::Pattern::AbsurdP(r) => Ok(a::Pattern::AbsurdP(Box::new(PatInfo::new(r)))),
+
+        c::Pattern::AsP(r, asp) => {
+            let y = bind_pattern_variable(sm, Hiding::NotHidden, &asp.name);
+            let p = to_abstract_pattern_c(sm, asp.pattern)?;
+            Ok(a::Pattern::AsP(Box::new(a::pat::AsP {
+                info: PatInfo::new(r),
+                name: a::mk_bind_name(y),
+                pattern: p,
+            })))
+        }
+
+        c::Pattern::DotP(_, d) => {
+            // Phase one keeps the expression concrete; `expand_dots`
+            // translates it once every pattern variable is bound.
+            Ok(a::Pattern::DotP(Box::new(a::pat::DotP {
+                info: PatInfo::new(d.range.clone()),
+                expr: d.expr,
+            })))
+        }
+
+        c::Pattern::LitP(r, l) => Ok(a::Pattern::LitP(Box::new(a::pat::LitP {
+            info: PatInfo::new(r),
+            literal: *l,
+        }))),
+
+        c::Pattern::RecP(kw, rec) => {
+            let mut fields = Vec::new();
+            for f in rec.fields.into_vec() {
+                let p = to_abstract_pattern_c(sm, f.expr)?;
+                fields.push(c::FieldAssignment {
+                    name: f.name,
+                    expr: p,
+                });
+            }
+            Ok(a::Pattern::RecP(Box::new(a::pat::RecP {
+                kw,
+                info: crate::info::ConPatInfo::new(
+                    crate::common::ConOrigin::ConORec,
+                    PatInfo::new(rec.range),
+                    crate::info::ConPatLazy::ConPatEager,
+                ),
+                fields: fields.into(),
+            })))
+        }
+
+        c::Pattern::EqualP(r, eqs) => {
+            let mut out = Vec::new();
+            for (l, rr) in eqs.into_vec() {
+                out.push((l, rr));
+            }
+            Ok(a::Pattern::EqualP(Box::new(a::pat::EqualP {
+                info: PatInfo::new(r),
+                equations: List1::from_vec(out).expect("an EqualP has at least one equation"),
+            })))
+        }
+
+        c::Pattern::WithP(r, p) => {
+            let p = to_abstract_pattern_c(sm, *p)?;
+            Ok(a::Pattern::WithP(Box::new(a::pat::WithP {
+                info: PatInfo::new(r),
+                pattern: p,
+            })))
+        }
+
+        c::Pattern::QuoteP(r) => Err(ScopeError::Unsupported(r, "`quote` pattern")),
+        c::Pattern::EllipsisP(_r, Some(p)) => to_abstract_pattern_c(sm, *p),
+        c::Pattern::EllipsisP(r, None) => {
+            Err(ScopeError::Unsupported(r, "unexpanded `...` pattern"))
+        }
+    }
+}
+
+fn to_abstract_named_arg_pattern(
+    sm: &mut ScopeM<'_>,
+    p: NamedArg<c::Pattern>,
+) -> ScopeResult<NamedArg<a::Pattern<c::Expr>>> {
+    let info = p.info;
+    let name = p.thing.name;
+    let p = to_abstract_pattern_c(sm, p.thing.thing)?;
+    Ok(Arg::new(info, Named::new(name, p)))
+}
+
+/// Phase two: translate the expressions left inside dot patterns.
+///
+/// Upstream this is `instance ToAbstract (A.Pattern' C.Expr)`; it is run after
+/// `bindVarsToBind`, so that a dot pattern may mention a variable bound
+/// further right on the same left-hand side.
+pub fn expand_dots(sm: &mut ScopeM<'_>, p: a::Pattern<c::Expr>) -> ScopeResult<a::Pattern> {
+    Ok(match p {
+        a::Pattern::VarP(x) => a::Pattern::VarP(x),
+        a::Pattern::WildP(i) => a::Pattern::WildP(i),
+        a::Pattern::AbsurdP(i) => a::Pattern::AbsurdP(i),
+        a::Pattern::LitP(l) => a::Pattern::LitP(l),
+        a::Pattern::ProjP(p) => a::Pattern::ProjP(p),
+        a::Pattern::ConP(p) => a::Pattern::ConP(Box::new(a::pat::ConP {
+            info: p.info,
+            name: p.name,
+            args: expand_dots_args(sm, p.args)?,
+        })),
+        a::Pattern::DefP(p) => a::Pattern::DefP(Box::new(a::pat::DefP {
+            info: p.info,
+            name: p.name,
+            args: expand_dots_args(sm, p.args)?,
+        })),
+        a::Pattern::PatternSynP(p) => a::Pattern::PatternSynP(Box::new(a::pat::PatternSynP {
+            info: p.info,
+            name: p.name,
+            args: expand_dots_args(sm, p.args)?,
+        })),
+        a::Pattern::AsP(p) => a::Pattern::AsP(Box::new(a::pat::AsP {
+            info: p.info,
+            name: p.name,
+            pattern: expand_dots(sm, p.pattern)?,
+        })),
+        a::Pattern::WithP(p) => a::Pattern::WithP(Box::new(a::pat::WithP {
+            info: p.info,
+            pattern: expand_dots(sm, p.pattern)?,
+        })),
+        a::Pattern::RecP(p) => {
+            let mut fields = Vec::new();
+            for f in p.fields.into_vec() {
+                fields.push(c::FieldAssignment {
+                    name: f.name,
+                    expr: expand_dots(sm, f.expr)?,
+                });
+            }
+            a::Pattern::RecP(Box::new(a::pat::RecP {
+                kw: p.kw,
+                info: p.info,
+                fields: fields.into(),
+            }))
+        }
+        a::Pattern::DotP(p) => {
+            let saved = sm.env.inside_dot_pattern;
+            sm.env.inside_dot_pattern = true;
+            let e = to_abstract_ctx(sm, Precedence::TopCtx, p.expr);
+            sm.env.inside_dot_pattern = saved;
+            a::Pattern::DotP(Box::new(a::pat::DotP {
+                info: p.info,
+                expr: e?,
+            }))
+        }
+        a::Pattern::EqualP(p) => {
+            let mut eqs = Vec::new();
+            for (l, r) in p.equations {
+                eqs.push((
+                    to_abstract_ctx(sm, Precedence::TopCtx, l)?,
+                    to_abstract_ctx(sm, Precedence::TopCtx, r)?,
+                ));
+            }
+            a::Pattern::EqualP(Box::new(a::pat::EqualP {
+                info: p.info,
+                equations: List1::from_vec(eqs).expect("an EqualP has at least one equation"),
+            }))
+        }
+    })
+}
+
+fn expand_dots_args(
+    sm: &mut ScopeM<'_>,
+    args: a::NAPs<c::Expr>,
+) -> ScopeResult<a::NAPs<a::Expr>> {
+    let mut out = Vec::new();
+    for arg in args.into_vec() {
+        out.push(expand_dots_arg(sm, arg)?);
+    }
+    Ok(out.into())
+}
+
+fn expand_dots_arg(
+    sm: &mut ScopeM<'_>,
+    arg: NamedArg<a::Pattern<c::Expr>>,
+) -> ScopeResult<NamedArg<a::Pattern>> {
+    let info = arg.info;
+    let name = arg.thing.name;
+    let p = expand_dots(sm, arg.thing.thing)?;
+    Ok(Arg::new(info, Named::new(name, p)))
+}
+
+/// [`expand_dots`] over a whole left-hand side.
+fn expand_dots_lhs_core(
+    sm: &mut ScopeM<'_>,
+    core: a::LHSCore<c::Expr>,
+) -> ScopeResult<a::LHSCore> {
+    Ok(match core {
+        a::LHSCore::LHSHead { def_name, pats } => a::LHSCore::LHSHead {
+            def_name,
+            pats: expand_dots_args(sm, pats.into())?.into_vec(),
+        },
+        a::LHSCore::LHSProj {
+            destructor,
+            focus,
+            pats,
+        } => {
+            let info = focus.info;
+            let name = focus.thing.name;
+            let f = expand_dots_lhs_core(sm, focus.thing.thing)?;
+            a::LHSCore::LHSProj {
+                destructor,
+                focus: Box::new(Arg::new(info, Named::new(name, f))),
+                pats: expand_dots_args(sm, pats.into())?.into_vec(),
+            }
+        }
+        a::LHSCore::LHSWith {
+            head,
+            with_patterns,
+            pats,
+        } => {
+            let head = Box::new(expand_dots_lhs_core(sm, *head)?);
+            let mut wps = Vec::new();
+            for w in with_patterns {
+                let info = w.info;
+                wps.push(Arg::new(info, expand_dots(sm, w.thing)?));
+            }
+            a::LHSCore::LHSWith {
+                head,
+                with_patterns: List1::from_vec(wps).expect("non-empty"),
+                pats: expand_dots_args(sm, pats.into())?.into_vec(),
+            }
+        }
+    })
+}
+
+/// Apply a pattern head to one argument, extending its argument list.
+fn apply_pattern<E: Clone>(
+    head: a::Pattern<E>,
+    arg: NamedArg<a::Pattern<E>>,
+    r: Range,
+) -> a::Pattern<E> {
+    fn push<E>(args: &a::NAPs<E>, arg: NamedArg<a::Pattern<E>>) -> a::NAPs<E>
+    where
+        a::Pattern<E>: Clone,
+        E: Clone,
+    {
+        let mut v = args.to_vec();
+        v.push(arg);
+        v.into()
+    }
+    match head {
+        a::Pattern::ConP(mut p) => {
+            p.args = push(&p.args, arg);
+            p.info.info = PatInfo::new(r);
+            a::Pattern::ConP(p)
+        }
+        a::Pattern::DefP(mut p) => {
+            p.args = push(&p.args, arg);
+            p.info = PatInfo::new(r);
+            a::Pattern::DefP(p)
+        }
+        a::Pattern::PatternSynP(mut p) => {
+            p.args = push(&p.args, arg);
+            p.info = PatInfo::new(r);
+            a::Pattern::PatternSynP(p)
+        }
+        // Applying anything else is a type error later, not a scope error; a
+        // variable applied to arguments is how `f x = ...` looks before the
+        // left-hand side is split off, and that split happens in `to_lhs`.
+        other => other,
+    }
+}
+
+/// `APatName`: what a name in a pattern resolved to.
+enum APatName {
+    VarPatName(Name),
+    ConPatName(List1<AbstractName>),
+    PatternSynPatName(List1<AbstractName>),
+}
+
+/// `toAbstract (PatName x ns h displayLhs)`.
+fn pat_name(sm: &mut ScopeM<'_>, x: &CQName, h: Hiding) -> ScopeResult<APatName> {
+    // `conLikeNameKinds`: in a pattern, only constructor-like resolutions
+    // count; a conflicting definition of the same name is ignored (issue 822).
+    let kinds = KindsOfNames::some([
+        KindOfName::ConName,
+        KindOfName::CoConName,
+        KindOfName::FldName,
+        KindOfName::PatternSynName,
+    ]);
+    let rx = sm.resolve_name_(kinds, None, x)?;
+    crate::scope::unused_imports::looked_up_name(&mut sm.unused_imports, x, &rx);
+    Ok(match rx {
+        ResolvedName::ConstructorName(_, ds) => APatName::ConPatName(ds),
+        ResolvedName::PatternSynResName(ds) => APatName::PatternSynPatName(ds),
+        _ => match x {
+            CQName::QName(y) => APatName::VarPatName(bind_pattern_variable(sm, h, y)),
+            CQName::Qual(..) => {
+                return Err(ScopeError::NotInScope(x.clone()));
+            }
+        },
+    })
+}
+
+/// `bindPatternVariable`: bind, or reuse the binding of, a pattern variable.
+///
+/// Pattern variables are collected in `scopeVarsToBind` and bound all at once
+/// at the end of the left-hand side, so that a non-linear pattern `f x x`
+/// gives the two occurrences the *same* abstract name rather than shadowing.
+fn bind_pattern_variable(sm: &mut ScopeM<'_>, h: Hiding, x: &CName) -> Name {
+    let y = match sm.vars_to_bind().iter().find(|(c, _)| c == x) {
+        Some((_, v)) => v.var.clone().set_range(x.range()),
+        None => sm.fresh_abstract_name_(x.clone()),
+    };
+    sm.add_var_to_bind(
+        x.clone(),
+        LocalVar::new(y.clone(), BindingSource::PatternBound(h)),
+    );
+    y
+}
+
+/* -------------------------------------------------------------------------- */
+/* Left-hand sides and clauses                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract :: C.Clause -> ScopeM A.Clause` for one clause of a `FunDef`.
+fn to_abstract_clause(
+    sm: &mut ScopeM<'_>,
+    top: &QName,
+    cl: crate::concrete::definitions::types::Clause,
+) -> ScopeResult<a::Clause> {
+    sm.with_local_vars(|sm| {
+        // Jesper, 2018-12-10, issue #3095: pattern variables bound outside
+        // the module are locally treated as module parameters.
+        sm.scope.update_locals(|vs| {
+            vs.into_iter()
+                .map(|(c, v)| (c, v.pattern_to_module_bound()))
+                .collect()
+        });
+        let vars0 = sm.local_vars();
+
+        let lhs_range = cl.lhs.range();
+        let ctop = CQName::QName(cl.name.clone());
+        let core = parse_lhs(
+            &sm.scope,
+            crate::common::DisplayLHS::NoDisplayLHS,
+            &ctop,
+            cl.lhs.original_pattern.clone(),
+        )
+        .map_err(|e| ScopeError::OperatorError(lhs_range.clone(), Box::new(e.error)))?;
+        let core = to_abstract_lhs_core(sm, core)?;
+        // Phase two: now that the whole left-hand side has been seen, the
+        // dot patterns can be translated against its variables.
+        let core_c = core;
+        debug_assert!(
+            lhs_core_head(&core_c).is_some_and(|f| f == top),
+            "the left-hand side must define the name the nicifier grouped it under"
+        );
+        // Now that every pattern variable of the left-hand side has been
+        // seen, bind them all simultaneously.
+        sm.bind_vars_to_bind();
+        let core = expand_dots_lhs_core(sm, core_c)?;
+        let vars1 = sm.local_vars();
+
+        let mut eqns = Vec::new();
+        for eqn in cl.lhs.rewrite_eqn.iter() {
+            eqns.push(to_abstract_rewrite_eqn(sm, eqn)?);
+        }
+        let vars2 = sm.local_vars();
+        // `dropEnd (length vars1) vars2 ++ vars0`: the variables the rewrite
+        // equations introduced, on top of the ones from before the left-hand
+        // side.  The sub-clauses of a `with` start from these.
+        let mut sub_vars: LocalVars = vars2[..vars2.len() - vars1.len()].to_vec();
+        sub_vars.extend(vars0);
+
+        let (rhs, where_decls) = right_hand_side(
+            sm,
+            eqns,
+            &cl.lhs.with_expr,
+            &sub_vars,
+            &cl.with_clauses,
+            cl.rhs,
+            cl.where_clause,
+        )?;
+
+        Ok(a::Clause {
+            lhs: a::LHS {
+                info: LHSInfo::new(lhs_range, crate::common::ExpandedEllipsis::NoEllipsis),
+                core,
+            },
+            stripped_pats: Box::new([]),
+            rhs,
+            where_decls,
+            catchall: cl.catchall,
+        })
+    })
+}
+
+/// `withFunctionName`: a fresh `QName` for a generated with-function.
+fn with_function_name(sm: &mut ScopeM<'_>, s: &str) -> QName {
+    let i = sm.fresh_name_id();
+    let x = crate::concrete::name::simple_name(&format!("{s}{}", i.0));
+    let y = sm.fresh_abstract_name_(x);
+    QName::new(sm.current_module(), y)
+}
+
+/// `toAbstract :: C.RewriteEqn -> ...`, fused with the `RewriteEqn'` instance
+/// that names the generated with-functions.
+fn to_abstract_rewrite_eqn(
+    sm: &mut ScopeM<'_>,
+    eqn: &c::RewriteEqn,
+) -> ScopeResult<a::RewriteEqn> {
+    use crate::common::RewriteEqn as RE;
+    match eqn {
+        RE::Rewrite(es) => {
+            let mut out = Vec::new();
+            for (_, e) in es.iter() {
+                let e = to_abstract_ctx(sm, Precedence::TopCtx, e.clone())?;
+                let qn = with_function_name(sm, "-rewrite");
+                out.push((qn, e));
+            }
+            Ok(RE::Rewrite(
+                List1::from_vec(out).expect("a rewrite has at least one equation"),
+            ))
+        }
+        RE::Invert(_, npes) => {
+            // The expressions first: the patterns may shadow variables they
+            // mention.
+            let mut es = Vec::new();
+            for np in npes.iter() {
+                es.push(to_abstract_ctx(sm, Precedence::TopCtx, np.thing.1.clone())?);
+            }
+            let mut out = Vec::new();
+            for (np, e) in npes.iter().zip(es) {
+                let p = to_abstract_pattern_binding(sm, np.thing.0.clone())?;
+                let n = np
+                    .name
+                    .clone()
+                    .map(|n| a::mk_bind_name(new_name(sm, BindingSource::WithBound, n)));
+                out.push(Named::new(n, (p, e)));
+            }
+            let qn = with_function_name(sm, "-invert");
+            Ok(RE::Invert(
+                qn,
+                List1::from_vec(out).expect("an inversion has at least one equation"),
+            ))
+        }
+        RE::LeftLet(pes) => {
+            let mut out = Vec::new();
+            for (p, e) in pes.iter() {
+                let e = to_abstract_ctx(sm, Precedence::TopCtx, e.clone())?;
+                let p = to_abstract_pattern_binding(sm, p.clone())?;
+                out.push((p, e));
+            }
+            Ok(RE::LeftLet(
+                List1::from_vec(out).expect("a `using` has at least one binding"),
+            ))
+        }
+    }
+}
+
+/// The `toAbsPat` of the `C.RewriteEqn` instance: operator-parse a pattern,
+/// translate it, and bind its variables at once.
+fn to_abstract_pattern_binding(sm: &mut ScopeM<'_>, p: c::Pattern) -> ScopeResult<a::Pattern> {
+    let r = p.range();
+    let p = parse_pattern(&sm.scope, p)
+        .map_err(|e| ScopeError::OperatorError(r, Box::new(e.error)))?;
+    let p = to_abstract_pattern_c(sm, p)?;
+    sm.bind_vars_to_bind();
+    expand_dots(sm, p)
+}
+
+/// `toAbstract :: RightHandSide -> ScopeM AbstractRHS`, fused with the
+/// `AbstractRHS` instance that follows it.
+#[allow(clippy::too_many_arguments)]
+fn right_hand_side(
+    sm: &mut ScopeM<'_>,
+    eqns: Vec<a::RewriteEqn>,
+    with: &[c::WithExpr],
+    sub_vars: &LocalVars,
+    sub_clauses: &[crate::concrete::definitions::types::Clause],
+    rhs: c::RHS,
+    wh: c::WhereClause,
+) -> ScopeResult<(a::RHS, a::WhereDeclarations)> {
+    // A `rewrite` takes its `where` block with it into the `RewriteRHS`.
+    if !eqns.is_empty() {
+        let (inner, ds) = where_to_abstract(sm, wh, |sm| {
+            right_hand_side(
+                sm,
+                Vec::new(),
+                with,
+                sub_vars,
+                sub_clauses,
+                rhs,
+                c::WhereClause::NoWhere,
+            )
+            .map(|(r, _)| r)
+        })?;
+        return Ok((
+            a::RHS::RewriteRHS(Box::new(a::rhs::RewriteRHS {
+                eqns: eqns.into(),
+                stripped_pats: Box::new([]),
+                rhs: inner,
+                where_decls: ds,
+            })),
+            a::no_where_decls(),
+        ));
+    }
+
+    // A `with`: the clause itself has no right-hand side, the sub-clauses do.
+    if let Some((z, zs)) = with.split_first() {
+        if !matches!(rhs, c::RHS::AbsurdRHS) {
+            // `BothWithAndRHS`, issue #7760.
+            return Err(ScopeError::Unsupported(
+                z.thing.range(),
+                "a `with` and a right-hand side on the same clause",
+            ));
+        }
+        let mut es = Vec::new();
+        for w in std::iter::once(z).chain(zs) {
+            let e = to_abstract_ctx(sm, Precedence::TopCtx, w.thing.thing.clone())?;
+            es.push((w.name.clone(), Arg::new(w.thing.info.clone(), e)));
+        }
+        let vars_before = sm.local_vars().len();
+        let mut nes = Vec::new();
+        for (n, e) in es {
+            let n = n.map(|n| a::mk_bind_name(new_name(sm, BindingSource::WithBound, n)));
+            nes.push(Named::new(n, e));
+        }
+        let vars_after = sm.local_vars();
+        let mut lv: LocalVars = vars_after[..vars_after.len() - vars_before].to_vec();
+        lv.extend(sub_vars.iter().cloned());
+
+        let mut cs = Vec::new();
+        for c in sub_clauses {
+            sm.set_local_vars(lv.clone());
+            let sub_top = to_abstract_old_name(sm, &c.name)?;
+            cs.push(to_abstract_clause(sm, &sub_top, c.clone())?);
+        }
+        let aux = with_function_name(sm, "with-");
+        return Ok((
+            a::RHS::WithRHS(Box::new(a::rhs::WithRHS {
+                name: aux,
+                exprs: List1::from_vec(nes).expect("a `with` has at least one expression"),
+                clauses: List1::from_vec(cs).ok_or_else(|| {
+                    ScopeError::Unsupported(z.thing.range(), "a `with` with no clauses")
+                })?,
+            })),
+            a::no_where_decls(),
+        ));
+    }
+
+    // The ordinary case: the right-hand side is checked with the `where`
+    // module's contents in scope.
+    let (rhs, ds) = where_to_abstract(sm, wh, |sm| match rhs {
+        c::RHS::AbsurdRHS => Ok(a::RHS::AbsurdRHS),
+        c::RHS::RHS(e) => {
+            let concrete = e.clone();
+            let e = to_abstract_ctx(sm, Precedence::TopCtx, e)?;
+            Ok(a::RHS::RHS(Box::new(a::rhs::Rhs {
+                expr: e,
+                concrete: Some(Box::new(concrete)),
+            })))
+        }
+    })?;
+    Ok((rhs, ds))
+}
+
+/// The `LHSCore` half of `toAbstract :: C.LHS -> ScopeM A.LHS`.
+fn to_abstract_lhs_core(
+    sm: &mut ScopeM<'_>,
+    core: c::LHSCore,
+) -> ScopeResult<a::LHSCore<c::Expr>> {
+    match core {
+        c::LHSCore::LHSHead(h) => {
+            let f = match &h.def_name {
+                CQName::QName(x) => to_abstract_old_name(sm, x)?,
+                q => {
+                    return Err(ScopeError::Unsupported(
+                        q.range(),
+                        "qualified name on a left-hand side",
+                    ))
+                }
+            };
+            let mut pats = Vec::new();
+            for p in h.pats {
+                pats.push(to_abstract_named_arg_pattern(sm, p)?);
+            }
+            Ok(a::LHSCore::LHSHead { def_name: f, pats })
+        }
+        c::LHSCore::LHSEllipsis(_, inner) => to_abstract_lhs_core(sm, *inner),
+        // A copattern.  The destructor must resolve as a field.
+        c::LHSCore::LHSProj(p) => {
+            let ds = match sm.resolve_name_(
+                KindsOfNames::some([KindOfName::FldName]),
+                None,
+                &p.destructor,
+            )? {
+                ResolvedName::FieldName(ds) => ds,
+                _ => return Err(ScopeError::NotInScope(p.destructor.clone())),
+            };
+            if !p.pats_left.is_empty() {
+                return Err(ScopeError::Unsupported(
+                    p.destructor.range(),
+                    "record index patterns left of a copattern",
+                ));
+            }
+            let focus_info = p.focus.info;
+            let focus_name = p.focus.thing.name;
+            let focus = to_abstract_lhs_core(sm, p.focus.thing.thing)?;
+            let mut pats = Vec::new();
+            for q in p.pats {
+                pats.push(to_abstract_named_arg_pattern(sm, q)?);
+            }
+            Ok(a::LHSCore::LHSProj {
+                destructor: AmbiguousQName::ambig_name(ds),
+                focus: Box::new(Arg::new(focus_info, Named::new(focus_name, focus))),
+                pats,
+            })
+        }
+        // `f ps | wps qs`: the left-hand side of a with-clause.
+        c::LHSCore::LHSWith(w) => {
+            let head = to_abstract_lhs_core(sm, w.head)?;
+            let mut wps = Vec::new();
+            for p in w.with_patterns {
+                // The `lhsWithPatterns` are *not* wrapped in `WithP`; the
+                // concrete parser leaves the `| p` marker on them.
+                let p = match p {
+                    c::Pattern::WithP(_, inner) => *inner,
+                    p => p,
+                };
+                wps.push(crate::common::default_arg(to_abstract_pattern_c(sm, p)?));
+            }
+            let mut pats = Vec::new();
+            for q in w.pats {
+                pats.push(to_abstract_named_arg_pattern(sm, q)?);
+            }
+            Ok(a::LHSCore::LHSWith {
+                head: Box::new(head),
+                with_patterns: List1::from_vec(wps)
+                    .expect("an LHSWith has at least one with-pattern"),
+                pats,
+            })
+        }
+    }
+}
+
+/// The head of an [`a::LHSCore`], for the `FunDef` sanity check.
+fn lhs_core_head<E>(core: &a::LHSCore<E>) -> Option<&QName> {
+    match core {
+        a::LHSCore::LHSHead { def_name, .. } => Some(def_name),
+        a::LHSCore::LHSProj { focus, .. } => lhs_core_head(&focus.thing.thing),
+        a::LHSCore::LHSWith { head, .. } => lhs_core_head(head),
+    }
+}
+
+/// `whereToAbstract`: run `inner` — the clause's right-hand side — with the
+/// `where` block's declarations in scope, and return both.
+fn where_to_abstract<A>(
+    sm: &mut ScopeM<'_>,
+    w: c::WhereClause,
+    inner: impl FnOnce(&mut ScopeM<'_>) -> ScopeResult<A>,
+) -> ScopeResult<(A, a::WhereDeclarations)> {
+    let kind = w.kind();
+    let (r, name, access, ds) = match w {
+        c::WhereClause::NoWhere => return Ok((inner(sm)?, a::no_where_decls())),
+        c::WhereClause::AnyWhere(r, ds) if ds.is_empty() => {
+            sm.warn(ScopeWarning::Useless(r, "EmptyWhere"));
+            return Ok((inner(sm)?, a::no_where_decls()));
+        }
+        // An unnamed `where` is private and anonymous.
+        c::WhereClause::AnyWhere(r, ds) => (
+            r,
+            None,
+            crate::common::private_access_inserted(),
+            ds.to_vec(),
+        ),
+        c::WhereClause::SomeWhere(r, sw) if sw.decls.is_empty() => {
+            sm.warn(ScopeWarning::Useless(r, "EmptyWhere"));
+            return Ok((inner(sm)?, a::no_where_decls()));
+        }
+        // A named `where` does *not* default to private.
+        c::WhereClause::SomeWhere(r, sw) => {
+            let sw = *sw;
+            (r, Some(sw.name), sw.access, sw.decls.to_vec())
+        }
+    };
+    let saved_where = std::mem::replace(&mut sm.env.checking_where, kind);
+    let res = where_to_abstract1(sm, r, name, access, ds, inner);
+    sm.env.checking_where = saved_where;
+    res
+}
+
+/// `whereToAbstract1`.
+fn where_to_abstract1<A>(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    whname: Option<CName>,
+    access: Access,
+    ds: Vec<c::Declaration>,
+    inner: impl FnOnce(&mut ScopeM<'_>) -> ScopeResult<A>,
+) -> ScopeResult<(A, a::WhereDeclarations)> {
+    let named = whname.as_ref().is_some_and(|m| !m.is_no_name());
+    let (m, acc) = match whname.clone() {
+        Some(m) if named => (m, access),
+        _ => {
+            let i = sm.fresh_name_id();
+            (
+                CName::NoName {
+                    range: Range::None,
+                    id: i,
+                },
+                crate::common::private_access_inserted(),
+            )
+        }
+    };
+    let old = sm.current_module();
+    let am = new_module_name(sm, &m)?;
+    let (scope, d) = scope_check_module_(
+        sm,
+        r,
+        Erased::default(),
+        &CQName::QName(m.clone()),
+        am.clone(),
+        &c::Telescope::default(),
+        |sm| scope_check_declarations(sm, ds),
+    )?;
+    // The right-hand side is checked *inside* the `where` module: that is
+    // what puts its definitions in scope, without opening anything.
+    let locals = sm.local_vars();
+    sm.scope = scope;
+    sm.set_local_vars(locals);
+    let x = inner(sm)?;
+    sm.set_current_module(old);
+    sm.bind_module(acc, m.clone(), am.clone());
+    // Issue 848: `module _ where` is opened publicly.
+    if whname.is_some() && !named {
+        let mut dir = crate::common::default_import_dir();
+        dir.public_open = Some(KwRange::empty());
+        sm.open_module(
+            KwRange::empty(),
+            OpenKind::TopOpenModule,
+            Some(am.clone()),
+            &CQName::QName(m),
+            &dir,
+        )?;
+    }
+    Ok((
+        x,
+        a::WhereDeclarations {
+            module: Some(Box::new(am)),
+            anywhere: whname.is_none(),
+            decls: Some(Box::new(d)),
+        },
+    ))
+}
+
+/* -------------------------------------------------------------------------- */
+/* let bindings                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract (LetDefs wh ds)`.
+fn to_abstract_let_defs(
+    sm: &mut ScopeM<'_>,
+    ds: Vec<c::Declaration>,
+) -> ScopeResult<Vec<a::LetBinding>> {
+    nice_decls(sm, DoWarn::DoWarn, ds, |sm, nds| {
+        let mut out = Vec::new();
+        for d in nds {
+            out.extend(scope_check_let_def(sm, d)?);
+        }
+        Ok(out)
+    })
+}
+
+/// `scopeCheckLetDef`.
+fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+    match d {
+        // `let x : A; x = e`, the common case, which the nicifier has already
+        // paired up into a `FunSig` plus a `FunDef`.
+        ND::FunSig(r, sig) => {
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, sig.ty)?;
+            let fx = sm.concrete_fixity(&sig.name);
+            let y = sm.fresh_abstract_qname(fx, sig.name.clone());
+            sm.bind_name(Access::PrivateAccess(KwRange::empty(), crate::common::Origin::Inserted), KindOfName::FunName, sig.name, y.clone())?;
+            // Recorded so that the matching `FunDef` can find it; the body
+            // comes in the next declaration.
+            Ok(vec![a::LetBinding::LetAxiom(Box::new(a::binding::LetAxiom {
+                info: LetInfo::new(r),
+                arg_info: sig.info,
+                name: a::mk_bind_name(y.name),
+                ty,
+            }))])
+        }
+
+        ND::FunDef(r, def) => {
+            let x = to_abstract_old_name(sm, &def.name)?;
+            let mut cls = Vec::new();
+            for cl in def.clauses {
+                cls.push(cl);
+            }
+            // A `let` may only define a function by a single clause with no
+            // patterns; anything else is not a valid let binding.
+            match cls.split_first() {
+                Some((cl, [])) if is_plain_name_lhs(&cl.lhs) => {
+                    let body = match &cl.rhs {
+                        c::RHS::RHS(e) => to_abstract_ctx(sm, Precedence::TopCtx, e.clone())?,
+                        c::RHS::AbsurdRHS => {
+                            return Err(ScopeError::Unsupported(r, "absurd `let` binding"))
+                        }
+                    };
+                    Ok(vec![a::LetBinding::LetBind(Box::new(a::binding::LetBind {
+                        info: LetInfo::new(r),
+                        arg_info: default_arg_info(),
+                        name: a::mk_bind_name(x.name),
+                        ty: a::Expr::underscore(),
+                        body,
+                    }))])
+                }
+                _ => Err(ScopeError::Unsupported(
+                    r,
+                    "`let` binding with patterns or several clauses",
+                )),
+            }
+        }
+
+        ND::NiceOpen(kwr, o) => {
+            let adir = sm.open_module_(kwr.clone(), OpenKind::LetOpenModule, &o.name, &o.directive)?;
+            let m = old_module_name(sm, &o.name)?;
+            Ok(vec![a::LetBinding::LetOpen(Box::new(a::binding::LetOpen {
+                info: ModuleInfo {
+                    range: kwr.range(),
+                    as_to: Range::None,
+                    open_short: c::OpenShortHand::DontOpen,
+                    as_name: None,
+                    directive: None,
+                },
+                name: m,
+                directive: to_abstract_import_directive(sm, &adir)?,
+            }))])
+        }
+
+        ND::NiceMutual(_, m) => {
+            let mut out = Vec::new();
+            for d in m.decls {
+                out.extend(scope_check_let_def(sm, d)?);
+            }
+            Ok(out)
+        }
+
+        // `let p = e` with `p` a pattern: the nicifier leaves it uncategorised.
+        ND::NiceFunClause(r, _) => Err(ScopeError::Unsupported(r, "pattern `let` binding")),
+
+        d => Err(ScopeError::Unsupported(
+            nice_range(&d),
+            "declaration in a `let`",
+        )),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Declarations                                                               */
+/* -------------------------------------------------------------------------- */
+
+/// `toAbstract :: NiceDeclaration -> ScopeM (Maybe A.Declaration)`.
+fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declaration>> {
+    let ds = to_abstract_decl_(sm, d)?;
+    Ok(sm.annotate_decls(ds))
+}
+
+fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declaration>> {
+    match d {
+        /* -- signatures ---------------------------------------------------- */
+        ND::Axiom(r, ax) => {
+            let (_, decl) = to_abstract_nice_axiom(sm, r, KindOfName::AxiomName, *ax)?;
+            Ok(vec![decl])
+        }
+
+        ND::FunSig(r, sig) => {
+            let kind = if sig.macro_ == crate::common::IsMacro::MacroDef {
+                KindOfName::MacroName
+            } else {
+                KindOfName::FunName
+            };
+            let ax = crate::concrete::definitions::types::Axiom {
+                access: sig.access,
+                is_abstract: sig.is_abstract,
+                instance: sig.instance,
+                info: sig.info,
+                name: sig.name,
+                ty: sig.ty,
+            };
+            let (_, decl) = to_abstract_nice_axiom(sm, r, kind, ax)?;
+            Ok(vec![decl])
+        }
+
+        ND::PrimitiveFunction(r, p) => {
+            let ty = to_abstract_ctx_arg(sm, Precedence::TopCtx, p.ty)?;
+            let fx = sm.concrete_fixity(&p.name);
+            let y = sm.fresh_abstract_qname(fx.clone(), p.name.clone());
+            sm.bind_name(p.access.clone(), KindOfName::PrimName, p.name.clone(), y.clone())?;
+            Ok(vec![a::Declaration::Primitive(Box::new(a::decl::Primitive {
+                info: DefInfo::new(y.name.clone(), fx, p.access, p.is_abstract, r),
+                name: y,
+                ty,
+            }))])
+        }
+
+        ND::NiceField(r, f) => {
+            if f.access != Access::PublicAccess {
+                return Err(ScopeError::Unsupported(r, "private record field"));
+            }
+            let ai = f.ty.info.clone();
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, mask_interaction_points(f.ty.thing))?;
+            let fx = sm.concrete_fixity(&f.name);
+            let y = sm.fresh_abstract_qname(fx.clone(), f.name.clone());
+            sm.bind_name_(
+                f.access.clone(),
+                KindOfName::FldName,
+                NameMetadata::default(),
+                f.name.clone(),
+                y.clone(),
+            )?;
+            Ok(vec![a::Declaration::Field(Box::new(a::decl::Field {
+                info: DefInfo::new_instance(
+                    y.name.clone(),
+                    fx,
+                    f.access,
+                    f.is_abstract,
+                    f.instance,
+                    crate::common::IsMacro::NotMacroDef,
+                    r,
+                ),
+                name: y,
+                ty: Arg::new(ai, ty),
+            }))])
+        }
+
+        /* -- definitions --------------------------------------------------- */
+        ND::FunDef(r, def) => {
+            let x = to_abstract_old_name(sm, &def.name)?;
+            let mut cls = Vec::new();
+            for cl in def.clauses {
+                cls.push(to_abstract_clause(sm, &x, cl)?);
+            }
+            let fx = sm.concrete_fixity(&def.name);
+            Ok(vec![a::Declaration::FunDef(Box::new(a::decl::FunDef {
+                info: DefInfo::new_instance(
+                    x.name.clone(),
+                    fx,
+                    Access::PublicAccess,
+                    def.is_abstract,
+                    def.instance,
+                    crate::common::IsMacro::NotMacroDef,
+                    r,
+                ),
+                name: x,
+                clauses: List1::from_vec(cls).expect("a FunDef has at least one clause"),
+            }))])
+        }
+
+        ND::NiceMutual(kwr, m) => {
+            let mut ds = Vec::new();
+            for d in m.decls {
+                if let Some(d) = to_abstract_decl(sm, d)? {
+                    ds.push(d);
+                }
+            }
+            Ok(match List1::from_vec(ds) {
+                None => Vec::new(),
+                Some(decls) => vec![a::Declaration::Mutual(Box::new(a::decl::Mutual {
+                    info: MutualInfo {
+                        termination_check: crate::common::TerminationCheck::TerminationCheck,
+                        coverage_check: m.cov_check,
+                        positivity_check: m.pos_check,
+                        range: kwr.range(),
+                    },
+                    decls,
+                }))],
+            })
+        }
+
+        ND::NiceDataSig(r, sig) => {
+            let d = scope_check_data_or_rec_sig(
+                sm,
+                DataOrRec::Data,
+                r,
+                sig.erased,
+                sig.access,
+                sig.is_abstract,
+                sig.name,
+                sig.params,
+                sig.ty,
+            )?;
+            Ok(vec![d])
+        }
+
+        ND::NiceRecSig(r, sig) => {
+            let d = scope_check_data_or_rec_sig(
+                sm,
+                DataOrRec::Record,
+                r,
+                sig.erased,
+                sig.access,
+                sig.is_abstract,
+                sig.name,
+                sig.params,
+                sig.ty,
+            )?;
+            Ok(vec![d])
+        }
+
+        ND::NiceDataDef(r, def) => Ok(vec![scope_check_data_def(sm, r, *def)?]),
+        ND::NiceRecDef(r, def) => Ok(vec![scope_check_rec_def(sm, r, *def)?]),
+
+        /* -- modules ------------------------------------------------------- */
+        ND::NiceModule(r, m) => {
+            let CQName::QName(name) = m.name.clone() else {
+                return Err(ScopeError::QualifiedLocalModule(m.name.range()));
+            };
+            let m = *m;
+            let (access, erased, tel, decls) = (m.access, m.erased, m.telescope, m.decls);
+            let d = scope_check_nice_module(sm, r, access, erased, name, &tel, move |sm| {
+                scope_check_declarations(sm, decls)
+            })?;
+            Ok(vec![d])
+        }
+
+        ND::NiceModuleMacro(r, mm) => Ok(vec![check_module_macro(sm, r, *mm)?]),
+
+        ND::NiceOpen(kwr, o) => {
+            let adir = sm.open_module_(kwr.clone(), OpenKind::TopOpenModule, &o.name, &o.directive)?;
+            let m = old_module_name(sm, &o.name)?;
+            Ok(vec![a::Declaration::Open(Box::new(a::decl::Open {
+                info: ModuleInfo {
+                    range: kwr.range(),
+                    as_to: Range::None,
+                    open_short: c::OpenShortHand::DontOpen,
+                    as_name: None,
+                    directive: None,
+                },
+                name: m,
+                directive: to_abstract_import_directive(sm, &adir)?,
+            }))])
+        }
+
+        ND::NiceImport(imp) => scope_check_import(sm, *imp),
+
+        /* -- other --------------------------------------------------------- */
+        // Pragmas are carried through unresolved: resolving the names they
+        // mention needs the builtin table and the type checker's own pragma
+        // handling, and dropping a pragma is safe for a scope check.
+        ND::NicePragma(..) => Ok(Vec::new()),
+
+        ND::NiceFunClause(_, fc) => {
+            let r = match &fc.decl {
+                c::Declaration::FunClause(f) => f.lhs.range(),
+                d => d.range(),
+            };
+            Err(ScopeError::MissingTypeSignature(r))
+        }
+
+        ND::NiceOpaque(kwr, o) => {
+            let mut ds = Vec::new();
+            for d in o.decls {
+                if let Some(d) = to_abstract_decl(sm, d)? {
+                    ds.push(d);
+                }
+            }
+            let _ = kwr;
+            Ok(ds)
+        }
+
+        ND::NiceLoneConstructor(kwr, _) => Err(ScopeError::Unsupported(
+            kwr.range(),
+            "lone `constructor` block",
+        )),
+        // `variable x : A`.
+        //
+        // The *binding* half is complete; the `unGeneralized` half is not.
+        // Upstream collects the generalisable variables a type mentions into
+        // the `A.Generalize`'s first field, which requires `addGeneralizable`
+        // to track uses.  We leave that set empty, so the type checker would
+        // not abstract over anything; a scope check is unaffected.
+        ND::NiceGeneralize(r, g) => {
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, g.ty)?;
+            let fx = sm.concrete_fixity(&g.name);
+            let y = sm.fresh_abstract_qname(fx.clone(), g.name.clone());
+            sm.bind_name(
+                g.access.clone(),
+                KindOfName::GeneralizeName,
+                g.name.clone(),
+                y.clone(),
+            )?;
+            Ok(vec![a::Declaration::Generalize(Box::new(
+                a::decl::Generalize {
+                    vars: Default::default(),
+                    info: DefInfo::new(
+                        y.name.clone(),
+                        fx,
+                        g.access,
+                        IsAbstract::ConcreteDef,
+                        r,
+                    ),
+                    arg_info: g.info,
+                    name: y,
+                    ty,
+                },
+            ))])
+        }
+        // `pattern c ps = p`.
+        //
+        // Deviation: the expanded definition is not stored (upstream
+        // `modifyPatternSyns` keeps it in `stPatternSyns` so that the printer
+        // can fold uses back).  That store belongs to the type checker; the
+        // scope-relevant half — binding the name and checking that the
+        // right-hand side mentions exactly the parameters — is all here.
+        ND::NicePatternSyn(_r, ps) => {
+            let ps = *ps;
+            let (params, pat) = sm.with_local_vars(|sm| {
+                let pr = ps.pattern.range();
+                let p = parse_pattern_syn(&sm.scope, ps.pattern)
+                    .map_err(|e| ScopeError::OperatorError(pr.clone(), Box::new(e.error)))?;
+                let p = to_abstract_pattern_c(sm, p)?;
+                if crate::abstract_syntax::pattern::contains_as_pattern(&p) {
+                    return Err(ScopeError::Unsupported(
+                        pr.clone(),
+                        "an `@` pattern in a pattern synonym",
+                    ));
+                }
+                if let Some(ys) =
+                    crate::abstract_syntax::pattern::check_pattern_linearity(&p).first()
+                {
+                    return Err(ScopeError::ClashingDefinition(
+                        CQName::QName(ys.clone()),
+                        Box::new(crate::scope::monad::ClashingWith::QName(Box::new(
+                            QName::new(ModuleName::none(), sm.fresh_abstract_name_(ys.clone())),
+                        ))),
+                    ));
+                }
+                sm.bind_vars_to_bind();
+                let p = expand_dots(sm, p)?;
+                let p = crate::abstract_syntax::pattern::no_dot_or_eq_pattern(
+                    &mut || {
+                        Err(ScopeError::Unsupported(
+                            pr.clone(),
+                            "a dot or equality pattern in a pattern synonym",
+                        ))
+                    },
+                    p,
+                )?;
+                // `checkPatSynParam`: each parameter must have been bound by
+                // the right-hand side, as a pattern variable.
+                let mut params = Vec::new();
+                for wx in &ps.args {
+                    let x = &wx.thing;
+                    match sm.resolve_name(&CQName::QName(x.clone()))? {
+                        ResolvedName::VarName { var, .. } if !x.is_no_name() => {
+                            params.push(WithHiding {
+                                hiding: wx.hiding,
+                                thing: a::mk_bind_name(*var),
+                            });
+                        }
+                        _ => {
+                            return Err(ScopeError::Unsupported(
+                                x.range(),
+                                "an unused or shadowing pattern-synonym parameter",
+                            ))
+                        }
+                    }
+                }
+                Ok((params, p))
+            })?;
+            let y = sm.fresh_abstract_qname_(ps.name.clone());
+            sm.bind_name(
+                ps.access,
+                KindOfName::PatternSynName,
+                ps.name,
+                y.clone(),
+            )?;
+            Ok(vec![a::Declaration::PatternSynDef(Box::new(
+                a::decl::PatternSynDef {
+                    name: y,
+                    params: params.into(),
+                    pattern: pat,
+                },
+            ))])
+        }
+        ND::NiceUnquoteDecl(r, _) => Err(ScopeError::Unsupported(r, "`unquoteDecl`")),
+        ND::NiceUnquoteDef(r, _) => Err(ScopeError::Unsupported(r, "`unquoteDef`")),
+        ND::NiceUnquoteData(r, _) => Err(ScopeError::Unsupported(r, "`unquoteData`")),
+    }
+}
+
+/// `toAbstractNiceAxiom`.
+fn to_abstract_nice_axiom(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    kind: KindOfName,
+    ax: crate::concrete::definitions::types::Axiom,
+) -> ScopeResult<(QName, a::Declaration)> {
+    let ty = to_abstract_ctx(sm, Precedence::TopCtx, ax.ty)?;
+    let fx = sm.concrete_fixity(&ax.name);
+    let y = sm.fresh_abstract_qname(fx.clone(), ax.name.clone());
+    sm.bind_name(ax.access.clone(), kind, ax.name.clone(), y.clone())?;
+    let decl = a::Declaration::Axiom(Box::new(a::decl::Axiom {
+        kind,
+        info: DefInfo::new_instance(
+            y.name.clone(),
+            fx,
+            ax.access,
+            ax.is_abstract,
+            ax.instance,
+            if kind == KindOfName::MacroName {
+                crate::common::IsMacro::MacroDef
+            } else {
+                crate::common::IsMacro::NotMacroDef
+            },
+            r,
+        ),
+        arg_info: ax.info,
+        polarities: sm.concrete_polarity(&ax.name),
+        name: y.clone(),
+        ty,
+    }));
+    Ok((y, decl))
+}
+
+enum DataOrRec {
+    Data,
+    Record,
+}
+
+/// `scopeCheckDataOrRecSig`.
+#[allow(clippy::too_many_arguments)]
+fn scope_check_data_or_rec_sig(
+    sm: &mut ScopeM<'_>,
+    kind: DataOrRec,
+    r: Range,
+    erased: Erased,
+    access: Access,
+    is_abstract: IsAbstract,
+    x: CName,
+    ls: c::Parameters,
+    t: c::Expr,
+) -> ScopeResult<a::Declaration> {
+    let (tel, ty) = sm.with_local_vars(|sm| {
+        let tel = to_abstract_params(sm, ls)?;
+        let ty = to_abstract_ctx(sm, Precedence::TopCtx, t)?;
+        Ok::<_, ScopeError>((tel, ty))
+    })?;
+    let fx = sm.concrete_fixity(&x);
+    let y = sm.fresh_abstract_qname(fx.clone(), x.clone());
+    let kind_of_name = match kind {
+        DataOrRec::Data => KindOfName::DataName,
+        DataOrRec::Record => KindOfName::RecName,
+    };
+    sm.bind_name(access.clone(), kind_of_name, x.clone(), y.clone())?;
+    // The data/record module is created here so that `D.c` resolves once the
+    // constructors are bound into it.
+    let m = sm.current_module();
+    let dm = sm.fresh_qmodule(&m, x.clone());
+    sm.create_module(
+        Some(match kind {
+            DataOrRec::Data => crate::scope::base::DataOrRecordModule::IsDataModule,
+            DataOrRec::Record => crate::scope::base::DataOrRecordModule::IsRecordModule,
+        }),
+        dm.clone(),
+    );
+    sm.bind_module(access.clone(), x.clone(), dm);
+
+    let info = DefInfo::new(y.name.clone(), fx, access, is_abstract, r);
+    let telescope = a::GeneralizeTelescope {
+        vars: Default::default(),
+        telescope: tel.into(),
+    };
+    Ok(match kind {
+        DataOrRec::Data => a::Declaration::DataSig(Box::new(a::decl::DataSig {
+            info,
+            erased,
+            name: y,
+            telescope,
+            ty,
+        })),
+        DataOrRec::Record => a::Declaration::RecSig(Box::new(a::decl::RecSig {
+            info,
+            erased,
+            name: y,
+            telescope,
+            ty,
+        })),
+    })
+}
+
+/// `scopeCheckDataDef`.
+fn scope_check_data_def(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    def: crate::concrete::definitions::types::NiceDataDef,
+) -> ScopeResult<a::Declaration> {
+    let x = to_abstract_old_name(sm, &def.name)?;
+    let m = module_of(sm, &def.name)?;
+    let fx = sm.concrete_fixity(&def.name);
+
+    let (params, cons) = sm.with_local_vars(|sm| {
+        let params = bind_def_params(sm, &def.params);
+        // The constructors live in the data module.
+        let cons = sm.with_current_module(m.clone(), |sm| {
+            let mut cons = Vec::new();
+            for con in def.constructors {
+                let ND::Axiom(cr, ax) = con else {
+                    return Err(ScopeError::Unsupported(r.clone(), "non-axiom constructor"));
+                };
+                let ax = *ax;
+                let ty = to_abstract_ctx(sm, Precedence::TopCtx, ax.ty.clone())?;
+                let cfx = sm.concrete_fixity(&ax.name);
+                let cy = sm.fresh_abstract_qname(cfx.clone(), ax.name.clone());
+                cons.push((cr, ax, cfx, cy, ty));
+            }
+            Ok(cons)
+        })?;
+        Ok::<_, ScopeError>((params, cons))
+    })?;
+
+    // Constructors are bound both in the data module and in the parent scope.
+    let mut acons = Vec::new();
+    for (cr, ax, cfx, cy, ty) in cons {
+        let kind = crate::scope::base::con_kind_of_name(crate::common::Induction::Inductive);
+        sm.with_current_module(m.clone(), |sm| {
+            sm.bind_name(Access::PublicAccess, kind, ax.name.clone(), cy.clone())
+        })?;
+        sm.bind_name(ax.access.clone(), kind, ax.name.clone(), cy.clone())?;
+        acons.push(a::Declaration::Axiom(Box::new(a::decl::Axiom {
+            kind,
+            info: DefInfo::new_instance(
+                cy.name.clone(),
+                cfx,
+                ax.access,
+                ax.is_abstract,
+                ax.instance,
+                crate::common::IsMacro::NotMacroDef,
+                cr,
+            ),
+            arg_info: ax.info,
+            polarities: None,
+            name: cy,
+            ty,
+        })));
+    }
+
+    Ok(a::Declaration::DataDef(Box::new(a::decl::DataDef {
+        info: DefInfo::new(x.name.clone(), fx, Access::PublicAccess, def.is_abstract, r),
+        name: x,
+        positivity_check: def.pos_check,
+        universe_check: def.uni_check,
+        params: a::DataDefParams {
+            generalized_params: Default::default(),
+            params: params.into(),
+        },
+        constructors: acons.into(),
+    })))
+}
+
+/// `scopeCheckRecDef`.
+fn scope_check_rec_def(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    def: crate::concrete::definitions::types::NiceRecDef,
+) -> ScopeResult<a::Declaration> {
+    let x = to_abstract_old_name(sm, &def.name)?;
+    let m = module_of(sm, &def.name)?;
+    let fx = sm.concrete_fixity(&def.name);
+
+    let params = sm.with_local_vars(|sm| {
+        let params = bind_def_params(sm, &def.params);
+        // Fields and everything else in the record body live in the record
+        // module, which is parameterised over the record value.
+        let decls = sm.with_current_module(m.clone(), |sm| {
+            scope_check_declarations(sm, def.decls)
+        })?;
+        Ok::<_, ScopeError>((params, decls))
+    })?;
+    let (params, decls) = params;
+
+    // The record constructor, if the user named one.
+    // The record constructor: named by the user, or made up.
+    let mut con = None;
+    let mut inductive = None;
+    let mut has_eta = None;
+    let mut pattern = None;
+    for d in &def.directives {
+        match d {
+            c::RecordDirective::Constructor(cname, _inst) => {
+                let cfx = sm.concrete_fixity(cname);
+                let cy = sm.fresh_abstract_qname(cfx, cname.clone());
+                sm.bind_name(
+                    Access::PublicAccess,
+                    KindOfName::ConName,
+                    cname.clone(),
+                    cy.clone(),
+                )?;
+                con = Some(a::RecordConName::NamedRecCon(cy));
+            }
+            c::RecordDirective::Induction(i) => inductive = Some(i.clone()),
+            c::RecordDirective::Eta(e) => has_eta = Some(e.clone()),
+            c::RecordDirective::PatternOrCopattern(r) => pattern = Some(r.clone()),
+        }
+    }
+    let con = match con {
+        Some(c) => c,
+        None => {
+            // `freshAbstractQName'` on the record's own name: the constructor
+            // is not in scope, so it is not bound.
+            let cy = sm.fresh_abstract_qname(Fixity_::NONE, def.name.clone());
+            a::RecordConName::FreshRecCon(cy)
+        }
+    };
+    // `bindRecordConstructorPseudoName`: makes `R.constructor` resolve.
+    sm.bind_record_constructor_pseudo_name(
+        &m,
+        KindOfName::ConName,
+        con.record_con_name().clone(),
+    );
+    let directives = a::RecordDirectives {
+        inductive,
+        has_eta,
+        pattern,
+        constructor: con,
+    };
+
+    Ok(a::Declaration::RecDef(Box::new(a::decl::RecDef {
+        info: DefInfo::new(x.name.clone(), fx, Access::PublicAccess, def.is_abstract, r),
+        name: x,
+        positivity_check: def.pos_check,
+        universe_check: def.uni_check,
+        eta: def.force_eta,
+        directives,
+        params: a::DataDefParams {
+            generalized_params: Default::default(),
+            params: params.into(),
+        },
+        // The constructor's type telescope is built by the type checker.
+        ty: a::Expr::underscore(),
+        decls: decls.into(),
+    })))
+}
+
+/// The module a data/record name's signature created, so that the definition
+/// can put its constructors and fields in it.
+fn module_of(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<ModuleName> {
+    Ok(sm.resolve_module(&CQName::QName(x.clone()))?.name)
+}
+
+/// Bind the (untyped) parameters of a data/record *definition*.
+fn bind_def_params(sm: &mut ScopeM<'_>, ps: &c::DefParameters) -> Vec<a::LamBinding> {
+    let mut out = Vec::new();
+    for p in ps.iter() {
+        let x = &p.thing.thing;
+        let y = new_name(sm, BindingSource::LambdaBound, x.clone());
+        out.push(a::mk_domain_free(Arg::new(
+            {
+                let mut i = default_arg_info();
+                i.hiding = p.hiding;
+                i
+            },
+            unnamed(a::mk_binder_(y)),
+        )));
+    }
+    out
+}
+
+/// `toAbstract` on `C.Parameters` (a data/record signature's telescope).
+fn to_abstract_params(
+    sm: &mut ScopeM<'_>,
+    ps: c::Parameters,
+) -> ScopeResult<Vec<a::TypedBinding>> {
+    let mut out = Vec::new();
+    for p in ps.into_vec() {
+        match p {
+            c::LamBinding::DomainFull(t) => out.extend(to_abstract_typed_binding(sm, *t)?),
+            c::LamBinding::DomainFree(x) => {
+                // `(x)` without a type in a parameter list: give it `_`.
+                let r = x.range();
+                let b = to_abstract_binder(sm, *x, BindingSource::LambdaBound)?;
+                out.push(a::mk_t_bind(
+                    r,
+                    List1::singleton(b),
+                    a::Expr::underscore(),
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `scopeCheckNiceModule`.
+fn scope_check_nice_module(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    p: Access,
+    e: Erased,
+    name: CName,
+    tel: &c::Telescope,
+    check_ds: impl FnOnce(&mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>>,
+) -> ScopeResult<a::Declaration> {
+    // An anonymous module (a "section") gets a generated name and is opened
+    // afterwards.
+    let anonymous = name.is_no_name();
+    let (name, p_, open) = if anonymous {
+        let i = sm.fresh_name_id();
+        (
+            CName::NoName { range: name.range(), id: i },
+            crate::common::private_access_inserted(),
+            true,
+        )
+    } else {
+        (name, p.clone(), false)
+    };
+
+    let aname = new_module_name(sm, &name)?;
+    let (_scope, d) = scope_check_module_(
+        sm,
+        r,
+        e,
+        &CQName::QName(name.clone()),
+        aname.clone(),
+        tel,
+        check_ds,
+    )?;
+    sm.bind_module(p_, name.clone(), aname.clone());
+
+    if open {
+        let mut dir = crate::common::default_import_dir();
+        if p == Access::PublicAccess {
+            dir.public_open = Some(KwRange::empty());
+        }
+        sm.open_module(
+            KwRange::empty(),
+            OpenKind::TopOpenModule,
+            Some(aname),
+            &CQName::QName(name),
+            &dir,
+        )?;
+    }
+    Ok(d)
+}
+
+/// `scopeCheckModule`: check a module's telescope in the *parent* scope, then
+/// its contents inside it.
+fn scope_check_module_(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    e: Erased,
+    x: &CQName,
+    qm: ModuleName,
+    tel: &c::Telescope,
+    check_ds: impl FnOnce(&mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>>,
+) -> ScopeResult<(ScopeInfo, a::Declaration)> {
+    sm.with_local_vars(|sm| {
+        // The telescope lives in the *parent* module, so it is checked before
+        // entering the new one.
+        let tel = to_abstract_gen_tel(sm, tel)?;
+        sm.with_current_module(qm.clone(), |sm| {
+            let ds = check_ds(sm)?;
+            let scope = sm.scope.clone();
+            Ok((
+                scope,
+                a::Declaration::Section(Box::new(a::decl::Section {
+                    range: r,
+                    erased: e,
+                    name: qm.with_ranges_of_q(x),
+                    telescope: tel,
+                    decls: ds.into(),
+                })),
+            ))
+        })
+    })
+}
+
+/// `checkModuleMacro`: `module M' = M args`.
+///
+/// See the module header: [`ScopeM::copy_scope`] is a stub, so the new module
+/// shares the old one's scope rather than owning a copy of it.
+fn check_module_macro(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    mm: crate::concrete::definitions::types::NiceModuleMacro,
+) -> ScopeResult<a::Declaration> {
+    let (old_c, args) = match mm.application {
+        c::ModuleApplication::SectionApp(_, app) => {
+            // `tel M es`: the head of the `RawApp` is the module.
+            let (m, es) = split_section_app(&app)?;
+            (m, es)
+        }
+        c::ModuleApplication::RecordModuleInstance(_, q) => (*q, Vec::new()),
+    };
+    let old = old_module_name(sm, &old_c)?;
+
+    // "If we're opening a *named* module, the import directive is applied to
+    // the `open`, otherwise to the module itself.  But `public` is always
+    // applied to the `open`."
+    let anonymous = mm.name.is_no_name();
+    let opening = matches!(mm.open, c::OpenShortHand::DoOpen(_));
+    let (module_dir, open_dir) = match (opening, anonymous) {
+        (true, false) => (crate::common::default_import_dir(), mm.directive.clone()),
+        (true, true) => {
+            let mut md = mm.directive.clone();
+            md.public_open = None;
+            let mut od = crate::common::default_import_dir();
+            od.public_open = mm.directive.public_open.clone();
+            (md, od)
+        }
+        (false, _) => (mm.directive.clone(), crate::common::default_import_dir()),
+    };
+
+    let aname = new_module_name(sm, &mm.name)?;
+    let s = sm.named_scope(&old);
+    let s = sm.copy_scope(&old_c, aname.clone(), s);
+    let (adir, s) = sm.apply_import_directive_m(&old_c, &module_dir, s)?;
+    sm.scope.modules.insert(aname.clone(), s);
+    sm.recompute_inverse_scope();
+    sm.bind_module(mm.access.clone(), mm.name.clone(), aname.clone());
+
+    if opening {
+        sm.open_module(
+            KwRange::empty(),
+            OpenKind::TopOpenModule,
+            Some(aname.clone()),
+            &CQName::QName(mm.name.clone()),
+            &open_dir,
+        )?;
+    }
+
+    let mut aargs = Vec::new();
+    for e in args {
+        aargs.push(to_abstract_argument(sm, default_named_arg(e))?);
+    }
+
+    // An anonymous module application binds `_`; strip it so that the next
+    // one does not collide with it.
+    sm.strip_no_names();
+
+    Ok(a::Declaration::Apply(Box::new(a::decl::Apply {
+        info: ModuleInfo {
+            range: r,
+            as_to: Range::None,
+            open_short: mm.open,
+            as_name: None,
+            directive: None,
+        },
+        erased: mm.erased,
+        name: aname,
+        application: a::ModuleApplication::SectionApp(Box::new(a::SectionApp {
+            telescope: Box::new([]),
+            module: old,
+            args: aargs.into(),
+        })),
+        copy_info: a::ScopeCopyInfo::default(),
+        directive: to_abstract_import_directive(sm, &adir)?,
+    })))
+}
+
+/// `scopeCheckImport`.
+fn scope_check_import(
+    sm: &mut ScopeM<'_>,
+    imp: crate::concrete::definitions::types::NiceImport,
+) -> ScopeResult<Vec<a::Declaration>> {
+    let r = imp.name.range();
+    let Some(loaded) = sm.imports.resolve_import(&imp.name)? else {
+        // No resolver (a single-file check): record the name and treat the
+        // module as empty, so that the rest of the file still checks.
+        sm.unresolved_imports.push(imp.name.clone());
+        return Ok(Vec::new());
+    };
+    for (m, s) in loaded.modules {
+        sm.scope.modules.insert(m, s);
+    }
+    let m = loaded.name;
+
+    // `import M as N` binds `N`; a plain `import A.B.C` binds the qualified
+    // name `A.B.C` in `scopeImports`.
+    match &imp.as_or_args {
+        c::ImportAs::AsName(asn) => {
+            sm.bind_module(Access::PublicAccess, asn.name.clone(), m.clone());
+        }
+        c::ImportAs::RawOpenArgs(_) => {
+            sm.bind_qmodule(Access::PublicAccess, imp.name.clone(), m.clone());
+        }
+    }
+
+    let mut out = Vec::new();
+    let adir = if matches!(imp.open, c::OpenShortHand::DoOpen(_)) {
+        sm.open_module(
+            imp.kw.clone(),
+            OpenKind::TopOpenModule,
+            Some(m.clone()),
+            &imp.name,
+            &imp.directive,
+        )?
+    } else {
+        imp.directive.clone()
+    };
+    out.push(a::Declaration::Import(Box::new(a::decl::Import {
+        info: ModuleInfo {
+            range: r,
+            as_to: Range::None,
+            open_short: imp.open,
+            as_name: None,
+            directive: None,
+        },
+        name: m,
+        directive: to_abstract_import_directive(sm, &adir)?,
+    })));
+    Ok(out)
+}
+
+/// Translate a concrete import directive to an abstract one by resolving each
+/// name it mentions.
+///
+/// Upstream this is done inside `applyImportDirectiveM`, which has the
+/// pre-directive scope to hand.  Doing it here, after the fact, means a name
+/// that is no longer resolvable is dropped rather than being
+/// `__IMPOSSIBLE__`; the abstract directive is only used for highlighting.
+fn to_abstract_import_directive(
+    sm: &mut ScopeM<'_>,
+    dir: &c::ImportDirective,
+) -> ScopeResult<a::ImportDirective> {
+    let resolve_name = |sm: &mut ScopeM<'_>, x: &CName| -> Option<QName> {
+        match sm.resolve_name(&CQName::QName(x.clone())) {
+            Ok(ResolvedName::DefinedName(_, d, _)) => Some(d.name),
+            Ok(ResolvedName::ConstructorName(_, ds))
+            | Ok(ResolvedName::FieldName(ds))
+            | Ok(ResolvedName::PatternSynResName(ds)) => Some(ds.head().name.clone()),
+            _ => None,
+        }
+    };
+    let resolve_mod = |sm: &mut ScopeM<'_>, x: &CName| -> Option<ModuleName> {
+        sm.resolve_module(&CQName::QName(x.clone())).ok().map(|m| m.name)
+    };
+    let conv = |sm: &mut ScopeM<'_>,
+                    n: &crate::common::ImportedName<CName, CName>|
+     -> Option<crate::common::ImportedName<QName, ModuleName>> {
+        match n {
+            crate::common::ImportedName::ImportedName(x) => {
+                resolve_name(sm, x).map(crate::common::ImportedName::ImportedName)
+            }
+            crate::common::ImportedName::ImportedModule(x) => {
+                resolve_mod(sm, x).map(crate::common::ImportedName::ImportedModule)
+            }
+        }
+    };
+
+    let using = match &dir.using {
+        crate::common::Using::UseEverything => crate::common::Using::UseEverything,
+        crate::common::Using::Using(xs) => crate::common::Using::Using(
+            xs.iter().filter_map(|x| conv(sm, x)).collect(),
+        ),
+    };
+    let hiding = dir.hiding.iter().filter_map(|x| conv(sm, x)).collect();
+    let renaming = dir
+        .renaming
+        .iter()
+        .filter_map(|ren| {
+            let from = conv(sm, &ren.from)?;
+            let to = conv(sm, &ren.to)?;
+            Some(crate::common::Renaming {
+                from,
+                to,
+                fixity: ren.fixity.clone(),
+                to_range: ren.to_range.clone(),
+            })
+        })
+        .collect();
+    Ok(a::ImportDirective {
+        range: dir.range.clone(),
+        using,
+        hiding,
+        renaming,
+        public_open: dir.public_open.clone(),
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small helpers                                                              */
+/* -------------------------------------------------------------------------- */
+
+fn to_abstract_ctx_arg(
+    sm: &mut ScopeM<'_>,
+    ctx: Precedence,
+    e: Arg<c::Expr>,
+) -> ScopeResult<Arg<a::Expr>> {
+    let info = e.info;
+    let x = to_abstract_ctx(sm, ctx, e.thing)?;
+    Ok(Arg::new(info, x))
+}
+
+/// The `maskIP` of the `NiceField` case: a field's type has already had its
+/// interaction points created when the record constructor's type was checked,
+/// so turn `?` into `_` to avoid creating them twice (issue #1138).
+fn mask_interaction_points(e: c::Expr) -> c::Expr {
+    match e {
+        c::Expr::QuestionMark(r, _) => c::Expr::Underscore(r, None),
+        e => e,
+    }
+}
+
+/// The range of a nice declaration, for the `Unsupported` messages.
+fn nice_range(d: &ND) -> Range {
+    d.range()
+}
+
+/// Is this left-hand side just `x` (no patterns, no `with`)?  Only such a
+/// clause can be a `let` binding.
+fn is_plain_name_lhs(lhs: &c::LHS) -> bool {
+    lhs.rewrite_eqn.is_empty()
+        && lhs.with_expr.is_empty()
+        && matches!(&lhs.original_pattern, c::Pattern::IdentP(_, q) if matches!(**q, CQName::QName(_)))
+}
+
+/// `tel M es` of a `C.SectionApp`: the module and the arguments it is applied
+/// to.  Just after parsing, `M es` is a single `RawApp`.
+fn split_section_app(app: &c::SectionApp) -> ScopeResult<(CQName, Vec<c::Expr>)> {
+    // The parser has already split `tel M es` into the module name and its
+    // arguments; upstream has to peel a `RawApp` apart here because it stores
+    // the application unsplit.
+    Ok((app.name.clone(), app.args.to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::grammar::module_parser;
+    use crate::parser::lexer::Lexer;
+    use crate::scope::monad::NoImports;
+
+    fn check(src: &str) -> Result<TopLevelInfo, ScopeError> {
+        let text = agda_utils::utf8::decode_text(src.as_bytes()).expect("valid UTF-8");
+        let m = module_parser(Lexer::for_source(&text)).expect("the fixture parses");
+        let mut i = NoImports;
+        let mut sm = ScopeM::new(&mut i);
+        scope_check_module(&mut sm, &m)
+    }
+
+    #[test]
+    fn an_empty_module_scope_checks_to_one_section() {
+        let t = check("module M where\n").expect("checks");
+        assert_eq!(t.decls.len(), 1);
+    }
+
+    #[test]
+    fn a_postulate_binds_its_name() {
+        let t = check("module M where\npostulate A : Set\n").expect("checks");
+        assert!(!t.decls.is_empty());
+        assert!(t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "A"));
+    }
+
+    #[test]
+    fn a_function_definition_resolves_its_own_name() {
+        let t = check("module M where\npostulate A : Set\nf : A\nf = f\n").expect("checks");
+        assert!(t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "f"));
+    }
+
+    #[test]
+    fn an_out_of_scope_name_is_reported_as_such() {
+        let e = check("module M where\nf : Nope\nf = f\n").expect_err("fails");
+        assert!(matches!(e, ScopeError::NotInScope(_)), "got {e:?}");
+    }
+
+    #[test]
+    fn a_data_declaration_binds_its_constructors() {
+        let t = check("module M where\ndata Bool : Set where\n  tt ff : Bool\n")
+            .expect("checks");
+        let names: Vec<String> = t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .map(|q| q.to_string())
+            .collect();
+        assert!(names.iter().any(|n| n == "Bool"), "{names:?}");
+        assert!(names.iter().any(|n| n == "tt"), "{names:?}");
+        assert!(names.iter().any(|n| n == "ff"), "{names:?}");
+    }
+
+    #[test]
+    fn a_submodule_is_not_in_scope_until_opened() {
+        let t = check(
+            "module M where\n\
+             module N where\n\
+             \x20 postulate A : Set\n",
+        )
+        .expect("checks");
+        assert!(!t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "A"));
+        let t = check(
+            "module M where\n\
+             module N where\n\
+             \x20 postulate A : Set\n\
+             open N\n",
+        )
+        .expect("checks");
+        assert!(t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "A"));
+    }
+
+    #[test]
+    fn a_lambda_binds_its_variable() {
+        let t = check(
+            "module M where\n\
+             postulate A : Set\n\
+             f : A\n\
+             f = (\\ x -> x) f\n",
+        )
+        .expect("checks");
+        assert!(!t.decls.is_empty());
+    }
+
+    #[test]
+    fn a_duplicate_definition_clashes() {
+        let e = check("module M where\npostulate A : Set\npostulate A : Set\n")
+            .expect_err("fails");
+        assert!(matches!(e, ScopeError::ClashingDefinition(..)), "got {e:?}");
+    }
+
+    #[test]
+    fn a_declared_operator_parses_in_the_body() {
+        let t = check(
+            "module M where\n\
+             postulate A : Set\n\
+             postulate _+_ : A\n\
+             infixl 6 _+_\n\
+             postulate a : A\n\
+             f : A\n\
+             f = a + a\n",
+        )
+        .expect("checks");
+        assert!(!t.decls.is_empty());
+    }
+
+    const NAT: &str = "module M where\n\
+                       data Nat : Set where\n\
+                       \x20 zero : Nat\n\
+                       \x20 suc : Nat -> Nat\n";
+
+    #[test]
+    fn a_dot_pattern_may_mention_a_variable_bound_to_its_right() {
+        // The two-phase pattern translation exists for exactly this.
+        let t = check(&format!(
+            "{NAT}\
+             data Good : Nat -> Set where\n\
+             \x20 goo : (n : Nat) -> Good (suc n)\n\
+             good : (n : Nat) -> Good n -> Nat\n\
+             good .(suc n) (goo n) = zero\n"
+        ))
+        .expect("checks");
+        assert!(!t.decls.is_empty());
+    }
+
+    #[test]
+    fn a_non_linear_pattern_gives_both_occurrences_the_same_name() {
+        // `vars_to_bind` collects, then binds once; a second `x` must reuse
+        // the first one's `NameId` rather than shadowing it.
+        check(&format!(
+            "{NAT}\
+             f : Nat -> Nat -> Nat\n\
+             f x x = x\n"
+        ))
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_with_clause_scope_checks() {
+        check(&format!(
+            "{NAT}\
+             f : Nat -> Nat\n\
+             f n with n\n\
+             f n | zero = zero\n\
+             f n | suc m = m\n"
+        ))
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_where_block_is_in_scope_in_its_clause_and_nowhere_else() {
+        check(&format!(
+            "{NAT}\
+             f : Nat\n\
+             f = g\n\
+             \x20 where\n\
+             \x20 g : Nat\n\
+             \x20 g = zero\n"
+        ))
+        .expect("checks");
+        // Two clauses may each have a `where` binding the same name: the
+        // second must not see the first one's.
+        check(&format!(
+            "{NAT}\
+             f : Nat -> Nat\n\
+             f zero = g where\n\
+             \x20 g : Nat\n\
+             \x20 g = zero\n\
+             f (suc n) = g where\n\
+             \x20 g : Nat\n\
+             \x20 g = n\n"
+        ))
+        .expect("checks");
+        // ... and it is not visible outside the function.
+        let e = check(&format!(
+            "{NAT}\
+             f : Nat\n\
+             f = g\n\
+             \x20 where\n\
+             \x20 g : Nat\n\
+             \x20 g = zero\n\
+             h : Nat\n\
+             h = g\n"
+        ))
+        .expect_err("g escaped its where block");
+        assert!(matches!(e, ScopeError::NotInScope(_)), "got {e:?}");
+    }
+
+    #[test]
+    fn a_pattern_lambda_becomes_a_generated_function() {
+        check(&format!(
+            "{NAT}\
+             f : Nat -> Nat\n\
+             f = \\ where\n\
+             \x20 zero -> zero\n\
+             \x20 (suc n) -> n\n"
+        ))
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_pattern_synonym_binds_its_name_and_checks_its_parameters() {
+        let t = check(&format!(
+            "{NAT}\
+             pattern one = suc zero\n"
+        ))
+        .expect("checks");
+        assert!(t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .any(|q| q.to_string() == "one"));
+        // A parameter the right-hand side does not bind is rejected.
+        assert!(check(&format!("{NAT}pattern two x = suc (suc zero)\n")).is_err());
+    }
+
+    #[test]
+    fn a_record_constructor_is_reachable_as_r_dot_constructor() {
+        check(
+            "module M where\n\
+             record R : Set where\n\
+             \x20 constructor mk\n\
+             \x20 field f : Set\n\
+             postulate A : Set\n\
+             r : R\n\
+             r = R.constructor A\n",
+        )
+        .expect("checks");
+    }
+
+    #[test]
+    fn two_anonymous_module_applications_do_not_clash() {
+        // `strip_no_names` is what makes this work: both bind `_`.
+        check(
+            "module M where\n\
+             module P (A : Set) where\n\
+             \x20 postulate p : A\n\
+             postulate B : Set\n\
+             open P B\n\
+             open P B\n",
+        )
+        .expect("checks");
+    }
+
+    #[test]
+    fn a_subscripted_sort_resolves_through_the_suffix_rule() {
+        check("module M where\npostulate A : Set\u{2081}\n").expect("checks");
+        // The rule applies only to the sorts: an ordinary name is looked up
+        // verbatim.
+        assert!(check("module M where\npostulate A : Set\npostulate B : A\u{2081}\n").is_err());
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* The corpus sweep                                                  */
+    /* ---------------------------------------------------------------- */
+
+    /// The bounded sweep that runs in the ordinary suite: the 300 smallest
+    /// files of the corpus, which take about a second and a few hundred
+    /// megabytes.
+    ///
+    /// See [`the_scope_checker_survives_the_succeed_corpus`] for why the full
+    /// sweep is not run by default.
+    #[test]
+    fn the_scope_checker_survives_the_small_half_of_the_corpus() {
+        run_sweep(Bound::SmallestFiles(300));
+    }
+
+    /// Scope-check every file of `$AGDA_TEST_DIR` (default
+    /// `~/agda/test/Succeed`) that parses, and report what fraction got
+    /// through and which unhandled forms account for the rest.
+    ///
+    /// This is a *measurement*, not an assertion of any particular rate: it
+    /// asserts only that nothing panics and that the rate does not collapse.
+    /// Run it with `AGDA_SCOPE_REPORT=1 cargo test --release -p agda-syntax
+    /// -- --ignored --nocapture the_scope_checker_survives_the_succeed`.
+    ///
+    /// # Why this is `#[ignore]`d, and why it stops at 16 kB
+    ///
+    /// It is not safe to run in a default `cargo test`: in a debug build it
+    /// takes minutes and tens of gigabytes.  The 16 kB cap excludes exactly
+    /// four of the corpus's 2063 files, and three of them are the same
+    /// deliberate stress test — `Issue1108.agda`, `Issue1108-2.agda` and
+    /// `Issue1904.agda` are one 2000-to-4000-element operator chain each,
+    /// written to break a scope checker's stack.  They do break ours, in code
+    /// this module may not touch: the parser overflows on the 37 kB one-liner
+    /// at any stack size a test thread can ask for, and
+    /// `concrete::operators::parse_application` does not finish on the chains
+    /// in ten minutes even in release (GHC's
+    /// `Agda.Utils.Parser.MemoisedCPS` memoises where the port does not).
+    /// Both are worth fixing and neither is this module's to fix, so the cap
+    /// is stated rather than worked around.
+    #[test]
+    #[ignore = "whole-corpus measurement: minutes and gigabytes in a debug build"]
+    fn the_scope_checker_survives_the_succeed_corpus() {
+        run_sweep(Bound::SizeLimit(16 * 1024));
+    }
+
+    /// How much of the corpus a sweep is allowed to look at.
+    enum Bound {
+        /// The `n` smallest files.
+        SmallestFiles(usize),
+        /// Every file up to `n` bytes.
+        SizeLimit(u64),
+    }
+
+    fn run_sweep(bound: Bound) {
+        // A 64 MiB stack.  Both the parser and this module are recursive
+        // descent, and even a 64 kB file can nest a few thousand deep, which
+        // the default 8 MiB test-thread stack cannot take.  GHC does not hit
+        // this because its stack lives on the heap.
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || sweep_the_corpus(bound))
+            .expect("thread spawns")
+            .join()
+            .expect("the sweep does not panic");
+    }
+
+    fn sweep_the_corpus(bound: Bound) {
+        use std::collections::BTreeMap;
+        use std::path::PathBuf;
+
+        let Some(dir) = corpus_dir() else { return };
+        // `(size, path)`, so that both bounds are a truncation of one sorted
+        // list.  Nothing but the paths is held across files.
+        let mut files: Vec<(u64, PathBuf)> = std::fs::read_dir(&dir)
+            .expect("the corpus directory is readable")
+            .filter_map(|e| {
+                let e = e.ok()?;
+                let p = e.path();
+                if !p.extension().is_some_and(|x| x == "agda") {
+                    return None;
+                }
+                Some((e.metadata().ok()?.len(), p))
+            })
+            .collect();
+        files.sort();
+        let total = files.len();
+        match bound {
+            Bound::SmallestFiles(n) => files.truncate(n),
+            Bound::SizeLimit(n) => files.retain(|(sz, _)| *sz <= n),
+        }
+        if let Some(n) = std::env::var("AGDA_TEST_LIMIT")
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            files.truncate(n);
+        }
+
+        let mut parsed = 0usize;
+        let mut ok = 0usize;
+        let mut blocked_on_imports = 0usize;
+        let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, f) in &files {
+            let Ok(bytes) = std::fs::read(f) else { continue };
+            let Some(text) = agda_utils::utf8::decode_text(&bytes) else {
+                continue;
+            };
+            let Ok(m) = module_parser(Lexer::for_source(&text)) else {
+                continue;
+            };
+            parsed += 1;
+            if std::env::var("AGDA_SCOPE_TRACE").is_ok() {
+                eprintln!("{}", f.display());
+            }
+            let mut i = NoImports;
+            let mut sm = ScopeM::new(&mut i);
+            // Only the *summary* of each file survives the iteration: the
+            // `Module`, the `ScopeM` and the abstract syntax are all dropped
+            // here.
+            match scope_check_module(&mut sm, &m) {
+                Ok(_) => ok += 1,
+                Err(e) => {
+                    let key = match &e {
+                        // The sweep runs with `NoImports`, so a file that
+                        // imports anything is missing every name that import
+                        // was to supply.  That is a property of the harness,
+                        // not of this module, so it is counted separately: a
+                        // driver with a real resolver would not see it.
+                        ScopeError::NotInScope(_) | ScopeError::NoSuchModule(_)
+                            if !sm.unresolved_imports.is_empty() =>
+                        {
+                            blocked_on_imports += 1;
+                            continue;
+                        }
+                        ScopeError::Unsupported(_, what) => format!("Unsupported: {what}"),
+                        e => e.name().to_string(),
+                    };
+                    if std::env::var("AGDA_SCOPE_TRACE").is_ok() {
+                        eprintln!("  FAIL {}: {e}", f.display());
+                    }
+                    *reasons.entry(key).or_default() += 1;
+                }
+            }
+        }
+
+        if std::env::var("AGDA_SCOPE_REPORT").is_ok() {
+            let self_contained = parsed - blocked_on_imports;
+            let pct = 100.0 * ok as f64 / parsed.max(1) as f64;
+            let pct_sc = 100.0 * ok as f64 / self_contained.max(1) as f64;
+            println!(
+                "scope-checked {ok}/{parsed} parsed files ({pct:.1}%); \
+                 {ok}/{self_contained} of the self-contained ones ({pct_sc:.1}%); \
+                 {blocked_on_imports} blocked on an import this harness cannot resolve; \
+                 {} of {total} corpus files considered",
+                files.len()
+            );
+            let mut rs: Vec<(&String, &usize)> = reasons.iter().collect();
+            rs.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+            for (k, n) in rs {
+                println!("  {n:5}  {k}");
+            }
+        }
+
+        assert!(parsed > 0, "the corpus parsed nothing at all");
+        assert!(
+            ok * 2 >= parsed - blocked_on_imports,
+            "scope check regressed to {ok} of {parsed} parsed \
+             ({blocked_on_imports} blocked on imports); expected at least half"
+        );
+    }
+
+    fn corpus_dir() -> Option<std::path::PathBuf> {
+        if let Ok(d) = std::env::var("AGDA_TEST_DIR") {
+            let p = std::path::PathBuf::from(d);
+            return p.is_dir().then_some(p);
+        }
+        let home = std::env::var("HOME").ok()?;
+        let p = std::path::Path::new(&home).join("agda/test/Succeed");
+        p.is_dir().then_some(p)
+    }
+
+    #[test]
+    fn an_unresolved_import_is_recorded_not_fatal() {
+        let text = agda_utils::utf8::decode_text(b"open import Agda.Builtin.Nat\nmodule M where\n")
+            .expect("valid UTF-8");
+        let m = module_parser(Lexer::for_source(&text)).expect("parses");
+        let mut i = NoImports;
+        let mut sm = ScopeM::new(&mut i);
+        scope_check_module(&mut sm, &m).expect("checks");
+        assert_eq!(sm.unresolved_imports.len(), 1);
+    }
+}
