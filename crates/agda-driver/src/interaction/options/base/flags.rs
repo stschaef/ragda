@@ -271,7 +271,7 @@ fn pragma_ok(f: impl Fn(&mut PragmaOptions) + 'static) -> Flag<PragmaOptions> {
 pub fn safe_flag() -> Flag<PragmaOptions> {
     pragma_ok(|o| {
         o.safe = WithDefault::Value(true);
-        o.sized_types = o.sized_types.clone().set_default(false);
+        o.sized_types = o.sized_types.set_default(false);
     })
 }
 fn syntactic_equality_flag(s: Option<&str>) -> Flag<PragmaOptions> {
@@ -300,25 +300,25 @@ fn with_k_flag() -> Flag<PragmaOptions> {
 fn without_k_flag() -> Flag<PragmaOptions> {
     pragma_ok(|o| {
         o.without_k = WithDefault::Value(true);
-        o.flat_split = o.flat_split.clone().set_default(false);
-        o.erased_matches = o.erased_matches.clone().set_default(false);
+        o.flat_split = o.flat_split.set_default(false);
+        o.erased_matches = o.erased_matches.set_default(false);
     })
 }
 fn cubical_flag(variant: Cubical) -> Flag<PragmaOptions> {
     pragma_ok(move |o| {
         o.cubical = Some(variant);
-        o.cubical_compatible = o.cubical_compatible.clone().set_default(true);
-        o.without_k = o.without_k.clone().set_default(true);
-        o.flat_split = o.flat_split.clone().set_default(false);
-        o.erased_matches = o.erased_matches.clone().set_default(false);
+        o.cubical_compatible = o.cubical_compatible.set_default(true);
+        o.without_k = o.without_k.set_default(true);
+        o.flat_split = o.flat_split.set_default(false);
+        o.erased_matches = o.erased_matches.set_default(false);
     })
 }
 fn cubical_compatible_flag() -> Flag<PragmaOptions> {
     pragma_ok(|o| {
         o.cubical_compatible = WithDefault::Value(true);
-        o.without_k = o.without_k.clone().set_default(true);
-        o.flat_split = o.flat_split.clone().set_default(false);
-        o.erased_matches = o.erased_matches.clone().set_default(false);
+        o.without_k = o.without_k.set_default(true);
+        o.flat_split = o.flat_split.set_default(false);
+        o.erased_matches = o.erased_matches.set_default(false);
     })
 }
 fn cubical_flag_opt_arg(s: Option<&str>) -> Flag<PragmaOptions> {

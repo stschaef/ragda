@@ -355,6 +355,35 @@ pub fn make_instance<A: LensHiding>(a: &mut A) {
     make_instance_(Overlappable::NoOverlap, a);
 }
 
+/// `hide`, in value-returning form.
+///
+/// The `&mut` setters above are the primitive, but a parser transcribed from
+/// `Parser.y` mostly wants to *produce* a hidden binder inside an iterator
+/// chain or a `match` arm.  Spelling that as `let mut x = ..; hide(&mut x); x`
+/// at every site reads as transliterated Haskell; these two collapse it.
+#[inline]
+#[must_use]
+pub fn with_hidden<A: LensHiding>(mut a: A) -> A {
+    hide(&mut a);
+    a
+}
+
+/// `makeInstance`, in value-returning form.  See [`with_hidden`].
+#[inline]
+#[must_use]
+pub fn with_instance<A: LensHiding>(mut a: A) -> A {
+    make_instance(&mut a);
+    a
+}
+
+/// `makeInstance'`, in value-returning form.  See [`with_hidden`].
+#[inline]
+#[must_use]
+pub fn with_instance_<A: LensHiding>(o: Overlappable, mut a: A) -> A {
+    make_instance_(o, &mut a);
+    a
+}
+
 /// `makeInstance'`.
 pub fn make_instance_<A: LensHiding>(o: Overlappable, a: &mut A) {
     a.set_hiding(Hiding::Instance(o));

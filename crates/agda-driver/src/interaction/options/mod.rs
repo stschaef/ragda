@@ -25,4 +25,3 @@ pub mod with_default;
 
 pub use base::*;
 pub use has_options::*;
-pub use types::*;

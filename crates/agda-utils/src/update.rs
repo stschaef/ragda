@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn sharing_returns_the_original_value_when_nothing_changed() {
         let original = vec![1, 2, 3];
-        let result = sharing(original.clone(), |v| Dirty::clean(v)); // pretend-rebuild, but unchanged
+        let result = sharing(original.clone(), Dirty::clean); // pretend-rebuild, but unchanged
         assert_eq!(result.value, original);
         assert!(!result.changed);
     }

@@ -91,7 +91,7 @@ impl UnionFind {
 /// a group shares at least one characteristic with at least one other
 /// element of that group.
 pub fn cluster<A, C: Ord>(characteristics: impl Fn(&A) -> Vec<C>, xs: Vec<A>) -> Vec<Vec<A>> {
-    let cs_per_elem: Vec<Vec<C>> = xs.iter().map(|a| characteristics(a)).collect();
+    let cs_per_elem: Vec<Vec<C>> = xs.iter().map(characteristics).collect();
 
     // Assign every distinct characteristic a union-find node, and union the
     // characteristics of each element together.
@@ -161,7 +161,7 @@ mod tests {
     fn preserves_relative_order_within_a_group() {
         // All three share characteristic 1, but appear interleaved with an
         // unrelated element.
-        let xs = vec![(1, vec![1]), (2, vec![42]), (3, vec![1]), (4, vec![1])];
+        let xs = [(1, vec![1]), (2, vec![42]), (3, vec![1]), (4, vec![1])];
         let table: BTreeMap<i32, Vec<i32>> = xs.iter().cloned().collect();
         let ids: Vec<i32> = xs.iter().map(|(id, _)| *id).collect();
 

@@ -49,6 +49,7 @@ use crate::position::{
     fuse_range, get_range, HasRange, Interval, Position, Range, SetRange, SrcFile,
 };
 use agda_utils::{intern, List1, Symbol};
+use std::sync::OnceLock;
 
 /// `Parser a`, minus the state.
 pub type ParseResult<T> = Result<T, ParseError>;
@@ -774,18 +775,12 @@ pub fn expr_as_name_and_pattern(e: &Expr) -> Option<(Name, Option<Expr>)> {
 pub fn expr_as_name_or_hidden_names(e: &Expr) -> Option<List1<NamedArg<(Name, Option<Expr>)>>> {
     match e {
         Expr::HiddenArg(_, n) if n.name.is_none() => {
-            Some(expr_as_names_and_patterns(&n.thing)?.map(|x| {
-                let mut a = default_named_arg(x);
-                hide(&mut a);
-                a
-            }))
+            Some(expr_as_names_and_patterns(&n.thing)?
+                .map(|x| with_hidden(default_named_arg(x))))
         }
         Expr::InstanceArg(_, n) if n.name.is_none() => {
-            Some(expr_as_names_and_patterns(&n.thing)?.map(|x| {
-                let mut a = default_named_arg(x);
-                make_instance(&mut a);
-                a
-            }))
+            Some(expr_as_names_and_patterns(&n.thing)?
+                .map(|x| with_instance(default_named_arg(x))))
         }
         e => Some(List1::singleton(default_named_arg(
             expr_as_name_and_pattern(e)?,
@@ -888,13 +883,24 @@ fn is_left_arrow(e: &Expr) -> bool {
         return false;
     };
     match parts.as_slice() {
+        // Compare interned symbols, not their text.  `Symbol::as_str` goes
+        // through `resolve`, which takes a global `RwLock` read; this runs once
+        // per element of every `do` statement's `RawApp`, so the two spellings
+        // are interned once and the check becomes an integer compare.
         [NamePart::Id(a)] => {
-            let s = a.as_str();
-            s == "<-" || s == "\u{2190}"
+            static ARROWS: OnceLock<(Symbol, Symbol)> = OnceLock::new();
+            let (ascii, unicode) =
+                ARROWS.get_or_init(|| (intern("<-"), intern("\u{2190}")));
+            a == ascii || a == unicode
         }
         _ => false,
     }
 }
+
+/// One group of a `with` block: either rewrite equations, or the named
+/// expressions of a `with`/`using` group.  Upstream this is an
+/// `Either [RewriteEqn] [List1 (Named Name Expr)]`.
+type WithGroup = Result<Vec<RewriteEqn>, Vec<List1<Named<Name, Expr>>>>;
 
 /// `buildWithBlock`.
 #[allow(clippy::type_complexity)]
@@ -920,16 +926,9 @@ pub fn build_with_block(
 ///
 /// `HasRange` is not implemented for `Result` here, so the two sides are
 /// fused by hand; upstream simply uses the `Either` instance.
-fn with_group_range(g: &Result<Vec<RewriteEqn>, Vec<List1<Named<Name, Expr>>>>) -> Range {
-    match g {
-        Ok(rs) => get_range(rs.as_slice()),
-        Err(ees) => crate::position::fuse_ranges(ees.iter().map(|e| e.range())),
-    }
-}
-
 fn final_with(
     ctx: &mut dyn ParseCtx,
-    mut groups: Vec<Result<Vec<RewriteEqn>, Vec<List1<Named<Name, Expr>>>>>,
+    mut groups: Vec<WithGroup>,
 ) -> ParseResult<Vec<Named<Name, Expr>>> {
     if groups.is_empty() {
         return Ok(Vec::new());
@@ -942,7 +941,7 @@ fn final_with(
     }
     match &groups[0] {
         Err(_) => {
-            let r = crate::position::fuse_ranges(groups[1..].iter().map(with_group_range));
+            let r = get_range(&groups[1..]);
             parse_error_range(
                 ctx,
                 &r,
@@ -1254,14 +1253,25 @@ pub fn pattern_to_names(ctx: &mut dyn ParseCtx, p: &Pattern) -> ParseResult<List
 /// `patternToArgPattern`: interpret a leading dot as irrelevance.
 pub fn pattern_to_arg_pattern(p: Pattern) -> Arg<Pattern> {
     match p {
-        Pattern::DotP(kwr, d) => {
-            let DotP { range, expr } = *d;
-            match expr {
-                Expr::Ident(x) => make_irrelevant(&kwr, default_arg(Pattern::IdentP(true, x))),
-                Expr::Underscore(r, _) => make_irrelevant(&kwr, default_arg(Pattern::WildP(r))),
-                expr => default_arg(Pattern::DotP(kwr, Box::new(DotP { range, expr }))),
+        // Peek by reference: only the two rewriting arms need to own the
+        // payload, so the common fallthrough hands the existing `Box` straight
+        // back instead of unboxing and reallocating an identical one.
+        Pattern::DotP(kwr, d) => match &d.expr {
+            Expr::Ident(_) | Expr::Underscore(..) => {
+                let DotP { range, expr } = *d;
+                let _ = range;
+                match expr {
+                    Expr::Ident(x) => {
+                        make_irrelevant(&kwr, default_arg(Pattern::IdentP(true, x)))
+                    }
+                    Expr::Underscore(r, _) => {
+                        make_irrelevant(&kwr, default_arg(Pattern::WildP(r)))
+                    }
+                    _ => unreachable!("checked by the outer match"),
+                }
             }
-        }
+            _ => default_arg(Pattern::DotP(kwr, d)),
+        },
         p => default_arg(p),
     }
 }
@@ -1527,14 +1537,20 @@ pub fn get_tactic_attr(as_: &[Attr]) -> TacticAttribute {
 
 /// `haveTacticAttr`: the tactic attribute, if present.
 pub fn have_tactic_attr(as_: &[Attr]) -> Option<Ranged<Expr>> {
-    let attrs: Vec<Attribute> = as_.iter().map(|a| a.attr.clone()).collect();
-    let mut ts = tactic_attributes(attrs);
-    match ts.len() {
-        0 => None,
-        1 => is_tactic_attribute(&ts.remove(0)).0.map(|t| *t),
-        // `checkForUniqueAttribute` has already rejected this.
-        _ => unreachable!("haveTacticAttr: multiple tactic attributes"),
-    }
+    // Borrow rather than cloning every attribute to find at most one: the
+    // previous shape deep-cloned all N `Attribute`s (each tactic attribute
+    // owns a boxed `Expr`) into a `Vec` just to take one element.
+    let mut ts = as_.iter().filter_map(|a| match &a.attr {
+        Attribute::TacticAttribute(t) => Some(&**t),
+        _ => None,
+    });
+    let first = ts.next().cloned();
+    // `checkForUniqueAttribute` has already rejected more than one.
+    debug_assert!(
+        ts.next().is_none(),
+        "haveTacticAttr: multiple tactic attributes"
+    );
+    first
 }
 
 /// `checkForUniqueAttribute`: report a parse error if two attributes in the

@@ -82,7 +82,10 @@ mod tests {
 
     #[test]
     fn unit_semiring_collapses_everything() {
-        assert_eq!((), <()>::ozero().oplus(&<()>::oone()));
+        assert_eq!((), {
+            let _: () = <()>::ozero();
+            ().oplus(&<()>::oone())
+        });
         assert_eq!((), ().otimes(&()));
         assert_eq!((), ().ostar());
     }

@@ -46,16 +46,13 @@ use crate::null::Null;
 /// `WithDefault' a` with the phantom default-tag dropped (see the module
 /// deviation note); `A` is typically `bool`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub enum WithDefault<A> {
+    #[default]
     Default,
     Value(A),
 }
 
-impl<A> Default for WithDefault<A> {
-    fn default() -> Self {
-        WithDefault::Default
-    }
-}
 
 /// The null value of `WithDefault<A>` is `Default`.
 impl<A> Null for WithDefault<A> {
@@ -136,8 +133,8 @@ mod tests {
 
     #[test]
     fn collapse_default_uses_the_supplied_default_only_when_unset() {
-        assert_eq!(WithDefault::Default.collapse_default(true), true);
-        assert_eq!(WithDefault::Value(false).collapse_default(true), false);
+        assert!(WithDefault::Default.collapse_default(true));
+        assert!(!WithDefault::Value(false).collapse_default(true));
     }
 
     #[test]

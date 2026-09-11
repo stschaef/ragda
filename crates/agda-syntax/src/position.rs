@@ -676,6 +676,14 @@ impl<T: HasRange> HasRange for Vec<T> {
     }
 }
 
+/// `HasRange (List1 a)`.  `List1` derefs to a slice, which is enough for a
+/// method call but not to satisfy a `T: HasRange` bound.
+impl<T: HasRange> HasRange for agda_utils::List1<T> {
+    fn range(&self) -> Range {
+        get_range(&**self)
+    }
+}
+
 impl<T: HasRange> HasRange for [T] {
     fn range(&self) -> Range {
         fuse_ranges(self.iter().map(HasRange::range))
@@ -685,6 +693,16 @@ impl<T: HasRange> HasRange for [T] {
 impl<A: HasRange, B: HasRange> HasRange for (A, B) {
     fn range(&self) -> Range {
         self.0.range().fuse(&self.1.range())
+    }
+}
+
+/// `HasRange (Either a b)`.
+impl<A: HasRange, B: HasRange> HasRange for Result<A, B> {
+    fn range(&self) -> Range {
+        match self {
+            Ok(a) => a.range(),
+            Err(b) => b.range(),
+        }
     }
 }
 

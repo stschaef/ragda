@@ -718,18 +718,12 @@ impl<S: TokenSource> Parser<S> {
                 let _ = self.try_open_double_brace()?;
                 let xs = self.dotted_or_plain_ids(dot.as_ref())?;
                 let _ = self.close_double_brace()?;
-                out.extend(xs.into_vec().into_iter().map(|mut a| {
-                    make_instance(&mut a);
-                    a
-                }));
+                out.extend(xs.into_vec().into_iter().map(with_instance));
             } else if self.at_sym(Sym::SymOpenBrace)? {
                 let _ = self.expect_sym(Sym::SymOpenBrace)?;
                 let xs = self.dotted_or_plain_ids(dot.as_ref())?;
                 let _ = self.expect_sym(Sym::SymCloseBrace)?;
-                out.extend(xs.into_vec().into_iter().map(|mut a| {
-                    hide(&mut a);
-                    a
-                }));
+                out.extend(xs.into_vec().into_iter().map(with_hidden));
             } else {
                 // A bare (possibly dotted) identifier; the dot we may already
                 // have consumed belongs to it.
@@ -1913,16 +1907,8 @@ impl<S: TokenSource> Parser<S> {
         // Hiding.
         let b = match kind {
             GroupKind::Paren => b,
-            GroupKind::Brace => {
-                let mut b = b;
-                hide(&mut b);
-                b
-            }
-            GroupKind::DoubleBrace => {
-                let mut b = b;
-                make_instance(&mut b);
-                b
-            }
+            GroupKind::Brace => with_hidden(b),
+            GroupKind::DoubleBrace => with_instance(b),
         };
         // Irrelevance, then the range of the whole thing.
         let b = match dot {
@@ -3826,16 +3812,12 @@ impl<S: TokenSource> Parser<S> {
             let _ = self.try_open_double_brace()?;
             let h = self.simple_hole_or_named()?;
             let _ = self.close_double_brace()?;
-            let mut h = h;
-            make_instance(&mut h);
-            return Ok(h);
+            return Ok(with_instance(h));
         }
         if self.try_sym(Sym::SymOpenBrace)?.is_some() {
             let h = self.simple_hole_or_named()?;
             let _ = self.expect_sym(Sym::SymCloseBrace)?;
-            let mut h = h;
-            hide(&mut h);
-            return Ok(h);
+            return Ok(with_hidden(h));
         }
         Ok(default_named_arg(self.simple_top_hole()?))
     }

@@ -259,7 +259,7 @@ fn long_opt<A: Clone>(ls: &str, rs: &[String], opt_descr: &[OptDescr<A>]) -> (Op
         Some(i) => (&ls[..i], &ls[i..]), // `arg` keeps the leading '='.
         None => (ls, ""),
     };
-    let options: Vec<&OptDescr<A>> = opt_descr.iter().filter(|o| o.long.iter().any(|l| *l == opt)).collect();
+    let options: Vec<&OptDescr<A>> = opt_descr.iter().filter(|o| o.long.contains(&opt)).collect();
     let opt_str = format!("--{opt}");
 
     match options.as_slice() {
@@ -284,14 +284,14 @@ fn long_opt<A: Clone>(ls: &str, rs: &[String], opt_descr: &[OptDescr<A>]) -> (Op
     }
 }
 
-fn o_req_fn<'a, A>(o: &'a OptDescr<A>) -> &'a dyn Fn(&str) -> A {
+fn o_req_fn<A>(o: &OptDescr<A>) -> &dyn Fn(&str) -> A {
     match &o.arg {
         ArgDescr::ReqArg(f, _) => f.as_ref(),
         _ => unreachable!("o_req_fn called on a non-ReqArg descriptor"),
     }
 }
 
-fn o_opt_fn<'a, A>(o: &'a OptDescr<A>) -> &'a dyn Fn(Option<&str>) -> A {
+fn o_opt_fn<A>(o: &OptDescr<A>) -> &dyn Fn(Option<&str>) -> A {
     match &o.arg {
         ArgDescr::OptArg(f, _) => f.as_ref(),
         _ => unreachable!("o_opt_fn called on a non-OptArg descriptor"),

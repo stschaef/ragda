@@ -312,8 +312,8 @@ fn ns_idiom_len(s: &str) -> usize {
         if t.starts_with("(|)") {
             return e + 3;
         }
-        if t.starts_with("(|") {
-            return match t[2..].chars().next() {
+        if let Some(rest) = t.strip_prefix("(|") {
+            return match rest.chars().next() {
                 Some(c) if c.is_whitespace() => e + 2,
                 _ => 0,
             };
@@ -1095,8 +1095,14 @@ impl<'a> Lexer<'a> {
 
     /// The attributes recorded through [`TokenSource::record_attribute`], most
     /// recently recorded first.  `parseAttributes`.
-    pub fn attributes(&self) -> &[Attr] {
-        &self.attributes
+    ///
+    /// Stored oldest-first so `record_attribute` can be an O(1) `push`; the
+    /// reversal happens here, once, rather than as an O(n) memmove per
+    /// attribute.
+    #[inline]
+    #[must_use]
+    pub fn attributes(&self) -> impl DoubleEndedIterator<Item = &Attr> + ExactSizeIterator {
+        self.attributes.iter().rev()
     }
 
     /// The warnings the lexer and the parser have accumulated.
@@ -1161,7 +1167,10 @@ impl<'a> TokenSource for Lexer<'a> {
     }
 
     fn record_attribute(&mut self, a: Attr) {
-        self.attributes.insert(0, a);
+        // Upstream is `a : parseAttributes st`, an O(1) cons.  `insert(0, ..)`
+        // would be an O(n) memmove per attribute; push here and reverse once
+        // in `attributes()`, the field's only reader.
+        self.attributes.push(a);
     }
 
     /// `parsePosString pos defaultParseFlags [normal] funclauseParser s`.
