@@ -67,7 +67,11 @@ mod imports;
 mod memory;
 mod options;
 mod pipeline;
+#[cfg(feature = "pragma-options")]
+mod pragma;
 mod report;
+mod typecheck;
+mod warnings;
 
 use exit_code::{AgdaError, RagdaError};
 use options::{Help, Invocation, PrintAgdaVersion};
@@ -284,7 +288,7 @@ fn report_unsupported(stage: Stage, detail: &str) -> i32 {
 /// `-v` tracing.  Not Agda output: Agda's `-v` needs a debug build and prints
 /// type-checker internals.  Ours notes progress through the pipeline on
 /// stderr, so that it can never disturb a stdout comparison.
-fn trace(inv: &Invocation, msg: &str) {
+pub fn trace(inv: &Invocation, msg: &str) {
     if verbosity_level(inv) >= 1 {
         eprintln!("{PROGRAM_NAME}: -v: {msg}");
     }

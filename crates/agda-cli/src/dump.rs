@@ -529,11 +529,39 @@ pub fn scope_notes(c: &crate::pipeline::Checked) -> Vec<String> {
     for (name, why) in &c.import_failures {
         notes.push(format!("note: could not load {name}: {why}"));
     }
+    // Not "N scope warning(s), not rendered by this build" any more.  That
+    // note was `docs/SOUNDNESS-AUDIT.md` §4's bug made visible: the warnings
+    // it counted included the ones `errorWarnings` makes fatal, and counting
+    // them was all that happened to them.  A dump is not a verdict, so this
+    // still exits 0 — but it now says which warnings were raised, and which
+    // of them would stop a run that went past `--dump-ast`.
     if !c.warnings.is_empty() {
+        let fatal = crate::warnings::fatal(&c.warnings, false);
         notes.push(format!(
-            "note: {} scope warning(s), not rendered by this build",
-            c.warnings.len()
+            "note: {} scope warning(s): {}",
+            c.warnings.len(),
+            c.warnings
+                .iter()
+                .map(|w| crate::warnings::named(w).name)
+                .collect::<Vec<_>>()
+                .join(" ")
         ));
+        if !fatal.is_empty() {
+            notes.push(format!(
+                "note: {} of them are in errorWarnings and are errors, not warnings: {}",
+                fatal.len(),
+                fatal.iter().map(|w| w.name).collect::<Vec<_>>().join(" ")
+            ));
+        }
+        let unknown = crate::warnings::unclassified(&c.warnings);
+        if !unknown.is_empty() {
+            notes.push(format!(
+                "note: {} warning(s) have no WarningName in this build, so no set \
+                 can see them: {}",
+                unknown.len(),
+                unknown.join(" ")
+            ));
+        }
     }
     notes
 }

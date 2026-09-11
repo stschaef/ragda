@@ -1,0 +1,320 @@
+//! `{-# OPTIONS ... #-}`: the options a file sets about itself.
+//!
+//! Upstream this is `Agda.Interaction.Imports.parseSource`, which pulls
+//! `moduleHeaderPragmas` off the parsed module and hands them to
+//! `setPragmaOptions` → `parsePragmaOptions` → `checkPragmaOptions` before
+//! anything is scope-checked, so that the rest of the run sees the file's own
+//! options and not just the command line's.
+//!
+//! # Why this module exists
+//!
+//! It did not.  The parser produced `Pragma::OptionsPragma` and **no consumer
+//! existed anywhere in `agda-cli`**, so `{-# OPTIONS --safe #-}` at the top of
+//! a file did nothing at all, while `ragda --safe` on the command line
+//! correctly refused to pretend it had been obeyed.  That is the worst shape
+//! of soundness bug in `docs/SOUNDNESS-AUDIT.md` (§5, and §10's number one),
+//! because the entire point of `--safe` is a soundness guarantee and the guard
+//! was already implemented one call away.
+//!
+//! # The two tables, and which one is the authority
+//!
+//! * **This crate's** [`crate::options`] table decides both whether an option
+//!   *exists* and whether it is *obeyed*.  It is the same table the command
+//!   line goes through — so an option in a pragma stops the pipeline at
+//!   exactly the stage the same option on the command line stops it at, with
+//!   the same wording, which is the property the audit asked for — and it is
+//!   the one that was built by probing `agda` 2.9.0 rather than transcribed,
+//!   so it is the one that is complete.
+//! * **`agda-driver`'s** `parse_pragma_options` supplies what a name table
+//!   cannot: `checkPragmaOptions`' coherence checks, and the
+//!   `PragmaOptions` record that `optSafe` and the warning mode are read out
+//!   of.
+//!
+//! The order matters, and it was measured.  An earlier revision let
+//! `agda-driver` decide legality, on the reasoning that it is the port of the
+//! thing that decides it upstream.  That rejected **25 files of
+//! `~/agda/test/Succeed`** — every `LocalRewrite*`, plus `Quotient` and
+//! `Issue1076` — with `[OptionError] Unrecognized option`, because
+//! `pragmaOptions()` in `agda-driver` does not yet list `--local-rewriting` or
+//! `--erased-quotients` and [`crate::options::SPECS`] does.  So an
+//! `Unrecognized` verdict from `agda-driver` is evidence about its table, not
+//! about the file, and is discarded; everything else it says is kept.
+
+#![cfg(feature = "pragma-options")]
+
+use agda_syntax::concrete::{Module, Pragma};
+use agda_syntax::position::Range;
+
+use crate::options::{Effect, Invocation, Unhonoured};
+use crate::report::{Diagnostic, Location};
+
+/// What the file's own `{-# OPTIONS #-}` pragmas came to.
+#[derive(Clone, Debug, Default)]
+pub struct FileOptions {
+    /// Options the pragma set that this build accepts but does not obey,
+    /// ready to be appended to [`crate::options::RagdaOptions::unhonoured`].
+    pub unhonoured: Vec<Unhonoured>,
+    /// `optSafe` after the pragmas.
+    pub safe: bool,
+    /// `optWarningMode.warnToError`, i.e. `--warning=error` in the pragma.
+    pub warn_to_error: bool,
+    /// How many `OPTIONS` pragmas were read.  Zero means the file said
+    /// nothing and nothing here applies.
+    pub count: usize,
+}
+
+/// Read every top-level `{-# OPTIONS #-}` pragma of a parsed module.
+///
+/// `Module::pragmas` is `moduleHeaderPragmas`: the pragmas before the
+/// top-level module declaration, which is the only place Agda honours
+/// `OPTIONS`.
+///
+/// Returns `Err` for a pragma Agda itself rejects — an unrecognised option, a
+/// removed one, or one `checkPragmaOptions` refuses — which is a real
+/// `error: [OptionError]` and exit 42, not a gap in the port.
+pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
+    use agda_driver::interaction::options::with_default::WithDefault;
+    use agda_driver::interaction::options::{
+        parse_pragma_options, unsafe_pragma_options, CommandLineOptions,
+    };
+
+    let mut out = FileOptions::default();
+
+    // Seed from the command line, so that `ragda --safe` plus a pragma
+    // compose the way `setPragmaOptions` composes them: the pragma is applied
+    // *on top of* `optPragmaOptions`, not instead of it.
+    let mut base = CommandLineOptions::default();
+    if inv.agda.pragma_options.safe {
+        base.pragma_options.safe = WithDefault::Value(true);
+    }
+    out.safe = inv.agda.pragma_options.safe;
+    out.warn_to_error = inv.agda.pragma_options.warn_to_error;
+
+    for p in m.pragmas.iter() {
+        let Pragma::OptionsPragma(range, words) = p else {
+            continue;
+        };
+        out.count += 1;
+
+        // 1. Does the option exist, and has it been removed?  This crate's
+        //    table is the authority; see the module documentation.
+        for w in words.iter() {
+            if let Some(body) = w.strip_prefix("--") {
+                let name = body.split('=').next().unwrap_or(body);
+                match crate::options::lookup_long(name) {
+                    // Unrecognised only if *neither* table has heard of it.
+                    // Each is incomplete in the other's direction, and a
+                    // name in either is a name `agda` accepts: ours knows
+                    // `--local-rewriting`, the driver's knows
+                    // `--erased-quotients`.  `test/Succeed/Quotient.agda`
+                    // measured the second half of that.
+                    None if !driver_knows(name) => {
+                        return Err(Diagnostic::new(
+                            location(range),
+                            "OptionError",
+                            crate::options::unrecognized_message(w),
+                        ))
+                    }
+                    None => {}
+                    Some(f) => {
+                        if let Effect::Removed(remark) = f.effect {
+                            return Err(Diagnostic::new(
+                                location(range),
+                                "OptionError",
+                                crate::options::removed_message(f.long, remark),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Is the *combination* coherent, and what does it come to?
+        //    `checkPragmaOptions` is `agda-driver`'s, and so is the record
+        //    `optSafe` is read out of.  An `Unrecognized` verdict from it is
+        //    about its own table's coverage and is dropped.
+        let (result, _warnings) = parse_pragma_options(words, &base);
+        match result {
+            Ok(opts) => {
+                out.safe = opts.safe.collapse();
+                out.warn_to_error = opts.warning_mode.warn_to_error;
+                base.pragma_options = opts;
+            }
+            Err(e) if e.starts_with("Unrecognized option") => {
+                // The driver's table does not have every name ours does, so
+                // fall back to reading the two fields we need off the words.
+                for w in words.iter() {
+                    match w.as_str() {
+                        "--safe" => out.safe = true,
+                        "--no-safe" => out.safe = false,
+                        "-Werror" | "--warning=error" | "-Werror=all" => {
+                            out.warn_to_error = true
+                        }
+                        "-Wnoerror" | "--warning=noerror" => out.warn_to_error = false,
+                        _ => {}
+                    }
+                }
+            }
+            Err(e) => {
+                return Err(Diagnostic::new(
+                    location(range),
+                    "OptionError",
+                    // `OptionError` is a plain `String` upstream too; its
+                    // `Doc` is `text`, so no further layout is applied.
+                    e.trim_end().to_owned(),
+                ))
+            }
+        }
+
+        // 3. `warnSafeFlagPragma`: under `--safe`, an option in
+        //    `unsafePragmaOptions` is a `SafeFlagPragma` warning, and
+        //    `SafeFlagPragma` is in `errorWarnings`, so it is an error.
+        //
+        //    This is the other half of §5's patch, and it is the half that
+        //    `--safe` exists for: `{-# OPTIONS --safe --type-in-type #-}`
+        //    has to be refused *by the option reader*, because nothing
+        //    further down will ever notice.  Seven `test/Fail` cases, among
+        //    them `SafeFlagPragmas`, which asks for seven of them at once.
+        if out.safe {
+            let unsafe_opts = unsafe_pragma_options(&base.pragma_options);
+            if !unsafe_opts.is_empty() {
+                return Err(Diagnostic::new(
+                    location(range),
+                    "SafeFlagPragma",
+                    format!(
+                        "The --safe mode does not allow OPTIONS pragmas\n{}",
+                        unsafe_opts.join("\n")
+                    ),
+                ));
+            }
+        }
+
+        // 4. Is each option obeyed?
+        for w in words.iter() {
+            if let Some(u) = unhonoured(w, range) {
+                out.unhonoured.push(u);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One pragma word, resolved against [`crate::options`]' table.
+///
+/// `None` when the option is honoured, vacuous, or is not an option at all
+/// (a bare word, which `parse_pragma_options` has already rejected if it is
+/// not allowed).  The `Removed`/`Renamed` effects do not arise here: a
+/// removed option has already produced an `OptionError` above, because
+/// `deadPragmaOptions` carries upstream's own message for it.
+fn unhonoured(word: &str, range: &Range) -> Option<Unhonoured> {
+    let name = word.strip_prefix("--")?;
+    let name = name.split('=').next().unwrap_or(name);
+    let found = crate::options::lookup_long(name)?;
+    match found.effect {
+        Effect::Unhonoured(stage, detail) => Some(Unhonoured {
+            // The range goes in the flag, not the detail, because the
+            // `unimplemented` marker is one line and this is the only place
+            // that can say *which* pragma is responsible when a file has
+            // several.
+            flag: format!("{word} (in an OPTIONS pragma at {})", pretty_range(range)),
+            stage,
+            detail,
+        }),
+        // `Renamed` is `Unhonoured` in effect: upstream warns and runs the
+        // replacement, and the replacement is a pragma option we do not obey.
+        Effect::Renamed(_) | Effect::Removed(_) => Some(Unhonoured {
+            flag: format!("{word} (in an OPTIONS pragma at {})", pretty_range(range)),
+            stage: crate::pipeline::Stage::TypeCheck,
+            detail: "the option is accepted and recorded but there is no type \
+                     checker to obey it",
+        }),
+        Effect::Honoured | Effect::Vacuous(_) => None,
+    }
+}
+
+/// Is `name` one of the options `agda-driver`'s `deadPragmaOptions ++
+/// pragmaOptions` lists?  The second half of the "neither table has heard of
+/// it" test; see the call site.
+fn driver_knows(name: &str) -> bool {
+    // `dead_pragma_options_and_pragma_options` is the concatenation and is
+    // not re-exported from `base`; the two halves are.
+    use agda_driver::interaction::options::{dead_pragma_options, pragma_options};
+    let has = |t: &[agda_driver::interaction::options::getopt::OptDescr<_>]| {
+        t.iter().any(|o| o.long.iter().any(|l| *l == name))
+    };
+    has(&dead_pragma_options()) || has(&pragma_options())
+}
+
+fn location(r: &Range) -> Location {
+    crate::report::src_range(r).map_or(Location::NoRange, Location::Range)
+}
+
+fn pretty_range(r: &Range) -> String {
+    match crate::report::src_range(r) {
+        Some(s) => s.to_string(),
+        None => "<unknown position>".to_owned(),
+    }
+}
+
+/// Whether any declaration *inside* the module carries an `OPTIONS` pragma.
+///
+/// Agda **ignores** those, with a `UselessPragma` warning
+/// ("Option pragma only allowed at beginning of file, before top module") —
+/// `test/Succeed/Issue1076.agda` is the regression test, and it is in
+/// `Succeed`, so this is not an error and must not be made one.
+/// `UselessPragma` is not in `errorWarnings`.
+///
+/// Kept as a query anyway, and reported in `--dump-ast`'s notes, because
+/// "there is a `--safe` in this file that nothing read" is worth being able
+/// to see even when the reason it was not read is that Agda would not have
+/// read it either.
+pub fn misplaced(m: &Module) -> Option<Range> {
+    fn walk(ds: &[agda_syntax::concrete::Declaration]) -> Option<Range> {
+        use agda_syntax::concrete::Declaration as D;
+        for d in ds {
+            let found = match d {
+                D::Pragma(p) => match &**p {
+                    Pragma::OptionsPragma(r, _) => Some(r.clone()),
+                    _ => None,
+                },
+                D::Private(_, _, ds) | D::Abstract(_, ds) | D::InstanceB(_, ds) => walk(ds),
+                D::Mutual(_, ds) => walk(ds),
+                D::Module(_, m) => walk(&m.decls),
+                _ => None,
+            };
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+    walk(&m.decls)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The three spellings the audit's proving goldens use, resolved against
+    /// this crate's table.  `--safe` must be *recorded*, never silently
+    /// dropped; if `lookup_long` stopped knowing it, `unhonoured` would return
+    /// `None` and the pragma would go back to doing nothing.
+    #[test]
+    fn safe_in_a_pragma_is_recorded() {
+        let u = unhonoured("--safe", &Range::None).expect("--safe must be recorded");
+        assert!(u.flag.starts_with("--safe"));
+    }
+
+    #[test]
+    fn an_honoured_option_costs_nothing() {
+        assert!(unhonoured("--no-libraries", &Range::None).is_none());
+    }
+
+    /// A bare word (a backend name, say) is not an option and must not be
+    /// mistaken for one.
+    #[test]
+    fn a_bare_word_is_not_an_option() {
+        assert!(unhonoured("safe", &Range::None).is_none());
+        assert!(unhonoured("-i", &Range::None).is_none());
+    }
+}

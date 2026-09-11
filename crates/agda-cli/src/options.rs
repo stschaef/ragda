@@ -181,6 +181,16 @@ pub mod compat {
     pub struct PragmaOptions {
         /// `_optVerbose`.
         pub verbose: Verbosity,
+        /// `_optSafe`.  Recorded because the scope checker branches on it:
+        /// `agda_syntax::scope::monad::ScopeOptions::safe_mode` is what makes
+        /// the nicifier raise `SafeFlagTerminating` and friends, which
+        /// `crate::warnings` then promotes to errors.  The rest of what
+        /// `--safe` forbids bites at type checking and is still recorded as
+        /// unhonoured; see the `safe` entry in [`super::SPECS`].
+        pub safe: bool,
+        /// `_optWarningMode.warnToError`: `-Werror` / `--warning=error`.
+        /// Every warning, not just `errorWarnings`, is fatal under it.
+        pub warn_to_error: bool,
     }
 
     /// `CommandLineOptions`, cut down to what the driver reads.
@@ -422,6 +432,16 @@ fn report(unrecognized: &[String], errs: &[String]) -> OptionError {
         }
     }
     OptionError(s)
+}
+
+/// [`report`]'s unrecognised-option block, for one option.
+///
+/// `crate::pragma` needs it on its own: an `{-# OPTIONS #-}` pragma reports
+/// the first bad option it meets rather than collecting them, because the
+/// pragma's range is the diagnostic's range and there is only one of those.
+#[cfg(feature = "pragma-options")]
+pub fn unrecognized_message(opt: &str) -> String {
+    format!("Unrecognized option:\n{}", suggest(opt))
 }
 
 /// GetOpt's rendering of a required argument that was not supplied.
@@ -712,7 +732,26 @@ pub const SPECS: &[Spec] = &[
     },
     /* --- Consistency checking (non-paired) ------------------------------- */
     Spec { short: None, long: &["termination-depth"], arg: Arg::Req("N"), effect: TC },
-    Spec { short: None, long: &["safe"], arg: Arg::No, effect: SC },
+    // `--safe` is the one option whose *scope-stage* half this build now
+    // obeys: `optSafe` makes the nicifier raise `SafeFlagTerminating` and the
+    // rest of `unsafeDeclarationWarning`, and `crate::warnings` promotes
+    // them, so `{-# OPTIONS --safe #-}` over a `TERMINATING` pragma is
+    // rejected with the golden's own `[SafeFlagTerminating]`.  What is left
+    // unobeyed — no unsolved metas, no `primEraseEquality` without `--with-K`,
+    // the infective/coinfective option checks — all bites at type checking,
+    // so that is the stage recorded.  Demoting it from `SC` is not a
+    // weakening: `SC` stopped the run *before* the scope checker could raise
+    // the warning that makes `--safe` mean anything.
+    Spec {
+        short: None,
+        long: &["safe"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(
+            Stage::TypeCheck,
+            "--safe's scope-stage checks (unsafe pragmas) are applied, but the \
+             checks it makes during type checking are not",
+        ),
+    },
     /* --- Language variant ------------------------------------------------ */
     Spec { short: None, long: &["without-K"], arg: Arg::No, effect: TC },
     Spec { short: None, long: &["with-K"], arg: Arg::No, effect: TC },
@@ -778,7 +817,7 @@ pub const SPECS: &[Spec] = &[
 /// `NoArg`.
 ///
 /// `pragmaFlag` upstream builds both entries from one name; so does
-/// [`lookup_long`].  63 names, 126 options.  Grouped as in
+/// [`lookup_long`].  66 names, 132 options.  Grouped as in
 /// `Agda.Interaction.Options.Base`'s `pragmaOptions`.
 pub const PRAGMA_PAIRS: &[&str] = &[
     // Consistency checking
@@ -801,6 +840,21 @@ pub const PRAGMA_PAIRS: &[&str] = &[
     // Modalities
     "erasure",
     "erased-matches",
+    // `--erased-funext`, `--erased-propext`, `--erased-quotients`: the
+    // irregular members of `pragmaOptions`, whose *positive* name already
+    // reads as a negation (`lensOptQuotients` is switched *off* by
+    // `--erased-quotients`), so the `--no-x` twin `lookup_long` derives is
+    // the double negative and not a name upstream prints.  They were missing
+    // from this table, which put `test/Succeed/Quotient.agda` --- whose
+    // header is `{-# OPTIONS --safe --erased-quotients
+    // --hidden-argument-puns #-}` --- at `error: [OptionError] Unrecognized
+    // option` the moment `crate::pragma` started reading pragmas.  Found by
+    // diffing this list against `pragmaFlag "..."` in
+    // `Agda/Interaction/Options/Base.hs`; those three were the whole
+    // difference.
+    "erased-funext",
+    "erased-propext",
+    "erased-quotients",
     "erase-record-parameters",
     "cohesion",
     "flat-split",
@@ -1170,7 +1224,7 @@ fn apply_help(inv: &mut Invocation, topic: Option<&str>) -> Result<(), OptionErr
 
 /// `removedOption`'s message: `unwords ["Option", "--name", "has been
 /// removed", remark]`, trailing space and all when the remark is empty.
-fn removed_message(name: &str, remark: &str) -> String {
+pub fn removed_message(name: &str, remark: &str) -> String {
     ["Option", &format!("--{name}"), "has been removed", remark].join(" ")
 }
 
@@ -1259,6 +1313,19 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
             inv.agda.use_libs = true;
         }
         "no-libraries" => inv.agda.use_libs = false,
+        // Recorded as well as reported unhonoured: the scope-stage half of
+        // `--safe` is obeyed, and `crate::pipeline` needs to know.
+        "safe" => inv.agda.pragma_options.safe = true,
+        // Likewise `-Werror`: the flag is still unhonoured (the lexer's own
+        // parse warnings are not collected), but if the run does reach the
+        // scope checker's warnings they are all fatal under it.
+        "warning" => {
+            if v == Some("error") {
+                inv.agda.pragma_options.warn_to_error = true;
+            } else if v == Some("noerror") {
+                inv.agda.pragma_options.warn_to_error = false;
+            }
+        }
         "no-default-libraries" => inv.agda.default_libs = false,
         "literate-markdown-only-agda-blocks" => inv.agda.md_only_agda_blocks = true,
         "no-literate-markdown-only-agda-blocks" => inv.agda.md_only_agda_blocks = false,
@@ -1635,10 +1702,30 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), names.len(), "a long name appears twice");
-        // 63 pairs, 126 names.
-        assert_eq!(PRAGMA_PAIRS.len(), 63);
+        // 66 pairs, 132 names.  Was 63: `--erased-funext`,
+        // `--erased-propext` and `--erased-quotients` were missing, which
+        // `crate::pragma` turned into a false `[OptionError]` on
+        // `test/Succeed/Quotient.agda`.  The six extra names are the three
+        // plus the three `--no-` twins `lookup_long` derives, and only the
+        // three positive ones are in `agda --print-options`; hence the
+        // `+ 3` rather than `+ 6` below.
+        assert_eq!(PRAGMA_PAIRS.len(), 66);
         assert_eq!(DEAD.len(), 11);
-        assert_eq!(names.len(), 172 + 24 + 11 + 7, "the table changed size");
+        assert_eq!(names.len(), 172 + 24 + 11 + 7 + 6, "the table changed size");
+    }
+
+    /// Every `pragmaFlag` name in `Agda/Interaction/Options/Base.hs` is in
+    /// [`PRAGMA_PAIRS`].  The three that were not are named in the comment
+    /// there; this pins the ones whose spelling is irregular, because those
+    /// are the ones a transcription drops.
+    #[test]
+    fn the_irregular_pragma_flags_are_present() {
+        for n in ["erased-funext", "erased-propext", "erased-quotients"] {
+            assert!(
+                lookup_long(n).is_some(),
+                "--{n} is a pragmaFlag upstream and must resolve"
+            );
+        }
     }
 
     #[test]
