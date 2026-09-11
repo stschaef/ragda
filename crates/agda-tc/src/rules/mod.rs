@@ -7,6 +7,8 @@
 //! | `Rules/Term.hs` | [`term`] — `checkExpr`, `isType`, `inferExpr`, lambdas, lets, literals, metas |
 //! | `Rules/Application.hs` | [`application`] — `checkApplication`, `inferHead`, `checkArguments` |
 //! | `Rules/Decl.hs` | [`decl`] — `checkDecls`, `checkAxiom`, `checkSig`, `checkMutual`, `checkSection`, the post-typing check |
+//! | `Rules/Data.hs` | [`data`] — `checkDataDef`, `checkConstructor`, `fitsIn`, `constructs` |
+//! | `Rules/Record.hs` | [`record`] — `checkRecDef`, `checkRecordProjections` |
 //! | `Constraints.hs`'s `checkTypeCheckingProblem` | [`check_type_checking_problem`] |
 //! | `MetaVars.hs`'s `postponeTypeCheckingProblem` | [`postpone_type_checking_problem`] |
 //!
@@ -40,12 +42,20 @@
 //!
 //! # What is deliberately not here
 //!
-//! `Rules/{Def,Data,Record,LHS,Builtin,Display}.hs`.  Pattern matching,
-//! records, data types and the builtin table are later waves.  `Rules/Decl.hs`
-//! *is* here now — see [`decl`] — but only the part that does not need them;
-//! everything it cannot check raises `NotImplemented` rather than being
-//! skipped.  The harness in `rules/tests.rs` still exists, but it is now a
-//! *tally* wrapped around [`decl`] rather than a second implementation of it.
+//! `Rules/{Def,LHS,Builtin,Display}.hs`.  Pattern matching and the builtin
+//! table are later waves.  `Rules/Decl.hs` *is* here now — see [`decl`] — but
+//! only the part that does not need them; everything it cannot check raises
+//! `NotImplemented` rather than being skipped.  The harness in
+//! `rules/tests.rs` still exists, but it is now a *tally* wrapped around
+//! [`decl`] rather than a second implementation of it.
+//!
+//! `Rules/Data.hs` and `Rules/Record.hs` are here too, in [`data`] and
+//! [`record`].  **[`decl`] does not call them yet**: the entry points are
+//! [`data::check_data_def`] and [`record::check_rec_def`], and connecting
+//! them is the open integration step.  Until it is done, a `data` or `record`
+//! definition reaching [`decl`] raises `NotImplemented`, so the gap
+//! over-rejects rather than accepting unchecked.  Their own measuring driver
+//! lives in `rules/data/tests.rs`, next to them, for the same reason.
 //!
 //! # An accept that is not a check, and where it is now fixed
 //!
@@ -66,8 +76,10 @@
 //! default flags), so the port raising here is faithful in outcome.
 
 pub mod application;
+pub mod data;
 pub mod decl;
 pub mod modality;
+pub mod record;
 pub mod term;
 
 #[cfg(test)]

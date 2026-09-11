@@ -1,0 +1,629 @@
+//! `Agda.TypeChecking.Rules.Record`: record declarations.
+//!
+//! | upstream | here |
+//! |---|---|
+//! | `checkRecDef` | [`check_rec_def`] |
+//! | `checkRecordProjections` | [`check_record_projections`] |
+//!
+//! # A divergence in the *front end* this file has to absorb
+//!
+//! Upstream's `ConcreteToAbstract` fills `A.RecDef`'s `contel` field with
+//! `recordConstructorType decls`: the field signatures, rebuilt as a concrete
+//! `C.Pi` with a dummy target.  `checkRecDef` then runs `isType_` over it and
+//! reads the field telescope back out with `telView'`.
+//!
+//! The port's scope checker does **not** do that — `translation::
+//! concrete_to_abstract::scope_check_rec_def` sets `ty: a::Expr::underscore()`
+//! with the comment "The constructor's type telescope is built by the type
+//! checker".  So [`check_rec_def`] ignores `RecDef::ty` and builds the field
+//! telescope directly from the `A.Field` declarations in `RecDef::decls`, which
+//! is where the information actually is.  The result is the same telescope by a
+//! shorter route; it is recorded here because a reader diffing the two trees
+//! will otherwise look for `contel` and not find it.
+//!
+//! # What is parked
+//!
+//! * **A non-field declaration among the fields.**  Upstream's
+//!   `recordConstructorType` turns `open`/`let`/definitions that appear
+//!   *between* field signatures into `let` bindings of the constructor type.
+//!   Reproducing that needs the concrete-level rebuild this port does not have,
+//!   so a record whose body interleaves declarations with fields is reported,
+//!   not guessed at.  Declarations *after* the last field are handed to the
+//!   caller's `check_decl` callback, exactly as upstream's `checkProjs`
+//!   fall-through hands them to `checkDecl`.
+//! * **Generalized parameters**, as in [`super::data`].
+//! * **A field with non-default cohesion.**  Upstream rewrites the projection's
+//!   parameter telescope with `inverseApplyCohesion`; that rewrite is not
+//!   ported, and guessing would be a wrong accept.
+//! * **The record module and its section.**  `addSection` /
+//!   `setModuleCheckpoint` belong to `Rules/Decl.hs`.  A projection is
+//!   therefore registered under the name `qualify m (qnameName x)` computed
+//!   here, but the module itself is not created.
+//! * **`addCompositionForRecord`** (the cubical `transp`/`hcomp` for a record).
+//!   `RecordData::comp` stays `None`, which is what upstream stores when
+//!   `--cubical` is off.
+//!
+//! # The projection's defining clause is deliberately not built
+//!
+//! Upstream gives every projection a clause `p (c x₀ … xₙ) = xᵢ` and compiles
+//! it.  Here the projection is registered with its **type** and its
+//! `Projection` record but with no clauses and no case tree.
+//!
+//! That is sound and, at this point in the port, costs nothing observable:
+//!
+//! * a projection applied to a *constructor* reduces through
+//!   [`crate::reduce`]'s `project`, which reads `ConHead::fields` and never
+//!   consults a clause;
+//! * a projection applied to anything else is stuck upstream too;
+//! * `A.Proj` elaboration is `NotImplemented` in
+//!   [`crate::rules::application`], so no source-level projection application
+//!   reaches the checker at all yet.
+//!
+//! The direction of the difference is over-rejection (a conversion that
+//! would have gone through by unfolding the clause instead gets stuck), never
+//! over-acceptance.  Building the clause needs `teleNamedArgs` and a
+//! `ConPatternInfo`, both of which want `Rules/LHS.hs`'s vocabulary; it is an
+//! interface request, not a gap in this file.
+
+use agda_syntax::abstract_syntax as a;
+use agda_syntax::common::{
+    self, Arg, DataOrRecord, ForceRecordEta, HasEta, Induction, PatternOrCopattern,
+    PositivityCheck, ProjOrigin, UniverseCheck,
+};
+use agda_syntax::info::DefInfo;
+
+use crate::monad::base::{Call, Tc, TCErr, TCM};
+use crate::monad::context::CxEntry;
+use crate::monad::state::{
+    ConstructorData, Defn, EtaEquality, FunctionData, FunctionFlags, IsAbstract, IsOpaque,
+    Projection, RecordData, TCWarning,
+};
+use crate::rules::data::{
+    add_context_tele_anon, add_definition, bind_parameters, check_data_sort, dom_sort_of, fits_in,
+    force_sort, hide_and_rel_tele, is_abstract, tele_view_m, warn_checks_not_run,
+};
+use crate::rules::{add_context_var, generic_error, term};
+use crate::syntax_internal::{
+    Blocker, ConHead, Elim, QNameId, Tele, TeleEntry, Telescope, Term, Tier, Type,
+};
+
+/// One record field, as gathered from the `A.Field` declarations.
+struct FieldSig<'a> {
+    info: &'a DefInfo,
+    name: &'a a::name::QName,
+    ty: &'a Arg<a::Expr>,
+}
+
+/// What `check_rec_def` does with the declarations that follow the last field.
+///
+/// Upstream's `checkProjs` fall-through is `checkDecl d`, which lives in
+/// `Rules/Decl.hs`.  Passing it in keeps the dependency one-way.
+pub type CheckDecl<'k> = &'k mut dyn FnMut(&mut Tc<'_>, &a::Declaration) -> TCM<()>;
+
+/* -------------------------------------------------------------------------- */
+/* checkRecDef                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `checkRecDef i name pc uc forceEta directives ps contel fields`.
+#[allow(clippy::too_many_arguments)]
+pub fn check_rec_def(
+    tc: &mut Tc<'_>,
+    i: &DefInfo,
+    name: &a::name::QName,
+    pc: PositivityCheck,
+    uc: UniverseCheck,
+    force_eta: ForceRecordEta,
+    directives: &a::RecordDirectives,
+    params: &a::DataDefParams,
+    decls: &[a::Declaration],
+    check_decl: CheckDecl<'_>,
+) -> TCM<()> {
+    let qid = tc.st.terms.intern_qname(name.clone());
+    tc.trace_call(Call::CheckRecDef(qid), |tc| {
+        check_rec_def_go(
+            tc, qid, i, name, pc, uc, force_eta, directives, params, decls, check_decl,
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_rec_def_go(
+    tc: &mut Tc<'_>,
+    qid: QNameId,
+    i: &DefInfo,
+    name: &a::name::QName,
+    pc: PositivityCheck,
+    uc: UniverseCheck,
+    force_eta: ForceRecordEta,
+    directives: &a::RecordDirectives,
+    params: &a::DataDefParams,
+    decls: &[a::Declaration],
+    check_decl: CheckDecl<'_>,
+) -> TCM<()> {
+    if !params.generalized_params.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "generalized parameters of a record type (bindGeneralizedParameters)",
+        ));
+    }
+
+    // The fields, and whatever follows them.
+    let mut flat: Vec<&a::Declaration> = Vec::new();
+    flatten_scoped(decls, &mut flat);
+    let mut fields: Vec<FieldSig<'_>> = Vec::new();
+    let mut trailing: Vec<&a::Declaration> = Vec::new();
+    for d in &flat {
+        match d {
+            a::Declaration::Field(f) => {
+                if !trailing.is_empty() {
+                    return Err(TCErr::NotImplemented(
+                        "a record whose body interleaves declarations with field signatures \
+                         (upstream's recordConstructorType turns them into let bindings)",
+                    ));
+                }
+                fields.push(FieldSig {
+                    info: &f.info,
+                    name: &f.name,
+                    ty: &f.ty,
+                });
+            }
+            d => trailing.push(d),
+        }
+    }
+
+    let Some(did) = tc.st.def_id(qid) else {
+        return term::no_such_def(tc, name);
+    };
+    let (t, npars) = {
+        let Some(def) = tc.st.definition(did) else {
+            return term::no_such_def(tc, name);
+        };
+        let npars = match &def.the_def {
+            Defn::DataOrRecSig { n_pars } => *n_pars,
+            _ => {
+                return generic_error(
+                    tc,
+                    "the record type's signature was not registered as a DataOrRecSig",
+                )
+            }
+        };
+        (def.ty.get(), npars)
+    };
+    let t_persist = tc.st.terms.promote_ty(t);
+
+    let mut tel_acc = Tele::empty();
+    bind_parameters(
+        tc,
+        npars,
+        &params.params,
+        t,
+        &mut tel_acc,
+        &mut |tc, tel, t0| {
+            check_rec_body(
+                tc,
+                qid,
+                i,
+                name,
+                uc,
+                force_eta,
+                directives,
+                tel,
+                t0,
+                t_persist,
+                &fields,
+                &trailing,
+                check_decl,
+            )
+        },
+    )?;
+
+    warn_checks_not_run(tc, name, pc, "record type");
+    Ok(())
+}
+
+/// See through `A.ScopedDecl`, which the scope checker wraps groups in.
+fn flatten_scoped<'d>(ds: &'d [a::Declaration], out: &mut Vec<&'d a::Declaration>) {
+    for d in ds {
+        match d {
+            a::Declaration::ScopedDecl(s) => {
+                // `List1` is not a slice, so this walks it directly.
+                for inner in s.decls.iter() {
+                    flatten_scoped(std::slice::from_ref(inner), out);
+                }
+            }
+            d => out.push(d),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_rec_body(
+    tc: &mut Tc<'_>,
+    qid: QNameId,
+    i: &DefInfo,
+    name: &a::name::QName,
+    uc: UniverseCheck,
+    force_eta: ForceRecordEta,
+    directives: &a::RecordDirectives,
+    tel: &Telescope,
+    t0: Type,
+    t_persist: crate::syntax_internal::Persistent<Type>,
+    fields: &[FieldSig<'_>],
+    trailing: &[&a::Declaration],
+    check_decl: CheckDecl<'_>,
+) -> TCM<()> {
+    // `TelV idxTel s <- telView t0; unless (null idxTel) $ typeError $ ShouldBeASort t0`
+    let (idx_tel, s_ty) = tele_view_m(tc, t0)?;
+    if !idx_tel.is_empty() {
+        let p = tc.st.terms.promote_ty(t0);
+        return crate::rules::type_error(tc, crate::monad::base::TypeError::ShouldBeASort(p));
+    }
+    let s = force_sort(tc, s_ty)?;
+
+    // The field telescope, checked in the parameter context.
+    let (ftel, field_names) = check_field_telescope(tc, fields)?;
+
+    // `rect <- El s . Def name . map Apply <$> getContextArgs`
+    let ctx_tel = tc.context_telescope();
+    let ctx_args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &ctx_tel);
+    let rect_term = tc.st.terms.def(Tier::Scratch, qid, &ctx_args);
+    let rect = Type {
+        sort: s,
+        term: rect_term,
+    };
+
+    // `contype = telePi_ ftel (raise (size ftel) rect)`
+    let nf = ftel.len() as u32;
+    let rect_raised = if nf == 0 {
+        rect
+    } else {
+        let rho = crate::substitute::raise_s(&mut tc.st.terms, nf);
+        crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, rect)
+    };
+    let contype = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &ftel, rect_raised);
+
+    let (has_named_con, con_name) = match &directives.constructor {
+        a::RecordConName::NamedRecCon(c) => (true, c),
+        a::RecordConName::FreshRecCon(c) => (false, c),
+    };
+    let con_qid = tc.st.terms.intern_qname(con_name.clone());
+
+    // `patCopat`: the `pattern` directive switches on pattern matching for
+    // no-eta-equality records; the default is copattern matching.
+    let pat_copat = if directives.pattern.is_some() {
+        PatternOrCopattern::PatternMatching
+    } else {
+        PatternOrCopattern::CopatternMatching
+    };
+    let ind_co = directives.inductive.as_ref().map(|r| r.thing);
+    let con_induction = ind_co.unwrap_or(Induction::Inductive);
+
+    let have_eta = record_eta(tc, name, force_eta, directives, con_induction, pat_copat)?;
+
+    // The constructor head.  `conFields` carries the field names with the
+    // *domains'* `ArgInfo`, because the constructor argument info may be
+    // inaccurate under subtyping (Agda issue #2170).
+    let fs: Vec<Arg<QNameId>> = field_names.clone();
+    let con_head = tc.st.terms.intern_con_head(ConHead {
+        name: con_qid,
+        data_record: DataOrRecord::IsRecord(pat_copat),
+        inductive: con_induction,
+        fields: fs.clone().into_boxed_slice(),
+    });
+
+    // `telh = fmap hideAndRelParams tel`; `recTel = telh `abstract` ftel`.
+    let telh = hide_and_rel_tele(tc, tel);
+    let mut rec_tel = telh.clone();
+    rec_tel.entries.extend(ftel.entries.iter().copied());
+
+    add_definition(
+        tc,
+        qid,
+        t_persist,
+        common::default_modality(),
+        Defn::Record(Box::new(RecordData {
+            clause: None,
+            con_head,
+            named_con: has_named_con,
+            fields: fs.clone().into_boxed_slice(),
+            tel: rec_tel,
+            mutual: None,
+            eta_equality: have_eta,
+            pattern_matching: pat_copat == PatternOrCopattern::PatternMatching,
+            // The *user's* declaration is retained, in case the record turns
+            // out to be recursive.
+            induction: ind_co,
+            terminates: None,
+            abstr: is_abstract(i),
+            comp: None,
+        })),
+    );
+
+    // The record constructor.  `--erasure` would erase the parameters in its
+    // type; pragma options are not threaded into `TCState`, so they are not
+    // erased, which can only make a *use* of the constructor more demanding.
+    let full_contype = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &telh, contype);
+    let full_contype = tc.st.terms.promote_ty(full_contype);
+    add_definition(
+        tc,
+        con_qid,
+        full_contype,
+        common::default_modality(),
+        Defn::Constructor(Box::new(ConstructorData {
+            n_pars: tel.len() as u32,
+            arity: fs.len() as u32,
+            src_con: con_head,
+            data_name: qid,
+            abstr: is_abstract(i),
+            inductive: con_induction,
+            comp: None,
+            proj: None,
+            forced: Box::new([]),
+            erased: None,
+            erasure: false,
+        })),
+    );
+
+    // `_ <- fitsIn IsRecord_ conName uc [] contype s`
+    fits_in(
+        tc,
+        DataOrRecord::IsRecord(()),
+        con_qid,
+        uc,
+        &[],
+        contype,
+        s,
+    )?;
+
+    // `checkDataSort name s`
+    check_data_sort(tc, name, s)?;
+
+    // The projections.  `tel'` is the parameters (hidden) plus the record
+    // variable, so it is built here rather than in `checkRecordProjections`.
+    check_record_projections(tc, name, qid, con_head, &telh, rect, &ftel, fields)?;
+
+    for d in trailing {
+        check_decl(tc, d)?;
+    }
+    Ok(())
+}
+
+/// `haveEta <- case forceEta of …`: the eta-equality decision table, verbatim.
+fn record_eta(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+    force_eta: ForceRecordEta,
+    directives: &a::RecordDirectives,
+    con_induction: Induction,
+    pat_copat: PatternOrCopattern,
+) -> TCM<EtaEquality> {
+    // `eta = ((patCopat <$) . rangedThing) <$> eta0`
+    let eta: Option<HasEta<PatternOrCopattern>> = directives.has_eta.as_ref().map(|r| match r.thing {
+        HasEta::YesEta => HasEta::YesEta,
+        HasEta::NoEta(()) => HasEta::NoEta(pat_copat),
+    });
+    // `etaEnabled`: `--eta-equality` is on by default.
+    let eta_enabled = true;
+
+    let out = match force_eta {
+        ForceRecordEta::YesForceRecordEta => match eta {
+            Some(HasEta::NoEta(_)) => {
+                return generic_error(
+                    tc,
+                    "The ETA_EQUALITY pragma conflicts with the no-eta-equality directive",
+                )
+            }
+            _ => EtaEquality::Specified(true),
+        },
+        ForceRecordEta::NoForceRecordEta => match (eta, con_induction) {
+            (None, Induction::Inductive) if eta_enabled => EtaEquality::Inferred(true),
+            (None, _) => EtaEquality::Inferred(false),
+            (Some(HasEta::NoEta(_)), _) => EtaEquality::Specified(false),
+            (Some(HasEta::YesEta), Induction::Inductive) => EtaEquality::Specified(true),
+            (Some(HasEta::YesEta), Induction::CoInductive) => {
+                // Agda issue #2436, PR #7300: a coinductive record with
+                // eta-equality is a dead-code *warning*, not an error.
+                let range = tc.env.cold.range;
+                tc.st.warn(TCWarning {
+                    range,
+                    message: format!(
+                        "The eta-equality directive on the coinductive record {name} has no effect"
+                    )
+                    .into(),
+                });
+                EtaEquality::Inferred(false)
+            }
+        },
+    };
+
+    // "Warn about the 'pattern' directive if eta is on."
+    if matches!(out, EtaEquality::Specified(true) | EtaEquality::Inferred(true))
+        && directives.pattern.is_some()
+    {
+        let range = tc.env.cold.range;
+        tc.st.warn(TCWarning {
+            range,
+            message: "the pattern declaration for this record is useless: eta is on".into(),
+        });
+    }
+    Ok(out)
+}
+
+/// Check the field types, left to right, accumulating the field telescope.
+///
+/// Upstream this is `isType_ contel` followed by `telView'`; see the module
+/// header for why it is done directly here.
+fn check_field_telescope(
+    tc: &mut Tc<'_>,
+    fields: &[FieldSig<'_>],
+) -> TCM<(Telescope, Vec<Arg<QNameId>>)> {
+    fn go(
+        tc: &mut Tc<'_>,
+        fields: &[FieldSig<'_>],
+        tel: &mut Telescope,
+        names: &mut Vec<Arg<QNameId>>,
+    ) -> TCM<()> {
+        let Some((f, rest)) = fields.split_first() else {
+            return Ok(());
+        };
+        if !f.info.tactic.is_empty() {
+            return Err(TCErr::NotImplemented("@tactic attribute on a record field"));
+        }
+        if f.ty.info.modality.cohesion != common::Cohesion::Continuous {
+            return Err(TCErr::NotImplemented(
+                "a record field with a cohesion annotation (the projection's telescope would \
+                 need inverseApplyCohesion)",
+            ));
+        }
+        // `workOnTypes $ isType_` on the field's type, under the field's own
+        // modality, exactly as `checkDomain PiNotLam` does for a `Pi` domain.
+        let a = crate::rules::modality::work_on_types(tc, |tc| {
+            term::check_domain(tc, &f.ty.info, &f.ty.thing)
+        })?;
+        let dom = term::mk_dom(tc, &f.ty.info, a);
+        let qid = tc.st.terms.intern_qname(f.name.clone());
+        let x = agda_utils::intern(&f.name.name.to_arg_name());
+        tel.extend(x, dom);
+        names.push(Arg {
+            info: f.ty.info.clone(),
+            thing: qid,
+        });
+        // The field's name is in scope for the *later* fields, because
+        // upstream's `contel` is a `Pi` telescope binding exactly these names.
+        add_context_var(tc, Some(f.name.name.id), CxEntry { name: x, dom }, |tc| {
+            go(tc, rest, tel, names)
+        })
+    }
+
+    let mut tel = Tele::empty();
+    let mut names = Vec::with_capacity(fields.len());
+    go(tc, fields, &mut tel, &mut names)?;
+    Ok((tel, names))
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkRecordProjections                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `checkRecordProjections m r hasNamedCon con tel ftel fs`, minus the clause.
+///
+/// Registers one `Defn::Function` per field with
+///
+/// ```text
+/// finalt = {Δ} (r : R Δ) -> t[previous fields := their projections of r]
+/// ```
+///
+/// See the module header for why the defining clause is not built.
+#[allow(clippy::too_many_arguments)]
+fn check_record_projections(
+    tc: &mut Tc<'_>,
+    r_name: &a::name::QName,
+    r: QNameId,
+    _con: crate::syntax_internal::ConHeadId,
+    telh: &Telescope,
+    rect: Type,
+    ftel: &Telescope,
+    fields: &[FieldSig<'_>],
+) -> TCM<()> {
+    // `tel` = the (hidden) parameters plus the record variable "self".
+    // Upstream inserts it with `Origin RecordSelf` and the record's inferred
+    // relevance; the relevance only matters for `--irrelevant-projections`,
+    // which is not ported, so the default is used.
+    let self_info = {
+        let mut info = common::default_arg_info();
+        info.origin = common::Origin::RecordSelf;
+        info
+    };
+    let self_name = agda_utils::intern("r");
+    let self_dom = term::mk_dom(tc, &self_info, rect);
+    let mut tel = telh.clone();
+    tel.entries.push(TeleEntry {
+        name: self_name,
+        dom: self_dom,
+    });
+
+    let n_tel = tel.len() as u32;
+    // `vs`: the projections of the record variable, innermost first.
+    let mut vs: Vec<crate::syntax_internal::TermId> = Vec::new();
+
+    for (idx, (e, f)) in ftel.entries.iter().zip(fields).enumerate() {
+        let i = idx as u32;
+        // `Δ, ftel1 ⊢ t`, where `ftel1` is the first `i` fields.
+        let t = term::dom_type(tc, e.dom);
+        // `t' = raiseFrom (size ftel1) 1 t`, then `t'' = applySubst (parallelS vs) t'`.
+        let rho_lift = {
+            let base = crate::substitute::raise_s(&mut tc.st.terms, 1);
+            crate::substitute::lift_s(&mut tc.st.terms, i, base)
+        };
+        let t1 = crate::substitute::apply_subst_type(
+            &mut tc.st.terms,
+            Tier::Scratch,
+            rho_lift,
+            t,
+        );
+        let t2 = if vs.is_empty() {
+            t1
+        } else {
+            let rho = crate::substitute::parallel_s(&mut tc.st.terms, &vs);
+            crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t1)
+        };
+        // `finalt = telePi tel t''`
+        let finalt = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel, t2);
+        let finalt = tc.st.terms.promote_ty(finalt);
+
+        // The projection's own name lives in the record's module.
+        let projname = f.name.clone();
+        let proj_qid = tc.st.terms.intern_qname(projname.clone());
+
+        let mut fun = empty_function_data();
+        fun.abstr = is_abstract(f.info);
+        fun.mutual = Some(Box::new([]));
+        fun.terminates = Some(true);
+        fun.projection = Some(Box::new(Projection {
+            orig: Some(proj_qid),
+            from_type: r,
+            index: n_tel,
+        }));
+        add_definition(
+            tc,
+            proj_qid,
+            finalt,
+            common::default_modality(),
+            Defn::Function(Box::new(fun)),
+        );
+
+        // `projcall o = Var 0 [Proj o projname]`, consed on for the next field.
+        let call = tc
+            .st
+            .terms
+            .var(Tier::Scratch, 0, &[Elim::Proj(ProjOrigin::ProjSystem, proj_qid)]);
+        vs.insert(0, call);
+    }
+    let _ = (r_name, rect);
+    Ok(())
+}
+
+/// `emptyFunctionData`.
+fn empty_function_data() -> FunctionData {
+    FunctionData {
+        clauses: Box::new([]),
+        compiled: None,
+        split_tree: None,
+        treeless: None,
+        mutual: None,
+        terminates: None,
+        abstr: IsAbstract::ConcreteDef,
+        projection: None,
+        flags: FunctionFlags::default(),
+        ext_lam: None,
+        with: None,
+        is_kan_op: None,
+        opaque: IsOpaque::TransparentDef,
+    }
+}
+
+/// Silence the unused-import lints for names only used in doc links.
+#[allow(dead_code)]
+fn _doc_links(_: Blocker, _: Term, _: Option<crate::syntax_internal::SortId>) {
+    let _ = dom_sort_of as fn(&mut Tc<'_>, crate::syntax_internal::DomId) -> _;
+    let _ = add_context_tele_anon::<()> as fn(&mut Tc<'_>, &[TeleEntry], fn(&mut Tc<'_>)) -> ();
+}

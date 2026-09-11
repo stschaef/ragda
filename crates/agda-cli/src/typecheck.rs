@@ -231,14 +231,18 @@ impl Driver {
                     self.skip("a parameterised module");
                 }
             }
-            a::Declaration::Axiom(ax) => self.signature(tc, &ax.name, &ax.ty),
-            a::Declaration::Primitive(p) => self.signature(tc, &p.name, &p.ty.thing),
+            a::Declaration::Axiom(ax) => {
+                self.signature(tc, &ax.name, &ax.ty, ax.arg_info.modality.clone())
+            }
+            a::Declaration::Primitive(p) => {
+                self.signature(tc, &p.name, &p.ty.thing, p.ty.info.modality.clone())
+            }
             a::Declaration::Generalize(_) => self.skip("a `variable` block"),
             a::Declaration::DataSig(s) => {
-                self.signature_tel(tc, &s.name, &s.telescope.telescope, &s.ty)
+                self.signature_tel(tc, &s.name, &s.telescope.telescope, &s.ty, erased_modality(&s.erased))
             }
             a::Declaration::RecSig(s) => {
-                self.signature_tel(tc, &s.name, &s.telescope.telescope, &s.ty)
+                self.signature_tel(tc, &s.name, &s.telescope.telescope, &s.ty, erased_modality(&s.erased))
             }
             a::Declaration::FunDef(f) => {
                 for c in f.clauses.iter() {
@@ -254,7 +258,7 @@ impl Driver {
                         self.skip("a constructor of an unexpected shape");
                         continue;
                     };
-                    self.constructor(tc, &d.name, &ax.name, &ax.ty);
+                    self.constructor(tc, &d.name, &ax.name, &ax.ty, ax.arg_info.modality.clone());
                 }
             }
             a::Declaration::DataDef(_) => self.skip("a parameterised `data` definition"),
@@ -298,10 +302,16 @@ impl Driver {
     }
 
     /// Check a type signature and put it in the signature table.
-    fn signature(&mut self, tc: &mut Tc<'_>, name: &a::name::QName, ty: &a::Expr) {
+    fn signature(
+        &mut self,
+        tc: &mut Tc<'_>,
+        name: &a::name::QName,
+        ty: &a::Expr,
+        md: agda_syntax::common::Modality,
+    ) {
         let r = name_range(name);
         if let Some(t) = self.unit(tc, r, |tc| term::is_type_(tc, ty)) {
-            add_axiom(tc, name, t);
+            add_axiom(tc, name, t, md);
         }
     }
 
@@ -313,10 +323,11 @@ impl Driver {
         name: &a::name::QName,
         tel: &[a::TypedBinding],
         ty: &a::Expr,
+        md: agda_syntax::common::Modality,
     ) {
         let r = name_range(name);
         if let Some(t) = self.unit(tc, r, |tc| term::check_pi_telescope(tc, tel, ty)) {
-            add_axiom(tc, name, t);
+            add_axiom(tc, name, t, md);
         }
     }
 
@@ -328,10 +339,11 @@ impl Driver {
         data: &a::name::QName,
         name: &a::name::QName,
         ty: &a::Expr,
+        md: agda_syntax::common::Modality,
     ) {
         let r = name_range(name);
         if let Some(t) = self.unit(tc, r, |tc| term::is_type_(tc, ty)) {
-            add_constructor(tc, data, name, t);
+            add_constructor(tc, data, name, t, md);
         }
     }
 
@@ -470,18 +482,39 @@ fn body_of(tc: &mut Tc<'_>, b: agda_tc::syntax_internal::Abs<Type>) -> Type {
 /* The signature                                                              */
 /* -------------------------------------------------------------------------- */
 
-fn add_axiom(tc: &mut Tc<'_>, name: &a::name::QName, ty: Type) {
+/// A `data`/`record` signature has no `ArgInfo`; upstream derives its quantity
+/// from the `Erased` marker and leaves the rest of the modality at its default.
+fn erased_modality(e: &agda_syntax::common::Erased) -> agda_syntax::common::Modality {
+    agda_syntax::common::Modality {
+        quantity: e.as_quantity(),
+        ..agda_syntax::common::default_modality()
+    }
+}
+
+fn add_axiom(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+    ty: Type,
+    md: agda_syntax::common::Modality,
+) {
     add_def(
         tc,
         name,
         ty,
+        md,
         Defn::Axiom {
             constr_transp: false,
         },
     );
 }
 
-fn add_constructor(tc: &mut Tc<'_>, data: &a::name::QName, name: &a::name::QName, ty: Type) {
+fn add_constructor(
+    tc: &mut Tc<'_>,
+    data: &a::name::QName,
+    name: &a::name::QName,
+    ty: Type,
+    md: agda_syntax::common::Modality,
+) {
     use agda_tc::monad::state::{ConstructorData, IsAbstract};
     use agda_tc::syntax_internal::ConHead;
 
@@ -506,6 +539,7 @@ fn add_constructor(tc: &mut Tc<'_>, data: &a::name::QName, name: &a::name::QName
         tc,
         name,
         ty,
+        md,
         Defn::Constructor(Box::new(ConstructorData {
             n_pars: 0,
             arity,
@@ -522,13 +556,23 @@ fn add_constructor(tc: &mut Tc<'_>, data: &a::name::QName, name: &a::name::QName
     );
 }
 
-fn add_def(tc: &mut Tc<'_>, name: &a::name::QName, ty: Type, the_def: Defn) {
+fn add_def(
+    tc: &mut Tc<'_>,
+    name: &a::name::QName,
+    ty: Type,
+    md: agda_syntax::common::Modality,
+    the_def: Defn,
+) {
     let qid = tc.st.terms.intern_qname(name.clone());
     let ty = tc.st.terms.promote_ty(ty);
     let mutual = tc.st.new_mutual_block();
     tc.st.add_definition(Definition {
         name: qid,
         ty,
+        // Upstream carries this on `defArgInfo`; an erased definition must not
+        // be usable from a non-erased one. Defaulting here would be an
+        // *under*-rejection, so every caller threads its own modality.
+        modality: md,
         polarity: Box::new([]),
         arg_occurrences: Vec::new(),
         generalized_params: Box::new([]),
