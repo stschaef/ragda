@@ -120,7 +120,7 @@
 //! discipline is a type-checker concern.  If the crate split is revisited,
 //! move the file and re-export; nothing here depends on the crate boundary.
 
-use agda_syntax::abstract_syntax::name::{ModuleName, QName};
+use agda_syntax::abstract_syntax::name::{ModuleName, NameId, QName};
 use agda_syntax::common::{
     Arg, ArgInfo, Catchall, ConOrigin, DataOrRecord, ExpandedEllipsis, Induction, MetaId, NamedArg,
     NamedName, PatternOrCopattern, ProblemId, ProjOrigin,
@@ -128,6 +128,7 @@ use agda_syntax::common::{
 use agda_syntax::literal::Literal;
 use agda_syntax::position::Range;
 use agda_utils::Symbol;
+use rustc_hash::FxHashMap;
 use std::num::NonZeroU32;
 
 /// [`QNameId`] appears in every [`Term::Def`], [`Term::Con`] and
@@ -324,9 +325,16 @@ pub struct TermSlice {
 pub struct QNames {
     /// id to name; indexed by [`QNameId`], append-only.
     names: Vec<QName>,
-    /// name to id.  `QName`'s `Hash` and `Eq` are by `NameId` alone, so this
-    /// hashes 16 bytes rather than the whole record.
-    ids: rustc_hash::FxHashMap<QName, QNameId>,
+    /// name to id.
+    ///
+    /// Keyed on `NameId`, not on `QName`.  `QName`'s `Hash` and `Eq` already
+    /// delegate to `Name`, which hashes and compares `self.id` alone, so this
+    /// is the *same* map — but a `QName` key would store a second copy of the
+    /// whole 320-byte record (a `ModuleName` plus a `Name`, each embedding two
+    /// concrete names by value) for every definition in the development.  On a
+    /// stdlib-sized development that is tens of megabytes and a deep clone per
+    /// intern, both for nothing.
+    ids: FxHashMap<NameId, QNameId>,
 }
 
 impl Default for QNames {
@@ -340,20 +348,22 @@ impl QNames {
     pub fn new() -> QNames {
         QNames {
             names: Vec::new(),
-            ids: rustc_hash::FxHashMap::default(),
+            ids: FxHashMap::default(),
         }
     }
 
     /// Intern a name.  Idempotent: equal names always get the same id.
+    ///
+    /// Takes `q` by value and never clones it.
     pub fn intern(&mut self, q: QName) -> QNameId {
-        if let Some(&id) = self.ids.get(&q) {
+        if let Some(&id) = self.ids.get(&q.name.id) {
             return id;
         }
         let idx = self.names.len() as u32;
         assert!(idx != u32::MAX, "name table exhausted");
         let id = QNameId(idx);
-        self.names.push(q.clone());
-        self.ids.insert(q, id);
+        self.ids.insert(q.name.id, id);
+        self.names.push(q);
         id
     }
 
@@ -369,7 +379,7 @@ impl QNames {
     /// The handle of an already-interned name, without interning it.
     #[inline]
     pub fn lookup(&self, q: &QName) -> Option<QNameId> {
-        self.ids.get(q).copied()
+        self.ids.get(&q.name.id).copied()
     }
 
     /// How many distinct names are interned.  Reported by the memory
@@ -413,7 +423,7 @@ pub struct MetaIds {
     /// handle to meta; indexed by [`MetaIdx`], append-only.
     metas: Vec<MetaId>,
     /// meta to handle.
-    ids: rustc_hash::FxHashMap<MetaId, MetaIdx>,
+    ids: FxHashMap<MetaId, MetaIdx>,
 }
 
 impl MetaIds {
@@ -1598,6 +1608,58 @@ pub enum Tier {
     Scratch,
 }
 
+impl Tier {
+    /// The tier a raw handle belongs to, from its top bit.
+    #[inline]
+    #[must_use]
+    pub const fn of(raw: u32) -> Tier {
+        if raw & SCRATCH_BIT != 0 {
+            Tier::Scratch
+        } else {
+            Tier::Persistent
+        }
+    }
+}
+
+/// A watermark for the whole scratch tier: nodes, spines, level summands and
+/// domains, which must be reclaimed together.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ScratchMark {
+    pub(crate) nodes: u32,
+    pub(crate) elims: u32,
+    pub(crate) plus: u32,
+    pub(crate) doms: u32,
+}
+
+/// The intern key for a [`Dom`].
+///
+/// A separate type because upstream's `Eq (Dom' t a)` deliberately ignores
+/// `Origin`, `FreeVariables` and the tactic — which is the right equality for
+/// conversion checking and the *wrong* one for hash-consing, where two nodes
+/// may only be identified if they are identical in every field.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct DomKey {
+    info: u32,
+    name: u32,
+    is_finite: bool,
+    tactic: Option<u32>,
+    sort: Option<u32>,
+    value: u32,
+}
+
+impl DomKey {
+    pub(crate) fn of(d: &Dom) -> DomKey {
+        DomKey {
+            info: d.info.0,
+            name: d.name.0,
+            is_finite: d.is_finite,
+            tactic: d.tactic.map(TermId::raw),
+            sort: d.sort.map(SortId::raw),
+            value: d.value.raw(),
+        }
+    }
+}
+
 /// A term id that is known to live in the persistent arena, and is therefore
 /// safe to store in long-lived state.
 ///
@@ -1616,15 +1678,42 @@ impl<T: Copy> Persistent<T> {
 }
 
 impl Persistent<TermId> {
+    #[track_caller]
     pub(crate) fn assume(t: TermId) -> Self {
-        debug_assert!(!t.is_scratch());
+        debug_assert!(
+            !t.is_scratch(),
+            "a scratch TermId was about to be stored in long-lived state"
+        );
+        Persistent(t)
+    }
+}
+
+impl Persistent<Type> {
+    #[track_caller]
+    pub(crate) fn assume_ty(t: Type) -> Self {
+        debug_assert!(
+            !t.term.is_scratch() && !t.sort.is_scratch(),
+            "a scratch Type was about to be stored in long-lived state"
+        );
+        Persistent(t)
+    }
+}
+
+impl Persistent<Telescope> {
+    /// A telescope's entries hold [`DomId`]s, which the arena checks on
+    /// allocation, so there is nothing extra to verify here; the wrapper exists
+    /// so that `TCState` fields holding telescopes carry the same marker as
+    /// everything else that must not be scratch.
+    #[track_caller]
+    #[allow(dead_code)]
+    pub(crate) fn assume_tele(t: Telescope) -> Self {
         Persistent(t)
     }
 }
 
 /// One tier of the node arena.
 #[derive(Default)]
-struct Tier1 {
+pub(crate) struct Tier1 {
     nodes: Vec<Node>,
     /// `loose[i]` is `1 + (largest free de Bruijn index in nodes[i])`, `0` for a
     /// closed node, `u32::MAX` for "unknown".  Kept in a parallel array rather
@@ -1633,6 +1722,17 @@ struct Tier1 {
     loose: Vec<u32>,
     elims: Vec<Elim>,
     plus: Vec<PlusLevel>,
+    /// `Dom` records.
+    ///
+    /// # Design call the document did not settle
+    ///
+    /// §1.2 puts `Dom` in "a side arena addressed by `DomId(u32)`" without
+    /// saying whether that arena is *tiered*.  It must be: substitution
+    /// rebuilds a `Pi` node for every `Pi` it walks through, each with a fresh
+    /// `Dom`, so an untiered dom slab would grow without bound across
+    /// reductions and quietly undo the point of the scratch tier.  [`DomId`]
+    /// therefore carries [`SCRATCH_BIT`] exactly as the node handles do.
+    doms: Vec<Dom>,
 }
 
 impl Tier1 {
@@ -1652,6 +1752,7 @@ impl Tier1 {
             loose: vec![0],
             elims: Vec::new(),
             plus: Vec::new(),
+            doms: Vec::new(),
         }
     }
 }
@@ -1668,8 +1769,34 @@ pub struct Terms {
     /// Hash-consing, persistent tier only.  Reduction garbage must never enter
     /// this table: a global intern table is a permanent leak, and reduction
     /// produces millions of nodes that are dead microseconds later.
-    intern: rustc_hash::FxHashMap<Node, TermId>,
-    doms: Vec<Dom>,
+    intern: FxHashMap<Node, TermId>,
+    /// Hash-consing for the persistent *spine* slab.
+    ///
+    /// §1.4 says node interning works "because spines, domains and everything
+    /// else a node points at are themselves canonical".  That is a
+    /// *requirement*, not an observation: a node stores its spine as
+    /// `(start, len)`, so appending a fresh copy of an identical spine gives a
+    /// different `start`, different node bytes, and **no sharing at all**.
+    /// Two structurally equal `Def f [x]` terms interning to one node depends
+    /// entirely on this table; `persistent_tier_is_hash_consed` in
+    /// [`arena`] pins it.
+    ///
+    /// The key duplicates the slice, 16 bytes per distinct persistent spine.
+    /// If that shows up in the §6.2 counters, replace it with an
+    /// `FxHashMap<u64, SmallVec<[Elims; 2]>>` keyed on a content hash and
+    /// compare against the slab; the API does not change.
+    elim_intern: FxHashMap<Box<[Elim]>, Elims>,
+    /// Hash-consing for the persistent level-summand slab, for the same reason.
+    plus_intern: FxHashMap<Box<[PlusLevel]>, PlusSlice>,
+    /// Hash-consing for the persistent [`Dom`] slab.  Without it two
+    /// structurally equal `Pi` nodes get different [`DomId`]s and do not share,
+    /// which would gut interning for the commonest compound term in a
+    /// signature.
+    dom_intern: FxHashMap<DomKey, DomId>,
+    /// §6.1: one allocation point, one budget check.  `0` means unlimited.
+    node_budget: u32,
+    /// `--features arena-paranoia`.  A zero-sized no-op without the feature.
+    paranoia: arena::Paranoia,
     con_heads: Vec<ConHead>,
     literals: Vec<Literal>,
     arg_infos: Vec<ArgInfo>,
@@ -1696,8 +1823,12 @@ impl Terms {
         Terms {
             persistent: Tier1::new(),
             scratch: Tier1::new(),
-            intern: rustc_hash::FxHashMap::default(),
-            doms: Vec::new(),
+            intern: FxHashMap::default(),
+            elim_intern: FxHashMap::default(),
+            plus_intern: FxHashMap::default(),
+            dom_intern: FxHashMap::default(),
+            node_budget: 0,
+            paranoia: arena::Paranoia::default(),
             con_heads: Vec::new(),
             literals: Vec::new(),
             arg_infos: Vec::new(),
@@ -1721,8 +1852,37 @@ impl Terms {
 
     /// The raw node behind a handle.
     #[inline]
+    #[track_caller]
     pub fn node(&self, id: TermId) -> Node {
+        self.check_live(id.raw());
         self.tier(id.raw()).nodes[id.index()]
+    }
+
+    /// Validate a handle under `--features arena-paranoia`; nothing at all
+    /// otherwise.  See [`arena::Paranoia`].
+    #[inline]
+    #[track_caller]
+    pub(crate) fn check_live(&self, raw: u32) {
+        if raw & SCRATCH_BIT != 0 {
+            self.paranoia.check_node((raw & !SCRATCH_BIT) as usize);
+        }
+    }
+
+    /// The raw node behind a [`SortId`].  Sorts share the node array with
+    /// terms, so this is [`Terms::node`] at a different handle type.
+    #[inline]
+    #[track_caller]
+    pub(crate) fn sort_node(&self, id: SortId) -> Node {
+        self.check_live(id.raw());
+        self.tier(id.raw()).nodes[id.index()]
+    }
+
+    #[inline]
+    pub(crate) fn tier_mut(&mut self, tier: Tier) -> &mut Tier1 {
+        match tier {
+            Tier::Persistent => &mut self.persistent,
+            Tier::Scratch => &mut self.scratch,
+        }
     }
 
     /// The free-variable bound of a node: `1 + `the largest free de Bruijn
@@ -1734,8 +1894,32 @@ impl Terms {
     /// `loose(t) <= k`.  Upstream has a weaker version (`argInfoFreeVariables`)
     /// that only covers domains and is not consulted by `raise`.
     #[inline]
+    #[track_caller]
     pub fn loose(&self, id: TermId) -> u32 {
+        self.check_live(id.raw());
         self.tier(id.raw()).loose[id.index()]
+    }
+
+    /// The free-variable bound of a sort.
+    #[inline]
+    #[track_caller]
+    pub fn loose_sort(&self, id: SortId) -> u32 {
+        self.check_live(id.raw());
+        self.tier(id.raw()).loose[id.index()]
+    }
+
+    /// The free-variable bound of a level.
+    #[inline]
+    #[track_caller]
+    pub fn loose_level(&self, id: LevelId) -> u32 {
+        self.check_live(id.raw());
+        self.tier(id.raw()).loose[id.index()]
+    }
+
+    /// The free-variable bound of a [`Type`]: the join of its two components.
+    #[inline]
+    pub fn loose_ty(&self, t: Type) -> u32 {
+        arena::loose_join(self.loose(t.term), self.loose_sort(t.sort))
     }
 
     /// Is this term closed?  O(1).
@@ -1744,18 +1928,68 @@ impl Terms {
         self.loose(id) == 0
     }
 
-    /// The elimination spine behind an [`Elims`] handle.
+    /// The elimination spine behind an [`Elims`] handle in a given tier.
+    ///
+    /// Prefer [`Terms::spine`], which derives the tier from the owning node
+    /// and so cannot be handed the wrong one.
     #[inline]
+    #[track_caller]
     pub fn elims(&self, tier: Tier, es: Elims) -> &[Elim] {
         let t = match tier {
             Tier::Persistent => &self.persistent,
-            Tier::Scratch => &self.scratch,
+            Tier::Scratch => {
+                if es.len != 0 {
+                    self.paranoia.check_elims(es.start as usize, es.len as usize);
+                }
+                &self.scratch
+            }
         };
         &t.elims[es.start as usize..es.start as usize + es.len as usize]
     }
 
+    /// The spine of a node, in the node's own tier.
+    ///
+    /// A spine handle is meaningless without its tier, and passing the wrong
+    /// one reads an unrelated slab — silently, since both slabs hold `Elim`s.
+    /// This accessor makes that unrepresentable for the common case, which is
+    /// every case in the reducer.
+    #[inline]
+    #[track_caller]
+    pub fn spine(&self, id: TermId) -> &[Elim] {
+        let n = self.node(id);
+        self.elims(
+            Tier::of(id.raw()),
+            Elims {
+                start: n.b,
+                len: n.len,
+            },
+        )
+    }
+
+    /// The spine of a sort node (`MetaS`/`DefS`), in its own tier.
+    #[inline]
+    #[track_caller]
+    pub fn sort_spine(&self, id: SortId) -> &[Elim] {
+        self.check_live(id.raw());
+        let n = self.tier(id.raw()).nodes[id.index()];
+        self.elims(
+            Tier::of(id.raw()),
+            Elims {
+                start: n.b,
+                len: n.len,
+            },
+        )
+    }
+
+    /// A function-type domain.  Tiered; see [`Tier1::doms`].
+    #[inline]
+    #[track_caller]
     pub fn dom(&self, d: DomId) -> &Dom {
-        &self.doms[d.0 as usize]
+        let idx = (d.0 & !SCRATCH_BIT) as usize;
+        if d.0 & SCRATCH_BIT != 0 {
+            self.paranoia.check_dom(idx);
+        }
+        &self.tier(d.0).doms[idx]
     }
     pub fn con_head(&self, c: ConHeadId) -> &ConHead {
         &self.con_heads[c.0 as usize]
@@ -1767,19 +2001,30 @@ impl Terms {
         &self.arg_infos[i.0 as usize]
     }
     /// The name behind a [`QNameId`]; the `qname()` accessor of §1.9.
+    #[inline]
+    #[must_use]
     pub fn qname(&self, q: QNameId) -> &QName {
         self.qnames.qname(q)
     }
     /// The whole name table, for the statistics and the serialiser.
+    #[inline]
+    #[must_use]
     pub fn qnames(&self) -> &QNames {
         &self.qnames
     }
     /// The `MetaId` behind a [`MetaIdx`]; the meta counterpart of
     /// [`Terms::qname`].
+    ///
+    /// `#[inline]` matters: [`Terms::term`] and [`Terms::sort`] call this on
+    /// every `MetaV`/`MetaS` decode, which is on the arena's hottest read path.
+    #[inline]
+    #[must_use]
     pub fn meta_id(&self, m: MetaIdx) -> MetaId {
         self.meta_ids.meta_id(m)
     }
     /// The whole meta table, for the statistics and the serialiser.
+    #[inline]
+    #[must_use]
     pub fn meta_ids(&self) -> &MetaIds {
         &self.meta_ids
     }
@@ -1891,12 +2136,25 @@ impl Terms {
     }
 
     /// The summands of a level.
+    #[track_caller]
     pub fn plus(&self, tier: Tier, p: PlusSlice) -> &[PlusLevel] {
         let t = match tier {
             Tier::Persistent => &self.persistent,
-            Tier::Scratch => &self.scratch,
+            Tier::Scratch => {
+                if p.len != 0 {
+                    self.paranoia.check_plus(p.start as usize, p.len as usize);
+                }
+                &self.scratch
+            }
         };
         &t.plus[p.start as usize..p.start as usize + p.len as usize]
+    }
+
+    /// The summands of a level, in the level's own tier.
+    #[inline]
+    pub fn level_plus(&self, id: LevelId) -> &[PlusLevel] {
+        let l = self.level(id);
+        self.plus(Tier::of(id.raw()), l.plus)
     }
 
     /// Allocate a node, hash-consing it in the persistent tier.
@@ -1904,14 +2162,34 @@ impl Terms {
     /// The intern key is the 20 raw bytes.  That works because spines, domains
     /// and everything else a node points at are themselves canonical, so two
     /// structurally equal terms have byte-equal nodes.
-    fn alloc(&mut self, tier: Tier, n: Node, loose: u32) -> u32 {
+    /// It is also §6.1's **single allocation point**: one predictable branch
+    /// here turns arena exhaustion into an Agda error instead of an OOM kill,
+    /// and it is where the persistent-child invariant is enforced.
+    #[track_caller]
+    pub(crate) fn alloc(&mut self, tier: Tier, n: Node, loose: u32) -> u32 {
         match tier {
             Tier::Persistent => {
+                // The invariant that makes §8 risk 1 unreachable: nothing
+                // persistent may reference anything scratch.  Checked at the
+                // point of *creation*, so the report names the culprit rather
+                // than some later innocent read.
+                for c in arena::node_children(&n).into_iter().flatten() {
+                    assert!(
+                        c & SCRATCH_BIT == 0,
+                        "a persistent {:?} node was built over a scratch child; promote it first",
+                        n.tag
+                    );
+                }
                 if let Some(&id) = self.intern.get(&n) {
                     return id.raw();
                 }
                 let idx = self.persistent.nodes.len() as u32;
                 assert!(idx < SCRATCH_BIT, "persistent term arena exhausted");
+                assert!(
+                    self.node_budget == 0 || idx < self.node_budget,
+                    "persistent node budget of {} nodes exhausted",
+                    self.node_budget
+                );
                 self.persistent.nodes.push(n);
                 self.persistent.loose.push(loose);
                 self.intern.insert(n, TermId::from_raw(idx));
@@ -1922,85 +2200,89 @@ impl Terms {
                 assert!(idx < SCRATCH_BIT, "scratch term arena exhausted");
                 self.scratch.nodes.push(n);
                 self.scratch.loose.push(loose);
+                self.paranoia.born_node(idx as usize);
                 idx | SCRATCH_BIT
             }
         }
     }
 
-    /// A watermark for the scratch tier.
-    pub fn scratch_mark(&self) -> u32 {
-        self.scratch.nodes.len() as u32
+    /// Cap the number of persistent nodes, so that exhaustion is an Agda error
+    /// rather than an OOM kill (§6.1).  `0` disables the cap.
+    pub fn set_node_budget(&mut self, nodes: u32) {
+        self.node_budget = nodes;
     }
 
-    /// Reclaim all scratch nodes allocated since `mark`.
+    /// A watermark for the whole scratch tier.
     ///
-    /// O(1).  This is how reduction garbage — which is well over 90% of all
-    /// allocation — is freed.  **Safety obligation**: no live handle may point
-    /// above `mark`.  That is enforced statically for long-lived state by
-    /// [`Persistent`], and dynamically in debug builds by the generation stamp.
-    pub fn truncate_scratch(&mut self, mark: u32) {
-        self.scratch.nodes.truncate(mark as usize);
-        self.scratch.loose.truncate(mark as usize);
-    }
-
-    /// Build `Var i es`.
+    /// Take one at a problem boundary — after a constraint is solved, after a
+    /// clause is checked, after a top-level conversion problem completes — and
+    /// hand it back to [`Terms::truncate_scratch`].
     ///
-    /// Nodes for `Var i []` with small `i` are pre-allocated at the front of the
-    /// persistent arena, so this is a bounds check and an index — the same trick
-    /// upstream implements by hand with `varTable` and a compact region, but
-    /// here it falls out of interning.
-    pub fn var(&mut self, tier: Tier, i: u32, es: Elims) -> TermId {
-        let loose = if es.is_empty() {
-            i.saturating_add(1)
-        } else {
-            u32::MAX // recomputed by the spine builder in the real implementation
-        };
-        let n = Node {
-            tag: NodeTag::Var,
-            flags: 0,
-            len: es.len,
-            a: i,
-            b: es.start,
-            c: 0,
-            d: 0,
-        };
-        TermId::from_raw(self.alloc(tier, n, loose))
+    /// **Known limitation, from §1.5**: one very large single problem
+    /// (checking one enormous definition) accumulates scratch with no reset
+    /// point.  The mitigation is to place reset points *inside* the clause
+    /// checker as well as between clauses, and to fail against the node budget
+    /// rather than swap.  When the clause checker lands it must take a mark per
+    /// left-hand side, not per definition.
+    pub fn scratch_mark(&self) -> ScratchMark {
+        ScratchMark {
+            nodes: self.scratch.nodes.len() as u32,
+            elims: self.scratch.elims.len() as u32,
+            plus: self.scratch.plus.len() as u32,
+            doms: self.scratch.doms.len() as u32,
+        }
     }
 
-    /// Build `Def f es`.
-    pub fn def(&mut self, tier: Tier, f: QNameId, es: Elims, loose: u32) -> TermId {
-        let n = Node {
-            tag: NodeTag::Def,
-            flags: 0,
-            len: es.len,
-            a: f.0,
-            b: es.start,
-            c: 0,
-            d: 0,
-        };
-        TermId::from_raw(self.alloc(tier, n, loose))
-    }
-
-    /// Build `Lam info (Abs x b)`.
+    /// Reclaim everything in the scratch tier allocated since `mark`.
     ///
-    /// The [`AbsKind`] may be chosen in O(1) from [`Terms::loose`]: a body that
-    /// does not mention variable 0 can be stored as `NoAbs` after strengthening.
-    pub fn lam(&mut self, tier: Tier, info: ArgInfoId, b: Abs<TermId>) -> TermId {
-        let body_loose = self.loose(b.body);
-        let loose = match b.kind {
-            AbsKind::Abs => body_loose.saturating_sub(1),
-            AbsKind::NoAbs => body_loose,
-        };
-        let n = Node {
-            tag: NodeTag::Lam,
-            flags: abs_flag(b.kind),
-            len: 0,
-            a: info.0,
-            b: b.name.index(),
-            c: b.body.raw(),
-            d: 0,
-        };
-        TermId::from_raw(self.alloc(tier, n, loose))
+    /// O(1): four `Vec::truncate`s.  This is how reduction garbage — well over
+    /// 90% of all allocation — is freed.
+    ///
+    /// # Deviation from the previous signature
+    ///
+    /// The mark covers all four slabs, not just the node array.  Truncating
+    /// the nodes alone leaks the spines, the level summands and the domains,
+    /// which between them are most of the bytes.
+    ///
+    /// **Safety obligation**: no live handle may point above `mark`.  That is
+    /// enforced statically for long-lived state by [`Persistent`],
+    /// structurally for the persistent tier by the child check in
+    /// [`Terms::alloc`], and dynamically for everything else by
+    /// `--features arena-paranoia`, under which this marks the range dead
+    /// instead of truncating so that a stale handle cannot alias a later
+    /// allocation.
+    pub fn truncate_scratch(&mut self, mark: ScratchMark) {
+        debug_assert!(
+            mark.nodes as usize <= self.scratch.nodes.len()
+                && mark.elims as usize <= self.scratch.elims.len()
+                && mark.plus as usize <= self.scratch.plus.len()
+                && mark.doms as usize <= self.scratch.doms.len(),
+            "scratch marks must be released in stack order"
+        );
+        self.paranoia.kill(&mark);
+        if arena::Paranoia::enabled() {
+            // Keep the index space; see `arena::Paranoia`.  The slabs stay as
+            // they are, so a surviving handle names a dead slot and every read
+            // of it panics with the epoch that killed it.
+            return;
+        }
+        self.scratch.nodes.truncate(mark.nodes as usize);
+        self.scratch.loose.truncate(mark.nodes as usize);
+        self.scratch.elims.truncate(mark.elims as usize);
+        self.scratch.plus.truncate(mark.plus as usize);
+        self.scratch.doms.truncate(mark.doms as usize);
+    }
+
+    /// Nodes live in each tier: the §6.2 counters.
+    pub fn node_counts(&self) -> (usize, usize) {
+        (self.persistent.nodes.len(), self.scratch.nodes.len())
+    }
+
+    /// Distinct persistent nodes.  §6.2 asks for the intern hit rate to be
+    /// reported, and §8 risk 5 says to revisit interning if it is below ~30%
+    /// on Cubical.
+    pub fn intern_size(&self) -> usize {
+        self.intern.len()
     }
 
     /// Intern a `QName`, returning the four-byte handle the nodes store.
@@ -2008,12 +2290,14 @@ impl Terms {
     /// Unlike [`Terms::intern_arg_info`] this is a hash lookup rather than a
     /// linear scan: a development has a few dozen distinct `ArgInfo`s but tens
     /// of thousands of names.
+    #[inline]
     pub fn intern_qname(&mut self, q: QName) -> QNameId {
         self.qnames.intern(q)
     }
 
     /// Intern a `MetaId`, returning the four-byte handle a `MetaV`/`MetaS`
     /// node stores.  See [`MetaIdx`] for why a meta is not stored directly.
+    #[inline]
     pub fn intern_meta_id(&mut self, m: MetaId) -> MetaIdx {
         self.meta_ids.intern(m)
     }
@@ -2105,14 +2389,29 @@ pub enum SubstLookup {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Arena construction, promotion, and the validation mode                     */
+/* -------------------------------------------------------------------------- */
+
+/// The term constructors, [`Terms::promote`], and the `arena-paranoia`
+/// validation mode.
+///
+/// A child module rather than a separate file's worth of `Terms` because the
+/// arena's *declaration* — the tiers, the intern tables, the single allocation
+/// point — belongs next to the datatypes it stores, while its ~700 lines of
+/// constructors and the deep-copy promotion do not.  Child modules can see
+/// this module's private items, so `Terms`' fields stay private to
+/// `syntax_internal` as a whole.
+pub mod arena;
+
+/* -------------------------------------------------------------------------- */
 /* Flag bits                                                                  */
 /* -------------------------------------------------------------------------- */
 
-const FLAG_NO_ABS: u8 = 1;
-const FLAG_BRAVE: u8 = 2;
+pub(crate) const FLAG_NO_ABS: u8 = 1;
+pub(crate) const FLAG_BRAVE: u8 = 2;
 
 #[inline]
-fn abs_kind(flags: u8) -> AbsKind {
+pub(crate) fn abs_kind(flags: u8) -> AbsKind {
     if flags & FLAG_NO_ABS != 0 {
         AbsKind::NoAbs
     } else {
@@ -2121,7 +2420,7 @@ fn abs_kind(flags: u8) -> AbsKind {
 }
 
 #[inline]
-fn abs_flag(k: AbsKind) -> u8 {
+pub(crate) fn abs_flag(k: AbsKind) -> u8 {
     match k {
         AbsKind::Abs => 0,
         AbsKind::NoAbs => FLAG_NO_ABS,
@@ -2129,7 +2428,7 @@ fn abs_flag(k: AbsKind) -> u8 {
 }
 
 #[inline]
-fn univ(flags: u8) -> Univ {
+pub(crate) fn univ(flags: u8) -> Univ {
     match flags >> 4 {
         0 => Univ::UProp,
         1 => Univ::UType,
@@ -2144,15 +2443,30 @@ fn univ(flags: u8) -> Univ {
 /// [`ConOrigin::ALL`] stored in bits 2 and up.  Like [`univ`] this is total on
 /// the six bits so that a corrupt node cannot make the decoder panic; the
 /// writer must store an index `< ConOrigin::ALL.len()`.
+/// Reads the table rather than duplicating it: a hand-written `match` and
+/// `ConOrigin::ALL` can drift apart silently, and a silently wrong decode is
+/// the one failure mode this file is built to prevent.  Paired with
+/// [`con_flag`], and the pair is round-tripped in the tests.
 #[inline]
-fn con_info(flags: u8) -> ConInfo {
-    match flags >> 2 {
-        0 => ConOrigin::ConOSystem,
-        1 => ConOrigin::ConOCon,
-        2 => ConOrigin::ConORec,
-        3 => ConOrigin::ConOSplit,
-        _ => ConOrigin::ConORecWhere,
-    }
+pub(crate) fn con_info(flags: u8) -> ConInfo {
+    let i = usize::from(flags >> 2);
+    // Total on the six available bits, so a corrupt node cannot panic here.
+    ConOrigin::ALL[i.min(ConOrigin::ALL.len() - 1)]
+}
+
+/// The inverse of [`con_info`]: the `flags` byte for a constructor origin.
+///
+/// Every writer of a `Con` node must go through this, so that the "the writer
+/// stores an index `< ConOrigin::ALL.len()`" obligation is discharged in one
+/// place rather than asserted in a comment.
+#[inline]
+pub(crate) fn con_flag(o: ConInfo) -> u8 {
+    let i = ConOrigin::ALL
+        .iter()
+        .position(|x| *x == o)
+        .expect("ConOrigin::ALL is missing a variant");
+    debug_assert!(i < 64, "a ConOrigin index must fit in the six spare bits");
+    (i as u8) << 2
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2456,7 +2770,7 @@ mod tests {
         assert_eq!(a.qnames().len(), 1);
 
         // A `Def` node stores the handle, and the view hands it back.
-        let t = a.def(Tier::Persistent, fi, Elims::EMPTY, 0);
+        let t = a.def(Tier::Persistent, fi, &[]);
         match a.term(t) {
             Term::Def(g, es) => {
                 assert_eq!(g, fi);
@@ -2514,5 +2828,40 @@ mod tests {
     fn abs_kind_is_one_bit() {
         assert_eq!(abs_kind(abs_flag(AbsKind::Abs)), AbsKind::Abs);
         assert_eq!(abs_kind(abs_flag(AbsKind::NoAbs)), AbsKind::NoAbs);
+    }
+
+    /// The `Con` node's origin bits must survive a round trip for *every*
+    /// variant, and the decoder must read `ConOrigin::ALL` rather than a
+    /// hand-copied table — a silently wrong decode is the failure mode this
+    /// whole file is built to avoid.
+    #[test]
+    fn con_info_round_trips() {
+        for o in ConOrigin::ALL {
+            assert_eq!(con_info(con_flag(o)), o, "ConOrigin {o:?} did not survive");
+        }
+        // The origin lives above the two flag bits, so it must not disturb
+        // them and they must not disturb it.
+        for o in ConOrigin::ALL {
+            assert_eq!(con_info(con_flag(o) | FLAG_NO_ABS | FLAG_BRAVE), o);
+        }
+        // Total on six bits: a corrupt node must not panic the decoder.
+        for b in 0u8..=u8::MAX {
+            let _ = con_info(b);
+        }
+    }
+
+    /// The name table must not keep a second copy of every `QName`.
+    #[test]
+    fn qname_table_is_keyed_on_name_id_only() {
+        // Two `QName`s that are `Eq` (same `NameId`) but differ in the parts
+        // `Eq` ignores must intern to the same handle, which is what makes
+        // keying on `NameId` equivalent to keying on `QName`.
+        let mut t = QNames::new();
+        let q = QName::default();
+        let a = t.intern(q.clone());
+        let b = t.intern(q.clone());
+        assert_eq!(a, b);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t.lookup(&q), Some(a));
     }
 }

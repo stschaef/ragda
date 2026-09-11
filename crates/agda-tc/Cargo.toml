@@ -10,3 +10,51 @@ agda-syntax.workspace = true
 rustc-hash.workspace = true
 indexmap.workspace = true
 smallvec.workspace = true
+
+[features]
+# Agda 2.9.0 parity is the primary target, so the subsystems Agda has and
+# Mikan deletes are on by default.  TYPECHECKER-DESIGN.md §7: the Mikan
+# dialect is a compile-time `cfg` over whole subsystems plus optional
+# `Definition`/`Defn` fields, never a runtime branch.  Build the Mikan dialect
+# with `--no-default-features --features dialect-mikan`.
+default = ["dialect-agda"]
+
+dialect-agda = [
+    "rewriting",
+    "sized-types",
+    "erasure",
+    "polarity",
+    "guardedness",
+    "backends",
+    "agda-language-modes",
+]
+dialect-mikan = []
+
+# `Agda.TypeChecking.Rewriting.*`, `sigRewriteRules`, and `Definition.matchable`
+# — a `Set QName` *per definition*, which §7 says is worth dropping when
+# rewriting is off.
+rewriting = []
+# `Agda.TypeChecking.SizedTypes.*` and `Sort::SizeUniv`.
+sized-types = []
+# `conErased`, `conErasure`, and the erasure modality checks.
+erasure = []
+# `Agda.TypeChecking.Polarity` and `Definition.polarity`.
+polarity = []
+# Guardedness / coinduction checking.
+guardedness = []
+# `defCompiledRep`, `funTreeless`, `funStatic`: the compiler backends.
+backends = []
+# `--without-K` / `--with-K` / `--cubical` as distinct language modes, and
+# `defLanguage`.  Mikan's only mode is `--cubical`, so it has no such field.
+agda-language-modes = []
+
+# Validate every arena read against a per-slot liveness stamp, and stop the
+# scratch tier from reusing index space, so that a handle outliving its reset
+# point panics instead of silently aliasing an unrelated node.
+#
+# TYPECHECKER-DESIGN.md §8 risk 1 requires this mode, and requires it in Wave
+# 0: a scratch id leaking into long-lived state produces a *wrong term*, not a
+# crash, and that is the worst failure mode there is.  The mode is slow and
+# monotonically leaky by construction — never take a peak-RSS measurement from
+# a build with it on.
+arena-paranoia = []

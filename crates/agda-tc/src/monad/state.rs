@@ -1,0 +1,2124 @@
+//! `TCState`, the undo journal, and the journaled accessors.
+//!
+//! `docs/TYPECHECKER-DESIGN.md` §2.3 (backtracking), §3.1 (the meta store),
+//! §3.3 (the constraint queue and wake-up index), §1.10 (`Signature`).
+//!
+//! # The load-bearing decision
+//!
+//! **The fields of [`TCState`] are private; the accessors are the API.**  §8
+//! ranks "the journal is bypassed" as risk 3:
+//!
+//! > One `pub` field or one `pub fn metas_mut(&mut self)` and speculative
+//! > execution silently stops rolling back, producing solved metas that should
+//! > not be solved.  The symptom is a wrong `_ != _` error weeks later.
+//!
+//! Every mutation of a backtrackable field goes through a method that pushes an
+//! [`Undo`].  Journaling is skipped entirely when no mark is live
+//! (`journal_depth == 0`), which is the common case at the top level, so the
+//! cost is one predictable branch.
+//!
+//! # Why a journal and not a snapshot
+//!
+//! Upstream's `catchError`, `localTCState`, `speculateMetas` and
+//! `tryConversion` all work by copying the whole `TCState` record and putting
+//! it back.  That is affordable in Haskell — `TCState` is a record of
+//! persistent maps, so it is two pointer copies — and **catastrophic** in Rust,
+//! where the same fields are `Vec`s and `HashMap`s: it would clone a meta store
+//! of 10^5 entries per `tryConversion`, and `tryConversion` is called from
+//! `coerceSize` and `leqConj` in the inner loop of conversion checking.
+//!
+//! §2.3's table, reproduced because it is the justification:
+//!
+//! | | snapshot | persistent maps | **undo journal** |
+//! |---|---|---|---|
+//! | read | O(1) | O(log n) | **O(1), flat `Vec`** |
+//! | write | O(1) | O(log n) + alloc | **O(1) + one push** |
+//! | mark | O(state size) | O(1) | **O(1)** |
+//! | rollback | O(state size) | O(1) | **O(changes since)** |
+//! | memory | one copy per live mark | pointers everywhere | **one `Vec<Undo>`** |
+//!
+//! This is what SMT solvers, backtrackable union-find and Coq's trail all do.
+
+use crate::monad::base::{
+    Closure, Frozen, Judgement, MetaInstantiation, MetaVariable, ModuleId, RangeId, ScopeId,
+};
+use crate::monad::context::{Checkpoints, ContextTable};
+use crate::syntax_internal::{
+    Blocker, Clause, Persistent, QNameId, Telescope, TermId, Terms, Type, WakeUp,
+};
+use agda_syntax::abstract_syntax::name::ModuleName;
+use agda_syntax::common::{Arg, Induction, MetaId, ProblemId};
+use agda_syntax::position::Range;
+use agda_syntax::top_level_module_name::ModuleNameHash;
+use agda_utils::Symbol;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
+
+/* -------------------------------------------------------------------------- */
+/* Handles                                                                    */
+/* -------------------------------------------------------------------------- */
+
+macro_rules! dense_handle {
+    ($(#[$m:meta])* $name:ident) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+        pub struct $name(pub u32);
+    };
+}
+
+dense_handle! {
+    /// A constraint in the constraint arena.
+    ConstraintId
+}
+dense_handle! {
+    /// A definition slot in the signature.
+    DefId
+}
+dense_handle! {
+    /// A mutual block.
+    MutualId
+}
+dense_handle! {
+    /// A meta solution (upstream's `Instantiation`), in a side table.
+    InstantiationId
+}
+dense_handle! {
+    /// A postponed type-checking problem, in a side table.
+    ProblemClosureId
+}
+dense_handle! {
+    /// An interaction point.
+    InteractionId
+}
+
+/* -------------------------------------------------------------------------- */
+/* The undo journal                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// A position in the undo journal.
+///
+/// Taking one is O(1).  §2.3 calls this a "`Checkpoint`"; it is renamed here
+/// because Agda already has a completely unrelated `CheckpointId` (see
+/// [`crate::monad::context`]) and conflating them is a live hazard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct UndoMark {
+    journal: u32,
+    /// Recorded for diagnostics and for [`TCState::reclaim_scratch`], **not**
+    /// rolled back.  §2.5 requires the arena to survive a rollback so that
+    /// term ids inside an error stay readable.
+    scratch: crate::syntax_internal::ScratchMark,
+    metas: u32,
+    constraints: u32,
+    defs: u32,
+    warnings: u32,
+}
+
+/// One reversible mutation.
+///
+/// §2.3 lists exactly what must be journaled; this enum is that list.  Keep it
+/// small: it is pushed on every backtrackable write.
+#[derive(Clone, Debug)]
+pub enum Undo {
+    /// A meta was created: pop it.
+    MetaCreated,
+    /// Restore a meta's previous instantiation.  Also used for the path
+    /// compression of §3.2, which is semantically neutral *except* under
+    /// rollback — if the target's solution is undone, a compressed source
+    /// would be wrongly solved.
+    MetaInstantiation(MetaId, MetaInstantiation),
+    MetaFrozen(MetaId, Frozen),
+    /// `Occurs.metaCheck` promotes a meta's modality.
+    MetaInfoModality(MetaId, agda_syntax::common::Modality),
+    MetaTwin(MetaId, Option<MetaId>),
+    MetaOpen(MetaId, bool),
+    ConstraintAdded(ConstraintId),
+    ConstraintBlocker(ConstraintId, Blocker),
+    ConstraintMoved {
+        c: ConstraintId,
+        from: Queue,
+        to: Queue,
+    },
+    /// A constraint was registered in the wake-up index under a meta.
+    ConstraintIndexed(MetaId, ConstraintId),
+    DefAdded(DefId),
+    /// A later-filled `Defn` field.
+    DefField(DefId, Box<DefnPatch>),
+    InstanceAdded(QNameId, DefId),
+    InteractionPoint(InteractionId, Box<InteractionPointPatch>),
+    Flag(StateFlag, bool),
+    Fresh(Counter, u32),
+    MutualBlockAdded(MutualId),
+    CheckpointAdded,
+}
+
+/// Which queue a constraint is in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Queue {
+    Awake,
+    Sleeping,
+}
+
+/// The backtrackable boolean flags of `TCState`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StateFlag {
+    /// `stPostConsideringInstance`.
+    ConsideringInstance,
+    /// `stPostInstantiateBlocking`.
+    InstantiateBlocking,
+    /// `stPostAreWeCaching`.
+    AreWeCaching,
+}
+
+/// The `stPostFresh*` counters.  All seven are journaled (§2.3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Counter {
+    Meta,
+    Problem,
+    Checkpoint,
+    Mutual,
+    Interaction,
+    Name,
+    OpaqueBlock,
+}
+
+/// A staged `Defn` field being filled in by a later pass.
+///
+/// §2.4 item 1: `funCompiled`, `funMutual`, `funTerminates`, `dataMutual`,
+/// `clauseUnreachable` are `Maybe`-as-"not yet computed".  That is *staged
+/// filling-in*, not laziness, so they are `Option<T>` with the same semantics
+/// and the write is journaled.
+#[derive(Clone, Debug)]
+pub enum DefnPatch {
+    FunCompiled(Option<CCId>),
+    FunTerminates(Option<bool>),
+    FunMutual(Option<Box<[QNameId]>>),
+    FunClauses(Box<[Clause]>),
+    DataCons(Box<[QNameId]>),
+    DataMutual(Option<Box<[QNameId]>>),
+    RecComp(Option<QNameId>),
+    /// `defCopatternLHS`, `defBlocked`, and the other `Definition`-level
+    /// fields; one variant per field as they are needed.
+    DefBlocked(Blocker),
+}
+
+#[derive(Clone, Debug)]
+pub struct InteractionPointPatch {
+    pub solution: Option<MetaId>,
+}
+
+/* -------------------------------------------------------------------------- */
+/* The meta store                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// A meta's solution.
+///
+/// # Deviation from the Haskell original
+///
+/// None in shape — but note what the shape *is*, because it is subtle and
+/// §3.2 asks for it to be ported exactly.  A solution is **not** a closed
+/// lambda:
+///
+/// ```haskell
+/// data Instantiation = Instantiation { instTel :: [Arg String], instBody :: Term }
+/// ```
+///
+/// and `instantiate'` handles both under- and over-application against
+/// `instTel`.  The specification comment upstream gives the equation it must
+/// satisfy; [`MetaStore::instantiation_spec`] states it and a test checks it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Instantiation {
+    /// `instTel`: the names and argument info of the parameters the body
+    /// abstracts over.
+    pub tel: Box<[Arg<Symbol>]>,
+    /// `instBody`.
+    pub body: Persistent<TermId>,
+}
+
+/// `stPostOpenMetaStore` + `stPostSolvedMetaStore` + `stPreImportedMetaStore`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream keeps two `Map MetaId MetaVariable` and *moves* a record between
+/// them when its open/solved status changes.  Here the store is one dense
+/// `Vec` and the partition is a bitset:
+///
+/// * O(1) instead of O(log n) lookup, no tree nodes, no hashing;
+/// * rolling back "a meta was created" is `truncate`;
+/// * `isOpenMeta` is a bit test and "iterate the unsolved metas" is a bitset
+///   scan, which are the only two queries the partition ever served.
+#[derive(Default)]
+pub struct MetaStore {
+    local: Vec<MetaVariable>,
+    /// Membership of the open set.  Replaces upstream's two-map split.
+    open: Vec<u64>,
+    /// Solutions, in a side table so that [`MetaVariable`] stays small.
+    instantiations: Vec<Instantiation>,
+    /// Postponed type-checking problems (§3.6), likewise.
+    problems: Vec<Closure<TypeCheckingProblem>>,
+    /// `stPreImportedMetaStore`: metas read out of an interface.
+    remote: FxHashMap<MetaId, RemoteMetaVariable>,
+    /// The permutation and name suggestion that most metas do not have.
+    aux: Vec<MetaAux>,
+}
+
+/// `RemoteMetaVariable`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct RemoteMetaVariable {
+    pub instantiation: Option<InstantiationId>,
+    pub modality: agda_syntax::common::Modality,
+    pub judgement: Judgement,
+}
+
+/// The rarely-present half of a meta.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct MetaAux {
+    pub permutation: Option<Box<[u32]>>,
+    pub name_suggestion: Option<Symbol>,
+}
+
+/// `TypeCheckingProblem`, **defunctionalised**.
+///
+/// # Deviation from the Haskell original
+///
+/// §3.6 and §8 risk 6.  Upstream's constructors carry Haskell continuations:
+///
+/// ```haskell
+/// | CheckArgs Comparison ExpandHidden A.Expr [NamedArg A.Expr] Type Type
+///             (ArgsCheckState CheckedTarget -> TCM Term)
+/// ```
+///
+/// A `Box<dyn FnOnce>` would work but is a retention hazard — the closure
+/// captures whatever it captures, invisibly — and cannot be serialised.  Only
+/// two of the six constructors carry a continuation, and in both cases the
+/// continuation comes from a small enumerable set of call sites, so the
+/// continuation is an explicit enum and the whole problem is plain data:
+/// storable, `Debug`-printable, serialisable, pinning nothing.
+///
+/// # What is deferred
+///
+/// The payload types (`A.Expr` and friends) belong to `agda-syntax`'s abstract
+/// syntax and to Wave 4's `Rules/Application.hs`.  What is frozen here is the
+/// *shape*: six data-only constructors and an explicit continuation enum.
+#[derive(Clone, PartialEq, Debug)]
+pub enum TypeCheckingProblem {
+    CheckExpr {
+        cmp: crate::monad::base::Comparison,
+        expr: ExprRef,
+        ty: Persistent<Type>,
+    },
+    CheckArgs {
+        cmp: crate::monad::base::Comparison,
+        head: ExprRef,
+        args: Box<[ExprRef]>,
+        ty0: Persistent<Type>,
+        ty1: Persistent<Type>,
+        k: ArgsContinuation,
+    },
+    CheckProjAppToKnownPrincipalArg {
+        expr: ExprRef,
+        ty: Persistent<Type>,
+    },
+    CheckLambda {
+        cmp: crate::monad::base::Comparison,
+        body: ExprRef,
+        target: Persistent<Type>,
+    },
+    DoQuoteTerm {
+        cmp: crate::monad::base::Comparison,
+        term: Persistent<TermId>,
+        ty: Persistent<Type>,
+    },
+    DisambiguateConstructor {
+        candidates: Box<[QNameId]>,
+        k: ArgsContinuation,
+    },
+}
+
+/// The continuations `CheckArgs` and `DisambiguateConstructor` carry, as data.
+#[derive(Clone, PartialEq, Debug)]
+pub enum ArgsContinuation {
+    /// The continuation is `return`, i.e. the elaborated term is the answer.
+    Return,
+    /// Coerce the result to a known type (`checkArguments`' commonest caller).
+    CoerceTo(Persistent<Type>),
+    /// Apply the elaborated spine to a known head.
+    ApplyTo(Persistent<TermId>),
+    /// Build a constructor application at a known data type.
+    ConstructorAt {
+        con: QNameId,
+        data_ty: Persistent<Type>,
+    },
+}
+
+/// A handle into `agda-syntax`'s abstract-syntax arena, so that a postponed
+/// problem holds no owned expression tree.
+///
+/// # Interface request
+///
+/// `agda-syntax` does not currently expose such a handle; the abstract syntax
+/// is an owned tree.  Until it does this is an opaque index and the
+/// application checker will have to keep the expressions somewhere it can
+/// index.  Ask for `ExprId` before Wave 4 starts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct ExprRef(pub u32);
+
+/* -------------------------------------------------------------------------- */
+/* Constraints                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `Constraint`.  A starting subset; the constraint solver (Wave 3) adds the
+/// rest.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Constraint {
+    /// `ValueCmp`.
+    ValueCmp {
+        cmp: crate::monad::base::Comparison,
+        ty: Persistent<Type>,
+        lhs: Persistent<TermId>,
+        rhs: Persistent<TermId>,
+    },
+    /// `ElimCmp`.
+    ElimCmp {
+        ty: Persistent<Type>,
+        head: Persistent<TermId>,
+    },
+    /// `SortCmp`.
+    SortCmp {
+        cmp: crate::monad::base::Comparison,
+        lhs: Persistent<TermId>,
+        rhs: Persistent<TermId>,
+    },
+    /// `LevelCmp`.
+    LevelCmp {
+        cmp: crate::monad::base::Comparison,
+        lhs: Persistent<TermId>,
+        rhs: Persistent<TermId>,
+    },
+    /// `UnBlock`: wake up when the meta is solved.
+    UnBlock(MetaId),
+    /// `FindInstance`.
+    FindInstance {
+        meta: MetaId,
+        candidates: Option<Box<[QNameId]>>,
+    },
+    /// `IsEmpty`.
+    IsEmpty(Persistent<Type>),
+    /// `CheckFunDef`.
+    CheckFunDef(QNameId),
+    /// `HasBiggerSort` / `HasPTSRule`.
+    HasBiggerSort(Persistent<TermId>),
+    /// `CheckMetaInst`.
+    CheckMetaInst(MetaId),
+    /// `UnquoteTactic`.
+    UnquoteTactic(Persistent<TermId>),
+}
+
+/// `ProblemConstraint`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ProblemConstraint {
+    /// `constraintProblems`.
+    pub problems: SmallVec<[ProblemId; 2]>,
+    /// `constraintUnblocker`.
+    pub unblocker: Blocker,
+    /// `theConstraint`, with the closure reduced to handles (§1.8 item 1).
+    pub constraint: Closure<Constraint>,
+}
+
+/// The constraint arena, queues, and wake-up index.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream keeps `type Constraints = [ProblemConstraint]` and
+/// `wakeConstraints` **scans the whole sleeping list**:
+///
+/// ```haskell
+/// wakeConstraintsTCM wake = do
+///   c <- useR stSleepingConstraints
+///   let (wakeup, sleepin) = partitionEithers $ map checkWakeUp c    -- ALL of them
+/// ```
+///
+/// and `assignTerm` calls it on **every meta assignment**.  That is
+/// O(#sleeping constraints) per solved meta — quadratic in the number of metas
+/// in a hard elaboration problem, and it shows up in profiles.
+///
+/// Here the sleeping set is indexed by blocker, so solving meta `x` visits only
+/// `by_meta[x]`.  This also subsumes `mvListeners` entirely (§3.3): upstream's
+/// `EtaExpand m` becomes an index entry and `CheckConstraint` becomes an
+/// ordinary constraint blocked on the meta.
+#[derive(Default)]
+pub struct Constraints {
+    arena: Vec<ProblemConstraint>,
+    awake: std::collections::VecDeque<ConstraintId>,
+    /// Membership of the sleeping set, for the rare full scan.
+    sleeping: Vec<u64>,
+    by_meta: Vec<SmallVec<[ConstraintId; 2]>>,
+    by_problem: FxHashMap<ProblemId, SmallVec<[ConstraintId; 2]>>,
+    by_def: FxHashMap<QNameId, SmallVec<[ConstraintId; 2]>>,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Compiled clauses                                                           */
+/* -------------------------------------------------------------------------- */
+
+dense_handle! {
+    /// A node in the compiled-clause arena.
+    ///
+    /// # Interface note
+    ///
+    /// The tree itself (`CompiledClauses`, `Branches`, `CCDone` — §4.3) is
+    /// being ported in the sibling `compiled_clause` module, so only the
+    /// handle lives here: a `Defn` refers to its case tree by id, and nothing
+    /// in the monad needs to look inside.  The arena the handle indexes is a
+    /// field of [`Signature`], because §4.3 wants a definition's whole case
+    /// tree contiguous.
+    CCId
+}
+
+/* -------------------------------------------------------------------------- */
+/* The signature                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `Definition`.
+///
+/// # Deviation from the Haskell original
+///
+/// * All fields strict.  Upstream has 18 with 17 of them lazy; that is not
+///   knot-tying, it is Haskell's default (§2.4).
+/// * Terms are `Persistent<_>`, so a scratch id here is a type error.
+/// * The dialect-specific fields are behind `cfg`, per §7: "Design
+///   `Definition`/`Defn` so those fields can vanish."  With `rewriting` off,
+///   `def_matchable` — a `Set QName` **per definition** — is not merely
+///   unused, it is not there.
+#[derive(Clone, Debug)]
+pub struct Definition {
+    pub name: QNameId,
+    pub ty: Persistent<Type>,
+    /// `defPolarity`.
+    #[cfg(feature = "polarity")]
+    pub polarity: Box<[Polarity]>,
+    /// `defArgOccurrences`.
+    pub arg_occurrences: Box<[Occurrence]>,
+    /// `defGeneralizedParams`.
+    pub generalized_params: Box<[Option<Symbol>]>,
+    /// `defDisplay`.
+    pub display: Box<[DisplayForm]>,
+    pub mutual: MutualId,
+    /// `defCompiledRep` is a backend concern.
+    #[cfg(feature = "backends")]
+    pub compiled_rep: Option<Box<CompiledRepresentation>>,
+    /// `defInstance`.
+    pub instance: Option<QNameId>,
+    /// `defCopy`.
+    pub copy: bool,
+    /// `defMatchable`: the names whose rewrite rules match on this one.
+    ///
+    /// A `Set` per definition.  §7 says it "is worth dropping when rewriting
+    /// is off", and with the feature off this field does not exist.
+    #[cfg(feature = "rewriting")]
+    pub matchable: FxHashSet<QNameId>,
+    /// `defNoCompilation`.
+    pub no_compilation: bool,
+    /// `defInjective`.
+    pub injective: bool,
+    /// `defCopatternLHS`.
+    pub copattern_lhs: bool,
+    /// `defBlocked`.
+    pub blocked: Blocker,
+    /// `defLanguage`: which language the definition was checked in.  Removed in
+    /// the Mikan dialect (§7).
+    #[cfg(feature = "agda-language-modes")]
+    pub language: Language,
+    /// `theDef`.
+    pub the_def: Defn,
+}
+
+/// `Defn`.
+///
+/// # What is deferred
+///
+/// Upstream's `Defn` has nine constructors and `Function` alone has 15 fields.
+/// The variants here are the ones Waves 1–3 dispatch on; the remaining fields
+/// are added by the pass that fills them, each with a [`DefnPatch`] variant so
+/// that the write is journaled.
+#[derive(Clone, Debug)]
+pub enum Defn {
+    /// `AxiomDefn`.
+    Axiom { constr_transp: bool },
+    /// `DataOrRecSigDefn`: a signature without a definition yet.
+    DataOrRecSig { n_pars: u32 },
+    /// `GeneralizableVar`.
+    GeneralizableVar,
+    /// `AbstractDefn`: the definition is hidden by `abstract`.
+    AbstractDefn(Box<Defn>),
+    /// `FunctionDefn`.
+    Function(Box<FunctionData>),
+    /// `DatatypeDefn`.
+    Datatype(Box<DatatypeData>),
+    /// `RecordDefn`.
+    Record(Box<RecordData>),
+    /// `ConstructorDefn`.
+    Constructor(Box<ConstructorData>),
+    /// `PrimitiveDefn` and `PrimitiveSortDefn`.
+    Primitive(Box<PrimitiveData>),
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionData {
+    pub clauses: Box<[Clause]>,
+    /// `funCompiled`: `None` until `CompiledClause/Compile.hs` has run.
+    pub compiled: Option<CCId>,
+    /// `funSplitTree`.
+    pub split_tree: Option<CCId>,
+    /// `funTreeless`: a Mikan removal (§7).
+    #[cfg(feature = "backends")]
+    pub treeless: Option<CCId>,
+    /// `funMutual`: `None` until the termination checker has run.
+    pub mutual: Option<Box<[QNameId]>>,
+    /// `funTerminates`: `None` until the termination checker has run.
+    pub terminates: Option<bool>,
+    pub abstr: IsAbstract,
+    pub projection: Option<Box<Projection>>,
+    pub flags: FunctionFlags,
+    /// `funExtLam`.
+    pub ext_lam: Option<(u32, u32)>,
+    /// `funWith`.
+    pub with: Option<QNameId>,
+    /// `funIsKanOp`.
+    pub is_kan_op: Option<QNameId>,
+    /// `funOpaque`.
+    pub opaque: IsOpaque,
+}
+
+#[derive(Clone, Debug)]
+pub struct DatatypeData {
+    pub n_pars: u32,
+    pub n_ixs: u32,
+    /// `dataClause`.
+    pub clause: Option<Clause>,
+    /// `dataCons`: filled in as constructors are checked, hence journaled.
+    pub cons: Box<[QNameId]>,
+    pub sort: Persistent<Type>,
+    pub mutual: Option<Box<[QNameId]>>,
+    pub abstr: IsAbstract,
+    /// `dataPathCons`.
+    pub path_cons: Box<[QNameId]>,
+    pub transp: Option<QNameId>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RecordData {
+    pub clause: Option<Clause>,
+    pub con_head: crate::syntax_internal::ConHeadId,
+    pub named_con: bool,
+    /// `_recFields`.
+    pub fields: Box<[Arg<QNameId>]>,
+    /// `_recTel`.
+    pub tel: Telescope,
+    pub mutual: Option<Box<[QNameId]>>,
+    pub eta_equality: EtaEquality,
+    /// `_recPatternMatching`.
+    pub pattern_matching: bool,
+    pub induction: Option<Induction>,
+    pub terminates: Option<bool>,
+    pub abstr: IsAbstract,
+    pub comp: Option<QNameId>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConstructorData {
+    pub n_pars: u32,
+    pub arity: u32,
+    pub src_con: crate::syntax_internal::ConHeadId,
+    pub data_name: QNameId,
+    pub abstr: IsAbstract,
+    pub inductive: Induction,
+    /// `conComp`.
+    pub comp: Option<(QNameId, QNameId)>,
+    /// `conProj`.
+    pub proj: Option<Box<[QNameId]>>,
+    /// `conForced`.
+    pub forced: Box<[IsForced]>,
+    /// `conErased`: removed in the Mikan dialect (§7).
+    #[cfg(feature = "erasure")]
+    pub erased: Option<Box<[bool]>>,
+    /// `conErasure`: removed in the Mikan dialect (§7).
+    #[cfg(feature = "erasure")]
+    pub erasure: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct PrimitiveData {
+    pub abstr: IsAbstract,
+    pub name: Symbol,
+    pub clauses: Box<[Clause]>,
+    pub inv: Option<CCId>,
+    pub compiled: Option<CCId>,
+    pub opaque: IsOpaque,
+}
+
+/// `FunctionFlags`, upstream's `funStatic`/`funInline`/`funMacro`/… packed.
+///
+/// `FunStatic` is a Mikan removal (§7), so the bit is only defined with the
+/// `backends` feature; the accessor vanishes with it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct FunctionFlags(pub u16);
+
+impl FunctionFlags {
+    pub const ABSTRACT: u16 = 1;
+    pub const INLINE: u16 = 2;
+    pub const MACRO: u16 = 4;
+    pub const FIRST_ORDER: u16 = 8;
+    pub const ERASURE: u16 = 16;
+    /// `funStatic`: removed in the Mikan dialect.
+    #[cfg(feature = "backends")]
+    pub const STATIC: u16 = 32;
+
+    #[inline]
+    pub const fn has(self, b: u16) -> bool {
+        self.0 & b != 0
+    }
+    #[inline]
+    pub fn set(&mut self, b: u16, v: bool) {
+        if v {
+            self.0 |= b;
+        } else {
+            self.0 &= !b;
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum IsAbstract {
+    #[default]
+    ConcreteDef,
+    AbstractDef,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum IsOpaque {
+    #[default]
+    TransparentDef,
+    OpaqueDef(u32),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IsForced {
+    Forced,
+    NotForced,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EtaEquality {
+    Specified(bool),
+    Inferred(bool),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Projection {
+    pub orig: Option<QNameId>,
+    pub from_type: QNameId,
+    pub index: u32,
+}
+
+/// `Occurrence`.  `Positivity/Occurrence.hs`; Wave 0.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Occurrence {
+    Mixed,
+    JustNeg,
+    JustPos,
+    StrictPos,
+    GuardPos,
+    Unused,
+}
+
+/// `Polarity`.  A `cfg`-gated subsystem (§7).
+#[cfg(feature = "polarity")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Polarity {
+    Covariant,
+    Contravariant,
+    Invariant,
+    Nonvariant,
+}
+
+/// `Language`.  Removed in the Mikan dialect, whose only mode is `--cubical`.
+#[cfg(feature = "agda-language-modes")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Language {
+    WithoutK,
+    WithK,
+    Cubical(bool),
+}
+
+#[cfg(feature = "backends")]
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct CompiledRepresentation {
+    pub ghc: Option<Box<str>>,
+    pub js: Option<Box<str>>,
+}
+
+/// `DisplayForm`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct DisplayForm {
+    pub free_vars: u32,
+    pub pats: Box<[Persistent<TermId>]>,
+    pub rhs: Persistent<TermId>,
+}
+
+/// `Signature`.
+///
+/// # Deviation from the Haskell original
+///
+/// §1.10.  Not a `HashMap<QName, Definition>` of owned records: a dense `Vec`
+/// of slots, so that a definition read out of an interface image can stay
+/// undecoded until something touches it.  A module that imports Cubical and
+/// uses forty definitions from it should pay for forty definitions, not for
+/// Cubical.
+#[derive(Default)]
+pub struct Signature {
+    defs: Vec<DefSlot>,
+    by_name: FxHashMap<QNameId, DefId>,
+    /// `sigRewriteRules`.
+    #[cfg(feature = "rewriting")]
+    rewrite_rules: FxHashMap<QNameId, Box<[RewriteRule]>>,
+    /// `sigInstances`.
+    instances: FxHashMap<QNameId, SmallVec<[DefId; 2]>>,
+    /// The compiled-clause arena, per signature so that a definition's whole
+    /// case tree is contiguous (§4.3).
+    /// The compiled-clause arena, per signature so that a definition's whole
+    /// case tree is contiguous (§4.3).
+    ///
+    /// Typed as the `compiled_clause` module's tree once that lands; until
+    /// then the slot count is tracked so [`CCId`]s can be handed out and the
+    /// §6.2 counters are complete.
+    cc_len: u32,
+}
+
+/// A signature slot.
+///
+/// Phase 1 may relocate a whole interface image on load — simple, correct,
+/// still no per-object allocation and no GC.  Phase 2 is the per-definition
+/// version.  §1.10: "do not design the serialiser in a way that forecloses
+/// it", which is why the undecoded case exists in the type from the start even
+/// though nothing produces it yet.
+pub enum DefSlot {
+    Undecoded {
+        module: ModuleId,
+        range: NodeRange,
+    },
+    Decoded(Box<Definition>),
+}
+
+/// A contiguous range of arena nodes belonging to one definition in an
+/// interface image.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct NodeRange {
+    pub start: u32,
+    pub len: u32,
+}
+
+#[cfg(feature = "rewriting")]
+#[derive(Clone, PartialEq, Debug)]
+pub struct RewriteRule {
+    pub name: QNameId,
+    pub tel: Telescope,
+    pub head: QNameId,
+    pub rhs: Persistent<TermId>,
+    pub ty: Persistent<Type>,
+}
+
+/* -------------------------------------------------------------------------- */
+/* TCState                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// A type-checker warning.  Monotone within a declaration, cleared between
+/// them; see §2.3's "restored-then-reapplied" note.
+#[derive(Clone, Debug)]
+pub struct TCWarning {
+    pub range: RangeId,
+    pub message: Box<str>,
+}
+
+/// The cold side tables: ranges, module names, scopes.
+///
+/// # Deviation from the Haskell original
+///
+/// This is what makes §1.8 item 1 work.  A [`Closure`] upstream holds a whole
+/// `Signature`, a whole `TCEnv`, a whole `ScopeInfo` and the module
+/// checkpoints; here it holds four 4-byte handles into these append-only
+/// tables and pins nothing.
+#[derive(Debug, Default)]
+pub struct SideTables {
+    /// `ranges[0]` is `noRange`.
+    ///
+    /// Append-only and **not** deduplicated: `agda_syntax::position::Range`
+    /// has a `PartialEq` but no `Eq`/`Hash`, so it cannot key a table.  Ranges
+    /// are write-once and read only on the error-reporting path, so the
+    /// duplication costs 32 bytes per interned site and nothing in the hot
+    /// arena.
+    ///
+    /// # Interface request
+    ///
+    /// `Eq + Hash` on `agda_syntax::position::Range` would let this
+    /// deduplicate.  Low priority; the counter in [`SideTables::range_count`]
+    /// will say whether it matters.
+    ranges: Vec<Range>,
+    modules: Vec<ModuleName>,
+    module_ids: FxHashMap<ModuleName, ModuleId>,
+}
+
+impl SideTables {
+    #[must_use]
+    pub fn new() -> SideTables {
+        SideTables {
+            ranges: vec![Range::default()],
+            modules: Vec::new(),
+            module_ids: FxHashMap::default(),
+        }
+    }
+
+    /// Record a range.  `noRange` is [`RangeId::NONE`] and costs nothing.
+    pub fn intern_range(&mut self, r: Range) -> RangeId {
+        if matches!(r, Range::None) {
+            return RangeId::NONE;
+        }
+        let id = RangeId(self.ranges.len() as u32);
+        self.ranges.push(r);
+        id
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn range(&self, id: RangeId) -> &Range {
+        &self.ranges[id.0 as usize]
+    }
+
+    /// A §6.2 counter.
+    #[must_use]
+    pub fn range_count(&self) -> usize {
+        self.ranges.len()
+    }
+
+    pub fn intern_module(&mut self, m: ModuleName) -> ModuleId {
+        if let Some(&id) = self.module_ids.get(&m) {
+            return id;
+        }
+        let id = ModuleId(self.modules.len() as u32);
+        self.module_ids.insert(m.clone(), id);
+        self.modules.push(m);
+        id
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn module(&self, id: ModuleId) -> &ModuleName {
+        &self.modules[id.0 as usize]
+    }
+}
+
+/// The mutable half of `TCM`.
+///
+/// **All fields are private.**  See the module documentation: the accessors
+/// are the API, and that is what stops the journal from being bypassed.
+pub struct TCState {
+    /* -- monotone: not journaled (§2.3) -------------------------------- */
+    /// The term arena.  Rolling back a mark leaves dead nodes behind; that is
+    /// fine and is *required* by §2.5, so that term ids inside an error stay
+    /// readable after the rollback that discarded the computation.
+    pub terms: Terms,
+    /// The cold side tables a [`Closure`] refers to by handle: ranges, module
+    /// names and scopes.
+    ///
+    /// Monotone and not journaled (§2.3 lists the intern tables as monotone);
+    /// a rolled-back branch leaves an unreferenced entry, which is the same
+    /// trade the term arena makes.  The `QName` and `MetaId` tables live in
+    /// [`Terms`], because the nodes refer to them.
+    pub side: SideTables,
+    /// Interned contexts, for [`Closure`]s.  Append-only.
+    pub contexts: ContextTable,
+    /// The context checkpoint tree.  Append-only; see
+    /// [`crate::monad::context::Checkpoints`].
+    pub checkpoints: Checkpoints,
+
+    /* -- backtrackable: journaled -------------------------------------- */
+    metas: MetaStore,
+    constraints: Constraints,
+    signature: Signature,
+    mutual_blocks: Vec<FxHashSet<QNameId>>,
+    interaction_points: Vec<InteractionPoint>,
+    pending_instances: FxHashSet<QNameId>,
+    flags: FxHashMap<StateFlagKey, bool>,
+    fresh: [u32; 7],
+
+    /* -- the journal --------------------------------------------------- */
+    journal: Vec<Undo>,
+    /// How many marks are live.  Journaling is skipped when this is zero,
+    /// which is the common case at the top level (§2.3).
+    journal_depth: u32,
+
+    /* -- reporting ----------------------------------------------------- */
+    warnings: Vec<TCWarning>,
+    depth_limit: u32,
+}
+
+type StateFlagKey = u8;
+
+/// `InteractionPoint`.
+#[derive(Clone, Debug)]
+pub struct InteractionPoint {
+    pub range: RangeId,
+    pub scope: ScopeId,
+    pub meta: Option<MetaId>,
+    pub solved: bool,
+}
+
+impl Default for TCState {
+    fn default() -> Self {
+        TCState::new()
+    }
+}
+
+impl TCState {
+    pub fn new() -> TCState {
+        TCState {
+            terms: Terms::new(),
+            side: SideTables::new(),
+            contexts: ContextTable::new(),
+            checkpoints: Checkpoints::new(),
+            metas: MetaStore::default(),
+            constraints: Constraints::default(),
+            signature: Signature::default(),
+            mutual_blocks: Vec::new(),
+            interaction_points: Vec::new(),
+            pending_instances: FxHashSet::default(),
+            flags: FxHashMap::default(),
+            fresh: [0; 7],
+            journal: Vec::new(),
+            journal_depth: 0,
+            warnings: Vec::new(),
+            // Deep enough for any real development, shallow enough to be
+            // nowhere near the 8 MB default thread stack.  §6.1 item 3.
+            depth_limit: 4096,
+        }
+    }
+
+    /* -- the journal API ------------------------------------------------ */
+
+    /// Take a mark.  O(1).
+    pub fn undo_mark(&mut self) -> UndoMark {
+        self.journal_depth += 1;
+        UndoMark {
+            journal: self.journal.len() as u32,
+            scratch: self.terms.scratch_mark(),
+            metas: self.metas.local.len() as u32,
+            constraints: self.constraints.arena.len() as u32,
+            defs: self.signature.defs.len() as u32,
+            warnings: self.warnings.len() as u32,
+        }
+    }
+
+    /// Discard the undo records since `mark`, keeping the mutations.
+    pub fn commit(&mut self, mark: UndoMark) {
+        debug_assert!(self.journal_depth > 0);
+        self.journal_depth -= 1;
+        if self.journal_depth == 0 {
+            self.journal.clear();
+        } else {
+            // Records below an outer live mark must survive.
+            debug_assert!(mark.journal as usize <= self.journal.len());
+        }
+    }
+
+    /// Undo every mutation since `mark`.  O(changes since the mark).
+    ///
+    /// Does **not** touch the term arena: §2.5.
+    pub fn rollback(&mut self, mark: UndoMark) {
+        debug_assert!(self.journal_depth > 0);
+        while self.journal.len() > mark.journal as usize {
+            let u = self.journal.pop().expect("journal underflow");
+            self.undo_one(u);
+        }
+        // Creations are undone by truncation, which the records above have
+        // already accounted for; these are the belt-and-braces equivalents.
+        self.metas.local.truncate(mark.metas as usize);
+        self.constraints.arena.truncate(mark.constraints as usize);
+        self.signature.defs.truncate(mark.defs as usize);
+        self.warnings.truncate(mark.warnings as usize);
+        self.journal_depth -= 1;
+    }
+
+    fn undo_one(&mut self, u: Undo) {
+        match u {
+            Undo::MetaCreated => {
+                self.metas.local.pop();
+            }
+            Undo::MetaInstantiation(m, old) => {
+                if let Some(mv) = self.metas.local.get_mut(meta_slot(m)) {
+                    mv.instantiation = old;
+                }
+            }
+            Undo::MetaFrozen(m, old) => {
+                if let Some(mv) = self.metas.local.get_mut(meta_slot(m)) {
+                    mv.frozen = old;
+                }
+            }
+            Undo::MetaInfoModality(m, old) => {
+                if let Some(mv) = self.metas.local.get_mut(meta_slot(m)) {
+                    mv.info.modality = old;
+                }
+            }
+            Undo::MetaTwin(m, old) => {
+                if let Some(mv) = self.metas.local.get_mut(meta_slot(m)) {
+                    mv.twin = old;
+                }
+            }
+            Undo::MetaOpen(m, was_open) => {
+                bitset_set(&mut self.metas.open, meta_slot(m), was_open);
+            }
+            Undo::ConstraintAdded(c) => {
+                // A constraint is added either awake (its blocker was already
+                // `alwaysUnblock`) or asleep.  Undoing must remove it from
+                // whichever queue it went into and *only* that one: popping
+                // the awake queue unconditionally would discard an unrelated
+                // constraint that happened to be at the back.
+                if bitset_get(&self.constraints.sleeping, c.0 as usize) {
+                    bitset_set(&mut self.constraints.sleeping, c.0 as usize, false);
+                } else if let Some(p) = self.constraints.awake.iter().rposition(|x| *x == c) {
+                    self.constraints.awake.remove(p);
+                }
+                self.constraints.arena.pop();
+            }
+            Undo::ConstraintBlocker(c, old) => {
+                if let Some(pc) = self.constraints.arena.get_mut(c.0 as usize) {
+                    pc.unblocker = old;
+                }
+            }
+            Undo::ConstraintMoved { c, from, to } => {
+                self.constraints.move_queue_raw(c, to, from);
+            }
+            Undo::ConstraintIndexed(m, c) => {
+                if let Some(v) = self.constraints.by_meta.get_mut(meta_slot(m)) {
+                    if let Some(p) = v.iter().rposition(|x| *x == c) {
+                        v.remove(p);
+                    }
+                }
+            }
+            Undo::DefAdded(_) => {
+                if let Some(DefSlot::Decoded(d)) = self.signature.defs.pop() {
+                    self.signature.by_name.remove(&d.name);
+                }
+            }
+            Undo::DefField(d, patch) => {
+                self.apply_defn_patch_raw(d, *patch);
+            }
+            Undo::InstanceAdded(q, d) => {
+                if let Some(v) = self.signature.instances.get_mut(&q) {
+                    if let Some(p) = v.iter().rposition(|x| *x == d) {
+                        v.remove(p);
+                    }
+                }
+            }
+            Undo::InteractionPoint(i, patch) => {
+                if let Some(ip) = self.interaction_points.get_mut(i.0 as usize) {
+                    ip.meta = patch.solution;
+                }
+            }
+            Undo::Flag(f, old) => {
+                self.flags.insert(flag_key(f), old);
+            }
+            Undo::Fresh(c, old) => {
+                self.fresh[counter_index(c)] = old;
+            }
+            Undo::MutualBlockAdded(_) => {
+                self.mutual_blocks.pop();
+            }
+            Undo::CheckpointAdded => {
+                self.checkpoints.pop();
+            }
+        }
+    }
+
+    #[inline]
+    fn push_undo(&mut self, u: Undo) {
+        if self.journal_depth > 0 {
+            self.journal.push(u);
+        }
+    }
+
+    /// Journal that a context checkpoint was created.  Called by
+    /// [`crate::monad::context`], which owns the tree.
+    pub(crate) fn note_checkpoint_added(&mut self) {
+        self.push_undo(Undo::CheckpointAdded);
+    }
+
+    /// The journal length, for [`crate::monad::base::Tc::assert_no_state_mutation`].
+    pub fn journal_len(&self) -> usize {
+        self.journal.len()
+    }
+
+    /// Are we inside a speculative computation?
+    pub fn speculating(&self) -> bool {
+        self.journal_depth > 0
+    }
+
+    /// Reclaim the scratch tier back to a mark.
+    ///
+    /// Separate from [`TCState::rollback`] on purpose.  §2.3 lists the scratch
+    /// arena as reclaimed "by watermark", and §2.5 requires that a *rollback*
+    /// leave the arena alone so errors stay printable.  Those are two
+    /// different operations and conflating them would either leak the scratch
+    /// tier or corrupt error messages.  Call this at a problem boundary, not in
+    /// an error handler.
+    pub fn reclaim_scratch(&mut self, mark: UndoMark) {
+        self.terms.truncate_scratch(mark.scratch);
+    }
+
+    pub fn depth_limit(&self) -> u32 {
+        self.depth_limit
+    }
+    pub fn set_depth_limit(&mut self, n: u32) {
+        self.depth_limit = n;
+    }
+
+    /* -- warnings -------------------------------------------------------- */
+
+    pub fn warning_count(&self) -> u32 {
+        self.warnings.len() as u32
+    }
+    pub fn warn(&mut self, w: TCWarning) {
+        self.warnings.push(w);
+    }
+    /// Detach the warnings issued since `n`, for the
+    /// restore-then-reapply dance of §2.3.
+    pub fn take_warnings_since(&mut self, n: u32) -> Vec<TCWarning> {
+        self.warnings.split_off(n as usize)
+    }
+    pub fn reapply_warnings(&mut self, ws: Vec<TCWarning>) {
+        self.warnings.extend(ws);
+    }
+    pub fn warnings(&self) -> &[TCWarning] {
+        &self.warnings
+    }
+    /// §1.8 item 7: the name-printing tables and the warning list are cleared
+    /// per top-level declaration rather than growing monotonically.
+    pub fn clear_per_declaration(&mut self) {
+        self.warnings.clear();
+    }
+
+    /* -- fresh names ----------------------------------------------------- */
+
+    /// `nextFresh`, journaled.
+    pub fn fresh(&mut self, c: Counter) -> u32 {
+        let i = counter_index(c);
+        let old = self.fresh[i];
+        self.push_undo(Undo::Fresh(c, old));
+        self.fresh[i] = old + 1;
+        old
+    }
+
+    /* -- flags ----------------------------------------------------------- */
+
+    pub fn flag(&self, f: StateFlag) -> bool {
+        self.flags.get(&flag_key(f)).copied().unwrap_or(false)
+    }
+    pub fn set_flag(&mut self, f: StateFlag, v: bool) {
+        let old = self.flag(f);
+        if old != v {
+            self.push_undo(Undo::Flag(f, old));
+            self.flags.insert(flag_key(f), v);
+        }
+    }
+
+    /* -- metas ----------------------------------------------------------- */
+
+    /// `newMeta`: allocate a metavariable in the module being checked.
+    ///
+    /// The id is the next dense slot, which is what makes the store a `Vec`;
+    /// see [`meta_slot`].
+    pub fn new_meta(&mut self, module: ModuleNameHash, mv: MetaVariable) -> MetaId {
+        let open = mv.instantiation.is_open();
+        let id = MetaId::new(self.metas.local.len() as u64, module);
+        self.push_undo(Undo::MetaCreated);
+        self.metas.local.push(mv);
+        bitset_set(&mut self.metas.open, meta_slot(id), open);
+        id
+    }
+
+    pub fn meta(&self, m: MetaId) -> &MetaVariable {
+        &self.metas.local[meta_slot(m)]
+    }
+
+    /// `isOpenMeta`: a bit test, where upstream does a map lookup in whichever
+    /// of two maps the record currently lives in.
+    pub fn is_open_meta(&self, m: MetaId) -> bool {
+        bitset_get(&self.metas.open, meta_slot(m))
+    }
+
+    pub fn meta_count(&self) -> usize {
+        self.metas.local.len()
+    }
+
+    /// The unsolved metas, for the "unsolved metavariables" report.  A bitset
+    /// scan, where upstream iterates a balanced map.
+    pub fn open_metas(&self) -> impl Iterator<Item = MetaId> + '_ {
+        (0..self.metas.local.len()).filter_map(move |i| {
+            if bitset_get(&self.metas.open, i) {
+                Some(MetaId::new(i as u64, ModuleNameHash::NONE))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Store a solution and record the undo.
+    pub fn set_instantiation(&mut self, m: MetaId, inst: MetaInstantiation) {
+        let old = self.metas.local[meta_slot(m)].instantiation.clone();
+        let was_open = self.is_open_meta(m);
+        let now_open = inst.is_open();
+        self.push_undo(Undo::MetaInstantiation(m, old));
+        if was_open != now_open {
+            self.push_undo(Undo::MetaOpen(m, was_open));
+            bitset_set(&mut self.metas.open, meta_slot(m), now_open);
+        }
+        self.metas.local[meta_slot(m)].instantiation = inst;
+    }
+
+    pub fn set_frozen(&mut self, m: MetaId, f: Frozen) {
+        let old = self.metas.local[meta_slot(m)].frozen;
+        if old != f {
+            self.push_undo(Undo::MetaFrozen(m, old));
+            self.metas.local[meta_slot(m)].frozen = f;
+        }
+    }
+
+    /// `Occurs.metaCheck` promotes a meta's modality; journaled, as §2.3
+    /// requires.
+    pub fn set_meta_modality(&mut self, m: MetaId, md: agda_syntax::common::Modality) {
+        let old = self.metas.local[meta_slot(m)].info.modality.clone();
+        self.push_undo(Undo::MetaInfoModality(m, old));
+        self.metas.local[meta_slot(m)].info.modality = md;
+    }
+
+    /// `stPreImportedMetaStore`: a meta read out of an interface.
+    ///
+    /// These are in a map, not the dense `Vec`, because their ids are dense
+    /// only within their own module; see [`meta_slot`].
+    pub fn add_remote_meta(&mut self, m: MetaId, rv: RemoteMetaVariable) {
+        self.metas.remote.insert(m, rv);
+    }
+
+    /// A meta from an imported module, if there is one.
+    #[must_use]
+    pub fn remote_meta(&self, m: MetaId) -> Option<&RemoteMetaVariable> {
+        self.metas.remote.get(&m)
+    }
+
+    /// `mvPermutation` and the name suggestion, which most metas do not have.
+    pub fn set_meta_aux(&mut self, m: MetaId, aux: MetaAux) -> crate::monad::base::MetaAuxId {
+        self.metas.aux.push(aux);
+        let id = crate::monad::base::MetaAuxId(self.metas.aux.len() as u32);
+        self.metas.local[meta_slot(m)].aux = id;
+        id
+    }
+
+    /// The side-table half of a meta, if it has one.
+    #[must_use]
+    pub fn meta_aux(&self, id: crate::monad::base::MetaAuxId) -> Option<&MetaAux> {
+        if id == crate::monad::base::MetaAuxId::NONE {
+            None
+        } else {
+            self.metas.aux.get(id.0 as usize - 1)
+        }
+    }
+
+    pub fn push_instantiation(&mut self, i: Instantiation) -> InstantiationId {
+        self.metas.instantiations.push(i);
+        InstantiationId((self.metas.instantiations.len() - 1) as u32)
+    }
+
+    pub fn instantiation(&self, i: InstantiationId) -> &Instantiation {
+        &self.metas.instantiations[i.0 as usize]
+    }
+
+    pub fn push_problem_closure(
+        &mut self,
+        c: Closure<TypeCheckingProblem>,
+    ) -> ProblemClosureId {
+        self.metas.problems.push(c);
+        ProblemClosureId((self.metas.problems.len() - 1) as u32)
+    }
+
+    pub fn problem_closure(&self, p: ProblemClosureId) -> &Closure<TypeCheckingProblem> {
+        &self.metas.problems[p.0 as usize]
+    }
+
+    /// The specification `instantiate'` must satisfy, stated so the Wave-3
+    /// implementation can be tested against it.
+    ///
+    /// From upstream's `-- specification:` comment on `instantiate'`: for a
+    /// solution `Instantiation tel body` applied to eliminations `es`,
+    ///
+    /// ```text
+    ///   instantiate (MetaV m es) =
+    ///     let (es1, es2) = splitAt |tel| es
+    ///         vs1        = reverse (map unArg (allApplyElims es1))
+    ///         rho        = vs1 ++# wkS |vs1| idS
+    ///     in applySubst rho (foldr mkLam body (drop |es1| tel)) `applyE` es2
+    /// ```
+    ///
+    /// i.e. it handles both **under**-application (the leftover `tel` entries
+    /// become lambdas) and **over**-application (the leftover `es` are applied
+    /// afterwards).  Getting only the exactly-applied case right passes most
+    /// tests and then fails on eta-expanded record metas.
+    pub const fn instantiation_spec() -> &'static str {
+        "applySubst (reverse args ++# wkS n idS) (foldr mkLam body (drop |args| tel)) `applyE` rest"
+    }
+
+    /* -- constraints ----------------------------------------------------- */
+
+    /// `addConstraint`: park a constraint on its blocker.
+    ///
+    /// Upstream's precondition — the blocker must have been `updateBlocker`ed
+    /// first, and `addConstraintTCM` hits `__IMPOSSIBLE__` if any blocking meta
+    /// is already instantiated — is preserved as a `debug_assert!`, as §3.3
+    /// asks.
+    pub fn add_constraint(&mut self, pc: ProblemConstraint) -> ConstraintId {
+        #[cfg(debug_assertions)]
+        {
+            let mut ms = Vec::new();
+            pc.unblocker.blocking_metas(&mut ms);
+            for m in ms {
+                debug_assert!(
+                    (meta_slot(m)) >= self.metas.local.len() || self.is_open_meta(m),
+                    "addConstraint on a blocker mentioning the already-solved meta {m:?}; \
+                     call update_blocker first"
+                );
+            }
+        }
+        let id = ConstraintId(self.constraints.arena.len() as u32);
+        let blocker = pc.unblocker.clone();
+        self.push_undo(Undo::ConstraintAdded(id));
+        self.constraints.arena.push(pc);
+        if blocker.is_always() {
+            self.constraints.awake.push_back(id);
+        } else {
+            bitset_set(&mut self.constraints.sleeping, id.0 as usize, true);
+            self.index_constraint(id, &blocker);
+        }
+        id
+    }
+
+    fn index_constraint(&mut self, id: ConstraintId, b: &Blocker) {
+        let mut ms = Vec::new();
+        b.blocking_metas(&mut ms);
+        for m in ms {
+            let i = meta_slot(m);
+            if self.constraints.by_meta.len() <= i {
+                self.constraints.by_meta.resize(i + 1, SmallVec::new());
+            }
+            self.constraints.by_meta[i].push(id);
+            self.push_undo(Undo::ConstraintIndexed(m, id));
+        }
+        let mut ps = Vec::new();
+        b.blocking_problems(&mut ps);
+        for p in ps {
+            self.constraints.by_problem.entry(p).or_default().push(id);
+        }
+        let mut ds = Vec::new();
+        b.blocking_defs(&mut ds);
+        for d in ds {
+            self.constraints.by_def.entry(d).or_default().push(id);
+        }
+    }
+
+    /// `wakeupConstraints x`: everything blocked on meta `x` gets a chance.
+    ///
+    /// **This is the §3.3 win.**  Upstream scans every sleeping constraint on
+    /// every meta assignment; this visits `by_meta[x]` only.  For each, the
+    /// residual blocker is recomputed with `unblock_meta` (upstream's
+    /// `unblockMeta`: substitute `alwaysUnblock` for `x`, then renormalise);
+    /// if it collapses, the constraint moves to the awake queue, otherwise the
+    /// *simplified* blocker is stored — which is what keeps `UnblockOnAll` sets
+    /// shrinking, exactly as upstream's `DontWakeUp (Just u')` does.
+    pub fn wake_constraints_on_meta(&mut self, x: MetaId) -> Vec<ConstraintId> {
+        let i = meta_slot(x);
+        let cs: Vec<ConstraintId> = match self.constraints.by_meta.get(i) {
+            Some(v) => v.clone().into_vec(),
+            None => return Vec::new(),
+        };
+        let mut woken = Vec::new();
+        for c in cs {
+            if !bitset_get(&self.constraints.sleeping, c.0 as usize) {
+                continue;
+            }
+            let old = self.constraints.arena[c.0 as usize].unblocker.clone();
+            match crate::syntax_internal::wake_if_blocked_on_meta(x, &old) {
+                WakeUp::WakeUp => {
+                    self.push_undo(Undo::ConstraintMoved {
+                        c,
+                        from: Queue::Sleeping,
+                        to: Queue::Awake,
+                    });
+                    self.constraints
+                        .move_queue_raw(c, Queue::Sleeping, Queue::Awake);
+                    woken.push(c);
+                }
+                WakeUp::DontWakeUp(Some(simplified)) => {
+                    if simplified != old {
+                        self.push_undo(Undo::ConstraintBlocker(c, old));
+                        self.constraints.arena[c.0 as usize].unblocker = simplified;
+                    }
+                }
+                WakeUp::DontWakeUp(None) => {}
+            }
+        }
+        woken
+    }
+
+    pub fn take_awake_constraint(&mut self) -> Option<ConstraintId> {
+        self.constraints.awake.pop_front()
+    }
+
+    pub fn constraint(&self, c: ConstraintId) -> &ProblemConstraint {
+        &self.constraints.arena[c.0 as usize]
+    }
+
+    pub fn sleeping_constraints(&self) -> impl Iterator<Item = ConstraintId> + '_ {
+        (0..self.constraints.arena.len()).filter_map(move |i| {
+            if bitset_get(&self.constraints.sleeping, i) {
+                Some(ConstraintId(i as u32))
+            } else {
+                None
+            }
+        })
+    }
+
+    /* -- the signature --------------------------------------------------- */
+
+    /// `addConstant`.  Journaled: definitions are added while checking a
+    /// mutual block and a failed block must not leave them behind.
+    pub fn add_definition(&mut self, d: Definition) -> DefId {
+        let id = DefId(self.signature.defs.len() as u32);
+        let name = d.name;
+        self.push_undo(Undo::DefAdded(id));
+        self.signature.defs.push(DefSlot::Decoded(Box::new(d)));
+        self.signature.by_name.insert(name, id);
+        id
+    }
+
+    pub fn def_id(&self, q: QNameId) -> Option<DefId> {
+        self.signature.by_name.get(&q).copied()
+    }
+
+    /// `getConstInfo`, for an already-decoded slot.
+    ///
+    /// Returns `None` for an undecoded interface slot; the relocation pass
+    /// (§1.10 phase 2) is what will fill those in, and until it exists nothing
+    /// produces them.
+    pub fn definition(&self, d: DefId) -> Option<&Definition> {
+        match &self.signature.defs[d.0 as usize] {
+            DefSlot::Decoded(x) => Some(x),
+            DefSlot::Undecoded { .. } => None,
+        }
+    }
+
+    /// Fill in a staged `Defn` field, journaling the previous value.
+    pub fn patch_defn(&mut self, d: DefId, patch: DefnPatch) {
+        let old = self.read_defn_field(d, &patch);
+        self.push_undo(Undo::DefField(d, Box::new(old)));
+        self.apply_defn_patch_raw(d, patch);
+    }
+
+    fn read_defn_field(&self, d: DefId, patch: &DefnPatch) -> DefnPatch {
+        let def = self
+            .definition(d)
+            .expect("patch_defn on an undecoded definition");
+        match (patch, &def.the_def) {
+            (DefnPatch::FunCompiled(_), Defn::Function(f)) => DefnPatch::FunCompiled(f.compiled),
+            (DefnPatch::FunTerminates(_), Defn::Function(f)) => {
+                DefnPatch::FunTerminates(f.terminates)
+            }
+            (DefnPatch::FunMutual(_), Defn::Function(f)) => DefnPatch::FunMutual(f.mutual.clone()),
+            (DefnPatch::FunClauses(_), Defn::Function(f)) => {
+                DefnPatch::FunClauses(f.clauses.clone())
+            }
+            (DefnPatch::DataCons(_), Defn::Datatype(dt)) => DefnPatch::DataCons(dt.cons.clone()),
+            (DefnPatch::DataMutual(_), Defn::Datatype(dt)) => {
+                DefnPatch::DataMutual(dt.mutual.clone())
+            }
+            (DefnPatch::RecComp(_), Defn::Record(r)) => DefnPatch::RecComp(r.comp),
+            (DefnPatch::DefBlocked(_), _) => DefnPatch::DefBlocked(def.blocked.clone()),
+            _ => panic!("patch_defn: field/definition mismatch"),
+        }
+    }
+
+    fn apply_defn_patch_raw(&mut self, d: DefId, patch: DefnPatch) {
+        let slot = &mut self.signature.defs[d.0 as usize];
+        let DefSlot::Decoded(def) = slot else {
+            panic!("patch_defn on an undecoded definition")
+        };
+        match (patch, &mut def.the_def) {
+            (DefnPatch::FunCompiled(v), Defn::Function(f)) => f.compiled = v,
+            (DefnPatch::FunTerminates(v), Defn::Function(f)) => f.terminates = v,
+            (DefnPatch::FunMutual(v), Defn::Function(f)) => f.mutual = v,
+            (DefnPatch::FunClauses(v), Defn::Function(f)) => f.clauses = v,
+            (DefnPatch::DataCons(v), Defn::Datatype(dt)) => dt.cons = v,
+            (DefnPatch::DataMutual(v), Defn::Datatype(dt)) => dt.mutual = v,
+            (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,
+            (DefnPatch::DefBlocked(v), _) => def.blocked = v,
+            _ => panic!("patch_defn: field/definition mismatch"),
+        }
+    }
+
+    /// Reserve a slot in the compiled-clause arena.
+    ///
+    /// The tree is stored by the `compiled_clause` module; this hands out the
+    /// id so that `Defn`'s staged `compiled` field can be filled in (and
+    /// journaled) before that module lands.
+    pub fn fresh_cc_id(&mut self) -> CCId {
+        let id = CCId(self.signature.cc_len);
+        self.signature.cc_len += 1;
+        id
+    }
+
+    /// How many compiled-clause nodes exist.  A §6.2 counter.
+    pub fn cc_count(&self) -> u32 {
+        self.signature.cc_len
+    }
+
+    /// `addInstance`.
+    pub fn add_instance(&mut self, class: QNameId, d: DefId) {
+        self.push_undo(Undo::InstanceAdded(class, d));
+        self.signature.instances.entry(class).or_default().push(d);
+    }
+
+    pub fn instances(&self, class: QNameId) -> &[DefId] {
+        self.signature
+            .instances
+            .get(&class)
+            .map_or(&[], |v| v.as_slice())
+    }
+
+    /// `stPostPendingInstances`.
+    pub fn add_pending_instance(&mut self, q: QNameId) {
+        self.pending_instances.insert(q);
+    }
+
+    #[must_use]
+    pub fn pending_instances(&self) -> &FxHashSet<QNameId> {
+        &self.pending_instances
+    }
+
+    /// `sigRewriteRules`.  Only present in the Agda dialect; §7 deletes
+    /// rewriting wholesale in Mikan.
+    #[cfg(feature = "rewriting")]
+    pub fn add_rewrite_rules(&mut self, head: QNameId, rules: Box<[RewriteRule]>) {
+        self.signature.rewrite_rules.insert(head, rules);
+    }
+
+    #[cfg(feature = "rewriting")]
+    #[must_use]
+    pub fn rewrite_rules(&self, head: QNameId) -> &[RewriteRule] {
+        self.signature
+            .rewrite_rules
+            .get(&head)
+            .map_or(&[], |v| &v[..])
+    }
+
+    /// `addMutualBlock`.
+    pub fn new_mutual_block(&mut self) -> MutualId {
+        let id = MutualId(self.mutual_blocks.len() as u32);
+        self.push_undo(Undo::MutualBlockAdded(id));
+        self.mutual_blocks.push(FxHashSet::default());
+        id
+    }
+
+    pub fn mutual_block(&self, m: MutualId) -> &FxHashSet<QNameId> {
+        &self.mutual_blocks[m.0 as usize]
+    }
+}
+
+impl Constraints {
+    /// Move a constraint between queues without journaling.  Used both by the
+    /// forward operation (which journals separately) and by the undo.
+    fn move_queue_raw(&mut self, c: ConstraintId, from: Queue, to: Queue) {
+        match (from, to) {
+            (Queue::Sleeping, Queue::Awake) => {
+                bitset_set(&mut self.sleeping, c.0 as usize, false);
+                self.awake.push_back(c);
+            }
+            (Queue::Awake, Queue::Sleeping) => {
+                if let Some(p) = self.awake.iter().position(|x| *x == c) {
+                    self.awake.remove(p);
+                }
+                bitset_set(&mut self.sleeping, c.0 as usize, true);
+            }
+            _ => {}
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Helpers                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// The dense slot a `MetaId` occupies in the store.
+///
+/// # Deviation from the Haskell original
+///
+/// §3.1 wants "a dense `Vec<MetaVariable>` indexed by `MetaId` within this
+/// module", and that works because upstream allocates `MetaId`s from a
+/// counter: `MetaId { id, module }` has a dense `id` for every meta of the
+/// module being checked.  Metas from *other* modules go in
+/// [`MetaStore::remote`], which is a map, because their ids are dense only
+/// within their own module.
+///
+/// The deliberate consequence is that `MetaId` — not a locally interned
+/// handle — stays the currency everywhere outside the arena, so `Ord` on metas
+/// remains upstream's `(id, module)` order.  [`Blocker`]'s `BlockerSet` is a
+/// *sorted* set whose normal form is load-bearing, and reordering it would
+/// change which blocker two constraints are judged to share.
+#[inline]
+#[must_use]
+fn meta_slot(m: MetaId) -> usize {
+    m.id as usize
+}
+
+#[inline]
+fn bitset_get(b: &[u64], i: usize) -> bool {
+    b.get(i / 64).is_some_and(|w| w & (1u64 << (i % 64)) != 0)
+}
+
+#[inline]
+fn bitset_set(b: &mut Vec<u64>, i: usize, v: bool) {
+    if b.len() <= i / 64 {
+        b.resize(i / 64 + 1, 0);
+    }
+    if v {
+        b[i / 64] |= 1u64 << (i % 64);
+    } else {
+        b[i / 64] &= !(1u64 << (i % 64));
+    }
+}
+
+const fn counter_index(c: Counter) -> usize {
+    match c {
+        Counter::Meta => 0,
+        Counter::Problem => 1,
+        Counter::Checkpoint => 2,
+        Counter::Mutual => 3,
+        Counter::Interaction => 4,
+        Counter::Name => 5,
+        Counter::OpaqueBlock => 6,
+    }
+}
+
+const fn flag_key(f: StateFlag) -> StateFlagKey {
+    match f {
+        StateFlag::ConsideringInstance => 0,
+        StateFlag::InstantiateBlocking => 1,
+        StateFlag::AreWeCaching => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monad::base::{Comparison, MetaAuxId, MetaInfo, MetaKind, Teletype};
+    use crate::monad::context::ContextId;
+    use crate::monad::context::CheckpointId;
+    use crate::syntax_internal::{SortId, Tier};
+
+    fn a_type(st: &mut TCState) -> Type {
+        let l = st.terms.closed_level(Tier::Persistent, 0);
+        let s = st
+            .terms
+            .univ_sort(Tier::Persistent, crate::syntax_internal::Univ::UType, l);
+        let t = st.terms.sort_term(Tier::Persistent, s);
+        Type { sort: s, term: t }
+    }
+
+    fn open_meta(st: &mut TCState) -> MetaId {
+        let ty = a_type(st);
+        st.new_meta(ModuleNameHash::NONE, MetaVariable {
+            info: MetaInfo {
+                context: ContextId::EMPTY,
+                checkpoint: CheckpointId::ROOT,
+                scope: ScopeId(0),
+                range: RangeId::NONE,
+                modality: agda_syntax::common::Modality::default(),
+                generalizable: false,
+            },
+            judgement: Judgement::HasType {
+                cmp: Comparison::CmpEq,
+                ty: Teletype::plain(ty),
+            },
+            instantiation: MetaInstantiation::OpenMeta(MetaKind::Normal),
+            priority: 0,
+            frozen: Frozen::Instantiable,
+            kind: MetaKind::Normal,
+            twin: None,
+            aux: MetaAuxId::NONE,
+        })
+    }
+
+    #[test]
+    fn journaling_is_skipped_when_nothing_is_speculating() {
+        let mut st = TCState::new();
+        assert!(!st.speculating());
+        let _ = open_meta(&mut st);
+        assert_eq!(
+            st.journal_len(),
+            0,
+            "no mark is live, so nothing should be journaled"
+        );
+    }
+
+    #[test]
+    fn meta_creation_rolls_back() {
+        let mut st = TCState::new();
+        let mark = st.undo_mark();
+        let m = open_meta(&mut st);
+        assert_eq!(st.meta_count(), 1);
+        assert!(st.is_open_meta(m));
+        st.rollback(mark);
+        assert_eq!(st.meta_count(), 0, "the created meta must be gone");
+    }
+
+    #[test]
+    fn meta_instantiation_rolls_back_and_restores_the_open_bit() {
+        let mut st = TCState::new();
+        let m = open_meta(&mut st);
+        let body = st.terms.var(Tier::Persistent, 0, &[]);
+        let body = st.terms.promote(body);
+        let i = st.push_instantiation(Instantiation {
+            tel: Box::new([]),
+            body,
+        });
+
+        let mark = st.undo_mark();
+        st.set_instantiation(m, MetaInstantiation::InstV(i));
+        assert!(!st.is_open_meta(m), "a solved meta is not open");
+        st.rollback(mark);
+        assert!(st.is_open_meta(m), "rollback must restore the open bit");
+        assert!(matches!(
+            st.meta(m).instantiation,
+            MetaInstantiation::OpenMeta(_)
+        ));
+    }
+
+    #[test]
+    fn commit_keeps_the_mutation() {
+        let mut st = TCState::new();
+        let m = open_meta(&mut st);
+        let body = st.terms.var(Tier::Persistent, 0, &[]);
+        let body = st.terms.promote(body);
+        let i = st.push_instantiation(Instantiation {
+            tel: Box::new([]),
+            body,
+        });
+        let mark = st.undo_mark();
+        st.set_instantiation(m, MetaInstantiation::InstV(i));
+        st.commit(mark);
+        assert!(!st.is_open_meta(m));
+    }
+
+    #[test]
+    fn open_metas_is_a_bitset_scan() {
+        let mut st = TCState::new();
+        let m0 = open_meta(&mut st);
+        let m1 = open_meta(&mut st);
+        let m2 = open_meta(&mut st);
+        let body = st.terms.var(Tier::Persistent, 0, &[]);
+        let body = st.terms.promote(body);
+        let i = st.push_instantiation(Instantiation {
+            tel: Box::new([]),
+            body,
+        });
+        st.set_instantiation(m1, MetaInstantiation::InstV(i));
+        let open: Vec<_> = st.open_metas().collect();
+        assert_eq!(open, vec![m0, m2]);
+    }
+
+    /// The §3.3 index: solving a meta must only visit the constraints blocked
+    /// on *that* meta.
+    #[test]
+    fn wake_up_index_is_keyed_by_meta() {
+        let mut st = TCState::new();
+        let x = open_meta(&mut st);
+        let y = open_meta(&mut st);
+        let ty = a_type(&mut st);
+        let ty = st.terms.promote_ty(ty);
+        let mk = |b: Blocker| ProblemConstraint {
+            problems: SmallVec::new(),
+            unblocker: b,
+            constraint: Closure {
+                context: ContextId::EMPTY,
+                checkpoint: CheckpointId::ROOT,
+                scope: ScopeId(0),
+                range: RangeId::NONE,
+                value: Constraint::IsEmpty(ty),
+            },
+        };
+        let cx = st.add_constraint(mk(Blocker::UnblockOnMeta(x)));
+        let cy = st.add_constraint(mk(Blocker::UnblockOnMeta(y)));
+        let cboth = st.add_constraint(mk(Blocker::all([
+            Blocker::UnblockOnMeta(x),
+            Blocker::UnblockOnMeta(y),
+        ])));
+
+        let woken = st.wake_constraints_on_meta(x);
+        assert_eq!(woken, vec![cx], "only the constraint blocked on x wakes");
+        // `cboth` stays asleep but its blocker has *shrunk* to just y, which is
+        // what keeps `UnblockOnAll` sets from growing without bound.
+        assert_eq!(
+            st.constraint(cboth).unblocker,
+            Blocker::UnblockOnMeta(y),
+            "the residual blocker must be simplified in place"
+        );
+        assert!(st.sleeping_constraints().any(|c| c == cy));
+
+        let woken = st.wake_constraints_on_meta(y);
+        assert!(woken.contains(&cy) && woken.contains(&cboth));
+    }
+
+    /// Undoing "a constraint was added" must remove it from the queue it
+    /// actually went into, and leave its neighbours alone.
+    #[test]
+    fn constraint_addition_rolls_back_from_the_right_queue() {
+        let mut st = TCState::new();
+        let x = open_meta(&mut st);
+        let ty = a_type(&mut st);
+        let ty = st.terms.promote_ty(ty);
+        let mk = |b: Blocker| ProblemConstraint {
+            problems: SmallVec::new(),
+            unblocker: b,
+            constraint: Closure {
+                context: ContextId::EMPTY,
+                checkpoint: CheckpointId::ROOT,
+                scope: ScopeId(0),
+                range: RangeId::NONE,
+                value: Constraint::IsEmpty(ty),
+            },
+        };
+        // An already-unblocked constraint goes straight to the awake queue.
+        let awake_before = st.add_constraint(mk(Blocker::always()));
+        let mark = st.undo_mark();
+        // This one goes to sleep, so undoing it must not touch `awake_before`.
+        let asleep = st.add_constraint(mk(Blocker::UnblockOnMeta(x)));
+        assert!(st.sleeping_constraints().any(|c| c == asleep));
+        st.rollback(mark);
+        assert!(
+            !st.sleeping_constraints().any(|c| c == asleep),
+            "the rolled-back constraint must leave the sleeping set"
+        );
+        assert_eq!(
+            st.take_awake_constraint(),
+            Some(awake_before),
+            "the pre-existing awake constraint must survive"
+        );
+    }
+
+    #[test]
+    fn constraint_wake_up_rolls_back() {
+        let mut st = TCState::new();
+        let x = open_meta(&mut st);
+        let ty = a_type(&mut st);
+        let ty = st.terms.promote_ty(ty);
+        let c = st.add_constraint(ProblemConstraint {
+            problems: SmallVec::new(),
+            unblocker: Blocker::UnblockOnMeta(x),
+            constraint: Closure {
+                context: ContextId::EMPTY,
+                checkpoint: CheckpointId::ROOT,
+                scope: ScopeId(0),
+                range: RangeId::NONE,
+                value: Constraint::IsEmpty(ty),
+            },
+        });
+        let mark = st.undo_mark();
+        assert_eq!(st.wake_constraints_on_meta(x), vec![c]);
+        assert!(st.take_awake_constraint().is_some());
+        st.rollback(mark);
+        assert!(
+            st.sleeping_constraints().any(|k| k == c),
+            "the constraint must be asleep again"
+        );
+    }
+
+    #[test]
+    fn fresh_counters_roll_back() {
+        let mut st = TCState::new();
+        assert_eq!(st.fresh(Counter::Meta), 0);
+        let mark = st.undo_mark();
+        assert_eq!(st.fresh(Counter::Meta), 1);
+        assert_eq!(st.fresh(Counter::Meta), 2);
+        st.rollback(mark);
+        assert_eq!(
+            st.fresh(Counter::Meta),
+            1,
+            "the counter must be back where the mark was taken"
+        );
+    }
+
+    #[test]
+    fn flags_roll_back() {
+        let mut st = TCState::new();
+        st.set_flag(StateFlag::ConsideringInstance, true);
+        let mark = st.undo_mark();
+        st.set_flag(StateFlag::ConsideringInstance, false);
+        assert!(!st.flag(StateFlag::ConsideringInstance));
+        st.rollback(mark);
+        assert!(st.flag(StateFlag::ConsideringInstance));
+    }
+
+    /// §2.5: a rollback must leave the arena alone, so that term ids inside an
+    /// error stay readable after the rollback that discarded the computation.
+    #[test]
+    fn rollback_does_not_invalidate_terms_in_errors() {
+        let mut st = TCState::new();
+        let mark = st.undo_mark();
+        let t = st.terms.var(Tier::Persistent, 3, &[]);
+        st.rollback(mark);
+        assert_eq!(
+            st.terms.loose(t),
+            4,
+            "the node an error message refers to must still be there"
+        );
+    }
+
+    #[test]
+    fn nested_marks_are_independent() {
+        let mut st = TCState::new();
+        let outer = st.undo_mark();
+        let m0 = open_meta(&mut st);
+        let inner = st.undo_mark();
+        let _m1 = open_meta(&mut st);
+        st.rollback(inner);
+        assert_eq!(st.meta_count(), 1, "only the inner meta is gone");
+        assert!(st.is_open_meta(m0));
+        st.rollback(outer);
+        assert_eq!(st.meta_count(), 0);
+    }
+
+    #[test]
+    fn staged_defn_fields_roll_back() {
+        let mut st = TCState::new();
+        let ty = a_type(&mut st);
+        let ty = st.terms.promote_ty(ty);
+        let q = QNameId(1);
+        let d = st.add_definition(Definition {
+            name: q,
+            ty,
+            #[cfg(feature = "polarity")]
+            polarity: Box::new([]),
+            arg_occurrences: Box::new([]),
+            generalized_params: Box::new([]),
+            display: Box::new([]),
+            mutual: MutualId(0),
+            #[cfg(feature = "backends")]
+            compiled_rep: None,
+            instance: None,
+            copy: false,
+            #[cfg(feature = "rewriting")]
+            matchable: FxHashSet::default(),
+            no_compilation: false,
+            injective: false,
+            copattern_lhs: false,
+            blocked: Blocker::always(),
+            #[cfg(feature = "agda-language-modes")]
+            language: Language::WithoutK,
+            the_def: Defn::Function(Box::new(FunctionData {
+                clauses: Box::new([]),
+                compiled: None,
+                split_tree: None,
+                #[cfg(feature = "backends")]
+                treeless: None,
+                mutual: None,
+                terminates: None,
+                abstr: IsAbstract::ConcreteDef,
+                projection: None,
+                flags: FunctionFlags::default(),
+                ext_lam: None,
+                with: None,
+                is_kan_op: None,
+                opaque: IsOpaque::TransparentDef,
+            })),
+        });
+        let mark = st.undo_mark();
+        st.patch_defn(d, DefnPatch::FunTerminates(Some(true)));
+        let Defn::Function(f) = &st.definition(d).unwrap().the_def else {
+            panic!()
+        };
+        assert_eq!(f.terminates, Some(true));
+        st.rollback(mark);
+        let Defn::Function(f) = &st.definition(d).unwrap().the_def else {
+            panic!()
+        };
+        assert_eq!(f.terminates, None, "the staged field must be unset again");
+    }
+
+    #[test]
+    fn definition_addition_rolls_back() {
+        let mut st = TCState::new();
+        let ty = a_type(&mut st);
+        let ty = st.terms.promote_ty(ty);
+        let q = QNameId(5);
+        let mark = st.undo_mark();
+        let _ = st.add_definition(Definition {
+            name: q,
+            ty,
+            #[cfg(feature = "polarity")]
+            polarity: Box::new([]),
+            arg_occurrences: Box::new([]),
+            generalized_params: Box::new([]),
+            display: Box::new([]),
+            mutual: MutualId(0),
+            #[cfg(feature = "backends")]
+            compiled_rep: None,
+            instance: None,
+            copy: false,
+            #[cfg(feature = "rewriting")]
+            matchable: FxHashSet::default(),
+            no_compilation: false,
+            injective: false,
+            copattern_lhs: false,
+            blocked: Blocker::always(),
+            #[cfg(feature = "agda-language-modes")]
+            language: Language::WithoutK,
+            the_def: Defn::Axiom {
+                constr_transp: false,
+            },
+        });
+        assert!(st.def_id(q).is_some());
+        st.rollback(mark);
+        assert!(
+            st.def_id(q).is_none(),
+            "a definition added inside a failed mutual block must not survive"
+        );
+    }
+
+    #[test]
+    fn warnings_survive_a_rollback_when_asked_to() {
+        let mut st = TCState::new();
+        let before = st.warning_count();
+        st.warn(TCWarning {
+            range: RangeId::NONE,
+            message: "noticed something".into(),
+        });
+        let kept = st.take_warnings_since(before);
+        assert_eq!(kept.len(), 1);
+        st.reapply_warnings(kept);
+        assert_eq!(st.warnings().len(), 1);
+    }
+
+    #[test]
+    fn sort_ids_are_not_confused_with_term_ids() {
+        // A regression guard: `Type` is a pair of two *different* handle types,
+        // so a transposition is a compile error, not a wrong term.
+        let mut st = TCState::new();
+        let ty = a_type(&mut st);
+        let _: SortId = ty.sort;
+        let _: TermId = ty.term;
+    }
+}

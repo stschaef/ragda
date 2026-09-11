@@ -1,0 +1,1010 @@
+//! `Agda.TypeChecking.Monad.Base`: the environment, the error type, and the
+//! `TCM` interface itself.
+//!
+//! `docs/TYPECHECKER-DESIGN.md` §2.  **Everything downstream is written against
+//! this file**, so read §2 before changing anything in it.
+//!
+//! # What `TCM` is
+//!
+//! Despite the folklore, upstream's `TCM` is not a stack of monad
+//! transformers.  It is
+//!
+//! ```haskell
+//! newtype TCMT m a = TCM# { unTCM :: Strict.IORef TCState -> TCEnv -> m a }
+//! type TCM = TCMT IO
+//! ```
+//!
+//! — a reader over `(IORef TCState, TCEnv)` with errors as GHC exceptions.  So
+//! the direct Rust translation is the obvious one, and it is the one we take:
+//!
+//! ```text
+//! fn f(tc: &mut Tc<'_>, args...) -> TCM<T>
+//! ```
+//!
+//! where [`Tc`] bundles `&mut TCState` with a by-value [`TCEnv`], and
+//! [`TCM<T>`] is `Result<T, TCErr>`.
+//!
+//! * `getTC` / `putTC` / `useTC` / `modifyTC` become field access through the
+//!   journaled accessors on `TCState` (see [`crate::monad::state`]).
+//! * `viewTC` / `asksTC` become `tc.env.field`.
+//! * `localTC f m` becomes [`Tc::scoped`].
+//! * `throwError` becomes `return Err(..)`; `catchError` becomes `match`.
+//! * The ~40 mtl-style classes (`MonadTCState`, `ReadTCState`, `MonadReduce`,
+//!   `MonadConversion`, `MonadMetaSolver`, `MonadConstraint`, `PureTCM`,
+//!   `HasConstInfo`, `MonadBlock`, …) exist to make one implementation usable
+//!   at several monads.  **Here they are plain functions.  Do not port them as
+//!   traits.**  Rust modules are mutually recursive within a crate, so
+//!   upstream's `.hs-boot` files and class-based indirection between `Reduce`,
+//!   `Conversion`, `MetaVars` and `Constraints` disappear.
+//!
+//! §2.1 keeps exactly two traits: the `Subst`-style generic traversal
+//! ([`crate::substitute::Subst`]) and `Instantiate`/`Normalise`/
+//! `InstantiateFull`, where upstream's `default ... = traverse` idiom is
+//! genuinely load-bearing.
+//!
+//! # Design call: reduction takes `&mut`, not `&`
+//!
+//! §2.4 item 2 says "In Rust the type system says it: reduction takes
+//! `&TCState`".  That cannot be literally true, because reduction *allocates*
+//! — every whnf step builds nodes, and they go in the scratch tier of the
+//! arena, which is a field of `TCState`.  Upstream's `ReduceM` gets away with
+//! an immutable snapshot only because GHC's allocator is global.
+//!
+//! So reduction takes `&mut Tc` like everything else, and the property §2.4
+//! wanted — "reduction may not mutate state" — is enforced differently: the
+//! backtrackable fields of `TCState` are private and reachable only through
+//! accessors that journal, and [`Tc::assert_no_state_mutation`] wraps a
+//! reducer call in a debug check that the journal did not grow.  That is a
+//! weaker guarantee than a borrow, and it is the honest one.
+//!
+//! # Design call: two things called "checkpoint"
+//!
+//! The design document uses the word for two unrelated objects, and conflating
+//! them is a real hazard, so they are named apart here:
+//!
+//! * [`UndoMark`](crate::monad::state::UndoMark) — the §2.3 undo-journal
+//!   token.  `O(1)` to take, `O(changes since)` to roll back.  This is the
+//!   backtracking mechanism.
+//! * [`CheckpointId`] — Agda's own `CheckpointId`, an identifier for a
+//!   *context* together with the substitution that maps terms from it into the
+//!   current context.  Nothing to do with backtracking.  §1.8 and §2.3 mention
+//!   it only as "an opaque handle"; see [`crate::monad::context`] for what it
+//!   actually costs upstream and what we do instead.
+
+use crate::syntax_internal::{Blocker, Persistent, QNameId, TermId, Type};
+use agda_syntax::common::{MetaId, Modality, ProblemId};
+use std::rc::Rc;
+
+pub use crate::monad::context::{CheckpointId, Context, ContextId};
+pub use crate::telescope::Teletype;
+
+/* -------------------------------------------------------------------------- */
+/* Handles for the cold side tables                                           */
+/* -------------------------------------------------------------------------- */
+
+macro_rules! side_handle {
+    ($(#[$m:meta])* $name:ident) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+        pub struct $name(pub u32);
+
+        impl $name {
+            #[inline]
+            #[must_use]
+            pub const fn index(self) -> u32 {
+                self.0
+            }
+        }
+    };
+}
+
+side_handle! {
+    /// An interned `Range`.  [`RangeId::NONE`] is `noRange`.
+    ///
+    /// Upstream's `Range` is 32 bytes and is embedded in every `MetaInfo`,
+    /// every `Closure` and every `Clause`.  §1.8 item 1 requires a closure to
+    /// be four 4-byte handles, so ranges are interned too.
+    RangeId
+}
+side_handle! {
+    /// An interned `ModuleName`.
+    ModuleId
+}
+side_handle! {
+    /// An interned `ScopeInfo`.  The scope tables live in `agda-syntax`; this
+    /// is the handle a closure stores instead of a whole `ScopeInfo`.
+    ScopeId
+}
+
+impl RangeId {
+    /// `noRange`.
+    pub const NONE: RangeId = RangeId(0);
+
+    #[inline]
+    #[must_use]
+    pub fn is_none(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// The result type of every type-checking function.
+///
+/// §2.5 requires `size_of::<TCErr>() == 32`, so this is 32 bytes for `T` up to
+/// 24 bytes — in particular `Result<TermId, TCErr>` and `Result<(), TCErr>`
+/// are 32 bytes and fit in two registers.
+pub type TCM<T> = Result<T, TCErr>;
+
+/* -------------------------------------------------------------------------- */
+/* Errors                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `TCErr`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `TypeError` and `IOException` constructors each carry a whole
+/// `TCState` (`tcErrState :: TCState`), so any caught-and-discarded error pins
+/// a version of the entire state — item 5 on §1.8's retention list.  Errors
+/// here carry ids only.  Two rules replace the snapshot:
+///
+/// * **The term arena is never rolled back.**  A rollback restores the meta
+///   store and the signature but leaves arena nodes in place (they become
+///   garbage, reclaimed at the next scratch reset or not at all in the
+///   persistent tier), so term ids inside an error stay readable.
+/// * **Fatal errors are formatted at the catch that will report them, before
+///   the rollback.**  [`try_speculative`] never formats, because it discards;
+///   the top-level declaration handler formats first, then rolls back.
+///
+/// `PatternErr` is thrown and caught in the innermost loop of conversion
+/// checking, so it must not allocate: it holds its [`Blocker`] inline, and
+/// `Blocker` is 24 bytes with the overwhelmingly common `UnblockOnMeta` using
+/// eight of them.
+#[derive(Clone, Debug)]
+pub enum TCErr {
+    /// An ordinary type error.  Boxed: upstream's `TypeError` has ~290
+    /// constructors and some of them are large.
+    TypeError(Box<TypeErrorData>),
+    /// A parse error propagated out of `agda-syntax`.
+    ParserError(Box<ParserErrorData>),
+    /// `GenericException`.
+    GenericException(Box<str>),
+    /// `IOException`.
+    IOException(Box<IoErrorData>),
+    /// Not an error: "I need more information".  The blocker says what would
+    /// unblock the computation.
+    ///
+    /// **This variant does not roll back state.**  See [`try_speculative`].
+    PatternErr(Blocker),
+    /// §6.1: arena or budget exhaustion, reported as an Agda error rather than
+    /// being OOM-killed.
+    OutOfMemory(Box<BudgetErrorData>),
+    /// §6.1: a recursion depth limit was hit.  A stack overflow is a SIGSEGV,
+    /// not an error message, so every deep recursion that is not already an
+    /// explicit machine counts depth in [`TCEnv::call_depth`] and returns this.
+    DepthExceeded(Box<DepthErrorData>),
+    /// A construct the port does not handle yet.  §8 risk 7: land primitives
+    /// incrementally behind a real error, never a panic.
+    NotImplemented(&'static str),
+}
+
+/// §2.5 requires 32 bytes, so that `Result<TermId, TCErr>` and
+/// `Result<(), TCErr>` fit in two registers.  **We come in at 24**: the
+/// largest variant is `PatternErr(Blocker)` at 24 bytes, and `Blocker`'s own
+/// discriminant has spare niches, so rustc packs `TCErr`'s tag into them for
+/// free.
+///
+/// The bound is written as `<= 32` rather than `== 24` on purpose: 32 is the
+/// budget the design document sets and the thing downstream code may rely on,
+/// and pinning the incidental 24 would turn "somebody added an error variant"
+/// into a spurious build failure.  If this fires, `Result<TermId, TCErr>` has
+/// stopped fitting in two registers and every function in the crate got
+/// slower.
+const _: () = assert!(std::mem::size_of::<TCErr>() <= 32);
+
+/// The payload of [`TCErr::TypeError`].
+///
+/// # What is deferred
+///
+/// Upstream's `TypeError` has ~290 constructors.  Porting them is Wave 4 work,
+/// one group per `Rules/*.hs` file, and each is mechanical once the error
+/// exists.  What is frozen here is the *envelope*: the call site, the range and
+/// the closure handles, so that adding a constructor never widens [`TCErr`].
+#[derive(Clone, Debug)]
+pub struct TypeErrorData {
+    /// Where we were: [`TCEnv::call`] flattened to ids.
+    pub call: Option<Rc<CallNode>>,
+    pub range: RangeId,
+    /// The context the error was raised in, so the message can be printed
+    /// against it without pinning a `TCState`.
+    pub context: ContextId,
+    pub checkpoint: CheckpointId,
+    pub kind: TypeError,
+}
+
+/// `TypeError`.  A deliberately small starting set; see [`TypeErrorData`].
+#[derive(Clone, Debug)]
+pub enum TypeError {
+    /// `UnequalTerms`.
+    UnequalTerms {
+        cmp: Comparison,
+        lhs: Persistent<TermId>,
+        rhs: Persistent<TermId>,
+        ty: Option<Persistent<Type>>,
+    },
+    /// `UnequalSorts`.
+    UnequalSorts(Persistent<TermId>, Persistent<TermId>),
+    /// `ShouldBePi`.
+    ShouldBePi(Persistent<Type>),
+    /// `ShouldBeASort`.
+    ShouldBeASort(Persistent<Type>),
+    /// `NotInScope` and friends, kept as a name for now.
+    NoSuchName(QNameId),
+    /// `UnsolvedMetaVariables`.
+    UnsolvedMetas(Box<[MetaId]>),
+    /// `UnsolvedConstraints`.
+    UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
+    /// `GenericError`.
+    GenericError(Box<str>),
+    /// `__IMPOSSIBLE__` reached.  Carries the source location, which
+    /// `#[track_caller]` supplies.
+    Impossible(&'static std::panic::Location<'static>),
+}
+
+/// `ParseError`, as it crosses the crate boundary.
+#[derive(Clone, Debug)]
+pub struct ParserErrorData {
+    pub range: RangeId,
+    pub message: Box<str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct IoErrorData {
+    pub path: Box<str>,
+    pub message: Box<str>,
+}
+
+/// §6.1: which arena ran out, and what the budget was.
+#[derive(Clone, Debug)]
+pub struct BudgetErrorData {
+    pub what: &'static str,
+    pub budget: u64,
+    /// The goal we were checking, so the message can say
+    /// "out of memory while checking `<goal>`".
+    pub call: Option<Rc<CallNode>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DepthErrorData {
+    pub what: &'static str,
+    pub limit: u32,
+    pub call: Option<Rc<CallNode>>,
+}
+
+/// `Comparison`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Comparison {
+    CmpEq,
+    CmpLeq,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Closures                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `Closure a`: a value together with the environment it makes sense in.
+///
+/// # Deviation from the Haskell original
+///
+/// This is item 1 on §1.8's retention list, and "the single most important
+/// item".  Upstream:
+///
+/// ```haskell
+/// data Closure a = Closure { clSignature :: Signature, clEnv :: TCEnv
+///                          , clScope :: ScopeInfo, clModuleCheckpoints :: ModuleCheckpoints
+///                          , clValue :: a }
+/// ```
+///
+/// Every `MetaVariable` holds one and every `ProblemConstraint` holds one.
+/// With 10^5 live metas that is 10^5 pinned *versions* of the signature:
+/// structurally shared, but every superseded delta retained and
+/// unreclaimable.
+///
+/// Here a closure is four 4-byte handles into shared, append-only tables plus
+/// the value.  **It pins nothing.**
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Closure<A> {
+    pub context: ContextId,
+    pub checkpoint: CheckpointId,
+    pub scope: ScopeId,
+    pub range: RangeId,
+    pub value: A,
+}
+
+/* -------------------------------------------------------------------------- */
+/* The call stack                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// `envCall`, as an `Rc`-linked list of ids.
+///
+/// §6.1 item 4: a live call stack is what lets an out-of-memory or
+/// depth-exceeded error *name the goal*.  Keeping it as ids means it costs a
+/// refcount bump per entry and pins nothing.
+#[derive(Clone, Debug)]
+pub struct CallNode {
+    pub call: Call,
+    pub range: RangeId,
+    pub parent: Option<Rc<CallNode>>,
+}
+
+/// `Call`: what the checker is doing.  A starting subset of upstream's ~25
+/// constructors; it grows with the Wave 4 rules.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Call {
+    CheckClause(QNameId, u32),
+    CheckRHS,
+    CheckExpr,
+    CheckDataDef(QNameId),
+    CheckRecDef(QNameId),
+    CheckConstructor(QNameId),
+    CheckFunDefCall(QNameId),
+    CheckTargetType,
+    IsTypeCall,
+    InferVar,
+    InferDef(QNameId),
+    CheckArguments,
+    ScopeCheckDeclaration,
+    ModuleContents,
+    SetRange,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reduction permissions                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `AllowedReductions`.  §4.4.
+///
+/// Hand-rolled rather than using the `bitflags` crate: `agda-tc` has no such
+/// dependency and this is twenty lines.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AllowedReductions(pub u16);
+
+impl AllowedReductions {
+    pub const PROJECTION: AllowedReductions = AllowedReductions(1);
+    pub const INLINE: AllowedReductions = AllowedReductions(2);
+    pub const COPATTERN: AllowedReductions = AllowedReductions(4);
+    pub const FUNCTION: AllowedReductions = AllowedReductions(8);
+    pub const RECURSIVE: AllowedReductions = AllowedReductions(16);
+    pub const LEVEL: AllowedReductions = AllowedReductions(32);
+    pub const TYPE_LEVEL: AllowedReductions = AllowedReductions(64);
+    pub const UNCONFIRMED: AllowedReductions = AllowedReductions(128);
+    pub const NON_TERMINATING: AllowedReductions = AllowedReductions(256);
+
+    /// `allReductions`: everything except the two unsafe ones, matching
+    /// upstream's default.
+    pub const ALL: AllowedReductions = AllowedReductions(1 + 2 + 4 + 8 + 16 + 32 + 64);
+    pub const NONE: AllowedReductions = AllowedReductions(0);
+
+    #[inline]
+    pub const fn contains(self, f: AllowedReductions) -> bool {
+        self.0 & f.0 == f.0
+    }
+    #[inline]
+    pub const fn union(self, f: AllowedReductions) -> AllowedReductions {
+        AllowedReductions(self.0 | f.0)
+    }
+    #[inline]
+    pub const fn without(self, f: AllowedReductions) -> AllowedReductions {
+        AllowedReductions(self.0 & !f.0)
+    }
+}
+
+/// `ReduceDefs`.  §4.4.  `Arc` rather than `Rc` only because the same set is
+/// shared by every clone of the environment; it is never sent across threads.
+#[derive(Clone, Debug, Default)]
+pub enum ReduceDefs {
+    #[default]
+    Everything,
+    OnlyReduceDefs(Rc<rustc_hash::FxHashSet<QNameId>>),
+    DontReduceDefs(Rc<rustc_hash::FxHashSet<QNameId>>),
+}
+
+/* -------------------------------------------------------------------------- */
+/* The environment                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// `TCEnv`'s boolean fields, packed.
+///
+/// §2.2: upstream's `TCEnv` has 53 fields, roughly 20 of them `Bool`, and both
+/// upstream (#8473) and Mikan pack them into a `Flags64`.  We do the same, so
+/// that `TCEnv` stays memcpy-cloneable.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct EnvFlags(pub u64);
+
+macro_rules! env_flags {
+    ($($(#[$m:meta])* $get:ident / $set:ident = $bit:expr;)*) => {
+        impl EnvFlags {
+            $(
+                $(#[$m])*
+                #[inline]
+                pub const fn $get(self) -> bool {
+                    self.0 & (1u64 << $bit) != 0
+                }
+                $(#[$m])*
+                #[inline]
+                pub fn $set(&mut self, b: bool) {
+                    if b {
+                        self.0 |= 1u64 << $bit;
+                    } else {
+                        self.0 &= !(1u64 << $bit);
+                    }
+                }
+            )*
+        }
+    };
+}
+
+env_flags! {
+    /// `envAbstractMode` is not a bool; this is `envMakeCase`.
+    make_case / set_make_case = 0;
+    /// `envSolvingConstraints`: are we currently in the constraint solver?
+    solving_constraints / set_solving_constraints = 1;
+    /// `envCheckingWhere`.
+    checking_where / set_checking_where = 2;
+    /// `envAssignMetas`: may `assign` solve metas, or must it postpone?
+    assign_metas / set_assign_metas = 3;
+    /// `envSimplification`.
+    simplification / set_simplification = 4;
+    /// `envAllowDestructiveUpdate`.
+    allow_destructive_update / set_allow_destructive_update = 5;
+    /// `envExpandLast`: expand trailing implicit arguments?
+    expand_last / set_expand_last = 6;
+    /// `envInsideDotPattern`.
+    inside_dot_pattern / set_inside_dot_pattern = 7;
+    /// `envCompareBlocked`.
+    compare_blocked / set_compare_blocked = 8;
+    /// `envPrintDomainFreePi`.
+    print_domain_free_pi / set_print_domain_free_pi = 9;
+    /// `envPrintMetasBare`.
+    print_metas_bare / set_print_metas_bare = 10;
+    /// `envInsideCase`.
+    inside_case / set_inside_case = 11;
+    /// `envIsDebugPrinting`: guards the debug machinery against recursion.
+    is_debug_printing / set_is_debug_printing = 12;
+    /// `envSyntacticEqualityFuel` is exhausted.
+    no_syntactic_equality / set_no_syntactic_equality = 13;
+    /// `envActiveBackendName` is set (the name itself is cold).
+    has_active_backend / set_has_active_backend = 14;
+    /// `envCurrentlyElaborating`.
+    currently_elaborating / set_currently_elaborating = 15;
+    /// `envFoldLetBindings`.
+    fold_let_bindings / set_fold_let_bindings = 16;
+    /// `envInjectivityDepth` has been exhausted.
+    no_injectivity / set_no_injectivity = 17;
+}
+
+/// The cold half of `TCEnv`.
+///
+/// §2.2, following Mikan's hot/cold split: everything read once per
+/// declaration rather than once per reduction step lives behind one `Rc`, so
+/// that cloning the environment is a memcpy plus one refcount bump.
+///
+/// # What is deferred
+///
+/// Upstream has 53 `TCEnv` fields.  The ones here are the ones something in
+/// Waves 1–3 reads.  Options (`envPragmaOptions` etc.), highlighting, the
+/// backend name and the interactive-mode fields are Wave 4 additions and go
+/// here, not in the hot struct.
+#[derive(Clone, Debug, Default)]
+pub struct ColdEnv {
+    /// `envModuleNestingLevel`.
+    pub module_nesting_level: u32,
+    /// `envCurrentModule`.
+    pub current_module: Option<ModuleId>,
+    /// `envMutualBlock`.
+    pub mutual_block: Option<crate::monad::state::MutualId>,
+    /// `envRange` and `envHighlightingRange`.
+    pub range: RangeId,
+    pub highlighting_range: RangeId,
+    /// `envModality`.
+    pub modality: Modality,
+    /// `envAbstractMode`.
+    pub abstract_mode: AbstractMode,
+    /// `envReduceDefs`.
+    pub reduce_defs: ReduceDefs,
+    /// `envInjectivityDepth`.
+    pub injectivity_depth: u32,
+    /// `envSyntacticEqualityFuel`: `None` means unlimited.
+    pub syntactic_equality_fuel: Option<u32>,
+    /// `envCheckingWhere`'s associated name, if any.
+    pub anonymous_module: Option<ModuleId>,
+}
+
+/// `AbstractMode`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum AbstractMode {
+    /// Abstract definitions cannot be reduced.
+    #[default]
+    AbstractMode,
+    /// Abstract definitions can be reduced.
+    ConcreteMode,
+    /// Abstract definitions are treated as their own type.
+    IgnoreAbstractMode,
+}
+
+/// `TCEnv`: the reader half of `TCM`.
+///
+/// Cloned on every `localTC`, so it must stay small and memcpy-cheap.  §2.2
+/// budgets ~96 bytes; the assertion below pins it.
+#[derive(Clone, Debug)]
+pub struct TCEnv {
+    /// `envContext`.  The one field that must not be a plain memcpy of a
+    /// vector: it grows under every binder.  See [`Context`] — an `Rc`-linked
+    /// persistent stack, so `add_context` is O(1) and `clone` is a refcount
+    /// bump.
+    pub context: Context,
+    /// `envCurrentCheckpoint`.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream also carries `envCheckpoints :: Map CheckpointId Substitution`
+    /// *in the environment*, and re-substitutes all of it on every new
+    /// checkpoint.  Here the checkpoint tree lives in `TCState` (it is
+    /// monotone) and stores each substitution relative to its parent, so the
+    /// environment needs only the current id.  See
+    /// [`crate::monad::context::Checkpoints`] for why.
+    pub current_checkpoint: CheckpointId,
+    /// `envAllowedReductions`.
+    pub allowed_reductions: AllowedReductions,
+    /// §6.1 item 3: the depth counter that turns an unbounded recursion into
+    /// [`TCErr::DepthExceeded`] rather than a SIGSEGV.
+    pub call_depth: u16,
+    pub flags: EnvFlags,
+    /// `envActiveProblems`.
+    pub active_problems: Option<Rc<Box<[ProblemId]>>>,
+    /// `envLetBindings`.
+    pub let_bindings: Option<Rc<LetBindings>>,
+    /// `envCall`: what we are doing, for error messages.
+    pub call: Option<Rc<CallNode>>,
+    pub cold: Rc<ColdEnv>,
+}
+
+/// `envLetBindings`.
+#[derive(Clone, Debug, Default)]
+pub struct LetBindings {
+    pub bindings: Vec<(QNameId, Persistent<TermId>, Persistent<Type>)>,
+}
+
+impl Default for TCEnv {
+    fn default() -> Self {
+        TCEnv {
+            context: Context::empty(),
+            current_checkpoint: CheckpointId::ROOT,
+            allowed_reductions: AllowedReductions::ALL,
+            call_depth: 0,
+            flags: {
+                let mut f = EnvFlags::default();
+                // Upstream's defaults: `envAssignMetas = True`,
+                // `envExpandLast = ExpandLast`, `envFoldLetBindings = True`.
+                f.set_assign_metas(true);
+                f.set_expand_last(true);
+                f.set_fold_let_bindings(true);
+                f
+            },
+            active_problems: None,
+            let_bindings: None,
+            call: None,
+            cold: Rc::new(ColdEnv::default()),
+        }
+    }
+}
+
+/// §2.2 budgets ~96 bytes for the environment.  If this fires, something was
+/// added to the hot struct that belongs in [`ColdEnv`].
+const _: () = assert!(std::mem::size_of::<TCEnv>() <= 96);
+
+/* -------------------------------------------------------------------------- */
+/* The monad carrier                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// The `TCM` carrier: mutable state plus a by-value environment.
+///
+/// §2.2.  The convention every function in the crate follows is
+///
+/// ```text
+/// pub fn check_expr(tc: &mut Tc<'_>, e: ExprId, t: Type) -> TCM<TermId>
+/// ```
+///
+/// `tc` first, then arguments, `TCM<_>` out.  No traits, no generics over the
+/// monad, no `impl MonadTCM`.
+pub struct Tc<'a> {
+    pub st: &'a mut crate::monad::state::TCState,
+    /// By value: `Clone` is a ~88-byte memcpy plus a few refcount bumps.
+    pub env: TCEnv,
+}
+
+impl<'a> Tc<'a> {
+    pub fn new(st: &'a mut crate::monad::state::TCState) -> Tc<'a> {
+        Tc {
+            st,
+            env: TCEnv::default(),
+        }
+    }
+
+    /// `localTC f m`: run `k` with a modified environment.
+    ///
+    /// The environment is restored on both `Ok` and `Err`.  It is *not*
+    /// restored on an unwind, which is fine and deliberate: the release
+    /// profile is `panic = "abort"` (see the workspace `Cargo.toml`), so a
+    /// panic never resumes.
+    pub fn scoped<R>(&mut self, f: impl FnOnce(&mut TCEnv), k: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = self.env.clone();
+        f(&mut self.env);
+        let r = k(self);
+        self.env = saved;
+        r
+    }
+
+    /// `localTC` for a single flag.
+    pub fn with_flag<R>(
+        &mut self,
+        set: impl FnOnce(&mut EnvFlags, bool),
+        b: bool,
+        k: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.scoped(|e| set(&mut e.flags, b), k)
+    }
+
+    /// `traceCall`: push a call frame, for error messages and the §6.1 goal
+    /// naming, and check the depth limit while we are here.
+    pub fn trace_call<R>(&mut self, call: Call, k: impl FnOnce(&mut Self) -> TCM<R>) -> TCM<R> {
+        if self.env.call_depth as u32 >= self.st.depth_limit() {
+            return Err(TCErr::DepthExceeded(Box::new(DepthErrorData {
+                what: "type-checker call stack",
+                limit: self.st.depth_limit(),
+                call: self.env.call.clone(),
+            })));
+        }
+        let range = self.env.cold.range;
+        self.scoped(
+            |e| {
+                e.call = Some(Rc::new(CallNode {
+                    call,
+                    range,
+                    parent: e.call.take(),
+                }));
+                e.call_depth += 1;
+            },
+            k,
+        )
+    }
+
+    /// Run `k` and assert in debug builds that it did not mutate any
+    /// backtrackable state.
+    ///
+    /// This is the replacement for upstream's `ReduceM` being a pure reader
+    /// over an immutable snapshot; see the module-level design call.  Wrap
+    /// reducer entry points in it.
+    pub fn assert_no_state_mutation<R>(&mut self, k: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.st.journal_len();
+        let r = k(self);
+        debug_assert_eq!(
+            before,
+            self.st.journal_len(),
+            "a function declared free of state mutation journaled an undo record"
+        );
+        r
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Speculation                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `tryConversion` / `speculateMetas`: run `f`, and undo its state changes if
+/// it fails.
+///
+/// # The `PatternErr` asymmetry is deliberate.  Do not "fix" it.
+///
+/// Upstream's `catchError` explicitly does **not** roll back on `PatternErr`:
+///
+/// ```haskell
+/// catchError m h = TCM $ \ r e -> do
+///     oldState <- liftIO $ Strict.readIORef r
+///     unTCM m r e `catchIO` \err -> do
+///       case err of
+///         PatternErr{} -> return ()          -- NOTE: no rollback for PatternErr
+///         _            -> ...restore...
+/// ```
+///
+/// This is load-bearing in two places:
+///
+/// * `attemptPruning` commits its pruning side effects and *then* throws
+///   `PatternErr`.  Rolling back would throw the pruning away.
+/// * `compareMetas` relies on the first assignment attempt's pruning surviving
+///   into the second, which is why it re-checks `isInstantiatedMeta`
+///   (Agda issue **#2978**).
+///
+/// There is a comment in upstream's `Base.hs` recording that restoring state on
+/// pattern violations cost **+20% on the standard library**.  §8 ranks
+/// "the `PatternErr`-does-not-roll-back asymmetry gets cleaned up" as risk 4.
+///
+/// So: `Err(PatternErr)` keeps the state and returns `None`; any other error
+/// rolls back and returns `None`; success commits.
+pub fn try_speculative<T>(
+    tc: &mut Tc<'_>,
+    f: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+) -> Option<T> {
+    let mark = tc.st.undo_mark();
+    match f(tc) {
+        Ok(v) => {
+            tc.st.commit(mark);
+            Some(v)
+        }
+        Err(TCErr::PatternErr(_)) => {
+            // Deliberately no rollback.  See the doc comment: issue #2978 and
+            // the +20% measurement.
+            tc.st.commit(mark);
+            None
+        }
+        Err(_) => {
+            tc.st.rollback(mark);
+            None
+        }
+    }
+}
+
+/// `catchPatternErr`: handle a blocked computation.
+///
+/// Upstream uses `catchError_`, which **never rolls back at all**.  There is
+/// therefore no mark taken here, and that is the whole point of having this as
+/// a separate combinator from [`try_speculative`]: the two are not
+/// interchangeable.
+pub fn catch_pattern_err<T>(
+    tc: &mut Tc<'_>,
+    f: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+    h: impl FnOnce(&mut Tc<'_>, Blocker) -> TCM<T>,
+) -> TCM<T> {
+    match f(tc) {
+        Err(TCErr::PatternErr(b)) => h(tc, b),
+        other => other,
+    }
+}
+
+/// `localTCStateSavingWarnings`: roll back, but keep the warnings the
+/// discarded computation produced.
+///
+/// §2.3 lists `stPostTCWarnings` as "restored-then-reapplied" — upstream has an
+/// explicit combinator for it, because a speculative branch that fails still
+/// wants to report what it noticed.
+pub fn try_speculative_keeping_warnings<T>(
+    tc: &mut Tc<'_>,
+    f: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+) -> Option<T> {
+    let mark = tc.st.undo_mark();
+    let warnings_before = tc.st.warning_count();
+    match f(tc) {
+        Ok(v) => {
+            tc.st.commit(mark);
+            Some(v)
+        }
+        Err(TCErr::PatternErr(_)) => {
+            tc.st.commit(mark);
+            None
+        }
+        Err(_) => {
+            let kept = tc.st.take_warnings_since(warnings_before);
+            tc.st.rollback(mark);
+            tc.st.reapply_warnings(kept);
+            None
+        }
+    }
+}
+
+/// `__IMPOSSIBLE__`.
+#[track_caller]
+pub fn impossible<T>() -> TCM<T> {
+    Err(TCErr::TypeError(Box::new(TypeErrorData {
+        call: None,
+        range: RangeId::NONE,
+        context: ContextId::EMPTY,
+        checkpoint: CheckpointId::ROOT,
+        kind: TypeError::Impossible(std::panic::Location::caller()),
+    })))
+}
+
+/// `patternViolation`: "I need more information", the reducer's and the
+/// unifier's only channel for blocking.
+pub fn pattern_violation<T>(b: Blocker) -> TCM<T> {
+    Err(TCErr::PatternErr(b))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Metavariables                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `Judgement`: what a metavariable is.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Judgement {
+    /// `HasType`: `?x : A`.
+    HasType {
+        cmp: Comparison,
+        /// `jMetaType`.  A [`Teletype`], not a `Type` — see there.
+        ty: Teletype,
+    },
+    /// `IsSort`: `?x` is a sort, with `jMetaType` its type.
+    IsSort { ty: Teletype },
+}
+
+/// `Frozen`: may this meta still be solved?
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Frozen {
+    #[default]
+    Instantiable,
+    Frozen,
+}
+
+/// `MetaKind`, upstream's `MetaInstantiation`-carried classification.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MetaKind {
+    Normal,
+    /// An instance argument still looking for a candidate.
+    Instance,
+    /// A meta standing for a sort.
+    Sort,
+}
+
+/// `MetaInstantiation`.
+#[derive(Clone, PartialEq, Debug)]
+pub enum MetaInstantiation {
+    /// `OpenMeta`.
+    OpenMeta(MetaKind),
+    /// `InstV`: solved.  The payload is the (telescope, body) pair upstream
+    /// calls `Instantiation`; see [`crate::monad::state::MetaStore::instantiate`]
+    /// for why it is not a closed lambda.
+    InstV(crate::monad::state::InstantiationId),
+    /// `BlockedConst`.
+    BlockedConst(Persistent<TermId>),
+    /// `PostponedTypeCheckingProblem`.
+    PostponedTypeCheckingProblem(crate::monad::state::ProblemClosureId),
+}
+
+impl MetaInstantiation {
+    /// `isOpenMeta`.
+    pub fn is_open(&self) -> bool {
+        matches!(
+            self,
+            MetaInstantiation::OpenMeta(_) | MetaInstantiation::BlockedConst(_)
+        )
+    }
+}
+
+/// `MetaVariable`.  §3.1 targets 48 bytes or less.
+///
+/// # Deviation from the Haskell original
+///
+/// * `mvInfo.miClosRange` is the [`Closure`] disaster of §1.8; here `info` is
+///   four handles.
+/// * `mvListeners` is gone entirely.  Upstream's `Listener` is
+///   `EtaExpand MetaId | CheckConstraint Nat ProblemConstraint`, and both are
+///   expressible as entries in the constraint wake-up index (§3.3) — where
+///   they also stop accumulating silent duplicates, which they do upstream
+///   because `Eq`/`Ord` on `Listener` ignore the embedded constraint.
+/// * `mvPermutation` and the name suggestion are absent on the overwhelming
+///   majority of metas, so they live in a side table behind `aux`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct MetaVariable {
+    pub info: MetaInfo,
+    pub judgement: Judgement,
+    pub instantiation: MetaInstantiation,
+    pub priority: i16,
+    pub frozen: Frozen,
+    pub kind: MetaKind,
+    pub twin: Option<MetaId>,
+    /// `0` = none: the permutation and the name suggestion, in a side table.
+    pub aux: MetaAuxId,
+}
+
+/// `MetaInfo`, with the closure replaced by handles.
+// Not `Copy`: `agda_syntax::common::Modality` is a four-field record with no
+// `Copy` impl.  A `MetaInfo` is written once at meta creation and read on the
+// error path, so cloning it is not on any hot path.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MetaInfo {
+    pub context: ContextId,
+    pub checkpoint: CheckpointId,
+    pub scope: ScopeId,
+    pub range: RangeId,
+    pub modality: Modality,
+    /// `miGeneralizable`.
+    pub generalizable: bool,
+}
+
+/// Handle into the meta side table.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct MetaAuxId(pub u32);
+
+impl MetaAuxId {
+    pub const NONE: MetaAuxId = MetaAuxId(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// §2.5's budget is 32 bytes so that `Result<_, TCErr>` fits in two
+    /// registers; `PatternErr` is thrown and caught in the innermost loop of
+    /// conversion checking and must not allocate.
+    #[test]
+    fn tc_err_is_two_registers() {
+        assert!(
+            std::mem::size_of::<TCErr>() <= 32,
+            "TCErr is {} bytes; box a payload",
+            std::mem::size_of::<TCErr>()
+        );
+        assert!(std::mem::size_of::<TCM<()>>() <= 32);
+        assert!(std::mem::size_of::<TCM<TermId>>() <= 32);
+        // `PatternErr` holds its blocker inline, so throwing one is free.
+        assert!(std::mem::size_of::<Blocker>() <= 24);
+    }
+
+    #[test]
+    fn env_is_memcpy_cheap() {
+        assert!(
+            std::mem::size_of::<TCEnv>() <= 96,
+            "TCEnv is {} bytes; move something into ColdEnv",
+            std::mem::size_of::<TCEnv>()
+        );
+    }
+
+    #[test]
+    fn env_flags_are_independent() {
+        let mut f = EnvFlags::default();
+        assert!(!f.solving_constraints());
+        f.set_solving_constraints(true);
+        f.set_inside_case(true);
+        assert!(f.solving_constraints() && f.inside_case());
+        f.set_solving_constraints(false);
+        assert!(!f.solving_constraints() && f.inside_case());
+    }
+
+    #[test]
+    fn allowed_reductions_is_a_lattice() {
+        let a = AllowedReductions::FUNCTION.union(AllowedReductions::PROJECTION);
+        assert!(a.contains(AllowedReductions::FUNCTION));
+        assert!(!a.contains(AllowedReductions::LEVEL));
+        assert!(!a
+            .without(AllowedReductions::FUNCTION)
+            .contains(AllowedReductions::FUNCTION));
+        assert!(AllowedReductions::ALL.contains(AllowedReductions::RECURSIVE));
+        assert!(
+            !AllowedReductions::ALL.contains(AllowedReductions::NON_TERMINATING),
+            "allReductions excludes the unsafe ones, as upstream"
+        );
+    }
+
+    #[test]
+    fn teletype_is_unpacked_by_construction() {
+        use crate::syntax_internal::{Terms, Tier, Univ};
+        let mut terms = Terms::new();
+        let l = terms.closed_level(Tier::Persistent, 0);
+        let sort = terms.univ_sort(Tier::Persistent, Univ::UType, l);
+        let term = terms.sort_term(Tier::Persistent, sort);
+        let ty = Type { sort, term };
+        let t = Teletype::plain(ty);
+        assert!(t.is_plain());
+        assert_eq!(t.ty, ty);
+        assert_eq!(t.arity(), 0);
+    }
+
+    /// `Closure` must be four handles plus the value — §1.8 item 1, "the
+    /// single most important item" on the retention list.  Upstream's carries
+    /// a whole `Signature`, `TCEnv` and `ScopeInfo`.
+    #[test]
+    fn a_closure_is_four_handles() {
+        assert_eq!(
+            std::mem::size_of::<Closure<()>>(),
+            16,
+            "a Closure must pin nothing but four 4-byte ids"
+        );
+    }
+}

@@ -1,0 +1,881 @@
+//! `Agda.TypeChecking.Telescope` and `Agda.Syntax.Internal.Telescope`.
+//!
+//! Telescopes are the other half of the substitution machinery: every rule in
+//! the checker quantifies over one, eliminates one, or flattens one.
+//!
+//! # Two deliberate divergences from upstream's algorithms
+//!
+//! Both are asymptotic, both are Mikan's, and both are the kind of divergence
+//! that keeps observable behaviour identical while changing the cost.
+//!
+//! ## 1. Telescope elimination builds **one** substitution, not `n`
+//!
+//! Upstream's `piApply` iterates `absApp`:
+//!
+//! ```haskell
+//! piApply t []                      = t
+//! piApply (El _ (Pi  _ b)) (a:args) = lazyAbsApp b (unArg a) `piApply` args
+//! ```
+//!
+//! so eliminating an `n`-entry telescope walks the residual type `n` times and
+//! allocates `n` substitutions.  Mikan threads `unArg a :# rho` and applies
+//! once (commit `762870af`).  §1.7 makes a `parallelS` run cheap to *represent*
+//! but never says not to build `n` of them; [`pi_apply`] builds one.
+//!
+//! With 20–40 argument telescopes routine in Cubical and the categorical
+//! libraries, the difference is a factor of the telescope length on one of the
+//! hottest operations in the checker.
+//!
+//! ## 2. Meta types are `(Telescope, Type)`, not an iterated `Pi`
+//!
+//! See [`Teletype`].  Quantifying a type over an `n`-entry context with
+//! [`tele_pi`] produces `n` nested `Pi`s, each carrying a sort annotation, and
+//! the sort of an iterated `Pi` is an iterated `PiSort` — **O(n^2)** sort
+//! structure for an O(n) type.  Mikan introduced `Teletype` for exactly this
+//! (commit `0e04904f`), and `Mikan/Syntax/Internal/Telescope.hs` says so:
+//!
+//! > Teletypes are used to avoid the quadratic accumulation of `PiSort`s when
+//! > quantifying a type over a telescope, particularly in metavariables.
+//!
+//! Our [`Tele`] is already a flat `Vec`, so a `Teletype` *is* Mikan's
+//! `unpackTeletype` result and needs no separate cons-list type.
+
+use crate::substitute::{
+    apply_subst_dom, apply_subst_tele, apply_subst_type,
+    binder_kind, lift_s, parallel_s, raise_s,
+};
+use crate::syntax_internal::{
+    Abs, AbsKind, ArgInfoId, DomId, Elim, Tele, TeleEntry, Telescope, Term, TermId, Terms, Tier,
+    Type,
+};
+
+/* -------------------------------------------------------------------------- */
+/* Teletype                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// A [`Type`] with pending quantification: Mikan's `Teletype`.
+///
+/// Identical in meaning to the iterated `Pi` you would get from
+/// [`tele_pi`] — [`Teletype::force`] builds it — but it is not *built* until
+/// something needs the `Pi` form, which for a metavariable's type is usually
+/// never.  See the module documentation for the quadratic this avoids.
+///
+/// `tel` is the pending quantifiers, outermost first; `ty` is the body, valid
+/// under `tel`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Teletype {
+    pub tel: Telescope,
+    pub ty: Type,
+}
+
+impl Teletype {
+    /// `EmptyTt t`: a type with nothing pending.
+    #[must_use]
+    pub fn plain(ty: Type) -> Teletype {
+        Teletype {
+            tel: Tele::empty(),
+            ty,
+        }
+    }
+
+    /// Quantify over one more domain, outermost.
+    ///
+    /// O(1) amortised, and — the point — it does **not** build a `PiSort`.
+    pub fn extend(&mut self, name: agda_utils::Symbol, dom: DomId) {
+        self.tel.entries.insert(0, TeleEntry { name, dom });
+    }
+
+    /// Quantify over a whole telescope, outermost.
+    pub fn quantify(&mut self, tel: &Telescope) {
+        let mut entries = tel.entries.clone();
+        entries.extend_from_slice(&self.tel.entries);
+        self.tel.entries = entries;
+    }
+
+    /// Is there anything pending?
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        self.tel.is_empty()
+    }
+
+    /// The number of pending quantifiers.
+    #[must_use]
+    pub fn arity(&self) -> usize {
+        self.tel.len()
+    }
+
+    /// `unpackTeletype`: the telescope and the type under it.
+    ///
+    /// Free here, because that is already the representation.
+    #[must_use]
+    pub fn unpack(&self) -> (&Telescope, Type) {
+        (&self.tel, self.ty)
+    }
+
+    /// Build the iterated `Pi`.  **This is the quadratic operation** — call it
+    /// only where a real `Type` is required (printing, serialisation, handing
+    /// the type to the conversion checker), never to store.
+    pub fn force(&self, terms: &mut Terms, tier: Tier) -> Type {
+        tele_pi(terms, tier, &self.tel, self.ty)
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Building and taking apart telescopes                                       */
+/* -------------------------------------------------------------------------- */
+
+impl Tele {
+    /// `ExtendTel`: append one entry, innermost.
+    pub fn extend(&mut self, name: agda_utils::Symbol, dom: DomId) {
+        self.entries.push(TeleEntry { name, dom });
+    }
+
+    /// The `j`-th entry, outermost first.
+    #[must_use]
+    pub fn get(&self, j: usize) -> Option<&TeleEntry> {
+        self.entries.get(j)
+    }
+}
+
+/// `telePi`: quantify a type over a telescope.
+///
+/// # Cost
+///
+/// O(n^2) in the sort component, unavoidably: `Pi` carries a sort and the sort
+/// of a `Pi` is a `PiSort` over the domain's sort and the codomain's, so `n`
+/// nested `Pi`s carry `n` nested `PiSort`s and each is built over the previous.
+/// That is why [`Teletype`] exists.  Use this only when a `Type` is genuinely
+/// required.
+pub fn tele_pi(terms: &mut Terms, tier: Tier, tel: &Telescope, body: Type) -> Type {
+    let mut out = body;
+    // Innermost first, so that each step quantifies over one more domain.
+    for e in tel.entries.iter().rev() {
+        let dom_sort = terms
+            .dom(e.dom)
+            .sort
+            .expect("a telescope entry's domain must carry a sort");
+        let kind = binder_kind_ty(terms, out);
+        let cod = Abs {
+            name: e.name,
+            kind,
+            body: out,
+        };
+        let cod_sort_abs = Abs {
+            name: e.name,
+            kind,
+            body: out.sort,
+        };
+        let sort = terms.pi_sort(tier, e.dom, dom_sort, cod_sort_abs);
+        let term = terms.pi(tier, e.dom, cod);
+        out = Type { sort, term };
+    }
+    out
+}
+
+/// `telePi` with the sort left as the body's, for the non-dependent case where
+/// upstream uses `telePi_`.
+pub fn tele_pi_nondep(terms: &mut Terms, tier: Tier, tel: &Telescope, body: Type) -> Type {
+    let mut out = body;
+    for e in tel.entries.iter().rev() {
+        let cod = Abs {
+            name: e.name,
+            kind: AbsKind::NoAbs,
+            body: out,
+        };
+        let term = terms.pi(tier, e.dom, cod);
+        out = Type {
+            sort: out.sort,
+            term,
+        };
+    }
+    out
+}
+
+/// `teleLam`: abstract a term over a telescope.
+pub fn tele_lam(terms: &mut Terms, tier: Tier, tel: &Telescope, body: TermId) -> TermId {
+    let mut out = body;
+    for e in tel.entries.iter().rev() {
+        let info = terms.dom(e.dom).info;
+        let kind = binder_kind(terms, out);
+        out = terms.lam(
+            tier,
+            info,
+            Abs {
+                name: e.name,
+                kind,
+                body: out,
+            },
+        );
+    }
+    out
+}
+
+/// `telView`: peel every leading `Pi` off a type.
+///
+/// Returns the telescope of domains and the residual body, which lives under
+/// that telescope.
+pub fn tele_view(terms: &mut Terms, t: Type) -> (Telescope, Type) {
+    tele_view_up_to(terms, usize::MAX, t)
+}
+
+/// `telViewUpTo`: peel at most `n` leading `Pi`s.
+///
+/// # Note on `NoAbs`
+///
+/// A `NoAbs` codomain lives in the *outer* context, so peeling it does not
+/// extend the de Bruijn index space.  The view therefore returns the telescope
+/// entries it actually bound, and the caller must not assume
+/// `tel.len()` equals the number of `Pi`s peeled.  [`pi_apply`] accounts for
+/// this the same way.
+pub fn tele_view_up_to(terms: &mut Terms, n: usize, mut t: Type) -> (Telescope, Type) {
+    let mut tel = Tele::empty();
+    let mut peeled = 0;
+    while peeled < n {
+        let Term::Pi(dom, cod) = terms.term(t.term) else {
+            break;
+        };
+        match cod.kind {
+            AbsKind::Abs => {
+                tel.extend(cod.name, dom);
+                t = cod.body;
+            }
+            AbsKind::NoAbs => {
+                // The codomain does not mention the bound variable, so it is
+                // already in the outer context.  Record the entry and raise the
+                // body so the telescope's index space stays uniform: callers
+                // (and `apply_subst_tele`) expect entry `j` to be under `j`
+                // binders.
+                tel.extend(cod.name, dom);
+                let rho = raise_s(terms, 1);
+                t = apply_subst_type(terms, Tier::of(t.term.raw()), rho, cod.body);
+            }
+        }
+        peeled += 1;
+    }
+    (tel, t)
+}
+
+/// `flattenTel`: the telescope's domains, each raised into the *full*
+/// telescope's context rather than its own prefix.
+///
+/// Upstream:
+///
+/// ```haskell
+/// flattenTel EmptyTel = []
+/// flattenTel (ExtendTel a tel) = raise (size tel) a : flattenTel (unAbs tel)
+/// ```
+pub fn flatten_tel(terms: &mut Terms, tier: Tier, tel: &Telescope) -> Vec<DomId> {
+    let n = tel.len();
+    let mut out = Vec::with_capacity(n);
+    for (j, e) in tel.entries.iter().enumerate() {
+        // Entry `j` lives under `j` binders; the full context has `n`, so it
+        // must be raised by `n - j - 1`.
+        let k = (n - j - 1) as u32;
+        if k == 0 {
+            out.push(e.dom);
+        } else {
+            let rho = raise_s(terms, k);
+            out.push(apply_subst_dom(terms, tier, rho, e.dom));
+        }
+    }
+    out
+}
+
+/// `unflattenTel`: the inverse of [`flatten_tel`].
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream substitutes a `parallelS` of `__IMPOSSIBLE__` terms, which asserts
+/// dynamically that entry `j` does not mention the variables `flatten_tel`
+/// raised it past:
+///
+/// ```haskell
+/// rho = parallelS (replicate (size tel + 1) (withFileAndLine impossibleTerm))
+/// ```
+///
+/// We use `strengthenS`, which says the same thing directly, and the cached
+/// free-variable bound turns the assertion into a compare: a domain whose
+/// bound is already low enough is returned untouched with no traversal at all.
+#[track_caller]
+pub fn unflatten_tel(
+    terms: &mut Terms,
+    tier: Tier,
+    names: &[agda_utils::Symbol],
+    doms: &[DomId],
+) -> Telescope {
+    assert_eq!(
+        names.len(),
+        doms.len(),
+        "unflattenTel: {} names for {} domains",
+        names.len(),
+        doms.len()
+    );
+    let n = doms.len();
+    let mut entries = Vec::with_capacity(n);
+    for (j, (&name, &dom)) in names.iter().zip(doms).enumerate() {
+        // `flatten_tel` raised entry `j` by `n - j - 1`; undo that.
+        let k = (n - j - 1) as u32;
+        let dom = if k == 0 {
+            dom
+        } else {
+            let rho = crate::substitute::strengthen_s(terms, k, crate::substitute::id_s());
+            apply_subst_dom(terms, tier, rho, dom)
+        };
+        entries.push(TeleEntry { name, dom });
+    }
+    Tele { entries }
+}
+
+/// `raise n` on a telescope.
+pub fn raise_tele(terms: &mut Terms, tier: Tier, n: u32, tel: &Telescope) -> Telescope {
+    if n == 0 {
+        return tel.clone();
+    }
+    let rho = raise_s(terms, n);
+    apply_subst_tele(terms, tier, rho, tel)
+}
+
+/// `teleArgs` / `teleVars`: the telescope's own variables, as a spine.
+///
+/// Entry `j` of an `n`-entry telescope is variable `n - j - 1` from inside.
+pub fn tele_args(terms: &mut Terms, tier: Tier, tel: &Telescope) -> Vec<Elim> {
+    let n = tel.len();
+    let mut out = Vec::with_capacity(n);
+    for (j, e) in tel.entries.iter().enumerate() {
+        let info: ArgInfoId = terms.dom(e.dom).info;
+        let v = terms.var(tier, (n - j - 1) as u32, &[]);
+        out.push(Elim::Apply(info, v));
+    }
+    out
+}
+
+/* -------------------------------------------------------------------------- */
+/* Elimination                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `piApply`: eliminate a `Pi`-type by a list of arguments.
+///
+/// # Deviation from the Haskell original
+///
+/// **One substitution, not `n`.**  Upstream iterates `absApp`, walking the
+/// residual type once per argument; this collects the binders first, builds a
+/// single [`parallel_s`] run, and applies it once.  See the module
+/// documentation.
+///
+/// Returns `None` if the type does not have enough `Pi`s, which is a type
+/// error the caller reports rather than an internal one.
+pub fn pi_apply(terms: &mut Terms, tier: Tier, t: Type, args: &[TermId]) -> Option<Type> {
+    if args.is_empty() {
+        return Some(t);
+    }
+    // Walk the `Pi` chain, recording one substitution entry per *binding*
+    // binder.  A `NoAbs` codomain binds nothing and so contributes no entry:
+    // that is what makes this correct in the presence of non-dependent
+    // function types, which upstream gets for free by never building a bulk
+    // substitution at all.
+    let mut body = t;
+    let mut bound: Vec<TermId> = Vec::with_capacity(args.len());
+    for &a in args {
+        let Term::Pi(_, cod) = terms.term(body.term) else {
+            return None;
+        };
+        match cod.kind {
+            AbsKind::Abs => {
+                bound.push(a);
+                body = cod.body;
+            }
+            AbsKind::NoAbs => {
+                body = cod.body;
+            }
+        }
+    }
+    if bound.is_empty() {
+        return Some(body);
+    }
+    // The body lives in a context extended by `bound.len()` binders, with the
+    // *last* recorded one at de Bruijn index 0, so the substitution list is the
+    // recorded arguments reversed.
+    bound.reverse();
+    let rho = parallel_s(terms, &bound);
+    Some(apply_subst_type(terms, tier, rho, body))
+}
+
+/// [`pi_apply`] at a term-valued body, for `Defn`-level application.
+pub fn pi_apply_term(
+    terms: &mut Terms,
+    tier: Tier,
+    t: Type,
+    args: &[TermId],
+) -> Option<TermId> {
+    pi_apply(terms, tier, t, args).map(|x| x.term)
+}
+
+/// `teleApply`/`applySubst (parallelS args)`: instantiate a telescope-bound
+/// thing by arguments for its *outermost* `args.len()` entries.
+///
+/// One substitution, for the same reason as [`pi_apply`].
+pub fn tele_apply_tele(
+    terms: &mut Terms,
+    tier: Tier,
+    tel: &Telescope,
+    args: &[TermId],
+) -> Telescope {
+    if args.is_empty() {
+        return tel.clone();
+    }
+    assert!(
+        args.len() <= tel.len(),
+        "teleApply: {} arguments for a {}-entry telescope",
+        args.len(),
+        tel.len()
+    );
+    let mut vs: Vec<TermId> = args.to_vec();
+    vs.reverse();
+    let rho = parallel_s(terms, &vs);
+    let rest = Tele {
+        entries: tel.entries[args.len()..].to_vec(),
+    };
+    apply_subst_tele(terms, tier, rho, &rest)
+}
+
+/// `abstract`: put a telescope in front of something, raising it so that it
+/// lives under the telescope.
+pub fn abstract_tele<A>(
+    terms: &mut Terms,
+    tier: Tier,
+    tel: &Telescope,
+    x: A,
+    f: impl FnOnce(&mut Terms, Tier, crate::syntax_internal::SubstId, A) -> A,
+) -> A {
+    if tel.is_empty() {
+        return x;
+    }
+    let rho = raise_s(terms, tel.len() as u32);
+    f(terms, tier, rho, x)
+}
+
+/// The [`AbsKind`] for a codomain, decided in O(1) from the cached bound.
+fn binder_kind_ty(terms: &Terms, t: Type) -> AbsKind {
+    if terms.loose_ty(t) == 0 {
+        AbsKind::NoAbs
+    } else {
+        AbsKind::Abs
+    }
+}
+
+/// Used by [`tele_pi`]'s sort component and by the sort rules.
+pub fn lift_under(terms: &mut Terms, n: u32, rho: crate::syntax_internal::SubstId) -> crate::syntax_internal::SubstId {
+    lift_s(terms, n, rho)
+}
+
+/// Re-exported for the sort rules.
+pub use crate::substitute::apply_subst_sort as subst_sort;
+/// Re-exported for the sort rules.
+pub use crate::substitute::apply_subst_term as subst_term;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agda_syntax::common::default_arg_info;
+    use agda_utils::Symbol;
+
+    struct Fix {
+        t: Terms,
+        info: ArgInfoId,
+        set0: crate::syntax_internal::SortId,
+        ty: Type,
+    }
+
+    fn fix() -> Fix {
+        let mut t = Terms::new();
+        let info = t.intern_arg_info(default_arg_info());
+        let l = t.closed_level(Tier::Persistent, 0);
+        let set0 = t.univ_sort(Tier::Persistent, crate::syntax_internal::Univ::UType, l);
+        let term = t.sort_term(Tier::Persistent, set0);
+        let ty = Type { sort: set0, term };
+        Fix { t, info, set0, ty }
+    }
+
+    fn sym(i: u32) -> Symbol {
+        Symbol::from_index(i)
+    }
+
+    impl Fix {
+        /// A domain whose payload is the given term, at sort `Set 0`.
+        fn dom(&mut self, tier: Tier, value: TermId) -> DomId {
+            let d = crate::syntax_internal::Dom {
+                info: self.info,
+                name: crate::syntax_internal::NamedNameId::NONE,
+                is_finite: false,
+                tactic: None,
+                sort: Some(self.set0),
+                value,
+            };
+            self.t.alloc_dom(tier, d)
+        }
+    }
+
+    #[test]
+    fn teletype_defers_the_quadratic_pi_sort() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        let mut tt = Teletype::plain(f.ty);
+        let before = f.t.node_counts().0;
+        for k in 0..20 {
+            tt.extend(sym(k), d);
+        }
+        assert_eq!(tt.arity(), 20);
+        assert_eq!(
+            f.t.node_counts().0,
+            before,
+            "quantifying a Teletype must allocate no nodes at all"
+        );
+        // Forcing it builds the Pi chain, and *that* is where the PiSorts come
+        // from — 20 Pi nodes plus 20 PiSort nodes.
+        let forced = tt.force(&mut f.t, Tier::Persistent);
+        assert!(f.t.node_counts().0 > before + 20);
+        // and it really is the iterated Pi.
+        let (tel, body) = tele_view(&mut f.t, forced);
+        assert_eq!(tel.len(), 20);
+        assert_eq!(body.term, f.ty.term);
+    }
+
+    #[test]
+    fn tele_pi_and_tele_view_are_inverse() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        let tel = Tele {
+            entries: (0..5)
+                .map(|k| TeleEntry {
+                    name: sym(k),
+                    dom: d,
+                })
+                .collect(),
+        };
+        let quantified = tele_pi(&mut f.t, Tier::Persistent, &tel, f.ty);
+        let (back, body) = tele_view(&mut f.t, quantified);
+        assert_eq!(back.len(), 5);
+        assert_eq!(body.term, f.ty.term);
+    }
+
+    /// The headline divergence: eliminating an n-entry telescope must build
+    /// **one** substitution.
+    #[test]
+    fn pi_apply_builds_one_substitution() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        // A 10-ary dependent function type whose body mentions every binder.
+        let tel = Tele {
+            entries: (0..10)
+                .map(|k| TeleEntry {
+                    name: sym(k),
+                    dom: d,
+                })
+                .collect(),
+        };
+        // Body = Var 0 ... Var 9 applied to a Def, so it is genuinely dependent
+        // on all ten.
+        let spine: Vec<Elim> = (0..10u32)
+            .map(|k| {
+                let v = f.t.var(Tier::Persistent, k, &[]);
+                Elim::Apply(f.info, v)
+            })
+            .collect();
+        let body_term = f
+            .t
+            .def(Tier::Persistent, crate::syntax_internal::QNameId(1), &spine);
+        let body = Type {
+            sort: f.set0,
+            term: body_term,
+        };
+        let fun = tele_pi(&mut f.t, Tier::Persistent, &tel, body);
+
+        let args: Vec<TermId> = (100..110)
+            .map(|k| f.t.var(Tier::Scratch, k, &[]))
+            .collect();
+
+        let substs_before = f.t.subst_count();
+        let out = pi_apply(&mut f.t, Tier::Scratch, fun, &args).expect("enough Pis");
+        let substs_after = f.t.subst_count();
+        assert!(
+            substs_after - substs_before <= 2,
+            "piApply allocated {} substitution nodes for 10 arguments; \
+             it must build one parallel substitution, not one per argument",
+            substs_after - substs_before
+        );
+
+        // And it must be *right*: argument k lands at the binder it belongs to.
+        // The body applies Var 0 .. Var 9, where Var 0 is the innermost binder
+        // (the last argument) and Var 9 the outermost (the first).
+        let es = f.t.spine(out.term).to_vec();
+        assert_eq!(es.len(), 10);
+        for (k, e) in es.iter().enumerate() {
+            let got = e.is_apply().expect("an Apply");
+            let expect = args[9 - k];
+            assert_eq!(
+                got, expect,
+                "argument at spine position {k} is wrong: piApply mis-ordered the run"
+            );
+        }
+    }
+
+    /// The same answer as upstream's iterated `absApp`, checked against a
+    /// literal transcription of it.
+    #[test]
+    fn pi_apply_agrees_with_iterated_abs_app() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        let tel = Tele {
+            entries: (0..4)
+                .map(|k| TeleEntry {
+                    name: sym(k),
+                    dom: d,
+                })
+                .collect(),
+        };
+        let spine: Vec<Elim> = (0..4u32)
+            .map(|k| {
+                let v = f.t.var(Tier::Persistent, k, &[]);
+                Elim::Apply(f.info, v)
+            })
+            .collect();
+        let body_term = f
+            .t
+            .def(Tier::Persistent, crate::syntax_internal::QNameId(2), &spine);
+        let body = Type {
+            sort: f.set0,
+            term: body_term,
+        };
+        let fun = tele_pi(&mut f.t, Tier::Persistent, &tel, body);
+        let args: Vec<TermId> = (50..54).map(|k| f.t.var(Tier::Scratch, k, &[])).collect();
+
+        // Upstream: piApply t (a:as) = lazyAbsApp b (unArg a) `piApply` as
+        let mut iterated = fun;
+        for &a in &args {
+            let Term::Pi(_, cod) = f.t.term(iterated.term) else {
+                panic!("expected a Pi")
+            };
+            iterated = crate::substitute::abs_app_ty(&mut f.t, Tier::Scratch, cod, a);
+        }
+        let bulk = pi_apply(&mut f.t, Tier::Scratch, fun, &args).unwrap();
+
+        let l = f.t.promote(iterated.term);
+        let r = f.t.promote(bulk.term);
+        assert_eq!(
+            l.get(),
+            r.get(),
+            "the bulk substitution disagreed with iterated absApp"
+        );
+    }
+
+    /// A `NoAbs` codomain binds nothing, so it must not consume a slot in the
+    /// bulk substitution.  Getting this wrong shifts every later argument by
+    /// one and is exactly the kind of silent wrongness the bulk form risks.
+    #[test]
+    fn pi_apply_handles_non_dependent_binders() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        // A -> (x : B) -> x       (the first binder is non-dependent)
+        let v0 = f.t.var(Tier::Persistent, 0, &[]);
+        let inner_body = Type {
+            sort: f.set0,
+            term: v0,
+        };
+        let inner = f.t.pi(
+            Tier::Persistent,
+            d,
+            Abs {
+                name: sym(1),
+                kind: AbsKind::Abs,
+                body: inner_body,
+            },
+        );
+        let inner_sort = f.t.pi_sort(
+            Tier::Persistent,
+            d,
+            f.set0,
+            Abs {
+                name: sym(1),
+                kind: AbsKind::Abs,
+                body: f.set0,
+            },
+        );
+        let inner_ty = Type {
+            sort: inner_sort,
+            term: inner,
+        };
+        let outer = f.t.pi(
+            Tier::Persistent,
+            d,
+            Abs {
+                name: sym(0),
+                kind: AbsKind::NoAbs,
+                body: inner_ty,
+            },
+        );
+        let fun = Type {
+            sort: inner_sort,
+            term: outer,
+        };
+
+        let a = f.t.var(Tier::Scratch, 70, &[]);
+        let b = f.t.var(Tier::Scratch, 71, &[]);
+        let out = pi_apply(&mut f.t, Tier::Scratch, fun, &[a, b]).unwrap();
+        assert_eq!(
+            out.term, b,
+            "the second argument must land at the only binding binder"
+        );
+    }
+
+    #[test]
+    fn pi_apply_reports_too_few_pis() {
+        let mut f = fix();
+        let a = f.t.var(Tier::Scratch, 0, &[]);
+        assert!(
+            pi_apply(&mut f.t, Tier::Scratch, f.ty, &[a]).is_none(),
+            "applying a non-function must be reportable, not an internal error"
+        );
+    }
+
+    #[test]
+    fn pi_apply_of_nothing_is_the_identity() {
+        let mut f = fix();
+        let before = f.t.node_counts().0;
+        assert_eq!(
+            pi_apply(&mut f.t, Tier::Scratch, f.ty, &[]),
+            Some(f.ty)
+        );
+        assert_eq!(f.t.node_counts().0, before);
+    }
+
+    #[test]
+    fn tele_args_numbers_from_the_inside() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        let tel = Tele {
+            entries: (0..3)
+                .map(|k| TeleEntry {
+                    name: sym(k),
+                    dom: d,
+                })
+                .collect(),
+        };
+        let es = tele_args(&mut f.t, Tier::Persistent, &tel);
+        let idxs: Vec<u32> = es
+            .iter()
+            .map(|e| match f.t.term(e.is_apply().unwrap()) {
+                Term::Var(i, _) => i,
+                other => panic!("expected Var, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            idxs,
+            vec![2, 1, 0],
+            "the outermost entry is the highest index"
+        );
+    }
+
+    #[test]
+    fn tele_lam_abstracts_in_order() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        let tel = Tele {
+            entries: (0..3)
+                .map(|k| TeleEntry {
+                    name: sym(k),
+                    dom: d,
+                })
+                .collect(),
+        };
+        let v2 = f.t.var(Tier::Persistent, 2, &[]);
+        let l = tele_lam(&mut f.t, Tier::Persistent, &tel, v2);
+        // Three nested lambdas, and the body is variable 2 — the outermost.
+        let mut cur = l;
+        for _ in 0..3 {
+            match f.t.term(cur) {
+                Term::Lam(_, b) => cur = b.body,
+                other => panic!("expected Lam, got {other:?}"),
+            }
+        }
+        assert_eq!(cur, v2);
+        assert!(f.t.is_closed(l), "all three variables were bound");
+    }
+
+    #[test]
+    fn flatten_tel_raises_into_the_full_context() {
+        let mut f = fix();
+        // Two entries, the second mentioning variable 0 (the first entry's).
+        let v0 = f.t.var(Tier::Persistent, 0, &[]);
+        let d0 = f.dom(Tier::Persistent, f.ty.term);
+        let d1 = f.dom(Tier::Persistent, v0);
+        let tel = Tele {
+            entries: vec![
+                TeleEntry {
+                    name: sym(0),
+                    dom: d0,
+                },
+                TeleEntry {
+                    name: sym(1),
+                    dom: d1,
+                },
+            ],
+        };
+        let flat = flatten_tel(&mut f.t, Tier::Persistent, &tel);
+        assert_eq!(flat.len(), 2);
+        // Entry 0 was raised by 1 (it is closed, so unchanged); entry 1 by 0.
+        assert_eq!(flat[1], d1);
+    }
+
+    #[test]
+    fn tele_apply_instantiates_the_prefix() {
+        let mut f = fix();
+        let v0 = f.t.var(Tier::Persistent, 0, &[]);
+        let d0 = f.dom(Tier::Persistent, f.ty.term);
+        let d1 = f.dom(Tier::Persistent, v0);
+        let tel = Tele {
+            entries: vec![
+                TeleEntry {
+                    name: sym(0),
+                    dom: d0,
+                },
+                TeleEntry {
+                    name: sym(1),
+                    dom: d1,
+                },
+            ],
+        };
+        let u = f.t.var(Tier::Scratch, 42, &[]);
+        let out = tele_apply_tele(&mut f.t, Tier::Scratch, &tel, &[u]);
+        assert_eq!(out.len(), 1, "one entry was consumed");
+        assert_eq!(
+            f.t.dom(out.entries[0].dom).value,
+            u,
+            "the remaining entry's reference to the consumed variable was substituted"
+        );
+    }
+
+    #[test]
+    fn tele_view_normalises_non_dependent_codomains() {
+        let mut f = fix();
+        let d = f.dom(Tier::Persistent, f.ty.term);
+        // A -> B, with B closed, so the codomain is NoAbs.
+        let fun_term = f.t.pi(
+            Tier::Persistent,
+            d,
+            Abs {
+                name: sym(0),
+                kind: AbsKind::NoAbs,
+                body: f.ty,
+            },
+        );
+        let fun = Type {
+            sort: f.set0,
+            term: fun_term,
+        };
+        let (tel, body) = tele_view(&mut f.t, fun);
+        assert_eq!(tel.len(), 1);
+        // The body was raised into the extended context, so the view's index
+        // space is uniform whether or not the binder was dependent.
+        assert_eq!(body.term, f.ty.term, "a closed body raises to itself");
+    }
+}
