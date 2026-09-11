@@ -70,10 +70,10 @@ is gated on `mutualChecks`.
 
 | | |
 |---|---|
-| workspace tests | **2140 passing, 0 failing** |
-| `test/Fail` rejections (exit 42) | **408** |
+| workspace tests | **2236 passing, 0 failing** |
+| `test/Fail` rejections (exit 42) | **427** |
 | `test/Fail` **exit 0 (wrong accepts)** | **0** |
-| `test/Fail` unimplemented (exit 86) | 1437 |
+| `test/Fail` unimplemented (exit 86) | 1418 |
 | `test/Succeed` false rejects | **69** of 1996 |
 | `test/Fail` **unsound** (accepted on a ground Agda rejects) | 149 -> **85** |
 | rejections carrying the golden's own `[ErrorName]` | 169 -> **228** |
@@ -252,75 +252,93 @@ exiting 0. Re-run the `Fail` suite after fixing any panic.
 
 ## Do these next
 
-Ordered by value. Several are running as agents as of 2026-09-11 — check
+Ordered by value. Most are running as agents as of 2026-09-11 — check
 `git log` before starting one.
 
-1. **Wire `decl` -> `data`/`record`.** The largest open gap, above.
-   `DataSig`/`RecSig` must register as `Defn::DataOrRecSig { n_pars }` (use
-   `data::sig_n_pars`), `checkMutual` must set `tc.env.cold.mutual_block`, and
-   `check_data_def` must run inside an undo scope because a failure leaves a
-   partially built `Datatype` in the signature.
+**Done since this list was last written:** `Rules/LHS` and pattern
+unification; `decl` -> `data`/`record`; the missing scope checks; the shared
+graph/favorites extraction into `agda-utils`.
 
-2. **`Rules/LHS`** — pattern matching. **Coverage is blocked on this.** It also
-   caps the elaborator: five of the six newest `Succeed` false rejects are
-   implicit-argument insertion. `TermCheck.hs` is blocked on it too.
+1. **Run `mutualChecks`, then make `agda-cli` call `rules::decl`.** In that
+   order, never the reverse. `check_decls` currently returns `Ok(())` for a
+   module whose data types have unverified positivity, so connecting the CLI
+   first would ship exactly the wrong-accept shape this project forbids.
+   Positivity and termination both exist and neither has a caller; this is
+   what gives them one. `check_strictly_positive` takes a **mutual block**,
+   and `DatatypeData::mutual`/`RecordData::mutual` are still `None`, so a
+   per-definition call would silently miss every recursion cycle. Do not drop
+   `warn_checks_not_run` for a name that comes back `CannotDecide`.
 
-3. **Wire positivity and termination into `rules::data::warn_checks_not_run`**,
-   after item 1. Both checkers now exist and **neither has a caller**. Two
-   traps the authors flagged: `check_strictly_positive` takes a *mutual block*,
-   and `DatatypeData::mutual`/`RecordData::mutual` are still `None`, so calling
-   it per-definition silently misses every recursion cycle — the interesting
-   half. And do **not** drop the warning for a name that comes back
-   `CannotDecide`.
+2. **Nine wrong accepts at the library level**, exposed once the harness
+   started reaching data definitions: 6 instance-search, 2 occurs-check
+   (`OccursCheck1`, `StronglyRigidOccurrence`), 1 with-clause. They do **not**
+   appear through the binary. All nine reproduce with the LHS clause driver
+   disabled but `check_data_def` wired in, so they are not `lhs.rs`'s doing —
+   they were previously masked by an unrelated `NoSuchName`. Reverting the
+   `DataDef` arm removes all nine and fixes nothing; the right answer is for
+   those three features to raise `NotImplemented` where reached. **Expect more
+   of these**: an error raised for the wrong reason hides a wrong answer
+   underneath, and that has now happened three times.
 
-4. **Five `agda-syntax` front-end gaps**, each with a measured cost:
-   * `HiddenArg`/`InstanceArg` do not know argument position, so
-     `HiddenNotInArgumentPosition` fires on legal code. Worth **32 `Succeed`
-     files**, and lets `agda-cli`'s `warnings.rs::UNRELIABLE` list be deleted.
-   * `recordConstructorType` is dropped (`RecDef::ty = underscore()`), so
-     **every dependent record** parks on `NotImplemented("projection
-     application")`. This caps record coverage at 71.6%.
-   * `bind_def_params` drops parameter names and modalities, making
-     `NoParameterOfName` undetectable. `rules/term.rs`'s `mk_dom` never sets
-     `Dom::name` either, so it fails from both sides.
-   * `OverlappingTokensWarning` is never *detected*; promotion is already
-     wired, so three `*SpanningComment` cases land the moment it fires.
-   * The useless-`import M args` short-circuit (`Issue2579UselessImport`).
+3. **The memory tail.** `Issue3859b.agda` is 16 lines and costs 6.54 GiB
+   against Agda's 117.6 MiB. Four more files time out. This is the difference
+   between ragda's median RSS being 12x better than Agda's and its worst case
+   being 12x worse, and the tail is the number that matters for a tool whose
+   purpose is to stop OOM.
 
-5. **Split `TypeError::GenericError`.** It is `agda-tc`'s catch-all for ~290
+4. **Coverage** — unblocked now that `Rules/LHS` has landed. Bounded by what
+   LHS does not do: `Solution` is missing (blocked on `instantiateTelescope`),
+   so anything needing it is `Stuck`; record patterns, copatterns, `EqualP`,
+   `DefP`, `WithP`, pattern synonyms, non-empty ambient context and
+   `Prop`-sorted split variables all raise `NotImplemented`. **Do not paper
+   over an LHS gap from above.** An incomplete match accepted as complete is
+   an inconsistency — this is the most dangerous module in the project.
+
+5. **`recordConstructorType`** — the telescope construction, not the rejection
+   half, which is done. `RecDef::ty` is `underscore()`, so a dependent
+   record's later field refers to an earlier one as an `A.Proj` rather than a
+   bound variable, and **every dependent record** parks on
+   `NotImplemented("projection application")`. ~85 failures, and the single
+   thing capping record coverage at 71.6%.
+
+6. **Split `TypeError::GenericError`.** It is `agda-tc`'s catch-all for ~290
    upstream constructors, and **no `.err` in any `Fail` case contains
    `[GenericError]`** — so the tag is a guaranteed mismatch and an unported
    construct is indistinguishable from a real type error. That is why 26
-   otherwise-good rejections had to be dropped. Needs a real variant plus a
-   separate `NotImplemented`. ~290 sites: do it when nothing else is editing
-   `agda-tc`.
+   otherwise-good rejections had to be dropped. ~290 sites: do it when nothing
+   else is editing `agda-tc`.
 
-6. **Reconcile the two serialisation formats** (see above), then wire one in.
-   Nothing writes or reads an `.agdai` today, so §6.2's benchmark 4 has never
-   run: no image size, load time or RSS has been measured on a real module.
+7. **Reconcile the two serialisation formats**, then wire one in. Nothing
+   writes or reads an `.agdai` today, so §6.2's benchmark 4 has never run: no
+   image size, load time or RSS has been measured on a real module.
 
-7. **Interface-file interning gaps**, which block serialisation coverage:
-   `Terms::intern_pattern_info` (blocks **every clause with patterns**; note
-   `pattern_infos` is `Vec::new()` today and `pattern_info(id)` panics for any
-   id) and `Terms::intern_named_name`. Also `Signature` needs an iterator and
-   a way to install `DefSlot::Undecoded` — the type exists and nothing can put
-   one anywhere, so §1.10 phase 2 cannot be wired from outside `state.rs`.
+8. **`Terms::intern_pattern_info` does not exist** and `pattern_infos` is
+   always empty, so `Terms::pattern_info` **panics on every id** — including
+   the `PatternInfoId(0)` that `compiled_clause.rs` and several tests already
+   use. A live panic path. It also blocks serialising any clause with
+   patterns, and leaves `PatOrigin` and as-names unrecorded. Small, and
+   unblocks three separate pieces of work.
 
-8. **Coverage** — blocked on item 2. Dispatch the moment `Rules/LHS` lands.
+9. **A pre-existing non-termination in `checkExpr`, newly reachable.**
+   `test x y = (const <$> x) <*> y` does not return in 240 s. Confirmed
+   pre-existing: without `lhs.rs` the old `bind_and_check` rejected the clause
+   in 362 us with "more patterns than Pis" and never reached the RHS. An
+   `#[ignore]`d reproducer is in `rules/tests/lhs.rs`.
 
-9. **Interaction** — 461/465 cases gate on `Cmd_load`, which needs the full
-   pipeline.
+10. **Interaction** — 461/465 cases gate on `Cmd_load`, which needs the full
+    pipeline.
 
 Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
 
 * `MetaInstantiation::is_open` omits `PostponedTypeCheckingProblem`.
-* `check_mutual` does not run `mutualChecks`.
-* 21 scope checks do not exist.
+* 21 scope checks did not exist; most now do — re-audit before trusting this.
 * `Issue1145` layout silently drops a declaration.
-* The remaining 85 unsound cases are mostly `agda-syntax`'s:
-  `AttributeKindNotEnabled` 10, `NotValidBeforeField` 6, `NotInScope` 6,
-  `NoBindingForBuiltin` 5, `InvalidDottedExpression` 4, plus
-  `Infective`/`CoInfectiveImport` 11 which need option infection across
+* `monad/state.rs`'s `Undo::DefAdded` removes `by_name` on rollback instead of
+  restoring the previous `DefId`, so rolling back a re-registration **deletes**
+  the signature entry. Over-rejects, but wrong.
+* The remaining unsound cases are mostly `agda-syntax`'s:
+  `AttributeKindNotEnabled`, `NotValidBeforeField`, `NoBindingForBuiltin`,
+  plus `Infective`/`CoInfectiveImport` which need option infection across
   imports we do not load.
 
 ## Infrastructure that now exists (it did not before)
