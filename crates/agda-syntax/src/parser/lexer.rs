@@ -518,6 +518,7 @@ pub fn pragma_keyword_of(s: &str) -> Option<Keyword> {
         "FOREIGN" => KwFOREIGN,
         "DISPLAY" => KwDISPLAY,
         "ETA" => KwETA,
+        "ETA_EQUALITY" => KwETA_EQUALITY,
         "IMPOSSIBLE" => KwIMPOSSIBLE,
         "INJECTIVE" => KwINJECTIVE,
         "INJECTIVE_FOR_INFERENCE" => KwINJECTIVE_FOR_INFERENCE,

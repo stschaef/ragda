@@ -96,6 +96,7 @@ pub enum Keyword {
     KwINLINE,
     KwNOINLINE,
     KwETA,
+    KwETA_EQUALITY,
     KwNO_TERMINATION_CHECK,
     KwTERMINATING,
     KwNON_TERMINATING,
