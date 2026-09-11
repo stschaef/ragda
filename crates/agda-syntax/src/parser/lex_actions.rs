@@ -345,7 +345,7 @@ impl<'a> ParseState<'a> {
 /// error message and in whether a format or unassigned character may occur in
 /// an identifier; see [`crate::parser::lexer::to_ascii`].
 pub fn is_print(c: char) -> bool {
-    !c.is_control()
+    crate::unicode::is_print(c)
 }
 
 #[cfg(test)]

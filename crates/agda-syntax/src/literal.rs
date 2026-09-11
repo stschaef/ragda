@@ -473,7 +473,7 @@ fn protect_esc(rendered: &str, next_first: Option<char>, ambiguous: impl Fn(char
 /// unassigned, .. ), which only affects cosmetic escaping of exotic
 /// characters in diagnostic output, never program semantics.
 fn is_print(c: char) -> bool {
-    !c.is_control()
+    crate::unicode::is_print(c)
 }
 
 /// The ASCII control-code names, indexed by code point `0..=31`. Shared with

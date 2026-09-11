@@ -17,6 +17,7 @@ pub mod literal;
 pub mod notation;
 pub mod parser;
 pub mod position;
+pub mod unicode;
 pub mod scope;
 pub mod top_level_module_name;
 pub mod translation;
