@@ -1,0 +1,222 @@
+//! The constraint solver loop: parking, waking, discharging, and rollback.
+
+use super::{fix, new_meta, Fix};
+use crate::conversion::sorts;
+use crate::monad::state::{Constraint, Defn};
+use crate::syntax_internal::{Blocker, QNameId, Tier, Type, Univ};
+
+/// A blocked type `?t : Set₀`, and the meta standing for it.
+fn blocked_type(fx: &mut Fix) -> (agda_syntax::common::MetaId, Type) {
+    let mut tc = fx.tc();
+    let l0 = tc.st.terms.closed_level(Tier::Persistent, 0);
+    let l1 = tc.st.terms.closed_level(Tier::Persistent, 1);
+    let s0 = tc.st.terms.univ_sort(Tier::Persistent, Univ::UType, l0);
+    let s1 = tc.st.terms.univ_sort(Tier::Persistent, Univ::UType, l1);
+    let set0_tm = tc.st.terms.sort_term(Tier::Persistent, s0);
+    let (m, tt) = new_meta(
+        &mut tc,
+        Type {
+            sort: s1,
+            term: set0_tm,
+        },
+    );
+    (m, Type { sort: s0, term: tt })
+}
+
+/// The happy path through the whole loop: a sort comparison parks a
+/// `SortCmp`, solving the sort meta wakes it, re-running it succeeds, and the
+/// sleeping queue empties.
+#[test]
+fn waking_a_sort_constraint_discharges_it() {
+    let mut fx = fix();
+    let s0 = fx.set(0);
+    let s1 = fx.set(1);
+    let mut tc = fx.tc();
+    let sm = crate::meta_vars::new_sort_meta(&mut tc).unwrap();
+
+    // `?s =< Set 1`: `leqSort` has no rule for a meta on the left, so it
+    // postpones on `?s`.
+    //
+    // `Set 1` rather than `Set 0` on purpose: `Set 0` is a *bottom* sort when
+    // `--prop` is off, so `leqSort _ (Type (ClosedLevel 0))` is `equalSort`
+    // and would solve the meta outright rather than postponing.
+    sorts::leq_sort(&mut tc, sm, s1).unwrap();
+    assert_eq!(
+        tc.st.sleeping_constraints().count(),
+        1,
+        "the comparison must park a SortCmp"
+    );
+    let crate::syntax_internal::Sort::MetaS(m, _) = tc.st.terms.sort(sm) else {
+        panic!("expected a sort meta");
+    };
+
+    // Solving `?s := Set 0` wakes it; re-running `Set 0 =< Set 1` succeeds.
+    sorts::equal_sort(&mut tc, sm, s0).unwrap();
+    assert!(!tc.st.is_open_meta(m));
+    assert_eq!(
+        tc.st.sleeping_constraints().count(),
+        0,
+        "the woken constraint must be discharged, not re-parked"
+    );
+}
+
+/// The counterpart: `Set 0` *is* a bottom sort with `--prop` off, so
+/// `?s =< Set 0` solves the meta on the spot rather than postponing.
+#[test]
+fn set_zero_is_a_bottom_sort() {
+    let mut fx = fix();
+    let s0 = fx.set(0);
+    let mut tc = fx.tc();
+    let sm = crate::meta_vars::new_sort_meta(&mut tc).unwrap();
+    sorts::leq_sort(&mut tc, sm, s0).unwrap();
+    let crate::syntax_internal::Sort::MetaS(m, _) = tc.st.terms.sort(sm) else {
+        panic!("expected a sort meta");
+    };
+    assert!(
+        !tc.st.is_open_meta(m),
+        "?s =< Set 0 forces ?s = Set 0 when Prop is off"
+    );
+    assert_eq!(tc.st.sleeping_constraints().count(), 0);
+}
+
+/// A constraint that wakes and still cannot be decided goes back to sleep in
+/// its *own* arena slot, rather than allocating a second record.
+#[test]
+fn a_reparked_constraint_reuses_its_slot() {
+    let mut fx = fix();
+    let s1 = fx.set(1);
+    let mut tc = fx.tc();
+    let s_outer = crate::meta_vars::new_sort_meta(&mut tc).unwrap();
+    let s_inner = crate::meta_vars::new_sort_meta(&mut tc).unwrap();
+
+    // `?s1 =< Set 1` parks on `?s1`.
+    sorts::leq_sort(&mut tc, s_outer, s1).unwrap();
+    let before: Vec<_> = tc.st.sleeping_constraints().collect();
+    assert_eq!(before.len(), 1);
+
+    // Solve one of the two sort metas with the other, which wakes the
+    // constraint; `?s =< Set 1` is still undecidable, so it sleeps again.
+    sorts::equal_sort(&mut tc, s_outer, s_inner).unwrap();
+    let after: Vec<_> = tc.st.sleeping_constraints().collect();
+    assert_eq!(
+        after, before,
+        "the same arena slot is reused; upstream would allocate a second record"
+    );
+    // And it is indexed on whichever meta is still open.
+    let mut ms = Vec::new();
+    tc.st.constraint(after[0]).unblocker.blocking_metas(&mut ms);
+    assert_eq!(ms.len(), 1);
+    assert!(
+        tc.st.is_open_meta(ms[0]),
+        "a sleeping constraint never blocks on a solved meta"
+    );
+}
+
+/// Rolling a speculative branch back removes the constraints it parked, and
+/// leaves the arena and the wake-up index consistent.
+#[test]
+fn rollback_removes_a_speculatively_parked_constraint() {
+    let mut fx = fix();
+    let _a = fx.postulate_type(1);
+    let _b = fx.postulate_type(2);
+    let (tm, blocked_ty) = blocked_type(&mut fx);
+    let mut tc = fx.tc();
+    let u = tc.st.terms.def(Tier::Persistent, QNameId(1), &[]);
+    let v = tc.st.terms.def(Tier::Persistent, QNameId(2), &[]);
+
+    let before = tc.st.sleeping_constraints().count();
+    let mark = tc.st.undo_mark();
+    // Park a constraint, then fail the branch for an unrelated reason.
+    crate::conversion::equal_term(&mut tc, blocked_ty, u, v).unwrap();
+    assert_eq!(tc.st.sleeping_constraints().count(), before + 1);
+    tc.st.rollback(mark);
+    assert_eq!(
+        tc.st.sleeping_constraints().count(),
+        before,
+        "the rollback must take the constraint with it"
+    );
+    // The wake-up index must not hand out the dead id.
+    assert!(tc.st.wake_constraints_on_meta(tm).is_empty());
+    assert!(tc.st.constraints_for_problem(agda_syntax::common::ProblemId(0)).is_empty());
+}
+
+/// `addConstraint` must not be given a blocker that mentions an
+/// already-solved meta; the solver calls `updateBlocker` first, and this pins
+/// that it actually strips the solved one.
+#[test]
+fn update_blocker_drops_solved_metas() {
+    let mut fx = fix();
+    let a = fx.postulate_type(1);
+    let mut tc = fx.tc();
+    let (m1, _) = new_meta(&mut tc, a);
+    let (m2, _) = new_meta(&mut tc, a);
+    let b = Blocker::all([Blocker::UnblockOnMeta(m1), Blocker::UnblockOnMeta(m2)]);
+    // Nothing solved yet: unchanged.
+    assert_eq!(
+        crate::constraints::update_blocker(&mut tc, b.clone()).unwrap(),
+        b
+    );
+    // Solve `m1`; the conjunction sheds it.
+    let sol = tc.st.terms.def(Tier::Persistent, QNameId(1), &[]);
+    crate::meta_vars::assign_term(&mut tc, m1, &[], sol).unwrap();
+    assert_eq!(
+        crate::constraints::update_blocker(&mut tc, b).unwrap(),
+        Blocker::UnblockOnMeta(m2)
+    );
+    // A disjunction mentioning it collapses to `alwaysUnblock` instead.
+    let any = Blocker::any([Blocker::UnblockOnMeta(m1), Blocker::UnblockOnMeta(m2)]);
+    assert!(crate::constraints::update_blocker(&mut tc, any)
+        .unwrap()
+        .is_always());
+}
+
+/// `guardConstraint c m`: run `m`, and solve `c` only if `m` left nothing
+/// behind.
+#[test]
+fn guard_constraint_defers_until_its_guard_is_discharged() {
+    let mut fx = fix();
+    let _a = fx.postulate_type(1);
+    let _b = fx.postulate_type(2);
+    let (_, blocked_ty) = blocked_type(&mut fx);
+    let mut tc = fx.tc();
+    let u = tc.st.terms.def(Tier::Persistent, QNameId(1), &[]);
+    let v = tc.st.terms.def(Tier::Persistent, QNameId(2), &[]);
+    let (m3, _) = {
+        let a = Type {
+            sort: blocked_ty.sort,
+            term: tc.st.terms.def(Tier::Persistent, QNameId(1), &[]),
+        };
+        new_meta(&mut tc, a)
+    };
+
+    // The guard postpones, so the guarded constraint is parked on the problem
+    // rather than solved.
+    crate::constraints::guard_constraint(
+        &mut tc,
+        Constraint::CheckMetaInst(m3),
+        |tc| crate::conversion::equal_term(tc, blocked_ty, u, v),
+    )
+    .unwrap();
+    let cs: Vec<_> = tc.st.sleeping_constraints().collect();
+    assert_eq!(cs.len(), 2, "the guard's constraint and the guarded one");
+    let mut ps = Vec::new();
+    tc.st.constraint(cs[1]).unblocker.blocking_problems(&mut ps);
+    assert_eq!(ps.len(), 1, "the guarded constraint blocks on the problem");
+}
+
+/// A definition that is not in the signature blocks on its name rather than
+/// crashing, which is what `Blocker::UnblockOnDef` is for.
+#[test]
+fn an_unknown_head_blocks_on_its_name() {
+    let mut fx = fix();
+    let a = fx.postulate_type(1);
+    fx.add_def(QNameId(2), a, Defn::Axiom { constr_transp: false });
+    let mut tc = fx.tc();
+    // `QNameId(99)` was never added.
+    let r = crate::conversion::atom::compute_def_head_type(&mut tc, QNameId(99));
+    assert!(matches!(
+        r,
+        Err(crate::monad::base::TCErr::PatternErr(ref b))
+            if *b == Blocker::UnblockOnDef(QNameId(99))
+    ));
+}
