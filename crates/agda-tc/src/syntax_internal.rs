@@ -1876,6 +1876,7 @@ pub struct Terms {
     /// The [`MetaIdx`] table.  Never truncated either; see [`MetaIds`].
     meta_ids: MetaIds,
     named_names: Vec<Option<NamedName>>,
+    named_name_intern: FxHashMap<NamedName, NamedNameId>,
     /// The [`PatternInfoId`] table.  Slot 0 is `defaultPatternInfo`; see
     /// [`Terms::intern_pattern_info`].
     pattern_infos: Vec<PatternInfo>,
@@ -1911,6 +1912,7 @@ impl Terms {
             qnames: QNames::new(),
             meta_ids: MetaIds::new(),
             named_names: vec![None],
+            named_name_intern: FxHashMap::default(),
             // Slot 0 is `defaultPatternInfo`, so `PatternInfoId::DEFAULT` is
             // valid before anything is interned.  It is not optional: the
             // whole port writes `PatternInfoId(0)` for a system-generated
@@ -2182,6 +2184,44 @@ impl Terms {
     }
     pub fn named_name(&self, n: NamedNameId) -> Option<&NamedName> {
         self.named_names[n.0 as usize].as_ref()
+    }
+
+    /// Intern a `Maybe NamedName`, returning the four-byte handle a `Dom`
+    /// stores.
+    ///
+    /// # Why this exists
+    ///
+    /// `named_names` was a private `Vec` with a reader and no writer, so it
+    /// held only its `None` sentinel and no `Dom` could ever carry a name.
+    /// Upstream's `Dom` has `domName :: Maybe NamedName` and uses it for
+    /// `{x = p}` argument-by-name; without a writer the interface serialiser
+    /// has to *refuse* every named `Dom` rather than encode it, and
+    /// `rules/term.rs`'s `mk_dom` has nothing to set. This is the same shape
+    /// of gap `intern_pattern_info` closed, found the same way.
+    ///
+    /// Keyed on the `NamedName` itself rather than scanned, for the reason
+    /// given on [`Terms::intern_pattern_info`]: the table is as varied as the
+    /// argument names in the source, so a scan would be quadratic in it.
+    /// `Ranged`'s `Hash` and `PartialEq` both ignore the range, exactly as
+    /// upstream's do, so two occurrences of the same name at different source
+    /// positions share a handle.
+    pub fn intern_named_name(&mut self, n: Option<NamedName>) -> NamedNameId {
+        let Some(n) = n else {
+            return NamedNameId::NONE;
+        };
+        if let Some(&id) = self.named_name_intern.get(&n) {
+            return id;
+        }
+        let id = NamedNameId(self.named_names.len() as u32);
+        self.named_name_intern.insert(n.clone(), id);
+        self.named_names.push(Some(n));
+        id
+    }
+
+    /// How many slots the named-name table holds, the `None` sentinel
+    /// included.
+    pub fn named_name_count(&self) -> usize {
+        self.named_names.len()
     }
     pub fn pattern_info(&self, p: PatternInfoId) -> &PatternInfo {
         &self.pattern_infos[p.0 as usize]
