@@ -14,6 +14,9 @@
 //! | `bindBuiltin` | [`bind_builtin`] |
 //! | `bindBuiltinNoDef` | [`bind_builtin_no_def`] |
 //! | `bindBuiltinInfo` | [`bind_builtin_info`] |
+//! | `bindBuiltinEquality`, `inductiveCheck` | [`bind_builtin_equality`], [`inductive_check`] |
+//! | `bindBuiltinData`, `bindBuiltinUnit` | [`bind_builtin_data`], [`bind_builtin_unit`] |
+//! | `verifyPlus`, `verifyMinus`, … | [`verify_plus`], [`verify_minus`], … |
 //! | `isUntypedBuiltin`, `bindUntypedBuiltin` | [`is_untyped_builtin`], [`bind_untyped_builtin`] |
 //! | `builtinKindOfName` | [`builtin_kind_of_name`] |
 //! | `bindPostulatedName` | **not here**; see below |
@@ -1092,12 +1095,20 @@ pub fn bind_builtin(tc: &mut Tc<'_>, b: BuiltinId, x: &ResolvedName) -> TCM<()> 
     if tc.env.context.len() != 0 {
         return Err(in_parameterised_module(b));
     }
-    // The `if |` chain of `bindBuiltin`.  Every arm that is not
-    // `findBuiltinInfo` names a builtin this table does not carry
-    // (`REFL`, `ZERO`, `SUC`, `NIL`, `CONS` warn and rebind; `INFINITY`,
-    // `SHARP`, `FLAT` go through `Rules/Builtin/Coinduction.hs`; `EQUALITY`
-    // through `bindBuiltinEquality`), so they are refused by falling through
-    // to `find_builtin_info`'s `None`.
+    // The `if |` chain of `bindBuiltin`.  `EQUALITY` is the one arm of it that
+    // is ported; the rest name builtins this table does not carry — `REFL`,
+    // `ZERO`, `SUC`, `NIL`, `CONS` warn and rebind, `INFINITY`, `SHARP` and
+    // `FLAT` go through `Rules/Builtin/Coinduction.hs` — so they are refused by
+    // falling through to `find_builtin_info`'s `None`.
+    //
+    // (`ZERO` and `SUC` reaching here at all is a *deprecated* spelling:
+    // upstream warns `OldBuiltin` and rebinds through `NATURAL`.  This port
+    // binds them from `NATURAL` in `bind_builtin_data` like upstream does, and
+    // refuses the deprecated pragma rather than emitting a warning it has no
+    // catalogue entry for.)
+    if b == BuiltinId::BuiltinEquality {
+        return bind_builtin_equality(tc, x);
+    }
     let Some(desc) = find_builtin_info(b) else {
         return Err(TCErr::NotImplemented(
             "this BUILTIN (Rules/Builtin.hs coreBuiltins has no entry ported for it)",
@@ -1107,6 +1118,137 @@ pub fn bind_builtin(tc: &mut Tc<'_>, b: BuiltinId, x: &ResolvedName) -> TCM<()> 
         return Err(builtin_must_be("BuiltinMustBeDef", b, "a defined name"));
     };
     bind_builtin_info(tc, b, desc, &e)
+}
+
+/// `bindBuiltinEquality`: bind `BUILTIN EQUALITY` **and** `BUILTIN REFL`.
+///
+/// Not a `coreBuiltins` entry upstream either — `bindBuiltin`'s `if |` chain
+/// calls it directly, because the type of an equality cannot be written down in
+/// advance (it is whatever the user's `data _≡_` says) and has to be *checked
+/// structurally* instead:
+///
+/// ```haskell
+/// (v, _t) <- inferExpr (A.nameToExpr x)
+/// (eq, def) <- inductiveCheck builtinEquality 1 v
+/// Datatype{ dataCons = [c] } <- theDef def
+/// TelV conTel conCore <- telView $ defType cdef
+/// ts <- reduce $ map (unEl . snd . unDom) $ drop (conPars …) $ telToList conTel
+/// unless (length ts <= 1)                      wrongRefl
+/// unless (all ((Just 0 ==) . deBruijnView) ts) wrongRefl
+/// Def _ es <- unEl conCore
+/// (a, b) <- reduce $ last2 (map unArg (mustAllApplyElims es))
+/// unless (deBruijnView a == Just 0) wrongRefl
+/// unless (deBruijnView b == Just 0) wrongRefl
+/// ```
+///
+/// i.e. *the constructor must be `refl : x ≡ x`*: after the parameters it takes
+/// at most one argument, that argument is the variable just bound, and the two
+/// arguments of its target are the same variable.  **That check is the whole
+/// reason this is ported rather than approximated**: `REFL` bound to a
+/// constructor that is not reflexivity would make `subst` unsound everywhere
+/// it is used.
+///
+/// # Deviation from the Haskell original
+///
+/// * Upstream builds `Con (ConHead c IsData Inductive []) ConOSystem []` from
+///   scratch.  The port reuses the constructor's own `conSrcCon`, which is the
+///   same `ConHead` with its field list already correct.
+/// * Upstream's two `__IMPOSSIBLE__`s (a non-`Def` constructor target, and
+///   fewer than two arguments to it) are errors here, for the reason the
+///   module header gives for the `BuiltinSort` arm: "unreachable" is a claim
+///   about code this function does not own.
+fn bind_builtin_equality(tc: &mut Tc<'_>, x: &ResolvedName) -> TCM<()> {
+    let b = BuiltinId::BuiltinEquality;
+    let wrong_refl = || {
+        type_error(
+            "InvalidBuiltin",
+            "Wrong type of constructor of BUILTIN EQUALITY".to_owned(),
+        )
+    };
+    let Some(e) = a::resolved_name_to_expr(x) else {
+        return Err(builtin_must_be("BuiltinMustBeDef", b, "a defined name"));
+    };
+    let (v, _t) = term::infer_expr(tc, &e)?;
+    let eq = inductive_check(tc, b, 1, v)?;
+    let d = tc.st.def_id(eq).ok_or_else(wrong_refl)?;
+    let Some(Defn::Datatype(dt)) = tc.st.definition(d).map(|def| def.the_def.clone()) else {
+        return Err(type_error(
+            "InvalidBuiltin",
+            "Builtin EQUALITY must be a data type with a single constructor".to_owned(),
+        ));
+    };
+    let [c] = dt.cons.as_ref() else {
+        return Err(type_error(
+            "InvalidBuiltin",
+            "Builtin EQUALITY must be a data type with a single constructor".to_owned(),
+        ));
+    };
+    let c = *c;
+    bind_builtin_name(tc, b, v)?;
+
+    let cd = tc.st.def_id(c).ok_or_else(wrong_refl)?;
+    let (n_pars, src_con, con_ty) = {
+        let def = tc.st.definition(cd).ok_or_else(wrong_refl)?;
+        let ty = def.ty.get();
+        match &def.the_def {
+            Defn::Constructor(cdd) => (cdd.n_pars as usize, cdd.src_con, ty),
+            _ => return Err(wrong_refl()),
+        }
+    };
+
+    // `TelV conTel conCore <- telView $ defType cdef`.
+    let (con_tel, con_core) = crate::telescope::tele_view(&mut tc.st.terms, con_ty);
+    // `drop (conPars …) $ telToList conTel`, then `unEl . snd . unDom`.
+    let doms: Vec<_> = con_tel.entries.iter().skip(n_pars).map(|e| e.dom).collect();
+    if doms.len() > 1 {
+        return Err(wrong_refl());
+    }
+    for dom in doms {
+        let t = term::dom_type(tc, dom);
+        let t = crate::reduce::reduce(tc, t.term)?;
+        if de_bruijn_view(tc, t) != Some(0) {
+            return Err(wrong_refl());
+        }
+    }
+
+    // `case unEl conCore of Def _ es -> …`.
+    let core = crate::reduce::reduce(tc, con_core.term)?;
+    let crate::syntax_internal::Term::Def(_, es) = tc.st.terms.term(core) else {
+        return Err(wrong_refl());
+    };
+    let _ = es;
+    let args: Vec<_> = tc
+        .st
+        .terms
+        .spine(core)
+        .iter()
+        .filter_map(|el| el.is_apply())
+        .collect();
+    let [.., a, b2] = args.as_slice() else {
+        return Err(wrong_refl());
+    };
+    let (a, b2) = (*a, *b2);
+    let a = crate::reduce::reduce(tc, a)?;
+    let b2 = crate::reduce::reduce(tc, b2)?;
+    if de_bruijn_view(tc, a) != Some(0) || de_bruijn_view(tc, b2) != Some(0) {
+        return Err(wrong_refl());
+    }
+
+    let refl = tc.st.terms.con(
+        Tier::Scratch,
+        src_con,
+        agda_syntax::common::ConOrigin::ConOSystem,
+        &[],
+    );
+    bind_builtin_name(tc, BuiltinId::BuiltinRefl, refl)
+}
+
+/// `deBruijnView`: `Var i []` and nothing else.
+fn de_bruijn_view(tc: &Tc<'_>, t: crate::syntax_internal::TermId) -> Option<u32> {
+    match tc.st.terms.term(t) {
+        crate::syntax_internal::Term::Var(i, _) if tc.st.terms.spine(t).is_empty() => Some(i),
+        _ => None,
+    }
 }
 
 /// `bindBuiltinInfo`, for the descriptors [`find_builtin_info`] can produce.
@@ -1661,16 +1803,21 @@ mod tests {
     /// The table refuses everything it has not ported, rather than binding it
     /// approximately.
     ///
-    /// `EQUALITY`, `REWRITE` and `SIZEUNIV` are the three most-used builtins in
-    /// `~/agda/test` that this table does *not* carry, and each is refused for
-    /// a stated reason: `bindBuiltinEquality`'s `refl` check, `addRewriteRules`
-    /// and `requireOptionSizedTypes` respectively.  `INTERVAL` and `LIST` stand
-    /// for the two other refusal reasons — `requireCubical`, and the measured
-    /// elaborator gap in the module header.
+    /// `REWRITE` and `SIZEUNIV` are the two most-used builtins in `~/agda/test`
+    /// that this build does not bind at all, each for a stated reason:
+    /// `addRewriteRules` and `requireOptionSizedTypes`.  `INTERVAL` and `LIST`
+    /// stand for the other two refusal reasons — `requireCubical`, and the
+    /// measured elaborator gap in the module header.
+    ///
+    /// `EQUALITY` and `REFL` are **not** in this list even though
+    /// [`find_builtin_info`] answers `None` for them, because upstream has no
+    /// `coreBuiltins` entry for them either: [`bind_builtin`] dispatches
+    /// `EQUALITY` to [`bind_builtin_equality`] before the table is consulted,
+    /// and `REFL` is bound from there.  [`the_equality_pair_is_bound_off_table`]
+    /// is what pins that.
     #[test]
     fn an_unported_builtin_has_no_entry() {
         for b in [
-            BuiltinId::BuiltinEquality,
             BuiltinId::BuiltinRewrite,
             BuiltinId::BuiltinSizeUniv,
             BuiltinId::BuiltinInterval,
@@ -1681,6 +1828,17 @@ mod tests {
             assert!(find_builtin_info(b).is_none(), "{b:?} must not be bound");
             assert_eq!(builtin_kind_of_name(b), None);
         }
+    }
+
+    /// `EQUALITY` is bound, and deliberately not through the table: its type is
+    /// whatever the user's `data _≡_` says, so `bindBuiltinEquality` checks the
+    /// *shape* of the constructor instead.  If somebody ever adds a
+    /// `coreBuiltins` row for it, `bind_builtin`'s early dispatch would shadow
+    /// the row silently — this is the test that notices.
+    #[test]
+    fn the_equality_pair_is_bound_off_table() {
+        assert!(find_builtin_info(BuiltinId::BuiltinEquality).is_none());
+        assert!(find_builtin_info(BuiltinId::BuiltinRefl).is_none());
     }
 
     /// The `Agda.Builtin.Bool`/`Nat`/`Unit` entries, which are the ones that
