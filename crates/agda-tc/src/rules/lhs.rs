@@ -234,11 +234,116 @@ pub fn check_left_hand_side<R>(
     tc: &mut Tc<'_>,
     ps: &[NamedArg<a::Pattern>],
     a: Type,
+    with: Option<(crate::syntax_internal::SubstId, &[a::ProblemEq])>,
     k: impl FnOnce(&mut Tc<'_>, &LHSResult) -> TCM<R>,
 ) -> TCM<R> {
-    let st = init_lhs_state(tc, ps.to_vec(), a)?;
+    let mut st = init_lhs_state(tc, ps.to_vec(), a)?;
+    if let Some((with_sub, stripped)) = with {
+        let eqs = with_stripped_eqs(tc, with_sub, stripped, &st)?;
+        st.eqs.extend(eqs);
+    }
     let st = check_lhs(tc, st)?;
     final_checks(tc, st, k)
+}
+
+/// The with-function half of `checkLeftHandSide` (`Rules/LHS.hs:845–856`):
+///
+/// ```haskell
+/// withEqs <- updateProblemEqs $ applySubst withSub strippedPats
+/// -- Jesper, 2017-05-13: re-check the stripped patterns here!
+/// inTopContext $ addContext (st0 ^. lhsTel) $
+///   forM_ withEqs recheckStrippedWithPattern
+/// let st = over (lhsProblem . problemEqs) (++! withEqs) st0
+/// ```
+///
+/// `inTopContext` is not spelled here because it is already the situation: a
+/// with-function is checked by [`crate::rules::def`]'s `check_with_function`
+/// inside `Tc::in_top_context` with an empty parameter telescope, and this
+/// port keeps Γ ambient rather than flattening it into the problem (see the
+/// deviation note on [`check_left_hand_side`]).  So `addContext (st0 ^.
+/// lhsTel)` *is* `add_context_tele(&st.tel)`.
+fn with_stripped_eqs(
+    tc: &mut Tc<'_>,
+    with_sub: crate::syntax_internal::SubstId,
+    stripped: &[a::ProblemEq],
+    st: &LHSState,
+) -> TCM<Vec<ProblemEq>> {
+    if stripped.is_empty() {
+        return Ok(Vec::new());
+    }
+    // `applySubst withSub strippedPats`, and across the two `ProblemEq` types:
+    // `agda-syntax` carries the handles opaquely, `agda-tc` resolves them.
+    let mut eqs: Vec<ProblemEq> = Vec::with_capacity(stripped.len());
+    for e in stripped {
+        let v = TermId::from_abstract(e.inst);
+        let d = crate::syntax_internal::DomId::from_abstract(e.ty);
+        let v = apply_subst_term(&mut tc.st.terms, Tier::Scratch, with_sub, v);
+        let d = apply_subst_dom(&mut tc.st.terms, Tier::Scratch, with_sub, d);
+        eqs.push(ProblemEq {
+            pat: e.in_pat.clone(),
+            term: v,
+            dom: d,
+        });
+    }
+    let tel = st.tel.clone();
+    tc.add_context_tele(&tel, |tc| {
+        let eqs = update_problem_eqs(tc, eqs)?;
+        for e in &eqs {
+            recheck_stripped_with_pattern(tc, e)?;
+        }
+        Ok(eqs)
+    })
+}
+
+/// `recheckStrippedWithPattern` (`Rules/LHS.hs:597`):
+///
+/// ```haskell
+/// recheckStrippedWithPattern (ProblemEq p v a)
+///   | A.WildP{} <- p = return ()
+///   | otherwise      = checkInternal v CmpLeq (unDom a)
+///       `catchError` \_ -> typeError $ IllTypedPatternAfterWithAbstraction p
+/// ```
+///
+/// # Why this exists at all
+///
+/// With-abstraction can change the type of a variable, so a pattern that was
+/// well typed in the parent clause need not be well typed in the with-clause.
+/// Agda issue #2998 is the specification: a with-clause is allowed to replace
+/// the parent's constructor pattern by a *variable* only because the
+/// instantiation is re-checked here.  Accepting a stripped pattern without
+/// re-checking it — which is what this port did until
+/// [`crate::check_internal`] existed — is "in general not type-safe since the
+/// types of some variables in the constructor pattern may have changed".
+///
+/// # Deviation: only a *type* error is renamed
+///
+/// Upstream's `catchError` swallows whatever went wrong and reports
+/// `IllTypedPatternAfterWithAbstraction`.  Here only a [`TCErr::TypeError`] is
+/// relabelled that way.  A [`TCErr::NotImplemented`] is a statement about this
+/// port, not about the user's program, and relabelling it would be a confident
+/// wrong answer — the thing `agda-cli`'s vetted-name table exists to prevent;
+/// a [`TCErr::PatternErr`] means "blocked", which is not the same claim as
+/// "ill-typed" and which the constraint machinery above still knows what to do
+/// with.  Both keep propagating, and both still reject the clause, so the
+/// difference is the tag and never the verdict.
+fn recheck_stripped_with_pattern(tc: &mut Tc<'_>, e: &ProblemEq) -> TCM<()> {
+    if matches!(e.pat, a::Pattern::WildP(_)) {
+        return Ok(());
+    }
+    let ty = tc.st.terms.dom(e.dom).as_type();
+    match crate::check_internal::check_internal(
+        tc,
+        e.term,
+        crate::monad::base::Comparison::CmpLeq,
+        ty,
+    ) {
+        Ok(()) => Ok(()),
+        Err(TCErr::TypeError(_)) => crate::rules::type_error(
+            tc,
+            crate::monad::base::TypeError::IllTypedPatternAfterWithAbstraction,
+        ),
+        Err(e) => Err(e),
+    }
 }
 
 /// `initLHSState`, with an empty parameter telescope.

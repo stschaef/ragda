@@ -1,0 +1,13 @@
+-- The well-typed sibling of `RejWithFunTypeIllTyped`: the *same* definition,
+-- with-abstracting something that does not occur in any of the types.  If
+-- `checkType` were rejecting on general principle rather than on this type,
+-- this case would go with it.
+postulate
+  I : Set
+  P : I → Set
+  i : I
+  Q : P i → Set
+
+Foo : (p : P i) → Q p → Set₁
+Foo p q with unit
+Foo p q | u = Set

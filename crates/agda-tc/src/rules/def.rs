@@ -276,7 +276,7 @@ pub fn check_fun_def(
 
     let (ty, _) = crate::rules::decl::instantiate_def(tc, ty, defn, &vs)?;
 
-    check_fun_def_s(tc, i, name, qid, &cxt, ty, &modality, cs)
+    check_fun_def_s(tc, i, name, qid, &cxt, ty, &modality, None, cs)
 }
 
 
@@ -381,6 +381,7 @@ fn check_fun_def_s(
     cxt: &Telescope,
     t: Type,
     modality: &common::Modality,
+    with_sub: Option<crate::syntax_internal::SubstId>,
     cs: &[a::Clause],
 ) -> TCM<()> {
     // `cs <- return $! fmap A.lhsToSpine cs`.
@@ -417,6 +418,7 @@ fn check_fun_def_s(
         cxt_names: context_names(tc, cxt),
         name,
         full_type: crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, cxt, t),
+        with_sub,
     };
 
     let mut clauses: Vec<Clause> = Vec::with_capacity(spine.len());
@@ -594,12 +596,37 @@ fn check_clause(
         );
     }
 
-    // `unless (null strippedPats)`: these only ever occur on a with-clause,
-    // which `check_rhs` refuses anyway; refusing here keeps the invariant that
-    // nothing reaching `check_left_hand_side` carries parent-clause equations.
-    if !c.stripped_pats.is_empty() {
+    // `checkClauseLHS ... aps t withSub strippedPats ret`: the parent-clause
+    // equations this with-clause inherited travel into the left-hand side,
+    // where `applySubst withSub`, `updateProblemEqs` and — the point of the
+    // exercise — `recheckStrippedWithPattern` run on them.  See
+    // [`crate::rules::lhs::check_left_hand_side`].
+    //
+    // A `withSub` is only meaningful for a with-function, and a non-empty
+    // `strippedPats` only occurs on one, so the two travel together.
+    let stripped: &[a::ProblemEq] = &c.stripped_pats;
+    let with = match cc.with_sub {
+        Some(rho) => Some((rho, stripped)),
+        None if stripped.is_empty() => None,
+        None => {
+            // `buildWithFunction` put equations on a clause of something that
+            // is not a with-function.  Nothing upstream produces that; refuse
+            // rather than drop them, since dropping them drops their checks.
+            return crate::monad::base::impossible();
+        }
+    };
+
+    // `updateRHS`'s job — `applySubst patSubst` on the stripped patterns of
+    // *nested* with-clauses and `rewrite` right-hand sides — needs the
+    // left-hand side's `patSubst`, which this port's `LHSResult` does not
+    // carry.  Without it a nested clause's equations would be re-checked in
+    // the wrong context, which is a confident wrong answer in either
+    // direction, so a clause whose right-hand side carries any is refused.
+    // The outer clause's own equations are unaffected: they are handled above.
+    if rhs_carries_stripped_pats(&c.rhs) {
         return Err(TCErr::NotImplemented(
-            "with-clause with inherited stripped patterns (Rules/Def.hs checkClauseLHS)",
+            "nested with-clause carrying inherited stripped patterns \
+             (Rules/Def.hs checkClause's updateRHS needs lhsPatSubst)",
         ));
     }
 
@@ -619,8 +646,9 @@ fn check_clause(
     let ellipsis = c.lhs.info.ellipsis.clone();
     let catchall = c.catchall.clone();
 
-    // `checkLeftHandSide (CheckLHS lhs) (getRange lhs) (ClauseLHS x) aps t ... ret`
-    lhs::check_left_hand_side(tc, &aps, t, |tc, r| {
+    // `checkLeftHandSide (CheckLHS lhs) (getRange lhs) (ClauseLHS x) aps t
+    //   withSub strippedPats ret`
+    lhs::check_left_hand_side(tc, &aps, t, with, |tc, r| {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
         let (body, with) = lhs::bind_as_patterns(tc, &r.as_bindings, |tc| {
             check_rhs(tc, cc, r, &c.rhs, is_alias)
@@ -652,6 +680,35 @@ fn check_clause(
             catchall.clone(),
         )
     })
+}
+
+/// Does any clause *under* this right-hand side carry inherited stripped
+/// patterns?  See the refusal in [`check_clause`] for why that matters.
+///
+/// Iterative rather than recursive: the nesting follows the source text, which
+/// is user-sized.
+fn rhs_carries_stripped_pats(rhs0: &a::RHS) -> bool {
+    let mut work: Vec<&a::RHS> = vec![rhs0];
+    while let Some(rhs) = work.pop() {
+        match rhs {
+            a::RHS::RHS(_) | a::RHS::AbsurdRHS => {}
+            a::RHS::WithRHS(w) => {
+                for c in w.clauses.iter() {
+                    if !c.stripped_pats.is_empty() {
+                        return true;
+                    }
+                    work.push(&c.rhs);
+                }
+            }
+            a::RHS::RewriteRHS(r) => {
+                if !r.stripped_pats.is_empty() {
+                    return true;
+                }
+                work.push(&r.rhs);
+            }
+        }
+    }
+    false
 }
 
 /// The `Clause { .. }` record at the end of `checkClause`, with everything it
@@ -932,6 +989,16 @@ pub struct ClauseCtx<'a> {
     /// Its **top-level** type, `telePi Γ t` — what `stripWithClausePatterns`
     /// calls `t` and what Agda issue #2303 needs it to be.
     pub full_type: Type,
+    /// `withSubAndLets`'s middle component, `Some` exactly when the function
+    /// being checked *is* a with-function: `Δ₁ ws Δ₂ ⊢ withSub : Δ′` takes the
+    /// parent's stripped patterns into the with-function's own context.
+    /// `None` is upstream's `NoWithFunction`.
+    ///
+    /// The `lets` component is not carried: `installInheritedLets` is about
+    /// `let`-bindings inherited from the parent, and a `where`/`let` on a
+    /// clause is refused outright by [`check_clause`], so there is never one
+    /// to inherit.
+    pub with_sub: Option<crate::syntax_internal::SubstId>,
 }
 
 /// `getContextNames`, restricted to the enclosing module's parameters.
@@ -1269,6 +1336,23 @@ fn check_with_function(
         crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, p.call_subst, v)
     };
 
+    // Andreas, 2013-10-21: check the generated type directly in internal
+    // syntax.  Jesper, 2024-07-10, Agda #6841: an ill-typed with-function type
+    // breaks the coverage checker, so there must be no leftover constraints.
+    //
+    // ```haskell
+    // setCurrentRange cs $ traceCall NoHighlighting $
+    //   traceCall (CheckWithFunctionType withFunType) $
+    //   noConstraints $ checkType withFunType
+    // ```
+    //
+    // Until this call existed, *nothing* checked the with-function type, and
+    // `test/Fail/Issue206` was a wrong accept because of it: its with-function
+    // type `(w : I) (p : P w) (q : Q p) → Set₁` is ill-typed and was built and
+    // used anyway.  `noConstraints` is spelled inside
+    // [`crate::check_internal::check_type`]; see the deviation note there.
+    crate::check_internal::check_type(tc, with_fun_type)?;
+
     // `cs <- buildWithFunction cxtNames f aux t delta qs npars withSub
     //         finalPerm (size delta1) nwithpats cs`
     let cxt_names: Vec<a::name::Name> = p.cxt_names.clone();
@@ -1313,6 +1397,10 @@ fn check_with_function(
         &empty,
         with_fun_type,
         &modality,
+        // `WithFunction (f, withSub, lets)`: this *is* a with-function, so its
+        // clauses' inherited stripped patterns travel across `withSub` and are
+        // re-checked by `recheckStrippedWithPattern`.
+        Some(with_sub),
         &cs,
     )?;
 

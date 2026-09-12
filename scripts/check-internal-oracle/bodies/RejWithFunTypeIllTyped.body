@@ -1,0 +1,13 @@
+-- `test/Fail/Issue206`, self-contained.  With-abstracting `i` turns `Q p`'s
+-- type into `Q` applied to a `P w` where `Q : P i → Set`, so the generated
+-- with-function type `(w : I) (p : P w) (q : Q p) → Set₁` is ill-typed.
+-- Nothing but `noConstraints $ checkType withFunType` will notice.
+postulate
+  I : Set
+  P : I → Set
+  i : I
+  Q : P i → Set
+
+Foo : (p : P i) → Q p → Set₁
+Foo p q with i
+Foo p q | i2 = Set

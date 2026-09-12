@@ -1,0 +1,8 @@
+-- The other stripped-pattern shape: the with-clause writes a *variable* where
+-- the parent wrote a constructor.  Well typed here, so `agda` accepts it and
+-- `recheckStrippedWithPattern` must not reject it.  The swapped sibling is
+-- `RejStrippedIllTyped`.
+k : Nat → Nat
+k zero    = zero
+k (suc m) with zero
+k n | x = zero

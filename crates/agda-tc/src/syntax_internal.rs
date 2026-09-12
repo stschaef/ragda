@@ -186,6 +186,26 @@ node_handle! {
     /// reference.  4 bytes, and `Option<TermId>` is also 4 (niche).
     TermId
 }
+impl TermId {
+    /// The handle an `A.ProblemEq` carries, read back as a term handle.
+    ///
+    /// `A.InternalTermId` exists so that `agda-syntax` can carry a
+    /// type-checker term through the abstract syntax without depending on this
+    /// module (see its doc comment); the representations are identical by
+    /// construction, so this and [`TermId::to_abstract`] are the identity on
+    /// bits.  Pinned by a test at the bottom of this file.
+    #[must_use]
+    pub fn from_abstract(i: agda_syntax::abstract_syntax::InternalTermId) -> TermId {
+        TermId(i.0)
+    }
+
+    /// The inverse of [`TermId::from_abstract`].
+    #[must_use]
+    pub fn to_abstract(self) -> agda_syntax::abstract_syntax::InternalTermId {
+        agda_syntax::abstract_syntax::InternalTermId(self.0)
+    }
+}
+
 node_handle! {
     /// A sort.  `Sort' Term` upstream.
     SortId
@@ -199,6 +219,21 @@ node_handle! {
 /// cold on the reduction path, so they live outside the 20-byte hot array.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct DomId(pub u32);
+
+impl DomId {
+    /// The handle an `A.ProblemEq` carries, read back as a domain handle.
+    /// See [`TermId::from_abstract`].
+    #[must_use]
+    pub fn from_abstract(i: agda_syntax::abstract_syntax::InternalDomId) -> DomId {
+        DomId(i.0)
+    }
+
+    /// The inverse of [`DomId::from_abstract`].
+    #[must_use]
+    pub fn to_abstract(self) -> agda_syntax::abstract_syntax::InternalDomId {
+        agda_syntax::abstract_syntax::InternalDomId(self.0)
+    }
+}
 
 /// An interned `QName`: the four-byte handle by which the internal syntax
 /// names a definition, a constructor or a projection.  Resolved through
@@ -3246,5 +3281,39 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(t.len(), 1);
         assert_eq!(t.lookup(&q), Some(a));
+    }
+
+    /// `A.ProblemEq` carries a term and a domain through the abstract syntax
+    /// as opaque handles; the whole point is that reading them back is free
+    /// and exact.  `rules/with.rs` mints them and `rules/lhs.rs` resolves them,
+    /// so a representation drift here would silently re-point a stripped
+    /// with-pattern at a different term.
+    #[test]
+    fn internal_handles_round_trip_through_the_abstract_syntax() {
+        let mut t = Terms::new();
+        let l = t.closed_level(Tier::Persistent, 0);
+        let s = t.univ_sort(Tier::Persistent, Univ::UType, l);
+        let v = t.sort_term(Tier::Persistent, s);
+        assert_eq!(TermId::from_abstract(v.to_abstract()), v);
+
+        let info = t.intern_arg_info(agda_syntax::common::default_arg_info());
+        let d = t.alloc_dom(
+            Tier::Persistent,
+            Dom {
+                info,
+                name: NamedNameId::NONE,
+                is_finite: false,
+                tactic: None,
+                sort: Some(s),
+                value: v,
+            },
+        );
+        assert_eq!(DomId::from_abstract(d.to_abstract()), d);
+
+        // A scratch-tier handle has the top bit set; the conversion must carry
+        // it, or a scratch term would be read back as a persistent one.
+        let vs = t.sort_term(Tier::Scratch, s);
+        assert!(vs.is_scratch());
+        assert_eq!(TermId::from_abstract(vs.to_abstract()), vs);
     }
 }

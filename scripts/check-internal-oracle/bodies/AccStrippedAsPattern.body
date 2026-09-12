@@ -1,0 +1,10 @@
+-- A with-clause carrying a stripped pattern that *is* well typed: an
+-- `@`-pattern in the with-clause.  `stripWithClausePatterns` turns `n@(suc m)`
+-- into a `VarP` plus a `ProblemEq`, and the equation has to survive
+-- `recheckStrippedWithPattern`.  `agda` accepts it; a port that refuses every
+-- clause carrying a stripped pattern loses this, and one that accepts them
+-- without re-checking loses `RejStrippedIllTyped`.
+k : Nat → Nat
+k zero    = zero
+k (suc m) with zero
+k n@(suc m) | x = m

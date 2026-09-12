@@ -1,0 +1,11 @@
+-- The `T true = Unit; T false = Empty` technique, aimed at the with-function
+-- *type* rather than at the with-clause body: `sel` is abstracted, so the
+-- generated with-function has type `(w : Bool) (b : Bool) → T w → Unit`, and
+-- the clause supplies `unit` for a `T (not true)`, i.e. for `Empty`.  A type
+-- error alone could not say *which* value the abstraction chose; this can.
+sel : Bool
+sel = not true
+
+g : (b : Bool) → T sel → Unit
+g b w with sel
+g b w | c = w

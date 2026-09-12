@@ -870,11 +870,38 @@ impl<'a, Q: ComputeFree> FreeWalk<'a, Q> {
             | Sort::IntervalUniv
             | Sort::DummyS(_) => Flow::Continue,
             Sort::PiSort(d, s1, s2) => {
-                // Upstream takes `unDom a` only: the domain's tactic and sort
-                // are not visited in this position.
-                let value = self.terms.dom(d).value;
+                // Upstream takes `unDom a` only, and its `PiSort` domain is a
+                // `Dom Term`: there is no sort annotation *to* visit, and the
+                // tactic is not a term position.
+                //
+                // # Deviation, and why it is a soundness requirement
+                //
+                // This arena's [`Dom`] carries an `Option<SortId>` whatever it
+                // is a domain *of*, and callers do hand `pi_sort` a `Dom` that
+                // still has the annotation the `Pi` it came from had.
+                // [`crate::substitute::apply_subst_dom`] rewrites that field,
+                // and [`crate::syntax_internal::Terms::loose_dom`] counts it.
+                // A free-variable query that does **not** see it is therefore
+                // an *under*-approximation of what substitution touches, and
+                // every decision taken on the strength of it is unsound.
+                //
+                // The concrete failure was a `SIGABRT`:
+                // `conversion::sorts::pi_sort_of` asks `var_occurrence_in` for
+                // index 0, gets `None` because the only occurrence is inside a
+                // nested domain's sort annotation, strengthens on the strength
+                // of that, and `lookupS` panics with "strengthening applied to
+                // a term with free variables".  Reached from
+                // `check_internal`'s `should_be_pi` on
+                // `test/Succeed/{EqTest,Issue2341}.agda`.
+                //
+                // Visiting it is the conservative direction: the query now
+                // reports *more* free variables, never fewer.
+                let dom = *self.terms.dom(d);
                 let flex = env.under_flex_rig(&FlexRig::Flexible(MetaSet::empty()));
-                stop_if!(self.term(&flex, value));
+                stop_if!(self.term(&flex, dom.value));
+                if let Some(s) = dom.sort {
+                    stop_if!(self.sort(&flex, s));
+                }
                 let wr = env.under_flex_rig(&FlexRig::WeaklyRigid);
                 stop_if!(self.sort(&wr, s1));
                 self.abs(&wr, s2, |w, e, s| w.sort(e, s))
