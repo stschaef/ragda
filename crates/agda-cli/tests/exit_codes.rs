@@ -652,13 +652,15 @@ fn an_unloadable_import_is_not_an_empty_module() {
 fn an_undischarged_post_pass_still_exits_86_with_the_marker() {
     let f = scratch_file(
         "Uncheckable.agda",
-        // `loop x = loop x` used to belong here: it was undischargeable while the
-         // termination row was `Vacuous`. `TermCheck.hs` landed and it is now a
-         // clean *rejection*, so this test needs a construct the port genuinely
-         // cannot check rather than one it can now refute.
+        // Two fixtures have expired here already, each because the port grew
+         // the ability to check them: `loop x = loop x` went when
+         // `Termination/TermCheck.hs` landed and made it a clean *rejection*,
+         // and `variable x : A` went when `TypeChecking/Generalize.hs` landed
+         // and made it a clean *accept*.  What is here now is
+         // `Rules/Decl.hs checkPrimitive`, which needs the primitive table.
          "module Uncheckable where\n\n\
          postulate A : Set\n\n\
-         variable x : A\n",
+         primitive\n  primUncheckable : A\n",
     );
     let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
     assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");

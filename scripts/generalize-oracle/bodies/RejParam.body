@@ -1,0 +1,10 @@
+-- `AccParam`'s sibling, with the generalised variable given the wrong value:
+-- `T false = Empty`, so `unit` does not inhabit it.  Accepted only by a build
+-- that put the generalised binder somewhere else in the telescope.
+variable b : Bool
+
+module M (c : Bool) where
+  postulate g : T b -> S c -> Bool
+
+bad : Bool
+bad = M.g false {false} unit unit

@@ -1,0 +1,13 @@
+-- **A `variable` used where its generalised binding would be ill-scoped.**
+--
+-- `~/agda/test/Fail/GeneralizeRHS`, transcribed: a right-hand side is not a
+-- type signature, so there is no telescope to bind `X` in and nowhere for the
+-- generalisation to go.  `agda` 2.9.0 reports `[GeneralizeNotSupportedHere]`.
+--
+-- This is the *scope* checker's half of the invariant: `add_generalizable`
+-- fails when no `collectGeneralizables` bracket is open.  Accepting it would
+-- mean silently reading `X` as something it is not.
+variable
+  X : Set
+
+Y = X

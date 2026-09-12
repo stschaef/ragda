@@ -948,7 +948,7 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
         Defn::Datatype(_)
         | Defn::Axiom { .. }
         | Defn::DataOrRecSig { .. }
-        | Defn::GeneralizableVar
+        | Defn::GeneralizableVar { .. }
         | Defn::Constructor(_) => Calls::default(),
         // A primitive's clauses are the compiler's; upstream's `_` arm covers
         // it and it cannot call into the user's block.

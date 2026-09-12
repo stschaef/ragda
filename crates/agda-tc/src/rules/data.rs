@@ -21,10 +21,17 @@
 //! succeeding, so a definition that needs one is *not* counted as checked.
 //!
 //! * **Generalized parameters** (`getGeneralizedParameters`,
-//!   `bindGeneralizedParameters`).  `variable` declarations are not elaborated
-//!   in this wave at all, so a data type whose signature generalises would be
-//!   checked against the wrong telescope.  Parked on
-//!   `DataDefParams::generalized_params` being non-empty.
+//!   `bindGeneralizedParameters`).  A data type whose *signature* generalises
+//!   would be checked against the wrong telescope: the binders
+//!   `generalizeTelescope` would have introduced are not there, and
+//!   `generalizeTelescope` is the half of `TypeChecking/Generalize.hs` that is
+//!   not ported.  Parked on `DataDefParams::generalized_params` being
+//!   non-empty.
+//!
+//!   A data *constructor* whose type generalises is a different thing and is
+//!   handled: `checkConstructorType`'s `A.Generalized` arm runs
+//!   [`crate::generalize::generalize_type_`], so `data Vec (A : Set) : N -> Set`
+//!   with `variable n : N` and `cons : A -> Vec A n -> Vec A (suc n)` checks.
 //! * **Higher inductive types.**  [`constructs`] returns
 //!   [`IsPathCons::PathCons`] for a constructor whose target is reached through
 //!   a `Path`; upstream then builds `transp`/`hcomp` for the type
@@ -1038,17 +1045,46 @@ fn check_constructor_go(
 }
 
 /// `checkConstructorType e d`, from `checkConstructor`'s `where` clause.
+///
+/// ```haskell
+/// checkConstructorType e d = do
+///   let check k e = do
+///         t <- workOnTypes $ isType_ e
+///         n <- getContextSize
+///         isPathCons <- constructs (n - k) k t d
+///         return (t, isPathCons)
+///   case e of
+///     A.Generalized s e -> do
+///       (_, t, isPathCons) <- generalizeType' (Set1.toSet s) (check 1 e)
+///       return (t, isPathCons)
+///     _ -> check 0 e
+/// ```
+///
+/// The `k` is the whole reason this is not just `isType_`: inside
+/// `generalizeType'` the context carries one extra binder — the `genTel` record
+/// variable — so `constructs` has to be told that one of the context's
+/// variables is *not* a parameter of the data type.  Getting that off by one
+/// would make the last parameter look like an index.
 fn check_constructor_type(tc: &mut Tc<'_>, d: QNameId, e: &a::Expr) -> TCM<(Type, IsPathCons)> {
+    fn check(tc: &mut Tc<'_>, d: QNameId, k: u32, e: &a::Expr) -> TCM<(Type, IsPathCons)> {
+        let t = crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, e))?;
+        let n = tc.env.context.len();
+        if n < k {
+            return crate::monad::base::impossible();
+        }
+        let is_path = constructs(tc, n - k, k, t, d)?;
+        Ok((t, is_path))
+    }
     match term::scoped_expr(e) {
-        a::Expr::Generalized(_) => Err(TCErr::NotImplemented(
-            "a data constructor whose type generalises (generalizeType')",
-        )),
-        e => {
-            let t = crate::rules::modality::work_on_types(tc, |tc| term::is_type_(tc, e))?;
-            let n = tc.env.context.len();
-            let is_path = constructs(tc, n, 0, t, d)?;
+        a::Expr::Generalized(g) => {
+            let names = crate::rules::decl::generalizable_names(tc, g.names.iter());
+            let body = g.body.clone();
+            let (_, t, is_path) = crate::generalize::generalize_type_(tc, &names, move |tc| {
+                check(tc, d, 1, &body)
+            })?;
             Ok((t, is_path))
         }
+        e => check(tc, d, 0, e),
     }
 }
 

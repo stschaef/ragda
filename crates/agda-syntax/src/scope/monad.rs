@@ -693,12 +693,15 @@ pub struct ScopeM<'a> {
     ///
     /// `Some` exactly inside a `collectGeneralizables` bracket — the three
     /// places upstream opens one: a `forall`-generalised expression, a
-    /// generalisable telescope, and a `data`/`record` signature.  The set
-    /// itself is *collected but not yet consumed*: building the
-    /// `A.GeneralizeTel` binding map from it is the `unGeneralized` half of
-    /// generalisation, which this port does not do yet.  The flag is what
-    /// `addGeneralizable` branches on, and without it a `variable` mentioned
-    /// on a right-hand side is silently accepted (issues #7575, #3292b).
+    /// generalisable telescope, and a `data`/`record` signature.  For the
+    /// first, the set is handed to `A.generalized`/`A.Generalize` and
+    /// `TypeChecking/Generalize.hs` abstracts over it; for the other two it is
+    /// dropped, because `createBoundNamesForGeneralizables` only exists to feed
+    /// `generalizeTelescope`, which is not ported.
+    ///
+    /// The flag is also what `addGeneralizable` branches on, and without it a
+    /// `variable` mentioned on a right-hand side is silently accepted (issues
+    /// #7575, #3292b).
     pub generalized_vars: Option<BTreeSet<QName>>,
     /// The import service; see [`ImportResolver`].
     pub imports: &'a mut dyn ImportResolver,
@@ -730,22 +733,33 @@ impl<'a> ScopeM<'a> {
         }
     }
 
-    /// `collectGeneralizables`: run `k` with generalisation enabled.
+    /// `collectGeneralizables`: run `k` with generalisation enabled, and report
+    /// the `variable`s it mentioned.
     ///
-    /// Upstream returns the collected set; here it is dropped, because the
-    /// consumer (`createBoundNamesForGeneralizables`) is not ported.  What the
-    /// bracket is needed for right now is `addGeneralizable`'s branch on
-    /// whether generalisation is possible at all.
-    pub fn collect_generalizables<A>(&mut self, k: impl FnOnce(&mut Self) -> A) -> A {
+    /// ```haskell
+    /// collectGeneralizables m =
+    ///   bracket_ open close $ do
+    ///     m
+    ///     s <- useScope scopeVarsToBind ... -- stGeneralizedVars
+    /// ```
+    ///
+    /// An *inner* bracket returns the empty set and leaves the outer one
+    /// collecting (`#5683: No nested generalization`), which is what makes
+    /// `∀ {A} → …` inside a `variable`'s type generalise at the outer binder
+    /// rather than at the inner one.
+    pub fn collect_generalizables<A>(
+        &mut self,
+        k: impl FnOnce(&mut Self) -> A,
+    ) -> (BTreeSet<QName>, A) {
         // `#5683: No nested generalization` — an inner bracket keeps the
         // outer set rather than starting a fresh one.
         if self.generalized_vars.is_some() {
-            return k(self);
+            return (BTreeSet::new(), k(self));
         }
         self.generalized_vars = Some(BTreeSet::new());
         let a = k(self);
-        self.generalized_vars = None;
-        a
+        let s = self.generalized_vars.take().unwrap_or_default();
+        (s, a)
     }
 
     /// `addGeneralizable`: note a `variable` used here, or say why it cannot

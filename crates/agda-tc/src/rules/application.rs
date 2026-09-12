@@ -266,9 +266,23 @@ pub fn infer_head_def(
             return Ok((HeadApp::Term(u), ty));
         }
         match defn {
-            Defn::GeneralizableVar => Err(TCErr::NotImplemented(
-                "generalisable variable in a term",
-            )),
+            // ```haskell
+            // GeneralizableVar{} -> do
+            //   val <- fromMaybe __IMPOSSIBLE__ <$> viewTC (eGeneralizedVars . key x)
+            //   sub <- checkpointSubstitution (genvalCheckpoint val)
+            //   return $ applySubst sub (genvalTerm val, genvalType val)
+            // ```
+            //
+            // Upstream's comment: "Generalizable variables correspond to metas
+            // created at the point where they should be generalized.  Module
+            // parameters have already been applied to the meta, so we don't
+            // have to do that here" — which is why this arm bypasses
+            // `freeVarsToApply` and returns a `Term` rather than a `HeadApp::Def`.
+            Defn::GeneralizableVar { .. } => {
+                let (v, t) = crate::generalize::generalized_var(tc, qid)?;
+                let u = tc.st.terms.promote(v);
+                Ok((HeadApp::Term(u), t))
+            }
             // A constructor reached through `Def` rather than `Con` still has to
             // drop its parameters.  `cd.n_pars` is already instantiated; see
             // the `A.Con` arm of [`infer_head`].

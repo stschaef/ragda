@@ -329,7 +329,7 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
         | Defn::Axiom { .. }
         | Defn::DataOrRecSig { .. }
         | Defn::Primitive(_)
-        | Defn::GeneralizableVar => DefPlan::Nothing,
+        | Defn::GeneralizableVar { .. } => DefPlan::Nothing,
     })
 }
 

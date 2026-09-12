@@ -1,0 +1,19 @@
+-- **Generalising inside a parameterised module.**
+--
+-- `g`'s generalised type is `(c : Bool) {b : Bool} -> T b -> S c -> Bool`: the
+-- module parameter stays explicit and outermost, the generalised variable is
+-- inserted after it.
+--
+-- This is the case the `genTel` binder gets wrong if it is pushed onto the
+-- context without a matching entry on the elaborator's name stack: `c` then
+-- resolves to `genTel` and every de Bruijn index in the checked type is off by
+-- one.  `T`/`S` make the resulting mis-binding visible rather than merely
+-- ill-typed -- `T true = Unit` and `S false = Unit`, so this application
+-- checks only if `{true}` really is `b` and `false` really is `c`.
+variable b : Bool
+
+module M (c : Bool) where
+  postulate g : T b -> S c -> Bool
+
+ok : Bool
+ok = M.g false {true} unit unit

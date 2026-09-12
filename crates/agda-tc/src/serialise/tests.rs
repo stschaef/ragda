@@ -1151,7 +1151,7 @@ fn every_defn_shape_round_trips() {
             constr_transp: true,
         },
         Defn::DataOrRecSig { n_pars: 3 },
-        Defn::GeneralizableVar,
+        Defn::GeneralizableVar { n_gen: 2 },
         Defn::AbstractDefn(Box::new(Defn::DataOrRecSig { n_pars: 1 })),
         Defn::Function(Box::new(FunctionData {
             clauses: Box::new([]),

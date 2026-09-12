@@ -305,7 +305,12 @@ pub fn new_meta_with(
         scope: crate::monad::base::ScopeId(0),
         range: tc.env.cold.range,
         modality: tc.env.cold.modality.clone(),
-        generalizable: false,
+        // `miGeneralizable = defaultArg gen` where `gen <- viewTC
+        // eGeneralizeMetas` (`Monad/MetaVars.hs createMetaInfo'`).  Upstream
+        // stores the whole `Arg DoGeneralize`; here the `ArgInfo` half lives in
+        // the generalisation pass's own table (see [`crate::generalize`]) and
+        // only the "is it a candidate at all" bit is per-meta.
+        generalizable: tc.env.cold.generalize_metas != crate::generalize::DoGeneralize::NoGeneralize,
     };
     let mv = MetaVariable {
         info,

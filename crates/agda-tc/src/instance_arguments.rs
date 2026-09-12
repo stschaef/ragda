@@ -345,7 +345,7 @@ fn head_is_reducible(tc: &Tc<'_>, n: QNameId) -> bool {
             Defn::AbstractDefn(inner) => reducible(inner),
             Defn::Axiom { .. }
             | Defn::DataOrRecSig { .. }
-            | Defn::GeneralizableVar
+            | Defn::GeneralizableVar { .. }
             | Defn::Datatype(_)
             | Defn::Record(_)
             | Defn::Constructor(_) => false,

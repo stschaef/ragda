@@ -2361,7 +2361,42 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         D::Syntax(_) => Ok(()),
         D::PatternSyn(..) => no("a pattern synonym"),
         D::Macro(..) => no("a macro block"),
-        D::Generalize(..) => no("a generalizable variable"),
+        // `variable x : A`.
+        //
+        // `agda_tc::rules::decl::check_generalize` is a transcription of
+        // `Rules/Decl.hs`'s `checkGeneralize`, and `agda_tc::generalize` is
+        // `TypeChecking/Generalize.hs`'s `generalizeType`.  A `variable`
+        // reaches the signature as a real `Defn::GeneralizableVar`, which the
+        // positivity and termination passes treat exactly as upstream does
+        // (`DefPlan::Nothing`, and skipped by `TermCheck`) — an axiom with no
+        // clauses has no call graph and no occurrences.
+        //
+        // What the generalisation *machinery* adds to the signature is the
+        // `GeneralizeTel` record, its constructor and its field projections.
+        // Those are marked exactly as upstream marks them — `recTerminates =
+        // Just True`, `recMutual = Just []`, `_funTerminates = Just True`,
+        // `_funMutual = Just []` — so no post-pass has an obligation left open
+        // on them, which is the property this gate is about.
+        //
+        // Still refused elsewhere, not here: a generalisable variable in a
+        // *module* telescope or a `data`/`record` signature
+        // (`generalizeTelescope`, unported), a generalisation that would need
+        // `pruneUnsolvedMetas`, and one with a pending constraint.  All three
+        // are `NotImplemented` in `agda_tc::generalize`, i.e. exit 86 with a
+        // named reason, which is what this arm would otherwise be duplicating.
+        //
+        // `each` rather than `Ok(())`: a `variable` block's body is a list of
+        // `D::TypeSig`, so the `plain` test above applies to it unchanged.  It
+        // has to: `~/agda/test/Fail/Issue4927-6` is nothing but
+        //
+        //     variable
+        //       @♭ A : Set
+        //
+        // and `agda` 2.9.0 rejects it with `[AttributeKindNotEnabled]` because
+        // `--cohesion` is off.  This build does not report that, so without
+        // `each` the file reached **exit 0** the moment this arm was loosened —
+        // measured, not argued.
+        D::Generalize(_, ds) => each(ds),
         D::Primitive(..) => no("a primitive declaration"),
         D::UnquoteDecl(..) | D::UnquoteDef(..) | D::UnquoteData(..) => no("reflection"),
         D::Opaque(..) | D::Unfolding(..) => no("an opaque block"),
