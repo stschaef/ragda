@@ -665,21 +665,36 @@ fn coverage_verdict(tc: &mut Tc<'_>, f: QNameId, t: Type, clauses: &[Clause]) ->
 /// Report `CoverageIssue` if — and only if — the clauses are *known* to leave
 /// a case out. Any other answer, including an error, is `Ok(())`.
 ///
-/// # Why this exists: upstream reports coverage before termination
+/// # Currently unreachable, and deliberately kept
+///
+/// Its one caller was `rules/def.rs`'s termination guard, on the path where
+/// the guard had decided to refuse.  `Agda.Termination.TermCheck` has since
+/// been ported and the guard is gone: termination now runs from `mutualChecks`
+/// *after* the block is in the signature, which is upstream's own order, so the
+/// inversion described below cannot arise from that path any more.
+///
+/// This is left in place rather than deleted because the property it
+/// establishes is not specific to the termination guard — **any** future check
+/// that refuses a definition before `compile_definition` runs would re-create
+/// the same inversion, and this is the tested answer to it.  Whoever adds one
+/// should call this; whoever decides nobody will should delete it.  It is
+/// `pub(crate)` and unused, so the compiler will keep asking.
+///
+/// # The inversion it answers: upstream reports coverage before termination
 ///
 /// Upstream's order is per-definition coverage (`checkFunDef'` →
 /// `compileClauses` → `coverageCheck`) and *then*, once the whole mutual
 /// block is done, `mutualChecks` → `checkTermination_`.  So for a recursive
 /// function that is also non-covering, `agda` reports `[CoverageIssue]`.
 ///
-/// This port has no `Termination/TermCheck.hs`; `rules/def.rs` stands in for
-/// it with `calls_an_incomplete_function`, which has to run *before* the
-/// definition reaches the signature and therefore before
+/// This port used to have no `Termination/TermCheck.hs`; `rules/def.rs` stood in for
+/// it with `calls_an_incomplete_function`, which had to run *before* the
+/// definition reached the signature and therefore before
 /// [`compile_definition`].  Left alone, that inverts upstream's order and a
 /// recursive non-covering definition is refused with exit 86 for the check
 /// that did not run instead of exit 42 for the one that did.
 ///
-/// So `rules/def.rs` calls this on the path where it has already decided to
+/// So `rules/def.rs` called this on the path where it had already decided to
 /// refuse, to give the check that *did* run the first word.  Three properties
 /// make it safe:
 ///
@@ -694,6 +709,7 @@ fn coverage_verdict(tc: &mut Tc<'_>, f: QNameId, t: Type, clauses: &[Clause]) ->
 ///   `TCErr` raised inside the checker — falls through to the caller's own
 ///   refusal.  A checker that could not finish never gets to name the
 ///   verdict.
+#[allow(dead_code)]
 pub(crate) fn report_incomplete_coverage(
     tc: &mut Tc<'_>,
     f: QNameId,

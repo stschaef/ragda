@@ -49,16 +49,21 @@
 //! | `checkSolvedMetas` | `UnsolvedMetaVariables`, `UnsolvedInteractionMetas`, `UnsolvedConstraints` | **runs** (`decl::check_solved`, per declaration) |
 //! | `Rules.Positivity` | `NotStrictlyPositive`, `RecursiveRecordNeedsInductivity` | **runs** (`decl::check_positivity`) |
 //! | `Rules.Data`'s universe check | `ConstructorDoesNotFitInData` | **runs** (`rules::data::fits_in`) |
-//! | `Termination.TermCheck` | `TerminationIssue` | **does not run**: needs `Rules/LHS.hs` |
+//! | `Termination.TermCheck` | `TerminationIssue` | **runs** (`agda_tc::rules::decl::check_termination`, per mutual block); a block it could not decide is `NotImplemented`, exit 86 |
 //! | `Coverage` | `CoverageIssue` | **runs** (`agda_tc::compiled_clause::compile_clauses`, per function definition), but only *decides* for the fragment `Rules/LHS` elaborates; anything else is `NotImplemented`, exit 86 |
 //! | `Rewriting.Confluence` | `RewriteNonConfluent` and four more | does not run |
 //!
-//! Three of six is not six.  `agda_tc::rules::data::warn_checks_not_run`
-//! emits one warning per data and record type saying the termination checker
-//! did not run, and [`Driverless::why`] repeats the count of those warnings in
-//! the `unimplemented` line, so the reason the answer is 86 and not 0 is
-//! visible rather than folklore.  The arm comes back when the bottom three
-//! rows do — one row at a time, and with a sweep each time.
+//! Five of six is not six.  `agda_tc::rules::data::warn_checks_not_run` is
+//! gone with the termination row — the check it reported as unrun now runs —
+//! so [`Driverless::why`] no longer counts warnings.
+//!
+//! **What is left before the `Ok` arm can come back** is the last row and one
+//! qualifier on the two new ones.  `Rewriting/Confluence.hs` only matters under
+//! `--rewriting`.  The qualifier is the one to watch: coverage and termination
+//! both *decide* only for the fragment they can see, and each answers
+//! `NotImplemented` (exit 86) otherwise, so "nothing objected" is not yet the
+//! same statement as "everything was checked".  The arm comes back when it is —
+//! and with a sweep, as before.
 
 #![cfg(feature = "typecheck")]
 
@@ -128,9 +133,6 @@ struct Driverless {
     /// *declaration* that leaves one behind, so this should be zero; if it is
     /// not, something created a meta outside any declaration.
     open_metas: usize,
-    /// `warn_checks_not_run` warnings: one per data or record type whose
-    /// termination check did not run.
-    unrun_checks: usize,
     /// Declarations handed to `check_decls`.
     decls: usize,
 }
@@ -138,17 +140,10 @@ struct Driverless {
 impl Driverless {
     fn why(&self) -> String {
         let mut why = format!(
-            "{} declaration(s) checked and nothing objected, but two of the \
-             six post-passes `errorWarnings` covers are still missing",
+            "{} declaration(s) checked and nothing objected, but one of the \
+             six post-passes `errorWarnings` covers is still missing",
             self.decls
         );
-        if self.unrun_checks > 0 {
-            why.push_str(&format!(
-                "; the termination checker did not run for {} data/record \
-                 type(s)",
-                self.unrun_checks
-            ));
-        }
         if self.open_metas > 0 {
             why.push_str(&format!(
                 "; {} metavariable(s) still open",
@@ -156,11 +151,10 @@ impl Driverless {
             ));
         }
         format!(
-            "{why} (Termination/TermCheck.hs and Rewriting/Confluence.hs are \
-             not ported, and each raises a member of errorWarnings; \
-             Coverage.hs now runs, and a definition it could not decide has \
-             already been reported as NotImplemented rather than reaching \
-             here)"
+            "{why} (Rewriting/Confluence.hs is not ported and raises members \
+             of errorWarnings; Coverage.hs and Termination/TermCheck.hs now \
+             run, and anything either could not decide has already been \
+             reported as NotImplemented rather than reaching here)"
         )
     }
 }
@@ -174,7 +168,6 @@ fn verdict(st: &TCState, outcome: TCM<()>, n_decls: usize) -> Verdict {
             return Verdict::Unsupported(
                 Driverless {
                     open_metas: st.open_metas().count(),
-                    unrun_checks: st.warnings().len(),
                     decls: n_decls,
                 }
                 .why(),
@@ -422,6 +415,10 @@ const NAMES: &[&str] = &[
     // reason; `rules/def.rs`'s module documentation asked for exactly this.
     "AbsentRHSRequiresAbsurdPattern",
     "UnexpectedWithPatterns",
+    // `mutualChecks`'s `checkTermination_`, via
+    // `agda_tc::termination::term_check`.  Also an `errorWarnings` member, and
+    // the first tag of 104 of the 1850 `test/Fail` goldens.
+    "TerminationIssue",
     // `Rules/LHS.hs`'s `updateProblemEqs` (`checkArgs`, `Rules/LHS.hs:245`)
     // and `disambiguateConstructor`'s `wrongDatatype` (`Rules/LHS.hs:1968`).
     // Both were `GenericError`s spelling out upstream's wording by hand.

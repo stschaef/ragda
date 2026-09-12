@@ -2345,6 +2345,38 @@ fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declara
     Ok(sm.annotate_decls(ds))
 }
 
+/// `NiceMutual`'s `TerminationCheck Measure` as `MutualInfo`'s
+/// `TerminationCheck Name`.
+///
+/// Upstream passes the value straight through (`MutualInfo tc cc pc`) because
+/// both sides are its `TerminationCheck Name`.  Here the nicifier's payload is
+/// a *concrete* `Name` (`concrete::definitions::types::Measure`) and
+/// `MutualInfo`'s is an *abstract* one, so the four payload-free constructors
+/// are mapped across and `TerminationMeasure` is not.
+///
+/// # Why dropping the measure is the safe direction
+///
+/// A termination measure is a user-supplied *help* for the termination
+/// checker: `{-# TERMINATING_MEASURE m #-}` tells it what decreases.
+/// `Agda.Termination.TermCheck` never reads it — upstream's `termMutual`
+/// groups `TerminationMeasure` with "run the check", and the comment at the
+/// call site says "we only termination check blocks that do not have a
+/// measure" about a *different* filter.  So mapping it to
+/// `TerminationCheck` means the block is checked normally, which can only
+/// *reject* more, never accept more.  Resolving the measure's name properly
+/// needs the scope monad and is worth doing when measures are supported.
+fn mutual_termination_check(
+    t: crate::concrete::definitions::types::TerminationCheck,
+) -> crate::common::TerminationCheck<crate::abstract_syntax::name::Name> {
+    use crate::common::TerminationCheck as T;
+    match t {
+        T::TerminationCheck | T::TerminationMeasure(..) => T::TerminationCheck,
+        T::NoTerminationCheck => T::NoTerminationCheck,
+        T::NonTerminating => T::NonTerminating,
+        T::Terminating => T::Terminating,
+    }
+}
+
 fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declaration>> {
     match d {
         /* -- signatures ---------------------------------------------------- */
@@ -2437,6 +2469,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
             }))])
         }
 
+        // See [`mutual_termination_check`] just below `to_abstract_decl`.
         ND::NiceMutual(kwr, m) => {
             let mut ds = Vec::new();
             for d in m.decls {
@@ -2448,7 +2481,20 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 None => Vec::new(),
                 Some(decls) => vec![a::Declaration::Mutual(Box::new(a::decl::Mutual {
                     info: MutualInfo {
-                        termination_check: crate::common::TerminationCheck::TerminationCheck,
+                        // `A.Mutual (MutualInfo tc cc pc (fuseRange kwr ds))`.
+                        //
+                        // This used to be hardcoded to `TerminationCheck`,
+                        // throwing the nicifier's `m.term_check` away, where
+                        // `cov_check` and `pos_check` were threaded.  That made
+                        // `{-# TERMINATING #-}`, `{-# NON_TERMINATING #-}` and
+                        // `{-# NO_TERMINATION_CHECK #-}` silently no-ops.
+                        // Harmless while nothing read the field; now
+                        // `agda_tc::rules::decl::check_termination` does, and
+                        // `test/Succeed/NoTerminationCheck.agda`,
+                        // `Issue804`, `Issue1755a`/`b` and
+                        // `Issue4429Injectivity` were all reported as
+                        // `[TerminationIssue]` because of it.
+                        termination_check: mutual_termination_check(m.term_check),
                         coverage_check: m.cov_check,
                         positivity_check: m.pos_check,
                         range: kwr.range(),

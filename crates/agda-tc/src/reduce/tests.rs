@@ -809,11 +809,30 @@ fn an_eta_branch_expands_a_neutral_record_argument() {
 /* §4.4: the permission gate                                                  */
 /* -------------------------------------------------------------------------- */
 
+/// An *unconfirmed* function — one whose termination check has not run yet —
+/// unfolds under `allReductions`, and is inert without
+/// `UnconfirmedReductions`.
+///
+/// # This test used to assert the opposite, and the constant it tested was wrong
+///
+/// It said "upstream's `allReductions` excludes `UnconfirmedReductions`, so a
+/// function whose termination check has not run is inert.  This surprises
+/// people; it is upstream's behaviour."  It is not.  Upstream is
+///
+/// ```haskell
+/// allReductions       = SmallSet.delete NonTerminatingReductions reallyAllReductions
+/// reallyAllReductions = SmallSet.total
+/// ```
+///
+/// — one deletion, not two.  `AllowedReductions::ALL` was missing bit 128 and
+/// this test pinned the omission.
+///
+/// It matters because `Rules/Def.hs` lands every function with
+/// `funTerminates = None` and `rules::decl::check_termination` decides it at
+/// the *end of the mutual block*.  With the bit missing, every function was
+/// inert for the rest of its own block.
 #[test]
-fn an_unconfirmed_function_does_not_unfold() {
-    // Upstream's `allReductions` excludes `UnconfirmedReductions`, so a
-    // function whose termination check has not run is inert.  This surprises
-    // people; it is upstream's behaviour and the gate is the only copy.
+fn an_unconfirmed_function_unfolds_but_not_without_the_flag() {
     let mut f = fix();
     let (t_, f_) = bools(&mut f);
     let tt = f.con(t_, &[]);
@@ -822,13 +841,35 @@ fn an_unconfirmed_function_does_not_unfold() {
     let d = f.add_fun_with(100, cs, |fd| fd.terminates = None);
     f.compile(d);
     let t = f.def(100, &[tt]);
-    assert_eq!(f.whnf_show(t), "d100 (c10)");
 
-    // ... and it does unfold once `UnconfirmedReductions` is allowed.
+    // `allReductions` includes `UnconfirmedReductions`, so it unfolds.
+    assert!(AllowedReductions::ALL.contains(AllowedReductions::UNCONFIRMED));
+    assert_eq!(f.whnf_show(t), "c11");
+
+    // Take the flag away and the gate closes: the permission test is real, it
+    // was only the default set that was wrong.
+    let without = AllowedReductions(AllowedReductions::ALL.0 & !AllowedReductions::UNCONFIRMED.0);
     let mut tc = Tc::new(&mut f.st);
-    let allowed = AllowedReductions::ALL.union(AllowedReductions::UNCONFIRMED);
-    let r = whnf_with(&mut tc, t, allowed).expect("reduction");
-    assert_eq!(show_term(&f.st.terms, r.ignore()), "c11");
+    let r = whnf_with(&mut tc, t, without).expect("reduction");
+    assert_eq!(show_term(&f.st.terms, r.ignore()), "d100 (c10)");
+}
+
+/// `allReductions` deletes exactly one flag, and it is the unsafe one.
+#[test]
+fn all_reductions_deletes_only_non_terminating() {
+    for f in [
+        AllowedReductions::PROJECTION,
+        AllowedReductions::INLINE,
+        AllowedReductions::COPATTERN,
+        AllowedReductions::FUNCTION,
+        AllowedReductions::RECURSIVE,
+        AllowedReductions::LEVEL,
+        AllowedReductions::TYPE_LEVEL,
+        AllowedReductions::UNCONFIRMED,
+    ] {
+        assert!(AllowedReductions::ALL.contains(f), "missing {:?}", f.0);
+    }
+    assert!(!AllowedReductions::ALL.contains(AllowedReductions::NON_TERMINATING));
 }
 
 #[test]
