@@ -394,16 +394,47 @@ pub fn compare_level(
     }
 }
 
-/// Normalise every atom of a level and recanonicalise.
+/// Normalise every atom of a level, **canonicalise it**, and recanonicalise
+/// the level.
 ///
 /// `leqLevel`/`equalLevel` both start with `normalise (a, b)`, and they must:
 /// the syntactic tests below (`subsumes`, `levelMaxDiff`, the neutral/closed
 /// case) compare *atoms*, and on the persistent tier two atoms are equal iff
 /// their ids are, which only holds once both are in normal form.
+///
+/// # Why the atoms are promoted
+///
+/// "On the persistent tier two atoms are equal iff their ids are" is the whole
+/// argument, and [`crate::reduce::normalise`] does **not** return persistent
+/// ids: it allocates into the bump-allocated scratch tier, which is
+/// deliberately not hash-consed (`syntax_internal::Terms::intern`), so two
+/// structurally identical normal forms come back as two *different*
+/// `TermId`s.  Without the promotion below, `leqLevel (Max 0 [a]) (Max 0 [a])`
+/// with `a` a level *variable* normalises to two distinct ids for the same
+/// `Var 2`, `subsumes` answers `false` for every pair, and the comparison
+/// falls through to `not_leq` — which rejected every universe-polymorphic data
+/// type (`data D {a} (A : Set a) : Set a`), because `fitsIn` compares the
+/// constructor's sort against the data type's with `leqSort`.
+///
+/// Upstream has no tiers: `PlusLevel`'s atom is a `Term` and `subsumes`
+/// compares it with the structural `Eq Term`.  Promoting is how this port
+/// recovers exactly that equality — it is not a special case for any
+/// syntactic shape, it restores the invariant the rest of this module (the
+/// sort-and-merge in [`level_max_view`], the merge walk in [`level_max_diff`])
+/// is already written against.
+///
+/// The cost is an intern-table lookup per node of each level atom, and the
+/// retention is bounded by the number of *distinct* level atoms in the
+/// development — level atoms are neutral terms of type `Level` (`Var`,
+/// `MetaV`, a stuck `Def`), so this is not the "reduction garbage in the
+/// intern table" that `Terms::intern`'s doc-comment warns about.
+/// [`crate::reduce::whnf_promoting`] and `whnf_with`'s cache path already
+/// promote reduction survivors for the same reason.
 fn normalise_level(tc: &mut Tc<'_>, a: &LevelView) -> TCM<LevelView> {
     let mut ps: Vec<PlusLevel> = Vec::with_capacity(a.plus.len());
     for p in a.plus.clone() {
         let atom = crate::reduce::normalise(tc, p.atom)?;
+        let atom = tc.st.terms.promote(atom).get();
         ps.push(PlusLevel { n: p.n, atom });
     }
     Ok(level_max_view(
