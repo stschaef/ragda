@@ -23,11 +23,22 @@ scripts/score.sh                               # THE metric — see below
                              AGDA_UNEXPECTED_SUCCESS). Verified.
 ```
 
-**Zero wrong accepts under the sweeps** — and only under the sweeps.
-Neither `sweep-corpora.sh` nor `sweep-fail-noprim.sh` covers
-`test/interaction`, where **two wrong accepts remain**: `Issue731` and
-`Issue6398` still exit 0. The claim is "exit-0 on `Fail` is 0 of 1849 under
-both sweeps", NOT "ragda has no wrong accepts".
+**No known wrong accepts anywhere, for the first time.** The two that lived
+outside the sweeps are both closed: `interaction/Issue6398` (the `Set : Set`
+bug, closed by `CheckInternal`) and `interaction/Issue731` (closed by
+porting `freezeMetas`), along with the unswept `with nil` shape.
+
+Exit-0 on `Fail` is **1 of 1849** under both sweeps, and that one case is
+`test/Fail/Issue4723`, which **real `agda` 2.9.0 also exits 0 on** — verified
+by running the reference binary; its golden is literally
+`AGDA_UNEXPECTED_SUCCESS` / `ret > ExitSuccess`. **Do not "fix" that 1 back
+to 0**; doing so makes the port disagree with Agda.
+
+"No *known* wrong accepts" is the honest phrasing. Sixteen were found today
+and **not one moved the scorecard** — every one came from an oracle built
+to look for that specific failure, or from re-checking the exit-0 list
+mid-change. Ten oracles now live in `scripts/`. The sweeps still do not
+cover `test/interaction`, so run the oracles, not just the sweeps.
 Guard it: `scripts/sweep-corpora.sh` and `scripts/sweep-fail-noprim.sh`,
 exit-0 count must stay 0. Check it **after every step**, not at the end;
 that practice caught four wrong accepts today that the scorecard never saw.
