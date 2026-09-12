@@ -240,6 +240,22 @@ pub fn deeper<R>(
 ///
 /// Upstream: `unlessM (isIrrelevant <$> viewTC eRelevance) (typeError err)`.
 /// Comparing in irrelevant position always succeeds.
+///
+/// # No caller, and none should be added
+///
+/// Upstream's `convError` (`Conversion.hs:135`) has no call site in Agda 2.9.0
+/// either — `Conversion/Errors.hs`'s `failConversion` replaced it, and every
+/// conversion failure now names a constructor.  This port used it as a
+/// `GenericError` catch-all instead, and that one site owned the entire
+/// remaining `GenericError` bucket in both corpora: **48 of 1849 `test/Fail`
+/// cases and 50 of 1994 `test/Succeed` cases**, every one of them a guaranteed
+/// non-pass, because no golden contains `[GenericError]`.  All eleven call
+/// sites now raise the constructor upstream raises at that point
+/// ([`not_leq_sort`], [`fail_conversion`]) or, in two cases, do not raise at
+/// all because upstream cannot ([`sorts::has_bigger_sort`]).
+///
+/// Kept because it is the faithful transcription of a function that exists
+/// upstream.  A *new* caller would be re-opening the bucket.
 pub fn conv_error(tc: &mut Tc<'_>, what: &'static str) -> TCM<()> {
     if agda_syntax::common::is_irrelevant(&tc.env.cold.modality) {
         return Ok(());
@@ -253,6 +269,44 @@ pub fn conv_error(tc: &mut Tc<'_>, what: &'static str) -> TCM<()> {
             format!("conversion failed while comparing {what}s").into_boxed_str(),
         ),
     })))
+}
+
+/// Raise a [`TypeError`] the way [`conv_error`] does: same range, same call
+/// stack, same suppression in irrelevant context.
+///
+/// Only the *constructor* moves; the control flow does not.  That matters,
+/// because the irrelevance guard is a deviation this module applies uniformly
+/// (upstream 2.9.0 does the suppression earlier, in `compareAs'`, and neither
+/// `typeError` nor `failConversion` checks `eRelevance` at the raise site).
+/// Keeping it uniform means a raise site that changes its name does not also
+/// silently change how many programs it rejects.
+fn raise_conv(tc: &mut Tc<'_>, kind: TypeError) -> TCM<()> {
+    if agda_syntax::common::is_irrelevant(&tc.env.cold.modality) {
+        return Ok(());
+    }
+    Err(TCErr::TypeError(Box::new(TypeErrorData {
+        call: tc.env.call.clone(),
+        range: tc.env.cold.range,
+        context: crate::monad::context::ContextId::EMPTY,
+        checkpoint: tc.env.current_checkpoint,
+        kind,
+    })))
+}
+
+/// `NotLeqSort s1 s2` (`Conversion.hs:1442`, `:1556`).
+///
+/// The two sites that raise it are `leqSort`'s `postponeIfBlocked` and
+/// `leqLevel`'s `notok`; the latter wraps its two levels in `Type`, which is
+/// the caller's job here too.
+pub fn not_leq_sort(
+    tc: &mut Tc<'_>,
+    s1: crate::syntax_internal::SortId,
+    s2: crate::syntax_internal::SortId,
+) -> TCM<()> {
+    let t1 = tc.st.terms.sort_term(crate::syntax_internal::Tier::Scratch, s1);
+    let t2 = tc.st.terms.sort_term(crate::syntax_internal::Tier::Scratch, s2);
+    let (lhs, rhs) = (tc.st.terms.promote(t1), tc.st.terms.promote(t2));
+    raise_conv(tc, TypeError::NotLeqSort(lhs, rhs))
 }
 
 /// `failConversion`: the conversion-failure error, with the terms promoted so

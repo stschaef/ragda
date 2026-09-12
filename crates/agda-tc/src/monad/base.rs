@@ -269,6 +269,22 @@ pub enum TypeError {
     },
     /// `UnequalSorts`.
     UnequalSorts(Persistent<TermId>, Persistent<TermId>),
+    /// `NotLeqSort Sort Sort` (`Monad/Base.hs:5798`, `Errors/Names.hs:193`).
+    ///
+    /// The two payloads are `Term::Sort` nodes, as for
+    /// [`TypeError::UnequalSorts`]; the port has no `Persistent<SortId>`.
+    ///
+    /// Raised at exactly upstream's two sites, both in `Conversion.hs`:
+    /// `leqSort`'s `postponeIfBlocked` (`:1442`) and `leqLevel`'s `notok`
+    /// (`:1556`, wrapped in `Type`).  **Deliberately not in `agda-cli`'s
+    /// vetted `NAMES` table**: no `.err` in `test/Fail` carries `[NotLeqSort]`
+    /// as its first tag (`Fail/NotLeqSort.err` names
+    /// `[ConstructorDoesNotFitInData]` and only *mentions* the words), so
+    /// printing the tag could never match a golden, while the goldens the
+    /// site does reach (`[NotStrictlyPositive]`, `[CoverageIssue]`, …) say
+    /// `agda` got past the comparison we failed.  Exit 86 is the honest
+    /// answer there.
+    NotLeqSort(Persistent<TermId>, Persistent<TermId>),
     /// `ShouldBePi`.
     ShouldBePi(Persistent<Type>),
     /// `ShouldBeASort`.
