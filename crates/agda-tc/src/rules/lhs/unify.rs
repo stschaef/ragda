@@ -41,7 +41,8 @@
 //!   `ImpossibleConstructor`.  This is what makes
 //!   `f : Vec A zero -> _ ; f (x :: xs) = _` a *rejection* rather than a
 //!   mystery.
-//! * **`Deletion`** — definitional equality, gated off by [`WITHOUT_K`].
+//! * **`Deletion`** — definitional equality, refused under both [`KRule`]
+//!   policies while [`K_RULE_PORTED`] is off.
 //!
 //! Anything else is [`UnifyResult::Stuck`], and the caller turns that into a
 //! `NotImplemented`.  **This is deliberate and it is the sound direction**: a
@@ -838,24 +839,117 @@ pub fn unify_indices(
     unify_loop(tc, &mut st)
 }
 
-/// Stand-in for `optWithoutK <$> pragmaOptions`, the same constant
-/// [`crate::rules::data::WITHOUT_K`] is, and for the same reason: `true` is the
-/// sound setting, because it turns *off* the unification steps upstream gates
-/// on the K rule.
+/// Is the K rule *implemented* here, for the day someone asks for it?
 ///
-/// This is the one switch in this file that changes what is *accepted*.  With
-/// it `true`, `Deletion` is refused, so
+/// No.  It is a named constant rather than a deleted branch because the two
+/// halves of the K rule have to arrive together, and this file is where that
+/// was learned the expensive way:
 ///
-/// ```text
-/// K : {A : Set} (P : {x : A} → x ≡ x → Set) → (∀ x → P refl) → ∀ {x} (p : x ≡ x) → P p
-/// K P p refl = p _
-/// ```
+/// * `checkEqualityStrategy` → `Deletion` is the half everybody thinks of, and
+///   it *is* written below — the `equal_term` call in [`unify_step`]'s last
+///   arm.  It has always been unreachable.
+/// * `Injectivity`'s **higher-dimensional** half is the other, and it is not
+///   written at all.  Upstream (`Unify.hs:604`) may "ignore the
+///   higher-dimensional equations and simplify the equation as in the
+///   non-indexed case" only `unless withoutK`.
 ///
-/// does not check — which is what `--without-K` and `--cubical-compatible`
-/// require, and what `~/agda/test/Fail/WithoutK1.agda` and `Issue865Big.agda`
-/// assert.  With it `false` those two would check clean, and the port has no
-/// other pass that would catch them.
-pub const WITHOUT_K: bool = true;
+/// Turning this on without porting the hdu would hand `--with-K` files a
+/// *half* K rule.  Leaving the hdu fallback in while believing `Deletion` was
+/// the only gate is how `test/Fail/WithoutK5.agda`'s `weak-K` came to check
+/// clean here; see [`KRule::Injectivity`](KRule) below.
+const K_RULE_PORTED: bool = false;
+
+/// `optWithoutK` and `optCubicalCompatible`, as the unifier reads them.
+///
+/// Upstream's `Rules/LHS/Unify.hs` consults `withoutKOption` in exactly two
+/// places that decide what is *accepted* — `unifyStep`'s `Deletion` arm
+/// (`Unify.hs:536`) and its `Injectivity` arm (`Unify.hs:552`, used at 604) —
+/// and `cubicalCompatibleOption` in one that does not (`Unify.hs:252`,
+/// choosing between `buildLeftInverse` and a recorded reason; the left-inverse
+/// machinery of `Unify/LeftInverse.hs` is unported in its entirety, and a
+/// missing left inverse is a term that does not compute, never a term that is
+/// wrongly accepted).
+///
+/// # Deviation from the Haskell original
+///
+/// This used to be `pub const WITHOUT_K: bool = true` — an *assumption* that
+/// the restrictive setting is always in force, on the grounds that it can only
+/// over-reject.  The assumption was sound; believing it had been discharged
+/// was not.  A constant is not greppable as a *consumer* of
+/// [`PragmaOptions::without_k`](crate::monad::options::PragmaOptions), so the
+/// question "does the unifier apply every restriction the flag names?" never
+/// got asked, and the answer was no.
+///
+/// So the option is read, and the two arms that differ are named. Both still
+/// refuse, because [`K_RULE_PORTED`] is off: the difference is which *reason*
+/// the user is told, and — the point — that `grep without_k_option` now finds
+/// this file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KRule {
+    /// `--without-K`, or `--cubical-compatible` / `--cubical`, which imply it
+    /// (`impliedPragmaOptions`). The steps below are forbidden by the
+    /// *language*, and `agda` rejects the same programs.
+    Disabled,
+    /// The user did not ask for `--without-K`. The steps below are still
+    /// refused, because this build has not ported them; `agda` accepts
+    /// programs this rejects, which is the documented over-rejection at
+    /// `agda-cli`'s `--with-K` entry.
+    Unimplemented,
+}
+
+impl KRule {
+    /// `withoutKOption` ∨ `cubicalCompatibleOption`, the disjunction
+    /// `TerminationPolicy::of` already reads for the same reason.
+    #[must_use]
+    pub fn of(opts: crate::monad::options::PragmaOptions) -> KRule {
+        if opts.without_k_option() || opts.cubical_compatible_option() {
+            KRule::Disabled
+        } else {
+            KRule::Unimplemented
+        }
+    }
+
+    /// Why `Deletion` was refused.
+    ///
+    /// With it refused,
+    ///
+    /// ```text
+    /// K : {A : Set} (P : {x : A} → x ≡ x → Set) → (∀ x → P refl) → ∀ {x} (p : x ≡ x) → P p
+    /// K P p refl = p _
+    /// ```
+    ///
+    /// does not check — which is what `~/agda/test/Fail/WithoutK1.agda` and
+    /// `Issue865Big.agda` assert.
+    #[must_use]
+    pub fn why_deletion(self) -> &'static str {
+        match self {
+            KRule::Disabled => {
+                "index unification needs Deletion (the K rule), which --without-K forbids"
+            }
+            KRule::Unimplemented => {
+                "index unification needs Deletion (the K rule), which this build does not perform"
+            }
+        }
+    }
+
+    /// Why `Injectivity` was refused at an *indexed* data type.
+    ///
+    /// This is upstream's `UnifyIndicesNotVars` — "Cannot apply injectivity to
+    /// the equation … because I cannot generalize over the indices …".
+    #[must_use]
+    pub fn why_injectivity(self) -> &'static str {
+        match self {
+            KRule::Disabled => {
+                "index unification cannot apply injectivity at an indexed data type without \
+                 generalising over the indices, and --without-K forbids ignoring them"
+            }
+            KRule::Unimplemented => {
+                "index unification cannot apply injectivity at an indexed data type: the \
+                 higher-dimensional unification of Unify.hs:590 is not ported"
+            }
+        }
+    }
+}
 
 /// One equation still to be decided.
 ///
@@ -980,6 +1074,12 @@ fn init_equations(
 /// elimination is confluent up to renaming — and the order upstream needs is a
 /// consequence of `isHom`, which does not apply here (see [`init_equations`]).
 fn unify_loop(tc: &mut Tc<'_>, st: &mut UState) -> TCM<UnifyResult> {
+    // `withoutKOption` / `cubicalCompatibleOption`, read once.  Upstream reads
+    // them inside `unifyStep`; they cannot change during a single
+    // `unifyIndices` (`setPragmaOptions` runs between declarations), and
+    // reading them here keeps the step function a pure function of the policy.
+    let k_rule = KRule::of(tc.st.pragma_options());
+
     // A fuel counter: `Injectivity` on a cyclic term cannot happen (terms are
     // well-founded) but a bug here would hang the checker rather than fail it.
     let mut fuel: u32 = 1_000_000;
@@ -993,7 +1093,7 @@ fn unify_loop(tc: &mut Tc<'_>, st: &mut UState) -> TCM<UnifyResult> {
         // and reorders; reducing in the original one would read the wrong types
         // off the context.
         let tel = st.var_tel.clone();
-        let step = tc.add_context_tele(&tel, |tc| unify_step(tc, &tel, &e))?;
+        let step = tc.add_context_tele(&tel, |tc| unify_step(tc, k_rule, &tel, &e))?;
         match step {
             Step::Done => {}
             Step::Push(es) => {
@@ -1043,16 +1143,16 @@ fn unify_loop(tc: &mut Tc<'_>, st: &mut UState) -> TCM<UnifyResult> {
 /// | `skipIrrelevantStrategy` | not ported: falls through |
 /// | `basicUnifyStrategy` → `Solution` | [`solution_step`] |
 /// | `literalStrategy` | equal literals discharge the equation; a clash is `Stuck`, because `LitConflict` needs the literal's `BUILTIN` data type and that table is unported |
-/// | `dataStrategy` → `Injectivity` | same constructor both sides: decompose.  The decomposed equations carry types only at a *non-indexed* data type, where upstream's higher-dimensional unification is the identity — see [`con_arg_types`] |
+/// | `dataStrategy` → `Injectivity` | same constructor both sides: decompose, **only** at a *non-indexed* data type, where upstream's higher-dimensional unification is the identity.  At an indexed one the hdu is what licenses the step and it is unported, so the step is `Stuck` — see [`con_arg_types`] |
 /// | `dataStrategy` → `Conflict` | different constructors of a `data` type: `NoUnify` |
 /// | `dataStrategy` → `Cycle` | not ported: falls through.  It is a *refutation*, so declining it only rejects more |
 /// | `etaExpandVarStrategy`, `etaExpandEquationStrategy`, `injectiveTypeConStrategy`, `injectivePragmaStrategy`, `simplifySizesStrategy` | not ported: fall through |
-/// | `checkEqualityStrategy` → `Deletion` | definitional equality — **only when [`WITHOUT_K`] is off** |
+/// | `checkEqualityStrategy` → `Deletion` | definitional equality — refused under both [`KRule`] policies while [`K_RULE_PORTED`] is off |
 ///
 /// As upstream's `msum`/`tryUnifyStep` does, a strategy whose side conditions
 /// fail hands over to the next rather than ending the search; only the last
 /// one's failure is reported.
-fn unify_step(tc: &mut Tc<'_>, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
+fn unify_step(tc: &mut Tc<'_>, k_rule: KRule, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
     let bl = crate::reduce::whnf(tc, e.lhs)?;
     if !bl.blocker().is_never() {
         return Ok(Step::Blocked(bl.blocker()));
@@ -1094,16 +1194,30 @@ fn unify_step(tc: &mut Tc<'_>, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
             // The decomposed equations' types, read off the constructor's own
             // argument telescope.  Without them `Solution` cannot fire on a
             // decomposed equation, which is the whole of `Vec A (suc n)`.
-            let tys = con_arg_types(tc, e.ty, c1, &x1)?;
+            //
+            // `None` is **not** a licence to decompose untyped.  It is
+            // upstream's higher-dimensional unification failing, and
+            // `Unify.hs:604` may fall back to "ignore the higher-dimensional
+            // equations and simplify as in the non-indexed case" only
+            // `unless withoutK`.  Decomposing anyway is that fallback, i.e.
+            // the K rule, and it is what let `test/Fail/WithoutK5.agda`'s
+            //
+            //     weak-K : {A : Set} {a b : A} (p q : a ≡ b) (α β : p ≡ q) → α ≡ β
+            //     weak-K refl .refl refl refl = refl
+            //
+            // check clean here: `refl =?= refl` at the *indexed* type `a ≡ a`
+            // decomposed into zero equations and discharged itself.  See
+            // [`con_arg_types`] for which `None`s are which; every one of them
+            // is "the indices were not generalised over", so every one of them
+            // is refused.
+            let Some(tys) = con_arg_types(tc, e.ty, c1, &x1)? else {
+                return Ok(Step::Stuck(k_rule.why_injectivity()));
+            };
             let mut out = Vec::with_capacity(x1.len());
             for k in 0..x1.len() {
-                let (ty, info) = match &tys {
-                    Some(v) => (Some(v[k].0), v[k].1.clone()),
-                    None => (None, e.info.clone()),
-                };
                 out.push(Eqn {
-                    ty,
-                    info,
+                    ty: Some(tys[k].0),
+                    info: tys[k].1.clone(),
                     lhs: x1[k].1,
                     rhs: x2[k].1,
                 });
@@ -1133,10 +1247,13 @@ fn unify_step(tc: &mut Tc<'_>, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
         }
         // Everything else is `Deletion` or a step that refines.
         _ => {
-            if WITHOUT_K {
-                return Ok(Step::Stuck(
-                    "index unification needs Deletion (the K rule), which --without-K forbids",
-                ));
+            // `unifyStep`'s `Deletion` arm, `Unify.hs:533-547`.  Upstream
+            // refuses a *reflexive* equation under `--without-K`; this refuses
+            // the step outright, under both policies, because
+            // [`K_RULE_PORTED`] is off — see that constant for why the two
+            // halves of the K rule may not be enabled separately.
+            if !K_RULE_PORTED || k_rule == KRule::Disabled {
+                return Ok(Step::Stuck(k_rule.why_deletion()));
             }
             let Some(t) = e.ty else {
                 return Ok(Step::Stuck(
@@ -1172,8 +1289,8 @@ fn unify_step(tc: &mut Tc<'_>, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
 /// given indices `ixs` to the constructor's target indices `cixs` in the
 /// telescope `eqTel1 ++ ctel` — and only `unless withoutK` may it fall back to
 /// "ignore the higher-dimensional equations and simplify as in the non-indexed
-/// case".  Since [`WITHOUT_K`] is on, that fallback is not available, and the
-/// hdu is not ported.
+/// case".  The hdu is not ported, so that fallback is the only way an indexed
+/// family could be decomposed here — and it is precisely the K rule.
 ///
 /// When the data type has **no indices**, `cixs` is empty and the hdu is
 /// upstream's `([], []) -> Unifies (tel, idS, [])` — it succeeds immediately
@@ -1185,11 +1302,24 @@ fn unify_step(tc: &mut Tc<'_>, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
 /// are on the *index's own* type, not on the family.  `Vec A (suc n)` gives
 /// `suc n' =?= suc n` at `N`, and `N` has no indices.
 ///
-/// `None` — the caller then pushes untyped equations, which can be decomposed
-/// but never *solved* or *refuted* — also covers the cases where the types
-/// could not be worked out at all: no recorded type, a head that is not a
-/// `data` application, a constructor whose signature is not in the signature
-/// yet, or a spine longer than the telescope.
+/// # `None` means refuse, not "decompose untyped"
+///
+/// Every `None` below is a way of failing to generalise over the indices, so
+/// every one of them is upstream's `UnifyIndicesNotVars` and the caller turns
+/// it into [`Step::Stuck`]:
+///
+/// * the equation has no recorded type, or its head is not a `data`
+///   application, or the constructor is not in the signature yet, or `whnf`
+///   blocked, or the spine outran the telescope — in none of these do we know
+///   the family is index-free, and upstream's `dataStrategy` would not have
+///   proposed `Injectivity` at all;
+/// * the family **has** indices, which is the hdu case above.
+///
+/// The caller used to push untyped equations instead, on the grounds that an
+/// untyped equation "can be decomposed but never *solved* or *refuted*".  That
+/// is true and it is not enough: an equation between two nullary applications
+/// of the same constructor decomposes into *nothing*, which discharges it.
+/// `refl =?= refl` at `a ≡ a` is exactly that, and it is the K rule.
 fn con_arg_types(
     tc: &mut Tc<'_>,
     ety: Option<Type>,
