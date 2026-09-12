@@ -218,19 +218,53 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
         TCErr::NotImplemented(s) => format!("{s} is not implemented"),
         TCErr::PatternErr(_) => "a constraint was never unblocked".to_owned(),
         TCErr::DepthExceeded(_) => "the recursion budget ran out".to_owned(),
-        TCErr::TypeError(d) => format!(
-            "reported {}, but it is not a verdict this build will stand behind \
-             (the constructor is not in agda-cli's vetted table, so printing \
-             its name would be a guess at the golden's tag)",
-            // `constructor_head`, not `type_error_name`: the point of this
-            // line is to say *which* constructor was refused, so that a sweep
-            // can rank the refusals and the next variant to vet is a measured
-            // choice rather than a guess.  `type_error_name` returns `None`
-            // for exactly the constructors this arm reports, so it printed
-            // "a type error" for every one of them and the line answered no
-            // question at all.
-            constructor_head(&d.kind),
-        ),
+        // `NoSuchName` is not an upstream `TypeError` constructor at all (see
+        // its doc comment in `agda_tc::monad::base`), and it is not a type
+        // error: it means the scope checker resolved a name that the signature
+        // has no `Definition` for, which for all but a handful of cases means
+        // the name came from an imported module and `crate::imports` only ever
+        // *scope*-checks those.  A first-blocker census of `~/agda/test` put
+        // **322 of 1994 `Succeed` files and 172 of 1849 `Fail` files** on this
+        // one raise site — the largest single blocker in either corpus — and
+        // the generic "not in the vetted table" wording attributed all 494 of
+        // them to a naming gap they have nothing to do with.  Naming it here
+        // costs nothing and stops the next census from mis-ranking it.
+        TCErr::TypeError(d) if matches!(d.kind, agda_tc::monad::base::TypeError::NoSuchName(_)) => {
+            "a name the scope checker resolved has no definition in the \
+             signature, which is almost always because it came from an \
+             imported module: agda-cli::imports scope-checks an import but \
+             never type-checks it, so the module contributes no signature"
+                .to_owned()
+        }
+        // `GenericError` carries the *text* of the rejection, and that text is
+        // the only thing that says which of `agda-tc`'s ~25 remaining
+        // catch-all raise sites fired.  Without it a census can rank
+        // "GenericError" but cannot act on the ranking: every one of the 64
+        // `test/Fail` cases blocked here looked identical from the outside,
+        // and identifying them meant cross-referencing goldens by hand.  This
+        // line is `ragda`'s own diagnostic channel and is compared against no
+        // golden (see the note on `constructor_head`), so quoting the text is
+        // safe here in a way that printing a *tag* would not be.
+        TCErr::TypeError(d) => match &d.kind {
+            agda_tc::monad::base::TypeError::GenericError(m) => format!(
+                "reported GenericError({m:?}), which is agda-tc's catch-all: \
+                 no `.err` in test/Fail contains [GenericError], so the \
+                 constructor carries no verdict this build will stand behind"
+            ),
+            k => format!(
+                "reported {}, but it is not a verdict this build will stand \
+                 behind (the constructor is not in agda-cli's vetted table, so \
+                 printing its name would be a guess at the golden's tag)",
+                // `constructor_head`, not `type_error_name`: the point of this
+                // line is to say *which* constructor was refused, so that a
+                // sweep can rank the refusals and the next variant to vet is a
+                // measured choice rather than a guess.  `type_error_name`
+                // returns `None` for exactly the constructors this arm
+                // reports, so it printed "a type error" for every one of them
+                // and the line answered no question at all.
+                constructor_head(k),
+            ),
+        },
         e => format!("{e:?}"),
     };
     let open = st.open_metas().count();
@@ -307,6 +341,16 @@ const NAMES: &[&str] = &[
     "AmbiguousName",
     "VariableIsIrrelevant",
     "VariableIsErased",
+    // The four hiding errors.  All four were listed here before `agda-tc` had
+    // a constructor for any of them, so all four were inert; they now have
+    // raise sites, each ported from a named upstream one:
+    //
+    // | name | upstream raise site | `test/Fail` goldens it unblocks |
+    // |---|---|---|
+    // | `WrongHidingInApplication` | `Rules/Application.hs:691` (`wrongPi`, no implicits inserted) | `WrongHidingInApplication` |
+    // | `WrongNamedArgument`       | `Rules/Application.hs:693` (`wrongPi`, implicits inserted)    | `WrongNamedArgument` |
+    // | `WrongHidingInLambda`      | `Rules/Term.hs:660`/`857`                                     | `WrongHidingInLambda` |
+    // | `WrongHidingInLHS`         | `Rules/LHS.hs:244`, `ProblemRest.hs:126`, `Implicit.hs:102`   | `WrongHidingInLHS`, `Issue2075`, `Issue3074` |
     "WrongHidingInApplication",
     "WrongHidingInLambda",
     "WrongHidingInLHS",
@@ -369,6 +413,36 @@ const NAMES: &[&str] = &[
     // reason; `rules/def.rs`'s module documentation asked for exactly this.
     "AbsentRHSRequiresAbsurdPattern",
     "UnexpectedWithPatterns",
+    // `Rules/LHS.hs`'s `updateProblemEqs` (`checkArgs`, `Rules/LHS.hs:245`)
+    // and `disambiguateConstructor`'s `wrongDatatype` (`Rules/LHS.hs:1968`).
+    // Both were `GenericError`s spelling out upstream's wording by hand.
+    // `test/Fail` goldens: three name `WrongNumberOfConstructorArguments`
+    // (`WrongNumberOfConstructorArguments`, `Issue1202`, `Issue2935`) and one
+    // names `ConstructorPatternInWrongDatatype` (`ShouldBeApplicationOf`).
+    //
+    // `ConstructorPatternInWrongDatatype` is only raised when *every*
+    // alternative was found in the signature and rejected for upstream's own
+    // reason; see the raise site, which keeps the `GenericError` when a
+    // candidate was discarded because this port had no definition for it.
+    "WrongNumberOfConstructorArguments",
+    "ConstructorPatternInWrongDatatype",
+    // `Rules/LHS.hs:1310`/`:1363`, `splitLit` and `splitCon`'s
+    // `unless (usableRelevance info)`.  Ten `test/Fail` goldens name it; nine
+    // are behind the `--experimental-irrelevance` option gate, so
+    // `IrrelevantRecordMatching` is the one this unblocks today.
+    "SplitOnIrrelevant",
+    // `Rules/Term.hs:1596`, `checkExpr'`'s `A.Dot{}` arm.  The scope checker's
+    // two `InvalidDottedExpression` sites already reach the tag through
+    // `ScopeError`; this is the type checker's, and `Issue8119` is its golden.
+    "InvalidDottedExpression",
+    // `Rules/Record.hs:203`: an `ETA_EQUALITY` pragma on a record that also
+    // says `no-eta-equality`.  Golden: `EtaPragmaVsNoEtaEquality`.
+    "EtaPragmaVsNoEtaEquality",
+    // `Rules/Application.hs:678`/`681`, `checkArgumentsE`'s `shouldBePi`.
+    // Seven `test/Fail` goldens name it; `Issue799` is the one that reaches
+    // the raise site.  Before this the site raised `ShouldBePi` — a vetted
+    // name, printed confidently, and wrong for all four cases that reached it.
+    "CannotApply",
 ];
 
 /// The body under the `error: [Name]` header.

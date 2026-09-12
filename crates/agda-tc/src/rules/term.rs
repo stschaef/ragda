@@ -595,11 +595,16 @@ fn check_lambda_binders(
             return Ok(tc.st.terms.lam(Tier::Scratch, di, Abs::abs(name, v)));
         }
         // Hiding mismatch the other way round: the lambda binds an implicit the
-        // type does not have.
-        return type_error(
-            tc,
-            TypeError::GenericError("wrong hiding in lambda".into()),
-        );
+        // type does not have.  Upstream reaches this two ways and raises the
+        // same thing from both: `useTargetType`'s
+        // `unless (sameHiding dom info) $ typeError $ WrongHidingInLambda
+        // target` (`Rules/Term.hs:660`) and `insertHiddenLambdas`'
+        // `if visible h' then typeError $ WrongHidingInLambda target`
+        // (`Rules/Term.hs:857`).  It was a `GenericError`, which `agda-cli`
+        // will not tag, so `test/Fail/WrongHidingInLambda` — whose golden is
+        // `error: [WrongHidingInLambda]` — exited 86 while rejecting for
+        // exactly the golden's reason.
+        return type_error(tc, TypeError::WrongHidingInLambda);
     }
 
     // `dontUseTargetType`: build the function type from the ascribed domain.
@@ -893,7 +898,8 @@ fn check_expr_body(
             }
         }
 
-        a::Expr::Dot(_) => generic_error(tc, "invalid dotted expression"),
+        // `Rules/Term.hs:1596`: `A.Dot{} -> typeError InvalidDottedExpression`.
+        a::Expr::Dot(_) => type_error(tc, TypeError::InvalidDottedExpression),
 
         a::Expr::WithApp(_) => Err(TCErr::NotImplemented("type checking of with application")),
         a::Expr::Rec(_) | a::Expr::RecUpdate(_) => {
