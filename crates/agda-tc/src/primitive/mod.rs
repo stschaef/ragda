@@ -296,7 +296,12 @@ fn not_ported(p: PrimitiveId) -> TCErr {
             "primitive primFaceForall (TypeChecking/Primitive/Cubical.hs primFaceForall')"
         }
         PrimitiveId::PrimLockUniv => "primitive primLockUniv",
-        _ => "a primitive TypeChecking/Primitive.hs has and this port does not",
+        // `PrimitiveId::as_str` is already `&'static str` — the primitive's own
+        // Agda name — so a census bucket is one primitive wide without a
+        // per-primitive string here.  The arms above earn their keep by saying
+        // *which upstream module* would have to be ported; for the rest the
+        // name is the whole of the answer.
+        _ => p.as_str(),
     })
 }
 

@@ -1410,7 +1410,7 @@ impl Machine {
             return None;
         }
         let p = PrimitiveId::by_id(agda_utils::resolve(pd.name))?;
-        if crate::primitive::computes(p) || crate::primitive::is_upstream_primitive(p) {
+        if crate::primitive::computes(p) || must_refuse_rather_than_stick(p) {
             Some(p)
         } else {
             None
@@ -2089,6 +2089,41 @@ fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
     }
 }
 
+/// Which primitives must **refuse** rather than stay stuck when a reduction
+/// needs them.
+///
+/// This is deliberately *not* "every primitive upstream implements".  It was,
+/// for one commit, and the corpus caught it within the hour: `primLevelMax` is
+/// an upstream primitive, `{-# BUILTIN LEVELMAX _⊔_ #-}` makes it a
+/// `Defn::Primitive`, and it reduces here through the level machinery in
+/// [`crate::conversion::levels`] and its compiled clauses — not through
+/// `primFunImplementation`.  Refusing it turned `Set (a ⊔ ℓ)` into
+/// `unimplemented`, which took `test/Common/Level.agda` with it and with that
+/// a slice of the whole corpus.  Seven `Fail` cases that had been rejected with
+/// their golden's error name went to exit 86.
+///
+/// So the set is exactly the cubical operations whose *whole content* is that
+/// they compute, and for which a stuck term is an approximation rather than a
+/// neutral: the two Kan operations, `comp`, `Sub`'s eliminator, and the
+/// `Glue` family.  Everything else falls through to the case tree it already
+/// used, which is what it did before any of this landed.
+fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId) -> bool {
+    use agda_syntax::builtin::PrimitiveId as P;
+    matches!(
+        p,
+        P::PrimTrans
+            | P::PrimHComp
+            | P::PrimComp
+            | P::PrimSubOut
+            | P::PrimGlue
+            | P::Prim_glue
+            | P::Prim_unglue
+            | P::Prim_glueU
+            | P::Prim_unglueU
+            | P::PrimFaceForall
+    )
+}
+
 /// The refusal for a cubical primitive that declares but does not compute.
 fn kan_op_unimplemented(p: agda_syntax::builtin::PrimitiveId) -> &'static str {
     use agda_syntax::builtin::PrimitiveId as P;
@@ -2115,7 +2150,11 @@ fn kan_op_unimplemented(p: agda_syntax::builtin::PrimitiveId) -> &'static str {
             "a hcomp-of-types primitive (TypeChecking/Primitive/Cubical/HCompU.hs)"
         }
         P::PrimFaceForall => "primFaceForall (TypeChecking/Primitive/Cubical.hs primFaceForall')",
-        _ => "a primitive TypeChecking/Primitive.hs implements and this port does not",
+        // Unreachable: `primitive_of` only answers for `computes` (handled
+        // above this call) or `must_refuse_rather_than_stick` (every arm of
+        // which is named above).  The primitive's own name is the honest
+        // fallback rather than a claim about which module is missing.
+        _ => p.as_str(),
     }
 }
 
