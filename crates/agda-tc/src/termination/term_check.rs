@@ -67,7 +67,13 @@
 //!
 //! * `--without-K` disregards arguments and results that are not of data or
 //!   record type (issue #1023), so ignoring it finds structural descent that
-//!   Agda does not, i.e. accepts programs Agda rejects.
+//!   Agda does not, i.e. accepts programs Agda rejects.  **This one is now
+//!   obeyed rather than refused**: see [`masks`], which ports `setResultMask`
+//!   and `argumentMasksForPath`, and whose header carries the argument for
+//!   why every gap in it masks (rejects) rather than guesses.  That matters
+//!   beyond `--without-K` itself, because `--cubical` implies it and so *no*
+//!   cubical file containing a definition could be accepted while this row
+//!   was a refusal.
 //! * `--sized-types` supplies the `SIZELT` bounds that `compareVarVar` uses;
 //!   ignoring those only *rejects* more, but it produces a
 //!   `[TerminationIssue]` on a program that is fine, which is a different lie.
@@ -77,8 +83,9 @@
 //!   the column disagree with upstream's.
 //!
 //! So all three are fields of [`TerminationPolicy`], all three default to
-//! "off", and turning any of them **on** makes [`term_mutual`] answer
-//! `CannotDecide` immediately rather than run an analysis it knows is wrong.
+//! "off", and turning the two that are still unported (`--sized-types`,
+//! `--guardedness`) **on** makes [`term_mutual`] answer `CannotDecide`
+//! immediately rather than run an analysis it knows is wrong.
 //! Reading the option is what makes that answer *accurate*: the
 //! `unimplemented` line now names the upstream function that is missing
 //! (`setResultMask`, `Monad/SizedTypes.hs`, `terSetTarget`) instead of saying
@@ -103,10 +110,12 @@ use crate::syntax_internal::{
     Sort, SortId, Telescope, Term, TermId, Tier, Type,
 };
 
+mod masks;
+
 use super::call_graph::{CallGraph, Node};
 use super::call_matrix::CallMatrix;
 use super::cut_off::{CutOff, DEFAULT_CUT_OFF};
-use super::monad::{Masked, MaskedDeBruijnPatterns, Target, TerEnv, TerM};
+use super::monad::{MaskArgs, Masked, MaskedDeBruijnPatterns, Target, TerEnv, TerM};
 use super::order::{self, Order};
 use super::rec_check::{self, MutualNames};
 use super::sparse_matrix::{self, Matrix};
@@ -241,7 +250,16 @@ pub struct TerminationPolicy {
     /// 86) instead.  Porting `terSetTarget` is what flips this row;
     /// `guardedness_on_is_cannot_decide` is the test that will notice.
     pub use_guardedness: bool,
-    /// `--without-K`.  See the type-level note.
+    /// `--without-K` (and, through `impliedPragmaOptions`, `--cubical` and
+    /// `--cubical-compatible`).
+    ///
+    /// With it on, arguments and results that are not of data or record type
+    /// are disregarded for structural descent (issue #1023).  This is
+    /// *obeyed*, not refused: [`masks::argument_masks_for_path`] and
+    /// [`masks::set_result_mask`] compute the masks, and everything they
+    /// cannot work out is masked, which is the rejecting direction.  Read by
+    /// [`build_node_map`] (which precomputes the per-clause masks) and by
+    /// [`term_def`] (the result mask).
     pub without_k: bool,
     /// `--sized-types`.  See the type-level note.
     pub sized_types: bool,
@@ -308,13 +326,10 @@ impl TerminationPolicy {
     /// the option could not be seen.
     fn unreadable(self) -> Vec<Incompleteness> {
         let mut v = Vec::new();
-        if self.without_k {
-            v.push(Incompleteness::UnreadableOption(
-                "--without-K disregards arguments and results that are not of \
-                 data or record type (issue #1023); TermCheck.hs's \
-                 setResultMask and argumentMasksForPath are not ported",
-            ));
-        }
+        // `--without-K` is **not** here any more: `setResultMask` and
+        // `argumentMasksForPath` are ported in [`masks`], and every shape that
+        // module cannot work out masks rather than guesses.  See its header
+        // for the direction argument, and [`TerminationPolicy::without_k`].
         if self.sized_types {
             v.push(Incompleteness::UnreadableOption(
                 "--sized-types supplies the SIZELT bounds compareVarVar reads; \
@@ -428,6 +443,36 @@ pub struct NodeMap {
     to_name: BTreeMap<Node, QNameId>,
     /// `terNameToProjections`.
     name_to_projs: BTreeMap<QNameId, Vec<Vec<QNameId>>>,
+    /// `terProjectedNameToMaskArgs`: the precomputed `--without-K` argument
+    /// mask per `(name, [projection])` pair.  **Empty unless `--without-K`**,
+    /// exactly as upstream's `if withoutK then … else return Map.empty`.
+    ///
+    /// Read by [`term_clause`], through [`NodeMap::mask_args`].
+    to_mask_args: BTreeMap<(QNameId, Vec<QNameId>), MaskArgs>,
+    /// `withoutKOption`, carried so that [`term_def`] can decide whether to
+    /// apply `setResultMask`.
+    ///
+    /// The mask *map* above answers "which arguments", and its emptiness
+    /// already encodes "`--with-K`"; the result mask has no map to be empty,
+    /// so the flag itself has to travel.  Read by [`term_def`].
+    without_k: bool,
+}
+
+impl NodeMap {
+    /// `Map.lookup (f, path) =<< terGetProjectedNameToMaskArgs`, with
+    /// upstream's fallback.
+    ///
+    /// ```haskell
+    /// case Map.lookup (f, path) modeMasks of
+    ///   Just m  -> return m
+    ///   Nothing -> terGetMaskArgs  -- --with-K: map is empty; fallback is "mask nothing"
+    /// ```
+    ///
+    /// `None` here *is* that fallback: [`term_clause`] then uses the
+    /// environment's `mask_args`, which is `ListInf.repeat False`.
+    fn mask_args(&self, f: QNameId, path: &[QNameId]) -> Option<&MaskArgs> {
+        self.to_mask_args.get(&(f, path.to_vec()))
+    }
 }
 
 impl NodeMap {
@@ -452,14 +497,18 @@ impl NodeMap {
 }
 
 /// `buildNodeAndProjectionMaps allNames`.
-fn build_node_map(tc: &mut Tc<'_>, all_names: &MutualNames) -> (NodeMap, Vec<Incompleteness>) {
+fn build_node_map(
+    tc: &mut Tc<'_>,
+    all_names: &MutualNames,
+    without_k: bool,
+) -> (NodeMap, Vec<Incompleteness>) {
     let mut incomplete = Vec::new();
-    // (name, its distinct leading copattern projection paths)
-    let mut pairs: Vec<(QNameId, Vec<Vec<QNameId>>)> = Vec::new();
+    // (name, its type, its distinct leading copattern projection paths)
+    let mut pairs: Vec<(QNameId, Option<Type>, Vec<Vec<QNameId>>)> = Vec::new();
     for &g in all_names {
         let Some(def) = tc.st.def_id(g).and_then(|i| tc.st.definition(i)).cloned() else {
             incomplete.push(Incompleteness::NoSuchDefinition(g));
-            pairs.push((g, Vec::new()));
+            pairs.push((g, None, Vec::new()));
             continue;
         };
         let mut ms: Vec<Vec<QNameId>> = Vec::new();
@@ -469,18 +518,41 @@ fn build_node_map(tc: &mut Tc<'_>, all_names: &MutualNames) -> (NodeMap, Vec<Inc
                 ms.push(path);
             }
         }
-        pairs.push((g, ms));
+        // #4256: `defType`, *not* `typeOfConst`, which would instantiate the
+        // module parameters that termination checking deliberately leaves in
+        // place.
+        pairs.push((g, Some(def.ty.get()), ms));
     }
 
     // `projectionsOf (g, _, ps) = if null ps then [(g, [])] else map (g,) ps`.
     let mut all_lists: Vec<(QNameId, Vec<QNameId>)> = Vec::new();
     let mut name_to_projs: BTreeMap<QNameId, Vec<Vec<QNameId>>> = BTreeMap::new();
-    for (g, ms) in pairs {
+    let mut type_of: BTreeMap<QNameId, Option<Type>> = BTreeMap::new();
+    for (g, ty, ms) in pairs {
         let ms = if ms.is_empty() { vec![Vec::new()] } else { ms };
         for p in &ms {
             all_lists.push((g, p.clone()));
         }
         name_to_projs.insert(g, ms);
+        type_of.insert(g, ty);
+    }
+
+    // ```haskell
+    // projectedNameToMaskArgs <- if withoutK then … else return Map.empty
+    // ```
+    let mut to_mask_args: BTreeMap<(QNameId, Vec<QNameId>), MaskArgs> = BTreeMap::new();
+    if without_k {
+        for (g, path) in &all_lists {
+            // A definition whose type we could not find is already an
+            // `Incompleteness::NoSuchDefinition` above; mask everything so the
+            // masks agree with the verdict rather than quietly permitting
+            // descent through a type nobody read.
+            let m = match type_of.get(g).copied().flatten() {
+                Some(t) => masks::argument_masks_for_path(tc, t, path),
+                None => MaskArgs::repeat(true),
+            };
+            to_mask_args.insert((*g, path.clone()), m);
+        }
     }
 
     let mut to_node = BTreeMap::new();
@@ -503,6 +575,8 @@ fn build_node_map(tc: &mut Tc<'_>, all_names: &MutualNames) -> (NodeMap, Vec<Inc
             to_node,
             to_name,
             name_to_projs,
+            to_mask_args,
+            without_k,
         },
         incomplete,
     )
@@ -757,7 +831,7 @@ pub fn term_mutual(
         }
         let names_scc: MutualNames = user_names.intersection(&scc).copied().collect();
 
-        let (nodes, mut inc) = build_node_map(tc, &scc);
+        let (nodes, mut inc) = build_node_map(tc, &scc, policy.without_k);
         incomplete.append(&mut inc);
 
         // `runTerDefault`: assemble the environment from the options.
@@ -809,6 +883,19 @@ pub fn term_mutual(
     // non-terminating still reports the honest rejection — but *before*
     // `Terminates` can be returned.
     if !incomplete.is_empty() && errors.is_empty() {
+        // Upstream's `reportSLn "term.…"` verbosity, which this port has no
+        // wiring for, and `TCErr::NotImplemented` carries a `&'static str`, so
+        // the *reason* the graph was incomplete cannot reach the user's
+        // message.  Without this, "could not extract the whole call graph" is
+        // indistinguishable from every other incompleteness, and working out
+        // which one fired costs a rebuild — it cost one while this module was
+        // being written, and the answer (`[UnsolvedMeta, UnsolvedMeta]`, from
+        // sort metas in a `mutual data`/type-alias block) is the reason three
+        // rows of `scripts/term-mask-oracle.sh` stop at exit 86 rather than
+        // 42.  Env-gated, so it costs one `var_os` on the failing path only.
+        if std::env::var_os("RAGDA_TERM_DEBUG").is_some() {
+            eprintln!("TERMDEBUG incomplete: {incomplete:?}");
+        }
         return BlockVerdict::CannotDecide(Undecided::CallMatrixNotComputable, incomplete);
     }
 
@@ -926,7 +1013,47 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // `termType t` is `return mempty` upstream (deactivated 2019-04-10 for
     // backwards compatibility, issue #1556), so the type contributes nothing.
 
-    m.set_current(name, |m| match defn {
+    // ```haskell
+    // withoutKEnabled <- liftTCM withoutKOption
+    // applyWhen withoutKEnabled (setResultMask t) $
+    //   applyWhenM terGetMaskResult terUnguarded $ …
+    // ```
+    //
+    // `t` is `defType def` — the *unstripped* definition's type, which is what
+    // upstream's `let t = defType def` reads before it looks at `theDef`.
+    let mask_result = nodes.without_k
+        && match m.tc.st.def_id(name).and_then(|i| m.tc.st.definition(i)) {
+            Some(d) => {
+                let t = d.ty.get();
+                masks::set_result_mask(m.tc, t)
+            }
+            // No signature entry: already an `Incompleteness` above.  Masking
+            // the result only removes guardedness, which rejects more.
+            None => true,
+        };
+
+    m.set_current(name, |m| {
+        m.local(
+            |e| {
+                e.mask_result = mask_result;
+                if mask_result {
+                    // `terUnguarded`.
+                    e.guarded = order::unknown();
+                }
+            },
+            |m| term_def_body(m, nodes, name, defn),
+        )
+    })
+}
+
+/// The body of [`term_def`], under `setResultMask`/`terUnguarded`.
+fn term_def_body(
+    m: &mut TerM<'_, '_>,
+    nodes: &NodeMap,
+    name: QNameId,
+    defn: Defn,
+) -> Calls {
+    match defn {
         Defn::Function(f) => {
             let mut calls = Calls::default();
             for cl in f.clauses.iter() {
@@ -960,7 +1087,7 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
             m.give_up(Incompleteness::OpaqueDefn(name));
             Calls::default()
         }
-    })
+    }
 }
 
 /// `hasDefP`: does any pattern contain a `DefP`?
@@ -1051,8 +1178,10 @@ fn term_rec_tel(
 /// * **`stripCoCon`** (blanking coinductive constructor patterns) *is*
 ///   ported, and must be: leaving a coinductive constructor in place would
 ///   find descent through it, which is the accepting direction.
-/// * **`--without-K` argument masking** is closed at the policy, not skipped;
-///   see the module header, rule 3.
+/// * **`--without-K` argument masking** is applied here, from the masks
+///   [`build_node_map`] precomputed per `(name, [projection])` pair; see
+///   [`masks`] for what is and is not computed, and which direction each gap
+///   errs in.
 fn term_clause(m: &mut TerM<'_, '_>, nodes: &NodeMap, cl: &Clause) -> Calls {
     let Some(body) = cl.body else {
         // An absurd clause has no body and therefore no calls.  This is
@@ -1060,10 +1189,24 @@ fn term_clause(m: &mut TerM<'_, '_>, nodes: &NodeMap, cl: &Clause) -> Calls {
         return Calls::default();
     };
 
-    // `mdbpats <- maskNonDataArgs $ map namedArg ps`, with `terMaskArgs` the
-    // default "mask nothing" — see the module header, rule 3, for why
-    // `--without-K`'s real masks are a `CannotDecide` rather than a guess.
-    let mask = m.env.mask_args.clone();
+    // ```haskell
+    // maskArgs <- do
+    //   f    <- terGetCurrent
+    //   path <- … the clause's projection patterns …
+    //   modeMasks <- terGetProjectedNameToMaskArgs
+    //   case Map.lookup (f, path) modeMasks of
+    //     Just m  -> return m
+    //     Nothing -> terGetMaskArgs
+    // ```
+    //
+    // The map is empty under `--with-K`, so the fallback is the environment's
+    // `ListInf.repeat False` — "mask nothing" — which is what it was before
+    // `--without-K` was wired.
+    let path = clause_proj_path_of(m.tc, cl);
+    let mask = match nodes.mask_args(m.env.current, &path) {
+        Some(m) => m.clone(),
+        None => m.env.mask_args.clone(),
+    };
     let pats: MaskedDeBruijnPatterns = cl
         .named_pats
         .iter()

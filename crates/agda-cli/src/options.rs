@@ -907,13 +907,43 @@ pub const SPECS: &[Spec] = &[
     // semantics), so its reason lives here rather than in
     // [`PRAGMA_REFUSED_BECAUSE`].
     //
-    // This is the one refusal in the table that is *not* about the option
-    // being unread: the index unification and the `fitsIn` / `checkIndexSorts`
-    // behaviour a `--without-K` file asks for are unconditionally on here.
-    // `rules::lhs::unify` reads the option (`unify::KRule`) and
-    // `rules::data::WITHOUT_K` is still an always-on constant; both
-    // over-reject a with-K file and neither over-accepts.  What is missing is
-    // in the termination checker, and that is what the message names.
+    // **2026-09-12: `--without-K` leaves the gate.**  This was never a
+    // refusal about the option being *unread*: the index unification and the
+    // `fitsIn` / `checkIndexSorts` behaviour a `--without-K` file asks for are
+    // unconditionally on here.  `rules::lhs::unify` reads the option
+    // (`unify::KRule`) and `rules::data::WITHOUT_K` is still an always-on
+    // constant; both over-reject a with-K file and neither over-accepts.  The
+    // one thing that was missing was in the *termination* checker, and it has
+    // landed: `termination::term_check::masks` is `setResultMask` and
+    // `argumentMasksForPath` (`TermCheck.hs:514, 582, 1046`, issue #1023),
+    // `TerminationPolicy::without_k` is its writer and `build_node_map` /
+    // `term_def` are its readers, and `TerminationPolicy::unreadable` no
+    // longer names `--without-K`.
+    //
+    // The remaining `withoutKOption` consumers upstream, and why none of them
+    // is a wrong-accept here:
+    //
+    //   * `Coverage.hs:1376` (#4172) refuses an *erased* match on an indexed
+    //     type without `--erased-matches`.  `coverage::split` refuses to split
+    //     an erased variable **at all** ("splitting an erased variable (needs
+    //     upstream's ErasedDatatype rules)"), so this port is strictly more
+    //     restrictive there whatever the flag says.
+    //   * `Primitive.hs:548` warns (fatally, under `--safe`) about
+    //     `primEraseEquality`.  This port binds no `primEraseEquality`, so a
+    //     file that uses one is refused before the warning would fire;
+    //     `scripts/safe-oracle.sh` is the standing check.
+    //   * `Monad/Options.hs:486` / `Signature.hs:710` compute the module's
+    //     `Language` for the co-infective import check, which this port does
+    //     not raise at all — permissive for files that do *not* pass a flag,
+    //     which were never gated by this entry.
+    //   * `Pretty/Call.hs:138` and `BasicOps.hs:1312` are printing and
+    //     interaction.
+    //
+    // The check that settled it is `scripts/term-mask-oracle.sh`'s
+    // `RejNooNoK`/`AccNooWithK` pair: the same file, the flag flipped, and
+    // upstream rejects one and accepts the other.  Honouring the flag without
+    // the masks would have made `RejNooNoK` — whose last line is
+    // `absurd : Zero` — exit 0.
     //
     // This comment used to say the same thing about `unify::WITHOUT_K`, a
     // `const true`, and it was wrong.  Upstream gates *two* `unifyStep` arms
@@ -927,19 +957,7 @@ pub const SPECS: &[Spec] = &[
         short: None,
         long: &["without-K"],
         arg: Arg::No,
-        effect: Effect::Unhonoured(
-            Stage::TypeCheck,
-            "--without-K is already in force for index unification and for \
-             Rules/Data.hs's fitsIn and checkIndexSorts (rules/lhs/unify.rs \
-             reads the option as unify::KRule and applies both of upstream's \
-             gates, Deletion and Injectivity; rules/data.rs holds \
-             WITHOUT_K = true). What is missing is \
-             Termination/TermCheck.hs's setResultMask and argumentMasksForPath \
-             (TermCheck.hs:514, 582, 1046, issue #1023), which disregard \
-             arguments and results that are not of data or record type; \
-             without them the termination checker finds structural descent \
-             that Agda does not",
-        ),
+        effect: Effect::Honoured,
     },
     // `withKFlag` (`Base.hs:1175`) is not a `pragmaFlag`: it writes
     // `Value False` into `_optWithoutK` through `lensCollapseDefault`, and
