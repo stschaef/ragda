@@ -27,10 +27,10 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed         58 / 2002
-  Fail           486 / 1850   (614 rejected, 128 with the wrong error)
+  Succeed         65 / 2002
+  Fail           504 / 1850   (634 rejected, 130 with the wrong error)
   interaction      3 /  523
-  TOTAL          547 / 4375   (12%)
+  TOTAL          572 / 4375   (13%)
 ```
 
 **Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
@@ -39,38 +39,64 @@ artefacts that real `agda` 2.9.0 also exits 0 on. The `Succeed` transition
 matrix reads **`0 → anything: none`** — nothing that passed stopped passing,
 and nothing was accepted by weakening a refusal.
 
-## THE TOP BLOCKER: `[UnequalTypes]`, 107 cases
+## THE TOP BLOCKER: 203 files check completely and cannot be certified
 
-Was 35. Sixty-two files that previously stopped at exit 86 now reach a
-genuine **conversion and level-solving** gap — `Succeed/CompareLevel.agda` is
-the clearest, its whole point being to solve `_1 ⊔ _2 = 0`.
+They pass every post-pass. The certificate is withheld, and **two specific
+causes have been diagnosed, each by the agent that tripped over it and each
+correctly left alone because it was someone else's file**:
 
-These were failures before and are failures now; what changed is that the
-census names the real cause instead of a blocker in front of it.
+**1. `pipeline.rs` refuses to certify ordinary nested modules.**
+`certifiable`'s `spanAllowedBeforeModule` unwraps `m.decls` whenever it is a
+singleton `[Module(_)]` — but the comment directly above it says that
+unwrapping is for the **anonymous** `module _` the parser invents when a
+declaration precedes the header. A *named* top-level module is also a
+singleton, so for any ordinary
 
-Two specific leads, both in `crates/agda-tc/src/conversion/`:
+```agda
+module A where
+  postulate X : Set
+  module B where
+```
 
-* **`levels.rs`'s `level_type` is a `Set₀` stand-in** whose comment says it is
-  waiting for `BUILTIN LEVEL`. That builtin is now bound and
-  `monad::builtin::level_type_` answers, so the stand-in can go.
-* **`f = _::_` is `[UnequalTerms]` where `f x xs = x :: xs` checks** — an
-  eta-contracted constructor. This is the one thing keeping `LIST`/`NIL`/`CONS`
-  out of the builtin table: the row is written and measured, and was
-  deliberately left out because shipping it would convert this gap into a
-  wrong *rejection* of a correct pragma. Re-enabling is one line in
-  `rules/builtin.rs` once this is fixed.
+the check looks *inside* `A`, finds `module B` at index > 0 with a
+declaration before it, and refuses. Gating the unwrap on anonymity is the
+fix. **It loosens an accept gate, so prove it safe** — a file with a real
+declaration before its header must still be refused, and a `Fail` case
+depends on that.
 
-### After that
+**2. A copied projection loses its projection-likeness** (`monad/signature.rs`
+`apply_section_`). Reported as unfixable — *"`projDropParsApply` reads
+`projLams`, which this port's `Projection` does not have"* — and that premise
+is **false**: `projLams` is by construction the first `projIndex` domains of
+the definition's own type, so `telViewUpTo` recovers it exactly, which is
+what `proj_drop_pars_apply` already does.
 
-`--allow-unsolved-metas` 84 · `--sized-types` 81 · projection application 77
-· K-rule unification 65 · module application at a record module 55 ·
-termination call graph 54 · `--cubical` 53 · `--rewriting` 51 ·
+Not a lost optimisation. Because this port's projections carry no clauses,
+`Def M.R.S X r` is **irreducibly stuck**, so `Succeed/Issue438` — titled
+*"there was a bug when partially instantiating a module containing record
+projections"* — is `[UnequalTypes]` rather than an honest 86. **We reproduce
+the bug the test exists to catch.**
+
+### After those
+
+`--allow-unsolved-metas` 84 · `--sized-types` 81 · K-rule deletion 72 ·
+module application at a record module 62 · post-pass audit 59 · termination
+call graph 57 · `--cubical` 53 · `[UnequalTypes]` 53 · `--rewriting` 51 ·
 `--guardedness` 48 · with-clause 45 · `checkGeneralize` 37 · do-notation 35 ·
 instance search 35.
 
+`--sized-types`, `--cubical` and `--rewriting` are **genuine features**, not
+wiring: 185 files and the most expensive bucket to close.
+
+Two level-solving leads remain in `crates/agda-tc/src/conversion/`:
+`levels.rs`'s `level_type` is a `Set₀` stand-in whose comment says it waits
+for `BUILTIN LEVEL`, which is now bound and answerable; and `f = _::_` is
+`[UnequalTerms]` where `f x xs = x :: xs` checks — an eta-contracted
+constructor, and the one thing keeping `LIST`/`NIL`/`CONS` out of the builtin
+table. That row is written and disabled by one line.
+
 Re-run `scripts/census.sh <label> Succeed` before dispatching. This table has
-reordered five times, and twice an agent was sent at a bucket that had
-already moved.
+reordered six times; twice an agent was sent at a bucket that had moved.
 
 ## The census, measured 2026-09-12 over all 1994 `Succeed` cases
 
