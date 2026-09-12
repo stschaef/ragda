@@ -1,0 +1,21 @@
+-- The *dependency-sorted* telescope, positionally.
+--
+-- `p`'s type mentions only `xs`, but `xs : Vec A n` needs `A` and `n`, which
+-- `createGenValue` makes argument metas for.  So `p` must come out as
+--
+--     p : {A : Set} {n : N} {xs : Vec A n} -> P xs
+--
+-- and these three implicits are accepted in that order and no other.  Getting
+-- the order wrong is not a missing feature: it would bind `xs` before the `A`
+-- its own type mentions.
+variable
+  A  : Set
+  n  : N
+  xs : Vec A n
+
+postulate
+  P : Vec A n -> Set
+  p : P xs
+
+ok : P {N} {zero} nil
+ok = p {N} {zero} {nil}

@@ -1,0 +1,14 @@
+-- `variable {m} : N`, i.e. a generalisable variable declared *hidden*.
+--
+-- `~/agda/test/Succeed/Issue3108`'s shape.  `createGenValue` reads the
+-- declared `ArgInfo` (`setMetaGeneralizableArgInfo … hideExplicit`) and
+-- `computeGeneralization` puts it on the binder, so `k` is still
+-- `{m : N} -> Vec Bool m -> N` and the implicit is inferable from `nil`.
+variable
+  {m} : N
+
+postulate
+  k : Vec Bool m -> N
+
+ok : N
+ok = k nil

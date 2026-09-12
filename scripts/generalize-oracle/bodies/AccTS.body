@@ -1,0 +1,19 @@
+-- **Which binding was chosen.**
+--
+-- Two generalisable variables of the *same* type, so nothing but the telescope
+-- position tells them apart, and a use that can only typecheck if the position
+-- is right:
+--
+--     g : {b c : Bool} -> T b -> S c -> Bool
+--
+-- `T true = Unit` and `S false = Unit`, so `g {true} {false} unit unit` checks
+-- iff the first implicit really is `b` and the second really is `c`.  Swap the
+-- telescope and this file needs `T false = Empty` to be inhabited.
+variable
+  b c : Bool
+
+postulate
+  g : T b -> S c -> Bool
+
+ok : Bool
+ok = g {true} {false} unit unit

@@ -1,0 +1,26 @@
+-- **Two `variable`s whose types depend on each other in a cycle.**
+--
+-- `~/agda/test/Fail/Issue3655b`, transcribed onto this prelude.  `F` pattern
+-- matches, so the constraint `F b == F b'` cannot be solved while `b` is still
+-- a meta; the dependency analysis therefore sorts `x` before `b`, and the
+-- pruning step then discovers that `x`'s meta would have to mention `genTel` —
+-- a variable that is not in scope for it.  `agda` 2.9.0 reports
+-- `[GeneralizationFailed]`, quoting `[MetaCannotDependOn]`.
+--
+-- The wrong answer here is not an error message: it is the telescope `{x} {b}`,
+-- in which `x`'s own type mentions a `b` that is not yet bound.
+postulate
+  A : Set
+
+F : Bool -> Set
+F true  = A
+F false = A
+
+data D {b : Bool} (x : F b) : Set where
+
+variable
+  b : Bool
+  x : F b
+
+postulate
+  f : D x -> (P : F b -> Set) -> P x

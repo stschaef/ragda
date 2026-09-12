@@ -1,0 +1,19 @@
+-- `AccChain`'s sibling: `ys` and `zs` swapped.  Accepted only by a telescope
+-- that binds `zs : G ys` before the `ys` its own type mentions -- which is the
+-- exact failure mode `sortGeneralizedVars` exists to prevent.
+postulate
+  G  : {C : Set} {j : N} -> Vec C j -> Set
+  Q  : {C : Set} {j : N} {w : Vec C j} -> G w -> Set
+  g0 : G {Bool} {zero} nil
+
+variable
+  B  : Set
+  i  : N
+  ys : Vec B i
+  zs : G ys
+
+postulate
+  q : Q zs
+
+bad : Q {Bool} {zero} {nil} g0
+bad = q {Bool} {zero} {g0} {nil}

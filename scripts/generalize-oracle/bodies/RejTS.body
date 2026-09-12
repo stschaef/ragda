@@ -1,0 +1,10 @@
+-- `AccTS`'s swapped sibling.  Accepted only by a telescope that binds `c`
+-- before `b`, which would make `T false = Empty` inhabited by `unit`.
+variable
+  b c : Bool
+
+postulate
+  g : T b -> S c -> Bool
+
+bad : Bool
+bad = g {false} {true} unit unit

@@ -1,0 +1,18 @@
+-- **A generalisable variable of eta-expandable record type.**
+--
+-- `~/agda/test/Fail/CannotGeneralizeEtaExpandable`, transcribed.  Upstream's
+-- `newValueMeta` eta-expands the fresh meta, so `x`'s "meta" comes back as a
+-- record value rather than a `MetaV` and there is nothing left to generalise
+-- over; `agda` 2.9.0 reports `[CannotGeneralizeEtaExpandable]`.
+--
+-- This port's meta eta-expansion is a documented stub, so the `MetaV` test
+-- alone could never fire and this file reached **exit 0** — a `Fail` case at
+-- exit 0, found by running this suite.  `create_gen_value` now tests the type.
+record Top : Set where
+
+variable
+  x : Top
+  P : Top -> Set
+
+postulate
+  cant-generalize : P x

@@ -1,0 +1,17 @@
+-- **A generalised variable's meta is frozen, so a use may not solve it.**
+--
+-- `~/agda/test/Fail/Issue3276`, transcribed.  `IsNil` wants a `Vec A zero`;
+-- `ys` is a `Vec A n` with `n` a *named* generalisable meta, which
+-- `createGenValue` freezes precisely so that a use cannot instantiate it.  So
+-- this is `n != zero` rather than a silent `n := zero`.
+--
+-- Without the freeze the file is accepted and `n` quietly disappears from the
+-- telescope -- a wrong accept that the corpus's `Succeed` half cannot see,
+-- because there `n` is always inferable.
+variable
+  A : Set
+  n : N
+
+postulate
+  IsNil : Vec A zero -> Set
+  foo   : (ys : Vec A n) -> IsNil ys
