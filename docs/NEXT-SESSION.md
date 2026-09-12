@@ -12,6 +12,52 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2605 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
+## RESUME HERE — state at 2026-09-12, tip `4ece631`
+
+```
+  Agda  scope   731 / 4375   (16.7%)
+  Mikan scope   718 / 4017   (17.9%)
+  workspace tests            2605 passing, 0 failing
+  exit-0 on Fail             0 of 1849, BOTH sweeps
+```
+
+**Zero wrong accepts in the `Fail` corpus** — first time in the project.
+Guard it: `scripts/sweep-corpora.sh` and `scripts/sweep-fail-noprim.sh`,
+exit-0 count must stay 0. Check it **after every step**, not at the end;
+that practice caught four wrong accepts today that the scorecard never saw.
+
+### Three agents were in flight when the session ended
+
+Resume each with `SendMessage` to its task-id — a send resumes it from its
+transcript, which holds the intent its worktree does not. Quote its own
+last step back to it (the task-notification's `<result>` is that line), and
+tell it what landed while it was stopped.
+
+| task-id | branch | job |
+|---|---|---|
+| `a64b9aaf72f5b20ab` | `worktree-agent-a64b9aaf72f5b20ab` | cubical core: `Primitive/Cubical{,/Base,/Glue,/HCompU}`, `Telescope/Path`, interval, `transp`/`hcomp`, `PathP`, `IApply` |
+| `a99f99506783d7463` | `worktree-agent-a99f99506783d7463` | `setInteractionPoint` (5 wrong accepts) + the compiled-in data dir (~90 interaction cases) |
+| `a1c0961f7ad43f01b` | `opt/four-option-gates` | `--safe`, `--no-import-sorts`, `--no-irrelevance`, `--level-universe` |
+
+**Agents name their own branches.** Two of today's did not use their
+`worktree-agent-*` name. Merge by the worktree's actual `HEAD`:
+`git -C .claude/worktrees/agent-<id> rev-parse --abbrev-ref HEAD`.
+
+### What to do first
+
+1. `ListAgents`, resume the three above.
+2. As each reports: merge, **build and test the merge** (2605 passing, 0
+   failing is the floor), re-sweep for exit-0, commit via `-F`.
+3. Only then dispatch anything new.
+
+**Merging is not the bottleneck — the refusal surface is.** 2780 of 3843
+corpus cases exit 86. `Succeed` is 144 exit-0 / 191 exit-42 / 1659 exit-86.
+The repeated blockers underneath most features: termination checker (~123),
+missing `Agda.Builtin.*` (~90, no compiled-in data dir), `--cubical`,
+`where` blocks. **Re-run `scripts/census.sh <label> Succeed` before
+planning** — the last census predates four merges and stale census numbers
+caused repeated wrong claims today.
+
 ## ragda type-checks Agda programs
 
 As of 2026-09-12, `Succeed` is **135 / 2002**. The binary, end to end, on
