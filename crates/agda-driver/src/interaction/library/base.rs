@@ -281,7 +281,7 @@ impl ProjectConfig {
 
 /// `OptionsPragma`: the options from an `OPTIONS` pragma, or a `.agda-lib`
 /// `flags:` field.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct OptionsPragma {
     pub strings: Vec<String>,
     /// The range of the options (not including a keyword like `OPTIONS`).
@@ -302,7 +302,7 @@ impl OptionsPragma {
 /* -------------------------------------------------------------------------- */
 
 /// `AgdaLibFile`: the content of an `.agda-lib` file.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct AgdaLibFile {
     /// The symbolic name of the library.
     pub name: LibName,
@@ -695,7 +695,13 @@ mod tests {
             ["a-1", "a-02", "a-2", "b"].iter().map(|s| parse_lib_name(s)).collect();
         let got: Vec<String> =
             find_lib_by(|n: &LibName| n, &parse_lib_name("a"), &libs).into_iter().map(|n| n.to_string()).collect();
-        assert_eq!(got, vec!["a-2", "a-02"]);
+        // Upstream writes this example as `== [ "a-02", "a-2" ]`, but those
+        // are the *source strings*, not what the result prints as:
+        // `parseLibName` is not injective (its own doc comment says so —
+        // leading zeros are dropped), so `a-02` and `a-2` are the same
+        // `LibName "a" [2]` and both render as `a-2`.  Two entries, in input
+        // order, because `sortBy` is stable and the two compare equal.
+        assert_eq!(got, vec!["a-2", "a-2"]);
 
         let libs2: Vec<LibName> =
             ["a", "a-1", "a-01", "a-2", "b"].iter().map(|s| parse_lib_name(s)).collect();
@@ -709,7 +715,8 @@ mod tests {
             .into_iter()
             .map(|n| n.to_string())
             .collect();
-        assert_eq!(got3, vec!["a-1", "a-01"]);
+        // Upstream writes `[ "a-1", "a-01" ]`; same normalisation as above.
+        assert_eq!(got3, vec!["a-1", "a-1"]);
 
         let got4: Vec<String> = find_lib_by(|n: &LibName| n, &parse_lib_name("c"), &libs2)
             .into_iter()

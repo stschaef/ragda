@@ -346,6 +346,16 @@ mod tests {
 
     /* --- parseGeneric ------------------------------------------------------ */
 
+    /// Upstream's doc comment for `parseGeneric` shows this input mapping to
+    /// `[("name",["Main"]),("depend",["standard-library"]),("include",[".","src more-src"])]`
+    /// — that is, with every `--BLA` stripped as a comment.  **That comment
+    /// has been stale since Agda 195898ea6f (2020-09-23, "[ re #3118 ]
+    /// Require space after `--` for comment in .agda-lib file")**, which
+    /// changed `stripComments ('-':'-':_) = ""` into
+    /// `stripComments ('-':'-':c:_) | isSpace c = ""`.  Since then `--BLA` is
+    /// ordinary text and only `-- BLA` is a comment, which is exactly what
+    /// `strip_comments_examples` above pins down.  The expectation here is
+    /// what the current Haskell computes, not what its doc comment claims.
     #[test]
     fn parse_generic_matches_the_doc_comment_example() {
         let s = "name:Main--BLA\ndepend:--BLA\n  standard-library--BLA\ninclude : . --BLA\n  src more-src   \n";
@@ -353,11 +363,14 @@ mod tests {
         assert_eq!(
             entries,
             vec![
-                GenericEntry { header: "name".into(), content: vec!["Main".into()] },
-                GenericEntry { header: "depend".into(), content: vec!["standard-library".into()] },
+                GenericEntry { header: "name".into(), content: vec!["Main--BLA".into()] },
+                GenericEntry {
+                    header: "depend".into(),
+                    content: vec!["--BLA".into(), "standard-library--BLA".into()]
+                },
                 GenericEntry {
                     header: "include".into(),
-                    content: vec![".".into(), "src more-src".into()]
+                    content: vec![". --BLA".into(), "src more-src".into()]
                 },
             ]
         );

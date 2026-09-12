@@ -83,10 +83,15 @@ pub const KNOWN_SUITES: &[&str] = &[
 ///
 /// Taken from `suite::plan` in `crates/conformance/src/suite.rs`: these seven
 /// pass flags and one file and read the exit code and the output.  The rest
-/// need something `ragda` does not have a mode for at all — `BuildSucceed` and
-/// `BuildFail` need `--build-library`, `Interaction` needs `--interaction`
-/// plus a scripted stdin, and `Compiler`/`LaTeXAndHTML`/`Interactive`/
+/// need a different protocol — `BuildSucceed` and `BuildFail` need
+/// `--build-library`, `Interaction` needs `--interaction` plus a scripted
+/// stdin and a golden transcript, and `Compiler`/`LaTeXAndHTML`/`Interactive`/
 /// `Internal` are discovery-only in the harness.
+///
+/// `--interaction` *does* exist now (`crate::interaction`), but the suite is
+/// still not claimed: `scripts/score.sh` measures 3 of its 523 cases passing,
+/// and a handshake is a claim about being able to reach a verdict, not about
+/// having the flag.
 const FILE_MODE_SUITES: &[&str] = &[
     "Succeed",
     "Fail",

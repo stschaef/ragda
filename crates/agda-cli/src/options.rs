@@ -628,17 +628,23 @@ pub const SPECS: &[Spec] = &[
         arg: Arg::No,
         effect: Effect::Unhonoured(Stage::Interaction, "the Agda REPL is not ported"),
     },
+    // Honoured since `src/interaction.rs`: the protocol, the command grammar
+    // and both response encodings are `agda_driver::interaction`'s, and
+    // `Cmd_load` runs this binary's own pipeline.  What the pipeline cannot
+    // decide the protocol reports as an error, never as a checked file — so
+    // "honoured" here means the flag does what it says, not that every command
+    // behind it is implemented.
     Spec {
         short: None,
         long: &["interaction"],
         arg: Arg::No,
-        effect: Effect::Unhonoured(Stage::Interaction, "the Emacs protocol is not ported"),
+        effect: Effect::Honoured,
     },
     Spec {
         short: None,
         long: &["interaction-json"],
         arg: Arg::No,
-        effect: Effect::Unhonoured(Stage::Interaction, "the JSON protocol is not ported"),
+        effect: Effect::Honoured,
     },
     /* --- Project configuration ------------------------------------------- */
     Spec { short: Some('i'), long: &["include-path"], arg: Arg::Req("DIR"), effect: Effect::Honoured },
