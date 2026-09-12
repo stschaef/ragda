@@ -64,8 +64,15 @@
 //!   `GeneralizeTelescope`'s map stays empty: filling it in is
 //!   `createBoundNamesForGeneralizables`, whose only consumer is
 //!   `generalizeTelescope`, which is not ported.  See `to_abstract_gen_tel`.
-//! * **Interaction points** are not registered (there is no interaction
-//!   state here); `?` becomes an `A.QuestionMark` with id `0`.
+//! * **Interaction points** *are* registered, in
+//!   [`ScopeM::interaction_points`] rather than in `stInteractionPoints`,
+//!   because there is no `TCState` here; the driver replays them into the type
+//!   checker before it checks the module.  `registerInteractionPoint`'s two
+//!   guards — reuse an existing point at the same `Range`, unless the range is
+//!   not from a file or the hole carries its own number — are reproduced.  See
+//!   [`crate::scope::monad::ScopeM::register_interaction_point`].
+//!
+//!   [`ScopeM::interaction_points`]: crate::scope::monad::ScopeM::interaction_points
 //! * **Pragmas** are, with one exception, dropped rather than scope-checked:
 //!   `A.Pragma` needs the names a `COMPILE`/`DISPLAY`/`REWRITE` mentions
 //!   resolved, and those resolutions have no effect on the scope.  The
