@@ -599,14 +599,15 @@ fn check_data_def(tc: &mut Tc<'_>, d: &a::decl::DataDef) -> TCM<()> {
 /// this module's own [`check_decl`], so a nested declaration gets the full
 /// treatment, `in_declaration` included.
 ///
-/// # `A.RecDef`'s `tel` is not passed on
+/// # `A.RecDef`'s `ty` is upstream's `contel`
 ///
 /// Upstream threads the record constructor's telescope (`recordConstructorType
-/// fields`) as a separate argument.  `record::check_rec_def` re-derives it from
-/// the `A.Field` declarations in the body instead and takes no `tel`, so
-/// `r.ty` is deliberately unread here rather than passed to an argument that
-/// does not exist.  That is `record.rs`'s interface, not an approximation made
-/// at this call site.
+/// fields`) as a separate argument, and `r.ty` is exactly that: the field
+/// signatures rebuilt as an `A.Pi` in which **an earlier field is a bound
+/// variable**, which is what makes a dependent record checkable.  It used to be
+/// unread here, and `record::check_rec_def` re-derived the telescope from the
+/// `A.Field` declarations, where a later field's type still names an earlier
+/// one as an `A.Proj`.
 ///
 /// The undo scope and the omitted `check x i` are as in [`check_data_def`].
 fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
@@ -621,6 +622,7 @@ fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
             r.eta,
             &r.directives,
             &r.params,
+            &r.ty,
             &r.decls,
             &mut check_decl,
         )

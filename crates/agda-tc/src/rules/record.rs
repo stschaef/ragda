@@ -133,13 +133,14 @@ pub fn check_rec_def(
     force_eta: ForceRecordEta,
     directives: &a::RecordDirectives,
     params: &a::DataDefParams,
+    contel: &a::Expr,
     decls: &[a::Declaration],
     check_decl: CheckDecl<'_>,
 ) -> TCM<()> {
     let qid = tc.st.terms.intern_qname(name.clone());
     tc.trace_call(Call::CheckRecDef(qid), |tc| {
         check_rec_def_go(
-            tc, qid, i, name, pc, uc, force_eta, directives, params, decls, check_decl,
+            tc, qid, i, name, pc, uc, force_eta, directives, params, contel, decls, check_decl,
         )
     })
 }
@@ -156,6 +157,7 @@ fn check_rec_def_go(
     force_eta: ForceRecordEta,
     directives: &a::RecordDirectives,
     params: &a::DataDefParams,
+    contel: &a::Expr,
     decls: &[a::Declaration],
     check_decl: CheckDecl<'_>,
 ) -> TCM<()> {
@@ -289,6 +291,7 @@ fn check_rec_def_go(
                 tel,
                 t0,
                 t_persist,
+                contel,
                 &fields,
                 &trailing,
                 check_decl,
@@ -328,6 +331,7 @@ fn check_rec_body(
     tel: &Telescope,
     t0: Type,
     t_persist: crate::syntax_internal::Persistent<Type>,
+    contel: &a::Expr,
     fields: &[FieldSig<'_>],
     trailing: &[&a::Declaration],
     check_decl: CheckDecl<'_>,
@@ -341,7 +345,7 @@ fn check_rec_body(
     let s = force_sort(tc, s_ty)?;
 
     // The field telescope, checked in the parameter context.
-    let (ftel, field_names) = check_field_telescope(tc, fields)?;
+    let (ftel, field_names) = check_field_telescope(tc, contel, fields)?;
 
     // `rect <- El s . Def name . map Apply <$> getContextArgs`
     let ctx_tel = tc.context_telescope();
@@ -557,16 +561,55 @@ fn record_eta(
 /// header for why it is done directly here.
 fn check_field_telescope(
     tc: &mut Tc<'_>,
+    contel: &a::Expr,
     fields: &[FieldSig<'_>],
 ) -> TCM<(Telescope, Vec<Arg<QNameId>>)> {
+    // `A.piView contel0`, with the dummy target thrown away rather than
+    // replaced: `checkRecDef` only ever reads `ftel` back out of `contype` with
+    // `telView'`, and then rebuilds `contype = telePi_ ftel (raise … rect)`
+    // from scratch.  Upstream has to substitute `builtinSet` for the
+    // `LitString "TYPE"` because `isType_` sees the whole expression; this port
+    // checks the telescope directly, so the dummy never has to be made
+    // type-correct and `builtinSet` — which may not be bound — is not needed.
+    let view = agda_syntax::abstract_syntax::views::pi_view(contel.clone());
+    let mut binders: Vec<a::TypedBinding> = Vec::with_capacity(fields.len());
+    for (_, t1) in view.telescopes {
+        binders.extend(t1.into_vec());
+    }
+
     fn go(
         tc: &mut Tc<'_>,
+        binders: &[a::TypedBinding],
         fields: &[FieldSig<'_>],
         tel: &mut Telescope,
         names: &mut Vec<Arg<QNameId>>,
     ) -> TCM<()> {
-        let Some((f, rest)) = fields.split_first() else {
-            return Ok(());
+        let Some((b, rest_b)) = binders.split_first() else {
+            // `contel` ran out.  Any field left over would have no type, which
+            // `recordConstructorType` cannot produce.
+            return if fields.is_empty() {
+                Ok(())
+            } else {
+                crate::monad::base::impossible()
+            };
+        };
+        let tb = match b {
+            // A `let` (or an `open`, or a module macro) before the last field:
+            // `recordConstructorType`'s `mkLet` arm.  Supporting it means
+            // threading `checkLetBindings` through a telescope that
+            // `checkRecordProjections` then has to keep aligned with the field
+            // list, which it currently does positionally.  Refusing is
+            // over-rejection.
+            a::TypedBinding::TLet(_) => {
+                return Err(TCErr::NotImplemented(
+                    "a let/open/module-macro binding before the last record field \
+                     (ConcreteToAbstract.recordConstructorType's mkLet)",
+                ))
+            }
+            a::TypedBinding::TBind(tb) => tb,
+        };
+        let Some((f, rest_f)) = fields.split_first() else {
+            return crate::monad::base::impossible();
         };
         if !f.info.tactic.is_empty() {
             return Err(TCErr::NotImplemented("@tactic attribute on a record field"));
@@ -577,29 +620,47 @@ fn check_field_telescope(
                  need inverseApplyCohesion)",
             ));
         }
-        // `workOnTypes $ isType_` on the field's type, under the field's own
-        // modality, exactly as `checkDomain PiNotLam` does for a `Pi` domain.
+        // `recordConstructorType` builds one `TBind` per field, with exactly
+        // one binder in it.
+        let [x] = tb.names.as_ref() else {
+            return crate::monad::base::impossible();
+        };
+        if x.thing.thing.pattern.is_some() {
+            return Err(TCErr::NotImplemented(
+                "pattern binder as a record field",
+            ));
+        }
+        // `workOnTypes $ isType_ contel` — one domain of it, under the field's
+        // own modality, exactly as `checkDomain PiNotLam` does for a `Pi`
+        // domain.
         let a = crate::rules::modality::work_on_types(tc, |tc| {
-            term::check_domain(tc, &f.ty.info, &f.ty.thing)
+            term::check_domain(tc, &x.info, &tb.ty)
         })?;
-        let dom = term::mk_dom(tc, &f.ty.info, a);
+        let dom = term::mk_dom(tc, &x.info, a);
         let qid = tc.st.terms.intern_qname(f.name.clone());
-        let x = agda_utils::intern(&f.name.name.to_arg_name());
-        tel.extend(x, dom);
+        let bname = x.thing.thing.name.un_bind();
+        let sym = agda_utils::intern(&bname.to_arg_name());
+        tel.extend(sym, dom);
         names.push(Arg {
-            info: f.ty.info.clone(),
+            info: x.info.clone(),
             thing: qid,
         });
-        // The field's name is in scope for the *later* fields, because
-        // upstream's `contel` is a `Pi` telescope binding exactly these names.
-        add_context_var(tc, Some(f.name.name.id), CxEntry { name: x, dom }, |tc| {
-            go(tc, rest, tel, names)
+        // **This binding is the whole point of using `contel`.**  The later
+        // field types were scope-checked against *this* binder — that is what
+        // `recordConstructorType` is for — so `snd : B fst` has `fst` as an
+        // `A.Var` with `bname`'s `NameId`, not as the projection `R.fst`.
+        // Binding the *field's* `NameId` here instead (which is what this
+        // function used to do, because it read the types off the `A.Field`
+        // declarations) left every dependent record with an `A.Proj` in a
+        // position where the projection does not yet exist.
+        add_context_var(tc, Some(bname.id), CxEntry { name: sym, dom }, |tc| {
+            go(tc, rest_b, rest_f, tel, names)
         })
     }
 
     let mut tel = Tele::empty();
     let mut names = Vec::with_capacity(fields.len());
-    go(tc, fields, &mut tel, &mut names)?;
+    go(tc, &binders, fields, &mut tel, &mut names)?;
     Ok((tel, names))
 }
 

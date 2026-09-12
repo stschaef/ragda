@@ -954,8 +954,9 @@ fn check_expr_body(
 
         // Application, and everything that is an application of zero arguments.
         _ => {
-            let (hd, args) = app_view(e);
-            crate::rules::application::check_application(tc, cmp, hd, &args, t)
+            let (hd, args) = app_view_m(tc, e)?;
+            let args: Vec<&NamedArg<a::Expr>> = args.iter().map(AsRef::as_ref).collect();
+            crate::rules::application::check_application(tc, cmp, &hd, &args, t)
         }
     }
 }
@@ -968,10 +969,12 @@ fn check_expr_body(
 /// head's type is genuinely inferred.
 pub fn infer_expr(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<(TermId, Type)> {
     let e = scoped_expr(e0);
-    let (hd, args) = app_view(e);
-    if is_def_or_var(hd) {
-        return crate::rules::application::infer_application(tc, hd, &args);
+    let (hd, args) = app_view_m(tc, e)?;
+    if is_def_or_var(&hd) {
+        let args: Vec<&NamedArg<a::Expr>> = args.iter().map(AsRef::as_ref).collect();
+        return crate::rules::application::infer_application(tc, &hd, &args);
     }
+    drop(args);
     let t = new_type_meta(tc)?;
     let v = check_expr_cmp(tc, Comparison::CmpEq, e, t)?;
     Ok((v, t))
@@ -996,13 +999,10 @@ fn is_def_or_var(e: &a::Expr) -> bool {
 
 /// `appView`: peel `App` nodes off, outermost-last.
 ///
-/// # Deviation from the Haskell original
-///
-/// Upstream's `appViewM` also turns a postfix projection `e .f` into a prefix
-/// application with the projection's own `ArgInfo`, which needs
-/// `isProjection`.  Projections are not in this wave, so the postfix case is
-/// left alone and will be rejected by [`check_application`] with a clear error
-/// rather than silently mis-elaborated.
+/// This is `Syntax/Abstract/Views.hs`'s pure `appView`, which does *not* turn a
+/// postfix projection into a prefix application.  Every elaboration path goes
+/// through [`app_view_m`] instead; this one is kept for the callers that only
+/// want the shape.
 ///
 /// The loop is explicit rather than recursive: the spine of `f a b c … z` is as
 /// long as the source line, not bounded by anything, and PORTING.md forbids
@@ -1017,6 +1017,85 @@ pub fn app_view(e: &a::Expr) -> (&a::Expr, Vec<&NamedArg<a::Expr>>) {
     }
     args.reverse();
     (cur, args)
+}
+
+/// `appViewM` (`Rules/Term.hs:1454`): [`app_view`], but a postfix projection
+/// `e .f` becomes the prefix application `f e` with the `ArgInfo` the
+/// projection's *principal argument* has.
+///
+/// ```haskell
+/// go = \case
+///   A.ScopedExpr _ e -> go e
+///   A.App _ e1 e2
+///     | A.Dot _ e2' <- unScope $ namedArg e2
+///     , Just (f0, hd) <- maybeProjTurnPostfix e2'
+///     -> do ai <- case getUnambiguous f0 of
+///             Just f -> isProjection f >>= \case
+///               Just p | isProperProjection_ p -> pure $ projArgInfo p
+///               _ -> pure defaultArgInfo
+///             Nothing -> pure defaultArgInfo
+///           return (Application hd, singleton (unnamedArg ai e1))
+///   A.App _ e1 arg -> second (`DL.snoc` arg) <$> go e1
+///   e -> return (Application e, mempty)
+/// ```
+///
+/// Issue #8300: `x .f` is postfix syntax for `f {{x}}` when `f`'s principal
+/// argument is an instance argument, and the pure `appView` gets that wrong.
+/// Note the guard is `isProperProjection_`, i.e. `projProper` is `Just`: a
+/// projection-*like* function keeps `defaultArgInfo`.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream rebuilds the whole spine as owned `NamedArg`s.  Here exactly one
+/// argument — the record value that used to be the function — is new, so the
+/// result is a `Cow` spine: the common case still borrows every argument out of
+/// the abstract syntax and copies nothing.
+pub fn app_view_m<'e>(
+    tc: &mut Tc<'_>,
+    e: &'e a::Expr,
+) -> TCM<(
+    std::borrow::Cow<'e, a::Expr>,
+    Vec<std::borrow::Cow<'e, NamedArg<a::Expr>>>,
+)> {
+    use std::borrow::Cow;
+    let mut args: Vec<Cow<'e, NamedArg<a::Expr>>> = Vec::new();
+    let mut cur = scoped_expr(e);
+    let mut head: Option<a::Expr> = None;
+    while let a::Expr::App(app) = cur {
+        // `A.Dot _ e2' <- unScope $ namedArg e2, Just (f0, hd) <-
+        // maybeProjTurnPostfix e2'`.  Upstream has no `getHiding` guard here
+        // (the *pure* `appView'` does); the scope checker has already rejected
+        // a hidden dotted argument with `IllegalHidingInPostfixProjection`.
+        let dotted = match scoped_expr(&app.arg.thing.thing) {
+            a::Expr::Dot(d) => {
+                agda_syntax::abstract_syntax::views::maybe_proj_turn_postfix(&d.expr)
+            }
+            _ => None,
+        };
+        if let Some((f0, hd)) = dotted {
+            let ai = match f0.get_unambiguous() {
+                Some(f) => crate::rules::application::proj_arg_info_proper(tc, f)
+                    .unwrap_or_else(common::default_arg_info),
+                None => common::default_arg_info(),
+            };
+            // `singleton (unnamedArg ai e1)`, then the outer arguments.
+            args.push(Cow::Owned(common::Arg::new(
+                ai,
+                agda_syntax::common::Named::new(None, app.fun.clone()),
+            )));
+            head = Some(hd);
+            break;
+        }
+        args.push(Cow::Borrowed(&app.arg));
+        cur = scoped_expr(&app.fun);
+    }
+    args.reverse();
+    // The rewritten head (`Proj ProjPostfix x`) is freshly built and cannot be
+    // borrowed out of `e`; every other head is.
+    Ok(match head {
+        Some(h) => (std::borrow::Cow::Owned(h), args),
+        None => (std::borrow::Cow::Borrowed(cur), args),
+    })
 }
 
 /* -------------------------------------------------------------------------- */

@@ -163,6 +163,9 @@ impl Driver {
                         r.eta,
                         &r.directives,
                         &r.params,
+                        // `contel`: `recordConstructorType`'s telescope, in
+                        // which an earlier field is a *bound variable*.
+                        &r.ty,
                         &r.decls,
                         // Upstream hands trailing declarations to `checkDecl`.
                         // `Rules/Decl.hs` is another change; this driver does
@@ -425,35 +428,29 @@ fn a_parameterised_record_checks() {
 }
 
 /// A *dependent* record — one whose later field types mention earlier fields —
-/// is parked, and the reason is in the **front end**, not here.
+/// checks, and the reason it once did not was in the **front end**, not here.
 ///
 /// Upstream's `ConcreteToAbstract.recordConstructorType` rebuilds the field
 /// signatures as a *concrete* `C.Pi` and re-scope-checks it, so inside the
 /// constructor's type `fst` resolves to the telescope's bound variable.  The
-/// port's `scope_check_rec_def` does not do that (see the header of
-/// `rules/record.rs`), so the field type it hands the checker still has `fst`
-/// resolved as a **projection**, `A.Proj`, which
-/// [`crate::rules::application::infer_head`] reports as unimplemented.
+/// port has that function, but `rules/record.rs` used to ignore its result
+/// (`A.RecDef`'s `ty`) and rebuild the field telescope from the `A.Field`
+/// declarations, where `fst` is still resolved as a **projection**, `A.Proj`,
+/// of a name that does not exist yet.  `check_field_telescope` now walks
+/// `contel`, so the reference is the bound variable it was scope-checked as.
 ///
-/// This test is the record of that: the verdict is `NotImplemented`, never
-/// `Ok`, so the gap costs coverage and not soundness.  It starts failing — and
-/// should then be replaced by `all_ok` — the day `concrete_to_abstract` grows
-/// `recordConstructorType`.
+/// This test was the record of the gap — its own header said it "should then be
+/// replaced by `all_ok`" once the front end grew `recordConstructorType`.  It
+/// has.
 #[test]
-fn a_dependent_record_is_parked_because_the_front_end_drops_record_constructor_type() {
-    let t = check_source(
+fn a_dependent_record_checks_through_record_constructor_type() {
+    all_ok(
         "module M where\n\
          record Sigma (A : Set) (B : A → Set) : Set where\n\
         \u{20}\u{20}constructor mk\n\
         \u{20}\u{20}field\n\
         \u{20}\u{20}\u{20}\u{20}fst : A\n\
         \u{20}\u{20}\u{20}\u{20}snd : B fst\n",
-    )
-    .expect("parses and scope-checks");
-    assert_eq!(
-        t.record,
-        vec![Verdict::NotImplemented("projection application")],
-        "a dependent record must be parked, not accepted"
     );
 }
 

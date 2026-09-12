@@ -668,10 +668,12 @@ pub fn apply_elims(terms: &mut Terms, tier: Tier, t: TermId, es: &[Elim]) -> Ter
             spine.extend_from_slice(es);
             terms.def(tier, f, &spine)
         }
+        // `Con c ci args -> conApp __IMPOSSIBLE__ c ci args es`: a `Con`
+        // eliminated by a projection is a *redex*, not a longer spine, and
+        // `applyE` is where upstream contracts it.
         Term::Con(c, ci, _) => {
-            let mut spine = terms.spine(t).to_vec();
-            spine.extend_from_slice(es);
-            terms.con(tier, c, ci, &spine)
+            let args: Vec<Elim> = terms.spine(t).to_vec();
+            con_app(terms, tier, c, ci, &args, es)
         }
         Term::MetaV(m, _) => {
             let mut spine = terms.spine(t).to_vec();
@@ -707,6 +709,105 @@ pub fn apply_elims(terms: &mut Terms, tier: Tier, t: TermId, es: &[Elim]) -> Ter
             panic!("applyE: {:?} cannot be eliminated", terms.term(t))
         }
     }
+}
+
+/// `conApp` (`TypeChecking/Substitute.hs` 125): apply a constructor to elims,
+/// contracting a record-projection redex on the spot.
+///
+/// ```haskell
+/// conApp fallback ch@(ConHead c _ _ fs) ci args topEs = go topEs where
+///   go = \case
+///     []            -> Con ch ci $! args ++! topEs
+///     Apply{}  : es -> go es
+///     IApply{} : es -> go es
+///     Proj o f : es -> lookupProj fs args
+///   lookupProj (fld:fs) (a:args)
+///     | f == unArg fld = project fld a
+///     | otherwise      = lookupProj fs args
+///   lookupProj fs [] = lookupFromElims fs topEs
+///   lookupProj [] _  = fieldNotFound
+/// ```
+///
+/// This is not an optimisation.  A `Con` node's spine holds only `Apply` and
+/// `IApply` — the arena asserts it — so appending a `Proj` to it, which is what
+/// this used to do, builds a term the representation does not admit.  It went
+/// unnoticed for as long as nothing could *make* one: the only way to get a
+/// `Proj` into a substitution's path is `projDropParsApply`'s
+/// `Lam i (Abs y (Var 0 [Proj o d]))`, and until
+/// [`crate::rules::application::proj_drop_pars_apply`] landed nothing built
+/// that.  Then `r .fst` with `r` a literal `mk a b` beta-reduces to exactly
+/// `applyE (Con mk [a, b]) [Proj o fst]`.
+///
+/// # Deviations from the Haskell original
+///
+/// * **The field is located the way [`crate::reduce`]'s `project` locates it**
+///   — the *last* `|fields|` applications of the spine, rather than upstream's
+///   front-to-back lockstep walk of `fs` against `args`.  The two agree
+///   whenever a `Con` spine holds exactly the fields, which is the invariant;
+///   they differ if one carries leading parameters, and `reduce::project`'s
+///   comment says this port allows that.  Having the two disagree would be
+///   worse than either rule.
+/// * **`relToDontCare fld (argToDontCare a)` is not applied** (upstream's issue
+///   #2170 safeguard, which re-wraps an irrelevant field's value in
+///   `DontCare`).  `reduce::project` does not apply it either, and
+///   `--irrelevant-projections` is not ported; doing it in one of the two
+///   places only would make them disagree.
+/// * **`stuck`/`fieldNotFound` is not `__IMPOSSIBLE__`.**  Upstream passes
+///   `__IMPOSSIBLE__` as `conApp`'s `fallback`, and gets there only when the
+///   projection names no field of the constructor or the constructor has
+///   fewer arguments than it has fields — both of which mean the term was
+///   already ill typed.  Panicking on ill-typed input would turn a type error
+///   into a crash, so this builds `Def f (Con … )` instead: the
+///   projection-like spelling of the same elimination, with the `Proj` kept
+///   out of the `Con` node's own spine so the arena invariant holds.
+///
+///   That spelling is *not* the one [`crate::reduce`] produces for a stuck
+///   projection (it keeps `Con … [Proj …]` and retries), so the two can fail
+///   to look equal.  The direction is over-rejection: a projection this port
+///   builds has no clauses, so `Def f v` never reduces and can therefore only
+///   ever be convertible with a syntactically identical `Def f v`.
+fn con_app(
+    terms: &mut Terms,
+    tier: Tier,
+    c: crate::syntax_internal::ConHeadId,
+    ci: agda_syntax::common::ConOrigin,
+    args: &[Elim],
+    top_es: &[Elim],
+) -> TermId {
+    // `go`: the first `Proj` in `topEs`, if any.
+    let Some(k) = top_es.iter().position(|e| e.is_proj().is_some()) else {
+        let mut spine = args.to_vec();
+        spine.extend_from_slice(top_es);
+        return terms.con(tier, c, ci, &spine);
+    };
+    let (_, f) = top_es[k].is_proj().expect("found by position");
+
+    // `lookupProj fs args`, falling through to `lookupFromElims fs topEs`: the
+    // field may be in the constructor's stored spine or, for an under-applied
+    // constructor, among the elims being applied now.
+    let (nfields, idx) = {
+        let ch = terms.con_head(c);
+        (
+            ch.fields.len(),
+            ch.fields.iter().position(|a| *a.un_arg() == f),
+        )
+    };
+    if let Some(idx) = idx {
+        let mut applies: Vec<TermId> = args.iter().filter_map(|e| e.is_apply()).collect();
+        applies.extend(top_es[..k].iter().filter_map(|e| e.is_apply()));
+        if applies.len() >= nfields {
+            let v = applies[applies.len() - nfields + idx];
+            return apply_elims(terms, tier, v, &top_es[k + 1..]);
+        }
+    }
+
+    // Stuck: keep the `Con` well formed and let the evaluator finish the job.
+    let mut spine = args.to_vec();
+    spine.extend_from_slice(&top_es[..k]);
+    let head = terms.con(tier, c, ci, &spine);
+    let ai = terms.intern_arg_info(agda_syntax::common::default_arg_info());
+    let stuck = terms.def(tier, f, &[Elim::Apply(ai, head)]);
+    apply_elims(terms, tier, stuck, &top_es[k + 1..])
 }
 
 /// `absApp`: instantiate a binder.

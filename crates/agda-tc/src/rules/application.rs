@@ -147,9 +147,16 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
         a::Expr::Underscore(i) => infer_meta(tc, i),
         a::Expr::QuestionMark(q) => infer_meta(tc, &q.info),
 
-        a::Expr::Proj(_) => Err(TCErr::NotImplemented(
-            "projection application (Rules/Application.hs checkProjApp)",
-        )),
+        // `A.Proj o ambP | Just d <- getUnambiguous ambP -> inferHeadDef o d`.
+        // An *ambiguous* projection never reaches `inferHead` upstream
+        // (`__IMPOSSIBLE__`): `checkApplication` and `inferApplication` both
+        // divert it to `checkProjApp`/`inferProjApp` first.
+        a::Expr::Proj(p) => match p.name.get_unambiguous() {
+            Some(d) => infer_head_def(tc, p.origin, d),
+            None => Err(TCErr::NotImplemented(
+                "ambiguous projection application (Rules/Application.hs inferOrCheckProjApp)",
+            )),
+        },
 
         e => {
             let (v, t) = term::infer_expr(tc, e)?;
@@ -192,6 +199,30 @@ fn infer_meta(tc: &mut Tc<'_>, i: &agda_syntax::info::MetaInfo) -> TCM<(HeadApp,
 /// [`Definition::modality`](crate::monad::state::Definition::modality) for the
 /// field it needed.
 pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
+    infer_head_def(tc, common::ProjOrigin::ProjPrefix, x)
+}
+
+/// `inferHeadDef`.
+///
+/// ```haskell
+/// inferHeadDef o x = do
+///   proj <- isRelevantProjection x
+///   rel  <- getRelevance . defArgInfo <$> getConstInfo x
+///   let app = case proj of
+///         Nothing -> \ args -> Def x $ map' Apply args
+///         Just p  -> \ args -> projDropParsApply p o rel args
+///   first applyE <$> inferDef app x
+/// ```
+///
+/// `inferDef` supplies exactly one argument list to `app`: `freeVarsToApply x`,
+/// the enclosing parameterised module's arguments.  The *user's* spine is
+/// applied afterwards by `applyE`, which is what
+/// [`check_arguments`]/[`apply_head`] do here.
+pub fn infer_head_def(
+    tc: &mut Tc<'_>,
+    o: common::ProjOrigin,
+    x: &a::name::QName,
+) -> TCM<(HeadApp, Type)> {
     let qid = tc.st.terms.intern_qname(x.clone());
     tc.trace_call(Call::InferDef(qid), |tc| {
         let Some((qid, ty, defn, vs)) = term::const_info(tc, x)? else {
@@ -200,19 +231,39 @@ pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
         // `checkModality x d`.  Upstream reads `defArgInfo` and `funProj` off
         // the very `Definition` `getConstInfo` returned, so this is that same
         // lookup and not a second one.
+        let modality = tc
+            .st
+            .def_id(qid)
+            .and_then(|d| tc.st.definition(d))
+            .map(|d| d.modality.clone());
         {
-            let m = tc
-                .st
-                .def_id(qid)
-                .and_then(|d| tc.st.definition(d))
-                .map(|d| d.modality.clone());
-            if let Some(m) = m {
+            if let Some(m) = &modality {
                 let is_proj = match &defn {
                     Defn::Function(f) => f.projection.is_some(),
                     _ => false,
                 };
-                crate::rules::modality::check_definition_modality(tc, x, &m, is_proj)?;
+                crate::rules::modality::check_definition_modality(tc, x, m, is_proj)?;
             }
+        }
+        // `isRelevantProjection x`: `Nothing` for an irrelevant definition,
+        // whatever `funProjection` holds otherwise.  `instantiateDef` leaves a
+        // `Function`'s `funProjection` alone in this port (see
+        // `decl::instantiate_defn`), so `projIndex` here still counts from the
+        // *closed* type — which is why [`proj_drop_pars_apply`] subtracts
+        // `vs.len()`, upstream's `dropCommon`.
+        let irrelevant = modality.as_ref().is_some_and(common::is_irrelevant);
+        let proj = match &defn {
+            Defn::Function(f) if !irrelevant => f.projection.clone(),
+            _ => None,
+        };
+        if let Some(p) = proj {
+            // `irr = isIrrelevant rel`, which the `isRelevantProjection` guard
+            // above has already forced to `False`; kept so the transcription
+            // reads like upstream's and so that a future
+            // `--irrelevant-projections` does not have to rediscover it.
+            let v = proj_drop_pars_apply(tc, &p, o, irrelevant, ty, vs.len())?;
+            let u = tc.st.terms.promote(v);
+            return Ok((HeadApp::Term(u), ty));
         }
         match defn {
             Defn::GeneralizableVar => Err(TCErr::NotImplemented(
@@ -247,6 +298,218 @@ pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Projections                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `projDropParsApply proj o rel args` (`TypeChecking/Substitute.hs` 1396).
+///
+/// ```haskell
+/// projDropParsApply (Projection prop d r _ lams) o rel args =
+///   case initLast (getProjLams lams) of
+///     Nothing -> if proper then Def d (map' Apply args) else __IMPOSSIBLE__
+///     Just (pars, Arg i y) ->
+///       let irr  = isIrrelevant rel
+///           core | proper && not irr = Lam i $ Abs y $ Var 0 [Proj o d]
+///                | otherwise         = Lam i $ Abs y $ Def d [Apply $ Var 0 [] <$ r]
+///           (pars', args') = dropCommon pars args
+///       in List.foldr (\ (Arg ai x) -> Lam ai . NoAbs x) (core `apply` args') pars'
+/// ```
+///
+/// # Deviation: `projLams` is recovered from the type, not stored
+///
+/// This port's [`Projection`](crate::monad::state::Projection) has three fields
+/// where upstream's has five; `projLams` is not one of them.  It does not have
+/// to be.  `Rules/Record.hs` builds it as
+///
+/// ```haskell
+/// projLams = ProjLams $ map' (argFromDom . fmap fst) telList   -- telList = telToList tel
+/// projIndex = size tel
+/// ```
+///
+/// where `tel` is the very telescope `finalt = telePi tel t''` puts in front of
+/// the field's type, and `addConstant`'s `abstract tel'` then prepends the same
+/// `tel'` to *both* `defType` and `projLams` while adding `size tel'` to
+/// `projIndex` (`Substitute.hs`'s `Abstract Projection`).  So `projLams` is, by
+/// construction and permanently, **the first `projIndex` domains of the
+/// definition's own type**, and `telViewUpTo` recovers it exactly.  What is
+/// gained is that a `Projection` stays 12 bytes and does not duplicate a
+/// telescope that the signature already stores.
+///
+/// `n_dropped` is `length args` from upstream's `dropCommon pars args` — here
+/// always `freeVarsToApply`'s length, since `inferDef` is the only caller.
+/// Rather than peel `n_dropped` domains off the closed type and throw them
+/// away, this takes the telescope of the type `instantiateDef` already
+/// returned, which *is* the closed type with those domains peeled, and asks for
+/// `projIndex - n_dropped` of them.  That is `pars' ++ [Arg i y]`.
+pub(crate) fn proj_drop_pars_apply(
+    tc: &mut Tc<'_>,
+    p: &crate::monad::state::Projection,
+    o: common::ProjOrigin,
+    irr: bool,
+    inst_ty: Type,
+    n_dropped: usize,
+) -> TCM<TermId> {
+    // `proper = isJust projProper`.  This port folds `projProper`/`projOrig`
+    // into one `Option<QNameId>`: `Some` is upstream's `Just{}` properness
+    // test, and the name inside is `projOrig`, which is the name
+    // `projDropParsApply` eliminates with.
+    let Some(d) = p.orig else {
+        // `projProper = Nothing`: a projection-*like* function.  Nothing in
+        // this port creates one (`ProjectionLike.hs` is not ported), so this is
+        // upstream's second `projDropPars` equation and is unreachable; refuse
+        // rather than guess, since guessing would drop the wrong arguments.
+        return Err(TCErr::NotImplemented(
+            "projection-like function as a head (TypeChecking/ProjectionLike.hs)",
+        ));
+    };
+    let n = p.index as usize;
+    if n <= n_dropped {
+        // Upstream's `dropCommon` leaves `args'` non-empty: the module
+        // parameters have swallowed the record value itself.  Upstream's
+        // `Apply Projection` calls that the `projIndex <= 0` case and
+        // `Apply Defn` turns the definition into `Left MaybeProjection` unless
+        // the swallowed argument is literally `var 0`.  The only way to build
+        // such a `Projection` is `applySection`, and
+        // [`crate::monad::signature::apply_section`] drops `funProjection` on
+        // a copy rather than shifting it, so nothing in this port produces one
+        // — but refusing is the safe reading if that ever changes.
+        return Err(TCErr::NotImplemented(
+            "a projection already applied to its record value (projIndex <= 0)",
+        ));
+    }
+    let (lams, _) = crate::telescope::tele_view_up_to(&mut tc.st.terms, n - n_dropped, inst_ty);
+    let Some((selfe, pars)) = lams.entries.split_last() else {
+        // `initLast … -> Nothing`: `projIndex` promised at least one domain and
+        // the type has none.  Upstream's `Def d (map Apply args)` fallback
+        // needs `proper`, which holds here; but `args` is empty (see
+        // `n_dropped` above), so this is just `Def d []`.
+        return Ok(tc.st.terms.def(Tier::Scratch, d, &[]));
+    };
+    let self_info = tc.st.terms.dom(selfe.dom).info;
+    // `core`.
+    let body = if !irr {
+        tc.st
+            .terms
+            .var(Tier::Scratch, 0, &[Elim::Proj(o, d)])
+    } else {
+        // `Def d [Apply $ Var 0 [] <$ r]`: `r` is `projFromType`, whose
+        // `ArgInfo` this port does not store.  `Rules/Record.hs` builds it as
+        // `defaultArg r`, so the default is exactly what upstream has for every
+        // projection this port can create.
+        let x = tc.st.terms.var(Tier::Scratch, 0, &[]);
+        let i = tc.st.terms.intern_arg_info(common::default_arg_info());
+        tc.st.terms.def(Tier::Scratch, d, &[Elim::Apply(i, x)])
+    };
+    let mut v = tc
+        .st
+        .terms
+        .lam(Tier::Scratch, self_info, Abs::abs(selfe.name, body));
+    // `List.foldr (\ (Arg ai x) -> Lam ai . NoAbs x) core pars'`.  `NoAbs`
+    // because `core` does not mention a parameter: it is `\ r -> r .d`.
+    for e in pars.iter().rev() {
+        let info = tc.st.terms.dom(e.dom).info;
+        v = tc
+            .st
+            .terms
+            .lam(Tier::Scratch, info, Abs::no_abs(e.name, v));
+    }
+    Ok(v)
+}
+
+/// `projArgInfo`: the `ArgInfo` of the principal (record) argument.
+///
+/// ```haskell
+/// projArgInfo (Projection _ _ _ _ lams) =
+///   maybe __IMPOSSIBLE__ getArgInfo $ lastMaybe $ getProjLams lams
+/// ```
+///
+/// Recovered from the type for the reason [`proj_drop_pars_apply`] gives.
+/// Upstream reads it off `getConstInfo`, i.e. the *closed* definition, so this
+/// does too: `n_dropped` is not subtracted, because there is no
+/// `instantiateDef` between `isProjection` and `projArgInfo` in
+/// `checkUnambiguousProjectionApplication`.
+pub(crate) fn proj_arg_info(tc: &mut Tc<'_>, x: &a::name::QName) -> Option<common::ArgInfo> {
+    proj_arg_info_(tc, x, false)
+}
+
+/// [`proj_arg_info`] under upstream's `isProperProjection_` guard, which
+/// `appViewM` applies and `checkUnambiguousProjectionApplication` does not.
+pub(crate) fn proj_arg_info_proper(
+    tc: &mut Tc<'_>,
+    x: &a::name::QName,
+) -> Option<common::ArgInfo> {
+    proj_arg_info_(tc, x, true)
+}
+
+fn proj_arg_info_(
+    tc: &mut Tc<'_>,
+    x: &a::name::QName,
+    require_proper: bool,
+) -> Option<common::ArgInfo> {
+    let qid = tc.st.terms.intern_qname(x.clone());
+    // `isProjection x`, *not* `isRelevantProjection`: an irrelevant projection
+    // still gets its argument's info patched (it is rejected later, by
+    // `checkModality`, and upstream wants that error and not a hiding one).
+    let (ty, idx) = {
+        let d = tc.st.def_id(qid).and_then(|d| tc.st.definition(d))?;
+        let Defn::Function(f) = &d.the_def else {
+            return None;
+        };
+        let p = f.projection.as_ref()?;
+        if require_proper && p.orig.is_none() {
+            return None;
+        }
+        (d.ty.get(), p.index as usize)
+    };
+    if idx == 0 {
+        return None;
+    }
+    let (tel, _) = crate::telescope::tele_view_up_to(&mut tc.st.terms, idx, ty);
+    let e = tel.entries.last()?;
+    Some(tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone())
+}
+
+/// `checkUnambiguousProjectionApplication`.
+///
+/// ```haskell
+/// checkUnambiguousProjectionApplication cmp e t x o hd args = do
+///   let fallback = checkHeadApplication cmp e t hd args
+///   case (o, args) of
+///     (ProjPostfix, arg : rest) ->
+///       caseMaybeM (isProjection x) fallback $ \ pr ->
+///         checkHeadApplication cmp e t hd (setArgInfo (projArgInfo pr) arg : rest)
+///     _ -> fallback
+/// ```
+///
+/// Issue #3289: `appView` moved a postfix projection to the head, so the record
+/// value is now the head's first argument — but it carries the `ArgInfo` of a
+/// *visible, user-written* argument, which is not necessarily the `ArgInfo` the
+/// projection's principal domain has.  Issue #5657 is the `caseMaybeM`: `open R
+/// r` re-exports a field under a name the scope checker still calls a
+/// projection while the signature no longer does.
+fn check_unambiguous_projection_application(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    t: Type,
+    x: &a::name::QName,
+    o: common::ProjOrigin,
+    hd: &a::Expr,
+    args: &[&NamedArg<a::Expr>],
+) -> TCM<TermId> {
+    if let (common::ProjOrigin::ProjPostfix, [arg, rest @ ..]) = (o, args) {
+        if let Some(info) = proj_arg_info(tc, x) {
+            let mut first: NamedArg<a::Expr> = (*arg).clone();
+            first.info = info;
+            let mut patched: Vec<&NamedArg<a::Expr>> = Vec::with_capacity(args.len());
+            patched.push(&first);
+            patched.extend_from_slice(rest);
+            return check_head_application(tc, cmp, t, hd, &patched);
+        }
+    }
+    check_head_application(tc, cmp, t, hd, args)
+}
+
+/* -------------------------------------------------------------------------- */
 /* checkApplication                                                           */
 /* -------------------------------------------------------------------------- */
 
@@ -259,7 +522,15 @@ pub fn check_application(
     t: Type,
 ) -> TCM<TermId> {
     match scoped_expr(hd) {
-        a::Expr::Proj(_) => Err(TCErr::NotImplemented("projection application")),
+        // Subcase: unambiguous projection.
+        a::Expr::Proj(p) if p.name.get_unambiguous().is_some() => {
+            let d = p.name.get_unambiguous().expect("guarded");
+            check_unambiguous_projection_application(tc, cmp, t, d, p.origin, hd, args)
+        }
+        // Subcase: ambiguous projection — `checkProjApp`.
+        a::Expr::Proj(_) => Err(TCErr::NotImplemented(
+            "ambiguous projection application (Rules/Application.hs checkProjApp)",
+        )),
         a::Expr::Con(c) if c.get_unambiguous().is_none() => {
             Err(TCErr::NotImplemented("ambiguous constructor application"))
         }
@@ -742,4 +1013,357 @@ fn persist_elims(tc: &mut Tc<'_>, es: &[Elim]) -> Box<[Elim]> {
             ),
         })
         .collect()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use crate::monad::base::{Tc, TCErr};
+    use crate::monad::state::TCState;
+
+    /// Parse, scope-check and run `Rules/Decl.hs`'s own `checkDecls` over a
+    /// whole source text.
+    ///
+    /// Not `rules::tests::check_source`: that harness *skips* record
+    /// definitions (`self.tally.skipped.push("record definition")`), so the
+    /// projections would never reach the signature and every fixture here
+    /// would be a `NoSuchName`.  The real pipeline is the only harness that
+    /// can answer "what does this projection compute".
+    fn check(src: &str) -> Result<(), TCErr> {
+        let decls = crate::rules::tests::front_end(src).expect("parses and scope-checks");
+        let mut st = TCState::new();
+        // As `rules::tests::check_source`: a Rust test thread gets 2 MiB of
+        // stack, and the default 4096-frame limit is budgeted against 8 MB.
+        st.set_depth_limit(512);
+        let mut tc = Tc::new(&mut st);
+        crate::rules::decl::check_decls(&mut tc, &decls)
+    }
+
+    fn all_ok(src: &str) {
+        match check(src) {
+            Ok(()) => {}
+            Err(e) => panic!("expected the fixture to check; got {e:?}"),
+        }
+    }
+
+    /// The fixture must be rejected with a *type error* — not with
+    /// `NotImplemented`, which would mean it never got as far as the thing
+    /// under test, and not with a `PatternErr`.
+    fn rejected(src: &str) {
+        match check(src) {
+            Err(TCErr::TypeError(_)) => {}
+            Err(e) => panic!("expected a type error; got {e:?}"),
+            Ok(()) => panic!("expected the fixture to be rejected; it checked"),
+        }
+    }
+
+    /// `T b` is `Unit` when `b` is `true` and the empty type when it is
+    /// `false`, so "this projection computed the field it names" is a
+    /// *typing* question and an accept/reject pair can ask it.
+    const PRELUDE: &str = "module M where\n\
+         data Bool : Set where\n\
+        \u{20}\u{20}true false : Bool\n\
+         record Unit : Set where\n\
+        \u{20}\u{20}constructor unit\n\
+         data Empty : Set where\n\
+         T : Bool \u{2192} Set\n\
+         T true  = Unit\n\
+         T false = Empty\n\
+         record P : Set where\n\
+        \u{20}\u{20}constructor mk\n\
+        \u{20}\u{20}field\n\
+        \u{20}\u{20}\u{20}\u{20}fst : Bool\n\
+        \u{20}\u{20}\u{20}\u{20}snd : Bool\n";
+
+    fn with_prelude(tail: &str) -> String {
+        format!("{PRELUDE}{tail}")
+    }
+
+    /* --- the projection computes the field it names, not some other one --- */
+
+    /// `mk true false .fst` reduces to `true`, so `T (… .fst)` is `Unit`.
+    ///
+    /// This is the accept half of the pair: it is not enough that a projection
+    /// *elaborates*, because a projection that picked the wrong field would
+    /// elaborate just as happily.  The reject half below is the same fixture
+    /// with the two fields swapped, and it must not check.
+    #[test]
+    fn a_prefix_projection_computes_the_first_field() {
+        all_ok(&with_prelude("w : T (P.fst (mk true false))\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_prefix_projection_does_not_compute_the_second_field() {
+        rejected(&with_prelude("w : T (P.fst (mk false true))\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_prefix_projection_computes_the_second_field() {
+        all_ok(&with_prelude("w : T (P.snd (mk false true))\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_prefix_projection_does_not_compute_the_first_field() {
+        rejected(&with_prelude("w : T (P.snd (mk true false))\nw = unit\n"));
+    }
+
+    /* --- the postfix form is the same projection, through `appViewM` ------- */
+
+    #[test]
+    fn a_postfix_projection_computes_the_first_field() {
+        all_ok(&with_prelude("w : T (mk true false .P.fst)\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_postfix_projection_does_not_compute_the_second_field() {
+        rejected(&with_prelude("w : T (mk false true .P.fst)\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_postfix_projection_computes_the_second_field() {
+        all_ok(&with_prelude("w : T (mk false true .P.snd)\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_postfix_projection_does_not_compute_the_first_field() {
+        rejected(&with_prelude("w : T (mk true false .P.snd)\nw = unit\n"));
+    }
+
+    /* --- the projection's own type ---------------------------------------- */
+
+    #[test]
+    fn a_projection_of_a_variable_has_the_field_type() {
+        all_ok(&with_prelude(
+            "f : P \u{2192} Bool\nf p = P.fst p\ng : P \u{2192} Bool\ng p = p .P.snd\n",
+        ));
+    }
+
+    /// A partially applied projection is `\ r -> r .fst`, i.e. a function of
+    /// the record type — [`super::proj_drop_pars_apply`]'s `core` with no
+    /// arguments applied to it.
+    #[test]
+    fn a_projection_with_no_arguments_is_a_function() {
+        all_ok(&with_prelude("f : P \u{2192} Bool\nf = P.fst\n"));
+    }
+
+    #[test]
+    fn a_projection_with_no_arguments_is_not_a_field() {
+        rejected(&with_prelude("w : Bool\nw = P.fst\n"));
+    }
+
+    #[test]
+    fn a_projection_applied_twice_is_rejected() {
+        rejected(&with_prelude(
+            "w : Bool\nw = P.fst (mk true false) (mk true false)\n",
+        ));
+    }
+
+    /// The record value is the projection's *visible* principal argument, so
+    /// `{r}` may not fill it (issue #3289's `projArgInfo`).
+    #[test]
+    fn the_principal_argument_of_a_projection_is_visible() {
+        rejected(&with_prelude("w : Bool\nw = P.fst {mk true false}\n"));
+    }
+
+    #[test]
+    fn a_projection_of_a_non_record_is_rejected() {
+        rejected(&with_prelude("f : Bool \u{2192} Bool\nf b = P.fst b\n"));
+    }
+
+    /* --- the record's own parameters are dropped -------------------------- */
+
+    /// `Pair`'s two parameters are hidden arguments of `pr1`, so `projIndex`
+    /// is 3 and `projDropParsApply` abstracts over two of them.
+    #[test]
+    fn a_projection_of_a_parameterised_record_drops_its_parameters() {
+        all_ok(&with_prelude(
+            "record Pair (A B : Set) : Set where\n\
+            \u{20}\u{20}constructor _,_\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}pr1 : A\n\
+            \u{20}\u{20}\u{20}\u{20}pr2 : B\n\
+             w : T (Pair.pr1 (_,_ {Bool} {Bool} true false))\n\
+             w = unit\n",
+        ));
+    }
+
+    #[test]
+    fn a_projection_of_a_parameterised_record_picks_the_named_field() {
+        rejected(&with_prelude(
+            "record Pair (A B : Set) : Set where\n\
+            \u{20}\u{20}constructor _,_\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}pr1 : A\n\
+            \u{20}\u{20}\u{20}\u{20}pr2 : B\n\
+             w : T (Pair.pr1 (_,_ {Bool} {Bool} false true))\n\
+             w = unit\n",
+        ));
+    }
+
+    /* --- eta -------------------------------------------------------------- */
+
+    /// `p` and `mk (p .fst) (p .snd)` are definitionally equal …
+    #[test]
+    fn eta_expansion_through_projections_is_the_identity() {
+        all_ok(&with_prelude(
+            "f : (p : P) \u{2192} T (P.fst p) \u{2192} T (P.fst (mk (P.fst p) (P.snd p)))\nf p x = x\n",
+        ));
+    }
+
+    /// … and swapping the fields breaks it, which is what says the two
+    /// projections are being told apart.
+    #[test]
+    fn eta_expansion_with_the_fields_swapped_is_not() {
+        rejected(&with_prelude(
+            "f : (p : P) \u{2192} T (P.fst p) \u{2192} T (P.fst (mk (P.snd p) (P.fst p)))\nf p x = x\n",
+        ));
+    }
+
+    /* --- a dependent record ----------------------------------------------- */
+
+    /// The second field's type mentions the first *through the projection*:
+    /// `Dep.body d : T (Dep.tag d)`.  This is also the fixture that says
+    /// `check_field_telescope` is reading `recordConstructorType`'s telescope:
+    /// from the `A.Field` declarations, `tag` in `body`'s type is an `A.Proj`
+    /// of a name that does not exist yet.
+    #[test]
+    fn the_type_of_a_dependent_field_is_a_projection_of_the_record() {
+        all_ok(&with_prelude(
+            "record Dep : Set where\n\
+            \u{20}\u{20}constructor mkd\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}tag  : Bool\n\
+            \u{20}\u{20}\u{20}\u{20}body : T tag\n\
+             f : (d : Dep) \u{2192} T (Dep.tag d)\n\
+             f d = Dep.body d\n",
+        ));
+    }
+
+    #[test]
+    fn a_dependent_field_is_not_typed_at_a_guessed_tag() {
+        rejected(&with_prelude(
+            "record Dep : Set where\n\
+            \u{20}\u{20}constructor mkd\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}tag  : Bool\n\
+            \u{20}\u{20}\u{20}\u{20}body : T tag\n\
+             f : (d : Dep) \u{2192} T true\n\
+             f d = Dep.body d\n",
+        ));
+    }
+
+    /* --- nested ----------------------------------------------------------- */
+
+    #[test]
+    fn a_projection_of_a_projection_computes() {
+        all_ok(&with_prelude(
+            "record Outer : Set where\n\
+            \u{20}\u{20}constructor out\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}inner : P\n\
+             w : T (P.fst (Outer.inner (out (mk true false))))\n\
+             w = unit\n\
+             v : T (out (mk false true) .Outer.inner .P.snd)\n\
+             v = unit\n",
+        ));
+    }
+
+    #[test]
+    fn a_projection_of_a_projection_picks_the_named_fields() {
+        rejected(&with_prelude(
+            "record Outer : Set where\n\
+            \u{20}\u{20}constructor out\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}inner : P\n\
+             w : T (P.snd (Outer.inner (out (mk true false))))\n\
+             w = unit\n",
+        ));
+    }
+
+    /* --- inside a parameterised module ------------------------------------ */
+
+    /// **`projIndex`'s `+ size Γ`.**  `Q`'s projections are declared inside
+    /// `module N (X : Set)`, so `Substitute.hs`'s `Abstract Projection` has
+    /// added 1 to `projIndex`, and `freeVarsToApply` supplies exactly that one
+    /// argument at the use site.  If the two disagreed by one,
+    /// [`super::proj_drop_pars_apply`] would abstract over the record value
+    /// itself (too many) or leave a parameter unabstracted (too few), and this
+    /// would not compute to `true`.
+    ///
+    /// The sibling below is the reject half: the same fixture with the fields
+    /// swapped, which `agda` 2.9.0 also rejects.
+    const SECTION_PRELUDE: &str = "module M where\n\
+         data Bool : Set where\n\
+        \u{20}\u{20}true false : Bool\n\
+         record Unit : Set where\n\
+        \u{20}\u{20}constructor unit\n\
+         data Empty : Set where\n\
+         T : Bool \u{2192} Set\n\
+         T true  = Unit\n\
+         T false = Empty\n\
+         module N (X : Set) where\n\
+        \u{20}\u{20}record Q : Set where\n\
+        \u{20}\u{20}\u{20}\u{20}constructor mkq\n\
+        \u{20}\u{20}\u{20}\u{20}field\n\
+        \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : Bool\n\
+        \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Bool\n";
+
+    #[test]
+    fn a_projection_inside_a_parameterised_module_computes() {
+        all_ok(&format!(
+            "{SECTION_PRELUDE}\
+            \u{20}\u{20}w : T (Q.one (mkq true false))\n\
+            \u{20}\u{20}w = unit\n\
+            \u{20}\u{20}v : T (mkq false true .Q.two)\n\
+            \u{20}\u{20}v = unit\n"
+        ));
+    }
+
+    #[test]
+    fn a_projection_inside_a_parameterised_module_picks_the_named_field() {
+        rejected(&format!(
+            "{SECTION_PRELUDE}\
+            \u{20}\u{20}w : T (Q.one (mkq false true))\n\
+            \u{20}\u{20}w = unit\n"
+        ));
+    }
+
+    /// The projection of a *variable* of the section's own parameter type: the
+    /// field types are `X`, so nothing here can be discharged by reducing a
+    /// constructor and the `projIndex` arithmetic has to be right on the
+    /// projection's **type** as well as on its value.
+    #[test]
+    fn a_projection_inside_a_parameterised_module_has_the_field_type() {
+        all_ok(
+            "module M where\n\
+             module N (X : Set) (Y : Set) where\n\
+            \u{20}\u{20}record R : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mkr\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : X\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Y\n\
+            \u{20}\u{20}f : R \u{2192} X\n\
+            \u{20}\u{20}f r = R.one r\n\
+            \u{20}\u{20}g : R \u{2192} Y\n\
+            \u{20}\u{20}g r = r .R.two\n",
+        );
+    }
+
+    #[test]
+    fn a_projection_inside_a_parameterised_module_has_only_the_field_type() {
+        rejected(
+            "module M where\n\
+             module N (X : Set) (Y : Set) where\n\
+            \u{20}\u{20}record R : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mkr\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : X\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Y\n\
+            \u{20}\u{20}f : R \u{2192} X\n\
+            \u{20}\u{20}f r = R.two r\n",
+        );
+    }
 }
