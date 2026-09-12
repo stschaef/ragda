@@ -335,6 +335,33 @@ pub enum TypeError {
     UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
     /// `GenericError`.
     GenericError(Box<str>),
+    /// `InstanceNoCandidate Type [(Term, TCErr)]`
+    /// (`InstanceArguments.hs:571`): instance search finished and nothing
+    /// applied.
+    ///
+    /// The payload is the goal type and the *global* candidates that were
+    /// tried; upstream also carries each candidate's own error, which this
+    /// port drops because the error's rendering needs a `Doc` pass that is not
+    /// here.  What matters for the verdict is the constructor: `agda-cli`'s
+    /// vetted `NAMES` table already listed `InstanceNoCandidate` before there
+    /// was a raise site, and 15 `test/Fail` goldens carry the tag.
+    InstanceNoCandidate(Persistent<Type>, Box<[QNameId]>),
+    /// `InvalidInstanceHeadType Type WhyInvalidInstance`
+    /// (`InstanceArguments.hs:80`, `:82`).
+    ///
+    /// Raised by `initialInstanceCandidates` for the two shapes that can never
+    /// be an instance head: `ImproperInstHead` (the head is a sort) and
+    /// `ImproperInstTele` (a visible argument is left).  This is what makes
+    /// `test/Fail/Issue1003.agda` a rejection even though its instance
+    /// argument *is* solvable by unification.
+    InvalidInstanceHeadType(Persistent<Type>),
+    /// `InstanceSearchDepthExhausted Term Type Int`
+    /// (`InstanceArguments.hs:920`).
+    ///
+    /// Upstream's `hardFailure`: the one candidate error that
+    /// `filterResettingState` must *not* swallow, because swallowing it would
+    /// turn a runaway search into "no candidate applied".
+    InstanceSearchDepthExhausted,
     /// `UnusableAtModality`.
     ///
     /// `Irrelevance.hs`'s `usableMod` failing: the named thing's type mentions
@@ -892,6 +919,30 @@ env_flags! {
     fold_let_bindings / set_fold_let_bindings = 16;
     /// `envInjectivityDepth` has been exhausted.
     no_injectivity / set_no_injectivity = 17;
+    /// `stPostponeInstanceSearch`: hold instance search until the enclosing
+    /// application has finished elaborating.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream keeps this in the *state* and scopes it with
+    /// `locallyTCState`; here it is an environment flag, which is the same
+    /// scoping with the restore done by the borrow checker instead of by a
+    /// combinator.  Nothing reads it across a `localTC` boundary that upstream
+    /// would not also have restored.
+    ///
+    /// # Why it exists, in one example
+    ///
+    /// `w = meth (cons true nil)` inserts `?A : Set` and the instance meta
+    /// `?c : Cls ?A` *before* the visible argument is checked.  Checking
+    /// `cons true nil` assigns a meta, `assign` calls `wakeupConstraints`, and
+    /// the awake `FindInstance` on `?c` runs — with `?A` still unsolved.  At
+    /// that moment `Cls ?A` matches *every* instance of `Cls`, so the search
+    /// sees an ambiguity that does not exist and parks forever.  Upstream's
+    /// `postponeInstanceConstraints` (`Rules/Application.hs:125`) is what stops
+    /// that: while the flag is set `findInstance'` refuses to search, and the
+    /// wrapper flushes every held instance constraint when the application is
+    /// done and `?A` is `List Bool`.
+    postpone_instance_search / set_postpone_instance_search = 18;
 }
 
 /// The cold half of `TCEnv`.
@@ -925,6 +976,16 @@ pub struct ColdEnv {
     pub reduce_defs: ReduceDefs,
     /// `envInjectivityDepth`.
     pub injectivity_depth: u32,
+    /// `envInstanceDepth`: how many nested instance searches deep we are.
+    ///
+    /// Here rather than in [`TCEnv`] itself because `TCEnv` is cloned on every
+    /// `localTC` and §2.2 budgets it at 96 bytes, which the assertion below
+    /// `TCEnv` pins; `ColdEnv` is behind an `Rc` and is the same place
+    /// `injectivity_depth` — the other recursion fuse of exactly this shape —
+    /// already lives.  Read and bumped by
+    /// [`crate::instance_arguments`]'s `check_depth`, which is upstream's
+    /// `locallyTC eInstanceDepth succ`.
+    pub instance_depth: u32,
     /// `envSyntacticEqualityFuel`: `None` means unlimited.
     pub syntactic_equality_fuel: Option<u32>,
     /// `envCheckingWhere`'s associated name, if any.

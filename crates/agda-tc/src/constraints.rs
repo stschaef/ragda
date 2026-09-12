@@ -34,23 +34,20 @@
 //!
 //! # What is deferred
 //!
-//! `FindInstance` (instance search), `UnquoteTactic`, `CheckFunDef` and
-//! `IsEmpty` need passes that are not in this wave.
-//!
-//! `UnquoteTactic`, `CheckFunDef` and `IsEmpty` re-park on `neverUnblock`,
-//! which `decl::check_solved` reports as `UnsolvedConstraints`: upstream parks
-//! them the same way, and a constraint that can never be woken is a rejection
+//! `UnquoteTactic`, `CheckFunDef` and `IsEmpty` need passes that are not in
+//! this wave.  All three re-park on `neverUnblock`, which
+//! `decl::check_solved` reports as `UnsolvedConstraints`: upstream parks them
+//! the same way, and a constraint that can never be woken is a rejection
 //! rather than a pretence.
 //!
-//! `FindInstance` is different and used to be the same, which was a bug.
-//! Re-parking it on the instance meta meant "wait until somebody solves this
-//! meta" — and with no instance search, nobody ever does, so the meta stayed
-//! open and `check_solved` downgraded that to a *warning*.  Fifteen
-//! `~/agda/test/Fail` cases therefore checked clean, measured with the
-//! `rules::tests` driver.  Instance search is the whole content of
-//! the constraint, so the honest answer is
-//! [`TCErr::NotImplemented`](crate::monad::base::TCErr::NotImplemented); see
-//! the arm in [`solve_constraint`].
+//! `FindInstance` is no longer among them — it dispatches to
+//! [`crate::instance_arguments::find_instance`].  What it used to do is worth
+//! keeping in view, because it is the shape of mistake this arm invites:
+//! re-parking on `UnblockOnMeta(m)` meant "wait until somebody solves this
+//! meta", and `m` is the very meta instance search exists to solve, so the
+//! constraint slept forever, the meta stayed open, and `check_solved`
+//! downgraded *that* to a warning.  Fifteen `~/agda/test/Fail` cases checked
+//! clean.
 
 use crate::conversion::{unpromote_as, CompareAs};
 use crate::monad::base::{
@@ -600,21 +597,18 @@ pub fn solve_constraint(tc: &mut Tc<'_>, c: Constraint) -> TCM<()> {
         }
         Constraint::CheckMetaInst(m) => crate::meta_vars::check_meta_inst(tc, m),
         Constraint::UnBlock(m) => solve_unblock(tc, m),
-        // Not in this wave; see the module header.
+        // `solveConstraint_ (FindInstance m cands)`.
         //
-        // Upstream this is `TypeChecking/InstanceArguments.hs`'s
-        // `findInstance`, reached from `solveConstraint_ (FindInstance m
-        // cands)`.  It either solves `m` with the unique candidate, reports
-        // `InstanceNoCandidate`/`InstanceSearchDepthExhausted`, or — when the
-        // goal type is still blocked — postpones on a *meta the search itself
-        // identified*.  None of those three answers is available here, and the
-        // one this arm used to give (`patternViolation (UnblockOnMeta m)`) is
-        // not any of them: it says "retry when `m` is solved", but `m` is the
-        // very meta instance search was supposed to solve, so the constraint
-        // slept forever and the argument was never resolved.  Refuse instead.
-        Constraint::FindInstance { .. } => Err(crate::monad::base::TCErr::NotImplemented(
-            "instance search (TypeChecking/InstanceArguments.hs findInstance)",
-        )),
+        // The candidate list on the constraint is always `None` here; see
+        // `instance_arguments`' note on why the refined list is recomputed
+        // rather than carried.  Note also what *not* to do in this arm: it
+        // used to answer `patternViolation (UnblockOnMeta m)`, which says
+        // "retry when `m` is solved" — but `m` is the very meta instance
+        // search was supposed to solve, so the constraint slept forever and
+        // the argument was never resolved.
+        Constraint::FindInstance { meta, .. } => {
+            crate::instance_arguments::find_instance(tc, meta)
+        }
         Constraint::IsEmpty(_) | Constraint::CheckFunDef(_) | Constraint::UnquoteTactic(_) => {
             pattern_violation(Blocker::never())
         }

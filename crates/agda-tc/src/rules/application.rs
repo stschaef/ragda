@@ -514,7 +514,27 @@ fn check_unambiguous_projection_application(
 /* -------------------------------------------------------------------------- */
 
 /// `checkApplication`.
+///
+/// The `postponeInstanceConstraints` wrapper is upstream's
+/// (`Rules/Application.hs:125`) and is load-bearing rather than cosmetic: see
+/// [`crate::instance_arguments::postpone_instance_constraints`].  In one line:
+/// the instance metas of *this* application must not be searched for until
+/// this application has finished solving the metas its own arguments
+/// determine, or the search sees a goal type full of unsolved metas and every
+/// instance of the class matches it.
 pub fn check_application(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    hd: &a::Expr,
+    args: &[&NamedArg<a::Expr>],
+    t: Type,
+) -> TCM<TermId> {
+    crate::instance_arguments::postpone_instance_constraints(tc, |tc| {
+        check_application_(tc, cmp, hd, args, t)
+    })
+}
+
+fn check_application_(
     tc: &mut Tc<'_>,
     cmp: Comparison,
     hd: &a::Expr,
@@ -542,7 +562,20 @@ pub fn check_application(
 }
 
 /// `inferApplication`.
+///
+/// `postponeInstanceConstraints` for the same reason as
+/// [`check_application`] (`Rules/Application.hs:259`).
 pub fn infer_application(
+    tc: &mut Tc<'_>,
+    hd: &a::Expr,
+    args: &[&NamedArg<a::Expr>],
+) -> TCM<(TermId, Type)> {
+    crate::instance_arguments::postpone_instance_constraints(tc, |tc| {
+        infer_application_(tc, hd, args)
+    })
+}
+
+fn infer_application_(
     tc: &mut Tc<'_>,
     hd: &a::Expr,
     args: &[&NamedArg<a::Expr>],
@@ -684,8 +717,27 @@ pub struct BlockedArgs {
 /// `prefix` is the spine an earlier, postponed run already checked; it is empty
 /// on the first attempt.  This is upstream's `acCheckedArgs` surviving across
 /// the postponement, which upstream keeps alive inside the captured closure.
+/// `postponeInstanceConstraints` (`Rules/Application.hs:970`); see
+/// [`check_application`].
 #[allow(clippy::too_many_arguments)]
 pub fn check_arguments(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    exph: ExpandHidden,
+    hd: &a::Expr,
+    args: &[&NamedArg<a::Expr>],
+    prefix: &[Elim],
+    t0: Type,
+    t: Type,
+    k: ArgsContinuation,
+) -> TCM<TermId> {
+    crate::instance_arguments::postpone_instance_constraints(tc, |tc| {
+        check_arguments_(tc, cmp, exph, hd, args, prefix, t0, t, k)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_arguments_(
     tc: &mut Tc<'_>,
     cmp: Comparison,
     exph: ExpandHidden,
@@ -946,7 +998,7 @@ fn check_arguments_e_go(
 /// means nothing ever looks for a candidate, the meta simply stays open, and
 /// an open meta is only a *warning* in `decl::check_solved`.  That is how
 /// `test/Fail/InstanceArgumentsNotFound.agda` checked clean.
-fn inserted_meta(
+pub(crate) fn inserted_meta(
     tc: &mut Tc<'_>,
     dh: common::Hiding,
     a: Type,

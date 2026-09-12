@@ -1,0 +1,15 @@
+-- MUST-FAIL 3: the `filterResetingState` case.  `cl` head-matches
+-- `Cls (List Unit)`, so it *would* apply -- but checking it discovers the
+-- constraint `Cls Unit`, which has no candidate.  The candidate must be
+-- rejected and the whole search must fail.  A port that forgets to roll the
+-- state back between candidates can leave the goal meta solved by the failed
+-- attempt and accept the file.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+  cl : {A : Set} {{c : Cls A}} -> Cls (List A)
+  cl {{c}} = cls (\ xs -> true)
+
+w : Bool
+w = meth (cons unit nil)

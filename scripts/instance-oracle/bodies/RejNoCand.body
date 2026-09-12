@@ -1,0 +1,5 @@
+-- MUST-FAIL 1: no candidate at all.  Silently postponing (and letting the
+-- meta be reported as a mere warning) is the wrong accept this port was
+-- carrying before instance search existed.
+w : Bool
+w = meth true

@@ -1,0 +1,10 @@
+-- The swapped sibling of AccLocal.
+f : {{c : Cls Bool}} -> S (meth true) -> Unit
+f w = unit
+
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+g : Unit
+g = f unit

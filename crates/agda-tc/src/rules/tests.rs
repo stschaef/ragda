@@ -137,7 +137,15 @@ impl Driver {
                 }
             }
             a::Declaration::Axiom(ax) => {
-                self.signature(tc, ax.kind, &ax.arg_info, &ax.name, &ax.ty);
+                self.signature(
+                    tc,
+                    ax.kind,
+                    &ax.arg_info,
+                    &ax.name,
+                    &ax.ty,
+                    &ax.info.is_instance,
+                    &ax.info.access,
+                );
             }
             a::Declaration::Primitive(p) => self.signature(
                 tc,
@@ -145,6 +153,8 @@ impl Driver {
                 &p.ty.info,
                 &p.name,
                 &p.ty.thing,
+                &agda_syntax::common::IsInstance::NotInstanceDef,
+                &agda_syntax::common::Access::PublicAccess,
             ),
             a::Declaration::Generalize(_) => self.tally.skipped.push("generalize"),
             a::Declaration::DataSig(s) => {
@@ -232,9 +242,14 @@ impl Driver {
         info: &agda_syntax::common::ArgInfo,
         name: &a::name::QName,
         ty: &a::Expr,
+        // `Info.defInstance i`: `check_axiom` registers the name in the
+        // instance table when it is set, so the harness has to thread it or
+        // an `instance` signature would silently not be one.
+        is_instance: &agda_syntax::common::IsInstance,
+        access: &agda_syntax::common::Access,
     ) {
         let r = run_unit(tc, |tc| {
-            crate::rules::decl::check_axiom(tc, kind, info, name, None, ty)
+            crate::rules::decl::check_axiom(tc, kind, info, name, None, ty, is_instance, access)
         });
         self.tally.outcomes.push(match r {
             Ok(()) => Outcome::Ok,
@@ -2018,6 +2033,138 @@ fn an_unresolved_instance_argument_is_not_an_accept() {
     assert!(
         t.ok() < t.units(),
         "WRONG ACCEPT: an instance argument was inserted and never resolved: {:?}",
+        t.outcomes
+    );
+}
+
+/// **A unique instance candidate is found.**
+///
+/// The accepting counterpart of the test above: exactly one `instance` of type
+/// `Cls` is in scope, so the meta `it` inserts must come back solved.  What
+/// makes this a real assertion rather than a tautology is the test *above* —
+/// an instance meta nobody solves leaves `check_solved` with an open meta, and
+/// that is not `Outcome::Ok`.  So `t.ok() == t.units()` says the search ran and
+/// succeeded.
+///
+/// # Why this fixture does not use the `T true = Unit` discriminator
+///
+/// Knowing that a search *ran* is weaker than knowing it chose *correctly*,
+/// and the sharp test for the latter is `w : T (meth x)` with `T true = Unit`,
+/// `T false = Empty`.  That needs `meth` to **reduce**, and this harness's
+/// `Driver` checks clauses without compiling them to a case tree, so no
+/// user-defined function reduces here and the fixture would fail on the
+/// discriminator rather than on the search.  The discriminating pairs live in
+/// `scripts/instance-oracle.sh` (`AccUnique`/`RejUnique`, `AccPick`/`RejPick`,
+/// `AccLocal`/`RejLocal`), which runs the real binary and checks every case
+/// against `agda` 2.9.0.
+#[test]
+fn a_unique_instance_candidate_is_found() {
+    let src = "module M where\n\
+               data Cls : Set where\n\
+               \u{20}\u{20}cls : Cls\n\
+               instance\n\
+               \u{20}\u{20}cb : Cls\n\
+               \u{20}\u{20}cb = cls\n\
+               it : {{c : Cls}} \u{2192} Cls\n\
+               it {{x}} = x\n\
+               w : Cls\n\
+               w = it\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert_eq!(
+        t.ok(),
+        t.units(),
+        "instance search did not resolve the only candidate: {:?}",
+        t.outcomes
+    );
+}
+
+/// **Two equally applicable candidates are an ambiguity, not a choice.**
+///
+/// `c1` and `c2` both have head `Cls`, so both apply, and they are different
+/// terms.  Upstream reports `[UnsolvedConstraints]` — "Resolve instance
+/// argument … Candidates c1 c2" — verified against `agda` 2.9.0 as
+/// `scripts/instance-oracle.sh`'s `RejAmbig`/`RejAmbigUse`.  **Silently
+/// resolving this is a wrong accept**, which is why `instance_arguments`'
+/// `drop_same_candidates` deduplicates only on syntactic equality and
+/// otherwise re-parks on `neverUnblock`.
+#[test]
+fn two_applicable_instance_candidates_are_not_an_accept() {
+    let src = "module M where\n\
+               data Cls : Set where\n\
+               \u{20}\u{20}cls1 : Cls\n\
+               \u{20}\u{20}cls2 : Cls\n\
+               instance\n\
+               \u{20}\u{20}c1 : Cls\n\
+               \u{20}\u{20}c1 = cls1\n\
+               \u{20}\u{20}c2 : Cls\n\
+               \u{20}\u{20}c2 = cls2\n\
+               it : {{c : Cls}} \u{2192} Cls\n\
+               it {{x}} = x\n\
+               w : Cls\n\
+               w = it\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.ok() < t.units(),
+        "WRONG ACCEPT: instance search picked one of two applicable \
+         candidates: {:?}",
+        t.outcomes
+    );
+}
+
+/// **A definition of the right type that is not declared `instance` is not a
+/// candidate.**
+///
+/// `scripts/instance-oracle.sh`'s `RejShadowed`.  If this were accepted the
+/// candidate set would not be filtered on instance-ness at all, and every
+/// value of the class type in the signature would be eligible.
+#[test]
+fn a_non_instance_definition_is_not_a_candidate() {
+    let src = "module M where\n\
+               data Cls : Set where\n\
+               \u{20}\u{20}cls : Cls\n\
+               cb : Cls\n\
+               cb = cls\n\
+               it : {{c : Cls}} \u{2192} Cls\n\
+               it {{x}} = x\n\
+               w : Cls\n\
+               w = it\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.ok() < t.units(),
+        "WRONG ACCEPT: a definition that is not an `instance` was used as an \
+         instance candidate: {:?}",
+        t.outcomes
+    );
+}
+
+/// **A `private instance` is not a candidate outside its own module.**
+///
+/// `~/agda/test/Fail/Issue1913.agda` minimised, and
+/// `scripts/instance-oracle.sh`'s `RejPrivate`.  `agda` 2.9.0 rejects it with
+/// `[InstanceNoCandidate]`; this port reached **exit 0** on the real file the
+/// first time instance search was turned on, because
+/// `instance_arguments::candidate` has no `isNameInScope` filter to apply.
+/// `add_typed_instance` refuses a private instance outright for that reason —
+/// see its doc comment for why refusing beats dropping.
+#[test]
+fn a_private_instance_is_not_a_candidate() {
+    let src = "module M where\n\
+               data Cls : Set where\n\
+               \u{20}\u{20}cls : Cls\n\
+               module Inner where\n\
+               \u{20}\u{20}private\n\
+               \u{20}\u{20}\u{20}\u{20}instance\n\
+               \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}cb : Cls\n\
+               \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}cb = cls\n\
+               it : {{c : Cls}} \u{2192} Cls\n\
+               it {{x}} = x\n\
+               w : Cls\n\
+               w = it\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.ok() < t.units(),
+        "WRONG ACCEPT: a private instance from another module was used as a \
+         candidate: {:?}",
         t.outcomes
     );
 }

@@ -1,0 +1,10 @@
+-- A recursive instance whose own instance argument *is* satisfiable.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+  cl : {A : Set} {{c : Cls A}} -> Cls (List A)
+  cl {{c}} = cls (\ xs -> true)
+
+w : T (meth (cons true nil))
+w = unit

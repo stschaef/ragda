@@ -826,7 +826,16 @@ const NAMES: &[&str] = &[
     "MetaCannotDependOn",
     "MetaOccursInItself",
     "MetaIrrelevantSolution",
+    // `TypeChecking/InstanceArguments.hs`, ported in
+    // `agda_tc::instance_arguments`.  Both are raised from exactly one site
+    // each, at upstream's own: `InstanceNoCandidate` from `findInstance'`'s
+    // `Just (errs, [])` arm (`:571`), `InstanceSearchDepthExhausted` from
+    // `checkCandidates`' `checkDepth` (`:920`).  Verified against real `agda`
+    // 2.9.0 on `scripts/instance-oracle.sh`'s `RejNoCand` and `RejDepth`,
+    // which it tags `[InstanceNoCandidate]` and
+    // `[InstanceSearchDepthExhausted]`.
     "InstanceNoCandidate",
+    "InstanceSearchDepthExhausted",
     "FunctionTypeInSizeUniv",
     "InvalidTypeSort",
     "CannotEliminateWithPattern",
@@ -1108,7 +1117,7 @@ mod audit {
                     .to_owned(),
             )
         } else {
-            any_abstract(st).or_else(|| any_instance_meta(st))
+            any_abstract(st).or_else(|| any_awake_constraint(st))
         };
         if let Some(why) = precondition {
             return Ledger {
@@ -1204,7 +1213,9 @@ mod audit {
         })
     }
 
-    /// Did this module create an **instance** metavariable?
+    /// Did this module finish with a constraint still **awake**?
+    ///
+    /// # History: this row used to be "did the module create an instance meta"
     ///
     /// `TypeChecking/InstanceArguments.hs`'s `findInstance` is not ported, and
     /// `constraints::solve_constraint` says so by refusing the `FindInstance`
@@ -1226,27 +1237,40 @@ mod audit {
     /// `test/Fail/Issue1003.agda` is exactly that: the instance argument of
     /// `typeof : ∀ {{T : Set}} → T → Set` *is* solvable by unification, and its
     /// comment says in so many words that it must not be — Agda rejects it with
-    /// `[InvalidInstanceHeadType]`. This port has no `getOutputTypeName`, so
-    /// the only honest answer is that a module which used an instance argument
-    /// has not been checked.
+    /// `[InvalidInstanceHeadType]`.
     ///
-    /// Read off the meta store rather than the constraint queue for the same
-    /// reason `any_abstract` is read off the signature: the evidence must
-    /// survive the thing that would otherwise erase it.
-    fn any_instance_meta(st: &TCState) -> Option<String> {
-        use agda_tc::monad::base::MetaKind;
-        (0..st.meta_count()).find_map(|i| {
-            let m = agda_syntax::common::MetaId::new(
-                i as u64,
-                agda_syntax::top_level_module_name::ModuleNameHash::NONE,
-            );
+    /// # What changed, and what this row now demands instead
+    ///
+    /// `agda_tc::instance_arguments` is ported, and it reproduces exactly the
+    /// ordering the paragraph above turns on:
+    /// `agda_tc::instance_arguments::find_instance` computes the goal type and
+    /// calls `initial_instance_candidates` **before** looking at whether `m`
+    /// has a solution, so `InvalidInstanceHeadType` is raised for an instance
+    /// meta that unification had already filled in. So "an instance meta
+    /// exists" is no longer evidence of anything missing.
+    ///
+    /// What *is* still evidence of something missing is a `FindInstance`
+    /// constraint that was never **dispatched**. `newInstanceMetaCtx` files it
+    /// with `alwaysUnblock`, which puts it straight on the awake queue, and the
+    /// `solved_metas` row below counts only *sleeping* live constraints — so an
+    /// instance goal whose search never ran would slip through both. This
+    /// closes that: if anything is left on the awake queue when the audit runs,
+    /// no row's evidence means what it says, because the last
+    /// `solveAwakeConstraints` did not finish the queue.
+    ///
+    /// Read off the queue rather than off the meta store because *that* is now
+    /// where the thing being certified lives: the search having run, not the
+    /// meta having been created.
+    fn any_awake_constraint(st: &TCState) -> Option<String> {
+        let n = st.awake_constraint_count();
+        (n > 0).then(|| {
             // One short line: the `precondition` mechanism repeats it once per
             // ledger row, and a census buckets on the head of the reason.
-            (st.meta(m).kind == MetaKind::Instance).then(|| {
-                "an instance meta was created and InstanceArguments.hs's \
-                 initialInstanceCandidates is not ported"
-                    .to_owned()
-            })
+            format!(
+                "{n} constraint(s) were still on the awake queue when the \
+                 module finished, so a check that solveAwakeConstraints would \
+                 have run did not run"
+            )
         })
     }
 

@@ -1,0 +1,27 @@
+-- MUST-FAIL 6: an instance whose head type *reduces* is a candidate for
+-- every goal, not for the "class" its unreduced head names.
+--
+-- `F d` does not reduce while `d` is a variable, so `i` looks like an instance
+-- of `F`.  It is not: at the use site the conversion checker inverts `F` (a
+-- proper match returning a rigid thing, hence injective) and `i` becomes a
+-- second candidate for `A` alongside `cb`.  `agda` 2.9.0 reports the
+-- ambiguity.
+--
+-- This is `~/agda/test/Fail/Issue7486.agda`, and it too reached exit 0 here.
+postulate A : Set
+
+data D : Set where
+  con : D
+
+F : D -> Set
+F con = A
+
+postulate
+  instance cb : A
+  instance i  : {d : D} -> F d
+
+it : {{_ : A}} -> A
+it {{x}} = x
+
+w : A
+w = it

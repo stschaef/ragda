@@ -145,6 +145,26 @@ pub enum Undo {
     },
     /// A constraint was registered in the wake-up index under a meta.
     ConstraintIndexed(MetaId, ConstraintId),
+    /// [`TCState::take_awake_constraint`] popped a constraint off the front of
+    /// the awake queue; undoing puts it back at the front.
+    ///
+    /// # Why this record has to exist
+    ///
+    /// Taking a constraint off the queue is the one queue operation that used
+    /// to be unjournaled, and it is the one that *loses* work rather than
+    /// adding it.  A speculative branch that drains the awake queue and is
+    /// then rolled back undoes every *effect* of solving those constraints —
+    /// and, without this, leaves them off the queue as well.  The constraint
+    /// is then neither awake nor sleeping, so
+    /// [`TCState::constraint_is_live`] says `false` and `agda-cli`'s audit
+    /// counts it as discharged: a constraint that was never solved,
+    /// silently dropped.  That is a wrong accept, and
+    /// `instance_arguments::filter_resetting_state` rolls back around a
+    /// `solveAwakeConstraints'` on every candidate, so it is reachable.
+    ///
+    /// The journal is replayed in reverse, and the pop is from the front, so
+    /// pushing to the front restores the original order exactly.
+    ConstraintTaken(ConstraintId),
     /// `stealConstraints` retagged a constraint with an extra problem.
     ConstraintStolen(ConstraintId, ProblemId),
     /// A definition was appended to the signature.  The second field is the
@@ -1446,6 +1466,18 @@ impl TCState {
             Undo::ConstraintMoved { c, from, to } => {
                 self.constraints.move_queue_raw(c, to, from);
             }
+            Undo::ConstraintTaken(c) => {
+                // The guard is what makes this record compose with
+                // `ConstraintMoved`.  A taken constraint that was then
+                // *re-slept* has a `ConstraintMoved { from: Awake, to:
+                // Sleeping }` record of its own, and the journal is replayed in
+                // reverse, so that one has already put `c` back on the awake
+                // queue by the time this record is reached.  Pushing again
+                // would leave the same constraint on the queue twice.
+                if !self.constraints.awake.contains(&c) {
+                    self.constraints.awake.push_front(c);
+                }
+            }
             Undo::ConstraintIndexed(m, c) => {
                 if let Some(v) = self.constraints.by_meta.get_mut(meta_slot(m)) {
                     if let Some(p) = v.iter().rposition(|x| *x == c) {
@@ -2015,12 +2047,70 @@ impl TCState {
         woken
     }
 
+    /// `takeAwakeConstraint`.  Journaled — see [`Undo::ConstraintTaken`] for
+    /// the wrong accept that not journaling it makes reachable.
     pub fn take_awake_constraint(&mut self) -> Option<ConstraintId> {
-        self.constraints.awake.pop_front()
+        let c = self.constraints.awake.pop_front()?;
+        self.push_undo(Undo::ConstraintTaken(c));
+        Some(c)
+    }
+
+    /// `wakeConstraints (wakeUpWhen_ p)`: move every *sleeping* constraint
+    /// satisfying `p` onto the awake queue, **whatever it is blocked on**.
+    ///
+    /// The "whatever it is blocked on" is the point, and it is why this cannot
+    /// be expressed with [`TCState::wake_constraints_on_meta`]: upstream's
+    /// `wakeupInstanceConstraints` wakes instance constraints that are parked
+    /// on `neverUnblock`, which by construction no meta can ever unblock.
+    /// Postponed instance search is exactly that — see
+    /// `EnvFlags::postpone_instance_search` — so without a predicate wake there
+    /// is no way to get a held instance goal running again.
+    ///
+    /// Journaled, so a speculative branch that flushes instance constraints
+    /// and is then rolled back leaves the queues as it found them.
+    pub fn wake_constraints_where(
+        &mut self,
+        p: impl Fn(&Constraint) -> bool,
+    ) -> Vec<ConstraintId> {
+        let mut woken = Vec::new();
+        for i in 0..self.constraints.arena.len() {
+            if !bitset_get(&self.constraints.sleeping, i) {
+                continue;
+            }
+            if !p(&self.constraints.arena[i].constraint.value) {
+                continue;
+            }
+            let c = ConstraintId(i as u32);
+            self.push_undo(Undo::ConstraintMoved {
+                c,
+                from: Queue::Sleeping,
+                to: Queue::Awake,
+            });
+            self.constraints
+                .move_queue_raw(c, Queue::Sleeping, Queue::Awake);
+            woken.push(c);
+        }
+        woken
     }
 
     pub fn constraint(&self, c: ConstraintId) -> &ProblemConstraint {
         &self.constraints.arena[c.0 as usize]
+    }
+
+    /// How many constraints are on the **awake** queue, i.e. woken and not yet
+    /// re-run.
+    ///
+    /// `sleeping_constraints` deliberately does not report these, and for most
+    /// callers that is right: an awake constraint is about to be solved.  It is
+    /// wrong for an *audit*, which runs after the last `solveAwakeConstraints`
+    /// and for which a constraint still on the queue means a check that never
+    /// happened.  That is not hypothetical for `FindInstance`:
+    /// `newInstanceMetaCtx` files it with `alwaysUnblock`, so it starts awake,
+    /// and `agda-cli`'s ledger uses this to refuse to certify a module whose
+    /// instance search was never dispatched.
+    #[must_use]
+    pub fn awake_constraint_count(&self) -> usize {
+        self.constraints.awake.len()
     }
 
     pub fn sleeping_constraints(&self) -> impl Iterator<Item = ConstraintId> + '_ {

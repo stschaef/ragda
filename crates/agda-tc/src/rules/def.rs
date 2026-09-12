@@ -335,12 +335,22 @@ fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
             "macro definition (Rules/Def.hs checkMacroType)",
         ));
     }
-    if i.is_instance != common::IsInstance::NotInstanceDef {
-        // `readdTypedInstance`: the instance table is not ported.
-        return Err(TCErr::NotImplemented(
-            "instance function definition (Rules/Def.hs, the instance table)",
-        ));
-    }
+    // `i.is_instance` is deliberately *not* refused here.
+    //
+    // The refusal that used to be here said "`readdTypedInstance`: the instance
+    // table is not ported", and it stopped 39 `test/Succeed` cases.  The table
+    // is ported now (`crate::instance_arguments::add_typed_instance`), but that
+    // is only half the reason: upstream's `readdTypedInstance` is called from
+    // `Rules/Def.hs`'s **`checkAlias`** (`:219`), not from `checkFunDefS`,
+    // which this function is.  A definition with a type signature is registered
+    // by `checkAxiom` (`Rules/Decl.hs:733`) when the *signature* is checked, so
+    // by the time control reaches here the instance is already in the table and
+    // there is nothing for this function to do.
+    //
+    // What is still missing is `checkAlias`'s re-add, which narrows the entry
+    // for an `instance f = e` written with no type signature.  That path loses
+    // a candidate rather than choosing a wrong one; see the fail-closed note on
+    // `crate::instance_arguments`.
     if i.is_opaque != common::IsOpaque::TransparentDef {
         return Err(TCErr::NotImplemented(
             "opaque function definition (Rules/Def.hs, funOpaque and the unfolding set)",
