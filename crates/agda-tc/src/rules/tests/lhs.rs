@@ -318,8 +318,8 @@ fn the_j_eliminator_is_accepted() {
     );
 }
 
-/// Matching an *indexed* type whose indices already agree needs no refinement,
-/// and is the fragment of the unifier that is ported.
+/// Matching an *indexed* type whose indices already agree needs no refinement
+/// at all — the unifier is handed no equations it has to solve.
 #[test]
 fn an_indexed_match_whose_indices_already_agree_checks() {
     expect_all_ok(

@@ -32,7 +32,10 @@
 //!   *not* gate it; what `--without-K` forbids is `Deletion`, and the line that
 //!   keeps the two apart is `basicUnifyStrategy`'s `i == j -> mzero` (see
 //!   [`solution_step`]) — without it, `K` would be derivable.
-//! * **`Injectivity`** — `c us =?= c vs` decomposing into the arguments.
+//! * **`Injectivity`** — `c us =?= c vs` decomposing into the arguments.  The
+//!   decomposed equations carry their types only at a *non-indexed* data type;
+//!   see [`con_arg_types`] for why, and for why that still covers
+//!   `Vec A (suc n)`.
 //! * **`Conflict`** — two different constructors of a `data` type:
 //!   [`UnifyResult::NoUnify`], which the caller turns into upstream's hard
 //!   `ImpossibleConstructor`.  This is what makes
