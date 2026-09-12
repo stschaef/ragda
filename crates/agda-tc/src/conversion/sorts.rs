@@ -1085,6 +1085,44 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
     let head_ty = match tc.st.terms.term(v) {
         Term::Sort(s) => return Ok(Some(infer_univ_sort(tc, s)?)),
         Term::Def(f, _) => crate::conversion::atom::compute_def_head_type(tc, f)?,
+        // ```haskell
+        // Pi adom b -> do
+        //   sa <- sortOf $ unEl $ unDom adom
+        //   sb <- mapAbstraction adom (sortOf . unEl) b
+        //   piSortM (unEl <$> adom) sa sb
+        // ```
+        //
+        // # Deviation: the stored sorts, not a recursive re-inference
+        //
+        // Upstream recurses into the domain and the codomain because its
+        // `Type` can carry `__DUMMY_SORT__`.  Here the two sorts are read off
+        // the `Dom`'s type and the codomain `Type` directly, for two reasons.
+        // The recursion would be over a `Pi` chain the user wrote and would
+        // have to push a context entry per binder to make `typeOfBV` work
+        // underneath — PORTING.md's ban on recursion over user-sized data, and
+        // not a small amount of machinery for a `piSort` the arena already
+        // computed when it built the node.  And getting it *wrong* costs an
+        // over-rejection and never an over-acceptance: `checkSolutionSort`'s
+        // `compareSort` either fails (the assignment is refused, which is what
+        // a stuck sort already did) or leaves a sort meta open, as before.
+        //
+        // # Why the arm is here at all
+        //
+        // It is what solves `newTypeMeta_`'s sort meta for an unascribed
+        // binder whose type turns out to be a function type — `∀ {ℓ}` in
+        // `primComp : ∀ {ℓ} (A : (i : I) → Set (ℓ i)) → …`, where `ℓ` is
+        // `I → Level`.  Without it that sort meta stays open for ever and
+        // `Agda.Primitive.Cubical` is rejected `[UnsolvedMetaVariables]`,
+        // which is the last thing holding the cubical prelude.
+        Term::Pi(dom, cod) => {
+            let sa = tc.st.terms.dom(dom).as_type().sort;
+            let sb = crate::syntax_internal::Abs {
+                name: cod.name,
+                kind: cod.kind,
+                body: cod.body.sort,
+            };
+            return Ok(pi_sort_of(tc, Tier::Scratch, sa, sb).ok());
+        }
         // `Var i es -> do a <- typeOfBV i; sortOfE a (Var i) es`.
         //
         // # Why this arm is here, and what it costs
