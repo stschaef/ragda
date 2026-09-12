@@ -601,6 +601,20 @@ pub struct ScopeEnv {
     pub abstract_mode: bool,
     /// `envCheckingWhere`: are we directly inside a `where` block?
     pub checking_where: crate::concrete::WhereClause_,
+    /// `envCurrentOpaqueId`, reduced to the one bit the scope checker reads
+    /// from it: is there an enclosing `opaque` block?
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream carries the block's `OpaqueId` so that
+    /// `stOpaqueBlocks` can record which declarations belong to which block,
+    /// which is what the *type checker* consults to decide whether a name
+    /// unfolds.  None of that is ported; the only reader here is
+    /// `concrete_to_abstract`'s `not_affected_by_opaque`
+    /// (`notAffectedByOpaque`), which asks `whenJustM` and throws the id
+    /// away.  A `bool` is that question and nothing more, and it costs the
+    /// environment one byte rather than four.
+    pub in_opaque: bool,
     /// `envCurrentRange`, i.e. `setCurrentRange`.  Errors that carry no range
     /// of their own are reported here.
     pub range: Range,

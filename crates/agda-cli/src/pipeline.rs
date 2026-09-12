@@ -492,7 +492,7 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    typecheck(
+    let out = typecheck(
         inv,
         file,
         &module,
@@ -500,7 +500,25 @@ pub fn run(inv: &Invocation) -> Outcome {
         tc_options,
         abs.as_path(),
         &contents,
-    )
+    );
+    // `Agda.Main.checkFile`'s closing `printAccumulatedWarnings`, plus the
+    // per-module block `Imports.reportWarningsForModule` printed before it.
+    // A run that succeeds still has to say what it warned about, and the 160
+    // `test/Succeed/*.warn` goldens are that stdout; see
+    // [`crate::warnings::on_success`], which is also where the reason this
+    // cannot turn a pass into a failure is written down.
+    benign_warnings(&parse_warnings, &checked, out)
+}
+
+/// [`crate::warnings::on_success`], with the [`Checked`] unwrapped.
+#[cfg(feature = "scope")]
+fn benign_warnings(parse: &[ParseWarn], c: &Checked, out: Outcome) -> Outcome {
+    crate::warnings::on_success(parse, &c.warnings, out)
+}
+
+#[cfg(not(feature = "scope"))]
+fn benign_warnings(_parse: &[ParseWarn], c: &NoChecked, _out: Outcome) -> Outcome {
+    match *c {}
 }
 
 /// `getStoredInterface`: answer for this file out of its `.agdai`, or not.
@@ -671,16 +689,13 @@ fn fatal_warnings(
     c: &Checked,
 ) -> Option<Outcome> {
     let all: Vec<_> = parse.iter().chain(c.warnings.iter()).cloned().collect();
-    let fatal = crate::warnings::fatal(&all, inv.agda.pragma_options.warn_to_error);
+    let fatal = crate::warnings::fatal(&all, &inv.agda.pragma_options);
     if fatal.is_empty() {
         return None;
     }
     let text = fatal
         .iter()
-        .map(|w| {
-            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
-            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
-        })
+        .map(crate::warnings::render)
         .collect::<Vec<_>>()
         .join("\n\n");
     Some(Outcome::Failed {
@@ -922,6 +937,12 @@ fn file_options(
     let mut inv = inv.clone();
     inv.agda.pragma_options.safe = opts.safe;
     inv.agda.pragma_options.warn_to_error = opts.warn_to_error;
+    // Appended, not assigned: `warningModeUpdate` is a fold, and the command
+    // line's `-W`s come before the file's.
+    inv.agda
+        .pragma_options
+        .warning_words
+        .extend(opts.warning_words);
     inv.ragda.unhonoured.extend(opts.unhonoured);
     inv.ragda.dropped_pragma_words.extend(opts.dropped);
     Ok((inv, tc))
@@ -1183,17 +1204,11 @@ fn with_fatal_warnings(
     warnings: &[agda_syntax::scope::monad::ScopeWarning],
     error: String,
 ) -> String {
-    let fatal = crate::warnings::fatal(warnings, inv.agda.pragma_options.warn_to_error);
+    let fatal = crate::warnings::fatal(warnings, &inv.agda.pragma_options);
     if fatal.is_empty() {
         return error;
     }
-    let mut out: Vec<String> = fatal
-        .iter()
-        .map(|w| {
-            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
-            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
-        })
-        .collect();
+    let mut out: Vec<String> = fatal.iter().map(crate::warnings::render).collect();
     out.push(error);
     out.join("\n\n")
 }
@@ -1697,15 +1712,25 @@ mod tests {
         assert_eq!(u.flag, "--vim");
     }
 
-    /// `-W` is the one flag that reaches the lexer, so it must stop even a
-    /// token dump.  Checked on `agda/test/Succeed/Issue3187.flags`, which is
-    /// `-Werror -Wignore`.
+    /// `-W` no longer stops the lexer, and the gate it does meet is the one
+    /// that runs *after* `fatal_warnings`.
+    ///
+    /// That ordering is the whole of `-W`'s soundness: a warning this build
+    /// raises rejects the file at `fatal_warnings` and exits 42, and a warning
+    /// it does not raise meets `gate(Stage::TypeCheck)` and exits 86.  Neither
+    /// road reaches exit 0.  Checked on `agda/test/Succeed/Issue3187.flags`,
+    /// which is `-Werror -Wignore`.
     #[test]
-    fn the_options_gate_stops_a_token_dump_for_dash_w() {
+    fn the_options_gate_for_dash_w_is_the_type_check_one() {
         let i = inv(&["-Werror", "-Wignore", "--dump-tokens"]);
-        let u = i.first_unhonoured_upto(target_stage(&i)).expect("-W is recorded");
-        assert_eq!(u.stage, Stage::Lex);
-        assert!(gate(&i, Stage::Lex).is_some());
+        let u = i
+            .first_unhonoured_upto(Stage::TypeCheck)
+            .expect("-W is recorded");
+        assert_eq!(u.stage, Stage::TypeCheck);
+        for early in [Stage::Read, Stage::Literate, Stage::Lex, Stage::Parse, Stage::ScopeCheck] {
+            assert!(gate(&i, early).is_none(), "-W should not stop {early:?}");
+        }
+        assert!(gate(&i, Stage::TypeCheck).is_some());
     }
 
     /// The placement of the gate, tested directly: a scope-checker flag lets

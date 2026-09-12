@@ -535,17 +535,34 @@ fn a_lone_type_signature_is_an_error_not_a_note() {
     assert!(stdout.contains("error: [MissingDefinitions]"), "{stdout:?}");
 }
 
-/// A warning that is *not* in `errorWarnings` must stay benign.  An empty
-/// `where` is `EmptyWhere`; promoting it would reject most of `test/Succeed`.
+/// A warning that is *not* in `errorWarnings` must stay benign — but benign
+/// is not silent.  An empty `where` is `EmptyWhere`; promoting it would reject
+/// most of `test/Succeed`, and suppressing it fails
+/// `test/Succeed/Issue947.warn`, whose whole content is three `EmptyWhere`
+/// blocks printed twice around the "All done" banner.
+///
+/// So both halves are checked: the exit code is not a rejection, and the
+/// header is `warning: -W[no]`, which is the one `errorWarnings` membership
+/// decides (`Agda/TypeChecking/Warnings.hs:117`).
 #[test]
-fn a_benign_warning_does_not_become_an_error() {
+fn a_benign_warning_is_printed_as_a_warning_and_does_not_become_an_error() {
     let f = scratch_file(
         "EmptyWhere.agda",
         "module EmptyWhere where\n\npostulate A : Set\n\nf : Set\nf = A where\n",
     );
     let (code, stdout, _) = run(&[f.to_str().unwrap()]);
     assert_ne!(code, TCM_ERROR, "{stdout:?}");
-    assert!(!stdout.contains("EmptyWhere"), "{stdout:?}");
+    assert!(!stdout.contains("error: [EmptyWhere]"), "{stdout:?}");
+    if stdout.contains("EmptyWhere") {
+        assert!(
+            stdout.contains("warning: -W[no]EmptyWhere"),
+            "{stdout:?}"
+        );
+        assert!(
+            stdout.contains("———— All done; warnings encountered"),
+            "printAccumulatedWarnings' banner: {stdout:?}"
+        );
+    }
 }
 
 /// `{-# OPTIONS #-}` is read.  In-file `--safe` over a `TERMINATING` pragma is

@@ -199,6 +199,21 @@ pub mod compat {
         /// `_optWarningMode.warnToError`: `-Werror` / `--warning=error`.
         /// Every warning, not just `errorWarnings`, is fatal under it.
         pub warn_to_error: bool,
+        /// The arguments of every `-W`/`--warning` given, in the order they
+        /// were given.
+        ///
+        /// # Deviation from the Haskell original
+        ///
+        /// Upstream keeps the *result*: `_optWarningMode :: WarningMode`,
+        /// folded up by `warningModeUpdate` as the options are parsed.  This
+        /// struct is `compat`, the stand-in that exists so that the CLI can be
+        /// built without `agda-driver` (`--no-default-features`), and
+        /// `WarningName` lives in `agda-driver` — so the *arguments* are kept
+        /// here and the fold is done by [`crate::warnings::warning_mode`],
+        /// which is behind the `warnings` feature and so may name the type.
+        /// Applying `warningModeUpdate` in order to `defaultWarningMode` is
+        /// upstream's own definition, so the two agree by construction.
+        pub warning_words: Vec<String>,
     }
 
     /// `CommandLineOptions`, cut down to what the driver reads.
@@ -767,17 +782,39 @@ pub const SPECS: &[Spec] = &[
     },
     /* --- Warnings --------------------------------------------------------
      *
-     * The only option in the whole table that reaches the lexer: the lexer
-     * emits parse warnings, and `-Werror` would make them errors.
+     * `-W` used to be the only option in the whole table that stopped the run
+     * at the *lexer*, on the grounds that the lexer emits parse warnings and
+     * `-Werror` would change how one is reported.  It is now recorded against
+     * `TypeCheck`, and the move is what makes `-Werror` mean anything at all.
+     *
+     * The placement is exactly as load-bearing as the old one, in the other
+     * direction.  `crate::pipeline::run` runs `fatal_warnings` — the port of
+     * `getAllWarnings`/`NonFatalErrors` — *before* `gate(Stage::TypeCheck)`,
+     * so with the gate here:
+     *
+     *   * a file whose warnings this build does raise is rejected for the
+     *     golden's own reason, with the golden's own
+     *     `warning: -W[no]Name` header, and exits 42;
+     *   * a file whose warnings it does *not* raise still meets the gate and
+     *     exits 86.
+     *
+     * So the promotion can only ever turn an 86 into a 42, never into a 0.
+     * That is what makes honouring a *partial* warning subsystem sound: every
+     * warning this build has not learned to raise degrades to a refusal, and
+     * "ragda exits 0 where agda rejects" — the one unacceptable outcome —
+     * stays unreachable while the gate is here.  Do not promote this entry to
+     * `Effect::Honoured` without first establishing that every warning in
+     * `Agda.Interaction.Options.Warnings.allWarnings` has a raise site.
      */
     Spec {
         short: Some('W'),
         long: &["warning"],
         arg: Arg::Req("WARNING"),
         effect: Effect::Unhonoured(
-            Stage::Lex,
-            "the warning subsystem is not ported, and -Werror would change how a \
-             parse warning is reported",
+            Stage::TypeCheck,
+            "-W's warning set is read and the warnings this build does raise \
+             are promoted (crate::warnings), but this build cannot raise every \
+             warning Agda can, so it cannot certify that a file is free of them",
         ),
     },
     /* --- Consistency checking (non-paired) ------------------------------- */
@@ -1810,6 +1847,13 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
             } else if v == Some("noerror") {
                 inv.agda.pragma_options.warn_to_error = false;
             }
+            // Kept whole, not just the two `error` spellings: `-WnoX` is what
+            // decides whether `X` is *enabled*, and an enabled warning is the
+            // only kind `-Werror` promotes (`Warnings.hs:148`).  See
+            // `PragmaOptions::warning_words`.
+            if let Some(v) = v {
+                inv.agda.pragma_options.warning_words.push(v.to_owned());
+            }
         }
         "no-default-libraries" => inv.agda.default_libs = false,
         "literate-markdown-only-agda-blocks" => inv.agda.md_only_agda_blocks = true,
@@ -2461,12 +2505,27 @@ mod tests {
         assert!(inv.first_unhonoured_upto(Stage::ScopeCheck).is_some());
     }
 
+    /// `-W` is recorded against `TypeCheck`, not `Lex`.
+    ///
+    /// It used to stop the lexer, on the grounds that `-Werror` changes how a
+    /// parse warning is reported.  What that actually bought was fifteen
+    /// `test/Fail` goldens dying before anything could raise a warning at all;
+    /// see the `-W` entry in [`SPECS`] for why `TypeCheck` is both later *and*
+    /// still sound.  A `--dump-tokens` under `-Werror` now produces the tokens.
     #[test]
-    fn a_lexer_affecting_flag_stops_a_token_dump() {
+    fn dash_w_is_recorded_against_type_checking_and_lets_a_token_dump_out() {
         let inv = ok(&["-Werror", "--dump-tokens", "F.agda"]);
-        let u = inv.first_unhonoured_upto(Stage::Lex).expect("-W is recorded");
+        assert!(inv.first_unhonoured_upto(Stage::Lex).is_none());
+        assert!(inv.first_unhonoured_upto(Stage::ScopeCheck).is_none());
+        let u = inv
+            .first_unhonoured_upto(Stage::TypeCheck)
+            .expect("-W is recorded");
         assert_eq!(u.flag, "-W");
-        assert_eq!(u.stage, Stage::Lex);
+        assert_eq!(u.stage, Stage::TypeCheck);
+        // And the argument is kept, because `-WnoX` decides what `-Werror`
+        // may promote.  See `PragmaOptions::warning_words`.
+        assert_eq!(inv.agda.pragma_options.warning_words, ["error"]);
+        assert!(inv.agda.pragma_options.warn_to_error);
     }
 
     #[test]

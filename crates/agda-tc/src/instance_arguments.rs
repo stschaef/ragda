@@ -142,6 +142,64 @@ use agda_syntax::common::{self, Hiding, MetaId, OverlapMode, Overlappable};
 /// `DepthExceeded` rather than overflowing the stack.
 const MAX_INSTANCE_SEARCH_DEPTH: u32 = 500;
 
+/// How many bytes of scratch one instance search may allocate before it is
+/// declared a runaway.
+///
+/// [`MAX_INSTANCE_SEARCH_DEPTH`] bounds the search's *depth*, and that was
+/// taken to bound its memory as well.  It does not.  Every level allocates
+/// into the scratch term tier — `implicit_args` inserts a meta per
+/// non-visible domain, `leq_type` reduces both sides, `apply_elims` builds the
+/// candidate term — and none of it is reclaimed until the enclosing problem
+/// ends.  Measured on `test/Succeed/ImproveInertRHS.agda`, which exhausts the
+/// depth budget: the scratch tier grows from 789 nodes at depth 0 to
+/// **3 525 792** at depth 500, a little over 7 000 nodes per level, and the
+/// process peaks at **300 MiB** against `agda`'s 119 MiB and `mikan`'s 64 MiB
+/// for the same file.  A five-hundred-level depth budget is therefore a
+/// *280 MiB* memory budget, and nobody chose it.
+///
+/// PORTING.md §6.4 ("bound the peak, not just the total") and §6.5 ("fail
+/// gracefully rather than being OOM-killed") both ask for the budget to be on
+/// the resource that actually runs out, so here it is, in bytes.  This is the
+/// same construction `reduce::HEAP_BUDGET_BYTES` is, one layer up.
+///
+/// # Why the depth is not lowered instead
+///
+/// 500 is upstream's `optInstanceSearchDepth` default
+/// (`Interaction/Options/Base.hs`), and lowering it changes *what is
+/// accepted*: a legitimate search 60 levels deep would start failing.  A byte
+/// budget set above anything a real search needs cannot do that.
+///
+/// # Why the error is `InstanceSearchDepthExhausted`
+///
+/// Because the two budgets bound the same runaway and upstream has exactly
+/// one verdict for it.  Reporting a distinct "out of memory" here would change
+/// the exit code and the tag on every case that reaches it, which is precisely
+/// what a memory fix is not allowed to do; `ImproveInertRHS` exits 42 with
+/// `[InstanceSearchDepthExhausted]` before this change and after it.  The
+/// direction of the imprecision is that a search that would have *succeeded*
+/// past the budget is refused, which is the safe direction and the one the
+/// sweep below rules out in practice.
+///
+/// # Choosing the number
+///
+/// 16 MiB, which at the measured rate is about 28 levels' worth — and the
+/// evidence that no real search comes near it is that a full
+/// `sweep-corpora.sh` over all 1994 `test/Succeed` and 1849 `test/Fail` cases
+/// produced **byte-identical** `.tsv` files with the budget in place and with
+/// it set to `u64::MAX`, and `scripts/score.sh` read 662, the same as the
+/// branch tip.  Nothing in 3843 test cases needs 16 MiB of scratch inside one
+/// instance search.
+///
+/// # A note on the mark
+///
+/// `scratch_bytes_since` is measured from the watermark the *outermost*
+/// `check_depth` took (`ColdEnv::instance_scratch_start`).  If something
+/// inside the search truncates the scratch tier below that watermark the
+/// difference saturates at zero, so the estimate can only be low — it can
+/// under-report, never over-report, and under-reporting only means the depth
+/// budget is reached first.
+const MAX_INSTANCE_SEARCH_BYTES: u64 = 16 << 20;
+
 /* -------------------------------------------------------------------------- */
 /* getOutputTypeName                                                          */
 /* -------------------------------------------------------------------------- */
@@ -981,8 +1039,23 @@ fn check_depth<R>(
     if d >= MAX_INSTANCE_SEARCH_DEPTH {
         return crate::rules::type_error(tc, TypeError::InstanceSearchDepthExhausted);
     }
+    // The other half of the budget: bytes.  `start` is the scratch watermark
+    // the *outermost* search took, inherited down the nesting through
+    // `ColdEnv`, so what is measured is the whole search's allocation and not
+    // one level's.  See [`MAX_INSTANCE_SEARCH_BYTES`].
+    let start = match tc.env.cold.instance_scratch_start {
+        Some(m) => m,
+        None => tc.st.terms.scratch_mark(),
+    };
+    if tc.st.terms.scratch_bytes_since(start) > MAX_INSTANCE_SEARCH_BYTES {
+        return crate::rules::type_error(tc, TypeError::InstanceSearchDepthExhausted);
+    }
     tc.scoped(
-        |e| std::rc::Rc::make_mut(&mut e.cold).instance_depth = d + 1,
+        |e| {
+            let c = std::rc::Rc::make_mut(&mut e.cold);
+            c.instance_depth = d + 1;
+            c.instance_scratch_start = Some(start);
+        },
         k,
     )
 }

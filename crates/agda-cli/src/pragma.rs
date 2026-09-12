@@ -58,6 +58,10 @@ pub struct FileOptions {
     pub safe: bool,
     /// `optWarningMode.warnToError`, i.e. `--warning=error` in the pragma.
     pub warn_to_error: bool,
+    /// The argument of every `-W`/`--warning` in the pragmas, in order, for
+    /// [`crate::options::PragmaOptions::warning_words`] to append to the
+    /// command line's.
+    pub warning_words: Vec<String>,
     /// How many `OPTIONS` pragmas were read.  Zero means the file said
     /// nothing and nothing here applies.
     pub count: usize,
@@ -159,6 +163,18 @@ pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
         // 1. Does the option exist, and has it been removed?  This crate's
         //    table is the authority; see the module documentation.
         for w in words.iter() {
+            // `-W X` is written `-WX` in a pragma (the pragma is a word list,
+            // not a command line), and `--warning=X` is the long spelling of
+            // the same thing.  Both are collected whole, because `-WnoX` is
+            // what decides whether `X` is enabled and therefore whether
+            // `-Werror` promotes it; see
+            // [`crate::options::PragmaOptions::warning_words`].
+            if let Some(a) = w
+                .strip_prefix("--warning=")
+                .or_else(|| w.strip_prefix("-W").filter(|_| !w.starts_with("--")))
+            {
+                out.warning_words.push(a.to_owned());
+            }
             let Some(body) = w.strip_prefix("--") else {
                 // Not a long option, so neither [`unhonoured`] below nor
                 // `crate::options` will ever see it.  `-W SomeWarning` in a

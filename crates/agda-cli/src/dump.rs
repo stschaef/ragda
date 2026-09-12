@@ -536,7 +536,11 @@ pub fn scope_notes(c: &crate::pipeline::Checked) -> Vec<String> {
     // still exits 0 — but it now says which warnings were raised, and which
     // of them would stop a run that went past `--dump-ast`.
     if !c.warnings.is_empty() {
-        let fatal = crate::warnings::fatal(&c.warnings, false);
+        // The *default* options, deliberately: this note is about
+        // `errorWarnings` membership, which is what is fatal whatever `-W` and
+        // `--safe` say, and a dump reports the warnings rather than deciding
+        // the run.
+        let fatal = crate::warnings::fatal(&c.warnings, &crate::options::PragmaOptions::default());
         notes.push(format!(
             "note: {} scope warning(s): {}",
             c.warnings.len(),

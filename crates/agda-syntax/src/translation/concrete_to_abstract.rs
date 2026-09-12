@@ -2378,6 +2378,94 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
 /* Declarations                                                               */
 /* -------------------------------------------------------------------------- */
 
+/// `notAffectedByOpaque` (`ConcreteToAbstract.hs:2763`).
+///
+/// ```haskell
+/// notAffectedByOpaque k = do
+///   whenM ((NoWhere_ ==) <$> viewTC eCheckingWhere) $
+///     whenJustM (viewTC eCurrentOpaqueId) \ _ -> warning NotAffectedByOpaque
+///   notUnderOpaque k
+/// ```
+///
+/// `opaque` is about *function clauses* not reducing; a data or record
+/// definition, a `primitive`, a module or an `unquoteData` is unaffected by
+/// it, and saying so is what `Fail/Opaque{Data,Record,Primitive}.agda` are
+/// rejected for under `--warning=error`.
+///
+/// Both guards matter.  Without the `NoWhere_` one, the `data Bar` in a
+/// `where` block inside an `opaque` block would warn, and
+/// `Fail/OpaqueWhereOpaqueData.agda`'s golden says it does not.  Without the
+/// `notUnderOpaque` — the `in_opaque = false` for the body — a data definition
+/// nested inside one that already warned would warn again.
+///
+/// `r` is the declaration's own range, which is where upstream's `envRange`
+/// points at these call sites and where the goldens point (`OpaqueData` at
+/// `5.3-6.14`, the `data Foo where` group).
+fn not_affected_by_opaque<A>(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    k: impl FnOnce(&mut ScopeM<'_>) -> A,
+) -> A {
+    if sm.env.checking_where == crate::concrete::WhereClause_::NoWhere_ && sm.env.in_opaque {
+        sm.warn(ScopeWarning::Useless(r, "NotAffectedByOpaque"));
+    }
+    let saved = std::mem::replace(&mut sm.env.in_opaque, false);
+    let res = k(sm);
+    sm.env.in_opaque = saved;
+    res
+}
+
+/// `interestingOpaqueDecl` (`ConcreteToAbstract.hs:2731`): whether `opaque`
+/// changes anything about this declaration.
+///
+/// ```haskell
+/// interestingOpaqueDecl (A.Mutual _ ds)     = any interestingOpaqueDecl ds
+/// interestingOpaqueDecl (A.ScopedDecl _ ds) = any interestingOpaqueDecl ds
+/// interestingOpaqueDecl A.FunDef{}      = True
+/// interestingOpaqueDecl A.UnquoteDecl{} = True
+/// interestingOpaqueDecl A.UnquoteDef{}  = True
+/// interestingOpaqueDecl _ = False
+/// ```
+///
+/// Transcribed with the fall-through spelled out rather than as a wildcard, so
+/// that a declaration added to [`a::Declaration`] has to be classified here
+/// instead of silently counting as uninteresting — an uninteresting
+/// declaration is one that makes `opaque` a warning, and a missed
+/// `interesting` one is therefore a warning `agda` does not raise.
+///
+/// Iterative on `Mutual`/`ScopedDecl` rather than recursive: the nesting is
+/// user-controlled (a `mutual` inside a `mutual`), and PORTING.md's rule is
+/// that recursion on user-sized data is a loop.
+fn interesting_opaque_decl(d: &a::Declaration) -> bool {
+    let mut stack: Vec<&a::Declaration> = vec![d];
+    while let Some(d) = stack.pop() {
+        match d {
+            a::Declaration::Mutual(m) => stack.extend(m.decls.iter()),
+            a::Declaration::ScopedDecl(s) => stack.extend(s.decls.iter()),
+            a::Declaration::FunDef(_)
+            | a::Declaration::UnquoteDecl(_)
+            | a::Declaration::UnquoteDef(_) => return true,
+            a::Declaration::Axiom(_)
+            | a::Declaration::Generalize(_)
+            | a::Declaration::Field(_)
+            | a::Declaration::Primitive(_)
+            | a::Declaration::Section(_)
+            | a::Declaration::Apply(_)
+            | a::Declaration::Import(_)
+            | a::Declaration::Pragma(_)
+            | a::Declaration::Open(_)
+            | a::Declaration::DataSig(_)
+            | a::Declaration::DataDef(_)
+            | a::Declaration::RecSig(_)
+            | a::Declaration::RecDef(_)
+            | a::Declaration::PatternSynDef(_)
+            | a::Declaration::UnquoteData(_)
+            | a::Declaration::UnfoldingDecl(_) => {}
+        }
+    }
+    false
+}
+
 /// `toAbstract :: NiceDeclaration -> ScopeM (Maybe A.Declaration)`.
 fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declaration>> {
     let ds = to_abstract_decl_(sm, d)?;
@@ -2442,7 +2530,9 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
             Ok(vec![decl])
         }
 
-        ND::PrimitiveFunction(r, p) => {
+        // `PrimitiveFunction r p a x t -> notAffectedByOpaque $ do`
+        // (`ConcreteToAbstract.hs:1985`).
+        ND::PrimitiveFunction(r, p) => not_affected_by_opaque(sm, r.clone(), move |sm| {
             let ty = to_abstract_ctx_arg(sm, Precedence::TopCtx, p.ty)?;
             let fx = sm.concrete_fixity(&p.name);
             let y = sm.fresh_abstract_qname(fx.clone(), p.name.clone());
@@ -2452,7 +2542,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 name: y,
                 ty,
             }))])
-        }
+        }),
 
         ND::NiceField(r, f) => {
             // `unless (p == PublicAccess) $ typeError PrivateRecordField`.
@@ -2573,11 +2663,20 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
             Ok(vec![d])
         }
 
-        ND::NiceDataDef(r, def) => Ok(vec![scope_check_data_def(sm, r, *def)?]),
-        ND::NiceRecDef(r, def) => Ok(vec![scope_check_rec_def(sm, r, *def)?]),
+        // `scopeCheckDataDef`/`scopeCheckRecDef` both open with
+        // `notAffectedByOpaque` (`ConcreteToAbstract.hs:2390`, `:2454`).
+        ND::NiceDataDef(r, def) => Ok(vec![not_affected_by_opaque(sm, r.clone(), move |sm| {
+            scope_check_data_def(sm, r, *def)
+        })?]),
+        ND::NiceRecDef(r, def) => Ok(vec![not_affected_by_opaque(sm, r.clone(), move |sm| {
+            scope_check_rec_def(sm, r, *def)
+        })?]),
 
         /* -- modules ------------------------------------------------------- */
-        ND::NiceModule(r, m) => {
+        // `NiceModule r p a e x@(C.QName name) tel ds -> notAffectedByOpaque $ do`
+        // (`ConcreteToAbstract.hs:2042`).  Only the `C.QName` arm upstream, and
+        // the `else` below is the `C.Qual` one, which is an error either way.
+        ND::NiceModule(r, m) => not_affected_by_opaque(sm, r.clone(), move |sm| {
             let CQName::QName(name) = m.name.clone() else {
                 return Err(ScopeError::QualifiedLocalModule(m.name.range()));
             };
@@ -2587,7 +2686,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
                 scope_check_declarations(sm, decls)
             })?;
             Ok(vec![d])
-        }
+        }),
 
         ND::NiceModuleMacro(r, mm) => Ok(vec![check_module_macro(sm, r, *mm)?]),
 
@@ -2621,13 +2720,45 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         }
 
         ND::NiceOpaque(kwr, o) => {
+            // `localTC (set eCurrentOpaqueId (Just oid))`, reduced to the one
+            // bit `not_affected_by_opaque` reads; see `ScopeEnv::in_opaque`.
+            // Saved and restored rather than set to `false` at the end,
+            // because `opaque` blocks nest.
+            let saved_opaque = std::mem::replace(&mut sm.env.in_opaque, true);
             let mut ds = Vec::new();
+            let mut err = None;
             for d in o.decls {
-                if let Some(d) = to_abstract_decl(sm, d)? {
-                    ds.push(d);
+                match to_abstract_decl(sm, d) {
+                    Ok(Some(d)) => ds.push(d),
+                    Ok(None) => {}
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
                 }
             }
-            let _ = kwr;
+            sm.env.in_opaque = saved_opaque;
+            if let Some(e) = err {
+                return Err(e);
+            }
+            // ```haskell
+            // unless (any interestingOpaqueDecl out) $
+            //   setCurrentRange kwr $ warning UselessOpaque
+            // ```
+            //
+            // (`ConcreteToAbstract.hs:2289`.)  `opaque` only means anything
+            // for a *function* definition — it is what makes the clauses not
+            // reduce outside an `unfolding` — so a block with none is a block
+            // with no effect, and `Fail/OpaqueUseless.agda` and
+            // `Fail/OpaqueWhereOpaqueData.agda` are both rejected for exactly
+            // that under `--warning=error`.
+            //
+            // The keyword's own range, not the block's: that is what
+            // `setCurrentRange kwr` says and where both goldens point
+            // (`4.1-7`, `11.5-11`).
+            if !ds.iter().any(interesting_opaque_decl) {
+                sm.warn(ScopeWarning::Useless(kwr.range(), "UselessOpaque"));
+            }
             Ok(ds)
         }
 
