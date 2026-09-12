@@ -895,13 +895,16 @@ fn mutual_checks(
 /// `TCState` carries `PragmaOptions` now, so the policy comes from
 /// [`TerminationPolicy::from_options`] rather than from the dialect's
 /// defaults: `--termination-check`, `--guardedness`, `--without-K`,
-/// `--sized-types` and `--termination-depth` are all read.  Only the last is
-/// *obeyed* — a cut-off can only reject more.  The other three make
-/// `term_mutual` answer `CannotDecide` when they are on, because the machinery
-/// each one switches on (`setResultMask`, `Monad/SizedTypes.hs`,
-/// `terSetTarget`) is not ported and all three would otherwise change the
-/// verdict in the accepting direction.  See `termination::term_check`'s module
-/// header, rule 3.
+/// `--sized-types` and `--termination-depth` are all read.  Three are now
+/// *obeyed*: the cut-off (which can only reject more), and `--without-K`,
+/// whose `setResultMask` / `argumentMasksForPath` are ported as
+/// `termination::term_check::masks` — that is what lets a `--cubical` file,
+/// which implies `--without-K`, contain a definition and still reach exit 0.
+/// The remaining two make `term_mutual` answer `CannotDecide` when they are
+/// on, because the machinery each switches on (`Monad/SizedTypes.hs` for
+/// `--sized-types`, `terSetTarget` for `--guardedness`) is not ported and both
+/// would otherwise change the verdict in the accepting direction.  See
+/// `termination::term_check`'s module header, rule 3.
 fn check_termination(
     tc: &mut Tc<'_>,
     tcheck: TerminationCheckMode,

@@ -2669,13 +2669,17 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //
         // 1. all five of the refused flags above wired up far enough that
         //    `Agda.Primitive` can be run under its own header.  For
-        //    `--cubical-compatible` the index-unification half is done — as of
-        //    `rules::lhs::unify::KRule` the unifier *reads* the option and
-        //    applies both of upstream's `--without-K` gates, where it used to
-        //    apply only `Deletion` — and what is left there is
-        //    `TermCheck.hs`'s `setResultMask` / `argumentMasksForPath`, which
-        //    `TerminationPolicy::unreadable` already refuses on independently
-        //    and per mutual block.  The other four have not been started;
+        //    `--cubical-compatible` the `--without-K` half is **done**: the
+        //    unifier reads the option (`rules::lhs::unify::KRule`, both of
+        //    upstream's gates rather than only `Deletion`), and
+        //    `TermCheck.hs`'s `setResultMask` / `argumentMasksForPath` are
+        //    ported as `termination::term_check::masks`, so
+        //    `TerminationPolicy::unreadable` no longer names `--without-K` and
+        //    the bare `--without-K` flag is `Effect::Honoured`.  What is left
+        //    under `--cubical-compatible` itself is `Rules/Data.hs`'s
+        //    `defineTranspIx` / `defineTranspFun`, which `rules/data.rs`
+        //    refuses as "higher inductive type".  The other four have not been
+        //    started;
         // 2. `load` running `crate::pragma::read` over the module it is about
         //    to check, and checking it under those options.  Upstream checks
         //    every module with its own and adds `Imports.hs`'s
