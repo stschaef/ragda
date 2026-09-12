@@ -306,17 +306,28 @@ fn inst_full_level(tc: &mut Tc<'_>, l: LevelId, d: u32) -> TCM<LevelId> {
 /* Meta bookkeeping                                                           */
 /* -------------------------------------------------------------------------- */
 
-/// The metas that occur in `t` **after** following every solved meta.
+/// The metas that occur in `ty` **after** following every solved meta.
 ///
 /// This is upstream's `allMetas … <$> instantiateFull t` without building the
 /// instantiated term: walking the solutions is the same traversal and it keeps
-/// the dependency sort off the allocator.
+/// the dependency sort off the allocator.  Iterative, so a deeply chained
+/// solution is a loop rather than a stack.
 fn all_metas_deep_ty(tc: &mut Tc<'_>, ty: Type, out: &mut FxHashSet<MetaId>) {
-    let mut work: Vec<MetaId> = Vec::new();
-    let mut seen: FxHashSet<MetaId> = FxHashSet::default();
     let mut v: Vec<MetaId> = Vec::new();
     crate::meta_vars::all_metas_in_ty(tc, ty, &mut v);
-    work.extend(v);
+    all_metas_deep_from(tc, v, out);
+}
+
+/// [`all_metas_deep_ty`] on a term.
+fn all_metas_deep(tc: &mut Tc<'_>, t: TermId, out: &mut FxHashSet<MetaId>) {
+    let mut v: Vec<MetaId> = Vec::new();
+    crate::meta_vars::all_metas_in(tc, t, &mut v);
+    all_metas_deep_from(tc, v, out);
+}
+
+fn all_metas_deep_from(tc: &mut Tc<'_>, seed: Vec<MetaId>, out: &mut FxHashSet<MetaId>) {
+    let mut work = seed;
+    let mut seen: FxHashSet<MetaId> = FxHashSet::default();
     while let Some(m) = work.pop() {
         if !seen.insert(m) {
             continue;
@@ -334,6 +345,114 @@ fn all_metas_deep_ty(tc: &mut Tc<'_>, ty: Type, out: &mut FxHashSet<MetaId>) {
                 out.insert(m);
             }
         }
+    }
+}
+
+/// `constraintMetas`, unioned over `stAwakeConstraints ++ stSleepingConstraints`.
+///
+/// ```haskell
+/// constraintMetas = \case
+///   ValueCmp _ _ u v         -> gatherMetas (u, v)
+///   ValueCmpOnFace _ p _ u v -> gatherMetas (p, u, v)
+///   ElimCmp _ _ _ _ es es'   -> gatherMetas (es, es')
+///   LevelCmp _ l l'          -> gatherMetas (Level l, Level l')
+///   SortCmp _ s1 s2          -> gatherMetas (Sort s1, Sort s2)
+///   UnquoteTactic t h g      -> gatherMetas (t, h, g)
+///   UnBlock x                -> Set.insert x . Set.unions <$> (mapM listenerMetas =<< getMetaListeners x)
+///   FindInstance _ x _       -> caseMaybeM (isInstantiatedMeta' x) (return $ Set.singleton x) $ return . allMetas Set.singleton
+///   IsEmpty{} / CheckFunDef{} / CheckSizeLtSat{} / HasBiggerSort{} / HasPTSRule{}
+///     / CheckDataSort{} / CheckMetaInst{} / ResolveInstanceHead{} / UsableAtModality{}
+///                            -> mempty
+///   CheckType t              -> gatherMetas t
+///   …
+/// ```
+///
+/// Two things this deliberately does **not** do, both quoted from upstream:
+///
+/// * "We don't use `allMetas` here since some constraints should not stop us
+///   from generalizing.  For instance `CheckSizeLtSat` (see #3694)."
+/// * "#5147: Don't count metas in the *type* of a constraint.  For instance the
+///   constraint `u = v : t` should not stop us from generalizing metas in `t`,
+///   since we could never solve those metas based on that constraint alone."
+///
+/// # Deviations
+///
+/// * **Meta listeners.**  `UnBlock x`'s listeners are, upstream, other
+///   constraints; §3.3 of `docs/TYPECHECKER-DESIGN.md` folded the listener list
+///   into the constraint wake-up index, so a listener *is* an ordinary
+///   constraint here.  Since this function unions over **every** live
+///   constraint anyway, those metas are already in the result and the recursion
+///   upstream needs is not needed.
+/// * `ElimCmp`'s `head` is included.  Upstream's `gatherMetas (es, es')` leaves
+///   it out; including it can only make more metas look constrained, i.e. make
+///   this port generalise *less*.
+fn constrained_metas(tc: &mut Tc<'_>) -> TCM<FxHashSet<MetaId>> {
+    let live: Vec<crate::monad::state::ConstraintId> = tc.st.live_constraints().collect();
+    let mut out: FxHashSet<MetaId> = FxHashSet::default();
+    for c in live {
+        let k = tc.st.constraint(c).constraint.value.clone();
+        constraint_metas(tc, &k, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn constraint_metas(
+    tc: &mut Tc<'_>,
+    c: &crate::monad::state::Constraint,
+    out: &mut FxHashSet<MetaId>,
+) -> TCM<()> {
+    use crate::monad::state::Constraint as C;
+    match c {
+        // The type is *not* gathered: issue #5147.
+        C::ValueCmp { lhs, rhs, .. } | C::SortCmp { lhs, rhs, .. } | C::LevelCmp { lhs, rhs, .. } => {
+            all_metas_deep(tc, lhs.get(), out);
+            all_metas_deep(tc, rhs.get(), out);
+        }
+        C::ValueCmpOnFace { phi, lhs, rhs, .. } => {
+            all_metas_deep(tc, phi.get(), out);
+            all_metas_deep(tc, lhs.get(), out);
+            all_metas_deep(tc, rhs.get(), out);
+        }
+        C::ElimCmp { head, es1, es2, .. } => {
+            all_metas_deep(tc, head.get(), out);
+            for e in es1.iter().chain(es2.iter()) {
+                for t in elim_terms(*e) {
+                    all_metas_deep(tc, t, out);
+                }
+            }
+        }
+        C::UnBlock(x) => {
+            out.insert(*x);
+        }
+        // "#5093: We should not generalize over metas bound by instance
+        // constraints.  We keep instance constraints even if the meta is
+        // solved, to check that it could indeed be filled by instance search.
+        // If it's solved, look in the solution."
+        C::FindInstance { meta, .. } => match tc.st.meta(*meta).instantiation.clone() {
+            MetaInstantiation::InstV(id) => {
+                let body = tc.st.instantiation(id).body.get();
+                all_metas_deep(tc, body, out);
+            }
+            _ => {
+                out.insert(*meta);
+            }
+        },
+        C::UnquoteTactic(t) => all_metas_deep(tc, t.get(), out),
+        // `mempty` upstream, every one of them.
+        C::IsEmpty(_)
+        | C::CheckFunDef(_)
+        | C::HasBiggerSort(_)
+        | C::CheckMetaInst(_) => {}
+    }
+    Ok(())
+}
+
+/// The terms an elimination carries.
+fn elim_terms(e: Elim) -> Vec<TermId> {
+    match e {
+        Elim::Apply(_, t) => vec![t],
+        Elim::Proj(..) => Vec::new(),
+        Elim::IApply(x, y, r) => vec![x, y, r],
     }
 }
 
@@ -568,10 +687,17 @@ fn drop_cxt<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
     }
     let delta = crate::substitute::strengthen_s(&mut tc.st.terms, 1, SubstId::ID);
     let cp = tc.st.new_checkpoint(tc.env.current_checkpoint, delta);
+    // The name stack goes with the context: `add_context_var` pushed an entry
+    // for `genTel`, and leaving it on while the context no longer has the slot
+    // is the off-by-one this module already paid for once (see
+    // [`with_gen_rec_var`]).  Nothing under `drop_cxt` elaborates abstract
+    // syntax today, so this is belt and braces rather than a fix.
+    let vars = tc.env.vars.as_ref().and_then(|v| v.parent.clone());
     tc.scoped(
         |env| {
             env.context = cx;
             env.current_checkpoint = cp;
+            env.vars = vars;
         },
         k,
     )
@@ -911,7 +1037,8 @@ fn create_gen_record_type(
     });
 
     // `projIx <- succ . size <$> getContext`.
-    let proj_ix = tc.env.context.len() + 1;
+    let cxt_len = tc.env.context.len();
+    let proj_ix = cxt_len + 1;
 
     // The field projections.  Their types are filled in later
     // (`fillInGenRecordDetails`); what matters now is that each is a
@@ -949,7 +1076,8 @@ fn create_gen_record_type(
         ty,
         common::default_modality(),
         Defn::Constructor(Box::new(ConstructorData {
-            n_pars: 0,
+            // `instance Abstract Defn`: `Constructor{conPars = np} -> conPars = np + size tel`.
+            n_pars: cxt_len,
             arity: fields.len() as u32,
             src_con: con,
             data_name: gen_rec_name,
@@ -972,12 +1100,23 @@ fn create_gen_record_type(
             .entries
             .push(TeleEntry { name: sym("_"), dom: d });
     }
+    // `abstract tel (sort genRecSort)`.  `addConstant` abstracts over the
+    // context; `rules::data::add_definition` does not, so it is done here.
+    //
+    // **Not optional.**  `genRecTy` below is `Def genRecName args` with `args`
+    // the whole context, so without the abstraction the head has a non-function
+    // type and `equalType genRecTy genRecMeta` fails -- which is exactly what
+    // `data Vec (A : Set) : N -> Set` with a generalised index did, reporting
+    // `[UnequalTypes]` for a file `agda` accepts.
     let rec_ty = crate::rules::data::sort_as_type(tc, gen_rec_sort);
-    let rec_ty = tc.st.terms.promote_ty(rec_ty);
+    let cxt_tel = tc.context_telescope();
+    let rec_ty_abs =
+        crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &cxt_tel, rec_ty);
+    let rec_ty_abs = tc.st.terms.promote_ty(rec_ty_abs);
     crate::rules::data::add_definition(
         tc,
         gen_rec_name,
-        rec_ty,
+        rec_ty_abs,
         common::default_modality(),
         Defn::Record(Box::new(RecordData {
             clause: None,
@@ -1147,22 +1286,25 @@ fn compute_generalization(
     let hi = tc.st.meta_count();
     let mvs: Vec<MetaId> = (meta_lo..hi).map(local_meta_id).collect();
 
-    // Upstream: `constrainedMetas` from the awake and sleeping constraint sets,
-    // and `isGeneralizable` excludes a constrained meta unless it is named.
-    // There is no `constraintMetas` in this port, so rather than guess which
-    // metas a pending constraint has a claim on, refuse.  Over-rejection; the
-    // alternative is generalising over a meta a constraint is about to solve.
-    if has_pending_constraints(tc) {
-        return Err(TCErr::NotImplemented(
-            "generalisation with a constraint still pending \
-             (Generalize.hs constraintMetas)",
-        ));
-    }
+    // `constrainedMetas <- Set.unions <$> mapM (constraintMetas . clValue . theConstraint) cs`
+    // over `stAwakeConstraints ++ stSleepingConstraints`.
+    let constrained = constrained_metas(tc)?;
 
     let is_open = |tc: &Tc<'_>, m: MetaId| tc.st.meta(m).instantiation.is_open();
     let is_sort = |tc: &Tc<'_>, m: MetaId| matches!(tc.st.meta(m).judgement, Judgement::IsSort { .. });
-    let is_generalizable =
-        |tc: &Tc<'_>, m: MetaId| st.name_map.contains_key(&m) || tc.st.meta(m).info.generalizable;
+    // ```haskell
+    // isGeneralizable (x, mv) = Map.member x nameMap ||
+    //                           not (isConstrained x) && NoGeneralize /= unArg (miGeneralizable (mvInfo mv))
+    // ```
+    //
+    // Upstream's note: "Always generalize named metas even if they are
+    // constrained.  We freeze them so they won't be instantiated by the
+    // constraint, and we do want the nice error from checking the constraint
+    // after generalization.  See #3276."
+    let is_generalizable = |tc: &Tc<'_>, m: MetaId| {
+        st.name_map.contains_key(&m)
+            || (!constrained.contains(&m) && tc.st.meta(m).info.generalizable)
+    };
 
     let mut generalizable_open: Vec<MetaId> = Vec::new();
     let mut generalizable_closed: Vec<MetaId> = Vec::new();
@@ -1380,7 +1522,16 @@ fn with_gen_rec_var<R>(
     let (_, v) = crate::meta_vars::new_value_meta(tc, ty_of)?;
     let gen_rec_meta = Type { sort: s0, term: v };
     let d = crate::rules::term::mk_dom(tc, &common::default_arg_info(), gen_rec_meta);
-    tc.add_context(
+    // `crate::rules::add_context_var`, **not** `Tc::add_context`: the elaborator
+    // resolves an `A.Var` through the parallel `VarStack`, so a context entry
+    // pushed without one shifts every de Bruijn index the type-checking action
+    // computes.  With `Tc::add_context` here, `module M (A : Set) where postulate
+    // f : P n -> A` read `A` as the `genTel` variable and reported
+    // `[UnequalTerms]` for a file `agda` accepts.  The binder has no abstract
+    // name, which is right: nothing may refer to `genTel` by name.
+    crate::rules::add_context_var(
+        tc,
+        None,
         CxEntry { name: sym("genTel"), dom: d },
         |tc| k(tc, gen_rec_meta),
     )
@@ -1496,16 +1647,6 @@ fn set_record_tel(tc: &mut Tc<'_>, q: QNameId, tel: Telescope) {
     }
 }
 
-/// Is any constraint still live?
-///
-/// Upstream instead computes `constraintMetas` for each of `stAwakeConstraints`
-/// and `stSleepingConstraints` and excludes exactly those metas from
-/// generalisation.  This port has no `constraintMetas`, and guessing which
-/// metas a constraint has a claim on is the direction that produces a
-/// telescope in the wrong order, so the whole situation is refused instead.
-fn has_pending_constraints(tc: &Tc<'_>) -> bool {
-    tc.st.live_constraints().next().is_some()
-}
 
 /* -------------------------------------------------------------------------- */
 /* Tests                                                                      */
