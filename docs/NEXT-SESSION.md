@@ -21,7 +21,11 @@ scripts/score.sh                               # THE metric — see below
   exit-0 on Fail             0 of 1849, BOTH sweeps
 ```
 
-**Zero wrong accepts in the `Fail` corpus** — first time in the project.
+**Zero wrong accepts under the sweeps** — and only under the sweeps.
+Neither `sweep-corpora.sh` nor `sweep-fail-noprim.sh` covers
+`test/interaction`, where **two wrong accepts remain**: `Issue731` and
+`Issue6398` still exit 0. The claim is "exit-0 on `Fail` is 0 of 1849 under
+both sweeps", NOT "ragda has no wrong accepts".
 Guard it: `scripts/sweep-corpora.sh` and `scripts/sweep-fail-noprim.sh`,
 exit-0 count must stay 0. Check it **after every step**, not at the end;
 that practice caught four wrong accepts today that the scorecard never saw.
@@ -81,7 +85,7 @@ and the two reasons are both genuinely resolved, not worked around:
   Mikan scope    718 / 4017   (17.9%)  -- see "Scoped to Mikan" below
 ```
 
-**Zero wrong accepts — and this time the number is actually zero.** Exit-0
+**Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
 on `Fail` is **0 of 1849**, measured at `9929f2e` under both
 `sweep-corpora.sh` (with `-i prim`) and `sweep-fail-noprim.sh` (without),
 full sweeps, not partial:
