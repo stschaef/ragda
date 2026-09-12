@@ -1629,7 +1629,7 @@ mod tests {
 /// would silently certify the new one until someone remembered; the `match`
 /// below has no wildcard arm, so the same event is a compile error.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> Result<(), String> {
+fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> Result<(), String> {
     // ---- the module name ---------------------------------------------------
     //
     // `Agda.Interaction.FindFile.checkModuleName`, which is not ported.  A
@@ -1731,11 +1731,57 @@ fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> R
     // that.  An `import` is refused here until the loader type-checks what it
     // loads.
     //
-    // `unresolved_imports` and `import_failures` are checked earlier by
-    // `unloadable_imports`; this is the *resolved* ones, which are the
-    // dangerous half precisely because nothing else objects to them.
-    if !c.unresolved_imports.is_empty() || !c.import_failures.is_empty() {
-        return Err("an import did not load".to_owned());
+    // The *resolved* imports are the dangerous half, precisely because nothing
+    // else objects to them: `unloadable_imports` has already turned an import
+    // that failed to load into a verdict.  They are refused by
+    // `certifiable_decl`'s `D::Import` arm rather than by a test on
+    // `c.unresolved_imports` here — testing that was a bug in the first draft,
+    // because `importPrimitives` probes for `Agda.Primitive` on *every* file
+    // and a build with no reference checkout on the include path therefore has
+    // a permanently non-empty `import_failures`.  `unloadable_imports`
+    // exempts exactly that probe; duplicating the exemption here would be a
+    // second copy of a rule with one correct home.
+
+    // ---- declarations before the top-level module ---------------------------
+    //
+    // `Agda.Syntax.Concrete.spanAllowedBeforeModule`: only imports, module
+    // macros, `open`s and `OPTIONS`/`BUILTIN` pragmas may precede the header,
+    // and anything else is `[IllegalDeclarationBeforeTopLevelModule]`.  This
+    // build does not report it — it silently *re-parents* the stray
+    // declaration into the module it then invents, which is the exact
+    // confusion `~/agda/test/Fail/Issue1077` was written about ("WAS:
+    // accepted, creating modules Issue1077 and Issue1077.Issue1077").
+    //
+    // `m.decls` includes the top-level `Module` itself, so the prefix before
+    // it is what upstream's `span` returns.  Every form the predicate allows
+    // is already refused by `certifiable_decl`, so in practice this rejects
+    // whenever *anything at all* precedes the header; it is written as
+    // upstream's own predicate rather than "the module must come first" so
+    // that it stays correct if those forms are ever handled.
+    // One unwrapping is needed first, and missing it made this check silently
+    // vacuous: when a declaration *does* precede the header the parser wraps
+    // the whole file in an anonymous `module _`, so `m.decls` is the singleton
+    // `[Module(_)]` and the offending prefix is one level down.  That is the
+    // same unwrapping `crate::dump::cst_lines` does, and for the same reason.
+    let top: &[agda_syntax::concrete::Declaration] = match m.decls.as_ref() {
+        [agda_syntax::concrete::Declaration::Module(_, md)] => md.decls.as_ref(),
+        ds => ds,
+    };
+    if let Some(i) = top
+        .iter()
+        .position(|d| matches!(d, agda_syntax::concrete::Declaration::Module(..)))
+    {
+        if top[..i]
+            .iter()
+            .any(|d| !agda_syntax::concrete::is_allowed_before_module(d))
+        {
+            return Err(
+                "a declaration precedes the top-level module, which \
+                 spanAllowedBeforeModule does not allow and this build does \
+                 not report"
+                    .to_owned(),
+            );
+        }
     }
 
     // ---- the declarations --------------------------------------------------
@@ -1820,9 +1866,23 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         D::Postulate(_, ds) => each(ds),
         D::Mutual(_, ds)
         | D::InterleavedMutual(_, ds)
-        | D::Abstract(_, ds)
         | D::InstanceB(_, ds)
         | D::LoneConstructor(_, ds) => each(ds),
+        // `abstract` is *parsed and then ignored*.  `Defn::AbstractDefn`
+        // exists and `rules::record`/`rules::data` set `IsAbstract`, but
+        // nothing consults either: `conversion` unfolds an abstract definition
+        // as if it were transparent, `rules::lhs` splits on an abstract
+        // constructor, and the scope checker leaves an abstract constructor in
+        // scope.  Measured, all five are `~/agda/test/Fail` cases that reached
+        // exit 0: `Abstract` and `Issue546` are `[UnequalTypes]` (`Answer`
+        // unfolded to `Bool` outside its block), `Issue2253` is
+        // `[SplitOnAbstract]`, `Issue3744` and `AnonymousRecConstrAbstract`
+        // are `[AbstractConstructorNotInScope]`.
+        //
+        // `ignoreAbstractMode` is upstream's switch for all of this and there
+        // is no port of it, so an `abstract` block is a block whose *whole
+        // point* this build does not implement.
+        D::Abstract(..) => no("an abstract block"),
         D::Private(_, _, ds) => each(ds),
         D::Data(_, x) => each(&x.constructors),
         D::DataDef(_, x) => each(&x.constructors),
@@ -1834,9 +1894,14 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         D::DataSig(..) | D::RecordSig(..) => no("a lone data or record signature"),
         // Fixity is resolved by the parser and carries no obligation.
         D::Infix(_) => Ok(()),
-        // `open` of something already in scope.  An `open import` is an
-        // `Import`, which is refused, so this can only reach a local module.
-        D::Open(..) => Ok(()),
+        // `open M` for an `M` already in scope.  An `open import` is an
+        // `Import`, which is refused above, so this can only name a *local*
+        // module — and the scope checker does not object when it names one
+        // that is not a module at all.  `~/agda/test/Fail/Issue8144Data` is
+        // `open D` for a `data D`, which `agda` reports as `[NoSuchModule]`
+        // ("no module D in scope---but a data type of that name is in scope")
+        // and this build accepts.
+        D::Open(..) => no("an open declaration"),
         // The measured 20.  See `certifiable`.
         D::Import(_) | D::ModuleMacro(..) => {
             no("an import (crate::imports scope-checks the module and never type-checks it)")

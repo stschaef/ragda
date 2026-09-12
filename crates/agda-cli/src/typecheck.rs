@@ -51,13 +51,23 @@
 //! to be one of exactly two things:
 //!
 //! * `Ran` — the pass ran and left its own footprint in the `TCState`
-//!   (`recMutual` from `setMutual`, `Clause::unreachable` from the coverage
-//!   checker, `Clause::recursive` from the size-change analysis).
+//!   (`recMutual` from `setMutual`, `funCompiled` from `compile_clauses`,
+//!   `Clause::recursive` from the size-change analysis).
 //! * `Vacuous` — **this module** re-derived, from the signature in front of
 //!   it, that the pass had nothing to do: the call graph is acyclic, or there
-//!   is no rewrite rule, or every function has one all-variable clause.  It
-//!   does not ask `rules::def`'s guards whether they are happy; an audit that
-//!   consults the thing it is auditing is not an audit.
+//!   is no rewrite rule.  It does not ask `rules::def`'s guards whether they
+//!   are happy; an audit that consults the thing it is auditing is not an
+//!   audit.
+//!
+//! ## What this file does *not* certify
+//!
+//! Six post-passes are six post-passes, and a module can be wrong for reasons
+//! that are none of them.  `pipeline::certifiable` carries the front-end half
+//! — imports, pragmas, `abstract`, `open`, the module name, attributes — and
+//! the sweep that made each of those necessary is documented there.  Exit 0
+//! needs both halves.  The two are deliberately not merged: this one is
+//! handed `[A.Declaration]` and a `TCState` and cannot see a pragma, and that
+//! one is handed concrete syntax and cannot see a call graph.
 //!
 //! And the arm is unrepresentable without them.  [`Verdict::Checked`] carries
 //! an [`audit::Certificate`] whose only field is private to `mod audit`, so
@@ -507,7 +517,7 @@ fn type_error_message(_k: &agda_tc::monad::base::TypeError) -> String {
 /// rows are all `Ok`.
 mod audit {
     use agda_tc::monad::base::{MetaInstantiation, Tc};
-    use agda_tc::monad::state::{Defn, TCState};
+    use agda_tc::monad::state::{DefId, Definition, Defn, TCState};
     use agda_tc::syntax_internal::{
         ClauseRecursive, Elim, LevelId, Pattern, QNameId, Sort, SortId, Term, TermId, Tier,
     };
@@ -649,10 +659,20 @@ mod audit {
         // The whole signature, or nothing.  `definitions()` skips
         // `DefSlot::Undecoded`, and auditing a signature with a slot we never
         // looked inside would be an audit with a hole in it.
-        if st.definitions().count() != st.definition_count() {
-            let why = "the signature has an undecoded interface slot, which \
-                       this audit did not look inside"
-                .to_owned();
+        //
+        // The two preconditions below poison *every* row rather than one,
+        // because neither is about a particular post-pass: they are states in
+        // which no row's evidence means what it says.
+        let precondition = if st.definitions().count() != st.definition_count() {
+            Some(
+                "the signature has an undecoded interface slot, which this \
+                 audit did not look inside"
+                    .to_owned(),
+            )
+        } else {
+            any_abstract(st)
+        };
+        if let Some(why) = precondition {
             return Ledger {
                 solved_metas: Err(why.clone()),
                 positivity: Err(why.clone()),
@@ -673,6 +693,43 @@ mod audit {
         }
     }
 
+    /// The definitions that are actually *in* the signature.
+    ///
+    /// # Why `definitions()` is the wrong iterator for an audit
+    ///
+    /// `TCState::add_definition` appends a slot and re-points `by_name`; it
+    /// does not overwrite.  So re-registering a name — which
+    /// `rules::data::check_data_def` does for every single `data` declaration,
+    /// turning the `Defn::DataOrRecSig` that `checkAxiom` installed into a
+    /// `Defn::Datatype` — leaves the **old slot in `defs`**, and
+    /// `TCState::definitions` yields it.  Nothing reads it: `def_id` resolves
+    /// the name to the new slot, and the undo log keeps the old one only so a
+    /// rolled-back mutual block can restore it.
+    ///
+    /// Auditing it anyway was a bug, and a loud one: the coverage row refuses
+    /// a `Defn::DataOrRecSig` as "declared and never defined" — which is
+    /// right, `agda` reports `MissingDefinitions` for a real one — so **every
+    /// module with a data or record type was refused**, for a definition that
+    /// had been superseded microseconds earlier.  `crates/agda-cli/tests/
+    /// exit_codes.rs::a_fully_checked_module_exits_zero_and_is_silent` is the
+    /// regression test; it was written to assert the milestone and caught this
+    /// instead.
+    ///
+    /// The filter is `def_id(name) == this slot`, which is exactly "`by_name`
+    /// still points here".  Auditing dead slots would also be wrong in the
+    /// other direction — a superseded definition's clauses have no `funCompiled`
+    /// and its type is stale — so this is not merely a way to quieten a
+    /// refusal.
+    fn live(st: &TCState) -> Vec<&Definition> {
+        (0..st.definition_count())
+            .filter_map(|i| {
+                let id = DefId(i as u32);
+                let d = st.definition(id)?;
+                (st.def_id(d.name) == Some(id)).then_some(d)
+            })
+            .collect()
+    }
+
     /// The `Defn` a definition really is, with `AbstractDefn` peeled.
     ///
     /// `abstract` wraps the real `Defn`; every obligation below is about the
@@ -683,6 +740,30 @@ mod audit {
             Defn::AbstractDefn(inner) => concrete(inner),
             other => other,
         }
+    }
+
+    /// Is any definition in the signature `abstract`?
+    ///
+    /// `pipeline::certifiable` refuses an `abstract` *block* in the concrete
+    /// syntax, which is where the five `~/agda/test/Fail` cases that reached
+    /// exit 0 come from.  This is the same refusal read off the *signature*,
+    /// so that a route into `Defn::AbstractDefn` which does not go through a
+    /// concrete `abstract` block — a `private abstract` nested somewhere the
+    /// concrete walk does not reach, or a future `unquoteDecl` — cannot
+    /// certify either.  Two independent guards for one hole, because
+    /// `ignoreAbstractMode` is not ported at all and the failure mode is a
+    /// wrong *accept*.
+    fn any_abstract(st: &TCState) -> Option<String> {
+        live(st).into_iter().find_map(|d| {
+            matches!(d.the_def, Defn::AbstractDefn(_)).then(|| {
+                format!(
+                    "{} is abstract, and ignoreAbstractMode is not ported: \
+                     conversion unfolds an abstract definition and rules::lhs \
+                     splits on an abstract constructor",
+                    st.terms.qname(d.name)
+                )
+            })
+        })
     }
 
     /* ---------------------------------------------------------------------- */
@@ -759,7 +840,7 @@ mod audit {
     /// and cannot reason about.
     fn positivity(st: &TCState) -> Result<Discharge, String> {
         let mut seen = 0usize;
-        for d in st.definitions() {
+        for d in live(st) {
             let (kind, mutual, is_copy) = match concrete(&d.the_def) {
                 Defn::Datatype(dt) => ("data type", dt.mutual.is_some(), dt.clause.is_some()),
                 Defn::Record(r) => ("record type", r.mutual.is_some(), r.clause.is_some()),
@@ -814,7 +895,7 @@ mod audit {
     /// `scripts/score.sh` is what keeps them exiting 42.
     fn data_universe(st: &TCState) -> Result<Discharge, String> {
         let mut seen = 0usize;
-        for d in st.definitions() {
+        for d in live(st) {
             let Defn::Constructor(c) = concrete(&d.the_def) else {
                 continue;
             };
@@ -852,7 +933,7 @@ mod audit {
     /// them; `defMatchable` is checked too, since a definition some rule
     /// matches on is a definition a rule exists for.
     fn confluence(st: &TCState) -> Result<Discharge, String> {
-        for d in st.definitions() {
+        for d in live(st) {
             if !st.rewrite_rules(d.name).is_empty() {
                 return Err(format!(
                     "{} has rewrite rules, and Rewriting/Confluence.hs is not \
@@ -908,7 +989,7 @@ mod audit {
     /// that got *worse* rather than better when the arm landed.
     fn coverage(st: &TCState) -> Result<Discharge, String> {
         let mut covered = 0usize;
-        for d in st.definitions() {
+        for d in live(st) {
             let name = || st.terms.qname(d.name).to_string();
             match concrete(&d.the_def) {
                 Defn::Function(f) => {
@@ -1046,7 +1127,7 @@ mod audit {
     /// would have had to visit?
     fn termination_ran(st: &TCState) -> Option<Discharge> {
         let mut relevant = 0usize;
-        for d in st.definitions() {
+        for d in live(st) {
             match concrete(&d.the_def) {
                 Defn::Function(f) if !f.clauses.is_empty() => {
                     relevant += 1;
@@ -1189,7 +1270,7 @@ mod audit {
     /// Every definition's `termDef` roots: what the call extractor would walk.
     fn call_graph_roots(st: &TCState) -> Vec<(QNameId, Vec<Item>)> {
         let mut out = Vec::with_capacity(st.definition_count());
-        for d in st.definitions() {
+        for d in live(st) {
             let ty = d.ty.get();
             // `termType (defType def)`, for every name whatever it is.
             let mut items = vec![Item::T(ty.term), Item::S(ty.sort)];
@@ -1292,6 +1373,17 @@ mod audit {
                 Item::T(u) => Item::T(
                     agda_tc::reduce::instantiate(tc, u)
                         .map_err(|e| format!("instantiating a term for the call graph: {e:?}"))?,
+                ),
+                // Sorts have to be instantiated too, and the first draft did
+                // not: `Sort::MetaS` was refused on sight, so a *solved* sort
+                // meta — which every `Set` gets, and which the level solver
+                // fills in immediately — read as "an unsolved metavariable
+                // that could hide a recursive call".  Every module mentioning
+                // `Set` was refused.  `instantiate_sort` is
+                // `instantiate`'s sort half and follows the assignment.
+                Item::S(s) => Item::S(
+                    agda_tc::reduce::instantiate_sort(tc, s)
+                        .map_err(|e| format!("instantiating a sort for the call graph: {e:?}"))?,
                 ),
                 other => other,
             };

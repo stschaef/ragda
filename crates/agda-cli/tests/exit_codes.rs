@@ -633,22 +633,35 @@ fn an_unloadable_import_is_not_an_empty_module() {
     assert!(stdout.contains("error: [FileNotFound]"), "{stdout:?}");
 }
 
-/// The typecheck stage has no success arm, and must not grow one by accident:
-/// termination, positivity, coverage and `checkSolvedMetas` are all absent and
-/// all raise `errorWarnings` members.  A file the expression checker is
-/// perfectly happy with still exits 86.
+/// The typecheck stage now *does* have a success arm, and this test changed
+/// with it.
+///
+/// It used to assert that a file the expression checker is perfectly happy
+/// with still exits 86, because termination, coverage and `checkSolvedMetas`
+/// were absent and each raises an `errorWarnings` member.  Two of the three
+/// have since landed and the third is re-derived by `typecheck::audit`, so the
+/// same fixture is now checked end to end and exits 0 — see
+/// `a_fully_checked_module_exits_zero_and_is_silent`.
+///
+/// What replaces it is the half of the old contract that has *not* expired:
+/// exit 0 is reserved for a module with a certificate, so anything the audit
+/// cannot discharge must still exit 86 with the marker, never 0.  A recursive
+/// function is the standing example — `Agda.Termination.TermCheck` is not
+/// ported and the audit's acyclicity proof refuses the cycle.
 #[test]
-fn the_typechecker_never_reports_success() {
-    // Nothing here is skipped by the declaration walk and nothing fails: one
-    // postulate and one clause with variable patterns only.
+fn an_undischarged_post_pass_still_exits_86_with_the_marker() {
     let f = scratch_file(
-        "Checkable.agda",
-        "module Checkable where\n\npostulate A : Set\n\nid' : A -> A\nid' x = x\n",
+        "Uncheckable.agda",
+        "module Uncheckable where\n\n\
+         postulate A : Set\n\n\
+         loop : A -> A\n\
+         loop x = loop x\n",
     );
     let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
     assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
     assert!(stderr.starts_with(MARKER), "{stderr:?}");
     assert!(stderr.contains("typecheck:"), "{stderr:?}");
+    assert_eq!(stdout, "", "an unimplemented stage prints nothing to stdout");
 }
 
 /* -------------------------------------------------------------------------- */
@@ -697,7 +710,12 @@ fn a_comment_inside_one_literate_code_block_is_not_a_warning() {
         "```\n{- just a comment -}\npostulate A : Set\n```\n\nprose\n",
     );
     let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
-    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    // This asserted exit 86 when `crate::typecheck` had no success arm.  The
+    // file is a `postulate` in one code block, which the port now checks end
+    // to end, so it exits 0 — and the *claim* the test makes is unchanged: a
+    // contained comment must not be reported as an overlap, and must not turn
+    // the file into a rejection.
+    assert_ne!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
     assert!(
         !stdout.contains("OverlappingTokensWarning"),
         "{stdout:?}"
@@ -747,17 +765,11 @@ fn a_fully_checked_module_exits_zero_and_is_silent() {
 /// and `Issue2369` a module with open interaction points.
 #[test]
 fn a_module_with_an_import_is_not_certified() {
-    let dir = scratch_file("Imp/Dep.agda", "");
-    let _ = dir;
     let dep = scratch_file("Dep.agda", "module Dep where\n\npostulate B : Set\n");
-    let root = dep.parent().unwrap().to_owned();
+    let root = dep.parent().expect("scratch_file makes a directory").to_owned();
     let f = root.join("Importer.agda");
-    std::fs::write(&f, "module Importer where\n\nopen import Dep\n").expect("temp file");
-    let (code, stdout, stderr) = run(&[
-        "-i",
-        root.to_str().unwrap(),
-        f.to_str().unwrap(),
-    ]);
+    std::fs::write(&f, "module Importer where\n\nimport Dep\n").expect("temp file");
+    let (code, stdout, stderr) = run(&["-i", root.to_str().unwrap(), f.to_str().unwrap()]);
     assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
     assert!(stderr.contains("import"), "{stderr:?}");
 }
@@ -826,13 +838,20 @@ fn a_recursive_function_is_not_certified() {
 }
 
 /// The `checkSolvedMetas` row.  `rules::decl::check_solved` downgrades a plain
-/// open meta to a *warning*; `agda` 2.9.0 exits 42 with
-/// `[UnsolvedMetaVariables]`.  The arm must not inherit the warning.
+/// open meta to a *warning*, because the port leaks level metas the unported
+/// level solver would have closed; `agda` 2.9.0 exits 42 with
+/// `[UnsolvedMetaVariables]`.  The success arm must insist on what `agda`
+/// insists on rather than inheriting that warning.
+///
+/// The `_` on the right of `x = _` is genuinely unsolvable — nothing
+/// constrains it beyond its type — which is the case the row is about.  An
+/// earlier draft of this test put the `_` in the *type* (`x : _`, `x = A`),
+/// which solves immediately and proved nothing.
 #[test]
 fn an_unsolved_metavariable_is_not_certified() {
     let f = scratch_file(
         "Holey.agda",
-        "module Holey where\n\npostulate A : Set\n\nx : _\nx = A\n",
+        "module Holey where\n\npostulate A : Set\n\nx : A\nx = _\n",
     );
     let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
     assert_ne!(code, SUCCESS, "stdout={stdout:?} stderr={stderr:?}");
