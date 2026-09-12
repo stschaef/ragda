@@ -1,0 +1,4 @@
+-- The post-pass that historically did not run at all.  A load that reports
+-- this module clean has certified a non-terminating definition.
+loop : A -> A
+loop x = loop x

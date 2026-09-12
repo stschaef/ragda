@@ -1,0 +1,4 @@
+-- A `Cmd_load` of a file with a type error must report it and must not load
+-- clean.  `b : B` is not an `A`.
+wrong : A
+wrong = b

@@ -1,0 +1,2 @@
+-- The prelude alone: postulates, no definitions, no holes.  The baseline that
+-- says the suite's plumbing works and that a clean load is answered clean.

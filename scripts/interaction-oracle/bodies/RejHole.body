@@ -1,0 +1,4 @@
+-- The `?` spelling of an interaction point.  `agda` answers `'(0)`; the one
+-- answer this port may never give is `'()`.
+hole : A
+hole = ?
