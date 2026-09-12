@@ -581,21 +581,40 @@ sufficient, and the only reason anyone found out is that someone ran it.
 `data.rs`'s own doc comment had even named the blocker. **An unverified claim
 in a comment is a liability, not a note.** Mark it, and settle it.
 
-## There are two independent serialisation formats
+## ~~There are two independent serialisation formats~~ — RECONCILED AND WIRED
 
-`agda-tc/src/serialise/` (the `Definition`/`Signature` payload, the region
-layout, the interning-identity argument) and
-`agda-driver/src/interaction/serialise/` (the container, sections, hashing,
-invalidation) were written by different agents and **have not been
-reconciled**. The driver declares `SectionKind::DEFINITION_INDEX` and
-`DEFINITION_BLOB` and nothing reads or writes them — which is exactly what
-`agda-tc`'s half fills. Before wiring either, note that the driver's image
-invariants have **no cross-region property** and its doc says one contiguous
-range per definition, which cannot hold: hash-consing means every definition
-shares the same `Set` and `Level 0` nodes, so a contiguous range either
-duplicates them (losing precisely the sharing the arena exists for) or
-degenerates to the transitive closure, which for a module's last definition is
-the whole module. `agda-tc`'s shared-region layout is the fix; port it across.
+There is one format, it lives in `agda-tc/src/serialise/`, and `ragda` writes
+and reads a real `.agdai`. The driver's container won (a `full_hash` in the
+prefix, an open `SectionKind` space, per-section alignment); the payload,
+the shared-region layout and the interning-identity argument came the other
+way, along with the shape hash and a per-section checksum. `invalidation.rs`
+stayed in `agda-driver`, mirroring `Agda.Interaction.Imports`.
+
+**What a load checks, cheapest first**: the policy flags, `FORMAT_ID`, the
+shape hash, the source hash, an option fingerprint (the `Debug` of the whole
+`PragmaOptions` record, the `DialectPolicy`, the crate version **and the
+executable's path/size/mtime**), the source hash of every module in the
+recorded cone re-resolved *by name*, the fact that every module that failed to
+resolve at write time still does, then every section checksum, then a
+certificate. The certificate is not manufactured: it is replayed from an
+`agda_tc::serialise::CertificateRecord`, whose only source is `decode_module`
+after all of the above has passed.
+
+**The binary's identity is in the fingerprint and that is not decoration.**
+`scripts/score.sh`'s `run_case` does *not* pass `--ignore-interfaces`, so a
+scored sweep writes and reads interfaces. Without it, an edit to
+`agda-tc/src/rules/` followed by a rebuild and a sweep would be answered out of
+the *previous* build's interfaces, and a regression would not appear in the
+score.
+
+Still refused at *encode* time, so no file is written rather than a wrong one:
+`funSplitTree`, `funTreeless`, `primInv` (none populated by this build), a
+named domain, a mixfix notation on a serialised name, and a **scratch-tier
+handle**. Over `~/agda/test/Succeed`, 102 cases reach the writer: 75 write, 22
+refuse on a scratch-tier handle, 5 on a mixfix notation. The 22 are worth a
+look by whoever owns the elaborator — a `Definition` in a *checked* signature
+holding a handle from the reclaimable tier is §8 risk 1, and the serialiser is
+currently the only thing that notices.
 
 ## Known false accepts
 
@@ -680,9 +699,13 @@ non-termination reproducer checks clean and its `#[ignore]` is gone;
    needs the full pipeline. The cheapest large bucket left, but it depends
    on everything above.
 
-7. **Reconcile the two serialisation formats**, then wire one in. Nothing
-   writes or reads an `.agdai` today, so no image size, load time or RSS has
-   ever been measured on a real module.
+7. ~~**Reconcile the two serialisation formats**, then wire one in.~~ **Done.**
+   See the section above. §6.2's benchmark 4 has been run: against Agda 2.9.0
+   on the same module, ragda's uncompressed image is 1.1-2.7x Agda's zstd one,
+   its cold check is 35-200x faster, its warm load is 30-300x faster, and its
+   peak RSS is 25-120x smaller. What is **not** measured is a big module: this
+   build certifies nothing over 1.2 kB in the corpus, so the only large numbers
+   come from generated modules. Re-run when the certificate bucket shrinks.
 
 8. **Finish splitting `TypeError::GenericError`** — 40 sites left of ~290.
    No `.err` in any `Fail` case contains `[GenericError]`, so the tag is a
