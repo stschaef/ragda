@@ -1342,6 +1342,25 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
          Conversion.hs:284/1457/1886, which conversion/sorts.rs branches on",
     ),
     (
+        "level-universe",
+        true,
+        "optLevelUniverse has five readers upstream and all five are here. \
+         Substitute.hs:1839's funSort' takes it as its first argument and \
+         applies normLU (without the option, LevelUniv behaves as Set 0): \
+         conversion/sorts.rs's fun_sort_of has the same norm closure. \
+         Conversion.hs:1987 (univSortEquals) and :2072 (funSortEquals) branch \
+         on it as part of `not (propEnabled || guardedEnabled || \
+         levelUnivEnabled)`; sorts.rs:618 and :793 compute the same \
+         disjunctions off conversion::Options::level_universe. Reduce.hs:500 \
+         leaves LevelUniv alone when the option is on, which is what \
+         sorts.rs's reduce_sort_at already does unconditionally. Sort.hs:116's \
+         hasPTSRule is the fifth, and it is the one that had to be ported \
+         (conversion/sorts.rs::has_pts_rule, called from rules/term.rs's A.Fun \
+         arm and from mk_pi, which is checkTelePiSort's per-entry step): with \
+         the option on it *rejects* a Pi type whose sort does not compute, so \
+         honouring the flag without it would have been a wrong accept",
+    ),
+    (
         "irrelevance",
         false,
         "optIrrelevance is isIrrelevanceEnabled (Monad/Options.hs:412), whose \

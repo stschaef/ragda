@@ -241,6 +241,12 @@ fn dom_sort(tc: &mut Tc<'_>, d: DomId) -> SortId {
 /// `El (piSort …) (Pi dom cod)`.
 fn mk_pi(tc: &mut Tc<'_>, d: DomId, name: Symbol, cod: Type) -> TCM<Type> {
     let ds = dom_sort(tc, d);
+    // `checkTelePiSort`'s `hasPTSRule a s'` (`Sort.hs:152`), which upstream
+    // runs once per telescope entry on the way out of `A.Pi`.  This function
+    // *is* that per-entry step — `check_pi_binders` calls it as it unwinds —
+    // so the loop is the recursion and the check goes here.  A no-op unless
+    // `--level-universe`.
+    crate::conversion::sorts::has_pts_rule(tc, d, ds, Abs::abs(name, cod.sort))?;
     let s = match crate::conversion::sorts::pi_sort_of(
         tc,
         Tier::Scratch,
@@ -313,6 +319,15 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
                 Ok(s) => s,
                 Err(_) => tc.st.terms.fun_sort(Tier::Scratch, a.sort, b.sort),
             };
+            // `hasPTSRule a (NoAbs underscore $ getSort b)`
+            // (`Rules/Term.hs:128`), the `A.Fun` half.  A no-op unless
+            // `--level-universe`; `Set → Level` is the shape it catches.
+            crate::conversion::sorts::has_pts_rule(
+                tc,
+                d,
+                a.sort,
+                Abs::no_abs(sym("_"), b.sort),
+            )?;
             let term = tc
                 .st
                 .terms

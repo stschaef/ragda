@@ -285,6 +285,18 @@ pub enum TypeError {
     /// `agda` got past the comparison we failed.  Exit 86 is the honest
     /// answer there.
     NotLeqSort(Persistent<TermId>, Persistent<TermId>),
+    /// `InvalidTypeSort Sort` (`Errors/Names.hs`), raised only by
+    /// `Sort.hs:141`'s `hasPTSRule` — `typeError $ InvalidTypeSort t`, where
+    /// `t` is the stuck `FunSort`/`PiSort` the Pi type's sort reduced to.
+    ///
+    /// The payload is a `Term::Sort` node, as for [`TypeError::UnequalSorts`]
+    /// and [`TypeError::NotLeqSort`]: the port has no `Persistent<SortId>`.
+    ///
+    /// `hasPTSRule` is a no-op unless `--level-universe`
+    /// (`if not hasLevelUniv || alwaysValidCodomain … then yes`), so this is
+    /// unreachable on a default run.  Ported at
+    /// `conversion::sorts::has_pts_rule`.
+    InvalidTypeSort(Persistent<TermId>),
     /// `ShouldBePi`.
     ShouldBePi(Persistent<Type>),
     /// `ShouldBeASort`.

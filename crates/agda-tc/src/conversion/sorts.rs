@@ -899,6 +899,133 @@ pub fn has_bigger_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<()> {
     infer_univ_sort(tc, s).map(|_| ())
 }
 
+/// `alwaysValidCodomain`, the `where` clause of [`has_pts_rule`]
+/// (`TypeChecking/Sort.hs:129`):
+///
+/// ```haskell
+/// alwaysValidCodomain = \case
+///   Inf{} -> True
+///   Univ{} -> True
+///   FunSort _ s -> alwaysValidCodomain s
+///   PiSort _ _ s -> alwaysValidCodomain $ unAbs s
+///   _ -> False
+/// ```
+///
+/// Iterative rather than recursive (PORTING.md's rule on user-sized data): the
+/// `FunSort`/`PiSort` chain is as deep as the user's telescope, and this walks
+/// only the right spine, so a loop is exact rather than approximate.
+///
+/// The fall-through is spelled out instead of a wildcard so that a sort added
+/// to [`crate::syntax_internal::Sort`] has to be classified here.  Answering
+/// `false` by default is the *checking* direction — it sends the caller to the
+/// reduction below rather than letting it through — so the wildcard would be
+/// safe; it would just be silent.
+fn always_valid_codomain(tc: &Tc<'_>, mut s: SortId) -> bool {
+    use crate::syntax_internal::Sort::*;
+    loop {
+        match tc.st.terms.sort(s) {
+            Inf(..) | Univ(..) => return true,
+            FunSort(_, b) => s = b,
+            PiSort(_, _, cod) => s = cod.body,
+            SizeUniv | LockUniv | LevelUniv | IntervalUniv | UnivSort(_) | MetaS(..)
+            | DefS(..) | DummyS(_) => return false,
+        }
+    }
+}
+
+/// `hasPTSRule a x.s` (`TypeChecking/Sort.hs:108`): can we form the Pi type
+/// `(x : a) → b` where `b : s`?
+///
+/// ```haskell
+/// hasPTSRule a s = do
+///   hasLevelUniv <- isLevelUniverseEnabled
+///   if not hasLevelUniv || alwaysValidCodomain (unAbs s)
+///   then yes
+///   else do
+///     sb <- reduceB =<< piSortM (unEl <$> a) (getSort a) s
+///     case sb of
+///       Blocked b t | neverUnblock == b -> no sb t
+///                   | otherwise         -> postpone b
+///       NotBlocked _ t@FunSort{}        -> no sb t
+///       NotBlocked _ t@PiSort{}         -> no sb t
+///       NotBlocked{}                    -> yes
+///   where no sb t = typeError $ InvalidTypeSort t
+/// ```
+///
+/// # Why this exists, and why it is `--level-universe`'s whole risk
+///
+/// The first line is the entire safety argument for honouring
+/// `--level-universe`: **without** the option every PTS rule is valid and this
+/// function is `Ok(())` before it looks at anything, so it cannot change a
+/// default run.  **With** the option, `agda` runs a check that *rejects* Pi
+/// types whose sort does not compute — `Set → Level` is `funSort Set₁
+/// LevelUniv`, which is stuck, and `~/agda/test/Fail/LevelUnivFunSorts` and
+/// `Fail/Issue5810` are exactly that, both `[InvalidTypeSort]`.
+///
+/// So an unported `hasPTSRule` plus an honoured `--level-universe` is a *wrong
+/// accept*, and it is the only one the option has: the other four upstream
+/// readers of `optLevelUniverse` were already here (`funSort'`'s `normLU` at
+/// [`fun_sort_of`], and `Conversion.hs:1987`/`:2072` at [`univ_sort_equals`]
+/// and [`fun_sort_equals`]).
+///
+/// # Deviation from the Haskell original: the blocked case
+///
+/// Upstream postpones on a blocking meta by adding a `HasPTSRule` constraint.
+/// This port has the constraint *kind* (`monad::state`'s `HasPTSRule`) but no
+/// solver arm for it, so postponing here would drop the obligation on the
+/// floor — which is the wrong-accept shape again, one step removed.
+/// [`pattern_violation`] is raised instead: a caller inside a constraint
+/// bracket postpones it exactly as upstream would, and a caller that is not
+/// propagates it, which rejects. Over-rejection is the safe side and it is
+/// confined to `--level-universe` runs whose Pi sort is blocked on a meta.
+pub fn has_pts_rule(
+    tc: &mut Tc<'_>,
+    d: crate::syntax_internal::DomId,
+    s1: SortId,
+    cod: crate::syntax_internal::Abs<SortId>,
+) -> TCM<()> {
+    let o = opts(tc);
+    if !o.level_universe || always_valid_codomain(tc, cod.body) {
+        return Ok(());
+    }
+    // `piSortM (unEl <$> a) (getSort a) s`, then `reduceB`.  `pi_sort_of`'s
+    // `Err` is upstream's stuck `PiSort` smart constructor, so rebuild it and
+    // let `reduce_sort` have the same look at it that `reduceB` does.
+    let s = match pi_sort_of(tc, Tier::Scratch, s1, cod) {
+        Ok(s) => s,
+        Err(_) => tc.st.terms.pi_sort(Tier::Scratch, d, s1, cod),
+    };
+    let sb = reduce_sort(tc, s)?;
+    let r = *sb.value();
+    let blocker = sb.blocker();
+    if matches!(sb, Blocked::Blocked(..)) {
+        if blocker.is_never() {
+            return invalid_type_sort(tc, r);
+        }
+        return pattern_violation(blocker);
+    }
+    use crate::syntax_internal::Sort::*;
+    match tc.st.terms.sort(r) {
+        FunSort(..) | PiSort(..) => invalid_type_sort(tc, r),
+        _ => Ok(()),
+    }
+}
+
+/// `no sb t = typeError $ InvalidTypeSort t`, with the sort promoted out of
+/// the scratch tier so the message survives it.
+fn invalid_type_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<()> {
+    use crate::monad::base::{TCErr, TypeError, TypeErrorData};
+    let t = tc.st.terms.sort_term(Tier::Scratch, s);
+    let p = tc.st.terms.promote(t);
+    Err(TCErr::TypeError(Box::new(TypeErrorData {
+        call: tc.env.call.clone(),
+        range: tc.env.cold.range,
+        context: crate::monad::context::ContextId::EMPTY,
+        checkpoint: tc.env.current_checkpoint,
+        kind: TypeError::InvalidTypeSort(p),
+    })))
+}
+
 /// `sortOf`, restricted to what `assign` needs: the sort a *sort* lives in.
 ///
 /// # What is deferred
