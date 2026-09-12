@@ -918,6 +918,88 @@ pub fn sort_of_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<SortId> {
     infer_univ_sort(tc, s)
 }
 
+/// `sortOf`, for the three head shapes `assign`'s `checkSolutionSort` meets in
+/// practice.  `None` means "this port cannot infer it", and the caller then
+/// checks nothing — which under-constrains rather than over-constrains.
+///
+/// ```haskell
+/// sortOfT = \case
+///   Sort s     -> return $ univSort s
+///   Var i es   -> do t <- typeOfBV i;                 sortOfE t (Var i) es
+///   Def f es   -> do t <- defType <$> getConstInfo f; sortOfE t (Def f) es
+///   …
+/// sortOfE a hd (e:es) = … applies the elim to `a` and recurses …
+/// sortOfE a _  []     = return $ getSort a
+/// ```
+///
+/// # Why the `Def`/`Var` arms are not optional
+///
+/// Without them `newTypeMeta_`'s sort meta is never solved.  `postulate q : ∀
+/// x → T x` creates `_A : Sort _s`, solves `_A := T`'s domain by pattern
+/// unification, and leaves `_s` open forever — so a correct file is rejected
+/// with `[UnsolvedMetaVariables]`.  `agda` solves `_s` here, from the sort of
+/// the *solution*, which is exactly what `newTypeMeta_`'s own comment says:
+/// "If a type meta gets solved, then we do not have to check that it has a
+/// sort.  The sort comes from the solution."
+///
+/// This is not a cubical gap — the same three lines reject the non-cubical
+/// control `postulate Q : Set; T : Q → Set; q : ∀ x → T x` — but it is what
+/// `Agda.Primitive.Cubical` hits first, at `IsOne1 : ∀ i j → IsOne i → …`.
+///
+/// # What is still deferred
+///
+/// `Pi`, `Lam`, `Con`, `Lit`, `Level` and `MetaV` all return `None`.  A `Pi`
+/// would need `piSort` over the domain's and codomain's sorts, which is
+/// computable, but no assignment in either corpus reaches it and an untested
+/// sort computation in the assignment path is exactly the kind of change that
+/// should arrive with its own measurement.
+pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
+    use crate::syntax_internal::Term;
+    let head_ty = match tc.st.terms.term(v) {
+        Term::Sort(s) => return Ok(Some(infer_univ_sort(tc, s)?)),
+        Term::Def(f, _) => crate::conversion::atom::compute_def_head_type(tc, f)?,
+        Term::Var(i, _) => match crate::conversion::elims::type_of_bv_shifted(tc, i) {
+            Some(t) => t,
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    // `sortOfE`: apply the eliminations, then
+    //
+    //     sortOfE a hd [] = ifIsSort a return __IMPOSSIBLE__
+    //
+    // — **`unEl a`, not `getSort a`**.  The sort of `Q : Set` is `Set`, which
+    // is `unEl (El (Set 1) (Sort (Set 0)))`; `getSort` of the same type is
+    // `Set 1`, one universe too high, and feeding that to `compareSort`
+    // against a sort meta would solve the meta to the wrong universe.
+    //
+    // A projection in the spine would need the projection's type, which
+    // upstream's `getDefType` supplies and this does not; such a spine yields
+    // `None` rather than a wrong sort.
+    let es: Vec<Elim> = tc.st.terms.spine(v).to_vec();
+    let mut args: Vec<TermId> = Vec::with_capacity(es.len());
+    for e in &es {
+        match e.is_apply() {
+            Some(u) => args.push(u),
+            None => return Ok(None),
+        }
+    }
+    let Some(t) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, head_ty, &args)
+    else {
+        return Ok(None);
+    };
+    // `ifIsSort` reduces first; upstream's `sortOfE` does `reduceB a` at every
+    // step.  A type that does not reduce to a `Sort` is `__IMPOSSIBLE__`
+    // upstream — the precondition is "given term is a well-sorted type" — and
+    // `None` here, because "this port got the precondition wrong" must not
+    // become "your program is wrong".
+    let a = crate::reduce::reduce(tc, t.term)?;
+    match tc.st.terms.term(a) {
+        Term::Sort(s) => Ok(Some(s)),
+        _ => Ok(None),
+    }
+}
+
 /// Used by `constraints.rs` when it re-runs a stored `SortCmp`: the two sides
 /// are `Term::Sort` nodes.
 pub fn compare_sort_terms(

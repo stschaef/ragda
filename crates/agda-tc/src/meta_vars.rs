@@ -640,7 +640,11 @@ fn check_solution_sort(
     let Judgement::HasType { .. } = tc.st.meta(x).judgement else {
         return Ok(());
     };
-    let Term::Sort(s2) = tc.st.terms.term(v) else {
+    // `s' <- sortOf v`.  This used to be a `Term::Sort` match, i.e. only the
+    // solutions that are literally a sort; see
+    // [`crate::conversion::sorts::sort_of`] on why the `Def`/`Var` arms are
+    // what solve `newTypeMeta_`'s sort meta at all.
+    let Some(sv) = crate::conversion::sorts::sort_of(tc, v)? else {
         return Ok(());
     };
     let t = meta_type(tc, x)?;
@@ -656,7 +660,6 @@ fn check_solution_sort(
         // nothing to check here.
         return Ok(());
     };
-    let sv = crate::conversion::sorts::sort_of_sort(tc, s2)?;
     crate::conversion::sorts::compare_sort(tc, Comparison::CmpEq, sv, s)
 }
 

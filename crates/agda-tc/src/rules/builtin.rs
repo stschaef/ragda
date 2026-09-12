@@ -2246,7 +2246,17 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                     clause: None,
                     cons: Box::new([]),
                     sort,
-                    mutual: None,
+                    // Upstream writes `dataMutual = Nothing` here *and*
+                    // `dataPositivityCheck = NoPositivityCheck`, and its
+                    // positivity checker reads the second: `I` is never put in
+                    // an occurrence graph.  This port has no
+                    // `dataPositivityCheck` field, and its post-pass audit
+                    // reads `dataMutual = Nothing` as "positivity never ran",
+                    // which for a pragma-declared type with no constructors is
+                    // not a gap but the intended state.  `Some([])` is the
+                    // same claim upstream's `NoPositivityCheck` makes: nothing
+                    // to check, nothing mutual with it.
+                    mutual: Some(Box::new([])),
                     abstr: IsAbstract::ConcreteDef,
                     path_cons: Box::new([]),
                     transp: None,
@@ -2432,8 +2442,13 @@ mod tests {
     ///
     /// `REWRITE` and `SIZEUNIV` are the two most-used builtins in `~/agda/test`
     /// that this build does not bind at all, each for a stated reason:
-    /// `addRewriteRules` and `requireOptionSizedTypes`.  `INTERVAL` stands for
-    /// the third refusal reason, `requireCubical`.
+    /// `addRewriteRules` and `requireOptionSizedTypes`.
+    ///
+    /// `INTERVAL` used to be here, standing for the third refusal reason,
+    /// `requireCubical`.  That reason is gone —
+    /// [`crate::primitive::cubical::base::require_cubical`] is ported and reads
+    /// `PragmaOptions::cubical` — so the whole cubical block of `coreBuiltins`
+    /// is live and `INTERVAL` has moved to [`the_interval_is_bound`].
     ///
     /// `LIST`/`NIL`/`CONS` used to be in this list, for the fourth reason — a
     /// measured elaborator gap.  That gap is closed and the three rows are
@@ -2448,14 +2463,65 @@ mod tests {
     /// is what pins that.
     #[test]
     fn an_unported_builtin_has_no_entry() {
-        for b in [
-            BuiltinId::BuiltinRewrite,
-            BuiltinId::BuiltinSizeUniv,
-            BuiltinId::BuiltinInterval,
-        ] {
+        for b in [BuiltinId::BuiltinRewrite, BuiltinId::BuiltinSizeUniv] {
             assert!(find_builtin_info(b).is_none(), "{b:?} must not be bound");
             assert_eq!(builtin_kind_of_name(b), None);
         }
+    }
+
+    /// The fourteen cubical rows of `coreBuiltins`, at the shapes upstream
+    /// gives them.  `INTERVAL` is a `BuiltinData` with exactly `i0` and `i1`,
+    /// and `PARTIAL`/`PARTIALP` are `BuiltinPrim`s pointing at the two
+    /// primitives — getting either wrong would bind `Partial` to something
+    /// that is not `IsOne φ → A`.
+    #[test]
+    fn the_interval_is_bound() {
+        match find_builtin_info(BuiltinId::BuiltinInterval) {
+            Some(BuiltinDescriptor::Data(_, cs)) => {
+                assert_eq!(cs, &[BuiltinId::BuiltinIZero, BuiltinId::BuiltinIOne]);
+            }
+            _ => panic!("INTERVAL must be a BuiltinData"),
+        }
+        assert_eq!(
+            builtin_kind_of_name(BuiltinId::BuiltinInterval),
+            Some(KindOfName::DataName)
+        );
+        for b in [BuiltinId::BuiltinIZero, BuiltinId::BuiltinIOne] {
+            assert!(matches!(
+                find_builtin_info(b),
+                Some(BuiltinDescriptor::DataCons(_))
+            ));
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::ConName));
+        }
+        assert!(matches!(
+            find_builtin_info(BuiltinId::BuiltinPartial),
+            Some(BuiltinDescriptor::Prim(PrimitiveId::PrimPartial, ..))
+        ));
+        assert!(matches!(
+            find_builtin_info(BuiltinId::BuiltinPartialP),
+            Some(BuiltinDescriptor::Prim(PrimitiveId::PrimPartialP, ..))
+        ));
+        // The seven postulates, all `builtinPostulateC CWithoutGlue`.
+        for b in [
+            BuiltinId::BuiltinIsOne,
+            BuiltinId::BuiltinItIsOne,
+            BuiltinId::BuiltinIsOne1,
+            BuiltinId::BuiltinIsOne2,
+            BuiltinId::BuiltinIsOneEmpty,
+            BuiltinId::BuiltinPathP,
+            BuiltinId::BuiltinSub,
+            BuiltinId::BuiltinSubIn,
+        ] {
+            assert!(
+                matches!(find_builtin_info(b), Some(BuiltinDescriptor::Postulate(..))),
+                "{b:?}"
+            );
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::AxiomName));
+        }
+        assert!(matches!(
+            find_builtin_info(BuiltinId::BuiltinIntervalUniv),
+            Some(BuiltinDescriptor::Sort(BuiltinSort::SortIntervalUniv))
+        ));
     }
 
     /// `LIST`, `NIL` and `CONS`, at the three shapes `coreBuiltins` gives them:
