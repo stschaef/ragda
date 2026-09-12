@@ -822,9 +822,9 @@ fn scope_check(
             import_failures: failures,
         }),
         // Not a gap in the port: this file really is ill-scoped.
-        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
-            Err(Scoped::Rendered(scope_diagnostic(&e).to_string()))
-        }
+        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
+            with_fatal_warnings(inv, &warnings, scope_diagnostic(&e).to_string()),
+        )),
         Err(ScopeError::Unsupported(_, what)) => Err(Scoped::Incomplete(format!(
             "{what} (agda_syntax::translation::concrete_to_abstract)"
         ))),
@@ -834,6 +834,54 @@ fn scope_check(
             why_unresolved(&unresolved, &blameable)
         ))),
     }
+}
+
+/// The warnings that are errors, printed *before* the error, as `agda` does.
+///
+/// `Agda.Main.runTCMPrettyErrors` (`src/full/Agda/Main.hs:461`):
+///
+/// ```haskell
+/// `catchError` \err -> do
+///   s2s <- prettyTCWarnings' =<< getAllWarningsOfTCErr err
+///   s1  <- prettyError err
+///   ANSI.putDocLn $ P.vsep $ s2s ++ [ s1 ]
+/// ```
+///
+/// — every warning accumulated up to the error, then the error.  The port
+/// returned from [`scope_check`] the moment the `ScopeError` was raised, so
+/// the warnings the *nicifier* had already produced were dropped on the floor,
+/// and [`fatal_warnings`] (which would have turned them into the exit-42
+/// diagnostics `errorWarnings` says they are) never ran at all.
+///
+/// Measured on `~/agda/test/Fail`: five goldens — `Issue2862fun1`,
+/// `Issue3448`, `Issue4435-1`, `Issue4435-record`, `Issue5592-safe` — print
+/// `error: [MissingDefinitions]` and *then* `error: [ClashingDefinition]`,
+/// and the port printed only the second.  A lone type signature really is a
+/// `MissingDefinitions`, and the clash really is a clash; upstream reports
+/// both, in that order, and now so does this.
+///
+/// Only the *scope* warnings are gathered here: the lexer's are still handled
+/// by [`fatal_warnings`] on the success path, which is where they were being
+/// handled before and where they can also see [`Checked`].
+#[cfg(feature = "scope")]
+fn with_fatal_warnings(
+    inv: &Invocation,
+    warnings: &[agda_syntax::scope::monad::ScopeWarning],
+    error: String,
+) -> String {
+    let fatal = crate::warnings::fatal(warnings, inv.agda.pragma_options.warn_to_error);
+    if fatal.is_empty() {
+        return error;
+    }
+    let mut out: Vec<String> = fatal
+        .iter()
+        .map(|w| {
+            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
+            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
+        })
+        .collect();
+    out.push(error);
+    out.join("\n\n")
 }
 
 /// One line naming each import that could not be loaded, and why.
