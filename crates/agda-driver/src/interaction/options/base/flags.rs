@@ -388,7 +388,13 @@ fn warning_mode_flag(s: &str) -> Flag<PragmaOptions> {
 }
 fn termination_depth_flag(s: &str) -> Flag<PragmaOptions> {
     match s.parse::<i64>() {
-        Ok(k) if k >= 1 => pragma_ok(move |o| o.termination_depth = super::CutOff::CutOff((k - 1) as i32)),
+        // `terminationDepthFlag`: `--termination-depth=N` is `CutOff (N - 1)`,
+        // and `N >= 1` is exactly what makes the payload non-negative, which is
+        // the invariant `CutOff::new` encodes.
+        Ok(k) if k >= 1 => match super::CutOff::new(k - 1) {
+            Some(c) => pragma_ok(move |o| o.termination_depth = c),
+            None => Rc::new(|_o, _w| Err("argument to termination-depth should be >= 1".to_string())),
+        },
         _ => Rc::new(|_o, _w| Err("argument to termination-depth should be >= 1".to_string())),
     }
 }

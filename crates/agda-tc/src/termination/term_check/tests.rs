@@ -673,6 +673,85 @@ fn without_k_is_refused_rather_than_guessed() {
     assert!(matches!(v, BlockVerdict::CannotDecide(..)), "got {v:?}");
 }
 
+/// `--guardedness` is refused for the same reason, and the reason is
+/// `terSetTarget`.
+///
+/// It is the third option that makes the criterion *accept* more: with it on,
+/// a decrease in the guardedness column alone is evidence of termination.
+/// This port never calls `terSetTarget` (`TermCheck.hs:391-400`), so that
+/// column is computed with `TargetOther` for every definition — see
+/// [`TerminationPolicy::use_guardedness`] for the three places that makes it
+/// disagree with upstream's.  Until the target is set, accepting on that
+/// column would be accepting on evidence this port has not earned.
+#[test]
+fn guardedness_on_is_cannot_decide() {
+    let mut f = fix();
+    let nat = f.nat;
+    let ty = f.arrow(nat, nat);
+    let tel = f.nat_tel(1);
+    let x = f.var(0);
+    let body = f.app(F, &[x]);
+    let p = f.var_pat(0);
+    let pat = f.suc_pat(p);
+    let cl = f.clause(tel, vec![pat], body);
+    f.declare_fun(F, ty, vec![cl]);
+
+    assert!(f.run().accepts());
+
+    let mut policy = TerminationPolicy::from_dialect(f.st.policy());
+    policy.use_guardedness = true;
+    let v = f.run_with(policy);
+    assert!(!v.accepts(), "WRONG ACCEPT under --guardedness: {v:?}");
+    assert!(matches!(v, BlockVerdict::CannotDecide(..)), "got {v:?}");
+}
+
+/// `TerminationPolicy::from_options` reads every option it claims to.
+///
+/// `TCState` carries `PragmaOptions` now, so "the option could not be seen"
+/// has stopped being a reason for anything; this pins that the four the
+/// termination checker cares about are actually read, and in the right
+/// direction.  `--termination-depth` is the one that is *obeyed* rather than
+/// refused, because a cut-off can only ever reject more.
+#[test]
+fn the_policy_reads_the_options() {
+    use crate::monad::options::PragmaOptions;
+    use crate::termination::CutOff;
+
+    let d = crate::dialect::DialectPolicy::agda();
+    let defaults = TerminationPolicy::from_options(d, PragmaOptions::default());
+    assert_eq!(defaults, TerminationPolicy::from_dialect(d));
+    assert!(defaults.enabled);
+    assert!(!defaults.use_guardedness);
+    assert!(!defaults.without_k);
+    assert!(!defaults.sized_types);
+
+    let on = |f: fn(&mut PragmaOptions)| {
+        let mut o = PragmaOptions::default();
+        f(&mut o);
+        TerminationPolicy::from_options(d, o)
+    };
+    assert!(on(|o| o.guardedness = true).use_guardedness);
+    assert!(on(|o| o.without_k = true).without_k);
+    // `--cubical-compatible` implies `--without-K` (`impliedPragmaOptions`),
+    // and `LHS.hs:1601` reads the disjunction.
+    assert!(on(|o| o.cubical_compatible = true).without_k);
+    assert!(on(|o| o.sized_types = true).sized_types);
+    assert!(!on(|o| o.termination_check = false).enabled);
+    assert_eq!(
+        on(|o| o.termination_depth = CutOff::CutOff(7)).cut_off,
+        CutOff::CutOff(7)
+    );
+
+    // Mikan deletes sized types and the guardedness check outright, so a flag
+    // cannot switch either back on.
+    let m = crate::dialect::DialectPolicy::mikan();
+    assert!(!TerminationPolicy::from_options(
+        m,
+        PragmaOptions { sized_types: true, guardedness: true, ..Default::default() }
+    )
+    .sized_types);
+}
+
 /// `NO_TERMINATION_CHECK` gives `NotChecked`, and `NotChecked` is **not**
 /// acceptance.
 ///

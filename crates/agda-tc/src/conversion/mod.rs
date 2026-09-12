@@ -142,15 +142,22 @@ impl CompareDirection {
 
 /// The pragma options the conversion checker reads.
 ///
-/// # What is deferred
+/// # Where these come from
 ///
-/// PORTING.md rule 4 wants the options as a data table transcribed from
-/// Mikan's `deadPragmaOptions`; that table is Wave 4 and `TCState` has no
-/// `PragmaOptions` field yet.  Until it does, the switches that *are*
-/// dialect forks come off [`crate::dialect::DialectPolicy`] (rule 2 — never a
-/// `#[cfg]`, never an `if dialect == Mikan`) and the rest take upstream's
-/// documented defaults, recorded here in one place so that wiring the real
-/// table up later is a one-function change.
+/// [`opts`] projects them out of `TCState`'s
+/// [`PragmaOptions`](crate::monad::options::PragmaOptions), which the driver
+/// sets once from the command line and the file's `{-# OPTIONS #-}` header.
+/// The two switches that are genuine Agda/Mikan *dialect* forks —
+/// `sized_types` and `cubical` — are the conjunction of the option and
+/// [`crate::dialect::DialectPolicy`] (PORTING.md rule 2: never a `#[cfg]`,
+/// never an `if dialect == Mikan`), because Mikan deletes the feature outright
+/// and an option cannot re-enable what the dialect does not have.
+///
+/// This struct stays a separate projection rather than being replaced by
+/// `PragmaOptions` itself: it is the *contract of this module* — the ten
+/// switches the conversion checker is allowed to branch on — and widening it
+/// should be a deliberate edit here rather than a field that appears because
+/// somebody added one to the record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Options {
     /// `--prop`.  Off by default upstream.
@@ -175,21 +182,32 @@ pub struct Options {
     pub double_check: bool,
 }
 
-/// Read the options out of the state's dialect policy.
+/// Read the options out of the state's `PragmaOptions` and dialect policy.
 #[must_use]
 pub fn opts(tc: &Tc<'_>) -> Options {
     let p = tc.st.policy();
+    let o = tc.st.pragma_options();
     Options {
-        prop: false,
-        type_in_type: false,
-        omega_in_omega: false,
-        cumulativity: false,
-        level_universe: false,
-        guarded: false,
-        sized_types: p.sized_types,
-        cubical: p.cubical,
-        first_order: false,
-        double_check: false,
+        prop: o.prop_enabled(),
+        type_in_type: o.type_in_type(),
+        omega_in_omega: o.omega_in_omega,
+        cumulativity: o.cumulativity,
+        level_universe: o.level_universe,
+        guarded: o.guarded,
+        // `DialectPolicy::sized_types` is "does this dialect *have* sized
+        // types" (Agda yes, Mikan deleted them), which is not the same
+        // question as `sizedTypesOption`.  Reading it as the option — which
+        // this function used to do — made `--sized-types` permanently *on*
+        // for Agda, so `equalSort`'s `Inf u 0` predecessor set contained
+        // `SizeUniv` on every run (`Conversion.hs:2018`).  A flag cannot
+        // switch on what the dialect deleted, so the two conjoin.
+        sized_types: o.sized_types && p.sized_types,
+        // Mikan has no non-cubical mode (`DialectPolicy::cubical` is always
+        // `true` there), so here the two *dis*join: Agda is cubical iff the
+        // flag says so.
+        cubical: o.cubical.is_some() || p.cubical,
+        first_order: o.first_order,
+        double_check: o.double_check,
     }
 }
 

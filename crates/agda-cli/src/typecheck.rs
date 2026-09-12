@@ -103,7 +103,68 @@
 
 use agda_syntax::abstract_syntax as a;
 use agda_tc::monad::base::{Tc, TCErr, TCM};
+use agda_tc::monad::options::PragmaOptions;
 use agda_tc::monad::state::TCState;
+
+/* -------------------------------------------------------------------------- */
+/* The options, from the driver's record to the type checker's                */
+/* -------------------------------------------------------------------------- */
+
+/// `agda-driver`'s `PragmaOptions` projected onto `agda-tc`'s.
+///
+/// This is the join in the wire that runs from the command line and the file's
+/// `{-# OPTIONS #-}` header to `TCState::set_pragma_options`, and this crate is
+/// where it has to live: `agda-driver` depends on `agda-tc`, so `agda-tc`
+/// cannot name the driver's record and the driver has no reason to know about
+/// the type checker's. See `agda_tc::monad::options`' deviation note.
+///
+/// Every line is `field: <the driver accessor of the same name>`, and the
+/// accessors are `collapseDefault . _optX` — *not* the raw `WithDefault`, so
+/// `impliedPragmaOptions` (`--cubical` implies `--without-K`, `--erasure`
+/// implies `--erased-matches`, …) has already been applied by
+/// `checkPragmaOptions` by the time this runs. `opt_import_sorts` is the one
+/// accessor that is not a plain collapse (`&& opt_load_primitives`), and it is
+/// not read here.
+#[cfg(feature = "pragma-options")]
+#[must_use]
+pub fn tc_pragma_options(
+    o: &agda_driver::interaction::options::PragmaOptions,
+) -> PragmaOptions {
+    PragmaOptions {
+        prop: o.opt_prop(),
+        two_level: o.opt_two_level(),
+        universe_check: o.opt_universe_check(),
+        omega_in_omega: o.opt_omega_in_omega(),
+        cumulativity: o.opt_cumulativity(),
+        level_universe: o.opt_level_universe(),
+        allow_unsolved: o.opt_allow_unsolved(),
+        positivity_check: o.opt_positivity_check(),
+        termination_check: o.opt_termination_check(),
+        sized_types: o.opt_sized_types(),
+        guardedness: o.opt_guardedness(),
+        termination_depth: o.opt_termination_depth(),
+        without_k: o.opt_without_k(),
+        cubical_compatible: o.opt_cubical_compatible(),
+        // `agda-driver`'s `Cubical` is still a stand-in for
+        // `agda_syntax::common::Cubical` (its `types.rs` deviation note says
+        // so); the two have the same three variants, so this is a rename.
+        // Unlike `CutOff`, repointing it would change the type of an inherent
+        // `option_string` method, which is a separate change.
+        cubical: o.opt_cubical().map(|c| {
+            use agda_driver::interaction::options::Cubical as D;
+            use agda_syntax::common::Cubical as S;
+            match c {
+                D::CWithoutGlue => S::CWithoutGlue,
+                D::CErased => S::CErased,
+                D::CFull => S::CFull,
+            }
+        }),
+        guarded: o.opt_guarded(),
+        first_order: o.opt_first_order(),
+        double_check: o.opt_double_check(),
+        rewriting: o.opt_rewriting(),
+    }
+}
 
 /* -------------------------------------------------------------------------- */
 /* The verdict                                                                */
@@ -144,7 +205,7 @@ pub enum Verdict {
 /// input, which is a difference a golden could see).
 #[allow(dead_code)]
 pub fn check(decls: &[a::Declaration]) -> Verdict {
-    check_keeping_state(decls).0
+    check_keeping_state(decls, PragmaOptions::default()).0
 }
 
 /// As [`check`], but hands back the `TCState` it built.
@@ -160,8 +221,12 @@ pub fn check(decls: &[a::Declaration]) -> Verdict {
 /// because termination and coverage do not run yet.  The state is the
 /// *evidence*, not a licence.
 #[allow(dead_code)] // The interface writer's entry point; see `check`.
-pub fn check_keeping_state(decls: &[a::Declaration]) -> (Verdict, TCState) {
+pub fn check_keeping_state(
+    decls: &[a::Declaration],
+    opts: PragmaOptions,
+) -> (Verdict, TCState) {
     let mut st = TCState::new();
+    st.set_pragma_options(opts);
     // `check_expr` recurses with the source text, and `agda-tc`'s guard is a
     // counter rather than a stack probe, so the budget has to be one the main
     // thread's stack can actually absorb.  8 MiB is the default main-thread
@@ -171,7 +236,7 @@ pub fn check_keeping_state(decls: &[a::Declaration]) -> (Verdict, TCState) {
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, decls)
     };
-    let v = verdict(&mut st, outcome, decls.len());
+    let v = verdict(&mut st, outcome, decls.len(), opts);
     (v, st)
 }
 
@@ -367,8 +432,23 @@ fn seed_one(st: &mut TCState, d: &a::Declaration, seed: &mut Seed) {
 /// an import means the program is wrong rather than that this build is short a
 /// rule; today it overwhelmingly means the latter, and promoting would
 /// manufacture wrong rejections at the rate `seed_decls` skips.
-pub fn check_cone(imported: &[crate::imports::Imported], own: &[a::Declaration]) -> Verdict {
+pub fn check_cone(
+    imported: &[crate::imports::Imported],
+    own: &[a::Declaration],
+    opts: PragmaOptions,
+) -> Verdict {
     let mut st = TCState::new();
+    // The cone is elaborated under **this file's** options, which is a
+    // deviation: upstream every module carries its own `PragmaOptions` and
+    // `checkOptionsCompatible` compares them across an import.  Nothing here
+    // reads an imported module's pragmas at all (`crate::imports` keeps the
+    // scope, not the options), so the alternative would be the *defaults*, and
+    // the defaults are not what the importer was compiled with.  The direction
+    // matters only for the leniency flags, and there this is the conservative
+    // reading: an import checked under `--allow-unsolved-metas` cannot be
+    // certified anyway, because `verdict_in_cone` revokes the certificate for
+    // any cone with a hole in it.
+    st.set_pragma_options(opts);
     st.set_depth_limit(4096);
 
     let mut cone: Vec<ConeEntry> = Vec::with_capacity(imported.len());
@@ -396,7 +476,7 @@ pub fn check_cone(imported: &[crate::imports::Imported], own: &[a::Declaration])
     // The guard promised above is discharged inside `verdict_in_cone`: an
     // uncertified cone revokes the certificate there, so every variant is
     // already decided by the time it returns.
-    verdict_in_cone(&mut st, outcome, own.len(), warnings_before, &cone)
+    verdict_in_cone(&mut st, outcome, own.len(), warnings_before, &cone, opts)
 }
 
 /// One line of English for why an imported module's check stopped.
@@ -418,8 +498,9 @@ fn verdict_in_cone(
     n_decls: usize,
     warnings_before: usize,
     cone: &[ConeEntry],
+    opts: PragmaOptions,
 ) -> Verdict {
-    let v = verdict_with(st, outcome, n_decls, warnings_before);
+    let v = verdict_with(st, outcome, n_decls, warnings_before, opts);
     let detail = match v {
         Verdict::Unsupported(d) => d,
         // **An uncertified cone revokes the certificate.**  A certificate says
@@ -508,8 +589,8 @@ impl Driverless {
 }
 
 #[allow(dead_code)] // Reached through `check_keeping_state`; see `check`.
-fn verdict(st: &mut TCState, outcome: TCM<()>, n_decls: usize) -> Verdict {
-    verdict_with(st, outcome, n_decls, 0)
+fn verdict(st: &mut TCState, outcome: TCM<()>, n_decls: usize, opts: PragmaOptions) -> Verdict {
+    verdict_with(st, outcome, n_decls, 0, opts)
 }
 
 /// [`verdict`], with the warning count that was already in `st` before this
@@ -523,6 +604,7 @@ fn verdict_with(
     outcome: TCM<()>,
     n_decls: usize,
     _warnings_before: usize,
+    opts: PragmaOptions,
 ) -> Verdict {
     let err = match outcome {
         Ok(()) => {
@@ -531,7 +613,7 @@ fn verdict_with(
             // `errorWarnings` covers have positive evidence behind them.  See
             // the module documentation, and the 64 `test/Fail` cases the
             // previous "nothing objected" arm accepted.
-            return match audit::audit(st).certify() {
+            return match audit::audit(st, opts).certify() {
                 Ok(cert) => Verdict::Checked(cert),
                 Err(missing) => Verdict::Unsupported(
                     Driverless {
@@ -1011,7 +1093,7 @@ mod audit {
     /// it goes: a solved meta standing in the middle of a body hides every
     /// name underneath it, and reading past one would be exactly the blind
     /// spot this audit exists to close.
-    pub fn audit(st: &mut TCState) -> Ledger {
+    pub fn audit(st: &mut TCState, opts: super::PragmaOptions) -> Ledger {
         // The whole signature, or nothing.  `definitions()` skips
         // `DefSlot::Undecoded`, and auditing a signature with a slot we never
         // looked inside would be an audit with a hole in it.
@@ -1026,7 +1108,7 @@ mod audit {
                     .to_owned(),
             )
         } else {
-            any_abstract(st)
+            any_abstract(st).or_else(|| any_instance_meta(st))
         };
         if let Some(why) = precondition {
             return Ledger {
@@ -1040,7 +1122,7 @@ mod audit {
         }
 
         Ledger {
-            solved_metas: solved_metas(st),
+            solved_metas: solved_metas(st, opts),
             positivity: positivity(st),
             data_universe: data_universe(st),
             coverage: coverage(st),
@@ -1122,6 +1204,52 @@ mod audit {
         })
     }
 
+    /// Did this module create an **instance** metavariable?
+    ///
+    /// `TypeChecking/InstanceArguments.hs`'s `findInstance` is not ported, and
+    /// `constraints::solve_constraint` says so by refusing the `FindInstance`
+    /// constraint. That refusal is not enough on its own, because it only
+    /// fires if the constraint is still there to be dispatched — and an
+    /// instance meta can be **solved by unification** before the awake queue is
+    /// drained, at which point nothing is left to refuse and the module checks
+    /// clean.
+    ///
+    /// Upstream does not let that happen. `newInstanceMetaCtx`
+    /// (`MetaVars.hs:265`) files the constraint with `addAwakeConstraint
+    /// alwaysUnblock`, and `findInstance m Nothing`
+    /// (`InstanceArguments.hs:386`) runs `initialInstanceCandidates` **before**
+    /// it ever asks whether `m` is instantiated — `findInstance'`'s
+    /// `isInstantiatedMeta` check is one level further in. So
+    /// `initialInstanceCandidates` runs for every instance meta, and it is what
+    /// raises `InvalidInstanceHeadType` (`InstanceArguments.hs:80`).
+    ///
+    /// `test/Fail/Issue1003.agda` is exactly that: the instance argument of
+    /// `typeof : ∀ {{T : Set}} → T → Set` *is* solvable by unification, and its
+    /// comment says in so many words that it must not be — Agda rejects it with
+    /// `[InvalidInstanceHeadType]`. This port has no `getOutputTypeName`, so
+    /// the only honest answer is that a module which used an instance argument
+    /// has not been checked.
+    ///
+    /// Read off the meta store rather than the constraint queue for the same
+    /// reason `any_abstract` is read off the signature: the evidence must
+    /// survive the thing that would otherwise erase it.
+    fn any_instance_meta(st: &TCState) -> Option<String> {
+        use agda_tc::monad::base::MetaKind;
+        (0..st.meta_count()).find_map(|i| {
+            let m = agda_syntax::common::MetaId::new(
+                i as u64,
+                agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+            );
+            // One short line: the `precondition` mechanism repeats it once per
+            // ledger row, and a census buckets on the head of the reason.
+            (st.meta(m).kind == MetaKind::Instance).then(|| {
+                "an instance meta was created and InstanceArguments.hs's \
+                 initialInstanceCandidates is not ported"
+                    .to_owned()
+            })
+        })
+    }
+
     /* ---------------------------------------------------------------------- */
     /* 1. checkSolvedMetas                                                    */
     /* ---------------------------------------------------------------------- */
@@ -1136,9 +1264,49 @@ mod audit {
     /// `[UnsolvedMetaVariables]`.  So the success arm cannot inherit that
     /// warning — it has to insist on the thing upstream insists on, which is
     /// what this does.  A file that needs `--allow-unsolved-metas` is
-    /// therefore `Unsupported` here rather than accepted, which is the
-    /// over-rejecting direction.
-    fn solved_metas(st: &TCState) -> Result<Discharge, String> {
+    /// therefore `Unsupported` here rather than accepted **unless the file
+    /// asked for it**; see the next section.
+    ///
+    /// # `--allow-unsolved-metas`, and exactly how far it goes
+    ///
+    /// This is a leniency flag: honouring it means accepting programs that are
+    /// otherwise rejected, so it is honoured only in the shape upstream gives
+    /// it, and that shape is a *warning-set* change, not a check that stops
+    /// running.  Three upstream facts, in the order they apply:
+    ///
+    /// 1. `checkPragmaOptions` (`Options/Base.hs:816`) ends with
+    ///    `conformWarningsToOption unsolvedWarnings (not . optAllowUnsolved)`.
+    ///    With the flag on, the three names in `unsolvedWarnings`
+    ///    (`Options/Warnings.hs:156`) — `UnsolvedMetaVariables_`,
+    ///    `UnsolvedInteractionMetas_`, `UnsolvedConstraints_` — are *removed*
+    ///    from `optWarningMode`'s set. Those three and no others.
+    /// 2. The metas are still found and still turned into warnings:
+    ///    `getAllUnsolvedWarnings` runs unconditionally, and
+    ///    `createInterface` uses `getAllWarningsPreserving unsolvedWarnings`
+    ///    (`Imports.hs:1609`) so they survive into `miWarnings` even with the
+    ///    flag on — which is why **no interface is written** for a file with
+    ///    unsolved metas whether or not the flag was given.
+    /// 3. What the flag changes is the last step: `Main.hs:349` calls
+    ///    `raiseNonFatalErrors`, whose `applyFlagsToTCWarnings` is
+    ///    `applyFlagsToTCWarningsPreserving Set.empty` — it keeps only what is
+    ///    in `optWarningMode`'s set. The three names are not in it, so nothing
+    ///    is left to raise and the run exits 0.
+    ///
+    /// So: still tracked, still counted, still reported by this row's message,
+    /// but not fatal. This function reproduces (1) and (3) — it is the one
+    /// place the verdict is decided — and what it must *not* do is skip the
+    /// count, because the count is what (2) preserves. Nothing about the
+    /// check changes when the flag is absent: the `Err` arms below are
+    /// verbatim what they were.
+    ///
+    /// The four other rows are untouched. `--allow-unsolved-metas` removes
+    /// three warning names and only those; `CoverageIssue_`,
+    /// `NotStrictlyPositive_`, `TerminationIssue_` and
+    /// `ConstructorDoesNotFitInData_` stay in `errorWarnings` and stay fatal,
+    /// which is why `unsafePragmaOptions` lists this flag separately from
+    /// `--allow-incomplete-matches`, `--no-positivity-check` and
+    /// `--no-termination-check`.
+    fn solved_metas(st: &TCState, opts: super::PragmaOptions) -> Result<Discharge, String> {
         let mut open = 0usize;
         for i in 0..st.meta_count() {
             let m = agda_syntax::common::MetaId::new(
@@ -1152,6 +1320,22 @@ mod audit {
                 | MetaInstantiation::PostponedTypeCheckingProblem(_) => open += 1,
             }
         }
+        let live = st
+            .sleeping_constraints()
+            .filter(|c| st.constraint_is_live(*c))
+            .count();
+        // Step (3) of the note above: with `--allow-unsolved-metas` the three
+        // `unsolvedWarnings` names are not in the warning set, so
+        // `raiseNonFatalErrors` has nothing to raise.  The count above still
+        // ran; only its verdict changes, and only for these two conditions.
+        if opts.allow_unsolved && (open > 0 || live > 0) {
+            return Ok(Discharge::Ran(
+                "--allow-unsolved-metas: the unsolved metavariables and \
+                 constraints were found and counted, and checkPragmaOptions \
+                 has removed unsolvedWarnings from the warning set, so \
+                 raiseNonFatalErrors has nothing to raise",
+            ));
+        }
         if open > 0 {
             return Err(format!(
                 "{open} of the {} metavariable(s) are still unsolved; `agda` \
@@ -1159,10 +1343,6 @@ mod audit {
                 st.meta_count()
             ));
         }
-        let live = st
-            .sleeping_constraints()
-            .filter(|c| st.constraint_is_live(*c))
-            .count();
         if live > 0 {
             return Err(format!(
                 "{live} constraint(s) were never solved; `agda` reports \
@@ -1901,6 +2081,7 @@ mod audit {
 #[cfg(test)]
 mod tests {
     use super::audit::{self, Discharge, Ledger};
+    use super::PragmaOptions;
 
     fn full() -> Ledger {
         Ledger {
@@ -1999,9 +2180,184 @@ mod tests {
     #[test]
     fn an_empty_signature_audits_to_a_complete_ledger() {
         let mut st = agda_tc::monad::state::TCState::new();
-        let c = audit::audit(&mut st)
+        let c = audit::audit(&mut st, Default::default())
             .certify()
             .expect("an empty signature discharges every pass");
         assert_eq!(c.rows().len(), 6);
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* The wire                                                               */
+    /* ---------------------------------------------------------------------- */
+
+    /// Parse a command line's worth of pragma options the way the driver does.
+    #[cfg(feature = "pragma-options")]
+    fn parsed(words: &[&str]) -> PragmaOptions {
+        use agda_driver::interaction::options::{parse_pragma_options, CommandLineOptions};
+        let ws: Vec<String> = words.iter().map(|s| (*s).to_owned()).collect();
+        let (r, _) = parse_pragma_options(&ws, &CommandLineOptions::default());
+        super::tc_pragma_options(&r.expect("the driver knows these flags"))
+    }
+
+    /// **Every field `agda-tc` reads is actually wired to the flag that sets
+    /// it, in both polarities.**
+    ///
+    /// This is what keeps `agda_tc::monad::options::PragmaOptions` honest
+    /// about being a *projection* of the driver's record rather than a second
+    /// copy of it that drifts.  A field that stops being filled in — or that
+    /// is filled from the wrong accessor, which is the failure a field-by-field
+    /// transcription invites — fails here rather than silently reverting the
+    /// option to its default, which is exactly how `conversion::opts` came to
+    /// hard-code eight switches to `false`.
+    ///
+    /// The defaults are checked too, because "the flag works" and "the absence
+    /// of the flag leaves the default" are different claims and the second is
+    /// the one that stops a leniency becoming global.
+    #[cfg(feature = "pragma-options")]
+    #[test]
+    fn every_field_comes_from_the_driver_accessor() {
+        let d = parsed(&[]);
+        assert_eq!(d, PragmaOptions::default(), "no flags must be the defaults");
+
+        assert!(parsed(&["--prop"]).prop && !d.prop);
+        assert!(parsed(&["--two-level"]).two_level && !d.two_level);
+        // `--type-in-type` switches `_optUniverseCheck` *off*; the accessor is
+        // the positive one and `type_in_type()` is its negation.
+        assert!(!parsed(&["--type-in-type"]).universe_check && d.universe_check);
+        assert!(parsed(&["--type-in-type"]).type_in_type() && !d.type_in_type());
+        assert!(parsed(&["--omega-in-omega"]).omega_in_omega && !d.omega_in_omega);
+        assert!(parsed(&["--cumulativity"]).cumulativity && !d.cumulativity);
+        assert!(parsed(&["--level-universe"]).level_universe && !d.level_universe);
+        assert!(parsed(&["--allow-unsolved-metas"]).allow_unsolved && !d.allow_unsolved);
+        assert!(!parsed(&["--no-positivity-check"]).positivity_check && d.positivity_check);
+        assert!(!parsed(&["--no-termination-check"]).termination_check && d.termination_check);
+        assert!(parsed(&["--sized-types"]).sized_types && !d.sized_types);
+        assert!(parsed(&["--guardedness"]).guardedness && !d.guardedness);
+        assert!(parsed(&["--without-K"]).without_k && !d.without_k);
+        assert!(parsed(&["--cubical-compatible"]).cubical_compatible && !d.cubical_compatible);
+        assert!(parsed(&["--guarded"]).guarded && !d.guarded);
+        assert!(parsed(&["--lossy-unification"]).first_order && !d.first_order);
+        assert!(parsed(&["--double-check"]).double_check && !d.double_check);
+        assert!(parsed(&["--rewriting"]).rewriting && !d.rewriting);
+
+        // `--termination-depth=N` is `CutOff (N - 1)`, and the two `CutOff`
+        // types are now one type, so this is the value the termination
+        // checker's `TerEnv` takes.
+        assert_eq!(
+            parsed(&["--termination-depth=4"]).termination_depth,
+            agda_tc::termination::CutOff::CutOff(3)
+        );
+
+        // `impliedPragmaOptions`: `--cubical` implies `--without-K` and
+        // `--cubical-compatible`, so this also checks that the accessors are
+        // the collapsed ones and not the raw `WithDefault`s.
+        let c = parsed(&["--cubical"]);
+        assert!(c.cubical.is_some());
+        assert!(c.without_k, "--cubical implies --without-K");
+        assert!(c.two_level_enabled(), "--cubical implies isTwoLevelEnabled");
+    }
+
+    /// A `TCState` whose only content is one uninstantiated metavariable.
+    fn state_with_one_open_meta() -> agda_tc::monad::state::TCState {
+        use agda_syntax::top_level_module_name::ModuleNameHash;
+        use agda_tc::monad::base::{
+            Frozen, Judgement, MetaAuxId, MetaInfo, MetaInstantiation, MetaKind, MetaVariable,
+            RangeId, ScopeId,
+        };
+        use agda_tc::monad::{CheckpointId, ContextId};
+        use agda_tc::syntax_internal::{Tier, Type, Univ};
+        use agda_tc::telescope::Teletype;
+
+        let mut st = agda_tc::monad::state::TCState::new();
+        let ty = {
+            let l = st.terms.closed_level(Tier::Persistent, 0);
+            let sort = st.terms.univ_sort(Tier::Persistent, Univ::UType, l);
+            let term = st.terms.sort_term(Tier::Persistent, sort);
+            Type { sort, term }
+        };
+        st.new_meta(
+            ModuleNameHash::default(),
+            MetaVariable {
+                info: MetaInfo {
+                    context: ContextId::default(),
+                    checkpoint: CheckpointId::ROOT,
+                    scope: ScopeId::default(),
+                    range: RangeId::default(),
+                    modality: agda_syntax::common::default_modality(),
+                    generalizable: false,
+                },
+                judgement: Judgement::IsSort { ty: Teletype::plain(ty) },
+                instantiation: MetaInstantiation::OpenMeta(MetaKind::Normal),
+                priority: 0,
+                frozen: Frozen::Instantiable,
+                kind: MetaKind::Normal,
+                twin: None,
+                aux: MetaAuxId::NONE,
+            },
+        );
+        st
+    }
+
+    /// An unsolved metavariable refuses the module — **unless**
+    /// `--allow-unsolved-metas` was given, in which case it does not.
+    ///
+    /// The default half is the one that must not regress: the leniency lives
+    /// inside the option read, so with the flag absent nothing about the check
+    /// changes.  See `solved_metas`' comment for the three upstream steps.
+    #[test]
+    fn an_unsolved_meta_refuses_unless_the_flag_asks_otherwise() {
+        let mut st = state_with_one_open_meta();
+        assert_eq!(st.open_metas().count(), 1);
+
+        let why = match audit::audit(&mut st, PragmaOptions::default()).certify() {
+            Err(why) => why,
+            Ok(_) => panic!("an unsolved meta must refuse by default"),
+        };
+        assert!(why.contains("checkSolvedMetas"), "{why}");
+        assert!(why.contains("UnsolvedMetaVariables"), "{why}");
+
+        let lenient = PragmaOptions { allow_unsolved: true, ..Default::default() };
+        let cert = audit::audit(&mut st, lenient)
+            .certify()
+            .expect("--allow-unsolved-metas must discharge the metas row");
+        // Still six rows: the flag changes a verdict, not the shape of the
+        // audit, and the row it changes still says what happened.
+        assert_eq!(cert.rows().len(), 6);
+        assert!(
+            cert.rows().iter().any(|r| r.contains("--allow-unsolved-metas")),
+            "the certificate must record why the row was discharged: {:?}",
+            cert.rows()
+        );
+
+        // The meta is still there and still open.  Upstream keeps it too
+        // (`getAllWarningsPreserving unsolvedWarnings`), which is why it never
+        // writes an interface for such a file; "allow" is not "ignore".
+        assert_eq!(st.open_metas().count(), 1);
+    }
+
+    /// `--allow-unsolved-metas` forgives the metas row **and nothing else**.
+    ///
+    /// Upstream removes exactly the three names in `unsolvedWarnings` from the
+    /// warning set, so `CoverageIssue_`, `NotStrictlyPositive_`,
+    /// `TerminationIssue_` and `ConstructorDoesNotFitInData_` stay in
+    /// `errorWarnings` and stay fatal.
+    #[test]
+    fn allow_unsolved_metas_forgives_only_the_metas_row() {
+        let lenient = PragmaOptions { allow_unsolved: true, ..Default::default() };
+        for i in 1..6 {
+            let mut st = state_with_one_open_meta();
+            let mut l = audit::audit(&mut st, lenient);
+            match i {
+                1 => l.positivity = Err("x".to_owned()),
+                2 => l.data_universe = Err("x".to_owned()),
+                3 => l.termination = Err("x".to_owned()),
+                4 => l.coverage = Err("x".to_owned()),
+                _ => l.confluence = Err("x".to_owned()),
+            }
+            assert!(
+                l.certify().is_err(),
+                "row {i} must still refuse under --allow-unsolved-metas"
+            );
+        }
     }
 }

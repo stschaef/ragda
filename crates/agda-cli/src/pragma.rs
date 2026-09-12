@@ -61,6 +61,41 @@ pub struct FileOptions {
     /// How many `OPTIONS` pragmas were read.  Zero means the file said
     /// nothing and nothing here applies.
     pub count: usize,
+    /// **The whole record**, after the command line and then the file's
+    /// pragmas, as `checkPragmaOptions` left it.
+    ///
+    /// [`FileOptions::safe`] and [`FileOptions::warn_to_error`] are two fields
+    /// of this and are kept as their own for the callers that only want them.
+    /// Everything else the type checker reads comes off here, through
+    /// [`crate::typecheck::tc_pragma_options`] — this is the near end of the
+    /// wire that ends at `TCState::set_pragma_options`.
+    ///
+    /// It is populated even when `count` is 0, because the *command line* can
+    /// carry pragma options with no pragma in the file at all (every `.flags`
+    /// file in `~/agda/test` is exactly that).
+    pub pragma_options: agda_driver::interaction::options::PragmaOptions,
+    /// Words of an `OPTIONS` pragma that reached **neither** table: they are
+    /// not in [`FileOptions::pragma_options`] and they are not in
+    /// [`FileOptions::unhonoured`], so nothing downstream can tell they were
+    /// asked for.
+    ///
+    /// Three ways in, and all three are real:
+    ///
+    /// * a word `crate::options::lookup_long` does not know but
+    ///   `agda-driver`'s table does (`--erased-quotients` was one until this
+    ///   crate's table caught up);
+    /// * a word that is not a `--long` option at all — `-W SomeWarning` in a
+    ///   pragma is legal Agda and [`unhonoured`] cannot see it, because it
+    ///   matches on the `--` prefix;
+    /// * a pragma the driver's parser rejected as `Unrecognized option`,
+    ///   which makes this module fall back to reading two fields off the raw
+    ///   words and drop the rest of the record.
+    ///
+    /// A run whose pragma put a word in here did *not* do everything it was
+    /// asked to, so `crate::pipeline::certifiable` refuses it. It does not
+    /// stop the run: the file may still be rejected for a real reason, and
+    /// turning that into exit 86 would lose a verdict rather than gain one.
+    pub dropped: Vec<String>,
 }
 
 /// Read every top-level `{-# OPTIONS #-}` pragma of a parsed module.
@@ -83,12 +118,37 @@ pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
     // Seed from the command line, so that `ragda --safe` plus a pragma
     // compose the way `setPragmaOptions` composes them: the pragma is applied
     // *on top of* `optPragmaOptions`, not instead of it.
+    //
+    // The command line is replayed through the *same* parser the pragma goes
+    // through, rather than being transcribed field by field.  Two reasons, and
+    // the second is the one that matters:
+    //
+    //   * `checkPragmaOptions`' coherence checks and `impliedPragmaOptions`
+    //     (`--cubical` implies `--without-K` and `--two-level`, and so on) then
+    //     apply to a `.flags` file exactly as they apply to a pragma, which is
+    //     what upstream does — `runAgdaWithOptions` appends `words flags` to
+    //     the driver's argv and the whole lot goes through `parseStandardOptions`.
+    //   * every one of the 263 option-gated `test/Succeed` cases carries its
+    //     options in one place or the other, and several carry them in both.
+    //
+    // A word `agda-driver`'s table does not know is dropped: its table is
+    // incomplete in ways `crate::options`' is not (see the module header), so
+    // an `Unrecognized` from it is evidence about the table.  `crate::options`
+    // has already decided legality by the time `apply` recorded the word.
     let mut base = CommandLineOptions::default();
+    let cli_words = command_line_pragma_words(&inv.ragda.option_words);
+    if !cli_words.is_empty() {
+        if let (Ok(opts), _) = parse_pragma_options(&cli_words, &base) {
+            base.pragma_options = opts;
+        }
+    }
     if inv.agda.pragma_options.safe {
         base.pragma_options.safe = WithDefault::Value(true);
     }
-    out.safe = inv.agda.pragma_options.safe;
-    out.warn_to_error = inv.agda.pragma_options.warn_to_error;
+    out.safe = inv.agda.pragma_options.safe || base.pragma_options.opt_safe();
+    out.warn_to_error =
+        inv.agda.pragma_options.warn_to_error || base.pragma_options.warning_mode.warn_to_error;
+    out.pragma_options = base.pragma_options.clone();
 
     for p in m.pragmas.iter() {
         let Pragma::OptionsPragma(range, words) = p else {
@@ -99,7 +159,14 @@ pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
         // 1. Does the option exist, and has it been removed?  This crate's
         //    table is the authority; see the module documentation.
         for w in words.iter() {
-            if let Some(body) = w.strip_prefix("--") {
+            let Some(body) = w.strip_prefix("--") else {
+                // Not a long option, so neither [`unhonoured`] below nor
+                // `crate::options` will ever see it.  `-W SomeWarning` in a
+                // pragma is the case that matters and it is legal Agda.
+                out.dropped.push(w.clone());
+                continue;
+            };
+            {
                 let name = body.split('=').next().unwrap_or(body);
                 match crate::options::lookup_long(name) {
                     // Unrecognised only if *neither* table has heard of it.
@@ -115,7 +182,10 @@ pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
                             crate::options::unrecognized_message(w),
                         ))
                     }
-                    None => {}
+                    // Known to `agda-driver` and not to us: `parse_pragma_options`
+                    // will apply it, but `unhonoured` cannot classify it, so
+                    // this run cannot claim to have obeyed it.
+                    None => out.dropped.push(w.clone()),
                     Some(f) => {
                         if let Effect::Removed(remark) = f.effect {
                             return Err(Diagnostic::new(
@@ -136,13 +206,18 @@ pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
         let (result, _warnings) = parse_pragma_options(words, &base);
         match result {
             Ok(opts) => {
-                out.safe = opts.safe.collapse();
+                out.safe = opts.opt_safe();
                 out.warn_to_error = opts.warning_mode.warn_to_error;
                 base.pragma_options = opts;
+                out.pragma_options = base.pragma_options.clone();
             }
             Err(e) if e.starts_with("Unrecognized option") => {
                 // The driver's table does not have every name ours does, so
                 // fall back to reading the two fields we need off the words.
+                // The *record* is not updated at all in this arm, so every
+                // word of this pragma is dropped as far as the type checker
+                // is concerned, whatever `crate::options` made of it.
+                out.dropped.extend(words.iter().cloned());
                 for w in words.iter() {
                     match w.as_str() {
                         "--safe" => out.safe = true,
@@ -225,11 +300,35 @@ fn unhonoured(word: &str, range: &Range) -> Option<Unhonoured> {
         Effect::Renamed(_) | Effect::Removed(_) => Some(Unhonoured {
             flag: format!("{word} (in an OPTIONS pragma at {})", pretty_range(range)),
             stage: crate::pipeline::Stage::TypeCheck,
-            detail: "the option is accepted and recorded but there is no type \
-                     checker to obey it",
+            detail: "the option is accepted and recorded in TCState's \
+                     PragmaOptions, but this build does not implement what it \
+                     switches on",
         }),
         Effect::Honoured | Effect::Vacuous(_) => None,
     }
+}
+
+/// The command-line words that are *pragma* options, in order.
+///
+/// [`crate::options::RagdaOptions::option_words`] holds every long-form word
+/// the command line carried; `agda-driver`'s `pragmaOptions()` table is the
+/// authority on which of them `parsePragmaOptions` can take, and anything else
+/// (`-i`, `--library`, `--dump-cst`) would be a `Bad option in pragma` error.
+/// So the list is filtered against that table, by name, before it is replayed.
+fn command_line_pragma_words(words: &[String]) -> Vec<String> {
+    use agda_driver::interaction::options::pragma_options;
+    let table = pragma_options();
+    words
+        .iter()
+        .filter(|w| {
+            let Some(body) = w.strip_prefix("--") else {
+                return false;
+            };
+            let name = body.split('=').next().unwrap_or(body);
+            table.iter().any(|o| o.long.iter().any(|l| *l == name))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Is `name` one of the options `agda-driver`'s `deadPragmaOptions ++

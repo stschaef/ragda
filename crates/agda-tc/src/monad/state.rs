@@ -45,6 +45,7 @@ use crate::monad::base::{
 use crate::compiled_clause::CompiledClauses;
 use crate::dialect::DialectPolicy;
 use crate::monad::context::{Checkpoints, ContextTable};
+use crate::monad::options::PragmaOptions;
 use crate::positivity::occurrence::Occurrence;
 use crate::syntax_internal::{
     Blocker, Clause, Persistent, QNameId, Telescope, TermId, Terms, Type, WakeUp,
@@ -1251,6 +1252,26 @@ pub struct TCState {
     /// *not* scattered `if dialect == Mikan` tests."  This is that struct's
     /// home.  It is `Copy` and read-only after construction.
     policy: DialectPolicy,
+
+    /// `stPragmaOptions`: the file's options, after `checkPragmaOptions`.
+    ///
+    /// Upstream this is a journaled `Lens' TCState PragmaOptions`, because
+    /// `withPragmaOptions` and the `OPTIONS`-in-a-module machinery restore it.
+    /// Here it lives with the configuration and is set once, by the driver,
+    /// before any declaration is checked — the two things that would change it
+    /// mid-run (`setPragmaOptions` from a nested module's `OPTIONS` pragma, and
+    /// `Rules/Decl.hs`'s `{-# OPTIONS #-}` handling) are both unported, and
+    /// `agda-cli` reads the pragmas off the *module header*, which upstream
+    /// also does before checking starts.  When a mid-run setter lands it has to
+    /// become journaled; [`TCState::set_pragma_options`] is the one writer, so
+    /// that is a local change.
+    ///
+    /// Before this field existed, `conversion::opts` hard-coded `prop`,
+    /// `type_in_type`, `omega_in_omega`, `cumulativity`, `level_universe`,
+    /// `guarded`, `first_order` and `double_check` to `false`, and
+    /// `TerminationPolicy` could read neither `--guardedness` nor
+    /// `--termination-depth`.
+    pragma_options: PragmaOptions,
 }
 
 type StateFlagKey = u8;
@@ -1327,6 +1348,7 @@ impl TCState {
             builtins: crate::monad::builtin::BuiltinThings::new(),
             cubical: CubicalNames::default(),
             policy: DialectPolicy::agda(),
+            pragma_options: PragmaOptions::default(),
         }
     }
 
@@ -1548,6 +1570,31 @@ impl TCState {
             policy,
             ..TCState::new()
         }
+    }
+
+    /// `pragmaOptions = useTC stPragmaOptions`
+    /// (`TypeChecking/Monad/Options.hs`).
+    ///
+    /// Every option-dependent branch in this crate goes through here.  Read a
+    /// *named* field or one of [`PragmaOptions`]' derived predicates
+    /// (`type_in_type`, `prop_enabled`, …); do not re-derive one at the call
+    /// site, for the same reason [`TCState::policy`] says not to.
+    #[inline]
+    #[must_use]
+    pub fn pragma_options(&self) -> PragmaOptions {
+        self.pragma_options
+    }
+
+    /// `setPragmaOptions`, restricted to the once-per-run use the driver makes
+    /// of it.
+    ///
+    /// The **only** writer of [`TCState::pragma_options`]; see that field's
+    /// note on why it is not journaled.  Call it before the first declaration
+    /// is checked: nothing invalidates the reduce cache on an option change,
+    /// because upstream has nothing to invalidate either (the options are
+    /// fixed for the file by the time `checkDecls` runs).
+    pub fn set_pragma_options(&mut self, opts: PragmaOptions) {
+        self.pragma_options = opts;
     }
 
     /// §4.6's cache generation.  A cached reduction or conversion result is
