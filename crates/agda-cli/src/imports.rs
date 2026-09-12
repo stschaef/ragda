@@ -486,11 +486,20 @@ mod tests {
         );
         assert!(!imported[0].decls.is_empty());
 
+        // This fixture's cone checks completely, so since the success arm
+        // landed it *certifies* — which is a stronger demonstration of the
+        // property under test than the `Unsupported` line this originally
+        // asserted. Either outcome proves the import reached the signature;
+        // only a rejection, or a complaint about a missing definition, would
+        // falsify it.
         let why = match crate::typecheck::check_cone(&imported, &info.decls) {
             crate::typecheck::Verdict::Unsupported(why) => why,
             crate::typecheck::Verdict::Error { name, .. } => {
                 panic!("rejected as [{name}]")
             }
+            // Certified. `Lib.A` and `Lib.a` must have been in the signature
+            // for this module to have checked at all, which is the whole point.
+            crate::typecheck::Verdict::Checked(_) => return,
         };
         // The whole point.  Before this change the line said
         // "…has no definition in the signature: Lib.A".
@@ -550,6 +559,11 @@ mod tests {
         let why = match crate::typecheck::check_cone(&imported, &info.decls) {
             crate::typecheck::Verdict::Unsupported(why) => why,
             crate::typecheck::Verdict::Error { name, .. } => panic!("rejected as [{name}]"),
+            // Cannot happen: this fixture's cone has a skipped declaration, and an
+            // uncertified cone revokes the certificate. See `check_cone`.
+            crate::typecheck::Verdict::Checked(_) => {
+                panic!("certified against an uncertified import cone")
+            }
         };
         // `Inner.A` and `C`: the parameterised module cost itself and nothing
         // else.  `Inner.A` is the one that matters — it is two `Section`s deep

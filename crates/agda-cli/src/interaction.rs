@@ -17,18 +17,20 @@
 //! |---|---|---|
 //! | `Failed { text }` | `Rejected` | Agda's own diagnostic in `*Error*` |
 //! | `Unsupported { stage, detail }` | `Undecided` | "not implemented in this port", naming the stage |
-//! | `Ok { .. }` | `Undecided` | ditto (unreachable: see below) |
+//! | `Ok { .. }` | `Undecided` | ditto (see below) |
 //!
 //! There is no fourth row, and that is the whole design.  `crate::typecheck`
-//! has **no success arm** — a clean `Ok(())` out of `agda_tc` becomes
-//! `Verdict::Unsupported`, because termination, coverage and confluence
-//! checking do not run, so "the elaborator raised nothing" is not "the file is
-//! correct".  Consequently `pipeline::run` cannot return `Ok` for a real load
-//! (`Ok` is reachable only from the `--dump-...` modes, which no interactive
-//! command sets), and `Cmd_load` can never answer
-//! `(agda2-status-action "Checked")` with an empty goal list.  That answer
-//! would tell the user their file has no holes and no errors when in truth we
-//! did not look, which is the single worst thing this protocol can say.
+//! *does* now have a success arm — [`crate::typecheck::Verdict::Checked`],
+//! carrying a certificate that all six post-passes `errorWarnings` covers are
+//! discharged — but it changes nothing here, deliberately.  `Cmd_load` still
+//! never answers `(agda2-status-action "Checked")` with a goal list, because
+//! a goal list is not what the certificate certifies: the arm's
+//! `checkSolvedMetas` row insists that **every meta is solved**, so the only
+//! goal list it could license is the empty one, and answering "no holes"
+//! through a protocol whose highlighting, `agda2-goals-action` and
+//! interaction-point numbering are all unported would be a wrong accept
+//! dressed as a right one.  `Undecided` says "this port did not answer", which
+//! is true of the protocol even when it is no longer true of the checker.
 //!
 //! # Why this does not use `typecheck::check_keeping_state`
 //!
@@ -43,8 +45,10 @@
 //! ones it did.  A goal list drawn from it would be *short*, not empty, which
 //! is worse still — an editor would show the user three holes when their file
 //! has nine, and they would believe the other six were solved.  So `Cmd_load`
-//! goes through `pipeline::run`, which returns a `Verdict` and no state, and
-//! the day this changes is the day `check_decls` gets a success arm.
+//! goes through `pipeline::run`, which returns an `Outcome` and no state.
+//! That stays true now that the success arm exists: a `Checked` verdict says
+//! the *module* is sound, not that this file's interaction points have been
+//! enumerated, and the two are different claims.
 
 use agda_driver::interaction::agda_top;
 use agda_driver::interaction::interaction_top::{FileLoader, LoadResult, Session};
