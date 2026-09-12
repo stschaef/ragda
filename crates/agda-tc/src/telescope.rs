@@ -258,19 +258,36 @@ pub fn tele_view_up_to(terms: &mut Terms, n: usize, mut t: Type) -> (Telescope, 
 /// `flattenTel`: the telescope's domains, each raised into the *full*
 /// telescope's context rather than its own prefix.
 ///
-/// Upstream:
+/// Upstream — note that `loop` *starts* at `size tel`, so entry `j` is raised
+/// by `n - j` and the innermost entry by 1, not 0:
 ///
 /// ```haskell
-/// flattenTel EmptyTel = []
-/// flattenTel (ExtendTel a tel) = raise (size tel) a : flattenTel (unAbs tel)
+/// flattenTel tel = loop (size tel) tel
+///   where
+///     loop ix EmptyTel = []
+///     loop ix (ExtendTel a (Abs _ tel)) = raise ix a : loop (ix - 1) tel
+///     loop ix (ExtendTel a (NoAbs _ tel)) = raise ix a : loop ix tel
 /// ```
+///
+/// The off-by-one matters: entry `j`'s domain is stated in the context of
+/// entries `0..j-1`, which has `j` variables, and the full telescope has `n`,
+/// so the shift is `n - j`.  For `(A : Set) (x : A)` that is `[Set, var 1]` —
+/// `x`'s type is `A`, which is variable *1* once `x` itself is bound.
+///
+/// # Deviation from the Haskell original
+///
+/// The `NoAbs` case, where upstream does not decrement, is not reproduced: a
+/// `NoAbs` entry binds a variable nothing mentions, and this port's `Tele` does
+/// not record the distinction (`binder_kind` is recomputed from the free-variable
+/// bound).  Raising a non-dependent domain by one more than upstream would is
+/// not observable, because by construction nothing in it can be pointing at the
+/// variable that extra shift steps over.
 pub fn flatten_tel(terms: &mut Terms, tier: Tier, tel: &Telescope) -> Vec<DomId> {
     let n = tel.len();
     let mut out = Vec::with_capacity(n);
     for (j, e) in tel.entries.iter().enumerate() {
-        // Entry `j` lives under `j` binders; the full context has `n`, so it
-        // must be raised by `n - j - 1`.
-        let k = (n - j - 1) as u32;
+        // Entry `j` lives under `j` binders; the full context has `n`.
+        let k = (n - j) as u32;
         if k == 0 {
             out.push(e.dom);
         } else {
@@ -313,8 +330,9 @@ pub fn unflatten_tel(
     let n = doms.len();
     let mut entries = Vec::with_capacity(n);
     for (j, (&name, &dom)) in names.iter().zip(doms).enumerate() {
-        // `flatten_tel` raised entry `j` by `n - j - 1`; undo that.
-        let k = (n - j - 1) as u32;
+        // `flatten_tel` raised entry `j` by `n - j`; undo that.  Upstream's
+        // `unflattenTel' (size tel)` counts down the same way.
+        let k = (n - j) as u32;
         let dom = if k == 0 {
             dom
         } else {
@@ -468,6 +486,138 @@ pub fn lift_under(terms: &mut Terms, n: u32, rho: crate::syntax_internal::SubstI
     lift_s(terms, n, rho)
 }
 
+/* -------------------------------------------------------------------------- */
+/* Dependency analysis                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// `varDependencies`: close a set of de Bruijn indices under "the type of this
+/// entry mentions that one".
+///
+/// A variable depends on *itself*, as upstream's comment says, and
+/// dependencies outside the telescope are dropped.  `addLocks` is ported too:
+/// a lock variable to the left of the rightmost dependency is pulled in, so a
+/// tick or lock cannot be reordered past the thing it guards.
+///
+/// Iterative — the worklist is explicit, because the dependency chain is as
+/// long as the telescope and telescopes are user-sized.
+pub fn var_dependencies(
+    terms: &mut Terms,
+    tel: &Telescope,
+    vs: &std::collections::BTreeSet<u32>,
+) -> std::collections::BTreeSet<u32> {
+    let n = tel.len();
+    let flat = flatten_tel(terms, Tier::Scratch, tel);
+    let mut deps: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    let mut work: Vec<u32> = vs.iter().copied().collect();
+    while let Some(ix) = work.pop() {
+        // "Ignore all deps outside the telescope."
+        if ix as usize >= n {
+            continue;
+        }
+        if !deps.insert(ix) {
+            continue;
+        }
+        let d = flat[n - 1 - ix as usize];
+        for (x, _) in crate::free::free_var_map(terms, &d).iter() {
+            work.push(*x);
+        }
+    }
+    add_locks(terms, tel, deps)
+}
+
+/// `addLocks`, the second half of `varDependencies`.
+fn add_locks(
+    terms: &Terms,
+    tel: &Telescope,
+    mut s: std::collections::BTreeSet<u32>,
+) -> std::collections::BTreeSet<u32> {
+    // `VarSet.lookupMin`: the rightmost (innermost) variable of the set.
+    let Some(&m) = s.iter().next() else {
+        return s;
+    };
+    let n = tel.len();
+    let mut locks = Vec::new();
+    for (j, e) in tel.entries.iter().enumerate() {
+        let lock = agda_syntax::common::LensLock::get_lock(terms.arg_info(terms.dom(e.dom).info));
+        if matches!(lock, agda_syntax::common::Lock::IsLock(_)) {
+            let i = (n - j - 1) as u32;
+            // `takeWhile (>= m)` over `teleArgs`, which is descending.
+            if i >= m {
+                locks.push(i);
+            }
+        }
+    }
+    s.extend(locks);
+    s
+}
+
+/// `varDependents`: the variables of the telescope whose *type* mentions one of
+/// the given ones, transitively.
+///
+/// Unlike [`var_dependencies`], a variable does **not** depend on itself.
+pub fn var_dependents(
+    terms: &mut Terms,
+    tel: &Telescope,
+    vs: &std::collections::BTreeSet<u32>,
+) -> std::collections::BTreeSet<u32> {
+    let n = tel.len();
+    let flat = flatten_tel(terms, Tier::Scratch, tel);
+    let mut deps: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    let mut work: std::collections::BTreeSet<u32> = vs.clone();
+    // Forwards through the telescope: entry `p` is variable `n - 1 - p`, and an
+    // entry can only mention entries to its left, so one pass suffices.
+    for (p, d) in flat.iter().enumerate() {
+        let ix = (n - 1 - p) as u32;
+        if crate::free::any_free_var(terms, |x| work.contains(&x), d) {
+            deps.insert(ix);
+            work.insert(ix);
+        }
+    }
+    deps
+}
+
+/* -------------------------------------------------------------------------- */
+/* Renamings from permutations                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `renaming`: the substitution a permutation of de Bruijn *indices* induces.
+///
+/// ```haskell
+/// renaming err p = prependS err (inversePermute p deBruijnVar) (raiseS (size p))
+/// ```
+///
+/// If `permute p : [a]Γ -> [a]Δ` then `applySubst (renaming p) : Term Γ -> Term Δ`.
+///
+/// # Deviation from the Haskell original
+///
+/// `prependS` is a `foldr`; here it is a reverse loop that coalesces a run of
+/// `Nothing`s into one `Strengthen`, which is exactly what upstream's `str n`
+/// does.  The `Impossible` witness upstream threads through `Strengthen`
+/// becomes this port's plain `Strengthen`, whose lookup already raises
+/// [`crate::monad::base::impossible`] when a strengthened variable is reached.
+pub fn renaming(terms: &mut Terms, p: &agda_utils::Permutation) -> crate::syntax_internal::SubstId {
+    let gamma = p.inverse_permute_fn(|i| i);
+    let mut acc = raise_s(terms, p.size() as u32);
+    let mut run: u32 = 0;
+    for slot in gamma.iter().copied().rev() {
+        match slot {
+            None => run += 1,
+            Some(i) => {
+                if run > 0 {
+                    acc = crate::substitute::strengthen_s(terms, run, acc);
+                    run = 0;
+                }
+                let u = terms.var(Tier::Scratch, i as u32, &[]);
+                acc = crate::substitute::cons_s(terms, u, acc);
+            }
+        }
+    }
+    if run > 0 {
+        acc = crate::substitute::strengthen_s(terms, run, acc);
+    }
+    acc
+}
+
 /// Re-exported for the sort rules.
 pub use crate::substitute::apply_subst_sort as subst_sort;
 /// Re-exported for the sort rules.
@@ -513,6 +663,82 @@ mod tests {
             };
             self.t.alloc_dom(tier, d)
         }
+
+        /// A telescope whose entry `j` has the type `doms[j]`, stated in the
+        /// context of entries `0..j-1` (i.e. the un-flattened convention).
+        fn tele(&mut self, doms: &[TermId]) -> Telescope {
+            Tele {
+                entries: doms
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &u)| TeleEntry {
+                        name: sym(j as u32),
+                        dom: self.dom(Tier::Persistent, u),
+                    })
+                    .collect(),
+            }
+        }
+    }
+
+    fn set<const N: usize>(xs: [u32; N]) -> std::collections::BTreeSet<u32> {
+        xs.into_iter().collect()
+    }
+
+    /// `varDependencies` is reflexive and transitive, and stops at the edge of
+    /// the telescope.
+    #[test]
+    fn var_dependencies_is_the_reflexive_transitive_closure() {
+        let mut f = fix();
+        // Γ = (a : Set) (b : a) (c : b) (d : Set)
+        //     indices        3      2      1      0
+        let v0 = f.t.var(Tier::Persistent, 0, &[]);
+        let s = f.ty.term;
+        let tel = f.tele(&[s, v0, v0, s]);
+        // `d` depends on nothing but itself.
+        assert_eq!(var_dependencies(&mut f.t, &tel, &set([0])), set([0]));
+        // `c`'s type is `b`, whose type is `a`.
+        assert_eq!(var_dependencies(&mut f.t, &tel, &set([1])), set([1, 2, 3]));
+        // A variable past the end of the telescope is ignored.
+        assert_eq!(var_dependencies(&mut f.t, &tel, &set([9])), set([]));
+    }
+
+    /// `varDependents` is transitive and, unlike `varDependencies`, is *not*
+    /// reflexive.  `instantiate_telescope` relies on the transitivity: it moves
+    /// the dependents of the solved variable to the right, and if a dependent's
+    /// own dependents were left behind the reordering would break them.
+    #[test]
+    fn var_dependents_is_transitive_and_not_reflexive() {
+        let mut f = fix();
+        let v0 = f.t.var(Tier::Persistent, 0, &[]);
+        let s = f.ty.term;
+        // Γ = (a : Set) (b : a) (c : b) (d : Set)
+        let tel = f.tele(&[s, v0, v0, s]);
+        // `a` is variable 3; `b` (2) mentions it and `c` (1) mentions `b`.
+        assert_eq!(var_dependents(&mut f.t, &tel, &set([3])), set([1, 2]));
+        assert_eq!(var_dependents(&mut f.t, &tel, &set([0])), set([]));
+    }
+
+    /// `renaming p` sends the old de Bruijn index `i` to the position of `i`
+    /// in `p`'s picks, and strengthens away an index `p` drops.
+    #[test]
+    fn renaming_maps_an_index_to_its_position() {
+        let mut f = fix();
+        // `is = [2, 0]` over a range of 3: old 2 becomes new 0, old 0 becomes
+        // new 1, and old 1 is dropped.
+        let p = agda_utils::Permutation::new(3, vec![2, 0]);
+        let rho = renaming(&mut f.t, &p);
+        let got = |f: &mut Fix, i: u32| {
+            let v = crate::substitute::lookup(&mut f.t, Tier::Scratch, rho, i);
+            match f.t.term(v) {
+                Term::Var(k, _) => k,
+                _ => panic!("a renaming must produce variables"),
+            }
+        };
+        assert_eq!(got(&mut f, 0), 1);
+        assert_eq!(got(&mut f, 2), 0);
+        // Past the range, `raiseS (size p)` takes over: index 3 is the first
+        // variable outside, and there are 2 picks, so it lands at 2.
+        assert_eq!(got(&mut f, 3), 2);
     }
 
     #[test]
@@ -822,8 +1048,19 @@ mod tests {
         };
         let flat = flatten_tel(&mut f.t, Tier::Persistent, &tel);
         assert_eq!(flat.len(), 2);
-        // Entry 0 was raised by 1 (it is closed, so unchanged); entry 1 by 0.
-        assert_eq!(flat[1], d1);
+        // Entry 0 was raised by 2 (it is closed, so unchanged).
+        assert_eq!(flat[0], d0);
+        // Entry 1 by 1: `x : A` becomes `x : var 1`, because `A` is variable 1
+        // once `x` itself is bound.  Raising by 0 — which this did until the
+        // `Solution` step needed `flattenTel` to mean what upstream means —
+        // would say `x : x`.
+        let v1 = f.t.var(Tier::Persistent, 1, &[]);
+        assert_eq!(f.t.dom(flat[1]).value, v1);
+        assert_ne!(flat[1], d1);
+        // And `unflattenTel` is still its inverse.
+        let back = unflatten_tel(&mut f.t, Tier::Persistent, &[sym(0), sym(1)], &flat);
+        assert_eq!(back.entries[0].dom, d0);
+        assert_eq!(back.entries[1].dom, d1);
     }
 
     #[test]

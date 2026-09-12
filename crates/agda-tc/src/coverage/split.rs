@@ -274,33 +274,35 @@ pub fn compute_neighbourhood(
         apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t)
     };
 
-    use crate::rules::lhs::unify::{unify_indices, UnifyResult};
+    use crate::rules::lhs::unify::{has_forced_arguments, unify_indices, UnifyResult};
+    // See `unify::has_forced_arguments`: the unifier's `Solution` step assumes
+    // there are none.
+    if has_forced_arguments(tc, con) {
+        return Err(TCErr::NotImplemented(
+            "splitting on a constructor with forced arguments (needs patternBindingForcedVars)",
+        ));
+    }
     match unify_indices(tc, &delta1_gamma, dtype, &cixs, &given_ixs)? {
         // The one licence to drop a constructor from a covering.
         UnifyResult::NoUnify => Ok(None),
         UnifyResult::Blocked(bl) => crate::monad::base::pattern_violation(bl),
         UnifyResult::Stuck(why) => Err(TCErr::NotImplemented(why)),
-        UnifyResult::Unifies { tel: delta1p, sigma } => {
-            if !sigma.is_id() {
-                // Everything below assumes ρ₀ = idS, which is what the ported
-                // fragment of the unifier always returns.  If that changes,
-                // refuse rather than build the wrong substitution.
-                return Err(TCErr::NotImplemented(
-                    "index unification produced a refinement this port cannot apply",
-                ));
-            }
-            // ρ₁ = dropS |Γ| ρ₀ = raiseS |Γ|.
-            let rho1 = SplitPatSubst::raise(ng);
+        UnifyResult::Unifies {
+            tel: delta1p,
+            sigma: rho0,
+        } => {
+            // `splitS |Γ| ρ₀`, first component: `Δ₁' ⊢ ρ₁ : Δ₁`.
+            let rho1_p = crate::rules::lhs::unify::PatSubst::drop(ng, rho0.clone())?;
+            let rho1 = SplitPatSubst::of_pat_subst(&rho1_p);
             // The type of the split position, in Δ₁'.
-            let aprime = {
-                let rho = raise_s(&mut tc.st.terms, ng);
-                apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, a)
-            };
+            let aprime = rho1.apply_type(tc, a)?;
             let cpi = crate::rules::lhs::unify::con_pattern_info(
                 false,
                 Some(Arg::new(info.clone(), aprime)),
             );
+            // `ConP c cpi $ applySubst rho0 (telePatterns gamma)`.
             let args = tele_split_patterns(tc, &gamma);
+            let args = SplitPatSubst::of_pat_subst(&rho0).apply_patterns(tc, &args)?;
             let conp = Pattern::ConP(con, cpi, args.into_boxed_slice());
 
             // ρ₃ = consS conp ρ₁ : Δ₁' ⊢ Δ₁(x:D)

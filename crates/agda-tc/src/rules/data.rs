@@ -1392,7 +1392,10 @@ fn modality_of_const(tc: &Tc<'_>, f: QNameId) -> Modality {
         .map_or_else(common::default_modality, |d| d.modality.clone())
 }
 
-fn usable_mod(tc: &mut Tc<'_>, m: &Modality, u: TermId) -> TCM<bool> {
+/// `usableMod`.  Also used by the LHS unifier's `Solution` step
+/// (`rules/lhs/unify.rs`), which must not solve a flexible variable with a term
+/// that is not usable at the variable's modality.
+pub(crate) fn usable_mod(tc: &mut Tc<'_>, m: &Modality, u: TermId) -> TCM<bool> {
     crate::conversion::deeper(tc, "usableMod", |tc| {
         let node = tc.st.terms.term(u);
         let es: Vec<Elim> = tc.st.terms.spine(u).to_vec();
