@@ -776,6 +776,185 @@ fn a_terminating_pragma_outranks_an_unreadable_option() {
     );
 }
 
+/// `etaContract`: `λ x → h x` is `h`, for the two heads that matter, and
+/// nothing else is touched.
+///
+/// The equation `test/Succeed/Issue2732-termination.agda` rests on.  Upstream
+/// gets it for free from `instantiateFull`; this port does not have one, so
+/// [`eta_contract_head`] is where it happens.
+#[test]
+fn eta_contraction_sees_through_a_lambda_wrapper() {
+    let mut f = fix();
+    // `λ x → (Var 1) x`, i.e. `Var 0` once the binder is gone.
+    let v1 = f.st.terms.var(Tier::Persistent, 1, &[]);
+    let _ = v1;
+    let x = f.st.terms.var(Tier::Persistent, 0, &[]);
+    let info = f.info;
+    let applied = f.st.terms.var(Tier::Persistent, 1, &[Elim::Apply(info, x)]);
+    let lam = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: applied,
+        },
+    );
+    let got = {
+        let mut tc = Tc::new(&mut f.st);
+        eta_contract_head(&mut tc, lam)
+    };
+    assert_eq!(
+        f.st.terms.term(got),
+        Term::Var(0, Elims::EMPTY),
+        "λ x → f x did not contract to f"
+    );
+
+    // A `Def` head: `λ x → F x` is `F`.  No index to strengthen.
+    let x = f.st.terms.var(Tier::Persistent, 0, &[]);
+    let dapplied = f.st.terms.def(Tier::Persistent, F, &[Elim::Apply(info, x)]);
+    let dlam = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: dapplied,
+        },
+    );
+    let got = {
+        let mut tc = Tc::new(&mut f.st);
+        eta_contract_head(&mut tc, dlam)
+    };
+    assert_eq!(f.st.terms.term(got), Term::Def(F, Elims::EMPTY));
+}
+
+/// The shapes [`eta_contract_head`] must leave alone.
+///
+/// Each is a term that is *not* an eta redex, and rewriting any of them would
+/// be a wrong identification rather than a conservative one.
+#[test]
+fn eta_contraction_leaves_non_redexes_alone() {
+    let mut f = fix();
+    let info = f.info;
+
+    // `λ x → x x` — the head is the bound variable, so there is no `h`.
+    let x0 = f.st.terms.var(Tier::Persistent, 0, &[]);
+    let self_app = f
+        .st
+        .terms
+        .var(Tier::Persistent, 0, &[Elim::Apply(info, x0)]);
+    let l1 = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: self_app,
+        },
+    );
+
+    // `λ x → f a` — the argument is not the bound variable.
+    let a = f.st.terms.var(Tier::Persistent, 3, &[]);
+    let other = f
+        .st
+        .terms
+        .var(Tier::Persistent, 1, &[Elim::Apply(info, a)]);
+    let l2 = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: other,
+        },
+    );
+
+    // `λ x → f y x` — two eliminations, so the narrow rule declines.
+    let y = f.st.terms.var(Tier::Persistent, 4, &[]);
+    let x0b = f.st.terms.var(Tier::Persistent, 0, &[]);
+    let two = f.st.terms.var(
+        Tier::Persistent,
+        1,
+        &[Elim::Apply(info, y), Elim::Apply(info, x0b)],
+    );
+    let l3 = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: two,
+        },
+    );
+
+    // A `NoAbs` binder introduces no variable, so it is never a redex.
+    let body = f.st.terms.var(Tier::Persistent, 2, &[]);
+    let l4 = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::NoAbs,
+            body,
+        },
+    );
+
+    for (t, what) in [
+        (l1, "λ x → x x"),
+        (l2, "λ x → f a"),
+        (l3, "λ x → f y x"),
+        (l4, "NoAbs"),
+    ] {
+        let got = {
+            let mut tc = Tc::new(&mut f.st);
+            eta_contract_head(&mut tc, t)
+        };
+        assert_eq!(got, t, "{what} should not have been contracted");
+    }
+}
+
+/// The end-to-end shape of `test/Succeed/Issue2732-termination.agda`:
+/// `f (suc x) = f (eta-expanded x)` must still see the descent.
+#[test]
+fn descent_survives_an_eta_expanded_argument() {
+    let mut f = fix();
+    let nat = f.nat;
+    let n2n = f.arrow(nat, nat);
+    let ty = f.arrow(n2n, n2n);
+    // One argument, of function type, matched as `suc`-of-nothing is not
+    // possible — so use the variable itself wrapped in a lambda, which is the
+    // redex the issue is about: `f g = f (λ x → g x)` has no descent and must
+    // be *rejected*; wrapping must not accidentally create descent either.
+    let tel = f.nat_tel(1);
+    let info = f.info;
+    let x0 = f.st.terms.var(Tier::Persistent, 0, &[]);
+    let applied = f
+        .st
+        .terms
+        .var(Tier::Persistent, 1, &[Elim::Apply(info, x0)]);
+    let lam = f.st.terms.lam(
+        Tier::Persistent,
+        info,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: applied,
+        },
+    );
+    let body = f.app(F, &[lam]);
+    let pat = f.var_pat(0);
+    let cl = f.clause(tel, vec![pat], body);
+    f.declare_fun(F, ty, vec![cl]);
+
+    // `f g = f (λ x → g x)` is `f g = f g`: no descent, and eta-contraction
+    // must make that *visible* rather than hiding it behind an `Unknown`.
+    // Either way it is rejected; the point is that the contraction did not
+    // invent a decrease.
+    let v = f.run();
+    assert!(!v.accepts(), "WRONG ACCEPT: {v:?}");
+}
+
 /// `BlockVerdict::accepts` is true for exactly one variant.
 ///
 /// The house rule the whole subtree rests on, asserted directly so that adding

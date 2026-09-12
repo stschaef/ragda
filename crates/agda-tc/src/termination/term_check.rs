@@ -1807,6 +1807,10 @@ fn compare_term_inner(
     }
     let cutoff = m.cut_off();
     let masked = mp.mask;
+    // `etaContract`: see the function's own docs for why this is here and not
+    // in `function`, where upstream's comment says `instantiateFull` has
+    // already done it.
+    let v = eta_contract_head(m.tc, v);
     let tier = Tier::of(v.raw());
     let term = m.tc.st.terms.term(v);
 
@@ -1899,6 +1903,109 @@ fn compare_term_inner(
         }
         _ => fallback(m),
     }
+}
+
+/// `etaContract`, for the one shape the termination checker needs: repeatedly
+/// rewrite `λ x → h x` to `h`.
+///
+/// # Why the termination checker needs this at all
+///
+/// Upstream's `function` has a comment where an eta-contraction used to be:
+///
+/// > The eta-contraction that was here does not seem necessary to make
+/// > structural order comparison not having to worry about eta. … However,
+/// > eta-contraction is already performed by `instantiateFull`.
+/// > See `test/Succeed/Issue2732-termination.agda`.
+///
+/// This port has no `instantiateFull`, so nothing was contracting, and
+/// `test/Succeed/Issue2732-termination.agda` — whose header reads
+/// "eta-contraction needed in termination checker" — was reported as a
+/// `[TerminationIssue]`.  Its recursive call is
+/// `test1 (node λ x → f x) (g a)` against the pattern `test1 (node f) (node g)`:
+/// with the lambda left alone, `equal` fails, `sub_term` answers `Unknown`,
+/// and a terminating program is rejected.  That is over-rejection of the worst
+/// kind — a confident wrong verdict on a correct program, rather than an
+/// honest "not implemented".
+///
+/// # Why contracting is sound rather than a loosening
+///
+/// Function eta is a definitional equality in Agda, unconditionally: `h` and
+/// `λ x → h x` are the same term, so identifying them is not an approximation
+/// in either direction.  It can only let the comparison *see* a descent that is
+/// really there, which is the direction that matters here.
+///
+/// # The narrow shape, and why it is narrow
+///
+/// Only `Lam (Abs _ (h [Apply (Var 0)]))` with a spine of exactly one
+/// elimination is contracted, to `h` with an empty spine.  A general
+/// `etaContract` has to check that `Var 0` is free nowhere else in the body and
+/// then *strengthen* what remains, which needs a substitution this module has
+/// no business performing.  With a one-element spine there is nowhere else for
+/// `Var 0` to occur and nothing to strengthen but the head, so the rewrite is a
+/// decrement of a de Bruijn index.
+///
+/// Anything wider is left alone, which returns the checker to exactly the
+/// behaviour it had before this function existed: conservative.
+fn eta_contract_head(tc: &mut Tc<'_>, t: TermId) -> TermId {
+    let mut t = t;
+    // `λ x → λ y → h x y` needs two passes.  Bounded, because each pass strips
+    // one binder and a term has finitely many.
+    for _ in 0..MAX_COMPARE_DEPTH {
+        let Some(t2) = eta_contract_step(tc, t) else {
+            return t;
+        };
+        t = t2;
+    }
+    t
+}
+
+/// One rewrite of [`eta_contract_head`]; `None` if the term is not of the
+/// shape.
+fn eta_contract_step(tc: &mut Tc<'_>, t: TermId) -> Option<TermId> {
+    let Term::Lam(_, b) = tc.st.terms.term(t) else {
+        return None;
+    };
+    // A `NoAbs` binds nothing, so its body cannot mention `Var 0` and this is
+    // not an eta redex in the first place.
+    if b.is_no_abs() {
+        return None;
+    }
+    let body = b.body;
+    let btier = Tier::of(body.raw());
+    let (head, es) = match tc.st.terms.term(body) {
+        Term::Var(i, es) => (EtaHead::Var(i), es),
+        Term::Def(f, es) => (EtaHead::Def(f), es),
+        // A constructor is deliberately *not* contracted: `Con` is compared by
+        // `compare_con_args`, which wants the spine, and a partially applied
+        // constructor cannot be an eta redex anyway.
+        _ => return None,
+    };
+    let es: Vec<Elim> = tc.st.terms.elims(btier, es).to_vec();
+    // Exactly one elimination; see the doc comment for why not more.
+    let [Elim::Apply(_, arg)] = es[..] else {
+        return None;
+    };
+    // The argument must be the bound variable itself, unapplied.
+    match tc.st.terms.term(arg) {
+        Term::Var(0, e) if e == Elims::EMPTY => {}
+        _ => return None,
+    }
+    Some(match head {
+        // `λ x → f x` with `f` a variable: `f` is `Var (i)` under the binder,
+        // so it is `Var (i - 1)` outside it.  `i == 0` would mean `λ x → x x`,
+        // which is not an eta redex.
+        EtaHead::Var(i) => {
+            let j = i.checked_sub(1)?;
+            tc.st.terms.var(Tier::Scratch, j, &[])
+        }
+        // A `Def` head has no de Bruijn index to strengthen.
+        EtaHead::Def(f) => tc.st.terms.def(Tier::Scratch, f, &[]),
+    })
+}
+
+enum EtaHead {
+    Var(u32),
+    Def(QNameId),
 }
 
 /// `elimNotCoinductive`: an elimination that is not a coinductive projection.
@@ -2102,6 +2209,12 @@ fn equal_term_pattern(
 ) -> bool {
     let mut stack: Vec<(TermId, DeBruijnPattern)> = vec![(t, p.clone())];
     while let Some((t, p)) = stack.pop() {
+        // Eta-contract here too, not only at `compare_term_inner`'s entry:
+        // this loop descends into a constructor's *arguments*, and
+        // `test/Succeed/Issue2732-termination.agda`'s redex is exactly there —
+        // `node (λ x → f x)` against `node f`.  Without it the identity test
+        // fails on a term that is definitionally the pattern.
+        let t = eta_contract_head(m.tc, t);
         let tier = Tier::of(t.raw());
         match (m.tc.st.terms.term(t), &p) {
             (Term::Con(c, _, es), Pattern::ConP(c2, _, ps)) => {
