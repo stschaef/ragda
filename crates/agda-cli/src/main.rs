@@ -184,6 +184,15 @@ fn run() -> i32 {
         || inv.agda.print_help.is_some()
         || inv.agda.print_options;
 
+    // `(runExceptT $ getInteractor bs inputFile opts) >>= \case Left err ->
+    // optionError err`.  This is the *mode selection*, and it runs before any
+    // mode does anything, so its refusals are faithful even though most of the
+    // modes it selects between are unported.
+    if let Err(e) = get_interactor(&inv) {
+        Stream::Stdout.print_line(&report::option_error(&program_name, &e));
+        return AgdaError::OptionError.to_int();
+    }
+
     // Main modes that replace the file pipeline outright.  Agda runs these
     // instead of type checking, so there is nothing for us to fall back on;
     // each one reports itself unimplemented rather than being ignored, which
@@ -252,6 +261,116 @@ fn run() -> i32 {
             error.to_int()
         }
         Outcome::Unsupported { stage, detail } => report_unsupported(stage, &detail),
+    }
+}
+
+/// `Agda.Main.getInteractor`, refusal half.
+///
+/// Upstream this picks the *interactor* — the function that will run instead
+/// of "check the file named on the command line" — and throws an
+/// `OptionError` for every combination that does not name exactly one mode.
+/// Seven of the fifteen `test/Fail` goldens that record a whole process
+/// transcript are those seven errors, and five of them were, until this
+/// landed, the entire exit-0 list for `test/Fail`: with no mode selection at
+/// all, `ragda --interaction File.agda` started a read-eval-print loop,
+/// reached end of input, and exited 0 on a file Agda refuses to look at.
+///
+/// # Deviation from the Haskell original
+///
+/// Only the refusals are ported.  Upstream returns `Maybe (Interactor ())`,
+/// and the `Just` arms name modes this port either serves elsewhere
+/// (`--interaction`, `--interaction-json`, through [`interaction::run`]) or
+/// does not serve at all (`-I`, `--build-library`, the backends), so there is
+/// nothing to return: `Ok(())` means "no combination was refused, carry on
+/// with `run`'s own dispatch".  One consequence is that the `[]` arm's
+/// *success* rows are not here either — `--html File.agda` still type checks
+/// the file rather than running the HTML backend, exactly as before — while
+/// its one failing row, `(Nothing, _:_)`, is.
+///
+/// The `--only-scope-checking`/`--vim` pair is *not* here: upstream puts that
+/// one in `Options.Base.checkOpts`, which runs inside the option parser, and
+/// so does this port (see `options::parse`).
+fn get_interactor(inv: &Invocation) -> Result<(), String> {
+    // `pluralize`: "(no backend)", "backend ghc", "backends (ghc, ocaml)".
+    fn pluralize(w: &str, xs: &[&str]) -> String {
+        match xs {
+            [] => format!("(no {w})"),
+            [x] => format!("{w} {x}"),
+            _ => format!("{w}s ({})", xs.join(", ")),
+        }
+    }
+
+    // `enabledFrontends`, in upstream's order: repl, emacs, json, library.
+    let mut frontends: Vec<&'static str> = Vec::new();
+    if inv.agda.interactive {
+        frontends.push("--interactive");
+    }
+    if inv.agda.ghci_interaction {
+        frontends.push("--interaction");
+    }
+    if inv.agda.json_interaction {
+        frontends.push("--interaction-json");
+    }
+    if inv.agda.build_library {
+        frontends.push("--build-library");
+    }
+
+    let backends = inv.backends.names();
+    let backend_names = pluralize("backend", &backends);
+
+    match frontends.as_slice() {
+        // `_:_:_ -> throwError $ "Must not specify multiple " ++ names`.
+        [_, _, ..] => Err(format!(
+            "Must not specify multiple {}",
+            pluralize("frontend", &frontends)
+        )),
+
+        // The standard mode of operation.  Only the failing row is ported;
+        // see the function docs.
+        [] => {
+            if inv.agda.input_file.is_none() && !backends.is_empty() {
+                Err(format!("No input file specified for {backend_names}"))
+            } else {
+                Ok(())
+            }
+        }
+
+        [fe] => {
+            // `noBackends fe`, for every frontend.
+            if !backends.is_empty() {
+                return Err(format!("Cannot mix {fe} with {backend_names}"));
+            }
+            if *fe == "--build-library" {
+                // Issue #8024's sibling check.
+                if !inv.agda.use_libs {
+                    return Err(
+                        "--build-library cannot be combined with --no-libraries".to_owned()
+                    );
+                }
+            } else {
+                // `notJustScopeChecking fe`, for the three interactive
+                // frontends only.
+                if inv.agda.only_scope_checking {
+                    return Err(format!(
+                        "The --only-scope-checking flag cannot be combined with {fe}"
+                    ));
+                }
+            }
+            // `noInputFile fe`, for everything but the repl — `-I` takes an
+            // optional file and loads it.
+            if *fe != "--interactive" {
+                if let Some(f) = &inv.agda.input_file {
+                    // `filePath inputFile`: the *absolute* path, because
+                    // `Agda.Main` runs `absolute` on it first.
+                    let shown = agda_utils::AbsolutePath::new(f)
+                        .map_or_else(|_| f.to_string_lossy().into_owned(), |p| {
+                            p.as_str().to_owned()
+                        });
+                    return Err(format!("Must not specify an input file ({shown}) with {fe}"));
+                }
+            }
+            Ok(())
+        }
     }
 }
 

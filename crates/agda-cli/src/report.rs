@@ -196,12 +196,53 @@ impl fmt::Display for Diagnostic {
 ///
 /// # Deviation from the Haskell original
 ///
-/// The second line is GHC's `IOException` rendering.  We produce the same
-/// shape from `std::io::Error`, but the parenthesised part is the Rust
-/// message, so the text after the colon can differ.  The first line, the one a
-/// harness should match on, is identical.
+/// The second line is GHC's `IOException` rendering, which
+/// `Agda.Utils.IO.showIOException` passes through `displayException`:
+///
+/// ```text
+/// <filename>: <location>: <IOErrorType> (<strerror>)
+/// ```
+///
+/// `IOErrorType`'s `Show` is a fixed English phrase — `NoSuchThing` prints
+/// `does not exist` — and the parenthesised part is the C library's
+/// `strerror`.  Rust's `Display for io::Error` prints the same `strerror`
+/// followed by ` (os error N)`, and nothing at all in place of the phrase, so
+/// the two renderings agree only once the phrase is put back.
+/// [`ghc_io_error`] does that for the kinds that have one, and falls back to
+/// Rust's own text otherwise — the fallback is still a true description of
+/// what went wrong, just not GHC's words for it.
+///
+/// `test/interaction/FileNotFound`'s golden is the whole of this string, so it
+/// is the thing that checks the transcription.
 pub fn cannot_read_file(path: &str, err: &std::io::Error) -> String {
-    format!("Cannot read file {path}\nError: {path}: openBinaryFile: {err}")
+    format!(
+        "Cannot read file {path}\nError: {path}: openBinaryFile: {}",
+        ghc_io_error(err)
+    )
+}
+
+/// `displayException` of a GHC `IOException`, minus the filename and location
+/// that [`cannot_read_file`] supplies.
+///
+/// Only the kinds Agda's own goldens exercise are transcribed; every other
+/// kind keeps Rust's wording, which is never wrong, only different.  Adding a
+/// row means finding the `IOErrorType` constructor in `GHC.IO.Exception` and
+/// copying its `Show` instance's string.
+fn ghc_io_error(err: &std::io::Error) -> String {
+    use std::io::ErrorKind::*;
+    let phrase = match err.kind() {
+        NotFound => "does not exist",
+        PermissionDenied => "permission denied",
+        AlreadyExists => "already exists",
+        _ => return err.to_string(),
+    };
+    // Rust prints `<strerror> (os error N)`; GHC prints `<phrase> (<strerror>)`.
+    let rendered = err.to_string();
+    let strerror = match (rendered.rfind(" (os error "), rendered.ends_with(')')) {
+        (Some(i), true) => &rendered[..i],
+        _ => rendered.as_str(),
+    };
+    format!("{phrase} ({strerror})")
 }
 
 /// `optionError`: what to do for bad options.
@@ -338,5 +379,36 @@ mod tests {
             s.lines().next().unwrap(),
             "Cannot read file /abs/NoSuch.agda"
         );
+    }
+
+    /// Both lines, against `test/interaction/FileNotFound.out`, which records
+    /// the whole transcript:
+    ///
+    /// ```text
+    /// Cannot read file NonExistingFile.agda
+    /// Error: NonExistingFile.agda: openBinaryFile: does not exist (No such file or directory)
+    /// ```
+    ///
+    /// The error has to come from the operating system, not from
+    /// `Error::new`: only an OS error carries the `strerror` text that GHC
+    /// puts in the parentheses.
+    #[test]
+    fn cannot_read_file_renders_the_ghc_io_exception() {
+        let e = std::fs::read_to_string("/nonexistent/ragda/NoSuch.agda").unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(
+            cannot_read_file("NonExistingFile.agda", &e),
+            "Cannot read file NonExistingFile.agda\n\
+             Error: NonExistingFile.agda: openBinaryFile: does not exist \
+             (No such file or directory)"
+        );
+    }
+
+    /// A kind with no transcribed phrase keeps Rust's wording rather than
+    /// inventing one.
+    #[test]
+    fn an_untranscribed_io_error_kind_keeps_its_own_words() {
+        let e = std::io::Error::new(std::io::ErrorKind::InvalidData, "not utf-8");
+        assert!(cannot_read_file("F.agda", &e).ends_with("openBinaryFile: not utf-8"));
     }
 }

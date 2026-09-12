@@ -255,6 +255,15 @@ pub mod compat {
         pub ghci_interaction: bool,
         /// `optJSONInteraction` (`--interaction-json`).
         pub json_interaction: bool,
+        /// `optOnlyScopeChecking`.
+        ///
+        /// Recorded even though the flag is `Unhonoured`: `checkOpts` and
+        /// `Agda.Main`'s `getInteractor` both refuse *combinations* that
+        /// include it, and those refusals happen before anything is checked,
+        /// so they are faithful whether or not the flag itself is obeyed.
+        pub only_scope_checking: bool,
+        /// `optGenerateVimFile` (`--vim`).  Recorded for the same reason.
+        pub generate_vim_file: bool,
         /// `optMdOnlyAgdaBlocks`.
         pub md_only_agda_blocks: bool,
         /// `optDiagnosticsColour`.
@@ -285,6 +294,8 @@ pub mod compat {
                 interactive: false,
                 ghci_interaction: false,
                 json_interaction: false,
+                only_scope_checking: false,
+                generate_vim_file: false,
                 md_only_agda_blocks: false,
                 diagnostics_colour: DiagnosticsColours::AutoColour,
                 pragma_options: PragmaOptions::default(),
@@ -408,6 +419,62 @@ pub struct RagdaOptions {
 pub struct Invocation {
     pub agda: CommandLineOptions,
     pub ragda: RagdaOptions,
+    /// Which of `builtinBackends` the command line switched on.
+    pub backends: EnabledBackends,
+}
+
+/// `filter isBackendEnabled builtinBackends`, as a record.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream each backend owns a flags record (`HtmlFlags`, `GHCFlags`, ...)
+/// and a `Backend'` whose `isEnabled` field projects one field out of it;
+/// `Agda.Main.getInteractor` then filters `builtinBackends`, which is
+/// `[ghcBackend, jsBackend, dotBackend, htmlBackend, latexBackend]` in that
+/// order.  This port has no backend modules at all, so there is no flags
+/// record to project from — but the *names* still have to be reported, in
+/// that order, by `Cannot mix --interaction with backends (...)`.  One
+/// boolean per backend is the whole of `isEnabled` for a port that will never
+/// run one.
+///
+/// `GHCNoMain` and `QuickLaTeX` are deliberately absent: upstream's
+/// `otherBackends` says they are "not included in the state", so they are
+/// never in `builtinBackends` and never in this message.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct EnabledBackends {
+    /// `flagGhcCompile` — `--compile`, `-c`, `--ghc`.
+    pub ghc: bool,
+    /// `optJSCompile` — `--js`.
+    pub js: bool,
+    /// `isJust . dotFlagDestination` — `--dependency-graph=FILE`.
+    pub dot: bool,
+    /// `htmlFlagEnabled` — `--html`.
+    pub html: bool,
+    /// `latexFlagGenerateLaTeX` — `--latex`.
+    pub latex: bool,
+}
+
+impl EnabledBackends {
+    /// The enabled backends' names, in `builtinBackends` order.
+    pub fn names(self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        if self.ghc {
+            v.push("GHC");
+        }
+        if self.js {
+            v.push("JS");
+        }
+        if self.dot {
+            v.push("Dot");
+        }
+        if self.html {
+            v.push("HTML");
+        }
+        if self.latex {
+            v.push("LaTeX");
+        }
+        v
+    }
 }
 
 impl Invocation {
@@ -1706,6 +1773,7 @@ pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionEr
             ..CommandLineOptions::default()
         },
         ragda: RagdaOptions::default(),
+        backends: EnabledBackends::default(),
     };
     for f in &files {
         set_input_file(&mut inv, f)?;
@@ -1713,7 +1781,30 @@ pub fn parse(program_name: &str, args: &[String]) -> Result<Invocation, OptionEr
     for a in &actions {
         apply(&mut inv, a)?;
     }
+    check_opts(&inv)?;
     Ok(inv)
+}
+
+/// `checkOpts`: the consistency checks the option parser itself makes.
+///
+/// Upstream has exactly one, and its comment says why it is there rather than
+/// in `Agda.Main` — `--vim` is "a temporary hold-out until it can be converted
+/// into a backend", and a backend's incompatibilities are checked in
+/// `getInteractor` instead.  The mode-selection checks live in `main`'s
+/// `get_interactor`; this is the one that does not.
+///
+/// `checkPragmaOptions`, which `checkOpts` also calls, is a separate body of
+/// rules and is not ported here.
+///
+/// The trailing full stop is upstream's, and
+/// `agda/test/Fail/OnlyScopeCheckingVim.err` records it.
+fn check_opts(inv: &Invocation) -> Result<(), OptionError> {
+    if inv.agda.generate_vim_file && inv.agda.only_scope_checking {
+        return Err(OptionError::message(
+            "The --only-scope-checking flag cannot be combined with --vim.".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// `inputFlag`.
@@ -1849,6 +1940,18 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
         "interactive" => inv.agda.interactive = true,
         "interaction" => inv.agda.ghci_interaction = true,
         "interaction-json" => inv.agda.json_interaction = true,
+        // Recorded although `Unhonoured`: `Agda.Main`'s `getInteractor` and
+        // `checkOpts` refuse *combinations* containing these before any file
+        // is read, so those refusals are faithful even in a build that does
+        // not obey the flag on its own.  See `main::get_interactor`.
+        "only-scope-checking" => inv.agda.only_scope_checking = true,
+        "vim" => inv.agda.generate_vim_file = true,
+        // `isBackendEnabled`, one arm per member of `builtinBackends`.
+        "compile" | "ghc" => inv.backends.ghc = true,
+        "js" => inv.backends.js = true,
+        "dependency-graph" => inv.backends.dot = true,
+        "html" => inv.backends.html = true,
+        "latex" => inv.backends.latex = true,
         "include-path" => inv
             .agda
             .include_paths

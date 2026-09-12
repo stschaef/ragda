@@ -534,6 +534,7 @@ mod tests {
         let mut inv = Invocation {
             agda: Default::default(),
             ragda: Default::default(),
+            backends: Default::default(),
         };
         inv.ragda.option_words = words.iter().map(|s| (*s).to_owned()).collect();
         inv

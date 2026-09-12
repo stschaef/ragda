@@ -63,15 +63,17 @@
 //!   [`crate::interaction::agda_top`].
 
 use crate::interaction::base::{
-    CommandState, HighlightingLevel, HighlightingMethod, Interaction, ModuleToSource,
-    Remove, IOTCM,
+    CommandState, CurrentFile, HighlightingLevel, HighlightingMethod, Interaction,
+    ModuleToSource, Remove, IOTCM,
 };
 use crate::interaction::highlighting::generate::token_highlighting;
 use crate::interaction::highlighting::precise::{HighlightingInfo, TokenBased};
 use crate::interaction::response::{
-    DisplayInfo, InfoError, RemoveTokenBasedHighlighting, Response, Status,
+    AllGoalsWarnings, DisplayInfo, InfoError, RemoveTokenBasedHighlighting, Response,
+    Status,
 };
 use agda_syntax::position::Range;
+use agda_utils::AbsolutePath;
 
 /* -------------------------------------------------------------------------- */
 /* Loading a file                                                             */
@@ -79,23 +81,50 @@ use agda_syntax::position::Range;
 
 /// What loading a file produced.
 ///
-/// # There is no success arm, and that is the point
+/// # The success arm, and the two things it is not allowed to mean
 ///
 /// Upstream `cmd_load'` ends in `Imp.typeCheckMain`, which either throws or
-/// returns a `CheckResult`.  This port has no third outcome to offer *yet*,
-/// but it very deliberately does not have the second one either: `agda-cli`'s
-/// `typecheck.rs` maps a clean `Ok(())` from the type checker onto
-/// "unsupported", because termination and coverage checking do not run, so
-/// "no error" does not mean "correct".
+/// returns a `CheckResult`.  For most of this port's life there was no third
+/// arm here at all, because `agda-cli`'s `typecheck.rs` mapped a clean
+/// `Ok(())` onto "unsupported": with termination and coverage checking
+/// missing, "no error" did not mean "correct".
 ///
-/// A `LoadResult::Checked` variant here would let `Cmd_load` answer an editor
-/// with `(agda2-status-action "Checked")` and an empty goal list, and an empty
-/// goal list that means *we did not look* is the worst answer this protocol
-/// can give: the user sees a file with no holes and no errors.  So the type
-/// has two arms, "rejected" and "cannot say", and a third one may only be
-/// added on the day the front end can honestly produce it.
+/// Those passes have callers now, and `typecheck.rs` has a
+/// `Verdict::Checked(audit::Certificate)` that records which of them ran.  So
+/// [`LoadResult::Checked`] exists.  It carries **no goal list**, and that is
+/// not an omission:
+///
+/// * Answering `(agda2-status-action "Checked")` is a claim about the
+///   *module*, and the certificate is exactly the evidence for it.  The
+///   loader may only build this arm when the front end produced one.
+/// * Answering `(agda2-goals-action '())` is a claim about the *file's
+///   holes*, and the certificate is **not** evidence for that — this port
+///   does not register interaction points at all (`setInteractionPoint` is
+///   unported), so a goal list drawn from the checker would be empty because
+///   nothing looked, not because there is nothing there.  An editor showing a
+///   user "no holes" for a file full of holes is the worst answer this
+///   protocol can give.
+///
+/// The gap is closed outside this crate, by the one thing that *is* evidence
+/// about holes: the source text.  `agda-cli`'s `interaction::PipelineLoader`
+/// refuses to build [`LoadResult::Checked`] unless the file it loaded
+/// contains neither `?` nor `{!`, which are the only two spellings of an
+/// interaction point in `Agda.Syntax.Parser.Lexer`.  So the empty goal list
+/// this arm licenses is one that was *read off the file*, and the arm is
+/// simply unavailable for every file that has a hole in it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LoadResult {
+    /// The module was type checked, and the loader has proved that it has no
+    /// interaction points.  See the type docs for what each half means.
+    Checked {
+        /// `prettyTCWarnings' (tcWarnings ws)`: the warnings the load
+        /// produced, already rendered.  Upstream's `status` reports
+        /// `sChecked` as `null . miWarnings` of the visited module, so a
+        /// non-empty list here is a `""` status, not a `"Checked"` one.
+        warnings: Vec<String>,
+        /// `Imp.srcModuleName src`, when the loader knows it.
+        module: Option<agda_syntax::top_level_module_name::boot::TopLevelModuleName<()>>,
+    },
     /// The file was rejected.  `message` is the diagnostic, already rendered
     /// exactly as `agda` renders it on the command line — upstream's
     /// `prettyError e`, which is what `Info_GenericError` carries.
@@ -232,6 +261,27 @@ impl Unimplemented {
             )),
         ]
     }
+}
+
+/// `prettyError` of `interactionError $ NoSuchInteractionPoint ii`.
+///
+/// Three upstream pieces, spelled out because this is the one Agda error this
+/// crate raises itself:
+///
+/// * `Agda.TypeChecking.Errors` renders a `TCErr` as
+///   `<range>: error: [<name>]\n<message>`, and drops the `<range>: ` when the
+///   error has none.  `NoSuchInteractionPoint` is raised by
+///   `Monad/MetaVars.hs`'s `lookupInteractionId` with no range.
+/// * `Agda.Interaction.Options.Errors`' `errorNameString` prefixes every
+///   `InteractionError_` with `Interaction.`, giving
+///   `Interaction.NoSuchInteractionPoint`.
+/// * the message is `fsep [ "Unknown", "interaction", "point", prettyTCM ii ]`,
+///   and `prettyTCM @InteractionId` is `?` followed by the number.
+fn no_such_interaction_point(ii: agda_syntax::common::InteractionId) -> String {
+    format!(
+        "error: [Interaction.NoSuchInteractionPoint]\nUnknown interaction point ?{}",
+        ii.0
+    )
 }
 
 /// `independent`: can the command run even if the relevant file has not been
@@ -416,6 +466,7 @@ impl Session {
         loader: &mut dyn FileLoader,
     ) -> Vec<Response> {
         self.state.interaction_points.clear();
+        self.state.interaction_points_are_complete = false;
         self.state.current_file = None;
         self.state.checked = false;
 
@@ -425,10 +476,53 @@ impl Session {
             Response::Resp_ClearHighlighting(TokenBased::NotOnlyTokenBased),
         ];
 
-        // Both arms end in `handleErr`'s response sequence.  A load that
-        // cannot be decided is reported as an error too — the *only* other
-        // thing it could be reported as is a success, and it is not one.
+        // The two failing arms end in `handleErr`'s response sequence.  A load
+        // that cannot be decided is reported as an error too — the *only*
+        // other thing it could be reported as is a success, and it is not one.
         let (message, jump_to) = match loader.load(file, argv) {
+            LoadResult::Checked { warnings, module } => {
+                // `when (t == t') $ modify $ \st -> st { theInteractionPoints
+                // = is, theCurrentFile = Just (CurrentFile ...) }`.  `is` is
+                // empty by the loader's promise; see [`LoadResult`].
+                let stamp = std::fs::metadata(file).and_then(|m| m.modified()).ok();
+                // `fp <- liftIO $ absolute file`.  A path that cannot be made
+                // absolute is one the loader cannot have read, so the arm is
+                // unreachable; refusing rather than guessing keeps
+                // `theCurrentFile` meaning "this exact file is loaded".
+                match AbsolutePath::new(file) {
+                    Ok(path) => {
+                        self.state.current_file = Some(CurrentFile {
+                            path,
+                            module,
+                            args: argv.to_vec(),
+                            stamp,
+                        });
+                        self.state.interaction_points_are_complete = true;
+                    }
+                    Err(e) => {
+                        return {
+                            out.extend(self.handle_err(
+                                format!("Cannot read file {file}\nError: {e}"),
+                                None,
+                            ));
+                            out
+                        }
+                    }
+                }
+                // `status`: `sChecked` is `null . miWarnings` of the visited
+                // module, *not* "the check finished".  A load that produced a
+                // warning reports `""`, which is what
+                // `test/interaction/Issue1036`'s comment ("There should not be
+                // a (Checked) status for this module!") is about.
+                self.state.checked = warnings.is_empty();
+                // `cmd_load' ... $ \_ -> interpret $ Cmd_metas AsIs`, whose
+                // body is `display_info . Info_AllGoalsWarnings ms =<<
+                // getWarningsAndNonFatalErrors`.
+                out.extend(self.display_info(DisplayInfo::Info_AllGoalsWarnings(
+                    AllGoalsWarnings::no_goals(warnings, Vec::new()),
+                )));
+                return out;
+            }
             LoadResult::Rejected { message, jump_to } => (message, jump_to),
             LoadResult::Undecided { detail } => (
                 Unimplemented {
@@ -441,12 +535,28 @@ impl Session {
             ),
         };
 
-        out.push(Response::Resp_DisplayInfo(DisplayInfo::Info_Error(
+        out.extend(self.handle_err(message, jump_to));
+        out
+    }
+
+    /// `handleErr`: the responses upstream sends when a command raises.
+    ///
+    /// The error, then `tellEmacsToJumpToError (getRange e)`, then the
+    /// highlighting for it, then a status line whose `sChecked` is *hard-coded
+    /// to `False`* upstream — it is a literal in `handleErr`, not a call to
+    /// `status`, so a failed goal command in a loaded file still prints
+    /// `(agda2-status-action "")` without unloading the file.
+    fn handle_err(
+        &self,
+        message: String,
+        jump_to: Option<(String, u32)>,
+    ) -> Vec<Response> {
+        let mut out = vec![Response::Resp_DisplayInfo(DisplayInfo::Info_Error(
             InfoError::Info_GenericError {
                 error: message,
                 warnings: vec![],
             },
-        )));
+        ))];
         if let Some((f, p)) = jump_to {
             out.push(Response::Resp_JumpToError(f, p));
         }
@@ -460,7 +570,11 @@ impl Session {
             self.highlighting_method,
             self.module_to_source.clone(),
         ));
-        out.push(self.display_status());
+        out.push(Response::Resp_Status(Status {
+            show_implicit_arguments: self.state.show_implicit_arguments,
+            show_irrelevant_arguments: self.state.show_irrelevant_arguments,
+            checked: false,
+        }));
         out
     }
 
@@ -593,36 +707,65 @@ impl Session {
         self.highlighting_method = iotcm.highlighting_method;
 
         let cmd = &iotcm.interaction;
-        if !independent(cmd) {
-            let loaded = self
-                .state
-                .current_file
-                .as_ref()
-                .is_some_and(|cf| cf.path.as_str() == iotcm.current_file);
-            if !loaded {
-                // `cmd_load' current [] True mode $ \_ -> return ()`.  The
-                // continuation is `return ()`, so on a *rejection* the whole
-                // IOTCM stops at the load's error transcript — which is what
-                // `handleCommand` does upstream, the error having propagated
-                // out of `cmd_load'` before `interpret cmd` was reached.
-                return Ok(self.cmd_load(&iotcm.current_file, &[], loader));
+        let mut out = Vec::new();
+        if !independent(cmd) && !self.is_current_file(&iotcm.current_file) {
+            // `when (Just currentAbs /= (currentFilePath <$> cf)) $
+            //    cmd_load' current [] True mode $ \_ -> return ()`.
+            out = self.cmd_load(&iotcm.current_file, &[], loader);
+            // `cf <- fromMaybe __IMPOSSIBLE__ <$> gets theCurrentFile`: the
+            // load either set the current file or threw, and a throw means
+            // `handleCommand` never reaches `interpret cmd`.  So a load that
+            // did not set the current file stops the whole `IOTCM` here, with
+            // the load's own transcript.
+            if !self.is_current_file(&iotcm.current_file) {
+                return Ok(out);
             }
         }
 
-        let mut out = self.interpret(cmd, loader)?;
+        // `lookupInteractionId`, hoisted.  Every goal-directed command
+        // upstream begins by resolving its `InteractionId` — `cmd_goal_type_context`
+        // through `B.withInteractionId`, `give_gen` through
+        // `getInteractionScope`, and so on — and none of them emits anything
+        // before doing so, so failing here is the same transcript as failing
+        // inside each of them: `interactionError $ NoSuchInteractionPoint ii`.
+        //
+        // The check runs only when the list is known complete; see
+        // [`CommandState::interaction_points_are_complete`].  Without that
+        // guard an empty list would make this answer "no such hole" to a file
+        // full of holes.
+        if let Some(ii) = cmd.interaction_id() {
+            if self.state.interaction_points_are_complete
+                && !self.state.interaction_points.contains(&ii)
+            {
+                out.extend(self.handle_err(no_such_interaction_point(ii), None));
+                return Ok(out);
+            }
+        }
 
-        if update_interaction_points_after(cmd)
-            && self
-                .state
-                .current_file
-                .as_ref()
-                .is_some_and(|cf| cf.path.as_str() == iotcm.current_file)
+        out.extend(self.interpret(cmd, loader)?);
+
+        if update_interaction_points_after(cmd) && self.is_current_file(&iotcm.current_file)
         {
             out.push(Response::Resp_InteractionPoints(
                 self.state.interaction_points.clone(),
             ));
         }
         Ok(out)
+    }
+
+    /// `Just currentAbs == (currentFilePath <$> cf)`.
+    ///
+    /// Upstream runs `absolute` on both sides, so two spellings of the same
+    /// file are the same file.  A path that cannot be made absolute cannot be
+    /// the loaded one either, so it falls back to comparing the text.
+    fn is_current_file(&self, file: &str) -> bool {
+        let Some(cf) = self.state.current_file.as_ref() else {
+            return false;
+        };
+        match AbsolutePath::new(file) {
+            Ok(p) => cf.path == p,
+            Err(_) => cf.path.as_str() == file,
+        }
     }
 }
 

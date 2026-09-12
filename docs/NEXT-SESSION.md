@@ -8,13 +8,13 @@ Work is on branch **`port/parser-reconciliation`**. `master` does not compile.
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2602 passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2605 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
 ## ragda type-checks Agda programs
 
-As of 2026-09-12, `Succeed` is **104 / 2002**. The binary, end to end, on
+As of 2026-09-12, `Succeed` is **135 / 2002**. The binary, end to end, on
 Agda's own test suite. That row was structurally zero for the whole project
 and the two reasons are both genuinely resolved, not worked around:
 
@@ -27,17 +27,86 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed        104 / 2002   (160 have a .warn golden; 5 matched it)
-  Fail           575 / 1850   (718 rejected, 143 with the wrong error)
-  interaction      3 /  523
-  TOTAL          682 / 4375   (16%)
+  Succeed        135 / 2002   (160 have a .warn golden; 5 matched it)
+  Fail           590 / 1850   (720 rejected, 130 with the wrong error)
+  interaction      6 /  523
+  TOTAL          731 / 4375   (16.7%)
+
+  Mikan scope    718 / 4017   (17.9%)  -- see "Scoped to Mikan" below
 ```
 
-**Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
-`sweep-corpora.sh` (which applies `.flags`), all front-end flag-combination
-artefacts that real `agda` 2.9.0 also exits 0 on. The `Succeed` transition
-matrix reads **`0 → anything: none`** — nothing that passed stopped passing,
-and nothing was accepted by weakening a refusal.
+**Zero wrong accepts — and this time the number is actually zero.** Exit-0
+on `Fail` is **0 of 1849**, measured at `9929f2e` under both
+`sweep-corpora.sh` (with `-i prim`) and `sweep-fail-noprim.sh` (without),
+full sweeps, not partial:
+
+```
+                with -i prim    without
+  exit 0                   0          0     wrong accepts
+  exit 42                720        646     real rejections
+  exit 71                  8          8     option errors
+  exit 86               1121       1195     honest refusals
+```
+
+**The five that used to sit here were not benign, and this document said
+they were.** Every brief written on 2026-09-12 described
+`Interaction-and-input-file`, `MultipleFrontEnds`, `OnlyScopeCheckingEmacs`,
+`OnlyScopeCheckingJSON` and `OptionInteractionWithBackend` as "front-end
+flag-combination artefacts that real `agda` 2.9.0 also exits 0 on", and
+moved past them. All five were **mode-selection errors**:
+`Agda.Main.getInteractor` was never ported, so `ragda --interaction
+File.agda` started a REPL, hit EOF, and exited 0. Porting `getInteractor`'s
+refusals and `checkOpts`' `--vim` check turns all five into exit 71.
+
+The lesson is about inherited framing, not about interaction. A constant
+that appears in enough briefs stops reading as a finding and starts reading
+as scenery. Nobody re-derived it for a whole session.
+
+
+## Scoped to Mikan
+
+Steven, 2026-09-12: *"we can cut out all of the same flags that mikan does.
+ie no sized types."*
+
+From the Mikan binary's own removal messages, not inferred from its module
+tree:
+
+| | |
+|---|---|
+| **removed** | `--sized-types`, `--rewriting`, `--flat-split` (cohesion), `--erasure`, `--irrelevant-projections`, `--type-in-type` |
+| **kept** | `--cubical`, `--cubical-compatible`, `--guardedness`, `--two-level`, `--prop`, `--no-positivity-check` |
+
+**`--cubical` and `--guardedness` stay in scope.** This document previously
+listed cubical as a subsystem to drop alongside sized types; that was wrong,
+and acting on it would have discarded work we need. **Cubical is now the
+top feature priority.**
+
+**358 cases leave the denominator** (312 feature-removed, 46 compiler
+backend, no overlap) and **13 credited passes leave the numerator with
+them** — rescoping only the denominator inflates the result. Both halves
+move:
+
+```
+  Agda  scope   731 / 4375   (16.7%)
+  Mikan scope   718 / 4017   (17.9%)
+```
+
+To recompute after a change: `SCORE_PASSLIST=<path> scripts/score.sh …`
+emits each credited case as `<suite>\t<name>`; intersect against the
+out-of-scope set keyed on **suite and name** — five basenames exist in both
+`Succeed` and `Fail`, and keying on basename alone gets both numbers wrong.
+
+**Five measurement errors were made establishing this**, every one
+producing a plausible number, none caught by the output looking wrong:
+`--help | grep` said Mikan drops `--cubical` (it does not, the flag is
+merely unlisted); grepping for "unrecognized" said Mikan keeps everything
+(it says *"has been removed"*); the first corpus sweep showed Mikan failing
+1971 `Succeed` cases (the harness passed Agda's `prim` alongside Mikan's
+own, so everything died on `AmbiguousTopLevelModuleName`); the candidate
+sweep found zero removed cases (Mikan prints `[OptionError]` on **stdout**,
+the script captured stderr); the first intersection found zero out-of-scope
+passes (keyed on basename). Each was caught by a control — a bogus flag, a
+known-good file, a total that had to reconcile with another total.
 
 ## CLOSED: we were accepting a proof of `Empty`
 

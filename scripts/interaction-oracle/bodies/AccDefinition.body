@@ -1,0 +1,6 @@
+-- A definition the checker has to look at, still hole-free.
+idA : A -> A
+idA x = x
+
+usesA : A
+usesA = idA a
