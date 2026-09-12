@@ -405,27 +405,11 @@ fn implicit_constructor_parameters_are_inserted() {
 
 
 /* -------------------------------------------------------------------------- */
-/* A pre-existing divergence this module makes reachable                      */
+/* A right-hand side that used to diverge                                     */
 /* -------------------------------------------------------------------------- */
 
-/// `~/agda/test/Succeed/Const.agda`, reduced.  **This does not terminate**, and
-/// it does not terminate on the base either — `rules/lhs.rs` is not the cause,
-/// it is what makes the case reachable.
-///
-/// # How that was established
-///
-/// The old driver could not check this clause at all.  `bind_and_check` did not
-/// look at a pattern's *hiding*: for `test {A} {B} x y`, the two hidden domains
-/// made it insert two anonymous binders while keeping all four user patterns,
-/// so it ran out of `Pi`s and returned
-/// `NotImplemented("clause with more patterns than Pis")` in 362 µs.  With
-/// `Rules/LHS.hs` the patterns are matched properly, the right-hand side is
-/// reached, and `check_expr` never returns.
-///
-/// Building the *base* (`port/parser-reconciliation`, no `rules/lhs.rs`) with
-/// this same fixture written as `test x y = …` — which `bind_and_check` does
-/// handle — reproduces the hang there too.  So the divergence is in
-/// `checkExpr`/`checkArguments`/the constraint solver, on
+/// `~/agda/test/Succeed/Const.agda`, reduced.  This **used** not to terminate;
+/// it now checks clean in under a second and the `#[ignore]` is gone.
 ///
 /// ```text
 /// const  : {A B : Set} → A → B → A
@@ -434,14 +418,29 @@ fn implicit_constructor_parameters_are_inserted() {
 /// test x y = (const <$> x) <*> y
 /// ```
 ///
-/// It is a real hang, not slowness: 240 s with no progress.  It is also why
-/// `Const.agda` is a new entry in the corpus sweep's timeout list.
+/// # What is, and is not, established about why
 ///
-/// `#[ignore]`d rather than deleted so that the reproducer is not lost; remove
-/// the attribute once the divergence is fixed and it should pass.
+/// The old driver could not check this clause at all.  `bind_and_check` did not
+/// look at a pattern's *hiding*: for `test {A} {B} x y`, the two hidden domains
+/// made it insert two anonymous binders while keeping all four user patterns,
+/// so it ran out of `Pi`s and returned
+/// `NotImplemented("clause with more patterns than Pis")` in 362 µs.  With
+/// `Rules/LHS.hs` the patterns are matched properly and the right-hand side is
+/// reached — at which point `check_expr` did not return.
+///
+/// **Measured:** on the tree as of the
+/// `MetaInstantiation::is_open`/`isOpenMeta` fix, this fixture terminates
+/// *both* with and without that fix, so whatever unwedged it landed earlier.
+/// Its three sibling reproducers —
+/// `~/agda/test/Succeed/SameMeta.agda`,
+/// `~/agda/test/Fail/PruningNonMillerPatternFail.agda` and
+/// `~/agda/test/Fail/NotStronglyRigidOccurrence.agda` — do *not*: they time out
+/// without the fix and finish in 0.01 s with it.  So this test is kept as a
+/// cheap in-process guard, and
+/// [`crate::monad::base::MetaInstantiation::is_open`] carries the account of
+/// the awake-queue spin that those three exhibited.
 #[test]
-#[ignore = "known divergence in checkExpr; see the doc comment"]
-fn const_agda_diverges_in_the_right_hand_side() {
+fn const_agda_checks_in_the_right_hand_side() {
     let src = "module M where\n\
          const : {A B : Set} -> A -> B -> A\n\
          const a b = a\n\
@@ -459,7 +458,7 @@ fn const_agda_diverges_in_the_right_hand_side() {
         })
         .expect("spawn");
     match rx.recv_timeout(std::time::Duration::from_secs(30)) {
-        Ok(r) => println!("no longer diverges: {r:?}"),
-        Err(_) => panic!("still diverges (expected until checkExpr is fixed)"),
+        Ok(r) => assert!(matches!(&r, Ok(true)), "checked, but not cleanly: {r:?}"),
+        Err(_) => panic!("the awake queue is spinning again; see the doc comment"),
     }
 }
