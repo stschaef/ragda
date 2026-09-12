@@ -45,46 +45,72 @@
 #     between different fibres.  A `primTransp` approximated as "return the
 #     argument" accepts it.
 #
+# # The computation-shaped must-fails
+#
+# The five above are *lattice*-shaped: they are about what an interval
+# expression is.  The wrong accept the Kan operations threaten is a different
+# animal, and needs a different case.  A `transp` or an `hcomp` that computes
+# the **wrong face** produces a well-typed term of exactly the right type; no
+# type error catches it, and no corpus sweep sees it.  The only thing that sees
+# it is a test that asks *which value* it computed to:
+#
+#   * `AccHCompSide` / `RejHCompBase` -- `hcomp {φ = i1} u u0` is `u i1 1=1`,
+#     the side at `i1`, **not** the base.  Both cases are `P (hcomp …)`
+#     observed through `useP`, so the pair pins the value and not just the type.
+#   * `AccTranspIdentity` / `RejTranspIdentity` -- `transp A i1 a` is `a`.
+#   * `AccCompSide` / `RejCompBase` -- upstream short-circuits
+#     `comp A i1 (λ _ .1=1 → u) u ==> u` rather than going through `mkComp`.
+#   * `RejHCompEmpty` -- `hcomp {φ = i0} [] a` is **not** `a`.  The empty
+#     system's composite equals its base up to a path and never definitionally,
+#     so upstream is stuck here.  "Nothing to glue on, return the base" is the
+#     shortcut that looks harmless and is a wrong face.
+#
+# Note what the *typing* of `hcomp` already does for you, because it cost a
+# revision of these cases to find out: `agda` rejects
+# `primHComp {φ = i1} (λ _ _ → a0) a1` with `[UnequalTerms] a1 /= a0`, because
+# the system must agree with the base at `i0`.  So a case that asks which end
+# the composite landed on cannot use two unrelated constants; it has to use one
+# line `f : (i : I) → Q i0` and compare `f i1` against `f i0`.
+#
+# Not covered: `Glue`.  A `Glue` whose equivalence is not checked is a real
+# wrong accept, but with `primGlue` refusing outright the `Rej` case would pass
+# for the wrong reason, and `--cubical` (not `no-glue`) plus
+# `Agda.Builtin.Cubical.Glue` is a bigger prelude than this suite has.
+#
 # # What this suite deliberately cannot tell apart
 #
 # A Kan operation that *refuses* (this port, today: exit 86) and one that
-# computes correctly both make every `Rej*` here pass, which is why
-# `AccTranspConst` is in the list: it is the case that separates them, and a
-# port that cannot check it is over-rejecting.  Read the two together.
+# computes correctly both make every `Rej*` here pass, which is why the `Acc`
+# half of each pair above is in the list: it is the case that separates them,
+# and a port that cannot check it is over-rejecting.  Read the two together.
 #
 # # What the Acc/Rej split says today, and the one thing in the way
 #
-# Every `Rej*` PASSes, and seven of them do it at **exit 42**, the same code
-# `agda` gives -- so this port is getting far enough to make a real conversion
-# decision about an interval expression, not refusing wholesale.
+# Every `Rej*` PASSes -- no wrong accepts, including every computation-shaped
+# one -- and eleven of them do it at **exit 42**, the same code `agda` gives,
+# so this port is getting far enough to make a real conversion decision about
+# an interval expression rather than refusing wholesale.
 #
-# Every `Acc*` is OVER-REJECT, and the reason is *not* the lattice.  Run one by
-# hand and the message is
+# Every `Acc*` is OVER-REJECT, and the reason is no longer the prelude.  Until
+# 2026-09-12 it was: `{-# BUILTIN ISONEEMPTY isOneEmpty #-}`, `primComp` and
+# `primTransp` were three holes in the import cone, and the message named them.
+# All three are closed (`telescope::pi_apply_m`, `telescope::tele_view_up_to_m`,
+# `sortOf`'s `Var` and `Pi` arms, and `solve_postponed` restoring `Env::vars`
+# and passing `telToArgs`), and `Agda/Primitive/Cubical.agda` now checks to
+# exit 0 on its own.  What refuses now is one line of the driver:
 #
-#     this module's own post-passes are all discharged, but it was checked
-#     against an import cone with holes in it
-#     ... Agda.Primitive.Cubical (3 decl(s) skipped, first: UnsolvedConstraints)
+#     an import (crate::imports scope-checks the module, certifiable does not
+#     run over what it loads, and load does not read the imported module's
+#     OPTIONS pragma) is not fully handled by this build
 #
-# "this module's own post-passes are all discharged" is the file *checking*:
-# `primIMin i0 x` really did reduce to `i0`, `primINeg (primIMin x y)` really
-# did become `primIMax (primINeg x) (primINeg y)`, and so on for every `Acc`
-# case.  What refuses is the import cone, and the hole in it is one pragma:
-#
-#     {-# BUILTIN ISONEEMPTY isOneEmpty #-}
-#
-# `checkExpr isOneEmpty` against
-# `{l : Level} {A : Partial i0 (Set l)} -> PartialP i0 A` inserts the two
-# implicits; `_A` is solved against the expected codomain by pattern
-# unification, and `_l` -- which occurs *only* in `_A`'s type, never in a term
-# either side compares -- is left open, with a constraint stuck on it.
-# `agda` inserts the same two and accepts, so the difference is in what
-# happens to `_l` afterwards, not in the type this port builds for the
-# builtin (which has been printed and checked against upstream's, binder for
-# binder).
-#
-# So: one pragma stands between this suite and real evidence about the Kan
-# operations.  Everything below `PARTIAL`/`PARTIALP` in the prelude already
-# checks -- an inline copy of it reaches exit 0.
+# -- `pipeline.rs`'s `D::Import` arm, which refuses to certify *any* module
+# with an `import` declaration.  Its own comment lists what discharges it, and
+# the first item is the five flags on `Agda.Primitive`'s own header, one of
+# which is `--cubical-compatible` and therefore `TermCheck.hs`'s
+# `setResultMask` / `argumentMasksForPath`.  A cubical case cannot avoid the
+# import: `--cubical` *loads* `Agda.Primitive.Cubical` but does not *open* it,
+# and both binaries agree -- an otherwise identical file without the
+# `open import` is `[NotInScope] I` under `agda` as well.
 #
 # # Why the bodies are all postulates
 #
@@ -150,16 +176,25 @@ for f in "$work"/*.agda; do
   ok_a=$([[ $ra -eq 0 ]] && echo ok || echo no)
   ok_r=$([[ $rr -eq 0 ]] && echo ok || echo no)
   verdict=PASS
-  [[ "$ok_a" != "$want" ]] && verdict="AGDA-MISMATCH"
   # A `Rej*` this port refuses at 86 is still a rejection, and sound.  An
   # `Acc*` it refuses is an over-rejection, reported as OVER-REJECT so that it
   # is never confused with the wrong-accept column, which is the fatal one.
   if [[ "$ok_r" != "$want" ]]; then
     if [[ "$want" == ok ]]; then verdict="OVER-REJECT"; else verdict="WRONG-ACCEPT"; fi
   fi
+  # **AGDA-MISMATCH wins**, and it is written after the two above rather than
+  # before them for that reason.  It used to be first and was silently
+  # overwritten by OVER-REJECT, so a case whose *name* was wrong -- `agda`
+  # rejecting something called `Acc*` -- was reported as this port being
+  # behind, and `fail` stayed 0.  Two new cases were mis-named exactly that way
+  # when they were written (`agda` rejects `primHComp {φ = i1} (λ _ _ → a0) a1`
+  # because the system must meet the base at `i0`), and the suite said nothing.
+  # A suite that cannot tell "this port is behind" from "I wrote the case
+  # wrong" is not an oracle.
+  [[ "$ok_a" != "$want" ]] && verdict="AGDA-MISMATCH"
   # Only a wrong accept, or `agda` disagreeing with the case's own name, is a
   # failure of the suite.  An over-rejection is information, not a red build:
-  # the ISONEEMPTY hole in the import cone makes every `Acc*` one today.
+  # `pipeline.rs`'s `D::Import` arm makes every `Acc*` one today.
   [[ "$verdict" == "WRONG-ACCEPT" || "$verdict" == "AGDA-MISMATCH" ]] && fail=1
   printf '%-22s want=%-3s agda=%-3s(%3d) ragda=%-3s(%3d)  %s\n' \
     "$stem" "$want" "$ok_a" "$ra" "$ok_r" "$rr" "$verdict"

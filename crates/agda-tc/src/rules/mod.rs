@@ -526,7 +526,11 @@ pub fn postpone_type_checking_problem(
         range: tc.env.cold.range,
         value: p,
     };
-    let pcid = tc.st.push_problem_closure(cl);
+    // The variable environment goes with the problem: re-running the
+    // *elaborator* needs the `NameId -> slot` map that `get_var_info` reads,
+    // and the interned context does not carry it.  See `MetaStore::problems`.
+    let vars = tc.env.vars.clone();
+    let pcid = tc.st.push_problem_closure(cl, vars);
 
     let m = crate::meta_vars::new_meta_with(
         tc,
@@ -631,8 +635,30 @@ pub fn check_type_checking_problem(
 /// with the result, exactly as upstream's `UnBlock` arm does.
 pub fn solve_postponed(tc: &mut Tc<'_>, m: MetaId, pcid: crate::monad::state::ProblemClosureId) -> TCM<()> {
     let cl = tc.st.problem_closure(pcid).clone();
-    let v = check_type_checking_problem(tc, &cl.value)?;
-    crate::meta_vars::assign_term(tc, m, &[], v)
+    // `enterClosure`: the context comes back through the `UnBlock` constraint's
+    // own closure, but the *names* do not — they are not in a `ContextId`.
+    // Without them the re-run elaborator reports "variable x is not in scope"
+    // for every `A.Var` in the postponed expression; that is what refused
+    // `primComp` and `primTransp` in `Agda.Primitive.Cubical`, whose declared
+    // types both mention a binder from an enclosing telescope.
+    let vars = tc.st.problem_vars(pcid);
+    let v = tc.scoped(|e| e.vars = vars, |tc| check_type_checking_problem(tc, &cl.value))?;
+    // ```haskell
+    // tel <- getContextTelescope
+    // v   <- liftTCM $ checkTypeCheckingProblem prob
+    // assignTerm m (telToArgs tel) v
+    // ```
+    //
+    // **`telToArgs tel`, not `[]`.**  The meta `postponeTypeCheckingProblem`
+    // created carries the whole context as its telescope, so a solution
+    // assigned with an empty one is stored unabstracted: instantiating
+    // `_x a b` then *applies* the body to `a b` instead of substituting them,
+    // and `Set (ℓ i)` came back as `Set (ℓ i ℓ i)`.  That never fired before
+    // because a postponed problem in a non-empty context could not reach here
+    // at all — the re-run elaborator lost its variable names first.
+    let tel = tc.context_telescope();
+    let args = crate::meta_vars::tele_to_args(tc, &tel);
+    crate::meta_vars::assign_term(tc, m, &args, v)
 }
 
 /* -------------------------------------------------------------------------- */

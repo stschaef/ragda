@@ -1,0 +1,3 @@
+-- ...and the base, which a `primComp` built on top of a wrong `hcomp` gives.
+postulate p : P (primComp (λ _ → Q i0) {φ = i1} (λ i _ → f i) (f i0))
+postulate ok : useP (f i0) p

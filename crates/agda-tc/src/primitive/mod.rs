@@ -235,13 +235,29 @@ pub fn is_builtin_not_primitive(p: PrimitiveId) -> bool {
     )
 }
 
-/// Does this port compute the primitive, once it is declared?
+/// Does this port have a reduction *rule* for the primitive, once it is
+/// declared?
 ///
 /// A `false` here is the promise the module header makes: a primitive that is
 /// declared but does not compute must *refuse* when a reduction needs it
 /// (`reduce.rs` raises [`TCErr::NotImplemented`]), never reduce to something
 /// approximate.  `transp` or `hcomp` computing the wrong face is a wrong
 /// accept, and the whole point of the cubical machinery is that it computes.
+///
+/// # `true` does not mean "all of it"
+///
+/// For the three Kan operations it means "**this port has at least the `φ = i1`
+/// equation, and refuses the rest inside `step_prim`**".  The refusal has
+/// simply moved one level in: it is no longer at the head of `step_prim` but
+/// in the `_` arm of each operation's case, with the same
+/// [`TCErr::NotImplemented`] and the same message.  Nothing became
+/// approximate; [`crate::reduce`]'s arms say exactly which equation is ported
+/// and why the others cannot be done piecemeal.
+///
+/// Splitting this into "computes fully" and "computes partially" would add a
+/// predicate with no reader: the only caller is `reduce.rs`'s `primitive_of`,
+/// which asks "is there anything here to run", and `step_prim`, which then
+/// decides per case.
 #[must_use]
 pub fn computes(p: PrimitiveId) -> bool {
     use PrimitiveId as P;
@@ -252,6 +268,12 @@ pub fn computes(p: PrimitiveId) -> bool {
         // The face-lattice disjunction and the two `Partial` type formers,
         // which are arity-0 unfoldings to a fixed lambda.
             | P::PrimPOr | P::PrimPartial | P::PrimPartialP
+        // The `φ = i1` face of `primTransHComp` and `primComp`'s
+        // short-circuit, and nothing else of either.  See the doc above.
+            | P::PrimTrans | P::PrimHComp | P::PrimComp
+        // `primSubOut'`, **in full**: both of its equations are ported, so
+        // this one is not a partial answer.
+            | P::PrimSubOut
     )
 }
 
@@ -341,6 +363,7 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
         P::PrimTrans => cubical::prim_trans(tc)?,
         P::PrimHComp => cubical::prim_hcomp(tc)?,
         P::PrimComp => cubical::prim_comp(tc)?,
+        P::PrimSubOut => cubical::prim_sub_out(tc)?,
         _ => return Ok(None),
     }))
 }
@@ -382,10 +405,18 @@ mod tests {
         }
     }
 
-    /// The Kan operations are declarable and do **not** compute.  If this test
-    /// ever fails because `computes` grew an arm, the arm had better come with
-    /// `primTransHComp` beside it: a `transp` that reduces to the wrong face is
-    /// the wrong accept this whole module is arranged to prevent.
+    /// The Kan operations are declarable, and what they have is the `φ = i1`
+    /// face and nothing else.
+    ///
+    /// This test used to assert `!computes(p)`.  It now asserts the weaker
+    /// thing that is still true and still the point: whatever `computes` says,
+    /// every one of the three is in `reduce.rs`'s `must_refuse_rather_than_stick`
+    /// set, so a reduction that needs an equation this port has not got gets
+    /// [`TCErr::NotImplemented`] and never a `NoReduction` that the conversion
+    /// checker would then treat as a neutral.  A `transp` that reduces to the
+    /// wrong face is the wrong accept this whole module is arranged to
+    /// prevent, and it is the `_` arm of each case in `step_prim` that
+    /// prevents it.
     #[test]
     fn kan_operations_refuse_rather_than_approximate() {
         for p in [
@@ -394,7 +425,28 @@ mod tests {
             PrimitiveId::PrimComp,
         ] {
             assert!(is_upstream_primitive(p), "{p:?}");
+            assert!(
+                crate::reduce::must_refuse_rather_than_stick(p),
+                "{p:?} must refuse rather than go stuck"
+            );
+        }
+    }
+
+    /// The `Glue` family and the two remaining eliminators are untouched: no
+    /// equation of any of them is ported, so they refuse at the head.
+    #[test]
+    fn glue_family_still_refuses_wholesale() {
+        for p in [
+            PrimitiveId::PrimGlue,
+            PrimitiveId::Prim_glue,
+            PrimitiveId::Prim_unglue,
+            PrimitiveId::Prim_glueU,
+            PrimitiveId::Prim_unglueU,
+            PrimitiveId::PrimFaceForall,
+        ] {
+            assert!(is_upstream_primitive(p), "{p:?}");
             assert!(!computes(p), "{p:?} must refuse, not approximate");
+            assert!(crate::reduce::must_refuse_rather_than_stick(p), "{p:?}");
         }
     }
 }

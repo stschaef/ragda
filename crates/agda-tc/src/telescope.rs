@@ -255,6 +255,67 @@ pub fn tele_view_up_to(terms: &mut Terms, n: usize, mut t: Type) -> (Telescope, 
     (tel, t)
 }
 
+/// `telViewUpTo'`: [`tele_view_up_to`], but **reducing before each step**.
+///
+/// ```haskell
+/// telViewUpTo' 0 p t = return $ TelV EmptyTel t
+/// telViewUpTo' n p t = do
+///   t <- reduce t
+///   case unEl t of
+///     Pi a b | p a -> absV a (absName b) <$> telViewUpTo' (n - 1) p (absBody b)
+///     _            -> return $ TelV EmptyTel t
+/// ```
+///
+/// The predicate `p` is `const True` at the one call site this serves
+/// (`assignMeta'`'s `telViewUpToPathBoundary`), so it is not a parameter here.
+///
+/// # Why the reduction matters
+///
+/// Same reason as [`pi_apply_m`]: a meta whose type is a cubical `Partial φ A`
+/// has no syntactic `Pi` at all until the arity-0 primitive unfolds, so the
+/// syntactic view reports "not enough `Pi`s" and `assignMeta'` reaches its
+/// `__IMPOSSIBLE__` — on a program that is perfectly well typed.
+///
+/// # What is still deferred
+///
+/// Upstream's caller uses `telViewUpToPathBoundary`, which also peels a
+/// `PathP` and returns the boundary it imposes on the solution.  Peeling the
+/// path *without* the boundary would drop a constraint on the solution, which
+/// is the over-accepting direction, so this peels `Pi` only and stops at a
+/// path — leaving the caller with the "not enough Pis" branch it already had.
+pub fn tele_view_up_to_m(
+    tc: &mut crate::monad::base::Tc<'_>,
+    n: usize,
+    mut t: Type,
+) -> crate::monad::base::TCM<(Telescope, Type)> {
+    let mut tel = Tele::empty();
+    let mut peeled = 0;
+    while peeled < n {
+        let red = crate::reduce::reduce(tc, t.term)?;
+        t = Type {
+            sort: t.sort,
+            term: red,
+        };
+        let Term::Pi(dom, cod) = tc.st.terms.term(t.term) else {
+            break;
+        };
+        match cod.kind {
+            AbsKind::Abs => {
+                tel.extend(cod.name, dom);
+                t = cod.body;
+            }
+            AbsKind::NoAbs => {
+                tel.extend(cod.name, dom);
+                let rho = raise_s(&mut tc.st.terms, 1);
+                let tier = Tier::of(cod.body.term.raw());
+                t = apply_subst_type(&mut tc.st.terms, tier, rho, cod.body);
+            }
+        }
+        peeled += 1;
+    }
+    Ok((tel, t))
+}
+
 /// `flattenTel`: the telescope's domains, each raised into the *full*
 /// telescope's context rather than its own prefix.
 ///
@@ -434,6 +495,73 @@ pub fn pi_apply(terms: &mut Terms, tier: Tier, t: Type, args: &[TermId]) -> Opti
     bound.reverse();
     let rho = parallel_s(terms, &bound);
     Some(apply_subst_type(terms, tier, rho, body))
+}
+
+/// `piApplyM'`: [`pi_apply`], but **reducing between arguments**, and taking a
+/// `PathP` where a `Pi` is expected.
+///
+/// ```haskell
+/// instance PiApplyM Term where
+///   piApplyM' err t v = ifNotPiOrPathType t (\_ -> absurd <$> err) $ \ _ b ->
+///                         return $ absApp b v
+/// instance PiApplyM a => PiApplyM [a] where
+///   piApplyM' err t = foldl' (\ mt v -> mt >>= \t -> piApplyM' err t v) (return t)
+/// ```
+///
+/// `Ok(None)` is upstream's `err`, which every caller turns into a
+/// `patternViolation` rather than a type error.
+///
+/// # Why the reduction is load-bearing, and not an optimisation to skip
+///
+/// [`pi_apply`] walks the `Pi` chain of the type *as written*.  A cubical
+/// `Partial φ A` is a `Def`, not a `Pi`, until the arity-0 primitive behind it
+/// unfolds — so `pi_apply` on it simply fails.  `assign`'s `checkSolutionSort`
+/// is the caller where that mattered: the type of the meta `_A` inserted by
+/// `{-# BUILTIN ISONEEMPTY isOneEmpty #-}` is `Partial i0 (Set _l)`, applying
+/// it to the `IsOne i0` proof is how `Set _l` — and therefore `_l` itself —
+/// ever gets compared to anything, and failing to apply it left `_l` open and
+/// the whole conversion postponed on it forever.  That one pragma was the hole
+/// that made every `--cubical` file fail in its import cone.
+///
+/// The loop is over an argument list the caller supplies, so it is a loop
+/// (PORTING.md: iterative on user-sized data), and it reduces one step of the
+/// *type* per argument rather than normalising the whole thing.
+pub fn pi_apply_m(
+    tc: &mut crate::monad::base::Tc<'_>,
+    t: Type,
+    args: &[TermId],
+) -> crate::monad::base::TCM<Option<Type>> {
+    use crate::monad::builtin::PathView;
+    let mut t = t;
+    for &v in args {
+        // `ifPiType t yes no` reduces before it looks.
+        let red = crate::reduce::reduce(tc, t.term)?;
+        let t_red = Type {
+            sort: t.sort,
+            term: red,
+        };
+        if matches!(tc.st.terms.term(red), Term::Pi(..)) {
+            let Some(next) = pi_apply(&mut tc.st.terms, Tier::Scratch, t_red, &[v]) else {
+                return Ok(None);
+            };
+            t = next;
+            continue;
+        }
+        // `pathViewAsPi'whnf`: `PathP A x y` read as `(i : I) → A i`, so
+        // `absApp` of its codomain at `v` is `A v` at the path's own sort.
+        let PathView::PathType { sort, ty, .. } = crate::monad::builtin::path_view(tc, t_red)
+        else {
+            return Ok(None);
+        };
+        let info = tc
+            .st
+            .terms
+            .intern_arg_info(agda_syntax::common::default_arg_info());
+        let term =
+            crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, ty.1, &[Elim::Apply(info, v)]);
+        t = Type { sort, term };
+    }
+    Ok(Some(t))
 }
 
 /// [`pi_apply`] at a term-valued body, for `Defn`-level application.

@@ -1,0 +1,10 @@
+-- `hcomp {φ = i1} u u0` is `u i1 1=1` -- the **side at i1**, not the base.
+-- This is the first equation of `primTransHComp` and it is type-independent:
+-- it holds whatever `A` is, so it is the one Kan equation a partial
+-- implementation has no excuse for.
+--
+-- The system is `λ i _ → f i` and the base is `f i0`, which is what
+-- `primHComp`'s own typing demands (see the prelude); so the composite is
+-- `f i1` and nothing else.
+postulate p : P (primHComp {φ = i1} (λ i _ → f i) (f i0))
+postulate ok : useP (f i1) p

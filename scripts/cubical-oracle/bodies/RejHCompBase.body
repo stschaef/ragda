@@ -1,0 +1,6 @@
+-- ...and a `primHComp` that returned its **base** where it should return the
+-- side at `i1` accepts this.  That is a wrong *face*: the term is well typed
+-- either way, its type is `Q i0` either way, and no type error and no corpus
+-- sweep will ever see the difference.  Only the value test does.
+postulate p : P (primHComp {φ = i1} (λ i _ → f i) (f i0))
+postulate ok : useP (f i0) p

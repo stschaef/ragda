@@ -1669,7 +1669,161 @@ impl Machine {
                 }
             }
 
-            // `computes` is the only gate, and it is a `matches!` over the six
+            // `primTransHComp`'s `IOne` case, for both commands, and nothing
+            // else of it.
+            //
+            // ```haskell
+            // (l,bA,phi,u,u0) <- case (cmd,ts) of
+            //   (DoTransp, [l, bA, phi, u0])   -> (IsFam l, IsFam bA, phi, Nothing, u0)
+            //   (DoHComp,  [l, bA, phi, u, u0]) -> (IsNot l, IsNot bA, phi, Just u, u0)
+            // sphi <- reduceB' phi
+            // case intervalView (ignoreBlocking sphi) of
+            //   IOne -> redReturn =<< case cmd of
+            //     -- "If we're composing, then we definitely had a partial
+            //     -- element to extend.  But now it's just a total element, so
+            //     -- we can just.. return it:"
+            //     DoHComp  -> u <@> clP builtinIOne <..> clP builtinItIsOne
+            //     -- "Otherwise we're in the constant part of the line to
+            //     -- transport over, so we must return the argument unchanged."
+            //     DoTransp -> pure $ unArg u0
+            //   _ -> …
+            // ```
+            //
+            // # Why *this* equation and not the rest
+            //
+            // It is the only part of `primTransHComp` that does not look at the
+            // type.  Everything past the `IOne` case dispatches on the head of
+            // the family — `Pi`, `Sort`, `Glue`, `hcomp`-in-the-universe,
+            // `PathP`, a record, a data type — and each of those has its own
+            // face equations that a partial transcription would get wrong
+            // *silently*: a Kan operation that lands on the wrong face still
+            // produces a well-typed term of exactly the right type.  So the
+            // `_` arm below **refuses** rather than approximating, and refuses
+            // rather than falling back to `NoReduction`, because upstream's
+            // fallback there is only sound in company with the cases above it.
+            // `scripts/cubical-oracle.sh`'s `RejHCompBase`,
+            // `RejTranspIdentity`, `RejCompBase` and `RejHCompEmpty` are the
+            // cases that would see the difference.
+            P::PrimTrans | P::PrimHComp => {
+                // `phi` is argument 2 under both arities (`[l, bA, phi, u0]`
+                // and `[l, bA, phi, u, u0]`).
+                if !self.prim_reduced(&spine, 2) {
+                    return self.prim_force(p, f, arity, spine, 2);
+                }
+                let phi = self.prim_arg(tc, &spine, 2);
+                if !matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+                }
+                if p == P::PrimTrans {
+                    let u0 = self.prim_arg_unreduced(tc, &spine, 3);
+                    return self.prim_return(u0, arity, spine);
+                }
+                let u = self.prim_arg_unreduced(tc, &spine, 3);
+                let v = apply_one_is_one(tc, u, true)?;
+                self.prim_return(v, arity, spine)
+            }
+
+            // ```haskell
+            // case vphi of
+            //   -- "Though we short-circuit evaluation for the rule
+            //   --    comp A i1 (λ _ .1=1 → u) u ==> u
+            //   --  rather than going through the motions of hcomp and transp."
+            //   IOne -> redReturn (unArg u `apply` [argN io, argN one])
+            //   _    -> redReturnNoSimpl =<< mkComp …
+            // ```
+            //
+            // `mkComp` is a pure term builder over `primHComp` and `primTransp`
+            // and could be transcribed today, but the term it built would be
+            // stuck on the two operations that do not compute past `φ = i1`,
+            // and the file would fail with a conversion error naming `hcomp`
+            // rather than with "this port does not implement `comp`".
+            // Refusing at the head is the honest answer and the one a census
+            // can act on.
+            //
+            // Note `argN` and not `<..>`: upstream applies `primComp`'s system
+            // to `itIsOne` **relevantly** here, where `primHComp`'s `IOne` case
+            // uses `<..>`.  Transcribed as written, per site.
+            P::PrimComp => {
+                if !self.prim_reduced(&spine, 2) {
+                    return self.prim_force(p, f, arity, spine, 2);
+                }
+                let phi = self.prim_arg(tc, &spine, 2);
+                if !matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+                }
+                let u = self.prim_arg_unreduced(tc, &spine, 3);
+                let v = apply_one_is_one(tc, u, false)?;
+                self.prim_return(v, arity, spine)
+            }
+
+            // ```haskell
+            // [a,bA,phi,u,x] -> do
+            //   sphi <- reduceB' phi
+            //   case view (unArg (ignoreBlocking sphi)) of
+            //     IOne -> redReturn =<< (return (unArg u) <..> getTerm … BuiltinItIsOne)
+            //     _ -> do
+            //       sx <- reduceB' x
+            //       mSubIn <- getBuiltinName' builtinSubIn
+            //       case unArg (ignoreBlocking sx) of
+            //         Def q [_,_,_, Apply t] | Just q == mSubIn -> redReturn (unArg t)
+            //         _ -> NoReduction …
+            // ```
+            //
+            // **Both equations, so this one is not partial.**  That is why the
+            // `_` arm here goes *stuck* rather than refusing: upstream's
+            // `NoReduction` is the whole of the remaining behaviour, so
+            // reproducing it is faithful rather than approximate, and
+            // `primSubOut` is correspondingly off
+            // [`must_refuse_rather_than_stick`].
+            P::PrimSubOut => {
+                if !self.prim_reduced(&spine, 2) {
+                    return self.prim_force(p, f, arity, spine, 2);
+                }
+                let phi = self.prim_arg(tc, &spine, 2);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let u = self.prim_arg_unreduced(tc, &spine, 3);
+                    let one = crate::monad::builtin::get_builtin_(
+                        tc.st,
+                        agda_syntax::builtin::BuiltinId::BuiltinItIsOne,
+                    )?;
+                    let mut i = agda_syntax::common::default_arg_info();
+                    agda_syntax::common::LensRelevance::set_relevance(
+                        &mut i,
+                        agda_syntax::common::irrelevant(),
+                    );
+                    let o = tc.st.terms.intern_arg_info(i);
+                    let v = apply_elims(
+                        &mut tc.st.terms,
+                        Tier::Scratch,
+                        u,
+                        &[Elim::Apply(o, one)],
+                    );
+                    return self.prim_return(v, arity, spine);
+                }
+                if !self.prim_reduced(&spine, 4) {
+                    return self.prim_force(p, f, arity, spine, 4);
+                }
+                let x = self.prim_arg(tc, &spine, 4);
+                let sub_in = crate::monad::builtin::get_builtin_name(
+                    tc.st,
+                    agda_syntax::builtin::BuiltinId::BuiltinSubIn,
+                );
+                if let Term::Def(q, _) = tc.st.terms.term(x) {
+                    // `Def q [_,_,_, Apply t]`: exactly four eliminations, the
+                    // last an `Apply`.  Upstream's pattern is positional, so a
+                    // `subIn` that is not saturated does **not** match and the
+                    // primitive stays stuck.
+                    let es: Vec<Elim> = tc.st.terms.spine(x).to_vec();
+                    if Some(q) == sub_in && es.len() == 4 {
+                        if let Some(t) = es[3].is_apply() {
+                            return self.prim_return(t, arity, spine);
+                        }
+                    }
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // `computes` is the only gate, and it is a `matches!` over the
             // arms above; anything else reaching here is a bug in that
             // function rather than a gap, so it refuses rather than guessing.
             _ => Err(TCErr::NotImplemented(
@@ -2107,14 +2261,15 @@ fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
 /// neutral: the two Kan operations, `comp`, `Sub`'s eliminator, and the
 /// `Glue` family.  Everything else falls through to the case tree it already
 /// used, which is what it did before any of this landed.
-fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId) -> bool {
+pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId) -> bool {
     use agda_syntax::builtin::PrimitiveId as P;
     matches!(
         p,
+        // `primSubOut` is **not** here: both of its equations are ported, so
+        // `NoReduction` is its real behaviour and not an approximation.
         P::PrimTrans
             | P::PrimHComp
             | P::PrimComp
-            | P::PrimSubOut
             | P::PrimGlue
             | P::Prim_glue
             | P::Prim_unglue
@@ -2122,6 +2277,39 @@ fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId) -> bool {
             | P::Prim_unglueU
             | P::PrimFaceForall
     )
+}
+
+/// `u <@> primIOne <..> primItIsOne`, i.e. a system applied at `i1` and at the
+/// proof that `i1` is `1`.
+///
+/// `irrelevant` selects between `<..>` (`gApply' defaultIrrelevantArgInfo`,
+/// which is what `primHComp`'s `IOne` case uses) and `argN` (which is what
+/// `primComp`'s uses).  The two upstream sites genuinely differ, so the choice
+/// is a parameter rather than a guess.
+fn apply_one_is_one(tc: &mut Tc<'_>, u: TermId, irrelevant: bool) -> TCM<TermId> {
+    use agda_syntax::builtin::BuiltinId;
+    let io = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIOne)?;
+    let one = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinItIsOne)?;
+    let n = tc
+        .st
+        .terms
+        .intern_arg_info(agda_syntax::common::default_arg_info());
+    let o = if irrelevant {
+        let mut i = agda_syntax::common::default_arg_info();
+        agda_syntax::common::LensRelevance::set_relevance(
+            &mut i,
+            agda_syntax::common::irrelevant(),
+        );
+        tc.st.terms.intern_arg_info(i)
+    } else {
+        n
+    };
+    Ok(apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        u,
+        &[Elim::Apply(n, io), Elim::Apply(o, one)],
+    ))
 }
 
 /// The refusal for a cubical primitive that declares but does not compute.

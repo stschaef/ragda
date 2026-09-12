@@ -32,3 +32,34 @@ postulate x y : I
 -- constraint is gone.  Postulates are kept anyway: they have no call graph, so
 -- this shape measures the lattice and only the lattice.
 postulate use : (j : I) → Q j → Set
+
+-- A family indexed by a *term* of `Q i0`, and two elements to tell apart.
+--
+-- The interval family `Q` above cannot observe a Kan operation: `primHComp`,
+-- `primTransp` and `primComp` return an element of `Q i0`, not an interval
+-- expression.  `P` can.  `useP z p` forces `p : P z`, so a case of the form
+--
+--     postulate p  : P <composition>
+--     postulate ok : useP a0 p        -- accepts iff it computed to `a0`
+--     postulate ok : useP a1 p        -- must NOT accept
+--
+-- is a *value* test on what the composition computed to, which is the only
+-- kind of test that sees a wrong **face**.  A Kan operation that returned its
+-- base where it should return its side produces a perfectly well-typed term of
+-- the right type; nothing in a type error, and nothing in a corpus sweep, will
+-- ever notice.  The `Acc`/`Rej` pair below is what notices.
+postulate a0 a1 : Q i0
+postulate P : Q i0 → Set
+postulate useP : (z : Q i0) → P z → Set
+
+-- A line in `Q i0`.  `primHComp`'s and `primComp`'s *typing* already forces
+-- the system to agree with the base at `i0` (`agda` rejects
+-- `primHComp {φ = i1} (λ _ _ → a0) a1` with `[UnequalTerms] a1 /= a0`), so a
+-- case that asks which end the composite landed on cannot use two unrelated
+-- constants: it has to use one line and compare `f i1` against `f i0`.
+postulate f : (i : I) → Q i0
+
+-- `Sub` and `inS`, for the `primSubOut` cases.  `Agda.Builtin.Cubical.Sub` is
+-- a separate module from `Agda.Primitive.Cubical`, and importing it is also
+-- how the suite checks that this port can *declare* `primSubOut` at all.
+open import Agda.Builtin.Cubical.Sub

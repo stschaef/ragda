@@ -1,0 +1,5 @@
+-- `transp A i1 a` is `a`: at `φ = i1` the line is constant on the cofibration,
+-- so the transport is the identity.  Type-independent, like `hcomp`'s side
+-- rule, and the `DoTransp` half of the same `IOne` case of `primTransHComp`.
+postulate p : P (primTransp (λ _ → Q i0) i1 a0)
+postulate ok : useP a0 p

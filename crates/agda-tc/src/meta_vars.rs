@@ -119,7 +119,11 @@ pub fn meta_tel_up_to(tc: &mut Tc<'_>, m: MetaId, n: usize) -> TCM<(Telescope, T
     // Fewer pending quantifiers than asked for: the extra `Pi`s are inside the
     // body and have to be peeled off.
     let extra = n - tt.tel.len();
-    let (more, body) = crate::telescope::tele_view_up_to(&mut tc.st.terms, extra, tt.ty);
+    // `telViewUpToPathBoundary n t`, whose `telViewUpTo'` **reduces** before it
+    // looks for the next `Pi` — see [`crate::telescope::tele_view_up_to_m`].
+    // The syntactic view reported "not enough Pis" for a meta whose type is a
+    // cubical `Partial φ A`, and `assign_meta` turned that into `Impossible`.
+    let (more, body) = crate::telescope::tele_view_up_to_m(tc, extra, tt.ty)?;
     let mut tel = tt.tel;
     tel.entries.extend(more.entries);
     Ok((tel, body))
@@ -723,7 +727,13 @@ fn check_solution_sort(
     };
     let t = meta_type(tc, x)?;
     let vs: Vec<TermId> = args.iter().map(|(_, u)| *u).collect();
-    let Some(t2) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, t, &vs) else {
+    // `t' <- piApplyM' abort t args` — **`piApplyM'`, which reduces**, not the
+    // syntactic [`crate::telescope::pi_apply`].  The meta whose type is
+    // `Partial i0 (Set _l)` is a `Def` until the arity-0 primitive unfolds, so
+    // the syntactic walk fell straight into `abort` and postponed the whole
+    // conversion on `_l` — which is what left `{-# BUILTIN ISONEEMPTY
+    // isOneEmpty #-}` unsolved and every `--cubical` file's import cone holed.
+    let Some(t2) = crate::telescope::pi_apply_m(tc, t, &vs)? else {
         let b = unblock_on_any_meta_in_ty(tc, t)?;
         let b = crate::constraints::update_blocker(tc, b)?;
         return pattern_violation(b);
@@ -984,7 +994,7 @@ pub fn assign_meta(
 
 /// `telToArgs`: the argument info and names of a telescope, which is all
 /// [`Instantiation`] keeps.
-fn tele_to_args(tc: &Tc<'_>, tel: &Telescope) -> Vec<Arg<Symbol>> {
+pub fn tele_to_args(tc: &Tc<'_>, tel: &Telescope) -> Vec<Arg<Symbol>> {
     tel.entries
         .iter()
         .map(|e| {
