@@ -474,7 +474,25 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    typecheck(inv, file, &module, &checked, tc_options)
+    let out = typecheck(inv, file, &module, &checked, tc_options);
+    // `Agda.Main.checkFile`'s closing `printAccumulatedWarnings`, plus the
+    // per-module block `Imports.reportWarningsForModule` printed before it.
+    // A run that succeeds still has to say what it warned about, and the 160
+    // `test/Succeed/*.warn` goldens are that stdout; see
+    // [`crate::warnings::on_success`], which is also where the reason this
+    // cannot turn a pass into a failure is written down.
+    benign_warnings(&parse_warnings, &checked, out)
+}
+
+/// [`crate::warnings::on_success`], with the [`Checked`] unwrapped.
+#[cfg(feature = "scope")]
+fn benign_warnings(parse: &[ParseWarn], c: &Checked, out: Outcome) -> Outcome {
+    crate::warnings::on_success(parse, &c.warnings, out)
+}
+
+#[cfg(not(feature = "scope"))]
+fn benign_warnings(_parse: &[ParseWarn], c: &NoChecked, _out: Outcome) -> Outcome {
+    match *c {}
 }
 
 /// The pragma options as `agda-tc` reads them, when there is an `agda-tc`.

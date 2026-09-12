@@ -379,6 +379,123 @@ pub fn fatal(_warns: &[ScopeWarning], _opts: &crate::options::PragmaOptions) -> 
     Vec::new()
 }
 
+/// `delimiter` (`Agda.Utils.String`): four em-dashes, the title, then enough
+/// em-dashes to bring the whole thing to 60 columns.
+///
+/// ```haskell
+/// delimiter s = concat [ replicate 4 '\x2014', " ", s, " "
+///                      , replicate (54 - length s) '\x2014' ]
+/// ```
+#[must_use]
+fn delimiter(s: &str) -> String {
+    let pad = 54usize.saturating_sub(s.chars().count());
+    format!("{} {s} {}", "\u{2014}".repeat(4), "\u{2014}".repeat(pad))
+}
+
+/// The benign warnings a *successful* run reports, appended to its stdout.
+///
+/// `Agda.Main.checkFile` ends in
+///
+/// ```haskell
+/// printAccumulatedWarnings
+/// ```
+///
+/// and `Agda.Interaction.Imports.reportWarningsForModule` has already printed
+/// the same warnings once as the module finished, so a file that type-checks
+/// with warnings prints each of them **twice**, with
+/// `delimiter "All done; warnings encountered"` between the two blocks.  That
+/// is the shape every one of the 160 `test/Succeed/*.warn` goldens has, and
+/// `scripts/score.sh` compares our whole stdout against it word for word — so
+/// this is not a cosmetic addition: without it *no* `.warn` case can be
+/// credited, whatever the type checker does, and the `Succeed` row was
+/// `99/2002` with `160 of them have a .warn golden; 0 matched it`.
+///
+/// # Which warnings
+///
+/// The ones in the *enabled* set (`optWarningMode`'s `warningSet`), which here
+/// is exactly `usualWarnings` — not as an approximation but as a fact about
+/// when this function runs.  `-W` in any spelling stops the run before it can
+/// succeed: `--warning=…` is `Effect::Unhonoured(Stage::TypeCheck)` and
+/// `-Werror` is not a `--` word, so `crate::pragma` records it as a dropped
+/// pragma word; either way the run exits 86 rather than 0.  So an `Outcome::Ok`
+/// implies no `-W` was given, and the set is the default one.  If `-W` is ever
+/// promoted to `Effect::Honoured`, thread the real set in here.
+///
+/// That filter is what makes this safe to add.  Of the 110 `test/Succeed`
+/// cases this build exits 0 on, 28 raise a scope warning; **23** of them raise
+/// `UnknownFixityInMixfixDecl`, which `usualWarnings` deliberately omits
+/// (`Options/Warnings.hs:225`) and which none of their goldens mentions.
+/// Printing it would have turned 23 passes into failures, because
+/// `mkSucceedTest` fails a run that prints a warning with no `.warn` beside
+/// it.  The remaining five — `Issue1886-relevance`, `Issue1886-type`,
+/// `Issue8206` (`InvalidDataOrRecDefParameter`), `Issue3306`
+/// (`HiddenGeneralize`) and `Issue3361` (`EmptyGeneralize`) — all have a
+/// `.warn` golden naming exactly that warning.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's second block is `Set.toAscList` of `Ord TCWarning`, and the
+/// first is source order within the module; this prints both in the order the
+/// warnings were raised.  The two agree whenever there is one warning, which
+/// is every case this currently credits.  See [`fatal`]'s note on ordering.
+///
+/// Only *scope* warnings are reported.  The type checker's own sink
+/// (`TCState::warnings`) is not read here, so nothing it records can change
+/// the stdout of a run that already exits 0 — which is why this cannot regress
+/// a passing case by a route the measurement above did not cover.
+#[cfg(feature = "warnings")]
+pub fn on_success(
+    parse: &[ScopeWarning],
+    warns: &[ScopeWarning],
+    out: crate::pipeline::Outcome,
+) -> crate::pipeline::Outcome {
+    use agda_driver::interaction::options::warnings::{usual_warnings, WarningName};
+
+    let crate::pipeline::Outcome::Ok { stdout } = out else {
+        return out;
+    };
+    let enabled = usual_warnings();
+    let mut seen: Vec<(&'static str, Range, String)> = Vec::new();
+    let blocks: Vec<String> = parse
+        .iter()
+        .chain(warns.iter())
+        .map(named)
+        // A name with no `WarningName` is in no set, so it is not enabled.
+        // `unclassified` is what reports that the tables have drifted.
+        .filter(|n| WarningName::from_str(n.name).is_some_and(|w| enabled.contains(&w)))
+        // `Set.insert`, as in `fatal`.
+        .filter(|n| {
+            let key = (n.name, n.range.clone(), n.message.clone());
+            if seen.contains(&key) {
+                false
+            } else {
+                seen.push(key);
+                true
+            }
+        })
+        .map(|n| render(&n))
+        .collect();
+    if blocks.is_empty() {
+        return crate::pipeline::Outcome::Ok { stdout };
+    }
+    let body = blocks.join("\n\n");
+    crate::pipeline::Outcome::Ok {
+        stdout: format!(
+            "{stdout}\n{body}\n\n{}\n\n{body}\n",
+            delimiter("All done; warnings encountered")
+        ),
+    }
+}
+
+#[cfg(not(feature = "warnings"))]
+pub fn on_success(
+    _parse: &[ScopeWarning],
+    _warns: &[ScopeWarning],
+    out: crate::pipeline::Outcome,
+) -> crate::pipeline::Outcome {
+    out
+}
+
 /// The warnings whose name this build cannot resolve to a [`WarningName`].
 ///
 /// Not fatal — an unknown name is not evidence of anything — but not silent
@@ -428,6 +545,145 @@ mod tests {
         ScopeWarning::Parse(Box::new(ParseWarning::OverlappingTokensWarning { range: r }))
     }
 
+    /// No `--safe`, no `-Werror`: only `errorWarnings` is fatal.
+    fn plain() -> crate::options::PragmaOptions {
+        crate::options::PragmaOptions::default()
+    }
+
+    /// `{-# OPTIONS --safe #-}`.
+    fn safe() -> crate::options::PragmaOptions {
+        crate::options::PragmaOptions {
+            safe: true,
+            ..plain()
+        }
+    }
+
+    /// One nicifier warning, of a constructor whose payload is a bare range.
+    fn nicifier(
+        w: agda_syntax::concrete::definitions::errors::DeclarationWarning_,
+    ) -> ScopeWarning {
+        use agda_syntax::concrete::definitions::errors::DeclarationWarning;
+        ScopeWarning::Nicifier(Box::new(DeclarationWarning::new(w)))
+    }
+
+    /// `delimiter` (`Agda.Utils.String`), which upstream's own doctest pins:
+    ///
+    /// ```haskell
+    /// >>> putStrLn $ delimiter "Title"
+    /// ———— Title —————————————————————————————————————————————————
+    /// ```
+    ///
+    /// The count matters: it is one *word* in `scripts/score.sh`'s
+    /// whitespace-insensitive comparison, so a run of the wrong length fails
+    /// every `.warn` golden with no other symptom.
+    #[test]
+    fn the_delimiter_is_upstreams() {
+        assert_eq!(
+            delimiter("Title"),
+            "———— Title —————————————————————————————————————————————————"
+        );
+        assert_eq!(
+            delimiter("All done; warnings encountered"),
+            "———— All done; warnings encountered ————————————————————————"
+        );
+    }
+
+    /// `warning'_` (`Warnings.hs:117`): `errorWarnings` picks the header, and
+    /// nothing else does.  The whole `by warning name 0/28` was this.
+    #[test]
+    fn the_header_follows_error_warnings_and_not_the_mode() {
+        assert_eq!(severity("OverlappingTokensWarning"), Severity::Error);
+        assert_eq!(severity("UselessAbstract"), Severity::Warning);
+        // Not a `WarningName` at all, so not in `errorWarnings` either.
+        assert_eq!(severity("NoSuchWarningEver"), Severity::Warning);
+
+        let e = render(&named(&overlapping(at(3, 9))));
+        assert!(
+            e.contains(": error: [OverlappingTokensWarning]"),
+            "an errorWarnings member prints as an error: {e}"
+        );
+        let w = render(&Named {
+            name: "UselessAbstract",
+            range: at(3, 9),
+            message: "body".to_owned(),
+        });
+        assert!(
+            w.contains(": warning: -W[no]UselessAbstract\nbody"),
+            "a benign warning prints as a warning: {w}"
+        );
+    }
+
+    /// `niceDecls`' `partition unsafeDeclarationWarning`
+    /// (`ConcreteToAbstract.hs:1638`).  `Fail/Issue586.agda`'s only option is
+    /// `--safe` and its only tag is `PragmaNoTerminationCheck`, which is in no
+    /// warning set at all — so without this arm the file is accepted.
+    #[test]
+    fn safe_promotes_the_unsafe_nicifier_warnings_and_only_those() {
+        use agda_syntax::concrete::definitions::errors::DeclarationWarning_ as W;
+        let unsafe_one = nicifier(W::PragmaNoTerminationCheck(at(3, 9)));
+        let safe_one = nicifier(W::InvalidTerminationCheckPragma(at(3, 9)));
+
+        assert!(fatal(std::slice::from_ref(&unsafe_one), &plain()).is_empty());
+        assert!(fatal(std::slice::from_ref(&safe_one), &plain()).is_empty());
+
+        let f = fatal(&[unsafe_one, safe_one], &safe());
+        assert_eq!(f.len(), 1, "only the unsafe half is promoted");
+        assert_eq!(f[0].name, "PragmaNoTerminationCheck");
+        assert_eq!(
+            severity(f[0].name),
+            Severity::Warning,
+            "promoted by --safe, but still printed as a warning"
+        );
+    }
+
+    /// The success path prints an *enabled* warning twice, around the banner,
+    /// and says nothing about a disabled one.
+    ///
+    /// `UnknownFixityInMixfixDecl` is the one that matters: 23 of the 110
+    /// `test/Succeed` cases this build exits 0 on raise it, none of them has a
+    /// `.warn` golden, and `usualWarnings` omits it — so printing it would
+    /// turn 23 passes into failures.
+    #[test]
+    fn only_enabled_warnings_reach_a_successful_runs_stdout() {
+        use agda_syntax::concrete::definitions::errors::DeclarationWarning_ as W;
+        use crate::pipeline::Outcome;
+
+        let quiet = on_success(
+            &[],
+            &[nicifier(W::UnknownFixityInMixfixDecl(
+                agda_syntax::concrete::Set1::singleton(
+                    agda_syntax::concrete::name::simple_name("x"),
+                ),
+            ))],
+            Outcome::Ok {
+                stdout: String::new(),
+            },
+        );
+        let Outcome::Ok { stdout } = quiet else {
+            panic!("still a success")
+        };
+        assert_eq!(stdout, "", "usualWarnings omits UnknownFixityInMixfixDecl");
+
+        let loud = on_success(
+            &[],
+            &[nicifier(W::EmptyGeneralize(
+                <agda_syntax::common::KwRange as agda_syntax::common::Null>::empty(),
+            ))],
+            Outcome::Ok {
+                stdout: String::new(),
+            },
+        );
+        let Outcome::Ok { stdout } = loud else {
+            panic!("still a success")
+        };
+        assert_eq!(
+            stdout.matches("warning: -W[no]EmptyGeneralize").count(),
+            2,
+            "reportWarningsForModule and printAccumulatedWarnings both print it: {stdout}"
+        );
+        assert!(stdout.contains("———— All done; warnings encountered ————————————————————————"));
+    }
+
     /// `Warning.ParseWarning` reaches `errorWarnings` through
     /// `parseWarningName`.  Before this arm existed, `ParseWarning` had no
     /// consumer outside `agda-syntax` at all, and `OverlappingTokensWarning`
@@ -442,7 +698,7 @@ mod tests {
             n.message,
             "Multi-line comment spans one or more literate text blocks."
         );
-        assert_eq!(fatal(std::slice::from_ref(&w), false).len(), 1);
+        assert_eq!(fatal(std::slice::from_ref(&w), &plain()).len(), 1);
     }
 
     /// `Set.insert` (`Agda/TypeChecking/Warnings.hs:85`): the same warning
@@ -451,7 +707,7 @@ mod tests {
     #[test]
     fn an_identical_warning_raised_twice_is_reported_once() {
         let ws = vec![overlapping(at(3, 9)), overlapping(at(3, 9))];
-        assert_eq!(fatal(&ws, false).len(), 1);
+        assert_eq!(fatal(&ws, &plain()).len(), 1);
     }
 
     /// And two warnings that differ only in *where* they are stay two: the
@@ -460,7 +716,7 @@ mod tests {
     #[test]
     fn two_warnings_at_different_ranges_both_survive() {
         let ws = vec![overlapping(at(3, 9)), overlapping(at(20, 40))];
-        let f = fatal(&ws, false);
+        let f = fatal(&ws, &plain());
         assert_eq!(f.len(), 2);
         assert_eq!(f[0].range, at(3, 9));
         assert_eq!(f[1].range, at(20, 40), "first-occurrence order is kept");
