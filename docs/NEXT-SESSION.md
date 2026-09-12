@@ -22,17 +22,17 @@ percentages of subsets.
 `scripts/score.sh` is that measurement, in the repo. As of 2026-09-11:
 
 ```
-  Succeed        0 / 2002
-  Fail         265 / 1850   (432 rejected, 163 with the wrong error)
-  interaction    0 /  523
+  Succeed          0 / 2002
+  Fail           362 / 1850   (491 rejected, 129 with the wrong error)
+  interaction      3 /  523
   ---------------------------
-  TOTAL        265 / 4375   (6%)
+  TOTAL          365 / 4375   (8%)
 ```
 
 **A `Fail` case passes only if we exit 42 AND name the same `[ErrorName]` the
 golden `.err` names.** Rejecting a broken program for the wrong reason is not
-a pass. We catch 432 of the 1850 broken programs and name the right error for
-265 of them.
+a pass. We catch 491 of the 1850 broken programs and name the right error for
+362 of them.
 
 **`Succeed` is 0 by design, not by accident.** The type checker never reports
 "this program is fine", because termination and coverage do not run, and
@@ -75,6 +75,54 @@ is flat, "smaller footprint" is true only on easy inputs.
 
 Absolute times are not comparable across runs — the machine is often running
 several agents. Only the within-run ratio means anything.
+
+## What is wired, verified rather than recalled
+
+Checked by grepping for callers outside each module's own directory, and
+again from the binary. Do this check rather than trusting a memory of it —
+my first two attempts at it were both wrong (broken path arithmetic in one,
+a same-named field in another crate in the other), and both would have
+answered "everything is wired".
+
+| component | ported | has a caller | reachable from the binary |
+|---|---|---|---|
+| front end (lex/parse/scope) | yes | yes | yes |
+| `Rules/{Term,Application,Decl,Data,Record,LHS,Def}` | yes | yes | yes |
+| positivity | yes | yes | yes |
+| serialisation | yes | yes | yes |
+| interaction / `Cmd_load` | yes | yes | yes |
+| **coverage** | yes | **no** | **no** |
+| **termination** | yes | **no** | **no** |
+
+Coverage's only reference from outside its own directory is a doc comment.
+Termination has none at all.
+
+Both have reasons, and both are deliberate:
+
+* **Coverage** has a known call site — upstream invokes `coverageCheck` from
+  `compileClauses`, and `compiled_clause.rs` documents the hole. Wiring it
+  before its `NotImplemented` table shrinks would push every definition
+  touching records, copatterns, indexed families or `Prop` splits to exit 86.
+* **Termination** needs `Termination/TermCheck.hs`, which is unported.
+  `termination/` has the complete size-change machinery and nothing builds a
+  call graph to feed it.
+
+**The cost of termination not running is visible in the census.**
+`rules/def.rs` compensates by refusing any function that calls something
+whose own body was not yet checked. That guard is why `checkFunDef` is the
+**top blocker at 458 files** even though it is fully ported. The guard is
+doing termination's job by over-refusing, and replacing it is the single
+highest-value item in the project.
+
+### Three directories in this project had never been compiled
+
+`agda-driver/src/interaction/serialise/` (4234 lines),
+`agda-driver/src/interaction/library/` (2298 lines), and the interaction
+mode itself was never wired into `main.rs`. No `mod.rs` declaration, no
+error, just silently absent. Declaring them added 67 and 19 passing tests
+respectively, with zero edits.
+
+**Check that a module is declared and called before believing it works.**
 
 ## Soundness comes first
 
@@ -400,7 +448,11 @@ graph/favorites extraction into `agda-utils`.
 
 Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
 
-* `MetaInstantiation::is_open` omits `PostponedTypeCheckingProblem`.
+* ~~`MetaInstantiation::is_open` omits `PostponedTypeCheckingProblem`~~ — FIXED.
+  It was the cause of the only three timeouts in the corpus: the port read
+  "not open" as "solved", collapsed the blocker to `alwaysUnblock`, filed the
+  constraint on the awake queue, and drained straight back into the same
+  violation forever.
 * 21 scope checks did not exist; most now do — re-audit before trusting this.
 * `Issue1145` layout silently drops a declaration.
 * `monad/state.rs`'s `Undo::DefAdded` removes `by_name` on rollback instead of
@@ -456,6 +508,31 @@ Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
   in `Reduce` and the constraint solver.
 * **Some upstream golden `.err` files are stale.** When one disagrees with both
   the Haskell source and the installed `agda` 2.9.0, trust the sources.
+* **`TermId` equality is structural equality ONLY in the persistent tier.**
+  This is the sharpest trap in the codebase and it was found the hard way.
+  `reduce::normalise` allocates into the bump-allocated **scratch** tier,
+  which is deliberately not hash-consed, so two byte-identical `Var 2` nodes
+  get different `TermId`s. Any code comparing handles by id after a
+  `normalise`, `reduce`, `instantiate` or `whnf` is comparing *allocation
+  identity*, not *term identity*.
+
+  The confirmed instance cost us **all of universe polymorphism**:
+  `subsumes`, `LevelView`'s **derived** `PartialEq`, `level_max_view`'s
+  sort-and-merge and `level_max_diff`'s merge walk all compared by id, so
+  `Set a ⊑ Set a` failed for a level variable and every universe-polymorphic
+  data type was rejected. `Set a` is how essentially all real Agda is
+  written. Upstream compares atoms with the structural `Eq Term`
+  (`Conversion.hs:1619`).
+
+  The failure mode is **silent and always directional**: ids differ, so the
+  answer is "no". Pure over-rejection, invisible in soundness terms, which is
+  exactly why it survived. A `#[derive(PartialEq)]` was one of the four
+  guilty sites — you cannot see this by reading.
+
+  Fix by restoring canonical identity (promote to the interned tier) or by
+  comparing structurally. **Never** by making the comparison return equal
+  without comparing. Run `--features arena-paranoia` on any such fix; it
+  exists for precisely this.
 * **A `#[derive]` can recurse where your hand-written code does not.**
   `OccursPath`'s derived `Drop`, `Clone` and `PartialEq` walked a `Box` chain
   recursively and overflowed the stack on a 200,000-step path. `steps()` and
