@@ -3443,6 +3443,42 @@ mod tests {
     /// The prelude every pair shares: two distinguishable closed types.
     const TWO: &str = "module M where\npostulate Ty Ty2 : Set\n";
 
+    /// **The `fresh_qmodule` deviation, closed.**
+    ///
+    /// A data type's constructors must live in `qnameToMName D` — the module
+    /// whose last component *is* `D`'s own `Name`, `NameId` and all.  The scope
+    /// checker used to build that module with `ScopeM::fresh_qmodule`, which
+    /// mints a fresh `Name`; since `Name`'s `Eq` is `NameId` equality, the two
+    /// modules printed identically and compared unequal, `freeVarsToApply` on
+    /// a constructor looked up a section that was not there and answered `[]`,
+    /// and the constructor silently kept its module parameters in the spine.
+    ///
+    /// `rules/data.rs` and `rules/record.rs` work around it by registering the
+    /// section under *both* spellings.  This asserts there is only one
+    /// spelling, so that the work-around can be deleted and so that a
+    /// regression in `concrete_to_abstract::check_data_or_rec_sig` fails here
+    /// rather than silently.
+    #[test]
+    fn a_constructors_module_is_qname_to_mname_of_its_data_type() {
+        let (_st, ds) = accepts(
+            "module M where\n\
+             postulate Ty : Set\n\
+             data D : Set where\n\
+            \u{20}\u{20}c : D\n\
+             record R : Set where\n\
+            \u{20}\u{20}field un : Ty\n",
+        );
+        for (ty, con) in [("D", "c"), ("R", "un")] {
+            let t = find_name(&ds, ty).expect("in the fixture");
+            let c = find_name(&ds, con).expect("in the fixture");
+            assert_eq!(
+                c.module_name,
+                t.to_mname(),
+                "{con} must live in qnameToMName {ty}"
+            );
+        }
+    }
+
     /// A copied function computes to the argument it was given, and to no
     /// other.  `P' = P Ty Ty2` makes `P'.K` unfold to `Ty`.
     #[test]
@@ -3771,7 +3807,7 @@ mod tests {
     /// not a data type, which the coverage checker reads.
     #[test]
     fn a_copy_keeps_its_kind_and_is_marked_a_copy() {
-        let (mut st, ds) = accepts(
+        let (st, ds) = accepts(
             "module M where\n\
              postulate Ty : Set\n\
              module P (A : Set) where\n\
