@@ -799,6 +799,11 @@ const NAMES: &[&str] = &[
     "ConstructorDoesNotFitInData",
     // `Rules/Decl.hs`: `A.Field{} -> typeError FieldOutsideRecord`.
     "FieldOutsideRecord",
+    // `Rules/Decl.hs`'s `checkModuleArity`, reached from
+    // `checkSectionApplication`.  Three `test/Fail` goldens name it:
+    // `ModuleArityMismatch`, `ModuleArityMismatchEmptyTel` and
+    // `InstanceArgumentsModNotParameterised`.
+    "ModuleArityMismatch",
     // `Rules/Def.hs`'s `checkClause` and `checkRHS`.  Both were
     // `GenericError`s, so both exited 86 while rejecting for the golden's own
     // reason; `rules/def.rs`'s module documentation asked for exactly this.
@@ -1184,11 +1189,19 @@ mod audit {
     /// record type means the positivity checker built a graph containing it,
     /// which is the thing that has to be true.
     ///
-    /// A *copy* (`dataClause`/`recClause` set) is skipped by
-    /// `check_positivity` exactly as upstream skips it, and is therefore
-    /// refused here rather than waved through: module application is not
-    /// ported, so a copy in the signature is a state this audit has never seen
-    /// and cannot reason about.
+    /// A *copy* (`dataClause`/`recClause` set) is skipped, and that is
+    /// upstream's own behaviour rather than a gap: `Positivity.hs`'s
+    /// `isDatatype` matches only `Datatype{dataClause = Nothing}` and
+    /// `Record{recClause = Nothing}`, so `checkPositivity_` never puts a copy
+    /// in an occurrence graph either.  It is sound because a copy's positivity
+    /// is the *original's* positivity — `M'.D` is `M.D args` — and the
+    /// original was checked where it was declared.
+    ///
+    /// This used to be a refusal, on the grounds that module application was
+    /// not ported and a copy was therefore a state the audit had never seen.
+    /// [`agda_tc::monad::signature::apply_section`] now produces them, and
+    /// refusing would turn every `module M' = M args` over a `data` into an
+    /// exit 86.
     fn positivity(st: &TCState) -> Result<Discharge, String> {
         let mut seen = 0usize;
         for d in live(st) {
@@ -1197,14 +1210,13 @@ mod audit {
                 Defn::Record(r) => ("record type", r.mutual.is_some(), r.clause.is_some()),
                 _ => continue,
             };
+            // `isDatatype` returns `Nothing` for a copy, so upstream's
+            // `checkPositivity_` skips it too; it is not in the denominator.
+            if is_copy {
+                continue;
+            }
             seen += 1;
             let name = st.terms.qname(d.name).to_string();
-            if is_copy {
-                return Err(format!(
-                    "the {kind} {name} is a copy, which checkPositivity_ skips \
-                     and module application does not yet produce"
-                ));
-            }
             if !mutual {
                 return Err(format!(
                     "the {kind} {name} has no dataMutual/recMutual, so \
