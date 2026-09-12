@@ -1,0 +1,13 @@
+-- A `variable` mentioned *twice* in one signature gets **one** binder.
+--
+-- `createGenValues` makes one meta per name, not one per occurrence, so
+-- `f : A -> A` is `{A : Set} -> A -> A`.  Checked positionally, because
+-- implicit insertion hides the difference otherwise.
+variable
+  A : Set
+
+postulate
+  f : A -> A
+
+ok : Unit
+ok = f {Unit} unit
