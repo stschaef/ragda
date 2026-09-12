@@ -930,6 +930,43 @@ fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> Str
 /// module, so the port raises them strictly more often than `agda` does.
 /// That is the safe direction for a verdict but the wrong one for a *tag*,
 /// so they stay `Unsupported` until the reporting is module-scoped.
+///
+/// **That was an argument; here is the measurement.**  A first-blocker census
+/// over both corpora, joined against `scripts/score.sh`'s own `golden_key`
+/// applied to all 1850 goldens:
+///
+/// | constructor | `Fail` cases reaching it | goldens the tag would match | `Succeed` cases (files `agda` accepts) |
+/// |---|---|---|---|
+/// | `UnsolvedConstraints` | 51 | **32** | **60** |
+/// | `UnsolvedMetas` | 7 | 0 — all seven goldens say `[UnsolvedConstraints]`, which is not this constructor's spelling | 4 |
+/// | `NotLeqSort` | 13 | **0** | **29** |
+/// | `Impossible` | 6 | 0 | 5 |
+/// | `InvalidInstanceHeadType` | 2 | **2** | **0** |
+///
+/// Only the last has a clean record, and it is the only one this table gained.
+/// Naming `UnsolvedConstraints` would buy 32 scored cases and pay with 19
+/// `Fail` cases given a name their golden contradicts plus 60 `Succeed` files
+/// rejected under a confident tag — which is the trade this table exists to
+/// refuse.  The `unimplemented` line now carries the `Constraint` constructor
+/// and `Blocker` of each stuck constraint ([`stuck_shapes`]) so that a future
+/// attempt starts from a shape rather than from a count; the shapes were
+/// looked at, and the best of them (`{ValueCmp/UnblockOnMeta}` alone) is 17
+/// goldens matched against 3 contradicted and 22 `Succeed` files, which is not
+/// clean either.
+///
+/// The five rows above are the *whole* census: `agda_tc`'s `TypeError` has 60
+/// variants, 52 of them are vetted here, and the eight that are not are the
+/// four still-refused rows above plus `GenericError` and `NoSuchName` (each
+/// with its own arm in [`unfinished`]), `ScopeError` — whose only
+/// constructions in the entire workspace are inside a `#[cfg(test)]` test in
+/// `agda_tc::monad::base`, so it cannot reach this table from the binary — and
+/// `UnequalSorts`, which has no raise site at all and is not an Agda 2.9.0
+/// name either (see the removal note at the end of the table).
+///
+/// This table has 66 entries, of which 14 name a `TypeError` constructor
+/// `agda-tc` does not have yet.  Those are inert by construction —
+/// [`type_error_name`] looks a *constructor head* up in it — and are left in
+/// deliberately; see the four hiding errors below for what that is for.
 const NAMES: &[&str] = &[
     "ShouldBePi",
     "ShouldBeASort",
@@ -940,12 +977,9 @@ const NAMES: &[&str] = &[
     // naming it against 162 naming `UnequalTerms`, and they were all one
     // constructor here, so half of every conversion failure was mislabelled.
     "UnequalTypes",
-    "UnequalSorts",
-    "UnequalLevel",
-    "UnequalRelevance",
-    "UnequalQuantity",
-    "UnequalCohesion",
-    "UnequalHiding",
+    // `UnequalSorts`, `UnequalLevel`, `UnequalRelevance`, `UnequalQuantity`,
+    // `UnequalCohesion` and `UnequalHiding` **used to be listed here and are
+    // not upstream names**; see the note at the end of this table.
     "NotAValidLetBinding",
     "NotInScope",
     "NoSuchModule",
@@ -969,7 +1003,8 @@ const NAMES: &[&str] = &[
     "SortOfSplitVarError",
     "SplitError",
     "MetaCannotDependOn",
-    "MetaOccursInItself",
+    // `MetaOccursInItself` was here; upstream deleted the error in 2024 (see
+    // the note at the end of this table).
     "MetaIrrelevantSolution",
     // `TypeChecking/InstanceArguments.hs`, ported in
     // `agda_tc::instance_arguments`.  Both are raised from exactly one site
@@ -1004,12 +1039,12 @@ const NAMES: &[&str] = &[
     "FunctionTypeInSizeUniv",
     "InvalidTypeSort",
     "CannotEliminateWithPattern",
-    "DoesNotConstructAnElementOf",
     "ShouldBeEmpty",
     "AbstractConstructorNotInScope",
     "NotAnExpression",
-    "NotAProperTerm",
-    "SetOmegaNotValidType",
+    // `DoesNotConstructAnElementOf`, `NotAProperTerm` and
+    // `SetOmegaNotValidType` were here; they are pre-2.9.0 names (see the note
+    // at the end of this table).
     // `Irrelevance.hs`'s `usableMod`.  A real `TypeError` upstream, and the tag
     // `Fail/Issue5920a`/`b` and the rest of the modality goldens carry.
     "UnusableAtModality",
@@ -1122,6 +1157,41 @@ const NAMES: &[&str] = &[
     // the raise site.  Before this the site raised `ShouldBePi` — a vetted
     // name, printed confidently, and wrong for all four cases that reached it.
     "CannotApply",
+    // ---------------------------------------------------------------------
+    // Ten names removed: they are not names Agda 2.9.0 can print
+    // ---------------------------------------------------------------------
+    //
+    // This table was checked, entry by entry, against upstream's two name
+    // enumerations — `Interaction/Options/Errors.hs`'s `ErrorName` (299
+    // constructors) and `Interaction/Options/Warnings.hs`'s `WarningName` —
+    // and against every `error: [...]` and `warning: -W[no]...` in all 1850
+    // `test/Fail` goldens.  Ten entries matched **none** of the three:
+    //
+    // | removed | what 2.9.0 prints instead | evidence |
+    // |---|---|---|
+    // | `UnequalSorts` | `[UnequalTypes]` | `Fail/UnequalSorts.err` line 1 |
+    // | `UnequalHiding` | `[UnequalTypes]` | `Fail/UnequalHiding.err` line 1.  The constructor still exists, but as a `ConversionErrorHint` (`Conversion/Errors.hs:115`), and `Errors/Names.hs:39` maps the whole `ConversionError_` wrapper to `UnequalTypes_`/`UnequalTerms_` |
+    // | `UnequalRelevance` | `[UnequalTypes]` | `Fail/UnequalRelevance.err` line 1 |
+    // | `UnequalLevel`, `UnequalQuantity`, `UnequalCohesion` | — | the spelling occurs nowhere in `src/full/Agda` and in no golden |
+    // | `MetaOccursInItself` | `[UnsolvedMetaVariables]` | `Fail/MetaOccursInItself.err:5`.  `MetaVars/Occurs.hs:243-244` is the deletion: "Andreas, 2024-09-28: removed error MetaOccursInItself from code base" |
+    // | `SetOmegaNotValidType`, `NotAProperTerm`, `DoesNotConstructAnElementOf` | — | pre-2.9.0 names, absent from `src/full/Agda` and from every golden.  The nearest live names are `InvalidTypeSort`/`SortDoesNotAdmitDataDefinitions` and `ConstructorDoesNotTargetGivenType`, which are *different* errors and not aliases to substitute |
+    //
+    // Printing any of the ten was a guaranteed mismatch — the same mistake
+    // `GenericError` is excluded for, one step earlier: a name no golden
+    // contains cannot be the golden's tag.  Nine were inert, in that `agda-tc`
+    // has no `TypeError` constructor of that name, so the entry could never be
+    // selected.  `UnequalSorts` is the exception: `TypeError::UnequalSorts`
+    // exists, but grep finds **no raise site for it anywhere in the crate**,
+    // so it could not fire either.
+    //
+    // Measured delta, over `~/agda/test/Fail` (1849) and `~/agda/test/Succeed`
+    // (1994) with `scripts/census.sh`: **zero**.  None of the ten was printed
+    // for any case in either corpus before the removal, which is what "could
+    // never be selected" predicts.  So this is not a score change; it closes a
+    // latent wrong-name.  It is written down rather than done silently because
+    // the four hiding errors above show that an entry ahead of its raise site
+    // is sometimes deliberate.  These ten are not that: no raise site is
+    // coming, because there is no upstream error of that name to port.
 ];
 
 /// The body under the `error: [Name]` header.
