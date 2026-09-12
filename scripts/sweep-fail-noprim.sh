@@ -7,7 +7,7 @@
 # recorded; the histogram and the exit-0 list are printed.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$here/../.." && pwd)"
+root="$(cd "$here/.." && pwd)"
 label="${1:?usage: $0 <label>}"
 ragda="${RAGDA:-$root/target/release/ragda}"
 agda="${AGDA_REFERENCE_REPO:-$HOME/agda}"
