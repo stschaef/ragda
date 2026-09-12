@@ -2076,6 +2076,15 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `ignoreAbstractMode` is upstream's switch for all of this and there
         // is no port of it, so an `abstract` block is a block whose *whole
         // point* this build does not implement.
+        //
+        // Re-checked at this tip and kept.  `crate::typecheck::audit`'s
+        // `any_abstract` is the same refusal read off the signature, and its
+        // own doc-comment says it is deliberately a *second* guard for one
+        // hole rather than a replacement — so the audit does not discharge
+        // this arm, it duplicates it.  What would discharge both: a port of
+        // `ignoreAbstractMode`, plus `conversion` and `rules::lhs` consulting
+        // `IsAbstract`; until then the five `~/agda/test/Fail` cases above are
+        // the standing evidence.
         D::Abstract(..) => no("an abstract block"),
         D::Private(_, _, ds) => each(ds),
         D::Data(_, x) => each(&x.constructors),
@@ -2083,28 +2092,273 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         D::Record(_, x) => each(&x.decls),
         D::RecordDef(_, x) => each(&x.decls),
         D::Module(_, x) => each(&x.decls),
-        // A signature with no definition; `agda` reports `MissingDefinitions`,
-        // which this build does not, so it cannot be the last word on a file.
-        D::DataSig(..) | D::RecordSig(..) => no("a lone data or record signature"),
+        // A forward declaration: `data D : Set` with the `data D where`
+        // somewhere after it, or with no definition at all.
+        //
+        // This used to refuse outright, on the grounds that `agda` reports
+        // `MissingDefinitions` for the lone case and this build does not.
+        // **It does now, and in two places, neither of them here.**
+        //
+        // 1. The nicifier raises `DeclarationWarning_::MissingDefinitions`,
+        //    which `crate::warnings` promotes: the name is in upstream's
+        //    `errorWarnings`, so `fatal_warnings` turns it into exit 42.
+        //    Measured on `module LoneSig where / data D : Set`, which this
+        //    build rejects with `[MissingDefinitions]` — the same tag and the
+        //    same text `agda` 2.9.0 prints.  `record R : Set` likewise.
+        // 2. And on the signature, as a second guard: `checkAxiom` installs a
+        //    `Defn::DataOrRecSig` and `check_data_def` / `check_rec_def`
+        //    *re-register* the name when the definition arrives, so a
+        //    `DataOrRecSig` still `live` at the end of the module is exactly a
+        //    signature that never got its definition —
+        //    `crate::typecheck::audit`'s coverage row refuses it by name
+        //    ("was declared and never defined").
+        //
+        // Both of them see what the syntactic walk here cannot: this arm could
+        // only ever ask "is there a `DataSig`", never "is there a `DataSig`
+        // with no matching `DataDef`".
+        //
+        // Refusing here as well would not be a second guard for one hole, it
+        // would be a refusal of the *discharged* case: `data D : Set` followed
+        // by `data D where …` is the ordinary shape of a mutually recursive
+        // datatype and there is nothing outstanding about it.
+        D::DataSig(..) | D::RecordSig(..) => Ok(()),
         // Fixity is resolved by the parser and carries no obligation.
         D::Infix(_) => Ok(()),
         // `open M` for an `M` already in scope.  An `open import` is an
-        // `Import`, which is refused above, so this can only name a *local*
-        // module — and the scope checker does not object when it names one
-        // that is not a module at all.  `~/agda/test/Fail/Issue8144Data` is
-        // `open D` for a `data D`, which `agda` reports as `[NoSuchModule]`
-        // ("no module D in scope---but a data type of that name is in scope")
-        // and this build accepts.
-        D::Open(..) => no("an open declaration"),
-        // The measured 20.  See `certifiable`.
-        D::Import(_) | D::ModuleMacro(..) => {
-            no("an import (crate::imports scope-checks the module and never type-checks it)")
+        // `Import`, which is refused below, so this can only name a module in
+        // *this* file.
+        //
+        // # Re-checked, and still necessary
+        //
+        // The *type checker* has no stake in an `open`: upstream's
+        // `Rules/Decl.hs` is `A.Open _ _ dir -> none $ checkImportDirective
+        // dir` and `agda_tc::rules::decl`'s `A.Open` arm is the same `Ok(())`,
+        // so an `open` puts nothing in the signature and leaves no post-pass
+        // obligation for `crate::typecheck::audit` to miss.  Everything an
+        // `open` can get wrong is in the scope checker, and most of it is
+        // ported: `scope::monad::open_module` raises through `resolve_module`
+        // (`NoSuchModule`, `AmbiguousModule`), through
+        // `apply_import_directive_m` (`BadImportDirective`) and, for `open
+        // public`, through `check_for_clashes`.
+        //
+        // One thing it gets wrong, and it is the case this arm was written
+        // for.  `~/agda/test/Fail/Issue8144Data` is
+        //
+        //     mutual
+        //       data D : Set where
+        //         c : D
+        //       open D
+        //
+        // which the nicifier splits into `data D : Set` / `open D` / `data D
+        // where c : D`, so the `open` runs while `D`'s *module* does not yet
+        // exist; `agda` 2.9.0 reports `[NoSuchModule]` ("no module D in scope
+        // ---but a data type of that name is in scope whose data module is
+        // either not defined yet or hidden").  **Re-measured at this tip with
+        // the arm loosened: the file exits 0.**  The cause is a deviation in
+        // `concrete_to_abstract`: upstream's `scopeCheckDataOrRecSig`
+        // (`ConcreteToAbstract.hs:2327`) binds only the *name*, and it is
+        // `scopeCheckDataDef`/`scopeCheckRecDef` that `createModule`s the data
+        // module, whereas this port's `scope_check_data_or_rec_sig` does the
+        // `create_module` + `bind_module` at the signature, so `resolve_module`
+        // finds a module that upstream would not have created yet.
+        //
+        // What would discharge it: moving that `create_module`/`bind_module`
+        // pair out of the signature case and into the definition case, where
+        // upstream has it.  That is a change to
+        // `agda_syntax::translation::concrete_to_abstract`, not to this gate,
+        // and until it lands this arm is the only thing standing between
+        // `Fail/Issue8144Data` and exit 0.
+        D::Open(..) => no(
+            "an open declaration (concrete_to_abstract binds a data or record \
+             module at the *signature*, where upstream binds it at the \
+             definition, so `open D` inside a mutual block resolves when \
+             `agda` reports NoSuchModule -- Fail/Issue8144Data)",
+        ),
+        // `import M`, and `open import M`.  Still refused, and the reason has
+        // moved rather than gone away.
+        //
+        // `crate::typecheck::check_cone` does now type-check the cone —
+        // `seed_decls` elaborates every imported module's declarations into
+        // the same `TCState`, `verdict_in_cone` revokes the certificate for a
+        // cone with a hole in it, and `audit`'s `live(st)` walks the *whole*
+        // signature, so positivity, coverage, termination and confluence cover
+        // an imported definition exactly as they cover a local one.  That
+        // discharges the post-pass half.
+        //
+        // It does not discharge **this** half, and this function's own header
+        // says why the two are not the same: `certifiable` is the front end's
+        // certificate, and nothing runs it over an imported module.  Concretely
+        // — `crate::pragma`'s `dropped_pragma_words` is about the file on the
+        // command line only, and `concrete_to_abstract::scope_check_pragma`
+        // silently drops every non-`BUILTIN` pragma, so a `{-# REWRITE #-}`,
+        // `{-# TERMINATING #-}` or `{-# OPTIONS #-}` in an *imported* module
+        // reaches neither the signature nor any list of what was ignored.  The
+        // `D::Pragma` arm below is exactly the guard for that, and it is not
+        // applied to the cone.
+        //
+        // What would discharge it: `crate::imports::Imported` keeps only the
+        // abstract declarations (`decls: Vec<a::Declaration>`), so running
+        // this walk over the cone needs the *concrete* declarations kept
+        // beside them, and `certifiable`'s file-name and
+        // `spanAllowedBeforeModule` checks run per loaded file.
+        D::Import(_) => {
+            no("an import (crate::imports scope-checks the module, and certifiable \
+                does not run over what it loads)")
         }
-        // Parsed, then dropped.  `{-# IMPOSSIBLE #-}`, `{-# BUILTIN #-}`,
-        // `{-# NO_TERMINATION_CHECK #-}` and `{-# REWRITE #-}` are all
-        // rejections upstream and silence here.
-        D::Pragma(_) => no("a pragma"),
-        D::Syntax(_) => no("a syntax declaration"),
+        // `module M′ = M args`, and its `open M args` shorthand.
+        //
+        // Grouping this with `D::Import` was never the right *reason* — a
+        // `ModuleMacro` applies a module that is already in scope, and if it
+        // got there through an `import` then that `import` is a declaration of
+        // this file and the arm above refuses it — but the refusal itself has
+        // to stay, and the reason it has to stay was measured here rather than
+        // inherited.
+        //
+        // What is now in place: `agda_tc::rules::decl::check_section_application`
+        // is a transcription of `checkSectionApplication'` (telescope,
+        // `checkModuleArity`, `checkArguments_`, `addSection'`,
+        // `applySection`), `rules::record::record_module_telescope` stores a
+        // record module's section at upstream's length so a record module
+        // applies like any other, and `monad::signature`'s `copy_def` refuses
+        // to copy a definition this build never made.
+        //
+        // What is not: **a copy is a definition the termination checker does
+        // not see through.**  `~/agda/test/Fail/Issue7751` is
+        //
+        //     module M (X : Set) where
+        //       data X' : Set where
+        //     Bad : Set
+        //     open M Bad
+        //     Bad = X'
+        //
+        // — `Bad` is defined as a copy of `M.X'` applied to `Bad`, which
+        // `agda` 2.9.0 rejects as `[TerminationIssue]` naming the call `Bad`
+        // at the module application itself.  **Measured at this tip with the
+        // arm loosened: exit 0**, and `-v1` shows why it is not the audit's
+        // miss — the termination row reports `ran`, i.e. `agda_tc`'s own
+        // termination pass gave every clause of `Bad` a `ClauseRecursive`
+        // verdict and none of them was recursive, so `audit::termination`
+        // takes the `Ran` route and never reaches `acyclic`, whose call graph
+        // *does* follow a `Datatype`'s `dataClause` and would have found the
+        // cycle.
+        //
+        // What would discharge it: `agda_tc`'s termination checker following a
+        // copy's `dataClause`/`recClause`/`funClauses` when it extracts calls,
+        // so that the `Ran` route is at least as strong as the `Vacuous` one
+        // on a signature containing copies.
+        //
+        // `RecordModuleInstance` would need a second, independent refusal even
+        // then: `module M = R {{…}}` needs instance search to find the record
+        // value, and `concrete_to_abstract::check_module_macro_` turns it into
+        // a `SectionApp` with an empty telescope and **no arguments**, so the
+        // `A.RecordModuleInstance` arm of `check_section_application` — which
+        // is upstream's refusal — is unreachable from source and what runs
+        // instead is an unsaturated application that says nothing about the
+        // instance argument.
+        D::ModuleMacro(..) => no(
+            "a module application (agda_tc's termination checker does not follow a \
+             copied definition's clause, so a cycle through `open M Bad` is invisible \
+             to it -- Fail/Issue7751)",
+        ),
+        // A pragma.  `{-# BUILTIN #-}` is checked; nothing else is.
+        //
+        // This used to refuse every pragma, and for `{-# BUILTIN #-}` that is
+        // out of date.  `agda_tc::rules::builtin` is a port of
+        // `Rules/Builtin.hs`: `scope_check_pragma` emits an `A.Pragma` for a
+        // `BUILTIN` (and is documented on why it must), `check_pragma` sends
+        // it to `bind_builtin` / `bind_builtin_no_def`, and those **check the
+        // named term against the builtin's own type** with `checkExpr` before
+        // binding it, run upstream's `verify*` hooks equation for equation,
+        // and raise `NotImplemented` for any builtin not in the table.  So a
+        // `BUILTIN` pragma either did upstream's work or stopped the run at
+        // exit 86; there is no third outcome and nothing is left outstanding.
+        //
+        // That claim was measured rather than assumed, and it cost one fix to
+        // make true.  With this arm loosened,
+        // `~/agda/test/Fail/Issue2386MonomorphicEquality` — a `{-# BUILTIN
+        // EQUALITY #-}` for a *monomorphic* `_≡_`, which `agda` 2.9.0 rejects
+        // with `[InvalidBuiltin]` — reached exit 0, because
+        // `rules::builtin::bind_builtin_equality` had transcribed
+        // `bindBuiltinEquality`'s `REFL` half and skipped its "polymorphic
+        // relation" half (`Builtin.hs:726–739`). That block is ported now and
+        // the case is exit 42 again. It is the shape of hazard this arm exists
+        // to police: the pragma's *check* has to be complete, not merely
+        // present.
+        //
+        // Everything else stays refused, in three families, because in all
+        // three the pragma is *dropped* and nothing records that it was:
+        //
+        // * `scope_check_pragma` returns no `A.Declaration` for any
+        //   non-`BUILTIN` pragma, so `check_pragma`'s `REWRITE`, `COMPILE`,
+        //   `FOREIGN`, `STATIC`, `INJECTIVE`, `INLINE`, `NOT_PROJECTION_LIKE`,
+        //   `OVERLAP` and `DISPLAY` refusals are unreachable from source. A
+        //   dropped `{-# REWRITE #-}` is unsound in the accepting direction
+        //   the moment a proof leans on the equation, and the audit's
+        //   confluence row cannot see it either: it reads `sigRewriteRules`,
+        //   which the dropped pragma never wrote.
+        // * `definitions::nice_pragma` drops `{-# POLARITY #-}` outright
+        //   (`P::PolarityPragma(..) => Ok(Vec::new())`).
+        // * the *attached* pragmas — `TERMINATING`, `NON_TERMINATING`,
+        //   `NO_TERMINATION_CHECK`, `CATCHALL`, `NO_POSITIVITY_CHECK`,
+        //   `NO_COVERAGE_CHECK`, `NO_UNIVERSE_CHECK`, `ETA`/`ETA_EQUALITY` —
+        //   are consumed by the nicifier and folded into the following
+        //   declaration. Each of them *switches off* one of the six post-passes
+        //   the certificate is about, so certifying a module that carries one
+        //   would be certifying the pass that the pragma just cancelled.
+        // * an `{-# OPTIONS #-}` inside the module body is `uselessPragma`
+        //   upstream — a warning naming the pragma — and this build prints no
+        //   such warning, so it would be an exit 0 that is silent where `agda`
+        //   is not. (`m.pragmas`, the pragmas *before* the header, are the ones
+        //   `crate::pragma` acts on, and `certifiable` checks those above.)
+        // * `{-# IMPOSSIBLE #-}` is an internal error upstream and silence
+        //   here.
+        D::Pragma(p) => match &**p {
+            agda_syntax::concrete::Pragma::BuiltinPragma(..) => Ok(()),
+            _ => no("a pragma other than BUILTIN (the scope checker and the \
+                     nicifier drop it, so nothing acts on it and nothing \
+                     reports that nothing did)"),
+        },
+        // `syntax f x = …`.  The sibling of `D::Infix` above, and it goes the
+        // same way for the same reason.
+        //
+        // A `syntax` declaration produces **no nice declaration** at all:
+        // `concrete::definitions`' `D::Syntax(_) => Ok(Vec::new())` is
+        // upstream's `niceDeclarations`, which likewise emits nothing for it.
+        // So nothing of it reaches the scope checker, nothing reaches
+        // `agda_tc`, there is no signature entry and there is no post-pass
+        // obligation for `crate::typecheck::audit` to be unable to see.  Its
+        // whole effect is on *parsing*: `concrete::fixity`'s
+        // `fixities_and_polarities` folds it into the same `Fixities` map an
+        // `infix` goes into (`Fixity_::new(Fixity::NONE, s.notation, …)`) and
+        // the mixfix parser reads it from there.  If that were a certification
+        // hazard, `D::Infix` would be one too.
+        //
+        // Everything a `syntax` declaration can get *wrong* is raised by that
+        // machinery and is exit 42 today: `notation::mk_notation`'s errors,
+        // `plus_fixities`' `MultipleFixityDecls` (`Fail/MultipleNotations`),
+        // `UnknownNamesInFixityDecl` (`Fail/Issue1204`,
+        // `Fail/UnknownNameInFixityDecl`) and the operator parser's
+        // `ParseError` / `NoParseForApplication` / `AmbiguousParseForApplication`
+        // (`Fail/SyntaxForOperators`, `Fail/NotationDoesNotUseAllBinders`,
+        // `Fail/Issue308b`, `Fail/Issue309a`, `Fail/Issue394-1` … `-4`,
+        // `Fail/Issue1129`, the fifteen `Fail/Issue1436-*`, …).
+        //
+        // Measured rather than argued, because that is what the other arms of
+        // this match are held to: of the **46** `~/agda/test/Fail` cases that
+        // contain a `syntax` declaration, 39 exit 42 and the other 7 exit 86
+        // for an unrelated reason (an `abstract` block, idiom brackets, a
+        // `quote` pattern, a tactic attribute, `--rewriting`, an unblocked
+        // constraint).  **Not one of them is refused by this arm**, and this
+        // arm can only change a file whose reported refusal it is — so
+        // loosening it cannot move a `Fail` case.
+        //
+        // What is *not* claimed: that the notation this build installs parses
+        // to the same term upstream's does.  A wrong notation is a
+        // "checked a different program" hazard rather than an undischarged
+        // obligation, it is the hazard `D::Infix` already carries, and the
+        // only handle on it is the corpus — where the eight `Succeed` files
+        // this frees all check here and are all accepted by real `agda` 2.9.0.
+        D::Syntax(_) => Ok(()),
         D::PatternSyn(..) => no("a pattern synonym"),
         D::Macro(..) => no("a macro block"),
         D::Generalize(..) => no("a generalizable variable"),
