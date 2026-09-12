@@ -643,6 +643,27 @@ environment bug is fixed; `recordConstructorType`'s telescope is built;
 non-termination reproducer checks clean and its `#[ignore]` is gone;
 `Terms::intern_pattern_info` exists.
 
+**A cheap, exactly-bounded bucket nobody has touched: warnings.**
+`score.sh` reports `by warning name 0/28` and the full sweep at `eff5945`
+shows `Succeed` exit-0 at **106** while `score.sh` credits **97**. The gap
+is exactly 9, and they are exactly the nine exit-0 `Succeed` cases that
+carry a `.warn` golden:
+
+    AbsurdPatternRequiresAbsentRHS   HidingIsPartOfArgumentNameSince2-5-3
+    Issue1452-warn                   Issue1886-relevance
+    Issue1886-type                   Issue8206
+    Issue8435                        LinearConstructor
+    Unreachable
+
+These **already type-check correctly**. They are not credited because ragda
+emits no warning where Agda emits one, and the harness compares the warning
+name. Together with the 28 on the `Fail` side that is ~37 cases whose only
+missing piece is diagnostic output — no type theory involved.
+
+Verify the claim before acting on it: exit-0 with a `.warn` golden is
+necessary but not sufficient, since the golden's *name* still has to match.
+
+
 1. **The 215-file certificate bucket** — files that check clean and are not
    certified, split 109 front-end / 106 audit. This is the top blocker and
    it has its own section above. The four kept `certifiable_decl` refusals
