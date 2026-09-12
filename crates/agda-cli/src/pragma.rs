@@ -410,14 +410,37 @@ pub fn misplaced(m: &Module) -> Option<Range> {
 mod tests {
     use super::*;
 
-    /// The three spellings the audit's proving goldens use, resolved against
-    /// this crate's table.  `--safe` must be *recorded*, never silently
-    /// dropped; if `lookup_long` stopped knowing it, `unhonoured` would return
-    /// `None` and the pragma would go back to doing nothing.
+    /// `--safe` must be *known to the table*, whatever its effect.
+    ///
+    /// This test used to assert the opposite of what it asserts now: that
+    /// `--safe` is recorded as **unhonoured**.  That was the right invariant
+    /// while the flag was refused, and it was load-bearing — if `lookup_long`
+    /// stopped knowing the name, [`unhonoured`] would return `None` for a
+    /// *missing* entry and the pragma would go back to doing nothing at all,
+    /// which is `docs/SOUNDNESS-AUDIT.md` §5.
+    ///
+    /// `--safe` is now `Effect::Honoured`, so `unhonoured` returns `None` —
+    /// and the whole danger is that it returns `None` for the old reason
+    /// instead of the new one.  So the test asks the table directly, and both
+    /// halves matter: the name resolves, *and* it resolves to the effect that
+    /// means "obeyed" rather than to one that means "excused".
+    /// `Effect::Vacuous` would be the bug, because `--safe` can never be a
+    /// no-op.
+    ///
+    /// That it is genuinely obeyed is pinned elsewhere, by files rather than
+    /// by tables: `tests/exit_codes.rs`'s `safe_flag_terminating_is_fatal`,
+    /// `safe_flag_pragma_is_fatal` and `safe_flag_postulate_is_fatal`.
     #[test]
-    fn safe_in_a_pragma_is_recorded() {
-        let u = unhonoured("--safe", &Range::None).expect("--safe must be recorded");
-        assert!(u.flag.starts_with("--safe"));
+    fn safe_in_a_pragma_resolves_and_is_obeyed() {
+        let f = crate::options::lookup_long("safe").expect("--safe must resolve");
+        assert!(
+            matches!(f.effect, Effect::Honoured),
+            "--safe resolved to {:?}; Vacuous would be a soundness bug and \
+             Unhonoured would mean this test should be checking `unhonoured` \
+             instead",
+            f.effect
+        );
+        assert!(unhonoured("--safe", &Range::None).is_none());
     }
 
     #[test]

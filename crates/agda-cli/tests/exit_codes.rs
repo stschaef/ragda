@@ -759,6 +759,43 @@ fn safe_plus_an_unsafe_option_is_refused() {
     assert!(stdout.contains("error: [SafeFlagPragma]"), "{stdout:?}");
 }
 
+/// `checkAllowedAxiom` (`ConcreteToAbstract.hs:2723`): a `postulate` under
+/// `--safe`, in a module that is not one of Agda's own builtins, is
+/// `[SafeFlagPostulate]`.  `test/Fail/SafeFlagPostulate.agda`.
+///
+/// This was the *only* thing `--safe` still failed to enforce once the gate
+/// was opened: with the flag honoured and this check absent,
+/// `Fail/SafeFlagPostulate` was the one case in all 107 `--safe` cases of
+/// `~/agda/test` that reached exit 0.
+#[test]
+fn safe_flag_postulate_is_fatal() {
+    let f = scratch_file(
+        "SafePostulate.agda",
+        "{-# OPTIONS --safe #-}\nmodule SafePostulate where\n\n\
+         data Empty : Set where\n\npostulate inhabitant : Empty\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("error: [SafeFlagPostulate]"), "{stdout:?}");
+    assert!(
+        stdout.contains("Cannot postulate inhabitant with safe flag"),
+        "{stdout:?}"
+    );
+}
+
+/// And the same postulate *without* `--safe` is not rejected for that reason,
+/// or the test above proves nothing about the flag.
+#[test]
+fn a_postulate_without_safe_is_not_a_safe_flag_error() {
+    let f = scratch_file(
+        "PlainPostulate.agda",
+        "module PlainPostulate where\n\ndata Empty : Set where\n\n\
+         postulate inhabitant : Empty\n",
+    );
+    let (_, stdout, _) = run(&[f.to_str().unwrap()]);
+    assert!(!stdout.contains("SafeFlagPostulate"), "{stdout:?}");
+}
+
 /// An import that cannot be found is `[FileNotFound]`, not an empty module.
 /// `test/Fail/FileNotFound.agda` used to pass: its whole content is an import
 /// of a module that does not exist, so nothing went wrong *afterwards* and

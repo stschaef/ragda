@@ -1746,6 +1746,52 @@ fn parse_module(_code: &str, _file: AbsolutePath) -> Result<NoModule, Parsed> {
 mod tests {
     use super::*;
 
+    /// `classifyBuiltinModule_`, reconstructed from the path.
+    ///
+    /// The exemption is what stops `--safe` from rejecting `Agda.Primitive`,
+    /// whose whole body is postulates, so both directions are pinned: the
+    /// membership test *and* the `lib/prim` anchor, without which any file
+    /// called `Agda/Primitive.agda` would be exempted.
+    ///
+    /// `TrustMe` and `Equality/Rewrite` are `builtinModulesWithUnsafe\
+    /// Postulates`, so they are builtin modules that are **not** exempt; they
+    /// are here to pin that the two lists were not merged.
+    #[cfg(feature = "scope")]
+    #[test]
+    fn only_the_primitive_library_may_postulate_under_safe() {
+        use std::path::Path;
+        for p in [
+            "/nix/store/x/share/agda/lib/prim/Agda/Primitive.agda",
+            "/home/u/agda/src/data/lib/prim/Agda/Primitive.agda",
+            "/home/u/agda/src/data/lib/prim/Agda/Primitive/Cubical.agda",
+            "/home/u/agda/src/data/lib/prim/Agda/Builtin/Nat.agda",
+            "/home/u/agda/src/data/lib/prim/Agda/Builtin/Cubical/Path.agda",
+        ] {
+            assert!(
+                builtin_module_with_safe_postulates(Path::new(p)),
+                "{p} is builtinModulesWithSafePostulates"
+            );
+        }
+        for p in [
+            // Not under a `lib/prim`: an ordinary user module that happens to
+            // be spelled like a builtin one.
+            "/tmp/Agda/Primitive.agda",
+            "/home/u/work/Agda/Builtin/Nat.agda",
+            // Under `lib/prim`, but in `builtinModulesWithUnsafePostulates`.
+            "/home/u/agda/src/data/lib/prim/Agda/Builtin/TrustMe.agda",
+            "/home/u/agda/src/data/lib/prim/Agda/Builtin/Equality/Rewrite.agda",
+            // Under `lib/prim`, and in neither list.
+            "/home/u/agda/src/data/lib/prim/Agda/Builtin/NoSuchThing.agda",
+            // The corpus itself: a `test/Fail` case is never exempt.
+            "/home/u/agda/test/Fail/SafeFlagPostulate.agda",
+        ] {
+            assert!(
+                !builtin_module_with_safe_postulates(Path::new(p)),
+                "{p} must not be exempt from SafeFlagPostulate"
+            );
+        }
+    }
+
     #[test]
     fn stage_names_are_harness_safe() {
         for s in Stage::pipeline()
