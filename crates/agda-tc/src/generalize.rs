@@ -10,7 +10,7 @@
 //! * create a metavariable for every generalisable `variable` the problem
 //!   mentions, and for their dependencies ([`create_gen_values`]);
 //! * run the type-checking action with those metas bound
-//!   ([`create_metas_and_type_check`]);
+//!   (`createMetasAndTypeCheck`, inlined into [`generalize_type_`]);
 //! * sort the still-unsolved metas into a well-formed telescope
 //!   ([`compute_generalization`]);
 //! * make a *record type* whose fields are the generalised variables, solve
@@ -30,31 +30,50 @@
 //! # What is ported and what refuses
 //!
 //! Ported: [`generalize_type`] and [`generalize_type_`], i.e. everything
-//! `checkGeneralize` (a `variable` declaration) and `isType_ (A.Generalized …)`
-//! (a signature that mentions one) need.
+//! `checkGeneralize` (a `variable` declaration), `isType_ (A.Generalized …)`
+//! (a signature that mentions one) and `checkConstructorType`'s `A.Generalized`
+//! arm (a data constructor whose type generalises) need.  `constraintMetas`
+//! ([`constrained_metas`]) and `dependencySortMetas` ([`dependency_sort_metas`],
+//! [`top_sort`]) come with them.
 //!
-//! Refused, with [`TCErr::NotImplemented`]:
+//! Refused, with [`TCErr::NotImplemented`], each with a message naming the
+//! upstream function:
 //!
 //! * **`generalizeTelescope`** — a generalisable variable in a *module*
 //!   telescope or in a `data`/`record` signature's parameters.  That needs
 //!   `updateContext` to re-enter a rewritten context and to carry `let`
-//!   bindings and anonymous modules across, which this port has no primitive
-//!   for.  `rules/decl.rs`'s `check_section` and `check_sig` keep their
-//!   refusals; the scope checker correspondingly leaves
-//!   `A.GeneralizeTelescope::vars` empty, so nothing can reach here by
-//!   accident.
+//!   bindings (`#3470`) and anonymous modules (`#6916`) across, which this port
+//!   has no primitive for.  `rules/decl.rs`'s `check_section` and `check_sig`
+//!   keep their refusals; the scope checker correspondingly leaves
+//!   `A.GeneralizeTelescope::vars` empty, so the situation reaches
+//!   [`generalized_var`] instead and is refused there.
 //! * **`pruneUnsolvedMetas`** (issue #3672) — reached exactly when some meta
 //!   created while checking the problem is *not* generalised over: an open sort
-//!   meta (issue #3301), or a meta held back by a constraint.  Upstream then
+//!   meta (issue #3301), or one a constraint has a claim on.  Upstream then
 //!   rewrites those metas so that they respect the new dependency order.  This
 //!   port refuses instead; see [`compute_generalization`].  Refusing is the
 //!   safe direction — the alternative is a telescope whose entries are in an
 //!   order the metas do not actually respect.
-//! * **a constrained generalisable meta** — upstream's `constraintMetas`
-//!   decides which metas a pending constraint has a claim on, and
-//!   `isGeneralizable` excludes them (unless they are *named*, issue #3276).
-//!   There is no `constraintMetas` here, so rather than guess, any pending
-//!   constraint at the point of generalisation is a refusal.
+//! * **a `variable` inside a parameterised module** — `addConstant`'s `abstract
+//!   tel` would have to go on, and `createGenValue`'s `instantiateDef` would
+//!   have to come back off before `nGen` is counted.  `check_generalize`
+//!   refuses *before* calling in here, because a refusal raised afterwards
+//!   surfaces as whatever conversion error the record machinery hits first.
+//! * **an instance-declared `variable`** — this port's `Definition` carries a
+//!   `Modality`, not an `ArgInfo`, so the declared *hiding* does not survive
+//!   the round trip `createGenValue` needs.  `NotHidden` and `Hidden` both map
+//!   to `Hidden` under `hideExplicit` and so are safe; `Instance` is not.
+//! * **a meta created in a shorter context than the current one** — upstream
+//!   handles it with `mvPermutation`, which this port's metas do not carry in
+//!   the general case.
+//!
+//! # What is missing rather than refused
+//!
+//! The warnings.  `CantGeneralizeOverSorts` (`#3301`) is an upstream *warning*
+//! followed by pruning; here the situation is refused, so the warning is moot.
+//! `EmptyGeneralize` and `HiddenGeneralize` are nicifier warnings this build
+//! does not emit — a missing warning, not a missing rejection, and it is why
+//! `~/agda/test/Succeed/Issue3108` still fails its `.warn` golden.
 
 use agda_syntax::common::{self, ArgInfo, Hiding, Origin};
 use agda_utils::Symbol;
