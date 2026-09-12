@@ -1,0 +1,9 @@
+-- The smallest generalisation there is: `f : {A : Set} -> A -> A`.
+variable
+  A : Set
+
+postulate
+  f : A -> A
+
+use : Unit -> Unit
+use = f

@@ -519,7 +519,7 @@ fn copy_def_(
             Defn::Record(rec)
         }
         // `GeneralizableVar gv -> GeneralizableVar (gv `apply` ts')`.
-        Defn::GeneralizableVar => Defn::GeneralizableVar,
+        Defn::GeneralizableVar { n_gen } => Defn::GeneralizableVar { n_gen: *n_gen },
         // Everything else — `Function`, `Axiom`, `Primitive`, `DataOrRecSig`,
         // `AbstractDefn` — becomes a one-clause *inline* function whose body
         // is the original applied to the arguments.  That is what makes the
@@ -732,7 +732,7 @@ fn abstract_defn(tc: &mut Tc<'_>, tel: &Telescope, d: Defn) -> TCM<Defn> {
             }
             Defn::Function(fd)
         }
-        Defn::GeneralizableVar => Defn::GeneralizableVar,
+        Defn::GeneralizableVar { n_gen } => Defn::GeneralizableVar { n_gen },
         // `copy_def_` builds nothing else.
         d => d,
     })

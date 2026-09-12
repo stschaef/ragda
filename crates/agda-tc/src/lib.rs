@@ -18,6 +18,7 @@ pub mod conversion;
 pub mod coverage;
 pub mod dialect;
 pub mod free;
+pub mod generalize;
 pub mod meta_vars;
 pub mod monad;
 pub mod patterns;

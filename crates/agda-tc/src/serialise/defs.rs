@@ -104,7 +104,7 @@ fn clause_roots(out: &mut Vec<Ref>, c: &Clause) -> Result<()> {
 
 fn defn_roots(out: &mut Vec<Ref>, d: &Defn) -> Result<()> {
     match d {
-        Defn::Axiom { .. } | Defn::DataOrRecSig { .. } | Defn::GeneralizableVar => {}
+        Defn::Axiom { .. } | Defn::DataOrRecSig { .. } | Defn::GeneralizableVar { .. } => {}
         Defn::AbstractDefn(inner) => defn_roots(out, inner)?,
         Defn::Function(f) => {
             no_cc(f.compiled, "funCompiled")?;
@@ -459,7 +459,10 @@ impl Enc<'_> {
                 w.u8(1);
                 w.uvar(u64::from(*n_pars));
             }
-            Defn::GeneralizableVar => w.u8(2),
+            Defn::GeneralizableVar { n_gen } => {
+                w.u8(2);
+                w.uvar(u64::from(*n_gen));
+            }
             Defn::AbstractDefn(inner) => {
                 w.u8(3);
                 self.defn(w, inner)?;
@@ -954,7 +957,9 @@ impl Dec<'_> {
             1 => Defn::DataOrRecSig {
                 n_pars: r.uvar32()?,
             },
-            2 => Defn::GeneralizableVar,
+            2 => Defn::GeneralizableVar {
+                n_gen: r.uvar32()?,
+            },
             3 => Defn::AbstractDefn(Box::new(self.defn(r, t)?)),
             4 => {
                 let n = r.seq_len()?;

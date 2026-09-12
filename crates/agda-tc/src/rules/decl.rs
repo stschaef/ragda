@@ -367,9 +367,14 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         a::Declaration::Primitive(_) => Err(TCErr::NotImplemented(
             "primitive declaration (Rules/Decl.hs checkPrimitive, needs the primitive table)",
         )),
-        a::Declaration::Generalize(_) => Err(TCErr::NotImplemented(
-            "variable declaration (Rules/Decl.hs checkGeneralize)",
-        )),
+        // `A.Generalize s i info x e -> meta $ inConcreteMode $ checkGeneralize s i info x e`.
+        //
+        // Same undo scope as `check_data_def`: `check_generalize` runs
+        // `TypeChecking/Generalize.hs`, which writes a whole record type into
+        // the signature before it knows whether the generalisation will
+        // succeed, and a failure part-way through must not leave that record
+        // behind for the next declaration to resolve against.
+        a::Declaration::Generalize(g) => undo_on_error(tc, |tc| check_generalize(tc, g)),
         // `A.Pragma i p -> none $ checkPragma i p`.
         a::Declaration::Pragma(p) => check_pragma(tc, &p.pragma),
         // `A.Apply i er x mapp ci d -> meta $ checkSectionApplication i er x mapp ci d`.
@@ -1347,6 +1352,127 @@ pub fn check_axiom(
     let n_pars = tel.map_or(0, crate::rules::data::sig_n_pars);
 
     add_constant(tc, x, ty, md, kind, n_pars)
+}
+
+/// `checkGeneralize`: a `variable` declaration.
+///
+/// ```haskell
+/// checkGeneralize s i info x e = do
+///   (telNames, tGen) <-
+///     generalizeType s $ locallyTC eGeneralizeMetas (const YesGeneralizeMeta) $
+///       workOnTypes $ isType_ e
+///   let n = length telNames
+///   lang <- getLanguage
+///   addConstant x $ defaultDefn info x tGen lang $
+///     GeneralizableVar $ SomeGeneralizableArgs n
+/// ```
+///
+/// `s` is the set of *other* generalisable variables this one's type mentions
+/// — `variable A : Set; xs : Vec A n` puts `A` and `n` in `xs`'s set — and the
+/// scope checker fills it in (`concrete_to_abstract.rs`'s `NiceGeneralize`
+/// arm).  `telNames` is the telescope `generalizeType` abstracted over, so `n`
+/// is how many binders a *use* of `x` has to supply metas for; that count is
+/// what `Generalize.hs`'s `createGenValue` reads back out of the signature.
+///
+/// # Deviations
+///
+/// * **`inConcreteMode`** is not applied.  It is `locallyTC eAbstractMode (const
+///   ConcreteMode)`, which only affects whether an `abstract` definition
+///   reduces while the type is checked; this port has no `abstract`-aware
+///   reduction to switch.
+/// * **`defTactic`** (`@tactic` on a `variable`) is not recorded; the port has
+///   no tactic machinery and `check_axiom` drops it too.
+/// * `getLanguage` is `Language::WithoutK` throughout this port, as everywhere
+///   else in this module.
+fn check_generalize(tc: &mut Tc<'_>, g: &a::decl::Generalize) -> TCM<()> {
+    // The set, as interned ids, sorted by the range of the name — upstream's
+    // `sortBy (compare `on` getRange)` inside `createGenValues`.  Doing it here
+    // keeps `Generalize.hs` free of `agda_syntax::position`.
+    let names = generalizable_names(tc, g.vars.iter());
+
+    let (tel_names, t_gen) = crate::generalize::generalize_type(tc, &names, |tc| {
+        tc.scoped(
+            |e| {
+                std::rc::Rc::make_mut(&mut e.cold).generalize_metas =
+                    crate::generalize::DoGeneralize::YesGeneralizeMeta;
+            },
+            |tc| modality::work_on_types(tc, |tc| term::is_type_(tc, &g.ty)),
+        )
+    })?;
+    let n = tel_names.len() as u32;
+
+    let qid = tc.st.terms.intern_qname(g.name.clone());
+    let mutual = match tc.env.cold.mutual_block {
+        Some(m) => m,
+        None => tc.st.new_mutual_block(),
+    };
+    // `addConstant`'s `abstract tel'`.  A `variable` inside a parameterised
+    // module would need the module telescope prepended; refuse rather than
+    // store a type whose de Bruijn indices mean nothing at a use site, exactly
+    // as [`add_constant`] does.
+    if !tc.env.context.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "a `variable` declaration inside a parameterised module \
+             (Rules/Decl.hs addConstant's `abstract tel`)",
+        ));
+    }
+    let mut md = common::default_modality();
+    md.quantity = g.arg_info.modality.quantity.clone();
+    md.relevance = g.arg_info.modality.relevance.clone();
+    let ty = tc.st.terms.promote_ty(t_gen);
+    tc.st.add_definition(Definition {
+        name: qid,
+        ty,
+        modality: md,
+        polarity: Box::new([]),
+        arg_occurrences: Vec::new(),
+        generalized_params: Box::new([]),
+        display: Box::new([]),
+        mutual,
+        compiled_rep: None,
+        instance: None,
+        copy: false,
+        matchable: Default::default(),
+        no_compilation: false,
+        injective: false,
+        copattern_lhs: false,
+        blocked: Blocker::never(),
+        language: Language::WithoutK,
+        the_def: Defn::GeneralizableVar { n_gen: n },
+    });
+    Ok(())
+}
+
+/// The generalisable variables an abstract node mentions, interned and ordered
+/// by the range of the name.
+///
+/// `createGenValues` sorts by range and that order is what the dependency sort
+/// falls back on when two variables are independent, so it decides the order of
+/// the binders a user sees (issue #3354).  `A.Generalize::vars` and
+/// `A.Generalized::names` are both ordered by `QName`'s `Ord`, which is by
+/// `NameId` — *not* by range once a module has been opened — hence the explicit
+/// sort here.
+pub(crate) fn generalizable_names<'a>(
+    tc: &mut Tc<'_>,
+    xs: impl Iterator<Item = &'a a::name::QName>,
+) -> Vec<crate::syntax_internal::QNameId> {
+    let mut v: Vec<(agda_syntax::position::Range, crate::syntax_internal::QNameId)> = xs
+        .map(|q| {
+            let r = q.name.binding_site.clone();
+            (r, tc.st.terms.intern_qname(q.clone()))
+        })
+        .collect();
+    v.sort_by(|a, b| range_key(&a.0).cmp(&range_key(&b.0)).then(a.1.cmp(&b.1)));
+    v.into_iter().map(|(_, q)| q).collect()
+}
+
+/// The start offset a [`Range`] sorts by; `noRange` sorts first, as upstream's
+/// `Ord Range` does.
+fn range_key(r: &agda_syntax::position::Range) -> (u32, u32) {
+    match r.start() {
+        Some(p) => (1, p.pos),
+        None => (0, 0),
+    }
 }
 
 /// `addConstant x (defaultDefn info x t lang defn)`.
@@ -2409,7 +2535,7 @@ fn instantiate_defn(
     let k32 = k as u32;
     Ok(match defn {
         // `Axiom{} -> d`, `PrimitiveSort{} -> d`.
-        Defn::Axiom { .. } | Defn::GeneralizableVar => defn,
+        Defn::Axiom { .. } | Defn::GeneralizableVar { .. } => defn,
         // `DataOrRecSig n eta -> DataOrRecSig (n - length args) eta`.
         Defn::DataOrRecSig { n_pars } => Defn::DataOrRecSig {
             n_pars: n_pars.saturating_sub(k32),
@@ -2762,7 +2888,7 @@ mod tests {
         Some(match &st.definition(did)?.the_def {
             Defn::Axiom { .. } => "Axiom",
             Defn::DataOrRecSig { .. } => "DataOrRecSig",
-            Defn::GeneralizableVar => "GeneralizableVar",
+            Defn::GeneralizableVar { .. } => "GeneralizableVar",
             Defn::AbstractDefn(_) => "AbstractDefn",
             Defn::Function(_) => "Function",
             Defn::Datatype(_) => "Datatype",

@@ -1,0 +1,1461 @@
+//! `Agda.TypeChecking.Generalize`: the type-checking half of `variable`
+//! declarations.
+//!
+//! Upstream's module header is the specification and is worth reading in full
+//! (`~/agda/src/full/Agda/TypeChecking/Generalize.hs`, lines 1–110).  The shape
+//! of the algorithm, quoting it:
+//!
+//! * add a variable `genTel` of an *unknown* type to the context
+//!   ([`with_gen_rec_var`]);
+//! * create a metavariable for every generalisable `variable` the problem
+//!   mentions, and for their dependencies ([`create_gen_values`]);
+//! * run the type-checking action with those metas bound
+//!   ([`create_metas_and_type_check`]);
+//! * sort the still-unsolved metas into a well-formed telescope
+//!   ([`compute_generalization`]);
+//! * make a *record type* whose fields are the generalised variables, solve
+//!   `genTel`'s type to it, and solve each generalised meta with the
+//!   corresponding projection;
+//! * substitute a record value for `genTel` ([`unpack_sub`]) and abstract over
+//!   the telescope.
+//!
+//! Upstream's rule, in bold, is **"at no point are we allowed to cheat"**: every
+//! transformation between well-typed terms is done by a well-typed
+//! substitution.  That is why the record detour exists at all, and it is why
+//! this port reproduces it rather than replacing it with a syntactic
+//! replacement of solved metas by de Bruijn variables — which would have to
+//! guess a binding position, and a generalised variable bound at the wrong
+//! telescope position is a *wrong accept*, not a bad error message.
+//!
+//! # What is ported and what refuses
+//!
+//! Ported: [`generalize_type`] and [`generalize_type_`], i.e. everything
+//! `checkGeneralize` (a `variable` declaration) and `isType_ (A.Generalized …)`
+//! (a signature that mentions one) need.
+//!
+//! Refused, with [`TCErr::NotImplemented`]:
+//!
+//! * **`generalizeTelescope`** — a generalisable variable in a *module*
+//!   telescope or in a `data`/`record` signature's parameters.  That needs
+//!   `updateContext` to re-enter a rewritten context and to carry `let`
+//!   bindings and anonymous modules across, which this port has no primitive
+//!   for.  `rules/decl.rs`'s `check_section` and `check_sig` keep their
+//!   refusals; the scope checker correspondingly leaves
+//!   `A.GeneralizeTelescope::vars` empty, so nothing can reach here by
+//!   accident.
+//! * **`pruneUnsolvedMetas`** (issue #3672) — reached exactly when some meta
+//!   created while checking the problem is *not* generalised over: an open sort
+//!   meta (issue #3301), or a meta held back by a constraint.  Upstream then
+//!   rewrites those metas so that they respect the new dependency order.  This
+//!   port refuses instead; see [`compute_generalization`].  Refusing is the
+//!   safe direction — the alternative is a telescope whose entries are in an
+//!   order the metas do not actually respect.
+//! * **a constrained generalisable meta** — upstream's `constraintMetas`
+//!   decides which metas a pending constraint has a claim on, and
+//!   `isGeneralizable` excludes them (unless they are *named*, issue #3276).
+//!   There is no `constraintMetas` here, so rather than guess, any pending
+//!   constraint at the point of generalisation is a refusal.
+
+use agda_syntax::common::{self, ArgInfo, Hiding, Origin};
+use agda_utils::Symbol;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use agda_syntax::common::{DataOrRecord, Induction, MetaId, PatternOrCopattern};
+
+use crate::monad::base::{Judgement, MetaInstantiation, TCErr, Tc, TCM};
+use crate::monad::context::{CheckpointId, Context, CxEntry};
+use crate::monad::state::{
+    ConstructorData, Defn, EtaEquality, FunctionData, FunctionFlags, IsAbstract, IsOpaque,
+    MetaAux, Projection, RecordData,
+};
+use crate::syntax_internal::{
+    Abs, ConHead, Dom, DomId, Elim, LevelId, PlusLevel, QNameId, Sort, SortId, Subst, SubstId,
+    Tele, TeleEntry, Telescope, Term, TermId, Tier, Type,
+};
+
+/// `DoGeneralize`.
+///
+/// Upstream stores this as `Arg DoGeneralize` in `miGeneralizable`; here the
+/// `ArgInfo` half lives in [`GenState::arg_infos`] and only the three-valued
+/// flag is in the environment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DoGeneralize {
+    /// Don't generalize.
+    #[default]
+    NoGeneralize,
+    /// Generalize, but only if the meta is still unsolved (a meta created while
+    /// checking the problem).
+    YesGeneralizeMeta,
+    /// Generalize and use the declared `ArgInfo` (a meta standing for a named
+    /// `variable`).
+    YesGeneralizeVar,
+}
+
+/// `GeneralizedValue`: what a `variable` name elaborates to inside a
+/// generalisation bracket.
+#[derive(Clone, Debug)]
+pub struct GeneralizedValue {
+    /// `genvalCheckpoint`.
+    pub checkpoint: CheckpointId,
+    /// `genvalTerm`.
+    pub term: TermId,
+    /// `genvalType`.
+    pub ty: Type,
+}
+
+/// `eGeneralizedVars`.
+pub type GeneralizedVars = FxHashMap<QNameId, GeneralizedValue>;
+
+/// The internal names upstream mints for the telescope record.
+const GENERALIZE_RECORD_NAME: &str = ".Generalize";
+const GENERALIZE_CONSTRUCTOR_NAME: &str = ".mkGeneralize";
+const GENERALIZED_FIELD_NAME: &str = ".generalizedField-";
+
+/* -------------------------------------------------------------------------- */
+/* instantiateFull                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// `instantiateFull`: replace every *solved* metavariable by its solution,
+/// everywhere, without unfolding any definition.
+///
+/// # Why this lives here
+///
+/// The port's [`crate::reduce::instantiate`] follows a meta link only at the
+/// head, and `normalise` goes much too far (it unfolds `Def`s, which would
+/// destroy the shape of the type a `postulate` is given).  `Generalize.hs`
+/// needs the in-between: after the generalised metas have been solved with
+/// projections out of the record variable, the checked type still *mentions*
+/// them, and the type that goes into the signature must not — it has to be a
+/// term over the generalised telescope alone.
+///
+/// The depth guard is [`Tc::trace_call`]'s: a term is a DAG, but its *depth* is
+/// user-controlled, so the walk carries the same `call_depth` budget the rest
+/// of the checker uses rather than trusting the stack.
+pub fn instantiate_full(tc: &mut Tc<'_>, t: TermId) -> TCM<TermId> {
+    inst_full_term(tc, t, 0)
+}
+
+/// [`instantiate_full`] on a [`Type`].
+pub fn instantiate_full_ty(tc: &mut Tc<'_>, t: Type) -> TCM<Type> {
+    Ok(Type {
+        sort: inst_full_sort(tc, t.sort, 0)?,
+        term: inst_full_term(tc, t.term, 0)?,
+    })
+}
+
+/// [`instantiate_full`] on a [`Telescope`].
+pub fn instantiate_full_tele(tc: &mut Tc<'_>, tel: &Telescope) -> TCM<Telescope> {
+    let mut out = Tele::default();
+    for e in &tel.entries {
+        let d = inst_full_dom(tc, e.dom, 0)?;
+        out.entries.push(TeleEntry { name: e.name, dom: d });
+    }
+    Ok(out)
+}
+
+/// The recursion budget.  Deep enough for any real type; shallow enough that a
+/// pathological one is an error rather than a SIGSEGV.
+const MAX_INST_DEPTH: u32 = 2000;
+
+fn depth_check(tc: &Tc<'_>, d: u32) -> TCM<()> {
+    if d < MAX_INST_DEPTH {
+        return Ok(());
+    }
+    Err(TCErr::DepthExceeded(Box::new(
+        crate::monad::base::DepthErrorData {
+            what: "instantiateFull",
+            limit: MAX_INST_DEPTH,
+            call: tc.env.call.clone(),
+        },
+    )))
+}
+
+fn inst_full_term(tc: &mut Tc<'_>, t: TermId, d: u32) -> TCM<TermId> {
+    depth_check(tc, d)?;
+    // Follow the head meta link first, so that a solved meta is replaced by its
+    // solution and *then* walked.
+    let t = crate::reduce::instantiate(tc, t)?;
+    let node = tc.st.terms.term(t);
+    Ok(match node {
+        Term::Lit(_) => t,
+        Term::Var(i, _) => {
+            let es = inst_full_spine(tc, t, d)?;
+            tc.st.terms.var(Tier::Scratch, i, &es)
+        }
+        Term::Def(f, _) => {
+            let es = inst_full_spine(tc, t, d)?;
+            tc.st.terms.def(Tier::Scratch, f, &es)
+        }
+        Term::Con(c, ci, _) => {
+            let es = inst_full_spine(tc, t, d)?;
+            tc.st.terms.con(Tier::Scratch, c, ci, &es)
+        }
+        // An *unsolved* meta: `instantiate` left it alone, so only its spine is
+        // walked.  Upstream does the same.
+        Term::MetaV(m, _) => {
+            let es = inst_full_spine(tc, t, d)?;
+            tc.st.terms.meta_v(Tier::Scratch, m, &es)
+        }
+        Term::Lam(info, b) => {
+            let body = inst_full_term(tc, b.body, d + 1)?;
+            tc.st.terms.lam(Tier::Scratch, info, Abs { body, ..b })
+        }
+        Term::Pi(dom, cod) => {
+            let dom = inst_full_dom(tc, dom, d + 1)?;
+            let body = inst_full_ty(tc, cod.body, d + 1)?;
+            tc.st.terms.pi(Tier::Scratch, dom, Abs { body, ..cod })
+        }
+        Term::Sort(s) => {
+            let s = inst_full_sort(tc, s, d + 1)?;
+            tc.st.terms.sort_term(Tier::Scratch, s)
+        }
+        Term::Level(l) => {
+            let l = inst_full_level(tc, l, d + 1)?;
+            tc.st.terms.level_term(Tier::Scratch, l)
+        }
+        Term::DontCare(u) => {
+            let u = inst_full_term(tc, u, d + 1)?;
+            tc.st.terms.dont_care(Tier::Scratch, u)
+        }
+        // A dummy carries no information the checker may read; leave it alone,
+        // spine and all.
+        Term::Dummy(..) => t,
+    })
+}
+
+fn inst_full_ty(tc: &mut Tc<'_>, t: Type, d: u32) -> TCM<Type> {
+    Ok(Type {
+        sort: inst_full_sort(tc, t.sort, d)?,
+        term: inst_full_term(tc, t.term, d)?,
+    })
+}
+
+fn inst_full_spine(tc: &mut Tc<'_>, t: TermId, d: u32) -> TCM<Vec<Elim>> {
+    let es: Vec<Elim> = tc.st.terms.spine(t).to_vec();
+    let mut out = Vec::with_capacity(es.len());
+    for e in es {
+        out.push(match e {
+            Elim::Apply(i, u) => Elim::Apply(i, inst_full_term(tc, u, d + 1)?),
+            Elim::Proj(o, f) => Elim::Proj(o, f),
+            Elim::IApply(x, y, r) => Elim::IApply(
+                inst_full_term(tc, x, d + 1)?,
+                inst_full_term(tc, y, d + 1)?,
+                inst_full_term(tc, r, d + 1)?,
+            ),
+        });
+    }
+    Ok(out)
+}
+
+fn inst_full_dom(tc: &mut Tc<'_>, id: DomId, d: u32) -> TCM<DomId> {
+    let dom = *tc.st.terms.dom(id);
+    let value = inst_full_term(tc, dom.value, d + 1)?;
+    let sort = match dom.sort {
+        None => None,
+        Some(s) => Some(inst_full_sort(tc, s, d + 1)?),
+    };
+    let tactic = match dom.tactic {
+        None => None,
+        Some(v) => Some(inst_full_term(tc, v, d + 1)?),
+    };
+    Ok(tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            value,
+            sort,
+            tactic,
+            ..dom
+        },
+    ))
+}
+
+fn inst_full_sort(tc: &mut Tc<'_>, s: SortId, d: u32) -> TCM<SortId> {
+    depth_check(tc, d)?;
+    let s = crate::reduce::instantiate_sort(tc, s)?;
+    let node = tc.st.terms.sort(s);
+    Ok(match node {
+        Sort::Univ(u, l) => {
+            let l = inst_full_level(tc, l, d + 1)?;
+            tc.st.terms.univ_sort(Tier::Scratch, u, l)
+        }
+        // Everything else is either atomic or a shape this pass never has to
+        // look inside: `instantiate_sort` has already followed a solved
+        // `MetaS`, and an unsolved one stays.
+        _ => s,
+    })
+}
+
+fn inst_full_level(tc: &mut Tc<'_>, l: LevelId, d: u32) -> TCM<LevelId> {
+    depth_check(tc, d)?;
+    let lv = tc.st.terms.level(l);
+    let summands: Vec<PlusLevel> = tc.st.terms.level_plus(l).to_vec();
+    let mut out = Vec::with_capacity(summands.len());
+    let mut changed = false;
+    for p in &summands {
+        let t = inst_full_term(tc, p.atom, d + 1)?;
+        changed |= t != p.atom;
+        out.push(PlusLevel { n: p.n, atom: t });
+    }
+    if !changed {
+        return Ok(l);
+    }
+    Ok(tc.st.terms.max_level(Tier::Scratch, lv.constant, &out))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Meta bookkeeping                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// The metas that occur in `t` **after** following every solved meta.
+///
+/// This is upstream's `allMetas … <$> instantiateFull t` without building the
+/// instantiated term: walking the solutions is the same traversal and it keeps
+/// the dependency sort off the allocator.
+fn all_metas_deep_ty(tc: &mut Tc<'_>, ty: Type, out: &mut FxHashSet<MetaId>) {
+    let mut work: Vec<MetaId> = Vec::new();
+    let mut seen: FxHashSet<MetaId> = FxHashSet::default();
+    let mut v: Vec<MetaId> = Vec::new();
+    crate::meta_vars::all_metas_in_ty(tc, ty, &mut v);
+    work.extend(v);
+    while let Some(m) = work.pop() {
+        if !seen.insert(m) {
+            continue;
+        }
+        match tc.st.meta(m).instantiation.clone() {
+            MetaInstantiation::InstV(id) => {
+                // Solved: the dependency is on whatever the *solution*
+                // mentions, not on the meta itself.
+                let body = tc.st.instantiation(id).body.get();
+                let mut v2: Vec<MetaId> = Vec::new();
+                crate::meta_vars::all_metas_in(tc, body, &mut v2);
+                work.extend(v2);
+            }
+            _ => {
+                out.insert(m);
+            }
+        }
+    }
+}
+
+/// `dependencySortMetas`, transcribed together with `Agda.Utils.Graph.TopSort`.
+///
+/// Upstream builds the edge set `(m, m')` for every `m'` occurring in the type
+/// of `m` — so `m'` must come *before* `m` — takes the transitive closure, and
+/// runs Eisenberg's stable insertion sort.  Stability is load-bearing: the
+/// input order is ascending [`MetaId`], which is the order `create_gen_values`
+/// created the named metas in, which is source order (issue #3354).  `None` is
+/// a cycle, which upstream turns into `GeneralizeCyclicDependency`.
+fn dependency_sort_metas(tc: &mut Tc<'_>, metas: &[MetaId]) -> TCM<Option<Vec<MetaId>>> {
+    let set: FxHashSet<MetaId> = metas.iter().copied().collect();
+    // `deps m` = the nodes that must come before `m`.  Transitively closed
+    // below, as upstream does (issue #4253: the direct edges are not enough).
+    let mut deps: FxHashMap<MetaId, FxHashSet<MetaId>> = FxHashMap::default();
+    for &m in metas {
+        let mut ms: FxHashSet<MetaId> = FxHashSet::default();
+        // "Sort metas don't have types, but we still want to sort them."
+        if let Judgement::HasType { .. } = tc.st.meta(m).judgement {
+            let ty = crate::meta_vars::meta_type(tc, m)?;
+            all_metas_deep_ty(tc, ty, &mut ms);
+        }
+        ms.retain(|x| set.contains(x) && *x != m);
+        deps.insert(m, ms);
+    }
+    // Transitive closure (Floyd–Warshall over a sparse set; the node count here
+    // is the number of generalised variables, i.e. single digits in practice).
+    let nodes: Vec<MetaId> = {
+        let mut v: Vec<MetaId> = metas.to_vec();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    loop {
+        let mut changed = false;
+        for &m in &nodes {
+            let cur: Vec<MetaId> = deps[&m].iter().copied().collect();
+            let mut add: FxHashSet<MetaId> = FxHashSet::default();
+            for x in cur {
+                for &y in &deps[&x] {
+                    if y != m && !deps[&m].contains(&y) {
+                        add.insert(y);
+                    }
+                }
+            }
+            if !add.is_empty() {
+                changed = true;
+                deps.get_mut(&m).unwrap().extend(add);
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    // Eisenberg's algorithm: `acc` holds the sorted prefix in *reverse*, each
+    // entry paired with the accumulated set of nodes that must precede it.
+    let mut acc: Vec<(MetaId, FxHashSet<MetaId>)> = Vec::new();
+    for &a in &nodes {
+        let before_a = deps[&a].clone();
+        let mut pos = None;
+        for (i, (b, before_b)) in acc.iter().enumerate() {
+            let before = before_b.contains(&a);
+            let after = before_a.contains(b);
+            if before && after {
+                return Ok(None); // cycle
+            }
+            if !before {
+                pos = Some(i);
+                break;
+            }
+        }
+        match pos {
+            // `insert a bs0@((b, before_b) : bs) | otherwise = (a, before_a ∪ before_b) : bs0`
+            Some(i) => {
+                let mut s = before_a.clone();
+                s.extend(acc[i].1.iter().copied());
+                acc.insert(i, (a, s));
+            }
+            // Walked off the end: `insert a [] = [(a, deps a)]`, with the
+            // `before` branch having merged `before_a` into every `b` passed.
+            None => acc.push((a, before_a.clone())),
+        }
+        // `before = ((b, before_a ∪ before_b) :) <$> insert a bs`: every entry
+        // `a` was moved past accumulates `a`'s dependencies.
+        let stop = pos.unwrap_or(acc.len());
+        for e in acc.iter_mut().take(stop) {
+            e.1.extend(before_a.iter().copied());
+        }
+    }
+    acc.reverse();
+    Ok(Some(acc.into_iter().map(|(m, _)| m).collect()))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Substitutions                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `unpackSub con infos i`.
+///
+/// ```haskell
+/// recVal = Con con ConOSystem $ zipWith appl infos $
+///            [var j | j <- [i - 1, i - 2..0]] ++ replicate (ar - i) __DUMMY_TERM__
+/// recSub = recVal :# Wk i IdS
+/// ```
+///
+/// i.e. `Γ Δᵢ ⊢ recSub i : Γ (r : R)`, packing the `i` field variables already
+/// in scope into the record constructor and padding with dummies.  Upstream's
+/// comment: "Important that you apply this to terms that only project the
+/// defined fields from the record variable" — which is exactly the invariant
+/// the dependency sort establishes.
+fn unpack_sub(
+    tc: &mut Tc<'_>,
+    con: crate::syntax_internal::ConHeadId,
+    infos: &[ArgInfo],
+    i: u32,
+) -> SubstId {
+    let ar = infos.len() as u32;
+    let dummy = sym("generalize");
+    let mut args: Vec<Elim> = Vec::with_capacity(ar as usize);
+    for (k, info) in infos.iter().enumerate() {
+        let ii = tc.st.terms.intern_arg_info(info.clone());
+        let v = if (k as u32) < i {
+            tc.st.terms.var(Tier::Scratch, i - 1 - k as u32, &[])
+        } else {
+            tc.st.terms.dummy(Tier::Scratch, dummy, &[])
+        };
+        args.push(Elim::Apply(ii, v));
+    }
+    let rec_val = tc
+        .st
+        .terms
+        .con(Tier::Scratch, con, crate::syntax_internal::ConInfo::ConOSystem, &args);
+    let wk = crate::substitute::wk_s(&mut tc.st.terms, i, SubstId::ID);
+    crate::substitute::cons_s(&mut tc.st.terms, rec_val, wk)
+}
+
+/// `buildGeneralizeTel`.
+///
+/// ```haskell
+/// go i ((name, ty) : xs) = ExtendTel (dom ty') $ Abs (unArg name) $ go (i + 1) xs
+///   where ty' = applySubst (recSub i) ty
+/// ```
+fn build_generalize_tel(
+    tc: &mut Tc<'_>,
+    con: crate::syntax_internal::ConHeadId,
+    xs: &[(ArgInfo, Symbol, Type)],
+) -> Telescope {
+    let infos: Vec<ArgInfo> = xs.iter().map(|(i, _, _)| i.clone()).collect();
+    let mut tel = Tele::default();
+    for (i, (info, name, ty)) in xs.iter().enumerate() {
+        let rho = unpack_sub(tc, con, &infos, i as u32);
+        let ty2 = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, *ty);
+        let d = crate::rules::term::mk_dom(tc, info, ty2);
+        tel.entries.push(TeleEntry { name: *name, dom: d });
+    }
+    tel
+}
+
+/* -------------------------------------------------------------------------- */
+/* Context manipulation                                                       */
+/* -------------------------------------------------------------------------- */
+
+/// `dropCxt err = updateContext (strengthenS err 1) (cxDrop 1)`: leave the
+/// scope of the innermost variable.
+///
+/// Used to step back out of the `genTel` binder while the record type that will
+/// *become* `genTel`'s type is created — that record lives in the surrounding
+/// context, not under itself.
+fn drop_cxt<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
+    let mut entries = tc.env.context.entries_inner_first();
+    if entries.is_empty() {
+        return k(tc);
+    }
+    entries.remove(0);
+    let mut cx = Context::empty();
+    for e in entries.iter().rev() {
+        cx.push(*e);
+    }
+    let delta = crate::substitute::strengthen_s(&mut tc.st.terms, 1, SubstId::ID);
+    let cp = tc.st.new_checkpoint(tc.env.current_checkpoint, delta);
+    tc.scoped(
+        |env| {
+            env.context = cx;
+            env.current_checkpoint = cp;
+        },
+        k,
+    )
+}
+
+/// `getContextArgs`: the current context as the identity spine.
+fn context_args(tc: &mut Tc<'_>) -> Vec<Elim> {
+    let tel = tc.context_telescope();
+    crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel)
+}
+
+/// `telToArgs`: the names and `ArgInfo`s of the current context, which is what
+/// [`crate::meta_vars::assign_term`] wants for `instTel`.
+fn context_inst_tel(tc: &mut Tc<'_>) -> Vec<common::Arg<Symbol>> {
+    let tel = tc.context_telescope();
+    tel.entries
+        .iter()
+        .map(|e| {
+            let info = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+            common::Arg::new(info, e.name)
+        })
+        .collect()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fresh names                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `qualify current <$> freshName_ s`: a fresh name in the module being
+/// checked, spelled `s`.
+fn fresh_qname(tc: &mut Tc<'_>, s: &str) -> QNameId {
+    use agda_syntax::abstract_syntax::name::{Name, QName};
+    let c = agda_syntax::concrete::name::simple_name(s);
+    let proto = Name::make(
+        agda_syntax::common::NameId::new(0, agda_syntax::top_level_module_name::ModuleNameHash::NONE),
+        c,
+        agda_syntax::position::Range::None,
+        Default::default(),
+        false,
+    );
+    let n = tc.st.fresh_name_like(&proto);
+    let m = match tc.env.cold.current_module {
+        Some(m) => tc.st.side.module(m).clone(),
+        None => agda_syntax::abstract_syntax::name::ModuleName::from_list(Vec::new()),
+    };
+    tc.st.terms.intern_qname(QName::new(m, n))
+}
+
+/* -------------------------------------------------------------------------- */
+/* createGenValues                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// The mutable bookkeeping one `generalizeType'` call carries.
+///
+/// Upstream keeps `miGeneralizable`'s `ArgInfo` in the meta itself; this port's
+/// `MetaInfo` records only the flag (see [`crate::monad::base::MetaInfo`]), and
+/// the `ArgInfo` — which decides the *hiding* and *quantity* of the binder the
+/// generalised variable gets — is recorded here.  Both writers
+/// (`setMetaGeneralizableArgInfo` in `createGenValue` and in `newArgsMetaCtx''`)
+/// run inside this call, and the only reader (`computeGeneralization`) does
+/// too, so nothing has to survive it.
+#[derive(Default)]
+struct GenState {
+    /// `setMetaGeneralizableArgInfo`.
+    arg_infos: FxHashMap<MetaId, ArgInfo>,
+    /// The metas `createGenValues` made, and which `variable` each stands for.
+    name_map: FxHashMap<MetaId, QNameId>,
+}
+
+/// `hideExplicit = applyWhenIts visible hide`: "generalizable variables are
+/// never explicit, so if they're given as explicit we default to hidden".
+fn hide_explicit(info: &ArgInfo) -> ArgInfo {
+    let mut i = info.clone();
+    if i.hiding == Hiding::NotHidden {
+        i.hiding = Hiding::Hidden;
+    }
+    i
+}
+
+/// `hideOrKeepInstance`: hide, unless it is already an instance argument.
+fn hide_or_keep_instance(info: &ArgInfo) -> ArgInfo {
+    let mut i = info.clone();
+    if !matches!(i.hiding, Hiding::Instance(_)) {
+        i.hiding = Hiding::Hidden;
+    }
+    i
+}
+
+/// `createGenValues`: a meta for every generalisable variable mentioned, in
+/// **source order**.
+///
+/// ```haskell
+/// forM (sortBy (compare `on` getRange) $ Set.toList s) \ x -> (x,) <$> createGenValue x
+/// ```
+///
+/// The order matters: it is what makes the dependency sort's stability produce
+/// the order the user wrote the `variable` block in (issue #3354).  The caller
+/// hands the names already sorted by range.
+fn create_gen_values(
+    tc: &mut Tc<'_>,
+    st: &mut GenState,
+    names: &[QNameId],
+) -> TCM<GeneralizedVars> {
+    let mut out: GeneralizedVars = FxHashMap::default();
+    // `locallyTC eGeneralizeMetas (const YesGeneralizeVar)`.
+    let saved = tc.env.cold.generalize_metas;
+    set_generalize_metas(tc, DoGeneralize::YesGeneralizeVar);
+    let r = (|tc: &mut Tc<'_>| -> TCM<()> {
+        for &x in names {
+            let (m, v) = create_gen_value(tc, st, x)?;
+            st.name_map.insert(m, x);
+            out.insert(x, v);
+        }
+        Ok(())
+    })(tc);
+    set_generalize_metas(tc, saved);
+    r?;
+    Ok(out)
+}
+
+fn set_generalize_metas(tc: &mut Tc<'_>, g: DoGeneralize) {
+    std::rc::Rc::make_mut(&mut tc.env.cold).generalize_metas = g;
+}
+
+/// `createGenValue`.
+fn create_gen_value(
+    tc: &mut Tc<'_>,
+    st: &mut GenState,
+    x: QNameId,
+) -> TCM<(MetaId, GeneralizedValue)> {
+    let cp = tc.env.current_checkpoint;
+    let Some(def) = tc
+        .st
+        .def_id(x)
+        .and_then(|d| tc.st.definition(d))
+        .cloned()
+    else {
+        return crate::monad::base::impossible();
+    };
+    // ```haskell
+    // nGen = case theDef def of
+    //   GeneralizableVar NoGeneralizableArgs       -> 0
+    //   GeneralizableVar (SomeGeneralizableArgs n) -> n
+    //   _ -> __IMPOSSIBLE__
+    // ```
+    let n_gen = match &def.the_def {
+        Defn::GeneralizableVar { n_gen } => *n_gen as usize,
+        _ => return crate::monad::base::impossible(),
+    };
+    let ty = def.ty.get();
+    let (tel, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+    if tel.entries.len() < n_gen {
+        return crate::monad::base::impossible();
+    }
+    // `argTel = telFromList $ map hideExplicit $ take nGen $ telToList tel`.
+    let mut arg_tel = Tele::default();
+    for e in tel.entries.iter().take(n_gen) {
+        let dom = *tc.st.terms.dom(e.dom);
+        let info = hide_explicit(tc.st.terms.arg_info(dom.info));
+        let ii = tc.st.terms.intern_arg_info(info);
+        let d = tc.st.terms.alloc_dom(Tier::Scratch, Dom { info: ii, ..dom });
+        arg_tel.entries.push(TeleEntry { name: e.name, dom: d });
+    }
+
+    // `args <- newTelMeta argTel` — one value meta per entry, each in the
+    // context the previous ones have already been substituted into.
+    let (args, arg_metas) = new_tel_meta(tc, st, &arg_tel)?;
+    let Some(meta_ty) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, ty, &args)
+    else {
+        return Err(TCErr::NotImplemented(
+            "a generalisable variable whose type is not a telescope (Generalize.hs piApplyM)",
+        ));
+    };
+
+    let name = {
+        let q = tc.st.terms.qname(x);
+        sym(&q.name.concrete.to_raw_name())
+    };
+    let (m, term) = crate::meta_vars::new_value_meta(tc, meta_ty)?;
+    tc.st.set_meta_aux(
+        m,
+        MetaAux {
+            permutation: None,
+            name_suggestion: Some(name),
+        },
+    );
+
+    // "Freeze the meta to prevent named generalizable metas from being
+    // instantiated, and set the quantity of the meta to the declared quantity
+    // of the generalisable variable."
+    tc.st.set_meta_modality(m, def.modality.clone());
+    tc.st
+        .set_frozen(m, crate::monad::base::Frozen::Frozen);
+
+    // Name the argument metas `x.1`, `x.2`, … (or `x.<binder>`).
+    for (i, (am, e)) in arg_metas.iter().zip(arg_tel.entries.iter()).enumerate() {
+        let Some(am) = am else { continue };
+        let suf = {
+            let s = e.name.as_str();
+            if s.is_empty() || s == "_" {
+                format!("{}", i + 1)
+            } else {
+                s.to_string()
+            }
+        };
+        tc.st.set_meta_aux(
+            *am,
+            MetaAux {
+                permutation: None,
+                name_suggestion: Some(sym(&format!("{}.{suf}", name.as_str()))),
+            },
+        );
+    }
+
+    // `setMetaGeneralizableArgInfo m $ hideExplicit (defArgInfo def)`.
+    let mut info = common::default_arg_info();
+    info.modality = def.modality.clone();
+    st.arg_infos.insert(m, hide_explicit(&info));
+
+    // ```haskell
+    // case term of
+    //   MetaV{} -> return ()
+    //   _       -> typeError $ CannotGeneralizeEtaExpandable x metaType
+    // ```
+    //
+    // # Deviation from the Haskell original
+    //
+    // Upstream's `newNamedValueMeta` goes through `newValueMetaCtx`, which
+    // `etaExpandMetaSafe`s the fresh meta and then `instantiateFull`s the term,
+    // so a meta at an eta-expandable record type comes back as a `Con`, not a
+    // `MetaV`, and *that* is what this test detects.  This port's
+    // [`crate::meta_vars::eta_expand_meta_records`] is a documented stub, so
+    // the `MetaV` test alone can never fire — it was letting
+    // `~/agda/test/Fail/CannotGeneralizeEtaExpandable` reach exit 0.  The type
+    // is therefore tested directly: a record with eta is exactly what
+    // `etaExpandMeta [Records]` expands.  The `MetaV` test is kept as well, so
+    // that implementing the stub does not silently disable this check.
+    let eta = {
+        let h = crate::reduce::reduce(tc, meta_ty.term)?;
+        match tc.st.terms.term(h) {
+            Term::Def(r, _) => crate::conversion::is_eta_record(tc, r),
+            _ => false,
+        }
+    };
+    if eta || !matches!(tc.st.terms.term(term), Term::MetaV(..)) {
+        return Err(TCErr::NotImplemented(
+            "a generalisable variable of eta-expandable record type \
+             (Generalize.hs CannotGeneralizeEtaExpandable)",
+        ));
+    }
+
+    Ok((
+        m,
+        GeneralizedValue {
+            checkpoint: cp,
+            term,
+            ty: meta_ty,
+        },
+    ))
+}
+
+/// `newTelMeta`: a value meta for each entry of `tel`, each applied to the
+/// current context.
+///
+/// Upstream's `newArgsMetaCtx''` also records the *domain's* `ArgInfo` on each
+/// meta whenever `eGeneralizeMetas` is `YesGeneralizeVar` — which it is here,
+/// since `createGenValues` sets it — so that a `variable A : Set ℓ` generalises
+/// `ℓ` at the hiding `A`'s own telescope gave it.
+fn new_tel_meta(
+    tc: &mut Tc<'_>,
+    st: &mut GenState,
+    tel: &Telescope,
+) -> TCM<(Vec<TermId>, Vec<Option<MetaId>>)> {
+    let mut args: Vec<TermId> = Vec::new();
+    let mut metas: Vec<Option<MetaId>> = Vec::new();
+    for e in &tel.entries {
+        // The entry's type, with the metas already made substituted for the
+        // earlier binders.
+        let dom = *tc.st.terms.dom(e.dom);
+        let ty = crate::rules::term::dom_type(tc, e.dom);
+        let rho = crate::substitute::parallel_s(
+            &mut tc.st.terms,
+            &args.iter().rev().copied().collect::<Vec<_>>(),
+        );
+        let ty = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, ty);
+        let (m, v) = crate::meta_vars::new_value_meta(tc, ty)?;
+        let info = hide_or_keep_instance(tc.st.terms.arg_info(dom.info));
+        st.arg_infos.insert(m, info);
+        args.push(v);
+        metas.push(Some(m));
+    }
+    Ok((args, metas))
+}
+
+/* -------------------------------------------------------------------------- */
+/* The generalisation record type                                             */
+/* -------------------------------------------------------------------------- */
+
+struct GenRec {
+    name: QNameId,
+    con: crate::syntax_internal::ConHeadId,
+    fields: Vec<QNameId>,
+}
+
+/// `createGenRecordType`: "a not-yet correct record type for the generalized
+/// telescope.  It's not yet correct since we haven't computed the telescope
+/// yet, and we need the record type to do it."
+///
+/// Called with the `genTel` binder already dropped from the context, so the
+/// record lives in Γ and `genRecTy = Def genRecName (Γ args)`.
+fn create_gen_record_type(
+    tc: &mut Tc<'_>,
+    gen_rec_meta: Type,
+    sorted_metas: &[MetaId],
+) -> TCM<GenRec> {
+    let gen_rec_sort = gen_rec_meta.sort;
+    let mut fields: Vec<QNameId> = Vec::with_capacity(sorted_metas.len());
+    for &m in sorted_metas {
+        let sug = tc
+            .st
+            .meta_aux(tc.st.meta(m).aux)
+            .and_then(|a| a.name_suggestion)
+            .map_or_else(String::new, |s| s.as_str().to_string());
+        fields.push(fresh_qname(tc, &format!("{GENERALIZED_FIELD_NAME}{sug}")));
+    }
+    let gen_rec_name = fresh_qname(tc, GENERALIZE_RECORD_NAME);
+    let con_name = fresh_qname(tc, GENERALIZE_CONSTRUCTOR_NAME);
+    let default_info = common::default_arg_info();
+    let con = tc.st.terms.intern_con_head(ConHead {
+        name: con_name,
+        data_record: DataOrRecord::IsRecord(PatternOrCopattern::CopatternMatching),
+        inductive: Induction::Inductive,
+        fields: fields
+            .iter()
+            .map(|f| common::Arg::new(default_info.clone(), *f))
+            .collect(),
+    });
+
+    // `projIx <- succ . size <$> getContext`.
+    let proj_ix = tc.env.context.len() + 1;
+
+    // The field projections.  Their types are filled in later
+    // (`fillInGenRecordDetails`); what matters now is that each is a
+    // `Function` with a `Projection`, so that `Con … [Proj f]` reduces.
+    let dummy_ty = dummy_type(tc);
+    for &f in &fields {
+        let d = Defn::Function(Box::new(FunctionData {
+            clauses: Box::new([]),
+            compiled: None,
+            split_tree: None,
+            treeless: None,
+            mutual: Some(Box::new([])),
+            terminates: Some(true),
+            abstr: IsAbstract::ConcreteDef,
+            projection: Some(Box::new(Projection {
+                orig: Some(f),
+                from_type: gen_rec_name,
+                index: proj_ix,
+            })),
+            flags: FunctionFlags::default(),
+            ext_lam: None,
+            with: None,
+            is_kan_op: None,
+            opaque: IsOpaque::TransparentDef,
+        }));
+        let ty = tc.st.terms.promote_ty(dummy_ty);
+        crate::rules::data::add_definition(tc, f, ty, common::default_modality(), d);
+    }
+
+    // The constructor; its type is filled in later.
+    let ty = tc.st.terms.promote_ty(dummy_ty);
+    crate::rules::data::add_definition(
+        tc,
+        con_name,
+        ty,
+        common::default_modality(),
+        Defn::Constructor(Box::new(ConstructorData {
+            n_pars: 0,
+            arity: fields.len() as u32,
+            src_con: con,
+            data_name: gen_rec_name,
+            abstr: IsAbstract::ConcreteDef,
+            inductive: Induction::Inductive,
+            comp: None,
+            proj: None,
+            forced: Box::new([]),
+            erased: None,
+            erasure: false,
+        })),
+    );
+
+    // The record itself.  `recTel` is a dummy of the right length until
+    // `fillInGenRecordDetails`.
+    let mut dummy_tel = Tele::default();
+    for _ in 0..fields.len() {
+        let d = crate::rules::term::mk_dom(tc, &default_info, dummy_ty);
+        dummy_tel
+            .entries
+            .push(TeleEntry { name: sym("_"), dom: d });
+    }
+    let rec_ty = crate::rules::data::sort_as_type(tc, gen_rec_sort);
+    let rec_ty = tc.st.terms.promote_ty(rec_ty);
+    crate::rules::data::add_definition(
+        tc,
+        gen_rec_name,
+        rec_ty,
+        common::default_modality(),
+        Defn::Record(Box::new(RecordData {
+            clause: None,
+            con_head: con,
+            named_con: false,
+            fields: fields
+                .iter()
+                .map(|f| common::Arg::new(default_info.clone(), *f))
+                .collect(),
+            tel: dummy_tel,
+            mutual: Some(Box::new([])),
+            eta_equality: EtaEquality::Specified(true),
+            pattern_matching: false,
+            induction: None,
+            terminates: Some(true),
+            abstr: IsAbstract::ConcreteDef,
+            comp: None,
+        })),
+    );
+
+    // "Solve the genRecMeta": `noConstraints $ equalType genRecTy genRecMeta`.
+    let args = context_args(tc);
+    let t = tc.st.terms.def(Tier::Scratch, gen_rec_name, &args);
+    let gen_rec_ty = Type { sort: gen_rec_sort, term: t };
+    crate::constraints::no_constraints(tc, |tc| {
+        crate::conversion::equal_type(tc, gen_rec_ty, gen_rec_meta)
+    })?;
+
+    Ok(GenRec { name: gen_rec_name, con, fields })
+}
+
+/// `__DUMMY_TYPE__`.
+fn dummy_type(tc: &mut Tc<'_>) -> Type {
+    let s = tc.st.terms.dummy_s(Tier::Scratch, sym("generalize"));
+    let t = tc
+        .st
+        .terms
+        .dummy(Tier::Scratch, sym("generalize"), &[]);
+    Type { sort: s, term: t }
+}
+
+/// `fillInGenRecordDetails`: once the telescope is known, give the record, its
+/// constructor and its fields their real types.
+///
+/// ```haskell
+/// mkFieldTypes (fld : flds) (ExtendTel ty ftel) =
+///     abstract cxtTel (El s $ Pi (defaultDom recTy) (Abs "r" $ unDom ty)) : …
+/// conType = fullTel `abstract` raise (size fieldTel) recTy
+/// ```
+fn fill_in_gen_record_details(
+    tc: &mut Tc<'_>,
+    rec: &GenRec,
+    rec_ty: Type,
+    field_tel: &Telescope,
+) -> TCM<()> {
+    let cxt_tel = hide_and_rel_params(tc, &tc.context_telescope());
+    // `fullTel = cxtTel `abstract` fieldTel`
+    let mut full_tel = cxt_tel.clone();
+    full_tel.entries.extend(field_tel.entries.iter().copied());
+
+    // Field types, from `raise 1 fieldTel` with the record variable in scope.
+    let raised = crate::telescope::raise_tele(&mut tc.st.terms, Tier::Scratch, 1, field_tel);
+    let mut ftel = raised;
+    for (i, &fld) in rec.fields.iter().enumerate() {
+        let Some(e) = ftel.entries.first().copied() else {
+            return crate::monad::base::impossible();
+        };
+        let dom_ty = crate::rules::term::dom_type(tc, e.dom);
+        let rec_dom = crate::rules::term::mk_dom(tc, &common::default_arg_info(), rec_ty);
+        let s = tc.st.terms.pi_sort(
+            Tier::Scratch,
+            rec_dom,
+            rec_ty.sort,
+            Abs::abs(sym("r"), dom_ty.sort),
+        );
+        let body = tc.st.terms.pi(
+            Tier::Scratch,
+            rec_dom,
+            Abs::abs(sym("r"), dom_ty),
+        );
+        let fty = Type { sort: s, term: body };
+        let fty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &cxt_tel, fty);
+        let fty = tc.st.terms.promote_ty(fty);
+        set_def_type(tc, fld, fty);
+        // `absApp ftel proj` where `proj = Var 0 [Proj ProjSystem fld]`.
+        let proj = tc.st.terms.var(
+            Tier::Scratch,
+            0,
+            &[Elim::Proj(common::ProjOrigin::ProjSystem, fld)],
+        );
+        ftel = tele_abs_app(tc, &ftel, proj);
+        let _ = i;
+    }
+
+    // Constructor type.
+    let n = field_tel.entries.len() as u32;
+    let rt = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, rec_ty.term);
+    let rho = crate::substitute::raise_s(&mut tc.st.terms, n);
+    let rs = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, rec_ty.sort);
+    let con_ty = crate::telescope::tele_pi(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        &full_tel,
+        Type { sort: rs, term: rt },
+    );
+    let con_ty = tc.st.terms.promote_ty(con_ty);
+    let con_name = tc.st.terms.con_head(rec.con).name;
+    set_def_type(tc, con_name, con_ty);
+
+    // The record telescope: parameters *and* fields.
+    set_record_tel(tc, rec.name, full_tel);
+
+    // #7380: the field definitions also get a clause, so that a projection
+    // applied to a *neutral* record value still reduces.  Not needed here:
+    // `Con … [Proj f]` reduces structurally, and the only values of this record
+    // this port ever builds are the `recVal`s `unpack_sub` makes.  Recorded as
+    // a deviation rather than silently skipped.
+    Ok(())
+}
+
+/// `absApp` on a telescope: drop the first binder, substituting `u` for it.
+fn tele_abs_app(tc: &mut Tc<'_>, tel: &Telescope, u: TermId) -> Telescope {
+    if tel.entries.is_empty() {
+        return Tele::default();
+    }
+    let rest = Tele {
+        entries: tel.entries[1..].to_vec(),
+    };
+    let rho = crate::substitute::singleton_s(&mut tc.st.terms, u);
+    crate::substitute::apply_subst_tele(&mut tc.st.terms, Tier::Scratch, rho, &rest)
+}
+
+/// `fmap hideAndRelParams <$> getContextTelescope`.
+fn hide_and_rel_params(tc: &mut Tc<'_>, tel: &Telescope) -> Telescope {
+    let mut out = Tele::default();
+    for e in &tel.entries {
+        let dom = *tc.st.terms.dom(e.dom);
+        let mut info = tc.st.terms.arg_info(dom.info).clone();
+        info.hiding = Hiding::Hidden;
+        info.modality.relevance = common::Relevance::Relevant(Default::default());
+        let ii = tc.st.terms.intern_arg_info(info);
+        let d = tc.st.terms.alloc_dom(Tier::Scratch, Dom { info: ii, ..dom });
+        out.entries.push(TeleEntry { name: e.name, dom: d });
+    }
+    out
+}
+
+/* -------------------------------------------------------------------------- */
+/* computeGeneralization                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `computeGeneralization`.
+///
+/// Returns the telescope of generalised variables, the `variable` name (if any)
+/// each entry came from, and a substitution from that telescope back to the
+/// current context — `Γ Δ ⊢ ρ : Γ (r : R)`.
+fn compute_generalization(
+    tc: &mut Tc<'_>,
+    st: &GenState,
+    gen_rec_meta: Type,
+    meta_lo: usize,
+) -> TCM<(Telescope, Vec<Option<QNameId>>, SubstId)> {
+    // `mvs = Map.assocs (openMetas allmetas) ++ Map.assocs (solvedMetas allmetas)`,
+    // filtered by `isFreshMeta`.  Meta ids are dense and monotone, so "created
+    // while checking the problem" is `id >= meta_lo` — which also subsumes
+    // issue #4727's checkpoint filter, since a meta created *before* the
+    // bracket cannot have an id in range.
+    let hi = tc.st.meta_count();
+    let mvs: Vec<MetaId> = (meta_lo..hi).map(local_meta_id).collect();
+
+    // Upstream: `constrainedMetas` from the awake and sleeping constraint sets,
+    // and `isGeneralizable` excludes a constrained meta unless it is named.
+    // There is no `constraintMetas` in this port, so rather than guess which
+    // metas a pending constraint has a claim on, refuse.  Over-rejection; the
+    // alternative is generalising over a meta a constraint is about to solve.
+    if has_pending_constraints(tc) {
+        return Err(TCErr::NotImplemented(
+            "generalisation with a constraint still pending \
+             (Generalize.hs constraintMetas)",
+        ));
+    }
+
+    let is_open = |tc: &Tc<'_>, m: MetaId| tc.st.meta(m).instantiation.is_open();
+    let is_sort = |tc: &Tc<'_>, m: MetaId| matches!(tc.st.meta(m).judgement, Judgement::IsSort { .. });
+    let is_generalizable =
+        |tc: &Tc<'_>, m: MetaId| st.name_map.contains_key(&m) || tc.st.meta(m).info.generalizable;
+
+    let mut generalizable_open: Vec<MetaId> = Vec::new();
+    let mut generalizable_closed: Vec<MetaId> = Vec::new();
+    let mut open_sort_metas: Vec<MetaId> = Vec::new();
+    let mut nongeneralizable_open: Vec<MetaId> = Vec::new();
+    for &m in &mvs {
+        if is_generalizable(tc, m) {
+            if is_open(tc, m) {
+                if is_sort(tc, m) {
+                    open_sort_metas.push(m);
+                } else {
+                    generalizable_open.push(m);
+                }
+            } else {
+                generalizable_closed.push(m);
+            }
+        } else if is_open(tc, m) {
+            nongeneralizable_open.push(m);
+        }
+    }
+
+    // Issue 3301: we can't generalize over sorts.  Upstream emits
+    // `CantGeneralizeOverSorts` and carries on into the pruning path; this port
+    // has no pruning, so it refuses rather than produce a telescope whose
+    // dependencies the unsolved sort meta does not respect.
+    if !open_sort_metas.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "generalisation over a sort metavariable \
+             (Generalize.hs CantGeneralizeOverSorts, needs pruneUnsolvedMetas)",
+        ));
+    }
+
+    // "Any meta in the solution of a generalizable meta should be generalized
+    // over (if possible)."
+    let cp = tc.env.current_checkpoint;
+    let mut inherited: FxHashSet<MetaId> = FxHashSet::default();
+    for &x in &generalizable_closed {
+        let MetaInstantiation::InstV(id) = tc.st.meta(x).instantiation.clone() else {
+            return crate::monad::base::impossible();
+        };
+        let body = tc.st.instantiation(id).body.get();
+        let body = instantiate_full(tc, body)?;
+        let mut ms: Vec<MetaId> = Vec::new();
+        crate::meta_vars::all_metas_in(tc, body, &mut ms);
+        for m in ms {
+            if can_generalize(tc, cp, m)? {
+                inherited.insert(m);
+            }
+        }
+    }
+
+    let (also_generalize, really_dont): (Vec<MetaId>, Vec<MetaId>) = nongeneralizable_open
+        .iter()
+        .partition(|m| inherited.contains(m));
+    let mut generalize_over = generalizable_open.clone();
+    generalize_over.extend(also_generalize.iter().copied());
+    let gen_set: FxHashSet<MetaId> = generalize_over.iter().copied().collect();
+
+    // "Sort metas in dependency order.  Include open metas that we are not
+    // generalizing over, since they will need to be pruned appropriately."
+    let mut to_sort = generalize_over.clone();
+    to_sort.extend(really_dont.iter().copied());
+    let Some(all_sorted) = dependency_sort_metas(tc, &to_sort)? else {
+        return Err(TCErr::NotImplemented(
+            "cyclic dependency between generalisable variables \
+             (Generalize.hs GeneralizeCyclicDependency)",
+        ));
+    };
+    let sorted: Vec<MetaId> = all_sorted
+        .iter()
+        .copied()
+        .filter(|m| gen_set.contains(m))
+        .collect();
+
+    // `pruneUnsolvedMetas` runs iff some meta in `allSortedMetas` is not
+    // generalised.  Refuse rather than skip it: without the rewrite those metas
+    // keep a dependency on the record variable that is about to disappear.
+    if sorted.len() != all_sorted.len() {
+        return Err(TCErr::NotImplemented(
+            "generalisation that leaves an unsolved meta behind \
+             (Generalize.hs pruneUnsolvedMetas, issue #3672)",
+        ));
+    }
+
+    // Create the pre-record type, one context level out.
+    let rec = drop_cxt(tc, |tc| create_gen_record_type(tc, gen_rec_meta, &sorted))?;
+
+    // "Solve the generalizable metas.  Each generalizable meta is solved by
+    // projecting the corresponding field from the genTel record."
+    let inst_tel = context_inst_tel(tc);
+    for (&m, &fld) in sorted.iter().zip(rec.fields.iter()) {
+        // "m should not be instantiated, but if we don't check constraints
+        // properly it could be (#3666 and #3667).  Fail hard instead of
+        // generating bogus types."
+        if crate::meta_vars::is_instantiated_meta(tc, m)?.is_some() {
+            return crate::monad::base::impossible();
+        }
+        let v = tc.st.terms.var(
+            Tier::Scratch,
+            0,
+            &[Elim::Proj(common::ProjOrigin::ProjSystem, fld)],
+        );
+        // A named `variable`'s meta was frozen in `create_gen_value`; solving it
+        // here is the one assignment that is meant to happen.
+        tc.st
+            .set_frozen(m, crate::monad::base::Frozen::Instantiable);
+        crate::meta_vars::assign_term(tc, m, &inst_tel, v)?;
+    }
+
+    // Record the named variables in the telescope.
+    let tel_names: Vec<Option<QNameId>> =
+        sorted.iter().map(|m| st.name_map.get(m).copied()).collect();
+
+    // Build the telescope of generalised metas.
+    let n_ctx = tc.env.context.len() as usize;
+    let mut tele_types: Vec<(ArgInfo, Symbol, Type)> = Vec::with_capacity(sorted.len());
+    for &m in &sorted {
+        let mut info = hide_or_keep_instance(
+            st.arg_infos
+                .get(&m)
+                .unwrap_or(&common::default_arg_info()),
+        );
+        info.origin = Origin::Generalization;
+        let tt = crate::meta_vars::meta_teletype(tc, m);
+        if tt.tel.entries.len() < n_ctx {
+            return Err(TCErr::NotImplemented(
+                "generalising a metavariable created in a shorter context \
+                 (Generalize.hs mvPermutation)",
+            ));
+        }
+        // `piApplyM t $ permute (takeP (length args) perm) args` with the
+        // identity permutation and `args = getContextArgs`: applying a
+        // `telePi Γ Δ A` to the identity spine of Γ is exactly `telePi Δ A`,
+        // and this port's meta types are already stored in that split form.
+        let rest = Tele {
+            entries: tt.tel.entries[n_ctx..].to_vec(),
+        };
+        let ty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &rest, tt.ty);
+        let ty = instantiate_full_ty(tc, ty)?;
+        let sug = tc
+            .st
+            .meta_aux(tc.st.meta(m).aux)
+            .and_then(|a| a.name_suggestion)
+            .unwrap_or_else(|| sym("_"));
+        tele_types.push((info, sug, ty));
+    }
+    let gen_tel = build_generalize_tel(tc, rec.con, &tele_types);
+
+    // Fill in the missing details of the telescope record.
+    let args = {
+        let a = context_args(tc);
+        a
+    };
+    let _ = args;
+    drop_cxt(tc, |tc| {
+        fill_in_gen_record_details(tc, &rec, gen_rec_meta, &gen_tel)
+    })?;
+
+    let infos: Vec<ArgInfo> = tele_types.iter().map(|(i, _, _)| i.clone()).collect();
+    let sub = unpack_sub(tc, rec.con, &infos, tele_types.len() as u32);
+    let gen_tel = instantiate_full_tele(tc, &gen_tel)?;
+    Ok((gen_tel, tel_names, sub))
+}
+
+/// `canGeneralize`: may the meta `x` be generalised over?
+///
+/// ```haskell
+/// case (msub, mvPermutation mv) of
+///   (Just IdS,        Perm m xs) -> xs == [0 .. m - 1]
+///   (Just (Wk n IdS), Perm m xs) -> xs == [0 .. m - n - 1]
+///   _                            -> False
+/// ```
+///
+/// "We can only generalize if the metavariable takes the context variables of
+/// the current context as arguments."
+fn can_generalize(tc: &mut Tc<'_>, cp: CheckpointId, x: MetaId) -> TCM<bool> {
+    let mv_cp = tc.st.meta(x).info.checkpoint;
+    // `enterClosure mv $ \_ -> checkpointSubstitution' cp`.
+    let Some(sub) = tc
+        .st
+        .checkpoints
+        .substitution_from(&mut tc.st.terms, Tier::Scratch, cp, mv_cp)
+    else {
+        return Ok(false);
+    };
+    // A `None` permutation is the identity, which is what both arms want.
+    if tc
+        .st
+        .meta_aux(tc.st.meta(x).aux)
+        .and_then(|a| a.permutation.clone())
+        .is_some()
+    {
+        return Ok(false);
+    }
+    Ok(match tc.st.terms.subst(sub) {
+        Subst::IdS => true,
+        Subst::Wk { tail, .. } => tail == SubstId::ID,
+        _ => false,
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* The entry points                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `withGenRecVar`: "add a placeholder variable that will be substituted with a
+/// record value packing up all the generalized variables".
+///
+/// The meta type is in `Set₀`.  Upstream: "It won't necessarily fit in Set₀,
+/// but since it's only used locally the sort shouldn't matter.  Another option
+/// would be to put it in Setω, which is a bit more honest, but this leads to
+/// performance problems (see #3306)."
+fn with_gen_rec_var<R>(
+    tc: &mut Tc<'_>,
+    k: impl FnOnce(&mut Tc<'_>, Type) -> TCM<R>,
+) -> TCM<R> {
+    let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+    let s0 = tc.st.terms.univ_sort(Tier::Scratch, crate::syntax_internal::Univ::UType, l0);
+    let ty_of = crate::rules::data::sort_as_type(tc, s0);
+    let (_, v) = crate::meta_vars::new_value_meta(tc, ty_of)?;
+    let gen_rec_meta = Type { sort: s0, term: v };
+    let d = crate::rules::term::mk_dom(tc, &common::default_arg_info(), gen_rec_meta);
+    tc.add_context(
+        CxEntry { name: sym("genTel"), dom: d },
+        |tc| k(tc, gen_rec_meta),
+    )
+}
+
+/// `generalizeType`: check `action` in a context where the named `variable`s
+/// are metas, then abstract the result over them.
+///
+/// `names` must be sorted by range — `createGenValues`'s
+/// `sortBy (compare `on` getRange)` — because that order is what the dependency
+/// sort falls back on when two variables do not depend on each other.
+pub fn generalize_type(
+    tc: &mut Tc<'_>,
+    names: &[QNameId],
+    action: impl FnOnce(&mut Tc<'_>) -> TCM<Type>,
+) -> TCM<(Vec<Option<QNameId>>, Type)> {
+    let (ns, t, ()) = generalize_type_(tc, names, |tc| Ok((action(tc)?, ())))?;
+    Ok((ns, t))
+}
+
+/// `generalizeType'`: [`generalize_type`], letting the action return more.
+pub fn generalize_type_<A>(
+    tc: &mut Tc<'_>,
+    names: &[QNameId],
+    action: impl FnOnce(&mut Tc<'_>) -> TCM<(Type, A)>,
+) -> TCM<(Vec<Option<QNameId>>, Type, A)> {
+    with_gen_rec_var(tc, |tc, gen_rec_meta| {
+        let mut st = GenState::default();
+        let meta_lo = tc.st.meta_count();
+        let genvals = create_gen_values(tc, &mut st, names)?;
+        // `locallyTC eGeneralizedVars (const genvals) typecheckAction`, with
+        // `eGeneralizeMetas = YesGeneralizeMeta` supplied by the caller
+        // (`checkGeneralize`) or by `isType_`.
+        let (t, userdata) = tc.scoped(
+            |e| {
+                let cold = std::rc::Rc::make_mut(&mut e.cold);
+                cold.generalized_vars = Some(std::rc::Rc::new(genvals));
+                cold.generalize_metas = DoGeneralize::YesGeneralizeMeta;
+            },
+            action,
+        )?;
+        let (gen_tel, gen_tel_names, sub) =
+            compute_generalization(tc, &st, gen_rec_meta, meta_lo)?;
+        // `t' <- abstract genTel . applySubst sub <$> instantiateFull t`
+        let t = instantiate_full_ty(tc, t)?;
+        let t = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, sub, t);
+        let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &gen_tel, t);
+        Ok((gen_tel_names, t, userdata))
+    })
+}
+
+/// `inferDef`'s `GeneralizableVar{}` arm.
+///
+/// ```haskell
+/// val <- fromMaybe __IMPOSSIBLE__ <$> viewTC (eGeneralizedVars . key x)
+/// sub <- checkpointSubstitution (genvalCheckpoint val)
+/// let (v, t) = applySubst sub (genvalTerm val, genvalType val)
+/// ```
+///
+/// The `None` case is *not* `__IMPOSSIBLE__` here: upstream can only get here
+/// with the variable in the map because its scope checker put the name in the
+/// `A.Generalized` set that opened the bracket.  This port refuses instead, so
+/// that a generalisable variable reaching a position no bracket covers is a
+/// rejection rather than a wrong answer.
+pub fn generalized_var(tc: &mut Tc<'_>, x: QNameId) -> TCM<(TermId, Type)> {
+    let Some(val) = tc
+        .env
+        .cold
+        .generalized_vars
+        .as_ref()
+        .and_then(|m| m.get(&x).cloned())
+    else {
+        return Err(TCErr::NotImplemented(
+            "a generalisable variable used where nothing generalises it \
+             (Generalize.hs eGeneralizedVars)",
+        ));
+    };
+    let sub = tc.checkpoint_substitution(val.checkpoint)?;
+    let v = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, sub, val.term);
+    let t = crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, sub, val.ty);
+    Ok((v, t))
+}
+
+/* -------------------------------------------------------------------------- */
+/* Small adapters                                                             */
+/* -------------------------------------------------------------------------- */
+
+fn sym(s: &str) -> Symbol {
+    Symbol::from(s)
+}
+
+/// The `MetaId` of the `i`th local meta.  Ids are dense and monotone (see
+/// [`crate::monad::state::MetaStore`]), which is what makes "the metas this
+/// bracket created" a range.
+fn local_meta_id(i: usize) -> MetaId {
+    MetaId::new(
+        i as u64,
+        agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+    )
+}
+
+/// `modifyGlobalDefinition q $ \d -> d { defType = ty }`.
+fn set_def_type(tc: &mut Tc<'_>, q: QNameId, ty: crate::syntax_internal::Persistent<Type>) {
+    if let Some(d) = tc.st.def_id(q) {
+        tc.st.patch_defn(d, crate::monad::state::DefnPatch::DefType(ty));
+    }
+}
+
+/// `modifyGlobalDefinition name $ set (lensTheDef . lensRecord . lensRecTel) tel`.
+fn set_record_tel(tc: &mut Tc<'_>, q: QNameId, tel: Telescope) {
+    if let Some(d) = tc.st.def_id(q) {
+        tc.st.patch_defn(d, crate::monad::state::DefnPatch::RecTel(tel));
+    }
+}
+
+/// Is any constraint still live?
+///
+/// Upstream instead computes `constraintMetas` for each of `stAwakeConstraints`
+/// and `stSleepingConstraints` and excludes exactly those metas from
+/// generalisation.  This port has no `constraintMetas`, and guessing which
+/// metas a constraint has a claim on is the direction that produces a
+/// telescope in the wrong order, so the whole situation is refused instead.
+fn has_pending_constraints(tc: &Tc<'_>) -> bool {
+    tc.st.live_constraints().next().is_some()
+}

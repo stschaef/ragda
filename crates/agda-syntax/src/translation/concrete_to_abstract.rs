@@ -776,11 +776,18 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
             let e = to_abstract_expr_(sm, *e)?;
             Ok(a::Expr::DontCare(Box::new(e)))
         }
-        // `C.Generalized e`: the `forall`-generalisation marker the nicifier
-        // wraps a type signature in.  `A.generalized` is not built — see
-        // `ScopeM::generalized_vars` — but the bracket has to be opened, or a
-        // `variable` used in a signature would be rejected.
-        c::Expr::Generalized(e) => sm.collect_generalizables(|sm| to_abstract_expr_(sm, *e)),
+        // ```haskell
+        // C.Generalized e -> do
+        //   (s, e) <- collectGeneralizables $ toAbstract e
+        //   pure $ A.generalized s e
+        // ```
+        //
+        // The marker the nicifier wraps a type signature in.  The set it
+        // collects is what `TypeChecking/Generalize.hs` abstracts over.
+        c::Expr::Generalized(e) => {
+            let (s, r) = sm.collect_generalizables(|sm| to_abstract_expr_(sm, *e));
+            Ok(a::generalized(s, r?))
+        }
 
         c::Expr::IdiomBrackets(r, _) => Err(ScopeError::Unsupported(r, "idiom brackets")),
         c::Expr::DoBlock(kw, _) => Err(ScopeError::Unsupported(kw.range(), "do notation")),
@@ -1141,21 +1148,55 @@ fn to_abstract_telescope1(
     Ok(out)
 }
 
+/// `unGeneralized`: take the generalisation wrapper back off.
+///
+/// ```haskell
+/// unGeneralized (A.Generalized s t) = (Set1.toSet s, t)
+/// unGeneralized (A.ScopedExpr si e) = A.ScopedExpr si <$> unGeneralized e
+/// unGeneralized t = (mempty, t)
+/// ```
+fn un_generalized(e: a::Expr) -> (std::collections::BTreeSet<a::name::QName>, a::Expr) {
+    match e {
+        a::Expr::Generalized(g) => {
+            let g = *g;
+            (g.names.into_vec().into_iter().collect(), g.body)
+        }
+        a::Expr::ScopedExpr(s) => {
+            let s = *s;
+            let (names, body) = un_generalized(s.expr);
+            (
+                names,
+                a::Expr::ScopedExpr(Box::new(a::expr::ScopedExpr { expr: body, ..s })),
+            )
+        }
+        e => (std::collections::BTreeSet::new(), e),
+    }
+}
+
 /// `toAbstract (GenTel tel)`.
 ///
-/// Generalisation over `variable`s is not implemented, so the variable map is
-/// always empty; a telescope that mentions no generalisable variable — which
-/// is every telescope until `NiceGeneralize` is supported — is unaffected.
+/// # What is not ported
+///
+/// Upstream's `collectAndBindGeneralizables` *binds* each collected `variable`
+/// as a local variable with a fresh `Name`, and that `Map QName Name` is
+/// `A.GeneralizeTel`'s first field.  It is left empty here because the
+/// consumer — `Generalize.hs`'s `generalizeTelescope`, which is what puts those
+/// binders into the *module* telescope — is not ported; `rules/decl.rs`'s
+/// `check_section` and `check_sig` refuse a non-empty map, and a `variable`
+/// mentioned in a telescope resolves to a `Def` of a `GeneralizableVar`, which
+/// `Generalize.hs`'s `generalized_var` refuses because no bracket covers it.
+/// So the situation is rejected either way; filling the map in would change
+/// *which* refusal, not whether there is one.
 fn to_abstract_gen_tel(
     sm: &mut ScopeM<'_>,
     tel: &c::Telescope,
 ) -> ScopeResult<a::GeneralizeTelescope> {
     // `collectAndBindGeneralizables`: the telescope is one of the three places
     // a generalisable `variable` may be mentioned.
-    let telescope = sm.collect_generalizables(|sm| to_abstract_telescope(sm, tel))?;
+    let (_vars, telescope) = sm.collect_generalizables(|sm| to_abstract_telescope(sm, tel));
     Ok(a::GeneralizeTelescope {
         vars: Default::default(),
-        telescope: telescope.into(),
+        telescope: telescope?.into(),
     })
 }
 
@@ -2593,13 +2634,24 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         )),
         // `variable x : A`.
         //
-        // The *binding* half is complete; the `unGeneralized` half is not.
-        // Upstream collects the generalisable variables a type mentions into
-        // the `A.Generalize`'s first field, which requires `addGeneralizable`
-        // to track uses.  We leave that set empty, so the type checker would
-        // not abstract over anything; a scope check is unaffected.
+        // ```haskell
+        // C.NiceGeneralize r p i tac x t -> do
+        //   t_ <- toAbstractCtx TopCtx t
+        //   let (s, t) = unGeneralized t_
+        //   …
+        //   return $ singleton $ A.Generalize s info i y t
+        // ```
+        //
+        // The bracket that collects `s` is opened by the *parser*: every
+        // `TypeSig` it builds wraps its type in `C.Generalized` (upstream
+        // `Parser/Helpers.hs typeSig`, here [`crate::parser::helpers::type_sig`]),
+        // so `to_abstract_expr_`'s `C.Generalized` arm has already run
+        // `collect_generalizables` by the time we get here and all this does is
+        // take the wrapper back off.  Hence `unGeneralized` rather than a
+        // second bracket — `#5683` forbids nesting them.
         ND::NiceGeneralize(r, g) => {
             let ty = to_abstract_ctx(sm, Precedence::TopCtx, g.ty)?;
+            let (vars, ty) = un_generalized(ty);
             let fx = sm.concrete_fixity(&g.name);
             let y = sm.fresh_abstract_qname(fx.clone(), g.name.clone());
             sm.bind_name(
@@ -2610,7 +2662,7 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
             )?;
             Ok(vec![a::Declaration::Generalize(Box::new(
                 a::decl::Generalize {
-                    vars: Default::default(),
+                    vars,
                     info: DefInfo::new(
                         y.name.clone(),
                         fx,
@@ -2825,12 +2877,16 @@ fn scope_check_data_or_rec_sig(
     ensure_no_let_stms(&ls)?;
     // `GenTelAndType`: a `data`/`record` signature generalises over the
     // `variable`s its parameters and its type mention.
+    // The collected set is dropped for the reason given on
+    // [`to_abstract_gen_tel`]: `generalizeTelescope` is not ported, and a
+    // `variable` mentioned here is refused by the type checker either way.
     let (tel, ty) = sm.with_local_vars(|sm| {
-        sm.collect_generalizables(|sm| {
+        let (_vars, r) = sm.collect_generalizables(|sm| {
             let tel = to_abstract_params(sm, ls)?;
             let ty = to_abstract_ctx(sm, Precedence::TopCtx, t)?;
             Ok::<_, ScopeError>((tel, ty))
-        })
+        });
+        r
     })?;
     let fx = sm.concrete_fixity(&x);
     let y = sm.fresh_abstract_qname(fx.clone(), x.clone());

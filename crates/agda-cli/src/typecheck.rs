@@ -1600,7 +1600,7 @@ mod audit {
                     }
                 }
                 Defn::Axiom { .. }
-                | Defn::GeneralizableVar
+                | Defn::GeneralizableVar { .. }
                 | Defn::Datatype(_)
                 | Defn::Record(_)
                 | Defn::Constructor(_) => {}
@@ -1872,7 +1872,7 @@ mod audit {
                 // is.  Spelled out so a new `Defn` variant is a compile error.
                 Defn::Axiom { .. }
                 | Defn::DataOrRecSig { .. }
-                | Defn::GeneralizableVar
+                | Defn::GeneralizableVar { .. }
                 | Defn::Constructor(_)
                 | Defn::AbstractDefn(_) => {}
             }

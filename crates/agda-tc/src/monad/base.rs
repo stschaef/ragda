@@ -929,6 +929,17 @@ pub struct ColdEnv {
     pub syntactic_equality_fuel: Option<u32>,
     /// `envCheckingWhere`'s associated name, if any.
     pub anonymous_module: Option<ModuleId>,
+    /// `eGeneralizeMetas`: whether a meta created here is a candidate for
+    /// generalisation, and if so which kind.  See
+    /// [`crate::generalize`].
+    pub generalize_metas: crate::generalize::DoGeneralize,
+    /// `eGeneralizedVars`: the metavariable standing for each generalisable
+    /// `variable` mentioned by the thing being checked.
+    ///
+    /// `None` outside a [`crate::generalize::generalize_type`] bracket, which
+    /// is what makes a `variable` used where nothing can generalise it a
+    /// refusal rather than a silent accept.
+    pub generalized_vars: Option<std::rc::Rc<crate::generalize::GeneralizedVars>>,
 }
 
 /// `AbstractMode`.

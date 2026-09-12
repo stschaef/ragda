@@ -242,6 +242,21 @@ pub enum DefnPatch {
     /// into a `Primitive`, keeping its clauses and compiled tree
     /// (`addConstant qx $ info { theDef = Primitive{…} }`).
     TheDef(Box<Defn>),
+    /// `defType`.
+    ///
+    /// **Added for `TypeChecking/Generalize.hs`.**  `createGenRecordType` puts
+    /// the generalisation record, its constructor and its fields into the
+    /// signature with `__DUMMY_TYPE__`s, because their real types cannot be
+    /// written down until the telescope those very definitions are used to
+    /// compute is known; `fillInGenRecordDetails` then does upstream's
+    /// `modifyGlobalDefinition q $ \d -> d { defType = ty }`.  Journaled like
+    /// every other field write, so a failed generalisation leaves no
+    /// half-typed record behind.
+    DefType(crate::syntax_internal::Persistent<Type>),
+    /// `recTel`, for the same reason as [`DefnPatch::DefType`]:
+    /// `createGenRecordType` writes a dummy telescope of the right length and
+    /// `fillInGenRecordDetails` replaces it with parameters `abstract` fields.
+    RecTel(Telescope),
 }
 
 #[derive(Clone, Debug)]
@@ -754,8 +769,15 @@ pub enum Defn {
     Axiom { constr_transp: bool },
     /// `DataOrRecSigDefn`: a signature without a definition yet.
     DataOrRecSig { n_pars: u32 },
-    /// `GeneralizableVar`.
-    GeneralizableVar,
+    /// `GeneralizableVar NumGeneralizableArgs`.
+    ///
+    /// `n_gen` is upstream's `SomeGeneralizableArgs n`: how many of the
+    /// variable's own leading binders are themselves generalised, so that
+    /// `createGenValue` knows how many argument metas to make for it
+    /// (`variable ℓ : Level; A : Set ℓ` gives `A` an `n_gen` of 1).
+    /// `NoGeneralizableArgs` is `n_gen = 0`: both spellings reach
+    /// `createGenValue` as the same `0`.
+    GeneralizableVar { n_gen: u32 },
     /// `AbstractDefn`: the definition is hidden by `abstract`.
     AbstractDefn(Box<Defn>),
     /// `FunctionDefn`.
@@ -2023,6 +2045,20 @@ impl TCState {
         &self.constraints.arena[c.0 as usize]
     }
 
+    /// Every constraint still on a queue, awake or sleeping.
+    ///
+    /// **Added for `TypeChecking/Generalize.hs`**, whose `computeGeneralization`
+    /// reads `stAwakeConstraints ++ stSleepingConstraints`.  `awake` is a
+    /// `VecDeque` the solver pops from, so it has no iterator of its own;
+    /// [`TCState::constraint_is_live`] already answers "on either queue", and
+    /// this is that test over the whole arena.
+    pub fn live_constraints(&self) -> impl Iterator<Item = ConstraintId> + '_ {
+        (0..self.constraints.arena.len()).filter_map(move |i| {
+            let c = ConstraintId(i as u32);
+            self.constraint_is_live(c).then_some(c)
+        })
+    }
+
     pub fn sleeping_constraints(&self) -> impl Iterator<Item = ConstraintId> + '_ {
         (0..self.constraints.arena.len()).filter_map(move |i| {
             if bitset_get(&self.constraints.sleeping, i) {
@@ -2387,6 +2423,8 @@ impl TCState {
             }
             (DefnPatch::DefPolarity(_), _) => DefnPatch::DefPolarity(def.polarity.clone()),
             (DefnPatch::TheDef(_), _) => DefnPatch::TheDef(Box::new(def.the_def.clone())),
+            (DefnPatch::DefType(_), _) => DefnPatch::DefType(def.ty),
+            (DefnPatch::RecTel(_), Defn::Record(r)) => DefnPatch::RecTel(r.tel.clone()),
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }
@@ -2410,6 +2448,8 @@ impl TCState {
             (DefnPatch::DefArgOccurrences(v), _) => def.arg_occurrences = v,
             (DefnPatch::DefPolarity(v), _) => def.polarity = v,
             (DefnPatch::TheDef(v), _) => def.the_def = *v,
+            (DefnPatch::DefType(v), _) => def.ty = v,
+            (DefnPatch::RecTel(v), Defn::Record(r)) => r.tel = v,
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }

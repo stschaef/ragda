@@ -359,9 +359,22 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
             is_type_fallback(tc, e)
         }
 
-        a::Expr::Generalized(_) => Err(TCErr::NotImplemented(
-            "isType_: generalisable variables (Rules/Term.hs generalizeType)",
-        )),
+        // ```haskell
+        // A.Generalized s e -> do
+        //   (_, t) <- generalizeType (Set1.toSet s) (isType_ e)
+        //   return t
+        // ```
+        //
+        // Upstream's commented-out `_ <- return $! t` is a note about forcing,
+        // not about behaviour.
+        a::Expr::Generalized(g) => {
+            let names = crate::rules::decl::generalizable_names(tc, g.names.iter());
+            let body = g.body.clone();
+            let (_, t) = crate::generalize::generalize_type(tc, &names, move |tc| {
+                is_type_(tc, &body)
+            })?;
+            Ok(t)
+        }
 
         _ => is_type_fallback(tc, e),
     }
@@ -913,7 +926,10 @@ fn check_expr_body(
 
         // A type in term position: check it as a type and coerce `Sort s` into
         // the expected type.
-        a::Expr::Pi(_) | a::Expr::Fun(_) => {
+        //
+        // `A.Generalized` joins them: upstream's arm is the same three lines
+        // after `generalizeType`, and `is_type_` does the `generalizeType`.
+        a::Expr::Pi(_) | a::Expr::Fun(_) | a::Expr::Generalized(_) => {
             let t2 = is_type_(tc, e)?;
             let v = tc.st.terms.sort_term(Tier::Scratch, t2.sort);
             let _ = v;
@@ -944,7 +960,6 @@ fn check_expr_body(
         a::Expr::ExtendedLam(_) => {
             Err(TCErr::NotImplemented("extended lambda (needs Rules/Def.hs)"))
         }
-        a::Expr::Generalized(_) => Err(TCErr::NotImplemented("generalisable variables")),
         a::Expr::Quote(_) | a::Expr::QuoteTerm(_) | a::Expr::Unquote(_) => {
             Err(TCErr::NotImplemented("reflection"))
         }

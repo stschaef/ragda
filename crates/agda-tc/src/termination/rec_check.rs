@@ -450,7 +450,7 @@ fn rec_def(tc: &mut Tc<'_>, include: &MutualNames, name: QNameId) -> (NamesPerCl
         // module must never reach by accident.
         Defn::Axiom { .. }
         | Defn::DataOrRecSig { .. }
-        | Defn::GeneralizableVar
+        | Defn::GeneralizableVar { .. }
         | Defn::Constructor(_) => (NamesPerClause::new(), Mentions::empty()),
         // A primitive's clauses are the compiler's, not the user's, and
         // upstream's `_` arm covers it.  It cannot call into a user's mutual
