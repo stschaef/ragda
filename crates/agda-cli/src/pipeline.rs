@@ -595,10 +595,16 @@ fn fatal_warnings(_inv: &Invocation, _parse: &[ParseWarn], c: &NoChecked) -> Opt
 }
 
 /// The typecheck stage: [`crate::typecheck`] over the abstract declarations.
+///
+/// The imported modules go in first, in dependency order, which is what
+/// `Imports.typeCheckMain` does and what this stage did not do: before this,
+/// `open import Common.Level` put `Level` in *scope* and nothing in the
+/// *signature*, so the first use of it raised `NoSuchName` and the file died
+/// there.  See [`crate::typecheck::check_cone`].
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 fn typecheck(c: &Checked) -> Outcome {
     use crate::typecheck::Verdict;
-    match crate::typecheck::check(&c.info.decls) {
+    match crate::typecheck::check_cone(&c.imported, &c.info.decls) {
         Verdict::Error {
             name,
             message,
@@ -756,6 +762,15 @@ pub struct Checked {
     /// including ones a *transitively* imported module asked for.  A superset
     /// of `unresolved_imports`, which names only this file's own imports.
     pub import_failures: Vec<(String, String)>,
+    /// Every module that *did* load, in dependency order, with its abstract
+    /// declarations.
+    ///
+    /// This is what `Imports.typeCheckMain` gets out of `getInterface` — minus
+    /// the one thing an `Interface` has and this does not, which is a checked
+    /// signature.  See [`crate::typecheck::check_cone`] for what the type
+    /// checker does with it and for why an import it could not certify cannot
+    /// be laundered into an accept.
+    pub imported: Vec<crate::imports::Imported>,
 }
 
 /// The type the scope stage produces when it cannot run: uninhabited, as
@@ -796,6 +811,7 @@ fn scope_check(
     let warnings = std::mem::take(&mut sm.warnings);
     drop(sm);
     let failures = std::mem::take(&mut imports.failures);
+    let imported = imports.take_imported();
 
     // The one load the *scope checker* asks for rather than the program:
     // `importPrimitives` probes for `Agda.Primitive` on every file, and when
@@ -820,6 +836,7 @@ fn scope_check(
             warnings,
             unresolved_imports: unresolved,
             import_failures: failures,
+            imported,
         }),
         // Not a gap in the port: this file really is ill-scoped.
         Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
