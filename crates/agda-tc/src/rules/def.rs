@@ -1269,6 +1269,23 @@ fn check_with_function(
         crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, p.call_subst, v)
     };
 
+    // Andreas, 2013-10-21: check the generated type directly in internal
+    // syntax.  Jesper, 2024-07-10, Agda #6841: an ill-typed with-function type
+    // breaks the coverage checker, so there must be no leftover constraints.
+    //
+    // ```haskell
+    // setCurrentRange cs $ traceCall NoHighlighting $
+    //   traceCall (CheckWithFunctionType withFunType) $
+    //   noConstraints $ checkType withFunType
+    // ```
+    //
+    // Until this call existed, *nothing* checked the with-function type, and
+    // `test/Fail/Issue206` was a wrong accept because of it: its with-function
+    // type `(w : I) (p : P w) (q : Q p) → Set₁` is ill-typed and was built and
+    // used anyway.  `noConstraints` is spelled inside
+    // [`crate::check_internal::check_type`]; see the deviation note there.
+    crate::check_internal::check_type(tc, with_fun_type)?;
+
     // `cs <- buildWithFunction cxtNames f aux t delta qs npars withSub
     //         finalPerm (size delta1) nwithpats cs`
     let cxt_names: Vec<a::name::Name> = p.cxt_names.clone();
