@@ -87,7 +87,7 @@ use crate::abstract_syntax::name::{
     AbstractModule, AbstractName, KindOfName, ModuleName, Name, NameId, NameIdSupply, NameMetadata,
     QName, Suffix, WhyInScope,
 };
-use crate::common::{Access, ConstructorOrPatternSynonym, KwRange};
+use crate::common::{Access, ConstructorOrPatternSynonym, InteractionId, KwRange, Nat};
 use crate::concrete::fixity::{fixities_and_polarities, DoWarn, MonadFixityError, Polarities};
 use crate::concrete::name::{IsNoName, Name as CName, QName as CQName, Suffix as CSuffix};
 use crate::concrete::{ImportDirective as CImportDirective, Set1};
@@ -758,6 +758,38 @@ pub struct ScopeM<'a> {
     /// module is treated as empty; a real driver's resolver never returns
     /// `None` and this stays empty.
     pub unresolved_imports: Vec<CQName>,
+    /// `stInteractionPoints`, the half `registerInteractionPoint` fills in.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream `registerInteractionPoint` is a `MonadInteractionPoints`
+    /// action and writes straight into `stInteractionPoints`, because
+    /// `ConcreteToAbstract` runs in `TCM`.  Here the scope checker is a
+    /// separate crate with no `TCState`, so the ids and the ranges are
+    /// accumulated here and the driver hands them to the type checker before
+    /// it checks the module's own declarations
+    /// (`agda_tc::meta_vars::register_interaction_point`).  The *ordering* is
+    /// what has to be preserved and is: ids are handed out in the order the
+    /// scope checker meets the `?`s, and an `InteractionId` is an index into
+    /// this vector.
+    ///
+    /// This is load-bearing for soundness, not only for the editor protocol.
+    /// A hole in a `where` block or in a clause the elaborator never reaches
+    /// makes no metavariable at all, so a checker that only looked at its meta
+    /// store would find nothing to object to and certify a file full of
+    /// holes.  Registering at scope-check time is what makes those holes
+    /// visible; see `agda-cli`'s `audit` `checkSolvedMetas` row.
+    pub interaction_points: Vec<ScopeInteractionPoint>,
+}
+
+/// One entry of [`ScopeM::interaction_points`]: upstream's `InteractionPoint`,
+/// restricted to what the scope checker knows (`ipRange`).  `ipMeta`,
+/// `ipSolved`, `ipClause` and `ipBoundary` are the type checker's and live in
+/// `agda_tc::monad::state::InteractionPoint`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopeInteractionPoint {
+    /// `ipRange`.
+    pub range: Range,
 }
 
 impl<'a> ScopeM<'a> {
@@ -776,7 +808,59 @@ impl<'a> ScopeM<'a> {
             generalized_vars: None,
             imports,
             unresolved_imports: Vec::new(),
+            interaction_points: Vec::new(),
         }
+    }
+
+    /// `registerInteractionPoint preciseRange r maybeId`: give this `?` an
+    /// `InteractionId`, reusing the one already at this range if there is one.
+    ///
+    /// ```haskell
+    /// registerInteractionPoint preciseRange r maybeId = do
+    ///   m <- useR stInteractionPoints
+    ///   if not preciseRange || isJust maybeId then continue m else do
+    ///     Strict.caseMaybe (rangeFile r) (continue m) $ \ _ ->
+    ///     caseMaybe (findInteractionPoint_ r m) (continue m) return
+    /// ```
+    ///
+    /// `findInteractionPoint_` is upstream's own O(n) linear scan, and it is
+    /// skipped for a range that does not come from a file (`rangeFile`) and
+    /// for an explicitly numbered hole, because `refine` gives every point it
+    /// creates the same range.  Both guards are reproduced.
+    ///
+    /// `maybe_id` is `C.QuestionMark`'s `Maybe Nat`: a `?` the *highlighter*
+    /// numbered.  Upstream takes it verbatim rather than minting a fresh id,
+    /// so a re-scope-check keeps the editor's numbering; a hole that big an
+    /// id opens a gap in this vector, which is filled with points at
+    /// [`Range::None`] so that an `InteractionId` stays an index.
+    pub fn register_interaction_point(&mut self, r: Range, maybe_id: Option<Nat>) -> InteractionId {
+        // A negative `?n` cannot index this vector; upstream's `InteractionId`
+        // is an `Int` too and `BiMap` would simply hold it, but here an id is
+        // an index, so a nonsense one is treated as absent rather than
+        // panicking.  The parser never produces one (`?` is followed by
+        // digits or by nothing).
+        let maybe_id = maybe_id.filter(|n| *n >= 0);
+        // `findInteractionPoint_`: reuse an unsolved point at the same range.
+        // Nothing here can solve one, so the `ipSolved` filter is vacuous.
+        if maybe_id.is_none() && !matches!(r, Range::None) && r.file().is_some() {
+            if let Some(i) = self.interaction_points.iter().position(|ip| ip.range == r) {
+                return InteractionId(i as Nat);
+            }
+        }
+        let i = match maybe_id {
+            Some(n) => n as usize,
+            None => self.interaction_points.len(),
+        };
+        if self.interaction_points.len() <= i {
+            self.interaction_points.resize(
+                i + 1,
+                ScopeInteractionPoint {
+                    range: Range::None,
+                },
+            );
+        }
+        self.interaction_points[i] = ScopeInteractionPoint { range: r };
+        InteractionId(i as Nat)
     }
 
     /// `collectGeneralizables`: run `k` with generalisation enabled, and report

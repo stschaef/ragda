@@ -1,0 +1,27 @@
+-- The underscore twin of `RejHoleAtKnownType`, and the reason the two are a
+-- pair.
+--
+-- `checkSolvedMetas` refuses a module with an unsolved *interaction point*,
+-- and a point is unsolved whether or not its metavariable was filled in --
+-- that is `getInteractionMetas`, which does not look at the instantiation, and
+-- it is why `agda` 2.9.0 exits 42 on `Issue1073` although the hole there is
+-- completely determined by the argument beside it.  An underscore in the same
+-- position is *not* an interaction point: unification solves it and `agda`
+-- accepts the file.
+--
+-- So this body is the one that would catch the refusal being keyed on "a meta
+-- was created" rather than on "a hole was written".  It differs from
+-- `RejHoleAtKnownType.body` in one token.
+--
+-- NOTE: this comment deliberately contains neither of the two hole spellings.
+-- `agda-cli`'s `no_interaction_points` is a *text* scan over the whole file
+-- and over-refuses on a question mark in a comment -- by design, and asserted
+-- by `exit_codes.rs` -- so a body that mentioned one in prose would be refused
+-- by the predicate rather than reaching the checker, and would stop testing
+-- what it was written to test.
+postulate
+  Sing : A -> Set
+  F    : (x : A) -> Sing x -> Set
+
+test : {x : A} -> Sing x -> Set
+test s = F _ s

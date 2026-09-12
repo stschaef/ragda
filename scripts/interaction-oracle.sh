@@ -81,18 +81,37 @@
 #     rejects, which the protocol column cannot see, because a protocol that
 #     faithfully reports a wrong verdict looks perfect.
 #
-# # Known failure
+# # The finding this suite was written for, and its fix
 #
-# `RejHoleAtKnownType` currently reports `CHECKER-WRONG-ACCEPT`, and the suite
-# therefore exits non-zero.  That is the finding, not a broken script: a hole
-# in an argument position at a known type gets an ordinary metavariable from
-# `rules::term::check_meta`, nothing connects an `InteractionId` to it, and
-# `checkSolvedMetas` then has nothing left to object to.  Five cases in
-# `agda/test/interaction` are the same bug -- Issue1073, Issue1266whyInScope,
-# Issue3033 (holes), and Issue6398, Issue731 (unrelated shapes) -- and none of
-# them was visible on the scorecard, because every one of them was failing the
-# transcript comparison anyway.  The fix is `setInteractionPoint`, in
-# `agda-tc`.
+# `RejHoleAtKnownType` used to report `CHECKER-WRONG-ACCEPT`: a hole in an
+# argument position at a known type got an ordinary metavariable from
+# `rules::term::check_meta`, nothing connected an `InteractionId` to it, and
+# `checkSolvedMetas` then had nothing left to object to.  `setInteractionPoint`
+# is ported now -- `ScopeM::register_interaction_point` allocates,
+# `meta_vars::register_interaction_points` replays into the type checker,
+# `rules::term::check_question_mark` connects, and `agda-cli`'s audit counts
+# unsolved *points* rather than open metas -- and the case passes for that
+# reason: the refusal names the interaction point.
+#
+# Three of the five `agda/test/interaction` cases that shared the bug are fixed
+# with it (Issue1073, Issue1266whyInScope, Issue3033).  The other two never
+# shared it:
+#
+#   Issue6398  `A : Set; A = Set`.  `rules::application::univ_type_of` applies
+#              `univSort` once where `inferLeveledSort` applies it twice, so
+#              this port believes `Set : Set`.  See that function: the one-line
+#              fix is written out there and is held back because it unmasks
+#              two *other* wrong accepts.
+#   Issue731   `foo : empty -> _` / `bar = foo` at `empty -> Set`.  `agda`
+#              blocks `_3 =< Set` on the unsolved sort meta `_2` and ends the
+#              module with two live constraints, `[UnsolvedConstraints]`; this
+#              port assigns `_3 := Set` instead and has nothing left over.  An
+#              over-eager `CmpLeq` assignment in the conversion checker, not a
+#              hole and not a universe.
+#
+# `AccUnderscoreAtKnownType` is the guard against the fix being too broad: it
+# is `RejHoleAtKnownType` with the `?` replaced by an `_`, `agda` accepts it,
+# and so must this.
 #
 # # The layout
 #

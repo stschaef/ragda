@@ -2606,6 +2606,80 @@ impl TCState {
         &self.pending_instances
     }
 
+    /* -- stInteractionPoints ------------------------------------------- */
+
+    /// `registerInteractionPoint`'s write half: record the point whose
+    /// `InteractionId` is this vector's next index.
+    ///
+    /// The *allocation* of ids happens in the scope checker
+    /// (`agda_syntax::scope::monad::ScopeM::register_interaction_point`),
+    /// because that is where upstream calls `registerInteractionPoint` from
+    /// and because a hole the elaborator never reaches must still be known;
+    /// this is where the driver replays them, in id order, before the
+    /// module's own declarations are checked.  See
+    /// [`crate::meta_vars::register_interaction_points`], the only caller.
+    ///
+    /// Deliberately **not** journalled: registration happens once, outside
+    /// every speculative bracket, and an `InteractionId` is an index into this
+    /// vector — truncating it on a rollback would renumber the user's holes.
+    pub fn push_interaction_point(&mut self, range: RangeId) -> InteractionId {
+        let i = InteractionId(self.interaction_points.len() as u32);
+        self.interaction_points.push(InteractionPoint {
+            range,
+            scope: ScopeId(0),
+            meta: None,
+            solved: false,
+        });
+        i
+    }
+
+    /// `connectInteractionPoint ii mi`: hook a local metavariable up to an
+    /// interaction point.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream's `BiMap.insertLookupWithKey` arm for an *absent* `ii` is
+    /// `__IMPOSSIBLE__`, because in `TCM` the scope checker and the elaborator
+    /// share one `stInteractionPoints`.  Here they do not: the elaborator also
+    /// runs over the abstract syntax of *imported* modules (`seed_decls` in
+    /// `agda-cli`), which was scope-checked against a different `ScopeM` and
+    /// whose ids mean nothing in this registry.  So an unknown `ii` is
+    /// ignored rather than fatal — the safe direction, since the thing that
+    /// refuses a module is a *registered* point with no solution, and an
+    /// unregistered one was never a claim about this file.
+    pub fn connect_interaction_point(&mut self, ii: InteractionId, m: MetaId) {
+        let Some(ip) = self.interaction_points.get_mut(ii.0 as usize) else {
+            return;
+        };
+        let old = ip.meta;
+        ip.meta = Some(m);
+        self.push_undo(Undo::InteractionPoint(
+            ii,
+            Box::new(InteractionPointPatch { solution: old }),
+        ));
+    }
+
+    /// `getInteractionPoints`: the unsolved points, with their ids.
+    pub fn interaction_points(&self) -> impl Iterator<Item = (InteractionId, &InteractionPoint)> {
+        self.interaction_points
+            .iter()
+            .enumerate()
+            .map(|(i, ip)| (InteractionId(i as u32), ip))
+    }
+
+    /// How many interaction points are registered, solved or not.
+    #[must_use]
+    pub fn interaction_point_count(&self) -> usize {
+        self.interaction_points.len()
+    }
+
+    /// `removeInteractionPoint`: mark a point as solved.
+    pub fn solve_interaction_point(&mut self, ii: InteractionId) {
+        if let Some(ip) = self.interaction_points.get_mut(ii.0 as usize) {
+            ip.solved = true;
+        }
+    }
+
     /// `sigRewriteRules`.
     ///
     /// The *table* exists in every build — PORTING.md forbids gating a field —

@@ -778,6 +778,25 @@ pub fn check_meta(
     cmp: Comparison,
     t: Type,
 ) -> TCM<TermId> {
+    check_meta_(tc, i, cmp, t).map(|(_, v)| v)
+}
+
+/// [`check_meta`], also reporting the [`MetaId`] the fresh arm created.
+///
+/// Upstream's `checkMeta` is parameterised over the `new` that makes the meta
+/// (`checkMeta :: (Comparison -> Type -> TCM (MetaId, Term)) -> …`) precisely
+/// so that `checkQuestionMark` can take the `MetaId` and hand it to
+/// `connectInteractionPoint`; this is that parameterisation, flattened,
+/// because `newValueMeta` is the only `new` the port has.
+///
+/// `None` means the meta was not created here — the `metaNumber` arm, which
+/// re-checks a meta that already exists and so has nothing to connect.
+fn check_meta_(
+    tc: &mut Tc<'_>,
+    i: &agda_syntax::info::MetaInfo,
+    cmp: Comparison,
+    t: Type,
+) -> TCM<(Option<agda_syntax::common::MetaId>, TermId)> {
     match i.number {
         // A fresh meta.
         None => {
@@ -791,15 +810,50 @@ pub fn check_meta(
                     },
                 );
             }
-            Ok(v)
+            Ok((Some(m), v))
         }
         // Rechecking an existing meta.
         Some(x) => {
             let v = tc.st.terms.meta_v(Tier::Scratch, x, &[]);
             let t2 = crate::meta_vars::meta_type(tc, x)?;
-            crate::conversion::coerce(tc, cmp, v, t2, t)
+            let v = crate::conversion::coerce(tc, cmp, v, t2, t)?;
+            Ok((None, v))
         }
     }
+}
+
+/// `checkQuestionMark`: `?` at a known type, **connected to its interaction
+/// point**.
+///
+/// ```haskell
+/// checkQuestionMark new cmp t0 i ii = do
+///   case A.metaNumber i of
+///     Nothing -> do
+///       (x, m) <- new cmp t0
+///       connectInteractionPoint ii x
+///       return m
+///     Just x -> …
+/// ```
+///
+/// The one line that matters is `connectInteractionPoint ii x`.  Without it
+/// `?` is indistinguishable from `_`: `checkSolvedMetas` still sees an open
+/// meta and objects, but only if the elaborator *reached* the hole, and
+/// `getInteractionMetas` — which is what `[UnsolvedInteractionMetas]` and the
+/// editor's goal list are both computed from — sees nothing at all.  This
+/// port had exactly that gap, and `agda/test/interaction/Issue1073`,
+/// `Issue1266whyInScope` and `Issue3033` type checked clean here while `agda`
+/// 2.9.0 exits 42 on all three.
+pub fn check_question_mark(
+    tc: &mut Tc<'_>,
+    q: &a::expr::QuestionMark,
+    cmp: Comparison,
+    t: Type,
+) -> TCM<TermId> {
+    let (m, v) = check_meta_(tc, &q.info, cmp, t)?;
+    if let Some(m) = m {
+        crate::meta_vars::connect_interaction_point(tc, q.id, m);
+    }
+    Ok(v)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -817,7 +871,7 @@ pub fn check_named_arg(
     // always solved by unification, whatever the domain's hiding says.
     match e {
         a::Expr::Underscore(i) => check_meta(tc, i, Comparison::CmpLeq, t),
-        a::Expr::QuestionMark(q) => check_meta(tc, &q.info, Comparison::CmpLeq, t),
+        a::Expr::QuestionMark(q) => check_question_mark(tc, q, Comparison::CmpLeq, t),
         _ => check_expr(tc, e, t),
     }
 }
@@ -913,7 +967,7 @@ fn check_expr_body(
     match e {
         a::Expr::ScopedExpr(_) | a::Expr::Qualified(_) => crate::monad::base::impossible(),
 
-        a::Expr::QuestionMark(q) => check_meta(tc, &q.info, cmp, t),
+        a::Expr::QuestionMark(q) => check_question_mark(tc, q, cmp, t),
         a::Expr::Underscore(i) => check_meta(tc, i, cmp, t),
 
         a::Expr::Lit(l) => check_literal(tc, &l.literal, t),
