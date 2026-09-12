@@ -54,6 +54,7 @@
 pub mod base;
 pub mod builtin;
 pub mod context;
+pub mod signature;
 pub mod state;
 
 pub use base::{

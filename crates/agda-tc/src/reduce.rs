@@ -1232,26 +1232,29 @@ impl Machine {
     fn unfold_def(&mut self, tc: &mut Tc<'_>, f: QNameId, spine: Spine) -> TCM<Focus> {
         // One immutable borrow window: decide everything about the definition
         // before touching the arena again.
-        let decision: Option<(bool, Option<CCId>, bool)> = match tc.st.def_id(f) {
-            None => None,
-            Some(d) => {
-                let probe: &Tc<'_> = tc;
-                probe.st.definition(d).map(|def| {
-                    (
-                        may_unfold(probe, f, def),
-                        def_compiled(def),
-                        matches!(&def.the_def, Defn::Function(fd) if fd.clauses.is_empty()),
-                    )
-                })
-            }
-        };
-        let Some((unfoldable, compiled, no_clauses)) = decision else {
+        #[allow(clippy::type_complexity)]
+        let decision: Option<(bool, Option<CCId>, bool, Option<Rc<CompiledClauses>>)> =
+            match tc.st.def_id(f) {
+                None => None,
+                Some(d) => {
+                    let probe: &Tc<'_> = tc;
+                    probe.st.definition(d).map(|def| {
+                        (
+                            may_unfold(probe, f, def),
+                            def_compiled(def),
+                            matches!(&def.the_def, Defn::Function(fd) if fd.clauses.is_empty()),
+                            copy_clause_tree(def),
+                        )
+                    })
+                }
+            };
+        let Some((unfoldable, compiled, no_clauses, copy_tree)) = decision else {
             return self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always());
         };
         if !unfoldable {
             return self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always());
         }
-        let root = compiled.and_then(|cc| tc.st.cc_tree(cc));
+        let root = compiled.and_then(|cc| tc.st.cc_tree(cc)).or(copy_tree);
         let Some(root) = root else {
             // No case tree: an axiom, a data or record type, or a function
             // whose clauses have not been compiled.  `MissingClauses` is the
@@ -1588,6 +1591,63 @@ impl Machine {
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
+
+/// `defClauses` for a **module-application copy** of a data type or a record,
+/// as a one-leaf case tree.
+///
+/// ```haskell
+/// defClauses Defn{theDef = Datatype{dataClause = Just c}} = [c]
+/// defClauses Defn{theDef = Record  {recClause  = Just c}} = [c]
+/// ```
+///
+/// # Why this is here and not in `compiled_clause.rs`
+///
+/// `Monad/Signature.hs`'s `copyDef` gives a copied `Datatype`/`Record` a
+/// `dataClause`/`recClause` — the single clause `M'.D xs = M.D args xs` — and
+/// upstream reduces it through `unfoldDefinitionStep`'s generic arm, which
+/// reads `defClauses info` and `defCompiled info`; for a `Datatype` the second
+/// is `Nothing`, so the raw clause is what runs.  There is no `dataCompiled`
+/// field to put a case tree in, here or upstream.
+///
+/// Without this, `module M' = M Nat` followed by `x : M'.D` would leave `M'.D`
+/// and `M.D Nat` as two distinct rigid heads and the conversion checker would
+/// reject a program `agda` accepts.  It is an **over**-rejection rather than a
+/// wrong accept, which is why it is worth saying plainly that this is the one
+/// place the port's "case trees only" evaluator grows a second entry point.
+///
+/// The clause a copy carries is `n` variable patterns and a body — that is all
+/// `applySection` ever builds — so the tree is a single `Done` and the
+/// existing `finish_done` does the substitution.  Anything else returns `None`
+/// and the definition stays stuck, which is the safe answer.
+///
+/// Gated on [`Definition::copy`] first: that is one `bool` read on a path
+/// every axiom and every data type takes.
+fn copy_clause_tree(def: &Definition) -> Option<Rc<CompiledClauses>> {
+    if !def.copy {
+        return None;
+    }
+    let cl = match &def.the_def {
+        Defn::Datatype(d) => d.clause.as_ref()?,
+        Defn::Record(r) => r.clause.as_ref()?,
+        _ => return None,
+    };
+    let body = cl.body?;
+    let mut bound: Vec<agda_syntax::common::Arg<agda_utils::Symbol>> =
+        Vec::with_capacity(cl.named_pats.len());
+    for p in cl.named_pats.iter() {
+        // Only variable patterns: a copy does not match.
+        let crate::syntax_internal::Pattern::VarP(_, v) = &p.thing.thing else {
+            return None;
+        };
+        bound.push(agda_syntax::common::Arg::new(p.info.clone(), v.name));
+    }
+    Some(Rc::new(CompiledClauses::Done(crate::compiled_clause::CCDone {
+        clause_number: 0,
+        clause_recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+        bound_vars: bound.into_boxed_slice(),
+        body,
+    })))
+}
 
 fn def_compiled(def: &Definition) -> Option<CCId> {
     fn go(d: &Defn) -> Option<CCId> {
