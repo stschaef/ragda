@@ -994,7 +994,7 @@ pub fn assign_meta(
 
 /// `telToArgs`: the argument info and names of a telescope, which is all
 /// [`Instantiation`] keeps.
-fn tele_to_args(tc: &Tc<'_>, tel: &Telescope) -> Vec<Arg<Symbol>> {
+pub fn tele_to_args(tc: &Tc<'_>, tel: &Telescope) -> Vec<Arg<Symbol>> {
     tel.entries
         .iter()
         .map(|e| {

@@ -332,7 +332,31 @@ pub struct MetaStore {
     /// Solutions, in a side table so that [`MetaVariable`] stays small.
     instantiations: Vec<Instantiation>,
     /// Postponed type-checking problems (§3.6), likewise.
-    problems: Vec<Closure<TypeCheckingProblem>>,
+    ///
+    /// The second component is the **variable environment** the problem was
+    /// postponed in, i.e. `Env::vars`.
+    ///
+    /// # Why the context id is not enough
+    ///
+    /// Upstream's `Closure` pins `envContext`, which is a list of
+    /// `Dom (Name, Type)` — the abstract `Name`s are *in* it, so `enterClosure`
+    /// restores name resolution for free.  This port splits the two: the
+    /// interned [`ContextId`] carries only the printable [`agda_utils::Symbol`]
+    /// and the `Dom`, and the `NameId -> de Bruijn slot` map that
+    /// `rules::get_var_info` consults is `Env::vars`, a separate stack.  So a
+    /// closure that restores only the context re-runs the elaborator with the
+    /// right types and **no names**, and the first `A.Var` in the postponed
+    /// expression is "variable x is not in scope" on a correct program.
+    ///
+    /// That is a hole a postponed *type-checking problem* falls into and a
+    /// postponed *constraint* does not: a constraint's value is internal
+    /// syntax, which has no names left in it.  So the environment is stored
+    /// here, beside the problem, rather than on `Closure` where every
+    /// constraint would pay for it.
+    problems: Vec<(
+        Closure<TypeCheckingProblem>,
+        Option<std::rc::Rc<crate::rules::VarStack>>,
+    )>,
     /// `stPreImportedMetaStore`: metas read out of an interface.
     remote: FxHashMap<MetaId, RemoteMetaVariable>,
     /// The permutation and name suggestion that most metas do not have.
@@ -1920,13 +1944,23 @@ impl TCState {
     pub fn push_problem_closure(
         &mut self,
         c: Closure<TypeCheckingProblem>,
+        vars: Option<std::rc::Rc<crate::rules::VarStack>>,
     ) -> ProblemClosureId {
-        self.metas.problems.push(c);
+        self.metas.problems.push((c, vars));
         ProblemClosureId((self.metas.problems.len() - 1) as u32)
     }
 
     pub fn problem_closure(&self, p: ProblemClosureId) -> &Closure<TypeCheckingProblem> {
-        &self.metas.problems[p.0 as usize]
+        &self.metas.problems[p.0 as usize].0
+    }
+
+    /// The variable environment the problem was postponed in; see
+    /// [`MetaStore::problems`].
+    pub fn problem_vars(
+        &self,
+        p: ProblemClosureId,
+    ) -> Option<std::rc::Rc<crate::rules::VarStack>> {
+        self.metas.problems[p.0 as usize].1.clone()
     }
 
     /// The specification `instantiate'` must satisfy, stated so the Wave-3
