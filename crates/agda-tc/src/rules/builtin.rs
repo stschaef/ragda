@@ -1208,6 +1208,63 @@ fn bind_builtin_equality(tc: &mut Tc<'_>, x: &ResolvedName) -> TCM<()> {
     let (v, _t) = term::infer_expr(tc, &e)?;
     let eq = inductive_check(tc, b, 1, v)?;
     let d = tc.st.def_id(eq).ok_or_else(wrong_refl)?;
+
+    // ```haskell
+    // -- Check that the type is the type of a polymorphic relation, i.e.,
+    // -- Γ → (A : Set _) → A → A → Set _
+    // TelV eqTel eqCore <- telView $ defType def
+    // let no = typeError $ InvalidBuiltin
+    //            "The type of BUILTIN EQUALITY must be a polymorphic relation"
+    // unless (isJust $ isSort $ unEl eqCore) __IMPOSSIBLE__
+    // unless (natSize eqTel >= 3) no
+    // let (a, b) = fromMaybe __IMPOSSIBLE__ $ last2 $ telToList eqTel
+    // [a,b] <- reduce $ map' (unEl . snd . unDom) [a,b]
+    // unless (deBruijnView a == Just 0) no
+    // unless (deBruijnView b == Just 1) no
+    // ```
+    //
+    // This block was missing, and it is the whole of "polymorphic": without it
+    // a *monomorphic* equality — `data _≡_ (x : A) : A → Set` for a fixed `A`,
+    // which has a two-entry telescope and whose last two domains are `A` and
+    // `A` rather than `@0` and `@1` — binds as `BUILTIN EQUALITY` and the
+    // module is accepted.  `~/agda/test/Fail/Issue2386MonomorphicEquality` is
+    // exactly that file and `agda` 2.9.0 rejects it with `[InvalidBuiltin]`.
+    //
+    // Upstream's `isSort` assertion is an `__IMPOSSIBLE__` ("the target is a
+    // sort since eq is a data type") and is not reproduced: `inductive_check`
+    // above has already established that `eq` names a `Defn::Datatype`, which
+    // is the fact that makes it impossible, and this port's rule is that
+    // "unreachable" is not a claim to make about code this function does not
+    // own — so the two positive checks below are done and the assertion is
+    // left out rather than turned into a refusal of something upstream accepts.
+    {
+        let eq_ty = tc.st.definition(d).ok_or_else(wrong_refl)?.ty.get();
+        let (eq_tel, _eq_core) = crate::telescope::tele_view(&mut tc.st.terms, eq_ty);
+        let no = || {
+            type_error(
+                "InvalidBuiltin",
+                "The type of BUILTIN EQUALITY must be a polymorphic relation".to_owned(),
+            )
+        };
+        let [.., da, db] = eq_tel.entries.as_slice() else {
+            return Err(no());
+        };
+        if eq_tel.entries.len() < 3 {
+            return Err(no());
+        }
+        let (da, db) = (da.dom, db.dom);
+        let ta = term::dom_type(tc, da);
+        let ta = crate::reduce::reduce(tc, ta.term)?;
+        if de_bruijn_view(tc, ta) != Some(0) {
+            return Err(no());
+        }
+        let tb = term::dom_type(tc, db);
+        let tb = crate::reduce::reduce(tc, tb.term)?;
+        if de_bruijn_view(tc, tb) != Some(1) {
+            return Err(no());
+        }
+    }
+
     let Some(Defn::Datatype(dt)) = tc.st.definition(d).map(|def| def.the_def.clone()) else {
         return Err(type_error(
             "InvalidBuiltin",
