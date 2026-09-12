@@ -77,18 +77,22 @@
 //! * `--sized-types` supplies the `SIZELT` bounds that `compareVarVar` uses;
 //!   ignoring those only *rejects* more, but it produces a
 //!   `[TerminationIssue]` on a program that is fine, which is a different lie.
-//! * `--guardedness` lets the guardedness column alone prove termination, and
-//!   this port never calls `terSetTarget`; see
-//!   [`TerminationPolicy::use_guardedness`] for the three places that makes
-//!   the column disagree with upstream's.
+//! * `--guardedness` lets the guardedness column alone prove termination.
+//!   **This one is now obeyed too**: [`term_function`] ports `terSetTarget`
+//!   and `termMutual`'s dispatch (`TermCheck.hs:233, 391-400`), which is the
+//!   whole of what the three target-reading sites needed.  Its header states
+//!   the direction of every remaining gap, and they all reject rather than
+//!   accept — which is the *opposite* discipline from [`masks`], because
+//!   guardedness is an input that licenses acceptance: where the masks mask
+//!   when unsure, guardedness withholds when unsure.
 //!
 //! So all three are fields of [`TerminationPolicy`], all three default to
-//! "off", and turning the two that are still unported (`--sized-types`,
-//! `--guardedness`) **on** makes [`term_mutual`] answer `CannotDecide`
+//! "off", and turning the one that is still unported (`--sized-types`)
+//! **on** makes [`term_mutual`] answer `CannotDecide`
 //! immediately rather than run an analysis it knows is wrong.
 //! Reading the option is what makes that answer *accurate*: the
-//! `unimplemented` line now names the upstream function that is missing
-//! (`setResultMask`, `Monad/SizedTypes.hs`, `terSetTarget`) instead of saying
+//! `unimplemented` line names the upstream function that is missing
+//! (`Monad/SizedTypes.hs`) instead of saying
 //! the option could not be seen.  The fourth, `--termination-depth`, is
 //! obeyed: a cut-off only ever collapses more orders to `Unknown`, so getting
 //! it wrong rejects rather than accepts.  See [`TerminationPolicy`].
@@ -211,44 +215,51 @@ pub struct TerminationPolicy {
     /// structural descent and refuses to accept a block on guardedness alone —
     /// the conservative direction.
     ///
-    /// # Why turning it on is [`Incompleteness::UnreadableOption`] and not a
-    /// # switch
-    ///
-    /// The *flag read* is wired: `guardednessOption` reaches exactly one place
-    /// upstream (`TermCheck.hs:255`, feeding `terminatesFilter`) and exactly
-    /// one here ([`super::termination::terminates_filter`]).  What is not
-    /// wired is `terSetTarget`.
-    ///
-    /// Upstream's `termFunction` (`TermCheck.hs:391–400`) computes a
-    /// [`Target`] from the definition — `TargetRecord` for a record,
-    /// `TargetDef d` when the type ends in `d`, `TargetOther` otherwise — and
-    /// runs the whole extraction under it.  This port never calls
-    /// [`TerM::set_target`](super::monad::TerM::set_target), so the target is
-    /// `TargetOther` for every definition, and the guardedness column is
-    /// wrong in **both** directions as a result:
-    ///
-    /// * `TermCheck.hs:956`: a call to a record type is guarding *unless we
-    ///   are termination-checking a record*.  With the target stuck at
-    ///   `TargetOther` this port always takes the guarding branch.
-    /// * `TermCheck.hs:1181`: a coinductive constructor is guarding when
-    ///   `targetElem` says its record is mutual with the target.
-    ///   [`TerM::target_elem`](super::monad::TerM::target_elem) is `false` for
-    ///   `TargetOther`, so this port never takes it.
-    /// * `TermCheck.hs:491–494`: a record definition contributes no calls
-    ///   unless the target *is* a record — so with `TargetOther`, no record's
-    ///   field telescope is ever extracted, and those calls are simply
-    ///   missing.
+    /// # What it grants, and what is still refused
     ///
     /// Guardedness is the one input to the criterion that makes it **accept**
     /// more: with it on, a decrease in the (0,0) corner alone is evidence of
     /// termination, where otherwise the corner is skipped
-    /// (`terminationCounterexample` splits it off the diagonal).  So with the
-    /// flag off none of the three matters, and with it on all three do.
-    /// Accepting on a corner computed from a target we never set would be
-    /// accepting on evidence this port has not earned, so
-    /// [`TerminationPolicy::unreadable`] turns it into `CannotDecide` (exit
-    /// 86) instead.  Porting `terSetTarget` is what flips this row;
-    /// `guardedness_on_is_cannot_decide` is the test that will notice.
+    /// (`terminationCounterexample` splits it off the diagonal).  So getting
+    /// the corner wrong in the lenient direction accepts a non-productive
+    /// corecursive definition, which is a proof of `⊥`.  Everything below is
+    /// about which way each gap goes.
+    ///
+    /// The *flag read* reaches exactly one place upstream (`TermCheck.hs:255`,
+    /// feeding `terminatesFilter`) and exactly one here
+    /// ([`super::termination::terminates_filter`]).  What used to be missing
+    /// was `terSetTarget`; [`term_function`] ports it, together with
+    /// `termMutual`'s dispatch, so all three target-reading sites now agree
+    /// with upstream:
+    ///
+    /// * `TermCheck.hs:956` ([`function`]) — a call to a record type is
+    ///   guarding unless we are checking a record.  **Was accepting-wrong**
+    ///   (`TargetOther` always took the guarding branch); now correct.
+    /// * `TermCheck.hs:1181` ([`constructor`]) — a coinductive constructor is
+    ///   guarding when `targetElem` says its record is mutual with the target.
+    ///   **Was rejecting-wrong** (never granted); now granted exactly when
+    ///   `recMutual` says so.
+    /// * `TermCheck.hs:491-494` ([`term_def`]) — a record contributes no calls
+    ///   unless the target is a record.  **Was accepting-wrong** (a missing
+    ///   call); now [`term_rec_tel`] runs under `TargetRecord`.
+    ///
+    /// ## Still not granted, all in the rejecting direction
+    ///
+    /// * **`terGetSharp` is always `None`.**  `♯` (musical coinduction) is
+    ///   guarding upstream.  Binding it goes through
+    ///   `Rules/Builtin/Coinduction.hs`, which is **absent from Mikan** and
+    ///   refused outright by [`crate::rules::builtin::bind_builtin`], so no
+    ///   file that uses `♯` reaches this pass at all.  Nothing is granted
+    ///   where upstream would grant; the file is rejected earlier.
+    /// * **`etaExpandClause` is not ported** ([`term_clause`]), so a clause
+    ///   has *fewer* copattern projections than upstream, hence a smaller
+    ///   `projsCaller` in [`compare_args`], hence less guardedness.
+    /// * **`recMutual` is `None`** until `positivity`'s `set_mutual` has run;
+    ///   [`constructor`] reads `None` as the empty list, which makes
+    ///   `targetElem` `false`, i.e. *not* guarding.
+    /// * **`type_ends_in_def` answers `None`** on every shape it cannot
+    ///   reduce, giving [`Target::TargetOther`], under which `targetElem` can
+    ///   never fire.
     pub use_guardedness: bool,
     /// `--without-K` (and, through `impliedPragmaOptions`, `--cubical` and
     /// `--cubical-compatible`).
@@ -336,14 +347,12 @@ impl TerminationPolicy {
                  TypeChecking/Monad/SizedTypes.hs is not ported",
             ));
         }
-        if self.use_guardedness {
-            v.push(Incompleteness::UnreadableOption(
-                "--guardedness lets the guardedness column alone prove \
-                 termination, and this port never calls terSetTarget, so that \
-                 column is computed with TargetOther for every definition \
-                 (TermCheck.hs:391-400, 956, 1181)",
-            ));
-        }
+        // `--guardedness` is **not** here any more: [`term_function`] ports
+        // `terSetTarget` and `termMutual`'s dispatch, so the guardedness column
+        // is computed under the definition's own [`Target`] rather than under
+        // `TargetOther`.  See that function's header for the three sites and
+        // the direction of each, and [`TerminationPolicy::use_guardedness`]
+        // for what is still not granted.
         v
     }
 }
@@ -668,6 +677,72 @@ fn is_projection_but_not_coinductive(tc: &Tc<'_>, g: QNameId) -> bool {
     }
 }
 
+/// `usesCopatterns q`.
+///
+/// Upstream is `defCopatternLHS q =<< getConstInfo q`, a `Definition` flag set
+/// by `Rules/Def.hs:463` and `Rules/Record.hs:626` from
+/// `hasProjectionPatterns cc` — "do the *compiled* clauses case on a
+/// projection".
+///
+/// # Deviation, and why it is not the field
+///
+/// [`crate::monad::state::Definition::copattern_lhs`] exists in this port and
+/// **is never written `true`**: every initialiser in `crates/` spells it
+/// `copattern_lhs: false`, and the only reader is `conversion`'s
+/// `is_copattern_lhs`.  Reading it here would make this predicate constantly
+/// `false`, which would send every copattern definition down [`term_mutual`]'s
+/// old-check branch — the branch that cannot set a [`Target`] — and that is
+/// the branch whose missing calls this whole function exists to avoid.
+///
+/// So the predicate is computed from the clauses, which is the same question
+/// one compilation step earlier: a compiled clause tree cases on a projection
+/// exactly when some clause has a `ProjP` in its pattern list.  The one shape
+/// that differs is a definition whose clauses were *erased* (an `AbstractDefn`
+/// this port cannot see through, a `Primitive`), where this answers `false`
+/// and upstream might answer `true`; that sends the block to the old check,
+/// i.e. to today's behaviour, which is the direction that already holds.
+fn uses_copatterns(tc: &Tc<'_>, q: QNameId) -> bool {
+    let Some(d) = the_def(tc, q) else { return false };
+    def_clauses(&d)
+        .iter()
+        .any(|cl| cl.named_pats.iter().any(|p| p.thing.thing.is_proj().is_some()))
+}
+
+/// `typeEndsInDef t`.
+///
+/// ```haskell
+/// typeEndsInDef t = do
+///   TelV _ core <- telViewPath t
+///   case unEl core of
+///     Def d vs -> return $ Just d
+///     _        -> return Nothing
+/// ```
+///
+/// # Which way a wrong answer goes
+///
+/// The only thing [`Target::TargetDef`] does that [`Target::TargetOther`] does
+/// not is make [`TerM::target_elem`](super::monad::TerM::target_elem) able to
+/// succeed, and `targetElem` succeeding is what lets a **coinductive
+/// constructor count as guarding** ([`constructor`], `TermCheck.hs:1181`).
+/// That is the accepting direction.  Everywhere else in this module the two
+/// are indistinguishable: `function`'s issue-#5823 arm tests only for
+/// [`Target::TargetRecord`], and so does [`term_def`]'s record skip.
+///
+/// Therefore **`None` is the conservative answer**, and every failure path
+/// here returns it: [`tele_view`](masks) raising, a core that is not a `Def`,
+/// a type whose path view this port does not compute.  `pi_view` is
+/// `telViewUpTo (-1)` *with* reduction and *without* the path case, so
+/// `PathP A x y` presents here as `Def PATHP …` where upstream presents it as
+/// `(i : I) → A i`; the answer is then `TargetDef PATHP`, and `PATHP` is in no
+/// record's `recMutual`, so `targetElem` is `false` either way.
+fn type_ends_in_def(tc: &mut Tc<'_>, t: Type) -> Option<QNameId> {
+    let (_tel, core) = crate::coverage::split::pi_view(tc, t).ok()?;
+    match tc.st.terms.term(core.term) {
+        Term::Def(d, _) => Some(d),
+        _ => None,
+    }
+}
+
 /// `isCoinductiveProjection True q`.
 fn is_coinductive_projection(tc: &Tc<'_>, q: QNameId) -> bool {
     let Some(p) = projection_of(tc, q) else {
@@ -737,15 +812,11 @@ fn con_name(tc: &Tc<'_>, c: ConHeadId) -> QNameId {
 /// members of its own (with-functions, extended lambdas, coinduction helpers).
 ///
 /// Upstream splits into `termMutual'` (all names at once) and `termFunction`
-/// (one at a time, for copatterns and record types).  The split is a
-/// *performance* choice — "the new check is slow, only invoke it if any of the
-/// definitions uses copatterns or is a record type" — and both call the same
-/// `runTerminationCheck`.  This port always takes the all-at-once path, which
-/// is upstream's `termMutual'`; it is strictly cheaper and, because
-/// `terminatesFilter` with `const True` considers every idempotent loop rather
-/// than only those through one name, strictly more *demanding*.  What is lost
-/// is per-function error attribution and the "records need not terminate"
-/// exemption, both recorded on [`BlockVerdict`] below.
+/// (one at a time, for copatterns and record types), on
+/// `existsM allNames (usesCopatterns q || isJust <$> isRecord q)`.  **Both are
+/// now ported and the dispatch is upstream's own**; see [`term_function`] for
+/// why the split is not merely a performance choice — it is the only path that
+/// calls `terSetTarget`, and three sites in this module read the target.
 pub fn term_mutual(
     tc: &mut Tc<'_>,
     policy: TerminationPolicy,
@@ -834,6 +905,34 @@ pub fn term_mutual(
         let (nodes, mut inc) = build_node_map(tc, &scc, policy.without_k);
         incomplete.append(&mut inc);
 
+        // ```haskell
+        // ifM (existsM allNames $ \ q -> usesCopatterns q `or2M` (isJust <$> isRecord q))
+        //     (runTerm $ forM' allNames $ termFunction)   -- new check
+        //     (runTerm $ termMutual')                     -- old check
+        // ```
+        //
+        // Upstream calls this a performance choice — "the new check is slow,
+        // only invoke it if any of the definitions uses copatterns or is a
+        // record type" — but it is not only that: the new check is the *only*
+        // one that calls `terSetTarget`, and three things in this module read
+        // the target.  See [`term_function`].
+        let new_check = scc
+            .iter()
+            .any(|&q| uses_copatterns(tc, q) || record_data(tc, q).is_some());
+
+        if new_check {
+            // `forM' allNames termFunction`.
+            for &name in &scc {
+                if let Some(u) =
+                    term_function(tc, policy, &nodes, &scc, &names_scc, name,
+                                  &mut incomplete, &mut errors)
+                {
+                    return BlockVerdict::CannotDecide(u, incomplete);
+                }
+            }
+            continue;
+        }
+
         // `runTerDefault`: assemble the environment from the options.
         let first = *scc.iter().next().expect("a cyclic SCC is non-empty");
         let env = TerEnv {
@@ -895,7 +994,7 @@ pub fn term_mutual(
         }
 
         // `runTerminationCheck Nothing collect`.
-        let r = run_termination_check(policy, &calls);
+        let r = run_termination_check(policy, &calls, |_| true);
 
         match r {
             TerminationResult::Terminates => {
@@ -951,12 +1050,30 @@ fn set_terminates(tc: &mut Tc<'_>, q: QNameId, b: Option<bool>) {
     let Some(def) = tc.st.definition(did) else {
         return;
     };
-    // `recTerminates` has no `DefnPatch` variant in this port (`monad/state.rs`
-    // is not this module's file).  `RecordData::terminates` therefore stays
-    // `None`, which reads as "not checked" — the conservative value — and
-    // nothing consumes it yet.
-    if matches!(def.the_def, Defn::Function(_)) {
-        tc.st.patch_defn(did, DefnPatch::FunTerminates(b));
+    // ```haskell
+    // setTerminates q b = modifySignature $ updateDefinition q $ updateTheDef $ \case
+    //   y@Function{} -> y { funTerminates = b }
+    //   y@Record{}   -> y { recTerminates = b }
+    //   y -> y
+    // ```
+    //
+    // The `Record` arm is new.  It was written as "nothing consumes it yet",
+    // and that was wrong: `agda-cli`'s post-pass audit (`typecheck::audit`'s
+    // `termination_ran`) reads `r.terminates != Some(true)` and defers to
+    // `acyclic` when it is not, so a `None` that could never become
+    // `Some(true)` meant every recursive record in the signature was refused.
+    //
+    // It is only reachable at all because [`term_function`] exists: under
+    // `termMutual'` the target is `TargetOther`, `term_def` skips every record
+    // before it can conclude anything, and the value written here would be a
+    // verdict about a definition whose calls were never extracted.  Now it is
+    // written exactly where upstream writes it — after
+    // `runTerminationCheck (Just name)` over a graph that includes
+    // `termRecTel`'s own calls.
+    match def.the_def {
+        Defn::Function(_) => tc.st.patch_defn(did, DefnPatch::FunTerminates(b)),
+        Defn::Record(_) => tc.st.patch_defn(did, DefnPatch::RecTerminates(b)),
+        _ => {}
     }
 }
 
@@ -970,6 +1087,7 @@ fn set_terminates(tc: &mut Tc<'_>, q: QNameId, b: Option<bool>) {
 fn run_termination_check(
     policy: TerminationPolicy,
     calls: &Calls,
+    filt: impl Fn(Node) -> bool,
 ) -> TerminationResult<CallPath> {
     let max = match policy.cut_off {
         CutOff::CutOff(k) => k,
@@ -987,7 +1105,7 @@ fn run_termination_check(
     let mut k = 0;
     loop {
         let cutoff = CutOff::CutOff(k);
-        match terminates_filter(cutoff, policy.use_guardedness, |_| true, calls) {
+        match terminates_filter(cutoff, policy.use_guardedness, &filt, calls) {
             Terminates::Terminates => return TerminationResult::Terminates,
             Terminates::TerminatesNot(gh, path) => {
                 // `bestResult`: prefer a counterexample that guardedness would
@@ -1031,6 +1149,220 @@ fn termination_error(
 }
 
 /* -------------------------------------------------------------------------- */
+/* termFunction: the "new check", and the only one that sets a Target          */
+/* -------------------------------------------------------------------------- */
+
+/// `termFunction name`: termination-check one member of an SCC, under **its
+/// own** [`Target`].
+///
+/// ```haskell
+/// termFunction name = inConcreteOrAbstractMode name $ \ def -> do
+///   target <- case theDef def of
+///     Record{} -> return TargetRecord
+///     _        -> typeEndsInDef (defType def) <&> \case
+///                   Just d  -> TargetDef d
+///                   Nothing -> TargetOther
+///   terSetTarget target $ do
+///     let collect = (`trampolineM` (Set.singleton name, mempty, mempty)) $ …
+///     r <- runTerminationCheck (Just name) collect
+///     …
+/// ```
+///
+/// # Why this function is what `--guardedness` was waiting on
+///
+/// Guardedness is the one input to the criterion that makes it **accept**
+/// more: with `--guardedness` on, a decrease in the (0,0) corner alone is
+/// evidence of termination, where otherwise `terminationCounterexample` splits
+/// that corner off the diagonal and ignores it.  Three places compute that
+/// corner, and all three read [`TerEnv::target`], which only this function
+/// ever sets:
+///
+/// * `TermCheck.hs:956` ([`function`]): a call to a record type is guarding
+///   *unless we are termination-checking a record*.  With the target stuck at
+///   [`Target::TargetOther`] the guarding branch is taken unconditionally —
+///   the **accepting** direction, and the one outright unsoundness this
+///   function removes.
+/// * `TermCheck.hs:1181` ([`constructor`]): a coinductive record constructor
+///   is guarding when `targetElem` says its record is mutual with the target.
+///   With `TargetOther`, `targetElem` is always `false`, so a corecursive
+///   definition guarded by its own constructor was never granted guardedness
+///   — the **rejecting** direction, and the one that costs the `Succeed`
+///   cases.
+/// * `TermCheck.hs:491-494` ([`term_def`]): a record contributes no calls
+///   unless the target *is* a record, so with `TargetOther` no record's field
+///   telescope was ever extracted and [`term_rec_tel`] had never once run.  A
+///   **missing call**, i.e. the accepting direction again; see `term_def`'s
+///   long comment for the partial mitigation that used to stand in for this.
+///
+/// # The dispatch is upstream's, not a heuristic
+///
+/// [`term_mutual`] runs this only when some member of the SCC uses copatterns
+/// or is a record, exactly as `TermCheck.hs:233` does.  Everything else still
+/// goes through `termMutual'`, where upstream's own target is `TargetOther`
+/// too — so on those blocks the two implementations agree by construction, and
+/// this change cannot move them.
+///
+/// [`uses_copatterns`] is a *reconstruction* of `defCopatternLHS` rather than
+/// a read of it, so it is worth saying why disagreeing with upstream about the
+/// dispatch cannot be unsound either way.  On an SCC with **no record**, the
+/// two checks give the same verdict: `termMutual'` asks for a decrease in
+/// every idempotent loop at every node, and running this function once per
+/// name asks for a decrease in every idempotent loop at *that name's* nodes —
+/// and the union over the SCC is the same set of nodes, over the same graph,
+/// because in a cyclic SCC every member is transitively reachable from every
+/// other and no edge is dropped.  What differs is only error attribution.  On
+/// an SCC that **does** contain a record, upstream's own `isRecord` disjunct
+/// fires whatever this predicate says.  So the only shape where the predicate
+/// can disagree with upstream is the one where the disagreement does not
+/// matter.
+///
+/// # Records need not terminate
+///
+/// Upstream reports no error when a `Record{}` fails the check; it logs to
+/// `term.warn.no` and returns `mempty`.  That is reproduced here.  It is not
+/// this pass's soundness to give away: a record type is not a function, and a
+/// bad recursion through one is `positivity`'s to refuse.
+///
+/// # What it moved, measured on `~/agda/test`
+///
+/// `scripts/sweep-corpora.sh`, before and after, machine quiet:
+///
+/// | row | before | after |
+/// |---|---|---|
+/// | `Fail` exit 0 (**the bar**) | 1 (`Issue4723`) | 1 (`Issue4723`) |
+/// | `Fail` exit 42 | 776 | 786 |
+/// | `Succeed` exit 0 | 200 | 200 |
+/// | `Succeed` exit 42 | 175 | 191 |
+///
+/// Every one of the 26 cases that moved is a `--guardedness` file that used to
+/// stop at the options-table gate with exit 86.  None of the 16 `Succeed` ones
+/// reaches exit 0: fourteen hit `[NotStrictlyPositive]` — a *positivity*
+/// over-rejection on coinductive records, not this pass — and the other two
+/// (`Issue616`, `Issue6660-Stream`) hit `[TerminationIssue]` for the two
+/// named gaps, `terGetSharp` and `{-# INLINE #-}` on a coinductive record
+/// constructor.  All of those are over-rejections, i.e. the safe direction.
+///
+/// Returns `Some(undecided)` when the completion did not finish, which
+/// [`term_mutual`] turns into [`BlockVerdict::CannotDecide`]; `None` otherwise,
+/// having pushed onto `errors` and `incomplete`.
+#[allow(clippy::too_many_arguments)]
+fn term_function(
+    tc: &mut Tc<'_>,
+    policy: TerminationPolicy,
+    nodes: &NodeMap,
+    scc: &MutualNames,
+    names_scc: &MutualNames,
+    name: QNameId,
+    incomplete: &mut Vec<Incompleteness>,
+    errors: &mut Vec<TerminationError>,
+) -> Option<Undecided> {
+    // #4256: `defType`, *not* `typeOfConst`.
+    let Some(ty) = tc
+        .st
+        .def_id(name)
+        .and_then(|i| tc.st.definition(i))
+        .map(|d| d.ty.get())
+    else {
+        incomplete.push(Incompleteness::NoSuchDefinition(name));
+        return None;
+    };
+    // `theDef def`, with `AbstractDefn` stripped — `ignoreAbstractMode` rather
+    // than `inConcreteOrAbstractMode`, which is what every other signature
+    // query in this module does.  The direction: stripping can only turn
+    // `TargetOther` into `TargetRecord` for an `abstract record`, and
+    // `TargetRecord` is the value that makes record calls *not* guarding and
+    // makes [`term_rec_tel`] run.  Both reject more.
+    let is_record = matches!(the_def(tc, name), Some(Defn::Record(_)));
+    let target = if is_record {
+        Target::TargetRecord
+    } else {
+        match type_ends_in_def(tc, ty) {
+            Some(d) => Target::TargetDef(d),
+            None => Target::TargetOther,
+        }
+    };
+
+    let env = TerEnv {
+        mutual: Rc::new(scc.clone()),
+        user_names: Rc::new(names_scc.clone()),
+        target,
+        ..TerEnv::new(name, policy.cut_off)
+    };
+
+    // The `trampolineM` over `(todo, done, calls)`.  Iterative, and bounded:
+    // `done` only grows and `todo` is always a subset of `scc \ done`, so there
+    // are at most `|scc|` rounds.  A `while` rather than recursion, per
+    // PORTING.md's rule on user-sized data — an SCC is user-sized.
+    let (calls, inc) = {
+        let mut m = TerM::new(tc, env);
+        let mut todo: BTreeSet<QNameId> = BTreeSet::new();
+        todo.insert(name);
+        let mut done: BTreeSet<QNameId> = BTreeSet::new();
+        let mut calls = Calls::default();
+        while !todo.is_empty() {
+            let mut new = Calls::default();
+            for &q in &todo {
+                let c = term_def(&mut m, nodes, q);
+                new = new.union(c);
+            }
+            // "call-graph nodes correspond to (name, [projection]) pairs, so we
+            // need to do a step of processing to translate node numbers into
+            // the corresponding function name (see #8596)."
+            let new_names: BTreeSet<QNameId> = new
+                .target_nodes()
+                .iter()
+                .filter_map(|n| nodes.name(*n))
+                .collect();
+            done.append(&mut todo);
+            calls = calls.union(new);
+            todo = new_names.difference(&done).copied().collect();
+        }
+        // `take_skipped_records` is *not* consulted here, and must not be: the
+        // skip it records is upstream's own `isRecord_ && notTargetRecord`
+        // arm, which fires under `termFunction` too for every record that is
+        // not the one being checked.  Those calls are not missing from the
+        // analysis — they are extracted under that record's own
+        // `termFunction`, which is the run where the target is `TargetRecord`.
+        // The list is drained so it cannot leak into a later name's run.
+        let _ = m.take_skipped_records();
+        (calls, m.take_incompleteness())
+    };
+    incomplete.extend(inc);
+
+    // `runTerminationCheck (Just name)`: only loops whose node belongs to
+    // `name` are counterexamples *for* `name`.  Every other node is covered by
+    // its own call to this function, so the union over the SCC still sees
+    // every loop.
+    let r = run_termination_check(policy, &calls, |n| nodes.name(n) == Some(name));
+
+    match r {
+        TerminationResult::Terminates => {
+            set_terminates(tc, name, Some(true));
+            None
+        }
+        TerminationResult::TerminatesNot(gh, path) => {
+            set_terminates(tc, name, Some(false));
+            // "Records need not terminate, so we just put the error on the
+            // debug log."
+            if !is_record {
+                // `TerminationError [name | name `elem` names] calls gh`.
+                errors.push(TerminationError {
+                    functions: if names_scc.contains(&name) {
+                        vec![name]
+                    } else {
+                        Vec::new()
+                    },
+                    calls: path,
+                    guardedness_helps: gh,
+                });
+            }
+            None
+        }
+        TerminationResult::CannotDecide(u) => Some(u),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* termDef                                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -1049,7 +1381,7 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // ifM (pure isRecord_ `and2M` notTargetRecord) mempty {-else-} $ do …
     // ```
     //
-    // # Why the skip records an incompleteness here and not upstream
+    // # The skip is upstream's, and it now fires where upstream's does
     //
     // Upstream reaches this arm with a *target that was set*.  `termMutual`
     // dispatches on `existsM allNames (usesCopatterns q `or2M` isRecord q)`:
@@ -1059,15 +1391,24 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // does extract a record's field telescope — under that record's own
     // `termFunction` — and skips it only under the *other* members'.
     //
-    // This port implements only `termMutual'`, the old check, where the target
-    // is `TargetOther` for the whole block.  So this arm fires for **every**
-    // record, always, and [`term_rec_tel`] — upstream's `termRecTel`, which
-    // treats `record R pars : Set where field tel` as `R pars = tel` — has
-    // never once run.  Those are *missing calls*, and a missing call is the
-    // direction that turns a non-terminating program into `Terminates`; see
-    // this module's header, rule 2.
+    // [`term_function`] and that dispatch are ported, so the same is true
+    // here: a cyclic SCC containing a record takes the new check, every
+    // member gets a run of its own, and the record's run has
+    // [`Target::TargetRecord`] and reaches [`term_rec_tel`].
     //
-    // # What is done about it, and why not more
+    // # What is left of the old mitigation, and why it stays
+    //
+    // Everything below this line is reachable only from the *old* check, and
+    // the dispatch makes it unreachable by construction: `termMutual'` runs
+    // only when no member of the SCC is a record, and then `is_record_` is
+    // `false` for every name in it.  It is kept as a backstop rather than
+    // deleted, because the thing it guards against — a `Defn` this port
+    // classifies as something other than `Record` while `record_data` says
+    // otherwise — would otherwise drop the telescope's calls silently, and a
+    // missing call is the direction that turns a non-terminating program into
+    // `Terminates` (this module's header, rule 2).
+    //
+    // # The mitigation itself
     //
     // The skip is only a *missing call* when [`term_rec_tel`] would have
     // produced one.  Most records in a cyclic SCC have field types that
@@ -1108,7 +1449,8 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // function which, until this line, had never run at all.
     //
     // Porting `terSetTarget` plus `termFunction` and `termMutual`'s dispatch is
-    // what turns this back into a verdict.
+    // what turned this back into a verdict; [`term_function`] is that, and
+    // this whole arm is now the unreachable backstop described above.
     let is_record_ = matches!(defn, Defn::Record(_));
     let not_target_record = !matches!(m.target(), Target::TargetRecord);
     if is_record_ && not_target_record {
@@ -1282,7 +1624,12 @@ fn term_rec_tel(
     let fields = Telescope {
         entries: tel.entries[n_pars..].to_vec(),
     };
-    m.set_patterns(Rc::new(ps), |m| extract_tele(m, nodes, &fields))
+    // The writer of [`TerM::follow_solved_sorts`]: a record's stored telescope
+    // is the one place whose sorts are `MetaS` links the solver has already
+    // filled in, and without following them this function reports
+    // `[UnsolvedMeta]` on every record it sees.  See [`extract_sort`] for why
+    // the correct behaviour is scoped here rather than made unconditional.
+    m.following_solved_sorts(|m| m.set_patterns(Rc::new(ps), |m| extract_tele(m, nodes, &fields)))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1590,6 +1937,33 @@ fn extract_sort(
     raise: u32,
     stack: &mut Vec<Item>,
 ) {
+    // "Instantiate top-level MetaVar", for sorts — on the one path that asks
+    // for it.
+    //
+    // Upstream's `ExtractCalls Term` opens with `instantiate t`; its
+    // `ExtractCalls Sort` does not, because upstream's `MetaS` arm is
+    // `return empty` and a solved meta and an unsolved one are both dropped.
+    // This port records the unsolved case instead (rule 2), so it has to be
+    // able to tell the two apart — and every sort in a stored telescope is a
+    // `MetaS` link that the solver has long since filled in.  Without
+    // following it, [`term_rec_tel`] reports `[UnsolvedMeta]` on every record
+    // it looks at, which is why the call that reached it used to be a
+    // [`TerM::probe`](super::monad::TerM::probe), and why twelve `Succeed`
+    // cases (`IrrelevantApplication`, `Issue312`, `Issue443`, `UncurryMeta`, …)
+    // go from exit 0 to exit 86 the moment `term_function` makes it run for
+    // real.
+    //
+    // The direction of the fix is safe — following a solved link can only
+    // *add* calls, and a genuinely unsolved meta still reaches the give-up
+    // below — but it is gated all the same.  See
+    // [`TerM::follow_solved_sorts`](super::monad::TerM) for the measurement
+    // that decided that: globally it takes `test/Fail`'s exit-0 row from 1 to
+    // 3, and the two extra are positivity gaps, not termination ones.
+    let s = if m.follows_solved_sorts() {
+        crate::reduce::instantiate_sort(m.tc, s).unwrap_or(s)
+    } else {
+        s
+    };
     let tier = Tier::of(s.raw());
     match m.tc.st.terms.sort(s) {
         Sort::Inf(..)

@@ -246,6 +246,33 @@ pub struct TerM<'a, 'tc> {
     /// Every reason the analysis is not complete.  Append-only; read back with
     /// [`TerM::incompleteness`].
     incomplete: Vec<super::term_check::Incompleteness>,
+    /// Follow a *solved* `MetaS` link before classifying a sort?
+    ///
+    /// # Deviation from the Haskell original, and why it is a flag
+    ///
+    /// Upstream's `ExtractCalls Sort` has `MetaS x es -> return empty`: a
+    /// solved sort meta and an unsolved one are both dropped, so upstream
+    /// never has to tell them apart.  This port records the unsolved case as
+    /// [`super::term_check::Incompleteness::UnsolvedMeta`] instead (its
+    /// header's rule 2), which means it *does* have to tell them apart — and
+    /// every sort stored in a record's telescope is a solved `MetaS` link, so
+    /// without following it [`super::term_check::term_rec_tel`] reports
+    /// `[UnsolvedMeta]` on every record it looks at, including
+    /// `record Prod (A B : Set)` with no recursion in it at all.
+    ///
+    /// It is a flag rather than unconditional because **measured**: following
+    /// the link everywhere takes `test/Fail`'s exit-0 row from 1 to 3.  The
+    /// two extra are `Issue121` and `Issue4447False`, both
+    /// `[NotStrictlyPositive]` — neither is a termination case, and both were
+    /// being refused only because call extraction gave up on a solved sort
+    /// meta somewhere else in the file.  `Issue4447False` ends in `Omega : ⊥`.
+    /// So the correct behaviour is enabled exactly on the path that needs it
+    /// and that this change introduced, and enabling it globally is blocked on
+    /// `positivity` seeing those two.
+    ///
+    /// Writer: [`Self::following_solved_sorts`], called from
+    /// `term_check::term_rec_tel`.  Reader: `term_check::extract_sort`.
+    follow_solved_sorts: bool,
     /// Records whose field telescope would have contributed calls, and whose
     /// calls were therefore dropped by `termDef`'s `isRecord_ &&
     /// notTargetRecord` arm.
@@ -268,8 +295,26 @@ impl<'a, 'tc> TerM<'a, 'tc> {
             tc,
             env,
             incomplete: Vec::new(),
+            follow_solved_sorts: false,
             skipped_records: Vec::new(),
         }
+    }
+
+    /// Is [`Self::follow_solved_sorts`] on?
+    pub(super) fn follows_solved_sorts(&self) -> bool {
+        self.follow_solved_sorts
+    }
+
+    /// Run `k` with [`Self::follow_solved_sorts`] set, restoring it after.
+    ///
+    /// A save/restore rather than a set, so there is no state to leave on for
+    /// the next definition in the block.
+    pub(super) fn following_solved_sorts<R>(&mut self, k: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = self.follow_solved_sorts;
+        self.follow_solved_sorts = true;
+        let r = k(self);
+        self.follow_solved_sorts = saved;
+        r
     }
 
     /// Record that a record's field-telescope calls were dropped; see

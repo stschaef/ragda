@@ -2094,6 +2094,52 @@ mod audit {
                         return None;
                     }
                 }
+                // # Why a record's footprint is `is_some`, not `Some(true)`
+                //
+                // `termFunction` (`TermCheck.hs:430-447`) writes
+                // `setTerminates name (Just False)` for a failing record and
+                // then **discards the error**:
+                //
+                // ```haskell
+                // case theDef def of
+                //   -- Records need not terminate, so we just put the error
+                //   -- on the debug log.
+                //   Record{} -> do reportSDoc "term.warn.no" 10 …; mempty
+                //   _        -> return $ singleton err
+                // ```
+                //
+                // So `Just False` on a record is not "the pass ran and said
+                // no, and that should have been an error" — the reading that
+                // justifies the `Function` arm above.  It is upstream's own
+                // exemption, and the reason for it is that a record type is
+                // not a function: a bad recursion through one is refused by
+                // `checkPositivity_`, which this build runs and audits
+                // separately.  What this route needs from a record is the
+                // *footprint* — that `termMutual` reached it at all — and
+                // `Some(_)` is exactly that.
+                //
+                // # …and why it is `Some(true)` all the same
+                //
+                // **Measured, and reverted.** Relaxing the test to
+                // `r.terminates.is_some()` takes `test/Fail`'s exit-0 row from
+                // 1 to 4: `Issue121`, `Issue4447False` and `UnguardedEtaRecord`
+                // all start exiting 0.  None of the three is a termination
+                // case — two are `[NotStrictlyPositive]` and one is
+                // `[UnguardedEtaRecord]` — and `Issue4447False` ends in
+                // `Omega : ⊥`.  They were being refused because *every*
+                // signature contains a record (`Agda.Primitive`'s, through the
+                // prim library `live` also walks), so this arm returned `None`
+                // unconditionally and `acyclic` had the last word on every
+                // file.  That is an accident, but it is an accident that was
+                // catching three real gaps in this build's positivity and eta
+                // checks, and a wrong accept is the one unacceptable outcome.
+                //
+                // So the strict test stands, and the cost is named instead:
+                // `scripts/term-mask-oracle.sh`'s `AccRecordTelCycle` is an
+                // over-rejection *here*, not in the termination checker — as
+                // of `term_function` that file's `termMutual` verdict is
+                // `Terminates`, and it is this line that refuses it.  Closing
+                // it means closing the positivity gaps first.
                 Defn::Record(r) => {
                     relevant += 1;
                     if r.terminates != Some(true) {
