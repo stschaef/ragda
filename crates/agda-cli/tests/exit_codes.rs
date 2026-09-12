@@ -1047,3 +1047,128 @@ fn an_unsolved_metavariable_is_not_certified() {
     let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
     assert_ne!(code, SUCCESS, "stdout={stdout:?} stderr={stderr:?}");
 }
+
+/* -------------------------------------------------------------------------- */
+/* `niceDecls`' `safeButNotBuiltin`                                           */
+/* -------------------------------------------------------------------------- */
+
+/// A file at `<root>/<rel>`, with every parent directory created, so that a
+/// test can control the *path* and not just the contents.
+///
+/// [`scratch_file`] cannot do this: it flattens `/` out of the name, and the
+/// whole question here is whether the directories above the file say
+/// `lib/prim`.
+fn scratch_file_at(root: &str, rel: &str, contents: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ragda-exit-codes-{}-{root}", std::process::id()));
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().expect("a relative path with a parent"))
+        .expect("temp dir");
+    std::fs::write(&path, contents).expect("temp file");
+    path
+}
+
+/// A `--safe` module whose only unsafe feature is a `COMPILE` pragma.
+/// `Agda.Builtin.Bool` is spelled out so the same text can be planted at a
+/// builtin path and at a user path.
+const COMPILE_UNDER_SAFE: &str = "\
+{-# OPTIONS --safe #-}
+module Agda.Builtin.Bool where
+
+data Bool : Set where
+  false true : Bool
+
+{-# COMPILE GHC Bool = data Bool (False | True) #-}
+";
+
+/// `unsafePragma`'s `CompilePragma` arm (`Definitions/Errors.hs:314`): a
+/// `COMPILE` pragma under `--safe` is `[PragmaCompiled]`, which is in
+/// `errorWarnings` and so is fatal.  Verified against `agda` 2.9.0: exit 42,
+/// same error name.
+///
+/// This is the case the builtin exemption below must **not** reach.
+#[test]
+fn a_compile_pragma_under_safe_is_fatal() {
+    let f = scratch_file_at("compile-user", "Agda/Builtin/Bool.agda", COMPILE_UNDER_SAFE);
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("error: [PragmaCompiled]"), "{stdout:?}");
+}
+
+/// `niceDecls` (`ConcreteToAbstract.hs:1614`) turns that check off inside a
+/// builtin module:
+///
+/// ```haskell
+/// safeButNotBuiltin <- and2M
+///   do pure isSafe
+///   do not <$> do isBuiltinModuleWithSafePostulates =<< viewTC eCurrentPath
+/// ```
+///
+/// so the *same bytes*, reached through a `lib/prim` prefix, must not raise
+/// it.  Upstream depends on this: `Agda/Primitive/Cubical.agda`, the shipped
+/// prelude, is headed `{-# OPTIONS --cubical=no-glue --safe … #-}` and
+/// carries six `COMPILE` pragmas.  While this port read plain `optSafe`
+/// there, that file exited 42 six times over and every cubical import cone
+/// had a hole in it.
+///
+/// The assertion is deliberately on the *absence of this error name*, not on
+/// exit 0: at this tip `certifiable_decl`'s `D::Pragma` arm still refuses any
+/// pragma other than `BUILTIN`, so the file stops at exit 86 for an unrelated
+/// reason.  Tightening this to `SUCCESS` is the right move the moment that
+/// arm is discharged.
+#[test]
+fn a_builtin_module_may_carry_a_compile_pragma_under_safe() {
+    let f = scratch_file_at(
+        "compile-prim",
+        "share/agda/lib/prim/Agda/Builtin/Bool.agda",
+        COMPILE_UNDER_SAFE,
+    );
+    let (_, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert!(
+        !stdout.contains("PragmaCompiled"),
+        "stdout={stdout:?} stderr={stderr:?}"
+    );
+}
+
+/// And the exemption is anchored on the *path*, not on the module name, or
+/// the two tests above would prove nothing about `--safe`: any user file
+/// calling itself `Agda.Builtin.Bool` would be excused.
+///
+/// `builtin_module_with_safe_postulates` relativises against the last
+/// `lib/prim` pair in the path and only then tests membership, so a builtin
+/// *name* under a directory that is not the primitive library is not a
+/// builtin module.  `lib/notprim` here is one component away from the file
+/// above and must come back fatal.
+#[test]
+fn a_builtin_name_outside_lib_prim_is_not_exempt() {
+    let f = scratch_file_at(
+        "compile-notprim",
+        "share/agda/lib/notprim/Agda/Builtin/Bool.agda",
+        COMPILE_UNDER_SAFE,
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, TCM_ERROR, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stdout.contains("error: [PragmaCompiled]"), "{stdout:?}");
+}
+
+/// The `Acc` half, and the reason the three above are not satisfied by
+/// refusing every `COMPILE`: without `--safe` the pragma is not an error at
+/// all, whatever directory the file is in.  `agda` 2.9.0 exits 0 on this
+/// text; this port stops at 86 on `certifiable_decl`'s pragma arm, so the
+/// assertion is again on the error name.
+///
+/// `AccPostulateUnsafe` in `scripts/safe-oracle.sh` is this test's sibling
+/// for `SafeFlagPostulate`; `RejCompile` there is
+/// `a_compile_pragma_under_safe_is_fatal`'s.
+#[test]
+fn a_compile_pragma_without_safe_is_not_a_pragma_compiled_error() {
+    let f = scratch_file_at(
+        "compile-nosafe",
+        "Agda/Builtin/Bool.agda",
+        &COMPILE_UNDER_SAFE.replace("{-# OPTIONS --safe #-}\n", ""),
+    );
+    let (_, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert!(
+        !stdout.contains("PragmaCompiled"),
+        "stdout={stdout:?} stderr={stderr:?}"
+    );
+}

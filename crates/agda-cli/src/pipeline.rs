@@ -1129,8 +1129,10 @@ pub enum NoChecked {}
 ///
 /// The approximation is **lenient in one direction and one only**: a user
 /// file placed at `.../lib/prim/Agda/Builtin/Bool.agda` would be exempted
-/// from `SafeFlagPostulate` when upstream — whose `primLibDir` is its own
-/// installation — would not exempt it.  That is a file deliberately
+/// from `SafeFlagPostulate` — and, since `niceDecls`' `safeButNotBuiltin`
+/// reads the same answer, from `PragmaCompiled` and the `SafeFlag*` pragma
+/// warnings too — when upstream, whose `primLibDir` is its own
+/// installation, would not exempt it.  That is a file deliberately
 /// impersonating the primitive library, and the same file already shadows
 /// the real `Agda.Builtin.Bool` for every other purpose.  Everything else
 /// errs the other way: a builtin module reached by any other path is *not*
@@ -1224,8 +1226,11 @@ fn scope_check(
     // `crate::warnings` is what then makes them fatal.  Before both, an
     // in-file `--safe` had no effect whatsoever.
     sm.options.safe_mode = inv.agda.pragma_options.safe;
-    // `isBuiltinModuleWithSafePostulates` for *this* file, the other half of
-    // `checkAllowedAxiom`.  See [`builtin_module_with_safe_postulates`].
+    // `isBuiltinModuleWithSafePostulates` for *this* file: the other half of
+    // `checkAllowedAxiom`, and the other half of `niceDecls`'
+    // `safeButNotBuiltin`, which is what lets the shipped
+    // `Agda/Primitive/Cubical.agda` carry `COMPILE` pragmas under `--safe`.
+    // See [`builtin_module_with_safe_postulates`].
     sm.options.builtin_module_with_safe_postulates = builtin_module_with_safe_postulates(input);
     // `importPrimitives` (`ConcreteToAbstract.hs:1593`) builds its using-list
     // from `optImportSorts`, `optProp` and `optTwoLevel`.
@@ -2801,6 +2806,45 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //   the moment a proof leans on the equation, and the audit's
         //   confluence row cannot see it either: it reads `sigRewriteRules`,
         //   which the dropped pragma never wrote.
+        //
+        //   **`COMPILE` is the one member of that list worth separating from
+        //   `REWRITE`, and it is now the only thing between
+        //   `Agda/Primitive/Cubical.agda` and exit 0.** Measured 2026-09-12,
+        //   with this arm loosened to `CompilePragma(..) => Ok(())` and
+        //   nothing else changed: the shipped prelude checks to exit 0. (The
+        //   `[PragmaCompiled]` half is already fixed — see `niceDecls`'
+        //   `safeButNotBuiltin` in `concrete_to_abstract`.) What upstream
+        //   does with the pragma that this port does not is, in full
+        //   (`Rules/Decl.hs:817`):
+        //
+        //     1. resolve the name — `scope_check_pragma` does not, so a
+        //        `COMPILE` naming nothing is silent here. Measured against
+        //        `agda` 2.9.0: that is a **benign `NotInScope` warning** and
+        //        the file still exits 0. Not an exit-code difference.
+        //     2. `isInModule currentModule`, else `uselessPragma`. Also a
+        //        warning: `UselessPragma_` is *not* in `errorWarnings`
+        //        (`Options/Warnings.hs:166`), so `agda` exits 0 there too.
+        //     3. `addPragma`, which is `modifySignature . addCompilerPragma`
+        //        and nothing more (`Monad/Signature.hs:254` — no validation,
+        //        no error). The only reader is `getUniqueCompilerPragma`,
+        //        called by backends; this build has none, so porting it would
+        //        be a field with no reader, which PORTING.md forbids.
+        //
+        //   So loosening this arm cannot make a *rejection* into an
+        //   acceptance — but it would buy an exit 0 that is silent where
+        //   `agda` warns, twice over, which is the same objection this
+        //   function raises against an in-body `{-# OPTIONS #-}` below. That
+        //   is why it stays refused. Discharging it means porting (1) and (2)
+        //   as warnings and leaving (3) out with a note; it does **not** mean
+        //   deleting the arm.
+        //
+        //   Worth knowing before anyone spends the effort: it buys the
+        //   prelude and nothing else measurable. `scripts/cubical-oracle.sh`'s
+        //   thirteen `Acc` rows do **not** move, because they are refused by
+        //   the `D::Import` arm below — verified by running one by hand — and
+        //   a checking prelude does not reach that. Score, both sweeps and
+        //   the `Succeed` column were unchanged by the experiment.
+        //
         // * `definitions::nice_pragma` drops `{-# POLARITY #-}` outright
         //   (`P::PolarityPragma(..) => Ok(Vec::new())`).
         // * the *attached* pragmas — `TERMINATING`, `NON_TERMINATING`,

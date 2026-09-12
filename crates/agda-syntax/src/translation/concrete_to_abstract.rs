@@ -337,6 +337,52 @@ pub fn scope_check_declarations(
 }
 
 /// `niceDecls`: run the nicifier with the fixities of `ds` installed.
+///
+/// # `safeButNotBuiltin`
+///
+/// `NiceEnv`'s flag is *not* `optSafe`.  `niceDecls`
+/// (`ConcreteToAbstract.hs:1614`) is
+///
+/// ```haskell
+/// isSafe <- Lens.getSafeMode <$> pragmaOptions
+/// safeButNotBuiltin <- and2M
+///   do pure isSafe
+///   do not <$> do isBuiltinModuleWithSafePostulates . fromMaybe __IMPOSSIBLE__ =<< viewTC eCurrentPath
+/// niceEnv <- NiceEnv safeButNotBuiltin <$> viewTC eCheckingWhere
+/// ```
+///
+/// and the nicifier consults it at exactly one place
+/// (`Definitions.hs:541`): `whenM (asks safeButNotBuiltin) $ whenJust
+/// (unsafePragma p) declarationWarning`.  So the flag gates the *whole* of
+/// `unsafePragma` — `PragmaCompiled`, `SafeFlagInjective`,
+/// `SafeFlagNoCoverageCheck`, `SafeFlagNoPositivityCheck`,
+/// `SafeFlagNoUniverseCheck`, `SafeFlagPolarity`, `SafeFlagNonTerminating`
+/// and `SafeFlagTerminating` — and not `PragmaCompiled` alone.
+///
+/// Reading `optSafe` here and stopping was a rejection upstream does not
+/// make.  `Agda/Primitive/Cubical.agda`, the shipped prelude, is headed
+/// `{-# OPTIONS --cubical=no-glue --safe … #-}` and contains six `COMPILE`
+/// pragmas; upstream accepts it because it is a builtin module, and this
+/// port used to exit 42 on it six times over, which put a hole in the import
+/// cone of every cubical file.
+///
+/// # Why the *same* predicate as `check_allowed_axiom`
+///
+/// The two `--safe` exemptions in this file look like they might want
+/// different module lists — `Interaction/Library.hs` really does define both
+/// `builtinModules` and the smaller `builtinModulesWithSafePostulates`.  They
+/// do not: `ConcreteToAbstract.hs:1623` and `:2727` both spell it
+/// `isBuiltinModuleWithSafePostulates`.  `builtinModules` is used only by
+/// `classifyBuiltinModule_`'s membership `guard` and by the interface-staleness
+/// and import-warning paths in `Interaction/Imports.hs`, never to excuse a
+/// pragma.  So one field answers both questions, and reusing it here adds no
+/// new leniency: every file this now excuses a `COMPILE` for is a file
+/// [`check_allowed_axiom`] already excuses a bare `postulate` for, which is
+/// the strictly larger hole.
+///
+/// See `ScopeOptions::builtin_module_with_safe_postulates` for how the
+/// predicate is reconstructed from the path, and for the one direction in
+/// which that reconstruction is lenient.
 fn nice_decls<A>(
     sm: &mut ScopeM<'_>,
     warn: DoWarn,
@@ -347,7 +393,8 @@ fn nice_decls<A>(
     sm.compute_fixities_and_polarities(warn, &ds_for_fixities, move |sm| {
         let fixs = sm.scope.fixities.clone();
         let env = NiceEnv {
-            safe_but_not_builtin: sm.options.safe_mode,
+            safe_but_not_builtin: sm.options.safe_mode
+                && !sm.options.builtin_module_with_safe_postulates,
             checking_where: sm.env.checking_where,
         };
         let (result, warns) =

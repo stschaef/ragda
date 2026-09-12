@@ -96,8 +96,20 @@
 # `primTransp` were three holes in the import cone, and the message named them.
 # All three are closed (`telescope::pi_apply_m`, `telescope::tele_view_up_to_m`,
 # `sortOf`'s `Var` and `Pi` arms, and `solve_postponed` restoring `Env::vars`
-# and passing `telToArgs`), and `Agda/Primitive/Cubical.agda` now checks to
-# exit 0 on its own.  What refuses now is one line of the driver:
+# and passing `telToArgs`).
+#
+# The line that used to follow said `Agda/Primitive/Cubical.agda` "now checks
+# to exit 0 on its own".  **It did not**, and measuring it is how that was
+# found: at the time this was written the prelude exited 42 with six
+# `[PragmaCompiled]` errors, because its own header is `--safe` and the
+# nicifier was reading plain `optSafe` instead of upstream's
+# `safeButNotBuiltin`.  That is fixed; the prelude now stops at exit 86 on
+# `certifiable_decl`'s `D::Pragma` arm, whose comment records exactly what is
+# left.
+#
+# **None of that moves a single row here, and the arithmetic is worth keeping
+# in view before anyone treats the prelude as the blocker again.**  What
+# refuses a case in this suite is one *different* line of the driver:
 #
 #     an import (crate::imports scope-checks the module, certifiable does not
 #     run over what it loads, and load does not read the imported module's
@@ -129,9 +141,10 @@
 # written as a definition.  The existing `postulate ok : use <endpoint> q`
 # bodies are kept because they force exactly the same conversion with no call
 # graph at all, which is still the sharper instrument for measuring the
-# interval; and because rewriting them would not move a single row, the nine
-# `Acc*` over-rejections being the `ISONEEMPTY` hole in the import cone
-# described above and not termination.
+# interval; and because rewriting them would not move a single row, the
+# thirteen `Acc*` over-rejections being the `D::Import` arm described above and
+# not termination.  (Counted, 2026-09-12: thirteen, not nine, and the cause is
+# the import arm — the `ISONEEMPTY` hole this line used to name is closed.)
 #
 # # The layout
 #

@@ -29,6 +29,15 @@
 #   RejInjective      |  `DeclarationWarning_::is_unsafe` says so and because
 #   RejNonCovering   /   they are `errorWarnings` members.
 #
+#   RejCompile       unsafePragma's CompilePragma arm -> PragmaCompiled, the
+#                    one member of that family whose exemption is real:
+#                    `Agda/Primitive/Cubical.agda` is `--safe` and carries six
+#                    `COMPILE` pragmas, and upstream accepts it because
+#                    `niceDecls` turns the check off inside a builtin module
+#                    (ConcreteToAbstract.hs:1623).  This case is the other
+#                    side of that exemption -- an ordinary user module, not
+#                    under any `lib/prim` -- and it must stay exit 42.
+#
 #   RejTypeInType    \
 #   RejRewriting      |  unsafePragmaOptions (Options/Base.hs:848) ->
 #   RejAllowUnsolved  |  SafeFlagPragma, raised by `crate::pragma::read`'s
@@ -43,6 +52,16 @@
 # that would cost `~/agda/test/Succeed` a great many cases -- fails here
 # rather than silently.  `AccPlain` is an ordinary safe module and pins that
 # `--safe` did not become a blanket refusal.
+#
+# `RejCompile` has no `Acc` sibling for the same reason as the eight below --
+# `AccCompileUnsafe`, the identical file without `--safe`, is exit 86 at this
+# tip -- so on its own it could pass by refusing every `COMPILE` outright,
+# which is exactly what this port did before the exemption landed.  What rules
+# that out is not in this script: `crates/agda-cli/tests/exit_codes.rs` pins
+# the *error name*, and pins three paths against each other -- a user module
+# (`[PragmaCompiled]`), the same text under a `lib/prim` prefix (no
+# `PragmaCompiled`), and the same text at a builtin *name* but outside
+# `lib/prim` (`[PragmaCompiled]` again, so the anchor is load-bearing).
 #
 # There is deliberately **no** `Acc` sibling for the eight pragma cases, and
 # the reason is worth writing down rather than rediscovering: at this tip
