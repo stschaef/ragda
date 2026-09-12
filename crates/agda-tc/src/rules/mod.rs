@@ -8,6 +8,7 @@
 //! | `Rules/Application.hs` | [`application`] — `checkApplication`, `inferHead`, `checkArguments` |
 //! | `Rules/Decl.hs` | [`decl`] — `checkDecls`, `checkAxiom`, `checkSig`, `checkMutual`, `checkSection`, the post-typing check |
 //! | `Rules/Data.hs` | [`data`] — `checkDataDef`, `checkConstructor`, `fitsIn`, `constructs` |
+//! | `Rules/Builtin.hs` | [`builtin`] — `coreBuiltins`, `bindBuiltin`, `bindBuiltinNoDef` |
 //! | `Rules/Record.hs` | [`record`] — `checkRecDef`, `checkRecordProjections` |
 //! | `Rules/LHS.hs` + `Rules/LHS/{Unify,Problem,Implicit,ProblemRest}.hs` | [`lhs`] — `checkLeftHandSide`, the split loop, `unifyIndices` |
 //! | `Constraints.hs`'s `checkTypeCheckingProblem` | [`check_type_checking_problem`] |
@@ -77,6 +78,7 @@
 //! default flags), so the port raising here is faithful in outcome.
 
 pub mod application;
+pub mod builtin;
 pub mod data;
 pub mod decl;
 pub mod def;

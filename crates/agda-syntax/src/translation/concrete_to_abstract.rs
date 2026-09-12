@@ -3781,22 +3781,39 @@ fn scope_check_pragma(
     let Some(kind) = BuiltinId::by_id(rb.thing.as_str()).and_then(builtin_no_def_kind_of_name)
     else {
         // The `otherwise` branch: a builtin that comes with its own
-        // declaration.  Upstream `resolveQName`s the name and, via
+        // declaration.  Upstream `resolveQName`s the name — which, via
         // `addGeneralizable`, rejects a generalizable `variable` here
-        // (issue #7575) — there is nothing to generalise a pragma over.
+        // (issue #7575), there being nothing to generalise a pragma over —
+        // and emits an `A.BuiltinPragma` for the type checker to bind.
+        //
+        // **The pragma must survive.**  Dropping it here is not "not ported
+        // yet", it is a silent wrong accept of the worst kind: a dropped
+        // `{-# BUILTIN LEVELMAX _⊔_ #-}` leaves `_⊔_` as an ordinary
+        // postulate that the builtin table does not know about, so universe
+        // arithmetic quietly stops being Agda's and every later module is
+        // checked against it.  `agda_tc::rules::decl::check_pragma` refuses
+        // any builtin it cannot bind exactly, which is the honest answer;
+        // this arm's job is only to give it the chance.
         //
         // # Deviation
         //
-        // `resolveQName` also raises `NotInScope`, and the pragma is turned
-        // into an `A.BuiltinPragma`.  Neither is ported: this arm still
-        // drops the pragma, so an unresolvable name stays silently ignored
-        // as it was before.  Only the generalisation check is added.
-        if let Ok(ResolvedName::DefinedName(_, d, crate::abstract_syntax::Suffix::NoSuffix)) =
-            sm.resolve_name(qx)
-        {
-            sm.add_generalizable(&d)?;
+        // Upstream additionally `rebindName`s the entry as `PrimName` or
+        // `AxiomName` when `builtinKindOfName` disagrees with how it was
+        // declared (pr #4574).  That is explicitly "for highlighting
+        // purposes" and changes no binding, so it is not ported.
+        let q = sm.resolve_name(qx)?;
+        match &q {
+            ResolvedName::DefinedName(_, d, crate::abstract_syntax::Suffix::NoSuffix) => {
+                sm.add_generalizable(d)?;
+            }
+            // `resolveQName`'s `UnknownName -> notInScopeError x`.
+            ResolvedName::UnknownName => return Err(ScopeError::NotInScope(qx.as_ref().clone())),
+            _ => {}
         }
-        return Ok(Vec::new());
+        return Ok(vec![a::Declaration::Pragma(Box::new(a::decl::Pragma {
+            range: r,
+            pragma: a::Pragma::BuiltinPragma(Box::new((rb.clone(), q))),
+        }))]);
     };
     let CQName::QName(x) = &**qx else {
         // `uselessPragma`: "expected unqualified identifier, but found ...".
