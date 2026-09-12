@@ -27,7 +27,7 @@
 
 use agda_driver::interaction::agda_top::{repl, Emacs};
 use agda_driver::interaction::base::parse_iotcm;
-use agda_driver::interaction::interaction_top::Session;
+use agda_driver::interaction::interaction_top::{NoLoader, Session};
 use std::path::{Path, PathBuf};
 
 /// The version the upstream filter rewrites to `«Agda-version»`.
@@ -189,7 +189,7 @@ fn run_script(expanded: &str) -> String {
     let mut session = Session::new(VERSION);
     let mut out: Vec<u8> = Vec::new();
     let mut input = std::io::Cursor::new(expanded.as_bytes().to_vec());
-    repl(&mut session, &mut Emacs, &mut input, &mut out, false)
+    repl(&mut session, &mut Emacs, &mut NoLoader, &mut input, &mut out, false)
         .expect("the repl writes to a Vec, which cannot fail");
     String::from_utf8(out).expect("the output is UTF-8")
 }

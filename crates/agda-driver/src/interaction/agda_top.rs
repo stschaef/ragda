@@ -19,7 +19,7 @@
 
 use crate::interaction::base::{parse_iotcm, Command, Interaction, ParsedIotcm};
 use crate::interaction::emacs_top::lispify_response;
-use crate::interaction::interaction_top::Session;
+use crate::interaction::interaction_top::{FileLoader, Session};
 use crate::interaction::json_top::jsonify_response;
 use crate::interaction::response::Response;
 use agda_syntax::common::pretty::pretty_show;
@@ -99,6 +99,7 @@ pub fn read_command(input: &mut impl BufRead) -> std::io::Result<Command<ParsedI
 pub fn repl<F: Frontend>(
     session: &mut Session,
     frontend: &mut F,
+    loader: &mut dyn FileLoader,
     input: &mut impl BufRead,
     output: &mut impl Write,
     exit_on_error: bool,
@@ -126,7 +127,7 @@ pub fn repl<F: Frontend>(
         let iotcm = cmd.with_top_level_module_name(None);
         let is_exit = matches!(iotcm.interaction, Interaction::Cmd_exit);
 
-        let responses = match session.run_interaction(&iotcm) {
+        let responses = match session.run_interaction(&iotcm, loader) {
             Ok(rs) => rs,
             Err(u) => u.into_responses(session.status()),
         };
@@ -142,12 +143,17 @@ pub fn repl<F: Frontend>(
 }
 
 /// `mimicGHCi`: the Emacs frontend on stdin/stdout.
-pub fn mimic_ghci(session: &mut Session, exit_on_error: bool) -> std::io::Result<Outcome> {
+pub fn mimic_ghci(
+    session: &mut Session,
+    loader: &mut dyn FileLoader,
+    exit_on_error: bool,
+) -> std::io::Result<Outcome> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     repl(
         session,
         &mut Emacs,
+        loader,
         &mut stdin.lock(),
         &mut stdout.lock(),
         exit_on_error,
@@ -155,12 +161,17 @@ pub fn mimic_ghci(session: &mut Session, exit_on_error: bool) -> std::io::Result
 }
 
 /// `jsonREPL`: the JSON frontend on stdin/stdout.
-pub fn json_repl(session: &mut Session, exit_on_error: bool) -> std::io::Result<Outcome> {
+pub fn json_repl(
+    session: &mut Session,
+    loader: &mut dyn FileLoader,
+    exit_on_error: bool,
+) -> std::io::Result<Outcome> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     repl(
         session,
         &mut Json,
+        loader,
         &mut stdin.lock(),
         &mut stdout.lock(),
         exit_on_error,
@@ -203,12 +214,13 @@ pub fn write_to_temp_file(contents: &str) -> std::io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interaction::interaction_top::NoLoader;
 
     fn run(script: &str) -> String {
         let mut session = Session::new("2.9.0");
         let mut out: Vec<u8> = Vec::new();
         let mut input = std::io::Cursor::new(script.as_bytes().to_vec());
-        repl(&mut session, &mut Emacs, &mut input, &mut out, false).unwrap();
+        repl(&mut session, &mut Emacs, &mut NoLoader, &mut input, &mut out, false).unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -260,7 +272,7 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         let mut input = std::io::Cursor::new(b"nonsense\n".to_vec());
         let outcome =
-            repl(&mut session, &mut Emacs, &mut input, &mut out, true).unwrap();
+            repl(&mut session, &mut Emacs, &mut NoLoader, &mut input, &mut out, true).unwrap();
         assert_eq!(outcome, Outcome::CommandError);
     }
 
@@ -271,8 +283,7 @@ mod tests {
         // report comes first.  The session still ends, exactly as upstream's
         // `maybeAbort` ends it whether or not the command succeeded.
         let out = filtered(r#"IOTCM "F.agda" None Indirect Cmd_exit"#);
-        assert_eq!(out.len(), 3);
-        assert_eq!(out[2], "(agda2-exit-done)");
+        assert_eq!(out.last().map(String::as_str), Some("(agda2-exit-done)"));
     }
 
     #[test]
@@ -281,7 +292,7 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         let mut input = std::io::Cursor::new(Vec::new());
         assert_eq!(
-            repl(&mut session, &mut Emacs, &mut input, &mut out, false).unwrap(),
+            repl(&mut session, &mut Emacs, &mut NoLoader, &mut input, &mut out, false).unwrap(),
             Outcome::Done
         );
         assert_eq!(String::from_utf8(out).unwrap(), "Agda2> ");
@@ -290,10 +301,16 @@ mod tests {
     #[test]
     fn a_type_checker_command_answers_with_an_explicit_error_never_a_guess() {
         let out = filtered(r#"IOTCM "F.agda" None Indirect (Cmd_load "F.agda" [])"#);
+        // `cmd_load'`'s prologue, then `handleErr`'s error transcript.
         assert_eq!(out[0], r#"(agda2-status-action "")"#);
-        assert!(out[1].starts_with(r#"(agda2-info-action "*Error*" "Cmd_load is not implemented in this port of Agda"#));
-        // Crucially: no `agda2-goals-action`, so no goal list at all.
+        assert_eq!(out[1], r#"(agda2-info-action "*Type-checking*" "" nil)"#);
+        assert_eq!(out[2], "(agda2-highlight-clear)");
+        assert!(out[3].starts_with(
+            r#"(agda2-info-action "*Error*" "Cmd_load is not implemented in this port of Agda"#
+        ));
+        // Crucially: no goal list, and the status never becomes "Checked".
         assert!(!out.iter().any(|l| l.contains("agda2-goals-action")));
+        assert!(!out.iter().any(|l| l.contains("Checked")));
     }
 
     #[test]
@@ -303,7 +320,7 @@ mod tests {
         let mut input = std::io::Cursor::new(
             br#"IOTCM "F.agda" None Indirect Cmd_show_version"#.to_vec(),
         );
-        repl(&mut session, &mut Json, &mut input, &mut out, false).unwrap();
+        repl(&mut session, &mut Json, &mut NoLoader, &mut input, &mut out, false).unwrap();
         let s = String::from_utf8(out).unwrap().replace("JSON> ", "");
         let lines: Vec<&str> = s.lines().filter(|l| !l.is_empty()).collect();
         assert_eq!(
@@ -323,7 +340,10 @@ mod tests {
         // *not* toggled, and the status line still reads empty.
         let out = filtered(r#"IOTCM "F.agda" None Indirect ToggleImplicitArgs"#);
         assert_eq!(out[0], r#"(agda2-status-action "")"#);
-        assert!(out[1].contains("Cmd_load is not implemented"));
+        assert!(out.iter().any(|l| l.contains("Cmd_load is not implemented")));
+        // The status line at the end still reports the flag as unset, because
+        // the command never ran.
+        assert_eq!(out[out.len() - 1], r#"(agda2-status-action "")"#);
     }
 
     #[test]

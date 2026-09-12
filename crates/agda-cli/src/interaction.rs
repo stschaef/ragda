@@ -1,0 +1,268 @@
+//! The editor protocol, wired to the front end.
+//!
+//! `Agda.Main`'s `getInteractor` picks an *interactor* — the Emacs protocol
+//! (`--interaction`), the JSON protocol (`--interaction-json`) or the GHCi-like
+//! REPL (`-I`) — and runs it instead of type checking a file named on the
+//! command line.  The first two are `agda_driver::interaction::agda_top`'s
+//! `mimicGHCi` and `jsonREPL`; this module is the glue that hands them the one
+//! thing that crate deliberately does not have, namely a way to *load a file*.
+//!
+//! # What `Cmd_load` can and cannot say
+//!
+//! [`PipelineLoader`] runs [`crate::pipeline::run`], the same staged front end
+//! `ragda File.agda` runs, and translates its verdict into an
+//! [`interaction_top::LoadResult`]:
+//!
+//! | `pipeline::Outcome` | `LoadResult` | What the editor sees |
+//! |---|---|---|
+//! | `Failed { text }` | `Rejected` | Agda's own diagnostic in `*Error*` |
+//! | `Unsupported { stage, detail }` | `Undecided` | "not implemented in this port", naming the stage |
+//! | `Ok { .. }` | `Undecided` | ditto (unreachable: see below) |
+//!
+//! There is no fourth row, and that is the whole design.  `crate::typecheck`
+//! has **no success arm** — a clean `Ok(())` out of `agda_tc` becomes
+//! `Verdict::Unsupported`, because termination, coverage and confluence
+//! checking do not run, so "the elaborator raised nothing" is not "the file is
+//! correct".  Consequently `pipeline::run` cannot return `Ok` for a real load
+//! (`Ok` is reachable only from the `--dump-...` modes, which no interactive
+//! command sets), and `Cmd_load` can never answer
+//! `(agda2-status-action "Checked")` with an empty goal list.  That answer
+//! would tell the user their file has no holes and no errors when in truth we
+//! did not look, which is the single worst thing this protocol can say.
+//!
+//! # Why this does not use `typecheck::check_keeping_state`
+//!
+//! [`crate::typecheck::check_keeping_state`] hands back the `TCState` the
+//! elaborator built, so the interaction points *are* reachable from here: one
+//! could pull the open metas out of it and answer `Cmd_load` with a goal list.
+//! That is precisely the wrong-accept this project forbids, and its own doc
+//! comment says so — "the state is the evidence, not a licence".  The state
+//! after an `Unsupported` verdict is the state of a check that stopped early:
+//! its meta store is missing every goal in every declaration the elaborator
+//! never reached, and termination, coverage and confluence never ran over the
+//! ones it did.  A goal list drawn from it would be *short*, not empty, which
+//! is worse still — an editor would show the user three holes when their file
+//! has nine, and they would believe the other six were solved.  So `Cmd_load`
+//! goes through `pipeline::run`, which returns a `Verdict` and no state, and
+//! the day this changes is the day `check_decls` gets a success arm.
+
+use agda_driver::interaction::agda_top;
+use agda_driver::interaction::interaction_top::{FileLoader, LoadResult, Session};
+use crate::options::Invocation;
+use crate::pipeline::Outcome;
+
+/// A [`FileLoader`] backed by this binary's front-end pipeline.
+pub struct PipelineLoader {
+    /// `optionsOnReload`: the command line the session was started with, kept
+    /// unparsed so that a `Cmd_load`'s own `argv` can be layered on top of it
+    /// by the *same* option parser rather than a second, subtly different one.
+    program_name: String,
+    base_args: Vec<String>,
+    /// The parsed form of `base_args`, for the common case of an `argv`-free
+    /// load.
+    base: Invocation,
+}
+
+impl PipelineLoader {
+    pub fn new(program_name: String, base_args: Vec<String>, base: Invocation) -> PipelineLoader {
+        PipelineLoader {
+            program_name,
+            base_args,
+            base,
+        }
+    }
+}
+
+impl FileLoader for PipelineLoader {
+    fn load(&mut self, file: &str, argv: &[String]) -> LoadResult {
+        // `cmd_load'`: `runOptM $ parseBackendOptions backends argv opts0`,
+        // where `opts0 = optionsOnReload` — the options the session started
+        // with — followed by `setCommandLineOptions'`.  Appending `argv` to
+        // the original command line and re-running the parser is the same
+        // thing for this option table, where every flag is a fold over the
+        // defaults in argument order.  `test/interaction` uses this: 25 of the
+        // 465 scripts load with `["-i.","-i.."]` or `["--ignore-interfaces"]`.
+        let mut inv = if argv.is_empty() {
+            self.base.clone()
+        } else {
+            let mut args = self.base_args.clone();
+            args.extend(argv.iter().cloned());
+            match crate::options::parse(&self.program_name, &args) {
+                Ok(i) => i,
+                // Upstream is `typeError $ OptionError err`, a real Agda
+                // error.  We do not have its `TypeError` rendering, so this is
+                // the refusing arm rather than a diagnostic we made up.
+                Err(e) => {
+                    return LoadResult::Undecided {
+                        detail: format!(
+                            "the options this load carries ({}) are not accepted: {}",
+                            argv.join(" "),
+                            e.0
+                        ),
+                    }
+                }
+            }
+        };
+        inv.agda.input_file = Some(std::path::PathBuf::from(file));
+
+        match crate::pipeline::run(&inv) {
+            Outcome::Failed { text, .. } => {
+                let jump_to = jump_target(&text);
+                LoadResult::Rejected {
+                    message: text,
+                    jump_to,
+                }
+            }
+            Outcome::Unsupported { stage, detail } => LoadResult::Undecided {
+                detail: format!("{}: {detail}", stage.name()),
+            },
+            // Unreachable for a load; see the module docs.  Reported as
+            // "cannot say" rather than as a success, so that if the pipeline
+            // ever grows a success arm without this module being updated, the
+            // failure mode is a refusal and not a false accept.
+            Outcome::Ok { .. } => LoadResult::Undecided {
+                detail: "the front end reported no verdict".to_owned(),
+            },
+        }
+    }
+}
+
+/// `tellEmacsToJumpToError`'s argument, recovered from the rendered message.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream takes `getRange e` off the `TCErr` itself and reads `posPos` out
+/// of its start position.  [`Outcome::Failed`] carries only the rendered text,
+/// so we read the location back out of the `PATH:LINE.COL...:` prefix that
+/// [`crate::report::Diagnostic`] wrote there, and convert line/column into the
+/// character offset Agda counts (from 1).  The round trip is exact whenever
+/// the prefix is exact, and yields `None` — upstream's answer for a rangeless
+/// error — whenever it is not.
+///
+/// One residual inexactness: the file is read raw here, while the lexer sees
+/// it after `agda_utils::utf8::decode_text` has stripped any BOM and
+/// normalised every line separator to `\n`.  A CRLF file therefore gets an
+/// offset one character per preceding line too large.  That is a jump target,
+/// not a verdict — a cursor in slightly the wrong place, never a wrong answer;
+/// fixing it means routing the decoded text out of `pipeline::run`.
+fn jump_target(rendered: &str) -> Option<(String, u32)> {
+    let first = rendered.lines().next()?;
+    // `PATH:LINE.COL`, then optionally `-...`, then `: error: [Name]`.  The
+    // path may contain colons on some systems, so split at the *last* colon
+    // that is followed by a digit-dot-digit.
+    let head = first.split(": error:").next()?;
+    let (path, pos) = head.rsplit_once(':')?;
+    let (line, col) = pos.split_once('.')?;
+    // A multi-line range prints `LINE.COL-LINE.COL`; a same-line one prints
+    // `LINE.COL-COL`.  Either way the start is what we want.
+    let col = col.split('-').next()?;
+    let line: u32 = line.parse().ok()?;
+    let col: u32 = col.parse().ok()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    Some((path.to_owned(), char_offset(&text, line, col)))
+}
+
+/// The 1-based character offset of `line`/`col` (both 1-based) in `text`.
+///
+/// `Agda.Syntax.Position`'s `posPos` counts characters, not bytes, and starts
+/// at 1; `startPos` is `Pn _ 1 1 1`.
+fn char_offset(text: &str, line: u32, col: u32) -> u32 {
+    let mut pos: u32 = 1;
+    let mut l: u32 = 1;
+    for c in text.chars() {
+        if l == line {
+            return pos + (col - 1);
+        }
+        if c == '\n' {
+            l += 1;
+        }
+        pos += 1;
+    }
+    pos
+}
+
+/// Run the interactor the command line asked for.  Returns the process's exit
+/// code.
+///
+/// `mimicGHCi`/`jsonREPL` read commands until end of input, so this returns
+/// when stdin closes or a `Cmd_exit` arrives.
+pub fn run(
+    program_name: &str,
+    args: &[String],
+    inv: &Invocation,
+    json: bool,
+) -> i32 {
+    // `Cmd_show_version` reports the Agda version the protocol implements, not
+    // this port's own version: the Emacs mode compares it against what it
+    // expects to talk to, and `crate::AGDA_VERSION` is the release this port
+    // tracks.  `ragda --version` still says `Ragda version 0.1.0` on the first
+    // line, so nothing here hides which binary is running.
+    let mut session = Session::new(crate::AGDA_VERSION);
+    // `optMdOnlyAgdaBlocks`, which `generateTokenInfoFromSource` reads.
+    session.md_only_agda_blocks = inv.agda.md_only_agda_blocks;
+    let mut loader =
+        PipelineLoader::new(program_name.to_owned(), args.to_vec(), inv.clone());
+    let exit_on_error = false;
+
+    let outcome = if json {
+        agda_top::json_repl(&mut session, &mut loader, exit_on_error)
+    } else {
+        agda_top::mimic_ghci(&mut session, &mut loader, exit_on_error)
+    };
+
+    match outcome {
+        Ok(agda_top::Outcome::Done) => crate::exit_code::SUCCESS,
+        Ok(agda_top::Outcome::CommandError) => {
+            crate::exit_code::AgdaError::TCMError.to_int()
+        }
+        // A broken pipe is how an editor that went away looks; upstream's
+        // `mimicGHCi` dies the same way.
+        Err(e) => {
+            eprintln!("{}: {e}", crate::PROGRAM_NAME);
+            crate::exit_code::AgdaError::UnknownError.to_int()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn char_offset_counts_characters_from_one() {
+        assert_eq!(char_offset("abc\ndef\n", 1, 1), 1);
+        assert_eq!(char_offset("abc\ndef\n", 1, 3), 3);
+        assert_eq!(char_offset("abc\ndef\n", 2, 1), 5);
+        assert_eq!(char_offset("abc\ndef\n", 2, 3), 7);
+        // Not bytes: a three-byte character still advances the count by one.
+        assert_eq!(char_offset("λ→\nx", 2, 1), 4);
+    }
+
+    #[test]
+    fn jump_target_reads_back_a_rendered_range() {
+        let dir = std::env::temp_dir().join(format!("ragda-jump-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("F.agda");
+        std::fs::write(&f, "-- x\nfoo : Set\nfoo = b\n").unwrap();
+        let p = f.to_string_lossy().into_owned();
+
+        // Same-line range, `LINE.COL-COL`.
+        let msg = format!("{p}:3.7-8: error: [NotInScope]\nNot in scope: b");
+        assert_eq!(jump_target(&msg), Some((p.clone(), 22)));
+
+        // A point range, and a multi-line one, parse the same start.
+        assert_eq!(
+            jump_target(&format!("{p}:1.1: error: [X]\nm")),
+            Some((p.clone(), 1))
+        );
+        assert_eq!(
+            jump_target(&format!("{p}:2.1-3.4: error: [X]\nm")),
+            Some((p.clone(), 6))
+        );
+
+        // No range: upstream sends no jump either.
+        assert_eq!(jump_target("error: [X]\nm"), None);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

@@ -34,6 +34,27 @@ fn run(args: &[&str]) -> (i32, String, String) {
     )
 }
 
+/// [`run`], with something on standard input.  The interaction protocols read
+/// commands from there.
+fn run_with_stdin(args: &[&str], stdin: &str) -> String {
+    use std::io::Write as _;
+    let mut child = Command::new(RAGDA)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the binary under test should be runnable");
+    child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(stdin.as_bytes())
+        .expect("writing the command");
+    let out = child.wait_with_output().expect("waiting for the child");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
 /// An `.agda` file in a fresh temporary directory, so that nothing depends on
 /// the working directory or on a reference checkout being present.
 fn scratch_file(name: &str, contents: &str) -> PathBuf {
@@ -101,16 +122,72 @@ fn the_unimplemented_marker_comes_with_exit_86() {
     }
 }
 
-/// `--interaction` and friends are a mode, not a stage, and must report
-/// themselves the same way.
+/// The editor protocols that are *not* served are a mode, not a stage, and
+/// must report themselves the same way.
+///
+/// `--interaction` and `--interaction-json` used to be in this list; they are
+/// served now (see `src/interaction.rs`), so their test is
+/// [`the_emacs_protocol_runs_and_ends_at_end_of_input`] below.
 #[test]
-fn the_interaction_modes_exit_86() {
-    for flag in ["--interaction", "--interaction-json", "-I", "--emacs-mode=setup"] {
+fn the_unserved_interaction_modes_exit_86() {
+    for flag in ["-I", "--emacs-mode=setup"] {
         let (code, stdout, stderr) = run(&[flag]);
         assert_eq!(code, UNIMPLEMENTED, "{flag}: {stderr}");
         assert!(stderr.contains("ragda: unimplemented: interaction: "), "{stderr}");
         assert!(stdout.is_empty());
     }
+}
+
+/// `--interaction` with no input runs the read-eval-print loop, writes the
+/// prompt and exits 0 at end of input, exactly as `agda --interaction` does.
+#[test]
+fn the_emacs_protocol_runs_and_ends_at_end_of_input() {
+    let (code, stdout, stderr) = run(&["--interaction"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "Agda2> ");
+    assert!(stderr.is_empty(), "{stderr}");
+
+    let (code, stdout, stderr) = run(&["--interaction-json"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout, "JSON> ");
+}
+
+/// The one thing `Cmd_load` must never do: report a file as checked.
+///
+/// The front end has no success arm (see `the_typechecker_never_reports_success`),
+/// so a load either produces Agda's own diagnostic or says it could not
+/// decide — and in neither case does the status line read `"Checked"` or a
+/// goal list appear.  An empty goal list would tell the user their file has no
+/// holes and no errors when in truth nothing looked.
+#[test]
+fn a_load_never_reports_a_checked_file_or_a_goal_list() {
+    let dir = std::env::temp_dir().join(format!("ragda-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A file that needs nothing at all: no imports, no definitions to check.
+    let f = dir.join("Empty.agda");
+    std::fs::write(&f, "module Empty where\n").unwrap();
+    let cmd = format!(
+        "IOTCM {0:?} None Indirect (Cmd_load {0:?} [])\n",
+        f.to_string_lossy()
+    );
+
+    let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
+    assert!(!out.contains("Checked"), "{out}");
+    assert!(!out.contains("agda2-goals-action"), "{out}");
+    assert!(out.contains(r#"(agda2-info-action "*Error*""#), "{out}");
+
+    // A load that carries its own options (25 of upstream's 465 interaction
+    // scripts do) is run under them, not refused: the failure it reports must
+    // be about the file, not about the option list.
+    let cmd = format!(
+        "IOTCM {0:?} None Indirect (Cmd_load {0:?} [\"--ignore-interfaces\"])\n",
+        f.to_string_lossy()
+    );
+    let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
+    assert!(!out.contains("the options this load carries"), "{out}");
+    assert!(!out.contains("Checked"), "{out}");
+
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// An alternate main mode is not silently skipped: a caller that asked for

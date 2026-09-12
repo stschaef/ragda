@@ -26,7 +26,7 @@ agda-tc = { workspace = true, optional = true }
 # `--dump-tokens` succeeds on 4688 and `--dump-cst` on 4679, with no
 # unrecognised-option failures and no crashes.  The literate stage is
 # byte-exact against Agda 2.9.0 on all 708 `.lagda.md` files of `~/1lab`.
-default = ["lexer", "literate", "parser", "scope", "warnings", "pragma-options", "typecheck"]
+default = ["lexer", "literate", "parser", "scope", "warnings", "pragma-options", "typecheck", "interaction"]
 
 # `agda_syntax::parser::literate`.  Without it the literate stage handles only
 # non-literate `.agda` files (where it is the identity) and reports
@@ -77,6 +77,14 @@ pragma-options = ["dep:agda-driver", "parser"]
 # in `errorWarnings` (termination, coverage, confluence) are still missing, so
 # `Ok(())` from `check_decls` is not an accept.  See `src/typecheck.rs`.
 typecheck = ["dep:agda-tc", "scope"]
+
+# `agda_driver::interaction::agda_top`: the editor protocols, `--interaction`
+# (Emacs) and `--interaction-json`.  `Cmd_load` runs `src/pipeline.rs`, so this
+# is only as good as the front end behind it — and, because that front end has
+# no success arm, a load can only ever *reject* or say "cannot decide"; see
+# `src/interaction.rs`.  Without this feature both flags report
+# `unimplemented`, as `-I/--interactive` and `--emacs-mode` still do.
+interaction = ["dep:agda-driver"]
 
 # Turn on once `agda_driver::interaction::options` lands.  Without it the
 # option types come from the stand-in in `src/options.rs`.

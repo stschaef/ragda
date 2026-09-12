@@ -26,7 +26,10 @@
 //! producer (`Agda.Interaction.Highlighting.Generate`, which runs inside the
 //! type checker and is not ported), and porting a builder with no producer
 //! would be untestable dead weight.  [`HighlightingInfo::several`] and
-//! [`HighlightingInfo::merge`] give the same results.
+//! [`HighlightingInfo::merge`] go straight to the `RangeMap` representation
+//! instead, and reproduce `RangeMap`'s `insert` exactly -- including its
+//! refusal to coalesce abutting ranges with equal values, which is observable
+//! in the Emacs transcripts.
 
 use agda_syntax::abstract_syntax::name::KindOfName;
 use agda_syntax::common::aspect::{Induction, NameKind};
@@ -124,6 +127,126 @@ pub fn kind_of_name_to_name_kind(k: KindOfName) -> NameKind {
     }
 }
 
+/// `Agda.Utils.RangeMap.insert`: put `m` on every position of `r`, combining
+/// with whatever is there already.
+///
+/// Upstream's doc comment is load-bearing: *"No attempt is made to merge
+/// adjacent ranges with equal values."*  Two abutting ranges carrying the same
+/// [`Aspects`] stay two entries, and the Emacs encoder prints two annotations.
+///
+/// `flipped` is the difference between `insert (<>)` and `insert (flip (<>))`:
+/// the inserted value is `combine`'s first argument upstream, so the flag says
+/// whether the *inserted* value is the left operand of [`merge_aspects`].
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream recurses on the not-yet-inserted tail of `r`; here that is a
+/// `loop`, because the recursion depth is one step per overlapping entry and
+/// the number of entries is a function of the file being highlighted.
+fn insert_range(
+    f: &mut std::collections::BTreeMap<i64, (i64, Aspects)>,
+    mut r: Range,
+    m: &Aspects,
+    flipped: bool,
+) {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    let combine = |new: &Aspects, old: &Aspects| {
+        if flipped {
+            merge_aspects(old, new)
+        } else {
+            merge_aspects(new, old)
+        }
+    };
+
+    loop {
+        // `| null r = RangeMap f`
+        if r.to <= r.from {
+            return;
+        }
+
+        // `(smaller, equal, larger) = Map.splitLookup (from r) f`
+        if let Some((p, m_old)) = f.get(&r.from).cloned() {
+            match r.to.cmp(&p) {
+                // The range r matches exactly.
+                Equal => {
+                    f.insert(r.from, (p, combine(m, &m_old)));
+                    return;
+                }
+                // The range r is strictly shorter.
+                Less => {
+                    f.insert(r.from, (r.to, combine(m, &m_old)));
+                    f.insert(r.to, (p, m_old));
+                    return;
+                }
+                // The range r is strictly longer.  Continue with its tail.
+                Greater => {
+                    f.insert(r.from, (p, combine(m, &m_old)));
+                    r = Range { from: p, to: r.to };
+                    continue;
+                }
+            }
+        }
+
+        let overlap_left = f
+            .range(..r.from)
+            .next_back()
+            .map(|(k, v)| (*k, v.clone()))
+            .filter(|(_, (to, _))| r.from < *to);
+        let overlap_right = f
+            .range(r.from + 1..)
+            .next()
+            .map(|(k, _)| *k)
+            .filter(|p| *p < r.to);
+
+        match (overlap_left, overlap_right) {
+            // No overlap.
+            (None, None) => {
+                f.insert(r.from, (r.to, m.clone()));
+                return;
+            }
+            // Overlap on the right.  Continue with the tail.
+            (None, Some(p)) => {
+                f.insert(r.from, (p, m.clone()));
+                r = Range { from: p, to: r.to };
+                continue;
+            }
+            // Overlap on both sides.  Continue with the tail.
+            (Some((p1, (p2, m_old))), Some(p3)) => {
+                f.insert(p1, (r.from, m_old.clone()));
+                f.insert(r.from, (p2, combine(m, &m_old)));
+                // If the left range ends exactly where the right one starts
+                // there is no gap to fill.
+                if p2 != p3 {
+                    f.insert(p2, (p3, m.clone()));
+                }
+                r = Range { from: p3, to: r.to };
+                continue;
+            }
+            (Some((p1, (p2, m_old))), None) => {
+                f.insert(p1, (r.from, m_old.clone()));
+                match p2.cmp(&r.to) {
+                    // The left range ends before r.
+                    Less => {
+                        f.insert(r.from, (p2, combine(m, &m_old)));
+                        f.insert(p2, (r.to, m.clone()));
+                    }
+                    // The left range ends where r ends.
+                    Equal => {
+                        f.insert(r.from, (r.to, combine(m, &m_old)));
+                    }
+                    // The left range ends after r.
+                    Greater => {
+                        f.insert(r.from, (r.to, combine(m, &m_old)));
+                        f.insert(r.to, (p2, m_old));
+                    }
+                }
+                return;
+            }
+        }
+    }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Highlighting information                                                   */
 /* -------------------------------------------------------------------------- */
@@ -164,16 +287,20 @@ impl HighlightingInfo {
     }
 
     /// `singleton`: all the positions covered by `rs` get `m`.
+    ///
+    /// `Map.fromDistinctAscList [ (from r, to r :!: m) | r <- rs, not (null r) ]`
+    /// — one entry per range, *not* one per maximal run.  Two abutting ranges
+    /// with the same aspects stay two entries, because `RangeMap` never
+    /// coalesces; see [`HighlightingInfo::merge`].
     pub fn singleton(rs: &Ranges, m: Aspects) -> HighlightingInfo {
-        let mut info = HighlightingInfo::new();
-        for r in rs.as_slice() {
-            if r.to > r.from {
-                info = info.merge(&HighlightingInfo {
-                    entries: vec![(*r, m.clone())],
-                });
-            }
+        HighlightingInfo {
+            entries: rs
+                .as_slice()
+                .iter()
+                .filter(|r| r.to > r.from)
+                .map(|r| (*r, m.clone()))
+                .collect(),
         }
-        info
     }
 
     /// `several`: `mconcat . map (flip singleton m)`, with the *last* value
@@ -188,44 +315,45 @@ impl HighlightingInfo {
 
     /// The `Semigroup` instance: positions covered by both maps get the two
     /// aspects merged with [`merge_aspects`], left first.
+    ///
+    /// `Agda.Utils.RangeMap`'s
+    /// `f1 <> f2 | size f1 <= size f2 = foldr (uncurry $ insert (<>)) f2 (toList f1)`,
+    /// and the flipped combiner the other way round.  The size test is not a
+    /// micro-optimisation that can be dropped: it decides *which* map's range
+    /// boundaries survive, and the boundaries are observable, because
+    /// [`insert`](HighlightingInfo::insert_range) never coalesces two abutting
+    /// ranges even when their values are equal.  `test/interaction/`'s
+    /// `Token-highlighting-literate` is exactly that test — its golden
+    /// transcript has four consecutive `(background)` entries where a
+    /// coalescing merge produces one.
     pub fn merge(&self, other: &HighlightingInfo) -> HighlightingInfo {
-        // Work position-wise and re-group, which is `PositionMap`'s strategy
-        // upstream and is obviously correct; highlighting maps are built once
-        // per file, so the simple thing is the right thing here.
-        let mut positions: std::collections::BTreeMap<i64, Aspects> = std::collections::BTreeMap::new();
-        for (r, m) in &self.entries {
-            for p in r.to_positions() {
-                positions.insert(p, m.clone());
-            }
+        let (mut acc, insert, flipped) = if self.entries.len() <= other.entries.len() {
+            (other.to_map(), &self.entries, false)
+        } else {
+            (self.to_map(), &other.entries, true)
+        };
+        // `foldr`: the last piece is inserted first.  The pieces of one map
+        // are disjoint, so the order cannot change the result, but keeping it
+        // makes the two implementations diff.
+        for (r, m) in insert.iter().rev() {
+            insert_range(&mut acc, *r, m, flipped);
         }
-        for (r, m) in &other.entries {
-            for p in r.to_positions() {
-                match positions.entry(p) {
-                    std::collections::btree_map::Entry::Occupied(mut e) => {
-                        let merged = merge_aspects(e.get(), m);
-                        e.insert(merged);
-                    }
-                    std::collections::btree_map::Entry::Vacant(e) => {
-                        e.insert(m.clone());
-                    }
-                }
-            }
-        }
-        HighlightingInfo::from_positions(positions)
+        HighlightingInfo::from_map(acc)
     }
 
-    /// Group a position map into maximal runs of equal aspects.
-    fn from_positions(
-        positions: std::collections::BTreeMap<i64, Aspects>,
-    ) -> HighlightingInfo {
-        let mut entries: Vec<(Range, Aspects)> = Vec::new();
-        for (p, m) in positions {
-            match entries.last_mut() {
-                Some((r, m0)) if r.to == p && *m0 == m => r.to = p + 1,
-                _ => entries.push((Range { from: p, to: p + 1 }, m)),
-            }
+    /// The `Map Int (Int :!: Aspects)` `RangeMap` is a newtype over: start
+    /// position ↦ (end position, value).
+    fn to_map(&self) -> std::collections::BTreeMap<i64, (i64, Aspects)> {
+        self.entries
+            .iter()
+            .map(|(r, m)| (r.from, (r.to, m.clone())))
+            .collect()
+    }
+
+    fn from_map(m: std::collections::BTreeMap<i64, (i64, Aspects)>) -> HighlightingInfo {
+        HighlightingInfo {
+            entries: m.into_iter().map(|(f, (t, a))| (Range { from: f, to: t }, a)).collect(),
         }
-        HighlightingInfo { entries }
     }
 
     /// Build directly from non-overlapping, non-empty, ascending pairs.
@@ -266,14 +394,46 @@ mod tests {
         assert!(info.is_empty());
     }
 
+    /// `RangeMap.insert`: *"No attempt is made to merge adjacent ranges with
+    /// equal values."*  This is not an implementation detail — the Emacs
+    /// encoder prints one `'(from to (aspect) t)` per entry, so coalescing
+    /// here changes the transcript.  `test/interaction/Token-highlighting-literate`
+    /// is the case that catches it: four abutting `background` layers, four
+    /// annotations in the golden file.
     #[test]
-    fn merging_adjacent_equal_runs_coalesces_them() {
+    fn merging_adjacent_equal_runs_does_not_coalesce_them() {
         let a = HighlightingInfo::singleton(&ranges(&[(1, 3)]), aspects(Aspect::Keyword));
         let b = HighlightingInfo::singleton(&ranges(&[(3, 5)]), aspects(Aspect::Keyword));
         let m = a.merge(&b);
-        assert_eq!(m.to_list().len(), 1);
-        assert_eq!(m.to_list()[0].0, Range { from: 1, to: 5 });
+        assert_eq!(m.to_list().len(), 2);
+        assert_eq!(m.to_list()[0].0, Range { from: 1, to: 3 });
+        assert_eq!(m.to_list()[1].0, Range { from: 3, to: 5 });
         assert!(m.invariant());
+    }
+
+    /// Overlap on both sides, which is the arm of `insert` with the most
+    /// moving parts: `[1,10)` already carries `Keyword` in two abutting
+    /// pieces, and a `Comment` over `[2,8)` has to split both.
+    #[test]
+    fn an_insert_that_overlaps_on_both_sides_splits_at_every_boundary() {
+        let existing = HighlightingInfo::singleton(&ranges(&[(1, 5)]), aspects(Aspect::Keyword))
+            .merge(&HighlightingInfo::singleton(
+                &ranges(&[(5, 10)]),
+                aspects(Aspect::Keyword),
+            ));
+        let new = HighlightingInfo::singleton(&ranges(&[(2, 8)]), aspects(Aspect::Comment));
+        let m = existing.merge(&new);
+        assert!(m.invariant());
+        let bounds: Vec<(i64, i64)> = m.to_list().iter().map(|(r, _)| (r.from, r.to)).collect();
+        assert_eq!(bounds, vec![(1, 2), (2, 5), (5, 8), (8, 10)]);
+        // Every position of the original is still covered, and only the ones
+        // the new range touched gained the second aspect.
+        let others: Vec<bool> = m
+            .to_list()
+            .iter()
+            .map(|(_, a)| a.aspect == Some(Aspect::Comment) || a.aspect == Some(Aspect::Keyword))
+            .collect();
+        assert_eq!(others, vec![true, true, true, true]);
     }
 
     #[test]

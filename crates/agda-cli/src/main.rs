@@ -64,6 +64,8 @@ mod dump;
 mod exit_code;
 #[cfg(feature = "scope")]
 mod imports;
+#[cfg(feature = "interaction")]
+mod interaction;
 mod memory;
 mod options;
 mod pipeline;
@@ -190,6 +192,21 @@ fn run() -> i32 {
 
     // The editor protocols take over the process when asked for, whether or
     // not there is a file, exactly as `getInteractor` does.
+    //
+    // `--interaction` and `--interaction-json` are served by
+    // `agda_driver::interaction` (see [`interaction`]); `-I` and
+    // `--emacs-mode` are not, and say so.
+    #[cfg(feature = "interaction")]
+    if inv.agda.ghci_interaction || inv.agda.json_interaction {
+        // `args` goes along as well as `inv`: it is `optionsOnReload`, the
+        // baseline a `Cmd_load`'s own option list is layered on top of.
+        return interaction::run(
+            &program_name,
+            &args,
+            &inv,
+            inv.agda.json_interaction,
+        );
+    }
     if inv.agda.ghci_interaction
         || inv.agda.json_interaction
         || inv.agda.interactive
