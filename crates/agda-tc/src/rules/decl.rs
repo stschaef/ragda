@@ -1669,13 +1669,24 @@ fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<
 ///   `instFinal` rewrite of the record's telescope *and* instance search to
 ///   find the record value, and instance search is not ported.  Guessing the
 ///   instance argument would be a wrong accept.
+/// * A **record module** whose section this port stores short — see
+///   [`refuse_short_record_section`].
 /// * A copied name this build never defined ([`crate::monad::signature`]'s
-///   `copy_def`), a copied projection with parameters left over, and a copied
-///   `dataClause`/`recClause` — each is a `NotImplemented` at the point the
-///   information needed to do it right is missing.
+///   `copy_def`): the original's declaration was refused by some other rule,
+///   and a copy of nothing is a name with no definition.
 /// * `checkImportDirective`'s `open public in hard compile-time mode` check:
 ///   this build has no hard compile-time mode, so the guard has nothing to
 ///   test; `Erased` on the application is accepted and recorded, not acted on.
+///
+/// # Not reached at all: `open import M args`
+///
+/// Upstream's `ConcreteToAbstract` desugars `open import M es` into `import M
+/// as fresh` followed by `checkModuleMacro … (C.SectionApp … fresh es)`;
+/// `concrete_to_abstract::scope_check_import` drops `es` on the floor instead,
+/// so no `A.Apply` is ever produced for it.  That is a *scope-checker* gap and
+/// it is left open: of the 306 `test/{Succeed,Fail}` files whose `open import`
+/// is followed by something, every one is a `using`/`hiding`/`renaming`/
+/// `public`/`as` directive rather than a module argument.
 fn check_section_application(
     tc: &mut Tc<'_>,
     _erased: &Erased,
