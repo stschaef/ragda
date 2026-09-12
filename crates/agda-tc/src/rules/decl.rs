@@ -2300,6 +2300,7 @@ fn check_section_application(
             &hd,
             &arefs,
             fun_ty,
+            None,
         )? {
             Ok(st) => st,
             // Upstream's `Left _ -> __IMPOSSIBLE__`: "type cannot be blocked
