@@ -8,16 +8,16 @@ Work is on branch **`port/parser-reconciliation`**. `master` does not compile.
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2608 passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2612 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
 ## RESUME HERE — state at 2026-09-12, tip `4ece631`
 
 ```
-  Agda  scope   753 / 4375   (17.2%)
-  Mikan scope   740 / 4017   (18.4%)
-  workspace tests            2608 passing, 0 failing
+  Agda  scope   781 / 4375   (17.9%)
+  Mikan scope   768 / 4017   (19.1%)
+  workspace tests            2612 passing, 0 failing
   exit-0 on Fail             0 of 1849, BOTH sweeps
 ```
 
@@ -77,12 +77,12 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed        136 / 2002   (160 have a .warn golden; 5 matched it)
-  Fail           611 / 1850   (744 rejected, 133 with the wrong error)
-  interaction      6 /  523
-  TOTAL          753 / 4375   (17.2%)
+  Succeed        157 / 2002   (160 have a .warn golden; 6 matched it)
+  Fail           617 / 1850   (778 rejected, 161 with the wrong error)
+  interaction      7 /  523
+  TOTAL          781 / 4375   (17.9%)
 
-  Mikan scope    740 / 4017   (18.4%)  -- see "Scoped to Mikan" below
+  Mikan scope    768 / 4017   (19.1%)  -- see "Scoped to Mikan" below
 ```
 
 **Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
