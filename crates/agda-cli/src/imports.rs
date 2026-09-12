@@ -109,6 +109,33 @@ pub struct Imported {
     pub name: String,
     /// `TopLevelInfo::decls` from this module's own scope check.
     pub decls: Vec<a::Declaration>,
+    /// Why this module cannot be certified by this build, if it cannot.
+    ///
+    /// `None` is not "certified" — nothing here can certify anything — it is
+    /// "the *front end* left nothing outstanding about this module": its own
+    /// `{-# OPTIONS #-}` were read and obeyed, they are compatible with the
+    /// importing module's, its name matches its file, nothing precedes its
+    /// header, every declaration form in it is one
+    /// `crate::pipeline::certifiable_decl` handles, and the scope check it
+    /// went through raised no fatal warning.  The type-checking half is
+    /// [`crate::typecheck::check_cone`]'s, and the two are combined in
+    /// `verdict_in_cone`, which is the only reader that can revoke a
+    /// certificate.
+    ///
+    /// The other reader is `crate::pipeline::certifiable`, which turns a
+    /// `Some` into the `unimplemented` line a sweep sees.
+    pub refusal: Option<String>,
+    /// The options **this** module's declarations must be checked under.
+    ///
+    /// Upstream every module carries its own `PragmaOptions` and
+    /// `createInterface` runs `setOptionsFromSourcePragmas` over the module it
+    /// is about to check.  `crate::typecheck::check_cone_keeping_state` reads
+    /// this and sets it on the `TCState` for the span of this module's
+    /// `seed_decls`, which is the only thing that stops an imported
+    /// `{-# OPTIONS --safe #-}` module being checked without `--safe` — and
+    /// stops an importing file's `--type-in-type` leaking into an import that
+    /// never asked for it.
+    pub options: crate::pipeline::TcOptions,
     /// `hashText` of this module's own source, exactly as read.
     ///
     /// Recorded here rather than recomputed later because this is the only
@@ -150,6 +177,43 @@ pub struct FileImports {
     /// contributes its shared vertex exactly once and nothing is checked
     /// twice.
     imported: Vec<Imported>,
+    /// What [`FileImports::certifying`] was given, or `None` when the resolver
+    /// was built by [`FileImports::new`] as a plain locator.
+    ///
+    /// `None` is **fail-closed**: every module a `None` resolver loads is
+    /// refused, with the reason below.  `crate::iface::cone_is_current` builds
+    /// one that way on purpose — it only ever calls
+    /// [`locate_dotted`](Self::locate_dotted) — and a future caller that
+    /// forgets the context gets a refusal rather than a silent accept.
+    ///
+    /// Boxed because it is one allocation per run and the `Invocation` inside
+    /// it is much bigger than the rest of this struct put together.
+    certify: Option<Box<Certifying>>,
+}
+
+/// The importing module's side of the question "may this import be certified".
+///
+/// Both halves are the *importer's*, which is what makes the checks in
+/// [`FileImports::front_end`] the right ones: a module's own options are read
+/// from its own source, and the only thing that has to come from outside is
+/// what to compare them against.
+struct Certifying {
+    /// The **command line's** invocation, before
+    /// `crate::pipeline::file_options` folded the file-on-the-command-line's
+    /// own `{-# OPTIONS #-}` into it.
+    ///
+    /// That distinction is the whole point.  Upstream, `createInterface` runs
+    /// `setOptionsFromSourcePragmas` on top of `optPragmaOptions`, which is
+    /// the command line — an importing file's pragma does **not** apply to its
+    /// imports.  Seeding from the folded invocation instead would check an
+    /// import under options it never asked for, and `--safe` is the flag that
+    /// makes that observable.
+    inv: crate::options::Invocation,
+    /// The importing module's own options, as `checkPragmaOptions` left them:
+    /// the `current` argument of `Imports.hs`'s `checkOptionsCompatible`.
+    /// A type alias rather than a `#[cfg]` on this field, which PORTING.md
+    /// forbids; see [`crate::pipeline::ImporterOptions`].
+    importer: crate::pipeline::ImporterOptions,
 }
 
 impl FileImports {
@@ -186,7 +250,29 @@ impl FileImports {
             next_hash: 1,
             failures: Vec::new(),
             imported: Vec::new(),
+            certify: None,
         }
+    }
+
+    /// [`FileImports::new`], plus what it takes to decide whether a module it
+    /// loads could be certified.
+    ///
+    /// See [`Certifying`] for why `inv` must be the **command line's**
+    /// invocation and not the one `crate::pipeline::file_options` produced.
+    #[must_use]
+    pub fn certifying(
+        include_paths: &[PathBuf],
+        input: &Path,
+        module_name: &CQName,
+        inv: &crate::options::Invocation,
+        importer: crate::pipeline::ImporterOptions,
+    ) -> FileImports {
+        let mut f = FileImports::new(include_paths, input, module_name);
+        f.certify = Some(Box::new(Certifying {
+            inv: inv.clone(),
+            importer,
+        }));
+        f
     }
 
     /// Take the loaded modules' declarations, in dependency order.
@@ -266,18 +352,57 @@ impl FileImports {
         let m = module_parser(Lexer::new(src, &text, ParseFlags::DEFAULT))
             .map_err(|e| e.to_string())?;
 
+        // `setOptionsFromSourcePragmas`, and the rest of what `certifiable`
+        // asks of a file.  Run **before** the scope check, because the scope
+        // check branches on the options it produces.
+        let mut front = self.front_end(path, &m);
+
         let hash = ModuleNameHash(self.next_hash);
         self.next_hash += 1;
         self.loading.push(x.to_string());
         // `self` is the resolver for the nested check too, so `A` importing
         // `B` importing `C` works and shares one cache.  The borrow ends with
         // `sm`, before `loading` is popped.
-        let checked = {
+        let (checked, warnings) = {
             let mut sm = ScopeM::new(self);
             sm.supply = NameIdSupply::new(hash);
-            scope_check_module(&mut sm, &m)
+            // The same five `ScopeOptions` `crate::pipeline::scope_check` sets
+            // for the file on the command line, from **this** module's own
+            // options rather than from the default record.  Leaving them at
+            // the default was a real hole and not a tidiness one: with
+            // `safe_mode` false the nicifier's `unsafeDeclarationWarning`
+            // never fires, so an imported `{-# OPTIONS --safe #-}` module
+            // carrying a `{-# TERMINATING #-}` scope-checked clean here while
+            // `agda` rejects it.
+            sm.options.safe_mode = front.safe;
+            sm.options.builtin_module_with_safe_postulates =
+                crate::pipeline::builtin_module_with_safe_postulates(path);
+            sm.options.prop = front.prop;
+            sm.options.two_level = front.two_level;
+            sm.options.import_sorts = front.import_sorts;
+            let r = scope_check_module(&mut sm, &m);
+            let w = std::mem::take(&mut sm.warnings);
+            (r, w)
         };
         self.loading.pop();
+
+        // `getAllWarnings' ErrorWarnings` for an imported module.  Upstream
+        // this aborts the whole run; here it only revokes the certificate,
+        // which is the conservative direction and still rejects the importer
+        // (an uncertified cone is exit 86, not exit 0).  Without it, setting
+        // `safe_mode` above would have produced warnings that went nowhere:
+        // `load` used to drop `sm.warnings` on the floor.
+        if front.refusal.is_none() {
+            let fatal = crate::warnings::fatal(&warnings, &front.warning_options);
+            if let Some(w) = fatal.first() {
+                front.refusal = Some(format!(
+                    "its own scope check raised {}, which is in errorWarnings \
+                     ({} warning(s) in all)",
+                    w.name,
+                    fatal.len()
+                ));
+            }
+        }
 
         let info = checked.map_err(|e: ScopeError| e.to_string())?;
         let scope = info.scope;
@@ -311,9 +436,282 @@ impl FileImports {
             name: x.to_string(),
             decls: info.decls,
             source_hash: agda_utils::hash::hash_text(&text),
+            refusal: front.refusal,
+            options: front.options,
         });
         Ok(ImportedScope { name, modules })
     }
+}
+
+/// Everything reading one module's own `{-# OPTIONS #-}` decided about it.
+///
+/// Built by [`FileImports::front_end`] before the scope check, because four of
+/// the six fields are inputs to it.
+struct FrontEnd {
+    /// Why the module cannot be certified; see [`Imported::refusal`].
+    refusal: Option<String>,
+    /// Its own options, for [`Imported::options`].
+    options: crate::pipeline::TcOptions,
+    /// `ScopeOptions::safe_mode`.
+    safe: bool,
+    /// `ScopeOptions::prop`.
+    prop: bool,
+    /// `ScopeOptions::two_level`.
+    two_level: bool,
+    /// `ScopeOptions::import_sorts`.
+    import_sorts: bool,
+    /// What `crate::warnings::fatal` needs in order to say whether a warning
+    /// this module's scope check raised is in `errorWarnings`: its own
+    /// `--safe`, its own `-Werror` and its own `-W`s.
+    warning_options: crate::options::PragmaOptions,
+}
+
+impl FrontEnd {
+    /// A module nothing could be established about, with the reason.
+    ///
+    /// The options are the defaults, which is the only thing they can be when
+    /// reading them is what failed — and it does not matter, because a module
+    /// with a refusal cannot certify its importer whatever it is checked
+    /// under.
+    fn refused(why: String) -> FrontEnd {
+        FrontEnd {
+            refusal: Some(why),
+            options: Default::default(),
+            safe: false,
+            prop: false,
+            two_level: false,
+            import_sorts: true,
+            warning_options: crate::options::PragmaOptions::default(),
+        }
+    }
+}
+
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+impl FileImports {
+    /// `setOptionsFromSourcePragmas` plus `crate::pipeline::certifiable`, for
+    /// one module this resolver is about to load.
+    ///
+    /// The three things it establishes, in the order a refusal is reported:
+    ///
+    /// 1. the module's own `{-# OPTIONS #-}` parse, are recognised, and are
+    ///    every one of them obeyed by this build — the same two tests
+    ///    `certifiable` makes of the file on the command line, against this
+    ///    module's own pragma rather than that one's;
+    /// 2. they are compatible with the importing module's, which is
+    ///    `Imports.hs`'s `checkOptionsCompatible`;
+    /// 3. the module passes [`crate::pipeline::front_end_certifiable`]: its
+    ///    name matches its file, nothing precedes its header, and every
+    ///    declaration form in it is one this build handles completely.  This
+    ///    is the test that catches a `{-# REWRITE #-}` inside an import, which
+    ///    `concrete_to_abstract::scope_check_pragma` otherwise drops in
+    ///    silence.
+    fn front_end(&self, path: &Path, m: &agda_syntax::concrete::Module) -> FrontEnd {
+        let Some(ctx) = self.certify.as_deref() else {
+            return FrontEnd::refused(
+                "this resolver was built as a locator only, so nothing read \
+                 that module's OPTIONS pragma (crate::imports::FileImports::new)"
+                    .to_owned(),
+            );
+        };
+        let fo = match crate::pragma::read(&ctx.inv, m) {
+            Ok(fo) => fo,
+            // A pragma `agda` itself rejects.  Upstream this is exit 42 for
+            // the whole run; here it is a refusal, which still rejects the
+            // importer and does not risk claiming an error this build has not
+            // rendered in the imported module's range.
+            Err(d) => {
+                return FrontEnd::refused(format!(
+                    "its OPTIONS pragma is not one agda accepts: {d}"
+                ))
+            }
+        };
+        let mut out = FrontEnd {
+            refusal: None,
+            options: crate::typecheck::tc_pragma_options(&fo.pragma_options),
+            safe: fo.safe,
+            prop: fo.pragma_options.opt_prop(),
+            two_level: fo.pragma_options.opt_two_level(),
+            import_sorts: fo.pragma_options.opt_import_sorts(),
+            warning_options: crate::options::PragmaOptions {
+                verbose: Default::default(),
+                safe: fo.safe,
+                warn_to_error: fo.warn_to_error,
+                warning_words: fo.warning_words.clone(),
+            },
+        };
+        out.refusal = if !fo.dropped.is_empty() {
+            Some(format!(
+                "{} word(s) of its OPTIONS pragma(s) reached neither the option \
+                 record nor the unhonoured list: {}",
+                fo.dropped.len(),
+                fo.dropped.join(" ")
+            ))
+        } else if let Some(u) = fo.unhonoured.first() {
+            Some(format!(
+                "its OPTIONS pragma asks for {}, which is recorded as \
+                 unhonoured at the {} stage",
+                u.flag,
+                u.stage.name()
+            ))
+        } else if let Err(why) = options_compatible(&ctx.importer, &fo.pragma_options) {
+            Some(why)
+        } else {
+            crate::pipeline::front_end_certifiable(&path.display().to_string(), m).err()
+        };
+        out
+    }
+}
+
+#[cfg(not(all(feature = "pragma-options", feature = "typecheck")))]
+impl FileImports {
+    /// Without `pragma-options` there is nothing that could read a module's
+    /// `{-# OPTIONS #-}`, and without `typecheck` there is no certificate to
+    /// revoke.  Either way every import is refused, which is the same answer
+    /// this build gave before any of this existed.
+    fn front_end(&self, _path: &Path, _m: &agda_syntax::concrete::Module) -> FrontEnd {
+        FrontEnd::refused(
+            "this build has no pragma-options/typecheck feature, so nothing \
+             could read the imported module's OPTIONS pragma"
+                .to_owned(),
+        )
+    }
+}
+
+/// `Agda.Interaction.Imports.checkOptionsCompatible`, over
+/// `Agda.Interaction.Options.Base.infectiveCoinfectiveOptions`.
+///
+/// Upstream this raises `InfectiveImport` / `CoInfectiveImport`, both of which
+/// are in `errorWarnings`, so an incompatible import is a hard rejection
+/// there.  Here it is a refusal — exit 86 rather than exit 42 — for the reason
+/// every other refusal in this module is one: the message is not rendered
+/// against a golden, and a refusal rejects the importer just the same.
+///
+/// # What each kind means
+///
+/// * **coinfective**: if the *importing* module has it, every imported module
+///   must.  `--safe` is the archetype: a safe module may not be built out of
+///   unsafe ones.
+/// * **infective**: if an *imported* module has it, the importing module must.
+///   `--rewriting` is the archetype: a rewrite rule from an import is live in
+///   the importer whether it asked for one or not.
+///
+/// Both reduce to `Bool`'s own order, exactly as upstream writes them:
+/// coinfective is `current <= imported`, infective is `imported <= current`.
+///
+/// # Two rows that are not either
+///
+/// `--cubical=compatible` and `--cubical=no-glue` carry their own `icOptionOK`
+/// upstream, and both are transcribed rather than approximated.
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+fn options_compatible(
+    current: &agda_driver::interaction::options::PragmaOptions,
+    imported: &agda_driver::interaction::options::PragmaOptions,
+) -> Result<(), String> {
+    use agda_driver::interaction::options::{Cubical, PragmaOptions as P};
+
+    /// `icOptionOK` for a plain coinfective option.
+    fn coinfective(f: fn(&P) -> bool) -> impl Fn(&P, &P) -> bool {
+        move |current, imported| !f(current) || f(imported)
+    }
+    /// `icOptionOK` for a plain infective option.
+    fn infective(f: fn(&P) -> bool) -> impl Fn(&P, &P) -> bool {
+        move |current, imported| !f(imported) || f(current)
+    }
+
+    // One closure per row rather than a table of function pointers: the two
+    // special rows do not fit the shape, and a `Vec<Box<dyn Fn>>` to hold them
+    // all would allocate 24 times per import for a fold that is 24 `&&`s.
+    macro_rules! row {
+        ($ok:expr, $what:expr) => {
+            if !$ok(current, imported) {
+                return Err(format!(
+                    "its options are incompatible with this module's: {}",
+                    $what
+                ));
+            }
+        };
+    }
+
+    // `coinfectiveOption`: the imported module must have it if we do.
+    row!(coinfective(P::opt_safe), "--safe is not used by the import");
+    row!(
+        coinfective(P::opt_without_k),
+        "--without-K is not used by the import"
+    );
+    // `cubicalCompatible`, verbatim: one must use `--cubical=compatible` in
+    // the imported module if it is used in the current one, except if the
+    // current module also uses `--with-K` and not `--safe`, and the imported
+    // module uses `--with-K`.
+    row!(
+        |c: &P, i: &P| {
+            !c.opt_cubical_compatible()
+                || i.opt_cubical_compatible()
+                || (!i.opt_without_k() && !c.opt_without_k() && !c.opt_safe())
+        },
+        "--cubical=compatible is not used by the import"
+    );
+    row!(
+        coinfective(|o: &P| !o.opt_universe_polymorphism()),
+        "--no-universe-polymorphism is not used by the import"
+    );
+    row!(
+        coinfective(|o: &P| !o.opt_cumulativity()),
+        "--no-cumulativity is not used by the import"
+    );
+    row!(
+        coinfective(P::opt_level_universe),
+        "--level-universe is not used by the import"
+    );
+    // `infectiveOption`: we must have it if the imported module does.
+    row!(
+        infective(|o: &P| o.opt_cubical().is_some()),
+        "the import uses --cubical and this module does not"
+    );
+    // `cubicalWithoutGlue`: if this module uses cubical without glue, the
+    // imported modules cannot use glue.
+    row!(
+        |c: &P, i: &P| !matches!(
+            (c.opt_cubical(), i.opt_cubical()),
+            (Some(Cubical::CWithoutGlue), Some(Cubical::CFull))
+                | (Some(Cubical::CWithoutGlue), Some(Cubical::CErased))
+        ),
+        "this module is --cubical=no-glue and the import might contain glue"
+    );
+    row!(infective(P::opt_guarded), "the import uses --guarded");
+    row!(infective(P::opt_irrelevance), "the import uses --irrelevance");
+    row!(infective(P::opt_prop), "the import uses --prop");
+    row!(infective(P::opt_two_level), "the import uses --two-level");
+    row!(infective(P::opt_rewriting), "the import uses --rewriting");
+    row!(
+        infective(P::opt_local_rewriting),
+        "the import uses --local-rewriting"
+    );
+    row!(
+        infective(P::opt_sized_types),
+        "the import uses --sized-types"
+    );
+    row!(
+        infective(P::opt_guardedness),
+        "the import uses --guardedness"
+    );
+    row!(infective(P::opt_flat_split), "the import uses --flat-split");
+    row!(infective(P::opt_polarity), "the import uses --polarity");
+    row!(infective(P::opt_cohesion), "the import uses --cohesion");
+    row!(infective(P::opt_erasure), "the import uses --erasure");
+    row!(
+        infective(P::opt_erased_matches),
+        "the import uses --erased-matches"
+    );
+    row!(infective(P::opt_funext), "the import uses --erased-funext");
+    row!(infective(P::opt_propext), "the import uses --erased-propext");
+    // `optQuotients` has no accessor in `agda-driver`; the field is the whole
+    // of it (`WithDefault<bool, false>`), which is what an accessor would
+    // collapse.
+    row!(
+        infective(|o: &P| o.quotients.collapse()),
+        "the import uses --erased-quotients"
+    );
+    Ok(())
 }
 
 impl ImportResolver for FileImports {
