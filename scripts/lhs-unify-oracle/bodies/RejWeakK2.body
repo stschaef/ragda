@@ -1,0 +1,13 @@
+{- `test/Fail/WithoutK6.agda`: the same refusal at an equality defined with
+   *two* indices rather than one parameter and one index, so that a fix keyed
+   on "the constructor's parameters already cover the indices" does not pass.
+
+   Kept separate from `RejWeakK` because the two reach the refusal by different
+   routes -- this one through `Deletion`, that one through `Injectivity` -- and
+   a change that closes one route must not be read as having closed the
+   other. -}
+data _===_ {A : Set} : A -> A -> Set where
+  rfl : (x : A) -> x === x
+
+weak-K2 : {A : Set} {a b : A} (p q : a === b) (alpha beta : p === q) -> alpha === beta
+weak-K2 (rfl a) .(rfl a) (rfl .(rfl a)) (rfl .(rfl a)) = rfl (rfl (rfl a))

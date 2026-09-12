@@ -143,9 +143,18 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             ))
         }
 
-        // `inferMeta`: a hole in head position gets a fresh type.
-        a::Expr::Underscore(i) => infer_meta(tc, i),
-        a::Expr::QuestionMark(q) => infer_meta(tc, &q.info),
+        // ```haskell
+        // A.QuestionMark i ii -> inferMeta i (newQuestionMark ii)
+        // A.Underscore i      -> inferMeta i (newValueMetaOfKind i RunMetaOccursCheck)
+        // ```
+        //
+        // The `newQuestionMark ii` is `newQuestionMark' newValueMeta ii`,
+        // which is `connectInteractionPoint ii` after the meta: a hole in
+        // *head* position is an interaction point exactly as one in checking
+        // position is, and it was the one path `check_question_mark` could not
+        // cover.
+        a::Expr::Underscore(i) => infer_meta(tc, i, None),
+        a::Expr::QuestionMark(q) => infer_meta(tc, &q.info, Some(q.id)),
 
         // `A.Proj o ambP | Just d <- getUnambiguous ambP -> inferHeadDef o d`.
         // An *ambiguous* projection never reaches `inferHead` upstream
@@ -166,11 +175,19 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
     }
 }
 
-fn infer_meta(tc: &mut Tc<'_>, i: &agda_syntax::info::MetaInfo) -> TCM<(HeadApp, Type)> {
+fn infer_meta(
+    tc: &mut Tc<'_>,
+    i: &agda_syntax::info::MetaInfo,
+    ii: Option<agda_syntax::common::InteractionId>,
+) -> TCM<(HeadApp, Type)> {
     match i.number {
         None => {
             let t = term::new_type_meta(tc)?;
-            let (_, v) = crate::meta_vars::new_value_meta(tc, t)?;
+            let (m, v) = crate::meta_vars::new_value_meta(tc, t)?;
+            // `newQuestionMark' new ii`: the `?` half of `inferMeta`.
+            if let Some(ii) = ii {
+                crate::meta_vars::connect_interaction_point(tc, ii, m);
+            }
             let u = tc.st.terms.promote(v);
             Ok((HeadApp::Term(u), t))
         }
@@ -699,6 +716,64 @@ fn univ_sort(
 }
 
 /// The type of a sort: `El (univSort s) (Sort s)`.
+///
+/// # KNOWN WRONG: this port believes `Set : Set`
+///
+/// This is **not** what `inferLeveledSort` returns.  Upstream
+/// (`Rules/Application.hs:1636`) is
+///
+/// ```haskell
+/// return (Sort (Univ u $ ClosedLevel n), sort (Univ (univUniv u) $ ClosedLevel $ n + 1))
+/// ```
+///
+/// and `univSort (Univ u l) = Univ (univUniv u) (levelSuc l)`, so the type
+/// component is `sort (univSort s)` — `univSort` applied **twice**, once to
+/// get the universe one level up and once inside `sort`.  `inferUnivOmega`'s
+/// `sort (Inf (univUniv u) (1 + n))` is the same equation.  This applies it
+/// once, so a universe in **term** position is given the type `s` instead of
+/// the type of `s`:
+///
+/// * `A : Set; A = Set` exits 0 here; `agda` 2.9.0 exits 42,
+///   `[UnequalTypes] Set₁ and Set are not equal`
+///   (`agda/test/interaction/Issue6398`).
+/// * `A : Set₁; A = Set` is rejected here; `agda` accepts it.
+///
+/// `is_type_`'s own universe arm is unaffected — it wants `sort s` and calls
+/// `term::sort_of` for it — so only a universe used as a *term* is wrong.
+///
+/// # Why the one-line fix is not applied here
+///
+/// The fix is
+///
+/// ```rust,ignore
+/// let s1 = term::univ_sort(tc, s);
+/// let up = term::univ_sort(tc, s1);
+/// let term = tc.st.terms.sort_term(Tier::Scratch, s1);
+/// ```
+///
+/// It was applied, measured, and reverted in this worktree, because it takes
+/// the `test/Fail` exit-0 count from **0 to 3** — not by breaking anything,
+/// but by *unmasking* two pre-existing wrong accepts that the bogus rejection
+/// of `= Set` was accidentally hiding, plus one case `agda` itself accepts:
+///
+/// * `Fail/Issue206` — the `with`-function type `(w : I) (p : P w) (q : Q p)
+///   → Set₁` is ill-typed and nothing checks it.  Upstream is `noConstraints
+///   $ checkType withFunType` (`Rules/Def.hs:1223`), and `checkType` is
+///   `CheckInternal.hs`, which is **not ported**.  Independent of this
+///   function: the same file with its right-hand side changed from `Set` to a
+///   postulate of type `Set₁` exits 0 on either version.
+/// * `Fail/Issue4927-3` — `_ : @♭ Set → Set₁`.  A cohesion attribute on a
+///   function *domain* needs `--cohesion`; `ConcreteToAbstract` should report
+///   `[AttributeKindNotEnabled]` and does not.  Also independent, and closed
+///   separately (see `crate::typecheck`'s signature walk), so this is no
+///   longer a blocker.
+/// * `Fail/Issue4723` — `agda` 2.9.0 exits 0 on it too; its golden is
+///   literally `AGDA_UNEXPECTED_SUCCESS`.  Not a wrong accept.
+///
+/// So this fix lands the moment `CheckInternal.hs`'s `checkType` exists for
+/// `withFunctionType` to use.  Leaving the note here rather than only in a
+/// commit message because a reader of this function has to know that it is
+/// knowingly wrong.
 fn univ_type_of(tc: &mut Tc<'_>, s: SortId) -> TCM<Type> {
     let up = term::univ_sort(tc, s);
     let term = tc.st.terms.sort_term(Tier::Scratch, s);

@@ -734,7 +734,12 @@ fn typecheck(
 ) -> Outcome {
     use crate::typecheck::Verdict;
     let (verdict, cone_state) =
-        crate::typecheck::check_cone_keeping_state(&c.imported, &c.info.decls, opts);
+        crate::typecheck::check_cone_keeping_state(
+            &c.imported,
+            &c.info.decls,
+            &c.interaction_points,
+            opts,
+        );
     match verdict {
         Verdict::Error {
             name,
@@ -1055,6 +1060,16 @@ pub struct Checked {
     /// Modules an `import` named that the resolver could not find.  Non-empty
     /// means this scope check was done against an incomplete scope.
     pub unresolved_imports: Vec<agda_syntax::concrete::name::QName>,
+    /// `stInteractionPoints`: the range of every `?` the scope checker met,
+    /// indexed by `InteractionId`.
+    ///
+    /// Handed to the type checker before this module's own declarations are
+    /// checked; see `crate::typecheck::check_cone_keeping_state` and
+    /// `agda_tc::meta_vars::register_interaction_points`.  Non-empty is a
+    /// statement about the **file** rather than about the checker — it is
+    /// derived from the parse tree, so a hole in a declaration the elaborator
+    /// never reaches is in here too.
+    pub interaction_points: Vec<agda_syntax::position::Range>,
     /// `(module name, why)` for every load [`crate::imports`] gave up on,
     /// including ones a *transitively* imported module asked for.  A superset
     /// of `unresolved_imports`, which names only this file's own imports.
@@ -1127,6 +1142,14 @@ fn scope_check(
     let result = scope_check_module(&mut sm, m);
     let unresolved = std::mem::take(&mut sm.unresolved_imports);
     let warnings = std::mem::take(&mut sm.warnings);
+    // `stInteractionPoints` after `toAbstract (TopLevel …)`.  Taken even when
+    // the scope check *failed*: the points are only ever used to refuse, and a
+    // failed scope check does not produce a `Checked` anyway.
+    let interaction_points: Vec<agda_syntax::position::Range> = sm
+        .interaction_points
+        .iter()
+        .map(|ip| ip.range.clone())
+        .collect();
     drop(sm);
     let failures = std::mem::take(&mut imports.failures);
     let imported = imports.take_imported();
@@ -1155,6 +1178,7 @@ fn scope_check(
             unresolved_imports: unresolved,
             import_failures: failures,
             imported,
+            interaction_points,
         }),
         // Not a gap in the port: this file really is ill-scoped.
         Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
@@ -2443,13 +2467,42 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //                 --no-sized-types --no-guardedness --no-irrelevance
         //                 --level-universe #-}
         //
-        // `importPrimitives` probes for `Agda.Primitive` on **every** file, and
-        // that line put on any other module is exit 86 here —
+        // That line put on any other module is exit 86 here —
         // "--cubical-compatible … the option is accepted and recorded but the
         // scope checker is not wired up yet".  So `Agda.Primitive` is not
-        // certifiable by this build's own standard, it is in every file's cone,
-        // and honouring the refusal takes the `Succeed` exit-0 row from **144
-        // to 0**.  Measured on the full sweep, both ways, at this tip.
+        // certifiable by this build's own standard, and honouring the refusal
+        // takes the `Succeed` exit-0 row from **144 to 0**.  Measured on the
+        // full sweep, both ways, at an earlier tip.
+        //
+        // # Two claims this note used to make, corrected by measurement
+        //
+        // It said `importPrimitives` probes for `Agda.Primitive` on **every**
+        // file, so it is in every file's cone.  True upstream; **false here**.
+        // An import-free module exits 0 with `lib/prim` on `-i` *and* with
+        // `Agda_datadir` set — this build has no `importPrimitiveModules`, so
+        // `Agda.Primitive` is loaded only when something actually imports it.
+        // The 144 therefore do not rest on the probe being skipped; they rest
+        // on the files having no imports at all.  The obligation is unchanged,
+        // but its mechanism is the `D::Import` arm alone.
+        //
+        // It also said `--cubical-compatible` is **the only flag on that line
+        // this build refuses**.  There are five.  Feeding each option of that
+        // header to this binary on an otherwise empty module:
+        //
+        //     --cubical-compatible   exit 86 (scope-check)
+        //     --safe                 exit 86 (typecheck)
+        //     --no-import-sorts      exit 86 (scope-check)
+        //     --no-sized-types       exit 0
+        //     --no-guardedness       exit 0
+        //     --no-irrelevance       exit 86 (typecheck)
+        //     --level-universe       exit 86 (typecheck)
+        //
+        // and none of the five is a formality: `--safe`, `--no-irrelevance`
+        // and `--level-universe` each make `agda` stricter, so ignoring one is
+        // a wrong accept, and `--no-import-sorts` is precisely what stops
+        // `Agda.Primitive` importing its own sorts.  Step 1 below is five
+        // porting jobs, not one, and a session that plans around the old
+        // sentence will plan a fifth of the work.
         //
         // That is the arm working as designed, and the number to chase is the
         // hole rather than the arm: the 144 rest on nothing ever having looked
@@ -2459,9 +2512,15 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //
         // What would discharge it, in this order:
         //
-        // 1. `--cubical-compatible` wired up far enough that `Agda.Primitive`
-        //    can be run under its own header — it is the only flag on that
-        //    line this build refuses;
+        // 1. all five of the refused flags above wired up far enough that
+        //    `Agda.Primitive` can be run under its own header.  For
+        //    `--cubical-compatible` the index-unification half is done — as of
+        //    `rules::lhs::unify::KRule` the unifier *reads* the option and
+        //    applies both of upstream's `--without-K` gates, where it used to
+        //    apply only `Deletion` — and what is left there is
+        //    `TermCheck.hs`'s `setResultMask` / `argumentMasksForPath`, which
+        //    `TerminationPolicy::unreadable` already refuses on independently
+        //    and per mutual block.  The other four have not been started;
         // 2. `load` running `crate::pragma::read` over the module it is about
         //    to check, and checking it under those options.  Upstream checks
         //    every module with its own and adds `Imports.hs`'s

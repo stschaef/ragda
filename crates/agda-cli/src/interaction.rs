@@ -18,7 +18,7 @@
 //! | `Failed { text }` | `Rejected` | Agda's own diagnostic in `*Error*` |
 //! | `Unsupported { stage, detail }` | `Undecided` | "not implemented in this port", naming the stage |
 //! | `Ok { .. }` and the file has no hole | `Checked` | `(agda2-status-action "Checked")`, `*All Done*`, `'()` |
-//! | `Ok { .. }` and the file has a hole | `Undecided` | "this port does not register interaction points" |
+//! | the file has a hole | `Undecided` | a hole makes the verdict `Unsupported` (`checkSolvedMetas`), so this is the row above |
 //!
 //! The last two rows are one decision, and the decision is about **two
 //! different claims**.
@@ -34,23 +34,26 @@
 //! cannot refuse one it would.
 //!
 //! `((last . 1) . (agda2-goals-action '()))` is a claim about the *file's
-//! holes*, and the certificate is not evidence for it.  This port does not
-//! register interaction points during type checking at all
-//! (`setInteractionPoint` is unported), so a goal list taken from the checker
-//! would be empty because nothing looked.  The certificate's
-//! `checkSolvedMetas` row does insist every meta is solved — but a checker
-//! that never *made* a meta for `{!!}` passes that row vacuously, which is
-//! exactly what this one does today (`rules::term::check_meta` creates a plain
-//! meta for `a::Expr::QuestionMark` and never connects an `InteractionId` to
-//! it), so five files in `agda/test/interaction` type check clean here and are
-//! rejected `[UnsolvedInteractionMetas]` by `agda` 2.9.0.
+//! holes*, and the certificate is now evidence for one half of it.
 //!
-//! So the empty goal list is licensed by the *source text* instead:
-//! [`no_interaction_points`] refuses unless the file contains neither `?` nor
-//! `{!`, the only two spellings of a hole in `Agda.Syntax.Parser.Lexer`.  That
-//! is a proof about the file, it is independent of the checker, and it is
-//! conservative — it over-refuses on a `?` in a comment and can never
-//! under-refuse.
+//! Interaction points **are** registered: the scope checker allocates an
+//! `InteractionId` per `?` (`ScopeM::register_interaction_point`), the driver
+//! replays them into the type checker before it checks the module
+//! (`agda_tc::meta_vars::register_interaction_points`),
+//! `rules::term::check_question_mark` connects each one to its metavariable,
+//! and the certificate's `checkSolvedMetas` row refuses the module if any
+//! point is left unsolved — which, in a batch run, is every point, because
+//! that is exactly what `getUnsolvedInteractionMetas` reports and why `agda`
+//! 2.9.0 exits 42 on a file with a hole in it.  So a `Checked` verdict now
+//! *implies* the file has no holes, and the empty goal list follows from it.
+//!
+//! [`no_interaction_points`] is nevertheless still consulted, and still
+//! refuses unless the file contains neither `?` nor `{!`, the only two
+//! spellings of a hole in `Agda.Syntax.Parser.Lexer`.  It is kept because it
+//! is a proof about the *file* rather than about the checker: it is
+//! independent of every line above, it over-refuses on a `?` in a comment, and
+//! it can never under-refuse.  Two independent reasons to say `'()` are worth
+//! more than one, and this one costs a `String::find`.
 //!
 //! # Why this does not use `typecheck::check_keeping_state`
 //!
@@ -205,10 +208,9 @@ fn no_interaction_points(file: &str) -> Result<(), String> {
     };
     if let Some(what) = hole_marker(&text) {
         return Err(format!(
-            "the module type checked, but this port does not register \
-             interaction points (Agda.TypeChecking.Monad.MetaVars' \
-             setInteractionPoint is not ported), and the file contains `{what}`, \
-             so the goal list would be empty because nothing looked"
+            "the module type checked, but the file contains `{what}` and this \
+             port registers and counts interaction points without enumerating \
+             them, so it cannot say what the goal list is"
         ));
     }
     Ok(())
