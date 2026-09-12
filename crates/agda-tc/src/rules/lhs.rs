@@ -1331,6 +1331,7 @@ fn check_parameters(
 fn try_proj(
     tc: &mut Tc<'_>,
     fs: &[agda_syntax::common::Arg<QNameId>],
+    r: QNameId,
     vs: &[(crate::syntax_internal::ArgInfoId, TermId)],
     h: Option<agda_syntax::common::Hiding>,
     d0: QNameId,
@@ -1401,9 +1402,10 @@ fn try_proj(
             );
         }
     }
-    // Issue #1976.
-    let r_of_target = qr;
-    let _ = r_of_target;
+    // Issue #1976: check the parameters.  Inside `tryProj`, so that a
+    // candidate this rejects is discarded rather than failing the whole
+    // disambiguation.
+    check_parameters(tc, qr, r, vs)?;
     let args: Vec<TermId> = vs.iter().map(|(_, t)| *t).collect();
     let pty = crate::telescope::pi_apply_m(tc, dty, &args)?;
     let Some(pty) = pty else {
@@ -1465,27 +1467,8 @@ fn disambiguate_projection(
     let mut first_err: Option<TCErr> = None;
     for q in amb.get_ambiguous().iter() {
         let d0 = tc.st.terms.intern_qname(q.clone());
-        match try_soft(tc, |tc| try_proj(tc, &fs, &vs, h, d0)) {
+        match try_soft(tc, |tc| try_proj(tc, &fs, r, &vs, h, d0)) {
             Ok(hit) => {
-                // Issue #1976: the parameters of the projection's record type
-                // and of the target's must agree.  Run *after* the candidate
-                // is otherwise accepted, as upstream's `tryProj` does, so that
-                // a candidate rejected for a different reason does not leave
-                // a constraint behind.
-                let qr = {
-                    let def = tc
-                        .st
-                        .def_id(d0)
-                        .and_then(|i| tc.st.definition(i))
-                        .expect("try_proj found it");
-                    match &def.the_def {
-                        Defn::Function(fd) => {
-                            fd.projection.as_ref().expect("try_proj found it").from_type
-                        }
-                        _ => unreachable!("try_proj required a Function"),
-                    }
-                };
-                check_parameters(tc, qr, r, &vs)?;
                 if !hits.iter().any(|(x, _, _, _)| *x == hit.0) {
                     hits.push(hit);
                 }
