@@ -93,7 +93,7 @@
 # **does a `--cubical` file containing a function reach exit 0?**  Read the two
 # columns together or not at all.
 #
-# Two `Acc*` rows are OVER-REJECT for reasons outside the masks, and are kept
+# Three `Acc*` rows are OVER-REJECT for reasons outside the masks, and are kept
 # so that the reason is written down rather than rediscovered:
 #
 #   * `AccNooWithK` — the unsolved sort metas described above.
@@ -103,6 +103,11 @@
 #     job in the suite is to be the row that would catch an `isDataOrRecord`
 #     which looked only for `Datatype` and not `Record`; it will start doing
 #     that job when the LHS gap closes.
+#   * `AccRecordTelCycle` — the one row about `terSetTarget` rather than the
+#     masks.  It is a deliberate refusal, added with this suite, closing a
+#     *missing call*: without `termFunction` this port never sets
+#     `TargetRecord`, so `termRecTel` never runs and a record's field-telescope
+#     calls are absent from the graph.  Read its header.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/term-mask-oracle/cases"

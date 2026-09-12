@@ -246,6 +246,20 @@ pub struct TerM<'a, 'tc> {
     /// Every reason the analysis is not complete.  Append-only; read back with
     /// [`TerM::incompleteness`].
     incomplete: Vec<super::term_check::Incompleteness>,
+    /// Records whose field telescope would have contributed calls, and whose
+    /// calls were therefore dropped by `termDef`'s `isRecord_ &&
+    /// notTargetRecord` arm.
+    ///
+    /// Not an [`super::term_check::Incompleteness`] on its own, because a
+    /// missing *outgoing* edge from a node nothing calls cannot close a cycle,
+    /// and in a `mutual data E / record F` block — the common shape — nothing
+    /// calls `F`, because a `Datatype` contributes no calls either.  So the
+    /// list is collected here and
+    /// [`term_mutual`](super::term_check::term_mutual) turns an entry into an
+    /// incompleteness only when the record's node is a *target* in the graph
+    /// that was built.  Writer: `term_def`.  Reader: `term_mutual`, through
+    /// [`TerM::take_skipped_records`].
+    skipped_records: Vec<QNameId>,
 }
 
 impl<'a, 'tc> TerM<'a, 'tc> {
@@ -254,7 +268,39 @@ impl<'a, 'tc> TerM<'a, 'tc> {
             tc,
             env,
             incomplete: Vec::new(),
+            skipped_records: Vec::new(),
         }
+    }
+
+    /// Record that a record's field-telescope calls were dropped; see
+    /// [`Self::skipped_records`].
+    pub(super) fn skip_record(&mut self, q: QNameId) {
+        self.skipped_records.push(q);
+    }
+
+    /// Take the skipped-record list, leaving it empty.
+    pub(super) fn take_skipped_records(&mut self) -> Vec<QNameId> {
+        std::mem::take(&mut self.skipped_records)
+    }
+
+    /// Run an extraction whose *result* is used but whose calls are thrown
+    /// away, without letting it record incompleteness.
+    ///
+    /// There is exactly one caller — `term_def`'s probe of a skipped record's
+    /// field telescope — and it needs this because [`TerM::give_up`] is
+    /// unconditional: `extract` records an `UnsolvedMeta` for every meta it
+    /// meets, and a probe whose answer is discarded must not make the *block*
+    /// undecidable through a meta in a telescope the analysis never looked at.
+    ///
+    /// Measured, and it is not a hypothetical: without this, a `record Prod (A
+    /// B : Set)` with no recursion at all took `Succeed/IrrelevantApplication`
+    /// from exit 0 to exit 86, because the probe met a sort meta.  A
+    /// save/restore rather than a flag, so that there is no state to leave set.
+    pub(super) fn probe<R>(&mut self, k: impl FnOnce(&mut Self) -> R) -> R {
+        let saved = std::mem::take(&mut self.incomplete);
+        let r = k(self);
+        self.incomplete = saved;
+        r
     }
 
     /// Record that the analysis met something it cannot account for.

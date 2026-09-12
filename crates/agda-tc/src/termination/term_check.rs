@@ -842,7 +842,7 @@ pub fn term_mutual(
             ..TerEnv::new(first, policy.cut_off)
         };
 
-        let (calls, mut inc) = {
+        let (calls, mut inc, skipped) = {
             let mut m = TerM::new(tc, env);
             // `collect = forM' allNames termDef`.
             let mut calls = Calls::default();
@@ -851,9 +851,48 @@ pub fn term_mutual(
                 calls = calls.union(c);
             }
             let inc = m.take_incompleteness();
-            (calls, inc)
+            let skipped = m.take_skipped_records();
+            (calls, inc, skipped)
         };
         incomplete.append(&mut inc);
+
+        // The reader of [`TerM::skip_record`].  A record whose field telescope
+        // would have called into the block had its calls dropped by
+        // `term_def`'s `isRecord_ && notTargetRecord` arm — see the long
+        // comment there.  That is a *missing edge out of* the record's node,
+        // and a missing outgoing edge can only close a cycle if something
+        // reaches that node in the first place.  So it is an incompleteness
+        // exactly when the node is a target in the graph that was built.
+        //
+        // Necessary, not sufficient: an incoming call does not prove the
+        // missing edge would have closed a cycle.  That is the right way
+        // round — the test over-triggers rather than under-triggers, and an
+        // over-trigger is exit 86.
+        if !skipped.is_empty() {
+            let targets = calls.target_nodes();
+            for q in skipped {
+                let called = nodes
+                    .name_to_projs
+                    .get(&q)
+                    .map(|paths| {
+                        paths.iter().any(|p| {
+                            nodes.node(q, p).is_some_and(|n| targets.contains(&n))
+                        })
+                    })
+                    // No entry at all: cannot rule the cycle out, so do not.
+                    .unwrap_or(true);
+                if called {
+                    incomplete.push(Incompleteness::Unported(
+                        "a record in a cyclic mutual block whose field telescope \
+                         calls into that block, and which the block calls back: \
+                         upstream termination-checks the telescope under \
+                         termFunction's TargetRecord (TermCheck.hs:391-400, \
+                         491-494), and this port never calls terSetTarget, so \
+                         termRecTel's calls are missing from the graph",
+                    ));
+                }
+            }
+        }
 
         // `runTerminationCheck Nothing collect`.
         let r = run_termination_check(policy, &calls);
@@ -1002,11 +1041,98 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
         return Calls::default();
     };
 
-    // "Skip calls to record types unless we are checking a record type in the
-    // first place."
+    // ```haskell
+    // let isRecord_ = case theDef def of { Record{} -> True; _ -> False }
+    // let notTargetRecord = terGetTarget <&> \case
+    //       TargetRecord -> False
+    //       _            -> True
+    // ifM (pure isRecord_ `and2M` notTargetRecord) mempty {-else-} $ do …
+    // ```
+    //
+    // # Why the skip records an incompleteness here and not upstream
+    //
+    // Upstream reaches this arm with a *target that was set*.  `termMutual`
+    // dispatches on `existsM allNames (usesCopatterns q `or2M` isRecord q)`:
+    // when the SCC contains a record or a copattern definition it runs the
+    // **new** check, `forM' allNames termFunction`, and `termFunction`
+    // (`TermCheck.hs:391-400`) sets `TargetRecord` for a record.  So upstream
+    // does extract a record's field telescope — under that record's own
+    // `termFunction` — and skips it only under the *other* members'.
+    //
+    // This port implements only `termMutual'`, the old check, where the target
+    // is `TargetOther` for the whole block.  So this arm fires for **every**
+    // record, always, and [`term_rec_tel`] — upstream's `termRecTel`, which
+    // treats `record R pars : Set where field tel` as `R pars = tel` — has
+    // never once run.  Those are *missing calls*, and a missing call is the
+    // direction that turns a non-terminating program into `Terminates`; see
+    // this module's header, rule 2.
+    //
+    // # What is done about it, and why not more
+    //
+    // The skip is only a *missing call* when [`term_rec_tel`] would have
+    // produced one.  Most records in a cyclic SCC have field types that
+    // mention nothing else in the block — they are dragged into it by a `data`
+    // sibling — and refusing those would be paying for a hole that is not
+    // there.  Measured: refusing every record in a cyclic SCC takes the
+    // `Succeed` exit-0 row from 168 to 153 and `Fail`'s rejections from 785 to
+    // 745.
+    //
+    // So the telescope *is* extracted, and **only the emptiness of the result
+    // is used**: non-empty means calls really are missing, and the record's
+    // name goes on [`TerM::skip_record`]'s list.  It becomes an
+    // `Incompleteness` in [`term_mutual`] only if the record's node is also a
+    // *target* in the graph that got built — a missing outgoing edge from a
+    // node nothing calls cannot close a cycle, and in the common shape
+    //
+    // ```agda
+    // mutual
+    //   data E : Set where e : F -> E
+    //   record F : Set where field f : E
+    // ```
+    //
+    // nothing calls `F`, because `termDef` gives a `Datatype` no calls either.
+    // Measured, on `~/agda/test`: refusing every record in a cyclic SCC costs
+    // 15 `Succeed` exit-0 cases and 40 `Fail` rejections; refusing only those
+    // whose telescope calls costs 11 and 37; refusing only those that are also
+    // called costs nothing.
+    //
+    // The calls themselves are deliberately **thrown away** rather than unioned
+    // in.  Adding them would reject more, which is the safe direction for the
+    // *edges* — but their matrix *entries* come from [`term_rec_tel`]'s de
+    // Bruijn arithmetic, whose own doc says that getting it backwards "would
+    // silently put each parameter in the wrong column of the call matrix, and
+    // the criterion reads the diagonal".  A wrong `Decr 1` on a diagonal is an
+    // acceptance.  Whether the call set is *empty* does not depend on that
+    // arithmetic; every entry in it does.  So the predicate is used and the
+    // payload is not, which is the most that can honestly be got out of a
+    // function which, until this line, had never run at all.
+    //
+    // Porting `terSetTarget` plus `termFunction` and `termMutual`'s dispatch is
+    // what turns this back into a verdict.
     let is_record_ = matches!(defn, Defn::Record(_));
     let not_target_record = !matches!(m.target(), Target::TargetRecord);
     if is_record_ && not_target_record {
+        if let Defn::Record(r) = &defn {
+            let n_fields = r.fields.len();
+            let tel = r.tel.clone();
+            // `Null`'s `is_null`, not "has no edges": an edge with no call
+            // matrix on it is not a call.
+            //
+            // Inside [`TerM::probe`], because `extract` records an
+            // `UnsolvedMeta` for every meta it meets and this probe's answer is
+            // discarded — letting it make the *block* undecidable through a
+            // meta in a telescope the analysis never consults is how a
+            // `record Prod (A B : Set)` with no recursion in it at all went
+            // from exit 0 to exit 86.
+            let would_have_called = m.probe(|m| {
+                !agda_utils::Null::is_null(
+                    &m.set_current(name, |m| term_rec_tel(m, nodes, &tel, n_fields)),
+                )
+            });
+            if would_have_called {
+                m.skip_record(name);
+            }
+        }
         return Calls::default();
     }
 
