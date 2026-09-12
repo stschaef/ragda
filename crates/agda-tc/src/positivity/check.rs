@@ -581,6 +581,66 @@ pub fn check_strictly_positive(
         .collect())
 }
 
+/// `getDefArity` (`TypeChecking/Positivity.hs:220`).
+///
+/// ```haskell
+/// getDefArity def = do
+///   let go a n = (unEl <$> reduce a) >>= \case
+///         Pi a b -> underAbsReduceM a b \b -> go b (n + 1)
+///         _      -> pure n
+///   n <- liftReduce (go (defType def) 0)
+///   pure $! n - projectionArgs def
+/// ```
+///
+/// # Why the `reduce` is load-bearing
+///
+/// A `telView`-style peel that does *not* reduce stops at the first `Pi` whose
+/// codomain is a defined name, and therefore **undercounts the arity**.
+/// Measured on `test/Fail/Issue7669Unify`:
+///
+/// ```agda
+/// FUN : Set₁
+/// FUN = Set → Set
+/// ConstA : Unit → FUN
+/// ```
+///
+/// `ConstA` has arity 2 — `agda` gives it `defArgOccurrences = [Mixed, Unused]`
+/// and hence polarity `[Invariant, Nonvariant]` — but an unreducing peel sees
+/// one `Pi` and stops, so the `Unused` second argument is never even asked
+/// about.  A missing `Unused` is a missing `Nonvariant`, and a missing
+/// `Nonvariant` is an argument that gets unified instead of skipped; see
+/// [`crate::polarity`].
+///
+/// `projection_args` is upstream's `projectionArgs def`, subtracted by the
+/// caller's own `droppedPars`-shaped bookkeeping.
+pub fn def_arity(
+    tc: &mut Tc<'_>,
+    ty: crate::syntax_internal::Type,
+    projection_args: u32,
+) -> TCM<u32> {
+    let mut t = ty;
+    let mut n: u32 = 0;
+    // `underAbsReduceM a b`: the codomain of an `Abs` is reduced *under* the
+    // binder, so the context has to grow with it or a `Var` in it indexes past
+    // the end of the one we have.
+    let mut under = Telescope { entries: Vec::new() };
+    loop {
+        let red = tc.add_context_tele(&under, |tc| crate::reduce::reduce(tc, t.term))?;
+        let Term::Pi(dom, cod) = tc.st.terms.term(red) else {
+            break;
+        };
+        n = n.saturating_add(1);
+        if cod.is_no_abs() {
+            // `NoAbs`: the body already lives in the current context.
+            t = cod.body;
+        } else {
+            under.extend(cod.name, dom);
+            t = cod.body;
+        }
+    }
+    Ok(n.saturating_sub(projection_args))
+}
+
 /// The argument occurrences upstream would write into
 /// `Definition::arg_occurrences`.
 ///

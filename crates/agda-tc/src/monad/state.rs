@@ -221,6 +221,10 @@ pub enum DefnPatch {
     /// `defArgOccurrences`, written by `setArgOccurrences` at the end of
     /// `checkStrictlyPositive`.
     DefArgOccurrences(Vec<Occurrence>),
+    /// `defPolarity`, written by `setPolarity` in
+    /// [`crate::polarity::compute_polarity`], which runs immediately after
+    /// `checkStrictlyPositive` on the same mutual block.
+    DefPolarity(Box<[Polarity]>),
 }
 
 #[derive(Clone, Debug)]
@@ -2164,6 +2168,7 @@ impl TCState {
             (DefnPatch::DefArgOccurrences(_), _) => {
                 DefnPatch::DefArgOccurrences(def.arg_occurrences.clone())
             }
+            (DefnPatch::DefPolarity(_), _) => DefnPatch::DefPolarity(def.polarity.clone()),
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }
@@ -2185,6 +2190,7 @@ impl TCState {
             (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,
             (DefnPatch::DefBlocked(v), _) => def.blocked = v,
             (DefnPatch::DefArgOccurrences(v), _) => def.arg_occurrences = v,
+            (DefnPatch::DefPolarity(v), _) => def.polarity = v,
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }

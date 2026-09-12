@@ -21,6 +21,7 @@ pub mod free;
 pub mod meta_vars;
 pub mod monad;
 pub mod patterns;
+pub mod polarity;
 pub mod positivity;
 pub mod pretty;
 pub mod reduce;

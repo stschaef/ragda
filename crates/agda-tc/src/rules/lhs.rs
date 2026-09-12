@@ -295,26 +295,23 @@ fn bare(n: &NamedName) -> agda_utils::Symbol {
 /// # Deviation from the Haskell original: which name
 ///
 /// Upstream compares against `bareNameWithDefault "_" dom`, i.e. the `Dom`'s
-/// `domName`.  **No `Dom` in this port carries a name**: `Dom::name` is a
-/// `NamedNameId`, every construction site passes `NamedNameId::NONE`
-/// (`rules::term::mk_dom` and nine others), and `Terms::intern_named_name`
-/// exists with no caller.  So the `domName` test could never succeed, and a
-/// *named* implicit pattern always looked to `insertImplicitPatternsT` like a
+/// `domName`.  This port stores that name only when the user *wrote* one
+/// ([`crate::rules::term::mk_dom_named`]), rather than running upstream's
+/// `forceName` at construction; the caller therefore passes
+/// [`crate::rules::application::dom_label`], which is `domName` if there is
+/// one and the `Pi`'s **binder** name otherwise — the string `forceName` would
+/// have defaulted to.
+///
+/// Comparing against `Dom::name` *alone* was tried and is wrong, for the
+/// reason it was wrong before `mk_dom_named` existed: a `Dom` built anywhere
+/// but a typed binding still has no name, so the test could never succeed and
+/// a named implicit pattern always looked to `insertImplicitPatternsT` like a
 /// name the telescope does not have — upstream's `NoSuchName x`, which is
 /// `typeError WrongHidingInLHS` (`Rules/LHS/Implicit.hs:103`).  Measured:
 /// `Type-of {A = A} _ = A` (the first declaration of `test/Fail/Issue2324`,
 /// and legal Agda) came out `[WrongHidingInLHS]`, and so did
 /// `test/Fail/OpaqueUnfoldType` and `test/Succeed/Issue1436-15` and
-/// `test/Succeed/OpaqueUnfoldLiftType`.
-///
-/// So this compares against the `Pi`'s **binder** name instead, which is what
-/// `rules::application` already does for `f {x = e}` and for the reason its
-/// module documentation gives: the two are the same string for every `Pi` this
-/// elaborator builds, and they can differ only for a `Dom` whose `domName` was
-/// set independently of its binder, which nothing in this wave does.  When the
-/// name genuinely is not in the telescope the search still runs off the end of
-/// the hidden domains and hits `wrong_hiding_in_lhs`, which is upstream's
-/// `NoSuchName` arm.
+/// `test/Succeed/OpaqueUnfoldLiftType`.  The fallback keeps all four.
 fn fits(p: &NamedArg<a::Pattern>, binder: agda_utils::Symbol, info: &ArgInfo) -> bool {
     if !same_hiding(p, info) {
         return false;
@@ -356,7 +353,11 @@ fn insert_implicit_patterns_t(
                 Some(_) => return wrong_hiding_in_lhs(tc),
             }
         } else {
-            let take = it.peek().is_some_and(|p| fits(p, cod.name, &info));
+            // `bareNameWithDefault "_" dom`, not the binder name: they differ
+            // for `{_ = A : Set} → …`, where `f {A = p}` is upstream's
+            // `NoSuchName` and hence `[WrongHidingInLHS]`.
+            let label = crate::rules::application::dom_label(tc, dom, cod.name);
+            let take = it.peek().is_some_and(|p| fits(p, label, &info));
             if take {
                 out.push(it.next().expect("peeked"));
             } else {

@@ -810,7 +810,7 @@ fn check_positivity(
 
     // `when (arity > 0) $ setArgOccurrences q (mergeOccs args oldOccs)`
     for &q in names {
-        set_arg_occurrences(tc, &graph, q);
+        set_arg_occurrences(tc, &graph, q)?;
     }
 
     // `forM_ blockInfo $ \(q, _, dataTypeOrRec, _) -> case dataTypeOrRec of …`
@@ -834,6 +834,20 @@ fn check_positivity(
             check_record_recursion(tc, &graph, &verdict, q)?;
         }
     }
+
+    // `checkPositivity_`'s second half (`Rules/Decl.hs:479`):
+    //
+    //     -- Andreas, 2012-02-13: Polarity computation uses information from
+    //     -- the positivity check, so it needs happen after the positivity
+    //     -- check.
+    //     computePolarity $ Set.toList names
+    //
+    // It reads the `defArgOccurrences` `set_arg_occurrences` has just written.
+    // Without it `Definition::polarity` stays `[]`, `compareElims` treats every
+    // argument as `Invariant`, and a `Nonvariant` argument gets *unified*
+    // instead of skipped — which closes a metavariable `agda` leaves open.  See
+    // `crate::polarity`.
+    crate::polarity::compute_polarity(tc, names)?;
     Ok(())
 }
 
@@ -902,9 +916,13 @@ fn scc_of(g: &OccGraph, names: &[QNameId], q: QNameId) -> Box<[QNameId]> {
 }
 
 /// `setArgOccurrences q (mergeOccs args oldOccs)`.
-fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
-    let Some(did) = tc.st.def_id(q) else { return };
-    let Some(def) = tc.st.definition(did) else { return };
+fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) -> TCM<()> {
+    let Some(did) = tc.st.def_id(q) else {
+        return Ok(());
+    };
+    let Some(def) = tc.st.definition(did) else {
+        return Ok(());
+    };
     // `hasDefinition`: upstream declines to give argument occurrences to
     // anything without a body, because "things without a definition would be
     // judged constant in all arguments, since no occurrence could possibly be
@@ -914,7 +932,7 @@ fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
         def.the_def,
         Defn::Function(_) | Defn::Datatype(_) | Defn::Record(_)
     ) {
-        return;
+        return Ok(());
     }
     let old = def.arg_occurrences.clone();
     let ty = def.ty.get();
@@ -926,17 +944,18 @@ fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
             .map_or(0, |p| p.index.saturating_sub(1)),
         _ => 0,
     };
-    let (tel, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
-    let arity = u32::try_from(tel.entries.len())
-        .unwrap_or(0)
-        .saturating_sub(projection_args);
+    // `telView` does not reduce, and upstream's `getDefArity` does — a `Pi`
+    // whose codomain is a defined name has arity 2, not 1.  See
+    // [`positivity::check::def_arity`], which records what that cost.
+    let arity = positivity::check::def_arity(tc, ty, projection_args)?;
     if arity == 0 {
-        return;
+        return Ok(());
     }
     let inferred = positivity::check::arg_occurrences(g, q, arity);
     let merged = positivity::check::merge_occurrences(&inferred, &old);
     tc.st
         .patch_defn(did, DefnPatch::DefArgOccurrences(merged));
+    Ok(())
 }
 
 /// The record arm of `checkStrictlyPositive`: eta must be off for an
