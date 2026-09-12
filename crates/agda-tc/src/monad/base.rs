@@ -1099,12 +1099,27 @@ pub enum MetaInstantiation {
 }
 
 impl MetaInstantiation {
-    /// `isOpenMeta`.
+    /// `isOpenMeta` (`TypeChecking/Monad/MetaVars.hs:785`).
+    ///
+    /// **Only `InstV` is closed.**  A `PostponedTypeCheckingProblem` meta is
+    /// *open*: it has no solution yet, `instantiate` cannot unfold it, and
+    /// something still has to run its problem before it gets one.  Upstream
+    /// spells that out with its own line
+    /// (`isOpenMeta PostponedTypeCheckingProblem{} = True`), and the omission
+    /// here was a non-termination, not a cosmetic divergence:
+    ///
+    /// `occurs::meta_check`'s "cannot promote this meta's modality" arm throws
+    /// `patternViolation (unblockOnMeta m)`.  With `Postponed` counted as
+    /// closed, [`crate::constraints::update_blocker`] rewrote that blocker to
+    /// `alwaysUnblock`, `add_constraint` filed the `ValueCmp` on the *awake*
+    /// queue, and `solve_awake_constraints` drained it straight back into the
+    /// same violation — with no state change, forever.  Measured on
+    /// `~/agda/test/Succeed/SameMeta.agda`: ~6 000 `ValueCmp`s filed per
+    /// second, every one of them on `alwaysUnblock`, each one re-running
+    /// `assign` on the identical pair and failing on the identical
+    /// `UnblockOnMeta ?28` where `?28` was `PostponedTypeCheckingProblem`.
     pub fn is_open(&self) -> bool {
-        matches!(
-            self,
-            MetaInstantiation::OpenMeta(_) | MetaInstantiation::BlockedConst(_)
-        )
+        !matches!(self, MetaInstantiation::InstV(_))
     }
 }
 
