@@ -630,81 +630,73 @@ exiting 0. Re-run the `Fail` suite after fixing any panic.
 
 ## Do these next
 
-Ordered by value. Most are running as agents as of 2026-09-11 — check
-`git log` before starting one.
+**Re-measure before you trust an ordering here.** Landing the unifier's
+`Solution` step moved **109 files** between census buckets in one commit, so
+every count below it shifted at once. Run `scripts/census.sh <label> Succeed`
+and take your own baseline; do not quote this list's numbers back at me.
 
-**Done since this list was last written:** `Rules/LHS` and pattern
-unification; `decl` -> `data`/`record`; the missing scope checks; the shared
-graph/favorites extraction into `agda-utils`.
+**Done since this list was last written** (verified at `0606db1`, not
+recalled): `agda-cli` calls `rules::decl::check_decls` and `mutualChecks`
+runs; coverage and termination both have callers; positivity's parameter
+environment bug is fixed; `recordConstructorType`'s telescope is built;
+`GenericError` is down from ~290 sites to 40; the `checkExpr`
+non-termination reproducer checks clean and its `#[ignore]` is gone;
+`Terms::intern_pattern_info` exists.
 
-1. **Run `mutualChecks`, then make `agda-cli` call `rules::decl`.** In that
-   order, never the reverse. `check_decls` currently returns `Ok(())` for a
-   module whose data types have unverified positivity, so connecting the CLI
-   first would ship exactly the wrong-accept shape this project forbids.
-   Positivity and termination both exist and neither has a caller; this is
-   what gives them one. `check_strictly_positive` takes a **mutual block**,
-   and `DatatypeData::mutual`/`RecordData::mutual` are still `None`, so a
-   per-definition call would silently miss every recursion cycle. Do not drop
-   `warn_checks_not_run` for a name that comes back `CannotDecide`.
+1. **The 215-file certificate bucket** — files that check clean and are not
+   certified, split 109 front-end / 106 audit. This is the top blocker and
+   it has its own section above. The four kept `certifiable_decl` refusals
+   each have their discharge recorded there: `open` needs
+   `scope_check_data_or_rec_sig` to stop doing `create_module`/`bind_module`
+   at the signature; `import` needs `imports::Imported` to keep concrete
+   declarations; module application has a live wrong accept
+   (`Fail/Issue7751` exits 0, and `-v1` shows the termination row reads
+   `ran` on a copied datatype); non-`BUILTIN` pragmas are dropped by
+   `scope_check_pragma` with nothing recording it.
 
-2. **Nine wrong accepts at the library level**, exposed once the harness
-   started reaching data definitions: 6 instance-search, 2 occurs-check
-   (`OccursCheck1`, `StronglyRigidOccurrence`), 1 with-clause. They do **not**
-   appear through the binary. All nine reproduce with the LHS clause driver
-   disabled but `check_data_def` wired in, so they are not `lhs.rs`'s doing —
-   they were previously masked by an unrelated `NoSuchName`. Reverting the
-   `DataDef` arm removes all nine and fixes nothing; the right answer is for
-   those three features to raise `NotImplemented` where reached. **Expect more
-   of these**: an error raised for the wrong reason hides a wrong answer
-   underneath, and that has now happened three times.
+2. **In flight as of 2026-09-12 — do not duplicate.** With-clauses
+   (`Rules/With.hs`), instance search (`InstanceArguments.hs`), and
+   `variable` declarations (`Generalize.hs`, `rules/decl.rs:370`). Check
+   `git log` and `ListAgents` before starting any of the three.
 
-3. **The memory tail.** `Issue3859b.agda` is 16 lines and costs 6.54 GiB
-   against Agda's 117.6 MiB. Four more files time out. This is the difference
-   between ragda's median RSS being 12x better than Agda's and its worst case
-   being 12x worse, and the tail is the number that matters for a tool whose
-   purpose is to stop OOM.
+3. **Genuine feature work, not started.** `--sized-types` (~81 files),
+   `--cubical` (~53), `--rewriting` (~51). Each is a subsystem and wants its
+   own session rather than a slot in a five-agent rotation.
 
-4. **Coverage** — unblocked now that `Rules/LHS` has landed. Bounded by what
-   LHS does not do: `Solution` is missing (blocked on `instantiateTelescope`),
-   so anything needing it is `Stuck`; record patterns, copatterns, `EqualP`,
-   `DefP`, `WithP`, pattern synonyms, non-empty ambient context and
-   `Prop`-sorted split variables all raise `NotImplemented`. **Do not paper
-   over an LHS gap from above.** An incomplete match accepted as complete is
-   an inconsistency — this is the most dangerous module in the project.
+4. **The memory tail.** `Issue3859b.agda` is 16 lines and cost 6.54 GiB
+   against Agda's 117.6 MiB when last measured; four more files timed out.
+   This is the difference between ragda's median RSS being 12x better than
+   Agda's and its worst case being 12x worse, and the tail is the number
+   that matters for a tool whose purpose is to stop OOM. **Re-measure** —
+   three scope-checking quadratics have been fixed since.
 
-5. **`recordConstructorType`** — the telescope construction, not the rejection
-   half, which is done. `RecDef::ty` is `underscore()`, so a dependent
-   record's later field refers to an earlier one as an `A.Proj` rather than a
-   bound variable, and **every dependent record** parks on
-   `NotImplemented("projection application")`. ~85 failures, and the single
-   thing capping record coverage at 71.6%.
+5. **The nested-paren quadratic**, fully diagnosed and deferred:
+   `parse_application` deep-clones its input to build two cold error
+   variants. `Issue1108-2` is 40 s against Agda's 0.22 s. Everything else in
+   that family is already fixed and beating Agda (`Issue1108`
+   3.76 s/2198 MB -> 0.21 s/98 MB; `Issue1904` 2527 MB -> 82 MB).
 
-6. **Split `TypeError::GenericError`.** It is `agda-tc`'s catch-all for ~290
-   upstream constructors, and **no `.err` in any `Fail` case contains
-   `[GenericError]`** — so the tag is a guaranteed mismatch and an unported
-   construct is indistinguishable from a real type error. That is why 26
-   otherwise-good rejections had to be dropped. ~290 sites: do it when nothing
-   else is editing `agda-tc`.
+6. **Interaction: 3 / 523.** 461 of 465 cases gate on `Cmd_load`, which
+   needs the full pipeline. The cheapest large bucket left, but it depends
+   on everything above.
 
 7. **Reconcile the two serialisation formats**, then wire one in. Nothing
-   writes or reads an `.agdai` today, so §6.2's benchmark 4 has never run: no
-   image size, load time or RSS has been measured on a real module.
+   writes or reads an `.agdai` today, so no image size, load time or RSS has
+   ever been measured on a real module.
 
-8. **`Terms::intern_pattern_info` does not exist** and `pattern_infos` is
-   always empty, so `Terms::pattern_info` **panics on every id** — including
-   the `PatternInfoId(0)` that `compiled_clause.rs` and several tests already
-   use. A live panic path. It also blocks serialising any clause with
-   patterns, and leaves `PatOrigin` and as-names unrecorded. Small, and
-   unblocks three separate pieces of work.
+8. **Finish splitting `TypeError::GenericError`** — 40 sites left of ~290.
+   No `.err` in any `Fail` case contains `[GenericError]`, so the tag is a
+   guaranteed golden mismatch and an unported construct is indistinguishable
+   from a real type error. Do it when nothing else is editing `agda-tc`.
 
-9. **A pre-existing non-termination in `checkExpr`, newly reachable.**
-   `test x y = (const <$> x) <*> y` does not return in 240 s. Confirmed
-   pre-existing: without `lhs.rs` the old `bind_and_check` rejected the clause
-   in 362 us with "more patterns than Pis" and never reached the RHS. An
-   `#[ignore]`d reproducer is in `rules/tests/lhs.rs`.
+Flagged, diagnosed, unfixed — each is a real defect, none is a whole task:
 
-10. **Interaction** — 461/465 cases gate on `Cmd_load`, which needs the full
-    pipeline.
+* `TCState::take_awake_constraint` is not journaled, so a rollback across it
+  loses the constraint.
+* `anti_unify`'s `Pi` case reads `.body` unraised.
+* `Succeed/SuperClasses` hangs.
+* `Succeed/Issue3407` is rejected for the wrong reason — `checkEmptyTel` is
+  unported.
 
 Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
 
