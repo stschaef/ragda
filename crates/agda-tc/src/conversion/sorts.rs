@@ -334,6 +334,22 @@ pub fn compare_sort(tc: &mut Tc<'_>, cmp: Comparison, s1: SortId, s2: SortId) ->
 /// Turn a `PatternErr` out of a sort comparison into either a hard conversion
 /// error (`neverUnblock`: nothing can make this true) or a postponed
 /// `SortCmp` constraint.  This is upstream's `postponeIfBlocked`.
+///
+/// # The two `postponeIfBlocked`s are not the same function
+///
+/// `leqSort` and `equalSort` each define their own, and they differ in exactly
+/// the error they raise (`Conversion.hs:1442` and `:1875`):
+///
+/// ```haskell
+/// -- leqSort
+/// if | blocker == neverUnblock -> typeError $ NotLeqSort s1 s2
+/// -- equalSort
+/// if | blocker == neverUnblock -> failConversion CmpEq (Sort s1) (Sort s2) AsTypes
+/// ```
+///
+/// so the split is on the `Comparison` this was entered with — which is the
+/// same key `fail_conversion` uses, and for the same reason: it is the
+/// comparison that decides, not the shape of the operands.
 fn postpone_if_blocked(
     tc: &mut Tc<'_>,
     cmp: Comparison,
@@ -343,7 +359,20 @@ fn postpone_if_blocked(
 ) -> TCM<()> {
     crate::monad::base::catch_pattern_err(tc, k, move |tc, blocker| {
         if blocker.is_never() {
-            crate::conversion::conv_error(tc, "sort")
+            match cmp {
+                Comparison::CmpLeq => crate::conversion::not_leq_sort(tc, s1, s2),
+                Comparison::CmpEq => {
+                    let t1 = tc.st.terms.sort_term(Tier::Scratch, s1);
+                    let t2 = tc.st.terms.sort_term(Tier::Scratch, s2);
+                    crate::conversion::fail_conversion(
+                        tc,
+                        Comparison::CmpEq,
+                        t1,
+                        t2,
+                        CompareAs::AsTypes,
+                    )
+                }
+            }
         } else {
             // Agda #7034: recompute the blocker, because solving a meta during
             // the failed attempt may already have unblocked it.
@@ -479,10 +508,34 @@ fn equal_sort_go(tc: &mut Tc<'_>, s1: SortId, s2: SortId, blocker: Blocker) -> T
                 assign_sort_meta(tc, x, &xs, s1)
             }
 
+            // `(Univ u a, Univ u' b) | u == u' -> equalLevel a b
+            //  \`catchInequalLevel\` no` (`Conversion.hs:1905`), with
+            //
+            // ```haskell
+            // catchInequalLevel m fail = m `catchError` \case
+            //   TypeError{} -> fail
+            //   err         -> throwError err
+            // ```
+            //
+            // This is load-bearing and was missing.  `equalLevel`'s own
+            // failure is `failConversion CmpEq (Level a) (Level b)
+            // (AsTermsOf lvl)`, i.e. `[UnequalTerms]` *about the levels*; the
+            // catch throws it away and re-enters `postponeIfBlocked`, which
+            // reports `failConversion CmpEq (Sort s1) (Sort s2) AsTypes`,
+            // i.e. `[UnequalTypes]` about the two sorts.  That is why
+            // `Fail/Issue113`'s golden reads "The types Set₂ and Set are not
+            // equal" and not "the levels 2 and 0".  Without the catch every
+            // `Set m == Set n` mismatch in the corpus was labelled with the
+            // level comparison that happened to be innermost.
             (Univ(u, la), Univ(u2, lb)) if u == u2 => {
                 let va = levels::view(&tc.st.terms, la);
                 let vb = levels::view(&tc.st.terms, lb);
-                levels::equal_level(tc, &va, &vb)
+                match levels::equal_level(tc, &va, &vb) {
+                    Err(crate::monad::base::TCErr::TypeError(_)) => {
+                        pattern_violation(Blocker::never())
+                    }
+                    r => r,
+                }
             }
             (SizeUniv, SizeUniv)
             | (LockUniv, LockUniv)
@@ -664,6 +717,22 @@ fn pi_sort_equals(
     fun_sort_equals(tc, s, s1, s2p, blocker)
 }
 
+/// `funSortEquals`' `err` (`Conversion.hs:2074`):
+///
+/// ```haskell
+/// err = failConversion CmpEq (Sort s0) (Sort (FunSort s1 s2)) AsTypes
+/// ```
+///
+/// `AsTypes`, so the tag is `UnequalTypes`.  The right-hand side is the
+/// *unreduced* `funSort s1 s2`, which is the whole point of the message:
+/// it says which PTS rule could not be satisfied.
+fn fun_sort_err(tc: &mut Tc<'_>, s0: SortId, s1: SortId, s2: SortId) -> TCM<()> {
+    let fs = tc.st.terms.fun_sort(Tier::Scratch, s1, s2);
+    let lhs = tc.st.terms.sort_term(Tier::Scratch, s0);
+    let rhs = tc.st.terms.sort_term(Tier::Scratch, fs);
+    crate::conversion::fail_conversion(tc, Comparison::CmpEq, lhs, rhs, CompareAs::AsTypes)
+}
+
 /// `funSortEquals`: equate `s0` with `funSort s1 s2`.
 fn fun_sort_equals(
     tc: &mut Tc<'_>,
@@ -683,16 +752,16 @@ fn fun_sort_equals(
             for sz in [&z1, &z2].into_iter().flatten() {
                 if let Some(n2) = sz.level() {
                     if n2 > n {
-                        return crate::conversion::conv_error(tc, "sort");
+                        return fun_sort_err(tc, s0, s1, s2);
                     }
                 }
                 if univ_fibrancy(sz.univ()) > univ_fibrancy(u) {
-                    return crate::conversion::conv_error(tc, "sort");
+                    return fun_sort_err(tc, s0, s1, s2);
                 }
             }
             if let Ok(sz) = &z2 {
                 if u != U::USSet && u != sz.univ() {
-                    return crate::conversion::conv_error(tc, "sort");
+                    return fun_sort_err(tc, s0, s1, s2);
                 }
             }
             match (&z1, &z2) {
@@ -700,10 +769,10 @@ fn fun_sort_equals(
                     let na = a.level();
                     let nb = b.level();
                     if na.is_none_or(|m| m < n) && nb.is_none_or(|m| m < n) {
-                        return crate::conversion::conv_error(tc, "sort");
+                        return fun_sort_err(tc, s0, s1, s2);
                     }
                     if u != a.univ().fun_univ(b.univ()) {
-                        return crate::conversion::conv_error(tc, "sort");
+                        return fun_sort_err(tc, s0, s1, s2);
                     }
                     pattern_violation(blocker.clone())
                 }
@@ -781,22 +850,53 @@ fn force_univ(
     Ok(l)
 }
 
-/// `hasBiggerSort`: check that `s` has a successor sort at all.
-pub fn has_bigger_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<()> {
+/// `inferUnivSort` (`TypeChecking/Sort.hs:64`): the sort of a sort.
+///
+/// # This function cannot fail, and that is the point
+///
+/// `univSort'` (`Substitute.hs:1761`) answers `Left neverUnblock` for
+/// `MetaS`, `FunSort`, `PiSort`, `UnivSort`, `DefS` and `DummyS` — the six
+/// stuck sorts.  Upstream **discards** that `Left` and answers `UnivSort s`:
+///
+/// ```haskell
+/// inferUnivSort s = do
+///   s <- reduce s
+///   case univSort' s of
+///     Right s' -> return s'
+///     Left _ -> do
+///       -- Jesper, 2020-04-19: With the addition of Setωᵢ and the PTS
+///       -- rule SizeUniv : Setω, every sort (with no metas) now has a
+///       -- bigger sort, so we do not need to add a constraint.
+///       -- addConstraint $ HasBiggerSort s
+///       return $ UnivSort s
+/// ```
+///
+/// and `univSort` (`Substitute.hs:1775`) is the pure version of the same:
+/// `fromRight (const $ UnivSort s) $ univSort' s`.  So *every* sort has a
+/// successor sort in Agda 2.9.0, and neither `hasBiggerSort` nor `sortOf` has
+/// a failure mode.
+fn infer_univ_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<SortId> {
     let sb = reduce_sort(tc, s)?;
     let s = *sb.value();
-    match univ_sort_of(tc, Tier::Scratch, s) {
-        Ok(_) => Ok(()),
-        Err(b) if b.is_never() => crate::conversion::conv_error(tc, "sort"),
-        Err(b) => {
-            let b = sb.blocker().either(b);
-            if b.is_never() {
-                crate::conversion::conv_error(tc, "sort")
-            } else {
-                crate::constraints::add_has_bigger_sort(tc, b, s)
-            }
-        }
-    }
+    Ok(univ_sort_of(tc, Tier::Scratch, s)
+        .unwrap_or_else(|_| tc.st.terms.univ_sort_of(Tier::Scratch, s)))
+}
+
+/// `hasBiggerSort = void . inferUnivSort` (`TypeChecking/Sort.hs:83`).
+///
+/// # Deviation from the Haskell original: removed, not renamed
+///
+/// This used to raise a conversion error when `univSort'` came back blocked on
+/// `neverUnblock`, and add a `HasBiggerSort` constraint otherwise.  Both are
+/// wrong: see [`infer_univ_sort`] for upstream's text, in which the error does
+/// not exist and the constraint is commented out.  The raise site accounted
+/// for **16 of the 1849 `test/Fail` cases and 20 of the 2002 `test/Succeed`
+/// cases** that reached `agda-tc`'s `GenericError` catch-all, i.e. a fifth of
+/// the whole bucket, and every one of them was a rejection `agda` cannot make:
+/// `assign`'s `(Sort s, HasType{}) -> hasBiggerSort s` is the only caller that
+/// matters, and upstream it is a no-op that exists to force the reduction.
+pub fn has_bigger_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<()> {
+    infer_univ_sort(tc, s).map(|_| ())
 }
 
 /// `sortOf`, restricted to what `assign` needs: the sort a *sort* lives in.
@@ -808,13 +908,14 @@ pub fn has_bigger_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<()> {
 /// caller in this wave, and there the solution is either a `Sort` — handled
 /// here exactly — or something whose sort the conversion checker has already
 /// guaranteed.  See `meta_vars::check_solution_sort`.
+///
+/// The arm that is *not* deferred is `sortOfT (Sort s) = return $ univSort s`
+/// (`Sort.hs:195`), and `univSort` is total — see [`infer_univ_sort`].  This
+/// used to raise a conversion error on a `neverUnblock` `univSort'`, which is
+/// a rejection upstream cannot make; it never fired in either corpus, but it
+/// is the same wrong raise site as the one `has_bigger_sort` carried.
 pub fn sort_of_sort(tc: &mut Tc<'_>, s: SortId) -> TCM<SortId> {
-    let sb = reduce_sort(tc, s)?;
-    match univ_sort_of(tc, Tier::Scratch, *sb.value()) {
-        Ok(r) => Ok(r),
-        Err(b) if b.is_never() => crate::conversion::conv_error(tc, "sort").map(|()| s),
-        Err(b) => pattern_violation(sb.blocker().either(b)),
-    }
+    infer_univ_sort(tc, s)
 }
 
 /// Used by `constraints.rs` when it re-runs a stored `SortCmp`: the two sides

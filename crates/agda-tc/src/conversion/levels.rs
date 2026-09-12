@@ -19,9 +19,9 @@
 //! an overflow.
 
 use crate::conversion::{CompareAs, CompareDirection};
-use crate::monad::base::{pattern_violation, Comparison, Tc, TCM};
+use crate::monad::base::{pattern_violation, Comparison, TCErr, Tc, TCM};
 use crate::syntax_internal::{
-    Blocker, Level, LevelId, PlusLevel, Sort, Term, TermId, Tier,
+    Blocker, Level, LevelId, PlusLevel, Sort, Term, TermId, Tier, Univ,
 };
 use smallvec::SmallVec;
 
@@ -500,7 +500,25 @@ pub fn leq_level(tc: &mut Tc<'_>, a0: &LevelView, b0: &LevelView) -> TCM<()> {
         if a == b {
             return Ok(());
         }
-        leq_level_go(tc, &a, &b)
+        // `wrap`, `Conversion.hs:1559`:
+        //
+        // ```haskell
+        // wrap m = m `catchError` \case
+        //   TypeError{} -> notok
+        //   err         -> throwError err
+        // ```
+        //
+        // applied to the whole case analysis.  So `leqLevel` reports its
+        // *own* verdict — `NotLeqSort` on the two levels it was called with —
+        // whatever a nested `equalLevel` or `leqLevel` had to say.  Since the
+        // recursion here is `leq_level_go` calling itself where upstream
+        // calls `leqLevel`, one wrap at this level is the outermost one and
+        // wins exactly as upstream's does.  `PatternErr` is not a `TypeError`
+        // and passes through, which is what keeps postponement working.
+        match leq_level_go(tc, &a, &b) {
+            Err(TCErr::TypeError(_)) => not_leq(tc, &a, &b),
+            r => r,
+        }
     })
 }
 
@@ -522,7 +540,7 @@ fn leq_level_go(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
         }
         // closed ≤ closed
         if let (Some(m), Some(n)) = (a.as_closed(), b.as_closed()) {
-            return if m <= n { Ok(()) } else { not_leq(tc) };
+            return if m <= n { Ok(()) } else { not_leq(tc, a, b) };
         }
         // closed ≤ b
         if let Some(m) = a.as_closed() {
@@ -532,7 +550,7 @@ fn leq_level_go(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
         }
         // as ≤ neutral/closed, but `a`'s lower bound is already too big
         if !has_meta(tc, b)? && a.lower_bound() > b.lower_bound() {
-            return not_leq(tc);
+            return not_leq(tc, a, b);
         }
         // ⊔ as ≤ single
         if as_.len() > 1 && bs.len() == 1 {
@@ -561,7 +579,7 @@ fn leq_level_go(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
         // Anything else: a type error if there is nothing left to learn,
         // otherwise wait for a meta.
         if !has_meta(tc, a)? && !has_meta(tc, b)? {
-            not_leq(tc)
+            not_leq(tc, a, b)
         } else {
             let blocker = level_blocker(tc, a, b)?;
             pattern_violation(blocker)
@@ -579,13 +597,22 @@ fn plus_offset(a: &LevelView) -> u32 {
     }
 }
 
-fn not_leq(tc: &mut Tc<'_>) -> TCM<()> {
-    if tc.st.policy().dialect == crate::dialect::Dialect::Agda {
-        // `unlessM typeInType $ typeError $ NotLeqSort ...`.  `--type-in-type`
-        // is not a `DialectPolicy` switch (it is a pragma, Wave 4), so the
-        // unconditional branch is taken, which is upstream's default.
-    }
-    crate::conversion::conv_error(tc, "level")
+/// `leqLevel`'s `notok` (`Conversion.hs:1556`):
+///
+/// ```haskell
+/// notok = unlessM typeInType $ typeError $ NotLeqSort (Type a) (Type b)
+/// ```
+///
+/// `--type-in-type` is not a `DialectPolicy` switch (it is a pragma, Wave 4),
+/// so the unconditional branch is taken, which is upstream's default.  The two
+/// levels are wrapped in `Type`, i.e. `Sort::Univ(UType, _)`, because the
+/// constructor takes sorts.
+fn not_leq(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
+    let la = alloc(&mut tc.st.terms, Tier::Scratch, a);
+    let lb = alloc(&mut tc.st.terms, Tier::Scratch, b);
+    let s1 = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, la);
+    let s2 = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, lb);
+    crate::conversion::not_leq_sort(tc, s1, s2)
 }
 
 /// `equalLevel`.
@@ -621,24 +648,24 @@ fn equal_level_go(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
 
         // closed == closed
         if let (Some(m), Some(n)) = (a.as_closed(), b.as_closed()) {
-            return if m == n { Ok(()) } else { not_equal_level(tc) };
+            return if m == n { Ok(()) } else { not_equal_level(tc, a, b) };
         }
         // closed == neutral
         if a.as_closed().is_some() && !has_meta(tc, b)? && !b.plus.is_empty() {
-            return not_equal_level(tc);
+            return not_equal_level(tc, a, b);
         }
         if b.as_closed().is_some() && !has_meta(tc, a)? && !a.plus.is_empty() {
-            return not_equal_level(tc);
+            return not_equal_level(tc, a, b);
         }
         // closed == b, with the closed side below `b`'s lower bound
         if let Some(m) = a.as_closed() {
             if m < b.lower_bound() {
-                return not_equal_level(tc);
+                return not_equal_level(tc, a, b);
             }
         }
         if let Some(n) = b.as_closed() {
             if n < a.lower_bound() {
-                return not_equal_level(tc);
+                return not_equal_level(tc, a, b);
             }
         }
         // 0 == a ⊔ b
@@ -726,7 +753,7 @@ fn equal_level_go(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
             return Ok(());
         }
         if !has_meta(tc, a)? && !has_meta(tc, b)? {
-            not_equal_level(tc)
+            not_equal_level(tc, a, b)
         } else {
             let blocker = level_blocker(tc, a, b)?;
             pattern_violation(blocker)
@@ -786,8 +813,34 @@ fn level_type(tc: &mut Tc<'_>) -> crate::syntax_internal::Type {
     crate::syntax_internal::Type { sort: s, term }
 }
 
-fn not_equal_level(tc: &mut Tc<'_>) -> TCM<()> {
-    crate::conversion::conv_error(tc, "level")
+/// `equalLevel`'s `notOk` (`Conversion.hs:1715`):
+///
+/// ```haskell
+/// notok = unlessM typeInType notOk
+/// notOk = failConversion CmpEq (Level a') (Level b') (AsTermsOf lvl)
+/// ```
+///
+/// `AsTermsOf` makes the tag `UnequalTerms`, by
+/// `conversion::fail_conversion`'s rule.  `a'`/`b'` are the levels
+/// *after* `removeSubsumed`, which is what `equal_level` passes down.
+///
+/// The `Level` wrapper is upstream's and is built here directly rather than
+/// through `level_tm`, which collapses `Max 0 [Plus 0 t]` to `t`: the
+/// collapsing is `levelTm`'s job when a level is used as a *term*, and this
+/// one is only ever printed.
+fn not_equal_level(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
+    let la = alloc(&mut tc.st.terms, Tier::Scratch, a);
+    let lb = alloc(&mut tc.st.terms, Tier::Scratch, b);
+    let ta = tc.st.terms.level_term(Tier::Scratch, la);
+    let tb = tc.st.terms.level_term(Tier::Scratch, lb);
+    let lvl = level_type(tc);
+    crate::conversion::fail_conversion(
+        tc,
+        Comparison::CmpEq,
+        ta,
+        tb,
+        CompareAs::AsTermsOf(lvl),
+    )
 }
 
 /// `Sort`-shaped helper used by `sorts.rs`: is this `Sort` a `Univ` whose level
