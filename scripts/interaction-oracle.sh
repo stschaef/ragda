@@ -68,6 +68,32 @@
 # warm path `crates/agda-cli/src/iface.rs` added, and it is exactly where a
 # stale certificate would be replayed.
 #
+# # Two columns, because a wrong accept can live in either half
+#
+# Every body is run *twice*: once through `--interaction` (the columns above)
+# and once as a plain `ragda File.agda`, which is the model every other oracle
+# in `scripts/` uses -- `Acc*` must exit 0 under both binaries, `Rej*` must
+# exit non-zero under both.  The two columns answer different questions and
+# only the pair is worth anything:
+#
+#   * the protocol column catches the interaction layer over-claiming;
+#   * the batch column catches the *checker* accepting a module `agda`
+#     rejects, which the protocol column cannot see, because a protocol that
+#     faithfully reports a wrong verdict looks perfect.
+#
+# # Known failure
+#
+# `RejHoleAtKnownType` currently reports `CHECKER-WRONG-ACCEPT`, and the suite
+# therefore exits non-zero.  That is the finding, not a broken script: a hole
+# in an argument position at a known type gets an ordinary metavariable from
+# `rules::term::check_meta`, nothing connects an `InteractionId` to it, and
+# `checkSolvedMetas` then has nothing left to object to.  Five cases in
+# `agda/test/interaction` are the same bug -- Issue1073, Issue1266whyInScope,
+# Issue3033 (holes), and Issue6398, Issue731 (unrelated shapes) -- and none of
+# them was visible on the scorecard, because every one of them was failing the
+# transcript comparison anyway.  The fix is `setInteractionPoint`, in
+# `agda-tc`.
+#
 # # The layout
 #
 # `interaction-oracle/bodies/X.body` is spliced onto
@@ -135,11 +161,26 @@ done
 for f in "$work"/*.agda; do
   stem="$(basename "$f" .agda)"
   case "$stem" in Acc*) want=ok ;; Rej*) want=no ;; *) want=? ;; esac
+
+  # The batch column: the model every other oracle in `scripts/` uses.  The
+  # exit *codes* are allowed to differ -- this port refuses with 86 where
+  # `agda` gives 42 -- because the question is what is accepted.
+  "$agda"  --no-libraries -i "$work" "$f" >/dev/null 2>&1; ba=$?
+  "$ragda" --no-libraries -i "$work" "$f" >/dev/null 2>&1; br=$?
+  batch="batch[agda $ba, ragda $br]"
+
   a=$(drive "$agda"  "$f" --ignore-interfaces)
   r=$(drive "$ragda" "$f" --ignore-interfaces)
   judge "$a" "$r" "$want"
+  if [[ $verdict == PASS ]]; then
+    if   [[ $want == no && $ba -eq 0 ]]; then verdict='AGDA-MISMATCH (Rej case accepted in batch mode by agda)'
+    elif [[ $want == ok && $ba -ne 0 ]]; then verdict='AGDA-MISMATCH (Acc case rejected in batch mode by agda)'
+    elif [[ $want == no && $br -eq 0 ]]; then verdict='CHECKER-WRONG-ACCEPT (ragda exits 0 where agda rejects)'
+    elif [[ $want == ok && $br -ne 0 ]]; then verdict='RAGDA-MISS (refused an Acc case in batch mode)'
+    fi
+  fi
   [[ $verdict == PASS ]] || fail=1
-  printf '%-20s want=%-3s %-34s %s\n' "$stem" "$want" "$detail" "$verdict"
+  printf '%-26s want=%-3s %-34s %-24s %s\n' "$stem" "$want" "$detail" "$batch" "$verdict"
 done
 
 # ---------------------------------------------------------------------------
