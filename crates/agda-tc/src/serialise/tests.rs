@@ -1809,3 +1809,397 @@ fn every_dom_field_is_accounted_for() {
     let id = fx.t.alloc_dom(P, d);
     assert!(fx.t.dom_rew(id).is_none());
 }
+
+/* -------------------------------------------------------------------------- */
+/* The corruption matrix                                                      */
+/* -------------------------------------------------------------------------- */
+
+//  Everything below this line is about one question: what does a decoder do
+//  with bytes it did not write?
+//
+//  The answer has to be "refuse", and it has to be "refuse" for *every*
+//  corruption, not for the ones someone thought of.  That is a soundness
+//  requirement and not a robustness one, for two separate reasons:
+//
+//  1. **Memory safety.**  `NodeTag` is a fieldless enum with 24 of 256 valid
+//     bit patterns; `TermId`/`SortId`/`LevelId` wrap `NonZeroU32`; `Elim` and
+//     `Dom` are `repr(Rust)` and their layout is not stable across
+//     compilations.  A `&[Node]` built from a corrupt file and then matched on
+//     is undefined behaviour — inside a crate that declares
+//     `#![forbid(unsafe_code)]`.  The format's answer is that nothing is ever
+//     transmuted: the image holds plain `u32`/`u8`, and every one of them is
+//     validated on relocation.  These tests are what says so.
+//  2. **A wrong accept.**  A corrupt image that decodes to a *different but
+//     well-formed* signature is the worst outcome this subsystem has, because
+//     it is silent and it is cached.
+//
+//  The checksum table catches the accidental cases — bit rot, a half-written
+//  file — and the tests that exercise it leave the image otherwise intact.
+//  The tests that matter more *reseal* the image after mutating it, so the
+//  checksum passes and the corruption reaches the decoder.  That is the
+//  adversarial case, and it is the one that has to be safe.
+
+/// Rebuild an image with one or more section bodies mutated, recomputing the
+/// header's checksum table so the mutation reaches the decoder.
+///
+/// Without this every corruption test would be a test of `fnv1a`.  With it,
+/// the tag validation, the index bounds checks and the `NonZeroU32` guards are
+/// the things under test.
+fn reseal(bs: &[u8], mutate: impl Fn(SectionKind, &mut Vec<u8>)) -> Vec<u8> {
+    let img = section::Image::parse(bs).expect("the fixture parses");
+    let (_, module, _) = read_header_section(&img).expect("the fixture has a header");
+    let kinds: Vec<SectionKind> = img
+        .directory()
+        .iter()
+        .map(|e| e.kind)
+        .filter(|k| *k != SectionKind::HEADER)
+        .collect();
+
+    let mut secs = Sections::default();
+    for k in kinds {
+        let mut body = img
+            .section(k)
+            .expect("a section the directory names")
+            .expect("present")
+            .to_vec();
+        mutate(k, &mut body);
+        secs.push(k, body);
+    }
+    let mut w = bytes::Writer::new();
+    w.u64(SHAPE_HASH);
+    tables::enc_module_name(&mut w, &module).expect("the fixture's module name encodes");
+    let sums = std::mem::take(&mut secs.sums);
+    w.seq(sums.iter(), |w, (k, s)| {
+        w.u32(*k);
+        w.u64(*s);
+    });
+    secs.b.push(SectionKind::HEADER, w.into_vec());
+    secs.b
+        .finish(&a_prefix())
+        .expect("the rebuilt image finishes")
+}
+
+/// A small image with sharing, real names, display forms and a provenance
+/// record: enough sections that "every section" means something.
+fn a_corruptible_image() -> Vec<u8> {
+    let (fx, ds) = sharing_module();
+    encode(&fx.t, &ds.iter().collect::<Vec<_>>())
+}
+
+#[test]
+fn truncation_at_every_offset_is_refused_and_never_panics() {
+    // `section::truncation_anywhere_is_rejected_not_panicked_on` is this
+    // property for the container alone, on a two-section image built by hand.
+    // This is the same property for the *whole* decoder on a real one: every
+    // prefix of a valid image, not a hand-picked seven.
+    let bs = a_corruptible_image();
+    assert!(bs.len() > 500, "the fixture is too small to prove anything");
+    for cut in 0..bs.len() {
+        let mut t = Terms::new();
+        assert!(
+            decode_module(&bs[..cut], &mut t).is_err(),
+            "a {cut}-byte prefix of a {}-byte image decoded",
+            bs.len()
+        );
+    }
+}
+
+#[test]
+fn every_single_byte_mutation_is_refused_or_safe_never_a_panic() {
+    // The adversarial sweep: flip *all eight bits* of one byte, reseal so the
+    // checksum passes, decode.  There is deliberately no assertion that the
+    // result is an error -- some bytes are genuinely free (a `fall_through`
+    // flag, padding inside a record, a spare bit of a `Modality`), and
+    // demanding an error for those would be demanding that the format have no
+    // slack.
+    //
+    // What is asserted is the thing that matters: **no panic.**  A decode that
+    // succeeds still produces a signature that is internally consistent,
+    // because `decode_module` builds every handle through `Terms`'s own
+    // interning constructors -- so a `TermId` it returns indexes a node it
+    // allocated, whatever the bytes said.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let bodies: Vec<(SectionKind, usize)> = img
+        .directory()
+        .iter()
+        .filter(|e| e.kind != SectionKind::HEADER)
+        .map(|e| (e.kind, e.len as usize))
+        .collect();
+    assert!(bodies.len() > 5, "an image with almost no sections");
+
+    let mut ok = 0usize;
+    let mut refused = 0usize;
+    for (kind, len) in bodies {
+        for i in 0..len {
+            let b = reseal(&bs, |k, body| {
+                if k == kind {
+                    body[i] ^= 0xff;
+                }
+            });
+            let mut t = Terms::new();
+            match decode_module(&b, &mut t) {
+                Ok(_) => ok += 1,
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    // Both arms have to be reachable for this test to mean anything: if
+    // nothing were refused the validation would be vacuous, and if everything
+    // were refused the sweep would not be exercising the success path at all.
+    assert!(
+        refused > 0,
+        "no mutation was refused: the validation is vacuous"
+    );
+    assert!(
+        ok + refused > 100,
+        "the sweep covered only {} mutations",
+        ok + refused
+    );
+}
+
+#[test]
+fn a_tag_byte_that_names_no_variant_is_refused() {
+    // `NodeTag` is a fieldless enum with 24 of 256 valid bit patterns.  This is
+    // the single most dangerous byte in the file: a `transmute` of an invalid
+    // one is undefined behaviour, and it is the reason the arena's records are
+    // not `bytemuck::Pod`.  Every value outside the 24 must be an error.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let nodes = img.section(SectionKind::ARENA_NODES).unwrap().unwrap();
+    assert!(nodes.len() >= 2 * 20, "the fixture has no real node");
+    // Record 1 is the first node after the sentinel; `tag` is its first byte.
+    let tag_at = 20;
+
+    let mut refused = 0;
+    for tag in 0u16..=255 {
+        let b = reseal(&bs, |k, body| {
+            if k == SectionKind::ARENA_NODES {
+                body[tag_at] = tag as u8;
+            }
+        });
+        let mut t = Terms::new();
+        if decode_module(&b, &mut t).is_err() {
+            // Any refusal will do; what must not happen is a decode that
+            // reaches a `match` on a tag that names nothing.
+            refused += 1;
+        }
+    }
+    assert!(
+        refused >= 256 - 24,
+        "only {refused} of 256 tag bytes were refused; at most 24 name a variant"
+    );
+}
+
+#[test]
+fn a_zeroed_index_where_a_handle_is_required_is_refused() {
+    // `TermId`/`SortId`/`LevelId` wrap `NonZeroU32`, and image index 0 is the
+    // reserved sentinel so that a zero can mean `None` in four bytes.  A file
+    // that puts a zero where a handle is required must be refused, not turned
+    // into a null handle -- `Error::NullHandle` exists for exactly this.
+    //
+    // Every four-byte field of every node record is zeroed in turn, because
+    // which fields are handles depends on the tag and this test deliberately
+    // does not encode that knowledge: it asserts the weaker, checkable thing
+    // (no panic) everywhere and the stronger thing (some refusal) overall.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let n_nodes = img.section(SectionKind::ARENA_NODES).unwrap().unwrap().len() / 20;
+    assert!(n_nodes >= 2);
+
+    let mut refused = 0;
+    let mut decoded = 0;
+    for rec in 1..n_nodes {
+        // Fields `a`, `b`, `c`, `d` sit at offsets 4, 8, 12, 16 of the
+        // 20-byte record; `tag`, `flags` and `len` share the first four bytes.
+        for off in [4usize, 8, 12, 16] {
+            let at = rec * 20 + off;
+            let b = reseal(&bs, |k, body| {
+                if k == SectionKind::ARENA_NODES {
+                    body[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
+                }
+            });
+            let mut t = Terms::new();
+            match decode_module(&b, &mut t) {
+                Ok(_) => decoded += 1,
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    assert!(
+        refused > 0,
+        "zeroing {} node fields refused nothing",
+        decoded + refused
+    );
+}
+
+#[test]
+fn an_out_of_range_index_is_refused_rather_than_indexing_out_of_bounds() {
+    // The other half of the handle story: a large value in a field that
+    // indexes a table.  `Error::BadIndex` rather than a panic on a slice index,
+    // and rather than a wrap-around into a different entry.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let n_nodes = img.section(SectionKind::ARENA_NODES).unwrap().unwrap().len() / 20;
+
+    let mut refused = 0;
+    for rec in 1..n_nodes {
+        for off in [4usize, 8, 12, 16] {
+            let at = rec * 20 + off;
+            let b = reseal(&bs, |k, body| {
+                if k == SectionKind::ARENA_NODES {
+                    body[at..at + 4].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+                }
+            });
+            let mut t = Terms::new();
+            if decode_module(&b, &mut t).is_err() {
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0, "no out-of-range index was refused");
+}
+
+#[test]
+fn a_section_present_in_the_file_but_absent_from_the_checksum_table_is_refused() {
+    // A silently ignored section is a silently dropped definition.  The
+    // symmetric case -- named in the table, absent from the file -- is
+    // `BadSectionTable` too.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let (_, module, _) = read_header_section(&img).unwrap();
+    let kinds: Vec<SectionKind> = img
+        .directory()
+        .iter()
+        .map(|e| e.kind)
+        .filter(|k| *k != SectionKind::HEADER)
+        .collect();
+
+    let mut secs = Sections::default();
+    for k in &kinds {
+        secs.push(*k, img.section(*k).unwrap().unwrap().to_vec());
+    }
+    // Drop the *last* section from the checksum table while leaving it in the
+    // file.
+    let mut w = bytes::Writer::new();
+    w.u64(SHAPE_HASH);
+    tables::enc_module_name(&mut w, &module).unwrap();
+    let mut sums = std::mem::take(&mut secs.sums);
+    let dropped = sums.pop().expect("at least one section");
+    w.seq(sums.iter(), |w, (k, s)| {
+        w.u32(*k);
+        w.u64(*s);
+    });
+    secs.b.push(SectionKind::HEADER, w.into_vec());
+    let b = secs.b.finish(&a_prefix()).unwrap();
+
+    let mut t = Terms::new();
+    assert_eq!(
+        decode_module(&b, &mut t).err(),
+        Some(Error::BadSectionTable { kind: dropped.0 }),
+        "a section outside the checksum table was accepted"
+    );
+}
+
+#[test]
+fn a_provenance_from_a_different_option_set_is_a_different_image() {
+    // The CLI compares the fingerprint itself (see `agda-cli`'s `iface`); what
+    // is checked here is that the format carries it faithfully and that it is
+    // covered by a checksum, so a file whose fingerprint was edited to match is
+    // rejected before the comparison ever happens.
+    let (fx, ds) = sharing_module();
+    let ds: Vec<&Definition> = ds.iter().collect();
+    let mut p = a_provenance();
+    p.options_hash = 0x1111_1111_1111_1111;
+    let bs = encode_module(&fx.t, &a_module(), &a_prefix(), &p, &ds).unwrap();
+
+    let mut t = Terms::new();
+    assert_eq!(
+        decode_module(&bs, &mut t).unwrap().options_hash,
+        0x1111_1111_1111_1111
+    );
+
+    // Editing the fingerprint in place breaks the OPTIONS checksum.
+    let img = section::Image::parse(&bs).unwrap();
+    let at = img
+        .directory()
+        .iter()
+        .find(|e| e.kind == SectionKind::OPTIONS)
+        .expect("an OPTIONS section")
+        .offset as usize;
+    let mut edited = bs.clone();
+    edited[at..at + 8].copy_from_slice(&0x2222_2222_2222_2222u64.to_le_bytes());
+    let mut t = Terms::new();
+    assert!(
+        matches!(decode_module(&edited, &mut t), Err(Error::Checksum { .. })),
+        "an edited option fingerprint was not a checksum error"
+    );
+}
+
+#[test]
+fn an_uncertified_image_decodes_and_carries_no_certificate() {
+    // The format can say "this module was not certified", and it must: a reader
+    // that could not tell the difference between "no certificate" and "a
+    // certificate I could not read" would have to guess, and one of the two
+    // guesses is a wrong accept.
+    let (fx, ds) = sharing_module();
+    let ds: Vec<&Definition> = ds.iter().collect();
+    let mut p = a_provenance();
+    p.certificate = None;
+    let bs = encode_module(&fx.t, &a_module(), &a_prefix(), &p, &ds).unwrap();
+    let mut t = Terms::new();
+    assert!(decode_module(&bs, &mut t).unwrap().certificate.is_none());
+
+    // ... and the certified image is genuinely distinguishable.
+    let bs = encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &ds).unwrap();
+    let mut t = Terms::new();
+    let rows = decode_module(&bs, &mut t).unwrap().certificate.unwrap();
+    assert_eq!(rows.rows(), a_provenance().certificate.unwrap().as_slice());
+}
+
+#[test]
+fn the_cheap_probe_never_reaches_the_certificate() {
+    // `read_probe` does not verify checksums, so anything it returns is fit
+    // only for a conservative *stale* answer.  If it could see the certificate,
+    // a corrupt file could manufacture an accept.  This pins the API shape that
+    // makes that impossible: `Probe` has no certificate field, and the only way
+    // to a `CertificateRecord` is `decode_module`.
+    let bs = a_corruptible_image();
+    let probe = read_probe(&bs).unwrap();
+    assert_eq!(probe.options_hash, a_provenance().options_hash);
+    assert_eq!(probe.imported_modules, a_provenance().imported_modules);
+    // The type has no `certificate` field at all; if one is ever added, this
+    // destructuring stops compiling, which is the point.
+    let Probe {
+        header: _,
+        module: _,
+        options_hash: _,
+        imported_modules: _,
+    } = probe;
+}
+
+#[test]
+fn an_image_from_a_different_shape_hash_is_refused() {
+    // The belt to `FORMAT_ID`'s braces: a build that added a `Defn` constructor
+    // and forgot to bump the version still writes a different `SHAPE_HASH`, so
+    // its images are refused rather than read with the codes shifted by one.
+    let bs = a_corruptible_image();
+    let at = shape_hash_offset(&bs);
+    let mut edited = bs.clone();
+    edited[at..at + 8].copy_from_slice(&(SHAPE_HASH ^ 1).to_le_bytes());
+    let mut t = Terms::new();
+    match decode_module(&edited, &mut t) {
+        // The shape hash is checked *before* the checksum table, and that order
+        // is the right one: the shape hash says whether the checksum table
+        // means what this build thinks it means.
+        Err(Error::ShapeMismatch { .. }) => {}
+        Err(e) => panic!("expected a shape mismatch, got {e:?}"),
+        Ok(_) => panic!("an image with a foreign shape hash decoded"),
+    }
+    // The cheap probe refuses it too, so a staleness check cannot be fooled
+    // into reading a foreign generation's options.
+    assert!(matches!(
+        read_probe(&edited),
+        Err(Error::ShapeMismatch { .. })
+    ));
+}

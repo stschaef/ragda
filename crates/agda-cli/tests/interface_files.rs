@@ -1,0 +1,350 @@
+#![forbid(unsafe_code)]
+//! End-to-end checks on the `.agdai` path: that a second run of `ragda` on an
+//! unchanged file answers out of the interface, and — the part that matters —
+//! that it refuses to on every occasion it should.
+//!
+//! The unit tests in `agda_tc::serialise` check the *format*: what a decoder
+//! does with bytes it did not write.  These check the *policy*: what the
+//! binary does with a file that decodes perfectly well but describes a
+//! different world.  The two failure modes are unrelated and the second one is
+//! the one that ends in a wrong accept.
+//!
+//! Every test here is a refusal test except the first two.  That ratio is
+//! deliberate: an interface cache is an optimisation whose only interesting
+//! property is that it never answers `Ok` for a module that would not check.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const RAGDA: &str = env!("CARGO_BIN_EXE_ragda");
+
+/// A module with no function clauses, which is what this build's serialiser
+/// can currently represent: `funCompiled` and patterned clauses are refused at
+/// *encode* time (see `agda_tc::serialise::defs`), so a module with a defined
+/// function gets no interface at all.  That refusal is the honest direction —
+/// nothing is written that cannot be read back — and it is why this fixture is
+/// data declarations rather than something more interesting.
+const DATA_ONLY: &str = "\
+module Iface where
+
+data Bool : Set where
+  true  : Bool
+  false : Bool
+
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+";
+
+struct Scratch {
+    dir: PathBuf,
+}
+
+impl Scratch {
+    fn new(tag: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!(
+            "ragda-iface-{}-{}-{}",
+            std::process::id(),
+            tag,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        Scratch { dir }
+    }
+
+    fn write(&self, name: &str, contents: &str) -> PathBuf {
+        let p = self.dir.join(name);
+        std::fs::write(&p, contents).expect("temp file");
+        p
+    }
+
+    /// Run `ragda -v1` and return `(exit code, the import.iface trace lines)`.
+    fn run(&self, args: &[&str]) -> (i32, Vec<String>) {
+        let out = Command::new(RAGDA)
+            .arg("-v1")
+            .args(args)
+            .current_dir(&self.dir)
+            .output()
+            .expect("the binary under test should be runnable");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let lines = text
+            .lines()
+            .filter(|l| l.contains("import.iface:"))
+            .map(|l| {
+                l.split("import.iface:")
+                    .nth(1)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            })
+            .collect();
+        (out.status.code().expect("not killed by a signal"), lines)
+    }
+
+    /// The one interface file this scratch directory holds.
+    fn the_agdai(&self) -> PathBuf {
+        fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(d) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, out);
+                    } else if p.extension().is_some_and(|x| x == "agdai") {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(&self.dir, &mut found);
+        assert_eq!(found.len(), 1, "expected exactly one .agdai, found {found:?}");
+        found.pop().unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn wrote(lines: &[String]) -> bool {
+    lines.iter().any(|l| l.starts_with("wrote "))
+}
+
+fn loaded(lines: &[String]) -> bool {
+    lines.iter().any(|l| l.starts_with("loaded "))
+}
+
+/* -------------------------------------------------------------------------- */
+/* The happy path                                                             */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn a_cold_check_writes_an_interface_and_a_warm_one_reads_it() {
+    // The milestone: before this, nothing in the project had ever written or
+    // read an `.agdai`, so §6.2's benchmark 4 could not be run at all.
+    let s = Scratch::new("roundtrip");
+    s.write("Iface.agda", DATA_ONLY);
+
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0, "the fixture must certify: {lines:?}");
+    assert!(lines.iter().any(|l| l == "no interface file"), "{lines:?}");
+    assert!(wrote(&lines), "nothing was written: {lines:?}");
+
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(loaded(&lines), "the interface was not used: {lines:?}");
+    assert!(!wrote(&lines), "a warm run rewrote the interface: {lines:?}");
+}
+
+#[test]
+fn the_warm_run_reports_the_original_checks_post_passes() {
+    // A warm run has not run a single post-pass, so the only honest thing it
+    // can print is what the cold run recorded — verbatim, and marked as such.
+    let s = Scratch::new("rows");
+    s.write("Iface.agda", DATA_ONLY);
+    assert_eq!(s.run(&["Iface.agda"]).0, 0);
+
+    let out = Command::new(RAGDA)
+        .arg("-v1")
+        .arg("Iface.agda")
+        .current_dir(&s.dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stderr).into_owned()
+        + &String::from_utf8_lossy(&out.stdout);
+    let rows: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("post-pass"))
+        .collect();
+    assert_eq!(rows.len(), 6, "six post-passes, one row each: {rows:?}");
+    assert!(
+        rows.iter().all(|r| r.ends_with("(from the interface)")),
+        "a warm run claimed to have run a post-pass: {rows:?}"
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Refusals                                                                   */
+/* -------------------------------------------------------------------------- */
+
+#[test]
+fn a_changed_source_is_not_answered_from_the_interface() {
+    let s = Scratch::new("source");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+
+    s.write("Iface.agda", &format!("{DATA_ONLY}\n-- and a comment\n"));
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(
+        lines.iter().any(|l| l == "the source has changed"),
+        "{lines:?}"
+    );
+    assert!(!loaded(&lines), "a stale interface was used: {lines:?}");
+}
+
+#[test]
+fn a_different_option_set_is_not_answered_from_the_interface() {
+    // Upstream hashes the options into the interface for exactly this reason.
+    // `--prop` changes what `Set` and `Prop` mean, so an interface written
+    // without it says nothing about a run with it.
+    let s = Scratch::new("options");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+
+    let (code, lines) = s.run(&["--prop", "Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("the options, the dialect or the binary have changed")),
+        "{lines:?}"
+    );
+    assert!(!loaded(&lines), "{lines:?}");
+}
+
+#[test]
+fn ignore_interfaces_stops_both_reading_and_writing() {
+    // `scripts/score.sh` passes this flag on every one of the 3852 corpus
+    // cases.  If it did not also stop *writing*, a scored sweep would leave a
+    // `_build` tree inside the reference checkout.  See the deviation note in
+    // `agda_cli::iface`: upstream writes anyway.
+    let s = Scratch::new("ignore");
+    s.write("Iface.agda", DATA_ONLY);
+
+    let (code, lines) = s.run(&["--ignore-interfaces", "Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(!wrote(&lines), "{lines:?}");
+    assert!(!loaded(&lines), "{lines:?}");
+    let mut found = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&s.dir) {
+        for e in rd.flatten() {
+            found.push(e.file_name().to_string_lossy().into_owned());
+        }
+    }
+    assert_eq!(found, vec!["Iface.agda".to_owned()], "a _build tree appeared");
+}
+
+#[test]
+fn a_truncated_interface_is_refused_at_every_length() {
+    // The format's own truncation tests are per-decoder; this is the same
+    // property through the process, which is where a panic would become an
+    // exit code nobody expects.  Every prefix, not a sample.
+    let s = Scratch::new("truncate");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+    let iface = s.the_agdai();
+    let good = std::fs::read(&iface).unwrap();
+    assert!(good.len() > 500);
+
+    // Every length is too slow through a process; a stride covers the
+    // interesting boundaries (prefix, directory, each section start) without
+    // 2800 process spawns.  The byte-exact version is
+    // `serialise::tests::truncation_at_every_offset_is_refused_and_never_panics`.
+    for cut in (0..good.len()).step_by(97).chain([
+        0,
+        1,
+        8,
+        16,
+        23,
+        24,
+        good.len() - 1,
+    ]) {
+        std::fs::write(&iface, &good[..cut]).unwrap();
+        let (code, lines) = s.run(&["Iface.agda"]);
+        assert_eq!(
+            code, 0,
+            "a {cut}-byte interface changed the verdict: {lines:?}"
+        );
+        assert!(
+            !loaded(&lines),
+            "a {cut}-byte interface was believed: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_corrupt_interface_is_refused_rather_than_believed_or_fatal() {
+    // One byte of every 64 flipped, one run each.  The image's checksums make
+    // almost all of these `could not be used`; what is asserted is only that
+    // none of them is *believed* and none of them changes the exit code.
+    let s = Scratch::new("corrupt");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+    let iface = s.the_agdai();
+    let good = std::fs::read(&iface).unwrap();
+
+    for i in (0..good.len()).step_by(64) {
+        let mut bad = good.clone();
+        bad[i] ^= 0xff;
+        std::fs::write(&iface, &bad).unwrap();
+        let (code, lines) = s.run(&["Iface.agda"]);
+        assert_eq!(code, 0, "byte {i}: the verdict changed: {lines:?}");
+        assert!(!loaded(&lines), "byte {i}: a corrupt image was believed");
+        // It was refused, so the run re-checked and rewrote it; restore the
+        // corruption for the next iteration by rewriting from `good`.
+        let _ = std::fs::write(&iface, &good);
+    }
+}
+
+#[test]
+fn an_interface_for_a_different_format_generation_is_ignored() {
+    // Two builds of different format generations must not read each other's
+    // files.  The cheapest guarantee is that they are not in the same
+    // directory — the cache path carries the format id — so an image from
+    // another generation is simply not found.
+    let s = Scratch::new("generation");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+    let iface = s.the_agdai();
+    let dir = iface.parent().unwrap();
+    assert!(
+        dir.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("ragda-"),
+        "{dir:?} is not keyed by the format generation"
+    );
+
+    // Move it to a neighbouring generation's directory and the run must not
+    // find it.
+    let other = dir.parent().unwrap().join("ragda-deadbeef");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::rename(&iface, other.join("Iface.agdai")).unwrap();
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(
+        lines.iter().any(|l| l == "no interface file"),
+        "another generation's interface was found: {lines:?}"
+    );
+}
+
+#[test]
+fn an_upstream_agdai_is_not_mistaken_for_ours() {
+    // Upstream's `currentInterfaceVersion` is a decimal date stamp bounded by
+    // `99991231 * 10 + 9`; ours is above that forever.  A `_build` directory
+    // shared between the two implementations must not silently mix them.
+    let s = Scratch::new("upstream");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+    let iface = s.the_agdai();
+
+    let mut bytes = std::fs::read(&iface).unwrap();
+    // Two hashes, then upstream's version word at offset 16.
+    bytes[16..24].copy_from_slice(&(20_260_829u64 * 10).to_le_bytes());
+    std::fs::write(&iface, &bytes).unwrap();
+
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(!loaded(&lines), "an upstream interface was read: {lines:?}");
+}

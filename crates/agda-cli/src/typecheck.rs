@@ -451,6 +451,11 @@ fn seed_one(st: &mut TCState, d: &a::Declaration, seed: &mut Seed) {
 /// an import means the program is wrong rather than that this build is short a
 /// rule; today it overwhelmingly means the latter, and promoting would
 /// manufacture wrong rejections at the rate `seed_decls` skips.
+// The pipeline calls `check_cone_keeping_state`, because writing an interface
+// is precisely the act of keeping the signature. This is kept as the verdict-
+// only entry point the tests in `crate::imports` use and the one a caller that
+// does not want a `TCState` should reach for.
+#[allow(dead_code)]
 pub fn check_cone(
     imported: &[crate::imports::Imported],
     own: &[a::Declaration],
