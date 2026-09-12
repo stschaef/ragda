@@ -105,13 +105,20 @@
 #   Issue731   `foo : empty -> _` / `bar = foo` at `empty -> Set`.  `agda`
 #              blocks `_3 =< Set` on the unsolved sort meta `_2` and ends the
 #              module with two live constraints, `[UnsolvedConstraints]`; this
-#              port assigns `_3 := Set` instead and has nothing left over.  An
-#              over-eager `CmpLeq` assignment in the conversion checker, not a
-#              hole and not a universe.
+#              port assigned `_3 := Set` instead and had nothing left over.
+#              **Fixed**, and the diagnosis that used to stand here — "an
+#              over-eager `CmpLeq` assignment in the conversion checker" — was
+#              wrong.  `-v tc.meta.assign:30` on the reference binary shows
+#              `agda` attempting the *same* shortcut (`term _3 :=< Set`) and
+#              failing with `aborting: meta is frozen!`: `Rules/Decl.hs` runs
+#              `freezeMetas` at the end of every non-`none` declaration and
+#              this port never called it.  See `RejSigMetaFrozen`,
+#              `RejSigMetaFrozenHigh` and `RejFrozenSigChoice`.
 #
 # `AccUnderscoreAtKnownType` is the guard against the fix being too broad: it
 # is `RejHoleAtKnownType` with the `?` replaced by an `_`, `agda` accepts it,
-# and so must this.
+# and so must this.  `AccSigMetaSolvedInPlace` is the same guard for the
+# freeze, and `AccWithDataMatch` for `inferExprForWith`.
 #
 # # The layout
 #

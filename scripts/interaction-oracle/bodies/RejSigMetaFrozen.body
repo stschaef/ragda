@@ -1,0 +1,33 @@
+-- `agda/test/interaction/Issue731`, reduced to one file.
+--
+-- `foo`'s result type is a metavariable that its own clause (an absurd one)
+-- cannot pin down.  `agda` 2.9.0 *freezes* `foo`'s open metas at the end of
+-- `foo`'s declaration, so `bar = foo` cannot solve them: the `_3 =< Set`
+-- shortcut is attempted and fails with `aborting: meta is frozen!`
+-- (`-v tc.meta.assign:30` on the reference binary), the comparison is
+-- postponed, and the module ends with two live constraints —
+--
+--     Set₁ = _2 (blocked on _2)
+--     _3 =< Set (blocked on _3)
+--
+-- — reported as [UnsolvedConstraints], exit 42.
+--
+-- This port exited **0**: it assigned `_3 := Set` and had nothing left over.
+-- The diagnosis on record was "an over-eager `CmpLeq` assignment in the
+-- conversion checker"; it is not.  `agda` takes the identical shortcut.  What
+-- was missing was `freezeMetas`, which `Rules/Decl.hs` runs at the end of
+-- every non-`none` declaration and which nothing in this port ever called.
+--
+-- Why it matters beyond this file: without the freeze, a *later* declaration
+-- decides the type of an already-added constant.  `foo` is in the signature at
+-- `Empty -> _3` when `bar` runs, and `bar` picks `_3`'s value; a second
+-- definition at a different type then contradicts the first.  See
+-- `RejSigMetaFrozenHigh`, which is this file with `Set₁`, and which `agda`
+-- rejects identically.
+data Empty : Set where
+
+foo : Empty -> _
+foo ()
+
+bar : Empty -> Set
+bar = foo
