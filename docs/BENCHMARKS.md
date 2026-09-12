@@ -151,6 +151,24 @@ unaffected; fixing the median needs a finer clock in the harness.
 
 ### 1.45 The worst result in this document: a 16-line file that costs 10 GiB
 
+> **Superseded, 2026-09-12.** `Issue3859b.agda` now costs **0.00 s / 10.9 MiB**
+> against `agda`'s 0.05 s / 112.0 MiB and `mikan`'s 0.02 s / 62.8 MiB — a tenth
+> of `agda`'s memory, not 57x it. Re-measured under the same 10 GiB cap and the
+> same GNU `time`; the command below still reproduces it. So did the four files
+> that used to time out beside it: `Issue3960i` 0.01 s / 15.8 MiB, `Issue427`
+> 0.00 s / 11.7 MiB, `Issue655` 0.00 s / 14.4 MiB, `Issue5801` 0.09 s / 79.8
+> MiB. **Nothing in `Succeed` times out at a 25 s cap any more**, and the
+> slowest file in the corpus is 2.8 s.
+>
+> The blow-up was not fixed by anything aimed at it. It went away with the
+> three scope-checking quadratics and the front-end rewrite, which is the case
+> for re-measuring a headline number before acting on it: the diagnosis
+> recorded below ("the meta solver or the level machinery") was never tested
+> and the file never needed it.
+>
+> The tail did not disappear, it moved, and it is an order of magnitude
+> smaller: see §1.55.
+
 Found by sweeping `ragda` in its **default** mode — the whole pipeline,
 elaborator included — rather than at `--dump-ast`. It is therefore outside
 §1.2's same-depth table and is not part of that comparison; it is reported here
@@ -190,6 +208,42 @@ fix to issue #3859 once made it raise `Cannot instantiate the metavariable _6` �
 so the suspicion is the meta solver or the level machinery, not the front end.
 It is the first thing to fix.
 
+### 1.55 Where the tail actually is (2026-09-12)
+
+Measured properly for the first time: peak RSS for **every** one of the 1996
+`~/agda/test/Succeed` files, one process at a time inside a single 8 GiB
+cgroup, `/run/current-system/sw/bin/time -f '%M %e %x'`, 25 s cap.
+
+| | before this session | after |
+|---|---:|---:|
+| median | 12.5 MiB | 12.6 MiB |
+| p90 | 73.4 MiB | 73.6 MiB |
+| p99 | 177.7 MiB | 178.0 MiB |
+| **max** | **1690.3 MiB** (`Issue4122`) | **300.2 MiB** (`ImproveInertRHS`) |
+| files over the 25 s cap | 0 | 0 |
+| slowest file | 3.38 s (`Issue4122`) | 2.83 s (`ImproveInertRHS`) |
+
+The median is the point: it does not move, because the tail is not a scaling
+problem with the representation. Every one of the three peaks above 250 MiB was
+a *runaway budgeted on the wrong resource* — a loop bounded by a step count or
+a search depth, allocating monotonically until it hit that bound.
+
+| file | before | after | `agda` | `mikan` | cause |
+|---|---:|---:|---:|---:|---|
+| `Issue4122` | 1690.3 MiB / 3.51 s | 288.7 MiB / 0.55 s | 113.4 MiB / 0.06 s | 62.7 MiB / 0.02 s | reduction `STEP_BUDGET`, fixed |
+| `Issue3050` | 655.8 MiB / 2.91 s | 254.4 MiB / 1.03 s | 113.9 MiB / 0.07 s | 63.2 MiB / 0.02 s | reduction `STEP_BUDGET`, fixed |
+| `ImproveInertRHS` | 299.8 MiB / 2.83 s | unchanged | 113.6 MiB / 0.07 s | 63.0 MiB / 0.02 s | `MAX_INSTANCE_SEARCH_DEPTH`, **not** fixed |
+
+For the first two, `reduce.rs` now has a `HEAP_BUDGET_BYTES` beside its
+`STEP_BUDGET`; see the commit for why 256 MiB is safe. The third is the same
+bug in `instance_arguments.rs` and is untouched: at
+`MAX_INSTANCE_SEARCH_DEPTH = 50` instead of 500 the file costs **17.8 MiB /
+0.02 s** with the same exit code, so its memory is at least linear in the
+search depth and the search is a runaway that exhausts the depth every time.
+Lowering the constant is not the fix — 500 is upstream's
+`optInstanceSearchDepth` default and lowering it changes what is accepted. The
+fix is the one applied to `reduce.rs`: bound the bytes as well as the depth.
+
 ### 1.5 The two files that used to be excluded
 
 `Issue1108.agda` and `Issue1904.agda` were dropped from every earlier sweep
@@ -209,6 +263,32 @@ The parser fix is real and large — 660 s to 2.24 s on `Issue1108` — and it i
 also not finished: `ragda` is still 11x `agda`'s wall clock on that file and 12x
 its memory, and `Issue1108-2` is 244x. These four rows are where the next
 front-end performance work is.
+
+**Finished, 2026-09-12** (full default pipeline, not `--dump-ast`, so not
+directly comparable with the table above; all three subjects under the same cap
+on the same afternoon):
+
+| file | `agda` | `mikan` | `ragda` before | `ragda` after |
+|---|---|---|---|---|
+| `Issue1108.agda` | 0.16 s / 124.8 MiB | 0.07 s / 68.6 MiB | 0.16 s / 101.1 MiB | 0.16 s / 101.1 MiB |
+| `Issue1904.agda` | 0.15 s / 124.9 MiB | 0.06 s / 68.6 MiB | 0.16 s / 103.7 MiB | 0.16 s / 103.7 MiB |
+| `Issue1108-2.agda` | 0.22 s / 137.8 MiB | 0.08 s / 75.2 MiB | **33.03 s** / 160.8 MiB | **0.50 s** / 160.5 MiB |
+| `Issue5801.agda` | 1.55 s / 182.0 MiB | rejects (exit 42) | **10.39 s** / 80.4 MiB | **0.09 s** / 79.8 MiB |
+
+`Issue1108-2` was the deferred, fully-diagnosed one: `parse_application`
+deep-copying its input. The diagnosis was right about the copy and incomplete
+about how many there were — the same operand was copied four times per nesting
+level, and removing one of the four bought 3.7x of the 118x. Commit "Share the
+operator parser's input instead of copying it" has the breakdown.
+
+`Issue5801` was not on anyone's list and got 115x from the same change, which
+is the useful part: it is a `--syntactic-equality` stress test with no deep
+paren nesting, so nobody had connected it to the parser. `ragda` is now 17x
+faster than `agda` on it, though not at the same depth — `ragda` still exits 86.
+
+The memory column did not move on any of these, before or after, which is the
+tell that the copies were transient. `ragda` is under `agda` on memory in all
+four rows and under `mikan` in none.
 
 ---
 

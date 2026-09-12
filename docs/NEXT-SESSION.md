@@ -198,13 +198,22 @@ and one instance alone was rejecting every universe-polymorphic definition.
 
 ### What is deferred, and stays diagnosed
 
-Nested-paren chains `f t (f t (…))` are superquadratic in time:
+~~Nested-paren chains `f t (f t (…))` are superquadratic in time:
 `Issue1108-2` is 40.2 s against Agda's 0.22 s, memory fine at 111 MB vs
 140 MB. Cause: `parse_application` deep-clones its whole input on the first
 line, and the clone is retained **only** to populate two cold
 `OperatorError` variants — Θ(n²) node copies freed immediately, which is why
 memory stays flat. The fix needs the error to hold a shared handle or the
-parser not to consume its input. Ready to dispatch once the system works.
+parser not to consume its input. Ready to dispatch once the system works.~~
+
+**Done, 2026-09-12.** `Issue1108-2` is 0.50 s against Agda's 0.22 s; the
+synthetic curve is `n^2.2–2.7 → n^1.06`. The diagnosis above was right about
+the copy and wrong about it being *the* copy: the same operand was copied four
+times per nesting level — `parse_application`'s, the token stream's, `mkArg`'s
+`unExprView . exprView` round trip, and `force`'s — and removing only the named
+one bought 3.7x of the 118x. Tokens are `Rc<E>` now and `force` moves the last
+reference instead of copying it. `Issue5801` got 115x from the same change
+without anyone having connected it to the parser. See `BENCHMARKS.md` §1.5.
 
 ## The scorecard is the only progress metric
 
@@ -490,6 +499,20 @@ success arm; the harness refuses to manufacture one.
 
 ### The worst single defect
 
+> **Gone, and it was never diagnosed — 2026-09-12.** `Issue3859b.agda` now
+> costs 0.00 s / 10.9 MiB against agda's 0.05 s / 112.0 MiB: a tenth of agda's
+> memory rather than 57x it. So did all four of the files said below to "time
+> out and probably be the same family" — `Issue3960i` 0.01 s / 15.8 MiB,
+> `Issue427` 0.00 s / 11.7 MiB, `Issue655` 0.00 s / 14.4 MiB, and `Issue5801`,
+> which was a *different* family and is dealt with above. No file in the 1996
+> `Succeed` cases now exceeds a 25 s cap.
+>
+> The paragraph below hedged its own diagnosis ("that is not verified, and the
+> last three confident diagnoses in this project were all wrong") and the hedge
+> was right: nothing was ever done to the meta solver or the level machinery.
+> The defect went away with work aimed elsewhere. The real tail is an order of
+> magnitude smaller and lives somewhere else entirely — `BENCHMARKS.md` §1.55.
+
 `~/agda/test/Succeed/Issue3859b.agda` — **16 lines, one definition**:
 
 | | wall | peak RSS |
@@ -663,18 +686,28 @@ non-termination reproducer checks clean and its `#[ignore]` is gone;
    `--cubical` (~53), `--rewriting` (~51). Each is a subsystem and wants its
    own session rather than a slot in a five-agent rotation.
 
-4. **The memory tail.** `Issue3859b.agda` is 16 lines and cost 6.54 GiB
-   against Agda's 117.6 MiB when last measured; four more files timed out.
-   This is the difference between ragda's median RSS being 12x better than
-   Agda's and its worst case being 12x worse, and the tail is the number
-   that matters for a tool whose purpose is to stop OOM. **Re-measure** —
-   three scope-checking quadratics have been fixed since.
+4. ~~**The memory tail.**~~ **Re-measured 2026-09-12, and items 4 and 5 are
+   both done.** `Issue3859b` is 10.9 MiB, not 6.54 GiB, and no file in
+   `Succeed` times out. The corpus-wide worst case went 1690 MiB -> 300 MiB
+   and `Issue1108-2` went 33 s -> 0.50 s. `BENCHMARKS.md` §1.55 has the whole
+   distribution.
 
-5. **The nested-paren quadratic**, fully diagnosed and deferred:
-   `parse_application` deep-clones its input to build two cold error
-   variants. `Issue1108-2` is 40 s against Agda's 0.22 s. Everything else in
-   that family is already fixed and beating Agda (`Issue1108`
-   3.76 s/2198 MB -> 0.21 s/98 MB; `Issue1904` 2527 MB -> 82 MB).
+   What is **left** of the tail, diagnosed and not fixed, is one file:
+   `Succeed/ImproveInertRHS.agda`, 300 MiB / 2.8 s against agda's 114 MiB /
+   0.07 s, and now the largest peak in the corpus. It is the same bug that
+   `reduce.rs` just had — a runaway bounded by a proxy instead of by bytes.
+   `instance_arguments.rs`'s `MAX_INSTANCE_SEARCH_DEPTH` is 500 (faithfully,
+   it is upstream's `optInstanceSearchDepth` default) and the search allocates
+   monotonically until it reaches it: at 50 the same file costs **17.8 MiB /
+   0.02 s** with the same exit code. Do **not** lower the constant, that
+   changes what is accepted. Add a byte budget beside the depth budget, the
+   way `reduce.rs`'s `HEAP_BUDGET_BYTES` sits beside its `STEP_BUDGET`, and
+   raise the same graceful error. This is a small, self-contained job.
+
+   The transferable lesson from both: **a budget on steps, or on depth, is not
+   a budget on memory.** Where a loop allocates monotonically and is bounded
+   by a counter, the counter's limit times the bytes-per-iteration *is* the
+   memory ceiling, and nobody chose it. Grep for the other counters.
 
 6. **Interaction: 3 / 523.** 461 of 465 cases gate on `Cmd_load`, which
    needs the full pipeline. The cheapest large bucket left, but it depends
