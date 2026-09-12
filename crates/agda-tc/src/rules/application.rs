@@ -27,13 +27,15 @@
 //!   `coerce`, and this port always takes the latter.  The cost is worse error
 //!   locations on over-applied functions and, occasionally, a constraint solved
 //!   later than upstream would.
-//! * **Named implicit arguments match on the binder name, not `domName`.**
-//!   `Dom::name` is a [`NamedNameId`](crate::syntax_internal::NamedNameId) and
-//!   `Terms` exposes no interner for it, so `f {x = e}` is matched against the
-//!   `Abs` binder name of the `Pi`, which is the same string in every case the
-//!   elaborator constructs.  It differs from upstream only for a `Dom` whose
-//!   `domName` was set independently of its binder, which nothing in this wave
-//!   does.
+//! * **Named implicit arguments match on `domName`, falling back to the binder
+//!   name.**  [`dom_label`] is `bareNameWithDefault "_" dom` with upstream's
+//!   `forceName` folded into the reader rather than the writer: a `Dom` built
+//!   from a typed binding carries the label the user wrote
+//!   ([`term::mk_dom_named`]), and one built anywhere else has no label and is
+//!   matched on the `Pi`'s `Abs` binder name, which is the string upstream's
+//!   `forceName` would have defaulted to.  The two differ exactly when the
+//!   label was written and is not the bound name — `{_ = A : Set} → A → A`,
+//!   where `id {A = X}` is `[WrongNamedArgument]` (`test/Fail/Issue952-unnamed`).
 //! * **`freeVarsToApply` is real.**  It used to be the identity, which was
 //!   wrong for a definition inside a parameterised module — the recorded type
 //!   mentions the module parameter and the use applied nothing — and
@@ -563,7 +565,7 @@ fn check_arguments_e_go(
                         || (common::same_hiding(&dh, &want_h)
                             && match want_name {
                                 None => true,
-                                Some(n) => n == cod.name,
+                                Some(n) => n == dom_label(tc, d, cod.name),
                             });
                     if fits {
                         break (d, cod);
@@ -582,7 +584,7 @@ fn check_arguments_e_go(
         let named_ok = common::visible(&want_h)
             || match want_name {
                 None => true,
-                Some(n) => n == cod.name,
+                Some(n) => n == dom_label(tc, d, cod.name),
             };
         if !common::same_hiding(&dh, &want_h) || !named_ok {
             // Upstream's `wrongPi` (`Rules/Application.hs:689`): we have a
@@ -682,6 +684,22 @@ fn inserted_meta(
         crate::meta_vars::new_instance_meta(tc, a)
     } else {
         crate::meta_vars::new_value_meta(tc, a)
+    }
+}
+
+/// `bareNameWithDefault "_" dom`: the label a named argument `{x = e}` has to
+/// match to fill this domain.
+///
+/// Upstream's `domFromNamedArgName` runs `forceName`, which makes `domName`
+/// `Just` on *every* `Dom` built from a typed binding, defaulting to the bound
+/// name.  This port only stores a label that was actually written
+/// ([`term::mk_dom_named`]); `binder` is the `Pi`'s `Abs` name, which is the
+/// string `forceName` would have supplied, so the two agree everywhere.
+pub(crate) fn dom_label(tc: &Tc<'_>, d: DomId, binder: agda_utils::Symbol) -> agda_utils::Symbol {
+    let n = tc.st.terms.dom(d).name;
+    match tc.st.terms.named_name(n) {
+        Some(n) => n.thing.thing,
+        None => binder,
     }
 }
 

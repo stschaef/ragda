@@ -54,7 +54,7 @@ use crate::rules::{
     add_context_var, add_let_binding, generic_error, type_error,
 };
 use crate::syntax_internal::{
-    Abs, Dom, DomId, LevelId, NamedNameId, SortId, Term, TermId, Tier, Type, Univ,
+    Abs, Dom, DomId, LevelId, SortId, Term, TermId, Tier, Type, Univ,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -170,12 +170,42 @@ pub fn new_type_meta(tc: &mut Tc<'_>) -> TCM<Type> {
 
 /// Build a `Dom` for a function domain.
 pub(crate) fn mk_dom(tc: &mut Tc<'_>, info: &common::ArgInfo, ty: Type) -> DomId {
+    mk_dom_named(tc, info, None, ty)
+}
+
+/// [`mk_dom`], carrying upstream's `domName`.
+///
+/// `domFromNamedArgName` (`TypeChecking/Substitute.hs:1472`) is what puts a
+/// name on a `Dom` built from a typed binding, and it is the *only* thing that
+/// tells `{_ = A : Set} → A → A` apart from `{A : Set} → A → A`: in the first
+/// the argument's *label* is `_` and `A` is merely the bound variable, so
+/// `id {A = X}` is `[WrongNamedArgument]`, and in the second the label is `A`
+/// and the same application is fine.  Matching named implicits against the
+/// `Abs` binder name — which is what this port did, and still does when the
+/// `Dom` has no name of its own — cannot see that difference, so it accepted
+/// `test/Fail/Issue952-unnamed` and exited 0 on it.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream's `forceName` makes `domName` *always* `Just`, defaulting to the
+/// bound name.  Here `name` is left [`NamedNameId::NONE`] when no name was
+/// written, and the readers ([`crate::rules::application::dom_label`]) fall
+/// back to the binder name, which is the same string.  That keeps the nine
+/// other `Dom` construction sites — none of which has a `NamedArg` to take a
+/// label from — behaving exactly as they did.
+pub(crate) fn mk_dom_named(
+    tc: &mut Tc<'_>,
+    info: &common::ArgInfo,
+    name: Option<&common::NamedName>,
+    ty: Type,
+) -> DomId {
     let i = tc.st.terms.intern_arg_info(info.clone());
+    let n = tc.st.terms.intern_named_name(name.cloned());
     tc.st.terms.alloc_dom(
         Tier::Scratch,
         Dom {
             info: i,
-            name: NamedNameId::NONE,
+            name: n,
             is_finite: false,
             tactic: None,
             sort: Some(ty.sort),
@@ -440,7 +470,9 @@ fn check_pi_binders(
     // The domain is re-checked in the current context for every name, which is
     // exactly the raising `namedBindsToTel1` performs.
     let a = check_domain(tc, &x.info, ty)?;
-    let d = mk_dom(tc, &x.info, a);
+    // `namedBindsToTel1 xs t` builds each entry with `domFromNamedArgName`, so
+    // the label the user wrote in `{lbl = x : A}` reaches the `Dom`.
+    let d = mk_dom_named(tc, &x.info, x.thing.name.as_ref(), a);
     let n = x.thing.thing.name.un_bind();
     let s = sym(&n.to_arg_name());
     let cod = add_context_var(
