@@ -429,7 +429,14 @@ fn check_fun_def_s(
             // definite `Incomplete` speaks here; see
             // [`crate::compiled_clause::report_incomplete_coverage`] for why
             // that cannot turn a refusal into an acceptance.
-            crate::compiled_clause::report_incomplete_coverage(tc, qid, t, &clauses)?;
+            // `unsafeInTopContext`: see the call below, and
+            // [`Tc::in_top_context`](crate::monad::context).  The type handed
+            // over is the *absolute* one, so the module parameters must not
+            // also be in the context.
+            let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, cxt, t);
+            tc.in_top_context(|tc| {
+                crate::compiled_clause::report_incomplete_coverage(tc, qid, full, &clauses)
+            })?;
             return Err(reason);
         }
     }
@@ -520,12 +527,30 @@ fn check_fun_def_s(
     // Upstream also stores a `funSplitTree` (`SplittingDone n`);
     // `compile_definition` does not produce one and nothing in the port reads
     // it, so it stays `None`.
+    //
+    // # `unsafeInTopContext`
+    //
+    // ```haskell
+    // (mst, _, cc) <- Bench.billTo [Bench.Coverage] $
+    //   compileClauses (if isSystem then Nothing else (Just (name, t))) cs
+    // ```
+    //
+    // is reached from `checkFunDefS` with the module telescope in the context,
+    // and `Coverage.hs`'s `coverageCheck` opens with `unsafeInTopContext`.  It
+    // has to: it reads the definition's **absolute** type and the clauses'
+    // `clauseTel`, both of which already contain the module parameters, so an
+    // ambient copy of those same binders would sit underneath and every de
+    // Bruijn index would be off by their number.  `crate::coverage` states the
+    // same precondition as a guard (it answers `CannotDecide` in a non-empty
+    // context), and this is what discharges it.
     if let Some(d) = tc.st.def_id(qid) {
-        crate::compiled_clause::compile_definition(
-            tc,
-            d,
-            crate::compiled_clause::CoverageCheck::Run,
-        )?;
+        tc.in_top_context(|tc| {
+            crate::compiled_clause::compile_definition(
+                tc,
+                d,
+                crate::compiled_clause::CoverageCheck::Run,
+            )
+        })?;
     }
     Ok(())
 }

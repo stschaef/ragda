@@ -1670,6 +1670,45 @@ fn an_unparameterised_module_inside_a_parameterised_one_inherits_its_parameters(
     );
 }
 
+/// Three levels of nesting, with a use at every one of them: from inside `R`
+/// all three parameters are in scope, from inside `Q` two are, from inside `P`
+/// one is, and from outside none are.  Checked against `agda` 2.9.0.
+#[test]
+fn three_levels_of_nesting_each_supply_exactly_what_is_in_scope() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}module Q (B : Set) where\n\
+         \u{20}\u{20}\u{20}\u{20}module R (C : Set) where\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}postulate p : A \u{2192} B \u{2192} C\n\
+         \u{20}\u{20}\u{20}\u{20}q : A \u{2192} B \u{2192} A\n\
+         \u{20}\u{20}\u{20}\u{20}q = R.p A\n\
+         \u{20}\u{20}r : A \u{2192} A \u{2192} A\n\
+         \u{20}\u{20}r = Q.q A\n\
+         s : Ty \u{2192} Ty \u{2192} Ty\n\
+         s = P.r Ty\n\
+         t : Ty \u{2192} Ty \u{2192} Ty\n\
+         t = P.Q.R.p Ty Ty Ty\n",
+    );
+}
+
+/// An **anonymous** parameterised module (`module _ (A : Set) where`) is no
+/// different: its definitions are still abstracted and a use still has to
+/// supply the parameter, even though the module has no name the user can
+/// write.
+#[test]
+fn an_anonymous_section_still_takes_its_parameters() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module _ (A : Set) where\n\
+         \u{20}\u{20}postulate f : A \u{2192} A\n\
+         g : Ty \u{2192} Ty\n\
+         g = f Ty\n",
+    );
+}
+
 /// Two *sibling* parameterised modules: from inside `Q`, `P`'s parameters are
 /// not in scope, so `P.f` must still take its own.
 #[test]
@@ -1687,26 +1726,113 @@ fn a_sibling_section_s_parameters_are_not_silently_supplied() {
     );
 }
 
-/// A `data` declaration inside a parameterised module is **refused**, and that
-/// refusal is deliberate: `Rules/Data.hs`'s `checkDataDef` reads `npars`
-/// straight out of the signature, where the module's parameters are now part
-/// of the leading `Pi`s, and would bind them as the data type's own.  See
-/// `decl::refuse_under_module_parameters`.
+/// A `data` type declared inside a parameterised module, **pattern matched on
+/// inside it, and used from outside it**.
+///
+/// This is the widest of the fixtures and the one that exercises every piece
+/// at once: `addSection` for the *datatype* module (a constructor's `QName`
+/// lives there, not in `P`), `instantiateDef` at the head of `checkDataDef`,
+/// the `conPars`/`dataPars` arithmetic, a left-hand side that splits under
+/// module parameters, the coverage check in the top context, and the case tree
+/// reducing from outside.  `agda` 2.9.0 accepts it, and rejects the same
+/// fixture with `c : Ty2`.
 #[test]
-fn a_data_type_inside_a_parameterised_module_is_refused_not_mis_parameterised() {
+fn a_data_type_in_a_parameterised_module_is_matched_on_and_used_from_outside() {
+    expect_all_ok(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}data Box : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}box : A \u{2192} Box\n\
+         \u{20}\u{20}unbox : Box \u{2192} A\n\
+         \u{20}\u{20}unbox (box x) = x\n\
+         postulate Ty : Set\n\
+         postulate t : Ty\n\
+         b : P.Box Ty\n\
+         b = P.box t\n\
+         c : Ty\n\
+         c = P.unbox Ty b\n",
+    );
+}
+
+/// The negative half: the module parameter is a real parameter, so the result
+/// of `P.unbox Ty` is `Ty` and nothing else.
+#[test]
+fn a_data_type_in_a_parameterised_module_does_not_forget_which_parameter_it_got() {
     let t = check_source(
         "module M where\n\
          module P (A : Set) where\n\
-         \u{20}\u{20}data D : Set where\n\
-         \u{20}\u{20}\u{20}\u{20}c : D\n",
+         \u{20}\u{20}data Box : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}box : A \u{2192} Box\n\
+         \u{20}\u{20}unbox : Box \u{2192} A\n\
+         \u{20}\u{20}unbox (box x) = x\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         postulate t : Ty\n\
+         b : P.Box Ty\n\
+         b = P.box t\n\
+         c : Ty2\n\
+         c = P.unbox Ty b\n",
     )
     .expect("the fixture parses and scope-checks");
     assert!(
-        t.outcomes.iter().any(|o| matches!(
-            o,
-            Outcome::NotImplemented(s) if s.contains("under module parameters")
-        )),
-        "a data definition under module parameters must be refused: {:?}",
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.unbox Ty b : Ty`, not `Ty2`: {:?}",
+        t.outcomes
+    );
+}
+
+/// A **`record`** inside a parameterised module, with its constructor used
+/// from outside.
+///
+/// The record's own parameter is visible and the module's is visible on the
+/// *type* (`P.Pair Ty Ty2`) but hidden on the *constructor* (`P.mk t u`, no
+/// `Ty`): `addConstant` hides the context telescope for a `Constructor{}` and
+/// leaves it alone for a `Record{}`.  `agda` 2.9.0 agrees, and rejects
+/// `P.mk u t`.
+#[test]
+fn a_record_in_a_parameterised_module_is_built_from_outside() {
+    expect_all_ok(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}record Pair (B : Set) : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+         \u{20}\u{20}\u{20}\u{20}field\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : B\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         postulate t : Ty\n\
+         postulate u : Ty2\n\
+         p : P.Pair Ty Ty2\n\
+         p = P.mk t u\n",
+    );
+}
+
+#[test]
+fn a_record_in_a_parameterised_module_does_not_confuse_its_two_parameters() {
+    let t = check_source(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}record Pair (B : Set) : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+         \u{20}\u{20}\u{20}\u{20}field\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : B\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         postulate t : Ty\n\
+         postulate u : Ty2\n\
+         p : P.Pair Ty Ty2\n\
+         p = P.mk u t\n",
+    )
+    .expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.mk` takes `A` then `B`, not the other way round: {:?}",
         t.outcomes
     );
 }

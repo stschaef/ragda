@@ -167,7 +167,7 @@ use crate::positivity::graph::OccGraph;
 use crate::positivity::occurrence::{Node, Occurrence};
 use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
 use crate::rules::{modality, term, type_error};
-use crate::syntax_internal::{Blocker, Elim, QNameId, Tier, Type};
+use crate::syntax_internal::{Blocker, Elim, QNameId, TermId, Tier, Type};
 
 /* -------------------------------------------------------------------------- */
 /* checkDecls / checkDecl                                                     */
@@ -388,7 +388,6 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 /// `data::check_data_def` does record `Info.defAbstract i` on the
 /// `DatatypeData`, so the information is not lost, only unused.
 fn check_data_def(tc: &mut Tc<'_>, d: &a::decl::DataDef) -> TCM<()> {
-    refuse_under_module_parameters(tc, "data definition", "Rules/Data.hs checkDataDef")?;
     undo_on_error(tc, |tc| {
         crate::rules::data::check_data_def(
             tc,
@@ -425,7 +424,7 @@ fn check_data_def(tc: &mut Tc<'_>, d: &a::decl::DataDef) -> TCM<()> {
 ///
 /// The undo scope and the omitted `check x i` are as in [`check_data_def`].
 fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
-    refuse_under_module_parameters(tc, "record definition", "Rules/Record.hs checkRecDef")?;
+
     undo_on_error(tc, |tc| {
         crate::rules::record::check_rec_def(
             tc,
@@ -442,40 +441,6 @@ fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
     })
 }
 
-/// Refuse a declaration whose rule reads the signature entry it is about to
-/// elaborate *without* [`instantiate_def`], and would therefore mistake the
-/// enclosing module's parameters for its own.
-///
-/// # Why this guard is the honest answer and not a shortcut
-///
-/// `Rules/Data.hs`'s `checkDataDef` starts with `def <- instantiateDef =<<
-/// getConstInfo name; let npars = case theDef def of DataOrRecSig n -> n`, and
-/// then splits the type at `npars` to separate parameters from indices.  This
-/// port's [`crate::rules::data::check_data_def`] reads `def.ty` and `n_pars`
-/// straight out of the signature — which was correct while every context was
-/// empty, and stops being correct the moment [`add_constant`] abstracts over a
-/// module telescope: the leading `Pi`s would be the *module's* parameters and
-/// `bind_parameters` would bind them as the data type's own.
-///
-/// That failure is silent, so it is refused.  Making it work needs
-/// `instantiateDef` at the head of `checkDataDef`/`checkRecDef` *and*
-/// `escapeContext` before each `addConstant`, in `rules/data.rs` and
-/// `rules/record.rs`; both are the next step rather than this one.
-fn refuse_under_module_parameters(
-    tc: &Tc<'_>,
-    what: &'static str,
-    upstream: &'static str,
-) -> TCM<()> {
-    if tc.env.context.is_empty() {
-        return Ok(());
-    }
-    let _ = (what, upstream);
-    Err(TCErr::NotImplemented(
-        "data or record definition under module parameters \
-         (Rules/Data.hs checkDataDef and Rules/Record.hs checkRecDef need \
-         instantiateDef and escapeContext)",
-    ))
-}
 
 /// Run `k`; if it fails, undo everything it did to the state, and **re-raise**.
 ///
@@ -1233,19 +1198,34 @@ fn empty_function() -> crate::monad::state::FunctionData {
 /// why the tests for this in `rules/tests.rs` come in accept/reject *pairs*,
 /// every pair checked against `agda` 2.9.0.
 ///
+/// # What a `data` or `record` declaration inside one needs on top
+///
+/// `Rules/Data.hs`'s `checkDataDef` and `Rules/Record.hs`'s `checkRecDef` both
+/// open `def <- instantiateDef =<< getConstInfo name` and then split the type
+/// at `npars`, so both had to learn (1) and (2) for themselves; each also
+/// calls `addSection (qnameToMName name)` for its own *datatype module*, which
+/// is where the constructors' and fields' `QName`s live.  The parameter counts
+/// — `dataPars`, `conPars`, `recPars`, `projIndex` — all gain `size Γ`, which
+/// is what `Substitute.hs`'s `Abstract Defn` does, and the constructor's type
+/// gains Γ *hidden* (`addConstant`'s `Constructor{} -> fmap hideOrKeepInstance
+/// tel`) while the type itself gains it visible.  That asymmetry is why
+/// `P.Box Ty` is written with the parameter and `P.box t` without it.
+///
 /// # What still refuses, and why it is a refusal rather than a guess
 ///
-/// * A **`data` or `record` definition** under module parameters —
-///   [`refuse_under_module_parameters`].  `Rules/Data.hs`'s `checkDataDef`
-///   reads `npars` straight out of the signature and would bind the module's
-///   parameters as the data type's own.
 /// * A **generalisable variable** in the telescope — `Generalize.hs`.
-/// * A function or signature under binders that are **not** module parameters
-///   (a `record` body after the last field): there is no section for the
-///   record module, so nothing would re-apply what `abstract` quantified over.
-///   `Rules/Record.hs` needs its own `addSection` for that.
+/// * A function, signature, `data` or `record` under binders that are **not**
+///   module parameters — a declaration written after the last field of a
+///   `record`, which `checkProjs` hands to `checkDecl` with the record's
+///   parameters in scope.  There is a section for the record module, but its
+///   telescope is Γ, not Γ plus the record's parameters, so `freeVarsToApply`
+///   would re-apply fewer arguments than `abstract` quantified over.  Each of
+///   the four rules checks `size Γ == length (freeVarsToApply name)` and
+///   refuses when it does not.
 /// * **Refining a module parameter by matching** on the left-hand side; see
 ///   [`crate::rules::lhs::check_left_hand_side`].
+/// * `checkSectionApplication` (`A.Apply`), which needs `applySection`'s
+///   copying of a whole module's definitions.
 ///
 /// An **unparameterised** section still goes through the whole path, because
 /// `newSection` has no special case for it: it gets an empty section, which is
@@ -1385,6 +1365,11 @@ fn with_current_module<R>(
 /// [`crate::monad::state::TCState::add_section`] hands it back as an error and
 /// it becomes [`crate::monad::base::impossible`] here, which is the same
 /// verdict with a stack trace instead of a panic.
+pub(crate) fn add_section_for(tc: &mut Tc<'_>, m: a::name::ModuleName) -> TCM<()> {
+    let m = tc.st.side.intern_module(m);
+    add_section(tc, m)
+}
+
 fn add_section(tc: &mut Tc<'_>, m: crate::monad::base::ModuleId) -> TCM<()> {
     let tel = tc.context_telescope();
     let tel = persist_telescope(tc, tel)?;
@@ -1544,6 +1529,19 @@ pub fn module_params_to_apply(
     if n == 0 {
         return Ok(Vec::new());
     }
+    // Upstream's issue #4383, reached differently.  There, `inTopContext`
+    // clears `stModuleCheckpoints`, `getModuleParameterSub` misses and the
+    // answer is `[]`.  Here the checkpoint tree is persistent and nothing
+    // clears it, so the tell is that the *context* is shorter than the
+    // section: `var (n-1)` would be an index past the end of the context, i.e.
+    // exactly the dangling reference this whole function exists to prevent.
+    //
+    // `Tc::in_top_context` — `Rules/Def.hs`'s `compileClauses` and
+    // `Coverage.hs`'s `coverageCheck` both run under it — is the one caller
+    // that reaches this, and `[]` is the right answer for it.
+    if (tc.env.context.len() as usize) < n {
+        return Ok(Vec::new());
+    }
     let stel = tc.st.lookup_section(m);
     // `unless (size tel == n)` and `when (size stel < size args)`, fused: the
     // one telescope has to be at least `n` long for either to hold.
@@ -1641,7 +1639,12 @@ pub fn free_vars_to_apply(tc: &mut Tc<'_>, q: &a::name::QName) -> TCM<Vec<Elim>>
 ///
 /// A payload that would have needed applying and is not merely unread is an
 /// error rather than a silent wrong answer — see the `Record` arm.
-fn instantiate_defn(defn: Defn, k: usize) -> TCM<Defn> {
+fn instantiate_defn(
+    tc: &mut Tc<'_>,
+    defn: Defn,
+    args: &[TermId],
+) -> TCM<Defn> {
+    let k = args.len();
     if k == 0 {
         return Ok(defn);
     }
@@ -1673,18 +1676,34 @@ fn instantiate_defn(defn: Defn, k: usize) -> TCM<Defn> {
             d.n_pars = d.n_pars.saturating_sub(k32);
             Defn::Constructor(d)
         }
-        // `Record{ recPars = np, recTel = tel } -> d { recPars = np - size
-        //  args, recTel = apply tel args }`.
+        // `Record{ recPars = np, recClause = cl, recTel = tel } ->
+        //    d { recPars = np - size args, recTel = apply tel args }`.
         //
-        // `recTel` genuinely has to be applied and this does not do it, so the
-        // arm refuses.  It is unreachable while a `record` inside a
-        // parameterised module is refused by [`check_rec_def`]; when that
-        // changes, this is the line that has to change with it.
-        Defn::Record(_) => {
-            return Err(TCErr::NotImplemented(
-                "instantiateDef on a record type under module parameters \
-                 (Substitute.hs's `Apply Record`, which must apply recTel)",
-            ));
+        // `recTel` is the one payload that genuinely has to be applied, and is
+        // the reason this function takes the arguments rather than just their
+        // number.  `recClause` is `Nothing` for anything this port builds
+        // (only `applySection` makes a copy with one).
+        Defn::Record(mut d) => {
+            if d.clause.is_some() {
+                return Err(TCErr::NotImplemented(
+                    "instantiateDef on a record type with a recClause \
+                     (a copy made by applySection)",
+                ));
+            }
+            // There is no `recPars` field to decrement: this port recovers the
+            // count from `recTel.len() - recFields.len()`
+            // (`positivity/check.rs` does, and says so), so applying `recTel`
+            // *is* decrementing it.
+            if k > d.tel.len() {
+                return crate::monad::base::impossible();
+            }
+            d.tel = crate::telescope::tele_apply_tele(
+                &mut tc.st.terms,
+                Tier::Scratch,
+                &d.tel,
+                args,
+            );
+            Defn::Record(d)
         }
         // `Function{ funClauses = cs, … } -> d { funClauses = apply cs args, … }`.
         //
@@ -1717,7 +1736,7 @@ pub fn instantiate_def(
     else {
         return crate::monad::base::impossible();
     };
-    let defn = instantiate_defn(defn, args.len())?;
+    let defn = instantiate_defn(tc, defn, &args)?;
     Ok((ty, defn))
 }
 
@@ -2159,20 +2178,242 @@ mod tests {
         );
     }
 
-    /// A `data` definition under module parameters is refused rather than
-    /// mis-parameterised.  See [`refuse_under_module_parameters`].
+    /// A `data` definition under module parameters records the module's
+    /// parameters in `dataPars` and in every constructor's `conPars`.
+    ///
+    /// The counts are the whole game.  `dataPars` is what
+    /// `Rules/LHS.hs` splits the target's spine at, and `conPars` is what
+    /// `inferHead`'s `applyE u . drop n` drops; a count that missed `Γ` would
+    /// leave the module parameters in the constructor's spine and mistake the
+    /// first *real* argument for a parameter.
     #[test]
-    fn a_data_definition_under_module_parameters_is_refused() {
+    fn a_data_definition_under_module_parameters_counts_them_as_parameters() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}data Box : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}box : A → Box\n",
+        );
+        assert_eq!(defn_kind(&mut st, &ds, "Box"), Some("Datatype"));
+        assert_eq!(defn_kind(&mut st, &ds, "box"), Some("Constructor"));
+
+        let pars = |st: &mut TCState, s: &str| -> Option<u32> {
+            let q = find_name(&ds, s)?;
+            let qid = st.terms.intern_qname(q);
+            let did = st.def_id(qid)?;
+            match &st.definition(did)?.the_def {
+                Defn::Datatype(d) => Some(d.n_pars),
+                Defn::Constructor(c) => Some(c.n_pars),
+                _ => None,
+            }
+        };
+        // `Box` has no parameters of its own, so its only one is `A`.
+        assert_eq!(pars(&mut st, "Box"), Some(1));
+        assert_eq!(pars(&mut st, "box"), Some(1));
+        // `Box : (A : Set) → Set` and `box : {A : Set} → A → Box A`.
+        assert_eq!(sig_pi_count(&mut st, &ds, "Box"), Some(1));
+        assert_eq!(sig_pi_count(&mut st, &ds, "box"), Some(2));
+    }
+
+    /// Positivity still runs, and still rejects, under module parameters.
+    ///
+    /// The positivity checker reads `dataPars` and the constructors out of the
+    /// signature, where they are now *absolute*.  If the `+ size Γ` on
+    /// `dataPars` were missing, the graph would be built over the wrong
+    /// arguments and a negative occurrence could go unseen — a wrong accept of
+    /// an inconsistent data type.  `agda` 2.9.0 reports `[NotStrictlyPositive]`
+    /// for this fixture and so does the binary.
+    #[test]
+    fn positivity_still_rejects_a_negative_occurrence_under_module_parameters() {
         let e = rejects(
             "module M where\n\
              module P (A : Set) where\n\
-            \u{20}\u{20}data D : Set where\n\
-            \u{20}\u{20}\u{20}\u{20}c : D\n",
+            \u{20}\u{20}data Bad : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}mk : (Bad → A) → Bad\n",
         );
         assert!(
-            matches!(e, TCErr::NotImplemented(s) if s.contains("under module parameters")),
+            matches!(
+                &e,
+                TCErr::TypeError(d)
+                    if format!("{:?}", d.kind).contains("NotStrictlyPositive")
+            ),
             "got {e:?}"
         );
+    }
+
+    /// A constructor's module parameters are applied at a *use* site, and the
+    /// named implicit that proves it.
+    ///
+    /// `test/Succeed/Issue2018.agda` in one fixture.  `c`'s absolute type is
+    /// `{A : Set} {E : Set} → D A E` — the module's parameter first, hidden by
+    /// `addConstant`'s `Constructor{}` arm — and `instantiateDef` has to strip
+    /// the first one *here*, inside the module, or `{E = B}` matches nothing
+    /// and `{A = B}` matches the wrong binder.
+    ///
+    /// # This is the test that caught the `fresh_qmodule` deviation
+    ///
+    /// A constructor's `qnameModule` is the **datatype module**, so
+    /// `freeVarsToApply` looks for a section under that name and not under the
+    /// enclosing module's.  `Rules/Data.hs` registers it with `addSection
+    /// (qnameToMName name)` — but this port's scope checker builds the
+    /// datatype module with a *fresh* `Name` (`ScopeM::fresh_qmodule`) where
+    /// upstream reuses the data type's own (`qnameToMName x'`), so the two
+    /// compare unequal and the lookup missed.  The symptom was not a crash: `c`
+    /// simply kept its module parameter in the spine, which is invisible
+    /// whenever that parameter is inferable.  Only a *named* implicit makes it
+    /// observable, which is why this fixture is written with one.
+    #[test]
+    fn a_constructor_in_a_parameterised_module_is_instantiated_at_its_use_site() {
+        // `agda` 2.9.0 accepts this.
+        accepts(
+            "module M where\n\
+             module P {A : Set} where\n\
+            \u{20}\u{20}data D {E : Set} : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}c : D\n\
+            \u{20}\u{20}test-c : (B : Set) → D {E = B}\n\
+            \u{20}\u{20}test-c B = c {E = B}\n",
+        );
+        // …and rejects this: `A` is the *module's* binder, and after
+        // `instantiateDef` it is not a name `c` accepts.  `agda` reports
+        // `[WrongNamedArgument]`.  Before the fix this was accepted, and `c`
+        // came out applied to the wrong parameter.
+        let e = rejects(
+            "module M where\n\
+             module P {A : Set} where\n\
+            \u{20}\u{20}data D {E : Set} : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}c : D\n\
+            \u{20}\u{20}test-c : (B : Set) → D {E = B}\n\
+            \u{20}\u{20}test-c B = c {A = B}\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A `record` under module parameters: `recTel`, `conPars` and
+    /// `projIndex` all account for them.
+    ///
+    /// `RecordData` has no `recPars` field — `positivity/check.rs` recovers
+    /// the count as `recTel.len() - recFields.len()` — so prepending Γ to
+    /// `recTel` *is* `Abstract Record`'s `recPars = np + size tel`, and the
+    /// assertion on `tel.len()` below is the assertion on `recPars`.
+    ///
+    /// `projIndex` is asserted here because nothing else can: `A.Proj`
+    /// elaboration is `NotImplemented`, so no source-level projection
+    /// application reaches it and the corpus cannot exercise it.
+    #[test]
+    fn a_record_under_module_parameters_counts_them_everywhere() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}record Pair (B : Set) : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : B\n",
+        );
+        let q = find_name(&ds, "Pair").expect("in the fixture");
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid).expect("reached the signature");
+        // The constructor and the fields are reached through the `Defn`
+        // itself: `find_name` walks the *abstract syntax*, and a record's
+        // constructor is not an `A.Declaration` there.
+        let (con_head, fields, n_tel, n_fields) = {
+            let Defn::Record(r) = &st.definition(did).unwrap().the_def else {
+                panic!("Pair is a record");
+            };
+            (
+                r.con_head,
+                r.fields.clone(),
+                r.tel.len(),
+                r.fields.len(),
+            )
+        };
+        // `recTel = (A : Set) (B : Set) (fst : A) (snd : B)`, i.e. `recPars = 2`
+        // by this port's `recTel.len() - recFields.len()` recovery.
+        assert_eq!(n_fields, 2);
+        assert_eq!(n_tel, 4, "Γ ++ params ++ fields");
+
+        // `mk : {A : Set} {B : Set} → A → B → Pair A B`, `conPars = 2`.
+        let cqid = st.terms.con_head(con_head).name;
+        let cdid = st.def_id(cqid).expect("mk reached the signature");
+        let Defn::Constructor(c) = &st.definition(cdid).unwrap().the_def else {
+            panic!("mk is a constructor");
+        };
+        assert_eq!(c.n_pars, 2, "`A` and `B`");
+        assert_eq!(c.arity, 2, "two fields");
+
+        // `fst : {A : Set} {B : Set} (r : Pair A B) → A`, `projIndex = 3`.
+        let pqid = fields[0].thing;
+        let pdid = st.def_id(pqid).expect("fst reached the signature");
+        let Defn::Function(f) = &st.definition(pdid).unwrap().the_def else {
+            panic!("fst is a projection");
+        };
+        let proj = f.projection.as_ref().expect("fst has a Projection");
+        assert_eq!(
+            proj.index, 3,
+            "size Γ + size params + 1, i.e. the arguments before the record value"
+        );
+        let pty = st.definition(pdid).unwrap().ty.get();
+        let (ptel, _) = crate::telescope::tele_view(&mut st.terms, pty);
+        assert_eq!(ptel.len(), 3, "two hidden parameters and the record value");
+    }
+
+    /// Mutually recursive data types inside a parameterised module, and a data
+    /// type in a nested module referring to one from its parent.
+    ///
+    /// The first checks that `addSection (qnameToMName name)` and the
+    /// `instantiateDef` at the head of `checkDataDef` compose with a mutual
+    /// block — each type's section is added once, and `check_mutual`'s
+    /// rollback must not leave one behind.  The second checks that a
+    /// constructor's argument may be a data type from a *different* section,
+    /// whose parameters `freeVarsToApply` supplies from the common parent.
+    /// `agda` 2.9.0 accepts both.
+    #[test]
+    fn mutual_and_nested_data_types_under_module_parameters_check() {
+        accepts(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}mutual\n\
+            \u{20}\u{20}\u{20}\u{20}data Tree : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}node : A → Forest → Tree\n\
+            \u{20}\u{20}\u{20}\u{20}data Forest : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}nil  : Forest\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}cons : Tree → Forest → Forest\n",
+        );
+        accepts(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}data Box : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}box : A → Box\n\
+            \u{20}\u{20}module Q (B : Set) where\n\
+            \u{20}\u{20}\u{20}\u{20}data Pair : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}pr : Box → B → Pair\n",
+        );
+    }
+
+    /// An *indexed* data type inside a parameterised module.  The index
+    /// telescope has to be separated from the parameters at `npars`, and
+    /// `npars` is now `size Γ + size params`; getting it wrong turns `A` into
+    /// an index or `n` into a parameter, either of which changes what
+    /// `Rules/LHS.hs` may unify.
+    #[test]
+    fn an_indexed_data_type_under_module_parameters_keeps_its_indices() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+            \u{20}\u{20}suc  : Nat → Nat\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}data Fin : Nat → Set where\n\
+            \u{20}\u{20}\u{20}\u{20}fz : (n : Nat) → A → Fin (suc n)\n",
+        );
+        let q = find_name(&ds, "Fin").expect("in the fixture");
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid).expect("reached the signature");
+        let Defn::Datatype(d) = &st.definition(did).unwrap().the_def else {
+            panic!("Fin is a data type");
+        };
+        assert_eq!(d.n_pars, 1, "`A` is the only parameter");
+        assert_eq!(d.n_ixs, 1, "`Nat` is the only index");
     }
 
     #[test]

@@ -42,6 +42,27 @@
 //! * **The instance table.**  A constructor declared `instance` is not
 //!   registered, so instance search cannot find it.  Over-rejection.
 //!
+//! # A data type inside a parameterised module
+//!
+//! `checkDataDef` opens with `addSection (qnameToMName name)` and
+//! `instantiateDef`, and both are ported.  They are not optional:
+//!
+//! * the **section for the datatype module** is what `freeVarsToApply` finds
+//!   for a *constructor*, whose `QName` lives in `D`'s module rather than in
+//!   the enclosing one;
+//! * **`instantiateDef`** is what makes `npars` count the data type's own
+//!   parameters.  The signature stores the absolute count (`Rules/Decl.hs`'s
+//!   `addConstant` does `abstract tel`, which adds `size Γ` to
+//!   `DataOrRecSig`), so without it [`bind_parameters`] would demand a user
+//!   binding for each of the enclosing module's parameters.
+//!
+//! At the end every count gains `size Γ` back — `dataPars` and `conPars` —
+//! and Γ goes in front of both types, **visible** on the data type and
+//! **hidden** on the constructor, which is `addConstant`'s `Constructor{} ->
+//! fmap hideOrKeepInstance tel` arm.  So `P.Box Ty` is written with its module
+//! parameter and `P.box t` without it; `agda` 2.9.0 rejects `P.box Ty t`, and
+//! so does this.
+//!
 //! # Positivity and termination are deliberately **not** approximated
 //!
 //! Upstream runs the positivity checker over a mutual block from
@@ -182,6 +203,47 @@ fn hide_and_rel_params(info: &ArgInfo) -> ArgInfo {
     common::hide_or_keep_instance(&mut out);
     if matches!(out.modality.relevance, common::Relevance::ShapeIrrelevant(_)) {
         out.modality.relevance = common::relevant();
+    }
+    out
+}
+
+/// The `QName` of a constructor declaration, seeing through the `A.ScopedDecl`
+/// the scope checker wraps it in.  `None` for anything [`check_constructor`]
+/// would refuse anyway.
+fn constructor_name(con: &a::Constructor) -> Option<&a::name::QName> {
+    match con {
+        a::Declaration::ScopedDecl(sd) if sd.decls.len() == 1 => {
+            sd.decls.first().and_then(constructor_name)
+        }
+        a::Declaration::Axiom(ax) => Some(&ax.name),
+        _ => None,
+    }
+}
+
+/// `fmap hideOrKeepInstance` over a telescope: `addConstant`'s treatment of
+/// the *context* telescope when what it is storing is a `Constructor`.
+///
+/// ```haskell
+/// addConstant q d = do
+///   tel <- getContextTelescope
+///   let tel' = … case theDef d of
+///         Constructor{} -> fmap hideOrKeepInstance tel
+///         … -> tel
+/// ```
+///
+/// This is why `P.box` from outside `module P (A : Set)` reads `{A : Set} → A
+/// → Box A` and is written `P.box t`, while `P.Box` reads `(A : Set) → Set`
+/// and is written `P.Box Ty`.  Checked against `agda` 2.9.0, which rejects
+/// `P.box Ty t` with `[UnequalTypes]`.
+pub(crate) fn hide_or_keep_instance_tele(tc: &mut Tc<'_>, tel: &Telescope) -> Telescope {
+    let mut out = Tele::empty();
+    for e in &tel.entries {
+        let mut d = *tc.st.terms.dom(e.dom);
+        let mut info = tc.st.terms.arg_info(d.info).clone();
+        common::hide_or_keep_instance(&mut info);
+        d.info = tc.st.terms.intern_arg_info(info);
+        let dom = tc.st.terms.alloc_dom(Tier::Scratch, d);
+        out.entries.push(TeleEntry { name: e.name, dom });
     }
     out
 }
@@ -379,15 +441,81 @@ fn check_data_def_go(
         ));
     }
 
+    // `addSection (qnameToMName name)`: the *datatype module*.
+    //
+    // Every constructor's `QName` lives in it, so without this
+    // `freeVarsToApply` finds no section for a constructor and a use of one
+    // inside the enclosing parameterised module gets none of its parameters.
+    // Its telescope is the current context — Γ, the enclosing module's
+    // parameters — because `addSection` stores `getContextTelescope` and the
+    // data type's own parameters are not bound yet.
+    //
+    // # A front-end deviation this has to absorb, found the hard way
+    //
+    // `qnameToMName x'` *is* the datatype module upstream: `ConcreteToAbstract`
+    // writes `let m = qnameToMName x'; createModule (Just IsDataModule) m`, so
+    // the module's last component is the very `Name` the data type has.  This
+    // port's scope checker instead calls `ScopeM::fresh_qmodule`, which
+    // allocates a **fresh** `Name` — and `Name`'s `Eq` is `NameId` equality, so
+    // `qnameToMName D` and the module the constructors actually live in print
+    // the same and compare unequal.
+    //
+    // Registering only `qnameToMName name` therefore registers a module nobody
+    // looks up, `freeVarsToApply` on a constructor answers `[]`, and the
+    // constructor keeps its module parameters in the spine — which typechecks
+    // whenever the omitted parameter is inferable and is wrong when it is not
+    // (`test/Succeed/Issue2018.agda`, where a named implicit `{A = B}` then
+    // matches the *module's* binder instead of the data type's).
+    //
+    // So the section goes in under the module each constructor really carries
+    // as well.  `add_section` is idempotent on identical content, so the two
+    // spellings cost one hash lookup.  **The scope checker should use
+    // `qnameToMName`**; this is a work-around, not the fix.
+    {
+        let m = name
+            .module_name
+            .clone()
+            .qualify_m(a::name::ModuleName::from_list(vec![name.name.clone()]));
+        crate::rules::decl::add_section_for(tc, m)?;
+        for c in cs {
+            if let Some(q) = constructor_name(c) {
+                crate::rules::decl::add_section_for(tc, q.module_name.clone())?;
+            }
+        }
+    }
+
     // `def <- instantiateDef =<< getConstInfo name; t <- instantiateFull $ defType def`
+    //
+    // The signature stores the *absolute* type and parameter count (see
+    // `Rules/Decl.hs`'s `add_constant`: `abstract tel` adds `size tel` to
+    // `DataOrRecSig`'s count), so both have to be relativised to Γ before
+    // `bindParameters` can split the user's parameters off the front.  Without
+    // it, `npars` would count Γ's binders as parameters of *this* data type
+    // and `bind_parameters` would demand a user binding for each of them.
     let Some(did) = tc.st.def_id(qid) else {
         return term::no_such_def(tc, name);
     };
-    let (t, npars) = {
+    let (abs_t, abs_defn) = {
         let Some(def) = tc.st.definition(did) else {
             return term::no_such_def(tc, name);
         };
-        let npars = match &def.the_def {
+        (def.ty.get(), def.the_def.clone())
+    };
+    let gamma = tc.context_telescope();
+    let vs = crate::rules::decl::free_vars_to_apply(tc, name)?;
+    if vs.len() != gamma.len() {
+        // The context holds binders that are not the enclosing module's
+        // parameters, so `abstract Γ` at the end would quantify over
+        // something no use site will re-apply.  See
+        // `Rules/Decl.hs`'s `refuse_under_module_parameters`.
+        return Err(TCErr::NotImplemented(
+            "data definition under binders that are not module parameters \
+             (Rules/Data.hs checkDataDef, upstream's escapeContext)",
+        ));
+    }
+    let (t, npars) = {
+        let (t, defn) = crate::rules::decl::instantiate_def(tc, abs_t, abs_defn, &vs)?;
+        let npars = match &defn {
             Defn::DataOrRecSig { n_pars } => *n_pars,
             // Upstream `__IMPOSSIBLE__`: the signature is checked first.  Here
             // it is reachable when a driver registers the signature as a plain
@@ -399,13 +527,19 @@ fn check_data_def_go(
                 )
             }
         };
-        (def.ty.get(), npars)
+        (t, npars)
     };
 
     // `t <- unTelV <$> telView t`: force the `Pi` shape into view.
     let (sig_tel, sig_core) = tele_view_m(tc, t)?;
     let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &sig_tel, sig_core);
-    let t_persist = tc.st.terms.promote_ty(t);
+    // What goes back in the signature is the *absolute* type: `escapeContext
+    // (size tel) $ addConstant' name … t`, and `addConstant`'s `abstract Γ`.
+    let n_gamma = gamma.len() as u32;
+    let t_persist = {
+        let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &gamma, t);
+        tc.st.terms.promote_ty(full)
+    };
 
     let mut tel_acc = Tele::empty();
     let (cons, has_path_cons) = bind_parameters(
@@ -423,7 +557,12 @@ fn check_data_def_go(
             let s = check_data_target_sort(tc, name, &ix_tel, nof_ixs, s0)?;
 
             let tel_prime = hide_and_rel_tele(tc, tel);
-            let npars = tel.len() as u32;
+            // `let npars = size tel`, plus the `size Γ` that `addConstant`'s
+            // `abstract tel` adds (`Substitute.hs`: `Datatype{ dataPars = np }
+            // -> d { dataPars = np + size tel }`).  The parameters of a data
+            // type inside `module P (A : Set)` are `A` and then the ones the
+            // user wrote, because that is the shape of the type this stores.
+            let npars = tel.len() as u32 + n_gamma;
 
             // Change the datatype from an axiom to a datatype with no
             // constructors, so that `constructs` can look it up.
@@ -461,7 +600,7 @@ fn check_data_def_go(
             let mut cons: Vec<QNameId> = Vec::with_capacity(cs.len());
             let mut has_path = false;
             for c in cs {
-                let (cq, kind) = check_constructor(tc, qid, uc, &tel_prime, s, c)?;
+                let (cq, kind) = check_constructor(tc, qid, uc, &gamma, &tel_prime, s, c)?;
                 has_path |= kind == IsPathCons::PathCons;
                 cons.push(cq);
             }
@@ -791,6 +930,7 @@ pub fn check_constructor(
     tc: &mut Tc<'_>,
     d: QNameId,
     uc: UniverseCheck,
+    gamma: &Telescope,
     tel: &Telescope,
     s: SortId,
     con: &a::Constructor,
@@ -798,12 +938,12 @@ pub fn check_constructor(
     match con {
         a::Declaration::ScopedDecl(sd) if sd.decls.len() == 1 => {
             let inner = sd.decls.clone().into_vec();
-            check_constructor(tc, d, uc, tel, s, &inner[0])
+            check_constructor(tc, d, uc, gamma, tel, s, &inner[0])
         }
         a::Declaration::Axiom(ax) => {
             let cq = tc.st.terms.intern_qname(ax.name.clone());
             tc.trace_call(Call::CheckConstructor(cq), |tc| {
-                check_constructor_go(tc, d, cq, uc, tel, s, ax)
+                check_constructor_go(tc, d, cq, uc, gamma, tel, s, ax)
             })
         }
         // Upstream `__IMPOSSIBLE__`: constructors are axioms.
@@ -818,6 +958,7 @@ fn check_constructor_go(
     d: QNameId,
     cq: QNameId,
     uc: UniverseCheck,
+    gamma: &Telescope,
     tel: &Telescope,
     s: SortId,
     ax: &a::decl::Axiom,
@@ -850,8 +991,18 @@ fn check_constructor_go(
         fits_in(tc, DataOrRecord::IsData, cq, uc, &[], t, s)
     })?;
 
-    // `telePi tel t`: put the parameters back on.
+    // `escapeContext (size tel) $ addConstant' c ai (telePi tel t) …`: put the
+    // data type's parameters back on, and then the module's, which
+    // `addConstant`'s `abstract (fmap hideOrKeepInstance tel)` adds *hidden*.
+    // See [`hide_or_keep_instance_tele`] for why they are hidden here and
+    // visible on the data type itself.
     let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, tel, t);
+    let full = if gamma.is_empty() {
+        full
+    } else {
+        let g = hide_or_keep_instance_tele(tc, gamma);
+        crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &g, full)
+    };
     let full = tc.st.terms.promote_ty(full);
 
     // `conFields` is for record constructors; `defineProjections` is parked, so
@@ -880,7 +1031,12 @@ fn check_constructor_go(
             ..ax.arg_info.modality.clone()
         },
         Defn::Constructor(Box::new(ConstructorData {
-            n_pars: tel.len() as u32,
+            // `conPars = size tel`, plus the `size Γ` that `addConstant`'s
+            // `abstract tel` adds (`Substitute.hs`: `Constructor{ conPars = np
+            // } -> d { conPars = np + size tel }`).  This is what
+            // `inferHead`'s `applyE u . drop n` drops, so a count that missed
+            // Γ would leave the module parameters in the constructor's spine.
+            n_pars: tel.len() as u32 + gamma.len() as u32,
             arity,
             src_con,
             data_name: d,

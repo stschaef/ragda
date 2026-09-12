@@ -35,10 +35,28 @@
 //! * **A field with non-default cohesion.**  Upstream rewrites the projection's
 //!   parameter telescope with `inverseApplyCohesion`; that rewrite is not
 //!   ported, and guessing would be a wrong accept.
-//! * **The record module and its section.**  `addSection` /
-//!   `setModuleCheckpoint` belong to `Rules/Decl.hs`.  A projection is
-//!   therefore registered under the name `qualify m (qnameName x)` computed
-//!   here, but the module itself is not created.
+//! * ~~**The record module and its section.**~~  `addSection
+//!   (qnameToMName name)` now runs at the head of [`check_rec_def`], through
+//!   [`crate::rules::decl::add_section_for`].  It has to: a field's and the
+//!   constructor's `QName` live in the *record module*, so without a section
+//!   for it `freeVarsToApply` finds none and a use of one from inside an
+//!   enclosing parameterised module gets none of its parameters.
+//!
+//! # A record inside a parameterised module
+//!
+//! Everything that `Rules/Decl.hs`'s `checkSection` needs is here, and the
+//! shape is `Rules/Data.hs`'s: `instantiateDef` at the head so that `npars`
+//! counts the record's own parameters and not the module's, the enclosing Γ
+//! put back on every type at the end, and `size Γ` added to every count —
+//! `recPars` (which this port recovers as `recTel.len() - recFields.len()`, so
+//! prepending Γ to `recTel` *is* the increment), `conPars`, and `projIndex`.
+//! Γ is hidden on the *constructor* and on the *projections* and visible on
+//! the record type itself, which is `addConstant`'s three arms verbatim.
+//!
+//! **The `projIndex` arithmetic is not exercised end-to-end**, because
+//! `A.Proj` elaboration is `NotImplemented` (see below) so no source-level
+//! projection application reaches it.  It is ported from
+//! `Substitute.hs`'s `Abstract Projection` and reviewed, not measured.
 //! * **`addCompositionForRecord`** (the cubical `transp`/`hcomp` for a record).
 //!   `RecordData::comp` stays `None`, which is what upstream stores when
 //!   `--cubical` is off.
@@ -170,14 +188,56 @@ fn check_rec_def_go(
         }
     }
 
+    // `addSection (qnameToMName name)`: the *record module*, which is where
+    // every field's and the constructor's `QName` lives.  Its telescope is the
+    // current context, i.e. the enclosing module's parameters; the record's
+    // own parameters are not bound yet.
+    //
+    // The fields' and the constructor's own module names go in too, for the
+    // reason spelled out at the head of `Rules/Data.hs`'s `checkDataDef`: this
+    // port's scope checker builds the record module with `fresh_qmodule`
+    // rather than `qnameToMName`, so the two are equal to a reader and unequal
+    // to `NameId`.
+    {
+        let m = name
+            .module_name
+            .clone()
+            .qualify_m(a::name::ModuleName::from_list(vec![name.name.clone()]));
+        crate::rules::decl::add_section_for(tc, m)?;
+        for f in &fields {
+            crate::rules::decl::add_section_for(tc, f.name.module_name.clone())?;
+        }
+        let con = match &directives.constructor {
+            a::RecordConName::NamedRecCon(c) | a::RecordConName::FreshRecCon(c) => c,
+        };
+        crate::rules::decl::add_section_for(tc, con.module_name.clone())?;
+    }
+
     let Some(did) = tc.st.def_id(qid) else {
         return term::no_such_def(tc, name);
     };
-    let (t, npars) = {
+    let (abs_t, abs_defn) = {
         let Some(def) = tc.st.definition(did) else {
             return term::no_such_def(tc, name);
         };
-        let npars = match &def.the_def {
+        (def.ty.get(), def.the_def.clone())
+    };
+    // `def <- instantiateDef =<< getConstInfo name`: the signature holds the
+    // *absolute* type and parameter count, so both have to come back down to
+    // the enclosing module's context before `bindParameters` can split the
+    // user's parameters off the front.  See `Rules/Data.hs`'s `checkDataDef`
+    // for the same three lines and why they matter.
+    let gamma = tc.context_telescope();
+    let vs = crate::rules::decl::free_vars_to_apply(tc, name)?;
+    if vs.len() != gamma.len() {
+        return Err(TCErr::NotImplemented(
+            "record definition under binders that are not module parameters \
+             (Rules/Record.hs checkRecDef, upstream's escapeContext)",
+        ));
+    }
+    let (t, npars) = {
+        let (t, defn) = crate::rules::decl::instantiate_def(tc, abs_t, abs_defn, &vs)?;
+        let npars = match &defn {
             Defn::DataOrRecSig { n_pars } => *n_pars,
             _ => {
                 return generic_error(
@@ -186,9 +246,15 @@ fn check_rec_def_go(
                 )
             }
         };
-        (def.ty.get(), npars)
+        (t, npars)
     };
-    let t_persist = tc.st.terms.promote_ty(t);
+    // What goes back in the signature is the absolute type: `escapeContext
+    // npars $ addConstant' name defaultArgInfo t`, plus `addConstant`'s
+    // `abstract Γ`.
+    let t_persist = {
+        let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &gamma, t);
+        tc.st.terms.promote_ty(full)
+    };
 
     let mut tel_acc = Tele::empty();
     bind_parameters(
@@ -206,6 +272,7 @@ fn check_rec_def_go(
                 uc,
                 force_eta,
                 directives,
+                &gamma,
                 tel,
                 t0,
                 t_persist,
@@ -244,6 +311,7 @@ fn check_rec_body(
     uc: UniverseCheck,
     force_eta: ForceRecordEta,
     directives: &a::RecordDirectives,
+    gamma: &Telescope,
     tel: &Telescope,
     t0: Type,
     t_persist: crate::syntax_internal::Persistent<Type>,
@@ -310,9 +378,22 @@ fn check_rec_body(
         fields: fs.clone().into_boxed_slice(),
     });
 
-    // `telh = fmap hideAndRelParams tel`; `recTel = telh `abstract` ftel`.
+    // `telh = fmap hideAndRelParams tel`; `recTel = telh `abstract` ftel`,
+    // and then `addConstant`'s `abstract Γ` in front of that.
+    //
+    // Γ is **not** hidden here: `addConstant` hides the context telescope only
+    // for a `Constructor{}` and for a projection-shaped `Function{}`, and a
+    // `Record{}` falls through to the plain `_ -> tel` arm.  So `P.Wrap Ty`
+    // takes its module parameter visibly while `P.mk x` takes it implicitly —
+    // the same split as `data`.
+    //
+    // `recPars` has no field of its own in this port; `positivity/check.rs`
+    // recovers it as `recTel.len() - recFields.len()`, which prepending Γ
+    // increases by exactly `size Γ`, matching `Abstract Record`'s
+    // `recPars = np + size tel`.
     let telh = hide_and_rel_tele(tc, tel);
-    let mut rec_tel = telh.clone();
+    let mut rec_tel = gamma.clone();
+    rec_tel.entries.extend(telh.entries.iter().copied());
     rec_tel.entries.extend(ftel.entries.iter().copied());
 
     add_definition(
@@ -342,6 +423,14 @@ fn check_rec_body(
     // type; pragma options are not threaded into `TCState`, so they are not
     // erased, which can only make a *use* of the constructor more demanding.
     let full_contype = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &telh, contype);
+    // `addConstant`'s `Constructor{} -> fmap hideOrKeepInstance tel` arm: the
+    // enclosing module's parameters go in front, hidden.
+    let full_contype = if gamma.is_empty() {
+        full_contype
+    } else {
+        let g = crate::rules::data::hide_or_keep_instance_tele(tc, gamma);
+        crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &g, full_contype)
+    };
     let full_contype = tc.st.terms.promote_ty(full_contype);
     add_definition(
         tc,
@@ -349,7 +438,8 @@ fn check_rec_body(
         full_contype,
         common::default_modality(),
         Defn::Constructor(Box::new(ConstructorData {
-            n_pars: tel.len() as u32,
+            // `conPars = npars`, plus `Abstract Defn`'s `+ size Γ`.
+            n_pars: tel.len() as u32 + gamma.len() as u32,
             arity: fs.len() as u32,
             src_con: con_head,
             data_name: qid,
@@ -379,7 +469,7 @@ fn check_rec_body(
 
     // The projections.  `tel'` is the parameters (hidden) plus the record
     // variable, so it is built here rather than in `checkRecordProjections`.
-    check_record_projections(tc, name, qid, con_head, &telh, rect, &ftel, fields)?;
+    check_record_projections(tc, name, qid, con_head, gamma, &telh, rect, &ftel, fields)?;
 
     for d in trailing {
         check_decl(tc, d)?;
@@ -519,6 +609,7 @@ fn check_record_projections(
     r_name: &a::name::QName,
     r: QNameId,
     _con: crate::syntax_internal::ConHeadId,
+    gamma: &Telescope,
     telh: &Telescope,
     rect: Type,
     ftel: &Telescope,
@@ -541,7 +632,11 @@ fn check_record_projections(
         dom: self_dom,
     });
 
-    let n_tel = tel.len() as u32;
+    // `projIndex = size tel`, plus `Abstract Projection`'s `size tel + projIndex
+    // p` for the enclosing module's parameters.  `projIndex` is how many
+    // arguments a projection takes before the record value, and the module
+    // parameters are among them.
+    let n_tel = tel.len() as u32 + gamma.len() as u32;
     // `vs`: the projections of the record variable, innermost first.
     let mut vs: Vec<crate::syntax_internal::TermId> = Vec::new();
 
@@ -566,8 +661,21 @@ fn check_record_projections(
             let rho = crate::substitute::parallel_s(&mut tc.st.terms, &vs);
             crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t1)
         };
-        // `finalt = telePi tel t''`
+        // `finalt = telePi tel t''`, then `addConstant`'s `abstract tel'`.
+        //
+        // A projection is a `Function` whose `funProjection` is a `Projection`
+        // with `projIndex = n > 0`, so `addConstant` takes the `fallback`
+        // branch of its second arm — `fmap hideOrKeepInstance tel` — and the
+        // enclosing module's parameters go in front, hidden.  (The `n == 0`
+        // branch, which keeps the *last* binder's hiding, cannot be reached:
+        // `index` below is `size telh + 1 + size Γ`, which is at least 1.)
         let finalt = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel, t2);
+        let finalt = if gamma.is_empty() {
+            finalt
+        } else {
+            let g = crate::rules::data::hide_or_keep_instance_tele(tc, gamma);
+            crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &g, finalt)
+        };
         let finalt = tc.st.terms.promote_ty(finalt);
 
         // The projection's own name lives in the record's module.

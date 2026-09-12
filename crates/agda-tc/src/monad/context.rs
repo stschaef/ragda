@@ -575,6 +575,53 @@ impl Tc<'_> {
         self.env.context.to_telescope()
     }
 
+    /// `unsafeInTopContext`: run `k` with the context emptied.
+    ///
+    /// ```haskell
+    /// -- | Change to top (=empty) context, but don't update the checkpoints.
+    /// --   Totally not safe!
+    /// unsafeInTopContext cont =
+    ///   locallyScope scopeLocals (const []) $
+    ///     unsafeModifyContext (const CxEmpty) cont
+    /// ```
+    ///
+    /// # When this is the *right* thing rather than the unsafe thing
+    ///
+    /// Upstream's name is a warning that the checkpoints are left pointing at
+    /// contexts that are no longer there, so anything `k` does with a term
+    /// from the old context is nonsense.  It is nevertheless what
+    /// `Coverage.hs`'s `coverageCheck` and `Rules/Def.hs`'s `compileClauses`
+    /// do, and correctly: they work on a definition's *absolute* type and its
+    /// clause telescopes, which are closed — `clauseTel` already contains the
+    /// module parameters — so the ambient context is not merely unnecessary,
+    /// it is a second copy of the same binders sitting underneath, and leaving
+    /// it there is what makes a de Bruijn index ambiguous.
+    ///
+    /// The checkpoint goes back to the root along with the context, which is
+    /// upstream's `locallyTC eCurrentCheckpoint (const 0)` in the *safe*
+    /// `inTopContext`; keeping the old one would leave
+    /// [`Checkpoints::substitution_from`] describing a context that is not the
+    /// one we are in.  `envLetBindings` goes too, for the same reason it does
+    /// upstream: a `let` value is a term in the old context.
+    ///
+    /// `stModuleCheckpoints` is *not* cleared — it is state, not environment,
+    /// and this port has no scoped-state combinator for it.  Upstream clears
+    /// it so that `moduleParamsToApply` misses and returns `[]` (issue #4383).
+    /// [`crate::rules::decl::module_params_to_apply`] reaches the same answer
+    /// from the context instead: with no variables in scope there are no
+    /// module parameters to name, and it short-circuits.
+    pub fn in_top_context<R>(&mut self, k: impl FnOnce(&mut Self) -> R) -> R {
+        self.scoped(
+            |e| {
+                e.context = Context::empty();
+                e.current_checkpoint = CheckpointId::ROOT;
+                e.let_bindings = None;
+                e.vars = None;
+            },
+            k,
+        )
+    }
+
     /// Intern the current context, for storing in a [`crate::monad::base::Closure`].
     pub fn intern_context(&mut self) -> ContextId {
         let cx = self.env.context.clone();
