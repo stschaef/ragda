@@ -125,6 +125,7 @@ impl Driver {
                         crate::rules::decl::check_section(
                             tc,
                             &s.erased,
+                            &s.name,
                             &s.telescope,
                             &s.decls,
                         )
@@ -1412,27 +1413,27 @@ fn experimental_irrelevance_is_absent_and_over_rejects() {
 /* Audit: is a parameterised module a skip, or a silent accept?                */
 /* -------------------------------------------------------------------------- */
 
-/// `freeVarsToApply` is the identity in this port (see
-/// [`crate::rules::application`]), which would be *wrong* for a definition
-/// living in a parameterised module: its recorded type would mention the
-/// module parameter and a use of it would apply nothing, leaving a dangling de
-/// Bruijn index.
+/// The section itself is a reported, checked unit — not a skip, and not a
+/// silent accept.
 ///
-/// # This test was designed to fail when `Rules/Decl` landed, and it did
+/// # History
 ///
-/// Its previous form asserted `t.skipped.contains("parameterised module")` and
-/// `t.units() == 4` — i.e. that the *harness* silently walked past the section.
-/// `decl::check_section` replaced the skip with a reported
-/// `NotImplemented`, so the section is now a **checkable unit with a failing
-/// outcome**, the skip list is empty, and the unit count is five.  That is the
-/// deliberate update: "not checked" is now visible in the tally instead of
-/// being invisible beside it.
+/// Three revisions, each one a tighter claim:
 ///
-/// What has *not* changed, and is what the test is really for, is that
-/// `freeVarsToApply` stays unreachable: nothing inside the section reaches the
-/// signature, so the reference from outside is still an error.
+/// 1. The harness *skipped* a parameterised module, and this test asserted the
+///    skip. That made "not checked" invisible beside the tally rather than in
+///    it.
+/// 2. `decl::check_section` replaced the skip with a reported
+///    `NotImplemented`, and the test asserted that — plus that
+///    `freeVarsToApply` was unreachable, because nothing inside a section
+///    could reach the signature.
+/// 3. `sigSections`, `freeVarsToApply` and `moduleParamsToApply` landed, so
+///    the section is checked and the definitions inside it *do* reach the
+///    signature. The fixture below is the same one, and its `bad = x`
+///    (`x : A`, `bad : B`) is now caught by the conversion checker rather than
+///    going unchecked — which is a strictly stronger statement about it.
 #[test]
-fn a_parameterised_module_is_reported_and_not_silently_skipped() {
+fn a_parameterised_module_is_checked_and_its_ill_typed_body_is_rejected() {
     let src = "module M where\n\
                \n\
                postulate A : Set\n\
@@ -1446,36 +1447,392 @@ fn a_parameterised_module_is_reported_and_not_silently_skipped() {
                use = P.bad\n";
     let t = check_source(src).expect("the fixture parses and scope-checks");
 
-    // No longer a silent skip.
     assert!(
         !t.skipped.contains(&"parameterised module"),
         "the section must be a reported unit, not a skip: {:?}",
         t.skipped
     );
 
-    // The section itself is a unit, and it fails.
+    // `A`, `B`, the section, `use`'s signature and `use`'s clause.
+    assert_eq!(t.units(), 5, "unit count: {:?}", t.outcomes);
+
+    // The section is checked, and the ill-typed definition inside it is a
+    // *type error* now, not an unimplemented construct.
     assert!(
-        t.outcomes.iter().any(|o| matches!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`bad : B` defined as `x : A` must be a conversion error: {:?}",
+        t.outcomes
+    );
+    assert!(
+        !t.outcomes.iter().any(|o| matches!(
             o,
             Outcome::NotImplemented(s) if s.contains("parameterised module")
         )),
-        "the section must be reported as NotImplemented: {:?}",
+        "a parameterised module is no longer refused outright: {:?}",
         t.outcomes
     );
+}
 
-    // `A`, `B`, the section, `use`'s signature and `use`'s clause.
-    assert_eq!(
-        t.units(),
-        5,
-        "the section is now a unit of its own: {:?}",
-        t.outcomes
+/* -------------------------------------------------------------------------- */
+/* `checkSection`: the module parameters really are applied                   */
+/*                                                                            */
+/* Every fixture in this block was run against `agda` 2.9.0 under             */
+/* `--no-libraries --ignore-interfaces` and agrees with it, accept for accept  */
+/* and `[UnequalTypes]` for `[UnequalTypes]`.  That is the point: the whole    */
+/* risk of `freeVarsToApply` is that a wrong answer still typechecks, so the   */
+/* negative cases carry as much weight as the positive ones.                   */
+/* -------------------------------------------------------------------------- */
+
+/// `M.f` from outside `M` must be applied to `M`'s parameters first.
+#[test]
+fn a_definition_from_a_parameterised_module_takes_its_parameters_from_outside() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}postulate f : A \u{2192} A\n\
+         g : Ty \u{2192} Ty\n\
+         g = P.f Ty\n",
     );
+}
 
-    // `freeVarsToApply` is still unreachable: nothing inside the section
-    // reached the signature, so the use of it from outside does not check.
+/// …and **must not** typecheck without them.  This is the wrong-accept the
+/// old `check_section` refused rather than risk: with `freeVarsToApply` as the
+/// identity, `P.f`'s type would still read `A → A` with `A` a dangling index,
+/// and `g = P.f` would go through.
+#[test]
+fn a_definition_from_a_parameterised_module_is_not_usable_without_them() {
+    let t = check_source(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}postulate f : A \u{2192} A\n\
+         g : Ty \u{2192} Ty\n\
+         g = P.f\n",
+    )
+    .expect("the fixture parses and scope-checks");
     assert!(
-        t.outcomes.iter().filter(|o| **o != Outcome::Ok).count() >= 2,
-        "a use of a definition from an unchecked section must not check clean: {:?}",
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.f` without `P`'s parameter must not check: {:?}",
+        t.outcomes
+    );
+}
+
+/// A *nested* section's telescope is cumulative: `P.Q` records `(A : Set)(B :
+/// Set)`, and a use of `Q.p` from inside `P` — where `A` is in scope but `B`
+/// is not — applies `A` and leaves `B` to the user.
+///
+/// This is the case that pins
+/// [`Checkpoints::common_ancestor`](crate::monad::context::Checkpoints::common_ancestor)
+/// down.  `Q`'s own checkpoint is out of scope by the time `q` is checked, and
+/// without the unwinding step `moduleParamsToApply` returns `[]` and `Q.p A`
+/// is read as `p` applied to its *first* parameter.  Checked against `agda`
+/// 2.9.0, which reports `Q.p : (B : Set) → A → B` there.
+#[test]
+fn a_nested_section_inherits_its_parent_s_parameters() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}module Q (B : Set) where\n\
+         \u{20}\u{20}\u{20}\u{20}postulate p : A \u{2192} B\n\
+         \u{20}\u{20}q : A \u{2192} A\n\
+         \u{20}\u{20}q = Q.p A\n\
+         r : Ty \u{2192} Ty\n\
+         r = P.Q.p Ty Ty\n",
+    );
+}
+
+/// The parameters survive *reduction*, which is the check that the clause
+/// telescope and the internal patterns line up with the abstracted type.
+///
+/// `P.K Ty Ty2` must unfold to `Ty` — the module parameter — and not to `Ty2`,
+/// the argument.  A clause whose telescope lost `A` would match `Ty` against
+/// `X` and answer `Ty2`.
+#[test]
+fn a_module_parameter_survives_unfolding_a_definition_from_outside() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}K : Set \u{2192} Set\n\
+         \u{20}\u{20}K X = A\n\
+         f : P.K Ty Ty2 \u{2192} Ty\n\
+         f x = x\n",
+    );
+}
+
+/// The negative half of the test above: the same fixture with `Ty2` as the
+/// target must be rejected.  Without it, "it checks" would be consistent with
+/// `K` unfolding to *either* argument.
+#[test]
+fn unfolding_a_definition_from_outside_does_not_answer_with_the_wrong_argument() {
+    let t = check_source(
+        "module M where\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}K : Set \u{2192} Set\n\
+         \u{20}\u{20}K X = A\n\
+         f : P.K Ty Ty2 \u{2192} Ty2\n\
+         f x = x\n",
+    )
+    .expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.K Ty Ty2` must reduce to `Ty`, not `Ty2`: {:?}",
+        t.outcomes
+    );
+}
+
+/// Two parameters, one of them dependent on the other, used from outside in
+/// order.  `agda` 2.9.0 accepts this and rejects the same fixture with the
+/// second argument dropped.
+#[test]
+fn a_two_parameter_section_is_applied_to_both() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         postulate t : Ty\n\
+         module P (A : Set) (a : A) where\n\
+         \u{20}\u{20}f : A\n\
+         \u{20}\u{20}f = a\n\
+         u : Ty\n\
+         u = P.f Ty t\n",
+    );
+}
+
+#[test]
+fn a_two_parameter_section_is_not_usable_with_one() {
+    let t = check_source(
+        "module M where\n\
+         postulate Ty : Set\n\
+         postulate t : Ty\n\
+         module P (A : Set) (a : A) where\n\
+         \u{20}\u{20}f : A\n\
+         \u{20}\u{20}f = a\n\
+         u : Ty\n\
+         u = P.f Ty\n",
+    )
+    .expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.f Ty` is missing `P`'s second parameter: {:?}",
+        t.outcomes
+    );
+}
+
+/// The *checkpoint substitution*: a use of a module-level name from inside a
+/// clause body, where the context is longer than the section telescope.
+///
+/// `f x = g x` is checked in the context `A, x`, so `g`'s parameter `A` is de
+/// Bruijn index **1**, not 0 — `moduleParamsToApply` names it `var 0` in the
+/// section's own context and the checkpoint substitution carries it here.
+/// Without that step `g` would be applied to `x`.
+#[test]
+fn a_module_parameter_is_re_indexed_under_the_binders_of_a_clause() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}g : A \u{2192} A\n\
+         \u{20}\u{20}g y = y\n\
+         \u{20}\u{20}f : A \u{2192} A\n\
+         \u{20}\u{20}f x = g x\n\
+         v : Ty \u{2192} Ty\n\
+         v = P.f Ty\n",
+    );
+}
+
+/// An *unparameterised* module nested inside a parameterised one still
+/// inherits its parent's parameters, because `addSection` stores the whole
+/// context telescope.  `P.R.f` needs `Ty` from outside even though `R` has no
+/// header of its own.
+#[test]
+fn an_unparameterised_module_inside_a_parameterised_one_inherits_its_parameters() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}module R where\n\
+         \u{20}\u{20}\u{20}\u{20}postulate f : A\n\
+         w : Ty\n\
+         w = P.R.f Ty\n",
+    );
+}
+
+/// Three levels of nesting, with a use at every one of them: from inside `R`
+/// all three parameters are in scope, from inside `Q` two are, from inside `P`
+/// one is, and from outside none are.  Checked against `agda` 2.9.0.
+#[test]
+fn three_levels_of_nesting_each_supply_exactly_what_is_in_scope() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}module Q (B : Set) where\n\
+         \u{20}\u{20}\u{20}\u{20}module R (C : Set) where\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}postulate p : A \u{2192} B \u{2192} C\n\
+         \u{20}\u{20}\u{20}\u{20}q : A \u{2192} B \u{2192} A\n\
+         \u{20}\u{20}\u{20}\u{20}q = R.p A\n\
+         \u{20}\u{20}r : A \u{2192} A \u{2192} A\n\
+         \u{20}\u{20}r = Q.q A\n\
+         s : Ty \u{2192} Ty \u{2192} Ty\n\
+         s = P.r Ty\n\
+         t : Ty \u{2192} Ty \u{2192} Ty\n\
+         t = P.Q.R.p Ty Ty Ty\n",
+    );
+}
+
+/// An **anonymous** parameterised module (`module _ (A : Set) where`) is no
+/// different: its definitions are still abstracted and a use still has to
+/// supply the parameter, even though the module has no name the user can
+/// write.
+#[test]
+fn an_anonymous_section_still_takes_its_parameters() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module _ (A : Set) where\n\
+         \u{20}\u{20}postulate f : A \u{2192} A\n\
+         g : Ty \u{2192} Ty\n\
+         g = f Ty\n",
+    );
+}
+
+/// Two *sibling* parameterised modules: from inside `Q`, `P`'s parameters are
+/// not in scope, so `P.f` must still take its own.
+#[test]
+fn a_sibling_section_s_parameters_are_not_silently_supplied() {
+    expect_all_ok(
+        "module M where\n\
+         postulate Ty : Set\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}postulate f : A\n\
+         module Q (B : Set) where\n\
+         \u{20}\u{20}h : B\n\
+         \u{20}\u{20}h = P.f B\n\
+         k : Ty\n\
+         k = Q.h Ty\n",
+    );
+}
+
+/// A `data` type declared inside a parameterised module, **pattern matched on
+/// inside it, and used from outside it**.
+///
+/// This is the widest of the fixtures and the one that exercises every piece
+/// at once: `addSection` for the *datatype* module (a constructor's `QName`
+/// lives there, not in `P`), `instantiateDef` at the head of `checkDataDef`,
+/// the `conPars`/`dataPars` arithmetic, a left-hand side that splits under
+/// module parameters, the coverage check in the top context, and the case tree
+/// reducing from outside.  `agda` 2.9.0 accepts it, and rejects the same
+/// fixture with `c : Ty2`.
+#[test]
+fn a_data_type_in_a_parameterised_module_is_matched_on_and_used_from_outside() {
+    expect_all_ok(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}data Box : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}box : A \u{2192} Box\n\
+         \u{20}\u{20}unbox : Box \u{2192} A\n\
+         \u{20}\u{20}unbox (box x) = x\n\
+         postulate Ty : Set\n\
+         postulate t : Ty\n\
+         b : P.Box Ty\n\
+         b = P.box t\n\
+         c : Ty\n\
+         c = P.unbox Ty b\n",
+    );
+}
+
+/// The negative half: the module parameter is a real parameter, so the result
+/// of `P.unbox Ty` is `Ty` and nothing else.
+#[test]
+fn a_data_type_in_a_parameterised_module_does_not_forget_which_parameter_it_got() {
+    let t = check_source(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}data Box : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}box : A \u{2192} Box\n\
+         \u{20}\u{20}unbox : Box \u{2192} A\n\
+         \u{20}\u{20}unbox (box x) = x\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         postulate t : Ty\n\
+         b : P.Box Ty\n\
+         b = P.box t\n\
+         c : Ty2\n\
+         c = P.unbox Ty b\n",
+    )
+    .expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.unbox Ty b : Ty`, not `Ty2`: {:?}",
+        t.outcomes
+    );
+}
+
+/// A **`record`** inside a parameterised module, with its constructor used
+/// from outside.
+///
+/// The record's own parameter is visible and the module's is visible on the
+/// *type* (`P.Pair Ty Ty2`) but hidden on the *constructor* (`P.mk t u`, no
+/// `Ty`): `addConstant` hides the context telescope for a `Constructor{}` and
+/// leaves it alone for a `Record{}`.  `agda` 2.9.0 agrees, and rejects
+/// `P.mk u t`.
+#[test]
+fn a_record_in_a_parameterised_module_is_built_from_outside() {
+    expect_all_ok(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}record Pair (B : Set) : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+         \u{20}\u{20}\u{20}\u{20}field\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : B\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         postulate t : Ty\n\
+         postulate u : Ty2\n\
+         p : P.Pair Ty Ty2\n\
+         p = P.mk t u\n",
+    );
+}
+
+#[test]
+fn a_record_in_a_parameterised_module_does_not_confuse_its_two_parameters() {
+    let t = check_source(
+        "module M where\n\
+         module P (A : Set) where\n\
+         \u{20}\u{20}record Pair (B : Set) : Set where\n\
+         \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+         \u{20}\u{20}\u{20}\u{20}field\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+         \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : B\n\
+         postulate Ty : Set\n\
+         postulate Ty2 : Set\n\
+         postulate t : Ty\n\
+         postulate u : Ty2\n\
+         p : P.Pair Ty Ty2\n\
+         p = P.mk u t\n",
+    )
+    .expect("the fixture parses and scope-checks");
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s.contains("Unequal"))),
+        "`P.mk` takes `A` then `B`, not the other way round: {:?}",
         t.outcomes
     );
 }

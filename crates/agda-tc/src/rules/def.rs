@@ -173,7 +173,9 @@ use crate::monad::state::{
 use crate::rules::lhs::{self, LHSResult};
 use crate::rules::{term, type_error};
 use crate::syntax_internal::{
-    Clause, ClauseRecursive, DeBruijnPattern, Pattern, QNameId, Term, TermId, Tier, Type,
+    Sort,
+    Clause, ClauseRecursive, DeBruijnPattern, Elim, Pattern, QNameId, Telescope, Term, TermId,
+    Tier, Type,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -241,19 +243,39 @@ pub fn check_fun_def(
         ));
     }
 
-    // `cxt <- getContextTelescope; let fullType = telePi cxt t`.  The ambient
-    // context has to be empty for `check_left_hand_side` to accept anything at
-    // all (it refuses upstream's `paramSub`), so `fullType == t`; refusing
-    // here rather than inside the LHS gives the better message and makes the
-    // `telePi` above a provable no-op rather than an omission.
-    if !tc.env.context.is_empty() {
+    // `def <- instantiateDef =<< getConstInfo name`, and `cxt <-
+    // getContextTelescope` for the `abstract cxt t` that goes back in.
+    //
+    // The signature stores `telePi cxt t`
+    // ([`crate::rules::decl::add_constant`]'s `abstract tel`); the clauses are
+    // checked against the *local* `t`, i.e. the stored type with the module
+    // parameters applied.
+    let cxt = tc.context_telescope();
+    let vs = crate::rules::decl::free_vars_to_apply(tc, name)?;
+
+    // The ambient context must be **exactly** the enclosing module's parameter
+    // telescope — nothing more.
+    //
+    // `freeVarsToApply` answers for the module `name` lives in, so `vs` is as
+    // long as that module's section.  When they differ, the context holds
+    // binders that are *not* module parameters and that upstream would have
+    // handled with `paramSub` or `escapeContext`: a `where` block (refused
+    // separately, in `check_clause`), a definition inside a `record` body
+    // after the last field (`checkProjs` falls through to `checkDecl` with the
+    // record's parameters in scope), or a nested `checkDecl` this port has not
+    // audited.  `abstract cxt t` would then quantify over binders the
+    // signature's callers know nothing about, so the definition is refused
+    // instead.
+    if cxt.len() != vs.len() {
         return Err(TCErr::NotImplemented(
-            "function definition under module parameters \
-             (Rules/Def.hs checkFunDefS, upstream's telePi cxt t)",
+            "function definition under binders that are not module parameters \
+             (Rules/Def.hs checkFunDefS, upstream's paramSub / escapeContext)",
         ));
     }
 
-    check_fun_def_s(tc, i, name, qid, ty, &modality, cs)
+    let (ty, _) = crate::rules::decl::instantiate_def(tc, ty, defn, &vs)?;
+
+    check_fun_def_s(tc, i, name, qid, &cxt, ty, &modality, cs)
 }
 
 
@@ -339,11 +361,13 @@ fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
 /// `funExtLam` are all cubical `Partial` splitting, which
 /// [`crate::rules::lhs`] cannot produce (`_lhsPartialSplit` is not ported), so
 /// `isSystem` is constantly false here rather than being computed and ignored.
+#[allow(clippy::too_many_arguments)]
 fn check_fun_def_s(
     tc: &mut Tc<'_>,
     i: &a::DefInfo,
     name: &a::name::QName,
     qid: QNameId,
+    cxt: &Telescope,
     t: Type,
     modality: &common::Modality,
     cs: &[a::Clause],
@@ -380,7 +404,7 @@ fn check_fun_def_s(
             // `checkClause` upstream trusts the scope checker here.
             return crate::monad::base::impossible();
         }
-        clauses.push(check_clause(tc, t, c, alias)?);
+        clauses.push(check_clause(tc, cxt, t, c, alias)?);
     }
 
     // The coverage guard used to be here — `is_trivially_covering(&clauses)?`,
@@ -401,10 +425,10 @@ fn check_fun_def_s(
     // live here at all: see `funTerminates` below and
     // [`crate::rules::decl::check_termination`].
 
-    // `addConstant name =<< useTerPragma (defaultDefn ai name fullType lang defn)`.
-    //
-    // `fullType == t`: the ambient context is empty, checked in
-    // [`check_fun_def`].
+    // `addConstant name =<< useTerPragma (defaultDefn ai name fullType lang defn)`,
+    // with `fullType = abstract cxt t`.  See [`check_fun_def`]: the signature
+    // stores the definition quantified over the enclosing module's parameters,
+    // and `cxt` is exactly those.
     let fun = FunctionData {
         clauses: clauses.into_boxed_slice(),
         // `funCompiled`/`funSplitTree` are filled in below, after the
@@ -469,7 +493,8 @@ fn check_fun_def_s(
         is_kan_op: None,
         opaque: IsOpaque::TransparentDef,
     };
-    let ty = tc.st.terms.promote_ty(t);
+    let full_type = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, cxt, t);
+    let ty = tc.st.terms.promote_ty(full_type);
     crate::rules::data::add_definition(
         tc,
         qid,
@@ -494,12 +519,30 @@ fn check_fun_def_s(
     // Upstream also stores a `funSplitTree` (`SplittingDone n`);
     // `compile_definition` does not produce one and nothing in the port reads
     // it, so it stays `None`.
+    //
+    // # `unsafeInTopContext`
+    //
+    // ```haskell
+    // (mst, _, cc) <- Bench.billTo [Bench.Coverage] $
+    //   compileClauses (if isSystem then Nothing else (Just (name, t))) cs
+    // ```
+    //
+    // is reached from `checkFunDefS` with the module telescope in the context,
+    // and `Coverage.hs`'s `coverageCheck` opens with `unsafeInTopContext`.  It
+    // has to: it reads the definition's **absolute** type and the clauses'
+    // `clauseTel`, both of which already contain the module parameters, so an
+    // ambient copy of those same binders would sit underneath and every de
+    // Bruijn index would be off by their number.  `crate::coverage` states the
+    // same precondition as a guard (it answers `CannotDecide` in a non-empty
+    // context), and this is what discharges it.
     if let Some(d) = tc.st.def_id(qid) {
-        crate::compiled_clause::compile_definition(
-            tc,
-            d,
-            crate::compiled_clause::CoverageCheck::Run,
-        )?;
+        tc.in_top_context(|tc| {
+            crate::compiled_clause::compile_definition(
+                tc,
+                d,
+                crate::compiled_clause::CoverageCheck::Run,
+            )
+        })?;
     }
     Ok(())
 }
@@ -515,6 +558,7 @@ fn check_fun_def_s(
 /// is the identity, which is why it does not appear.
 fn check_clause(
     tc: &mut Tc<'_>,
+    cxt: &Telescope,
     t: Type,
     c: &a::SpineClause,
     is_alias: bool,
@@ -561,6 +605,7 @@ fn check_clause(
 
         build_clause(
             tc,
+            cxt,
             r,
             body,
             lhs_range.clone(),
@@ -584,8 +629,10 @@ fn check_clause(
 /// three domains becomes one persistent node rather than three.  That is
 /// `PORTING.md`'s "share structure aggressively" applied at the point where the
 /// long-lived copy is actually made.
+#[allow(clippy::too_many_arguments)]
 fn build_clause(
     tc: &mut Tc<'_>,
+    cxt: &Telescope,
     r: &LHSResult,
     body: Option<TermId>,
     lhs_range: Range,
@@ -593,8 +640,21 @@ fn build_clause(
     ellipsis: common::ExpandedEllipsis,
     catchall: Catchall,
 ) -> TCM<Clause> {
-    let n = r.tel.len();
-    let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &r.tel, r.target);
+    // `clauseTel = Γ.Δ`, where Γ is the enclosing module's parameter telescope
+    // and Δ is what `check_left_hand_side` produced *relative to* it.
+    //
+    // Concatenation is the whole of the job: entry `j` of Δ already lives
+    // under Γ plus `j` binders, which is exactly where `Γ ++ Δ` puts it, and
+    // `r.target` and `body` were elaborated in `Γ.Δ` because
+    // `with_lhs_context` pushed Δ onto the ambient Γ.  See
+    // [`crate::rules::lhs::check_left_hand_side`] for why the port keeps Γ
+    // ambient instead of flattening it into the problem the way upstream does.
+    let n_gamma = cxt.len();
+    let mut full_tel = cxt.clone();
+    full_tel.entries.extend(r.tel.entries.iter().copied());
+    let n = full_tel.len();
+
+    let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &full_tel, r.target);
     let full = tc.st.terms.promote_ty(full).get();
     let (tel, target) = crate::telescope::tele_view_up_to(&mut tc.st.terms, n, full);
     if tel.len() != n {
@@ -604,7 +664,33 @@ fn build_clause(
     }
 
     let body = body.map(|v| tc.st.terms.promote(v).get());
-    let pats = promote_patterns(tc, &r.pats);
+    // The module parameters become leading variable patterns, matching the
+    // leading `Pi`s `Rules/Decl.hs`'s `addConstant` put on the type.  In `Γ.Δ`
+    // the `j`-th entry of Γ (outermost first) is de Bruijn index
+    // `n - 1 - j`, i.e. `|Γ| - 1 - j + |Δ|`; `r.pats`' own indices are
+    // relative to Δ and are already correct in `Γ.Δ`.
+    let mut pats = if n_gamma == 0 {
+        Vec::with_capacity(r.pats.len())
+    } else {
+        let mut ps = Vec::with_capacity(n_gamma + r.pats.len());
+        for (j, e) in cxt.entries.iter().enumerate() {
+            let info: common::ArgInfo =
+                tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+            let p = Pattern::VarP(
+                crate::syntax_internal::PatternInfoId(0),
+                crate::syntax_internal::DBPatVar {
+                    name: e.name,
+                    index: (n - 1 - j) as u32,
+                },
+            );
+            ps.push(Arg::new(
+                info,
+                agda_syntax::common::unnamed(p),
+            ));
+        }
+        ps
+    };
+    pats.extend(promote_patterns(tc, &r.pats));
 
     let info = common::default_arg_info();
     Ok(Clause {

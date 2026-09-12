@@ -389,6 +389,63 @@ impl Checkpoints {
         }
     }
 
+    /// The deepest checkpoint that is an ancestor-or-equal of both `a` and
+    /// `b`.
+    ///
+    /// # This is upstream's `unwindModuleCheckpointsOnto`, computed instead of
+    /// maintained
+    ///
+    /// `stModuleCheckpoints` maps a module to the checkpoint it was declared
+    /// at, and `Monad/Context.hs`'s `checkpoint` *rewrites* that map every
+    /// time a checkpoint leaves scope:
+    ///
+    /// ```text
+    /// -- Set the checkpoint for introduced modules to the old checkpoint when
+    /// -- the new one goes out of scope.
+    /// unwindModuleCheckpointsOnto old oldChkpts
+    /// ```
+    ///
+    /// It has to, because `envCheckpoints` is a map of the *live* checkpoints
+    /// only, so a module whose own checkpoint has gone out of scope would
+    /// otherwise become unreachable — and then `moduleParamsToApply` would
+    /// silently return `[]` and a name from a sibling module would be used
+    /// with none of its parameters applied.
+    ///
+    /// Here the checkpoint tree is persistent and every checkpoint that was
+    /// ever created is still addressable, so the rewriting is unnecessary:
+    /// moving a module's checkpoint to its parent, repeatedly, until it is an
+    /// ancestor of where we are standing, lands on exactly this common
+    /// ancestor.  The result is identical and nothing has to be rewritten.
+    ///
+    /// The `ROOT` is an ancestor of everything, so this is total.
+    #[must_use]
+    pub fn common_ancestor(&self, a: CheckpointId, b: CheckpointId) -> CheckpointId {
+        // Depth-equalise, then walk in lockstep.  O(depth), no allocation.
+        let depth = |mut c: CheckpointId| {
+            let mut d = 0u32;
+            while c != CheckpointId::ROOT {
+                c = self.parent[c.0 as usize];
+                d += 1;
+            }
+            d
+        };
+        let (mut a, mut b) = (a, b);
+        let (mut da, mut db) = (depth(a), depth(b));
+        while da > db {
+            a = self.parent[a.0 as usize];
+            da -= 1;
+        }
+        while db > da {
+            b = self.parent[b.0 as usize];
+            db -= 1;
+        }
+        while a != b {
+            a = self.parent[a.0 as usize];
+            b = self.parent[b.0 as usize];
+        }
+        a
+    }
+
     /// `checkpointSubstitution'`: the substitution from context `from` to
     /// context `current`, i.e. `Γ_current ⊢ ρ : Γ_from`.
     ///
@@ -516,6 +573,53 @@ impl Tc<'_> {
     #[must_use]
     pub fn context_telescope(&self) -> Telescope {
         self.env.context.to_telescope()
+    }
+
+    /// `unsafeInTopContext`: run `k` with the context emptied.
+    ///
+    /// ```haskell
+    /// -- | Change to top (=empty) context, but don't update the checkpoints.
+    /// --   Totally not safe!
+    /// unsafeInTopContext cont =
+    ///   locallyScope scopeLocals (const []) $
+    ///     unsafeModifyContext (const CxEmpty) cont
+    /// ```
+    ///
+    /// # When this is the *right* thing rather than the unsafe thing
+    ///
+    /// Upstream's name is a warning that the checkpoints are left pointing at
+    /// contexts that are no longer there, so anything `k` does with a term
+    /// from the old context is nonsense.  It is nevertheless what
+    /// `Coverage.hs`'s `coverageCheck` and `Rules/Def.hs`'s `compileClauses`
+    /// do, and correctly: they work on a definition's *absolute* type and its
+    /// clause telescopes, which are closed — `clauseTel` already contains the
+    /// module parameters — so the ambient context is not merely unnecessary,
+    /// it is a second copy of the same binders sitting underneath, and leaving
+    /// it there is what makes a de Bruijn index ambiguous.
+    ///
+    /// The checkpoint goes back to the root along with the context, which is
+    /// upstream's `locallyTC eCurrentCheckpoint (const 0)` in the *safe*
+    /// `inTopContext`; keeping the old one would leave
+    /// [`Checkpoints::substitution_from`] describing a context that is not the
+    /// one we are in.  `envLetBindings` goes too, for the same reason it does
+    /// upstream: a `let` value is a term in the old context.
+    ///
+    /// `stModuleCheckpoints` is *not* cleared — it is state, not environment,
+    /// and this port has no scoped-state combinator for it.  Upstream clears
+    /// it so that `moduleParamsToApply` misses and returns `[]` (issue #4383).
+    /// [`crate::rules::decl::module_params_to_apply`] reaches the same answer
+    /// from the context instead: with no variables in scope there are no
+    /// module parameters to name, and it short-circuits.
+    pub fn in_top_context<R>(&mut self, k: impl FnOnce(&mut Self) -> R) -> R {
+        self.scoped(
+            |e| {
+                e.context = Context::empty();
+                e.current_checkpoint = CheckpointId::ROOT;
+                e.let_bindings = None;
+                e.vars = None;
+            },
+            k,
+        )
     }
 
     /// Intern the current context, for storing in a [`crate::monad::base::Closure`].
@@ -816,6 +920,39 @@ mod tests {
             st.checkpoints.len(),
             before,
             "a speculative branch must not leave a checkpoint behind"
+        );
+    }
+
+    /// `common_ancestor` is `unwindModuleCheckpointsOnto` in closed form.
+    ///
+    /// The tree built here is the shape of `module P (A : Set) where module Q
+    /// (B : Set) where …` followed by a declaration back at `P`'s level:
+    ///
+    /// ```text
+    ///   ROOT ── p ── q          (q is Q's checkpoint, out of scope at p)
+    ///            └── r          (r is where the later declaration stands)
+    /// ```
+    #[test]
+    fn the_common_ancestor_is_the_checkpoint_a_module_unwinds_onto() {
+        let mut st = TCState::new();
+        let d = id_s();
+        let p = st.checkpoints.push(CheckpointId::ROOT, d);
+        let q = st.checkpoints.push(p, d);
+        let r = st.checkpoints.push(p, d);
+
+        // Standing *at* a checkpoint, or below it: no unwinding.
+        assert_eq!(st.checkpoints.common_ancestor(p, p), p);
+        assert_eq!(st.checkpoints.common_ancestor(p, q), p);
+        assert_eq!(st.checkpoints.common_ancestor(p, r), p);
+        // Standing on a sibling branch: `q` unwinds onto `p`, which is exactly
+        // where upstream's `checkpoint` re-registers `Q` when `q` leaves
+        // scope.  Answering `ROOT` here would drop `P`'s parameters as well.
+        assert_eq!(st.checkpoints.common_ancestor(q, r), p);
+        assert_eq!(st.checkpoints.common_ancestor(r, q), p);
+        // Everything meets at the root.
+        assert_eq!(
+            st.checkpoints.common_ancestor(q, CheckpointId::ROOT),
+            CheckpointId::ROOT
         );
     }
 

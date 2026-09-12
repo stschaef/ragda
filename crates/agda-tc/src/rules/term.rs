@@ -991,16 +991,40 @@ pub fn app_view(e: &a::Expr) -> (&a::Expr, Vec<&NamedArg<a::Expr>>) {
 /* Definitions                                                                */
 /* -------------------------------------------------------------------------- */
 
-/// `getConstInfo`, as far as the elaborator needs it: the type and the `Defn`.
+/// `instantiateDef =<< getConstInfo`, as far as the elaborator needs it: the
+/// type and the `Defn`, **relativised to the current context**.
+///
+/// # The module parameters are applied here, and only here
+///
+/// The signature stores closed definitions
+/// ([`decl::add_constant`](crate::rules::decl::add_constant)'s `abstract
+/// tel`), so `f` declared inside `module M (A : Set)` has the recorded type
+/// `(A : Set) → …`.  Every one of upstream's `getConstInfo` calls in
+/// `Rules/Application.hs` is immediately followed by `instantiateDef`, which
+/// applies the module parameters that are in scope *here*, and the returned
+/// elims are the ones the head has to carry.  Returning the raw signature type
+/// instead is the wrong-accept the old
+/// [`check_section`](crate::rules::decl::check_section) refused to risk.
+///
+/// The third component is that elim list, so that the caller can build the
+/// head; it is empty for every name outside a parameterised module, which is
+/// every name until a section is entered.
 pub fn const_info(
     tc: &mut Tc<'_>,
     q: &a::name::QName,
-) -> TCM<Option<(crate::syntax_internal::QNameId, Type, Defn)>> {
+) -> TCM<Option<(crate::syntax_internal::QNameId, Type, Defn, Vec<crate::syntax_internal::Elim>)>> {
     let qid = tc.st.terms.intern_qname(q.clone());
-    let Some(d) = tc.st.def_id(qid).and_then(|d| tc.st.definition(d)) else {
+    let Some((ty, defn)) = tc
+        .st
+        .def_id(qid)
+        .and_then(|d| tc.st.definition(d))
+        .map(|d| (d.ty.get(), d.the_def.clone()))
+    else {
         return Ok(None);
     };
-    Ok(Some((qid, d.ty.get(), d.the_def.clone())))
+    let vs = crate::rules::decl::free_vars_to_apply(tc, q)?;
+    let (ty, defn) = crate::rules::decl::instantiate_def(tc, ty, defn, &vs)?;
+    Ok(Some((qid, ty, defn, vs)))
 }
 
 /// Report a name that the scope checker resolved but the signature does not

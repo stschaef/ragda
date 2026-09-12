@@ -41,7 +41,7 @@
 //! | `A.WithP` | with-abstraction is `Rules/With.hs` |
 //! | `A.PatternSynP` | should have been expanded by the scope checker |
 //! | index refinement | see [`unify`]; the unifier here does not refine |
-//! | a non-empty ambient context | module-parameter refinement, upstream's `cxt`/`paramSub` |
+//! | refinement *of a module parameter* by matching | upstream's `cxt`/`paramSub`; see [`check_left_hand_side`] |
 //!
 //! # Soundness
 //!
@@ -197,22 +197,40 @@ pub struct LHSResult {
 /// Checks `ps` against `a`, and runs `k` **in the context of the resulting
 /// pattern telescope**, as upstream's continuation is run.
 ///
-/// Upstream also prepends the ambient context as wildcard patterns so that
-/// module parameters can be refined by matching, and builds a `paramSub` for
-/// it.  That is not ported: a non-empty ambient context is refused outright
-/// rather than silently dropped, because dropping it would make the de Bruijn
-/// indices of the result wrong.
+/// # Deviation from the Haskell original: the ambient context stays ambient
+///
+/// Upstream flattens the ambient context Γ (the module parameters) *into* the
+/// problem: it prepends `size Γ` inserted wildcard patterns, extends the type
+/// with `contextToTel Γ`, and runs the whole split `unsafeInTopContext`, so
+/// that the resulting `lhsVarTele` is `Γ.Δ` and a *module parameter can be
+/// refined by matching* — that is what `paramSub` is for.
+///
+/// This port instead leaves Γ ambient and produces a Δ *relative to* it.
+/// Every step of the machinery here is already relative: `init_lhs_state`
+/// starts from `Tele::empty()` and every `whnf`, every `is_data_type` and the
+/// unifier itself are reached through `Tc::add_context_tele`, which extends
+/// the ambient context rather than replacing it.  The two agree exactly:
+/// concatenating `Γ ++ Δ` is the identity on de Bruijn indices, because
+/// entry `j` of Δ already lives under `Γ` plus `j` binders.  `checkClause` is
+/// where the concatenation happens
+/// ([`crate::rules::def`]'s `build_clause`), and the continuation runs in
+/// `Γ.Δ` either way.
+///
+/// **What is given up is completeness, not soundness.** The unifier is handed
+/// `Δ₁Γ` as its variable telescope, so Γ's variables are free indices past its
+/// end: rigid, never flexible. A split that upstream would resolve by
+/// *instantiating a module parameter* therefore does not unify here and comes
+/// back `NoUnify`/`Stuck` — a rejection, never a wrong refinement. And no
+/// clause that split at all can reach the signature anyway: `Rules/Def.hs`'s
+/// [`is_trivially_covering`](crate::rules::def) accepts only a single clause
+/// whose patterns are all `VarP`, which is exactly the case in which the
+/// unifier never ran.
 pub fn check_left_hand_side<R>(
     tc: &mut Tc<'_>,
     ps: &[NamedArg<a::Pattern>],
     a: Type,
     k: impl FnOnce(&mut Tc<'_>, &LHSResult) -> TCM<R>,
 ) -> TCM<R> {
-    if !tc.env.context.is_empty() {
-        return Err(TCErr::NotImplemented(
-            "checkLeftHandSide under module parameters (upstream's paramSub)",
-        ));
-    }
     let st = init_lhs_state(tc, ps.to_vec(), a)?;
     let st = check_lhs(tc, st)?;
     final_checks(tc, st, k)
