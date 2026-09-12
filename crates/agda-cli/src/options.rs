@@ -2505,12 +2505,27 @@ mod tests {
         assert!(inv.first_unhonoured_upto(Stage::ScopeCheck).is_some());
     }
 
+    /// `-W` is recorded against `TypeCheck`, not `Lex`.
+    ///
+    /// It used to stop the lexer, on the grounds that `-Werror` changes how a
+    /// parse warning is reported.  What that actually bought was fifteen
+    /// `test/Fail` goldens dying before anything could raise a warning at all;
+    /// see the `-W` entry in [`SPECS`] for why `TypeCheck` is both later *and*
+    /// still sound.  A `--dump-tokens` under `-Werror` now produces the tokens.
     #[test]
-    fn a_lexer_affecting_flag_stops_a_token_dump() {
+    fn dash_w_is_recorded_against_type_checking_and_lets_a_token_dump_out() {
         let inv = ok(&["-Werror", "--dump-tokens", "F.agda"]);
-        let u = inv.first_unhonoured_upto(Stage::Lex).expect("-W is recorded");
+        assert!(inv.first_unhonoured_upto(Stage::Lex).is_none());
+        assert!(inv.first_unhonoured_upto(Stage::ScopeCheck).is_none());
+        let u = inv
+            .first_unhonoured_upto(Stage::TypeCheck)
+            .expect("-W is recorded");
         assert_eq!(u.flag, "-W");
-        assert_eq!(u.stage, Stage::Lex);
+        assert_eq!(u.stage, Stage::TypeCheck);
+        // And the argument is kept, because `-WnoX` decides what `-Werror`
+        // may promote.  See `PragmaOptions::warning_words`.
+        assert_eq!(inv.agda.pragma_options.warning_words, ["error"]);
+        assert!(inv.agda.pragma_options.warn_to_error);
     }
 
     #[test]

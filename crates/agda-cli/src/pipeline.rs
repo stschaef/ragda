@@ -1516,15 +1516,25 @@ mod tests {
         assert_eq!(u.flag, "--vim");
     }
 
-    /// `-W` is the one flag that reaches the lexer, so it must stop even a
-    /// token dump.  Checked on `agda/test/Succeed/Issue3187.flags`, which is
-    /// `-Werror -Wignore`.
+    /// `-W` no longer stops the lexer, and the gate it does meet is the one
+    /// that runs *after* `fatal_warnings`.
+    ///
+    /// That ordering is the whole of `-W`'s soundness: a warning this build
+    /// raises rejects the file at `fatal_warnings` and exits 42, and a warning
+    /// it does not raise meets `gate(Stage::TypeCheck)` and exits 86.  Neither
+    /// road reaches exit 0.  Checked on `agda/test/Succeed/Issue3187.flags`,
+    /// which is `-Werror -Wignore`.
     #[test]
-    fn the_options_gate_stops_a_token_dump_for_dash_w() {
+    fn the_options_gate_for_dash_w_is_the_type_check_one() {
         let i = inv(&["-Werror", "-Wignore", "--dump-tokens"]);
-        let u = i.first_unhonoured_upto(target_stage(&i)).expect("-W is recorded");
-        assert_eq!(u.stage, Stage::Lex);
-        assert!(gate(&i, Stage::Lex).is_some());
+        let u = i
+            .first_unhonoured_upto(Stage::TypeCheck)
+            .expect("-W is recorded");
+        assert_eq!(u.stage, Stage::TypeCheck);
+        for early in [Stage::Read, Stage::Literate, Stage::Lex, Stage::Parse, Stage::ScopeCheck] {
+            assert!(gate(&i, early).is_none(), "-W should not stop {early:?}");
+        }
+        assert!(gate(&i, Stage::TypeCheck).is_some());
     }
 
     /// The placement of the gate, tested directly: a scope-checker flag lets
