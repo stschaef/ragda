@@ -1,0 +1,9 @@
+-- MUST-FAIL 4: a candidate that always applies to itself.  Upstream stops
+-- with InstanceSearchDepthExhausted; what must not happen is a loop or an
+-- accept.
+instance
+  loop : {A : Set} {{c : Cls A}} -> Cls A
+  loop {{c}} = c
+
+w : Bool
+w = meth true

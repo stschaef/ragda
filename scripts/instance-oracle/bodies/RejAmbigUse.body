@@ -1,0 +1,11 @@
+-- The same ambiguity, but *used* through the discriminator, so that a port
+-- which silently picks `c1` shows up as an accept here too.
+instance
+  c1 : Cls Bool
+  c1 = cls (\ x -> x)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> false)
+
+w : T (meth true)
+w = unit

@@ -1,0 +1,8 @@
+-- A definition of the right type that is NOT declared `instance` must not be
+-- found.  If this is accepted, the candidate set is not being filtered on
+-- instance-ness at all.
+cb : Cls Bool
+cb = cls (\ x -> x)
+
+w : Bool
+w = meth true

@@ -1,0 +1,9 @@
+-- The swapped sibling of AccUnique: `meth true` is `true`, so `S (meth true)`
+-- is `Empty` and `unit` does not inhabit it.  If this is accepted, the search
+-- did not really run `cb`'s method.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+w : S (meth true)
+w = unit

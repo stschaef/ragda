@@ -1,0 +1,14 @@
+-- MUST-FAIL 5: a `private instance` is in scope inside its own module and
+-- nowhere else, so it is not a candidate here.  `candidate`'s first line is
+-- `ifNotM (isNameInScope q <$> getScope) (return Nothing)`.
+--
+-- This is `~/agda/test/Fail/Issue1913.agda`'s shape, and it reached exit 0 in
+-- this port the first time instance search was turned on.
+module Inner where
+  private
+    instance
+      cb : Cls Bool
+      cb = cls (\ x -> x)
+
+w : Bool
+w = meth true

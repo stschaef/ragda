@@ -1220,7 +1220,16 @@ fn check_induction(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
 /// *definitions* yet (`Defn::AbstractDefn` is never constructed), so the switch
 /// would be observationally the identity and is omitted rather than faked.
 pub fn check_type_signature(tc: &mut Tc<'_>, ax: &a::decl::Axiom) -> TCM<()> {
-    check_axiom(tc, ax.kind, &ax.arg_info, &ax.name, None, &ax.ty)
+    check_axiom(
+        tc,
+        ax.kind,
+        &ax.arg_info,
+        &ax.name,
+        None,
+        &ax.ty,
+        &ax.info.is_instance,
+        &ax.info.access,
+    )
 }
 
 /// `checkSig`.
@@ -1257,6 +1266,11 @@ pub fn check_sig(
         name,
         Some(&gtel.telescope),
         ty,
+        // `checkSig` synthesises its `A.Axiom` from `defaultArgInfo` and never
+        // marks it an instance; a `data`/`record` *signature* is not one.
+        &common::IsInstance::NotInstanceDef,
+        // Inert: only the instance path reads it.
+        &common::Access::PublicAccess,
     )
 }
 
@@ -1312,6 +1326,14 @@ pub fn check_axiom(
     x: &a::name::QName,
     tel: Option<&[a::TypedBinding]>,
     e: &a::Expr,
+    // `Info.defInstance i`, threaded so that the tail of this function can do
+    // upstream's `addTypedInstance`.  A separate parameter rather than the
+    // whole `A.DefInfo` because `check_sig` synthesises its own and has no
+    // `DefInfo` to hand.
+    is_instance: &common::IsInstance,
+    // `Info.defAccess i`, for the same reason: `addTypedInstance` needs it to
+    // stand in for `candidate`'s missing `isNameInScope` filter.
+    access: &common::Access,
 ) -> TCM<()> {
     // `rel <- max (getRelevance info0) <$> viewTC eRelevance` (issue #610).
     // `composeRelevance` coincides with `max` — see `common::compose_relevance`.
@@ -1346,7 +1368,28 @@ pub fn check_axiom(
     // that become a `Pi`, which is what `bindParameters` will strip back off.
     let n_pars = tel.map_or(0, crate::rules::data::sig_n_pars);
 
-    add_constant(tc, x, ty, md, kind, n_pars)
+    add_constant(tc, x, ty, md, kind, n_pars)?;
+
+    // `case Info.defInstance i of { InstanceDef kwr -> addTypedInstance kwr x t
+    // ; NotInstanceDef -> pure () }` (`Rules/Decl.hs:731`).
+    //
+    // **This is the only registration site this port has**, and it is the one
+    // that matters: an `instance f : T` and an `instance postulate f : T` both
+    // arrive here as `A.Axiom`, so both go into `sigInstances`.  `Rules/Def.hs`'s
+    // `readdTypedInstance` (`:219`) only *refines* the entry for an alias
+    // definition with no type signature, and `Rules/Record.hs`'s two sites
+    // (instance fields and an `instance` record constructor) are not reached by
+    // this port's `record.rs`.  Both omissions lose candidates, which turns a
+    // success into `InstanceNoCandidate` rather than into a wrong choice — see
+    // the fail-closed note on `crate::instance_arguments`.
+    if *is_instance != common::IsInstance::NotInstanceDef {
+        let qid = tc.st.terms.intern_qname(x.clone());
+        let Some(d) = tc.st.def_id(qid) else {
+            return crate::monad::base::impossible();
+        };
+        crate::instance_arguments::add_typed_instance(tc, qid, d, ty, access)?;
+    }
+    Ok(())
 }
 
 /// `addConstant x (defaultDefn info x t lang defn)`.

@@ -1,0 +1,11 @@
+-- MUST-FAIL 2: two equally applicable candidates with *different* methods.
+-- Picking either one is a wrong accept.
+instance
+  c1 : Cls Bool
+  c1 = cls (\ x -> x)
+
+  c2 : Cls Bool
+  c2 = cls (\ x -> false)
+
+w : Bool
+w = meth true

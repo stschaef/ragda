@@ -1,0 +1,10 @@
+-- RejRecursive, seen through the discriminator.
+instance
+  cb : Cls Bool
+  cb = cls (\ x -> x)
+
+  cl : {A : Set} {{c : Cls A}} -> Cls (List A)
+  cl {{c}} = cls (\ xs -> true)
+
+w : T (meth (cons unit nil))
+w = unit
