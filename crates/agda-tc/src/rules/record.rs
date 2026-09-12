@@ -30,7 +30,17 @@
 //!   so a record whose body interleaves declarations with fields is reported,
 //!   not guessed at.  Declarations *after* the last field are handed to the
 //!   caller's `check_decl` callback, exactly as upstream's `checkProjs`
-//!   fall-through hands them to `checkDecl`.
+//!   fall-through hands them to `checkDecl` — but **not in upstream's
+//!   context**.  Upstream runs `checkProjs` inside `modifyContextInfo … $
+//!   addRecordVar $ withCurrentModule m`, so a declaration after the last
+//!   field is checked with the record's parameters hidden, the record variable
+//!   bound, and `m` as the current module; here it is checked in the plain
+//!   parameter context with the enclosing module still current.  The four
+//!   rules' `size Γ == length (freeVarsToApply name)` guard is what stops that
+//!   from becoming a wrong accept — see `rules::decl::check_section` — and it
+//!   is vacuous exactly when both sides are zero, which is `record R : Set
+//!   where record S …` (`test/Succeed/Issue502`): `R` binds nothing that `S`
+//!   could mention, so the two contexts agree.
 //! * **Generalized parameters**, as in [`super::data`].
 //! * **A field with non-default cohesion.**  Upstream rewrites the projection's
 //!   parameter telescope with `inverseApplyCohesion`; that rewrite is not
