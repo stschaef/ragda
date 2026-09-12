@@ -398,10 +398,10 @@ pub struct Loaded {
 /// Try to answer for this file out of its interface.
 ///
 /// Returns `Err(Stale)` for every reason not to, which the caller reports and
-/// then ignores by checking the module. The eight conditions in the module
+/// then ignores by checking the module. The nine conditions in the module
 /// documentation are applied in that order, cheapest first: the expensive one
-/// — `decode_module`, which relocates the whole arena and checks every
-/// checksum — runs only after the six cheap ones have passed.
+/// -- `decode_module`, which relocates the whole arena and checks every
+/// checksum -- runs only after the seven cheap ones have passed.
 pub fn load(
     inv: &Invocation,
     input: &Path,
@@ -418,7 +418,7 @@ pub fn load(
     }
     let bytes = std::fs::read(&path).map_err(|e| Stale::Unusable(e.to_string()))?;
 
-    // 2, 3, 5, 6: the cheap half, off the prefix and two small sections. No
+    // 2, 3, 4, 5, 6, 7: the cheap half, off the prefix and two small sections. No
     // checksum is verified here, which is why nothing believed on the strength
     // of it can be an *accept* — every one of these can only make the answer
     // "stale".
