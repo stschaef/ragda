@@ -26,6 +26,7 @@ pub mod patterns;
 pub mod polarity;
 pub mod positivity;
 pub mod pretty;
+pub mod primitive;
 pub mod reduce;
 pub mod rules;
 pub mod serialise;

@@ -318,6 +318,44 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         B::BuiltinNil => D::DataCons(t_nil),
         B::BuiltinCons => D::DataCons(t_cons),
 
+        // ---- Agda.Primitive.Cubical ---------------------------------------
+        //
+        // Every one of these gates on `requireCubical CWithoutGlue`, which is
+        // now [`crate::primitive::cubical::base::require_cubical`] and reads
+        // `PragmaOptions::cubical`.  Before it existed the whole block was
+        // withheld — see the module header's `requireCubical` bullet, which
+        // this commit discharges.
+        //
+        // `(builtinIntervalUniv |-> BuiltinSort SortIntervalUniv)`.
+        B::BuiltinIntervalUniv => D::Sort(BuiltinSort::SortIntervalUniv),
+        // `(builtinInterval |-> BuiltinData (requireCubical CWithoutGlue >>
+        //                        return (sort IntervalUniv)) [builtinIZero, builtinIOne])`.
+        B::BuiltinInterval => D::Data(t_interval_univ, &[B::BuiltinIZero, B::BuiltinIOne]),
+        // `(builtinIZero |-> BuiltinDataCons tinterval)` and its sibling.
+        B::BuiltinIZero | B::BuiltinIOne => D::DataCons(t_interval),
+        // `(builtinPartial  |-> BuiltinPrim PrimPartial  (const $ return ()))`
+        // `(builtinPartialP |-> BuiltinPrim PrimPartialP (const $ return ()))`
+        //
+        // The hook is genuinely `const $ return ()` upstream: the *type* is
+        // what constrains the name, and it comes from `primitiveFunctions`.
+        B::BuiltinPartial => D::Prim(PrimitiveId::PrimPartial, t_partial, verify_nothing),
+        B::BuiltinPartialP => D::Prim(PrimitiveId::PrimPartialP, t_partial_p, verify_nothing),
+        // `(builtinIsOne |-> builtinPostulateC CWithoutGlue (tinterval --> return (ssort $ ClosedLevel 0)))`.
+        B::BuiltinIsOne => D::Postulate(common::relevant(), t_is_one),
+        // `(builtinItIsOne |-> builtinPostulateC CWithoutGlue (elSSet $ primIsOne <@> primIOne))`.
+        B::BuiltinItIsOne => D::Postulate(common::relevant(), t_it_is_one),
+        B::BuiltinIsOne1 => D::Postulate(common::relevant(), t_is_one1),
+        B::BuiltinIsOne2 => D::Postulate(common::relevant(), t_is_one2),
+        B::BuiltinIsOneEmpty => D::Postulate(common::relevant(), t_is_one_empty),
+        // `(builtinPathP |-> builtinPostulateC CWithoutGlue …)`, plus
+        // `builtinPathPHook`, which `bind_builtin_info` runs; see
+        // [`path_p_hook`].
+        B::BuiltinPathP => D::Postulate(common::relevant(), t_path_p),
+        // `(builtinSub   |-> builtinPostulateC CWithoutGlue …)`
+        // `(builtinSubIn |-> builtinPostulateC CWithoutGlue …)`
+        B::BuiltinSub => D::Postulate(common::relevant(), t_sub),
+        B::BuiltinSubIn => D::Postulate(common::relevant(), t_sub_in),
+
         _ => return None,
     })
 }
@@ -511,6 +549,305 @@ fn t_list_v0(tc: &mut Tc<'_>) -> TCM<Type> {
     let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
     let s = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
     Ok(Type { sort: s, term })
+}
+
+/* -------------------------------------------------------------------------- */
+/* The cubical type builders                                                  */
+/* -------------------------------------------------------------------------- */
+//
+// These use `crate::primitive::build::Build` rather than the hand-rolled
+// de Bruijn arithmetic above, because a `pPi'` nest four binders deep is
+// exactly where counting indices by hand stops being reviewable.  `Build`
+// identifies a variable by its *level*, so a body closure names the binder it
+// means and cannot silently mean a different one at a different depth.
+
+use crate::primitive::build::Build;
+use crate::primitive::cubical::base::{prim_interval_type, require_cubical};
+use crate::syntax_internal::TermId;
+
+/// `requireCubical CWithoutGlue >> return (sort IntervalUniv)`: the type of
+/// `I` itself.
+fn t_interval_univ(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let s = BuiltinSort::SortIntervalUniv.sort(tc, Tier::Scratch);
+    Ok(sort_as_type(tc, s))
+}
+
+/// `tinterval`: `El IntervalUniv I`, the type `i0` and `i1` inhabit.
+fn t_interval(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    prim_interval_type(tc)
+}
+
+/// `primPartial`'s type, from `primitiveFunctions`.
+fn t_partial(tc: &mut Tc<'_>) -> TCM<Type> {
+    prim_type_of(tc, PrimitiveId::PrimPartial)
+}
+
+/// `primPartialP`'s type, from `primitiveFunctions`.
+fn t_partial_p(tc: &mut Tc<'_>) -> TCM<Type> {
+    prim_type_of(tc, PrimitiveId::PrimPartialP)
+}
+
+/// `PrimImpl t _ <- lookupPrimitiveFunction p; return t`.
+fn prim_type_of(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Type> {
+    let i = crate::primitive::lookup_possibly_trusted_primitive_function(tc, p)?;
+    // `lookupPrimitiveFunction`'s `Nothing -> __IMPOSSIBLE__`: a trusted
+    // primitive has no Haskell-side type to check a BUILTIN pragma against.
+    i.ty.ok_or(TCErr::NotImplemented(
+        "a BUILTIN pragma for a trusted primitive (Rules/Builtin.hs \
+         lookupPrimitiveFunction's __IMPOSSIBLE__ arm)",
+    ))
+}
+
+/// `tinterval --> return (ssort $ ClosedLevel 0)`: `I → SSet₀`.
+fn t_is_one(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let i = prim_interval_type(b.tc)?;
+    let s = b.sset_at(0);
+    let cod = b.sort_as_type(s);
+    Ok(b.arrow(i, cod))
+}
+
+/// `elSSet $ primIsOne <@> primIOne`: `IsOne i1`.
+fn t_it_is_one(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let is_one = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIsOne)?;
+    let ione = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIOne)?;
+    let mut b = Build::new(tc);
+    let t = b.app(is_one, ione);
+    Ok(b.el_sset0(t))
+}
+
+/// ```haskell
+/// nPi' "i" tinterval $ \ i -> nPi' "j" tinterval $ \ j ->
+/// nPi' "i1" (elSSet $ primIsOne <@> i) $ \ _ ->
+/// elSSet $ primIsOne <@> (primIMax <@> i <@> j)
+/// ```
+///
+/// `IsOne2` is the same with `j` in the third binder, which is the whole
+/// difference between the two and the reason they share a builder.
+fn t_is_one_k(tc: &mut Tc<'_>, second: bool) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let is_one = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIsOne)?;
+    let mut b = Build::new(tc);
+    let ti = prim_interval_type(b.tc)?;
+    b.npi("i", ti, |b, i| {
+        let tj = prim_interval_type(b.tc)?;
+        b.npi("j", tj, |b, j| {
+            let which = b.var(if second { j } else { i });
+            let hyp_t = b.app(is_one, which);
+            let hyp = b.el_sset0(hyp_t);
+            b.npi("i1", hyp, |b, _| {
+                let (iv, jv) = (b.var(i), b.var(j));
+                let ij = crate::primitive::cubical::base::imax(b.tc, iv, jv)?;
+                let t = b.app(is_one, ij);
+                Ok(b.el_sset0(t))
+            })
+        })
+    })
+}
+
+fn t_is_one1(tc: &mut Tc<'_>) -> TCM<Type> {
+    t_is_one_k(tc, false)
+}
+
+fn t_is_one2(tc: &mut Tc<'_>) -> TCM<Type> {
+    t_is_one_k(tc, true)
+}
+
+/// ```haskell
+/// hPi' "l" (el $ cl primLevel) $ \ l ->
+/// hPi' "A" (pPi' "o" (cl primIZero) $ \ _ ->
+///             el' (cl primLevelSuc <@> l) (Sort . tmSort <$> l)) $ \ bA ->
+/// pPi' "o" (cl primIZero) (\ o -> el' l $ gApply' defaultIrrelevantArgInfo bA o)
+/// ```
+fn t_is_one_empty(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("l", lvl, |b, l| {
+        let iz = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinIZero)?;
+        let dom = cubical_ppi(b, "o", iz, |b, _| {
+            let lv = b.var(l);
+            let ls = level_suc(b, lv)?;
+            let s = b.tm_sort(lv);
+            let set_l = b.tc.st.terms.sort_term(Tier::Scratch, s);
+            Ok(b.el_at(ls, set_l))
+        })?;
+        b.hpi("A", dom, |b, ba| {
+            let iz = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinIZero)?;
+            cubical_ppi(b, "o", iz, |b, o| {
+                let (bav, ov) = (b.var(ba), b.var(o));
+                let applied = b.iapp(bav, ov);
+                let lv = b.var(l);
+                Ok(b.el_at(lv, applied))
+            })
+        })
+    })
+}
+
+/// ```haskell
+/// hPi "a" (el primLevel) $
+/// nPi "A" (tinterval --> return (sort $ varSort 0)) $
+/// (El (varSort 1) <$> varM 0 <@> primIZero) -->
+/// (El (varSort 1) <$> varM 0 <@> primIOne) -->
+/// return (sort $ varSort 1)
+/// ```
+///
+/// i.e. `{a : Level} (A : I → Set a) → A i0 → A i1 → Set a`.
+fn t_path_p(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("a", lvl, |b, a| {
+        let ti = prim_interval_type(b.tc)?;
+        let av = b.var(a);
+        let s = b.tm_sort(av);
+        let set_a = b.sort_as_type(s);
+        let fam = b.arrow(ti, set_a);
+        b.npi("A", fam, |b, ba| {
+            let dom = path_endpoint(b, a, ba, BuiltinId::BuiltinIZero)?;
+            let dom2 = path_endpoint(b, a, ba, BuiltinId::BuiltinIOne)?;
+            let av = b.var(a);
+            let s = b.tm_sort(av);
+            let res = b.sort_as_type(s);
+            let inner = b.arrow(dom2, res);
+            Ok(b.arrow(dom, inner))
+        })
+    })
+}
+
+/// `El (Set a) (A e)` for an endpoint builtin `e`.
+fn path_endpoint(b: &mut Build<'_, '_>, a: u32, ba: u32, e: BuiltinId) -> TCM<Type> {
+    let ep = crate::monad::builtin::get_builtin_(b.tc.st, e)?;
+    let bav = b.var(ba);
+    let applied = b.app(bav, ep);
+    let av = b.var(a);
+    Ok(b.el_at(av, applied))
+}
+
+/// ```haskell
+/// hPi' "a" (el $ cl primLevel) $ \ a ->
+/// nPi' "A" (el' (cl primLevelSuc <@> a) (Sort . tmSort <$> a)) $ \ bA ->
+/// nPi' "φ" (cl tinterval) $ \ phi ->
+/// el's a (cl primPartial <#> a <@> phi <@> bA) --> (ssort . atomicLevel <$> a)
+/// ```
+fn t_sub(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("a", lvl, |b, a| {
+        let av = b.var(a);
+        let ls = level_suc(b, av)?;
+        let s = b.tm_sort(av);
+        let set_a = b.tc.st.terms.sort_term(Tier::Scratch, s);
+        let dom = b.el_at(ls, set_a);
+        b.npi("A", dom, |b, ba| {
+            let ti = prim_interval_type(b.tc)?;
+            b.npi("φ", ti, |b, phi| {
+                let (av, phiv, bav) = (b.var(a), b.var(phi), b.var(ba));
+                let p = partial_app(b, av, phiv, bav)?;
+                let av = b.var(a);
+                let dom = b.els_at(av, p);
+                let av = b.var(a);
+                let ss = b.tm_ssort(av);
+                let cod = b.sort_as_type(ss);
+                Ok(b.arrow(dom, cod))
+            })
+        })
+    })
+}
+
+/// ```haskell
+/// hPi' "a" (el $ cl primLevel) $ \ a ->
+/// hPi' "A" (el' (cl primLevelSuc <@> a) (Sort . tmSort <$> a)) $ \ bA ->
+/// hPi' "φ" (cl tinterval) $ \ phi ->
+/// nPi' "x" (el' a bA) $ \ x ->
+/// el's a $ cl primSub <#> a <@> bA <@> phi <@> lam "o" (\ _ -> x)
+/// ```
+fn t_sub_in(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let sub = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinSub)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("a", lvl, |b, a| {
+        let av = b.var(a);
+        let ls = level_suc(b, av)?;
+        let s = b.tm_sort(av);
+        let set_a = b.tc.st.terms.sort_term(Tier::Scratch, s);
+        let dom = b.el_at(ls, set_a);
+        b.hpi("A", dom, |b, ba| {
+            let ti = prim_interval_type(b.tc)?;
+            b.hpi("φ", ti, |b, phi| {
+                let (av, bav) = (b.var(a), b.var(ba));
+                let xt = b.el_at(av, bav);
+                b.npi("x", xt, |b, x| {
+                    // `lam "o" (\ _ -> x)`: the constant partial element.
+                    let konst = b.lam("o", |b, _| Ok(b.var(x)))?;
+                    let av = b.var(a);
+                    let t = b.happ(sub, av);
+                    let bav = b.var(ba);
+                    let t = b.app(t, bav);
+                    let phiv = b.var(phi);
+                    let t = b.app(t, phiv);
+                    let t = b.app(t, konst);
+                    let av = b.var(a);
+                    Ok(b.els_at(av, t))
+                })
+            })
+        })
+    })
+}
+
+/// `cl primPartial <#> a <@> phi <@> bA`.
+fn partial_app(b: &mut Build<'_, '_>, a: TermId, phi: TermId, ba: TermId) -> TCM<TermId> {
+    let p = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinPartial)?;
+    let t = b.happ(p, a);
+    let t = b.app(t, phi);
+    Ok(b.app(t, ba))
+}
+
+/// `cl primLevelSuc <@> l`.
+fn level_suc(b: &mut Build<'_, '_>, l: TermId) -> TCM<TermId> {
+    let f = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinLevelSuc)?;
+    Ok(b.app(f, l))
+}
+
+/// `pPi' n φ body`: the domain is `IsOne φ`, **irrelevant** and **finite**.
+/// See `crate::primitive::cubical`'s `ppi` on why both flags are load-bearing.
+fn cubical_ppi<F>(b: &mut Build<'_, '_>, name: &str, phi: TermId, body: F) -> TCM<Type>
+where
+    F: FnOnce(&mut Build<'_, '_>, u32) -> TCM<Type>,
+{
+    let is_one = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinIsOne)?;
+    let applied = b.app(is_one, phi);
+    let dom = b.el_sset0(applied);
+    b.pi_general(common::Hiding::NotHidden, true, true, name, dom, body)
+}
+
+/// `builtinPathPHook q`:
+///
+/// ```haskell
+/// modifySignature $ updateDefinition q
+///   $ updateDefPolarity id
+///   . updateDefArgOccurrences (const [Unused, StrictPos, Mixed, Mixed])
+/// ```
+///
+/// Without this, `PathP`'s four arguments default to whatever the positivity
+/// checker infers for an axiom, and `data D : Set where p : PathP … D …` would
+/// be judged on the wrong occurrences.
+fn path_p_hook(tc: &mut Tc<'_>, q: QNameId) -> TCM<()> {
+    use crate::positivity::occurrence::Occurrence as O;
+    let Some(d) = tc.st.def_id(q) else {
+        return crate::monad::base::impossible();
+    };
+    tc.st.patch_defn(
+        d,
+        DefnPatch::DefArgOccurrences(vec![O::Unused, O::StrictPos, O::Mixed, O::Mixed]),
+    );
+    Ok(())
 }
 
 /// `tv0 = el v0`: `El (mkType 0) (Var 0 [])`, valid under one binder.
@@ -1389,6 +1726,10 @@ fn bind_builtin_info(
             if !is_axiom {
                 return Err(builtin_must_be("BuiltinMustBePostulate", b, "a postulate"));
             }
+            // `when (s == builtinPathP) $ builtinPathPHook q`.
+            if b == BuiltinId::BuiltinPathP {
+                path_p_hook(tc, q)?;
+            }
             bind_builtin_name(tc, b, v)
         }
 
@@ -1746,11 +2087,9 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
         //   bindBuiltinName b $ Def q []
         // ```
         BuiltinDescriptor::Sort(bs) => {
+            // `case builtinSort of SortIntervalUniv -> requireCubical CWithoutGlue`.
             if matches!(bs, BuiltinSort::SortIntervalUniv) {
-                // `requireCubical CWithoutGlue`, which needs `optCubical`.
-                return Err(TCErr::NotImplemented(
-                    "BUILTIN INTERVALUNIV (Rules/Builtin.hs requireCubical is not ported)",
-                ));
+                require_cubical(tc, common::Cubical::CWithoutGlue)?;
             }
             let s = bs.sort(tc, Tier::Scratch);
             let ty = sort_as_type(tc, s);
@@ -1786,16 +2125,210 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
             let v = tc.st.terms.def(Tier::Scratch, qid, &[]);
             bind_builtin_name(tc, b, v)
         }
-        // The remaining arms are `BuiltinPostulate`, `BuiltinPrim`,
-        // `BuiltinDataCons` and `BuiltinData`.  A `BuiltinNoDefPragma` can only
-        // be produced for a builtin `builtin_no_def_kind_of_name` answers for,
-        // and of those only the sorts are in this table — so these are
-        // unreachable rather than unported, and are refused rather than
-        // guessed.
-        _ => Err(TCErr::NotImplemented(
-            "BUILTIN with no definition for a non-sort builtin \
-             (Rules/Builtin.hs bindBuiltinNoDef)",
-        )),
+        // ```haskell
+        // Just (BuiltinPostulate rel mt) -> do
+        //   t <- mt
+        //   addConstant' q (setRelevance rel defaultArgInfo) t defaultAxiom
+        //   builtinSizeHook b q t
+        //   bindBuiltinName b $ Def q []
+        // ```
+        //
+        // Upstream's `def fun` has a `b == builtinSizeUniv` arm that installs a
+        // clause body; sized types are cancelled here (`DialectPolicy`) and
+        // `SIZEUNIV` is not in this table, so the arm is `defaultAxiom` always.
+        // `builtinSizeHook` is likewise sized-types-only.
+        BuiltinDescriptor::Postulate(rel, mk) => {
+            let t = mk(tc)?;
+            // `setRelevance rel defaultArgInfo`.  Every builtin this arm can
+            // reach is `relevant`, and `add_constant_closed` writes the default
+            // modality; a non-default one would need a `Definition::modality`
+            // patch that does not exist, so it is refused rather than dropped.
+            if rel != common::relevant() {
+                return Err(TCErr::NotImplemented(
+                    "BUILTIN with no definition at a non-default relevance \
+                     (Rules/Builtin.hs bindBuiltinNoDef.s setRelevance)",
+                ));
+            }
+            add_constant_closed(
+                tc,
+                q,
+                t,
+                Defn::Axiom {
+                    constr_transp: false,
+                },
+            )?;
+            let qid = tc.st.terms.intern_qname(q.clone());
+            let v = tc.st.terms.def(Tier::Scratch, qid, &[]);
+            bind_builtin_name(tc, b, v)
+        }
+
+        // ```haskell
+        // Just (BuiltinPrim name axioms) -> do
+        //   PrimImpl t pf <- lookupPrimitiveFunction name
+        //   bindPrimitive name $ pf { primFunName = q }
+        //   let v = Def q []
+        //       def = Primitive { …, primCompiled = Just (CC.Done 0 NotRecursive [] $ Def q []) }
+        //   addConstant q $ (defaultDefn defaultArgInfo q t lang def)
+        //     { defArgOccurrences = primFunArgOccurrences pf }
+        //   axioms v
+        //   bindBuiltinName b v
+        // ```
+        //
+        // The `primCompiled = Just (Done 0 … (Def q []))` is upstream's own
+        // fixed point: the case tree for `Partial` reduces `Partial` to itself,
+        // so that the *primitive dispatch* (not the case tree) is what unfolds
+        // it.  Reproducing it keeps `reduce.rs`'s `unfold_def` from reporting
+        // `MissingClauses` for a definition that is not missing anything.
+        BuiltinDescriptor::Prim(p, mk, axioms) => {
+            let t = mk(tc)?;
+            let impl_ = crate::primitive::lookup_possibly_trusted_primitive_function(tc, p)?;
+            let qid = tc.st.terms.intern_qname(q.clone());
+            bind_primitive(
+                tc,
+                p,
+                PrimFun {
+                    name: qid,
+                    arity: impl_.arity,
+                    arg_occurrences: impl_.arg_occurrences.clone(),
+                },
+            )?;
+            let body = tc.st.terms.def(Tier::Persistent, qid, &[]);
+            let cc = tc.st.add_cc(crate::compiled_clause::CompiledClauses::done(
+                0,
+                crate::syntax_internal::ClauseRecursive::NotRecursive,
+                Box::new([]),
+                body,
+            ));
+            add_constant_closed(
+                tc,
+                q,
+                t,
+                Defn::Primitive(Box::new(PrimitiveData {
+                    abstr: IsAbstract::ConcreteDef,
+                    name: agda_utils::intern(p.as_str()),
+                    clauses: Box::new([]),
+                    inv: None,
+                    compiled: Some(cc),
+                    opaque: IsOpaque::TransparentDef,
+                })),
+            )?;
+            let Some(d) = tc.st.def_id(qid) else {
+                return crate::monad::base::impossible();
+            };
+            tc.st.patch_defn(
+                d,
+                DefnPatch::DefArgOccurrences(impl_.arg_occurrences),
+            );
+            let v = tc.st.terms.def(Tier::Scratch, qid, &[]);
+            axioms(tc, v)?;
+            bind_builtin_name(tc, b, v)
+        }
+
+        // ```haskell
+        // Just (BuiltinData mt cs) -> do
+        //   t <- mt
+        //   addConstant' q defaultArgInfo t (Datatype { dataPars = 0, dataIxs = 0,
+        //     dataCons = [], dataSort = getSort t, … })
+        //   bindBuiltinName b $ Def q []
+        // ```
+        BuiltinDescriptor::Data(mk, _cs) => {
+            let t = mk(tc)?;
+            // `dataSort = getSort t`.
+            let sort_as_ty = sort_as_type(tc, t.sort);
+            let sort = tc.st.terms.promote_ty(sort_as_ty);
+            add_constant_closed(
+                tc,
+                q,
+                t,
+                Defn::Datatype(Box::new(crate::monad::state::DatatypeData {
+                    n_pars: 0,
+                    n_ixs: 0,
+                    clause: None,
+                    cons: Box::new([]),
+                    sort,
+                    mutual: None,
+                    abstr: IsAbstract::ConcreteDef,
+                    path_cons: Box::new([]),
+                    transp: None,
+                })),
+            )?;
+            let qid = tc.st.terms.intern_qname(q.clone());
+            let v = tc.st.terms.def(Tier::Scratch, qid, &[]);
+            bind_builtin_name(tc, b, v)
+        }
+
+        // ```haskell
+        // Just (BuiltinDataCons mt) -> do
+        //   t <- mt
+        //   d <- return $! getPrimName $ unEl t
+        //   let ch = ConHead q IsData Inductive []
+        //   addConstant' q defaultArgInfo t (Constructor { conPars = 0, conArity = 0, … })
+        //   addDataCons d [q]
+        //   bindBuiltinName b $ Con ch ConOSystem []
+        // ```
+        //
+        // Upstream's own comment on the zeros is "Andrea TODO: fix zeros"; the
+        // only builtins that reach this arm are `i0` and `i1`, which genuinely
+        // have no parameters and no arguments.
+        BuiltinDescriptor::DataCons(mk) => {
+            let t = mk(tc)?;
+            let Some(d) = crate::monad::builtin::get_prim_name(&tc.st.terms, t.term) else {
+                return Err(builtin_must_be(
+                    "BuiltinMustBeConstructor",
+                    b,
+                    "a constructor of a data type",
+                ));
+            };
+            let qid = tc.st.terms.intern_qname(q.clone());
+            let ch = tc.st.terms.intern_con_head(crate::syntax_internal::ConHead {
+                name: qid,
+                data_record: agda_syntax::common::DataOrRecord::IsData,
+                inductive: common::Induction::Inductive,
+                fields: Box::new([]),
+            });
+            add_constant_closed(
+                tc,
+                q,
+                t,
+                Defn::Constructor(Box::new(crate::monad::state::ConstructorData {
+                    n_pars: 0,
+                    arity: 0,
+                    src_con: ch,
+                    data_name: d,
+                    abstr: IsAbstract::ConcreteDef,
+                    inductive: common::Induction::Inductive,
+                    comp: None,
+                    proj: None,
+                    forced: Box::new([]),
+                    erased: None,
+                    erasure: false,
+                })),
+            )?;
+            // `addDataCons d [q]`.
+            let Some(dd) = tc.st.def_id(d) else {
+                return crate::monad::base::impossible();
+            };
+            let mut cons: Vec<QNameId> = match tc.st.definition(dd).map(|def| &def.the_def) {
+                Some(Defn::Datatype(data)) => data.cons.to_vec(),
+                _ => {
+                    return Err(builtin_must_be(
+                        "BuiltinMustBeConstructor",
+                        b,
+                        "a constructor of a data type",
+                    ))
+                }
+            };
+            if !cons.contains(&qid) {
+                cons.push(qid);
+            }
+            tc.st
+                .patch_defn(dd, DefnPatch::DataCons(cons.into_boxed_slice()));
+            let v = tc
+                .st
+                .terms
+                .con(Tier::Scratch, ch, common::ConOrigin::ConOSystem, &[]);
+            bind_builtin_name(tc, b, v)
+        }
     }
 }
 
