@@ -12,6 +12,67 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
+## FIRST THING NEXT SESSION: six agents' work is saved, unmerged
+
+The session ended at the usage limit with six agents mid-flight. **All their
+work is committed on their own worktree branches** as
+`WIP salvage: in-flight agent work preserved at session limit`. None of it is
+merged and none of it is verified.
+
+```sh
+git branch --list 'worktree-agent-*'          # the six branches
+git log --oneline -1 worktree-agent-<id>      # each one's salvage commit
+```
+
+| branch suffix | what it is | state when saved |
+|---|---|---|
+| `ae0987fe558f2dacb` | **`Termination/TermCheck.hs`** — the keystone | **3255 lines, `cargo check -p agda-tc` CLEAN**, 13 files |
+| `a9b3908553f4bc61e` | the vetted `TypeError` names table (331 files) | 10 files |
+| `a3c846e74616ff5f0` | parameterised modules / `checkSection` (141 files) | 8 files |
+| `a1ae17d237580fde0` | wiring the coverage checker in | 8 files |
+| `a8fe04007a02c490a` | arena-handle identity audit | 2 files |
+| `a91a1f73ffbb5e74a` | **the success arm** — the milestone | 2 files, barely started |
+
+### Merge `ae0987fe558f2dacb` first, and carefully
+
+It is the keystone: it unblocks **458 files** (the `checkFunDef` guard) and
+**106 `Fail` goldens** that name a termination error. It compiled clean when
+saved, so it is likely close to done.
+
+Two cautions specific to it:
+
+1. **It edited `crates/agda-cli/src/typecheck.rs` and
+   `crates/agda-tc/src/monad/base.rs`, which two other agents also own.**
+   `typecheck.rs` is where the success arm is being built — the highest-value
+   file in the project. Merge those two files by hand, hunk by hunk; do not
+   take either side wholesale.
+2. Its `git status` showed two `UU` entries with **no conflict markers in
+   either file** and no `MERGE_HEAD` — stale index state, not a real
+   conflict. Do not let that mislead you into thinking the merge failed.
+
+It also took the `AllowedReductions::ALL` fix (bit 128, `UNCONFIRMED`),
+matching upstream's `allReductions`, which deletes only
+`NonTerminatingReductions`. Verify the stale doc comment ("everything except
+the two unsafe ones") and the test that asserted the wrong belief were both
+corrected.
+
+### The trap to check before trusting any success arm
+
+`rules/def.rs` currently writes `terminates: Some(true)` **unconditionally**,
+because before the `UNCONFIRMED` fix a definition with `None` was inert.
+**That is the only place in the codebase where a function claims to terminate
+without having been checked.** A success arm that reads
+`funTerminates == Some(true)` as "termination ran" would reproduce the
+64-case wrong-accept incident exactly. Require positive evidence per pass.
+
+### Verify anything you merge
+
+```sh
+CARGO_BUILD_JOBS=8 cargo test --workspace     # was 2364 passing, 0 failing
+scripts/score.sh                              # was 365 / 4375
+scripts/sweep-corpora.sh                      # Fail exit-0 MUST stay 0
+```
+
 ## The immediate goal, set by Steven 2026-09-11
 
 > "I think we benefit from first getting a full system working so we can
