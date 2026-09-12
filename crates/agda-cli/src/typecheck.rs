@@ -26,39 +26,71 @@
 //! stops at the first thing that is not checked — which is `mapM_ checkDecl`'s
 //! own behaviour.
 //!
-//! # The contract: this stage still has no success arm
+//! # The contract: a success arm that has to be earned, row by row
 //!
-//! Two outcomes, and only two:
+//! Three outcomes:
 //!
 //! 1. `check_decls` raised a [`TypeError`] whose constructor is one this crate
 //!    has vetted → [`Verdict::Error`], exit 42.
-//! 2. Anything else — including `Ok(())` → [`Verdict::Unsupported`], exit 86.
+//! 2. `check_decls` returned `Ok(())` **and** [`audit::audit`] certified all
+//!    six post-passes → [`Verdict::Checked`], exit 0.
+//! 3. Anything else → [`Verdict::Unsupported`], exit 86.
 //!
-//! **There is still no `Ok` arm, and adding one is still not this change's
-//! to make.**  An earlier revision of this module did have one, guarded by
-//! "nothing was skipped"; a sweep of `~/agda/test/Fail` put **64 of the 1850
-//! cases at exit 0** — `UnsolvedMetas`, `TerminationLambda`, `Negative1`,
-//! `Negative4`, `NotStrictlyPositiveInMutual`, `MetaCannotDependOn` — every
-//! one of them gated on a post-pass that a *declaration-level* guard
-//! structurally cannot see.  It was deleted, not repaired.
+//! ## Why arm 2 is not the arm that was deleted
 //!
-//! Of the six passes that measurement named, this wave closes three:
+//! An earlier revision of this module had a success arm guarded by "nothing
+//! was skipped"; a sweep of `~/agda/test/Fail` put **64 of the 1850 cases at
+//! exit 0** — `UnsolvedMetas`, `TerminationLambda`, `Negative1`, `Negative4`,
+//! `NotStrictlyPositiveInMutual`, `MetaCannotDependOn` — every one of them
+//! gated on a post-pass that a *declaration-level* guard structurally cannot
+//! see.  It was deleted, not repaired.
 //!
-//! | missing pass | the `errorWarnings` member it raises | state |
+//! The difference is the direction of the evidence.  That arm asked whether
+//! anything had **objected**; this one asks each of the six passes for
+//! **positive evidence that its obligation is discharged**, and the answer has
+//! to be one of exactly two things:
+//!
+//! * `Ran` — the pass ran and left its own footprint in the `TCState`
+//!   (`recMutual` from `setMutual`, `Clause::unreachable` from the coverage
+//!   checker, `Clause::recursive` from the size-change analysis).
+//! * `Vacuous` — **this module** re-derived, from the signature in front of
+//!   it, that the pass had nothing to do: the call graph is acyclic, or there
+//!   is no rewrite rule, or every function has one all-variable clause.  It
+//!   does not ask `rules::def`'s guards whether they are happy; an audit that
+//!   consults the thing it is auditing is not an audit.
+//!
+//! And the arm is unrepresentable without them.  [`Verdict::Checked`] carries
+//! an [`audit::Certificate`] whose only field is private to `mod audit`, so
+//! **no code in this module can build one**; the sole constructor is
+//! [`audit::Ledger::certify`], which destructures its six rows exhaustively
+//! under `#[deny(unused_variables)]` and returns `Err` unless every one is
+//! `Ok`.  Adding a seventh pass to the ledger without certifying it is a
+//! compile error, not a silent accept.
+//!
+//! ## Where the six stand
+//!
+//! | pass | the `errorWarnings` member it raises | how it is discharged today |
 //! |---|---|---|
-//! | `checkSolvedMetas` | `UnsolvedMetaVariables`, `UnsolvedInteractionMetas`, `UnsolvedConstraints` | **runs** (`decl::check_solved`, per declaration) |
-//! | `Rules.Positivity` | `NotStrictlyPositive`, `RecursiveRecordNeedsInductivity` | **runs** (`decl::check_positivity`) |
-//! | `Rules.Data`'s universe check | `ConstructorDoesNotFitInData` | **runs** (`rules::data::fits_in`) |
-//! | `Termination.TermCheck` | `TerminationIssue` | **does not run**: needs `Rules/LHS.hs` |
-//! | `Coverage` | `CoverageIssue` | does not run |
-//! | `Rewriting.Confluence` | `RewriteNonConfluent` and four more | does not run |
+//! | `checkSolvedMetas` | `UnsolvedMetaVariables`, `UnsolvedInteractionMetas`, `UnsolvedConstraints` | **`Ran`** — re-derived here: every meta `InstV`, no live constraint |
+//! | `Rules.Positivity` | `NotStrictlyPositive`, `RecursiveRecordNeedsInductivity` | **`Ran`** — `decl::check_positivity`, evidenced by `dataMutual`/`recMutual` |
+//! | `Rules.Data`'s `fitsIn` | `ConstructorDoesNotFitInData` | **`Ran`** — the weakest row; see [`audit`]'s note |
+//! | `Termination.TermCheck` | `TerminationIssue` | **`Vacuous`** — the call graph is acyclic, which is `termMutual`'s own "trivially terminating" branch |
+//! | `Coverage` | `CoverageIssue` | **`Vacuous`** — one all-variable clause per function |
+//! | `Rewriting.Confluence` | `RewriteNonConfluent` and four more | **`Vacuous`** — the signature has no rewrite rule |
 //!
-//! Three of six is not six.  `agda_tc::rules::data::warn_checks_not_run`
-//! emits one warning per data and record type saying the termination checker
-//! did not run, and [`Driverless::why`] repeats the count of those warnings in
-//! the `unimplemented` line, so the reason the answer is 86 and not 0 is
-//! visible rather than folklore.  The arm comes back when the bottom three
-//! rows do — one row at a time, and with a sweep each time.
+//! Three of the six are `Vacuous`, which means the *fragment of Agda* this
+//! binary accepts is small — no recursion, no pattern matching, no
+//! `--rewriting` — not that the answer is unsound on that fragment.  Each
+//! `Vacuous` row turns into a `Ran` row on its own, without touching this
+//! arm, the day the corresponding pass gains a caller: `termination_ran` and
+//! the `Clause::unreachable` branch of `coverage` are already written and
+//! already tried first.
+//!
+//! `agda_tc::rules::data::warn_checks_not_run` still emits one warning per
+//! data and record type saying the termination checker did not run.  That
+//! warning is *true* and is deliberately left alone here: it is `agda_tc`'s
+//! statement about its own passes, and it is not in `errorWarnings`, so it
+//! does not gate the exit code.  What gates it is the ledger.
 
 #![cfg(feature = "typecheck")]
 
@@ -72,6 +104,13 @@ use agda_tc::monad::state::TCState;
 
 /// What checking a file came to.  See the module documentation.
 pub enum Verdict {
+    /// The module checks, and every post-pass `errorWarnings` covers has been
+    /// discharged.  Exit 0.
+    ///
+    /// The payload is the proof obligation: an [`audit::Certificate`] can only
+    /// be made by [`audit::Ledger::certify`], so this variant cannot be
+    /// constructed — here or anywhere else — without one.
+    Checked(audit::Certificate),
     /// A real type error, with the name of the `TypeError` constructor and
     /// the message, ready to be rendered as `error: [Name]`.
     Error {
@@ -116,21 +155,19 @@ pub fn check_keeping_state(decls: &[a::Declaration]) -> (Verdict, TCState) {
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, decls)
     };
-    let v = verdict(&st, outcome, decls.len());
+    let v = verdict(&mut st, outcome, decls.len());
     (v, st)
 }
 
 /// Everything the `Unsupported` line says about a run that finished without
-/// raising — kept as a named type so the "no success arm" reasoning has one
-/// place to live.
+/// raising but whose post-pass ledger is not complete — kept as a named type
+/// so the "what still stops this being a success" reasoning has one place to
+/// live.
 struct Driverless {
-    /// Metavariables still open at the end.  `decl::check_solved` rejects a
-    /// *declaration* that leaves one behind, so this should be zero; if it is
-    /// not, something created a meta outside any declaration.
+    /// The rows of [`audit::Ledger`] that were not discharged, joined.
+    missing: String,
+    /// Metavariables still open at the end.
     open_metas: usize,
-    /// `warn_checks_not_run` warnings: one per data or record type whose
-    /// termination check did not run.
-    unrun_checks: usize,
     /// Declarations handed to `check_decls`.
     decls: usize,
 }
@@ -138,45 +175,36 @@ struct Driverless {
 impl Driverless {
     fn why(&self) -> String {
         let mut why = format!(
-            "{} declaration(s) checked and nothing objected, but three of the \
-             six post-passes `errorWarnings` covers are still missing",
-            self.decls
+            "{} declaration(s) checked and nothing objected, but the post-pass \
+             audit could not discharge {}",
+            self.decls, self.missing
         );
-        if self.unrun_checks > 0 {
-            why.push_str(&format!(
-                "; the termination checker did not run for {} data/record \
-                 type(s)",
-                self.unrun_checks
-            ));
-        }
         if self.open_metas > 0 {
-            why.push_str(&format!(
-                "; {} metavariable(s) still open",
-                self.open_metas
-            ));
+            why.push_str(&format!("; {} metavariable(s) still open", self.open_metas));
         }
-        format!(
-            "{why} (Termination/TermCheck.hs, Coverage.hs and \
-             Rewriting/Confluence.hs are not ported, and each raises a member \
-             of errorWarnings)"
-        )
+        why
     }
 }
 
-fn verdict(st: &TCState, outcome: TCM<()>, n_decls: usize) -> Verdict {
+fn verdict(st: &mut TCState, outcome: TCM<()>, n_decls: usize) -> Verdict {
     let err = match outcome {
         Ok(()) => {
-            // No `Ok` arm; see the module documentation for the three passes
-            // whose absence makes one unsound, and for the 64 `test/Fail`
-            // cases that measured it.
-            return Verdict::Unsupported(
-                Driverless {
-                    open_metas: st.open_metas().count(),
-                    unrun_checks: st.warnings().len(),
-                    decls: n_decls,
-                }
-                .why(),
-            );
+            // The success arm.  `Ok(())` out of `check_decls` is necessary and
+            // *not* sufficient: what decides is whether all six post-passes
+            // `errorWarnings` covers have positive evidence behind them.  See
+            // the module documentation, and the 64 `test/Fail` cases the
+            // previous "nothing objected" arm accepted.
+            return match audit::audit(st).certify() {
+                Ok(cert) => Verdict::Checked(cert),
+                Err(missing) => Verdict::Unsupported(
+                    Driverless {
+                        missing,
+                        open_metas: st.open_metas().count(),
+                        decls: n_decls,
+                    }
+                    .why(),
+                ),
+            };
         }
         Err(e) => e,
     };
@@ -382,4 +410,919 @@ const NAMES: &[&str] = &[
 /// here rather than a change at the call site.
 fn type_error_message(_k: &agda_tc::monad::base::TypeError) -> String {
     String::new()
+}
+
+/* -------------------------------------------------------------------------- */
+/* The post-pass audit                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// Whether every post-pass `errorWarnings` covers has actually been discharged
+/// for the module that was just checked.
+///
+/// A separate `mod` rather than a handful of free functions, and that is
+/// load-bearing: [`Certificate`]'s field is private *to this module*, so
+/// nothing in `crate::typecheck` — not even [`verdict`] — can build one.  The
+/// only way to get a `Certificate`, and therefore the only way to get a
+/// [`Verdict::Checked`], is to hand [`Ledger::certify`] a ledger whose six
+/// rows are all `Ok`.
+mod audit {
+    use agda_tc::monad::base::{MetaInstantiation, Tc};
+    use agda_tc::monad::state::{Defn, TCState};
+    use agda_tc::syntax_internal::{
+        ClauseRecursive, Elim, LevelId, Pattern, QNameId, Sort, SortId, Term, TermId, Tier,
+    };
+    use std::collections::{HashMap, HashSet};
+
+    /* ---------------------------------------------------------------------- */
+    /* The certificate                                                        */
+    /* ---------------------------------------------------------------------- */
+
+    /// Evidence that all six post-passes are discharged for one module.
+    ///
+    /// The field is private to `mod audit` and there is no public constructor,
+    /// no `Default` and no `Clone`, so a `Certificate` **cannot be produced
+    /// outside [`Ledger::certify`]**.  That is the structural half of "a false
+    /// success is unrepresentable": `Verdict::Checked` takes one by value,
+    /// `pipeline::typecheck` is the only reader, and there is no path from
+    /// "a pass did not run" to a value of this type.
+    pub struct Certificate {
+        /// One line per pass, for `-v1` and for the tests.
+        rows: Vec<String>,
+    }
+
+    impl Certificate {
+        /// The six rows, for tracing.  Deliberately not `Display`: this is a
+        /// diagnostic, never part of Agda's stdout.
+        pub fn rows(&self) -> &[String] {
+            &self.rows
+        }
+    }
+
+    /// How one post-pass's obligation was discharged.
+    ///
+    /// Two ways, and **both are positive**: either the pass ran and left its
+    /// result in the `TCState`, or this auditor proved by its own
+    /// re-derivation that the pass had nothing to do.  "Nothing objected" is
+    /// not one of them.
+    pub enum Discharge {
+        /// The pass ran and recorded a passing result in the state.  The
+        /// string names what the result was read out of.
+        Ran(&'static str),
+        /// The pass did not run, and the auditor established here — not
+        /// elsewhere, and not by trusting another module's guard — that its
+        /// obligation is empty for this module.  The string is the theorem.
+        Vacuous(&'static str),
+    }
+
+    impl Discharge {
+        fn describe(&self) -> &'static str {
+            match self {
+                Discharge::Ran(s) | Discharge::Vacuous(s) => s,
+            }
+        }
+        fn how(&self) -> &'static str {
+            match self {
+                Discharge::Ran(_) => "ran",
+                Discharge::Vacuous(_) => "vacuous",
+            }
+        }
+    }
+
+    /// The six passes `Agda.Interaction.Options.Warnings.errorWarnings`
+    /// covers, one row each.
+    ///
+    /// A `struct` of named rows rather than a `Vec` or a bitset, because
+    /// [`Ledger::certify`] destructures it exhaustively: **adding a pass here
+    /// without adding it to `certify` is a compile error**, which is the other
+    /// half of "unrepresentable".  A bitset would have silently read as
+    /// "complete" for the new bit.
+    pub struct Ledger {
+        /// `checkSolvedMetas` → `UnsolvedMetaVariables`,
+        /// `UnsolvedInteractionMetas`, `UnsolvedConstraints`.
+        pub solved_metas: Result<Discharge, String>,
+        /// `Rules.Positivity.checkPositivity_` → `NotStrictlyPositive`,
+        /// `RecursiveRecordNeedsInductivity`.
+        pub positivity: Result<Discharge, String>,
+        /// `Rules.Data`'s `fitsIn` → `ConstructorDoesNotFitInData`.
+        pub data_universe: Result<Discharge, String>,
+        /// `Termination.TermCheck.termMutual` → `TerminationIssue`.
+        pub termination: Result<Discharge, String>,
+        /// `TypeChecking.Coverage.checkCoverage` → `CoverageIssue`.
+        pub coverage: Result<Discharge, String>,
+        /// `Rewriting.Confluence` → `RewriteNonConfluent` and four more.
+        pub confluence: Result<Discharge, String>,
+    }
+
+    impl Ledger {
+        /// All six rows `Ok`, or the reason the module is still `Unsupported`.
+        ///
+        /// `#[deny(unused_variables)]` is load-bearing and not decoration: the
+        /// `let Ledger { .. }` below is exhaustive (no `..`), so a seventh
+        /// pass added to the struct fails to compile here; and if one were
+        /// destructured but left out of `table` the `deny` turns that warning
+        /// into the same compile error.  Between them a pass cannot be added
+        /// to the ledger and forgotten by the certifier.
+        #[deny(unused_variables)]
+        pub fn certify(self) -> Result<Certificate, String> {
+            let Ledger {
+                solved_metas,
+                positivity,
+                data_universe,
+                termination,
+                coverage,
+                confluence,
+            } = self;
+            let table = [
+                ("checkSolvedMetas", solved_metas),
+                ("Rules.Positivity", positivity),
+                ("Rules.Data fitsIn", data_universe),
+                ("Termination.TermCheck", termination),
+                ("TypeChecking.Coverage", coverage),
+                ("Rewriting.Confluence", confluence),
+            ];
+            let mut rows = Vec::with_capacity(table.len());
+            let mut missing = Vec::new();
+            for (name, row) in table {
+                match row {
+                    Ok(d) => rows.push(format!("{name}: {} ({})", d.how(), d.describe())),
+                    Err(why) => missing.push(format!("{name}: {why}")),
+                }
+            }
+            if !missing.is_empty() {
+                return Err(missing.join("; "));
+            }
+            Ok(Certificate { rows })
+        }
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* The audit                                                              */
+    /* ---------------------------------------------------------------------- */
+
+    /// Walk the state `check_decls` left behind and fill in the ledger.
+    ///
+    /// Takes `&mut TCState` because the call-graph walk has to instantiate as
+    /// it goes: a solved meta standing in the middle of a body hides every
+    /// name underneath it, and reading past one would be exactly the blind
+    /// spot this audit exists to close.
+    pub fn audit(st: &mut TCState) -> Ledger {
+        // The whole signature, or nothing.  `definitions()` skips
+        // `DefSlot::Undecoded`, and auditing a signature with a slot we never
+        // looked inside would be an audit with a hole in it.
+        if st.definitions().count() != st.definition_count() {
+            let why = "the signature has an undecoded interface slot, which \
+                       this audit did not look inside"
+                .to_owned();
+            return Ledger {
+                solved_metas: Err(why.clone()),
+                positivity: Err(why.clone()),
+                data_universe: Err(why.clone()),
+                termination: Err(why.clone()),
+                coverage: Err(why.clone()),
+                confluence: Err(why),
+            };
+        }
+
+        Ledger {
+            solved_metas: solved_metas(st),
+            positivity: positivity(st),
+            data_universe: data_universe(st),
+            coverage: coverage(st),
+            confluence: confluence(st),
+            termination: termination(st),
+        }
+    }
+
+    /// The `Defn` a definition really is, with `AbstractDefn` peeled.
+    ///
+    /// `abstract` wraps the real `Defn`; every obligation below is about the
+    /// thing inside, and upstream's post-passes all run in
+    /// `ignoreAbstractMode`.
+    fn concrete(d: &Defn) -> &Defn {
+        match d {
+            Defn::AbstractDefn(inner) => concrete(inner),
+            other => other,
+        }
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 1. checkSolvedMetas                                                    */
+    /* ---------------------------------------------------------------------- */
+
+    /// `checkSolvedMetas`: every meta is solved and no constraint is left.
+    ///
+    /// This is a **re-derivation, not a report**.
+    /// `agda_tc::rules::decl::check_solved` runs per declaration and
+    /// deliberately downgrades a plain `OpenMeta` to a *warning*, because the
+    /// port leaks level metas the unported level solver would have closed.
+    /// `agda` 2.9.0 does not: a module with an unsolved meta is exit 42,
+    /// `[UnsolvedMetaVariables]`.  So the success arm cannot inherit that
+    /// warning — it has to insist on the thing upstream insists on, which is
+    /// what this does.  A file that needs `--allow-unsolved-metas` is
+    /// therefore `Unsupported` here rather than accepted, which is the
+    /// over-rejecting direction.
+    fn solved_metas(st: &TCState) -> Result<Discharge, String> {
+        let mut open = 0usize;
+        for i in 0..st.meta_count() {
+            let m = agda_syntax::common::MetaId::new(
+                i as u64,
+                agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+            );
+            match &st.meta(m).instantiation {
+                MetaInstantiation::InstV(_) => {}
+                MetaInstantiation::OpenMeta(_)
+                | MetaInstantiation::BlockedConst(_)
+                | MetaInstantiation::PostponedTypeCheckingProblem(_) => open += 1,
+            }
+        }
+        if open > 0 {
+            return Err(format!(
+                "{open} of the {} metavariable(s) are still unsolved; `agda` \
+                 reports [UnsolvedMetaVariables] for that",
+                st.meta_count()
+            ));
+        }
+        let live = st
+            .sleeping_constraints()
+            .filter(|c| st.constraint_is_live(*c))
+            .count();
+        if live > 0 {
+            return Err(format!(
+                "{live} constraint(s) were never solved; `agda` reports \
+                 [UnsolvedConstraints] for that"
+            ));
+        }
+        Ok(Discharge::Ran(
+            "every metavariable is InstV and no constraint is live",
+        ))
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 2. Rules.Positivity                                                    */
+    /* ---------------------------------------------------------------------- */
+
+    /// `checkPositivity_` ran for every data and record type.
+    ///
+    /// The evidence is `dataMutual`/`recMutual`.  Both start as `None` —
+    /// `rules/data.rs` and `rules/record.rs` write `mutual: None` when they
+    /// build the `Defn` — and the **only** thing in the crate that writes
+    /// `Some` is `rules::decl::set_mutual`, which runs inside
+    /// `check_positivity` after the occurrence graph has been built, from that
+    /// graph's own strongly connected components.  So `Some(_)` on a data or
+    /// record type means the positivity checker built a graph containing it,
+    /// which is the thing that has to be true.
+    ///
+    /// A *copy* (`dataClause`/`recClause` set) is skipped by
+    /// `check_positivity` exactly as upstream skips it, and is therefore
+    /// refused here rather than waved through: module application is not
+    /// ported, so a copy in the signature is a state this audit has never seen
+    /// and cannot reason about.
+    fn positivity(st: &TCState) -> Result<Discharge, String> {
+        let mut seen = 0usize;
+        for d in st.definitions() {
+            let (kind, mutual, is_copy) = match concrete(&d.the_def) {
+                Defn::Datatype(dt) => ("data type", dt.mutual.is_some(), dt.clause.is_some()),
+                Defn::Record(r) => ("record type", r.mutual.is_some(), r.clause.is_some()),
+                _ => continue,
+            };
+            seen += 1;
+            let name = st.terms.qname(d.name).to_string();
+            if is_copy {
+                return Err(format!(
+                    "the {kind} {name} is a copy, which checkPositivity_ skips \
+                     and module application does not yet produce"
+                ));
+            }
+            if !mutual {
+                return Err(format!(
+                    "the {kind} {name} has no dataMutual/recMutual, so \
+                     checkPositivity_ never put it in an occurrence graph"
+                ));
+            }
+        }
+        Ok(if seen == 0 {
+            Discharge::Vacuous("the module declares no data or record type")
+        } else {
+            Discharge::Ran("every data and record type has a mutual block from setMutual")
+        })
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 3. Rules.Data's universe check                                         */
+    /* ---------------------------------------------------------------------- */
+
+    /// `fitsIn`, whose failure is `ConstructorDoesNotFitInData`.
+    ///
+    /// # This row is the weakest of the six, and here is exactly how weak
+    ///
+    /// `fitsIn` leaves nothing behind in the state that could not also have
+    /// been computed without it: its result is the constructor's arity, which
+    /// is just the length of the type's `Pi` spine.  So there is no field to
+    /// read the way [`positivity`] reads `recMutual`.  What is checked here
+    /// instead is the *shape* that only its two call sites can produce — a
+    /// `Defn::Constructor` whose `data_name` resolves to a `Defn::Datatype` or
+    /// `Defn::Record` in this same signature — because
+    /// `rules::data::check_constructor` and `rules::record::check_rec_def` are
+    /// the only two places in the crate that build a `Defn::Constructor` from
+    /// source, and both call `fits_in` unconditionally, before
+    /// `add_definition`, on a path where its failure propagates.
+    ///
+    /// That is an argument about the code, not about the state, and it is the
+    /// one row of the six for which that is true.  It is pinned from the
+    /// outside instead: `~/agda/test/Fail` has goldens naming
+    /// `[ConstructorDoesNotFitInData]`, and the `Fail` column of
+    /// `scripts/score.sh` is what keeps them exiting 42.
+    fn data_universe(st: &TCState) -> Result<Discharge, String> {
+        let mut seen = 0usize;
+        for d in st.definitions() {
+            let Defn::Constructor(c) = concrete(&d.the_def) else {
+                continue;
+            };
+            seen += 1;
+            let parent = st
+                .def_id(c.data_name)
+                .and_then(|i| st.definition(i))
+                .map(|p| concrete(&p.the_def));
+            if !matches!(parent, Some(Defn::Datatype(_) | Defn::Record(_))) {
+                return Err(format!(
+                    "the constructor {} has no data or record type in this \
+                     signature, so it did not come from checkConstructor and \
+                     fitsIn cannot be known to have run for it",
+                    st.terms.qname(d.name)
+                ));
+            }
+        }
+        Ok(if seen == 0 {
+            Discharge::Vacuous("the module declares no constructor")
+        } else {
+            Discharge::Ran("every constructor came from checkConstructor, which calls fitsIn")
+        })
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 6. Rewriting.Confluence                                                */
+    /* ---------------------------------------------------------------------- */
+
+    /// `checkConfluenceOfRules`, whose failure is `RewriteNonConfluent` and
+    /// four more.
+    ///
+    /// Vacuous exactly when there is no rewrite rule to be confluent about.
+    /// Rules are keyed by their head symbol and a head is always a definition,
+    /// so scanning every definition's `sigRewriteRules` entry sees all of
+    /// them; `defMatchable` is checked too, since a definition some rule
+    /// matches on is a definition a rule exists for.
+    fn confluence(st: &TCState) -> Result<Discharge, String> {
+        for d in st.definitions() {
+            if !st.rewrite_rules(d.name).is_empty() {
+                return Err(format!(
+                    "{} has rewrite rules, and Rewriting/Confluence.hs is not \
+                     ported",
+                    st.terms.qname(d.name)
+                ));
+            }
+            if !d.matchable.is_empty() {
+                return Err(format!(
+                    "{} is matched on by a rewrite rule, and \
+                     Rewriting/Confluence.hs is not ported",
+                    st.terms.qname(d.name)
+                ));
+            }
+        }
+        Ok(Discharge::Vacuous("the signature has no rewrite rule"))
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 5. TypeChecking.Coverage                                               */
+    /* ---------------------------------------------------------------------- */
+
+    /// `checkCoverage`, whose failure is `CoverageIssue`.
+    ///
+    /// Two routes, tried in that order:
+    ///
+    /// * **Ran.** `Clause::unreachable` is `None` until the coverage checker
+    ///   has visited the clause — that is what its doc-comment says, and
+    ///   `rules/lhs.rs` and `rules/def.rs`, the only writers today, both write
+    ///   `None`.  So `Some(_)` on every clause of every function is the
+    ///   coverage checker's own footprint.  Nothing produces it yet; the row
+    ///   is here so the arm starts reading the real pass the day
+    ///   `agda_tc::coverage` gains a caller, instead of having to be rewritten
+    ///   then.
+    ///
+    /// * **Vacuous.** A definition with exactly one clause whose checked
+    ///   patterns are all `VarP`, with a body and with no copattern, matches
+    ///   every argument vector by construction.  This is the same theorem
+    ///   `rules::def::is_trivially_covering` uses, **re-derived here from the
+    ///   clauses in the signature** rather than inherited from that guard: an
+    ///   audit must not be a second opinion that consults the first.
+    ///
+    /// An absurd clause (`body: None`) is refused even though
+    /// `is_trivially_covering` accepts it.  Its coverage rests on the
+    /// emptiness of a type, which `ensure_empty_type` decides elsewhere and
+    /// which this audit cannot see; over-rejecting is the required direction.
+    fn coverage(st: &TCState) -> Result<Discharge, String> {
+        let mut clauses = 0usize;
+        let mut all_ran = true;
+        for d in st.definitions() {
+            let name = || st.terms.qname(d.name).to_string();
+            match concrete(&d.the_def) {
+                Defn::Function(f) => {
+                    if d.copattern_lhs {
+                        return Err(format!(
+                            "{} is defined by copatterns, whose exhaustiveness \
+                             needs TypeChecking/Coverage.hs",
+                            name()
+                        ));
+                    }
+                    if f.clauses.is_empty() {
+                        // A record projection is a `Defn::Function` with no
+                        // clauses; `rules/record.rs` generates it and the
+                        // evaluator projects rather than reduces.  Anything
+                        // else with no clauses is a definition that never
+                        // arrived, which `agda` reports as
+                        // `MissingDefinitions`.
+                        if f.projection.is_none() {
+                            return Err(format!(
+                                "{} is a function with no clauses and is not a \
+                                 projection",
+                                name()
+                            ));
+                        }
+                        continue;
+                    }
+                    clauses += f.clauses.len();
+                    if f.clauses.len() > 1 {
+                        return Err(format!(
+                            "{} has {} clauses, and the exhaustiveness of more \
+                             than one needs TypeChecking/Coverage.hs",
+                            name(),
+                            f.clauses.len()
+                        ));
+                    }
+                    for c in f.clauses.iter() {
+                        if c.unreachable.is_none() {
+                            all_ran = false;
+                        }
+                        if c.body.is_none() {
+                            return Err(format!(
+                                "{} has an absurd clause, whose coverage rests \
+                                 on the emptiness of a type this audit cannot \
+                                 see",
+                                name()
+                            ));
+                        }
+                        for p in c.named_pats.iter() {
+                            if !matches!(p.thing.thing, Pattern::VarP(..)) {
+                                return Err(format!(
+                                    "{} matches on a constructor, literal, dot \
+                                     or projection pattern, which needs \
+                                     TypeChecking/Coverage.hs",
+                                    name()
+                                ));
+                            }
+                        }
+                    }
+                }
+                // `checkPrimitive` installs the clauses of a primitive from
+                // the primitive table, not from source; none is ported, so a
+                // `Defn::Primitive` with clauses is a state this audit has
+                // never seen.
+                Defn::Primitive(p) => {
+                    if !p.clauses.is_empty() {
+                        return Err(format!(
+                            "the primitive {} has clauses, which this audit \
+                             cannot check for coverage",
+                            name()
+                        ));
+                    }
+                }
+                Defn::Axiom { .. }
+                | Defn::GeneralizableVar
+                | Defn::Datatype(_)
+                | Defn::Record(_)
+                | Defn::Constructor(_) => {}
+                // A forward-declared data or record type that never got a
+                // definition.  `agda` reports `MissingDefinitions`.
+                Defn::DataOrRecSig { .. } => {
+                    return Err(format!("{} was declared and never defined", name()));
+                }
+                // `concrete` peels these, so this arm is dead; it is spelled
+                // out rather than wildcarded so that a new `Defn` variant is a
+                // compile error here.
+                Defn::AbstractDefn(_) => {
+                    return Err("AbstractDefn survived concrete()".to_owned());
+                }
+            }
+        }
+        Ok(if clauses == 0 {
+            Discharge::Vacuous("the module defines no function clause")
+        } else if all_ran {
+            Discharge::Ran("every clause carries a coverage verdict in Clause::unreachable")
+        } else {
+            Discharge::Vacuous("every function has one clause whose patterns are all variables")
+        })
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* 4. Termination.TermCheck                                               */
+    /* ---------------------------------------------------------------------- */
+
+    /// `termMutual`, whose failure is `TerminationIssue`.
+    ///
+    /// Two routes, in this order:
+    ///
+    /// * **Ran.**  `Clause::recursive` is
+    ///   [`ClauseRecursive::MaybeRecursive`] until the size-change analysis
+    ///   has looked at the clause — its own doc-comment says "the analysis has
+    ///   not run yet" — and `recTerminates` is `None` until `setTerminates`
+    ///   writes it.  Those two are the termination checker's footprint, and
+    ///   they are what this route reads.
+    ///
+    ///   **`funTerminates` is deliberately not the evidence.**
+    ///   `rules/def.rs` writes `Some(true)` into it *unconditionally*, from a
+    ///   theorem rather than from an analysis, so reading it as "termination
+    ///   ran" would be reading a constant.  It is consulted only to reject
+    ///   `Some(false)`, which is a recorded *failure* and can only have come
+    ///   from a real run.
+    ///
+    /// * **Vacuous.**  [`acyclic`] re-derives, from the signature this audit
+    ///   is holding, that the call graph has no cycle.  That is not a
+    ///   weakening of upstream: `termMutual` computes `sccs <- recursive
+    ///   allNames` and, when there are none, reports *"Trivially terminating"*
+    ///   and returns `mempty` without running the size-change analysis at all
+    ///   (`TermCheck.hs:191–200`).  A module whose call graph is acyclic takes
+    ///   exactly that branch, so the pass and the proof agree by construction.
+    ///
+    /// The `Vacuous` route deliberately does **not** consult
+    /// `rules::def::calls_an_incomplete_function`, which maintains the same
+    /// invariant one definition at a time.  An audit that asked the guard
+    /// whether the guard was happy would be the "absence of an objection" this
+    /// arm exists to stop being.
+    fn termination(st: &mut TCState) -> Result<Discharge, String> {
+        if let Some(d) = termination_ran(st) {
+            return Ok(d);
+        }
+        acyclic(st)
+    }
+
+    /// The `Ran` route: did the real pass leave its footprint on everything it
+    /// would have had to visit?
+    fn termination_ran(st: &TCState) -> Option<Discharge> {
+        let mut relevant = 0usize;
+        for d in st.definitions() {
+            match concrete(&d.the_def) {
+                Defn::Function(f) if !f.clauses.is_empty() => {
+                    relevant += 1;
+                    // A recorded failure: the pass ran and said no.  It should
+                    // have been an error before it got here, so treat it as
+                    // "not discharged" and let `acyclic` have its say.
+                    if f.terminates == Some(false) {
+                        return None;
+                    }
+                    if f
+                        .clauses
+                        .iter()
+                        .any(|c| c.recursive == ClauseRecursive::MaybeRecursive)
+                    {
+                        return None;
+                    }
+                }
+                Defn::Record(r) => {
+                    relevant += 1;
+                    if r.terminates != Some(true) {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        (relevant > 0).then_some(Discharge::Ran(
+            "every clause has a ClauseRecursive verdict and every record has recTerminates",
+        ))
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* The call graph                                                         */
+    /* ---------------------------------------------------------------------- */
+
+    /// One node of the three arenas, so the walk can be an explicit worklist
+    /// rather than recursion over user-controlled depth.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    enum Item {
+        T(TermId),
+        S(SortId),
+        L(LevelId),
+    }
+
+    /// The `Vacuous` route: the call graph over this signature has no cycle,
+    /// so every unfolding chain is finite and nothing can fail to terminate.
+    ///
+    /// # What the edges are, and why they are upstream's
+    ///
+    /// `TermCheck.hs`'s `termDef` extracts calls from `termType (defType def)`
+    /// for *every* name, and then from
+    ///
+    /// * `Function{ funClauses }` — each clause, via `termClause`;
+    /// * `Record{ recPars, recTel }` — the field telescope, via `termRecTel`,
+    ///   which is why a recursive record is a real termination question and
+    ///   not only a positivity one;
+    /// * everything else — `_ -> return empty`.  A data type contributes no
+    ///   calls at all; its danger is positivity's, not termination's.
+    ///
+    /// The edges below are that list, plus two deliberate over-approximations:
+    /// a `Con` head and a `Proj` eliminator also make an edge, though upstream
+    /// does not turn them into calls.  Both only ever *add* edges, so they can
+    /// only make this refuse more often.
+    ///
+    /// An edge to a name with no definition in this signature is dropped: a
+    /// module's imports cannot mention the module importing them —
+    /// `CyclicModuleDependency` is rejected before checking starts — so no
+    /// cycle can run out through one and back.
+    fn acyclic(st: &mut TCState) -> Result<Discharge, String> {
+        let roots = call_graph_roots(st);
+        if roots.is_empty() {
+            return Ok(Discharge::Vacuous("the signature is empty"));
+        }
+
+        let mut edges: HashMap<QNameId, Vec<QNameId>> = HashMap::new();
+        {
+            let mut tc = Tc::new(st);
+            for (q, items) in roots {
+                let out = mentions(&mut tc, items)?;
+                edges.insert(q, out);
+            }
+        }
+
+        // Iterative three-colour DFS.  `grey` is the current path, so the
+        // cycle can be named in the refusal.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Colour {
+            Grey,
+            Black,
+        }
+        let mut colour: HashMap<QNameId, Colour> = HashMap::new();
+        let mut starts: Vec<QNameId> = edges.keys().copied().collect();
+        starts.sort_unstable();
+        for start in starts {
+            if colour.contains_key(&start) {
+                continue;
+            }
+            // `(node, how many of its edges have been walked)`.
+            let mut path: Vec<(QNameId, usize)> = vec![(start, 0)];
+            colour.insert(start, Colour::Grey);
+            loop {
+                let Some(&(q, i)) = path.last() else { break };
+                let out = edges.get(&q).map_or(&[][..], |v| &v[..]);
+                if i >= out.len() {
+                    colour.insert(q, Colour::Black);
+                    path.pop();
+                    continue;
+                }
+                let next = out[i];
+                path.last_mut().expect("just read").1 = i + 1;
+                match colour.get(&next) {
+                    Some(Colour::Black) => {}
+                    Some(Colour::Grey) => {
+                        let cycle: Vec<String> = path
+                            .iter()
+                            .skip_while(|(p, _)| *p != next)
+                            .map(|(p, _)| st.terms.qname(*p).to_string())
+                            .collect();
+                        return Err(format!(
+                            "the call graph has a cycle ({} -> {}), and \
+                             Agda.Termination.TermCheck is not ported, so \
+                             whether it terminates is undecided here",
+                            cycle.join(" -> "),
+                            st.terms.qname(next)
+                        ));
+                    }
+                    None => {
+                        colour.insert(next, Colour::Grey);
+                        path.push((next, 0));
+                    }
+                }
+            }
+        }
+        Ok(Discharge::Vacuous(
+            "the call graph over the whole signature is acyclic, which is \
+             termMutual's own `null sccs` branch",
+        ))
+    }
+
+    /// Every definition's `termDef` roots: what the call extractor would walk.
+    fn call_graph_roots(st: &TCState) -> Vec<(QNameId, Vec<Item>)> {
+        let mut out = Vec::with_capacity(st.definition_count());
+        for d in st.definitions() {
+            let ty = d.ty.get();
+            // `termType (defType def)`, for every name whatever it is.
+            let mut items = vec![Item::T(ty.term), Item::S(ty.sort)];
+            match concrete(&d.the_def) {
+                Defn::Function(f) => {
+                    for c in f.clauses.iter() {
+                        for e in &c.tel.entries {
+                            items.push(Item::T(st.terms.dom(e.dom).value));
+                        }
+                        if let Some(b) = c.body {
+                            items.push(Item::T(b));
+                        }
+                        if let Some(t) = &c.ty {
+                            items.push(Item::T(t.thing.term));
+                            items.push(Item::S(t.thing.sort));
+                        }
+                        // Patterns carry terms in `DotP` and in the endpoints
+                        // of `IApplyP`; upstream's `termClause` looks at them
+                        // too.
+                        for p in c.named_pats.iter() {
+                            pattern_items(&p.thing.thing, &mut items);
+                        }
+                    }
+                }
+                // `termRecTel recPars recTel`.  The parameters are included
+                // as well as the fields: upstream treats them as the pattern
+                // variables, which cannot add a call, so keeping them can only
+                // over-approximate.
+                Defn::Record(r) => {
+                    for e in &r.tel.entries {
+                        items.push(Item::T(st.terms.dom(e.dom).value));
+                    }
+                    if let Some(c) = &r.clause {
+                        if let Some(b) = c.body {
+                            items.push(Item::T(b));
+                        }
+                    }
+                }
+                Defn::Datatype(dt) => {
+                    items.push(Item::T(dt.sort.get().term));
+                    items.push(Item::S(dt.sort.get().sort));
+                    if let Some(c) = &dt.clause {
+                        if let Some(b) = c.body {
+                            items.push(Item::T(b));
+                        }
+                    }
+                }
+                Defn::Primitive(p) => {
+                    for c in p.clauses.iter() {
+                        if let Some(b) = c.body {
+                            items.push(Item::T(b));
+                        }
+                    }
+                }
+                // `_ -> return empty`: the type, already pushed, is all there
+                // is.  Spelled out so a new `Defn` variant is a compile error.
+                Defn::Axiom { .. }
+                | Defn::DataOrRecSig { .. }
+                | Defn::GeneralizableVar
+                | Defn::Constructor(_)
+                | Defn::AbstractDefn(_) => {}
+            }
+            out.push((d.name, items));
+        }
+        out
+    }
+
+    /// The terms a pattern carries.
+    fn pattern_items(p: &agda_tc::syntax_internal::DeBruijnPattern, items: &mut Vec<Item>) {
+        match p {
+            Pattern::VarP(..) => {}
+            Pattern::DotP(_, t) => items.push(Item::T(*t)),
+            Pattern::LitP(..) => {}
+            Pattern::ProjP(..) => {}
+            Pattern::IApplyP(_, x, y, _) => {
+                items.push(Item::T(*x));
+                items.push(Item::T(*y));
+            }
+            Pattern::ConP(_, _, ps) | Pattern::DefP(_, _, ps) => {
+                for q in ps.iter() {
+                    pattern_items(&q.thing.thing, items);
+                }
+            }
+        }
+    }
+
+    /// Every `QName` mentioned anywhere under `roots`.
+    ///
+    /// Instantiates as it walks, for the reason `rules/def.rs`'s own walk
+    /// does: an assigned meta standing in the middle of a body hides every
+    /// name underneath it.  An *un*assigned one is refused — though
+    /// [`solved_metas`] has already rejected the module if there is one, so
+    /// this arm is belt and braces rather than the only guard.
+    fn mentions(tc: &mut Tc<'_>, roots: Vec<Item>) -> Result<Vec<QNameId>, String> {
+        let mut work = roots;
+        let mut seen: HashSet<Item> = HashSet::new();
+        let mut names: HashSet<QNameId> = HashSet::new();
+        while let Some(it) = work.pop() {
+            let it = match it {
+                Item::T(u) => Item::T(
+                    agda_tc::reduce::instantiate(tc, u)
+                        .map_err(|e| format!("instantiating a term for the call graph: {e:?}"))?,
+                ),
+                other => other,
+            };
+            if !seen.insert(it) {
+                continue;
+            }
+            match it {
+                Item::T(u) => {
+                    let spine: Vec<Elim> = tc.st.terms.spine(u).to_vec();
+                    match tc.st.terms.term(u) {
+                        Term::Def(q, _) => {
+                            names.insert(q);
+                        }
+                        Term::Con(ch, _, _) => {
+                            names.insert(tc.st.terms.con_head(ch).name);
+                        }
+                        Term::MetaV(..) => {
+                            return Err(
+                                "a term still contains an unsolved metavariable, which could \
+                                 hide a recursive call"
+                                    .to_owned(),
+                            );
+                        }
+                        Term::Lam(_, b) => work.push(Item::T(b.body)),
+                        Term::Pi(d, cod) => {
+                            let dom = *tc.st.terms.dom(d);
+                            work.push(Item::T(dom.value));
+                            if let Some(s) = dom.sort {
+                                work.push(Item::S(s));
+                            }
+                            if let Some(t) = dom.tactic {
+                                work.push(Item::T(t));
+                            }
+                            work.push(Item::T(cod.body.term));
+                            work.push(Item::S(cod.body.sort));
+                        }
+                        Term::DontCare(v) => work.push(Item::T(v)),
+                        Term::Sort(s) => work.push(Item::S(s)),
+                        Term::Level(l) => work.push(Item::L(l)),
+                        Term::Dummy(k, _) => {
+                            if let agda_tc::syntax_internal::DummyKind::DummyBrave(t) = k {
+                                work.push(Item::T(t));
+                            }
+                        }
+                        Term::Var(..) | Term::Lit(_) => {}
+                    }
+                    for e in spine {
+                        match e {
+                            Elim::Apply(_, v) => work.push(Item::T(v)),
+                            Elim::IApply(x, y, r) => {
+                                work.push(Item::T(x));
+                                work.push(Item::T(y));
+                                work.push(Item::T(r));
+                            }
+                            Elim::Proj(_, q) => {
+                                names.insert(q);
+                            }
+                        }
+                    }
+                }
+
+                Item::S(s) => {
+                    let tier = Tier::of(s.raw());
+                    match tc.st.terms.sort(s) {
+                        Sort::Univ(_, l) => work.push(Item::L(l)),
+                        Sort::PiSort(d, s1, cod) => {
+                            let dom = *tc.st.terms.dom(d);
+                            work.push(Item::T(dom.value));
+                            work.push(Item::S(s1));
+                            work.push(Item::S(cod.body));
+                        }
+                        Sort::FunSort(a, b) => {
+                            work.push(Item::S(a));
+                            work.push(Item::S(b));
+                        }
+                        Sort::UnivSort(a) => work.push(Item::S(a)),
+                        Sort::DefS(q, es) => {
+                            names.insert(q);
+                            for e in tc.st.terms.elims(tier, es).to_vec() {
+                                if let Some(v) = e.is_apply() {
+                                    work.push(Item::T(v));
+                                }
+                            }
+                        }
+                        Sort::MetaS(..) => {
+                            return Err("a sort still contains an unsolved metavariable, which \
+                                        could hide a recursive call"
+                                .to_owned());
+                        }
+                        Sort::Inf(..)
+                        | Sort::SizeUniv
+                        | Sort::LockUniv
+                        | Sort::LevelUniv
+                        | Sort::IntervalUniv
+                        | Sort::DummyS(_) => {}
+                    }
+                }
+
+                Item::L(l) => {
+                    let lv = tc.st.terms.level(l);
+                    let tier = Tier::of(l.raw());
+                    for p in tc.st.terms.plus(tier, lv.plus).to_vec() {
+                        work.push(Item::T(p.atom));
+                    }
+                }
+            }
+        }
+        let mut out: Vec<QNameId> = names.into_iter().collect();
+        out.sort_unstable();
+        Ok(out)
+    }
 }

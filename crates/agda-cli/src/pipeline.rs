@@ -608,6 +608,18 @@ fn typecheck(c: &Checked) -> Outcome {
             Outcome::failed(Diagnostic::new(loc, name, message))
         }
         Verdict::Unsupported(detail) => Outcome::unsupported(Stage::TypeCheck, detail),
+        // The success arm.  `Verdict::Checked` carries an
+        // `audit::Certificate`, which `crate::typecheck` itself cannot build —
+        // only `audit::Ledger::certify` can, and only from six discharged
+        // post-passes.  So this arm cannot be reached by a module for which a
+        // pass did not run; see `crate::typecheck`'s module documentation and
+        // the 64 `test/Fail` cases the previous, weaker arm accepted.
+        //
+        // Nothing goes to stdout: `agda` prints nothing on success either, and
+        // the `Succeed` column of `scripts/score.sh` is exit code only.
+        Verdict::Checked(_) => Outcome::Ok {
+            stdout: String::new(),
+        },
     }
 }
 
