@@ -551,3 +551,30 @@ fn a_declaration_modality_does_not_change_positivity() {
     // And it is still the rejection, not some third thing.
     assert!(!with_default.is_strictly_positive());
 }
+
+/// `paramsToDefArgs` is indexed by **de Bruijn index**, not by parameter
+/// number: entry `i` is the `i`-th innermost parameter, i.e. parameter
+/// `n - 1 - i`.  Upstream gets the reversal from consing onto an accumulator.
+///
+/// Mapping entry `i` to parameter `i` swaps the parameters of every
+/// multi-parameter type, silently — `test/Fail/Issue690.agda` passed the
+/// positivity check that way, and it proves `⊥`.
+#[test]
+fn params_to_def_args_is_indexed_by_de_bruijn_index() {
+    let one = params_to_def_args(1);
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].arg_index, 0);
+
+    // `data Eq2 {B : Set} (A : Set) : Set -> Set`: inside a constructor, de
+    // Bruijn index 0 is `A`, which is parameter 1.
+    let two = params_to_def_args(2);
+    assert_eq!(two.len(), 2);
+    assert_eq!(two[0].arg_index, 1);
+    assert_eq!(two[1].arg_index, 0);
+
+    let three = params_to_def_args(3);
+    assert_eq!(
+        three.iter().map(|d| d.arg_index).collect::<Vec<_>>(),
+        vec![2, 1, 0]
+    );
+}

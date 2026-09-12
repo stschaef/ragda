@@ -298,6 +298,24 @@ pub fn flatten_tel(terms: &mut Terms, tier: Tier, tel: &Telescope) -> Vec<DomId>
     out
 }
 
+/// `getVarType i`: the type of de Bruijn variable `i` of `tel`, stated in all
+/// of `tel`.
+///
+/// This is `flattenTel tel !! (n - 1 - i)` — variable `i` is entry `n-1-i` —
+/// without building the list.  The unifier asks for one entry per `Solution`
+/// attempt, and flattening an n-entry telescope allocates n substitutions and n
+/// domains each time.
+///
+/// `None` when `i` is not a variable of `tel`.
+pub fn var_type(terms: &mut Terms, tier: Tier, tel: &Telescope, i: u32) -> Option<DomId> {
+    let n = tel.len();
+    let j = n.checked_sub(i as usize + 1)?;
+    let dom = tel.entries[j].dom;
+    // `flatten_tel` raises entry `j` by `n - j`, which is `i + 1`.
+    let rho = raise_s(terms, i + 1);
+    Some(apply_subst_dom(terms, tier, rho, dom))
+}
+
 /// `unflattenTel`: the inverse of [`flatten_tel`].
 ///
 /// # Deviation from the Haskell original

@@ -1282,8 +1282,10 @@ fn try_solution(
         return Ok(None);
     }
     // `getVarType (m-1-i) s`: the *flattened* entry, so it lives in all of Γ.
-    let dom_i = crate::telescope::flatten_tel(&mut tc.st.terms, Tier::Scratch, var_tel)
-        [(m - 1 - i) as usize];
+    let Some(dom_i) = crate::telescope::var_type(&mut tc.st.terms, Tier::Scratch, var_tel, i)
+    else {
+        return crate::monad::base::impossible();
+    };
     let a2 = crate::rules::term::dom_type(tc, dom_i);
     let varmod = tc
         .st
