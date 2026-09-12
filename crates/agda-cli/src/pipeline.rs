@@ -741,6 +741,12 @@ fn file_options(
     let mut inv = inv.clone();
     inv.agda.pragma_options.safe = opts.safe;
     inv.agda.pragma_options.warn_to_error = opts.warn_to_error;
+    // Appended, not assigned: `warningModeUpdate` is a fold, and the command
+    // line's `-W`s come before the file's.
+    inv.agda
+        .pragma_options
+        .warning_words
+        .extend(opts.warning_words);
     inv.ragda.unhonoured.extend(opts.unhonoured);
     inv.ragda.dropped_pragma_words.extend(opts.dropped);
     Ok((inv, tc))

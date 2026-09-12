@@ -331,11 +331,38 @@ pub fn render(w: &Named) -> String {
 /// `HiddenNotInArgumentPosition` stopped being suppressed.
 ///
 /// [`ScopeM::warn`]: agda_syntax::scope::monad::ScopeM::warn
+/// `optWarningMode`: `defaultWarningMode` with every `-W` argument the run was
+/// given folded over it by `warningModeUpdate`, in order.
+///
+/// That is upstream's own definition (`Interaction/Options/Base.hs`'s
+/// `warningModeFlag`), so this and the `WarningMode` the driver's own option
+/// parser builds agree by construction — the only reason it is rebuilt here is
+/// that [`crate::options::PragmaOptions`] is the `compat` struct, which may
+/// not name `WarningName`.  An argument `warningModeUpdate` rejects (a
+/// misspelled name, `-Wnoerror` written as `-Wno` + `error`) leaves the mode
+/// alone, which is the conservative direction: the warning stays enabled and
+/// therefore stays promotable.
+#[cfg(feature = "warnings")]
+#[must_use]
+pub fn warning_mode(
+    opts: &crate::options::PragmaOptions,
+) -> agda_driver::interaction::options::warnings::WarningMode {
+    use agda_driver::interaction::options::warnings::{warning_mode_update, WarningMode};
+    let mut m = WarningMode::default_mode();
+    for w in &opts.warning_words {
+        if let Ok(f) = warning_mode_update(w) {
+            m = f(m);
+        }
+    }
+    m
+}
+
 #[cfg(feature = "warnings")]
 pub fn fatal(warns: &[ScopeWarning], opts: &crate::options::PragmaOptions) -> Vec<Named> {
     use agda_driver::interaction::options::warnings::{error_warnings, WarningName};
 
     let set = error_warnings();
+    let mode = warning_mode(opts);
     let mut seen: Vec<(&'static str, Range, String)> = Vec::new();
     warns
         .iter()
@@ -349,14 +376,19 @@ pub fn fatal(warns: &[ScopeWarning], opts: &crate::options::PragmaOptions) -> Ve
                     ScopeWarning::Nicifier(d) => d.is_unsafe(),
                     _ => false,
                 };
-            unsafe_under_safe || opts.warn_to_error || {
-                // `errorWarnings`, the always-fatal set.  A name with no
-                // `WarningName` is not in any set, so it cannot be in this
-                // one; it is counted by `unclassified` instead of being
-                // silently promoted.
-                let n = named(w);
-                WarningName::from_str(n.name).is_some_and(|w| set.contains(&w))
-            }
+            let n = WarningName::from_str(named(w).name);
+            unsafe_under_safe
+                // `warnings'`: `if wError && enabled`.  The `enabled` half is
+                // not decoration — `Fail/OpaqueUseless.agda` is
+                // `--warning=error -WnoNotAffectedByOpaque`, and without it the
+                // disabled warning fires first and the golden's
+                // `UselessOpaque` never gets a chance.  A name with no
+                // `WarningName` is in no set, so it is not enabled either;
+                // `unclassified` reports it rather than this promoting it.
+                || (opts.warn_to_error && n.is_some_and(|w| mode.contains(w)))
+                // `errorWarnings`, the always-fatal set, which `-WnoX` cannot
+                // touch (`Options/Warnings.hs:133` refuses to try).
+                || n.is_some_and(|w| set.contains(&w))
         })
         .map(named)
         // `Set.insert`: keep the first of any set of indistinguishable ones.
@@ -634,6 +666,41 @@ mod tests {
             Severity::Warning,
             "promoted by --safe, but still printed as a warning"
         );
+    }
+
+    /// `-Werror` promotes an *enabled* warning, and `-WnoX` is what makes `X`
+    /// not one.
+    ///
+    /// `Fail/OpaqueUseless.agda` is `--warning=error -WnoNotAffectedByOpaque`
+    /// and its golden's only tag is `UselessOpaque`: both warnings are raised,
+    /// and it is the `-Wno` that decides which one is the rejection.  With the
+    /// set ignored the first one wins and the golden can never match.
+    #[test]
+    fn wno_takes_a_warning_out_of_werrors_reach() {
+        use agda_syntax::concrete::definitions::errors::DeclarationWarning_ as W;
+        let w = nicifier(W::UselessAbstract(<agda_syntax::common::KwRange as agda_syntax::common::Null>::empty()));
+
+        let werror = crate::options::PragmaOptions {
+            warn_to_error: true,
+            warning_words: vec!["error".to_owned()],
+            ..plain()
+        };
+        assert_eq!(fatal(std::slice::from_ref(&w), &werror).len(), 1);
+
+        let mut off = werror.clone();
+        off.warning_words.push("noUselessAbstract".to_owned());
+        assert!(
+            fatal(std::slice::from_ref(&w), &off).is_empty(),
+            "-WnoUselessAbstract takes it out of the enabled set"
+        );
+        assert!(warning_mode(&off).warn_to_error, "and leaves -Werror alone");
+
+        // `-Wno` on an `errorWarnings` member is refused by
+        // `warningModeUpdate`, so the set is unchanged and the warning stays
+        // fatal whatever the mode says.
+        let mut cannot = plain();
+        cannot.warning_words = vec!["noOverlappingTokensWarning".to_owned()];
+        assert_eq!(fatal(&[overlapping(at(3, 9))], &cannot).len(), 1);
     }
 
     /// The success path prints an *enabled* warning twice, around the banner,

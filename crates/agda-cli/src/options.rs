@@ -199,6 +199,21 @@ pub mod compat {
         /// `_optWarningMode.warnToError`: `-Werror` / `--warning=error`.
         /// Every warning, not just `errorWarnings`, is fatal under it.
         pub warn_to_error: bool,
+        /// The arguments of every `-W`/`--warning` given, in the order they
+        /// were given.
+        ///
+        /// # Deviation from the Haskell original
+        ///
+        /// Upstream keeps the *result*: `_optWarningMode :: WarningMode`,
+        /// folded up by `warningModeUpdate` as the options are parsed.  This
+        /// struct is `compat`, the stand-in that exists so that the CLI can be
+        /// built without `agda-driver` (`--no-default-features`), and
+        /// `WarningName` lives in `agda-driver` — so the *arguments* are kept
+        /// here and the fold is done by [`crate::warnings::warning_mode`],
+        /// which is behind the `warnings` feature and so may name the type.
+        /// Applying `warningModeUpdate` in order to `defaultWarningMode` is
+        /// upstream's own definition, so the two agree by construction.
+        pub warning_words: Vec<String>,
     }
 
     /// `CommandLineOptions`, cut down to what the driver reads.
@@ -1831,6 +1846,13 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
                 inv.agda.pragma_options.warn_to_error = true;
             } else if v == Some("noerror") {
                 inv.agda.pragma_options.warn_to_error = false;
+            }
+            // Kept whole, not just the two `error` spellings: `-WnoX` is what
+            // decides whether `X` is *enabled*, and an enabled warning is the
+            // only kind `-Werror` promotes (`Warnings.hs:148`).  See
+            // `PragmaOptions::warning_words`.
+            if let Some(v) = v {
+                inv.agda.pragma_options.warning_words.push(v.to_owned());
             }
         }
         "no-default-libraries" => inv.agda.default_libs = false,
