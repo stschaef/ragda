@@ -1390,6 +1390,45 @@ fn check_generalize(tc: &mut Tc<'_>, g: &a::decl::Generalize) -> TCM<()> {
     // keeps `Generalize.hs` free of `agda_syntax::position`.
     let names = generalizable_names(tc, g.vars.iter());
 
+    // Two refusals that have to happen **before** `generalizeType` runs, not
+    // after: `generalizeType` builds a record type and solves metas against it,
+    // and if the situation is one this port cannot store the result of, the
+    // failure shows up as whatever conversion error that machinery hits first.
+    // `~/agda/test/Succeed/OverlapCtx` went from exit 86 to a *wrong reject* at
+    // exit 42 that way, and the cause was this check sitting after the call.
+    //
+    // `addConstant`'s `abstract tel'`.  A `variable` inside a parameterised
+    // module would need the module telescope prepended, and `createGenValue`
+    // would then have to strip it off again (upstream's `instantiateDef`)
+    // before counting `nGen`.  Refuse rather than store a type whose de Bruijn
+    // indices mean nothing at a use site, exactly as [`add_constant`] does.
+    if !tc.env.context.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "a `variable` declaration inside a parameterised module \
+             (Rules/Decl.hs addConstant's `abstract tel`)",
+        ));
+    }
+    // `defaultDefn info x tGen lang` sets `defArgInfo = info`, i.e. the
+    // *declared* `ArgInfo` of the `variable`.  `createGenValue` reads it back
+    // out for two things: `setModality (getModality (defArgInfo def))` on the
+    // meta, and `hideExplicit (defArgInfo def)` for the hiding of the binder
+    // the generalisation introduces.
+    //
+    // This port's `Definition` carries a `Modality`, not a whole `ArgInfo`, so
+    // the *hiding* does not survive the round trip.  For `NotHidden` and
+    // `Hidden` that is harmless -- `hideExplicit` maps both to `Hidden`, which
+    // is what `create_gen_value` reconstructs -- but an instance-declared
+    // `variable` would come back `Hidden` where upstream keeps `Instance`, and
+    // an instance binder that is merely hidden is a different type.  Refused
+    // rather than guessed.
+    if matches!(g.arg_info.hiding, common::Hiding::Instance(_)) {
+        return Err(TCErr::NotImplemented(
+            "an instance-declared generalisable variable (this port's `Definition` \
+             stores a `Modality`, not the `ArgInfo` `createGenValue` reads the \
+             hiding back out of)",
+        ));
+    }
+
     let (tel_names, t_gen) = crate::generalize::generalize_type(tc, &names, |tc| {
         tc.scoped(
             |e| {
@@ -1406,19 +1445,7 @@ fn check_generalize(tc: &mut Tc<'_>, g: &a::decl::Generalize) -> TCM<()> {
         Some(m) => m,
         None => tc.st.new_mutual_block(),
     };
-    // `addConstant`'s `abstract tel'`.  A `variable` inside a parameterised
-    // module would need the module telescope prepended; refuse rather than
-    // store a type whose de Bruijn indices mean nothing at a use site, exactly
-    // as [`add_constant`] does.
-    if !tc.env.context.is_empty() {
-        return Err(TCErr::NotImplemented(
-            "a `variable` declaration inside a parameterised module \
-             (Rules/Decl.hs addConstant's `abstract tel`)",
-        ));
-    }
-    let mut md = common::default_modality();
-    md.quantity = g.arg_info.modality.quantity.clone();
-    md.relevance = g.arg_info.modality.relevance.clone();
+    let md = g.arg_info.modality.clone();
     let ty = tc.st.terms.promote_ty(t_gen);
     tc.st.add_definition(Definition {
         name: qid,

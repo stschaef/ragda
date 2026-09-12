@@ -347,8 +347,8 @@ fn all_metas_deep_ty(tc: &mut Tc<'_>, ty: Type, out: &mut FxHashSet<MetaId>) {
 /// a cycle, which upstream turns into `GeneralizeCyclicDependency`.
 fn dependency_sort_metas(tc: &mut Tc<'_>, metas: &[MetaId]) -> TCM<Option<Vec<MetaId>>> {
     let set: FxHashSet<MetaId> = metas.iter().copied().collect();
-    // `deps m` = the nodes that must come before `m`.  Transitively closed
-    // below, as upstream does (issue #4253: the direct edges are not enough).
+    // `deps m` = the nodes that must come before `m`, i.e. the metas occurring
+    // in `m`'s type.
     let mut deps: FxHashMap<MetaId, FxHashSet<MetaId>> = FxHashMap::default();
     for &m in metas {
         let mut ms: FxHashSet<MetaId> = FxHashSet::default();
@@ -357,49 +357,68 @@ fn dependency_sort_metas(tc: &mut Tc<'_>, metas: &[MetaId]) -> TCM<Option<Vec<Me
             let ty = crate::meta_vars::meta_type(tc, m)?;
             all_metas_deep_ty(tc, ty, &mut ms);
         }
+        // A self-edge would be an occurs-check violation, and upstream's
+        // `insert` can never compare a node against itself, so dropping it here
+        // changes nothing but makes the cycle test below mean what it says.
         ms.retain(|x| set.contains(x) && *x != m);
         deps.insert(m, ms);
     }
-    // Transitive closure (Floyd–Warshall over a sparse set; the node count here
-    // is the number of generalised variables, i.e. single digits in practice).
-    let nodes: Vec<MetaId> = {
-        let mut v: Vec<MetaId> = metas.to_vec();
-        v.sort_unstable();
-        v.dedup();
-        v
-    };
-    loop {
-        let mut changed = false;
-        for &m in &nodes {
-            let cur: Vec<MetaId> = deps[&m].iter().copied().collect();
-            let mut add: FxHashSet<MetaId> = FxHashSet::default();
-            for x in cur {
-                for &y in &deps[&x] {
-                    if y != m && !deps[&m].contains(&y) {
-                        add.insert(y);
-                    }
-                }
-            }
-            if !add.is_empty() {
-                changed = true;
-                deps.get_mut(&m).unwrap().extend(add);
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    // Eisenberg's algorithm: `acc` holds the sorted prefix in *reverse*, each
-    // entry paired with the accumulated set of nodes that must precede it.
+    // `Set.toList nodes`: **ascending `MetaId`**, not the order of the argument.
+    // That is what makes the sort's stability reproduce source order, because
+    // `create_gen_values` creates the named metas in range order.
+    let mut nodes: Vec<MetaId> = metas.to_vec();
+    nodes.sort_unstable();
+    nodes.dedup();
+    Ok(top_sort(&nodes, &mut deps))
+}
+
+/// `Agda.Utils.Graph.TopSort.topSort`, transcribed.
+///
+/// ```haskell
+/// go acc [] = Just $ reverse $ map fst acc
+/// go acc (n : ns) = (`go` ns) =<< insert n acc
+///
+/// insert a [] = Just [(a, deps a)]
+/// insert a bs0@((b, before_b) : bs)
+///   | before && after = Nothing
+///   | before          = ((b, Map.union before_a before_b) :) <$> insert a bs
+///   | otherwise       = Just $ (a, Map.union before_a before_b) : bs0
+///   where before_a = deps a
+///         before   = Map.member a before_b
+///         after    = Map.member b before_a
+/// ```
+///
+/// "Topological sort with smallest-numbered available vertex first … Note:
+/// should be stable to preserve order of generalizable variables.  Algorithm
+/// due to Richard Eisenberg, and works by walking over the list left-to-right
+/// and moving each node the minimum distance left to guarantee topological
+/// ordering."
+///
+/// `deps` is taken by `&mut` because the transitive closure is taken in place
+/// first: upstream's `G.transitiveClosure` on the same graph, and **not**
+/// optional — issue #4253 is exactly the case where the direct edges alone put
+/// two independent-looking nodes in the wrong order.
+///
+/// `None` is a cycle, which `computeGeneralization` turns into
+/// `GeneralizeCyclicDependency`.
+fn top_sort(
+    nodes: &[MetaId],
+    deps: &mut FxHashMap<MetaId, FxHashSet<MetaId>>,
+) -> Option<Vec<MetaId>> {
+    transitive_closure(nodes, deps);
+    // `acc` holds the sorted prefix in *reverse*, each entry paired with the
+    // accumulated set of nodes that must precede it.
     let mut acc: Vec<(MetaId, FxHashSet<MetaId>)> = Vec::new();
-    for &a in &nodes {
-        let before_a = deps[&a].clone();
+    for &a in nodes {
+        let before_a = deps.get(&a).cloned().unwrap_or_default();
+        // Walk `acc` from its head — the *last* node in the sorted order so far
+        // — moving `a` left past every `b` it must precede.
         let mut pos = None;
         for (i, (b, before_b)) in acc.iter().enumerate() {
             let before = before_b.contains(&a);
             let after = before_a.contains(b);
             if before && after {
-                return Ok(None); // cycle
+                return None;
             }
             if !before {
                 pos = Some(i);
@@ -407,25 +426,59 @@ fn dependency_sort_metas(tc: &mut Tc<'_>, metas: &[MetaId]) -> TCM<Option<Vec<Me
             }
         }
         match pos {
-            // `insert a bs0@((b, before_b) : bs) | otherwise = (a, before_a ∪ before_b) : bs0`
+            // `otherwise = (a, before_a ∪ before_b) : bs0`.
             Some(i) => {
                 let mut s = before_a.clone();
                 s.extend(acc[i].1.iter().copied());
                 acc.insert(i, (a, s));
             }
-            // Walked off the end: `insert a [] = [(a, deps a)]`, with the
-            // `before` branch having merged `before_a` into every `b` passed.
+            // `insert a [] = [(a, deps a)]`: walked off the end, so `a` goes
+            // first in the final order.
             None => acc.push((a, before_a.clone())),
         }
         // `before = ((b, before_a ∪ before_b) :) <$> insert a bs`: every entry
-        // `a` was moved past accumulates `a`'s dependencies.
+        // that `a` was moved past accumulates `a`'s own predecessors.
         let stop = pos.unwrap_or(acc.len());
         for e in acc.iter_mut().take(stop) {
             e.1.extend(before_a.iter().copied());
         }
     }
     acc.reverse();
-    Ok(Some(acc.into_iter().map(|(m, _)| m).collect()))
+    Some(acc.into_iter().map(|(m, _)| m).collect())
+}
+
+/// `G.transitiveClosure`, in place.
+///
+/// The node count is the number of generalised variables in one signature —
+/// single digits in practice, a couple of dozen at worst — so this is the
+/// naive fixpoint rather than anything cleverer.  It is iterative: no recursion
+/// on user-sized data.
+fn transitive_closure(nodes: &[MetaId], deps: &mut FxHashMap<MetaId, FxHashSet<MetaId>>) {
+    loop {
+        let mut changed = false;
+        for &m in nodes {
+            let cur: Vec<MetaId> = match deps.get(&m) {
+                Some(s) => s.iter().copied().collect(),
+                None => continue,
+            };
+            let mut add: FxHashSet<MetaId> = FxHashSet::default();
+            for x in cur {
+                let Some(dx) = deps.get(&x) else { continue };
+                for &y in dx {
+                    if y != m && !deps[&m].contains(&y) {
+                        add.insert(y);
+                    }
+                }
+            }
+            if !add.is_empty() {
+                changed = true;
+                deps.entry(m).or_default().extend(add);
+            }
+        }
+        if !changed {
+            return;
+        }
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -988,7 +1041,7 @@ fn fill_in_gen_record_details(
     // Field types, from `raise 1 fieldTel` with the record variable in scope.
     let raised = crate::telescope::raise_tele(&mut tc.st.terms, Tier::Scratch, 1, field_tel);
     let mut ftel = raised;
-    for (i, &fld) in rec.fields.iter().enumerate() {
+    for &fld in &rec.fields {
         let Some(e) = ftel.entries.first().copied() else {
             return crate::monad::base::impossible();
         };
@@ -1016,7 +1069,6 @@ fn fill_in_gen_record_details(
             &[Elim::Proj(common::ProjOrigin::ProjSystem, fld)],
         );
         ftel = tele_abs_app(tc, &ftel, proj);
-        let _ = i;
     }
 
     // Constructor type.
@@ -1260,11 +1312,6 @@ fn compute_generalization(
     let gen_tel = build_generalize_tel(tc, rec.con, &tele_types);
 
     // Fill in the missing details of the telescope record.
-    let args = {
-        let a = context_args(tc);
-        a
-    };
-    let _ = args;
     drop_cxt(tc, |tc| {
         fill_in_gen_record_details(tc, &rec, gen_rec_meta, &gen_tel)
     })?;
@@ -1458,4 +1505,184 @@ fn set_record_tel(tc: &mut Tc<'_>, q: QNameId, tel: Telescope) {
 /// telescope in the wrong order, so the whole situation is refused instead.
 fn has_pending_constraints(tc: &Tc<'_>) -> bool {
     tc.st.live_constraints().next().is_some()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(i: u64) -> MetaId {
+        local_meta_id(i as usize)
+    }
+
+    /// Build a `deps` map from `(node, [nodes that must come before it])`.
+    fn graph(edges: &[(u64, &[u64])]) -> (Vec<MetaId>, FxHashMap<MetaId, FxHashSet<MetaId>>) {
+        let mut deps: FxHashMap<MetaId, FxHashSet<MetaId>> = FxHashMap::default();
+        let mut nodes: Vec<MetaId> = Vec::new();
+        for (a, bs) in edges {
+            nodes.push(m(*a));
+            deps.insert(m(*a), bs.iter().map(|b| m(*b)).collect());
+        }
+        nodes.sort_unstable();
+        (nodes, deps)
+    }
+
+    fn sorted(edges: &[(u64, &[u64])]) -> Option<Vec<u64>> {
+        let (nodes, mut deps) = graph(edges);
+        top_sort(&nodes, &mut deps).map(|v| v.into_iter().map(|x| x.id).collect())
+    }
+
+    /// With no edges the sort is the identity on the (ascending) input.
+    ///
+    /// This is the property `createGenValues`' `sortBy (compare `on` getRange)`
+    /// leans on: two independent `variable`s keep the order they were written
+    /// in (issue #3354).
+    #[test]
+    fn an_edgeless_graph_is_left_alone() {
+        assert_eq!(sorted(&[(0, &[]), (1, &[]), (2, &[])]), Some(vec![0, 1, 2]));
+    }
+
+    /// `variable A : Set; n : N; xs : Vec A n` — `xs` depends on both, `n` on
+    /// neither, so the answer is the order they were declared in.
+    #[test]
+    fn the_vec_example_sorts_to_a_n_xs() {
+        assert_eq!(
+            sorted(&[(0, &[]), (1, &[]), (2, &[0, 1][..])]),
+            Some(vec![0, 1, 2])
+        );
+    }
+
+    /// The case the sort exists for: a dependency that runs *backwards* along
+    /// the input order has to move its target left.
+    ///
+    /// `A` is created last but `xs`'s type mentions it, so `A` must come first.
+    #[test]
+    fn a_backwards_dependency_moves_its_target_left() {
+        // 0 = xs, needs 2 = A; 1 = n, independent.
+        assert_eq!(
+            sorted(&[(0, &[2][..]), (1, &[]), (2, &[])]),
+            Some(vec![2, 0, 1])
+        );
+    }
+
+    /// Issue #4253: the *direct* edges are not enough.
+    ///
+    /// `0` needs `1`, `1` needs `2`, and nothing says directly that `0` needs
+    /// `2`.  Without the transitive closure the insertion sort can leave `2`
+    /// after `0`.
+    #[test]
+    fn the_transitive_closure_is_not_optional() {
+        let out = sorted(&[(0, &[1][..]), (1, &[2][..]), (2, &[])]).unwrap();
+        let pos = |x: u64| out.iter().position(|y| *y == x).unwrap();
+        assert!(pos(2) < pos(1), "{out:?}");
+        assert!(pos(1) < pos(0), "{out:?}");
+    }
+
+    /// A cycle has no order, and saying so is the whole point: upstream turns
+    /// this `Nothing` into `GeneralizeCyclicDependency`.
+    #[test]
+    fn a_cycle_has_no_topological_order() {
+        assert_eq!(sorted(&[(0, &[1][..]), (1, &[0][..])]), None);
+        // …including one that only closes transitively.
+        assert_eq!(sorted(&[(0, &[1][..]), (1, &[2][..]), (2, &[0][..])]), None);
+    }
+
+    /// Every output is a permutation of the input, and every edge is respected.
+    /// Checked on a fan-in/fan-out graph that no other test covers.
+    #[test]
+    fn the_output_is_a_permutation_respecting_every_edge() {
+        let edges: &[(u64, &[u64])] = &[
+            (0, &[3, 4][..]),
+            (1, &[3][..]),
+            (2, &[][..]),
+            (3, &[5][..]),
+            (4, &[5][..]),
+            (5, &[][..]),
+        ];
+        let out = sorted(edges).unwrap();
+        let mut s = out.clone();
+        s.sort_unstable();
+        assert_eq!(s, vec![0, 1, 2, 3, 4, 5], "not a permutation: {out:?}");
+        let pos = |x: u64| out.iter().position(|y| *y == x).unwrap();
+        for (a, bs) in edges {
+            for b in *bs {
+                assert!(pos(*b) < pos(*a), "edge {b} -> {a} violated in {out:?}");
+            }
+        }
+    }
+
+    /// `unpackSub`'s arity bookkeeping, the part that can be checked without a
+    /// signature: `i` field variables and `ar - i` dummies, and the tail is
+    /// `Wk i IdS`.
+    ///
+    /// Getting this wrong is not a type error, it is a term that projects a
+    /// field out of a record value whose *other* fields are `__DUMMY_TERM__` —
+    /// which is sound only because the dependency sort guarantees that the
+    /// `i`th type mentions no field past `i`.
+    #[test]
+    fn unpack_sub_pads_with_dummies_past_the_defined_fields() {
+        use crate::monad::state::TCState;
+        let mut st = TCState::new();
+        let mut tc = Tc::new(&mut st);
+        let q = fresh_qname(&mut tc, "C");
+        let con = tc.st.terms.intern_con_head(ConHead {
+            name: q,
+            data_record: DataOrRecord::IsRecord(PatternOrCopattern::CopatternMatching),
+            inductive: Induction::Inductive,
+            fields: Box::new([]),
+        });
+        let infos = vec![common::default_arg_info(); 3];
+        let rho = unpack_sub(&mut tc, con, &infos, 2);
+        let Subst::Cons { terms, tail } = tc.st.terms.subst(rho) else {
+            panic!("unpackSub must be `recVal :# …`")
+        };
+        assert_eq!(terms.len, 1, "one cons cell, the record value");
+        let head = tc.st.terms.subst_run(terms)[0];
+        // `Wk 2 IdS`.
+        match tc.st.terms.subst(tail) {
+            Subst::Wk { n, tail } => {
+                assert_eq!(n, 2);
+                assert_eq!(tail, SubstId::ID);
+            }
+            s => panic!("tail should be `Wk 2 IdS`, got {s:?}"),
+        }
+        let Term::Con(c, _, _) = tc.st.terms.term(head) else {
+            panic!("head should be the record constructor")
+        };
+        assert_eq!(c, con);
+        let spine: Vec<Elim> = tc.st.terms.spine(head).to_vec();
+        assert_eq!(spine.len(), 3, "one argument per field");
+        // `[var 1, var 0, __DUMMY_TERM__]`.
+        let arg = |e: &Elim| match e {
+            Elim::Apply(_, t) => *t,
+            _ => panic!("unpackSub builds only `Apply` elims"),
+        };
+        assert!(matches!(tc.st.terms.term(arg(&spine[0])), Term::Var(1, _)));
+        assert!(matches!(tc.st.terms.term(arg(&spine[1])), Term::Var(0, _)));
+        assert!(matches!(tc.st.terms.term(arg(&spine[2])), Term::Dummy(..)));
+    }
+
+    /// `hideExplicit` and `hideOrKeepInstance` differ on exactly one input, and
+    /// that input is what decides whether a generalised binder is `{x}` or
+    /// `⦃ x ⦄`.
+    #[test]
+    fn hiding_is_forced_but_an_instance_argument_is_kept() {
+        let mut i = common::default_arg_info();
+        assert_eq!(i.hiding, Hiding::NotHidden);
+        assert_eq!(hide_explicit(&i).hiding, Hiding::Hidden);
+        assert_eq!(hide_or_keep_instance(&i).hiding, Hiding::Hidden);
+
+        i.hiding = Hiding::Hidden;
+        assert_eq!(hide_explicit(&i).hiding, Hiding::Hidden);
+        assert_eq!(hide_or_keep_instance(&i).hiding, Hiding::Hidden);
+
+        let inst = Hiding::Instance(Default::default());
+        i.hiding = inst;
+        assert_eq!(hide_explicit(&i).hiding, inst);
+        assert_eq!(hide_or_keep_instance(&i).hiding, inst);
+    }
 }
