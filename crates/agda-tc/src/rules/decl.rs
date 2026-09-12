@@ -143,9 +143,12 @@
 //!   `Agda.Termination.TermCheck` has a port; `crate::termination` is only
 //!   the size-change *machinery* (`CallGraph`, `CallMatrix`, `Order`,
 //!   `Termination.hs`), with nothing that turns clauses into a call graph.
-//! * `checkGeneralize`, `checkGeneralizeTelescope` — `TypeChecking/Generalize.hs`.
-//!   A `variable` declaration therefore raises `NotImplemented`, where the
-//!   previous harness *skipped* it.
+//! * `checkGeneralizeTelescope` — `TypeChecking/Generalize.hs`'s
+//!   `generalizeTelescope`.  `checkGeneralize` and `generalizeType` **are**
+//!   ported ([`check_generalize`], [`crate::generalize`]), so a `variable`
+//!   declaration and a signature that mentions one are checked; a generalisable
+//!   variable in a *module* telescope or in a `data`/`record` signature's
+//!   parameters is still refused.
 //! * `checkSectionApplication`, `checkModuleArity` — the section table they
 //!   need now exists, but `applySection`'s *copying* of a whole module's
 //!   definitions (`Monad/Signature.hs`) does not, so `A.Apply` still raises
@@ -1248,9 +1251,18 @@ pub fn check_sig(
     gtel: &a::GeneralizeTelescope,
     ty: &a::Expr,
 ) -> TCM<()> {
+    // `generalizeTelescope` is not ported, and the scope checker correspondingly
+    // leaves `A.GeneralizeTel::vars` empty (see `to_abstract_gen_tel`), so this
+    // is unreachable today.  It stays because it is the *statement of the
+    // invariant*: the day the map is filled in, a signature that generalises
+    // must be refused here rather than checked against a telescope that is
+    // missing the binders.  Until then a `variable` mentioned in a `data` or
+    // `record` signature reaches `Generalize.hs`'s `generalized_var`, which
+    // refuses it because no bracket covers it.
     if !gtel.vars.is_empty() {
         return Err(TCErr::NotImplemented(
-            "generalisable variables in a signature (TypeChecking/Generalize.hs)",
+            "generalisable variables in a signature (TypeChecking/Generalize.hs \
+             generalizeTelescope)",
         ));
     }
     let mut info = common::default_arg_info();
@@ -1708,9 +1720,14 @@ pub fn check_section(
     gtel: &a::GeneralizeTelescope,
     ds: &[a::Declaration],
 ) -> TCM<()> {
+    // Unreachable for the same reason as `check_sig`'s twin above, and kept for
+    // the same reason.  `generalizeTelescope` needs `updateContext` to re-enter
+    // a rewritten context and to carry `let` bindings and anonymous modules
+    // across it (`#3470`, `#6916`); this port has no such primitive.
     if !gtel.vars.is_empty() {
         return Err(TCErr::NotImplemented(
-            "generalisable variables in a module telescope (TypeChecking/Generalize.hs)",
+            "generalisable variables in a module telescope \
+             (TypeChecking/Generalize.hs generalizeTelescope)",
         ));
     }
     let m = tc.st.side.intern_module(name.clone());
@@ -2665,8 +2682,12 @@ pub fn instantiate_def(
 /// `defPolarity` and `defArgOccurrences` are `abstract tel [] = []` — upstream
 /// leaves an *empty* list empty — and both are empty here, so there is nothing
 /// to prepend.  `defGeneralizedParams` upstream gets `size tel` `Nothing`s
-/// unconditionally; it is empty here and read by nothing in this wave
-/// (`checkGeneralize` is `NotImplemented`), so it stays empty.
+/// unconditionally; it is empty here because the only writer of it would be
+/// `checkGeneralizeTelescope`, which is the half of
+/// `TypeChecking/Generalize.hs` this port still refuses — a `variable` in a
+/// `data`/`record` signature's parameters never reaches here.  The *count* a
+/// generalisable variable needs is on `Defn::GeneralizableVar`'s `n_gen`, not
+/// in this field.
 fn abstract_definition(
     tc: &mut Tc<'_>,
     tel: &crate::syntax_internal::Telescope,

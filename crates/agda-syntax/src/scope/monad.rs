@@ -693,12 +693,15 @@ pub struct ScopeM<'a> {
     ///
     /// `Some` exactly inside a `collectGeneralizables` bracket — the three
     /// places upstream opens one: a `forall`-generalised expression, a
-    /// generalisable telescope, and a `data`/`record` signature.  The set
-    /// itself is *collected but not yet consumed*: building the
-    /// `A.GeneralizeTel` binding map from it is the `unGeneralized` half of
-    /// generalisation, which this port does not do yet.  The flag is what
-    /// `addGeneralizable` branches on, and without it a `variable` mentioned
-    /// on a right-hand side is silently accepted (issues #7575, #3292b).
+    /// generalisable telescope, and a `data`/`record` signature.  For the
+    /// first, the set is handed to `A.generalized`/`A.Generalize` and
+    /// `TypeChecking/Generalize.hs` abstracts over it; for the other two it is
+    /// dropped, because `createBoundNamesForGeneralizables` only exists to feed
+    /// `generalizeTelescope`, which is not ported.
+    ///
+    /// The flag is also what `addGeneralizable` branches on, and without it a
+    /// `variable` mentioned on a right-hand side is silently accepted (issues
+    /// #7575, #3292b).
     pub generalized_vars: Option<BTreeSet<QName>>,
     /// The import service; see [`ImportResolver`].
     pub imports: &'a mut dyn ImportResolver,

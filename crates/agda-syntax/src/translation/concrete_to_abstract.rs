@@ -57,10 +57,13 @@
 //! * **Literal overloading** (`fromNat`/`fromNeg`/`fromString`) is not
 //!   applied: it needs the builtin table.  A literal becomes `A.Lit`, which
 //!   is what Agda produces when the builtins are not bound.
-//! * **Generalisation** binds `variable`s but does not collect them: the
-//!   `A.Generalize`'s variable set and a `GeneralizeTelescope`'s map are
-//!   always empty, because `addGeneralizable` tracks *uses* and that needs
-//!   the type checker's `stGeneralizedVars`.
+//! * **Generalisation** is collected for *expressions* and not for
+//!   *telescopes*.  `collect_generalizables` returns the set, so
+//!   `A.Generalize`'s variable set and `A.Generalized` are both built and
+//!   `TypeChecking/Generalize.hs`'s `generalizeType` consumes them.  A
+//!   `GeneralizeTelescope`'s map stays empty: filling it in is
+//!   `createBoundNamesForGeneralizables`, whose only consumer is
+//!   `generalizeTelescope`, which is not ported.  See `to_abstract_gen_tel`.
 //! * **Interaction points** are not registered (there is no interaction
 //!   state here); `?` becomes an `A.QuestionMark` with id `0`.
 //! * **Pragmas** are, with one exception, dropped rather than scope-checked:

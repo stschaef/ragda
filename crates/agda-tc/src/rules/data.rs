@@ -21,10 +21,17 @@
 //! succeeding, so a definition that needs one is *not* counted as checked.
 //!
 //! * **Generalized parameters** (`getGeneralizedParameters`,
-//!   `bindGeneralizedParameters`).  `variable` declarations are not elaborated
-//!   in this wave at all, so a data type whose signature generalises would be
-//!   checked against the wrong telescope.  Parked on
-//!   `DataDefParams::generalized_params` being non-empty.
+//!   `bindGeneralizedParameters`).  A data type whose *signature* generalises
+//!   would be checked against the wrong telescope: the binders
+//!   `generalizeTelescope` would have introduced are not there, and
+//!   `generalizeTelescope` is the half of `TypeChecking/Generalize.hs` that is
+//!   not ported.  Parked on `DataDefParams::generalized_params` being
+//!   non-empty.
+//!
+//!   A data *constructor* whose type generalises is a different thing and is
+//!   handled: `checkConstructorType`'s `A.Generalized` arm runs
+//!   [`crate::generalize::generalize_type_`], so `data Vec (A : Set) : N -> Set`
+//!   with `variable n : N` and `cons : A -> Vec A n -> Vec A (suc n)` checks.
 //! * **Higher inductive types.**  [`constructs`] returns
 //!   [`IsPathCons::PathCons`] for a constructor whose target is reached through
 //!   a `Path`; upstream then builds `transp`/`hcomp` for the type
