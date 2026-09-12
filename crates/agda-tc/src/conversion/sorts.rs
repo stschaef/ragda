@@ -1085,27 +1085,41 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
     let head_ty = match tc.st.terms.term(v) {
         Term::Sort(s) => return Ok(Some(infer_univ_sort(tc, s)?)),
         Term::Def(f, _) => crate::conversion::atom::compute_def_head_type(tc, f)?,
-        // `Var i es -> do a <- typeOfBV i; sortOfE a (Var i) es` is **not**
-        // ported, and the omission is measured rather than assumed.
+        // `Var i es -> do a <- typeOfBV i; sortOfE a (Var i) es`.
         //
-        // With it on, `test/Succeed/LevelUnification.agda` — level unification
-        // under dot patterns — is rejected with `[UnequalTypes]`, and twenty
-        // more correct files with it.  They were exit 86 before (an honest
-        // "this port could not decide") and became exit 42 (a confident claim
-        // that the program is wrong), which is the trade this port exists to
-        // refuse.  Bisected: with the `Var` arm off and the `Def` arm on,
-        // `LevelUnification` is back at 86 and *four of its five* sort metas
-        // still get solved, so the `Def` arm carries almost all of the benefit.
+        // # Why this arm is here, and what it costs
         //
-        // Leaving it out only ever leaves a sort meta unsolved, which
-        // over-rejects and can never over-accept.  What it costs is knowing
-        // *why* upstream's answer differs — whether `type_of_bv_shifted` raises
-        // to the wrong context, or whether upstream's `sortOfE` reducing `a`
-        // between elims is what makes the comparison succeed.  That is the
-        // next measurement, not a guess to ship.
+        // It is the *only* thing that solves the level meta in
+        // `{-# BUILTIN ISONEEMPTY isOneEmpty #-}`.  `checkExpr isOneEmpty`
+        // against `{ℓ} {A : Partial i0 (Set ℓ)} → PartialP i0 A` inserts `_l`
+        // and `_A`; the conversion that follows is
+        // `(o : IsOne i0) → _A o =?= (o : IsOne i0) → A o`, and `compareType`
+        // (`Conversion.hs:1291`) compares the codomain *terms* only — it does
+        // **not** compare their sorts.  So `_l` occurs nowhere in that
+        // comparison.  What constrains it is `assign`'s `checkSolutionSort`:
+        // the meta's own type `Partial i0 (Set _l)` applied to `o` is `Set _l`,
+        // and `sortOf` of the solution `A o` is `Set ℓ`, so `compareSort CmpEq`
+        // there is what gives `_l := ℓ`.  With the head a bound variable, that
+        // is this arm and nothing else.
+        //
+        // An earlier attempt at this arm rejected `LevelUnification.agda` and
+        // twenty more correct files with `[UnequalTypes]`.  The cause was the
+        // bulk [`crate::telescope::pi_apply`] below: it walked the whole spine
+        // against the *unreduced* head type, so a head type that only becomes
+        // a `Pi` after unfolding either fell off the end (harmless `None`) or
+        // — worse — skipped the reduction that upstream does *between* elims
+        // and ended on a different `Sort`.  `sortOfE` reduces at every step
+        // (`Sort.hs:222`), and the loop below now does the same.
+        Term::Var(i, _) => {
+            let Some(t) = crate::conversion::elims::type_of_bv_shifted(tc, i) else {
+                return Ok(None);
+            };
+            t
+        }
         _ => return Ok(None),
     };
-    // `sortOfE`: apply the eliminations, then
+    // `sortOfE`: apply the eliminations one at a time, reducing the type
+    // before each one, then
     //
     //     sortOfE a hd [] = ifIsSort a return __IMPOSSIBLE__
     //
@@ -1116,7 +1130,13 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
     //
     // A projection in the spine would need the projection's type, which
     // upstream's `getDefType` supplies and this does not; such a spine yields
-    // `None` rather than a wrong sort.
+    // `None` rather than a wrong sort.  So does a `Pi` that fails to appear:
+    // upstream's `fallback` there is `patternViolation`/`__IMPOSSIBLE__`, and
+    // "this port got the precondition wrong" must not become "your program is
+    // wrong".
+    //
+    // The loop is over the spine the user wrote, so it is a loop and not a
+    // recursion (PORTING.md: iterative on user-sized data).
     let es: Vec<Elim> = tc.st.terms.spine(v).to_vec();
     let mut args: Vec<TermId> = Vec::with_capacity(es.len());
     for e in &es {
@@ -1125,16 +1145,12 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
             None => return Ok(None),
         }
     }
-    let Some(t) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, head_ty, &args)
-    else {
+    // `ba <- reduceB a; case unEl a' of Pi b c -> sortOfE (c `absApp` v) …`:
+    // one reduction per elimination, which is [`crate::telescope::pi_apply_m`].
+    let Some(a) = crate::telescope::pi_apply_m(tc, head_ty, &args)? else {
         return Ok(None);
     };
-    // `ifIsSort` reduces first; upstream's `sortOfE` does `reduceB a` at every
-    // step.  A type that does not reduce to a `Sort` is `__IMPOSSIBLE__`
-    // upstream — the precondition is "given term is a well-sorted type" — and
-    // `None` here, because "this port got the precondition wrong" must not
-    // become "your program is wrong".
-    let a = crate::reduce::reduce(tc, t.term)?;
+    let a = crate::reduce::reduce(tc, a.term)?;
     match tc.st.terms.term(a) {
         Term::Sort(s) => Ok(Some(s)),
         _ => Ok(None),
