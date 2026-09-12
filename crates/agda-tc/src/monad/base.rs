@@ -1007,6 +1007,24 @@ pub struct ColdEnv {
     /// [`crate::instance_arguments`]'s `check_depth`, which is upstream's
     /// `locallyTC eInstanceDepth succ`.
     pub instance_depth: u32,
+    /// The scratch watermark the *outermost* instance search took, or `None`
+    /// outside one.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream has no such field: `checkDepth` bounds the search's depth and
+    /// nothing bounds its memory, because GHC's heap is one heap and Agda's
+    /// answer to running out of it is the RTS's.  This port allocates instance
+    /// search's intermediate terms into the scratch tier, which is reclaimed
+    /// only when the enclosing problem ends, so `maxInstanceSearchDepth` ×
+    /// (bytes per level) is a memory ceiling nobody chose — 300 MiB on
+    /// `test/Succeed/ImproveInertRHS.agda`, measured.  Carrying the outermost
+    /// mark down the nesting is what lets
+    /// [`crate::instance_arguments`]'s `check_depth` bound the *search*'s
+    /// allocation rather than one level's.  Here rather than in [`TCEnv`] for
+    /// the same reason `instance_depth` is: `TCEnv` is cloned on every
+    /// `localTC` and §2.2 budgets it at 96 bytes.
+    pub instance_scratch_start: Option<crate::syntax_internal::ScratchMark>,
     /// `envSyntacticEqualityFuel`: `None` means unlimited.
     pub syntactic_equality_fuel: Option<u32>,
     /// `envCheckingWhere`'s associated name, if any.
