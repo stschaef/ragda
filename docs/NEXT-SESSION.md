@@ -12,54 +12,65 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## THE TOP BLOCKER: `Agda.Primitive` cannot be checked, so nothing certifies
+## ragda type-checks Agda programs
 
-`crates/agda-tc/src/rules/decl.rs` refuses every pragma:
+As of 2026-09-12, `Succeed` is **58 / 2002**. The binary, end to end, on
+Agda's own test suite. That row was structurally zero for the whole project
+and the two reasons are both genuinely resolved, not worked around:
 
-```rust
-a::Declaration::Pragma(_) => Err(TCErr::NotImplemented("pragma (Rules/Decl.hs checkPragma)")),
+* `typecheck.rs` had no success arm, because post-passes were silent. Five of
+  six now run; the sixth (`Rewriting.Confluence`) is vacuous without
+  `--rewriting`.
+* Every certificate was revoked, because every import cone contains
+  `Agda.Primitive` and its `{-# BUILTIN #-}` declarations could not be
+  checked. **`Agda.Primitive` now checks with zero skipped declarations** and
+  appears zero times in the census.
+
+```
+  Succeed         58 / 2002
+  Fail           486 / 1850   (614 rejected, 128 with the wrong error)
+  interaction      3 /  523
+  TOTAL          547 / 4375   (12%)
 ```
 
-`Agda.Primitive`'s substantive content is `{-# BUILTIN TYPE Set #-}` and
-friends, so **11 of its declarations are skipped**. Every Agda file
-implicitly imports it. That one gap blocks two separate things:
+**Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
+`sweep-corpora.sh` (which applies `.flags`), all front-end flag-combination
+artefacts that real `agda` 2.9.0 also exits 0 on. The `Succeed` transition
+matrix reads **`0 → anything: none`** — nothing that passed stopped passing,
+and nothing was accepted by weakening a refusal.
 
-1. **179 of the 213 residual missing-name cases** — the largest bucket left.
-   `Agda.Primitive.Level` alone is 47, `Agda.Builtin.Reflection.Term` 36,
-   `Agda.Primitive._⊔_` 21, `Agda.Builtin.Sigma.Σ` 19. It also feeds ~20
-   `NoBindingForBuiltin` cases.
-2. **Every certification.** The success arm works, but `verdict_in_cone`
-   revokes a certificate when the import cone has holes — and every cone has
-   holes, because every cone contains `Agda.Primitive`. **1888 of 1994
-   `Succeed` cases exit 86 this way.**
+## THE TOP BLOCKER: `[UnequalTypes]`, 107 cases
 
-**The revocation is correct and is staying.** A skipped
-`{-# BUILTIN LEVEL Level #-}` means `Level` exists as a postulate but is not
-*registered as the builtin*, so level arithmetic can differ from Agda's.
-Certifying a module checked against that is the claim this project refuses to
-make. `Succeed` cannot leave 0 until `Agda.Primitive` checks cleanly.
+Was 35. Sixty-two files that previously stopped at exit 86 now reach a
+genuine **conversion and level-solving** gap — `Succeed/CompareLevel.agda` is
+the clearest, its whole point being to solve `_1 ⊔ _2 = 0`.
 
-`Rules/Builtin.hs` (`bindBuiltin`, `bindBuiltinNoDef`, `coreBuiltins`) plus
-`checkPragma`'s `BuiltinPragma` arm is the whole job. **Do not port all ~200
-builtins** — get `Agda.Primitive` clean (`PROP`, `TYPE`, `STRICTSET`, the
-three omega sorts, `LEVEL`, `LEVELZERO`, `LEVELSUC`, `LEVELMAX`), then
-`Agda.Builtin.*` by case count, and refuse the rest honestly.
+These were failures before and are failures now; what changed is that the
+census names the real cause instead of a blocker in front of it.
 
-**Upstream's `bindBuiltin` type-checks the name against the expected type
-before binding.** Do that. A builtin bound to the wrong thing is a soundness
-bug, not a missing feature: `LEVELMAX` bound wrongly makes universe checking
-wrong everywhere.
+Two specific leads, both in `crates/agda-tc/src/conversion/`:
 
-### A milestone I reported that did not hold
+* **`levels.rs`'s `level_type` is a `Set₀` stand-in** whose comment says it is
+  waiting for `BUILTIN LEVEL`. That builtin is now bound and
+  `monad::builtin::level_type_` answers, so the stand-in can go.
+* **`f = _::_` is `[UnequalTerms]` where `f x xs = x :: xs` checks** — an
+  eta-contracted constructor. This is the one thing keeping `LIST`/`NIL`/`CONS`
+  out of the builtin table: the row is written and measured, and was
+  deliberately left out because shipping it would convert this gap into a
+  wrong *rejection* of a correct pragma. Re-enabling is one line in
+  `rules/builtin.rs` once this is fixed.
 
-I told Steven that 47 `Succeed` cases passed. **They do not reproduce** — not
-even at `b9ea835`, the commit that introduced the success arm, measured by
-full sweep rather than by `score.sh`. The arm and the import cone landed in
-the same cycle; the cone raised the standard and revoked every certificate.
+### After that
 
-The lesson is not about the arm, which works as designed. It is that a number
-measured on one tip and reported after two more merges is not a measurement.
-**Re-measure at the tip you are reporting.**
+`--allow-unsolved-metas` 84 · `--sized-types` 81 · projection application 77
+· K-rule unification 65 · module application at a record module 55 ·
+termination call graph 54 · `--cubical` 53 · `--rewriting` 51 ·
+`--guardedness` 48 · with-clause 45 · `checkGeneralize` 37 · do-notation 35 ·
+instance search 35.
+
+Re-run `scripts/census.sh <label> Succeed` before dispatching. This table has
+reordered five times, and twice an agent was sent at a bucket that had
+already moved.
 
 ## The census, measured 2026-09-12 over all 1994 `Succeed` cases
 
