@@ -1129,8 +1129,10 @@ pub enum NoChecked {}
 ///
 /// The approximation is **lenient in one direction and one only**: a user
 /// file placed at `.../lib/prim/Agda/Builtin/Bool.agda` would be exempted
-/// from `SafeFlagPostulate` when upstream — whose `primLibDir` is its own
-/// installation — would not exempt it.  That is a file deliberately
+/// from `SafeFlagPostulate` — and, since `niceDecls`' `safeButNotBuiltin`
+/// reads the same answer, from `PragmaCompiled` and the `SafeFlag*` pragma
+/// warnings too — when upstream, whose `primLibDir` is its own
+/// installation, would not exempt it.  That is a file deliberately
 /// impersonating the primitive library, and the same file already shadows
 /// the real `Agda.Builtin.Bool` for every other purpose.  Everything else
 /// errs the other way: a builtin module reached by any other path is *not*
@@ -1224,8 +1226,11 @@ fn scope_check(
     // `crate::warnings` is what then makes them fatal.  Before both, an
     // in-file `--safe` had no effect whatsoever.
     sm.options.safe_mode = inv.agda.pragma_options.safe;
-    // `isBuiltinModuleWithSafePostulates` for *this* file, the other half of
-    // `checkAllowedAxiom`.  See [`builtin_module_with_safe_postulates`].
+    // `isBuiltinModuleWithSafePostulates` for *this* file: the other half of
+    // `checkAllowedAxiom`, and the other half of `niceDecls`'
+    // `safeButNotBuiltin`, which is what lets the shipped
+    // `Agda/Primitive/Cubical.agda` carry `COMPILE` pragmas under `--safe`.
+    // See [`builtin_module_with_safe_postulates`].
     sm.options.builtin_module_with_safe_postulates = builtin_module_with_safe_postulates(input);
     // `importPrimitives` (`ConcreteToAbstract.hs:1593`) builds its using-list
     // from `optImportSorts`, `optProp` and `optTwoLevel`.

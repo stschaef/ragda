@@ -591,13 +591,21 @@ pub struct ScopeOptions {
     /// `builtin_module_with_safe_postulates` in `agda-cli` — and the scope
     /// checker reads the answer.
     ///
-    /// Only [`ScopeWarning::SafeFlagPostulate`] reads it.  The *other* user
-    /// of `isBuiltinModuleWithSafePostulates` upstream — `niceDecls`'
-    /// `safeButNotBuiltin` (`ConcreteToAbstract.hs:1623`) — is deliberately
-    /// **not** wired to it: passing plain `safe_mode` there makes the
-    /// nicifier raise `SafeFlagTerminating` and friends inside a builtin
-    /// module too, which is an over-rejection and therefore the safe
-    /// direction.
+    /// Both upstream users of `isBuiltinModuleWithSafePostulates` read it,
+    /// and there are exactly two: `checkAllowedAxiom`
+    /// (`ConcreteToAbstract.hs:2727`), which gates
+    /// [`ScopeWarning::SafeFlagPostulate`], and `niceDecls`'
+    /// `safeButNotBuiltin` (`ConcreteToAbstract.hs:1623`), which gates the
+    /// whole of `unsafePragma` — `PragmaCompiled` and the `SafeFlag*`
+    /// pragma warnings.
+    ///
+    /// The second used to be wired to plain `safe_mode`, on the theory that
+    /// over-rejecting inside a builtin module was the safe direction.  It is
+    /// not a direction that was available: `Agda/Primitive/Cubical.agda` is
+    /// `--safe` and carries six `COMPILE` pragmas, so the shipped prelude
+    /// itself failed, and with it every file whose import cone reaches it.
+    /// `translation::concrete_to_abstract::nice_decls` has the transcribed
+    /// upstream code and the argument for why one field is right for both.
     pub builtin_module_with_safe_postulates: bool,
     /// `optImportSorts`: insert `open import Agda.Primitive using (Set)` at
     /// the top of every file.
