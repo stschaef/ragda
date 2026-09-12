@@ -22,35 +22,56 @@
 //! | `checkRHS`'s `ordinaryRHS` / `noRHS` | [`check_rhs`] |
 //! | `checkRHS`'s `withRHS` / `rewriteEqnsRHS` | refused |
 //! | `checkWhere` | refused when the `where` block is non-empty |
-//! | `Coverage.hs` (via `compileClauses`) | **not ported** — [`is_trivially_covering`] refuses anything it cannot discharge without it |
-//! | `Termination/TermCheck.hs` | **ported**; run per *mutual block* by [`crate::rules::decl::check_termination`], not here |
-//! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`; the *coverage* half it wraps is the row above |
+//! | `Coverage.hs` (via `compileClauses`) | **runs** — [`crate::compiled_clause::compile_clauses`], from `compile_definition` below |
+//! | `Termination/TermCheck.hs` | **runs** — per *mutual block*, from [`crate::rules::decl::check_termination`], not here |
+//! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`, which now also runs the coverage half in the row above |
 //! | `checkInjectivity`, `autoInline`, `recordRHSToCopatterns`, `checkConfluenceOfClauses` | not ported; all are optimisations or `--rewriting`, none is a rejection |
 //! | `checkMacroType` | refused (a macro definition is refused outright) |
 //!
-//! # The soundness guard, stated as an invariant
+//! # The two soundness obligations, and how each is now discharged
 //!
 //! Landing a `Defn::Function` in the signature without a coverage checker and
 //! without a termination checker would be a wrong accept of exactly the kind
 //! `PORTING.md` and this project's history forbid: a partial or a looping
 //! function would typecheck.
 //!
-//! **There used to be two structural guards here and now there is one.**  The
-//! termination one has been replaced by the real check; see the section below.
-//! Coverage is still discharged structurally.
+//! **This module used to carry a structural stand-in for each, and now carries
+//! neither.**  Both real checks have landed, and — this is the part worth
+//! keeping in view — neither of them lives here, because neither is a property
+//! of a single definition:
 //!
-//! **Coverage.** [`is_trivially_covering`] accepts a definition only when it
-//! has exactly one clause whose checked, implicit-inserted internal patterns
-//! are all [`Pattern::VarP`].  A single all-variable clause matches every
-//! argument vector by construction, so it is covering whatever the argument
-//! types are, and no case tree has to be built to know it.  That includes the
-//! absurd-pattern case: `crate::rules::lhs` does not split on an absurd
-//! pattern, it binds a telescope slot named `()` and records the emptiness
-//! obligation, which `ensure_empty_type` then discharges — so `f ()` also
-//! arrives here as a single `VarP` and is covering exactly when the type is
-//! really empty.  Anything with a constructor, literal, dot or projection
-//! pattern in the *output*, or with more than one clause, is refused: those
-//! are precisely the shapes whose exhaustiveness is a real question.
+//! * coverage runs from `compile_definition`, at `compileClauses`' own call
+//!   site, which is where upstream puts it;
+//! * termination runs from `mutualChecks`, over a whole mutual block, which is
+//!   the only scope at which the question is even well posed.
+//!
+//! **Coverage — now a real check, not a guard.**  This module used to carry
+//! `is_trivially_covering`, a structural stand-in that accepted a definition
+//! only when it had exactly one clause whose checked, implicit-inserted
+//! internal patterns were all [`Pattern::VarP`], and refused everything else
+//! with [`TCErr::NotImplemented`].  [`crate::coverage`] has landed, so the
+//! stand-in is deleted and `compileClauses`' own call to `coverageCheck` runs
+//! instead, from [`crate::compiled_clause::compile_clauses`] — upstream's
+//! call site, reached from `compile_definition` at the bottom of
+//! [`check_fun_def_s`].
+//!
+//! The soundness property is unchanged and is now enforced by the checker's
+//! own three-way verdict rather than by a syntactic approximation: only
+//! `Coverage::Covered` proceeds, `Coverage::Incomplete` is
+//! [`crate::monad::base::TypeError::CoverageIssue`] (exit 42, the tag the 14
+//! `test/Fail` goldens carry), and `Coverage::CannotDecide` is
+//! [`TCErr::NotImplemented`] (exit 86).  The shapes the old guard accepted
+//! are still accepted — a single all-variable clause is covering by
+//! construction, and the checker agrees on it in one step — and the shapes it
+//! refused are now *decided* where the checker can decide them and refused
+//! with the same exit code where it cannot.
+//!
+//! The absurd-pattern case is worth restating because it is the one that
+//! looks like it changed and does not: [`crate::rules::lhs`] does not split
+//! on an absurd pattern, it binds a telescope slot named `()` and records the
+//! emptiness obligation, which `ensure_empty_type` discharges — so `f ()`
+//! still arrives as a single `VarP` and is covering exactly when the type is
+//! really empty.
 //!
 //! **Termination.**  There *was* a `calls_an_incomplete_function` here, which
 //! scanned the elaborated clause body for a call to a function whose own body
@@ -79,18 +100,30 @@
 //! code the guard used.  Over-rejection was the guard's direction and remains
 //! the checker's.
 //!
-//! # The order of the guard and the clauses is load-bearing
+//! # The order of the checks is load-bearing, and it is now upstream's
 //!
-//! Every clause is checked *first*, and only then is the coverage guard run.
-//! So a definition that is both ill-typed and outside the accepted subset —
-//! a multi-clause function whose first right-hand side does not typecheck, say
-//! — reports the **type error**, not the guard.  That is the right order twice
-//! over: it is what upstream does (`checkFunDefS` checks all the clauses
-//! before `compileClauses` ever runs), and it is what makes the guard cost
-//! almost nothing on the `Fail` corpus, where the interesting cases are
-//! ill-typed rather than non-covering.  Reversing it would replace a correct
-//! exit-42 rejection carrying the golden's `[ErrorName]` with an
-//! uninformative exit 86.
+//! Every clause is checked *first*, then — after `addConstant` — the coverage
+//! check, and then, once the whole mutual block is in the signature,
+//! `checkTermination_`.  So a definition that is both ill-typed and
+//! non-covering reports the **type error**, and one that is both non-covering
+//! and non-terminating reports `[CoverageIssue]`.  That is the right order
+//! twice over: it is what upstream does (`checkFunDefS` checks all the clauses
+//! before `compileClauses` ever runs, and `mutualChecks` runs
+//! `checkTermination_` after every member has landed), and it is what keeps
+//! the checks cheap on the `Fail` corpus, where the interesting cases are
+//! ill-typed rather than non-covering.
+//!
+//! # A workaround that this module no longer needs
+//!
+//! While termination was a *guard* here, it ran before the definition reached
+//! the signature and therefore before the coverage check — inverting
+//! upstream's reporting order, so that a recursive *and* non-covering function
+//! was reported as the guard's exit 86 where `agda` says `[CoverageIssue]`.
+//! The fix was to give [`crate::compiled_clause::report_incomplete_coverage`]
+//! the first word on the refusing path.
+//!
+//! The guard is gone and termination is a post-pass, so the orders agree by
+//! construction and the workaround has no path to it from this module.
 //!
 //! # Two rejections that used to be under-reported
 //!
@@ -350,14 +383,22 @@ fn check_fun_def_s(
         clauses.push(check_clause(tc, t, c, alias)?);
     }
 
-    // The coverage guard.  See the module header: this is what stands in for
-    // `compileClauses`' call to `Coverage.hs`, and it refuses rather than
-    // guesses.
-    is_trivially_covering(&clauses)?;
+    // The coverage guard used to be here — `is_trivially_covering(&clauses)?`,
+    // a structural stand-in that refused every definition with more than one
+    // clause or with a non-variable pattern.  `crate::coverage` has landed, so
+    // the stand-in is gone and the *real* check runs where upstream runs it:
+    // `compileClauses (Just (name, t)) cs`, below, after `addConstant`.  See
+    // [`crate::compiled_clause::compile_clauses`] for the three-way verdict
+    // ladder and why `CannotDecide` is still a refusal.
+    //
+    // Moving the check after `addConstant` is not a weakening.  It is where
+    // upstream puts it, and nothing is *accepted* in between: the definition
+    // is not usable until `funTerminates` is decided, and deciding it is
+    // `mutualChecks`' job, not this function's.
 
-    // There is no termination guard here any more.  It has been replaced by
-    // the real check, which is a *block*-level pass and therefore cannot live
-    // here: see `funTerminates` below and
+    // There is no termination guard here any more either.  It has been
+    // replaced by the real check, which is a *mutual-block* pass and so cannot
+    // live here at all: see `funTerminates` below and
     // [`crate::rules::decl::check_termination`].
 
     // `addConstant name =<< useTerPragma (defaultDefn ai name fullType lang defn)`.
@@ -454,7 +495,11 @@ fn check_fun_def_s(
     // `compile_definition` does not produce one and nothing in the port reads
     // it, so it stays `None`.
     if let Some(d) = tc.st.def_id(qid) {
-        crate::compiled_clause::compile_definition(tc, d)?;
+        crate::compiled_clause::compile_definition(
+            tc,
+            d,
+            crate::compiled_clause::CoverageCheck::Run,
+        )?;
     }
     Ok(())
 }
@@ -729,49 +774,6 @@ fn check_rhs(
     }
 }
 
-/* -------------------------------------------------------------------------- */
-/* The coverage guard                                                         */
-/* -------------------------------------------------------------------------- */
-
-/// Stands in for the coverage checker `compileClauses` would have run.
-///
-/// Returns `Ok(())` only when exhaustiveness is forced by the *shape* of the
-/// checked clauses rather than by an analysis: exactly one clause, every
-/// internal pattern a variable.  See the module header for why that is
-/// sufficient and why it also covers the absurd-pattern case.
-///
-/// # This is the line to delete when `crate::coverage` lands
-///
-/// Replacing this with a real `coverageCheck` call is the whole of what is
-/// needed to accept multi-clause and constructor-splitting definitions; every
-/// other part of this module already handles them.  Until then the refusal has
-/// to be here and not, say, a post-pass over the signature: a declaration-level
-/// guard cannot see which clauses a definition has, which is precisely the
-/// mistake the deleted CLI driver made.
-pub(crate) fn is_trivially_covering(clauses: &[Clause]) -> TCM<()> {
-    // `A.FunDef.clauses` is a `List1`, so the empty case cannot arise from the
-    // front end; `> 1` rather than `!= 1` says so without an assertion.
-    if clauses.len() > 1 {
-        return Err(TCErr::NotImplemented(
-            "function definition with more than one clause \
-             (needs TypeChecking/Coverage.hs; a multi-clause definition's exhaustiveness \
-              cannot be decided without it)",
-        ));
-    }
-    let Some(c) = clauses.first() else {
-        return crate::monad::base::impossible();
-    };
-    for p in c.named_pats.iter() {
-        if !matches!(p.thing.thing, Pattern::VarP(..)) {
-            return Err(TCErr::NotImplemented(
-                "function definition by pattern matching \
-                 (needs TypeChecking/Coverage.hs; a constructor, literal, dot or projection \
-                  pattern leaves exhaustiveness undecided)",
-            ));
-        }
-    }
-    Ok(())
-}
 
 /// Silence unused-import lints for names used only in doc links.
 #[allow(dead_code)]
@@ -1024,32 +1026,56 @@ data Nat : Set where
         }
     }
 
-    /// The coverage guard: more than one clause is refused, because nothing
-    /// here can decide exhaustiveness.
+    /// The coverage *check*, where the guard used to be: a definition that
+    /// splits on every constructor is covering, and is now **accepted**.
+    ///
+    /// `is_trivially_covering` refused this outright ("more than one
+    /// clause"), because nothing here could decide exhaustiveness.
+    /// [`crate::coverage`] can, and says `Covered`, so this is the test that
+    /// pins the *gain*: multi-clause pattern matching reaches the signature.
     #[test]
-    fn a_multi_clause_definition_is_refused() {
-        let s = refusal(&format!(
+    fn a_covering_multi_clause_definition_is_accepted() {
+        let (st, r) = check(&format!(
             "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\nf (suc n) = n\n"
         ));
-        assert!(s.contains("more than one clause"), "{s}");
+        assert!(r.is_ok(), "a covering split must be accepted: {r:?}");
+        match defn_of(&st, "f") {
+            Some(Defn::Function(f)) => {
+                assert_eq!(f.clauses.len(), 2);
+                assert!(
+                    f.compiled.is_some(),
+                    "an accepted definition must have a case tree"
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
     }
 
-    /// The coverage guard again: a single *constructor* clause is not
-    /// covering and must not be mistaken for one.
+    /// The headline rejection: a single *constructor* clause is not covering,
+    /// and the verdict is upstream's own — `[CoverageIssue]`, exit 42 — not
+    /// the exit 86 the structural guard used to give.
     #[test]
-    fn a_single_constructor_clause_is_refused() {
-        let s = refusal(&format!(
+    fn a_single_constructor_clause_is_a_coverage_issue() {
+        let (_, r) = check(&format!(
             "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\n"
         ));
-        assert!(s.contains("pattern matching"), "{s}");
+        match r {
+            Err(TCErr::TypeError(d)) if matches!(d.kind, crate::monad::base::TypeError::CoverageIssue(_)) => {}
+            other => panic!("expected CoverageIssue, got {other:?}"),
+        }
     }
 
-    /// Nothing partial reaches the signature: a definition whose clause is
-    /// refused leaves no `Defn::Function` with clauses behind.
+    /// Nothing partial reaches the signature: a definition whose coverage
+    /// check fails leaves no `Defn::Function` with clauses behind.
+    ///
+    /// The coverage check runs *after* `addConstant`, which is where upstream
+    /// runs it, so this is the test that the write is undone — `check` goes
+    /// through `rules::decl`'s `undo_on_error`, which rolls the journal back
+    /// and re-raises.
     #[test]
     fn a_refused_definition_lands_nothing() {
         let (st, r) = check(&format!(
-            "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\nf (suc n) = n\n"
+            "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\n"
         ));
         assert!(r.is_err());
         match defn_of(&st, "f") {

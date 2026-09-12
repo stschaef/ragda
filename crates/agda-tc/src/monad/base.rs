@@ -273,7 +273,34 @@ pub enum TypeError {
     ShouldBePi(Persistent<Type>),
     /// `ShouldBeASort`.
     ShouldBeASort(Persistent<Type>),
-    /// `NotInScope` and friends, kept as a name for now.
+    /// **Not an upstream constructor, and never to be vetted.**
+    ///
+    /// Raised by `rules::term::no_such_def` when the scope checker resolved a
+    /// name but the signature has no `Definition` for it.  Upstream that is
+    /// unreachable — `getConstInfo` on a scope-resolved `QName` always
+    /// succeeds, because `Imports.getInterface` has type-checked the module
+    /// the name came from and merged its signature.  Here it is reachable, and
+    /// overwhelmingly for one reason: `agda-cli::imports` *scope*-checks an
+    /// imported module and never type-checks it, so every name a file gets
+    /// from `open import Common.Level` (and friends) has a scope entry and no
+    /// definition.  A census of `~/agda/test/Succeed` put **322 of 1994 files**
+    /// on this one raise site, the single largest first blocker in the corpus.
+    ///
+    /// The name is also wrong twice over: upstream's `NoSuchName` is a
+    /// constructor of `Implicit.hs`'s `ImplicitArgumentInsertion` (an internal
+    /// result type meaning "bad named argument", reported as
+    /// [`TypeError::WrongHidingInLHS`]-ish `WrongHidingInLHS`), not a
+    /// `TypeError` at all, and **no `.err` file in all 1850 `test/Fail` cases
+    /// contains `[NoSuchName]`**.  So printing the tag is a guaranteed
+    /// mismatch, exactly as it is for [`TypeError::GenericError`].
+    ///
+    /// It stays a `TypeError` rather than becoming a
+    /// [`TCErr::NotImplemented`] only because four call sites
+    /// (`constraints.rs`, `rules/lhs/unify.rs`, `rules/data.rs`,
+    /// `rules/def.rs`) catch `TCErr::TypeError` specifically, so the change
+    /// would alter which failures are recoverable — a soundness-relevant
+    /// change that wants its own measurement.  `agda-cli` special-cases it in
+    /// the exit-86 line instead, so a census names the real gap.
     NoSuchName(QNameId),
     /// `UnsolvedMetaVariables`.
     UnsolvedMetas(Box<[MetaId]>),
@@ -299,6 +326,25 @@ pub enum TypeError {
     NotStrictlyPositive(QNameId),
     /// `RecursiveRecordNeedsInductivity`.  Also an `errorWarnings` member.
     RecursiveRecordNeedsInductivity(QNameId),
+    /// `CoverageIssue`.
+    ///
+    /// Raised by `CompiledClause/Compile.hs`'s `compileClauses` when
+    /// `Coverage.hs`'s `coverageCheck` reports missing cases, i.e. the
+    /// clauses leave some argument vector unmatched.
+    ///
+    /// Upstream this is a `Warning` too, but — exactly like
+    /// [`TypeError::NotStrictlyPositive`] above — it is a member of
+    /// `errorWarnings` (`Interaction/Options/Warnings.hs`), so `agda` exits
+    /// 42 on it and the 14 `test/Fail` goldens that name it carry
+    /// `error: [CoverageIssue]`.  The port has no fatal-warning channel out
+    /// of `agda-tc`, so it is a `TypeError` here — same verdict, same tag.
+    ///
+    /// Raised for `coverage::Coverage::Incomplete` and for nothing else.  A
+    /// `coverage::Coverage::CannotDecide` becomes [`TCErr::NotImplemented`]
+    /// instead: "this port could not check it" is not "your program is
+    /// wrong", and reporting the second for the first would be inventing a
+    /// rejection.
+    CoverageIssue(QNameId),
 
     /* ---------------------------------------------------------------- */
     /* Modality: Rules/Term.hs's usability guards                        */
@@ -339,6 +385,115 @@ pub enum TypeError {
     WrongCohesionInLambda,
     /// `WrongPolarityInLambda` (`Monad/Base.hs:5746`).
     WrongPolarityInLambda,
+
+    /* ---------------------------------------------------------------- */
+    /* Hiding: Rules/Term.hs and Rules/Application.hs                    */
+    /* ---------------------------------------------------------------- */
+    //
+    // The same reasoning as the modality block above: all three were
+    // [`TypeError::GenericError`]s, `agda-cli` refuses to tag a
+    // `GenericError`, and each has goldens in `test/Fail` that name it.  The
+    // payloads upstream carries (`Type`, and for `WrongNamedArgument` the
+    // offending `NamedArg A.Expr` plus the names the function does accept)
+    // exist only to be printed, and `agda-cli::typecheck::type_error_message`
+    // renders an empty body for every constructor until the `Pretty`
+    // instances land, so carrying them would retain abstract syntax that
+    // nothing reads.
+    /// `WrongHidingInLambda Type` (`Monad/Base.hs:5729`).
+    ///
+    /// `Rules/Term.hs:660` (`useTargetType`, the binder's hiding disagrees
+    /// with the target's domain) and `Rules/Term.hs:857`/`881`
+    /// (`insertHiddenLambdas`/`checkAbsurdLambda`, a hidden lambda against a
+    /// visible domain).  Golden: `test/Fail/WrongHidingInLambda`.
+    WrongHidingInLambda,
+    /// `WrongHidingInApplication Type` (`Monad/Base.hs:5731`).
+    ///
+    /// `Rules/Application.hs:691`: `checkArgumentsE` has a function type left
+    /// but of the wrong hiding, **and inserted no implicit arguments on the
+    /// way there**.  If it did insert some, upstream reports
+    /// [`TypeError::WrongNamedArgument`] instead — the split is on
+    /// `List1.ifNull xs`, where `xs` is the names of the implicits
+    /// `implicitCheckedArgs` inserted (`Implicit.hs:140` names every one of
+    /// them, so "no names" means "no insertions").
+    WrongHidingInApplication,
+    /// `WrongNamedArgument (NamedArg A.Expr) (List1 NamedName)`
+    /// (`Monad/Base.hs:5735`).
+    ///
+    /// `Rules/Application.hs:684`/`693`: implicits *were* inserted looking for
+    /// the argument's name and the name was not among them.
+    WrongNamedArgument,
+    /// `CannotApply A.Expr Type` (`Monad/Base.hs:5771`).
+    ///
+    /// `Rules/Application.hs:678`/`681`, upstream's `shouldBePi`: the
+    /// argument loop ran out of function types.  **This is not
+    /// [`TypeError::ShouldBePi`]**, which is what the port used to raise here
+    /// — `ShouldBePi` is `insertHiddenLambdas`' and `isType`'s error, and no
+    /// `test/Fail` golden pairs it with a `checkArgumentsE` failure.  Measured
+    /// on the corpus, the port printed `[ShouldBePi]` for four cases whose
+    /// goldens say `[CannotApply]` (`Issue799`), `[WrongNamedArgument]`
+    /// (`Issue949`), `[CannotApply]` again (`Issue1967`) and
+    /// `[CannotEliminateWithPattern]` (`Issue8112a`).
+    CannotApply,
+    /// `WrongHidingInLHS` (`Monad/Base.hs:5726`).
+    ///
+    /// Upstream raises it from three places, and `rules::lhs` has one call
+    /// site for each: `Rules/LHS/Implicit.hs:102` (`insertImplicitPatterns`
+    /// gets `BadImplicits`), `Rules/LHS/ProblemRest.hs:126`
+    /// (`unless (sameHiding p a)`), and `Rules/LHS.hs:244`
+    /// (`updateProblemEqs`' constructor-argument hiding check).
+    WrongHidingInLHS,
+
+    /* ---------------------------------------------------------------- */
+    /* Rules/LHS.hs                                                      */
+    /* ---------------------------------------------------------------- */
+    /// `WrongNumberOfConstructorArguments QName Nat Nat`
+    /// (`Monad/Base.hs:5759`).
+    ///
+    /// `Rules/LHS.hs:245`/`247`, `updateProblemEqs`' `checkArgs`.  The two
+    /// counts are dropped for the reason given above the hiding block: they
+    /// are message material and the message is empty.
+    WrongNumberOfConstructorArguments(QNameId),
+    /// `ConstructorPatternInWrongDatatype QName QName`
+    /// (`Monad/Base.hs:5716`).
+    ///
+    /// `Rules/LHS.hs:1968`'s `wrongDatatype`, reached from `tryCon` when the
+    /// candidate constructor is not one of the eliminated datatype's.  **Only**
+    /// that: `disambiguate_constructor` discards a candidate for three further
+    /// reasons that are port gaps rather than user errors (no `Definition` in
+    /// the signature, a `Defn` that is not a `Constructor`, a failing
+    /// `piApply`), and reporting this constructor for one of those would be a
+    /// confident wrong answer.  The raise site tracks which.
+    ConstructorPatternInWrongDatatype(QNameId, QNameId),
+    /// `SplitOnIrrelevant (Dom Type)` (`Monad/Base.hs:5777`).
+    ///
+    /// `Rules/LHS.hs:1310` (`splitLit`) and `:1363` (`splitCon`), both
+    /// `unless (usableRelevance info) $ addContext delta1 $ softTypeError $
+    /// SplitOnIrrelevant dom`, and `rules::lhs` has one call site for each.
+    /// Ten `test/Fail` goldens name it; nine of them are behind the
+    /// `--experimental-irrelevance` option gate, so only
+    /// `IrrelevantRecordMatching` reaches the raise site today.
+    SplitOnIrrelevant,
+
+    /* ---------------------------------------------------------------- */
+    /* Rules/Term.hs                                                     */
+    /* ---------------------------------------------------------------- */
+    /// `InvalidDottedExpression` (`Monad/Base.hs:5720`).
+    ///
+    /// `Rules/Term.hs:1596`, `checkExpr'`'s `A.Dot{}` arm.  The scope
+    /// checker's two sites (`ConcreteToAbstract.hs:753`/`1046`) already reach
+    /// `agda-cli` through `ScopeError` and are correctly tagged; this is the
+    /// type-checker's.  `test/Fail/Issue8119` is the golden it unblocks.
+    InvalidDottedExpression,
+
+    /* ---------------------------------------------------------------- */
+    /* Rules/Record.hs                                                   */
+    /* ---------------------------------------------------------------- */
+    /// `EtaPragmaVsNoEtaEquality` (`Monad/Base.hs:5769`).
+    ///
+    /// `Rules/Record.hs:203`: an `ETA_EQUALITY` pragma on a record that also
+    /// carries a `no-eta-equality` directive.  Golden:
+    /// `test/Fail/EtaPragmaVsNoEtaEquality`.
+    EtaPragmaVsNoEtaEquality,
 
     /* ---------------------------------------------------------------- */
     /* Rules/Data.hs                                                     */

@@ -407,11 +407,11 @@ fn record_eta(
 
     let out = match force_eta {
         ForceRecordEta::YesForceRecordEta => match eta {
+            // `Rules/Record.hs:203`:
+            // `Just (NoEta _) -> typeError $ EtaPragmaVsNoEtaEquality`.
             Some(HasEta::NoEta(_)) => {
-                return generic_error(
-                    tc,
-                    "The ETA_EQUALITY pragma conflicts with the no-eta-equality directive",
-                )
+                use crate::monad::base::TypeError;
+                return crate::rules::type_error(tc, TypeError::EtaPragmaVsNoEtaEquality);
             }
             _ => EtaEquality::Specified(true),
         },

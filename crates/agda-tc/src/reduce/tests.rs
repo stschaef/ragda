@@ -215,7 +215,7 @@ impl Fix {
     /// Compile a definition's clauses and install the case tree.
     fn compile(&mut self, d: crate::monad::state::DefId) {
         let mut tc = Tc::new(&mut self.st);
-        crate::compiled_clause::compile_definition(&mut tc, d)
+        crate::compiled_clause::compile_definition(&mut tc, d, crate::compiled_clause::CoverageCheck::Skip)
             .expect("compilation")
             .expect("a tree");
     }
@@ -1305,7 +1305,7 @@ fn compiling_two_boolean_clauses_makes_a_two_branch_case() {
         f.clause(vec![f.pc(f_, vec![])], Some(tt)),
     ];
     let mut tc = Tc::new(&mut f.st);
-    let tree = compile_clauses(&mut tc, &cs).expect("compile");
+    let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
     match tree {
         CompiledClauses::Case(arg, bs) => {
             assert_eq!(arg.thing, 0);
@@ -1326,7 +1326,7 @@ fn an_absurd_clause_compiles_to_fail() {
     let (t_, _) = bools(&mut f);
     let cs = vec![f.clause(vec![f.pc(t_, vec![])], None)];
     let mut tc = Tc::new(&mut f.st);
-    let tree = compile_clauses(&mut tc, &cs).expect("compile");
+    let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
     match tree {
         CompiledClauses::Case(_, bs) => {
             let (_, wa) = &bs.con_branches[0];

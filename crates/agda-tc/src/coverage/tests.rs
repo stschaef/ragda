@@ -1,10 +1,12 @@
 //! End-to-end tests for the coverage checker, over hand-built signatures.
 //!
-//! `rules/decl.rs` does not run `mutualChecks` and `agda-cli` does not call
-//! `rules::decl`, so there is no path from a source file to a coverage check
-//! today.  These build the `Definition`s and `Clause`s directly, which runs
-//! the real pipeline — `match`, `split'`, `computeNeighbourhood`, the
-//! unifier — and is the same instrument `positivity/check/tests.rs` uses.
+//! `compile_clauses` now calls `coverage_check` on every function definition,
+//! so there *is* a path from a source file to a coverage check — but it runs
+//! only on the fragment `rules/lhs.rs` elaborates, which is far narrower than
+//! what this module decides.  These tests build the `Definition`s and
+//! `Clause`s directly, which runs the real pipeline — `match`, `split'`,
+//! `computeNeighbourhood`, the unifier — over shapes the front end cannot yet
+//! hand it, and is the same instrument `positivity/check/tests.rs` uses.
 //!
 //! # The order of the tests
 //!
@@ -363,10 +365,11 @@ impl Fix {
 /// **never** reported covered.
 ///
 /// This is what upstream's whole `CoverageIssue` family of `test/Fail` cases
-/// asserts.  None of them can be run through the binary yet (nothing calls
-/// coverage), so the assertion is made on a hand-built signature instead;
-/// `upstream_incomplete_pattern_matching` below is a direct transcription of
-/// one of them.
+/// asserts.  Most of them still cannot be run through the binary — they are
+/// blocked in `rules/lhs.rs`, in `rules/decl.rs`'s parameterised modules, or
+/// by the termination stand-in, not here — so the assertion is made on a
+/// hand-built signature as well; `upstream_incomplete_pattern_matching` below
+/// is a direct transcription of one of them.
 #[test]
 fn a_missing_constructor_is_not_covered() {
     let mut f = fix();
