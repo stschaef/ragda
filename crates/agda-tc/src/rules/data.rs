@@ -282,49 +282,10 @@ pub(crate) fn add_definition(
     });
 }
 
-/// One warning per data/record type recording the checks that did not run.
-///
-/// See the module header: *silently* not running a check is what the porting
-/// rules forbid, not the not-running itself.
-///
-/// # Positivity is no longer in this warning, termination still is
-///
-/// This used to name both.  `Rules/Decl.hs`'s `mutualChecks` is now wired
-/// ([`crate::rules::decl::check_positivity`]) and the positivity checker
-/// genuinely runs for every data and record type that reaches the signature,
-/// answering `StrictlyPositive` or raising.  A name it *cannot* decide gets
-/// [`TCErr::NotImplemented`](crate::monad::base::TCErr::NotImplemented) from
-/// there, not silence, so there is no case left in which dropping the
-/// positivity half of this sentence would hide an unrun check.
-///
-/// `checkTermination_` is a different matter: `Termination/TermCheck.hs` needs
-/// `Rules/LHS.hs` and is not ported, so it has **not** run, and saying so is
-/// the whole point of this warning.  Do not delete it until it has a caller.
-///
-/// `pc` is still read, and still suppresses the warning, because a
-/// `NO_POSITIVITY_CHECK` block is one the user has already been told is
-/// unchecked.
-pub(crate) fn warn_checks_not_run(
-    tc: &mut Tc<'_>,
-    name: &a::name::QName,
-    pc: PositivityCheck,
-    what: &str,
-) {
-    if pc == PositivityCheck::NoPositivityCheck {
-        // The user asked for the positivity check not to run.
-        return;
-    }
-    let range = tc.env.cold.range;
-    tc.st.warn(TCWarning {
-        range,
-        message: format!(
-            "the termination checker has not run for the {what} {name} \
-             (Termination/TermCheck.hs is not ported); its positivity has been \
-             checked"
-        )
-        .into(),
-    });
-}
+// `warn_checks_not_run` was here.  It emitted one warning per data and record
+// type saying the termination checker had not run.  It has run since
+// `rules::decl::check_termination` was wired, so the warning is gone: see that
+// function for the verdict ladder that replaced it.
 
 /// `propToType`: `Prop l` becomes `Type l`, everything else is unchanged.
 pub(crate) fn prop_to_type(tc: &mut Tc<'_>, s: SortId) -> SortId {
@@ -368,7 +329,12 @@ fn check_data_def_go(
     qid: QNameId,
     i: &DefInfo,
     name: &a::name::QName,
-    pc: PositivityCheck,
+    // `NO_POSITIVITY_CHECK` is read by `decl::mutual_checks`, which runs both
+    // the positivity and the termination check for the whole block; nothing
+    // per-definition consumes it any more (it used to gate the
+    // `warn_checks_not_run` warning).  Kept in the signature because it is
+    // part of `checkDataDef`s parameters upstream.
+    _pc: PositivityCheck,
     uc: UniverseCheck,
     params: &a::DataDefParams,
     cs: &[a::Constructor],
@@ -494,7 +460,7 @@ fn check_data_def_go(
     tc.st
         .patch_defn(did, DefnPatch::DataCons(cons.into_boxed_slice()));
 
-    warn_checks_not_run(tc, name, pc, "data type");
+
     Ok(())
 }
 

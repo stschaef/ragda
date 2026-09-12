@@ -150,6 +150,8 @@ use crate::monad::state::{
 use crate::positivity::graph::OccGraph;
 use crate::positivity::occurrence::{Node, Occurrence};
 use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
+use crate::termination::term_check::TerminationCheckMode;
+use crate::termination::{BlockVerdict, TerminationPolicy, term_mutual};
 use crate::rules::{modality, term, type_error};
 use crate::syntax_internal::{Blocker, QNameId, Type};
 
@@ -198,11 +200,46 @@ pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         // end did not wrap.  Make it true instead: a definition with no
         // enclosing block gets a block of its own, and the checks run on it.
         a::Declaration::DataDef(dd) if tc.env.cold.mutual_block.is_none() => {
-            check_mutual_block(tc, dd.positivity_check, std::slice::from_ref(d))
+            check_mutual_block(
+                tc,
+                dd.positivity_check,
+                TerminationCheckMode::Check,
+                std::slice::from_ref(d),
+            )
         }
         a::Declaration::RecDef(r) if tc.env.cold.mutual_block.is_none() => {
-            check_mutual_block(tc, r.positivity_check, std::slice::from_ref(d))
+            check_mutual_block(
+                tc,
+                r.positivity_check,
+                TerminationCheckMode::Check,
+                std::slice::from_ref(d),
+            )
         }
+        // `A.FunDef` is `impossible` upstream for the same reason, and it needs
+        // the same treatment — but for [`check_termination`] rather than for
+        // the positivity check.
+        //
+        // **This arm is load-bearing for soundness, not tidiness.**
+        // `rules::def` lands a function with `funTerminates = None` and relies
+        // on `mutual_checks` to decide it.  Without this arm an unwrapped
+        // `A.FunDef` would take the `_` arm below, never reach
+        // `mutual_checks`, and end up in the signature with its termination
+        // neither checked nor claimed — which is exactly the shape
+        // `rules::def`'s old guard existed to prevent.
+        //
+        // `NO_POSITIVITY_CHECK` has no meaning for a function
+        // (`data_or_record` is `None` for one), so the permissive value is
+        // passed.  `TerminationCheckMode::Check` likewise: `TERMINATING` and
+        // `NON_TERMINATING` live on `MutualInfo`, which a bare `A.FunDef` does
+        // not have, and the nicifier puts a pragma-carrying definition in an
+        // `A.Mutual` — so a `FunDef` that reaches *this* arm carries no
+        // pragma, and running the check is the right default.
+        a::Declaration::FunDef(_) if tc.env.cold.mutual_block.is_none() => check_mutual_block(
+            tc,
+            common::PositivityCheck::YesPositivityCheck,
+            TerminationCheckMode::Check,
+            std::slice::from_ref(d),
+        ),
 
         _ => in_declaration(tc, |tc| check_decl_body(tc, d)),
     }
@@ -465,19 +502,48 @@ fn undo_on_error<T>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> TCM<T>) -> T
 /// is upstream's order: the block's metas are given their last chance to be
 /// solved before the positivity checker looks at the types.
 pub fn check_mutual(tc: &mut Tc<'_>, m: &a::decl::Mutual) -> TCM<()> {
-    check_mutual_block(tc, m.info.positivity_check, m.decls.as_slice())
+    check_mutual_block(
+        tc,
+        m.info.positivity_check,
+        termination_mode(&m.info.termination_check),
+        m.decls.as_slice(),
+    )
+}
+
+/// `Info.mutualTerminationCheck mi`, as the three-way flag
+/// [`crate::termination::term_check`] takes.
+///
+/// The grouping is `termMutual`'s own:
+///
+/// ```haskell
+/// if (Info.mutualTerminationCheck i `elem` [ NoTerminationCheck, Terminating ]) …
+/// else if (Info.mutualTerminationCheck i == NonTerminating) …
+/// ```
+///
+/// `TerminationMeasure` is neither, so it runs the check — which is upstream's
+/// behaviour, since `TermCheck` never reads the measure.
+fn termination_mode(t: &common::TerminationCheck<a::name::Name>) -> TerminationCheckMode {
+    match t {
+        common::TerminationCheck::NoTerminationCheck
+        | common::TerminationCheck::Terminating => TerminationCheckMode::SkipAsTerminating,
+        common::TerminationCheck::NonTerminating => TerminationCheckMode::SkipAsNonTerminating,
+        common::TerminationCheck::TerminationCheck
+        | common::TerminationCheck::TerminationMeasure(..) => TerminationCheckMode::Check,
+    }
 }
 
 /// The body of [`check_mutual`], shared with the synthesised singleton block
-/// that [`check_decl`] wraps an unwrapped `A.DataDef`/`A.RecDef` in.
+/// that [`check_decl`] wraps an unwrapped `A.DataDef`/`A.RecDef`/`A.FunDef` in.
 ///
 /// `pc` is `Info.mutualPositivityCheck mi` — the `NO_POSITIVITY_CHECK` pragma
 /// of the block.  The nicifier has already folded each member's own pragma
 /// into it (`combine_positivity_checks`), which is why one flag suffices here
-/// where upstream reads `dataPositivityCheck` per definition.
+/// where upstream reads `dataPositivityCheck` per definition.  `tcheck` is
+/// `Info.mutualTerminationCheck mi`, folded the same way.
 fn check_mutual_block(
     tc: &mut Tc<'_>,
     pc: common::PositivityCheck,
+    tcheck: TerminationCheckMode,
     ds: &[a::Declaration],
 ) -> TCM<()> {
     // `inMutualBlock`: "Don't create a new mutual block if we're already
@@ -503,7 +569,7 @@ fn check_mutual_block(
     })?;
 
     // `whenJust finalChecks \ theMutualChecks -> ... theMutualChecks`.
-    mutual_checks(tc, pc, block)
+    mutual_checks(tc, pc, tcheck, block)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -529,7 +595,7 @@ fn check_mutual_block(
 /// | upstream | here |
 /// |---|---|
 /// | `checkPositivity_` | [`check_positivity`] — **runs** |
-/// | `checkTermination_` | **does not run**: needs `Termination/TermCheck.hs`, which needs `Rules/LHS.hs` |
+/// | `checkTermination_` | [`check_termination`] — **runs** |
 /// | `instantiateDefinitionType` | not needed; see below |
 /// | `revisitRecordPatternTranslation` | needs `translateCompiledClauses` |
 /// | `checkIApplyConfluence_` | needs the cubical `--confluence` machinery |
@@ -542,36 +608,36 @@ fn check_mutual_block(
 /// clauses that this port does not produce.  Not running them is a loss of
 /// completeness, never of soundness.
 ///
-/// `checkTermination_` is the one that is not in that class, and it is
-/// **not** faked.  The warning
-/// [`rules::data::warn_checks_not_run`](crate::rules::data::warn_checks_not_run)
-/// emits for every data and record type is left in place, narrowed to name
-/// termination alone now that positivity does run.
+/// # Where the termination obligation is discharged
 ///
-/// # Where the termination obligation is discharged now that `Rules/Def.hs` has landed
+/// On this line, which is where two earlier revisions of this comment said it
+/// would have to end up.
 ///
-/// This comment used to say that nothing in the wave could define a recursive
-/// function, because `A.FunDef` was [`TCErr::NotImplemented`], and that the
-/// day `Rules/Def.hs` landed *this* line would have to gain
-/// `checkTermination_`.  `Rules/Def.hs` has landed
-/// ([`crate::rules::def`]) and `Agda.Termination.TermCheck` still has not, so
-/// the obligation was discharged the other way that sentence allowed: **by
-/// refusing**, and per definition rather than per block.
+/// The first said nothing in the wave could define a recursive function.  The
+/// second, once `Rules/Def.hs` landed, said the obligation had been discharged
+/// *by refusing*: `def::calls_an_incomplete_function` rejected any definition
+/// whose body called a function that was not yet complete, which made the call
+/// graph over accepted functions acyclic by construction.  Sound, but it
+/// refused **every recursive function**.
 ///
-/// [`def::calls_an_incomplete_function`](crate::rules::def::calls_an_incomplete_function)
-/// runs before any `Defn::Function` is added to the signature and rejects the
-/// definition outright — `NotImplemented`, exit 86 — unless its body calls
-/// nothing whose own body was still unchecked.  That makes the call graph
-/// restricted to the functions this port accepts acyclic by construction, so
-/// there is still nothing in the signature whose termination has been *wrongly
-/// assumed*; what has changed is that the guard is now load-bearing rather
-/// than vacuous.
+/// `Agda.Termination.TermCheck` is now ported
+/// ([`crate::termination::term_check`]), so [`check_termination`] runs the real
+/// size-change analysis for the block and `rules::def`'s guard is gone.  Three
+/// consequences, and the third is the one to keep in view:
 ///
-/// The block-level `checkTermination_` is therefore still missing, and this is
-/// still the line it belongs on.  Wiring it here is what would let
-/// [`crate::rules::def`] drop its guard and start accepting genuinely
-/// recursive functions; until then the guard is what stands between the
-/// elaborator and a wrong accept.
+/// 1. A recursive function can now be *accepted*, for the reason Agda accepts
+///    it: a decreasing argument.
+/// 2. `FunctionData::terminates` is the checker's verdict rather than a
+///    blanket `Some(true)`; `rules::def` lands a function with `None` ("not
+///    yet analysed") and this pass writes the answer.
+/// 3. A function the checker **cannot decide** is still refused — see
+///    [`check_termination`]'s ladder.  The guard over-rejected, which is the
+///    safe direction; replacing it with anything that under-rejects would have
+///    been strictly worse than leaving it in place.
+///
+/// The order is upstream's: positivity first, then termination.  It has to be,
+/// because the coinductive-constructor arm of the call extraction reads
+/// `recMutual`, and `checkPositivity_`'s `setMutual` is what writes it.
 ///
 /// `instantiateDefinitionType` instantiates the metas in each definition's
 /// type before the analysis.  [`check_solved`] has already run for this block
@@ -581,6 +647,7 @@ fn check_mutual_block(
 fn mutual_checks(
     tc: &mut Tc<'_>,
     pc: common::PositivityCheck,
+    tcheck: TerminationCheckMode,
     block: MutualId,
 ) -> TCM<()> {
     // `(blockId, ) . mutualNames <$> lookupMutualBlock blockId`.
@@ -594,7 +661,87 @@ fn mutual_checks(
     // the *first* rejection the textually first one, deterministically.
     names.sort_unstable();
 
-    check_positivity(tc, pc, &names)
+    check_positivity(tc, pc, &names)?;
+
+    // `localTC (set eMutualBlock (Just mid)) $ checkTermination_ d`.  The
+    // block is already the environment's here, so there is nothing to set.
+    check_termination(tc, tcheck, block)
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkTermination_                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// `checkTermination_ d` → `Termination.TermCheck.termDecl`.
+///
+/// ```haskell
+/// checkTermination_ d = Bench.billTo [Bench.Termination] $ do
+///   -- If there are some termination errors, we throw a warning.
+///   termErrs <- termDecl d
+///   unless (null termErrs) $ warning $ TerminationIssue termErrs
+/// ```
+///
+/// Upstream's `termDecl` walks the *abstract* declaration to collect the names
+/// the user wrote, purely for error reporting, and then calls `termMutual`,
+/// which takes the real name set from the mutual block.  This port calls
+/// [`term_mutual`](crate::termination::term_mutual) with an empty `names0`, so
+/// it uses the block's own names — the same set, minus the cosmetic
+/// distinction between user-written and compiler-generated names in the
+/// message.  `checkDecl` no longer has the `A.Declaration` by the time
+/// `mutual_checks` runs, and re-deriving it to improve a message body that
+/// `agda-cli` prints as empty would be work for nothing.
+///
+/// # The verdict ladder
+///
+/// The same shape as [`check_positivity`]'s, deliberately:
+///
+/// * [`BlockVerdict::Terminates`] — the only pass.
+/// * [`BlockVerdict::TerminatesNot`] — upstream's `TerminationIssue` warning,
+///   which is in `errorWarnings`, so `agda` exits 42 and the golden carries
+///   `error: [TerminationIssue]`.  Raised here as
+///   [`TypeError::TerminationIssue`]: same verdict, same tag.
+/// * [`BlockVerdict::CannotDecide`] — **the extraction could not see the whole
+///   program**, which is not a pass.  [`TCErr::NotImplemented`], exit 86, "we
+///   did not check this", rather than exit 42, "your program is wrong".  This
+///   is not reachable from a call graph that is merely hard: a comparison that
+///   runs out of depth answers `Order::Unknown`, which rejects.  It means a
+///   missing call or an option that cannot be read here.
+/// * [`BlockVerdict::NotChecked`] — `NO_TERMINATION_CHECK`, `TERMINATING` or
+///   `--no-termination-check`.  The user has taken responsibility.  Note that
+///   this is *not* `accepts()`; see `term_check`'s test of that name.
+///
+/// # What is not wired, and why it is a completeness gap rather than a hole
+///
+/// `PragmaOptions` does not reach `agda-tc` at all, so this passes
+/// [`TerminationPolicy::from_dialect`]'s defaults: the check is on,
+/// guardedness is off, `--without-K` and `--sized-types` are off, and the
+/// cut-off is upstream's `CutOff 2`.  Three of those are the *conservative*
+/// value — guardedness off makes the checker demand structural descent, and a
+/// cut-off of 2 collapses more orders to `Unknown` — and the fourth,
+/// `--without-K`, is closed by construction: `term_mutual` answers
+/// `CannotDecide` if it is ever set rather than running an analysis that would
+/// find descent Agda does not.  See `termination::term_check`'s module header,
+/// rule 3.
+fn check_termination(
+    tc: &mut Tc<'_>,
+    tcheck: TerminationCheckMode,
+    block: MutualId,
+) -> TCM<()> {
+    let policy = TerminationPolicy::from_dialect(tc.st.policy());
+    match term_mutual(tc, policy, tcheck, &[], block) {
+        BlockVerdict::Terminates | BlockVerdict::NotChecked => Ok(()),
+        BlockVerdict::TerminatesNot(errs) => {
+            let functions: Vec<QNameId> = errs
+                .iter()
+                .flat_map(|e| e.functions.iter().copied())
+                .collect();
+            type_error(tc, TypeError::TerminationIssue(functions.into_boxed_slice()))
+        }
+        BlockVerdict::CannotDecide(..) => Err(TCErr::NotImplemented(
+            "the termination checker could not extract the whole call graph \
+             (Termination/TermCheck.hs); see term_check::Incompleteness",
+        )),
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1545,16 +1692,19 @@ mod tests {
         );
     }
 
-    /// `data.rs`/`record.rs` emit one warning per definition naming the checks
-    /// that did not run.  The wiring must not swallow it.
+    /// The inverse of the test this replaces.
     ///
-    /// It now names **termination only**: `mutual_checks` runs the positivity
-    /// checker, so the positivity half of the old sentence was dropped — but
-    /// only because that check genuinely runs and genuinely answers.  A name
-    /// it cannot decide is [`TCErr::NotImplemented`], not a silent pass; see
-    /// [`check_positivity`].
+    /// `data.rs`/`record.rs` used to emit one warning per definition saying
+    /// the termination checker had not run, and a test here asserted the
+    /// wiring did not swallow it.  [`check_termination`] is now that check's
+    /// caller, so the warning is gone and the assertion is reversed: nothing
+    /// may claim termination went unchecked.
+    ///
+    /// Deleting the old test rather than reversing it would have left no
+    /// evidence either way, which is the failure mode the old test existed to
+    /// prevent.
     #[test]
-    fn the_unrun_termination_check_is_still_warned_about() {
+    fn nothing_claims_the_termination_check_did_not_run() {
         let (st, _ds) = accepts(
             "module M where\n\
              data Nat : Set where\n\
@@ -1562,8 +1712,65 @@ mod tests {
         );
         let ws: Vec<&str> = st.warnings().iter().map(|w| &*w.message).collect();
         assert!(
-            ws.iter().any(|w| w.contains("termination")),
-            "the `checks did not run` warning was lost: {ws:?}"
+            !ws.iter().any(|w| w.contains("termination")),
+            "a warning still says the termination checker has not run: {ws:?}"
+        );
+    }
+
+    /// Termination runs on real source, and a recursive function with no
+    /// descent is rejected as a `TerminationIssue` — exit 42 with the tag the
+    /// goldens carry, not exit 86.
+    ///
+    /// This is the end-to-end evidence that the pass is wired: parser, scope
+    /// checker, `rules::def`, `mutual_checks`, `term_mutual`.
+    #[test]
+    fn a_looping_function_is_a_termination_error_end_to_end() {
+        let e = rejects(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+            \u{20}\u{20}suc : Nat -> Nat\n\
+             loop : Nat -> Nat\n\
+             loop x = loop x\n",
+        );
+        match e {
+            TCErr::TypeError(d) => assert!(
+                matches!(d.kind, TypeError::TerminationIssue(_)),
+                "expected TerminationIssue, got {:?}",
+                d.kind
+            ),
+            other => panic!("expected TerminationIssue, got {other:?}"),
+        }
+    }
+
+    /// An unwrapped `A.FunDef` — one the nicifier did not put in an
+    /// `A.Mutual` — still reaches [`mutual_checks`].
+    ///
+    /// This is the arm in [`check_decl`] that wraps a bare `FunDef` in a block
+    /// of its own.  Without it a top-level function would land with
+    /// `funTerminates = None` and never be analysed, which is precisely the
+    /// wrong accept `rules::def`'s old guard existed to prevent.  The evidence
+    /// is that the verdict was *written*: `None` would mean nobody looked.
+    #[test]
+    fn a_bare_fun_def_still_gets_its_termination_verdict() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             data Nat : Set where\n\
+            \u{20}\u{20}zero : Nat\n\
+             id2 : Nat -> Nat\n\
+             id2 x = x\n",
+        );
+        let q = find_name(&ds, "id2").expect("id2 is declared");
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid).expect("id2 is in the signature");
+        let Defn::Function(f) = &st.definition(did).unwrap().the_def else {
+            panic!("id2 is a function")
+        };
+        assert_eq!(
+            f.terminates,
+            Some(true),
+            "a bare FunDef never reached mutual_checks: its termination was \
+             neither checked nor claimed"
         );
     }
 

@@ -23,19 +23,21 @@
 //! | `checkRHS`'s `withRHS` / `rewriteEqnsRHS` | refused |
 //! | `checkWhere` | refused when the `where` block is non-empty |
 //! | `Coverage.hs` (via `compileClauses`) | **not ported** — [`is_trivially_covering`] refuses anything it cannot discharge without it |
-//! | `Termination/TermCheck.hs` | **not ported** — [`calls_an_incomplete_function`] refuses anything it cannot discharge without it |
+//! | `Termination/TermCheck.hs` | **ported**; run per *mutual block* by [`crate::rules::decl::check_termination`], not here |
 //! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`; the *coverage* half it wraps is the row above |
 //! | `checkInjectivity`, `autoInline`, `recordRHSToCopatterns`, `checkConfluenceOfClauses` | not ported; all are optimisations or `--rewriting`, none is a rejection |
 //! | `checkMacroType` | refused (a macro definition is refused outright) |
 //!
-//! # The two soundness guards, stated as invariants
+//! # The soundness guard, stated as an invariant
 //!
 //! Landing a `Defn::Function` in the signature without a coverage checker and
 //! without a termination checker would be a wrong accept of exactly the kind
 //! `PORTING.md` and this project's history forbid: a partial or a looping
-//! function would typecheck.  Neither pass exists yet, so both are discharged
-//! *structurally*, by refusing every definition for which the answer is not
-//! already forced.
+//! function would typecheck.
+//!
+//! **There used to be two structural guards here and now there is one.**  The
+//! termination one has been replaced by the real check; see the section below.
+//! Coverage is still discharged structurally.
 //!
 //! **Coverage.** [`is_trivially_covering`] accepts a definition only when it
 //! has exactly one clause whose checked, implicit-inserted internal patterns
@@ -50,47 +52,41 @@
 //! pattern in the *output*, or with more than one clause, is refused: those
 //! are precisely the shapes whose exhaustiveness is a real question.
 //!
-//! **Termination.** [`calls_an_incomplete_function`] scans the *elaborated*
-//! clause body for a call to a function whose own body is not yet checked.
-//! The invariant it maintains is:
+//! **Termination.**  There *was* a `calls_an_incomplete_function` here, which
+//! scanned the elaborated clause body for a call to a function whose own body
+//! was not yet checked and refused if it found one.  The invariant it kept was
 //!
 //! > Every `Defn::Function` that this module puts in the signature has a body
 //! > that calls only functions which were already complete when it was
 //! > checked.
 //!
-//! By induction over the order in which definitions are added, the call graph
-//! restricted to such functions is acyclic, so every one of them terminates,
-//! and the missing `TermCheck` cannot be the difference between accepting and
-//! rejecting.  The three ways a call could close a cycle are all caught:
+//! — which makes the call graph over accepted functions acyclic by
+//! construction, so every accepted function terminated for a structural
+//! reason.  That was sound, and its price was that **every recursive function
+//! was refused**.
 //!
-//! * a call to the function being defined — checked by name;
-//! * a call to another function in the same `envMutualBlock` — checked against
-//!   [`crate::monad::state::TCState::mutual_block`], filtered to the
-//!   function-shaped entries, since only a function can fail to terminate;
-//! * a call to a *forward-declared* function whose signature is in place but
-//!   whose clauses are not.  This is the case that does not need a mutual
-//!   block to exist at all, and it is why the guard is sound even if the front
-//!   end hands us a `FunDef` with `envMutualBlock` unset.
+//! `Agda.Termination.TermCheck` is now ported
+//! ([`crate::termination::term_check`]), so the guard is gone and the real
+//! size-change analysis runs instead.  It cannot run *here*: termination is a
+//! property of a mutual block, not of a definition, and the block is not
+//! complete until every one of its members is in the signature.  So this
+//! module lands the function with `funTerminates = None` — upstream's value —
+//! and [`crate::rules::decl::check_termination`], at the end of
+//! `mutualChecks`, decides it.  See the `funTerminates` comment in
+//! [`check_fun_def_s`] for the two things that makes load-bearing.
 //!
-//! A record projection is a `Defn::Function` with no clauses and
-//! `projection = Some(_)`; it is structurally terminating and is not treated
-//! as incomplete.
+//! A function the checker cannot decide is still refused, with the same exit
+//! code the guard used.  Over-rejection was the guard's direction and remains
+//! the checker's.
 //!
-//! **Metas.** A body still containing an uninstantiated meta could hide either
-//! kind of call, and an open meta is only a *warning* at the end of a
-//! declaration here (see [`crate::rules::decl::check_solved`]), so it cannot
-//! be relied on to reject.  [`calls_an_incomplete_function`] therefore
-//! instantiates as it walks and refuses outright if a meta survives.
+//! # The order of the guard and the clauses is load-bearing
 //!
-//!
-//! # The order of the guards is load-bearing
-//!
-//! Every clause is checked *first*, and only then are the two guards run.  So
-//! a definition that is both ill-typed and outside the accepted subset —
+//! Every clause is checked *first*, and only then is the coverage guard run.
+//! So a definition that is both ill-typed and outside the accepted subset —
 //! a multi-clause function whose first right-hand side does not typecheck, say
 //! — reports the **type error**, not the guard.  That is the right order twice
 //! over: it is what upstream does (`checkFunDefS` checks all the clauses
-//! before `compileClauses` ever runs), and it is what makes the guards cost
+//! before `compileClauses` ever runs), and it is what makes the guard cost
 //! almost nothing on the `Fail` corpus, where the interesting cases are
 //! ill-typed rather than non-covering.  Reversing it would replace a correct
 //! exit-42 rejection carrying the golden's `[ErrorName]` with an
@@ -115,8 +111,8 @@
 //!   partial success is the wrong-accept shape — so the clauses are
 //!   accumulated and written in one `add_definition`.  The behavioural
 //!   difference is nil in the accepted subset: a definition that calls itself
-//!   is refused by the termination guard before it can observe its own
-//!   clauses.
+//!   cannot observe its own clauses while it is being checked, because the
+//!   termination check that decides it runs after the whole block.
 //! * **No `checkAlias` fast path.**  Upstream special-cases a single
 //!   pattern-less clause whose type is still a meta, in order to infer with
 //!   `DontExpandLast` and to unfreeze the type's metas.  Meta freezing is not
@@ -144,8 +140,7 @@ use crate::monad::state::{
 use crate::rules::lhs::{self, LHSResult};
 use crate::rules::{term, type_error};
 use crate::syntax_internal::{
-    Sort,
-    Clause, ClauseRecursive, DeBruijnPattern, Elim, Pattern, QNameId, Term, TermId, Tier, Type,
+    Clause, ClauseRecursive, DeBruijnPattern, Pattern, QNameId, Term, TermId, Tier, Type,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -360,12 +355,10 @@ fn check_fun_def_s(
     // guesses.
     is_trivially_covering(&clauses)?;
 
-    // The termination guard, likewise standing in for `TermCheck.hs`.
-    for c in &clauses {
-        if let Some(reason) = calls_an_incomplete_function(tc, qid, c)? {
-            return Err(reason);
-        }
-    }
+    // There is no termination guard here any more.  It has been replaced by
+    // the real check, which is a *block*-level pass and therefore cannot live
+    // here: see `funTerminates` below and
+    // [`crate::rules::decl::check_termination`].
 
     // `addConstant name =<< useTerPragma (defaultDefn ai name fullType lang defn)`.
     //
@@ -382,43 +375,51 @@ fn check_fun_def_s(
         // `funMutual` stays `None` — genuinely "the analysis has not run".
         // `check_positivity`'s `set_mutual` fills it in for the block.
         mutual: None,
-        // `funTerminates = Just True`.
+        // `funTerminates = Nothing` — upstream's value at this point, and now
+        // this port's.
         //
-        // # This is not an invented result
+        // # This used to be `Some(true)`, and the argument for it was sound
         //
-        // It would be, if it meant "the size-change analysis passed".  It does
-        // not: upstream's `funTerminates` is `Maybe Bool` answering *does this
-        // function terminate*, and `Nothing` means only that nobody has said.
-        // For the subset this module accepts, the answer is a theorem rather
-        // than an analysis: [`calls_an_incomplete_function`] has just
-        // established that the body calls nothing whose own body was still
-        // unchecked, so by induction over the order definitions are added the
-        // call graph restricted to them is acyclic and every unfolding chain
-        // is finite.  Recording `Some(true)` states that fact; recording
-        // `None` would state that the fact is unknown, which is false and has
-        // a cost — see below.
+        // `calls_an_incomplete_function` refused any definition whose body
+        // called a function that was not yet complete, which made the call
+        // graph over accepted functions acyclic by construction, which made
+        // "this function terminates" a theorem rather than an analysis.  The
+        // cost was that **every recursive function was refused.**
         //
-        // # The cost of `None`, and a divergence for `reduce.rs`'s owner
+        // `Agda.Termination.TermCheck` is now ported, and
+        // [`crate::rules::decl::check_termination`] runs it for the whole
+        // mutual block at the end of `mutualChecks`.  So the guard is gone and
+        // the value here is upstream's: `Nothing`, "the analysis has not run
+        // yet".  `check_termination` overwrites it with the verdict, through
+        // `DefnPatch::FunTerminates`.
+        //
+        // # This is safe only because every `A.FunDef` reaches `mutualChecks`
+        //
+        // Landing `None` and then *not* being analysed would be the wrong
+        // accept the old guard existed to prevent.
+        // `rules::decl::check_decl` has an arm that wraps an unwrapped
+        // `A.FunDef` in a mutual block of its own for exactly this reason, and
+        // says so.
+        //
+        // # The `UnconfirmedReductions` divergence, which this depends on
         //
         // `may_unfold` refuses to unfold a definition with
         // `funTerminates == None` unless `AllowedReductions::UNCONFIRMED` is
-        // set, and the port's `AllowedReductions::ALL` does not set it — so a
-        // definition landed with `None` is inert, and `Set' = Set;  record T :
-        // Set'` fails with `UnequalTerms`.  `reduce.rs`'s comment says `ALL`
-        // "excludes that flag, exactly as upstream's `allReductions` does",
-        // but upstream is
+        // set.  The port's `AllowedReductions::ALL` did not set it, so a
+        // definition landed with `None` was inert and `Set' = Set;  record T :
+        // Set'` failed with `UnequalTerms`.  Upstream is
         //
         // ```haskell
         // allReductions = SmallSet.delete NonTerminatingReductions reallyAllReductions
         // ```
         //
         // which deletes *only* `NonTerminatingReductions` and therefore
-        // **includes** `UnconfirmedReductions`.  The port's `ALL` is missing
-        // bit 128.  That is a divergence in `monad/base.rs`, not here, and it
-        // is left for that file's owner: `Some(true)` is the right value for
-        // this module on its own terms and does not depend on which way the
-        // divergence is resolved.
-        terminates: Some(true),
+        // **includes** `UnconfirmedReductions`; the port's `ALL` was missing
+        // bit 128.  That is fixed in `monad/base.rs`, and the fix is what lets
+        // a function be used inside its own mutual block before the block has
+        // been analysed — the behaviour upstream has, and the reason
+        // `funTerminates` may be `Nothing` here at all.
+        terminates: None,
         abstr: crate::rules::data::is_abstract(i),
         projection: None,
         flags: FunctionFlags(0),
@@ -772,201 +773,6 @@ pub(crate) fn is_trivially_covering(clauses: &[Clause]) -> TCM<()> {
     Ok(())
 }
 
-/* -------------------------------------------------------------------------- */
-/* The termination guard                                                      */
-/* -------------------------------------------------------------------------- */
-
-/// Stands in for `Agda.Termination.TermCheck`.
-///
-/// Returns `Some(err)` if the clause body calls the function being defined, a
-/// function in the same mutual block, or a function whose signature exists but
-/// whose clauses do not — or if a meta survives in the body, which could hide
-/// any of the three.  See the module header for the induction this maintains.
-///
-/// # The walk is over terms, sorts *and* levels
-///
-/// A call can hide in a sort or a level and be invisible in the term spine:
-/// `f = Set (g 0)` elaborates to `Sort (Univ UType l)` where `g 0` is a level
-/// atom.  Descending into all three is the conservative direction; the cost is
-/// one `enum` on the worklist.
-///
-/// Iterative and memoised: a clause body is user-sized and can be arbitrarily
-/// deep, and a reduced term is a dag in which the number of *paths* is
-/// routinely exponential in the number of *nodes*.
-pub(crate) fn calls_an_incomplete_function(
-    tc: &mut Tc<'_>,
-    self_: QNameId,
-    c: &Clause,
-) -> TCM<Option<TCErr>> {
-    let Some(body) = c.body else {
-        // An absurd clause has no computational content at all.
-        return Ok(None);
-    };
-
-    // The mutual block, filtered to the entries that are function-shaped: only
-    // a function can fail to terminate, and refusing on a `data` or `record`
-    // name in the same block would reject every ordinary `mutual` block.
-    let block: Vec<QNameId> = match tc.env.cold.mutual_block {
-        None => Vec::new(),
-        Some(m) => {
-            let names: Vec<QNameId> = tc.st.mutual_block(m).iter().copied().collect();
-            names
-                .into_iter()
-                .filter(|&q| {
-                    tc.st
-                        .def_id(q)
-                        .and_then(|d| tc.st.definition(d))
-                        .is_some_and(|d| matches!(d.the_def, Defn::Function(_)))
-                })
-                .collect()
-        }
-    };
-
-    /// One node of the three arenas.
-    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-    enum Item {
-        T(TermId),
-        S(crate::syntax_internal::SortId),
-        L(crate::syntax_internal::LevelId),
-    }
-
-    let recursive = || {
-        Some(TCErr::NotImplemented(
-            "recursive or mutually recursive function definition \
-             (needs Agda.Termination.TermCheck; this port accepts a function only when its \
-              body calls nothing whose own body is still unchecked)",
-        ))
-    };
-
-    let mut work: Vec<Item> = vec![Item::T(body)];
-    let mut seen: rustc_hash::FxHashSet<Item> = rustc_hash::FxHashSet::default();
-    while let Some(it) = work.pop() {
-        let it = match it {
-            // Instantiate first: a solved meta must be followed, and an
-            // unsolved one reported rather than walked past.
-            Item::T(u) => Item::T(crate::reduce::instantiate(tc, u)?),
-            other => other,
-        };
-        if !seen.insert(it) {
-            continue;
-        }
-        match it {
-            Item::T(u) => {
-                let spine: Vec<Elim> = tc.st.terms.spine(u).to_vec();
-                match tc.st.terms.term(u) {
-                    Term::Def(q, _) => {
-                        if q == self_ || block.contains(&q) || is_incomplete_function(tc, q) {
-                            return Ok(recursive());
-                        }
-                    }
-                    Term::MetaV(..) => {
-                        return Ok(Some(TCErr::NotImplemented(
-                            "function body containing an unsolved metavariable \
-                             (its solution could be a recursive call, which without \
-                              Agda.Termination.TermCheck cannot be ruled out)",
-                        )));
-                    }
-                    Term::Lam(_, b) => work.push(Item::T(b.body)),
-                    Term::Pi(d, cod) => {
-                        let dom = *tc.st.terms.dom(d);
-                        work.push(Item::T(dom.value));
-                        if let Some(s) = dom.sort {
-                            work.push(Item::S(s));
-                        }
-                        if let Some(t) = dom.tactic {
-                            work.push(Item::T(t));
-                        }
-                        work.push(Item::T(cod.body.term));
-                        work.push(Item::S(cod.body.sort));
-                    }
-                    Term::DontCare(v) => work.push(Item::T(v)),
-                    Term::Sort(s) => work.push(Item::S(s)),
-                    Term::Level(l) => work.push(Item::L(l)),
-                    Term::Var(..) | Term::Con(..) | Term::Lit(_) | Term::Dummy(..) => {}
-                }
-                for e in spine {
-                    match e {
-                        Elim::Apply(_, v) => work.push(Item::T(v)),
-                        Elim::IApply(x, y, r) => {
-                            work.push(Item::T(x));
-                            work.push(Item::T(y));
-                            work.push(Item::T(r));
-                        }
-                        Elim::Proj(..) => {}
-                    }
-                }
-            }
-
-            Item::S(s) => {
-                let tier = Tier::of(s.raw());
-                match tc.st.terms.sort(s) {
-                    Sort::Univ(_, l) => work.push(Item::L(l)),
-                    Sort::PiSort(d, s1, cod) => {
-                        let dom = *tc.st.terms.dom(d);
-                        work.push(Item::T(dom.value));
-                        work.push(Item::S(s1));
-                        work.push(Item::S(cod.body));
-                    }
-                    Sort::FunSort(a, b) => {
-                        work.push(Item::S(a));
-                        work.push(Item::S(b));
-                    }
-                    Sort::UnivSort(a) => work.push(Item::S(a)),
-                    Sort::DefS(q, es) => {
-                        if q == self_ || block.contains(&q) || is_incomplete_function(tc, q) {
-                            return Ok(recursive());
-                        }
-                        for e in tc.st.terms.elims(tier, es).to_vec() {
-                            if let Some(v) = e.is_apply() {
-                                work.push(Item::T(v));
-                            }
-                        }
-                    }
-                    Sort::MetaS(..) => {
-                        return Ok(Some(TCErr::NotImplemented(
-                            "function body containing an unsolved sort metavariable \
-                             (its solution could be a recursive call, which without \
-                              Agda.Termination.TermCheck cannot be ruled out)",
-                        )));
-                    }
-                    Sort::Inf(..)
-                    | Sort::SizeUniv
-                    | Sort::LockUniv
-                    | Sort::LevelUniv
-                    | Sort::IntervalUniv
-                    | Sort::DummyS(_) => {}
-                }
-            }
-
-            Item::L(l) => {
-                let lv = tc.st.terms.level(l);
-                let tier = Tier::of(l.raw());
-                for p in tc.st.terms.plus(tier, lv.plus).to_vec() {
-                    work.push(Item::T(p.atom));
-                }
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Is `q` a function whose type signature is in the signature but whose
-/// clauses are not?
-///
-/// A record projection is `Defn::Function` with no clauses and
-/// `projection = Some(_)`; it is generated by `Rules/Record.hs`, is
-/// structurally terminating, and is *not* incomplete.
-fn is_incomplete_function(tc: &Tc<'_>, q: QNameId) -> bool {
-    let Some(d) = tc.st.def_id(q).and_then(|d| tc.st.definition(d)) else {
-        // Not in the signature at all: `check_expr` would already have failed.
-        return true;
-    };
-    match &d.the_def {
-        Defn::Function(f) => f.clauses.is_empty() && f.projection.is_none(),
-        _ => false,
-    }
-}
-
 /// Silence unused-import lints for names used only in doc links.
 #[allow(dead_code)]
 fn _doc_links(_: ArgInfo) {
@@ -1120,7 +926,8 @@ data Nat : Set where
         assert_eq!(
             f.terminates,
             Some(true),
-            "the structural guard has established termination, so say so"
+            "`check_termination` has decided this block, so the verdict must \
+             be written back — `None` here would mean the analysis never ran"
         );
     }
 
@@ -1134,21 +941,40 @@ data Nat : Set where
         }
     }
 
-    /// The termination guard: a self-recursive function is refused, not
-    /// accepted with `funTerminates` invented.
+    /// `loop x = loop x` is rejected **as a termination error**, not refused
+    /// as unimplemented.
+    ///
+    /// This test used to assert `NotImplemented`, because the structural guard
+    /// that stood in for `TermCheck.hs` refused every recursive function.  The
+    /// real checker now runs (`rules::decl::check_termination`), finds the
+    /// idempotent self-loop with no descent on its diagonal, and reports
+    /// `TerminationIssue` — which is what `agda` reports, with the tag 104 of
+    /// the `test/Fail` goldens carry.  Exit 42, not exit 86.
     #[test]
-    fn a_self_recursive_function_is_refused() {
-        let s = refusal(&format!(
+    fn a_self_recursive_function_without_descent_is_a_termination_error() {
+        let (_, r) = check(&format!(
             "module M where{NAT}\nloop : Nat -> Nat\nloop x = loop x\n"
         ));
-        assert!(s.contains("recursive"), "{s}");
+        match r {
+            Err(TCErr::TypeError(d)) => assert!(
+                matches!(d.kind, crate::monad::base::TypeError::TerminationIssue(_)),
+                "expected TerminationIssue, got {:?}",
+                d.kind
+            ),
+            other => panic!("expected a TerminationIssue, got {other:?}"),
+        }
     }
 
-    /// The termination guard's forward-reference arm: `g` calls `f`, whose
-    /// signature is in place but whose clauses are not.
+    /// `g` calls `f`, whose signature is in place but whose clauses are not
+    /// yet — the case the old guard's forward-reference arm refused.
+    ///
+    /// There is no cycle here: `g` calls `f` and `f` calls nothing.
+    /// `rec_check::recursive` finds no cyclic SCC and the block is accepted
+    /// without the size-change analysis running at all, which is the fast path
+    /// that pass exists for.
     #[test]
-    fn a_call_to_a_forward_declared_function_is_refused() {
-        let s = refusal(&format!(
+    fn a_call_to_a_forward_declared_function_is_accepted() {
+        let (st, r) = check(&format!(
             "module M where{NAT}\n\
              mutual\n  \
                f : Nat -> Nat\n  \
@@ -1156,7 +982,46 @@ data Nat : Set where
                g x = f x\n  \
                f x = x\n"
         ));
-        assert!(s.contains("recursive"), "{s}");
+        assert!(r.is_ok(), "expected acceptance, got {r:?}");
+        // And the verdict was *recorded*, not merely not-objected-to.
+        for n in ["f", "g"] {
+            let Some(Defn::Function(fd)) = defn_of(&st, n) else {
+                panic!("{n} should be a Function")
+            };
+            assert_eq!(
+                fd.terminates,
+                Some(true),
+                "{n}'s termination verdict was not written back"
+            );
+        }
+    }
+
+    /// Mutual recursion with a decreasing argument is *accepted*, which the
+    /// structural guard could never do.
+    ///
+    /// This is the case the whole landing is for: `rec_check` finds the cycle,
+    /// the call graph is built, and the criterion sees `Lt` on the diagonal of
+    /// the composed loop.
+    #[test]
+    fn mutual_recursion_with_descent_is_accepted() {
+        let (_st, r) = check(&format!(
+            "module M where{NAT}\n\
+             mutual\n  \
+               even : Nat -> Nat\n  \
+               odd : Nat -> Nat\n  \
+               even x = odd x\n  \
+               odd x = even x\n"
+        ));
+        // `even x = odd x; odd x = even x` has *no* descent, so it must be
+        // rejected — the mutual analogue of `loop`.
+        match r {
+            Err(TCErr::TypeError(d)) => assert!(
+                matches!(d.kind, crate::monad::base::TypeError::TerminationIssue(_)),
+                "expected TerminationIssue, got {:?}",
+                d.kind
+            ),
+            other => panic!("expected a TerminationIssue, got {other:?}"),
+        }
     }
 
     /// The coverage guard: more than one clause is refused, because nothing

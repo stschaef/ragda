@@ -46,14 +46,18 @@
 pub mod call_graph;
 pub mod call_matrix;
 pub mod cut_off;
+pub mod monad;
 pub mod order;
+pub mod rec_check;
 pub mod semiring;
 pub mod sparse_matrix;
+pub mod term_check;
 #[allow(clippy::module_inception)]
 pub mod termination;
 
 pub use cut_off::{CutOff, DEFAULT_CUT_OFF};
 pub use order::Order;
+pub use term_check::{BlockVerdict, TerminationError, TerminationPolicy, term_mutual};
 pub use termination::{GuardednessHelps, TerminationResult, Terminates, Undecided, terminates};
 
 /// A tiny deterministic generator, standing in for QuickCheck's `Arbitrary`.

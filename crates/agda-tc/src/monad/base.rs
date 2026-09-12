@@ -396,6 +396,21 @@ pub enum TypeError {
     /// otherwise does not need.
     UnexpectedWithPatterns,
 
+    /// `TerminationIssue`.
+    ///
+    /// Upstream this is a `Warning` like `NotStrictlyPositive`, and like it,
+    /// it is in `errorWarnings`: `agda` exits 42 on it and 104 of the
+    /// `test/Fail` goldens carry `error: [TerminationIssue]` as their first
+    /// tag.  `agda-tc` has no fatal-warning channel, so — exactly as
+    /// `NotStrictlyPositive` did — it is raised as a `TypeError`: same
+    /// verdict, same tag.
+    ///
+    /// The payload is the offending function names, upstream's
+    /// `termErrFunctions`.  The *calls* are not carried: printing them needs
+    /// a term printer that `agda-cli` does not have (its `type_error_message`
+    /// is deliberately empty), and carrying a closure per call to print
+    /// nothing is §1.8's retention list item 5.
+    TerminationIssue(Box<[QNameId]>),
     /// A scope error, raised by the front end.
     ///
     /// `Agda.Syntax.Scope.Monad` and `Agda.Syntax.Translation.ConcreteToAbstract`
@@ -558,9 +573,28 @@ impl AllowedReductions {
     pub const UNCONFIRMED: AllowedReductions = AllowedReductions(128);
     pub const NON_TERMINATING: AllowedReductions = AllowedReductions(256);
 
-    /// `allReductions`: everything except the two unsafe ones, matching
-    /// upstream's default.
-    pub const ALL: AllowedReductions = AllowedReductions(1 + 2 + 4 + 8 + 16 + 32 + 64);
+    /// `allReductions`: everything except `NonTerminatingReductions`.
+    ///
+    /// ```haskell
+    /// allReductions       = SmallSet.delete NonTerminatingReductions reallyAllReductions
+    /// reallyAllReductions = SmallSet.total
+    /// ```
+    ///
+    /// It deletes **one** flag, not two.  This constant used to omit
+    /// [`Self::UNCONFIRMED`] (bit 128) as well, which is a different set:
+    /// `UnconfirmedReductions` is what permits unfolding a function whose
+    /// termination has not *yet* been decided, and upstream's default allows
+    /// it precisely because `funTerminates` is `Nothing` for every function
+    /// between the point `Rules/Def.hs` adds it and the point `mutualChecks`
+    /// runs `checkTermination_` at the end of its block.  Without the bit,
+    /// such a function is inert for the rest of its own block and
+    /// `Set' = Set; record T : Set'` fails with `UnequalTerms`.
+    ///
+    /// Omitting it is also *not* the conservative direction, which is why it
+    /// is a fix rather than a deliberate restriction: it does not stop an
+    /// unchecked function from being accepted, only from being *used*.  The
+    /// guard against accepting one is `rules::decl::check_termination`.
+    pub const ALL: AllowedReductions = AllowedReductions(1 + 2 + 4 + 8 + 16 + 32 + 64 + 128);
     pub const NONE: AllowedReductions = AllowedReductions(0);
 
     #[inline]
@@ -1221,9 +1255,22 @@ mod tests {
             .without(AllowedReductions::FUNCTION)
             .contains(AllowedReductions::FUNCTION));
         assert!(AllowedReductions::ALL.contains(AllowedReductions::RECURSIVE));
+        // `allReductions = SmallSet.delete NonTerminatingReductions
+        //                    reallyAllReductions` — **one** deletion.
+        //
+        // This assertion used to read "excludes the unsafe ones", plural, and
+        // `ALL` omitted `UNCONFIRMED` as well.  That is a different set:
+        // `UnconfirmedReductions` permits unfolding a function whose
+        // termination has not *yet* been decided, which is the state every
+        // function is in between `Rules/Def.hs` adding it and
+        // `rules::decl::check_termination` deciding its block.
         assert!(
             !AllowedReductions::ALL.contains(AllowedReductions::NON_TERMINATING),
-            "allReductions excludes the unsafe ones, as upstream"
+            "allReductions deletes NonTerminatingReductions"
+        );
+        assert!(
+            AllowedReductions::ALL.contains(AllowedReductions::UNCONFIRMED),
+            "allReductions deletes *only* NonTerminatingReductions"
         );
     }
 

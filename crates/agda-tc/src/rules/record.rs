@@ -80,7 +80,7 @@ use crate::monad::state::{
 };
 use crate::rules::data::{
     add_context_tele_anon, add_definition, bind_parameters, check_data_sort, dom_sort_of, fits_in,
-    force_sort, hide_and_rel_tele, is_abstract, tele_view_m, warn_checks_not_run,
+    force_sort, hide_and_rel_tele, is_abstract, tele_view_m,
 };
 use crate::rules::{add_context_var, generic_error, term};
 use crate::syntax_internal::{
@@ -132,7 +132,8 @@ fn check_rec_def_go(
     qid: QNameId,
     i: &DefInfo,
     name: &a::name::QName,
-    pc: PositivityCheck,
+    // See `check_data_def_go`.
+    _pc: PositivityCheck,
     uc: UniverseCheck,
     force_eta: ForceRecordEta,
     directives: &a::RecordDirectives,
@@ -216,7 +217,7 @@ fn check_rec_def_go(
         },
     )?;
 
-    warn_checks_not_run(tc, name, pc, "record type");
+
     Ok(())
 }
 
