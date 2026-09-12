@@ -2174,11 +2174,105 @@ fn reseal(bs: &[u8], mutate: impl Fn(SectionKind, &mut Vec<u8>)) -> Vec<u8> {
         .expect("the rebuilt image finishes")
 }
 
-/// A small image with sharing, real names, display forms and a provenance
-/// record: enough sections that "every section" means something.
+/// A small image with sharing, real names, display forms, a provenance record,
+/// **a nested pattern and a compiled case tree**: enough sections that "every
+/// section" means something, and in particular enough that the mutation sweep
+/// below reaches [`super::trees`]'s two iterative decoders.
+///
+/// Covering those is not optional.  They are the only decoders in the format
+/// that maintain an explicit stack and build nodes out of counted children, so
+/// they are the only ones where a corrupt count could desynchronise the frame
+/// stack from the byte stream.  An image without a case tree in it would have
+/// left both of them untested against hostile input.
 fn a_corruptible_image() -> Vec<u8> {
-    let (fx, ds) = sharing_module();
-    encode(&fx.t, &ds.iter().collect::<Vec<_>>())
+    use crate::compiled_clause::{CCDone, Case, CompiledClauses, WithArity};
+    use crate::syntax_internal::ClauseRecursive;
+
+    let (mut fx, mut ds) = sharing_module();
+    let q = fx.q("h", 10);
+    let ty = fx.set_ty(0);
+    let zero = fx.q("zero", 11);
+    let suc = fx.q("suc", 12);
+    let c_suc = a_con_head(&mut fx, "sucC", 13);
+    let body = fx.def_term(zero, &[]);
+    let body = fx.t.promote(body).get();
+
+    // A `PatternInfo` that is *not* the default one, so that the
+    // `ARENA_PATTERN_INFOS` section has real bytes in it and the sweep below
+    // can flip them.  `PatternInfoId(0)` is `defaultPatternInfo` in every
+    // `Terms`, and an image made only of those has a three-byte table.
+    let pi = fx.t.intern_pattern_info(crate::syntax_internal::PatternInfo {
+        origin: crate::syntax_internal::PatOrigin::PatOVar(intern("n")),
+        as_names: vec![intern("whole"), intern("again")],
+    });
+    let pi2 = fx.t.intern_pattern_info(crate::syntax_internal::PatternInfo {
+        origin: crate::syntax_internal::PatOrigin::PatOSplitArg(intern("arg")),
+        as_names: vec![intern("c")],
+    });
+    let var = |n: &str, i: u32| {
+        agda_syntax::common::Arg::new(
+            default_arg_info(),
+            agda_syntax::common::unnamed(crate::syntax_internal::Pattern::VarP(
+                pi,
+                crate::syntax_internal::DBPatVar {
+                    name: intern(n),
+                    index: i,
+                },
+            )),
+        )
+    };
+    let pat = agda_syntax::common::Arg::new(
+        default_arg_info(),
+        agda_syntax::common::unnamed(crate::syntax_internal::Pattern::ConP(
+            c_suc,
+            Box::new(crate::syntax_internal::ConPatternInfo {
+                info: pi2,
+                record: false,
+                fall_through: false,
+                ty: None,
+                lazy: false,
+            }),
+            Box::new([var("x", 0), var("y", 1)]),
+        )),
+    );
+    let done = CompiledClauses::Done(CCDone {
+        clause_number: 0,
+        clause_recursive: ClauseRecursive::NotRecursive,
+        bound_vars: Box::new([agda_syntax::common::Arg::new(default_arg_info(), intern("x"))]),
+        body,
+    });
+    let tree = CompiledClauses::Case(
+        agda_syntax::common::Arg::new(default_arg_info(), 0),
+        Box::new(Case {
+            proj_patterns: false,
+            con_branches: Box::new([
+                (zero, WithArity::new(0, done.clone())),
+                (suc, WithArity::new(1, done.clone())),
+            ]),
+            eta_branch: None,
+            lit_branches: Box::new([]),
+            catchall_branch: Some(Box::new(done)),
+            fall_through: Some(true),
+            lazy_match: false,
+        }),
+    );
+    let trees = Trees(vec![std::rc::Rc::new(tree)]);
+
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([a_clause_with(Box::new([pat]))]));
+    fd.compiled = Some(crate::monad::state::CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
+    ds.push(d);
+
+    super::encode_module(
+        &fx.t,
+        &trees,
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &ds.iter().collect::<Vec<_>>(),
+    )
+    .expect("the corruption fixture encodes")
 }
 
 #[test]
@@ -2222,6 +2316,20 @@ fn every_single_byte_mutation_is_refused_or_safe_never_a_panic() {
         .map(|e| (e.kind, e.len as usize))
         .collect();
     assert!(bodies.len() > 5, "an image with almost no sections");
+    // The two sections `super::trees` writes have to be in the sweep, or the
+    // two stack-based decoders -- the only ones that can desynchronise a frame
+    // stack from the byte stream -- are not being tested against hostile
+    // input at all.
+    for k in [
+        SectionKind::COMPILED_CLAUSES,
+        SectionKind::ARENA_PATTERN_INFOS,
+    ] {
+        let n = bodies
+            .iter()
+            .find(|(kind, _)| *kind == k)
+            .map_or(0, |(_, n)| *n);
+        assert!(n > 4, "{} is {n} bytes: the sweep would not reach it", k.name());
+    }
 
     let mut ok = 0usize;
     let mut refused = 0usize;
