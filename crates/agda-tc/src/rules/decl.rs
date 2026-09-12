@@ -266,7 +266,7 @@ pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
             std::slice::from_ref(d),
         ),
 
-        _ => in_declaration(tc, |tc| check_decl_body(tc, d)),
+        _ => in_declaration_(tc, freezes_metas(d), |tc| check_decl_body(tc, d)),
     }
 }
 
@@ -284,6 +284,60 @@ pub fn check_decl(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 /// rather than two map traversals.
 pub fn in_declaration<T>(
     tc: &mut Tc<'_>,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
+) -> TCM<T> {
+    in_declaration_(tc, Freeze::Yes, k)
+}
+
+/// Does this declaration end with `freezeMetas`?
+///
+/// Upstream's `checkDecl` tags every arm with one of `none` / `meta` /
+/// `mutual` / `impossible`, and the tag decides `finalChecks :: Maybe _`.  The
+/// `whenJust finalChecks` block is the only caller of `freezeMetas`, so a
+/// `none` arm never freezes; and inside the block `A.Generalize{}` is skipped
+/// by name.  That is the whole of the classification this port needs.
+///
+/// # Why the `none` arms matter, and `RecSig` most of all
+///
+/// Upstream's own comment on `A.RecSig`:
+///
+/// > A record signature is always followed by a record definition. Metas
+/// > should not be frozen until after the definition has been checked.
+///
+/// Freezing there would refuse a program upstream accepts.  `ScopedDecl` is
+/// the other load-bearing one: it *wraps* other declarations, each of which
+/// has already frozen its own metas, and freezing again at the wrapper would
+/// catch exactly the ones an inner `none` arm deliberately left thawed.
+#[must_use]
+fn freezes_metas(d: &a::Declaration) -> Freeze {
+    match d {
+        // `none`: `finalChecks` is `Nothing`, so nothing runs.
+        a::Declaration::Import(_)
+        | a::Declaration::Pragma(_)
+        | a::Declaration::ScopedDecl(_)
+        | a::Declaration::RecSig(_)
+        | a::Declaration::Open(_)
+        | a::Declaration::UnfoldingDecl(_)
+        | a::Declaration::PatternSynDef(_) => Freeze::No,
+        // `meta`, but `case d of A.Generalize{} -> pure ()` skips the freeze:
+        // a `variable`'s meta is frozen and thawed by `generalize.rs` on its
+        // own schedule.
+        a::Declaration::Generalize(_) => Freeze::No,
+        _ => Freeze::Yes,
+    }
+}
+
+/// Whether [`in_declaration_`] ends with the freeze.  A `bool` parameter at
+/// three call sites is exactly the shape that gets passed the wrong way round.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Freeze {
+    Yes,
+    No,
+}
+
+fn in_declaration_<T>(
+    tc: &mut Tc<'_>,
+    freeze: Freeze,
     k: impl FnOnce(&mut Tc<'_>) -> TCM<T>,
 ) -> TCM<T> {
     let meta_lo = tc.st.meta_count();
@@ -307,7 +361,52 @@ pub fn in_declaration<T>(
         return Ok(r);
     }
     check_solved(tc, meta_lo, pid)?;
+    if freeze == Freeze::Yes {
+        freeze_metas(tc, meta_lo);
+    }
     Ok(r)
+}
+
+/// `void $ freezeMetas $ MapS.keys $ openMetas metas`.
+///
+/// **This is the mechanism that reports `agda/test/interaction/Issue731`, and
+/// it is a soundness step.**  For
+///
+/// ```agda
+/// foo : empty → _
+/// foo ()
+/// bar : empty → Set
+/// bar = foo
+/// ```
+///
+/// `agda` 2.9.0 blocks `_3 =< Set` and ends with two live constraints; this
+/// port assigned `_3 := Set` and had nothing left over.  The recorded
+/// diagnosis — "an over-eager `CmpLeq` assignment in the conversion checker" —
+/// is wrong: `-v tc.meta.assign:30` on the reference binary shows `agda`
+/// attempting the *same* shortcut (`term _3 :=< Set`) and failing with
+/// `aborting: meta is frozen!`, because `_2` and `_3` were frozen at the end
+/// of `foo`'s declaration.  `meta_vars::assign_go` already has both the frozen
+/// check and `check_solution_sort`; nothing ever set `Frozen::Frozen`.
+///
+/// What it prevents is a later declaration retroactively deciding the *type of
+/// an already-added constant*: `foo` is in the signature at `empty → _3` when
+/// `bar = foo` runs, and without the freeze `bar` picks `_3`'s value.  A
+/// second definition at a different type then contradicts the first.
+///
+/// `freezeMetas` only touches metas still in `stOpenMetaStore`, so a solved
+/// meta is left alone — which is why this walks `is_open` rather than the
+/// whole range.
+fn freeze_metas(tc: &mut Tc<'_>, meta_lo: usize) {
+    for i in meta_lo..tc.st.meta_count() {
+        let m = agda_syntax::common::MetaId::new(
+            i as u64,
+            agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+        );
+        if tc.st.meta(m).instantiation.is_open() {
+            tc.st
+                .set_frozen(m, crate::monad::base::Frozen::Frozen);
+        }
+    }
 }
 
 /// The `case d of` of upstream's `checkDecl`.

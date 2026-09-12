@@ -1,0 +1,17 @@
+-- The reach half of `RejWithUnsolvedMeta`: `inferExprForWith` inserts the
+-- hidden argument here too, but the with-clause determines it, so the meta is
+-- solved and the load is clean under both binaries.
+--
+-- It is also the guard on the `termination` half of that fix.  The inserted
+-- `{_E}` sits in the *parent* clause's call to the with-function, and
+-- `Termination.TermCheck`'s `compareTerm` gave up on a bare `MetaV` — upstream
+-- never sees one there because `function` has `instantiateFull`'d the call's
+-- arguments.  Without following the instantiation, every `with` on a
+-- constructor with an implicit parameter became `Incompleteness::UnsolvedMeta`
+-- and this case went from exit 0 to exit 86.
+data Box (E : Set) : Set where
+  box : Box E
+
+withBox : Box A -> Box A
+withBox x with box
+withBox x | b = b

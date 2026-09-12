@@ -1,0 +1,22 @@
+-- `RejSigMetaFrozen` with `Set₁` in place of `Set`.
+--
+-- The sibling exists because it is what proves the port was *solving* the
+-- meta rather than merely failing to report it.  `agda` 2.9.0 rejects this
+-- and `RejSigMetaFrozen` identically — the constraints differ only in the
+-- level —
+--
+--     Set₂ = _2 (blocked on _2)
+--     _3 =< Set₁ (blocked on _3)
+--
+-- — so any binary that treats the two differently is choosing a solution.
+-- This port accepted both singly and rejected the two *together* with
+-- [UnequalTypes]: `bar` set `_3 := Set`, and `Set =< Set₁` is false without
+-- `--cumulativity`.  That is the reading of the probe left on record; the
+-- probe was the two-declaration file, not this one.
+data Empty : Set where
+
+foo : Empty -> _
+foo ()
+
+baz : Empty -> Set₁
+baz = foo

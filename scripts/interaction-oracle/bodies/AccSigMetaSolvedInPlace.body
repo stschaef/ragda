@@ -1,0 +1,26 @@
+-- The reach half of the three `RejSigMeta*` cases: `freezeMetas` runs at the
+-- *end* of a declaration, so a signature meta that the declaration's own
+-- clauses determine is solved long before the freeze, and a later declaration
+-- may then use the constant at the resolved type.
+--
+-- Without this guard the freeze would be indistinguishable from "refuse every
+-- `_` in a type signature", which is not what upstream does and would cost a
+-- large slice of `test/Succeed`.  Both spellings are here: `_` as the result
+-- of a function type, and `_` as a whole type.
+--
+-- A polymorphic version (`{X : Set} -> (X -> X) -> X -> _`) is deliberately
+-- *not* used: this port refuses that one already, and did so before the freeze
+-- existed, because `defaultOpenLevelsToZero` is unported and the level meta
+-- leaks.  That is a separate, recorded gap; an Acc case has to fail for the
+-- thing it is testing or it tests nothing.
+h : A -> _
+h x = x
+
+useH : A -> A
+useH = h
+
+k : _
+k = a
+
+useK : A
+useK = k
