@@ -276,3 +276,104 @@ fn a_solved_sort_meta_never_reaches_meta_check() {
         Err(e) => panic!("unexpected error: {e:?}"),
     }
 }
+
+/// **A failed shortcut assignment must be undone.**
+///
+/// `compareAs`'s meta shortcut is wrapped in upstream's
+///
+/// ```haskell
+/// orelse m h = catchError m (\_ -> h)
+/// ```
+///
+/// and `catchError` — as opposed to `catchError_` — *restores the `TCState`*
+/// for every error that is not a `PatternErr`.  That rollback is load-bearing,
+/// because `assign` calls `wakeupConstraints`: a constraint parked earlier is
+/// re-run **inside** the shortcut, and if it reports a genuine `TypeError` the
+/// handler throws the error away.  Without the rollback the fallback then runs
+/// on a state in which the offending meta is *already solved*, so it compares
+/// the solution with itself, says yes, and the program is accepted.
+///
+/// The fixture is the smallest instance of the wrong accept found in
+/// `~/agda/test`-shaped source:
+///
+/// ```agda
+/// T true = Unit; T false = Empty
+/// data D (b : Bool) : Set where mk : (x : T b) → D b
+/// bad : Unit → D false
+/// bad = mk          -- agda rejects; ragda accepted it
+/// ```
+///
+/// There the parked constraint is `Unit ≤ T ?b` and the shortcut is
+/// `?b := false` from `D ?b =?= D false`.  Here `p =?= ?m` stands in for the
+/// parked constraint and `?m =?= q` for the shortcut; `p` and `q` are distinct
+/// postulates, so waking must fail.
+///
+/// The second half is the guard against a blanket reject: the *same* shortcut
+/// with a parked constraint that the solution satisfies still succeeds.
+#[test]
+fn a_failed_shortcut_assignment_is_rolled_back() {
+    // `?m =?= q` with `p =?= ?m` parked: waking gives `p =?= q`, which is false.
+    {
+        let mut fx = fix();
+        let a = fx.postulate_type(1);
+        fx.add_def(QNameId(2), a, Defn::Axiom { constr_transp: false });
+        fx.add_def(QNameId(3), a, Defn::Axiom { constr_transp: false });
+        let mut tc = fx.tc();
+        let p = tc.st.terms.def(Tier::Persistent, QNameId(2), &[]);
+        let q = tc.st.terms.def(Tier::Persistent, QNameId(3), &[]);
+        let (m, mt) = super::new_meta(&mut tc, a);
+        park_value_cmp(&mut tc, m, a, p, mt);
+
+        let r = crate::conversion::equal_term(&mut tc, a, mt, q);
+        assert!(
+            r.is_err(),
+            "the woken constraint says p /= q, so the comparison must fail; \
+             swallowing it and retrying on the already-assigned meta is the wrong accept"
+        );
+    }
+
+    // The same shape with a *satisfiable* parked constraint still succeeds.
+    {
+        let mut fx = fix();
+        let a = fx.postulate_type(1);
+        fx.add_def(QNameId(2), a, Defn::Axiom { constr_transp: false });
+        let mut tc = fx.tc();
+        let p = tc.st.terms.def(Tier::Persistent, QNameId(2), &[]);
+        let (m, mt) = super::new_meta(&mut tc, a);
+        park_value_cmp(&mut tc, m, a, p, mt);
+
+        crate::conversion::equal_term(&mut tc, a, mt, p)
+            .expect("?m := p discharges `p =?= ?m`; this must still be accepted");
+        assert!(!tc.st.is_open_meta(m), "?m must have been solved");
+        assert_eq!(
+            tc.st.sleeping_constraints().count(),
+            0,
+            "the woken constraint must be discharged, not re-parked"
+        );
+    }
+}
+
+/// Park `lhs =?= rhs : ty` asleep on `m`, the way `catchConstraint` would.
+fn park_value_cmp(
+    tc: &mut crate::monad::base::Tc<'_>,
+    m: agda_syntax::common::MetaId,
+    ty: Type,
+    lhs: crate::syntax_internal::TermId,
+    rhs: crate::syntax_internal::TermId,
+) {
+    let pty = tc.st.terms.promote_ty(ty);
+    let lhs = tc.st.terms.promote(lhs);
+    let rhs = tc.st.terms.promote(rhs);
+    crate::constraints::add_constraint(
+        tc,
+        Blocker::UnblockOnMeta(m),
+        Constraint::ValueCmp {
+            cmp: crate::monad::base::Comparison::CmpEq,
+            as_kind: crate::monad::state::CompareAsKind::TermsOf,
+            ty: pty,
+            lhs,
+            rhs,
+        },
+    )
+    .unwrap();
+}
