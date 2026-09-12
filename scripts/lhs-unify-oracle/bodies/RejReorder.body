@@ -1,0 +1,11 @@
+data Q : N -> Set where
+  qc : (k : N) -> Q k
+
+-- The swapped sibling of AccReorder: `S (s zero nil (qc zero))` is
+-- `S true = Empty`, so this must be REJECTED.
+s : (n : N) (v : Vec Bool n) (q : Q n) -> Bool
+s n v (qc zero) = true
+s n v (qc (suc k)) = false
+
+br : S (s zero nil (qc zero))
+br = unit

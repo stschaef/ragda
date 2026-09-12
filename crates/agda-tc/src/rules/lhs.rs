@@ -53,8 +53,13 @@
 //!   unifier did not determine that term, the comparison fails and the clause
 //!   is rejected.  We never skip the comparison.
 //! * **A forced constructor** would be unsound if we invented the forcing.  We
-//!   do not: [`unify::unify_indices`] refines nothing, so no pattern position is
-//!   ever silently replaced by a dot pattern.
+//!   do not.  [`unify::unify_indices`] now *does* refine — its `Solution` step
+//!   turns a solved index into a dot pattern — but only where upstream's
+//!   `solutionStep` does, and the forcing analysis proper (upstream's
+//!   `patternBindingForcedVars`, which moves a *forced* variable's binding site
+//!   into the pattern) is still unported.  [`unify::has_forced_arguments`] is
+//!   checked before every split so that this stays a refusal rather than a
+//!   guess if forcing is ever computed.
 //! * **An absurd pattern** is an assertion that a type is empty, and accepting
 //!   it wrongly is a proof of `⊥`.  [`ensure_empty_type`] accepts only a `data`
 //!   type with *no constructors at all*; an indexed type whose constructors are
@@ -796,7 +801,7 @@ fn inst_tel(
 /// `isDataOrRecordType`, restricted to `data`.
 ///
 /// Returns the data type's name, its parameters and its indices.
-fn is_data_type(
+pub(crate) fn is_data_type(
     tc: &mut Tc<'_>,
     a: Type,
 ) -> TCM<Option<(QNameId, Vec<TermId>, Vec<TermId>)>> {
@@ -823,7 +828,11 @@ fn is_data_type(
 
 /// `getFullyAppliedConType`: the data type, its parameters, and the
 /// constructor's type applied to them.
-fn fully_applied_con_type(
+///
+/// Also used by the unifier's `Injectivity` step, which needs the argument
+/// telescope to give the decomposed equations their types — without which
+/// `Solution` cannot fire on them.
+pub(crate) fn fully_applied_con_type(
     tc: &mut Tc<'_>,
     c: crate::syntax_internal::ConHeadId,
     a: Type,
@@ -1225,6 +1234,14 @@ fn split_con(
         apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t)
     };
 
+    // See `unify::has_forced_arguments`: the unifier's `Solution` step assumes
+    // there are none.
+    if unify::has_forced_arguments(tc, c) {
+        return Err(TCErr::NotImplemented(
+            "splitting on a constructor with forced arguments (needs patternBindingForcedVars)",
+        ));
+    }
+
     match unify::unify_indices(tc, &delta1_gamma, da, &cixs, &ixs2)? {
         UnifyResult::NoUnify => {
             let name = tc.st.terms.qname(tc.st.terms.con_head(c).name).to_string();
@@ -1235,28 +1252,33 @@ fn split_con(
         }
         UnifyResult::Blocked(bl) => crate::monad::base::pattern_violation(bl),
         UnifyResult::Stuck(why) => Err(TCErr::NotImplemented(why)),
-        UnifyResult::Unifies { tel: delta1p, sigma } => {
-            if !sigma.is_id() {
-                // The rest of this function assumes ρ₀ = idS, which is what the
-                // ported fragment of the unifier always returns.  If that ever
-                // changes, refuse rather than build the wrong substitution.
-                return Err(TCErr::NotImplemented(
-                    "index unification produced a refinement this port cannot apply",
-                ));
-            }
-            // ρ₁ = drop |Γ| ρ₀ = raiseS |Γ|.
-            let rho1 = PatSubst::raise(ng);
-            // The type of the split position, in Δ₁'.
-            let aprime = {
-                let rho = raise_s(&mut tc.st.terms, ng);
-                apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, a)
-            };
+        UnifyResult::Unifies {
+            tel: delta1p,
+            sigma: rho0,
+        } => {
+            // `let (rho1, rho2) = splitS (size gamma) rho0`.  Only `rho1` is
+            // used; upstream's `rho2` goes straight to the debug printer.
+            // `Δ₁' ⊢ ρ₁ : Δ₁`.
+            let rho1 = PatSubst::drop(ng, rho0.clone())?;
+            // "Andreas, 2010-09-09, save the type.  It is relative to Δ₁, but
+            //  it should be relative to Δ₁'."
+            let aprime = rho1.apply_type(tc, a)?;
             let cpi = unify::con_pattern_info(
                 false,
                 Some(agda_syntax::common::Arg::new(info.clone(), aprime)),
             );
+            // `ConP c cpi $ applySubst rho0 (telePatterns gamma)`.  With
+            // `Solution` in play `rho0` is no longer the identity: the
+            // constructor's own arguments are the ones the refinement acted on,
+            // so a solved index becomes a dot pattern here.
             let args = unify::tele_patterns(tc, &gamma);
-            let crho = Pattern::ConP(c, cpi, args.into_boxed_slice());
+            let mut args2 = Vec::with_capacity(args.len());
+            for q in args {
+                args2.push(map_named_arg(tc, q, |tc, q| {
+                    unify::apply_pat_subst_pattern(tc, &rho0, q)
+                })?);
+            }
+            let crho = Pattern::ConP(c, cpi, args2.into_boxed_slice());
             let rho3 = PatSubst::cons(crho, rho1);
             let _ = n1;
             rebuild(tc, st, delta1p, delta2, rho3)

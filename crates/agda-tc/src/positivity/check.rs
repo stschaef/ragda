@@ -124,6 +124,41 @@ pub enum DefPlan {
     Gap(Incompleteness),
 }
 
+/// `paramsToDefArgs`: the argument environment a datatype's or record's
+/// parameter telescope induces.
+///
+/// The environment is indexed by **de Bruijn index** (`topDefArgs !! (x -
+/// locals)`), so entry `i` is the `i`-th innermost parameter, which is
+/// parameter number `n - 1 - i`.  Upstream gets the reversal for free, by
+/// consing:
+///
+/// ```haskell
+/// paramsToDefArgs tel = go 0 (telToList tel) [] where
+///   go i as acc = case as of
+///     []   -> acc
+///     a:as -> go (i + 1) as (DefArgInEnv i occs : acc)
+/// ```
+///
+/// Mapping entry `i` to parameter `i` instead reads *every* parameter of a
+/// multi-parameter type as the wrong one, which is silent: for a two-parameter
+/// family it swaps them, so an index-induced `Mixed` on the second parameter is
+/// attributed to the first and the offending type passes the positivity check.
+/// `test/Fail/Issue690.agda` is exactly that, and it proves `⊥`.
+///
+/// `polarities` is left empty.  Upstream fills it from
+/// `getOccurrencesFromType`, which needs `--polarity` and a reduction; empty
+/// means "every argument of this parameter is `Mixed`", which is what
+/// `--polarity` off gives and is the conservative direction.
+fn params_to_def_args(n_pars: u32) -> Vec<DefArgInEnv> {
+    (0..n_pars)
+        .rev()
+        .map(|i| DefArgInEnv {
+            arg_index: i,
+            polarities: Vec::new(),
+        })
+        .collect()
+}
+
 /// One constructor of a datatype, with its argument telescope split out.
 #[derive(Clone, Debug)]
 pub struct ConPlan {
@@ -316,16 +351,7 @@ fn plan_constructor(
         )));
     }
     let (_tel0, tel1) = tel.entries.split_at(n_pars as usize);
-    let parameters: Vec<DefArgInEnv> = (0..n_pars)
-        .map(|i| DefArgInEnv {
-            arg_index: i,
-            // `paramsToDefArgs` fills this from `getOccurrencesFromType`, which
-            // needs `--polarity` and a reduction.  Empty means "every argument
-            // of this parameter is `Mixed`", which is what `--polarity` off
-            // gives and is the conservative direction.
-            polarities: Vec::new(),
-        })
-        .collect();
+    let parameters: Vec<DefArgInEnv> = params_to_def_args(n_pars);
 
     // Upstream normalises the constructor's argument telescope before counting
     // (`test/succeed/Bush.agda` needs it).  Without normalisation an occurrence
@@ -502,12 +528,7 @@ pub fn run_plans(
             }
 
             DefPlan::Record { n_pars, fields } => {
-                let parameters: Vec<DefArgInEnv> = (0..*n_pars)
-                    .map(|i| DefArgInEnv {
-                        arg_index: i,
-                        polarities: Vec::new(),
-                    })
-                    .collect();
+                let parameters: Vec<DefArgInEnv> = params_to_def_args(*n_pars);
                 a.occurrences_in_telescope(
                     Start {
                         top_def: q,

@@ -1,0 +1,17 @@
+data Q : N -> Set where
+  qc : (k : N) -> Q k
+
+-- ACCEPT, and it exercises `instantiateTelescope`'s reordering: solving
+-- `n := k` has to move `v`, whose type mentions `n`, to the right of `k`,
+-- which is bound *after* `n` in the original telescope.
+r : (n : N) (v : Vec Bool n) (q : Q n) -> Bool
+r n v (qc k) = true
+
+-- And the value really is the one the unifier chose: `qc zero` forces
+-- `n := zero`, so `s` reduces to `true` and `T (s ...)` is `Unit`.
+s : (n : N) (v : Vec Bool n) (q : Q n) -> Bool
+s n v (qc zero) = true
+s n v (qc (suc k)) = false
+
+wr : T (s zero nil (qc zero))
+wr = unit

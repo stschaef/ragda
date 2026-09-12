@@ -1,0 +1,8 @@
+data C : N -> N -> Set where
+  mkC : (n : N) -> C n (suc n)
+
+-- REJECT: the equations are `n =?= m` and `suc n =?= m`; after solving
+-- `m := n` the second is `suc n =?= n`, a cycle.  Upstream refutes it
+-- (`UnifyCycle`); this port refuses it.  Either way it must not be accepted.
+bar : (m : N) -> C m m -> N
+bar m (mkC n) = n

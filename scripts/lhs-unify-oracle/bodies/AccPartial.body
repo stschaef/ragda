@@ -1,0 +1,12 @@
+data G : N -> Set where
+  g1 : G zero
+  g2 : G (suc zero)
+
+-- ACCEPT: the same function with both clauses.
+total : (n : N) -> G n -> Bool
+total .zero g1 = true
+total .(suc zero) g2 = false
+
+-- And the value is the one the unifier chose.
+wg : T (total zero g1)
+wg = unit

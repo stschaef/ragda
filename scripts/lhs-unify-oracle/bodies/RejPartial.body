@@ -1,0 +1,10 @@
+data G : N -> Set where
+  g1 : G zero
+  g2 : G (suc zero)
+
+-- REJECT: `g2` is missing.  The unifier must NOT refute `g2` at `G n` with
+-- `n` flexible -- it must *solve* `n := suc zero`, leaving the case for the
+-- coverage checker to complain about.  If `Conflict` fired here the covering
+-- would look complete and a partial function would pass as total.
+part : (n : N) -> G n -> Bool
+part .zero g1 = true

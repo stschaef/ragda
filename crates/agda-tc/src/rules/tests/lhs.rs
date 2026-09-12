@@ -213,31 +213,113 @@ fn a_dot_pattern_that_does_not_match_its_instantiation_is_not_accepted() {
     expect_not_accepted(&format!("module M where\n{NAT}bad : N -> N\nbad .zero = zero\n"));
 }
 
-/// A dot pattern at a position the unifier *did* determine is the one upstream
-/// accepts.  This port's unifier refines nothing, so this is expected to be
-/// refused — but it must be refused *honestly*, i.e. it must not be `Ok`.
-/// This test records the gap; when the solution step lands it will start
-/// failing and should be turned into `expect_all_ok`.
+/// A dot pattern at a position the unifier *did* determine.
+///
+/// This used to be `expect_not_accepted` with a note saying it should be
+/// flipped when the `Solution` step landed.  It has: the index equation is
+/// `suc n' =?= n` with `n` flexible, `Solution` instantiates the telescope and
+/// the dot pattern is then checked against `suc m`.  Verified against real
+/// `agda` 2.9.0, which accepts the same source.
 #[test]
-fn an_index_refining_dot_pattern_is_refused_not_guessed() {
-    let t = expect_not_accepted(
+fn an_index_refining_dot_pattern_is_solved() {
+    expect_all_ok(
         "module M where\n\
          data N : Set where\n  zero : N\n  suc  : N -> N\n\
          data Fin : N -> Set where\n  fz : {n : N} -> Fin (suc n)\n\
          f : (n : N) -> Fin n -> N\n\
          f .(suc m) (fz {m}) = m\n",
     );
-    assert!(
-        t.outcomes
-            .iter()
-            .any(|o| matches!(o, Outcome::NotImplemented(_) | Outcome::TypeError(_))),
-        "expected an honest refusal: {:?}",
-        t.outcomes
+}
+
+/// **Soundness.**  The other half of the pair above: the dot pattern must be
+/// *compared*, not believed.  `.zero` where the unifier determined `suc m` is
+/// a rejection, and it is one that only exists now that the unifier determines
+/// anything at all.
+#[test]
+fn an_index_refining_dot_pattern_with_the_wrong_value_is_not_accepted() {
+    expect_not_accepted(
+        "module M where\n\
+         data N : Set where\n  zero : N\n  suc  : N -> N\n\
+         data Fin : N -> Set where\n  fz : {n : N} -> Fin (suc n)\n\
+         f : (n : N) -> Fin n -> N\n\
+         f .zero (fz {m}) = m\n",
     );
 }
 
-/// Matching an *indexed* type whose indices already agree needs no refinement,
-/// and is the fragment of the unifier that is ported.
+/// **Soundness.**  `Solution` must not fire on `x =?= x`: that is upstream's
+/// `Deletion`, which `--without-K` forbids.  Solving it would make `K`
+/// derivable, and `basicUnifyStrategy`'s `i == j -> mzero` is the single line
+/// that stops it.
+#[test]
+fn the_k_rule_is_still_refused_now_that_solution_exists() {
+    expect_not_accepted(
+        "module M where\n\
+         data _==_ {A : Set} (x : A) : A -> Set where\n  refl : x == x\n\
+         K : {A : Set} (P : {x : A} -> x == x -> Set)\n\
+         \x20 -> ((x : A) -> P {x} refl)\n\
+         \x20 -> {x : A} (p : x == x) -> P p\n\
+         K P h refl = h _\n",
+    );
+}
+
+/// `Vec A (suc n)`: the index equation is `suc n' =?= suc n`, which
+/// `Injectivity` decomposes to `n' =?= n` — and that is only solvable because
+/// the decomposed equation carries a type (upstream's `getFullyAppliedConType`).
+/// Accepted by real `agda` 2.9.0.
+#[test]
+fn a_successor_index_decomposes_and_then_solves() {
+    expect_all_ok(
+        "module M where\n\
+         data N : Set where\n  zero : N\n  suc  : N -> N\n\
+         data Vec (A : Set) : N -> Set where\n\
+         \x20 nil  : Vec A zero\n\
+         \x20 cons : {n : N} -> A -> Vec A n -> Vec A (suc n)\n\
+         hd : {A : Set} (n : N) -> Vec A (suc n) -> A\n\
+         hd n (cons x xs) = x\n",
+    );
+}
+
+/// **Soundness.**  Giving `Injectivity`'s children a type also lets `Conflict`
+/// fire on them, and `Conflict` is a *refutation*: in the coverage checker it
+/// drops a constructor from the covering, so a wrong one turns a partial
+/// function into a total one.  `g2` at `G n` with `n` flexible must be
+/// *solved*, not refuted.
+///
+/// This driver checks signatures and clauses, not coverage, so the assertion
+/// here is the clause-level half: the `g2` clause must check.  The coverage
+/// half — that `part .zero g1 = true` alone is rejected as incomplete — is in
+/// the accept/reject suite run against real `agda` 2.9.0, because only the
+/// whole binary runs the coverage checker.
+#[test]
+fn a_flexible_index_does_not_refute_a_constructor() {
+    expect_all_ok(
+        "module M where\n\
+         data N : Set where\n  zero : N\n  suc  : N -> N\n\
+         data Bool : Set where\n  true : Bool\n  false : Bool\n\
+         data G : N -> Set where\n  g1 : G zero\n  g2 : G (suc zero)\n\
+         part : (n : N) -> G n -> Bool\n\
+         part .zero g1 = true\n\
+         part .(suc zero) g2 = false\n",
+    );
+}
+
+/// `Solution` at an equation between two *different* flexible variables is the
+/// `J` eliminator, which `--without-K` keeps.  Accepted by real `agda` 2.9.0
+/// with and without the flag.
+#[test]
+fn the_j_eliminator_is_accepted() {
+    expect_all_ok(
+        "module M where\n\
+         data _==_ {A : Set} (x : A) : A -> Set where\n  refl : x == x\n\
+         J : {A : Set} (P : (x y : A) -> x == y -> Set)\n\
+         \x20 -> ((x : A) -> P x x refl)\n\
+         \x20 -> (x y : A) (p : x == y) -> P x y p\n\
+         J P h x .x refl = h x\n",
+    );
+}
+
+/// Matching an *indexed* type whose indices already agree needs no refinement
+/// at all — the unifier is handed no equations it has to solve.
 #[test]
 fn an_indexed_match_whose_indices_already_agree_checks() {
     expect_all_ok(
