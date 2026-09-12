@@ -513,54 +513,90 @@ pub fn compare_as(
             let us: Vec<Elim> = tc.st.terms.spine(u).to_vec();
             let vs: Vec<Elim> = tc.st.terms.spine(v).to_vec();
             // Try the older meta first (upstream orders on the id).
-            let first_x = x > y;
-            let r = if first_x {
-                or_else(
-                    tc,
-                    |tc| shortcut_assign(tc, dir, x, &us, v, a),
-                    |tc| shortcut_assign(tc, rid, y, &vs, u, a),
-                )
+            // `solve1 `orelse` solve2 `orelse` fallback`.
+            let (d1, x1, es1, w1, d2, x2, es2, w2) = if x > y {
+                (dir, x, &us, v, rid, y, &vs, u)
             } else {
-                or_else(
-                    tc,
-                    |tc| shortcut_assign(tc, rid, y, &vs, u, a),
-                    |tc| shortcut_assign(tc, dir, x, &us, v, a),
-                )
+                (rid, y, &vs, u, dir, x, &us, v)
             };
-            match r {
-                Ok(()) => Ok(()),
-                Err(_) => compare_as_prime(tc, cmp, a, u, v),
+            if try_shortcut(tc, d1, x1, es1, w1, a) {
+                return Ok(());
             }
+            if try_shortcut(tc, d2, x2, es2, w2, a) {
+                return Ok(());
+            }
+            compare_as_prime(tc, cmp, a, u, v)
         }
         (Term::MetaV(x, _), _) if !subtyping => {
             let us: Vec<Elim> = tc.st.terms.spine(u).to_vec();
-            match shortcut_assign(tc, dir, x, &us, v, a) {
-                Ok(()) => Ok(()),
-                Err(_) => compare_as_prime(tc, cmp, a, u, v),
+            if try_shortcut(tc, dir, x, &us, v, a) {
+                return Ok(());
             }
+            compare_as_prime(tc, cmp, a, u, v)
         }
         (_, Term::MetaV(y, _)) if !subtyping => {
             let vs: Vec<Elim> = tc.st.terms.spine(v).to_vec();
-            match shortcut_assign(tc, rid, y, &vs, u, a) {
-                Ok(()) => Ok(()),
-                Err(_) => compare_as_prime(tc, cmp, a, u, v),
+            if try_shortcut(tc, rid, y, &vs, u, a) {
+                return Ok(());
             }
+            compare_as_prime(tc, cmp, a, u, v)
         }
         _ => compare_as_prime(tc, cmp, a, u, v),
     }
 }
 
-/// `orelse`: upstream uses `catchError`, deliberately *not* `catchError_`,
-/// "since we don't rethrow errors".
-fn or_else(
+/// `assign` under upstream's `orelse`: attempt the shortcut assignment, and
+/// **undo everything it did** if it fails.
+///
+/// ```haskell
+/// -- Should be ok with catchError_ but catchError is much safer since we
+/// -- don't rethrow errors.
+/// orelse :: TCM () -> TCM () -> TCM ()
+/// orelse m h = catchError m (\_ -> h)
+/// ```
+///
+/// # The rollback is the whole point, and its absence was a wrong accept
+///
+/// `catchError` — not `catchError_` — is `Monad/Base.hs`'s state-restoring
+/// handler: on any error other than a `PatternErr` it rewinds the `TCState`
+/// to what it was before `m` ran.  Without that rewind, a *failed*
+/// speculative assignment still leaves its meta solved, and the fallback then
+/// re-runs on a state where the very thing that made the comparison wrong has
+/// already been decided — so the fallback succeeds and the error is lost.
+///
+/// That is not hypothetical.  `assign` calls `wakeupConstraints`, so a
+/// constraint parked earlier is re-run *inside* the shortcut, and a genuine
+/// `TypeError` from that constraint came straight back here to be discarded.
+/// For
+///
+/// ```agda
+/// T true = Unit; T false = Empty
+/// data D (b : Bool) : Set where mk : (x : T b) → D b
+/// bad : Unit → D false
+/// bad = mk
+/// ```
+///
+/// the parked constraint is `Unit ≤ T ?b`; solving `?b := false` while
+/// comparing `D ?b` with `D false` wakes it, it reports `Unit ≰ Empty`, and
+/// the old code threw that away and retried — on a state where `?b` was
+/// already `false`, so the retry compared `D false` with `D false` and said
+/// yes.  Both files were accepted, and so was a closed `boom : Empty` built
+/// the same way.  See `conversion/tests/solver.rs`'s
+/// `a_failed_shortcut_assignment_is_rolled_back`.
+///
+/// [`try_speculative`](crate::monad::base::try_speculative) is exactly
+/// `catchError`, including the deliberate asymmetry that a `PatternErr` is
+/// *not* rolled back (Agda issue #2978, and `attemptPruning`'s committed side
+/// effects).  Returns `true` when the shortcut succeeded and was committed.
+fn try_shortcut(
     tc: &mut Tc<'_>,
-    m: impl FnOnce(&mut Tc<'_>) -> TCM<()>,
-    h: impl FnOnce(&mut Tc<'_>) -> TCM<()>,
-) -> TCM<()> {
-    match m(tc) {
-        Ok(()) => Ok(()),
-        Err(_) => h(tc),
-    }
+    dir: CompareDirection,
+    x: MetaId,
+    es: &[Elim],
+    v: TermId,
+    a: CompareAs,
+) -> bool {
+    crate::monad::base::try_speculative(tc, |tc| shortcut_assign(tc, dir, x, es, v, a)).is_some()
 }
 
 /// `compareAs`'s inner `assign`.
