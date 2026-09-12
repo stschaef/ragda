@@ -28,9 +28,9 @@ and the two reasons are both genuinely resolved, not worked around:
 
 ```
   Succeed         65 / 2002
-  Fail           511 / 1850   (651 rejected, 140 with the wrong error)
+  Fail           515 / 1850   (642 rejected, 127 with the wrong error)
   interaction      3 /  523
-  TOTAL          579 / 4375   (13%)
+  TOTAL          586 / 4375   (13%)
 ```
 
 **Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
@@ -39,47 +39,56 @@ artefacts that real `agda` 2.9.0 also exits 0 on. The `Succeed` transition
 matrix reads **`0 → anything: none`** — nothing that passed stopped passing,
 and nothing was accepted by weakening a refusal.
 
-## A WRONG ACCEPT IN THE CORE — fix before anything else
+## CLOSED: we were accepting a proof of `Empty`
 
-Found 2026-09-12 by the conversion agent while fixing something else, and
-correctly left alone because it is not in `conversion/`. **We accept a
-program Agda rejects**, which in a proof assistant means a user can write a
-false proof and be told it is fine.
+Fixed in `a6ce338`. Recorded because the *shape* of it will recur, and
+because no scorecard would ever have caught it.
+
+The pre-fix binary accepted this at exit 0:
 
 ```agda
-T : Bool → Set
-T true  = Unit
-T false = Empty
-
-data D : Bool → Set where
-  mk : Unit → D true
-
-bad  : Unit → D false
-bad  = mk        -- ragda ACCEPTS, agda rejects
-bad2 : Unit → D false
-bad2 u = mk u    -- ragda ACCEPTS, agda rejects
+bad  : D false
+bad  = mk unit      -- mk : Unit → D true
+boom : Empty
+boom = out bad
 ```
 
-Two facts already established, so do not re-derive them:
+**The cause was one missing rollback.** Upstream's
+`orelse m h = catchError m (\_ -> h)` uses `catchError`, **not
+`catchError_`**, and `catchError` restores the whole `TCState`. The port
+implemented it as a plain `Err(_) => fallback`.
 
-* **The baseline binary accepts these too** — pre-existing, not caused by any
-  of the recent work.
-* **`bad2` has no eta-contraction**, so it is *not* the `absBody`/`unAbs`
-  conversion bug fixed in `92ee4db`. The conversion agent was explicit: *"a
-  dropped or never-woken postponed constraint in the clause path."*
+That rewind is load-bearing because **`assign` calls `wakeupConstraints`**: a
+constraint parked earlier is re-run *inside* the shortcut. Here `Unit ≤ T ?b`
+is parked; solving `?b := false` wakes it; it correctly reports
+`Unit ≰ Empty` — and the old code discarded that error and retried **on a
+state where `?b` was already `false`**, so the retry compared `D false` with
+`D false` and agreed. The woken constraint was gone too, so `check_solved`
+had nothing left to find.
 
-Look at `rules/def.rs`'s `check_fun_def`, `rules/lhs.rs`, and how constraints
-raised during clause checking are discharged — and specifically whether
-`rules/decl.rs::check_solved` sees constraints from the clause path at all.
+### Three things worth carrying forward
 
-**"Fixed" means reporting what the defect was and what else reaches it**, not
-that these two files now reject. A constraint-discharge hole usually has more
-than one entrance: the last one found — `MetaInstantiation::is_open`
-misclassifying `PostponedTypeCheckingProblem` — caused all three corpus
-timeouts as well as its headline symptom.
+1. **It was not in any corpus.** Scorecard and both sweeps are *identical*
+   before and after — no change on any of 3843 cases. A soundness fix that
+   moves no number is the expected shape, and it means **the scorecard cannot
+   be your only safety signal.**
+2. **The first diagnosis was wrong about the location** ("a dropped
+   constraint in the clause path") and the agent sent there **proved it
+   wrong** rather than forcing a fix: it traced the constraint, found it
+   correctly filed and woken, then audited every all-errors catch in
+   `agda-tc`. `compare_as` was the only non-transactional state-mutating one.
+3. **Four shapes reached it**, not one. The entrance is: a conversion problem
+   parked on a meta, that meta later solved by `compare_as`'s shortcut, and
+   the parked constraint then fails. In source terms, any implicit argument
+   determined by the result type while an earlier argument's type is a stuck
+   computation on it — `T b`, `El c`, `Fin n`, `if b then A else B`.
 
-And `good : Unit → D true; good = mk` **must keep working**. A fix that
-rejects both is not a fix.
+**Still open, flagged by that agent:** `TCState::take_awake_constraint` is not
+journaled. Rolling back across a wake-and-take restores the constraint only
+because `move_queue_raw` sets the sleeping bit even when the id is absent from
+the awake deque, and the `by_meta` entry is never removed. Correct today by a
+margin of one `if let Some(p)`. A journal record would make it correct by
+construction rather than by tolerance.
 
 ## THE TOP BLOCKER: 203 files check completely and cannot be certified
 
