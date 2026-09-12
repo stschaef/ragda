@@ -249,6 +249,53 @@ respectively, with zero edits.
 
 **Check that a module is declared and called before believing it works.**
 
+## "Over-rejection is safe" is about refusing, NOT about doing more work
+
+This is written throughout this document and into every agent brief, and it
+is right — but it was being applied as though *more checking* were always the
+conservative choice. It is not, and the counterexample cost two wrong accepts.
+
+`Definition::polarity` was **never written**. `conversion/elims.rs` already
+skipped `Nonvariant` arguments and `conversion/atom.rs` already read the
+field; nothing populated it, so it stayed `[]`, `nextPolarity []` is
+`Invariant`, and every argument of every definition got compared.
+
+> **Comparing an argument solves the metas in it.** Upstream declines to
+> compare a `Nonvariant` argument *precisely so* those metas stay open and
+> `[UnsolvedMetaVariables]` fires.
+
+So the extra comparison **closed a meta Agda leaves open** and the file was
+accepted. Doing more work was the unsound direction.
+
+The rule, stated properly: **refusing is safe; computing is not.** When
+upstream deliberately does *less* — skips a comparison, declines to reduce,
+leaves a meta alone — reproducing that omission is part of the port, not an
+optimisation to be added later.
+
+A second bug hid the first, and the pairing is instructive.
+`set_arg_occurrences` took its arity from `telescope::tele_view`, which does
+**not** reduce, where upstream's `getDefArity` does. For
+`FUN = Set → Set; ConstA : Unit → FUN` that is arity 1, not 2, so the
+`Unused` argument was never even *asked* about. That is upstream issue #7669
+itself, and this build was failing Agda's own regression test for it.
+
+Verified the way these should be: `ConstA`'s polarity is
+`[Invariant, Nonvariant]`, byte-identical to `agda -v tc.polarity.set:20`.
+
+### The related trap: a field with consumers and no producer
+
+This is now the **third** instance of the same shape, and it is worth
+grepping for deliberately:
+
+* `Terms::pattern_info` — reader present, writer absent, panicked on every id.
+* `Dom::name` — `NamedNameId::NONE` at all ten construction sites, so named
+  implicits could never match their domain.
+* `Definition::polarity` — two correct consumers, no producer.
+
+None of these fails loudly. Each is a plausible-looking field that is always
+empty, and the code around it is correct. **A table with a reader and no
+writer, or a field with consumers and no producer, is a live bug.**
+
 ## Soundness comes first
 
 A wrong *accept* is the one unacceptable outcome. Over-rejection is always the
