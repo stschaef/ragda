@@ -79,6 +79,7 @@
 pub mod application;
 pub mod data;
 pub mod decl;
+pub mod def;
 pub mod lhs;
 pub mod modality;
 pub mod record;

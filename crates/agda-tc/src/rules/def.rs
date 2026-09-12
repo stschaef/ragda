@@ -1,0 +1,1248 @@
+//! `Agda.TypeChecking.Rules.Def`: definitions by pattern matching.
+//!
+//! Upstream entry point is `checkFunDef i name cs`, which reads the function's
+//! type out of the signature, checks every clause with
+//! [`crate::rules::lhs::check_left_hand_side`] plus a right-hand side, and
+//! finally replaces the signature entry with a `FunctionDefn` carrying the
+//! checked clauses.  That last step is what this module exists for: until it
+//! ran, no `Defn::Function` with clauses ever reached the signature, so the
+//! reducer had nothing to unfold and `crate::termination` had no call graph to
+//! build.
+//!
+//! # What is checked, and what is refused
+//!
+//! The port is deliberately narrow.  It accepts a definition only when *every*
+//! check upstream would run on it either runs here or is discharged
+//! structurally, and refuses with [`TCErr::NotImplemented`] otherwise.  In
+//! particular:
+//!
+//! | upstream check | here |
+//! |---|---|
+//! | `checkClause` / `checkLeftHandSide` | [`crate::rules::lhs`], within its own documented subset |
+//! | `checkRHS`'s `ordinaryRHS` / `noRHS` | [`check_rhs`] |
+//! | `checkRHS`'s `withRHS` / `rewriteEqnsRHS` | refused |
+//! | `checkWhere` | refused when the `where` block is non-empty |
+//! | `Coverage.hs` (via `compileClauses`) | **not ported** — [`is_trivially_covering`] refuses anything it cannot discharge without it |
+//! | `Termination/TermCheck.hs` | **not ported** — [`calls_an_incomplete_function`] refuses anything it cannot discharge without it |
+//! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`; the *coverage* half it wraps is the row above |
+//! | `checkInjectivity`, `autoInline`, `recordRHSToCopatterns`, `checkConfluenceOfClauses` | not ported; all are optimisations or `--rewriting`, none is a rejection |
+//! | `checkMacroType` | refused (a macro definition is refused outright) |
+//!
+//! # The two soundness guards, stated as invariants
+//!
+//! Landing a `Defn::Function` in the signature without a coverage checker and
+//! without a termination checker would be a wrong accept of exactly the kind
+//! `PORTING.md` and this project's history forbid: a partial or a looping
+//! function would typecheck.  Neither pass exists yet, so both are discharged
+//! *structurally*, by refusing every definition for which the answer is not
+//! already forced.
+//!
+//! **Coverage.** [`is_trivially_covering`] accepts a definition only when it
+//! has exactly one clause whose checked, implicit-inserted internal patterns
+//! are all [`Pattern::VarP`].  A single all-variable clause matches every
+//! argument vector by construction, so it is covering whatever the argument
+//! types are, and no case tree has to be built to know it.  That includes the
+//! absurd-pattern case: `crate::rules::lhs` does not split on an absurd
+//! pattern, it binds a telescope slot named `()` and records the emptiness
+//! obligation, which `ensure_empty_type` then discharges — so `f ()` also
+//! arrives here as a single `VarP` and is covering exactly when the type is
+//! really empty.  Anything with a constructor, literal, dot or projection
+//! pattern in the *output*, or with more than one clause, is refused: those
+//! are precisely the shapes whose exhaustiveness is a real question.
+//!
+//! **Termination.** [`calls_an_incomplete_function`] scans the *elaborated*
+//! clause body for a call to a function whose own body is not yet checked.
+//! The invariant it maintains is:
+//!
+//! > Every `Defn::Function` that this module puts in the signature has a body
+//! > that calls only functions which were already complete when it was
+//! > checked.
+//!
+//! By induction over the order in which definitions are added, the call graph
+//! restricted to such functions is acyclic, so every one of them terminates,
+//! and the missing `TermCheck` cannot be the difference between accepting and
+//! rejecting.  The three ways a call could close a cycle are all caught:
+//!
+//! * a call to the function being defined — checked by name;
+//! * a call to another function in the same `envMutualBlock` — checked against
+//!   [`crate::monad::state::TCState::mutual_block`], filtered to the
+//!   function-shaped entries, since only a function can fail to terminate;
+//! * a call to a *forward-declared* function whose signature is in place but
+//!   whose clauses are not.  This is the case that does not need a mutual
+//!   block to exist at all, and it is why the guard is sound even if the front
+//!   end hands us a `FunDef` with `envMutualBlock` unset.
+//!
+//! A record projection is a `Defn::Function` with no clauses and
+//! `projection = Some(_)`; it is structurally terminating and is not treated
+//! as incomplete.
+//!
+//! **Metas.** A body still containing an uninstantiated meta could hide either
+//! kind of call, and an open meta is only a *warning* at the end of a
+//! declaration here (see [`crate::rules::decl::check_solved`]), so it cannot
+//! be relied on to reject.  [`calls_an_incomplete_function`] therefore
+//! instantiates as it walks and refuses outright if a meta survives.
+//!
+//!
+//! # The order of the guards is load-bearing
+//!
+//! Every clause is checked *first*, and only then are the two guards run.  So
+//! a definition that is both ill-typed and outside the accepted subset —
+//! a multi-clause function whose first right-hand side does not typecheck, say
+//! — reports the **type error**, not the guard.  That is the right order twice
+//! over: it is what upstream does (`checkFunDefS` checks all the clauses
+//! before `compileClauses` ever runs), and it is what makes the guards cost
+//! almost nothing on the `Fail` corpus, where the interesting cases are
+//! ill-typed rather than non-covering.  Reversing it would replace a correct
+//! exit-42 rejection carrying the golden's `[ErrorName]` with an
+//! uninformative exit 86.
+//!
+//! # Two rejections that are currently under-reported
+//!
+//! `UnexpectedWithPatterns` and `AbsentRHSRequiresAbsurdPattern` are real
+//! `TypeError`s upstream with goldens that name them, but
+//! [`crate::monad::base::TypeError`] has no constructor for either, so they go
+//! out through [`crate::rules::generic_error`] — and `agda-cli`'s `NAMES`
+//! table deliberately does not tag `GenericError`, so they land on exit 86
+//! rather than exit 42.  The verdict is the conservative one and no golden is
+//! contradicted, but the two cases do not score.  Fixing it needs a
+//! constructor in `monad/base.rs` and an entry in `agda-cli`'s `NAMES`,
+//! neither of which is this module's to add.
+//! # Deviations from the Haskell original
+//!
+//! * **Clauses are added once, at the end, not one at a time.**  Upstream's
+//!   `checkFunDefS` does `inTopContext $ addClauses name [c]` inside the loop
+//!   so that a later clause can reduce the function.  Here a definition whose
+//!   clauses were not *all* checked must not be in the signature at all —
+//!   partial success is the wrong-accept shape — so the clauses are
+//!   accumulated and written in one `add_definition`.  The behavioural
+//!   difference is nil in the accepted subset: a definition that calls itself
+//!   is refused by the termination guard before it can observe its own
+//!   clauses.
+//! * **No `checkAlias` fast path.**  Upstream special-cases a single
+//!   pattern-less clause whose type is still a meta, in order to infer with
+//!   `DontExpandLast` and to unfreeze the type's metas.  Meta freezing is not
+//!   ported, and the general path produces the identical `Clause` (empty
+//!   telescope, no patterns, body, type), so the fast path would be
+//!   observationally the identity except for the `ExpandHidden` setting.  That
+//!   difference is recorded in [`check_rhs`].
+//! * **`applyModalityToContextFunBody` is only the identity case.**  With
+//!   `--irrelevant-projections` off (the default) it decomposes into
+//!   `applyRelevanceToContextFunBody`, `applyCohesionToContext`,
+//!   `applyPolarityToContext` and `applyQuantityToJudgement`.  The first is
+//!   the identity at `Relevant`; the second and fourth are ported; the third
+//!   is off by default.  A function whose declared relevance is not
+//!   `Relevant` is therefore refused rather than checked in the wrong
+//!   context.
+
+use agda_syntax::abstract_syntax as a;
+use agda_syntax::common::{self, Arg, ArgInfo, Catchall, IsMacro, NamedArg, Relevance};
+use agda_syntax::position::{HasRange, Range};
+
+use crate::monad::base::{Tc, TCErr, TCM};
+use crate::monad::state::{
+    Defn, FunctionData, FunctionFlags, IsOpaque, TCWarning,
+};
+use crate::rules::lhs::{self, LHSResult};
+use crate::rules::{term, type_error};
+use crate::syntax_internal::{
+    Sort,
+    Clause, ClauseRecursive, DeBruijnPattern, Elim, Pattern, QNameId, Term, TermId, Tier, Type,
+};
+
+/* -------------------------------------------------------------------------- */
+/* checkFunDef                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `checkFunDef i name cs`.
+///
+/// ```haskell
+/// checkFunDef i name cs = do
+///   def <- instantiateDef =<< getConstInfo name
+///   let t = defType def
+///   let info = getArgInfo def
+///   setHardCompileTimeModeIfErased' info $ ...
+///   case isAlias cs t of ... -> checkFunDef' t info Nothing i name cs
+/// ```
+///
+/// Upstream's `catchIlltypedPatternBlockedOnMeta` wrapper — which parks the
+/// whole definition on a `CheckFunDef` constraint when a *pattern* is blocked
+/// on a meta — is not ported.  A `PatternErr` therefore propagates, which
+/// rejects; that is the conservative direction, and the constraint
+/// constructor it would need does not exist.
+pub fn check_fun_def(
+    tc: &mut Tc<'_>,
+    i: &a::DefInfo,
+    name: &a::name::QName,
+    cs: &[a::Clause],
+) -> TCM<()> {
+    // `def <- instantiateDef =<< getConstInfo name`.
+    let qid = tc.st.terms.intern_qname(name.clone());
+    let Some((ty, modality, defn)) = tc.st.def_id(qid).and_then(|d| {
+        tc.st
+            .definition(d)
+            .map(|d| (d.ty.get(), d.modality.clone(), d.the_def.clone()))
+    }) else {
+        // The scope checker resolved the name but no type signature reached
+        // the signature — i.e. `checkTypeSignature` refused it.  Upstream
+        // cannot get here at all.
+        return term::no_such_def(tc, name);
+    };
+
+    // The signature entry a type signature leaves behind is
+    // `Defn::Function` with no clauses (`Rules/Decl.hs`'s `add_constant`).
+    // Anything else means the name was declared as something this module must
+    // not overwrite.
+    match &defn {
+        Defn::Function(f) if f.clauses.is_empty() && f.projection.is_none() => {}
+        _ => {
+            return Err(TCErr::NotImplemented(
+                "function definition for a name that is not an unelaborated function signature \
+                 (Rules/Def.hs checkFunDef)",
+            ));
+        }
+    }
+
+    refuse_unsupported_def_info(i)?;
+
+    // `applyModalityToContextFunBody ai`: see the module header.  Only the
+    // identity case is ported, so a non-`Relevant` function body is refused
+    // rather than checked in a context that was not divided.
+    if !matches!(modality.relevance, Relevance::Relevant(_)) {
+        return Err(TCErr::NotImplemented(
+            "irrelevant or shape-irrelevant function definition \
+             (Rules/Def.hs applyModalityToContextFunBody)",
+        ));
+    }
+
+    // `cxt <- getContextTelescope; let fullType = telePi cxt t`.  The ambient
+    // context has to be empty for `check_left_hand_side` to accept anything at
+    // all (it refuses upstream's `paramSub`), so `fullType == t`; refusing
+    // here rather than inside the LHS gives the better message and makes the
+    // `telePi` above a provable no-op rather than an omission.
+    if !tc.env.context.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "function definition under module parameters \
+             (Rules/Def.hs checkFunDefS, upstream's telePi cxt t)",
+        ));
+    }
+
+    check_fun_def_s(tc, i, name, qid, ty, &modality, cs)
+}
+
+
+/// `isAlias cs t`, plus the two `A.DefInfo` side conditions on upstream's
+/// guard.
+///
+/// ```haskell
+/// isAlias cs t = case trivialClause cs of
+///   Just (e, mc) | Just x <- isMeta (unEl t) -> Just (e, mc, x)
+///   _ -> Nothing
+///   where
+///     trivialClause [A.Clause (A.LHS i (A.LHSHead f [])) _ (A.RHS e mc) wh _]
+///       | null wh = Just (e, mc)
+///     trivialClause _ = Nothing
+/// ```
+///
+/// The meta test is what makes this a definition *without a type signature*:
+/// with one, `t` is whatever `isType_` produced and is not a bare `MetaV`.
+/// Agda issue #418 is the `defAbstract` guard — "don't use `checkAlias` for
+/// abstract definitions, since the type of an abstract function must not be
+/// informed by its definition".
+fn is_alias(
+    tc: &mut Tc<'_>,
+    i: &a::DefInfo,
+    cs: &[a::SpineClause],
+    t: Type,
+) -> TCM<bool> {
+    if i.is_abstract != common::IsAbstract::ConcreteDef {
+        return Ok(false);
+    }
+    let [c] = cs else { return Ok(false) };
+    if !c.lhs.pats.is_empty()
+        || !matches!(c.rhs, a::RHS::RHS(_))
+        || c.where_decls.decls.is_some()
+    {
+        return Ok(false);
+    }
+    // `isMeta (unEl t)`, after instantiation: a meta solved since the
+    // signature was written is not an alias any more (Agda issue #5620 makes
+    // the same point about the warning on the other branch).
+    let u = crate::reduce::instantiate(tc, t.term)?;
+    Ok(matches!(tc.st.terms.term(u), Term::MetaV(..)))
+}
+/// The `A.DefInfo` flags that change what `checkFunDefS` must do, none of
+/// which is ported.
+///
+/// `defAbstract` is *not* in this list: `AbstractDefn` is never constructed in
+/// this port and `envAbstractMode` is read by exactly one unreachable line
+/// (see `Rules/Decl.hs`'s note on `checkMaybeAbstractly`), so recording
+/// `IsAbstract` on the `FunctionData` and otherwise ignoring it is the same
+/// omission already made for `data` and `record`.
+fn refuse_unsupported_def_info(i: &a::DefInfo) -> TCM<()> {
+    if i.is_macro == IsMacro::MacroDef {
+        // `when ismacro $ checkMacroType t`, which needs `primAgdaTerm` and
+        // `primAgdaTCM`.
+        return Err(TCErr::NotImplemented(
+            "macro definition (Rules/Def.hs checkMacroType)",
+        ));
+    }
+    if i.is_instance != common::IsInstance::NotInstanceDef {
+        // `readdTypedInstance`: the instance table is not ported.
+        return Err(TCErr::NotImplemented(
+            "instance function definition (Rules/Def.hs, the instance table)",
+        ));
+    }
+    if i.is_opaque != common::IsOpaque::TransparentDef {
+        return Err(TCErr::NotImplemented(
+            "opaque function definition (Rules/Def.hs, funOpaque and the unfolding set)",
+        ));
+    }
+    if i.tactic.0.is_some() {
+        return Err(TCErr::NotImplemented(
+            "@tactic attribute on a function definition",
+        ));
+    }
+    Ok(())
+}
+
+/// `checkFunDefS t ai NoExtLam NoWithFunction i name cs`, for the subset with
+/// no extended lambda, no with-function and no system.
+///
+/// `isSystem`, `checkSystemCoverage`, `PatternInSystem` and the `sys` field of
+/// `funExtLam` are all cubical `Partial` splitting, which
+/// [`crate::rules::lhs`] cannot produce (`_lhsPartialSplit` is not ported), so
+/// `isSystem` is constantly false here rather than being computed and ignored.
+fn check_fun_def_s(
+    tc: &mut Tc<'_>,
+    i: &a::DefInfo,
+    name: &a::name::QName,
+    qid: QNameId,
+    t: Type,
+    modality: &common::Modality,
+    cs: &[a::Clause],
+) -> TCM<()> {
+    // `cs <- return $! fmap A.lhsToSpine cs`.
+    //
+    // Iterative and by value: a clause list is user-sized, and `A.Clause` is a
+    // recursive-shaped tree whose derived `Drop` is *not* iterative, so the
+    // spine clauses are built into a flat `Vec` and dropped one at a time with
+    // the vector rather than nested inside one another.
+    let mut spine: Vec<a::SpineClause> = Vec::with_capacity(cs.len());
+    for c in cs {
+        spine.push(a::pattern::clause_to_spine(c.clone()));
+    }
+
+    // `case isAlias cs t of Just (e, mc, x) | defAbstract i == ConcreteDef,
+    //  defOpaque i == TransparentDef -> checkAlias t info i name e mc`.
+    //
+    // Only the `ExpandHidden` half of `checkAlias` is ported, so it is a flag
+    // on the ordinary path rather than a separate function: see [`check_rhs`].
+    // The two halves that are *not* ported are meta unfreezing (freezing does
+    // not exist here) and the `MissingTypeSignatureForOpaque` warning on the
+    // non-alias branch (an opaque definition is refused outright).
+    let alias = is_alias(tc, i, &spine, t)?;
+
+    // `forM (zip' cs [0..]) $ \ (c, clauseNo) -> atClause ... $ checkClause t c`.
+    //
+    // Accumulated, not added to the signature one at a time; see the module
+    // header.  A failure anywhere in this loop propagates, and nothing has
+    // been written to the signature yet.
+    let mut clauses: Vec<Clause> = Vec::with_capacity(spine.len());
+    for c in &spine {
+        if c.lhs.def_name != *name {
+            // `checkClause` upstream trusts the scope checker here.
+            return crate::monad::base::impossible();
+        }
+        clauses.push(check_clause(tc, t, c, alias)?);
+    }
+
+    // The coverage guard.  See the module header: this is what stands in for
+    // `compileClauses`' call to `Coverage.hs`, and it refuses rather than
+    // guesses.
+    is_trivially_covering(&clauses)?;
+
+    // The termination guard, likewise standing in for `TermCheck.hs`.
+    for c in &clauses {
+        if let Some(reason) = calls_an_incomplete_function(tc, qid, c)? {
+            return Err(reason);
+        }
+    }
+
+    // `addConstant name =<< useTerPragma (defaultDefn ai name fullType lang defn)`.
+    //
+    // `fullType == t`: the ambient context is empty, checked in
+    // [`check_fun_def`].
+    let fun = FunctionData {
+        clauses: clauses.into_boxed_slice(),
+        // `funCompiled`/`funSplitTree` are filled in below, after the
+        // definition is in the signature: `compile_definition` reads the
+        // clauses back out of it.
+        compiled: None,
+        split_tree: None,
+        treeless: None,
+        // `funMutual` stays `None` — genuinely "the analysis has not run".
+        // `check_positivity`'s `set_mutual` fills it in for the block.
+        mutual: None,
+        // `funTerminates = Just True`.
+        //
+        // # This is not an invented result
+        //
+        // It would be, if it meant "the size-change analysis passed".  It does
+        // not: upstream's `funTerminates` is `Maybe Bool` answering *does this
+        // function terminate*, and `Nothing` means only that nobody has said.
+        // For the subset this module accepts, the answer is a theorem rather
+        // than an analysis: [`calls_an_incomplete_function`] has just
+        // established that the body calls nothing whose own body was still
+        // unchecked, so by induction over the order definitions are added the
+        // call graph restricted to them is acyclic and every unfolding chain
+        // is finite.  Recording `Some(true)` states that fact; recording
+        // `None` would state that the fact is unknown, which is false and has
+        // a cost — see below.
+        //
+        // # The cost of `None`, and a divergence for `reduce.rs`'s owner
+        //
+        // `may_unfold` refuses to unfold a definition with
+        // `funTerminates == None` unless `AllowedReductions::UNCONFIRMED` is
+        // set, and the port's `AllowedReductions::ALL` does not set it — so a
+        // definition landed with `None` is inert, and `Set' = Set;  record T :
+        // Set'` fails with `UnequalTerms`.  `reduce.rs`'s comment says `ALL`
+        // "excludes that flag, exactly as upstream's `allReductions` does",
+        // but upstream is
+        //
+        // ```haskell
+        // allReductions = SmallSet.delete NonTerminatingReductions reallyAllReductions
+        // ```
+        //
+        // which deletes *only* `NonTerminatingReductions` and therefore
+        // **includes** `UnconfirmedReductions`.  The port's `ALL` is missing
+        // bit 128.  That is a divergence in `monad/base.rs`, not here, and it
+        // is left for that file's owner: `Some(true)` is the right value for
+        // this module on its own terms and does not depend on which way the
+        // divergence is resolved.
+        terminates: Some(true),
+        abstr: crate::rules::data::is_abstract(i),
+        projection: None,
+        flags: FunctionFlags(0),
+        ext_lam: None,
+        with: None,
+        is_kan_op: None,
+        opaque: IsOpaque::TransparentDef,
+    };
+    let ty = tc.st.terms.promote_ty(t);
+    crate::rules::data::add_definition(
+        tc,
+        qid,
+        ty,
+        modality.clone(),
+        Defn::Function(Box::new(fun)),
+    );
+
+    // `compileClauses (Just (name, t)) cs`, minus the coverage check it wraps.
+    //
+    // Without a case tree the definition is *inert*: `reduce::unfold_def`
+    // dispatches on `funCompiled` and has no fall-back to the raw clause list,
+    // so an uncompiled function never reduces and `Set' = Set` does not make
+    // `Set'` a sort.  For the subset accepted here the tree is a single `Done`
+    // leaf — every pattern is a variable, so `next_split` finds nothing to
+    // split on — which is exactly the tree upstream's `checkAlias` writes by
+    // hand (`Just $ Done 0 MaybeRecursive [] $ bodyMod v`), generalised from
+    // zero variables to n.  Calling the ported compiler rather than building
+    // the leaf here keeps the one copy of that knowledge in
+    // `compiled_clause.rs`.
+    //
+    // Upstream also stores a `funSplitTree` (`SplittingDone n`);
+    // `compile_definition` does not produce one and nothing in the port reads
+    // it, so it stays `None`.
+    if let Some(d) = tc.st.def_id(qid) {
+        crate::compiled_clause::compile_definition(tc, d)?;
+    }
+    Ok(())
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkClause                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `checkClause t NoWithFunction c`, fused with `checkClauseLHS`.
+///
+/// The `installInheritedLets`, `withSub`, `patSubst` and `updateRHS` machinery
+/// is all with-function bookkeeping; with `withSubAndLets = NoWithFunction` it
+/// is the identity, which is why it does not appear.
+fn check_clause(
+    tc: &mut Tc<'_>,
+    t: Type,
+    c: &a::SpineClause,
+    is_alias: bool,
+) -> TCM<Clause> {
+    // `List1.unlessNull (trailingWithPatterns aps) $ typeError . UnexpectedWithPatterns`.
+    let aps: Vec<NamedArg<a::Pattern>> = c.lhs.pats.to_vec();
+    let (aps, trailing) = a::pattern::split_off_trailing_with_patterns(aps);
+    if !trailing.is_empty() {
+        return crate::rules::generic_error(tc, "Unexpected with patterns");
+    }
+
+    // `unless (null strippedPats)`: these only ever occur on a with-clause,
+    // which `check_rhs` refuses anyway; refusing here keeps the invariant that
+    // nothing reaching `check_left_hand_side` carries parent-clause equations.
+    if !c.stripped_pats.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "with-clause with inherited stripped patterns (Rules/Def.hs checkClauseLHS)",
+        ));
+    }
+
+    // `checkWhere wh`.  `A.WhereDecls` with a body needs `newSection` plus a
+    // re-entrant `checkDecls`, and — more to the point — a `where`-bound
+    // function is checked in a *non-empty* context and can call back into the
+    // function being defined, which is exactly the cycle the termination guard
+    // has to see and could not.  Refused.
+    if c.where_decls.decls.is_some() {
+        return Err(TCErr::NotImplemented(
+            "where block on a function clause (Rules/Def.hs checkWhere)",
+        ));
+    }
+
+    let lhs_range = c.lhs.info.range.clone();
+    let full_range = c.range();
+    let ellipsis = c.lhs.info.ellipsis.clone();
+    let catchall = c.catchall.clone();
+
+    // `checkLeftHandSide (CheckLHS lhs) (getRange lhs) (ClauseLHS x) aps t ... ret`
+    lhs::check_left_hand_side(tc, &aps, t, |tc, r| {
+        // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
+        let body = lhs::bind_as_patterns(tc, &r.as_bindings, |tc| check_rhs(tc, r, &c.rhs, is_alias))?;
+
+        build_clause(
+            tc,
+            r,
+            body,
+            lhs_range.clone(),
+            full_range.clone(),
+            ellipsis.clone(),
+            catchall.clone(),
+        )
+    })
+}
+
+/// The `Clause { .. }` record at the end of `checkClause`, with everything it
+/// stores moved to the persistent tier.
+///
+/// # Why the telescope and the body are promoted through one `Type`
+///
+/// A `Clause` in the signature outlives the scratch tier it was elaborated in,
+/// so every handle it holds has to be persistent.  Promoting the telescope
+/// entry by entry would re-walk the shared spine of each domain independently;
+/// `tele_pi` + one `promote_ty` + `tele_view_up_to` promotes the telescope and
+/// the body type with a *single* memo table, so an argument type mentioned by
+/// three domains becomes one persistent node rather than three.  That is
+/// `PORTING.md`'s "share structure aggressively" applied at the point where the
+/// long-lived copy is actually made.
+fn build_clause(
+    tc: &mut Tc<'_>,
+    r: &LHSResult,
+    body: Option<TermId>,
+    lhs_range: Range,
+    full_range: Range,
+    ellipsis: common::ExpandedEllipsis,
+    catchall: Catchall,
+) -> TCM<Clause> {
+    let n = r.tel.len();
+    let full = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &r.tel, r.target);
+    let full = tc.st.terms.promote_ty(full).get();
+    let (tel, target) = crate::telescope::tele_view_up_to(&mut tc.st.terms, n, full);
+    if tel.len() != n {
+        // `telePi` and `telViewUpTo` are inverse on a telescope this module
+        // built; a mismatch is a bug here, not a user error.
+        return crate::monad::base::impossible();
+    }
+
+    let body = body.map(|v| tc.st.terms.promote(v).get());
+    let pats = promote_patterns(tc, &r.pats);
+
+    let info = common::default_arg_info();
+    Ok(Clause {
+        lhs_range,
+        full_range,
+        tel,
+        named_pats: pats.into_boxed_slice(),
+        body,
+        ty: Some(Arg::new(info, target)),
+        // "absurd clauses don't define computational behaviour, so it's fine to
+        // treat them as catchalls."
+        catchall: if body.is_none() {
+            Catchall::YesCatchall(Range::None)
+        } else {
+            catchall
+        },
+        // `clauseRecursive = MaybeRecursive -- we don't know yet`.
+        recursive: ClauseRecursive::MaybeRecursive,
+        // `clauseUnreachable = Nothing -- we don't know yet`.
+        unreachable: None,
+        ellipsis,
+        // `A.whereModule wh`: a clause with a `where` block is refused.
+        where_module: None,
+    })
+}
+
+/// Move the `TermId`s embedded in a pattern to the persistent tier.
+///
+/// `LitId`, `ConHeadId`, `QNameId` and `PatternInfoId` are not tiered, so only
+/// `DotP` and `IApplyP` have anything to promote.
+///
+/// # Why this is a rebuild and not an in-place walk
+///
+/// A pattern is user-sized and nests arbitrarily deep, so the traversal must
+/// not use the Rust stack — and an in-place walk over `&mut` cannot be made
+/// iterative without re-descending an index path from the root at every node,
+/// which is quadratic in the depth.  This is the standard defunctionalised
+/// post-order instead: `Down` pushes a node's children, `Up` pops the promoted
+/// children back off `done` and reassembles the parent around them.  Both
+/// stacks are heap `Vec`s, so depth costs heap, not stack.
+fn promote_patterns(
+    tc: &mut Tc<'_>,
+    ps: &[NamedArg<DeBruijnPattern>],
+) -> Vec<NamedArg<DeBruijnPattern>> {
+    enum Step {
+        /// Visit this node: promote it, or push its children.
+        Down(NamedArg<DeBruijnPattern>),
+        /// This node's `usize` children are on `done`, innermost last.
+        Up(NamedArg<DeBruijnPattern>, usize),
+    }
+
+    // Reversed, so that popping visits the arguments left to right and `done`
+    // comes back out in source order.
+    let mut work: Vec<Step> = ps.iter().rev().cloned().map(Step::Down).collect();
+    let mut done: Vec<NamedArg<DeBruijnPattern>> = Vec::with_capacity(ps.len());
+
+    while let Some(step) = work.pop() {
+        match step {
+            Step::Down(mut p) => match &mut p.thing.thing {
+                Pattern::DotP(_, u) => {
+                    *u = tc.st.terms.promote(*u).get();
+                    done.push(p);
+                }
+                Pattern::IApplyP(_, x, y, _) => {
+                    *x = tc.st.terms.promote(*x).get();
+                    *y = tc.st.terms.promote(*y).get();
+                    done.push(p);
+                }
+                Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
+                    // Take the children out so the `Up` frame carries only the
+                    // shell; nothing is cloned twice.
+                    let qs = std::mem::replace(qs, Box::new([]));
+                    let n = qs.len();
+                    work.push(Step::Up(p, n));
+                    work.extend(qs.into_vec().into_iter().rev().map(Step::Down));
+                }
+                Pattern::VarP(..) | Pattern::LitP(..) | Pattern::ProjP(..) => done.push(p),
+            },
+            Step::Up(mut p, n) => {
+                let kids: Vec<NamedArg<DeBruijnPattern>> = done.split_off(done.len() - n);
+                match &mut p.thing.thing {
+                    Pattern::ConP(_, _, qs) | Pattern::DefP(_, _, qs) => {
+                        *qs = kids.into_boxed_slice();
+                    }
+                    // `Up` is only ever pushed for those two.
+                    _ => unreachable!(),
+                }
+                done.push(p);
+            }
+        }
+    }
+    done
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkRHS                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `checkRHS i x aps t lhsResult rhs`, for the two right-hand sides this port
+/// understands.
+///
+/// # `ExpandLast`, and where upstream differs
+///
+/// `ordinaryRHS` is plain `checkExpr`, i.e. `ExpandLast`, and that is what is
+/// used here.  Upstream's one exception is `checkAlias`, which uses
+/// `checkDontExpandLast` so that `f = λ {A} → e` — a definition with *no* type
+/// signature, whose type is therefore still a meta — does not get the hidden
+/// argument inserted for it.  That path is not ported (see the module header);
+/// the consequence is confined to signature-less aliases whose value starts
+/// with a hidden lambda, and it is an over- rather than an under-application
+/// of the implicit-insertion rule, so it can only reject.
+fn check_rhs(
+    tc: &mut Tc<'_>,
+    r: &LHSResult,
+    rhs: &a::RHS,
+    is_alias: bool,
+) -> TCM<Option<TermId>> {
+    match rhs {
+        // `A.RHS e _ -> ordinaryRHS e`
+        a::RHS::RHS(e) => {
+            if r.has_absurd {
+                // `Nothing <$ warning AbsurdPatternRequiresAbsentRHS`.  This is
+                // a *warning* upstream, not an error: the case lives in
+                // `~/agda/test/Succeed/AbsurdPatternRequiresAbsentRHS.agda`, so
+                // `agda` exits 0 on it and raising here would be a wrong
+                // reject.  The right-hand side is discarded unchecked, exactly
+                // as upstream discards it.
+                let range = tc.st.side.intern_range(e.expr.range());
+                tc.st.warn(TCWarning {
+                    range,
+                    message: "The right-hand side must be omitted if there is an absurd pattern \
+                              in the left-hand side"
+                        .into(),
+                });
+                Ok(None)
+            } else if is_alias {
+                // `checkAlias`: `applyModalityToContextFunBody ai $
+                //  checkDontExpandLast CmpLeq e t`.
+                let e = e.clone();
+                tc.scoped(
+                    |env| env.flags.set_expand_last(false),
+                    |tc| Ok(Some(term::check_expr(tc, &e.expr, r.target)?)),
+                )
+            } else {
+                Ok(Some(term::check_expr(tc, &e.expr, r.target)?))
+            }
+        }
+
+        // `A.AbsurdRHS -> noRHS`
+        a::RHS::AbsurdRHS => {
+            if !r.has_absurd {
+                // `unless absurdPat $ typeError AbsentRHSRequiresAbsurdPattern`.
+                return crate::rules::generic_error(
+                    tc,
+                    "The right-hand side can only be omitted if there is an absurd pattern, () \
+                     or {}, in the left-hand side",
+                );
+            }
+            Ok(None)
+        }
+
+        a::RHS::WithRHS(_) => Err(TCErr::NotImplemented(
+            "with-clause (Rules/Def.hs checkWithRHS, needs TypeChecking/With.hs)",
+        )),
+        a::RHS::RewriteRHS(_) => Err(TCErr::NotImplemented(
+            "rewrite/with/using clause (Rules/Def.hs rewriteEqnsRHS)",
+        )),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The coverage guard                                                         */
+/* -------------------------------------------------------------------------- */
+
+/// Stands in for the coverage checker `compileClauses` would have run.
+///
+/// Returns `Ok(())` only when exhaustiveness is forced by the *shape* of the
+/// checked clauses rather than by an analysis: exactly one clause, every
+/// internal pattern a variable.  See the module header for why that is
+/// sufficient and why it also covers the absurd-pattern case.
+///
+/// # This is the line to delete when `crate::coverage` lands
+///
+/// Replacing this with a real `coverageCheck` call is the whole of what is
+/// needed to accept multi-clause and constructor-splitting definitions; every
+/// other part of this module already handles them.  Until then the refusal has
+/// to be here and not, say, a post-pass over the signature: a declaration-level
+/// guard cannot see which clauses a definition has, which is precisely the
+/// mistake the deleted CLI driver made.
+pub(crate) fn is_trivially_covering(clauses: &[Clause]) -> TCM<()> {
+    // `A.FunDef.clauses` is a `List1`, so the empty case cannot arise from the
+    // front end; `> 1` rather than `!= 1` says so without an assertion.
+    if clauses.len() > 1 {
+        return Err(TCErr::NotImplemented(
+            "function definition with more than one clause \
+             (needs TypeChecking/Coverage.hs; a multi-clause definition's exhaustiveness \
+              cannot be decided without it)",
+        ));
+    }
+    let Some(c) = clauses.first() else {
+        return crate::monad::base::impossible();
+    };
+    for p in c.named_pats.iter() {
+        if !matches!(p.thing.thing, Pattern::VarP(..)) {
+            return Err(TCErr::NotImplemented(
+                "function definition by pattern matching \
+                 (needs TypeChecking/Coverage.hs; a constructor, literal, dot or projection \
+                  pattern leaves exhaustiveness undecided)",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/* -------------------------------------------------------------------------- */
+/* The termination guard                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// Stands in for `Agda.Termination.TermCheck`.
+///
+/// Returns `Some(err)` if the clause body calls the function being defined, a
+/// function in the same mutual block, or a function whose signature exists but
+/// whose clauses do not — or if a meta survives in the body, which could hide
+/// any of the three.  See the module header for the induction this maintains.
+///
+/// # The walk is over terms, sorts *and* levels
+///
+/// A call can hide in a sort or a level and be invisible in the term spine:
+/// `f = Set (g 0)` elaborates to `Sort (Univ UType l)` where `g 0` is a level
+/// atom.  Descending into all three is the conservative direction; the cost is
+/// one `enum` on the worklist.
+///
+/// Iterative and memoised: a clause body is user-sized and can be arbitrarily
+/// deep, and a reduced term is a dag in which the number of *paths* is
+/// routinely exponential in the number of *nodes*.
+pub(crate) fn calls_an_incomplete_function(
+    tc: &mut Tc<'_>,
+    self_: QNameId,
+    c: &Clause,
+) -> TCM<Option<TCErr>> {
+    let Some(body) = c.body else {
+        // An absurd clause has no computational content at all.
+        return Ok(None);
+    };
+
+    // The mutual block, filtered to the entries that are function-shaped: only
+    // a function can fail to terminate, and refusing on a `data` or `record`
+    // name in the same block would reject every ordinary `mutual` block.
+    let block: Vec<QNameId> = match tc.env.cold.mutual_block {
+        None => Vec::new(),
+        Some(m) => {
+            let names: Vec<QNameId> = tc.st.mutual_block(m).iter().copied().collect();
+            names
+                .into_iter()
+                .filter(|&q| {
+                    tc.st
+                        .def_id(q)
+                        .and_then(|d| tc.st.definition(d))
+                        .is_some_and(|d| matches!(d.the_def, Defn::Function(_)))
+                })
+                .collect()
+        }
+    };
+
+    /// One node of the three arenas.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    enum Item {
+        T(TermId),
+        S(crate::syntax_internal::SortId),
+        L(crate::syntax_internal::LevelId),
+    }
+
+    let recursive = || {
+        Some(TCErr::NotImplemented(
+            "recursive or mutually recursive function definition \
+             (needs Agda.Termination.TermCheck; this port accepts a function only when its \
+              body calls nothing whose own body is still unchecked)",
+        ))
+    };
+
+    let mut work: Vec<Item> = vec![Item::T(body)];
+    let mut seen: rustc_hash::FxHashSet<Item> = rustc_hash::FxHashSet::default();
+    while let Some(it) = work.pop() {
+        let it = match it {
+            // Instantiate first: a solved meta must be followed, and an
+            // unsolved one reported rather than walked past.
+            Item::T(u) => Item::T(crate::reduce::instantiate(tc, u)?),
+            other => other,
+        };
+        if !seen.insert(it) {
+            continue;
+        }
+        match it {
+            Item::T(u) => {
+                let spine: Vec<Elim> = tc.st.terms.spine(u).to_vec();
+                match tc.st.terms.term(u) {
+                    Term::Def(q, _) => {
+                        if q == self_ || block.contains(&q) || is_incomplete_function(tc, q) {
+                            return Ok(recursive());
+                        }
+                    }
+                    Term::MetaV(..) => {
+                        return Ok(Some(TCErr::NotImplemented(
+                            "function body containing an unsolved metavariable \
+                             (its solution could be a recursive call, which without \
+                              Agda.Termination.TermCheck cannot be ruled out)",
+                        )));
+                    }
+                    Term::Lam(_, b) => work.push(Item::T(b.body)),
+                    Term::Pi(d, cod) => {
+                        let dom = *tc.st.terms.dom(d);
+                        work.push(Item::T(dom.value));
+                        if let Some(s) = dom.sort {
+                            work.push(Item::S(s));
+                        }
+                        if let Some(t) = dom.tactic {
+                            work.push(Item::T(t));
+                        }
+                        work.push(Item::T(cod.body.term));
+                        work.push(Item::S(cod.body.sort));
+                    }
+                    Term::DontCare(v) => work.push(Item::T(v)),
+                    Term::Sort(s) => work.push(Item::S(s)),
+                    Term::Level(l) => work.push(Item::L(l)),
+                    Term::Var(..) | Term::Con(..) | Term::Lit(_) | Term::Dummy(..) => {}
+                }
+                for e in spine {
+                    match e {
+                        Elim::Apply(_, v) => work.push(Item::T(v)),
+                        Elim::IApply(x, y, r) => {
+                            work.push(Item::T(x));
+                            work.push(Item::T(y));
+                            work.push(Item::T(r));
+                        }
+                        Elim::Proj(..) => {}
+                    }
+                }
+            }
+
+            Item::S(s) => {
+                let tier = Tier::of(s.raw());
+                match tc.st.terms.sort(s) {
+                    Sort::Univ(_, l) => work.push(Item::L(l)),
+                    Sort::PiSort(d, s1, cod) => {
+                        let dom = *tc.st.terms.dom(d);
+                        work.push(Item::T(dom.value));
+                        work.push(Item::S(s1));
+                        work.push(Item::S(cod.body));
+                    }
+                    Sort::FunSort(a, b) => {
+                        work.push(Item::S(a));
+                        work.push(Item::S(b));
+                    }
+                    Sort::UnivSort(a) => work.push(Item::S(a)),
+                    Sort::DefS(q, es) => {
+                        if q == self_ || block.contains(&q) || is_incomplete_function(tc, q) {
+                            return Ok(recursive());
+                        }
+                        for e in tc.st.terms.elims(tier, es).to_vec() {
+                            if let Some(v) = e.is_apply() {
+                                work.push(Item::T(v));
+                            }
+                        }
+                    }
+                    Sort::MetaS(..) => {
+                        return Ok(Some(TCErr::NotImplemented(
+                            "function body containing an unsolved sort metavariable \
+                             (its solution could be a recursive call, which without \
+                              Agda.Termination.TermCheck cannot be ruled out)",
+                        )));
+                    }
+                    Sort::Inf(..)
+                    | Sort::SizeUniv
+                    | Sort::LockUniv
+                    | Sort::LevelUniv
+                    | Sort::IntervalUniv
+                    | Sort::DummyS(_) => {}
+                }
+            }
+
+            Item::L(l) => {
+                let lv = tc.st.terms.level(l);
+                let tier = Tier::of(l.raw());
+                for p in tc.st.terms.plus(tier, lv.plus).to_vec() {
+                    work.push(Item::T(p.atom));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Is `q` a function whose type signature is in the signature but whose
+/// clauses are not?
+///
+/// A record projection is `Defn::Function` with no clauses and
+/// `projection = Some(_)`; it is generated by `Rules/Record.hs`, is
+/// structurally terminating, and is *not* incomplete.
+fn is_incomplete_function(tc: &Tc<'_>, q: QNameId) -> bool {
+    let Some(d) = tc.st.def_id(q).and_then(|d| tc.st.definition(d)) else {
+        // Not in the signature at all: `check_expr` would already have failed.
+        return true;
+    };
+    match &d.the_def {
+        Defn::Function(f) => f.clauses.is_empty() && f.projection.is_none(),
+        _ => false,
+    }
+}
+
+/// Silence unused-import lints for names used only in doc links.
+#[allow(dead_code)]
+fn _doc_links(_: ArgInfo) {
+    let _ = type_error::<()> as fn(&mut Tc<'_>, crate::monad::base::TypeError) -> TCM<()>;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monad::state::TCState;
+
+    /// Parse and scope-check one source text.
+    ///
+    /// A local copy rather than `rules::tests::front_end`: that module is the
+    /// *measuring* harness and this file must not depend on it.
+    fn front_end(src: &str) -> Vec<a::Declaration> {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        use agda_syntax::scope::monad::{NoImports, ScopeM};
+        use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+
+        let m = module_parser(Lexer::for_source(src)).expect("the fixture parses");
+        let mut i = NoImports;
+        let mut sm = ScopeM::new(&mut i);
+        scope_check_module(&mut sm, &m)
+            .expect("the fixture scope-checks")
+            .decls
+    }
+
+    /// Run `checkDecls` over a fixture and hand the final state back.
+    fn check(src: &str) -> (TCState, TCM<()>) {
+        let decls = front_end(src);
+        let mut st = TCState::new();
+        st.set_depth_limit(512);
+        let r = {
+            let mut tc = Tc::new(&mut st);
+            crate::rules::decl::check_decls(&mut tc, &decls)
+        };
+        (st, r)
+    }
+
+    /// Look a name up by its last component and return its `Defn`.
+    ///
+    /// Via `def_id`, *not* by scanning `definitions()`: `add_definition`
+    /// appends a new slot and repoints `by_name`, so a scan would find the
+    /// clause-less slot the type signature left behind rather than the
+    /// definition that replaced it.
+    fn defn_of(st: &TCState, last: &str) -> Option<Defn> {
+        let q = st
+            .definitions()
+            .map(|d| d.name)
+            .find(|&q| st.terms.qname(q).name.to_string() == last)?;
+        st.def_id(q)
+            .and_then(|d| st.definition(d))
+            .map(|d| d.the_def.clone())
+    }
+
+    const NAT: &str = "
+data Nat : Set where
+  zero : Nat
+  suc  : Nat -> Nat
+";
+
+    /// **The deliverable.**  A `Defn::Function` carrying real clauses reaches
+    /// the signature; that is what `crate::termination` needs a call graph
+    /// built from, and before `Rules/Def.hs` was ported nothing produced one.
+    #[test]
+    fn a_checked_function_reaches_the_signature_with_its_clauses() {
+        let (st, r) = check(&format!("module M where{NAT}\nid : Nat -> Nat\nid x = x\n"));
+        assert!(r.is_ok(), "the fixture should check: {r:?}");
+        match defn_of(&st, "id") {
+            Some(Defn::Function(f)) => {
+                assert_eq!(f.clauses.len(), 1, "one clause should have landed");
+                let c = &f.clauses[0];
+                assert_eq!(c.named_pats.len(), 1, "one pattern variable");
+                assert!(c.body.is_some(), "the clause has a body");
+                assert_eq!(c.tel.len(), 1, "a one-entry pattern telescope");
+                // The structural guard has established termination, so the
+                // signature says so; see the `terminates` field's note.
+                assert_eq!(f.terminates, Some(true));
+            }
+            other => panic!("expected a Function with clauses, got {other:?}"),
+        }
+    }
+
+    /// Everything the clause stores must be in the persistent tier, or it
+    /// dangles as soon as the scratch arena is reclaimed.
+    #[test]
+    fn the_stored_clause_is_persistent() {
+        let (st, r) = check(&format!("module M where{NAT}\nid : Nat -> Nat\nid x = x\n"));
+        assert!(r.is_ok());
+        let Some(Defn::Function(f)) = defn_of(&st, "id") else {
+            panic!("expected a Function")
+        };
+        let c = &f.clauses[0];
+        assert!(!c.body.unwrap().is_scratch(), "body");
+        assert!(!c.ty.as_ref().unwrap().thing.term.is_scratch(), "clause type");
+        for e in &c.tel.entries {
+            assert!(
+                !st.terms.dom(e.dom).value.is_scratch(),
+                "telescope entry {e:?}"
+            );
+        }
+    }
+
+    /// A definition with no patterns at all is still a definition.
+    #[test]
+    fn a_pattern_less_definition_is_checked() {
+        let (st, r) = check(&format!("module M where{NAT}\ntwo : Nat\ntwo = suc (suc zero)\n"));
+        assert!(r.is_ok(), "{r:?}");
+        let Some(Defn::Function(f)) = defn_of(&st, "two") else {
+            panic!("expected a Function")
+        };
+        assert_eq!(f.clauses.len(), 1);
+        assert!(f.clauses[0].named_pats.is_empty());
+        assert!(f.clauses[0].body.is_some());
+    }
+
+    /// An absurd clause lands with *no* body, and the emptiness obligation was
+    /// discharged by `rules::lhs`.
+    #[test]
+    fn an_absurd_clause_lands_without_a_body() {
+        let (st, r) = check("module M where\ndata Bot : Set where\nf : Bot -> Bot\nf ()\n");
+        assert!(r.is_ok(), "{r:?}");
+        let Some(Defn::Function(f)) = defn_of(&st, "f") else {
+            panic!("expected a Function")
+        };
+        assert_eq!(f.clauses.len(), 1);
+        assert!(f.clauses[0].body.is_none(), "an absurd clause has no body");
+    }
+
+    /// A landed definition must be *usable*: `Set' = Set` has to make `Set'`
+    /// reduce to a sort, which needs both a compiled case tree and a
+    /// `funTerminates` that `may_unfold` accepts.  This is the regression that
+    /// `test/Succeed/Issue117.agda` is.
+    #[test]
+    fn a_landed_definition_reduces() {
+        let (st, r) = check("module M where\nUSet = Set\nrecord Top : USet where\n");
+        assert!(r.is_ok(), "the fixture should check: {r:?}");
+        let Some(Defn::Function(f)) = defn_of(&st, "USet") else {
+            panic!("expected a Function")
+        };
+        assert!(
+            f.compiled.is_some(),
+            "a landed definition needs a case tree or it never unfolds"
+        );
+        assert_eq!(
+            f.terminates,
+            Some(true),
+            "the structural guard has established termination, so say so"
+        );
+    }
+
+    /* ---- the two guards ------------------------------------------------- */
+
+    fn refusal(src: &str) -> &'static str {
+        let (_, r) = check(src);
+        match r {
+            Err(TCErr::NotImplemented(s)) => s,
+            other => panic!("expected NotImplemented, got {other:?}"),
+        }
+    }
+
+    /// The termination guard: a self-recursive function is refused, not
+    /// accepted with `funTerminates` invented.
+    #[test]
+    fn a_self_recursive_function_is_refused() {
+        let s = refusal(&format!(
+            "module M where{NAT}\nloop : Nat -> Nat\nloop x = loop x\n"
+        ));
+        assert!(s.contains("recursive"), "{s}");
+    }
+
+    /// The termination guard's forward-reference arm: `g` calls `f`, whose
+    /// signature is in place but whose clauses are not.
+    #[test]
+    fn a_call_to_a_forward_declared_function_is_refused() {
+        let s = refusal(&format!(
+            "module M where{NAT}\n\
+             mutual\n  \
+               f : Nat -> Nat\n  \
+               g : Nat -> Nat\n  \
+               g x = f x\n  \
+               f x = x\n"
+        ));
+        assert!(s.contains("recursive"), "{s}");
+    }
+
+    /// The coverage guard: more than one clause is refused, because nothing
+    /// here can decide exhaustiveness.
+    #[test]
+    fn a_multi_clause_definition_is_refused() {
+        let s = refusal(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\nf (suc n) = n\n"
+        ));
+        assert!(s.contains("more than one clause"), "{s}");
+    }
+
+    /// The coverage guard again: a single *constructor* clause is not
+    /// covering and must not be mistaken for one.
+    #[test]
+    fn a_single_constructor_clause_is_refused() {
+        let s = refusal(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\n"
+        ));
+        assert!(s.contains("pattern matching"), "{s}");
+    }
+
+    /// Nothing partial reaches the signature: a definition whose clause is
+    /// refused leaves no `Defn::Function` with clauses behind.
+    #[test]
+    fn a_refused_definition_lands_nothing() {
+        let (st, r) = check(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf zero = zero\nf (suc n) = n\n"
+        ));
+        assert!(r.is_err());
+        match defn_of(&st, "f") {
+            None => {}
+            Some(Defn::Function(f)) => assert!(
+                f.clauses.is_empty(),
+                "a refused definition must not leave clauses in the signature"
+            ),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /* ---- the right-hand side -------------------------------------------- */
+
+    /// `AbsentRHSRequiresAbsurdPattern` is a real type error.
+    #[test]
+    fn an_omitted_rhs_without_an_absurd_pattern_is_an_error() {
+        let (_, r) = check(&format!("module M where{NAT}\nf : Nat -> Nat\nf x\n"));
+        match r {
+            Err(TCErr::TypeError(_)) => {}
+            // The parser may reject `f x` with no right-hand side outright,
+            // which is the same verdict for a better reason.
+            Err(e) => panic!("expected a type error, got {e:?}"),
+            Ok(()) => panic!("a clause with no right-hand side and no absurd pattern"),
+        }
+    }
+
+    /// `AbsurdPatternRequiresAbsentRHS` is a *warning* upstream — the case is
+    /// in `test/Succeed` — so it must not reject.
+    #[test]
+    fn an_rhs_next_to_an_absurd_pattern_only_warns() {
+        let (st, r) = check(&format!(
+            "module M where{NAT}\ndata Bot : Set where\nf : Bot -> Nat\nf () = zero\n"
+        ));
+        assert!(r.is_ok(), "must not reject: {r:?}");
+        assert!(
+            st.warnings()
+                .iter()
+                .any(|w| w.message.contains("absurd pattern")),
+            "the warning should have been issued: {:?}",
+            st.warnings()
+        );
+    }
+
+    /* ---- what is refused up front --------------------------------------- */
+
+    #[test]
+    fn a_where_block_is_refused() {
+        let s = refusal(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf x = y\n  where\n    y : Nat\n    y = x\n"
+        ));
+        assert!(s.contains("where block"), "{s}");
+    }
+
+    #[test]
+    fn a_with_clause_is_refused() {
+        let s = refusal(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf x with x\n... | y = y\n"
+        ));
+        assert!(s.contains("with-clause") || s.contains("with"), "{s}");
+    }
+}

@@ -314,9 +314,15 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         a::Declaration::Apply(_) => Err(TCErr::NotImplemented(
             "module application (Rules/Decl.hs checkSectionApplication)",
         )),
-        a::Declaration::FunDef(_) => Err(TCErr::NotImplemented(
-            "function definition (Rules/Def.hs checkFunDef)",
-        )),
+        // `A.FunDef i x cs -> impossible $ check x i $ checkFunDef i x cs`.
+        //
+        // Same undo scope as `check_data_def`/`check_rec_def`, and for the
+        // same reason: `def::check_fun_def` writes the completed definition
+        // into the signature, and a later failure in the same declaration
+        // (`check_solved`, `mutual_checks`) must not leave it there.
+        a::Declaration::FunDef(f) => undo_on_error(tc, |tc| {
+            crate::rules::def::check_fun_def(tc, &f.info, &f.name, f.clauses.as_slice())
+        }),
         // `A.DataDef i x pc uc ps cs -> impossible $ check x i $ checkDataDef i x pc uc ps cs`
         a::Declaration::DataDef(d) => check_data_def(tc, d),
         // `A.RecDef i x pc uc eta dir ps tel cs -> impossible $ check x i $ checkRecDef …`
@@ -539,11 +545,32 @@ fn check_mutual_block(
 /// **not** faked.  The warning
 /// [`rules::data::warn_checks_not_run`](crate::rules::data::warn_checks_not_run)
 /// emits for every data and record type is left in place, narrowed to name
-/// termination alone now that positivity does run.  Nothing in this wave can
-/// define a recursive *function* — `A.FunDef` is [`TCErr::NotImplemented`] —
-/// so there is currently nothing whose termination could be wrongly assumed;
-/// the day `Rules/Def.hs` lands, this is the line that has to gain
-/// `checkTermination_` before a `FunDef` may be accepted.
+/// termination alone now that positivity does run.
+///
+/// # Where the termination obligation is discharged now that `Rules/Def.hs` has landed
+///
+/// This comment used to say that nothing in the wave could define a recursive
+/// function, because `A.FunDef` was [`TCErr::NotImplemented`], and that the
+/// day `Rules/Def.hs` landed *this* line would have to gain
+/// `checkTermination_`.  `Rules/Def.hs` has landed
+/// ([`crate::rules::def`]) and `Agda.Termination.TermCheck` still has not, so
+/// the obligation was discharged the other way that sentence allowed: **by
+/// refusing**, and per definition rather than per block.
+///
+/// [`def::calls_an_incomplete_function`](crate::rules::def::calls_an_incomplete_function)
+/// runs before any `Defn::Function` is added to the signature and rejects the
+/// definition outright — `NotImplemented`, exit 86 — unless its body calls
+/// nothing whose own body was still unchecked.  That makes the call graph
+/// restricted to the functions this port accepts acyclic by construction, so
+/// there is still nothing in the signature whose termination has been *wrongly
+/// assumed*; what has changed is that the guard is now load-bearing rather
+/// than vacuous.
+///
+/// The block-level `checkTermination_` is therefore still missing, and this is
+/// still the line it belongs on.  Wiring it here is what would let
+/// [`crate::rules::def`] drop its guard and start accepting genuinely
+/// recursive functions; until then the guard is what stands between the
+/// elaborator and a wrong accept.
 ///
 /// `instantiateDefinitionType` instantiates the metas in each definition's
 /// type before the analysis.  [`check_solved`] has already run for this block
