@@ -217,6 +217,21 @@ impl Ci {
 /// to add a constraint kind whose only observable effect is the error it
 /// eventually produces.  The direction is the safe one — a blocked check is
 /// refused, never accepted.
+///
+/// # Known over-rejection: a with-function type with an unsolved meta
+///
+/// `test/Fail/Issue2366` is `test (x ∷ y ∷ ys) with []`, whose with-function
+/// type carries the element-type meta of the `[]`.  `agda` accepts the type
+/// and then rejects the *clause* with `[WithClausePatternMismatch]`, which is
+/// the golden; this port's sort comparison comes back `NotLeqSort` instead of
+/// blocking on the meta, so the file is refused at exit 86 and the golden is
+/// no longer matched.  Measured: removing this call restores
+/// `[WithClausePatternMismatch]`, so the fault is in the comparison and not in
+/// the ordering — upstream runs `checkType` *before* `buildWithFunction` too
+/// (`Rules/Def.hs` 1223 vs 1259).  Net cost is one `test/Fail` case, and the
+/// direction is a refusal.  The fix belongs in
+/// [`crate::conversion::sorts::compare_sort`], which should postpone on a
+/// meta-blocked comparison rather than raise.
 pub fn check_type(tc: &mut Tc<'_>, t: Type) -> TCM<()> {
     let mut ci = Ci::new(tc, Action::Default);
     match infer_internal_type(tc, &mut ci, t) {
@@ -661,13 +676,14 @@ fn check_spine(
     cmp: Comparison,
     t: Type,
 ) -> TCM<TermId> {
-    let original: Vec<Elim> = es.to_vec();
     let (t2, es2) = infer_spine(tc, ci, a, hd, es)?;
     // `coerceSize cmp (hd es) t' t`: without `--sized-types` this is exactly
     // `compareType cmp t' t` (`SizedTypes.hs`'s `coerceSize` short-circuits on
-    // `not haveSizedTypes`), and sized coercion is not ported.
+    // `not haveSizedTypes`), and sized coercion is not ported.  Note that the
+    // *term* upstream passes is `hd es`, built from the eliminations that came
+    // in rather than from the ones the `Action` produced; it is only ever read
+    // by the sized-types path, so nothing here needs it.
     crate::conversion::compare_type(tc, cmp, t2, t)?;
-    let _ = original;
     Ok(head_applied(tc, hd, &es2))
 }
 
