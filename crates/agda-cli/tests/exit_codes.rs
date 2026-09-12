@@ -703,3 +703,137 @@ fn a_comment_inside_one_literate_code_block_is_not_a_warning() {
         "{stdout:?}"
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* The success arm                                                            */
+/* -------------------------------------------------------------------------- */
+//
+// `crate::typecheck` grew a success arm: a module for which all six post-passes
+// `errorWarnings` covers are discharged exits 0.  The tests below pin the two
+// halves of that — the certificate and `pipeline::certifiable` — from the
+// outside, because the contract that matters is the process's, and because the
+// last success arm this binary had was deleted after a sweep found it accepting
+// 64 `~/agda/test/Fail` cases.
+
+/// The milestone, and the control for everything below it: a module the port
+/// really does check, end to end, exits 0 and says nothing.
+#[test]
+fn a_fully_checked_module_exits_zero_and_is_silent() {
+    let f = scratch_file(
+        "Checks.agda",
+        "module Checks where\n\
+         \n\
+         postulate A : Set\n\
+         \n\
+         data Bool : Set where\n\
+        \x20 true  : Bool\n\
+        \x20 false : Bool\n\
+         \n\
+         id : Bool -> Bool\n\
+         id x = x\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, SUCCESS, "stdout={stdout:?} stderr={stderr:?}");
+    assert_eq!(stdout, "", "success prints nothing, as `agda` does");
+    assert!(!stderr.contains(MARKER), "{stderr:?}");
+}
+
+/// An `import` is not certifiable, however clean the importing module is.
+///
+/// `crate::imports` scope-checks the imported module and never type-checks it,
+/// so the importer would inherit none of its verdicts.  Measured: twenty
+/// `~/agda/test/Fail` cases exited 0 on exactly this before the gate —
+/// `Issue1251` and `Issue623` import a non-terminating function, `Issue1296`
+/// and `Issue2369` a module with open interaction points.
+#[test]
+fn a_module_with_an_import_is_not_certified() {
+    let dir = scratch_file("Imp/Dep.agda", "");
+    let _ = dir;
+    let dep = scratch_file("Dep.agda", "module Dep where\n\npostulate B : Set\n");
+    let root = dep.parent().unwrap().to_owned();
+    let f = root.join("Importer.agda");
+    std::fs::write(&f, "module Importer where\n\nopen import Dep\n").expect("temp file");
+    let (code, stdout, stderr) = run(&[
+        "-i",
+        root.to_str().unwrap(),
+        f.to_str().unwrap(),
+    ]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stderr.contains("import"), "{stderr:?}");
+}
+
+/// A pragma is parsed and then dropped, so a file containing one has an
+/// obligation nothing in this build discharged.
+///
+/// `{-# IMPOSSIBLE #-}` is the sharpest case: `~/agda/test/Fail/Impossible.agda`
+/// is that pragma and nothing else, `agda` exits 120 on it, and the abstract
+/// syntax this port produces for the file is *empty*.
+#[test]
+fn a_module_with_a_pragma_is_not_certified() {
+    let f = scratch_file(
+        "Pragmatic.agda",
+        "module Pragmatic where\n\npostulate A : Set\n\n{-# IMPOSSIBLE #-}\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stderr.contains("pragma"), "{stderr:?}");
+}
+
+/// `Agda.Interaction.FindFile.checkModuleName` is not ported, so a header that
+/// names something other than the file is not something this build may certify.
+#[test]
+fn a_module_whose_name_does_not_match_the_file_is_not_certified() {
+    let f = scratch_file(
+        "Mismatch.agda",
+        "module SomethingElse where\n\npostulate A : Set\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stderr.contains("checkModuleName"), "{stderr:?}");
+}
+
+/// An attribute the parser accepts and the scope checker forgets.
+///
+/// `~/agda/test/Fail/Issue5034-1` is `postulate @lock _ : Set` and is
+/// `[AttributeKindNotEnabled]` upstream; `Issue4927-1` is the `@flat` version.
+/// Both checked clean here.
+#[test]
+fn an_unhonoured_attribute_is_not_certified() {
+    let f = scratch_file(
+        "Locked.agda",
+        "module Locked where\n\npostulate\n\x20 @lock A : Set\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stderr.contains("attribute"), "{stderr:?}");
+}
+
+/// The termination row.  `Agda.Termination.TermCheck` is not ported, and the
+/// audit's `Vacuous` route is an acyclicity proof, so a self-call is refused —
+/// *not* certified on the strength of `funTerminates`, which `rules/def.rs`
+/// writes as `Some(true)` unconditionally.
+#[test]
+fn a_recursive_function_is_not_certified() {
+    let f = scratch_file(
+        "Loops.agda",
+        "module Loops where\n\n\
+         postulate A : Set\n\n\
+         loop : A -> A\n\
+         loop x = loop x\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
+}
+
+/// The `checkSolvedMetas` row.  `rules::decl::check_solved` downgrades a plain
+/// open meta to a *warning*; `agda` 2.9.0 exits 42 with
+/// `[UnsolvedMetaVariables]`.  The arm must not inherit the warning.
+#[test]
+fn an_unsolved_metavariable_is_not_certified() {
+    let f = scratch_file(
+        "Holey.agda",
+        "module Holey where\n\npostulate A : Set\n\nx : _\nx = A\n",
+    );
+    let (code, stdout, stderr) = run(&[f.to_str().unwrap()]);
+    assert_ne!(code, SUCCESS, "stdout={stdout:?} stderr={stderr:?}");
+}

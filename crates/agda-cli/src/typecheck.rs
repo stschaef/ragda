@@ -75,16 +75,15 @@
 //! | `Rules.Positivity` | `NotStrictlyPositive`, `RecursiveRecordNeedsInductivity` | **`Ran`** — `decl::check_positivity`, evidenced by `dataMutual`/`recMutual` |
 //! | `Rules.Data`'s `fitsIn` | `ConstructorDoesNotFitInData` | **`Ran`** — the weakest row; see [`audit`]'s note |
 //! | `Termination.TermCheck` | `TerminationIssue` | **`Vacuous`** — the call graph is acyclic, which is `termMutual`'s own "trivially terminating" branch |
-//! | `Coverage` | `CoverageIssue` | **`Vacuous`** — one all-variable clause per function |
+//! | `Coverage` | `CoverageIssue` | **`Ran`** — `compiled_clause::compile_clauses`, evidenced by `funCompiled` |
 //! | `Rewriting.Confluence` | `RewriteNonConfluent` and four more | **`Vacuous`** — the signature has no rewrite rule |
 //!
-//! Three of the six are `Vacuous`, which means the *fragment of Agda* this
-//! binary accepts is small — no recursion, no pattern matching, no
-//! `--rewriting` — not that the answer is unsound on that fragment.  Each
-//! `Vacuous` row turns into a `Ran` row on its own, without touching this
-//! arm, the day the corresponding pass gains a caller: `termination_ran` and
-//! the `Clause::unreachable` branch of `coverage` are already written and
-//! already tried first.
+//! Two of the six are `Vacuous`, which means the *fragment of Agda* this
+//! binary certifies is small — no recursion and no `--rewriting` — not that
+//! the answer is unsound on that fragment.  Each `Vacuous` row turns into a
+//! `Ran` row on its own, without touching this arm, the day the corresponding
+//! pass gains a caller: that is exactly what happened to the `Coverage` row,
+//! which this module was already reading before `compile_clauses` was wired.
 //!
 //! `agda_tc::rules::data::warn_checks_not_run` still emits one warning per
 //! data and record type saying the termination checker did not run.  That
@@ -246,19 +245,53 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
         TCErr::NotImplemented(s) => format!("{s} is not implemented"),
         TCErr::PatternErr(_) => "a constraint was never unblocked".to_owned(),
         TCErr::DepthExceeded(_) => "the recursion budget ran out".to_owned(),
-        TCErr::TypeError(d) => format!(
-            "reported {}, but it is not a verdict this build will stand behind \
-             (the constructor is not in agda-cli's vetted table, so printing \
-             its name would be a guess at the golden's tag)",
-            // `constructor_head`, not `type_error_name`: the point of this
-            // line is to say *which* constructor was refused, so that a sweep
-            // can rank the refusals and the next variant to vet is a measured
-            // choice rather than a guess.  `type_error_name` returns `None`
-            // for exactly the constructors this arm reports, so it printed
-            // "a type error" for every one of them and the line answered no
-            // question at all.
-            constructor_head(&d.kind),
-        ),
+        // `NoSuchName` is not an upstream `TypeError` constructor at all (see
+        // its doc comment in `agda_tc::monad::base`), and it is not a type
+        // error: it means the scope checker resolved a name that the signature
+        // has no `Definition` for, which for all but a handful of cases means
+        // the name came from an imported module and `crate::imports` only ever
+        // *scope*-checks those.  A first-blocker census of `~/agda/test` put
+        // **322 of 1994 `Succeed` files and 172 of 1849 `Fail` files** on this
+        // one raise site — the largest single blocker in either corpus — and
+        // the generic "not in the vetted table" wording attributed all 494 of
+        // them to a naming gap they have nothing to do with.  Naming it here
+        // costs nothing and stops the next census from mis-ranking it.
+        TCErr::TypeError(d) if matches!(d.kind, agda_tc::monad::base::TypeError::NoSuchName(_)) => {
+            "a name the scope checker resolved has no definition in the \
+             signature, which is almost always because it came from an \
+             imported module: agda-cli::imports scope-checks an import but \
+             never type-checks it, so the module contributes no signature"
+                .to_owned()
+        }
+        // `GenericError` carries the *text* of the rejection, and that text is
+        // the only thing that says which of `agda-tc`'s ~25 remaining
+        // catch-all raise sites fired.  Without it a census can rank
+        // "GenericError" but cannot act on the ranking: every one of the 64
+        // `test/Fail` cases blocked here looked identical from the outside,
+        // and identifying them meant cross-referencing goldens by hand.  This
+        // line is `ragda`'s own diagnostic channel and is compared against no
+        // golden (see the note on `constructor_head`), so quoting the text is
+        // safe here in a way that printing a *tag* would not be.
+        TCErr::TypeError(d) => match &d.kind {
+            agda_tc::monad::base::TypeError::GenericError(m) => format!(
+                "reported GenericError({m:?}), which is agda-tc's catch-all: \
+                 no `.err` in test/Fail contains [GenericError], so the \
+                 constructor carries no verdict this build will stand behind"
+            ),
+            k => format!(
+                "reported {}, but it is not a verdict this build will stand \
+                 behind (the constructor is not in agda-cli's vetted table, so \
+                 printing its name would be a guess at the golden's tag)",
+                // `constructor_head`, not `type_error_name`: the point of this
+                // line is to say *which* constructor was refused, so that a
+                // sweep can rank the refusals and the next variant to vet is a
+                // measured choice rather than a guess.  `type_error_name`
+                // returns `None` for exactly the constructors this arm
+                // reports, so it printed "a type error" for every one of them
+                // and the line answered no question at all.
+                constructor_head(k),
+            ),
+        },
         e => format!("{e:?}"),
     };
     let open = st.open_metas().count();
@@ -335,6 +368,16 @@ const NAMES: &[&str] = &[
     "AmbiguousName",
     "VariableIsIrrelevant",
     "VariableIsErased",
+    // The four hiding errors.  All four were listed here before `agda-tc` had
+    // a constructor for any of them, so all four were inert; they now have
+    // raise sites, each ported from a named upstream one:
+    //
+    // | name | upstream raise site | `test/Fail` goldens it unblocks |
+    // |---|---|---|
+    // | `WrongHidingInApplication` | `Rules/Application.hs:691` (`wrongPi`, no implicits inserted) | `WrongHidingInApplication` |
+    // | `WrongNamedArgument`       | `Rules/Application.hs:693` (`wrongPi`, implicits inserted)    | `WrongNamedArgument` |
+    // | `WrongHidingInLambda`      | `Rules/Term.hs:660`/`857`                                     | `WrongHidingInLambda` |
+    // | `WrongHidingInLHS`         | `Rules/LHS.hs:244`, `ProblemRest.hs:126`, `Implicit.hs:102`   | `WrongHidingInLHS`, `Issue2075`, `Issue3074` |
     "WrongHidingInApplication",
     "WrongHidingInLambda",
     "WrongHidingInLHS",
@@ -361,6 +404,13 @@ const NAMES: &[&str] = &[
     // exits 42 on them and the goldens carry these exact tags.
     "NotStrictlyPositive",
     "RecursiveRecordNeedsInductivity",
+    // `compileClauses`' call to `Coverage.hs`, ported in
+    // `agda_tc::coverage` and wired in
+    // `agda_tc::compiled_clause::compile_clauses`.  Also an `errorWarnings`
+    // member, so `agda` exits 42 on it; 14 `test/Fail` goldens carry
+    // `[CoverageIssue]` (17 occurrences).  Raised only for
+    // `Coverage::Incomplete`; `Coverage::CannotDecide` stays exit 86.
+    "CoverageIssue",
     // `Rules/Term.hs`'s modality guards, ported in `rules/modality.rs`:
     // `checkVariableModality`, `checkDefinitionModality` and
     // `lambdaModalityCheck`.  Each was a `GenericError` carrying upstream's
@@ -397,6 +447,36 @@ const NAMES: &[&str] = &[
     // reason; `rules/def.rs`'s module documentation asked for exactly this.
     "AbsentRHSRequiresAbsurdPattern",
     "UnexpectedWithPatterns",
+    // `Rules/LHS.hs`'s `updateProblemEqs` (`checkArgs`, `Rules/LHS.hs:245`)
+    // and `disambiguateConstructor`'s `wrongDatatype` (`Rules/LHS.hs:1968`).
+    // Both were `GenericError`s spelling out upstream's wording by hand.
+    // `test/Fail` goldens: three name `WrongNumberOfConstructorArguments`
+    // (`WrongNumberOfConstructorArguments`, `Issue1202`, `Issue2935`) and one
+    // names `ConstructorPatternInWrongDatatype` (`ShouldBeApplicationOf`).
+    //
+    // `ConstructorPatternInWrongDatatype` is only raised when *every*
+    // alternative was found in the signature and rejected for upstream's own
+    // reason; see the raise site, which keeps the `GenericError` when a
+    // candidate was discarded because this port had no definition for it.
+    "WrongNumberOfConstructorArguments",
+    "ConstructorPatternInWrongDatatype",
+    // `Rules/LHS.hs:1310`/`:1363`, `splitLit` and `splitCon`'s
+    // `unless (usableRelevance info)`.  Ten `test/Fail` goldens name it; nine
+    // are behind the `--experimental-irrelevance` option gate, so
+    // `IrrelevantRecordMatching` is the one this unblocks today.
+    "SplitOnIrrelevant",
+    // `Rules/Term.hs:1596`, `checkExpr'`'s `A.Dot{}` arm.  The scope checker's
+    // two `InvalidDottedExpression` sites already reach the tag through
+    // `ScopeError`; this is the type checker's, and `Issue8119` is its golden.
+    "InvalidDottedExpression",
+    // `Rules/Record.hs:203`: an `ETA_EQUALITY` pragma on a record that also
+    // says `no-eta-equality`.  Golden: `EtaPragmaVsNoEtaEquality`.
+    "EtaPragmaVsNoEtaEquality",
+    // `Rules/Application.hs:678`/`681`, `checkArgumentsE`'s `shouldBePi`.
+    // Seven `test/Fail` goldens name it; `Issue799` is the one that reaches
+    // the raise site.  Before this the site raised `ShouldBePi` — a vetted
+    // name, printed confidently, and wrong for all four cases that reached it.
+    "CannotApply",
 ];
 
 /// The body under the `error: [Name]` header.
@@ -797,49 +877,50 @@ mod audit {
 
     /// `checkCoverage`, whose failure is `CoverageIssue`.
     ///
-    /// Two routes, tried in that order:
+    /// **This row is `Ran`, and it was not when this module was written.**
+    /// `agda_tc::compiled_clause::compile_clauses` is now wired at upstream's
+    /// own call site and consumes `crate::coverage::coverage_check`'s
+    /// three-way verdict: `Covered` proceeds, `Incomplete` is exit 42
+    /// `[CoverageIssue]`, `CannotDecide` is exit 86.  The evidence read here is
+    /// `funCompiled`, which `compile_definition` writes **after** that ladder
+    /// and only on the `Covered` branch.
     ///
-    /// * **Ran.** `Clause::unreachable` is `None` until the coverage checker
-    ///   has visited the clause — that is what its doc-comment says, and
-    ///   `rules/lhs.rs` and `rules/def.rs`, the only writers today, both write
-    ///   `None`.  So `Some(_)` on every clause of every function is the
-    ///   coverage checker's own footprint.  Nothing produces it yet; the row
-    ///   is here so the arm starts reading the real pass the day
-    ///   `agda_tc::coverage` gains a caller, instead of having to be rewritten
-    ///   then.
+    /// The row needed no redesign when that landed, which was the point of the
+    /// `Ran`/`Vacuous` split: it asks "did the pass run and pass", not "is the
+    /// pass missing".  The `Vacuous` arm that used to carry it — one
+    /// all-variable clause per function, `rules::def::is_trivially_covering`'s
+    /// theorem re-derived — is gone, because `funCompiled` is strictly
+    /// stronger and reading a weaker proof when a stronger one is present is
+    /// how an audit goes stale.
     ///
-    /// * **Vacuous.** A definition with exactly one clause whose checked
-    ///   patterns are all `VarP`, with a body and with no copattern, matches
-    ///   every argument vector by construction.  This is the same theorem
-    ///   `rules::def::is_trivially_covering` uses, **re-derived here from the
-    ///   clauses in the signature** rather than inherited from that guard: an
-    ///   audit must not be a second opinion that consults the first.
+    /// # The known false positive
     ///
-    /// An absurd clause (`body: None`) is refused even though
-    /// `is_trivially_covering` accepts it.  Its coverage rests on the
-    /// emptiness of a type, which `ensure_empty_type` decides elsewhere and
-    /// which this audit cannot see; over-rejecting is the required direction.
+    /// `agda_tc::coverage` over-rejects `~/agda/test/Succeed/Issue3407`:
+    /// upstream filters the missing case with `checkEmptyTel`
+    /// (`TypeChecking/Empty.hs`), which is not ported, so the port answers
+    /// `Incomplete` where `agda` answers covered.  `coverage/tests.rs`'s
+    /// `no_clauses_at_an_uninhabited_type_is_over_rejected` pins it.  That was
+    /// harmless while there was no success arm; with one it is a **wrong
+    /// rejection of valid code**, exit 42 with a tag `agda` does not print.
+    /// It is a bug in `agda_tc::coverage`, not here — this row can only read
+    /// the verdict it is given — and it is over-rejection, which is the
+    /// permitted direction, but it is the one case in this file's blast radius
+    /// that got *worse* rather than better when the arm landed.
     fn coverage(st: &TCState) -> Result<Discharge, String> {
-        let mut clauses = 0usize;
-        let mut all_ran = true;
+        let mut covered = 0usize;
         for d in st.definitions() {
             let name = || st.terms.qname(d.name).to_string();
             match concrete(&d.the_def) {
                 Defn::Function(f) => {
-                    if d.copattern_lhs {
-                        return Err(format!(
-                            "{} is defined by copatterns, whose exhaustiveness \
-                             needs TypeChecking/Coverage.hs",
-                            name()
-                        ));
-                    }
                     if f.clauses.is_empty() {
-                        // A record projection is a `Defn::Function` with no
-                        // clauses; `rules/record.rs` generates it and the
-                        // evaluator projects rather than reduces.  Anything
-                        // else with no clauses is a definition that never
-                        // arrived, which `agda` reports as
-                        // `MissingDefinitions`.
+                        // Nothing to cover.  A record projection is a
+                        // `Defn::Function` with no clauses — `rules/record.rs`
+                        // generates it and the evaluator projects rather than
+                        // reduces — and `compile_definition` returns early
+                        // without writing `funCompiled` for it, so it must not
+                        // be asked for the pass's footprint.  Anything *else*
+                        // with no clauses is a definition that never arrived,
+                        // which `agda` reports as `MissingDefinitions`.
                         if f.projection.is_none() {
                             return Err(format!(
                                 "{} is a function with no clauses and is not a \
@@ -849,48 +930,47 @@ mod audit {
                         }
                         continue;
                     }
-                    clauses += f.clauses.len();
-                    if f.clauses.len() > 1 {
+                    // The footprint.  `compile_definition` writes
+                    // `DefnPatch::FunCompiled(Some(_))` only *after*
+                    // `compile_clauses` has returned `Ok`, and
+                    // `compile_clauses` runs `coverage_verdict` first and
+                    // propagates every answer but `Coverage::Covered`.  So
+                    // `funCompiled = Some(_)` on a function with clauses says
+                    // the coverage checker ran on those clauses and answered
+                    // `Covered`.
+                    //
+                    // The one way to get a case tree without a coverage check
+                    // is `CoverageCheck::Skip`, which `rules::def` never
+                    // passes and which exists for `reduce`'s and
+                    // `monad::builtin`'s hand-built fixtures.  It is not
+                    // reachable from source, so it is not reachable from here.
+                    //
+                    // Copatterns need no separate refusal any more: a
+                    // copattern definition reaches `compile_clauses` like any
+                    // other and either gets a verdict or is `CannotDecide`,
+                    // which is exit 86 before this audit runs.
+                    if f.compiled.is_none() {
                         return Err(format!(
-                            "{} has {} clauses, and the exhaustiveness of more \
-                             than one needs TypeChecking/Coverage.hs",
+                            "{} has {} clause(s) but no funCompiled, so \
+                             compile_clauses never ran the coverage check on it",
                             name(),
                             f.clauses.len()
                         ));
                     }
-                    for c in f.clauses.iter() {
-                        if c.unreachable.is_none() {
-                            all_ran = false;
-                        }
-                        if c.body.is_none() {
-                            return Err(format!(
-                                "{} has an absurd clause, whose coverage rests \
-                                 on the emptiness of a type this audit cannot \
-                                 see",
-                                name()
-                            ));
-                        }
-                        for p in c.named_pats.iter() {
-                            if !matches!(p.thing.thing, Pattern::VarP(..)) {
-                                return Err(format!(
-                                    "{} matches on a constructor, literal, dot \
-                                     or projection pattern, which needs \
-                                     TypeChecking/Coverage.hs",
-                                    name()
-                                ));
-                            }
-                        }
-                    }
+                    covered += 1;
                 }
-                // `checkPrimitive` installs the clauses of a primitive from
-                // the primitive table, not from source; none is ported, so a
-                // `Defn::Primitive` with clauses is a state this audit has
-                // never seen.
+                // `checkPrimitive` installs a primitive's clauses from the
+                // primitive table, not from source, and `compile_definition`
+                // passes them `mt = None` — so a primitive's case tree is one
+                // that *no* coverage check stands behind.  None of the
+                // primitive table is ported, so this is a state the audit has
+                // never seen; refuse it rather than read its case tree as
+                // evidence.
                 Defn::Primitive(p) => {
                     if !p.clauses.is_empty() {
                         return Err(format!(
-                            "the primitive {} has clauses, which this audit \
-                             cannot check for coverage",
+                            "the primitive {} has clauses, which compile_definition \
+                             compiles without a coverage check",
                             name()
                         ));
                     }
@@ -913,12 +993,10 @@ mod audit {
                 }
             }
         }
-        Ok(if clauses == 0 {
+        Ok(if covered == 0 {
             Discharge::Vacuous("the module defines no function clause")
-        } else if all_ran {
-            Discharge::Ran("every clause carries a coverage verdict in Clause::unreachable")
         } else {
-            Discharge::Vacuous("every function has one clause whose patterns are all variables")
+            Discharge::Ran("every function with clauses carries a funCompiled from compile_clauses")
         })
     }
 
@@ -1240,6 +1318,40 @@ mod audit {
                         Term::Lam(_, b) => work.push(Item::T(b.body)),
                         Term::Pi(d, cod) => {
                             let dom = *tc.st.terms.dom(d);
+                            // A `@lock`/`@tick` annotation on a function
+                            // domain.
+                            //
+                            // This is a *front-end* obligation, not a
+                            // post-pass one: `ConcreteToAbstract` should be
+                            // reporting `[AttributeKindNotEnabled]` for it
+                            // without `--guarded`, and does not, so it arrives
+                            // here in the elaborated type with nothing having
+                            // objected.  `pipeline::certifiable` catches the
+                            // spelling that annotates a *declaration*
+                            // (`postulate @lock A : Set`,
+                            // `~/agda/test/Fail/Issue5034-1` and `-2`) from
+                            // the concrete syntax; this catches the one that
+                            // annotates a *domain inside a type*
+                            // (`_ : @lock Set -> Set`, `Issue5034-3` and
+                            // `-4`), which no concrete-syntax check short of a
+                            // whole `Expr` walker would see.
+                            //
+                            // It surfaces on the `Termination.TermCheck` row
+                            // because this walk is that row's evidence and is
+                            // the only pass over every type in the signature.
+                            // The row label is the pass; the text is the
+                            // reason; the verdict — exit 86 — is the same
+                            // either way.
+                            if tc.st.terms.arg_info(dom.info).annotation
+                                != agda_syntax::common::default_annotation()
+                            {
+                                return Err(
+                                    "a @lock or @tick annotation appears on a function \
+                                     domain, and ConcreteToAbstract does not report \
+                                     [AttributeKindNotEnabled] for it"
+                                        .to_owned(),
+                                );
+                            }
                             work.push(Item::T(dom.value));
                             if let Some(s) = dom.sort {
                                 work.push(Item::S(s));
@@ -1324,5 +1436,117 @@ mod audit {
         let mut out: Vec<QNameId> = names.into_iter().collect();
         out.sort_unstable();
         Ok(out)
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::audit::{self, Discharge, Ledger};
+
+    fn full() -> Ledger {
+        Ledger {
+            solved_metas: Ok(Discharge::Ran("metas")),
+            positivity: Ok(Discharge::Ran("positivity")),
+            data_universe: Ok(Discharge::Ran("fitsIn")),
+            termination: Ok(Discharge::Vacuous("acyclic")),
+            coverage: Ok(Discharge::Ran("funCompiled")),
+            confluence: Ok(Discharge::Vacuous("no rewrite rules")),
+        }
+    }
+
+    /// Six rows in, six rows out.  The count is the assertion: `certify` is the
+    /// only constructor of a [`audit::Certificate`], so if it ever reported
+    /// fewer rows than the ledger has, a pass would be going unmentioned in the
+    /// one place that is supposed to enumerate them.
+    #[test]
+    fn a_complete_ledger_certifies_and_names_every_pass() {
+        let c = full().certify().expect("all six rows are Ok");
+        assert_eq!(c.rows().len(), 6);
+        for needle in [
+            "checkSolvedMetas",
+            "Rules.Positivity",
+            "Rules.Data fitsIn",
+            "Termination.TermCheck",
+            "TypeChecking.Coverage",
+            "Rewriting.Confluence",
+        ] {
+            assert!(
+                c.rows().iter().any(|r| r.contains(needle)),
+                "no row names {needle}: {:?}",
+                c.rows()
+            );
+        }
+    }
+
+    /// The rows say *how* each pass was discharged, not merely that it was.
+    /// A reader of `-v1` has to be able to tell a pass that ran from an
+    /// obligation this binary proved empty, because the second is a statement
+    /// about the fragment and the first is a statement about the checker.
+    #[test]
+    fn a_certificate_distinguishes_a_pass_that_ran_from_one_that_was_vacuous() {
+        let c = full().certify().expect("all six rows are Ok");
+        let termination = c
+            .rows()
+            .iter()
+            .find(|r| r.contains("Termination.TermCheck"))
+            .expect("there is a termination row");
+        assert!(termination.contains("vacuous"), "{termination}");
+        let coverage = c
+            .rows()
+            .iter()
+            .find(|r| r.contains("TypeChecking.Coverage"))
+            .expect("there is a coverage row");
+        assert!(coverage.contains("ran"), "{coverage}");
+    }
+
+    /// One undischarged row refuses the whole module, and the refusal names
+    /// which row it was.  This is the property the deleted "nothing was
+    /// skipped" arm did not have.
+    #[test]
+    fn one_undischarged_pass_refuses_the_whole_module() {
+        let mut l = full();
+        l.termination = Err("the call graph has a cycle (f -> f)".to_owned());
+        let why = l.certify().err().expect("an Err row must refuse");
+        assert!(why.contains("Termination.TermCheck"), "{why}");
+        assert!(why.contains("cycle"), "{why}");
+    }
+
+    /// Every row, one at a time: none of the six is decorative.
+    #[test]
+    fn each_of_the_six_rows_can_refuse_on_its_own() {
+        for i in 0..6 {
+            let mut l = full();
+            match i {
+                0 => l.solved_metas = Err("x".to_owned()),
+                1 => l.positivity = Err("x".to_owned()),
+                2 => l.data_universe = Err("x".to_owned()),
+                3 => l.termination = Err("x".to_owned()),
+                4 => l.coverage = Err("x".to_owned()),
+                _ => l.confluence = Err("x".to_owned()),
+            }
+            assert!(
+                l.certify().is_err(),
+                "row {i} did not refuse on its own"
+            );
+        }
+    }
+
+    /// A state nothing was checked in has nothing for any pass to do, and the
+    /// audit says so with six `Vacuous` rows rather than silently.
+    ///
+    /// The point is not that an empty module is interesting; it is that
+    /// `audit` fills in all six rows for *every* input, so a row cannot be
+    /// left unset and read as `Ok` by omission.
+    #[test]
+    fn an_empty_signature_audits_to_a_complete_ledger() {
+        let mut st = agda_tc::monad::state::TCState::new();
+        let c = audit::audit(&mut st)
+            .certify()
+            .expect("an empty signature discharges every pass");
+        assert_eq!(c.rows().len(), 6);
     }
 }

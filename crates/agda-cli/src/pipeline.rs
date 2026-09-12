@@ -473,7 +473,7 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    typecheck(&checked)
+    typecheck(inv, file, &module, &checked)
 }
 
 /// An `import` whose module could not be loaded, turned into the verdict it
@@ -595,8 +595,14 @@ fn fatal_warnings(_inv: &Invocation, _parse: &[ParseWarn], c: &NoChecked) -> Opt
 }
 
 /// The typecheck stage: [`crate::typecheck`] over the abstract declarations.
+///
+/// Exit 0 needs **both** halves: `crate::typecheck`'s certificate, which says
+/// every post-pass `errorWarnings` covers is discharged, and
+/// [`certifiable`], which says the front end left nothing outstanding.  The
+/// two cover disjoint ground and neither implies the other; see `certifiable`
+/// for the sweep that measured what happens with only the first.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-fn typecheck(c: &Checked) -> Outcome {
+fn typecheck(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> Outcome {
     use crate::typecheck::Verdict;
     match crate::typecheck::check(&c.info.decls) {
         Verdict::Error {
@@ -617,19 +623,32 @@ fn typecheck(c: &Checked) -> Outcome {
         //
         // Nothing goes to stdout: `agda` prints nothing on success either, and
         // the `Succeed` column of `scripts/score.sh` is exit code only.
-        Verdict::Checked(_) => Outcome::Ok {
-            stdout: String::new(),
+        Verdict::Checked(cert) => match certifiable(inv, file, m, c) {
+            Ok(()) => {
+                // The certificate is the *reason* for exit 0, so `-v1` prints
+                // it: six lines, one per post-pass, each saying whether the
+                // pass ran or its obligation was proved empty.  Without this
+                // the only observable difference between "checked" and "we
+                // stopped looking" is an exit code.
+                for row in cert.rows() {
+                    crate::trace(inv, &format!("post-pass {row}"));
+                }
+                Outcome::Ok {
+                    stdout: String::new(),
+                }
+            }
+            Err(why) => Outcome::unsupported(Stage::TypeCheck, why),
         },
     }
 }
 
 #[cfg(all(feature = "scope", not(feature = "typecheck")))]
-fn typecheck(_c: &Checked) -> Outcome {
+fn typecheck(_inv: &Invocation, _file: &str, _m: &ParsedModule, _c: &Checked) -> Outcome {
     Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
 }
 
 #[cfg(not(feature = "scope"))]
-fn typecheck(c: &NoChecked) -> Outcome {
+fn typecheck(_inv: &Invocation, _file: &str, _m: &ParsedModule, c: &NoChecked) -> Outcome {
     match *c {}
 }
 
@@ -834,9 +853,9 @@ fn scope_check(
             import_failures: failures,
         }),
         // Not a gap in the port: this file really is ill-scoped.
-        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => {
-            Err(Scoped::Rendered(scope_diagnostic(&e).to_string()))
-        }
+        Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
+            with_fatal_warnings(inv, &warnings, scope_diagnostic(&e).to_string()),
+        )),
         Err(ScopeError::Unsupported(_, what)) => Err(Scoped::Incomplete(format!(
             "{what} (agda_syntax::translation::concrete_to_abstract)"
         ))),
@@ -846,6 +865,54 @@ fn scope_check(
             why_unresolved(&unresolved, &blameable)
         ))),
     }
+}
+
+/// The warnings that are errors, printed *before* the error, as `agda` does.
+///
+/// `Agda.Main.runTCMPrettyErrors` (`src/full/Agda/Main.hs:461`):
+///
+/// ```haskell
+/// `catchError` \err -> do
+///   s2s <- prettyTCWarnings' =<< getAllWarningsOfTCErr err
+///   s1  <- prettyError err
+///   ANSI.putDocLn $ P.vsep $ s2s ++ [ s1 ]
+/// ```
+///
+/// — every warning accumulated up to the error, then the error.  The port
+/// returned from [`scope_check`] the moment the `ScopeError` was raised, so
+/// the warnings the *nicifier* had already produced were dropped on the floor,
+/// and [`fatal_warnings`] (which would have turned them into the exit-42
+/// diagnostics `errorWarnings` says they are) never ran at all.
+///
+/// Measured on `~/agda/test/Fail`: five goldens — `Issue2862fun1`,
+/// `Issue3448`, `Issue4435-1`, `Issue4435-record`, `Issue5592-safe` — print
+/// `error: [MissingDefinitions]` and *then* `error: [ClashingDefinition]`,
+/// and the port printed only the second.  A lone type signature really is a
+/// `MissingDefinitions`, and the clash really is a clash; upstream reports
+/// both, in that order, and now so does this.
+///
+/// Only the *scope* warnings are gathered here: the lexer's are still handled
+/// by [`fatal_warnings`] on the success path, which is where they were being
+/// handled before and where they can also see [`Checked`].
+#[cfg(feature = "scope")]
+fn with_fatal_warnings(
+    inv: &Invocation,
+    warnings: &[agda_syntax::scope::monad::ScopeWarning],
+    error: String,
+) -> String {
+    let fatal = crate::warnings::fatal(warnings, inv.agda.pragma_options.warn_to_error);
+    if fatal.is_empty() {
+        return error;
+    }
+    let mut out: Vec<String> = fatal
+        .iter()
+        .map(|w| {
+            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
+            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
+        })
+        .collect();
+    out.push(error);
+    out.join("\n\n")
 }
 
 /// One line naming each import that could not be loaded, and why.
@@ -1517,5 +1584,273 @@ mod tests {
              Supported extensions are: .agda, .lagda, .lagda.rst, .lagda.tex,\n\
              \x20                         .lagda.md, .lagda.org, .lagda.tree, .lagda.typ"
         );
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* What a certificate does *not* cover                                        */
+/* -------------------------------------------------------------------------- */
+
+/// The preconditions a `Verdict::Checked` is not on its own enough to
+/// establish, because they are about the *file* and the type checker never
+/// sees them.
+///
+/// # Why this exists, measured
+///
+/// `crate::typecheck`'s audit certifies the six post-passes `errorWarnings`
+/// covers.  It says nothing about the front end, and it cannot: it is handed
+/// `[A.Declaration]` and a `TCState`, and every obligation below has already
+/// been discarded by the time either exists.  The first sweep with the success
+/// arm wired put **49 of the 1849 `~/agda/test/Fail` cases at exit 0**, and
+/// running the reference `agda` 2.9.0 over those same 49 with the same command
+/// line separated them into two groups:
+///
+/// * **35 genuine wrong accepts** — `agda` exits 42 (or 120) on the same
+///   invocation.  Every one is a front-end obligation this file now gates:
+///   20 are modules whose *imports* were scope-checked and never type-checked,
+///   8 turn on a pragma that is parsed and dropped, 5 on a module name that
+///   does not match the file, and 4 on an `@flat`/`@tick`/`@lock` attribute
+///   the parser accepts and the scope checker forgets.
+/// * **14 harness artefacts** — `agda` 2.9.0 also exits 0 on them, because the
+///   case's error only appears with the `.flags` file next to it and *neither*
+///   `scripts/score.sh` nor `scripts/sweep-corpora.sh` applies one.
+///   `Fail/Installed.flags` is `--library=standard-library`,
+///   `Fail/Interaction-and-input-file.flags` is `--interaction`, and the
+///   `.agda` beside each is nothing but `module X where`.  Those are not wrong
+///   accepts by this binary and no gate here could catch them; they are a gap
+///   in the *metric*, and both suites' `Fail` denominators are wrong by that
+///   amount in the reference binary's favour too.
+///
+/// # The shape: a whitelist, not a blacklist
+///
+/// [`certifiable_decl`] names the declaration forms whose handling is
+/// *complete*, and everything else is refused.  A blacklist would have to be
+/// updated every time `agda_syntax::concrete::Declaration` gains a variant, and
+/// would silently certify the new one until someone remembered; the `match`
+/// below has no wildcard arm, so the same event is a compile error.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> Result<(), String> {
+    // ---- the module name ---------------------------------------------------
+    //
+    // `Agda.Interaction.FindFile.checkModuleName`, which is not ported.  A
+    // file whose name is not a legal module name, or whose module header names
+    // something else, is `[ModuleNameDoesntMatchFileName]` or
+    // `[ModuleNameUnexpected]` upstream -- and when the header is missing
+    // altogether the parser *invents* `_`, so there is nothing downstream that
+    // could notice.  `Fail/_.agda`, `Fail/_ __ _.agda`, `Fail/Issue.1947.agda`,
+    // `Fail/Issue3257.tex.agda` and `Fail/ModuleNameDoesntMatchFileName.agda`
+    // are the five cases, and they are exactly the two halves of the rule.
+    let stem = file
+        .rsplit('/')
+        .next()
+        .unwrap_or(file)
+        .split('.')
+        .next()
+        .unwrap_or("");
+    let base = file.rsplit('/').next().unwrap_or(file);
+    // Everything after the first dot has to be an extension, or the *file
+    // name* is not a module name however the header reads.
+    let all_ext_dots = base
+        .strip_prefix(stem)
+        .is_some_and(|rest| matches!(rest, ".agda" | ".lagda") || rest.starts_with(".lagda."));
+    if !all_ext_dots || !is_module_component(stem) {
+        return Err(format!(
+            "the file name {base} is not a module name, which \
+             Agda.Interaction.FindFile.checkModuleName rejects and this build \
+             does not check"
+        ));
+    }
+    // `Module::name` is the *declared* name, and `_` exactly when the parser
+    // inserted a top-level module because the file had no header.  In that
+    // case `agda` derives the name from the file, which the test above has
+    // just validated, and there is nothing left to compare — which is why
+    // this is `!= "_"` and not an unconditional check.  Reading `m.name`
+    // unconditionally was a real bug in the first draft: it refused 28 of the
+    // 41 `Succeed` cases the arm had just started passing, every one of them
+    // a perfectly ordinary headerless file.
+    let declared = m.name.to_string();
+    if declared != "_" {
+        let last = declared.rsplit('.').next().unwrap_or(&declared);
+        if last != stem {
+            return Err(format!(
+                "the top-level module is {declared} but the file is {base}; \
+                 Agda.Interaction.FindFile.checkModuleName is not ported"
+            ));
+        }
+    }
+
+    // ---- flags nothing acted on --------------------------------------------
+    //
+    // `gate` already stops a flag recorded as unhonoured at or before
+    // `Stage::TypeCheck`.  That is the right test for "may this stage run"; it
+    // is the wrong test for "is this answer the whole answer", because a flag
+    // whose stage is *later* — a backend, `--interaction` — is still a flag
+    // nothing acted on.  `Stage::Interaction` is the last stage, so this asks
+    // the question for every flag the invocation carries, wherever it came
+    // from: the command line or the file's own `OPTIONS` pragma, which
+    // `file_options` has already folded in by the time this runs.
+    if let Some(u) = inv.first_unhonoured_upto(Stage::Interaction) {
+        return Err(format!(
+            "{} is recorded as unhonoured at the {} stage, so this run did not \
+             do everything it was asked to",
+            u.flag,
+            u.stage.name()
+        ));
+    }
+    // ---- pragmas -----------------------------------------------------------
+    //
+    // `m.pragmas` is the `OPTIONS` pragmas *before* the header.  `crate::pragma`
+    // reads the flags it knows; the rest are dropped, and a dropped one leaves
+    // no trace in `unhonoured` for the test above to find.
+    // `Fail/UnknownWarning.agda` is `{-# OPTIONS -W ThisWarningIsYetUnknown #-}`
+    // and nothing else, and that is the whole distance between exit 42 and
+    // exit 0 for it.
+    //
+    // Cost, measured over the `Succeed` cases the arm passes: four.  Kept
+    // anyway — an `OPTIONS` pragma is how a file asks for `--rewriting`,
+    // `--sized-types`, `--guardedness` and `--cubical`, and certifying a file
+    // whose request for one of those was dropped is certifying a different
+    // language than the one it was written in.
+    if !m.pragmas.is_empty() {
+        return Err(format!(
+            "the file has {} top-level OPTIONS pragma(s); only the flags in \
+             crate::pragma's table are acted on and the rest are dropped",
+            m.pragmas.len()
+        ));
+    }
+
+    // ---- imports -----------------------------------------------------------
+    //
+    // The big one, and the reason this function is not merely tidy.
+    // `crate::imports` resolves an `import` far enough to *scope*-check it and
+    // stops there: the imported module's declarations are never handed to
+    // `agda_tc`.  So a module that imports a non-terminating function, a
+    // wrongly-named module or a module with open interaction points inherits
+    // none of those verdicts, and `Fail/Issue1251`, `Fail/Issue623`,
+    // `Fail/Issue2092`, `Fail/Issue1296` and sixteen more exited 0 on exactly
+    // that.  An `import` is refused here until the loader type-checks what it
+    // loads.
+    //
+    // `unresolved_imports` and `import_failures` are checked earlier by
+    // `unloadable_imports`; this is the *resolved* ones, which are the
+    // dangerous half precisely because nothing else objects to them.
+    if !c.unresolved_imports.is_empty() || !c.import_failures.is_empty() {
+        return Err("an import did not load".to_owned());
+    }
+
+    // ---- the declarations --------------------------------------------------
+    for d in m.decls.iter() {
+        certifiable_decl(d)?;
+    }
+    Ok(())
+}
+
+/// Is `s` a single legal Agda module-name component?
+///
+/// Deliberately strict: ASCII letters, digits, `-` and `_`, not starting with
+/// a digit, and not the anonymous-module marker `_`.  `Agda.Syntax.Concrete
+/// .Name`'s real rule is wider (it is the lexer's `NameId`), so this
+/// under-approximates, which is the direction a precondition on a success arm
+/// has to err in.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn is_module_component(s: &str) -> bool {
+    !s.is_empty()
+        && s != "_"
+        && !s.starts_with(|c: char| c.is_ascii_digit())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// One concrete declaration, and whether this build handles it completely
+/// enough for a module containing it to be certified.
+///
+/// The `match` has **no wildcard arm**: a new
+/// `agda_syntax::concrete::Declaration` variant breaks this build rather than
+/// being certified by default.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String> {
+    use agda_syntax::concrete::Declaration as D;
+
+    /// The attributes the parser accepts and the scope checker drops.
+    ///
+    /// `@flat` lands in the modality's cohesion, `@tick` and `@lock` in the
+    /// annotation, and `Agda.Syntax.Translation.ConcreteToAbstract` should be
+    /// reporting `[AttributeKindNotEnabled]` for all three without the flag
+    /// that enables them.  It does not, so `Fail/Issue4927-1` and
+    /// `Fail/Issue5034-1` … `-4` checked clean.  Hiding is *not* part of the
+    /// test: `{x : A}` is ordinary and fully handled.
+    fn plain(info: &agda_syntax::common::ArgInfo) -> bool {
+        info.modality == agda_syntax::common::default_modality()
+            && info.annotation == agda_syntax::common::default_annotation()
+    }
+    fn each(ds: &[agda_syntax::concrete::Declaration]) -> Result<(), String> {
+        for d in ds {
+            certifiable_decl(d)?;
+        }
+        Ok(())
+    }
+    let no = |what: &str| Err(format!("{what} is not fully handled by this build"));
+
+    match d {
+        D::TypeSig(t) => {
+            if !plain(&t.info) {
+                return no("a modality or lock attribute on a type signature");
+            }
+            if t.tactic.0.is_some() {
+                return no("a tactic attribute");
+            }
+            Ok(())
+        }
+        D::FieldSig(f) => {
+            if !plain(&f.ty.info) {
+                return no("a modality or lock attribute on a field");
+            }
+            if f.tactic.0.is_some() {
+                return no("a tactic attribute");
+            }
+            Ok(())
+        }
+        D::FunClause(f) => {
+            if !plain(&f.info) {
+                return no("a modality or lock attribute on a clause");
+            }
+            Ok(())
+        }
+        D::Field(_, ds) => each(ds),
+        D::Postulate(_, ds) => each(ds),
+        D::Mutual(_, ds)
+        | D::InterleavedMutual(_, ds)
+        | D::Abstract(_, ds)
+        | D::InstanceB(_, ds)
+        | D::LoneConstructor(_, ds) => each(ds),
+        D::Private(_, _, ds) => each(ds),
+        D::Data(_, x) => each(&x.constructors),
+        D::DataDef(_, x) => each(&x.constructors),
+        D::Record(_, x) => each(&x.decls),
+        D::RecordDef(_, x) => each(&x.decls),
+        D::Module(_, x) => each(&x.decls),
+        // A signature with no definition; `agda` reports `MissingDefinitions`,
+        // which this build does not, so it cannot be the last word on a file.
+        D::DataSig(..) | D::RecordSig(..) => no("a lone data or record signature"),
+        // Fixity is resolved by the parser and carries no obligation.
+        D::Infix(_) => Ok(()),
+        // `open` of something already in scope.  An `open import` is an
+        // `Import`, which is refused, so this can only reach a local module.
+        D::Open(..) => Ok(()),
+        // The measured 20.  See `certifiable`.
+        D::Import(_) | D::ModuleMacro(..) => {
+            no("an import (crate::imports scope-checks the module and never type-checks it)")
+        }
+        // Parsed, then dropped.  `{-# IMPOSSIBLE #-}`, `{-# BUILTIN #-}`,
+        // `{-# NO_TERMINATION_CHECK #-}` and `{-# REWRITE #-}` are all
+        // rejections upstream and silence here.
+        D::Pragma(_) => no("a pragma"),
+        D::Syntax(_) => no("a syntax declaration"),
+        D::PatternSyn(..) => no("a pattern synonym"),
+        D::Macro(..) => no("a macro block"),
+        D::Generalize(..) => no("a generalizable variable"),
+        D::Primitive(..) => no("a primitive declaration"),
+        D::UnquoteDecl(..) | D::UnquoteDef(..) | D::UnquoteData(..) => no("reflection"),
+        D::Opaque(..) | D::Unfolding(..) => no("an opaque block"),
     }
 }

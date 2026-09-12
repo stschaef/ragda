@@ -209,7 +209,7 @@ impl Fix {
             })),
         );
         let mut tc = Tc::new(&mut self.st);
-        crate::compiled_clause::compile_definition(&mut tc, d)
+        crate::compiled_clause::compile_definition(&mut tc, d, crate::compiled_clause::CoverageCheck::Skip)
             .expect("compilation")
             .expect("a tree");
     }
