@@ -61,6 +61,52 @@ The lesson is not about the arm, which works as designed. It is that a number
 measured on one tip and reported after two more merges is not a measurement.
 **Re-measure at the tip you are reporting.**
 
+## The census, measured 2026-09-12 over all 1994 `Succeed` cases
+
+`scripts/census.sh <label> Succeed`. Re-run it before dispatching anything —
+this table has reordered three times today, and twice an agent was sent at a
+bucket that had already moved.
+
+| files | first blocker |
+|---:|---|
+| **165** | **reach the end and are refused ONLY by the holed import cone** |
+| 107 | `--rewriting` (scope gate) |
+| 99 | module application (`checkSectionApplication`) |
+| 84 | `--allow-unsolved-metas` |
+| 81 | `--sized-types` |
+| 81 | `--cubical` (scope gate) |
+| 60 | projection application |
+| 48 | `--guardedness` |
+| 47 | `--cubical-compatible` (scope gate) |
+| 35 | `do` notation |
+| 26 each | `let` declaration · `where` block · `Agda.Builtin.Reflection.Term` |
+
+### What that means for what to do next
+
+**The 165 are complete checks awaiting a certificate.** They pass every
+post-pass and are refused solely because `Agda.Primitive` cannot be checked.
+Together with the 179 residual missing-name cases, **`Rules/Builtin.hs` is
+worth roughly 344 files** — far more than anything else outstanding.
+
+**263 files sit behind option gates** (`--allow-unsolved-metas`,
+`--sized-types`, `--guardedness`, `--prop`, `--without-K`, `--type-in-type`),
+and they share one cause: **`TCState` carries no `PragmaOptions` at all**, and
+`conversion::opts()` hard-codes eight switches to `false`. `agda-driver`
+already has the full record, built and tested. The gap is the wire.
+
+But that 263 is **not** 263 passes. Split it before promising anything:
+
+* *A flag read is enough*: `--type-in-type`, `--allow-unsolved-metas`,
+  `--prop`.
+* *The feature is missing*: `--sized-types` needs `Monad/SizedTypes.hs`,
+  `--guardedness` is read only by `TermCheck.hs`. For these the win is that
+  the message stops saying "there is no type checker to obey it" — which
+  becomes false the moment the wire exists — and names the real gap instead.
+
+**The three scope gates** (`--rewriting` 107, `--cubical` 81,
+`--cubical-compatible` 47) are real features, not wires. 235 files, and the
+most expensive bucket to actually close.
+
 ## The immediate goal, set by Steven 2026-09-11
 
 > "I think we benefit from first getting a full system working so we can

@@ -13,7 +13,8 @@
 //! | `Monad/Context.hs` | [`context`] — the context stack and `CheckpointId` |
 //! | `Monad/Builtin.hs` | [`builtin`] — the `{-# BUILTIN #-}` table, `HasBuiltins`, and the registries it derives |
 //! | `Monad/Options.hs` | [`options`] — `PragmaOptions` as the type checker reads it, plus `typeInType` and friends |
-//! | `Monad/{Signature,MetaVars,Constraints,State}.hs` | the journaled accessors in [`state`] |
+//! | `Monad/Signature.hs` | [`signature`] — `applySection` and the signature copier |
+//! | `Monad/{MetaVars,Constraints,State}.hs` | the journaled accessors in [`state`] |
 //! | the ~40 mtl classes | nothing; they are plain functions (§2.1) |
 //!
 //! # The front end runs in `TCM` too, and §5 does not say so
@@ -64,6 +65,7 @@ pub mod base;
 pub mod builtin;
 pub mod context;
 pub mod options;
+pub mod signature;
 pub mod state;
 
 pub use base::{

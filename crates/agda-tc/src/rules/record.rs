@@ -194,11 +194,23 @@ fn check_rec_def_go(
     // current context, i.e. the enclosing module's parameters; the record's
     // own parameters are not bound yet.
     //
-    // The fields' and the constructor's own module names go in too, for the
-    // reason spelled out at the head of `Rules/Data.hs`'s `checkDataDef`: this
-    // port's scope checker builds the record module with `fresh_qmodule`
-    // rather than `qnameToMName`, so the two are equal to a reader and unequal
-    // to `NameId`.
+    // The fields' and the constructor's own module names go in too.  That was
+    // a *work-around* for the deviation described at the head of
+    // `Rules/Data.hs`'s `checkDataDef` — the scope checker built the record
+    // module with `fresh_qmodule` rather than `qnameToMName`, so the two were
+    // equal to a reader and unequal to `NameId` — and that is now fixed in
+    // `concrete_to_abstract::check_data_or_rec_sig`.  What is left is a cheap
+    // assertion: a field's module *is* `m`, and `add_section` is idempotent on
+    // identical content.  (The constructor of a record with a user-written
+    // `constructor` clause lives in the parent module, whose section is the
+    // same `Γ` we are standing in, so that one is idempotent too.)
+    //
+    // **This telescope is short of upstream's.**  `checkRecDef` records
+    // `Γ ++ recPars ++ (r : R Γ recPars)`, all hidden, from inside
+    // `addRecordVar`; this records `Γ`.  Nothing that reads a *prefix* of a
+    // section notices, but a module application reads the whole of it — see
+    // `rules::decl::refuse_short_record_section`, which refuses rather than
+    // reporting a `ModuleArityMismatch` that is not the user's fault.
     {
         let m = name
             .module_name
