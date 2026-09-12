@@ -958,10 +958,24 @@ pub fn sort_of(tc: &mut Tc<'_>, v: TermId) -> TCM<Option<SortId>> {
     let head_ty = match tc.st.terms.term(v) {
         Term::Sort(s) => return Ok(Some(infer_univ_sort(tc, s)?)),
         Term::Def(f, _) => crate::conversion::atom::compute_def_head_type(tc, f)?,
-        Term::Var(i, _) => match crate::conversion::elims::type_of_bv_shifted(tc, i) {
-            Some(t) => t,
-            None => return Ok(None),
-        },
+        // `Var i es -> do a <- typeOfBV i; sortOfE a (Var i) es` is **not**
+        // ported, and the omission is measured rather than assumed.
+        //
+        // With it on, `test/Succeed/LevelUnification.agda` — level unification
+        // under dot patterns — is rejected with `[UnequalTypes]`, and twenty
+        // more correct files with it.  They were exit 86 before (an honest
+        // "this port could not decide") and became exit 42 (a confident claim
+        // that the program is wrong), which is the trade this port exists to
+        // refuse.  Bisected: with the `Var` arm off and the `Def` arm on,
+        // `LevelUnification` is back at 86 and *four of its five* sort metas
+        // still get solved, so the `Def` arm carries almost all of the benefit.
+        //
+        // Leaving it out only ever leaves a sort meta unsolved, which
+        // over-rejects and can never over-accept.  What it costs is knowing
+        // *why* upstream's answer differs — whether `type_of_bv_shifted` raises
+        // to the wrong context, or whether upstream's `sortOfE` reducing `a`
+        // between elims is what makes the comparison succeed.  That is the
+        // next measurement, not a guess to ship.
         _ => return Ok(None),
     };
     // `sortOfE`: apply the eliminations, then
