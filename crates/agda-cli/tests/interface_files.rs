@@ -330,6 +330,67 @@ fn an_interface_for_a_different_format_generation_is_ignored() {
 }
 
 #[test]
+fn a_module_with_warnings_says_the_same_thing_warm_as_cold() {
+    // The interface records no `iWarnings`.  That is harmless exactly as long
+    // as this build renders no warning: both the cold and the warm path end in
+    // `Outcome::Ok { stdout: String::new() }`, so the two runs are byte-
+    // identical and the cache is faithful.
+    //
+    // **When this test fails, the fix is not to change this test.** It is to
+    // add a `WARNINGS` section to the format, or — if that is too much for the
+    // session in hand — to refuse to write an interface for a module with
+    // warnings, which is the conservative direction and costs only cache
+    // coverage.  Either way the failure is the signal, and it arrives before
+    // the divergence ships rather than after.
+    //
+    // `_&&_` with no fixity declaration is `UnknownFixityInMixfixDecl`.
+    let s = Scratch::new("warnings");
+    s.write(
+        "Iface.agda",
+        "module Iface where\n\
+         \n\
+         data Bool : Set where\n\
+         \x20 true  : Bool\n\
+         \x20 false : Bool\n\
+         \n\
+         _&&_ : Bool -> Bool -> Bool\n\
+         true  && b = b\n\
+         false && b = false\n",
+    );
+
+    let plain = |s: &Scratch| {
+        let out = Command::new(RAGDA)
+            .arg("Iface.agda")
+            .current_dir(&s.dir)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    // The fixture has to actually warn, or this test proves nothing.
+    let dump = Command::new(RAGDA)
+        .args(["--dump-ast", "Iface.agda"])
+        .current_dir(&s.dir)
+        .output()
+        .unwrap();
+    let dump = String::from_utf8_lossy(&dump.stdout).into_owned();
+    assert!(
+        dump.contains("scope warning"),
+        "the fixture produces no warning, so this test is vacuous:\n{dump}"
+    );
+
+    let cold = plain(&s);
+    assert!(wrote(&s.run(&["Iface.agda"]).1) || loaded(&s.run(&["Iface.agda"]).1));
+    let warm = plain(&s);
+    assert!(loaded(&s.run(&["Iface.agda"]).1), "the warm path was not taken");
+    assert_eq!(cold, warm, "a warm run said something different from a cold one");
+}
+
+#[test]
 fn a_module_that_appears_on_the_include_path_invalidates_the_interface() {
     // The half of the cone check that is easy to forget: a module the writing
     // run looked for and did *not* find is part of what the file was checked

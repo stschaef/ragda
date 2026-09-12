@@ -789,23 +789,23 @@ fn write_interface(
     cone_state: &crate::typecheck::ConeState,
     certificate_rows: &[String],
 ) {
-    // **A warning is a refusal.** An interface records no `iWarnings`, so a
-    // warm run reproduces none. That costs nothing *today* — this build renders
-    // no scope warning at all, which is why `scripts/score.sh` matches 0 of the
-    // 160 `.warn` goldens — and it becomes a silently dropped diagnostic the
-    // day one is rendered. Refusing now means the format grows a `WARNINGS`
-    // section before it can regress, rather than after.
-    if !c.warnings.is_empty() {
-        crate::trace(
-            inv,
-            &format!(
-                "import.iface: not written: {} warning(s), which the format \
-                 does not record and a warm run could not reproduce",
-                c.warnings.len()
-            ),
-        );
-        return;
-    }
+    // The format records no `iWarnings`, and this is where that stops being
+    // harmless.
+    //
+    // It is harmless *today*, and exactly so: this build renders no scope
+    // warning at all — which is why `scripts/score.sh` matches 0 of the 160
+    // `.warn` goldens — so both arms of this function produce
+    // `Outcome::Ok { stdout: String::new() }` and a warm run reproduces the
+    // cold run's output byte for byte. It is not harmless the day a warning is
+    // rendered, at which point the cold run prints and the warm run does not.
+    //
+    // Refusing to write an interface for a module with warnings was the first
+    // answer and it is the wrong one: it costs real cache coverage now to
+    // defend against a change that has not happened. The *property* is what
+    // matters, so it is asserted where a property belongs —
+    // `tests/interface_files.rs`'s
+    // `a_module_with_warnings_says_the_same_thing_warm_as_cold`, which fails
+    // the day rendering lands and names the section that has to exist first.
     let module = &c.info.scope.current;
     let cone = crate::iface::cone_of(&c.imported);
     // Modules this build looked for and did not find. `unloadable_imports` has
