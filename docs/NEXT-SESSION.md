@@ -39,6 +39,48 @@ artefacts that real `agda` 2.9.0 also exits 0 on. The `Succeed` transition
 matrix reads **`0 → anything: none`** — nothing that passed stopped passing,
 and nothing was accepted by weakening a refusal.
 
+## A WRONG ACCEPT IN THE CORE — fix before anything else
+
+Found 2026-09-12 by the conversion agent while fixing something else, and
+correctly left alone because it is not in `conversion/`. **We accept a
+program Agda rejects**, which in a proof assistant means a user can write a
+false proof and be told it is fine.
+
+```agda
+T : Bool → Set
+T true  = Unit
+T false = Empty
+
+data D : Bool → Set where
+  mk : Unit → D true
+
+bad  : Unit → D false
+bad  = mk        -- ragda ACCEPTS, agda rejects
+bad2 : Unit → D false
+bad2 u = mk u    -- ragda ACCEPTS, agda rejects
+```
+
+Two facts already established, so do not re-derive them:
+
+* **The baseline binary accepts these too** — pre-existing, not caused by any
+  of the recent work.
+* **`bad2` has no eta-contraction**, so it is *not* the `absBody`/`unAbs`
+  conversion bug fixed in `92ee4db`. The conversion agent was explicit: *"a
+  dropped or never-woken postponed constraint in the clause path."*
+
+Look at `rules/def.rs`'s `check_fun_def`, `rules/lhs.rs`, and how constraints
+raised during clause checking are discharged — and specifically whether
+`rules/decl.rs::check_solved` sees constraints from the clause path at all.
+
+**"Fixed" means reporting what the defect was and what else reaches it**, not
+that these two files now reject. A constraint-discharge hole usually has more
+than one entrance: the last one found — `MetaInstantiation::is_open`
+misclassifying `PostponedTypeCheckingProblem` — caused all three corpus
+timeouts as well as its headline symptom.
+
+And `good : Unit → D true; good = mk` **must keep working**. A fix that
+rejects both is not a fix.
+
 ## THE TOP BLOCKER: 203 files check completely and cannot be certified
 
 They pass every post-pass. The certificate is withheld, and **two specific
@@ -81,7 +123,7 @@ the bug the test exists to catch.**
 
 `--allow-unsolved-metas` 84 · `--sized-types` 81 · K-rule deletion 72 ·
 module application at a record module 62 · post-pass audit 59 · termination
-call graph 57 · `--cubical` 53 · `[UnequalTypes]` 53 · `--rewriting` 51 ·
+call graph 57 · `--cubical` 53 · `[UnequalTypes]` 58 (was 117) · `--rewriting` 51 ·
 `--guardedness` 48 · with-clause 45 · `checkGeneralize` 37 · do-notation 35 ·
 instance search 35.
 
