@@ -1402,3 +1402,221 @@ fn the_conversion_depth_guard_reports_rather_than_overflowing() {
         "deep comparison must report DepthExceeded, never overflow the stack: {r:?}"
     );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Canonical identity across the tier boundary                                */
+/* -------------------------------------------------------------------------- */
+//
+// The persistent tier is hash-consed, so structural equality *is* handle
+// equality there, and most of the checker's cheap tests rely on it.  The
+// scratch tier deliberately is not, so a handle crossing the boundary only
+// regains canonical identity if something re-canonicalises it.  The tests
+// below pin down the two places that have to.
+
+/// `promote_level` must re-canonicalise, not just rewrite the atoms.
+///
+/// A scratch level is canonical *with respect to scratch ids*.  Promotion
+/// rewrites each atom to its interned counterpart, and that changes which
+/// atoms compare equal: two structurally identical scratch atoms are two ids,
+/// so `a ⊔ a` reaches the persistent tier as a two-summand level.  The
+/// canonical form of that level is `a`, and the interner will only give the
+/// two the same `LevelId` if the summand list is merged after the rewrite.
+///
+/// Without the canonicalisation in `Terms::max_level` this fails with two
+/// distinct `LevelId`s for one level, which is the same silent over-rejection
+/// as the one `levels::normalise_level` fixes: ids differ, so every downstream
+/// id-equality test answers "not equal".
+#[test]
+fn promoting_a_level_merges_summands_that_only_the_interner_knows_are_equal() {
+    let mut fx = fix();
+    let a1 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let a2 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    assert_ne!(a1, a2, "the scratch tier is not interned; see the doc comment");
+    let dup = fx.st.terms.max_level(
+        Tier::Scratch,
+        0,
+        &[PlusLevel { n: 0, atom: a1 }, PlusLevel { n: 0, atom: a2 }],
+    );
+    let one = fx.st.terms.max_level(Tier::Scratch, 0, &[PlusLevel { n: 0, atom: a1 }]);
+    assert_ne!(dup, one, "two summands before promotion, as the scratch tier sees it");
+
+    let pd = fx.st.terms.promote_level(dup);
+    let po = fx.st.terms.promote_level(one);
+    assert_eq!(pd, po, "`a ⊔ a` and `a` are one level and must be one LevelId");
+    assert_eq!(
+        fx.st.terms.level_plus(pd).len(),
+        1,
+        "the promoted level must have exactly one summand"
+    );
+}
+
+/// The same defect without any duplicate: **ordering**.
+///
+/// Canonical form is sorted by atom, and scratch ids do not order the same way
+/// as the persistent ids they promote to — here `b` is allocated first, so it
+/// sorts before `a` in the scratch tier and after it in the persistent one.
+/// So `b ⊔ a` and `a ⊔ b` promoted to two different `LevelId`s, and hence
+/// `Set (b ⊔ a)` and `Set (a ⊔ b)` to two different `SortId`s, for one sort.
+#[test]
+fn promoting_a_level_reorders_summands_into_persistent_atom_order() {
+    let mut fx = fix();
+    let b = fx.st.terms.var(Tier::Scratch, 3, &[]);
+    let a = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let l1 = fx.st.terms.max_level(
+        Tier::Scratch,
+        0,
+        &[PlusLevel { n: 0, atom: b }, PlusLevel { n: 0, atom: a }],
+    );
+    let l2 = fx.st.terms.max_level(
+        Tier::Scratch,
+        0,
+        &[PlusLevel { n: 0, atom: a }, PlusLevel { n: 0, atom: b }],
+    );
+    let (p1, p2) = (fx.st.terms.promote_level(l1), fx.st.terms.promote_level(l2));
+    assert_eq!(p1, p2, "`b ⊔ a` and `a ⊔ b` are one level and must be one LevelId");
+}
+
+/// One layer up: the sort, which is what a `Definition`'s type actually
+/// stores.  `Set (a ⊔ a)` and `Set a` must be one `SortId` once promoted.
+#[test]
+fn promoting_a_universe_polymorphic_sort_gives_one_sort_id() {
+    let mut fx = fix();
+    let a1 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let a2 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let dup = fx.st.terms.max_level(
+        Tier::Scratch,
+        0,
+        &[PlusLevel { n: 0, atom: a1 }, PlusLevel { n: 0, atom: a2 }],
+    );
+    let one = fx.st.terms.max_level(Tier::Scratch, 0, &[PlusLevel { n: 0, atom: a1 }]);
+    let sd = fx.st.terms.univ_sort(Tier::Scratch, Univ::UType, dup);
+    let so = fx.st.terms.univ_sort(Tier::Scratch, Univ::UType, one);
+    assert_eq!(
+        fx.st.terms.promote_sort(sd),
+        fx.st.terms.promote_sort(so),
+        "`Set (a ⊔ a)` and `Set a` must promote to one SortId"
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* The level comparison layer, on scratch-allocated input                     */
+/* -------------------------------------------------------------------------- */
+//
+// `leq_level_is_reflexive_on_a_scratch_allocated_level_variable` above covers
+// the atoms themselves.  These cover the three ways the *sort* machinery
+// builds a level out of them, each of which reaches `level_max_view`'s
+// sort-and-merge with atoms it did not normalise.
+
+/// `levelLub` of two scratch copies of one atom cannot merge them — scratch
+/// ids are allocation identities — so it really does produce `a ⊔ a`.  The
+/// comparison layer must still decide it against `a`, because
+/// `normalise_level` promotes the atoms before any of the syntactic tests run.
+#[test]
+fn leq_level_decides_a_lub_built_from_duplicate_scratch_atoms() {
+    let mut fx = fix();
+    let a1 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let a2 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let (va, vb) = (levels::atomic(a1), levels::atomic(a2));
+    let lub = levels::level_lub(&mut fx.st.terms, Tier::Scratch, &va, &vb);
+    assert_eq!(lub.plus.len(), 2, "unmergeable on the scratch tier, as the doc comment says");
+
+    let mut tc = fx.tc();
+    assert!(levels::equal_level(&mut tc, &lub, &va).is_ok(), "a ⊔ a == a");
+    assert!(levels::leq_level(&mut tc, &lub, &va).is_ok(), "a ⊔ a =< a");
+    assert!(levels::leq_level(&mut tc, &va, &lub).is_ok(), "a =< a ⊔ a");
+    // And a genuinely bigger level is still refused.
+    let c = tc.st.terms.var(Tier::Scratch, 3, &[]);
+    let vc = levels::atomic(c);
+    let lub2 = levels::level_lub(&mut tc.st.terms, Tier::Scratch, &va, &vc);
+    assert!(
+        levels::leq_level(&mut tc, &lub2, &va).is_err(),
+        "a ⊔ b =< a must still be refused"
+    );
+}
+
+/// `funSort (Set a) (Set a)` is `Set (a ⊔ a)`, built by the same unmergeable
+/// lub.  `leqSort`/`equalSort` against `Set a` must both decide it.
+#[test]
+fn compare_sort_decides_a_fun_sort_built_from_duplicate_scratch_sorts() {
+    let mut fx = fix();
+    let mk = |fx: &mut Fix, i: u32| -> SortId {
+        let a = fx.st.terms.var(Tier::Scratch, i, &[]);
+        let l = fx
+            .st
+            .terms
+            .max_level(Tier::Scratch, 0, &[PlusLevel { n: 0, atom: a }]);
+        fx.st.terms.univ_sort(Tier::Scratch, Univ::UType, l)
+    };
+    let s1 = mk(&mut fx, 2);
+    let s2 = mk(&mut fx, 2);
+    let mut tc = fx.tc();
+    let fs = sorts::fun_sort_of(&mut tc, Tier::Scratch, s1, s2).expect("funSort computes");
+    assert!(sorts::leq_sort(&mut tc, fs, s1).is_ok(), "funSort (Set a) (Set a) =< Set a");
+    assert!(sorts::equal_sort(&mut tc, fs, s1).is_ok(), "funSort (Set a) (Set a) == Set a");
+    assert!(sorts::leq_sort(&mut tc, s1, fs).is_ok(), "Set a =< funSort (Set a) (Set a)");
+}
+
+/// `univSort (Set a) = Set (a + 1)`, with the two sides built from separate
+/// scratch atoms.  This is `sortFitsIn`'s comparison for a universe-polymorphic
+/// datatype declaration.
+#[test]
+fn equal_sort_decides_univ_sort_of_a_scratch_allocated_sort() {
+    let mut fx = fix();
+    let a = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let l = fx.st.terms.max_level(Tier::Scratch, 0, &[PlusLevel { n: 0, atom: a }]);
+    let s = fx.st.terms.univ_sort(Tier::Scratch, Univ::UType, l);
+    let a2 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let l2 = fx.st.terms.max_level(Tier::Scratch, 0, &[PlusLevel { n: 1, atom: a2 }]);
+    let s2 = fx.st.terms.univ_sort(Tier::Scratch, Univ::UType, l2);
+    let mut tc = fx.tc();
+    let us = sorts::univ_sort_of(&mut tc, Tier::Scratch, s).expect("univSort computes");
+    assert!(sorts::equal_sort(&mut tc, us, s2).is_ok(), "univSort (Set a) == Set (a+1)");
+    assert!(sorts::leq_sort(&mut tc, us, s2).is_ok(), "univSort (Set a) =< Set (a+1)");
+    // `univSort (Set a) == Set a` must still be refused.
+    assert!(sorts::equal_sort(&mut tc, us, s).is_err(), "Set (a+1) == Set a is false");
+}
+
+/// `compareTerm` on two separately scratch-allocated copies of one `Pi` type.
+/// `syntactically_equal` cannot fire (it excludes scratch ids by design), so
+/// this exercises the structural path all the way down.
+#[test]
+fn compare_term_decides_two_scratch_copies_of_one_pi() {
+    let mut fx = fix();
+    let ty = fx.ty_set0;
+    let info = fx.info;
+    let mk = |fx: &mut Fix| -> TermId {
+        let d = fx.st.terms.alloc_dom(
+            Tier::Scratch,
+            Dom {
+                info,
+                name: crate::syntax_internal::NamedNameId::NONE,
+                is_finite: false,
+                sort: Some(ty.sort),
+                tactic: None,
+                value: ty.term,
+            },
+        );
+        let body = fx.st.terms.var(Tier::Scratch, 0, &[]);
+        fx.st.terms.pi(
+            Tier::Scratch,
+            d,
+            Abs {
+                kind: AbsKind::Abs,
+                name: intern("x"),
+                body: Type {
+                    sort: ty.sort,
+                    term: body,
+                },
+            },
+        )
+    };
+    let p1 = mk(&mut fx);
+    let p2 = mk(&mut fx);
+    assert_ne!(p1, p2, "the scratch tier is not interned");
+    let tset = fx.ty_set0;
+    let mut tc = fx.tc();
+    assert!(
+        crate::conversion::compare_term(&mut tc, Comparison::CmpEq, tset, p1, p2).is_ok(),
+        "two scratch copies of one Pi type must compare equal"
+    );
+}

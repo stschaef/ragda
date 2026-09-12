@@ -47,6 +47,7 @@ use super::{
 use agda_syntax::common::MetaId;
 use agda_utils::Symbol;
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 /* -------------------------------------------------------------------------- */
 /* Free-variable bounds                                                      */
@@ -115,6 +116,75 @@ fn elim_children(e: Elim) -> smallvec::SmallVec<[u32; 3]> {
         Elim::Proj(..) => smallvec::SmallVec::new(),
         Elim::IApply(x, y, r) => smallvec::smallvec![x.raw(), y.raw(), r.raw()],
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Level canonicalisation                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// Steps 2 and 3 of upstream's `levelMax`: one entry per atom keeping the
+/// largest offset, ordered by atom, and the closed part dropped when some
+/// summand already reaches it.
+///
+/// # Why this is at the allocation point and not only in the smart constructor
+///
+/// `conversion::levels::level_max_view` already does this, and it is what
+/// makes `LevelId` equality a sound and *complete* test for level equality on
+/// the hash-consed persistent tier.  The trouble is that
+/// [`Terms::max_level`] has callers that never went through it —
+/// [`Terms::promote_level`] is the important one.  Promotion rewrites every
+/// atom from a scratch handle to its interned counterpart, and *that rewrite
+/// changes which atoms are equal and how they order*: on the scratch tier two
+/// structurally identical atoms are two different ids (the tier is
+/// deliberately not interned), so the summand list that was canonical with
+/// respect to scratch ids is, once promoted, neither deduplicated nor sorted
+/// with respect to persistent ones.
+///
+/// The observable consequence, which `conversion::tests` pins down: `a ⊔ b`
+/// and `b ⊔ a` promoted to the interned tier came out as two different
+/// `LevelId`s, and so `Set (a ⊔ b)` as two different `SortId`s — for one and
+/// the same sort.  That is the same defect as the one
+/// `conversion::levels::normalise_level` fixes, one layer further down, and it
+/// is silent in exactly the same way: ids differ, so every id-equality test
+/// downstream answers "not equal", which is always an over-rejection.
+///
+/// Canonicalising here fixes every path into the level arena at once, in the
+/// spirit of this module's other invariant (`Terms::alloc` checks the
+/// persistent-child rule at the single allocation point rather than at each
+/// call site).  It is sound on the scratch tier too: merging two summands
+/// with the *same* id is merging two occurrences of one term whichever tier
+/// they are in, and the ordering only has to be *some* total order.  It is
+/// additionally **complete** on the persistent tier, because
+/// [`Terms::alloc_plus`] already refuses a persistent level with a scratch
+/// atom, so there equal atoms always have equal ids.
+///
+/// Idempotent, so the smart constructor's own call is unaffected, and it takes
+/// no allocation and no sort in the two cases that dominate — no summands at
+/// all (every closed level) and exactly one (every `Set a`).
+fn canonical_summands(constant: u32, ps: &[PlusLevel]) -> (u32, SmallVec<[PlusLevel; 4]>) {
+    // Step 3 alone for the two shapes that cannot need step 2.
+    let drop_constant = |n: u32, out: &SmallVec<[PlusLevel; 4]>| {
+        let greatest = out.iter().map(|p| p.n).fold(0u32, std::cmp::max);
+        if n <= greatest {
+            0
+        } else {
+            n
+        }
+    };
+    if ps.len() <= 1 {
+        let out: SmallVec<[PlusLevel; 4]> = SmallVec::from_slice(ps);
+        return (drop_constant(constant, &out), out);
+    }
+    let mut flat: SmallVec<[PlusLevel; 4]> = SmallVec::from_slice(ps);
+    flat.sort_by_key(|p| p.atom);
+    let mut out: SmallVec<[PlusLevel; 4]> = SmallVec::new();
+    for p in flat {
+        match out.last_mut() {
+            Some(q) if q.atom == p.atom => q.n = std::cmp::max(q.n, p.n),
+            _ => out.push(p),
+        }
+    }
+    (drop_constant(constant, &out), out)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -820,8 +890,14 @@ impl Terms {
     }
 
     /// `Max n ps`.
+    ///
+    /// The summand list is put in canonical form first — one entry per atom,
+    /// largest offset kept, ordered by atom, and the closed part dropped when
+    /// a summand already reaches it.  See [`canonical_summands`] for why that
+    /// belongs here rather than only in the smart constructor.
     pub fn max_level(&mut self, tier: Tier, constant: u32, ps: &[PlusLevel]) -> LevelId {
-        let (plus, loose) = self.alloc_plus(tier, ps);
+        let (constant, ps) = canonical_summands(constant, ps);
+        let (plus, loose) = self.alloc_plus(tier, &ps);
         let n = Node {
             tag: NodeTag::Max,
             flags: 0,
