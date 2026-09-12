@@ -17,20 +17,40 @@
 //! |---|---|---|
 //! | `Failed { text }` | `Rejected` | Agda's own diagnostic in `*Error*` |
 //! | `Unsupported { stage, detail }` | `Undecided` | "not implemented in this port", naming the stage |
-//! | `Ok { .. }` | `Undecided` | ditto (see below) |
+//! | `Ok { .. }` and the file has no hole | `Checked` | `(agda2-status-action "Checked")`, `*All Done*`, `'()` |
+//! | `Ok { .. }` and the file has a hole | `Undecided` | "this port does not register interaction points" |
 //!
-//! There is no fourth row, and that is the whole design.  `crate::typecheck`
-//! *does* now have a success arm — [`crate::typecheck::Verdict::Checked`],
-//! carrying a certificate that all six post-passes `errorWarnings` covers are
-//! discharged — but it changes nothing here, deliberately.  `Cmd_load` still
-//! never answers `(agda2-status-action "Checked")` with a goal list, because
-//! a goal list is not what the certificate certifies: the arm's
-//! `checkSolvedMetas` row insists that **every meta is solved**, so the only
-//! goal list it could license is the empty one, and answering "no holes"
-//! through a protocol whose highlighting, `agda2-goals-action` and
-//! interaction-point numbering are all unported would be a wrong accept
-//! dressed as a right one.  `Undecided` says "this port did not answer", which
-//! is true of the protocol even when it is no longer true of the checker.
+//! The last two rows are one decision, and the decision is about **two
+//! different claims**.
+//!
+//! `(agda2-status-action "Checked")` is a claim about the *module*.
+//! [`crate::typecheck::Verdict::Checked`] carries a certificate that all six
+//! post-passes `errorWarnings` covers are discharged, and
+//! [`crate::pipeline::run`] only reports `Outcome::Ok` after `certifiable` has
+//! agreed as well, so that claim has exactly the evidence the command-line
+//! front end has.  `ragda File.agda` exiting 0 and `Cmd_load File.agda`
+//! saying `Checked` are now, deliberately, the same statement — an
+//! interaction command cannot certify a module the checker would not, and
+//! cannot refuse one it would.
+//!
+//! `((last . 1) . (agda2-goals-action '()))` is a claim about the *file's
+//! holes*, and the certificate is not evidence for it.  This port does not
+//! register interaction points during type checking at all
+//! (`setInteractionPoint` is unported), so a goal list taken from the checker
+//! would be empty because nothing looked.  The certificate's
+//! `checkSolvedMetas` row does insist every meta is solved — but a checker
+//! that never *made* a meta for `{!!}` passes that row vacuously, which is
+//! exactly what this one does today (`rules::term::check_meta` creates a plain
+//! meta for `a::Expr::QuestionMark` and never connects an `InteractionId` to
+//! it), so five files in `agda/test/interaction` type check clean here and are
+//! rejected `[UnsolvedInteractionMetas]` by `agda` 2.9.0.
+//!
+//! So the empty goal list is licensed by the *source text* instead:
+//! [`no_interaction_points`] refuses unless the file contains neither `?` nor
+//! `{!`, the only two spellings of a hole in `Agda.Syntax.Parser.Lexer`.  That
+//! is a proof about the file, it is independent of the checker, and it is
+//! conservative — it over-refuses on a `?` in a comment and can never
+//! under-refuse.
 //!
 //! # Why this does not use `typecheck::check_keeping_state`
 //!
@@ -120,14 +140,89 @@ impl FileLoader for PipelineLoader {
             Outcome::Unsupported { stage, detail } => LoadResult::Undecided {
                 detail: format!("{}: {detail}", stage.name()),
             },
-            // Unreachable for a load; see the module docs.  Reported as
-            // "cannot say" rather than as a success, so that if the pipeline
-            // ever grows a success arm without this module being updated, the
-            // failure mode is a refusal and not a false accept.
-            Outcome::Ok { .. } => LoadResult::Undecided {
-                detail: "the front end reported no verdict".to_owned(),
+            // The success arm.  `pipeline::run` reaches it only through
+            // `Verdict::Checked` *and* `certifiable`, so the module half of the
+            // answer is already evidenced; `no_interaction_points` supplies
+            // the other half.  See the module docs.
+            Outcome::Ok { stdout } => match no_interaction_points(file) {
+                Err(why) => LoadResult::Undecided { detail: why },
+                Ok(()) => LoadResult::Checked {
+                    warnings: if stdout.trim().is_empty() {
+                        vec![]
+                    } else {
+                        vec![stdout.trim_end().to_owned()]
+                    },
+                    module: None,
+                },
             },
         }
+    }
+}
+
+/// Proof obligation for [`LoadResult::Checked`]: the file has no interaction
+/// points.
+///
+/// # Why this is a text scan and not a parse
+///
+/// `Agda.Syntax.Parser.Lexer` has exactly two rules that make an interaction
+/// point:
+///
+/// ```text
+/// <0,code> "{!"           { hole }
+/// <0,code> "?"            { symbol SymQuestionMark }
+/// ```
+///
+/// so every interaction point in a source file *contains* one of the two
+/// substrings `{!` and `?`.  The converse does not hold — a `?` in a comment
+/// or a string literal is not a hole — so this predicate over-refuses, and
+/// over-refusing is the safe direction: the worst it can do is answer
+/// "cannot say" for a file that is in fact hole-free.  Deciding it exactly
+/// needs the lexer, and would let a lexer bug turn into a *wrong* empty goal
+/// list; a substring search cannot.
+///
+/// For a literate file the code is a subset of the text, so scanning the whole
+/// file is conservative there too.
+///
+/// # What it does not cover, and why that is sound today
+///
+/// Holes in an *imported* module are not visible here.  They cannot arise:
+/// `pipeline::run` only reports `Outcome::Ok` through `certifiable`, whose
+/// `D::Import` arm refuses a module with any import at all, so the file is the
+/// whole load.  If that ever loosens, this scan has to walk the loaded cone —
+/// and the failure mode meanwhile is a wrong empty goal list, so the coupling
+/// is named here and asserted by
+/// `interaction_load_does_not_certify_a_file_with_a_hole` in `tests`.
+fn no_interaction_points(file: &str) -> Result<(), String> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        // A file the front end just read and we cannot: report "cannot say"
+        // rather than assume the good case.
+        Err(e) => {
+            return Err(format!(
+                "the loaded file could not be re-read to check it for holes: {e}"
+            ))
+        }
+    };
+    if let Some(what) = hole_marker(&text) {
+        return Err(format!(
+            "the module type checked, but this port does not register \
+             interaction points (Agda.TypeChecking.Monad.MetaVars' \
+             setInteractionPoint is not ported), and the file contains `{what}`, \
+             so the goal list would be empty because nothing looked"
+        ));
+    }
+    Ok(())
+}
+
+/// The first of the two hole spellings that occurs in `text`, if either does.
+fn hole_marker(text: &str) -> Option<&'static str> {
+    let q = text.find('?');
+    let h = text.find("{!");
+    match (q, h) {
+        (None, None) => None,
+        (Some(_), None) => Some("?"),
+        (None, Some(_)) => Some("{!"),
+        (Some(a), Some(b)) => Some(if a <= b { "?" } else { "{!" }),
     }
 }
 

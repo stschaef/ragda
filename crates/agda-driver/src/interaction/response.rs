@@ -29,10 +29,13 @@
 //! the variant is **not ported at all**.  A placeholder would let a caller
 //! emit a syntactically valid but *wrong* goal list, and a wrong goal list is
 //! worse for the user than no goal list.  The parked variants are:
-//! `Info_Constraints`, `Info_AllGoalsWarnings`, `Info_ModuleContents`,
+//! `Info_Constraints`, `Info_ModuleContents`,
 //! `Info_SearchAbout`, `Info_WhyInScope`, `Info_NormalForm`,
 //! `Info_InferredType`, `Info_Context` and `Info_GoalSpecific` (with its
 //! whole `GoalDisplayInfo`/`GoalTypeAux`/`ResponseContextEntry` subtree).
+//! `Info_AllGoalsWarnings` *is* ported, but only in the shape that carries no
+//! reified syntax: see [`AllGoalsWarnings`], whose goal list is private and
+//! whose one constructor is called `no_goals`.
 //! [`crate::interaction::interaction_top`] reports the commands that would
 //! need them as [`crate::interaction::interaction_top::Unimplemented`].
 
@@ -106,6 +109,9 @@ pub enum DisplayInfo {
     /// The two lists are the rendered `tcWarnings`/`nonFatalErrors` of
     /// upstream's `WarningsAndNonFatalErrors`.
     Info_CompilationOk(CompilerBackend, Vec<String>, Vec<String>),
+    /// `Info_AllGoalsWarnings ms ws`, restricted to the goal lists this port
+    /// can *prove*.  See [`AllGoalsWarnings`].
+    Info_AllGoalsWarnings(AllGoalsWarnings),
     /// The elapsed CPU time of a command, in milliseconds.
     ///
     /// Upstream's `CPUTime` is a `newtype` over `Integer` picoseconds with a
@@ -125,6 +131,60 @@ pub enum DisplayInfo {
     /// in, because this crate deliberately has no opinion about what version
     /// it claims to be (see `agda-cli`'s `print_version`).
     Info_Version(String),
+}
+
+/// The payload of [`DisplayInfo::Info_AllGoalsWarnings`].
+///
+/// Upstream's is `(ims, hms)` — reified `OutputConstraint`s for the
+/// interaction points and for the unsolved metas — plus a
+/// `WarningsAndNonFatalErrors`.  The module docs explain why the reified
+/// halves are not ported: a plausible-but-wrong goal list is worse than none.
+///
+/// # Why this type exists rather than a `Vec<String>` of goals
+///
+/// The whole point of the parked variants is that **no code in this crate can
+/// build a goal list**.  A public `Vec<String>` field would hand that ability
+/// to every caller.  So the goals field is private and there is exactly one
+/// constructor, [`AllGoalsWarnings::no_goals`], whose name states the claim it
+/// makes.  The day goals can be reified, a second constructor takes the
+/// reified list — and every existing call site keeps meaning what it said.
+///
+/// The claim `no_goals` makes is *"the file provably has no interaction
+/// points and no unsolved metas"*, not *"we did not look"*.  Its caller is
+/// responsible for the proof; `agda-cli`'s `interaction::PipelineLoader`
+/// discharges it by refusing to build one unless the source text contains no
+/// `?` and no `{!`, which are the only two spellings of a hole in
+/// `Agda.Syntax.Parser.Lexer` (`<0,code> "{!" { hole }` and
+/// `<0,code> "?" { symbol SymQuestionMark }`).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct AllGoalsWarnings {
+    /// `prettyGoals ms`, already rendered, one entry per line of the goal
+    /// block.  Private: see the type docs.
+    goals: Vec<String>,
+    /// `prettyTCWarnings' (tcWarnings ws)`.
+    pub warnings: Vec<String>,
+    /// `prettyTCWarnings' (nonFatalErrors ws)`.
+    pub errors: Vec<String>,
+}
+
+impl AllGoalsWarnings {
+    /// The answer for a module with **no** interaction points and no unsolved
+    /// metas: upstream's `Info_AllGoalsWarnings ([], []) ws`.
+    ///
+    /// The caller asserts, and must be able to prove, that the module it
+    /// loaded has none.  See the type docs.
+    pub fn no_goals(warnings: Vec<String>, errors: Vec<String>) -> AllGoalsWarnings {
+        AllGoalsWarnings {
+            goals: Vec::new(),
+            warnings,
+            errors,
+        }
+    }
+
+    /// `prettyGoals ms`, as the encoders need it.
+    pub fn goals(&self) -> &[String] {
+        &self.goals
+    }
 }
 
 /// `Info_Error_boot`: errors that go into [`DisplayInfo::Info_Error`].

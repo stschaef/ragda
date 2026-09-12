@@ -188,6 +188,15 @@ pub fn lispify_display_info(info: &DisplayInfo) -> Lisp<String> {
             let (_title, body) = format_warnings_and_errors(&msg, warnings, errors);
             format_("*Compilation result*", &body)
         }
+        // `Info_AllGoalsWarnings ms ws -> format ("*All" ++ title ++ "*") body`.
+        // `prettyGoals ms` is `vcat` of the rendered goals, so the goal block
+        // is the lines joined with a newline — and empty when there are none,
+        // which is what makes `formatWarningsAndErrors` title it " Done".
+        DisplayInfo::Info_AllGoalsWarnings(a) => {
+            let (title, body) =
+                format_warnings_and_errors(&a.goals().join("\n"), &a.warnings, &a.errors);
+            format_(&format!("*All{title}*"), &body)
+        }
         DisplayInfo::Info_Auto(s) => format_("*Auto*", s),
         DisplayInfo::Info_Error(err) => format_("*Error*", &pretty_info_error(err)),
         DisplayInfo::Info_Time(ms) => format_("*Time*", &pretty_timed(*ms)),

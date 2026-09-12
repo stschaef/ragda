@@ -483,7 +483,21 @@ pub struct CurrentFile {
     /// The file currently loaded into interaction.
     pub path: AbsolutePath,
     /// The top-level module name of the currently loaded file.
-    pub module: TopLevelModuleName<()>,
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream's field is not optional: `cmd_load'` has `Imp.srcModuleName
+    /// src` to hand, because it parsed the file itself.  Here the parse
+    /// happens behind
+    /// [`crate::interaction::interaction_top::FileLoader`], in a crate this
+    /// one does not depend on, and that trait hands back a verdict rather
+    /// than a `Source`.  `None` means "the loader did not report one"; it is
+    /// not a claim that the file has no module name.  Nothing reads the field
+    /// yet — the only consumers upstream are `lensModuleToSource` and
+    /// `Cmd_load_highlighting_info`, both of which need interface files — so
+    /// making it optional costs nothing today and keeps the loader honest
+    /// about what it actually knows.
+    pub module: Option<TopLevelModuleName<()>>,
     /// The arguments to Agda used for loading the file.
     pub args: Vec<String>,
     /// The modification time stamp of the file when it was loaded.
@@ -509,6 +523,24 @@ pub struct CommandState {
     /// later ones, so `(Range, InteractionId)` stops ordering them correctly;
     /// this list is what remembers the real order.
     pub interaction_points: Vec<InteractionId>,
+    /// Is [`CommandState::interaction_points`] the *whole* list?
+    ///
+    /// # Not in the Haskell original, and why it is here
+    ///
+    /// Upstream has no such field, because there `theInteractionPoints` is
+    /// filled from `getInteractionPoints` and is complete by construction.
+    /// This port does not register interaction points during type checking at
+    /// all (`setInteractionPoint` is unported), so an empty
+    /// `interaction_points` means one of two opposite things: "this file
+    /// provably has no holes" or "nothing looked".  Only the first licenses
+    /// [`crate::interaction::interaction_top::Session`] to answer a goal
+    /// command with `NoSuchInteractionPoint`, and only
+    /// `LoadResult::Checked` — whose contract makes the loader prove it —
+    /// sets this.
+    ///
+    /// Keep the invariant when interaction points do land: set this wherever
+    /// the list is filled from a complete source, and nowhere else.
+    pub interaction_points_are_complete: bool,
     /// The file the state applies to.  Only set if the module was successfully
     /// type checked (possibly with warnings).
     pub current_file: Option<CurrentFile>,

@@ -152,15 +152,19 @@ fn the_emacs_protocol_runs_and_ends_at_end_of_input() {
     assert_eq!(stdout, "JSON> ");
 }
 
-/// The one thing `Cmd_load` must never do: report a file as checked.
+/// `Cmd_load` says `"Checked"` exactly when the front end does, and answers an
+/// empty goal list only for a file it can see has no holes.
 ///
-/// The front end has no success arm (see `the_typechecker_never_reports_success`),
-/// so a load either produces Agda's own diagnostic or says it could not
-/// decide — and in neither case does the status line read `"Checked"` or a
-/// goal list appear.  An empty goal list would tell the user their file has no
-/// holes and no errors when in truth nothing looked.
+/// Two properties, and the second is the one that can go wrong silently:
+///
+/// * a module the command line accepts is `Checked` here too — an interaction
+///   command must not refuse what `ragda File.agda` accepts, nor accept what
+///   it refuses;
+/// * a module with a hole in it is **not** answered with `'()`, because this
+///   port does not register interaction points and an empty goal list would
+///   tell the user their file has no holes when nothing looked.
 #[test]
-fn a_load_never_reports_a_checked_file_or_a_goal_list() {
+fn a_load_reports_checked_only_with_an_empty_goal_list_it_can_prove() {
     let dir = std::env::temp_dir().join(format!("ragda-load-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // A file that needs nothing at all: no imports, no definitions to check.
@@ -172,9 +176,52 @@ fn a_load_never_reports_a_checked_file_or_a_goal_list() {
     );
 
     let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
-    assert!(!out.contains("Checked"), "{out}");
+    assert!(out.contains(r#"(agda2-status-action "Checked")"#), "{out}");
+    assert!(out.contains(r#"(agda2-info-action "*All Done*" "" nil)"#), "{out}");
+    assert!(out.contains("(agda2-goals-action '())"), "{out}");
+    // And the command line agrees, which is the property that matters: the
+    // protocol certifies no module the checker would not.
+    assert_eq!(run(&[f.to_str().unwrap(), "--no-libraries"]).0, 0);
+
+    // A goal command on a file with no holes is `NoSuchInteractionPoint`, not
+    // a fabricated answer.
+    let cmd = format!(
+        "IOTCM {0:?} None Indirect (Cmd_load {0:?} [])\n\
+         IOTCM {0:?} None Indirect (Cmd_goal_type_context Normalised 0 noRange \"\")\n",
+        f.to_string_lossy()
+    );
+    let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
+    assert!(out.contains("Interaction.NoSuchInteractionPoint"), "{out}");
+    assert!(out.contains("Unknown interaction point ?0"), "{out}");
+
+    // The gate, exercised on its own: a module the checker certifies exactly
+    // as it certified `Empty.agda`, differing only by a `?` in a comment.  It
+    // is *not* a hole, and the answer is still a refusal — the predicate
+    // over-refuses on purpose, and this is the case that proves it is the
+    // predicate, not the checker, doing the refusing.
+    let g = dir.join("Question.agda");
+    std::fs::write(&g, "module Question where\n-- ?\n").unwrap();
+    assert_eq!(run(&[g.to_str().unwrap(), "--no-libraries"]).0, 0);
+    let cmd = format!(
+        "IOTCM {0:?} None Indirect (Cmd_load {0:?} [])\n",
+        g.to_string_lossy()
+    );
+    let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
+    assert!(!out.contains(r#"(agda2-status-action "Checked")"#), "{out}");
     assert!(!out.contains("agda2-goals-action"), "{out}");
-    assert!(out.contains(r#"(agda2-info-action "*Error*""#), "{out}");
+    assert!(out.contains("interaction points"), "{out}");
+
+    // And a real hole, which today the checker refuses first and the
+    // predicate would refuse anyway: neither `Checked` nor a goal list.
+    let h = dir.join("Hole.agda");
+    std::fs::write(&h, "module Hole where\npostulate A : Set\na : A\na = ?\n").unwrap();
+    let cmd = format!(
+        "IOTCM {0:?} None Indirect (Cmd_load {0:?} [])\n",
+        h.to_string_lossy()
+    );
+    let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
+    assert!(!out.contains(r#"(agda2-status-action "Checked")"#), "{out}");
+    assert!(!out.contains("agda2-goals-action"), "{out}");
 
     // A load that carries its own options (25 of upstream's 465 interaction
     // scripts do) is run under them, not refused: the failure it reports must
@@ -185,7 +232,6 @@ fn a_load_never_reports_a_checked_file_or_a_goal_list() {
     );
     let out = run_with_stdin(&["--interaction", "--no-libraries"], &cmd);
     assert!(!out.contains("the options this load carries"), "{out}");
-    assert!(!out.contains("Checked"), "{out}");
 
     std::fs::remove_dir_all(&dir).ok();
 }
