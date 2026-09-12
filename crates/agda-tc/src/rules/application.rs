@@ -34,14 +34,18 @@
 //!   elaborator constructs.  It differs from upstream only for a `Dom` whose
 //!   `domName` was set independently of its binder, which nothing in this wave
 //!   does.
-//! * **`freeVarsToApply` is the identity, and is unreachable.**  It would be
+//! * **`freeVarsToApply` is real.**  It used to be the identity, which was
 //!   wrong for a definition inside a parameterised module — the recorded type
-//!   would mention the module parameter and the use would apply nothing — so
-//!   [`decl::check_section`](crate::rules::decl::check_section) refuses a
-//!   parameterised module outright rather than letting one reach the
-//!   signature.  With an empty section telescope the identity is correct.  The
-//!   real `moduleParamsToApply` needs `sigSections`, which `Signature` does not
-//!   have.
+//!   mentions the module parameter and the use applied nothing — and
+//!   [`decl::check_section`](crate::rules::decl::check_section) refused a
+//!   parameterised module outright rather than let one reach the signature.
+//!   `Signature` now has `sigSections`, so
+//!   [`decl::free_vars_to_apply`](crate::rules::decl::free_vars_to_apply) is
+//!   `moduleParamsToApply` proper and [`infer_def`] applies its result to the
+//!   head the way upstream's `mkTerm vs` does.  A name outside any
+//!   parameterised module still gets `[]` and still takes the
+//!   defunctionalised `HeadApp::Def` path, so nothing that worked before pays
+//!   for it.
 //! * The spine loop is iterative with an explicit `while`, per PORTING.md's ban
 //!   on unbounded recursion over user-controlled depth.  Upstream's
 //!   `checkArgumentsE'` is tail-recursive, which Haskell makes free and Rust
@@ -114,7 +118,7 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             let Some(q) = c.get_unambiguous() else {
                 return Err(TCErr::NotImplemented("ambiguous constructor"));
             };
-            let Some((qid, ty, defn)) = term::const_info(tc, q)? else {
+            let Some((qid, ty, defn, _vs)) = term::const_info(tc, q)? else {
                 return term::no_such_def(tc, q);
             };
             let Defn::Constructor(cd) = defn else {
@@ -122,6 +126,12 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             };
             let con = cd.src_con;
             let _ = qid;
+            // `Constructor{conPars = n} <- theDef <$> (instantiateDef =<<
+            //  getConstInfo c); return (applyE u . drop n, a)` — `n` is the
+            // *instantiated* count, i.e. the data type's own parameters with
+            // the module's already subtracted, and `u = Con con ConOCon []`
+            // discards the module parameters `inferDef` would have applied.
+            // Both halves come out of `const_info` above.
             Ok((
                 HeadApp::Con {
                     con,
@@ -182,7 +192,7 @@ fn infer_meta(tc: &mut Tc<'_>, i: &agda_syntax::info::MetaInfo) -> TCM<(HeadApp,
 pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
     let qid = tc.st.terms.intern_qname(x.clone());
     tc.trace_call(Call::InferDef(qid), |tc| {
-        let Some((qid, ty, defn)) = term::const_info(tc, x)? else {
+        let Some((qid, ty, defn, vs)) = term::const_info(tc, x)? else {
             return term::no_such_def(tc, x);
         };
         // `checkModality x d`.  Upstream reads `defArgInfo` and `funProj` off
@@ -207,7 +217,8 @@ pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
                 "generalisable variable in a term",
             )),
             // A constructor reached through `Def` rather than `Con` still has to
-            // drop its parameters.
+            // drop its parameters.  `cd.n_pars` is already instantiated; see
+            // the `A.Con` arm of [`infer_head`].
             Defn::Constructor(cd) => Ok((
                 HeadApp::Con {
                     con: cd.src_con,
@@ -215,7 +226,20 @@ pub fn infer_def(tc: &mut Tc<'_>, x: &a::name::QName) -> TCM<(HeadApp, Type)> {
                 },
                 ty,
             )),
-            _ => Ok((HeadApp::Def(qid), ty)),
+            // `let v = mkTerm vs`, where `mkTerm = \args -> Def x (map Apply
+            // args)`: a name defined inside a parameterised module is applied
+            // to that module's parameters *first*, and the spine the caller
+            // checks goes after them.
+            //
+            // The common case — no enclosing section — keeps the
+            // defunctionalised `HeadApp::Def`, so nothing outside a
+            // parameterised module pays for this.
+            _ if vs.is_empty() => Ok((HeadApp::Def(qid), ty)),
+            _ => {
+                let v = tc.st.terms.def(Tier::Scratch, qid, &vs);
+                let u = tc.st.terms.promote(v);
+                Ok((HeadApp::Term(u), ty))
+            }
         }
     })
 }

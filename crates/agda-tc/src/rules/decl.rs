@@ -113,9 +113,22 @@
 //! instead.  **This is a real defect in `monad/base.rs` and should be fixed
 //! there.**
 //!
-//! ## 3. `freeVarsToApply` is the identity, so parameterised modules cannot be checked
+//! ## 3. `freeVarsToApply` was the identity, so parameterised modules could not be checked
 //!
-//! See [`check_section`].
+//! **Resolved.**  It used to be, and that is why `check_section` refused any
+//! module with a telescope: a definition inside `module P (x : A)` would have
+//! been recorded with a type mentioning `x` and a use of it from outside would
+//! have applied *nothing*, so `x` would have been a dangling de Bruijn index
+//! pointing at whatever was in the caller's context.  That is a wrong accept,
+//! not a crash.
+//!
+//! The blocker was a missing table.  `Signature` now has
+//! [`sections`](crate::monad::state::Section) — `sigSections` fused with
+//! `stModuleCheckpoints`, see there — and this module has the four functions
+//! that read it: [`add_section`], [`module_params_to_apply`],
+//! [`free_vars_to_apply`] and [`instantiate_def`], plus the `abstract tel`
+//! half in [`add_constant`].  [`check_section`] says what is checked and what
+//! still refuses.
 //!
 //! # Not ported, and why
 //!
@@ -133,7 +146,10 @@
 //! * `checkGeneralize`, `checkGeneralizeTelescope` — `TypeChecking/Generalize.hs`.
 //!   A `variable` declaration therefore raises `NotImplemented`, where the
 //!   previous harness *skipped* it.
-//! * `checkSectionApplication`, `checkModuleArity` — need the section table.
+//! * `checkSectionApplication`, `checkModuleArity` — the section table they
+//!   need now exists, but `applySection`'s *copying* of a whole module's
+//!   definitions (`Monad/Signature.hs`) does not, so `A.Apply` still raises
+//!   `NotImplemented`.  This is the 32-file item next door to this one.
 //! * `checkPragma`, `checkUnquoteDecl`, `checkPrimitive`'s primitive table,
 //!   `highlight_`, `defaultLevelsToZero` (needs `--cumulativity`),
 //!   `solveSizeConstraints` (needs `SizedTypes/Solve.hs`),
@@ -151,7 +167,7 @@ use crate::positivity::graph::OccGraph;
 use crate::positivity::occurrence::{Node, Occurrence};
 use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
 use crate::rules::{modality, term, type_error};
-use crate::syntax_internal::{Blocker, QNameId, Type};
+use crate::syntax_internal::{Blocker, Elim, QNameId, Tier, Type};
 
 /* -------------------------------------------------------------------------- */
 /* checkDecls / checkDecl                                                     */
@@ -286,7 +302,9 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         ),
 
         // `A.Section _r er x tel ds -> meta $ checkSection er x tel ds`.
-        a::Declaration::Section(s) => check_section(tc, &s.erased, &s.telescope, &s.decls),
+        a::Declaration::Section(s) => {
+            check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls)
+        }
 
         // `A.Import _ _ dir -> none $ checkImportDirective dir`
         // `A.Open   _ _ dir -> none $ checkImportDirective dir`
@@ -370,6 +388,7 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 /// `data::check_data_def` does record `Info.defAbstract i` on the
 /// `DatatypeData`, so the information is not lost, only unused.
 fn check_data_def(tc: &mut Tc<'_>, d: &a::decl::DataDef) -> TCM<()> {
+    refuse_under_module_parameters(tc, "data definition", "Rules/Data.hs checkDataDef")?;
     undo_on_error(tc, |tc| {
         crate::rules::data::check_data_def(
             tc,
@@ -406,6 +425,7 @@ fn check_data_def(tc: &mut Tc<'_>, d: &a::decl::DataDef) -> TCM<()> {
 ///
 /// The undo scope and the omitted `check x i` are as in [`check_data_def`].
 fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
+    refuse_under_module_parameters(tc, "record definition", "Rules/Record.hs checkRecDef")?;
     undo_on_error(tc, |tc| {
         crate::rules::record::check_rec_def(
             tc,
@@ -420,6 +440,41 @@ fn check_rec_def(tc: &mut Tc<'_>, r: &a::decl::RecDef) -> TCM<()> {
             &mut check_decl,
         )
     })
+}
+
+/// Refuse a declaration whose rule reads the signature entry it is about to
+/// elaborate *without* [`instantiate_def`], and would therefore mistake the
+/// enclosing module's parameters for its own.
+///
+/// # Why this guard is the honest answer and not a shortcut
+///
+/// `Rules/Data.hs`'s `checkDataDef` starts with `def <- instantiateDef =<<
+/// getConstInfo name; let npars = case theDef def of DataOrRecSig n -> n`, and
+/// then splits the type at `npars` to separate parameters from indices.  This
+/// port's [`crate::rules::data::check_data_def`] reads `def.ty` and `n_pars`
+/// straight out of the signature — which was correct while every context was
+/// empty, and stops being correct the moment [`add_constant`] abstracts over a
+/// module telescope: the leading `Pi`s would be the *module's* parameters and
+/// `bind_parameters` would bind them as the data type's own.
+///
+/// That failure is silent, so it is refused.  Making it work needs
+/// `instantiateDef` at the head of `checkDataDef`/`checkRecDef` *and*
+/// `escapeContext` before each `addConstant`, in `rules/data.rs` and
+/// `rules/record.rs`; both are the next step rather than this one.
+fn refuse_under_module_parameters(
+    tc: &Tc<'_>,
+    what: &'static str,
+    upstream: &'static str,
+) -> TCM<()> {
+    if tc.env.context.is_empty() {
+        return Ok(());
+    }
+    let _ = (what, upstream);
+    Err(TCErr::NotImplemented(
+        "data or record definition under module parameters \
+         (Rules/Data.hs checkDataDef and Rules/Record.hs checkRecDef need \
+         instantiateDef and escapeContext)",
+    ))
 }
 
 /// Run `k`; if it fails, undo everything it did to the state, and **re-raise**.
@@ -1009,8 +1064,7 @@ pub fn check_axiom(
     // that become a `Pi`, which is what `bindParameters` will strip back off.
     let n_pars = tel.map_or(0, crate::rules::data::sig_n_pars);
 
-    add_constant(tc, x, ty, md, kind, n_pars);
-    Ok(())
+    add_constant(tc, x, ty, md, kind, n_pars)
 }
 
 /// `addConstant x (defaultDefn info x t lang defn)`.
@@ -1018,6 +1072,27 @@ pub fn check_axiom(
 /// `theDef` follows upstream's `case kind of` exactly for the kinds this wave
 /// can produce; `FunName` gets `Function` with no clauses, because that is what
 /// `emptyFunctionData` is and what `Rules/Def.hs` will later patch.
+///
+/// # The `abstract tel` that makes a parameterised module mean anything
+///
+/// ```haskell
+/// addConstant q d = do
+///   tel <- getContextTelescope
+///   let d' = abstract tel' $ d { defName = q }
+///   modifySignature $ updateDefinitions $ HMap.insert q d'
+/// ```
+///
+/// **The signature stores closed definitions.**  A `postulate f : A → A`
+/// inside `module M (A : Set)` is stored as `f : (A : Set) → A → A`, and every
+/// *use* of `f` re-applies the module parameters (`freeVarsToApply`).  Without
+/// the `abstract`, `f`'s recorded type would mention a de Bruijn index that
+/// means nothing outside the module and something *else* inside a longer
+/// context — which is precisely the wrong-accept this whole change exists to
+/// avoid, and why the previous `check_section` refused rather than guessed.
+///
+/// `hideOrKeepInstance` (upstream's `Constructor{}` arm) and the
+/// projection-telescope arm do not apply: [`add_constant`] never builds either
+/// shape.
 fn add_constant(
     tc: &mut Tc<'_>,
     x: &a::name::QName,
@@ -1025,9 +1100,8 @@ fn add_constant(
     md: Modality,
     kind: KindOfName,
     n_pars: u32,
-) {
+) -> TCM<()> {
     let qid = tc.st.terms.intern_qname(x.clone());
-    let ty = tc.st.terms.promote_ty(ty);
     let mutual = match tc.env.cold.mutual_block {
         Some(m) => m,
         None => tc.st.new_mutual_block(),
@@ -1050,6 +1124,31 @@ fn add_constant(
             constr_transp: false,
         },
     };
+    // `abstract tel' $ d { defName = q }`, with `tel' = getContextTelescope`.
+    //
+    // The context must be **exactly** the enclosing module's parameters, for
+    // the same reason `Rules/Def.hs`'s `check_fun_def` insists on it: the
+    // abstraction is only recoverable at a use site if `freeVarsToApply`
+    // re-applies the same binders, and that answers for `x`'s *module*.  The
+    // one way to get here otherwise is `Rules/Record.hs`'s `checkProjs`
+    // falling through to `checkDecl` for a declaration written after the last
+    // field of a parameterised `record`, where the context holds the record's
+    // parameters and there is no section to match them.  Upstream copes
+    // because `checkRecDef` calls `addSection` for the record module; this
+    // port's `record.rs` does not, so the declaration is refused rather than
+    // stored with parameters nobody will re-apply.
+    let cxt = tc.context_telescope();
+    let m = tc.st.side.intern_module(x.module_name.clone());
+    let n_params = module_params_to_apply(tc, m)?.len();
+    if cxt.len() != n_params {
+        return Err(TCErr::NotImplemented(
+            "type signature under binders that are not module parameters \
+             (Rules/Decl.hs addConstant's `abstract tel`; a record body needs \
+             Rules/Record.hs's addSection)",
+        ));
+    }
+    let (ty, the_def) = abstract_definition(tc, &cxt, ty, the_def)?;
+    let ty = tc.st.terms.promote_ty(ty);
     tc.st.add_definition(Definition {
         name: qid,
         ty,
@@ -1070,6 +1169,7 @@ fn add_constant(
         language: Language::WithoutK,
         the_def,
     });
+    Ok(())
 }
 
 /// `emptyFunctionData`.
@@ -1107,32 +1207,54 @@ fn empty_function() -> crate::monad::state::FunctionData {
 ///     withCurrentModule m cont
 /// ```
 ///
-/// # A parameterised module is `NotImplemented`, and that is the *point*
+/// # What a parameterised module costs, and where it is paid
 ///
 /// `addSection m` records the checked telescope in `sigSections`, and that
 /// table is the entire input to `moduleParamsToApply`, which is the entire
-/// input to `freeVarsToApply`.  There is no section table in this port, so
-/// `freeVarsToApply` is the identity — `application.rs` says so in as many
-/// words.  For a definition inside `module P (x : A) where`, the identity is
-/// *wrong* in the most dangerous direction: the definition's recorded type
-/// would be the one checked in the extended context (mentioning `x`), and a use
-/// of it from outside would apply **no** arguments, so `x` would be a dangling
-/// de Bruijn index pointing at whatever happens to be in the caller's context.
+/// input to `freeVarsToApply`.  Three things follow from it and all three are
+/// ported:
 ///
-/// Adding a section table is a `Signature` change and is not in this change's
-/// blast radius, so the whole declaration raises `NotImplemented`.  Nothing
-/// inside a parameterised module reaches the signature, and a use of it from
-/// outside is a `NoSuchName` — but, unlike the harness this replaces, the
-/// section is now a *reported error* rather than a silent skip.  That is the
-/// difference the test
-/// `a_parameterised_module_is_reported_and_not_silently_skipped` pins down.
+/// 1. **The signature stores closed definitions.**  [`add_constant`] and
+///    `Rules/Def.hs`'s `check_fun_def` quantify every definition over
+///    `getContextTelescope`, so `f` inside `module P (A : Set)` is recorded as
+///    `(A : Set) → …`.
+/// 2. **Every use re-applies the parameters that are in scope at the use
+///    site.**  [`free_vars_to_apply`], called from
+///    [`crate::rules::term::const_info`].  From outside `P` that is none, so
+///    the user must write them; from inside it is all of them, so `f` reads as
+///    the user wrote it.
+/// 3. **The telescope is cumulative.**  A module nested inside a parameterised
+///    one records its parent's parameters too, so `getModuleFreeVars` is a
+///    `size` rather than a walk.
 ///
-/// An **unparameterised** section is exactly `mapM_ checkDecl ds`: with an
-/// empty telescope `freeVarsToApply` really is the identity, and
-/// `withCurrentModule` affects nothing the ported rules read.
+/// Getting (2) wrong does not produce a clean failure: a definition applied to
+/// too few parameters has a type with a dangling de Bruijn index, which
+/// typechecks against whatever happens to be in the caller's context.  That is
+/// why the tests for this in `rules/tests.rs` come in accept/reject *pairs*,
+/// every pair checked against `agda` 2.9.0.
+///
+/// # What still refuses, and why it is a refusal rather than a guess
+///
+/// * A **`data` or `record` definition** under module parameters —
+///   [`refuse_under_module_parameters`].  `Rules/Data.hs`'s `checkDataDef`
+///   reads `npars` straight out of the signature and would bind the module's
+///   parameters as the data type's own.
+/// * A **generalisable variable** in the telescope — `Generalize.hs`.
+/// * A function or signature under binders that are **not** module parameters
+///   (a `record` body after the last field): there is no section for the
+///   record module, so nothing would re-apply what `abstract` quantified over.
+///   `Rules/Record.hs` needs its own `addSection` for that.
+/// * **Refining a module parameter by matching** on the left-hand side; see
+///   [`crate::rules::lhs::check_left_hand_side`].
+///
+/// An **unparameterised** section still goes through the whole path, because
+/// `newSection` has no special case for it: it gets an empty section, which is
+/// what makes `getSection` return `Just EmptyTel` rather than `Nothing` for
+/// every top-level name.
 pub fn check_section(
     tc: &mut Tc<'_>,
     _erased: &Erased,
+    name: &a::name::ModuleName,
     gtel: &a::GeneralizeTelescope,
     ds: &[a::Declaration],
 ) -> TCM<()> {
@@ -1141,12 +1263,504 @@ pub fn check_section(
             "generalisable variables in a module telescope (TypeChecking/Generalize.hs)",
         ));
     }
-    if gtel.telescope.is_empty() {
-        return check_decls(tc, ds);
+    let m = tc.st.side.intern_module(name.clone());
+    // `checkGeneralizeTelescope ModTelNotData (Just m) gtel $ \ _ tel' -> do
+    //    addSection m; withCurrentModule m cont`.
+    //
+    // With no generalisable variables `checkGeneralizeTelescope` degenerates
+    // to `checkTelescope`, which is [`check_telescope`].
+    check_telescope(tc, &gtel.telescope, |tc| {
+        add_section(tc, m)?;
+        // `withCurrentModule m cont`.
+        with_current_module(tc, m, |tc| check_decls(tc, ds))
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* sigSections: addSection, moduleParamsToApply, freeVarsToApply              */
+/* -------------------------------------------------------------------------- */
+
+/// `checkTelescope`: bring a module telescope's binders into the context and
+/// run `k` under them.
+///
+/// ```haskell
+/// checkTelescope' lamOrPi []        ret = ret EmptyTel
+/// checkTelescope' lamOrPi (b : tel) ret =
+///     checkTypedBindings lamOrPi b  $ \tel1 ->
+///     checkTelescope'    lamOrPi tel $ \tel2 ->
+///     ret $ abstract tel1 tel2
+/// ```
+///
+/// The telescope itself is not returned: every caller here reads it back off
+/// the context with `getContextTelescope`, which is what `addSection` does.
+///
+/// The recursion mirrors [`crate::rules::term::check_pi_telescope`]'s, on the
+/// same data and to the same depth — the number of *binders in one module
+/// header*, which is bounded by the source line and not by anything a term can
+/// grow to.  Making it iterative would mean reimplementing
+/// [`crate::rules::add_context_var`]'s scoping by hand.
+fn check_telescope<R>(
+    tc: &mut Tc<'_>,
+    tel: &[a::TypedBinding],
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    let Some((b, rest)) = tel.split_first() else {
+        return k(tc);
+    };
+    match b {
+        // `checkTypedBindings` on a `TLet` is `checkLetBindings`.
+        a::TypedBinding::TLet(l) => {
+            let bs: Vec<a::LetBinding> = l.bindings.clone().into_vec();
+            crate::rules::term::check_let_bindings(tc, &bs, |tc| check_telescope(tc, rest, k))
+        }
+        a::TypedBinding::TBind(tb) => {
+            if !tb.info.tactic.is_empty() {
+                return Err(TCErr::NotImplemented(
+                    "@tactic attribute on a module parameter",
+                ));
+            }
+            let names: Vec<common::NamedArg<a::Binder>> = tb.names.clone().into_vec();
+            check_telescope_binders(tc, &names, &tb.ty, rest, k)
+        }
     }
-    Err(TCErr::NotImplemented(
-        "parameterised module (Rules/Decl.hs checkSection: needs sigSections and freeVarsToApply)",
-    ))
+}
+
+fn check_telescope_binders<R>(
+    tc: &mut Tc<'_>,
+    names: &[common::NamedArg<a::Binder>],
+    ty: &a::Expr,
+    rest: &[a::TypedBinding],
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    let Some((x, more)) = names.split_first() else {
+        return check_telescope(tc, rest, k);
+    };
+    if x.thing.thing.pattern.is_some() {
+        return Err(TCErr::NotImplemented(
+            "pattern binder in a module telescope",
+        ));
+    }
+    // The domain is re-checked in the current context for every name, exactly
+    // as `check_pi_telescope` does: that is the raising `namedBindsToTel1`
+    // performs.
+    let a = crate::rules::term::check_domain(tc, &x.info, ty)?;
+    let d = crate::rules::term::mk_dom(tc, &x.info, a);
+    let n = x.thing.thing.name.un_bind();
+    let s = agda_utils::intern(&n.to_arg_name());
+    crate::rules::add_context_var(
+        tc,
+        Some(n.id),
+        crate::monad::context::CxEntry { name: s, dom: d },
+        |tc| check_telescope_binders(tc, more, ty, rest, k),
+    )
+}
+
+/// `withCurrentModule`.
+fn with_current_module<R>(
+    tc: &mut Tc<'_>,
+    m: crate::monad::base::ModuleId,
+    k: impl FnOnce(&mut Tc<'_>) -> R,
+) -> R {
+    tc.scoped(
+        |e| {
+            let cold = std::rc::Rc::make_mut(&mut e.cold);
+            cold.current_module = Some(m);
+        },
+        k,
+    )
+}
+
+/// `addSection m`: record the *current context* as `m`'s cumulative parameter
+/// telescope.
+///
+/// ```haskell
+/// addSection m = do tel <- getContextTelescope; addSection' m tel
+/// ```
+///
+/// The telescope is promoted to the persistent tier first: a section is read
+/// at every use of every name in the module, long after the declaration that
+/// created it.
+///
+/// Upstream's "overwriting existing section" case is `__IMPOSSIBLE__`;
+/// [`crate::monad::state::TCState::add_section`] hands it back as an error and
+/// it becomes [`crate::monad::base::impossible`] here, which is the same
+/// verdict with a stack trace instead of a panic.
+fn add_section(tc: &mut Tc<'_>, m: crate::monad::base::ModuleId) -> TCM<()> {
+    let tel = tc.context_telescope();
+    let tel = persist_telescope(tc, tel)?;
+    let cp = tc.env.current_checkpoint;
+    match tc.st.add_section(m, tel, cp) {
+        Ok(_) => Ok(()),
+        Err(()) => crate::monad::base::impossible(),
+    }
+}
+
+/// Move a telescope to [`Tier::Persistent`].
+///
+/// There is no `promote_tele`, and `Terms::promote_dom` is private, so this
+/// goes the way [`crate::rules::def`]'s `build_clause` does: quantify over a
+/// closed body, promote the one resulting `Type` — which shares a memo table
+/// across the whole telescope, so a domain mentioned three times becomes one
+/// persistent node rather than three — and take the view back off.
+fn persist_telescope(
+    tc: &mut Tc<'_>,
+    tel: crate::syntax_internal::Telescope,
+) -> TCM<crate::syntax_internal::Telescope> {
+    let n = tel.len();
+    if n == 0 {
+        return Ok(tel);
+    }
+    // Any closed type will do as the body — it is thrown away below — and
+    // `Set₀ : Set₁` is the cheapest one to build.  Being a `Sort`, it is
+    // certainly not itself a `Pi`, so the view stops exactly at `n`.
+    let body = {
+        use crate::syntax_internal::Univ;
+        let l0 = tc.st.terms.closed_level(Tier::Persistent, 0);
+        let s0 = tc.st.terms.univ_sort(Tier::Persistent, Univ::UType, l0);
+        let l1 = tc.st.terms.closed_level(Tier::Persistent, 1);
+        let s1 = tc.st.terms.univ_sort(Tier::Persistent, Univ::UType, l1);
+        let term = tc.st.terms.sort_term(Tier::Persistent, s0);
+        Type { sort: s1, term }
+    };
+    let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel, body);
+    let t = tc.st.terms.promote_ty(t).get();
+    let (tel, _) = crate::telescope::tele_view_up_to(&mut tc.st.terms, n, t);
+    if tel.len() != n {
+        // `telePi` and `telViewUpTo` are inverse on a telescope the context
+        // built; a mismatch is a bug here, not a user error.
+        return crate::monad::base::impossible();
+    }
+    Ok(tel)
+}
+
+/// `getAnonymousVariables`.
+///
+/// ```haskell
+/// getAnonymousVariables m = do
+///   ms <- viewTC eAnonymousModules
+///   return $ sum [ n | (m', n) <- ms, mnameToList m' `isPrefixOf` mnameToList m ]
+/// ```
+///
+/// **Constantly zero here, provably.**  `envAnonymousModules` has exactly two
+/// writers upstream, `Generalize.hs`'s `generalizeTelescope` and
+/// `Rules/Term.hs`'s `checkLetBinding' (A.LetApply …)`, and both are on paths
+/// this port refuses outright (`A.Generalize` and `A.LetApply` both raise
+/// `NotImplemented`).  So there is nothing to sum, and the field is not in
+/// [`crate::monad::base::ColdEnv`] at all.  It becomes a real omission the
+/// moment either of those lands; that is why this is a named function with a
+/// comment rather than an elided `0 +`.
+fn get_anonymous_variables(_tc: &Tc<'_>, _m: crate::monad::base::ModuleId) -> usize {
+    0
+}
+
+/// `getModuleFreeVars`.
+///
+/// ```haskell
+/// getModuleFreeVars m = do
+///   m0 <- commonParentModule m <$> currentModule
+///   (+) <$> getAnonymousVariables m <*> (size <$> lookupSection m0)
+/// ```
+pub fn get_module_free_vars(tc: &mut Tc<'_>, m: crate::monad::base::ModuleId) -> usize {
+    let Some(cur) = tc.env.cold.current_module else {
+        // No current module: nothing of `m`'s telescope is in scope here.
+        // Upstream cannot be in this state (`envCurrentModule` starts at
+        // `noModuleName`, whose section is empty), and the answer is the same.
+        return get_anonymous_variables(tc, m);
+    };
+    let m0 = {
+        let a = tc.st.side.module(m).clone();
+        let b = tc.st.side.module(cur).clone();
+        a.common_parent(&b)
+    };
+    let m0 = tc.st.side.intern_module(m0);
+    get_anonymous_variables(tc, m) + tc.st.section_size(m0)
+}
+
+/// `moduleParamsToApply`: the context variables a definition of module `m` has
+/// to be applied to *here*.
+///
+/// ```haskell
+/// moduleParamsToApply m = do
+///   caseMaybeM (getModuleParameterSub m) (return []) $ \sub -> do
+///   n   <- getModuleFreeVars m
+///   tel <- take n . telToList <$> lookupSection m
+///   unless (size tel == n) __IMPOSSIBLE__
+///   let args = applySubst sub $ zipWith (\ i a -> var i <$ argFromDom a) (downFrom n) tel
+///   getSection m >>= \case
+///     Nothing            -> return args
+///     Just (Section stel) -> do
+///       when (size stel < size args) __IMPOSSIBLE__
+///       return $ zipWith (\ dom (Arg _ v) -> v <$ argFromDom dom) (telToList stel) args
+/// ```
+///
+/// # Why the substitution is not optional
+///
+/// `var i` for `i` in `downFrom n` names the *section's* variables in the
+/// section's own context, where the module telescope is the whole context.
+/// At the use site the context is longer — the module's parameters, then
+/// whatever binders the declaration being checked introduced — so those
+/// indices are wrong by exactly the checkpoint substitution from the section's
+/// checkpoint to here.  Getting this wrong is the failure mode
+/// [`check_section`]'s old refusal warned about: a definition applied to a
+/// dangling de Bruijn index, which typechecks and means something else.
+pub fn module_params_to_apply(
+    tc: &mut Tc<'_>,
+    m: crate::monad::base::ModuleId,
+) -> TCM<Vec<Elim>> {
+    // `caseMaybeM (getModuleParameterSub m) (return [])`: no section, no
+    // parameters.  Upstream's issue #4383 — the module parameter substitution
+    // is missing inside `inTopContext` — takes the same branch.
+    let Some(cp) = tc.st.get_section(m).map(|s| s.checkpoint) else {
+        return Ok(Vec::new());
+    };
+    // Fast path, and the one every name in an unparameterised development
+    // takes: a module with an empty section has no parameters to apply.
+    //
+    // It is not just an optimisation of the common case, it is *the* common
+    // case — `getSection` is consulted on every `getConstInfo` — and the
+    // general path below clones two `ModuleName`s and hashes one.  Sound
+    // because a section telescope is cumulative, so the section of any prefix
+    // of `m` is a prefix of `m`'s: if `m`'s is empty, so is every ancestor's,
+    // and `getModuleFreeVars` is 0.
+    if tc.st.section_size(m) == 0 {
+        return Ok(Vec::new());
+    }
+    // `getModuleCheckpoint m`, including the unwinding `checkpoint` performs
+    // when a checkpoint leaves scope: `m`'s own checkpoint is not live once
+    // its telescope has been left, and the checkpoint it was unwound *onto* is
+    // the common ancestor with where we now stand.  See
+    // [`Checkpoints::common_ancestor`](crate::monad::context::Checkpoints::common_ancestor)
+    // — getting this wrong silently drops the parameters of a *sibling*
+    // module, which is how `module M (A : Set) where module N (B : Set) where
+    // …; q = N.p A` went wrong before it was there.
+    let cp = tc
+        .st
+        .checkpoints
+        .common_ancestor(cp, tc.env.current_checkpoint);
+    let Some(sub) = tc.checkpoint_substitution_opt(cp) else {
+        return Ok(Vec::new());
+    };
+    let n = get_module_free_vars(tc, m);
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let stel = tc.st.lookup_section(m);
+    // `unless (size tel == n)` and `when (size stel < size args)`, fused: the
+    // one telescope has to be at least `n` long for either to hold.
+    if stel.len() < n {
+        return crate::monad::base::impossible();
+    }
+    let mut out = Vec::with_capacity(n);
+    // `zipWith … (downFrom n) tel`: the *outermost* entry of the section
+    // telescope pairs with `var (n-1)`, the innermost with `var 0`.
+    for (j, e) in stel.entries.iter().take(n).enumerate() {
+        let i = (n - 1 - j) as u32;
+        let v = tc.st.terms.var(Tier::Scratch, i, &[]);
+        let v = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, sub, v);
+        // "Apply the original `ArgInfo`, as the hiding information in the
+        // current context might be different from the hiding information
+        // expected by `m`" — i.e. the section's, not the context's.
+        let info = tc.st.terms.dom(e.dom).info;
+        out.push(Elim::Apply(info, v));
+    }
+    Ok(out)
+}
+
+/// `freeVarsToApply`.
+///
+/// ```haskell
+/// freeVarsToApply q = do
+///   vs <- moduleParamsToApply $ qnameModule q
+///   if null vs then return [] else do
+///   t <- defType <$> getConstInfo q
+///   let TelV tel _ = telView'UpTo (size vs) t
+///   unless (size tel == size vs) __IMPOSSIBLE__
+///   return $ zipWith (\ arg dom -> unArg arg <$ argFromDom dom) vs $ telToList tel
+/// ```
+///
+/// The re-tagging pass at the end takes the `ArgInfo` from the *definition's*
+/// leading `Pi`s rather than from the section telescope.  The two agree by
+/// construction — [`add_constant`] builds the definition's type as `telePi
+/// sectionTelescope t` — and the `unless` is the assertion that says so.
+pub fn free_vars_to_apply(tc: &mut Tc<'_>, q: &a::name::QName) -> TCM<Vec<Elim>> {
+    let m = tc.st.side.intern_module(q.module_name.clone());
+    let vs = module_params_to_apply(tc, m)?;
+    if vs.is_empty() {
+        return Ok(vs);
+    }
+    let qid = tc.st.terms.intern_qname(q.clone());
+    let Some(t) = tc.st.def_id(qid).and_then(|d| tc.st.definition(d)).map(|d| d.ty.get()) else {
+        // Upstream's issue #5470 short-cut takes the `null vs` branch above
+        // when the name is not in scope; getting here means it *is* in scope
+        // and has module parameters, so the signature entry must exist.
+        return crate::monad::base::impossible();
+    };
+    let (tel, _) = crate::telescope::tele_view_up_to(&mut tc.st.terms, vs.len(), t);
+    if tel.len() != vs.len() {
+        return crate::monad::base::impossible();
+    }
+    let mut out = Vec::with_capacity(vs.len());
+    for (e, entry) in vs.into_iter().zip(tel.entries.iter()) {
+        let Elim::Apply(_, v) = e else {
+            return crate::monad::base::impossible();
+        };
+        let info = tc.st.terms.dom(entry.dom).info;
+        out.push(Elim::Apply(info, v));
+    }
+    Ok(out)
+}
+
+/// `instantiateDef`: relativise a signature entry to the current context.
+///
+/// ```haskell
+/// instantiateDef d = do
+///   vs <- freeVarsToApply $ defName d
+///   return $ d `apply` vs
+/// ```
+///
+/// # What of `Apply Defn` is ported, and why the rest is not needed
+///
+/// `Apply Defn` adjusts three things: the *type* (`piApply`), the *parameter
+/// counts* (`dataPars`, `recPars`, `conPars`, `DataOrRecSig`'s), and the
+/// *clause-shaped payloads* (`funClauses`, `funCompiled`, `funInv`,
+/// `dataClause`, `recTel`).  The first two are here.  The third is not, and
+/// the reason it is safe to omit is an invariant on the *callers*, stated
+/// here so that adding a caller is a decision rather than an accident:
+///
+/// > Every reader of an instantiated `Defn` reads its variant, its parameter
+/// > count, or its constructor head — never its clauses, its case tree or a
+/// > record's field telescope.
+///
+/// The two callers are [`crate::rules::term::const_info`]'s (i.e.
+/// `Rules/Application.hs`'s `inferHead` and `inferDef`), which need exactly
+/// the type, the variant, `conPars` and `funProjection`'s `is_some`.  Anything
+/// that wants to *reduce* a definition reads it out of the signature
+/// unmodified, where it is correct: the signature stores the fully abstracted
+/// definition and a term naming it carries the module parameters as leading
+/// arguments, so the two line up without an `apply` anywhere.
+///
+/// A payload that would have needed applying and is not merely unread is an
+/// error rather than a silent wrong answer — see the `Record` arm.
+fn instantiate_defn(defn: Defn, k: usize) -> TCM<Defn> {
+    if k == 0 {
+        return Ok(defn);
+    }
+    let k32 = k as u32;
+    Ok(match defn {
+        // `Axiom{} -> d`, `PrimitiveSort{} -> d`.
+        Defn::Axiom { .. } | Defn::GeneralizableVar => defn,
+        // `DataOrRecSig n eta -> DataOrRecSig (n - length args) eta`.
+        Defn::DataOrRecSig { n_pars } => Defn::DataOrRecSig {
+            n_pars: n_pars.saturating_sub(k32),
+        },
+        // `Datatype{ dataPars = np } -> d { dataPars = np - size args }`.
+        //
+        // `dataClause` is the `Apply` case this port cannot reach: it is only
+        // ever `Just` for a datatype produced by a module *application*
+        // (`applySection`), which is `NotImplemented`.
+        Defn::Datatype(mut d) => {
+            if d.clause.is_some() {
+                return Err(TCErr::NotImplemented(
+                    "instantiateDef on a data type with a dataClause \
+                     (a copy made by applySection)",
+                ));
+            }
+            d.n_pars = d.n_pars.saturating_sub(k32);
+            Defn::Datatype(d)
+        }
+        // `Constructor{ conPars = np } -> d { conPars = np - size args }`.
+        Defn::Constructor(mut d) => {
+            d.n_pars = d.n_pars.saturating_sub(k32);
+            Defn::Constructor(d)
+        }
+        // `Record{ recPars = np, recTel = tel } -> d { recPars = np - size
+        //  args, recTel = apply tel args }`.
+        //
+        // `recTel` genuinely has to be applied and this does not do it, so the
+        // arm refuses.  It is unreachable while a `record` inside a
+        // parameterised module is refused by [`check_rec_def`]; when that
+        // changes, this is the line that has to change with it.
+        Defn::Record(_) => {
+            return Err(TCErr::NotImplemented(
+                "instantiateDef on a record type under module parameters \
+                 (Substitute.hs's `Apply Record`, which must apply recTel)",
+            ));
+        }
+        // `Function{ funClauses = cs, … } -> d { funClauses = apply cs args, … }`.
+        //
+        // See the invariant above: the clauses are not applied because no
+        // reader of an instantiated `Defn` looks at them.  The *type* is, and
+        // that is what `inferDef` uses.
+        Defn::Function(_) | Defn::Primitive(_) | Defn::AbstractDefn(_) => defn,
+    })
+}
+
+/// `d \`apply\` vs` for the two fields `getConstInfo`'s callers read.
+pub fn instantiate_def(
+    tc: &mut Tc<'_>,
+    ty: Type,
+    defn: Defn,
+    vs: &[Elim],
+) -> TCM<(Type, Defn)> {
+    if vs.is_empty() {
+        return Ok((ty, defn));
+    }
+    let mut args = Vec::with_capacity(vs.len());
+    for e in vs {
+        let Some(v) = e.is_apply() else {
+            return crate::monad::base::impossible();
+        };
+        args.push(v);
+    }
+    let Some(ty) =
+        crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, ty, &args)
+    else {
+        return crate::monad::base::impossible();
+    };
+    let defn = instantiate_defn(defn, args.len())?;
+    Ok((ty, defn))
+}
+
+/// `abstract tel` on the two `Definition` fields this module writes.
+///
+/// ```haskell
+/// instance Abstract Definition where
+///   abstract tel d = d { defType = abstract tel (defType d), …, theDef = abstract tel (theDef d) }
+///
+/// instance Abstract Defn where
+///   DataOrRecSig n eta -> DataOrRecSig (size tel + n) eta
+///   …
+/// ```
+///
+/// `defPolarity` and `defArgOccurrences` are `abstract tel [] = []` — upstream
+/// leaves an *empty* list empty — and both are empty here, so there is nothing
+/// to prepend.  `defGeneralizedParams` upstream gets `size tel` `Nothing`s
+/// unconditionally; it is empty here and read by nothing in this wave
+/// (`checkGeneralize` is `NotImplemented`), so it stays empty.
+fn abstract_definition(
+    tc: &mut Tc<'_>,
+    tel: &crate::syntax_internal::Telescope,
+    ty: Type,
+    the_def: Defn,
+) -> TCM<(Type, Defn)> {
+    if tel.is_empty() {
+        return Ok((ty, the_def));
+    }
+    let n = tel.len() as u32;
+    let ty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, tel, ty);
+    let the_def = match the_def {
+        Defn::DataOrRecSig { n_pars } => Defn::DataOrRecSig { n_pars: n_pars + n },
+        // The only other shape [`add_constant`] builds is a `Function` with no
+        // clauses (`abstract tel [] = []`) or an `Axiom` (`abstract tel d = d`).
+        d @ (Defn::Function(_) | Defn::Axiom { .. }) => d,
+        _ => {
+            return Err(TCErr::NotImplemented(
+                "abstract over a module telescope for a definition kind \
+                 Rules/Decl.hs's addConstant does not build",
+            ))
+        }
+    };
+    Ok((ty, the_def))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1446,6 +2060,119 @@ mod tests {
         );
         assert_eq!(defn_kind(&mut st, &ds, "List"), Some("Datatype"));
         assert_eq!(defn_kind(&mut st, &ds, "cons"), Some("Constructor"));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* checkSection                                                      */
+    /* ---------------------------------------------------------------- */
+
+    /// The number of leading `Pi`s on `s`'s *recorded* type.
+    fn sig_pi_count(st: &mut TCState, ds: &[a::Declaration], s: &str) -> Option<usize> {
+        let q = find_name(ds, s)?;
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid)?;
+        let t = st.definition(did)?.ty.get();
+        let (tel, _) = crate::telescope::tele_view(&mut st.terms, t);
+        Some(tel.len())
+    }
+
+    /// `addSection` records the module telescope, and `addConstant` abstracts
+    /// every definition in the module over it.
+    ///
+    /// This is the test that looks at the *signature* rather than at a
+    /// verdict.  `f : A` inside `module P (A : Set)` must be stored as
+    /// `(A : Set) → A`; if it were stored as `A`, the `A` would be a de Bruijn
+    /// index pointing at whatever happened to be in the context of the next
+    /// reader, which typechecks and means something else — the exact failure
+    /// the previous `check_section` refused rather than risk.
+    #[test]
+    fn a_section_is_recorded_and_its_definitions_are_abstracted_over_it() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             postulate Ty : Set\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}postulate f : A\n",
+        );
+        // Two sections.  The scope checker wraps the whole file in an
+        // `A.Section` for `M` with an empty telescope, and `newSection`
+        // `addSection`s unconditionally — an unparameterised module has a
+        // section, it is just the empty one, and `getSection` returning
+        // `Just EmptyTel` rather than `Nothing` is what stops
+        // `moduleParamsToApply` from taking the "no checkpoint" branch for
+        // every top-level name.
+        assert_eq!(st.section_count(), 2, "the top-level `M` and `P`");
+        // `Ty : Set` is outside the section: no `Pi`.
+        assert_eq!(sig_pi_count(&mut st, &ds, "Ty"), Some(0));
+        // `f : A` is inside it: stored as `(A : Set) → A`.
+        assert_eq!(
+            sig_pi_count(&mut st, &ds, "f"),
+            Some(1),
+            "`f` must be abstracted over `P`'s telescope"
+        );
+    }
+
+    /// A *nested* section's telescope is cumulative — `addSection` stores
+    /// `getContextTelescope`, not the binders of the header — so a definition
+    /// two modules deep is abstracted over both.
+    #[test]
+    fn a_nested_section_abstracts_over_both_telescopes() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}module Q (B : Set) where\n\
+            \u{20}\u{20}\u{20}\u{20}postulate p : A → B\n",
+        );
+        assert_eq!(st.section_count(), 3, "the top-level `M`, `P` and `P.Q`");
+        assert_eq!(
+            sig_pi_count(&mut st, &ds, "p"),
+            Some(3),
+            "`(A : Set) (B : Set) → A → B`"
+        );
+    }
+
+    /// A function *definition* inside a parameterised module keeps its module
+    /// parameters in its clause telescope, which is what makes it reduce
+    /// correctly from outside.
+    #[test]
+    fn a_function_in_a_section_gets_the_parameters_in_its_clause_telescope() {
+        let (mut st, ds) = accepts(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}id' : A → A\n\
+            \u{20}\u{20}id' x = x\n",
+        );
+        assert_eq!(sig_pi_count(&mut st, &ds, "id'"), Some(2), "`(A : Set) → A → A`");
+        let q = find_name(&ds, "id'").expect("in the fixture");
+        let qid = st.terms.intern_qname(q);
+        let did = st.def_id(qid).expect("reached the signature");
+        let Defn::Function(f) = &st.definition(did).unwrap().the_def else {
+            panic!("id' is a function");
+        };
+        let [c] = &*f.clauses else {
+            panic!("one clause")
+        };
+        assert_eq!(c.tel.len(), 2, "clauseTel = (A : Set) (x : A)");
+        assert_eq!(
+            c.named_pats.len(),
+            2,
+            "the module parameter is a leading variable pattern"
+        );
+    }
+
+    /// A `data` definition under module parameters is refused rather than
+    /// mis-parameterised.  See [`refuse_under_module_parameters`].
+    #[test]
+    fn a_data_definition_under_module_parameters_is_refused() {
+        let e = rejects(
+            "module M where\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}data D : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}c : D\n",
+        );
+        assert!(
+            matches!(e, TCErr::NotImplemented(s) if s.contains("under module parameters")),
+            "got {e:?}"
+        );
     }
 
     #[test]

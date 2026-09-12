@@ -163,6 +163,11 @@ pub enum Undo {
     /// `setMutualBlock`: a name joined a mutual block's name set.
     MutualBlockMember(MutualId, QNameId),
     CheckpointAdded,
+    /// `addSection'` inserted into `sigSections`.  There is no "previous
+    /// value" field because [`TCState::add_section`] refuses to overwrite one
+    /// (upstream's `__IMPOSSIBLE__`) and is a no-op when the content is
+    /// identical, so the entry this undoes is always the one that created it.
+    SectionAdded(ModuleId),
 }
 
 /// Which queue a constraint is in.
@@ -955,6 +960,17 @@ pub struct DisplayForm {
 pub struct Signature {
     defs: Vec<DefSlot>,
     by_name: FxHashMap<QNameId, DefId>,
+    /// `sigSections`, fused with `stModuleCheckpoints`.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream keeps two tables: `sigSections :: Map ModuleName Section` in
+    /// the `Signature`, and `stModuleCheckpoints :: Map ModuleName
+    /// CheckpointId` in `TCState`.  They are written by the same two lines of
+    /// `addSection'` and read by the same function (`moduleParamsToApply`
+    /// needs both), and a rollback that discards one must discard the other,
+    /// so they are one table here and one journal entry.
+    sections: FxHashMap<ModuleId, Section>,
     /// `sigRewriteRules`.
     rewrite_rules: FxHashMap<QNameId, Box<[RewriteRule]>>,
     /// `sigInstances`.
@@ -981,6 +997,28 @@ pub struct Signature {
     /// reduce the scrutinee, and an `Rc` clone is the only way to do that
     /// without `unsafe`.
     cc: Vec<Option<Rc<CompiledClauses>>>,
+}
+
+/// `Section`: one module's *cumulative* parameter telescope, plus the
+/// checkpoint of the context it was recorded in.
+///
+/// "Cumulative" is upstream's word and it is load-bearing: `addSection m`
+/// stores `getContextTelescope`, not the telescope the user wrote, so a module
+/// nested inside a parameterised one records its parent's parameters as well
+/// as its own.  That is what makes `getModuleFreeVars` a plain `size` of the
+/// common parent's section rather than a walk up the module tree.
+///
+/// The telescope is [`Tier::Persistent`](crate::syntax_internal::Tier): a
+/// section outlives the declaration that created it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Section {
+    /// `secTelescope`.
+    pub telescope: Telescope,
+    /// The `stModuleCheckpoints` entry: `viewTC eCurrentCheckpoint` at the
+    /// moment the section was added, i.e. a name for the context
+    /// `telescope` lives in.  `moduleParamsToApply` needs the substitution
+    /// from it to wherever the use site is.
+    pub checkpoint: crate::monad::context::CheckpointId,
 }
 
 /// A signature slot.
@@ -1437,6 +1475,9 @@ impl TCState {
             }
             Undo::CheckpointAdded => {
                 self.checkpoints.pop();
+            }
+            Undo::SectionAdded(m) => {
+                self.signature.sections.remove(&m);
             }
         }
     }
@@ -2038,6 +2079,97 @@ impl TCState {
 
     pub fn def_id(&self, q: QNameId) -> Option<DefId> {
         self.signature.by_name.get(&q).copied()
+    }
+
+    /* -- sections -------------------------------------------------------- */
+
+    /// `getSection`.
+    ///
+    /// Upstream's comment on why this is a `Maybe`: "we look up all prefixes
+    /// of a module to compute number of parameters, and for hierarchical
+    /// top-level modules, `A.B.C` say, `A` and `A.B` do not exist."  The
+    /// difference between "no section" and "an empty section" is read by
+    /// `moduleParamsToApply`, so the two must not be conflated.
+    #[must_use]
+    pub fn get_section(&self, m: ModuleId) -> Option<&Section> {
+        self.signature.sections.get(&m)
+    }
+
+    /// `lookupSection`: the section telescope, empty if there is no section.
+    #[must_use]
+    pub fn lookup_section(&self, m: ModuleId) -> Telescope {
+        self.signature
+            .sections
+            .get(&m)
+            .map_or_else(Telescope::empty, |s| s.telescope.clone())
+    }
+
+    /// `size <$> lookupSection m`, without the clone.
+    #[must_use]
+    pub fn section_size(&self, m: ModuleId) -> usize {
+        self.signature
+            .sections
+            .get(&m)
+            .map_or(0, |s| s.telescope.len())
+    }
+
+    /// `addSection'`: record `tel` as `m`'s cumulative parameter telescope and
+    /// `cp` as its checkpoint.
+    ///
+    /// ```haskell
+    /// addSection' m tel = do
+    ///   let sec = Section tel
+    ///   whenJustM (getSection m) $ \ sec' ->
+    ///     if sec == sec' then reportSDoc "…redundantly adding existing section"
+    ///                    else __IMPOSSIBLE__
+    ///   cp <- viewTC eCurrentCheckpoint
+    ///   setModuleCheckpoint m cp
+    ///   modifySignature $ over sigSections $ Map.insert m sec
+    /// ```
+    ///
+    /// Returns `false` for the "redundantly adding existing section" case
+    /// (`test/Succeed/Issue1701II.agda`) — the table is unchanged and nothing
+    /// is journaled — and `None` is never returned for the `__IMPOSSIBLE__`
+    /// case: the caller gets `Err(true)` and decides, because an internal
+    /// error here is a *port* bug and should surface as one rather than as a
+    /// panic.
+    ///
+    /// # Errors
+    ///
+    /// `Err(())` when `m` already has a section with *different* content.
+    /// Upstream is `__IMPOSSIBLE__` there.
+    pub fn add_section(
+        &mut self,
+        m: ModuleId,
+        tel: Telescope,
+        cp: crate::monad::context::CheckpointId,
+    ) -> Result<bool, ()> {
+        let sec = Section {
+            telescope: tel,
+            checkpoint: cp,
+        };
+        if let Some(old) = self.signature.sections.get(&m) {
+            // Only the *telescope* has to match: re-entering the same section
+            // from a different context gives a different checkpoint and
+            // upstream's `Section` has no checkpoint field to compare, so
+            // comparing it would turn upstream's benign "redundant" case into
+            // an internal error.
+            return if old.telescope == sec.telescope {
+                Ok(false)
+            } else {
+                Err(())
+            };
+        }
+        self.push_undo(Undo::SectionAdded(m));
+        self.signature.sections.insert(m, sec);
+        Ok(true)
+    }
+
+    /// How many sections the signature holds — a §6.2 counter, and what the
+    /// unit tests assert against.
+    #[must_use]
+    pub fn section_count(&self) -> usize {
+        self.signature.sections.len()
     }
 
     /// How many slots the signature has, decoded or not.
@@ -2769,6 +2901,66 @@ mod tests {
         assert_eq!(kept.len(), 1);
         st.reapply_warnings(kept);
         assert_eq!(st.warnings().len(), 1);
+    }
+
+    /// `addSection'`'s three cases: a fresh section is inserted, an identical
+    /// one is the benign "redundantly adding existing section"
+    /// (`test/Succeed/Issue1701II.agda`), and a *different* one is upstream's
+    /// `__IMPOSSIBLE__`.
+    #[test]
+    fn a_section_is_added_once_and_never_overwritten() {
+        let mut st = TCState::new();
+        let m = st.side.intern_module(ModuleName::none());
+        let tel = Telescope::empty();
+
+        assert!(st.get_section(m).is_none(), "no section before it is added");
+        assert_eq!(st.add_section(m, tel.clone(), CheckpointId::ROOT), Ok(true));
+        assert_eq!(st.section_count(), 1);
+        // Idempotent: same telescope, no second entry and nothing journaled.
+        assert_eq!(st.add_section(m, tel, CheckpointId::ROOT), Ok(false));
+        assert_eq!(st.section_count(), 1);
+
+        // A different telescope is the `__IMPOSSIBLE__` case.
+        let d = {
+            let l = st.terms.closed_level(Tier::Persistent, 0);
+            let s = st
+                .terms
+                .univ_sort(Tier::Persistent, crate::syntax_internal::Univ::UType, l);
+            let value = st.terms.sort_term(Tier::Persistent, s);
+            let info = st.terms.intern_arg_info(agda_syntax::common::default_arg_info());
+            st.terms.alloc_dom(
+                Tier::Persistent,
+                crate::syntax_internal::Dom {
+                    info,
+                    name: crate::syntax_internal::NamedNameId::NONE,
+                    is_finite: false,
+                    tactic: None,
+                    sort: Some(s),
+                    value,
+                },
+            )
+        };
+        let mut other = Telescope::empty();
+        other.extend(agda_utils::intern("A"), d);
+        assert_eq!(st.add_section(m, other, CheckpointId::ROOT), Err(()));
+    }
+
+    /// The section table is journaled: a rolled-back speculative branch must
+    /// not leave a section behind, or the *next* attempt at the same module
+    /// hits the "overwriting existing section" error.
+    #[test]
+    fn a_section_added_in_a_rolled_back_branch_is_undone() {
+        let mut st = TCState::new();
+        let m = st.side.intern_module(ModuleName::none());
+        let mark = st.undo_mark();
+        assert_eq!(
+            st.add_section(m, Telescope::empty(), CheckpointId::ROOT),
+            Ok(true)
+        );
+        assert_eq!(st.section_count(), 1);
+        st.rollback(mark);
+        assert_eq!(st.section_count(), 0, "the section must not survive");
+        assert!(st.get_section(m).is_none());
     }
 
     #[test]
