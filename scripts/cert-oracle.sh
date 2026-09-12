@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Accept/reject pairs for *certification*, checked against real `agda` 2.9.0.
+#
+#   scripts/cert-oracle.sh [path-to-ragda]
+#
+# Same contract as `scripts/instance-oracle.sh`: a case named `Acc*` must exit
+# 0 under both binaries, a case named `Rej*` must exit non-zero under both.
+# The exit *codes* may differ -- this port rejects many things with 86
+# (`unimplemented`) where `agda` gives 42 -- because the question is what is
+# accepted, not how it is worded.
+#
+# # Why this oracle exists, and why it is a *directory* per case
+#
+# `agda-cli`'s certificate is about obligations that span files.  Three of the
+# four `certifiable_decl` arms kept at `crates/agda-cli/src/pipeline.rs` are
+# kept because of something that happens in another module or in a *copy* of a
+# definition, and neither of those is expressible in the one-file splice the
+# other four oracles use:
+#
+#   * a module whose import cone contains an uncertified module must not be
+#     certified -- `AccConeOk` / `RejConeTerm`, two files each;
+#   * a module with a dropped pragma must not be certified -- `RejRewriteBad`,
+#     and `RejConePragma` for the same pragma one import away;
+#   * a copied datatype must have termination *actually run* on it, not merely
+#     recorded as run -- `RejCopyTerm`, `RejCopyTermFun`.
+#
+# So a case is `cases/<Name>/`, every `.agda` in it is on the include path,
+# and `<Name>.agda` is the file handed to the binaries.  `%PRELUDE%` on a line
+# of its own is replaced by `Prelude.inc`.
+#
+# # The must-fails, and what each one catches
+#
+#   RejCopyTerm      -- `Fail/Issue7751`: a cycle that runs through a datatype
+#                       copied by `open M Bad`.  `copy_def_` *stamps* the
+#                       copy's clause `ClauseRecursive::NotRecursive` and its
+#                       `funTerminates` `Just True` without any analysis
+#                       having looked at it, and `audit::termination_ran`
+#                       reads exactly those two fields -- so the termination
+#                       row says `ran` over evidence that was manufactured by
+#                       the copier.  This is the wrong accept the
+#                       `D::ModuleMacro` arm was holding back.
+#   RejCopyTermFun   -- the same cycle through a copied *function* rather than
+#                       a copied datatype, so that a fix which special-cases
+#                       `Defn::Datatype` does not pass.
+#   RejCopyChoice    -- the swapped sibling of `AccCopyChoice`.  A copy made
+#                       with the wrong argument is still a well-formed
+#                       definition; only `T true = Unit / T false = Empty`
+#                       sees *which* argument it kept.
+#   RejConeTerm      -- a non-terminating function one import away.  The
+#                       certificate must be revoked for the cone, not only for
+#                       the file on the command line.
+#   RejConePragma    -- a `{-# REWRITE #-}` `agda` rejects, one import away.
+#                       `certifiable` does not run over an imported module, so
+#                       this is the shape that arm is written about.
+#   RejRewriteBad    -- the same pragma in the file itself.
+#   RejOpenMutual    -- `Fail/Issue8144Data`: `open D` inside a `mutual` block,
+#                       where upstream has not created `D`'s module yet.
+#
+# The `Acc*` half is not decoration: every one of them is a program `agda`
+# accepts that a *too strong* fix to one of the above would start rejecting.
+# `AccOpenSigThenDef` in particular is the ordinary forward-declared datatype,
+# which is what breaks if the data module is moved to the wrong place.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+src="$here/cert-oracle"
+ragda="${1:-${RAGDA:-$here/../target/release/ragda}}"
+ragda="$(cd "$(dirname "$ragda")" && pwd)/$(basename "$ragda")"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+fail=0
+for d in "$src"/cases/*/; do
+  stem="$(basename "$d")"
+  case_dir="$work/$stem"
+  mkdir -p "$case_dir"
+  for f in "$d"*.agda; do
+    # `%PRELUDE%` on a line of its own becomes `Prelude.inc`.
+    awk -v p="$src/Prelude.inc" '
+      /^%PRELUDE%$/ { while ((getline l < p) > 0) print l; close(p); next }
+      { print }' "$f" > "$case_dir/$(basename "$f")"
+  done
+
+  entry="$case_dir/$stem.agda"
+  if [[ ! -f "$entry" ]]; then
+    printf '%-20s NO-ENTRY (expected %s.agda)\n' "$stem" "$stem"
+    fail=1
+    continue
+  fi
+
+  rm -rf "$case_dir/_build"
+  timeout 60 agda --no-libraries -i "$case_dir" "$entry" >/dev/null 2>&1; ra=$?
+  rm -rf "$case_dir/_build"
+  timeout 60 "$ragda" -i "$case_dir" "$entry" >/dev/null 2>&1; rr=$?
+
+  case "$stem" in
+    Acc*) want=ok ;;
+    Rej*) want=no ;;
+    *)    want=?  ;;
+  esac
+  ok_a=$([[ $ra -eq 0 ]] && echo ok || echo no)
+  ok_r=$([[ $rr -eq 0 ]] && echo ok || echo no)
+  verdict=PASS
+  [[ "$ok_a" != "$want" ]] && verdict="AGDA-MISMATCH"
+  [[ "$ok_r" != "$want" ]] && verdict="RAGDA-FAIL"
+  [[ "$verdict" != PASS ]] && fail=1
+  printf '%-20s want=%-3s agda=%-3s(%3d) ragda=%-3s(%3d)  %s\n' \
+    "$stem" "$want" "$ok_a" "$ra" "$ok_r" "$rr" "$verdict"
+done
+exit $fail
