@@ -3,11 +3,13 @@
 #
 #   Agda ships 4375 test cases. This reports how many ragda passes.
 #
-#   Succeed (2002): must exit 0. Anything else is a fail.
-#   Fail    (1850): must exit 42 AND name the same [ErrorName] the golden
-#                   .err names. Rejecting for the wrong reason is NOT a pass.
+#   Succeed (2002): must exit 0, and must produce the warnings the `.warn`
+#                   golden beside it records -- or none at all if there is no
+#                   `.warn`.  See `Succeed: exit 0 is not the whole golden`.
+#   Fail    (1850): must be rejected for the *same reason* the golden `.err`
+#                   records.  See `Fail: what the golden records`.
 #   interaction (523): must match the golden transcript, word for word,
-#                   under upstream's own harness (see `interaction_row`).
+#                   under upstream's own harness (see `interaction`).
 #
 # Usage: scripts/score.sh [path-to-ragda]   (default: target/release/ragda)
 #
@@ -19,29 +21,284 @@
 #   SCORE_LIMIT=N                         stop after N interaction cases
 set -u
 B=${1:-target/release/ragda}
-INC="-i $HOME/agda/src/data/lib/prim -i $HOME/agda/test"
+AGDA=${AGDA_REFERENCE_REPO:-$HOME/agda}
+INC="-i $AGDA/src/data/lib/prim -i $AGDA/test"
 ONLY=${SCORE_ONLY:-all}
 
-sp=0; st=0
+ABS_B=$(cd "$(dirname "$B")" >/dev/null 2>&1 && pwd)/$(basename "$B")
+BN=$(basename "$B")
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+
+# --------------------------------------------------------------------------
+# Running one corpus case, the way upstream runs it
+# --------------------------------------------------------------------------
+#
+# `test/Fail/Tests.hs` and `test/Succeed/Tests.hs` both end in
+#
+#     runAgdaWithOptions testName agdaArgs (Just flagFile) (Just varFile)
+#
+# and `Utils.runAgdaWithCWD` turns that into
+#
+#     agdaArgs = opts ++ words flags        -- flags = contents of `X.flags`
+#
+# i.e. the *whole* `.flags` file, newlines and all, split on whitespace and
+# appended after the options the driver supplies.  Two consequences that were
+# wrong here for the whole project:
+#
+#   * The paths inside a `.flags` file are relative to the Agda source root
+#     (`~/agda`), which is the directory tasty runs the suite from -- not to
+#     the corpus directory.  `Fail/Installed.flags` is
+#     `-itest/Fail --library-file=test/Succeed/installed-libs/libraries
+#      --library=standard-library`.  Hence the `cd "$AGDA"` in `run_case`.
+#
+#   * Without them, at least 11 `Fail` cases are not failures at all: the
+#     `.agda` beside them is nothing but `module X where`, and the real
+#     `agda` 2.9.0 exits 0 on them too.  Verified, before and after, by
+#     running the reference binary over the same command line:
+#     Installed, Interaction-and-input-file, MultipleFrontEnds,
+#     OnlyScopeChecking{Emacs,GHC,JS,JSON,Repl,Vim},
+#     OptionBuildLibraryWithBackend, OptionInteractionWithBackend.
+#
+# `.vars` (extra environment variables) is *not* applied.  Only two cases have
+# one -- `Fail/DuplicateExecutable` and `Succeed/ExecAgda` -- and upstream
+# excludes both from its own runs (`execTestFilter`, `makefileDependentTests`)
+# because they shell out.  They stay in the denominator as honest failures.
+#
+# Still not passed, and a deliberate deviation: upstream also supplies `-v0`,
+# `-vwarning:1`, `--double-check`, `--no-libraries` and (for Succeed) `--vim`.
+# Adding them is a separate change with its own before/after.
+
+# `dropAgdaExtension` (Agda.Interaction.FindFile): every extension it accepts,
+# longest first, so that `X.lagda.md` gives `X` and not `X.lagda`.  The golden
+# (`.err`), the `.flags` and the `.warn` are named after *that* base.  Using
+# `${f%.*}` instead made five `Fail` cases -- BadCode.lagda.tree and the four
+# *SpanningComment files -- look for a `.err` that does not exist, so they
+# could never be scored.
+agda_base() { printf '%s' "$1" | sed -E 's/\.l?agda(\.(md|rst|tex|org|tree|typ))?$//'; }
+
+# The `.flags` file as an argument list.
+#
+# `+RTS ... -RTS` spans are dropped: those are consumed by the GHC runtime
+# before Agda's own option parser ever sees them, so the reference binary's
+# argv does not contain them either.  A Rust binary has no RTS, and passing
+# them through would make it reject four otherwise-fine cases for a reason
+# that has nothing to do with the language.  (What is lost is the heap cap
+# `-M10M` imposes; this harness does not enforce a memory bound.)
+case_flags() {
+  [ -f "$1.flags" ] || return 0
+  tr -s '[:space:]' '\n' < "$1.flags" | awk '
+    $0 == "+RTS" { rts = 1; next }
+    $0 == "-RTS" { rts = 0; next }
+    rts == 1     { next }
+    NF           { print }' | tr '\n' ' '
+}
+
+# Run one case; stdout to $T/out, stderr to $T/err, exit code returned.
+run_case() {  # $1 = absolute .agda path, $2 = suite include dir, $3.. = flags
+  local f=$1 dir=$2; shift 2
+  ( cd "$AGDA" && timeout 20 "$ABS_B" $INC -i "$dir" "$f" "$@" ) \
+      >"$T/out" 2>"$T/err"
+}
+
+# `Utils.cleanOutput'`, transcribed.  Applied to our output only: a golden is
+# already the output of this function.
+clean_output() {
+  local rename=()
+  [ "$BN" != agda ] && rename=(-e "s#$BN#agda#g")
+  sed -E "${rename[@]}" \
+      -e 's#[^ (]*test.Fail.##g' \
+      -e 's#[^ (]*test.Succeed.##g' \
+      -e 's#[^ (]*test.Common.##g' \
+      -e 's#[^ (]*test.Bugs.##g' \
+      -e 's#[^ (]*test.LibSucceed.##g' \
+      -e "s#$AGDA.test#..#g" \
+      -e 's#/[^ ]*/MAlonzo/Code/#«path»/MAlonzo/Code/#g' \
+      -e 's#\.hs(:[0-9]+){2}#.hs:«line»:«col»#g' \
+      -e 's#Agda?-[.0-9]+(-[[:alnum:]]+)?#«Agda-package»#g' \
+      -e 's#[^ (]*lib.prim#agda-default-include-path#g' \
+      -e "s#(\`|‛|’|‘)#'#g"
+}
+
+# `Utils.textDiff`'s `T.words t1 == T.words t2`.
+words() { tr -s '[:space:]' '\n' | grep -v '^$'; }
+
+# --------------------------------------------------------------------------
+# Succeed: exit 0 is not the whole golden
+# --------------------------------------------------------------------------
+#
+# `Succeed.Tests.mkSucceedTest` reads its golden as
+#
+#     if the `.warn` file exists then its contents else "AGDA_SUCCESS\n\n"
+#
+# and renders the run as `TestSuccessWithWarnings (stdOut res)` whenever a
+# `.warn` exists *or* the run printed a warning (`hasWarning` = the stdout
+# contains "warning: -W[no]").  So there are three ways to pass, and only the
+# first one used to be checked here:
+#
+#   * exit 0, no `.warn` golden, no warning printed;
+#   * exit 0, a `.warn` golden, and stdout matching it word for word;
+#   * (exit 0, no `.warn` golden, but a warning printed) -- this one FAILS
+#     upstream, because "AGDA_SUCCESS" is not the warning text.
+#
+# 160 of the 2002 cases have a `.warn`.  Counting them as passes on exit code
+# alone is the same kind of lie as item 1 in the other direction, so it is
+# checked.
+
+sp=0; st=0; swarn=0; swarnp=0
 if [ "$ONLY" = all ] || [ "$ONLY" = succeed ]; then
-for f in "$HOME"/agda/test/Succeed/*.agda "$HOME"/agda/test/Succeed/*.lagda*; do
+for f in "$AGDA"/test/Succeed/*.agda "$AGDA"/test/Succeed/*.lagda*; do
   [ -f "$f" ] || continue; st=$((st+1))
-  timeout 20 "$B" $INC -i "$HOME/agda/test/Succeed" "$f" >/dev/null 2>&1
-  [ $? -eq 0 ] && sp=$((sp+1))
+  base=$(agda_base "$f")
+  [ -f "$base.warn" ] && swarn=$((swarn+1))
+  run_case "$f" "$AGDA/test/Succeed" $(case_flags "$base") || continue
+  if [ -f "$base.warn" ]; then
+    clean_output < "$T/out" | words > "$T/act"
+    words < "$base.warn" > "$T/exp"
+    cmp -s "$T/act" "$T/exp" || continue
+    swarnp=$((swarnp+1))
+  else
+    grep -q 'warning: -W\[no\]' "$T/out" && continue
+  fi
+  sp=$((sp+1))
 done
 fi
 
+# --------------------------------------------------------------------------
+# Fail: what the golden records
+# --------------------------------------------------------------------------
+#
+# Upstream compares the whole cleaned transcript, word for word.  We cannot:
+# our prose is not Agda's prose yet.  So for the cases where Agda rejected the
+# file with a type error we compare the *name* of the error instead -- a
+# proxy, but a strict one: rejecting for the wrong reason is not a pass.
+#
+# The question is where that name lives in the golden, and the answer is not
+# "the first thing in square brackets".  Agda prints exactly two things that
+# name a rejection, and upstream's own coverage scripts
+# (`test/test-suite-covers-errors.sh`, `test/test-suite-covers-warnings.sh`)
+# key on precisely these two forms:
+#
+#     ... error: [Some.Error.Name]        -- the error that stopped the file
+#     ... warning: -W[no]SomeWarning      -- under --warning=error, the warning
+#                                            *is* the rejection
+#
+# and nothing else.  The old `grep -oE '\[[A-Za-z]+\]' | head -1` matched
+# neither reliably:
+#
+#   * 103 goldens print a warning before the error, and `[no]` -- the literal
+#     inside `-W[no]` -- is the first bracketed text in the file, so the
+#     comparison could never succeed.  Those cases were unscoreable *by
+#     construction*, not failing.
+#   * 163 more have a dotted error name (`[Syntax.BadMacroDef]`,
+#     `[SplitError.UnificationStuck]`), which `[A-Za-z]+` does not match.
+#   * 28 of those 163 are `--warning=error` cases whose golden has no `error:`
+#     line at all: the warning name is the only name there is.
+#
+# `golden_key` below anchors on `error: [` and on `warning: -W[no]`, so it
+# cannot pick up the `[no]`, and an error outranks a warning because the error
+# is the reason for the rejection.  It is applied unchanged to our own output,
+# so the comparison stays symmetric.  This is not a looser match -- it is the
+# same match upstream uses to decide which error a golden covers.
+#
+# Upstream's regex is `[A-Z][a-z\.]+[A-Z][A-Za-z\.]+`; we accept any name
+# because that shape misses seven real goldens whose name starts with two
+# capitals (`[GHCBackend.WrongTypeOfMain]`, `[JSBackend.BadCompilePragma]`).
+# Since the two sides are compared for equality, a wider *character class*
+# cannot admit a wrong answer.
+#
+# 15 goldens have no name of either kind, because Agda did not exit 42 on them
+# and tasty-silver therefore recorded the whole process transcript:
+#
+#     ret > ExitFailure 71
+#     out > Error: Cannot mix --interaction with backend HTML
+#
+# (three of them record `ret > ExitSuccess` under an `AGDA_UNEXPECTED_SUCCESS`
+# banner: Issue2723, Issue4723, Issue5929 are upstream tests whose golden was
+# updated to say that Agda no longer rejects them).  For those there is no tag
+# to compare, so they are scored by upstream's own criterion instead: rebuild
+# `printProcResult` for our run, normalise it with `cleanOutput`, and require
+# word-for-word equality.  That is strictly stronger than the tag proxy.
+#
+# Every one of the 1850 goldens falls into one of those three buckets; the
+# `unscoreable` counter in the output is there so that a future golden in none
+# of them is reported rather than silently counted as a failure.
+
+golden_key() {  # $1 = file; prints `error:NAME` or `warning:NAME`, else nothing
+  awk '
+    e == "" && match($0, /error: \[[^]]+\]/) {
+      e = substr($0, RSTART + 8, RLENGTH - 9)
+    }
+    w == "" && match($0, /warning: -W\[no\][A-Za-z]+/) {
+      w = substr($0, RSTART + 15, RLENGTH - 15)
+    }
+    END {
+      if (e != "")      print "error:" e
+      else if (w != "") print "warning:" w
+    }' "$@"
+}
+
+golden_ret() {  # $1 = file; the exit code a transcript golden records, else nothing
+  sed -n -E -e 's/^ret > ExitFailure ([0-9]+).*/\1/p' \
+            -e 's/^ret > ExitSuccess.*/0/p' "$1" | head -1
+}
+
+# tasty-silver's `printProcResult`: `ret > <code>`, then the stdout block, then
+# the stderr block, each line prefixed.  Haskell splits on "\n", so a stream
+# that ends in a newline contributes a final empty chunk, printed as a bare
+# `out >`; `sed` alone does not produce that line.
+prefix_block() {  # $1 = "out"|"err", $2 = file
+  [ -s "$2" ] || return 0
+  sed "s/^/$1 > /" "$2"
+  [ -n "$(tail -c1 "$2")" ] || printf '%s >\n' "$1"
+}
+
+our_transcript() {  # $1 = exit code
+  if [ "$1" -eq 0 ]; then
+    # `Fail.Tests.expectFail`: a success is reported with this banner.
+    printf 'AGDA_UNEXPECTED_SUCCESS\n\n'
+    printf 'ret > ExitSuccess\n'
+  else
+    printf 'ret > ExitFailure %d\n' "$1"
+  fi
+  prefix_block out "$T/out"
+  prefix_block err "$T/err"
+}
+
 fp=0; ft=0; frej=0
+fname=0; fwarn=0; ftrans=0; funscore=0
+fnamep=0; fwarnp=0; ftransp=0
 if [ "$ONLY" = all ] || [ "$ONLY" = fail ]; then
-for f in "$HOME"/agda/test/Fail/*.agda "$HOME"/agda/test/Fail/*.lagda*; do
+for f in "$AGDA"/test/Fail/*.agda "$AGDA"/test/Fail/*.lagda*; do
   [ -f "$f" ] || continue; ft=$((ft+1))
-  err="${f%.*}.err"
-  out=$(timeout 20 "$B" $INC -i "$HOME/agda/test/Fail" "$f" 2>&1); rc=$?
+  base=$(agda_base "$f")
+  err="$base.err"
+  run_case "$f" "$AGDA/test/Fail" $(case_flags "$base"); rc=$?
   [ $rc -eq 42 ] && frej=$((frej+1))
-  [ $rc -eq 42 ] && [ -f "$err" ] || continue
-  g=$(grep -oE '\[[A-Za-z]+\]' "$err" | head -1)
-  o=$(echo "$out" | grep -oE '\[[A-Za-z]+\]' | head -1)
-  [ -n "$g" ] && [ "$g" = "$o" ] && fp=$((fp+1))
+  if [ ! -f "$err" ]; then funscore=$((funscore+1)); continue; fi
+  gret=$(golden_ret "$err")
+  if [ -n "$gret" ]; then
+    ftrans=$((ftrans+1))
+    our_transcript "$rc" | clean_output | words > "$T/act"
+    words < "$err" > "$T/exp"
+    if cmp -s "$T/act" "$T/exp"; then fp=$((fp+1)); ftransp=$((ftransp+1)); fi
+    continue
+  fi
+  g=$(golden_key "$err")
+  if [ -z "$g" ]; then funscore=$((funscore+1)); continue; fi
+  case $g in
+    error:*)   fname=$((fname+1)) ;;
+    warning:*) fwarn=$((fwarn+1)) ;;
+  esac
+  cat "$T/out" "$T/err" > "$T/both"
+  o=$(golden_key "$T/both")
+  if [ $rc -eq 42 ] && [ "$g" = "$o" ]; then
+    fp=$((fp+1))
+    case $g in
+      error:*)   fnamep=$((fnamep+1)) ;;
+      warning:*) fwarnp=$((fwarnp+1)) ;;
+    esac
+  fi
 done
 fi
 
@@ -65,7 +322,9 @@ fi
 #     at all -- run by test/interaction/Makefile, which shells out to ghc.
 #     They are NOT attempted here: they need `runghc` and the Agda source
 #     tree's mk/*.mk.  They are counted in the denominator anyway, because
-#     they are real upstream test cases that this port does not pass.
+#     they are real upstream test cases that this port does not pass -- but
+#     the row prints attempted and not-attempted separately, so `x / 523`
+#     cannot be mistaken for 523 cases that were tried.
 #
 # `interaction_expand` and `interaction_filter` below are transcriptions of
 # `expandInScript` and `filterOutput` from Tests.hs, and `interaction_words`
@@ -90,8 +349,8 @@ fi
 # environment mismatch, not a harness bug -- setting `Agda_datadir` makes them
 # pass.
 
-IDIR="$HOME/agda/test/interaction"
-IPARENT="$HOME/agda/test/"
+IDIR="$AGDA/test/interaction"
+IPARENT="$AGDA/test/"
 
 interaction_expand() {  # $1 = .in file, $2 = absolute path of the .agda file
   sed -e 's/ioTCM/IOTCM/g' \
@@ -121,18 +380,15 @@ interaction_filter() {
          -e 's/ +/ /g'
 }
 
-interaction_words() { tr -s '[:space:]' '\n' | grep -v '^$'; }
+interaction_words() { words; }
 
 ip=0; it=0; isimple=0
 if [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; then
-  ABS_B=$(cd "$(dirname "$B")" >/dev/null 2>&1 && pwd)/$(basename "$B")
   ITMP=$(mktemp -d)
   for f in $(cd "$IDIR" && ls *.agda *.lagda* 2>/dev/null); do
     it=$((it+1))
     [ "${SCORE_LIMIT:-0}" != 0 ] && [ $isimple -ge "${SCORE_LIMIT:-0}" ] && continue
-    # `dropAgdaExtension`: every extension `Agda.Interaction.FindFile`
-    # accepts, longest first, so that `X.lagda.md` gives `X` and not `X.lagda`.
-    b=$(printf '%s' "$f" | sed -E 's/\.l?agda(\.(md|rst|tex|org|tree|typ))?$//')
+    b=$(agda_base "$f")
     [ -n "${SCORE_ONE:-}" ] && [ "$b" != "$SCORE_ONE" ] && continue
     # Scripted case: driven by the Makefile through ghc, not attempted.
     { [ -f "$IDIR/$b.in" ] && [ ! -f "$IDIR/$b.sh" ]; } || continue
@@ -166,9 +422,13 @@ if [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; then
 fi
 
 tot=$((st+ft+it)); pass=$((sp+fp+ip))
-printf '\n  Succeed      %5d / %4d\n' $sp $st
-printf '  Fail         %5d / %4d   (%d rejected, %d with the wrong error)\n' $fp $ft $frej $((frej-fp))
-printf '  interaction  %5d / %4d   (%d run by this harness, %d need ghc)\n' \
+printf '\n  Succeed      %5d / %4d   (%d of them have a .warn golden; %d matched it)\n' \
+       $sp $st $swarn $swarnp
+printf '  Fail         %5d / %4d   (%d rejected, %d with the wrong error)\n' \
+       $fp $ft $frej $((frej-fp))
+printf '                             by error name %d/%d, by warning name %d/%d, by transcript %d/%d, unscoreable %d\n' \
+       $fnamep $fname $fwarnp $fwarn $ftransp $ftrans $funscore
+printf '  interaction  %5d / %4d   (%d attempted here, %d need runghc: not attempted)\n' \
        $ip $it $isimple $((it-isimple))
 printf '  ---------------------------\n'
 [ $tot -gt 0 ] || tot=1

@@ -48,14 +48,47 @@ tail. Run `scripts/probe-generic.sh` for the table.
 The fix is not the names table: the port reports per-declaration where
 upstream reports per-module.
 
-### A cap on the `Fail` row worth knowing
+### A cap on the `Fail` row worth knowing — RESOLVED 2026-09-12
 
-**103 of the 1850 `Fail` goldens are unscoreable by `scripts/score.sh` as
-written.** Their first bracketed match is the `[no]` inside a `-W[no]SomeX`
-warning header, so the regex can never equal our tag. That caps `Fail` at
-1747. An agent deliberately did **not** "fix" the script, on the grounds that
-it would inflate the number without improving the checker. Agree with that —
-but know the ceiling is not 1850.
+**Was:** 103 of the 1850 `Fail` goldens were unscoreable by
+`scripts/score.sh`, because their first bracketed match is the `[no]` inside a
+`-W[no]SomeX` warning header, so the regex could never equal our tag. The real
+ceiling was lower still: 163 more goldens have a *dotted* error name
+(`[Syntax.BadMacroDef]`), which `[A-Za-z]+` does not match either, so the row
+was capped at **1584**, not 1747.
+
+**Now:** `score.sh` extracts the name the way Agda's own coverage scripts do
+(`test/test-suite-covers-{errors,warnings}.sh`): anchored on `error: [` and on
+`warning: -W[no]`, with the error winning when both are present. That is not a
+looser match — it is a *differently anchored* one, so it cannot pick up the
+`[no]`, and the two sides are still compared for equality. All 1850 goldens
+are now scoreable, in three named buckets that the script prints:
+
+* **1807** name the error (`error: [Name]`) — the tag proxy, unchanged in
+  strictness;
+* **28** are `--warning=error` cases whose golden has no `error:` line at all,
+  so the warning name *is* the rejection;
+* **15** record a whole process transcript (`ret > ExitFailure 71`) because
+  Agda did not exit 42 — those are scored by upstream's *exact* criterion, a
+  word-for-word comparison of a rebuilt `printProcResult`, which is stricter
+  than the tag proxy, not looser. Verified: reference `agda` 2.9.0 scores
+  15/15 on that bucket through the same code.
+
+The script prints an `unscoreable` counter (currently 0) so that a future
+golden in none of the three buckets is *reported* rather than silently counted
+as a failure.
+
+### `.flags` are applied now, in `score.sh` and `sweep-corpora.sh`
+
+Neither script used to read a case's `.flags` file, which upstream appends
+verbatim (`opts ++ words flags`) with the cwd set to the Agda source root.
+`Fail/Installed.agda` is nothing but `module Installed where`; reference
+`agda` 2.9.0 exits **0** on it without its `.flags` and **42** with them, and
+the same holds for ten more cases (`Interaction-and-input-file`,
+`MultipleFrontEnds`, `OnlyScopeChecking{Emacs,GHC,JS,JSON,Repl,Vim}`,
+`OptionBuildLibraryWithBackend`, `OptionInteractionWithBackend`). Both scripts
+now `cd` to `$AGDA` and pass the flags, minus `+RTS ... -RTS` spans, which the
+GHC runtime eats before Agda's option parser and a Rust binary has no use for.
 
 ## FIRST THING NEXT SESSION: six agents' work is saved, unmerged
 
@@ -114,8 +147,11 @@ without having been checked.** A success arm that reads
 
 ```sh
 CARGO_BUILD_JOBS=8 cargo test --workspace     # was 2364 passing, 0 failing
-scripts/score.sh                              # was 365 / 4375
+scripts/score.sh                              # was 469 / 4375 at 7281ab6
 scripts/sweep-corpora.sh                      # Fail exit-0 MUST stay 0
+#   ...it is 5 at 7281ab6, and all five are `--interaction`-family .flags
+#   cases that the sweep only began to pass *because* it now applies .flags:
+#   we enter interaction mode and exit 0 where agda exits 71.
 ```
 
 ## The immediate goal, set by Steven 2026-09-11
@@ -182,20 +218,30 @@ and whether we are faster and lighter than the system we are porting. Nothing
 else. Not our own test count, not counts of cases that "moved", not
 percentages of subsets.
 
-`scripts/score.sh` is that measurement, in the repo. As of 2026-09-11:
+`scripts/score.sh` is that measurement, in the repo. As of 2026-09-12, at
+`7281ab6`:
 
 ```
-  Succeed          0 / 2002
-  Fail           362 / 1850   (491 rejected, 129 with the wrong error)
-  interaction      3 /  523
+  Succeed          0 / 2002   (160 of them have a .warn golden; 0 matched it)
+  Fail           466 / 1850   (578 rejected, 112 with the wrong error)
+                             by error name 466/1807, by warning name 0/28, by transcript 0/15, unscoreable 0
+  interaction      3 /  523   (465 attempted here, 58 need runghc: not attempted)
   ---------------------------
-  TOTAL          365 / 4375   (8%)
+  TOTAL          469 / 4375   (10%)
 ```
 
-**A `Fail` case passes only if we exit 42 AND name the same `[ErrorName]` the
-golden `.err` names.** Rejecting a broken program for the wrong reason is not
-a pass. We catch 491 of the 1850 broken programs and name the right error for
-362 of them.
+**A `Fail` case passes only if we are rejected for the same reason the golden
+`.err` records.** Rejecting a broken program for the wrong reason is not a
+pass. We catch 578 of the 1850 broken programs and name the right error for
+466 of them.
+
+The same binary scored 441 under the *previous* script; all 28 of the
+difference is the script, none of it the binary, and every case is accounted
+for: +18 goldens whose name the old regex could not extract (13 blocked by the
+`[no]` of a `-W[no]` header, 5 dotted like `[Syntax.BadMacroDef]`), +7 that
+need their `.flags` to fail at all, +4 literate cases whose `.err` was looked
+up under the wrong base name, −1 (`Issue3131`) that we only "passed" because
+its `--no-forcing` was being dropped.
 
 **`Succeed` is 0 by design, not by accident.** The type checker never reports
 "this program is fine", because termination and coverage do not run, and
@@ -205,6 +251,15 @@ checks actually run — and making it non-zero by adding a success arm, without
 making the checks run, is the single worst thing you could do to this project.
 It has been attempted twice; the most recent attempt silently accepted **64**
 `test/Fail` cases and was deleted rather than repaired.
+
+*Update 2026-09-12.* The success arm landed at `b9ea835` with a certificate
+that makes a false success unrepresentable, and that commit measured the row
+at 47. It reads **0** again at `7281ab6`, and not because the arm was removed:
+`Agda.Primitive` now has 11 declarations this build skips (`checkPragma`), so
+*every* module that mentions `Set` is checked against a signature with a hole
+in it, the certificate is revoked by `verdict_in_cone`, and the case exits 86.
+That is the arm working as designed. The number to chase is the hole in the
+cone, not the arm.
 
 ### Never make the scorecard lie
 
