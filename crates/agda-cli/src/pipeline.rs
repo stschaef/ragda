@@ -582,16 +582,13 @@ fn fatal_warnings(
     c: &Checked,
 ) -> Option<Outcome> {
     let all: Vec<_> = parse.iter().chain(c.warnings.iter()).cloned().collect();
-    let fatal = crate::warnings::fatal(&all, inv.agda.pragma_options.warn_to_error);
+    let fatal = crate::warnings::fatal(&all, &inv.agda.pragma_options);
     if fatal.is_empty() {
         return None;
     }
     let text = fatal
         .iter()
-        .map(|w| {
-            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
-            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
-        })
+        .map(crate::warnings::render)
         .collect::<Vec<_>>()
         .join("\n\n");
     Some(Outcome::Failed {
@@ -987,17 +984,11 @@ fn with_fatal_warnings(
     warnings: &[agda_syntax::scope::monad::ScopeWarning],
     error: String,
 ) -> String {
-    let fatal = crate::warnings::fatal(warnings, inv.agda.pragma_options.warn_to_error);
+    let fatal = crate::warnings::fatal(warnings, &inv.agda.pragma_options);
     if fatal.is_empty() {
         return error;
     }
-    let mut out: Vec<String> = fatal
-        .iter()
-        .map(|w| {
-            let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
-            Diagnostic::new(loc, w.name, w.message.clone()).to_string()
-        })
-        .collect();
+    let mut out: Vec<String> = fatal.iter().map(crate::warnings::render).collect();
     out.push(error);
     out.join("\n\n")
 }

@@ -767,17 +767,39 @@ pub const SPECS: &[Spec] = &[
     },
     /* --- Warnings --------------------------------------------------------
      *
-     * The only option in the whole table that reaches the lexer: the lexer
-     * emits parse warnings, and `-Werror` would make them errors.
+     * `-W` used to be the only option in the whole table that stopped the run
+     * at the *lexer*, on the grounds that the lexer emits parse warnings and
+     * `-Werror` would change how one is reported.  It is now recorded against
+     * `TypeCheck`, and the move is what makes `-Werror` mean anything at all.
+     *
+     * The placement is exactly as load-bearing as the old one, in the other
+     * direction.  `crate::pipeline::run` runs `fatal_warnings` — the port of
+     * `getAllWarnings`/`NonFatalErrors` — *before* `gate(Stage::TypeCheck)`,
+     * so with the gate here:
+     *
+     *   * a file whose warnings this build does raise is rejected for the
+     *     golden's own reason, with the golden's own
+     *     `warning: -W[no]Name` header, and exits 42;
+     *   * a file whose warnings it does *not* raise still meets the gate and
+     *     exits 86.
+     *
+     * So the promotion can only ever turn an 86 into a 42, never into a 0.
+     * That is what makes honouring a *partial* warning subsystem sound: every
+     * warning this build has not learned to raise degrades to a refusal, and
+     * "ragda exits 0 where agda rejects" — the one unacceptable outcome —
+     * stays unreachable while the gate is here.  Do not promote this entry to
+     * `Effect::Honoured` without first establishing that every warning in
+     * `Agda.Interaction.Options.Warnings.allWarnings` has a raise site.
      */
     Spec {
         short: Some('W'),
         long: &["warning"],
         arg: Arg::Req("WARNING"),
         effect: Effect::Unhonoured(
-            Stage::Lex,
-            "the warning subsystem is not ported, and -Werror would change how a \
-             parse warning is reported",
+            Stage::TypeCheck,
+            "-W's warning set is read and the warnings this build does raise \
+             are promoted (crate::warnings), but this build cannot raise every \
+             warning Agda can, so it cannot certify that a file is free of them",
         ),
     },
     /* --- Consistency checking (non-paired) ------------------------------- */

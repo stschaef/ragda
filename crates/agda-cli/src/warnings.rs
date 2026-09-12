@@ -168,12 +168,119 @@ fn fixity_named(f: &agda_syntax::concrete::fixity::FixityWarning) -> (&'static s
 // offending expression).  The name and the range are right; the prose is not
 // there yet.
 
-/// The warnings in `warns` that `errorWarnings` makes fatal, in the order
+/// Which header a warning prints under: `warning'_`
+/// (`Agda/TypeChecking/Warnings.hs:117`).
+///
+/// ```haskell
+/// if wn `elem` errorWarnings then "error:" P.<+> P.brackets wref
+/// else "warning: -W[no]" <> wref
+///   -- Only benign warnings can be deactivated with -WnoXXX.
+/// ```
+///
+/// Membership of `errorWarnings` is the **only** thing that decides it.  In
+/// particular `-Werror` does not: a warning promoted by the warning mode is
+/// still printed as a warning, and it is the `NonFatalErrors` wrapper around
+/// it that makes the run exit 42.  Printing every promoted warning under the
+/// `error: [Name]` header — which is what this build did — is why
+/// `scripts/score.sh` reported `by warning name 0/28` all session: the 28
+/// goldens on the `Fail` side whose only tag is a warning name are keyed on
+/// `warning: -W[no]Name`, and `error:` outranks `warning:` in `golden_key`, so
+/// the two sides could never agree.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Severity {
+    /// In `errorWarnings`: prints `error: [Name]`.
+    Error,
+    /// Benign, and therefore deactivatable with `-WnoName`: prints
+    /// `warning: -W[no]Name`.
+    Warning,
+}
+
+/// [`Severity`] for one warning name.
+///
+/// A name with no [`WarningName`] is not in `errorWarnings` — it is not in any
+/// set — so it prints as a warning.  See [`unclassified`].
+///
+/// [`WarningName`]: agda_driver::interaction::options::warnings::WarningName
+#[cfg(feature = "warnings")]
+#[must_use]
+pub fn severity(name: &str) -> Severity {
+    use agda_driver::interaction::options::warnings::{error_warnings, WarningName};
+    match WarningName::from_str(name) {
+        Some(w) if error_warnings().contains(&w) => Severity::Error,
+        _ => Severity::Warning,
+    }
+}
+
+#[cfg(not(feature = "warnings"))]
+#[must_use]
+pub fn severity(_name: &str) -> Severity {
+    Severity::Warning
+}
+
+/// One promoted warning, rendered as `agda` renders it: the header
+/// [`severity`] chooses, then the body, with nothing between them but a
+/// newline.
+///
+/// Here rather than at the call sites because there are two of them
+/// (`crate::pipeline`'s `fatal_warnings` and `with_fatal_warnings`) and they
+/// must not drift: a block printed under the wrong header is a golden that can
+/// never match, which is exactly the bug this replaced.
+#[must_use]
+pub fn render(w: &Named) -> String {
+    use crate::report::{self, Location};
+    let loc = report::src_range(&w.range).map_or(Location::NoRange, Location::Range);
+    let head = match severity(w.name) {
+        Severity::Error => format!("error: [{}]", w.name),
+        Severity::Warning => format!("warning: -W[no]{}", w.name),
+    };
+    let head = match loc {
+        // `Pretty (Range' a)` renders the empty document for `NoRange`, and
+        // the header collapses to just the tag.
+        Location::NoRange => head,
+        loc => format!("{loc}: {head}"),
+    };
+    if w.message.is_empty() {
+        head
+    } else {
+        format!("{head}\n{}", w.message)
+    }
+}
+
+/// The warnings in `warns` that this run must treat as errors, in the order
 /// they were raised, with duplicates removed.
 ///
-/// `warn_to_error` is `-Werror`/`--warning=error`: it promotes *every*
-/// warning, not just this set, which is what upstream's
-/// `warningsToError`/`classifyWarnings` does with `optWarningMode`.
+/// Three ways in, all of them upstream's:
+///
+/// 1. **`errorWarnings`.**  Always fatal, never deactivatable, and printed
+///    under the `error:` header.  `getAllWarnings`/`classifyWarnings`.
+/// 2. **`-Werror`/`--warning=error`** (`opts.warn_to_error`).  `warnings'`
+///    (`Agda/TypeChecking/Warnings.hs:140`) turns an *enabled* warning into a
+///    `NonFatalErrors` under it; see the note on the enabled set below.
+/// 3. **`--safe`** (`opts.safe`).  `ConcreteToAbstract.niceDecls`
+///    (`:1636`) partitions the nicifier's warnings with
+///    `unsafeDeclarationWarning` and raises `NonFatalErrors` on the unsafe
+///    half — which is why `Fail/Issue586.agda`, whose only option is
+///    `--safe`, is a rejection with `PragmaNoTerminationCheck` as its only
+///    tag.  This is the one promotion that is *not* about the warning mode,
+///    and leaving it out made `--safe` mean nothing for the eight
+///    `DeclarationWarning_` constructors upstream calls unsafe.
+///
+/// # The enabled set
+///
+/// Upstream's `-Werror` promotes a warning only when its name is in
+/// `optWarningMode`'s set, so `-Wall -Werror` and `-Werror` differ.  This port
+/// does not thread the set this far — [`crate::options::PragmaOptions`] keeps
+/// the two booleans and not the `WarningMode` — so `-Werror` here promotes
+/// every warning that was raised, which over-approximates for the four names
+/// `usualWarnings` omits (`UnknownFixityInMixfixDecl`, `ShadowingInTelescope`,
+/// `UnusedImports`, `UnusedImportsAll`) and for `exactSplitWarnings`.
+///
+/// Over-approximating is the safe direction here and it is also *free*:
+/// `-W` is `Effect::Unhonoured(Stage::TypeCheck)` (see `crate::options`), so a
+/// file that reaches the end of scope checking under `-Werror` without being
+/// rejected meets the gate and exits 86 regardless.  The promotion can turn an
+/// 86 into a 42; it can never turn one into a 0.  Thread the set before
+/// removing that gate.
 ///
 /// # Deduplication
 ///
@@ -225,22 +332,33 @@ fn fixity_named(f: &agda_syntax::concrete::fixity::FixityWarning) -> (&'static s
 ///
 /// [`ScopeM::warn`]: agda_syntax::scope::monad::ScopeM::warn
 #[cfg(feature = "warnings")]
-pub fn fatal(warns: &[ScopeWarning], warn_to_error: bool) -> Vec<Named> {
+pub fn fatal(warns: &[ScopeWarning], opts: &crate::options::PragmaOptions) -> Vec<Named> {
     use agda_driver::interaction::options::warnings::{error_warnings, WarningName};
 
     let set = error_warnings();
     let mut seen: Vec<(&'static str, Range, String)> = Vec::new();
     warns
         .iter()
-        .map(named)
-        .filter(|n| match WarningName::from_str(n.name) {
-            Some(w) => warn_to_error || set.contains(&w),
-            // A name with no `WarningName` is not in any set, so it cannot be
-            // in `errorWarnings` either; `-Werror` promotes it all the same,
-            // because upstream's `-Werror` is about the warning mode and not
-            // about the name.  See `unclassified`.
-            None => warn_to_error,
+        .filter(|w| {
+            // `niceDecls`' `partition unsafeDeclarationWarning`.  Only the
+            // *nicifier*'s warnings have the predicate — it is a method on
+            // `DeclarationWarning'` and on nothing else — so only they can be
+            // promoted this way, which is exactly upstream's scope.
+            let unsafe_under_safe = opts.safe
+                && match w {
+                    ScopeWarning::Nicifier(d) => d.is_unsafe(),
+                    _ => false,
+                };
+            unsafe_under_safe || opts.warn_to_error || {
+                // `errorWarnings`, the always-fatal set.  A name with no
+                // `WarningName` is not in any set, so it cannot be in this
+                // one; it is counted by `unclassified` instead of being
+                // silently promoted.
+                let n = named(w);
+                WarningName::from_str(n.name).is_some_and(|w| set.contains(&w))
+            }
         })
+        .map(named)
         // `Set.insert`: keep the first of any set of indistinguishable ones.
         .filter(|n| {
             let key = (n.name, n.range.clone(), n.message.clone());
@@ -257,7 +375,7 @@ pub fn fatal(warns: &[ScopeWarning], warn_to_error: bool) -> Vec<Named> {
 /// Without the `warnings` feature nothing is promoted, and the pipeline says
 /// so in the note it prints.
 #[cfg(not(feature = "warnings"))]
-pub fn fatal(_warns: &[ScopeWarning], _warn_to_error: bool) -> Vec<Named> {
+pub fn fatal(_warns: &[ScopeWarning], _opts: &crate::options::PragmaOptions) -> Vec<Named> {
     Vec::new()
 }
 
