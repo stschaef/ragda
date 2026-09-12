@@ -1715,6 +1715,44 @@ mod audit {
                         }
                         continue;
                     }
+                    // A copy is `CoverageCheck::Skip`, so `funCompiled` says
+                    // nothing about it — and the theorem is re-derived here
+                    // rather than trusted.
+                    //
+                    // `monad::signature::add_constant` compiles a copy's
+                    // clause with `CoverageCheck::Skip`, on the stated grounds
+                    // that "a copy's clause is `|tel|` variable patterns and a
+                    // body, with no matching anywhere, so there is nothing to
+                    // cover-check".  That is true of what `copy_def_` builds
+                    // today, and it is exactly the shape of evidence the
+                    // termination row was reading when `Fail/Issue7751` reached
+                    // exit 0: a field written by the copier, read as though the
+                    // pass had written it.  So the auditor checks the theorem
+                    // itself — every pattern a variable — instead of taking
+                    // `Skip`'s word for it.  If `copy_def_` ever grows a clause
+                    // that matches, this refuses rather than certifies.
+                    //
+                    // (The comment that used to stand here said `Skip` was
+                    // "not reachable from source".  It is: `apply_section` →
+                    // `copy_def` → `add_constant` is reachable from every
+                    // `module M' = M args`, and `certifiable_decl`'s
+                    // `D::ModuleMacro` arm no longer refuses those.)
+                    if d.copy {
+                        if let Some(c) = f.clauses.iter().find(|c| {
+                            c.named_pats
+                                .iter()
+                                .any(|p| !matches!(p.thing.thing, Pattern::VarP(..)))
+                        }) {
+                            let _ = c;
+                            return Err(format!(
+                                "{} is a copy whose clause matches on something, \
+                                 and monad::signature::add_constant compiled it \
+                                 with CoverageCheck::Skip",
+                                name()
+                            ));
+                        }
+                        continue;
+                    }
                     // The footprint.  `compile_definition` writes
                     // `DefnPatch::FunCompiled(Some(_))` only *after*
                     // `compile_clauses` has returned `Ok`, and
@@ -1723,12 +1761,6 @@ mod audit {
                     // `funCompiled = Some(_)` on a function with clauses says
                     // the coverage checker ran on those clauses and answered
                     // `Covered`.
-                    //
-                    // The one way to get a case tree without a coverage check
-                    // is `CoverageCheck::Skip`, which `rules::def` never
-                    // passes and which exists for `reduce`'s and
-                    // `monad::builtin`'s hand-built fixtures.  It is not
-                    // reachable from source, so it is not reachable from here.
                     //
                     // Copatterns need no separate refusal any more: a
                     // copattern definition reaches `compile_clauses` like any
@@ -1829,9 +1861,51 @@ mod audit {
 
     /// The `Ran` route: did the real pass leave its footprint on everything it
     /// would have had to visit?
+    ///
+    /// # A copy's footprint is not a footprint
+    ///
+    /// `monad::signature::copy_def_` builds the copy's single clause with
+    /// `recursive: ClauseRecursive::NotRecursive` and `terminates: Some(true)`
+    /// written in as literals, and gives a copied `Datatype`/`Record` a
+    /// `dataClause`/`recClause` the same way.  Those are exactly the three
+    /// fields this route reads, so over a signature containing a copy it is
+    /// not reading the termination checker's footprint at all — it is reading
+    /// the *copier's*, which was stamped without any analysis having looked at
+    /// the clause.
+    ///
+    /// `~/agda/test/Fail/Issue7751` is the file that makes this concrete:
+    ///
+    /// ```agda
+    /// module M (X : Set) where
+    ///   data X' : Set where
+    /// Bad : Set
+    /// open M Bad
+    /// Bad = X'
+    /// ```
+    ///
+    /// `agda` 2.9.0 reports `[TerminationIssue]` naming the call `Bad` at the
+    /// module application.  Here the cycle runs `Bad → X' → Bad` through the
+    /// copy's `dataClause`, and this route used not to look at a
+    /// `Defn::Datatype` at all while still answering `Ran` on the strength of
+    /// the other definitions in the file — so the row read `ran` over a
+    /// signature whose one interesting definition it had never visited.
+    /// [`acyclic`] *does* follow `dt.clause` (see [`call_graph_roots`]), so
+    /// deferring to it is the whole fix.
+    ///
+    /// Deferring is a strict weakening of what this route claims and can only
+    /// make the audit refuse more often: `acyclic` either re-derives the
+    /// theorem from the signature in front of it or says why it could not.
+    ///
+    /// The test is `Definition::copy`, i.e. upstream's `defCopy`, rather than
+    /// "has a `dataClause`", because the fields differ per `Defn` and a copy
+    /// of an `Axiom` or a `Primitive` becomes an inline `Defn::Function` whose
+    /// stamped clause looks like any other.  One flag covers all of them.
     fn termination_ran(st: &TCState) -> Option<Discharge> {
         let mut relevant = 0usize;
         for d in live(st) {
+            if d.copy {
+                return None;
+            }
             match concrete(&d.the_def) {
                 Defn::Function(f) if !f.clauses.is_empty() => {
                     relevant += 1;

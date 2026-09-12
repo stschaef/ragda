@@ -2362,7 +2362,7 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `apply_import_directive_m` (`BadImportDirective`) and, for `open
         // public`, through `check_for_clashes`.
         //
-        // One thing it gets wrong, and it is the case this arm was written
+        // One thing it got wrong, and it is the case this arm was written
         // for.  `~/agda/test/Fail/Issue8144Data` is
         //
         //     mutual
@@ -2374,27 +2374,25 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // where c : D`, so the `open` runs while `D`'s *module* does not yet
         // exist; `agda` 2.9.0 reports `[NoSuchModule]` ("no module D in scope
         // ---but a data type of that name is in scope whose data module is
-        // either not defined yet or hidden").  **Re-measured at this tip with
-        // the arm loosened: the file exits 0.**  The cause is a deviation in
-        // `concrete_to_abstract`: upstream's `scopeCheckDataOrRecSig`
-        // (`ConcreteToAbstract.hs:2327`) binds only the *name*, and it is
-        // `scopeCheckDataDef`/`scopeCheckRecDef` that `createModule`s the data
-        // module, whereas this port's `scope_check_data_or_rec_sig` does the
-        // `create_module` + `bind_module` at the signature, so `resolve_module`
-        // finds a module that upstream would not have created yet.
+        // either not defined yet or hidden").  Measured with this arm loosened
+        // and nothing else changed: **exit 0**.
         //
-        // What would discharge it: moving that `create_module`/`bind_module`
-        // pair out of the signature case and into the definition case, where
-        // upstream has it.  That is a change to
-        // `agda_syntax::translation::concrete_to_abstract`, not to this gate,
-        // and until it lands this arm is the only thing standing between
-        // `Fail/Issue8144Data` and exit 0.
-        D::Open(..) => no(
-            "an open declaration (concrete_to_abstract binds a data or record \
-             module at the *signature*, where upstream binds it at the \
-             definition, so `open D` inside a mutual block resolves when \
-             `agda` reports NoSuchModule -- Fail/Issue8144Data)",
-        ),
+        // # What discharged it
+        //
+        // The deviation itself, which was in `concrete_to_abstract` and not
+        // here.  Upstream's `scopeCheckDataOrRecSig`
+        // (`ConcreteToAbstract.hs:2327`) binds only the *name*; it is
+        // `scopeCheckDataDef` (`:2403`) and `scopeCheckRecDef` (`:2489`,
+        // `:2511`) that `createModule`/`bindModule` the data module.  This
+        // port did both at the signature, so `resolve_module` found a module
+        // upstream would not have created yet.  The pair now lives at the two
+        // definition sites, `Fail/Issue8144Data` is `[NoSuchModule]` again,
+        // and `scripts/cert-oracle.sh` pins both directions: `RejOpenMutual`
+        // is the file above, `AccOpenAfter` is the same `open D` *after* the
+        // definition, and `AccOpenSigThenDef` is the forward-declared
+        // `data D : Set` / `data D where` / `open D`, which is what breaks if
+        // the module ends up in the wrong place.
+        D::Open(..) => Ok(()),
         // `import M`, and `open import M`.  Still refused, and the reason has
         // moved rather than gone away.
         //
@@ -2417,14 +2415,62 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `D::Pragma` arm below is exactly the guard for that, and it is not
         // applied to the cone.
         //
-        // What would discharge it: `crate::imports::Imported` keeps only the
-        // abstract declarations (`decls: Vec<a::Declaration>`), so running
-        // this walk over the cone needs the *concrete* declarations kept
-        // beside them, and `certifiable`'s file-name and
-        // `spanAllowedBeforeModule` checks run per loaded file.
+        // # Built, measured, and reverted: what the discharge actually costs
+        //
+        // The obvious discharge was written at this tip and taken back out,
+        // and the measurement is the reason it is recorded here rather than
+        // attempted again from scratch.
+        //
+        // It is not hard to run this walk over the cone.  `load` has each
+        // module's concrete syntax in hand when it parses it, so the per-file
+        // half of `certifiable` — the file-name check, `spanAllowedBeforeModule`
+        // and `certifiable_decl` — can run there and be kept as one sentence
+        // per module rather than as a second parse tree.  With that in place
+        // and this arm open, `scripts/cert-oracle.sh` goes fully green:
+        // `AccConeOk` (a plain terminating module one import away) passes and
+        // `RejConeTerm` and `RejConePragma` hold.
+        //
+        // What stops it is one thing, and it is not the walk.
+        // **`crate::imports::load` does not read an imported module's
+        // `{-# OPTIONS #-}`.**  `crate::pragma::read` runs for the file on the
+        // command line only, so every loaded module is checked by a build that
+        // was never told what it asked for — and `--safe`, `--cubical` and
+        // `--without-K` all make `agda` *stricter*, so ignoring one is a wrong
+        // accept and not an over-rejection.  That refusal is not hypothetical:
+        //
+        //     ~/agda/src/data/lib/prim/Agda/Primitive.agda:3
+        //     {-# OPTIONS --cubical-compatible --safe --no-import-sorts
+        //                 --no-sized-types --no-guardedness --no-irrelevance
+        //                 --level-universe #-}
+        //
+        // `importPrimitives` probes for `Agda.Primitive` on **every** file, and
+        // that line put on any other module is exit 86 here —
+        // "--cubical-compatible … the option is accepted and recorded but the
+        // scope checker is not wired up yet".  So `Agda.Primitive` is not
+        // certifiable by this build's own standard, it is in every file's cone,
+        // and honouring the refusal takes the `Succeed` exit-0 row from **144
+        // to 0**.  Measured on the full sweep, both ways, at this tip.
+        //
+        // That is the arm working as designed, and the number to chase is the
+        // hole rather than the arm: the 144 rest on nothing ever having looked
+        // at `Agda.Primitive`'s pragma.  Exempting the probe would be
+        // laundering the one module every other module is checked against, so
+        // the walk stays out until it can be turned on without an exemption.
+        //
+        // What would discharge it, in this order:
+        //
+        // 1. `--cubical-compatible` wired up far enough that `Agda.Primitive`
+        //    can be run under its own header — it is the only flag on that
+        //    line this build refuses;
+        // 2. `load` running `crate::pragma::read` over the module it is about
+        //    to check, and checking it under those options.  Upstream checks
+        //    every module with its own and adds `Imports.hs`'s
+        //    `checkOptionsCompatible` for the infective ones;
+        // 3. then this walk over the cone, which is the easy part.
         D::Import(_) => {
-            no("an import (crate::imports scope-checks the module, and certifiable \
-                does not run over what it loads)")
+            no("an import (crate::imports scope-checks the module, certifiable does \
+                not run over what it loads, and load does not read the imported \
+                module's OPTIONS pragma)")
         }
         // `module M′ = M args`, and its `open M args` shorthand.
         //
@@ -2443,8 +2489,9 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // applies like any other, and `monad::signature`'s `copy_def` refuses
         // to copy a definition this build never made.
         //
-        // What is not: **a copy is a definition the termination checker does
-        // not see through.**  `~/agda/test/Fail/Issue7751` is
+        // What was not, until this tip: **a copy is a definition the
+        // termination checker does not see through.**
+        // `~/agda/test/Fail/Issue7751` is
         //
         //     module M (X : Set) where
         //       data X' : Set where
@@ -2454,33 +2501,52 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //
         // — `Bad` is defined as a copy of `M.X'` applied to `Bad`, which
         // `agda` 2.9.0 rejects as `[TerminationIssue]` naming the call `Bad`
-        // at the module application itself.  **Measured at this tip with the
-        // arm loosened: exit 0**, and `-v1` shows why it is not the audit's
-        // miss — the termination row reports `ran`, i.e. `agda_tc`'s own
-        // termination pass gave every clause of `Bad` a `ClauseRecursive`
-        // verdict and none of them was recursive, so `audit::termination`
-        // takes the `Ran` route and never reaches `acyclic`, whose call graph
-        // *does* follow a `Datatype`'s `dataClause` and would have found the
-        // cycle.
+        // at the module application itself.  Measured with this arm loosened
+        // and nothing else changed: **exit 0**, and `-v1` showed the
+        // termination row reading `ran`.
         //
-        // What would discharge it: `agda_tc`'s termination checker following a
-        // copy's `dataClause`/`recClause`/`funClauses` when it extracts calls,
-        // so that the `Ran` route is at least as strong as the `Vacuous` one
-        // on a signature containing copies.
+        // # What discharged it
         //
-        // `RecordModuleInstance` would need a second, independent refusal even
-        // then: `module M = R {{…}}` needs instance search to find the record
-        // value, and `concrete_to_abstract::check_module_macro_` turns it into
-        // a `SectionApp` with an empty telescope and **no arguments**, so the
-        // `A.RecordModuleInstance` arm of `check_section_application` — which
-        // is upstream's refusal — is unreachable from source and what runs
+        // Not a port of `TermCheck.hs` — the audit was reading manufactured
+        // evidence and now does not.  `monad::signature::copy_def_` writes
+        // `recursive: ClauseRecursive::NotRecursive` and `terminates:
+        // Some(true)` into a copy as *literals*, and those are exactly the
+        // fields `crate::typecheck::audit`'s `Ran` route reads; over a
+        // signature containing a copy it was reading the copier's footprint
+        // and calling it the termination checker's.  `termination_ran` now
+        // returns `None` the moment it sees a `Definition::copy`, so
+        // `audit::acyclic` gets its say — and `acyclic`'s `call_graph_roots`
+        // *does* follow a `Datatype`'s `dataClause`, which is where this
+        // cycle lives.  `Fail/Issue7751` is exit 42 again with the arm open,
+        // and `scripts/cert-oracle.sh`'s `RejCopyTerm` (the same shape) and
+        // `RejCopyTermFun` (the cycle through a copied *function*, so that a
+        // `Defn::Datatype` special case would not pass) pin it.
+        //
+        // The cost is over-rejection, in the permitted direction: a module
+        // containing a copy is now held to `acyclic`, which refuses *any*
+        // cycle in the call graph rather than the ones the size-change
+        // analysis would have refused.
+        //
+        // # `RecordModuleInstance` stays refused, and it is a separate reason
+        //
+        // `module M = R {{…}}` needs instance search to find the record value,
+        // and `concrete_to_abstract::check_module_macro_` turns it into a
+        // `SectionApp` with an empty telescope and **no arguments** — so the
+        // `A.RecordModuleInstance` arm of `check_section_application`, which
+        // is upstream's refusal, is unreachable from source, and what runs
         // instead is an unsaturated application that says nothing about the
-        // instance argument.
-        D::ModuleMacro(..) => no(
-            "a module application (agda_tc's termination checker does not follow a \
-             copied definition's clause, so a cycle through `open M Bad` is invisible \
-             to it -- Fail/Issue7751)",
-        ),
+        // instance argument.  Nothing above touches that, so it is still its
+        // own arm.  What would discharge it: `check_module_macro_` keeping the
+        // `RecordModuleInstance` shape through to `rules::decl`.
+        D::ModuleMacro(_, mm) => match &mm.application {
+            agda_syntax::concrete::ModuleApplication::SectionApp(..) => Ok(()),
+            agda_syntax::concrete::ModuleApplication::RecordModuleInstance(..) => no(
+                "a record module instance `module M = R {{..}}` (concrete_to_abstract \
+                 turns it into a SectionApp with no arguments, so upstream's \
+                 A.RecordModuleInstance refusal is unreachable and what runs instead \
+                 says nothing about the instance argument)",
+            ),
+        },
         // A pragma.  `{-# BUILTIN #-}` is checked; nothing else is.
         //
         // This used to refuse every pragma, and for `{-# BUILTIN #-}` that is
