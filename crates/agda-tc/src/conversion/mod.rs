@@ -749,7 +749,8 @@ fn equal_fun_plain(
     match (mb, nb) {
         (Term::Lam(_, bm), Term::Lam(_, bn)) => {
             // Both are lambdas: go under the binder directly.
-            let body_ty = cod.body;
+            // `compareTerm cmp (absBody b) …` — `absBody`, not `unAbs`.
+            let body_ty = open_abs_type(tc, cod);
             let (bm, bn) = (open_abs(tc, bm), open_abs(tc, bn));
             tc.add_context(entry, |tc| compare_term(tc, cmp, body_ty, bm, bn))
         }
@@ -772,7 +773,7 @@ fn equal_fun_plain(
             let e = [Elim::Apply(info, v0)];
             let m1 = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, m1, &e);
             let n1 = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, n1, &e);
-            let body_ty = cod.body;
+            let body_ty = open_abs_type(tc, cod);
             tc.add_context(entry, |tc| compare_term(tc, cmp, body_ty, m1, n1))
         }
     }
@@ -786,6 +787,37 @@ fn open_abs(tc: &mut Tc<'_>, b: crate::syntax_internal::Abs<TermId>) -> TermId {
         AbsKind::NoAbs => {
             let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
             crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, b.body)
+        }
+    }
+}
+
+/// `absBody` at `Abs Type`:
+///
+/// ```haskell
+/// absBody (Abs   _ v) = v
+/// absBody (NoAbs _ v) = raise 1 v
+/// ```
+///
+/// The `raise` is the whole point and the arena does not do it for you: `Abs`'s
+/// own doc-comment says "`unAbs`.  Danger, as upstream: this does not shift
+/// variables."  A `NoAbs` body lives in the *outer* context, so entering the
+/// binder and then reading `.body` reads a type whose every loose variable is
+/// one too small — the `@0` where `@1` was meant.
+///
+/// This is exactly the bug that made `f = _::_` fail where `f x xs = x :: xs`
+/// checked.  `(x : A) → L A` is an `A.Pi`, so `check_pi_binders` builds
+/// `Pi _ (Abs "x" …)`; the ascribed `A → L A` is an `A.Fun`, so `is_type_go`
+/// builds `Pi _ (NoAbs "_" …)`.  Comparing the two in `equal_fun_ty` went under
+/// the binder with one side unraised and reported `[UnequalTerms]` on `L @0`
+/// against `L @1`.  Writing the *same* constructor type without binder names
+/// (`c : A → L A`) made both sides `NoAbs` and the file checked, which is why
+/// the symptom looked like it was about constructors.
+pub(crate) fn open_abs_type(tc: &mut Tc<'_>, b: crate::syntax_internal::Abs<Type>) -> Type {
+    match b.kind {
+        AbsKind::Abs => b.body,
+        AbsKind::NoAbs => {
+            let rho = crate::substitute::raise_s(&mut tc.st.terms, 1);
+            crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, b.body)
         }
     }
 }

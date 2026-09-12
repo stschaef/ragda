@@ -72,30 +72,36 @@
 //!   audit refuses "a primitive with clauses" outright, so a module that binds
 //!   one cannot certify — an over-report (the clauses *were* coverage-checked,
 //!   as a `Function`, before the pragma ran), and the honest direction.
-//! * **`LIST`, `NIL`, `CONS` — written, measured, and left out.**  The three
-//!   entries are [`t_nil`] and [`t_cons`] and a one-line `D::Data` row, and
-//!   they are correct transcriptions.  They are not in [`find_builtin_info`]
-//!   because binding them **fails**, and not in this module: `bindBuiltinData`
-//!   binds `_∷_` by checking it against
-//!   `hPi "A" tset (tv0 --> el (list v0) --> el (list v0))`, and this build
-//!   cannot check an eta-contracted constructor against a function type at
-//!   all.  Reduced, with no builtin machinery involved:
+//! * **`LIST`, `NIL`, `CONS` — withheld, then enabled.**  The three entries
+//!   ([`t_nil`], [`t_cons`], and a one-line `D::Data` row) were written and
+//!   correct, and were deliberately kept out of [`find_builtin_info`] because
+//!   *binding* them failed: `bindBuiltinData` binds `_∷_` by checking it
+//!   against `hPi "A" tset (tv0 --> el (list v0) --> el (list v0))`, i.e. an
+//!   eta-contracted constructor against a function type, and this build could
+//!   not do that.  Reduced, with no builtin machinery involved:
 //!
 //!   ```agda
 //!   data List (A : Set) : Set where
 //!     []   : List A
 //!     _::_ : (x : A) (xs : List A) → List A
 //!   f : {A : Set} → A → List A → List A
-//!   f = _::_          -- [UnequalTerms]: @0 vs @1
+//!   f = _::_          -- was [UnequalTerms]: @0 vs @1
 //!   ```
 //!
-//!   `f x xs = x :: xs` checks; `f = _::_` does not, on this commit and on the
-//!   one before it.  That is a `Rules/Term.hs` / `Conversion.hs` gap, not a
-//!   builtin one, and shipping the entry would turn it into a **wrong
-//!   rejection of a correct `{-# BUILTIN LIST #-}`** — worse than the honest
-//!   `NotImplemented`, which says the port is short a rule rather than that
-//!   the program is wrong.  Re-enable the row when `f = _::_` checks; nothing
-//!   else has to change.
+//!   Shipping the rows while that failed would have turned a conversion gap
+//!   into a **wrong rejection of a correct `{-# BUILTIN LIST #-}`**, which is
+//!   worse than the honest `NotImplemented`.
+//!
+//!   The cause was `absBody`.  `conversion`'s `equalFun` read the codomain of
+//!   a `Pi` with `unAbs` rather than `absBody`, so a `NoAbs` body — which
+//!   lives in the *outer* context — was compared under the binder without
+//!   being raised.  `(x : A) (xs : List A) → List A` is an `A.Pi` and becomes
+//!   `Abs`; the ascribed `A → List A → List A` is an `A.Fun` and becomes
+//!   `NoAbs`; the two compared `@0` against `@1`.  Writing the constructor
+//!   without binder names made both sides `NoAbs` and the same file checked,
+//!   which is why the symptom looked like it was about constructors.  See
+//!   [`crate::conversion::open_abs_type`].  The rows are now live and nothing
+//!   else had to change, exactly as this note predicted.
 //! * **`requireCubical`.**  `INTERVALUNIV`, `INTERVAL`, `SUB`, `PATH`… all
 //!   gate on `optCubical`, which `agda-tc` does not see.  Binding them without
 //!   the gate would accept cubical programs under `--without-K`, so they are
@@ -290,7 +296,27 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         B::BuiltinNatEquals => D::Prim(PrimitiveId::PrimNatEquality, t_nat_rel, verify_equals),
         B::BuiltinNatLess => D::Prim(PrimitiveId::PrimNatLess, t_nat_rel, verify_less),
 
-        // `LIST` is written and **not enabled**; see the module header.
+        // ---- `Agda.Builtin.List` -------------------------------------------
+        //
+        // `(builtinList |-> BuiltinData (tset --> tset) [builtinNil, builtinCons])`
+        // and its two `BuiltinDataCons` rows, verbatim.
+        //
+        // These three were written, measured and **withheld** (see this
+        // module's header as it stood before this commit): `bindBuiltinData`
+        // checks `_∷_` against `hPi "A" tset (tv0 --> el (list v0) --> el
+        // (list v0))`, an *eta-contracted* constructor checked against a
+        // function type, and this build could not do that — so enabling them
+        // would have turned a conversion gap into a wrong rejection of a
+        // correct `{-# BUILTIN LIST #-}` pragma.
+        //
+        // That gap is closed.  It was `absBody`: `conversion`'s `equalFun`
+        // read a `NoAbs` codomain without raising it, so `(x : A) (xs : L A) →
+        // L A` (an `A.Pi`, hence `Abs`) and the ascribed `A → L A → L A` (an
+        // `A.Fun`, hence `NoAbs`) compared `@0` against `@1`.  See
+        // [`crate::conversion::open_abs_type`].
+        B::BuiltinList => D::Data(t_set_to_set, &[B::BuiltinNil, B::BuiltinCons]),
+        B::BuiltinNil => D::DataCons(t_nil),
+        B::BuiltinCons => D::DataCons(t_cons),
 
         _ => return None,
     })
@@ -387,7 +413,6 @@ fn t_set(tc: &mut Tc<'_>) -> TCM<Type> {
 }
 
 /// `tset --> tset`.
-#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
 fn t_set_to_set(tc: &mut Tc<'_>) -> TCM<Type> {
     let a = t_set(tc)?;
     let b = t_set(tc)?;
@@ -423,7 +448,6 @@ fn t_bool(tc: &mut Tc<'_>) -> TCM<Type> {
 }
 
 /// `hPi "A" tset body`: a hidden dependent function over `Set₀`.
-#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
 fn h_pi_set(tc: &mut Tc<'_>, name: &str, body: Type) -> TCM<Type> {
     let a = t_set(tc)?;
     let mut info = default_arg_info();
@@ -450,24 +474,38 @@ fn h_pi_set(tc: &mut Tc<'_>, name: &str, body: Type) -> TCM<Type> {
     Ok(Type { sort: s, term })
 }
 
-/// `el (list v0)`: `El (mkType 0) (List (Var 0))`, valid under one binder.
-#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+/// `el (list v0)`: `El (mkType 0) (list (Var 0))`, valid under one binder,
+/// where `list t = primList <@> t` (`Primitive/Base.hs:130`).
+///
+/// # Why the *term* is applied, not the name
+///
+/// `primList` is the term the `BUILTIN LIST` pragma stored, and
+/// `bindBuiltinData` stored whatever `checkExpr e =<< (tset --> tset)`
+/// elaborated.  For `Agda.Builtin.List`'s
+///
+/// ```agda
+/// data List {a} (A : Set a) : Set a
+/// ```
+///
+/// that is `List {lzero}` — the hidden level argument has already been solved
+/// against `tset`.  Rebuilding `Def List [v0]` from the `QName` instead drops
+/// it, and `v0 : Set` then lands in the *level* slot: `NIL` and `CONS` were
+/// checked against a type that does not typecheck, and `{-# BUILTIN LIST #-}`
+/// on the real `Agda.Builtin.List` was rejected with `[UnequalTerms]`.
+/// Applying the stored term carries the solved parameters with it, whatever
+/// they are, which is what `<@>` does.
 fn t_list_v0(tc: &mut Tc<'_>) -> TCM<Type> {
     let list = get_builtin(tc, BuiltinId::BuiltinList).ok_or_else(|| {
         TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
             BuiltinId::BuiltinList,
         ))
     })?;
-    let q = crate::monad::builtin::get_prim_name(&tc.st.terms, list).ok_or_else(|| {
-        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
-            BuiltinId::BuiltinList,
-        ))
-    })?;
     let v0 = tc.st.terms.var(Tier::Scratch, 0, &[]);
     let info = tc.st.terms.intern_arg_info(default_arg_info());
-    let term = tc.st.terms.def(
+    let term = crate::substitute::apply_elims(
+        &mut tc.st.terms,
         Tier::Scratch,
-        q,
+        list,
         &[crate::syntax_internal::Elim::Apply(info, v0)],
     );
     let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
@@ -476,7 +514,6 @@ fn t_list_v0(tc: &mut Tc<'_>) -> TCM<Type> {
 }
 
 /// `tv0 = el v0`: `El (mkType 0) (Var 0 [])`, valid under one binder.
-#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
 fn t_v0(tc: &mut Tc<'_>) -> TCM<Type> {
     let term = tc.st.terms.var(Tier::Scratch, 0, &[]);
     let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
@@ -511,14 +548,12 @@ fn t_nat_rel(tc: &mut Tc<'_>) -> TCM<Type> {
 }
 
 /// `(builtinNil |-> BuiltinDataCons (hPi "A" tset (el (list v0))))`.
-#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
 fn t_nil(tc: &mut Tc<'_>) -> TCM<Type> {
     let body = t_list_v0(tc)?;
     h_pi_set(tc, "A", body)
 }
 
 /// `(builtinCons |-> BuiltinDataCons (hPi "A" tset (tv0 --> el (list v0) --> el (list v0))))`.
-#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
 fn t_cons(tc: &mut Tc<'_>) -> TCM<Type> {
     let head = t_v0(tc)?;
     let tail = t_list_v0(tc)?;
@@ -1807,9 +1842,13 @@ mod tests {
     ///
     /// `REWRITE` and `SIZEUNIV` are the two most-used builtins in `~/agda/test`
     /// that this build does not bind at all, each for a stated reason:
-    /// `addRewriteRules` and `requireOptionSizedTypes`.  `INTERVAL` and `LIST`
-    /// stand for the other two refusal reasons — `requireCubical`, and the
-    /// measured elaborator gap in the module header.
+    /// `addRewriteRules` and `requireOptionSizedTypes`.  `INTERVAL` stands for
+    /// the third refusal reason, `requireCubical`.
+    ///
+    /// `LIST`/`NIL`/`CONS` used to be in this list, for the fourth reason — a
+    /// measured elaborator gap.  That gap is closed and the three rows are
+    /// live, so they have moved to [`the_list_triple_is_bound`], which is the
+    /// test that would notice them being silently dropped again.
     ///
     /// `EQUALITY` and `REFL` are **not** in this list even though
     /// [`find_builtin_info`] answers `None` for them, because upstream has no
@@ -1823,13 +1862,44 @@ mod tests {
             BuiltinId::BuiltinRewrite,
             BuiltinId::BuiltinSizeUniv,
             BuiltinId::BuiltinInterval,
-            BuiltinId::BuiltinList,
-            BuiltinId::BuiltinNil,
-            BuiltinId::BuiltinCons,
         ] {
             assert!(find_builtin_info(b).is_none(), "{b:?} must not be bound");
             assert_eq!(builtin_kind_of_name(b), None);
         }
+    }
+
+    /// `LIST`, `NIL` and `CONS`, at the three shapes `coreBuiltins` gives them:
+    ///
+    /// ```haskell
+    /// (builtinList |-> BuiltinData (tset --> tset) [builtinNil, builtinCons])
+    /// (builtinNil  |-> BuiltinDataCons (hPi "A" tset (el (list v0))))
+    /// (builtinCons |-> BuiltinDataCons (hPi "A" tset (tv0 --> el (list v0) --> el (list v0))))
+    /// ```
+    ///
+    /// The row was written, measured and *withheld* for a whole session
+    /// because `bindBuiltinData` could not check `_∷_` — an eta-contracted
+    /// constructor — against its type.  Pin it, so that a future regression in
+    /// `conversion`'s `absBody` handling shows up as this test rather than as
+    /// one more `NotImplemented`.
+    #[test]
+    fn the_list_triple_is_bound() {
+        match find_builtin_info(BuiltinId::BuiltinList) {
+            Some(BuiltinDescriptor::Data(_, cs)) => {
+                assert_eq!(cs, &[BuiltinId::BuiltinNil, BuiltinId::BuiltinCons]);
+            }
+            _ => panic!("LIST must be a BuiltinData"),
+        }
+        for b in [BuiltinId::BuiltinNil, BuiltinId::BuiltinCons] {
+            assert!(
+                matches!(find_builtin_info(b), Some(BuiltinDescriptor::DataCons(_))),
+                "{b:?} must be a BuiltinDataCons"
+            );
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::ConName));
+        }
+        assert_eq!(
+            builtin_kind_of_name(BuiltinId::BuiltinList),
+            Some(KindOfName::DataName)
+        );
     }
 
     /// `EQUALITY` is bound, and deliberately not through the table: its type is

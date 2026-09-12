@@ -376,6 +376,80 @@ fn level_max_flattens_nested_level_atoms() {
     assert_eq!(v.plus[0].atom, a);
 }
 
+/// `levelView'` decodes `primLevelZero`/`primLevelSuc`/`primLevelMax`
+/// applications itself:
+///
+/// ```haskell
+/// Def s [Apply arg]              | s == lsuc  -> levelSuc <$> view (unArg arg)
+/// Def z []                       | z == lzero -> return $ ClosedLevel 0
+/// Def m [Apply arg1, Apply arg2] | m == lmax  -> levelLub <$> view arg1 <*> view arg2
+/// ```
+///
+/// This port has no native evaluator for the three primitives — a
+/// `Defn::Primitive` reduces only through compiled clauses, and these have
+/// none — so without these arms `a ⊔ b` stayed one opaque atom: `Set (a ⊔ b)`
+/// and `Set (b ⊔ a)` were different levels, and `Set (a ⊔ a)` did not even
+/// match `Set a`.  Both equalities are asserted below, and the third assertion
+/// is the one that stops the decoding from being a blanket "levels are equal":
+/// `a ⊔ b` is still not `a`.
+#[test]
+fn level_view_decodes_the_level_builtins() {
+    use crate::monad::builtin::bind_builtin_name;
+    use agda_syntax::builtin::BuiltinId;
+
+    let mut fx = fix();
+    // Four postulates standing in for `Agda.Primitive`'s level kit, plus two
+    // level atoms `a` and `b`.
+    for q in [10u32, 11, 12, 13, 14, 15] {
+        let _ = fx.postulate_type(q);
+    }
+    let info = fx.info;
+    let lzero = fx.st.terms.def(Tier::Persistent, QNameId(10), &[]);
+    let lsuc = fx.st.terms.def(Tier::Persistent, QNameId(11), &[]);
+    let lmax = fx.st.terms.def(Tier::Persistent, QNameId(12), &[]);
+    let lvl = fx.st.terms.def(Tier::Persistent, QNameId(13), &[]);
+    let a = fx.st.terms.def(Tier::Persistent, QNameId(14), &[]);
+    let b = fx.st.terms.def(Tier::Persistent, QNameId(15), &[]);
+    {
+        let mut tc = fx.tc();
+        for (id, t) in [
+            (BuiltinId::BuiltinLevel, lvl),
+            (BuiltinId::BuiltinLevelZero, lzero),
+            (BuiltinId::BuiltinLevelSuc, lsuc),
+            (BuiltinId::BuiltinLevelMax, lmax),
+        ] {
+            bind_builtin_name(&mut tc, id, t).expect("a fresh binding");
+        }
+    }
+    let max = |fx: &mut Fix, x: TermId, y: TermId| {
+        fx.st.terms.def(
+            Tier::Persistent,
+            QNameId(12),
+            &[Elim::Apply(info, x), Elim::Apply(info, y)],
+        )
+    };
+    let ab = max(&mut fx, a, b);
+    let ba = max(&mut fx, b, a);
+    let aa = max(&mut fx, a, a);
+    let suc_a = fx
+        .st
+        .terms
+        .def(Tier::Persistent, QNameId(11), &[Elim::Apply(info, a)]);
+    let mut tc = fx.tc();
+    let v_ab = levels::level_view(&mut tc, ab).expect("a level");
+    let v_ba = levels::level_view(&mut tc, ba).expect("a level");
+    let v_aa = levels::level_view(&mut tc, aa).expect("a level");
+    let v_a = levels::level_view(&mut tc, a).expect("a level");
+    let v_zero = levels::level_view(&mut tc, lzero).expect("a level");
+    let v_suc_a = levels::level_view(&mut tc, suc_a).expect("a level");
+    assert_eq!(v_ab.plus.len(), 2, "`a ⊔ b` has two summands, not one atom");
+    assert_eq!(v_ab, v_ba, "`⊔` is commutative after canonicalisation");
+    assert_eq!(v_aa, v_a, "`a ⊔ a` is `a`");
+    assert_ne!(v_ab, v_a, "`a ⊔ b` is still not `a`");
+    assert_eq!(v_zero, LevelView { constant: 0, plus: smallvec::smallvec![] });
+    assert_eq!(v_suc_a, levels::level_suc(&v_a), "`lsuc a` is `a + 1`");
+}
+
 #[test]
 fn sub_level_and_max_diff() {
     let mut fx = fix();
@@ -601,6 +675,91 @@ fn neutral_spines_are_compared_pointwise() {
         assert!(
             super::equal_term(tc, a, fx_, fy).is_err(),
             "f x = f y must fail: x and y are distinct variables"
+        );
+    });
+}
+
+/// `absBody`, not `unAbs`.
+///
+/// `compareDom` runs its continuation *inside* the binder, and a `NoAbs` body
+/// still lives outside it, so entering the binder to compare it must raise it
+/// by one.  `(x : A) → f y` has two spellings that both reach `equalFun`:
+/// `Abs "x" (f @1)`, which a named binder (`A.Pi`) produces, and
+/// `NoAbs (f @0)`, which `A → B` (`A.Fun`) produces.  They denote the same
+/// type and must compare equal.
+///
+/// Reading `.body` on both sides instead compared `f @1` with `f @0` and
+/// rejected it.  That is what made `f = _::_` fail where `f x xs = x :: xs`
+/// checked — the constructor's declared type `(x : A) (xs : List A) → List A`
+/// is a named telescope, the ascription `A → List A → List A` is not — and it
+/// is why `LIST`/`NIL`/`CONS` could not be bound in `rules::builtin`.
+///
+/// The second half is the half that matters: raising must not make *everything*
+/// equal.  `(x : A) → f x` names the bound variable and is a different type.
+#[test]
+fn a_no_abs_codomain_is_raised_before_it_is_compared() {
+    let mut fx = fix();
+    let a = fx.postulate_type(1);
+    fx.postulate_fun(2, a);
+    let info = fx.info;
+    let set0 = fx.set0;
+    let v0 = fx.var(0);
+    let v1 = fx.var(1);
+    let f0 = fx
+        .st
+        .terms
+        .def(Tier::Persistent, QNameId(2), &[Elim::Apply(info, v0)]);
+    let f1 = fx
+        .st
+        .terms
+        .def(Tier::Persistent, QNameId(2), &[Elim::Apply(info, v1)]);
+    let ty0 = Type {
+        sort: set0,
+        term: f0,
+    };
+    let ty1 = Type {
+        sort: set0,
+        term: f1,
+    };
+    let dom = fx.dom_of(a);
+    // `(x : A) → f y`, with the body *under* the binder: `y` is `@1`.
+    let abs_ok = fx.st.terms.pi(
+        Tier::Persistent,
+        dom,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: ty1,
+        },
+    );
+    // `(x : A) → f x`: the same shape, naming the *bound* variable.
+    let abs_bad = fx.st.terms.pi(
+        Tier::Persistent,
+        dom,
+        Abs {
+            name: intern("x"),
+            kind: AbsKind::Abs,
+            body: ty0,
+        },
+    );
+    let abs_ok = Type {
+        sort: set0,
+        term: abs_ok,
+    };
+    let abs_bad = Type {
+        sort: set0,
+        term: abs_bad,
+    };
+    // `A → f y`, with the body *outside* the binder: `y` is `@0`.
+    let no_abs = fx.arrow(a, ty0);
+    in_context(&mut fx, a, 1, |tc| {
+        assert!(
+            super::compare_type(tc, Comparison::CmpEq, abs_ok, no_abs).is_ok(),
+            "the Abs and NoAbs spellings of `(x : A) → f y` must be equal"
+        );
+        assert!(
+            super::compare_type(tc, Comparison::CmpEq, abs_bad, no_abs).is_err(),
+            "`(x : A) → f x` is not `(x : A) → f y`; the raise must not be a no-op"
         );
     });
 }

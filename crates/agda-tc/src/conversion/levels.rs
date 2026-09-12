@@ -357,15 +357,100 @@ pub fn un_level(terms: &crate::syntax_internal::Terms, t: TermId) -> TermId {
 }
 
 /// `levelView`: reduce a term to weak head normal form and read it as a level.
+///
+/// ```haskell
+/// levelView' a = do
+///   lzero <- fromMaybe __IMPOSSIBLE__ <$> getBuiltinName' builtinLevelZero
+///   lsuc  <- fromMaybe __IMPOSSIBLE__ <$> getBuiltinName' builtinLevelSuc
+///   lmax  <- fromMaybe __IMPOSSIBLE__ <$> getBuiltinName' builtinLevelMax
+///   let view a = do
+///         ba <- reduceB a
+///         case ignoreBlocking ba of
+///           Level l -> return l
+///           Def s [Apply arg]              | s == lsuc  -> levelSuc <$> view (unArg arg)
+///           Def z []                       | z == lzero -> return $ ClosedLevel 0
+///           Def m [Apply arg1, Apply arg2] | m == lmax  -> levelLub <$> view arg1 <*> view arg2
+///           l -> return $ atomicLevel l
+///   view a
+/// ```
+///
+/// The three `Def` arms are **not** delegated to the primitives' own reduction
+/// rules: `levelView'` decodes them itself, and has to, because it is the
+/// entry point `checkLevel` and `equalLevel` use and neither reduces a level
+/// argument any further.  Leaving them out made `_⊔_ a b` an *opaque atom*, so
+/// `Set (a ⊔ b)` and `Set (b ⊔ a)` compared as two distinct one-atom levels and
+/// even `Set (a ⊔ a)` did not match `Set a` — `[UnequalTypes]`, the bucket this
+/// change is aimed at.  The canonicalisation that makes `a ⊔ b` and `b ⊔ a` the
+/// *same* level lives in [`level_max_view`], and it only ever sees the summands
+/// this view hands it.
+///
+/// Unbound builtins are simply not matched, which reproduces the pre-builtin
+/// behaviour exactly (everything but a `Level` node is an atom).  Upstream's
+/// `fromMaybe __IMPOSSIBLE__` cannot be ported literally: this port reaches
+/// `level_view` from the front end before any `BUILTIN` pragma has run.
 pub fn level_view(tc: &mut Tc<'_>, t: TermId) -> TCM<LevelView> {
+    let kit = crate::monad::builtin::builtin_level_kit(tc.st);
+    level_view_go(tc, kit, t)
+}
+
+fn level_view_go(
+    tc: &mut Tc<'_>,
+    kit: Option<crate::monad::builtin::LevelKit>,
+    t: TermId,
+) -> TCM<LevelView> {
     let t = crate::reduce::whnf(tc, t)?.ignore();
-    Ok(match tc.st.terms.term(t) {
-        Term::Level(l) => view(&tc.st.terms, l),
+    if let Term::Level(l) = tc.st.terms.term(t) {
+        return Ok(view(&tc.st.terms, l));
+    }
+    let Some(kit) = kit else {
         // Anything else is an atom, which is upstream's `atomicLevel`.  Note
         // that a `Sort` node is *not* unwrapped here: `Sort (Type l)` is a
         // sort, not the level `l`.
-        _ => atomic(t),
-    })
+        return Ok(atomic(t));
+    };
+    let Term::Def(f, _) = tc.st.terms.term(t) else {
+        return Ok(atomic(t));
+    };
+    // Only `Apply` elims count: a projection in the spine is not one of the
+    // three shapes upstream matches, so such a term stays an atom.
+    let args: Option<Vec<TermId>> = tc
+        .st
+        .terms
+        .spine(t)
+        .iter()
+        .map(|e| match e {
+            crate::syntax_internal::Elim::Apply(_, u) => Some(*u),
+            crate::syntax_internal::Elim::Proj(..) => None,
+            crate::syntax_internal::Elim::IApply(..) => None,
+        })
+        .collect();
+    let Some(args) = args else {
+        return Ok(atomic(t));
+    };
+    // The recursion is on the *spine depth* of a level expression, which is
+    // user-controlled, so it goes through the same depth guard the rest of
+    // `conversion` uses rather than trusting the Rust stack.
+    match (args.len(), f) {
+        (0, z) if z == kit.zero_name => Ok(LevelView {
+            constant: 0,
+            plus: SmallVec::new(),
+        }),
+        (1, s) if s == kit.suc_name => {
+            let a = crate::conversion::deeper(tc, "levelView", |tc| {
+                level_view_go(tc, Some(kit), args[0])
+            })?;
+            Ok(level_suc(&a))
+        }
+        (2, m) if m == kit.max_name => {
+            let (a, b) = crate::conversion::deeper(tc, "levelView", |tc| {
+                let a = level_view_go(tc, Some(kit), args[0])?;
+                let b = level_view_go(tc, Some(kit), args[1])?;
+                Ok((a, b))
+            })?;
+            Ok(level_lub(&mut tc.st.terms, Tier::Scratch, &a, &b))
+        }
+        _ => Ok(atomic(t)),
+    }
 }
 
 /// `atomicLevel t = Max 0 [Plus 0 t]`.
@@ -430,17 +515,46 @@ pub fn compare_level(
 /// intern table" that `Terms::intern`'s doc-comment warns about.
 /// [`crate::reduce::whnf_promoting`] and `whnf_with`'s cache path already
 /// promote reduction survivors for the same reason.
+///
+/// # Why each normalised atom is re-viewed
+///
+/// Upstream's `normalise` at `Level` turns an atom `Def primLevelMax [a, b]`
+/// into a `Level` node, because `primLevelMax` is a `PrimFun` with a reduction
+/// rule (`Primitive.hs`'s `mkPrimLevelMax`) — and `levelMax`'s flattening step
+/// then absorbs it, which is what makes `a ⊔ b` and `b ⊔ a` *the same level*.
+///
+/// This port has no native evaluator for `PrimLevelZero`/`Suc`/`Max`: a
+/// `Defn::Primitive` reduces only through its compiled clauses, and these three
+/// have none.  So the atom survives `normalise` as an opaque `Def`, one summand
+/// with no internal structure — and then `Set (a ⊔ b)` and `Set (b ⊔ a)` are
+/// two *different* one-atom levels, and `Set (a ⊔ a)` does not even match
+/// `Set a`.  Running [`level_view`]'s decoding over the normal form recovers
+/// exactly the level `mkPrimLevelMax` would have produced, using the same
+/// `levelSuc`/`levelLub` this module already has.
+///
+/// This is a route difference, not a semantic one: nothing is *skipped*, the
+/// summands are decoded rather than guessed, and a decoded level is still
+/// compared summand by summand below.
 fn normalise_level(tc: &mut Tc<'_>, a: &LevelView) -> TCM<LevelView> {
+    let kit = crate::monad::builtin::builtin_level_kit(tc.st);
     let mut ps: Vec<PlusLevel> = Vec::with_capacity(a.plus.len());
+    let mut constant = a.constant;
     for p in a.plus.clone() {
         let atom = crate::reduce::normalise(tc, p.atom)?;
         let atom = tc.st.terms.promote(atom).get();
-        ps.push(PlusLevel { n: p.n, atom });
+        let v = level_plus(&level_view_go(tc, kit, atom)?, p.n);
+        constant = std::cmp::max(constant, v.constant);
+        for q in &v.plus {
+            // The promotion is the invariant this function exists to restore;
+            // `level_view_go` reduces, and a reduct is a scratch id.
+            let atom = tc.st.terms.promote(q.atom).get();
+            ps.push(PlusLevel { n: q.n, atom });
+        }
     }
     Ok(level_max_view(
         &mut tc.st.terms,
         Tier::Scratch,
-        a.constant,
+        constant,
         &ps,
     ))
 }
@@ -811,21 +925,48 @@ fn assign_level_meta(
     )
 }
 
-/// The type `Level`, as far as conversion needs it.
+/// The type `Level`.
 ///
-/// # What is deferred
+/// ```haskell
+/// levelType' :: (HasBuiltins m) => m (Maybe Type)
+/// levelType' = fmap (El LevelUniv) <$> getBuiltin' builtinLevel
+/// ```
 ///
-/// Upstream asks the builtin table (`levelType'`) and gets the real
-/// `Agda.Primitive.Level`.  `Monad/Builtin.hs` is unported (the same gap
-/// `reduce.rs` documents for the natural-number literals), and conversion only
-/// ever uses this type to *label* a comparison — `compareAtom` at
-/// `AsTermsOf lvl` never reduces it.  So this is `Set₀`, which is a correct
-/// label and is wrong only in an error message.
+/// This asks the builtin table, through [`crate::monad::builtin::level_type_`],
+/// and gets the real `Agda.Primitive.Level` — `El LevelUniv (Def Level [])` —
+/// whenever `{-# BUILTIN LEVEL #-}` has been bound.
+///
+/// # The fall-back, and why it is not the same thing
+///
+/// Upstream's `levelType'` is a `Maybe`, and every caller in `Conversion.hs`
+/// reaches it through `levelType`, which *aborts* when the builtin is unbound.
+/// This port cannot abort: `conversion` is exercised by unit tests and by the
+/// front end before any `BUILTIN` pragma has run, and a hard error there would
+/// turn "no `Agda.Primitive` on the include path" into a conversion failure.
+/// So the unbound case keeps the historical `Set₀` stand-in.
+///
+/// `Set₀` is a sound *label* — `compareAtom` at `AsTermsOf lvl` does not reduce
+/// the type, it only reads it to decide whether to eta-expand, and neither
+/// `Set₀` nor `Level` is an eta record — but it is not sound everywhere the
+/// type escapes `conversion`.  `rules::term::check_level` checks a level
+/// *expression* against it (`checkLevel`), and checking `ℓ` against `Set₀`
+/// rather than against `Level` is a real mismatch, not a cosmetic one.  That is
+/// the deferred half this now closes for every module that binds the builtin,
+/// which since `Rules/Builtin.hs` landed is every module that imports
+/// `Agda.Primitive`.
 pub fn level_type_pub(tc: &mut Tc<'_>) -> crate::syntax_internal::Type {
     level_type(tc)
 }
 
 fn level_type(tc: &mut Tc<'_>) -> crate::syntax_internal::Type {
+    if let Some(t) = crate::monad::builtin::level_type_(tc) {
+        return t;
+    }
+    set0(tc)
+}
+
+/// The `Set₀` stand-in, used only when `BUILTIN LEVEL` is unbound.
+fn set0(tc: &mut Tc<'_>) -> crate::syntax_internal::Type {
     let l0 = tc.st.terms.closed_level(Tier::Persistent, 0);
     let s = tc
         .st
