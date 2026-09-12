@@ -110,25 +110,19 @@ impl IsBool for UnicodeOrAscii {
 /// Cut off structural order comparison at some depth in the termination
 /// checker. `Agda.Termination.CutOff.CutOff`.
 ///
-/// See the module deviation note: this mirrors the eventual `agda-tc` type.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum CutOff {
-    /// `c >= 0` means: record decrease up to and including `c + 1`.
-    CutOff(i32),
-    DontCutOff,
-}
-
-/// `defaultCutOff = CutOff 2`, i.e. `--termination-depth=3`.
-pub const DEFAULT_CUT_OFF: CutOff = CutOff::CutOff(2);
-
-impl std::fmt::Display for CutOff {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CutOff::CutOff(k) => write!(f, "{k}"),
-            CutOff::DontCutOff => write!(f, "\u{221e}"),
-        }
-    }
-}
+/// **This is `agda_tc::termination::CutOff`, not a copy of it.**  It used to
+/// be a stand-in — see the module deviation note, which said "when the real
+/// ones are wired in, delete these and repoint the `use`s" — and the cost of
+/// leaving it a stand-in was exact: `--termination-depth` was parsed into a
+/// `CutOff` that no termination checker could read, because the two types were
+/// unrelated and `CutOff` appeared nowhere in `agda-tc` outside
+/// `src/termination/`.  `agda-driver` already depends on `agda-tc`, so the
+/// re-export costs nothing and makes `opt_termination_depth` a value
+/// `TerminationPolicy::cut_off` can take directly.
+///
+/// The payload is a `u32` rather than an `Int`; see that type's own deviation
+/// note (upstream rejects a negative depth dynamically, in `fromInteger`).
+pub use agda_tc::termination::{CutOff, DEFAULT_CUT_OFF};
 
 /* -------------------------------------------------------------------------- */
 /* Verbosity                                                                  */

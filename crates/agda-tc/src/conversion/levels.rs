@@ -603,11 +603,23 @@ fn plus_offset(a: &LevelView) -> u32 {
 /// notok = unlessM typeInType $ typeError $ NotLeqSort (Type a) (Type b)
 /// ```
 ///
-/// `--type-in-type` is not a `DialectPolicy` switch (it is a pragma, Wave 4),
-/// so the unconditional branch is taken, which is upstream's default.  The two
-/// levels are wrapped in `Type`, i.e. `Sort::Univ(UType, _)`, because the
-/// constructor takes sorts.
+/// The two levels are wrapped in `Type`, i.e. `Sort::Univ(UType, _)`, because
+/// the constructor takes sorts.
+///
+/// # `unlessM typeInType`
+///
+/// This is where `--type-in-type` actually bites, and it is the *only* one of
+/// `leqSort`'s failure paths that it touches: `leqSort`'s own `notok`
+/// (`Conversion.hs:1442`, inside `postponeIfBlocked`) raises `NotLeqSort`
+/// unconditionally, and it is `leqLevel` — reached from the
+/// `Univ l1 =< Univ l2` case — that upstream makes silent. So
+/// `data D : Set where c : (f : (A : Set) → A → A) → D` passes `fitsIn` under
+/// the flag because `fitSort`'s `leqSort Set₁ Set₀` bottoms out in
+/// `leqLevel 1 0` and this returns `()`.
 fn not_leq(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
+    if tc.st.pragma_options().type_in_type() {
+        return Ok(());
+    }
     let la = alloc(&mut tc.st.terms, Tier::Scratch, a);
     let lb = alloc(&mut tc.st.terms, Tier::Scratch, b);
     let s1 = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, la);
@@ -736,6 +748,16 @@ fn equal_level_go(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
         }
         // neutral/closed == neutral/closed, pointwise
         if as_.len() == bs.len() && !has_meta(tc, a)? && !has_meta(tc, b)? {
+            // Upstream's `(===)` is `a === b = unlessM typeInType $ do lvl <-
+            // levelType'; equalAtom (AsTermsOf lvl) a b` (`Conversion.hs:1811`),
+            // so under `--type-in-type` the whole pointwise comparison is
+            // skipped rather than run and forgiven.  The difference is not
+            // cosmetic: `equalAtom` can *solve metas*, and upstream declines to
+            // here, so running it and discarding the verdict would close a meta
+            // Agda leaves open.
+            if tc.st.pragma_options().type_in_type() {
+                return Ok(());
+            }
             let lvl = level_type(tc);
             for (x, y) in as_.iter().zip(bs.iter()) {
                 let xv = x.un_single();
@@ -829,6 +851,10 @@ fn level_type(tc: &mut Tc<'_>) -> crate::syntax_internal::Type {
 /// collapsing is `levelTm`'s job when a level is used as a *term*, and this
 /// one is only ever printed.
 fn not_equal_level(tc: &mut Tc<'_>, a: &LevelView, b: &LevelView) -> TCM<()> {
+    // `unlessM typeInType`, as at `not_leq`.
+    if tc.st.pragma_options().type_in_type() {
+        return Ok(());
+    }
     let la = alloc(&mut tc.st.terms, Tier::Scratch, a);
     let lb = alloc(&mut tc.st.terms, Tier::Scratch, b);
     let ta = tc.st.terms.level_term(Tier::Scratch, la);

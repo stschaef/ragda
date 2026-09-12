@@ -492,7 +492,7 @@ mod tests {
         // asserted. Either outcome proves the import reached the signature;
         // only a rejection, or a complaint about a missing definition, would
         // falsify it.
-        let why = match crate::typecheck::check_cone(&imported, &info.decls) {
+        let why = match crate::typecheck::check_cone(&imported, &info.decls, Default::default()) {
             crate::typecheck::Verdict::Unsupported(why) => why,
             crate::typecheck::Verdict::Error { name, .. } => {
                 panic!("rejected as [{name}]")
@@ -556,7 +556,7 @@ mod tests {
             scope_check_module(&mut sm, &m).expect("checks")
         };
         let imported = imports.take_imported();
-        let why = match crate::typecheck::check_cone(&imported, &info.decls) {
+        let why = match crate::typecheck::check_cone(&imported, &info.decls, Default::default()) {
             crate::typecheck::Verdict::Unsupported(why) => why,
             crate::typecheck::Verdict::Error { name, .. } => panic!("rejected as [{name}]"),
             // The "sibling this build cannot check" was a parameterised module,

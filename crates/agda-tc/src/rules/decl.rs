@@ -730,24 +730,24 @@ fn mutual_checks(
 ///   `--no-termination-check`.  The user has taken responsibility.  Note that
 ///   this is *not* `accepts()`; see `term_check`'s test of that name.
 ///
-/// # What is not wired, and why it is a completeness gap rather than a hole
+/// # Which options this reads
 ///
-/// `PragmaOptions` does not reach `agda-tc` at all, so this passes
-/// [`TerminationPolicy::from_dialect`]'s defaults: the check is on,
-/// guardedness is off, `--without-K` and `--sized-types` are off, and the
-/// cut-off is upstream's `CutOff 2`.  Three of those are the *conservative*
-/// value — guardedness off makes the checker demand structural descent, and a
-/// cut-off of 2 collapses more orders to `Unknown` — and the fourth,
-/// `--without-K`, is closed by construction: `term_mutual` answers
-/// `CannotDecide` if it is ever set rather than running an analysis that would
-/// find descent Agda does not.  See `termination::term_check`'s module header,
-/// rule 3.
+/// `TCState` carries `PragmaOptions` now, so the policy comes from
+/// [`TerminationPolicy::from_options`] rather than from the dialect's
+/// defaults: `--termination-check`, `--guardedness`, `--without-K`,
+/// `--sized-types` and `--termination-depth` are all read.  Only the last is
+/// *obeyed* — a cut-off can only reject more.  The other three make
+/// `term_mutual` answer `CannotDecide` when they are on, because the machinery
+/// each one switches on (`setResultMask`, `Monad/SizedTypes.hs`,
+/// `terSetTarget`) is not ported and all three would otherwise change the
+/// verdict in the accepting direction.  See `termination::term_check`'s module
+/// header, rule 3.
 fn check_termination(
     tc: &mut Tc<'_>,
     tcheck: TerminationCheckMode,
     block: MutualId,
 ) -> TCM<()> {
-    let policy = TerminationPolicy::from_dialect(tc.st.policy());
+    let policy = TerminationPolicy::from_options(tc.st.policy(), tc.st.pragma_options());
     match term_mutual(tc, policy, tcheck, &[], block) {
         BlockVerdict::Terminates | BlockVerdict::NotChecked => Ok(()),
         BlockVerdict::TerminatesNot(errs) => {

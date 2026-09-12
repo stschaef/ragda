@@ -361,6 +361,31 @@ pub struct RagdaOptions {
     pub conformance_capabilities: bool,
     /// Flags accepted but not obeyed, in the order they were given.
     pub unhonoured: Vec<Unhonoured>,
+    /// Every **long-form** option word of the command line, verbatim and in
+    /// order, normalised so that a separately-given argument is attached
+    /// (`--termination-depth 3` is recorded as `--termination-depth=3`).
+    ///
+    /// This is the command line's half of `setPragmaOptions`.  Upstream,
+    /// `optPragmaOptions` is part of `CommandLineOptions` and a file's
+    /// `{-# OPTIONS #-}` is applied *on top of* it (`Imports.parseSource` →
+    /// `setPragmaOptions`); here the command line is parsed by
+    /// [`crate::options`]' own table, which does not build a `PragmaOptions`
+    /// record, so the words are kept and replayed through `agda-driver`'s
+    /// parser in [`crate::pragma::read`] instead.
+    ///
+    /// Not filtered to the pragma options here on purpose: this module has no
+    /// opinion on which names `agda-driver`'s `pragmaOptions()` table holds,
+    /// and the filtering belongs where that table is visible.  A word the
+    /// driver does not recognise is dropped there, not here.
+    pub option_words: Vec<String>,
+    /// Words of a `{-# OPTIONS #-}` pragma that reached neither the option
+    /// record nor [`RagdaOptions::unhonoured`]; see `crate::pragma`'s
+    /// `FileOptions::dropped` for the three ways that happens.
+    ///
+    /// Read only by `crate::pipeline::certifiable`, and deliberately not by
+    /// `gate`: a dropped word means this run cannot claim to have done what it
+    /// was asked, not that it must stop.
+    pub dropped_pragma_words: Vec<String>,
 }
 
 /// Everything a command line parses to.
@@ -572,11 +597,22 @@ pub struct Spec {
     pub effect: Effect,
 }
 
-/// Type checking is where all but a handful of pragma options first bite, and
-/// `ragda` does not have a type checker, so this is the common case.
+/// Type checking is where all but a handful of pragma options first bite.
+///
+/// The wording used to be "there is no type checker to obey it", which stopped
+/// being true some waves ago and was actively misleading: a first-blocker
+/// census of `~/agda/test/Succeed` put 263 files behind an option gate and
+/// every one of them reported a type checker that does not exist.  There *is*
+/// one, `TCState` carries the pragma options
+/// (`agda_tc::monad::options::PragmaOptions`), and every branch in
+/// `conversion::opts` and `TerminationPolicy` reads them.  What a flag in this
+/// bucket has is no *implementation* of the thing it switches — so that is
+/// what it now says, and the flags whose missing machinery has actually been
+/// identified say which machinery, through [`PRAGMA_REFUSED_BECAUSE`].
 const TC: Effect = Effect::Unhonoured(
     Stage::TypeCheck,
-    "the option is accepted and recorded but there is no type checker to obey it",
+    "the option is accepted and recorded in TCState's PragmaOptions, but this \
+     build does not implement what it switches on",
 );
 
 /// Scope checking, for the options that change what a name means rather than
@@ -767,7 +803,34 @@ pub const SPECS: &[Spec] = &[
         ),
     },
     /* --- Language variant ------------------------------------------------ */
-    Spec { short: None, long: &["without-K"], arg: Arg::No, effect: TC },
+    // Not a `pragmaFlag` pair (`--with-K` is its own entry below, with its own
+    // semantics), so its reason lives here rather than in
+    // [`PRAGMA_REFUSED_BECAUSE`].
+    //
+    // This is the one refusal in the table that is *not* about the option
+    // being unread.  Two of the three places upstream gates on
+    // `withoutKOption` are already unconditionally on here —
+    // `rules::lhs::unify::WITHOUT_K` and `rules::data::WITHOUT_K` are both
+    // `true`, which over-rejects a with-K file and never over-accepts — so a
+    // `--without-K` file gets exactly the index unification and the `fitsIn` /
+    // `checkIndexSorts` behaviour it asked for.  The third place does not
+    // exist, and that is what the message names.
+    Spec {
+        short: None,
+        long: &["without-K"],
+        arg: Arg::No,
+        effect: Effect::Unhonoured(
+            Stage::TypeCheck,
+            "--without-K is already in force for index unification and for \
+             Rules/Data.hs's fitsIn and checkIndexSorts (rules/lhs/unify.rs and \
+             rules/data.rs both hold WITHOUT_K = true). What is missing is \
+             Termination/TermCheck.hs's setResultMask and argumentMasksForPath \
+             (TermCheck.hs:514, 582, 1046, issue #1023), which disregard \
+             arguments and results that are not of data or record type; \
+             without them the termination checker finds structural descent \
+             that Agda does not",
+        ),
+    },
     // `withKFlag` (`Base.hs:1175`) is not a `pragmaFlag`: it writes
     // `Value False` into `_optWithoutK` through `lensCollapseDefault`, and
     // *restores* `_optErasedMatches` to its default rather than setting it.
@@ -1105,6 +1168,137 @@ const PRINTING_PRAGMAS: &[&str] = &[
     "main",
 ];
 
+/// The pragma flags the type checker reads **and obeys**, by polarity.
+///
+/// Every entry is a flag whose whole effect upstream is a branch on the option,
+/// where this port has the branch. The third column is the upstream citation,
+/// and it is not decoration: adding a row here is adopting a behaviour, and
+/// `every_honoured_pragma_cites_upstream` refuses a row without one.
+///
+/// # Three of these are leniencies, and that is the exception the rule allows
+///
+/// `--allow-unsolved-metas`, `--type-in-type` and `--omega-in-omega` are in
+/// `unsafePragmaOptions` (`Options/Base.hs:848`): they make `agda` accept
+/// programs it otherwise rejects, so obeying one means this build accepts
+/// programs it used to reject. That is correct *only* where it matches
+/// upstream exactly, so:
+///
+/// * neither changes any check when the flag is **absent** — the branch is
+///   inside the option read, never around it, which is what stops a targeted
+///   leniency from becoming a global hole;
+/// * `--allow-unsolved-metas` does **not** mean "ignore metas". The metas are
+///   still found and still counted; what upstream changes is the *warning
+///   set*, and the arithmetic is transcribed in
+///   `crate::typecheck::audit::solved_metas`' doc comment, in three numbered
+///   steps with the line numbers;
+/// * `--safe` still refuses both, and that is a separate mechanism
+///   (`crate::pragma`'s step 3, `unsafe_pragma_options`), unaffected by this
+///   table.
+///
+/// The four leniencies that are **not** here are `--no-positivity-check`,
+/// `--no-termination-check`, `--allow-incomplete-matches` and
+/// `--cumulativity`; see [`PRAGMA_REFUSED_BECAUSE`] for the first two.
+const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
+    (
+        "allow-unsolved-metas",
+        true,
+        "checkPragmaOptions removes unsolvedWarnings from the warning set \
+         (Options/Base.hs:816); the metas are still collected \
+         (getAllUnsolvedWarnings) and still kept in miWarnings \
+         (Imports.hs:1609), so no interface is written -- what changes is that \
+         raiseNonFatalErrors (Main.hs:349) has nothing left to raise",
+    ),
+    (
+        "type-in-type",
+        true,
+        "typeInType = not . optUniverseCheck (Monad/Options.hs:468), read at \
+         Conversion.hs:1458/1556/1714/1811/1887 and MetaVars.hs:749; \
+         conversion/sorts.rs branches on all of them through \
+         conversion::Options::type_in_type",
+    ),
+    (
+        "omega-in-omega",
+        true,
+        "optOmegaInOmega is read at Conversion.hs:1459 and 1888 only, as \
+         `infInInf = typeInTypeEnabled || omegaInOmegaEnabled`; \
+         conversion/sorts.rs computes the same disjunction",
+    ),
+    (
+        "prop",
+        true,
+        "optProp is isPropEnabled (Monad/Options.hs:417): it adds Prop to \
+         importPrimitives' using-list (ConcreteToAbstract.hs:1597, ported at \
+         translation::concrete_to_abstract::import_primitives) and is read at \
+         Conversion.hs:284/1457/1886, which conversion/sorts.rs branches on",
+    ),
+    (
+        "two-level",
+        true,
+        "optTwoLevel is isTwoLevelEnabled (Monad/Options.hs:423): it adds SSet \
+         to importPrimitives' using-list (ConcreteToAbstract.hs:1598). \
+         Rules/LHS.hs:2092's checkFibrantSplit is the only other reader and \
+         runs a check this build does not, which is the rejecting direction",
+    ),
+];
+
+/// The pragma flags this build refuses **and can now say why**.
+///
+/// The generic [`TC`] message says "this build does not implement what it
+/// switches on", which is true but unhelpful. These are the ones whose missing
+/// machinery has been identified against `~/agda/src/full/Agda/`, so the
+/// `unimplemented` line names the upstream function a reader should go and
+/// port. That is the whole of the improvement for these: they are refused
+/// before and refused after, at the same stage, with the same exit code.
+const PRAGMA_REFUSED_BECAUSE: &[(&str, bool, &str)] = &[
+    (
+        "sized-types",
+        true,
+        "--sized-types needs TypeChecking/Monad/SizedTypes.hs \
+         (sizeType, isSizeType, boundedSize, sizeViewComparable), which is not \
+         ported: nothing binds SIZEUNIV, so SizeUniv is uninhabited, \
+         Polarity.hs:286's size-index inference does not run, and the SIZELT \
+         bounds Termination/TermCheck.hs's compareVarVar reads do not exist",
+    ),
+    (
+        "guardedness",
+        true,
+        "--guardedness is read only by Termination/TermCheck.hs:255, where it \
+         lets the guardedness column alone prove termination. That column is \
+         computed relative to terSetTarget (TermCheck.hs:391-400), which is \
+         not ported -- this port checks every definition with TargetOther, so \
+         calls to a record type always count as guarding (TermCheck.hs:956), \
+         targetElem is never true (TermCheck.hs:1181), and no record's field \
+         telescope is extracted at all (TermCheck.hs:491)",
+    ),
+    (
+        "cumulativity",
+        true,
+        "--cumulativity needs MetaVars.hs's checkSubtypeIsEqual, which is not \
+         ported (meta_vars.rs says so at its call site), and \
+         Positivity's sortOccurrence would have to become JustPos; \
+         conversion::Options::cumulativity reaches compareElims and nothing else",
+    ),
+    (
+        "positivity-check",
+        false,
+        "--no-positivity-check would make Rules/Decl.hs skip checkPositivity_, \
+         and the post-pass audit in crate::typecheck requires positive \
+         evidence that it ran (dataMutual/recMutual from setMutual), so \
+         skipping it cannot produce an accept here -- only an unexplained \
+         refusal. Honouring it needs the audit to carry the option too",
+    ),
+    (
+        "termination-check",
+        false,
+        "--no-termination-check would make Rules/Decl.hs skip the termination \
+         check, and the post-pass audit in crate::typecheck requires positive \
+         evidence that it ran (Clause::recursive from the size-change \
+         analysis), so skipping it cannot produce an accept here -- only an \
+         unexplained refusal. Honouring it needs the audit to carry the \
+         option too",
+    ),
+];
+
 /// The pragma pairs whose effect is felt at scope checking rather than type
 /// checking.  Everything else in [`PRAGMA_PAIRS`] gets [`TC`].
 const SCOPE_STAGE_PRAGMAS: &[&str] = &[
@@ -1158,21 +1352,28 @@ pub struct Found {
 
 /// What one half of a `--x`/`--no-x` pragma pair costs.
 ///
-/// `positive` is `true` for `--x` and `false` for `--no-x`.  The three
-/// answers, in the order they are tried:
+/// `positive` is `true` for `--x` and `false` for `--no-x`.  The answers, in
+/// the order they are tried:
 ///
 /// 1. **Printing.** Neither polarity can change a verdict; see
 ///    [`PRINTING_PRAGMAS`], which is upstream's own `blankOut` list.
 /// 2. **The status quo.** The requested value is already the value every
 ///    accessor collapses to, so obeying the flag and ignoring it are the same
 ///    computation; see [`PRAGMA_DEFAULT_ON`].
-/// 3. Otherwise it is a real change, gated at the stage it first bites.
+/// 3. **Obeyed.** The type checker reads this option and does what upstream
+///    does with it; see [`PRAGMA_HONOURED`], which carries the citation.
+/// 4. **Refused, with the reason.** See [`PRAGMA_REFUSED_BECAUSE`].
+/// 5. Otherwise it is a real change, gated at the stage it first bites with
+///    the generic [`TC`] or [`SC`] message.
 ///
-/// The two `Vacuous` arms are the *only* ones that let a flag through, and
-/// neither of them can make this build accept a program it would otherwise
-/// reject: a flag that changes nothing changes nothing about the verdict
-/// either.  What they buy is that the run gets to its *next* blocker, which
-/// for a `test/Fail` case is often the real error.
+/// The two `Vacuous` arms are the only ones that let a flag through *without*
+/// obeying it, and neither of them can make this build accept a program it
+/// would otherwise reject: a flag that changes nothing changes nothing about
+/// the verdict either.  What they buy is that the run gets to its *next*
+/// blocker, which for a `test/Fail` case is often the real error.  Arm 3 is
+/// different in kind — it can change a verdict, which is why the table it
+/// reads carries an upstream citation per row and why two of its five entries
+/// have a paragraph of their own there.
 fn pragma_effect(base: &str, positive: bool) -> Effect {
     if PRINTING_PRAGMAS.contains(&base) {
         return Effect::Vacuous(
@@ -1187,6 +1388,18 @@ fn pragma_effect(base: &str, positive: bool) -> Effect {
              Options/Types.hs), so the flag asks for the value that is already \
              in force",
         );
+    }
+    if PRAGMA_HONOURED
+        .iter()
+        .any(|(n, p, _)| *n == base && *p == positive)
+    {
+        return Effect::Honoured;
+    }
+    if let Some((_, _, why)) = PRAGMA_REFUSED_BECAUSE
+        .iter()
+        .find(|(n, p, _)| *n == base && *p == positive)
+    {
+        return Effect::Unhonoured(Stage::TypeCheck, why);
     }
     if base == "exact-split" && positive {
         // Not covered by the rule above, because `--exact-split` is not a
@@ -1487,6 +1700,19 @@ pub fn removed_message(name: &str, remark: &str) -> String {
 }
 
 fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
+    // Record the word before anything else can return: a dead or unhonoured
+    // option is still an option the file was compiled under, and
+    // `crate::pragma` needs the whole sequence to replay it.  Short options are
+    // not recorded — none of them is a pragma option — and a value given
+    // separately is attached, because `parsePragmaOptions` is handed one word
+    // per option.
+    if a.written.starts_with("--") {
+        inv.ragda.option_words.push(match &a.value {
+            Some(v) if !a.written.contains('=') => format!("{}={}", a.written, v),
+            _ => a.written.clone(),
+        });
+    }
+
     // Dead options first: they are about the *name*, not the effect.
     match a.found.effect {
         Effect::Removed(remark) => {
@@ -1499,8 +1725,9 @@ fn apply(inv: &mut Invocation, a: &Action) -> Result<(), OptionError> {
             inv.ragda.unhonoured.push(Unhonoured {
                 flag: format!("--{} (renamed to --{new})", a.found.long),
                 stage: Stage::TypeCheck,
-                detail: "the option is accepted and recorded but there is no type \
-                         checker to obey it",
+                detail: "the option is accepted and recorded in TCState's \
+                         PragmaOptions, but this build does not implement what \
+                         it switches on",
             });
             return Ok(());
         }
@@ -1994,47 +2221,141 @@ mod tests {
         assert_eq!(p.len(), PRINTING_PRAGMAS.len());
     }
 
+    /// `unsafePragmaOptions`, transcribed from `Base.hs:848`.
+    ///
+    /// Spelled as the *flag*, so `--no-positivity-check` and
+    /// `--no-termination-check` appear in the polarity that is unsafe and
+    /// `--positivity-check` in the polarity that is not.
+    const UNSAFE_FLAGS: &[&str] = &[
+        "allow-unsolved-metas",
+        "allow-incomplete-matches",
+        "no-positivity-check",
+        "no-termination-check",
+        "type-in-type",
+        "omega-in-omega",
+        "sized-types",
+        "injective-type-constructors",
+        "irrelevant-projections",
+        "experimental-irrelevance",
+        "rewriting",
+        "local-rewriting",
+        "cumulativity",
+        "allow-exec",
+        "no-load-primitives",
+        "large-indices",
+        "flat-split",
+        "cubical-compatible",
+    ];
+
     /// **Not one member of `unsafePragmaOptions` may be excused.**
     ///
     /// `Base.hs:848` is the list of flags that make `agda` accept programs it
-    /// would otherwise reject, and it is the list `--safe` refuses.  Every one
-    /// of them has to keep stopping the pipeline until something downstream
-    /// can obey it; excusing one would be this crate quietly adopting a
-    /// leniency it has not implemented, which is the single failure mode the
-    /// `Effect` table exists to prevent.
+    /// would otherwise reject, and it is the list `--safe` refuses.  Excusing
+    /// one — resolving it to [`Effect::Vacuous`] — would be this crate quietly
+    /// adopting a leniency it has not implemented, which is the single failure
+    /// mode the `Effect` table exists to prevent.
     ///
-    /// Spelled as the *flag*, so `--no-positivity-check` and
-    /// `--no-termination-check` are tested in the polarity that is unsafe and
-    /// `--positivity-check` in the polarity that is not.
+    /// # Why this is no longer "must be `Unhonoured`"
+    ///
+    /// It used to be, and `--allow-unsolved-metas` and `--type-in-type` now
+    /// resolve to [`Effect::Honoured`] instead.  That is a weaker assertion
+    /// and it is deliberate, because the two cases are not the same thing:
+    ///
+    /// * `Vacuous` says "obeying this and ignoring it are the same
+    ///   computation".  For a member of `unsafePragmaOptions` that statement
+    ///   is *false by definition* — the list is exactly the flags that change
+    ///   what is accepted — so it is always a bug and stays banned.
+    /// * `Honoured` says "this build does what `agda` does with it".  That is
+    ///   a claim about an implementation, not an excuse, and it is what
+    ///   porting the option means.
+    ///
+    /// So the ban stands and the exceptions are enumerated: a flag may only
+    /// leave the `Unhonoured` bucket by being listed in [`PRAGMA_HONOURED`]
+    /// with its upstream citation, which
+    /// `every_honoured_pragma_cites_upstream` then checks.  A third one
+    /// appearing here without a row there does not compile past this test.
     #[test]
     fn no_unsafe_pragma_option_is_excused() {
-        let unsafe_flags = [
-            "allow-unsolved-metas",
-            "allow-incomplete-matches",
-            "no-positivity-check",
-            "no-termination-check",
-            "type-in-type",
-            "omega-in-omega",
-            "sized-types",
-            "injective-type-constructors",
-            "irrelevant-projections",
-            "experimental-irrelevance",
-            "rewriting",
-            "local-rewriting",
-            "cumulativity",
-            "allow-exec",
-            "no-load-primitives",
-            "large-indices",
-            "flat-split",
-            "cubical-compatible",
-        ];
-        for n in unsafe_flags {
+        for n in UNSAFE_FLAGS {
             let f = lookup_long(n).unwrap_or_else(|| panic!("--{n} must resolve"));
             assert!(
-                matches!(f.effect, Effect::Unhonoured(..)),
-                "--{n} is in unsafePragmaOptions and must stay gated, not {:?}",
+                !matches!(f.effect, Effect::Vacuous(_)),
+                "--{n} is in unsafePragmaOptions and may never be excused as \
+                 Vacuous; it resolved to {:?}",
                 f.effect
             );
+            if matches!(f.effect, Effect::Honoured) {
+                assert!(
+                    PRAGMA_HONOURED.iter().any(|(b, p, _)| {
+                        let flag = if *p { (*b).to_owned() } else { format!("no-{b}") };
+                        flag == *n
+                    }),
+                    "--{n} is in unsafePragmaOptions and is Honoured, but has no \
+                     row in PRAGMA_HONOURED saying on what authority"
+                );
+            }
+        }
+    }
+
+    /// The leniencies that *are* honoured, pinned by name.
+    ///
+    /// Separate from the test above so that the list of flags this build has
+    /// adopted a leniency for is one grep away and changing it is a visible
+    /// diff, not a side effect of editing a table.
+    #[test]
+    fn only_the_three_named_leniencies_are_honoured() {
+        let honoured: Vec<&str> = UNSAFE_FLAGS
+            .iter()
+            .copied()
+            .filter(|n| matches!(lookup_long(n).unwrap().effect, Effect::Honoured))
+            .collect();
+        assert_eq!(
+            honoured,
+            ["allow-unsolved-metas", "type-in-type", "omega-in-omega"]
+        );
+    }
+
+    /// Every row of [`PRAGMA_HONOURED`] and [`PRAGMA_REFUSED_BECAUSE`] names a
+    /// real pragma pair and carries a non-empty justification.
+    ///
+    /// The justification is the point of both tables: a row of the first is a
+    /// behaviour this build has adopted and a row of the second is a claim
+    /// about which upstream function is missing.  Neither is worth having
+    /// without a citation, and a typo in the name would silently do nothing.
+    #[test]
+    fn every_honoured_pragma_cites_upstream() {
+        for (n, _, why) in PRAGMA_HONOURED {
+            assert!(PRAGMA_PAIRS.contains(n), "--{n} is not a pragma pair");
+            assert!(why.len() > 40, "--{n} needs a real citation, not {why:?}");
+        }
+        for (n, _, why) in PRAGMA_REFUSED_BECAUSE {
+            assert!(PRAGMA_PAIRS.contains(n), "--{n} is not a pragma pair");
+            assert!(why.len() > 40, "--{n} needs a real reason, not {why:?}");
+        }
+        // No flag may be in both, in the same polarity.
+        for (n, p, _) in PRAGMA_HONOURED {
+            assert!(
+                !PRAGMA_REFUSED_BECAUSE.iter().any(|(m, q, _)| m == n && q == p),
+                "--{n} is both honoured and refused"
+            );
+        }
+    }
+
+    /// The gate message no longer claims there is no type checker.
+    ///
+    /// That claim was false and it was the single most common line in a
+    /// `Succeed` census: 263 of 1994 files reported it.  This pins the
+    /// correction so that reintroducing the wording is a test failure.
+    #[test]
+    fn no_gate_message_says_there_is_no_type_checker() {
+        let bad = "no type checker";
+        for n in all_long_names() {
+            if let Some(Effect::Unhonoured(_, detail)) = lookup_long(&n).map(|f| f.effect) {
+                assert!(
+                    !detail.contains(bad),
+                    "--{n} still says {bad:?}: {detail}"
+                );
+            }
         }
     }
 

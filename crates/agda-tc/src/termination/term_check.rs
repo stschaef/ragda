@@ -55,27 +55,36 @@
 //! ignored the verdict entirely would still be told "no evidence" rather than
 //! "fine".
 //!
-//! ## 3. Options that would change the answer and do not reach this crate
-//!    make the answer `CannotDecide`, not a guess
+//! ## 3. Options whose machinery is missing make the answer `CannotDecide`,
+//!    not a guess
 //!
-//! `agda-tc` cannot see `PragmaOptions` (there is no `envPragmaOptions` in
-//! [`crate::monad::base::ColdEnv`]), so `--without-K`, `--sized-types`,
-//! `--guardedness` and `--termination-depth` are **not** readable here.  Two
-//! of those change the verdict in the *accepting* direction if ignored:
+//! `TCState` now carries
+//! [`PragmaOptions`](crate::monad::options::PragmaOptions), so `--without-K`,
+//! `--sized-types`, `--guardedness` and `--termination-depth` are all
+//! *readable* here, and [`TerminationPolicy::from_options`] reads them.  Three
+//! of the four would change the verdict in the *accepting* direction if the
+//! analysis simply ran:
 //!
-//! * `--without-K` masks arguments whose type is not a data or record type
-//!   (issue #1023), so ignoring it finds structural descent that Agda does
-//!   not, i.e. accepts programs Agda rejects.
+//! * `--without-K` disregards arguments and results that are not of data or
+//!   record type (issue #1023), so ignoring it finds structural descent that
+//!   Agda does not, i.e. accepts programs Agda rejects.
 //! * `--sized-types` supplies the `SIZELT` bounds that `compareVarVar` uses;
 //!   ignoring those only *rejects* more, but it produces a
 //!   `[TerminationIssue]` on a program that is fine, which is a different lie.
+//! * `--guardedness` lets the guardedness column alone prove termination, and
+//!   this port never calls `terSetTarget`; see
+//!   [`TerminationPolicy::use_guardedness`] for the three places that makes
+//!   the column disagree with upstream's.
 //!
-//! So both are fields of [`TerminationPolicy`], both default to "off", and
-//! turning either **on** makes [`term_mutual`] answer `CannotDecide`
-//! immediately rather than run an analysis it knows is wrong.  The day
-//! `PragmaOptions` reaches this crate, wiring them is setting two fields; the
-//! unsound path is closed by construction in the meantime.  See
-//! [`TerminationPolicy`].
+//! So all three are fields of [`TerminationPolicy`], all three default to
+//! "off", and turning any of them **on** makes [`term_mutual`] answer
+//! `CannotDecide` immediately rather than run an analysis it knows is wrong.
+//! Reading the option is what makes that answer *accurate*: the
+//! `unimplemented` line now names the upstream function that is missing
+//! (`setResultMask`, `Monad/SizedTypes.hs`, `terSetTarget`) instead of saying
+//! the option could not be seen.  The fourth, `--termination-depth`, is
+//! obeyed: a cut-off only ever collapses more orders to `Unknown`, so getting
+//! it wrong rejects rather than accepts.  See [`TerminationPolicy`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -84,6 +93,7 @@ use agda_syntax::common::{DataOrRecord, Induction};
 
 use crate::dialect::DialectPolicy;
 use crate::monad::base::{RangeId, Tc};
+use crate::monad::options::PragmaOptions;
 use crate::monad::state::{
     ConstructorData, Defn, DefnPatch, EtaEquality, IsForced, MutualId, Projection,
     RecordData,
@@ -188,40 +198,96 @@ pub struct TerminationPolicy {
     /// `guardednessOption`, i.e. `--guardedness`.
     ///
     /// Off by default in Agda 2.9.0 (`PragmaOptions.guardedness` is
-    /// `WithDefault<bool, false>`), and off here.  With it *off* the checker
-    /// demands structural descent and refuses to accept a block on guardedness
-    /// alone — the conservative direction — so a stale `false` cannot make the
-    /// checker accept anything it otherwise would not.
+    /// `WithDefault<bool, false>`).  With it *off* the checker demands
+    /// structural descent and refuses to accept a block on guardedness alone —
+    /// the conservative direction.
+    ///
+    /// # Why turning it on is [`Incompleteness::UnreadableOption`] and not a
+    /// # switch
+    ///
+    /// The *flag read* is wired: `guardednessOption` reaches exactly one place
+    /// upstream (`TermCheck.hs:255`, feeding `terminatesFilter`) and exactly
+    /// one here ([`super::termination::terminates_filter`]).  What is not
+    /// wired is `terSetTarget`.
+    ///
+    /// Upstream's `termFunction` (`TermCheck.hs:391–400`) computes a
+    /// [`Target`] from the definition — `TargetRecord` for a record,
+    /// `TargetDef d` when the type ends in `d`, `TargetOther` otherwise — and
+    /// runs the whole extraction under it.  This port never calls
+    /// [`TerM::set_target`](super::monad::TerM::set_target), so the target is
+    /// `TargetOther` for every definition, and the guardedness column is
+    /// wrong in **both** directions as a result:
+    ///
+    /// * `TermCheck.hs:956`: a call to a record type is guarding *unless we
+    ///   are termination-checking a record*.  With the target stuck at
+    ///   `TargetOther` this port always takes the guarding branch.
+    /// * `TermCheck.hs:1181`: a coinductive constructor is guarding when
+    ///   `targetElem` says its record is mutual with the target.
+    ///   [`TerM::target_elem`](super::monad::TerM::target_elem) is `false` for
+    ///   `TargetOther`, so this port never takes it.
+    /// * `TermCheck.hs:491–494`: a record definition contributes no calls
+    ///   unless the target *is* a record — so with `TargetOther`, no record's
+    ///   field telescope is ever extracted, and those calls are simply
+    ///   missing.
+    ///
+    /// Guardedness is the one input to the criterion that makes it **accept**
+    /// more: with it on, a decrease in the (0,0) corner alone is evidence of
+    /// termination, where otherwise the corner is skipped
+    /// (`terminationCounterexample` splits it off the diagonal).  So with the
+    /// flag off none of the three matters, and with it on all three do.
+    /// Accepting on a corner computed from a target we never set would be
+    /// accepting on evidence this port has not earned, so
+    /// [`TerminationPolicy::unreadable`] turns it into `CannotDecide` (exit
+    /// 86) instead.  Porting `terSetTarget` is what flips this row;
+    /// `guardedness_on_is_cannot_decide` is the test that will notice.
     pub use_guardedness: bool,
     /// `--without-K`.  See the type-level note.
     pub without_k: bool,
     /// `--sized-types`.  See the type-level note.
     pub sized_types: bool,
-    /// `optTerminationDepth`, i.e. `--termination-depth`.
+    /// `optTerminationDepth`, i.e. `--termination-depth=N`, which is
+    /// `CutOff (N - 1)`.
     ///
-    /// `--termination-depth` does not reach this crate either: `agda-driver`
-    /// has its own `CutOff` type in `interaction/options/types.rs` and nothing
-    /// connects the two.  Unlike the two above, a stale value here is *not* a
-    /// soundness problem — a smaller cut-off collapses more orders to
-    /// `Unknown`, i.e. rejects more — so this one is merely incomplete, and
-    /// [`DEFAULT_CUT_OFF`] is upstream's own default (`CutOff 2`).
+    /// Unlike the three above, a stale value here is *not* a soundness
+    /// problem — a smaller cut-off collapses more orders to `Unknown`, i.e.
+    /// rejects more — so it is merely incomplete.  [`DEFAULT_CUT_OFF`] is
+    /// upstream's own default (`CutOff 2`).
     pub cut_off: CutOff,
 }
 
 impl TerminationPolicy {
     /// Resolve the dialect-dependent knobs; the option-dependent ones take
     /// their Agda 2.9.0 defaults.
+    ///
+    /// Prefer [`TerminationPolicy::from_options`], which reads the options the
+    /// run was actually given.  This is kept for callers that have a dialect
+    /// and no state (the tests, and `positivity`'s sibling constructor).
     pub fn from_dialect(d: DialectPolicy) -> TerminationPolicy {
+        TerminationPolicy::from_options(d, PragmaOptions::default())
+    }
+
+    /// The policy for a dialect *and* the run's pragma options.
+    ///
+    /// Every field is a named option read, and the three that can change the
+    /// answer in the accepting direction go through
+    /// [`TerminationPolicy::unreadable`] rather than being obeyed; see the
+    /// field docs for which and why.
+    pub fn from_options(d: DialectPolicy, o: PragmaOptions) -> TerminationPolicy {
         TerminationPolicy {
-            enabled: true,
+            // `--termination-check` is `WithDefault 'True`; `NO_TERMINATION_CHECK`
+            // and `TERMINATING` narrow it per block through `with_check`.
+            enabled: o.termination_check,
             // `DialectPolicy::guardedness` is "is guardedness / musical
-            // coinduction checked at all", which Mikan switches off wholesale.
-            // `--guardedness` is off by default in both, so the conjunction is
-            // the right reading and is the conservative one.
-            use_guardedness: false && d.guardedness,
-            without_k: false,
-            sized_types: false,
-            cut_off: DEFAULT_CUT_OFF,
+            // coinduction checked at all", which Mikan switches off wholesale;
+            // a flag cannot re-enable what the dialect deleted, so the two
+            // conjoin.
+            use_guardedness: o.guardedness_option() && d.guardedness,
+            // `--cubical` and `--cubical-compatible` both imply `--without-K`
+            // upstream (`impliedPragmaOptions`), and `LHS.hs:1601` reads the
+            // disjunction, so the disjunction is what is asked here.
+            without_k: o.without_k_option() || o.cubical_compatible_option(),
+            sized_types: o.sized_types_option() && d.sized_types,
+            cut_off: o.termination_depth,
         }
     }
 
@@ -232,20 +298,35 @@ impl TerminationPolicy {
         self
     }
 
-    /// The options that are on, cannot be read here, and would change the
-    /// answer in the accepting direction.  Empty in the default configuration.
+    /// The options that are on, whose machinery is not ported, and which would
+    /// change the answer in the accepting direction.  Empty in the default
+    /// configuration.
+    ///
+    /// These are read now (they were not, before `TCState` carried
+    /// `PragmaOptions`), which is what lets this list be *accurate*: the
+    /// message names the upstream function that is missing rather than saying
+    /// the option could not be seen.
     fn unreadable(self) -> Vec<Incompleteness> {
         let mut v = Vec::new();
         if self.without_k {
             v.push(Incompleteness::UnreadableOption(
-                "--without-K masks non-data arguments (issue #1023); \
-                 TermCheck.hs's argumentMasksForPath is not ported",
+                "--without-K disregards arguments and results that are not of \
+                 data or record type (issue #1023); TermCheck.hs's \
+                 setResultMask and argumentMasksForPath are not ported",
             ));
         }
         if self.sized_types {
             v.push(Incompleteness::UnreadableOption(
                 "--sized-types supplies the SIZELT bounds compareVarVar reads; \
-                 TypeChecking/SizedTypes.hs is not ported",
+                 TypeChecking/Monad/SizedTypes.hs is not ported",
+            ));
+        }
+        if self.use_guardedness {
+            v.push(Incompleteness::UnreadableOption(
+                "--guardedness lets the guardedness column alone prove \
+                 termination, and this port never calls terSetTarget, so that \
+                 column is computed with TargetOther for every definition \
+                 (TermCheck.hs:391-400, 956, 1181)",
             ));
         }
         v

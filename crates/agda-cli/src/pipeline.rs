@@ -405,10 +405,11 @@ pub fn run(inv: &Invocation) -> Outcome {
     // *after* the parse (it takes a parser to find it) and *before* anything
     // that could be affected by it.  See `crate::pragma` for why this had to
     // exist and what it is that the two option tables each decide.
-    let inv = &match file_options(inv, &module) {
+    let (inv, tc_options) = match file_options(inv, &module) {
         Ok(i) => i,
         Err(o) => return o,
     };
+    let inv = &inv;
 
     // ---- scope-check ------------------------------------------------------
     //
@@ -473,8 +474,18 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    typecheck(inv, file, &module, &checked)
+    typecheck(inv, file, &module, &checked, tc_options)
 }
+
+/// The pragma options as `agda-tc` reads them, when there is an `agda-tc`.
+///
+/// A type alias rather than a `#[cfg]` on the parameter, so that the threading
+/// through [`run`] is one shape in every build.
+#[cfg(feature = "typecheck")]
+pub type TcOptions = agda_tc::monad::PragmaOptions;
+/// See the other arm; without the type checker there is nothing to configure.
+#[cfg(not(feature = "typecheck"))]
+pub type TcOptions = ();
 
 /// An `import` whose module could not be loaded, turned into the verdict it
 /// deserves.
@@ -608,9 +619,15 @@ fn fatal_warnings(_inv: &Invocation, _parse: &[ParseWarn], c: &NoChecked) -> Opt
 /// two cover disjoint ground and neither implies the other; see `certifiable`
 /// for the sweep that measured what happens with only the first.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-fn typecheck(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> Outcome {
+fn typecheck(
+    inv: &Invocation,
+    file: &str,
+    m: &ParsedModule,
+    c: &Checked,
+    opts: TcOptions,
+) -> Outcome {
     use crate::typecheck::Verdict;
-    match crate::typecheck::check_cone(&c.imported, &c.info.decls) {
+    match crate::typecheck::check_cone(&c.imported, &c.info.decls, opts) {
         Verdict::Error {
             name,
             message,
@@ -649,12 +666,24 @@ fn typecheck(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> Out
 }
 
 #[cfg(all(feature = "scope", not(feature = "typecheck")))]
-fn typecheck(_inv: &Invocation, _file: &str, _m: &ParsedModule, _c: &Checked) -> Outcome {
+fn typecheck(
+    _inv: &Invocation,
+    _file: &str,
+    _m: &ParsedModule,
+    _c: &Checked,
+    _opts: TcOptions,
+) -> Outcome {
     Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
 }
 
 #[cfg(not(feature = "scope"))]
-fn typecheck(_inv: &Invocation, _file: &str, _m: &ParsedModule, c: &NoChecked) -> Outcome {
+fn typecheck(
+    _inv: &Invocation,
+    _file: &str,
+    _m: &ParsedModule,
+    c: &NoChecked,
+    _opts: TcOptions,
+) -> Outcome {
     match *c {}
 }
 
@@ -663,7 +692,10 @@ fn typecheck(_inv: &Invocation, _file: &str, _m: &ParsedModule, c: &NoChecked) -
 /// Returns the invocation the rest of the pipeline should use, or the outcome
 /// the pragma itself forces.  See [`crate::pragma`].
 #[cfg(all(feature = "parser", feature = "pragma-options"))]
-fn file_options(inv: &Invocation, m: &ParsedModule) -> Result<Invocation, Outcome> {
+fn file_options(
+    inv: &Invocation,
+    m: &ParsedModule,
+) -> Result<(Invocation, TcOptions), Outcome> {
     // Agda ignores an `OPTIONS` pragma that is not before the top-level
     // module, with a benign `UselessPragma` warning
     // (`test/Succeed/Issue1076.agda`).  So do we — but a `--safe` that nothing
@@ -683,19 +715,36 @@ fn file_options(inv: &Invocation, m: &ParsedModule) -> Result<Invocation, Outcom
         Ok(o) => o,
         Err(d) => return Err(Outcome::failed(d)),
     };
+    // The type checker's options are read out *unconditionally*, not only when
+    // the file has an `OPTIONS` pragma: every `.flags` file in `~/agda/test` is
+    // a command line with no pragma behind it, and `crate::pragma::read` folds
+    // both into one record.
+    let tc = tc_options(&opts);
     if opts.count == 0 {
-        return Ok(inv.clone());
+        return Ok((inv.clone(), tc));
     }
     let mut inv = inv.clone();
     inv.agda.pragma_options.safe = opts.safe;
     inv.agda.pragma_options.warn_to_error = opts.warn_to_error;
     inv.ragda.unhonoured.extend(opts.unhonoured);
-    Ok(inv)
+    inv.ragda.dropped_pragma_words.extend(opts.dropped);
+    Ok((inv, tc))
 }
 
+#[cfg(all(feature = "parser", feature = "pragma-options", feature = "typecheck"))]
+fn tc_options(o: &crate::pragma::FileOptions) -> TcOptions {
+    crate::typecheck::tc_pragma_options(&o.pragma_options)
+}
+
+#[cfg(all(feature = "parser", feature = "pragma-options", not(feature = "typecheck")))]
+fn tc_options(_o: &crate::pragma::FileOptions) -> TcOptions {}
+
 #[cfg(not(all(feature = "parser", feature = "pragma-options")))]
-fn file_options(inv: &Invocation, _m: &ParsedModule) -> Result<Invocation, Outcome> {
-    Ok(inv.clone())
+fn file_options(
+    inv: &Invocation,
+    _m: &ParsedModule,
+) -> Result<(Invocation, TcOptions), Outcome> {
+    Ok((inv.clone(), TcOptions::default()))
 }
 
 // The details name the module a reader should go and look at, and how to get
@@ -837,6 +886,27 @@ fn scope_check(
     // `crate::warnings` is what then makes them fatal.  Before both, an
     // in-file `--safe` had no effect whatsoever.
     sm.options.safe_mode = inv.agda.pragma_options.safe;
+    // `importPrimitives` (`ConcreteToAbstract.hs:1593`) builds its using-list
+    // from `optImportSorts`, `optProp` and `optTwoLevel`.
+    // `concrete_to_abstract::read_options_pragmas` already reads all three off
+    // the *file's* `{-# OPTIONS #-}` header; the *command line* had no path at
+    // all, so `ragda --prop X.agda` did not bring `Prop` into scope while
+    // `{-# OPTIONS --prop #-}` did.  The same three words, from
+    // `RagdaOptions::option_words`, in the order they were given.
+    for w in &inv.ragda.option_words {
+        match w.as_str() {
+            "--prop" => sm.options.prop = true,
+            "--no-prop" => sm.options.prop = false,
+            // `isTwoLevelEnabled` is `optTwoLevel || isJust optCubical`, and
+            // `--cubical` is `Effect::Unhonoured(Stage::ScopeCheck)` in
+            // `crate::options`, so a run that reaches here cannot have it.
+            "--two-level" => sm.options.two_level = true,
+            "--no-two-level" => sm.options.two_level = false,
+            "--import-sorts" => sm.options.import_sorts = true,
+            "--no-import-sorts" => sm.options.import_sorts = false,
+            _ => {}
+        }
+    }
     let result = scope_check_module(&mut sm, m);
     let unresolved = std::mem::take(&mut sm.unresolved_imports);
     let warnings = std::mem::take(&mut sm.warnings);
@@ -1716,23 +1786,35 @@ fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> 
     }
     // ---- pragmas -----------------------------------------------------------
     //
-    // `m.pragmas` is the `OPTIONS` pragmas *before* the header.  `crate::pragma`
-    // reads the flags it knows; the rest are dropped, and a dropped one leaves
-    // no trace in `unhonoured` for the test above to find.
-    // `Fail/UnknownWarning.agda` is `{-# OPTIONS -W ThisWarningIsYetUnknown #-}`
-    // and nothing else, and that is the whole distance between exit 42 and
-    // exit 0 for it.
+    // `m.pragmas` is the `OPTIONS` pragmas *before* the header.
     //
-    // Cost, measured over the `Succeed` cases the arm passes: four.  Kept
-    // anyway — an `OPTIONS` pragma is how a file asks for `--rewriting`,
-    // `--sized-types`, `--guardedness` and `--cubical`, and certifying a file
-    // whose request for one of those was dropped is certifying a different
-    // language than the one it was written in.
-    if !m.pragmas.is_empty() {
+    // This used to refuse **every** file with an `OPTIONS` pragma, on the
+    // stated grounds that "only the flags in `crate::pragma`'s table are acted
+    // on and the rest are dropped".  That was the right guard when nothing
+    // downstream could read an option; it is now too wide, and its reason is
+    // no longer true.  `crate::pragma::read` runs the whole pragma through
+    // `agda-driver`'s `parsePragmaOptions` and `checkPragmaOptions`, and the
+    // resulting record reaches `TCState::set_pragma_options`, so a flag in the
+    // table is genuinely acted on.  A flag that is *not* obeyed is recorded in
+    // `unhonoured` and caught by the check immediately above — which is a
+    // strictly sharper test than "has a pragma", because it catches the same
+    // flag on the command line too.
+    //
+    // What is left is the case that guard was really covering: a word that
+    // reached neither the record nor `unhonoured`, so nothing can tell it was
+    // asked for.  `crate::pragma::FileOptions::dropped` enumerates the three
+    // ways in, and `Fail/UnknownWarning.agda` — which is
+    // `{-# OPTIONS -W ThisWarningIsYetUnknown #-}` and nothing else — is one
+    // of them: `-W` is not a `--long` option, so `pragma::unhonoured` cannot
+    // see it, and that word is the whole distance between exit 42 and exit 0
+    // for that file.
+    if !inv.ragda.dropped_pragma_words.is_empty() {
         return Err(format!(
-            "the file has {} top-level OPTIONS pragma(s); only the flags in \
-             crate::pragma's table are acted on and the rest are dropped",
-            m.pragmas.len()
+            "{} word(s) of this file's OPTIONS pragma(s) reached neither the \
+             option record nor the unhonoured list, so nothing acted on them \
+             and nothing can report them: {}",
+            inv.ragda.dropped_pragma_words.len(),
+            inv.ragda.dropped_pragma_words.join(" ")
         ));
     }
 
