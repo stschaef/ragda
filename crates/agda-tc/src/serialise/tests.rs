@@ -1645,8 +1645,25 @@ fn a_compiled_case_tree_round_trips_with_its_branches_in_order() {
             body,
         })
     };
-    // A split with two constructor branches and a catch-all: enough that a
-    // decoder which mixed up the fixed child order would be caught.
+    // **All four kinds of branch at once**, because the children of a `Case`
+    // are written in one fixed order — constructor branches, then the eta
+    // branch, then literal branches, then the catch-all — with no per-child
+    // tag, and the decoder rebuilds them by counting.  A test with only
+    // constructor branches and a catch-all would not notice a decoder that had
+    // the middle two the wrong way round.  Each branch has a *distinct* body,
+    // so a swap is visible rather than merely possible.
+    let eta_con = a_con_head(&mut fx, "mk", 4);
+    let lit_a = fx.t.intern_literal(Literal::LitNat(7.into()));
+    let lit_b = fx.t.intern_literal(Literal::LitNat(9.into()));
+    let (qe, ql1, ql2) = (fx.q("e", 5), fx.q("l1", 6), fx.q("l2", 7));
+    let be = fx.def_term(qe, &[]);
+    let bl1 = fx.def_term(ql1, &[]);
+    let bl2 = fx.def_term(ql2, &[]);
+    let (pe, pl1, pl2) = (
+        fx.t.promote(be).get(),
+        fx.t.promote(bl1).get(),
+        fx.t.promote(bl2).get(),
+    );
     let tree = CompiledClauses::Case(
         agda_syntax::common::Arg::new(default_arg_info(), 0),
         Box::new(Case {
@@ -1655,8 +1672,8 @@ fn a_compiled_case_tree_round_trips_with_its_branches_in_order() {
                 (zero, WithArity::new(0, done(p0))),
                 (suc, WithArity::new(1, done(p1))),
             ]),
-            eta_branch: None,
-            lit_branches: Box::new([]),
+            eta_branch: Some(Box::new((eta_con, WithArity::new(2, done(pe))))),
+            lit_branches: Box::new([(lit_a, done(pl1)), (lit_b, done(pl2))]),
             catchall_branch: Some(Box::new(done(pc))),
             fall_through: Some(true),
             lazy_match: false,
