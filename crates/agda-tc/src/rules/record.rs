@@ -30,17 +30,38 @@
 //!   so a record whose body interleaves declarations with fields is reported,
 //!   not guessed at.  Declarations *after* the last field are handed to the
 //!   caller's `check_decl` callback, exactly as upstream's `checkProjs`
-//!   fall-through hands them to `checkDecl`.
+//!   fall-through hands them to `checkDecl` — but **not in upstream's
+//!   context**.  Upstream runs `checkProjs` inside `modifyContextInfo … $
+//!   addRecordVar $ withCurrentModule m`, so a declaration after the last
+//!   field is checked with the record's parameters hidden, the record variable
+//!   bound, and `m` as the current module; here it is checked in the plain
+//!   parameter context with the enclosing module still current.  The four
+//!   rules' `size Γ == length (freeVarsToApply name)` guard is what stops that
+//!   from becoming a wrong accept — see `rules::decl::check_section` — and it
+//!   is vacuous exactly when both sides are zero, which is `record R : Set
+//!   where record S …` (`test/Succeed/Issue502`): `R` binds nothing that `S`
+//!   could mention, so the two contexts agree.
 //! * **Generalized parameters**, as in [`super::data`].
 //! * **A field with non-default cohesion.**  Upstream rewrites the projection's
 //!   parameter telescope with `inverseApplyCohesion`; that rewrite is not
 //!   ported, and guessing would be a wrong accept.
-//! * ~~**The record module and its section.**~~  `addSection
-//!   (qnameToMName name)` now runs at the head of [`check_rec_def`], through
-//!   [`crate::rules::decl::add_section_for`].  It has to: a field's and the
-//!   constructor's `QName` live in the *record module*, so without a section
-//!   for it `freeVarsToApply` finds none and a use of one from inside an
-//!   enclosing parameterised module gets none of its parameters.
+//! * ~~**The record module and its section.**~~  `addSection (qnameToMName
+//!   name)` runs in [`check_rec_body`], between `checkDataSort` and
+//!   `checkRecordProjections`, where upstream's does.  It has to exist at all
+//!   because a field's and the constructor's `QName` live in the *record
+//!   module*: without a section for it `freeVarsToApply` finds none and a use
+//!   of one from inside an enclosing parameterised module gets none of its
+//!   parameters.
+//!
+//!   Its telescope is `hideOrKeepInstance Γ ++ hideAndRelParams recPars ++
+//!   (r : R Γ recPars)` — [`record_module_telescope`] — and **that full length
+//!   is load-bearing**.  It used to be just `Γ`, which reads correctly
+//!   everywhere that looks at a *prefix* of a section but is short by
+//!   `recPars + 1` for a `module M' = R …`, which reads the whole of it:
+//!   `checkModuleArity` called it a `ModuleArityMismatch` and
+//!   `rules::decl::refuse_short_record_section` existed to turn that wrong
+//!   rejection into an honest `NotImplemented`.  With the telescope right,
+//!   that guard no longer fires and `open R r` works.
 //!
 //! # A record inside a parameterised module
 //!
@@ -191,42 +212,39 @@ fn check_rec_def_go(
         }
     }
 
-    // `addSection (qnameToMName name)`: the *record module*, which is where
-    // every field's and the constructor's `QName` lives.  Its telescope is the
-    // current context, i.e. the enclosing module's parameters; the record's
-    // own parameters are not bound yet.
+    // `let m = qnameToMName name`: the *record module*, which is where every
+    // field's `QName` — and, when the user wrote no `constructor` clause, the
+    // constructor's — lives.
     //
-    // The fields' and the constructor's own module names go in too.  That was
-    // a *work-around* for the deviation described at the head of
-    // `Rules/Data.hs`'s `checkDataDef` — the scope checker built the record
-    // module with `fresh_qmodule` rather than `qnameToMName`, so the two were
-    // equal to a reader and unequal to `NameId` — and that is now fixed in
-    // `concrete_to_abstract::check_data_or_rec_sig`.  What is left is a cheap
-    // assertion: a field's module *is* `m`, and `add_section` is idempotent on
-    // identical content.  (The constructor of a record with a user-written
-    // `constructor` clause lives in the parent module, whose section is the
-    // same `Γ` we are standing in, so that one is idempotent too.)
+    // **Its section is not added here.**  `checkRecDef` records it as
+    // `Γ ++ recPars ++ (r : R Γ recPars)`, from inside `modifyContextInfo
+    // (hideOrKeepInstance . maybeErase) $ addRecordVar`, so it cannot be
+    // written until `recPars` is bound and `rect` is built; see
+    // [`record_module_telescope`] and its one call site in [`check_rec_body`],
+    // which is where upstream's `addSection m` is too (after `checkDataSort`,
+    // before `checkRecordProjections`).
     //
-    // **This telescope is short of upstream's.**  `checkRecDef` records
-    // `Γ ++ recPars ++ (r : R Γ recPars)`, all hidden, from inside
-    // `addRecordVar`; this records `Γ`.  Nothing that reads a *prefix* of a
-    // section notices, but a module application reads the whole of it — see
-    // `rules::decl::refuse_short_record_section`, which refuses rather than
-    // reporting a `ModuleArityMismatch` that is not the user's fault.
-    {
-        let m = name
-            .module_name
-            .clone()
-            .qualify_m(a::name::ModuleName::from_list(vec![name.name.clone()]));
-        crate::rules::decl::add_section_for(tc, m)?;
-        for f in &fields {
-            crate::rules::decl::add_section_for(tc, f.name.module_name.clone())?;
-        }
-        let con = match &directives.constructor {
-            a::RecordConName::NamedRecCon(c) | a::RecordConName::FreshRecCon(c) => c,
-        };
-        crate::rules::decl::add_section_for(tc, con.module_name.clone())?;
-    }
+    // The separate `add_section_for` calls this used to make for each field's
+    // module and for the constructor's are **gone**, and their absence is the
+    // second half of the fix.  They were a work-around for the deviation at
+    // the head of `Rules/Data.hs`'s `checkDataDef` — the scope checker built
+    // the record module with `fresh_qmodule` rather than `qnameToMName`, so
+    // the two were equal to a reader and unequal to `NameId` — and
+    // `concrete_to_abstract::check_data_or_rec_sig` has used `to_mname()`
+    // since, which makes a field's module `m` outright.
+    //
+    // Leaving them in was no longer idempotent once `m`'s section grew.  A
+    // record nested in *another record's* body (`test/Succeed/Issue502`) has
+    // its generated constructor in the **enclosing** record's module, and that
+    // module's section is now `Γ ++ recPars ++ (r : R …)` rather than the
+    // bare context this loop would have re-added — so `addSection`'s
+    // "overwriting existing section" arm fired and the file died on an
+    // `__IMPOSSIBLE__`.  Upstream makes exactly one `addSection` call here and
+    // so does this now.
+    let m = name
+        .module_name
+        .clone()
+        .qualify_m(a::name::ModuleName::from_list(vec![name.name.clone()]));
 
     let Some(did) = tc.st.def_id(qid) else {
         return term::no_such_def(tc, name);
@@ -284,6 +302,7 @@ fn check_rec_def_go(
                 qid,
                 i,
                 name,
+                &m,
                 uc,
                 force_eta,
                 directives,
@@ -324,6 +343,7 @@ fn check_rec_body(
     qid: QNameId,
     i: &DefInfo,
     name: &a::name::QName,
+    m: &a::name::ModuleName,
     uc: UniverseCheck,
     force_eta: ForceRecordEta,
     directives: &a::RecordDirectives,
@@ -484,9 +504,33 @@ fn check_rec_body(
     // `checkDataSort name s`
     check_data_sort(tc, name, s)?;
 
-    // The projections.  `tel'` is the parameters (hidden) plus the record
-    // variable, so it is built here rather than in `checkRecordProjections`.
-    check_record_projections(tc, name, qid, con_head, gamma, &telh, rect, &ftel, fields)?;
+    // ```haskell
+    // modifyContextInfo (hideOrKeepInstance . maybeErase) $ addRecordVar $ do
+    //   … ; addSection m
+    // ```
+    //
+    // and then, for the projections,
+    //
+    // ```haskell
+    // modifyContextInfo (hideOrKeepInstance . maybeErase) $ do
+    //   params <- getContext
+    //   addRecordVar $ withCurrentModule m $ do
+    //     tel' <- do r <- cxLookup 0 <$> getContext
+    //                return $ contextToTel $ CxExtend r params
+    //     checkRecordProjections m name hasNamedCon con tel' ftel fields
+    // ```
+    //
+    // One telescope, read twice: upstream's second `modifyContextInfo …
+    // addRecordVar` rebuilds exactly the context the first one sectioned.  So
+    // it is built once here and both the section and the projections' `tel'`
+    // are that value, which is also the assertion that the two agree — a
+    // projection's type and the section a module application reads it through
+    // *have* to have the same prefix, or `copyDef`'s `piApply` eats a field.
+    let sec_tel = record_module_telescope(tc, gamma, &telh, rect);
+    crate::monad::signature::add_section(tc, m, sec_tel.clone())?;
+
+    // The projections.
+    check_record_projections(tc, name, qid, con_head, &sec_tel, rect, &ftel, fields)?;
 
     for d in trailing {
         check_decl(tc, d)?;
@@ -665,16 +709,82 @@ fn check_field_telescope(
 }
 
 /* -------------------------------------------------------------------------- */
+/* The record module's telescope                                              */
+/* -------------------------------------------------------------------------- */
+
+/// The context `checkRecDef` sections the record module with, and the `tel'`
+/// it hands `checkRecordProjections`:
+///
+/// ```text
+/// hideOrKeepInstance Γ ++ hideAndRelParams recPars ++ (r : R Γ recPars)
+/// ```
+///
+/// Upstream reaches it twice, as the *context*, through `modifyContextInfo
+/// (hideOrKeepInstance . maybeErase) $ addRecordVar`; this port never binds
+/// the record variable in the context (nothing here needs to look it up by
+/// name), so the telescope is built directly.
+///
+/// # Why the two readings have to be one value
+///
+/// `moduleParamsToApply` splits the section at `getModuleFreeVars`, and
+/// `copyDef` applies the *projection's type* to `argsToUse = size (section of
+/// the record module)` arguments.  If the section were one entry shorter than
+/// the projection's leading `Pi`s — which is what this port recorded until
+/// this function existed — `piApply` would consume a field's binder as if it
+/// were a parameter and the copy would be a well-typed definition of the
+/// wrong thing.  Building both from one telescope is the cheapest way to say
+/// they agree.
+///
+/// `maybeErase` is `--erase-record-parameters`, which is off by default and
+/// whose pragma options are not threaded into `TCState`; leaving quantities
+/// alone can only make a *use* of a parameter more demanding.
+fn record_module_telescope(
+    tc: &mut Tc<'_>,
+    gamma: &Telescope,
+    telh: &Telescope,
+    rect: Type,
+) -> Telescope {
+    // `Γ` is hidden here even though `addConstant` leaves it visible on the
+    // record *type*: a section is a context, and this context went through
+    // `hideOrKeepInstance`.  That is upstream's issue #1759 — "setting all
+    // parameters hidden in the record section telescope changes the
+    // semantics" — resolved in favour of hiding them.
+    let mut tel = crate::rules::data::hide_or_keep_instance_tele(tc, gamma);
+    tel.entries.extend(telh.entries.iter().copied());
+    // The record variable "self".  Upstream inserts it with `Origin
+    // RecordSelf` and the record's inferred relevance; the relevance only
+    // matters for `--irrelevant-projections`, which is not ported, so the
+    // default is used.  It is added *after* `modifyContextInfo`, so unlike the
+    // parameters it stays visible — which is why `open R r` takes `r`
+    // positionally.
+    let self_info = {
+        let mut info = common::default_arg_info();
+        info.origin = common::Origin::RecordSelf;
+        info
+    };
+    let dom = term::mk_dom(tc, &self_info, rect);
+    tel.entries.push(TeleEntry {
+        name: agda_utils::intern("r"),
+        dom,
+    });
+    tel
+}
+
+/* -------------------------------------------------------------------------- */
 /* checkRecordProjections                                                     */
 /* -------------------------------------------------------------------------- */
 
 /// `checkRecordProjections m r hasNamedCon con tel ftel fs`, minus the clause.
 ///
-/// Registers one `Defn::Function` per field with
+/// `tel` is [`record_module_telescope`]'s value — the enclosing module's
+/// parameters and the record's own, both hidden, then the record variable —
+/// so the projection's type is
 ///
 /// ```text
-/// finalt = {Δ} (r : R Δ) -> t[previous fields := their projections of r]
+/// finalt = {Γ} {Δ} (r : R Γ Δ) -> t[previous fields := their projections of r]
 /// ```
+///
+/// and its leading `Pi`s are the record module's section, entry for entry.
 ///
 /// See the module header for why the defining clause is not built.
 #[allow(clippy::too_many_arguments)]
@@ -683,34 +793,17 @@ fn check_record_projections(
     r_name: &a::name::QName,
     r: QNameId,
     _con: crate::syntax_internal::ConHeadId,
-    gamma: &Telescope,
-    telh: &Telescope,
+    tel: &Telescope,
     rect: Type,
     ftel: &Telescope,
     fields: &[FieldSig<'_>],
 ) -> TCM<()> {
-    // `tel` = the (hidden) parameters plus the record variable "self".
-    // Upstream inserts it with `Origin RecordSelf` and the record's inferred
-    // relevance; the relevance only matters for `--irrelevant-projections`,
-    // which is not ported, so the default is used.
-    let self_info = {
-        let mut info = common::default_arg_info();
-        info.origin = common::Origin::RecordSelf;
-        info
-    };
-    let self_name = agda_utils::intern("r");
-    let self_dom = term::mk_dom(tc, &self_info, rect);
-    let mut tel = telh.clone();
-    tel.entries.push(TeleEntry {
-        name: self_name,
-        dom: self_dom,
-    });
-
     // `projIndex = size tel`, plus `Abstract Projection`'s `size tel + projIndex
-    // p` for the enclosing module's parameters.  `projIndex` is how many
-    // arguments a projection takes before the record value, and the module
-    // parameters are among them.
-    let n_tel = tel.len() as u32 + gamma.len() as u32;
+    // p` for the enclosing module's parameters — which are already in `tel`,
+    // so this is `size tel` again.  `projIndex` is how many arguments a
+    // projection takes before the record value, and the module parameters are
+    // among them.
+    let n_tel = tel.len() as u32;
     // `vs`: the projections of the record variable, innermost first.
     let mut vs: Vec<crate::syntax_internal::TermId> = Vec::new();
 
@@ -735,21 +828,18 @@ fn check_record_projections(
             let rho = crate::substitute::parallel_s(&mut tc.st.terms, &vs);
             crate::substitute::apply_subst_type(&mut tc.st.terms, Tier::Scratch, rho, t1)
         };
-        // `finalt = telePi tel t''`, then `addConstant`'s `abstract tel'`.
+        // `finalt = telePi tel t''`, which *is* `addConstant`'s `abstract
+        // tel'` as well: upstream runs `checkRecordProjections` inside the
+        // context `tel` describes, so its `abstract` re-quantifies over the
+        // enclosing Γ that `tel` already carries here.
         //
         // A projection is a `Function` whose `funProjection` is a `Projection`
         // with `projIndex = n > 0`, so `addConstant` takes the `fallback`
-        // branch of its second arm — `fmap hideOrKeepInstance tel` — and the
-        // enclosing module's parameters go in front, hidden.  (The `n == 0`
+        // branch of its second arm — `fmap hideOrKeepInstance tel` — which is
+        // what [`record_module_telescope`] applied to Γ.  (The `n == 0`
         // branch, which keeps the *last* binder's hiding, cannot be reached:
-        // `index` below is `size telh + 1 + size Γ`, which is at least 1.)
-        let finalt = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel, t2);
-        let finalt = if gamma.is_empty() {
-            finalt
-        } else {
-            let g = crate::rules::data::hide_or_keep_instance_tele(tc, gamma);
-            crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &g, finalt)
-        };
+        // `n_tel` is at least 1, the record variable.)
+        let finalt = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, tel, t2);
         let finalt = tc.st.terms.promote_ty(finalt);
 
         // The projection's own name lives in the record's module.
@@ -808,4 +898,345 @@ fn empty_function_data() -> FunctionData {
 fn _doc_links(_: Blocker, _: Term, _: Option<crate::syntax_internal::SortId>) {
     let _ = dom_sort_of as fn(&mut Tc<'_>, crate::syntax_internal::DomId) -> _;
     let _ = add_context_tele_anon::<()> as fn(&mut Tc<'_>, &[TeleEntry], fn(&mut Tc<'_>)) -> ();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// The record module's section, and what a *module application* at it does.
+///
+/// # Why every fixture comes in a pair, and what cannot be paired
+///
+/// A section of the wrong length does not fail loudly.  `copyDef` applies the
+/// projection's type to `argsToUse = size (section of the record module)`
+/// arguments, so one entry too few leaves behind a `Pi` the copy should not
+/// have, and one entry too many consumes a *field's* binder.  Both outcomes
+/// are well-typed definitions of something else.  So each fixture below is
+/// accompanied by the neighbouring one that must be rejected, and every
+/// verdict — including the error *name* — was taken from `agda` 2.9.0 run on
+/// the same source.
+///
+/// What is **not** here is a use of a copied field, `P.un`.  A copy of a field
+/// is still a field to the scope checker, so it elaborates as `A.Proj`, and
+/// `Rules/Application.hs`'s `checkProjApp` is not ported at all — see
+/// [`crate::rules::application`]'s `A.Expr::Proj` arm.  The field is therefore
+/// pinned through the *signature* instead, in
+/// `the_copies_of_two_fields_keep_their_own_types`: the copy's recorded type
+/// is exactly what a use of it will be checked against once that arm exists.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monad::base::{ModuleId, TypeError};
+    use crate::monad::state::TCState;
+    use crate::syntax_internal::QNameId;
+
+    /// Parse, scope-check and run the real [`crate::rules::decl::check_decls`],
+    /// as `rules::decl`'s own tests do: a record module's section is written
+    /// by this file and read by `Rules/Decl.hs`, so only the whole pipeline
+    /// can tell whether the two agree.
+    fn run(src: &str) -> (TCState, Option<TCErr>) {
+        let decls = crate::rules::tests::front_end(src).expect("parses and scope-checks");
+        let mut st = TCState::new();
+        // A Rust test thread gets 2 MiB of stack; see `rules::tests::check_source`.
+        st.set_depth_limit(512);
+        let e = {
+            let mut tc = Tc::new(&mut st);
+            crate::rules::decl::check_decls(&mut tc, &decls).err()
+        };
+        (st, e)
+    }
+
+    #[track_caller]
+    fn accepts(src: &str) -> TCState {
+        let (st, e) = run(src);
+        assert!(e.is_none(), "expected acceptance, got {e:?}");
+        st
+    }
+
+    #[track_caller]
+    fn rejects(src: &str) -> TCErr {
+        let (_st, e) = run(src);
+        e.unwrap_or_else(|| panic!("WRONG ACCEPT"))
+    }
+
+    /// The signature entry spelled `name`.  The copies a module application
+    /// creates are not in the abstract syntax, so they are found by spelling.
+    fn find_q(st: &TCState, name: &str) -> Option<QNameId> {
+        st.definitions()
+            .map(|d| d.name)
+            .find(|q| st.terms.qname(*q).to_string() == name)
+    }
+
+    /// `qnameToMName` of the name spelled `name`: the record module of a
+    /// record, which is where its fields live.
+    #[track_caller]
+    fn record_module(st: &mut TCState, name: &str) -> ModuleId {
+        let q = find_q(st, name).unwrap_or_else(|| panic!("no definition named {name}"));
+        let q = st.terms.qname(q).clone();
+        let m = q
+            .module_name
+            .clone()
+            .qualify_m(a::name::ModuleName::from_list(vec![q.name.clone()]));
+        st.side.intern_module(m)
+    }
+
+    /// The module the name spelled `name` lives in — the only handle on the
+    /// module a `module P = …` created, since `P` itself has no signature
+    /// entry.
+    #[track_caller]
+    fn module_of(st: &mut TCState, name: &str) -> ModuleId {
+        let q = find_q(st, name).unwrap_or_else(|| panic!("no definition named {name}"));
+        let m = st.terms.qname(q).module_name.clone();
+        st.side.intern_module(m)
+    }
+
+    const TWO: &str = "module M where\npostulate Ty : Set\npostulate Ty2 : Set\n";
+
+    /* ---------------------------------------------------------------- */
+    /* The section itself                                               */
+    /* ---------------------------------------------------------------- */
+
+    /// `addSection (qnameToMName R)` records `Γ ++ recPars ++ (r : R Γ
+    /// recPars)`, not `Γ`.
+    ///
+    /// The count is the whole of the fix: `rules::decl`'s
+    /// `refuse_short_record_section` compares it against `recTel.len() -
+    /// recFields.len() + 1` and used to find it one short, which is why every
+    /// module application at a record module was refused.
+    #[test]
+    fn the_record_module_s_section_is_its_parameters_and_the_record_value() {
+        let mut st = accepts(&format!(
+            "{TWO}\
+             record R (A : Set) (B : Set) : Set where\n\
+            \u{20}\u{20}field un : A\n"
+        ));
+        let m = record_module(&mut st, "M.R");
+        assert_eq!(
+            st.section_size(m),
+            3,
+            "two parameters and the record value"
+        );
+    }
+
+    /// …and the enclosing module's parameters are in it too, because a section
+    /// is the *context*, which is cumulative.
+    #[test]
+    fn a_record_module_inside_a_section_inherits_its_parameters() {
+        let mut st = accepts(&format!(
+            "{TWO}\
+             module P (X : Set) where\n\
+            \u{20}\u{20}record R (A : Set) : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}field un : A\n"
+        ));
+        let p = module_of(&mut st, "M.P.R");
+        assert_eq!(st.section_size(p), 1, "P's own parameter");
+        let m = record_module(&mut st, "M.P.R");
+        assert_eq!(st.section_size(m), 3, "X, A, and the record value");
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Applying it                                                      */
+    /* ---------------------------------------------------------------- */
+
+    /// `module P = R r`: the record's parameter is *solved* from the type of
+    /// the record value, which can only happen if the section ends in
+    /// `(r : R A)`.  `agda` 2.9.0 accepts this and rejects the companion below.
+    #[test]
+    fn a_record_module_is_applied_to_a_value_of_the_record_type() {
+        accepts(&format!(
+            "{TWO}\
+             record R (A : Set) : Set where\n\
+            \u{20}\u{20}field un : A\n\
+             postulate rTy : R Ty\n\
+             module P = R rTy\n"
+        ));
+    }
+
+    /// The negative half: with `A` already fixed the record value is checked
+    /// against `R Ty`, so a value of `R Ty2` is a type error.  `agda` 2.9.0
+    /// reports `[UnequalTerms]`.
+    #[test]
+    fn a_record_module_application_checks_the_record_value_s_type() {
+        let e = rejects(&format!(
+            "{TWO}\
+             record R (A : Set) : Set where\n\
+            \u{20}\u{20}field un : A\n\
+             postulate rTy2 : R Ty2\n\
+             module P = R {{Ty}} rTy2\n"
+        ));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// The record's parameters are **hidden** in the section even though they
+    /// are visible on the record type — `modifyContextInfo hideOrKeepInstance`,
+    /// upstream's issue #1759.
+    ///
+    /// So `R Ty rTy` is *not* the way to write it: `checkModuleArity`'s
+    /// `(NotHidden, Hidden, _) -> bad` fires on the visible `Ty`, and `agda`
+    /// 2.9.0 reports `[ModuleArityMismatch]`.  `R rTy` — the test above — is
+    /// the accepted spelling of the same application, so the two together say
+    /// the hiding is right and not merely present.
+    #[test]
+    fn a_record_module_s_parameters_are_hidden_in_its_section() {
+        let e = rejects(&format!(
+            "{TWO}\
+             record R (A : Set) : Set where\n\
+            \u{20}\u{20}field un : A\n\
+             postulate rTy : R Ty\n\
+             module P = R Ty rTy\n"
+        ));
+        assert!(
+            matches!(&e, TCErr::TypeError(d) if matches!(d.kind, TypeError::ModuleArityMismatch(_))),
+            "got {e:?}"
+        );
+    }
+
+    /// One argument past the record value is an arity mismatch, which pins the
+    /// section's length from *above*: a longer section would swallow it.
+    #[test]
+    fn too_many_arguments_to_a_record_module_is_an_arity_mismatch() {
+        let e = rejects(&format!(
+            "{TWO}\
+             record R (A : Set) : Set where\n\
+            \u{20}\u{20}field un : A\n\
+             postulate rTy : R Ty\n\
+             module P = R {{Ty}} rTy rTy\n"
+        ));
+        assert!(
+            matches!(&e, TCErr::TypeError(d) if matches!(d.kind, TypeError::ModuleArityMismatch(_))),
+            "got {e:?}"
+        );
+    }
+
+    /// A record module may be applied to *nothing*: `etaTel` is then the whole
+    /// telescope and the copy keeps both the parameter and the record value.
+    /// `agda` 2.9.0 accepts it.
+    #[test]
+    fn a_record_module_may_be_left_unapplied() {
+        let mut st = accepts(&format!(
+            "{TWO}\
+             record R (A : Set) : Set where\n\
+            \u{20}\u{20}field un : A\n\
+             module P = R\n"
+        ));
+        let p = module_of(&mut st, "M.P.un");
+        assert_eq!(
+            st.section_size(p),
+            2,
+            "nothing was consumed, so the copy's section is the original's"
+        );
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* The copies                                                       */
+    /* ---------------------------------------------------------------- */
+
+    /// **The field test.**  `module P = R r` saturates the record module, so
+    /// each copied projection's type is a field's type with no binders left —
+    /// and it is *that* field's type.
+    ///
+    /// Three ways this can go wrong, all silent, all excluded here:
+    ///
+    /// * a section one entry short leaves `(r : R Ty) →` in front of the copy,
+    ///   which is not a `Def` at all and fails the match below;
+    /// * a section one entry long consumes `fst`'s binder, so `piApply` either
+    ///   runs off the end or answers with the wrong field;
+    /// * the two fields swapped, which the `Ty`/`Ty2` asymmetry catches.
+    ///
+    /// Checked against `agda` 2.9.0, where `P.fst : Ty` and `P.snd : Ty2`.
+    ///
+    /// # The `instantiate` is not cosmetic
+    ///
+    /// `A` is hidden in the section, so `checkArguments_` invents a meta for
+    /// it and `rTy : R Ty` solves it.  Upstream then runs `args <-
+    /// instantiateFull $ vs ++ ts` before `applySection`, so the copy's stored
+    /// type is `Ty`; `check_section_application` does not, so it is a solved
+    /// `MetaV` here.  That is a (harmless, reducer-transparent) deviation in
+    /// `rules::decl`, not in this file — noting it rather than routing around
+    /// it silently.
+    #[test]
+    fn the_copies_of_two_fields_keep_their_own_types() {
+        let mut st = accepts(&format!(
+            "{TWO}\
+             record R (A : Set) : Set where\n\
+            \u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}fst : A\n\
+            \u{20}\u{20}\u{20}\u{20}snd : Ty2\n\
+             postulate rTy : R Ty\n\
+             module P = R rTy\n"
+        ));
+        for (copy, want) in [("M.P.fst", "M.Ty"), ("M.P.snd", "M.Ty2")] {
+            let q = find_q(&st, copy).unwrap_or_else(|| panic!("no signature entry for {copy}"));
+            let d = st.def_id(q).expect("the copy has a definition");
+            let t = st.definition(d).expect("the copy has a definition").ty.get();
+            let v = {
+                let mut tc = Tc::new(&mut st);
+                crate::reduce::instantiate(&mut tc, t.term).expect("the meta is solved")
+            };
+            match st.terms.term(v) {
+                Term::Def(f, es) => {
+                    assert_eq!(
+                        st.terms.qname(f).to_string(),
+                        want,
+                        "{copy} has the wrong field's type"
+                    );
+                    assert!(es.is_empty(), "{copy} is applied to something");
+                }
+                other => panic!("{copy} should be the bare type {want}, got {other:?}"),
+            }
+        }
+    }
+
+    /// A record module produced by *copying* one can be applied again.
+    ///
+    /// This is `copySec`'s path: the new section is the old one truncated by
+    /// `argsToUse`, so it is long enough only if the original's was.
+    /// `test/Succeed/Issue1954b` and `Issue8242` are this shape, and it is the
+    /// case `refuse_short_record_section`'s second recogniser exists for — a
+    /// copied record module's *name* has nothing to do with the record's.
+    #[test]
+    fn a_copied_record_module_can_be_applied_again() {
+        accepts(&format!(
+            "{TWO}\
+             module Q (A : Set) where\n\
+            \u{20}\u{20}record R : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}field un : A\n\
+             module P = Q Ty\n\
+             postulate r : P.R\n\
+             module P\u{2032} = P.R r\n"
+        ));
+    }
+
+    /// A record declared inside *another record's* body, which is where the
+    /// old per-field/per-constructor `add_section_for` loop became an
+    /// `__IMPOSSIBLE__`: `S`'s generated constructor lives in `M.R`, whose
+    /// section is no longer the bare context.  `test/Succeed/Issue502`, which
+    /// this is, and `agda` 2.9.0 accepts it.
+    #[test]
+    fn a_record_declared_inside_another_record_s_body_still_checks() {
+        accepts(
+            "module M where\n\
+             record R : Set where\n\
+            \u{20}\u{20}record S (A : Set) : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}f : A \u{2192} A\n",
+        );
+    }
+
+    /// …and the second application still checks its record value.  `agda`
+    /// 2.9.0 reports `[UnequalTerms]`.
+    #[test]
+    fn a_copied_record_module_still_checks_its_record_value() {
+        let e = rejects(&format!(
+            "{TWO}\
+             module Q (A : Set) where\n\
+            \u{20}\u{20}record R : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}field un : A\n\
+             module P = Q Ty\n\
+             postulate r2 : Q.R Ty2\n\
+             module P\u{2032} = P.R r2\n"
+        ));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
 }

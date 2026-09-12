@@ -1687,8 +1687,9 @@ fn check_module_arity(
     Ok(tel.len() - i)
 }
 
-/// Refuse to apply a **record module** while this port's record section is
-/// short, instead of reporting a rejection that is not the user's fault.
+/// Refuse to apply a **record module** whose section is shorter than the
+/// record's own projections need, instead of reporting a rejection that is not
+/// the user's fault.
 ///
 /// `Rules/Record.hs`'s `checkRecDef` records the record module's section as
 ///
@@ -1697,24 +1698,33 @@ fn check_module_arity(
 ///   addSection m
 /// ```
 ///
-/// — the *whole* of `Γ ++ recPars ++ (r : R Γ recPars)`, every entry hidden,
-/// because that is what a projection takes.  This port's
-/// [`crate::rules::record::check_rec_def`] calls `add_section_for` before the
-/// record's own parameters are bound and without `addRecordVar`, so the
-/// section it stores is `Γ` alone.
+/// — the *whole* of `Γ ++ recPars ++ (r : R Γ recPars)`, the parameters
+/// hidden, because that is what a projection takes.
 ///
-/// That is invisible everywhere else — [`get_module_free_vars`] only ever
-/// reads a *prefix* of the section, and the prefix is right — but a module
-/// application reads the **whole** telescope, so `open R r` (16 cases in
-/// `test/Succeed`, `Issue31` and `Issue279` among them) meets a telescope with
-/// the record value missing from it and [`check_module_arity`] calls it
-/// `ModuleArityMismatch`.
+/// # This no longer fires, and that is the point
 ///
-/// A wrong rejection carrying a real error name is worse than an honest exit
-/// 86: the scorecard cannot tell it from a correct one, and neither can a
-/// reader.  So this is a refusal, and **the fix belongs in `rules/record.rs`**
-/// — move the `add_section_for` for `qnameToMName name` inside the record's
-/// parameter telescope and the record variable, as `checkRecDef` does.
+/// It used to, on every `module M' = R …`: [`crate::rules::record`] called
+/// `add_section_for` before the record's own parameters were bound and without
+/// `addRecordVar`, so the section it stored was `Γ` alone.  That is invisible
+/// everywhere else — [`get_module_free_vars`] only ever reads a *prefix* of a
+/// section, and the prefix was right — but a module application reads the
+/// **whole** telescope, so `open R r` met a telescope with the record value
+/// missing from it and [`check_module_arity`] called it a
+/// `ModuleArityMismatch`.  A wrong rejection carrying a real error name is
+/// worse than an honest exit 86: the scorecard cannot tell it from a correct
+/// one, and neither can a reader.
+///
+/// `rules::record::record_module_telescope` now builds the section upstream's
+/// length, so `have >= want` for every record this build defines and the
+/// refusal is unreachable.  It stays as the **assertion** that says so: the
+/// failure it guards against is silent — `copyDef` applies a projection's type
+/// to `argsToUse` arguments, and a section one entry short leaves a `Pi`
+/// behind while one entry long consumes a *field's* binder, both of them
+/// well-typed definitions of something else — so the cheap check that the two
+/// numbers agree is worth keeping at the one place that can still be wrong: a
+/// record module reached through `copySec`, whose telescope is computed rather
+/// than built here.
+///
 /// # How a record module is recognised
 ///
 /// Two ways, because neither covers the other:
@@ -1833,8 +1843,11 @@ fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<
 ///   `instFinal` rewrite of the record's telescope *and* instance search to
 ///   find the record value, and instance search is not ported.  Guessing the
 ///   instance argument would be a wrong accept.
-/// * A **record module** whose section this port stores short — see
-///   [`refuse_short_record_section`].
+/// * ~~A **record module** whose section this port stores short.~~  It stores
+///   it at upstream's length now (`rules::record::record_module_telescope`),
+///   so a record module applies like any other; [`refuse_short_record_section`]
+///   stays as the assertion that the length is right rather than as a refusal
+///   that fires.
 /// * A copied name this build never defined ([`crate::monad::signature`]'s
 ///   `copy_def`): the original's declaration was refused by some other rule,
 ///   and a copy of nothing is a name with no definition.
