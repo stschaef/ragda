@@ -12,6 +12,63 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
+## The immediate goal, set by Steven 2026-09-11
+
+> "I think we benefit from first getting a full system working so we can
+> actually run most of the tests, and then we can also prioritize
+> performance."
+>
+> "immediate goal is to get a full wired up system that is capable of doing
+> pretty good on most of the tests"
+
+**A working end-to-end system outranks performance.** Performance work is
+deferred until a program can check end-to-end, even where the performance
+defect is well diagnosed and the fix is ready to write.
+
+This was a correction to how the work was being allocated: a performance
+agent was dispatched on a precisely-diagnosed quadratic and stopped minutes
+later, because optimising a pipeline that cannot yet accept a single valid
+program is the wrong order.
+
+### What "a full system" concretely means here
+
+`Succeed` is **0 / 2002** and that is structural, not incidental.
+`agda-cli/src/typecheck.rs` has **no success arm**: `Ok(())` out of
+`check_decls` returns `Verdict::Unsupported`, because three of the six
+post-passes `errorWarnings` covers do not run. The refusal is correct and
+must stay correct — an earlier success arm guarded on "nothing was skipped"
+silently accepted **64 `test/Fail` cases**, and was deleted rather than
+repaired.
+
+So the path to a working system is: make the missing post-passes run, then
+earn a success arm. In dependency order:
+
+1. **Termination** — `Termination/TermCheck.hs` is unported, so nothing
+   builds a call graph. **106 `Fail` goldens** name a termination error, and
+   `rules/def.rs` compensates for its absence with a guard that refuses any
+   function calling something unchecked — which is why `checkFunDef` is the
+   top blocker at **458 files** despite being fully ported.
+2. **Coverage** — ported, 5121 lines, and until recently had no caller.
+   **14 `Fail` goldens** name `[CoverageIssue]`.
+3. **The success arm itself** — and the 87 files that already check clean
+   and are refused only by its absence are the first target and the best
+   early signal.
+
+Everything else that moves files toward being *checkable* is on this path
+too: the vetted-`TypeError` table (331 files), parameterised modules (141),
+and the arena-handle audit, since that class of bug is pure over-rejection
+and one instance alone was rejecting every universe-polymorphic definition.
+
+### What is deferred, and stays diagnosed
+
+Nested-paren chains `f t (f t (…))` are superquadratic in time:
+`Issue1108-2` is 40.2 s against Agda's 0.22 s, memory fine at 111 MB vs
+140 MB. Cause: `parse_application` deep-clones its whole input on the first
+line, and the clone is retained **only** to populate two cold
+`OperatorError` variants — Θ(n²) node copies freed immediately, which is why
+memory stays flat. The fix needs the error to hold a shared handle or the
+parser not to consume its input. Ready to dispatch once the system works.
+
 ## The scorecard is the only progress metric
 
 Steven set this explicitly: report the **number of Agda test cases we pass**,
