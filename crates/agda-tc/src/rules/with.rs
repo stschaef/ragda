@@ -1607,7 +1607,7 @@ fn build_rhs(
                 // `(A.spineToLhs . permuteNamedDots) <.> buildWithClause . A.lhsToSpine`
                 let spine = a::pattern::clause_to_spine(c);
                 let built = build_with_clause(tc, bw, spine)?;
-                let built = permute_named_dots(built)?;
+                let built = permute_named_dots(tc, bw.with_sub, built)?;
                 cs.push(a::pattern::spine_to_clause(built));
             }
             let Some(cs) = agda_utils::List1::from_vec(cs) else {
@@ -1623,7 +1623,7 @@ fn build_rhs(
             let mut r = *r;
             let mut spats: Vec<a::ProblemEq> = stripped1.to_vec();
             spats.extend(r.stripped_pats.to_vec());
-            let spats = apply_subst_problem_eqs(spats)?;
+            let spats = apply_subst_problem_eqs(tc, bw.with_sub, spats)?;
             let inner = build_rhs(tc, bw, &[], r.rhs)?;
             r.stripped_pats = spats.into_boxed_slice();
             r.rhs = inner;
@@ -1635,8 +1635,12 @@ fn build_rhs(
 /// `permuteNamedDots`: the stripped patterns of a *nested* with-clause live in
 /// the context of the innermost parent clause, so they have to be moved across
 /// `withSub` when the recursion goes one level down.
-fn permute_named_dots(c: a::SpineClause) -> TCM<a::SpineClause> {
-    let spats = apply_subst_problem_eqs(c.stripped_pats.to_vec())?;
+fn permute_named_dots(
+    tc: &mut Tc<'_>,
+    rho: crate::syntax_internal::SubstId,
+    c: a::SpineClause,
+) -> TCM<a::SpineClause> {
+    let spats = apply_subst_problem_eqs(tc, rho, c.stripped_pats.to_vec())?;
     Ok(a::SpineClause {
         stripped_pats: spats.into_boxed_slice(),
         ..c
@@ -1645,31 +1649,38 @@ fn permute_named_dots(c: a::SpineClause) -> TCM<a::SpineClause> {
 
 /// `applySubst withSub` on a list of stripped patterns.
 ///
-/// # Why this refuses rather than substitutes
-///
 /// A stripped pattern is a `ProblemEq` whose term and domain are *internal*
-/// syntax, carried through the abstract syntax as opaque 4-byte handles.
-/// Substituting into one is straightforward, but the result would then have to
-/// be checked by `checkClauseLHS`'s `updateProblemEqs` and
-/// `recheckStrippedWithPattern` — and `recheckStrippedWithPattern` is
-/// `checkInternal`, which is **not ported**.  Accepting a stripped pattern
-/// without re-checking it is exactly the wrong accept Agda issue #2998 warns
-/// about: "in general this is not type-safe since the types of some variables
-/// in the constructor pattern may have changed".
+/// syntax, carried through the abstract syntax as opaque 4-byte handles, so the
+/// substitution is the ordinary one on a `Term` and a `Dom Type`; the abstract
+/// pattern has no de Bruijn indices in it and is left alone.  That is upstream's
+/// `applySubst rho (ProblemEq p v a) = ProblemEq p (applySubst rho v)
+/// (applySubst rho a)`.
 ///
-/// So a clause that carries one is refused, here and again in
-/// [`crate::rules::def`]'s `check_clause`.  The empty case — every with-clause
-/// whose left-hand side factors through the parent's without turning a
-/// constructor into a variable, without an `@`-pattern, and with no dot
-/// pattern in the parent — is the identity.
-fn apply_subst_problem_eqs(eqs: Vec<a::ProblemEq>) -> TCM<Vec<a::ProblemEq>> {
+/// The result still has to be re-checked before it can be believed — with-
+/// abstraction can change the type of a variable, so a pattern that was well
+/// typed in the parent need not be in the with-clause.  That is Agda issue
+/// #2998, and the re-check is `recheckStrippedWithPattern`, i.e.
+/// [`crate::check_internal::check_internal`]; it happens in
+/// [`crate::rules::lhs::check_left_hand_side`], where upstream does it.  These
+/// handles are minted on the **scratch** tier, which is where the terms they
+/// came from live.
+fn apply_subst_problem_eqs(
+    tc: &mut Tc<'_>,
+    rho: crate::syntax_internal::SubstId,
+    eqs: Vec<a::ProblemEq>,
+) -> TCM<Vec<a::ProblemEq>> {
     if eqs.is_empty() {
         return Ok(eqs);
     }
-    Err(TCErr::NotImplemented(
-        "with-clause with inherited stripped patterns (Rules/LHS.hs \
-         recheckStrippedWithPattern needs checkInternal)",
-    ))
+    let mut out = Vec::with_capacity(eqs.len());
+    for e in eqs {
+        let v = TermId::from_abstract(e.inst);
+        let d = crate::syntax_internal::DomId::from_abstract(e.ty);
+        let v2 = crate::substitute::apply_subst_term(&mut tc.st.terms, Tier::Scratch, rho, v);
+        let d2 = crate::substitute::apply_subst_dom(&mut tc.st.terms, Tier::Scratch, rho, d);
+        out.push(problem_eq(tc, e.in_pat, v2, d2));
+    }
+    Ok(out)
 }
 
 /* -------------------------------------------------------------------------- */
