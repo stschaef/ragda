@@ -453,6 +453,127 @@ fn to_abstract_old_name(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<QName> {
     })
 }
 
+/// `retrieveDataOrRecName`, as far as this port goes: the abstract name a
+/// `data`/`record` *definition* completes, and the [`Access`] its signature
+/// bound it with.
+///
+/// The access is what `bindModule p x m` needs at the two call sites, and it
+/// is the one thing [`to_abstract_old_name`] throws away — a `private data D :
+/// Set` whose data module was bound `PublicAccess` would leak `D`'s
+/// constructors out of the block it was declared in.
+///
+/// # `checkForModuleClash`, and why it had to come with the move
+///
+/// Upstream's last act before returning is `checkForModuleClash x`, and it is
+/// load-bearing *here* rather than at the signature: the data module is about
+/// to be created, so this is the point at which `data D` collides with an
+/// existing `module D`.
+///
+/// `~/agda/test/Fail/Issue260a` is `module D where` followed by `data D : Set
+/// where`, and `Issue260b` the same for a `record`; `agda` 2.9.0 reports
+/// `[ShadowedModule]` against the *definition* (`Issue260a.agda:5.6-7`, "when
+/// scope checking the declaration `data D where`"), which is exactly this
+/// call.  While the port created the data module at the signature, the clash
+/// was caught there instead; moving the creation without moving the check made
+/// **both files exit 0**, measured on the `Fail` sweep immediately after the
+/// move and before this call was added.
+///
+/// # `clashUnless`, and why it had to come too
+///
+/// `clashUnless x k ax` is `unless (anameKind ax == k) $ typeError $
+/// ClashingDefinition …` — the signature this definition claims to complete
+/// has to be a `data`/`record` signature and not something else of the same
+/// name.  It is the check `~/agda/test/Fail/Issue3892` is named after:
+///
+/// ```agda
+/// postulate Foo : Set
+/// data Foo where
+/// ```
+///
+/// `agda` 2.9.0 reports `[ClashingDefinition]` ("Multiple definitions of
+/// Foo").  This port used to reach exit 42 on it by accident — `module_of`
+/// asked for `Foo`'s module, a postulate has none, and the `[NoSuchModule]`
+/// that came back is not the golden's error and never scored — and once the
+/// module lookup went away the file fell through to a `GenericError` at exit
+/// 86.  Porting the real check is the only way the range and the tag are both
+/// upstream's.
+///
+/// # `clashIfModuleAlreadyDefinedInCurrentModule`, and why the *order* matters
+///
+/// "If a (data/record) module with the given name is already present in the
+/// current module, we take this as evidence that a data/record with that name
+/// is already defined."  `~/agda/test/Fail/Issue2576` is
+///
+/// ```agda
+/// data ⊥ : Set where
+/// data ⊥ where
+/// ```
+///
+/// and its own comment records the history: *"Error was: Duplicate definition
+/// of module ⊥ (fixed 2019-07-07)"*.  That is `checkForModuleClash`'s
+/// `[ShadowedModule]`, and upstream's fix was to run **this** check first so
+/// the answer is `[ClashingDefinition]` instead.  Measured here: with only
+/// `checkForModuleClash` ported the file is exit 42 `[ShadowedModule]`, which
+/// is the pre-2019 error and not the golden.  So the two run in upstream's
+/// order below, not either one alone.
+///
+/// # What is still not ported
+///
+/// The `DefinitionBeforeDeclaration` warning (#8435), and
+/// `MissingTypeSignature` in place of `NotInScope` when the name resolves to
+/// something that is not a `DefinedName`.  Both are over-rejections this port
+/// does not yet make and neither is about where the data module lives.
+fn retrieve_data_or_rec_name(
+    sm: &mut ScopeM<'_>,
+    kind: DataOrRec,
+    x: &CName,
+) -> ScopeResult<(Access, QName)> {
+    let q = CQName::QName(x.clone());
+    let (p, ax) = match sm.resolve_name(&q)? {
+        ResolvedName::DefinedName(p, d, _) => (p, *d),
+        ResolvedName::ConstructorName(_, ds)
+        | ResolvedName::FieldName(ds)
+        | ResolvedName::PatternSynResName(ds) => {
+            (Access::PublicAccess, ds.head().clone())
+        }
+        // `__IMPOSSIBLE__` upstream: the signature was bound moments ago.
+        ResolvedName::VarName { .. } | ResolvedName::UnknownName => {
+            return Err(ScopeError::NotInScope(q))
+        }
+    };
+    // `clashUnless x (ifThenElse dataOrRec DataName RecName) ax`, issue #3892.
+    let want = match kind {
+        DataOrRec::Data => KindOfName::DataName,
+        DataOrRec::Record => KindOfName::RecName,
+    };
+    let clash = |ax: AbstractName| {
+        ScopeError::ClashingDefinition(
+            CQName::QName(x.clone()),
+            Box::new(crate::scope::monad::ClashingWith::AbstractName(Box::new(ax))),
+        )
+    };
+    if ax.kind != want {
+        return Err(clash(ax));
+    }
+    // `clashIfModuleAlreadyDefinedInCurrentModule x ax`, issue #2576.  Before
+    // `checkForModuleClash`, which is the whole point: both fire on the same
+    // file and only this one gives the golden's tag.
+    let already = sm
+        .current_scope()
+        .things_in_scope(&[NameSpaceId::PublicNS, NameSpaceId::PrivateNS])
+        .modules
+        .get(x)
+        .map(|ms| ms.iter().any(|m| sm.is_datatype_module(&m.name).is_some()))
+        .unwrap_or(false);
+    if already {
+        return Err(clash(ax));
+    }
+    // "Check that the generated module doesn't clash with a previously
+    // defined module."
+    check_for_module_clash(sm, x)?;
+    Ok((p, ax.name))
+}
+
 /// `Agda.Utils.List.duplicates`: the elements that occur more than once,
 /// each reported once, in order of first repeat.
 fn duplicates(xs: impl IntoIterator<Item = CName>) -> Vec<CName> {
@@ -2898,30 +3019,41 @@ fn scope_check_data_or_rec_sig(
         DataOrRec::Record => KindOfName::RecName,
     };
     sm.bind_name(access.clone(), kind_of_name, x.clone(), y.clone())?;
-    // The data/record module is created here so that `D.c` resolves once the
-    // constructors are bound into it.
+    // # The data/record module is **not** created here
     //
-    // **It must be `qnameToMName y`, not `freshQModule m x`.**  Upstream's
-    // `scopeCheckDataDef`/`scopeCheckRecDef` write `let m = qnameToMName x'`,
-    // and the type checker depends on that identity: `Rules/Data.hs` and
+    // `scopeCheckDataOrRecSig` binds only the name.  It is
+    // `scopeCheckDataDef` (`ConcreteToAbstract.hs:2403`) and
+    // `scopeCheckRecDef` (`:2489`, `:2511`) that do the `createModule` and the
+    // `bindModule`, and this port used to do both here instead.
+    //
+    // The deviation was visible: the nicifier splits
+    //
+    //     mutual
+    //       data D : Set where
+    //         c : D
+    //       open D
+    //
+    // into `data D : Set` / `open D` / `data D where c : D`, so the `open`
+    // runs between the signature and the definition.  With the module created
+    // here, `resolve_module` found a module upstream has not created yet and
+    // `~/agda/test/Fail/Issue8144Data` — whose whole content is the block
+    // above — reached **exit 0**, where `agda` 2.9.0 reports `[NoSuchModule]`
+    // ("no module D in scope ---but a data type of that name is in scope whose
+    // data module is either not defined yet or hidden").
+    //
+    // A signature with no definition at all now leaves no module behind, which
+    // is also upstream's behaviour: the `MissingDefinitions` the nicifier
+    // raises for it is the error, not a stray empty module.
+    //
+    // The identity of the module name is the part that had to be preserved
+    // across the move, and it is stated at both new sites: it must be
+    // `qnameToMName x'`, not a `freshQModule`, because `Rules/Data.hs` and
     // `Rules/Record.hs` register the datatype module's section under
-    // `qnameToMName name`, and `freeVarsToApply` for a *constructor* looks the
-    // section up under `qnameModule c`.  A `freshQModule` here mints a `Name`
-    // with a different [`NameId`] that *prints identically*, and `Name`'s `Eq`
-    // is `NameId` equality, so the two modules compare unequal while being
-    // indistinguishable in every diagnostic.  The symptom is silent:
-    // `freeVarsToApply` on a constructor of a parameterised `data` returns
-    // `[]`, the constructor keeps its module parameters in the spine, and
-    // nothing complains whenever those parameters are inferable.
-    let dm = y.to_mname();
-    sm.create_module(
-        Some(match kind {
-            DataOrRec::Data => crate::scope::base::DataOrRecordModule::IsDataModule,
-            DataOrRec::Record => crate::scope::base::DataOrRecordModule::IsRecordModule,
-        }),
-        dm.clone(),
-    );
-    sm.bind_module(access.clone(), x.clone(), dm);
+    // `qnameToMName name` and `freeVarsToApply` for a *constructor* looks the
+    // section up under `qnameModule c`.  A `freshQModule` mints a `Name` with
+    // a different [`NameId`] that prints identically, and `Name`'s `Eq` is
+    // `NameId` equality, so the two modules compare unequal while being
+    // indistinguishable in every diagnostic.
 
     let info = DefInfo::new(y.name.clone(), fx, access, is_abstract, r);
     let telescope = a::GeneralizeTelescope {
@@ -2952,11 +3084,25 @@ fn scope_check_data_def(
     r: Range,
     def: crate::concrete::definitions::types::NiceDataDef,
 ) -> ScopeResult<a::Declaration> {
-    let x = to_abstract_old_name(sm, &def.name)?;
+    let (p, x) = retrieve_data_or_rec_name(sm, DataOrRec::Data, &def.name)?;
     // `retrieveDataOrRecName`: the definition completes a signature, so it
     // must be in the module the signature was declared in (issue #2862).
     lives_in_current_module(sm, &x)?;
-    let m = module_of(sm, &def.name)?;
+    // "Create the data module" / "Create the module for the qualified
+    // constructors" (`ConcreteToAbstract.hs:2400-2404`).  This is the
+    // definition, which is where upstream does it and where the port now does
+    // it too — see the note in [`scope_check_data_or_rec_sig`] for what went
+    // wrong while it was at the signature.
+    //
+    // `qnameToMName x'` and nothing else: `Rules/Data.hs` registers the
+    // datatype module's section under that exact name and `freeVarsToApply`
+    // looks it up under `qnameModule c` for a constructor.
+    let m = x.to_mname();
+    sm.create_module(
+        Some(crate::scope::base::DataOrRecordModule::IsDataModule),
+        m.clone(),
+    );
+    sm.bind_module(p, def.name.clone(), m.clone()); // "make it a proper module"
     let fx = sm.concrete_fixity(&def.name);
 
     // `checkConstructors`: reject duplicates *before* binding any of them, so
@@ -3206,10 +3352,24 @@ fn scope_check_rec_def(
     r: Range,
     def: crate::concrete::definitions::types::NiceRecDef,
 ) -> ScopeResult<a::Declaration> {
-    let x = to_abstract_old_name(sm, &def.name)?;
+    let (p, x) = retrieve_data_or_rec_name(sm, DataOrRec::Record, &def.name)?;
     // `retrieveDataOrRecName`, issue #2862: as for `data`.
     lives_in_current_module(sm, &x)?;
-    let m = module_of(sm, &def.name)?;
+    // "Use the name `x'` of the record type also as name of the new record
+    // module" (`ConcreteToAbstract.hs:2486-2489`), and at the *definition*,
+    // not the signature — see [`scope_check_data_or_rec_sig`].
+    //
+    // Upstream splits the two halves: `createModule` runs before the fields
+    // are scope checked a second time, and `bindModule` after the duplicate
+    // check, so that `DuplicateFields` is reported before `R` becomes a module
+    // name.  This port already hoists the duplicate check above everything
+    // else (see just below), so both halves can sit here and the same errors
+    // still come out in the same order.
+    let m = x.to_mname();
+    sm.create_module(
+        Some(crate::scope::base::DataOrRecordModule::IsRecordModule),
+        m.clone(),
+    );
     let fx = sm.concrete_fixity(&def.name);
 
     // Issue #2642: two `field`s of one record may not share a name.  As for
@@ -3228,6 +3388,9 @@ fn scope_check_rec_def(
     if let Some(dups) = List1::from_vec(duplicates(field_names)) {
         return Err(ScopeError::DuplicateFields(dups));
     }
+    // `bindModule p x m` — "make it a proper module", after the duplicate
+    // check, exactly where `ConcreteToAbstract.hs:2511` has it.
+    sm.bind_module(p, def.name.clone(), m.clone());
 
     let params = sm.with_local_vars(|sm| {
         let params = bind_def_params(sm, &def.params)?;

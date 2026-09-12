@@ -2141,7 +2141,7 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `apply_import_directive_m` (`BadImportDirective`) and, for `open
         // public`, through `check_for_clashes`.
         //
-        // One thing it gets wrong, and it is the case this arm was written
+        // One thing it got wrong, and it is the case this arm was written
         // for.  `~/agda/test/Fail/Issue8144Data` is
         //
         //     mutual
@@ -2153,27 +2153,25 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // where c : D`, so the `open` runs while `D`'s *module* does not yet
         // exist; `agda` 2.9.0 reports `[NoSuchModule]` ("no module D in scope
         // ---but a data type of that name is in scope whose data module is
-        // either not defined yet or hidden").  **Re-measured at this tip with
-        // the arm loosened: the file exits 0.**  The cause is a deviation in
-        // `concrete_to_abstract`: upstream's `scopeCheckDataOrRecSig`
-        // (`ConcreteToAbstract.hs:2327`) binds only the *name*, and it is
-        // `scopeCheckDataDef`/`scopeCheckRecDef` that `createModule`s the data
-        // module, whereas this port's `scope_check_data_or_rec_sig` does the
-        // `create_module` + `bind_module` at the signature, so `resolve_module`
-        // finds a module that upstream would not have created yet.
+        // either not defined yet or hidden").  Measured with this arm loosened
+        // and nothing else changed: **exit 0**.
         //
-        // What would discharge it: moving that `create_module`/`bind_module`
-        // pair out of the signature case and into the definition case, where
-        // upstream has it.  That is a change to
-        // `agda_syntax::translation::concrete_to_abstract`, not to this gate,
-        // and until it lands this arm is the only thing standing between
-        // `Fail/Issue8144Data` and exit 0.
-        D::Open(..) => no(
-            "an open declaration (concrete_to_abstract binds a data or record \
-             module at the *signature*, where upstream binds it at the \
-             definition, so `open D` inside a mutual block resolves when \
-             `agda` reports NoSuchModule -- Fail/Issue8144Data)",
-        ),
+        // # What discharged it
+        //
+        // The deviation itself, which was in `concrete_to_abstract` and not
+        // here.  Upstream's `scopeCheckDataOrRecSig`
+        // (`ConcreteToAbstract.hs:2327`) binds only the *name*; it is
+        // `scopeCheckDataDef` (`:2403`) and `scopeCheckRecDef` (`:2489`,
+        // `:2511`) that `createModule`/`bindModule` the data module.  This
+        // port did both at the signature, so `resolve_module` found a module
+        // upstream would not have created yet.  The pair now lives at the two
+        // definition sites, `Fail/Issue8144Data` is `[NoSuchModule]` again,
+        // and `scripts/cert-oracle.sh` pins both directions: `RejOpenMutual`
+        // is the file above, `AccOpenAfter` is the same `open D` *after* the
+        // definition, and `AccOpenSigThenDef` is the forward-declared
+        // `data D : Set` / `data D where` / `open D`, which is what breaks if
+        // the module ends up in the wrong place.
+        D::Open(..) => Ok(()),
         // `import M`, and `open import M`.  Still refused, and the reason has
         // moved rather than gone away.
         //
