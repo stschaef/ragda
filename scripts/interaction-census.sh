@@ -28,6 +28,38 @@
 # `withprim - baseline` is what a default data dir would be worth on the
 # scorecard, and is therefore also exactly how much a default data dir would
 # move the metric.  Nothing here changes the binary.
+#
+# # The measurement, 2026-09-12, at `0e8f4f6`
+#
+#     attempted            465
+#     pass, as score.sh      6
+#     pass, with lib/prim    6
+#     gained by lib/prim     0
+#     lost by lib/prim       0
+#     mention Agda.Builtin 137
+#       ... still failing with lib/prim on the path: 137
+#
+# **The bucket is 0, not ~90.**  137 of the 465 cases do import `Agda.Builtin.*`
+# and every one of them is currently blocked on it -- but putting `lib/prim` on
+# the include path moves the interaction row by *nothing*, because all 137 then
+# fail for a further reason.  Spot-checked: `ExpandEllipsis` becomes
+# "the termination checker could not extract the whole call graph ... the 3
+# imported module(s) contributed 33 definition(s) and none of them is
+# certified"; `Issue1169` becomes `[TerminationIssue]`.
+#
+# Two corrections to the brief that prompted this, both worth carrying forward:
+#
+#   1. `Agda_datadir` is **already** honoured -- `crate::imports::FileImports::new`
+#      appends `$Agda_datadir/lib/prim` to the roots.  What is missing is only
+#      the *default* `Paths_Agda.getDataDir` would supply, and this repo ships
+#      no `lib/prim` to default to, so adding one means vendoring or embedding
+#      the primitive library first.
+#   2. The real blocker for the interaction row is not the include path.  It is
+#      that `verdict_in_cone` revokes the certificate for any import cone with
+#      holes in it, and the `Agda.Builtin.*` modules are themselves not
+#      certifiable by this build -- so a module that imports one cannot be
+#      `Checked` however it is found.  Any future attempt at this bucket has to
+#      start there.
 set -u
 B=${1:-target/release/ragda}
 AGDA=${AGDA_REFERENCE_REPO:-$HOME/agda}
