@@ -1920,8 +1920,30 @@ fn compare_term_inner(
         // has no `instantiateFull`, so reproducing the optimism would be
         // manufacturing evidence.  Rejecting more is the required direction.
         Term::MetaV(..) => {
-            m.give_up(Incompleteness::UnsolvedMeta);
-            order::unknown()
+            // Upstream's `function` has `instantiateFull`'d the call's
+            // arguments before this runs, so a meta that *has* a solution is
+            // never seen here.  This port has no `instantiateFull`, and
+            // following the top-level instantiation is the part of it this
+            // comparison needs: the solution is precisely the term upstream
+            // would have compared, so this is not the optimism described
+            // above.  Without it, every with-abstraction whose with-expression
+            // took an inserted hidden argument (`with nil`, where
+            // `inferExprForWith` applies `nil {_A}`) gives up on its own
+            // parent call even though `_A` is solved by the time the
+            // termination checker runs.
+            //
+            // The recursion is bounded by `depth`; no `TermId` is compared for
+            // identity, because after `instantiate` that would be allocation
+            // identity rather than structure.
+            match crate::reduce::instantiate(m.tc, v) {
+                Ok(w) if !matches!(m.tc.st.terms.term(w), Term::MetaV(..)) => {
+                    compare_term_inner(m, w, mp, raise, depth + 1)
+                }
+                _ => {
+                    m.give_up(Incompleteness::UnsolvedMeta);
+                    order::unknown()
+                }
+            }
         }
 
         // Successor on both sides cancels; size increase registers.  Both arms

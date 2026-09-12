@@ -1,0 +1,26 @@
+-- `with` on an expression whose type has an unconstrained parameter.
+--
+-- `box : {E : Set} -> Box E`, so `with box` is `with (box {_E})` and nothing
+-- in the clause ever pins `_E` down.  `agda` 2.9.0 reports
+-- [UnsolvedMetaVariables] at the with-expression and exits 42.
+--
+-- This port exited **0** on it, and not because the meta was solved wrongly:
+-- `inferExprForWith`'s
+--
+--     TelV tel t0 <- telViewUpTo' (-1) (not . visible) t
+--     case unEl t0 of Def d _ | isDataOrRecordType d -> implicitArgs (-1) notVisible t
+--
+-- was unported, so `box` was handed to with-abstraction at its *function*
+-- type `{E : Set} -> Box E` and the meta upstream creates here was never
+-- created at all.  A module with no meta has nothing for `checkSolvedMetas`
+-- to object to, which is why neither sweep nor the scorecard could see it:
+-- there is no corpus case with this shape.
+--
+-- `AccWithDataMatch` is the guard against the fix being too broad: the same
+-- `with` where the parameter *is* determined must still load clean.
+data Box (E : Set) : Set where
+  box : Box E
+
+withBox : A -> A
+withBox x with box
+withBox x | b = x

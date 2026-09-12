@@ -1069,14 +1069,56 @@ pub struct WithFunctionProblem {
     cxt_names: Vec<a::name::Name>,
 }
 
-/// `inferExprForWith` (`Rules/Term.hs:1941`).
+/// After stripping every leading *non-visible* domain, is the head of `t` a
+/// data or record type?
 ///
-/// The hidden-argument insertion upstream does when the inferred type's head
-/// is a data or record type is **not** ported: `implicitArgs` at a with-expression
-/// would solve metas that upstream's own path also solves, but this port's
-/// `implicit_args` is reached through `check_arguments` and is not available as
-/// a standalone step.  Its absence can only leave a `with` under-applied, which
-/// rejects.
+/// This is upstream's
+///
+/// ```haskell
+/// TelV tel t0 <- telViewUpTo' (-1) (not . visible) t
+/// case unEl t0 of
+///   Def d vs -> isJust <$> isDataOrRecordType d
+///   _        -> False
+/// ```
+///
+/// The stripping stops at the first *visible* domain rather than peeling the
+/// whole telescope, and that is load-bearing: for `{A : Set} → (x : A) → D`
+/// the head after stripping is still a `Pi`, so upstream inserts nothing,
+/// whereas a full `tele_view` would see `D` and insert a meta that upstream
+/// never makes.
+fn with_expr_head_is_data_or_record(tc: &mut Tc<'_>, t: Type) -> TCM<bool> {
+    let mut ty = t;
+    loop {
+        // `telViewUpTo'` reduces at each step; `whnf` is what `implicit_args`
+        // uses for the same walk and the two have to agree about where the
+        // visible domain is, or a meta gets inserted that is never applied.
+        let head = crate::reduce::whnf(tc, ty.term)?.ignore();
+        ty = Type { sort: ty.sort, term: head };
+        match tc.st.terms.term(head) {
+            Term::Pi(dom, _) => {
+                let info = tc.st.terms.dom(dom).info;
+                let hiding = tc.st.terms.arg_info(info).hiding;
+                if common::visible(&hiding) {
+                    return Ok(false);
+                }
+                // Peel exactly this one binder, reusing the `NoAbs` handling
+                // in `tele_view_up_to` rather than restating it.
+                let (_, rest) =
+                    crate::telescope::tele_view_up_to(&mut tc.st.terms, 1, ty);
+                ty = rest;
+            }
+            Term::Def(d, _) => {
+                return Ok(matches!(
+                    tc.st.def_id(d).and_then(|i| tc.st.definition(i)).map(|x| &x.the_def),
+                    Some(Defn::Datatype(_) | Defn::Record(_))
+                ))
+            }
+            _ => return Ok(false),
+        }
+    }
+}
+
+/// `inferExprForWith` (`Rules/Term.hs:1941`).
 fn infer_expr_for_with(
     tc: &mut Tc<'_>,
     n_local: usize,
@@ -1096,6 +1138,37 @@ fn infer_expr_for_with(
             return type_error(tc, crate::monad::base::TypeError::WithOnFreeVariable);
         }
     }
+
+    // `-- Possibly insert hidden arguments.`
+    //
+    // ```haskell
+    // TelV tel t0 <- telViewUpTo' (-1) (not . visible) t
+    // (v, t) <- case unEl t0 of
+    //   Def d vs -> isDataOrRecordType d >>= \case
+    //     Nothing -> return (v, t)
+    //     Just{}  -> do (args, t1) <- implicitArgs (-1) notVisible t
+    //                   return (v `apply` args, t1)
+    //   _ -> return (v, t)
+    // ```
+    //
+    // **This is a soundness step, not a convenience.**  Without it `with nil`
+    // — where `nil : {A : Set} → List A` — hands with-abstraction a *function*
+    // type instead of `List _A`, so the element meta upstream creates here is
+    // never created and there is nothing left for `check_solved` to object to.
+    // `agda` 2.9.0 reports `[UnsolvedMetaVariables]` on that file; this port
+    // exited 0.  See `scripts/interaction-oracle/bodies/RejWithUnsolvedMeta.body`.
+    let (v, t) = if with_expr_head_is_data_or_record(tc, t)? {
+        let (args, t1) = crate::instance_arguments::implicit_args(tc, t)?;
+        let v = crate::substitute::apply_elims(&mut tc.st.terms, Tier::of(v.raw()), v, &args);
+        (v, t1)
+    } else {
+        (v, t)
+    };
+
+    // `-- #6868, #7113: trigger instance search to resolve instances in
+    // with-expression`: `solveAwakeConstraints`.
+    crate::constraints::solve_awake_constraints(tc, false)?;
+
     Ok((v, t))
 }
 

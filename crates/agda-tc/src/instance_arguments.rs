@@ -1067,7 +1067,7 @@ fn check_depth<R>(
 /// instance meta (and therefore its own `FindInstance` constraint), everything
 /// else a unification meta.  That is what makes recursive instances work, and
 /// it is the same dispatch `rules::application`'s `inserted_meta` does.
-fn implicit_args(tc: &mut Tc<'_>, mut t: Type) -> TCM<(Vec<Elim>, Type)> {
+pub(crate) fn implicit_args(tc: &mut Tc<'_>, mut t: Type) -> TCM<(Vec<Elim>, Type)> {
     let mut out = Vec::new();
     loop {
         let b = crate::reduce::whnf(tc, t.term)?;
