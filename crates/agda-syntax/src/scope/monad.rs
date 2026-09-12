@@ -529,6 +529,15 @@ pub enum ScopeWarning {
     /// `AbstractInLetBindings` etc.: a construct that is legal but useless
     /// where it is written.
     Useless(Range, &'static str),
+    /// `SafeFlagPostulate x`: a `postulate` — or a let-bound axiom — written
+    /// under `--safe` in a module that is not one of Agda's own builtins.
+    ///
+    /// `checkAllowedAxiom` (`ConcreteToAbstract.hs:2723`).  A member of
+    /// `errorWarnings`, so `crate::warnings` turns it into exit 42.  The
+    /// payload is the *range of the declaration* and the name as written, in
+    /// that order, because that is what the golden prints: "Cannot postulate
+    /// inhabitant with safe flag" pointed at `inhabitant : Empty`.
+    SafeFlagPostulate(Range, CName),
     /// `Warning.ParseWarning` (`Agda.TypeChecking.Monad.Base`, the `Warning`
     /// data type; `warningName` dispatches to `parseWarningName` for it).
     ///
@@ -568,6 +577,28 @@ pub struct ScopeOptions {
     pub warn_shadowing_in_telescope: bool,
     /// `optSafe`: reject the unsafe nicifier warnings instead of posting them.
     pub safe_mode: bool,
+    /// `isBuiltinModuleWithSafePostulates` of the file being checked
+    /// (`Monad/State.hs:419`), i.e. "this module is allowed to `postulate`
+    /// even under `--safe`".
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream this is a lookup in `stBuiltinModuleIds`, a registry the
+    /// driver fills by classifying every file it loads against
+    /// `getPrimitiveLibDir` (`Library.hs`'s `classifyBuiltinModule_`).  There
+    /// is no such registry here, so the caller computes the same predicate
+    /// from the path — see `crate::pipeline`'s
+    /// `builtin_module_with_safe_postulates` in `agda-cli` — and the scope
+    /// checker reads the answer.
+    ///
+    /// Only [`ScopeWarning::SafeFlagPostulate`] reads it.  The *other* user
+    /// of `isBuiltinModuleWithSafePostulates` upstream — `niceDecls`'
+    /// `safeButNotBuiltin` (`ConcreteToAbstract.hs:1623`) — is deliberately
+    /// **not** wired to it: passing plain `safe_mode` there makes the
+    /// nicifier raise `SafeFlagTerminating` and friends inside a builtin
+    /// module too, which is an over-rejection and therefore the safe
+    /// direction.
+    pub builtin_module_with_safe_postulates: bool,
     /// `optImportSorts`: insert `open import Agda.Primitive using (Set)` at
     /// the top of every file.
     pub import_sorts: bool,
@@ -586,6 +617,7 @@ impl Default for ScopeOptions {
         ScopeOptions {
             warn_shadowing_in_telescope: false,
             safe_mode: false,
+            builtin_module_with_safe_postulates: false,
             import_sorts: true,
             prop: false,
             two_level: false,

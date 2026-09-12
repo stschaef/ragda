@@ -900,11 +900,7 @@ pub const SPECS: &[Spec] = &[
         short: None,
         long: &["safe"],
         arg: Arg::No,
-        effect: Effect::Unhonoured(
-            Stage::TypeCheck,
-            "--safe's scope-stage checks (unsafe pragmas) are applied, but the \
-             checks it makes during type checking are not",
-        ),
+        effect: Effect::Honoured,
     },
     /* --- Language variant ------------------------------------------------ */
     // Not a `pragmaFlag` pair (`--with-K` is its own entry below, with its own
@@ -1346,6 +1342,24 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
          Conversion.hs:284/1457/1886, which conversion/sorts.rs branches on",
     ),
     (
+        "import-sorts",
+        false,
+        "optImportSorts is read in exactly one place, importPrimitives \
+         (ConcreteToAbstract.hs:1596): `ifNotM (optImportSorts <$> \
+         pragmaOptions) (return [])` decides whether the implicit `open \
+         import Agda.Primitive using (Set; ...)` is prepended to the file at \
+         all. translation::concrete_to_abstract::import_primitives is that \
+         function and opens with the same early return on \
+         ScopeM::options::import_sorts, which read_options_pragmas sets from \
+         the file's own pragma and pipeline::scope_check from the command \
+         line. Nothing else upstream reads it: grep optImportSorts over \
+         src/full/Agda/ hits only Interaction/Options/, Serialise, and that \
+         one call site. The accessor is `collapseDefault . _optImportSorts && \
+         optLoadPrimitives` (Base.hs:432), and --no-load-primitives is in \
+         unsafePragmaOptions and still Unhonoured, so the conjunct cannot be \
+         false here",
+    ),
+    (
         "two-level",
         true,
         "optTwoLevel is isTwoLevelEnabled (Monad/Options.hs:423): it adds SSet \
@@ -1420,6 +1434,12 @@ const SCOPE_STAGE_PRAGMAS: &[&str] = &[
     "hidden-argument-puns",
     // Which primitives and sorts are brought into scope at all.
     "load-primitives",
+    // Unreachable in both polarities today — `--import-sorts` is the default
+    // (`PRAGMA_DEFAULT_ON`) and `--no-import-sorts` is in `PRAGMA_HONOURED`,
+    // and both arms run before this list.  Kept so that dropping either of
+    // those rows falls back to `SC`, the *shallower* gate, rather than to
+    // `TC`: a scope-stage option that stops being obeyed must stop the run
+    // before the scope checker, not after it.
     "import-sorts",
     // Whether `{-# REWRITE #-}` pragmas are legal.
     "rewriting",

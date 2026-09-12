@@ -2629,6 +2629,12 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
     match d {
         /* -- signatures ---------------------------------------------------- */
         ND::Axiom(r, ax) => {
+            // `checkAllowedAxiom rel y` (`ConcreteToAbstract.hs:1942`), the
+            // half of `--safe` that lives in the scope checker.  Upstream
+            // takes the *abstract* name and this takes the concrete one: the
+            // message prints it unqualified either way, and raising before
+            // `to_abstract_nice_axiom` keeps `ax` un-moved.
+            check_allowed_axiom(sm, &r, &ax.info, &ax.name);
             let (_, decl) = to_abstract_nice_axiom(sm, r, KindOfName::AxiomName, *ax)?;
             Ok(vec![decl])
         }
@@ -3030,6 +3036,41 @@ fn to_abstract_decl_(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::Declarati
         ND::NiceUnquoteDecl(r, _) => Err(ScopeError::Unsupported(r, "`unquoteDecl`")),
         ND::NiceUnquoteDef(r, _) => Err(ScopeError::Unsupported(r, "`unquoteDef`")),
         ND::NiceUnquoteData(r, _) => Err(ScopeError::Unsupported(r, "`unquoteData`")),
+    }
+}
+
+/// `checkAllowedAxiom` (`ConcreteToAbstract.hs:2723`).
+///
+/// ```haskell
+/// checkAllowedAxiom info x = whenM
+///   (andM [ pure $ getOrigin info /= Inserted
+///         , Lens.getSafeMode <$> commandLineOptions
+///         , not <$> (isBuiltinModuleWithSafePostulates =<< viewTC eCurrentPath)
+///         ])
+///   (warning $ SafeFlagPostulate x)
+/// ```
+///
+/// All three conjuncts are here.  `Origin::Inserted` is the lone type
+/// signature the nicifier turned into an axiom, which `MissingDefinitions`
+/// already reports; `ScopeOptions::safe_mode` is `optSafe`; and
+/// `ScopeOptions::builtin_module_with_safe_postulates` is the registry lookup
+/// upstream does, computed from the path by the caller — see that field.
+///
+/// `SafeFlagPostulate` is in `errorWarnings`, so the *warning* is the
+/// rejection: `agda-cli`'s `warnings::fatal` promotes it and the file exits
+/// 42 with `[SafeFlagPostulate]`, which is what `~/agda/test/Fail/
+/// SafeFlagPostulate.err` records.
+fn check_allowed_axiom(
+    sm: &mut ScopeM<'_>,
+    r: &Range,
+    info: &crate::common::ArgInfo,
+    x: &CName,
+) {
+    if info.origin != crate::common::Origin::Inserted
+        && sm.options.safe_mode
+        && !sm.options.builtin_module_with_safe_postulates
+    {
+        sm.warn(ScopeWarning::SafeFlagPostulate(r.clone(), x.clone()));
     }
 }
 

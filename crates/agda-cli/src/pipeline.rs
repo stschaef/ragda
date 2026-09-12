@@ -1086,6 +1086,112 @@ pub enum NoChecked {}
 ///
 /// [`ScopeM`]: agda_syntax::scope::monad::ScopeM
 /// [`ImportResolver`]: agda_syntax::scope::monad::ImportResolver
+/// `isBuiltinModuleWithSafePostulates` (`Monad/State.hs:419`), asked of a
+/// path rather than of a `FileId`.
+///
+/// Upstream this is a lookup in `stBuiltinModuleIds`, which the driver fills
+/// by running `Agda.Interaction.Library.classifyBuiltinModule_` over every
+/// file it loads.  That function is
+///
+/// ```haskell
+/// classifyBuiltinModule_ primLibDir fp = do
+///   f <- relativizeAbsolutePath fp primLibDir
+///   guard $ f `Set.member` builtinModules
+///   ...
+/// ```
+///
+/// so the whole question is "is this file `primLibDir/<one of these names>`".
+///
+/// # Deviation from the Haskell original: where `primLibDir` comes from
+///
+/// This build has no Agda data directory (`--print-agda-dir` is
+/// `Effect::Unhonoured`), so it cannot ask `getPrimitiveLibDir`.  What it can
+/// do is recognise the directory by its shape: `libToTCM` puts
+/// `<datadir>/lib/prim` on the include path and `getPrimitiveLibDir` returns
+/// that same path, so the primitive library is always the directory whose
+/// last two components are `lib/prim`.  This looks for that pair and
+/// relativises against it.
+///
+/// The approximation is **lenient in one direction and one only**: a user
+/// file placed at `.../lib/prim/Agda/Builtin/Bool.agda` would be exempted
+/// from `SafeFlagPostulate` when upstream — whose `primLibDir` is its own
+/// installation — would not exempt it.  That is a file deliberately
+/// impersonating the primitive library, and the same file already shadows
+/// the real `Agda.Builtin.Bool` for every other purpose.  Everything else
+/// errs the other way: a builtin module reached by any other path is *not*
+/// exempted, so it is over-rejected, which is the direction this port's rule
+/// asks for.
+///
+/// `builtinModulesWithUnsafePostulates` (`Agda/Builtin/TrustMe.agda`,
+/// `Agda/Builtin/Equality/Rewrite.agda`) is deliberately absent: those two
+/// are builtin modules that are *not* exempted, which is exactly the answer
+/// `false` gives.
+#[cfg(feature = "scope")]
+fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bool {
+    /// `primitiveModules ∪ (agdaBuiltin <$> ...)`, i.e.
+    /// `builtinModulesWithSafePostulates` (`Interaction/Library.hs:174`),
+    /// spelled with `/` because that is what the comparison below builds.
+    const SAFE: &[&str] = &[
+        "Agda/Primitive.agda",
+        "Agda/Primitive/Cubical.agda",
+        "Agda/Builtin/Bool.agda",
+        "Agda/Builtin/Char.agda",
+        "Agda/Builtin/Char/Properties.agda",
+        "Agda/Builtin/Coinduction.agda",
+        "Agda/Builtin/Cubical/Equiv.agda",
+        "Agda/Builtin/Cubical/Glue.agda",
+        "Agda/Builtin/Cubical/HCompU.agda",
+        "Agda/Builtin/Cubical/Id.agda",
+        "Agda/Builtin/Cubical/Path.agda",
+        "Agda/Builtin/Cubical/Sub.agda",
+        "Agda/Builtin/Equality/Erase.agda",
+        "Agda/Builtin/Equality.agda",
+        "Agda/Builtin/Erased/Funext.agda",
+        "Agda/Builtin/Erased/Propext.agda",
+        "Agda/Builtin/Erased/Quotient.agda",
+        "Agda/Builtin/Float.agda",
+        "Agda/Builtin/Float/Properties.agda",
+        "Agda/Builtin/FromNat.agda",
+        "Agda/Builtin/FromNeg.agda",
+        "Agda/Builtin/FromString.agda",
+        "Agda/Builtin/Int.agda",
+        "Agda/Builtin/IO.agda",
+        "Agda/Builtin/List.agda",
+        "Agda/Builtin/Maybe.agda",
+        "Agda/Builtin/Nat.agda",
+        "Agda/Builtin/Reflection.agda",
+        "Agda/Builtin/Reflection/Properties.agda",
+        "Agda/Builtin/Reflection/External.agda",
+        "Agda/Builtin/Sigma.agda",
+        "Agda/Builtin/Size.agda",
+        "Agda/Builtin/Strict.agda",
+        "Agda/Builtin/String.agda",
+        "Agda/Builtin/String/Properties.agda",
+        "Agda/Builtin/Unit.agda",
+        "Agda/Builtin/Word.agda",
+        "Agda/Builtin/Word/Properties.agda",
+    ];
+
+    let comps: Vec<&str> = input
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => s.to_str(),
+            _ => None,
+        })
+        .collect();
+    // The *last* `lib/prim` pair, so a datadir that itself lives under one
+    // still relativises against the innermost.
+    let Some(i) = comps
+        .windows(2)
+        .rposition(|w| w == ["lib", "prim"])
+        .map(|i| i + 2)
+    else {
+        return false;
+    };
+    let rel = comps[i..].join("/");
+    SAFE.contains(&rel.as_str())
+}
+
 #[cfg(feature = "scope")]
 fn scope_check(
     inv: &Invocation,
@@ -1103,6 +1209,9 @@ fn scope_check(
     // `crate::warnings` is what then makes them fatal.  Before both, an
     // in-file `--safe` had no effect whatsoever.
     sm.options.safe_mode = inv.agda.pragma_options.safe;
+    // `isBuiltinModuleWithSafePostulates` for *this* file, the other half of
+    // `checkAllowedAxiom`.  See [`builtin_module_with_safe_postulates`].
+    sm.options.builtin_module_with_safe_postulates = builtin_module_with_safe_postulates(input);
     // `importPrimitives` (`ConcreteToAbstract.hs:1593`) builds its using-list
     // from `optImportSorts`, `optProp` and `optTwoLevel`.
     // `concrete_to_abstract::read_options_pragmas` already reads all three off

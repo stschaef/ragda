@@ -94,6 +94,17 @@ pub fn named(w: &ScopeWarning) -> Named {
             range: r.clone(),
             message: String::new(),
         },
+        // `checkAllowedAxiom`'s warning.  An `errorWarnings` member, so the
+        // filter below promotes it on the `set.contains` arm with no help
+        // from `--safe`: by the time it exists, `--safe` has already been
+        // consulted (`concrete_to_abstract::check_allowed_axiom` does not
+        // raise it otherwise).  The message is upstream's
+        // `"Cannot postulate" <+> prettyTCM x <+> "with safe flag"`.
+        ScopeWarning::SafeFlagPostulate(r, x) => Named {
+            name: "SafeFlagPostulate",
+            range: r.clone(),
+            message: format!("Cannot postulate {x} with safe flag"),
+        },
         // `warningName (ParseWarning pw) = parseWarningName pw`
         // (`Agda.TypeChecking.Monad.Base`).  `ParseWarning`'s `Display` is
         // upstream's `Pretty ParseWarning`, which prints the body without the
