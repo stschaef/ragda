@@ -30,7 +30,7 @@ and the two reasons are both genuinely resolved, not worked around:
   Succeed         65 / 2002
   Fail           515 / 1850   (642 rejected, 127 with the wrong error)
   interaction      3 /  523
-  TOTAL          586 / 4375   (13%)
+  TOTAL          597 / 4375   (13%)
 ```
 
 **Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
@@ -90,110 +90,64 @@ the awake deque, and the `by_meta` entry is never removed. Correct today by a
 margin of one `if let Some(p)`. A journal record would make it correct by
 construction rather than by tolerance.
 
-## THE TOP BLOCKER: 203 files check completely and cannot be certified
+## THE TOP BLOCKER: 215 files check clean and are not certified
 
-They pass every post-pass. The certificate is withheld, and **two specific
-causes have been diagnosed, each by the agent that tripped over it and each
-correctly left alone because it was someone else's file**:
+Measured at `7da7d08` over all 1994 `Succeed` cases, and **re-measure before
+acting** — this table has reordered seven times today, and every agent that
+re-measured found a different number from the one I quoted it.
 
-**1. `pipeline.rs` refuses to certify ordinary nested modules.**
-`certifiable`'s `spanAllowedBeforeModule` unwraps `m.decls` whenever it is a
-singleton `[Module(_)]` — but the comment directly above it says that
-unwrapping is for the **anonymous** `module _` the parser invents when a
-declaration precedes the header. A *named* top-level module is also a
-singleton, so for any ordinary
+| | files |
+|---|---:|
+| `certifiable_decl` refusals | **87** |
+| declaration-before-header | 12 |
+| dropped `OPTIONS` words | 10 |
+| **front-end half** | **109** |
+| post-pass audit | 102 |
+| cone revocation | 4 |
+| **audit half** | **106** |
+| **total** | **215** |
 
-```agda
-module A where
-  postulate X : Set
-  module B where
-```
+`certifiable_decl`'s remaining 87: import 22, non-`BUILTIN` pragma 23, `open`
+18, module application 15, abstract 6, and one each of primitive, opaque and
+generalizable.
 
-the check looks *inside* `A`, finds `module B` at index > 0 with a
-declaration before it, and refuses. Gating the unwrap on anonymity is the
-fix. **It loosens an accept gate, so prove it safe** — a file with a real
-declaration before its header must still be refused, and a `Fail` case
-depends on that.
+**Four of those were kept deliberately, each with what would discharge it
+written at the site** — read the arm before trying to loosen one:
 
-**2. A copied projection loses its projection-likeness** (`monad/signature.rs`
-`apply_section_`). Reported as unfixable — *"`projDropParsApply` reads
-`projLams`, which this port's `Projection` does not have"* — and that premise
-is **false**: `projLams` is by construction the first `projIndex` domains of
-the definition's own type, so `telViewUpTo` recovers it exactly, which is
-what `proj_drop_pars_apply` already does.
+* **`open`** — `Fail/Issue8144Data` exits 0 without it. Cause found:
+  `scope_check_data_or_rec_sig` does `create_module` + `bind_module` at the
+  *signature*, where upstream binds only the name there and creates the module
+  in `scopeCheckDataDef`.
+* **`import`** — the cone is type-checked now, so the *audit* half is
+  discharged. What is not: `certifiable` never runs over an imported module,
+  and `scope_check_pragma` silently drops a `REWRITE`/`TERMINATING`/`OPTIONS`
+  inside an import. Fix: have `imports::Imported` keep the concrete
+  declarations so the walk can run per loaded file.
+* **module application** — `Fail/Issue7751` exits 0 without it, and `-v1`
+  shows the termination row reads `ran`, so the pass gave a copied datatype a
+  non-recursive verdict. Fix: termination following a copy's clause.
+* **non-`BUILTIN` pragmas** — three families, all *dropped* with nothing
+  recording it. `scope_check_pragma` emits nothing for them, so
+  `check_pragma`'s `REWRITE`/`COMPILE` refusals are unreachable from source
+  and the audit's confluence row reads a `sigRewriteRules` a dropped
+  `REWRITE` never wrote.
 
-Not a lost optimisation. Because this port's projections carry no clauses,
-`Def M.R.S X r` is **irreducibly stuck**, so `Succeed/Issue438` — titled
-*"there was a bug when partially instantiating a module containing record
-projections"* — is `[UnequalTypes]` rather than an honest 86. **We reproduce
-the bug the test exists to catch.**
+### The census after the unifier landed
 
-### After those
+`Solution` moved **109 files** out of index unification (125 → 16). They went
+to certification (17), termination (12), with-clauses (11), rewrite/using (7),
+where-blocks (6), and 5 became `ok`. **So every bucket below shifted** — run
+`scripts/census.sh <label> Succeed` rather than trusting these.
 
-`--allow-unsolved-metas` 84 · `--sized-types` 81 · K-rule deletion 72 ·
-module application at a record module 62 · post-pass audit 59 · termination
-call graph 57 · `--cubical` 53 · `[UnequalTypes]` 58 (was 117) · `--rewriting` 51 ·
-`--guardedness` 48 · with-clause 45 · `checkGeneralize` 37 · do-notation 35 ·
-instance search 35.
+Roughly: `--sized-types` ~81 · `--cubical` ~53 · `--rewriting` ~51 ·
+with-clauses ~56 · instance search ~35 + ~24 · `checkGeneralize` ~37 ·
+do-notation ~35.
 
 `--sized-types`, `--cubical` and `--rewriting` are **genuine features**, not
-wiring: 185 files and the most expensive bucket to close.
-
-Two level-solving leads remain in `crates/agda-tc/src/conversion/`:
-`levels.rs`'s `level_type` is a `Set₀` stand-in whose comment says it waits
-for `BUILTIN LEVEL`, which is now bound and answerable; and `f = _::_` is
-`[UnequalTerms]` where `f x xs = x :: xs` checks — an eta-contracted
-constructor, and the one thing keeping `LIST`/`NIL`/`CONS` out of the builtin
-table. That row is written and disabled by one line.
-
-Re-run `scripts/census.sh <label> Succeed` before dispatching. This table has
-reordered six times; twice an agent was sent at a bucket that had moved.
-
-## The census, measured 2026-09-12 over all 1994 `Succeed` cases
-
-`scripts/census.sh <label> Succeed`. Re-run it before dispatching anything —
-this table has reordered three times today, and twice an agent was sent at a
-bucket that had already moved.
-
-| files | first blocker |
-|---:|---|
-| **165** | **reach the end and are refused ONLY by the holed import cone** |
-| 107 | `--rewriting` (scope gate) |
-| 99 | module application (`checkSectionApplication`) |
-| 84 | `--allow-unsolved-metas` |
-| 81 | `--sized-types` |
-| 81 | `--cubical` (scope gate) |
-| 60 | projection application |
-| 48 | `--guardedness` |
-| 47 | `--cubical-compatible` (scope gate) |
-| 35 | `do` notation |
-| 26 each | `let` declaration · `where` block · `Agda.Builtin.Reflection.Term` |
-
-### What that means for what to do next
-
-**The 165 are complete checks awaiting a certificate.** They pass every
-post-pass and are refused solely because `Agda.Primitive` cannot be checked.
-Together with the 179 residual missing-name cases, **`Rules/Builtin.hs` is
-worth roughly 344 files** — far more than anything else outstanding.
-
-**263 files sit behind option gates** (`--allow-unsolved-metas`,
-`--sized-types`, `--guardedness`, `--prop`, `--without-K`, `--type-in-type`),
-and they share one cause: **`TCState` carries no `PragmaOptions` at all**, and
-`conversion::opts()` hard-codes eight switches to `false`. `agda-driver`
-already has the full record, built and tested. The gap is the wire.
-
-But that 263 is **not** 263 passes. Split it before promising anything:
-
-* *A flag read is enough*: `--type-in-type`, `--allow-unsolved-metas`,
-  `--prop`.
-* *The feature is missing*: `--sized-types` needs `Monad/SizedTypes.hs`,
-  `--guardedness` is read only by `TermCheck.hs`. For these the win is that
-  the message stops saying "there is no type checker to obey it" — which
-  becomes false the moment the wire exists — and names the real gap instead.
-
-**The three scope gates** (`--rewriting` 107, `--cubical` 81,
-`--cubical-compatible` 47) are real features, not wires. 235 files, and the
-most expensive bucket to actually close.
+wiring — ~185 files and the most expensive bucket to close. The 16 remaining
+index-unification cases are named after exactly what was not ported:
+`HDUfallback`, `InjectivePragma`, `PartiallyInstantiatedVariable`,
+`NoAbsurdClause`, and four `Issue292` cases.
 
 ## The immediate goal, set by Steven 2026-09-11
 
