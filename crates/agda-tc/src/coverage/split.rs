@@ -889,3 +889,200 @@ fn compute_lit_neighbourhoods(
     Ok((n, ns))
 }
 
+
+
+/* -------------------------------------------------------------------------- */
+/* splitResultRecord                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// Why [`split_result_record`] could not split the result.
+///
+/// Upstream's `SplitError` constructors `CosplitNoTarget` and
+/// `CosplitNoRecordType`.  They are deliberately **not** [`TCErr`]s: they are
+/// well-defined negative answers that upstream's `cover` falls back from when
+/// the split is not final (some clauses have no copattern), which is a
+/// different thing from "this port cannot analyse it".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CosplitError {
+    /// `CosplitNoTarget`: we want to split on the result but have no target
+    /// type.
+    NoTarget,
+    /// `CosplitNoRecordType`: the target is not a record type, so there is no
+    /// set of projections to enumerate.
+    NoRecordType,
+}
+
+/// `splitResultRecord f sc` (`Coverage.hs:1504`).
+///
+/// If the target type of `sc` is a record type, returns the covering set of
+/// split clauses — `sc` extended by **every** valid projection pattern.
+/// "Note that the empty set of split clauses is returned if the record has no
+/// fields", which [`super::cover`] reads as "this branch needs no clause", and
+/// which is right: a record with no fields has exactly one inhabitant.
+///
+/// # This is the function that makes a copattern definition a coverage obligation
+///
+/// [`crate::rules::lhs`]'s `split_rest` accepts one projection at a time and
+/// says nothing about completeness.  The claim "this definition defines all of
+/// the fields" is made *here*, by enumerating `_recFields` in full and
+/// requiring every one of them to be covered.  A record with three fields and
+/// two copattern clauses produces three branches, the third of which no clause
+/// matches, which [`super::cover`] records as a missing clause and
+/// `compile_clauses` turns into `[CoverageIssue]`.
+///
+/// The field list comes from
+/// [`RecordData::fields`](crate::monad::state::RecordData::fields) and from
+/// nowhere else — the same discipline [`is_datatype`]'s constructor list has,
+/// and for the same reason: a field silently dropped here is a field the
+/// definition never has to define.
+///
+/// # Deviation from the Haskell original
+///
+/// * **`fieldSub` is not built.**  Upstream substitutes the record's
+///   parameters and the previous fields' values into `proj` before taking its
+///   type, and says why: "Needs to be applied to potential tactic in proj."
+///   This port's `_recFields` is `Arg QName`, not `Dom QName`, and carries no
+///   tactic, so `applySubst fieldSub proj` is the identity on every value that
+///   can be built here.  The *type* is instantiated by `piApply pargs`, which
+///   is a separate step and is done.
+/// * **`projOrigin` is fixed at `ProjPostfix`** rather than read from
+///   `--postfix-projections`.  `agda-tc` has no `postfix_projections` field in
+///   its [`PragmaOptions`](crate::monad::options::PragmaOptions), and the
+///   origin is display-only: [`super::r#match`] compares projection patterns
+///   by *name*, never by origin, and so does `reduce`'s case-tree walker.
+///   `ProjPostfix` is Agda 2.9.0's default (`WithDefault<bool, True>`).
+/// * Upstream's commented-out `strongRecord` check is left out, as upstream
+///   leaves it out: "Andreas, 2018-06-09, issue #2170, we always have
+///   irrelevant projections available on the lhs."
+pub fn split_result_record(
+    tc: &mut Tc<'_>,
+    f: QNameId,
+    sc: &SplitClause,
+) -> TCM<Result<Covering, CosplitError>> {
+    use agda_syntax::common::{Hiding, LensHiding, ProjOrigin};
+
+    let Some(target) = sc.target else {
+        return Ok(Err(CosplitError::NoTarget));
+    };
+    let t = crate::rules::term::dom_type(tc, target);
+    let sctel = sc.tel.clone();
+
+    // `addContext tel $ isRecordType (unDom t)`.
+    let rec = tc.add_context_tele(&sctel, |tc| {
+        let b = crate::reduce::whnf(tc, t.term)?;
+        let head = b.ignore();
+        let Term::Def(r, _) = tc.st.terms.term(head) else {
+            return Ok(None);
+        };
+        let es: Vec<Elim> = tc.st.terms.spine(head).to_vec();
+        let Some(vs) = crate::conversion::all_apply_elims(&es) else {
+            return Ok(None);
+        };
+        let fs = match tc.st.def_id(r).and_then(|i| tc.st.definition(i)) {
+            Some(def) => match &def.the_def {
+                Defn::Record(rd) => rd.fields.to_vec(),
+                _ => return Ok(None),
+            },
+            None => return Ok(None),
+        };
+        Ok::<_, TCErr>(Some((vs, fs)))
+    })?;
+    let Some((vs, fs)) = rec else {
+        return Ok(Err(CosplitError::NoRecordType));
+    };
+
+    // `let es = patternsToElims (fromSplitPatterns ps)` and
+    // `self = defaultArg $ Def f [] `applyE` es`.  Note: module parameters are
+    // part of `ps`.
+    let dbp = from_split_patterns(&sc.pats);
+    let self_ = tc.add_context_tele(&sctel, |tc| {
+        let es = crate::rules::lhs::patterns_to_elims(tc, &dbp)?;
+        Ok::<_, TCErr>(tc.st.terms.def(Tier::Scratch, f, &es))
+    })?;
+
+    // `let n = defaultArg $ permRange $ fromMaybe __IMPOSSIBLE__ $ dbPatPerm ...`
+    //
+    // "Andreas & James, 2013-11-19 includes the dot patterns!  See
+    // test/succeed/CopatternsAndDotPatterns.agda for a case with dot patterns
+    // and copatterns which fails for `n = size tel` with a broken case tree."
+    let Some(perm) = db_pat_perm(&dbp) else {
+        return Err(TCErr::NotImplemented(
+            "the split clause patterns do not form a permutation (splitResultRecord)",
+        ));
+    };
+    let split_arg = SplitArg {
+        info: tc
+            .st
+            .terms
+            .intern_arg_info(agda_syntax::common::default_arg_info()),
+        arg: perm.range() as u32,
+    };
+
+    // `pargs = vs ++! [self]`.
+    let mut pargs: Vec<TermId> = vs.iter().map(|(_, u)| *u).collect();
+    pargs.push(self_);
+
+    let dom_target = *tc.st.terms.dom(target);
+    let mut clauses: Vec<(SplitTag, SplitClause)> = Vec::with_capacity(fs.len());
+    for proj in &fs {
+        let d = proj.thing;
+        // `dType <- defType <$> getConstInfo (unDom proj)`.
+        let Some(dty) = tc
+            .st
+            .def_id(d)
+            .and_then(|i| tc.st.definition(i))
+            .map(|x| x.ty.get())
+        else {
+            return Err(TCErr::NotImplemented(
+                "a record field with no definition in the signature (splitResultRecord)",
+            ));
+        };
+        // `target' = Just $ proj' $> dType `piApply` pargs`.
+        let bty =
+            tc.add_context_tele(&sctel, |tc| crate::telescope::pi_apply_m(tc, dty, &pargs))?;
+        let Some(bty) = bty else {
+            return Err(TCErr::NotImplemented(
+                "a record field whose type is not a function type (splitResultRecord)",
+            ));
+        };
+        // The new target's `Dom` decoration is the *field*'s, as upstream's
+        // `proj' $> …` makes it.  The old target's `is_finite`/`tactic` do not
+        // survive: this is a different domain.
+        let info_id = tc.st.terms.intern_arg_info(proj.info.clone());
+        let new_target = tc.st.terms.alloc_dom(
+            Tier::Scratch,
+            Dom {
+                info: info_id,
+                name: dom_target.name,
+                is_finite: false,
+                tactic: None,
+                sort: Some(bty.sort),
+                value: bty.term,
+            },
+        );
+        // `projArg = fmap (Named Nothing . ProjP projOrigin) $ argFromDom $
+        //  setHiding NotHidden proj`.  Always visible (issue #2287).
+        let mut pinfo: ArgInfo = proj.info.clone();
+        pinfo.set_hiding(Hiding::NotHidden);
+        let mut pats = sc.pats.clone();
+        pats.push(Arg::new(
+            pinfo,
+            agda_syntax::common::unnamed(Pattern::ProjP(ProjOrigin::ProjPostfix, d)),
+        ));
+        clauses.push((
+            SplitTag::SplitCon(d),
+            SplitClause {
+                tel: sc.tel.clone(),
+                pats,
+                // `scSubst = idS`: nothing was substituted, so the previous
+                // split's substitution must not be applied again (issue #1294).
+                subst: SplitPatSubst::id(),
+                target: Some(new_target),
+            },
+        ));
+    }
+    Ok(Ok(Covering {
+        split_arg,
+        clauses,
+    }))
+}

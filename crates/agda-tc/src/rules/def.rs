@@ -430,6 +430,26 @@ fn check_fun_def_s(
         clauses.push(check_clause(tc, &cc, t, c, alias)?);
     }
 
+    // `isCopatternLHS cls` (`Monad/Base.hs:3678`):
+    //
+    // ```haskell
+    // isCopatternLHS = any (any (isJust . A.isProjP) . namedClausePats)
+    // ```
+    //
+    // Upstream sets this in `addClauses`, which this port does not have — the
+    // whole clause list is built first and added once — so it is read off the
+    // same list here and patched in below.  It has two readers; see
+    // [`DefnPatch::DefCopatternLHS`](crate::monad::state::DefnPatch::DefCopatternLHS).
+    //
+    // A `ProjP` only ever appears at the *top* of a clause's pattern list
+    // (`rules::lhs`'s `split_rest` appends it to `ip`, and nothing nests one),
+    // so this is a flat scan, not a traversal.
+    let copattern_lhs = clauses.iter().any(|cl| {
+        cl.named_pats
+            .iter()
+            .any(|p| matches!(&p.thing.thing, Pattern::ProjP(..)))
+    });
+
     // The coverage guard used to be here — `is_trivially_covering(&clauses)?`,
     // a structural stand-in that refused every definition with more than one
     // clause or with a non-variable pattern.  `crate::coverage` has landed, so
@@ -525,6 +545,14 @@ fn check_fun_def_s(
         modality.clone(),
         Defn::Function(Box::new(fun)),
     );
+    if copattern_lhs {
+        if let Some(d) = tc.st.def_id(qid) {
+            tc.st.patch_defn(
+                d,
+                crate::monad::state::DefnPatch::DefCopatternLHS(true),
+            );
+        }
+    }
 
     // `compileClauses (Just (name, t)) cs`, minus the coverage check it wraps.
     //
@@ -648,7 +676,8 @@ fn check_clause(
 
     // `checkLeftHandSide (CheckLHS lhs) (getRange lhs) (ClauseLHS x) aps t
     //   withSub strippedPats ret`
-    lhs::check_left_hand_side(tc, &aps, t, with, |tc, r| {
+    let fq = tc.st.terms.intern_qname(cc.name.clone());
+    lhs::check_left_hand_side(tc, fq, &aps, t, with, |tc, r| {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
         let (body, with) = lhs::bind_as_patterns(tc, &r.as_bindings, |tc| {
             check_rhs(tc, cc, r, &c.rhs, is_alias)
