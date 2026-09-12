@@ -422,12 +422,39 @@ fn check_fun_def_s(
     };
 
     let mut clauses: Vec<Clause> = Vec::with_capacity(spine.len());
+    let mut copattern_so_far = false;
     for c in &spine {
         if c.lhs.def_name != *name {
             // `checkClause` upstream trusts the scope checker here.
             return crate::monad::base::impossible();
         }
         clauses.push(check_clause(tc, &cc, t, c, alias)?);
+        // `-- Andreas, 2013-10-27 add clause as soon it is type-checked`
+        // `inTopContext $ addClauses name [c]`
+        //
+        // See [`publish_clauses_so_far`]: without this, `Succeed/Issue907`'s
+        // own comment — "for the second equation to type-check, we need to
+        // reduce with the first equation!" — is a rejection.
+        let cl = clauses.last().expect("just pushed");
+        copattern_so_far = copattern_so_far
+            || cl
+                .named_pats
+                .iter()
+                .any(|p| matches!(&p.thing.thing, Pattern::ProjP(..)));
+        if copattern_so_far {
+            publish_clauses_so_far(tc, qid, &clauses)?;
+        }
+    }
+    // `-- After checking, remove the clauses again.`
+    // `-- (Otherwise, @checkInjectivity@ loops for issue 801).`
+    // `modifyFunClauses name (const [])`
+    //
+    // The tree built from a prefix is retracted too: it is not the definition's
+    // tree, and leaving it installed would let the *next* declaration reduce
+    // with a case tree that no coverage check ever saw.  `add_definition`
+    // below installs the real one.
+    if copattern_so_far {
+        retract_published_clauses(tc, qid);
     }
 
     // `isCopatternLHS cls` (`Monad/Base.hs:3678`):
@@ -601,6 +628,112 @@ fn check_fun_def_s(
 /* -------------------------------------------------------------------------- */
 /* checkClause                                                                */
 /* -------------------------------------------------------------------------- */
+
+/// `inTopContext $ addClauses name [c]`, in the form this port can do it.
+///
+/// # Why a clause has to be visible before the next one is checked
+///
+/// `Rules/Def.hs`'s loop adds each clause to the signature the moment it type
+/// checks, and the comment is dated: *"Andreas, 2013-10-27 add clause as soon
+/// it is type-checked"*.  It is load-bearing for **copatterns** at a record
+/// with a dependent field.  `test/Succeed/Issue907` says so in its own words:
+///
+/// ```agda
+/// Ob  (Glob-corec Ob* Hom* x)     = Ob* x
+/// Hom (Glob-corec Ob* Hom* x) a b = Glob-corec Ob* Hom* (Hom* x a b)
+/// -- For the second equation to type-check,
+/// -- we need to reduce with the first equation!
+/// ```
+///
+/// The second clause's target is `Hom`'s type at `self`, which mentions
+/// `Ob self`; that reduces to `Ob* x` only if clause one is already in the
+/// signature.  Without this, fourteen `test/Succeed` cases that now reach the
+/// left-hand-side checker reject with a confident `[UnequalTypes]` — a wrong
+/// *answer*, not merely a gap.
+///
+/// # Deviation: the tree is compiled, and only for copattern definitions
+///
+/// Upstream's reducer falls back to the raw clause list when `funCompiled` is
+/// `Nothing` (`appDefE_ f v0 cls mcc inv es`).  This port's does not — see
+/// `check_fun_def_s`'s note on `compile_definition`, "without a case tree the
+/// definition is *inert*" — so publishing the clauses alone would change
+/// nothing.  A tree is therefore compiled from the prefix, with
+/// [`CoverageCheck::Skip`](crate::compiled_clause::CoverageCheck::Skip),
+/// because a prefix is *expected* not to cover and asking is meaningless.
+///
+/// A tree built from a prefix reduces **strictly less** than the tree built
+/// from the whole list: clause matching is first-match, so a later clause can
+/// only fire where every earlier one failed, and where the prefix tree has a
+/// `Fail` leaf the full tree may have a body.  So the window this opens can
+/// only make a definition *harder* to check, never easier, which is the
+/// direction that cannot produce a wrong accept.
+///
+/// It runs **only once a copattern has been seen**, and that is a narrowing of
+/// upstream, not a match.  Two reasons, both of which cut the same way:
+///
+/// * It is where the need is.  A clause's target type is the declared type
+///   applied to its patterns, and the declared type does not mention `f` —
+///   except through a projection of `self`, which is exactly what a copattern
+///   introduces.  (A mutual block can also produce the dependency, through a
+///   *sibling*'s type; that case is left out and stays an over-rejection.)
+/// * `funTerminates` is `None` throughout this loop and
+///   `AllowedReductions::ALL` includes `UNCONFIRMED`, so a definition whose
+///   termination has not been established *can* be unfolded here.  Publishing
+///   every definition's prefix would expose the reducer to every
+///   not-yet-checked recursion in the corpus; restricting it to copatterns
+///   bounds the exposure to definitions whose unfolding consumes a projection
+///   per step.
+///
+/// Neither reason is an argument that the general case is wrong — upstream
+/// does it — only that it is a separate change with its own measurement.
+fn publish_clauses_so_far(tc: &mut Tc<'_>, qid: QNameId, clauses: &[Clause]) -> TCM<()> {
+    let Some(d) = tc.st.def_id(qid) else {
+        // A with-function: `check_with_function` calls `check_fun_def_s` for a
+        // name that is not in the signature until `add_definition` below.
+        // Nothing to publish to, and nothing needs it — a with-function's
+        // clauses are generated, not user-written.
+        return Ok(());
+    };
+    if !matches!(
+        tc.st.definition(d).map(|x| &x.the_def),
+        Some(Defn::Function(_))
+    ) {
+        return Ok(());
+    }
+    tc.st.patch_defn(
+        d,
+        crate::monad::state::DefnPatch::FunClauses(clauses.to_vec().into_boxed_slice()),
+    );
+    // `unsafeInTopContext`, for the reason `check_fun_def_s`'s call gives: a
+    // `clauseTel` already contains the module parameters.
+    tc.in_top_context(|tc| {
+        crate::compiled_clause::compile_definition(
+            tc,
+            d,
+            crate::compiled_clause::CoverageCheck::Skip,
+        )
+    })?;
+    Ok(())
+}
+
+/// The `modifyFunClauses name (const [])` that follows the loop.
+///
+/// Upstream's reason is `checkInjectivity` looping (issue #801); here it is
+/// also that the prefix tree must not outlive the loop.  Both writes are
+/// journalled, so a rolled-back declaration leaves nothing behind either way.
+fn retract_published_clauses(tc: &mut Tc<'_>, qid: QNameId) {
+    let Some(d) = tc.st.def_id(qid) else { return };
+    if !matches!(
+        tc.st.definition(d).map(|x| &x.the_def),
+        Some(Defn::Function(_))
+    ) {
+        return;
+    }
+    tc.st
+        .patch_defn(d, crate::monad::state::DefnPatch::FunClauses(Box::new([])));
+    tc.st
+        .patch_defn(d, crate::monad::state::DefnPatch::FunCompiled(None));
+}
 
 /// `checkClause t NoWithFunction c`, fused with `checkClauseLHS`.
 ///
