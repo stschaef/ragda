@@ -47,9 +47,12 @@
 //!   left empty, exactly as it is for every definition this build creates.
 //! * `addDisplayForms` — display forms are a pretty-printing device and
 //!   `Definition::display` is read by nothing yet.
-//! * `makeProjection` — `TypeChecking/ProjectionLike.hs`; the copy keeps the
-//!   original's `funProjection` (upstream's `proj` below), which is what
-//!   `inferHead` reads, but no *new* projection-likeness is inferred.
+//! * `makeProjection` — `TypeChecking/ProjectionLike.hs` — and with it
+//!   upstream's `proj`, which keeps a copied projection *a projection*.  The
+//!   copy's `funProjection` is `None` here; see the `projDropParsApply` note
+//!   on [`copy_def_`] for what that costs (copattern definitions through the
+//!   copy, both directions of it an over-rejection) and why it cannot be a
+//!   wrong accept.
 //! * `addTypedInstance'` — the copy of an `instance` is registered with
 //!   [`crate::monad::state::TCState::add_instance`] when the original was, so
 //!   that instance search sees it; the elaborate `addTypedInstance'` path
@@ -540,7 +543,6 @@ fn add_constant(
         Defn::Constructor(_) => crate::rules::data::hide_or_keep_instance_tele(tc, &cxt),
         _ => cxt,
     };
-    let n = tel.len();
 
     // `abstract tel' $ d { defType = … }`.
     let t = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel, t);
@@ -580,10 +582,9 @@ fn add_constant(
         tc.st.add_instance(c, d);
     }
 
-    // The case tree, so that the copy reduces.  A copy's clause has `n`
-    // variable patterns and no matching, so there is nothing to cover-check
-    // and `CoverageCheck::Skip` is not a weakening.
-    let _ = n;
+    // The case tree, so that the copy reduces.  A copy's clause is `|tel|`
+    // variable patterns and a body, with no matching anywhere, so there is
+    // nothing to cover-check and `CoverageCheck::Skip` is not a weakening.
     crate::compiled_clause::compile_definition(
         tc,
         d,
