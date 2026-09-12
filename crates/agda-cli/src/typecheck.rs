@@ -50,7 +50,7 @@
 //! | `Rules.Positivity` | `NotStrictlyPositive`, `RecursiveRecordNeedsInductivity` | **runs** (`decl::check_positivity`) |
 //! | `Rules.Data`'s universe check | `ConstructorDoesNotFitInData` | **runs** (`rules::data::fits_in`) |
 //! | `Termination.TermCheck` | `TerminationIssue` | **does not run**: needs `Rules/LHS.hs` |
-//! | `Coverage` | `CoverageIssue` | does not run |
+//! | `Coverage` | `CoverageIssue` | **runs** (`agda_tc::compiled_clause::compile_clauses`, per function definition), but only *decides* for the fragment `Rules/LHS` elaborates; anything else is `NotImplemented`, exit 86 |
 //! | `Rewriting.Confluence` | `RewriteNonConfluent` and four more | does not run |
 //!
 //! Three of six is not six.  `agda_tc::rules::data::warn_checks_not_run`
@@ -138,7 +138,7 @@ struct Driverless {
 impl Driverless {
     fn why(&self) -> String {
         let mut why = format!(
-            "{} declaration(s) checked and nothing objected, but three of the \
+            "{} declaration(s) checked and nothing objected, but two of the \
              six post-passes `errorWarnings` covers are still missing",
             self.decls
         );
@@ -156,9 +156,11 @@ impl Driverless {
             ));
         }
         format!(
-            "{why} (Termination/TermCheck.hs, Coverage.hs and \
-             Rewriting/Confluence.hs are not ported, and each raises a member \
-             of errorWarnings)"
+            "{why} (Termination/TermCheck.hs and Rewriting/Confluence.hs are \
+             not ported, and each raises a member of errorWarnings; \
+             Coverage.hs now runs, and a definition it could not decide has \
+             already been reported as NotImplemented rather than reaching \
+             here)"
         )
     }
 }
@@ -377,6 +379,13 @@ const NAMES: &[&str] = &[
     // exits 42 on them and the goldens carry these exact tags.
     "NotStrictlyPositive",
     "RecursiveRecordNeedsInductivity",
+    // `compileClauses`' call to `Coverage.hs`, ported in
+    // `agda_tc::coverage` and wired in
+    // `agda_tc::compiled_clause::compile_clauses`.  Also an `errorWarnings`
+    // member, so `agda` exits 42 on it; 14 `test/Fail` goldens carry
+    // `[CoverageIssue]` (17 occurrences).  Raised only for
+    // `Coverage::Incomplete`; `Coverage::CannotDecide` stays exit 86.
+    "CoverageIssue",
     // `Rules/Term.hs`'s modality guards, ported in `rules/modality.rs`:
     // `checkVariableModality`, `checkDefinitionModality` and
     // `lambdaModalityCheck`.  Each was a `GenericError` carrying upstream's
