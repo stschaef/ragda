@@ -326,6 +326,25 @@ pub enum TypeError {
     NotStrictlyPositive(QNameId),
     /// `RecursiveRecordNeedsInductivity`.  Also an `errorWarnings` member.
     RecursiveRecordNeedsInductivity(QNameId),
+    /// `CoverageIssue`.
+    ///
+    /// Raised by `CompiledClause/Compile.hs`'s `compileClauses` when
+    /// `Coverage.hs`'s `coverageCheck` reports missing cases, i.e. the
+    /// clauses leave some argument vector unmatched.
+    ///
+    /// Upstream this is a `Warning` too, but — exactly like
+    /// [`TypeError::NotStrictlyPositive`] above — it is a member of
+    /// `errorWarnings` (`Interaction/Options/Warnings.hs`), so `agda` exits
+    /// 42 on it and the 14 `test/Fail` goldens that name it carry
+    /// `error: [CoverageIssue]`.  The port has no fatal-warning channel out
+    /// of `agda-tc`, so it is a `TypeError` here — same verdict, same tag.
+    ///
+    /// Raised for `coverage::Coverage::Incomplete` and for nothing else.  A
+    /// `coverage::Coverage::CannotDecide` becomes [`TCErr::NotImplemented`]
+    /// instead: "this port could not check it" is not "your program is
+    /// wrong", and reporting the second for the first would be inventing a
+    /// rejection.
+    CoverageIssue(QNameId),
 
     /* ---------------------------------------------------------------- */
     /* Modality: Rules/Term.hs's usability guards                        */

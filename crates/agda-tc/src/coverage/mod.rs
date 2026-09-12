@@ -50,37 +50,49 @@
 //! [`TCErr::NotImplemented`], which [`cover`] converts into a `give_up`.  Not
 //! one of them falls through to "covered".
 //!
-//! # Status: nothing calls this yet, and the call site is named
+//! # Status: this runs on real source
 //!
-//! `mutual_checks` in `rules/decl.rs` landed during this session and runs the
-//! *positivity* check, but coverage does not go there: upstream calls
-//! `coverageCheck` from **`CompiledClause/Compile.hs`'s `compileClauses`**,
-//! which takes a `Maybe (QName, Type)` and coverage-checks when it is `Just`.
-//! `compiled_clause.rs`'s [`compile_clauses`](crate::compiled_clause::compile_clauses)
-//! is that function here, it already documents the hole ("the coverage checker
-//! is Wave 3, so only the fallback exists"), and wiring it is a one-line
-//! interface change:
+//! It is wired at upstream's own call site.  `coverageCheck` is called from
+//! **`CompiledClause/Compile.hs`'s `compileClauses`**, which takes a
+//! `Maybe (QName, Type)` and coverage-checks when it is `Just`;
+//! [`compile_clauses`](crate::compiled_clause::compile_clauses) is that
+//! function here and now has the same parameter.
+//! [`compile_definition`](crate::compiled_clause::compile_definition) passes
+//! `Some((name, type))` for a `Defn::Function` — upstream's `checkFunDef'`
+//! call — and `None` for a `Defn::Primitive`, whose clauses `Primitive.hs`
+//! builds rather than the user.
 //!
-//! ```text
-//! pub fn compile_clauses(tc, clauses)                     // today
-//! pub fn compile_clauses(tc, mt: Option<(QNameId, Type)>, clauses)
-//!     // when `mt` is `Some`, call `coverage::coverage_check` and pass the
-//!     // resulting `SplitTree` to a `compile_with_split_tree`
-//! ```
+//! The verdict ladder lives on `compile_clauses` and is the one
+//! `rules/decl.rs`'s `check_positivity` uses for positivity: `Covered`
+//! proceeds, `Incomplete` is `TypeError::CoverageIssue` (exit 42, the tag the
+//! `test/Fail` goldens carry), `CannotDecide` is [`TCErr::NotImplemented`]
+//! (exit 86).  It reads the verdict through [`CoverResult::verdict`] and
+//! never the `missing()` list.
 //!
-//! That was not done here for two reasons.  It is another agent's file this
-//! session, and — more to the point — it would change what the binary accepts
-//! before the check is complete enough to be worth the churn: everything in
-//! the `NotImplemented` table below would become exit 86 for any definition
-//! that touches it.
+//! What this cost `rules/def.rs` is that its `is_trivially_covering`
+//! stand-in — one clause, every pattern a `VarP`, everything else refused —
+//! is **deleted**.  Definitions that used to be refused for want of a
+//! coverage checker are now decided by one where it can decide, and refused
+//! with the same exit code where it cannot.
 //!
-//! So: **no conformance measurement in this session exercises this module
-//! through the binary.**  `grep -rn 'coverage::' crates/ | grep -v
-//! crates/agda-tc/src/coverage/` finds one doc comment and no call.  The tests
-//! drive it directly over hand-built signatures, which is the instrument
-//! `positivity/check/tests.rs` uses and for the same reason.
-//! `rules::data::warn_checks_not_run` still says coverage did not run, and
-//! that is still true.
+//! Two things still stand between a `test/Fail` case with a `[CoverageIssue]`
+//! golden and that verdict, and neither is in this module:
+//!
+//! * `rules/def.rs`'s **termination** stand-in, `calls_an_incomplete_function`,
+//!   runs before the definition is added to the signature and therefore
+//!   before this check. A *recursive* non-covering function is refused there,
+//!   at exit 86, and never reaches coverage. Upstream's termination check is
+//!   a mutual-block post-pass that runs *after* `compileClauses`, so this is
+//!   an ordering the port imposes and the missing `TermCheck.hs` is what pays
+//!   for it.
+//! * the fragment `rules/lhs.rs` elaborates. A clause this port cannot
+//!   left-hand-side-check never produces a `Clause` for coverage to look at.
+//!
+//! `rules::data::warn_checks_not_run` names the termination checker only and
+//! is emitted per data/record type; it never claimed coverage did not run, so
+//! nothing there changes.
+//!
+//! [`TCErr::NotImplemented`]: crate::monad::base::TCErr::NotImplemented
 //!
 //!
 //! # What is not ported, and why
@@ -305,9 +317,12 @@ impl Coverage {
 /// clauses reachable or unreachable, add inferred absurd or instance clauses,
 /// or store the covering clauses.  All three need machinery that is not ported
 /// (`inferMissingClause`, `checkEmptyTel`, `applyCl`) and all three are effects
-/// on the *signature*, which a checker with no caller has no business
-/// performing.  [`CoverResult::unreachable_clauses`] gives a caller what it
-/// needs to do the first of them when there is one.
+/// on the *signature*, which a checker whose job is to return a verdict has
+/// no business performing.  [`CoverResult::unreachable_clauses`] gives a
+/// caller what it needs to do the first of them when there is one; the
+/// caller in [`crate::compiled_clause::compile_clauses`] does not, because
+/// the `UnreachableClauses` warning is not in `errorWarnings` and so changes
+/// no verdict.
 ///
 /// The warnings upstream emits (`CoverageIssue`, `UnreachableClauses`,
 /// `CoverageNoExactSplit`) are left to the caller for the same reason.
