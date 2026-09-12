@@ -1,0 +1,8 @@
+-- A hole the elaborator may never reach.  If a goal list were taken from the
+-- meta store, this is the case where the store is empty for an *honest*
+-- reason and the empty list is still a lie about the file.
+outer : A
+outer = inner
+  where
+    inner : A
+    inner = ?

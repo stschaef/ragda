@@ -1,0 +1,13 @@
+-- The shape `agda/test/interaction/Issue1073` has, and the one that makes this
+-- a *checker* bug and not only a protocol one: a hole in an argument position
+-- whose type the elaborator already knows.  `rules::term::check_meta` makes an
+-- ordinary metavariable for it and never connects an `InteractionId`, so
+-- `checkSolvedMetas` has nothing left to complain about and the module type
+-- checks clean here while `agda` 2.9.0 rejects it
+-- [UnsolvedInteractionMetas].
+postulate
+  Sing : A -> Set
+  F    : (x : A) -> Sing x -> Set
+
+test : {x : A} -> Sing x -> Set
+test s = F {!!} s

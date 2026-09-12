@@ -1,0 +1,8 @@
+-- An `_` that nothing can solve.  `agda` refuses with
+-- [UnsolvedMetaVariables]; `checkSolvedMetas` is the certificate row that is
+-- meant to make this port refuse too.
+postulate F : A -> Set
+postulate anyF : (x : A) -> F x
+
+stuck : F _
+stuck = anyF _

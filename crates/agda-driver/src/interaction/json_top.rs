@@ -113,6 +113,25 @@ pub fn encode_display_info(info: &DisplayInfo) -> Value {
                 ("errors", messages(errors)),
             ],
         ),
+        // `kind "AllGoalsWarnings" ["visibleGoals", "invisibleGoals",
+        // "warnings", "errors"]`.  Upstream's two goal lists are reified
+        // `OutputConstraint`s; this port can only ever produce the empty one
+        // (see `response::AllGoalsWarnings`), and the *shape* of the object is
+        // what an editor keys on, so both fields are emitted.
+        DisplayInfo::Info_AllGoalsWarnings(a) => kind(
+            "AllGoalsWarnings",
+            vec![
+                (
+                    "visibleGoals",
+                    Value::Array(
+                        a.goals().iter().map(|g| Value::String(g.clone())).collect(),
+                    ),
+                ),
+                ("invisibleGoals", Value::Array(Vec::new())),
+                ("warnings", messages(&a.warnings)),
+                ("errors", messages(&a.errors)),
+            ],
+        ),
         DisplayInfo::Info_Time(ms) => kind(
             "Time",
             // `toJSON @CPUTime = encodePretty`, i.e. the `Pretty` rendering.
