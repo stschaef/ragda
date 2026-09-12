@@ -50,11 +50,6 @@
 //!
 //! Not handled, each of them an `Unsupported` at its call site:
 //!
-//! * **Module applications** (`module M = N args`) bind the new module to the
-//!   old module's scope rather than to a fresh copy: [`ScopeM::copy_scope`] is
-//!   a stub, so the `ScopeCopyInfo` is empty.  Scope checking succeeds and
-//!   names resolve, but to the *original* `QName`s, so the type checker would
-//!   instantiate the wrong telescope.  This is the largest single gap.
 //! * **`unquoteDecl` / `unquoteDef` / `unquoteData`**, **`record where`**,
 //!   **idiom brackets**, **`do` notation**, **operator sections**, the
 //!   binding arguments of a `syntax` declaration, `..A`, and `let` bindings
@@ -2846,8 +2841,20 @@ fn scope_check_data_or_rec_sig(
     sm.bind_name(access.clone(), kind_of_name, x.clone(), y.clone())?;
     // The data/record module is created here so that `D.c` resolves once the
     // constructors are bound into it.
-    let m = sm.current_module();
-    let dm = sm.fresh_qmodule(&m, x.clone());
+    //
+    // **It must be `qnameToMName y`, not `freshQModule m x`.**  Upstream's
+    // `scopeCheckDataDef`/`scopeCheckRecDef` write `let m = qnameToMName x'`,
+    // and the type checker depends on that identity: `Rules/Data.hs` and
+    // `Rules/Record.hs` register the datatype module's section under
+    // `qnameToMName name`, and `freeVarsToApply` for a *constructor* looks the
+    // section up under `qnameModule c`.  A `freshQModule` here mints a `Name`
+    // with a different [`NameId`] that *prints identically*, and `Name`'s `Eq`
+    // is `NameId` equality, so the two modules compare unequal while being
+    // indistinguishable in every diagnostic.  The symptom is silent:
+    // `freeVarsToApply` on a constructor of a parameterised `data` returns
+    // `[]`, the constructor keeps its module parameters in the spine, and
+    // nothing complains whenever those parameters are inferable.
+    let dm = y.to_mname();
     sm.create_module(
         Some(match kind {
             DataOrRec::Data => crate::scope::base::DataOrRecordModule::IsDataModule,
@@ -3485,10 +3492,12 @@ fn check_module_macro_(
     // The telescope's bindings are local to the application: `checkModuleMacro`
     // wraps the whole call in `withLocalVars`.
     //
-    // Deviation: the abstract `SectionApp::telescope` is still left empty, as
-    // it was, because nothing downstream reads it yet; only the *binding*
-    // effect is ported.
-    let aargs = sm.with_local_vars(|sm| {
+    // The telescope *is* returned now: `Rules/Decl.hs`'s
+    // `checkSectionApplication'` runs `checkTelescope ModTelNotData ptel` and
+    // checks the arguments under those binders, so dropping it left the
+    // arguments of `module R' {ℓ} = R (r ℓ)` mentioning a variable the
+    // abstract syntax no longer bound anywhere.
+    let (atel, aargs) = sm.with_local_vars(|sm| {
         let arg_range = fuse_all(&args);
         let args = crate::concrete::operators::parse_arguments(
             &sm.scope,
@@ -3496,12 +3505,12 @@ fn check_module_macro_(
             args,
         )
         .map_err(|e| ScopeError::OperatorError(arg_range, Box::new(e.error)))?;
-        let _tel = to_abstract_telescope(sm, &tel)?;
+        let atel = to_abstract_telescope(sm, &tel)?;
         let mut aargs = Vec::new();
         for e in args {
             aargs.push(to_abstract_argument(sm, e)?);
         }
-        Ok::<_, ScopeError>(aargs)
+        Ok::<_, ScopeError>((atel, aargs))
     })?;
 
     let old = old_module_name(sm, &old_c)?;
@@ -3556,7 +3565,7 @@ fn check_module_macro_(
         erased: mm.erased,
         name: aname,
         application: a::ModuleApplication::SectionApp(Box::new(a::SectionApp {
-            telescope: Box::new([]),
+            telescope: atel.into(),
             module: old,
             args: aargs.into(),
         })),

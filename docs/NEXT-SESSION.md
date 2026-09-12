@@ -12,111 +12,100 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## THE TOP BLOCKER: imports are scope-checked but never type-checked
+## THE TOP BLOCKER: `Agda.Primitive` cannot be checked, so nothing certifies
 
-Measured 2026-09-11, and it is bigger than any missing checker:
+`crates/agda-tc/src/rules/decl.rs` refuses every pragma:
 
-> `agda-cli::imports` only **scope-checks** an import. It never type-checks
-> it. So every name from `open import Common.Level` has a scope entry and
-> **no signature**, `rules::term::no_such_def` fires, and the file dies.
-
-**323 `Succeed` files and 173 `Fail` files** stop here — the largest single
-blocker in the corpus, and **it is plumbing, not a port.** For the immediate
-goal of a system that can actually run most of the tests, this is the highest-
-value work available.
-
-It was hiding behind a misdiagnosis: the first-blocker census labelled this
-bucket "a `TypeError` not in `agda-cli`'s vetted names table", and an agent
-dispatched on the table found the table was already fine. `NoSuchName` is not
-an upstream `TypeError` at all — upstream's is a constructor of
-`ImplicitArgumentInsertion` meaning "bad named argument", and **0 of 1850
-`.err` files contain `[NoSuchName]`**. Ours is raised when a scope-resolved
-name has no `Definition`.
-
-### Second: one raise site owns the whole `GenericError` bucket
-
-`crates/agda-tc/src/conversion/mod.rs:252` — "conversion failed while
-comparing levels/sorts" — is **47 `Succeed` + 47 `Fail` cases**, the entire
-remaining `GenericError` bucket in both corpora. Its goldens want
-`UnequalTypes` (13), `UnequalTerms` (5), `UnsolvedConstraints` (4) and a
-tail. Run `scripts/probe-generic.sh` for the table.
-
-### Third: the reporting scope of unsolved metas
-
-`UnsolvedMetas`/`UnsolvedConstraints` are left unvetted deliberately, and at
-**150 + 149 + 33 goldens they are the single biggest prize in the corpus**.
-The fix is not the names table: the port reports per-declaration where
-upstream reports per-module.
-
-### A cap on the `Fail` row worth knowing
-
-**103 of the 1850 `Fail` goldens are unscoreable by `scripts/score.sh` as
-written.** Their first bracketed match is the `[no]` inside a `-W[no]SomeX`
-warning header, so the regex can never equal our tag. That caps `Fail` at
-1747. An agent deliberately did **not** "fix" the script, on the grounds that
-it would inflate the number without improving the checker. Agree with that —
-but know the ceiling is not 1850.
-
-## FIRST THING NEXT SESSION: six agents' work is saved, unmerged
-
-The session ended at the usage limit with six agents mid-flight. **All their
-work is committed on their own worktree branches** as
-`WIP salvage: in-flight agent work preserved at session limit`. None of it is
-merged and none of it is verified.
-
-```sh
-git branch --list 'worktree-agent-*'          # the six branches
-git log --oneline -1 worktree-agent-<id>      # each one's salvage commit
+```rust
+a::Declaration::Pragma(_) => Err(TCErr::NotImplemented("pragma (Rules/Decl.hs checkPragma)")),
 ```
 
-| branch suffix | what it is | state when saved |
-|---|---|---|
-| `ae0987fe558f2dacb` | **`Termination/TermCheck.hs`** — the keystone | **3255 lines, `cargo check -p agda-tc` CLEAN**, 13 files |
-| `a9b3908553f4bc61e` | the vetted `TypeError` names table (331 files) | 10 files |
-| `a3c846e74616ff5f0` | parameterised modules / `checkSection` (141 files) | 8 files |
-| `a1ae17d237580fde0` | wiring the coverage checker in | 8 files |
-| `a8fe04007a02c490a` | arena-handle identity audit | 2 files |
-| `a91a1f73ffbb5e74a` | **the success arm** — the milestone | 2 files, barely started |
+`Agda.Primitive`'s substantive content is `{-# BUILTIN TYPE Set #-}` and
+friends, so **11 of its declarations are skipped**. Every Agda file
+implicitly imports it. That one gap blocks two separate things:
 
-### Merge `ae0987fe558f2dacb` first, and carefully
+1. **179 of the 213 residual missing-name cases** — the largest bucket left.
+   `Agda.Primitive.Level` alone is 47, `Agda.Builtin.Reflection.Term` 36,
+   `Agda.Primitive._⊔_` 21, `Agda.Builtin.Sigma.Σ` 19. It also feeds ~20
+   `NoBindingForBuiltin` cases.
+2. **Every certification.** The success arm works, but `verdict_in_cone`
+   revokes a certificate when the import cone has holes — and every cone has
+   holes, because every cone contains `Agda.Primitive`. **1888 of 1994
+   `Succeed` cases exit 86 this way.**
 
-It is the keystone: it unblocks **458 files** (the `checkFunDef` guard) and
-**106 `Fail` goldens** that name a termination error. It compiled clean when
-saved, so it is likely close to done.
+**The revocation is correct and is staying.** A skipped
+`{-# BUILTIN LEVEL Level #-}` means `Level` exists as a postulate but is not
+*registered as the builtin*, so level arithmetic can differ from Agda's.
+Certifying a module checked against that is the claim this project refuses to
+make. `Succeed` cannot leave 0 until `Agda.Primitive` checks cleanly.
 
-Two cautions specific to it:
+`Rules/Builtin.hs` (`bindBuiltin`, `bindBuiltinNoDef`, `coreBuiltins`) plus
+`checkPragma`'s `BuiltinPragma` arm is the whole job. **Do not port all ~200
+builtins** — get `Agda.Primitive` clean (`PROP`, `TYPE`, `STRICTSET`, the
+three omega sorts, `LEVEL`, `LEVELZERO`, `LEVELSUC`, `LEVELMAX`), then
+`Agda.Builtin.*` by case count, and refuse the rest honestly.
 
-1. **It edited `crates/agda-cli/src/typecheck.rs` and
-   `crates/agda-tc/src/monad/base.rs`, which two other agents also own.**
-   `typecheck.rs` is where the success arm is being built — the highest-value
-   file in the project. Merge those two files by hand, hunk by hunk; do not
-   take either side wholesale.
-2. Its `git status` showed two `UU` entries with **no conflict markers in
-   either file** and no `MERGE_HEAD` — stale index state, not a real
-   conflict. Do not let that mislead you into thinking the merge failed.
+**Upstream's `bindBuiltin` type-checks the name against the expected type
+before binding.** Do that. A builtin bound to the wrong thing is a soundness
+bug, not a missing feature: `LEVELMAX` bound wrongly makes universe checking
+wrong everywhere.
 
-It also took the `AllowedReductions::ALL` fix (bit 128, `UNCONFIRMED`),
-matching upstream's `allReductions`, which deletes only
-`NonTerminatingReductions`. Verify the stale doc comment ("everything except
-the two unsafe ones") and the test that asserted the wrong belief were both
-corrected.
+### A milestone I reported that did not hold
 
-### The trap to check before trusting any success arm
+I told Steven that 47 `Succeed` cases passed. **They do not reproduce** — not
+even at `b9ea835`, the commit that introduced the success arm, measured by
+full sweep rather than by `score.sh`. The arm and the import cone landed in
+the same cycle; the cone raised the standard and revoked every certificate.
 
-`rules/def.rs` currently writes `terminates: Some(true)` **unconditionally**,
-because before the `UNCONFIRMED` fix a definition with `None` was inert.
-**That is the only place in the codebase where a function claims to terminate
-without having been checked.** A success arm that reads
-`funTerminates == Some(true)` as "termination ran" would reproduce the
-64-case wrong-accept incident exactly. Require positive evidence per pass.
+The lesson is not about the arm, which works as designed. It is that a number
+measured on one tip and reported after two more merges is not a measurement.
+**Re-measure at the tip you are reporting.**
 
-### Verify anything you merge
+## The census, measured 2026-09-12 over all 1994 `Succeed` cases
 
-```sh
-CARGO_BUILD_JOBS=8 cargo test --workspace     # was 2364 passing, 0 failing
-scripts/score.sh                              # was 365 / 4375
-scripts/sweep-corpora.sh                      # Fail exit-0 MUST stay 0
-```
+`scripts/census.sh <label> Succeed`. Re-run it before dispatching anything —
+this table has reordered three times today, and twice an agent was sent at a
+bucket that had already moved.
+
+| files | first blocker |
+|---:|---|
+| **165** | **reach the end and are refused ONLY by the holed import cone** |
+| 107 | `--rewriting` (scope gate) |
+| 99 | module application (`checkSectionApplication`) |
+| 84 | `--allow-unsolved-metas` |
+| 81 | `--sized-types` |
+| 81 | `--cubical` (scope gate) |
+| 60 | projection application |
+| 48 | `--guardedness` |
+| 47 | `--cubical-compatible` (scope gate) |
+| 35 | `do` notation |
+| 26 each | `let` declaration · `where` block · `Agda.Builtin.Reflection.Term` |
+
+### What that means for what to do next
+
+**The 165 are complete checks awaiting a certificate.** They pass every
+post-pass and are refused solely because `Agda.Primitive` cannot be checked.
+Together with the 179 residual missing-name cases, **`Rules/Builtin.hs` is
+worth roughly 344 files** — far more than anything else outstanding.
+
+**263 files sit behind option gates** (`--allow-unsolved-metas`,
+`--sized-types`, `--guardedness`, `--prop`, `--without-K`, `--type-in-type`),
+and they share one cause: **`TCState` carries no `PragmaOptions` at all**, and
+`conversion::opts()` hard-codes eight switches to `false`. `agda-driver`
+already has the full record, built and tested. The gap is the wire.
+
+But that 263 is **not** 263 passes. Split it before promising anything:
+
+* *A flag read is enough*: `--type-in-type`, `--allow-unsolved-metas`,
+  `--prop`.
+* *The feature is missing*: `--sized-types` needs `Monad/SizedTypes.hs`,
+  `--guardedness` is read only by `TermCheck.hs`. For these the win is that
+  the message stops saying "there is no type checker to obey it" — which
+  becomes false the moment the wire exists — and names the real gap instead.
+
+**The three scope gates** (`--rewriting` 107, `--cubical` 81,
+`--cubical-compatible` 47) are real features, not wires. 235 files, and the
+most expensive bucket to actually close.
 
 ## The immediate goal, set by Steven 2026-09-11
 
@@ -182,20 +171,30 @@ and whether we are faster and lighter than the system we are porting. Nothing
 else. Not our own test count, not counts of cases that "moved", not
 percentages of subsets.
 
-`scripts/score.sh` is that measurement, in the repo. As of 2026-09-11:
+`scripts/score.sh` is that measurement, in the repo. As of 2026-09-12, at
+`7281ab6`:
 
 ```
-  Succeed          0 / 2002
-  Fail           362 / 1850   (491 rejected, 129 with the wrong error)
-  interaction      3 /  523
+  Succeed          0 / 2002   (160 of them have a .warn golden; 0 matched it)
+  Fail           466 / 1850   (578 rejected, 112 with the wrong error)
+                             by error name 466/1807, by warning name 0/28, by transcript 0/15, unscoreable 0
+  interaction      3 /  523   (465 attempted here, 58 need runghc: not attempted)
   ---------------------------
-  TOTAL          365 / 4375   (8%)
+  TOTAL          469 / 4375   (10%)
 ```
 
-**A `Fail` case passes only if we exit 42 AND name the same `[ErrorName]` the
-golden `.err` names.** Rejecting a broken program for the wrong reason is not
-a pass. We catch 491 of the 1850 broken programs and name the right error for
-362 of them.
+**A `Fail` case passes only if we are rejected for the same reason the golden
+`.err` records.** Rejecting a broken program for the wrong reason is not a
+pass. We catch 578 of the 1850 broken programs and name the right error for
+466 of them.
+
+The same binary scored 441 under the *previous* script; all 28 of the
+difference is the script, none of it the binary, and every case is accounted
+for: +18 goldens whose name the old regex could not extract (13 blocked by the
+`[no]` of a `-W[no]` header, 5 dotted like `[Syntax.BadMacroDef]`), +7 that
+need their `.flags` to fail at all, +4 literate cases whose `.err` was looked
+up under the wrong base name, −1 (`Issue3131`) that we only "passed" because
+its `--no-forcing` was being dropped.
 
 **`Succeed` is 0 by design, not by accident.** The type checker never reports
 "this program is fine", because termination and coverage do not run, and
@@ -205,6 +204,15 @@ checks actually run — and making it non-zero by adding a success arm, without
 making the checks run, is the single worst thing you could do to this project.
 It has been attempted twice; the most recent attempt silently accepted **64**
 `test/Fail` cases and was deleted rather than repaired.
+
+*Update 2026-09-12.* The success arm landed at `b9ea835` with a certificate
+that makes a false success unrepresentable, and that commit measured the row
+at 47. It reads **0** again at `7281ab6`, and not because the arm was removed:
+`Agda.Primitive` now has 11 declarations this build skips (`checkPragma`), so
+*every* module that mentions `Set` is checked against a signature with a hole
+in it, the certificate is revoked by `verdict_in_cone`, and the case exits 86.
+That is the arm working as designed. The number to chase is the hole in the
+cone, not the arm.
 
 ### Never make the scorecard lie
 
@@ -286,6 +294,53 @@ error, just silently absent. Declaring them added 67 and 19 passing tests
 respectively, with zero edits.
 
 **Check that a module is declared and called before believing it works.**
+
+## "Over-rejection is safe" is about refusing, NOT about doing more work
+
+This is written throughout this document and into every agent brief, and it
+is right — but it was being applied as though *more checking* were always the
+conservative choice. It is not, and the counterexample cost two wrong accepts.
+
+`Definition::polarity` was **never written**. `conversion/elims.rs` already
+skipped `Nonvariant` arguments and `conversion/atom.rs` already read the
+field; nothing populated it, so it stayed `[]`, `nextPolarity []` is
+`Invariant`, and every argument of every definition got compared.
+
+> **Comparing an argument solves the metas in it.** Upstream declines to
+> compare a `Nonvariant` argument *precisely so* those metas stay open and
+> `[UnsolvedMetaVariables]` fires.
+
+So the extra comparison **closed a meta Agda leaves open** and the file was
+accepted. Doing more work was the unsound direction.
+
+The rule, stated properly: **refusing is safe; computing is not.** When
+upstream deliberately does *less* — skips a comparison, declines to reduce,
+leaves a meta alone — reproducing that omission is part of the port, not an
+optimisation to be added later.
+
+A second bug hid the first, and the pairing is instructive.
+`set_arg_occurrences` took its arity from `telescope::tele_view`, which does
+**not** reduce, where upstream's `getDefArity` does. For
+`FUN = Set → Set; ConstA : Unit → FUN` that is arity 1, not 2, so the
+`Unused` argument was never even *asked* about. That is upstream issue #7669
+itself, and this build was failing Agda's own regression test for it.
+
+Verified the way these should be: `ConstA`'s polarity is
+`[Invariant, Nonvariant]`, byte-identical to `agda -v tc.polarity.set:20`.
+
+### The related trap: a field with consumers and no producer
+
+This is now the **third** instance of the same shape, and it is worth
+grepping for deliberately:
+
+* `Terms::pattern_info` — reader present, writer absent, panicked on every id.
+* `Dom::name` — `NamedNameId::NONE` at all ten construction sites, so named
+  implicits could never match their domain.
+* `Definition::polarity` — two correct consumers, no producer.
+
+None of these fails loudly. Each is a plausible-looking field that is always
+empty, and the code around it is correct. **A table with a reader and no
+writer, or a field with consumers and no producer, is a live bug.**
 
 ## Soundness comes first
 

@@ -372,9 +372,15 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         )),
         // `A.Pragma i p -> none $ checkPragma i p`.
         a::Declaration::Pragma(p) => check_pragma(tc, &p.pragma),
-        a::Declaration::Apply(_) => Err(TCErr::NotImplemented(
-            "module application (Rules/Decl.hs checkSectionApplication)",
-        )),
+        // `A.Apply i er x mapp ci d -> meta $ checkSectionApplication i er x mapp ci d`.
+        //
+        // Same undo scope as `check_data_def` and friends: `applySection`
+        // writes a whole module's worth of definitions and sections into the
+        // signature, and a failure part-way through must not leave half a copy
+        // behind for the next declaration to resolve against.
+        a::Declaration::Apply(ap) => undo_on_error(tc, |tc| {
+            check_section_application(tc, &ap.erased, &ap.name, &ap.application, &ap.copy_info)
+        }),
         // `A.FunDef i x cs -> impossible $ check x i $ checkFunDef i x cs`.
         //
         // Same undo scope as `check_data_def`/`check_rec_def`, and for the
@@ -961,7 +967,7 @@ fn check_positivity(
 
     // `when (arity > 0) $ setArgOccurrences q (mergeOccs args oldOccs)`
     for &q in names {
-        set_arg_occurrences(tc, &graph, q);
+        set_arg_occurrences(tc, &graph, q)?;
     }
 
     // `forM_ blockInfo $ \(q, _, dataTypeOrRec, _) -> case dataTypeOrRec of …`
@@ -985,6 +991,20 @@ fn check_positivity(
             check_record_recursion(tc, &graph, &verdict, q)?;
         }
     }
+
+    // `checkPositivity_`'s second half (`Rules/Decl.hs:479`):
+    //
+    //     -- Andreas, 2012-02-13: Polarity computation uses information from
+    //     -- the positivity check, so it needs happen after the positivity
+    //     -- check.
+    //     computePolarity $ Set.toList names
+    //
+    // It reads the `defArgOccurrences` `set_arg_occurrences` has just written.
+    // Without it `Definition::polarity` stays `[]`, `compareElims` treats every
+    // argument as `Invariant`, and a `Nonvariant` argument gets *unified*
+    // instead of skipped — which closes a metavariable `agda` leaves open.  See
+    // `crate::polarity`.
+    crate::polarity::compute_polarity(tc, names)?;
     Ok(())
 }
 
@@ -1053,9 +1073,13 @@ fn scc_of(g: &OccGraph, names: &[QNameId], q: QNameId) -> Box<[QNameId]> {
 }
 
 /// `setArgOccurrences q (mergeOccs args oldOccs)`.
-fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
-    let Some(did) = tc.st.def_id(q) else { return };
-    let Some(def) = tc.st.definition(did) else { return };
+fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) -> TCM<()> {
+    let Some(did) = tc.st.def_id(q) else {
+        return Ok(());
+    };
+    let Some(def) = tc.st.definition(did) else {
+        return Ok(());
+    };
     // `hasDefinition`: upstream declines to give argument occurrences to
     // anything without a body, because "things without a definition would be
     // judged constant in all arguments, since no occurrence could possibly be
@@ -1065,7 +1089,7 @@ fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
         def.the_def,
         Defn::Function(_) | Defn::Datatype(_) | Defn::Record(_)
     ) {
-        return;
+        return Ok(());
     }
     let old = def.arg_occurrences.clone();
     let ty = def.ty.get();
@@ -1077,17 +1101,18 @@ fn set_arg_occurrences(tc: &mut Tc<'_>, g: &OccGraph, q: QNameId) {
             .map_or(0, |p| p.index.saturating_sub(1)),
         _ => 0,
     };
-    let (tel, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
-    let arity = u32::try_from(tel.entries.len())
-        .unwrap_or(0)
-        .saturating_sub(projection_args);
+    // `telView` does not reduce, and upstream's `getDefArity` does — a `Pi`
+    // whose codomain is a defined name has arity 2, not 1.  See
+    // [`positivity::check::def_arity`], which records what that cost.
+    let arity = positivity::check::def_arity(tc, ty, projection_args)?;
     if arity == 0 {
-        return;
+        return Ok(());
     }
     let inferred = positivity::check::arg_occurrences(g, q, arity);
     let merged = positivity::check::merge_occurrences(&inferred, &old);
     tc.st
         .patch_defn(did, DefnPatch::DefArgOccurrences(merged));
+    Ok(())
 }
 
 /// The record arm of `checkStrictlyPositive`: eta must be off for an
@@ -1531,6 +1556,434 @@ pub fn check_section(
         add_section(tc, m)?;
         // `withCurrentModule m cont`.
         with_current_module(tc, m, |tc| check_decls(tc, ds))
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkSectionApplication                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// `checkModuleArity`: match the arguments of a module application against the
+/// module's parameters, and return the parameters that are left.
+///
+/// ```haskell
+/// check1 (ExtendTel dom btel) arg0@(Arg info' arg) args =
+///   case (argInfoHiding info, argInfoHiding info', bareNameOf arg) of
+///     (Instance{}, NotHidden, _)        -> check1 tel arg0 args
+///     (Instance{}, Hidden, _)           -> check1 tel arg0 args
+///     (Instance{}, Instance{}, Nothing) -> check  tel args
+///     (Instance{}, Instance{}, Just x)  -> if Just x == my then check tel args
+///                                                          else check1 tel arg0 args
+///     (Hidden, NotHidden, _)            -> check1 tel arg0 args
+///     (Hidden, Instance{}, _)           -> check1 tel arg0 args
+///     (Hidden, Hidden, Nothing)         -> check  tel args
+///     (Hidden, Hidden, Just x)          -> if Just x == my then check tel args
+///                                                          else check1 tel arg0 args
+///     (NotHidden, NotHidden, _)         -> check  tel args
+///     (NotHidden, Hidden, _)            -> bad
+///     (NotHidden, Instance{}, _)        -> bad
+/// ```
+///
+/// > Warning: the returned telescope is *not* the final result, an actual
+/// > instantiation of the parameters does not occur.
+///
+/// It is only a *count*: [`check_section_application`] uses `size tel - size
+/// etaTel` to split the section telescope into the part the arguments fill and
+/// the part that becomes the new module's own parameters, and asserts that the
+/// spine checker agreed with it.  So the whole value of this function is that
+/// it raises [`TypeError::ModuleArityMismatch`] where upstream does — the
+/// three goldens are `ModuleArityMismatch`, `ModuleArityMismatchEmptyTel` and
+/// `InstanceArgumentsModNotParameterised`.
+fn check_module_arity(
+    tc: &mut Tc<'_>,
+    m: crate::monad::base::ModuleId,
+    tel: &crate::syntax_internal::Telescope,
+    args: &[common::NamedArg<a::Expr>],
+) -> TCM<usize> {
+    use agda_syntax::common::Hiding;
+
+    let mut i = 0usize; // index into `tel`
+    let mut j = 0usize; // index into `args`
+    while j < args.len() {
+        // `check1 EmptyTel _ _ = bad`.
+        let Some(e) = tel.entries.get(i) else {
+            return type_error(tc, TypeError::ModuleArityMismatch(m));
+        };
+        let dom = *tc.st.terms.dom(e.dom);
+        let want = tc.st.terms.arg_info(dom.info).hiding;
+        let got = args[j].info.hiding;
+        let name = common::bare_name_of(&args[j]);
+        // `my = bareNameOf dom`.
+        //
+        // # Deviation: the name comes off the telescope entry, not off the `Dom`
+        //
+        // Upstream reads `domName`, which `namedBindsToTel` fills in from the
+        // binder.  This port's [`crate::rules::term::mk_dom`] writes
+        // `NamedNameId::NONE` into every domain it builds, so `domName` is
+        // *always* absent and a named argument to a module application
+        // (`open M {A = Set}`, `test/Succeed/Issue420`) could never match.
+        //
+        // [`crate::syntax_internal::TeleEntry::name`] is the same `Name`: a
+        // section telescope is `getContextTelescope`, and the context entry's
+        // name is what [`check_telescope_binders`] put there from the binder.
+        // It cannot match anything upstream would not, either — a binder
+        // written `_` interns as `_`, and `bareNameOf` on an argument never
+        // yields `_`.
+        //
+        // The real fix is for `mk_dom` to carry the binder's name; that is a
+        // change to every `Pi` this port builds and wants its own measurement.
+        let my = Some(e.name);
+        // `Just x == my`: both are the *bare* name of the binder.
+        let named_match = match (&name, &my) {
+            (Some(x), Some(y)) => *x == *y,
+            _ => false,
+        };
+        let (consume_tel, consume_arg) = match (want, got) {
+            (Hiding::Instance(_), Hiding::NotHidden) => (true, false),
+            (Hiding::Instance(_), Hiding::Hidden) => (true, false),
+            (Hiding::Instance(_), Hiding::Instance(_)) => {
+                if name.is_none() || named_match {
+                    (true, true)
+                } else {
+                    (true, false)
+                }
+            }
+            (Hiding::Hidden, Hiding::NotHidden) => (true, false),
+            (Hiding::Hidden, Hiding::Instance(_)) => (true, false),
+            (Hiding::Hidden, Hiding::Hidden) => {
+                if name.is_none() || named_match {
+                    (true, true)
+                } else {
+                    (true, false)
+                }
+            }
+            (Hiding::NotHidden, Hiding::NotHidden) => (true, true),
+            (Hiding::NotHidden, Hiding::Hidden)
+            | (Hiding::NotHidden, Hiding::Instance(_)) => {
+                return type_error(tc, TypeError::ModuleArityMismatch(m));
+            }
+        };
+        if consume_tel {
+            i += 1;
+        }
+        if consume_arg {
+            j += 1;
+        }
+    }
+    Ok(tel.len() - i)
+}
+
+/// Refuse to apply a **record module** while this port's record section is
+/// short, instead of reporting a rejection that is not the user's fault.
+///
+/// `Rules/Record.hs`'s `checkRecDef` records the record module's section as
+///
+/// ```haskell
+/// modifyContextInfo (hideOrKeepInstance . maybeErase) $ addRecordVar $ do
+///   addSection m
+/// ```
+///
+/// — the *whole* of `Γ ++ recPars ++ (r : R Γ recPars)`, every entry hidden,
+/// because that is what a projection takes.  This port's
+/// [`crate::rules::record::check_rec_def`] calls `add_section_for` before the
+/// record's own parameters are bound and without `addRecordVar`, so the
+/// section it stores is `Γ` alone.
+///
+/// That is invisible everywhere else — [`get_module_free_vars`] only ever
+/// reads a *prefix* of the section, and the prefix is right — but a module
+/// application reads the **whole** telescope, so `open R r` (16 cases in
+/// `test/Succeed`, `Issue31` and `Issue279` among them) meets a telescope with
+/// the record value missing from it and [`check_module_arity`] calls it
+/// `ModuleArityMismatch`.
+///
+/// A wrong rejection carrying a real error name is worse than an honest exit
+/// 86: the scorecard cannot tell it from a correct one, and neither can a
+/// reader.  So this is a refusal, and **the fix belongs in `rules/record.rs`**
+/// — move the `add_section_for` for `qnameToMName name` inside the record's
+/// parameter telescope and the record variable, as `checkRecDef` does.
+/// # How a record module is recognised
+///
+/// Two ways, because neither covers the other:
+///
+/// 1. `qnameToMName R` — the module the scope checker gives a record it has
+///    just checked.  This is the direct case, and it is only reliable because
+///    `concrete_to_abstract`'s `check_data_or_rec_sig` now uses `to_mname()`;
+///    with the `fresh_qmodule` it used to use, the two would print alike and
+///    compare unequal.
+/// 2. the module a record's **fields** live in.  A record module produced by
+///    *copying* one (`copySec`) has a name unrelated to the copied record's,
+///    because `copyScope` renames names and modules independently, so (1)
+///    misses it — `test/Succeed/Issue1954b` and `Issue8242` are exactly that.
+///    `recFields` survives the copy (`copyDef`'s `Record` arm renames them),
+///    so the fields point back at the module they are in.
+///
+/// The scan in (2) is over the whole signature, and that is affordable because
+/// it runs once per module application of a module that (1) did not already
+/// settle — a handful of times per file — and never on a hot path.
+fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<()> {
+    if m.to_list().is_empty() {
+        return Ok(());
+    }
+    let mid = tc.st.side.intern_module(m.clone());
+    let have = tc.st.section_size(mid);
+
+    // (1) `qnameToMName R`.
+    let qid = tc.st.terms.intern_qname(m.to_qname());
+    let direct = tc
+        .st
+        .def_id(qid)
+        .and_then(|d| tc.st.definition(d))
+        .and_then(|def| match &def.the_def {
+            // `recTel = Γ ++ recPars ++ fields`, so `Γ ++ recPars` is the
+            // difference; upstream's section is that plus one for the record
+            // value that `addRecordVar` binds.
+            Defn::Record(r) => Some(r.tel.len().saturating_sub(r.fields.len()) + 1),
+            _ => None,
+        });
+
+    // (2) the module a record's fields live in.
+    let want = match direct {
+        Some(n) => Some(n),
+        None => {
+            let cands: Vec<(crate::syntax_internal::QNameId, usize)> = tc
+                .st
+                .definitions()
+                .filter_map(|def| match &def.the_def {
+                    Defn::Record(r) => r
+                        .fields
+                        .first()
+                        .map(|f| (*f.un_arg(), r.tel.len().saturating_sub(r.fields.len()) + 1)),
+                    _ => None,
+                })
+                .collect();
+            let mut found = None;
+            for (f, n) in cands {
+                let fm = tc.st.terms.qname(f).module_name.clone();
+                if tc.st.side.intern_module(fm) == mid {
+                    found = Some(n);
+                    break;
+                }
+            }
+            found
+        }
+    };
+
+    if want.is_some_and(|n| have < n) {
+        return Err(TCErr::NotImplemented(
+            "module application at a record module (Rules/Record.hs's checkRecDef \
+             records the record module's section inside `addRecordVar`, and this \
+             port records only the enclosing module's parameters)",
+        ));
+    }
+    Ok(())
+}
+
+/// `checkSectionApplication`: `module M' = M args`, and `open import M args`.
+///
+/// ```haskell
+/// checkSectionApplication' i er m1 (A.SectionApp ptel m2 args) copyInfo = do
+///   checkTelescope ModTelNotData ptel $ \ ptel -> do
+///     tel <- lookupSection m2
+///     vs  <- moduleParamsToApply m2
+///     let tel' = apply tel vs
+///     etaTel <- checkModuleArity m2 tel' args
+///     let tel'' = telFromList $ take (size tel' - size etaTel) $ telToList tel'
+///     ts <- checkArguments_ CmpEq DontExpandLast hd args tel' >>= \case
+///             (ts', etaTel') | size etaTel == size etaTel', Just ts <- allApplyElims ts' -> return ts
+///             _ -> __IMPOSSIBLE__
+///     let aTel = tel' `apply` ts
+///     ctxTel <- getContextTelescope
+///     addSection' m1 $ ctxTel `abstract` aTel
+///     args <- instantiateFull $ vs ++ ts
+///     let n = size aTel
+///     etaArgs <- inTopContext $ addContext aTel getContextArgs
+///     addContext (KeepNames aTel) $
+///       applySection m1 (ptel `abstract` aTel) m2 (raise n args ++ etaArgs) copyInfo
+/// ```
+///
+/// # Why the module is *eta-expanded*, and why that is not optional
+///
+/// `module M' = M a` need not saturate `M`.  What is copied is not "the
+/// definitions of `M` with `a` substituted" but "the definitions of `M` with
+/// `a` substituted **and the remaining parameters re-abstracted**": `aTel` is
+/// what is left of `M`'s telescope after `args`, the new section is `ctxTel ++
+/// aTel`, and every copied definition is applied to `aTel`'s own variables
+/// (`etaArgs`) on top of the arguments. Without the `etaArgs`, `M'.f` would be
+/// a definition of `M.f a` with `aTel` quantified but never passed, i.e. a
+/// term with `|aTel|` dangling de Bruijn indices — the same wrong accept
+/// [`check_section`] describes, reached from the other side.
+///
+/// # What this refuses, and why each refusal is a refusal
+///
+/// * `A.RecordModuleInstance` (`module M = R {{...}}`) — it needs the
+///   `instFinal` rewrite of the record's telescope *and* instance search to
+///   find the record value, and instance search is not ported.  Guessing the
+///   instance argument would be a wrong accept.
+/// * A **record module** whose section this port stores short — see
+///   [`refuse_short_record_section`].
+/// * A copied name this build never defined ([`crate::monad::signature`]'s
+///   `copy_def`): the original's declaration was refused by some other rule,
+///   and a copy of nothing is a name with no definition.
+/// * `checkImportDirective`'s `open public in hard compile-time mode` check:
+///   this build has no hard compile-time mode, so the guard has nothing to
+///   test; `Erased` on the application is accepted and recorded, not acted on.
+///
+/// # Not reached at all: `open import M args`
+///
+/// Upstream's `ConcreteToAbstract` desugars `open import M es` into `import M
+/// as fresh` followed by `checkModuleMacro … (C.SectionApp … fresh es)`;
+/// `concrete_to_abstract::scope_check_import` drops `es` on the floor instead,
+/// so no `A.Apply` is ever produced for it.  That is a *scope-checker* gap and
+/// it is left open: of the 306 `test/{Succeed,Fail}` files whose `open import`
+/// is followed by something, every one is a `using`/`hiding`/`renaming`/
+/// `public`/`as` directive rather than a module argument.
+fn check_section_application(
+    tc: &mut Tc<'_>,
+    _erased: &Erased,
+    m1: &a::name::ModuleName,
+    app: &a::ModuleApplication,
+    copy_info: &a::ScopeCopyInfo,
+) -> TCM<()> {
+    let sa = match app {
+        a::ModuleApplication::SectionApp(sa) => sa,
+        a::ModuleApplication::RecordModuleInstance(_) => {
+            return Err(TCErr::NotImplemented(
+                "module application at a record's instance module \
+                 (Rules/Decl.hs checkSectionApplication' A.RecordModuleInstance, \
+                 needs TypeChecking/InstanceArguments.hs)",
+            ))
+        }
+    };
+    let m2 = tc.st.side.intern_module(sa.module.clone());
+    let ptel_is_empty = sa.telescope.is_empty();
+    refuse_short_record_section(tc, &sa.module)?;
+
+    check_telescope(tc, &sa.telescope, |tc| {
+        // `tel' = lookupSection m2 `apply` moduleParamsToApply m2`.
+        let tel = tc.st.lookup_section(m2);
+        let vs = module_params_to_apply(tc, m2)?;
+        let mut vterms = Vec::with_capacity(vs.len());
+        for e in &vs {
+            let Some(v) = e.is_apply() else {
+                return crate::monad::base::impossible();
+            };
+            vterms.push(v);
+        }
+        if vterms.len() > tel.len() {
+            return crate::monad::base::impossible();
+        }
+        let tel1 = crate::telescope::tele_apply_tele(
+            &mut tc.st.terms,
+            Tier::Scratch,
+            &tel,
+            &vterms,
+        );
+
+        let args: Vec<common::NamedArg<a::Expr>> = sa.args.to_vec();
+        let eta_len = check_module_arity(tc, m2, &tel1, &args)?;
+
+        // `checkArguments_ CmpEq DontExpandLast hd args tel'`, transcribed:
+        // upstream builds `telePi tel' __DUMMY_TYPE__`, runs the ordinary
+        // spine checker and reads the remaining telescope back off the result
+        // type.  `Set₀` stands in for the dummy — it is certainly not a `Pi`,
+        // so `telView'` stops exactly where the telescope ends.
+        let dummy = {
+            use crate::syntax_internal::Univ;
+            let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+            let s0 = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
+            let l1 = tc.st.terms.closed_level(Tier::Scratch, 1);
+            let s1 = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l1);
+            let term = tc.st.terms.sort_term(Tier::Scratch, s0);
+            Type { sort: s1, term }
+        };
+        let fun_ty =
+            crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &tel1, dummy);
+        // The head is faked, exactly as upstream's "we fake a head A.Expr for
+        // the application" (2024-12-06): it is only used in diagnostics.
+        let hd = a::Expr::def(sa.module.to_qname());
+        let arefs: Vec<&common::NamedArg<a::Expr>> = args.iter().collect();
+        let st = match crate::rules::application::check_arguments_e(
+            tc,
+            crate::rules::ExpandHidden::DontExpandLast,
+            &hd,
+            &arefs,
+            fun_ty,
+        )? {
+            Ok(st) => st,
+            // Upstream's `Left _ -> __IMPOSSIBLE__`: "type cannot be blocked
+            // as it is generated by telePi".
+            Err(_) => return crate::monad::base::impossible(),
+        };
+        let (rem, _) = crate::telescope::tele_view(&mut tc.st.terms, st.fun_type);
+        // `size etaTel == size etaTel'`, upstream's own assertion that the
+        // arity check and the spine checker agree.  They can only disagree if
+        // one of them is wrong, and a disagreement here means the copy below
+        // would be built with the wrong number of arguments.
+        if rem.len() != eta_len {
+            return crate::monad::base::impossible();
+        }
+        let mut ts: Vec<TermId> = Vec::with_capacity(st.elims.len());
+        let mut targs: crate::monad::signature::Args =
+            Vec::with_capacity(vterms.len() + st.elims.len());
+        for (i, v) in vs.iter().filter_map(|e| match e {
+            Elim::Apply(i, v) => Some((*i, *v)),
+            _ => None,
+        }) {
+            targs.push((i, v));
+        }
+        for e in &st.elims {
+            let Elim::Apply(i, v) = *e else {
+                // `allApplyElims` failing is upstream's `__IMPOSSIBLE__`.
+                return crate::monad::base::impossible();
+            };
+            ts.push(v);
+            targs.push((i, v));
+        }
+        if targs.len() != vterms.len() + ts.len() {
+            return crate::monad::base::impossible();
+        }
+
+        // `aTel = tel' `apply` ts`.
+        if ts.len() > tel1.len() {
+            return crate::monad::base::impossible();
+        }
+        let a_tel =
+            crate::telescope::tele_apply_tele(&mut tc.st.terms, Tier::Scratch, &tel1, &ts);
+
+        // `addSection' m1 $ ctxTel `abstract` aTel`, *before* `aTel` is
+        // entered: the checkpoint a section records must be the one the
+        // telescope's own context has, and `ctxTel ++ aTel` is expressed in
+        // `ctxTel`.
+        let ctx_tel = tc.context_telescope();
+        let mut sec = ctx_tel;
+        sec.entries.extend(a_tel.entries.iter().copied());
+        crate::monad::signature::add_section(tc, m1, sec)?;
+
+        // `raise n args ++ etaArgs`, with `n = size aTel`.
+        let n = a_tel.len() as u32;
+        let mut full: crate::monad::signature::Args = Vec::with_capacity(targs.len() + n as usize);
+        for (i, v) in &targs {
+            let v = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, *v);
+            full.push((*i, v));
+        }
+        for e in crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &a_tel) {
+            let Elim::Apply(i, v) = e else {
+                return crate::monad::base::impossible();
+            };
+            full.push((i, v));
+        }
+
+        // `addContext (KeepNames aTel) $ applySection …`.
+        tc.add_context_tele(&a_tel, |tc| {
+            crate::monad::signature::apply_section(
+                tc,
+                m1,
+                ptel_is_empty,
+                &sa.module,
+                &full,
+                copy_info,
+            )
+        })
     })
 }
 
@@ -3124,5 +3577,443 @@ mod tests {
             \u{20}\u{20}\u{20}\u{20}f : P c\n",
         );
         assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* checkSectionApplication / applySection                             */
+    /* ------------------------------------------------------------------ */
+    //
+    // # Why these are *pairs*
+    //
+    // A module copy made with the wrong argument still typechecks: it is a
+    // well-formed definition of something else.  So every accept below is
+    // paired with the same fixture pointed at the *other* postulate, and the
+    // pair is what proves the copy carries the argument it should.  `P.K Ty
+    // Ty2` has to unfold to `Ty` and not to `Ty2`.
+    //
+    // Every one of the 13 pairs was run against the `agda` 2.9.0 on `PATH`
+    // before it was written down: each `accepts` exits 0 and each `rejects`
+    // exits 42.  The reference's error names, in order, are
+    //
+    //   UnequalTypes ×10, ModuleArityMismatch, ShouldBeASort, NotInScope
+    //
+    // — this port agrees on all but `ShouldBeASort`, where it reports
+    // `UnequalTypes` for the under-applied copy (a rejection for a related
+    // reason; see `a_partially_applied_copy_still_needs_its_argument`).
+
+    /// The prelude every pair shares: two distinguishable closed types.
+    const TWO: &str = "module M where\npostulate Ty Ty2 : Set\n";
+
+    /// **The `fresh_qmodule` deviation, closed.**
+    ///
+    /// A data type's constructors must live in `qnameToMName D` — the module
+    /// whose last component *is* `D`'s own `Name`, `NameId` and all.  The scope
+    /// checker used to build that module with `ScopeM::fresh_qmodule`, which
+    /// mints a fresh `Name`; since `Name`'s `Eq` is `NameId` equality, the two
+    /// modules printed identically and compared unequal, `freeVarsToApply` on
+    /// a constructor looked up a section that was not there and answered `[]`,
+    /// and the constructor silently kept its module parameters in the spine.
+    ///
+    /// `rules/data.rs` and `rules/record.rs` work around it by registering the
+    /// section under *both* spellings.  This asserts there is only one
+    /// spelling, so that the work-around can be deleted and so that a
+    /// regression in `concrete_to_abstract::check_data_or_rec_sig` fails here
+    /// rather than silently.
+    #[test]
+    fn a_constructors_module_is_qname_to_mname_of_its_data_type() {
+        let (_st, ds) = accepts(
+            "module M where\n\
+             postulate Ty : Set\n\
+             data D : Set where\n\
+            \u{20}\u{20}c : D\n\
+             record R : Set where\n\
+            \u{20}\u{20}field un : Ty\n",
+        );
+        for (ty, con) in [("D", "c"), ("R", "un")] {
+            let t = find_name(&ds, ty).expect("in the fixture");
+            let c = find_name(&ds, con).expect("in the fixture");
+            assert_eq!(
+                c.module_name,
+                t.to_mname(),
+                "{con} must live in qnameToMName {ty}"
+            );
+        }
+    }
+
+    /// A copied function computes to the argument it was given, and to no
+    /// other.  `P' = P Ty Ty2` makes `P'.K` unfold to `Ty`.
+    #[test]
+    fn a_copied_definition_carries_the_argument_it_was_given() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A B : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                 module P\u{2032} = P Ty Ty2\n\
+                 f : P\u{2032}.K \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A copied `data` type *and* its copied constructor.  This is the pair
+    /// that needs three separate things to be right at once: `closeConstructors`
+    /// has to copy `box` along with `Box`, `copyDef` has to decrement
+    /// `conPars`, and the copy of `Box` has to *reduce* to `P.Box Ty` or the
+    /// conversion checker sees two unrelated rigid heads.
+    #[test]
+    fn a_copied_data_type_and_its_constructor_agree_with_the_argument() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}data Box : Set where\n\
+                \u{20}\u{20}\u{20}\u{20}box : A \u{2192} Box\n\
+                 module P\u{2032} = P Ty\n\
+                 f : {t} \u{2192} P\u{2032}.Box\n\
+                 f a = P\u{2032}.box a\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A **partial** application: `Q = P Ty` leaves `B` open, so `Q.K` takes
+    /// it as an argument and `Q.K Ty2` still unfolds to `Ty`.
+    ///
+    /// This is the eta-expansion — `aTel`, `etaArgs` and the new section all
+    /// at once.  Without the `etaArgs` the copy would be a definition of `P.K
+    /// Ty` with `B` quantified and never passed, i.e. a dangling de Bruijn
+    /// index.
+    #[test]
+    fn a_partially_applied_copy_re_abstracts_the_remaining_parameter() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A B : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                 module Q = P Ty\n\
+                 f : Q.K Ty2 \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `checkModuleArity`: one argument too many.
+    ///
+    /// `agda` 2.9.0 reports `[ModuleArityMismatch]`; so does this, which is
+    /// the whole reason [`check_module_arity`] exists as a separate pass —
+    /// the spine checker would report `CannotApply` instead.
+    #[test]
+    fn too_many_arguments_to_a_module_application_is_an_arity_mismatch() {
+        let e = rejects(
+            "module M where\n\
+             postulate Ty Ty2 : Set\n\
+             module P (A B : Set) where\n\
+            \u{20}\u{20}K : Set\n\
+            \u{20}\u{20}K = A\n\
+             module P\u{2032} = P Ty Ty2 Ty\n",
+        );
+        let TCErr::TypeError(d) = &e else {
+            panic!("got {e:?}")
+        };
+        assert!(
+            matches!(d.kind, TypeError::ModuleArityMismatch(_)),
+            "got {:?}",
+            d.kind
+        );
+    }
+
+    /// The residual parameter of a partial application is *not* silently
+    /// supplied: `Q.K` alone is a function, not a type.
+    ///
+    /// `agda` 2.9.0 says `[ShouldBeASort]`; this port says `[UnequalTypes]`,
+    /// because its `isType_` compares against a sort meta rather than
+    /// reporting the shape first.  Both reject, and rejecting is the property
+    /// this pair exists for — an accept here would mean the copy had lost a
+    /// parameter.
+    #[test]
+    fn a_partially_applied_copy_still_needs_its_argument() {
+        accepts(
+            "module M where\n\
+             postulate Ty : Set\n\
+             module P (A B : Set) where\n\
+            \u{20}\u{20}K : Set\n\
+            \u{20}\u{20}K = A\n\
+             module Q = P Ty\n\
+             f : Q.K Ty \u{2192} Ty\n\
+             f x = x\n",
+        );
+        let e = rejects(
+            "module M where\n\
+             postulate Ty : Set\n\
+             module P (A B : Set) where\n\
+            \u{20}\u{20}K : Set\n\
+            \u{20}\u{20}K = A\n\
+             module Q = P Ty\n\
+             f : Q.K \u{2192} Ty\n\
+             f x = x\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `open P Ty` — the anonymous module application `module _ = P Ty`
+    /// followed by an `open`.  The copies land in a module named `_`, so this
+    /// also pins that `strip_no_names` and `qnameModule` still agree.
+    #[test]
+    fn an_anonymous_module_application_copies_into_scope() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                 open P Ty\n\
+                 f : K \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A copy of a copy.  `R = Q Ty2` reads the section `applySection` created
+    /// for `Q`, so this is the test that the sections written by one
+    /// application are correct input to the next.  `K = B`, so `R.K` must be
+    /// `Ty2`.
+    #[test]
+    fn a_copy_of_a_copy_reads_the_first_applications_sections() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A B : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = B\n\
+                 module Q = P Ty\n\
+                 module R = Q Ty2\n\
+                 f : R.K \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty2"));
+        let e = rejects(&src("Ty"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `copySec`: a *nested* module is copied too, keeping its own parameter.
+    ///
+    /// `argsToUse` has to answer `1` for `P.N`'s module — the size of the
+    /// section of the common parent `P` — so that `N`'s own `B` survives into
+    /// `P'.N`'s telescope.  Answer `2` and `P'.N.K` would take no argument;
+    /// answer `0` and it would take two.
+    #[test]
+    fn a_nested_module_is_copied_with_its_own_parameter() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}module N (B : Set) where\n\
+                \u{20}\u{20}\u{20}\u{20}K : Set\n\
+                \u{20}\u{20}\u{20}\u{20}K = A\n\
+                 module P\u{2032} = P Ty\n\
+                 f : P\u{2032}.N.K Ty2 \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A module application *inside* a parameterised module: the new section
+    /// is `ctxTel ++ aTel`, so `Outer.P'.K` takes `Outer`'s parameter.
+    #[test]
+    fn a_module_application_under_module_parameters_keeps_them() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                 module Outer (C : Set) where\n\
+                \u{20}\u{20}module P\u{2032} = P C\n\
+                 f : Outer.P\u{2032}.K Ty \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `using` restricts what the scope checker puts in `renNames`, so `L` is
+    /// not copied and `P'.L` does not resolve.  The accept half proves the
+    /// restriction did not also lose `K`.
+    ///
+    /// The reject half is a *scope* error — `agda` 2.9.0 also says
+    /// `[NotInScope]` — so it is asserted against the front end rather than
+    /// against `check_decls`, which never sees the file.
+    #[test]
+    fn a_using_directive_restricts_what_is_copied() {
+        let src = |n: &str| {
+            format!(
+                "module M where\n\
+                 postulate Ty : Set\n\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                \u{20}\u{20}L : Set\n\
+                \u{20}\u{20}L = A\n\
+                 module P\u{2032} = P Ty using (K)\n\
+                 f : P\u{2032}.{n} \u{2192} Ty\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("K"));
+        let e = crate::rules::tests::front_end(&src("L"))
+            .err()
+            .expect("P\u{2032}.L is not in scope");
+        assert!(e.contains("NotInScope"), "got {e}");
+    }
+
+    /// A hidden module parameter, supplied with braces.  `copyDef`'s `zipWith
+    /// setHiding hidings ts` (#3083) is what keeps the argument hidden in the
+    /// copy's own type.
+    #[test]
+    fn a_hidden_module_parameter_is_copied_hidden() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P {{A : Set}} where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                 module P\u{2032} = P {{Ty}}\n\
+                 f : P\u{2032}.K \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// The macro's *own* telescope (`ptel`): `module Q (X : Set) = P X`.
+    ///
+    /// The scope checker used to drop this telescope, which left `X` in the
+    /// argument `P X` bound by nothing; see
+    /// `concrete_to_abstract::check_module_macro_`.
+    #[test]
+    fn the_module_macros_own_telescope_binds_its_arguments() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}K : Set\n\
+                \u{20}\u{20}K = A\n\
+                 module Q (X : Set) = P X\n\
+                 f : Q.K Ty \u{2192} {t}\n\
+                 f x = x\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A copied `record`: the copy of the type and the copy of its
+    /// constructor follow the argument.
+    ///
+    /// The field is *not* exercised through a projection application, because
+    /// `Rules/Application.hs`'s `checkProjApp` is not ported at all — see
+    /// `application::infer_head`'s `A.Proj` arm — so `P'.R.un r` exits 86 for
+    /// a reason that has nothing to do with copying.  What this does pin is
+    /// `copyDef`'s `Record` arm: `recTel` applied to `ts'`, `recConHead`
+    /// renamed, and `closeConstructors` pulling `mk` in.
+    #[test]
+    fn a_copied_record_type_and_constructor_agree_with_the_argument() {
+        let src = |t: &str| {
+            format!(
+                "{TWO}\
+                 module P (A : Set) where\n\
+                \u{20}\u{20}record R : Set where\n\
+                \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+                \u{20}\u{20}\u{20}\u{20}field\n\
+                \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}un : A\n\
+                 module P\u{2032} = P Ty\n\
+                 f : {t} \u{2192} P\u{2032}.R\n\
+                 f a = P\u{2032}.mk a\n"
+            )
+        };
+        accepts(&src("Ty"));
+        let e = rejects(&src("Ty2"));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A copied definition is marked `defCopy`, is a `Function` with one
+    /// clause, and the copy of a `data` type stays a `Datatype`.
+    ///
+    /// The shape matters and is not implied by the pairs above: representing a
+    /// copied data type as a function would make all of them pass while
+    /// leaving `Defn::Constructor::data_name` pointing at something that is
+    /// not a data type, which the coverage checker reads.
+    #[test]
+    fn a_copy_keeps_its_kind_and_is_marked_a_copy() {
+        let (st, ds) = accepts(
+            "module M where\n\
+             postulate Ty : Set\n\
+             module P (A : Set) where\n\
+            \u{20}\u{20}K : Set\n\
+            \u{20}\u{20}K = A\n\
+            \u{20}\u{20}data Box : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}box : A \u{2192} Box\n\
+             module P\u{2032} = P Ty\n",
+        );
+        // The copies are not in the abstract syntax, so they are found by
+        // spelling in the signature rather than by `find_name`.
+        let mut kinds: Vec<(String, &'static str, bool)> = Vec::new();
+        let raw: Vec<(crate::syntax_internal::QNameId, &'static str, bool)> = st
+            .definitions()
+            .map(|d| {
+                (
+                    d.name,
+                    match &d.the_def {
+                        Defn::Function(_) => "Function",
+                        Defn::Datatype(_) => "Datatype",
+                        Defn::Constructor(_) => "Constructor",
+                        Defn::Record(_) => "Record",
+                        _ => "other",
+                    },
+                    d.copy,
+                )
+            })
+            .collect();
+        for (q, k, c) in raw {
+            let name = st.terms.qname(q).to_string();
+            if !name.starts_with("M.P\u{2032}.") {
+                continue;
+            }
+            kinds.push((name, k, c));
+        }
+        kinds.sort();
+        let names: Vec<&str> = kinds.iter().map(|(_, k, _)| *k).collect();
+        assert!(
+            kinds.iter().all(|(_, _, c)| *c),
+            "every copy carries defCopy: {kinds:?}"
+        );
+        assert!(
+            names.contains(&"Datatype") && names.contains(&"Constructor"),
+            "the copies keep their kind: {kinds:?}"
+        );
+        let _ = ds;
     }
 }

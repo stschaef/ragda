@@ -41,8 +41,30 @@ if [[ "${SWEEP_INNER:-}" != 1 ]]; then
   fi
 fi
 
+# The `.flags` file beside a case, as an argument list.
+#
+# `test/{Fail,Succeed}/Tests.hs` pass it to `runAgdaWithOptions`, which appends
+# `words flags` to the driver's own options.  Leaving it out is not a harmless
+# simplification: `Fail/Installed.agda` is nothing but `module Installed where`
+# and only its `.flags` (`--library=standard-library`) makes it an error at all
+# -- the real `agda` 2.9.0 exits 0 on it without them, as does this sweep.  The
+# paths inside are relative to the Agda source root, which is why the run below
+# happens with `cd "$agda"`.
+#
+# `+RTS ... -RTS` spans are dropped: the GHC runtime eats those before Agda's
+# option parser sees them, so the reference binary's argv has no such argument
+# either, and a Rust binary has no RTS to hand them to.
+case_flags() { # $1 = case base name (no extension)
+  [[ -f "$1.flags" ]] || return 0
+  tr -s '[:space:]' '\n' < "$1.flags" | awk '
+    $0 == "+RTS" { rts = 1; next }
+    $0 == "-RTS" { rts = 0; next }
+    rts == 1     { next }
+    NF           { print }' | tr '\n' ' '
+}
+
 sweep() { # $1 = suite dir name, $2 = output tsv
-  local dir="$agda/test/$1" tsv="$2" f b stem
+  local dir="$agda/test/$1" tsv="$2" f b stem base
   : > "$tsv"
   # Literate files are included: the `*SpanningComment` cases are `.lagda.*`
   # and a `*.agda`-only glob silently drops them.
@@ -51,9 +73,12 @@ sweep() { # $1 = suite dir name, $2 = output tsv
     b="${f##*/}"
     stem="${b%%.*}"
     if [[ "$stem" =~ $skip ]]; then continue; fi
-    timeout "$timeout_s" "$ragda" \
-      -i "$agda/src/data/lib/prim" -i "$agda/test" -i "$dir" "$f" \
-      >/dev/null 2>&1
+    # `dropAgdaExtension`, longest extension first: `X.lagda.md` names its
+    # helper files `X.flags`, not `X.lagda.flags`.
+    base=$(printf '%s' "$f" | sed -E 's/\.l?agda(\.(md|rst|tex|org|tree|typ))?$//')
+    ( cd "$agda" && timeout "$timeout_s" "$ragda" \
+        -i "$agda/src/data/lib/prim" -i "$agda/test" -i "$dir" "$f" \
+        $(case_flags "$base") ) >/dev/null 2>&1
     printf '%s\t%s\n' "$?" "$b" >> "$tsv"
   done
 }
