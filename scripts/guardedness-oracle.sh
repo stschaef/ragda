@@ -79,6 +79,26 @@
 # all?**  Before `term_function`, `TerminationPolicy::unreadable` named
 # `--guardedness` and every one of these nine files exited 86.  Read the two
 # columns together or not at all.
+#
+# # The standing over-rejection, and the four rows that stop early
+#
+# `AccCopatternGuarded` is exit 86 here and it is **not** the guardedness
+# machinery that refuses it: `rules::lhs` does not accept a copattern
+# projection on the left ("left-hand side pattern that eliminates a
+# non-function type"), so no file in this port reaches the termination checker
+# by that route.  Its three `Rej` counterparts written the same way —
+# `RejCopatternNoGuardedness`, `RejUnguardedCorecursion`,
+# `RejInductiveProjectionGuard` — stop at the same gate, so they are
+# rejections for the wrong reason and are carried as documentation of the
+# shape rather than as evidence.
+#
+# The rows that *do* carry evidence today reach a real exit 42, i.e. a real
+# `[TerminationIssue]` from the ported criterion: `RejBottomFromInductiveGuard`,
+# `RejInductiveConstructorGuard`, `RejInductiveRecordGuard` and
+# `RejCoinductiveConstructorGuard`.  The last is the sharpest — it is a
+# *coinductive* record constructor, so every test upstream walks before it
+# grants guardedness is satisfied except the final
+# `Order.decreasing guarded -> Order.le` arm.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/guardedness-oracle/cases"

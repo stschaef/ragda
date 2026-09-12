@@ -1202,12 +1202,45 @@ fn termination_error(
 /// too — so on those blocks the two implementations agree by construction, and
 /// this change cannot move them.
 ///
+/// [`uses_copatterns`] is a *reconstruction* of `defCopatternLHS` rather than
+/// a read of it, so it is worth saying why disagreeing with upstream about the
+/// dispatch cannot be unsound either way.  On an SCC with **no record**, the
+/// two checks give the same verdict: `termMutual'` asks for a decrease in
+/// every idempotent loop at every node, and running this function once per
+/// name asks for a decrease in every idempotent loop at *that name's* nodes —
+/// and the union over the SCC is the same set of nodes, over the same graph,
+/// because in a cyclic SCC every member is transitively reachable from every
+/// other and no edge is dropped.  What differs is only error attribution.  On
+/// an SCC that **does** contain a record, upstream's own `isRecord` disjunct
+/// fires whatever this predicate says.  So the only shape where the predicate
+/// can disagree with upstream is the one where the disagreement does not
+/// matter.
+///
 /// # Records need not terminate
 ///
 /// Upstream reports no error when a `Record{}` fails the check; it logs to
 /// `term.warn.no` and returns `mempty`.  That is reproduced here.  It is not
 /// this pass's soundness to give away: a record type is not a function, and a
 /// bad recursion through one is `positivity`'s to refuse.
+///
+/// # What it moved, measured on `~/agda/test`
+///
+/// `scripts/sweep-corpora.sh`, before and after, machine quiet:
+///
+/// | row | before | after |
+/// |---|---|---|
+/// | `Fail` exit 0 (**the bar**) | 1 (`Issue4723`) | 1 (`Issue4723`) |
+/// | `Fail` exit 42 | 776 | 786 |
+/// | `Succeed` exit 0 | 200 | 200 |
+/// | `Succeed` exit 42 | 175 | 191 |
+///
+/// Every one of the 26 cases that moved is a `--guardedness` file that used to
+/// stop at the options-table gate with exit 86.  None of the 16 `Succeed` ones
+/// reaches exit 0: fourteen hit `[NotStrictlyPositive]` — a *positivity*
+/// over-rejection on coinductive records, not this pass — and the other two
+/// (`Issue616`, `Issue6660-Stream`) hit `[TerminationIssue]` for the two
+/// named gaps, `terGetSharp` and `{-# INLINE #-}` on a coinductive record
+/// constructor.  All of those are over-rejections, i.e. the safe direction.
 ///
 /// Returns `Some(undecided)` when the completion did not finish, which
 /// [`term_mutual`] turns into [`BlockVerdict::CannotDecide`]; `None` otherwise,
@@ -1348,7 +1381,7 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // ifM (pure isRecord_ `and2M` notTargetRecord) mempty {-else-} $ do …
     // ```
     //
-    // # Why the skip records an incompleteness here and not upstream
+    // # The skip is upstream's, and it now fires where upstream's does
     //
     // Upstream reaches this arm with a *target that was set*.  `termMutual`
     // dispatches on `existsM allNames (usesCopatterns q `or2M` isRecord q)`:
@@ -1358,15 +1391,24 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // does extract a record's field telescope — under that record's own
     // `termFunction` — and skips it only under the *other* members'.
     //
-    // This port implements only `termMutual'`, the old check, where the target
-    // is `TargetOther` for the whole block.  So this arm fires for **every**
-    // record, always, and [`term_rec_tel`] — upstream's `termRecTel`, which
-    // treats `record R pars : Set where field tel` as `R pars = tel` — has
-    // never once run.  Those are *missing calls*, and a missing call is the
-    // direction that turns a non-terminating program into `Terminates`; see
-    // this module's header, rule 2.
+    // [`term_function`] and that dispatch are ported, so the same is true
+    // here: a cyclic SCC containing a record takes the new check, every
+    // member gets a run of its own, and the record's run has
+    // [`Target::TargetRecord`] and reaches [`term_rec_tel`].
     //
-    // # What is done about it, and why not more
+    // # What is left of the old mitigation, and why it stays
+    //
+    // Everything below this line is reachable only from the *old* check, and
+    // the dispatch makes it unreachable by construction: `termMutual'` runs
+    // only when no member of the SCC is a record, and then `is_record_` is
+    // `false` for every name in it.  It is kept as a backstop rather than
+    // deleted, because the thing it guards against — a `Defn` this port
+    // classifies as something other than `Record` while `record_data` says
+    // otherwise — would otherwise drop the telescope's calls silently, and a
+    // missing call is the direction that turns a non-terminating program into
+    // `Terminates` (this module's header, rule 2).
+    //
+    // # The mitigation itself
     //
     // The skip is only a *missing call* when [`term_rec_tel`] would have
     // produced one.  Most records in a cyclic SCC have field types that
@@ -1407,7 +1449,8 @@ fn term_def(m: &mut TerM<'_, '_>, nodes: &NodeMap, name: QNameId) -> Calls {
     // function which, until this line, had never run at all.
     //
     // Porting `terSetTarget` plus `termFunction` and `termMutual`'s dispatch is
-    // what turns this back into a verdict.
+    // what turned this back into a verdict; [`term_function`] is that, and
+    // this whole arm is now the unreachable backstop described above.
     let is_record_ = matches!(defn, Defn::Record(_));
     let not_target_record = !matches!(m.target(), Target::TargetRecord);
     if is_record_ && not_target_record {

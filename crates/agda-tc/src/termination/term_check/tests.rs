@@ -759,10 +759,13 @@ fn the_argument_mask_is_indexed_like_the_pattern_list() {
 ///
 /// Asserted on the function rather than through a verdict because its only
 /// reader — [`term_def`]'s `terUnguarded` — feeds the *guardedness* column,
-/// and `--guardedness` is still a `CannotDecide` here
-/// ([`guardedness_on_is_cannot_decide`]).  So the value is computed and stored
-/// but cannot yet change an answer; pinning it here is what stops it drifting
-/// before `terSetTarget` lands and makes it live.
+/// and this fixture has no coinductive record to put anything in it.  The
+/// column itself is live as of [`term_function`]: see
+/// [`guardedness_on_no_longer_refuses`] and
+/// [`guardedness_does_not_rescue_an_unguarded_self_loop`] for the two
+/// directions, and `scripts/guardedness-oracle.sh` for the end-to-end
+/// evidence, which needs real coinductive records and so lives outside
+/// `cargo test`.
 #[test]
 fn set_result_mask_is_true_exactly_when_the_result_is_not_data_or_record() {
     let mut f = fix();
