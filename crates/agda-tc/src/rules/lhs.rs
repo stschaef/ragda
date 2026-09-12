@@ -315,28 +315,35 @@ fn with_stripped_eqs(
 /// [`crate::check_internal`] existed — is "in general not type-safe since the
 /// types of some variables in the constructor pattern may have changed".
 ///
-/// # Deviation: the error is not renamed
+/// # Deviation: only a *type* error is renamed
 ///
-/// Upstream's `catchError` swallows *whatever* went wrong and reports
-/// `IllTypedPatternAfterWithAbstraction`.  Here the underlying error is
-/// propagated instead, for two reasons.  First, this port's `checkInternal`
-/// can fail with [`TCErr::NotImplemented`] where upstream's cannot, and
-/// relabelling a port gap as a statement about the user's program would be a
-/// confident wrong answer — it is the one thing `agda-cli`'s vetted-name table
-/// exists to prevent.  Second, the verdict is identical either way: the clause
-/// is rejected.  Only the tag differs, so the cost is at most a scorecard
-/// point on a `test/Fail` golden, never an accept.
+/// Upstream's `catchError` swallows whatever went wrong and reports
+/// `IllTypedPatternAfterWithAbstraction`.  Here only a [`TCErr::TypeError`] is
+/// relabelled that way.  A [`TCErr::NotImplemented`] is a statement about this
+/// port, not about the user's program, and relabelling it would be a confident
+/// wrong answer — the thing `agda-cli`'s vetted-name table exists to prevent;
+/// a [`TCErr::PatternErr`] means "blocked", which is not the same claim as
+/// "ill-typed" and which the constraint machinery above still knows what to do
+/// with.  Both keep propagating, and both still reject the clause, so the
+/// difference is the tag and never the verdict.
 fn recheck_stripped_with_pattern(tc: &mut Tc<'_>, e: &ProblemEq) -> TCM<()> {
     if matches!(e.pat, a::Pattern::WildP(_)) {
         return Ok(());
     }
     let ty = tc.st.terms.dom(e.dom).as_type();
-    crate::check_internal::check_internal(
+    match crate::check_internal::check_internal(
         tc,
         e.term,
         crate::monad::base::Comparison::CmpLeq,
         ty,
-    )
+    ) {
+        Ok(()) => Ok(()),
+        Err(TCErr::TypeError(_)) => crate::rules::type_error(
+            tc,
+            crate::monad::base::TypeError::IllTypedPatternAfterWithAbstraction,
+        ),
+        Err(e) => Err(e),
+    }
 }
 
 /// `initLHSState`, with an empty parameter telescope.

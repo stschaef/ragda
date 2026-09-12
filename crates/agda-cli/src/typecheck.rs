@@ -1004,6 +1004,14 @@ const NAMES: &[&str] = &[
     "TooFewPatternsInWithClause",
     "TooManyPatternsInWithClause",
     "WithOnFreeVariable",
+    // `Rules/LHS.hs`'s `recheckStrippedWithPattern`, via
+    // `agda_tc::check_internal`.  Two `test/Fail` goldens name it:
+    // `Issue2892` and `Issue2998-illtyped`.  It is raised only for a genuine
+    // type error from the re-check; a port gap comes back as
+    // `NotImplemented` and still exits 86, because relabelling a gap as a
+    // statement about the user's program is exactly what this table exists to
+    // prevent.
+    "IllTypedPatternAfterWithAbstraction",
     // `mutualChecks`'s `checkTermination_`, via
     // `agda_tc::termination::term_check`.  Also an `errorWarnings` member, and
     // the first tag of 104 of the 1850 `test/Fail` goldens.
