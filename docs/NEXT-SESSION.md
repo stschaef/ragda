@@ -8,13 +8,13 @@ Work is on branch **`port/parser-reconciliation`**. `master` does not compile.
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2558 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
 ## ragda type-checks Agda programs
 
-As of 2026-09-12, `Succeed` is **58 / 2002**. The binary, end to end, on
+As of 2026-09-12, `Succeed` is **97 / 2002**. The binary, end to end, on
 Agda's own test suite. That row was structurally zero for the whole project
 and the two reasons are both genuinely resolved, not worked around:
 
@@ -27,10 +27,10 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed         65 / 2002
-  Fail           515 / 1850   (642 rejected, 127 with the wrong error)
+  Succeed         97 / 2002
+  Fail           557 / 1850   (695 rejected, 138 with the wrong error)
   interaction      3 /  523
-  TOTAL          597 / 4375   (13%)
+  TOTAL          657 / 4375   (15%)
 ```
 
 **Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
