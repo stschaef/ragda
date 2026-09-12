@@ -271,6 +271,9 @@ pub fn computes(p: PrimitiveId) -> bool {
         // The `φ = i1` face of `primTransHComp` and `primComp`'s
         // short-circuit, and nothing else of either.  See the doc above.
             | P::PrimTrans | P::PrimHComp | P::PrimComp
+        // `primSubOut'`, **in full**: both of its equations are ported, so
+        // this one is not a partial answer.
+            | P::PrimSubOut
     )
 }
 
@@ -360,6 +363,7 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
         P::PrimTrans => cubical::prim_trans(tc)?,
         P::PrimHComp => cubical::prim_hcomp(tc)?,
         P::PrimComp => cubical::prim_comp(tc)?,
+        P::PrimSubOut => cubical::prim_sub_out(tc)?,
         _ => return Ok(None),
     }))
 }
@@ -433,7 +437,6 @@ mod tests {
     #[test]
     fn glue_family_still_refuses_wholesale() {
         for p in [
-            PrimitiveId::PrimSubOut,
             PrimitiveId::PrimGlue,
             PrimitiveId::Prim_glue,
             PrimitiveId::Prim_unglue,

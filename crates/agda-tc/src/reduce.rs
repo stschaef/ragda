@@ -1756,6 +1756,73 @@ impl Machine {
                 self.prim_return(v, arity, spine)
             }
 
+            // ```haskell
+            // [a,bA,phi,u,x] -> do
+            //   sphi <- reduceB' phi
+            //   case view (unArg (ignoreBlocking sphi)) of
+            //     IOne -> redReturn =<< (return (unArg u) <..> getTerm … BuiltinItIsOne)
+            //     _ -> do
+            //       sx <- reduceB' x
+            //       mSubIn <- getBuiltinName' builtinSubIn
+            //       case unArg (ignoreBlocking sx) of
+            //         Def q [_,_,_, Apply t] | Just q == mSubIn -> redReturn (unArg t)
+            //         _ -> NoReduction …
+            // ```
+            //
+            // **Both equations, so this one is not partial.**  That is why the
+            // `_` arm here goes *stuck* rather than refusing: upstream's
+            // `NoReduction` is the whole of the remaining behaviour, so
+            // reproducing it is faithful rather than approximate, and
+            // `primSubOut` is correspondingly off
+            // [`must_refuse_rather_than_stick`].
+            P::PrimSubOut => {
+                if !self.prim_reduced(&spine, 2) {
+                    return self.prim_force(p, f, arity, spine, 2);
+                }
+                let phi = self.prim_arg(tc, &spine, 2);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let u = self.prim_arg_unreduced(tc, &spine, 3);
+                    let one = crate::monad::builtin::get_builtin_(
+                        tc.st,
+                        agda_syntax::builtin::BuiltinId::BuiltinItIsOne,
+                    )?;
+                    let mut i = agda_syntax::common::default_arg_info();
+                    agda_syntax::common::LensRelevance::set_relevance(
+                        &mut i,
+                        agda_syntax::common::irrelevant(),
+                    );
+                    let o = tc.st.terms.intern_arg_info(i);
+                    let v = apply_elims(
+                        &mut tc.st.terms,
+                        Tier::Scratch,
+                        u,
+                        &[Elim::Apply(o, one)],
+                    );
+                    return self.prim_return(v, arity, spine);
+                }
+                if !self.prim_reduced(&spine, 4) {
+                    return self.prim_force(p, f, arity, spine, 4);
+                }
+                let x = self.prim_arg(tc, &spine, 4);
+                let sub_in = crate::monad::builtin::get_builtin_name(
+                    tc.st,
+                    agda_syntax::builtin::BuiltinId::BuiltinSubIn,
+                );
+                if let Term::Def(q, _) = tc.st.terms.term(x) {
+                    // `Def q [_,_,_, Apply t]`: exactly four eliminations, the
+                    // last an `Apply`.  Upstream's pattern is positional, so a
+                    // `subIn` that is not saturated does **not** match and the
+                    // primitive stays stuck.
+                    let es: Vec<Elim> = tc.st.terms.spine(x).to_vec();
+                    if Some(q) == sub_in && es.len() == 4 {
+                        if let Some(t) = es[3].is_apply() {
+                            return self.prim_return(t, arity, spine);
+                        }
+                    }
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
             // `computes` is the only gate, and it is a `matches!` over the
             // arms above; anything else reaching here is a bug in that
             // function rather than a gap, so it refuses rather than guessing.
@@ -2198,10 +2265,11 @@ pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId
     use agda_syntax::builtin::PrimitiveId as P;
     matches!(
         p,
+        // `primSubOut` is **not** here: both of its equations are ported, so
+        // `NoReduction` is its real behaviour and not an approximation.
         P::PrimTrans
             | P::PrimHComp
             | P::PrimComp
-            | P::PrimSubOut
             | P::PrimGlue
             | P::Prim_glue
             | P::Prim_unglue

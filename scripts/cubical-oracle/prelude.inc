@@ -55,3 +55,8 @@ postulate useP : (z : Q i0) → P z → Set
 -- case that asks which end the composite landed on cannot use two unrelated
 -- constants: it has to use one line and compare `f i1` against `f i0`.
 postulate f : (i : I) → Q i0
+
+-- `Sub` and `inS`, for the `primSubOut` cases.  `Agda.Builtin.Cubical.Sub` is
+-- a separate module from `Agda.Primitive.Cubical`, and importing it is also
+-- how the suite checks that this port can *declare* `primSubOut` at all.
+open import Agda.Builtin.Cubical.Sub

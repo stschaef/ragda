@@ -277,7 +277,74 @@ pub fn prim_por(tc: &mut Tc<'_>) -> TCM<PrimitiveImpl> {
 }
 
 /* -------------------------------------------------------------------------- */
-/* The Kan operations: declared, not computed                                 */
+/* Sub                                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// `cl primPartial <#> a <@> phi <@> bA`.
+fn partial_app(b: &mut Build<'_, '_>, a: TermId, phi: TermId, ba: TermId) -> TCM<TermId> {
+    let p = get_builtin_(b.tc.st, BuiltinId::BuiltinPartial)?;
+    let t = b.happ(p, a);
+    let t = b.app(t, phi);
+    Ok(b.app(t, ba))
+}
+
+/// ```haskell
+/// primSubOut' = do
+///   requireCubical CWithoutGlue
+///   t <- runNamesT [] $
+///        hPi' "a" (els (pure LevelUniv) (cl primLevel)) $ \ a ->
+///        hPi' "A" (el' (cl primLevelSuc <@> a) (Sort . tmSort <$> a)) $ \ bA ->
+///        hPi' "φ" primIntervalType $ \ phi ->
+///        hPi' "u" (el's a $ cl primPartial <#> a <@> phi <@> bA) $ \ u ->
+///        el's a (cl primSub <#> a <@> bA <@> phi <@> u) --> el' a bA
+/// ```
+///
+/// **Computes, in full.**  Unlike the Kan operations this one has only two
+/// equations and both are ported: `φ = i1` makes the subtype's element the
+/// partial element at `1=1`, and an `inS x` under the eliminator is `x`.  See
+/// [`crate::reduce`]'s `PrimSubOut` arm.
+pub fn prim_sub_out(tc: &mut Tc<'_>) -> TCM<PrimitiveImpl> {
+    require_cubical(tc, Cubical::CWithoutGlue)?;
+    let sub = get_builtin_(tc.st, BuiltinId::BuiltinSub)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level_in_level_univ(&mut b)?;
+    let t = b.hpi("a", lvl, |b, a| {
+        let av = b.var(a);
+        let ls = lsuc(b, av)?;
+        let s = b.tm_sort(av);
+        let set_a = b.tc.st.terms.sort_term(Tier::Scratch, s);
+        let dom = b.el_at(ls, set_a);
+        b.hpi("A", dom, |b, ba| {
+            let ti = prim_interval_type(b.tc)?;
+            b.hpi("φ", ti, |b, phi| {
+                let (av, phiv, bav) = (b.var(a), b.var(phi), b.var(ba));
+                let p = partial_app(b, av, phiv, bav)?;
+                let av = b.var(a);
+                let udom = b.els_at(av, p);
+                b.hpi("u", udom, |b, u| {
+                    // `cl primSub <#> a <@> bA <@> phi <@> u`
+                    let av = b.var(a);
+                    let t = b.happ(sub, av);
+                    let bav = b.var(ba);
+                    let t = b.app(t, bav);
+                    let phiv = b.var(phi);
+                    let t = b.app(t, phiv);
+                    let uv = b.var(u);
+                    let t = b.app(t, uv);
+                    let av = b.var(a);
+                    let dom = b.els_at(av, t);
+                    let (av, bav) = (b.var(a), b.var(ba));
+                    let cod = b.el_at(av, bav);
+                    Ok(b.arrow(dom, cod))
+                })
+            })
+        })
+    })?;
+    Ok(impl_of(t, 5, Vec::new()))
+}
+
+/* -------------------------------------------------------------------------- */
+/* The Kan operations: declared, φ = i1 computed                              */
 /* -------------------------------------------------------------------------- */
 
 /// ```haskell

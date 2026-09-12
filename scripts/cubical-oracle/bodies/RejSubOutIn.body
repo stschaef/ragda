@@ -1,0 +1,5 @@
+-- ...and any other element of `Q i0`.  A `primSubOut` that matched `inS`
+-- positionally but took the wrong elimination out of its spine would land
+-- somewhere else entirely and still be well typed.
+postulate p : P (primSubOut {φ = x} (inS a0))
+postulate ok : useP a1 p
