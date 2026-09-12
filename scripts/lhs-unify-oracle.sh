@@ -24,10 +24,18 @@
 #
 # Accepting more is the easy half of a unifier.  The cases that decide whether
 # it is *sound* are `RejK` (a `refl` pattern that needs the K rule),
-# `RejHead`/`RejRefl` (indices that do not unify), `RejCycle` (a solution that
-# mentions the variable it solves), and `RejPartial*` (a constructor that must
-# *not* be refuted, or the coverage checker will call a partial function
-# total).
+# `RejWeakK`/`RejWeakK2`/`RejInjIx` (the *other* half of the K rule: an
+# `Injectivity` step at an indexed family, which upstream licenses only when
+# the higher-dimensional unification succeeds), `RejHead`/`RejRefl` (indices
+# that do not unify), `RejCycle` (a solution that mentions the variable it
+# solves), and `RejPartial*` (a constructor that must *not* be refuted, or the
+# coverage checker will call a partial function total).
+#
+# `RejWeakK` was a real wrong accept at the tip this case was written against,
+# and it is worth saying why it survived so long: `unify::WITHOUT_K` was a
+# `const true`, so the file *looked* like it enforced `--without-K` everywhere.
+# It enforced it at `Deletion` only.  A constant is not greppable as a consumer
+# of the option, and the second gate was never asked after.
 #
 # # The layout
 #
@@ -59,7 +67,7 @@ fail=0
 for f in "$work"/*.agda; do
   stem="$(basename "$f" .agda)"
   extra=""
-  case "$stem" in RejK) extra="--without-K" ;; esac
+  case "$stem" in RejK|RejWeakK|RejWeakK2|RejInjIx) extra="--without-K" ;; esac
   rm -rf "$work/_build"
   agda --no-libraries $extra -i "$work" "$f" >/dev/null 2>&1; ra=$?
   "$ragda" -i "$work" "$f" >/dev/null 2>&1; rr=$?

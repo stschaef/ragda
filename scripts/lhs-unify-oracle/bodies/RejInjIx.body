@@ -1,0 +1,24 @@
+{- Injectivity applied to a constructor that is not injective *in its indices*,
+   at a family that is not itself the identity type -- so that the refusal
+   cannot be read as a fact about `_==_`.
+
+   `Cell` is indexed by a proof, and `fill : Cell refl` fixes that index to a
+   closed constructor.  Splitting `x` therefore produces
+
+       refl =?= refl   :   a == a
+
+   whose type is *indexed*.  `fill` takes an argument, so the decomposition is
+   not the vacuous one `RejWeakK` exercises: the step itself has to be refused,
+   not merely its nullary shortcut.
+
+   The first draft of this case had `P : Vec A zero -> Set` with the two
+   `Vec A zero`s passed as ordinary variables.  `agda --without-K` *accepts*
+   that, because flexible index variables are solved by `Solution` and the hdu
+   is never needed -- the oracle caught it, which is what the `agda=` column is
+   for.  An index that is a variable of the *outer* context is what makes the
+   hdu fail. -}
+data Cell {A : Set} {a : A} : a == a -> Set where
+  fill : Unit -> Cell refl
+
+bad : {A : Set} {a : A} (x y : Cell (refl {x = a})) -> Unit
+bad (fill u) (fill v) = u

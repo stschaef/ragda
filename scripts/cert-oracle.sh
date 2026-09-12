@@ -66,11 +66,20 @@
 # Twelve of the thirteen pass.  `AccConeOk` is a RAGDA-FAIL **on purpose** and
 # is the one open obligation: `certifiable_decl`'s `D::Import` arm refuses any
 # file with an import, because `crate::imports::load` does not read an imported
-# module's `{-# OPTIONS #-}`, and `Agda.Primitive` — which is in every file's
-# cone — asks for `--cubical-compatible`, which this build refuses to run
-# under.  Honouring that refusal was built here, measured, and taken back out:
-# it takes the `Succeed` exit-0 row from 144 to 0.  The full argument is at the
-# `D::Import` arm in `crates/agda-cli/src/pipeline.rs`.
+# module's `{-# OPTIONS #-}`, and `Agda.Primitive` asks for a header this build
+# refuses to run under.  Honouring that refusal was built here, measured, and
+# taken back out: it takes the `Succeed` exit-0 row from 144 to 0.  The full
+# argument is at the `D::Import` arm in `crates/agda-cli/src/pipeline.rs`.
+#
+# Two premises of that argument were re-measured and corrected there:
+# `Agda.Primitive` is **not** in every file's cone in this build (there is no
+# `importPrimitiveModules`, so an import-free file never loads it), and
+# `--cubical-compatible` is **not** the only flag of its header this build
+# refuses — `--safe`, `--no-import-sorts`, `--no-irrelevance` and
+# `--level-universe` are refused too.  Step 1 of the discharge order is five
+# porting jobs rather than one, so expect this case to stay red for a while;
+# the reason to keep it here is that it names the obligation, not that it is
+# close.
 #
 # So this script exits 1 today, and the *shape* of the failure is the
 # measurement: one Acc case, named, with a reason at its arm.  A second
