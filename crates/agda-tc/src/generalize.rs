@@ -106,9 +106,12 @@ pub struct GeneralizedValue {
 /// `eGeneralizedVars`.
 pub type GeneralizedVars = FxHashMap<QNameId, GeneralizedValue>;
 
-/// The internal names upstream mints for the telescope record.
-const GENERALIZE_RECORD_NAME: &str = ".Generalize";
-const GENERALIZE_CONSTRUCTOR_NAME: &str = ".mkGeneralize";
+/// The internal names upstream mints for the telescope record
+/// (`Monad/Base.hs` 7241-7249).  They start with a `.` so that they cannot
+/// collide with anything the user can write, and `getGeneralizedFieldName`
+/// strips the field prefix back off when `niceError` names a variable.
+const GENERALIZE_RECORD_NAME: &str = ".GeneralizeTel";
+const GENERALIZE_CONSTRUCTOR_NAME: &str = ".mkGeneralizeTel";
 const GENERALIZED_FIELD_NAME: &str = ".generalizedField-";
 
 /* -------------------------------------------------------------------------- */
