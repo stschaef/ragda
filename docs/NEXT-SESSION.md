@@ -28,9 +28,9 @@ and the two reasons are both genuinely resolved, not worked around:
 
 ```
   Succeed         65 / 2002
-  Fail           504 / 1850   (634 rejected, 130 with the wrong error)
+  Fail           511 / 1850   (651 rejected, 140 with the wrong error)
   interaction      3 /  523
-  TOTAL          572 / 4375   (13%)
+  TOTAL          579 / 4375   (13%)
 ```
 
 **Zero genuine wrong accepts.** Exit-0 on `Fail` is 5 under
