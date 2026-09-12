@@ -318,7 +318,9 @@ pub fn dec_naps(d: &Dec<'_>, r: &mut Reader<'_>) -> Result<NAPs> {
     out.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
     let mut stack: Vec<PatFrame> = Vec::new();
 
-    while stack.is_empty().then_some(out.len() < n).unwrap_or(true) {
+    // One more `napat` to read while either a frame is still waiting for a
+    // child or the top-level list is short.
+    while !stack.is_empty() || out.len() < n {
         depth_ok("a pattern", stack.len() + 1)?;
         let info = tables::dec_arg_info(r)?;
         let name = dec_opt_named_name(d, r)?;
