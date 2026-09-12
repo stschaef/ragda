@@ -1,0 +1,2 @@
+f : Q (primIMax i0 x) → Q y
+f q = q

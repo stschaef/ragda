@@ -1,0 +1,4 @@
+-- Negation must *swap* the endpoints.  A `primINeg` that got stuck, or that
+-- returned its argument, accepts this.
+f : Q (primINeg i0) → Q i0
+f q = q

@@ -1,0 +1,3 @@
+-- `primIMax i1 x` is i1, not i0: a ∨ whose tables are ∧'s would accept this.
+f : Q (primIMax i1 x) → Q i0
+f q = q

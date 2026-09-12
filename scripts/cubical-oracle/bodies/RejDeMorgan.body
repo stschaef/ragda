@@ -1,0 +1,5 @@
+-- De Morgan must *swap* ∧ and ∨.  A rewrite that recursed into the operands
+-- but kept the connective accepts this, and it is the single most likely way
+-- to get the lattice subtly wrong.
+f : Q (primINeg (primIMin x y)) → Q (primIMin (primINeg x) (primINeg y))
+f q = q

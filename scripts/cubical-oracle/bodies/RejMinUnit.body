@@ -1,0 +1,4 @@
+-- `primIMin i1 x` is `x`, not the *other* interval variable.  The case that
+-- catches a unit rule that returns the wrong operand.
+f : Q (primIMin i1 x) → Q y
+f q = q

@@ -3233,7 +3233,7 @@ fn scope_check_data_def(
         Some(crate::scope::base::DataOrRecordModule::IsDataModule),
         m.clone(),
     );
-    sm.bind_module(p, def.name.clone(), m.clone()); // "make it a proper module"
+    sm.bind_module(p.clone(), def.name.clone(), m.clone()); // "make it a proper module"
     let fx = sm.concrete_fixity(&def.name);
 
     // `checkConstructors`: reject duplicates *before* binding any of them, so
@@ -3269,19 +3269,55 @@ fn scope_check_data_def(
     })?;
 
     // Constructors are bound both in the data module and in the parent scope.
+    //
+    // ```haskell
+    // bindConstructorName m x i a p = do
+    //   y <- withCurrentModule m $ freshAbstractQName f x
+    //   bindName' p'  ConName meta x y
+    //   withCurrentModule m $ bindName' p'' ConName meta x y
+    //   where
+    //     p'  = case a of AbstractDef -> privateAccessInserted; _ -> p
+    //     p'' = case a of AbstractDef -> privateAccessInserted; _ -> PublicAccess
+    // ```
+    //
+    // **`p` is the *data type's* access**, from `retrieveDataOrRecName` — not
+    // the constructor's own.  Using the constructor's was `Fail/Issue484`
+    // reaching exit 0: `private data Foo where foo : Foo` puts `private` on
+    // the `data` and the nicifier leaves the constructor `PublicAccess`, so
+    // `A.foo` resolved from outside the `private` block.  Upstream's own
+    // comment on the commented-out `unless (p1 == p) __IMPOSSIBLE__` says the
+    // two genuinely differ (`test/Succeed/Issue282.agda`), so this is not a
+    // redundancy — it is which of the two is right.
+    //
+    // The `AbstractDef` arms are upstream's: "An abstract constructor is
+    // private (abstract constructor means abstract datatype, so the
+    // constructor should not be exported)."
+    let abstract_con = def.is_abstract == crate::common::IsAbstract::AbstractDef;
+    let p_outer = if abstract_con {
+        crate::common::private_access_inserted()
+    } else {
+        p.clone()
+    };
+    let p_inner = if abstract_con {
+        crate::common::private_access_inserted()
+    } else {
+        Access::PublicAccess
+    };
     let mut acons = Vec::new();
     for (cr, ax, cfx, cy, ty) in cons {
         let kind = crate::scope::base::con_kind_of_name(crate::common::Induction::Inductive);
         sm.with_current_module(m.clone(), |sm| {
-            sm.bind_name(Access::PublicAccess, kind, ax.name.clone(), cy.clone())
+            sm.bind_name(p_inner.clone(), kind, ax.name.clone(), cy.clone())
         })?;
-        sm.bind_name(ax.access.clone(), kind, ax.name.clone(), cy.clone())?;
+        sm.bind_name(p_outer.clone(), kind, ax.name.clone(), cy.clone())?;
         acons.push(a::Declaration::Axiom(Box::new(a::decl::Axiom {
             kind,
+            // `mkDefInfoInstance x f p a i NotMacroDef r`: `p` again, not the
+            // constructor's own access.
             info: DefInfo::new_instance(
                 cy.name.clone(),
                 cfx,
-                ax.access,
+                p_outer.clone(),
                 ax.is_abstract,
                 ax.instance,
                 crate::common::IsMacro::NotMacroDef,

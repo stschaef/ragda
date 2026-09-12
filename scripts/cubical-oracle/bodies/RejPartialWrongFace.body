@@ -1,0 +1,7 @@
+-- `IsOne1 i j : IsOne i → IsOne (i ∨ j)` goes one way only.  A `Partial x A`
+-- is not a `Partial (x ∧ y) A`'s worth of information, and `itIsOne` does not
+-- prove `IsOne x` for a variable `x`.
+postulate p : Partial x (Q i0)
+
+f : Q i0
+f = p itIsOne

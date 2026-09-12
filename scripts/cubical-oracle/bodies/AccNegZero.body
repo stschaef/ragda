@@ -1,0 +1,6 @@
+-- `primINeg i0 ↦ i1` and `primINeg i1 ↦ i0`.
+f : Q (primINeg i0) → Q i1
+f q = q
+
+g : Q (primINeg i1) → Q i0
+g q = q

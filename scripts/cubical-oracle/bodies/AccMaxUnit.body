@@ -1,0 +1,3 @@
+-- `primIMax i0 x ↦ x`.
+f : Q (primIMax i0 x) → Q x
+f q = q

@@ -1,0 +1,13 @@
+-- `transp` at a *constant* family is the identity, so `transp (λ _ → Q i0) i1 q`
+-- has type `Q i0`.  Claiming it has type `Q i1` is wrong, and a `primTransp`
+-- that got stuck rather than computing would compare the two spines
+-- structurally, notice they differ, and reject — which is why this case is
+-- here: it does *not* distinguish a correct `transp` from a refusing one.
+--
+-- What it does catch is a `primTransp` that reduced to its argument
+-- unconditionally, which is the tempting wrong approximation (it is the right
+-- answer only when φ = i1).
+postulate q0 : Q i0
+
+f : Q i1
+f = primTransp (λ _ → Q i0) i1 q0
