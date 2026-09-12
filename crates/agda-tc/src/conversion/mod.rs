@@ -580,7 +580,8 @@ pub fn compare_as(
 /// comparing `D ?b` with `D false` wakes it, it reports `Unit ≰ Empty`, and
 /// the old code threw that away and retried — on a state where `?b` was
 /// already `false`, so the retry compared `D false` with `D false` and said
-/// yes.  Both files were accepted.  See `conversion/tests.rs`'s
+/// yes.  Both files were accepted, and so was a closed `boom : Empty` built
+/// the same way.  See `conversion/tests/solver.rs`'s
 /// `a_failed_shortcut_assignment_is_rolled_back`.
 ///
 /// [`try_speculative`](crate::monad::base::try_speculative) is exactly
