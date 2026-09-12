@@ -1,0 +1,5 @@
+-- ...and a `primTransp` that returned anything but its argument at `φ = i1`
+-- accepts this.  Same shape as `RejHCompBase`: a wrong value at the right
+-- type.
+postulate p : P (primTransp (λ _ → Q i0) i1 a0)
+postulate ok : useP a1 p
