@@ -417,6 +417,76 @@ fn leq_level_decides_closed_levels() {
     assert!(levels::equal_level(&mut tc, &LevelView::closed(2), &LevelView::closed(3)).is_err());
 }
 
+/// `a =< a` for a level *variable* `a`, when the two sides are two separately
+/// allocated scratch nodes.
+///
+/// This is the shape [`crate::reduce::normalise`] hands `leqLevel`: it
+/// allocates into the scratch tier, which is deliberately *not* hash-consed,
+/// so two structurally identical atoms come back with different `TermId`s.
+/// `subsumes` compares atoms by id, so without the promotion in
+/// `normalise_level` every one of these comparisons failed — which rejected
+/// every universe-polymorphic data type, since `fitsIn` checks the
+/// constructor's sort against the data type's with `leqSort`.
+///
+/// The `assert_ne!` is load-bearing: if the scratch tier ever started
+/// interning, the rest of the test would pass for the wrong reason.
+#[test]
+fn leq_level_is_reflexive_on_a_scratch_allocated_level_variable() {
+    let mut fx = fix();
+    let a1 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    let a2 = fx.st.terms.var(Tier::Scratch, 2, &[]);
+    assert_ne!(a1, a2, "the scratch tier is not interned; see the doc comment");
+
+    let mut tc = fx.tc();
+    let (la, lb) = (levels::atomic(a1), levels::atomic(a2));
+    assert!(
+        levels::leq_level(&mut tc, &la, &lb).is_ok(),
+        "a =< a must hold by reflexivity"
+    );
+    assert!(levels::equal_level(&mut tc, &la, &lb).is_ok(), "a == a");
+    // `a =< a + 1` and `a + 1 </= a`: the offsets still have to be compared.
+    let lb1 = levels::level_suc(&lb);
+    assert!(levels::leq_level(&mut tc, &la, &lb1).is_ok(), "a =< a + 1");
+    assert!(
+        levels::leq_level(&mut tc, &lb1, &la).is_err(),
+        "a + 1 =< a must still be refused"
+    );
+    // A *different* variable must still not compare: `b =< a` is not provable.
+    let c = tc.st.terms.var(Tier::Scratch, 3, &[]);
+    let lc = levels::atomic(c);
+    assert!(
+        levels::leq_level(&mut tc, &lc, &la).is_err(),
+        "@3 =< @2 is not reflexivity and must be refused"
+    );
+}
+
+/// The same, one layer up: `leqSort (Set a) (Set a)`.  This is the exact
+/// comparison `fitsIn` makes for `data D {a} (A : Set a) (x : A) : Set a`.
+#[test]
+fn leq_sort_is_reflexive_on_a_scratch_allocated_universe_polymorphic_sort() {
+    let mut fx = fix();
+    let set_var = |fx: &mut Fix, i: u32| -> SortId {
+        let a = fx.st.terms.var(Tier::Scratch, i, &[]);
+        let l = fx
+            .st
+            .terms
+            .max_level(Tier::Scratch, 0, &[PlusLevel { n: 0, atom: a }]);
+        fx.st.terms.univ_sort(Tier::Scratch, Univ::UType, l)
+    };
+    let s1 = set_var(&mut fx, 2);
+    let s2 = set_var(&mut fx, 2);
+    let s3 = set_var(&mut fx, 3);
+    assert_ne!(s1, s2, "the scratch tier is not interned");
+
+    let mut tc = fx.tc();
+    assert!(sorts::leq_sort(&mut tc, s1, s2).is_ok(), "Set a =< Set a");
+    assert!(sorts::equal_sort(&mut tc, s1, s2).is_ok(), "Set a == Set a");
+    assert!(
+        sorts::leq_sort(&mut tc, s3, s1).is_err(),
+        "Set b =< Set a must still be refused"
+    );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Sorts                                                                      */
 /* -------------------------------------------------------------------------- */
