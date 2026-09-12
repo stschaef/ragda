@@ -1,0 +1,9 @@
+-- **The** must-fail case: the with-clause's left-hand side says `false` where
+-- the parent's says `true`.  If `stripWithClausePatterns` lets this through,
+-- the clause claims to cover a case it does not, and the `false` branch of
+-- `f` is defined twice with different answers.
+f : Bool → Bool → Bool
+f true  y with not y
+f false y | true  = false
+f false y | false = true
+f false y = y

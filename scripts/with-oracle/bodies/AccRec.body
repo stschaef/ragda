@@ -1,0 +1,12 @@
+-- A *recursive* function whose recursive call is inside a with-clause.  The
+-- with-function is an ordinary member of the parent's mutual block, so the
+-- termination checker has to see the `f → aux → f` cycle and the descent on
+-- `suc n → n` across it.
+f : Nat → Bool
+f zero    = true
+f (suc n) with not (f n)
+f (suc n) | true  = false
+f (suc n) | false = true
+
+w : T (f (suc (suc zero)))
+w = unit

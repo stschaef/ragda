@@ -1,0 +1,8 @@
+-- The same mismatch, one constructor deeper, so that it is `stripConP`'s
+-- recursion rather than the top-level shape test that has to catch it.
+f : Nat → Bool → Bool
+f (suc zero)      y with not y
+f (suc (suc n))   y | true  = true
+f (suc (suc n))   y | false = false
+f zero            y = y
+f (suc (suc n))   y = y

@@ -1,0 +1,9 @@
+-- The with-expression mentions no pattern variable at all, so Δ₁ is empty and
+-- the whole telescope ends up in Δ₂ — the opposite extreme from `AccReorder`.
+f : Bool → Bool → Bool
+f a b with not true
+f a b | true  = a
+f a b | false = b
+
+w : S (f true false)
+w = unit

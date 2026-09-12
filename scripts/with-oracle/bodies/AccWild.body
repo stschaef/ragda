@@ -1,0 +1,8 @@
+-- Agda issue #2363: `_` in a with-clause stands for the corresponding parent
+-- pattern, however deep that pattern is.
+f : Nat → Bool → Bool
+f zero            y = y
+f (suc (suc n))   y with not y
+f _               y | true  = true
+f _               y | false = false
+f (suc zero)      y = y

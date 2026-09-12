@@ -1,0 +1,8 @@
+-- Nested `with`: the inner with-function's parent is the outer one, so
+-- `buildWithFunction` recurses through `buildRHS`'s `A.WithRHS` arm.
+f : Bool → Bool → Bool
+f x y with not x
+f x y | true  with not y
+f x y | true  | true  = true
+f x y | true  | false = false
+f x y | false = x

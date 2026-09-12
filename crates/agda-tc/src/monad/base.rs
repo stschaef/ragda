@@ -595,6 +595,27 @@ pub enum TypeError {
     /// otherwise does not need.
     UnexpectedWithPatterns,
 
+    /* ---------------------------------------------------------------- */
+    /* TypeChecking/With.hs                                              */
+    /* ---------------------------------------------------------------- */
+    //
+    // The three rejections `stripWithClausePatterns` can reach, plus the one
+    // `inferExprForWith` can.  All four have `test/Fail` goldens that name
+    // them (5, 3, 1 and 5 respectively), and all four are structural — the
+    // payloads upstream carries exist only to be printed, and `agda-cli`
+    // renders an empty body for every constructor in its table.
+    /// `WithClausePatternMismatch A.Pattern DeBruijnPattern`
+    /// (`TypeChecking/With.hs:602`): the with-clause's left-hand side is not
+    /// an instance of the parent's.
+    WithClausePatternMismatch,
+    /// `TooFewPatternsInWithClause` (`TypeChecking/With.hs:435`).
+    TooFewPatternsInWithClause,
+    /// `TooManyPatternsInWithClause` (`TypeChecking/With.hs:445`).
+    TooManyPatternsInWithClause,
+    /// `WithOnFreeVariable A.Expr Term` (`Rules/Term.hs:1964`): `with` on a
+    /// module parameter (Agda issue #1342).
+    WithOnFreeVariable,
+
     /// `TerminationIssue`.
     ///
     /// Upstream this is a `Warning` like `NotStrictlyPositive`, and like it,

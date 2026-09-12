@@ -1,0 +1,11 @@
+-- The other half of the `AccValue`/`RejValue` pair, stated positively: `S`
+-- is `T` with the branches exchanged, so `S (h true)` is `Unit` exactly when
+-- `T (h true)` is `Empty`.  If this *and* `RejValue` both passed, the type
+-- family would be telling us nothing.
+h : Bool → Bool
+h b with not b
+h b | true  = true
+h b | false = false
+
+w : S (h true)
+w = unit

@@ -86,6 +86,7 @@ pub mod lhs;
 pub mod modality;
 pub mod record;
 pub mod term;
+pub mod with;
 
 #[cfg(test)]
 mod tests;

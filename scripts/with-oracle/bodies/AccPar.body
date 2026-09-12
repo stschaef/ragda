@@ -1,0 +1,14 @@
+-- A `with` inside a parameterised module.  Agda issue #2303: the module
+-- parameters live in the parent's *internal* patterns, so
+-- `stripWithClausePatterns` has to prepend a variable pattern for each of
+-- them — under the parameter's own name, or the with-clause's body could not
+-- mention it.
+module M (p : Bool) where
+
+  f : Bool → Bool
+  f x with not x
+  f x | true  = p
+  f x | false = not p
+
+w : T (M.f false true)
+w = unit
