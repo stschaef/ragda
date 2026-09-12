@@ -74,6 +74,15 @@ pub struct PragmaOptions {
     /// `_optLevelUniverse`: `--level-universe`.
     pub level_universe: bool,
 
+    /* -- modalities ----------------------------------------------------- */
+    /// `_optIrrelevance`: **on** by default; `--no-irrelevance` turns it off.
+    ///
+    /// Read by `rules::modality::check_irrelevance_allowed`, the port of
+    /// `Irrelevance.hs:95`'s `checkIrrelevanceAllowed`, which is the *only*
+    /// consumer upstream too (`isIrrelevanceEnabled`, `Monad/Options.hs:412`,
+    /// has two call sites and both are in that one function pair).
+    pub irrelevance: bool,
+
     /* -- consistency ---------------------------------------------------- */
     /// `_optAllowUnsolved`: `--allow-unsolved-metas`.
     ///
@@ -126,6 +135,7 @@ impl Default for PragmaOptions {
             omega_in_omega: false,
             cumulativity: false,
             level_universe: false,
+            irrelevance: true,
             allow_unsolved: false,
             positivity_check: true,
             termination_check: true,
@@ -181,6 +191,13 @@ impl PragmaOptions {
     #[must_use]
     pub fn guardedness_option(self) -> bool {
         self.guardedness
+    }
+
+    /// `isIrrelevanceEnabled = optIrrelevance <$> pragmaOptions`
+    /// (`Monad/Options.hs:412`).
+    #[must_use]
+    pub fn irrelevance_enabled(self) -> bool {
+        self.irrelevance
     }
 
     /// `cubicalCompatibleOption`: `--cubical-compatible` implies

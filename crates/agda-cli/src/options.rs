@@ -1342,6 +1342,20 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
          Conversion.hs:284/1457/1886, which conversion/sorts.rs branches on",
     ),
     (
+        "irrelevance",
+        false,
+        "optIrrelevance is isIrrelevanceEnabled (Monad/Options.hs:412), whose \
+         only readers are Irrelevance.hs:96's checkIrrelevanceAllowed and \
+         :100's checkAllIrrelevanceAllowed -- one `when (isIrrelevant x) $ \
+         typeError NeedOptionIrrelevance` each. rules/modality.rs ports both \
+         as check_irrelevance_allowed and calls it at five of upstream's six \
+         sites (Rules/Decl.hs:608, Rules/Term.hs:328/545/1996/2007); the \
+         sixth, Rules/Term.hs:2020's LetPatBind, is TCErr::NotImplemented \
+         here, so the arm cannot be reached. The option only ever *rejects*: \
+         with it off the check is a no-op, so honouring it cannot make this \
+         build accept anything it used to refuse",
+    ),
+    (
         "import-sorts",
         false,
         "optImportSorts is read in exactly one place, importPrimitives \

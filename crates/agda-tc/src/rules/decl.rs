@@ -1355,6 +1355,11 @@ pub fn check_axiom(
     // `rel <- max (getRelevance info0) <$> viewTC eRelevance` (issue #610).
     // `composeRelevance` coincides with `max` — see `common::compose_relevance`.
     let rel = common::compose_relevance(&info0.modality.relevance, &tc.env.cold.modality.relevance);
+    // `checkIrrelevanceAllowed rel` (`Rules/Decl.hs:608`), on the *composed*
+    // relevance, exactly as upstream: an axiom in an irrelevant context is
+    // irrelevant whether or not it says so (issue #610).  A no-op unless
+    // `--no-irrelevance`.
+    crate::rules::modality::check_irrelevance_allowed(tc, &rel)?;
     let c = info0.modality.cohesion;
     let p = info0.modality.polarity;
     let md = Modality {

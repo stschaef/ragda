@@ -137,6 +137,7 @@ pub fn tc_pragma_options(
         omega_in_omega: o.opt_omega_in_omega(),
         cumulativity: o.opt_cumulativity(),
         level_universe: o.opt_level_universe(),
+        irrelevance: o.opt_irrelevance(),
         allow_unsolved: o.opt_allow_unsolved(),
         positivity_check: o.opt_positivity_check(),
         termination_check: o.opt_termination_check(),
@@ -1007,6 +1008,13 @@ const NAMES: &[&str] = &[
     // are behind the `--experimental-irrelevance` option gate, so
     // `IrrelevantRecordMatching` is the one this unblocks today.
     "SplitOnIrrelevant",
+    // `Irrelevance.hs:95`'s `checkIrrelevanceAllowed`, ported in
+    // `rules/modality.rs` and called at five of upstream's six sites (the
+    // sixth is the `LetPatBind` arm, which is `NotImplemented` here).  Ten
+    // `test/Fail` goldens name it, `NoIrrelevance1` .. `NoIrrelevance10`, and
+    // they are the *whole* corpus for `--no-irrelevance`: no `Succeed` case
+    // passes the flag, so the raise site can only reject.
+    "NeedOptionIrrelevance",
     // `Rules/Term.hs:1596`, `checkExpr'`'s `A.Dot{}` arm.  The scope checker's
     // two `InvalidDottedExpression` sites already reach the tag through
     // `ScopeError`; this is the type checker's, and `Issue8119` is its golden.
@@ -2463,6 +2471,9 @@ mod tests {
         assert!(parsed(&["--omega-in-omega"]).omega_in_omega && !d.omega_in_omega);
         assert!(parsed(&["--cumulativity"]).cumulativity && !d.cumulativity);
         assert!(parsed(&["--level-universe"]).level_universe && !d.level_universe);
+        // `_optIrrelevance :: WithDefault 'True`, so the flag that moves it is
+        // the negative one.
+        assert!(!parsed(&["--no-irrelevance"]).irrelevance && d.irrelevance);
         assert!(parsed(&["--allow-unsolved-metas"]).allow_unsolved && !d.allow_unsolved);
         assert!(!parsed(&["--no-positivity-check"]).positivity_check && d.positivity_check);
         assert!(!parsed(&["--no-termination-check"]).termination_check && d.termination_check);

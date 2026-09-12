@@ -73,7 +73,7 @@ use std::rc::Rc;
 
 use agda_syntax::abstract_syntax as a;
 use agda_syntax::common::{
-    self, ArgInfo, Modality, ModalPolarity, PolarityModality, Quantity,
+    self, ArgInfo, Modality, ModalPolarity, PolarityModality, Quantity, Relevance,
 };
 
 use crate::monad::base::{Tc, TypeError, TCM};
@@ -544,4 +544,61 @@ pub fn lambda_modality_check(
     }
 
     Ok(out)
+}
+
+/* -------------------------------------------------------------------------- */
+/* --no-irrelevance                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `checkIrrelevanceAllowed` (`TypeChecking/Irrelevance.hs:95`).
+///
+/// ```haskell
+/// checkIrrelevanceAllowed :: LensRelevance a => a -> TCM ()
+/// checkIrrelevanceAllowed x = unlessM isIrrelevanceEnabled $
+///   when (isIrrelevant x) $ typeError NeedOptionIrrelevance
+/// ```
+///
+/// `isIrrelevanceEnabled` is `optIrrelevance`, which is `WithDefault 'True`:
+/// this function is a no-op on every run that does not pass
+/// `--no-irrelevance`, and the option is the whole of its guard.  That is
+/// what makes honouring `--no-irrelevance` a change that can only *reject*
+/// more, never accept more, and it is why the guard is written as a test on
+/// the option rather than on the dialect — `DialectPolicy::modalities` is a
+/// different question (does this dialect *have* modalities at all) and
+/// `check_variable_modality` above reads that one.
+///
+/// # Deviation from the Haskell original: where it is called
+///
+/// Upstream has six call sites and this port has five, because two of
+/// upstream's three `checkLetBinding'` arms are `TCErr::NotImplemented` here.
+/// The five, against upstream's:
+///
+/// | upstream | here |
+/// |---|---|
+/// | `Rules/Decl.hs:608` (`checkAxiom`, after `rel <- max … eRelevance`) | `rules::decl::check_axiom` |
+/// | `Rules/Term.hs:328` (inside `checkDomain`, `checkAllIrrelevanceAllowed xs`) | `rules::term::check_domain` |
+/// | `Rules/Term.hs:545` (`checkLambda'`) | `rules::term::check_lambda` |
+/// | `Rules/Term.hs:1996` (`checkLetBinding' A.LetBind`) | `rules::term::check_let_binding` |
+/// | `Rules/Term.hs:2007` (`checkLetBinding' A.LetAxiom`) | `rules::term::check_let_binding` |
+/// | `Rules/Term.hs:2020` (`checkLetBinding' A.LetPatBind`) | not reached: the arm is `NotImplemented` |
+///
+/// `checkDomain` is the interesting one.  Upstream calls
+/// `checkAllIrrelevanceAllowed xs` on the *list* of names sharing one domain;
+/// this port's `check_domain` is called once per name (that is what
+/// `namedBindsToTel1`'s raising forces), so the per-name test here is
+/// `any isIrrelevant` unrolled, and it sees exactly the same annotations.
+pub fn check_irrelevance_allowed(tc: &mut Tc<'_>, r: &Relevance) -> TCM<()> {
+    if tc.st.pragma_options().irrelevance_enabled() {
+        return Ok(());
+    }
+    if common::is_irrelevant(r) {
+        return type_error(tc, TypeError::NeedOptionIrrelevance);
+    }
+    Ok(())
+}
+
+/// [`check_irrelevance_allowed`] on an [`ArgInfo`], which is how four of the
+/// five call sites have it.
+pub fn check_arg_irrelevance_allowed(tc: &mut Tc<'_>, info: &ArgInfo) -> TCM<()> {
+    check_irrelevance_allowed(tc, &info.modality.relevance)
 }

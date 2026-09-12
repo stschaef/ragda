@@ -460,6 +460,9 @@ pub(crate) fn check_domain(
     info: &common::ArgInfo,
     e: &a::Expr,
 ) -> TCM<Type> {
+    // `checkAllIrrelevanceAllowed xs` (`Rules/Term.hs:328`), which sits inside
+    // `checkDomain` upstream too.  A no-op unless `--no-irrelevance`.
+    crate::rules::modality::check_arg_irrelevance_allowed(tc, info)?;
     let q = info.modality.quantity.clone();
     let c = info.modality.cohesion;
     crate::rules::modality::apply_quantity_to_judgement(tc, &q, |tc| {
@@ -521,6 +524,8 @@ fn check_let_binding<R>(
 ) -> TCM<R> {
     match b {
         a::LetBinding::LetBind(lb) => {
+            // `checkIrrelevanceAllowed info` (`Rules/Term.hs:1996`).
+            crate::rules::modality::check_arg_irrelevance_allowed(tc, &lb.arg_info)?;
             // `checkLetBinding'`: the type is a type (`workOnTypes`), and the
             // body is checked in the binding's own modal position
             // (`applyModalityToContext info`).
@@ -536,6 +541,8 @@ fn check_let_binding<R>(
         // `Rules/Decl.hs`, so it is bound to a fresh meta of that type, which
         // is sound (it is an opaque inhabitant) but loses the name.
         a::LetBinding::LetAxiom(lb) => {
+            // `checkIrrelevanceAllowed info` (`Rules/Term.hs:2007`).
+            crate::rules::modality::check_arg_irrelevance_allowed(tc, &lb.arg_info)?;
             let t = crate::rules::modality::work_on_types(tc, |tc| is_type_(tc, &lb.ty))?;
             let (_, v) = crate::meta_vars::new_value_meta(tc, t)?;
             add_let_binding(tc, lb.name.un_bind().id, v, t, lb.arg_info.modality.clone(), k)
@@ -574,6 +581,11 @@ pub fn check_lambda(
                 return generic_error(tc, "@tactic attribute is not allowed here");
             }
             let names: Vec<NamedArg<a::Binder>> = tb.names.clone().into_vec();
+            // `checkAllIrrelevanceAllowed xs` (`Rules/Term.hs:545`).  A no-op
+            // unless `--no-irrelevance`; `λ .x → e` is the shape it catches.
+            for x in &names {
+                crate::rules::modality::check_arg_irrelevance_allowed(tc, &x.info)?;
+            }
             check_lambda_binders(tc, cmp, &names, &tb.ty, body, target)
         }
     }

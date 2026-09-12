@@ -527,6 +527,19 @@ pub enum TypeError {
     /// `--experimental-irrelevance` option gate, so only
     /// `IrrelevantRecordMatching` reaches the raise site today.
     SplitOnIrrelevant,
+    /// `NeedOptionIrrelevance` (`Errors/Names.hs`, the `NeedOption*` family).
+    ///
+    /// `Irrelevance.hs:95`'s `checkIrrelevanceAllowed`:
+    /// `unlessM isIrrelevanceEnabled $ when (isIrrelevant x) $ typeError
+    /// NeedOptionIrrelevance`.  It fires only under `--no-irrelevance`, so it
+    /// is unreachable on a default run — the option is the whole of its
+    /// guard, which is what makes obeying `--no-irrelevance` a *strictly
+    /// rejecting* change.  Ported at
+    /// `rules::modality::check_irrelevance_allowed`.
+    ///
+    /// No payload: upstream's constructor has none either, and the message is
+    /// the fixed sentence `~/agda/test/Fail/NoIrrelevance1.err` records.
+    NeedOptionIrrelevance,
 
     /* ---------------------------------------------------------------- */
     /* Rules/Term.hs                                                     */
