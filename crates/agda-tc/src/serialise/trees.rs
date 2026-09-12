@@ -73,6 +73,47 @@ use agda_syntax::position::Range;
 use agda_utils::Symbol;
 
 /* -------------------------------------------------------------------------- */
+/* The depth bound                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// How deep a `Pattern` or a `CompiledClauses` may nest.
+///
+/// # The iterative decoder is not enough on its own
+///
+/// Everything in this module keeps its own recursion on the heap, so a deep
+/// tree does not overflow the stack *while it is being decoded*.  It overflows
+/// afterwards, when the decoded value is released: `CompiledClauses` and
+/// `Pattern` are boxed recursive types with the compiler's **derived** drop
+/// glue, and derived glue recurses.  So does derived `Clone` and derived
+/// `PartialEq`, and this repository has already had one stack overflow from
+/// exactly that — a derived impl recursing on a structure whose hand-written
+/// methods were loops.
+///
+/// A hand-written iterative `Drop` would be the other fix, and it belongs to
+/// whoever owns `compiled_clause.rs` and `syntax_internal.rs`, not here.  What
+/// *this* module can do is refuse to produce a value nobody can drop.
+///
+/// The bound is enforced at **both** ends, and the encode side is the half
+/// that is easy to leave out.  Without it, a legitimately deep tree would
+/// encode and then fail to decode, breaking the invariant that nothing is
+/// written which cannot be read back — which is the invariant every other
+/// refusal in this subsystem exists to keep.
+///
+/// 1024 is far past anything real.  A case tree's depth is the number of
+/// splits the clause compiler made, and a pattern's is what the user wrote;
+/// the deepest in `~/agda/test` is in the low tens.  It is also far below the
+/// ~100k frames an 8 MiB stack would take to overflow, so the margin is in the
+/// safe direction on both sides.
+pub const MAX_DEPTH: usize = 1024;
+
+fn depth_ok(what: &'static str, depth: usize) -> Result<()> {
+    if depth > MAX_DEPTH {
+        return Err(Error::TooDeep { what, depth });
+    }
+    Ok(())
+}
+
+/* -------------------------------------------------------------------------- */
 /* Roots                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -83,8 +124,12 @@ use agda_utils::Symbol;
 /// *every* definition rather than only on the ones with a case tree.
 pub fn pattern_roots(out: &mut Vec<super::graph::Ref>, ps: &NAPs) -> Result<()> {
     use super::graph::Ref;
-    let mut stack: Vec<&NamedArg<DeBruijnPattern>> = ps.iter().rev().collect();
-    while let Some(p) = stack.pop() {
+    let mut stack: Vec<(usize, &NamedArg<DeBruijnPattern>)> =
+        ps.iter().rev().map(|p| (1usize, p)).collect();
+    while let Some((d, p)) = stack.pop() {
+        // Refused here rather than at encode time proper, because this runs
+        // first and a tree too deep to read back must never reach the writer.
+        depth_ok("a pattern", d)?;
         match &p.thing.thing {
             Pattern::VarP(_, _) | Pattern::LitP(_, _) | Pattern::ProjP(_, _) => {}
             Pattern::DotP(_, t) => out.push(Ref::Term(*t)),
@@ -97,9 +142,11 @@ pub fn pattern_roots(out: &mut Vec<super::graph::Ref>, ps: &NAPs) -> Result<()> 
                     out.push(Ref::Sort(t.thing.sort));
                     out.push(Ref::Term(t.thing.term));
                 }
-                stack.extend(args.iter().rev());
+                stack.extend(args.iter().rev().map(|a| (d + 1, a)));
             }
-            Pattern::DefP(_, _, args) => stack.extend(args.iter().rev()),
+            Pattern::DefP(_, _, args) => {
+                stack.extend(args.iter().rev().map(|a| (d + 1, a)));
+            }
         }
     }
     Ok(())
@@ -110,29 +157,31 @@ pub fn pattern_roots(out: &mut Vec<super::graph::Ref>, ps: &NAPs) -> Result<()> 
 /// Only `CCDone::body` is a term; the rest of the tree is names, literals and
 /// arities.  Iterative all the same: a case tree's depth is the number of
 /// splits the clause compiler made.
-pub fn cc_roots(out: &mut Vec<super::graph::Ref>, cc: &CompiledClauses) {
+pub fn cc_roots(out: &mut Vec<super::graph::Ref>, cc: &CompiledClauses) -> Result<()> {
     use super::graph::Ref;
-    let mut stack: Vec<&CompiledClauses> = vec![cc];
-    while let Some(c) = stack.pop() {
+    let mut stack: Vec<(usize, &CompiledClauses)> = vec![(1, cc)];
+    while let Some((d, c)) = stack.pop() {
+        depth_ok("a compiled case tree", d)?;
         match c {
-            CompiledClauses::Done(d) => out.push(Ref::Term(d.body)),
+            CompiledClauses::Done(x) => out.push(Ref::Term(x.body)),
             CompiledClauses::Fail(_) => {}
             CompiledClauses::Case(_, case) => {
                 for (_, b) in case.con_branches.iter() {
-                    stack.push(&b.content);
+                    stack.push((d + 1, &b.content));
                 }
                 if let Some(e) = &case.eta_branch {
-                    stack.push(&e.1.content);
+                    stack.push((d + 1, &e.1.content));
                 }
                 for (_, b) in case.lit_branches.iter() {
-                    stack.push(b);
+                    stack.push((d + 1, b));
                 }
                 if let Some(b) = &case.catchall_branch {
-                    stack.push(b);
+                    stack.push((d + 1, b));
                 }
             }
         }
     }
+    Ok(())
 }
 
 /* -------------------------------------------------------------------------- */
@@ -270,6 +319,7 @@ pub fn dec_naps(d: &Dec<'_>, r: &mut Reader<'_>) -> Result<NAPs> {
     let mut stack: Vec<PatFrame> = Vec::new();
 
     while stack.is_empty().then_some(out.len() < n).unwrap_or(true) {
+        depth_ok("a pattern", stack.len() + 1)?;
         let info = tables::dec_arg_info(r)?;
         let name = dec_opt_named_name(d, r)?;
         let tag = r.u8()?;
@@ -589,6 +639,7 @@ pub fn dec_cc(d: &Dec<'_>, r: &mut Reader<'_>) -> Result<CompiledClauses> {
     let mut done: Option<CompiledClauses> = None;
 
     while done.is_none() || !stack.is_empty() {
+        depth_ok("a compiled case tree", stack.len() + 1)?;
         let tag = r.u8()?;
         let leaf = match tag {
             CC_DONE => {

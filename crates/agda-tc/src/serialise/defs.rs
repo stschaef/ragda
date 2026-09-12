@@ -106,7 +106,7 @@ fn defn_roots(out: &mut Vec<Ref>, d: &Defn, cc: &dyn super::CcSource) -> Result<
         Defn::Function(f) => {
             if let Some(id) = f.compiled {
                 let tree = cc.require(id, "funCompiled")?;
-                super::trees::cc_roots(out, &tree);
+                super::trees::cc_roots(out, &tree)?;
             }
             // Neither is populated by this build: `funSplitTree` is upstream's
             // `SplitTree`, which is unported, and `funTreeless` is a Mikan
@@ -138,7 +138,7 @@ fn defn_roots(out: &mut Vec<Ref>, d: &Defn, cc: &dyn super::CcSource) -> Result<
             no_cc(p.inv, "primInv")?;
             if let Some(id) = p.compiled {
                 let tree = cc.require(id, "primCompiled")?;
-                super::trees::cc_roots(out, &tree);
+                super::trees::cc_roots(out, &tree)?;
             }
             for c in p.clauses.iter() {
                 clause_roots(out, c)?;

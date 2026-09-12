@@ -2608,3 +2608,53 @@ fn an_image_from_a_different_shape_hash_is_refused() {
         Err(Error::ShapeMismatch { .. })
     ));
 }
+
+#[test]
+fn a_tree_deeper_than_the_limit_is_refused_before_anything_has_to_drop_it() {
+    // The decoders in `super::trees` are iterative, so a deep tree does not
+    // overflow the stack *while it is being decoded*.  It overflows afterwards,
+    // when the value is released, because `CompiledClauses` and `Pattern` are
+    // boxed recursive types with the compiler's **derived** drop glue.  A file
+    // that decodes successfully and then kills the process on the way out is
+    // not an acceptable outcome, so the depth is bounded.
+    //
+    // The image is built by hand rather than by encoding a deep tree, because
+    // building one in memory would hit the same derived `Drop` on the way out
+    // of this test.
+    let bs = a_corruptible_image();
+    let deep = reseal(&bs, |k, body| {
+        if k == SectionKind::COMPILED_CLAUSES {
+            let mut w = bytes::Writer::new();
+            w.uvar(1); // one tree
+            // `MAX_DEPTH + 2` nested `Case`s, each with exactly one
+            // constructor branch, then a `Fail` leaf.
+            for _ in 0..(super::trees::MAX_DEPTH + 2) {
+                w.u8(0); // CC_CASE
+                tables::enc_arg_info(&mut w, &default_arg_info());
+                w.uvar(0); // the argument index
+                w.bool(false); // proj_patterns
+                w.bool(false); // lazy_match
+                w.opt(None::<bool>, bytes::Writer::bool); // fall_through
+                w.uvar(1); // one constructor branch
+                w.uvar(0); // its qname index
+                w.uvar(0); // its arity
+                w.bool(false); // no eta branch
+                w.uvar(0); // no literal branches
+                w.bool(false); // no catch-all
+            }
+            w.u8(2); // CC_FAIL
+            w.uvar(0); // no bound variables
+            *body = w.into_vec();
+        }
+    });
+    let mut t = Terms::new();
+    assert!(
+        matches!(decode_module(&deep, &mut t), Err(Error::TooDeep { .. })),
+        "a tree past the depth limit was decoded"
+    );
+
+    // And the limit is not so tight that anything real trips it: the fixture,
+    // which has a real case tree and a nested pattern in it, still decodes.
+    let mut t = Terms::new();
+    assert!(decode_module(&bs, &mut t).is_ok());
+}

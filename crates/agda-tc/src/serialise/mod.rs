@@ -281,6 +281,16 @@ pub enum Error {
     /// The datum has no representation in this version of the format, and
     /// dropping it would change what the next run accepts.
     Unsupported { what: &'static str },
+    /// A boxed recursive tree nested deeper than [`trees::MAX_DEPTH`].
+    ///
+    /// Raised at *both* ends, and both are load-bearing.  At decode time it is
+    /// a memory-safety guard: `CompiledClauses` and `Pattern` are boxed
+    /// recursive types with the compiler's **derived** drop glue, so a tree a
+    /// corrupt file made a hundred thousand deep overflows the stack when the
+    /// decoded value is released — after the decoder itself, which is
+    /// iterative, has returned successfully.  At encode time it keeps the
+    /// invariant that nothing is written which cannot be read back.
+    TooDeep { what: &'static str, depth: usize },
     /// The container — prefix, section directory, string table, arena
     /// records — rejected the file.  See [`base::Error`].
     Container(base::Error),
@@ -352,6 +362,11 @@ impl std::fmt::Display for Error {
             Error::Unsupported { what } => {
                 write!(f, "the interface format cannot represent {what} yet")
             }
+            Error::TooDeep { what, depth } => write!(
+                f,
+                "{what} nests {depth} deep, over the limit of {}",
+                trees::MAX_DEPTH
+            ),
             Error::Container(e) => write!(f, "{e}"),
         }
     }
