@@ -845,13 +845,21 @@ pub const SPECS: &[Spec] = &[
     // [`PRAGMA_REFUSED_BECAUSE`].
     //
     // This is the one refusal in the table that is *not* about the option
-    // being unread.  Two of the three places upstream gates on
-    // `withoutKOption` are already unconditionally on here —
-    // `rules::lhs::unify::WITHOUT_K` and `rules::data::WITHOUT_K` are both
-    // `true`, which over-rejects a with-K file and never over-accepts — so a
-    // `--without-K` file gets exactly the index unification and the `fitsIn` /
-    // `checkIndexSorts` behaviour it asked for.  The third place does not
-    // exist, and that is what the message names.
+    // being unread: the index unification and the `fitsIn` / `checkIndexSorts`
+    // behaviour a `--without-K` file asks for are unconditionally on here.
+    // `rules::lhs::unify` reads the option (`unify::KRule`) and
+    // `rules::data::WITHOUT_K` is still an always-on constant; both
+    // over-reject a with-K file and neither over-accepts.  What is missing is
+    // in the termination checker, and that is what the message names.
+    //
+    // This comment used to say the same thing about `unify::WITHOUT_K`, a
+    // `const true`, and it was wrong.  Upstream gates *two* `unifyStep` arms
+    // on `withoutKOption`, `Deletion` and `Injectivity`, and only `Deletion`
+    // was enforced; `test/Fail/WithoutK5.agda`'s `weak-K` checked clean here.
+    // The lesson worth keeping is that a constant asserting a restriction is
+    // not evidence the restriction is applied everywhere it is named — an
+    // option *read* is greppable from the field, an assumption is not.
+    // `scripts/lhs-unify-oracle.sh`'s `RejWeakK` is the standing check.
     Spec {
         short: None,
         long: &["without-K"],
