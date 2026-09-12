@@ -349,7 +349,22 @@ pub(crate) fn add_definition(
 // `rules::decl::check_termination` was wired, so the warning is gone: see that
 // function for the verdict ladder that replaced it.
 
-/// `propToType`: `Prop l` becomes `Type l`, everything else is unchanged.
+/// `propToType` (`Syntax/Internal.hs:1174`): a known `UProp` sort becomes the
+/// `UType` sort at the same level, everything else is unchanged.
+///
+/// ```haskell
+/// propToType = \case
+///   Univ UProp l -> Univ UType l
+///   Inf  UProp l -> Inf  UType l
+///   s -> s
+/// ```
+///
+/// The `Inf` case is `Propω`, and leaving it out was not harmless: it is the
+/// half that lets a `data` constructor squash a `Propω`, and
+/// `test/Succeed/Issue7761.agda` — "Allow propositional squashing also in
+/// Propω" — is rejected with `[ConstructorDoesNotFitInData]` without it.  That
+/// went unnoticed because `--prop` was gated in `agda-cli`'s option table, so
+/// nothing with a `Propω` in it ever reached `fitsIn`.
 pub(crate) fn prop_to_type(tc: &mut Tc<'_>, s: SortId) -> SortId {
     match tc.st.terms.sort(s) {
         Sort::Univ(Univ::UProp, l) => {
@@ -357,6 +372,7 @@ pub(crate) fn prop_to_type(tc: &mut Tc<'_>, s: SortId) -> SortId {
                 .terms
                 .univ_sort(Tier::Scratch, Univ::UType, l)
         }
+        Sort::Inf(Univ::UProp, k) => tc.st.terms.inf_sort(Tier::Scratch, Univ::UType, k),
         _ => s,
     }
 }

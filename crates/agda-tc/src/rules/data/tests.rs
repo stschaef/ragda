@@ -872,3 +872,45 @@ fn fail_sweep() {
         println!("  {w}");
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* propToType                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// `propToType` rewrites **both** `Prop ℓ` and `Propω`, and nothing else.
+///
+/// The `Inf` arm is the one that was missing (`Syntax/Internal.hs:1175-1177`).
+/// It is the half `Rules/Data.hs:1767` needs to let a `data` constructor squash
+/// a `Propω`; `test/Succeed/Issue7761.agda` is the corpus case, and it was
+/// rejected with `[ConstructorDoesNotFitInData]` until this arm existed.
+#[test]
+fn prop_to_type_rewrites_prop_omega_as_well_as_prop() {
+    use crate::syntax_internal::{Sort, Tier, Univ};
+
+    let mut st = TCState::new();
+    let mut tc = Tc::new(&mut st);
+
+    let l = tc.st.terms.closed_level(Tier::Persistent, 3);
+    let prop = tc.st.terms.univ_sort(Tier::Persistent, Univ::UProp, l);
+    let set = tc.st.terms.univ_sort(Tier::Persistent, Univ::UType, l);
+    let prop_w = tc.st.terms.inf_sort(Tier::Persistent, Univ::UProp, 0);
+    let set_w = tc.st.terms.inf_sort(Tier::Persistent, Univ::UType, 0);
+    let sset = tc.st.terms.univ_sort(Tier::Persistent, Univ::USSet, l);
+
+    // `Univ UProp l -> Univ UType l`
+    let got = super::prop_to_type(&mut tc, prop);
+    assert_eq!(tc.st.terms.sort(got), tc.st.terms.sort(set));
+    // `Inf UProp l -> Inf UType l`
+    let got = super::prop_to_type(&mut tc, prop_w);
+    assert_eq!(tc.st.terms.sort(got), tc.st.terms.sort(set_w));
+    // `s -> s`: a `Set`, a `Setω` and an `SSet` are all left alone.
+    for s in [set, set_w, sset] {
+        assert_eq!(super::prop_to_type(&mut tc, s), s, "must be the identity");
+    }
+    // And it is not "turn everything into UType": `SSet` stays strict.
+    let got = super::prop_to_type(&mut tc, sset);
+    assert!(matches!(
+        tc.st.terms.sort(got),
+        Sort::Univ(Univ::USSet, _)
+    ));
+}
