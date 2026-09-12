@@ -339,6 +339,64 @@ pub fn new_value_meta(tc: &mut Tc<'_>, ty: Type) -> TCM<(MetaId, TermId)> {
     Ok((m, t))
 }
 
+/// `newInstanceMeta` / `newInstanceMetaCtx` (`TypeChecking/MetaVars.hs` 241—266).
+///
+/// ```haskell
+/// newInstanceMetaCtx s t vs = do
+///   i0 <- createMetaInfo' DontRunMetaOccursCheck
+///   ...
+///   x <- newMeta' (OpenMeta InstanceMeta) Instantiable i normalMetaPriority perm (HasType () CmpLeq t)
+///   r <- getMetaRange x
+///   let c = FindInstance r x Nothing
+///   addAwakeConstraint alwaysUnblock c
+///   etaExpandMetaSafe x
+///   return (x, MetaV x $ map' Apply vs)
+/// ```
+///
+/// The two differences from [`new_value_meta`] are the ones that matter for
+/// soundness: the meta is `MetaKind::Instance`, and an **awake**
+/// `FindInstance` constraint is filed for it.  `alwaysUnblock` is what puts it
+/// on the awake queue (`TCState::add_constraint`), so the next
+/// `solveAwakeConstraints` runs instance search on it — which is where this
+/// port refuses, in `constraints::solve_constraint`.
+///
+/// # Why this must not be `new_value_meta`
+///
+/// Before this existed, `Rules/Application.hs`'s `implicitCheckedArgs` made a
+/// plain unification meta for an instance domain.  Nothing then ever looked
+/// for a candidate, the meta stayed open, and `check_solved` downgraded an
+/// open meta to a warning — so `test/Fail/InstanceArgumentsNotFound.agda` and
+/// friends *checked clean*.  An instance argument that nobody resolves is a
+/// wrong accept, not an unsolved meta.
+///
+/// `etaExpandMetaSafe` is not ported (see the module header on
+/// [`eta_expand_meta_records`]); it is a completeness aid, and omitting it can
+/// only postpone.
+pub fn new_instance_meta(tc: &mut Tc<'_>, ty: Type) -> TCM<(MetaId, TermId)> {
+    let tel = tc.context_telescope();
+    let m = new_meta_with(
+        tc,
+        Judgement::HasType {
+            cmp: Comparison::CmpLeq,
+            ty: Teletype { tel: tel.clone(), ty },
+        },
+        MetaKind::Instance,
+        MetaInstantiation::OpenMeta(MetaKind::Instance),
+    )?;
+    let args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel);
+    let t = tc.st.terms.meta_v(Tier::Scratch, m, &args);
+    // `addAwakeConstraint alwaysUnblock (FindInstance r x Nothing)`.
+    crate::constraints::add_constraint(
+        tc,
+        Blocker::always(),
+        crate::monad::state::Constraint::FindInstance {
+            meta: m,
+            candidates: None,
+        },
+    )?;
+    Ok((m, t))
+}
+
 /// `newSortMeta`.
 pub fn new_sort_meta(tc: &mut Tc<'_>) -> TCM<SortId> {
     let tel = tc.context_telescope();

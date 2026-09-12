@@ -522,7 +522,7 @@ fn check_arguments_e_go(
                         break (d, cod);
                     }
                     let a = term::dom_type(tc, d);
-                    let (_, u) = crate::meta_vars::new_value_meta(tc, a)?;
+                    let (_, u) = inserted_meta(tc, dh, a)?;
                     elims.push(Elim::Apply(di, u));
                     fun_type = apply_cod(tc, cod, u);
                 }
@@ -573,13 +573,51 @@ fn check_arguments_e_go(
                 break;
             }
             let a = term::dom_type(tc, d);
-            let (_, u) = crate::meta_vars::new_value_meta(tc, a)?;
+            let (_, u) = inserted_meta(tc, dh, a)?;
             elims.push(Elim::Apply(di, u));
             fun_type = apply_cod(tc, cod, u);
         }
     }
 
     Ok(Ok(ArgsState { elims, fun_type }))
+}
+
+/// The meta that `implicitCheckedArgs` inserts for an omitted argument.
+///
+/// `TypeChecking/Implicit.hs` 118—135 picks the *kind* of meta off the
+/// domain's hiding before creating it:
+///
+/// ```haskell
+/// kind <- if hidden (dom ^. dInfo) then return UnificationMeta else do
+///           ...
+///           return InstanceMeta
+/// (_, v) <- newMetaArg kind x CmpLeq dom
+/// ```
+///
+/// and `newMetaArg` (same file, 175—185) dispatches
+/// `InstanceMeta -> newInstanceMeta`, `UnificationMeta ->
+/// newNamedValueMeta RunMetaOccursCheck`.  Note that the test is `hidden`,
+/// not `not visible`: `Hiding.hs`'s `hidden` is `Hidden` only, so an
+/// `Instance{}` domain — which is the only other invisible kind — takes the
+/// instance branch.
+///
+/// # Why the distinction is a soundness one and not cosmetic
+///
+/// An instance meta carries an awake `FindInstance` constraint; a unification
+/// meta carries nothing.  Inserting a unification meta for an instance domain
+/// means nothing ever looks for a candidate, the meta simply stays open, and
+/// an open meta is only a *warning* in `decl::check_solved`.  That is how
+/// `test/Fail/InstanceArgumentsNotFound.agda` checked clean.
+fn inserted_meta(
+    tc: &mut Tc<'_>,
+    dh: common::Hiding,
+    a: Type,
+) -> TCM<(agda_syntax::common::MetaId, TermId)> {
+    if common::is_instance(&dh) {
+        crate::meta_vars::new_instance_meta(tc, a)
+    } else {
+        crate::meta_vars::new_value_meta(tc, a)
+    }
 }
 
 enum PiView {

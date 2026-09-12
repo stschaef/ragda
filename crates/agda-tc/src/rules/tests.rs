@@ -271,12 +271,39 @@ impl Driver {
     /// job, so a clause with constructor, literal, dot, as- or absurd patterns
     /// is now a checkable unit — and an omitted right-hand side is one too.
     fn clause(&mut self, tc: &mut Tc<'_>, name: &a::name::QName, c: &a::Clause) {
+        // # Why these are units and not skips
+        //
+        // A clause is a checkable unit by construction: the driver's whole
+        // claim is that it checks clauses.  A clause it declines to look at is
+        // therefore an *unchecked* clause, not a non-unit — and a file whose
+        // only interesting clause is skipped reports "every unit checked",
+        // which is a wrong accept.  `~/agda/test/Fail/Issue2363.agda` is
+        // exactly that: a data type, a signature, and three clauses of which
+        // the two with-clauses were skipped, so the file checked clean even
+        // though its whole content is the `[WithClausePatternMismatch]` the
+        // golden expects.
+        //
+        // The same argument applies to a `where` block: its declarations are
+        // part of the clause, `Rules/Def.hs`'s `checkClause` runs them under
+        // `checkWhere`, and dropping the clause drops them too.
+        //
+        // Upstream, all three live in `Rules/Def.hs` (`checkClause`,
+        // `checkWhere`, `checkRHS`) and the with-machinery in `Rules/With.hs`
+        // (`checkWithFunction`); none of it is in this wave, so the honest
+        // outcome is `NotImplemented`.
         let a::LHSCore::LHSHead { pats, .. } = &c.lhs.core else {
-            self.tally.skipped.push("copattern or with clause");
+            self.tally.outcomes.push(Outcome::NotImplemented(match &c.lhs.core {
+                a::LHSCore::LHSProj { .. } => {
+                    "copattern clause (Rules/Def.hs checkClause, LHSProj)"
+                }
+                _ => "with clause (Rules/With.hs checkWithFunction)",
+            }));
             return;
         };
         if c.where_decls.decls.is_some() {
-            self.tally.skipped.push("where block");
+            self.tally
+                .outcomes
+                .push(Outcome::NotImplemented("where block (Rules/Def.hs checkWhere)"));
             return;
         }
         let qid = tc.st.terms.intern_qname(name.clone());
@@ -319,8 +346,13 @@ impl Driver {
                     }
                 })
             }),
+            // `Rules/Def.hs`'s `checkRHS`: a `with`/`rewrite` right-hand side
+            // builds an auxiliary function (`Rules/With.hs`).  A unit, for the
+            // reason given at the head of this function.
             _ => {
-                self.tally.skipped.push("with/rewrite right-hand side");
+                self.tally.outcomes.push(Outcome::NotImplemented(
+                    "with/rewrite right-hand side (Rules/Def.hs checkRHS)",
+                ));
                 return;
             }
         };
@@ -1591,6 +1623,104 @@ fn a_never_resumed_postponement_is_not_an_accept() {
     assert!(
         t.ok() < t.units(),
         "a unit holding an unresumed postponed problem must not be Ok: {:?}",
+        t.outcomes
+    );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Three features that must refuse rather than pass                           */
+/* -------------------------------------------------------------------------- */
+//
+// Each of these fixtures reported `[Ok, …, Ok]` before the change beside it,
+// and each is a **wrong accept**: the driver looked at the whole file and
+// found nothing wrong with any of it, while `agda` 2.9.0 rejects it.  They are
+// the three causes behind the `test/Fail` cases that checked clean once
+// `check_data_def` was wired into the driver, minimised.
+
+/// **An instance argument nobody resolves is not a solved argument.**
+///
+/// `Rules/Application.hs`'s `implicitCheckedArgs` inserts a meta for an
+/// omitted `{{…}}` domain; upstream makes it an *instance* meta carrying an
+/// awake `FindInstance` constraint (`TypeChecking/Implicit.hs` 118—135,
+/// `newMetaArg`), and `TypeChecking/InstanceArguments.hs`'s `findInstance`
+/// either solves it or reports `InstanceNoCandidate`.  This port makes the
+/// meta (see [`crate::meta_vars::new_instance_meta`]) but refuses the search.
+///
+/// The fixture is `~/agda/test/Fail/InstanceArgumentsNotFound.agda`'s shape:
+/// there is no candidate of type `A` in scope at all, so upstream's answer is
+/// `[InstanceNoCandidate]` — never `Ok`.
+#[test]
+fn an_unresolved_instance_argument_is_not_an_accept() {
+    let src = "module M where\n\
+               postulate A : Set\n\
+               it : {{x : A}} \u{2192} A\n\
+               it {{x}} = x\n\
+               bad : A\n\
+               bad = it\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.ok() < t.units(),
+        "WRONG ACCEPT: an instance argument was inserted and never resolved: {:?}",
+        t.outcomes
+    );
+}
+
+/// **A meta that occurs in its own solution leaves a constraint, and a
+/// leftover constraint is a rejection.**
+///
+/// This is `~/agda/test/Fail/StronglyRigidOccurrence.agda` minus the comments.
+/// `refl : a \u{2261} a` forces `X \u{2261} suc X` with `X` a meta; the occurs check
+/// refuses the assignment with `PatternErr` (`MetaVars/Occurs.hs`'s
+/// `metaCheck`), the `ValueCmp` is re-parked, and nothing ever wakes it.
+/// `agda` reports `[UnsolvedConstraints]`, `_11 = suc _11 : Nat`.
+///
+/// Before [`crate::rules::decl::check_solved`] treated every leftover
+/// constraint as an error this fixture was `[Ok, Ok, Ok, Ok, Ok, Ok]`.
+#[test]
+fn a_strongly_rigid_occurrence_is_not_an_accept() {
+    let src = "module M where\n\
+               data Nat : Set where\n\
+               \u{20}\u{20}zero : Nat\n\
+               \u{20}\u{20}suc  : Nat \u{2192} Nat\n\
+               data _\u{2261}_ {A : Set} (a : A) : A \u{2192} Set where\n\
+               \u{20}\u{20}refl : a \u{2261} a\n\
+               test : let X : Nat ; X = _ in X \u{2261} suc X\n\
+               test = refl\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.ok() < t.units(),
+        "WRONG ACCEPT: the occurs check left a constraint nobody can solve: {:?}",
+        t.outcomes
+    );
+}
+
+/// **A clause the driver declines to look at is an unchecked clause, not a
+/// non-unit.**
+///
+/// `~/agda/test/Fail/Issue2363.agda` minus the comments: the with-clause
+/// pattern `zero` is not an instance of its parent pattern `suc n`, which is
+/// the whole content of the file.  With the with-clauses *skipped* the file
+/// reported `[Ok, Ok]` — the data type and the signature — and counted as
+/// checked clean.
+#[test]
+fn a_with_clause_is_a_unit_and_not_a_skip() {
+    let src = "module M where\n\
+               data Nat : Set where\n\
+               \u{20}\u{20}zero : Nat\n\
+               \u{20}\u{20}suc : Nat \u{2192} Nat\n\
+               test : Nat \u{2192} Nat\n\
+               test (suc n) with zero\n\
+               test zero | q = zero\n\
+               test zero = zero\n";
+    let t = check_source(src).expect("the fixture parses and scope-checks");
+    assert!(
+        t.skipped.iter().all(|s| *s != "copattern or with clause"),
+        "a with clause must be tallied, not skipped: {:?}",
+        t.skipped
+    );
+    assert!(
+        t.ok() < t.units(),
+        "WRONG ACCEPT: every unit checked and the with-clauses were dropped: {:?}",
         t.outcomes
     );
 }

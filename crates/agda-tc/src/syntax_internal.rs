@@ -255,6 +255,16 @@ pub struct NamedNameId(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct PatternInfoId(pub u32);
 
+impl PatternInfoId {
+    /// `defaultPatternInfo` — `PatOSystem` with no as-names.
+    ///
+    /// Slot 0 is seeded with it by [`Terms::new`], so this handle is valid in
+    /// every `Terms` and needs no interning step.  Every hand-built pattern in
+    /// the port already writes `PatternInfoId(0)` meaning exactly this; the
+    /// constant gives that literal a name and pins the invariant.
+    pub const DEFAULT: PatternInfoId = PatternInfoId(0);
+}
+
 /// A substitution node.  [`SubstId::ID`] is `IdS`, so "no substitution" is free
 /// and the `applySubst IdS t = t` short-circuit is one comparison.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -1454,7 +1464,7 @@ pub enum Subst {
 /* -------------------------------------------------------------------------- */
 
 /// `PatOrigin`: what did the user write in this position?
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum PatOrigin {
     /// Pattern inserted by the system.
     PatOSystem,
@@ -1479,7 +1489,7 @@ pub enum PatOrigin {
 }
 
 /// `PatternInfo`.  Interned; see [`PatternInfoId`].
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct PatternInfo {
     pub origin: PatOrigin,
     pub as_names: Vec<Symbol>,
@@ -1866,7 +1876,10 @@ pub struct Terms {
     /// The [`MetaIdx`] table.  Never truncated either; see [`MetaIds`].
     meta_ids: MetaIds,
     named_names: Vec<Option<NamedName>>,
+    /// The [`PatternInfoId`] table.  Slot 0 is `defaultPatternInfo`; see
+    /// [`Terms::intern_pattern_info`].
     pattern_infos: Vec<PatternInfo>,
+    pattern_info_intern: FxHashMap<PatternInfo, PatternInfoId>,
     substs: Vec<Subst>,
     /// Backing store for [`Subst::Cons`] runs.
     subst_terms: Vec<TermId>,
@@ -1898,7 +1911,13 @@ impl Terms {
             qnames: QNames::new(),
             meta_ids: MetaIds::new(),
             named_names: vec![None],
-            pattern_infos: Vec::new(),
+            // Slot 0 is `defaultPatternInfo`, so `PatternInfoId::DEFAULT` is
+            // valid before anything is interned.  It is not optional: the
+            // whole port writes `PatternInfoId(0)` for a system-generated
+            // pattern, and with the table empty `Terms::pattern_info` panicked
+            // on *every* handle, including that one.
+            pattern_infos: vec![PatternInfo::default()],
+            pattern_info_intern: FxHashMap::default(),
             substs: vec![Subst::IdS],
             subst_terms: Vec::new(),
         }
@@ -2166,6 +2185,47 @@ impl Terms {
     }
     pub fn pattern_info(&self, p: PatternInfoId) -> &PatternInfo {
         &self.pattern_infos[p.0 as usize]
+    }
+
+    /// Intern a `PatternInfo`, returning the four-byte handle a pattern stores.
+    ///
+    /// `Agda.Syntax.Internal`'s `PatternInfo` is `PatternInfo { patOrigin ::
+    /// PatOrigin, patAsNames :: [Name] }`, and every pattern constructor
+    /// carries one.  This is the writer for [`Terms::pattern_info`]'s table,
+    /// which did not exist: `pattern_infos` was a private `Vec` with a reader
+    /// and no writer, so it stayed empty and the reader panicked on every
+    /// handle — including the `PatternInfoId(0)` that `compiled_clause.rs`,
+    /// `patterns/match.rs` and the coverage checker all write for a
+    /// system-generated pattern.  Slot 0 is now seeded with
+    /// `defaultPatternInfo` ([`PatternInfoId::DEFAULT`]), so that handle reads
+    /// back as what its writers meant by it.
+    ///
+    /// # Why a hash map and not `intern_arg_info`'s linear scan
+    ///
+    /// [`Terms::intern_arg_info`] scans because a development has a few dozen
+    /// distinct `ArgInfo`s.  That argument does not carry over: `patAsNames`
+    /// makes a `PatternInfo` as varied as the `x@p` patterns in the source, so
+    /// the table is O(as-patterns) and a scan would be quadratic in it.  The
+    /// map is keyed by the `PatternInfo` itself, which is `Eq` and (now)
+    /// `Hash`, so the handle is canonical: equal `PatternInfo`s get equal
+    /// `PatternInfoId`s, which is what lets a serialised clause be compared by
+    /// handle.
+    pub fn intern_pattern_info(&mut self, p: PatternInfo) -> PatternInfoId {
+        if p == PatternInfo::default() {
+            return PatternInfoId::DEFAULT;
+        }
+        if let Some(&id) = self.pattern_info_intern.get(&p) {
+            return id;
+        }
+        let id = PatternInfoId(self.pattern_infos.len() as u32);
+        self.pattern_info_intern.insert(p.clone(), id);
+        self.pattern_infos.push(p);
+        id
+    }
+
+    /// How many distinct `PatternInfo`s have been interned, slot 0 included.
+    pub fn pattern_info_count(&self) -> usize {
+        self.pattern_infos.len()
     }
     pub fn subst(&self, s: SubstId) -> Subst {
         self.substs[s.0 as usize]
@@ -3076,6 +3136,39 @@ mod tests {
         for b in 0u8..=u8::MAX {
             let _ = con_info(b);
         }
+    }
+
+    /// `PatternInfoId::DEFAULT` must resolve, and interning must be canonical.
+    ///
+    /// The first half is the regression: `pattern_infos` was empty, so
+    /// `pattern_info(PatternInfoId(0))` — the handle every hand-built pattern
+    /// in the port carries — indexed out of bounds and panicked.
+    #[test]
+    fn the_default_pattern_info_resolves_and_interning_is_canonical() {
+        let mut t = Terms::new();
+        assert_eq!(*t.pattern_info(PatternInfoId::DEFAULT), PatternInfo::default());
+        // `defaultPatternInfo` does not take a new slot.
+        assert_eq!(t.intern_pattern_info(PatternInfo::default()), PatternInfoId::DEFAULT);
+        assert_eq!(t.pattern_info_count(), 1);
+
+        let p = PatternInfo {
+            origin: PatOrigin::PatOCon,
+            as_names: vec![agda_utils::intern("x")],
+        };
+        let a = t.intern_pattern_info(p.clone());
+        let b = t.intern_pattern_info(p.clone());
+        assert_eq!(a, b, "equal PatternInfos must get one handle");
+        assert_ne!(a, PatternInfoId::DEFAULT);
+        assert_eq!(*t.pattern_info(a), p);
+        assert_eq!(t.pattern_info_count(), 2);
+
+        // A different origin with the same as-names is a different handle: the
+        // key is the whole record, not the name list.
+        let q = PatternInfo {
+            origin: PatOrigin::PatOLit,
+            as_names: vec![agda_utils::intern("x")],
+        };
+        assert_ne!(t.intern_pattern_info(q), a);
     }
 
     /// The name table must not keep a second copy of every `QName`.

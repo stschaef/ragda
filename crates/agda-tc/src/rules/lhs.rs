@@ -62,17 +62,22 @@
 //!
 //! # Interface requests
 //!
-//! Two things this module needs do not exist and could not be added from here
-//! (`syntax_internal.rs` and `monad/base.rs` are owned elsewhere this session):
+//! Two things this module needed did not exist and could not be added from
+//! here (`syntax_internal.rs` and `monad/base.rs` were owned elsewhere when it
+//! was written).  The first has since been added; the second has not.
 //!
-//! * `Terms::intern_pattern_info`.  `PatternInfo` has a reader
-//!   (`Terms::pattern_info`) and a table, but no writer, and the table is
-//!   always empty — so `pattern_info` panics on every id including
-//!   `PatternInfoId(0)`, which `compiled_clause.rs` and every test already use
-//!   as a de-facto default.  This module does the same.  **Consequence**:
-//!   `PatOrigin` and as-pattern names are not recorded on the internal
-//!   patterns, so upstream's `transferOrigins` is not ported and error messages
-//!   will print a split pattern as if the system had inserted it.
+//! * ~~`Terms::intern_pattern_info`~~ — **provided**.  `PatternInfo` had a
+//!   reader (`Terms::pattern_info`) and a table but no writer, and the table
+//!   was always empty, so `pattern_info` panicked on every id *including*
+//!   `PatternInfoId(0)`, which this module, `compiled_clause.rs`, `coverage/`
+//!   and every test already write as a de-facto default.  `Terms::new` now
+//!   seeds slot 0 with `defaultPatternInfo` (`PatternInfoId::DEFAULT`) and
+//!   `Terms::intern_pattern_info` is the writer.  **Still open**: this module
+//!   has not been changed to *use* it, so `PatOrigin` and as-pattern names are
+//!   still not recorded on the internal patterns, upstream's
+//!   `transferOrigins` is still not ported, and error messages will print a
+//!   split pattern as if the system had inserted it.  What is fixed is the
+//!   panic, not the information.
 //! * The `TypeError` constructors for pattern errors.  Of the thirteen upstream
 //!   ones this file would raise, only `ShouldBePi` exists; the rest go through
 //!   `generic_error` with upstream's message text, which is what the rest of the
