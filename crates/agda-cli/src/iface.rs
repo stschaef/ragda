@@ -241,6 +241,7 @@ fn cone_is_current(
     input: &Path,
     module_name: &agda_syntax::concrete::name::QName,
     recorded: &[(String, Hash)],
+    unresolved: &[String],
 ) -> Result<(), String> {
     let resolver = crate::imports::FileImports::new(&inv.agda.include_paths, input, module_name);
     for (name, want) in recorded {
@@ -255,6 +256,20 @@ fn cone_is_current(
         };
         if hash_text(&text) != *want {
             return Err(format!("{name} has changed"));
+        }
+    }
+    // The other half, and the one that is easy to forget: a module that
+    // *failed* to load is also part of what the file was checked against. The
+    // live case is `Agda.Primitive`, which `importPrimitives` probes for on
+    // every file and synthesises when it is absent; a module checked against a
+    // synthesised `Agda.Primitive` is not the module you get once the real one
+    // is on the include path. No file is read here — only looked for.
+    for name in unresolved {
+        if resolver.locate_dotted(name).is_some() {
+            return Err(format!(
+                "{name} did not resolve when this interface was written and \
+                 does now"
+            ));
         }
     }
     Ok(())
@@ -354,8 +369,14 @@ pub fn load(
     if probe.options_hash != fingerprint(inv, opts) {
         return Err(Stale::OptionsChanged);
     }
-    cone_is_current(inv, input, module_name, &probe.imported_modules)
-        .map_err(Stale::ConeChanged)?;
+    cone_is_current(
+        inv,
+        input,
+        module_name,
+        &probe.imported_modules,
+        &probe.unresolved,
+    )
+    .map_err(Stale::ConeChanged)?;
 
     // 7: the whole image, every checksum, every tag, every index. This is also
     // the only thing in the program that can mint a `CertificateRecord`.
@@ -371,6 +392,7 @@ pub fn load(
     if decoded.header.source_hash != hash_text(source)
         || decoded.options_hash != fingerprint(inv, opts)
         || decoded.imported_modules != probe.imported_modules
+        || decoded.unresolved != probe.unresolved
     {
         return Err(Stale::Unusable(
             "the verified header disagrees with the probe".to_owned(),
@@ -407,6 +429,7 @@ pub fn write(
     source: &str,
     module: &agda_syntax::abstract_syntax::name::ModuleName,
     cone: &[(String, Hash)],
+    unresolved: &[String],
     opts: &crate::pipeline::TcOptions,
     state: &ConeState,
     certificate_rows: &[String],
@@ -423,6 +446,7 @@ pub fn write(
             module,
             source,
             imported: cone,
+            unresolved,
             options_hash: fingerprint(inv, opts),
             certificate: Some(certificate_rows),
             defs: &defs,

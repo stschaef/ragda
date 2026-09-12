@@ -789,14 +789,41 @@ fn write_interface(
     cone_state: &crate::typecheck::ConeState,
     certificate_rows: &[String],
 ) {
+    // **A warning is a refusal.** An interface records no `iWarnings`, so a
+    // warm run reproduces none. That costs nothing *today* — this build renders
+    // no scope warning at all, which is why `scripts/score.sh` matches 0 of the
+    // 160 `.warn` goldens — and it becomes a silently dropped diagnostic the
+    // day one is rendered. Refusing now means the format grows a `WARNINGS`
+    // section before it can regress, rather than after.
+    if !c.warnings.is_empty() {
+        crate::trace(
+            inv,
+            &format!(
+                "import.iface: not written: {} warning(s), which the format \
+                 does not record and a warm run could not reproduce",
+                c.warnings.len()
+            ),
+        );
+        return;
+    }
     let module = &c.info.scope.current;
     let cone = crate::iface::cone_of(&c.imported);
+    // Modules this build looked for and did not find. `unloadable_imports` has
+    // already turned a *blameable* failure into a verdict, so what is left is
+    // the excused one: `importPrimitives` probes for `Agda.Primitive` on every
+    // file and synthesises the sorts when it is absent. A module checked
+    // against a synthesised `Agda.Primitive` is not the module you get once the
+    // real one is on the include path, and no hash can say so because the load
+    // never happened — so the *names* are recorded and the reader checks that
+    // each still fails to resolve.
+    let unresolved: Vec<String> = c.import_failures.iter().map(|(n, _)| n.clone()).collect();
     match crate::iface::write(
         inv,
         input,
         source,
         module,
         &cone,
+        &unresolved,
         opts,
         cone_state,
         certificate_rows,

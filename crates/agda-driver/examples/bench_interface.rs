@@ -108,6 +108,7 @@ fn cold(source: &Path, out: &Path) {
         module: &module,
         source: &code,
         imported: &[],
+        unresolved: &[],
         options_hash: 0,
         certificate: Some(&rows),
         defs: &defs,

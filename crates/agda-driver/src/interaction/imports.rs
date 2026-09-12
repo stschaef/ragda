@@ -199,6 +199,9 @@ pub struct Writing<'a> {
     /// [`hash::full_hash`] is an ordered fold, which is what makes a permuted
     /// import list a different cone.
     pub imported: &'a [(String, Hash)],
+    /// Modules the writing run looked for and did not find; see
+    /// [`agda_tc::serialise::Provenance::unresolved`].
+    pub unresolved: &'a [String],
     /// A fingerprint of the option set, the dialect and the binary; see
     /// [`agda_tc::serialise::Provenance`].
     pub options_hash: u64,
@@ -228,6 +231,7 @@ pub fn write_interface(path: &Path, st: &TCState, w: &Writing<'_>) -> Result<Wri
     let provenance = serialise::Provenance {
         options_hash: w.options_hash,
         imported_modules: w.imported.to_vec(),
+        unresolved: w.unresolved.to_vec(),
         certificate: w.certificate.map(<[String]>::to_vec),
     };
     let defs = w.defs;
@@ -299,14 +303,20 @@ pub fn read_interface(path: &Path, t: &mut Terms) -> Result<Decoded> {
 /// Put a decoded image's definitions into a signature.
 ///
 /// Every definition is installed decoded, because phase 1 relocated all of
-/// them.  The `Decoded` is returned unchanged so the caller can still reach
-/// the region table, which is what a phase-2 implementation needs.
-pub fn install(st: &mut TCState, decoded: Decoded) -> usize {
-    let n = decoded.defs.len();
-    for d in decoded.defs {
-        st.add_definition(d);
-    }
-    n
+/// them.
+///
+/// # Why this is one line
+///
+/// It used to be the `for d in decoded.defs { st.add_definition(d) }` that it
+/// looks like, and that was wrong once case trees became serialisable: a
+/// decoded `Definition`'s `funCompiled` is a *position* in the image's tree
+/// list, not a slot in this signature's `cc` arena, so the loop pointed every
+/// function at whatever tree the signature already held at that index.  A
+/// different case tree, silently, is a wrong answer at reduction time.
+/// `Decoded::install_into` translates; this delegates so there is one
+/// installer and not two.
+pub fn install(st: &mut TCState, decoded: Decoded) -> Result<usize> {
+    Ok(decoded.install_into(st)?)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -334,6 +344,7 @@ mod tests {
             module,
             source,
             imported,
+            unresolved: &[],
             options_hash: 0xfeed_c0de,
             certificate: Some(CERT),
             defs: &[],

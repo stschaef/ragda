@@ -175,7 +175,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -197,12 +197,13 @@ pub const SHAPE_STRING: &str = concat!(
     "ClauseRecursive=3;IsAbstract=2;IsOpaque=2;IsForced=2;EtaEquality=2;",
     "Blocker=5;Language=3;Catchall=2;ExpandedEllipsis=2;Modality=4;",
     "ranges=dropped;binding-site=dropped;notation=refused;",
-    // Added in FORMAT_VERSION 2.  The OPTIONS section carries the option
+    // Added in FORMAT_VERSION 2 and extended in 3.  The OPTIONS section
+    // carries the option
     // fingerprint, the imported-module hashes and the certificate; naming it
     // here means an image written before it existed fails the shape check
     // instead of being read with the section merely absent, which would read
     // as "no certificate" on a file that in fact predates the concept.
-    "provenance=options_hash+imports+certificate;",
+    "provenance=options_hash+imports+unresolved+certificate;",
 );
 
 /// [`SHAPE_STRING`], hashed.
@@ -442,6 +443,23 @@ pub struct Provenance {
     /// `iImportedModules`: the dotted name of every module in the direct
     /// import list, with the full hash recorded for it at write time.
     pub imported_modules: Vec<(String, Hash)>,
+    /// Modules the writing run looked for and **did not find**.
+    ///
+    /// Upstream has no counterpart because upstream aborts: a module it cannot
+    /// resolve is a hard error and no interface is written.  This build
+    /// compensates for one such failure rather than aborting —
+    /// `importPrimitives` probes for `Agda.Primitive` on every file and
+    /// synthesises the sorts when it is absent — so an interface can be
+    /// written for a module that was checked against a *synthesised*
+    /// `Agda.Primitive`.  Such a module is not the same module as one checked
+    /// against the real one, and nothing else in this record can say so: a
+    /// module that never loaded has no hash to record.
+    ///
+    /// So the names are recorded, and a reader checks that each of them still
+    /// fails to resolve.  Cheap — no file is read, only looked for — and it
+    /// closes the case where the real `Agda.Primitive` appears on the include
+    /// path between two runs.
+    pub unresolved: Vec<String>,
     /// The audit rows recorded at the moment the writer certified this module.
     ///
     /// `None` means the writer could **not** certify it.  There is no third
@@ -493,6 +511,7 @@ pub struct Probe {
     pub module: ModuleName,
     pub options_hash: u64,
     pub imported_modules: Vec<(String, Hash)>,
+    pub unresolved: Vec<String>,
 }
 
 /// Read the prefix, the header and the options section without verifying the
@@ -512,6 +531,7 @@ pub fn read_probe(bs: &[u8]) -> Result<Probe> {
         module,
         options_hash: p.options_hash,
         imported_modules: p.imported_modules,
+        unresolved: p.unresolved,
     })
 }
 
@@ -523,11 +543,13 @@ fn read_options_section(img: &Image<'_>) -> Result<Provenance> {
         let name = r.str()?.to_owned();
         Ok((name, r.u64()?))
     })?;
+    let unresolved = r.seq(|r| Ok(r.str()?.to_owned()))?;
     let certificate = r.opt(|r| r.seq(|r| Ok(r.str()?.to_owned())))?;
     r.finish()?;
     Ok(Provenance {
         options_hash,
         imported_modules,
+        unresolved,
         certificate,
     })
 }
@@ -539,6 +561,7 @@ fn write_options_section(p: &Provenance) -> Vec<u8> {
         w.str(name);
         w.u64(*h);
     });
+    w.seq(p.unresolved.iter(), |w, n| w.str(n));
     w.opt(p.certificate.as_ref(), |w, rows| {
         w.seq(rows.iter(), |w, row| w.str(row));
     });
@@ -887,6 +910,9 @@ pub struct Decoded {
     /// section whose checksum has been verified.
     pub options_hash: u64,
     pub imported_modules: Vec<(String, Hash)>,
+    /// Modules the writing run looked for and did not find; see
+    /// [`Provenance::unresolved`].
+    pub unresolved: Vec<String>,
     /// What the writer certified, if anything.  `None` is not an error and is
     /// not a licence: it means the module was not certified when this image
     /// was written, and a caller that wants a verdict must re-check.
@@ -931,31 +957,41 @@ impl Decoded {
     ///
     /// The trees go in first so that every `CCId` handed out is already live.
     /// Returns the number of definitions installed.
-    pub fn install_into(self, st: &mut crate::monad::state::TCState) -> usize {
+    ///
+    /// `Result`, and not `usize`, because the alternative to an error is a
+    /// guess. `Dec::cc_ref` bounds-checks every index against the tree list, so
+    /// an out-of-range one should be unreachable — but "should be" is how a
+    /// dropped case tree gets written as a `None`, and that is the failure this
+    /// whole function exists to prevent. It refuses instead.
+    pub fn install_into(
+        self,
+        st: &mut crate::monad::state::TCState,
+    ) -> Result<usize> {
         use crate::monad::state::CCId;
         let live: Vec<CCId> = self
             .compiled_clauses
             .into_iter()
             .map(|t| st.add_cc(t))
             .collect();
-        let remap = |id: &mut Option<CCId>| {
+        let remap = |id: &mut Option<CCId>| -> Result<()> {
             if let Some(CCId(i)) = *id {
-                // Out of range cannot happen — `Dec::cc_ref` bounds-checks
-                // against the very list above — but a `None` here would be a
-                // dropped case tree, so this refuses to guess.
-                *id = live.get(i as usize).copied();
+                *id = Some(live.get(i as usize).copied().ok_or(Error::BadIndex {
+                    what: "compiled clauses",
+                    i,
+                })?);
             }
+            Ok(())
         };
         let n = self.defs.len();
         for mut d in self.defs {
             match &mut d.the_def {
-                Defn::Function(f) => remap(&mut f.compiled),
-                Defn::Primitive(p) => remap(&mut p.compiled),
+                Defn::Function(f) => remap(&mut f.compiled)?,
+                Defn::Primitive(p) => remap(&mut p.compiled)?,
                 _ => {}
             }
             st.add_definition(d);
         }
-        n
+        Ok(n)
     }
 
     /// The `DefSlot::Undecoded` records §1.10 wants a `Signature` to hold.
@@ -1249,6 +1285,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
         module,
         options_hash: provenance.options_hash,
         imported_modules: provenance.imported_modules,
+        unresolved: provenance.unresolved,
         certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
         defs: out,
         compiled_clauses,

@@ -91,6 +91,7 @@ fn a_provenance() -> super::Provenance {
             ("Agda.Primitive".to_owned(), 0x1111_2222_3333_4444),
             ("Common.Level".to_owned(), 0x5555_6666_7777_8888),
         ],
+        unresolved: vec!["Not.On.The.Path".to_owned()],
         certificate: Some(vec![
             "checkSolvedMetas: ran (a test fixture)".to_owned(),
             "Rules.Positivity: vacuous (a test fixture)".to_owned(),
@@ -1736,7 +1737,7 @@ fn a_definition_whose_case_tree_is_installed_gets_a_live_cc_id() {
     assert_eq!((a, b), (CCId(0), CCId(1)));
 
     let decoded = decode_module(&bs, &mut st.terms).unwrap();
-    let n = decoded.install_into(&mut st);
+    let n = decoded.install_into(&mut st).expect("install");
     assert_eq!(n, 1);
 
     let installed = st.definition(crate::monad::state::DefId(0)).expect("installed");
@@ -2578,6 +2579,7 @@ fn the_cheap_probe_never_reaches_the_certificate() {
         module: _,
         options_hash: _,
         imported_modules: _,
+        unresolved: _,
     } = probe;
 }
 

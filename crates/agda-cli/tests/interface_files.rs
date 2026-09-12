@@ -330,6 +330,48 @@ fn an_interface_for_a_different_format_generation_is_ignored() {
 }
 
 #[test]
+fn a_module_that_appears_on_the_include_path_invalidates_the_interface() {
+    // The half of the cone check that is easy to forget: a module the writing
+    // run looked for and did *not* find is part of what the file was checked
+    // against.  The live case is `Agda.Primitive` — `importPrimitives` probes
+    // for it on every file and synthesises the sorts when it is absent, so a
+    // module checked without it is not the module you get once the real one is
+    // on the include path.  Nothing else in the image can notice: a load that
+    // never happened has no hash.
+    let s = Scratch::new("appeared");
+    s.write("Iface.agda", "module Iface where\nopen import Absent\n");
+    // That import is blameable, so it is a verdict and not an interface.
+    let (code, _) = s.run(&["Iface.agda"]);
+    assert_ne!(code, 0, "a missing import must not be accepted");
+
+    // The real case: a module with no imports at all still records
+    // `Agda.Primitive` as unresolved, because the scope checker probed for it.
+    let s = Scratch::new("primitive");
+    s.write("Iface.agda", DATA_ONLY);
+    let (_, lines) = s.run(&["Iface.agda"]);
+    assert!(wrote(&lines), "{lines:?}");
+    let (_, lines) = s.run(&["Iface.agda"]);
+    assert!(loaded(&lines), "{lines:?}");
+
+    // Now put an `Agda/Primitive.agda` where the resolver will find it. The
+    // source has not changed and neither have the options, so *only* the
+    // unresolved-name check can catch this.
+    std::fs::create_dir_all(s.dir.join("Agda")).unwrap();
+    s.write("Agda/Primitive.agda", "module Agda.Primitive where\n");
+    let (_, lines) = s.run(&["Iface.agda"]);
+    assert!(
+        !loaded(&lines),
+        "a newly resolvable module did not invalidate the interface: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("did not resolve") && l.contains("and does now")),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn an_upstream_agdai_is_not_mistaken_for_ours() {
     // Upstream's `currentInterfaceVersion` is a decimal date stamp bounded by
     // `99991231 * 10 + 9`; ours is above that forever.  A `_build` directory
