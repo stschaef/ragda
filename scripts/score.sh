@@ -161,7 +161,7 @@ for f in "$AGDA"/test/Succeed/*.agda "$AGDA"/test/Succeed/*.lagda*; do
   else
     grep -q 'warning: -W\[no\]' "$T/out" && continue
   fi
-  sp=$((sp+1))
+  sp=$((sp+1)); [ -n "${SCORE_PASSLIST:-}" ] && printf "Succeed\t%s\n" "$(basename "$base")" >> "$SCORE_PASSLIST"
 done
 fi
 
@@ -282,7 +282,7 @@ for f in "$AGDA"/test/Fail/*.agda "$AGDA"/test/Fail/*.lagda*; do
     ftrans=$((ftrans+1))
     our_transcript "$rc" | clean_output | words > "$T/act"
     words < "$err" > "$T/exp"
-    if cmp -s "$T/act" "$T/exp"; then fp=$((fp+1)); ftransp=$((ftransp+1)); fi
+    if cmp -s "$T/act" "$T/exp"; then fp=$((fp+1)); ftransp=$((ftransp+1)); [ -n "${SCORE_PASSLIST:-}" ] && printf "Fail\t%s\n" "$(basename "$base")" >> "$SCORE_PASSLIST"; fi
     continue
   fi
   g=$(golden_key "$err")
@@ -294,7 +294,7 @@ for f in "$AGDA"/test/Fail/*.agda "$AGDA"/test/Fail/*.lagda*; do
   cat "$T/out" "$T/err" > "$T/both"
   o=$(golden_key "$T/both")
   if [ $rc -eq 42 ] && [ "$g" = "$o" ]; then
-    fp=$((fp+1))
+    fp=$((fp+1)); [ -n "${SCORE_PASSLIST:-}" ] && printf "Fail\t%s\n" "$(basename "$base")" >> "$SCORE_PASSLIST"
     case $g in
       error:*)   fnamep=$((fnamep+1)) ;;
       warning:*) fwarnp=$((fwarnp+1)) ;;
