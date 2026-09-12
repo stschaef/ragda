@@ -1909,10 +1909,109 @@ mod audit {
     /// whether the guard was happy would be the "absence of an objection" this
     /// arm exists to stop being.
     fn termination(st: &mut TCState) -> Result<Discharge, String> {
+        // Before either route, and on **both** of them: see
+        // [`domain_attributes`].
+        domain_attributes(st)?;
         if let Some(d) = termination_ran(st) {
             return Ok(d);
         }
         acyclic(st)
+    }
+
+    /// The two attributes `ConcreteToAbstract` should reject on a function
+    /// domain and does not: `@lock`/`@tick` (needs `--guarded`) and `@♭`/`@♯`
+    /// (needs `--cohesion`).
+    ///
+    /// Upstream both are `[AttributeKindNotEnabled]`, raised on the *concrete*
+    /// syntax.  [`crate::pipeline::certifiable`] catches the spelling that
+    /// annotates a whole declaration (`postulate @lock A : Set`,
+    /// `~/agda/test/Fail/Issue4927-1`, `Issue4927-6`, `Issue5034-1`,
+    /// `Issue5034-2`); nothing short of a full concrete-`Expr` walker sees the
+    /// one that annotates a *domain inside a type* (`_ : @lock Set → Set`,
+    /// `Issue5034-3`, `Issue5034-4`; `_ : @♭ Set → Set₁`, `Issue4927-3`), so it
+    /// is caught here, on the elaborated type, where it is a single field
+    /// comparison.
+    ///
+    /// # Why this is its own walk
+    ///
+    /// It used to live inside [`mentions`], the call-graph extractor, on the
+    /// grounds that that walk visits every type in the signature.  It does —
+    /// but [`termination`] only *reaches* it on the `Vacuous` route, and takes
+    /// the `Ran` route as soon as the real termination checker has left a
+    /// footprint.  So the guard silently stopped running for any module
+    /// containing a function definition with clauses:
+    ///
+    /// ```agda
+    /// postulate Z : Set₁
+    /// f : @lock Set → Set₁
+    /// f _ = Z
+    /// ```
+    ///
+    /// reached **exit 0** while `postulate f : @lock Set → Set` was correctly
+    /// refused — measured, both ways.  A guard whose coverage depends on which
+    /// branch an unrelated row takes is not a guard, so it runs on its own now
+    /// and unconditionally.
+    ///
+    /// Relevance and quantity are deliberately not tested: `.A → B` and `@0`
+    /// are ordinary, are handled, and are all over the corpus.  This is the
+    /// two *unported* modalities only.
+    fn domain_attributes(st: &mut TCState) -> Result<(), String> {
+        let roots: Vec<agda_tc::syntax_internal::TermId> =
+            live(st).into_iter().map(|d| d.ty.get().term).collect();
+        let mut tc = Tc::new(st);
+        let mut work = roots;
+        let mut seen: HashSet<agda_tc::syntax_internal::TermId> = HashSet::new();
+        while let Some(u) = work.pop() {
+            // As in `mentions`: a solved meta standing in the middle of a type
+            // hides everything underneath it.  An *unsolved* one has already
+            // cost the module its certificate in `solved_metas`.
+            let u = agda_tc::reduce::instantiate(&mut tc, u)
+                .map_err(|e| format!("instantiating a type for the attribute scan: {e:?}"))?;
+            if !seen.insert(u) {
+                continue;
+            }
+            match tc.st.terms.term(u) {
+                Term::Pi(d, cod) => {
+                    let dom = *tc.st.terms.dom(d);
+                    let info = tc.st.terms.arg_info(dom.info);
+                    if info.annotation != agda_syntax::common::default_annotation() {
+                        return Err(
+                            "a @lock or @tick annotation appears on a function domain, \
+                             and ConcreteToAbstract does not report \
+                             [AttributeKindNotEnabled] for it"
+                                .to_owned(),
+                        );
+                    }
+                    if info.modality.cohesion != agda_syntax::common::default_cohesion() {
+                        return Err(
+                            "a cohesion attribute (@♭ / @♯) appears on a function domain; \
+                             it needs --cohesion, and ConcreteToAbstract does not report \
+                             [AttributeKindNotEnabled] for it"
+                                .to_owned(),
+                        );
+                    }
+                    work.push(dom.value);
+                    work.push(cod.body.term);
+                }
+                Term::Lam(_, b) => work.push(b.body),
+                Term::DontCare(v) => work.push(v),
+                Term::Dummy(agda_tc::syntax_internal::DummyKind::DummyBrave(t), _) => {
+                    work.push(t);
+                }
+                // A type's remaining shapes carry no `Dom`: the arguments of a
+                // `Def`/`Con`/`Var` spine are terms, and a domain attribute
+                // can only be written where a binder is.
+                Term::Def(..)
+                | Term::Con(..)
+                | Term::Var(..)
+                | Term::MetaV(..)
+                | Term::Sort(_)
+                | Term::Level(_)
+                | Term::Lit(_)
+                | Term::Dummy(..) => {}
+            }
+        }
+        Ok(())
     }
 
     /// The `Ran` route: did the real pass leave its footprint on everything it
@@ -2244,40 +2343,14 @@ mod audit {
                         Term::Lam(_, b) => work.push(Item::T(b.body)),
                         Term::Pi(d, cod) => {
                             let dom = *tc.st.terms.dom(d);
-                            // A `@lock`/`@tick` annotation on a function
-                            // domain.
-                            //
-                            // This is a *front-end* obligation, not a
-                            // post-pass one: `ConcreteToAbstract` should be
-                            // reporting `[AttributeKindNotEnabled]` for it
-                            // without `--guarded`, and does not, so it arrives
-                            // here in the elaborated type with nothing having
-                            // objected.  `pipeline::certifiable` catches the
-                            // spelling that annotates a *declaration*
-                            // (`postulate @lock A : Set`,
-                            // `~/agda/test/Fail/Issue5034-1` and `-2`) from
-                            // the concrete syntax; this catches the one that
-                            // annotates a *domain inside a type*
-                            // (`_ : @lock Set -> Set`, `Issue5034-3` and
-                            // `-4`), which no concrete-syntax check short of a
-                            // whole `Expr` walker would see.
-                            //
-                            // It surfaces on the `Termination.TermCheck` row
-                            // because this walk is that row's evidence and is
-                            // the only pass over every type in the signature.
-                            // The row label is the pass; the text is the
-                            // reason; the verdict — exit 86 — is the same
-                            // either way.
-                            if tc.st.terms.arg_info(dom.info).annotation
-                                != agda_syntax::common::default_annotation()
-                            {
-                                return Err(
-                                    "a @lock or @tick annotation appears on a function \
-                                     domain, and ConcreteToAbstract does not report \
-                                     [AttributeKindNotEnabled] for it"
-                                        .to_owned(),
-                                );
-                            }
+                            // The `@lock`/`@tick` and `@♭`/`@♯` checks used to
+                            // be here, because this walk visits every type in
+                            // the signature.  It does — but only on
+                            // `termination`'s `Vacuous` route, so they stopped
+                            // running the moment a module had a function
+                            // definition in it.  They are now
+                            // [`domain_attributes`], which runs first and on
+                            // both routes.
                             work.push(Item::T(dom.value));
                             if let Some(s) = dom.sort {
                                 work.push(Item::S(s));
