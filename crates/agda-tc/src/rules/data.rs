@@ -416,27 +416,29 @@ fn check_data_def_go(
     // parameters — because `addSection` stores `getContextTelescope` and the
     // data type's own parameters are not bound yet.
     //
-    // # A front-end deviation this has to absorb, found the hard way
+    // # A front-end deviation this used to have to absorb — now **fixed**
     //
     // `qnameToMName x'` *is* the datatype module upstream: `ConcreteToAbstract`
     // writes `let m = qnameToMName x'; createModule (Just IsDataModule) m`, so
     // the module's last component is the very `Name` the data type has.  This
-    // port's scope checker instead calls `ScopeM::fresh_qmodule`, which
+    // port's scope checker used to call `ScopeM::fresh_qmodule` instead, which
     // allocates a **fresh** `Name` — and `Name`'s `Eq` is `NameId` equality, so
-    // `qnameToMName D` and the module the constructors actually live in print
-    // the same and compare unequal.
+    // `qnameToMName D` and the module the constructors actually lived in
+    // printed the same and compared unequal.
     //
-    // Registering only `qnameToMName name` therefore registers a module nobody
-    // looks up, `freeVarsToApply` on a constructor answers `[]`, and the
-    // constructor keeps its module parameters in the spine — which typechecks
+    // Registering only `qnameToMName name` therefore registered a module nobody
+    // looked up, `freeVarsToApply` on a constructor answered `[]`, and the
+    // constructor kept its module parameters in the spine — which typechecks
     // whenever the omitted parameter is inferable and is wrong when it is not
     // (`test/Succeed/Issue2018.agda`, where a named implicit `{A = B}` then
     // matches the *module's* binder instead of the data type's).
     //
-    // So the section goes in under the module each constructor really carries
-    // as well.  `add_section` is idempotent on identical content, so the two
-    // spellings cost one hash lookup.  **The scope checker should use
-    // `qnameToMName`**; this is a work-around, not the fix.
+    // `concrete_to_abstract::check_data_or_rec_sig` now uses `to_mname()`, and
+    // `rules::decl`'s `a_constructors_module_is_qname_to_mname_of_its_data_type`
+    // pins it.  The loop below is therefore redundant — every `q.module_name`
+    // *is* `m` — and is kept as a cheap assertion: `add_section` is idempotent
+    // on identical content, so a second spelling would cost one hash lookup and
+    // a reappearance of the deviation would not go unnoticed.
     {
         let m = name
             .module_name
