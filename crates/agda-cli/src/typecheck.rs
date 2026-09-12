@@ -191,6 +191,25 @@ pub enum Verdict {
     Unsupported(String),
 }
 
+/// The verdict a **validated** interface image licenses.
+///
+/// The single door between `crate::iface` and the certificate.  `mod audit`
+/// stays private, so this is the only way anything outside this file can
+/// produce a [`Verdict::Checked`] without running a check — and it can only do
+/// so by handing over an `agda_tc::serialise::CertificateRecord`, which
+/// `decode_module` alone can mint and only after the format id, the shape hash
+/// and every section checksum have passed.  See
+/// [`audit::Certificate::replayed`] for the full argument and for what is
+/// still trusted.
+///
+/// **This function checks nothing about freshness.**  The source hash, the
+/// option fingerprint and the cone are the caller's job, because they are
+/// facts about the world and not about the file; `crate::iface::load` is where
+/// they live, and it is the only caller.
+pub fn verdict_from_interface(rec: &agda_tc::serialise::CertificateRecord) -> Verdict {
+    Verdict::Checked(audit::Certificate::replayed(rec))
+}
+
 /// Check a scope-checked file.
 ///
 /// `Imports.createInterface`'s `checkDecls`, and nothing else: no filtering,
@@ -432,11 +451,61 @@ fn seed_one(st: &mut TCState, d: &a::Declaration, seed: &mut Seed) {
 /// an import means the program is wrong rather than that this build is short a
 /// rule; today it overwhelmingly means the latter, and promoting would
 /// manufacture wrong rejections at the rate `seed_decls` skips.
+// The pipeline calls `check_cone_keeping_state`, because writing an interface
+// is precisely the act of keeping the signature. This is kept as the verdict-
+// only entry point the tests in `crate::imports` use and the one a caller that
+// does not want a `TCState` should reach for.
+#[allow(dead_code)]
 pub fn check_cone(
     imported: &[crate::imports::Imported],
     own: &[a::Declaration],
     opts: PragmaOptions,
 ) -> Verdict {
+    check_cone_keeping_state(imported, own, opts).0
+}
+
+/// What [`check_cone_keeping_state`] hands back beside the verdict.
+///
+/// The state is the *evidence*, not a licence — the same warning
+/// [`check_keeping_state`] carries, and it bites harder here because the only
+/// caller writes an interface out of it.  Read [`Verdict`] first; a
+/// `Verdict::Unsupported` with a fat `TCState` beside it is still an
+/// `Unsupported`.
+pub struct ConeState {
+    pub state: TCState,
+    /// How many definitions were in the signature *before* this module's own
+    /// declarations were checked.
+    ///
+    /// Everything from here on is this module's, which is what an interface
+    /// for this module is entitled to contain.  Writing the whole signature
+    /// instead would put the cone's definitions in the image under this
+    /// module's certificate — and the cone's modules are, by construction,
+    /// uncertified (see [`verdict_in_cone`]).
+    pub cone_definitions: usize,
+}
+
+impl ConeState {
+    /// The definitions this module itself contributed, live ones only.
+    ///
+    /// What `crate::iface` puts in the image.  See
+    /// [`audit::live_from`] for why the liveness filter is not optional and
+    /// [`ConeState::cone_definitions`] for why the cone is excluded.
+    #[must_use]
+    pub fn own_definitions(&self) -> Vec<&agda_tc::monad::state::Definition> {
+        audit::live_from(&self.state, self.cone_definitions)
+    }
+}
+
+/// [`check_cone`], keeping the state it built.
+///
+/// Split out for `crate::iface`: writing an interface is precisely the act of
+/// keeping the signature, and `check_cone` dropping it is why no interface
+/// could be written before.
+pub fn check_cone_keeping_state(
+    imported: &[crate::imports::Imported],
+    own: &[a::Declaration],
+    opts: PragmaOptions,
+) -> (Verdict, ConeState) {
     let mut st = TCState::new();
     // The cone is elaborated under **this file's** options, which is a
     // deviation: upstream every module carries its own `PragmaOptions` and
@@ -469,6 +538,7 @@ pub fn check_cone(
     // The importing module's own warnings and metas, so that the `Unsupported`
     // line describes *this* file rather than the whole cone.
     let warnings_before = st.warnings().len();
+    let cone_definitions = st.definition_count();
     let outcome: TCM<()> = {
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, own)
@@ -476,7 +546,14 @@ pub fn check_cone(
     // The guard promised above is discharged inside `verdict_in_cone`: an
     // uncertified cone revokes the certificate there, so every variant is
     // already decided by the time it returns.
-    verdict_in_cone(&mut st, outcome, own.len(), warnings_before, &cone, opts)
+    let v = verdict_in_cone(&mut st, outcome, own.len(), warnings_before, &cone, opts);
+    (
+        v,
+        ConeState {
+            state: st,
+            cone_definitions,
+        },
+    )
 }
 
 /// One line of English for why an imported module's check stopped.
@@ -1001,6 +1078,47 @@ mod audit {
         pub fn rows(&self) -> &[String] {
             &self.rows
         }
+
+        /// Replay a certificate that a **validated** interface image recorded.
+        ///
+        /// # Why this is not a hole in the argument above
+        ///
+        /// The claim this module makes is that a `Certificate` cannot exist
+        /// unless six post-passes were discharged.  This function does not
+        /// weaken it, because of what its argument is.  A
+        /// [`CertificateRecord`] has a private field, no public constructor
+        /// and no `From<Vec<String>>`; the sole way to obtain one is
+        /// `agda_tc::serialise::decode_module`, which yields it only after
+        ///
+        /// * the 24-byte prefix carries this build's `FORMAT_ID`,
+        /// * the `HEADER` section's shape hash equals this build's
+        ///   `SHAPE_HASH`, and
+        /// * **every** section body hashes to what the header's checksum table
+        ///   says it does.
+        ///
+        /// So possessing one is evidence that some run of a binary with this
+        /// format id and this shape hash held a real `Certificate` and asked
+        /// for it to be written down.  The caller (`crate::iface`) adds the
+        /// facts the image cannot check about itself — the source hash, the
+        /// option fingerprint, and the hash of every module in the recorded
+        /// cone — before it gets here.
+        ///
+        /// What this is emphatically *not* is a constructor from rows.  It
+        /// takes no `Vec<String>`, and `rows` stays private, so no caller can
+        /// assemble the six lines and hand them over.  The rows are carried
+        /// through verbatim because they are the audit trail: `-v1` on a warm
+        /// run prints the *original* check's rows, not a re-derivation, which
+        /// is the only honest thing it could print.
+        ///
+        /// The remaining trust is in the bytes on disk: someone who can write
+        /// the cache directory can forge an interface.  That is the same trust
+        /// model upstream has — an `.agdai` is a local cache, not a signed
+        /// artefact — and it is stated here rather than left implicit.
+        pub fn replayed(rec: &agda_tc::serialise::CertificateRecord) -> Certificate {
+            Certificate {
+                rows: rec.rows().to_vec(),
+            }
+        }
     }
 
     /// How one post-pass's obligation was discharged.
@@ -1176,7 +1294,18 @@ mod audit {
     /// and its type is stale — so this is not merely a way to quieten a
     /// refusal.
     fn live(st: &TCState) -> Vec<&Definition> {
-        (0..st.definition_count())
+        live_from(st, 0)
+    }
+
+    /// [`live`], restricted to the slots added at or after `from`.
+    ///
+    /// `crate::iface` uses it with `ConeState::cone_definitions` to write an
+    /// interface holding this module's definitions and not its imports'.  The
+    /// liveness filter is the same one and for the same reason: a superseded
+    /// `Defn::DataOrRecSig` in the image would be read back next run as a
+    /// datatype that was declared and never defined.
+    pub fn live_from(st: &TCState, from: usize) -> Vec<&Definition> {
+        (from..st.definition_count())
             .filter_map(|i| {
                 let id = DefId(i as u32);
                 let d = st.definition(id)?;

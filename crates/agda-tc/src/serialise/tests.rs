@@ -81,6 +81,24 @@ fn a_prefix() -> super::prefix::InterfacePrefix {
     super::prefix::InterfacePrefix::new(0xdead_beef, 0xfeed_face)
 }
 
+/// A provenance with a certificate, so that the round-trip tests exercise the
+/// arm a real writer uses.  `corrupt::*` builds the uncertified one where it
+/// wants it.
+fn a_provenance() -> super::Provenance {
+    super::Provenance {
+        options_hash: 0x0123_4567_89ab_cdef,
+        imported_modules: vec![
+            ("Agda.Primitive".to_owned(), 0x1111_2222_3333_4444),
+            ("Common.Level".to_owned(), 0x5555_6666_7777_8888),
+        ],
+        unresolved: vec!["Not.On.The.Path".to_owned()],
+        certificate: Some(vec![
+            "checkSolvedMetas: ran (a test fixture)".to_owned(),
+            "Rules.Positivity: vacuous (a test fixture)".to_owned(),
+        ]),
+    }
+}
+
 struct F {
     t: Terms,
     info: ArgInfoId,
@@ -141,7 +159,7 @@ fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
 }
 
 fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
-    super::encode_module(t, &a_module(), &a_prefix(), ds).expect("encode")
+    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1014,7 +1032,7 @@ fn sharing_module() -> (F, Vec<Definition>) {
 #[test]
 fn a_node_two_definitions_reach_lands_in_the_shared_region() {
     let (fx, ds) = sharing_module();
-    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
     assert!(
         g.shared.node_len > 0,
@@ -1032,7 +1050,7 @@ fn the_layout_supports_per_definition_relocation() {
     // is two-tier rather than one range per definition: relocating definition
     // `k` must need only the shared region and `k`'s own range.
     let (fx, ds) = sharing_module();
-    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
     g.check_layout().expect("layout invariant");
 
@@ -1062,7 +1080,7 @@ fn the_layout_supports_per_definition_relocation() {
 #[test]
 fn the_regions_tile_the_image_without_gaps_or_overlap() {
     let (fx, ds) = sharing_module();
-    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
     // Index 0 is the reserved sentinel, so the shared region starts at 1.
     let mut at = 1u32;
@@ -1355,10 +1373,12 @@ fn a_function_with_a_clause_round_trips() {
 /* -------------------------------------------------------------------------- */
 
 #[test]
-fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
-    // `Terms` has no `intern_pattern_info`, so a `PatternInfoId` cannot be
-    // relocated into another arena at all.  Writing the clause with an empty
-    // pattern list would change which clause matches on the next run.
+fn a_clause_with_patterns_round_trips() {
+    // This was a refusal — `Terms` had no `intern_pattern_info`, so a
+    // `PatternInfoId` could not be relocated into another arena at all, and
+    // writing the clause with an empty pattern list would have changed which
+    // clause matched on the next run.  It has one now, and the pattern travels
+    // in [`super::trees`]'s pre-order encoding.
     let mut fx = f();
     let q = fx.q("f", 1);
     let ty = fx.set_ty(0);
@@ -1401,25 +1421,155 @@ fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
         is_kan_op: None,
         opaque: IsOpaque::TransparentDef,
     }));
-    assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
-        Err(Error::NoInterner {
-            table: "PatternInfo"
-        })
-    );
+    let bs = encode(&fx.t, &[&d]);
+    // Into a *fresh* arena, which is the harder direction: the `PatternInfoId`
+    // has to be rebuilt through `intern_pattern_info` rather than reused.
+    let mut t2 = Terms::new();
+    let back = decode_module(&bs, &mut t2).expect("decode");
+    let Defn::Function(f2) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    let ps = &f2.clauses[0].named_pats;
+    assert_eq!(ps.len(), 1, "the pattern list came back empty");
+    match &ps[0].thing.thing {
+        crate::syntax_internal::Pattern::VarP(i, v) => {
+            assert_eq!(v.name, intern("n"));
+            assert_eq!(v.index, 0);
+            assert_eq!(
+                t2.pattern_info(*i),
+                fx.t.pattern_info(crate::syntax_internal::PatternInfoId(0))
+            );
+        }
+        other => panic!("the pattern came back as {other:?}"),
+    }
+
+    // And into the arena it came from, where the identity property is the
+    // strong one: the *same* handle, not an equal record.
+    let back = decode_module(&bs, &mut fx.t).expect("decode into the source arena");
+    let Defn::Function(f3) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    match &f3.clauses[0].named_pats[0].thing.thing {
+        crate::syntax_internal::Pattern::VarP(i, _) => {
+            assert_eq!(*i, crate::syntax_internal::PatternInfoId(0));
+        }
+        other => panic!("the pattern came back as {other:?}"),
+    }
 }
 
 #[test]
-fn a_compiled_case_tree_is_refused_rather_than_dropped() {
-    // A function whose case tree vanished reduces differently, and the wrong
-    // thing would be accepted on the next run.
+fn a_nested_pattern_round_trips_through_the_iterative_encoder() {
+    // A pattern nests as deeply as the user's constructor patterns do, so both
+    // directions use an explicit stack.  This is the shape that would come
+    // back wrong if the pre-order flattening and the frame stack disagreed
+    // about child order: three arguments, the middle one itself a constructor.
     let mut fx = f();
     let q = fx.q("f", 1);
     let ty = fx.set_ty(0);
+    let c_outer = a_con_head(&mut fx, "cons", 2);
+    let c_inner = a_con_head(&mut fx, "suc", 3);
+
+    let var = |n: &str, i: u32| {
+        agda_syntax::common::Arg::new(
+            default_arg_info(),
+            agda_syntax::common::unnamed(crate::syntax_internal::Pattern::VarP(
+                crate::syntax_internal::PatternInfoId(0),
+                crate::syntax_internal::DBPatVar {
+                    name: intern(n),
+                    index: i,
+                },
+            )),
+        )
+    };
+    let con = |c, args: Vec<_>| {
+        agda_syntax::common::Arg::new(
+            default_arg_info(),
+            agda_syntax::common::unnamed(crate::syntax_internal::Pattern::ConP(
+                c,
+                Box::new(crate::syntax_internal::ConPatternInfo {
+                    info: crate::syntax_internal::PatternInfoId(0),
+                    record: false,
+                    fall_through: false,
+                    ty: None,
+                    lazy: false,
+                }),
+                args.into_boxed_slice(),
+            )),
+        )
+    };
+    let pat = con(
+        c_outer,
+        vec![
+            var("x", 0),
+            con(c_inner, vec![var("y", 1), var("z", 2)]),
+            var("w", 3),
+        ],
+    );
     let mut d = axiom(&mut fx.t, q, ty);
-    d.the_def = Defn::Function(Box::new(FunctionData {
-        clauses: Box::new([]),
-        compiled: Some(crate::monad::state::CCId(0)),
+    d.the_def = Defn::Function(Box::new(a_function(Box::new([a_clause_with(Box::new([
+        pat,
+    ]))]))));
+
+    let bs = encode(&fx.t, &[&d]);
+    let mut t2 = Terms::new();
+    let back = decode_module(&bs, &mut t2).expect("decode");
+    let Defn::Function(f2) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    // The order is the whole point: `x`, then the nested constructor, then `w`.
+    let names = pattern_var_names(&f2.clauses[0].named_pats);
+    assert_eq!(names, vec!["x", "y", "z", "w"], "children came back reordered");
+}
+
+/// Every variable name in a pattern list, in pre-order.
+fn pattern_var_names(ps: &crate::syntax_internal::NAPs) -> Vec<String> {
+    use crate::syntax_internal::Pattern;
+    let mut out = Vec::new();
+    let mut stack: Vec<&agda_syntax::common::NamedArg<crate::syntax_internal::DeBruijnPattern>> =
+        ps.iter().rev().collect();
+    while let Some(p) = stack.pop() {
+        match &p.thing.thing {
+            Pattern::VarP(_, v) => out.push(v.name.as_str().to_owned()),
+            Pattern::ConP(_, _, args) | Pattern::DefP(_, _, args) => {
+                stack.extend(args.iter().rev());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn a_con_head(fx: &mut F, name: &str, id: u64) -> ConHeadId {
+    let q = fx.q(name, id);
+    let ch = ConHead {
+        name: q,
+        inductive: Induction::Inductive,
+        data_record: DataOrRecord::IsData,
+        fields: Box::new([]),
+    };
+    fx.t.intern_con_head(ch)
+}
+
+fn a_clause_with(named_pats: crate::syntax_internal::NAPs) -> crate::syntax_internal::Clause {
+    crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele::empty(),
+        named_pats,
+        body: None,
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::MaybeRecursive,
+        unreachable: None,
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    }
+}
+
+fn a_function(clauses: Box<[crate::syntax_internal::Clause]>) -> FunctionData {
+    FunctionData {
+        clauses,
+        compiled: None,
         split_tree: None,
         treeless: None,
         mutual: None,
@@ -1431,12 +1581,192 @@ fn a_compiled_case_tree_is_refused_rather_than_dropped() {
         with: None,
         is_kan_op: None,
         opaque: IsOpaque::TransparentDef,
-    }));
+    }
+}
+
+#[test]
+fn a_compiled_case_tree_a_source_cannot_produce_is_refused_rather_than_dropped() {
+    // Writing `funCompiled` as `None` because the tree could not be found
+    // would be a wrong accept manufactured by the encoder: the function would
+    // fall back to a clause list the compiler may have already consumed, and
+    // it would reduce differently on the next run.  `()` is the `CcSource`
+    // with no trees at all, so every `CCId` is a refusal.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([]));
+    fd.compiled = Some(crate::monad::state::CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
+        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::Unsupported {
             what: "funCompiled"
         })
+    );
+}
+
+/// A `CcSource` backed by a plain list, so the case-tree tests do not need a
+/// whole `TCState`.
+struct Trees(Vec<std::rc::Rc<crate::compiled_clause::CompiledClauses>>);
+
+impl super::CcSource for Trees {
+    fn cc_tree(
+        &self,
+        id: crate::monad::state::CCId,
+    ) -> Option<std::rc::Rc<crate::compiled_clause::CompiledClauses>> {
+        self.0.get(id.0 as usize).cloned()
+    }
+}
+
+#[test]
+fn a_compiled_case_tree_round_trips_with_its_branches_in_order() {
+    use crate::compiled_clause::{CCDone, Case, CompiledClauses, WithArity};
+    use crate::syntax_internal::ClauseRecursive;
+
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let zero = fx.q("zero", 2);
+    let suc = fx.q("suc", 3);
+    let b0 = fx.def_term(zero, &[]);
+    let b1 = fx.def_term(suc, &[b0]);
+    let bc = fx.def_term(q, &[]);
+    let (p0, p1, pc) = (
+        fx.t.promote(b0).get(),
+        fx.t.promote(b1).get(),
+        fx.t.promote(bc).get(),
+    );
+    let done = |body| {
+        CompiledClauses::Done(CCDone {
+            clause_number: 0,
+            clause_recursive: ClauseRecursive::NotRecursive,
+            bound_vars: Box::new([]),
+            body,
+        })
+    };
+    // **All four kinds of branch at once**, because the children of a `Case`
+    // are written in one fixed order — constructor branches, then the eta
+    // branch, then literal branches, then the catch-all — with no per-child
+    // tag, and the decoder rebuilds them by counting.  A test with only
+    // constructor branches and a catch-all would not notice a decoder that had
+    // the middle two the wrong way round.  Each branch has a *distinct* body,
+    // so a swap is visible rather than merely possible.
+    let eta_con = a_con_head(&mut fx, "mk", 4);
+    let lit_a = fx.t.intern_literal(Literal::LitNat(7.into()));
+    let lit_b = fx.t.intern_literal(Literal::LitNat(9.into()));
+    let (qe, ql1, ql2) = (fx.q("e", 5), fx.q("l1", 6), fx.q("l2", 7));
+    let be = fx.def_term(qe, &[]);
+    let bl1 = fx.def_term(ql1, &[]);
+    let bl2 = fx.def_term(ql2, &[]);
+    let (pe, pl1, pl2) = (
+        fx.t.promote(be).get(),
+        fx.t.promote(bl1).get(),
+        fx.t.promote(bl2).get(),
+    );
+    let tree = CompiledClauses::Case(
+        agda_syntax::common::Arg::new(default_arg_info(), 0),
+        Box::new(Case {
+            proj_patterns: false,
+            con_branches: Box::new([
+                (zero, WithArity::new(0, done(p0))),
+                (suc, WithArity::new(1, done(p1))),
+            ]),
+            eta_branch: Some(Box::new((eta_con, WithArity::new(2, done(pe))))),
+            lit_branches: Box::new([(lit_a, done(pl1)), (lit_b, done(pl2))]),
+            catchall_branch: Some(Box::new(done(pc))),
+            fall_through: Some(true),
+            lazy_match: false,
+        }),
+    );
+    let trees = Trees(vec![std::rc::Rc::new(tree.clone())]);
+
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([]));
+    fd.compiled = Some(crate::monad::state::CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
+
+    let bs = super::encode_module(
+        &fx.t,
+        &trees,
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &[&d],
+    )
+    .expect("encode");
+
+    // Into the arena it came from: every handle must be the same one, which is
+    // what makes `CCDone::body` usable by the evaluator without a fix-up pass.
+    let back = decode_module(&bs, &mut fx.t).expect("decode");
+    assert_eq!(back.compiled_clauses.len(), 1);
+    assert_eq!(back.compiled_clauses[0], tree, "the case tree changed");
+    let Defn::Function(f2) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    assert_eq!(
+        f2.compiled,
+        Some(crate::monad::state::CCId(0)),
+        "the image-local CCId is the position in `compiled_clauses`"
+    );
+}
+
+#[test]
+fn a_definition_whose_case_tree_is_installed_gets_a_live_cc_id() {
+    // `Decoded::defs` carry *image-local* `CCId`s, and installing them without
+    // translating would point every function at whatever tree already occupied
+    // that slot -- a different case tree, silently.  This is the translation.
+    use crate::compiled_clause::{CCDone, CompiledClauses};
+    use crate::monad::state::{CCId, TCState};
+    use crate::syntax_internal::ClauseRecursive;
+
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let body = fx.def_term(q, &[]);
+    let tree = CompiledClauses::Done(CCDone {
+        clause_number: 7,
+        clause_recursive: ClauseRecursive::NotRecursive,
+        bound_vars: Box::new([]),
+        body: fx.t.promote(body).get(),
+    });
+    let trees = Trees(vec![std::rc::Rc::new(tree.clone())]);
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([]));
+    fd.compiled = Some(CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
+    let bs = super::encode_module(
+        &fx.t,
+        &trees,
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &[&d],
+    )
+    .unwrap();
+
+    // A signature that already holds two trees, so image index 0 and live slot
+    // 0 are *different* and an untranslated install would be visibly wrong.
+    let mut st = TCState::new();
+    let decoy = CompiledClauses::Fail(Box::new([]));
+    let a = st.add_cc(decoy.clone());
+    let b = st.add_cc(decoy);
+    assert_eq!((a, b), (CCId(0), CCId(1)));
+
+    let decoded = decode_module(&bs, &mut st.terms).unwrap();
+    let n = decoded.install_into(&mut st).expect("install");
+    assert_eq!(n, 1);
+
+    let installed = st.definition(crate::monad::state::DefId(0)).expect("installed");
+    let Defn::Function(f2) = &installed.the_def else {
+        panic!("not a function")
+    };
+    let id = f2.compiled.expect("the case tree survived");
+    assert_ne!(id, CCId(0), "the image-local index was installed verbatim");
+    assert_eq!(
+        *st.cc_tree(id).expect("a live tree"),
+        tree,
+        "the definition points at the wrong case tree"
     );
 }
 
@@ -1469,7 +1799,7 @@ fn a_name_with_a_mixfix_notation_is_refused() {
     let ty = fx.set_ty(0);
     let d = axiom(&mut fx.t, qid, ty);
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
+        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::Unsupported {
             what: "mixfix notation on a serialised name"
         })
@@ -1791,4 +2121,557 @@ fn every_dom_field_is_accounted_for() {
     // The sparse side table hanging off a `DomId` is refused too.
     let id = fx.t.alloc_dom(P, d);
     assert!(fx.t.dom_rew(id).is_none());
+}
+
+/* -------------------------------------------------------------------------- */
+/* The corruption matrix                                                      */
+/* -------------------------------------------------------------------------- */
+
+//  Everything below this line is about one question: what does a decoder do
+//  with bytes it did not write?
+//
+//  The answer has to be "refuse", and it has to be "refuse" for *every*
+//  corruption, not for the ones someone thought of.  That is a soundness
+//  requirement and not a robustness one, for two separate reasons:
+//
+//  1. **Memory safety.**  `NodeTag` is a fieldless enum with 24 of 256 valid
+//     bit patterns; `TermId`/`SortId`/`LevelId` wrap `NonZeroU32`; `Elim` and
+//     `Dom` are `repr(Rust)` and their layout is not stable across
+//     compilations.  A `&[Node]` built from a corrupt file and then matched on
+//     is undefined behaviour — inside a crate that declares
+//     `#![forbid(unsafe_code)]`.  The format's answer is that nothing is ever
+//     transmuted: the image holds plain `u32`/`u8`, and every one of them is
+//     validated on relocation.  These tests are what says so.
+//  2. **A wrong accept.**  A corrupt image that decodes to a *different but
+//     well-formed* signature is the worst outcome this subsystem has, because
+//     it is silent and it is cached.
+//
+//  The checksum table catches the accidental cases — bit rot, a half-written
+//  file — and the tests that exercise it leave the image otherwise intact.
+//  The tests that matter more *reseal* the image after mutating it, so the
+//  checksum passes and the corruption reaches the decoder.  That is the
+//  adversarial case, and it is the one that has to be safe.
+
+/// Rebuild an image with one or more section bodies mutated, recomputing the
+/// header's checksum table so the mutation reaches the decoder.
+///
+/// Without this every corruption test would be a test of `fnv1a`.  With it,
+/// the tag validation, the index bounds checks and the `NonZeroU32` guards are
+/// the things under test.
+fn reseal(bs: &[u8], mutate: impl Fn(SectionKind, &mut Vec<u8>)) -> Vec<u8> {
+    let img = section::Image::parse(bs).expect("the fixture parses");
+    let (_, module, _) = read_header_section(&img).expect("the fixture has a header");
+    let kinds: Vec<SectionKind> = img
+        .directory()
+        .iter()
+        .map(|e| e.kind)
+        .filter(|k| *k != SectionKind::HEADER)
+        .collect();
+
+    let mut secs = Sections::default();
+    for k in kinds {
+        let mut body = img
+            .section(k)
+            .expect("a section the directory names")
+            .expect("present")
+            .to_vec();
+        mutate(k, &mut body);
+        secs.push(k, body);
+    }
+    let mut w = bytes::Writer::new();
+    w.u64(SHAPE_HASH);
+    tables::enc_module_name(&mut w, &module).expect("the fixture's module name encodes");
+    let sums = std::mem::take(&mut secs.sums);
+    w.seq(sums.iter(), |w, (k, s)| {
+        w.u32(*k);
+        w.u64(*s);
+    });
+    secs.b.push(SectionKind::HEADER, w.into_vec());
+    secs.b
+        .finish(&a_prefix())
+        .expect("the rebuilt image finishes")
+}
+
+/// A small image with sharing, real names, display forms, a provenance record,
+/// **a nested pattern and a compiled case tree**: enough sections that "every
+/// section" means something, and in particular enough that the mutation sweep
+/// below reaches [`super::trees`]'s two iterative decoders.
+///
+/// Covering those is not optional.  They are the only decoders in the format
+/// that maintain an explicit stack and build nodes out of counted children, so
+/// they are the only ones where a corrupt count could desynchronise the frame
+/// stack from the byte stream.  An image without a case tree in it would have
+/// left both of them untested against hostile input.
+fn a_corruptible_image() -> Vec<u8> {
+    use crate::compiled_clause::{CCDone, Case, CompiledClauses, WithArity};
+    use crate::syntax_internal::ClauseRecursive;
+
+    let (mut fx, mut ds) = sharing_module();
+    let q = fx.q("h", 10);
+    let ty = fx.set_ty(0);
+    let zero = fx.q("zero", 11);
+    let suc = fx.q("suc", 12);
+    let c_suc = a_con_head(&mut fx, "sucC", 13);
+    let body = fx.def_term(zero, &[]);
+    let body = fx.t.promote(body).get();
+
+    // A `PatternInfo` that is *not* the default one, so that the
+    // `ARENA_PATTERN_INFOS` section has real bytes in it and the sweep below
+    // can flip them.  `PatternInfoId(0)` is `defaultPatternInfo` in every
+    // `Terms`, and an image made only of those has a three-byte table.
+    let pi = fx.t.intern_pattern_info(crate::syntax_internal::PatternInfo {
+        origin: crate::syntax_internal::PatOrigin::PatOVar(intern("n")),
+        as_names: vec![intern("whole"), intern("again")],
+    });
+    let pi2 = fx.t.intern_pattern_info(crate::syntax_internal::PatternInfo {
+        origin: crate::syntax_internal::PatOrigin::PatOSplitArg(intern("arg")),
+        as_names: vec![intern("c")],
+    });
+    let var = |n: &str, i: u32| {
+        agda_syntax::common::Arg::new(
+            default_arg_info(),
+            agda_syntax::common::unnamed(crate::syntax_internal::Pattern::VarP(
+                pi,
+                crate::syntax_internal::DBPatVar {
+                    name: intern(n),
+                    index: i,
+                },
+            )),
+        )
+    };
+    let pat = agda_syntax::common::Arg::new(
+        default_arg_info(),
+        agda_syntax::common::unnamed(crate::syntax_internal::Pattern::ConP(
+            c_suc,
+            Box::new(crate::syntax_internal::ConPatternInfo {
+                info: pi2,
+                record: false,
+                fall_through: false,
+                ty: None,
+                lazy: false,
+            }),
+            Box::new([var("x", 0), var("y", 1)]),
+        )),
+    );
+    let done = CompiledClauses::Done(CCDone {
+        clause_number: 0,
+        clause_recursive: ClauseRecursive::NotRecursive,
+        bound_vars: Box::new([agda_syntax::common::Arg::new(default_arg_info(), intern("x"))]),
+        body,
+    });
+    let tree = CompiledClauses::Case(
+        agda_syntax::common::Arg::new(default_arg_info(), 0),
+        Box::new(Case {
+            proj_patterns: false,
+            con_branches: Box::new([
+                (zero, WithArity::new(0, done.clone())),
+                (suc, WithArity::new(1, done.clone())),
+            ]),
+            eta_branch: None,
+            lit_branches: Box::new([]),
+            catchall_branch: Some(Box::new(done)),
+            fall_through: Some(true),
+            lazy_match: false,
+        }),
+    );
+    let trees = Trees(vec![std::rc::Rc::new(tree)]);
+
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([a_clause_with(Box::new([pat]))]));
+    fd.compiled = Some(crate::monad::state::CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
+    ds.push(d);
+
+    super::encode_module(
+        &fx.t,
+        &trees,
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &ds.iter().collect::<Vec<_>>(),
+    )
+    .expect("the corruption fixture encodes")
+}
+
+#[test]
+fn truncation_at_every_offset_is_refused_and_never_panics() {
+    // `section::truncation_anywhere_is_rejected_not_panicked_on` is this
+    // property for the container alone, on a two-section image built by hand.
+    // This is the same property for the *whole* decoder on a real one: every
+    // prefix of a valid image, not a hand-picked seven.
+    let bs = a_corruptible_image();
+    assert!(bs.len() > 500, "the fixture is too small to prove anything");
+    for cut in 0..bs.len() {
+        let mut t = Terms::new();
+        assert!(
+            decode_module(&bs[..cut], &mut t).is_err(),
+            "a {cut}-byte prefix of a {}-byte image decoded",
+            bs.len()
+        );
+    }
+}
+
+#[test]
+fn every_single_byte_mutation_is_refused_or_safe_never_a_panic() {
+    // The adversarial sweep: flip *all eight bits* of one byte, reseal so the
+    // checksum passes, decode.  There is deliberately no assertion that the
+    // result is an error -- some bytes are genuinely free (a `fall_through`
+    // flag, padding inside a record, a spare bit of a `Modality`), and
+    // demanding an error for those would be demanding that the format have no
+    // slack.
+    //
+    // What is asserted is the thing that matters: **no panic.**  A decode that
+    // succeeds still produces a signature that is internally consistent,
+    // because `decode_module` builds every handle through `Terms`'s own
+    // interning constructors -- so a `TermId` it returns indexes a node it
+    // allocated, whatever the bytes said.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let bodies: Vec<(SectionKind, usize)> = img
+        .directory()
+        .iter()
+        .filter(|e| e.kind != SectionKind::HEADER)
+        .map(|e| (e.kind, e.len as usize))
+        .collect();
+    assert!(bodies.len() > 5, "an image with almost no sections");
+    // The two sections `super::trees` writes have to be in the sweep, or the
+    // two stack-based decoders -- the only ones that can desynchronise a frame
+    // stack from the byte stream -- are not being tested against hostile
+    // input at all.
+    for k in [
+        SectionKind::COMPILED_CLAUSES,
+        SectionKind::ARENA_PATTERN_INFOS,
+    ] {
+        let n = bodies
+            .iter()
+            .find(|(kind, _)| *kind == k)
+            .map_or(0, |(_, n)| *n);
+        assert!(n > 4, "{} is {n} bytes: the sweep would not reach it", k.name());
+    }
+
+    let mut ok = 0usize;
+    let mut refused = 0usize;
+    for (kind, len) in bodies {
+        for i in 0..len {
+            let b = reseal(&bs, |k, body| {
+                if k == kind {
+                    body[i] ^= 0xff;
+                }
+            });
+            let mut t = Terms::new();
+            match decode_module(&b, &mut t) {
+                Ok(_) => ok += 1,
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    // Both arms have to be reachable for this test to mean anything: if
+    // nothing were refused the validation would be vacuous, and if everything
+    // were refused the sweep would not be exercising the success path at all.
+    assert!(
+        refused > 0,
+        "no mutation was refused: the validation is vacuous"
+    );
+    assert!(
+        ok + refused > 100,
+        "the sweep covered only {} mutations",
+        ok + refused
+    );
+}
+
+#[test]
+fn a_tag_byte_that_names_no_variant_is_refused() {
+    // `NodeTag` is a fieldless enum with 24 of 256 valid bit patterns.  This is
+    // the single most dangerous byte in the file: a `transmute` of an invalid
+    // one is undefined behaviour, and it is the reason the arena's records are
+    // not `bytemuck::Pod`.  Every value outside the 24 must be an error.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let nodes = img.section(SectionKind::ARENA_NODES).unwrap().unwrap();
+    assert!(nodes.len() >= 2 * 20, "the fixture has no real node");
+    // Record 1 is the first node after the sentinel; `tag` is its first byte.
+    let tag_at = 20;
+
+    let mut refused = 0;
+    for tag in 0u16..=255 {
+        let b = reseal(&bs, |k, body| {
+            if k == SectionKind::ARENA_NODES {
+                body[tag_at] = tag as u8;
+            }
+        });
+        let mut t = Terms::new();
+        if decode_module(&b, &mut t).is_err() {
+            // Any refusal will do; what must not happen is a decode that
+            // reaches a `match` on a tag that names nothing.
+            refused += 1;
+        }
+    }
+    assert!(
+        refused >= 256 - 24,
+        "only {refused} of 256 tag bytes were refused; at most 24 name a variant"
+    );
+}
+
+#[test]
+fn a_zeroed_index_where_a_handle_is_required_is_refused() {
+    // `TermId`/`SortId`/`LevelId` wrap `NonZeroU32`, and image index 0 is the
+    // reserved sentinel so that a zero can mean `None` in four bytes.  A file
+    // that puts a zero where a handle is required must be refused, not turned
+    // into a null handle -- `Error::NullHandle` exists for exactly this.
+    //
+    // Every four-byte field of every node record is zeroed in turn, because
+    // which fields are handles depends on the tag and this test deliberately
+    // does not encode that knowledge: it asserts the weaker, checkable thing
+    // (no panic) everywhere and the stronger thing (some refusal) overall.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let n_nodes = img.section(SectionKind::ARENA_NODES).unwrap().unwrap().len() / 20;
+    assert!(n_nodes >= 2);
+
+    let mut refused = 0;
+    let mut decoded = 0;
+    for rec in 1..n_nodes {
+        // Fields `a`, `b`, `c`, `d` sit at offsets 4, 8, 12, 16 of the
+        // 20-byte record; `tag`, `flags` and `len` share the first four bytes.
+        for off in [4usize, 8, 12, 16] {
+            let at = rec * 20 + off;
+            let b = reseal(&bs, |k, body| {
+                if k == SectionKind::ARENA_NODES {
+                    body[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
+                }
+            });
+            let mut t = Terms::new();
+            match decode_module(&b, &mut t) {
+                Ok(_) => decoded += 1,
+                Err(_) => refused += 1,
+            }
+        }
+    }
+    assert!(
+        refused > 0,
+        "zeroing {} node fields refused nothing",
+        decoded + refused
+    );
+}
+
+#[test]
+fn an_out_of_range_index_is_refused_rather_than_indexing_out_of_bounds() {
+    // The other half of the handle story: a large value in a field that
+    // indexes a table.  `Error::BadIndex` rather than a panic on a slice index,
+    // and rather than a wrap-around into a different entry.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let n_nodes = img.section(SectionKind::ARENA_NODES).unwrap().unwrap().len() / 20;
+
+    let mut refused = 0;
+    for rec in 1..n_nodes {
+        for off in [4usize, 8, 12, 16] {
+            let at = rec * 20 + off;
+            let b = reseal(&bs, |k, body| {
+                if k == SectionKind::ARENA_NODES {
+                    body[at..at + 4].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+                }
+            });
+            let mut t = Terms::new();
+            if decode_module(&b, &mut t).is_err() {
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0, "no out-of-range index was refused");
+}
+
+#[test]
+fn a_section_present_in_the_file_but_absent_from_the_checksum_table_is_refused() {
+    // A silently ignored section is a silently dropped definition.  The
+    // symmetric case -- named in the table, absent from the file -- is
+    // `BadSectionTable` too.
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let (_, module, _) = read_header_section(&img).unwrap();
+    let kinds: Vec<SectionKind> = img
+        .directory()
+        .iter()
+        .map(|e| e.kind)
+        .filter(|k| *k != SectionKind::HEADER)
+        .collect();
+
+    let mut secs = Sections::default();
+    for k in &kinds {
+        secs.push(*k, img.section(*k).unwrap().unwrap().to_vec());
+    }
+    // Drop the *last* section from the checksum table while leaving it in the
+    // file.
+    let mut w = bytes::Writer::new();
+    w.u64(SHAPE_HASH);
+    tables::enc_module_name(&mut w, &module).unwrap();
+    let mut sums = std::mem::take(&mut secs.sums);
+    let dropped = sums.pop().expect("at least one section");
+    w.seq(sums.iter(), |w, (k, s)| {
+        w.u32(*k);
+        w.u64(*s);
+    });
+    secs.b.push(SectionKind::HEADER, w.into_vec());
+    let b = secs.b.finish(&a_prefix()).unwrap();
+
+    let mut t = Terms::new();
+    assert_eq!(
+        decode_module(&b, &mut t).err(),
+        Some(Error::BadSectionTable { kind: dropped.0 }),
+        "a section outside the checksum table was accepted"
+    );
+}
+
+#[test]
+fn a_provenance_from_a_different_option_set_is_a_different_image() {
+    // The CLI compares the fingerprint itself (see `agda-cli`'s `iface`); what
+    // is checked here is that the format carries it faithfully and that it is
+    // covered by a checksum, so a file whose fingerprint was edited to match is
+    // rejected before the comparison ever happens.
+    let (fx, ds) = sharing_module();
+    let ds: Vec<&Definition> = ds.iter().collect();
+    let mut p = a_provenance();
+    p.options_hash = 0x1111_1111_1111_1111;
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds).unwrap();
+
+    let mut t = Terms::new();
+    assert_eq!(
+        decode_module(&bs, &mut t).unwrap().options_hash,
+        0x1111_1111_1111_1111
+    );
+
+    // Editing the fingerprint in place breaks the OPTIONS checksum.
+    let img = section::Image::parse(&bs).unwrap();
+    let at = img
+        .directory()
+        .iter()
+        .find(|e| e.kind == SectionKind::OPTIONS)
+        .expect("an OPTIONS section")
+        .offset as usize;
+    let mut edited = bs.clone();
+    edited[at..at + 8].copy_from_slice(&0x2222_2222_2222_2222u64.to_le_bytes());
+    let mut t = Terms::new();
+    assert!(
+        matches!(decode_module(&edited, &mut t), Err(Error::Checksum { .. })),
+        "an edited option fingerprint was not a checksum error"
+    );
+}
+
+#[test]
+fn an_uncertified_image_decodes_and_carries_no_certificate() {
+    // The format can say "this module was not certified", and it must: a reader
+    // that could not tell the difference between "no certificate" and "a
+    // certificate I could not read" would have to guess, and one of the two
+    // guesses is a wrong accept.
+    let (fx, ds) = sharing_module();
+    let ds: Vec<&Definition> = ds.iter().collect();
+    let mut p = a_provenance();
+    p.certificate = None;
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds).unwrap();
+    let mut t = Terms::new();
+    assert!(decode_module(&bs, &mut t).unwrap().certificate.is_none());
+
+    // ... and the certified image is genuinely distinguishable.
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &ds).unwrap();
+    let mut t = Terms::new();
+    let rows = decode_module(&bs, &mut t).unwrap().certificate.unwrap();
+    assert_eq!(rows.rows(), a_provenance().certificate.unwrap().as_slice());
+}
+
+#[test]
+fn the_cheap_probe_never_reaches_the_certificate() {
+    // `read_probe` does not verify checksums, so anything it returns is fit
+    // only for a conservative *stale* answer.  If it could see the certificate,
+    // a corrupt file could manufacture an accept.  This pins the API shape that
+    // makes that impossible: `Probe` has no certificate field, and the only way
+    // to a `CertificateRecord` is `decode_module`.
+    let bs = a_corruptible_image();
+    let probe = read_probe(&bs).unwrap();
+    assert_eq!(probe.options_hash, a_provenance().options_hash);
+    assert_eq!(probe.imported_modules, a_provenance().imported_modules);
+    // The type has no `certificate` field at all; if one is ever added, this
+    // destructuring stops compiling, which is the point.
+    let Probe {
+        header: _,
+        module: _,
+        options_hash: _,
+        imported_modules: _,
+        unresolved: _,
+    } = probe;
+}
+
+#[test]
+fn an_image_from_a_different_shape_hash_is_refused() {
+    // The belt to `FORMAT_ID`'s braces: a build that added a `Defn` constructor
+    // and forgot to bump the version still writes a different `SHAPE_HASH`, so
+    // its images are refused rather than read with the codes shifted by one.
+    let bs = a_corruptible_image();
+    let at = shape_hash_offset(&bs);
+    let mut edited = bs.clone();
+    edited[at..at + 8].copy_from_slice(&(SHAPE_HASH ^ 1).to_le_bytes());
+    let mut t = Terms::new();
+    match decode_module(&edited, &mut t) {
+        // The shape hash is checked *before* the checksum table, and that order
+        // is the right one: the shape hash says whether the checksum table
+        // means what this build thinks it means.
+        Err(Error::ShapeMismatch { .. }) => {}
+        Err(e) => panic!("expected a shape mismatch, got {e:?}"),
+        Ok(_) => panic!("an image with a foreign shape hash decoded"),
+    }
+    // The cheap probe refuses it too, so a staleness check cannot be fooled
+    // into reading a foreign generation's options.
+    assert!(matches!(
+        read_probe(&edited),
+        Err(Error::ShapeMismatch { .. })
+    ));
+}
+
+#[test]
+fn a_tree_deeper_than_the_limit_is_refused_before_anything_has_to_drop_it() {
+    // The decoders in `super::trees` are iterative, so a deep tree does not
+    // overflow the stack *while it is being decoded*.  It overflows afterwards,
+    // when the value is released, because `CompiledClauses` and `Pattern` are
+    // boxed recursive types with the compiler's **derived** drop glue.  A file
+    // that decodes successfully and then kills the process on the way out is
+    // not an acceptable outcome, so the depth is bounded.
+    //
+    // The image is built by hand rather than by encoding a deep tree, because
+    // building one in memory would hit the same derived `Drop` on the way out
+    // of this test.
+    let bs = a_corruptible_image();
+    let deep = reseal(&bs, |k, body| {
+        if k == SectionKind::COMPILED_CLAUSES {
+            let mut w = bytes::Writer::new();
+            w.uvar(1); // one tree
+            // `MAX_DEPTH + 2` nested `Case`s, each with exactly one
+            // constructor branch, then a `Fail` leaf.
+            for _ in 0..(super::trees::MAX_DEPTH + 2) {
+                w.u8(0); // CC_CASE
+                tables::enc_arg_info(&mut w, &default_arg_info());
+                w.uvar(0); // the argument index
+                w.bool(false); // proj_patterns
+                w.bool(false); // lazy_match
+                w.opt(None::<bool>, bytes::Writer::bool); // fall_through
+                w.uvar(1); // one constructor branch
+                w.uvar(0); // its qname index
+                w.uvar(0); // its arity
+                w.bool(false); // no eta branch
+                w.uvar(0); // no literal branches
+                w.bool(false); // no catch-all
+            }
+            w.u8(2); // CC_FAIL
+            w.uvar(0); // no bound variables
+            *body = w.into_vec();
+        }
+    });
+    let mut t = Terms::new();
+    assert!(
+        matches!(decode_module(&deep, &mut t), Err(Error::TooDeep { .. })),
+        "a tree past the depth limit was decoded"
+    );
+
+    // And the limit is not so tight that anything real trips it: the fixture,
+    // which has a real case tree and a nested pattern in it, still decodes.
+    let mut t = Terms::new();
+    assert!(decode_module(&bs, &mut t).is_ok());
 }

@@ -96,7 +96,24 @@ fn cold(source: &Path, out: &Path) {
     let (st, checked) = imports::check_decls(&info.decls);
     let t_check = t0.elapsed();
 
-    let written = match imports::write_interface(out, &st, &info.module_name(), &code, &[]) {
+    // A stand-in certificate: this example is a *measurement* harness, not the
+    // binary, and it deliberately does not run the post-pass audit.  The image
+    // it writes is therefore not one `ragda` would accept on a warm run — it
+    // records a certificate that no `Ledger::certify` issued — which is why
+    // this file lives in `examples/` and not on the load path.
+    let rows = [format!("bench_interface: {} declaration(s)", info.decls.len())];
+    let defs: Vec<&agda_tc::monad::state::Definition> = st.definitions().collect();
+    let module = info.module_name();
+    let writing = imports::Writing {
+        module: &module,
+        source: &code,
+        imported: &[],
+        unresolved: &[],
+        options_hash: 0,
+        certificate: Some(&rows),
+        defs: &defs,
+    };
+    let written = match imports::write_interface(out, &st, &writing) {
         Ok(w) => w,
         Err(e) => {
             eprintln!("write failed: {e}");

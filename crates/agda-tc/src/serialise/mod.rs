@@ -85,12 +85,65 @@ pub mod prefix;
 pub mod section;
 pub mod strings;
 pub mod tables;
+pub mod trees;
 
 #[cfg(test)]
 mod tests;
 
+/* -------------------------------------------------------------------------- */
+/* Where a CCId's tree comes from                                             */
+/* -------------------------------------------------------------------------- */
+
+/// Where [`encode_module`] finds the compiled case tree a `CCId` names.
+///
+/// `Signature`'s `cc` arena is not reachable from [`Terms`] — it belongs to the
+/// signature, not to the term arena — so the encoder cannot resolve a `CCId`
+/// by itself.  A trait rather than an extra `&TCState` parameter because the
+/// tests build a `Terms` with no signature behind it at all, and because the
+/// *only* thing the encoder needs is this one lookup.
+///
+/// # The refusal is the point
+///
+/// [`CcSource::require`] is an error and not an `Option`.  A definition whose
+/// `funCompiled` was written as `None` because the source could not find it
+/// reduces differently on the next run — it falls back to the clause list,
+/// which may have been compiled away — and that is a wrong accept manufactured
+/// by the encoder.  The standing rule is that nothing is written which cannot
+/// be read back.
+pub trait CcSource {
+    /// The tree, if this source has one.
+    fn cc_tree(&self, id: crate::monad::state::CCId) -> Option<std::rc::Rc<CompiledClauses>>;
+
+    /// The tree, or [`Error::Unsupported`] naming the field that wanted it.
+    fn require(
+        &self,
+        id: crate::monad::state::CCId,
+        what: &'static str,
+    ) -> Result<std::rc::Rc<CompiledClauses>> {
+        self.cc_tree(id).ok_or(Error::Unsupported { what })
+    }
+}
+
+/// A source with no case trees at all.
+///
+/// Every `CCId` is [`Error::Unsupported`], which is exactly the behaviour the
+/// format had before case trees were encodable, and exactly what a caller that
+/// has a `Terms` and no `Signature` should get.
+impl CcSource for () {
+    fn cc_tree(&self, _: crate::monad::state::CCId) -> Option<std::rc::Rc<CompiledClauses>> {
+        None
+    }
+}
+
+impl CcSource for crate::monad::state::TCState {
+    fn cc_tree(&self, id: crate::monad::state::CCId) -> Option<std::rc::Rc<CompiledClauses>> {
+        self.cc_tree(id)
+    }
+}
+
 use crate::monad::base::ModuleId;
-use crate::monad::state::{Definition, NodeRange};
+use crate::compiled_clause::CompiledClauses;
+use crate::monad::state::{Definition, Defn, NodeRange};
 use crate::syntax_internal::{
     Abs, ArgInfoId, ConHeadId, DomId, Elim, LevelId, LitId, PlusLevel, QNameId, SortId, TermId,
     Terms, Tier, Type,
@@ -122,7 +175,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -144,6 +197,13 @@ pub const SHAPE_STRING: &str = concat!(
     "ClauseRecursive=3;IsAbstract=2;IsOpaque=2;IsForced=2;EtaEquality=2;",
     "Blocker=5;Language=3;Catchall=2;ExpandedEllipsis=2;Modality=4;",
     "ranges=dropped;binding-site=dropped;notation=refused;",
+    // Added in FORMAT_VERSION 2 and extended in 3.  The OPTIONS section
+    // carries the option
+    // fingerprint, the imported-module hashes and the certificate; naming it
+    // here means an image written before it existed fails the shape check
+    // instead of being read with the section merely absent, which would read
+    // as "no certificate" on a file that in fact predates the concept.
+    "provenance=options_hash+imports+unresolved+certificate;",
 );
 
 /// [`SHAPE_STRING`], hashed.
@@ -221,6 +281,16 @@ pub enum Error {
     /// The datum has no representation in this version of the format, and
     /// dropping it would change what the next run accepts.
     Unsupported { what: &'static str },
+    /// A boxed recursive tree nested deeper than [`trees::MAX_DEPTH`].
+    ///
+    /// Raised at *both* ends, and both are load-bearing.  At decode time it is
+    /// a memory-safety guard: `CompiledClauses` and `Pattern` are boxed
+    /// recursive types with the compiler's **derived** drop glue, so a tree a
+    /// corrupt file made a hundred thousand deep overflows the stack when the
+    /// decoded value is released — after the decoder itself, which is
+    /// iterative, has returned successfully.  At encode time it keeps the
+    /// invariant that nothing is written which cannot be read back.
+    TooDeep { what: &'static str, depth: usize },
     /// The container — prefix, section directory, string table, arena
     /// records — rejected the file.  See [`base::Error`].
     Container(base::Error),
@@ -292,6 +362,11 @@ impl std::fmt::Display for Error {
             Error::Unsupported { what } => {
                 write!(f, "the interface format cannot represent {what} yet")
             }
+            Error::TooDeep { what, depth } => write!(
+                f,
+                "{what} nests {depth} deep, over the limit of {}",
+                trees::MAX_DEPTH
+            ),
             Error::Container(e) => write!(f, "{e}"),
         }
     }
@@ -347,6 +422,165 @@ pub struct Header {
     pub source_hash: Hash,
     /// `iFullHash`: the hash of its whole dependency cone.
     pub full_hash: Hash,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Provenance: what makes an image *this* build's, and what it certifies      */
+/* -------------------------------------------------------------------------- */
+
+/// Everything an image records about the world outside the byte format.
+///
+/// [`SectionKind::OPTIONS`]'s doc says it is "read on *every* load, before
+/// anything else, because `recheckBecausePragmaOptionsChanged` can invalidate
+/// the interface", and this is what it holds.  The imported-module hashes ride
+/// in the same section rather than in `HEADER` because staleness needs the two
+/// together and wants exactly one section read to decide.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream stores `iDefaultPragmaOptions`, `iFilePragmaOptions` and
+/// `iOptionsUsed` as whole `PragmaOptions` records and compares them with
+/// `blankOut used /= blankOut current`.  We store a **64-bit fingerprint** of
+/// the same blanked record instead.  What is preserved is the decision: a
+/// fingerprint mismatch is exactly an option-set mismatch, up to a 2^-64
+/// collision.  What is gained is layering — `agda-tc` cannot see
+/// `PragmaOptions`, which lives in `agda-driver`, and a container that had to
+/// would invert the crate dependency.  The fingerprint is opaque here on
+/// purpose; [`crate::serialise`] never interprets it, it only compares.
+///
+/// What is *lost* is the ability to say **which** option differs in the
+/// `-v import.iface:5` message.  That is a diagnostic, not a decision.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Provenance {
+    /// A fingerprint of the option set, the dialect and the binary the module
+    /// was checked under.  Two images agree iff the fingerprints do.
+    pub options_hash: u64,
+    /// `iImportedModules`: the dotted name of every module in the direct
+    /// import list, with the full hash recorded for it at write time.
+    pub imported_modules: Vec<(String, Hash)>,
+    /// Modules the writing run looked for and **did not find**.
+    ///
+    /// Upstream has no counterpart because upstream aborts: a module it cannot
+    /// resolve is a hard error and no interface is written.  This build
+    /// compensates for one such failure rather than aborting —
+    /// `importPrimitives` probes for `Agda.Primitive` on every file and
+    /// synthesises the sorts when it is absent — so an interface can be
+    /// written for a module that was checked against a *synthesised*
+    /// `Agda.Primitive`.  Such a module is not the same module as one checked
+    /// against the real one, and nothing else in this record can say so: a
+    /// module that never loaded has no hash to record.
+    ///
+    /// So the names are recorded, and a reader checks that each of them still
+    /// fails to resolve.  Cheap — no file is read, only looked for — and it
+    /// closes the case where the real `Agda.Primitive` appears on the include
+    /// path between two runs.
+    pub unresolved: Vec<String>,
+    /// The audit rows recorded at the moment the writer certified this module.
+    ///
+    /// `None` means the writer could **not** certify it.  There is no third
+    /// state: a certificate is either what the check produced or absent, and
+    /// a reader that finds `None` must re-check.
+    pub certificate: Option<Vec<String>>,
+}
+
+/// Evidence that a *validated* image recorded a certificate.
+///
+/// The field is private and there is no public constructor, no `Default` and
+/// no way to build one from a `Vec<String>`: the only source of a
+/// `CertificateRecord` is [`decode_module`], and [`decode_module`] produces one
+/// only after [`prefix::FORMAT_ID`], [`SHAPE_HASH`] and **every section
+/// checksum** have been checked.
+///
+/// That is the whole point.  `agda-cli`'s `Verdict::Checked` carries an
+/// `audit::Certificate` whose sole constructor is `Ledger::certify`; loading a
+/// module from an interface must not manufacture one.  Handing it a
+/// `CertificateRecord` instead means the certificate it produces is a *replay*
+/// of one that was really issued, by a binary with this fingerprint, over
+/// bytes that hash to what the writer said they would.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct CertificateRecord {
+    rows: Vec<String>,
+}
+
+impl CertificateRecord {
+    /// The audit rows as the writer recorded them.
+    #[must_use]
+    pub fn rows(&self) -> &[String] {
+        &self.rows
+    }
+}
+
+/// The cheap staleness probe: prefix plus the `HEADER` and `OPTIONS` sections,
+/// relocating nothing and reading no arena.
+///
+/// **The certificate is deliberately not here.**  This function does not
+/// verify section checksums — it is the 167-times-per-warm-run path and
+/// verifying them would mean hashing the whole file — so what it returns is
+/// only fit for a *conservative* decision.  A corrupt `OPTIONS` yields a wrong
+/// fingerprint, which reads as stale, which re-checks.  A corrupt certificate
+/// would read as an accept, so the certificate is reachable only through
+/// [`decode_module`], which checks every section first.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Probe {
+    pub header: Header,
+    pub module: ModuleName,
+    pub options_hash: u64,
+    pub imported_modules: Vec<(String, Hash)>,
+    pub unresolved: Vec<String>,
+}
+
+/// Read the prefix, the header and the options section without verifying the
+/// body.  See [`Probe`] for why that is enough, and for what it is not enough
+/// for.
+pub fn read_probe(bs: &[u8]) -> Result<Probe> {
+    let img = Image::parse(bs)?;
+    let (shape_hash, module, _sums) = read_header_section(&img)?;
+    let p = read_options_section(&img)?;
+    Ok(Probe {
+        header: Header {
+            format_version: FORMAT_VERSION,
+            shape_hash,
+            source_hash: img.prefix().source_hash,
+            full_hash: img.prefix().full_hash,
+        },
+        module,
+        options_hash: p.options_hash,
+        imported_modules: p.imported_modules,
+        unresolved: p.unresolved,
+    })
+}
+
+/// The `OPTIONS` section: fingerprint, imported modules, certificate.
+fn read_options_section(img: &Image<'_>) -> Result<Provenance> {
+    let mut r = Reader::new(img.require(SectionKind::OPTIONS)?, "OPTIONS");
+    let options_hash = r.u64()?;
+    let imported_modules = r.seq(|r| {
+        let name = r.str()?.to_owned();
+        Ok((name, r.u64()?))
+    })?;
+    let unresolved = r.seq(|r| Ok(r.str()?.to_owned()))?;
+    let certificate = r.opt(|r| r.seq(|r| Ok(r.str()?.to_owned())))?;
+    r.finish()?;
+    Ok(Provenance {
+        options_hash,
+        imported_modules,
+        unresolved,
+        certificate,
+    })
+}
+
+fn write_options_section(p: &Provenance) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.u64(p.options_hash);
+    w.seq(p.imported_modules.iter(), |w, (name, h)| {
+        w.str(name);
+        w.u64(*h);
+    });
+    w.seq(p.unresolved.iter(), |w, n| w.str(n));
+    w.opt(p.certificate.as_ref(), |w, rows| {
+        w.seq(rows.iter(), |w, row| w.str(row));
+    });
+    w.into_vec()
 }
 
 /// Read and validate the prefix and the header section, relocating nothing.
@@ -446,21 +680,30 @@ impl Sections {
 /// (`agda_driver::interaction::serialise::invalidation`).
 pub fn encode_module(
     t: &Terms,
+    cc: &dyn CcSource,
     module: &ModuleName,
     prefix: &InterfacePrefix,
+    provenance: &Provenance,
     defs: &[&Definition],
 ) -> Result<Vec<u8>> {
     let roots: Vec<Vec<graph::Ref>> = defs
         .iter()
-        .map(|d| defs::roots(d))
+        .map(|d| defs::roots(d, cc))
         .collect::<Result<Vec<_>>>()?;
     let mut g = Graph::build(t, &roots)?;
 
     // The payloads, which may still extend the local tables.
+    let mut ccs = defs::CcTable::default();
     let mut payloads: Vec<Vec<u8>> = Vec::new();
     for d in defs {
         let mut w = Writer::new();
-        defs::Enc { g: &mut g }.definition(&mut w, d)?;
+        defs::Enc {
+            g: &mut g,
+            t,
+            ccs: &mut ccs,
+            cc,
+        }
+        .definition(&mut w, d)?;
         payloads.push(w.into_vec());
     }
 
@@ -471,9 +714,31 @@ pub fn encode_module(
 
     let mut secs = Sections::default();
 
-    // CONHEADS, first of the tables to be *written*, because a `ConHead`
-    // refers to names by id and so may still extend the name table.  Nothing
-    // it writes extends any other table, so one pass reaches the fixed point.
+    // OPTIONS: the fingerprint, the import hashes and the certificate.  First,
+    // because it is what a staleness probe reads and what a reader must be
+    // able to reject on before it has looked at a single term.
+    secs.push(SectionKind::OPTIONS, write_options_section(provenance));
+
+    // COMPILED_CLAUSES, before any table section, because encoding a case tree
+    // extends four of them: the constructor keys, the projection names, the
+    // literal keys and the bound-variable names.  Writing it after `CONHEADS`
+    // would silently drop whatever it added.
+    let trees = std::mem::take(&mut ccs.trees);
+    let body = {
+        let mut e = defs::Enc {
+            g: &mut g,
+            t,
+            ccs: &mut ccs,
+            cc,
+        };
+        trees::enc_cc_section(&mut e, &trees)?
+    };
+    secs.push(SectionKind::COMPILED_CLAUSES, body);
+
+    // CONHEADS, first of the *table* sections to be written, because a
+    // `ConHead` refers to names by id and so may still extend the name table.
+    // Nothing it writes extends any other table, so one pass reaches the fixed
+    // point.
     let mut w = Writer::new();
     w.uvar(g.con_heads.items.len() as u64);
     let con_heads = g.con_heads.items.clone();
@@ -483,6 +748,18 @@ pub fn encode_module(
         tables::enc_con_head(&mut w, &ch, |q| qs.intern(q));
     }
     secs.push(SectionKind::ARENA_CON_HEADS, w.into_vec());
+
+    // PATTERN_INFOS, before STRINGS, because a `PatternInfo` is a `PatOrigin`
+    // and a list of as-names and every one of those is a symbol.
+    let mut w = Writer::new();
+    w.uvar(g.pattern_infos.items.len() as u64);
+    let pattern_infos = g.pattern_infos.items.clone();
+    for p in &pattern_infos {
+        let info = t.pattern_info(*p).clone();
+        let syms = &mut g.syms;
+        tables::enc_pattern_info(&mut w, &info, |s| syms.intern(s));
+    }
+    secs.push(SectionKind::ARENA_PATTERN_INFOS, w.into_vec());
 
     // STRINGS: the symbol table, in the container's own offset-array form, so
     // that a lookup is one bounds check and no per-entry length header.
@@ -644,7 +921,28 @@ pub fn encode_module(
 pub struct Decoded {
     pub header: Header,
     pub module: ModuleName,
+    /// The option fingerprint and the imported-module hashes, read from a
+    /// section whose checksum has been verified.
+    pub options_hash: u64,
+    pub imported_modules: Vec<(String, Hash)>,
+    /// Modules the writing run looked for and did not find; see
+    /// [`Provenance::unresolved`].
+    pub unresolved: Vec<String>,
+    /// What the writer certified, if anything.  `None` is not an error and is
+    /// not a licence: it means the module was not certified when this image
+    /// was written, and a caller that wants a verdict must re-check.
+    pub certificate: Option<CertificateRecord>,
+    /// The definitions, **with image-local `CCId`s**.
+    ///
+    /// A `Definition`'s `funCompiled`/`primCompiled` is a position in
+    /// [`Decoded::compiled_clauses`], not a slot in any live `Signature`'s
+    /// `cc` arena.  [`Decoded::install_into`] is what turns one into the
+    /// other, and it is the only sound way to get these definitions into a
+    /// `TCState`: pushing them straight through `add_definition` would leave
+    /// every function pointing at whatever tree already occupied that slot.
     pub defs: Vec<Definition>,
+    /// The compiled case trees, in image order.
+    pub compiled_clauses: Vec<CompiledClauses>,
     /// The shared region, then one per definition, in image coordinates.
     pub shared: Region,
     pub regions: Vec<Region>,
@@ -661,6 +959,57 @@ impl Decoded {
     /// phase-2 work calls.  The range is the definition's *private* node
     /// range; relocating it also needs the shared region, which is
     /// `regions[0]` of the image.
+    /// Put a decoded image's definitions into a signature, translating the
+    /// image-local `CCId`s as it goes.
+    ///
+    /// This is the *only* sound way to install them, and the reason is the
+    /// note on [`Decoded::defs`]: a definition arrives holding a position in
+    /// [`Decoded::compiled_clauses`], and a position is not a slot.  Pushing
+    /// the definitions straight through `TCState::add_definition` would leave
+    /// every function's `funCompiled` pointing at whatever tree the signature
+    /// already had at that index — a *different* case tree, silently, which is
+    /// a wrong answer at reduction time and therefore a wrong accept.
+    ///
+    /// The trees go in first so that every `CCId` handed out is already live.
+    /// Returns the number of definitions installed.
+    ///
+    /// `Result`, and not `usize`, because the alternative to an error is a
+    /// guess. `Dec::cc_ref` bounds-checks every index against the tree list, so
+    /// an out-of-range one should be unreachable — but "should be" is how a
+    /// dropped case tree gets written as a `None`, and that is the failure this
+    /// whole function exists to prevent. It refuses instead.
+    pub fn install_into(
+        self,
+        st: &mut crate::monad::state::TCState,
+    ) -> Result<usize> {
+        use crate::monad::state::CCId;
+        let live: Vec<CCId> = self
+            .compiled_clauses
+            .into_iter()
+            .map(|t| st.add_cc(t))
+            .collect();
+        let remap = |id: &mut Option<CCId>| -> Result<()> {
+            if let Some(CCId(i)) = *id {
+                *id = Some(live.get(i as usize).copied().ok_or(Error::BadIndex {
+                    what: "compiled clauses",
+                    i,
+                })?);
+            }
+            Ok(())
+        };
+        let n = self.defs.len();
+        for mut d in self.defs {
+            match &mut d.the_def {
+                Defn::Function(f) => remap(&mut f.compiled)?,
+                Defn::Primitive(p) => remap(&mut p.compiled)?,
+                _ => {}
+            }
+            st.add_definition(d);
+        }
+        Ok(n)
+    }
+
+    /// The `DefSlot::Undecoded` records §1.10 wants a `Signature` to hold.
     #[must_use]
     pub fn undecoded_slots(&self, module: ModuleId) -> Vec<crate::monad::state::DefSlot> {
         self.regions
@@ -686,6 +1035,10 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     let img = Image::parse(bs)?;
     let (shape_hash, module, sums) = read_header_section(&img)?;
     check_checksums(&img, &sums)?;
+    // Only now — after every section body has been hashed against the table —
+    // is it sound to read the certificate.  `read_probe` deliberately does not
+    // get here.
+    let provenance = read_options_section(&img)?;
     let header = Header {
         format_version: FORMAT_VERSION,
         shape_hash,
@@ -759,6 +1112,23 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
                 .ok_or(Error::BadIndex { what: "qname", i })
         })?;
         con_heads.push(t.intern_con_head(c));
+    }
+    r.finish()?;
+
+    // `PatternInfo` is re-interned through `Terms::intern_pattern_info`, which
+    // is what makes a pattern decoded into the arena it came from carry the
+    // *same* `PatternInfoId`s rather than merely equal ones.
+    let mut r = sec(SectionKind::ARENA_PATTERN_INFOS)?;
+    let n = r.seq_len()?;
+    let mut pattern_infos: Vec<crate::syntax_internal::PatternInfoId> = Vec::new();
+    pattern_infos.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
+    for _ in 0..n {
+        let p = tables::dec_pattern_info(&mut r, |i| {
+            syms.get(i as usize)
+                .copied()
+                .ok_or(Error::BadIndex { what: "symbol", i })
+        })?;
+        pattern_infos.push(t.intern_pattern_info(p));
     }
     r.finish()?;
 
@@ -889,13 +1259,26 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     }
     r.finish()?;
     let blob = img.require(SectionKind::DEFINITION_BLOB)?;
+
+    // The case trees, before the definitions, because a definition's payload
+    // refers to one by position and the position has to be bounds-checkable
+    // when it is read.
+    let cc_body = img.require(SectionKind::COMPILED_CLAUSES)?;
+    let n_ccs = {
+        let mut r = Reader::new(cc_body, "COMPILED_CLAUSES");
+        r.seq_len()?
+    };
     let dec = defs::Dec {
         nodes: &nodes,
         doms: &doms,
         qnames: &qnames,
         con_heads: &con_heads,
         syms: &syms,
+        lits: &lits,
+        pattern_infos: &pattern_infos,
+        n_ccs,
     };
+    let compiled_clauses = trees::dec_cc_section(&dec, cc_body)?;
     let mut out = Vec::new();
     out.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
     for (off, len) in index {
@@ -915,7 +1298,12 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     Ok(Decoded {
         header,
         module,
+        options_hash: provenance.options_hash,
+        imported_modules: provenance.imported_modules,
+        unresolved: provenance.unresolved,
+        certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
         defs: out,
+        compiled_clauses,
         shared: *shared,
         regions: regions.to_vec(),
         nodes,

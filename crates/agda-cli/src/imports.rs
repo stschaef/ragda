@@ -109,6 +109,15 @@ pub struct Imported {
     pub name: String,
     /// `TopLevelInfo::decls` from this module's own scope check.
     pub decls: Vec<a::Declaration>,
+    /// `hashText` of this module's own source, exactly as read.
+    ///
+    /// Recorded here rather than recomputed later because this is the only
+    /// place that knows *which file* the name resolved to: re-deriving it
+    /// would mean re-running [`FileImports::find`] against an include path
+    /// that may since have changed, which is the mistake this field exists to
+    /// make impossible.  `crate::iface` folds these into the image's
+    /// `iFullHash`.
+    pub source_hash: u64,
 }
 
 /// A resolver that looks modules up on a fixed list of directories.
@@ -192,12 +201,33 @@ impl FileImports {
         std::mem::take(&mut self.imported)
     }
 
+    /// The file a dotted module name would live in, if any root has it.
+    ///
+    /// The name-based half of [`find`](Self::find), split out for
+    /// `crate::iface`: deciding whether a cached interface is still current
+    /// means re-resolving every module in the recorded cone **by name**, on
+    /// the include path in force *now*.  Resolving by the recorded *path*
+    /// instead would be the one wrong answer here — a changed `-i` order can
+    /// make the same name resolve to a different file, and a path-keyed check
+    /// would hash the old file, find it unchanged, and accept.
+    ///
+    /// Module name components cannot contain `.`, so splitting the dotted name
+    /// is the inverse of the `to_string` that produced it.
+    pub fn locate_dotted(&self, dotted: &str) -> Option<PathBuf> {
+        let parts: Vec<String> = dotted.split('.').map(ToOwned::to_owned).collect();
+        self.locate_parts(&parts)
+    }
+
     /// The file `x` would live in, if any root has it.
     fn find(&self, x: &CQName) -> Option<PathBuf> {
         let parts: Vec<String> = x.qname_parts().iter().map(ToString::to_string).collect();
+        self.locate_parts(&parts)
+    }
+
+    fn locate_parts(&self, parts: &[String]) -> Option<PathBuf> {
         for root in &self.roots {
             let mut stem = root.clone();
-            for p in &parts {
+            for p in parts {
                 stem.push(p);
             }
             for ext in crate::pipeline::SUPPORTED_EXTENSIONS {
@@ -280,6 +310,7 @@ impl FileImports {
         self.imported.push(Imported {
             name: x.to_string(),
             decls: info.decls,
+            source_hash: agda_utils::hash::hash_text(&text),
         });
         Ok(ImportedScope { name, modules })
     }

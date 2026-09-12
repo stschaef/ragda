@@ -575,6 +575,10 @@ pub struct Graph {
     pub lits: Table<LitId>,
     pub arg_infos: Table<ArgInfoId>,
     pub syms: Table<Symbol>,
+    /// `PatternInfo` handles, interned by *value* into the image: a
+    /// `PatternInfoId` means nothing outside the `Terms` that issued it, so
+    /// the image stores the record and the decoder re-interns it.
+    pub pattern_infos: Table<crate::syntax_internal::PatternInfoId>,
 }
 
 impl Graph {

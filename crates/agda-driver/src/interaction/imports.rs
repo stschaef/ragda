@@ -100,15 +100,28 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// component is what keeps two Agda versions' interfaces apart; ours is the
 /// container's [`prefix::FORMAT_ID`], so a format change moves the whole
 /// directory rather than making every file individually stale.
+/// # Two source files can be called the same thing
+///
+/// The name under the build root is `<stem>-<hash of the absolute source
+/// path>.agdai`, not `<stem>.agdai`.  With the default build root — `_build`
+/// beside the source — the directory already separates them, but the root is
+/// configurable (`$RAGDA_IFACE_DIR`, for a benchmark that must not write into
+/// a reference checkout) and then every `Nat.agda` in a corpus lands on the
+/// same name.  That is not a wrong accept, because the source hash is checked
+/// and would not match, but it is a cache that thrashes to zero on exactly the
+/// workload it exists for.
 #[must_use]
 pub fn interface_path(build_root: Option<&Path>, source: &Path) -> PathBuf {
     let file = source.with_extension("agdai");
     match build_root {
         None => file,
         Some(root) => {
-            let name = file.file_name().unwrap_or_default();
+            let stem = source
+                .file_stem()
+                .map_or_else(|| "iface".to_owned(), |s| s.to_string_lossy().into_owned());
+            let key = hash::hash_text(&source.to_string_lossy());
             root.join(format!("ragda-{:x}", prefix::FORMAT_ID))
-                .join(name)
+                .join(format!("{stem}-{key:016x}.agdai"))
         }
     }
 }
@@ -184,24 +197,58 @@ pub struct Written {
     pub full_hash: Hash,
 }
 
-/// `writeInterface`: encode the signature and put it at `path`, atomically.
+/// Everything `writeInterface` needs that is not the file system.
 ///
-/// `imported` is `iImportedModules`' hashes, in `Set.toAscList` order — the
-/// order matters, because [`hash::full_hash`] is an ordered fold, which is
-/// what makes a permuted import list a different cone.
-pub fn write_interface(
-    path: &Path,
-    st: &TCState,
-    module: &ModuleName,
-    source: &str,
-    imported: &[Hash],
-) -> Result<Written> {
-    let source_hash = hash::hash_text(source);
-    let full_hash = hash::full_hash(source_hash, imported.iter().copied());
+/// A struct rather than seven positional parameters, and the fields are
+/// deliberately all required: an interface is only as trustworthy as the facts
+/// recorded beside it, and a defaulted `options_hash` or a defaulted
+/// `certificate` is exactly the wrong default.
+pub struct Writing<'a> {
+    pub module: &'a ModuleName,
+    /// The module's own source text, hashed into `iSourceHash`.
+    pub source: &'a str,
+    /// `iImportedModules`: the dotted name and source hash of every module in
+    /// the resolved cone, in resolution order.  The order matters, because
+    /// [`hash::full_hash`] is an ordered fold, which is what makes a permuted
+    /// import list a different cone.
+    pub imported: &'a [(String, Hash)],
+    /// Modules the writing run looked for and did not find; see
+    /// [`agda_tc::serialise::Provenance::unresolved`].
+    pub unresolved: &'a [String],
+    /// A fingerprint of the option set, the dialect and the binary; see
+    /// [`agda_tc::serialise::Provenance`].
+    pub options_hash: u64,
+    /// The audit rows the caller's certificate carries.
+    ///
+    /// `None` is allowed and writes an image that records "not certified".
+    /// Nothing here checks it, because nothing here is entitled to an opinion
+    /// about what a certificate is; what matters is that the reader cannot
+    /// turn a `None` into an accept.
+    pub certificate: Option<&'a [String]>,
+    /// The definitions to write.
+    ///
+    /// Given explicitly rather than taken from `st.definitions()` because a
+    /// `TCState` that checked a cone holds the *cone's* definitions too, and
+    /// an interface for module `M` that silently contained `M`'s imports would
+    /// be both larger than it claims and wrong about whose certificate covers
+    /// it.
+    pub defs: &'a [&'a agda_tc::monad::state::Definition],
+}
+
+/// `writeInterface`: encode the signature and put it at `path`, atomically.
+pub fn write_interface(path: &Path, st: &TCState, w: &Writing<'_>) -> Result<Written> {
+    let source_hash = hash::hash_text(w.source);
+    let full_hash = hash::full_hash(source_hash, w.imported.iter().map(|(_, h)| *h));
     let prefix = InterfacePrefix::new(source_hash, full_hash);
 
-    let defs: Vec<&agda_tc::monad::state::Definition> = st.definitions().collect();
-    let bytes = serialise::encode_module(&st.terms, module, &prefix, &defs)?;
+    let provenance = serialise::Provenance {
+        options_hash: w.options_hash,
+        imported_modules: w.imported.to_vec(),
+        unresolved: w.unresolved.to_vec(),
+        certificate: w.certificate.map(<[String]>::to_vec),
+    };
+    let defs = w.defs;
+    let bytes = serialise::encode_module(&st.terms, st, w.module, &prefix, &provenance, defs)?;
 
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
@@ -242,6 +289,20 @@ pub fn probe(path: &Path) -> io::Result<Option<(Hash, Hash)>> {
     }
 }
 
+/// The staleness probe that reads the `HEADER` and `OPTIONS` sections.
+///
+/// Between [`probe`], which reads sixteen bytes and cannot see the option
+/// fingerprint, and [`read_interface`], which relocates the whole arena.  This
+/// is what decides whether the expensive one is worth doing.
+///
+/// **It does not verify section checksums** — see
+/// [`agda_tc::serialise::Probe`] — so what it returns is fit only for a
+/// conservative *stale / maybe-fresh* answer.  The certificate is not on it.
+pub fn probe_provenance(path: &Path) -> Result<serialise::Probe> {
+    let bytes = std::fs::read(path)?;
+    Ok(serialise::read_probe(&bytes)?)
+}
+
 /// `readInterface`: the whole image, relocated into `t`.
 ///
 /// This is §1.10's phase 1.  Phase 2 — relocate one definition on first demand
@@ -255,14 +316,20 @@ pub fn read_interface(path: &Path, t: &mut Terms) -> Result<Decoded> {
 /// Put a decoded image's definitions into a signature.
 ///
 /// Every definition is installed decoded, because phase 1 relocated all of
-/// them.  The `Decoded` is returned unchanged so the caller can still reach
-/// the region table, which is what a phase-2 implementation needs.
-pub fn install(st: &mut TCState, decoded: Decoded) -> usize {
-    let n = decoded.defs.len();
-    for d in decoded.defs {
-        st.add_definition(d);
-    }
-    n
+/// them.
+///
+/// # Why this is one line
+///
+/// It used to be the `for d in decoded.defs { st.add_definition(d) }` that it
+/// looks like, and that was wrong once case trees became serialisable: a
+/// decoded `Definition`'s `funCompiled` is a *position* in the image's tree
+/// list, not a slot in this signature's `cc` arena, so the loop pointed every
+/// function at whatever tree the signature already held at that index.  A
+/// different case tree, silently, is a wrong answer at reduction time.
+/// `Decoded::install_into` translates; this delegates so there is one
+/// installer and not two.
+pub fn install(st: &mut TCState, decoded: Decoded) -> Result<usize> {
+    Ok(decoded.install_into(st)?)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -279,6 +346,24 @@ mod tests {
         d
     }
 
+    const CERT: &[String] = &[];
+
+    fn a_writing<'a>(
+        module: &'a ModuleName,
+        source: &'a str,
+        imported: &'a [(String, Hash)],
+    ) -> Writing<'a> {
+        Writing {
+            module,
+            source,
+            imported,
+            unresolved: &[],
+            options_hash: 0xfeed_c0de,
+            certificate: Some(CERT),
+            defs: &[],
+        }
+    }
+
     #[test]
     fn the_interface_path_separates_format_generations() {
         // Two builds of different format generations must not read each
@@ -286,7 +371,14 @@ mod tests {
         // not to be in the same directory.
         let p = interface_path(Some(Path::new("/b")), Path::new("/src/M.agda"));
         assert!(p.to_string_lossy().contains(&format!("{:x}", prefix::FORMAT_ID)));
-        assert!(p.ends_with("M.agdai"));
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("M-") && name.ends_with(".agdai"), "{name}");
+        // Keyed by the whole source path, so two `M.agda`s do not collide
+        // under a shared build root.
+        assert_ne!(
+            p,
+            interface_path(Some(Path::new("/b")), Path::new("/other/M.agda"))
+        );
         // With no build root the interface sits beside the source, as upstream
         // does when there is no project root.
         assert_eq!(
@@ -303,7 +395,7 @@ mod tests {
         let path = dir.join("M.agdai");
         let st = TCState::new();
         let m = ModuleName::from_list(vec![]);
-        let w = write_interface(&path, &st, &m, "module M where\n", &[]).expect("write");
+        let w = write_interface(&path, &st, &a_writing(&m, "module M where\n", &[])).expect("write");
         assert!(w.bytes > 0);
         assert_eq!(w.definitions, 0);
 
@@ -330,12 +422,12 @@ mod tests {
         let b = dir.join("B.agdai");
         let st = TCState::new();
         let m = ModuleName::from_list(vec![]);
-        let wa = write_interface(&a, &st, &m, "module M where\n", &[7]).unwrap();
-        let wb = write_interface(&b, &st, &m, "module M where\n", &[8]).unwrap();
+        let wa = write_interface(&a, &st, &a_writing(&m, "module M where\n", &[("D".to_owned(), 7)])).unwrap();
+        let wb = write_interface(&b, &st, &a_writing(&m, "module M where\n", &[("D".to_owned(), 8)])).unwrap();
         assert_eq!(wa.source_hash, wb.source_hash, "the source did not change");
         assert_ne!(wa.full_hash, wb.full_hash, "an import change was invisible");
 
-        let wc = write_interface(&b, &st, &m, "module M where -- x\n", &[7]).unwrap();
+        let wc = write_interface(&b, &st, &a_writing(&m, "module M where -- x\n", &[("D".to_owned(), 7)])).unwrap();
         assert_ne!(wa.source_hash, wc.source_hash);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -346,7 +438,7 @@ mod tests {
         let path = dir.join("M.agdai");
         let st = TCState::new();
         let m = ModuleName::from_list(vec![]);
-        let w = write_interface(&path, &st, &m, "module M where\n", &[]).unwrap();
+        let w = write_interface(&path, &st, &a_writing(&m, "module M where\n", &[])).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         for cut in [0, 8, 16, 23, 31, w.bytes / 2, w.bytes - 1] {
             std::fs::write(&path, &bytes[..cut.min(bytes.len())]).unwrap();
