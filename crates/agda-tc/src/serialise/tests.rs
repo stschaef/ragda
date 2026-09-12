@@ -81,6 +81,23 @@ fn a_prefix() -> super::prefix::InterfacePrefix {
     super::prefix::InterfacePrefix::new(0xdead_beef, 0xfeed_face)
 }
 
+/// A provenance with a certificate, so that the round-trip tests exercise the
+/// arm a real writer uses.  `corrupt::*` builds the uncertified one where it
+/// wants it.
+fn a_provenance() -> super::Provenance {
+    super::Provenance {
+        options_hash: 0x0123_4567_89ab_cdef,
+        imported_modules: vec![
+            ("Agda.Primitive".to_owned(), 0x1111_2222_3333_4444),
+            ("Common.Level".to_owned(), 0x5555_6666_7777_8888),
+        ],
+        certificate: Some(vec![
+            "checkSolvedMetas: ran (a test fixture)".to_owned(),
+            "Rules.Positivity: vacuous (a test fixture)".to_owned(),
+        ]),
+    }
+}
+
 struct F {
     t: Terms,
     info: ArgInfoId,
@@ -141,7 +158,7 @@ fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
 }
 
 fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
-    super::encode_module(t, &a_module(), &a_prefix(), ds).expect("encode")
+    super::encode_module(t, &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1402,7 +1419,7 @@ fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
         opaque: IsOpaque::TransparentDef,
     }));
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
+        super::encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::NoInterner {
             table: "PatternInfo"
         })
@@ -1433,7 +1450,7 @@ fn a_compiled_case_tree_is_refused_rather_than_dropped() {
         opaque: IsOpaque::TransparentDef,
     }));
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
+        super::encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::Unsupported {
             what: "funCompiled"
         })
@@ -1469,7 +1486,7 @@ fn a_name_with_a_mixfix_notation_is_refused() {
     let ty = fx.set_ty(0);
     let d = axiom(&mut fx.t, qid, ty);
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &[&d]),
+        super::encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::Unsupported {
             what: "mixfix notation on a serialised name"
         })

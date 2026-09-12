@@ -122,7 +122,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -144,6 +144,12 @@ pub const SHAPE_STRING: &str = concat!(
     "ClauseRecursive=3;IsAbstract=2;IsOpaque=2;IsForced=2;EtaEquality=2;",
     "Blocker=5;Language=3;Catchall=2;ExpandedEllipsis=2;Modality=4;",
     "ranges=dropped;binding-site=dropped;notation=refused;",
+    // Added in FORMAT_VERSION 2.  The OPTIONS section carries the option
+    // fingerprint, the imported-module hashes and the certificate; naming it
+    // here means an image written before it existed fails the shape check
+    // instead of being read with the section merely absent, which would read
+    // as "no certificate" on a file that in fact predates the concept.
+    "provenance=options_hash+imports+certificate;",
 );
 
 /// [`SHAPE_STRING`], hashed.
@@ -349,6 +355,143 @@ pub struct Header {
     pub full_hash: Hash,
 }
 
+/* -------------------------------------------------------------------------- */
+/* Provenance: what makes an image *this* build's, and what it certifies      */
+/* -------------------------------------------------------------------------- */
+
+/// Everything an image records about the world outside the byte format.
+///
+/// [`SectionKind::OPTIONS`]'s doc says it is "read on *every* load, before
+/// anything else, because `recheckBecausePragmaOptionsChanged` can invalidate
+/// the interface", and this is what it holds.  The imported-module hashes ride
+/// in the same section rather than in `HEADER` because staleness needs the two
+/// together and wants exactly one section read to decide.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream stores `iDefaultPragmaOptions`, `iFilePragmaOptions` and
+/// `iOptionsUsed` as whole `PragmaOptions` records and compares them with
+/// `blankOut used /= blankOut current`.  We store a **64-bit fingerprint** of
+/// the same blanked record instead.  What is preserved is the decision: a
+/// fingerprint mismatch is exactly an option-set mismatch, up to a 2^-64
+/// collision.  What is gained is layering — `agda-tc` cannot see
+/// `PragmaOptions`, which lives in `agda-driver`, and a container that had to
+/// would invert the crate dependency.  The fingerprint is opaque here on
+/// purpose; [`crate::serialise`] never interprets it, it only compares.
+///
+/// What is *lost* is the ability to say **which** option differs in the
+/// `-v import.iface:5` message.  That is a diagnostic, not a decision.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Provenance {
+    /// A fingerprint of the option set, the dialect and the binary the module
+    /// was checked under.  Two images agree iff the fingerprints do.
+    pub options_hash: u64,
+    /// `iImportedModules`: the dotted name of every module in the direct
+    /// import list, with the full hash recorded for it at write time.
+    pub imported_modules: Vec<(String, Hash)>,
+    /// The audit rows recorded at the moment the writer certified this module.
+    ///
+    /// `None` means the writer could **not** certify it.  There is no third
+    /// state: a certificate is either what the check produced or absent, and
+    /// a reader that finds `None` must re-check.
+    pub certificate: Option<Vec<String>>,
+}
+
+/// Evidence that a *validated* image recorded a certificate.
+///
+/// The field is private and there is no public constructor, no `Default` and
+/// no way to build one from a `Vec<String>`: the only source of a
+/// `CertificateRecord` is [`decode_module`], and [`decode_module`] produces one
+/// only after [`prefix::FORMAT_ID`], [`SHAPE_HASH`] and **every section
+/// checksum** have been checked.
+///
+/// That is the whole point.  `agda-cli`'s `Verdict::Checked` carries an
+/// `audit::Certificate` whose sole constructor is `Ledger::certify`; loading a
+/// module from an interface must not manufacture one.  Handing it a
+/// `CertificateRecord` instead means the certificate it produces is a *replay*
+/// of one that was really issued, by a binary with this fingerprint, over
+/// bytes that hash to what the writer said they would.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct CertificateRecord {
+    rows: Vec<String>,
+}
+
+impl CertificateRecord {
+    /// The audit rows as the writer recorded them.
+    #[must_use]
+    pub fn rows(&self) -> &[String] {
+        &self.rows
+    }
+}
+
+/// The cheap staleness probe: prefix plus the `HEADER` and `OPTIONS` sections,
+/// relocating nothing and reading no arena.
+///
+/// **The certificate is deliberately not here.**  This function does not
+/// verify section checksums — it is the 167-times-per-warm-run path and
+/// verifying them would mean hashing the whole file — so what it returns is
+/// only fit for a *conservative* decision.  A corrupt `OPTIONS` yields a wrong
+/// fingerprint, which reads as stale, which re-checks.  A corrupt certificate
+/// would read as an accept, so the certificate is reachable only through
+/// [`decode_module`], which checks every section first.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Probe {
+    pub header: Header,
+    pub module: ModuleName,
+    pub options_hash: u64,
+    pub imported_modules: Vec<(String, Hash)>,
+}
+
+/// Read the prefix, the header and the options section without verifying the
+/// body.  See [`Probe`] for why that is enough, and for what it is not enough
+/// for.
+pub fn read_probe(bs: &[u8]) -> Result<Probe> {
+    let img = Image::parse(bs)?;
+    let (shape_hash, module, _sums) = read_header_section(&img)?;
+    let p = read_options_section(&img)?;
+    Ok(Probe {
+        header: Header {
+            format_version: FORMAT_VERSION,
+            shape_hash,
+            source_hash: img.prefix().source_hash,
+            full_hash: img.prefix().full_hash,
+        },
+        module,
+        options_hash: p.options_hash,
+        imported_modules: p.imported_modules,
+    })
+}
+
+/// The `OPTIONS` section: fingerprint, imported modules, certificate.
+fn read_options_section(img: &Image<'_>) -> Result<Provenance> {
+    let mut r = Reader::new(img.require(SectionKind::OPTIONS)?, "OPTIONS");
+    let options_hash = r.u64()?;
+    let imported_modules = r.seq(|r| {
+        let name = r.str()?.to_owned();
+        Ok((name, r.u64()?))
+    })?;
+    let certificate = r.opt(|r| r.seq(|r| Ok(r.str()?.to_owned())))?;
+    r.finish()?;
+    Ok(Provenance {
+        options_hash,
+        imported_modules,
+        certificate,
+    })
+}
+
+fn write_options_section(p: &Provenance) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.u64(p.options_hash);
+    w.seq(p.imported_modules.iter(), |w, (name, h)| {
+        w.str(name);
+        w.u64(*h);
+    });
+    w.opt(p.certificate.as_ref(), |w, rows| {
+        w.seq(rows.iter(), |w, row| w.str(row));
+    });
+    w.into_vec()
+}
+
 /// Read and validate the prefix and the header section, relocating nothing.
 pub fn read_header(bs: &[u8]) -> Result<Header> {
     let img = Image::parse(bs)?;
@@ -448,6 +591,7 @@ pub fn encode_module(
     t: &Terms,
     module: &ModuleName,
     prefix: &InterfacePrefix,
+    provenance: &Provenance,
     defs: &[&Definition],
 ) -> Result<Vec<u8>> {
     let roots: Vec<Vec<graph::Ref>> = defs
@@ -470,6 +614,11 @@ pub fn encode_module(
     g.check_layout()?;
 
     let mut secs = Sections::default();
+
+    // OPTIONS: the fingerprint, the import hashes and the certificate.  First,
+    // because it is what a staleness probe reads and what a reader must be
+    // able to reject on before it has looked at a single term.
+    secs.push(SectionKind::OPTIONS, write_options_section(provenance));
 
     // CONHEADS, first of the tables to be *written*, because a `ConHead`
     // refers to names by id and so may still extend the name table.  Nothing
@@ -644,6 +793,14 @@ pub fn encode_module(
 pub struct Decoded {
     pub header: Header,
     pub module: ModuleName,
+    /// The option fingerprint and the imported-module hashes, read from a
+    /// section whose checksum has been verified.
+    pub options_hash: u64,
+    pub imported_modules: Vec<(String, Hash)>,
+    /// What the writer certified, if anything.  `None` is not an error and is
+    /// not a licence: it means the module was not certified when this image
+    /// was written, and a caller that wants a verdict must re-check.
+    pub certificate: Option<CertificateRecord>,
     pub defs: Vec<Definition>,
     /// The shared region, then one per definition, in image coordinates.
     pub shared: Region,
@@ -686,6 +843,10 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     let img = Image::parse(bs)?;
     let (shape_hash, module, sums) = read_header_section(&img)?;
     check_checksums(&img, &sums)?;
+    // Only now — after every section body has been hashed against the table —
+    // is it sound to read the certificate.  `read_probe` deliberately does not
+    // get here.
+    let provenance = read_options_section(&img)?;
     let header = Header {
         format_version: FORMAT_VERSION,
         shape_hash,
@@ -915,6 +1076,9 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     Ok(Decoded {
         header,
         module,
+        options_hash: provenance.options_hash,
+        imported_modules: provenance.imported_modules,
+        certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
         defs: out,
         shared: *shared,
         regions: regions.to_vec(),
