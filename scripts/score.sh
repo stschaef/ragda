@@ -97,7 +97,8 @@ case_flags() {
 # Run one case; stdout to $T/out, stderr to $T/err, exit code returned.
 run_case() {  # $1 = absolute .agda path, $2 = suite include dir, $3.. = flags
   local f=$1 dir=$2; shift 2
-  ( cd "$AGDA" && timeout 20 "$ABS_B" $INC -i "$dir" "$f" "$@" ) \
+  ( cd "$AGDA" && timeout 20 "$ABS_B" $INC -i "$dir" \
+        --ignore-interfaces --no-write-interfaces "$f" "$@" ) \
       >"$T/out" 2>"$T/err"
 }
 
