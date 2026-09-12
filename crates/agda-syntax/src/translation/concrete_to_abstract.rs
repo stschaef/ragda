@@ -64,8 +64,15 @@
 //!   `GeneralizeTelescope`'s map stays empty: filling it in is
 //!   `createBoundNamesForGeneralizables`, whose only consumer is
 //!   `generalizeTelescope`, which is not ported.  See `to_abstract_gen_tel`.
-//! * **Interaction points** are not registered (there is no interaction
-//!   state here); `?` becomes an `A.QuestionMark` with id `0`.
+//! * **Interaction points** *are* registered, in
+//!   [`ScopeM::interaction_points`] rather than in `stInteractionPoints`,
+//!   because there is no `TCState` here; the driver replays them into the type
+//!   checker before it checks the module.  `registerInteractionPoint`'s two
+//!   guards — reuse an existing point at the same `Range`, unless the range is
+//!   not from a file or the hole carries its own number — are reproduced.  See
+//!   [`crate::scope::monad::ScopeM::register_interaction_point`].
+//!
+//!   [`ScopeM::interaction_points`]: crate::scope::monad::ScopeM::interaction_points
 //! * **Pragmas** are, with one exception, dropped rather than scope-checked:
 //!   `A.Pragma` needs the names a `COMPILE`/`DISPLAY`/`REWRITE` mentions
 //!   resolved, and those resolutions have no effect on the scope.  The
@@ -680,18 +687,29 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
             literal: *l,
         }))),
 
-        c::Expr::QuestionMark(r, _n) => Ok(a::Expr::QuestionMark(Box::new(a::expr::QuestionMark {
-            info: MetaInfo {
-                range: r,
-                scope: sm.scope.clone(),
-                number: None,
-                suggestion: None,
-                kind: crate::info::MetaKind::UnificationMeta,
-            },
-            // Interaction points are registered by the interaction layer,
-            // which does not exist here.
-            id: crate::common::InteractionId(0),
-        }))),
+        // ```haskell
+        // C.QuestionMark r n -> do
+        //   scope <- getScope
+        //   -- Andreas, 2014-04-06 create interaction point.
+        //   ii <- registerInteractionPoint True r n
+        //   let info = MetaInfo { metaRange = r, metaScope = scope
+        //                       , metaNumber = Nothing, metaNameSuggestion = ""
+        //                       , metaKind = UnificationMeta }
+        //   return $ A.QuestionMark info ii
+        // ```
+        c::Expr::QuestionMark(r, n) => {
+            let ii = sm.register_interaction_point(r.clone(), n);
+            Ok(a::Expr::QuestionMark(Box::new(a::expr::QuestionMark {
+                info: MetaInfo {
+                    range: r,
+                    scope: sm.scope.clone(),
+                    number: None,
+                    suggestion: None,
+                    kind: crate::info::MetaKind::UnificationMeta,
+                },
+                id: ii,
+            })))
+        }
 
         c::Expr::Underscore(r, n) => Ok(a::Expr::Underscore(Box::new(MetaInfo {
             range: r,
