@@ -90,7 +90,7 @@ use agda_syntax::common::{
     same_hiding, unnamed, visible, ArgInfo, NamedArg, NamedName,
 };
 
-use crate::monad::base::{Tc, TCErr, TCM};
+use crate::monad::base::{Tc, TCErr, TypeError, TCM};
 use crate::monad::context::CxEntry;
 use crate::monad::state::Defn;
 use crate::substitute::{apply_subst_dom, apply_subst_term, apply_subst_type, raise_s};
@@ -309,19 +309,37 @@ fn bare(n: &NamedName) -> agda_utils::Symbol {
 /// Does this user pattern fill this domain?  Upstream's `insertImplicit`, cut
 /// down to the two questions that matter: same hiding, and — if the pattern is
 /// named — the same name.
-fn fits(tc: &Tc<'_>, p: &NamedArg<a::Pattern>, dom: DomId, info: &ArgInfo) -> bool {
+///
+/// # Deviation from the Haskell original: which name
+///
+/// Upstream compares against `bareNameWithDefault "_" dom`, i.e. the `Dom`'s
+/// `domName`.  **No `Dom` in this port carries a name**: `Dom::name` is a
+/// `NamedNameId`, every construction site passes `NamedNameId::NONE`
+/// (`rules::term::mk_dom` and nine others), and `Terms::intern_named_name`
+/// exists with no caller.  So the `domName` test could never succeed, and a
+/// *named* implicit pattern always looked to `insertImplicitPatternsT` like a
+/// name the telescope does not have — upstream's `NoSuchName x`, which is
+/// `typeError WrongHidingInLHS` (`Rules/LHS/Implicit.hs:103`).  Measured:
+/// `Type-of {A = A} _ = A` (the first declaration of `test/Fail/Issue2324`,
+/// and legal Agda) came out `[WrongHidingInLHS]`, and so did
+/// `test/Fail/OpaqueUnfoldType` and `test/Succeed/Issue1436-15` and
+/// `test/Succeed/OpaqueUnfoldLiftType`.
+///
+/// So this compares against the `Pi`'s **binder** name instead, which is what
+/// `rules::application` already does for `f {x = e}` and for the reason its
+/// module documentation gives: the two are the same string for every `Pi` this
+/// elaborator builds, and they can differ only for a `Dom` whose `domName` was
+/// set independently of its binder, which nothing in this wave does.  When the
+/// name genuinely is not in the telescope the search still runs off the end of
+/// the hidden domains and hits `wrong_hiding_in_lhs`, which is upstream's
+/// `NoSuchName` arm.
+fn fits(p: &NamedArg<a::Pattern>, binder: agda_utils::Symbol, info: &ArgInfo) -> bool {
     if !same_hiding(p, info) {
         return false;
     }
     match p.thing.name.as_ref() {
         None => true,
-        Some(n) => {
-            let want = bare(n);
-            tc.st
-                .terms
-                .named_name(tc.st.terms.dom(dom).name)
-                .is_some_and(|d| bare(d) == want)
-        }
+        Some(n) => bare(n) == binder,
     }
 }
 
@@ -356,7 +374,7 @@ fn insert_implicit_patterns_t(
                 Some(_) => return wrong_hiding_in_lhs(tc),
             }
         } else {
-            let take = it.peek().is_some_and(|p| fits(tc, p, dom, &info));
+            let take = it.peek().is_some_and(|p| fits(p, cod.name, &info));
             if take {
                 out.push(it.next().expect("peeked"));
             } else {
@@ -407,8 +425,17 @@ pub(crate) fn try_soft<T>(
     }
 }
 
+/// `typeError WrongHidingInLHS`.
+///
+/// Upstream has three call sites and this port has one for each of them:
+/// `Rules/LHS/Implicit.hs:102` (`insertImplicitPatterns` gets `BadImplicits`),
+/// `Rules/LHS/ProblemRest.hs:126`, and `Rules/LHS.hs:244`.  It was a
+/// `GenericError` carrying upstream's own wording, which `agda-cli` refuses to
+/// tag, so all three rejected for the golden's reason and exited 86.  The
+/// three `test/Fail` goldens are `WrongHidingInLHS`, `Issue2075` and
+/// `Issue3074`.
 fn wrong_hiding_in_lhs<T>(tc: &mut Tc<'_>) -> TCM<T> {
-    crate::rules::generic_error(tc, "Found an implicit argument where an explicit argument was expected")
+    crate::rules::type_error(tc, TypeError::WrongHidingInLHS)
 }
 
 /// `useNamesFromPattern`: rename the telescope's binders after the patterns.
@@ -720,15 +747,14 @@ fn check_constructor_args(
     vs: &[(crate::syntax_internal::ArgInfoId, TermId)],
 ) -> TCM<()> {
     if ps.len() != vs.len() {
-        let name = tc.st.terms.qname(tc.st.terms.con_head(c).name).to_string();
-        return crate::rules::generic_error(
-            tc,
-            format!(
-                "The constructor {name} expects {} arguments, but has been given {}",
-                vs.len(),
-                ps.len()
-            ),
-        );
+        // `Rules/LHS.hs:245`/`247`: both arms of `checkArgs`' length mismatch
+        // are `WrongNumberOfConstructorArguments (conName c) _ _`, differing
+        // only in the counts they print.  Was a `GenericError` with the counts
+        // spelled into the text, which `agda-cli` will not tag; the three
+        // goldens are `WrongNumberOfConstructorArguments`, `Issue1202` and
+        // `Issue2935`.
+        let q = tc.st.terms.con_head(c).name;
+        return crate::rules::type_error(tc, TypeError::WrongNumberOfConstructorArguments(q));
     }
     for (p, (vi, _)) in ps.iter().zip(vs.iter()) {
         let info = tc.st.terms.arg_info(*vi).clone();
@@ -835,20 +861,34 @@ fn disambiguate_constructor(
     pars: &[TermId],
 ) -> TCM<(crate::syntax_internal::ConHeadId, Type)> {
     let mut hits: Vec<(crate::syntax_internal::ConHeadId, Type)> = Vec::new();
+    // `tryCon` discards a candidate for one reason upstream — it is not a
+    // constructor of `d`, which is `wrongDatatype` — and for three more here
+    // that are gaps in *this* port rather than anything the user did: the name
+    // has no `Definition` in the signature (see `TypeError::NoSuchName`), its
+    // `Defn` is not a `Constructor`, or `piApply` could not instantiate its
+    // type.  Reporting `ConstructorPatternInWrongDatatype` for one of those
+    // would be a confident wrong answer, so the two are counted apart and only
+    // an all-`wrongDatatype` rejection gets upstream's constructor.
+    let mut wrong_datatype: Option<QNameId> = None;
+    let mut gap = false;
     for q in amb.get_ambiguous().iter() {
         let qid = tc.st.terms.intern_qname(q.clone());
         let Some(def) = tc.st.def_id(qid).and_then(|i| tc.st.definition(i)) else {
+            gap = true;
             continue;
         };
         let Defn::Constructor(cd) = &def.the_def else {
+            gap = true;
             continue;
         };
         if cd.data_name != d {
+            wrong_datatype.get_or_insert(qid);
             continue;
         }
         let ch = cd.src_con;
         let cty = def.ty.get();
         let Some(b) = crate::telescope::pi_apply(&mut tc.st.terms, Tier::Scratch, cty, pars) else {
+            gap = true;
             continue;
         };
         if !hits.iter().any(|(h, _)| *h == ch) {
@@ -857,6 +897,14 @@ fn disambiguate_constructor(
     }
     match hits.len() {
         1 => Ok(hits.pop().expect("checked length")),
+        // `Rules/LHS.hs:1968`'s `wrongDatatype c d`.  The golden for
+        // `test/Fail/ShouldBeApplicationOf` is
+        // `[ConstructorPatternInWrongDatatype]`, "two is not a constructor of
+        // the datatype One".
+        0 if !gap && wrong_datatype.is_some() => {
+            let c = wrong_datatype.expect("checked is_some");
+            crate::rules::type_error(tc, TypeError::ConstructorPatternInWrongDatatype(c, d))
+        }
         0 => {
             let name = amb.head_amb_q().to_string();
             let dn = tc.st.terms.qname(d).to_string();
@@ -1057,7 +1105,9 @@ fn split_lit(
 ) -> TCM<LHSState> {
     let info = tc.st.terms.arg_info(tc.st.terms.dom(dom).info).clone();
     if !agda_syntax::common::usable_relevance(&info) {
-        return crate::rules::generic_error(tc, "Cannot pattern match on irrelevant argument");
+        // `Rules/LHS.hs:1310`/`:1363`: `unless (usableRelevance info) $
+        // addContext delta1 $ softTypeError $ SplitOnIrrelevant dom`.
+        return crate::rules::type_error(tc, TypeError::SplitOnIrrelevant);
     }
     let a = crate::rules::term::dom_type(tc, dom);
     // "check that a is indeed the type of lit (otherwise fail softly)"
@@ -1085,7 +1135,9 @@ fn split_con(
     let info = tc.st.terms.arg_info(tc.st.terms.dom(dom).info).clone();
     // "We cannot split on (shape-)irrelevant arguments."
     if !agda_syntax::common::usable_relevance(&info) {
-        return crate::rules::generic_error(tc, "Cannot pattern match on irrelevant argument");
+        // `Rules/LHS.hs:1310`/`:1363`: `unless (usableRelevance info) $
+        // addContext delta1 $ softTypeError $ SplitOnIrrelevant dom`.
+        return crate::rules::type_error(tc, TypeError::SplitOnIrrelevant);
     }
     let a = crate::rules::term::dom_type(tc, dom);
     let d1 = delta1.clone();

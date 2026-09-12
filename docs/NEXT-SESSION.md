@@ -12,6 +12,169 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
+## THE TOP BLOCKER: imports are scope-checked but never type-checked
+
+Measured 2026-09-11, and it is bigger than any missing checker:
+
+> `agda-cli::imports` only **scope-checks** an import. It never type-checks
+> it. So every name from `open import Common.Level` has a scope entry and
+> **no signature**, `rules::term::no_such_def` fires, and the file dies.
+
+**323 `Succeed` files and 173 `Fail` files** stop here — the largest single
+blocker in the corpus, and **it is plumbing, not a port.** For the immediate
+goal of a system that can actually run most of the tests, this is the highest-
+value work available.
+
+It was hiding behind a misdiagnosis: the first-blocker census labelled this
+bucket "a `TypeError` not in `agda-cli`'s vetted names table", and an agent
+dispatched on the table found the table was already fine. `NoSuchName` is not
+an upstream `TypeError` at all — upstream's is a constructor of
+`ImplicitArgumentInsertion` meaning "bad named argument", and **0 of 1850
+`.err` files contain `[NoSuchName]`**. Ours is raised when a scope-resolved
+name has no `Definition`.
+
+### Second: one raise site owns the whole `GenericError` bucket
+
+`crates/agda-tc/src/conversion/mod.rs:252` — "conversion failed while
+comparing levels/sorts" — is **47 `Succeed` + 47 `Fail` cases**, the entire
+remaining `GenericError` bucket in both corpora. Its goldens want
+`UnequalTypes` (13), `UnequalTerms` (5), `UnsolvedConstraints` (4) and a
+tail. Run `scripts/probe-generic.sh` for the table.
+
+### Third: the reporting scope of unsolved metas
+
+`UnsolvedMetas`/`UnsolvedConstraints` are left unvetted deliberately, and at
+**150 + 149 + 33 goldens they are the single biggest prize in the corpus**.
+The fix is not the names table: the port reports per-declaration where
+upstream reports per-module.
+
+### A cap on the `Fail` row worth knowing
+
+**103 of the 1850 `Fail` goldens are unscoreable by `scripts/score.sh` as
+written.** Their first bracketed match is the `[no]` inside a `-W[no]SomeX`
+warning header, so the regex can never equal our tag. That caps `Fail` at
+1747. An agent deliberately did **not** "fix" the script, on the grounds that
+it would inflate the number without improving the checker. Agree with that —
+but know the ceiling is not 1850.
+
+## FIRST THING NEXT SESSION: six agents' work is saved, unmerged
+
+The session ended at the usage limit with six agents mid-flight. **All their
+work is committed on their own worktree branches** as
+`WIP salvage: in-flight agent work preserved at session limit`. None of it is
+merged and none of it is verified.
+
+```sh
+git branch --list 'worktree-agent-*'          # the six branches
+git log --oneline -1 worktree-agent-<id>      # each one's salvage commit
+```
+
+| branch suffix | what it is | state when saved |
+|---|---|---|
+| `ae0987fe558f2dacb` | **`Termination/TermCheck.hs`** — the keystone | **3255 lines, `cargo check -p agda-tc` CLEAN**, 13 files |
+| `a9b3908553f4bc61e` | the vetted `TypeError` names table (331 files) | 10 files |
+| `a3c846e74616ff5f0` | parameterised modules / `checkSection` (141 files) | 8 files |
+| `a1ae17d237580fde0` | wiring the coverage checker in | 8 files |
+| `a8fe04007a02c490a` | arena-handle identity audit | 2 files |
+| `a91a1f73ffbb5e74a` | **the success arm** — the milestone | 2 files, barely started |
+
+### Merge `ae0987fe558f2dacb` first, and carefully
+
+It is the keystone: it unblocks **458 files** (the `checkFunDef` guard) and
+**106 `Fail` goldens** that name a termination error. It compiled clean when
+saved, so it is likely close to done.
+
+Two cautions specific to it:
+
+1. **It edited `crates/agda-cli/src/typecheck.rs` and
+   `crates/agda-tc/src/monad/base.rs`, which two other agents also own.**
+   `typecheck.rs` is where the success arm is being built — the highest-value
+   file in the project. Merge those two files by hand, hunk by hunk; do not
+   take either side wholesale.
+2. Its `git status` showed two `UU` entries with **no conflict markers in
+   either file** and no `MERGE_HEAD` — stale index state, not a real
+   conflict. Do not let that mislead you into thinking the merge failed.
+
+It also took the `AllowedReductions::ALL` fix (bit 128, `UNCONFIRMED`),
+matching upstream's `allReductions`, which deletes only
+`NonTerminatingReductions`. Verify the stale doc comment ("everything except
+the two unsafe ones") and the test that asserted the wrong belief were both
+corrected.
+
+### The trap to check before trusting any success arm
+
+`rules/def.rs` currently writes `terminates: Some(true)` **unconditionally**,
+because before the `UNCONFIRMED` fix a definition with `None` was inert.
+**That is the only place in the codebase where a function claims to terminate
+without having been checked.** A success arm that reads
+`funTerminates == Some(true)` as "termination ran" would reproduce the
+64-case wrong-accept incident exactly. Require positive evidence per pass.
+
+### Verify anything you merge
+
+```sh
+CARGO_BUILD_JOBS=8 cargo test --workspace     # was 2364 passing, 0 failing
+scripts/score.sh                              # was 365 / 4375
+scripts/sweep-corpora.sh                      # Fail exit-0 MUST stay 0
+```
+
+## The immediate goal, set by Steven 2026-09-11
+
+> "I think we benefit from first getting a full system working so we can
+> actually run most of the tests, and then we can also prioritize
+> performance."
+>
+> "immediate goal is to get a full wired up system that is capable of doing
+> pretty good on most of the tests"
+
+**A working end-to-end system outranks performance.** Performance work is
+deferred until a program can check end-to-end, even where the performance
+defect is well diagnosed and the fix is ready to write.
+
+This was a correction to how the work was being allocated: a performance
+agent was dispatched on a precisely-diagnosed quadratic and stopped minutes
+later, because optimising a pipeline that cannot yet accept a single valid
+program is the wrong order.
+
+### What "a full system" concretely means here
+
+`Succeed` is **0 / 2002** and that is structural, not incidental.
+`agda-cli/src/typecheck.rs` has **no success arm**: `Ok(())` out of
+`check_decls` returns `Verdict::Unsupported`, because three of the six
+post-passes `errorWarnings` covers do not run. The refusal is correct and
+must stay correct — an earlier success arm guarded on "nothing was skipped"
+silently accepted **64 `test/Fail` cases**, and was deleted rather than
+repaired.
+
+So the path to a working system is: make the missing post-passes run, then
+earn a success arm. In dependency order:
+
+1. **Termination** — `Termination/TermCheck.hs` is unported, so nothing
+   builds a call graph. **106 `Fail` goldens** name a termination error, and
+   `rules/def.rs` compensates for its absence with a guard that refuses any
+   function calling something unchecked — which is why `checkFunDef` is the
+   top blocker at **458 files** despite being fully ported.
+2. **Coverage** — ported, 5121 lines, and until recently had no caller.
+   **14 `Fail` goldens** name `[CoverageIssue]`.
+3. **The success arm itself** — and the 87 files that already check clean
+   and are refused only by its absence are the first target and the best
+   early signal.
+
+Everything else that moves files toward being *checkable* is on this path
+too: the vetted-`TypeError` table (331 files), parameterised modules (141),
+and the arena-handle audit, since that class of bug is pure over-rejection
+and one instance alone was rejecting every universe-polymorphic definition.
+
+### What is deferred, and stays diagnosed
+
+Nested-paren chains `f t (f t (…))` are superquadratic in time:
+`Issue1108-2` is 40.2 s against Agda's 0.22 s, memory fine at 111 MB vs
+140 MB. Cause: `parse_application` deep-clones its whole input on the first
+line, and the clone is retained **only** to populate two cold
+`OperatorError` variants — Θ(n²) node copies freed immediately, which is why
+memory stays flat. The fix needs the error to hold a shared handle or the
+parser not to consume its input. Ready to dispatch once the system works.
+
 ## The scorecard is the only progress metric
 
 Steven set this explicitly: report the **number of Agda test cases we pass**,
@@ -22,17 +185,17 @@ percentages of subsets.
 `scripts/score.sh` is that measurement, in the repo. As of 2026-09-11:
 
 ```
-  Succeed        0 / 2002
-  Fail         265 / 1850   (432 rejected, 163 with the wrong error)
-  interaction    0 /  523
+  Succeed          0 / 2002
+  Fail           362 / 1850   (491 rejected, 129 with the wrong error)
+  interaction      3 /  523
   ---------------------------
-  TOTAL        265 / 4375   (6%)
+  TOTAL          365 / 4375   (8%)
 ```
 
 **A `Fail` case passes only if we exit 42 AND name the same `[ErrorName]` the
 golden `.err` names.** Rejecting a broken program for the wrong reason is not
-a pass. We catch 432 of the 1850 broken programs and name the right error for
-265 of them.
+a pass. We catch 491 of the 1850 broken programs and name the right error for
+362 of them.
 
 **`Succeed` is 0 by design, not by accident.** The type checker never reports
 "this program is fine", because termination and coverage do not run, and
@@ -75,6 +238,54 @@ is flat, "smaller footprint" is true only on easy inputs.
 
 Absolute times are not comparable across runs — the machine is often running
 several agents. Only the within-run ratio means anything.
+
+## What is wired, verified rather than recalled
+
+Checked by grepping for callers outside each module's own directory, and
+again from the binary. Do this check rather than trusting a memory of it —
+my first two attempts at it were both wrong (broken path arithmetic in one,
+a same-named field in another crate in the other), and both would have
+answered "everything is wired".
+
+| component | ported | has a caller | reachable from the binary |
+|---|---|---|---|
+| front end (lex/parse/scope) | yes | yes | yes |
+| `Rules/{Term,Application,Decl,Data,Record,LHS,Def}` | yes | yes | yes |
+| positivity | yes | yes | yes |
+| serialisation | yes | yes | yes |
+| interaction / `Cmd_load` | yes | yes | yes |
+| **coverage** | yes | **no** | **no** |
+| **termination** | yes | **no** | **no** |
+
+Coverage's only reference from outside its own directory is a doc comment.
+Termination has none at all.
+
+Both have reasons, and both are deliberate:
+
+* **Coverage** has a known call site — upstream invokes `coverageCheck` from
+  `compileClauses`, and `compiled_clause.rs` documents the hole. Wiring it
+  before its `NotImplemented` table shrinks would push every definition
+  touching records, copatterns, indexed families or `Prop` splits to exit 86.
+* **Termination** needs `Termination/TermCheck.hs`, which is unported.
+  `termination/` has the complete size-change machinery and nothing builds a
+  call graph to feed it.
+
+**The cost of termination not running is visible in the census.**
+`rules/def.rs` compensates by refusing any function that calls something
+whose own body was not yet checked. That guard is why `checkFunDef` is the
+**top blocker at 458 files** even though it is fully ported. The guard is
+doing termination's job by over-refusing, and replacing it is the single
+highest-value item in the project.
+
+### Three directories in this project had never been compiled
+
+`agda-driver/src/interaction/serialise/` (4234 lines),
+`agda-driver/src/interaction/library/` (2298 lines), and the interaction
+mode itself was never wired into `main.rs`. No `mod.rs` declaration, no
+error, just silently absent. Declaring them added 67 and 19 passing tests
+respectively, with zero edits.
+
+**Check that a module is declared and called before believing it works.**
 
 ## Soundness comes first
 
@@ -400,7 +611,11 @@ graph/favorites extraction into `agda-utils`.
 
 Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
 
-* `MetaInstantiation::is_open` omits `PostponedTypeCheckingProblem`.
+* ~~`MetaInstantiation::is_open` omits `PostponedTypeCheckingProblem`~~ — FIXED.
+  It was the cause of the only three timeouts in the corpus: the port read
+  "not open" as "solved", collapsed the blocker to `alwaysUnblock`, filed the
+  constraint on the awake queue, and drained straight back into the same
+  violation forever.
 * 21 scope checks did not exist; most now do — re-audit before trusting this.
 * `Issue1145` layout silently drops a declaration.
 * `monad/state.rs`'s `Undo::DefAdded` removes `by_name` on rollback instead of
@@ -456,6 +671,31 @@ Still-open soundness items, from `docs/SOUNDNESS-AUDIT.md`:
   in `Reduce` and the constraint solver.
 * **Some upstream golden `.err` files are stale.** When one disagrees with both
   the Haskell source and the installed `agda` 2.9.0, trust the sources.
+* **`TermId` equality is structural equality ONLY in the persistent tier.**
+  This is the sharpest trap in the codebase and it was found the hard way.
+  `reduce::normalise` allocates into the bump-allocated **scratch** tier,
+  which is deliberately not hash-consed, so two byte-identical `Var 2` nodes
+  get different `TermId`s. Any code comparing handles by id after a
+  `normalise`, `reduce`, `instantiate` or `whnf` is comparing *allocation
+  identity*, not *term identity*.
+
+  The confirmed instance cost us **all of universe polymorphism**:
+  `subsumes`, `LevelView`'s **derived** `PartialEq`, `level_max_view`'s
+  sort-and-merge and `level_max_diff`'s merge walk all compared by id, so
+  `Set a ⊑ Set a` failed for a level variable and every universe-polymorphic
+  data type was rejected. `Set a` is how essentially all real Agda is
+  written. Upstream compares atoms with the structural `Eq Term`
+  (`Conversion.hs:1619`).
+
+  The failure mode is **silent and always directional**: ids differ, so the
+  answer is "no". Pure over-rejection, invisible in soundness terms, which is
+  exactly why it survived. A `#[derive(PartialEq)]` was one of the four
+  guilty sites — you cannot see this by reading.
+
+  Fix by restoring canonical identity (promote to the interned tier) or by
+  comparing structurally. **Never** by making the comparison return equal
+  without comparing. Run `--features arena-paranoia` on any such fix; it
+  exists for precisely this.
 * **A `#[derive]` can recurse where your hand-written code does not.**
   `OccursPath`'s derived `Drop`, `Clone` and `PartialEq` walked a `Box` chain
   recursively and overflowed the stack on a 200,000-step path. `steps()` and

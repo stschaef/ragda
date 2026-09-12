@@ -519,6 +519,15 @@ fn check_arguments_e_go(
 
         // `implicitCheckedArgs`: insert hidden and instance arguments until the
         // domain fits the argument in front of us.
+        //
+        // `inserted` is upstream's `xs`, reduced to the one bit of it that is
+        // ever tested.  `implicitCheckedArgs` returns each inserted argument
+        // as `Named (Just (WithOrigin Inserted (unranged x))) carg`
+        // (`Implicit.hs:140`) — the name is *unconditionally* `Just` — so
+        // `xs = catMaybes mxs` is non-empty exactly when at least one implicit
+        // was inserted, and both `List1.ifNull xs` tests below are really
+        // "did we insert anything?".
+        let mut inserted = 0usize;
         let (d, cod) = loop {
             match pi_view(tc, fun_type)? {
                 PiView::Blocked(blocker) => {
@@ -530,8 +539,22 @@ fn check_arguments_e_go(
                     }))
                 }
                 PiView::NotPi => {
-                    let ty = tc.st.terms.promote_ty(fun_type);
-                    return type_error(tc, TypeError::ShouldBePi(ty));
+                    // Upstream's `shouldBePi` (`Rules/Application.hs:676`):
+                    // we ran out of function types.  Three arms, and this
+                    // port used to have none of them — it raised `ShouldBePi`,
+                    // which is `isType`'s and `insertHiddenLambdas`' error and
+                    // never `checkArgumentsE`'s.
+                    //
+                    //   a) the argument is explicit                -> CannotApply
+                    //   b) implicit, and we inserted nothing       -> CannotApply
+                    //      (so the type was never a function type)
+                    //   c) implicit, and we did insert some        -> WrongNamedArgument
+                    //      (we went looking for the name and ran out)
+                    return if common::visible(&want_h) || inserted == 0 {
+                        type_error(tc, TypeError::CannotApply)
+                    } else {
+                        type_error(tc, TypeError::WrongNamedArgument)
+                    };
                 }
                 PiView::Pi(d, cod) => {
                     let di = tc.st.terms.dom(d).info;
@@ -547,6 +570,7 @@ fn check_arguments_e_go(
                     }
                     let a = term::dom_type(tc, d);
                     let (_, u) = inserted_meta(tc, dh, a)?;
+                    inserted += 1;
                     elims.push(Elim::Apply(di, u));
                     fun_type = apply_cod(tc, cod, u);
                 }
@@ -561,10 +585,27 @@ fn check_arguments_e_go(
                 Some(n) => n == cod.name,
             };
         if !common::same_hiding(&dh, &want_h) || !named_ok {
-            // Upstream distinguishes `WrongHidingInApplication`,
-            // `WrongNamedArgument` and `CannotApply` by how many implicits were
-            // inserted; this wave has one error for all three.
-            return generic_error(tc, "wrong hiding or argument name in application");
+            // Upstream's `wrongPi` (`Rules/Application.hs:689`): we have a
+            // function type left but it is the wrong one.  The argument must
+            // be implicit here — a visible one would have run the loop out of
+            // function types instead — so upstream's case (a) cannot arise,
+            // and the split is exactly
+            //
+            //     wrongPi = List1.ifNull xs
+            //       {-then-} (typeError $ WrongHidingInApplication sFunType)
+            //       {-else-} (typeError . WrongNamedArgument arg)
+            //
+            // i.e. "we inserted implicits looking for this name and did not
+            // find it" is a *naming* complaint, and "we inserted none" is a
+            // *hiding* complaint.  Both were one `GenericError`, which
+            // `agda-cli` will not tag, so `test/Fail/WrongHidingInApplication`
+            // and `test/Fail/WrongNamedArgument` both exited 86 while
+            // rejecting for their goldens' own reasons.
+            return if inserted == 0 {
+                type_error(tc, TypeError::WrongHidingInApplication)
+            } else {
+                type_error(tc, TypeError::WrongNamedArgument)
+            };
         }
         let a = term::dom_type(tc, d);
         // `applyDomToContext dom $ checkNamedArg …` (`Rules/Application.hs`

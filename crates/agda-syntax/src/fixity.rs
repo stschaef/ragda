@@ -152,27 +152,52 @@ impl std::fmt::Display for Precedence {
 ///
 /// # Deviation from the Haskell original
 ///
-/// `type PrecedenceStack = [Precedence]` with the innermost context at the
-/// *head*.  A cons list is the wrong shape in Rust, so this is a `Vec` with the
-/// innermost context at the *end*: [`PrecedenceStack::head_precedence`] is
-/// `last`, and the scans in [`lam_brackets`] run back to front.  The invariant
-/// (`notElem TopCtx`) and every answer computed are unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PrecedenceStack(Vec<Precedence>);
+/// `type PrecedenceStack = [Precedence]`, with the innermost context at the
+/// *head*.  This is the same shape — a singly linked list, innermost first —
+/// behind an [`Arc`](std::sync::Arc), so that a push shares the whole tail
+/// rather than copying it.
+///
+/// That sharing is load bearing, and a `Vec` here was a genuine quadratic.
+/// `annotateExpr` stores the current `ScopeInfo`, precedence stack and all, in
+/// *every* node of the abstract syntax, and `toAbstractCtx` pushes one context
+/// per level of nesting.  With a `Vec` the node at depth `d` kept its own copy
+/// of a `d`-deep stack, so scope checking `t ++ t ++ … ++ t` retained
+/// `Θ(n²)` `Precedence`s: 228 MB of the 513 MB peak on a 2000-element chain.
+/// Haskell's list shares the tail between the pushed stack and the saved one
+/// and pays one cons cell; so does this.
+///
+/// The invariant (`notElem TopCtx`) and every answer computed are unchanged.
+#[derive(Clone, Default)]
+pub struct PrecedenceStack(Option<std::sync::Arc<PrecNode>>);
+
+struct PrecNode {
+    /// The innermost context.
+    p: Precedence,
+    /// The number of contexts from here outwards, so that
+    /// [`PrecedenceStack::len`] stays `O(1)`.
+    len: u32,
+    /// The contexts outside this one, shared with whoever else holds them.
+    rest: Option<std::sync::Arc<PrecNode>>,
+}
 
 impl PrecedenceStack {
     /// The empty stack, equivalent to `TopCtx`.
     pub const fn new() -> PrecedenceStack {
-        PrecedenceStack(Vec::new())
+        PrecedenceStack(None)
     }
 
     /// `pushPrecedence`: pushing `TopCtx` empties the stack, which is what
     /// maintains the invariant that `TopCtx` never occurs in one.
     pub fn push(&mut self, p: Precedence) {
         if p == Precedence::TopCtx {
-            self.0.clear();
+            self.0 = None;
         } else {
-            self.0.push(p);
+            let len = self.len() as u32 + 1;
+            self.0 = Some(std::sync::Arc::new(PrecNode {
+                p,
+                len,
+                rest: self.0.take(),
+            }));
         }
     }
 
@@ -186,7 +211,7 @@ impl PrecedenceStack {
 
     /// The innermost context, if the stack is non-empty.
     pub fn top(&self) -> Option<&Precedence> {
-        self.0.last()
+        self.0.as_ref().map(|n| &n.p)
     }
 
     /// `headPrecedence`: the innermost context, `TopCtx` for the empty stack.
@@ -195,21 +220,68 @@ impl PrecedenceStack {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.is_none()
     }
 
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.0.as_ref().map_or(0, |n| n.len as usize)
     }
 
     /// The contexts from innermost to outermost.
     pub fn iter_inside_out(&self) -> impl Iterator<Item = &Precedence> {
-        self.0.iter().rev()
+        let mut cur = self.0.as_deref();
+        std::iter::from_fn(move || {
+            let n = cur?;
+            cur = n.rest.as_deref();
+            Some(&n.p)
+        })
+    }
+
+    /// The contexts from outermost to innermost, as the old `Vec` stored them.
+    /// Only for `Debug` and equality, both of which are cold.
+    fn outside_in(&self) -> Vec<&Precedence> {
+        let mut v: Vec<&Precedence> = self.iter_inside_out().collect();
+        v.reverse();
+        v
     }
 
     /// `invariant`: `TopCtx` never occurs in a stack.
     pub fn invariant(&self) -> bool {
-        !self.0.contains(&Precedence::TopCtx)
+        !self.iter_inside_out().any(|p| *p == Precedence::TopCtx)
+    }
+}
+
+impl Drop for PrecedenceStack {
+    /// Unlink the shared tail iteratively.
+    ///
+    /// The derived drop recurses once per context, and the stack is as deep as
+    /// the user's expression is nested — 200k on generated code.
+    fn drop(&mut self) {
+        let mut cur = self.0.take();
+        while let Some(a) = cur {
+            match std::sync::Arc::try_unwrap(a) {
+                // Sole owner: keep unlinking.
+                Ok(mut n) => cur = n.rest.take(),
+                // Shared: the other holders keep the tail alive.
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+impl PartialEq for PrecedenceStack {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter_inside_out().eq(other.iter_inside_out())
+    }
+}
+
+impl Eq for PrecedenceStack {}
+
+impl std::fmt::Debug for PrecedenceStack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PrecedenceStack")
+            .field(&self.outside_in())
+            .finish()
     }
 }
 

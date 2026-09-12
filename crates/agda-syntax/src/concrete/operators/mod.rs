@@ -404,6 +404,12 @@ pub(crate) enum Val<E> {
         head: Rc<Val<E>>,
         args: Rc<ArgList<Rc<Val<E>>>>,
     },
+    /// A deferred chain of `preRight` applications, `f_0 (f_1 (… (f_m y)))`
+    /// with `fs = [f_m, …, f_0]`.  See [`PreRightList`].
+    PreRights {
+        fs: Rc<PreRightList<E>>,
+        y: Rc<Val<E>>,
+    },
 }
 
 /// Memoised values.  See the module deviation note on `Rc`, and [`Val`].
@@ -447,6 +453,16 @@ pub(crate) fn force<E: IsExpr>(g: &Grammar, v: &Val<E>) -> E {
                 acc = app(acc, crate::common::update_named_arg(|v| force(g, &v), x));
             }
             acc
+        }
+        // Rebuild exactly the `Val::Op` spine the wrapped continuations used to
+        // build eagerly, innermost first, and force that.  Done once, for the
+        // one result that reached the end of the input.
+        Val::PreRights { fs, y } => {
+            let mut v: V<E> = y.clone();
+            for f in fs.iter() {
+                v = Rc::new(f.clone().apply_right(v));
+            }
+            force(g, &v)
         }
     }
 }
@@ -627,22 +643,94 @@ fn p_pre_rights<E: IsExpr + 'static>(
     pos: Pos,
     k: K<E, V<E>>,
 ) {
+    p_pre_rights_acc(run, st, i, pos, None, k)
+}
+
+/// The `preRight`s parsed so far on one `preRights` path, innermost first.
+///
+/// # Deviation from the Haskell original
+///
+/// `preRights` is `preRight <*> (preRights <|> higher)`, and the natural CPS
+/// reading — the one this module had — wraps the continuation once per
+/// iteration: level `j` calls `\p y -> k_{j-1} p (f_j y)`.  Delivering one
+/// result to the innermost level then walks all `j` wrappers and allocates a
+/// `Val` at each.  `preRights` is deliberately *not* memoised (upstream's
+/// `memoiseIfPrinting` is the identity when parsing), so every suffix position
+/// starts its own walk, and an `n`-element right-associative chain invoked the
+/// wrapper `n(n-1)` times — measured exactly: 3 998 000 for `n = 2000` — and
+/// retained a freshly built, unshared `Val` spine per suffix.
+///
+/// Carrying the parsed `preRight`s in a shared list instead, and applying them
+/// once in [`force`], calls `k` directly and keeps one cons cell per level.
+/// The same parses are produced in the same order: level `j`'s list is level
+/// `j-1`'s with `f_j` on the front, and folding it from the front over the
+/// operand rebuilds exactly `f_0 (f_1 (… (f_m y)))`, which is the value the
+/// wrapper chain computed.
+#[derive(Debug)]
+pub(crate) struct PreRightList<E> {
+    /// The innermost `preRight` of this path.
+    f: Partial<E>,
+    /// The ones outside it, shared with every longer path through this point.
+    rest: Option<Rc<PreRightList<E>>>,
+}
+
+impl<E> PreRightList<E> {
+    /// The operators, innermost first.
+    fn iter(&self) -> impl Iterator<Item = &Partial<E>> {
+        let mut cur = Some(self);
+        std::iter::from_fn(move || {
+            let n = cur?;
+            cur = n.rest.as_deref();
+            Some(&n.f)
+        })
+    }
+}
+
+impl<E> Drop for PreRightList<E> {
+    /// Unlink iteratively: the list is as long as the chain is deep.
+    fn drop(&mut self) {
+        let mut cur = self.rest.take();
+        while let Some(rc) = cur {
+            match Rc::try_unwrap(rc) {
+                Ok(mut n) => cur = n.rest.take(),
+                // Shared: the other holders keep the tail alive.
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+fn p_pre_rights_acc<E: IsExpr + 'static>(
+    run: &Run<E>,
+    st: &mut S<E>,
+    i: usize,
+    pos: Pos,
+    acc: Option<Rc<PreRightList<E>>>,
+    k: K<E, V<E>>,
+) {
     p_pre_right(
         run,
         st,
         i,
         pos,
         Rc::new(move |run: &Run<E>, st: &mut S<E>, p1, f: &Partial<E>| {
-            let f = f.clone();
-            let k = k.clone();
-            let cont: K<E, V<E>> =
-                Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, y: &V<E>| {
-                    let e = f.clone().apply_right(y.clone());
-                    k(run, st, p2, &Rc::new(e));
-                });
-            p_pre_rights(run, st, i, p1, cont.clone());
+            let acc = Rc::new(PreRightList { f: f.clone(), rest: acc.clone() });
+            p_pre_rights_acc(run, st, i, p1, Some(acc.clone()), k.clone());
             let higher = run.g.levels[i].higher;
-            p_higher(run, st, higher, p1, cont);
+            let (acc, k) = (acc.clone(), k.clone());
+            p_higher(
+                run,
+                st,
+                higher,
+                p1,
+                Rc::new(move |run: &Run<E>, st: &mut S<E>, p2, y: &V<E>| {
+                    let e = Val::PreRights {
+                        fs: acc.clone(),
+                        y: y.clone(),
+                    };
+                    k(run, st, p2, &Rc::new(e));
+                }),
+            );
         }),
     );
 }

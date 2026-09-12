@@ -389,10 +389,250 @@ pub enum Range {
     /// The common case: exactly one interval.
     One { file: SrcFile, interval: Interval },
     /// Two or more intervals, in order.
-    Many {
-        file: SrcFile,
-        intervals: Arc<[Interval]>,
-    },
+    Many { file: SrcFile, seq: Arc<IvSeq> },
+}
+
+/// The interval sequence of a [`Range::Many`]: a leaf of intervals, or the
+/// concatenation of two sequences that are disjoint and in order.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream keeps the intervals in a `Data.Sequence.Seq`, and `fuseRanges`
+/// leans on the fact that `Seq`'s `><` is `O(log(min(m,n)))` *and shares both
+/// operands*: its first case, `iEnd e1 < iStart s2 -> is1 Seq.>< is2`, is the
+/// overwhelmingly common one and costs upstream a couple of finger-tree nodes.
+///
+/// A flat `Arc<[Interval]>` cannot be concatenated without copying both sides,
+/// and that made the range of a nested expression quadratic.  Every node of an
+/// operator chain retains its own range, and the node at depth `d` covers `Θ(d)`
+/// intervals, so `t ++ t ++ … ++ t` copied `4n²` intervals and kept `Θ(n²)` of
+/// them alive.  Measured on a 2000-element chain: 16 000 050 intervals copied,
+/// and 218 MB of the 513 MB peak RSS.
+///
+/// So a concatenation is kept as a *node*, exactly as `><` does, and is
+/// flattened only when somebody actually asks for the interval list — which
+/// over a whole compile is essentially only diagnostics and highlighting.  The
+/// flattening is cached, so [`Range::intervals`] still hands out a
+/// `&[Interval]` and no caller changes.  [`Range::start`] and [`Range::end`],
+/// which *are* hot, read the cached endpoints and never flatten anything.
+///
+/// The intervals produced are the same ones, in the same order: the fast path
+/// fires only when every interval of the left operand ends strictly before the
+/// first interval of the right one begins, which is precisely when the old code
+/// would have sorted them into that order and merged nothing.
+pub struct IvSeq {
+    /// How many intervals this sequence holds.
+    n: u32,
+    /// `iStart` of the first interval.
+    start: Position,
+    /// `iEnd` of the last interval.
+    end: Position,
+    node: IvNode,
+    /// The flattened intervals.  Always populated for a [`IvNode::Leaf`];
+    /// filled in on demand for a [`IvNode::Cat`].
+    flat: OnceLock<Box<[Interval]>>,
+}
+
+enum IvNode {
+    Leaf,
+    /// Both sides are non-empty, and the left one ends strictly before the
+    /// right one starts.  `is1 Seq.>< is2`.
+    Cat(Arc<IvSeq>, Arc<IvSeq>),
+    /// The two sides interleave, so the answer is their sorted union with
+    /// touching and overlapping intervals merged.
+    ///
+    /// This is upstream's `outputLeftPrefix`/`fuseSome` case, and it is not
+    /// rare: it is what fusing an infix operator's *own* range with the range
+    /// of its two operands does, because the operator sits between them.  So a
+    /// nested expression hits it once per level.
+    ///
+    /// Upstream gets away with walking both lists there because `Range`'s
+    /// `Seq` field is **not** strict — `fuseRanges` returns `Range f (fuse is1
+    /// is2)` with `fuse` unevaluated, and nothing forces it unless the
+    /// intervals are actually printed.  Keeping the node unevaluated here is
+    /// the same trick, and it is what stops an `n`-level nesting from being
+    /// `Θ(n²)`.
+    Merge(Arc<IvSeq>, Arc<IvSeq>),
+}
+
+/// Results at or below this many intervals are kept flat: a two-token fusion is
+/// by far the commonest one, and a `Cat` node would cost more than the copy.
+const FLAT_MAX: usize = 8;
+
+impl IvSeq {
+    /// A leaf holding intervals that already satisfy the range invariant.
+    fn leaf(ivs: Box<[Interval]>) -> IvSeq {
+        let (start, end) = (ivs[0].start, ivs[ivs.len() - 1].end);
+        IvSeq {
+            n: ivs.len() as u32,
+            start,
+            end,
+            node: IvNode::Leaf,
+            flat: OnceLock::from(ivs),
+        }
+    }
+
+    /// `is1 Seq.>< is2`.  Precondition: `l.end.pos < r.start.pos`.
+    fn cat(l: Arc<IvSeq>, r: Arc<IvSeq>) -> IvSeq {
+        IvSeq {
+            n: l.n + r.n,
+            start: l.start,
+            end: r.end,
+            node: IvNode::Cat(l, r),
+            flat: OnceLock::new(),
+        }
+    }
+
+    /// The sorted union of two ranges' intervals, touching and overlapping
+    /// ones merged.  Both inputs already satisfy the range invariant.
+    fn merge(l: Arc<IvSeq>, r: Arc<IvSeq>) -> IvSeq {
+        let start = if l.start.pos <= r.start.pos {
+            l.start
+        } else {
+            r.start
+        };
+        let end = if l.end.pos >= r.end.pos { l.end } else { r.end };
+        IvSeq {
+            // An upper bound: the exact count is not known until the merge is
+            // performed, and nothing needs it to be exact.
+            n: l.n + r.n,
+            start,
+            end,
+            node: IvNode::Merge(l, r),
+            flat: OnceLock::new(),
+        }
+    }
+
+    /// The intervals, flattening and caching the tree if needed.
+    fn flat(&self) -> &[Interval] {
+        if self.flat.get().is_none() {
+            self.force_merges();
+            if self.flat.get().is_none() {
+                let _ = self.flat.set(self.gather());
+            }
+        }
+        self.flat.get().expect("filled in just above")
+    }
+
+    /// Give every [`IvNode::Merge`] in this subtree a cached flattening,
+    /// deepest first, so that [`IvSeq::gather`] only ever meets `Cat` nodes.
+    ///
+    /// Iterative in both passes: `Merge` nodes nest once per level of the
+    /// user's expression.
+    fn force_merges(&self) {
+        let mut merges: Vec<&IvSeq> = Vec::new();
+        let mut stack: Vec<&IvSeq> = vec![self];
+        while let Some(s) = stack.pop() {
+            if s.flat.get().is_some() {
+                continue;
+            }
+            match &s.node {
+                IvNode::Leaf => {}
+                IvNode::Cat(l, r) => {
+                    stack.push(l);
+                    stack.push(r);
+                }
+                IvNode::Merge(l, r) => {
+                    merges.push(s);
+                    stack.push(l);
+                    stack.push(r);
+                }
+            }
+        }
+        // A parent is pushed before its children, so walking backwards visits
+        // children first.
+        for s in merges.into_iter().rev() {
+            if s.flat.get().is_some() {
+                continue;
+            }
+            if let IvNode::Merge(l, r) = &s.node {
+                let _ = s.flat.set(merge_intervals(&l.gather(), &r.gather()));
+            }
+        }
+    }
+
+    /// Concatenate the leaves of a `Cat` tree, in order.
+    ///
+    /// Precondition: [`IvSeq::force_merges`] has run, so every `Merge` below
+    /// this node already has its flattening cached.
+    fn gather(&self) -> Box<[Interval]> {
+        let mut out: Vec<Interval> = Vec::with_capacity(self.n as usize);
+        let mut stack: Vec<&IvSeq> = vec![self];
+        while let Some(s) = stack.pop() {
+            if let Some(f) = s.flat.get() {
+                out.extend_from_slice(f);
+                continue;
+            }
+            match &s.node {
+                IvNode::Cat(l, r) => {
+                    stack.push(r);
+                    stack.push(l);
+                }
+                IvNode::Leaf => unreachable!("a leaf is built with its intervals"),
+                IvNode::Merge(..) => unreachable!("merges are forced first"),
+            }
+        }
+        out.into_boxed_slice()
+    }
+}
+
+/// The sorted union of two interval sequences, touching and overlapping
+/// intervals merged into their hull.
+///
+/// This is what `fuse`'s general case used to do eagerly: concatenate, sort by
+/// `(start, end)`, then coalesce.  Intervals with equal keys are equal, so a
+/// two-way merge produces the same sequence the sort did.
+fn merge_intervals(a: &[Interval], b: &[Interval]) -> Box<[Interval]> {
+    let mut out: Vec<Interval> = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    let push = |out: &mut Vec<Interval>, iv: Interval| match out.last_mut() {
+        Some(prev) if prev.adjacent_or_overlapping(iv) => *prev = prev.hull(iv),
+        _ => out.push(iv),
+    };
+    while i < a.len() && j < b.len() {
+        let (x, y) = (a[i], b[j]);
+        if (x.start.pos, x.end.pos) <= (y.start.pos, y.end.pos) {
+            push(&mut out, x);
+            i += 1;
+        } else {
+            push(&mut out, y);
+            j += 1;
+        }
+    }
+    for &iv in &a[i..] {
+        push(&mut out, iv);
+    }
+    for &iv in &b[j..] {
+        push(&mut out, iv);
+    }
+    out.into_boxed_slice()
+}
+
+impl Drop for IvSeq {
+    /// Dismantle the concatenation spine iteratively.
+    ///
+    /// The derived drop recurses once per `Cat`, and the spine is as deep as
+    /// the user's expression is nested; that is exactly the shape that has
+    /// overflowed the stack here before.
+    fn drop(&mut self) {
+        fn take(node: &mut IvNode, stack: &mut Vec<Arc<IvSeq>>) {
+            match std::mem::replace(node, IvNode::Leaf) {
+                IvNode::Cat(l, r) | IvNode::Merge(l, r) => {
+                    stack.push(l);
+                    stack.push(r);
+                }
+                IvNode::Leaf => {}
+            }
+        }
+        let mut stack: Vec<Arc<IvSeq>> = Vec::new();
+        take(&mut self.node, &mut stack);
+        while let Some(a) = stack.pop() {
+            // Only the last owner dismantles; the others just drop a refcount.
+            if let Ok(mut s) = Arc::try_unwrap(a) {
+                take(&mut s.node, &mut stack);
+            }
+        }
+    }
 }
 
 impl Range {
@@ -415,7 +655,7 @@ impl Range {
             },
             _ => Range::Many {
                 file,
-                intervals: intervals.into(),
+                seq: Arc::new(IvSeq::leaf(intervals.into_boxed_slice())),
             },
         }
     }
@@ -453,18 +693,47 @@ impl Range {
         match self {
             Range::None => &[],
             Range::One { interval, .. } => std::slice::from_ref(interval),
-            Range::Many { intervals, .. } => intervals,
+            Range::Many { seq, .. } => seq.flat(),
+        }
+    }
+
+    /// How many intervals this range has, without flattening anything.
+    fn count(&self) -> usize {
+        match self {
+            Range::None => 0,
+            Range::One { .. } => 1,
+            Range::Many { seq, .. } => seq.n as usize,
+        }
+    }
+
+    /// This range's intervals as a shareable sequence.
+    fn seq(&self) -> Option<Arc<IvSeq>> {
+        match self {
+            Range::None => None,
+            Range::One { interval, .. } => Some(Arc::new(IvSeq::leaf(Box::new([*interval])))),
+            Range::Many { seq, .. } => Some(seq.clone()),
         }
     }
 
     /// The initial position, if any.  `rStart`.
+    ///
+    /// Reads the cached endpoint rather than the interval list, so it never
+    /// flattens a concatenation; see [`IvSeq`].
     pub fn start(&self) -> Option<Position> {
-        self.intervals().first().map(|i| i.start)
+        match self {
+            Range::None => None,
+            Range::One { interval, .. } => Some(interval.start),
+            Range::Many { seq, .. } => Some(seq.start),
+        }
     }
 
     /// The final position, if any.  `rEnd`.
     pub fn end(&self) -> Option<Position> {
-        self.intervals().last().map(|i| i.end)
+        match self {
+            Range::None => None,
+            Range::One { interval, .. } => Some(interval.end),
+            Range::Many { seq, .. } => Some(seq.end),
+        }
     }
 
     /// `rangeToInterval`: the convex hull as a single interval, if non-empty.
@@ -548,26 +817,53 @@ impl Range {
                 if self.file() != other.file() {
                     return self.clone();
                 }
-                let mut all: Vec<Interval> = Vec::with_capacity(
-                    self.intervals().len() + other.intervals().len(),
-                );
-                all.extend_from_slice(self.intervals());
-                all.extend_from_slice(other.intervals());
-                all.sort_unstable_by_key(|i| (i.start.pos, i.end.pos));
-
-                // Re-establish "consecutive and separated" by merging any
-                // intervals that now touch or overlap.
-                let mut merged: Vec<Interval> = Vec::with_capacity(all.len());
-                for iv in all {
-                    match merged.last_mut() {
-                        Some(prev) if prev.adjacent_or_overlapping(iv) => {
-                            *prev = prev.hull(iv);
-                        }
-                        _ => merged.push(iv),
-                    }
+                // Upstream's first two cases, `iEnd e1 < iStart s2 -> is1 ><
+                // is2` and its mirror image: the two ranges are disjoint and
+                // already in order, so the answer is one concatenated after the
+                // other with nothing merged.  This is the case that a nested
+                // expression hits at every level, and it has to be `O(1)`; see
+                // [`IvSeq`].
+                let ends = |a: &Range, b: &Range| match (a.end(), b.start()) {
+                    (Some(e), Some(s)) => e.pos < s.pos,
+                    _ => false,
+                };
+                if ends(self, other) {
+                    return Range::concat(self, other);
                 }
-                Range::from_intervals(self.file(), merged)
+                if ends(other, self) {
+                    return Range::concat(other, self);
+                }
+                // The two interleave.  Record the merge and perform it only if
+                // the intervals are ever asked for; see [`IvNode::Merge`].
+                match (self.seq(), other.seq()) {
+                    (Some(l), Some(r)) => Range::Many {
+                        file: self.file(),
+                        seq: Arc::new(IvSeq::merge(l, r)),
+                    },
+                    // Unreachable: both arms are non-`None` here.
+                    _ => self.clone(),
+                }
             }
+        }
+    }
+
+    /// `a`'s intervals followed by `b`'s.  Precondition: both are non-empty, in
+    /// the same file, and `a` ends strictly before `b` starts.
+    fn concat(a: &Range, b: &Range) -> Range {
+        let n = a.count() + b.count();
+        if n <= FLAT_MAX {
+            let mut v: Vec<Interval> = Vec::with_capacity(n);
+            v.extend_from_slice(a.intervals());
+            v.extend_from_slice(b.intervals());
+            return Range::from_intervals(a.file(), v);
+        }
+        match (a.seq(), b.seq()) {
+            (Some(l), Some(r)) => Range::Many {
+                file: a.file(),
+                seq: Arc::new(IvSeq::cat(l, r)),
+            },
+            // Unreachable given the precondition, but cheap to be total.
+            _ => a.clone(),
         }
     }
 }
