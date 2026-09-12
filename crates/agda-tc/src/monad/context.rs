@@ -544,6 +544,22 @@ impl Tc<'_> {
         self.add_context_tele_raw(&entries, k)
     }
 
+    /// `addContext (xs, dom)`: enter a run of binders that all share one
+    /// [`Dom`](crate::syntax_internal::Dom), in one checkpoint.
+    ///
+    /// The entries are outermost-first, so the *last* one is `var 0` — which
+    /// is upstream's `AddContext ([Name], Dom Type)` instance, and what
+    /// `Rules/Builtin.hs`'s `verify'` relies on when it says `m = var 0` for
+    /// `xs = ["n","m"]`.  **Precondition**: the shared `Dom` is closed, or the
+    /// later binders would need it raised.
+    pub fn add_context_entries<R>(
+        &mut self,
+        entries: &[CxEntry],
+        k: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.add_context_tele_raw(entries, k)
+    }
+
     fn add_context_tele_raw<R>(
         &mut self,
         entries: &[CxEntry],

@@ -1,0 +1,1901 @@
+//! `Agda.TypeChecking.Rules.Builtin`: what a `{-# BUILTIN … #-}` pragma does.
+//!
+//! [`crate::monad::builtin`] ports the *table* — the `TCState` map, its
+//! accessors and the registries derived from it.  This module ports the half
+//! that decides **what a pragma is allowed to bind**: the `coreBuiltins`
+//! descriptor table, and the three entry points `Rules/Decl.hs`'s
+//! `checkPragma` calls.
+//!
+//! | upstream | here |
+//! |---|---|
+//! | `BuiltinSort` (from `Monad/Base.hs`) | [`BuiltinSort`] |
+//! | `BuiltinDescriptor`, `BuiltinInfo` | [`BuiltinDescriptor`] |
+//! | `coreBuiltins`, `findBuiltinInfo` | [`find_builtin_info`] |
+//! | `bindBuiltin` | [`bind_builtin`] |
+//! | `bindBuiltinNoDef` | [`bind_builtin_no_def`] |
+//! | `bindBuiltinInfo` | [`bind_builtin_info`] |
+//! | `bindBuiltinEquality`, `inductiveCheck` | [`bind_builtin_equality`], [`inductive_check`] |
+//! | `bindBuiltinData`, `bindBuiltinUnit` | [`bind_builtin_data`], [`bind_builtin_unit`] |
+//! | `verifyPlus`, `verifyMinus`, … | [`verify_plus`], [`verify_minus`], … |
+//! | `isUntypedBuiltin`, `bindUntypedBuiltin` | [`is_untyped_builtin`], [`bind_untyped_builtin`] |
+//! | `builtinKindOfName` | [`builtin_kind_of_name`] |
+//! | `bindPostulatedName` | **not here**; see below |
+//!
+//! # The table is partial, and that is the design
+//!
+//! Upstream's `coreBuiltins` has ~200 entries.  [`find_builtin_info`] answers
+//! for a deliberately small subset and returns `None` for the rest, which
+//! [`bind_builtin`] turns into a [`TCErr::NotImplemented`] naming the builtin.
+//!
+//! **This is not laziness, it is the only safe shape.**  A builtin bound to
+//! the wrong thing is a soundness bug rather than a missing feature:
+//! `LEVELMAX` bound to a function that is not `_⊔_` makes universe checking
+//! wrong in every module that imports `Agda.Primitive`, silently, and every
+//! subsequent accept is worthless.  So an entry is added only when
+//!
+//! 1. its **type** can be built exactly as upstream builds it, and
+//! 2. [`bind_builtin_info`] can **check the given name against that type**
+//!    before binding it.
+//!
+//! Point 2 is why `bind_builtin` never binds on a name alone: upstream's
+//! `bindBuiltinInfo` runs `checkExpr e t` first, and a port that skipped it
+//! would accept `{-# BUILTIN LEVELMAX f #-}` for any two-argument `f`.
+//!
+//! # What is deliberately absent
+//!
+//! * **`bindPostulatedName`.**  Upstream uses it only from
+//!   `Rules/Builtin/Coinduction.hs` (`bindBuiltinInf`/`Sharp`/`Flat`) and from
+//!   the `SIZE` family's hooks.  Both of those call chains are unported, so a
+//!   `bindPostulatedName` here would have no caller; it lands with its
+//!   callers.
+//! * **`BuiltinPrim`'s implementation.**  `TypeChecking/Primitive.hs`'s
+//!   `primitiveFunctions` table is unported, so [`find_builtin_info`] carries
+//!   a `Prim` entry only where the primitive's *type* is transcribed here
+//!   verbatim from `Primitive.hs`.  `PrimFun` in this port carries no
+//!   implementation either (see `monad/builtin.rs`'s deviation note), so the
+//!   name, the type and the verification hook are all the table holds.
+//!
+//!   **What the constant reduces by does not change.**  Upstream's arm
+//!   rewrites the `Definition` to a `Primitive` *keeping its `defClauses` and
+//!   `defCompiled`*, and so does this one — so `_+_` goes on reducing by the
+//!   case tree `check_fun_def` compiled from its source clauses, which is the
+//!   only implementation either build has here.  That the source definition
+//!   agrees with the primitive is not assumed: it is what
+//!   [`verify_plus`] and its six siblings have just *checked*, equation by
+//!   equation, which is exactly why an entry without its hook does not go in
+//!   the table.
+//!
+//!   Two consequences worth stating.  A `Defn::Primitive` is not gated on
+//!   `funTerminates` by `reduce::may_unfold`, so the rewrite makes `_+_`
+//!   unfold under `AllowedReductions` that would have blocked it as a
+//!   `Function`; that is upstream's behaviour too.  And `agda-cli`'s coverage
+//!   audit refuses "a primitive with clauses" outright, so a module that binds
+//!   one cannot certify — an over-report (the clauses *were* coverage-checked,
+//!   as a `Function`, before the pragma ran), and the honest direction.
+//! * **`LIST`, `NIL`, `CONS` — written, measured, and left out.**  The three
+//!   entries are [`t_nil`] and [`t_cons`] and a one-line `D::Data` row, and
+//!   they are correct transcriptions.  They are not in [`find_builtin_info`]
+//!   because binding them **fails**, and not in this module: `bindBuiltinData`
+//!   binds `_∷_` by checking it against
+//!   `hPi "A" tset (tv0 --> el (list v0) --> el (list v0))`, and this build
+//!   cannot check an eta-contracted constructor against a function type at
+//!   all.  Reduced, with no builtin machinery involved:
+//!
+//!   ```agda
+//!   data List (A : Set) : Set where
+//!     []   : List A
+//!     _::_ : (x : A) (xs : List A) → List A
+//!   f : {A : Set} → A → List A → List A
+//!   f = _::_          -- [UnequalTerms]: @0 vs @1
+//!   ```
+//!
+//!   `f x xs = x :: xs` checks; `f = _::_` does not, on this commit and on the
+//!   one before it.  That is a `Rules/Term.hs` / `Conversion.hs` gap, not a
+//!   builtin one, and shipping the entry would turn it into a **wrong
+//!   rejection of a correct `{-# BUILTIN LIST #-}`** — worse than the honest
+//!   `NotImplemented`, which says the port is short a rule rather than that
+//!   the program is wrong.  Re-enable the row when `f = _::_` checks; nothing
+//!   else has to change.
+//! * **`requireCubical`.**  `INTERVALUNIV`, `INTERVAL`, `SUB`, `PATH`… all
+//!   gate on `optCubical`, which `agda-tc` does not see.  Binding them without
+//!   the gate would accept cubical programs under `--without-K`, so they are
+//!   refused.
+//! * **`verifyPath`, `builtinSizeHook`, `builtinPathPHook`,
+//!   `addHaskellPragma`, `setConstTranspAxiom`.**  The first three belong to
+//!   builtins this table does not carry; the last two only affect compilation,
+//!   which this build does not do.  (`inductiveCheck`, `checkBuiltinBool` and
+//!   the seven `verify*` hooks *are* ported — they guard builtins that are
+//!   carried, and a carried builtin without its guard is the wrong accept this
+//!   module exists to prevent.)
+//!
+//! # Deviation from the Haskell original
+//!
+//! * **`BuiltinDescriptor` holds an `fn` pointer, not a `TCM Type`.**  Upstream
+//!   stores a computation because its table is a CAF of `TCM` actions; Rust has
+//!   no such thing, and a `fn(&mut Tc) -> TCM<Type>` is the same value with an
+//!   explicit argument.  The table is therefore a `const fn` match rather than
+//!   a `Vec`, which also removes the linear `find` upstream does per pragma.
+//! * **Errors** render through `GenericError` carrying the upstream
+//!   constructor name, exactly as `monad/builtin.rs` does and for the same
+//!   reason (the shared `TypeError` enum has ten variants, and widening it is
+//!   not this module's to do).
+
+use crate::monad::base::{RangeId, TCErr, TypeError, TypeErrorData, Tc, TCM};
+use crate::monad::builtin::{bind_builtin_name, bind_primitive, get_builtin, PrimFun};
+use crate::monad::context::{CheckpointId, ContextId};
+use crate::monad::state::{
+    Defn, DefnPatch, Definition, IsAbstract, IsOpaque, Language, PrimitiveData,
+};
+use crate::rules::term;
+use crate::syntax_internal::{Abs, Blocker, Dom, NamedNameId, QNameId, SortId, Tier, Type, Univ};
+use agda_syntax::abstract_syntax::name::KindOfName;
+use agda_syntax::abstract_syntax::{self as a};
+use agda_syntax::scope::base::ResolvedName;
+use agda_syntax::builtin::{BuiltinId, IsBuiltin, PrimitiveId};
+use agda_syntax::common::{self, default_arg_info, Relevance};
+
+/* -------------------------------------------------------------------------- */
+/* BuiltinSort                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `BuiltinSort` (upstream `Monad/Base.hs`).
+///
+/// Upstream's six `pattern` synonyms (`SortProp`, `SortSet`, …) are just the
+/// two parameterised constructors at fixed `Univ`s, so they are not repeated.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BuiltinSort {
+    /// `SortUniv u`: `Prop`/`Set`/`SSet`.
+    SortUniv(Univ),
+    /// `SortOmega u`: `Propω`/`Setω`/`SSetω`.
+    SortOmega(Univ),
+    /// `SortIntervalUniv`.
+    SortIntervalUniv,
+    /// `SortLevelUniv`.
+    SortLevelUniv,
+}
+
+impl BuiltinSort {
+    /// The `Sort` the constant denotes:
+    ///
+    /// ```haskell
+    /// SortUniv u       -> Univ u $ ClosedLevel 0
+    /// SortOmega u      -> Inf u 0
+    /// SortIntervalUniv -> IntervalUniv
+    /// SortLevelUniv    -> LevelUniv
+    /// ```
+    fn sort(self, tc: &mut Tc<'_>, tier: Tier) -> SortId {
+        use crate::syntax_internal::NodeTag;
+        match self {
+            BuiltinSort::SortUniv(u) => {
+                let l = tc.st.terms.closed_level(tier, 0);
+                tc.st.terms.univ_sort(tier, u, l)
+            }
+            BuiltinSort::SortOmega(u) => tc.st.terms.inf_sort(tier, u, 0),
+            BuiltinSort::SortIntervalUniv => {
+                tc.st.terms.nullary_sort(tier, NodeTag::IntervalUniv)
+            }
+            BuiltinSort::SortLevelUniv => tc.st.terms.nullary_sort(tier, NodeTag::LevelUniv),
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* BuiltinDescriptor                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// The expected type of a builtin, as a function of the state.  Upstream's
+/// `TCM Type` field; see the module's deviation note.
+type TypeOf = fn(&mut Tc<'_>) -> TCM<Type>;
+
+/// Upstream's `Term -> TCM ()` verification hook, the second field of
+/// `BuiltinPrim`.
+type VerifyOf = fn(&mut Tc<'_>, crate::syntax_internal::TermId) -> TCM<()>;
+
+/// `BuiltinDescriptor`, restricted to the arms this port can discharge.
+///
+/// `BuiltinUnknown` is **not** represented: every one of its upstream entries
+/// (`PATH`, `REWRITE`, `EQUALITY`, `QUOTIENTCONSTRUCTOR`, …) carries a
+/// verification hook whose absence would turn a check into an accept.
+#[derive(Clone)]
+pub enum BuiltinDescriptor {
+    /// `BuiltinData t cs`.
+    Data(TypeOf, &'static [BuiltinId]),
+    /// `BuiltinDataCons t`.
+    DataCons(TypeOf),
+    /// `BuiltinPrim p axioms`.  The third field **is** upstream's `axioms` hook,
+    /// and carrying it is not optional: `verifyPlus` and friends are what stop
+    /// `{-# BUILTIN NATPLUS f #-}` from being accepted for an `f` that is not
+    /// addition, which is a wrong accept of exactly the shape this module
+    /// exists to prevent.  An entry whose hook cannot be reproduced does not go
+    /// in the table.
+    Prim(PrimitiveId, TypeOf, VerifyOf),
+    /// `BuiltinSort s`.  Always reached through `BuiltinNoDefPragma`; upstream
+    /// `__IMPOSSIBLE__`s on it in `bindBuiltinInfo`.
+    Sort(BuiltinSort),
+    /// `BuiltinPostulate rel t`.
+    Postulate(Relevance, TypeOf),
+}
+
+/// `findBuiltinInfo`, as a match rather than a `find` over a list.
+///
+/// **Adding an entry is a soundness-relevant change.**  See the module header
+/// for the two conditions an entry has to satisfy.
+#[must_use]
+pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
+    use BuiltinDescriptor as D;
+    use BuiltinId as B;
+    Some(match b {
+        // `(builtinProp |-> BuiltinSort SortProp)` and its five siblings.
+        B::BuiltinProp => D::Sort(BuiltinSort::SortUniv(Univ::UProp)),
+        B::BuiltinSet => D::Sort(BuiltinSort::SortUniv(Univ::UType)),
+        B::BuiltinStrictSet => D::Sort(BuiltinSort::SortUniv(Univ::USSet)),
+        B::BuiltinPropOmega => D::Sort(BuiltinSort::SortOmega(Univ::UProp)),
+        B::BuiltinSetOmega => D::Sort(BuiltinSort::SortOmega(Univ::UType)),
+        B::BuiltinSSetOmega => D::Sort(BuiltinSort::SortOmega(Univ::USSet)),
+        // `(builtinLevelUniv |-> BuiltinSort SortLevelUniv)`.
+        B::BuiltinLevelUniv => D::Sort(BuiltinSort::SortLevelUniv),
+        // `(builtinLevel |-> builtinPostulate tLevelUniv)`.
+        //
+        // Upstream additionally runs `setConstTranspAxiom` and
+        // `addHaskellPragma q "= type ()"`; both are compilation-only.
+        B::BuiltinLevel => D::Postulate(common::relevant(), t_level_univ),
+        // `(builtinLevelZero |-> BuiltinPrim PrimLevelZero (const $ return ()))`
+        // and its two siblings.  The types are `Primitive.hs`'s
+        // `mkPrimLevelZero`/`Suc`/`Max`, i.e. `primType` at `Lvl`,
+        // `Lvl -> Lvl` and `Lvl -> Lvl -> Lvl`.
+        B::BuiltinLevelZero => D::Prim(PrimitiveId::PrimLevelZero, t_level, verify_nothing),
+        B::BuiltinLevelSuc => D::Prim(PrimitiveId::PrimLevelSuc, t_level_to_level, verify_nothing),
+        // `verifyMax maxV = return ()  -- TODO: make max a postulate`.
+        B::BuiltinLevelMax => D::Prim(
+            PrimitiveId::PrimLevelMax,
+            t_level_to_level_to_level,
+            verify_nothing,
+        ),
+
+        // ---- the four `Agda.Builtin` data types with no verification hook --
+        //
+        // Each is `BuiltinData` plus its `BuiltinDataCons`, and each has a
+        // check that `bind_builtin_info` performs in full: `inductiveCheck`
+        // for the arity, `check_expr` against the type for every constructor.
+        // What upstream does *beyond* that for these four is
+        // `bindAndSetHaskellCode`/`addHaskellPragma`, which is compilation
+        // only.
+        //
+        // `(builtinBool |-> BuiltinData tset [builtinTrue, builtinFalse])`.
+        B::BuiltinBool => D::Data(t_set, &[B::BuiltinTrue, B::BuiltinFalse]),
+        B::BuiltinTrue | B::BuiltinFalse => D::DataCons(t_bool),
+        // `(builtinNat |-> BuiltinData tset [builtinZero, builtinSuc])`.
+        B::BuiltinNat => D::Data(t_set, &[B::BuiltinZero, B::BuiltinSuc]),
+        B::BuiltinZero => D::DataCons(t_nat),
+        B::BuiltinSuc => D::DataCons(t_nat_to_nat),
+        // `(builtinUnit |-> BuiltinData tset [builtinUnitUnit])`, with
+        // upstream's comment "actually record, but they are treated the same".
+        B::BuiltinUnit => D::Data(t_set, &[B::BuiltinUnitUnit]),
+        // ---- the seven `Agda.Builtin.Nat` primitives ----------------------
+        //
+        // Types from `Primitive.hs`'s `primitiveFunctions`; hooks from
+        // `Rules/Builtin.hs`'s `verifyPlus`/`verifyMinus`/… transcribed
+        // equation for equation.  **The hooks are the point**: without them a
+        // `{-# BUILTIN NATPLUS f #-}` would be accepted for any
+        // `f : Nat → Nat → Nat`.
+        B::BuiltinNatPlus => D::Prim(PrimitiveId::PrimNatPlus, t_nat2, verify_plus),
+        B::BuiltinNatMinus => D::Prim(PrimitiveId::PrimNatMinus, t_nat2, verify_minus),
+        B::BuiltinNatTimes => D::Prim(PrimitiveId::PrimNatTimes, t_nat2, verify_times),
+        B::BuiltinNatDivSucAux => {
+            D::Prim(PrimitiveId::PrimNatDivSucAux, t_nat4, verify_div_suc_aux)
+        }
+        B::BuiltinNatModSucAux => {
+            D::Prim(PrimitiveId::PrimNatModSucAux, t_nat4, verify_mod_suc_aux)
+        }
+        B::BuiltinNatEquals => D::Prim(PrimitiveId::PrimNatEquality, t_nat_rel, verify_equals),
+        B::BuiltinNatLess => D::Prim(PrimitiveId::PrimNatLess, t_nat_rel, verify_less),
+
+        // `LIST` is written and **not enabled**; see the module header.
+
+        _ => return None,
+    })
+}
+
+/// `builtinKindOfName`.
+#[must_use]
+pub fn builtin_kind_of_name(b: BuiltinId) -> Option<KindOfName> {
+    Some(match find_builtin_info(b)? {
+        BuiltinDescriptor::DataCons(_) => KindOfName::ConName,
+        // Upstream's comment: "Andreas, 2020-04-13: Crude.  Could be @RecName@."
+        BuiltinDescriptor::Data(..) => KindOfName::DataName,
+        BuiltinDescriptor::Prim(..) | BuiltinDescriptor::Sort(_) => KindOfName::PrimName,
+        BuiltinDescriptor::Postulate(..) => KindOfName::AxiomName,
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* The type builders                                                          */
+/* -------------------------------------------------------------------------- */
+
+/// `sort s`: `El (univSort s) (Sort s)`.
+fn sort_as_type(tc: &mut Tc<'_>, s: SortId) -> Type {
+    let us = crate::conversion::sorts::univ_sort_of(tc, Tier::Scratch, s)
+        .unwrap_or_else(|_| tc.st.terms.univ_sort_of(Tier::Scratch, s));
+    let term = tc.st.terms.sort_term(Tier::Scratch, s);
+    Type { sort: us, term }
+}
+
+/// `tLevelUniv = pure $ sort LevelUniv`.
+fn t_level_univ(tc: &mut Tc<'_>) -> TCM<Type> {
+    let s = BuiltinSort::SortLevelUniv.sort(tc, Tier::Scratch);
+    Ok(sort_as_type(tc, s))
+}
+
+/// `el primLevel`, i.e. `primType (undefined :: Lvl)`: `El (mkType 0) Level`.
+///
+/// Needs `BUILTIN LEVEL` to be bound already, which it is: `Agda.Primitive`
+/// binds it three declarations before `LEVELZERO`, and upstream has the same
+/// ordering requirement (`primLevel` is `getBuiltin builtinLevel`).
+fn t_level(tc: &mut Tc<'_>) -> TCM<Type> {
+    let term = get_builtin(tc, BuiltinId::BuiltinLevel).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
+            BuiltinId::BuiltinLevel,
+        ))
+    })?;
+    let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+    let s = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
+    Ok(Type { sort: s, term })
+}
+
+/// `a --> b`: `El (funSort (getSort a) (getSort b)) (Pi (defaultDom a) (NoAbs "_" b))`.
+fn arrow(tc: &mut Tc<'_>, a: Type, b: Type) -> Type {
+    let info = tc.st.terms.intern_arg_info(default_arg_info());
+    let dom = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: Some(a.sort),
+            value: a.term,
+        },
+    );
+    let s = crate::conversion::sorts::fun_sort_of(tc, Tier::Scratch, a.sort, b.sort)
+        .unwrap_or_else(|_| tc.st.terms.fun_sort(Tier::Scratch, a.sort, b.sort));
+    let term = tc
+        .st
+        .terms
+        .pi(Tier::Scratch, dom, Abs::no_abs(agda_utils::intern("_"), b));
+    Type { sort: s, term }
+}
+
+/// `primType (undefined :: Lvl -> Lvl)`.
+fn t_level_to_level(tc: &mut Tc<'_>) -> TCM<Type> {
+    let a = t_level(tc)?;
+    let b = t_level(tc)?;
+    Ok(arrow(tc, a, b))
+}
+
+/// `primType (undefined :: Op Lvl)`.
+fn t_level_to_level_to_level(tc: &mut Tc<'_>) -> TCM<Type> {
+    let a = t_level(tc)?;
+    let bc = t_level_to_level(tc)?;
+    Ok(arrow(tc, a, bc))
+}
+
+/// `tset = pure $ sort (mkType 0)`, i.e. `Set₀` as a type.
+fn t_set(tc: &mut Tc<'_>) -> TCM<Type> {
+    let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+    let s = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
+    Ok(sort_as_type(tc, s))
+}
+
+/// `tset --> tset`.
+#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+fn t_set_to_set(tc: &mut Tc<'_>) -> TCM<Type> {
+    let a = t_set(tc)?;
+    let b = t_set(tc)?;
+    Ok(arrow(tc, a, b))
+}
+
+/// `el <builtin>`: `El (mkType 0) (Def q [])`, the shape every `primNat`,
+/// `primBool`, … has.
+fn t_el_builtin(tc: &mut Tc<'_>, b: BuiltinId) -> TCM<Type> {
+    let term = get_builtin(tc, b).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(b))
+    })?;
+    let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+    let s = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
+    Ok(Type { sort: s, term })
+}
+
+/// `tnat = el primNat`.
+fn t_nat(tc: &mut Tc<'_>) -> TCM<Type> {
+    t_el_builtin(tc, BuiltinId::BuiltinNat)
+}
+
+/// `tnat --> tnat`.
+fn t_nat_to_nat(tc: &mut Tc<'_>) -> TCM<Type> {
+    let a = t_nat(tc)?;
+    let b = t_nat(tc)?;
+    Ok(arrow(tc, a, b))
+}
+
+/// `tbool = el primBool`.
+fn t_bool(tc: &mut Tc<'_>) -> TCM<Type> {
+    t_el_builtin(tc, BuiltinId::BuiltinBool)
+}
+
+/// `hPi "A" tset body`: a hidden dependent function over `Set₀`.
+#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+fn h_pi_set(tc: &mut Tc<'_>, name: &str, body: Type) -> TCM<Type> {
+    let a = t_set(tc)?;
+    let mut info = default_arg_info();
+    info.hiding = common::Hiding::Hidden;
+    let info = tc.st.terms.intern_arg_info(info);
+    let dom = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: Some(a.sort),
+            value: a.term,
+        },
+    );
+    let cod = Abs::abs(agda_utils::intern(name), body.sort);
+    let s = crate::conversion::sorts::pi_sort_of(tc, Tier::Scratch, a.sort, cod)
+        .unwrap_or_else(|_| tc.st.terms.pi_sort(Tier::Scratch, dom, a.sort, cod));
+    let term = tc
+        .st
+        .terms
+        .pi(Tier::Scratch, dom, Abs::abs(agda_utils::intern(name), body));
+    Ok(Type { sort: s, term })
+}
+
+/// `el (list v0)`: `El (mkType 0) (List (Var 0))`, valid under one binder.
+#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+fn t_list_v0(tc: &mut Tc<'_>) -> TCM<Type> {
+    let list = get_builtin(tc, BuiltinId::BuiltinList).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
+            BuiltinId::BuiltinList,
+        ))
+    })?;
+    let q = crate::monad::builtin::get_prim_name(&tc.st.terms, list).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
+            BuiltinId::BuiltinList,
+        ))
+    })?;
+    let v0 = tc.st.terms.var(Tier::Scratch, 0, &[]);
+    let info = tc.st.terms.intern_arg_info(default_arg_info());
+    let term = tc.st.terms.def(
+        Tier::Scratch,
+        q,
+        &[crate::syntax_internal::Elim::Apply(info, v0)],
+    );
+    let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+    let s = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
+    Ok(Type { sort: s, term })
+}
+
+/// `tv0 = el v0`: `El (mkType 0) (Var 0 [])`, valid under one binder.
+#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+fn t_v0(tc: &mut Tc<'_>) -> TCM<Type> {
+    let term = tc.st.terms.var(Tier::Scratch, 0, &[]);
+    let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+    let s = tc.st.terms.univ_sort(Tier::Scratch, Univ::UType, l0);
+    Ok(Type { sort: s, term })
+}
+
+/// `primType (undefined :: Op Nat)`: `Nat → Nat → Nat`.
+fn t_nat2(tc: &mut Tc<'_>) -> TCM<Type> {
+    let a = t_nat(tc)?;
+    let bc = t_nat_to_nat(tc)?;
+    Ok(arrow(tc, a, bc))
+}
+
+/// `primType (undefined :: Nat -> Nat -> Op Nat)`: `Nat → Nat → Nat → Nat → Nat`.
+fn t_nat4(tc: &mut Tc<'_>) -> TCM<Type> {
+    let mut t = t_nat(tc)?;
+    for _ in 0..4 {
+        let a = t_nat(tc)?;
+        t = arrow(tc, a, t);
+    }
+    Ok(t)
+}
+
+/// `primType (undefined :: Rel Nat)`: `Nat → Nat → Bool`.
+fn t_nat_rel(tc: &mut Tc<'_>) -> TCM<Type> {
+    let b = t_bool(tc)?;
+    let n2 = t_nat(tc)?;
+    let inner = arrow(tc, n2, b);
+    let n1 = t_nat(tc)?;
+    Ok(arrow(tc, n1, inner))
+}
+
+/// `(builtinNil |-> BuiltinDataCons (hPi "A" tset (el (list v0))))`.
+#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+fn t_nil(tc: &mut Tc<'_>) -> TCM<Type> {
+    let body = t_list_v0(tc)?;
+    h_pi_set(tc, "A", body)
+}
+
+/// `(builtinCons |-> BuiltinDataCons (hPi "A" tset (tv0 --> el (list v0) --> el (list v0))))`.
+#[allow(dead_code)] // the LIST/NIL/CONS rows are written and disabled; see the module header
+fn t_cons(tc: &mut Tc<'_>) -> TCM<Type> {
+    let head = t_v0(tc)?;
+    let tail = t_list_v0(tc)?;
+    let out = t_list_v0(tc)?;
+    let inner = arrow(tc, tail, out);
+    let body = arrow(tc, head, inner);
+    h_pi_set(tc, "A", body)
+}
+
+/* -------------------------------------------------------------------------- */
+/* The verification hooks                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `const $ return ()`, and `verifyMax`'s `return ()`.
+fn verify_nothing(_tc: &mut Tc<'_>, _v: crate::syntax_internal::TermId) -> TCM<()> {
+    Ok(())
+}
+
+/// `verify'`: run `k` in a context of `names.len()` variables of type `Nat`.
+///
+/// Upstream: `addContext (xs, domFromArg $ defaultArg nat) $ f …`, with `xs`
+/// outermost-first — so for `["n","m"]`, `m` is `var 0` and `n` is `var 1`.
+/// `nat` is closed, so the same `Dom` serves every binder and there is nothing
+/// to raise between them.
+fn with_nat_vars<R>(
+    tc: &mut Tc<'_>,
+    names: &[&str],
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    let nat = t_nat(tc)?;
+    let info = tc.st.terms.intern_arg_info(default_arg_info());
+    let dom = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: Some(nat.sort),
+            value: nat.term,
+        },
+    );
+    let entries: Vec<crate::monad::context::CxEntry> = names
+        .iter()
+        .map(|n| crate::monad::context::CxEntry {
+            name: agda_utils::intern(n),
+            dom,
+        })
+        .collect();
+    tc.add_context_entries(&entries, k)
+}
+
+/// The equation checker `verify'` hands its continuation as `(==)`:
+/// `noConstraints $ equalTerm nat x y`.
+fn eq_nat(tc: &mut Tc<'_>, x: crate::syntax_internal::TermId, y: crate::syntax_internal::TermId) -> TCM<()> {
+    let nat = t_nat(tc)?;
+    crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_term(tc, nat, x, y))
+}
+
+/// `(===)`: the same at `Bool`.  Upstream's comment: "I put primBool here on
+/// the inside since some Nat-builtins do not require Bool-builtins".
+fn eq_bool(
+    tc: &mut Tc<'_>,
+    x: crate::syntax_internal::TermId,
+    y: crate::syntax_internal::TermId,
+) -> TCM<()> {
+    let b = t_bool(tc)?;
+    crate::constraints::no_constraints(tc, |tc| crate::conversion::equal_term(tc, b, x, y))
+}
+
+/// `choice = foldr1 (\x y -> x `catchError` \_ -> y)`: the first alternative
+/// that goes through, and the *last* one's error if none does.
+///
+/// Each alternative runs under an undo mark, because a half-run equation
+/// leaves solved metas and posted constraints behind and the next alternative
+/// must not see them.  Upstream relies on `catchError`'s own state rollback
+/// for the same thing.
+fn choice(tc: &mut Tc<'_>, alts: &[fn(&mut Tc<'_>) -> TCM<()>]) -> TCM<()> {
+    let mut last = None;
+    for (i, alt) in alts.iter().enumerate() {
+        let mark = tc.st.undo_mark();
+        match alt(tc) {
+            Ok(()) => {
+                tc.st.commit(mark);
+                return Ok(());
+            }
+            Err(e) => {
+                tc.st.rollback(mark);
+                // A `NotImplemented` is this build being short a rule, not the
+                // alternative being false, so it is propagated rather than
+                // being silently turned into "try the next equation".
+                if matches!(e, TCErr::NotImplemented(_)) {
+                    return Err(e);
+                }
+                if i + 1 == alts.len() {
+                    last = Some(e);
+                }
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| {
+        type_error("InvalidBuiltin", "no alternative verified".to_owned())
+    }))
+}
+
+/// Apply a term to one visible argument: upstream's `apply1`/`@@`.
+fn app1(
+    tc: &mut Tc<'_>,
+    f: crate::syntax_internal::TermId,
+    x: crate::syntax_internal::TermId,
+) -> crate::syntax_internal::TermId {
+    let info = tc.st.terms.intern_arg_info(default_arg_info());
+    crate::substitute::apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        f,
+        &[crate::syntax_internal::Elim::Apply(info, x)],
+    )
+}
+
+/// `zero` and `suc` as `verify'` binds them: `primZero`, `primSuc`.
+fn nat_zero(tc: &mut Tc<'_>) -> TCM<crate::syntax_internal::TermId> {
+    get_builtin(tc, BuiltinId::BuiltinZero).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
+            BuiltinId::BuiltinZero,
+        ))
+    })
+}
+
+fn nat_suc(
+    tc: &mut Tc<'_>,
+    n: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    let s = get_builtin(tc, BuiltinId::BuiltinSuc).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
+            BuiltinId::BuiltinSuc,
+        ))
+    })?;
+    Ok(app1(tc, s, n))
+}
+
+/// `var 0`, `var 1`, … inside a [`with_nat_vars`] scope.
+fn nvar(tc: &mut Tc<'_>, i: u32) -> crate::syntax_internal::TermId {
+    tc.st.terms.var(Tier::Scratch, i, &[])
+}
+
+// The term under verification, stashed so that the `fn`-pointer hooks --
+// which cannot be closures -- can reach it.
+//
+// # Deviation from the Haskell original
+//
+// Upstream's `verifyPlus plus` closes over `plus`.  A `VerifyOf` is a plain
+// `fn` pointer so that `BuiltinDescriptor` stays a plain table entry, so the
+// operator is passed through this thread-local instead of being captured.  It
+// is written and cleared within one call of `bind_builtin_info`, and every
+// reader is a `verify_*` hook reached only from there, so there is no state to
+// leak across declarations.
+thread_local! {
+    static VERIFYING: std::cell::Cell<Option<crate::syntax_internal::TermId>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn op(tc: &Tc<'_>) -> TCM<crate::syntax_internal::TermId> {
+    let _ = tc;
+    VERIFYING
+        .with(std::cell::Cell::get)
+        .ok_or_else(|| crate::monad::base::impossible::<()>().unwrap_err())
+}
+
+/// ```haskell
+/// verifyPlus plus = verify ["n","m"] $ \(@@) zero suc (==) (===) choice -> do
+///   choice [ do n + zero  == n
+///               n + suc m == suc (n + m)
+///          , do suc n + m == suc (n + m)
+///               zero  + m == m
+///          ]
+/// ```
+fn verify_plus(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["n", "m"], |tc| {
+        choice(tc, &[plus_on_second, plus_on_first])
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+fn op2(
+    tc: &mut Tc<'_>,
+    x: crate::syntax_internal::TermId,
+    y: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    let f = op(tc)?;
+    let fx = app1(tc, f, x);
+    Ok(app1(tc, fx, y))
+}
+
+/// `n + zero == n` and `n + suc m == suc (n + m)`.
+fn plus_on_second(tc: &mut Tc<'_>) -> TCM<()> {
+    let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+    let z = nat_zero(tc)?;
+    let lhs = op2(tc, n, z)?;
+    eq_nat(tc, lhs, n)?;
+    let sm = nat_suc(tc, m)?;
+    let lhs = op2(tc, n, sm)?;
+    let nm = op2(tc, n, m)?;
+    let rhs = nat_suc(tc, nm)?;
+    eq_nat(tc, lhs, rhs)
+}
+
+/// `suc n + m == suc (n + m)` and `zero + m == m`.
+fn plus_on_first(tc: &mut Tc<'_>) -> TCM<()> {
+    let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+    let sn = nat_suc(tc, n)?;
+    let lhs = op2(tc, sn, m)?;
+    let nm = op2(tc, n, m)?;
+    let rhs = nat_suc(tc, nm)?;
+    eq_nat(tc, lhs, rhs)?;
+    let z = nat_zero(tc)?;
+    let lhs = op2(tc, z, m)?;
+    eq_nat(tc, lhs, m)
+}
+
+/// ```haskell
+/// verifyMinus minus = verify ["n","m"] $ … -> do
+///   zero  - zero  == zero
+///   zero  - suc m == zero
+///   suc n - zero  == suc n
+///   suc n - suc m == (n - m)
+/// ```
+fn verify_minus(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["n", "m"], |tc| {
+        let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+        let z = nat_zero(tc)?;
+        let lhs = op2(tc, z, z)?;
+        eq_nat(tc, lhs, z)?;
+        let sm = nat_suc(tc, m)?;
+        let lhs = op2(tc, z, sm)?;
+        eq_nat(tc, lhs, z)?;
+        let sn = nat_suc(tc, n)?;
+        let lhs = op2(tc, sn, z)?;
+        eq_nat(tc, lhs, sn)?;
+        let lhs = op2(tc, sn, sm)?;
+        let rhs = op2(tc, n, m)?;
+        eq_nat(tc, lhs, rhs)
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+/// ```haskell
+/// verifyTimes times = do
+///   plus <- primNatPlus
+///   verify ["n","m"] $ … -> choice
+///     [ do n * zero == zero
+///          choice [ n * suc m == n + (n * m), n * suc m == (n * m) + n ]
+///     , do zero * n == zero
+///          choice [ suc n * m == m + (n * m), suc n * m == (n * m) + m ]
+///     ]
+/// ```
+fn verify_times(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["n", "m"], |tc| {
+        choice(tc, &[times_on_second, times_on_first])
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+fn nat_plus2(
+    tc: &mut Tc<'_>,
+    x: crate::syntax_internal::TermId,
+    y: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    let p = get_builtin(tc, BuiltinId::BuiltinNatPlus).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(
+            BuiltinId::BuiltinNatPlus,
+        ))
+    })?;
+    let px = app1(tc, p, x);
+    Ok(app1(tc, px, y))
+}
+
+fn times_on_second(tc: &mut Tc<'_>) -> TCM<()> {
+    let (_, n) = (nvar(tc, 0), nvar(tc, 1));
+    let z = nat_zero(tc)?;
+    let lhs = op2(tc, n, z)?;
+    eq_nat(tc, lhs, z)?;
+    choice(tc, &[times_second_left, times_second_right])
+}
+
+fn times_second_left(tc: &mut Tc<'_>) -> TCM<()> {
+    let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+    let sm = nat_suc(tc, m)?;
+    let lhs = op2(tc, n, sm)?;
+    let nm = op2(tc, n, m)?;
+    let rhs = nat_plus2(tc, n, nm)?;
+    eq_nat(tc, lhs, rhs)
+}
+
+fn times_second_right(tc: &mut Tc<'_>) -> TCM<()> {
+    let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+    let sm = nat_suc(tc, m)?;
+    let lhs = op2(tc, n, sm)?;
+    let nm = op2(tc, n, m)?;
+    let rhs = nat_plus2(tc, nm, n)?;
+    eq_nat(tc, lhs, rhs)
+}
+
+fn times_on_first(tc: &mut Tc<'_>) -> TCM<()> {
+    let (_, n) = (nvar(tc, 0), nvar(tc, 1));
+    let z = nat_zero(tc)?;
+    let lhs = op2(tc, z, n)?;
+    eq_nat(tc, lhs, z)?;
+    choice(tc, &[times_first_left, times_first_right])
+}
+
+fn times_first_left(tc: &mut Tc<'_>) -> TCM<()> {
+    let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+    let sn = nat_suc(tc, n)?;
+    let lhs = op2(tc, sn, m)?;
+    let nm = op2(tc, n, m)?;
+    let rhs = nat_plus2(tc, m, nm)?;
+    eq_nat(tc, lhs, rhs)
+}
+
+fn times_first_right(tc: &mut Tc<'_>) -> TCM<()> {
+    let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+    let sn = nat_suc(tc, n)?;
+    let lhs = op2(tc, sn, m)?;
+    let nm = op2(tc, n, m)?;
+    let rhs = nat_plus2(tc, nm, m)?;
+    eq_nat(tc, lhs, rhs)
+}
+
+/// `aux k m n j` for the two `SucAux` primitives: `k = var 0`, `m = var 1`,
+/// `n = var 2`, `j = var 3`, exactly as upstream names them.
+fn aux4(
+    tc: &mut Tc<'_>,
+    k: crate::syntax_internal::TermId,
+    m: crate::syntax_internal::TermId,
+    n: crate::syntax_internal::TermId,
+    j: crate::syntax_internal::TermId,
+) -> TCM<crate::syntax_internal::TermId> {
+    let f = op(tc)?;
+    let f = app1(tc, f, k);
+    let f = app1(tc, f, m);
+    let f = app1(tc, f, n);
+    Ok(app1(tc, f, j))
+}
+
+/// ```haskell
+/// aux k m zero    j       == k
+/// aux k m (suc n) zero    == aux (suc k) m n m
+/// aux k m (suc n) (suc j) == aux k m n j
+/// ```
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream writes `verify ["k","m","n","j"]` and then `k = var 0`, which do
+/// not agree: `addContext` puts the *last* name at index 0, as `verifyPlus`'s
+/// own `["n","m"]`/`m = var 0` shows.  The names are display names on four
+/// interchangeable `Nat` binders, so the equations checked are the same either
+/// way; the list is reversed here so that the name at each index is the name
+/// upstream's `let` gives it.
+fn verify_div_suc_aux(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["j", "n", "m", "k"], |tc| {
+        let (k, m, n, j) = (nvar(tc, 0), nvar(tc, 1), nvar(tc, 2), nvar(tc, 3));
+        let z = nat_zero(tc)?;
+        let lhs = aux4(tc, k, m, z, j)?;
+        eq_nat(tc, lhs, k)?;
+        let sn = nat_suc(tc, n)?;
+        let lhs = aux4(tc, k, m, sn, z)?;
+        let sk = nat_suc(tc, k)?;
+        let rhs = aux4(tc, sk, m, n, m)?;
+        eq_nat(tc, lhs, rhs)?;
+        let sj = nat_suc(tc, j)?;
+        let lhs = aux4(tc, k, m, sn, sj)?;
+        let rhs = aux4(tc, k, m, n, j)?;
+        eq_nat(tc, lhs, rhs)
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+/// ```haskell
+/// aux k m zero    j       == k
+/// aux k m (suc n) zero    == aux zero m n m
+/// aux k m (suc n) (suc j) == aux (suc k) m n j
+/// ```
+fn verify_mod_suc_aux(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["j", "n", "m", "k"], |tc| {
+        let (k, m, n, j) = (nvar(tc, 0), nvar(tc, 1), nvar(tc, 2), nvar(tc, 3));
+        let z = nat_zero(tc)?;
+        let lhs = aux4(tc, k, m, z, j)?;
+        eq_nat(tc, lhs, k)?;
+        let sn = nat_suc(tc, n)?;
+        let lhs = aux4(tc, k, m, sn, z)?;
+        let rhs = aux4(tc, z, m, n, m)?;
+        eq_nat(tc, lhs, rhs)?;
+        let sj = nat_suc(tc, j)?;
+        let lhs = aux4(tc, k, m, sn, sj)?;
+        let sk = nat_suc(tc, k)?;
+        let rhs = aux4(tc, sk, m, n, j)?;
+        eq_nat(tc, lhs, rhs)
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+/// ```haskell
+/// (zero  == zero ) === true
+/// (suc n == suc m) === (n == m)
+/// (suc n == zero ) === false
+/// (zero  == suc n) === false
+/// ```
+fn verify_equals(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["n", "m"], |tc| {
+        let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+        let t = bool_con(tc, BuiltinId::BuiltinTrue)?;
+        let f = bool_con(tc, BuiltinId::BuiltinFalse)?;
+        let z = nat_zero(tc)?;
+        let lhs = op2(tc, z, z)?;
+        eq_bool(tc, lhs, t)?;
+        let (sn, sm) = (nat_suc(tc, n)?, nat_suc(tc, m)?);
+        let lhs = op2(tc, sn, sm)?;
+        let rhs = op2(tc, n, m)?;
+        eq_bool(tc, lhs, rhs)?;
+        let lhs = op2(tc, sn, z)?;
+        eq_bool(tc, lhs, f)?;
+        let lhs = op2(tc, z, sn)?;
+        eq_bool(tc, lhs, f)
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+/// ```haskell
+/// (n     < zero)  === false
+/// (suc n < suc m) === (n < m)
+/// (zero  < suc m) === true
+/// ```
+fn verify_less(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    VERIFYING.with(|c| c.set(Some(v)));
+    let r = with_nat_vars(tc, &["n", "m"], |tc| {
+        let (m, n) = (nvar(tc, 0), nvar(tc, 1));
+        let t = bool_con(tc, BuiltinId::BuiltinTrue)?;
+        let f = bool_con(tc, BuiltinId::BuiltinFalse)?;
+        let z = nat_zero(tc)?;
+        let lhs = op2(tc, n, z)?;
+        eq_bool(tc, lhs, f)?;
+        let (sn, sm) = (nat_suc(tc, n)?, nat_suc(tc, m)?);
+        let lhs = op2(tc, sn, sm)?;
+        let rhs = op2(tc, n, m)?;
+        eq_bool(tc, lhs, rhs)?;
+        let lhs = op2(tc, z, sm)?;
+        eq_bool(tc, lhs, t)
+    });
+    VERIFYING.with(|c| c.set(None));
+    r
+}
+
+/// `primTrue` / `primFalse`.
+fn bool_con(tc: &mut Tc<'_>, b: BuiltinId) -> TCM<crate::syntax_internal::TermId> {
+    get_builtin(tc, b).ok_or_else(|| {
+        TCErr::from(crate::monad::builtin::BuiltinError::NoBindingForBuiltin(b))
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* Errors                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// The `TypeError` constructors this module raises; see the module header on
+/// why they render through `GenericError`.
+fn type_error(name: &str, msg: String) -> TCErr {
+    TCErr::TypeError(Box::new(TypeErrorData {
+        call: None,
+        range: RangeId::NONE,
+        context: ContextId::EMPTY,
+        checkpoint: CheckpointId::ROOT,
+        kind: TypeError::GenericError(format!("{name}: {msg}").into_boxed_str()),
+    }))
+}
+
+/// `BuiltinMustBeDef`, `BuiltinMustBeFunction`, `BuiltinMustBePostulate`,
+/// `BuiltinMustBeConstructor` — one shape, four names.
+fn builtin_must_be(name: &'static str, b: BuiltinId, what: &str) -> TCErr {
+    type_error(
+        name,
+        format!("The argument to BUILTIN {} must be {what}", b.get_builtin_id()),
+    )
+}
+
+/// `BuiltinInParameterisedModule`.
+fn in_parameterised_module(b: BuiltinId) -> TCErr {
+    type_error(
+        "BuiltinInParameterisedModule",
+        format!(
+            "The BUILTIN pragma cannot appear inside a parameterised module \
+             (BUILTIN {})",
+            b.get_builtin_id()
+        ),
+    )
+}
+
+/// `applyRelevanceToContext rel = applyModalityToContext (setRelevance rel unitModality)`.
+///
+/// Not in [`crate::rules::modality`] because it has exactly one caller and
+/// upstream defines it as this one composition; when a second caller appears
+/// it moves there.
+fn apply_relevance_to_context<R>(
+    tc: &mut Tc<'_>,
+    rel: Relevance,
+    k: impl FnOnce(&mut Tc<'_>) -> R,
+) -> R {
+    let m = common::Modality {
+        relevance: rel,
+        ..common::unit_modality()
+    };
+    crate::rules::modality::apply_modality_to_context(tc, &m, k)
+}
+
+/* -------------------------------------------------------------------------- */
+/* isUntypedBuiltin                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `isUntypedBuiltin`: the three builtins that have no Agda type at all, so
+/// there is nothing for `bindBuiltinInfo` to check them against.
+#[must_use]
+pub fn is_untyped_builtin(b: BuiltinId) -> bool {
+    matches!(
+        b,
+        BuiltinId::BuiltinFromNat | BuiltinId::BuiltinFromNeg | BuiltinId::BuiltinFromString
+    )
+}
+
+/// `bindUntypedBuiltin`.
+///
+/// Upstream binds `Def (anameName x) []` for an unambiguous `DefinedName` or
+/// single `FieldName`, and errors otherwise.  The binding is read only by
+/// `Rules/Term.hs`'s literal overloading, which is unported — but binding it
+/// is still right, because the table is what an interface carries and because
+/// `bindBuiltinName` is what rejects a *duplicate* `FROMNAT`.
+pub fn bind_untyped_builtin(tc: &mut Tc<'_>, b: BuiltinId, x: &ResolvedName) -> TCM<()> {
+    let q = match x {
+        ResolvedName::DefinedName(_, d, a::Suffix::NoSuffix) => d.name.clone(),
+        ResolvedName::FieldName(xs) if xs.len() == 1 => xs[0].name.clone(),
+        _ => return Err(builtin_must_be("BuiltinMustBeDef", b, "a defined name")),
+    };
+    let qid = tc.st.terms.intern_qname(q);
+    let v = tc.st.terms.def(Tier::Scratch, qid, &[]);
+    bind_builtin_name(tc, b, v)
+}
+
+/* -------------------------------------------------------------------------- */
+/* bindBuiltin                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `bindBuiltin b x`: a `{-# BUILTIN b x #-}` whose `x` has its own
+/// declaration.
+///
+/// # The parameterised-module check
+///
+/// Upstream refuses unless the context is empty *and* every candidate name
+/// lives in a parameter-free module (issue #2824), because the builtin table
+/// stores a closed `Term` and a name from inside a section is not closed.  The
+/// context check is ported; the `lookupSection` half is not, because a
+/// definition inside a parameterised section cannot reach here with an empty
+/// context in this build — [`crate::rules::decl::check_decls`] refuses a
+/// parameterised `Section` outright.
+pub fn bind_builtin(tc: &mut Tc<'_>, b: BuiltinId, x: &ResolvedName) -> TCM<()> {
+    if tc.env.context.len() != 0 {
+        return Err(in_parameterised_module(b));
+    }
+    // The `if |` chain of `bindBuiltin`.  `EQUALITY` is the one arm of it that
+    // is ported; the rest name builtins this table does not carry — `REFL`,
+    // `ZERO`, `SUC`, `NIL`, `CONS` warn and rebind, `INFINITY`, `SHARP` and
+    // `FLAT` go through `Rules/Builtin/Coinduction.hs` — so they are refused by
+    // falling through to `find_builtin_info`'s `None`.
+    //
+    // (`ZERO` and `SUC` reaching here at all is a *deprecated* spelling:
+    // upstream warns `OldBuiltin` and rebinds through `NATURAL`.  This port
+    // binds them from `NATURAL` in `bind_builtin_data` like upstream does, and
+    // refuses the deprecated pragma rather than emitting a warning it has no
+    // catalogue entry for.)
+    if b == BuiltinId::BuiltinEquality {
+        return bind_builtin_equality(tc, x);
+    }
+    let Some(desc) = find_builtin_info(b) else {
+        return Err(TCErr::NotImplemented(
+            "this BUILTIN (Rules/Builtin.hs coreBuiltins has no entry ported for it)",
+        ));
+    };
+    let Some(e) = a::resolved_name_to_expr(x) else {
+        return Err(builtin_must_be("BuiltinMustBeDef", b, "a defined name"));
+    };
+    bind_builtin_info(tc, b, desc, &e)
+}
+
+/// `bindBuiltinEquality`: bind `BUILTIN EQUALITY` **and** `BUILTIN REFL`.
+///
+/// Not a `coreBuiltins` entry upstream either — `bindBuiltin`'s `if |` chain
+/// calls it directly, because the type of an equality cannot be written down in
+/// advance (it is whatever the user's `data _≡_` says) and has to be *checked
+/// structurally* instead:
+///
+/// ```haskell
+/// (v, _t) <- inferExpr (A.nameToExpr x)
+/// (eq, def) <- inductiveCheck builtinEquality 1 v
+/// Datatype{ dataCons = [c] } <- theDef def
+/// TelV conTel conCore <- telView $ defType cdef
+/// ts <- reduce $ map (unEl . snd . unDom) $ drop (conPars …) $ telToList conTel
+/// unless (length ts <= 1)                      wrongRefl
+/// unless (all ((Just 0 ==) . deBruijnView) ts) wrongRefl
+/// Def _ es <- unEl conCore
+/// (a, b) <- reduce $ last2 (map unArg (mustAllApplyElims es))
+/// unless (deBruijnView a == Just 0) wrongRefl
+/// unless (deBruijnView b == Just 0) wrongRefl
+/// ```
+///
+/// i.e. *the constructor must be `refl : x ≡ x`*: after the parameters it takes
+/// at most one argument, that argument is the variable just bound, and the two
+/// arguments of its target are the same variable.  **That check is the whole
+/// reason this is ported rather than approximated**: `REFL` bound to a
+/// constructor that is not reflexivity would make `subst` unsound everywhere
+/// it is used.
+///
+/// # Deviation from the Haskell original
+///
+/// * Upstream builds `Con (ConHead c IsData Inductive []) ConOSystem []` from
+///   scratch.  The port reuses the constructor's own `conSrcCon`, which is the
+///   same `ConHead` with its field list already correct.
+/// * Upstream's two `__IMPOSSIBLE__`s (a non-`Def` constructor target, and
+///   fewer than two arguments to it) are errors here, for the reason the
+///   module header gives for the `BuiltinSort` arm: "unreachable" is a claim
+///   about code this function does not own.
+fn bind_builtin_equality(tc: &mut Tc<'_>, x: &ResolvedName) -> TCM<()> {
+    let b = BuiltinId::BuiltinEquality;
+    let wrong_refl = || {
+        type_error(
+            "InvalidBuiltin",
+            "Wrong type of constructor of BUILTIN EQUALITY".to_owned(),
+        )
+    };
+    let Some(e) = a::resolved_name_to_expr(x) else {
+        return Err(builtin_must_be("BuiltinMustBeDef", b, "a defined name"));
+    };
+    let (v, _t) = term::infer_expr(tc, &e)?;
+    let eq = inductive_check(tc, b, 1, v)?;
+    let d = tc.st.def_id(eq).ok_or_else(wrong_refl)?;
+    let Some(Defn::Datatype(dt)) = tc.st.definition(d).map(|def| def.the_def.clone()) else {
+        return Err(type_error(
+            "InvalidBuiltin",
+            "Builtin EQUALITY must be a data type with a single constructor".to_owned(),
+        ));
+    };
+    let [c] = dt.cons.as_ref() else {
+        return Err(type_error(
+            "InvalidBuiltin",
+            "Builtin EQUALITY must be a data type with a single constructor".to_owned(),
+        ));
+    };
+    let c = *c;
+    bind_builtin_name(tc, b, v)?;
+
+    let cd = tc.st.def_id(c).ok_or_else(wrong_refl)?;
+    let (n_pars, src_con, con_ty) = {
+        let def = tc.st.definition(cd).ok_or_else(wrong_refl)?;
+        let ty = def.ty.get();
+        match &def.the_def {
+            Defn::Constructor(cdd) => (cdd.n_pars as usize, cdd.src_con, ty),
+            _ => return Err(wrong_refl()),
+        }
+    };
+
+    // `TelV conTel conCore <- telView $ defType cdef`.
+    let (con_tel, con_core) = crate::telescope::tele_view(&mut tc.st.terms, con_ty);
+    // `drop (conPars …) $ telToList conTel`, then `unEl . snd . unDom`.
+    let doms: Vec<_> = con_tel.entries.iter().skip(n_pars).map(|e| e.dom).collect();
+    if doms.len() > 1 {
+        return Err(wrong_refl());
+    }
+    for dom in doms {
+        let t = term::dom_type(tc, dom);
+        let t = crate::reduce::reduce(tc, t.term)?;
+        if de_bruijn_view(tc, t) != Some(0) {
+            return Err(wrong_refl());
+        }
+    }
+
+    // `case unEl conCore of Def _ es -> …`.
+    let core = crate::reduce::reduce(tc, con_core.term)?;
+    let crate::syntax_internal::Term::Def(_, es) = tc.st.terms.term(core) else {
+        return Err(wrong_refl());
+    };
+    let _ = es;
+    let args: Vec<_> = tc
+        .st
+        .terms
+        .spine(core)
+        .iter()
+        .filter_map(|el| el.is_apply())
+        .collect();
+    let [.., a, b2] = args.as_slice() else {
+        return Err(wrong_refl());
+    };
+    let (a, b2) = (*a, *b2);
+    let a = crate::reduce::reduce(tc, a)?;
+    let b2 = crate::reduce::reduce(tc, b2)?;
+    if de_bruijn_view(tc, a) != Some(0) || de_bruijn_view(tc, b2) != Some(0) {
+        return Err(wrong_refl());
+    }
+
+    let refl = tc.st.terms.con(
+        Tier::Scratch,
+        src_con,
+        agda_syntax::common::ConOrigin::ConOSystem,
+        &[],
+    );
+    bind_builtin_name(tc, BuiltinId::BuiltinRefl, refl)
+}
+
+/// `deBruijnView`: `Var i []` and nothing else.
+fn de_bruijn_view(tc: &Tc<'_>, t: crate::syntax_internal::TermId) -> Option<u32> {
+    match tc.st.terms.term(t) {
+        crate::syntax_internal::Term::Var(i, _) if tc.st.terms.spine(t).is_empty() => Some(i),
+        _ => None,
+    }
+}
+
+/// `bindBuiltinInfo`, for the descriptors [`find_builtin_info`] can produce.
+fn bind_builtin_info(
+    tc: &mut Tc<'_>,
+    b: BuiltinId,
+    desc: BuiltinDescriptor,
+    e: &a::Expr,
+) -> TCM<()> {
+    match desc {
+        // `BuiltinSort{} -> __IMPOSSIBLE__ -- always a "BuiltinNoDef"`.
+        //
+        // Reachable here only if a user writes `{-# BUILTIN TYPE X #-}` for an
+        // `X` that already exists: the scope checker then drops the existing
+        // definition and emits a `BuiltinNoDefPragma`, so this arm stays
+        // unreachable.  It is an error rather than a panic because
+        // "unreachable" is a claim about another crate.
+        BuiltinDescriptor::Sort(_) => Err(type_error(
+            "InvalidBuiltin",
+            format!(
+                "BUILTIN {} declares its own name and must not be given one",
+                b.get_builtin_id()
+            ),
+        )),
+
+        // ```haskell
+        // BuiltinPostulate rel t -> do
+        //   t' <- t
+        //   v <- applyRelevanceToContext rel $ checkExpr e t'
+        //   case e of
+        //     A.Def q | Axiom{} <- theDef (getConstInfo q) -> bindBuiltinName s v
+        //     _ -> typeError $ BuiltinMustBePostulate s
+        // ```
+        BuiltinDescriptor::Postulate(rel, mk) => {
+            let t = mk(tc)?;
+            let v = apply_relevance_to_context(tc, rel, |tc| term::check_expr(tc, e, t))?;
+            let q = def_head(tc, e)
+                .ok_or_else(|| builtin_must_be("BuiltinMustBePostulate", b, "a postulate"))?;
+            let is_axiom = tc
+                .st
+                .def_id(q)
+                .and_then(|d| tc.st.definition(d))
+                .is_some_and(|d| matches!(d.the_def, Defn::Axiom { .. }));
+            if !is_axiom {
+                return Err(builtin_must_be("BuiltinMustBePostulate", b, "a postulate"));
+            }
+            bind_builtin_name(tc, b, v)
+        }
+
+        // ```haskell
+        // BuiltinPrim pfname axioms -> case e of
+        //   A.Def qx -> do
+        //     PrimImpl t pf <- lookupPrimitiveFunction pfname
+        //     v <- checkExpr e t
+        //     axioms v
+        //     bindPrimitive pfname $ pf { primFunName = qx }
+        //     addConstant qx $ info { theDef = Primitive{…} }
+        //     bindBuiltinName s v
+        //   _ -> typeError $ BuiltinMustBeFunction s
+        // ```
+        //
+        // The `Primitive` `Defn` keeps the existing definition's clauses,
+        // inverse and compiled tree, as upstream does.  In practice they are
+        // empty — the name is a `postulate` — so the rewrite changes the
+        // *classification* of the definition and nothing it reduces to.  See
+        // the module header on why no implementation is attached.
+        BuiltinDescriptor::Prim(p, mk, axioms) => {
+            let t = mk(tc)?;
+            let v = term::check_expr(tc, e, t)?;
+            axioms(tc, v)?;
+            let q = def_head(tc, e)
+                .ok_or_else(|| builtin_must_be("BuiltinMustBeFunction", b, "a function"))?;
+            let Some(d) = tc.st.def_id(q) else {
+                return Err(builtin_must_be("BuiltinMustBeFunction", b, "a function"));
+            };
+            let (clauses, inv, compiled, abstr, opaque) = {
+                let def = tc
+                    .st
+                    .definition(d)
+                    .ok_or_else(|| builtin_must_be("BuiltinMustBeFunction", b, "a function"))?;
+                match &def.the_def {
+                    Defn::Axiom { .. } => (
+                        Box::new([]) as Box<[_]>,
+                        None,
+                        None,
+                        IsAbstract::ConcreteDef,
+                        IsOpaque::TransparentDef,
+                    ),
+                    Defn::Function(fd) => (
+                        fd.clauses.clone(),
+                        None,
+                        fd.compiled,
+                        fd.abstr,
+                        fd.opaque,
+                    ),
+                    Defn::Primitive(pd) => (
+                        pd.clauses.clone(),
+                        pd.inv,
+                        pd.compiled,
+                        pd.abstr,
+                        pd.opaque,
+                    ),
+                    _ => return Err(builtin_must_be("BuiltinMustBeFunction", b, "a function")),
+                }
+            };
+            bind_primitive(tc, p, PrimFun::new(q, 0))?;
+            tc.st.patch_defn(
+                d,
+                DefnPatch::TheDef(Box::new(Defn::Primitive(Box::new(PrimitiveData {
+                    abstr,
+                    name: agda_utils::intern(p.get_builtin_id()),
+                    clauses,
+                    inv,
+                    compiled,
+                    opaque,
+                })))),
+            );
+            bind_builtin_name(tc, b, v)
+        }
+
+        // ```haskell
+        // BuiltinData t cs -> do
+        //   v <- checkExpr e =<< t
+        //   unless (s == builtinUnit) $ void $ inductiveCheck s (length cs) v
+        //   if | s == builtinUnit -> bindBuiltinUnit v
+        //      | s == builtinBool -> bindBuiltinBool v   -- = bindBuiltinName
+        //      | s == builtinNat  -> bindBuiltinNat  v   -- = bindBuiltinData
+        //      | s == builtinList -> bindBuiltinData s v
+        //      | otherwise        -> bindBuiltinName s v
+        // ```
+        //
+        // The `bindAndSetHaskellCode`/`addHaskellPragma` half of
+        // `bindBuiltinBool`/`bindBuiltinNat` is compilation only.
+        BuiltinDescriptor::Data(mk, cs) => {
+            let t = mk(tc)?;
+            let v = term::check_expr(tc, e, t)?;
+            if b != BuiltinId::BuiltinUnit {
+                inductive_check(tc, b, cs.len(), v)?;
+            }
+            match b {
+                BuiltinId::BuiltinUnit => bind_builtin_unit(tc, v),
+                // `bindBuiltinData`: the only datatypes whose constructors are
+                // bound *by the type's own pragma*, ordered by arity.
+                BuiltinId::BuiltinNat | BuiltinId::BuiltinList => bind_builtin_data(tc, b, cs, v),
+                _ => bind_builtin_name(tc, b, v),
+            }
+        }
+
+        // ```haskell
+        // BuiltinDataCons t -> do
+        //   v0 <- checkExpr e =<< t
+        //   case e of A.Con{} -> return (); _ -> typeError $ BuiltinMustBeConstructor s e
+        //   let v@(Con h _ []) = name v0
+        //   bindBuiltinName s v
+        //   when (s `elem` [builtinFalse, builtinTrue]) checkBuiltinBool
+        // ```
+        BuiltinDescriptor::DataCons(mk) => {
+            let t = mk(tc)?;
+            let v0 = term::check_expr(tc, e, t)?;
+            if !matches!(term::scoped_expr(e), a::Expr::Con(_)) {
+                return Err(builtin_must_be(
+                    "BuiltinMustBeConstructor",
+                    b,
+                    "a constructor",
+                ));
+            }
+            let v = con_head_of(tc, v0).ok_or_else(|| {
+                builtin_must_be("BuiltinMustBeConstructor", b, "a constructor")
+            })?;
+            bind_builtin_name(tc, b, v)?;
+            if matches!(b, BuiltinId::BuiltinTrue | BuiltinId::BuiltinFalse) {
+                check_builtin_bool(tc)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// `name (Lam h b) = name (absBody b); name (Con c ci _) = Con c ci []`.
+///
+/// The builtin table stores the *bare* constructor, so the implicit lambdas
+/// `check_expr` inserted for a polymorphic constructor (`[] : {A : Set} → List A`
+/// elaborates to `λ {A} → []`) are peeled back off.
+fn con_head_of(tc: &mut Tc<'_>, mut v: crate::syntax_internal::TermId) -> Option<crate::syntax_internal::TermId> {
+    loop {
+        match tc.st.terms.term(v) {
+            crate::syntax_internal::Term::Lam(_, b) => v = b.body,
+            crate::syntax_internal::Term::Con(c, ci, _) => {
+                return Some(tc.st.terms.con(Tier::Scratch, c, ci, &[]))
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// `checkBuiltinBool`: "Check that we're not trying to bind true and false to
+/// the same constructor."
+fn check_builtin_bool(tc: &mut Tc<'_>) -> TCM<()> {
+    let t = get_builtin(tc, BuiltinId::BuiltinTrue);
+    let f = get_builtin(tc, BuiltinId::BuiltinFalse);
+    if t.is_some() && t == f {
+        return Err(type_error(
+            "InvalidBuiltin",
+            "Cannot bind TRUE and FALSE to the same constructor".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// `inductiveCheck b n t`: "Checks that builtin with name `b` of type `t` is a
+/// data type or inductive record with `n` constructors."
+fn inductive_check(
+    tc: &mut Tc<'_>,
+    b: BuiltinId,
+    n: usize,
+    t: crate::syntax_internal::TermId,
+) -> TCM<QNameId> {
+    let no = || {
+        type_error(
+            "BuiltinMustBeData",
+            format!(
+                "The argument to BUILTIN {} must be a datatype with {n} constructors",
+                b.get_builtin_id()
+            ),
+        )
+    };
+    let q = head_symbol(tc, t)?.ok_or_else(no)?;
+    let d = tc.st.def_id(q).ok_or_else(no)?;
+    let ok = match tc.st.definition(d).map(|def| &def.the_def) {
+        Some(Defn::Datatype(dt)) => dt.cons.len() == n,
+        // `Record { recInduction = ind } | n == 1 && ind /= Just CoInductive`.
+        Some(Defn::Record(r)) => {
+            n == 1 && r.induction != Some(agda_syntax::common::Induction::CoInductive)
+        }
+        _ => false,
+    };
+    if ok {
+        Ok(q)
+    } else {
+        Err(no())
+    }
+}
+
+/// `headSymbol`: reduce, then take the head `Def`, descending under `Lam`.
+///
+/// Upstream applies the `Lam` to a `__DUMMY_TERM__`; here the body is
+/// inspected directly, which finds the same head because `List`'s binding term
+/// is `Def List []` under however many lambdas `check_expr` inserted, never a
+/// redex that the dummy would have to fire.
+fn head_symbol(
+    tc: &mut Tc<'_>,
+    t: crate::syntax_internal::TermId,
+) -> TCM<Option<QNameId>> {
+    let mut t = crate::reduce::reduce(tc, t)?;
+    loop {
+        match tc.st.terms.term(t) {
+            crate::syntax_internal::Term::Def(q, _) => return Ok(Some(q)),
+            crate::syntax_internal::Term::Lam(_, b) => {
+                t = crate::reduce::reduce(tc, b.body)?;
+            }
+            _ => return Ok(None),
+        }
+    }
+}
+
+/// `bindBuiltinData`: "Only use for datatypes with distinct arities of
+/// constructors.  Binds the constructors together with the datatype."
+///
+/// Both lists are sorted by arity and zipped, which is why the doc comment
+/// insists the arities are distinct: the sort is what pairs `zero` with `ZERO`
+/// and `suc` with `SUC` without relying on declaration order.
+fn bind_builtin_data(
+    tc: &mut Tc<'_>,
+    b: BuiltinId,
+    bcs: &'static [BuiltinId],
+    v: crate::syntax_internal::TermId,
+) -> TCM<()> {
+    bind_builtin_name(tc, b, v)?;
+    let name = head_symbol(tc, v)?.ok_or_else(|| {
+        type_error(
+            "InvalidBuiltin",
+            format!("BUILTIN {} is not a datatype", b.get_builtin_id()),
+        )
+    })?;
+    let d = tc.st.def_id(name).ok_or_else(|| {
+        type_error(
+            "InvalidBuiltin",
+            format!("BUILTIN {} is not a datatype", b.get_builtin_id()),
+        )
+    })?;
+    let Some(Defn::Datatype(dt)) = tc.st.definition(d).map(|def| def.the_def.clone()) else {
+        return Err(type_error(
+            "InvalidBuiltin",
+            format!("BUILTIN {} is not a datatype", b.get_builtin_id()),
+        ));
+    };
+    // `cs <- sortOnM getArity cs`, `getArity c = conArity <$> theDef`.
+    let mut cs: Vec<(u32, QNameId)> = Vec::with_capacity(dt.cons.len());
+    for c in dt.cons.iter().copied() {
+        let arity = tc
+            .st
+            .def_id(c)
+            .and_then(|i| tc.st.definition(i))
+            .and_then(|def| match &def.the_def {
+                Defn::Constructor(cd) => Some(cd.arity),
+                _ => None,
+            })
+            .ok_or_else(|| crate::monad::base::impossible::<()>().unwrap_err())?;
+        cs.push((arity, c));
+    }
+    cs.sort_by_key(|(a, _)| *a);
+    // `bcis <- sortOnM (getBuiltinArity . builtinDesc) bcis`, where
+    // `getBuiltinArity (BuiltinDataCons t) = arity <$> t` counts the `Pi`s.
+    let mut bcis: Vec<(u32, BuiltinId, TypeOf)> = Vec::with_capacity(bcs.len());
+    for bc in bcs.iter().copied() {
+        let Some(BuiltinDescriptor::DataCons(mk)) = find_builtin_info(bc) else {
+            return crate::monad::base::impossible();
+        };
+        let t = mk(tc)?;
+        bcis.push((type_arity(tc, &t), bc, mk));
+    }
+    bcis.sort_by_key(|(a, _, _)| *a);
+    if cs.len() != bcis.len() {
+        return crate::monad::base::impossible();
+    }
+    // `zipWithM_ (\c bci -> bindBuiltinInfo bci (A.Con $ unambiguous c)) cs bcis`.
+    for ((_, c), (_, bc, mk)) in cs.into_iter().zip(bcis) {
+        let qn = tc.st.terms.qname(c).clone();
+        let e = a::Expr::Con(Box::new(a::name::AmbiguousQName::unambiguous(qn)));
+        bind_builtin_info(tc, bc, BuiltinDescriptor::DataCons(mk), &e)?;
+    }
+    Ok(())
+}
+
+/// `Agda.Syntax.Internal.arity`: how many `Pi`s a type has.
+fn type_arity(tc: &Tc<'_>, t: &Type) -> u32 {
+    let mut n = 0;
+    let mut term = t.term;
+    while let crate::syntax_internal::Term::Pi(_, cod) = tc.st.terms.term(term) {
+        n += 1;
+        term = cod.body.term;
+    }
+    n
+}
+
+/// `bindBuiltinUnit`.
+fn bind_builtin_unit(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    let err = || {
+        type_error(
+            "InvalidBuiltin",
+            "Builtin UNIT must be a singleton record type".to_owned(),
+        )
+    };
+    let q = head_symbol(tc, v)?.ok_or_else(err)?;
+    let d = tc.st.def_id(q).ok_or_else(err)?;
+    let con = match tc.st.definition(d).map(|def| &def.the_def) {
+        Some(Defn::Record(r)) if r.fields.is_empty() => r.con_head,
+        _ => return Err(err()),
+    };
+    bind_builtin_name(tc, BuiltinId::BuiltinUnit, v)?;
+    let unit = tc
+        .st
+        .terms
+        .con(Tier::Scratch, con, agda_syntax::common::ConOrigin::ConOSystem, &[]);
+    bind_builtin_name(tc, BuiltinId::BuiltinUnitUnit, unit)
+}
+
+/// The `QName` of `e` when `e` is `A.Def q` — upstream's `case e of A.Def q`.
+fn def_head(tc: &mut Tc<'_>, e: &a::Expr) -> Option<QNameId> {
+    match term::scoped_expr(e) {
+        a::Expr::Def_(d) if matches!(d.suffix, a::Suffix::NoSuffix) => {
+            Some(tc.st.terms.intern_qname(d.name.clone()))
+        }
+        _ => None,
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* bindBuiltinNoDef                                                           */
+/* -------------------------------------------------------------------------- */
+
+/// `bindBuiltinNoDef b q`: a `{-# BUILTIN b q #-}` that *declares* `q`.
+///
+/// Upstream's comment: "Since their type is closed, it does not matter whether
+/// we are in a parameterized module when we declare them.  We simply ignore
+/// the parameters."
+pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) -> TCM<()> {
+    // `when (b `elem` sizeBuiltins) $ requireOptionSizedTypes …` — none of the
+    // size builtins is in this table, so the guard has nothing to guard.
+    let Some(desc) = find_builtin_info(b) else {
+        return Err(TCErr::NotImplemented(
+            "this BUILTIN (Rules/Builtin.hs coreBuiltins has no entry ported for it)",
+        ));
+    };
+    match desc {
+        // ```haskell
+        // Just (BuiltinSort builtinSort) -> do
+        //   let s = …; def = PrimitiveSort builtinSort s
+        //   case builtinSort of SortIntervalUniv -> requireCubical CWithoutGlue; _ -> return ()
+        //   addConstant' q defaultArgInfo (sort $ univSort s) def
+        //   bindBuiltinName b $ Def q []
+        // ```
+        BuiltinDescriptor::Sort(bs) => {
+            if matches!(bs, BuiltinSort::SortIntervalUniv) {
+                // `requireCubical CWithoutGlue`, which needs `optCubical`.
+                return Err(TCErr::NotImplemented(
+                    "BUILTIN INTERVALUNIV (Rules/Builtin.hs requireCubical is not ported)",
+                ));
+            }
+            let s = bs.sort(tc, Tier::Scratch);
+            let ty = sort_as_type(tc, s);
+            // `PrimitiveSort builtinSort s`.  This port's `Defn::Primitive`
+            // covers both of upstream's `PrimitiveDefn` and
+            // `PrimitiveSortDefn` (see `monad/state.rs`); the *sort* is
+            // carried as the definition's compiled body, which is what makes
+            // `Def q []` reduce to `Sort s` — exactly the reduction
+            // `PrimitiveSort` exists to provide, and exactly the trick
+            // upstream itself uses for `SizeUniv` in this same function.
+            let body = tc.st.terms.sort_term(Tier::Scratch, s);
+            let body = tc.st.terms.promote(body).get();
+            let cc = tc.st.add_cc(crate::compiled_clause::CompiledClauses::done(
+                0,
+                crate::syntax_internal::ClauseRecursive::NotRecursive,
+                Box::new([]),
+                body,
+            ));
+            add_constant_closed(
+                tc,
+                q,
+                ty,
+                Defn::Primitive(Box::new(PrimitiveData {
+                    abstr: IsAbstract::ConcreteDef,
+                    name: agda_utils::intern(b.get_builtin_id()),
+                    clauses: Box::new([]),
+                    inv: None,
+                    compiled: Some(cc),
+                    opaque: IsOpaque::TransparentDef,
+                })),
+            )?;
+            let qid = tc.st.terms.intern_qname(q.clone());
+            let v = tc.st.terms.def(Tier::Scratch, qid, &[]);
+            bind_builtin_name(tc, b, v)
+        }
+        // The remaining arms are `BuiltinPostulate`, `BuiltinPrim`,
+        // `BuiltinDataCons` and `BuiltinData`.  A `BuiltinNoDefPragma` can only
+        // be produced for a builtin `builtin_no_def_kind_of_name` answers for,
+        // and of those only the sorts are in this table — so these are
+        // unreachable rather than unported, and are refused rather than
+        // guessed.
+        _ => Err(TCErr::NotImplemented(
+            "BUILTIN with no definition for a non-sort builtin \
+             (Rules/Builtin.hs bindBuiltinNoDef)",
+        )),
+    }
+}
+
+/// `addConstant' q defaultArgInfo t def`, in the empty context.
+///
+/// Upstream's `addConstant` quantifies the definition over the context
+/// telescope; `bindBuiltinNoDef` runs `inTopContext`, so there is nothing to
+/// quantify over and the `abstract` is the identity.  The precondition is
+/// asserted rather than assumed: a non-empty context here would store a type
+/// with a dangling de Bruijn index, which is the wrong-accept
+/// `Rules/Decl.hs`'s `add_constant` exists to prevent.
+fn add_constant_closed(
+    tc: &mut Tc<'_>,
+    q: &a::name::QName,
+    ty: Type,
+    the_def: Defn,
+) -> TCM<()> {
+    if tc.env.context.len() != 0 {
+        return Err(TCErr::NotImplemented(
+            "BUILTIN pragma under binders (Rules/Builtin.hs bindBuiltinNoDef's \
+             inTopContext)",
+        ));
+    }
+    let qid = tc.st.terms.intern_qname(q.clone());
+    let mutual = match tc.env.cold.mutual_block {
+        Some(m) => m,
+        None => tc.st.new_mutual_block(),
+    };
+    let ty = tc.st.terms.promote_ty(ty);
+    tc.st.add_definition(Definition {
+        name: qid,
+        ty,
+        modality: common::default_modality(),
+        polarity: Box::new([]),
+        arg_occurrences: Vec::new(),
+        generalized_params: Box::new([]),
+        display: Box::new([]),
+        mutual,
+        compiled_rep: None,
+        instance: None,
+        copy: false,
+        matchable: Default::default(),
+        no_compilation: false,
+        injective: false,
+        copattern_lhs: false,
+        blocked: Blocker::never(),
+        language: Language::WithoutK,
+        the_def,
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_six_universes_and_leveluniv_are_the_ported_sorts() {
+        use BuiltinId as B;
+        for b in [
+            B::BuiltinProp,
+            B::BuiltinSet,
+            B::BuiltinStrictSet,
+            B::BuiltinPropOmega,
+            B::BuiltinSetOmega,
+            B::BuiltinSSetOmega,
+            B::BuiltinLevelUniv,
+        ] {
+            assert!(
+                matches!(find_builtin_info(b), Some(BuiltinDescriptor::Sort(_))),
+                "{b:?} should be a BuiltinSort"
+            );
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::PrimName));
+        }
+    }
+
+    #[test]
+    fn the_level_family_is_a_postulate_and_three_primitives() {
+        assert!(matches!(
+            find_builtin_info(BuiltinId::BuiltinLevel),
+            Some(BuiltinDescriptor::Postulate(Relevance::Relevant(_), _))
+        ));
+        assert_eq!(
+            builtin_kind_of_name(BuiltinId::BuiltinLevel),
+            Some(KindOfName::AxiomName)
+        );
+        for (b, p) in [
+            (BuiltinId::BuiltinLevelZero, PrimitiveId::PrimLevelZero),
+            (BuiltinId::BuiltinLevelSuc, PrimitiveId::PrimLevelSuc),
+            (BuiltinId::BuiltinLevelMax, PrimitiveId::PrimLevelMax),
+        ] {
+            match find_builtin_info(b) {
+                Some(BuiltinDescriptor::Prim(p2, _, _)) => assert_eq!(p2, p),
+                _ => panic!("{b:?} should be a BuiltinPrim"),
+            }
+        }
+    }
+
+    /// The table refuses everything it has not ported, rather than binding it
+    /// approximately.
+    ///
+    /// `REWRITE` and `SIZEUNIV` are the two most-used builtins in `~/agda/test`
+    /// that this build does not bind at all, each for a stated reason:
+    /// `addRewriteRules` and `requireOptionSizedTypes`.  `INTERVAL` and `LIST`
+    /// stand for the other two refusal reasons — `requireCubical`, and the
+    /// measured elaborator gap in the module header.
+    ///
+    /// `EQUALITY` and `REFL` are **not** in this list even though
+    /// [`find_builtin_info`] answers `None` for them, because upstream has no
+    /// `coreBuiltins` entry for them either: [`bind_builtin`] dispatches
+    /// `EQUALITY` to [`bind_builtin_equality`] before the table is consulted,
+    /// and `REFL` is bound from there.  [`the_equality_pair_is_bound_off_table`]
+    /// is what pins that.
+    #[test]
+    fn an_unported_builtin_has_no_entry() {
+        for b in [
+            BuiltinId::BuiltinRewrite,
+            BuiltinId::BuiltinSizeUniv,
+            BuiltinId::BuiltinInterval,
+            BuiltinId::BuiltinList,
+            BuiltinId::BuiltinNil,
+            BuiltinId::BuiltinCons,
+        ] {
+            assert!(find_builtin_info(b).is_none(), "{b:?} must not be bound");
+            assert_eq!(builtin_kind_of_name(b), None);
+        }
+    }
+
+    /// `EQUALITY` is bound, and deliberately not through the table: its type is
+    /// whatever the user's `data _≡_` says, so `bindBuiltinEquality` checks the
+    /// *shape* of the constructor instead.  If somebody ever adds a
+    /// `coreBuiltins` row for it, `bind_builtin`'s early dispatch would shadow
+    /// the row silently — this is the test that notices.
+    #[test]
+    fn the_equality_pair_is_bound_off_table() {
+        assert!(find_builtin_info(BuiltinId::BuiltinEquality).is_none());
+        assert!(find_builtin_info(BuiltinId::BuiltinRefl).is_none());
+    }
+
+    /// The `Agda.Builtin.Bool`/`Nat`/`Unit` entries, which are the ones that
+    /// take those three modules' import cones to zero holes.
+    #[test]
+    fn the_builtin_data_entries_and_their_constructors() {
+        use BuiltinId as B;
+        for (b, n) in [(B::BuiltinBool, 2), (B::BuiltinNat, 2), (B::BuiltinUnit, 1)] {
+            match find_builtin_info(b) {
+                Some(BuiltinDescriptor::Data(_, cs)) => assert_eq!(cs.len(), n),
+                _ => panic!("{b:?} should be a BuiltinData"),
+            }
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::DataName));
+        }
+        for b in [B::BuiltinTrue, B::BuiltinFalse, B::BuiltinZero, B::BuiltinSuc] {
+            assert!(
+                matches!(find_builtin_info(b), Some(BuiltinDescriptor::DataCons(_))),
+                "{b:?} should be a BuiltinDataCons"
+            );
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::ConName));
+        }
+    }
+
+    /// Every `BuiltinPrim` in the table must carry its upstream `axioms` hook,
+    /// because the hook is the only thing between `{-# BUILTIN NATPLUS f #-}`
+    /// and binding an `f` that is not addition.  The three level primitives are
+    /// the only ones whose upstream hook really is `const $ return ()`.
+    #[test]
+    fn every_nat_primitive_carries_a_verification_hook() {
+        use BuiltinId as B;
+        for b in [
+            B::BuiltinNatPlus,
+            B::BuiltinNatMinus,
+            B::BuiltinNatTimes,
+            B::BuiltinNatDivSucAux,
+            B::BuiltinNatModSucAux,
+            B::BuiltinNatEquals,
+            B::BuiltinNatLess,
+        ] {
+            match find_builtin_info(b) {
+                Some(BuiltinDescriptor::Prim(_, _, v)) => assert!(
+                    v as usize != verify_nothing as usize,
+                    "{b:?} must verify its equations"
+                ),
+                _ => panic!("{b:?} should be a BuiltinPrim"),
+            }
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::PrimName));
+        }
+    }
+
+    #[test]
+    fn the_untyped_builtins_are_the_three_literal_overloads() {
+        assert!(is_untyped_builtin(BuiltinId::BuiltinFromNat));
+        assert!(is_untyped_builtin(BuiltinId::BuiltinFromNeg));
+        assert!(is_untyped_builtin(BuiltinId::BuiltinFromString));
+        assert!(!is_untyped_builtin(BuiltinId::BuiltinNat));
+    }
+}

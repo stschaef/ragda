@@ -230,6 +230,17 @@ pub enum DefnPatch {
     /// [`crate::polarity::compute_polarity`], which runs immediately after
     /// `checkStrictlyPositive` on the same mutual block.
     DefPolarity(Box<[Polarity]>),
+    /// `updateTheDef (const d)`: replace the whole `theDef`, journaling the one
+    /// it replaced.
+    ///
+    /// Every other variant names a *field*, deliberately: a pass that fills in
+    /// `funCompiled` must not be able to change what kind of definition it is
+    /// looking at.  This one replaces the lot, and exists for the upstream site
+    /// that genuinely does that — `Rules/Builtin.hs`'s `BuiltinPrim` arm
+    /// rewrites the `Axiom` a `primitive`-flavoured builtin was declared as
+    /// into a `Primitive`, keeping its clauses and compiled tree
+    /// (`addConstant qx $ info { theDef = Primitive{…} }`).
+    TheDef(Box<Defn>),
 }
 
 #[derive(Clone, Debug)]
@@ -2328,6 +2339,7 @@ impl TCState {
                 DefnPatch::DefArgOccurrences(def.arg_occurrences.clone())
             }
             (DefnPatch::DefPolarity(_), _) => DefnPatch::DefPolarity(def.polarity.clone()),
+            (DefnPatch::TheDef(_), _) => DefnPatch::TheDef(Box::new(def.the_def.clone())),
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }
@@ -2350,6 +2362,7 @@ impl TCState {
             (DefnPatch::DefBlocked(v), _) => def.blocked = v,
             (DefnPatch::DefArgOccurrences(v), _) => def.arg_occurrences = v,
             (DefnPatch::DefPolarity(v), _) => def.polarity = v,
+            (DefnPatch::TheDef(v), _) => def.the_def = *v,
             _ => panic!("patch_defn: field/definition mismatch"),
         }
     }

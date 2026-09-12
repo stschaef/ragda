@@ -150,13 +150,19 @@
 //!   need now exists, but `applySection`'s *copying* of a whole module's
 //!   definitions (`Monad/Signature.hs`) does not, so `A.Apply` still raises
 //!   `NotImplemented`.  This is the 32-file item next door to this one.
-//! * `checkPragma`, `checkUnquoteDecl`, `checkPrimitive`'s primitive table,
+//! * `checkUnquoteDecl`, `checkPrimitive`'s primitive table,
 //!   `highlight_`, `defaultLevelsToZero` (needs `--cumulativity`),
 //!   `solveSizeConstraints` (needs `SizedTypes/Solve.hs`),
 //!   `whenAbstractFreezeMetasAfter` (needs a freezing pass).
+//! * `checkPragma` **is** here — see [`check_pragma`] — but only its two
+//!   `BUILTIN` arms do anything, and those defer to
+//!   [`crate::rules::builtin`]'s deliberately partial table.  Every other
+//!   pragma raises, one message each; the table in [`check_pragma`]'s
+//!   documentation says which and why.
 
 use agda_syntax::abstract_syntax as a;
 use agda_syntax::abstract_syntax::name::KindOfName;
+use agda_syntax::builtin::BuiltinId;
 use agda_syntax::common::{self, ArgInfo, Erased, Modality};
 
 use crate::monad::base::{MetaInstantiation, Tc, TCErr, TCM, TypeError};
@@ -364,9 +370,8 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         a::Declaration::Generalize(_) => Err(TCErr::NotImplemented(
             "variable declaration (Rules/Decl.hs checkGeneralize)",
         )),
-        a::Declaration::Pragma(_) => Err(TCErr::NotImplemented(
-            "pragma (Rules/Decl.hs checkPragma)",
-        )),
+        // `A.Pragma i p -> none $ checkPragma i p`.
+        a::Declaration::Pragma(p) => check_pragma(tc, &p.pragma),
         // `A.Apply i er x mapp ci d -> meta $ checkSectionApplication i er x mapp ci d`.
         //
         // Same undo scope as `check_data_def` and friends: `applySection`
@@ -395,6 +400,144 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
             "unquote (Rules/Decl.hs checkUnquoteDecl, needs TypeChecking/Unquote.hs)",
         )),
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkPragma                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// `checkPragma r p`.
+///
+/// # Which pragmas are accepted, and why the rest raise
+///
+/// A pragma that this build silently ignored would be a **wrong accept in the
+/// worst shape**: `{-# BUILTIN LEVELMAX _⊔_ #-}` dropped on the floor means
+/// `Level` exists as a postulate and is not registered as the builtin, so
+/// level arithmetic silently stops being Agda's, and *every* module checked
+/// afterwards is certified against arithmetic that may differ.  So the default
+/// here is to raise, and an arm is added only where the pragma's upstream
+/// effect is either reproduced exactly or provably empty for type checking.
+///
+/// | pragma | upstream | here |
+/// |---|---|---|
+/// | `BUILTIN` (has a definition) | `bindBuiltin` | [`crate::rules::builtin::bind_builtin`], which refuses any builtin not in its table |
+/// | `BUILTIN` (declares its name) | `bindBuiltinNoDef` | [`crate::rules::builtin::bind_builtin_no_def`], likewise |
+/// | `BUILTIN FROMNAT`/`FROMNEG`/`FROMSTRING` | `return ()` — already bound by the scope checker | `Ok(())` |
+/// | `OPTIONS` | `uselessPragma`: a *warning*, "only allowed at beginning of file" | `Ok(())`; a pragma upstream merely warns about must not be an error here |
+/// | everything else | a real effect on the signature | `NotImplemented`, one message per pragma |
+///
+/// `COMPILE`, `FOREIGN`, `STATIC`, `INLINE`, `INJECTIVE`,
+/// `NOT_PROJECTION_LIKE` and `OVERLAP` all write a field of a `Definition`
+/// that this build never reads, so accepting them would be *almost* safe —
+/// but "almost" is the wrong standard while the goal is a certificate, and
+/// `INLINE` in particular changes `AllowedReductions::INLINE`, i.e. what
+/// reduces.  They raise until their field has a reader.
+///
+/// `REWRITE` and `DISPLAY` are not near-misses at all: `addRewriteRules`
+/// installs equations the conversion checker must then respect, and
+/// `checkDisplayPragma` installs a display form; ignoring the first is
+/// unsound in the accepting direction the moment a proof relies on it.
+///
+/// # The non-`BUILTIN` arms are not reachable yet, and that is not this
+/// function's gap
+///
+/// `agda_syntax`'s `scope_check_pragma` produces an `A.Pragma` for a `BUILTIN`
+/// and **drops every other concrete pragma**, so today nothing but the two
+/// `BUILTIN` arms and `OPTIONS` can arrive here.  The arms below are written
+/// anyway, and are the right thing to write: the moment the scope checker
+/// stops dropping a pragma, the choice of what to do with it has to already be
+/// made *here* rather than being decided by whoever happens to land that
+/// change.  Until then the compensating gate is `agda-cli`'s `certifiable`,
+/// which refuses to certify any file containing a pragma at all.
+///
+/// # Deviation from the Haskell original
+///
+/// Upstream wraps the whole thing in `traceCall (CheckPragma r p)`.
+/// [`Call`](crate::monad::base::Call) has no such variant and adding one is
+/// not this function's to do; the range is on the enclosing declaration
+/// either way.
+fn check_pragma(tc: &mut Tc<'_>, p: &a::Pragma) -> TCM<()> {
+    match p {
+        // ```haskell
+        // A.BuiltinPragma rb x
+        //   | any isUntypedBuiltin b -> return ()
+        //   | Just b' <- b -> bindBuiltin b' x
+        //   | otherwise -> typeError $ NoSuchBuiltinName ident
+        // ```
+        a::Pragma::BuiltinPragma(p) => {
+            let (rb, x) = &**p;
+            let Some(b) = BuiltinId::by_id(rb.thing.as_str()) else {
+                return Err(no_such_builtin_name(rb.thing.as_str()));
+            };
+            if crate::rules::builtin::is_untyped_builtin(b) {
+                // Upstream `bindUntypedBuiltin`s these in the *scope* checker
+                // and `checkPragma` then does nothing.  This port's scope
+                // checker does not reach the builtin table, so the binding
+                // happens here instead; the observable effect is the same, and
+                // the duplicate check `bindBuiltinName` performs is not lost.
+                return crate::rules::builtin::bind_untyped_builtin(tc, b, x);
+            }
+            crate::rules::builtin::bind_builtin(tc, b, x)
+        }
+        // ```haskell
+        // A.BuiltinNoDefPragma rb _kind x
+        //   | Just b' <- builtinById b -> bindBuiltinNoDef b' x
+        //   | otherwise -> typeError $ NoSuchBuiltinName b
+        // ```
+        a::Pragma::BuiltinNoDefPragma(p) => {
+            let (rb, _kind, x) = &**p;
+            let Some(b) = BuiltinId::by_id(rb.thing.as_str()) else {
+                return Err(no_such_builtin_name(rb.thing.as_str()));
+            };
+            crate::rules::builtin::bind_builtin_no_def(tc, b, x)
+        }
+        // `uselessPragma`: a warning upstream, so not an error here either.
+        a::Pragma::OptionsPragma(_) => Ok(()),
+        a::Pragma::RewritePragma(_) => Err(TCErr::NotImplemented(
+            "REWRITE pragma (Rules/Decl.hs checkPragma, needs TypeChecking/Rewriting.hs)",
+        )),
+        a::Pragma::CompilePragma(_) => Err(TCErr::NotImplemented(
+            "COMPILE pragma (Rules/Decl.hs checkPragma addPragma)",
+        )),
+        a::Pragma::ForeignPragma(_) => Err(TCErr::NotImplemented(
+            "FOREIGN pragma (Rules/Decl.hs checkPragma addForeignCode)",
+        )),
+        a::Pragma::StaticPragma(_) => Err(TCErr::NotImplemented(
+            "STATIC pragma (Rules/Decl.hs checkPragma markStatic)",
+        )),
+        a::Pragma::InjectivePragma(_) => Err(TCErr::NotImplemented(
+            "INJECTIVE pragma (Rules/Decl.hs checkPragma markInjective)",
+        )),
+        a::Pragma::InjectiveForInferencePragma(_) => Err(TCErr::NotImplemented(
+            "INJECTIVE_FOR_INFERENCE pragma (Rules/Decl.hs checkPragma markFirstOrder)",
+        )),
+        a::Pragma::InlinePragma(..) => Err(TCErr::NotImplemented(
+            "INLINE/NOINLINE pragma (Rules/Decl.hs checkPragma markInline)",
+        )),
+        a::Pragma::NotProjectionLikePragma(_) => Err(TCErr::NotImplemented(
+            "NOT_PROJECTION_LIKE pragma (Rules/Decl.hs checkPragma)",
+        )),
+        a::Pragma::OverlapPragma(_) => Err(TCErr::NotImplemented(
+            "OVERLAPPING/OVERLAPPABLE pragma (Rules/Decl.hs checkPragma)",
+        )),
+        a::Pragma::DisplayPragma(_) => Err(TCErr::NotImplemented(
+            "DISPLAY pragma (Rules/Decl.hs checkDisplayPragma)",
+        )),
+    }
+}
+
+/// `NoSuchBuiltinName`, rendered as `monad/builtin.rs`'s errors are; see its
+/// deviation note on why the shared `TypeError` enum is not widened here.
+fn no_such_builtin_name(s: &str) -> TCErr {
+    TCErr::TypeError(Box::new(crate::monad::base::TypeErrorData {
+        call: None,
+        range: crate::monad::base::RangeId::NONE,
+        context: crate::monad::context::ContextId::EMPTY,
+        checkpoint: crate::monad::context::CheckpointId::ROOT,
+        kind: TypeError::GenericError(
+            format!("NoSuchBuiltinName: There is no built-in thing called {s}").into_boxed_str(),
+        ),
+    }))
 }
 
 /* -------------------------------------------------------------------------- */
