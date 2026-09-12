@@ -90,6 +90,22 @@ pub enum Verdict {
 /// no skipping, no pre-walk deciding what `agda_tc` is up to.  Deciding that
 /// is `rules::decl`'s job and it does it by raising.
 pub fn check(decls: &[a::Declaration]) -> Verdict {
+    check_keeping_state(decls).0
+}
+
+/// As [`check`], but hands back the `TCState` it built.
+///
+/// `check` drops the state, which is right for the binary: a `Verdict` is all
+/// the exit code needs.  `Cmd_load` and the interface writer need the
+/// signature that was built, and rebuilding it by checking twice would be both
+/// slow and a second chance to disagree with the first run.
+///
+/// **The verdict is still the verdict.**  A caller that gets an
+/// `Unsupported` back must not read the returned state as "here is a checked
+/// module" — `Ok(())` out of `check_decls` deliberately becomes `Unsupported`,
+/// because termination and coverage do not run yet.  The state is the
+/// *evidence*, not a licence.
+pub fn check_keeping_state(decls: &[a::Declaration]) -> (Verdict, TCState) {
     let mut st = TCState::new();
     // `check_expr` recurses with the source text, and `agda-tc`'s guard is a
     // counter rather than a stack probe, so the budget has to be one the main
@@ -100,7 +116,8 @@ pub fn check(decls: &[a::Declaration]) -> Verdict {
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, decls)
     };
-    verdict(&st, outcome, decls.len())
+    let v = verdict(&st, outcome, decls.len());
+    (v, st)
 }
 
 /// Everything the `Unsupported` line says about a run that finished without
