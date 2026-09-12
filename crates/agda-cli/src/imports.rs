@@ -407,7 +407,32 @@ impl FileImports {
         // error name for it and `crate::pipeline::unloadable_imports` can
         // render it: exit 42 with `ModuleNameUnexpected`, which is what the
         // goldens record.
-        if m.name.to_string() != x.to_string() {
+        //
+        // # What a headerless file is called, and why it is not simply wrong
+        //
+        // The first draft refused every headerless import, and that rejected
+        // five `test/Succeed` cases `agda` accepts — `Issue2229Reexport1` and
+        // `-2`, `ImportWarnings`, `ImportWarningsB` and `IgnoreWarnings`,
+        // whose helpers (`Issue2229Base.agda` and friends) are headerless on
+        // purpose.  Upstream derives the name from the *file path relative to
+        // the project root*, and the root is found by stripping one directory
+        // per qualifier of the **declared** name — so a file that declares
+        // nothing has zero qualifiers, roots at its own directory, and is
+        // called by its stem alone.  `Issue2229Base.agda` imported as
+        // `Issue2229Base` matches; `Issue7208/A.agda` imported as
+        // `Issue7208.A` does not, because its derived name is `A`.
+        let declared = m.name.to_string();
+        let expected = x.to_string();
+        let matches = if declared == "_" {
+            // `rootNameModule` with no qualifiers: the stem of the file.
+            path.file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.split('.').next())
+                .is_some_and(|stem| stem == expected)
+        } else {
+            declared == expected
+        };
+        if !matches {
             return Err(MODULE_NAME_UNEXPECTED.to_owned());
         }
 
