@@ -12,6 +12,51 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2294 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
+## THE TOP BLOCKER: imports are scope-checked but never type-checked
+
+Measured 2026-09-11, and it is bigger than any missing checker:
+
+> `agda-cli::imports` only **scope-checks** an import. It never type-checks
+> it. So every name from `open import Common.Level` has a scope entry and
+> **no signature**, `rules::term::no_such_def` fires, and the file dies.
+
+**323 `Succeed` files and 173 `Fail` files** stop here — the largest single
+blocker in the corpus, and **it is plumbing, not a port.** For the immediate
+goal of a system that can actually run most of the tests, this is the highest-
+value work available.
+
+It was hiding behind a misdiagnosis: the first-blocker census labelled this
+bucket "a `TypeError` not in `agda-cli`'s vetted names table", and an agent
+dispatched on the table found the table was already fine. `NoSuchName` is not
+an upstream `TypeError` at all — upstream's is a constructor of
+`ImplicitArgumentInsertion` meaning "bad named argument", and **0 of 1850
+`.err` files contain `[NoSuchName]`**. Ours is raised when a scope-resolved
+name has no `Definition`.
+
+### Second: one raise site owns the whole `GenericError` bucket
+
+`crates/agda-tc/src/conversion/mod.rs:252` — "conversion failed while
+comparing levels/sorts" — is **47 `Succeed` + 47 `Fail` cases**, the entire
+remaining `GenericError` bucket in both corpora. Its goldens want
+`UnequalTypes` (13), `UnequalTerms` (5), `UnsolvedConstraints` (4) and a
+tail. Run `scripts/probe-generic.sh` for the table.
+
+### Third: the reporting scope of unsolved metas
+
+`UnsolvedMetas`/`UnsolvedConstraints` are left unvetted deliberately, and at
+**150 + 149 + 33 goldens they are the single biggest prize in the corpus**.
+The fix is not the names table: the port reports per-declaration where
+upstream reports per-module.
+
+### A cap on the `Fail` row worth knowing
+
+**103 of the 1850 `Fail` goldens are unscoreable by `scripts/score.sh` as
+written.** Their first bracketed match is the `[no]` inside a `-W[no]SomeX`
+warning header, so the regex can never equal our tag. That caps `Fail` at
+1747. An agent deliberately did **not** "fix" the script, on the grounds that
+it would inflate the number without improving the checker. Agree with that —
+but know the ceiling is not 1850.
+
 ## FIRST THING NEXT SESSION: six agents' work is saved, unmerged
 
 The session ended at the usage limit with six agents mid-flight. **All their
