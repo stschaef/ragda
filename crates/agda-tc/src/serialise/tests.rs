@@ -158,7 +158,7 @@ fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
 }
 
 fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
-    super::encode_module(t, &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
+    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1031,7 +1031,7 @@ fn sharing_module() -> (F, Vec<Definition>) {
 #[test]
 fn a_node_two_definitions_reach_lands_in_the_shared_region() {
     let (fx, ds) = sharing_module();
-    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
     assert!(
         g.shared.node_len > 0,
@@ -1049,7 +1049,7 @@ fn the_layout_supports_per_definition_relocation() {
     // is two-tier rather than one range per definition: relocating definition
     // `k` must need only the shared region and `k`'s own range.
     let (fx, ds) = sharing_module();
-    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
     g.check_layout().expect("layout invariant");
 
@@ -1079,7 +1079,7 @@ fn the_layout_supports_per_definition_relocation() {
 #[test]
 fn the_regions_tile_the_image_without_gaps_or_overlap() {
     let (fx, ds) = sharing_module();
-    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d).unwrap()).collect();
+    let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
     let g = graph::Graph::build(&fx.t, &roots).unwrap();
     // Index 0 is the reserved sentinel, so the shared region starts at 1.
     let mut at = 1u32;
@@ -1372,10 +1372,12 @@ fn a_function_with_a_clause_round_trips() {
 /* -------------------------------------------------------------------------- */
 
 #[test]
-fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
-    // `Terms` has no `intern_pattern_info`, so a `PatternInfoId` cannot be
-    // relocated into another arena at all.  Writing the clause with an empty
-    // pattern list would change which clause matches on the next run.
+fn a_clause_with_patterns_round_trips() {
+    // This was a refusal — `Terms` had no `intern_pattern_info`, so a
+    // `PatternInfoId` could not be relocated into another arena at all, and
+    // writing the clause with an empty pattern list would have changed which
+    // clause matched on the next run.  It has one now, and the pattern travels
+    // in [`super::trees`]'s pre-order encoding.
     let mut fx = f();
     let q = fx.q("f", 1);
     let ty = fx.set_ty(0);
@@ -1418,25 +1420,155 @@ fn a_clause_with_patterns_is_refused_rather_than_written_without_them() {
         is_kan_op: None,
         opaque: IsOpaque::TransparentDef,
     }));
-    assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &[&d]),
-        Err(Error::NoInterner {
-            table: "PatternInfo"
-        })
-    );
+    let bs = encode(&fx.t, &[&d]);
+    // Into a *fresh* arena, which is the harder direction: the `PatternInfoId`
+    // has to be rebuilt through `intern_pattern_info` rather than reused.
+    let mut t2 = Terms::new();
+    let back = decode_module(&bs, &mut t2).expect("decode");
+    let Defn::Function(f2) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    let ps = &f2.clauses[0].named_pats;
+    assert_eq!(ps.len(), 1, "the pattern list came back empty");
+    match &ps[0].thing.thing {
+        crate::syntax_internal::Pattern::VarP(i, v) => {
+            assert_eq!(v.name, intern("n"));
+            assert_eq!(v.index, 0);
+            assert_eq!(
+                t2.pattern_info(*i),
+                fx.t.pattern_info(crate::syntax_internal::PatternInfoId(0))
+            );
+        }
+        other => panic!("the pattern came back as {other:?}"),
+    }
+
+    // And into the arena it came from, where the identity property is the
+    // strong one: the *same* handle, not an equal record.
+    let back = decode_module(&bs, &mut fx.t).expect("decode into the source arena");
+    let Defn::Function(f3) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    match &f3.clauses[0].named_pats[0].thing.thing {
+        crate::syntax_internal::Pattern::VarP(i, _) => {
+            assert_eq!(*i, crate::syntax_internal::PatternInfoId(0));
+        }
+        other => panic!("the pattern came back as {other:?}"),
+    }
 }
 
 #[test]
-fn a_compiled_case_tree_is_refused_rather_than_dropped() {
-    // A function whose case tree vanished reduces differently, and the wrong
-    // thing would be accepted on the next run.
+fn a_nested_pattern_round_trips_through_the_iterative_encoder() {
+    // A pattern nests as deeply as the user's constructor patterns do, so both
+    // directions use an explicit stack.  This is the shape that would come
+    // back wrong if the pre-order flattening and the frame stack disagreed
+    // about child order: three arguments, the middle one itself a constructor.
     let mut fx = f();
     let q = fx.q("f", 1);
     let ty = fx.set_ty(0);
+    let c_outer = a_con_head(&mut fx, "cons", 2);
+    let c_inner = a_con_head(&mut fx, "suc", 3);
+
+    let var = |n: &str, i: u32| {
+        agda_syntax::common::Arg::new(
+            default_arg_info(),
+            agda_syntax::common::unnamed(crate::syntax_internal::Pattern::VarP(
+                crate::syntax_internal::PatternInfoId(0),
+                crate::syntax_internal::DBPatVar {
+                    name: intern(n),
+                    index: i,
+                },
+            )),
+        )
+    };
+    let con = |c, args: Vec<_>| {
+        agda_syntax::common::Arg::new(
+            default_arg_info(),
+            agda_syntax::common::unnamed(crate::syntax_internal::Pattern::ConP(
+                c,
+                Box::new(crate::syntax_internal::ConPatternInfo {
+                    info: crate::syntax_internal::PatternInfoId(0),
+                    record: false,
+                    fall_through: false,
+                    ty: None,
+                    lazy: false,
+                }),
+                args.into_boxed_slice(),
+            )),
+        )
+    };
+    let pat = con(
+        c_outer,
+        vec![
+            var("x", 0),
+            con(c_inner, vec![var("y", 1), var("z", 2)]),
+            var("w", 3),
+        ],
+    );
     let mut d = axiom(&mut fx.t, q, ty);
-    d.the_def = Defn::Function(Box::new(FunctionData {
-        clauses: Box::new([]),
-        compiled: Some(crate::monad::state::CCId(0)),
+    d.the_def = Defn::Function(Box::new(a_function(Box::new([a_clause_with(Box::new([
+        pat,
+    ]))]))));
+
+    let bs = encode(&fx.t, &[&d]);
+    let mut t2 = Terms::new();
+    let back = decode_module(&bs, &mut t2).expect("decode");
+    let Defn::Function(f2) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    // The order is the whole point: `x`, then the nested constructor, then `w`.
+    let names = pattern_var_names(&f2.clauses[0].named_pats);
+    assert_eq!(names, vec!["x", "y", "z", "w"], "children came back reordered");
+}
+
+/// Every variable name in a pattern list, in pre-order.
+fn pattern_var_names(ps: &crate::syntax_internal::NAPs) -> Vec<String> {
+    use crate::syntax_internal::Pattern;
+    let mut out = Vec::new();
+    let mut stack: Vec<&agda_syntax::common::NamedArg<crate::syntax_internal::DeBruijnPattern>> =
+        ps.iter().rev().collect();
+    while let Some(p) = stack.pop() {
+        match &p.thing.thing {
+            Pattern::VarP(_, v) => out.push(v.name.as_str().to_owned()),
+            Pattern::ConP(_, _, args) | Pattern::DefP(_, _, args) => {
+                stack.extend(args.iter().rev());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn a_con_head(fx: &mut F, name: &str, id: u64) -> ConHeadId {
+    let q = fx.q(name, id);
+    let ch = ConHead {
+        name: q,
+        inductive: Induction::Inductive,
+        data_record: DataOrRecord::IsData,
+        fields: Box::new([]),
+    };
+    fx.t.intern_con_head(ch)
+}
+
+fn a_clause_with(named_pats: crate::syntax_internal::NAPs) -> crate::syntax_internal::Clause {
+    crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele::empty(),
+        named_pats,
+        body: None,
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::MaybeRecursive,
+        unreachable: None,
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    }
+}
+
+fn a_function(clauses: Box<[crate::syntax_internal::Clause]>) -> FunctionData {
+    FunctionData {
+        clauses,
+        compiled: None,
         split_tree: None,
         treeless: None,
         mutual: None,
@@ -1448,12 +1580,175 @@ fn a_compiled_case_tree_is_refused_rather_than_dropped() {
         with: None,
         is_kan_op: None,
         opaque: IsOpaque::TransparentDef,
-    }));
+    }
+}
+
+#[test]
+fn a_compiled_case_tree_a_source_cannot_produce_is_refused_rather_than_dropped() {
+    // Writing `funCompiled` as `None` because the tree could not be found
+    // would be a wrong accept manufactured by the encoder: the function would
+    // fall back to a clause list the compiler may have already consumed, and
+    // it would reduce differently on the next run.  `()` is the `CcSource`
+    // with no trees at all, so every `CCId` is a refusal.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([]));
+    fd.compiled = Some(crate::monad::state::CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &[&d]),
+        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::Unsupported {
             what: "funCompiled"
         })
+    );
+}
+
+/// A `CcSource` backed by a plain list, so the case-tree tests do not need a
+/// whole `TCState`.
+struct Trees(Vec<std::rc::Rc<crate::compiled_clause::CompiledClauses>>);
+
+impl super::CcSource for Trees {
+    fn cc_tree(
+        &self,
+        id: crate::monad::state::CCId,
+    ) -> Option<std::rc::Rc<crate::compiled_clause::CompiledClauses>> {
+        self.0.get(id.0 as usize).cloned()
+    }
+}
+
+#[test]
+fn a_compiled_case_tree_round_trips_with_its_branches_in_order() {
+    use crate::compiled_clause::{CCDone, Case, CompiledClauses, WithArity};
+    use crate::syntax_internal::ClauseRecursive;
+
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let zero = fx.q("zero", 2);
+    let suc = fx.q("suc", 3);
+    let b0 = fx.def_term(zero, &[]);
+    let b1 = fx.def_term(suc, &[b0]);
+    let bc = fx.def_term(q, &[]);
+    let (p0, p1, pc) = (
+        fx.t.promote(b0).get(),
+        fx.t.promote(b1).get(),
+        fx.t.promote(bc).get(),
+    );
+    let done = |body| {
+        CompiledClauses::Done(CCDone {
+            clause_number: 0,
+            clause_recursive: ClauseRecursive::NotRecursive,
+            bound_vars: Box::new([]),
+            body,
+        })
+    };
+    // A split with two constructor branches and a catch-all: enough that a
+    // decoder which mixed up the fixed child order would be caught.
+    let tree = CompiledClauses::Case(
+        agda_syntax::common::Arg::new(default_arg_info(), 0),
+        Box::new(Case {
+            proj_patterns: false,
+            con_branches: Box::new([
+                (zero, WithArity::new(0, done(p0))),
+                (suc, WithArity::new(1, done(p1))),
+            ]),
+            eta_branch: None,
+            lit_branches: Box::new([]),
+            catchall_branch: Some(Box::new(done(pc))),
+            fall_through: Some(true),
+            lazy_match: false,
+        }),
+    );
+    let trees = Trees(vec![std::rc::Rc::new(tree.clone())]);
+
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([]));
+    fd.compiled = Some(crate::monad::state::CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
+
+    let bs = super::encode_module(
+        &fx.t,
+        &trees,
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &[&d],
+    )
+    .expect("encode");
+
+    // Into the arena it came from: every handle must be the same one, which is
+    // what makes `CCDone::body` usable by the evaluator without a fix-up pass.
+    let back = decode_module(&bs, &mut fx.t).expect("decode");
+    assert_eq!(back.compiled_clauses.len(), 1);
+    assert_eq!(back.compiled_clauses[0], tree, "the case tree changed");
+    let Defn::Function(f2) = &back.defs[0].the_def else {
+        panic!("not a function")
+    };
+    assert_eq!(
+        f2.compiled,
+        Some(crate::monad::state::CCId(0)),
+        "the image-local CCId is the position in `compiled_clauses`"
+    );
+}
+
+#[test]
+fn a_definition_whose_case_tree_is_installed_gets_a_live_cc_id() {
+    // `Decoded::defs` carry *image-local* `CCId`s, and installing them without
+    // translating would point every function at whatever tree already occupied
+    // that slot -- a different case tree, silently.  This is the translation.
+    use crate::compiled_clause::{CCDone, CompiledClauses};
+    use crate::monad::state::{CCId, TCState};
+    use crate::syntax_internal::ClauseRecursive;
+
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let body = fx.def_term(q, &[]);
+    let tree = CompiledClauses::Done(CCDone {
+        clause_number: 7,
+        clause_recursive: ClauseRecursive::NotRecursive,
+        bound_vars: Box::new([]),
+        body: fx.t.promote(body).get(),
+    });
+    let trees = Trees(vec![std::rc::Rc::new(tree.clone())]);
+    let mut d = axiom(&mut fx.t, q, ty);
+    let mut fd = a_function(Box::new([]));
+    fd.compiled = Some(CCId(0));
+    d.the_def = Defn::Function(Box::new(fd));
+    let bs = super::encode_module(
+        &fx.t,
+        &trees,
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &[&d],
+    )
+    .unwrap();
+
+    // A signature that already holds two trees, so image index 0 and live slot
+    // 0 are *different* and an untranslated install would be visibly wrong.
+    let mut st = TCState::new();
+    let decoy = CompiledClauses::Fail(Box::new([]));
+    let a = st.add_cc(decoy.clone());
+    let b = st.add_cc(decoy);
+    assert_eq!((a, b), (CCId(0), CCId(1)));
+
+    let decoded = decode_module(&bs, &mut st.terms).unwrap();
+    let n = decoded.install_into(&mut st);
+    assert_eq!(n, 1);
+
+    let installed = st.definition(crate::monad::state::DefId(0)).expect("installed");
+    let Defn::Function(f2) = &installed.the_def else {
+        panic!("not a function")
+    };
+    let id = f2.compiled.expect("the case tree survived");
+    assert_ne!(id, CCId(0), "the image-local index was installed verbatim");
+    assert_eq!(
+        *st.cc_tree(id).expect("a live tree"),
+        tree,
+        "the definition points at the wrong case tree"
     );
 }
 
@@ -1486,7 +1781,7 @@ fn a_name_with_a_mixfix_notation_is_refused() {
     let ty = fx.set_ty(0);
     let d = axiom(&mut fx.t, qid, ty);
     assert_eq!(
-        super::encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &[&d]),
+        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d]),
         Err(Error::Unsupported {
             what: "mixfix notation on a serialised name"
         })
@@ -2111,7 +2406,7 @@ fn a_provenance_from_a_different_option_set_is_a_different_image() {
     let ds: Vec<&Definition> = ds.iter().collect();
     let mut p = a_provenance();
     p.options_hash = 0x1111_1111_1111_1111;
-    let bs = encode_module(&fx.t, &a_module(), &a_prefix(), &p, &ds).unwrap();
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds).unwrap();
 
     let mut t = Terms::new();
     assert_eq!(
@@ -2146,12 +2441,12 @@ fn an_uncertified_image_decodes_and_carries_no_certificate() {
     let ds: Vec<&Definition> = ds.iter().collect();
     let mut p = a_provenance();
     p.certificate = None;
-    let bs = encode_module(&fx.t, &a_module(), &a_prefix(), &p, &ds).unwrap();
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds).unwrap();
     let mut t = Terms::new();
     assert!(decode_module(&bs, &mut t).unwrap().certificate.is_none());
 
     // ... and the certified image is genuinely distinguishable.
-    let bs = encode_module(&fx.t, &a_module(), &a_prefix(), &a_provenance(), &ds).unwrap();
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &ds).unwrap();
     let mut t = Terms::new();
     let rows = decode_module(&bs, &mut t).unwrap().certificate.unwrap();
     assert_eq!(rows.rows(), a_provenance().certificate.unwrap().as_slice());

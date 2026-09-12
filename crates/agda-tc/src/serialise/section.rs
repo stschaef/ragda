@@ -189,6 +189,13 @@ impl SectionKind {
     pub const REWRITE_RULES: SectionKind = SectionKind(67);
     /// `_sigInstances`.
     pub const INSTANCES: SectionKind = SectionKind(68);
+    /// The compiled case trees, one per `CCId` any definition refers to.
+    ///
+    /// `funCompiled` is a `CCId` into `Signature`'s `cc` arena, which the
+    /// image cannot name, so the trees live here and a definition refers to
+    /// one by position.  See `super::trees` for the pre-order encoding and
+    /// why both directions are iterative.
+    pub const COMPILED_CLAUSES: SectionKind = SectionKind(69);
 
     /// The alignment a section of this kind is written at.
     ///

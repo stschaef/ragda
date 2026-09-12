@@ -418,7 +418,7 @@ pub fn write(
     let defs = state.own_definitions();
     driver::write_interface(
         &path,
-        &state.state.terms,
+        &state.state,
         &driver::Writing {
             module,
             source,

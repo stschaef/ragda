@@ -40,6 +40,7 @@ use super::graph::{Graph, Key, Ref};
 use super::tables;
 use super::{Error, Result};
 use crate::monad::state::{
+    CCId,
     CompiledRepresentation, ConstructorData, DatatypeData, DefId, Definition, Defn, DisplayForm,
     EtaEquality, FunctionData, FunctionFlags, IsAbstract, IsForced, IsOpaque, Language, MutualId,
     Polarity, PrimitiveData, Projection, RecordData,
@@ -62,7 +63,7 @@ use agda_utils::Symbol;
 /// This must be *complete*: the payload encoder looks every reference up in
 /// the image and a missing one is [`Error::Unplaced`], so an omission here is
 /// a loud failure at encode time rather than a definition that decodes short.
-pub fn roots(d: &Definition) -> Result<Vec<Ref>> {
+pub fn roots(d: &Definition, cc: &dyn super::CcSource) -> Result<Vec<Ref>> {
     let mut out = Vec::new();
     push_type(&mut out, d.ty.get());
     for df in &d.display {
@@ -71,7 +72,7 @@ pub fn roots(d: &Definition) -> Result<Vec<Ref>> {
         }
         out.push(Ref::Term(df.rhs.get()));
     }
-    defn_roots(&mut out, &d.the_def)?;
+    defn_roots(&mut out, &d.the_def, cc)?;
     Ok(out)
 }
 
@@ -87,11 +88,7 @@ fn push_tele(out: &mut Vec<Ref>, t: &Tele) {
 }
 
 fn clause_roots(out: &mut Vec<Ref>, c: &Clause) -> Result<()> {
-    if !c.named_pats.is_empty() {
-        return Err(Error::NoInterner {
-            table: "PatternInfo",
-        });
-    }
+    super::trees::pattern_roots(out, &c.named_pats)?;
     push_tele(out, &c.tel);
     if let Some(b) = c.body {
         out.push(Ref::Term(b));
@@ -102,12 +99,20 @@ fn clause_roots(out: &mut Vec<Ref>, c: &Clause) -> Result<()> {
     Ok(())
 }
 
-fn defn_roots(out: &mut Vec<Ref>, d: &Defn) -> Result<()> {
+fn defn_roots(out: &mut Vec<Ref>, d: &Defn, cc: &dyn super::CcSource) -> Result<()> {
     match d {
         Defn::Axiom { .. } | Defn::DataOrRecSig { .. } | Defn::GeneralizableVar => {}
-        Defn::AbstractDefn(inner) => defn_roots(out, inner)?,
+        Defn::AbstractDefn(inner) => defn_roots(out, inner, cc)?,
         Defn::Function(f) => {
-            no_cc(f.compiled, "funCompiled")?;
+            if let Some(id) = f.compiled {
+                let tree = cc.require(id, "funCompiled")?;
+                super::trees::cc_roots(out, &tree);
+            }
+            // Neither is populated by this build: `funSplitTree` is upstream's
+            // `SplitTree`, which is unported, and `funTreeless` is a Mikan
+            // removal.  Refused rather than dropped, for the reason in the
+            // module documentation -- a definition whose case tree vanished
+            // reduces differently on the next run.
             no_cc(f.split_tree, "funSplitTree")?;
             no_cc(f.treeless, "funTreeless")?;
             for c in f.clauses.iter() {
@@ -128,8 +133,13 @@ fn defn_roots(out: &mut Vec<Ref>, d: &Defn) -> Result<()> {
         }
         Defn::Constructor(_) => {}
         Defn::Primitive(p) => {
+            // `primInv` is upstream's `FunctionInverse`, not a case tree;
+            // nothing in this build sets it, and it has no encoding.
             no_cc(p.inv, "primInv")?;
-            no_cc(p.compiled, "primCompiled")?;
+            if let Some(id) = p.compiled {
+                let tree = cc.require(id, "primCompiled")?;
+                super::trees::cc_roots(out, &tree);
+            }
             for c in p.clauses.iter() {
                 clause_roots(out, c)?;
             }
@@ -252,7 +262,51 @@ fn recursive_of(c: u8) -> Result<ClauseRecursive> {
 /// access to the local tables it may still extend.
 pub struct Enc<'a> {
     pub g: &'a mut Graph,
+    /// The live arena, for the tables that are interned *by value* rather than
+    /// by handle: a `PatternInfoId` means nothing outside the `Terms` that
+    /// issued it, so the image stores the `PatternInfo` and the decoder
+    /// re-interns it.  See [`super::trees`].
+    pub t: &'a Terms,
+    /// The compiled case trees this module's definitions refer to, in the
+    /// order they were first seen, with the map from live `CCId` to image
+    /// index.
+    ///
+    /// A `CCId` indexes `Signature`'s `cc` arena, which the image cannot name,
+    /// so the trees travel in their own section and a definition refers to one
+    /// by position.
+    pub ccs: &'a mut CcTable,
+    /// Where a `CCId` is resolved to a tree.
+    pub cc: &'a dyn super::CcSource,
 }
+
+/// Live [`CCId`] to image index, with the trees in image order.
+#[derive(Default)]
+pub struct CcTable {
+    index: rustc_hash::FxHashMap<u32, u32>,
+    pub trees: Vec<std::rc::Rc<crate::compiled_clause::CompiledClauses>>,
+}
+
+impl CcTable {
+    /// Record a tree, returning its image index.  Idempotent: two definitions
+    /// sharing a `CCId` share the image entry.
+    pub fn intern(
+        &mut self,
+        id: CCId,
+        tree: std::rc::Rc<crate::compiled_clause::CompiledClauses>,
+    ) -> u32 {
+        if let Some(&i) = self.index.get(&id.0) {
+            return i;
+        }
+        let i = self.trees.len() as u32;
+        self.trees.push(tree);
+        self.index.insert(id.0, i);
+        i
+    }
+}
+
+/// A `ConHeadId`, named so `super::trees` can hold one without importing the
+/// arena's module path into its frame types.
+pub type ConHeadRef = ConHeadId;
 
 impl Enc<'_> {
     fn qname(&mut self, q: QNameId) -> u32 {
@@ -267,10 +321,40 @@ impl Enc<'_> {
     fn term(&mut self, t: crate::syntax_internal::TermId) -> Result<u32> {
         self.g.term_ix(t)
     }
+
+    /* -- the same four, for `super::trees` -------------------------------- */
+
+    pub(super) fn qname_ix(&mut self, q: QNameId) -> u32 {
+        self.qname(q)
+    }
+    pub(super) fn sym_ix(&mut self, s: Symbol) -> u32 {
+        self.sym(s)
+    }
+    pub(super) fn con_head_ix(&mut self, c: ConHeadId) -> u32 {
+        self.con_head(c)
+    }
+    pub(super) fn lit_ix(&mut self, l: crate::syntax_internal::LitId) -> u32 {
+        self.g.lits.intern(l)
+    }
+    pub(super) fn term_ix(&mut self, t: crate::syntax_internal::TermId) -> Result<u32> {
+        self.term(t)
+    }
+    /// Intern a `PatternInfo` by *value* into the image's own table and write
+    /// its index.
+    pub(super) fn pattern_info_ix(
+        &mut self,
+        w: &mut Writer,
+        i: crate::syntax_internal::PatternInfoId,
+    ) -> Result<()> {
+        let ix = self.g.pattern_infos.intern(i);
+        w.uvar(u64::from(ix));
+        Ok(())
+    }
+
     fn dom(&mut self, d: DomId) -> Result<u32> {
         self.g.ix(Key::Dom(d.0))
     }
-    fn ty(&mut self, w: &mut Writer, t: Type) -> Result<()> {
+    pub(super) fn ty(&mut self, w: &mut Writer, t: Type) -> Result<()> {
         let (s, x) = self.g.type_ix(t)?;
         w.uvar(u64::from(s));
         w.uvar(u64::from(x));
@@ -337,12 +421,33 @@ impl Enc<'_> {
         }
     }
 
-    fn clause(&mut self, w: &mut Writer, c: &Clause) -> Result<()> {
-        if !c.named_pats.is_empty() {
-            return Err(Error::NoInterner {
-                table: "PatternInfo",
-            });
+    /// Write a reference to a compiled case tree, or its absence.
+    ///
+    /// The tree itself goes in `COMPILED_CLAUSES`; what the payload holds is
+    /// its position there.  A `CCId` the source cannot produce a tree for is
+    /// [`Error::Unsupported`] and not a `None`: a function whose case tree
+    /// vanished reduces differently, and the next run would accept the wrong
+    /// thing.
+    fn cc_ref(
+        &mut self,
+        w: &mut Writer,
+        id: Option<crate::monad::state::CCId>,
+        what: &'static str,
+    ) -> Result<()> {
+        match id {
+            None => w.bool(false),
+            Some(id) => {
+                w.bool(true);
+                let tree = self.cc.require(id, what)?;
+                let ix = self.ccs.intern(id, tree);
+                w.uvar(u64::from(ix));
+            }
         }
+        Ok(())
+    }
+
+    fn clause(&mut self, w: &mut Writer, c: &Clause) -> Result<()> {
+        super::trees::enc_naps(self, w, &c.named_pats)?;
         self.tele(w, &c.tel)?;
         match c.body {
             None => w.bool(false),
@@ -466,7 +571,7 @@ impl Enc<'_> {
             }
             Defn::Function(f) => {
                 w.u8(4);
-                no_cc(f.compiled, "funCompiled")?;
+                self.cc_ref(w, f.compiled, "funCompiled")?;
                 no_cc(f.split_tree, "funSplitTree")?;
                 no_cc(f.treeless, "funTreeless")?;
                 w.uvar(f.clauses.len() as u64);
@@ -620,7 +725,7 @@ impl Enc<'_> {
                     self.clause(w, c)?;
                 }
                 no_cc(p.inv, "primInv")?;
-                no_cc(p.compiled, "primCompiled")?;
+                self.cc_ref(w, p.compiled, "primCompiled")?;
                 enc_opaque(w, p.opaque);
             }
         }
@@ -666,6 +771,14 @@ pub struct Dec<'a> {
     pub qnames: &'a [QNameId],
     pub con_heads: &'a [ConHeadId],
     pub syms: &'a [Symbol],
+    pub lits: &'a [crate::syntax_internal::LitId],
+    /// Re-interned through `Terms::intern_pattern_info`, which is what makes
+    /// decoding into the arena the image came from give back the *same*
+    /// `PatternInfoId`s.
+    pub pattern_infos: &'a [crate::syntax_internal::PatternInfoId],
+    /// How many trees the `COMPILED_CLAUSES` section holds, so that an index
+    /// into it can be bounds-checked before it is handed out as a `CCId`.
+    pub n_ccs: usize,
 }
 
 /// A relocated image node.
@@ -749,6 +862,39 @@ impl Dec<'_> {
             .ok_or(Error::BadIndex { what: "symbol", i })
     }
 
+    /* -- the same, for `super::trees` ------------------------------------- */
+
+    pub(super) fn sym_at(&self, i: u32) -> Result<Symbol> {
+        self.sym(i)
+    }
+    pub(super) fn qname_at(&self, i: u32) -> Result<QNameId> {
+        self.qname(i)
+    }
+    pub(super) fn con_head_at(&self, i: u32) -> Result<ConHeadId> {
+        self.con_head(i)
+    }
+    pub(super) fn lit(&self, i: u32) -> Result<crate::syntax_internal::LitId> {
+        self.lits
+            .get(i as usize)
+            .copied()
+            .ok_or(Error::BadIndex { what: "literal", i })
+    }
+    pub(super) fn pattern_info(
+        &self,
+        i: u32,
+    ) -> Result<crate::syntax_internal::PatternInfoId> {
+        self.pattern_infos.get(i as usize).copied().ok_or(Error::BadIndex {
+            what: "PatternInfo",
+            i,
+        })
+    }
+    pub(super) fn term_at(&self, i: u32) -> Result<crate::syntax_internal::TermId> {
+        self.node(i)?.term()
+    }
+    pub(super) fn ty_at(&self, r: &mut Reader<'_>) -> Result<Type> {
+        self.ty(r)
+    }
+
     fn tele(&self, r: &mut Reader<'_>) -> Result<Telescope> {
         let n = r.seq_len()?;
         let mut entries = Vec::new();
@@ -812,7 +958,29 @@ impl Dec<'_> {
         })
     }
 
+    /// Read a `CCId` reference: an index into the image's `COMPILED_CLAUSES`
+    /// section, or `None`.
+    ///
+    /// **The `CCId` this returns is image-local.**  It is a position in
+    /// [`super::Decoded::compiled_clauses`], not a slot in any `Signature`'s
+    /// `cc` arena, and `Decoded::install_into` is what turns it into a live
+    /// one.  The type cannot say so, which is why this says so.
+    fn cc_ref(&self, r: &mut Reader<'_>) -> Result<Option<crate::monad::state::CCId>> {
+        if !r.bool()? {
+            return Ok(None);
+        }
+        let i = r.uvar32()?;
+        if i as usize >= self.n_ccs {
+            return Err(Error::BadIndex {
+                what: "compiled clauses",
+                i,
+            });
+        }
+        Ok(Some(crate::monad::state::CCId(i)))
+    }
+
     fn clause(&self, r: &mut Reader<'_>) -> Result<Clause> {
+        let named_pats = super::trees::dec_naps(self, r)?;
         let tel = self.tele(r)?;
         let body = if r.bool()? { Some(self.term(r)?) } else { None };
         let ty = if r.bool()? {
@@ -846,7 +1014,7 @@ impl Dec<'_> {
             lhs_range: Range::None,
             full_range: Range::None,
             tel,
-            named_pats: Box::new([]),
+            named_pats,
             body,
             ty,
             catchall,
@@ -957,6 +1125,7 @@ impl Dec<'_> {
             2 => Defn::GeneralizableVar,
             3 => Defn::AbstractDefn(Box::new(self.defn(r, t)?)),
             4 => {
+                let compiled = self.cc_ref(r)?;
                 let n = r.seq_len()?;
                 let mut clauses = Vec::new();
                 for _ in 0..n {
@@ -992,7 +1161,7 @@ impl Dec<'_> {
                 let opaque = dec_opaque(r)?;
                 Defn::Function(Box::new(FunctionData {
                     clauses: clauses.into_boxed_slice(),
-                    compiled: None,
+                    compiled,
                     split_tree: None,
                     treeless: None,
                     mutual,
@@ -1141,13 +1310,14 @@ impl Dec<'_> {
                 for _ in 0..n {
                     clauses.push(self.clause(r)?);
                 }
+                let compiled = self.cc_ref(r)?;
                 let opaque = dec_opaque(r)?;
                 Defn::Primitive(Box::new(PrimitiveData {
                     abstr,
                     name,
                     clauses: clauses.into_boxed_slice(),
                     inv: None,
-                    compiled: None,
+                    compiled,
                     opaque,
                 }))
             }

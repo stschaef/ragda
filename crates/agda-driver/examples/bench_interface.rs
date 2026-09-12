@@ -112,7 +112,7 @@ fn cold(source: &Path, out: &Path) {
         certificate: Some(&rows),
         defs: &defs,
     };
-    let written = match imports::write_interface(out, &st.terms, &writing) {
+    let written = match imports::write_interface(out, &st, &writing) {
         Ok(w) => w,
         Err(e) => {
             eprintln!("write failed: {e}");

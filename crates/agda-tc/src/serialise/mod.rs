@@ -85,12 +85,65 @@ pub mod prefix;
 pub mod section;
 pub mod strings;
 pub mod tables;
+pub mod trees;
 
 #[cfg(test)]
 mod tests;
 
+/* -------------------------------------------------------------------------- */
+/* Where a CCId's tree comes from                                             */
+/* -------------------------------------------------------------------------- */
+
+/// Where [`encode_module`] finds the compiled case tree a `CCId` names.
+///
+/// `Signature`'s `cc` arena is not reachable from [`Terms`] — it belongs to the
+/// signature, not to the term arena — so the encoder cannot resolve a `CCId`
+/// by itself.  A trait rather than an extra `&TCState` parameter because the
+/// tests build a `Terms` with no signature behind it at all, and because the
+/// *only* thing the encoder needs is this one lookup.
+///
+/// # The refusal is the point
+///
+/// [`CcSource::require`] is an error and not an `Option`.  A definition whose
+/// `funCompiled` was written as `None` because the source could not find it
+/// reduces differently on the next run — it falls back to the clause list,
+/// which may have been compiled away — and that is a wrong accept manufactured
+/// by the encoder.  The standing rule is that nothing is written which cannot
+/// be read back.
+pub trait CcSource {
+    /// The tree, if this source has one.
+    fn cc_tree(&self, id: crate::monad::state::CCId) -> Option<std::rc::Rc<CompiledClauses>>;
+
+    /// The tree, or [`Error::Unsupported`] naming the field that wanted it.
+    fn require(
+        &self,
+        id: crate::monad::state::CCId,
+        what: &'static str,
+    ) -> Result<std::rc::Rc<CompiledClauses>> {
+        self.cc_tree(id).ok_or(Error::Unsupported { what })
+    }
+}
+
+/// A source with no case trees at all.
+///
+/// Every `CCId` is [`Error::Unsupported`], which is exactly the behaviour the
+/// format had before case trees were encodable, and exactly what a caller that
+/// has a `Terms` and no `Signature` should get.
+impl CcSource for () {
+    fn cc_tree(&self, _: crate::monad::state::CCId) -> Option<std::rc::Rc<CompiledClauses>> {
+        None
+    }
+}
+
+impl CcSource for crate::monad::state::TCState {
+    fn cc_tree(&self, id: crate::monad::state::CCId) -> Option<std::rc::Rc<CompiledClauses>> {
+        self.cc_tree(id)
+    }
+}
+
 use crate::monad::base::ModuleId;
-use crate::monad::state::{Definition, NodeRange};
+use crate::compiled_clause::CompiledClauses;
+use crate::monad::state::{Definition, Defn, NodeRange};
 use crate::syntax_internal::{
     Abs, ArgInfoId, ConHeadId, DomId, Elim, LevelId, LitId, PlusLevel, QNameId, SortId, TermId,
     Terms, Tier, Type,
@@ -589,6 +642,7 @@ impl Sections {
 /// (`agda_driver::interaction::serialise::invalidation`).
 pub fn encode_module(
     t: &Terms,
+    cc: &dyn CcSource,
     module: &ModuleName,
     prefix: &InterfacePrefix,
     provenance: &Provenance,
@@ -596,15 +650,22 @@ pub fn encode_module(
 ) -> Result<Vec<u8>> {
     let roots: Vec<Vec<graph::Ref>> = defs
         .iter()
-        .map(|d| defs::roots(d))
+        .map(|d| defs::roots(d, cc))
         .collect::<Result<Vec<_>>>()?;
     let mut g = Graph::build(t, &roots)?;
 
     // The payloads, which may still extend the local tables.
+    let mut ccs = defs::CcTable::default();
     let mut payloads: Vec<Vec<u8>> = Vec::new();
     for d in defs {
         let mut w = Writer::new();
-        defs::Enc { g: &mut g }.definition(&mut w, d)?;
+        defs::Enc {
+            g: &mut g,
+            t,
+            ccs: &mut ccs,
+            cc,
+        }
+        .definition(&mut w, d)?;
         payloads.push(w.into_vec());
     }
 
@@ -620,9 +681,26 @@ pub fn encode_module(
     // able to reject on before it has looked at a single term.
     secs.push(SectionKind::OPTIONS, write_options_section(provenance));
 
-    // CONHEADS, first of the tables to be *written*, because a `ConHead`
-    // refers to names by id and so may still extend the name table.  Nothing
-    // it writes extends any other table, so one pass reaches the fixed point.
+    // COMPILED_CLAUSES, before any table section, because encoding a case tree
+    // extends four of them: the constructor keys, the projection names, the
+    // literal keys and the bound-variable names.  Writing it after `CONHEADS`
+    // would silently drop whatever it added.
+    let trees = std::mem::take(&mut ccs.trees);
+    let body = {
+        let mut e = defs::Enc {
+            g: &mut g,
+            t,
+            ccs: &mut ccs,
+            cc,
+        };
+        trees::enc_cc_section(&mut e, &trees)?
+    };
+    secs.push(SectionKind::COMPILED_CLAUSES, body);
+
+    // CONHEADS, first of the *table* sections to be written, because a
+    // `ConHead` refers to names by id and so may still extend the name table.
+    // Nothing it writes extends any other table, so one pass reaches the fixed
+    // point.
     let mut w = Writer::new();
     w.uvar(g.con_heads.items.len() as u64);
     let con_heads = g.con_heads.items.clone();
@@ -632,6 +710,18 @@ pub fn encode_module(
         tables::enc_con_head(&mut w, &ch, |q| qs.intern(q));
     }
     secs.push(SectionKind::ARENA_CON_HEADS, w.into_vec());
+
+    // PATTERN_INFOS, before STRINGS, because a `PatternInfo` is a `PatOrigin`
+    // and a list of as-names and every one of those is a symbol.
+    let mut w = Writer::new();
+    w.uvar(g.pattern_infos.items.len() as u64);
+    let pattern_infos = g.pattern_infos.items.clone();
+    for p in &pattern_infos {
+        let info = t.pattern_info(*p).clone();
+        let syms = &mut g.syms;
+        tables::enc_pattern_info(&mut w, &info, |s| syms.intern(s));
+    }
+    secs.push(SectionKind::ARENA_PATTERN_INFOS, w.into_vec());
 
     // STRINGS: the symbol table, in the container's own offset-array form, so
     // that a lookup is one bounds check and no per-entry length header.
@@ -801,7 +891,17 @@ pub struct Decoded {
     /// not a licence: it means the module was not certified when this image
     /// was written, and a caller that wants a verdict must re-check.
     pub certificate: Option<CertificateRecord>,
+    /// The definitions, **with image-local `CCId`s**.
+    ///
+    /// A `Definition`'s `funCompiled`/`primCompiled` is a position in
+    /// [`Decoded::compiled_clauses`], not a slot in any live `Signature`'s
+    /// `cc` arena.  [`Decoded::install_into`] is what turns one into the
+    /// other, and it is the only sound way to get these definitions into a
+    /// `TCState`: pushing them straight through `add_definition` would leave
+    /// every function pointing at whatever tree already occupied that slot.
     pub defs: Vec<Definition>,
+    /// The compiled case trees, in image order.
+    pub compiled_clauses: Vec<CompiledClauses>,
     /// The shared region, then one per definition, in image coordinates.
     pub shared: Region,
     pub regions: Vec<Region>,
@@ -818,6 +918,47 @@ impl Decoded {
     /// phase-2 work calls.  The range is the definition's *private* node
     /// range; relocating it also needs the shared region, which is
     /// `regions[0]` of the image.
+    /// Put a decoded image's definitions into a signature, translating the
+    /// image-local `CCId`s as it goes.
+    ///
+    /// This is the *only* sound way to install them, and the reason is the
+    /// note on [`Decoded::defs`]: a definition arrives holding a position in
+    /// [`Decoded::compiled_clauses`], and a position is not a slot.  Pushing
+    /// the definitions straight through `TCState::add_definition` would leave
+    /// every function's `funCompiled` pointing at whatever tree the signature
+    /// already had at that index — a *different* case tree, silently, which is
+    /// a wrong answer at reduction time and therefore a wrong accept.
+    ///
+    /// The trees go in first so that every `CCId` handed out is already live.
+    /// Returns the number of definitions installed.
+    pub fn install_into(self, st: &mut crate::monad::state::TCState) -> usize {
+        use crate::monad::state::CCId;
+        let live: Vec<CCId> = self
+            .compiled_clauses
+            .into_iter()
+            .map(|t| st.add_cc(t))
+            .collect();
+        let remap = |id: &mut Option<CCId>| {
+            if let Some(CCId(i)) = *id {
+                // Out of range cannot happen — `Dec::cc_ref` bounds-checks
+                // against the very list above — but a `None` here would be a
+                // dropped case tree, so this refuses to guess.
+                *id = live.get(i as usize).copied();
+            }
+        };
+        let n = self.defs.len();
+        for mut d in self.defs {
+            match &mut d.the_def {
+                Defn::Function(f) => remap(&mut f.compiled),
+                Defn::Primitive(p) => remap(&mut p.compiled),
+                _ => {}
+            }
+            st.add_definition(d);
+        }
+        n
+    }
+
+    /// The `DefSlot::Undecoded` records §1.10 wants a `Signature` to hold.
     #[must_use]
     pub fn undecoded_slots(&self, module: ModuleId) -> Vec<crate::monad::state::DefSlot> {
         self.regions
@@ -920,6 +1061,23 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
                 .ok_or(Error::BadIndex { what: "qname", i })
         })?;
         con_heads.push(t.intern_con_head(c));
+    }
+    r.finish()?;
+
+    // `PatternInfo` is re-interned through `Terms::intern_pattern_info`, which
+    // is what makes a pattern decoded into the arena it came from carry the
+    // *same* `PatternInfoId`s rather than merely equal ones.
+    let mut r = sec(SectionKind::ARENA_PATTERN_INFOS)?;
+    let n = r.seq_len()?;
+    let mut pattern_infos: Vec<crate::syntax_internal::PatternInfoId> = Vec::new();
+    pattern_infos.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
+    for _ in 0..n {
+        let p = tables::dec_pattern_info(&mut r, |i| {
+            syms.get(i as usize)
+                .copied()
+                .ok_or(Error::BadIndex { what: "symbol", i })
+        })?;
+        pattern_infos.push(t.intern_pattern_info(p));
     }
     r.finish()?;
 
@@ -1050,13 +1208,26 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     }
     r.finish()?;
     let blob = img.require(SectionKind::DEFINITION_BLOB)?;
+
+    // The case trees, before the definitions, because a definition's payload
+    // refers to one by position and the position has to be bounds-checkable
+    // when it is read.
+    let cc_body = img.require(SectionKind::COMPILED_CLAUSES)?;
+    let n_ccs = {
+        let mut r = Reader::new(cc_body, "COMPILED_CLAUSES");
+        r.seq_len()?
+    };
     let dec = defs::Dec {
         nodes: &nodes,
         doms: &doms,
         qnames: &qnames,
         con_heads: &con_heads,
         syms: &syms,
+        lits: &lits,
+        pattern_infos: &pattern_infos,
+        n_ccs,
     };
+    let compiled_clauses = trees::dec_cc_section(&dec, cc_body)?;
     let mut out = Vec::new();
     out.try_reserve(n).map_err(|_| Error::OutOfMemory)?;
     for (off, len) in index {
@@ -1080,6 +1251,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
         imported_modules: provenance.imported_modules,
         certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
         defs: out,
+        compiled_clauses,
         shared: *shared,
         regions: regions.to_vec(),
         nodes,
