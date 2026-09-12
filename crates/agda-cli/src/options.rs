@@ -1327,10 +1327,13 @@ const PRINTING_PRAGMAS: &[&str] = &[
 /// and it is not decoration: adding a row here is adopting a behaviour, and
 /// `every_honoured_pragma_cites_upstream` refuses a row without one.
 ///
-/// # Three of these are leniencies, and that is the exception the rule allows
+/// # Four of these are leniencies, and that is the exception the rule allows
 ///
 /// `--allow-unsolved-metas`, `--type-in-type` and `--omega-in-omega` are in
-/// `unsafePragmaOptions` (`Options/Base.hs:848`): they make `agda` accept
+/// `unsafePragmaOptions` (`Options/Base.hs:848`); `--guardedness` is not
+/// unsafe upstream, but it is the one input to the termination criterion that
+/// licenses *acceptance*, so it belongs in the same paragraph. They make
+/// `agda` accept
 /// programs it otherwise rejects, so obeying one means this build accepts
 /// programs it used to reject. That is correct *only* where it matches
 /// upstream exactly, so:
@@ -1345,12 +1348,65 @@ const PRINTING_PRAGMAS: &[&str] = &[
 ///   steps with the line numbers;
 /// * `--safe` still refuses both, and that is a separate mechanism
 ///   (`crate::pragma`'s step 3, `unsafe_pragma_options`), unaffected by this
-///   table.
+///   table;
+/// * `--guardedness` changes nothing when the flag is absent either —
+///   `TerminationPolicy::use_guardedness` is `false` by default and
+///   `terminates_filter` then refuses to read the (0,0) corner at all — and
+///   what it switches on is checked case by case against the reference binary
+///   by `scripts/guardedness-oracle.sh`, six of whose nine rows are
+///   non-productive corecursive definitions that must stay rejected.
 ///
 /// The four leniencies that are **not** here are `--no-positivity-check`,
 /// `--no-termination-check`, `--allow-incomplete-matches` and
 /// `--cumulativity`; see [`PRAGMA_REFUSED_BECAUSE`] for the first two.
 const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
+    // **2026-09-12: `--guardedness` leaves the gate.**
+    //
+    // This is the fourth leniency in this table and the one that needs the
+    // most care, because unlike the three above it is read by the
+    // *termination* checker: with it on, a decrease in the (0,0) corner of an
+    // idempotent call matrix is evidence of termination all by itself, where
+    // otherwise `terminationCounterexample` splits that corner off the
+    // diagonal and ignores it.  Granting it where upstream does not accepts a
+    // non-productive corecursive definition.
+    //
+    // The reason it was refused was never that the flag was unread: it
+    // reaches `TerminationPolicy::use_guardedness` through
+    // `rules::decl`'s `TerminationPolicy::from_options(policy, pragma_options)`
+    // and thence `terminates_filter`'s `use_guardedness` argument.  What was
+    // missing was `terSetTarget`, which three sites in `TermCheck.hs` read
+    // when they compute that corner.  All three now agree with upstream:
+    // `termination::term_check::term_function` is `termFunction`
+    // (`TermCheck.hs:391-400`) and `term_mutual` is `termMutual`'s
+    // `existsM allNames (usesCopatterns q or2M isRecord q)` dispatch
+    // (`TermCheck.hs:233`).  Its doc comment states the direction of every
+    // remaining gap, and they all *withhold* guardedness rather than grant it.
+    //
+    // `scripts/guardedness-oracle.sh` is the standing check, and it is built
+    // the opposite way round from `scripts/term-mask-oracle.sh` for exactly
+    // this reason: six of its nine cases are non-productive corecursive
+    // definitions that must stay rejected with the flag ON, and one of them
+    // (`RejBottomFromInductiveGuard`) ends in a closed term of every type if
+    // the grant is made wrongly.
+    (
+        "guardedness",
+        true,
+        "optGuardedness is read by Termination/TermCheck.hs:255 and :1181 \
+         only: terminatesFilter takes it as its first argument, and with it \
+         set a decrease in the guardedness column alone proves termination. \
+         termination::term_check::run_termination_check passes \
+         TerminationPolicy::use_guardedness to terminates_filter for the same \
+         effect. The column itself is computed relative to terSetTarget \
+         (TermCheck.hs:391-400), and term_check::term_function ports that \
+         together with termMutual's dispatch (TermCheck.hs:233), so all three \
+         target-reading sites -- the record-call arm (:956), the coinductive \
+         constructor's targetElem (:1181) and termRecTel's extraction (:491) \
+         -- now agree with upstream. Everything still missing withholds \
+         guardedness rather than granting it: terGetSharp is always None \
+         (Rules/Builtin/Coinduction.hs is refused outright), etaExpandClause \
+         is not ported, and type_ends_in_def answers TargetOther on every \
+         shape it cannot reduce. scripts/guardedness-oracle.sh is the check",
+    ),
     (
         "allow-unsolved-metas",
         true,
@@ -1461,17 +1517,6 @@ const PRAGMA_REFUSED_BECAUSE: &[(&str, bool, &str)] = &[
          ported: nothing binds SIZEUNIV, so SizeUniv is uninhabited, \
          Polarity.hs:286's size-index inference does not run, and the SIZELT \
          bounds Termination/TermCheck.hs's compareVarVar reads do not exist",
-    ),
-    (
-        "guardedness",
-        true,
-        "--guardedness is read only by Termination/TermCheck.hs:255, where it \
-         lets the guardedness column alone prove termination. That column is \
-         computed relative to terSetTarget (TermCheck.hs:391-400), which is \
-         not ported -- this port checks every definition with TargetOther, so \
-         calls to a record type always count as guarding (TermCheck.hs:956), \
-         targetElem is never true (TermCheck.hs:1181), and no record's field \
-         telescope is extracted at all (TermCheck.hs:491)",
     ),
     (
         "cumulativity",

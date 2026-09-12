@@ -237,6 +237,19 @@ pub enum DefnPatch {
     DataMutual(Option<Box<[QNameId]>>),
     /// `recMutual`.
     RecMutual(Option<Box<[QNameId]>>),
+    /// `recTerminates`, written by `setTerminates` for a `Record`.
+    ///
+    /// The `Defn::Function` half of `setTerminates` has had a variant here
+    /// since this enum existed; this one was missing, so `RecordData::
+    /// terminates` stayed `None` forever while `agda-cli`'s post-pass audit
+    /// (`typecheck::audit`'s `termination_ran`, which reads
+    /// `r.terminates != Some(true)`) refused every signature containing a
+    /// record.  A reader with no writer.  The writer is
+    /// `termination::term_check::set_terminates`, and it can only write
+    /// `Some(true)` where `termFunction` concluded `Terminates` for that
+    /// record — which before `term_function` existed it never did, because
+    /// `termRecTel` never ran.
+    RecTerminates(Option<bool>),
     /// `recEtaEquality'`.  `unguardedRecord` switches eta off once the
     /// positivity checker has found the record unguardedly recursive.
     RecEta(EtaEquality),
@@ -2505,6 +2518,9 @@ impl TCState {
                 DefnPatch::DataMutual(dt.mutual.clone())
             }
             (DefnPatch::RecMutual(_), Defn::Record(r)) => DefnPatch::RecMutual(r.mutual.clone()),
+            (DefnPatch::RecTerminates(_), Defn::Record(r)) => {
+                DefnPatch::RecTerminates(r.terminates)
+            }
             (DefnPatch::RecEta(_), Defn::Record(r)) => DefnPatch::RecEta(r.eta_equality),
             (DefnPatch::RecComp(_), Defn::Record(r)) => DefnPatch::RecComp(r.comp),
             (DefnPatch::DefBlocked(_), _) => DefnPatch::DefBlocked(def.blocked.clone()),
@@ -2532,6 +2548,7 @@ impl TCState {
             (DefnPatch::DataCons(v), Defn::Datatype(dt)) => dt.cons = v,
             (DefnPatch::DataMutual(v), Defn::Datatype(dt)) => dt.mutual = v,
             (DefnPatch::RecMutual(v), Defn::Record(r)) => r.mutual = v,
+            (DefnPatch::RecTerminates(v), Defn::Record(r)) => r.terminates = v,
             (DefnPatch::RecEta(v), Defn::Record(r)) => r.eta_equality = v,
             (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,
             (DefnPatch::DefBlocked(v), _) => def.blocked = v,

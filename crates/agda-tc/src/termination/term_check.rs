@@ -1050,12 +1050,30 @@ fn set_terminates(tc: &mut Tc<'_>, q: QNameId, b: Option<bool>) {
     let Some(def) = tc.st.definition(did) else {
         return;
     };
-    // `recTerminates` has no `DefnPatch` variant in this port (`monad/state.rs`
-    // is not this module's file).  `RecordData::terminates` therefore stays
-    // `None`, which reads as "not checked" — the conservative value — and
-    // nothing consumes it yet.
-    if matches!(def.the_def, Defn::Function(_)) {
-        tc.st.patch_defn(did, DefnPatch::FunTerminates(b));
+    // ```haskell
+    // setTerminates q b = modifySignature $ updateDefinition q $ updateTheDef $ \case
+    //   y@Function{} -> y { funTerminates = b }
+    //   y@Record{}   -> y { recTerminates = b }
+    //   y -> y
+    // ```
+    //
+    // The `Record` arm is new.  It was written as "nothing consumes it yet",
+    // and that was wrong: `agda-cli`'s post-pass audit (`typecheck::audit`'s
+    // `termination_ran`) reads `r.terminates != Some(true)` and defers to
+    // `acyclic` when it is not, so a `None` that could never become
+    // `Some(true)` meant every recursive record in the signature was refused.
+    //
+    // It is only reachable at all because [`term_function`] exists: under
+    // `termMutual'` the target is `TargetOther`, `term_def` skips every record
+    // before it can conclude anything, and the value written here would be a
+    // verdict about a definition whose calls were never extracted.  Now it is
+    // written exactly where upstream writes it — after
+    // `runTerminationCheck (Just name)` over a graph that includes
+    // `termRecTel`'s own calls.
+    match def.the_def {
+        Defn::Function(_) => tc.st.patch_defn(did, DefnPatch::FunTerminates(b)),
+        Defn::Record(_) => tc.st.patch_defn(did, DefnPatch::RecTerminates(b)),
+        _ => {}
     }
 }
 
@@ -1871,6 +1889,23 @@ fn extract_sort(
     raise: u32,
     stack: &mut Vec<Item>,
 ) {
+    // "Instantiate top-level MetaVar", for sorts.
+    //
+    // Upstream's `ExtractCalls Term` opens with `instantiate t`; its
+    // `ExtractCalls Sort` does not, because upstream's `MetaS` arm is
+    // `return empty` and a solved meta and an unsolved one are both dropped.
+    // This port records the unsolved case instead (rule 2), so it has to be
+    // able to tell the two apart — and every sort in a stored telescope is a
+    // `MetaS` link that the *solver* has long since filled in.  Without this
+    // line [`term_rec_tel`] gave `[UnsolvedMeta]` on every record it looked
+    // at, including `record Prod (A B : Set)` with no recursion in it at all,
+    // which is why the call that reached it used to be a
+    // [`TerM::probe`](super::monad::TerM::probe).
+    //
+    // The direction: following a solved link can only *add* calls (the sort's
+    // levels are then extracted rather than abandoned), and a genuinely
+    // unsolved meta still reaches the give-up below.
+    let s = crate::reduce::instantiate_sort(m.tc, s).unwrap_or(s);
     let tier = Tier::of(s.raw());
     match m.tc.st.terms.sort(s) {
         Sort::Inf(..)

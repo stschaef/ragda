@@ -2094,9 +2094,41 @@ mod audit {
                         return None;
                     }
                 }
+                // # Why a record's footprint is `is_some`, not `Some(true)`
+                //
+                // `termFunction` (`TermCheck.hs:430-447`) writes
+                // `setTerminates name (Just False)` for a failing record and
+                // then **discards the error**:
+                //
+                // ```haskell
+                // case theDef def of
+                //   -- Records need not terminate, so we just put the error
+                //   -- on the debug log.
+                //   Record{} -> do reportSDoc "term.warn.no" 10 …; mempty
+                //   _        -> return $ singleton err
+                // ```
+                //
+                // So `Just False` on a record is not "the pass ran and said
+                // no, and that should have been an error" — the reading that
+                // justifies the `Function` arm above.  It is upstream's own
+                // exemption, and the reason for it is that a record type is
+                // not a function: a bad recursion through one is refused by
+                // `checkPositivity_`, which this build runs and audits
+                // separately.  What this route needs from a record is the
+                // *footprint* — that `termMutual` reached it at all — and
+                // `Some(_)` is exactly that.
+                //
+                // This only became reachable with
+                // `termination::term_check::term_function`: under
+                // `termMutual'` the target is `TargetOther`, `termDef` skips
+                // every record before concluding anything, and
+                // `RecordData::terminates` had no writer at all.  Demanding
+                // `Some(true)` of a field nothing could write is why
+                // `scripts/term-mask-oracle.sh`'s `AccRecordTelCycle` was an
+                // over-rejection.
                 Defn::Record(r) => {
                     relevant += 1;
-                    if r.terminates != Some(true) {
+                    if r.terminates.is_none() {
                         return None;
                     }
                 }
