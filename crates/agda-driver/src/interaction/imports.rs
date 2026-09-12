@@ -184,24 +184,54 @@ pub struct Written {
     pub full_hash: Hash,
 }
 
-/// `writeInterface`: encode the signature and put it at `path`, atomically.
+/// Everything `writeInterface` needs that is not the file system.
 ///
-/// `imported` is `iImportedModules`' hashes, in `Set.toAscList` order — the
-/// order matters, because [`hash::full_hash`] is an ordered fold, which is
-/// what makes a permuted import list a different cone.
-pub fn write_interface(
-    path: &Path,
-    st: &TCState,
-    module: &ModuleName,
-    source: &str,
-    imported: &[Hash],
-) -> Result<Written> {
-    let source_hash = hash::hash_text(source);
-    let full_hash = hash::full_hash(source_hash, imported.iter().copied());
+/// A struct rather than seven positional parameters, and the fields are
+/// deliberately all required: an interface is only as trustworthy as the facts
+/// recorded beside it, and a defaulted `options_hash` or a defaulted
+/// `certificate` is exactly the wrong default.
+pub struct Writing<'a> {
+    pub module: &'a ModuleName,
+    /// The module's own source text, hashed into `iSourceHash`.
+    pub source: &'a str,
+    /// `iImportedModules`: the dotted name and source hash of every module in
+    /// the resolved cone, in resolution order.  The order matters, because
+    /// [`hash::full_hash`] is an ordered fold, which is what makes a permuted
+    /// import list a different cone.
+    pub imported: &'a [(String, Hash)],
+    /// A fingerprint of the option set, the dialect and the binary; see
+    /// [`agda_tc::serialise::Provenance`].
+    pub options_hash: u64,
+    /// The audit rows the caller's certificate carries.
+    ///
+    /// `None` is allowed and writes an image that records "not certified".
+    /// Nothing here checks it, because nothing here is entitled to an opinion
+    /// about what a certificate is; what matters is that the reader cannot
+    /// turn a `None` into an accept.
+    pub certificate: Option<&'a [String]>,
+    /// The definitions to write.
+    ///
+    /// Given explicitly rather than taken from `st.definitions()` because a
+    /// `TCState` that checked a cone holds the *cone's* definitions too, and
+    /// an interface for module `M` that silently contained `M`'s imports would
+    /// be both larger than it claims and wrong about whose certificate covers
+    /// it.
+    pub defs: &'a [&'a agda_tc::monad::state::Definition],
+}
+
+/// `writeInterface`: encode the signature and put it at `path`, atomically.
+pub fn write_interface(path: &Path, terms: &Terms, w: &Writing<'_>) -> Result<Written> {
+    let source_hash = hash::hash_text(w.source);
+    let full_hash = hash::full_hash(source_hash, w.imported.iter().map(|(_, h)| *h));
     let prefix = InterfacePrefix::new(source_hash, full_hash);
 
-    let defs: Vec<&agda_tc::monad::state::Definition> = st.definitions().collect();
-    let bytes = serialise::encode_module(&st.terms, module, &prefix, &defs)?;
+    let provenance = serialise::Provenance {
+        options_hash: w.options_hash,
+        imported_modules: w.imported.to_vec(),
+        certificate: w.certificate.map(<[String]>::to_vec),
+    };
+    let defs = w.defs;
+    let bytes = serialise::encode_module(terms, w.module, &prefix, &provenance, defs)?;
 
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {
@@ -242,6 +272,20 @@ pub fn probe(path: &Path) -> io::Result<Option<(Hash, Hash)>> {
     }
 }
 
+/// The staleness probe that reads the `HEADER` and `OPTIONS` sections.
+///
+/// Between [`probe`], which reads sixteen bytes and cannot see the option
+/// fingerprint, and [`read_interface`], which relocates the whole arena.  This
+/// is what decides whether the expensive one is worth doing.
+///
+/// **It does not verify section checksums** — see
+/// [`agda_tc::serialise::Probe`] — so what it returns is fit only for a
+/// conservative *stale / maybe-fresh* answer.  The certificate is not on it.
+pub fn probe_provenance(path: &Path) -> Result<serialise::Probe> {
+    let bytes = std::fs::read(path)?;
+    Ok(serialise::read_probe(&bytes)?)
+}
+
 /// `readInterface`: the whole image, relocated into `t`.
 ///
 /// This is §1.10's phase 1.  Phase 2 — relocate one definition on first demand
@@ -279,6 +323,23 @@ mod tests {
         d
     }
 
+    const CERT: &[String] = &[];
+
+    fn a_writing<'a>(
+        module: &'a ModuleName,
+        source: &'a str,
+        imported: &'a [(String, Hash)],
+    ) -> Writing<'a> {
+        Writing {
+            module,
+            source,
+            imported,
+            options_hash: 0xfeed_c0de,
+            certificate: Some(CERT),
+            defs: &[],
+        }
+    }
+
     #[test]
     fn the_interface_path_separates_format_generations() {
         // Two builds of different format generations must not read each
@@ -303,7 +364,7 @@ mod tests {
         let path = dir.join("M.agdai");
         let st = TCState::new();
         let m = ModuleName::from_list(vec![]);
-        let w = write_interface(&path, &st, &m, "module M where\n", &[]).expect("write");
+        let w = write_interface(&path, &st.terms, &a_writing(&m, "module M where\n", &[])).expect("write");
         assert!(w.bytes > 0);
         assert_eq!(w.definitions, 0);
 
@@ -330,12 +391,12 @@ mod tests {
         let b = dir.join("B.agdai");
         let st = TCState::new();
         let m = ModuleName::from_list(vec![]);
-        let wa = write_interface(&a, &st, &m, "module M where\n", &[7]).unwrap();
-        let wb = write_interface(&b, &st, &m, "module M where\n", &[8]).unwrap();
+        let wa = write_interface(&a, &st.terms, &a_writing(&m, "module M where\n", &[("D".to_owned(), 7)])).unwrap();
+        let wb = write_interface(&b, &st.terms, &a_writing(&m, "module M where\n", &[("D".to_owned(), 8)])).unwrap();
         assert_eq!(wa.source_hash, wb.source_hash, "the source did not change");
         assert_ne!(wa.full_hash, wb.full_hash, "an import change was invisible");
 
-        let wc = write_interface(&b, &st, &m, "module M where -- x\n", &[7]).unwrap();
+        let wc = write_interface(&b, &st.terms, &a_writing(&m, "module M where -- x\n", &[("D".to_owned(), 7)])).unwrap();
         assert_ne!(wa.source_hash, wc.source_hash);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -346,7 +407,7 @@ mod tests {
         let path = dir.join("M.agdai");
         let st = TCState::new();
         let m = ModuleName::from_list(vec![]);
-        let w = write_interface(&path, &st, &m, "module M where\n", &[]).unwrap();
+        let w = write_interface(&path, &st.terms, &a_writing(&m, "module M where\n", &[])).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         for cut in [0, 8, 16, 23, 31, w.bytes / 2, w.bytes - 1] {
             std::fs::write(&path, &bytes[..cut.min(bytes.len())]).unwrap();

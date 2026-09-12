@@ -62,6 +62,8 @@
 mod conformance;
 mod dump;
 mod exit_code;
+#[cfg(all(feature = "typecheck", feature = "warnings"))]
+mod iface;
 #[cfg(feature = "scope")]
 mod imports;
 #[cfg(feature = "interaction")]

@@ -411,6 +411,24 @@ pub fn run(inv: &Invocation) -> Outcome {
     };
     let inv = &inv;
 
+    // ---- a cached interface -----------------------------------------------
+    //
+    // `getStoredInterface`.  The earliest point this can go: it needs the
+    // module name, which takes a parse, and it needs the file's own
+    // `{-# OPTIONS #-}`, which is the stage immediately above — issue #5250 is
+    // exactly the bug of comparing against the options before the file's own
+    // pragmas have been applied.  Everything below it — the scope check, the
+    // whole import cone, the elaborator, the six post-passes — is what a hit
+    // skips, which is the point.
+    //
+    // A dump is never answered from an interface: `--dump-ast` and friends
+    // want *this run's* intermediate output, and an image holds none of it.
+    if inv.ragda.dump.is_none() {
+        if let Some(o) = cached_interface(inv, abs.as_path(), &module, &contents, &tc_options) {
+            return o;
+        }
+    }
+
     // ---- scope-check ------------------------------------------------------
     //
     // `--dump-ast` reports `Stage::ScopeCheck`, because abstract syntax is
@@ -474,7 +492,78 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    typecheck(inv, file, &module, &checked, tc_options)
+    typecheck(
+        inv,
+        file,
+        &module,
+        &checked,
+        tc_options,
+        abs.as_path(),
+        &contents,
+    )
+}
+
+/// `getStoredInterface`: answer for this file out of its `.agdai`, or not.
+///
+/// `Some` means the interface was believed and the run is over; the verdict it
+/// carries is a `Verdict::Checked` built by `crate::typecheck::verdict_from_interface`
+/// out of a certificate the *writing* run issued, never one manufactured here.
+/// `None` means the module is checked, and `-v1` says why.
+#[cfg(all(feature = "typecheck", feature = "warnings"))]
+fn cached_interface(
+    inv: &Invocation,
+    input: &std::path::Path,
+    m: &ParsedModule,
+    source: &str,
+    opts: &TcOptions,
+) -> Option<Outcome> {
+    use crate::typecheck::Verdict;
+    match crate::iface::load(inv, input, &m.name, source, opts) {
+        Err(stale) => {
+            crate::trace(inv, &format!("import.iface: {}", stale.reason()));
+            None
+        }
+        Ok(loaded) => {
+            // The certificate is still the reason for exit 0 and `-v1` still
+            // prints it — but it prints the rows the *original* check recorded,
+            // which is the only honest thing a warm run can show.
+            match loaded.verdict {
+                Verdict::Checked(cert) => {
+                    crate::trace(
+                        inv,
+                        &format!(
+                            "import.iface: loaded {} ({} definition(s), {} bytes)",
+                            crate::iface::show(&crate::iface::path_for(input)),
+                            loaded.definitions,
+                            loaded.bytes
+                        ),
+                    );
+                    for row in cert.rows() {
+                        crate::trace(inv, &format!("post-pass {row} (from the interface)"));
+                    }
+                    Some(Outcome::Ok {
+                        stdout: String::new(),
+                    })
+                }
+                // Unreachable by construction: `iface::load` returns `Stale`
+                // for every path that does not end in a certificate. Written
+                // as an exhaustive match rather than an `unreachable!` so that
+                // a future variant of `Verdict` has to be decided here.
+                Verdict::Error { .. } | Verdict::Unsupported(_) => None,
+            }
+        }
+    }
+}
+
+#[cfg(not(all(feature = "typecheck", feature = "warnings")))]
+fn cached_interface(
+    _inv: &Invocation,
+    _input: &std::path::Path,
+    _m: &ParsedModule,
+    _source: &str,
+    _opts: &TcOptions,
+) -> Option<Outcome> {
+    None
 }
 
 /// The pragma options as `agda-tc` reads them, when there is an `agda-tc`.
@@ -625,9 +714,13 @@ fn typecheck(
     m: &ParsedModule,
     c: &Checked,
     opts: TcOptions,
+    input: &std::path::Path,
+    source: &str,
 ) -> Outcome {
     use crate::typecheck::Verdict;
-    match crate::typecheck::check_cone(&c.imported, &c.info.decls, opts) {
+    let (verdict, cone_state) =
+        crate::typecheck::check_cone_keeping_state(&c.imported, &c.info.decls, opts);
+    match verdict {
         Verdict::Error {
             name,
             message,
@@ -656,6 +749,18 @@ fn typecheck(
                 for row in cert.rows() {
                     crate::trace(inv, &format!("post-pass {row}"));
                 }
+                // `writeInterface`.  **Only here**: this is the one arm in the
+                // program that holds a `Certificate` *and* has been through
+                // `certifiable`, and an interface is an assertion that both
+                // happened.  Writing it from `Verdict::Unsupported` — or from
+                // `Verdict::Checked` before `certifiable` — would be the wrong
+                // accept with a cache in front of it that
+                // `crate::typecheck::check_cone` warns about, and it would be
+                // read back next run as evidence.
+                //
+                // A failure to write is not a failure to check.  The module
+                // checked; the cache is an optimisation.
+                write_interface(inv, input, source, m, c, &opts, &cone_state, cert.rows());
                 Outcome::Ok {
                     stdout: String::new(),
                 }
@@ -665,6 +770,66 @@ fn typecheck(
     }
 }
 
+/// `writeInterface`, with the certificate that licenses it.
+///
+/// Split out only so that the arm above reads as one thought; it has no other
+/// caller and must not acquire one. `certificate_rows` is borrowed out of a
+/// live `Certificate`, which is the structural half of "an interface cannot be
+/// written for a module that did not certify": there is no way to obtain those
+/// rows without one.
+#[cfg(all(feature = "typecheck", feature = "warnings"))]
+#[allow(clippy::too_many_arguments)]
+fn write_interface(
+    inv: &Invocation,
+    input: &std::path::Path,
+    source: &str,
+    m: &ParsedModule,
+    c: &Checked,
+    opts: &TcOptions,
+    cone_state: &crate::typecheck::ConeState,
+    certificate_rows: &[String],
+) {
+    let module = &c.info.scope.current;
+    let cone = crate::iface::cone_of(&c.imported);
+    match crate::iface::write(
+        inv,
+        input,
+        source,
+        module,
+        &cone,
+        opts,
+        cone_state,
+        certificate_rows,
+    ) {
+        Ok(w) => crate::trace(
+            inv,
+            &format!(
+                "import.iface: wrote {} ({} definition(s), {} bytes, {} cone module(s))",
+                crate::iface::show(&crate::iface::path_for(input)),
+                w.definitions,
+                w.bytes,
+                cone.len()
+            ),
+        ),
+        Err(why) => crate::trace(inv, &format!("import.iface: not written: {why}")),
+    }
+    let _ = m;
+}
+
+#[cfg(not(all(feature = "typecheck", feature = "warnings")))]
+#[allow(clippy::too_many_arguments)]
+fn write_interface(
+    _inv: &Invocation,
+    _input: &std::path::Path,
+    _source: &str,
+    _m: &ParsedModule,
+    _c: &Checked,
+    _opts: &TcOptions,
+    _cone_state: &crate::typecheck::ConeState,
+    _certificate_rows: &[String],
+) {
+}
+
 #[cfg(all(feature = "scope", not(feature = "typecheck")))]
 fn typecheck(
     _inv: &Invocation,
@@ -672,6 +837,8 @@ fn typecheck(
     _m: &ParsedModule,
     _c: &Checked,
     _opts: TcOptions,
+    _input: &std::path::Path,
+    _source: &str,
 ) -> Outcome {
     Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
 }
@@ -683,6 +850,8 @@ fn typecheck(
     _m: &ParsedModule,
     c: &NoChecked,
     _opts: TcOptions,
+    _input: &std::path::Path,
+    _source: &str,
 ) -> Outcome {
     match *c {}
 }

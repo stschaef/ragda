@@ -1,0 +1,528 @@
+//! `Agda.Interaction.Imports.getStoredInterface`: the decision to use a
+//! cached `.agdai`, and the decision to write one.
+//!
+//! The container and the payload are `agda_tc::serialise`; the file I/O is
+//! `agda_driver::interaction::imports`; the staleness *rule* is
+//! `agda_driver::interaction::serialise::invalidation`.  What was missing, and
+//! is here, is the binary's own decision: when may this run believe a file on
+//! disk instead of checking the module, and what does it write when it does
+//! check one.
+//!
+//! # The rule, in one place
+//!
+//! An interface for the file at `p` may be used iff **all** of:
+//!
+//! 1. neither `--ignore-interfaces` nor `--ignore-all-interfaces` is in force
+//!    (see [`Policy`], and note the deviation there about writing);
+//! 2. the file exists, and its 24-byte prefix carries this build's
+//!    `FORMAT_ID`;
+//! 3. its `HEADER` section carries this build's `SHAPE_HASH`;
+//! 4. `prefix.source_hash == hash_text(the current text of p)`;
+//! 5. its recorded option fingerprint equals [`fingerprint`] of the options
+//!    this run is using;
+//! 6. every module in the recorded cone still resolves, **by name, on the
+//!    include path in force now**, to a file whose text hashes to the recorded
+//!    hash;
+//! 7. every section body hashes to what the header's checksum table says;
+//! 8. it records a certificate.
+//!
+//! 1-6 are this module.  7 is `serialise::decode_module`, which is also what
+//! mints the `CertificateRecord` that 8 is about; the ordering is deliberate,
+//! because 7 is the expensive one and 1-6 are what makes it worth doing.
+//!
+//! Every one of them is *conservative*: when in doubt, re-type-check.  A wrong
+//! "fresh" is a wrong answer and this project's one unacceptable outcome; a
+//! wrong "stale" is only slow.
+//!
+//! # What is checked, and what is assumed
+//!
+//! Checked, on every load: the format id, the shape hash, every section
+//! checksum, every tag byte, every index, every varint width, the source hash,
+//! the option fingerprint, and the source hash of every module in the recorded
+//! cone.  `decode_module` does the last four of those over plain `u32`/`u8`
+//! records — there is no `bytemuck::Pod` and no `transmute` anywhere in the
+//! path, which is what makes it safe to hand a corrupt file to a crate that
+//! declares `#![forbid(unsafe_code)]`.
+//!
+//! Assumed, and stated here because an unstated assumption is the bug:
+//!
+//! * **The cache directory is not hostile.** Anyone who can write it can forge
+//!   an interface, certificate and all. That is upstream's trust model too —
+//!   an `.agdai` is a cache, not a signed artefact.
+//! * **The option fingerprint is complete.** It is a hash of the `Debug` of
+//!   the whole `PragmaOptions` record plus the whole command line's long
+//!   option words; see [`fingerprint`] for why that is the *automatically*
+//!   complete choice and a hand-kept list of "options that matter" is not.
+//! * **A hash collision does not happen.** Two different source texts, or two
+//!   different option sets, that collide in 64 bits would be accepted. Both
+//!   hashes are `agda_utils::hash`, which has real avalanche; upstream takes
+//!   the same risk with a weaker hash.
+//!
+//! # Deviations from the Haskell original
+//!
+//! * **`--ignore-interfaces` suppresses writing too.** Upstream re-checks and
+//!   still writes. We do not, because `scripts/score.sh` passes the flag on
+//!   all 3852 corpus cases and writing there would put a `_build` tree inside
+//!   the reference checkout on every scored sweep. The direction is the safe
+//!   one: fewer interfaces is more re-checking.
+//! * **The recorded cone is the whole transitive closure**, in resolution
+//!   order, with each module's *source* hash — not the direct imports with
+//!   their *full* hashes. Upstream's shape lets it check freshness from
+//!   16-byte reads of the imports' own interfaces; ours has no interface for
+//!   an imported module to read (the cone is still re-elaborated, see
+//!   `crate::typecheck::check_cone`), so it hashes their sources directly.
+//!   Both have the property that matters — the check fails iff anything in the
+//!   cone changed — and ours needs no interface to exist for any module but
+//!   this one.
+//! * **Only a *certified* module gets an interface.** Upstream writes one
+//!   whenever the check succeeded. Here `Verdict::Checked` is strictly
+//!   stronger than "nothing objected", and writing on anything weaker is the
+//!   wrong accept with a cache in front of it that
+//!   `crate::typecheck::check_cone` warns about.
+
+#![cfg(all(feature = "typecheck", feature = "warnings"))]
+
+use std::path::{Path, PathBuf};
+
+use agda_driver::interaction::imports as driver;
+use agda_tc::serialise::hash::{hash_text, Hash};
+use agda_utils::AbsolutePath;
+
+use crate::options::Invocation;
+use crate::typecheck::ConeState;
+
+/// `ignoreInterfaces` / `ignoreAllInterfaces` / `writeInterfaces`, read off
+/// the command line.
+///
+/// Mirrors `agda_driver::interaction::serialise::invalidation::InterfacePolicy`;
+/// kept as its own type here because that one is a pure policy record with no
+/// idea where a command line is, and this one is the reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Policy {
+    pub ignore_interfaces: bool,
+    pub ignore_all_interfaces: bool,
+    pub write_interfaces: bool,
+}
+
+impl Policy {
+    /// Read the three flags out of the invocation's long option words.
+    ///
+    /// `crate::options` resolves all three to `Effect::Vacuous`, which was
+    /// exactly right while no interface was ever read or written and is now
+    /// exactly wrong; the words themselves are kept verbatim in
+    /// `RagdaOptions::option_words`, so this reads them from there rather than
+    /// making `crate::options` — which another concern owns — grow a field.
+    #[must_use]
+    pub fn read(inv: &Invocation) -> Policy {
+        let has = |w: &str| inv.ragda.option_words.iter().any(|o| o == w);
+        Policy {
+            ignore_interfaces: has("--ignore-interfaces"),
+            ignore_all_interfaces: has("--ignore-all-interfaces"),
+            write_interfaces: !has("--no-write-interfaces"),
+        }
+    }
+
+    /// May this run *read* an interface?
+    #[must_use]
+    pub fn reads(self) -> bool {
+        !self.ignore_interfaces && !self.ignore_all_interfaces
+    }
+
+    /// May this run *write* one?  See the deviation note in the module
+    /// documentation for why `--ignore-interfaces` is on this side too.
+    #[must_use]
+    pub fn writes(self) -> bool {
+        self.write_interfaces && self.reads()
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The option fingerprint                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// A 64-bit fingerprint of everything outside the byte format that an
+/// interface's validity depends on: the options, the dialect, the binary.
+///
+/// # Why the `Debug` of the record and not a field list
+///
+/// `recheckBecausePragmaOptionsChanged` is `blankOut used /= blankOut current`
+/// — *structural equality of the whole record* with a short list of
+/// display-only fields blanked — and the invalidation module explains at
+/// length why that is the right way round: a new option is invalidating by
+/// default and only becomes non-invalidating when someone deliberately blanks
+/// it. Getting it backwards is upstream issue #2487.
+///
+/// A hand-written `h = mix(h, opts.safe); h = mix(h, opts.without_k); …` would
+/// get it backwards, because a field added to `PragmaOptions` and forgotten
+/// here is silently non-invalidating. Hashing the derived `Debug` cannot be
+/// forgotten: the derive prints every field, so adding one changes the string
+/// and therefore the fingerprint, with no maintenance and no possibility of an
+/// omission. It costs one formatting pass per run, on a struct of scalars.
+///
+/// The dialect and the binary's own version go in the same hash because they
+/// answer the same question — "would this build have checked the module the
+/// same way?" — and separating them would only mean two comparisons.
+///
+/// The command line's long option words are folded in verbatim as well. They
+/// are a *superset* of what matters (they include `--include-path`, which
+/// cannot change what a module means given that the cone is checked by name
+/// and hash anyway), so this over-invalidates rather than under-invalidates,
+/// which is the direction the whole module leans.
+#[must_use]
+pub fn fingerprint(inv: &Invocation, opts: &crate::pipeline::TcOptions) -> u64 {
+    use agda_utils::hash::{combine_word, hash_text as h};
+    // Not `blank_out`'d: `agda_tc::monad::PragmaOptions` is already the
+    // *projection* of the driver's record onto the fields the type checker
+    // reads, so the display-only fields upstream blanks are not in it. Blanking
+    // again would be a no-op with a maintenance burden.
+    let mut acc = h(&format!("{opts:?}"));
+    acc = combine_word(acc, h(&format!("{:?}", agda_tc::dialect::DialectPolicy::agda())));
+    acc = combine_word(acc, h(concat!("ragda ", env!("CARGO_PKG_VERSION"))));
+    for w in &inv.ragda.option_words {
+        acc = combine_word(acc, h(w));
+    }
+    acc
+}
+
+/* -------------------------------------------------------------------------- */
+/* Where the cache lives                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// The directory this run keeps interfaces in, or `None` if it has none.
+///
+/// `$RAGDA_IFACE_DIR` if set, else `_build` beside the source file. Upstream
+/// picks the project root's `_build/<version>/agda`; we have no library reader
+/// and therefore no project root, so the source's own directory is the closest
+/// honest equivalent, and the environment variable exists so a benchmark can
+/// keep the cache off a read-only or shared tree.
+///
+/// The `<version>` component is [`driver::interface_path`]'s job and is the
+/// container's `FORMAT_ID`, so a format bump moves the whole directory instead
+/// of leaving a generation of files to be individually rejected.
+#[must_use]
+pub fn cache_root(source: &Path) -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("RAGDA_IFACE_DIR") {
+        return Some(PathBuf::from(d));
+    }
+    Some(source.parent()?.join("_build"))
+}
+
+/// Where the interface for `source` lives.
+#[must_use]
+pub fn path_for(source: &Path) -> PathBuf {
+    driver::interface_path(cache_root(source).as_deref(), source)
+}
+
+/* -------------------------------------------------------------------------- */
+/* The cone                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/// `iImportedModules` as this build records it: the whole resolved cone, in
+/// resolution order, with each module's own source hash.
+#[must_use]
+pub fn cone_of(imported: &[crate::imports::Imported]) -> Vec<(String, Hash)> {
+    imported
+        .iter()
+        .map(|m| (m.name.clone(), m.source_hash))
+        .collect()
+}
+
+/// Does every module in a recorded cone still resolve to a file with that
+/// text?
+///
+/// Resolution is **by name**, through a [`crate::imports::FileImports`] built
+/// from the include path in force now. Checking the recorded *path* instead
+/// would be the one wrong answer available here: a changed `-i` order makes
+/// the same name resolve to a different file, and a path-keyed check would
+/// hash the old file, find it unchanged, and accept a module that was checked
+/// against different code.
+fn cone_is_current(
+    inv: &Invocation,
+    input: &Path,
+    module_name: &agda_syntax::concrete::name::QName,
+    recorded: &[(String, Hash)],
+) -> Result<(), String> {
+    let resolver = crate::imports::FileImports::new(&inv.agda.include_paths, input, module_name);
+    for (name, want) in recorded {
+        let Some(p) = resolver.locate_dotted(name) else {
+            return Err(format!("{name} is no longer on the include path"));
+        };
+        let Ok(bytes) = std::fs::read(&p) else {
+            return Err(format!("{name} ({}) could not be read", p.display()));
+        };
+        let Some(text) = agda_utils::utf8::decode_text(&bytes) else {
+            return Err(format!("{name} ({}) is not UTF-8", p.display()));
+        };
+        if hash_text(&text) != *want {
+            return Err(format!("{name} has changed"));
+        }
+    }
+    Ok(())
+}
+
+/* -------------------------------------------------------------------------- */
+/* Loading                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// Why a cached interface was not used, for `-v import.iface:5`.
+///
+/// Every variant is a *refusal to believe*, and the run continues by checking
+/// the module. There is deliberately no variant meaning "use it anyway".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stale {
+    /// `--ignore-interfaces` or `--ignore-all-interfaces`.
+    Ignored,
+    /// No such file.
+    Absent,
+    /// The file could not be read, parsed as an image, or is not ours.
+    Unusable(String),
+    /// The module's own source changed.
+    SourceChanged,
+    /// The options, the dialect or the binary changed.
+    OptionsChanged,
+    /// Something in the dependency cone changed.
+    ConeChanged(String),
+    /// The image is well-formed, current, and records no certificate. Loading
+    /// it would be an accept nobody ever issued.
+    NotCertified,
+}
+
+impl Stale {
+    #[must_use]
+    pub fn reason(&self) -> String {
+        match self {
+            Stale::Ignored => "interfaces are being ignored".to_owned(),
+            Stale::Absent => "no interface file".to_owned(),
+            Stale::Unusable(w) => format!("the interface could not be used: {w}"),
+            Stale::SourceChanged => "the source has changed".to_owned(),
+            Stale::OptionsChanged => {
+                "the options, the dialect or the binary have changed".to_owned()
+            }
+            Stale::ConeChanged(w) => format!("the dependency cone has changed: {w}"),
+            Stale::NotCertified => {
+                "the interface records no certificate, so the module it \
+                 describes was never accepted"
+                    .to_owned()
+            }
+        }
+    }
+}
+
+/// What a successful load produced.
+pub struct Loaded {
+    /// The verdict the image licenses. Always [`crate::typecheck::Verdict::Checked`]
+    /// — a load that could not license one is a [`Stale`] instead.
+    pub verdict: crate::typecheck::Verdict,
+    /// Definitions relocated into the arena, for `-v1`.
+    pub definitions: usize,
+    /// The image's size on disk, for the benchmark.
+    pub bytes: usize,
+}
+
+/// Try to answer for this file out of its interface.
+///
+/// Returns `Err(Stale)` for every reason not to, which the caller reports and
+/// then ignores by checking the module. The eight conditions in the module
+/// documentation are applied in that order, cheapest first: the expensive one
+/// — `decode_module`, which relocates the whole arena and checks every
+/// checksum — runs only after the six cheap ones have passed.
+pub fn load(
+    inv: &Invocation,
+    input: &Path,
+    module_name: &agda_syntax::concrete::name::QName,
+    source: &str,
+    opts: &crate::pipeline::TcOptions,
+) -> Result<Loaded, Stale> {
+    if !Policy::read(inv).reads() {
+        return Err(Stale::Ignored);
+    }
+    let path = path_for(input);
+    if !path.is_file() {
+        return Err(Stale::Absent);
+    }
+    let bytes = std::fs::read(&path).map_err(|e| Stale::Unusable(e.to_string()))?;
+
+    // 2, 3, 5, 6: the cheap half, off the prefix and two small sections. No
+    // checksum is verified here, which is why nothing believed on the strength
+    // of it can be an *accept* — every one of these can only make the answer
+    // "stale".
+    let probe = agda_tc::serialise::read_probe(&bytes)
+        .map_err(|e| Stale::Unusable(e.to_string()))?;
+    if probe.header.source_hash != hash_text(source) {
+        return Err(Stale::SourceChanged);
+    }
+    if probe.options_hash != fingerprint(inv, opts) {
+        return Err(Stale::OptionsChanged);
+    }
+    cone_is_current(inv, input, module_name, &probe.imported_modules)
+        .map_err(Stale::ConeChanged)?;
+
+    // 7: the whole image, every checksum, every tag, every index. This is also
+    // the only thing in the program that can mint a `CertificateRecord`.
+    let mut terms = agda_tc::syntax_internal::Terms::new();
+    let decoded = agda_tc::serialise::decode_module(&bytes, &mut terms)
+        .map_err(|e| Stale::Unusable(e.to_string()))?;
+
+    // The cheap probe read these from unverified bytes; `decode_module` read
+    // them again from bytes whose checksum has now been checked. Re-asserting
+    // is not paranoia for its own sake: if the two disagree then the header's
+    // checksum table and the section it describes disagree, and the file is
+    // exactly the kind of near-miss a checksum exists to catch.
+    if decoded.header.source_hash != hash_text(source)
+        || decoded.options_hash != fingerprint(inv, opts)
+        || decoded.imported_modules != probe.imported_modules
+    {
+        return Err(Stale::Unusable(
+            "the verified header disagrees with the probe".to_owned(),
+        ));
+    }
+
+    // 8.
+    let Some(rec) = decoded.certificate.as_ref() else {
+        return Err(Stale::NotCertified);
+    };
+    Ok(Loaded {
+        verdict: crate::typecheck::verdict_from_interface(rec),
+        definitions: decoded.defs.len(),
+        bytes: bytes.len(),
+    })
+}
+
+/* -------------------------------------------------------------------------- */
+/* Writing                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// Write the interface for a module that **certified**.
+///
+/// The certificate is not an argument this function can be given without
+/// having one: it is borrowed out of the `Verdict::Checked` the caller is
+/// holding, and there is no other way to reach `Certificate::rows`.
+///
+/// A failure is never fatal and never changes the verdict. The module checked;
+/// the cache is an optimisation, and a full disk or a read-only tree is not a
+/// type error. It is returned so `-v1` can say so.
+pub fn write(
+    inv: &Invocation,
+    input: &Path,
+    source: &str,
+    module: &agda_syntax::abstract_syntax::name::ModuleName,
+    cone: &[(String, Hash)],
+    opts: &crate::pipeline::TcOptions,
+    state: &ConeState,
+    certificate_rows: &[String],
+) -> Result<driver::Written, String> {
+    if !Policy::read(inv).writes() {
+        return Err("not writing interfaces".to_owned());
+    }
+    let path = path_for(input);
+    let defs = state.own_definitions();
+    driver::write_interface(
+        &path,
+        &state.state.terms,
+        &driver::Writing {
+            module,
+            source,
+            imported: cone,
+            options_hash: fingerprint(inv, opts),
+            certificate: Some(certificate_rows),
+            defs: &defs,
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// `AbsolutePath` for a path we already know is one, for diagnostics.
+#[must_use]
+pub fn show(p: &Path) -> String {
+    AbsolutePath::new(p).map_or_else(|_| p.display().to_string(), |a| a.as_str().to_owned())
+}
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn an_invocation(words: &[&str]) -> Invocation {
+        let mut inv = Invocation {
+            agda: Default::default(),
+            ragda: Default::default(),
+        };
+        inv.ragda.option_words = words.iter().map(|s| (*s).to_owned()).collect();
+        inv
+    }
+
+    #[test]
+    fn the_corpus_flag_stops_both_reading_and_writing() {
+        // `scripts/score.sh` passes `--ignore-interfaces` on every one of the
+        // 3852 Succeed/Fail cases. If that did not also stop writing, a scored
+        // sweep would leave a `_build` tree in the reference checkout.
+        let p = Policy::read(&an_invocation(&["--ignore-interfaces"]));
+        assert!(!p.reads());
+        assert!(!p.writes());
+
+        let p = Policy::read(&an_invocation(&["--ignore-all-interfaces"]));
+        assert!(!p.reads());
+        assert!(!p.writes());
+
+        let p = Policy::read(&an_invocation(&["--no-write-interfaces"]));
+        assert!(p.reads(), "--no-write-interfaces does not stop reading");
+        assert!(!p.writes());
+
+        let p = Policy::read(&an_invocation(&[]));
+        assert!(p.reads() && p.writes(), "the default is both");
+    }
+
+    #[test]
+    fn the_fingerprint_separates_option_sets() {
+        let inv = an_invocation(&[]);
+        let base = crate::pipeline::TcOptions::default();
+        let mut other = base.clone();
+        other.prop = !other.prop;
+        assert_ne!(
+            fingerprint(&inv, &base),
+            fingerprint(&inv, &other),
+            "--prop did not change the fingerprint"
+        );
+    }
+
+    #[test]
+    fn the_fingerprint_separates_command_lines() {
+        let base = crate::pipeline::TcOptions::default();
+        assert_ne!(
+            fingerprint(&an_invocation(&[]), &base),
+            fingerprint(&an_invocation(&["--double-check"]), &base),
+        );
+        // Order is part of the command line, so it is part of the fingerprint.
+        assert_ne!(
+            fingerprint(&an_invocation(&["--a", "--b"]), &base),
+            fingerprint(&an_invocation(&["--b", "--a"]), &base),
+        );
+    }
+
+    #[test]
+    fn the_fingerprint_is_deterministic() {
+        // If it were not, every interface would be stale on the next run:
+        // safe, but it would make the whole subsystem useless and the
+        // benchmark meaningless.
+        let inv = an_invocation(&["--safe"]);
+        let o = crate::pipeline::TcOptions::default();
+        assert_eq!(fingerprint(&inv, &o), fingerprint(&inv, &o));
+    }
+
+    #[test]
+    fn the_cache_is_keyed_by_format_generation() {
+        let root = std::env::temp_dir();
+        std::env::set_var("RAGDA_IFACE_DIR", &root);
+        let p = path_for(Path::new("/src/M.agda"));
+        std::env::remove_var("RAGDA_IFACE_DIR");
+        let s = p.to_string_lossy().into_owned();
+        assert!(
+            s.contains(&format!("{:x}", agda_tc::serialise::prefix::FORMAT_ID)),
+            "{s} is not keyed by the format id"
+        );
+        assert!(s.ends_with("M.agdai"));
+    }
+}
