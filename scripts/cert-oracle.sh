@@ -60,6 +60,21 @@
 # accepts that a *too strong* fix to one of the above would start rejecting.
 # `AccOpenSigThenDef` in particular is the ordinary forward-declared datatype,
 # which is what breaks if the data module is moved to the wrong place.
+#
+# # Expected result at this tip
+#
+# Twelve of the thirteen pass.  `AccConeOk` is a RAGDA-FAIL **on purpose** and
+# is the one open obligation: `certifiable_decl`'s `D::Import` arm refuses any
+# file with an import, because `crate::imports::load` does not read an imported
+# module's `{-# OPTIONS #-}`, and `Agda.Primitive` — which is in every file's
+# cone — asks for `--cubical-compatible`, which this build refuses to run
+# under.  Honouring that refusal was built here, measured, and taken back out:
+# it takes the `Succeed` exit-0 row from 144 to 0.  The full argument is at the
+# `D::Import` arm in `crates/agda-cli/src/pipeline.rs`.
+#
+# So this script exits 1 today, and the *shape* of the failure is the
+# measurement: one Acc case, named, with a reason at its arm.  A second
+# RAGDA-FAIL, and in particular any `Rej*` one, is a regression.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/cert-oracle"

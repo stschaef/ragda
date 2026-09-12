@@ -2194,14 +2194,62 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `D::Pragma` arm below is exactly the guard for that, and it is not
         // applied to the cone.
         //
-        // What would discharge it: `crate::imports::Imported` keeps only the
-        // abstract declarations (`decls: Vec<a::Declaration>`), so running
-        // this walk over the cone needs the *concrete* declarations kept
-        // beside them, and `certifiable`'s file-name and
-        // `spanAllowedBeforeModule` checks run per loaded file.
+        // # Built, measured, and reverted: what the discharge actually costs
+        //
+        // The obvious discharge was written at this tip and taken back out,
+        // and the measurement is the reason it is recorded here rather than
+        // attempted again from scratch.
+        //
+        // It is not hard to run this walk over the cone.  `load` has each
+        // module's concrete syntax in hand when it parses it, so the per-file
+        // half of `certifiable` — the file-name check, `spanAllowedBeforeModule`
+        // and `certifiable_decl` — can run there and be kept as one sentence
+        // per module rather than as a second parse tree.  With that in place
+        // and this arm open, `scripts/cert-oracle.sh` goes fully green:
+        // `AccConeOk` (a plain terminating module one import away) passes and
+        // `RejConeTerm` and `RejConePragma` hold.
+        //
+        // What stops it is one thing, and it is not the walk.
+        // **`crate::imports::load` does not read an imported module's
+        // `{-# OPTIONS #-}`.**  `crate::pragma::read` runs for the file on the
+        // command line only, so every loaded module is checked by a build that
+        // was never told what it asked for — and `--safe`, `--cubical` and
+        // `--without-K` all make `agda` *stricter*, so ignoring one is a wrong
+        // accept and not an over-rejection.  That refusal is not hypothetical:
+        //
+        //     ~/agda/src/data/lib/prim/Agda/Primitive.agda:3
+        //     {-# OPTIONS --cubical-compatible --safe --no-import-sorts
+        //                 --no-sized-types --no-guardedness --no-irrelevance
+        //                 --level-universe #-}
+        //
+        // `importPrimitives` probes for `Agda.Primitive` on **every** file, and
+        // that line put on any other module is exit 86 here —
+        // "--cubical-compatible … the option is accepted and recorded but the
+        // scope checker is not wired up yet".  So `Agda.Primitive` is not
+        // certifiable by this build's own standard, it is in every file's cone,
+        // and honouring the refusal takes the `Succeed` exit-0 row from **144
+        // to 0**.  Measured on the full sweep, both ways, at this tip.
+        //
+        // That is the arm working as designed, and the number to chase is the
+        // hole rather than the arm: the 144 rest on nothing ever having looked
+        // at `Agda.Primitive`'s pragma.  Exempting the probe would be
+        // laundering the one module every other module is checked against, so
+        // the walk stays out until it can be turned on without an exemption.
+        //
+        // What would discharge it, in this order:
+        //
+        // 1. `--cubical-compatible` wired up far enough that `Agda.Primitive`
+        //    can be run under its own header — it is the only flag on that
+        //    line this build refuses;
+        // 2. `load` running `crate::pragma::read` over the module it is about
+        //    to check, and checking it under those options.  Upstream checks
+        //    every module with its own and adds `Imports.hs`'s
+        //    `checkOptionsCompatible` for the infective ones;
+        // 3. then this walk over the cone, which is the easy part.
         D::Import(_) => {
-            no("an import (crate::imports scope-checks the module, and certifiable \
-                does not run over what it loads)")
+            no("an import (crate::imports scope-checks the module, certifiable does \
+                not run over what it loads, and load does not read the imported \
+                module's OPTIONS pragma)")
         }
         // `module M′ = M args`, and its `open M args` shorthand.
         //
