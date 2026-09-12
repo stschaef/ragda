@@ -1,0 +1,3 @@
+-- `primIMin i1 x` reduces to `x`: i1 is the unit of the meet.
+postulate q : Q (primIMin i1 x)
+postulate ok : use x q

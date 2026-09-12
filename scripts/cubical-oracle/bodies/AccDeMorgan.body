@@ -1,0 +1,9 @@
+-- De Morgan: `INeg (IMin x y) -> IMax (ineg x) (ineg y)`.  This is the rule
+-- that makes `primINeg` a *recursive* rewrite rather than a table lookup, and
+-- the one this port had to turn into an explicit post-order walk so that a
+-- deeply nested interval expression does not grow the Rust stack.
+postulate q : Q (primINeg (primIMin x y))
+postulate ok : use (primIMax (primINeg x) (primINeg y)) q
+
+postulate q2 : Q (primINeg (primIMax x y))
+postulate ok2 : use (primIMin (primINeg x) (primINeg y)) q2

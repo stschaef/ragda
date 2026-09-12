@@ -621,7 +621,7 @@ fn infer_application_(
         }
     }
     let (f, t0) = infer_head(tc, hd)?;
-    let st = match check_arguments_e(tc, ExpandHidden::DontExpandLast, hd, args, t0)? {
+    let st = match check_arguments_e(tc, ExpandHidden::DontExpandLast, hd, args, t0, None)? {
         Ok(st) => st,
         Err(blocked) => {
             let t = term::new_type_meta(tc)?;
@@ -837,7 +837,7 @@ fn check_arguments_(
     t: Type,
     k: ArgsContinuation,
 ) -> TCM<TermId> {
-    match check_arguments_e(tc, exph, hd, args, t0)? {
+    match check_arguments_e(tc, exph, hd, args, t0, Some(t))? {
         Ok(st) => {
             let mut es = prefix.to_vec();
             es.extend_from_slice(&st.elims);
@@ -908,18 +908,43 @@ pub fn check_arguments_e(
     hd: &a::Expr,
     args: &[&NamedArg<a::Expr>],
     t0: Type,
+    // `sResultType`: the type the application is being checked *against*, when
+    // there is one.  Only the trailing-implicit loop reads it; see there.
+    result_type: Option<Type>,
 ) -> TCM<Result<ArgsState, BlockedArgs>> {
     tc.trace_call(Call::CheckArguments, |tc| {
-        check_arguments_e_go(tc, exph, hd, args, t0)
+        check_arguments_e_go(tc, exph, hd, args, t0, result_type)
     })
 }
 
+/// `expand`: may a trailing argument at hiding `h` be inserted, given the
+/// reduced expected result type?
+fn expand_trailing(tc: &Tc<'_>, target: Option<TermId>, h: common::Hiding) -> bool {
+    use crate::syntax_internal::Term;
+    let dom_hiding = target.and_then(|t| match tc.st.terms.term(t) {
+        Term::Pi(d, _) => Some(tc.st.terms.arg_info(tc.st.terms.dom(d).info).hiding),
+        _ => None,
+    });
+    match h {
+        // `expand (Just (Pi dom _)) Hidden = not (hidden dom)`.
+        common::Hiding::Hidden => !matches!(dom_hiding, Some(common::Hiding::Hidden)),
+        // `expand (Just (Pi dom _)) Instance{} = not (isInstance dom)`.
+        common::Hiding::Instance(_) => {
+            !matches!(dom_hiding, Some(common::Hiding::Instance(_)))
+        }
+        // `expand _ NotHidden = False`.
+        common::Hiding::NotHidden => false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn check_arguments_e_go(
     tc: &mut Tc<'_>,
     exph: ExpandHidden,
     hd: &a::Expr,
     args: &[&NamedArg<a::Expr>],
     t0: Type,
+    result_type: Option<Type>,
 ) -> TCM<Result<ArgsState, BlockedArgs>> {
     let _ = hd;
     let mut elims: Vec<Elim> = Vec::with_capacity(args.len());
@@ -1037,18 +1062,41 @@ fn check_arguments_e_go(
 
     // Trailing hidden arguments.
     //
-    // Upstream decides whether to insert by reducing the *expected result type*
-    // and asking whether it is itself a hidden `Pi` of the same hiding.  The
-    // expected type is not threaded this far here, so the rule is the
-    // conservative half of upstream's: insert while the type is a hidden `Pi`,
-    // stop on anything else.  The difference shows only when the expected type
-    // is itself a hidden function type, where upstream inserts nothing and this
-    // inserts a meta that the subsequent `coerce` then has to solve.
+    // ```haskell
+    // checkArgumentsE' S{ sArgs = [], …, sResultType } = … do
+    //   sResultType <- traverse (unEl <.> reduce) sResultType
+    //   (ncargs, t) <- implicitCheckedArgs (-1) (\ h _x -> expand sResultType h) sFunType
+    //   where
+    //   expand (Just (Pi dom _)) Hidden     = not (hidden dom)
+    //   expand _                 Hidden     = True
+    //   expand (Just (Pi dom _)) Instance{} = not (isInstance dom)
+    //   expand _                 Instance{} = True
+    //   expand _                 NotHidden  = False
+    // ```
+    //
+    // **The expected result type is what decides.**  This used to insert while
+    // the function type was a hidden `Pi` and stop on anything else, with a
+    // note that "the difference shows only when the expected type is itself a
+    // hidden function type, where upstream inserts nothing and this inserts a
+    // meta that the subsequent `coerce` then has to solve".  It does not solve
+    // it: `{-# BUILTIN ISONEEMPTY isOneEmpty #-}` checks `isOneEmpty` against
+    // `{l : Level} {A : Partial i0 (Set l)} → PartialP i0 A`, both binders
+    // hidden, and the two inserted metas stayed open forever — so
+    // `Agda.Primitive.Cubical` was rejected with `UnsolvedConstraints` and
+    // every `--cubical` file with it.
     if !exph.is_dont_expand_last() {
+        // `traverse (unEl <.> reduce) sResultType`, computed once.
+        let target = match result_type {
+            None => None,
+            Some(t) => Some(crate::reduce::reduce(tc, t.term)?),
+        };
         while let PiView::Pi(d, cod) = pi_view(tc, fun_type)? {
             let di = tc.st.terms.dom(d).info;
             let dh = tc.st.terms.arg_info(di).hiding;
             if common::visible(&dh) {
+                break;
+            }
+            if !expand_trailing(tc, target, dh) {
                 break;
             }
             let a = term::dom_type(tc, d);

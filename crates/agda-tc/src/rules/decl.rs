@@ -177,7 +177,7 @@ use crate::positivity::occurrence::{Node, Occurrence};
 use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
 use crate::termination::term_check::TerminationCheckMode;
 use crate::termination::{BlockVerdict, TerminationPolicy, term_mutual};
-use crate::rules::{modality, term, type_error};
+use crate::rules::{generic_error, modality, term, type_error};
 use crate::syntax_internal::{Blocker, Elim, QNameId, TermId, Tier, Type};
 
 /* -------------------------------------------------------------------------- */
@@ -367,9 +367,10 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         // the concrete syntax, retained for highlighting purposes."
         a::Declaration::UnfoldingDecl(_) | a::Declaration::PatternSynDef(_) => Ok(()),
 
-        a::Declaration::Primitive(_) => Err(TCErr::NotImplemented(
-            "primitive declaration (Rules/Decl.hs checkPrimitive, needs the primitive table)",
-        )),
+        // `A.Primitive i x e -> meta $ checkPrimitive i x e`.
+        a::Declaration::Primitive(p) => {
+            undo_on_error(tc, |tc| check_primitive(tc, &p.info, &p.name, &p.ty))
+        }
         // `A.Generalize s i info x e -> meta $ inConcreteMode $ checkGeneralize s i info x e`.
         //
         // Same undo scope as `check_data_def`: `check_generalize` runs
@@ -1414,6 +1415,157 @@ pub fn check_axiom(
     Ok(())
 }
 
+/// `checkPrimitive`: a `primitive` block's declaration.
+///
+/// ```haskell
+/// checkPrimitive i x (Arg info e) =
+///     traceCall (CheckPrimitive (getRange i) x e) $ do
+///     (name, t', pf) <- lookupPrimitiveFunctionQ x
+///     let builtinPrimitives = [ PrimNatPlus, …, PrimLevelMax ]
+///     when (name `elem` builtinPrimitives) $
+///       typeError $ NoSuchPrimitiveFunction (getBuiltinId name)
+///     t <- case t' of
+///       Nothing -> do
+///         unlessM currentModuleIsBuiltinModuleWithSafePostulates $
+///           typeError $ TrustedPrimitive x
+///         noConstraints $ isType_ e
+///       Just t' -> do
+///         t <- isType_ e
+///         noConstraints $ equalType t t'
+///         return t
+///     let expectedInfo = defaultArgInfo
+///     unless (info == expectedInfo) $
+///       typeError $ WrongArgInfoForPrimitive name info expectedInfo
+///     bindPrimitive name pf
+///     lang <- getLanguage
+///     addConstant x (defaultDefn info x t lang Primitive{…})
+///       { defArgOccurrences = primFunArgOccurrences pf }
+/// ```
+///
+/// # The order of the two rejections matters
+///
+/// `builtinPrimitives` is checked **before** the table lookup, and that is not
+/// cosmetic.  All ten of those names *are* in `primitiveFunctions`, so a lookup
+/// first would find a perfectly good `PrimitiveImpl` for `primNatPlus` and
+/// accept `primitive primNatPlus : Nat → Nat → Nat` — which upstream rejects,
+/// because that name is spelled by a `{-# BUILTIN NATPLUS #-}` pragma and a
+/// `primitive` block for it would install a second, unimplemented definition.
+/// `crate::primitive`'s `builtin_primitives_are_all_upstream_primitives` test
+/// is what keeps that ordering honest.
+///
+/// # What is not here
+///
+/// `noConstraints` is not available in this port, so the `isType_`/`equalType`
+/// pair runs without it.  The difference is *when* an unsolved constraint is
+/// reported, not whether: `check_solved` at the end of the declaration still
+/// refuses a file with constraints left over, so a primitive whose type only
+/// matched modulo an unsolved constraint is rejected a little later rather than
+/// here.  It cannot be accepted.
+fn check_primitive(
+    tc: &mut Tc<'_>,
+    i: &agda_syntax::info::DefInfo,
+    x: &a::name::QName,
+    ty: &common::Arg<a::Expr>,
+) -> TCM<()> {
+    use crate::primitive;
+    let info = &ty.info;
+    let e = &ty.thing;
+
+    // `let s = prettyShow (nameCanonical $ qnameName q)`.
+    let s = x.name.canonical.to_string();
+    let Some(name) = agda_syntax::builtin::PrimitiveId::by_id(&s) else {
+        return Err(primitive::no_such_primitive_function(&s));
+    };
+    // `when (name `elem` builtinPrimitives) $ typeError $ NoSuchPrimitiveFunction`.
+    if primitive::is_builtin_not_primitive(name) {
+        return Err(primitive::no_such_primitive_function(&s));
+    }
+    let pf = primitive::lookup_possibly_trusted_primitive_function(tc, name)?;
+
+    let t = match pf.ty {
+        // `Nothing -> …`: the trusted path.  No entry in this port's table
+        // takes it, and it is refused rather than guessed because the guard it
+        // needs — `currentModuleIsBuiltinModuleWithSafePostulates` — is not
+        // ported, and without the guard "trusted" means "the declared type is
+        // accepted unchecked" for *every* module, which is a wrong accept.
+        None => {
+            return Err(TCErr::NotImplemented(
+                "a trusted primitive (Rules/Decl.hs checkPrimitive's `Nothing` arm needs \
+                 currentModuleIsBuiltinModuleWithSafePostulates)",
+            ))
+        }
+        Some(expected) => {
+            let t = term::is_type_(tc, e)?;
+            crate::conversion::equal_type(tc, t, expected)?;
+            t
+        }
+    };
+
+    // `unless (info == expectedInfo) $ typeError $ WrongArgInfoForPrimitive`.
+    // Upstream's `expectedInfo` is `defaultArgInfo` for every primitive there
+    // currently is ("Currently no special primitives").
+    //
+    // `Origin` and `FreeVariables` are not part of what upstream compares here
+    // in practice — `defaultArgInfo` has `UserWritten`/`unknownFreeVariables`
+    // and so does anything the parser builds for a `primitive` block — but
+    // hiding and the modality are, and those are what a `{- ... -}`-annotated
+    // or `@0`-annotated primitive would differ in.
+    let expected = common::default_arg_info();
+    if info.hiding != expected.hiding || info.modality != expected.modality {
+        return generic_error(
+            tc,
+            format!("WrongArgInfoForPrimitive: Wrong definition properties for primitive {s}"),
+        );
+    }
+
+    let qid = tc.st.terms.intern_qname(x.clone());
+    add_constant(
+        tc,
+        x,
+        t,
+        expected.modality.clone(),
+        KindOfName::PrimName,
+        0,
+    )?;
+    // `bindPrimitive name pf`, after `addConstant` so that a failure in
+    // `addConstant` does not leave the primitive bound to a name with no
+    // definition.  Upstream binds first; the `undo_on_error` wrapper around
+    // this whole function makes the two orders equivalent, and this one is
+    // also correct without it.
+    crate::monad::builtin::bind_primitive(
+        tc,
+        name,
+        crate::monad::builtin::PrimFun {
+            name: qid,
+            arity: pf.arity,
+            arg_occurrences: pf.arg_occurrences.clone(),
+        },
+    )?;
+    let Some(d) = tc.st.def_id(qid) else {
+        return crate::monad::base::impossible();
+    };
+    tc.st.patch_defn(
+        d,
+        DefnPatch::TheDef(Box::new(Defn::Primitive(Box::new(
+            crate::monad::state::PrimitiveData {
+                abstr: match i.is_abstract {
+                    common::IsAbstract::AbstractDef => crate::monad::state::IsAbstract::AbstractDef,
+                    common::IsAbstract::ConcreteDef => crate::monad::state::IsAbstract::ConcreteDef,
+                },
+                name: agda_utils::intern(name.as_str()),
+                clauses: Box::new([]),
+                inv: None,
+                compiled: None,
+                opaque: crate::monad::state::IsOpaque::TransparentDef,
+            },
+        )))),
+    );
+    // `{ defArgOccurrences = primFunArgOccurrences pf }`.
+    tc.st
+        .patch_defn(d, DefnPatch::DefArgOccurrences(pf.arg_occurrences));
+    Ok(())
+}
+
 /// `checkGeneralize`: a `variable` declaration.
 ///
 /// ```haskell
@@ -2153,6 +2305,7 @@ fn check_section_application(
             &hd,
             &arefs,
             fun_ty,
+            None,
         )? {
             Ok(st) => st,
             // Upstream's `Left _ -> __IMPOSSIBLE__`: "type cannot be blocked

@@ -1,0 +1,5 @@
+-- At `phi = i1` a partial element *is* total, via `itIsOne`.  This is what
+-- `primPartial` unfolding to `(o : IsOne phi) -> A` buys; it fails if
+-- `Partial` stays stuck as a `Def`.
+postulate p : Partial i1 (Q i0)
+postulate ok : use i0 (p itIsOne)

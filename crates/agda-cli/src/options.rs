@@ -1001,9 +1001,33 @@ pub const SPECS: &[Spec] = &[
     // wrong answers, which is the trade this port exists to refuse.  Restore
     // it when the scope checker stops needing the cover — the measurement to
     // repeat is above.
-    Spec { short: None, long: &["cubical"], arg: Arg::Opt("VARIANT"), effect: SC },
+    //
+    // **2026-09-12: `--cubical` and `--erased-cubical` leave the gate.**  The
+    // argument above was always "moving the gate buys nothing", and it was
+    // right *while the option was unread*.  It is now read:
+    // `agda_tc::primitive::cubical::base::require_cubical` is
+    // `Primitive/Cubical/Base.hs`'s `requireCubical'` transcribed, it reads
+    // `PragmaOptions::cubical` (which `typecheck.rs`'s `tc_pragma_options`
+    // has always populated), and it gates every cubical `BUILTIN` row and
+    // every cubical primitive's type.  So the flag now *does* something, and
+    // `Unhonoured` is no longer a true statement about it.
+    //
+    // What is still missing is named at the point of use rather than at the
+    // flag: `primTransp`, `primHComp`, `primComp`, `primGlue`, `prim^glue`,
+    // `prim^unglue` all declare and none of them compute, and `reduce.rs`
+    // raises `unimplemented` the moment a reduction needs one.  A file that
+    // only builds paths gets checked; a file that needs a Kan operation gets
+    // exit 86 naming the operation.  That is strictly more information than
+    // exit 86 naming the flag.
+    //
+    // `--cubical-compatible` stays at `SC`.  It is *not* the same flag: it
+    // asks for `--without-K` plus the cubical-compatibility checks on data
+    // types (`Rules/Data.hs`'s `defineTranspIx`/`defineTranspFun`), and those
+    // are exactly what `rules/data.rs` refuses as "higher inductive type".
+    // Nothing in this commit touches them.
+    Spec { short: None, long: &["cubical"], arg: Arg::Opt("VARIANT"), effect: Effect::Honoured },
     Spec { short: None, long: &["cubical-compatible"], arg: Arg::No, effect: SC },
-    Spec { short: None, long: &["erased-cubical"], arg: Arg::No, effect: SC },
+    Spec { short: None, long: &["erased-cubical"], arg: Arg::No, effect: Effect::Honoured },
     /* --- Instances, rewriting, equality (non-paired) --------------------- */
     Spec { short: None, long: &["instance-search-depth"], arg: Arg::Req("N"), effect: TC },
     Spec { short: None, long: &["inversion-max-depth"], arg: Arg::Req("N"), effect: TC },

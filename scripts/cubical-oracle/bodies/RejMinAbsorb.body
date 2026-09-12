@@ -1,0 +1,6 @@
+-- The swapped sibling.  If `primIMin i0 x` really reduced to `i0` this
+-- cannot check; it is the case that tells an absorbing element from a unit
+-- one, and the one a lattice that computes *something* rather than the right
+-- thing would accept.
+postulate q : Q (primIMin i0 x)
+postulate ok : use i1 q

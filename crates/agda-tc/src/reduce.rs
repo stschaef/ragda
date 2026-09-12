@@ -742,10 +742,25 @@ enum Frame {
     UpdateThunk(SmallVec<[ThunkId; 4]>),
     /// Matching suspended because it needed spine slot `idx` in whnf.
     CaseArg(Box<CaseArgFrame>),
+    /// A `primFunImplementation` suspended because it needed spine slot `idx`
+    /// in whnf.  Upstream's `reduceB' x` inside a primitive body is a monadic
+    /// bind; here it is a frame, for the same reason `CaseArg` is one — the
+    /// argument may itself be an arbitrarily deep interval expression, and
+    /// `primIMin (primIMin (… ) _) _` must not grow the Rust stack.
+    PrimArg(Box<PrimArgFrame>),
 }
 
 struct CaseArgFrame {
     st: MatchState,
+    idx: usize,
+    thunk: ThunkId,
+}
+
+struct PrimArgFrame {
+    p: agda_syntax::builtin::PrimitiveId,
+    f: QNameId,
+    arity: u32,
+    spine: Spine,
     idx: usize,
     thunk: ThunkId,
 }
@@ -1062,6 +1077,24 @@ impl Machine {
                         });
                         Focus::Match(Box::new(st))
                     }
+                    Some(Frame::PrimArg(fr)) => {
+                        let PrimArgFrame {
+                            p,
+                            f,
+                            arity,
+                            mut spine,
+                            idx,
+                            thunk,
+                        } = *fr;
+                        self.thunks[thunk.0 as usize].state = ThunkState::Whnf(term);
+                        self.thunks[thunk.0 as usize].quoted = Some(term);
+                        spine[idx].reduced = Some(if blocker.is_always() {
+                            Blocked::NotBlocked(why, ())
+                        } else {
+                            Blocked::Blocked(blocker, ())
+                        });
+                        self.step_prim(tc, p, f, arity, spine)?
+                    }
                 },
             };
         }
@@ -1316,6 +1349,15 @@ impl Machine {
         if !unfoldable {
             return self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always());
         }
+        // `unfoldDefinitionStep`'s `Primitive{ primClauses = [] }` arm: a
+        // primitive with no Agda-side clauses reduces through
+        // `primFunImplementation`, not through a case tree.  This has to come
+        // *before* the case tree, because `bindBuiltinNoDef` gives `Partial`
+        // the compiled body `Done 0 [] (Def Partial [])` — a deliberate fixed
+        // point that loops forever unless the primitive intercepts it.
+        if let Some(p) = self.primitive_of(tc, f) {
+            return self.enter_prim(tc, p, f, spine);
+        }
         let root = compiled.and_then(|cc| tc.st.cc_tree(cc)).or(copy_tree);
         let Some(root) = root else {
             // No case tree: an axiom, a data or record type, or a function
@@ -1338,6 +1380,309 @@ impl Machine {
             why: NotBlocked::ReallyNotBlocked,
             blocker: Blocker::always(),
         })))
+    }
+
+    /* -- primFunImplementation ----------------------------------------- */
+
+    /// Which primitive, if any, `f` is — and only when this port actually has
+    /// an implementation or a refusal for it.
+    ///
+    /// A `Defn::Primitive` whose name is not a `PrimitiveId` this port knows
+    /// (the `PrimitiveSort` definitions `bindBuiltinNoDef` installs are named
+    /// after a `BuiltinId`, not a `PrimitiveId`) falls through to the case
+    /// tree, which is exactly what makes `Set`/`Prop`/`IUniv` reduce to their
+    /// sorts.
+    fn primitive_of(
+        &self,
+        tc: &Tc<'_>,
+        f: QNameId,
+    ) -> Option<agda_syntax::builtin::PrimitiveId> {
+        use agda_syntax::builtin::PrimitiveId;
+        let d = tc.st.def_id(f)?;
+        let def = tc.st.definition(d)?;
+        let Defn::Primitive(pd) = &def.the_def else {
+            return None;
+        };
+        // Only if there are no Agda-side clauses: upstream's
+        // `Primitive{ primClauses = cls }` with `cls` non-empty runs the
+        // clauses, not the implementation.
+        if !pd.clauses.is_empty() {
+            return None;
+        }
+        let p = PrimitiveId::by_id(agda_utils::resolve(pd.name))?;
+        if crate::primitive::computes(p) || must_refuse_rather_than_stick(p) {
+            Some(p)
+        } else {
+            None
+        }
+    }
+
+    /// Start a primitive reduction: check that the first `arity` eliminations
+    /// are `Apply`s and that there are that many, then hand over to
+    /// [`Machine::step_prim`].
+    fn enter_prim(
+        &mut self,
+        tc: &mut Tc<'_>,
+        p: agda_syntax::builtin::PrimitiveId,
+        f: QNameId,
+        spine: Spine,
+    ) -> TCM<Focus> {
+        let arity = prim_arity(p);
+        // `Underapplied`: upstream's `unfoldDefinitionStep` only calls the
+        // implementation when `length es >= primFunArity`.
+        if (spine.len() as u32) < arity {
+            return self.stuck_def(tc, f, &spine, NotBlocked::Underapplied, Blocker::always());
+        }
+        for s in spine.iter().take(arity as usize) {
+            if !matches!(s.elim, SElim::Apply(..)) {
+                return self.stuck_def(
+                    tc,
+                    f,
+                    &spine,
+                    NotBlocked::ReallyNotBlocked,
+                    Blocker::always(),
+                );
+            }
+        }
+        self.step_prim(tc, p, f, arity, spine)
+    }
+
+    /// Force spine slot `idx` and re-enter [`Machine::step_prim`].  Upstream's
+    /// `reduceB' x` inside a primitive body.
+    fn prim_force(
+        &mut self,
+        p: agda_syntax::builtin::PrimitiveId,
+        f: QNameId,
+        arity: u32,
+        spine: Spine,
+        idx: usize,
+    ) -> TCM<Focus> {
+        let Some(thunk) = spine[idx].elim.applied() else {
+            // Guarded by `enter_prim`.
+            return crate::monad::base::impossible();
+        };
+        self.ctrl.push(Frame::PrimArg(Box::new(PrimArgFrame {
+            p,
+            f,
+            arity,
+            spine,
+            idx,
+            thunk,
+        })));
+        self.force(thunk, SmallVec::new())
+    }
+
+    /// Has spine slot `idx` already been reduced?
+    fn prim_reduced(&self, spine: &Spine, idx: usize) -> bool {
+        spine[idx].reduced.is_some()
+    }
+
+    /// The whnf term in spine slot `idx`, which must have been forced.
+    fn prim_arg(&mut self, tc: &mut Tc<'_>, spine: &Spine, idx: usize) -> TermId {
+        let thunk = spine[idx].elim.applied().expect("prim arg is an Apply");
+        self.quote(&mut tc.st.terms, thunk)
+    }
+
+    /// `redReturn v`: the primitive fired, and the *remaining* eliminations —
+    /// everything past the `arity` it consumed — are applied to the result.
+    fn prim_return(&mut self, v: TermId, arity: u32, spine: Spine) -> TCM<Focus> {
+        let rest: Spine = spine.into_iter().skip(arity as usize).collect();
+        Ok(Focus::Eval {
+            term: v,
+            env: NIL_ENV,
+            spine: rest,
+        })
+    }
+
+    /// `primFunImplementation`, for the primitives this port computes.
+    ///
+    /// Re-entrant: every `reduceB'` upstream does becomes a
+    /// [`Frame::PrimArg`] and a return here with the slot's `reduced` flag
+    /// set, so the function is a small state machine over "which arguments
+    /// have I already forced".  That is what keeps the recursion off the Rust
+    /// stack (PORTING.md: iterative on user-sized data).
+    fn step_prim(
+        &mut self,
+        tc: &mut Tc<'_>,
+        p: agda_syntax::builtin::PrimitiveId,
+        f: QNameId,
+        arity: u32,
+        spine: Spine,
+    ) -> TCM<Focus> {
+        use crate::conversion::cubical::IntervalView as IV;
+        use agda_syntax::builtin::PrimitiveId as P;
+
+        // A primitive this port declares but does not compute must **refuse**,
+        // never approximate: `transp` or `hcomp` reducing to the wrong face is
+        // a wrong accept, and the entire content of a Kan operation is that it
+        // computes.  See `crate::primitive::computes`.
+        if !crate::primitive::computes(p) {
+            return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+        }
+
+        match p {
+            // `primPartial'` / `primPartialP'`: arity 0, `redReturn v` for a
+            // fixed `v`.
+            P::PrimPartial => {
+                let v = crate::primitive::cubical::partial_value(tc)?;
+                self.prim_return(v, 0, spine)
+            }
+            P::PrimPartialP => {
+                let v = crate::primitive::cubical::partial_p_value(tc)?;
+                self.prim_return(v, 0, spine)
+            }
+
+            // `primINeg'`: De Morgan.
+            P::PrimINeg => {
+                if !self.prim_reduced(&spine, 0) {
+                    return self.prim_force(p, f, arity, spine, 0);
+                }
+                let x = self.prim_arg(tc, &spine, 0);
+                match crate::conversion::cubical::interval_view(tc, x) {
+                    // "We force the argument in case it happens to be an
+                    // interval expression, but it's quite possible that it's
+                    // _not_.  In those cases, negation is stuck."
+                    IV::OTerm(_) => {
+                        self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+                    }
+                    v => {
+                        let Some(t) = de_morgan_view(tc, v) else {
+                            return self.stuck_def(
+                                tc,
+                                f,
+                                &spine,
+                                NotBlocked::ReallyNotBlocked,
+                                Blocker::always(),
+                            );
+                        };
+                        self.prim_return(t, arity, spine)
+                    }
+                }
+            }
+
+            // `primIBin unit absorber`, shared by `primIMin'` (unit `i1`,
+            // absorber `i0`) and `primIMax'` (unit `i0`, absorber `i1`).
+            P::PrimIMin | P::PrimIMax => {
+                let min = p == P::PrimIMin;
+                let is_absorber = |v: &IV| {
+                    if min {
+                        matches!(v, IV::IZero)
+                    } else {
+                        matches!(v, IV::IOne)
+                    }
+                };
+                let is_unit = |v: &IV| {
+                    if min {
+                        matches!(v, IV::IOne)
+                    } else {
+                        matches!(v, IV::IZero)
+                    }
+                };
+                // "Evaluation here is short-circuiting: if the LHS is either
+                // the absorbing or unit element, then the RHS does not
+                // matter."
+                if !self.prim_reduced(&spine, 0) {
+                    return self.prim_force(p, f, arity, spine, 0);
+                }
+                let x = self.prim_arg(tc, &spine, 0);
+                let ix = crate::conversion::cubical::interval_view(tc, x);
+                if is_absorber(&ix) {
+                    let Some(t) = crate::conversion::cubical::interval_unview(tc, ix) else {
+                        return self.stuck_def(
+                            tc,
+                            f,
+                            &spine,
+                            NotBlocked::ReallyNotBlocked,
+                            Blocker::always(),
+                        );
+                    };
+                    return self.prim_return(t, arity, spine);
+                }
+                if is_unit(&ix) {
+                    let y = self.prim_arg_unreduced(tc, &spine, 1);
+                    return self.prim_return(y, arity, spine);
+                }
+                // "And in the case where the LHS is stuck, we can make
+                // progress by comparing the LHS to the absorbing/unit
+                // elements."
+                if !self.prim_reduced(&spine, 1) {
+                    return self.prim_force(p, f, arity, spine, 1);
+                }
+                let y = self.prim_arg(tc, &spine, 1);
+                let iy = crate::conversion::cubical::interval_view(tc, y);
+                if is_absorber(&iy) {
+                    let Some(t) = crate::conversion::cubical::interval_unview(tc, iy) else {
+                        return self.stuck_def(
+                            tc,
+                            f,
+                            &spine,
+                            NotBlocked::ReallyNotBlocked,
+                            Blocker::always(),
+                        );
+                    };
+                    return self.prim_return(t, arity, spine);
+                }
+                if is_unit(&iy) {
+                    return self.prim_return(x, arity, spine);
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // `primPOr`: `[l, i, j, A, u, v]`.
+            P::PrimPOr => {
+                if !self.prim_reduced(&spine, 1) {
+                    return self.prim_force(p, f, arity, spine, 1);
+                }
+                let i = self.prim_arg(tc, &spine, 1);
+                match crate::conversion::cubical::interval_view(tc, i) {
+                    IV::IOne => {
+                        let u = self.prim_arg_unreduced(tc, &spine, 4);
+                        self.prim_return(u, arity, spine)
+                    }
+                    IV::IZero => {
+                        let v = self.prim_arg_unreduced(tc, &spine, 5);
+                        self.prim_return(v, arity, spine)
+                    }
+                    _ => {
+                        if !self.prim_reduced(&spine, 2) {
+                            return self.prim_force(p, f, arity, spine, 2);
+                        }
+                        let j = self.prim_arg(tc, &spine, 2);
+                        match crate::conversion::cubical::interval_view(tc, j) {
+                            IV::IOne => {
+                                let v = self.prim_arg_unreduced(tc, &spine, 5);
+                                self.prim_return(v, arity, spine)
+                            }
+                            IV::IZero => {
+                                let u = self.prim_arg_unreduced(tc, &spine, 4);
+                                self.prim_return(u, arity, spine)
+                            }
+                            _ => self.stuck_def(
+                                tc,
+                                f,
+                                &spine,
+                                NotBlocked::ReallyNotBlocked,
+                                Blocker::always(),
+                            ),
+                        }
+                    }
+                }
+            }
+
+            // `computes` is the only gate, and it is a `matches!` over the six
+            // arms above; anything else reaching here is a bug in that
+            // function rather than a gap, so it refuses rather than guessing.
+            _ => Err(TCErr::NotImplemented(
+                "a primitive crate::primitive::computes claims but reduce.rs does not implement",
+            )),
+        }
+    }
+
+    /// The term in spine slot `idx` **without** forcing it — upstream's
+    /// `unArg u`, which is the *unreduced* argument.
+    fn prim_arg_unreduced(&mut self, tc: &mut Tc<'_>, spine: &Spine, idx: usize) -> TermId {
+        let thunk = spine[idx].elim.applied().expect("prim arg is an Apply");
+        self.quote(&mut tc.st.terms, thunk)
     }
 
     fn stuck_def(
@@ -1709,6 +2054,199 @@ fn copy_clause_tree(def: &Definition) -> Option<Rc<CompiledClauses>> {
         bound_vars: bound.into_boxed_slice(),
         body,
     })))
+}
+
+/* -------------------------------------------------------------------------- */
+/* The cubical primitives                                                     */
+/* -------------------------------------------------------------------------- */
+
+/// `primFunArity`, for the primitives [`Machine::step_prim`] can reach.
+///
+/// This duplicates the arities in `crate::primitive::cubical` rather than
+/// looking them up, because the lookup builds the primitive's *type* and that
+/// is far too much work for the inner loop of the evaluator.  The two are kept
+/// in step by `arities_agree`, below.
+fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
+    use agda_syntax::builtin::PrimitiveId as P;
+    match p {
+        P::PrimPartial | P::PrimPartialP => 0,
+        P::PrimINeg => 1,
+        P::PrimIMin | P::PrimIMax => 2,
+        P::PrimTrans => 4,
+        P::PrimHComp | P::PrimComp | P::PrimSubOut => 5,
+        P::PrimPOr | P::PrimGlue => 6,
+        P::Prim_unglue => 7,
+        P::Prim_glue => 8,
+        P::Prim_glueU => 6,
+        P::Prim_unglueU => 5,
+        P::PrimFaceForall => 1,
+        // Anything else never reaches `enter_prim`, because `primitive_of`
+        // only answers for names `is_upstream_primitive` accepts and every one
+        // of those that this port can *declare* is listed above.  A 0 here
+        // makes such a primitive fire immediately and then refuse, which is
+        // the right answer for one that does not compute.
+        _ => 0,
+    }
+}
+
+/// Which primitives must **refuse** rather than stay stuck when a reduction
+/// needs them.
+///
+/// This is deliberately *not* "every primitive upstream implements".  It was,
+/// for one commit, and the corpus caught it within the hour: `primLevelMax` is
+/// an upstream primitive, `{-# BUILTIN LEVELMAX _⊔_ #-}` makes it a
+/// `Defn::Primitive`, and it reduces here through the level machinery in
+/// [`crate::conversion::levels`] and its compiled clauses — not through
+/// `primFunImplementation`.  Refusing it turned `Set (a ⊔ ℓ)` into
+/// `unimplemented`, which took `test/Common/Level.agda` with it and with that
+/// a slice of the whole corpus.  Seven `Fail` cases that had been rejected with
+/// their golden's error name went to exit 86.
+///
+/// So the set is exactly the cubical operations whose *whole content* is that
+/// they compute, and for which a stuck term is an approximation rather than a
+/// neutral: the two Kan operations, `comp`, `Sub`'s eliminator, and the
+/// `Glue` family.  Everything else falls through to the case tree it already
+/// used, which is what it did before any of this landed.
+fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId) -> bool {
+    use agda_syntax::builtin::PrimitiveId as P;
+    matches!(
+        p,
+        P::PrimTrans
+            | P::PrimHComp
+            | P::PrimComp
+            | P::PrimSubOut
+            | P::PrimGlue
+            | P::Prim_glue
+            | P::Prim_unglue
+            | P::Prim_glueU
+            | P::Prim_unglueU
+            | P::PrimFaceForall
+    )
+}
+
+/// The refusal for a cubical primitive that declares but does not compute.
+fn kan_op_unimplemented(p: agda_syntax::builtin::PrimitiveId) -> &'static str {
+    use agda_syntax::builtin::PrimitiveId as P;
+    match p {
+        P::PrimTrans => {
+            "primTransp has to compute (TypeChecking/Primitive/Cubical.hs primTransHComp); \
+             this port declares it so that Agda.Primitive.Cubical loads, and refuses here \
+             rather than reducing it to the wrong face"
+        }
+        P::PrimHComp => {
+            "primHComp has to compute (TypeChecking/Primitive/Cubical.hs primTransHComp); \
+             this port declares it so that Agda.Primitive.Cubical loads, and refuses here \
+             rather than reducing it to the wrong face"
+        }
+        P::PrimComp => {
+            "primComp has to compute (TypeChecking/Primitive/Cubical.hs mkComp, which is \
+             primHComp and primTransp and therefore no more available than they are)"
+        }
+        P::PrimSubOut => "primSubOut (TypeChecking/Primitive/Cubical.hs primSubOut')",
+        P::PrimGlue | P::Prim_glue | P::Prim_unglue => {
+            "a Glue primitive (TypeChecking/Primitive/Cubical/Glue.hs)"
+        }
+        P::Prim_glueU | P::Prim_unglueU => {
+            "a hcomp-of-types primitive (TypeChecking/Primitive/Cubical/HCompU.hs)"
+        }
+        P::PrimFaceForall => "primFaceForall (TypeChecking/Primitive/Cubical.hs primFaceForall')",
+        // Unreachable: `primitive_of` only answers for `computes` (handled
+        // above this call) or `must_refuse_rather_than_stick` (every arm of
+        // which is named above).  The primitive's own name is the honest
+        // fallback rather than a claim about which module is missing.
+        _ => p.as_str(),
+    }
+}
+
+/// `ineg = fmap (unview . f . view)`, De Morgan's laws, as an explicit
+/// post-order walk.
+///
+/// ```haskell
+/// f ix = case ix of
+///   IZero    -> IOne
+///   IOne     -> IZero
+///   IMin x y -> IMax (ineg x) (ineg y)
+///   IMax x y -> IMin (ineg x) (ineg y)
+///   INeg x   -> OTerm (unArg x)
+///   OTerm t  -> INeg (Arg defaultArgInfo t)
+/// ```
+///
+/// # Why this is not the three-line recursion it looks like
+///
+/// `ineg` descends into the *unreduced* subterms of an interval expression,
+/// whose depth is the depth the user wrote.  `primINeg (i ∧ (j ∧ (k ∧ …)))`
+/// would then be one Rust frame per `∧`.  PORTING.md's rule is explicit that
+/// recursion on user-sized data is iterative, so this is a work list with an
+/// explicit post-order stack.  `None` means an interval constructor this
+/// state has no name for, i.e. `intervalUnview` returned `Nothing`; the caller
+/// gets stuck, which is sound.
+fn de_morgan_view(tc: &mut Tc<'_>, top: crate::conversion::cubical::IntervalView) -> Option<TermId> {
+    use crate::conversion::cubical::{interval_unview, interval_view, IntervalView as IV};
+
+    enum Task {
+        /// Negate this term.
+        Neg(TermId),
+        /// Both operands are on the value stack; combine them.
+        Max,
+        Min,
+        /// Push this finished term.
+        Done(TermId),
+    }
+
+    let mut tasks: Vec<Task> = Vec::new();
+    let mut vals: Vec<TermId> = Vec::new();
+
+    // The top level is a *view* already (of the reduced argument), so it is
+    // seeded directly rather than through `Task::Neg`.
+    seed(tc, top, &mut tasks, &mut vals)?;
+
+    fn seed(
+        tc: &mut Tc<'_>,
+        v: IV,
+        tasks: &mut Vec<Task>,
+        vals: &mut Vec<TermId>,
+    ) -> Option<()> {
+        match v {
+            IV::IZero => vals.push(interval_unview(tc, IV::IOne)?),
+            IV::IOne => vals.push(interval_unview(tc, IV::IZero)?),
+            IV::IMin(x, y) => {
+                tasks.push(Task::Max);
+                tasks.push(Task::Neg(y));
+                tasks.push(Task::Neg(x));
+            }
+            IV::IMax(x, y) => {
+                tasks.push(Task::Min);
+                tasks.push(Task::Neg(y));
+                tasks.push(Task::Neg(x));
+            }
+            // `INeg x -> OTerm (unArg x)`: double negation cancels.
+            IV::INeg(x) => vals.push(x),
+            IV::OTerm(t) => vals.push(interval_unview(tc, IV::INeg(t))?),
+        }
+        Some(())
+    }
+
+    while let Some(t) = tasks.pop() {
+        match t {
+            Task::Done(v) => vals.push(v),
+            Task::Neg(x) => {
+                let v = interval_view(tc, x);
+                seed(tc, v, &mut tasks, &mut vals)?;
+            }
+            Task::Max | Task::Min => {
+                let y = vals.pop()?;
+                let x = vals.pop()?;
+                let v = if matches!(t, Task::Max) {
+                    IV::IMax(x, y)
+                } else {
+                    IV::IMin(x, y)
+                };
+                vals.push(interval_unview(tc, v)?);
+            }
+        }
+    }
+    debug_assert_eq!(vals.len(), 1);
+    vals.pop()
 }
 
 fn def_compiled(def: &Definition) -> Option<CCId> {

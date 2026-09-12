@@ -1,0 +1,4 @@
+-- `primIMin i1 x` is `x`, not the *other* interval variable: the case that
+-- catches a unit rule returning the wrong operand.
+postulate q : Q (primIMin i1 x)
+postulate ok : use y q

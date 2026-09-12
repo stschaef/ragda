@@ -2898,7 +2898,27 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `each` the file reached **exit 0** the moment this arm was loosened —
         // measured, not argued.
         D::Generalize(_, ds) => each(ds),
-        D::Primitive(..) => no("a primitive declaration"),
+        // `primitive` blocks are certifiable since `Rules/Decl.hs`'s
+        // `checkPrimitive` landed, and the reason is that every way for one to
+        // be *not* fully handled already refuses somewhere else:
+        //
+        //  * a name that is not a `PrimitiveId` at all, or is one of the ten
+        //    `builtinPrimitives` that must be spelled with a `BUILTIN` pragma:
+        //    `NoSuchPrimitiveFunction`, exit 42, which is upstream's answer.
+        //  * a `PrimitiveId` upstream has and `crate::primitive`'s table does
+        //    not: `unimplemented`, exit 86, at the declaration.
+        //  * a `PrimitiveId` this port declares but does not *compute*
+        //    (`primTransp`, `primHComp`, `primComp`, the Glue family):
+        //    `unimplemented`, exit 86, from `reduce.rs` the moment a reduction
+        //    needs it.
+        //
+        // So there is no path on which a `primitive` block is accepted with
+        // its meaning unimplemented — which is the only thing this gate is
+        // for.  The per-signature checks below still apply: a primitive with
+        // a modality or a tactic attribute is refused like any other type
+        // signature, and `checkPrimitive` itself rejects a non-default
+        // `ArgInfo` with `WrongArgInfoForPrimitive`.
+        D::Primitive(_, ds) => each(ds),
         D::UnquoteDecl(..) | D::UnquoteDef(..) | D::UnquoteData(..) => no("reflection"),
         D::Opaque(..) | D::Unfolding(..) => no("an opaque block"),
     }

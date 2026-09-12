@@ -1,0 +1,4 @@
+-- `itIsOne : IsOne i1` does not prove `IsOne x` for a variable `x`, so a
+-- `Partial x A` cannot be applied to it.
+postulate p : Partial x (Q i0)
+postulate ok : use i0 (p itIsOne)
