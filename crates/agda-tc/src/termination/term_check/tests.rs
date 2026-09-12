@@ -801,18 +801,14 @@ fn argument_masks_pad_with_true_past_the_arity() {
     assert!(m.at(1_000_000));
 }
 
-/// `--guardedness` is refused for the same reason, and the reason is
-/// `terSetTarget`.
+/// `--guardedness` is obeyed rather than refused, now that [`term_function`]
+/// ports `terSetTarget`.
 ///
-/// It is the third option that makes the criterion *accept* more: with it on,
-/// a decrease in the guardedness column alone is evidence of termination.
-/// This port never calls `terSetTarget` (`TermCheck.hs:391-400`), so that
-/// column is computed with `TargetOther` for every definition — see
-/// [`TerminationPolicy::use_guardedness`] for the three places that makes it
-/// disagree with upstream's.  Until the target is set, accepting on that
-/// column would be accepting on evidence this port has not earned.
+/// This is the *completeness* half of the pair: a block that already has
+/// structural descent must reach a verdict under `--guardedness`, not
+/// `CannotDecide`.  Before [`term_function`] this whole row was exit 86.
 #[test]
-fn guardedness_on_is_cannot_decide() {
+fn guardedness_on_no_longer_refuses() {
     let mut f = fix();
     let nat = f.nat;
     let ty = f.arrow(nat, nat);
@@ -829,8 +825,87 @@ fn guardedness_on_is_cannot_decide() {
     let mut policy = TerminationPolicy::from_dialect(f.st.policy());
     policy.use_guardedness = true;
     let v = f.run_with(policy);
+    assert!(
+        matches!(v, BlockVerdict::Terminates),
+        "--guardedness must not turn a structurally descending block into {v:?}"
+    );
+}
+
+/// The **must-fail** half: `--guardedness` does not rescue `f x = f x`.
+///
+/// Guardedness is the one input to the criterion that licenses acceptance, so
+/// the test that matters is the one that would catch a grant made where
+/// upstream makes none.  `f x = f x` has nothing in the (0,0) corner — no
+/// coinductive constructor, no copattern projection, no call to a record type
+/// — so switching the flag on must change nothing at all.  If a future change
+/// starts seeding the corner with `Order::lt` by default, this is the test
+/// that turns red rather than a `Fail` corpus case turning green.
+#[test]
+fn guardedness_does_not_rescue_an_unguarded_self_loop() {
+    let mut f = fix();
+    let nat = f.nat;
+    let ty = f.arrow(nat, nat);
+    let tel = f.nat_tel(1);
+    let x = f.var(0);
+    let body = f.app(F, &[x]);
+    let pat = f.var_pat(0);
+    let cl = f.clause(tel, vec![pat], body);
+    f.declare_fun(F, ty, vec![cl]);
+
+    let mut policy = TerminationPolicy::from_dialect(f.st.policy());
+    policy.use_guardedness = true;
+    let v = f.run_with(policy);
     assert!(!v.accepts(), "WRONG ACCEPT under --guardedness: {v:?}");
-    assert!(matches!(v, BlockVerdict::CannotDecide(..)), "got {v:?}");
+    assert!(matches!(v, BlockVerdict::TerminatesNot(_)), "got {v:?}");
+}
+
+/// `typeEndsInDef`, which is what decides between [`Target::TargetDef`] and
+/// [`Target::TargetOther`].
+///
+/// The asymmetry is the point: `TargetDef d` is the value that lets
+/// `targetElem` fire and hence lets a coinductive constructor be *guarding*,
+/// which is the accepting direction.  `TargetOther` can never do that.  So a
+/// type that does not end in a `Def` must answer `None`, and `Set` is the
+/// cheapest witness — its core is a `Sort`, not a `Def`.
+#[test]
+fn type_ends_in_def_answers_none_for_a_non_def_core() {
+    let mut f = fix();
+    let nat = f.nat;
+    let nat_to_nat = f.arrow(nat, nat);
+    let set0 = f.ty_set0;
+    let mut tc = crate::monad::base::Tc::new(&mut f.st);
+
+    // `Nat -> Nat` ends in `Nat`.
+    assert_eq!(type_ends_in_def(&mut tc, nat_to_nat), Some(NAT));
+    // `Set` does not end in a `Def` at all.
+    assert_eq!(type_ends_in_def(&mut tc, set0), None);
+}
+
+/// `usesCopatterns`, computed from the clauses rather than from
+/// `Definition::copattern_lhs` — which is never written `true` anywhere in
+/// this port.
+///
+/// It is one half of [`term_mutual`]'s dispatch, so a constant `false` here
+/// would silently send every copattern definition down the old check, which is
+/// the branch that cannot set a [`Target`].
+#[test]
+fn uses_copatterns_is_false_for_a_plain_function() {
+    let mut f = fix();
+    let nat = f.nat;
+    let ty = f.arrow(nat, nat);
+    let tel = f.nat_tel(1);
+    let x = f.var(0);
+    let body = f.app(F, &[x]);
+    let pat = f.var_pat(0);
+    let cl = f.clause(tel, vec![pat], body);
+    f.declare_fun(F, ty, vec![cl]);
+
+    let tc = crate::monad::base::Tc::new(&mut f.st);
+    assert!(!uses_copatterns(&tc, F));
+    // A name with no definition at all is not a copattern definition either,
+    // and must not panic: `term_mutual` calls this before anything has
+    // validated the SCC's members.
+    assert!(!uses_copatterns(&tc, OUTSIDE));
 }
 
 /// `TerminationPolicy::from_options` reads every option it claims to.
