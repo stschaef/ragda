@@ -341,7 +341,7 @@ pub fn infer_head_def(
 /// away, this takes the telescope of the type `instantiateDef` already
 /// returned, which *is* the closed type with those domains peeled, and asks for
 /// `projIndex - n_dropped` of them.  That is `pars' ++ [Arg i y]`.
-fn proj_drop_pars_apply(
+pub(crate) fn proj_drop_pars_apply(
     tc: &mut Tc<'_>,
     p: &crate::monad::state::Projection,
     o: common::ProjOrigin,
@@ -365,9 +365,14 @@ fn proj_drop_pars_apply(
     let n = p.index as usize;
     if n <= n_dropped {
         // Upstream's `dropCommon` leaves `args'` non-empty: the module
-        // parameters have swallowed the record value itself.  Only
-        // `applySection` builds such a `Projection`, and that is
-        // `NotImplemented`.
+        // parameters have swallowed the record value itself.  Upstream's
+        // `Apply Projection` calls that the `projIndex <= 0` case and
+        // `Apply Defn` turns the definition into `Left MaybeProjection` unless
+        // the swallowed argument is literally `var 0`.  The only way to build
+        // such a `Projection` is `applySection`, and
+        // [`crate::monad::signature::apply_section`] drops `funProjection` on
+        // a copy rather than shifting it, so nothing in this port produces one
+        // — but refusing is the safe reading if that ever changes.
         return Err(TCErr::NotImplemented(
             "a projection already applied to its record value (projIndex <= 0)",
         ));
@@ -1016,33 +1021,43 @@ fn persist_elims(tc: &mut Tc<'_>, es: &[Elim]) -> Box<[Elim]> {
 
 #[cfg(test)]
 mod tests {
-    use crate::rules::tests::{check_source, Outcome};
+    use crate::monad::base::{Tc, TCErr};
+    use crate::monad::state::TCState;
 
-    /// The fixture's checkable units, in order.
-    fn outcomes(src: &str) -> Vec<Outcome> {
-        check_source(src)
-            .expect("the fixture parses and scope-checks")
-            .outcomes
+    /// Parse, scope-check and run `Rules/Decl.hs`'s own `checkDecls` over a
+    /// whole source text.
+    ///
+    /// Not `rules::tests::check_source`: that harness *skips* record
+    /// definitions (`self.tally.skipped.push("record definition")`), so the
+    /// projections would never reach the signature and every fixture here
+    /// would be a `NoSuchName`.  The real pipeline is the only harness that
+    /// can answer "what does this projection compute".
+    fn check(src: &str) -> Result<(), TCErr> {
+        let decls = crate::rules::tests::front_end(src).expect("parses and scope-checks");
+        let mut st = TCState::new();
+        // As `rules::tests::check_source`: a Rust test thread gets 2 MiB of
+        // stack, and the default 4096-frame limit is budgeted against 8 MB.
+        st.set_depth_limit(512);
+        let mut tc = Tc::new(&mut st);
+        crate::rules::decl::check_decls(&mut tc, &decls)
     }
 
     fn all_ok(src: &str) {
-        let os = outcomes(src);
-        assert!(!os.is_empty(), "the fixture has no checkable units");
-        assert!(
-            os.iter().all(|o| *o == Outcome::Ok),
-            "expected every unit to check; got {os:?}"
-        );
+        match check(src) {
+            Ok(()) => {}
+            Err(e) => panic!("expected the fixture to check; got {e:?}"),
+        }
     }
 
-    /// The last unit must be a *type error* — not `NotImplemented`, which
-    /// would mean the fixture never got as far as the thing under test.
-    fn last_is_a_type_error(src: &str) {
-        let os = outcomes(src);
-        let last = os.last().expect("the fixture has no checkable units");
-        assert!(
-            matches!(last, Outcome::TypeError(_)),
-            "expected a type error; got {os:?}"
-        );
+    /// The fixture must be rejected with a *type error* — not with
+    /// `NotImplemented`, which would mean it never got as far as the thing
+    /// under test, and not with a `PatternErr`.
+    fn rejected(src: &str) {
+        match check(src) {
+            Err(TCErr::TypeError(_)) => {}
+            Err(e) => panic!("expected a type error; got {e:?}"),
+            Ok(()) => panic!("expected the fixture to be rejected; it checked"),
+        }
     }
 
     /// `T b` is `Unit` when `b` is `true` and the empty type when it is
@@ -1082,7 +1097,7 @@ mod tests {
 
     #[test]
     fn a_prefix_projection_does_not_compute_the_second_field() {
-        last_is_a_type_error(&with_prelude("w : T (P.fst (mk false true))\nw = unit\n"));
+        rejected(&with_prelude("w : T (P.fst (mk false true))\nw = unit\n"));
     }
 
     #[test]
@@ -1092,7 +1107,7 @@ mod tests {
 
     #[test]
     fn a_prefix_projection_does_not_compute_the_first_field() {
-        last_is_a_type_error(&with_prelude("w : T (P.snd (mk true false))\nw = unit\n"));
+        rejected(&with_prelude("w : T (P.snd (mk true false))\nw = unit\n"));
     }
 
     /* --- the postfix form is the same projection, through `appViewM` ------- */
@@ -1104,12 +1119,17 @@ mod tests {
 
     #[test]
     fn a_postfix_projection_does_not_compute_the_second_field() {
-        last_is_a_type_error(&with_prelude("w : T (mk false true .P.fst)\nw = unit\n"));
+        rejected(&with_prelude("w : T (mk false true .P.fst)\nw = unit\n"));
     }
 
     #[test]
     fn a_postfix_projection_computes_the_second_field() {
         all_ok(&with_prelude("w : T (mk false true .P.snd)\nw = unit\n"));
+    }
+
+    #[test]
+    fn a_postfix_projection_does_not_compute_the_first_field() {
+        rejected(&with_prelude("w : T (mk true false .P.snd)\nw = unit\n"));
     }
 
     /* --- the projection's own type ---------------------------------------- */
@@ -1122,7 +1142,8 @@ mod tests {
     }
 
     /// A partially applied projection is `\ r -> r .fst`, i.e. a function of
-    /// the record type — `projDropParsApply`'s `core` with no arguments.
+    /// the record type — [`super::proj_drop_pars_apply`]'s `core` with no
+    /// arguments applied to it.
     #[test]
     fn a_projection_with_no_arguments_is_a_function() {
         all_ok(&with_prelude("f : P \u{2192} Bool\nf = P.fst\n"));
@@ -1130,12 +1151,12 @@ mod tests {
 
     #[test]
     fn a_projection_with_no_arguments_is_not_a_field() {
-        last_is_a_type_error(&with_prelude("w : Bool\nw = P.fst\n"));
+        rejected(&with_prelude("w : Bool\nw = P.fst\n"));
     }
 
     #[test]
     fn a_projection_applied_twice_is_rejected() {
-        last_is_a_type_error(&with_prelude(
+        rejected(&with_prelude(
             "w : Bool\nw = P.fst (mk true false) (mk true false)\n",
         ));
     }
@@ -1144,12 +1165,12 @@ mod tests {
     /// `{r}` may not fill it (issue #3289's `projArgInfo`).
     #[test]
     fn the_principal_argument_of_a_projection_is_visible() {
-        last_is_a_type_error(&with_prelude("w : Bool\nw = P.fst {mk true false}\n"));
+        rejected(&with_prelude("w : Bool\nw = P.fst {mk true false}\n"));
     }
 
     #[test]
     fn a_projection_of_a_non_record_is_rejected() {
-        last_is_a_type_error(&with_prelude("f : Bool \u{2192} Bool\nf b = P.fst b\n"));
+        rejected(&with_prelude("f : Bool \u{2192} Bool\nf b = P.fst b\n"));
     }
 
     /* --- the record's own parameters are dropped -------------------------- */
@@ -1171,7 +1192,7 @@ mod tests {
 
     #[test]
     fn a_projection_of_a_parameterised_record_picks_the_named_field() {
-        last_is_a_type_error(&with_prelude(
+        rejected(&with_prelude(
             "record Pair (A B : Set) : Set where\n\
             \u{20}\u{20}constructor _,_\n\
             \u{20}\u{20}field\n\
@@ -1196,7 +1217,7 @@ mod tests {
     /// projections are being told apart.
     #[test]
     fn eta_expansion_with_the_fields_swapped_is_not() {
-        last_is_a_type_error(&with_prelude(
+        rejected(&with_prelude(
             "f : (p : P) \u{2192} T (P.fst p) \u{2192} T (P.fst (mk (P.snd p) (P.fst p)))\nf p x = x\n",
         ));
     }
@@ -1204,7 +1225,10 @@ mod tests {
     /* --- a dependent record ----------------------------------------------- */
 
     /// The second field's type mentions the first *through the projection*:
-    /// `Dep.body d : T (Dep.tag d)`.
+    /// `Dep.body d : T (Dep.tag d)`.  This is also the fixture that says
+    /// `check_field_telescope` is reading `recordConstructorType`'s telescope:
+    /// from the `A.Field` declarations, `tag` in `body`'s type is an `A.Proj`
+    /// of a name that does not exist yet.
     #[test]
     fn the_type_of_a_dependent_field_is_a_projection_of_the_record() {
         all_ok(&with_prelude(
@@ -1220,7 +1244,7 @@ mod tests {
 
     #[test]
     fn a_dependent_field_is_not_typed_at_a_guessed_tag() {
-        last_is_a_type_error(&with_prelude(
+        rejected(&with_prelude(
             "record Dep : Set where\n\
             \u{20}\u{20}constructor mkd\n\
             \u{20}\u{20}field\n\
@@ -1249,7 +1273,7 @@ mod tests {
 
     #[test]
     fn a_projection_of_a_projection_picks_the_named_fields() {
-        last_is_a_type_error(&with_prelude(
+        rejected(&with_prelude(
             "record Outer : Set where\n\
             \u{20}\u{20}constructor out\n\
             \u{20}\u{20}field\n\
@@ -1268,51 +1292,78 @@ mod tests {
     /// [`super::proj_drop_pars_apply`] would abstract over the record value
     /// itself (too many) or leave a parameter unabstracted (too few), and this
     /// would not compute to `true`.
+    ///
+    /// The sibling below is the reject half: the same fixture with the fields
+    /// swapped, which `agda` 2.9.0 also rejects.
+    const SECTION_PRELUDE: &str = "module M where\n\
+         data Bool : Set where\n\
+        \u{20}\u{20}true false : Bool\n\
+         record Unit : Set where\n\
+        \u{20}\u{20}constructor unit\n\
+         data Empty : Set where\n\
+         T : Bool \u{2192} Set\n\
+         T true  = Unit\n\
+         T false = Empty\n\
+         module N (X : Set) where\n\
+        \u{20}\u{20}record Q : Set where\n\
+        \u{20}\u{20}\u{20}\u{20}constructor mkq\n\
+        \u{20}\u{20}\u{20}\u{20}field\n\
+        \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : Bool\n\
+        \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Bool\n";
+
     #[test]
     fn a_projection_inside_a_parameterised_module_computes() {
-        all_ok(
-            "module M where\n\
-             data Bool : Set where\n\
-            \u{20}\u{20}true false : Bool\n\
-             record Unit : Set where\n\
-            \u{20}\u{20}constructor unit\n\
-             data Empty : Set where\n\
-             T : Bool \u{2192} Set\n\
-             T true  = Unit\n\
-             T false = Empty\n\
-             module N (X : Set) where\n\
-            \u{20}\u{20}record Q : Set where\n\
-            \u{20}\u{20}\u{20}\u{20}constructor mkq\n\
-            \u{20}\u{20}\u{20}\u{20}field\n\
-            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : Bool\n\
-            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Bool\n\
+        all_ok(&format!(
+            "{SECTION_PRELUDE}\
             \u{20}\u{20}w : T (Q.one (mkq true false))\n\
             \u{20}\u{20}w = unit\n\
             \u{20}\u{20}v : T (mkq false true .Q.two)\n\
-            \u{20}\u{20}v = unit\n",
-        );
+            \u{20}\u{20}v = unit\n"
+        ));
     }
 
     #[test]
     fn a_projection_inside_a_parameterised_module_picks_the_named_field() {
-        last_is_a_type_error(
-            "module M where\n\
-             data Bool : Set where\n\
-            \u{20}\u{20}true false : Bool\n\
-             record Unit : Set where\n\
-            \u{20}\u{20}constructor unit\n\
-             data Empty : Set where\n\
-             T : Bool \u{2192} Set\n\
-             T true  = Unit\n\
-             T false = Empty\n\
-             module N (X : Set) where\n\
-            \u{20}\u{20}record Q : Set where\n\
-            \u{20}\u{20}\u{20}\u{20}constructor mkq\n\
-            \u{20}\u{20}\u{20}\u{20}field\n\
-            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : Bool\n\
-            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Bool\n\
+        rejected(&format!(
+            "{SECTION_PRELUDE}\
             \u{20}\u{20}w : T (Q.one (mkq false true))\n\
-            \u{20}\u{20}w = unit\n",
+            \u{20}\u{20}w = unit\n"
+        ));
+    }
+
+    /// The projection of a *variable* of the section's own parameter type: the
+    /// field types are `X`, so nothing here can be discharged by reducing a
+    /// constructor and the `projIndex` arithmetic has to be right on the
+    /// projection's **type** as well as on its value.
+    #[test]
+    fn a_projection_inside_a_parameterised_module_has_the_field_type() {
+        all_ok(
+            "module M where\n\
+             module N (X : Set) (Y : Set) where\n\
+            \u{20}\u{20}record R : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mkr\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : X\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Y\n\
+            \u{20}\u{20}f : R \u{2192} X\n\
+            \u{20}\u{20}f r = R.one r\n\
+            \u{20}\u{20}g : R \u{2192} Y\n\
+            \u{20}\u{20}g r = r .R.two\n",
+        );
+    }
+
+    #[test]
+    fn a_projection_inside_a_parameterised_module_has_only_the_field_type() {
+        rejected(
+            "module M where\n\
+             module N (X : Set) (Y : Set) where\n\
+            \u{20}\u{20}record R : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mkr\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}one : X\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}two : Y\n\
+            \u{20}\u{20}f : R \u{2192} X\n\
+            \u{20}\u{20}f r = R.two r\n",
         );
     }
 }
