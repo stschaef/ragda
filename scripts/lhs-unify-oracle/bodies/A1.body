@@ -1,0 +1,6 @@
+data Fin : N -> Set where
+  fz : {n : N} -> Fin (suc n)
+
+-- ACCEPT: an index-refining dot pattern.
+f : (n : N) -> Fin n -> N
+f .(suc m) (fz {m}) = m

@@ -1,0 +1,5 @@
+-- REJECT: the unifier determines the index to be `suc n`, and the dot pattern
+-- claims `zero`.  `checkDotPattern` must compare the two.
+f : {A : Set} (n : N) -> Vec A n -> N
+f .zero nil = zero
+f .zero (cons {n} x xs) = zero

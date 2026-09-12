@@ -1,0 +1,5 @@
+data V2 (A : Set) : N -> Set where
+  c2 : {n : N} -> V2 A n -> V2 A (suc n)
+
+lenv2 : {A : Set} (n : N) -> V2 A n -> N
+lenv2 .(suc n) (c2 {n} xs) = zero

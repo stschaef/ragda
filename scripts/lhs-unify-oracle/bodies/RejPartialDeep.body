@@ -1,0 +1,11 @@
+data H : N -> Set where
+  h1 : H (suc zero)
+  h2 : H (suc (suc zero))
+
+-- REJECT: `h2` is missing.  Here the index equation for `h2` is
+-- `suc (suc zero) =?= suc n`, which `Injectivity` decomposes to
+-- `suc zero =?= n` -- and *that* must be solved, not refuted.  It is the
+-- decomposed equation that now carries a type, so this is the case where
+-- giving `Injectivity`'s children types could have gone wrong.
+partH : (n : N) -> H (suc n) -> Bool
+partH .zero h1 = true

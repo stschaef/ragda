@@ -1,0 +1,7 @@
+-- ACCEPT: the index equation is `x =?= y` with `y` a *different* flexible
+-- variable, so `Solution` applies and no K is needed.  This is the eliminator
+-- `--without-K` keeps.
+J : {A : Set} (P : (x y : A) -> x == y -> Set)
+  -> ((x : A) -> P x x refl)
+  -> (x y : A) (p : x == y) -> P x y p
+J P h x .x refl = h x

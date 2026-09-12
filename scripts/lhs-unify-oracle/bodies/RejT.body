@@ -1,0 +1,8 @@
+-- The swapped sibling of AccT.  `S (h true mk)` is `S true = Empty`, so this
+-- must be REJECTED.  If the unifier solved `b` to anything but `true` -- or
+-- left the clause body unsubstituted -- this would go through.
+h : (b : Bool) -> Ix b -> Bool
+h b mk = b
+
+bad : S (h true mk)
+bad = unit

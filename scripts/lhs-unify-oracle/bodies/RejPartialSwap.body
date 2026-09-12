@@ -1,0 +1,11 @@
+data G : N -> Set where
+  g1 : G zero
+  g2 : G (suc zero)
+
+total : (n : N) -> G n -> Bool
+total .zero g1 = true
+total .(suc zero) g2 = false
+
+-- The swapped sibling of AccPartial: `S (total zero g1)` is `S true = Empty`.
+bg : S (total zero g1)
+bg = unit

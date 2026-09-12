@@ -1,0 +1,6 @@
+-- ACCEPT: the index `n` is a flexible variable, solved to `zero` in the first
+-- clause and to `suc n` in the second.  Non-recursive on purpose: the point is
+-- the unifier, not the termination checker.
+isNil : {A : Set} (n : N) -> Vec A n -> Bool
+isNil .zero nil = true
+isNil .(suc n) (cons {n} x xs) = false

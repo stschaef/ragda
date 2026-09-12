@@ -1,0 +1,4 @@
+-- `suc n' =?= suc n` decomposes by Injectivity to `n' =?= n`, which needs
+-- Solution -- and therefore needs the decomposed equation to carry a type.
+hd : {A : Set} (n : N) -> Vec A (suc n) -> A
+hd n (cons x xs) = x
