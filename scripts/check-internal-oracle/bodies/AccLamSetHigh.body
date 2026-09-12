@@ -1,0 +1,2 @@
+f : Set₁ → Set₁
+f = λ _ → Set

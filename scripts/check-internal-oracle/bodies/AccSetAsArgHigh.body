@@ -1,0 +1,4 @@
+postulate use1 : Set₁ → Set
+
+B : Set
+B = use1 Set
