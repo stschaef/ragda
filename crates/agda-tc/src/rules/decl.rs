@@ -438,6 +438,18 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
 /// `checkDisplayPragma` installs a display form; ignoring the first is
 /// unsound in the accepting direction the moment a proof relies on it.
 ///
+/// # The non-`BUILTIN` arms are not reachable yet, and that is not this
+/// function's gap
+///
+/// `agda_syntax`'s `scope_check_pragma` produces an `A.Pragma` for a `BUILTIN`
+/// and **drops every other concrete pragma**, so today nothing but the two
+/// `BUILTIN` arms and `OPTIONS` can arrive here.  The arms below are written
+/// anyway, and are the right thing to write: the moment the scope checker
+/// stops dropping a pragma, the choice of what to do with it has to already be
+/// made *here* rather than being decided by whoever happens to land that
+/// change.  Until then the compensating gate is `agda-cli`'s `certifiable`,
+/// which refuses to certify any file containing a pragma at all.
+///
 /// # Deviation from the Haskell original
 ///
 /// Upstream wraps the whole thing in `traceCall (CheckPragma r p)`.

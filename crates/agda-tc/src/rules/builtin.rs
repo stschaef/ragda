@@ -100,11 +100,13 @@
 //!   gate on `optCubical`, which `agda-tc` does not see.  Binding them without
 //!   the gate would accept cubical programs under `--without-K`, so they are
 //!   refused.
-//! * **`verifyPath`, `inductiveCheck`, `checkBuiltinBool`, `builtinSizeHook`,
-//!   `addHaskellPragma`, `setConstTranspAxiom`.**  Every one of them either
-//!   belongs to a builtin this table does not carry, or (the last two) only
-//!   affects compilation, which this build does not do.  Where a *carried*
-//!   builtin has such a hook, it is noted at the entry.
+//! * **`verifyPath`, `builtinSizeHook`, `builtinPathPHook`,
+//!   `addHaskellPragma`, `setConstTranspAxiom`.**  The first three belong to
+//!   builtins this table does not carry; the last two only affect compilation,
+//!   which this build does not do.  (`inductiveCheck`, `checkBuiltinBool` and
+//!   the seven `verify*` hooks *are* ported — they guard builtins that are
+//!   carried, and a carried builtin without its guard is the wrong accept this
+//!   module exists to prevent.)
 //!
 //! # Deviation from the Haskell original
 //!
