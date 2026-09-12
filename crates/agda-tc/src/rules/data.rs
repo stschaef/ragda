@@ -534,10 +534,8 @@ fn check_data_target_sort(
     if let Err(e) = r {
         let depends = (0..nof_ixs).any(|k| crate::free::free_in(&tc.st.terms, k, &s0));
         if depends {
-            return generic_error(
-                tc,
-                format!("The sort of {name} cannot depend on its indices"),
-            );
+            let q = tc.st.terms.intern_qname(name.clone());
+            return type_error(tc, TypeError::SortCannotDependOnItsIndex(q));
         }
         return Err(e);
     }
@@ -569,7 +567,7 @@ pub(crate) fn bind_parameters<R>(
 ) -> TCM<R> {
     if npars == 0 {
         if !ps.is_empty() {
-            return generic_error(tc, "Unexpected parameter");
+            return type_error(tc, TypeError::UnexpectedParameter);
         }
         return k(tc, acc, t);
     }
@@ -591,7 +589,7 @@ pub(crate) fn bind_parameters<R>(
             tc.st.terms.arg_info(info).hiding
         };
         if common::visible(&dh) {
-            return generic_error(tc, "Expected binding for parameter");
+            return type_error(tc, TypeError::ExpectedBindingForParameter);
         }
         return bind_parameter(tc, npars, ps, cod.name, None, dom, cod, acc, k);
     };
@@ -599,11 +597,9 @@ pub(crate) fn bind_parameters<R>(
     let arg = match par {
         a::LamBinding::DomainFull(tb) => match &**tb {
             a::TypedBinding::TBind(_) => {
-                return generic_error(
-                    tc,
-                    "Unexpected type signature for parameter (the parameter types come from \
-                     the data signature)",
-                )
+                // The parameter types come from the data *signature*, so a
+                // type signature at the definition site is never expected.
+                return type_error(tc, TypeError::UnexpectedTypeSignatureForParameter);
             }
             // Upstream `__IMPOSSIBLE__`.
             a::TypedBinding::TLet(_) => return crate::monad::base::impossible(),
@@ -612,7 +608,7 @@ pub(crate) fn bind_parameters<R>(
     };
 
     if !common::noinline_eq_modality(&arg.info.modality, &common::default_modality()) {
-        return generic_error(tc, "Unexpected modality annotation in parameter");
+        return type_error(tc, TypeError::UnexpectedModalityAnnotationInParameter);
     }
 
     // `insertImplicit arg (telToList tel)`, specialised to the single domain we
@@ -635,10 +631,19 @@ pub(crate) fn bind_parameters<R>(
                 let (x, xid) = (agda_utils::intern(&bn.to_arg_name()), bn.id);
                 return bind_parameter(tc, npars, rest, x, Some(xid), dom, cod, acc, k);
             }
-            if common::not_visible(&dh) {
+            // `takeHiddenUntil`: hidden domains are skipped, but only if the
+            // name turns up further along.  Looking *ahead* is the whole
+            // difference between `NoSuchName` and `BadImplicits`, and a
+            // one-domain-at-a-time reading of `insertImplicit` cannot make it:
+            // without this, `data D {A : Set}` followed by `data D {B = B}`
+            // skipped `{A}`, ran out of parameters and reported
+            // `UnexpectedParameter`, where `agda` reports `NoParameterOfName`
+            // (`test/Fail/NoParameterOfName`).
+            if common::not_visible(&dh) && has_parameter_named(tc, npars, t, want) {
                 return bind_parameter(tc, npars, ps, cod.name, None, dom, cod, acc, k);
             }
-            generic_error(tc, format!("No parameter of name {want}"))
+            // `want` is already an `ArgName`, which is a `Symbol`.
+            type_error(tc, TypeError::NoParameterOfName(want))
         }
         None => {
             if common::same_hiding(&dh, &ah) {
@@ -651,9 +656,49 @@ pub(crate) fn bind_parameters<R>(
                 return bind_parameter(tc, npars, ps, cod.name, None, dom, cod, acc, k);
             }
             // `BadImplicits`: e.g. `{x}` against a visible domain.
-            generic_error(tc, "Unexpected parameter")
+            type_error(tc, TypeError::UnexpectedParameter)
         }
     }
+}
+
+/// `takeHiddenUntil (\t -> x == unDom t && sameHiding a t)`, as a predicate.
+///
+/// Is there a domain named `want` among the next `npars` domains of `t`,
+/// before the first *visible* one?  Upstream (`Implicit.hs:252`) breaks the
+/// telescope at the first domain that matches or is visible, and calls the
+/// whole thing `NoSuchName` when that break point is the end of the list or a
+/// visible domain.
+///
+/// # Deviation
+///
+/// The `sameHiding a t` conjunct is not tested, matching the accept branch at
+/// the call site, which compares the name only.  Testing it would reject
+/// strictly more, so the two agreeing is what matters: a name that is found
+/// here is a name the caller will bind.
+///
+/// The scan reads `Abs::body` directly rather than `term::body_of`, because it
+/// looks only at hiding and at names, neither of which a substitution moves.
+fn has_parameter_named(
+    tc: &Tc<'_>,
+    npars: u32,
+    mut t: Type,
+    want: agda_utils::Symbol,
+) -> bool {
+    for _ in 0..npars {
+        let Term::Pi(dom, cod) = tc.st.terms.term(t.term) else {
+            return false;
+        };
+        let d = *tc.st.terms.dom(dom);
+        let info = tc.st.terms.arg_info(d.info);
+        if tc.st.terms.named_name(d.name).map(|nn| nn.thing.thing) == Some(want) {
+            return true;
+        }
+        if common::visible(&info.hiding) {
+            return false;
+        }
+        t = cod.body;
+    }
+    false
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -687,18 +732,15 @@ pub fn check_data_sort(tc: &mut Tc<'_>, name: &a::name::QName, s: SortId) -> TCM
     let b = crate::conversion::sorts::reduce_sort(tc, s)?;
     let blocker = b.blocker();
     let s = b.ignore();
-    let no = |tc: &mut Tc<'_>, what: &str| -> TCM<()> {
-        generic_error(
-            tc,
-            format!("The sort {what} does not admit data or record declarations ({name})"),
-        )
+    // `SortDoesNotAdmitDataDefinitions QName Sort`.  The offending sort is
+    // dropped from the payload, not the check: see the note on [`TypeError`].
+    let no = |tc: &mut Tc<'_>| -> TCM<()> {
+        let q = tc.st.terms.intern_qname(name.clone());
+        type_error(tc, TypeError::SortDoesNotAdmitDataDefinitions(q))
     };
     match tc.st.terms.sort(s) {
         Sort::Univ(..) | Sort::Inf(..) | Sort::DefS(..) => Ok(()),
-        Sort::SizeUniv => no(tc, "SizeUniv"),
-        Sort::LockUniv => no(tc, "LockUniv"),
-        Sort::LevelUniv => no(tc, "LevelUniv"),
-        Sort::IntervalUniv => no(tc, "IntervalUniv"),
+        Sort::SizeUniv | Sort::LockUniv | Sort::LevelUniv | Sort::IntervalUniv => no(tc),
         // Upstream postpones with a `CheckDataSort` constraint.  There is no
         // such constraint here, so a blocked sort is a pattern violation: the
         // caller retries or reports, never accepts.
@@ -980,7 +1022,8 @@ fn check_params(
 ///   it falls through to the base case, which is the stricter branch.
 /// * `fitSort` upstream catches the failure and turns it into a
 ///   `ConstructorDoesNotFitInData` warning that `errorWarnings` promotes.  Here
-///   it is an error directly, which is the same verdict by a shorter route.
+///   it is an error directly, which is the same verdict by a shorter route —
+///   and, since [`fit_sort`] does the renaming, under the same name.
 pub fn fits_in(
     tc: &mut Tc<'_>,
     data_or_record: DataOrRecord<()>,
@@ -1012,11 +1055,12 @@ pub fn fits_in(
     } else {
         s
     };
-    fits_in_go(tc, uc, forceds, con_t, s_target)
+    fits_in_go(tc, con, uc, forceds, con_t, s_target)
 }
 
 fn fits_in_go(
     tc: &mut Tc<'_>,
+    con: QNameId,
     uc: UniverseCheck,
     forceds: &[IsForced],
     t: Type,
@@ -1025,7 +1069,7 @@ fn fits_in_go(
     crate::conversion::deeper(tc, "fitsIn", |tc| {
         let v = crate::reduce::reduce(tc, t.term)?;
         let Term::Pi(dom, cod) = tc.st.terms.term(v) else {
-            fit_sort(tc, t.sort, s)?;
+            fit_sort(tc, con, t.sort, s)?;
             return Ok(0);
         };
         let (forced, forceds2) = match forceds.split_first() {
@@ -1036,7 +1080,7 @@ fn fits_in_go(
             let ds = dom_sort_of(tc, dom);
             let sa = crate::conversion::sorts::reduce_sort(tc, ds)?.ignore();
             if !matches!(tc.st.terms.sort(sa), Sort::SizeUniv) {
-                fit_sort(tc, sa, s)?;
+                fit_sort(tc, con, sa, s)?;
             }
         }
         let body = term::body_of(tc, cod);
@@ -1055,15 +1099,42 @@ fn fits_in_go(
                     rho,
                     s,
                 );
-                fits_in_go(tc, uc, forceds2, body, s)
+                fits_in_go(tc, con, uc, forceds2, body, s)
             },
         )?;
         Ok(n + 1)
     })
 }
 
-fn fit_sort(tc: &mut Tc<'_>, sa: SortId, s: SortId) -> TCM<()> {
-    crate::conversion::sorts::leq_sort(tc, sa, s)
+/// `fitSort sa s0 s = leqSort sa s `catchError` \ err -> warning $
+/// ConstructorDoesNotFitInData dataOrRecord con sa s0 err`
+/// (`Rules/Data.hs:1823`).
+///
+/// # Why the failure is renamed rather than propagated
+///
+/// The sort comparison itself reports `UnequalSorts`/`UnequalTerms`, which is
+/// true but is not the error `agda` prints: upstream catches it and re-raises
+/// it as the `ConstructorDoesNotFitInData` *warning*, and that warning is in
+/// `errorWarnings`, so the verdict is still a rejection and the goldens carry
+/// `error: [ConstructorDoesNotFitInData]` (`Fail/NotLeqSort`, `Fail/Issue203`,
+/// `Fail/Issue689`, `Fail/LargeIndices` and three more).  Before this, those
+/// seven were rejected for the right reason under the wrong name.
+///
+/// # Deviation: only a `TypeError` is caught
+///
+/// Upstream's `catchError` catches every `TCErr`, including `PatternErr`.
+/// Here a blocked comparison, an unported construct
+/// ([`TCErr::NotImplemented`]) and budget exhaustion are re-thrown unchanged.
+/// Swallowing those would turn "we have not been taught this" into a
+/// confident verdict about the user's program, which is the one trade this
+/// port does not make.
+fn fit_sort(tc: &mut Tc<'_>, con: QNameId, sa: SortId, s: SortId) -> TCM<()> {
+    match crate::conversion::sorts::leq_sort(tc, sa, s) {
+        Err(TCErr::TypeError(_)) => {
+            type_error(tc, TypeError::ConstructorDoesNotFitInData(con))
+        }
+        other => other,
+    }
 }
 
 /// `checkIndexSorts`: with `--without-K`, the index sorts must fit in the data

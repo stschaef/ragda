@@ -912,7 +912,73 @@ fn blames_the_port(
 #[cfg(feature = "scope")]
 fn scope_diagnostic(e: &agda_syntax::scope::monad::ScopeError) -> Diagnostic {
     let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
-    Diagnostic::new(location, e.name(), e.to_string())
+    Diagnostic::new(location, scope_error_name(e), e.to_string())
+}
+
+/// The `ErrorName` a `ScopeError` prints under, with the *wrapper* variants
+/// resolved to the constructor upstream actually names.
+///
+/// # Why this is not just [`ScopeError::name`]
+///
+/// Three `ScopeError` variants are envelopes around a structured payload that
+/// upstream does **not** have a `TypeError` constructor for.  Upstream's
+/// `Agda.TypeChecking.Errors.Names.typeErrorName` unwraps each of them:
+///
+/// ```haskell
+/// OperatorInformation _ _  err -> typeErrorName err
+/// NicifierError            err -> NicifierError_ $ declarationExceptionName err
+/// ```
+///
+/// and the import-directive and fixity checks raise the leaf constructor
+/// (`DuplicateImports`, `RepeatedNamesInImportDirective`,
+/// `MultipleFixityDecls`, `MultiplePolarityPragmas`) directly rather than any
+/// wrapper at all — see `Agda.Syntax.Scope.Monad.applyImportDirectiveM` and
+/// `Agda.Syntax.Concrete.Fixity.computeFixitiesAndPolarities`.
+///
+/// [`ScopeError::name`] returns the *envelope*'s name for all three, so the
+/// port printed `[OperatorError]`, `[BadImportDirective]` and
+/// `[MultipleFixityDecls]` where the golden names the leaf.  **No `.err` file
+/// in `test/Fail` contains `[OperatorError]` or `[BadImportDirective]`** —
+/// they are not upstream constructors — so every one of those was a
+/// guaranteed mismatch.  This is a naming fix only: the verdict, the range
+/// and the body are unchanged, and each arm below reports the constructor for
+/// the payload that is actually present, not a guess.
+///
+/// It lives here, in the renderer, rather than in `agda-syntax`, because
+/// PORTING.md rule 5 puts the `(ErrorName, Dialect)` catalogue in the
+/// renderer, and because `ScopeError::name` is `agda-syntax`'s to change.
+#[cfg(feature = "scope")]
+fn scope_error_name(e: &agda_syntax::scope::monad::ScopeError) -> &'static str {
+    use agda_syntax::concrete::fixity::FixityError;
+    use agda_syntax::concrete::operators::OperatorError;
+    use agda_syntax::scope::base::ImportDirectiveProblem as P;
+    use agda_syntax::scope::monad::ScopeError;
+
+    match e {
+        // `OperatorInformation` is a wrapper upstream and `typeErrorName`
+        // recurses through it; `LHSOrPatSyn` does *not* change the name
+        // (`NoParseForLHS{} -> NoParseForLHS_`, unconditionally).
+        ScopeError::OperatorError(_, err) => match **err {
+            OperatorError::NoParseForApplication(..) => "NoParseForApplication",
+            OperatorError::AmbiguousParseForApplication(..) => "AmbiguousParseForApplication",
+            OperatorError::NoParseForLHS(..) => "NoParseForLHS",
+            OperatorError::AmbiguousParseForLHS(..) => "AmbiguousParseForLHS",
+        },
+        // The two *error* members of `ImportDirectiveProblem`.  The rest are
+        // warnings upstream and should never reach this arm; if one does,
+        // naming the envelope is the honest answer rather than inventing a
+        // constructor, and the case stays a mismatch rather than a false pass.
+        ScopeError::BadImportDirective(_, p) => match **p {
+            P::RepeatedNamesInImportDirective(..) => "RepeatedNamesInImportDirective",
+            P::DuplicateImports(..) => "DuplicateImports",
+            _ => "BadImportDirective",
+        },
+        ScopeError::FixityError(err) => match **err {
+            FixityError::MultipleFixityDecls(..) => "MultipleFixityDecls",
+            FixityError::MultiplePolarityPragmas(..) => "MultiplePolarityPragmas",
+        },
+        _ => e.name(),
+    }
 }
 
 #[cfg(not(feature = "scope"))]

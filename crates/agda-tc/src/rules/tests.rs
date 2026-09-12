@@ -941,7 +941,7 @@ fn an_irrelevant_variable_may_not_be_used_relevantly() {
          \n\
          bad : (@irr x : A) → A\n\
          bad x = x\n",
-        "is declared irrelevant",
+        "VariableIsIrrelevant",
     );
 }
 
@@ -959,7 +959,7 @@ fn an_irrelevant_lambda_binder_may_not_be_used_relevantly() {
          \n\
          bad : (@irr x : A) → A\n\
          bad = λ x → x\n",
-        "is declared irrelevant",
+        "VariableIsIrrelevant",
     );
 }
 
@@ -978,7 +978,7 @@ fn an_erased_variable_may_not_be_used_at_runtime() {
          \n\
          bad : (@0 x : A) → A\n\
          bad x = x\n",
-        "is declared erased",
+        "VariableIsErased",
     );
 }
 
@@ -992,7 +992,7 @@ fn an_erased_lambda_binder_may_not_be_used_at_runtime() {
          \n\
          bad : (@0 x : A) → A\n\
          bad = λ x → x\n",
-        "is declared erased",
+        "VariableIsErased",
     );
 }
 
@@ -1011,7 +1011,7 @@ fn an_erased_variable_may_not_fill_a_relevant_parameter() {
          \n\
          bad : (@0 x : A) → A\n\
          bad x = f x\n",
-        "is declared erased",
+        "VariableIsErased",
     );
 }
 
@@ -1031,7 +1031,7 @@ fn an_erased_variable_may_not_be_used_in_a_term_of_type_set() {
          \n\
          bad : (@0 B : Set) → Set\n\
          bad B = F B\n",
-        "is declared erased",
+        "VariableIsErased",
     );
 }
 
@@ -1056,7 +1056,7 @@ fn a_continuous_variable_may_not_fill_a_flat_parameter() {
          \n\
          bad : (x : A) → A\n\
          bad x = f x\n",
-        "Squash",
+        "VariableIsOfUnusableCohesion",
     );
 }
 
@@ -1401,7 +1401,7 @@ fn experimental_irrelevance_is_absent_and_over_rejects() {
     assert!(
         t.outcomes.iter().any(|o| matches!(
             o,
-            Outcome::TypeError(m) if m.contains("is declared irrelevant")
+            Outcome::TypeError(m) if m.contains("VariableIsIrrelevant")
         )),
         "expected the default-flag behaviour of agda 2.9.0: {:?}",
         t.outcomes
@@ -1507,7 +1507,7 @@ fn an_irrelevant_definition_may_not_be_used_in_a_relevant_position() {
     assert!(
         t.outcomes.iter().any(|o| matches!(
             o,
-            Outcome::TypeError(m) if m.contains("declared irrelevant")
+            Outcome::TypeError(m) if m.contains("DefinitionIsIrrelevant")
         )),
         "expected DefinitionIsIrrelevant: {:?}",
         t.outcomes
@@ -1528,7 +1528,7 @@ fn an_erased_definition_may_not_be_used_in_a_present_position() {
     assert!(
         t.outcomes.iter().any(|o| matches!(
             o,
-            Outcome::TypeError(m) if m.contains("declared erased")
+            Outcome::TypeError(m) if m.contains("DefinitionIsErased")
         )),
         "expected DefinitionIsErased: {:?}",
         t.outcomes

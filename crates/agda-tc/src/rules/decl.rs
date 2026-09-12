@@ -261,9 +261,10 @@ fn check_decl_body(tc: &mut Tc<'_>, d: &a::Declaration) -> TCM<()> {
         a::Declaration::Axiom(ax) => check_type_signature(tc, ax),
 
         // `A.Field{} -> typeError FieldOutsideRecord`.
-        a::Declaration::Field(_) => {
-            crate::rules::generic_error(tc, "Field outside record")
-        }
+        a::Declaration::Field(_) => crate::rules::type_error(
+            tc,
+            crate::monad::base::TypeError::FieldOutsideRecord,
+        ),
 
         // `A.DataSig i er x ps t -> checkSig DataName i er x ps t`
         // `A.RecSig  i er x ps t -> checkSig RecName  i er x ps t`
