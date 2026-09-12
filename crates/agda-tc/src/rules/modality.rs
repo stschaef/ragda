@@ -76,8 +76,8 @@ use agda_syntax::common::{
     self, ArgInfo, Modality, ModalPolarity, PolarityModality, Quantity,
 };
 
-use crate::monad::base::{Tc, TCM};
-use crate::rules::{generic_error, VarEntry, VarStack};
+use crate::monad::base::{Tc, TypeError, TCM};
+use crate::rules::{type_error, VarEntry, VarStack};
 use crate::syntax_internal::DomId;
 
 /* -------------------------------------------------------------------------- */
@@ -338,12 +338,29 @@ fn rebuild(
 ///
 /// # Error representation
 ///
-/// Upstream has four `TypeError` constructors for these.  `monad/base.rs`'s
-/// `TypeError` is outside this change's blast radius, so they are reported as
-/// `GenericError` carrying **upstream's exact message text** — checked against
-/// `agda` 2.9.0 and against `~/agda/test/Fail/*.err`.  Turning them into named
-/// constructors is a one-line-each change to `TypeError` plus `pretty.rs`, and
-/// is what the `(ErrorName, Dialect)` catalogue of PORTING.md rule 5 wants.
+/// Upstream has four `TypeError` constructors for these, and **so does this
+/// port now**: `VariableIsIrrelevant`, `VariableIsErased`,
+/// `VariableIsOfUnusableCohesion` and `VariableIsOfUnusablePolarity`, the
+/// change PORTING.md rule 5's `(ErrorName, Dialect)` catalogue wants.  They
+/// used to be `GenericError`s carrying upstream's exact message text, which
+/// `agda-cli` will not print a tag for, so `Fail/IrrelevantFin` and the rest
+/// of the irrelevance goldens were rejected *correctly* and reported as
+/// "unsupported".  The guards below are untouched; only the envelope changed.
+/// The interned spelling of a variable, for the error payloads below.
+///
+/// Upstream's four `VariableIs…` constructors carry the whole `A.Name`.  Here
+/// they carry the identifier only: see the note on [`TypeError`] for why the
+/// rest would be retained and never read.  `Display for A.Name` is the
+/// concrete spelling of *this* occurrence, which is what the message prints.
+fn var_name(x: &a::name::Name) -> agda_utils::Symbol {
+    agda_utils::intern(&x.to_string())
+}
+
+/// The interned id of a definition's name, for the `DefinitionIs…` payloads.
+fn qname(tc: &mut Tc<'_>, x: &a::name::QName) -> crate::syntax_internal::QNameId {
+    tc.st.terms.intern_qname(x.clone())
+}
+
 pub fn check_variable_modality(
     tc: &mut Tc<'_>,
     x: &a::name::Name,
@@ -357,10 +374,7 @@ pub fn check_variable_modality(
 
     // `VariableIsIrrelevant`.
     if !common::usable_relevance(&m.relevance) {
-        return generic_error(
-            tc,
-            format!("Variable {x} is declared irrelevant, so it cannot be used here"),
-        );
+        return type_error(tc, TypeError::VariableIsIrrelevant(var_name(x)));
     }
 
     // `VariableIsErased`.  Conor McBride style: the quantity *available* for
@@ -370,31 +384,18 @@ pub fn check_variable_modality(
     if tc.st.policy().erasure {
         let want = tc.env.cold.modality.quantity.clone();
         if !common::more_quantity(&m.quantity, &want) {
-            return generic_error(
-                tc,
-                format!("Variable {x} is declared erased, so it cannot be used here"),
-            );
+            return type_error(tc, TypeError::VariableIsErased(var_name(x)));
         }
     }
 
     // `VariableIsOfUnusableCohesion`.
     if tc.st.policy().cohesion && !common::usable_cohesion(&m.cohesion) {
-        let c = m.cohesion;
-        return generic_error(
-            tc,
-            format!("Variable {x} is declared {c:?} so it cannot be used here"),
-        );
+        return type_error(tc, TypeError::VariableIsOfUnusableCohesion(var_name(x)));
     }
 
     // `VariableIsOfUnusablePolarity`.
     if tc.st.policy().polarity_modality && !common::usable_polarity(&m.polarity) {
-        let p = m.polarity.ann;
-        return generic_error(
-            tc,
-            format!(
-                "Variable {x} is bound with {p} polarity, so it cannot be used here"
-            ),
-        );
+        return type_error(tc, TypeError::VariableIsOfUnusablePolarity(var_name(x)));
     }
 
     Ok(())
@@ -446,8 +447,9 @@ pub fn check_variable_modality(
 ///   upstream, so the `then` branch is taken unconditionally for an irrelevant
 ///   projection: `ProjectionIsIrrelevant`, never an accept.  When pragma
 ///   options land this becomes one `&&`.
-/// * The errors are `GenericError`s carrying upstream's message text, for the
-///   reason given on [`check_variable_modality`].
+/// * The errors are upstream's own `DefinitionIsIrrelevant`,
+///   `DefinitionIsErased` and `ProjectionIsIrrelevant`, for the reason given
+///   on [`check_variable_modality`].
 pub fn check_definition_modality(
     tc: &mut Tc<'_>,
     x: &a::name::QName,
@@ -462,17 +464,13 @@ pub fn check_definition_modality(
     if !common::is_relevant(&d.relevance) {
         if is_projection {
             // `--irrelevant-projections` is off, so this is unconditional.
-            return generic_error(
-                tc,
-                format!("Projection {x} is irrelevant, so it can only be used in an irrelevant position"),
-            );
+            let q = qname(tc, x);
+            return type_error(tc, TypeError::ProjectionIsIrrelevant(q));
         }
         let want = tc.env.cold.modality.relevance.clone();
         if !common::more_relevant(&d.relevance, &want) {
-            return generic_error(
-                tc,
-                format!("Identifier {x} is declared irrelevant, so it cannot be used here"),
-            );
+            let q = qname(tc, x);
+            return type_error(tc, TypeError::DefinitionIsIrrelevant(q));
         }
     }
 
@@ -480,10 +478,8 @@ pub fn check_definition_modality(
     if tc.st.policy().erasure && !matches!(d.quantity, Quantity::Quantityω(_)) {
         let want = tc.env.cold.modality.quantity.clone();
         if !common::more_quantity(&d.quantity, &want) {
-            return generic_error(
-                tc,
-                format!("Identifier {x} is declared erased, so it cannot be used here"),
-            );
+            let q = qname(tc, x);
+            return type_error(tc, TypeError::DefinitionIsErased(q));
         }
     }
 
@@ -522,11 +518,7 @@ pub fn lambda_modality_check(
     if info.modality.relevance == def.relevance {
         out.modality.relevance = dom.relevance.clone();
     } else if !common::same_relevance(&dom.relevance, &info.modality.relevance) {
-        // `WrongIrrelevanceInLambda`.
-        return generic_error(
-            tc,
-            "The irrelevance of the lambda does not match the expected type",
-        );
+        return type_error(tc, TypeError::WrongIrrelevanceInLambda);
     }
 
     // `lambdaQuantityCheck`: note the test is `noUserQuantity`, not equality
@@ -534,33 +526,21 @@ pub fn lambda_modality_check(
     if common::no_user_quantity(&info.modality.quantity) {
         out.modality.quantity = dom.quantity.clone();
     } else if !common::same_quantity(&dom.quantity, &info.modality.quantity) {
-        // `WrongQuantityInLambda`.
-        return generic_error(
-            tc,
-            "The quantity of the lambda does not match the expected type",
-        );
+        return type_error(tc, TypeError::WrongQuantityInLambda);
     }
 
     // `lambdaCohesionCheck`.
     if info.modality.cohesion == def.cohesion {
         out.modality.cohesion = dom.cohesion;
     } else if !common::same_cohesion(dom.cohesion, info.modality.cohesion) {
-        // `WrongCohesionInLambda`.
-        return generic_error(
-            tc,
-            "The cohesion of the lambda does not match the expected type",
-        );
+        return type_error(tc, TypeError::WrongCohesionInLambda);
     }
 
     // `lambdaPolarityCheck`.
     if info.modality.polarity == def.polarity {
         out.modality.polarity = dom.polarity;
     } else if !common::same_polarity(dom.polarity, info.modality.polarity) {
-        // `WrongPolarityInLambda`.
-        return generic_error(
-            tc,
-            "The polarity of the lambda does not match the expected type",
-        );
+        return type_error(tc, TypeError::WrongPolarityInLambda);
     }
 
     Ok(out)

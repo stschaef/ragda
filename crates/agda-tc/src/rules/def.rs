@@ -96,17 +96,16 @@
 //! exit-42 rejection carrying the golden's `[ErrorName]` with an
 //! uninformative exit 86.
 //!
-//! # Two rejections that are currently under-reported
+//! # Two rejections that used to be under-reported
 //!
 //! `UnexpectedWithPatterns` and `AbsentRHSRequiresAbsurdPattern` are real
-//! `TypeError`s upstream with goldens that name them, but
-//! [`crate::monad::base::TypeError`] has no constructor for either, so they go
-//! out through [`crate::rules::generic_error`] — and `agda-cli`'s `NAMES`
-//! table deliberately does not tag `GenericError`, so they land on exit 86
-//! rather than exit 42.  The verdict is the conservative one and no golden is
-//! contradicted, but the two cases do not score.  Fixing it needs a
-//! constructor in `monad/base.rs` and an entry in `agda-cli`'s `NAMES`,
-//! neither of which is this module's to add.
+//! `TypeError`s upstream with goldens that name them, and they used to go out
+//! through [`crate::rules::generic_error`] — which `agda-cli`'s `NAMES` table
+//! deliberately does not tag, so they landed on exit 86 rather than exit 42.
+//! Both now have a constructor in
+//! [`crate::monad::base::TypeError`] and an entry in `agda-cli`'s `NAMES`, so
+//! the rejection carries the golden's name.  The verdict is unchanged; only
+//! the envelope is.
 //! # Deviations from the Haskell original
 //!
 //! * **Clauses are added once, at the end, not one at a time.**  Upstream's
@@ -478,7 +477,10 @@ fn check_clause(
     let aps: Vec<NamedArg<a::Pattern>> = c.lhs.pats.to_vec();
     let (aps, trailing) = a::pattern::split_off_trailing_with_patterns(aps);
     if !trailing.is_empty() {
-        return crate::rules::generic_error(tc, "Unexpected with patterns");
+        return crate::rules::type_error(
+            tc,
+            crate::monad::base::TypeError::UnexpectedWithPatterns,
+        );
     }
 
     // `unless (null strippedPats)`: these only ever occur on a with-clause,
@@ -709,10 +711,9 @@ fn check_rhs(
         a::RHS::AbsurdRHS => {
             if !r.has_absurd {
                 // `unless absurdPat $ typeError AbsentRHSRequiresAbsurdPattern`.
-                return crate::rules::generic_error(
+                return crate::rules::type_error(
                     tc,
-                    "The right-hand side can only be omitted if there is an absurd pattern, () \
-                     or {}, in the left-hand side",
+                    crate::monad::base::TypeError::AbsentRHSRequiresAbsurdPattern,
                 );
             }
             Ok(None)

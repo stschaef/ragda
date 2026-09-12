@@ -73,6 +73,7 @@
 
 use crate::syntax_internal::{Blocker, Persistent, QNameId, TermId, Type};
 use agda_syntax::common::{MetaId, Modality, ProblemId};
+use agda_utils::Symbol;
 use std::rc::Rc;
 
 pub use crate::monad::context::{CheckpointId, Context, ContextId};
@@ -224,12 +225,47 @@ pub struct TypeErrorData {
 /// `TypeError`.  A deliberately small starting set; see [`TypeErrorData`].
 #[derive(Clone, Debug)]
 pub enum TypeError {
-    /// `UnequalTerms`.
+    /// `UnequalTerms`, i.e. `ConversionError_` with `convErrTys =
+    /// FailAsTermsOf{}` (`Errors/Names.hs:41`).
+    ///
+    /// `ty` is `None` for `CompareAs::AsSizes`, which upstream fills in with
+    /// `sizeType`; `Monad/SizedTypes.hs` is not ported, so the type is simply
+    /// absent.  It is **not** the type-comparison case — see
+    /// [`TypeError::UnequalTypes`].
     UnequalTerms {
         cmp: Comparison,
         lhs: Persistent<TermId>,
         rhs: Persistent<TermId>,
         ty: Option<Persistent<Type>>,
+    },
+    /// `UnequalTypes`, i.e. `ConversionError_` with `convErrTys =
+    /// FailAsTypes` (`Errors/Names.hs:40`).
+    ///
+    /// Upstream has one `TypeError` constructor for both, `ConversionError_`,
+    /// and `typeErrorName` splits it on the `FailedCompareAs`:
+    ///
+    /// ```haskell
+    /// ConversionError_ ConversionError{convErrTys = cmp} -> case cmp of
+    ///   FailAsTypes{}   -> UnequalTypes_
+    ///   FailAsTermsOf{} -> UnequalTerms_
+    /// ```
+    ///
+    /// and `failConversion` builds the `FailedCompareAs` from the `CompareAs`
+    /// the comparison was running under — `AsTypes -> FailAsTypes`, both
+    /// `AsTermsOf` and `AsSizes` to `FailAsTermsOf`
+    /// (`Conversion/Errors.hs:259`).  Here the two names are two constructors,
+    /// because the port renders from the constructor rather than from a
+    /// `Pretty` instance.
+    ///
+    /// **The distinction is the checker's, not the renderer's**: `AsTypes` is
+    /// set by `conversion::compare_type`/`leq_type` and by nothing else, which
+    /// is exactly upstream's `compareType`/`leqType`.  There is no payload
+    /// type because a type comparison has none — that is what makes it a type
+    /// comparison.
+    UnequalTypes {
+        cmp: Comparison,
+        lhs: Persistent<TermId>,
+        rhs: Persistent<TermId>,
     },
     /// `UnequalSorts`.
     UnequalSorts(Persistent<TermId>, Persistent<TermId>),
@@ -263,6 +299,103 @@ pub enum TypeError {
     NotStrictlyPositive(QNameId),
     /// `RecursiveRecordNeedsInductivity`.  Also an `errorWarnings` member.
     RecursiveRecordNeedsInductivity(QNameId),
+
+    /* ---------------------------------------------------------------- */
+    /* Modality: Rules/Term.hs's usability guards                        */
+    /* ---------------------------------------------------------------- */
+    //
+    // All eleven were [`TypeError::GenericError`]s carrying upstream's exact
+    // message text.  That was measurably the wrong shape: `agda-cli` refuses
+    // to print a tag for `GenericError` (no `.err` in `test/Fail` contains
+    // `[GenericError]`, so printing it is a guaranteed mismatch), which made
+    // a correct rejection indistinguishable from an unported construct.  The
+    // *reason* each one is raised for is unchanged; only the envelope is.
+    //
+    // The payload is the identifier, interned, rather than upstream's whole
+    // `Name`/`QName` plus `Cohesion`/`PolarityModality`: `agda-cli`'s
+    // `type_error_message` renders an empty body for every constructor until
+    // the `Pretty` instances land, so a heavier payload would be retained and
+    // never read.  Widening it is a one-line change when the printers arrive.
+    /// `VariableIsIrrelevant Name` (`Monad/Base.hs:5790`).
+    VariableIsIrrelevant(Symbol),
+    /// `VariableIsErased Name` (`Monad/Base.hs:5791`).
+    VariableIsErased(Symbol),
+    /// `VariableIsOfUnusableCohesion Name Cohesion` (`Monad/Base.hs:5792`).
+    VariableIsOfUnusableCohesion(Symbol),
+    /// `VariableIsOfUnusablePolarity Name PolarityModality`
+    /// (`Monad/Base.hs:5796`).
+    VariableIsOfUnusablePolarity(Symbol),
+    /// `DefinitionIsIrrelevant QName` (`Monad/Base.hs:5787`).
+    DefinitionIsIrrelevant(QNameId),
+    /// `DefinitionIsErased QName` (`Monad/Base.hs:5788`).
+    DefinitionIsErased(QNameId),
+    /// `ProjectionIsIrrelevant QName` (`Monad/Base.hs:5789`).
+    ProjectionIsIrrelevant(QNameId),
+    /// `WrongIrrelevanceInLambda` (`Monad/Base.hs:5740`).
+    WrongIrrelevanceInLambda,
+    /// `WrongQuantityInLambda` (`Monad/Base.hs:5742`).
+    WrongQuantityInLambda,
+    /// `WrongCohesionInLambda` (`Monad/Base.hs:5744`).
+    WrongCohesionInLambda,
+    /// `WrongPolarityInLambda` (`Monad/Base.hs:5746`).
+    WrongPolarityInLambda,
+
+    /* ---------------------------------------------------------------- */
+    /* Rules/Data.hs                                                     */
+    /* ---------------------------------------------------------------- */
+    /// `UnexpectedParameter A.LamBinding` (`Monad/Base.hs:5897`).
+    UnexpectedParameter,
+    /// `NoParameterOfName ArgName` (`Monad/Base.hs:5898`).
+    NoParameterOfName(Symbol),
+    /// `UnexpectedModalityAnnotationInParameter A.LamBinding`
+    /// (`Monad/Base.hs:5899`).
+    UnexpectedModalityAnnotationInParameter,
+    /// `ExpectedBindingForParameter (Dom Type) (Abs Type)`
+    /// (`Monad/Base.hs:5900`).
+    ExpectedBindingForParameter,
+    /// `UnexpectedTypeSignatureForParameter (List1 (NamedArg A.Binder))`
+    /// (`Monad/Base.hs:5901`).
+    UnexpectedTypeSignatureForParameter,
+    /// `SortDoesNotAdmitDataDefinitions QName Sort` (`Monad/Base.hs:5902`).
+    SortDoesNotAdmitDataDefinitions(QNameId),
+    /// `SortCannotDependOnItsIndex QName Type` (`Monad/Base.hs:5903`).
+    SortCannotDependOnItsIndex(QNameId),
+    /// `ConstructorDoesNotFitInData DataOrRecord_ QName Sort Sort TCErr`
+    /// (`Monad/Base.hs:5150`).
+    ///
+    /// A `Warning` upstream, raised by `Rules/Data.hs`'s `fitSort` from a
+    /// caught sort-comparison failure — but a member of `errorWarnings`
+    /// (`Interaction/Options/Warnings.hs:174`), so `agda` exits 42 on it and
+    /// the goldens carry `error: [ConstructorDoesNotFitInData]`.  Same
+    /// reasoning as [`TypeError::NotStrictlyPositive`] above: the port has no
+    /// fatal-warning channel out of `agda-tc`, so it is an error here.
+    ConstructorDoesNotFitInData(QNameId),
+
+    /* ---------------------------------------------------------------- */
+    /* Rules/Decl.hs                                                     */
+    /* ---------------------------------------------------------------- */
+    /// `FieldOutsideRecord` (`Monad/Base.hs:5845`).
+    FieldOutsideRecord,
+
+    /* ---------------------------------------------------------------- */
+    /* Rules/Def.hs                                                      */
+    /* ---------------------------------------------------------------- */
+    //
+    // `rules/def.rs`'s module documentation asks for these two by name: both
+    // are real `TypeError`s upstream with goldens that name them, both were
+    // going out as `GenericError`, and `agda-cli` will not tag a
+    // `GenericError`, so both landed on exit 86 instead of exit 42.  The
+    // verdict was already the right one; only the name was missing.
+    /// `AbsentRHSRequiresAbsurdPattern` (`Monad/Base.hs:5832`).
+    AbsentRHSRequiresAbsurdPattern,
+    /// `UnexpectedWithPatterns (List1 A.Pattern)` (`Monad/Base.hs:5839`).
+    ///
+    /// The patterns are dropped: they exist upstream only to be printed, and
+    /// `agda-cli` renders an empty body for every constructor here.  Carrying
+    /// them would mean `agda-tc`'s error type depending on abstract syntax it
+    /// otherwise does not need.
+    UnexpectedWithPatterns,
+
     /// A scope error, raised by the front end.
     ///
     /// `Agda.Syntax.Scope.Monad` and `Agda.Syntax.Translation.ConcreteToAbstract`

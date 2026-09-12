@@ -222,7 +222,14 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
             "reported {}, but it is not a verdict this build will stand behind \
              (the constructor is not in agda-cli's vetted table, so printing \
              its name would be a guess at the golden's tag)",
-            type_error_name(&d.kind).unwrap_or("a type error"),
+            // `constructor_head`, not `type_error_name`: the point of this
+            // line is to say *which* constructor was refused, so that a sweep
+            // can rank the refusals and the next variant to vet is a measured
+            // choice rather than a guess.  `type_error_name` returns `None`
+            // for exactly the constructors this arm reports, so it printed
+            // "a type error" for every one of them and the line answered no
+            // question at all.
+            constructor_head(&d.kind),
         ),
         e => format!("{e:?}"),
     };
@@ -244,12 +251,23 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
 /// `None` when it is not a name this crate has vetted; the caller then
 /// reports `Unsupported` rather than inventing a tag.
 fn type_error_name(k: &agda_tc::monad::base::TypeError) -> Option<&'static str> {
-    // `Debug` derives the constructor name, and the port keeps the Haskell
-    // spelling, so the leading identifier is the upstream constructor.  The
-    // leak is that it is not `&'static`, which is what the table is for.
+    let head = constructor_head(k);
+    NAMES.iter().copied().find(|n| **n == *head)
+}
+
+/// The `TypeError` constructor's spelling, vetted or not.
+///
+/// `Debug` derives the constructor name, and the port keeps the Haskell
+/// spelling, so the leading identifier is the upstream constructor.  The leak
+/// is that it is not `&'static`, which is what [`NAMES`] is for.
+///
+/// Outside [`type_error_name`] this is only used in the exit-86
+/// `unimplemented` line, which is this port's own diagnostic channel and is
+/// not compared against any golden, so an unvetted spelling is safe there in
+/// a way it is not in `error: [...]`.
+fn constructor_head(k: &agda_tc::monad::base::TypeError) -> String {
     let s = format!("{k:?}");
-    let head = s.split(['(', ' ', '{']).next().unwrap_or("");
-    NAMES.iter().copied().find(|n| *n == head)
+    s.split(['(', ' ', '{']).next().unwrap_or("").to_owned()
 }
 
 /// The `TypeError` constructors this crate is willing to print, spelled as
@@ -272,6 +290,11 @@ const NAMES: &[&str] = &[
     "ShouldBeASort",
     "ShouldBeRecordType",
     "UnequalTerms",
+    // The `FailAsTypes` half of upstream's `ConversionError_`, split out in
+    // `agda_tc::conversion::fail_conversion`.  `test/Fail` has 148 goldens
+    // naming it against 162 naming `UnequalTerms`, and they were all one
+    // constructor here, so half of every conversion failure was mislabelled.
+    "UnequalTypes",
     "UnequalSorts",
     "UnequalLevel",
     "UnequalRelevance",
@@ -310,6 +333,42 @@ const NAMES: &[&str] = &[
     // exits 42 on them and the goldens carry these exact tags.
     "NotStrictlyPositive",
     "RecursiveRecordNeedsInductivity",
+    // `Rules/Term.hs`'s modality guards, ported in `rules/modality.rs`:
+    // `checkVariableModality`, `checkDefinitionModality` and
+    // `lambdaModalityCheck`.  Each was a `GenericError` carrying upstream's
+    // message text and is now upstream's own constructor.  The goldens for
+    // these are `[VariableIsIrrelevant]` (19 in `test/Fail`),
+    // `[VariableIsErased]` (24) and `[DefinitionIsErased]` (30).
+    "VariableIsIrrelevant",
+    "VariableIsErased",
+    "VariableIsOfUnusableCohesion",
+    "VariableIsOfUnusablePolarity",
+    "DefinitionIsIrrelevant",
+    "DefinitionIsErased",
+    "ProjectionIsIrrelevant",
+    "WrongIrrelevanceInLambda",
+    "WrongQuantityInLambda",
+    "WrongCohesionInLambda",
+    "WrongPolarityInLambda",
+    // `Rules/Data.hs`'s `bindParameters`, `checkDataSort`,
+    // `checkDataTargetSort` and `fitSort`.  `ConstructorDoesNotFitInData` is
+    // an `errorWarnings` member (`Interaction/Options/Warnings.hs:174`), the
+    // rest are ordinary `TypeError`s.
+    "UnexpectedParameter",
+    "NoParameterOfName",
+    "UnexpectedModalityAnnotationInParameter",
+    "ExpectedBindingForParameter",
+    "UnexpectedTypeSignatureForParameter",
+    "SortDoesNotAdmitDataDefinitions",
+    "SortCannotDependOnItsIndex",
+    "ConstructorDoesNotFitInData",
+    // `Rules/Decl.hs`: `A.Field{} -> typeError FieldOutsideRecord`.
+    "FieldOutsideRecord",
+    // `Rules/Def.hs`'s `checkClause` and `checkRHS`.  Both were
+    // `GenericError`s, so both exited 86 while rejecting for the golden's own
+    // reason; `rules/def.rs`'s module documentation asked for exactly this.
+    "AbsentRHSRequiresAbsurdPattern",
+    "UnexpectedWithPatterns",
 ];
 
 /// The body under the `error: [Name]` header.

@@ -255,8 +255,27 @@ pub fn conv_error(tc: &mut Tc<'_>, what: &'static str) -> TCM<()> {
     })))
 }
 
-/// `failConversion`: the `UnequalTerms` error, with the terms promoted so the
-/// message survives the scratch tier being reclaimed.
+/// `failConversion`: the conversion-failure error, with the terms promoted so
+/// the message survives the scratch tier being reclaimed.
+///
+/// # Which constructor
+///
+/// Upstream raises one constructor, `ConversionError_`, carrying a
+/// `FailedCompareAs` that `typeErrorName` splits on
+/// (`Conversion/Errors.hs:259`, `Errors/Names.hs:40`):
+///
+/// ```haskell
+/// as <- case cas of
+///   AsTypes     -> pure FailAsTypes            -- [UnequalTypes]
+///   AsTermsOf t -> pure $ FailAsTermsOf t t    -- [UnequalTerms]
+///   AsSizes     -> do t <- sizeType            -- [UnequalTerms]
+///                     pure $ FailAsTermsOf t t
+/// ```
+///
+/// So the tag is decided by the `CompareAs` the comparison ran under, **not**
+/// by whether a type is available: `AsSizes` has no type in this port (no
+/// `sizeType`), and it is still `UnequalTerms`.  Keying on `a.ty().is_some()`
+/// would silently relabel every size comparison.
 pub fn fail_conversion(
     tc: &mut Tc<'_>,
     cmp: Comparison,
@@ -269,13 +288,22 @@ pub fn fail_conversion(
     }
     let lhs = tc.st.terms.promote(m);
     let rhs = tc.st.terms.promote(n);
-    let ty = a.ty().map(|t| tc.st.terms.promote_ty(t));
+    let kind = match a.kind() {
+        crate::monad::state::CompareAsKind::Types => {
+            TypeError::UnequalTypes { cmp, lhs, rhs }
+        }
+        crate::monad::state::CompareAsKind::TermsOf
+        | crate::monad::state::CompareAsKind::Sizes => {
+            let ty = a.ty().map(|t| tc.st.terms.promote_ty(t));
+            TypeError::UnequalTerms { cmp, lhs, rhs, ty }
+        }
+    };
     Err(TCErr::TypeError(Box::new(TypeErrorData {
         call: tc.env.call.clone(),
         range: tc.env.cold.range,
         context: crate::monad::context::ContextId::EMPTY,
         checkpoint: tc.env.current_checkpoint,
-        kind: TypeError::UnequalTerms { cmp, lhs, rhs, ty },
+        kind,
     })))
 }
 
