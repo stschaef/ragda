@@ -867,8 +867,10 @@ pub const SPECS: &[Spec] = &[
         effect: Effect::Unhonoured(
             Stage::TypeCheck,
             "--without-K is already in force for index unification and for \
-             Rules/Data.hs's fitsIn and checkIndexSorts (rules/lhs/unify.rs and \
-             rules/data.rs both hold WITHOUT_K = true). What is missing is \
+             Rules/Data.hs's fitsIn and checkIndexSorts (rules/lhs/unify.rs \
+             reads the option as unify::KRule and applies both of upstream's \
+             gates, Deletion and Injectivity; rules/data.rs holds \
+             WITHOUT_K = true). What is missing is \
              Termination/TermCheck.hs's setResultMask and argumentMasksForPath \
              (TermCheck.hs:514, 582, 1046, issue #1023), which disregard \
              arguments and results that are not of data or record type; \
