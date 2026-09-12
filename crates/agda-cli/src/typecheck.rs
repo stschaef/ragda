@@ -94,6 +94,14 @@ pub enum Verdict {
 /// `Imports.createInterface`'s `checkDecls`, and nothing else: no filtering,
 /// no skipping, no pre-walk deciding what `agda_tc` is up to.  Deciding that
 /// is `rules::decl`'s job and it does it by raising.
+///
+/// The pipeline calls [`check_cone`] instead, which is this with the import
+/// cone in front of it; this is kept because it is the single-module entry
+/// point the interface writer and `Cmd_load` are written against, and because
+/// `check_cone(&[], decls)` is not quite it (the cone note on the end of the
+/// `Unsupported` line would be missing here and present there for the same
+/// input, which is a difference a golden could see).
+#[allow(dead_code)]
 pub fn check(decls: &[a::Declaration]) -> Verdict {
     check_keeping_state(decls).0
 }
@@ -110,6 +118,7 @@ pub fn check(decls: &[a::Declaration]) -> Verdict {
 /// module" — `Ok(())` out of `check_decls` deliberately becomes `Unsupported`,
 /// because termination and coverage do not run yet.  The state is the
 /// *evidence*, not a licence.
+#[allow(dead_code)] // The interface writer's entry point; see `check`.
 pub fn check_keeping_state(decls: &[a::Declaration]) -> (Verdict, TCState) {
     let mut st = TCState::new();
     // `check_expr` recurses with the source text, and `agda-tc`'s guard is a
@@ -123,6 +132,297 @@ pub fn check_keeping_state(decls: &[a::Declaration]) -> (Verdict, TCState) {
     };
     let v = verdict(&st, outcome, decls.len());
     (v, st)
+}
+
+/* -------------------------------------------------------------------------- */
+/* The import cone                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// What checking one imported module came to.
+///
+/// Deliberately **not** a `Verdict`, and deliberately with no "certified" arm.
+/// See [`check_cone`].
+struct ConeEntry {
+    /// The module name as the `import` spelled it.
+    name: String,
+    /// Why the first declaration this build could not check was refused.
+    /// `Some` means the signature this module contributed is *incomplete* as
+    /// well as uncertified: some of its names still have no `Definition` and
+    /// will raise `NoSuchName` in the importer.
+    incomplete: Option<String>,
+    /// How many of its declarations were rolled back.
+    skipped: usize,
+    /// `Definition`s the module put in the shared signature.
+    definitions: usize,
+}
+
+/// What [`seed_decls`] accumulated over one module.
+#[derive(Default)]
+struct Seed {
+    first_failure: Option<String>,
+    skipped: usize,
+}
+
+/// Elaborate an imported module's declarations into `st`, **recovering from a
+/// declaration this build cannot check instead of stopping at it**.
+///
+/// # Why this is not `check_decls`
+///
+/// `check_decls` is `mapM_ checkDecl`: it stops at the first raise, which is
+/// upstream's behaviour and is right for the file being checked.  It is wrong
+/// for an *import*, because this build's coverage is partial in a way
+/// upstream's is not.  Measured: with `check_decls` driving the cone,
+/// `Agda.Primitive` stops at its first `{-# BUILTIN #-}` pragma
+/// (`Rules/Decl.hs checkPragma`, unported) and contributes **zero**
+/// definitions, so `Level`, `lzero`, `lsuc` and `_⊔_` are all still missing
+/// and every one of the ~500 blocked files is blocked in exactly the same
+/// place, one message later.  A cone driver that gives up on a module the
+/// moment it meets an unported pragma is not a cone driver.
+///
+/// # Why skipping is not an accept
+///
+/// Because nothing here can accept anything.  What a skip does is leave a
+/// *hole*: a name with a scope entry and no `Definition`, which is the
+/// condition that raises `NoSuchName`.  So the failure mode of skipping too
+/// much is the importing file failing to check — the same failure it has
+/// today, not a new success.  [`ConeEntry::incomplete`] records that it
+/// happened and [`check_cone`] puts it in the `unimplemented` line, so the
+/// next census ranks the *pass* that was missing rather than the name that
+/// went with it.
+///
+/// # Rollback, not truncation
+///
+/// A declaration that raises half-way has already added a `Definition` with a
+/// type and no body, opened metas and posted constraints.  Keeping those is
+/// how a partial definition becomes a wrong reduction, so each declaration
+/// runs under a [`TCState::undo_mark`] and a raise rolls it back whole.  The
+/// mark is per declaration, so the journal is committed and cleared between
+/// them rather than growing over the module.
+///
+/// # The only structure this walks
+///
+/// `ScopedDecl` and a `Section` with an empty telescope, and nothing else.
+/// Those are the two constructs `rules::decl::check_decl` handles by calling
+/// `check_decls` on their contents and doing nothing else, so descending into
+/// them is behaviour-preserving by inspection.  Everything else — including a
+/// `Mutual` block, which has to stay atomic because `mutualChecks` is defined
+/// over the whole block — is handed to `check_decl` unchanged.  **This is not
+/// a second declaration driver** (see the module header on why there must not
+/// be one): it decides nothing about any declaration, it only decides where a
+/// retry boundary is.  A `Section` *with* a telescope is left whole and will
+/// raise, because `check_section` refuses a parameterised module.
+///
+/// The walk is **iterative**, for the same reason `rules::decl::check_decls`
+/// is: `ScopedDecl` and `Section` nest with the source text, which is
+/// user-controlled depth, and PORTING.md bans unbounded recursion over that.
+/// The stack holds *slices*, and each entry is the tail of a run still to be
+/// visited, so the declarations are seen in source order — which they have to
+/// be, because a module's later definitions depend on its earlier ones.
+fn seed_decls(st: &mut TCState, ds: &[a::Declaration], seed: &mut Seed) {
+    // Each entry is a run of declarations still to visit; the top of the stack
+    // is the innermost one.
+    let mut stack: Vec<&[a::Declaration]> = vec![ds];
+    while let Some(run) = stack.pop() {
+        let Some((d, rest)) = run.split_first() else {
+            continue;
+        };
+        // What is left of this run is resumed after whatever `d` pushes.
+        if !rest.is_empty() {
+            stack.push(rest);
+        }
+        match d {
+            a::Declaration::ScopedDecl(s) => stack.push(s.decls.as_slice()),
+            a::Declaration::Section(s) if s.telescope.telescope.is_empty() => {
+                stack.push(&s.decls);
+            }
+            d => seed_one(st, d, seed),
+        }
+    }
+}
+
+/// One declaration of an imported module, under an undo mark.
+fn seed_one(st: &mut TCState, d: &a::Declaration, seed: &mut Seed) {
+    let mark = st.undo_mark();
+    let outcome: TCM<()> = {
+        let mut tc = Tc::new(st);
+        agda_tc::rules::decl::check_decl(&mut tc, d)
+    };
+    match outcome {
+        Ok(()) => st.commit(mark),
+        Err(e) => {
+            let why = cone_why(&e);
+            st.rollback(mark);
+            seed.skipped += 1;
+            if seed.first_failure.is_none() {
+                seed.first_failure = Some(why);
+            }
+        }
+    }
+}
+
+/// `Imports.typeCheckMain`: elaborate the import cone into one signature, then
+/// check this module against it.
+///
+/// # The bug this exists to fix
+///
+/// `crate::imports` scope-checks an imported module and keeps its *scope*.
+/// Nothing kept its *signature*, so every name from `open import Common.Level`
+/// had a scope entry and no `Definition`, and the first use of one reached
+/// `agda_tc::rules::term::no_such_def`.  A first-blocker census put **322 of
+/// 1994 `Succeed` files and 172 of 1849 `Fail` files** on that single raise
+/// site — the largest blocker in either corpus, and plumbing rather than a
+/// missing rule, because the elaborator already handled these declarations
+/// perfectly well when they were in the file being checked.
+///
+/// # Why the imports are re-checked rather than read from a `.agdai`
+///
+/// `agda_driver::interaction::imports` has a working writer and reader, and
+/// 41 real modules round-trip through one.  It is not used here, and must not
+/// be: **writing an interface is an assertion that the module passed**, and
+/// this build cannot make that assertion about anything — `check_decls`
+/// returning `Ok(())` becomes [`Verdict::Unsupported`] precisely because
+/// termination and confluence do not run.  An interface written on the
+/// strength of "nothing objected" would be read back next run as evidence, and
+/// that is a wrong accept with a cache in front of it.  So the cone is
+/// re-elaborated every time.  That is work upstream does not do; it is the
+/// price of not being able to certify, and it goes away when the certificate
+/// does not have to be a lie.
+///
+/// # What an import that does not certify costs the importer
+///
+/// Nothing is certified, so the question is only what *evidence* survives:
+///
+/// * an import every one of whose declarations checked contributed every
+///   definition it has, and is *still* not certified, for exactly the reason
+///   the module header gives: `Ok(())` is not an accept in this build;
+/// * an import some of whose declarations [`seed_decls`] had to skip
+///   contributed the rest and no more, so the importer is checked against a
+///   signature with real holes in it.
+///
+/// Either way the importing module cannot be accepted, and [`verdict`] is what
+/// guarantees it: there is no `Ok` arm, so the only outcomes are
+/// [`Verdict::Error`] and [`Verdict::Unsupported`].  **If an `Ok` arm is ever
+/// added it must consult `ConeEntry::incomplete` before it fires** — a module
+/// checked against a cone with holes in it has not been checked.  The final
+/// `match` in this function is exhaustive over `Verdict` by variant name, so
+/// adding that arm stops this function compiling until somebody says here what
+/// an uncertified cone does to it.
+///
+/// The `Error` arm *is* passed through, and that is not a new hazard: the
+/// alternative to a partial import signature is today's behaviour, which is an
+/// *empty* one.  Seeding strictly increases the set of names the elaborator
+/// can resolve, so any exit-42 it now reaches it could have reached before
+/// with less information, not more.
+///
+/// # Known under-report: an error *in* an import is not this file's verdict
+///
+/// Upstream, a type error in an imported module aborts the whole run and is
+/// reported with the import's own range.  Here a raise inside the cone is
+/// recorded and skipped, never promoted to a [`Verdict::Error`].  That is
+/// deliberate and it is the safe direction — the file still cannot be
+/// accepted, it exits 86 — but it is a real difference and `test/Fail` cases
+/// whose error lives in an imported module will not be rejected for it.
+/// Promoting it needs the elaborator to be complete enough that a raise inside
+/// an import means the program is wrong rather than that this build is short a
+/// rule; today it overwhelmingly means the latter, and promoting would
+/// manufacture wrong rejections at the rate `seed_decls` skips.
+pub fn check_cone(imported: &[crate::imports::Imported], own: &[a::Declaration]) -> Verdict {
+    let mut st = TCState::new();
+    st.set_depth_limit(4096);
+
+    let mut cone: Vec<ConeEntry> = Vec::with_capacity(imported.len());
+    for m in imported {
+        let before = st.definition_count();
+        // `imported` is in dependency order (see `crate::imports::FileImports`
+        // `imported`), so every name this module mentions is already in `st`.
+        let mut seed = Seed::default();
+        seed_decls(&mut st, &m.decls, &mut seed);
+        cone.push(ConeEntry {
+            name: m.name.clone(),
+            incomplete: seed.first_failure,
+            skipped: seed.skipped,
+            definitions: st.definition_count().saturating_sub(before),
+        });
+    }
+
+    // The importing module's own warnings and metas, so that the `Unsupported`
+    // line describes *this* file rather than the whole cone.
+    let warnings_before = st.warnings().len();
+    let outcome: TCM<()> = {
+        let mut tc = Tc::new(&mut st);
+        agda_tc::rules::decl::check_decls(&mut tc, own)
+    };
+    // The guard promised above, and it is a *structural* one rather than an
+    // assertion: the match is exhaustive over `Verdict` by name, so the day a
+    // success arm is added to that enum is the day this function stops
+    // compiling, and whoever adds it has to say here what an uncertified cone
+    // does to it.  The answer this build would want is
+    // `if cone.iter().any(|c| c.incomplete.is_some()) { Unsupported } else { … }`,
+    // and even that only once `check_decls`' own `Ok(())` means something.
+    match verdict_in_cone(&st, outcome, own.len(), warnings_before, &cone) {
+        v @ Verdict::Error { .. } => v,
+        v @ Verdict::Unsupported(_) => v,
+    }
+}
+
+/// One line of English for why an imported module's check stopped.
+fn cone_why(e: &TCErr) -> String {
+    match e {
+        TCErr::NotImplemented(s) => format!("{s} is not implemented"),
+        TCErr::TypeError(d) => constructor_head(&d.kind),
+        e => format!("{e:?}"),
+    }
+}
+
+/// [`verdict`], plus the cone's own bookkeeping in the `Unsupported` detail.
+///
+/// Split from [`verdict`] rather than folded into it so that the single-module
+/// path (`check`, `check_keeping_state`) is byte-for-byte what it was.
+fn verdict_in_cone(
+    st: &TCState,
+    outcome: TCM<()>,
+    n_decls: usize,
+    warnings_before: usize,
+    cone: &[ConeEntry],
+) -> Verdict {
+    let v = verdict_with(st, outcome, n_decls, warnings_before);
+    let Verdict::Unsupported(detail) = v else {
+        return v;
+    };
+    if cone.is_empty() {
+        return Verdict::Unsupported(detail);
+    }
+    let holed: Vec<&ConeEntry> = cone.iter().filter(|c| c.incomplete.is_some()).collect();
+    let defs: usize = cone.iter().map(|c| c.definitions).sum();
+    let mut note = format!(
+        "{detail}; the {} imported module(s) contributed {defs} definition(s) \
+         and none of them is certified (checkDecls returning Ok is not an \
+         accept in this build, so an import cannot be one either)",
+        cone.len()
+    );
+    if !holed.is_empty() {
+        // Name at most three: this is one line, and the first is the one a
+        // census wants to bucket on.
+        let list = holed
+            .iter()
+            .take(3)
+            .map(|c| {
+                format!(
+                    "{} ({} decl(s) skipped, first: {})",
+                    c.name,
+                    c.skipped,
+                    c.incomplete.as_deref().unwrap_or("raised")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        note.push_str(&format!(
+            "; {} of them had declarations this build could not check, so the \
+             signature this file was checked against has holes in it: {list}",
+            holed.len()
+        ));
+    }
+    Verdict::Unsupported(note)
 }
 
 /// Everything the `Unsupported` line says about a run that finished without
@@ -159,7 +459,24 @@ impl Driverless {
     }
 }
 
+#[allow(dead_code)] // Reached through `check_keeping_state`; see `check`.
 fn verdict(st: &TCState, outcome: TCM<()>, n_decls: usize) -> Verdict {
+    verdict_with(st, outcome, n_decls, 0)
+}
+
+/// [`verdict`], with the warning count that was already in `st` before this
+/// module's own check started.
+///
+/// `check_keeping_state` passes `0`, which is what it always effectively used;
+/// [`check_cone`] passes the count the import cone left behind, so that
+/// `warn_checks_not_run` warnings raised by an *imported* module are not
+/// reported as this file's.
+fn verdict_with(
+    st: &TCState,
+    outcome: TCM<()>,
+    n_decls: usize,
+    warnings_before: usize,
+) -> Verdict {
     let err = match outcome {
         Ok(()) => {
             // No `Ok` arm; see the module documentation for the three passes
@@ -216,49 +533,31 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
         // `NoSuchName` is not an upstream `TypeError` constructor at all (see
         // its doc comment in `agda_tc::monad::base`), and it is not a type
         // error: it means the scope checker resolved a name that the signature
-        // has no `Definition` for, which for all but a handful of cases means
-        // the name came from an imported module and `crate::imports` only ever
-        // *scope*-checks those.  A first-blocker census of `~/agda/test` put
+        // has no `Definition` for.  A first-blocker census of `~/agda/test` put
         // **322 of 1994 `Succeed` files and 172 of 1849 `Fail` files** on this
         // one raise site — the largest single blocker in either corpus — and
-        // the generic "not in the vetted table" wording attributed all 494 of
-        // them to a naming gap they have nothing to do with.  Naming it here
-        // costs nothing and stops the next census from mis-ranking it.
-        TCErr::TypeError(d) if matches!(d.kind, agda_tc::monad::base::TypeError::NoSuchName(_)) => {
-            "a name the scope checker resolved has no definition in the \
-             signature, which is almost always because it came from an \
-             imported module: agda-cli::imports scope-checks an import but \
-             never type-checks it, so the module contributes no signature"
-                .to_owned()
-        }
-        // `GenericError` carries the *text* of the rejection, and that text is
-        // the only thing that says which of `agda-tc`'s ~25 remaining
-        // catch-all raise sites fired.  Without it a census can rank
-        // "GenericError" but cannot act on the ranking: every one of the 64
-        // `test/Fail` cases blocked here looked identical from the outside,
-        // and identifying them meant cross-referencing goldens by hand.  This
-        // line is `ragda`'s own diagnostic channel and is compared against no
-        // golden (see the note on `constructor_head`), so quoting the text is
-        // safe here in a way that printing a *tag* would not be.
+        // attributed all 494 of them to a naming gap they had nothing to do
+        // with.  The cause was that an imported module contributed no
+        // signature at all; [`check_cone`] is the fix, and what survives it is
+        // a genuinely missing *definition*, which is why the name is printed.
         TCErr::TypeError(d) => match &d.kind {
-            agda_tc::monad::base::TypeError::GenericError(m) => format!(
-                "reported GenericError({m:?}), which is agda-tc's catch-all: \
-                 no `.err` in test/Fail contains [GenericError], so the \
-                 constructor carries no verdict this build will stand behind"
+            // The import cone is now elaborated (`check_cone`), so the old
+            // wording — "agda-cli::imports never type-checks an import" — is
+            // no longer the reason, and the *name* is: what is left here is a
+            // declaration of an imported module that this build skipped, or a
+            // name of this file's own that no rule defined.  Printing it is
+            // what lets a census rank the missing pass rather than the
+            // symptom; `Terms::qname` is the only place the spelling survives,
+            // and this line is compared against no golden (see the note on
+            // `constructor_head`).
+            agda_tc::monad::base::TypeError::NoSuchName(q) => format!(
+                "the name {} is in scope but has no definition in the \
+                 signature: either a rule that would have defined it is not \
+                 ported, or it belongs to an imported module whose own check \
+                 skipped the declaration that defines it",
+                st.terms.qname(*q)
             ),
-            k => format!(
-                "reported {}, but it is not a verdict this build will stand \
-                 behind (the constructor is not in agda-cli's vetted table, so \
-                 printing its name would be a guess at the golden's tag)",
-                // `constructor_head`, not `type_error_name`: the point of this
-                // line is to say *which* constructor was refused, so that a
-                // sweep can rank the refusals and the next variant to vet is a
-                // measured choice rather than a guess.  `type_error_name`
-                // returns `None` for exactly the constructors this arm
-                // reports, so it printed "a type error" for every one of them
-                // and the line answered no question at all.
-                constructor_head(k),
-            ),
+            k => other_type_error(k),
         },
         e => format!("{e:?}"),
     };
@@ -267,6 +566,43 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
         format!("{why}; {open} metavariable(s) still open (agda_tc::rules::decl)")
     } else {
         format!("{why} (agda_tc::rules::decl)")
+    }
+}
+
+/// The `unimplemented` detail for a `TypeError` that is neither `NoSuchName`
+/// nor a constructor [`NAMES`] vets.
+///
+/// Split out of [`unfinished`] when the `NoSuchName` arm grew a body of its
+/// own; the text and the reasoning behind it are unchanged.
+///
+/// `GenericError` carries the *text* of the rejection, and that text is the
+/// only thing that says which of `agda-tc`'s ~25 remaining catch-all raise
+/// sites fired.  Without it a census can rank "GenericError" but cannot act on
+/// the ranking: every one of the 64 `test/Fail` cases blocked here looked
+/// identical from the outside, and identifying them meant cross-referencing
+/// goldens by hand.  This line is `ragda`'s own diagnostic channel and is
+/// compared against no golden (see the note on [`constructor_head`]), so
+/// quoting the text is safe here in a way that printing a *tag* would not be.
+fn other_type_error(k: &agda_tc::monad::base::TypeError) -> String {
+    match k {
+        agda_tc::monad::base::TypeError::GenericError(m) => format!(
+            "reported GenericError({m:?}), which is agda-tc's catch-all: no \
+             `.err` in test/Fail contains [GenericError], so the constructor \
+             carries no verdict this build will stand behind"
+        ),
+        k => format!(
+            "reported {}, but it is not a verdict this build will stand behind \
+             (the constructor is not in agda-cli's vetted table, so printing \
+             its name would be a guess at the golden's tag)",
+            // `constructor_head`, not `type_error_name`: the point of this
+            // line is to say *which* constructor was refused, so that a sweep
+            // can rank the refusals and the next variant to vet is a measured
+            // choice rather than a guess.  `type_error_name` returns `None`
+            // for exactly the constructors this arm reports, so it printed "a
+            // type error" for every one of them and the line answered no
+            // question at all.
+            constructor_head(k),
+        ),
     }
 }
 

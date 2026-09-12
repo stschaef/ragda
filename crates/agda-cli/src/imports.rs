@@ -41,6 +41,15 @@
 //! * **No interface files.**  Upstream reads a `.agdai` when it is newer than
 //!   the source; we always re-scope-check the source.  With the cache that is
 //!   linear in the transitive closure, but it is work upstream does not do.
+//!   The same goes for the *signature*: we keep each load's abstract
+//!   declarations (see [`FileImports::take_imported`]) and the caller
+//!   re-elaborates them, where upstream would deserialise a `Signature` out of
+//!   the `.agdai`.  `agda_driver::interaction::imports` has the reader and the
+//!   writer; what it does not have is a way to certify that a module *passed*,
+//!   and writing an interface for a module whose check did not complete would
+//!   be a wrong accept manufactured on disk.  So the interface stays unused
+//!   until `typecheck.rs` grows a success arm, and until then re-checking is
+//!   the only honest option.
 //! * **No libraries.**  `.agda-lib` files are not read, so a dependency that
 //!   is only reachable through a library is not found.  Every upstream test
 //!   suite passes `--no-libraries`, so this costs nothing there.
@@ -56,11 +65,19 @@
 //!   Upstream derives the hash from the top-level module name; ours is a
 //!   counter, so the *values* differ from Agda's while the distinctness that
 //!   matters here does not.
-//! * **Sorts are not shared.**  A module scope-checked here synthesises its
-//!   own `Agda.Primitive` when the real one is not on the roots, so its `Set`
-//!   is a different `QName` from the importer's.  Scope checking cannot tell;
-//!   a type checker would, which is why this note is here.
+//! * **Sorts are not shared when there is no `Agda.Primitive` to share.**  A
+//!   module scope-checked here synthesises its own `Agda.Primitive` when the
+//!   real one is not on the roots, so its `Set` is a different `QName` from
+//!   the importer's.  Now that the caller type-checks these declarations
+//!   (`crate::typecheck::check_cone`) this is no longer only a scope-level
+//!   remark, and it survives for one reason: `agda_tc::rules::term`'s
+//!   `is_name_of_univ` recognises a universe by the *shape* of its name — base
+//!   name `Set`/`Prop`/`SSet` in a module whose last component is `Primitive`
+//!   — rather than by `QName` identity, so every copy is recognised.  When
+//!   `Agda.Primitive` *is* on the roots there is one copy, because the load
+//!   goes through the same cache as any other import.
 
+use agda_syntax::abstract_syntax as a;
 use agda_syntax::abstract_syntax::name::NameIdSupply;
 use agda_syntax::concrete::name::QName as CQName;
 use agda_syntax::scope::monad::{
@@ -77,6 +94,22 @@ use std::path::{Path, PathBuf};
 /// fail a pathological chain rather than the process.  No file in
 /// `~/agda/test` comes close.
 const MAX_DEPTH: usize = 64;
+
+/// One module this resolver loaded, with the abstract syntax the type checker
+/// needs in order to give it a signature.
+///
+/// Upstream's counterpart is an `Interface`, and its `iSignature` is a
+/// *checked* signature read off disk.  This is deliberately weaker: it is the
+/// input to a check, not the output of one, and the caller is the one that
+/// runs `checkDecls` over it.  The difference is the whole safety argument —
+/// nothing here can assert that a module passed, so nothing here can be
+/// mistaken for evidence that it did.
+pub struct Imported {
+    /// The module name as the `import` spelled it, for diagnostics.
+    pub name: String,
+    /// `TopLevelInfo::decls` from this module's own scope check.
+    pub decls: Vec<a::Declaration>,
+}
 
 /// A resolver that looks modules up on a fixed list of directories.
 pub struct FileImports {
@@ -95,6 +128,19 @@ pub struct FileImports {
     /// Names an `import` asked for that could not be loaded, with the reason.
     /// Reported by `--dump-ast`; `ScopeM` keeps its own list of the names.
     pub failures: Vec<(String, String)>,
+    /// Every module that loaded, **in dependency order**: a module is pushed
+    /// when its own `load` finishes, and `load` only finishes after the scope
+    /// check that triggered its nested loads has returned.  So the list is a
+    /// post-order of the import graph, which is the order
+    /// `Imports.typeCheckMain` visits the cone in and the order a caller has
+    /// to elaborate them in for each module's names to exist before the module
+    /// that mentions them.
+    ///
+    /// One entry per module, not one per `import`: `load` runs once per module
+    /// because `resolve_import` consults `cache` first, so a diamond
+    /// contributes its shared vertex exactly once and nothing is checked
+    /// twice.
+    imported: Vec<Imported>,
 }
 
 impl FileImports {
@@ -130,7 +176,20 @@ impl FileImports {
             cache: HashMap::new(),
             next_hash: 1,
             failures: Vec::new(),
+            imported: Vec::new(),
         }
+    }
+
+    /// Take the loaded modules' declarations, in dependency order.
+    ///
+    /// `&mut self` and a move rather than a borrow, because the caller feeds
+    /// them to the type checker after the [`ScopeM`] that borrowed this
+    /// resolver has been dropped, and the declarations are large enough that
+    /// cloning them would be a measurable waste.
+    ///
+    /// [`ScopeM`]: agda_syntax::scope::monad::ScopeM
+    pub fn take_imported(&mut self) -> Vec<Imported> {
+        std::mem::take(&mut self.imported)
     }
 
     /// The file `x` would live in, if any root has it.
@@ -186,11 +245,12 @@ impl FileImports {
         let checked = {
             let mut sm = ScopeM::new(self);
             sm.supply = NameIdSupply::new(hash);
-            scope_check_module(&mut sm, &m).map(|info| info.scope)
+            scope_check_module(&mut sm, &m)
         };
         self.loading.pop();
 
-        let scope = checked.map_err(|e: ScopeError| e.to_string())?;
+        let info = checked.map_err(|e: ScopeError| e.to_string())?;
+        let scope = info.scope;
         let name = scope.current.clone();
         // Everything the load defined *except* the anonymous root module.
         //
@@ -215,6 +275,12 @@ impl FileImports {
             .filter(|(m, _)| !m.is_null())
             .map(|(m, s)| (m.clone(), s.clone()))
             .collect();
+        // Post-order: every module this one imported was pushed by its own
+        // `load`, which ran and returned inside the `scope_check_module` above.
+        self.imported.push(Imported {
+            name: x.to_string(),
+            decls: info.decls,
+        });
         Ok(ImportedScope { name, modules })
     }
 }
@@ -373,6 +439,171 @@ mod tests {
             .concrete_names_in_scope()
             .iter()
             .any(|q| q.to_string() == "b"));
+    }
+
+    /// The other half of the end-to-end property, and the one that was
+    /// missing: a name defined in an imported module reaches the importing
+    /// module's **signature**, not just its scope.
+    ///
+    /// Asserted through `typecheck::check_cone` rather than by counting
+    /// definitions, because what the bug did was raise `NoSuchName`, and the
+    /// only thing that proves it does not any more is that it does not.
+    #[cfg(feature = "typecheck")]
+    #[test]
+    fn an_imported_name_reaches_the_signature() {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+
+        let dir = tempdir();
+        // No `Agda.Primitive` on the roots, so `import_primitives` synthesises
+        // the sorts and this exercises the import path and nothing else.
+        std::fs::write(
+            dir.join("Lib.agda"),
+            "module Lib where\npostulate A : Set\npostulate a : A\n",
+        )
+        .expect("write");
+        let main = "module Main where\nopen import Lib\npostulate b : A\n";
+        std::fs::write(dir.join("Main.agda"), main).expect("write");
+
+        let mut imports = FileImports::new(
+            std::slice::from_ref(&dir),
+            &dir.join("Main.agda"),
+            &qname(&["Main"]),
+        );
+        let text = agda_utils::utf8::decode_text(main.as_bytes()).expect("utf8");
+        let m = module_parser(Lexer::for_source(&text)).expect("parses");
+        let info = {
+            let mut sm = ScopeM::new(&mut imports);
+            scope_check_module(&mut sm, &m).expect("checks")
+        };
+        let imported = imports.take_imported();
+        // `Agda.Primitive` is probed on every file and is not on the roots
+        // here, so `Lib` is the only load that succeeded.
+        assert_eq!(
+            imported.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+            vec!["Lib"]
+        );
+        assert!(!imported[0].decls.is_empty());
+
+        let why = match crate::typecheck::check_cone(&imported, &info.decls) {
+            crate::typecheck::Verdict::Unsupported(why) => why,
+            crate::typecheck::Verdict::Error { name, .. } => {
+                panic!("rejected as [{name}]")
+            }
+        };
+        // The whole point.  Before this change the line said
+        // "…has no definition in the signature: Lib.A".
+        assert!(
+            !why.contains("has no definition in the signature"),
+            "{why}"
+        );
+        // And the cone really did contribute: `A` and `a`.
+        assert!(why.contains("contributed 2 definition(s)"), "{why}");
+    }
+
+    /// A definition inside a nested `module` of an import reaches the
+    /// signature too, and a declaration this build cannot check costs only
+    /// itself.
+    ///
+    /// This is what `typecheck::seed_decls` descending into a `Section` buys:
+    /// the whole file arrives as one `Section`, so a driver that treated a
+    /// top-level declaration as the retry boundary would have exactly one
+    /// boundary per module and the first construct this build cannot check
+    /// would cost every definition in the file.
+    #[cfg(feature = "typecheck")]
+    #[test]
+    fn a_nested_definition_survives_a_sibling_this_build_cannot_check() {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+
+        let dir = tempdir();
+        std::fs::write(
+            dir.join("Lib.agda"),
+            // `Inner.A` is nested one module deep; `Param` is parameterised,
+            // which `rules::decl::check_section` refuses, and it sits between
+            // two declarations that check.
+            "module Lib where\n\
+             module Inner where\n\
+             \x20 postulate A : Set\n\
+             module Param (X : Set) where\n\
+             \x20 postulate P : Set\n\
+             postulate C : Set\n",
+        )
+        .expect("write");
+        let main = "module Main where\nopen import Lib\nopen Inner\npostulate b : A\n";
+        std::fs::write(dir.join("Main.agda"), main).expect("write");
+
+        let mut imports = FileImports::new(
+            std::slice::from_ref(&dir),
+            &dir.join("Main.agda"),
+            &qname(&["Main"]),
+        );
+        let text = agda_utils::utf8::decode_text(main.as_bytes()).expect("utf8");
+        let m = module_parser(Lexer::for_source(&text)).expect("parses");
+        let info = {
+            let mut sm = ScopeM::new(&mut imports);
+            scope_check_module(&mut sm, &m).expect("checks")
+        };
+        let imported = imports.take_imported();
+        let why = match crate::typecheck::check_cone(&imported, &info.decls) {
+            crate::typecheck::Verdict::Unsupported(why) => why,
+            crate::typecheck::Verdict::Error { name, .. } => panic!("rejected as [{name}]"),
+        };
+        // `Inner.A` and `C`: the parameterised module cost itself and nothing
+        // else.  `Inner.A` is the one that matters — it is two `Section`s deep
+        // and the walker had to descend to reach it.
+        assert!(why.contains("contributed 2 definition(s)"), "{why}");
+        assert!(why.contains("1 decl(s) skipped"), "{why}");
+        assert!(why.contains("parameterised module"), "{why}");
+        assert!(
+            !why.contains("has no definition in the signature"),
+            "{why}"
+        );
+    }
+
+    /// Dependency order, which is what makes the cone elaborable at all: `C`
+    /// has to have a signature before `B` mentions it, and `B` before `A`.
+    #[test]
+    fn loaded_modules_come_back_in_dependency_order() {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+
+        let dir = tempdir();
+        std::fs::write(dir.join("C.agda"), "module C where\npostulate C : Set\n")
+            .expect("write");
+        std::fs::write(
+            dir.join("B.agda"),
+            "module B where\nopen import C\npostulate B : Set\n",
+        )
+        .expect("write");
+        // `A` imports both, so `B`'s load pulls `C` in first and `A`'s own
+        // `import C` is served from the cache rather than loaded twice.
+        let a = "module A where\nopen import B\nopen import C\n";
+        std::fs::write(dir.join("A.agda"), a).expect("write");
+
+        let mut imports = FileImports::new(
+            std::slice::from_ref(&dir),
+            &dir.join("A.agda"),
+            &qname(&["A"]),
+        );
+        let text = agda_utils::utf8::decode_text(a.as_bytes()).expect("utf8");
+        let m = module_parser(Lexer::for_source(&text)).expect("parses");
+        {
+            let mut sm = ScopeM::new(&mut imports);
+            scope_check_module(&mut sm, &m).expect("checks");
+        }
+        assert_eq!(
+            imports
+                .take_imported()
+                .iter()
+                .map(|i| i.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["C", "B"],
+            "post-order, and the diamond's shared vertex exactly once"
+        );
     }
 
     /// A cycle is broken, not recursed.  Both files fail to supply the other's

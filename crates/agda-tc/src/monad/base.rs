@@ -279,12 +279,23 @@ pub enum TypeError {
     /// name but the signature has no `Definition` for it.  Upstream that is
     /// unreachable — `getConstInfo` on a scope-resolved `QName` always
     /// succeeds, because `Imports.getInterface` has type-checked the module
-    /// the name came from and merged its signature.  Here it is reachable, and
-    /// overwhelmingly for one reason: `agda-cli::imports` *scope*-checks an
-    /// imported module and never type-checks it, so every name a file gets
-    /// from `open import Common.Level` (and friends) has a scope entry and no
-    /// definition.  A census of `~/agda/test/Succeed` put **322 of 1994 files**
-    /// on this one raise site, the single largest first blocker in the corpus.
+    /// the name came from and merged its signature.  Here it is reachable.
+    ///
+    /// It used to be reachable overwhelmingly for one reason:
+    /// `agda-cli::imports` *scope*-checked an imported module and never
+    /// type-checked it, so every name a file got from `open import
+    /// Common.Level` (and friends) had a scope entry and no definition.  A
+    /// census of `~/agda/test/Succeed` put **322 of 1994 files** on this one
+    /// raise site, the single largest first blocker in the corpus.  That is
+    /// fixed: `agda-cli::typecheck::check_cone` elaborates the import cone
+    /// into the signature before checking the importing module.
+    ///
+    /// What reaches here now is a *genuinely* missing definition — a
+    /// declaration of the importing file or of one of its imports that no
+    /// ported rule defines, the commonest being the `{-# BUILTIN #-}`-bound
+    /// names of `Agda.Primitive` (`Level`, `lzero`, `lsuc`, `_⊔_`), which need
+    /// `Rules/Builtin.hs`.  `agda-cli` prints the name in its `unimplemented`
+    /// line so a census can rank the missing rule rather than the symptom.
     ///
     /// The name is also wrong twice over: upstream's `NoSuchName` is a
     /// constructor of `Implicit.hs`'s `ImplicitArgumentInsertion` (an internal
