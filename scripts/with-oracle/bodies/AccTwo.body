@@ -1,0 +1,8 @@
+-- Two with-expressions in one round: `countWithArgs` is 2, `countWithPats`
+-- is 2, and `withFunctionType` folds `piAbstract` twice.
+f : Bool → Bool → Bool
+f x y with not x | not y
+f x y | true  | true  = true
+f x y | true  | false = false
+f x y | false | true  = false
+f x y | false | false = true

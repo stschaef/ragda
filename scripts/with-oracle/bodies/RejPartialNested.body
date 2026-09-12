@@ -1,0 +1,8 @@
+-- `RejPartial`, one level of nesting down: the *inner* with-function is the
+-- partial one, so the coverage check has to reach a definition that
+-- `buildWithFunction` produced recursively.
+f : Bool → Bool → Bool
+f x y with not x
+f x y | true  with not y
+f x y | true  | true  = true
+f x y | false = x

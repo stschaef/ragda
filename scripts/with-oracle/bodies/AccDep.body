@@ -1,0 +1,13 @@
+-- The with-expression occurs in the type of a *later* pattern variable, so
+-- `withFunctionType` has to abstract it inside Δ₂ as well: the generated type
+-- is `(b : Bool) (w : Bool) (t : T w) → Bool`, not `… (t : T (not b)) → Bool`.
+-- The final `w` then pins down which branch was taken: `g false unit` goes
+-- through `not false = true` and returns `true`, so `T (g false unit)` is
+-- `Unit`.
+g : (b : Bool) → T (not b) → Bool
+g b t with not b
+g b t | true  = true
+g b t | false = false
+
+w : T (g false unit)
+w = unit

@@ -38,7 +38,7 @@
 //! | `A.ProjP` (copattern) | needs `disambiguateProjection` and the rest type machinery |
 //! | `A.EqualP` | cubical `Partial`; needs `splitPartial` |
 //! | `A.DefP` | higher inductive types |
-//! | `A.WithP` | with-abstraction is `Rules/With.hs` |
+//! | `A.WithP` | see below: a with-pattern never reaches a *split* |
 //! | `A.PatternSynP` | should have been expanded by the scope checker |
 //! | index refinement | see [`unify`]; the unifier here does not refine |
 //! | refinement *of a module parameter* by matching | upstream's `cxt`/`paramSub`; see [`check_left_hand_side`] |
@@ -349,7 +349,7 @@ fn fits(p: &NamedArg<a::Pattern>, binder: agda_utils::Symbol, info: &ArgInfo) ->
 ///
 /// Trailing `SIZELT` insertion (`insertImplicitSizeLtPatterns`) is not ported;
 /// sized types are not in this wave.
-fn insert_implicit_patterns_t(
+pub(crate) fn insert_implicit_patterns_t(
     tc: &mut Tc<'_>,
     exh: crate::rules::ExpandHidden,
     ps: Vec<NamedArg<a::Pattern>>,
@@ -736,7 +736,7 @@ fn update_problem_eqs(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<ProblemEq
 
 /// A `Type` standing for "the body does not matter"; only its `Pi` spine is
 /// read back, by [`insert_implicit_patterns_t`].
-fn dummy_type(tc: &mut Tc<'_>) -> Type {
+pub(crate) fn dummy_type(tc: &mut Tc<'_>) -> Type {
     let s = tc.st.terms.dummy_s(Tier::Scratch, agda_utils::intern("lhsDummy"));
     let t = tc
         .st
@@ -1023,7 +1023,20 @@ fn split_arg(tc: &mut Tc<'_>, st: &LHSState, k: usize) -> TCM<LHSState> {
         )),
         a::Pattern::EqualP(_) => Err(TCErr::NotImplemented("cubical Partial pattern (splitPartial)")),
         a::Pattern::DefP(_) => Err(TCErr::NotImplemented("defined pattern (higher inductive type)")),
-        a::Pattern::WithP(_) => Err(TCErr::NotImplemented("with-pattern (needs Rules/With.hs)")),
+        // Upstream's `__IMPOSSIBLE__` (`Rules/LHS.hs:320`, `:344`, `:500`,
+        // `:562`, `:987`, `:1086`).  A with-pattern is consumed by
+        // `buildWithFunction`, which strips the `A.WithP` wrapper off the
+        // first `n` of them and hands the *contents* to `checkFunDefS` as
+        // ordinary patterns ([`crate::rules::with::build_with_function`]); any
+        // that are left over are trailing and `check_clause` rejects them with
+        // `UnexpectedWithPatterns` before the split loop is entered.  So this
+        // arm is unreachable — and it is a refusal rather than an
+        // `impossible()` because "unreachable" is an argument about a module
+        // this one does not own.
+        a::Pattern::WithP(_) => Err(TCErr::NotImplemented(
+            "a with-pattern reached splitArg (Rules/LHS.hs's __IMPOSSIBLE__; \
+             buildWithFunction should have consumed it)",
+        )),
         a::Pattern::PatternSynP(_) => Err(TCErr::NotImplemented(
             "pattern synonym that survived the scope checker",
         )),

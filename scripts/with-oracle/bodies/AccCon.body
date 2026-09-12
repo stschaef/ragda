@@ -1,0 +1,7 @@
+-- The parent clause matches on a constructor, and the with-clauses repeat it.
+-- `stripWithClausePatterns` has to factor `suc n` through `suc n`.
+f : Nat → Bool → Bool
+f zero    y = y
+f (suc n) y with not y
+f (suc n) y | true  = true
+f (suc n) y | false = false

@@ -1,0 +1,10 @@
+-- The swapped sibling of `AccValue`: `h true` goes through `not true = false`
+-- and returns `false`, so `T (h true)` is `Empty`.  Accepting this would mean
+-- the with-abstraction bound the wrong branch.
+h : Bool → Bool
+h b with not b
+h b | true  = true
+h b | false = false
+
+w : T (h true)
+w = unit

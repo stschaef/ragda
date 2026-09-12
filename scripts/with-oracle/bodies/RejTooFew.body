@@ -1,0 +1,6 @@
+-- Fewer patterns in the with-clause than the parent has: upstream's
+-- `TooFewPatternsInWithClause`.
+f : Bool → Bool → Bool
+f x y with not x
+f x | true  = true
+f x | false = false

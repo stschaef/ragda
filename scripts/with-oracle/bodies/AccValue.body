@@ -1,0 +1,11 @@
+-- What value did the with-clause actually bind?  `h false` goes through
+-- `not false = true`, takes the `| true` clause and returns `true`, so
+-- `T (h false)` is `Unit`.  `RejValue` is the swapped sibling: it asks for
+-- `T (h true)`, which is `Empty`, and must NOT typecheck.
+h : Bool → Bool
+h b with not b
+h b | true  = true
+h b | false = false
+
+w : T (h false)
+w = unit

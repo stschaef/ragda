@@ -1,0 +1,13 @@
+-- Agda issue #152: the parent writes the literal `0` and the with-clause
+-- writes `zero`, and vice versa.  `expandLitPattern` is what makes the two
+-- factor through one another.
+f : Nat → Bool
+f 0 with true
+f zero | b = b
+f (suc n) with false
+f (suc n) | b = b
+
+g : Nat → Bool
+g zero with true
+g 0 | b = b
+g (suc n) = false

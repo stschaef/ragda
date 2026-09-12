@@ -1,0 +1,13 @@
+-- `splitTelForWith` has to *reorder* the telescope here: the with-expression
+-- mentions only `b`, which is the innermost variable, so Δ₁ = (b) and
+-- Δ₂ = (a) and the permutation is not the identity.  Getting `perm'` or the
+-- renaming that goes with it wrong shows up as a de Bruijn index pointing at
+-- the wrong variable, which the final `T` pins down: `k true false` takes
+-- `not false = true`, so it returns `a`, which is `true`.
+k : (a b : Bool) → Bool
+k a b with not b
+k a b | true  = a
+k a b | false = not a
+
+w : T (k true false)
+w = unit

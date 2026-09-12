@@ -891,6 +891,14 @@ const NAMES: &[&str] = &[
     // reason; `rules/def.rs`'s module documentation asked for exactly this.
     "AbsentRHSRequiresAbsurdPattern",
     "UnexpectedWithPatterns",
+    // `TypeChecking/With.hs`'s `stripWithClausePatterns` and
+    // `Rules/Term.hs`'s `inferExprForWith`.  `test/Fail` goldens: five name
+    // `WithClausePatternMismatch`, three `TooFewPatternsInWithClause`, one
+    // `TooManyPatternsInWithClause` and five `WithOnFreeVariable`.
+    "WithClausePatternMismatch",
+    "TooFewPatternsInWithClause",
+    "TooManyPatternsInWithClause",
+    "WithOnFreeVariable",
     // `mutualChecks`'s `checkTermination_`, via
     // `agda_tc::termination::term_check`.  Also an `errorWarnings` member, and
     // the first tag of 104 of the 1850 `test/Fail` goldens.
