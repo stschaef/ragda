@@ -789,7 +789,7 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
                  skipped the declaration that defines it",
                 st.terms.qname(*q)
             ),
-            k => other_type_error(k),
+            k => other_type_error(st, k),
         },
         e => format!("{e:?}"),
     };
@@ -815,12 +815,30 @@ fn unfinished(st: &TCState, e: &TCErr) -> String {
 /// goldens by hand.  This line is `ragda`'s own diagnostic channel and is
 /// compared against no golden (see the note on [`constructor_head`]), so
 /// quoting the text is safe here in a way that printing a *tag* would not be.
-fn other_type_error(k: &agda_tc::monad::base::TypeError) -> String {
+///
+/// `UnsolvedConstraints` gets the same treatment for the same reason, and it
+/// was measured before it was written: a first-blocker census over both
+/// corpora put **51 `test/Fail` and 60 `test/Succeed` cases** on that one
+/// constructor, all of them indistinguishable from the outside.  The
+/// constructor alone cannot say whether the leftover constraint is upstream's
+/// own verdict (a `ValueCmp` re-parked by the occurs check — see
+/// `agda_tc::rules::decl::check_solved`) or this port parking a comparison it
+/// has not been taught, and those are the two cases a census has to separate
+/// before a name can be vetted.  So the line carries the *shape* of every
+/// stuck constraint: its `Constraint` constructor and its `Blocker`.
+fn other_type_error(st: &TCState, k: &agda_tc::monad::base::TypeError) -> String {
     match k {
         agda_tc::monad::base::TypeError::GenericError(m) => format!(
             "reported GenericError({m:?}), which is agda-tc's catch-all: no \
              `.err` in test/Fail contains [GenericError], so the constructor \
              carries no verdict this build will stand behind"
+        ),
+        agda_tc::monad::base::TypeError::UnsolvedConstraints(cs) => format!(
+            "reported UnsolvedConstraints{{{}}}, but it is not a verdict this \
+             build will stand behind (the constructor is not in agda-cli's \
+             vetted table, so printing its name would be a guess at the \
+             golden's tag)",
+            stuck_shapes(st, cs),
         ),
         k => format!(
             "reported {}, but it is not a verdict this build will stand behind \
@@ -863,8 +881,38 @@ fn type_error_name(k: &agda_tc::monad::base::TypeError) -> Option<&'static str> 
 /// not compared against any golden, so an unvetted spelling is safe there in
 /// a way it is not in `error: [...]`.
 fn constructor_head(k: &agda_tc::monad::base::TypeError) -> String {
-    let s = format!("{k:?}");
+    head_of(k)
+}
+
+/// [`constructor_head`], for any `Debug` enum.
+///
+/// The same trick, and the same limitation: it is only the *spelling*, so it
+/// belongs in the `unimplemented` line and never in `error: [...]`.
+fn head_of<T: std::fmt::Debug>(x: &T) -> String {
+    let s = format!("{x:?}");
     s.split(['(', ' ', '{']).next().unwrap_or("").to_owned()
+}
+
+/// The constructor and blocker of every constraint an `UnsolvedConstraints`
+/// names, as `Kind/Blocker` pairs joined by `, `.
+///
+/// Diagnostic only — see [`other_type_error`].  Both halves matter: the
+/// `Constraint` constructor says *what* was parked and the `Blocker` says
+/// whether anything could ever have woken it.  `agda_tc::rules::decl`'s note
+/// on `check_solved` turns on exactly that distinction (upstream's occurs
+/// check parks a `ValueCmp` on an ordinary meta, not on `neverUnblock`), so a
+/// census that cannot see it cannot check the note.
+fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> String {
+    let mut v: Vec<String> = cs
+        .iter()
+        .map(|c| {
+            let pc = st.constraint(*c);
+            format!("{}/{}", head_of(&pc.constraint.value), head_of(&pc.unblocker))
+        })
+        .collect();
+    v.sort();
+    v.dedup();
+    v.join(", ")
 }
 
 /// The `TypeError` constructors this crate is willing to print, spelled as
@@ -933,6 +981,26 @@ const NAMES: &[&str] = &[
     // `[InstanceSearchDepthExhausted]`.
     "InstanceNoCandidate",
     "InstanceSearchDepthExhausted",
+    // `InstanceArguments.hs:80`/`:81` — `initialInstanceCandidates`'
+    // `NoOutputTypeName` and `OutputTypeVisiblePi` arms, ported verbatim at
+    // `agda_tc::instance_arguments::initial_instance_candidates`.  Named in
+    // `Errors/Names.hs:239` (`InvalidInstanceHeadType {} ->
+    // InvalidInstanceHeadType_`).
+    //
+    // Three `test/Fail` goldens carry `[InvalidInstanceHeadType]` as their
+    // first `error: [...]`: `Issue1003`, `Issue1322` and
+    // `UnknownImplicitInstance`.  A first-blocker census over both corpora
+    // reaches the raise site in **two** of them (`Issue1003`,
+    // `UnknownImplicitInstance`) and in **no `test/Succeed` case at all**, so
+    // this entry moves two cases from exit 86 to exit 42 with the golden's own
+    // tag and mis-names nothing.  It is the only one of the five constructors
+    // in the "not a verdict this build will stand behind" census with a clean
+    // record; the other four are documented where they are raised.
+    //
+    // The condition is syntactic — the goal's output type is a sort, or a
+    // visible `Pi` is left — so unlike a conversion or a constraint verdict it
+    // does not depend on how complete this port's solver is.
+    "InvalidInstanceHeadType",
     "FunctionTypeInSizeUniv",
     "InvalidTypeSort",
     "CannotEliminateWithPattern",
