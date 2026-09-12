@@ -246,6 +246,15 @@ fn hole_marker(text: &str) -> Option<&'static str> {
 /// fixing it means routing the decoded text out of `pipeline::run`.
 fn jump_target(rendered: &str) -> Option<(String, u32)> {
     let first = rendered.lines().next()?;
+    // `instance HasRange ParseError`'s `ReadFileError{}` arm is
+    // `posToRange p p where p = startPos (Just errPath)`, i.e. the very start
+    // of the file that could not be read — which has no `LINE.COL` prefix to
+    // parse, because `pretty ReadFileError` prints the path as prose.  See
+    // `crate::report::cannot_read_file` for the exact shape, and
+    // `test/interaction/FileNotFound` for the golden.
+    if let Some(path) = first.strip_prefix("Cannot read file ") {
+        return Some((path.to_owned(), 1));
+    }
     // `PATH:LINE.COL`, then optionally `-...`, then `: error: [Name]`.  The
     // path may contain colons on some systems, so split at the *last* colon
     // that is followed by a digit-dot-digit.
@@ -361,6 +370,12 @@ mod tests {
 
         // No range: upstream sends no jump either.
         assert_eq!(jump_target("error: [X]\nm"), None);
+
+        // `ReadFileError`: the start of the file that could not be read.
+        assert_eq!(
+            jump_target("Cannot read file NoSuch.agda\nError: ..."),
+            Some(("NoSuch.agda".to_owned(), 1))
+        );
 
         std::fs::remove_dir_all(&dir).ok();
     }

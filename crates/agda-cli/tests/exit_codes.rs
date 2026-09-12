@@ -138,6 +138,84 @@ fn the_unserved_interaction_modes_exit_86() {
     }
 }
 
+/// `getInteractor`'s refusals, against the `test/Fail` goldens that record
+/// them.
+///
+/// These were the whole of `test/Fail`'s exit-0 list: with no mode selection,
+/// `ragda --interaction File.agda` started a read-eval-print loop, hit end of
+/// input and exited 0 on a file `agda` refuses to open.  A `Fail` case
+/// reaching exit 0 is the one unacceptable outcome in this project, so each
+/// message is pinned to the golden that records it, byte for byte after the
+/// harness's own `agda`-for-`ragda` rename.
+#[test]
+fn the_mode_selection_refuses_what_agda_refuses() {
+    // `agda/test/Fail/<name>.err`, the `out >` lines, minus the trailing
+    // "Run '<prog> --help' ..." that `option_error` appends.
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &["--interaction", "--interaction-json"],
+            "Error: Must not specify multiple frontends (--interaction, --interaction-json)",
+        ),
+        (
+            &["--only-scope-checking", "--interaction"],
+            "Error: The --only-scope-checking flag cannot be combined with --interaction",
+        ),
+        (
+            &["--only-scope-checking", "--interaction-json"],
+            "Error: The --only-scope-checking flag cannot be combined with --interaction-json",
+        ),
+        (
+            &["--only-scope-checking", "--interactive"],
+            "Error: The --only-scope-checking flag cannot be combined with --interactive",
+        ),
+        (
+            // `checkOpts`, not `getInteractor` — note the full stop.
+            &["--only-scope-checking", "--vim"],
+            "Error: The --only-scope-checking flag cannot be combined with --vim.",
+        ),
+        (
+            &["--interaction", "--html"],
+            "Error: Cannot mix --interaction with backend HTML",
+        ),
+        (
+            &["--build-library", "--html"],
+            "Error: Cannot mix --build-library with backend HTML",
+        ),
+    ];
+    for (args, want) in cases {
+        let (code, stdout, stderr) = run(args);
+        assert_eq!(code, OPTION_ERROR, "{args:?}: {stderr}");
+        assert_eq!(stdout.lines().next().unwrap_or(""), *want, "{args:?}");
+        assert!(
+            stdout.lines().nth(1).unwrap_or("").starts_with("Run '"),
+            "{stdout:?}"
+        );
+    }
+
+    // The eighth golden needs a file, and the message quotes its *absolute*
+    // path because `Agda.Main` runs `absolute` before `getInteractor`.
+    let dir = std::env::temp_dir().join(format!("ragda-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("Interaction-and-input-file.agda");
+    std::fs::write(&f, "module Interaction-and-input-file where\n").unwrap();
+    let (code, stdout, _) = run(&["--interaction", f.to_str().unwrap()]);
+    assert_eq!(code, OPTION_ERROR);
+    assert_eq!(
+        stdout.lines().next().unwrap_or(""),
+        format!(
+            "Error: Must not specify an input file ({}) with --interaction",
+            f.canonicalize().unwrap().display()
+        )
+    );
+    std::fs::remove_dir_all(&dir).ok();
+
+    // And the combinations that are *not* refused stay unrefused: a backend
+    // flag with a file is the ordinary mode of operation, and a lone frontend
+    // is the mode this port serves.
+    assert_ne!(run(&["--interaction"]).0, OPTION_ERROR);
+    assert_ne!(run(&["--html", "F.agda"]).0, OPTION_ERROR);
+}
+
 /// `--interaction` with no input runs the read-eval-print loop, writes the
 /// prompt and exits 0 at end of input, exactly as `agda --interaction` does.
 #[test]
