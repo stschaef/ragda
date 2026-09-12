@@ -186,8 +186,9 @@ const MAX_INSTANCE_SEARCH_DEPTH: u32 = 500;
 /// evidence that no real search comes near it is that a full
 /// `sweep-corpora.sh` over all 1994 `test/Succeed` and 1849 `test/Fail` cases
 /// produced **byte-identical** `.tsv` files with the budget in place and with
-/// it removed, and `scripts/score.sh` was unchanged.  Nothing in 3843 test
-/// cases needs 16 MiB of scratch inside one instance search.
+/// it set to `u64::MAX`, and `scripts/score.sh` read 662, the same as the
+/// branch tip.  Nothing in 3843 test cases needs 16 MiB of scratch inside one
+/// instance search.
 ///
 /// # A note on the mark
 ///
