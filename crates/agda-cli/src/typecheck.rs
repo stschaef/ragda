@@ -2118,17 +2118,31 @@ mod audit {
                 // *footprint* — that `termMutual` reached it at all — and
                 // `Some(_)` is exactly that.
                 //
-                // This only became reachable with
-                // `termination::term_check::term_function`: under
-                // `termMutual'` the target is `TargetOther`, `termDef` skips
-                // every record before concluding anything, and
-                // `RecordData::terminates` had no writer at all.  Demanding
-                // `Some(true)` of a field nothing could write is why
-                // `scripts/term-mask-oracle.sh`'s `AccRecordTelCycle` was an
-                // over-rejection.
+                // # …and why it is `Some(true)` all the same
+                //
+                // **Measured, and reverted.** Relaxing the test to
+                // `r.terminates.is_some()` takes `test/Fail`'s exit-0 row from
+                // 1 to 4: `Issue121`, `Issue4447False` and `UnguardedEtaRecord`
+                // all start exiting 0.  None of the three is a termination
+                // case — two are `[NotStrictlyPositive]` and one is
+                // `[UnguardedEtaRecord]` — and `Issue4447False` ends in
+                // `Omega : ⊥`.  They were being refused because *every*
+                // signature contains a record (`Agda.Primitive`'s, through the
+                // prim library `live` also walks), so this arm returned `None`
+                // unconditionally and `acyclic` had the last word on every
+                // file.  That is an accident, but it is an accident that was
+                // catching three real gaps in this build's positivity and eta
+                // checks, and a wrong accept is the one unacceptable outcome.
+                //
+                // So the strict test stands, and the cost is named instead:
+                // `scripts/term-mask-oracle.sh`'s `AccRecordTelCycle` is an
+                // over-rejection *here*, not in the termination checker — as
+                // of `term_function` that file's `termMutual` verdict is
+                // `Terminates`, and it is this line that refuses it.  Closing
+                // it means closing the positivity gaps first.
                 Defn::Record(r) => {
                     relevant += 1;
-                    if r.terminates.is_none() {
+                    if r.terminates != Some(true) {
                         return None;
                     }
                 }

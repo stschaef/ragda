@@ -1581,7 +1581,12 @@ fn term_rec_tel(
     let fields = Telescope {
         entries: tel.entries[n_pars..].to_vec(),
     };
-    m.set_patterns(Rc::new(ps), |m| extract_tele(m, nodes, &fields))
+    // The writer of [`TerM::follow_solved_sorts`]: a record's stored telescope
+    // is the one place whose sorts are `MetaS` links the solver has already
+    // filled in, and without following them this function reports
+    // `[UnsolvedMeta]` on every record it sees.  See [`extract_sort`] for why
+    // the correct behaviour is scoped here rather than made unconditional.
+    m.following_solved_sorts(|m| m.set_patterns(Rc::new(ps), |m| extract_tele(m, nodes, &fields)))
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1889,23 +1894,33 @@ fn extract_sort(
     raise: u32,
     stack: &mut Vec<Item>,
 ) {
-    // "Instantiate top-level MetaVar", for sorts.
+    // "Instantiate top-level MetaVar", for sorts — on the one path that asks
+    // for it.
     //
     // Upstream's `ExtractCalls Term` opens with `instantiate t`; its
     // `ExtractCalls Sort` does not, because upstream's `MetaS` arm is
     // `return empty` and a solved meta and an unsolved one are both dropped.
     // This port records the unsolved case instead (rule 2), so it has to be
     // able to tell the two apart — and every sort in a stored telescope is a
-    // `MetaS` link that the *solver* has long since filled in.  Without this
-    // line [`term_rec_tel`] gave `[UnsolvedMeta]` on every record it looked
-    // at, including `record Prod (A B : Set)` with no recursion in it at all,
-    // which is why the call that reached it used to be a
-    // [`TerM::probe`](super::monad::TerM::probe).
+    // `MetaS` link that the solver has long since filled in.  Without
+    // following it, [`term_rec_tel`] reports `[UnsolvedMeta]` on every record
+    // it looks at, which is why the call that reached it used to be a
+    // [`TerM::probe`](super::monad::TerM::probe), and why twelve `Succeed`
+    // cases (`IrrelevantApplication`, `Issue312`, `Issue443`, `UncurryMeta`, …)
+    // go from exit 0 to exit 86 the moment `term_function` makes it run for
+    // real.
     //
-    // The direction: following a solved link can only *add* calls (the sort's
-    // levels are then extracted rather than abandoned), and a genuinely
-    // unsolved meta still reaches the give-up below.
-    let s = crate::reduce::instantiate_sort(m.tc, s).unwrap_or(s);
+    // The direction of the fix is safe — following a solved link can only
+    // *add* calls, and a genuinely unsolved meta still reaches the give-up
+    // below — but it is gated all the same.  See
+    // [`TerM::follow_solved_sorts`](super::monad::TerM) for the measurement
+    // that decided that: globally it takes `test/Fail`'s exit-0 row from 1 to
+    // 3, and the two extra are positivity gaps, not termination ones.
+    let s = if m.follows_solved_sorts() {
+        crate::reduce::instantiate_sort(m.tc, s).unwrap_or(s)
+    } else {
+        s
+    };
     let tier = Tier::of(s.raw());
     match m.tc.st.terms.sort(s) {
         Sort::Inf(..)
