@@ -100,15 +100,28 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// component is what keeps two Agda versions' interfaces apart; ours is the
 /// container's [`prefix::FORMAT_ID`], so a format change moves the whole
 /// directory rather than making every file individually stale.
+/// # Two source files can be called the same thing
+///
+/// The name under the build root is `<stem>-<hash of the absolute source
+/// path>.agdai`, not `<stem>.agdai`.  With the default build root — `_build`
+/// beside the source — the directory already separates them, but the root is
+/// configurable (`$RAGDA_IFACE_DIR`, for a benchmark that must not write into
+/// a reference checkout) and then every `Nat.agda` in a corpus lands on the
+/// same name.  That is not a wrong accept, because the source hash is checked
+/// and would not match, but it is a cache that thrashes to zero on exactly the
+/// workload it exists for.
 #[must_use]
 pub fn interface_path(build_root: Option<&Path>, source: &Path) -> PathBuf {
     let file = source.with_extension("agdai");
     match build_root {
         None => file,
         Some(root) => {
-            let name = file.file_name().unwrap_or_default();
+            let stem = source
+                .file_stem()
+                .map_or_else(|| "iface".to_owned(), |s| s.to_string_lossy().into_owned());
+            let key = hash::hash_text(&source.to_string_lossy());
             root.join(format!("ragda-{:x}", prefix::FORMAT_ID))
-                .join(name)
+                .join(format!("{stem}-{key:016x}.agdai"))
         }
     }
 }
@@ -358,7 +371,14 @@ mod tests {
         // not to be in the same directory.
         let p = interface_path(Some(Path::new("/b")), Path::new("/src/M.agda"));
         assert!(p.to_string_lossy().contains(&format!("{:x}", prefix::FORMAT_ID)));
-        assert!(p.ends_with("M.agdai"));
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("M-") && name.ends_with(".agdai"), "{name}");
+        // Keyed by the whole source path, so two `M.agda`s do not collide
+        // under a shared build root.
+        assert_ne!(
+            p,
+            interface_path(Some(Path::new("/b")), Path::new("/other/M.agda"))
+        );
         // With no build root the interface sits beside the source, as upstream
         // does when there is no project root.
         assert_eq!(

@@ -178,8 +178,55 @@ pub fn fingerprint(inv: &Invocation, opts: &crate::pipeline::TcOptions) -> u64 {
     let mut acc = h(&format!("{opts:?}"));
     acc = combine_word(acc, h(&format!("{:?}", agda_tc::dialect::DialectPolicy::agda())));
     acc = combine_word(acc, h(concat!("ragda ", env!("CARGO_PKG_VERSION"))));
+    acc = combine_word(acc, binary_identity());
     for w in &inv.ragda.option_words {
         acc = combine_word(acc, h(w));
+    }
+    acc
+}
+
+/// Which build of `ragda` this is.
+///
+/// # Why the crate version is not enough, and why this is not paranoia
+///
+/// `CARGO_PKG_VERSION` is `0.1.0` and has been for the life of the port, so on
+/// its own it says only "some ragda". That is a live hazard in *this*
+/// repository's own workflow, not a hypothetical one: an agent edits
+/// `agda-tc/src/rules/`, rebuilds, and runs `scripts/score.sh`, whose
+/// `run_case` does **not** pass `--ignore-interfaces`. Every `Succeed` case
+/// that wrote an interface on the previous sweep would then be answered out of
+/// that interface — by the *old* checker's certificate — and a regression the
+/// edit introduced would not appear in the score. A wrong accept, arrived at
+/// through the build system.
+///
+/// So the fingerprint includes the executable's own identity: its path, its
+/// size and its modification time. That is one `stat`, it changes on every
+/// rebuild including a no-op one (which is the conservative direction: a
+/// spurious re-check is only slow), and it is the same question `make` asks.
+///
+/// A content hash of the executable would be stronger and costs a 30 MB read
+/// on every invocation of a program whose whole point here is that a warm run
+/// takes a millisecond. The stat is the right trade; a build that produces a
+/// byte-identical binary at the same path *and* the same mtime is one that
+/// would have produced the same answer anyway.
+///
+/// If the executable cannot be located at all, this returns a constant that is
+/// deliberately *not* zero and deliberately the same every time — the
+/// alternative, a random value, would make every interface unreadable and hide
+/// the failure. Anything that cannot find its own binary has larger problems.
+fn binary_identity() -> u64 {
+    use agda_utils::hash::{combine_word, hash_text};
+    let Ok(exe) = std::env::current_exe() else {
+        return hash_text("ragda: no current_exe");
+    };
+    let mut acc = hash_text(&exe.to_string_lossy());
+    if let Ok(md) = std::fs::metadata(&exe) {
+        acc = combine_word(acc, md.len());
+        if let Ok(t) = md.modified() {
+            if let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) {
+                acc = combine_word(acc, d.as_nanos() as u64);
+            }
+        }
     }
     acc
 }
@@ -527,6 +574,32 @@ mod tests {
     }
 
     #[test]
+    fn the_fingerprint_separates_builds() {
+        // `scripts/score.sh`'s `run_case` does not pass `--ignore-interfaces`,
+        // so a rebuilt binary that reused the previous build's interfaces would
+        // score a regression as a pass.  The executable's identity is in the
+        // hash for exactly that reason.
+        let base = crate::pipeline::TcOptions::default();
+        let inv = an_invocation(&[]);
+        let with = fingerprint(&inv, &base);
+        // `binary_identity` is a pure function of `current_exe`, so the only
+        // way to check that it *contributes* is to check that removing it
+        // changes the answer.
+        let without = {
+            use agda_utils::hash::{combine_word, hash_text as h};
+            let mut acc = h(&format!("{base:?}"));
+            acc = combine_word(
+                acc,
+                h(&format!("{:?}", agda_tc::dialect::DialectPolicy::agda())),
+            );
+            acc = combine_word(acc, h(concat!("ragda ", env!("CARGO_PKG_VERSION"))));
+            acc
+        };
+        assert_ne!(with, without, "the binary's identity is not in the hash");
+        assert_ne!(binary_identity(), 0);
+    }
+
+    #[test]
     fn the_fingerprint_is_deterministic() {
         // If it were not, every interface would be stale on the next run:
         // safe, but it would make the whole subsystem useless and the
@@ -547,6 +620,16 @@ mod tests {
             s.contains(&format!("{:x}", agda_tc::serialise::prefix::FORMAT_ID)),
             "{s} is not keyed by the format id"
         );
-        assert!(s.ends_with("M.agdai"));
+        assert!(s.ends_with(".agdai"), "{s}");
+        // Keyed by the *whole* source path, not the basename: with a shared
+        // build root every `Nat.agda` in a corpus would otherwise land on one
+        // name and the cache would thrash to zero.
+        let other = {
+            std::env::set_var("RAGDA_IFACE_DIR", &root);
+            let p = path_for(Path::new("/elsewhere/M.agda"));
+            std::env::remove_var("RAGDA_IFACE_DIR");
+            p
+        };
+        assert_ne!(p, other, "two different M.agda got the same cache entry");
     }
 }
