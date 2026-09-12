@@ -47,12 +47,12 @@
 //!   left empty, exactly as it is for every definition this build creates.
 //! * `addDisplayForms` — display forms are a pretty-printing device and
 //!   `Definition::display` is read by nothing yet.
-//! * `makeProjection` — `TypeChecking/ProjectionLike.hs` — and with it
-//!   upstream's `proj`, which keeps a copied projection *a projection*.  The
-//!   copy's `funProjection` is `None` here; see the `projDropParsApply` note
-//!   on [`copy_def_`] for what that costs (copattern definitions through the
-//!   copy, both directions of it an over-rejection) and why it cannot be a
-//!   wrong accept.
+//! * `makeProjection` — `TypeChecking/ProjectionLike.hs`.  Upstream's `proj`,
+//!   which keeps a copied projection *a projection*, **is** ported; see the
+//!   `projDropParsApply` note on [`copy_def_`].  Only the analysis that
+//!   *creates* projection-likeness out of an ordinary function is missing,
+//!   and `proj_drop_pars_apply` refuses rather than guess if one ever shows
+//!   up.
 //! * `addTypedInstance'` — the copy of an `instance` is registered with
 //!   [`crate::monad::state::TCState::add_instance`] when the original was, so
 //!   that instance search sees it; the elaborate `addTypedInstance'` path
@@ -340,11 +340,53 @@ fn copy_def_(
         return impossible();
     };
 
+    // `size ts'`, which every arm below subtracts from a parameter count.
+    let k = ts.len() as u32;
+
+    // ---- `proj`: does the copy stay a projection? -------------------------
+    //
+    // ```haskell
+    // proj = case oldDef of
+    //   Function{funProjection = Right p@Projection{projIndex = n}}
+    //     | size ts' < n || (size ts' == n && maybe True isVar0 (lastMaybe ts'))
+    //     -> Right p { projIndex  = n - size ts'
+    //                , projLams   = projLams p `apply` ts'
+    //                , projProper = copyName <$> projProper p }
+    //   Function{funProjection = Left projl} -> Left projl
+    //   _ -> Left MaybeProjection
+    // ```
+    //
+    // This port's [`Projection`](crate::monad::state::Projection) folds
+    // `projProper`/`projOrig` into one `Option<QNameId>` (`Some` *is*
+    // `projProper = Just{}`, and the name inside is `projOrig`) and stores the
+    // record type in `from_type`.  `projFromType` is the field upstream leaves
+    // alone and `projProper` the one it renames, and they hold the same name
+    // for every projection this port creates, so the single field is renamed:
+    // [`crate::conversion::elims::def_type_at`] reads it as `projProper`
+    // (it must match the head of the *copied* record's type) and
+    // [`crate::rules::application::proj_drop_pars_apply`] eliminates with
+    // `orig`, which is not renamed — exactly as upstream does.
+    //
+    // Upstream's `size ts' == n` disjunct (its `isVar0` case, issue #1413) is
+    // **not** taken: it produces `projIndex = 0`, which
+    // [`proj_drop_pars_apply`](crate::rules::application::proj_drop_pars_apply)
+    // refuses rather than guess at.  Dropping it turns that copy back into a
+    // plain inlined function, which is an over-rejection at worst (the eta it
+    // enables stops firing) and never a wrong accept.
+    let old_proj: Option<crate::monad::state::Projection> = match &d.the_def {
+        Defn::Function(fd) => fd.projection.as_deref().cloned(),
+        _ => None,
+    };
+    let new_proj = old_proj.as_ref().filter(|p| k < p.index).map(|p| {
+        let r = tc.st.terms.qname(p.from_type).clone();
+        crate::monad::state::Projection {
+            orig: p.orig,
+            from_type: tc.st.terms.intern_qname(copy_name(rd, &r)),
+            index: p.index - k,
+        }
+    });
+
     // `cl`: the single clause `y = x ts'`, before `abstract`.
-    //
-    // # Deviation: `projDropParsApply` and `dropArgs pars`
-    //
-    // Upstream builds the body of a copied *projection* with
     //
     // ```haskell
     // clauseBody = Just $ dropArgs pars $ case oldDef of
@@ -353,29 +395,52 @@ fn copy_def_(
     //   where pars = max 0 $ either (const 0) (pred . projIndex) proj
     // ```
     //
-    // — an eta-expanded `λ ps r → r .d` with `pars` of the leading lambdas
-    // dropped again.  `projDropParsApply` reads `projLams`, which this port's
-    // [`Projection`](crate::monad::state::Projection) does not have, so the
-    // first branch cannot be transcribed.
+    // # Deviation: no `dropArgs`
     //
-    // The *second* branch is used for a projection too, and that is not an
-    // approximation: `dropArgs pars (λ ps r → r .d)` and `Def x ts'` are
-    // convertible — both have type `defType x `piApply` ts'` and both compute
-    // to the field — and upstream itself uses `Def d [Apply (Var 0 [])]`
-    // whenever the projection is not "proper" or is irrelevant
-    // (`projDropPars`' `otherwise` branch).  It is also *always* well typed,
-    // independent of `projIndex`, which is exactly what the `dropArgs` is
-    // there to arrange for the lambda form.
+    // Upstream's `projDropParsApply p ProjSystem rel ts'` is
+    // `λ pars' → λ r → r .d` with `n - |ts'|` binders, and the `dropArgs pars`
+    // that follows strips the leading `pars = projIndex proj - 1` of them
+    // again, because upstream's reducer re-supplies a proper projection's
+    // parameters from `projIndex` rather than from the clause.  This port's
+    // does not: [`crate::reduce`] drives a copy through its
+    // [`CompiledClauses`](crate::compiled_clause::CompiledClauses), whose
+    // arity is `namedClausePats`, and `abstract tel` gives the copy exactly
+    // `|tel|` variable patterns for the *enclosing context* and none for the
+    // projection's own parameters.  So the body has to be the whole lambda,
+    // which is also what `clauseType = Just (defaultArg t)` says it is:
+    // `t = defType d `piApply` ts'` still has all `n - |ts'|` domains.
     //
-    // What is genuinely lost is the copy's **projection-likeness**:
-    // `funProjection` is `None` on the copy where upstream keeps
-    // `Right p{ projIndex = n - size ts' }`.  The consequences are a copattern
-    // definition *through the copy* being refused rather than accepted, and
-    // `projDropPars`-style eta not firing on it — both over-rejections.  It
-    // cannot be a wrong accept: the type and the computational content of the
-    // copy are literally `x ts'`.
-    let spine: Vec<Elim> = ts.iter().map(|(i, v)| Elim::Apply(*i, *v)).collect();
-    let body = tc.st.terms.def(Tier::Scratch, x_id, &spine);
+    // When the copy is *not* a projection any more (`k >= projIndex`, and the
+    // non-projection definitions) the body stays `Def x ts'`.  For a
+    // projection that is upstream's `pars = 0` case and the two agree up to
+    // beta: upstream's `(λ r → r .d) args'` and `Def x (ts')` both compute the
+    // field, because `x`'s own clauses match on the record value.
+    //
+    // Building the lambda is what makes the copy compute *at all*.  This
+    // port's projections have no clauses — `Rules/Record.hs`'s field
+    // projections are consumed by the `Proj` elimination path, not by
+    // matching — so `Def M.R.f pars r` is irreducibly stuck, and a copy whose
+    // body was that `Def` left `Succeed/Issue438` (literally "there was a bug
+    // when partially instantiating a module containing record projections")
+    // reporting `[UnequalTypes]`.  A `Proj` elimination is not stuck.
+    let body = match (&old_proj, &new_proj) {
+        (Some(p), Some(_)) => {
+            // `rel = getRelevance $ defArgInfo d`; `irr = isIrrelevant rel`.
+            let irr = common::is_irrelevant(&d.modality);
+            crate::rules::application::proj_drop_pars_apply(
+                tc,
+                p,
+                common::ProjOrigin::ProjSystem,
+                irr,
+                t,
+                ts.len(),
+            )?
+        }
+        _ => {
+            let spine: Vec<Elim> = ts.iter().map(|(i, v)| Elim::Apply(*i, *v)).collect();
+            tc.st.terms.def(Tier::Scratch, x_id, &spine)
+        }
+    };
 
     let cl = Clause {
         lhs_range: Range::None,
@@ -392,7 +457,6 @@ fn copy_def_(
     };
 
     // `def`: what `theDef` of the copy is.
-    let k = ts.len() as u32;
     let the_def = match &d.the_def {
         // `Constructor{ conPars = np, conData = d } ->
         //    oldDef { conPars = np - size ts', conData = copyName d }`
@@ -491,9 +555,9 @@ fn copy_def_(
                 // `funTerminates = Just True`.
                 terminates: Some(true),
                 abstr: IsAbstract::ConcreteDef,
-                // See the `projDropParsApply` note above: the copy is not a
-                // projection here, where upstream keeps it as one.
-                projection: None,
+                // `_funProjection = proj`.  `abstract_defn` adds `size tel'`
+                // to the index, as upstream's `Abstract Projection` does.
+                projection: new_proj.map(Box::new),
                 flags,
                 ext_lam,
                 with,
@@ -645,6 +709,27 @@ fn abstract_defn(tc: &mut Tc<'_>, tel: &Telescope, d: Defn) -> TCM<Defn> {
                 .map(|c| abstract_clause(tc, tel, c))
                 .collect();
             fd.clauses = cs.into_boxed_slice();
+            // `instance Abstract Projection`: `projIndex = size tel + projIndex p`.
+            //
+            // # Deviation: the clause is abstracted the ordinary way
+            //
+            // Upstream's `funProjection = Right p` arm with `projIndex p > 0`
+            // uses `abstractClause EmptyTel`, which extends `clauseTel` but
+            // adds **no** leading variable patterns, because its reducer
+            // re-supplies a proper projection's first `projIndex - 1`
+            // arguments from `projIndex` itself.  This port's reducer drives
+            // every definition through its
+            // [`CompiledClauses`](crate::compiled_clause::CompiledClauses),
+            // whose arity is `namedClausePats`, so omitting the patterns here
+            // would make the body eat the *enclosing module's* arguments as if
+            // they were the projection's parameters.  The patterns are
+            // therefore added, and `projIndex` still gains `size tel` so that
+            // every consumer of it — `proj_drop_pars_apply`, `def_type_at`,
+            // `proj_arg_info`, `droppedPars` — keeps counting against the
+            // closed type, which is what they all do upstream.
+            if let Some(p) = fd.projection.as_deref_mut() {
+                p.index += n;
+            }
             Defn::Function(fd)
         }
         Defn::GeneralizableVar => Defn::GeneralizableVar,
@@ -777,3 +862,205 @@ fn persist_telescope(tc: &mut Tc<'_>, tel: Telescope) -> TCM<Telescope> {
     Ok(tel)
 }
 
+
+/* -------------------------------------------------------------------------- */
+/* Tests                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monad::state::TCState;
+
+    /// `rules::tests::front_end`, which is not reachable from here (`rules`
+    /// declares its test module privately and `rules/mod.rs` is not this
+    /// file's to edit).  Six lines of entry-point calls, not a duplicated
+    /// type.
+    fn front_end(src: &str) -> Result<Vec<a::Declaration>, String> {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        use agda_syntax::scope::monad::{NoImports, ScopeM};
+        use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+        let text = agda_utils::utf8::decode_text(src.as_bytes()).ok_or("not UTF-8")?;
+        let m = module_parser(Lexer::for_source(&text)).map_err(|e| format!("parse: {e:?}"))?;
+        let mut i = NoImports;
+        let mut sm = ScopeM::new(&mut i);
+        let t = scope_check_module(&mut sm, &m).map_err(|e| format!("scope: {e:?}"))?;
+        Ok(t.decls)
+    }
+
+    /// Parse, scope-check and run the real `check_decls` over a source text,
+    /// exactly as `Imports.createInterface` does.
+    fn run(src: &str) -> (TCState, Option<TCErr>) {
+        let decls = front_end(src).expect("parses and scope-checks");
+        let mut st = TCState::new();
+        st.set_depth_limit(512);
+        let e = {
+            let mut tc = Tc::new(&mut st);
+            crate::rules::decl::check_decls(&mut tc, &decls).err()
+        };
+        (st, e)
+    }
+
+    #[track_caller]
+    fn accepts(src: &str) -> TCState {
+        let (st, e) = run(src);
+        assert!(e.is_none(), "expected acceptance, got {e:?}");
+        st
+    }
+
+    #[track_caller]
+    fn rejects(src: &str) -> TCErr {
+        let (_st, e) = run(src);
+        e.unwrap_or_else(|| panic!("WRONG ACCEPT"))
+    }
+
+    /// The one definition in the signature whose fully qualified name ends in
+    /// `tail`.  `find_name` in `rules::decl`'s tests cannot be used for a
+    /// *copy*: a copy never appears in the abstract syntax, `apply_section`
+    /// puts it straight into the signature.
+    fn find_def<'a>(st: &'a TCState, tail: &str) -> &'a Definition {
+        let mut hits = st
+            .definitions()
+            .filter(|d| st.terms.qname(d.name).to_string().ends_with(tail));
+        let d = hits
+            .next()
+            .unwrap_or_else(|| panic!("no definition ends in {tail}"));
+        assert!(hits.next().is_none(), "{tail} is ambiguous");
+        d
+    }
+
+    /// A record inside a parameterised module and a copy of that module, i.e.
+    /// upstream's `Succeed/Issue438` in miniature.
+    const COPY: &str = "module Top where\n\
+                        data Bool : Set where\n\
+                       \u{20}\u{20}true false : Bool\n\
+                        module M (A : Set) where\n\
+                       \u{20}\u{20}record P : Set where\n\
+                       \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+                       \u{20}\u{20}\u{20}\u{20}field\n\
+                       \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+                       \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : A\n\
+                        module MB = M Bool\n";
+
+    /// `copyDef'`'s `proj`: the copy of a record projection is still a
+    /// projection, with `projIndex` one smaller for every argument the copy
+    /// supplied and `projProper` renamed to the copy of the record.
+    ///
+    /// Nothing at the source level observes these fields directly, which is
+    /// why they are asserted here; what they *cause* is the test below.
+    #[test]
+    fn a_copied_projection_is_still_a_projection() {
+        let st = accepts(COPY);
+        let orig = find_def(&st, "M.P.fst");
+        let copy = find_def(&st, "MB.P.fst");
+        let Defn::Function(of) = &orig.the_def else {
+            panic!("M.P.fst is a projection")
+        };
+        let Defn::Function(cf) = &copy.the_def else {
+            panic!("MB.P.fst is a projection")
+        };
+        let op = of
+            .projection
+            .as_deref()
+            .expect("the original is a projection");
+        let cp = cf
+            .projection
+            .as_deref()
+            .expect("the copy is a projection too — `funProjection = Right proj`");
+        // `projIndex`: `{A : Set} (r : P A) ⊢ 2`, and the copy supplied `A`.
+        assert_eq!(op.index, 2, "one module parameter and the record value");
+        assert_eq!(cp.index, 1, "projIndex = n - size ts'");
+        // `projOrig` is *not* renamed: the copy's body eliminates with the
+        // original field name, and the record value it eliminates carries the
+        // original `ConHead`, whose `conFields` upstream does not rename
+        // either.
+        assert_eq!(
+            cp.orig, op.orig,
+            "projOrig is unchanged by module application"
+        );
+        // `projProper = copyName <$> projProper p`, so that
+        // `conversion::elims::def_type_at` can match it against the head of
+        // the *copied* record's type.
+        let from = st.terms.qname(cp.from_type).to_string();
+        assert!(from.ends_with("MB.P"), "projFromType was renamed, got {from}");
+        assert_ne!(cp.from_type, op.from_type);
+    }
+
+    /// The accept half of the pair: `T true = Unit`, `T false = Empty`, so
+    /// `w : T (MB.P.fst p)` type-checks *iff* `.fst` reached through the copy
+    /// genuinely produced `true`, and `v` pins `.snd` to `false` the same way.
+    ///
+    /// Before `proj` was ported the copy's body was `Def M.P.fst ts'`, and
+    /// this port's projections carry no clauses, so that `Def` was irreducibly
+    /// stuck and this was `[UnequalTypes]` — which is what upstream's
+    /// `Succeed/Issue438` reported.  `agda` 2.9.0 accepts this.
+    #[test]
+    fn a_projection_through_a_copied_module_computes_the_right_field() {
+        accepts(
+            "module Top where\n\
+             data Bool : Set where\n\
+            \u{20}\u{20}true false : Bool\n\
+             record Unit : Set where\n\
+            \u{20}\u{20}constructor unit\n\
+             data Empty : Set where\n\
+             T : Bool -> Set\n\
+             T true = Unit\n\
+             T false = Empty\n\
+             module M (A : Set) where\n\
+            \u{20}\u{20}record P : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : A\n\
+             module MB = M Bool\n\
+             p : MB.P\n\
+             p = MB.mk true false\n\
+             w : T (MB.P.fst p)\n\
+             w = unit\n\
+             v : T (MB.P.snd p) -> Empty\n\
+             v e = e\n",
+        );
+    }
+
+    /// The reject half: the swapped sibling.  `.snd` of `mk true false` is
+    /// `false`, so `T (MB.P.snd p)` is `Empty` and `unit` must not check.
+    /// `agda` 2.9.0 rejects it with `[UnequalTypes]`.
+    ///
+    /// On its own this says nothing — a build that leaves the copy stuck
+    /// rejects it too.  It is the *pair* that says the field is the right one
+    /// rather than merely computed.
+    #[test]
+    fn the_wrong_field_through_a_copied_module_is_rejected() {
+        let e = rejects(
+            "module Top where\n\
+             data Bool : Set where\n\
+            \u{20}\u{20}true false : Bool\n\
+             record Unit : Set where\n\
+            \u{20}\u{20}constructor unit\n\
+             data Empty : Set where\n\
+             T : Bool -> Set\n\
+             T true = Unit\n\
+             T false = Empty\n\
+             module M (A : Set) where\n\
+            \u{20}\u{20}record P : Set where\n\
+            \u{20}\u{20}\u{20}\u{20}constructor mk\n\
+            \u{20}\u{20}\u{20}\u{20}field\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}fst : A\n\
+            \u{20}\u{20}\u{20}\u{20}\u{20}\u{20}snd : A\n\
+             module MB = M Bool\n\
+             p : MB.P\n\
+             p = MB.mk true false\n\
+             w : T (MB.P.snd p)\n\
+             w = unit\n",
+        );
+        // …and for the right reason: `Unit` against `Empty`, which is what
+        // `agda` 2.9.0 reports.  A `NotImplemented` here would mean the pair
+        // proves nothing, because the reject half would hold for a build that
+        // never computed the field at all.
+        assert!(
+            matches!(e, TCErr::TypeError(_)),
+            "expected a type error, got {e:?}"
+        );
+    }
+}

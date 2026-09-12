@@ -1672,6 +1672,72 @@ mod tests {
              \x20                         .lagda.md, .lagda.org, .lagda.tree, .lagda.typ"
         );
     }
+
+    /* ---------------------------------------------------------------- */
+    /* spanAllowedBeforeModule                                          */
+    /* ---------------------------------------------------------------- */
+
+    /// Parse a fixture and ask [`declaration_precedes_top_level_module`]
+    /// about it.
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    fn precedes(src: &str) -> bool {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        let text = agda_utils::utf8::decode_text(src.as_bytes()).expect("valid UTF-8");
+        let m = module_parser(Lexer::for_source(&text)).expect("the fixture parses");
+        declaration_precedes_top_level_module(m.decls.as_ref())
+    }
+
+    /// The accept half.  A *named* top-level module is a singleton
+    /// `[Module(_)]` just like the anonymous one the parser invents, so
+    /// unwrapping unconditionally looked inside it, found `module Inner` with
+    /// `postulate A` in front of it, and refused an ordinary file.  `agda`
+    /// 2.9.0 exits 0 on all four of these.
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    #[test]
+    fn an_ordinary_nested_module_does_not_precede_the_header() {
+        // The minimal probe: one declaration, then a nested module.
+        assert!(!precedes(
+            "module F where\n\
+             postulate A : Set\n\
+             module Inner where\n\
+            \u{20}\u{20}postulate B : Set\n"
+        ));
+        // Nothing but the header.
+        assert!(!precedes("module F where\npostulate A : Set\n"));
+        // A form `spanAllowedBeforeModule` *does* allow, really before the
+        // header.
+        assert!(!precedes(
+            "open import X\nmodule F where\npostulate A : Set\n"
+        ));
+        // A qualified header, i.e. `figure_out_top_level_module`'s case 1.
+        assert!(!precedes(
+            "module F.G where\n\
+             postulate A : Set\n\
+             module Inner where\n\
+            \u{20}\u{20}postulate B : Set\n"
+        ));
+    }
+
+    /// The reject half, and the one that must not be loosened:
+    /// `~/agda/test/Fail/Issue1077`, whose golden is
+    /// `[IllegalDeclarationBeforeTopLevelModule]`.
+    #[cfg(all(feature = "scope", feature = "typecheck"))]
+    #[test]
+    fn a_declaration_really_before_the_header_still_precedes_it() {
+        // `Fail/Issue1077` itself.
+        assert!(precedes(
+            "foo = Set\n\
+             module Issue1077 where\n\
+            \u{20}\u{20}bar = Set\n"
+        ));
+        // The same with a postulate, and with the stray declaration after an
+        // allowed one.
+        assert!(precedes("postulate A : Set\nmodule F where\n"));
+        assert!(precedes(
+            "open import X\npostulate A : Set\nmodule F where\n"
+        ));
+    }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1842,45 +1908,13 @@ fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> 
     // second copy of a rule with one correct home.
 
     // ---- declarations before the top-level module ---------------------------
-    //
-    // `Agda.Syntax.Concrete.spanAllowedBeforeModule`: only imports, module
-    // macros, `open`s and `OPTIONS`/`BUILTIN` pragmas may precede the header,
-    // and anything else is `[IllegalDeclarationBeforeTopLevelModule]`.  This
-    // build does not report it — it silently *re-parents* the stray
-    // declaration into the module it then invents, which is the exact
-    // confusion `~/agda/test/Fail/Issue1077` was written about ("WAS:
-    // accepted, creating modules Issue1077 and Issue1077.Issue1077").
-    //
-    // `m.decls` includes the top-level `Module` itself, so the prefix before
-    // it is what upstream's `span` returns.  Every form the predicate allows
-    // is already refused by `certifiable_decl`, so in practice this rejects
-    // whenever *anything at all* precedes the header; it is written as
-    // upstream's own predicate rather than "the module must come first" so
-    // that it stays correct if those forms are ever handled.
-    // One unwrapping is needed first, and missing it made this check silently
-    // vacuous: when a declaration *does* precede the header the parser wraps
-    // the whole file in an anonymous `module _`, so `m.decls` is the singleton
-    // `[Module(_)]` and the offending prefix is one level down.  That is the
-    // same unwrapping `crate::dump::cst_lines` does, and for the same reason.
-    let top: &[agda_syntax::concrete::Declaration] = match m.decls.as_ref() {
-        [agda_syntax::concrete::Declaration::Module(_, md)] => md.decls.as_ref(),
-        ds => ds,
-    };
-    if let Some(i) = top
-        .iter()
-        .position(|d| matches!(d, agda_syntax::concrete::Declaration::Module(..)))
-    {
-        if top[..i]
-            .iter()
-            .any(|d| !agda_syntax::concrete::is_allowed_before_module(d))
-        {
-            return Err(
-                "a declaration precedes the top-level module, which \
-                 spanAllowedBeforeModule does not allow and this build does \
-                 not report"
-                    .to_owned(),
-            );
-        }
+    if declaration_precedes_top_level_module(m.decls.as_ref()) {
+        return Err(
+            "a declaration precedes the top-level module, which \
+             spanAllowedBeforeModule does not allow and this build does \
+             not report"
+                .to_owned(),
+        );
     }
 
     // ---- the declarations --------------------------------------------------
@@ -1888,6 +1922,67 @@ fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> 
         certifiable_decl(d)?;
     }
     Ok(())
+}
+
+/// `Agda.Syntax.Concrete.spanAllowedBeforeModule`, asked of a whole parsed
+/// file: only imports, module macros, `open`s and `OPTIONS`/`BUILTIN` pragmas
+/// may precede the header, and anything else is
+/// `[IllegalDeclarationBeforeTopLevelModule]`.
+///
+/// This build does not report that error — it silently *re-parents* the stray
+/// declaration into the module it then invents, which is the exact confusion
+/// `~/agda/test/Fail/Issue1077` was written about ("WAS: accepted, creating
+/// modules Issue1077 and Issue1077.Issue1077").  So a file this returns `true`
+/// for cannot be certified.
+///
+/// `ds` is [`ParsedModule::decls`], which *includes* the top-level `Module`,
+/// so the prefix before it is what upstream's `span` returns.  Every form the
+/// predicate allows is already refused by [`certifiable_decl`], so in practice
+/// this fires whenever anything at all precedes the header; it is written as
+/// upstream's own predicate rather than "the module must come first" so that
+/// it stays correct if those forms are ever handled.
+///
+/// # The unwrapping, and why it is gated on anonymity
+///
+/// When a declaration *does* precede the header,
+/// [`figure_out_top_level_module`](agda_syntax::parser::helpers::figure_out_top_level_module)'s
+/// case 3 wraps the whole file in an anonymous `module _`, so `ds` is the
+/// singleton `[Module(_)]` and the offending prefix is one level down.  That
+/// unwrapping is needed, and missing it made this check vacuous.
+///
+/// It has to be **gated on the module being anonymous**, and leaving that out
+/// refused eight otherwise-clean `Succeed` files (Issue1245, Issue165,
+/// Issue168b, Issue318, Issue353, Issue553b, Issue892, OpenModuleShortHand).
+/// An ordinary `module A where` with anything at all inside it is *also* a
+/// singleton `[Module(_)]`, so the ungated version looked one level down into
+/// `A`'s own body, found a nested `module B` with a declaration in front of
+/// it, and read that as a declaration before the *top-level* header — which it
+/// is not.  Case 3 is the only thing that invents a module and it always names
+/// it `_`, so `is_underscore` is exactly the "the parser made this up" test.
+///
+/// Not unwrapping when we should would be a wrong *accept*, so: a **named**
+/// top-level module reaches `ds` as `ds0 ++ [Module] ++ ds2`, where `ds0` is
+/// whatever preceded the header — case 1's qualified-name split does not
+/// filter it — so `ds` is a singleton exactly when `ds0` and `ds2` are both
+/// empty, i.e. exactly when nothing precedes the header.  The residual
+/// imprecision is in the safe direction: a user-written top-level
+/// `module _ where` is unwrapped too and so held to the stricter rule, which
+/// is why `Succeed/Issue1077` is still refused.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+fn declaration_precedes_top_level_module(ds: &[agda_syntax::concrete::Declaration]) -> bool {
+    use agda_syntax::concrete::{Declaration as D, QName};
+    let top: &[D] = match ds {
+        [D::Module(_, md)] if matches!(&md.name, QName::QName(n) if n.is_underscore()) => {
+            md.decls.as_ref()
+        }
+        ds => ds,
+    };
+    let Some(i) = top.iter().position(|d| matches!(d, D::Module(..))) else {
+        return false;
+    };
+    top[..i]
+        .iter()
+        .any(|d| !agda_syntax::concrete::is_allowed_before_module(d))
 }
 
 /// Is `s` a single legal Agda module-name component?
