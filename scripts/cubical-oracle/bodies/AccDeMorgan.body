@@ -2,8 +2,8 @@
 -- that makes `primINeg` a *recursive* rewrite rather than a table lookup, and
 -- the one this port had to turn into an explicit post-order walk so that a
 -- deeply nested interval expression does not grow the Rust stack.
-f : Q (primINeg (primIMin x y)) → Q (primIMax (primINeg x) (primINeg y))
-f q = q
+postulate q : Q (primINeg (primIMin x y))
+postulate ok : use (primIMax (primINeg x) (primINeg y)) q
 
-g : Q (primINeg (primIMax x y)) → Q (primIMin (primINeg x) (primINeg y))
-g q = q
+postulate q2 : Q (primINeg (primIMax x y))
+postulate ok2 : use (primIMin (primINeg x) (primINeg y)) q2

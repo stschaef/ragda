@@ -16,9 +16,9 @@
 # type.  The only way to see the difference is to make the checker *decide*
 # which one it got:
 #
-#     postulate Q : I → Set
-#     f : Q (primIMin i0 x) → Q i0     -- checks iff it really reduced to i0
-#     f : Q (primIMin i0 x) → Q i1     -- the swapped sibling, must NOT check
+#     postulate Q : I -> Set
+#     f : Q (primIMin i0 x) -> Q i0     -- checks iff it really reduced to i0
+#     f : Q (primIMin i0 x) -> Q i1     -- the swapped sibling, must NOT check
 #
 # `I` lives in `IUniv`, so no equality type applies to an interval expression
 # directly; a family indexed by `I` is what turns the question into a
@@ -32,9 +32,9 @@
 # that decide whether it is right are:
 #
 #   * `RejMinAbsorb` / `RejMaxAbsorb` -- the unit and the absorber swap between
-#     ∧ and ∨ (`primIBin IOne IZero` against `primIBin IZero IOne`), so a
+#     /\ and \/ (`primIBin IOne IZero` against `primIBin IZero IOne`), so a
 #     lattice with one table for both accepts one of these.
-#   * `RejDeMorgan` -- `~(x ∧ y)` is `~x ∨ ~y`.  A negation that recursed into
+#   * `RejDeMorgan` -- `~(x /\ y)` is `~x \/ ~y`.  A negation that recursed into
 #     the operands but kept the connective accepts it.
 #   * `RejNegStuck` -- `~x` on a variable must stay *distinct* from `x`; a
 #     negation that fell through to the identity accepts it.
@@ -48,19 +48,68 @@
 # # What this suite deliberately cannot tell apart
 #
 # A Kan operation that *refuses* (this port, today: exit 86) and one that
-# computes correctly both make every `Rej*` here fail, which is why
+# computes correctly both make every `Rej*` here pass, which is why
 # `AccTranspConst` is in the list: it is the case that separates them, and a
 # port that cannot check it is over-rejecting.  Read the two together.
 #
+# # What the Acc/Rej split says today, and the one thing in the way
+#
+# Every `Rej*` PASSes, and seven of them do it at **exit 42**, the same code
+# `agda` gives -- so this port is getting far enough to make a real conversion
+# decision about an interval expression, not refusing wholesale.
+#
+# Every `Acc*` is OVER-REJECT, and the reason is *not* the lattice.  Run one by
+# hand and the message is
+#
+#     this module's own post-passes are all discharged, but it was checked
+#     against an import cone with holes in it
+#     ... Agda.Primitive.Cubical (3 decl(s) skipped, first: UnsolvedConstraints)
+#
+# "this module's own post-passes are all discharged" is the file *checking*:
+# `primIMin i0 x` really did reduce to `i0`, `primINeg (primIMin x y)` really
+# did become `primIMax (primINeg x) (primINeg y)`, and so on for every `Acc`
+# case.  What refuses is the import cone, and the hole in it is one pragma:
+#
+#     {-# BUILTIN ISONEEMPTY isOneEmpty #-}
+#
+# `checkExpr isOneEmpty` against
+# `{l : Level} {A : Partial i0 (Set l)} -> PartialP i0 A` inserts the two
+# implicits; `_A` is solved against the expected codomain by pattern
+# unification, and `_l` -- which occurs *only* in `_A`'s type, never in a term
+# either side compares -- is left open, with a constraint stuck on it.
+# `agda` inserts the same two and accepts, so the difference is in what
+# happens to `_l` afterwards, not in the type this port builds for the
+# builtin (which has been printed and checked against upstream's, binder for
+# binder).
+#
+# So: one pragma stands between this suite and real evidence about the Kan
+# operations.  Everything below `PARTIAL`/`PARTIALP` in the prelude already
+# checks -- an inline copy of it reaches exit 0.
+#
+# # Why the bodies are all postulates
+#
+# `--cubical` implies `--without-K`, and `TerminationPolicy::unreadable`
+# refuses any *definition* under `--without-K` (`setResultMask` and
+# `argumentMasksForPath` are unported, and their absence would make the
+# checker more accepting).  Measured: the identical file exits 0 without the
+# flag and 86 with it.  A case written `f : Q a -> Q b ; f q = q` would
+# therefore be refused whatever the interval did, and the suite would be
+# blind.  `postulate ok : use <endpoint> q` forces the same conversion and has
+# no call graph.
+#
 # # The layout
 #
-# `bodies/X.body` is spliced onto `prelude.inc` to make a single-file
-# `X.agda`.  The prelude is `Agda/Primitive/Cubical.agda`'s own text rather
-# than an import of it: this port cannot yet load that module (`ISONEEMPTY`),
-# and a two-file test would measure the import rather than the interval.
+# `bodies/X.body` is spliced onto `prelude.inc` to make a single-file `X.agda`.
+# The prelude *imports* `Agda.Primitive.Cubical` rather than inlining it:
+# `agda` loads that module for every file, so a second
+# `{-# BUILTIN INTERVAL I #-}` is `[DuplicateBuiltinBinding]` and the suite
+# would measure that instead of the interval.  Each binary uses its own prim
+# library -- `agda` its data directory, `ragda` `-i $AGDA/src/data/lib/prim`,
+# which is how `scripts/score.sh` runs it too.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/cubical-oracle"
+agdarepo="${AGDA_REFERENCE_REPO:-$HOME/agda}"
 ragda="${1:-${RAGDA:-$here/../target/release/ragda}}"
 ragda="$(cd "$(dirname "$ragda")" && pwd)/$(basename "$ragda")"
 
@@ -82,7 +131,7 @@ for f in "$work"/*.agda; do
   stem="$(basename "$f" .agda)"
   rm -rf "$work/_build"
   agda --no-libraries -i "$work" "$f" >/dev/null 2>&1; ra=$?
-  "$ragda" -i "$work" "$f" >/dev/null 2>&1; rr=$?
+  "$ragda" -i "$agdarepo/src/data/lib/prim" -i "$work" "$f" >/dev/null 2>&1; rr=$?
   case "$stem" in
     Acc*) want=ok ;;
     Rej*) want=no ;;
@@ -92,12 +141,15 @@ for f in "$work"/*.agda; do
   ok_r=$([[ $rr -eq 0 ]] && echo ok || echo no)
   verdict=PASS
   [[ "$ok_a" != "$want" ]] && verdict="AGDA-MISMATCH"
-  # A `Rej*` that this port refuses at 86 is still a rejection, and sound.
-  # An `Acc*` it refuses is an over-rejection, reported as OVER-REJECT so that
-  # it is not confused with the wrong-accept column, which is the fatal one.
+  # A `Rej*` this port refuses at 86 is still a rejection, and sound.  An
+  # `Acc*` it refuses is an over-rejection, reported as OVER-REJECT so that it
+  # is never confused with the wrong-accept column, which is the fatal one.
   if [[ "$ok_r" != "$want" ]]; then
     if [[ "$want" == ok ]]; then verdict="OVER-REJECT"; else verdict="WRONG-ACCEPT"; fi
   fi
+  # Only a wrong accept, or `agda` disagreeing with the case's own name, is a
+  # failure of the suite.  An over-rejection is information, not a red build:
+  # the ISONEEMPTY hole in the import cone makes every `Acc*` one today.
   [[ "$verdict" == "WRONG-ACCEPT" || "$verdict" == "AGDA-MISMATCH" ]] && fail=1
   printf '%-22s want=%-3s agda=%-3s(%3d) ragda=%-3s(%3d)  %s\n' \
     "$stem" "$want" "$ok_a" "$ra" "$ok_r" "$rr" "$verdict"

@@ -1,13 +1,10 @@
--- `transp` at a *constant* family is the identity, so `transp (λ _ → Q i0) i1 q`
--- has type `Q i0`.  Claiming it has type `Q i1` is wrong, and a `primTransp`
--- that got stuck rather than computing would compare the two spines
--- structurally, notice they differ, and reject — which is why this case is
--- here: it does *not* distinguish a correct `transp` from a refusing one.
+-- `transp` at a *constant* family is not a coercion between different fibres:
+-- `primTransp (\ _ -> Q i0) i1 q0` has type `Q i0`, not `Q i1`.
 --
--- What it does catch is a `primTransp` that reduced to its argument
--- unconditionally, which is the tempting wrong approximation (it is the right
--- answer only when φ = i1).
+-- A `primTransp` that got stuck rejects this too, so it does not separate a
+-- correct Kan operation from a refusing one -- `AccTranspConst` is the case
+-- that does.  What it catches is a `primTransp` approximated as "return the
+-- argument unconditionally", which is right only when phi = i1 and is the
+-- tempting wrong shortcut.
 postulate q0 : Q i0
-
-f : Q i1
-f = primTransp (λ _ → Q i0) i1 q0
+postulate ok : use i1 (primTransp (\ _ -> Q i0) i1 q0)

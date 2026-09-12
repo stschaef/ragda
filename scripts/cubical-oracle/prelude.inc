@@ -1,47 +1,31 @@
--- The cubical prelude, inline.
+-- The cubical prelude, *imported*.
 --
--- `Agda.Primitive.Cubical` is not importable by this port yet (see
--- `scripts/cubical-oracle.sh`), and a two-file test would measure the import
--- machinery rather than the interval.  This is that module's own text, minus
--- the `COMPILE JS` pragmas and `--safe`, so that both binaries see exactly the
--- declarations the real prelude makes.
+-- It has to be an import rather than an inline copy: `agda` loads
+-- `Agda.Primitive.Cubical` for every file (`importPrimitiveModules`), so a
+-- second `{-# BUILTIN INTERVAL I #-}` is `[DuplicateBuiltinBinding]` and the
+-- whole suite would measure that instead of the interval.  Each binary uses
+-- its own prim library: `agda` its data directory, `ragda` the `-i` the
+-- runner passes, which is how `scripts/score.sh` runs it too.
+open import Agda.Primitive.Cubical
 
-{-# BUILTIN CUBEINTERVALUNIV IUniv #-}
-{-# BUILTIN INTERVAL I  #-}
-
-{-# BUILTIN IZERO    i0 #-}
-{-# BUILTIN IONE     i1 #-}
-
-infix  30 primINeg
-infixr 20 primIMin primIMax
-
-primitive
-    primIMin : I → I → I
-    primIMax : I → I → I
-    primINeg : I → I
-
-{-# BUILTIN ISONE    IsOne    #-}
-
-postulate
-  itIsOne : IsOne i1
-  IsOne1  : ∀ i j → IsOne i → IsOne (primIMax i j)
-  IsOne2  : ∀ i j → IsOne j → IsOne (primIMax i j)
-
-{-# BUILTIN ITISONE  itIsOne  #-}
-{-# BUILTIN ISONE1   IsOne1   #-}
-{-# BUILTIN ISONE2   IsOne2   #-}
-
-{-# BUILTIN PARTIAL  Partial  #-}
-{-# BUILTIN PARTIALP PartialP #-}
-
-primitive
-  primTransp : ∀ {ℓ} (A : (i : I) → Set (ℓ i)) (φ : I) (a : A i0) → A i1
-  primHComp  : ∀ {ℓ} {A : Set ℓ} {φ : I} (u : ∀ i → Partial φ A) (a : A) → A
-
--- `Q` is the observation.  `I` lives in `IUniv`, so no equality type applies
--- to an interval expression directly; a family indexed by `I` turns "did
+-- The observation.  `I` lives in `IUniv`, so no equality type applies to an
+-- interval expression directly; a family indexed by `I` is what turns "did
 -- `primIMin i0 x` reduce to `i0`?" into a conversion the checker must decide,
 -- and the `Acc`/`Rej` pair then pins *which* endpoint it reduced to.  That is
--- the `T true = Unit ; T false = Empty` technique, at the interval.
+-- the `T true = Unit ; T false = Empty` technique of `lhs-unify-oracle.sh`,
+-- moved to the interval.
 postulate Q : I → Set
 postulate x y : I
+
+-- `use j q` forces `q : Q j`.  Every case is `postulate _ : use <endpoint> q`
+-- for a `q : Q <expression>`, so the file the oracle checks contains **no
+-- function definition at all**.
+--
+-- That is not stylistic.  `--cubical` implies `--without-K`, and this port's
+-- `TerminationPolicy::unreadable` refuses any *definition* under `--without-K`
+-- (`setResultMask` and `argumentMasksForPath` are unported, and their absence
+-- would make the checker more accepting).  A case written as `f : Q a → Q b ;
+-- f q = q` is therefore refused at exit 86 whatever the interval did, and the
+-- whole suite would be blind.  Postulates have no call graph, so this shape
+-- measures the lattice and only the lattice.
+postulate use : (j : I) → Q j → Set

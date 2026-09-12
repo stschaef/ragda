@@ -1,4 +1,4 @@
 -- `primINeg x` on a variable is *stuck*, and must stay distinct from `x`.
 -- A `primINeg` that fell through to the identity accepts this.
-f : Q (primINeg x) → Q x
-f q = q
+postulate q : Q (primINeg x)
+postulate ok : use x q

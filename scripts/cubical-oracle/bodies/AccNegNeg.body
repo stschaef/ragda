@@ -1,4 +1,4 @@
 -- `INeg x -> OTerm (unArg x)`: double negation cancels, on a *variable*, so
 -- this is the one lattice rule that cannot be read off the endpoints.
-f : Q (primINeg (primINeg x)) → Q x
-f q = q
+postulate q : Q (primINeg (primINeg x))
+postulate ok : use x q

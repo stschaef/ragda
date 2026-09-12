@@ -1,7 +1,4 @@
--- `IsOne1 i j : IsOne i → IsOne (i ∨ j)` goes one way only.  A `Partial x A`
--- is not a `Partial (x ∧ y) A`'s worth of information, and `itIsOne` does not
--- prove `IsOne x` for a variable `x`.
+-- `itIsOne : IsOne i1` does not prove `IsOne x` for a variable `x`, so a
+-- `Partial x A` cannot be applied to it.
 postulate p : Partial x (Q i0)
-
-f : Q i0
-f = p itIsOne
+postulate ok : use i0 (p itIsOne)

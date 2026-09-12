@@ -1,9 +1,7 @@
--- `transp (λ _ → A) φ a : A`, with no reduction required: the *type* of a
+-- `transp (\ _ -> A) phi a : A`, with no reduction required: the *type* of a
 -- transport at a constant family is already right, whatever `transp` computes
 -- to.  `agda` accepts this; a port that refuses it is over-rejecting, which is
 -- what this case measures.  It is named `Acc` because that is what `agda`
 -- does, and the oracle reports a port disagreement rather than hiding it.
 postulate q0 : Q i0
-
-f : Q i0
-f = primTransp (λ _ → Q i0) i1 q0
+postulate ok : use i0 (primTransp (\ _ -> Q i0) i1 q0)

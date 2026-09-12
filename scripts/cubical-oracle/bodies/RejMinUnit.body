@@ -1,4 +1,4 @@
--- `primIMin i1 x` is `x`, not the *other* interval variable.  The case that
--- catches a unit rule that returns the wrong operand.
-f : Q (primIMin i1 x) → Q y
-f q = q
+-- `primIMin i1 x` is `x`, not the *other* interval variable: the case that
+-- catches a unit rule returning the wrong operand.
+postulate q : Q (primIMin i1 x)
+postulate ok : use y q

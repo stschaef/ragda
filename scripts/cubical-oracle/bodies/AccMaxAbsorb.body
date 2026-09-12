@@ -1,6 +1,6 @@
--- `primIMax i1 x ↦ i1`: i1 absorbs ∨.  Note the unit and absorber swap
--- between ∧ and ∨ — `primIBin IOne IZero` against `primIBin IZero IOne` — so
--- this pair and the `Min` pair together pin that the two are not the same
--- operation with the same table.
-f : Q (primIMax i1 x) → Q i1
-f q = q
+-- `primIMax i1 x` reduces to `i1`: i1 absorbs the join.  The unit and the
+-- absorber swap between meet and join (`primIBin IOne IZero` against
+-- `primIBin IZero IOne`), so this pair and the `Min` pair together pin that
+-- the two are not one table used twice.
+postulate q : Q (primIMax i1 x)
+postulate ok : use i1 q
