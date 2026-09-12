@@ -1648,6 +1648,33 @@ impl TCState {
         old
     }
 
+    /// `freshName_`: a fresh [`Name`] spelled like `x`.
+    ///
+    /// `Monad/Signature.hs`'s `closeConstructors` invents a name for every
+    /// constructor and record constructor a module application has to copy but
+    /// that the scope checker did not put in the renaming — a generated record
+    /// constructor is never *in scope*, so it is never in `renNames`.
+    ///
+    /// # Why the identifiers cannot collide with the scope checker's
+    ///
+    /// A [`Name`]'s `Eq` is [`NameId`] equality, and a [`NameId`] is a counter
+    /// *paired with a `ModuleNameHash`*.  `ScopeM`'s supply mints
+    /// `NameId(n, ModuleNameHash::NONE)`; this one mints
+    /// `NameId(n, TC_NAME_SPACE)`, so the two ranges are disjoint by
+    /// construction and no amount of interleaving can make a type-checker name
+    /// compare equal to a scope-checker one.  Upstream has a single
+    /// `stFreshNameId` shared by both phases and does not need the split; this
+    /// port runs the scope checker with its own supply, so it does.
+    ///
+    /// The counter is [`Counter::Name`], hence journaled: a name minted inside
+    /// a speculative branch is un-minted when the branch is rolled back.
+    pub fn fresh_name_like(&mut self, x: &agda_syntax::abstract_syntax::name::Name) -> agda_syntax::abstract_syntax::name::Name {
+        let n = self.fresh(Counter::Name);
+        let mut y = x.clone();
+        y.id = agda_syntax::common::NameId::new(u64::from(n), TC_NAME_SPACE);
+        y
+    }
+
     /* -- flags ----------------------------------------------------------- */
 
     pub fn flag(&self, f: StateFlag) -> bool {
@@ -2498,6 +2525,13 @@ fn bitset_set(b: &mut Vec<u64>, i: usize, v: bool) {
         b[i / 64] &= !(1u64 << (i % 64));
     }
 }
+
+/// The [`ModuleNameHash`] every [`TCState::fresh_name_like`] name carries.
+///
+/// Any value the scope checker's supply does not use would do; `u64::MAX` is
+/// picked because no real module hash can be it and because it reads as
+/// "not a module" in a dump.
+pub const TC_NAME_SPACE: ModuleNameHash = ModuleNameHash(u64::MAX);
 
 const fn counter_index(c: Counter) -> usize {
     match c {

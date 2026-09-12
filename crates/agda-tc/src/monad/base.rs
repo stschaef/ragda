@@ -558,6 +558,23 @@ pub enum TypeError {
     /* ---------------------------------------------------------------- */
     /// `FieldOutsideRecord` (`Monad/Base.hs:5845`).
     FieldOutsideRecord,
+    /// `ModuleArityMismatch ModuleName Telescope (Either (List1 (NamedArg
+    /// A.Expr)) Args)`: `module M' = M args` where `args` does not fit `M`'s
+    /// parameter telescope.
+    ///
+    /// Raised by `Rules/Decl.hs`'s `checkModuleArity` — a visible argument
+    /// where the telescope has none left, or a hidden/instance argument where
+    /// the telescope wants a visible one — and by the `RecordModuleInstance`
+    /// arm when the record has no parameters at all.
+    ///
+    /// Only the module is kept.  The telescope and the offending arguments
+    /// exist upstream to be printed, and
+    /// `agda-cli::typecheck::type_error_message` renders an empty body for
+    /// every constructor until the `Pretty` instances land; retaining a whole
+    /// `Telescope` per error to print nothing is exactly the retention §1.8
+    /// warns about.  Goldens: `ModuleArityMismatch`,
+    /// `ModuleArityMismatchEmptyTel`, `InstanceArgumentsModNotParameterised`.
+    ModuleArityMismatch(crate::monad::base::ModuleId),
 
     /* ---------------------------------------------------------------- */
     /* Rules/Def.hs                                                      */
