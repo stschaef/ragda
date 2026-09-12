@@ -143,9 +143,18 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
             ))
         }
 
-        // `inferMeta`: a hole in head position gets a fresh type.
-        a::Expr::Underscore(i) => infer_meta(tc, i),
-        a::Expr::QuestionMark(q) => infer_meta(tc, &q.info),
+        // ```haskell
+        // A.QuestionMark i ii -> inferMeta i (newQuestionMark ii)
+        // A.Underscore i      -> inferMeta i (newValueMetaOfKind i RunMetaOccursCheck)
+        // ```
+        //
+        // The `newQuestionMark ii` is `newQuestionMark' newValueMeta ii`,
+        // which is `connectInteractionPoint ii` after the meta: a hole in
+        // *head* position is an interaction point exactly as one in checking
+        // position is, and it was the one path `check_question_mark` could not
+        // cover.
+        a::Expr::Underscore(i) => infer_meta(tc, i, None),
+        a::Expr::QuestionMark(q) => infer_meta(tc, &q.info, Some(q.id)),
 
         // `A.Proj o ambP | Just d <- getUnambiguous ambP -> inferHeadDef o d`.
         // An *ambiguous* projection never reaches `inferHead` upstream
@@ -166,11 +175,19 @@ pub fn infer_head(tc: &mut Tc<'_>, e: &a::Expr) -> TCM<(HeadApp, Type)> {
     }
 }
 
-fn infer_meta(tc: &mut Tc<'_>, i: &agda_syntax::info::MetaInfo) -> TCM<(HeadApp, Type)> {
+fn infer_meta(
+    tc: &mut Tc<'_>,
+    i: &agda_syntax::info::MetaInfo,
+    ii: Option<agda_syntax::common::InteractionId>,
+) -> TCM<(HeadApp, Type)> {
     match i.number {
         None => {
             let t = term::new_type_meta(tc)?;
-            let (_, v) = crate::meta_vars::new_value_meta(tc, t)?;
+            let (m, v) = crate::meta_vars::new_value_meta(tc, t)?;
+            // `newQuestionMark' new ii`: the `?` half of `inferMeta`.
+            if let Some(ii) = ii {
+                crate::meta_vars::connect_interaction_point(tc, ii, m);
+            }
             let u = tc.st.terms.promote(v);
             Ok((HeadApp::Term(u), t))
         }
@@ -698,10 +715,33 @@ fn univ_sort(
     }
 }
 
-/// The type of a sort: `El (univSort s) (Sort s)`.
+/// The type **of the universe `s`**, as `inferLeveledSort` / `inferUnivOmega`
+/// return it: `sort (univSort s)`, i.e. `El (univSort (univSort s)) (Sort
+/// (univSort s))`.
+///
+/// # The off-by-one this used to have
+///
+/// This returned `El (univSort s) (Sort s)` — which is `sort s`, the *type*
+/// `s`, not the type *of* `s`.  Upstream (`Rules/Application.hs:1636`) is
+///
+/// ```haskell
+/// return (Sort (Univ u $ ClosedLevel n), sort (Univ (univUniv u) $ ClosedLevel $ n + 1))
+/// ```
+///
+/// and `univSort (Univ u l) = Univ (univUniv u) (levelSuc l)`, so the second
+/// component is exactly `sort (univSort s)`; likewise `inferUnivOmega`'s
+/// `sort (Inf (univUniv u) (1 + n))` against `univSort (Inf u n)`.  Applying
+/// `univSort` once rather than twice made this port believe `Set : Set`: it
+/// exited 0 on `A : Set; A = Set`, which `agda` 2.9.0 rejects
+/// `[UnequalTypes] Set₁ and Set are not equal`
+/// (`agda/test/interaction/Issue6398`), and *rejected* `A : Set₁; A = Set`,
+/// which `agda` accepts.  `is_type_`'s own universe arm was never affected —
+/// it wants `sort s` and calls `term::sort_of` for it — so this only ever
+/// showed up with a universe in **term** position.
 fn univ_type_of(tc: &mut Tc<'_>, s: SortId) -> TCM<Type> {
-    let up = term::univ_sort(tc, s);
-    let term = tc.st.terms.sort_term(Tier::Scratch, s);
+    let s1 = term::univ_sort(tc, s);
+    let up = term::univ_sort(tc, s1);
+    let term = tc.st.terms.sort_term(Tier::Scratch, s1);
     Ok(Type { sort: up, term })
 }
 

@@ -327,6 +327,80 @@ pub fn new_meta_with(
         .new_meta(agda_syntax::top_level_module_name::ModuleNameHash::NONE, mv))
 }
 
+/* -------------------------------------------------------------------------- */
+/* Interaction points                                                         */
+/* -------------------------------------------------------------------------- */
+
+/// `registerInteractionPoint`'s replay half: put the points the *scope
+/// checker* allocated into the type checker's state.
+///
+/// `Monad/MetaVars.hs`'s `registerInteractionPoint` does two things at once —
+/// hand out an `InteractionId` and file an `InteractionPoint` under it —
+/// because upstream's scope checker runs in `TCM`.  This port's scope checker
+/// is a separate crate, so the first half lives in
+/// `agda_syntax::scope::monad::ScopeM::register_interaction_point` and this is
+/// the second: the driver calls it once, with that vector, **before**
+/// `check_decls` runs over the module's own declarations.
+///
+/// `ranges` is indexed by `InteractionId`, so the order is the order the
+/// points must be pushed in; a gap (a `?n` that skipped an id) is a point at
+/// `noRange`, exactly as the scope checker left it.
+///
+/// # Why this is the soundness-critical call
+///
+/// A hole in a `where` block, or in a clause the elaborator never gets to,
+/// never makes a metavariable.  A `checkSolvedMetas` that only walks the meta
+/// store therefore passes on a file full of holes, and an editor asking for
+/// the goal list is told `'()` — "your file has no holes" — because nothing
+/// looked.  Registering at scope-check time is what makes the unreachable
+/// hole visible, and `agda-cli`'s `audit` is what turns a registered,
+/// unsolved point into a refusal.
+pub fn register_interaction_points(
+    tc: &mut Tc<'_>,
+    ranges: &[agda_syntax::position::Range],
+) {
+    for r in ranges {
+        let id = tc.st.side.intern_range(r.clone());
+        tc.st.push_interaction_point(id);
+    }
+}
+
+/// `connectInteractionPoint ii mi`: hook a local metavariable up to the
+/// interaction point the scope checker made for this `?`.
+///
+/// ```haskell
+/// connectInteractionPoint ii mi = do
+///   ipCl <- viewTC eClause
+///   m <- useR stInteractionPoints
+///   let ip = InteractionPoint { ipRange = __IMPOSSIBLE__, ipMeta = Just mi, … }
+///   case BiMap.insertLookupWithKey (\ key new old -> new { ipRange = ipRange old }) ii ip m of
+///     (Nothing, _) -> __IMPOSSIBLE__
+///     (Just _, m') -> modifyInteractionPoints $ const m'
+/// ```
+///
+/// The `ipRange = ipRange old` in the combining function is why the port
+/// updates the `meta` field in place instead of replacing the entry: the
+/// range the *scope checker* recorded is the one that survives.  `ipClause`
+/// and `ipBoundary` are not carried — `Cmd_make_case` and the cubical
+/// boundary display are the only readers and neither is ported — so what is
+/// stored is exactly `ipMeta`.
+///
+/// See [`crate::monad::state::TCState::connect_interaction_point`] for why an
+/// unknown `ii` is a no-op here and `__IMPOSSIBLE__` upstream.
+pub fn connect_interaction_point(
+    tc: &mut Tc<'_>,
+    ii: agda_syntax::common::InteractionId,
+    m: MetaId,
+) {
+    if ii.0 < 0 {
+        return;
+    }
+    tc.st.connect_interaction_point(
+        crate::monad::state::InteractionId(ii.0 as u32),
+        m,
+    );
+}
+
 /// `newValueMeta`: a meta of type `ty`, applied to the context.
 pub fn new_value_meta(tc: &mut Tc<'_>, ty: Type) -> TCM<(MetaId, TermId)> {
     let tel = tc.context_telescope();

@@ -680,18 +680,29 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
             literal: *l,
         }))),
 
-        c::Expr::QuestionMark(r, _n) => Ok(a::Expr::QuestionMark(Box::new(a::expr::QuestionMark {
-            info: MetaInfo {
-                range: r,
-                scope: sm.scope.clone(),
-                number: None,
-                suggestion: None,
-                kind: crate::info::MetaKind::UnificationMeta,
-            },
-            // Interaction points are registered by the interaction layer,
-            // which does not exist here.
-            id: crate::common::InteractionId(0),
-        }))),
+        // ```haskell
+        // C.QuestionMark r n -> do
+        //   scope <- getScope
+        //   -- Andreas, 2014-04-06 create interaction point.
+        //   ii <- registerInteractionPoint True r n
+        //   let info = MetaInfo { metaRange = r, metaScope = scope
+        //                       , metaNumber = Nothing, metaNameSuggestion = ""
+        //                       , metaKind = UnificationMeta }
+        //   return $ A.QuestionMark info ii
+        // ```
+        c::Expr::QuestionMark(r, n) => {
+            let ii = sm.register_interaction_point(r.clone(), n);
+            Ok(a::Expr::QuestionMark(Box::new(a::expr::QuestionMark {
+                info: MetaInfo {
+                    range: r,
+                    scope: sm.scope.clone(),
+                    number: None,
+                    suggestion: None,
+                    kind: crate::info::MetaKind::UnificationMeta,
+                },
+                id: ii,
+            })))
+        }
 
         c::Expr::Underscore(r, n) => Ok(a::Expr::Underscore(Box::new(MetaInfo {
             range: r,

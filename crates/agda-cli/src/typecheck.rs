@@ -461,7 +461,7 @@ pub fn check_cone(
     own: &[a::Declaration],
     opts: PragmaOptions,
 ) -> Verdict {
-    check_cone_keeping_state(imported, own, opts).0
+    check_cone_keeping_state(imported, own, &[], opts).0
 }
 
 /// What [`check_cone_keeping_state`] hands back beside the verdict.
@@ -504,6 +504,7 @@ impl ConeState {
 pub fn check_cone_keeping_state(
     imported: &[crate::imports::Imported],
     own: &[a::Declaration],
+    interaction_points: &[agda_syntax::position::Range],
     opts: PragmaOptions,
 ) -> (Verdict, ConeState) {
     let mut st = TCState::new();
@@ -539,6 +540,24 @@ pub fn check_cone_keeping_state(
     // line describes *this* file rather than the whole cone.
     let warnings_before = st.warnings().len();
     let cone_definitions = st.definition_count();
+    // `registerInteractionPoint`'s replay, **after** the cone and before this
+    // module's own declarations.  Both halves of that ordering are deliberate:
+    //
+    //  * after the cone, because an imported module's `?` was numbered by a
+    //    *different* scope check and its `InteractionId`s mean nothing here.
+    //    With the registry still empty while `seed_decls` runs,
+    //    `connect_interaction_point` is a no-op for all of them, so an
+    //    import's hole cannot be filed against one of this file's points.
+    //    (An import with a hole cannot be certified anyway — `verdict_in_cone`
+    //    revokes the certificate for a cone with holes — but this keeps the
+    //    numbering honest rather than relying on that.)
+    //  * before `check_decls`, because `check_question_mark` connects a meta
+    //    to a point that must already exist, and because the points must be
+    //    there even for the declarations the elaborator never reaches.
+    {
+        let mut tc = Tc::new(&mut st);
+        agda_tc::meta_vars::register_interaction_points(&mut tc, interaction_points);
+    }
     let outcome: TCM<()> = {
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, own)
@@ -1485,16 +1504,53 @@ mod audit {
             .sleeping_constraints()
             .filter(|c| st.constraint_is_live(*c))
             .count();
+        // `getUnsolvedInteractionMetas`, and the reason a hole is not a proof.
+        //
+        // ```haskell
+        // getInteractionMetas = mapMaybe ipMeta . filter (not . ipSolved) . BiMap.elems
+        //                         <$> useR stInteractionPoints
+        // getUnsolvedInteractionMetas = getUniqueMetasRanges =<< getInteractionMetas
+        // ```
+        //
+        // Note what is **not** in that filter: whether the meta has a
+        // solution.  `Set1.fromList <$> List1.nonEmpty unsolvedInteractions`
+        // (`Pretty/Warning.hs:994`) raises `UnsolvedInteractionMetas` for
+        // every `?` in the file, even one unification filled in — which is
+        // why `agda/test/interaction/Issue1073` is exit 42 although its hole
+        // is completely determined by the argument beside it.  So the count
+        // here is of *points*, not of open metas, and `ipSolved` is the only
+        // thing that takes one out: `removeInteractionPoint`, i.e. `Cmd_give`
+        // and `refine`, neither of which a batch run performs.
+        //
+        // Counting points rather than metas is also what makes a hole the
+        // elaborator never *reached* visible.  `?` in a `where` block of a
+        // clause that was skipped makes no metavariable at all, so `open`
+        // above is 0 for an honest reason and an empty goal list would still
+        // be a lie about the file.  The points come from the scope checker
+        // (`ScopeM::register_interaction_point`), so they are there whether or
+        // not anything looked at them.
+        let holes = st.interaction_points().filter(|(_, ip)| !ip.solved).count();
         // Step (3) of the note above: with `--allow-unsolved-metas` the three
         // `unsolvedWarnings` names are not in the warning set, so
         // `raiseNonFatalErrors` has nothing to raise.  The count above still
-        // ran; only its verdict changes, and only for these two conditions.
-        if opts.allow_unsolved && (open > 0 || live > 0) {
+        // ran; only its verdict changes, and only for these three conditions.
+        // `UnsolvedInteractionMetas_` is one of the three names
+        // `conformWarningsToOption unsolvedWarnings` removes, so a hole is
+        // covered by the flag exactly as an unsolved `_` is — verified
+        // against `agda` 2.9.0, which exits 0 on a file whose only defect is
+        // a `?` when given `--allow-unsolved-metas`.
+        if opts.allow_unsolved && (open > 0 || live > 0 || holes > 0) {
             return Ok(Discharge::Ran(
-                "--allow-unsolved-metas: the unsolved metavariables and \
-                 constraints were found and counted, and checkPragmaOptions \
-                 has removed unsolvedWarnings from the warning set, so \
-                 raiseNonFatalErrors has nothing to raise",
+                "--allow-unsolved-metas: the unsolved metavariables, \
+                 interaction points and constraints were found and counted, \
+                 and checkPragmaOptions has removed unsolvedWarnings from the \
+                 warning set, so raiseNonFatalErrors has nothing to raise",
+            ));
+        }
+        if holes > 0 {
+            return Err(format!(
+                "{holes} interaction point(s) — holes — are unsolved; `agda` \
+                 reports [UnsolvedInteractionMetas] for that"
             ));
         }
         if open > 0 {

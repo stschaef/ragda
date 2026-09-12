@@ -734,7 +734,12 @@ fn typecheck(
 ) -> Outcome {
     use crate::typecheck::Verdict;
     let (verdict, cone_state) =
-        crate::typecheck::check_cone_keeping_state(&c.imported, &c.info.decls, opts);
+        crate::typecheck::check_cone_keeping_state(
+            &c.imported,
+            &c.info.decls,
+            &c.interaction_points,
+            opts,
+        );
     match verdict {
         Verdict::Error {
             name,
@@ -1055,6 +1060,16 @@ pub struct Checked {
     /// Modules an `import` named that the resolver could not find.  Non-empty
     /// means this scope check was done against an incomplete scope.
     pub unresolved_imports: Vec<agda_syntax::concrete::name::QName>,
+    /// `stInteractionPoints`: the range of every `?` the scope checker met,
+    /// indexed by `InteractionId`.
+    ///
+    /// Handed to the type checker before this module's own declarations are
+    /// checked; see `crate::typecheck::check_cone_keeping_state` and
+    /// `agda_tc::meta_vars::register_interaction_points`.  Non-empty is a
+    /// statement about the **file** rather than about the checker — it is
+    /// derived from the parse tree, so a hole in a declaration the elaborator
+    /// never reaches is in here too.
+    pub interaction_points: Vec<agda_syntax::position::Range>,
     /// `(module name, why)` for every load [`crate::imports`] gave up on,
     /// including ones a *transitively* imported module asked for.  A superset
     /// of `unresolved_imports`, which names only this file's own imports.
@@ -1127,6 +1142,14 @@ fn scope_check(
     let result = scope_check_module(&mut sm, m);
     let unresolved = std::mem::take(&mut sm.unresolved_imports);
     let warnings = std::mem::take(&mut sm.warnings);
+    // `stInteractionPoints` after `toAbstract (TopLevel …)`.  Taken even when
+    // the scope check *failed*: the points are only ever used to refuse, and a
+    // failed scope check does not produce a `Checked` anyway.
+    let interaction_points: Vec<agda_syntax::position::Range> = sm
+        .interaction_points
+        .iter()
+        .map(|ip| ip.range.clone())
+        .collect();
     drop(sm);
     let failures = std::mem::take(&mut imports.failures);
     let imported = imports.take_imported();
@@ -1155,6 +1178,7 @@ fn scope_check(
             unresolved_imports: unresolved,
             import_failures: failures,
             imported,
+            interaction_points,
         }),
         // Not a gap in the port: this file really is ill-scoped.
         Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
