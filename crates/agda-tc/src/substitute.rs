@@ -753,12 +753,19 @@ pub fn apply_elims(terms: &mut Terms, tier: Tier, t: TermId, es: &[Elim]) -> Ter
 ///   `--irrelevant-projections` is not ported; doing it in one of the two
 ///   places only would make them disagree.
 /// * **`stuck`/`fieldNotFound` is not `__IMPOSSIBLE__`.**  Upstream passes
-///   `__IMPOSSIBLE__` as `conApp`'s `fallback`.  Here an unresolvable
-///   projection leaves the `Con` and the remaining elims for the evaluator,
-///   which has the same lookup and can also see through a blocked spine; the
-///   `Proj` is dropped from the *`Con`* node's own spine so the arena
-///   invariant still holds, and the whole application becomes `Def f` applied
-///   to the constructor, which is the stuck form `reduce` would produce.
+///   `__IMPOSSIBLE__` as `conApp`'s `fallback`, and gets there only when the
+///   projection names no field of the constructor or the constructor has
+///   fewer arguments than it has fields — both of which mean the term was
+///   already ill typed.  Panicking on ill-typed input would turn a type error
+///   into a crash, so this builds `Def f (Con … )` instead: the
+///   projection-like spelling of the same elimination, with the `Proj` kept
+///   out of the `Con` node's own spine so the arena invariant holds.
+///
+///   That spelling is *not* the one [`crate::reduce`] produces for a stuck
+///   projection (it keeps `Con … [Proj …]` and retries), so the two can fail
+///   to look equal.  The direction is over-rejection: a projection this port
+///   builds has no clauses, so `Def f v` never reduces and can therefore only
+///   ever be convertible with a syntactically identical `Def f v`.
 fn con_app(
     terms: &mut Terms,
     tier: Tier,
