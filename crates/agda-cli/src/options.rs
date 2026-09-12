@@ -33,7 +33,15 @@
 //! * [`Effect::Honoured`] — the flag does what the real one does.
 //! * [`Effect::Vacuous`] — accepting and ignoring it is *exactly* faithful,
 //!   because the thing it switches does not exist in this binary at all
-//!   (`--ignore-interfaces` when no interface is ever read or written).
+//!   (`--ignore-interfaces` when no interface is ever read or written), or
+//!   because the flag asks for the value that is already in force.  The
+//!   second reason covers a large fraction of the pragma pairs and is worked
+//!   out in [`PRAGMA_DEFAULT_ON`] and [`PRINTING_PRAGMAS`]; the rule that
+//!   decides which reason applies to which half of a `--x`/`--no-x` pair is
+//!   [`pragma_effect`].  Note that `Vacuous` is *not* a licence to be
+//!   lenient: nothing in `unsafePragmaOptions` is ever resolved to it, and
+//!   `no_unsafe_pragma_option_is_excused` in this module's tests is what
+//!   keeps that true.
 //! * [`Effect::Unhonoured`] — parsed, recorded, **not** obeyed.  Each one
 //!   carries the earliest [`Stage`] at which it could change what we print.
 //!   If the pipeline is asked to deliver that stage or a later one, it reports
@@ -754,7 +762,66 @@ pub const SPECS: &[Spec] = &[
     },
     /* --- Language variant ------------------------------------------------ */
     Spec { short: None, long: &["without-K"], arg: Arg::No, effect: TC },
-    Spec { short: None, long: &["with-K"], arg: Arg::No, effect: TC },
+    // `withKFlag` (`Base.hs:1175`) is not a `pragmaFlag`: it writes
+    // `Value False` into `_optWithoutK` through `lensCollapseDefault`, and
+    // *restores* `_optErasedMatches` to its default rather than setting it.
+    // From `defaultPragmaOptions` both fields already collapse to exactly
+    // that, so `--with-K` alone is a no-op — the same argument as
+    // [`PRAGMA_DEFAULT_ON`], reached by reading the flag rather than the
+    // field's kind.
+    //
+    // It stops being a no-op only if something earlier turned `--without-K`
+    // on or `--erased-matches` off, and every flag that can do so —
+    // `--without-K`, `--cubical`, `--cubical-compatible`, `--erased-cubical`,
+    // `--no-erased-matches` — is itself `Unhonoured` in this table.
+    // `first_unhonoured_upto` minimises over the whole recorded list rather
+    // than stopping at the first entry, so the presence of any of them still
+    // refuses, whichever order they were written in and whether they came
+    // from the command line or from a pragma.
+    Spec {
+        short: None,
+        long: &["with-K"],
+        arg: Arg::No,
+        effect: Effect::Vacuous(
+            "--with-K asks for the default (`optWithoutK` off, `optErasedMatches` \
+             on); every flag that could have changed either is gated itself",
+        ),
+    },
+    // These three stay at `SC`, and the reason is now measured rather than
+    // assumed.  It is worth writing down, because the *reading* of upstream
+    // says they should be `TC` and the reading is not what settled it.
+    //
+    // `grep -rn 'optCubical\|cubicalOption\|cubicalCompatibleOption'
+    // src/full/Agda/` has no hit at all in `Syntax/Translation/` or
+    // `Syntax/Scope/`: every consumer is in `TypeChecking/`, `Compiler/` or
+    // `Interaction/`.  `importPrimitiveModules` (`Imports.hs:729`) loads
+    // `Agda.Primitive` *and* `Agda.Primitive.Cubical` whatever `--cubical`
+    // says — only `--no-load-primitives` stops it — so the option changes
+    // nothing about what is in scope, and cubical adds no syntax, so it does
+    // not reach the parser either.  The single option-sensitive step during
+    // loading is `Imports.hs:965`, where importing `Agda.Primitive.Cubical`
+    // *without* a `--cubical` variant is a `CoInfectiveImport` (an
+    // `errorWarnings` member, hence fatal) — and this port raises no
+    // `CoInfectiveImport` anywhere, so it is already permissive there for
+    // files that do *not* pass the flag, which were never gated.
+    //
+    // So `TC` is the defensible attribution, and it was tried: `SC` → `TC`
+    // for these three, full sweep of `~/agda/test`.  The result was
+    //
+    //   * `test/Fail`:    432 → 452 rejected, **258 → 258** with the golden's
+    //     tag.  All 20 extra rejections were `[NotInScope]`, `[NoSuchModule]`
+    //     or `[GeneralizeNotSupportedHere]`; not one matched its golden.
+    //   * `test/Succeed`: 58 → 81 exit-42, i.e. **23 correct programs newly
+    //     reported as wrong**, 21 of them `[NotInScope]`.
+    //
+    // The 23 are one scope-checker gap, not a cubical one: `HITs.agda` fails
+    // at `push : ∀ c → inl (f c) ≡ inr (g c)` with "Not in scope: inl",
+    // because a data type's own constructors are not in scope inside its
+    // own declaration.  Higher inductive types are simply where that gap is
+    // dense.  So moving the gate buys nothing and pays for it in confident
+    // wrong answers, which is the trade this port exists to refuse.  Restore
+    // it when the scope checker stops needing the cover — the measurement to
+    // repeat is above.
     Spec { short: None, long: &["cubical"], arg: Arg::Opt("VARIANT"), effect: SC },
     Spec { short: None, long: &["cubical-compatible"], arg: Arg::No, effect: SC },
     Spec { short: None, long: &["erased-cubical"], arg: Arg::No, effect: SC },
@@ -914,6 +981,124 @@ pub const PRAGMA_PAIRS: &[&str] = &[
     "quote-metas",
 ];
 
+/// The pragma pairs whose **positive** spelling is the built-in default, so
+/// that writing `--x` changes nothing and writing `--no-x` does.
+///
+/// # Where this comes from, and why it is worth having
+///
+/// Every field of `PragmaOptions` is an `Agda.Utils.WithDefault.WithDefault' a
+/// (b :: Bool)`, and the kind `b` *is* the default: every accessor in
+/// `Agda/Interaction/Options/Base.hs` is `collapseDefault . _optX`, and
+/// `Agda/Interaction/Options/Default.hs` sets all 69 of those fields to
+/// `Default` (checked: `grep -c 'Value' Default.hs` is 0).  `pragmaFlag`
+/// (`Base.hs:1841`) is `pragmaFlagBool' long (field . lensCollapseDefault)
+/// (const return)` — it writes `Value b` into the field and does nothing else.
+///
+/// So for a flag built by `pragmaFlag`, the polarity that agrees with the
+/// kind writes the value the field already collapses to.  Upstream is then in
+/// the same state it started in, modulo `Default` vs `Value`, a distinction
+/// **no consumer in `src/full/Agda/` reads** except interface-cache
+/// bookkeeping (`recheckBecausePragmaOptionsChanged`,
+/// `infectiveCoinfectiveOptions`, `impliedPragmaOptions`), none of which this
+/// build performs — and the first two of which are about *comparing two
+/// modules' options*, not about checking one.
+///
+/// That makes such a flag a genuine no-op, and a no-op is [`Effect::Vacuous`]:
+/// ignoring it is not an approximation, it is what `agda` does too.  Before
+/// this, `{-# OPTIONS --copatterns #-}` — copatterns have been on by default
+/// since 2.4.2 — stopped 25 `test/Succeed` and 11 `test/Fail` files at the
+/// typecheck gate for asking for the status quo.
+///
+/// Note carefully which way this cuts.  The *leniency* options are all
+/// default-**off** (`allow-unsolved-metas`, `allow-incomplete-matches`,
+/// `type-in-type`, `omega-in-omega`, `sized-types`, `rewriting`,
+/// `irrelevant-projections`, `experimental-irrelevance`, `cumulativity`,
+/// `injective-type-constructors`, `large-indices`) or default-**on**
+/// (`positivity-check`, `termination-check`), so the polarity this table
+/// excuses is in every case the *strict* one.  `--allow-unsolved-metas`,
+/// `--type-in-type`, `--no-positivity-check` and `--no-termination-check`
+/// remain [`Effect::Unhonoured`], which is the only correct answer while
+/// nothing downstream can obey them: cf. `unsafePragmaOptions`
+/// (`Base.hs:848`), every member of which is still gated.
+///
+/// Transcribed from `Agda/Interaction/Options/Types.hs` by joining the
+/// `pragmaFlag "name" lensOptX` call sites in `Base.hs` to the `WithDefault
+/// 'b` kind of the `_optX` the lens names, flipping for the one negated lens
+/// (`lensOptNoUniverseCheck`, which is why `type-in-type` is absent here
+/// although `_optUniverseCheck` defaults to `True`).
+const PRAGMA_DEFAULT_ON: &[&str] = &[
+    // Consistency checking
+    "positivity-check",
+    "termination-check",
+    // Universes
+    "irrelevance",
+    "universe-polymorphism",
+    "import-sorts",
+    "load-primitives",
+    // Modalities
+    "erased-matches",
+    "occurrence-analysis",
+    // Termination
+    "forced-argument-recursion",
+    // Pattern matching
+    "pattern-matching",
+    "copatterns",
+    // Instances
+    "qualified-instances",
+    // Equality checking
+    "eta-equality",
+    "require-unique-meta-solutions",
+    // Optimisation
+    "fast-reduce",
+    "forcing",
+    "projection-like",
+    "infer-absurd-clauses",
+    "caching",
+    // Printing
+    "print-pattern-synonyms",
+    "postfix-projections",
+    "keep-pattern-variables",
+    // Backend
+    "main",
+];
+
+/// The pragma pairs that cannot change whether a file is accepted, in either
+/// polarity, because all they change is how a term is *printed*.
+///
+/// This is not our judgement: it is `blankOut`, the local definition inside
+/// `recheckBecausePragmaOptionsChanged` (`Base.hs:875`), which is Agda's own
+/// answer to "did the options change in a way that requires rechecking the
+/// file?" and which nulls exactly these fields before comparing.  Ported at
+/// `agda_driver::interaction::options::recheck_because_pragma_options_changed`.
+/// `_optVerbose` and `_optProfiling` are in `blankOut` too; `-v` is already
+/// [`Effect::Honoured`] and `--profile` takes an argument, so neither is here.
+///
+/// Verified against the consumers as well as the list: `optShowImplicit`,
+/// `optShowIrrelevant`, `optShowIdentitySubstitutions`,
+/// `optPrintPatternSynonyms`, `optKeepPatternVariables` and
+/// `optPostfixProjections` are read only from
+/// `Syntax/Translation/InternalToAbstract.hs`,
+/// `Syntax/Translation/AbstractToConcrete.hs`, `Interaction/*` and
+/// `Coverage.hs`'s choice of `ProjOrigin` — reification and the editor
+/// protocol.  `optCompileMain` is read only by the backends and
+/// `optCountClusters` only by the LaTeX backend.  This build reifies nothing
+/// (`crate::typecheck::type_error_message` returns the empty string by
+/// construction), runs no backend, and has no interaction layer.
+///
+/// Three of these are also in [`PRAGMA_DEFAULT_ON`]; the overlap is harmless
+/// and both reasons are true, so both lists keep them.
+const PRINTING_PRAGMAS: &[&str] = &[
+    "show-implicit",
+    "show-irrelevant",
+    "show-identity-substitutions",
+    "print-pattern-synonyms",
+    "postfix-projections",
+    "keep-pattern-variables",
+    "caching",
+    "count-clusters",
+    "main",
+];
+
 /// The pragma pairs whose effect is felt at scope checking rather than type
 /// checking.  Everything else in [`PRAGMA_PAIRS`] gets [`TC`].
 const SCOPE_STAGE_PRAGMAS: &[&str] = &[
@@ -965,6 +1150,74 @@ pub struct Found {
     pub effect: Effect,
 }
 
+/// What one half of a `--x`/`--no-x` pragma pair costs.
+///
+/// `positive` is `true` for `--x` and `false` for `--no-x`.  The three
+/// answers, in the order they are tried:
+///
+/// 1. **Printing.** Neither polarity can change a verdict; see
+///    [`PRINTING_PRAGMAS`], which is upstream's own `blankOut` list.
+/// 2. **The status quo.** The requested value is already the value every
+///    accessor collapses to, so obeying the flag and ignoring it are the same
+///    computation; see [`PRAGMA_DEFAULT_ON`].
+/// 3. Otherwise it is a real change, gated at the stage it first bites.
+///
+/// The two `Vacuous` arms are the *only* ones that let a flag through, and
+/// neither of them can make this build accept a program it would otherwise
+/// reject: a flag that changes nothing changes nothing about the verdict
+/// either.  What they buy is that the run gets to its *next* blocker, which
+/// for a `test/Fail` case is often the real error.
+fn pragma_effect(base: &str, positive: bool) -> Effect {
+    if PRINTING_PRAGMAS.contains(&base) {
+        return Effect::Vacuous(
+            "a printing option: `blankOut` in recheckBecausePragmaOptionsChanged \
+             lists it as one that cannot require a recheck, and this build \
+             reifies no terms",
+        );
+    }
+    if positive == PRAGMA_DEFAULT_ON.contains(&base) {
+        return Effect::Vacuous(
+            "this is the built-in default (the WithDefault kind of the field in \
+             Options/Types.hs), so the flag asks for the value that is already \
+             in force",
+        );
+    }
+    if base == "exact-split" && positive {
+        // Not covered by the rule above, because `--exact-split` is not a
+        // plain `pragmaFlag`: `exactSplitFlag` (`Base.hs:1308`) also does
+        // `conformWarningsToOption exactSplitWarnings (const b)`.  What that
+        // switches on is exactly
+        // `{CoverageNoExactSplit_, InlineNoExactSplit_,
+        //   ShouldBeEtaRecordPattern_}` (`Options/Warnings.hs:233`), and
+        // **none of the three is in `errorWarnings`** (`Warnings.hs:166`), so
+        // under the default warning mode none of them can change an exit
+        // code.  The one mode in which a benign warning could —
+        // `--warning=error` — is `Effect::Unhonoured(Stage::Lex)` in this
+        // table, the shallowest gate there is, so an invocation that combines
+        // the two still refuses.  Their producers (`Coverage.hs:239` and
+        // `Rules/Def.hs:372`) are not ported either.
+        //
+        // Checked against the corpus rather than only against the source.
+        // Seven `test/Fail` goldens mention an `exactSplitWarnings` member.
+        // Five (`ExactSplitBerry`, `ExactSplitMin`, `ExactSplitParity`,
+        // `InlineNoExactSplit`, `Issue7495`) pass `-Werror` in the same
+        // pragma and so are still refused here, at exit 86.  The other two
+        // (`LetPatternEta`, `TelescopePatternEta`) do not — and their goldens
+        // show why that is consistent: the warning is printed as a *warning*
+        // and `agda`'s exit 42 comes from an `[UnequalTerms]` further down.
+        // Nothing rests on the warning being fatal.
+        return Effect::Vacuous(
+            "it enables three warnings, none of them in errorWarnings, raised \
+             by two passes this build does not run",
+        );
+    }
+    if SCOPE_STAGE_PRAGMAS.contains(&base) {
+        SC
+    } else {
+        TC
+    }
+}
+
 /// Resolve a long option name.  Exact match only; see the module docs.
 pub fn lookup_long(name: &str) -> Option<Found> {
     for s in SPECS {
@@ -976,8 +1229,7 @@ pub fn lookup_long(name: &str) -> Option<Found> {
         let positive = name == *base;
         let negative = name.strip_prefix("no-") == Some(base);
         if positive || negative {
-            let effect = if SCOPE_STAGE_PRAGMAS.contains(base) { SC } else { TC };
-            return Some(Found { long: base, arg: Arg::No, effect });
+            return Some(Found { long: base, arg: Arg::No, effect: pragma_effect(base, positive) });
         }
     }
     for (n, e) in DEAD {
@@ -1712,6 +1964,103 @@ mod tests {
         assert_eq!(PRAGMA_PAIRS.len(), 66);
         assert_eq!(DEAD.len(), 11);
         assert_eq!(names.len(), 172 + 24 + 11 + 7 + 6, "the table changed size");
+    }
+
+    /// [`PRAGMA_DEFAULT_ON`] and [`PRINTING_PRAGMAS`] may only name pragma
+    /// pairs.  A typo in either would silently stop excusing a flag — or,
+    /// far worse, silently start excusing one — so the names are pinned to
+    /// the table they annotate.
+    #[test]
+    fn the_pragma_annotations_name_real_pairs() {
+        for n in PRAGMA_DEFAULT_ON {
+            assert!(PRAGMA_PAIRS.contains(n), "--{n} is not a pragma pair");
+        }
+        for n in PRINTING_PRAGMAS {
+            assert!(PRAGMA_PAIRS.contains(n), "--{n} is not a pragma pair");
+        }
+        let mut d = PRAGMA_DEFAULT_ON.to_vec();
+        d.sort_unstable();
+        d.dedup();
+        assert_eq!(d.len(), PRAGMA_DEFAULT_ON.len());
+        let mut p = PRINTING_PRAGMAS.to_vec();
+        p.sort_unstable();
+        p.dedup();
+        assert_eq!(p.len(), PRINTING_PRAGMAS.len());
+    }
+
+    /// **Not one member of `unsafePragmaOptions` may be excused.**
+    ///
+    /// `Base.hs:848` is the list of flags that make `agda` accept programs it
+    /// would otherwise reject, and it is the list `--safe` refuses.  Every one
+    /// of them has to keep stopping the pipeline until something downstream
+    /// can obey it; excusing one would be this crate quietly adopting a
+    /// leniency it has not implemented, which is the single failure mode the
+    /// `Effect` table exists to prevent.
+    ///
+    /// Spelled as the *flag*, so `--no-positivity-check` and
+    /// `--no-termination-check` are tested in the polarity that is unsafe and
+    /// `--positivity-check` in the polarity that is not.
+    #[test]
+    fn no_unsafe_pragma_option_is_excused() {
+        let unsafe_flags = [
+            "allow-unsolved-metas",
+            "allow-incomplete-matches",
+            "no-positivity-check",
+            "no-termination-check",
+            "type-in-type",
+            "omega-in-omega",
+            "sized-types",
+            "injective-type-constructors",
+            "irrelevant-projections",
+            "experimental-irrelevance",
+            "rewriting",
+            "local-rewriting",
+            "cumulativity",
+            "allow-exec",
+            "no-load-primitives",
+            "large-indices",
+            "flat-split",
+            "cubical-compatible",
+        ];
+        for n in unsafe_flags {
+            let f = lookup_long(n).unwrap_or_else(|| panic!("--{n} must resolve"));
+            assert!(
+                matches!(f.effect, Effect::Unhonoured(..)),
+                "--{n} is in unsafePragmaOptions and must stay gated, not {:?}",
+                f.effect
+            );
+        }
+    }
+
+    /// The excused flags are excused, and their opposites are not.
+    ///
+    /// One case from each arm of [`pragma_effect`], plus the pair that shows
+    /// the rule is about the *polarity* and not the name.
+    #[test]
+    fn the_status_quo_is_free_and_the_change_is_not() {
+        let vacuous = |n: &str| matches!(lookup_long(n).unwrap().effect, Effect::Vacuous(_));
+        let gated = |n: &str| matches!(lookup_long(n).unwrap().effect, Effect::Unhonoured(..));
+        // Default on: asking for it is free, turning it off is not.
+        assert!(vacuous("copatterns"));
+        assert!(gated("no-copatterns"));
+        assert!(vacuous("termination-check"));
+        assert!(gated("no-termination-check"));
+        assert!(vacuous("universe-polymorphism"));
+        assert!(gated("no-universe-polymorphism"));
+        // Default off: the same, the other way round.
+        assert!(vacuous("no-rewriting"));
+        assert!(gated("rewriting"));
+        assert!(vacuous("no-erasure"));
+        assert!(gated("erasure"));
+        // Printing: free either way.
+        assert!(vacuous("show-implicit"));
+        assert!(vacuous("no-show-implicit"));
+        assert!(vacuous("show-irrelevant"));
+        // The two hand-argued entries.
+        assert!(vacuous("exact-split"));
+        assert!(vacuous("no-exact-split"));
+        assert!(vacuous("with-K"));
+        assert!(gated("without-K"));
     }
 
     /// Every `pragmaFlag` name in `Agda/Interaction/Options/Base.hs` is in
