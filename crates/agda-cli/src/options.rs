@@ -2639,7 +2639,20 @@ mod tests {
         assert!(vacuous("exact-split"));
         assert!(vacuous("no-exact-split"));
         assert!(vacuous("with-K"));
-        assert!(gated("without-K"));
+        // `--without-K` used to be `gated` here, and the pairing with
+        // `vacuous("with-K")` is *why* it can stop being: `--with-K` asks for
+        // the default, and the entry that could take the default away is this
+        // one.  It is now [`Effect::Honoured`] — the termination masks it
+        // named are ported (`termination::term_check::masks`) — so the row
+        // that keeps the two honest is no longer a `gated` assertion but
+        // `scripts/term-mask-oracle.sh`'s `RejVarArgNoK`/`AccVarArgWithK`
+        // pair: one file, one flag, exit 42 and exit 0, matching `agda`
+        // 2.9.0 both ways.  Asserting `Honoured` rather than deleting the
+        // line, so that a revert has to come here and say so.
+        assert!(matches!(
+            lookup_long("without-K").unwrap().effect,
+            Effect::Honoured
+        ));
     }
 
     /// Every `pragmaFlag` name in `Agda/Interaction/Options/Base.hs` is in

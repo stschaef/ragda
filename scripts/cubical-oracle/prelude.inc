@@ -21,11 +21,14 @@ postulate x y : I
 -- for a `q : Q <expression>`, so the file the oracle checks contains **no
 -- function definition at all**.
 --
--- That is not stylistic.  `--cubical` implies `--without-K`, and this port's
--- `TerminationPolicy::unreadable` refuses any *definition* under `--without-K`
--- (`setResultMask` and `argumentMasksForPath` are unported, and their absence
--- would make the checker more accepting).  A case written as `f : Q a → Q b ;
--- f q = q` is therefore refused at exit 86 whatever the interval did, and the
--- whole suite would be blind.  Postulates have no call graph, so this shape
--- measures the lattice and only the lattice.
+-- That was not stylistic.  `--cubical` implies `--without-K`, and this port's
+-- `TerminationPolicy::unreadable` used to refuse any *definition* under
+-- `--without-K`, because `setResultMask` and `argumentMasksForPath` were
+-- unported and their absence would have made the checker more accepting.  A
+-- case written as `f : Q a → Q b ; f q = q` was refused at exit 86 whatever
+-- the interval did, and the whole suite would have been blind.
+--
+-- Those two are now ported (`termination::term_check::masks`), so the
+-- constraint is gone.  Postulates are kept anyway: they have no call graph, so
+-- this shape measures the lattice and only the lattice.
 postulate use : (j : I) → Q j → Set

@@ -19,7 +19,11 @@
 //! | [`a_non_recursive_block_is_trivially_terminating`] | `RecCheck`'s fast path, `test/Succeed/AbstractCoinduction.agda`'s motivation |
 //! | [`a_call_outside_the_mutual_block_is_ignored`] | `function`'s `Set.lookupIndex g names -> Nothing` arm |
 //! | [`an_uninstantiated_meta_makes_the_answer_cannot_decide`] | no upstream analogue — upstream is *optimistic* there; see the module header |
-//! | [`without_k_is_refused_rather_than_guessed`] | no upstream analogue; rule 3 |
+//! | [`without_k_leaves_a_data_argument_unmasked`] | `test/Succeed/Issue8674.agda`'s "should termination check" |
+//! | [`without_k_masks_a_non_data_argument`] | `test/Fail/Issue1023.agda`, reduced to the one thing that file is about |
+//! | [`the_argument_mask_is_indexed_like_the_pattern_list`] | no upstream analogue; the transposition guard |
+//! | [`set_result_mask_is_true_exactly_when_the_result_is_not_data_or_record`] | `setResultMask`, `TermCheck.hs:582` |
+//! | [`argument_masks_pad_with_true_past_the_arity`] | `argumentMasksForPath`'s `ListInf.pad ds True`, `TermCheck.hs:601` |
 //! | [`the_check_can_be_switched_off_but_that_is_not_acceptance`] | `termMutual`'s `NoTerminationCheck` arm |
 //!
 //! The three `Order`-level cases at the bottom
@@ -634,15 +638,15 @@ fn an_uninstantiated_meta_makes_the_answer_cannot_decide() {
     }
 }
 
-/// Rule 3: an option that would change the answer and cannot be read here
-/// makes the answer `CannotDecide`, not a guess.
+/// `--without-K` does **not** mask a data argument (issue #1023).
 ///
-/// `--without-K` masks non-data arguments (issue #1023).  Ignoring the mask
-/// finds structural descent that Agda does not, i.e. **accepts programs Agda
-/// rejects** — so it may not be ignored.  This test sets the flag by hand and
-/// checks that the checker refuses rather than running.
+/// The masking half is the soundness half, but this is the half that says the
+/// masks are *computed* rather than all set to `true`.  A port that masked
+/// everything under `--without-K` would be perfectly sound and would reject
+/// every structurally recursive cubical function ever written — which is what
+/// this checker did before `masks` landed, by refusing the block outright.
 #[test]
-fn without_k_is_refused_rather_than_guessed() {
+fn without_k_leaves_a_data_argument_unmasked() {
     let mut f = fix();
     let nat = f.nat;
     let ty = f.arrow(nat, nat);
@@ -654,23 +658,147 @@ fn without_k_is_refused_rather_than_guessed() {
     let cl = f.clause(tel, vec![pat], body);
     f.declare_fun(F, ty, vec![cl]);
 
-    // The same block that `structural_descent_on_the_only_argument_terminates`
-    // accepts...
+    // The block `structural_descent_on_the_only_argument_terminates` accepts…
     assert!(f.run().accepts());
 
-    // ... is refused when `--without-K` is on, because the masks are not
-    // computed.
+    // …is still accepted with `--without-K` on, because `Nat` is a datatype
+    // and `argumentMasksForPath` therefore leaves its column alone.
+    let mut policy = TerminationPolicy::from_dialect(f.st.policy());
+    policy.without_k = true;
+    let v = f.run_with(policy);
+    assert!(v.accepts(), "over-rejected under --without-K: {v:?}");
+}
+
+/// `--without-K` **does** mask an argument whose type is not data or record,
+/// and that is what turns a `Terminates` into a rejection (issue #1023).
+///
+/// The signature here is `F : Set -> Nat` while the clause matches `suc x` and
+/// recurses on `x`.  That is not a well-typed Agda program, and it does not
+/// have to be: the termination checker does not re-typecheck, it reads the
+/// declared type for the masks and the clause for the patterns, and this is
+/// the smallest thing that puts a constructor pattern in a slot whose declared
+/// type is not a `Def`.  (The well-typed version of the same situation is
+/// `~/agda/test/Fail/Issue1023.agda`, where matching `Refl : WOne <-> X`
+/// converts the argument to `WOne` *after* the mask has been computed from the
+/// declared type `X`; `scripts/term-mask-oracle.sh`'s `RejVarArgNoK` runs it
+/// end to end.)
+///
+/// With K the block terminates; without K it must not.  Both directions are
+/// asserted, because a port that masks unconditionally passes the second
+/// assertion and fails [`without_k_leaves_a_data_argument_unmasked`].
+#[test]
+fn without_k_masks_a_non_data_argument() {
+    let mut f = fix();
+    let nat = f.nat;
+    let set0 = f.ty_set0;
+    // `F : Set -> Nat`.  `Set` is a `Sort`, not a `Def`, so `isDataOrRecord`
+    // answers `Nothing` and the argument is masked.
+    let ty = f.arrow(set0, nat);
+    let tel = f.nat_tel(1);
+    let x = f.var(0);
+    let body = f.app(F, &[x]);
+    let p = f.var_pat(0);
+    let pat = f.suc_pat(p);
+    let cl = f.clause(tel, vec![pat], body);
+    f.declare_fun(F, ty, vec![cl]);
+
+    // With K: `x` is a proper subterm of `suc x`, so the block terminates.
+    assert!(f.run().accepts(), "over-rejected with K");
+
+    // Without K: the column is masked, the diagonal is `Unknown`, and the
+    // block is rejected — a *verdict*, not a `CannotDecide`.
     let mut policy = TerminationPolicy::from_dialect(f.st.policy());
     policy.without_k = true;
     let v = f.run_with(policy);
     assert!(!v.accepts(), "WRONG ACCEPT under --without-K: {v:?}");
-    assert!(matches!(v, BlockVerdict::CannotDecide(..)), "got {v:?}");
+    assert!(
+        matches!(v, BlockVerdict::TerminatesNot(_)),
+        "should be a rejection, not a refusal: {v:?}"
+    );
+}
+
+/// The mask list is positional, and it is indexed the way the *pattern* list
+/// is.
+///
+/// `F : Set -> Nat -> Nat` recursing on the second argument.  The mask must be
+/// `[true, false, …]`.  Reverse it — the defect positivity shipped, where a
+/// parameter environment was keyed by parameter number rather than de Bruijn
+/// index — and the descending column is the masked one, so the block is
+/// rejected.  This test therefore fails under *any* transposition of the list,
+/// which is what a test of a positional table has to do.
+#[test]
+fn the_argument_mask_is_indexed_like_the_pattern_list() {
+    let mut f = fix();
+    let nat = f.nat;
+    let set0 = f.ty_set0;
+    let nat_to_nat = f.arrow(nat, nat);
+    // `F : Set -> Nat -> Nat`.
+    let ty = f.arrow(set0, nat_to_nat);
+    // Two binders: `X` at index 1, `y` at index 0.
+    let tel = f.nat_tel(2);
+    let x_ty = f.var(1);
+    let y = f.var(0);
+    let body = f.app(F, &[x_ty, y]);
+    let p0 = f.var_pat(1);
+    let p1 = f.var_pat(0);
+    let pat1 = f.suc_pat(p1);
+    let cl = f.clause(tel, vec![p0, pat1], body);
+    f.declare_fun(F, ty, vec![cl]);
 
     let mut policy = TerminationPolicy::from_dialect(f.st.policy());
-    policy.sized_types = true;
+    policy.without_k = true;
     let v = f.run_with(policy);
-    assert!(!v.accepts(), "WRONG ACCEPT under --sized-types: {v:?}");
-    assert!(matches!(v, BlockVerdict::CannotDecide(..)), "got {v:?}");
+    assert!(
+        v.accepts(),
+        "the descending column was masked, so the mask list is transposed: {v:?}"
+    );
+}
+
+/// `setResultMask`, directly: the `Bool` it computes, for a data result and
+/// for one that is not.
+///
+/// Asserted on the function rather than through a verdict because its only
+/// reader — [`term_def`]'s `terUnguarded` — feeds the *guardedness* column,
+/// and `--guardedness` is still a `CannotDecide` here
+/// ([`guardedness_on_is_cannot_decide`]).  So the value is computed and stored
+/// but cannot yet change an answer; pinning it here is what stops it drifting
+/// before `terSetTarget` lands and makes it live.
+#[test]
+fn set_result_mask_is_true_exactly_when_the_result_is_not_data_or_record() {
+    let mut f = fix();
+    let nat = f.nat;
+    let set0 = f.ty_set0;
+    let nat_to_nat = f.arrow(nat, nat);
+    let nat_to_set = f.arrow(nat, set0);
+    let mut tc = Tc::new(&mut f.st);
+    // `Nat -> Nat`: the core is `Nat`, a datatype, so the result is *not*
+    // masked and guardedness is kept.
+    assert!(!super::masks::set_result_mask(&mut tc, nat_to_nat));
+    // `Nat -> Set`: the core is a sort, so the result is masked.
+    assert!(super::masks::set_result_mask(&mut tc, nat_to_set));
+}
+
+/// `argumentMasksForPath`, directly, including its infinite tail.
+///
+/// The tail is `ListInf.pad ds True` upstream, i.e. **masking**: an argument
+/// slot the declared type does not account for provides no structural descent.
+/// Getting the tail backwards would be invisible in any test that only looked
+/// at the arity-many prefix.
+#[test]
+fn argument_masks_pad_with_true_past_the_arity() {
+    let mut f = fix();
+    let nat = f.nat;
+    let set0 = f.ty_set0;
+    let nat_to_nat = f.arrow(nat, nat);
+    // `Set -> Nat -> Nat`.
+    let ty = f.arrow(set0, nat_to_nat);
+    let mut tc = Tc::new(&mut f.st);
+    let m = super::masks::argument_masks_for_path(&mut tc, ty, &[]);
+    assert!(m.at(0), "a sort argument must be masked");
+    assert!(!m.at(1), "a data argument must not be masked");
+    // Past the arity: masked, forever.
+    assert!(m.at(2));
+    assert!(m.at(1_000_000));
 }
 
 /// `--guardedness` is refused for the same reason, and the reason is

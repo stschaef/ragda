@@ -88,14 +88,24 @@
 #
 # # Why the bodies are all postulates
 #
-# `--cubical` implies `--without-K`, and `TerminationPolicy::unreadable`
-# refuses any *definition* under `--without-K` (`setResultMask` and
-# `argumentMasksForPath` are unported, and their absence would make the
-# checker more accepting).  Measured: the identical file exits 0 without the
-# flag and 86 with it.  A case written `f : Q a -> Q b ; f q = q` would
-# therefore be refused whatever the interval did, and the suite would be
-# blind.  `postulate ok : use <endpoint> q` forces the same conversion and has
-# no call graph.
+# **This constraint has been lifted, and the bodies have not been rewritten.**
+#
+# When the suite was written, `--cubical` implied `--without-K` and
+# `TerminationPolicy::unreadable` refused any *definition* under `--without-K`,
+# because `setResultMask` and `argumentMasksForPath` were unported and their
+# absence would have made the checker more accepting.  Measured at the time:
+# the identical file exited 0 without the flag and 86 with it.  A case written
+# `f : Q a -> Q b ; f q = q` was therefore refused whatever the interval did.
+#
+# Those two functions are now ported (`termination::term_check::masks`), and
+# `scripts/term-mask-oracle.sh`'s `AccStructuralCubical` — a `--cubical` file
+# containing a function — reaches exit 0.  So a future case here *may* be
+# written as a definition.  The existing `postulate ok : use <endpoint> q`
+# bodies are kept because they force exactly the same conversion with no call
+# graph at all, which is still the sharper instrument for measuring the
+# interval; and because rewriting them would not move a single row, the nine
+# `Acc*` over-rejections being the `ISONEEMPTY` hole in the import cone
+# described above and not termination.
 #
 # # The layout
 #
