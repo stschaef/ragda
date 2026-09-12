@@ -764,6 +764,25 @@ fn universe_pragma_options() -> PragmaGroup {
         "(e.g. Set =< Set\u{2081})",
         Some("disable subtyping of universes"),
     ));
+    // `pragmaFlag "irrelevance" lensOptIrrelevance` (`Base.hs:1568`), which
+    // upstream lists here, between `--cumulativity` and `--prop`.
+    //
+    // It was missing, and the field was not merely unwritten but unwritable:
+    // `PragmaOptions::irrelevance` (`types.rs:304`), its `Default`
+    // (`default.rs:65`) and `opt_irrelevance` (`accessors.rs:27`) all already
+    // existed, so `--no-irrelevance` parsed as `Unrecognized option` and the
+    // accessor could only ever answer `true`.  `crate::pragma::read` replays
+    // the command line and the file's `OPTIONS` pragma through this table, so
+    // until now the flag reached neither `TCState`'s `PragmaOptions` nor
+    // anything else.
+    opts.extend(pragma_flag(
+        "irrelevance",
+        |o| o.irrelevance,
+        |o, v| o.irrelevance = v,
+        "enable the use of the irrelevance modality",
+        "",
+        Some("disable the use of the irrelevance modality"),
+    ));
     opts.extend(pragma_flag(
         "prop",
         |o| o.prop,
