@@ -1700,9 +1700,51 @@ mod audit {
 
     /// The `Ran` route: did the real pass leave its footprint on everything it
     /// would have had to visit?
+    ///
+    /// # A copy's footprint is not a footprint
+    ///
+    /// `monad::signature::copy_def_` builds the copy's single clause with
+    /// `recursive: ClauseRecursive::NotRecursive` and `terminates: Some(true)`
+    /// written in as literals, and gives a copied `Datatype`/`Record` a
+    /// `dataClause`/`recClause` the same way.  Those are exactly the three
+    /// fields this route reads, so over a signature containing a copy it is
+    /// not reading the termination checker's footprint at all — it is reading
+    /// the *copier's*, which was stamped without any analysis having looked at
+    /// the clause.
+    ///
+    /// `~/agda/test/Fail/Issue7751` is the file that makes this concrete:
+    ///
+    /// ```agda
+    /// module M (X : Set) where
+    ///   data X' : Set where
+    /// Bad : Set
+    /// open M Bad
+    /// Bad = X'
+    /// ```
+    ///
+    /// `agda` 2.9.0 reports `[TerminationIssue]` naming the call `Bad` at the
+    /// module application.  Here the cycle runs `Bad → X' → Bad` through the
+    /// copy's `dataClause`, and this route used not to look at a
+    /// `Defn::Datatype` at all while still answering `Ran` on the strength of
+    /// the other definitions in the file — so the row read `ran` over a
+    /// signature whose one interesting definition it had never visited.
+    /// [`acyclic`] *does* follow `dt.clause` (see [`call_graph_roots`]), so
+    /// deferring to it is the whole fix.
+    ///
+    /// Deferring is a strict weakening of what this route claims and can only
+    /// make the audit refuse more often: `acyclic` either re-derives the
+    /// theorem from the signature in front of it or says why it could not.
+    ///
+    /// The test is `Definition::copy`, i.e. upstream's `defCopy`, rather than
+    /// "has a `dataClause`", because the fields differ per `Defn` and a copy
+    /// of an `Axiom` or a `Primitive` becomes an inline `Defn::Function` whose
+    /// stamped clause looks like any other.  One flag covers all of them.
     fn termination_ran(st: &TCState) -> Option<Discharge> {
         let mut relevant = 0usize;
         for d in live(st) {
+            if d.copy {
+                return None;
+            }
             match concrete(&d.the_def) {
                 Defn::Function(f) if !f.clauses.is_empty() => {
                     relevant += 1;

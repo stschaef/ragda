@@ -2222,8 +2222,9 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // applies like any other, and `monad::signature`'s `copy_def` refuses
         // to copy a definition this build never made.
         //
-        // What is not: **a copy is a definition the termination checker does
-        // not see through.**  `~/agda/test/Fail/Issue7751` is
+        // What was not, until this tip: **a copy is a definition the
+        // termination checker does not see through.**
+        // `~/agda/test/Fail/Issue7751` is
         //
         //     module M (X : Set) where
         //       data X' : Set where
@@ -2233,33 +2234,52 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         //
         // — `Bad` is defined as a copy of `M.X'` applied to `Bad`, which
         // `agda` 2.9.0 rejects as `[TerminationIssue]` naming the call `Bad`
-        // at the module application itself.  **Measured at this tip with the
-        // arm loosened: exit 0**, and `-v1` shows why it is not the audit's
-        // miss — the termination row reports `ran`, i.e. `agda_tc`'s own
-        // termination pass gave every clause of `Bad` a `ClauseRecursive`
-        // verdict and none of them was recursive, so `audit::termination`
-        // takes the `Ran` route and never reaches `acyclic`, whose call graph
-        // *does* follow a `Datatype`'s `dataClause` and would have found the
-        // cycle.
+        // at the module application itself.  Measured with this arm loosened
+        // and nothing else changed: **exit 0**, and `-v1` showed the
+        // termination row reading `ran`.
         //
-        // What would discharge it: `agda_tc`'s termination checker following a
-        // copy's `dataClause`/`recClause`/`funClauses` when it extracts calls,
-        // so that the `Ran` route is at least as strong as the `Vacuous` one
-        // on a signature containing copies.
+        // # What discharged it
         //
-        // `RecordModuleInstance` would need a second, independent refusal even
-        // then: `module M = R {{…}}` needs instance search to find the record
-        // value, and `concrete_to_abstract::check_module_macro_` turns it into
-        // a `SectionApp` with an empty telescope and **no arguments**, so the
-        // `A.RecordModuleInstance` arm of `check_section_application` — which
-        // is upstream's refusal — is unreachable from source and what runs
+        // Not a port of `TermCheck.hs` — the audit was reading manufactured
+        // evidence and now does not.  `monad::signature::copy_def_` writes
+        // `recursive: ClauseRecursive::NotRecursive` and `terminates:
+        // Some(true)` into a copy as *literals*, and those are exactly the
+        // fields `crate::typecheck::audit`'s `Ran` route reads; over a
+        // signature containing a copy it was reading the copier's footprint
+        // and calling it the termination checker's.  `termination_ran` now
+        // returns `None` the moment it sees a `Definition::copy`, so
+        // `audit::acyclic` gets its say — and `acyclic`'s `call_graph_roots`
+        // *does* follow a `Datatype`'s `dataClause`, which is where this
+        // cycle lives.  `Fail/Issue7751` is exit 42 again with the arm open,
+        // and `scripts/cert-oracle.sh`'s `RejCopyTerm` (the same shape) and
+        // `RejCopyTermFun` (the cycle through a copied *function*, so that a
+        // `Defn::Datatype` special case would not pass) pin it.
+        //
+        // The cost is over-rejection, in the permitted direction: a module
+        // containing a copy is now held to `acyclic`, which refuses *any*
+        // cycle in the call graph rather than the ones the size-change
+        // analysis would have refused.
+        //
+        // # `RecordModuleInstance` stays refused, and it is a separate reason
+        //
+        // `module M = R {{…}}` needs instance search to find the record value,
+        // and `concrete_to_abstract::check_module_macro_` turns it into a
+        // `SectionApp` with an empty telescope and **no arguments** — so the
+        // `A.RecordModuleInstance` arm of `check_section_application`, which
+        // is upstream's refusal, is unreachable from source, and what runs
         // instead is an unsaturated application that says nothing about the
-        // instance argument.
-        D::ModuleMacro(..) => no(
-            "a module application (agda_tc's termination checker does not follow a \
-             copied definition's clause, so a cycle through `open M Bad` is invisible \
-             to it -- Fail/Issue7751)",
-        ),
+        // instance argument.  Nothing above touches that, so it is still its
+        // own arm.  What would discharge it: `check_module_macro_` keeping the
+        // `RecordModuleInstance` shape through to `rules::decl`.
+        D::ModuleMacro(_, mm) => match &mm.application {
+            agda_syntax::concrete::ModuleApplication::SectionApp(..) => Ok(()),
+            agda_syntax::concrete::ModuleApplication::RecordModuleInstance(..) => no(
+                "a record module instance `module M = R {{..}}` (concrete_to_abstract \
+                 turns it into a SectionApp with no arguments, so upstream's \
+                 A.RecordModuleInstance refusal is unreachable and what runs instead \
+                 says nothing about the instance argument)",
+            ),
+        },
         // A pragma.  `{-# BUILTIN #-}` is checked; nothing else is.
         //
         // This used to refuse every pragma, and for `{-# BUILTIN #-}` that is
