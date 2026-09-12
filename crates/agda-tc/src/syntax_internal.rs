@@ -2506,6 +2506,28 @@ impl Terms {
         self.scratch.doms.truncate(mark.doms as usize);
     }
 
+    /// Bytes of scratch allocated since `mark`, across all five slabs.
+    ///
+    /// The reduction machine bounds its own memory in bytes rather than in
+    /// reduction steps (see `reduce::HEAP_BUDGET_BYTES`), because bytes are
+    /// what runs out; this is the term arena's share of the total.  Reported
+    /// rather than enforced here: the arena has no idea which allocations
+    /// belong to a runaway.
+    ///
+    /// Counts `len`, not `capacity`: a `Vec` that grew and was truncated keeps
+    /// its buffer, and charging a machine for scratch a previous one released
+    /// would make the bound depend on history.
+    pub fn scratch_bytes_since(&self, mark: ScratchMark) -> u64 {
+        fn grew<T>(v: &[T], then: u32) -> u64 {
+            (v.len() as u64).saturating_sub(then as u64) * std::mem::size_of::<T>() as u64
+        }
+        grew(&self.scratch.nodes, mark.nodes)
+            + grew(&self.scratch.loose, mark.nodes)
+            + grew(&self.scratch.elims, mark.elims)
+            + grew(&self.scratch.plus, mark.plus)
+            + grew(&self.scratch.doms, mark.doms)
+    }
+
     /// Nodes live in each tier: the §6.2 counters.
     pub fn node_counts(&self) -> (usize, usize) {
         (self.persistent.nodes.len(), self.scratch.nodes.len())

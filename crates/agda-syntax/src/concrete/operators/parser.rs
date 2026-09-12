@@ -42,6 +42,7 @@ use crate::concrete::{
 use crate::notation::{BoundVariablePosition, NotationPart};
 use crate::position::{fuse_ranges, HasRange, Range, SetRange};
 use agda_utils::{intern, List1, Symbol};
+use std::rc::Rc;
 
 use super::monad::Pos;
 use super::{Run, SectInfo, K, S, V};
@@ -82,6 +83,15 @@ pub trait IsExpr: HasRange + Clone + Sized {
     ///
     /// Deviation: see the module note.
     fn local_v(&self) -> Option<&QName>;
+
+    /// Is this the `{e}` or `⦃ e ⦄` that [`mk_arg`] has to look inside?
+    ///
+    /// Deviation: `mkArg` upstream matches on `exprView e`, which is free in
+    /// Haskell.  Here `exprView` consumes its argument, so asking the question
+    /// at all would mean copying the expression -- and an operator-parser token
+    /// can be the whole rest of the file.  Two of `mkArg`'s three cases are
+    /// this one; [`mk_arg_v`] uses the predicate to keep the third `O(1)`.
+    fn is_hiding_wrapper(&self) -> bool;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -89,7 +99,18 @@ pub trait IsExpr: HasRange + Clone + Sized {
 /* -------------------------------------------------------------------------- */
 
 /// One token of the operator parser's input.
-pub type Tok<E> = MaybePlaceholder<E>;
+///
+/// # Deviation from the Haskell original
+///
+/// The payload is `Rc<E>`, not `E`.  Upstream's tokens are Haskell values, so
+/// handing one to the parser, storing it in a memoised result and building it
+/// into an answer all cost a pointer.  Here `E` is an owned tree, and a token
+/// is not necessarily small: in `f t (f t (… ))` the last token of each
+/// `RawApp` is the *entire* rest of the file.  Copying it once per use made
+/// the nested-paren shape `Θ(n²)` in node copies, which is
+/// `test/Succeed/Issue1108-2.agda`.  Sharing the token restores upstream's
+/// cost model; [`super::force`] does the single copy (or move) at the end.
+pub type Tok<E> = MaybePlaceholder<Rc<E>>;
 
 /// Should sections be parsed?
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +150,11 @@ impl<E> Input<E> {
 /// identifiers with at least two name parts are split up into several tokens,
 /// using [`PositionInName`] to record the tokens' original positions within
 /// their respective identifiers.
-pub fn to_tokens<E: IsExpr>(parse_sections: ParseSections, es: Vec<E>) -> Input<E> {
+///
+/// Takes its input already shared (`Rc<E>`): see [`Tok`].  The caller keeps a
+/// handle on each element so that it can rebuild the raw application for an
+/// error message without the parse having had to copy it.
+pub fn to_tokens<E: IsExpr>(parse_sections: ParseSections, es: Vec<Rc<E>>) -> Input<E> {
     let mut toks = Vec::with_capacity(es.len());
     match parse_sections {
         ParseSections::DoNotParseSections => {
@@ -152,7 +177,7 @@ pub fn to_tokens<E: IsExpr>(parse_sections: ParseSections, es: Vec<E>) -> Input<
 }
 
 /// `splitExpr`.
-fn split_expr<E: IsExpr>(e: E, out: &mut Vec<Tok<E>>) {
+fn split_expr<E: IsExpr>(e: Rc<E>, out: &mut Vec<Tok<E>>) {
     let Some(q) = e.local_v() else {
         out.push(no_placeholder(e));
         return;
@@ -205,7 +230,7 @@ fn split_expr<E: IsExpr>(e: E, out: &mut Vec<Tok<E>>) {
                 mods = &[];
                 out.push(MaybePlaceholder::NoPlaceholder(
                     Some(pos),
-                    E::un_expr_view(ExprView::LocalV(q)),
+                    Rc::new(E::un_expr_view(ExprView::LocalV(q))),
                 ));
             }
         }
@@ -224,7 +249,7 @@ pub fn placeholder<E>(input: &Input<E>, pos: Pos, p: PositionInName) -> bool {
 
 /// `satNoPlaceholder`: the expression at `pos`, if the token is not a
 /// placeholder.
-pub fn no_placeholder_at<E>(input: &Input<E>, pos: Pos) -> Option<&E> {
+pub fn no_placeholder_at<E>(input: &Input<E>, pos: Pos) -> Option<&Rc<E>> {
     match input.toks.get(pos as usize) {
         Some(MaybePlaceholder::NoPlaceholder(_, e)) => Some(e),
         _ => None,
@@ -250,7 +275,7 @@ pub fn atom_p<'i, E: IsExpr>(
     input: &'i Input<E>,
     pos: Pos,
     is_atom: &dyn Fn(&QName) -> bool,
-) -> Option<&'i E> {
+) -> Option<&'i Rc<E>> {
     let e = no_placeholder_at(input, pos)?;
     match e.local_v() {
         Some(x) if !is_atom(x) => None,
@@ -351,7 +376,7 @@ pub fn at_least_two_parts<E: IsExpr>(
 pub fn pattern_binder<E: IsExpr>(input: &Input<E>, pos: Pos, mut k: impl FnMut(Pos, Binder)) {
     // inOnePart
     if let Some(e) = no_placeholder_at(input, pos) {
-        if let Some(b) = e.clone().pattern_view().as_ref().and_then(is_binder_p) {
+        if let Some(b) = (**e).clone().pattern_view().as_ref().and_then(is_binder_p) {
             k(pos + 1, b);
         }
     }
@@ -399,7 +424,7 @@ impl<T> OpMatch<T> {
     /// Replace every operand.  Used to force a deferred
     /// [`OpMatch`](OpMatch)`<`[`V<E>`](super::V)`>` into an `OpMatch<E>` just
     /// before [`OpMatch::build`] is finally run; see [`super::Val`].
-    pub(crate) fn map_operands<U>(self, mut f: impl FnMut(&T) -> U) -> OpMatch<U> {
+    pub(crate) fn map_operands<U>(self, mut f: impl FnMut(T) -> U) -> OpMatch<U> {
         let OpMatch {
             range,
             normal,
@@ -413,7 +438,7 @@ impl<T> OpMatch<T> {
                     let h = match h {
                         MaybePlaceholder::Placeholder(p) => MaybePlaceholder::Placeholder(p),
                         MaybePlaceholder::NoPlaceholder(s, t) => {
-                            MaybePlaceholder::NoPlaceholder(s, f(&t))
+                            MaybePlaceholder::NoPlaceholder(s, f(t))
                         }
                     };
                     (h, arg)
@@ -710,13 +735,18 @@ pub fn mk_arg<E: IsExpr>(e: E) -> NamedArg<E> {
 /// so the answer is `defaultNamedArg` without forcing anything.
 ///
 /// This is what keeps `mkArg` `O(1)`; forcing here would reintroduce the deep
-/// copy that [`super::Val`] exists to avoid.
+/// copy that [`super::Val`] exists to avoid.  For the same reason the default
+/// case — `unExprView . exprView`, which is *not* the identity, since it
+/// re-derives the range of the top node — is deferred as
+/// [`Val::ReView`](super::Val::ReView) rather than performed, and only the two
+/// rare hiding cases copy the token to strip its wrapper.
 pub(crate) fn mk_arg_v<E: IsExpr>(v: &V<E>) -> NamedArg<V<E>> {
     match &**v {
-        super::Val::Done(e) => crate::common::update_named_arg(
-            |e| std::rc::Rc::new(super::Val::Done(e)),
-            mk_arg(e.clone()),
+        super::Val::Done(e) if e.is_hiding_wrapper() => crate::common::update_named_arg(
+            |e| Rc::new(super::Val::Done(Rc::new(e))),
+            mk_arg((**e).clone()),
         ),
+        super::Val::Done(e) => default_named_arg(Rc::new(super::Val::ReView(Rc::clone(e)))),
         _ => default_named_arg(v.clone()),
     }
 }
@@ -797,6 +827,10 @@ impl IsExpr for Expr {
             _ => None,
         }
     }
+
+    fn is_hiding_wrapper(&self) -> bool {
+        matches!(self, Expr::HiddenArg(..) | Expr::InstanceArg(..))
+    }
 }
 
 impl IsExpr for Pattern {
@@ -870,5 +904,9 @@ impl IsExpr for Pattern {
             Pattern::IdentP(true, x) => Some(x),
             _ => None,
         }
+    }
+
+    fn is_hiding_wrapper(&self) -> bool {
+        matches!(self, Pattern::HiddenP(..) | Pattern::InstanceP(..))
     }
 }

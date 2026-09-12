@@ -387,7 +387,20 @@ impl AtomTest {
 #[derive(Debug)]
 pub(crate) enum Val<E> {
     /// A token taken straight from the input: `pAtom`, and nothing else.
-    Done(E),
+    ///
+    /// Shared with the input token stream ([`parser::Tok`]), so producing one
+    /// is a refcount bump rather than a copy of whatever the token happens to
+    /// contain — which, for the last operand of a nested application, is the
+    /// whole rest of the expression.
+    Done(Rc<E>),
+    /// A deferred `unExprView . exprView` on an input token: the default case
+    /// of `mkArg`.  It looks like the identity and is not — it re-derives the
+    /// range of the top node, dropping a `Paren`'s brackets from its range, as
+    /// upstream's `unExprView (ParenV e) = Paren (getRange e) e` does — so it
+    /// has to happen, but it only rewrites that one node, and deferring it to
+    /// [`force`] means it rewrites a node this thread already owns instead of
+    /// copying the token to get at it.  See [`parser::mk_arg_v`].
+    ReView(Rc<E>),
     /// A deferred [`OpMatch::build`].
     Op {
         /// Index into [`Grammar::sections`].
@@ -426,9 +439,25 @@ pub(crate) type V<E> = Rc<Val<E>>;
 /// Recurses as deep as the result is tall; the pipeline already runs the
 /// parser on a large stack for the recursive-descent parser's sake, and
 /// `Expr`'s own `Drop` recurses just as far.
-pub(crate) fn force<E: IsExpr>(g: &Grammar, v: &Val<E>) -> E {
+pub(crate) fn force<E: IsExpr>(g: &Grammar, v: V<E>) -> E {
+    // Taken by value, so that the last reference to a node can be *moved*
+    // into the answer rather than copied.  That matters for `Val::Done`: its
+    // payload is an input token, and an input token can be the entire rest of
+    // the expression (`f t (f t (…))`).  Copying it here, once per nesting
+    // level, is what made `test/Succeed/Issue1108-2.agda` quadratic.
+    //
+    // A node that is still shared is copied *shallowly* -- every field is an
+    // `Rc` -- which happens only when the parse was ambiguous and two surviving
+    // results have a sub-parse in common.  The DAG under a *single* result is a
+    // tree (each operand slot is filled by exactly one sub-parse), so in the
+    // unambiguous case every `try_unwrap` below succeeds.
+    let v = Rc::try_unwrap(v).unwrap_or_else(|rc| rc.shallow_clone());
     match v {
-        Val::Done(e) => e.clone(),
+        Val::Done(e) => Rc::try_unwrap(e).unwrap_or_else(|rc| (*rc).clone()),
+        Val::ReView(e) => {
+            let e = Rc::try_unwrap(e).unwrap_or_else(|rc| (*rc).clone());
+            E::un_expr_view(e.expr_view())
+        }
         Val::Op {
             sect,
             kind,
@@ -436,21 +465,28 @@ pub(crate) fn force<E: IsExpr>(g: &Grammar, v: &Val<E>) -> E {
             left,
             right,
         } => {
-            let m = m.clone().map_operands(|x| force(g, x));
-            let outer = |o: &Option<MaybePlaceholder<V<E>>>| {
-                o.as_ref().map(|x| match x {
-                    MaybePlaceholder::Placeholder(p) => MaybePlaceholder::Placeholder(*p),
+            let m = m.map_operands(|x| force(g, x));
+            let outer = |o: Option<MaybePlaceholder<V<E>>>| {
+                o.map(|x| match x {
+                    MaybePlaceholder::Placeholder(p) => MaybePlaceholder::Placeholder(p),
                     MaybePlaceholder::NoPlaceholder(s, v) => {
-                        MaybePlaceholder::NoPlaceholder(*s, force(g, v))
+                        MaybePlaceholder::NoPlaceholder(s, force(g, v))
                     }
                 })
             };
-            m.build(&g.sections[*sect], *kind, outer(left), outer(right))
+            m.build(&g.sections[sect], kind, outer(left), outer(right))
         }
         Val::App { head, args } => {
+            let xs = args.to_vec();
+            // The cons cells are shared between alternative parses, so
+            // `to_vec` copies the handles rather than consuming the spine.
+            // Releasing the spine here is what makes those handles unique, and
+            // so what lets `force` below move each argument instead of copying
+            // it.
+            drop(args);
             let mut acc = force(g, head);
-            for x in args.to_vec() {
-                acc = app(acc, crate::common::update_named_arg(|v| force(g, &v), x));
+            for x in xs {
+                acc = app(acc, crate::common::update_named_arg(|v| force(g, v), x));
             }
             acc
         }
@@ -458,18 +494,58 @@ pub(crate) fn force<E: IsExpr>(g: &Grammar, v: &Val<E>) -> E {
         // build eagerly, innermost first, and force that.  Done once, for the
         // one result that reached the end of the input.
         Val::PreRights { fs, y } => {
-            let mut v: V<E> = y.clone();
+            let mut v: V<E> = y;
             for f in fs.iter() {
                 v = Rc::new(f.clone().apply_right(v));
             }
-            force(g, &v)
+            // As in the `App` arm: the list is shared between parses, so the
+            // spine just built holds copies of its operand handles.  Release
+            // the list before forcing, so they are unique.
+            drop(fs);
+            force(g, v)
+        }
+    }
+}
+
+impl<E> Val<E> {
+    /// Copy the node itself, sharing everything under it.
+    ///
+    /// Hand-written rather than `#[derive(Clone)]` on purpose: a derive would
+    /// pick up an `E: Clone` bound and invite someone to make the `Done` arm
+    /// deep later, which is exactly the copy this representation exists to
+    /// avoid.  Every arm below is a fixed number of refcount bumps.
+    fn shallow_clone(&self) -> Val<E> {
+        match self {
+            Val::Done(e) => Val::Done(Rc::clone(e)),
+            Val::ReView(e) => Val::ReView(Rc::clone(e)),
+            Val::Op {
+                sect,
+                kind,
+                m,
+                left,
+                right,
+            } => Val::Op {
+                sect: *sect,
+                kind: *kind,
+                m: m.clone(),
+                left: left.clone(),
+                right: right.clone(),
+            },
+            Val::App { head, args } => Val::App {
+                head: Rc::clone(head),
+                args: Rc::clone(args),
+            },
+            Val::PreRights { fs, y } => Val::PreRights {
+                fs: Rc::clone(fs),
+                y: Rc::clone(y),
+            },
         }
     }
 }
 
 /// [`force`] on one argument of an application.
 fn force_arg<E: IsExpr>(g: &Grammar, a: NamedArg<V<E>>) -> NamedArg<E> {
-    crate::common::update_named_arg(|v| force(g, &v), a)
+    crate::common::update_named_arg(|v| force(g, v), a)
 }
 /// The parser state.
 pub(crate) type S<E> = St<Run<E>, V<E>>;
@@ -1053,7 +1129,7 @@ fn p_nonfix<E: IsExpr + 'static>(run: &Run<E>, st: &mut S<E>, pos: Pos, k: K<E, 
     st.memoise(run, MemoKey::NonfixK, pos, k, |run, st, pos, k| {
         // pAtom
         if let Some(e) = atom_p(&run.input, pos, &|x| run.g.atom.is_atom(x)) {
-            let e = Rc::new(Val::Done(e.clone()));
+            let e = Rc::new(Val::Done(Rc::clone(e)));
             k(run, st, pos + 1, &e);
         }
         for j in 0..run.g.nonfix.len() {
@@ -1175,8 +1251,19 @@ pub struct Parsers<E: IsExpr> {
 }
 
 impl<E: IsExpr + 'static> Parsers<E> {
-    /// `parser`: all the ways of reading the flat list as one expression.
-    pub fn parse(&self, es: Vec<E>) -> Vec<E> {
+    /// The grammar the parse ran against, for [`force`].
+    fn grammar(&self) -> &Grammar {
+        &self.g
+    }
+
+    /// `parser`, stopping short of the builds: all the ways of reading the
+    /// flat list as one expression, each still a deferred [`Val`] DAG.
+    ///
+    /// Split out of [`Parsers::parse`] so that a caller which is holding the
+    /// input for an error message can *drop* that handle before forcing, and
+    /// so let the tokens be moved into the answer instead of copied.  Both the
+    /// memo table and the token stream are dropped here for the same reason.
+    pub(crate) fn parse_deferred(&self, es: Vec<Rc<E>>) -> Vec<V<E>> {
         let input = parser::to_tokens(self.parse_sections, es);
         let n = input.len();
         let run = Run {
@@ -1186,17 +1273,25 @@ impl<E: IsExpr + 'static> Parsers<E> {
         let mut st: S<E> = St::new(n);
         let acc = st.accept();
         p_top(&run, &mut st, 0, acc);
-        // The builds deferred during the parse are performed here, and only
-        // for the results that reached the end of the input.  See [`Val`].
-        st.take_results()
-            .into_iter()
-            .map(|r| force(&run.g, &r))
-            .collect()
+        let results = st.take_results();
+        // Every surviving reference to an input token that is *not* part of a
+        // result: the memo table's dead alternatives, and the token stream.
+        drop(st);
+        drop(run);
+        results
     }
 
-    /// `argsParser`: all the ways of reading the flat list as a sequence of
-    /// arguments.
-    pub fn parse_args(&self, es: Vec<E>) -> Vec<Vec<NamedArg<E>>> {
+    /// `parser`: all the ways of reading the flat list as one expression.
+    pub fn parse(&self, es: Vec<E>) -> Vec<E> {
+        let rs = self.parse_deferred(es.into_iter().map(Rc::new).collect());
+        // The builds deferred during the parse are performed here, and only
+        // for the results that reached the end of the input.  See [`Val`].
+        rs.into_iter().map(|r| force(self.grammar(), r)).collect()
+    }
+
+    /// `argsParser`, stopping short of the builds.  See
+    /// [`Parsers::parse_deferred`].
+    pub(crate) fn parse_args_deferred(&self, es: Vec<Rc<E>>) -> Vec<Vec<NamedArg<V<E>>>> {
         let input = parser::to_tokens(self.parse_sections, es);
         let n = input.len();
         let run = Run {
@@ -1214,9 +1309,22 @@ impl<E: IsExpr + 'static> Parsers<E> {
             },
         );
         p_args(&run, &mut st, 0, Rc::new(ArgList::Nil), acc);
-        out.take()
-            .into_iter()
-            .map(|args| args.into_iter().map(|a| force_arg(&run.g, a)).collect())
+        let results = out.take();
+        drop(st);
+        drop(run);
+        results
+    }
+
+    /// `argsParser`: all the ways of reading the flat list as a sequence of
+    /// arguments.
+    pub fn parse_args(&self, es: Vec<E>) -> Vec<Vec<NamedArg<E>>> {
+        let rs = self.parse_args_deferred(es.into_iter().map(Rc::new).collect());
+        rs.into_iter()
+            .map(|args| {
+                args.into_iter()
+                    .map(|a| force_arg(self.grammar(), a))
+                    .collect()
+            })
             .collect()
     }
 }
@@ -1679,6 +1787,26 @@ fn expr_names(es: &[Expr]) -> BTreeSet<QName> {
         .collect()
 }
 
+/// [`expr_names`] over an already-shared list.
+fn expr_names_rc(es: &[Rc<Expr>]) -> BTreeSet<QName> {
+    es.iter()
+        .filter_map(|e| match &**e {
+            Expr::Ident(q) => Some((**q).clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Recover the owned expressions from the shared handles the parse ran on, for
+/// an error message.  Moves each one out when it is no longer shared, which is
+/// the case whenever no parse survived; a surviving parse holds on to its
+/// operands, so the ambiguous case does copy.  Both are cold paths.
+fn unshare(es: Vec<Rc<Expr>>) -> Vec<Expr> {
+    es.into_iter()
+        .map(|e| Rc::try_unwrap(e).unwrap_or_else(|rc| (*rc).clone()))
+        .collect()
+}
+
 /// `defaultArg`/`hide`/`makeInstance` on a raw argument of an application.
 fn to_named_arg(e: Expr) -> NamedArg<Expr> {
     mk_arg(e)
@@ -1687,28 +1815,57 @@ fn to_named_arg(e: Expr) -> NamedArg<Expr> {
 /// Parse a list of expressions (typically from a `RawApp`) into an application.
 ///
 /// `parseApplication`.
+///
+/// # Deviation from the Haskell original
+///
+/// The input is shared (`Rc<Expr>`) for the duration of the parse rather than
+/// copied.  Upstream can hold the `es` it needs for the two cold
+/// `OperatorError` variants *and* hand the same list to the parser, because in
+/// Haskell that is one pointer; the first version of this function paid for it
+/// with `es.iter().cloned()`, a deep copy of every operand on the hot path.
+/// The last operand of a nested application is the whole rest of the
+/// expression, so that copy — together with the ones it forced in the token
+/// stream and in `force` — made `f t (f t (…))` quadratic in node copies:
+/// `test/Succeed/Issue1108-2.agda`, 3802 deep, took 33 s.  Here the shared
+/// handles are dropped *before* the surviving parse is forced, so on the
+/// success path each operand is moved into the answer exactly once, and only
+/// the two error paths rebuild the list ([`unshare`]).
 pub fn parse_application(scope: &dyn NotationsInScope, es: List2<Expr>) -> Res<Expr> {
-    let es0: Vec<Expr> = es.iter().cloned().collect();
-    let names = expr_names(&es0);
+    let es0: Vec<Rc<Expr>> = es.into_vec().into_iter().map(Rc::new).collect();
+    let names = expr_names_rc(&es0);
     let Some(p) = build_parsers::<Expr>(scope, ExprKind::IsExpr, None, &names) else {
         // No operators or notations in scope: a plain left-nested application.
-        let mut it = es0.into_iter();
+        let mut it = unshare(es0).into_iter();
         let mut acc = it.next().expect("List2 has at least two elements");
         for e in it {
             acc = app(acc, to_named_arg(e));
         }
         return Ok(acc);
     };
-    let mut rs = p.parse(es0);
+    let mut rs = p.parse_deferred(es0.clone());
     match rs.len() {
-        1 => Ok(rs.pop().expect("checked length")),
-        0 => Err(Box::new(OperatorInformation {
-            sections: p.operators,
-            error: OperatorError::NoParseForApplication(es),
-        })),
+        1 => {
+            let r = rs.pop().expect("checked length");
+            // Before forcing, so that the tokens are uniquely owned and get
+            // moved into the answer rather than copied.
+            drop(es0);
+            Ok(force(p.grammar(), r))
+        }
+        0 => {
+            let es = List2::from_vec(unshare(es0)).expect("List2 has at least two elements");
+            Err(Box::new(OperatorInformation {
+                sections: p.operators,
+                error: OperatorError::NoParseForApplication(es),
+            }))
+        }
         _ => {
-            let alts = List1::from_vec(rs.into_iter().map(full_paren).collect())
-                .expect("at least two parses");
+            let alts = List1::from_vec(
+                rs.into_iter()
+                    .map(|r| full_paren(force(p.grammar(), r)))
+                    .collect(),
+            )
+            .expect("at least two parses");
+            let es = List2::from_vec(unshare(es0)).expect("List2 has at least two elements");
             Err(Box::new(OperatorInformation {
                 sections: p.operators,
                 error: OperatorError::AmbiguousParseForApplication(es, alts),
@@ -1732,32 +1889,45 @@ pub fn parse_arguments(
     let Some(p) = build_parsers::<Expr>(scope, ExprKind::IsExpr, None, &names) else {
         return Ok(es.into_iter().map(to_named_arg).collect());
     };
-    // The raw application, for error reporting.
-    let es2 = {
-        let mut v = es.clone();
+    // As in `parse_application`: the arguments are shared for the duration of
+    // the parse, and the raw application `es2` that the two error variants want
+    // is rebuilt from them only if an error actually happens.  Building it
+    // eagerly meant `es.clone()` -- a deep copy of every argument -- on the
+    // success path.
+    let es0: Vec<Rc<Expr>> = es.into_iter().map(Rc::new).collect();
+    let mut rs = p.parse_args_deferred(es0.clone());
+    let raw_app = |es0: Vec<Rc<Expr>>, hd: Expr| {
+        let mut v = unshare(es0);
         let e1 = v.remove(0);
-        List2::new(hd.clone(), e1, v)
+        List2::new(hd, e1, v)
     };
-    let mut rs = p.parse_args(es);
     match rs.len() {
-        1 => Ok(rs.pop().expect("checked length")),
-        0 => Err(Box::new(OperatorInformation {
-            sections: p.operators,
-            error: OperatorError::NoParseForApplication(es2),
-        })),
+        1 => {
+            let r = rs.pop().expect("checked length");
+            drop(es0);
+            Ok(r.into_iter().map(|a| force_arg(p.grammar(), a)).collect())
+        }
+        0 => {
+            let es2 = raw_app(es0, hd);
+            Err(Box::new(OperatorInformation {
+                sections: p.operators,
+                error: OperatorError::NoParseForApplication(es2),
+            }))
+        }
         _ => {
             let alts = List1::from_vec(
                 rs.into_iter()
                     .map(|as_| {
                         let mut acc = hd.clone();
                         for a in as_ {
-                            acc = app(acc, a);
+                            acc = app(acc, force_arg(p.grammar(), a));
                         }
                         full_paren(acc)
                     })
                     .collect(),
             )
             .expect("at least two parses");
+            let es2 = raw_app(es0, hd);
             Err(Box::new(OperatorInformation {
                 sections: p.operators,
                 error: OperatorError::AmbiguousParseForApplication(es2, alts),
@@ -2877,7 +3047,7 @@ mod tests {
                     let names = expr_names(&es0);
                     let p = build_parsers::<Expr>(&s, ExprKind::IsExpr, None, &names).unwrap();
                     let t1 = std::time::Instant::now();
-                    let input = parser::to_tokens(p.parse_sections, es0);
+                    let input = parser::to_tokens(p.parse_sections, es0.into_iter().map(Rc::new).collect());
                     let ntok = input.len();
                     let run = Run {
                         g: p.g.clone(),
@@ -2889,7 +3059,7 @@ mod tests {
                     p_top(&run, &mut st, 0, acc);
                     let rs = st.take_results();
                     let t3 = std::time::Instant::now();
-                    let out: Vec<Expr> = rs.iter().map(|r| force(&run.g, r)).collect();
+                    let out: Vec<Expr> = rs.into_iter().map(|r| force(&run.g, r)).collect();
                     let t4 = std::time::Instant::now();
                     println!(
                         "    n = {n:5}  build {:?}  tokenise {:?}  parse {:?}  force {:?}  \

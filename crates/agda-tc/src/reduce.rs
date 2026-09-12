@@ -776,6 +776,41 @@ struct Machine {
 /// runaway.  §6.1: budget overrun is an Agda error, not an OOM kill.
 const STEP_BUDGET: u64 = 20_000_000;
 
+/// How many bytes one `whnf` may allocate before it is declared a runaway.
+///
+/// [`STEP_BUDGET`] bounds the machine's *time*, and for a long time that was
+/// taken to bound its memory as well.  It does not.  The thunk and environment
+/// heaps below, and the scratch term tier the machine allocates into, all grow
+/// monotonically within a single `run` and are reclaimed only when it ends, at
+/// a measured ~85 bytes per step.  A twenty-million-step budget is therefore a
+/// *1.7 GiB* memory budget, and that is not a hypothetical:
+/// `test/Succeed/Issue4122.agda` is sixteen lines and peaked at **1690 MiB**
+/// against `agda`'s 113 MiB, `Succeed/Issue3050.agda` at 656 MiB against 113
+/// MiB, and those two were the largest peaks in the whole `Succeed` corpus —
+/// the next file down was 300 MiB and the median was 12.5 MiB.
+///
+/// PORTING.md §6.4 ("bound the peak, not just the total") and §6.5 ("fail
+/// gracefully rather than being OOM-killed") both ask for the budget to be on
+/// the resource that actually runs out, so here it is, in bytes.
+///
+/// # Choosing the number
+///
+/// 256 MiB, which is roughly 15x the most any case in either corpus was
+/// measured to need.  The measurement: with `STEP_BUDGET` temporarily cut 100x
+/// to 200_000 — which caps machine allocation at about 17 MB — a full
+/// `sweep-corpora.sh` produced **byte-identical** `.tsv` files for both the
+/// 1849 `Fail` and the 1994 `Succeed` cases, and `score.sh` was unchanged at
+/// 657/4375.  Nothing in 4375 test cases needs even 17 MB in one `whnf`.
+const HEAP_BUDGET_BYTES: u64 = 256 << 20;
+
+/// How often the heap budget is checked, as a power-of-two step mask.
+///
+/// The quantity bounded is monotone within a `run`, so sampling can only
+/// overshoot, and only by one interval's worth of allocation — about 350 kB at
+/// the measured rate, against a 256 MiB budget.  Checking every step would put
+/// an arena call in the machine's innermost loop for nothing.
+const HEAP_CHECK_MASK: u64 = 0xFFF;
+
 impl Machine {
     fn new() -> Machine {
         Machine {
@@ -785,6 +820,20 @@ impl Machine {
             env_subst: Vec::new(),
             steps: 0,
         }
+    }
+
+    /// The machine's own heaps, in bytes.  The other half of the budget in
+    /// [`HEAP_BUDGET_BYTES`]; the scratch term tier is the rest.
+    ///
+    /// `capacity`, not `len`: these are the bytes actually held from the
+    /// allocator, and a `Vec` that doubled is holding them whether or not it
+    /// has filled them.
+    fn heap_bytes(&self) -> u64 {
+        use std::mem::size_of;
+        (self.ctrl.capacity() * size_of::<Frame>()
+            + self.thunks.capacity() * size_of::<ThunkSlot>()
+            + self.envs.capacity() * size_of::<EnvNode>()
+            + self.env_subst.capacity() * size_of::<Option<SubstId>>()) as u64
     }
 
     /* -- the thunk heap ----------------------------------------------- */
@@ -937,6 +986,9 @@ impl Machine {
             env: NIL_ENV,
             spine: SmallVec::new(),
         };
+        // Where this machine's share of the scratch tier starts.  See
+        // [`HEAP_BUDGET_BYTES`].
+        let scratch_start = tc.st.terms.scratch_mark();
         loop {
             self.steps += 1;
             if self.steps > STEP_BUDGET {
@@ -945,6 +997,16 @@ impl Machine {
                     budget: STEP_BUDGET,
                     call: tc.env.call.clone(),
                 })));
+            }
+            if self.steps & HEAP_CHECK_MASK == 0 {
+                let bytes = self.heap_bytes() + tc.st.terms.scratch_bytes_since(scratch_start);
+                if bytes > HEAP_BUDGET_BYTES {
+                    return Err(TCErr::OutOfMemory(Box::new(BudgetErrorData {
+                        what: "reduction heap bytes",
+                        budget: HEAP_BUDGET_BYTES,
+                        call: tc.env.call.clone(),
+                    })));
+                }
             }
             // §6.1 item 3 and PORTING.md's "no unbounded recursion on
             // user-controlled depth": one `if` on an explicit stack is the
