@@ -801,7 +801,7 @@ fn inst_tel(
 /// `isDataOrRecordType`, restricted to `data`.
 ///
 /// Returns the data type's name, its parameters and its indices.
-fn is_data_type(
+pub(crate) fn is_data_type(
     tc: &mut Tc<'_>,
     a: Type,
 ) -> TCM<Option<(QNameId, Vec<TermId>, Vec<TermId>)>> {

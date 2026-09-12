@@ -1040,7 +1040,7 @@ fn unify_loop(tc: &mut Tc<'_>, st: &mut UState) -> TCM<UnifyResult> {
 /// | `skipIrrelevantStrategy` | not ported: falls through |
 /// | `basicUnifyStrategy` → `Solution` | [`solution_step`] |
 /// | `literalStrategy` | equal literals discharge the equation; a clash is `Stuck`, because `LitConflict` needs the literal's `BUILTIN` data type and that table is unported |
-/// | `dataStrategy` → `Injectivity` | same constructor both sides: decompose |
+/// | `dataStrategy` → `Injectivity` | same constructor both sides: decompose.  The decomposed equations carry types only at a *non-indexed* data type, where upstream's higher-dimensional unification is the identity — see [`con_arg_types`] |
 /// | `dataStrategy` → `Conflict` | different constructors of a `data` type: `NoUnify` |
 /// | `dataStrategy` → `Cycle` | not ported: falls through.  It is a *refutation*, so declining it only rejects more |
 /// | `etaExpandVarStrategy`, `etaExpandEquationStrategy`, `injectiveTypeConStrategy`, `injectivePragmaStrategy`, `simplifySizesStrategy` | not ported: fall through |
@@ -1162,11 +1162,31 @@ fn unify_step(tc: &mut Tc<'_>, var_tel: &Telescope, e: &Eqn) -> TCM<Step> {
 /// telescope is instantiated as it is read — at the *left-hand* arguments,
 /// which is the same reasoning [`init_equations`] documents.
 ///
-/// `None` means the types could not be worked out (the equation had no recorded
-/// type, the head is not a `data` or `record` application, the constructor's
-/// signature is not in yet, or the spine is longer than the telescope).  The
-/// caller then pushes untyped equations, which can be decomposed or refuted but
-/// never *solved* — the conservative direction.
+/// # Why only a non-indexed data type
+///
+/// Upstream's `Injectivity` does not simply decompose.  It first runs a
+/// *higher-dimensional* unification — `unifyIndices'` again, generalising the
+/// given indices `ixs` to the constructor's target indices `cixs` in the
+/// telescope `eqTel1 ++ ctel` — and only `unless withoutK` may it fall back to
+/// "ignore the higher-dimensional equations and simplify as in the non-indexed
+/// case".  Since [`WITHOUT_K`] is on, that fallback is not available, and the
+/// hdu is not ported.
+///
+/// When the data type has **no indices**, `cixs` is empty and the hdu is
+/// upstream's `([], []) -> Unifies (tel, idS, [])` — it succeeds immediately
+/// with the identity, and what is left is exactly this decomposition.  So the
+/// non-indexed case is upstream's behaviour verbatim, and the indexed case is
+/// refused.
+///
+/// This is not a small restriction in practice: the decompositions that matter
+/// are on the *index's own* type, not on the family.  `Vec A (suc n)` gives
+/// `suc n' =?= suc n` at `N`, and `N` has no indices.
+///
+/// `None` — the caller then pushes untyped equations, which can be decomposed
+/// but never *solved* or *refuted* — also covers the cases where the types
+/// could not be worked out at all: no recorded type, a head that is not a
+/// `data` application, a constructor whose signature is not in the signature
+/// yet, or a spine longer than the telescope.
 fn con_arg_types(
     tc: &mut Tc<'_>,
     ety: Option<Type>,
@@ -1176,6 +1196,11 @@ fn con_arg_types(
     let Some(ety) = ety else {
         return Ok(None);
     };
+    // The hdu gate: see above.
+    match crate::rules::lhs::is_data_type(tc, ety)? {
+        Some((_, _, ixs)) if ixs.is_empty() => {}
+        _ => return Ok(None),
+    }
     let Some((_, _, cty)) = crate::rules::lhs::fully_applied_con_type(tc, c, ety)? else {
         return Ok(None);
     };
