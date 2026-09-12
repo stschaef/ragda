@@ -95,6 +95,21 @@ use std::path::{Path, PathBuf};
 /// `~/agda/test` comes close.
 const MAX_DEPTH: usize = 64;
 
+/// The two failure reasons `crate::pipeline::unloadable_imports` turns into a
+/// **named Agda error** rather than into `unimplemented`.
+///
+/// Recorded verbatim in [`FileImports::failures`] — with no file name in front
+/// of them, unlike every other reason — because the match there is on the
+/// whole string.  Both are `Agda.Interaction.FindFile`'s, and both were
+/// measured as exit-0 `test/Fail` cases the moment `certifiable_decl`'s
+/// `D::Import` arm opened: `AmbiguousTopLevelModuleName` and `Issue6173` /
+/// `Issue7208` respectively.
+pub const AMBIGUOUS_MODULE: &str = "ambiguous top-level module name";
+/// See [`AMBIGUOUS_MODULE`].  `checkModuleName`: the file found for a module
+/// name does not declare that name.
+pub const MODULE_NAME_UNEXPECTED: &str =
+    "the top-level module it declares is not the one the import named";
+
 /// One module this resolver loaded, with the abstract syntax the type checker
 /// needs in order to give it a signature.
 ///
@@ -311,21 +326,44 @@ impl FileImports {
     }
 
     fn locate_parts(&self, parts: &[String]) -> Option<PathBuf> {
+        self.locate_all(parts).into_iter().next()
+    }
+
+    /// Every file `parts` could name **in the first root that has one**, in
+    /// [`crate::pipeline::SUPPORTED_EXTENSIONS`] order.
+    ///
+    /// `Agda.Interaction.FindFile.findFile'` collects the matches and
+    /// `AmbiguousTopLevelModuleName` is what it raises for more than one;
+    /// `~/agda/test/Fail/AmbiguousTopLevelModuleName` is `Imports/Ambiguous`
+    /// existing as both `.agda` and `.lagda`, and taking the first match made
+    /// it **exit 0** the moment the `D::Import` arm opened.
+    ///
+    /// Restricted to one root, where upstream searches the whole include path
+    /// at once.  That is the conservative half of the rule and it is the half
+    /// that is safe to have: a name that resolves in two *different* roots is
+    /// ambiguous upstream too, but reporting that here would turn every
+    /// corpus run with `-i lib/prim -i test -i test/Fail` into a hunt for
+    /// coincidences, and the direction of the mistake would be a wrong
+    /// *rejection* rather than a wrong accept.  Upstream's own tie-break
+    /// (`getIncludeDirs` order) is what the first-root rule preserves.
+    fn locate_all(&self, parts: &[String]) -> Vec<PathBuf> {
         for root in &self.roots {
             let mut stem = root.clone();
             for p in parts {
                 stem.push(p);
             }
-            for ext in crate::pipeline::SUPPORTED_EXTENSIONS {
+            let here: Vec<PathBuf> = crate::pipeline::SUPPORTED_EXTENSIONS
+                .iter()
                 // `SUPPORTED_EXTENSIONS` carries the leading dot, and
                 // `set_extension` does not want one.
-                let candidate = PathBuf::from(format!("{}{ext}", stem.display()));
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+                .map(|ext| PathBuf::from(format!("{}{ext}", stem.display())))
+                .filter(|c| c.is_file())
+                .collect();
+            if !here.is_empty() {
+                return here;
             }
         }
-        None
+        Vec::new()
     }
 
     /// Load `path` as module `x`, with `self` as the resolver for *its*
@@ -351,6 +389,27 @@ impl FileImports {
         });
         let m = module_parser(Lexer::new(src, &text, ParseFlags::DEFAULT))
             .map_err(|e| e.to_string())?;
+
+        // `Agda.Interaction.FindFile.checkModuleName`, for an import.
+        //
+        // Upstream the expected name comes from `findFile`, which is exactly
+        // what `x` is here, and a file that declares something else is
+        // `ModuleNameUnexpected`.  A file with **no header at all** declares
+        // `_` — `figure_out_top_level_module` invents an anonymous module —
+        // and that is a mismatch too, which is the whole of
+        // `~/agda/test/Fail/Issue6173` and `Fail/Issue7208`: an empty
+        // hierarchical module imported by name, `agda` says
+        // `[ModuleNameUnexpected] … the unnamed module … should probably be
+        // named Issue7208.A`, and this build exited **0** on both the moment
+        // the `D::Import` arm opened.
+        //
+        // A hard failure rather than a refusal, because there is a golden
+        // error name for it and `crate::pipeline::unloadable_imports` can
+        // render it: exit 42 with `ModuleNameUnexpected`, which is what the
+        // goldens record.
+        if m.name.to_string() != x.to_string() {
+            return Err(MODULE_NAME_UNEXPECTED.to_owned());
+        }
 
         // `setOptionsFromSourcePragmas`, and the rest of what `certifiable`
         // asks of a file.  Run **before** the scope check, because the scope
@@ -874,17 +933,34 @@ impl ImportResolver for FileImports {
             return Ok(None);
         }
 
-        let found = match self.find(x) {
-            Some(p) => p,
-            None => {
+        let parts: Vec<String> = x.qname_parts().iter().map(ToString::to_string).collect();
+        let candidates = self.locate_all(&parts);
+        let found = match candidates.len() {
+            0 => {
                 self.failures
                     .push((key.clone(), "no such file on the include path".to_owned()));
+                self.cache.insert(key, None);
+                return Ok(None);
+            }
+            1 => candidates[0].clone(),
+            // `findFile'`: more than one file for one module name is
+            // `AmbiguousTopLevelModuleName`, not a tie to be broken.
+            _ => {
+                self.failures.push((key.clone(), AMBIGUOUS_MODULE.to_owned()));
                 self.cache.insert(key, None);
                 return Ok(None);
             }
         };
         let loaded = match self.load(x, &found) {
             Ok(s) => Some(s),
+            // A reason `crate::pipeline::unloadable_imports` has an Agda error
+            // name for is recorded **verbatim**, because that is what it
+            // matches on; anything else keeps the file name in front of it,
+            // which is what a reader of a parse or scope failure needs.
+            Err(why) if why == MODULE_NAME_UNEXPECTED => {
+                self.failures.push((key.clone(), why));
+                None
+            }
             Err(why) => {
                 self.failures
                     .push((key.clone(), format!("{}: {why}", found.display())));

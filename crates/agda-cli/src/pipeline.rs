@@ -681,6 +681,25 @@ fn unloadable_imports(c: &Checked) -> Option<Outcome> {
             "CyclicModuleDependency",
             format!("Cyclic module dependency: {name}"),
         ))),
+        // The two `Agda.Interaction.FindFile` rules `crate::imports` records
+        // verbatim so that they can be named here; see the constants there.
+        crate::imports::AMBIGUOUS_MODULE => Some(Outcome::failed(Diagnostic::new(
+            at,
+            "AmbiguousTopLevelModuleName",
+            format!(
+                "Ambiguous module name. The module name {name} could refer to \
+                 any of the following files: (more than one extension on the \
+                 same include directory)"
+            ),
+        ))),
+        crate::imports::MODULE_NAME_UNEXPECTED => Some(Outcome::failed(Diagnostic::new(
+            at,
+            "ModuleNameUnexpected",
+            format!(
+                "The name of the top level module does not match the file \
+                 name. The module found for {name} declares a different name"
+            ),
+        ))),
         _ => Some(Outcome::unsupported(
             Stage::ScopeCheck,
             format!(
@@ -2709,7 +2728,65 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // the header is no longer refused wholesale.  A file with no imports
         // has an empty cone and is unaffected by any of this, which is why
         // opening the arm is monotone on `Succeed`.
-        D::Import(_) => Ok(()),
+        //
+        // # Three forms still refused, each pinned to the case that measured it
+        //
+        // Opening this arm exposes every gap in the scope checker that only
+        // bites a file with an import, because the refusal was masking all of
+        // them.  Eight `test/Fail` cases went to exit 0 in the first sweep
+        // after it opened; `crate::imports` catches three of them
+        // (`AmbiguousTopLevelModuleName`, `Issue6173`, `Issue7208` — see the
+        // constants there) and these are the other five.
+        //
+        //  * **`import M as N`.**  `~/agda/test/Fail/Issue481` is two `as`
+        //    clauses binding the same name and `agda` reports
+        //    `[ShadowedModule]`; this build binds the second over the first in
+        //    silence.
+        //  * **`open import M args`.**  The shorthand that imports *and*
+        //    applies a parameterised module.  `Fail/Issue481a` is the
+        //    application followed by `module PM = Common.Issue481ParametrizedModule`,
+        //    which is `[NoSuchModule]` upstream because applying the module
+        //    takes its *name* out of scope; this build leaves it there.
+        //  * **`import Agda.Primitive`, written out by the file.**  The
+        //    scope checker's own `importPrimitives` probe builds its
+        //    using-list from `optImportSorts`, `optProp` and `optTwoLevel`, so
+        //    the probe cannot bring in a sort the options disabled — an
+        //    explicit import can, and then nothing reports it.
+        //    `Fail/NeedOptionProp` (`--no-prop` and `A : Prop`),
+        //    `Fail/NeedOptionTwoLevel` (`--no-two-level` and `A : SSet`) and
+        //    `Fail/AmbiguousSet1b` (`[AmbiguousName]` between a local `Set₁`
+        //    and `Agda.Primitive`'s `Set`) are the three, and none of the
+        //    three errors is ported.  Note what this does **not** refuse: the
+        //    probe itself, which every file gets and which is where
+        //    `Agda.Primitive` is in most cones.
+        D::Import(i) => {
+            use agda_syntax::concrete::ImportAs;
+            match &i.as_or_args {
+                ImportAs::AsName(_) => {
+                    return no(
+                        "an `as` clause on an import (ShadowedModule is not \
+                         reported, so a duplicate one is silent)",
+                    )
+                }
+                ImportAs::RawOpenArgs(args) if !args.is_empty() => {
+                    return no(
+                        "`open import M args`, which applies a parameterised \
+                         module (the module's own name stays in scope here \
+                         where upstream takes it out, so a later reference to \
+                         it is not NoSuchModule)",
+                    )
+                }
+                ImportAs::RawOpenArgs(_) => {}
+            }
+            if i.name.to_string().starts_with("Agda.Primitive") {
+                return no(
+                    "an explicit import of Agda.Primitive (it can bring a sort \
+                     into scope that the options disabled, and NeedOptionProp, \
+                     NeedOptionTwoLevel and AmbiguousName are not ported)",
+                );
+            }
+            Ok(())
+        }
         // `module M′ = M args`, and its `open M args` shorthand.
         //
         // Grouping this with `D::Import` was never the right *reason* — a
