@@ -445,7 +445,16 @@ fn equal_fun_ty(tc: &mut Tc<'_>, cmp: Comparison, t1: TermId, t2: TermId) -> TCM
         b1,
         b2,
         |tc| crate::conversion::fail_conversion(tc, cmp, t1, t2, CompareAs::AsTypes),
-        |tc| crate::conversion::compare_type(tc, cmp, b1.body, b2.body),
+        // `compareType cmp (absBody b1) (absBody b2)` (`Conversion.hs`,
+        // `equalFun`).  `absBody`, not `unAbs`: `compare_dom` runs this
+        // continuation *inside* the binder, and a `NoAbs` body still lives
+        // outside it.  See [`crate::conversion::open_abs_type`] for the bug
+        // this caused.
+        |tc| {
+            let c1 = crate::conversion::open_abs_type(tc, b1);
+            let c2 = crate::conversion::open_abs_type(tc, b2);
+            crate::conversion::compare_type(tc, cmp, c1, c2)
+        },
     )
 }
 
