@@ -50,7 +50,7 @@ use crate::monad::Tc;
 use crate::substitute::{apply_subst_term, cons_s, lift_s, raise_s};
 use crate::syntax_internal::{
     Clause, ClauseRecursive, ConHeadId, DeBruijnPattern, Elim, LitId, Pattern, QNameId, TermId,
-    Tier,
+    Tier, Type,
 };
 use agda_syntax::common::{Arg, ConOrigin, NamedArg};
 use agda_utils::Symbol;
@@ -570,16 +570,65 @@ pub struct Cl {
     pub body: Option<TermId>,
 }
 
-/// `compileClauses'` without the split tree.
+/// `compileClauses mt cs`.
+///
+/// `mt` is upstream's `Maybe (QName, Type)`: `Some` for a real function
+/// definition, whose clauses have to be **coverage-checked** before they are
+/// compiled, and `None` for the callers that only want a case tree out of a
+/// clause list (`reduce`'s tests, `monad::builtin`'s).  Upstream's
+/// `compileClauses` makes exactly the same distinction and for the same
+/// reason.
+///
+/// # The coverage verdict
+///
+/// [`crate::coverage::coverage_check`] returns a three-way
+/// [`Coverage`](crate::coverage::Coverage), and only one of the three
+/// licenses acceptance.  The ladder here is the one
+/// [`rules::decl::check_positivity`](crate::rules::decl) uses for positivity,
+/// constructor for constructor:
+///
+/// * [`Coverage::Covered`](crate::coverage::Coverage::Covered) — proceed.
+/// * [`Coverage::Incomplete`](crate::coverage::Coverage::Incomplete) — the
+///   clauses genuinely leave a case out.  Upstream's `CoverageIssue` is a
+///   `Warning`, but it is in `errorWarnings`, so `agda` exits 42 and the
+///   golden carries `error: [CoverageIssue]`; `agda-tc` has no fatal-warning
+///   channel, so it is raised as [`TypeError::CoverageIssue`] — same verdict,
+///   same tag.
+/// * [`Coverage::CannotDecide`](crate::coverage::Coverage::CannotDecide) —
+///   the analysis did not finish.  [`TCErr::NotImplemented`], exit 86.
+///   **Never** a pass: "we could not check it" is not "it is fine".
+///
+/// The verdict is read through
+/// [`CoverResult::verdict`](crate::coverage::CoverResult::verdict) — which is
+/// what `coverage_check` returns — and never by inspecting `missing()`
+/// directly.  `CoverResult::give_up` deliberately writes to *both* private
+/// lists so that even a caller who did inspect `missing()` would be told "not
+/// complete"; this one does not have to rely on that.
+///
+/// # Deviation from the Haskell original: no `compileWithSplitTree`
 ///
 /// Upstream drives the compilation from the coverage checker's `SplitTree`
 /// when it has one and falls back to left-to-right `nextSplit` when it does
-/// not.  The coverage checker is Wave 3, so only the fallback exists here; the
-/// entry point takes the same shape so that adding the split-tree path later
-/// does not change any caller.
+/// not.  The split tree is *not* threaded through here: it is an ordering
+/// hint, the fallback `nextSplit` path is upstream's own code for the
+/// `Nothing` case, and building a tree-driven compiler wrong would
+/// *miscompile* (a wrong case tree is a wrong reduction) rather than
+/// misreport.  The coverage verdict — which is the soundness-relevant half —
+/// is consumed; the tree is dropped with the [`CoverResult`] and
+/// `funSplitTree` stays `None`, as it already did.
+///
+/// [`CoverResult`]: crate::coverage::CoverResult
+/// [`TypeError::CoverageIssue`]: crate::monad::base::TypeError::CoverageIssue
 ///
 /// The result is *not* stored; see [`compile_definition`].
-pub fn compile_clauses(tc: &mut Tc<'_>, clauses: &[Clause]) -> TCM<CompiledClauses> {
+pub fn compile_clauses(
+    tc: &mut Tc<'_>,
+    mt: Option<(QNameId, Type)>,
+    clauses: &[Clause],
+) -> TCM<CompiledClauses> {
+    if let Some((f, t)) = mt {
+        coverage_verdict(tc, f, t, clauses)?;
+    }
     let mut cls = Vec::with_capacity(clauses.len());
     for c in clauses {
         cls.push(Cl {
@@ -594,17 +643,119 @@ pub fn compile_clauses(tc: &mut Tc<'_>, clauses: &[Clause]) -> TCM<CompiledClaus
     compile(tc, &cls, 0)
 }
 
+/// Run the coverage check and turn its verdict into a `TCM<()>`.
+///
+/// Split out of [`compile_clauses`] so that the three-armed ladder is one
+/// readable block and so that the `Ok(())` arm is reachable from exactly one
+/// `match` arm.
+fn coverage_verdict(tc: &mut Tc<'_>, f: QNameId, t: Type, clauses: &[Clause]) -> TCM<()> {
+    match crate::coverage::coverage_check(tc, f, t, clauses)? {
+        crate::coverage::Coverage::Covered(_) => Ok(()),
+        crate::coverage::Coverage::Incomplete(_) => crate::rules::type_error(
+            tc,
+            crate::monad::base::TypeError::CoverageIssue(f),
+        ),
+        crate::coverage::Coverage::CannotDecide(_) => Err(TCErr::NotImplemented(
+            "the coverage checker met a definition it cannot analyse \
+             (TypeChecking/Coverage.hs); see the Incompleteness list",
+        )),
+    }
+}
+
+/// Report `CoverageIssue` if — and only if — the clauses are *known* to leave
+/// a case out. Any other answer, including an error, is `Ok(())`.
+///
+/// # Why this exists: upstream reports coverage before termination
+///
+/// Upstream's order is per-definition coverage (`checkFunDef'` →
+/// `compileClauses` → `coverageCheck`) and *then*, once the whole mutual
+/// block is done, `mutualChecks` → `checkTermination_`.  So for a recursive
+/// function that is also non-covering, `agda` reports `[CoverageIssue]`.
+///
+/// This port has no `Termination/TermCheck.hs`; `rules/def.rs` stands in for
+/// it with `calls_an_incomplete_function`, which has to run *before* the
+/// definition reaches the signature and therefore before
+/// [`compile_definition`].  Left alone, that inverts upstream's order and a
+/// recursive non-covering definition is refused with exit 86 for the check
+/// that did not run instead of exit 42 for the one that did.
+///
+/// So `rules/def.rs` calls this on the path where it has already decided to
+/// refuse, to give the check that *did* run the first word.  Three properties
+/// make it safe:
+///
+/// * it is only reachable when the caller is about to return an error anyway,
+///   so it can only change *which* rejection is reported, never whether there
+///   is one;
+/// * [`crate::coverage::coverage_check`] does not touch the signature and
+///   does not use `f` — it is a function of the type and the clauses — so
+///   running it on a definition that is not in the signature is exactly as
+///   meaningful as running it on one that is;
+/// * every answer other than `Incomplete` — `Covered`, `CannotDecide`, or a
+///   `TCErr` raised inside the checker — falls through to the caller's own
+///   refusal.  A checker that could not finish never gets to name the
+///   verdict.
+pub(crate) fn report_incomplete_coverage(
+    tc: &mut Tc<'_>,
+    f: QNameId,
+    t: Type,
+    clauses: &[Clause],
+) -> TCM<()> {
+    match crate::coverage::coverage_check(tc, f, t, clauses) {
+        Ok(crate::coverage::Coverage::Incomplete(_)) => {
+            crate::rules::type_error(tc, crate::monad::base::TypeError::CoverageIssue(f))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Which of upstream's two `compileClauses` call shapes this is.
+///
+/// The distinction is upstream's `Maybe (QName, Type)`, hoisted to a name
+/// because a bare `bool` at the call site says nothing and a caller that gets
+/// it wrong skips a soundness check.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CoverageCheck {
+    /// `compileClauses (Just (name, t)) cs` — `Rules/Def.hs`'s
+    /// `checkFunDef'`, i.e. a function the *user* defined by clauses.  Its
+    /// exhaustiveness is a real question, so [`crate::coverage`] answers it.
+    Run,
+    /// `compileClauses Nothing cs` — a clause list that was not written by a
+    /// user and whose covering-ness is therefore not this pass's business:
+    /// `Primitive.hs`'s built-in clauses, and the hand-built fixtures in
+    /// `reduce`'s and `monad::builtin`'s tests, which exercise the *reducer*
+    /// over signatures with dummy types that no coverage checker could read.
+    ///
+    /// Never reachable from source: [`crate::rules::def`] passes
+    /// [`CoverageCheck::Run`].
+    Skip,
+}
+
 /// Compile a function's clauses and install the tree in the signature.
 ///
 /// Journals the `funCompiled` write through
 /// [`TCState::patch_defn`](crate::monad::state::TCState::patch_defn), so a
 /// rolled-back mutual block does not leave a definition pointing at a tree
 /// compiled from clauses that no longer exist.
-pub fn compile_definition(tc: &mut Tc<'_>, d: DefId) -> TCM<Option<CCId>> {
-    let clauses: Vec<Clause> = match tc.st.definition(d) {
+///
+/// `cov` says whether the coverage check runs; see [`CoverageCheck`].  A
+/// `Defn::Primitive` never coverage-checks whatever `cov` says, because
+/// upstream does not route `Primitive.hs`'s generated clauses through
+/// `compileClauses`' coverage half either.
+pub fn compile_definition(
+    tc: &mut Tc<'_>,
+    d: DefId,
+    cov: CoverageCheck,
+) -> TCM<Option<CCId>> {
+    let (clauses, mt): (Vec<Clause>, Option<(QNameId, Type)>) = match tc.st.definition(d) {
         Some(def) => match &def.the_def {
-            Defn::Function(fd) => fd.clauses.to_vec(),
-            Defn::Primitive(pd) => pd.clauses.to_vec(),
+            Defn::Function(fd) => (
+                fd.clauses.to_vec(),
+                match cov {
+                    CoverageCheck::Run => Some((def.name, def.ty.get())),
+                    CoverageCheck::Skip => None,
+                },
+            ),
+            Defn::Primitive(pd) => (pd.clauses.to_vec(), None),
             _ => return Ok(None),
         },
         None => return Ok(None),
@@ -612,7 +763,7 @@ pub fn compile_definition(tc: &mut Tc<'_>, d: DefId) -> TCM<Option<CCId>> {
     if clauses.is_empty() {
         return Ok(None);
     }
-    let cc = compile_clauses(tc, &clauses)?;
+    let cc = compile_clauses(tc, mt, &clauses)?;
     let id = tc.st.add_cc(cc);
     tc.st.patch_defn(d, DefnPatch::FunCompiled(Some(id)));
     Ok(Some(id))
@@ -1128,7 +1279,7 @@ mod tests {
             // `f x true = b`: argument 0 is a variable, so the split is at 1.
             let cs = vec![clause(vec![pv("x"), pc(t)], Some(body))];
             let mut tc = Tc::new(&mut st);
-            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
             match tree {
                 CompiledClauses::Case(arg, _) => assert_eq!(arg.thing, 1),
                 other => panic!("expected a Case at argument 1, got {other:?}"),
@@ -1142,7 +1293,7 @@ mod tests {
             let body = st.terms.var(Tier::Persistent, 0, &[]);
             let cs = vec![clause(vec![pv("x"), pv("y")], Some(body))];
             let mut tc = Tc::new(&mut st);
-            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
             match tree {
                 CompiledClauses::Done(d) => {
                     assert_eq!(d.bound_vars.len(), 2);
@@ -1164,7 +1315,7 @@ mod tests {
             let body = st.terms.var(Tier::Persistent, 0, &[]);
             let cs = vec![clause(vec![pv("x")], Some(body)), clause(vec![pc(t)], Some(body))];
             let mut tc = Tc::new(&mut st);
-            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
             assert!(matches!(tree, CompiledClauses::Done(_)));
         }
 
@@ -1189,7 +1340,7 @@ mod tests {
                 clause(vec![pc(fl)], Some(body)),
             ];
             let mut tc = Tc::new(&mut st);
-            let tree = compile_clauses(&mut tc, &cs).expect("compile");
+            let tree = compile_clauses(&mut tc, None, &cs).expect("compile");
             match tree {
                 CompiledClauses::Case(_, bs) => {
                     assert_eq!(bs.con_branches.len(), 2, "one branch per constructor");
@@ -1208,7 +1359,7 @@ mod tests {
         fn no_clauses_compiles_to_fail() {
             let mut st = TCState::new();
             let mut tc = Tc::new(&mut st);
-            let tree = compile_clauses(&mut tc, &[]).expect("compile");
+            let tree = compile_clauses(&mut tc, None, &[]).expect("compile");
             assert!(matches!(tree, CompiledClauses::Fail(_)));
         }
 
