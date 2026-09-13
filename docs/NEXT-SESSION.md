@@ -12,12 +12,12 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2620 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## RESUME HERE — state at 2026-09-12, tip `4ece631`
+## RESUME HERE — state at 2026-09-12, tip `0bc3219`
 
 ```
-  Agda  scope   824 / 4375   (18.8%)
-  Mikan scope   810 / 4017   (20.2%)
-  workspace tests            2620 passing, 0 failing
+  Agda  scope   862 / 4375   (19.7%)
+  Mikan scope   848 / 4017   (21.1%)
+  workspace tests            2635 passing, 0 failing
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
                              AGDA_UNEXPECTED_SUCCESS). Verified.
@@ -77,7 +77,7 @@ caused repeated wrong claims today.
 
 ## ragda type-checks Agda programs
 
-As of 2026-09-12, `Succeed` is **135 / 2002**. The binary, end to end, on
+As of 2026-09-12, `Succeed` is **207 / 2002**. The binary, end to end, on
 Agda's own test suite. That row was structurally zero for the whole project
 and the two reasons are both genuinely resolved, not worked around:
 
@@ -90,12 +90,12 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed        189 / 2002   (160 have a .warn golden; 7 matched it)
-  Fail           628 / 1850   (776 rejected, 148 with the wrong error)
-  interaction      7 /  523
-  TOTAL          824 / 4375   (18.8%)
+  Succeed        207 / 2002   (160 have a .warn golden; 7 matched it)
+  Fail           647 / 1850   (810 rejected, 163 with the wrong error)
+  interaction      8 /  523
+  TOTAL          862 / 4375   (19.7%)
 
-  Mikan scope    810 / 4017   (20.2%)  -- see "Scoped to Mikan" below
+  Mikan scope    848 / 4017   (21.1%)  -- see "Scoped to Mikan" below
 ```
 
 **Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
