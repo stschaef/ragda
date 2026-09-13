@@ -137,8 +137,11 @@ pub struct Imported {
     /// `verdict_in_cone`, which is the only reader that can revoke a
     /// certificate.
     ///
-    /// The other reader is `crate::pipeline::certifiable`, which turns a
-    /// `Some` into the `unimplemented` line a sweep sees.
+    /// One reader, and deliberately one: `crate::typecheck::verdict_in_cone`,
+    /// which is the only thing that can revoke a `Verdict::Checked`.  A second
+    /// test in `crate::pipeline::certifiable` was written and taken out — it
+    /// could not fire, because a cone with a refusal in it never produces the
+    /// `Verdict::Checked` whose arm calls that function.
     pub refusal: Option<String>,
     /// The options **this** module's declarations must be checked under.
     ///

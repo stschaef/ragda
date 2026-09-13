@@ -2263,7 +2263,7 @@ mod tests {
 /// would silently certify the new one until someone remembered; the `match`
 /// below has no wildcard arm, so the same event is a compile error.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
-fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> Result<(), String> {
+fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> Result<(), String> {
     // ---- flags nothing acted on --------------------------------------------
     //
     // `gate` already stops a flag recorded as unhonoured at or before
@@ -2318,24 +2318,18 @@ fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, c: &Checked) -> R
 
     // ---- imports -----------------------------------------------------------
     //
-    // The cone's own front-end certificates.  `crate::imports::load` runs
-    // [`front_end_certifiable`] over every module it loads, under that
-    // module's own `{-# OPTIONS #-}`, and records the refusal on
-    // [`crate::imports::Imported::refusal`].  This is a *second* reader of the
-    // same field — `crate::typecheck::verdict_in_cone` revokes the certificate
-    // for it, which is the load-bearing one — and it is here so that the
-    // `unimplemented` line a sweep sees names the imported module and its
-    // reason rather than the generic cone note.
+    // **Not here.**  `crate::imports::load` runs [`front_end_certifiable`]
+    // over every module it loads, under that module's own `{-# OPTIONS #-}`,
+    // and records the refusal on `crate::imports::Imported::refusal` — and
+    // `crate::typecheck::verdict_in_cone` revokes the certificate for it,
+    // *before* this function is ever called.  A second test on `c.imported`
+    // here was written and taken out: it could not fire, because a cone with a
+    // refusal in it never produces the `Verdict::Checked` whose arm calls
+    // this, and a gate that cannot fire is a gate nobody maintains.
     //
-    // The `D::Import` arm of `certifiable_decl` is what used to refuse this
-    // outright; see there for what discharged it.
-    if let Some(m) = c.imported.iter().find(|m| m.refusal.is_some()) {
-        return Err(format!(
-            "the imported module {} cannot be certified by this build: {}",
-            m.name,
-            m.refusal.as_deref().unwrap_or("?")
-        ));
-    }
+    // The `D::Import` arm of [`certifiable_decl`] is what used to refuse an
+    // import outright; see there for what discharged it and for the three
+    // forms it still refuses.
 
     front_end_certifiable(file, m)
 }
