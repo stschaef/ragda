@@ -405,7 +405,15 @@ pub fn run(inv: &Invocation) -> Outcome {
     // *after* the parse (it takes a parser to find it) and *before* anything
     // that could be affected by it.  See `crate::pragma` for why this had to
     // exist and what it is that the two option tables each decide.
-    let (inv, tc_options) = match file_options(inv, &module) {
+    //
+    // `cmdline` is what `inv` was *before* this file's own pragmas were folded
+    // into it, and it is kept because an imported module's options are seeded
+    // from the command line and not from the importing file — see
+    // `crate::imports::Certifying`.  `importer_options` is the other side of
+    // `checkOptionsCompatible`: this file's own record, which nothing else
+    // keeps past this point.
+    let cmdline: &Invocation = inv;
+    let (inv, tc_options, importer_options) = match file_options(inv, &module) {
         Ok(i) => i,
         Err(o) => return o,
     };
@@ -436,7 +444,7 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::ScopeCheck) {
         return o;
     }
-    let checked = match scope_check(inv, abs.as_path(), &module) {
+    let checked = match scope_check(inv, cmdline, importer_options, abs.as_path(), &module) {
         Ok(c) => c,
         Err(Scoped::Rendered(text)) => {
             return Outcome::Failed {
@@ -594,6 +602,21 @@ pub type TcOptions = agda_tc::monad::PragmaOptions;
 #[cfg(not(feature = "typecheck"))]
 pub type TcOptions = ();
 
+/// `checkOptionsCompatible`'s `current`: the importing module's own
+/// `PragmaOptions`, as `crate::imports` compares an imported module's against.
+///
+/// A type alias for the same reason [`TcOptions`] is one, and it lives here
+/// rather than in `crate::imports` because [`file_options`] produces it and
+/// `crate::imports` is behind the `scope` feature while this module is not.
+/// Without `pragma-options` there is no `agda-driver` record to compare and
+/// `crate::imports::options_compatible` is trivially true — which costs
+/// nothing, because without it no module is certifiable at all.
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+pub type ImporterOptions = agda_driver::interaction::options::PragmaOptions;
+/// See the other arm.
+#[cfg(not(all(feature = "pragma-options", feature = "typecheck")))]
+pub type ImporterOptions = ();
+
 /// An `import` whose module could not be loaded, turned into the verdict it
 /// deserves.
 ///
@@ -657,6 +680,25 @@ fn unloadable_imports(c: &Checked) -> Option<Outcome> {
             at,
             "CyclicModuleDependency",
             format!("Cyclic module dependency: {name}"),
+        ))),
+        // The two `Agda.Interaction.FindFile` rules `crate::imports` records
+        // verbatim so that they can be named here; see the constants there.
+        crate::imports::AMBIGUOUS_MODULE => Some(Outcome::failed(Diagnostic::new(
+            at,
+            "AmbiguousTopLevelModuleName",
+            format!(
+                "Ambiguous module name. The module name {name} could refer to \
+                 any of the following files: (more than one extension on the \
+                 same include directory)"
+            ),
+        ))),
+        crate::imports::MODULE_NAME_UNEXPECTED => Some(Outcome::failed(Diagnostic::new(
+            at,
+            "ModuleNameUnexpected",
+            format!(
+                "The name of the top level module does not match the file \
+                 name. The module found for {name} declares a different name"
+            ),
         ))),
         _ => Some(Outcome::unsupported(
             Stage::ScopeCheck,
@@ -911,7 +953,7 @@ fn typecheck(
 fn file_options(
     inv: &Invocation,
     m: &ParsedModule,
-) -> Result<(Invocation, TcOptions), Outcome> {
+) -> Result<(Invocation, TcOptions, ImporterOptions), Outcome> {
     // Agda ignores an `OPTIONS` pragma that is not before the top-level
     // module, with a benign `UselessPragma` warning
     // (`test/Succeed/Issue1076.agda`).  So do we — but a `--safe` that nothing
@@ -936,8 +978,14 @@ fn file_options(
     // a command line with no pragma behind it, and `crate::pragma::read` folds
     // both into one record.
     let tc = tc_options(&opts);
+    // `checkOptionsCompatible`'s `current`: the whole record, after the
+    // command line and then this file's own pragmas, which is exactly what
+    // upstream compares an imported interface's `iOptionsUsed` against.  Taken
+    // even when the file has no pragma of its own, because the command line
+    // alone can set an infective option.
+    let importer = importer_options(&opts);
     if opts.count == 0 {
-        return Ok((inv.clone(), tc));
+        return Ok((inv.clone(), tc, importer));
     }
     let mut inv = inv.clone();
     inv.agda.pragma_options.safe = opts.safe;
@@ -950,7 +998,7 @@ fn file_options(
         .extend(opts.warning_words);
     inv.ragda.unhonoured.extend(opts.unhonoured);
     inv.ragda.dropped_pragma_words.extend(opts.dropped);
-    Ok((inv, tc))
+    Ok((inv, tc, importer))
 }
 
 #[cfg(all(feature = "parser", feature = "pragma-options", feature = "typecheck"))]
@@ -961,12 +1009,24 @@ fn tc_options(o: &crate::pragma::FileOptions) -> TcOptions {
 #[cfg(all(feature = "parser", feature = "pragma-options", not(feature = "typecheck")))]
 fn tc_options(_o: &crate::pragma::FileOptions) -> TcOptions {}
 
+/// This file's own `PragmaOptions`, for `crate::imports::options_compatible`.
+///
+/// Two bodies for the same reason `tc_options` has two: without `typecheck`
+/// there is no certificate and `ImporterOptions` is `()`.
+#[cfg(all(feature = "parser", feature = "pragma-options", feature = "typecheck"))]
+fn importer_options(o: &crate::pragma::FileOptions) -> ImporterOptions {
+    o.pragma_options.clone()
+}
+
+#[cfg(all(feature = "parser", feature = "pragma-options", not(feature = "typecheck")))]
+fn importer_options(_o: &crate::pragma::FileOptions) -> ImporterOptions {}
+
 #[cfg(not(all(feature = "parser", feature = "pragma-options")))]
 fn file_options(
     inv: &Invocation,
     _m: &ParsedModule,
-) -> Result<(Invocation, TcOptions), Outcome> {
-    Ok((inv.clone(), TcOptions::default()))
+) -> Result<(Invocation, TcOptions, ImporterOptions), Outcome> {
+    Ok((inv.clone(), TcOptions::default(), Default::default()))
 }
 
 // The details name the module a reader should go and look at, and how to get
@@ -1144,7 +1204,7 @@ pub enum NoChecked {}
 /// are builtin modules that are *not* exempted, which is exactly the answer
 /// `false` gives.
 #[cfg(feature = "scope")]
-fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bool {
+pub(crate) fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bool {
     /// `primitiveModules ∪ (agdaBuiltin <$> ...)`, i.e.
     /// `builtinModulesWithSafePostulates` (`Interaction/Library.hs:174`),
     /// spelled with `/` because that is what the comparison below builds.
@@ -1212,13 +1272,25 @@ fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bool {
 #[cfg(feature = "scope")]
 fn scope_check(
     inv: &Invocation,
+    cmdline: &Invocation,
+    importer_options: ImporterOptions,
     input: &std::path::Path,
     m: &ParsedModule,
 ) -> Result<Checked, Scoped> {
     use agda_syntax::scope::monad::{ScopeError, ScopeM};
     use agda_syntax::translation::concrete_to_abstract::scope_check_module;
 
-    let mut imports = crate::imports::FileImports::new(&inv.agda.include_paths, input, &m.name);
+    // `certifying`, not `new`: the resolver has to be able to read each module
+    // it loads under that module's own `{-# OPTIONS #-}` and to compare them
+    // with this file's.  `cmdline` rather than `inv` is load-bearing — see
+    // `crate::imports::Certifying`.
+    let mut imports = crate::imports::FileImports::certifying(
+        &inv.agda.include_paths,
+        input,
+        &m.name,
+        cmdline,
+        importer_options,
+    );
     let mut sm = ScopeM::new(&mut imports);
     // `optSafe`, from the command line or from this file's own
     // `{-# OPTIONS --safe #-}`.  This is what makes the nicifier raise
@@ -1499,6 +1571,8 @@ fn scope_error_name(e: &agda_syntax::scope::monad::ScopeError) -> &'static str {
 #[cfg(not(feature = "scope"))]
 fn scope_check(
     _inv: &Invocation,
+    _cmdline: &Invocation,
+    _importer_options: ImporterOptions,
     _input: &std::path::Path,
     _m: &ParsedModule,
 ) -> Result<NoChecked, Scoped> {
@@ -1959,6 +2033,8 @@ mod tests {
         let i = inv(&["-i/nonexistent-ragda-scope-fixture"]);
         scope_check(
             &i,
+            &i,
+            Default::default(),
             std::path::Path::new("/nonexistent-ragda-scope-fixture/F.agda"),
             &m,
         )
@@ -2188,55 +2264,6 @@ mod tests {
 /// below has no wildcard arm, so the same event is a compile error.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
 fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> Result<(), String> {
-    // ---- the module name ---------------------------------------------------
-    //
-    // `Agda.Interaction.FindFile.checkModuleName`, which is not ported.  A
-    // file whose name is not a legal module name, or whose module header names
-    // something else, is `[ModuleNameDoesntMatchFileName]` or
-    // `[ModuleNameUnexpected]` upstream -- and when the header is missing
-    // altogether the parser *invents* `_`, so there is nothing downstream that
-    // could notice.  `Fail/_.agda`, `Fail/_ __ _.agda`, `Fail/Issue.1947.agda`,
-    // `Fail/Issue3257.tex.agda` and `Fail/ModuleNameDoesntMatchFileName.agda`
-    // are the five cases, and they are exactly the two halves of the rule.
-    let stem = file
-        .rsplit('/')
-        .next()
-        .unwrap_or(file)
-        .split('.')
-        .next()
-        .unwrap_or("");
-    let base = file.rsplit('/').next().unwrap_or(file);
-    // Everything after the first dot has to be an extension, or the *file
-    // name* is not a module name however the header reads.
-    let all_ext_dots = base
-        .strip_prefix(stem)
-        .is_some_and(|rest| matches!(rest, ".agda" | ".lagda") || rest.starts_with(".lagda."));
-    if !all_ext_dots || !is_module_component(stem) {
-        return Err(format!(
-            "the file name {base} is not a module name, which \
-             Agda.Interaction.FindFile.checkModuleName rejects and this build \
-             does not check"
-        ));
-    }
-    // `Module::name` is the *declared* name, and `_` exactly when the parser
-    // inserted a top-level module because the file had no header.  In that
-    // case `agda` derives the name from the file, which the test above has
-    // just validated, and there is nothing left to compare — which is why
-    // this is `!= "_"` and not an unconditional check.  Reading `m.name`
-    // unconditionally was a real bug in the first draft: it refused 28 of the
-    // 41 `Succeed` cases the arm had just started passing, every one of them
-    // a perfectly ordinary headerless file.
-    let declared = m.name.to_string();
-    if declared != "_" {
-        let last = declared.rsplit('.').next().unwrap_or(&declared);
-        if last != stem {
-            return Err(format!(
-                "the top-level module is {declared} but the file is {base}; \
-                 Agda.Interaction.FindFile.checkModuleName is not ported"
-            ));
-        }
-    }
-
     // ---- flags nothing acted on --------------------------------------------
     //
     // `gate` already stops a flag recorded as unhonoured at or before
@@ -2291,26 +2318,84 @@ fn certifiable(inv: &Invocation, file: &str, m: &ParsedModule, _c: &Checked) -> 
 
     // ---- imports -----------------------------------------------------------
     //
-    // The big one, and the reason this function is not merely tidy.
-    // `crate::imports` resolves an `import` far enough to *scope*-check it and
-    // stops there: the imported module's declarations are never handed to
-    // `agda_tc`.  So a module that imports a non-terminating function, a
-    // wrongly-named module or a module with open interaction points inherits
-    // none of those verdicts, and `Fail/Issue1251`, `Fail/Issue623`,
-    // `Fail/Issue2092`, `Fail/Issue1296` and sixteen more exited 0 on exactly
-    // that.  An `import` is refused here until the loader type-checks what it
-    // loads.
+    // **Not here.**  `crate::imports::load` runs [`front_end_certifiable`]
+    // over every module it loads, under that module's own `{-# OPTIONS #-}`,
+    // and records the refusal on `crate::imports::Imported::refusal` — and
+    // `crate::typecheck::verdict_in_cone` revokes the certificate for it,
+    // *before* this function is ever called.  A second test on `c.imported`
+    // here was written and taken out: it could not fire, because a cone with a
+    // refusal in it never produces the `Verdict::Checked` whose arm calls
+    // this, and a gate that cannot fire is a gate nobody maintains.
     //
-    // The *resolved* imports are the dangerous half, precisely because nothing
-    // else objects to them: `unloadable_imports` has already turned an import
-    // that failed to load into a verdict.  They are refused by
-    // `certifiable_decl`'s `D::Import` arm rather than by a test on
-    // `c.unresolved_imports` here — testing that was a bug in the first draft,
-    // because `importPrimitives` probes for `Agda.Primitive` on *every* file
-    // and a build with no reference checkout on the include path therefore has
-    // a permanently non-empty `import_failures`.  `unloadable_imports`
-    // exempts exactly that probe; duplicating the exemption here would be a
-    // second copy of a rule with one correct home.
+    // The `D::Import` arm of [`certifiable_decl`] is what used to refuse an
+    // import outright; see there for what discharged it and for the three
+    // forms it still refuses.
+
+    front_end_certifiable(file, m)
+}
+
+/// The half of [`certifiable`] that is a function of one parsed file alone:
+/// its name, its header and its declarations.
+///
+/// Split out because it has a second caller. `crate::imports::load` runs it
+/// over **every module it loads**, which is what makes an `import` certifiable
+/// at all: `certifiable` itself is about an [`Invocation`], and an imported
+/// module has none of its own — what it has is its own `{-# OPTIONS #-}`,
+/// which `crate::imports` reads and turns into the same two checks
+/// `certifiable` makes above (`dropped`, `unhonoured`) before calling this.
+///
+/// Nothing here reads the command line, and that is the property that makes
+/// the split correct rather than convenient.
+#[cfg(all(feature = "scope", feature = "typecheck"))]
+pub(crate) fn front_end_certifiable(file: &str, m: &ParsedModule) -> Result<(), String> {
+    // ---- the module name ---------------------------------------------------
+    //
+    // `Agda.Interaction.FindFile.checkModuleName`, which is not ported.  A
+    // file whose name is not a legal module name, or whose module header names
+    // something else, is `[ModuleNameDoesntMatchFileName]` or
+    // `[ModuleNameUnexpected]` upstream -- and when the header is missing
+    // altogether the parser *invents* `_`, so there is nothing downstream that
+    // could notice.  `Fail/_.agda`, `Fail/_ __ _.agda`, `Fail/Issue.1947.agda`,
+    // `Fail/Issue3257.tex.agda` and `Fail/ModuleNameDoesntMatchFileName.agda`
+    // are the five cases, and they are exactly the two halves of the rule.
+    let stem = file
+        .rsplit('/')
+        .next()
+        .unwrap_or(file)
+        .split('.')
+        .next()
+        .unwrap_or("");
+    let base = file.rsplit('/').next().unwrap_or(file);
+    // Everything after the first dot has to be an extension, or the *file
+    // name* is not a module name however the header reads.
+    let all_ext_dots = base
+        .strip_prefix(stem)
+        .is_some_and(|rest| matches!(rest, ".agda" | ".lagda") || rest.starts_with(".lagda."));
+    if !all_ext_dots || !is_module_component(stem) {
+        return Err(format!(
+            "the file name {base} is not a module name, which \
+             Agda.Interaction.FindFile.checkModuleName rejects and this build \
+             does not check"
+        ));
+    }
+    // `Module::name` is the *declared* name, and `_` exactly when the parser
+    // inserted a top-level module because the file had no header.  In that
+    // case `agda` derives the name from the file, which the test above has
+    // just validated, and there is nothing left to compare — which is why
+    // this is `!= "_"` and not an unconditional check.  Reading `m.name`
+    // unconditionally was a real bug in the first draft: it refused 28 of the
+    // 41 `Succeed` cases the arm had just started passing, every one of them
+    // a perfectly ordinary headerless file.
+    let declared = m.name.to_string();
+    if declared != "_" {
+        let last = declared.rsplit('.').next().unwrap_or(&declared);
+        if last != stem {
+            return Err(format!(
+                "the top-level module is {declared} but the file is {base}; \
+                 Agda.Interaction.FindFile.checkModuleName is not ported"
+            ));
+        }
+    }
 
     // ---- declarations before the top-level module ---------------------------
     if declaration_precedes_top_level_module(m.decls.as_ref()) {
@@ -2577,132 +2662,132 @@ fn certifiable_decl(d: &agda_syntax::concrete::Declaration) -> Result<(), String
         // `data D : Set` / `data D where` / `open D`, which is what breaks if
         // the module ends up in the wrong place.
         D::Open(..) => Ok(()),
-        // `import M`, and `open import M`.  Still refused, and the reason has
-        // moved rather than gone away.
+        // `import M`, and `open import M`.  **No longer refused**, and what
+        // discharged it is three separate pieces of evidence, none of which is
+        // this arm.
         //
-        // `crate::typecheck::check_cone` does now type-check the cone —
-        // `seed_decls` elaborates every imported module's declarations into
-        // the same `TCState`, `verdict_in_cone` revokes the certificate for a
-        // cone with a hole in it, and `audit`'s `live(st)` walks the *whole*
-        // signature, so positivity, coverage, termination and confluence cover
-        // an imported definition exactly as they cover a local one.  That
-        // discharges the post-pass half.
+        //  1. **The cone is type-checked.**  `crate::typecheck::check_cone`'s
+        //     `seed_decls` elaborates every imported module's declarations into
+        //     the same `TCState`, and `audit`'s `live(st)` walks the *whole*
+        //     signature, so positivity, coverage, termination, confluence,
+        //     `fitsIn` and `checkSolvedMetas` cover an imported definition
+        //     exactly as they cover a local one.  `RejConeTerm` is the pin.
+        //  2. **Every imported module is checked under its own
+        //     `{-# OPTIONS #-}`.**  `crate::imports::load` runs
+        //     `crate::pragma::read` over the module it is about to scope-check,
+        //     seeded from the *command line* and not from the importing file's
+        //     pragma, and `check_cone_keeping_state` sets those options on the
+        //     `TCState` for the span of that module's `seed_decls`.  Without
+        //     this the whole cone was checked under the importing file's
+        //     options, which is a wrong accept in both directions: an imported
+        //     `--safe` module would have been checked without `--safe`, and an
+        //     importer's `--type-in-type` would have leaked into an import that
+        //     never asked for it.  `checkOptionsCompatible`
+        //     (`Imports.hs:914`, `infectiveCoinfectiveOptions`) is ported in
+        //     `crate::imports::options_compatible` and refuses the combinations
+        //     upstream errors on.
+        //  3. **`front_end_certifiable` runs over every loaded module.**  That
+        //     is this whole `match`, the file-name check and
+        //     `spanAllowedBeforeModule`, applied to the import's own concrete
+        //     syntax — which is what catches a `{-# REWRITE #-}` or a
+        //     `{-# TERMINATING #-}` inside an import, since
+        //     `concrete_to_abstract::scope_check_pragma` silently drops every
+        //     non-`BUILTIN` pragma and nothing downstream could tell.
+        //     `RejConePragma` is the pin.
         //
-        // It does not discharge **this** half, and this function's own header
-        // says why the two are not the same: `certifiable` is the front end's
-        // certificate, and nothing runs it over an imported module.  Concretely
-        // — `crate::pragma`'s `dropped_pragma_words` is about the file on the
-        // command line only, and `concrete_to_abstract::scope_check_pragma`
-        // silently drops every non-`BUILTIN` pragma, so a `{-# REWRITE #-}`,
-        // `{-# TERMINATING #-}` or `{-# OPTIONS #-}` in an *imported* module
-        // reaches neither the signature nor any list of what was ignored.  The
-        // `D::Pragma` arm below is exactly the guard for that, and it is not
-        // applied to the cone.
+        // The refusal itself has moved to `crate::typecheck::verdict_in_cone`,
+        // which revokes the certificate when any module in the cone is
+        // incomplete *or* carries a front-end refusal, and to the cone check in
+        // `certifiable` above, which reports which module and why.  That is the
+        // right home for it: it is a property of the cone, not of a
+        // declaration, and a `D::Import` test could only ever see the imports
+        // this file spells out — not the ones a *transitively* imported module
+        // spells out, which are in the cone all the same.
         //
-        // # Built, measured, and reverted: what the discharge actually costs
+        // # Two premises of the old refusal, corrected by measurement
         //
-        // The obvious discharge was written at this tip and taken back out,
-        // and the measurement is the reason it is recorded here rather than
-        // attempted again from scratch.
+        // It used to say honouring this took the `Succeed` exit-0 row from 144
+        // to 0, on the grounds that `Agda.Primitive`'s header
         //
-        // It is not hard to run this walk over the cone.  `load` has each
-        // module's concrete syntax in hand when it parses it, so the per-file
-        // half of `certifiable` — the file-name check, `spanAllowedBeforeModule`
-        // and `certifiable_decl` — can run there and be kept as one sentence
-        // per module rather than as a second parse tree.  With that in place
-        // and this arm open, `scripts/cert-oracle.sh` goes fully green:
-        // `AccConeOk` (a plain terminating module one import away) passes and
-        // `RejConeTerm` and `RejConePragma` hold.
-        //
-        // What stops it is one thing, and it is not the walk.
-        // **`crate::imports::load` does not read an imported module's
-        // `{-# OPTIONS #-}`.**  `crate::pragma::read` runs for the file on the
-        // command line only, so every loaded module is checked by a build that
-        // was never told what it asked for — and `--safe`, `--cubical` and
-        // `--without-K` all make `agda` *stricter*, so ignoring one is a wrong
-        // accept and not an over-rejection.  That refusal is not hypothetical:
-        //
-        //     ~/agda/src/data/lib/prim/Agda/Primitive.agda:3
         //     {-# OPTIONS --cubical-compatible --safe --no-import-sorts
         //                 --no-sized-types --no-guardedness --no-irrelevance
         //                 --level-universe #-}
         //
-        // That line put on any other module is exit 86 here —
-        // "--cubical-compatible … the option is accepted and recorded but the
-        // scope checker is not wired up yet".  So `Agda.Primitive` is not
-        // certifiable by this build's own standard, and honouring the refusal
-        // takes the `Succeed` exit-0 row from **144 to 0**.  Measured on the
-        // full sweep, both ways, at an earlier tip.
+        // is refused by this build and `importPrimitives` puts that module in
+        // every file's cone.  **Both halves were false at this tip**: there is
+        // no `importPrimitiveModules` here, so an import-free file never loads
+        // `Agda.Primitive` at all and its exit code cannot move; and of the
+        // seven flags on that line, `--safe`, `--no-import-sorts`,
+        // `--no-irrelevance` and `--level-universe` have all since landed, so
+        // the header is no longer refused wholesale.  A file with no imports
+        // has an empty cone and is unaffected by any of this, which is why
+        // opening the arm is monotone on `Succeed`.
         //
-        // # Two claims this note used to make, corrected by measurement
+        // # Three forms still refused, each pinned to the case that measured it
         //
-        // It said `importPrimitives` probes for `Agda.Primitive` on **every**
-        // file, so it is in every file's cone.  True upstream; **false here**.
-        // An import-free module exits 0 with `lib/prim` on `-i` *and* with
-        // `Agda_datadir` set — this build has no `importPrimitiveModules`, so
-        // `Agda.Primitive` is loaded only when something actually imports it.
-        // The 144 therefore do not rest on the probe being skipped; they rest
-        // on the files having no imports at all.  The obligation is unchanged,
-        // but its mechanism is the `D::Import` arm alone.
+        // Opening this arm exposes every gap in the scope checker that only
+        // bites a file with an import, because the refusal was masking all of
+        // them.  Eight `test/Fail` cases went to exit 0 in the first sweep
+        // after it opened; `crate::imports` catches three of them
+        // (`AmbiguousTopLevelModuleName`, `Issue6173`, `Issue7208` — see the
+        // constants there) and these are the other five.
         //
-        // It also said `--cubical-compatible` is **the only flag on that line
-        // this build refuses**.  There are five.  Feeding each option of that
-        // header to this binary on an otherwise empty module:
-        //
-        //     --cubical-compatible   exit 86 (scope-check)
-        //     --safe                 exit 86 (typecheck)
-        //     --no-import-sorts      exit 86 (scope-check)
-        //     --no-sized-types       exit 0
-        //     --no-guardedness       exit 0
-        //     --no-irrelevance       exit 86 (typecheck)
-        //     --level-universe       exit 86 (typecheck)
-        //
-        // and none of the five is a formality: `--safe`, `--no-irrelevance`
-        // and `--level-universe` each make `agda` stricter, so ignoring one is
-        // a wrong accept, and `--no-import-sorts` is precisely what stops
-        // `Agda.Primitive` importing its own sorts.  Step 1 below is five
-        // porting jobs, not one, and a session that plans around the old
-        // sentence will plan a fifth of the work.
-        //
-        // That is the arm working as designed, and the number to chase is the
-        // hole rather than the arm: the 144 rest on nothing ever having looked
-        // at `Agda.Primitive`'s pragma.  Exempting the probe would be
-        // laundering the one module every other module is checked against, so
-        // the walk stays out until it can be turned on without an exemption.
-        //
-        // What would discharge it, in this order:
-        //
-        // 1. all five of the refused flags above wired up far enough that
-        //    `Agda.Primitive` can be run under its own header.  For
-        //    `--cubical-compatible` the `--without-K` half is **done**: the
-        //    unifier reads the option (`rules::lhs::unify::KRule`, both of
-        //    upstream's gates rather than only `Deletion`), and
-        //    `TermCheck.hs`'s `setResultMask` / `argumentMasksForPath` are
-        //    ported as `termination::term_check::masks`, so
-        //    `TerminationPolicy::unreadable` no longer names `--without-K` and
-        //    the bare `--without-K` flag is `Effect::Honoured`.  What is left
-        //    under `--cubical-compatible` itself is `Rules/Data.hs`'s
-        //    `defineTranspIx` / `defineTranspFun`, which `rules/data.rs`
-        //    refuses as "higher inductive type".  The other four have not been
-        //    started;
-        // 2. `load` running `crate::pragma::read` over the module it is about
-        //    to check, and checking it under those options.  Upstream checks
-        //    every module with its own and adds `Imports.hs`'s
-        //    `checkOptionsCompatible` for the infective ones;
-        // 3. then this walk over the cone, which is the easy part.
-        D::Import(_) => {
-            no("an import (crate::imports scope-checks the module, certifiable does \
-                not run over what it loads, and load does not read the imported \
-                module's OPTIONS pragma)")
+        //  * **`import M as N`.**  `~/agda/test/Fail/Issue481` is two `as`
+        //    clauses binding the same name and `agda` reports
+        //    `[ShadowedModule]`; this build binds the second over the first in
+        //    silence.
+        //  * **`open import M args`.**  The shorthand that imports *and*
+        //    applies a parameterised module.  `Fail/Issue481a` is the
+        //    application followed by `module PM = Common.Issue481ParametrizedModule`,
+        //    which is `[NoSuchModule]` upstream because applying the module
+        //    takes its *name* out of scope; this build leaves it there.
+        //  * **`import Agda.Primitive`, written out by the file.**  The
+        //    scope checker's own `importPrimitives` probe builds its
+        //    using-list from `optImportSorts`, `optProp` and `optTwoLevel`, so
+        //    the probe cannot bring in a sort the options disabled — an
+        //    explicit import can, and then nothing reports it.
+        //    `Fail/NeedOptionProp` (`--no-prop` and `A : Prop`),
+        //    `Fail/NeedOptionTwoLevel` (`--no-two-level` and `A : SSet`) and
+        //    `Fail/AmbiguousSet1b` (`[AmbiguousName]` between a local `Set₁`
+        //    and `Agda.Primitive`'s `Set`) are the three, and none of the
+        //    three errors is ported.  Note what this does **not** refuse: the
+        //    probe itself, which every file gets and which is where
+        //    `Agda.Primitive` is in most cones.
+        D::Import(i) => {
+            use agda_syntax::concrete::ImportAs;
+            match &i.as_or_args {
+                ImportAs::AsName(_) => {
+                    return no(
+                        "an `as` clause on an import (ShadowedModule is not \
+                         reported, so a duplicate one is silent)",
+                    )
+                }
+                ImportAs::RawOpenArgs(args) if !args.is_empty() => {
+                    return no(
+                        "`open import M args`, which applies a parameterised \
+                         module (the module's own name stays in scope here \
+                         where upstream takes it out, so a later reference to \
+                         it is not NoSuchModule)",
+                    )
+                }
+                ImportAs::RawOpenArgs(_) => {}
+            }
+            if i.name.to_string().starts_with("Agda.Primitive") {
+                return no(
+                    "an explicit import of Agda.Primitive (it can bring a sort \
+                     into scope that the options disabled, and NeedOptionProp, \
+                     NeedOptionTwoLevel and AmbiguousName are not ported)",
+                );
+            }
+            Ok(())
         }
         // `module M′ = M args`, and its `open M args` shorthand.
         //
         // Grouping this with `D::Import` was never the right *reason* — a
-        // `ModuleMacro` applies a module that is already in scope, and if it
-        // got there through an `import` then that `import` is a declaration of
-        // this file and the arm above refuses it — but the refusal itself has
-        // to stay, and the reason it has to stay was measured here rather than
-        // inherited.
+        // `ModuleMacro` applies a module that is already in scope, and how it
+        // got there is a separate question that the cone check now answers on
+        // its own — but the refusal itself has to stay, and the reason it has
+        // to stay was measured here rather than inherited.
         //
         // What is now in place: `agda_tc::rules::decl::check_section_application`
         // is a transcription of `checkSectionApplication'` (telescope,
