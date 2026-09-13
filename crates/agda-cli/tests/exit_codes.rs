@@ -939,22 +939,71 @@ fn a_fully_checked_module_exits_zero_and_is_silent() {
     assert!(!stderr.contains(MARKER), "{stderr:?}");
 }
 
-/// An `import` is not certifiable, however clean the importing module is.
+/// An `import` **is** certifiable when the whole cone is.
 ///
-/// `crate::imports` scope-checks the imported module and never type-checks it,
-/// so the importer would inherit none of its verdicts.  Measured: twenty
-/// `~/agda/test/Fail` cases exited 0 on exactly this before the gate —
+/// This test used to assert the opposite, and the refusal it pinned was real:
+/// `crate::imports` scope-checked an imported module and never type-checked
+/// it, so twenty `~/agda/test/Fail` cases exited 0 on exactly that —
 /// `Issue1251` and `Issue623` import a non-terminating function, `Issue1296`
-/// and `Issue2369` a module with open interaction points.
+/// and `Issue2369` a module with open interaction points.  What discharged it
+/// is three things, and the next two tests pin the two that are not this one:
+/// the cone is type-checked and audited (`check_cone`), each of its modules is
+/// checked under its own `{-# OPTIONS #-}`, and each goes through
+/// `pipeline::front_end_certifiable`.
 #[test]
-fn a_module_with_an_import_is_not_certified() {
+fn a_module_with_a_clean_import_is_certified() {
     let dep = scratch_file("Dep.agda", "module Dep where\n\npostulate B : Set\n");
     let root = dep.parent().expect("scratch_file makes a directory").to_owned();
     let f = root.join("Importer.agda");
     std::fs::write(&f, "module Importer where\n\nimport Dep\n").expect("temp file");
     let (code, stdout, stderr) = run(&["-i", root.to_str().unwrap(), f.to_str().unwrap()]);
+    assert_eq!(code, SUCCESS, "stdout={stdout:?} stderr={stderr:?}");
+    assert_eq!(stdout, "", "success prints nothing, as `agda` does");
+}
+
+/// A declaration form this build does not fully handle, **one import away**,
+/// revokes the importer's certificate.
+///
+/// `concrete_to_abstract::scope_check_pragma` drops every non-`BUILTIN`
+/// pragma in silence, so nothing downstream of the scope check could notice
+/// this one: it is caught because `crate::imports::load` runs
+/// `pipeline::front_end_certifiable` over the module it loads.  The importer
+/// here is as clean as the one above; the only difference is in `Dep`.
+#[test]
+fn a_dropped_pragma_one_import_away_revokes_the_certificate() {
+    let dep = scratch_file(
+        "PragDep.agda",
+        "module PragDep where\n\npostulate B : Set\n\n{-# IMPOSSIBLE #-}\n",
+    );
+    let root = dep.parent().expect("scratch_file makes a directory").to_owned();
+    let f = root.join("PragImporter.agda");
+    std::fs::write(&f, "module PragImporter where\n\nimport PragDep\n").expect("temp file");
+    let (code, stdout, stderr) = run(&["-i", root.to_str().unwrap(), f.to_str().unwrap()]);
     assert_eq!(code, UNIMPLEMENTED, "stdout={stdout:?} stderr={stderr:?}");
-    assert!(stderr.contains("import"), "{stderr:?}");
+    assert!(stderr.contains("PragDep"), "{stderr:?}");
+}
+
+/// An imported module is checked under **its own** options, not the
+/// importer's.
+///
+/// `Lenient` is ill-typed without `--type-in-type` and the importer has the
+/// flag.  Before each module of the cone carried its own `PragmaOptions`, the
+/// whole cone was checked under the importing file's — so the importer's
+/// leniency was applied to a module that never asked for it, which is a wrong
+/// accept and not a deviation.
+#[test]
+fn an_import_does_not_inherit_the_importers_leniency() {
+    let dep = scratch_file("Lenient.agda", "module Lenient where\n\nX : Set\nX = Set\n");
+    let root = dep.parent().expect("scratch_file makes a directory").to_owned();
+    let f = root.join("LenientImporter.agda");
+    std::fs::write(
+        &f,
+        "{-# OPTIONS --type-in-type #-}\nmodule LenientImporter where\n\nimport Lenient\n",
+    )
+    .expect("temp file");
+    let (code, stdout, stderr) = run(&["-i", root.to_str().unwrap(), f.to_str().unwrap()]);
+    assert_ne!(code, SUCCESS, "stdout={stdout:?} stderr={stderr:?}");
+    assert!(stderr.contains("Lenient"), "{stderr:?}");
 }
 
 /// A pragma is parsed and then dropped, so a file containing one has an
