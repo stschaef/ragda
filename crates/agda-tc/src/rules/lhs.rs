@@ -1608,13 +1608,11 @@ fn split_rest(
     // `let self = Def f $ patternsToElims ip` and
     // `target' <- traverse (`piApplyM` self) projType`.
     let ip = st.ip.clone();
-    let (self_, target2) = tc.add_context_tele(&tel, |tc| {
+    let target2 = tc.add_context_tele(&tel, |tc| {
         let es = patterns_to_elims(tc, &ip)?;
         let self_ = tc.st.terms.def(Tier::Scratch, f, &es);
-        let t = crate::telescope::pi_apply_m(tc, proj_type, &[self_])?;
-        Ok::<_, TCErr>((self_, t))
+        crate::telescope::pi_apply_m(tc, proj_type, &[self_])
     })?;
-    let _ = self_;
     let Some(target2) = target2 else {
         // `piApplyM` on a projection type that is not a function type.  The
         // signature promised `projIndex >= 1`, so this is a signature that

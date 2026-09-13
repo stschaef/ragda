@@ -1267,7 +1267,11 @@ pub fn pattern_to_arg_pattern(p: Pattern) -> Arg<Pattern> {
         // back instead of unboxing and reallocating an identical one.
         Pattern::DotP(kwr, d) => match &d.expr {
             Expr::Ident(_) | Expr::Underscore(..) => {
-                let DotP { range, expr } = *d;
+                let DotP {
+                    range,
+                    proj: _,
+                    expr,
+                } = *d;
                 let _ = range;
                 match expr {
                     Expr::Ident(x) => {

@@ -1610,6 +1610,38 @@ pub fn to_abstract_pattern_c(
         }
 
         c::Pattern::DotP(_, d) => {
+            // Agda issue #3130: `.x` is a **postfix projection** when `x` is
+            // an `Ident` that resolves to a field name and the dot was written
+            // directly in front of it.
+            //
+            // ```haskell
+            // C.DotP _kwr r CannotBeProjectionPattern e -> return $ A.DotP (PatRange r) e
+            // C.DotP _kwr r CouldBeProjectionPattern e -> case e of
+            //   C.Ident x -> resolveName x >>= \case
+            //     FieldName xs -> return $ A.ProjP (PatRange r) ProjPostfix $ ambigName xs
+            //     _ -> fallback
+            //   _ -> fallback
+            // ```
+            //
+            // `f .p = e` and `f .p ps = e` are the *only* syntax for a
+            // copattern at a record whose field is not in scope unqualified,
+            // and it is the form modern Agda is written in; without this
+            // branch every one of them reaches `rules::lhs` as a **dot
+            // pattern**, which eliminates nothing, and is refused.
+            if d.proj == c::IsProjectionPattern::CouldBeProjectionPattern {
+                if let c::Expr::Ident(x) = &d.expr {
+                    // `resolveName x`, and *not* an error if it is not a
+                    // field: an ordinary dot pattern `.x` mentions a pattern
+                    // variable, which is not in scope as anything yet.
+                    if let Ok(ResolvedName::FieldName(ds)) = sm.resolve_name(x) {
+                        return Ok(a::Pattern::ProjP(Box::new(a::pat::ProjP {
+                            info: PatInfo::new(d.range.clone()),
+                            origin: ProjOrigin::ProjPostfix,
+                            name: AmbiguousQName::ambig_name(ds),
+                        })));
+                    }
+                }
+            }
             // Phase one keeps the expression concrete; `expand_dots`
             // translates it once every pattern variable is bound.
             Ok(a::Pattern::DotP(Box::new(a::pat::DotP {

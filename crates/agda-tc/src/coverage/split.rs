@@ -895,23 +895,6 @@ fn compute_lit_neighbourhoods(
 /* splitResultRecord                                                          */
 /* -------------------------------------------------------------------------- */
 
-/// Why [`split_result_record`] could not split the result.
-///
-/// Upstream's `SplitError` constructors `CosplitNoTarget` and
-/// `CosplitNoRecordType`.  They are deliberately **not** [`TCErr`]s: they are
-/// well-defined negative answers that upstream's `cover` falls back from when
-/// the split is not final (some clauses have no copattern), which is a
-/// different thing from "this port cannot analyse it".
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CosplitError {
-    /// `CosplitNoTarget`: we want to split on the result but have no target
-    /// type.
-    NoTarget,
-    /// `CosplitNoRecordType`: the target is not a record type, so there is no
-    /// set of projections to enumerate.
-    NoRecordType,
-}
-
 /// `splitResultRecord f sc` (`Coverage.hs:1504`).
 ///
 /// If the target type of `sc` is a record type, returns the covering set of
@@ -954,15 +937,27 @@ pub enum CosplitError {
 /// * Upstream's commented-out `strongRecord` check is left out, as upstream
 ///   leaves it out: "Andreas, 2018-06-09, issue #2170, we always have
 ///   irrelevant projections available on the lhs."
+/// * **`Option` rather than upstream's `Either SplitError Covering`.**
+///   Upstream distinguishes `CosplitNoTarget` (no target type at all) from
+///   `CosplitNoRecordType` (a target that is not a record), and its
+///   `splitError` prints which.  Here neither is printed and neither changes a
+///   verdict — [`super::cover`]'s caller reports the whole split clause
+///   missing on a final split and falls back to a variable split otherwise,
+///   the same way for both — so an enum with two variants that no reader tells
+///   apart would be two constructors with no consumer.  `None` is the pair.
+///   These are deliberately **not** [`TCErr`]s either way: they are
+///   well-defined negative answers, which is a different thing from "this port
+///   cannot analyse it".
 pub fn split_result_record(
     tc: &mut Tc<'_>,
     f: QNameId,
     sc: &SplitClause,
-) -> TCM<Result<Covering, CosplitError>> {
+) -> TCM<Option<Covering>> {
     use agda_syntax::common::{Hiding, LensHiding, ProjOrigin};
 
+    // `caseMaybe target (failure CosplitNoTarget)`.
     let Some(target) = sc.target else {
-        return Ok(Err(CosplitError::NoTarget));
+        return Ok(None);
     };
     let t = crate::rules::term::dom_type(tc, target);
     let sctel = sc.tel.clone();
@@ -987,8 +982,9 @@ pub fn split_result_record(
         };
         Ok::<_, TCErr>(Some((vs, fs)))
     })?;
+    // `failure . CosplitNoRecordType =<< buildClosure (unDom t)`.
     let Some((vs, fs)) = rec else {
-        return Ok(Err(CosplitError::NoRecordType));
+        return Ok(None);
     };
 
     // `let es = patternsToElims (fromSplitPatterns ps)` and
@@ -1081,7 +1077,7 @@ pub fn split_result_record(
             },
         ));
     }
-    Ok(Ok(Covering {
+    Ok(Some(Covering {
         split_arg,
         clauses,
     }))

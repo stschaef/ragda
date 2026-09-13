@@ -1897,6 +1897,7 @@ mod tests {
             KwRange::default(),
             Box::new(DotP {
                 range: Range::None,
+                proj: crate::concrete::IsProjectionPattern::CouldBeProjectionPattern,
                 expr: ident("e"),
             }),
         );

@@ -614,7 +614,7 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                 // ```
                 BlockedOnResult::BlockedOnProj(_) => {
                     match split::split_result_record(tc, f, sc)? {
-                        Ok(cov) => Ok(Step::Descend {
+                        Some(cov) => Ok(Step::Descend {
                             arg: cov.split_arg,
                             children: cov.clauses,
                         }),
@@ -625,12 +625,12 @@ fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<
                         // Reporting the *whole* split clause missing is the
                         // same verdict by the same route the `Match::No` arm
                         // above takes, and it names the case.
-                        Err(_) if final_split => {
+                        None if final_split => {
                             let mut r = CoverResult::leaf(sc.tel.len() as u32);
                             r.add_missing(sc.tel.clone(), from_split_patterns(&sc.pats));
                             Ok(Step::Leaf(r))
                         }
-                        Err(_) => split_on_a_variable(tc, sc, &on_vars),
+                        None => split_on_a_variable(tc, sc, &on_vars),
                     }
                 }
             }
