@@ -249,11 +249,11 @@ fn check_rec_def_go(
     let Some(did) = tc.st.def_id(qid) else {
         return term::no_such_def(tc, name);
     };
-    let (abs_t, abs_defn) = {
+    let (abs_t, abs_defn, sig_modality) = {
         let Some(def) = tc.st.definition(did) else {
             return term::no_such_def(tc, name);
         };
-        (def.ty.get(), def.the_def.clone())
+        (def.ty.get(), def.the_def.clone(), def.modality.clone())
     };
     // `def <- instantiateDef =<< getConstInfo name`: the signature holds the
     // *absolute* type and parameter count, so both have to come back down to
@@ -310,6 +310,7 @@ fn check_rec_def_go(
                 tel,
                 t0,
                 t_persist,
+                &sig_modality,
                 contel,
                 &fields,
                 &trailing,
@@ -351,6 +352,22 @@ fn check_rec_body(
     tel: &Telescope,
     t0: Type,
     t_persist: crate::syntax_internal::Persistent<Type>,
+    // The modality the record's *signature* carried, i.e. `record @0 R`'s
+    // `Quantity0`.
+    //
+    // Upstream never passes this: `checkRecDef` runs inside
+    // `setHardCompileTimeModeIfErased' def`, and `addConstant` then applies
+    // `zeroQuantity` to *every* constant added while that mode is on
+    // (`Monad/Signature.hs:164`).  This port has no hard compile-time mode,
+    // so the one field of it that is ever read back — the quantity — is
+    // carried explicitly instead.
+    //
+    // Dropping it was a **wrong accept**: `check_sig` records `Quantity0` on
+    // `record @0 R`'s `Definition`, both `add_definition` calls below then
+    // overwrote it with `default_modality()`, and
+    // [`check_record_expression`]'s `RecordIsErased` guard had nothing left
+    // to test.
+    sig_modality: &agda_syntax::common::Modality,
     contel: &a::Expr,
     fields: &[FieldSig<'_>],
     trailing: &[&a::Declaration],
@@ -433,11 +450,25 @@ fn check_rec_body(
     rec_tel.entries.extend(telh.entries.iter().copied());
     rec_tel.entries.extend(ftel.entries.iter().copied());
 
+    // `addConstant`'s "every constant that gets added to the signature in hard
+    // compile-time mode is treated as erased" (`Monad/Signature.hs:164`),
+    // reached here by carrying the signature's own quantity instead of an
+    // ambient mode this port does not have.  See [`check_rec_body`]'s
+    // `sig_modality` parameter.
+    //
+    // **Only the quantity**, onto an otherwise default modality.  Upstream's
+    // zeroing touches exactly that field, and copying the signature's
+    // *relevance* as well would be inventing behaviour: `checkAxiom` maxes the
+    // signature's relevance with `eRelevance`, so a record declared inside an
+    // irrelevant bracket would hand its constructor an irrelevance upstream
+    // never gives it.
+    let mut rec_modality = common::default_modality();
+    rec_modality.quantity = sig_modality.quantity.clone();
     add_definition(
         tc,
         qid,
         t_persist,
-        common::default_modality(),
+        rec_modality.clone(),
         Defn::Record(Box::new(RecordData {
             clause: None,
             con_head,
@@ -469,11 +500,15 @@ fn check_rec_body(
         crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &g, full_contype)
     };
     let full_contype = tc.st.terms.promote_ty(full_contype);
+    // Likewise for the constructor, and this is the one
+    // [`check_record_expression`] reads: upstream's `checkRecordExpression`
+    // tests `getQuantity <$> getConstInfo (conName con)`, which is `Quantity0`
+    // for `record @0 R` precisely because of `addConstant`'s zeroing above.
     add_definition(
         tc,
         con_qid,
         full_contype,
-        common::default_modality(),
+        rec_modality,
         Defn::Constructor(Box::new(ConstructorData {
             // `conPars = npars`, plus `Abstract Defn`'s `+ size Γ`.
             n_pars: tel.len() as u32 + gamma.len() as u32,
@@ -968,7 +1003,7 @@ fn insert_missing_fields<'e>(
             return generic_error(
                 tc,
                 format!(
-                    "The record type {rn} does not have the field {}",
+                    "The record type {rn} does not have the field: {}",
                     g.name
                 ),
             );
@@ -984,7 +1019,7 @@ fn insert_missing_fields<'e>(
         if given[..i].iter().any(|h| h.name == g.name) {
             return generic_error(
                 tc,
-                format!("Duplicate field {} in record expression", g.name),
+                format!("Duplicate field in record: {}", g.name),
             );
         }
     }
@@ -1109,7 +1144,6 @@ pub fn check_record_expression(
         });
         return type_error(tc, TypeError::ShouldBeRecordType(p));
     };
-    let con_modality = d.modality.clone();
     let Defn::Record(rd) = &d.the_def else {
         let p = tc.st.terms.promote_ty(Type {
             sort: t.sort,
@@ -1132,28 +1166,37 @@ pub fn check_record_expression(
     // `tc.env.cold.modality.quantity` for the same lens and for the same
     // reason (the caller has already run `applyQuantityToJudgement`).
     //
-    // # This guard is live but cannot fire yet, and that is recorded on purpose
+    // # This guard caught a wrong accept that this very file created
     //
-    // [`check_rec_def`] stores `common::default_modality()` on the record
-    // constructor's `Definition`, because `a::RecordConName` carries no
-    // modality: the front end has nowhere to put a `@0` written on a
-    // `constructor`.  So `con_modality.quantity` is always `ω` today and
-    // `more_quantity(ω, _)` always holds.  The guard is still written the way
-    // upstream writes it, against the field that will carry the answer, so
-    // that teaching `check_rec_def` to record the constructor's quantity is
-    // the only change needed — rather than leaving a silent hole that has to
-    // be rediscovered.  See the oracle case `RejErasedRecCon`.
+    // `record @0 R : Set₂ where field x : Set₁` followed by `_ = record { x =
+    // Set }` is `test/Fail/Erased-record-2`, and `agda` 2.9.0 rejects it with
+    // `[RecordIsErased]`.  Before this guard existed the port exited **0** on
+    // the same file with the `{-# OPTIONS --erasure #-}` line removed: the
+    // `@0` reached `check_sig`, which recorded `Quantity0` on `R`'s
+    // `Definition`, and `check_rec_body`'s two `add_definition` calls then
+    // overwrote it with `default_modality()`.  Nothing downstream could tell
+    // an erased record from an ordinary one, and the `A.Rec` arm above happily
+    // built the value.  Both `add_definition` calls now carry the signature's
+    // modality; see `check_rec_body`'s `sig_modality`.
+    //
+    // Upstream reads the *constructor's* quantity, not the record's, and so
+    // does this — the two are equal by construction here, but reading the one
+    // upstream reads is what keeps them from drifting apart silently.
+    let con_q = tc
+        .st
+        .def_id(tc.st.terms.con_head(con).name)
+        .and_then(|i| tc.st.definition(i))
+        .map(|cd| cd.modality.quantity.clone())
+        .unwrap_or_else(common::default_quantity);
     if tc.st.policy().erasure
-        && !matches!(
-            con_modality.quantity,
-            agda_syntax::common::Quantity::Quantityω(_)
-        )
+        && !matches!(con_q, agda_syntax::common::Quantity::Quantityω(_))
     {
         let want = tc.env.cold.modality.quantity.clone();
-        if !common::more_quantity(&con_modality.quantity, &want) {
+        if !common::more_quantity(&con_q, &want) {
             return generic_error(
                 tc,
-                "Record constructors are erased and can only be used in erased contexts",
+                "A record expression corresponding to an erased record constructor \
+                 must only be used in erased settings",
             );
         }
     }
