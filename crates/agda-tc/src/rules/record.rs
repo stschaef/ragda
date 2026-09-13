@@ -1584,4 +1584,204 @@ mod tests {
         ));
         assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
     }
+
+    /* ------------------------------------------------------------------ */
+    /* Record expressions                                                 */
+    /* ------------------------------------------------------------------ */
+
+    /// The `T true = Unit; T false = Empty` discriminator, used below to make
+    /// *which* field value was chosen observable where a type error alone
+    /// would not be.
+    const DISC: &str = "data Bool : Set where\n  \
+           true false : Bool\n\
+         data Unit : Set where\n  \
+           unit : Unit\n\
+         data Empty : Set where\n\
+         T : Bool -> Set\n\
+         T true = Unit\n\
+         T false = Empty\n";
+
+    /// The plain shape, and the same fields written out of order: `orderFields`
+    /// has to put them back into the record's own order or the second field is
+    /// checked against the first's type.
+    #[test]
+    fn a_record_expression_checks_its_fields_in_any_written_order() {
+        accepts(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n        \
+                     g : A\n\
+             r1 : R\n\
+             r1 = record { f = a ; g = a }\n\
+             r2 : R\n\
+             r2 = record { g = a ; f = a }\n",
+        );
+    }
+
+    /// A record with no fields: `record {}` is its unique value.
+    #[test]
+    fn an_empty_record_expression_checks_at_a_record_with_no_fields() {
+        accepts("record R : Set where\nr : R\nr = record { }\n");
+    }
+
+    /// **The soundness case.**  A missing visible field is refused rather than
+    /// filled with a placeholder meta; see [`insert_missing_fields`] for why a
+    /// placeholder would be a wrong accept in this port specifically.
+    #[test]
+    fn a_record_expression_missing_a_visible_field_is_rejected() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n        \
+                     g : A\n\
+             r : R\n\
+             r = record { f = a }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A field the record type does not have.  Upstream makes this a
+    /// `TooManyFields` *warning*; a `TCWarning` here is a bare string that no
+    /// `.warn` golden can match, so it is refused instead.
+    #[test]
+    fn a_record_expression_with_an_alien_field_is_rejected() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { f = a ; h = a }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A duplicated field: `orderFields` keeps the first and drops the rest,
+    /// so accepting would leave one written expression unchecked.
+    #[test]
+    fn a_record_expression_with_a_duplicated_field_is_rejected() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { f = a ; f = a }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A field given the wrong type.
+    #[test]
+    fn a_record_expression_with_an_ill_typed_field_is_rejected() {
+        let e = rejects(
+            "postulate A B : Set\n\
+             postulate b : B\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { f = b }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `record { … }` at something that is not a record type.
+    #[test]
+    fn a_record_expression_at_a_non_record_type_is_rejected() {
+        let e = rejects("postulate A : Set\nr : A\nr = record { }\n");
+        assert!(
+            matches!(&e, TCErr::TypeError(d) if matches!(d.kind, TypeError::ShouldBeRecordType(_))),
+            "got {e:?}"
+        );
+    }
+
+    /// A *dependent* record: `p`'s type is `T b`, so the field telescope has
+    /// to be instantiated with the value written for `b` and not with anything
+    /// else.  `agda` 2.9.0 accepts this.
+    #[test]
+    fn a_dependent_record_expression_instantiates_its_earlier_field() {
+        accepts(&format!(
+            "{DISC}\
+             record R : Set where\n  \
+               field b : Bool\n        \
+                     p : T b\n\
+             r : R\n\
+             r = record {{ b = true ; p = unit }}\n"
+        ));
+    }
+
+    /// …and its neighbour, which differs in one word: `b = false` makes `T b`
+    /// empty, so `p = unit` must fail.  `agda` 2.9.0 rejects this.
+    #[test]
+    fn a_dependent_record_expression_rejects_a_field_at_the_wrong_instantiation() {
+        let e = rejects(&format!(
+            "{DISC}\
+             record R : Set where\n  \
+               field b : Bool\n        \
+                     p : T b\n\
+             r : R\n\
+             r = record {{ b = false ; p = unit }}\n"
+        ));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A record *parameter* has to reach the field telescope too.
+    #[test]
+    fn a_parameterised_record_expression_instantiates_its_parameter() {
+        accepts(&format!(
+            "{DISC}\
+             record S (X : Set) : Set where\n  \
+               field un : X\n\
+             s : S Unit\n\
+             s = record {{ un = unit }}\n"
+        ));
+    }
+
+    /// …and its neighbour: the parameter is `Unit`, so a `Bool` does not fit.
+    #[test]
+    fn a_parameterised_record_expression_rejects_a_field_at_the_wrong_parameter() {
+        let e = rejects(&format!(
+            "{DISC}\
+             record S (X : Set) : Set where\n  \
+               field un : X\n\
+             s : S Unit\n\
+             s = record {{ un = true }}\n"
+        ));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A hidden field may be *given*, by name.  Agda issue #2494: the field
+    /// name has to travel as the argument name or implicit insertion cannot
+    /// line it up and invents a meta for the hidden field instead.
+    #[test]
+    fn a_hidden_field_may_be_given_by_name_in_a_record_expression() {
+        accepts(&format!(
+            "{DISC}\
+             record H : Set where\n  \
+               field {{h}} : Unit\n        \
+                     v   : Unit\n\
+             r : H\n\
+             r = record {{ h = unit ; v = unit }}\n"
+        ));
+    }
+
+    /// A module part is refused rather than silently treated as contributing
+    /// nothing, which would turn it into a missing-field case.
+    #[test]
+    fn a_module_part_in_a_record_expression_is_refused() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             module N where\n  \
+               f : A\n  \
+               f = a\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { N }\n",
+        );
+        assert!(matches!(e, TCErr::NotImplemented(_)), "got {e:?}");
+    }
 }

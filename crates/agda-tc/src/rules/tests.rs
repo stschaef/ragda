@@ -627,13 +627,34 @@ fn a_type_error_is_reported_as_one() {
 
 #[test]
 fn unimplemented_forms_report_themselves() {
-    let t = check_source("module M where\npostulate A : Set\nf : A\nf = record { }\n")
-        .expect("front end");
+    // `A.RecUpdate` is still refused; `A.Rec` no longer is (see
+    // `rules::record::check_record_expression`), so the fixture moved from
+    // `record { }` to `record r { }`.
+    let t = check_source(
+        "module M where\nrecord R : Set where\npostulate r : R\nf : R\nf = record r { }\n",
+    )
+    .expect("front end");
     assert!(
         t.outcomes
             .iter()
             .any(|o| matches!(o, Outcome::NotImplemented(_))),
         "expected NotImplemented, got {:?}",
+        t.outcomes
+    );
+}
+
+/// `record { }` at something that is not a record type is a **type error**
+/// now, where it used to be a refusal: `checkRecordExpression`'s fall-through
+/// is `typeError $ ShouldBeRecordType t`.
+#[test]
+fn a_record_expression_at_a_non_record_type_is_a_type_error() {
+    let t = check_source("module M where\npostulate A : Set\nf : A\nf = record { }\n")
+        .expect("front end");
+    assert!(
+        t.outcomes
+            .iter()
+            .any(|o| matches!(o, Outcome::TypeError(s) if s == "ShouldBeRecordType")),
+        "expected ShouldBeRecordType, got {:?}",
         t.outcomes
     );
 }
