@@ -254,8 +254,24 @@ pub enum DefnPatch {
     /// positivity checker has found the record unguardedly recursive.
     RecEta(EtaEquality),
     RecComp(Option<QNameId>),
-    /// `defCopatternLHS`, `defBlocked`, and the other `Definition`-level
-    /// fields; one variant per field as they are needed.
+    /// `defCopatternLHS`, written by `Monad/Signature.hs`'s `addClauses`:
+    ///
+    /// ```haskell
+    /// updateDefCopatternLHS (|| isCopatternLHS cls)
+    /// isCopatternLHS = any (any (isJust . A.isProjP) . namedClausePats)
+    /// ```
+    ///
+    /// This port has no `addClauses`: `Rules/Def.hs`'s `checkFunDefS` builds
+    /// the whole clause list and hands it to `add_definition` in one go, so
+    /// the flag is patched in immediately afterwards, from the same list.  It
+    /// has two readers — `reduce::reduction_kind`, which classifies the
+    /// definition as `COPATTERN` rather than `FUNCTION`, and
+    /// `conversion::uses_copatterns`, which stops `is_neutral` from calling a
+    /// copattern-defined `Def` neutral when it can still reduce under a
+    /// projection.
+    DefCopatternLHS(bool),
+    /// `defBlocked`, and the other `Definition`-level fields; one variant per
+    /// field as they are needed.
     DefBlocked(Blocker),
     /// `defArgOccurrences`, written by `setArgOccurrences` at the end of
     /// `checkStrictlyPositive`.
@@ -2557,6 +2573,7 @@ impl TCState {
             }
             (DefnPatch::RecEta(_), Defn::Record(r)) => DefnPatch::RecEta(r.eta_equality),
             (DefnPatch::RecComp(_), Defn::Record(r)) => DefnPatch::RecComp(r.comp),
+            (DefnPatch::DefCopatternLHS(_), _) => DefnPatch::DefCopatternLHS(def.copattern_lhs),
             (DefnPatch::DefBlocked(_), _) => DefnPatch::DefBlocked(def.blocked.clone()),
             (DefnPatch::DefArgOccurrences(_), _) => {
                 DefnPatch::DefArgOccurrences(def.arg_occurrences.clone())
@@ -2585,6 +2602,7 @@ impl TCState {
             (DefnPatch::RecTerminates(v), Defn::Record(r)) => r.terminates = v,
             (DefnPatch::RecEta(v), Defn::Record(r)) => r.eta_equality = v,
             (DefnPatch::RecComp(v), Defn::Record(r)) => r.comp = v,
+            (DefnPatch::DefCopatternLHS(v), _) => def.copattern_lhs = v,
             (DefnPatch::DefBlocked(v), _) => def.blocked = v,
             (DefnPatch::DefArgOccurrences(v), _) => def.arg_occurrences = v,
             (DefnPatch::DefPolarity(v), _) => def.polarity = v,

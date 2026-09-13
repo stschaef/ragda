@@ -100,7 +100,7 @@
 //! | upstream | why |
 //! |---|---|
 //! | `Coverage/Cubical.hs` in its entirety (`createMissingHCompClause`, `createMissingIndexedClauses`, `computeHCompSplit`) | needs `primHComp`/`primTransp` and the left inverse from `Unify/LeftInverse.hs`, none of which is ported |
-//! | `splitResult`, `splitResultPath`, `splitResultRecord` | copattern and path result splitting; `Rules/LHS` produces no `ProjP`, and `Records.hs` is not ported |
+//! | `splitResult`, `splitResultPath` | `splitResult` is the `Interaction.MakeCase` entry point and has no caller; `splitResultPath` needs the cubical `isPath`.  **`splitResultRecord` is ported** ([`split::split_result_record`]) — it is what turns a copattern left-hand side into a coverage obligation |
 //! | `inferMissingClause` | elaborates an instance or `@tactic` right-hand side into the signature; needs `newInstanceMeta`/`unquoteTactic` |
 //! | `applyCl`/`renTeleFromNap`, i.e. `coverPatterns` | the covering clauses are only stored for `--cubical` and `--keep-covering-clauses`, and building them wrong would miscompile rather than misreport.  There is deliberately **no** `patterns` field on [`CoverResult`]: an empty `Vec` would read as "there are none" |
 //! | `lazySplits`/`addLazySplits` | eta-expanded record splits; there are none without record splitting |
@@ -359,8 +359,7 @@ pub fn coverage_check(tc: &mut Tc<'_>, f: QNameId, t: Type, cs: &[Clause]) -> TC
         subst: SplitPatSubst::id(),
         target: Some(target),
     };
-    let _ = f;
-    cover(tc, cs, sc)
+    cover(tc, f, cs, sc)
 }
 
 /// A verdict that says only "I could not tell".
@@ -409,7 +408,12 @@ struct Frame {
 /// its scheduler.  Nothing here uses the Rust stack for tree depth, and
 /// [`SplitTree`]'s own `Drop` does not either, so unwinding a deep tree on the
 /// error path is safe too.
-pub fn cover(tc: &mut Tc<'_>, cs: &[Clause], root: SplitClause) -> TCM<Coverage> {
+pub fn cover(
+    tc: &mut Tc<'_>,
+    f: QNameId,
+    cs: &[Clause],
+    root: SplitClause,
+) -> TCM<Coverage> {
     let mut stack: Vec<Frame> = Vec::new();
     let mut pending: Option<SplitClause> = Some(root);
     let mut result: Option<CoverResult> = None;
@@ -429,7 +433,7 @@ pub fn cover(tc: &mut Tc<'_>, cs: &[Clause], root: SplitClause) -> TCM<Coverage>
                 );
                 result = Some(r);
             } else {
-                match analyse(tc, cs, &sc) {
+                match analyse(tc, f, cs, &sc) {
                     Ok(Step::Leaf(r)) => result = Some(r),
                     Ok(Step::Retry(sc2)) => {
                         pending = Some(sc2);
@@ -512,7 +516,7 @@ pub fn cover(tc: &mut Tc<'_>, cs: &[Clause], root: SplitClause) -> TCM<Coverage>
 
 /// Analyse one split clause: the body of upstream's `cover`, minus the
 /// recursion.
-fn analyse(tc: &mut Tc<'_>, cs: &[Clause], sc: &SplitClause) -> TCM<Step> {
+fn analyse(tc: &mut Tc<'_>, f: QNameId, cs: &[Clause], sc: &SplitClause) -> TCM<Step> {
     match r#match::match_clauses(tc, cs, &sc.pats)? {
         Match::Yes((i, mps)) => {
             // Agda issue #7495: when the split clause has more patterns than
@@ -589,15 +593,46 @@ fn analyse(tc: &mut Tc<'_>, cs: &[Clause], sc: &SplitClause) -> TCM<Step> {
                     TCErr::NotImplemented("a match blocked on a path argument (splitResultPath)"),
                 ),
 
-                // Blocked on a copattern, but some clauses have none: try the
-                // ordinary splits.
+                // Agda issue #8139.  Blocked on a copattern, but some clauses
+                // have none: try the ordinary splits.  (The old logic
+                // `splitError CosplitCatchall`ed on a final split here; the
+                // new one "allows copattern catchalls for the sake of further
+                // splitting but they are reported as unreachable".)
                 BlockedOnResult::BlockedOnProj(true) if !final_split => {
                     split_on_a_variable(tc, sc, &on_vars)
                 }
 
-                BlockedOnResult::BlockedOnProj(_) => Err(TCErr::NotImplemented(
-                    "result splitting on a copattern (splitResultRecord)",
-                )),
+                // All clauses have an unsplit copattern: split the *result*.
+                //
+                // ```haskell
+                // trySplitRes (BlockedOnProj _) finalSplit splitError cont = do
+                //   mcov <- splitResultRecord f sc
+                //   case mcov of
+                //     Left err | finalSplit -> splitError err
+                //              | otherwise  -> cont
+                //     Right (Covering n scs) -> ...
+                // ```
+                BlockedOnResult::BlockedOnProj(_) => {
+                    match split::split_result_record(tc, f, sc)? {
+                        Some(cov) => Ok(Step::Descend {
+                            arg: cov.split_arg,
+                            children: cov.clauses,
+                        }),
+                        // `Left err`: no target type, or the target is not a
+                        // record.  On a final split that is the answer — the
+                        // clauses eliminate something that has no projections
+                        // — and upstream reports it as a coverage failure.
+                        // Reporting the *whole* split clause missing is the
+                        // same verdict by the same route the `Match::No` arm
+                        // above takes, and it names the case.
+                        None if final_split => {
+                            let mut r = CoverResult::leaf(sc.tel.len() as u32);
+                            r.add_missing(sc.tel.clone(), from_split_patterns(&sc.pats));
+                            Ok(Step::Leaf(r))
+                        }
+                        None => split_on_a_variable(tc, sc, &on_vars),
+                    }
+                }
             }
         }
     }

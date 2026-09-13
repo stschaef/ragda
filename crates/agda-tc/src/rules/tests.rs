@@ -333,7 +333,7 @@ impl Driver {
             a::RHS::RHS(rhs) => {
                 let e = rhs.expr.clone();
                 run_unit(tc, |tc| {
-                    crate::rules::lhs::check_left_hand_side(tc, &ps, ty, None, |tc, res| {
+                    crate::rules::lhs::check_left_hand_side(tc, qid, &ps, ty, None, |tc, res| {
                         if res.has_absurd {
                             // `AbsurdPatternRequiresNoRHS` upstream.
                             return crate::rules::generic_error(
@@ -350,7 +350,7 @@ impl Driver {
                 })
             }
             a::RHS::AbsurdRHS => run_unit(tc, |tc| {
-                crate::rules::lhs::check_left_hand_side(tc, &ps, ty, None, |tc, res| {
+                crate::rules::lhs::check_left_hand_side(tc, qid, &ps, ty, None, |tc, res| {
                     if res.has_absurd {
                         Ok(())
                     } else {

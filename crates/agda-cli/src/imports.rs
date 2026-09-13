@@ -95,6 +95,21 @@ use std::path::{Path, PathBuf};
 /// `~/agda/test` comes close.
 const MAX_DEPTH: usize = 64;
 
+/// The two failure reasons `crate::pipeline::unloadable_imports` turns into a
+/// **named Agda error** rather than into `unimplemented`.
+///
+/// Recorded verbatim in [`FileImports::failures`] — with no file name in front
+/// of them, unlike every other reason — because the match there is on the
+/// whole string.  Both are `Agda.Interaction.FindFile`'s, and both were
+/// measured as exit-0 `test/Fail` cases the moment `certifiable_decl`'s
+/// `D::Import` arm opened: `AmbiguousTopLevelModuleName` and `Issue6173` /
+/// `Issue7208` respectively.
+pub const AMBIGUOUS_MODULE: &str = "ambiguous top-level module name";
+/// See [`AMBIGUOUS_MODULE`].  `checkModuleName`: the file found for a module
+/// name does not declare that name.
+pub const MODULE_NAME_UNEXPECTED: &str =
+    "the top-level module it declares is not the one the import named";
+
 /// One module this resolver loaded, with the abstract syntax the type checker
 /// needs in order to give it a signature.
 ///
@@ -109,6 +124,36 @@ pub struct Imported {
     pub name: String,
     /// `TopLevelInfo::decls` from this module's own scope check.
     pub decls: Vec<a::Declaration>,
+    /// Why this module cannot be certified by this build, if it cannot.
+    ///
+    /// `None` is not "certified" — nothing here can certify anything — it is
+    /// "the *front end* left nothing outstanding about this module": its own
+    /// `{-# OPTIONS #-}` were read and obeyed, they are compatible with the
+    /// importing module's, its name matches its file, nothing precedes its
+    /// header, every declaration form in it is one
+    /// `crate::pipeline::certifiable_decl` handles, and the scope check it
+    /// went through raised no fatal warning.  The type-checking half is
+    /// [`crate::typecheck::check_cone`]'s, and the two are combined in
+    /// `verdict_in_cone`, which is the only reader that can revoke a
+    /// certificate.
+    ///
+    /// One reader, and deliberately one: `crate::typecheck::verdict_in_cone`,
+    /// which is the only thing that can revoke a `Verdict::Checked`.  A second
+    /// test in `crate::pipeline::certifiable` was written and taken out — it
+    /// could not fire, because a cone with a refusal in it never produces the
+    /// `Verdict::Checked` whose arm calls that function.
+    pub refusal: Option<String>,
+    /// The options **this** module's declarations must be checked under.
+    ///
+    /// Upstream every module carries its own `PragmaOptions` and
+    /// `createInterface` runs `setOptionsFromSourcePragmas` over the module it
+    /// is about to check.  `crate::typecheck::check_cone_keeping_state` reads
+    /// this and sets it on the `TCState` for the span of this module's
+    /// `seed_decls`, which is the only thing that stops an imported
+    /// `{-# OPTIONS --safe #-}` module being checked without `--safe` — and
+    /// stops an importing file's `--type-in-type` leaking into an import that
+    /// never asked for it.
+    pub options: crate::pipeline::TcOptions,
     /// `hashText` of this module's own source, exactly as read.
     ///
     /// Recorded here rather than recomputed later because this is the only
@@ -150,6 +195,59 @@ pub struct FileImports {
     /// contributes its shared vertex exactly once and nothing is checked
     /// twice.
     imported: Vec<Imported>,
+    /// What [`FileImports::certifying`] was given, or `None` when the resolver
+    /// was built by [`FileImports::new`] as a plain locator.
+    ///
+    /// `None` is **fail-closed**: every module a `None` resolver loads is
+    /// refused, with the reason below.  `crate::iface::cone_is_current` builds
+    /// one that way on purpose — it only ever calls
+    /// [`locate_dotted`](Self::locate_dotted) — and a future caller that
+    /// forgets the context gets a refusal rather than a silent accept.
+    ///
+    /// Boxed because it is one allocation per run and the `Invocation` inside
+    /// it is much bigger than the rest of this struct put together.
+    certify: Option<Box<Certifying>>,
+}
+
+/// The importing module's side of the question "may this import be certified".
+///
+/// Both halves are the *importer's*, which is what makes the checks in
+/// [`FileImports::front_end`] the right ones: a module's own options are read
+/// from its own source, and the only thing that has to come from outside is
+/// what to compare them against.
+struct Certifying {
+    /// The **command line's** invocation, before
+    /// `crate::pipeline::file_options` folded the file-on-the-command-line's
+    /// own `{-# OPTIONS #-}` into it.
+    ///
+    /// That distinction is the whole point.  Upstream, `createInterface` runs
+    /// `setOptionsFromSourcePragmas` on top of `optPragmaOptions`, which is
+    /// the command line — an importing file's pragma does **not** apply to its
+    /// imports.  Seeding from the folded invocation instead would check an
+    /// import under options it never asked for, and `--safe` is the flag that
+    /// makes that observable.
+    inv: crate::options::Invocation,
+    /// The `current` argument of `Imports.hs`'s `checkOptionsCompatible`, as a
+    /// **stack**: the options of the module whose imports are being resolved
+    /// right now, on top of those of the module that imported *it*, down to
+    /// the file on the command line at the bottom.  Never empty.
+    ///
+    /// A stack and not one record, because upstream asks the question once per
+    /// *edge* of the import graph and this resolver walks the graph depth
+    /// first.  Comparing everything against the root instead gets the two
+    /// standard kinds right by transitivity — if `A` is `--safe` then so must
+    /// `B` be, and then so must `C` — but it misses the mixed case: `A` with
+    /// `--rewriting`, `B` without, `C` with.  Upstream errors at the `B`/`C`
+    /// edge; against the root, `A` vs `C` passes (infective, and `A` has it)
+    /// and `A` vs `B` passes (`B` has nothing), so nothing objects.
+    ///
+    /// Bounded by [`MAX_DEPTH`] entries, because it is pushed and popped
+    /// exactly where [`FileImports::loading`] is — so its peak is 64
+    /// `PragmaOptions` records, not a function of the program's size.
+    ///
+    /// A type alias rather than a `#[cfg]` on this field, which PORTING.md
+    /// forbids; see [`crate::pipeline::ImporterOptions`].
+    importers: Vec<crate::pipeline::ImporterOptions>,
 }
 
 impl FileImports {
@@ -186,7 +284,29 @@ impl FileImports {
             next_hash: 1,
             failures: Vec::new(),
             imported: Vec::new(),
+            certify: None,
         }
+    }
+
+    /// [`FileImports::new`], plus what it takes to decide whether a module it
+    /// loads could be certified.
+    ///
+    /// See [`Certifying`] for why `inv` must be the **command line's**
+    /// invocation and not the one `crate::pipeline::file_options` produced.
+    #[must_use]
+    pub fn certifying(
+        include_paths: &[PathBuf],
+        input: &Path,
+        module_name: &CQName,
+        inv: &crate::options::Invocation,
+        importer: crate::pipeline::ImporterOptions,
+    ) -> FileImports {
+        let mut f = FileImports::new(include_paths, input, module_name);
+        f.certify = Some(Box::new(Certifying {
+            inv: inv.clone(),
+            importers: vec![importer],
+        }));
+        f
     }
 
     /// Take the loaded modules' declarations, in dependency order.
@@ -225,21 +345,44 @@ impl FileImports {
     }
 
     fn locate_parts(&self, parts: &[String]) -> Option<PathBuf> {
+        self.locate_all(parts).into_iter().next()
+    }
+
+    /// Every file `parts` could name **in the first root that has one**, in
+    /// [`crate::pipeline::SUPPORTED_EXTENSIONS`] order.
+    ///
+    /// `Agda.Interaction.FindFile.findFile'` collects the matches and
+    /// `AmbiguousTopLevelModuleName` is what it raises for more than one;
+    /// `~/agda/test/Fail/AmbiguousTopLevelModuleName` is `Imports/Ambiguous`
+    /// existing as both `.agda` and `.lagda`, and taking the first match made
+    /// it **exit 0** the moment the `D::Import` arm opened.
+    ///
+    /// Restricted to one root, where upstream searches the whole include path
+    /// at once.  That is the conservative half of the rule and it is the half
+    /// that is safe to have: a name that resolves in two *different* roots is
+    /// ambiguous upstream too, but reporting that here would turn every
+    /// corpus run with `-i lib/prim -i test -i test/Fail` into a hunt for
+    /// coincidences, and the direction of the mistake would be a wrong
+    /// *rejection* rather than a wrong accept.  Upstream's own tie-break
+    /// (`getIncludeDirs` order) is what the first-root rule preserves.
+    fn locate_all(&self, parts: &[String]) -> Vec<PathBuf> {
         for root in &self.roots {
             let mut stem = root.clone();
             for p in parts {
                 stem.push(p);
             }
-            for ext in crate::pipeline::SUPPORTED_EXTENSIONS {
+            let here: Vec<PathBuf> = crate::pipeline::SUPPORTED_EXTENSIONS
+                .iter()
                 // `SUPPORTED_EXTENSIONS` carries the leading dot, and
                 // `set_extension` does not want one.
-                let candidate = PathBuf::from(format!("{}{ext}", stem.display()));
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+                .map(|ext| PathBuf::from(format!("{}{ext}", stem.display())))
+                .filter(|c| c.is_file())
+                .collect();
+            if !here.is_empty() {
+                return here;
             }
         }
-        None
+        Vec::new()
     }
 
     /// Load `path` as module `x`, with `self` as the resolver for *its*
@@ -266,18 +409,113 @@ impl FileImports {
         let m = module_parser(Lexer::new(src, &text, ParseFlags::DEFAULT))
             .map_err(|e| e.to_string())?;
 
+        // `Agda.Interaction.FindFile.checkModuleName`, for an import.
+        //
+        // Upstream the expected name comes from `findFile`, which is exactly
+        // what `x` is here, and a file that declares something else is
+        // `ModuleNameUnexpected`.  A file with **no header at all** declares
+        // `_` — `figure_out_top_level_module` invents an anonymous module —
+        // and that is a mismatch too, which is the whole of
+        // `~/agda/test/Fail/Issue6173` and `Fail/Issue7208`: an empty
+        // hierarchical module imported by name, `agda` says
+        // `[ModuleNameUnexpected] … the unnamed module … should probably be
+        // named Issue7208.A`, and this build exited **0** on both the moment
+        // the `D::Import` arm opened.
+        //
+        // A hard failure rather than a refusal, because there is a golden
+        // error name for it and `crate::pipeline::unloadable_imports` can
+        // render it: exit 42 with `ModuleNameUnexpected`, which is what the
+        // goldens record.
+        //
+        // # What a headerless file is called, and why it is not simply wrong
+        //
+        // The first draft refused every headerless import, and that rejected
+        // five `test/Succeed` cases `agda` accepts — `Issue2229Reexport1` and
+        // `-2`, `ImportWarnings`, `ImportWarningsB` and `IgnoreWarnings`,
+        // whose helpers (`Issue2229Base.agda` and friends) are headerless on
+        // purpose.  Upstream derives the name from the *file path relative to
+        // the project root*, and the root is found by stripping one directory
+        // per qualifier of the **declared** name — so a file that declares
+        // nothing has zero qualifiers, roots at its own directory, and is
+        // called by its stem alone.  `Issue2229Base.agda` imported as
+        // `Issue2229Base` matches; `Issue7208/A.agda` imported as
+        // `Issue7208.A` does not, because its derived name is `A`.
+        let declared = m.name.to_string();
+        let expected = x.to_string();
+        let matches = if declared == "_" {
+            // `rootNameModule` with no qualifiers: the stem of the file.
+            path.file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.split('.').next())
+                .is_some_and(|stem| stem == expected)
+        } else {
+            declared == expected
+        };
+        if !matches {
+            return Err(MODULE_NAME_UNEXPECTED.to_owned());
+        }
+
+        // `setOptionsFromSourcePragmas`, and the rest of what `certifiable`
+        // asks of a file.  Run **before** the scope check, because the scope
+        // check branches on the options it produces.
+        let mut front = self.front_end(path, &m);
+
         let hash = ModuleNameHash(self.next_hash);
         self.next_hash += 1;
         self.loading.push(x.to_string());
+        // This module is the `current` side of `checkOptionsCompatible` for
+        // every import *it* makes, and those are resolved inside the scope
+        // check below.  Pushed and popped with `loading`, which is what bounds
+        // the stack; see `Certifying::importers`.
+        if let Some(ctx) = self.certify.as_deref_mut() {
+            ctx.importers.push(front.driver_options.clone());
+        }
         // `self` is the resolver for the nested check too, so `A` importing
         // `B` importing `C` works and shares one cache.  The borrow ends with
         // `sm`, before `loading` is popped.
-        let checked = {
+        let (checked, warnings) = {
             let mut sm = ScopeM::new(self);
             sm.supply = NameIdSupply::new(hash);
-            scope_check_module(&mut sm, &m)
+            // The same five `ScopeOptions` `crate::pipeline::scope_check` sets
+            // for the file on the command line, from **this** module's own
+            // options rather than from the default record.  Leaving them at
+            // the default was a real hole and not a tidiness one: with
+            // `safe_mode` false the nicifier's `unsafeDeclarationWarning`
+            // never fires, so an imported `{-# OPTIONS --safe #-}` module
+            // carrying a `{-# TERMINATING #-}` scope-checked clean here while
+            // `agda` rejects it.
+            sm.options.safe_mode = front.safe;
+            sm.options.builtin_module_with_safe_postulates =
+                crate::pipeline::builtin_module_with_safe_postulates(path);
+            sm.options.prop = front.prop;
+            sm.options.two_level = front.two_level;
+            sm.options.import_sorts = front.import_sorts;
+            let r = scope_check_module(&mut sm, &m);
+            let w = std::mem::take(&mut sm.warnings);
+            (r, w)
         };
         self.loading.pop();
+        if let Some(ctx) = self.certify.as_deref_mut() {
+            ctx.importers.pop();
+        }
+
+        // `getAllWarnings' ErrorWarnings` for an imported module.  Upstream
+        // this aborts the whole run; here it only revokes the certificate,
+        // which is the conservative direction and still rejects the importer
+        // (an uncertified cone is exit 86, not exit 0).  Without it, setting
+        // `safe_mode` above would have produced warnings that went nowhere:
+        // `load` used to drop `sm.warnings` on the floor.
+        if front.refusal.is_none() {
+            let fatal = crate::warnings::fatal(&warnings, &front.warning_options);
+            if let Some(w) = fatal.first() {
+                front.refusal = Some(format!(
+                    "its own scope check raised {}, which is in errorWarnings \
+                     ({} warning(s) in all)",
+                    w.name,
+                    fatal.len()
+                ));
+            }
+        }
 
         let info = checked.map_err(|e: ScopeError| e.to_string())?;
         let scope = info.scope;
@@ -311,9 +549,446 @@ impl FileImports {
             name: x.to_string(),
             decls: info.decls,
             source_hash: agda_utils::hash::hash_text(&text),
+            refusal: front.refusal,
+            options: front.options,
         });
         Ok(ImportedScope { name, modules })
     }
+}
+
+/// Everything reading one module's own `{-# OPTIONS #-}` decided about it.
+///
+/// Built by [`FileImports::front_end`] before the scope check, because four of
+/// the six fields are inputs to it.
+struct FrontEnd {
+    /// Why the module cannot be certified; see [`Imported::refusal`].
+    refusal: Option<String>,
+    /// Its own options, for [`Imported::options`].
+    options: crate::pipeline::TcOptions,
+    /// The same options in `agda-driver`'s spelling, to be pushed onto
+    /// [`Certifying::importers`] for the span of *this* module's own imports:
+    /// it is the `current` side of `checkOptionsCompatible` for every edge
+    /// leaving it.
+    driver_options: crate::pipeline::ImporterOptions,
+    /// `ScopeOptions::safe_mode`.
+    safe: bool,
+    /// `ScopeOptions::prop`.
+    prop: bool,
+    /// `ScopeOptions::two_level`.
+    two_level: bool,
+    /// `ScopeOptions::import_sorts`.
+    import_sorts: bool,
+    /// What `crate::warnings::fatal` needs in order to say whether a warning
+    /// this module's scope check raised is in `errorWarnings`: its own
+    /// `--safe`, its own `-Werror` and its own `-W`s.
+    warning_options: crate::options::PragmaOptions,
+}
+
+impl FrontEnd {
+    /// A module nothing could be established about, with the reason.
+    ///
+    /// The options are the defaults, which is the only thing they can be when
+    /// reading them is what failed — and it does not matter, because a module
+    /// with a refusal cannot certify its importer whatever it is checked
+    /// under.
+    fn refused(why: String) -> FrontEnd {
+        FrontEnd {
+            refusal: Some(why),
+            options: Default::default(),
+            driver_options: Default::default(),
+            safe: false,
+            prop: false,
+            two_level: false,
+            import_sorts: true,
+            warning_options: crate::options::PragmaOptions::default(),
+        }
+    }
+}
+
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+impl FileImports {
+    /// `setOptionsFromSourcePragmas` plus `crate::pipeline::certifiable`, for
+    /// one module this resolver is about to load.
+    ///
+    /// The three things it establishes, in the order a refusal is reported:
+    ///
+    /// 1. the module's own `{-# OPTIONS #-}` parse, are recognised, and are
+    ///    every one of them obeyed by this build — the same two tests
+    ///    `certifiable` makes of the file on the command line, against this
+    ///    module's own pragma rather than that one's;
+    /// 2. they are compatible with the importing module's, which is
+    ///    `Imports.hs`'s `checkOptionsCompatible`;
+    /// 3. the module passes [`crate::pipeline::front_end_certifiable`]: its
+    ///    name matches its file, nothing precedes its header, and every
+    ///    declaration form in it is one this build handles completely.  This
+    ///    is the test that catches a `{-# REWRITE #-}` inside an import, which
+    ///    `concrete_to_abstract::scope_check_pragma` otherwise drops in
+    ///    silence.
+    fn front_end(&self, path: &Path, m: &agda_syntax::concrete::Module) -> FrontEnd {
+        let Some(ctx) = self.certify.as_deref() else {
+            return FrontEnd::refused(
+                "this resolver was built as a locator only, so nothing read \
+                 that module's OPTIONS pragma (crate::imports::FileImports::new)"
+                    .to_owned(),
+            );
+        };
+        let fo = match crate::pragma::read(&ctx.inv, m) {
+            Ok(fo) => fo,
+            // A pragma `agda` itself rejects.  Upstream this is exit 42 for
+            // the whole run; here it is a refusal, which still rejects the
+            // importer and does not risk claiming an error this build has not
+            // rendered in the imported module's range.
+            Err(d) => {
+                return FrontEnd::refused(format!(
+                    "its OPTIONS pragma is not one agda accepts: {d}"
+                ))
+            }
+        };
+        let mut out = FrontEnd {
+            refusal: None,
+            options: crate::typecheck::tc_pragma_options(&fo.pragma_options),
+            driver_options: fo.pragma_options.clone(),
+            safe: fo.safe,
+            prop: fo.pragma_options.opt_prop(),
+            two_level: fo.pragma_options.opt_two_level(),
+            import_sorts: fo.pragma_options.opt_import_sorts(),
+            warning_options: crate::options::PragmaOptions {
+                verbose: Default::default(),
+                safe: fo.safe,
+                warn_to_error: fo.warn_to_error,
+                warning_words: fo.warning_words.clone(),
+            },
+        };
+        out.refusal = if !fo.dropped.is_empty() {
+            Some(format!(
+                "{} word(s) of its OPTIONS pragma(s) reached neither the option \
+                 record nor the unhonoured list: {}",
+                fo.dropped.len(),
+                fo.dropped.join(" ")
+            ))
+        } else if let Some(u) = fo.unhonoured.iter().find(|u| {
+            match unhonoured_is_vacuous(&u.flag, m) {
+                // The theorem is the *reason* this module was let through, so
+                // `-v1` prints it, exactly as it prints the certificate's six
+                // rows.  Without this the only observable difference between
+                // "the flag had nothing to act on" and "the flag was ignored"
+                // is that one exits 0.
+                Some(theorem) => {
+                    crate::trace(
+                        &ctx.inv,
+                        &format!(
+                            "{} asks for {}, which this build does not obey, \
+                             but {theorem}",
+                            path.display(),
+                            u.flag
+                        ),
+                    );
+                    false
+                }
+                None => true,
+            }
+        }) {
+            Some(format!(
+                "its OPTIONS pragma asks for {}, which is recorded as \
+                 unhonoured at the {} stage",
+                u.flag,
+                u.stage.name()
+            ))
+        } else if let Err(why) = options_compatible(
+            // The module that imported this one: the top of the stack.  It is
+            // never empty — `certifying` seeds it with the command-line file's
+            // options — but a `last()` that returned `None` would have to mean
+            // "compare against nothing", and refusing is the only safe reading
+            // of that, so it is spelled as a refusal rather than as a default.
+            match ctx.importers.last() {
+                Some(o) => o,
+                None => {
+                    return FrontEnd::refused(
+                        "the importer stack was empty, so there was nothing to \
+                         run checkOptionsCompatible against \
+                         (crate::imports::Certifying)"
+                            .to_owned(),
+                    )
+                }
+            },
+            &fo.pragma_options,
+        ) {
+            Some(why)
+        } else {
+            crate::pipeline::front_end_certifiable(&path.display().to_string(), m).err()
+        };
+        out
+    }
+}
+
+#[cfg(not(all(feature = "pragma-options", feature = "typecheck")))]
+impl FileImports {
+    /// Without `pragma-options` there is nothing that could read a module's
+    /// `{-# OPTIONS #-}`, and without `typecheck` there is no certificate to
+    /// revoke.  Either way every import is refused, which is the same answer
+    /// this build gave before any of this existed.
+    fn front_end(&self, _path: &Path, _m: &agda_syntax::concrete::Module) -> FrontEnd {
+        FrontEnd::refused(
+            "this build has no pragma-options/typecheck feature, so nothing \
+             could read the imported module's OPTIONS pragma"
+                .to_owned(),
+        )
+    }
+}
+
+/// Why an option this build accepts and does not obey has **nothing to act
+/// on** in this module, if it has nothing.
+///
+/// # Why this exists, and why it is not an exemption
+///
+/// `crate::pipeline::certifiable` refuses the file on the command line for any
+/// unhonoured flag, and it is right to: the flag was asked for and nothing
+/// did it.  Applied to an *imported* module the same rule is correct and, on
+/// this corpus, total — because `concrete_to_abstract`'s `importPrimitives`
+/// probes for `Agda.Primitive` on every file, and with `-i .../lib/prim` on
+/// the include path (which every sweep and `scripts/score.sh` pass) it is
+/// found and loaded.  Its header is
+///
+///     {-# OPTIONS --cubical-compatible --safe --no-import-sorts
+///                 --no-sized-types --no-guardedness --no-irrelevance
+///                 --level-universe #-}
+///
+/// Six of those seven are `Effect::Honoured` at this tip; `--cubical-compatible`
+/// is not.  **Measured**: with the plain rule the `Succeed` exit-0 row of
+/// `scripts/sweep-corpora.sh` goes to 0 out of 1994 and the `Fail` row to 0 out
+/// of 1849 — every file in both corpora, blocked on one module's one flag.
+///
+/// The wrong answer is to exempt `Agda.Primitive` by name, which would launder
+/// the one module every other module is checked against.  The right one is the
+/// same shape as `crate::typecheck::audit::Discharge::Vacuous`: **positive
+/// evidence that the obligation is empty for this module**, established here
+/// and not by trusting anything else.  So this is a theorem per flag, keyed on
+/// the flag and quantified over the module, and a flag with no theorem — which
+/// is every flag but one — still refuses.
+///
+/// # The one theorem, and how it was established
+///
+/// `--cubical-compatible` is `optCubicalCompatible`, and `cubicalCompatibleOption`
+/// has exactly seven readers in `agda` 2.9.0 outside the options modules
+/// themselves (`Monad/Base.hs:6328` is the accessor; `Options/Base.hs`,
+/// `Options/Default.hs` and `Serialise/Instances/Errors.hs` only carry the
+/// field):
+///
+/// | site | reached only from |
+/// |------|-------------------|
+/// | `Rules/Data.hs:192`  (`defineTranspIx`)  | a `data` declaration |
+/// | `Rules/Data.hs:323`  (`defineTranspFun`) | a `data` declaration |
+/// | `Rules/Record.hs:387`                    | a `record` declaration |
+/// | `Rules/LHS.hs:1601`                      | `checkLeftHandSide`, i.e. a clause |
+/// | `Rules/LHS/Unify.hs:252` (`buildLeftInverse`) | `unifyIndices`, from the same |
+/// | `Coverage.hs:906` (`withK`)              | `checkCoverage`, i.e. a definition with clauses |
+/// | `Coverage.hs:1082`                       | the same |
+/// | `Errors.hs:1701`                         | wording of an error one of the above raised |
+///
+/// So a module that declares no `data`, no `record` and no left-hand side
+/// reaches none of them, and checking it with the flag and without it are the
+/// same computation.  `Agda.Primitive` is exactly that module: `infixl`, seven
+/// `{-# BUILTIN #-}` pragmas and four `postulate`s.
+///
+/// The walk below is a **whitelist with a fail-closed default**, like
+/// `certifiable_decl`: a form it has not been told about is not vacuous, so a
+/// new `Declaration` variant refuses rather than being waved through.  It is
+/// iterative, because concrete declarations nest with the source text.
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+fn unhonoured_is_vacuous(
+    flag: &str,
+    m: &agda_syntax::concrete::Module,
+) -> Option<&'static str> {
+    use agda_syntax::concrete::Declaration as D;
+
+    // `Unhonoured::flag` is the word *plus* the range of the pragma it came
+    // from — `crate::pragma::unhonoured` puts it there because the
+    // `unimplemented` marker is one line and that is the only place that can
+    // say which pragma is responsible.  So the word is the first token, and
+    // comparing the whole string silently matched nothing (measured: the whole
+    // corpus stayed at exit 86).
+    let word = flag.split_whitespace().next().unwrap_or(flag);
+    let word = word.split('=').next().unwrap_or(word);
+    if word != "--cubical-compatible" {
+        return None;
+    }
+    // Each entry is a run of declarations still to visit.  Bounded by the
+    // module's own nesting depth, which is bounded by its parse.
+    let mut stack: Vec<&[D]> = vec![m.decls.as_ref()];
+    while let Some(run) = stack.pop() {
+        let Some((d, rest)) = run.split_first() else {
+            continue;
+        };
+        if !rest.is_empty() {
+            stack.push(rest);
+        }
+        match d {
+            // Nothing here is a data type, a record or a left-hand side.
+            // `Postulate` and `Primitive` are lists of type signatures;
+            // `Generalize` is one too.
+            D::TypeSig(_)
+            | D::Generalize(..)
+            | D::Infix(_)
+            | D::Syntax(_)
+            | D::Postulate(..)
+            | D::Primitive(..)
+            | D::Open(..)
+            | D::Import(_)
+            | D::Pragma(_) => {}
+            // Containers: the question is about their contents.
+            D::Mutual(_, ds)
+            | D::InterleavedMutual(_, ds)
+            | D::InstanceB(_, ds)
+            | D::LoneConstructor(_, ds)
+            | D::Private(_, _, ds) => stack.push(ds),
+            D::Module(_, md) => stack.push(md.decls.as_ref()),
+            // `FunClause`, every `Data*` and `Record*`, and everything this
+            // walk has not been taught: not provably empty.
+            _ => return None,
+        }
+    }
+    Some(
+        "the module declares no data type, no record and no left-hand side, \
+         and every site agda consults cubicalCompatibleOption at is inside \
+         checkDataDef, checkRecDef, checkLeftHandSide or checkCoverage",
+    )
+}
+
+/// `Agda.Interaction.Imports.checkOptionsCompatible`, over
+/// `Agda.Interaction.Options.Base.infectiveCoinfectiveOptions`.
+///
+/// Upstream this raises `InfectiveImport` / `CoInfectiveImport`, both of which
+/// are in `errorWarnings`, so an incompatible import is a hard rejection
+/// there.  Here it is a refusal — exit 86 rather than exit 42 — for the reason
+/// every other refusal in this module is one: the message is not rendered
+/// against a golden, and a refusal rejects the importer just the same.
+///
+/// # What each kind means
+///
+/// * **coinfective**: if the *importing* module has it, every imported module
+///   must.  `--safe` is the archetype: a safe module may not be built out of
+///   unsafe ones.
+/// * **infective**: if an *imported* module has it, the importing module must.
+///   `--rewriting` is the archetype: a rewrite rule from an import is live in
+///   the importer whether it asked for one or not.
+///
+/// Both reduce to `Bool`'s own order, exactly as upstream writes them:
+/// coinfective is `current <= imported`, infective is `imported <= current`.
+///
+/// # Two rows that are not either
+///
+/// `--cubical=compatible` and `--cubical=no-glue` carry their own `icOptionOK`
+/// upstream, and both are transcribed rather than approximated.
+#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+fn options_compatible(
+    current: &agda_driver::interaction::options::PragmaOptions,
+    imported: &agda_driver::interaction::options::PragmaOptions,
+) -> Result<(), String> {
+    use agda_driver::interaction::options::{Cubical, PragmaOptions as P};
+
+    /// `icOptionOK` for a plain coinfective option.
+    fn coinfective(f: fn(&P) -> bool) -> impl Fn(&P, &P) -> bool {
+        move |current, imported| !f(current) || f(imported)
+    }
+    /// `icOptionOK` for a plain infective option.
+    fn infective(f: fn(&P) -> bool) -> impl Fn(&P, &P) -> bool {
+        move |current, imported| !f(imported) || f(current)
+    }
+
+    // One closure per row rather than a table of function pointers: the two
+    // special rows do not fit the shape, and a `Vec<Box<dyn Fn>>` to hold them
+    // all would allocate 24 times per import for a fold that is 24 `&&`s.
+    macro_rules! row {
+        ($ok:expr, $what:expr) => {
+            if !$ok(current, imported) {
+                return Err(format!(
+                    "its options are incompatible with this module's: {}",
+                    $what
+                ));
+            }
+        };
+    }
+
+    // `coinfectiveOption`: the imported module must have it if we do.
+    row!(coinfective(P::opt_safe), "--safe is not used by the import");
+    row!(
+        coinfective(P::opt_without_k),
+        "--without-K is not used by the import"
+    );
+    // `cubicalCompatible`, verbatim: one must use `--cubical=compatible` in
+    // the imported module if it is used in the current one, except if the
+    // current module also uses `--with-K` and not `--safe`, and the imported
+    // module uses `--with-K`.
+    row!(
+        |c: &P, i: &P| {
+            !c.opt_cubical_compatible()
+                || i.opt_cubical_compatible()
+                || (!i.opt_without_k() && !c.opt_without_k() && !c.opt_safe())
+        },
+        "--cubical=compatible is not used by the import"
+    );
+    row!(
+        coinfective(|o: &P| !o.opt_universe_polymorphism()),
+        "--no-universe-polymorphism is not used by the import"
+    );
+    row!(
+        coinfective(|o: &P| !o.opt_cumulativity()),
+        "--no-cumulativity is not used by the import"
+    );
+    row!(
+        coinfective(P::opt_level_universe),
+        "--level-universe is not used by the import"
+    );
+    // `infectiveOption`: we must have it if the imported module does.
+    row!(
+        infective(|o: &P| o.opt_cubical().is_some()),
+        "the import uses --cubical and this module does not"
+    );
+    // `cubicalWithoutGlue`: if this module uses cubical without glue, the
+    // imported modules cannot use glue.
+    row!(
+        |c: &P, i: &P| !matches!(
+            (c.opt_cubical(), i.opt_cubical()),
+            (Some(Cubical::CWithoutGlue), Some(Cubical::CFull))
+                | (Some(Cubical::CWithoutGlue), Some(Cubical::CErased))
+        ),
+        "this module is --cubical=no-glue and the import might contain glue"
+    );
+    row!(infective(P::opt_guarded), "the import uses --guarded");
+    row!(infective(P::opt_irrelevance), "the import uses --irrelevance");
+    row!(infective(P::opt_prop), "the import uses --prop");
+    row!(infective(P::opt_two_level), "the import uses --two-level");
+    row!(infective(P::opt_rewriting), "the import uses --rewriting");
+    row!(
+        infective(P::opt_local_rewriting),
+        "the import uses --local-rewriting"
+    );
+    row!(
+        infective(P::opt_sized_types),
+        "the import uses --sized-types"
+    );
+    row!(
+        infective(P::opt_guardedness),
+        "the import uses --guardedness"
+    );
+    row!(infective(P::opt_flat_split), "the import uses --flat-split");
+    row!(infective(P::opt_polarity), "the import uses --polarity");
+    row!(infective(P::opt_cohesion), "the import uses --cohesion");
+    row!(infective(P::opt_erasure), "the import uses --erasure");
+    row!(
+        infective(P::opt_erased_matches),
+        "the import uses --erased-matches"
+    );
+    row!(infective(P::opt_funext), "the import uses --erased-funext");
+    row!(infective(P::opt_propext), "the import uses --erased-propext");
+    // `optQuotients` has no accessor in `agda-driver`; the field is the whole
+    // of it (`WithDefault<bool, false>`), which is what an accessor would
+    // collapse.
+    row!(
+        infective(|o: &P| o.quotients.collapse()),
+        "the import uses --erased-quotients"
+    );
+    Ok(())
 }
 
 impl ImportResolver for FileImports {
@@ -337,17 +1012,34 @@ impl ImportResolver for FileImports {
             return Ok(None);
         }
 
-        let found = match self.find(x) {
-            Some(p) => p,
-            None => {
+        let parts: Vec<String> = x.qname_parts().iter().map(ToString::to_string).collect();
+        let candidates = self.locate_all(&parts);
+        let found = match candidates.len() {
+            0 => {
                 self.failures
                     .push((key.clone(), "no such file on the include path".to_owned()));
+                self.cache.insert(key, None);
+                return Ok(None);
+            }
+            1 => candidates[0].clone(),
+            // `findFile'`: more than one file for one module name is
+            // `AmbiguousTopLevelModuleName`, not a tie to be broken.
+            _ => {
+                self.failures.push((key.clone(), AMBIGUOUS_MODULE.to_owned()));
                 self.cache.insert(key, None);
                 return Ok(None);
             }
         };
         let loaded = match self.load(x, &found) {
             Ok(s) => Some(s),
+            // A reason `crate::pipeline::unloadable_imports` has an Agda error
+            // name for is recorded **verbatim**, because that is what it
+            // matches on; anything else keeps the file name in front of it,
+            // which is what a reader of a parse or scope failure needs.
+            Err(why) if why == MODULE_NAME_UNEXPECTED => {
+                self.failures.push((key.clone(), why));
+                None
+            }
             Err(why) => {
                 self.failures
                     .push((key.clone(), format!("{}: {why}", found.display())));
@@ -389,6 +1081,33 @@ mod tests {
             q = CQName::Qual(simple_name(p), Box::new(q));
         }
         q
+    }
+
+    /// A resolver that can decide whether what it loads is certifiable, which
+    /// is what the pipeline builds and therefore what these fixtures have to
+    /// exercise: a [`FileImports::new`] one refuses every module it loads, so
+    /// a test built on one would assert the pre-`certifying` behaviour for
+    /// ever.
+    ///
+    /// `Main` is the importing module in every fixture below, and `-i <dir>`
+    /// is its whole include path.
+    #[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+    fn certifying_resolver(dir: &Path, input: &Path) -> FileImports {
+        let inv = crate::options::parse(
+            "ragda",
+            &[
+                format!("-i{}", dir.display()),
+                input.display().to_string(),
+            ],
+        )
+        .expect("the fixture's command line parses");
+        FileImports::certifying(
+            std::slice::from_ref(&dir.to_path_buf()),
+            input,
+            &qname(&["Main"]),
+            &inv,
+            Default::default(),
+        )
     }
 
     #[test]
@@ -479,7 +1198,7 @@ mod tests {
     /// Asserted through `typecheck::check_cone` rather than by counting
     /// definitions, because what the bug did was raise `NoSuchName`, and the
     /// only thing that proves it does not any more is that it does not.
-    #[cfg(feature = "typecheck")]
+    #[cfg(all(feature = "pragma-options", feature = "typecheck"))]
     #[test]
     fn an_imported_name_reaches_the_signature() {
         use agda_syntax::parser::grammar::module_parser;
@@ -497,11 +1216,7 @@ mod tests {
         let main = "module Main where\nopen import Lib\npostulate b : A\n";
         std::fs::write(dir.join("Main.agda"), main).expect("write");
 
-        let mut imports = FileImports::new(
-            std::slice::from_ref(&dir),
-            &dir.join("Main.agda"),
-            &qname(&["Main"]),
-        );
+        let mut imports = certifying_resolver(&dir, &dir.join("Main.agda"));
         let text = agda_utils::utf8::decode_text(main.as_bytes()).expect("utf8");
         let m = module_parser(Lexer::for_source(&text)).expect("parses");
         let info = {
@@ -551,7 +1266,7 @@ mod tests {
     /// top-level declaration as the retry boundary would have exactly one
     /// boundary per module and the first construct this build cannot check
     /// would cost every definition in the file.
-    #[cfg(feature = "typecheck")]
+    #[cfg(all(feature = "pragma-options", feature = "typecheck"))]
     #[test]
     fn a_nested_definition_survives_a_sibling_this_build_cannot_check() {
         use agda_syntax::parser::grammar::module_parser;
@@ -575,11 +1290,7 @@ mod tests {
         let main = "module Main where\nopen import Lib\nopen Inner\npostulate b : A\n";
         std::fs::write(dir.join("Main.agda"), main).expect("write");
 
-        let mut imports = FileImports::new(
-            std::slice::from_ref(&dir),
-            &dir.join("Main.agda"),
-            &qname(&["Main"]),
-        );
+        let mut imports = certifying_resolver(&dir, &dir.join("Main.agda"));
         let text = agda_utils::utf8::decode_text(main.as_bytes()).expect("utf8");
         let m = module_parser(Lexer::for_source(&text)).expect("parses");
         let info = {
@@ -670,6 +1381,82 @@ mod tests {
         let mut sm = ScopeM::new(&mut imports);
         let _ = scope_check_module(&mut sm, &m);
         assert!(imports.failures.iter().any(|(_, why)| why == "cyclic import"));
+    }
+
+    /// A pragma `concrete_to_abstract::scope_check_pragma` drops in silence,
+    /// one import away, is a refusal on the module that carries it.
+    ///
+    /// This is the shape `scripts/cert-oracle.sh`'s `RejConePragma` pins from
+    /// the outside, kept here as well because the outside version needs a real
+    /// `agda` on the path and this one does not. The importer is clean: what
+    /// must stop it is the *import*.
+    #[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+    #[test]
+    fn a_dropped_pragma_one_import_away_refuses_the_module_that_carries_it() {
+        use agda_syntax::parser::grammar::module_parser;
+        use agda_syntax::parser::lexer::Lexer;
+        use agda_syntax::translation::concrete_to_abstract::scope_check_module;
+
+        let dir = tempdir();
+        std::fs::write(
+            dir.join("Lib.agda"),
+            "module Lib where\n\
+             postulate A : Set\n\
+             postulate a : A\n\
+             {-# REWRITE a #-}\n",
+        )
+        .expect("write");
+        let main = "module Main where\nopen import Lib\n";
+        std::fs::write(dir.join("Main.agda"), main).expect("write");
+
+        let mut imports = certifying_resolver(&dir, &dir.join("Main.agda"));
+        let text = agda_utils::utf8::decode_text(main.as_bytes()).expect("utf8");
+        let m = module_parser(Lexer::for_source(&text)).expect("parses");
+        let _info = {
+            let mut sm = ScopeM::new(&mut imports);
+            scope_check_module(&mut sm, &m).expect("checks")
+        };
+        let imported = imports.take_imported();
+        let lib = imported
+            .iter()
+            .find(|i| i.name == "Lib")
+            .expect("Lib loaded");
+        assert!(
+            lib.refusal
+                .as_deref()
+                .is_some_and(|r| r.contains("pragma other than BUILTIN")),
+            "{:?}",
+            lib.refusal
+        );
+    }
+
+    /// `checkOptionsCompatible`, both directions, on the two rows that carry
+    /// the argument: `--safe` is coinfective and `--rewriting` is infective.
+    #[cfg(all(feature = "pragma-options", feature = "typecheck"))]
+    #[test]
+    fn coinfective_and_infective_options_point_opposite_ways() {
+        use agda_driver::interaction::options::with_default::WithDefault;
+        use agda_driver::interaction::options::PragmaOptions as P;
+
+        let plain = P::default();
+        let safe = P {
+            safe: WithDefault::Value(true),
+            ..P::default()
+        };
+        let rewriting = P {
+            rewriting: WithDefault::Value(true),
+            ..P::default()
+        };
+
+        // Coinfective: a `--safe` module may not import a module that is not.
+        assert!(options_compatible(&safe, &safe).is_ok());
+        assert!(options_compatible(&plain, &safe).is_ok());
+        assert!(options_compatible(&safe, &plain).is_err());
+        // Infective: a module that is not `--rewriting` may not import one
+        // that is, and the implication runs the other way round.
+        assert!(options_compatible(&rewriting, &rewriting).is_ok());
+        assert!(options_compatible(&rewriting, &plain).is_ok());
+        assert!(options_compatible(&plain, &rewriting).is_err());
     }
 
     /// A scratch directory that does not collide between tests.  No

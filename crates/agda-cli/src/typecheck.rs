@@ -280,6 +280,25 @@ struct ConeEntry {
     skipped: usize,
     /// `Definition`s the module put in the shared signature.
     definitions: usize,
+    /// [`crate::imports::Imported::refusal`], carried through so that
+    /// [`verdict_in_cone`] can revoke the certificate for it.
+    ///
+    /// The type-checking half of "this module is sound" is `incomplete` above;
+    /// this is the front-end half, and a certificate needs both to be clear
+    /// for every module in the cone.  `check_cone_keeping_state` adds one more
+    /// reason of its own after the whole cone is in; see [`ConeEntry::metas`].
+    refusal: Option<String>,
+    /// The metavariables this module's `seed_decls` created: `meta_count()`
+    /// before it, to `meta_count()` after it.
+    ///
+    /// Read once, at the end of [`check_cone_keeping_state`], to decide
+    /// whether an importer's `--allow-unsolved-metas` is about to excuse a
+    /// meta of *this* module's — which upstream's per-module `checkSolvedMetas`
+    /// would have reported.  It has to be a range recorded now and consulted
+    /// then, rather than a count taken in the loop: a meta this module opened
+    /// can be solved by a *later* module or by the importing file, and one
+    /// that is solved is not a hole.
+    metas: std::ops::Range<usize>,
 }
 
 /// What [`seed_decls`] accumulated over one module.
@@ -509,22 +528,42 @@ pub fn check_cone_keeping_state(
     opts: PragmaOptions,
 ) -> (Verdict, ConeState) {
     let mut st = TCState::new();
-    // The cone is elaborated under **this file's** options, which is a
-    // deviation: upstream every module carries its own `PragmaOptions` and
-    // `checkOptionsCompatible` compares them across an import.  Nothing here
-    // reads an imported module's pragmas at all (`crate::imports` keeps the
-    // scope, not the options), so the alternative would be the *defaults*, and
-    // the defaults are not what the importer was compiled with.  The direction
-    // matters only for the leniency flags, and there this is the conservative
-    // reading: an import checked under `--allow-unsolved-metas` cannot be
-    // certified anyway, because `verdict_in_cone` revokes the certificate for
-    // any cone with a hole in it.
-    st.set_pragma_options(opts);
     st.set_depth_limit(4096);
 
+    // **Each module of the cone is elaborated under its own
+    // `{-# OPTIONS #-}`**, which is `createInterface`'s
+    // `setOptionsFromSourcePragmas` — `crate::imports::load` reads them and
+    // `Imported::options` carries them here.
+    //
+    // This used to be one `set_pragma_options(opts)` for the whole run, and
+    // that was a wrong accept in *both* directions, not merely a deviation.
+    // An imported `{-# OPTIONS --safe #-}` module was checked without
+    // `--safe`, so `agda` rejected it and this build did not; and an importing
+    // file's `--type-in-type` leaked into an import that never asked for one,
+    // so a definition `agda` refuses to admit in that module was admitted
+    // here.  What keeps the *combination* of two modules with different
+    // options honest is `crate::imports::options_compatible`, upstream's
+    // `checkOptionsCompatible`, which refuses across an import exactly the
+    // pairs upstream errors on.
+    //
+    // `set_pragma_options`' own note says to call it before the first
+    // declaration is checked, on the grounds that upstream has nothing to
+    // invalidate — it checks each module in its own `TCState`.  This loop
+    // calls it once per module instead, so the grounds have to be re-made
+    // here.  They hold for the reduce cache today (`reduce.rs` reads no
+    // option; `pragma_options()` has readers only in `conversion`,
+    // `primitive::cubical::base`, `rules::modality`, `rules::lhs::unify` and
+    // `rules::decl`, none of which memoises) — but that is a property of
+    // another crate, and a cache that starts reading an option would make this
+    // silently wrong.  So the generation is bumped with the options, which is
+    // exactly the invalidation `reduce_generation` exists for and costs one
+    // increment per imported module.
     let mut cone: Vec<ConeEntry> = Vec::with_capacity(imported.len());
     for m in imported {
         let before = st.definition_count();
+        let metas_before = st.meta_count();
+        st.set_pragma_options(m.options.clone());
+        st.bump_reduce_generation();
         // `imported` is in dependency order (see `crate::imports::FileImports`
         // `imported`), so every name this module mentions is already in `st`.
         let mut seed = Seed::default();
@@ -534,8 +573,14 @@ pub fn check_cone_keeping_state(
             incomplete: seed.first_failure,
             skipped: seed.skipped,
             definitions: st.definition_count().saturating_sub(before),
+            refusal: m.refusal.clone(),
+            metas: metas_before..st.meta_count(),
         });
     }
+    // Back to this file's own options for its own declarations and for the
+    // post-pass audit, which is about *this* module.  Same invalidation.
+    st.set_pragma_options(opts);
+    st.bump_reduce_generation();
 
     // The importing module's own warnings and metas, so that the `Unsupported`
     // line describes *this* file rather than the whole cone.
@@ -563,6 +608,47 @@ pub fn check_cone_keeping_state(
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, own)
     };
+    // **`--allow-unsolved-metas` does not reach across an import.**
+    //
+    // It is the one option the post-pass audit itself reads, and the one place
+    // per-module options are not enough on their own: `audit::solved_metas`
+    // excuses an open meta *anywhere in the shared state* when the flag is on,
+    // and the flag it reads is this file's.  Upstream runs `checkSolvedMetas`
+    // once per module, under that module's own options, so an import that did
+    // not ask for the flag is reported whatever the importer asked for.
+    //
+    // Asked here rather than in the loop above, and asked about *this
+    // module's* metas rather than about the flag alone.  Both halves were
+    // measured: asking in the loop is wrong because a meta an import opens can
+    // be solved by a later module or by this file, and asking about the flag
+    // alone refused `Agda.Primitive` — which has no metavariables at all — and
+    // with it `test/Succeed/Issue1998` and `Issue2131`.
+    //
+    // What this does **not** cover is a live *constraint* an import left
+    // behind: `audit::solved_metas` excuses those under the same flag and a
+    // constraint carries no module.  In practice a live constraint comes with
+    // an open meta, which is caught here; the gap is stated rather than
+    // papered over.
+    //
+    // The converse needs nothing: an importer *without* the flag inherits the
+    // import's leftovers and the audit refuses, which is an over-rejection and
+    // is the direction this build is allowed to be wrong in.
+    if opts.allow_unsolved {
+        for (c, m) in cone.iter_mut().zip(imported) {
+            if c.refusal.is_none()
+                && !m.options.allow_unsolved
+                && audit::any_open_meta_in(&st, c.metas.clone())
+            {
+                c.refusal = Some(
+                    "it left a metavariable unsolved and does not use \
+                     --allow-unsolved-metas, which the importing module does, \
+                     so this run's post-pass audit would excuse a meta agda \
+                     reports"
+                        .to_owned(),
+                );
+            }
+        }
+    }
     // The guard promised above is discharged inside `verdict_in_cone`: an
     // uncertified cone revokes the certificate there, so every variant is
     // already decided by the time it returns.
@@ -603,22 +689,44 @@ fn verdict_in_cone(
         // **An uncertified cone revokes the certificate.**  A certificate says
         // *this* module's post-passes are discharged; it says nothing about its
         // imports, and `check_decls` returning `Ok(())` over an import is not a
-        // certification of that import — which is why no interface is written.
-        // A module whose cone has a hole was checked against a signature with
-        // definitions missing from it, so a name that resolved may have
-        // resolved to nothing.  An empty cone is not a hole, and neither is a
-        // cone every declaration of which checked.
+        // certification of that import.  There are two ways a module of the
+        // cone can fail to be one, and **both** revoke:
+        //
+        //  * [`ConeEntry::incomplete`] — a declaration this build could not
+        //    check.  The module was checked against a signature with
+        //    definitions missing from it, so a name that resolved may have
+        //    resolved to nothing.
+        //  * [`ConeEntry::refusal`] — `crate::imports::load`'s front-end
+        //    verdict on that module: its own `{-# OPTIONS #-}`, its name, its
+        //    header, its declaration forms and its `errorWarnings`.  This is
+        //    the half that catches a `{-# REWRITE #-}` one import away, which
+        //    `scope_check_pragma` drops in silence and which no amount of
+        //    type-checking the cone would have noticed.
+        //
+        // An empty cone is not a hole, and neither is a cone every declaration
+        // of which checked *and* whose every module the front end cleared.
         //
         // The revocation goes through this function's own note below rather
         // than returning early, so the cone bookkeeping a caller reads is the
         // same either way.
         Verdict::Checked(cert) => {
-            if cone.iter().all(|c| c.incomplete.is_none()) {
+            let refused: Vec<&ConeEntry> =
+                cone.iter().filter(|c| c.refusal.is_some()).collect();
+            if cone.iter().all(|c| c.incomplete.is_none()) && refused.is_empty() {
                 return Verdict::Checked(cert);
             }
-            "this module's own post-passes are all discharged, but it was \
-             checked against an import cone with holes in it"
-                .to_owned()
+            if let Some(c) = refused.first() {
+                format!(
+                    "this module's own post-passes are all discharged, but the \
+                     imported module {} is not certifiable by this build: {}",
+                    c.name,
+                    c.refusal.as_deref().unwrap_or("?")
+                )
+            } else {
+                "this module's own post-passes are all discharged, but it was \
+                 checked against an import cone with holes in it"
+                    .to_owned()
+            }
         }
         v => return v,
     };
@@ -626,13 +734,31 @@ fn verdict_in_cone(
         return Verdict::Unsupported(detail);
     }
     let holed: Vec<&ConeEntry> = cone.iter().filter(|c| c.incomplete.is_some()).collect();
+    let refused: Vec<&ConeEntry> = cone.iter().filter(|c| c.refusal.is_some()).collect();
     let defs: usize = cone.iter().map(|c| c.definitions).sum();
+    // The old wording here was "none of them is certified (checkDecls
+    // returning Ok is not an accept in this build, so an import cannot be one
+    // either)", and a first-blocker census found it on **643 of the 1410
+    // measured `Succeed` cases** — as a suffix on almost every other bucket,
+    // because it was appended to *every* cone whatever was wrong with it.  It
+    // is no longer true: an import cone with nothing outstanding about it now
+    // certifies, so this line has to say what is outstanding about *this* one
+    // or a census cannot rank anything.
     let mut note = format!(
-        "{detail}; the {} imported module(s) contributed {defs} definition(s) \
-         and none of them is certified (checkDecls returning Ok is not an \
-         accept in this build, so an import cannot be one either)",
-        cone.len()
+        "{detail}; the {} imported module(s) contributed {defs} definition(s), \
+         {} of them with declarations this build could not check and {} \
+         refused by the front end",
+        cone.len(),
+        holed.len(),
+        refused.len()
     );
+    if let Some(c) = refused.first() {
+        note.push_str(&format!(
+            "; the first refusal is {}: {}",
+            c.name,
+            c.refusal.as_deref().unwrap_or("?")
+        ));
+    }
     if !holed.is_empty() {
         // Name at most three: this is one line, and the first is the one a
         // census wants to bucket on.
@@ -1640,6 +1766,30 @@ mod audit {
     /// which is why `unsafePragmaOptions` lists this flag separately from
     /// `--allow-incomplete-matches`, `--no-positivity-check` and
     /// `--no-termination-check`.
+    /// Is any metavariable numbered in `range` still uninstantiated?
+    ///
+    /// The per-module half of [`solved_metas`], for
+    /// [`super::check_cone_keeping_state`]: the same `InstV`-or-not test, over
+    /// a slice of the meta store rather than over all of it.  Metavariables
+    /// are numbered in creation order and never renumbered, so a contiguous
+    /// range is exactly "the metas one module's `seed_decls` created".
+    ///
+    /// `ModuleNameHash::NONE` is what `TCState` mints them under, which is why
+    /// the index alone identifies one; the same assumption is in
+    /// [`solved_metas`] and there is one meta store.
+    pub fn any_open_meta_in(st: &TCState, range: std::ops::Range<usize>) -> bool {
+        // Clamped, because a rolled-back declaration can leave `meta_count`
+        // lower than the `end` recorded for a module that ran before it.
+        let end = range.end.min(st.meta_count());
+        (range.start..end).any(|i| {
+            let m = agda_syntax::common::MetaId::new(
+                i as u64,
+                agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+            );
+            !matches!(st.meta(m).instantiation, MetaInstantiation::InstV(_))
+        })
+    }
+
     fn solved_metas(st: &TCState, opts: super::PragmaOptions) -> Result<Discharge, String> {
         let mut open = 0usize;
         for i in 0..st.meta_count() {

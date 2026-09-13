@@ -26,8 +26,8 @@
 //!
 //! Handled: variable patterns, wildcards, constructor patterns (including
 //! nested ones, via `updateProblemEqs`), literal patterns, dot patterns,
-//! as-patterns, absurd patterns on visibly empty types, and implicit-argument
-//! insertion.
+//! as-patterns, absurd patterns on visibly empty types, implicit-argument
+//! insertion, and **projection (copattern) patterns**, via [`split_rest`].
 //!
 //! Every other pattern form raises [`TCErr::NotImplemented`], never falls
 //! through:
@@ -35,7 +35,6 @@
 //! | form | why |
 //! |---|---|
 //! | `A.RecP` | needs `Rules/Record.hs`'s `getRecordConstructor` |
-//! | `A.ProjP` (copattern) | needs `disambiguateProjection` and the rest type machinery |
 //! | `A.EqualP` | cubical `Partial`; needs `splitPartial` |
 //! | `A.DefP` | higher inductive types |
 //! | `A.WithP` | see below: a with-pattern never reaches a *split* |
@@ -91,6 +90,7 @@
 pub mod unify;
 
 use agda_syntax::abstract_syntax as a;
+use agda_syntax::abstract_syntax::name::IsProjP;
 use agda_syntax::common::{
     same_hiding, unnamed, visible, ArgInfo, NamedArg, NamedName,
 };
@@ -166,9 +166,23 @@ struct LHSState {
     eqs: Vec<ProblemEq>,
     /// `_problemRestPats`: user patterns not yet typed.
     rest: Vec<NamedArg<a::Pattern>>,
-    /// `_lhsTarget`, without the `Arg`: the modality on it only ever differs
-    /// from the default after an irrelevant *projection* pattern, and copatterns
-    /// are not in this port.
+    /// `_lhsTarget`, without the `Arg`.
+    ///
+    /// # Deviation from the Haskell original: no `Arg` on the target
+    ///
+    /// Upstream's `_lhsTarget :: Arg Type` carries an `ArgInfo` whose modality
+    /// is the *last projection's* field decoration.  It has exactly two
+    /// readers upstream: `splitRest`'s `m = getModality target'`, which
+    /// resurrects irrelevant pattern variables, and `Rules/Def.hs`'s
+    /// `clauseType = Just $ lhsBodyType lhsResult`.
+    ///
+    /// The first is done *eagerly*, inside [`split_rest`], out of the very
+    /// projection being split on — the same value, one step earlier — so
+    /// nothing has to be carried between iterations for it.  The second has no
+    /// reader in this port: nothing reads the `ArgInfo` of a
+    /// [`Clause::ty`](crate::syntax_internal::Clause::ty).  Carrying the field
+    /// anyway would be a field with no reader, which is the shape
+    /// `PORTING.md` forbids.
     target: Type,
 }
 
@@ -230,8 +244,19 @@ pub struct LHSResult {
 /// [`is_trivially_covering`](crate::rules::def) accepts only a single clause
 /// whose patterns are all `VarP`, which is exactly the case in which the
 /// unifier never ran.
+///
+/// # `f`: upstream's `LetOrClause`
+///
+/// A projection copattern builds `self = Def f (patternsToElims ip)` — the
+/// partial application of the function *being defined* to the patterns so far
+/// — and applies the projection's type to it.  So the left-hand-side checker
+/// needs the name of the definition it is checking.  Upstream passes
+/// `ClauseLHS x` (or `LetLHS`, where [`split_rest`] is `__IMPOSSIBLE__`
+/// because a `let` pattern has no projections); this port has no `let`-pattern
+/// caller, so the name is not optional here.
 pub fn check_left_hand_side<R>(
     tc: &mut Tc<'_>,
+    f: QNameId,
     ps: &[NamedArg<a::Pattern>],
     a: Type,
     with: Option<(crate::syntax_internal::SubstId, &[a::ProblemEq])>,
@@ -242,7 +267,7 @@ pub fn check_left_hand_side<R>(
         let eqs = with_stripped_eqs(tc, with_sub, stripped, &st)?;
         st.eqs.extend(eqs);
     }
-    let st = check_lhs(tc, st)?;
+    let st = check_lhs(tc, f, st)?;
     final_checks(tc, st, k)
 }
 
@@ -602,14 +627,16 @@ fn update_problem_rest(tc: &mut Tc<'_>, st: LHSState) -> TCM<LHSState> {
             rest,
             target,
         )?;
-        // Upstream takes the prefix before the first projection pattern; a
-        // projection pattern here is a copattern, which this port refuses.
-        if let Some(p) = ps.first() {
-            if matches!(&p.thing.thing, a::Pattern::ProjP(_)) {
-                return Err(TCErr::NotImplemented("copattern (projection) left-hand side"));
-            }
-        }
-        let m = ps.len();
+        // `let m = length $ takeWhile (isNothing . A.isProjP) ps`: only the
+        // patterns *before* the first projection can be moved into the
+        // problem.  A projection pattern eliminates the target rather than an
+        // argument of it, and [`split_rest`] is what consumes it, out of
+        // `rest`.  (Issue #734: do only the necessary `telView`, so that
+        // clause types are preserved as much as possible.)
+        let m = ps
+            .iter()
+            .take_while(|p| !matches!(&p.thing.thing, a::Pattern::ProjP(_)))
+            .count();
         let (gamma, b) = pi_view(tc, m, target)?;
         let n = gamma.len();
         for (p, e) in ps.iter().zip(gamma.entries.iter()) {
@@ -752,8 +779,19 @@ fn update_problem_eqs(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<ProblemEq
     while let Some(eq) = work.pop() {
         match &eq.pat {
             a::Pattern::WildP(_) => out.push(eq),
+            // `update eq@(ProblemEq p@A.ProjP{} _ _) = typeError $
+            //  IllformedProjectionPatternAbstract p`.  A projection in an
+            // *argument* position is a user error, not a gap: `update_problem_rest`
+            // only ever moves non-projection patterns into the equations, so
+            // the only way here is a projection nested inside a constructor
+            // pattern.  `IllformedProjectionPatternAbstract` is not one of the
+            // `TypeError` constructors this port has (see the module header),
+            // so it goes through `generic_error` with upstream's own wording.
             a::Pattern::ProjP(_) => {
-                return Err(TCErr::NotImplemented("projection pattern in an argument position"))
+                return crate::rules::generic_error(
+                    tc,
+                    "Ill-formed projection pattern",
+                )
             }
             a::Pattern::AsP(q) => {
                 let x = q.name.clone();
@@ -1039,7 +1077,7 @@ fn disambiguate_constructor(
 /* -------------------------------------------------------------------------- */
 
 /// `checkLHS`.  A `loop`, not recursion: see the module documentation.
-fn check_lhs(tc: &mut Tc<'_>, mut st: LHSState) -> TCM<LHSState> {
+fn check_lhs(tc: &mut Tc<'_>, f: QNameId, mut st: LHSState) -> TCM<LHSState> {
     // One iteration per split, and a split always removes one non-variable
     // pattern, so the bound is the number of constructor/literal patterns
     // written.  The counter is belt and braces against a bug turning into a
@@ -1056,17 +1094,6 @@ fn check_lhs(tc: &mut Tc<'_>, mut st: LHSState) -> TCM<LHSState> {
         let candidates: Vec<usize> = (0..st.eqs.len())
             .filter(|k| needs_split(&st.eqs[*k].pat))
             .collect();
-        if candidates.is_empty() {
-            // `trySplitRest`: the remaining patterns are projections, or the
-            // target is not a function type.
-            return if st.rest.is_empty() {
-                crate::monad::base::impossible()
-            } else {
-                Err(TCErr::NotImplemented(
-                    "left-hand side pattern that eliminates a non-function type",
-                ))
-            };
-        }
         let mut first_err: Option<TCErr> = None;
         let mut next: Option<LHSState> = None;
         for k in candidates {
@@ -1087,9 +1114,32 @@ fn check_lhs(tc: &mut Tc<'_>, mut st: LHSState) -> TCM<LHSState> {
                 }
             }
         }
+        // `foldr trySplit trySplitRest splitsToTry`: the rest is the *last*
+        // resort, tried only once every argument split has failed.
+        if next.is_none() {
+            let Some(p) = st.rest.first().cloned() else {
+                // Upstream's `Left [] -> __IMPOSSIBLE__` when there were no
+                // splits to try, and the first split error otherwise.
+                return match first_err {
+                    Some(e) => Err(e),
+                    None => crate::monad::base::impossible(),
+                };
+            };
+            match try_soft(tc, |tc| split_rest(tc, f, &st, &p)) {
+                Ok(s) => next = Some(s),
+                Err(e) => {
+                    if matches!(e, TCErr::NotImplemented(_)) {
+                        return Err(e);
+                    }
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+        }
         match next {
             Some(s) => st = update_lhs_state(tc, s)?,
-            None => return Err(first_err.expect("candidates is non-empty")),
+            None => return Err(first_err.expect("some attempt failed")),
         }
     }
 }
@@ -1148,6 +1198,449 @@ fn split_arg(tc: &mut Tc<'_>, st: &LHSState, k: usize) -> TCM<LHSState> {
         // `needs_split` selected this equation, so nothing else can be here.
         _ => crate::monad::base::impossible(),
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* splitRest: the projection (copattern) left-hand side                       */
+/* -------------------------------------------------------------------------- */
+
+/// `patternsToElims`.
+///
+/// ```haskell
+/// patternsToElims = map toElim
+///   where
+///     toElim :: NamedArg DeBruijnPattern -> Elim
+///     toElim (Arg ai (Named _ (ProjP o d))) = Proj o d
+///     toElim (Arg ai (Named _ p))           = Apply $ Arg ai $ toTm p
+/// ```
+///
+/// This is the one place a `ProjP` has to be read rather than skipped:
+/// `self`, the partial application a copattern projects out of, is exactly the
+/// defined name applied to the *elimination* form of the patterns so far, and
+/// a projection pattern is an elimination.  [`unify::pattern_to_term`] cannot
+/// do it — a projection has no term form and it `__IMPOSSIBLE__`s — so the
+/// `ProjP` case is dispatched here, before the term conversion is reached.
+pub fn patterns_to_elims(
+    tc: &mut Tc<'_>,
+    ps: &[NamedArg<DeBruijnPattern>],
+) -> TCM<Vec<Elim>> {
+    let mut out = Vec::with_capacity(ps.len());
+    for p in ps {
+        match &p.thing.thing {
+            Pattern::ProjP(o, d) => out.push(Elim::Proj(*o, *d)),
+            q => {
+                let info = tc.st.terms.intern_arg_info(p.info.clone());
+                let u = unify::pattern_to_term(tc, q)?;
+                out.push(Elim::Apply(info, u));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `copatternMatchingAllowed` at a record (`Monad/Base.hs:2818`).
+///
+/// ```haskell
+/// instance CopatternMatchingAllowed HasEta where
+///   copatternMatchingAllowed = \case
+///     YesEta  -> True
+///     NoEta p -> p == CopatternMatching
+/// ```
+///
+/// Upstream's `HasEta' PatternOrCopattern` is two fields here —
+/// [`RecordData::eta_equality`](crate::monad::state::RecordData::eta_equality)
+/// is the `YesEta`/`NoEta` bit and
+/// [`RecordData::pattern_matching`](crate::monad::state::RecordData::pattern_matching)
+/// is `NoEta`'s payload, `true` for `PatternMatching`
+/// (`rules/record.rs`'s `pat_copat == PatternMatching`).
+fn copattern_matching_allowed(rd: &crate::monad::state::RecordData) -> bool {
+    use crate::monad::state::EtaEquality;
+    match rd.eta_equality {
+        EtaEquality::Specified(true) | EtaEquality::Inferred(true) => true,
+        _ => !rd.pattern_matching,
+    }
+}
+
+/// `checkParameters dc d pars` (`Rules/LHS.hs:2067`).
+///
+/// ```haskell
+/// checkParameters dc d pars = do
+///   a <- reduce (Def dc [])
+///   case a of
+///     Def d0 es -> do
+///       let vs = mustAllApplyElims es
+///       t <- typeOfConst d
+///       compareArgs [] [] t (Def d []) vs (take' (length vs) pars)
+///     _ -> __IMPOSSIBLE__
+/// ```
+///
+/// Issue #2374: the record type the *projection* says it belongs to and the
+/// record type the *target* is must agree on their parameters.  For a plain
+/// `record` declaration `Def dc []` is already in normal form with an empty
+/// spine, so `vs` is empty and the comparison is vacuous; what this catches is
+/// a record name that is a *module-application copy*, whose reduct carries the
+/// section's arguments.
+fn check_parameters(
+    tc: &mut Tc<'_>,
+    dc: QNameId,
+    d: QNameId,
+    pars: &[(crate::syntax_internal::ArgInfoId, TermId)],
+) -> TCM<()> {
+    let v = tc.st.terms.def(Tier::Scratch, dc, &[]);
+    let a = crate::reduce::reduce(tc, v)?;
+    let Term::Def(_, _) = tc.st.terms.term(a) else {
+        // Upstream's `__IMPOSSIBLE__`: `dc` is a record type name, so `Def dc
+        // []` reduces to a `Def`.  A refusal rather than a panic, because
+        // "unreachable" here is an argument about the signature.
+        return Err(TCErr::NotImplemented(
+            "a record type name that does not reduce to a definition (checkParameters)",
+        ));
+    };
+    let es: Vec<Elim> = tc.st.terms.spine(a).to_vec();
+    let Some(vs) = crate::conversion::all_apply_elims(&es) else {
+        return Err(TCErr::NotImplemented(
+            "a record type whose reduct is projected (checkParameters)",
+        ));
+    };
+    if vs.is_empty() {
+        return Ok(());
+    }
+    if pars.len() < vs.len() {
+        // `take' (length vs) pars` would silently shorten one side; a length
+        // mismatch means the target is under-applied, which no well-formed
+        // record type application is.
+        return Err(TCErr::NotImplemented(
+            "an under-applied record type in a projection pattern (checkParameters)",
+        ));
+    }
+    let Some(t) = tc.st.def_id(d).and_then(|i| tc.st.definition(i)).map(|x| x.ty.get()) else {
+        return crate::monad::base::impossible();
+    };
+    let head = tc.st.terms.def(Tier::Scratch, d, &[]);
+    crate::conversion::elims::compare_args(tc, &[], &[], t, head, &vs, &pars[..vs.len()])
+}
+
+/// One candidate of `disambiguateProjection`'s `tryProj`.
+///
+/// Returns the *written* name `d0` (upstream returns `d0`, not the original
+/// `projOrig`, so that the internal `ProjP` records what the user wrote), the
+/// projection's type instantiated at the record parameters, the **field**
+/// decoration's `ArgInfo` — whose modality resurrects irrelevant pattern
+/// variables in [`split_rest`] — and `projArgInfo`, the `ArgInfo` of the
+/// principal (record) argument, which becomes the `ProjP`'s own.
+fn try_proj(
+    tc: &mut Tc<'_>,
+    fs: &[agda_syntax::common::Arg<QNameId>],
+    r: QNameId,
+    vs: &[(crate::syntax_internal::ArgInfoId, TermId)],
+    h: Option<agda_syntax::common::Hiding>,
+    d0: QNameId,
+) -> TCM<(QNameId, Type, ArgInfo, ArgInfo)> {
+    let wrong = |tc: &mut Tc<'_>| -> TCM<(QNameId, Type, ArgInfo, ArgInfo)> {
+        let n = tc.st.terms.qname(d0).to_string();
+        crate::rules::generic_error(
+            tc,
+            format!("Cannot eliminate type with projection {n}"),
+        )
+    };
+    // `isProjection d0`.
+    let (dty, proj) = {
+        let Some(def) = tc.st.def_id(d0).and_then(|i| tc.st.definition(i)) else {
+            return wrong(tc);
+        };
+        let Defn::Function(fd) = &def.the_def else {
+            return wrong(tc);
+        };
+        let Some(p) = fd.projection.clone() else {
+            return wrong(tc);
+        };
+        (def.ty.get(), p)
+    };
+    // `qr <- maybe (wrongProj Nothing d) return $ projProper proj` and
+    // `let d = projOrig proj`.  This port folds both into `Projection::orig`:
+    // `Some` *is* `projProper = Just{}`, and the record type `projProper`
+    // carries is `Projection::from_type` (see `monad/signature.rs`'s
+    // `childToParent`, which reads it that way).
+    let Some(d) = proj.orig else {
+        return wrong(tc);
+    };
+    let qr = proj.from_type;
+    // "If projIndex==0, then the projection is already applied to the record
+    // value (like in `open R r`), and then it is no longer a projection but a
+    // record field": `when (null $ projLams proj) $ wrongProj Nothing d`.
+    if proj.index == 0 {
+        return wrong(tc);
+    }
+    // **The check that makes a copattern sound.**  `d` must be a field of the
+    // record type the target actually has; otherwise this is a projection of
+    // some *other* record and the clause would define a field the definition
+    // does not have.  `argd <- List.find ((d ==) . unDom) fs`.
+    let Some(argd) = fs.iter().find(|a| a.thing == d) else {
+        return wrong(tc);
+    };
+    // Issue #4998: the `ArgInfo` for the clause right-hand side comes from the
+    // *field decoration*, not from the principal argument.
+    let field_info = argd.info.clone();
+    // `projArgInfo proj = getArgInfo $ last $ getProjLams lams`.  Recovered
+    // from the type for the reason `rules/application.rs`'s `proj_arg_info`
+    // gives: `projLams` is by construction the first `projIndex` domains of
+    // the definition's own type.
+    let (lams, _) =
+        crate::telescope::tele_view_up_to(&mut tc.st.terms, proj.index as usize, dty);
+    let Some(e) = lams.entries.last() else {
+        return wrong(tc);
+    };
+    let princ_info = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
+    // Issue #2374/#3289: a prefix projection can also be disambiguated by its
+    // hiding; a postfix one carries none, hence the `Option`.
+    if let Some(h) = h {
+        if !same_hiding(&h, &princ_info) {
+            let n = tc.st.terms.qname(d).to_string();
+            return crate::rules::generic_error(
+                tc,
+                format!("Wrong hiding used for projection {n}"),
+            );
+        }
+    }
+    // Issue #1976: check the parameters.  Inside `tryProj`, so that a
+    // candidate this rejects is discarded rather than failing the whole
+    // disambiguation.
+    check_parameters(tc, qr, r, vs)?;
+    let args: Vec<TermId> = vs.iter().map(|(_, t)| *t).collect();
+    let pty = crate::telescope::pi_apply_m(tc, dty, &args)?;
+    let Some(pty) = pty else {
+        return wrong(tc);
+    };
+    Ok((d0, pty, field_info, princ_info))
+}
+
+/// `disambiguateProjection h ambD b` (`Rules/LHS.hs:1770`).
+///
+/// # Deviation from the Haskell original: one pass, and ambiguity is refused
+///
+/// Upstream tries the candidates twice — first forbidding new constraints,
+/// then allowing them but insisting the solution be unique — and reports
+/// `AmbiguousProjection` if two survive.  This port makes one pass and refuses
+/// outright if more than one candidate applies.  A second pass can only ever
+/// *accept* something the first did not, so running one is the over-rejecting
+/// direction; and refusing an ambiguity rather than picking is the same trade
+/// [`disambiguate_constructor`] already makes, for the same reason — choosing
+/// the wrong projection here means checking the right-hand side against the
+/// wrong field's type.
+fn disambiguate_projection(
+    tc: &mut Tc<'_>,
+    h: Option<agda_syntax::common::Hiding>,
+    amb: &a::name::AmbiguousQName,
+    b: Type,
+) -> TCM<(QNameId, bool, QNameId, Type, ArgInfo, ArgInfo)> {
+    // `tryRecordType (unArg b)`.  "It could be a meta, but since we cannot
+    // postpone lhs checking, we crash here."
+    let not_record = |tc: &mut Tc<'_>| -> TCM<(QNameId, bool, QNameId, Type, ArgInfo, ArgInfo)> {
+        let n = amb.head_amb_q().to_string();
+        crate::rules::generic_error(
+            tc,
+            format!("Cannot eliminate type with projection {n}: it is not a record type"),
+        )
+    };
+    let bb = crate::reduce::whnf(tc, b.term)?;
+    let head = bb.ignore();
+    let Term::Def(r, _) = tc.st.terms.term(head) else {
+        return not_record(tc);
+    };
+    let es: Vec<Elim> = tc.st.terms.spine(head).to_vec();
+    let Some(vs) = crate::conversion::all_apply_elims(&es) else {
+        return not_record(tc);
+    };
+    let rd = match tc.st.def_id(r).and_then(|i| tc.st.definition(i)) {
+        Some(def) => match &def.the_def {
+            Defn::Record(rd) => (**rd).clone(),
+            _ => return not_record(tc),
+        },
+        None => return not_record(tc),
+    };
+    // `comatching = ind == Just CoInductive || copatternMatchingAllowed eta`.
+    let comatching = rd.induction == Some(agda_syntax::common::Induction::CoInductive)
+        || copattern_matching_allowed(&rd);
+    let fs: Vec<agda_syntax::common::Arg<QNameId>> = rd.fields.to_vec();
+
+    let mut hits: Vec<(QNameId, Type, ArgInfo, ArgInfo)> = Vec::new();
+    let mut first_err: Option<TCErr> = None;
+    for q in amb.get_ambiguous().iter() {
+        let d0 = tc.st.terms.intern_qname(q.clone());
+        match try_soft(tc, |tc| try_proj(tc, &fs, r, &vs, h, d0)) {
+            Ok(hit) => {
+                if !hits.iter().any(|(x, _, _, _)| *x == hit.0) {
+                    hits.push(hit);
+                }
+            }
+            Err(e @ TCErr::PatternErr(_)) => return Err(e),
+            Err(e) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+        }
+    }
+    match hits.len() {
+        1 => {
+            let (d0, pty, fi, pi_) = hits.pop().expect("checked length");
+            Ok((d0, comatching, r, pty, fi, pi_))
+        }
+        0 => Err(first_err.unwrap_or_else(|| {
+            TCErr::NotImplemented("a projection pattern with no candidates at all")
+        })),
+        _ => Err(TCErr::NotImplemented(
+            "ambiguous projection pattern (needs disambiguateProjection's second pass)",
+        )),
+    }
+}
+
+/// `inverseApplyModalityButNotQuantity m` over a telescope: "update the
+/// modalities of telescope variables, resurrecting irrelevant variables in
+/// case of an irrelevant copattern".
+///
+/// The dual of [`compose_modality_onto`], and the reason it is a *division*:
+/// under an irrelevant field, a variable that was unusable becomes usable,
+/// because everything the right-hand side produces is itself irrelevant.
+/// For a relevant field — every ordinary copattern — `m` is the unit and this
+/// is the identity, which the `id != d.info` guard makes free.
+fn divide_modality_onto(tc: &mut Tc<'_>, m: &agda_syntax::common::Modality, tel: &Telescope) -> Telescope {
+    let mut out = tel.clone();
+    for e in out.entries.iter_mut() {
+        let d = *tc.st.terms.dom(e.dom);
+        let mut info = tc.st.terms.arg_info(d.info).clone();
+        agda_syntax::common::inverse_apply_modality_but_not_quantity(m, &mut info.modality);
+        let id = tc.st.terms.intern_arg_info(info);
+        if id != d.info {
+            let d2 = crate::syntax_internal::Dom { info: id, ..d };
+            e.dom = tc.st.terms.alloc_dom(Tier::Scratch, d2);
+        }
+    }
+    out
+}
+
+/// `splitRest` (`Rules/LHS.hs:1089`): eliminate the *target* with a projection
+/// copattern.
+///
+/// ```haskell
+/// splitRest p = setCurrentRange p $ do
+///   (orig, ambProjName) <- ifJust (A.isProjP p) return $ addContext tel $ do
+///     block <- isBlocked target
+///     softTypeError $ CannotEliminateWithPattern block p (unArg target)
+///   (projName, comatchingAllowed, recName, projType, ai) <- suspendErrors $ do
+///     let h = if orig == ProjPostfix then Nothing else Just $ getHiding p
+///     addContext tel $ disambiguateProjection h ambProjName target
+///   unless comatchingAllowed $ hardTypeError $ ComatchingDisabledForRecord recName
+///   let self = Def f $ patternsToElims ip
+///   target' <- traverse (`piApplyM` self) projType
+///   let projP    = applyWhen (orig == ProjPostfix) (setHiding NotHidden) $
+///                    Arg ai $ Named Nothing (ProjP orig projName)
+///       ip'      = ip ++! [projP]
+///       problem' = over problemRestPats (drop 1) problem
+///       m        = getModality target'
+///       tel'     = over listTel (map' $ inverseApplyModalityButNotQuantity m) tel
+///   liftTCM $ updateLHSState (LHSState tel' ip' problem' target' psplit ixsplit prio)
+/// ```
+///
+/// # This is a coverage *obligation*, not a coverage *decision*
+///
+/// Accepting one projection here says nothing about whether the definition
+/// defines all of the record's fields.  That question is
+/// `Coverage.hs`'s `splitResultRecord`, which is ported in
+/// [`crate::coverage`] and which enumerates every field of the record as a
+/// branch to be covered.  An incomplete set of copatterns therefore comes back
+/// [`Coverage::Incomplete`](crate::coverage::Coverage::Incomplete) and is
+/// `[CoverageIssue]`, exit 42 — the same route a missing constructor case
+/// takes.  Nothing in this function may be read as "the definition is
+/// complete".
+///
+/// # Deviation: `updateLHSState` is the loop's job
+///
+/// Upstream's `splitRest` ends by calling `updateLHSState` itself, as its
+/// `splitCon`/`splitLit` siblings do.  In this port none of the three does:
+/// [`check_lhs`] calls [`update_lhs_state`] on whatever a split returns, which
+/// is the same composition with one copy of the call.
+fn split_rest(
+    tc: &mut Tc<'_>,
+    f: QNameId,
+    st: &LHSState,
+    p: &NamedArg<a::Pattern>,
+) -> TCM<LHSState> {
+    use agda_syntax::common::{Hiding, LensHiding, ProjOrigin};
+    let Some((orig, amb)) = p.thing.thing.is_proj_p() else {
+        // `softTypeError $ CannotEliminateWithPattern block p (unArg target)`.
+        // Not in this port's `TypeError`; see the module header.
+        return crate::rules::generic_error(
+            tc,
+            "Cannot eliminate type with this pattern",
+        );
+    };
+    // Issue #3289: postfix projections do not have hiding information for
+    // their principal argument; we do not parse `{r}.p` and the like.
+    let h = if orig == ProjOrigin::ProjPostfix {
+        None
+    } else {
+        Some(p.get_hiding())
+    };
+    let tel = st.tel.clone();
+    let target = st.target;
+    let (proj_name, comatching, rec_name, proj_type, field_info, princ_info) =
+        tc.add_context_tele(&tel, |tc| disambiguate_projection(tc, h, &amb, target))?;
+
+    // `unless comatchingAllowed $ hardTypeError $ ComatchingDisabledForRecord recName`.
+    //
+    // Upstream's `hardTypeError` escapes the surrounding `ExceptT`, so this
+    // error is never replaced by an earlier split's.  Here it travels back
+    // through [`check_lhs`]'s error accumulator like any other, so a clause
+    // that also had a failed *argument* split reports that one instead.  Both
+    // reject; only the wording differs.
+    if !comatching {
+        let r = tc.st.terms.qname(rec_name).to_string();
+        return crate::rules::generic_error(
+            tc,
+            format!(
+                "Copattern matching is disabled for record type {r} \
+                 (it is declared with `no-eta-equality` and `pattern`)"
+            ),
+        );
+    }
+
+    // `let self = Def f $ patternsToElims ip` and
+    // `target' <- traverse (`piApplyM` self) projType`.
+    let ip = st.ip.clone();
+    let target2 = tc.add_context_tele(&tel, |tc| {
+        let es = patterns_to_elims(tc, &ip)?;
+        let self_ = tc.st.terms.def(Tier::Scratch, f, &es);
+        crate::telescope::pi_apply_m(tc, proj_type, &[self_])
+    })?;
+    let Some(target2) = target2 else {
+        // `piApplyM` on a projection type that is not a function type.  The
+        // signature promised `projIndex >= 1`, so this is a signature that
+        // disagrees with itself rather than a user error.
+        return Err(TCErr::NotImplemented(
+            "a projection whose type is not a function type",
+        ));
+    };
+
+    let mut ai = princ_info;
+    if orig == ProjOrigin::ProjPostfix {
+        ai.set_hiding(Hiding::NotHidden);
+    }
+    let mut ip2 = ip;
+    ip2.push(agda_syntax::common::Arg::new(
+        ai,
+        unnamed(Pattern::ProjP(orig, proj_name)),
+    ));
+
+    let tel2 = divide_modality_onto(tc, &field_info.modality, &st.tel);
+
+    Ok(LHSState {
+        tel: tel2,
+        ip: ip2,
+        eqs: st.eqs.clone(),
+        rest: st.rest[1..].to_vec(),
+        target: target2,
+    })
 }
 
 /// `mapModality (composeModality m)` over a telescope.

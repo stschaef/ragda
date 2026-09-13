@@ -883,11 +883,32 @@ pub struct AsP {
     pub pattern: Pattern,
 }
 
+/// `IsProjectionPattern`: could this `.e` be a *postfix projection* rather
+/// than a dot pattern?
+///
+/// Agda issue #3130.  `f .p = e` and `f .p = e` are the same tokens whether
+/// `p` is a field or not, so the scope checker decides: `.x` is read as a
+/// postfix projection exactly when `x` is an `Ident` that resolves to a field
+/// name **and** the dot was written directly in front of it.  Writing
+/// `.(p)`, `.{p}` or `.⦃ p ⦄` is a way of saying "I mean the dot pattern",
+/// and this flag is how `exprToPattern` records which was written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IsProjectionPattern {
+    /// `CouldBeProjectionPattern`.
+    CouldBeProjectionPattern,
+    /// `CannotBeProjectionPattern`.
+    CannotBeProjectionPattern,
+}
+
 /// Payload of [`Pattern::DotP`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DotP {
     /// Range of the whole pattern, dot included.
     pub range: Range,
+    /// Upstream's second field of `C.DotP`.  Read by
+    /// `concrete_to_abstract`'s pattern translation, which is the only
+    /// consumer upstream has too.
+    pub proj: IsProjectionPattern,
     pub expr: Expr,
 }
 
@@ -953,6 +974,7 @@ impl SetRange for Pattern {
                 KwRange::default(),
                 Box::new(self::DotP {
                     range: r,
+                    proj: b.proj,
                     expr: b.expr,
                 }),
             ),
@@ -1004,6 +1026,7 @@ impl KillRange for Pattern {
                 kwr.kill_range(),
                 Box::new(self::DotP {
                     range: Range::None,
+                    proj: b.proj,
                     expr: b.expr.kill_range(),
                 }),
             ),
@@ -2972,25 +2995,52 @@ pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> O
                 p,
             ))
         }
+        // `pushDotUnderBraces`, which is *not* `pushUnderBracesE` with a
+        // constant function: the three arms that push the dot inside a brace
+        // or a paren also mark the result `CannotBeProjectionPattern`, and
+        // only the fall-through arm may be a postfix projection (issue #3130).
+        //
+        // ```haskell
+        // pushDotUnderBraces kwr r = \case
+        //   HiddenArg   _ e -> HiddenP   r $ fmap (DotP kwr r CannotBeProjectionPattern) e
+        //   InstanceArg _ e -> InstanceP r $ fmap (DotP kwr r CannotBeProjectionPattern) e
+        //   Paren       _ e -> DotP kwr r CannotBeProjectionPattern e
+        //   e               -> DotP kwr r CouldBeProjectionPattern e
+        // ```
         e0 @ Expr::Dot(..) => {
             let r = e0.range();
             let Expr::Dot(kwr, e) = e0 else {
                 unreachable!()
             };
-            let r2 = r.clone();
-            Some(push_under_braces_e(
-                r,
-                &move |e| {
-                    Pattern::DotP(
-                        kwr.clone(),
-                        Box::new(DotP {
-                            range: r2.clone(),
-                            expr: e,
-                        }),
+            let mk = |proj: IsProjectionPattern, r: Range, e: Expr| {
+                Pattern::DotP(
+                    kwr.clone(),
+                    Box::new(DotP {
+                        range: r,
+                        proj,
+                        expr: e,
+                    }),
+                )
+            };
+            use IsProjectionPattern::{CannotBeProjectionPattern, CouldBeProjectionPattern};
+            Some(match *e {
+                Expr::HiddenArg(_, n) => {
+                    let r2 = r.clone();
+                    Pattern::HiddenP(
+                        r,
+                        Box::new(n.map(|e| mk(CannotBeProjectionPattern, r2.clone(), e))),
                     )
-                },
-                *e,
-            ))
+                }
+                Expr::InstanceArg(_, n) => {
+                    let r2 = r.clone();
+                    Pattern::InstanceP(
+                        r,
+                        Box::new(n.map(|e| mk(CannotBeProjectionPattern, r2.clone(), e))),
+                    )
+                }
+                e @ Expr::Paren(..) => mk(CannotBeProjectionPattern, r, e),
+                e => mk(CouldBeProjectionPattern, r, e),
+            })
         }
         // Float patterns are disallowed: equality on floating point numbers is
         // not stable across architectures and compiler flags.

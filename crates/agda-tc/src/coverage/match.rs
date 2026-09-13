@@ -686,11 +686,22 @@ fn match_pat(
 
         Pattern::ProjP(_, d) => match q {
             Pattern::ProjP(_, d2) => {
-                // Upstream resolves `d` through `getOriginalProjection` first.
-                // Without that, two names for the same projection compare
-                // unequal, which answers `No` — a missing case, never a wrong
-                // accept.
-                if d == d2 {
+                // ```haskell
+                // ProjP _ d -> case q of
+                //   ProjP _ d' -> do
+                //     d <- getOriginalProjection d
+                //     if d == d' then ... else No
+                // ```
+                //
+                // The two sides come from different places and need not spell
+                // the projection the same way: the *clause* pattern carries
+                // the name the user wrote (`rules::lhs`'s
+                // `disambiguate_projection` returns the candidate `d0`,
+                // exactly as upstream does), while the *split* pattern carries
+                // the field name out of `_recFields`.  `open R` and a module
+                // application both make those differ.  Resolving through
+                // `projOrig` is what makes them meet.
+                if original_projection(tc, d) == original_projection(tc, d2) {
                     Ok(Match::Yes(Vec::new()))
                 } else {
                     Ok(Match::No)
@@ -755,6 +766,25 @@ fn match_pat(
 /* -------------------------------------------------------------------------- */
 /* Unfolding dot patterns and literals                                        */
 /* -------------------------------------------------------------------------- */
+
+/// `getOriginalProjection q`.
+///
+/// Upstream is `projOrig . fromMaybe __IMPOSSIBLE__ <$> isProjection q`, which
+/// insists the name *is* a projection.  Here a non-projection is its own
+/// original: the identity on every input upstream would accept, and total on
+/// the rest.  (`termination::term_check` has the same helper, privately; it is
+/// four lines and neither module owns the other.)
+fn original_projection(tc: &Tc<'_>, q: crate::syntax_internal::QNameId) -> crate::syntax_internal::QNameId {
+    let Some(def) = tc.st.def_id(q).and_then(|i| tc.st.definition(i)) else {
+        return q;
+    };
+    match &def.the_def {
+        crate::monad::state::Defn::Function(f) => {
+            f.projection.as_ref().and_then(|p| p.orig).unwrap_or(q)
+        }
+        _ => q,
+    }
+}
 
 /// `unDotP`: unfold one level of a dot pattern into a proper pattern.
 pub fn un_dot_p(tc: &mut Tc<'_>, p: SplitPattern) -> TCM<SplitPattern> {

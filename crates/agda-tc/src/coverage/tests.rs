@@ -350,6 +350,109 @@ impl Fix {
         }
     }
 
+    /// `record R : Set where field f₀ … fₙ₋₁ : N`, with `N` a fresh
+    /// enumeration type, plus the `n` projections.  Returns the field names
+    /// and the type `R`.
+    ///
+    /// Enough of a record for [`super::split::split_result_record`]: it reads
+    /// `_recFields` off the `Defn::Record`, and the type of each field off the
+    /// field's own `Definition`.  `projIndex = 1` — no parameters, one
+    /// principal argument — and `projProper`/`projOrig` is the field itself,
+    /// which is what `rules/lhs.rs`'s `try_proj` and `match`'s
+    /// `original_projection` both look at.
+    fn record(&mut self, n_fields: usize) -> (Vec<QNameId>, Type, Type) {
+        let (_, payload) = self.enumeration(1);
+        let r = self.fresh();
+        let con = self.fresh();
+        let fields: Vec<QNameId> = (0..n_fields).map(|_| self.fresh()).collect();
+        let farg: Box<[Arg<QNameId>]> = fields
+            .iter()
+            .map(|f| Arg::new(default_arg_info(), *f))
+            .collect();
+        let ch = self.st.terms.intern_con_head(ConHead {
+            name: con,
+            data_record: DataOrRecord::IsRecord(
+                agda_syntax::common::PatternOrCopattern::CopatternMatching,
+            ),
+            inductive: Induction::CoInductive,
+            fields: farg.clone(),
+        });
+        // `_recTel`: one entry per field, all at `payload`.
+        let mut tel = Tele::empty();
+        for _ in 0..n_fields {
+            let dom = self.dom_of(payload);
+            tel.entries.push(TeleEntry {
+                name: intern("f"),
+                dom,
+            });
+        }
+        let ty = self.ty_set0;
+        self.add_def(
+            r,
+            ty,
+            Defn::Record(Box::new(crate::monad::state::RecordData {
+                clause: None,
+                con_head: ch,
+                named_con: true,
+                fields: farg,
+                tel,
+                mutual: None,
+                // `no-eta-equality` + copattern matching: the shape
+                // `disambiguate_projection`'s `comatching` test accepts
+                // through `copatternMatchingAllowed`, not through eta.
+                eta_equality: crate::monad::state::EtaEquality::Specified(false),
+                pattern_matching: false,
+                induction: Some(Induction::CoInductive),
+                terminates: Some(true),
+                abstr: IsAbstract::ConcreteDef,
+                comp: None,
+            })),
+        );
+        let term = self.st.terms.def(Tier::Persistent, r, &[]);
+        let rty = Type {
+            sort: self.set0,
+            term,
+        };
+        for f in &fields {
+            let pty = self.arrow(rty, payload);
+            self.add_def(
+                *f,
+                pty,
+                Defn::Function(Box::new(crate::monad::state::FunctionData {
+                    clauses: Box::new([]),
+                    compiled: None,
+                    split_tree: None,
+                    treeless: None,
+                    mutual: None,
+                    terminates: Some(true),
+                    abstr: IsAbstract::ConcreteDef,
+                    projection: Some(Box::new(crate::monad::state::Projection {
+                        orig: Some(*f),
+                        from_type: r,
+                        index: 1,
+                    })),
+                    flags: crate::monad::state::FunctionFlags(0),
+                    ext_lam: None,
+                    with: None,
+                    is_kan_op: None,
+                    opaque: crate::monad::state::IsOpaque::TransparentDef,
+                })),
+            );
+        }
+        (fields, rty, payload)
+    }
+
+    /// A copattern clause `f … .d = rhs`, with no argument patterns.
+    fn proj_clause(&mut self, d: QNameId) -> Clause {
+        self.clause(
+            Tele::empty(),
+            vec![Pattern::ProjP(
+                agda_syntax::common::ProjOrigin::ProjPostfix,
+                d,
+            )],
+        )
+    }
+
     fn check(&mut self, ty: Type, cs: &[Clause]) -> Coverage {
         let f = self.fresh();
         let mut tc = Tc::new(&mut self.st);
@@ -370,6 +473,71 @@ impl Fix {
 /// by the termination stand-in, not here — so the assertion is made on a
 /// hand-built signature as well; `upstream_incomplete_pattern_matching` below
 /// is a direct transcription of one of them.
+/// **The copattern soundness property.**  A definition by copatterns that
+/// omits a field is *not* covered.
+///
+/// `rules/lhs.rs`'s `split_rest` accepts one projection at a time and makes no
+/// claim about completeness; the claim is made by
+/// [`super::split::split_result_record`], which enumerates `_recFields` in
+/// full.  Losing a field there would admit a record inhabited by something
+/// that does not define all of its fields, which is an inconsistency: the
+/// undefined projection is a stuck term at a type the record says is
+/// inhabited.
+#[test]
+fn a_copattern_definition_missing_a_field_is_not_covered() {
+    let mut f = fix();
+    let (fields, rty, _) = f.record(2);
+    let c0 = f.proj_clause(fields[0]);
+    let v = f.check(rty, &[c0]);
+    assert!(
+        !v.is_covered(),
+        "one of two fields defined, yet reported covered"
+    );
+}
+
+/// …and the same shape with *every* field defined is covered, so the test
+/// above is measuring the missing field and not merely the checker's refusal
+/// to look at a projection at all.
+#[test]
+fn a_copattern_definition_with_every_field_is_covered() {
+    let mut f = fix();
+    let (fields, rty, _) = f.record(2);
+    let c0 = f.proj_clause(fields[0]);
+    let c1 = f.proj_clause(fields[1]);
+    let v = f.check(rty, &[c0, c1]);
+    assert!(v.is_covered(), "both fields defined: {v:?}");
+}
+
+/// A projection of the *wrong* record does not cover a field of this one.
+/// `split_result_record` keys its branches on `_recFields`, and
+/// [`super::r#match`] compares projection patterns through
+/// `getOriginalProjection`; a clause projecting out of a different record must
+/// match none of them.
+#[test]
+fn a_projection_of_another_record_covers_nothing() {
+    let mut f = fix();
+    let (fields, rty, _) = f.record(2);
+    let (other, _, _) = f.record(1);
+    let c0 = f.proj_clause(fields[0]);
+    let c1 = f.proj_clause(fields[1]);
+    let bad = f.proj_clause(other[0]);
+    // With the two real clauses present the definition *is* covered, and the
+    // stray clause is simply unreachable...
+    let v = f.check(rty, &[c0, c1, bad]);
+    assert!(v.is_covered());
+    // ...but it cannot stand in for one of them.
+    let mut f = fix();
+    let (fields, rty, _) = f.record(2);
+    let c0 = f.proj_clause(fields[0]);
+    let (other, _, _) = f.record(1);
+    let bad = f.proj_clause(other[0]);
+    let v = f.check(rty, &[c0, bad]);
+    assert!(
+        !v.is_covered(),
+        "a projection of another record was accepted as the missing field"
+    );
+}
+
 #[test]
 fn a_missing_constructor_is_not_covered() {
     let mut f = fix();
