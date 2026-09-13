@@ -43,22 +43,41 @@ Guard it: `scripts/sweep-corpora.sh` and `scripts/sweep-fail-noprim.sh`,
 exit-0 count must stay 0. Check it **after every step**, not at the end;
 that practice caught four wrong accepts today that the scorecard never saw.
 
-### Three agents were in flight when the session ended
+### Paused 2026-09-12 with three agents mid-flight
 
-Resume each with `SendMessage` to its task-id — a send resumes it from its
+All three were stopped cleanly, **no uncommitted work anywhere**. Resume
+each with `SendMessage` to its task-id — a send resumes it from its
 transcript, which holds the intent its worktree does not. Quote its own
-last step back to it (the task-notification's `<result>` is that line), and
-tell it what landed while it was stopped.
+last step back to it (below) and tell it what landed while it was stopped.
 
-| task-id | branch | job |
-|---|---|---|
-| `a64b9aaf72f5b20ab` | `worktree-agent-a64b9aaf72f5b20ab` | cubical core: `Primitive/Cubical{,/Base,/Glue,/HCompU}`, `Telescope/Path`, interval, `transp`/`hcomp`, `PathP`, `IApply` |
-| `a99f99506783d7463` | `worktree-agent-a99f99506783d7463` | `setInteractionPoint` (5 wrong accepts) + the compiled-in data dir (~90 interaction cases) |
-| `a1c0961f7ad43f01b` | `opt/four-option-gates` | `--safe`, `--no-import-sorts`, `--no-irrelevance`, `--level-universe` |
+| task-id | branch | last step it reported | job |
+|---|---|---|---|
+| `aa6c2b4b8328d32c7` | **`wt-where-record`** (6 commits; its worktree HEAD is detached on `9c6844c` while it built a baseline binary) | *"Baseline confirmed at 862/4375. Let me prepare an oracle case from `Issue2897`'s ⊥-proof shape."* | `where` blocks (54 census cases) + record expressions (50) |
+| `a749ea1317b7a4ea5` | `worktree-agent-a749ea1317b7a4ea5` | *"Fixing the wrong accept — fail-closed on a universe suffix this port cannot represent."* | `--cubical-compatible` at `Coverage.hs:906`/`1082`, `Rules/Data.hs:192`/`323`, `Rules/Record.hs:387` |
+| `a9bf04af421b5699f` | **`port/lhs-projection-error-names`** | *"`RejWrongRecord` now reports a real name. Now the remaining oracles."* | five projection error constructors, 26 goldens |
 
-**Agents name their own branches.** Two of today's did not use their
-`worktree-agent-*` name. Merge by the worktree's actual `HEAD`:
+**Two of the three used branch names that are not `worktree-agent-*`.** That
+has happened four times today. Always merge by the worktree's actual HEAD:
 `git -C .claude/worktrees/agent-<id> rev-parse --abbrev-ref HEAD`.
+
+`a749ea13`'s tip `e52a098` is a **WIP commit made by the supervising
+session, not by the agent** — it was mid-edit on a wrong accept it had just
+found. It is not a coherent checkpoint; re-read the agent's transcript
+rather than trusting it.
+
+**The highest-value work left, in order:**
+
+1. **`--cubical-compatible`** — ~480 of the ~500 remaining import-cone
+   refusals. `Agda.Builtin.Bool/Equality/Unit/List/Sigma` and
+   `Common.Level`. `Agda.Primitive` passes today by a *vacuity theorem*
+   (no data, no record, no LHS, so it reaches none of the eight
+   `cubicalCompatibleOption` readers), which those modules cannot use.
+2. **`where` blocks (54) and record expressions (50)** — ordinary upstream
+   machinery, already half-written on `wt-where-record`.
+3. **26 `Fail` goldens** behind five projection constructors, already
+   half-written on `port/lhs-projection-error-names`.
+4. **One `Succeed` case now exits 124 (timeout)** — new, unexamined, and
+   exactly the kind of number that gets assumed benign.
 
 ### What to do first
 
