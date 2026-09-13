@@ -630,17 +630,6 @@ fn check_clause(
         ));
     }
 
-    // `checkWhere wh`.  `A.WhereDecls` with a body needs `newSection` plus a
-    // re-entrant `checkDecls`, and — more to the point — a `where`-bound
-    // function is checked in a *non-empty* context and can call back into the
-    // function being defined, which is exactly the cycle the termination guard
-    // has to see and could not.  Refused.
-    if c.where_decls.decls.is_some() {
-        return Err(TCErr::NotImplemented(
-            "where block on a function clause (Rules/Def.hs checkWhere)",
-        ));
-    }
-
     let lhs_range = c.lhs.info.range.clone();
     let full_range = c.range();
     let ellipsis = c.lhs.info.ellipsis.clone();
@@ -650,8 +639,17 @@ fn check_clause(
     //   withSub strippedPats ret`
     lhs::check_left_hand_side(tc, &aps, t, with, |tc, r| {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
+        //
+        // `checkWhere` sits *here*, between `bindAsPatterns` and `checkRHS`,
+        // because the where-module's section telescope is `getContextTelescope`
+        // at the moment it is created: one step earlier it would miss the
+        // clause's pattern variables, one step later the right-hand side would
+        // already have been checked without the block's definitions in scope.
+        // See [`crate::rules::decl::check_where`].
         let (body, with) = lhs::bind_as_patterns(tc, &r.as_bindings, |tc| {
-            check_rhs(tc, cc, r, &c.rhs, is_alias)
+            crate::rules::decl::check_where(tc, &c.where_decls, |tc| {
+                check_rhs(tc, cc, r, &c.rhs, is_alias)
+            })
         })?;
 
         // `wbody <- unsafeInTopContext $ checkWithFunction cxtNames with`
