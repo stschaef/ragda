@@ -285,8 +285,20 @@ struct ConeEntry {
     ///
     /// The type-checking half of "this module is sound" is `incomplete` above;
     /// this is the front-end half, and a certificate needs both to be clear
-    /// for every module in the cone.
+    /// for every module in the cone.  `check_cone_keeping_state` adds one more
+    /// reason of its own after the whole cone is in; see [`ConeEntry::metas`].
     refusal: Option<String>,
+    /// The metavariables this module's `seed_decls` created: `meta_count()`
+    /// before it, to `meta_count()` after it.
+    ///
+    /// Read once, at the end of [`check_cone_keeping_state`], to decide
+    /// whether an importer's `--allow-unsolved-metas` is about to excuse a
+    /// meta of *this* module's — which upstream's per-module `checkSolvedMetas`
+    /// would have reported.  It has to be a range recorded now and consulted
+    /// then, rather than a count taken in the loop: a meta this module opened
+    /// can be solved by a *later* module or by the importing file, and one
+    /// that is solved is not a hole.
+    metas: std::ops::Range<usize>,
 }
 
 /// What [`seed_decls`] accumulated over one module.
@@ -549,6 +561,7 @@ pub fn check_cone_keeping_state(
     let mut cone: Vec<ConeEntry> = Vec::with_capacity(imported.len());
     for m in imported {
         let before = st.definition_count();
+        let metas_before = st.meta_count();
         st.set_pragma_options(m.options.clone());
         st.bump_reduce_generation();
         // `imported` is in dependency order (see `crate::imports::FileImports`
@@ -560,29 +573,8 @@ pub fn check_cone_keeping_state(
             incomplete: seed.first_failure,
             skipped: seed.skipped,
             definitions: st.definition_count().saturating_sub(before),
-            refusal: m.refusal.clone().or_else(|| {
-                // The one option the post-pass audit itself reads, and the one
-                // place per-module options are not enough on their own.
-                // `audit::solved_metas` excuses an open meta, a live
-                // constraint or an unfilled hole *anywhere in the shared
-                // state* when `--allow-unsolved-metas` is on, and it is this
-                // file's flag that it reads. So an importer that sets it would
-                // otherwise launder an import that did not — upstream runs
-                // `checkSolvedMetas` per module, under that module's own
-                // options, and rejects the import outright.
-                //
-                // The converse needs nothing: an importer *without* the flag
-                // inherits the import's leftovers and the audit refuses, which
-                // is an over-rejection and is the direction this build is
-                // allowed to be wrong in.
-                (opts.allow_unsolved && !m.options.allow_unsolved).then(|| {
-                    "this module does not use --allow-unsolved-metas and the \
-                     importing module does, so the post-pass audit would \
-                     excuse an unsolved meta of this module's that agda would \
-                     report"
-                        .to_owned()
-                })
-            }),
+            refusal: m.refusal.clone(),
+            metas: metas_before..st.meta_count(),
         });
     }
     // Back to this file's own options for its own declarations and for the
@@ -616,6 +608,47 @@ pub fn check_cone_keeping_state(
         let mut tc = Tc::new(&mut st);
         agda_tc::rules::decl::check_decls(&mut tc, own)
     };
+    // **`--allow-unsolved-metas` does not reach across an import.**
+    //
+    // It is the one option the post-pass audit itself reads, and the one place
+    // per-module options are not enough on their own: `audit::solved_metas`
+    // excuses an open meta *anywhere in the shared state* when the flag is on,
+    // and the flag it reads is this file's.  Upstream runs `checkSolvedMetas`
+    // once per module, under that module's own options, so an import that did
+    // not ask for the flag is reported whatever the importer asked for.
+    //
+    // Asked here rather than in the loop above, and asked about *this
+    // module's* metas rather than about the flag alone.  Both halves were
+    // measured: asking in the loop is wrong because a meta an import opens can
+    // be solved by a later module or by this file, and asking about the flag
+    // alone refused `Agda.Primitive` — which has no metavariables at all — and
+    // with it `test/Succeed/Issue1998` and `Issue2131`.
+    //
+    // What this does **not** cover is a live *constraint* an import left
+    // behind: `audit::solved_metas` excuses those under the same flag and a
+    // constraint carries no module.  In practice a live constraint comes with
+    // an open meta, which is caught here; the gap is stated rather than
+    // papered over.
+    //
+    // The converse needs nothing: an importer *without* the flag inherits the
+    // import's leftovers and the audit refuses, which is an over-rejection and
+    // is the direction this build is allowed to be wrong in.
+    if opts.allow_unsolved {
+        for (c, m) in cone.iter_mut().zip(imported) {
+            if c.refusal.is_none()
+                && !m.options.allow_unsolved
+                && audit::any_open_meta_in(&st, c.metas.clone())
+            {
+                c.refusal = Some(
+                    "it left a metavariable unsolved and does not use \
+                     --allow-unsolved-metas, which the importing module does, \
+                     so this run's post-pass audit would excuse a meta agda \
+                     reports"
+                        .to_owned(),
+                );
+            }
+        }
+    }
     // The guard promised above is discharged inside `verdict_in_cone`: an
     // uncertified cone revokes the certificate there, so every variant is
     // already decided by the time it returns.
@@ -1595,6 +1628,30 @@ mod audit {
     /// which is why `unsafePragmaOptions` lists this flag separately from
     /// `--allow-incomplete-matches`, `--no-positivity-check` and
     /// `--no-termination-check`.
+    /// Is any metavariable numbered in `range` still uninstantiated?
+    ///
+    /// The per-module half of [`solved_metas`], for
+    /// [`super::check_cone_keeping_state`]: the same `InstV`-or-not test, over
+    /// a slice of the meta store rather than over all of it.  Metavariables
+    /// are numbered in creation order and never renumbered, so a contiguous
+    /// range is exactly "the metas one module's `seed_decls` created".
+    ///
+    /// `ModuleNameHash::NONE` is what `TCState` mints them under, which is why
+    /// the index alone identifies one; the same assumption is in
+    /// [`solved_metas`] and there is one meta store.
+    pub fn any_open_meta_in(st: &TCState, range: std::ops::Range<usize>) -> bool {
+        // Clamped, because a rolled-back declaration can leave `meta_count`
+        // lower than the `end` recorded for a module that ran before it.
+        let end = range.end.min(st.meta_count());
+        (range.start..end).any(|i| {
+            let m = agda_syntax::common::MetaId::new(
+                i as u64,
+                agda_syntax::top_level_module_name::ModuleNameHash::NONE,
+            );
+            !matches!(st.meta(m).instantiation, MetaInstantiation::InstV(_))
+        })
+    }
+
     fn solved_metas(st: &TCState, opts: super::PragmaOptions) -> Result<Discharge, String> {
         let mut open = 0usize;
         for i in 0..st.meta_count() {

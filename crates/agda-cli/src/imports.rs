@@ -224,11 +224,27 @@ struct Certifying {
     /// import under options it never asked for, and `--safe` is the flag that
     /// makes that observable.
     inv: crate::options::Invocation,
-    /// The importing module's own options, as `checkPragmaOptions` left them:
-    /// the `current` argument of `Imports.hs`'s `checkOptionsCompatible`.
+    /// The `current` argument of `Imports.hs`'s `checkOptionsCompatible`, as a
+    /// **stack**: the options of the module whose imports are being resolved
+    /// right now, on top of those of the module that imported *it*, down to
+    /// the file on the command line at the bottom.  Never empty.
+    ///
+    /// A stack and not one record, because upstream asks the question once per
+    /// *edge* of the import graph and this resolver walks the graph depth
+    /// first.  Comparing everything against the root instead gets the two
+    /// standard kinds right by transitivity — if `A` is `--safe` then so must
+    /// `B` be, and then so must `C` — but it misses the mixed case: `A` with
+    /// `--rewriting`, `B` without, `C` with.  Upstream errors at the `B`/`C`
+    /// edge; against the root, `A` vs `C` passes (infective, and `A` has it)
+    /// and `A` vs `B` passes (`B` has nothing), so nothing objects.
+    ///
+    /// Bounded by [`MAX_DEPTH`] entries, because it is pushed and popped
+    /// exactly where [`FileImports::loading`] is — so its peak is 64
+    /// `PragmaOptions` records, not a function of the program's size.
+    ///
     /// A type alias rather than a `#[cfg]` on this field, which PORTING.md
     /// forbids; see [`crate::pipeline::ImporterOptions`].
-    importer: crate::pipeline::ImporterOptions,
+    importers: Vec<crate::pipeline::ImporterOptions>,
 }
 
 impl FileImports {
@@ -285,7 +301,7 @@ impl FileImports {
         let mut f = FileImports::new(include_paths, input, module_name);
         f.certify = Some(Box::new(Certifying {
             inv: inv.clone(),
-            importer,
+            importers: vec![importer],
         }));
         f
     }
@@ -444,6 +460,13 @@ impl FileImports {
         let hash = ModuleNameHash(self.next_hash);
         self.next_hash += 1;
         self.loading.push(x.to_string());
+        // This module is the `current` side of `checkOptionsCompatible` for
+        // every import *it* makes, and those are resolved inside the scope
+        // check below.  Pushed and popped with `loading`, which is what bounds
+        // the stack; see `Certifying::importers`.
+        if let Some(ctx) = self.certify.as_deref_mut() {
+            ctx.importers.push(front.driver_options.clone());
+        }
         // `self` is the resolver for the nested check too, so `A` importing
         // `B` importing `C` works and shares one cache.  The borrow ends with
         // `sm`, before `loading` is popped.
@@ -469,6 +492,9 @@ impl FileImports {
             (r, w)
         };
         self.loading.pop();
+        if let Some(ctx) = self.certify.as_deref_mut() {
+            ctx.importers.pop();
+        }
 
         // `getAllWarnings' ErrorWarnings` for an imported module.  Upstream
         // this aborts the whole run; here it only revokes the certificate,
@@ -536,6 +562,11 @@ struct FrontEnd {
     refusal: Option<String>,
     /// Its own options, for [`Imported::options`].
     options: crate::pipeline::TcOptions,
+    /// The same options in `agda-driver`'s spelling, to be pushed onto
+    /// [`Certifying::importers`] for the span of *this* module's own imports:
+    /// it is the `current` side of `checkOptionsCompatible` for every edge
+    /// leaving it.
+    driver_options: crate::pipeline::ImporterOptions,
     /// `ScopeOptions::safe_mode`.
     safe: bool,
     /// `ScopeOptions::prop`.
@@ -561,6 +592,7 @@ impl FrontEnd {
         FrontEnd {
             refusal: Some(why),
             options: Default::default(),
+            driver_options: Default::default(),
             safe: false,
             prop: false,
             two_level: false,
@@ -612,6 +644,7 @@ impl FileImports {
         let mut out = FrontEnd {
             refusal: None,
             options: crate::typecheck::tc_pragma_options(&fo.pragma_options),
+            driver_options: fo.pragma_options.clone(),
             safe: fo.safe,
             prop: fo.pragma_options.opt_prop(),
             two_level: fo.pragma_options.opt_two_level(),
@@ -658,7 +691,25 @@ impl FileImports {
                 u.flag,
                 u.stage.name()
             ))
-        } else if let Err(why) = options_compatible(&ctx.importer, &fo.pragma_options) {
+        } else if let Err(why) = options_compatible(
+            // The module that imported this one: the top of the stack.  It is
+            // never empty — `certifying` seeds it with the command-line file's
+            // options — but a `last()` that returned `None` would have to mean
+            // "compare against nothing", and refusing is the only safe reading
+            // of that, so it is spelled as a refusal rather than as a default.
+            match ctx.importers.last() {
+                Some(o) => o,
+                None => {
+                    return FrontEnd::refused(
+                        "the importer stack was empty, so there was nothing to \
+                         run checkOptionsCompatible against \
+                         (crate::imports::Certifying)"
+                            .to_owned(),
+                    )
+                }
+            },
+            &fo.pragma_options,
+        ) {
             Some(why)
         } else {
             crate::pipeline::front_end_certifiable(&path.display().to_string(), m).err()
