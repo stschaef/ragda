@@ -50,8 +50,22 @@
 #                       certificate must be revoked for the cone, not only for
 #                       the file on the command line.
 #   RejConePragma    -- a `{-# REWRITE #-}` `agda` rejects, one import away.
-#                       `certifiable` does not run over an imported module, so
-#                       this is the shape that arm is written about.
+#                       `concrete_to_abstract::scope_check_pragma` drops every
+#                       non-`BUILTIN` pragma in silence, so nothing downstream
+#                       of the scope check could notice this one; it is caught
+#                       because `crate::imports::load` runs
+#                       `pipeline::front_end_certifiable` over what it loads.
+#   RejConeLenient   -- an import that is ill-typed under its *own* options,
+#                       imported by a module with `--type-in-type`.  Each
+#                       module of the cone must be elaborated under its own
+#                       `{-# OPTIONS #-}` (`Imported::options`); checking the
+#                       whole cone under the importing file's was a wrong
+#                       accept in this direction and, with `--safe`, in the
+#                       other.
+#   RejConeSafe      -- a `--safe` module importing one that is not.  `--safe`
+#                       is coinfective, and `crate::imports::options_compatible`
+#                       is the port of `Imports.hs`'s `checkOptionsCompatible`
+#                       that refuses it.
 #   RejRewriteBad    -- the same pragma in the file itself.
 #   RejOpenMutual    -- `Fail/Issue8144Data`: `open D` inside a `mutual` block,
 #                       where upstream has not created `D`'s module yet.
@@ -63,27 +77,27 @@
 #
 # # Expected result at this tip
 #
-# Twelve of the thirteen pass.  `AccConeOk` is a RAGDA-FAIL **on purpose** and
-# is the one open obligation: `certifiable_decl`'s `D::Import` arm refuses any
-# file with an import, because `crate::imports::load` does not read an imported
-# module's `{-# OPTIONS #-}`, and `Agda.Primitive` asks for a header this build
-# refuses to run under.  Honouring that refusal was built here, measured, and
-# taken back out: it takes the `Succeed` exit-0 row from 144 to 0.  The full
-# argument is at the `D::Import` arm in `crates/agda-cli/src/pipeline.rs`.
+# **All fifteen pass, and this script exits 0.**  `AccConeOk` was a RAGDA-FAIL
+# on purpose for as long as `certifiable_decl`'s `D::Import` arm refused any
+# file with an import; it went green when the arm opened, and the three things
+# that discharged it are listed at that arm in
+# `crates/agda-cli/src/pipeline.rs`:
 #
-# Two premises of that argument were re-measured and corrected there:
-# `Agda.Primitive` is **not** in every file's cone in this build (there is no
-# `importPrimitiveModules`, so an import-free file never loads it), and
-# `--cubical-compatible` is **not** the only flag of its header this build
-# refuses — `--safe`, `--no-import-sorts`, `--no-irrelevance` and
-# `--level-universe` are refused too.  Step 1 of the discharge order is five
-# porting jobs rather than one, so expect this case to stay red for a while;
-# the reason to keep it here is that it names the obligation, not that it is
-# close.
+#   1. `crate::typecheck::check_cone` type-checks and audits the cone;
+#   2. `crate::imports::load` reads each loaded module's own
+#      `{-# OPTIONS #-}`, checks it under them, and compares them with the
+#      importer's (`checkOptionsCompatible`);
+#   3. `crate::pipeline::front_end_certifiable` runs over each loaded module.
 #
-# So this script exits 1 today, and the *shape* of the failure is the
-# measurement: one Acc case, named, with a reason at its arm.  A second
-# RAGDA-FAIL, and in particular any `Rej*` one, is a regression.
+# One premise of the old argument was false and cost a sweep to find: with
+# `-i .../lib/prim` on the include path — which every sweep and
+# `scripts/score.sh` pass — `concrete_to_abstract`'s `importPrimitives` probe
+# *does* put `Agda.Primitive` in every file's cone, so its
+# `--cubical-compatible` header sank both corpora to exit-0 = 0 the first time
+# the arm opened.  What discharges it is a vacuity theorem rather than an
+# exemption: see `crate::imports::unhonoured_is_vacuous`.
+#
+# A RAGDA-FAIL here, and in particular any `Rej*` one, is a regression.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/cert-oracle"

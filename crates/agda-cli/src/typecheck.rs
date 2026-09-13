@@ -534,15 +534,23 @@ pub fn check_cone_keeping_state(
     // `checkOptionsCompatible`, which refuses across an import exactly the
     // pairs upstream errors on.
     //
-    // Switching options between modules is safe for the reduce cache because
-    // the two are ordered: a module's definitions are complete before the next
-    // module's options are set, and nothing in the cache is keyed on an option
-    // — upstream has nothing to invalidate here either, since it checks each
-    // module in its own `TCState`.
+    // `set_pragma_options`' own note says to call it before the first
+    // declaration is checked, on the grounds that upstream has nothing to
+    // invalidate — it checks each module in its own `TCState`.  This loop
+    // calls it once per module instead, so the grounds have to be re-made
+    // here.  They hold for the reduce cache today (`reduce.rs` reads no
+    // option; `pragma_options()` has readers only in `conversion`,
+    // `primitive::cubical::base`, `rules::modality`, `rules::lhs::unify` and
+    // `rules::decl`, none of which memoises) — but that is a property of
+    // another crate, and a cache that starts reading an option would make this
+    // silently wrong.  So the generation is bumped with the options, which is
+    // exactly the invalidation `reduce_generation` exists for and costs one
+    // increment per imported module.
     let mut cone: Vec<ConeEntry> = Vec::with_capacity(imported.len());
     for m in imported {
         let before = st.definition_count();
         st.set_pragma_options(m.options.clone());
+        st.bump_reduce_generation();
         // `imported` is in dependency order (see `crate::imports::FileImports`
         // `imported`), so every name this module mentions is already in `st`.
         let mut seed = Seed::default();
@@ -578,8 +586,9 @@ pub fn check_cone_keeping_state(
         });
     }
     // Back to this file's own options for its own declarations and for the
-    // post-pass audit, which is about *this* module.
+    // post-pass audit, which is about *this* module.  Same invalidation.
     st.set_pragma_options(opts);
+    st.bump_reduce_generation();
 
     // The importing module's own warnings and metas, so that the `Unsupported`
     // line describes *this* file rather than the whole cone.
