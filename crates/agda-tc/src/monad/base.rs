@@ -276,14 +276,37 @@ pub enum TypeError {
     ///
     /// Raised at exactly upstream's two sites, both in `Conversion.hs`:
     /// `leqSort`'s `postponeIfBlocked` (`:1442`) and `leqLevel`'s `notok`
-    /// (`:1556`, wrapped in `Type`).  **Deliberately not in `agda-cli`'s
-    /// vetted `NAMES` table**: no `.err` in `test/Fail` carries `[NotLeqSort]`
-    /// as its first tag (`Fail/NotLeqSort.err` names
-    /// `[ConstructorDoesNotFitInData]` and only *mentions* the words), so
-    /// printing the tag could never match a golden, while the goldens the
-    /// site does reach (`[NotStrictlyPositive]`, `[CoverageIssue]`, …) say
-    /// `agda` got past the comparison we failed.  Exit 86 is the honest
-    /// answer there.
+    /// (`:1556`, wrapped in `Type`).
+    ///
+    /// **Deliberately not in `agda-cli`'s vetted `NAMES` table.**  The reason
+    /// given here until now was that "no `.err` in `test/Fail` carries
+    /// `[NotLeqSort]` as its first tag", inferred from `Fail/NotLeqSort.err`
+    /// alone — which names `[ConstructorDoesNotFitInData]` and only *mentions*
+    /// the words.  **That claim is false.**  Applying `scripts/score.sh`'s own
+    /// `golden_key` to all 1850 goldens finds **five** whose first
+    /// `error: [...]` is `[NotLeqSort]`: `Cumulativity-bad-meta-solution`,
+    /// `Cumulativity-bad-meta-solution2`, `Issue3420-Identity`, `Issue4926`
+    /// and `Issue4926b`.
+    ///
+    /// The conclusion survives the correction, for two measured reasons.
+    ///
+    /// 1. **None of the five is reachable.** Four are `--cumulativity` and one
+    ///    is `--cubical-compatible`; a first-blocker census stops all five at
+    ///    the unimplemented *option*, long before any sort is compared.  So
+    ///    vetting the name could not score them even if the comparison agreed.
+    /// 2. **Where the site is reached, it is reached wrongly.** The same
+    ///    census puts **13 `test/Fail` and 29 `test/Succeed` cases** on this
+    ///    raise, and not one of the 13 goldens names `[NotLeqSort]` — they
+    ///    name `[UnequalTerms]`, `[UnequalTypes]`, `[NotStrictlyPositive]`,
+    ///    `[TerminationIssue]`, `[WithOnFreeVariable]` and six more, i.e.
+    ///    `agda` got *past* the comparison this port failed; and the 29
+    ///    `Succeed` cases are files `agda` accepts outright.  42 cases where
+    ///    `blocker == neverUnblock` fired and upstream's `leqSort`/`leqLevel`
+    ///    did not is a defect in this port's level comparison, not a verdict
+    ///    about the program.
+    ///
+    /// Exit 86 is the honest answer there, and those 42 cases are the ranked
+    /// evidence for fixing `conversion::levels` rather than for naming this.
     NotLeqSort(Persistent<TermId>, Persistent<TermId>),
     /// `InvalidTypeSort Sort` (`Errors/Names.hs`), raised only by
     /// `Sort.hs:141`'s `hasPTSRule` — `typeError $ InvalidTypeSort t`, where
@@ -341,9 +364,62 @@ pub enum TypeError {
     /// change that wants its own measurement.  `agda-cli` special-cases it in
     /// the exit-86 line instead, so a census names the real gap.
     NoSuchName(QNameId),
-    /// `UnsolvedMetaVariables`.
+    /// **Not** `UnsolvedMetaVariables`, despite the name this variant used to
+    /// carry in its doc comment.
+    ///
+    /// Neither `UnsolvedMetaVariables` nor `UnsolvedConstraints` is an
+    /// upstream `TypeError` at all: both are `Warning`s
+    /// (`Monad/Base.hs:5159`, `:5161`) assembled by
+    /// `Pretty/Warning.hs:983 getAllUnsolvedWarnings` at the end of a
+    /// **module**, then turned into `NonFatalErrors` because they are in
+    /// `unsolvedWarnings`.  This constructor is raised somewhere else
+    /// entirely: [`crate::rules::decl::check_solved`] raises it at the end of
+    /// a **declaration**, for the metas that stand for a
+    /// `PostponedTypeCheckingProblem` — an expression `check_expr` already
+    /// returned `Ok` for and nothing ever elaborated.
+    ///
+    /// Upstream has no meta in that state at the end of a declaration; what it
+    /// has is a live `UnBlock` constraint, which is reported at end of module
+    /// as `[UnsolvedConstraints]`.  Measured, and unanimously: of the seven
+    /// `test/Fail` cases a first-blocker census stops on this raise
+    /// (`Issue4065`, `JasonReedPruning`, `MetaAppUnderLambda`, `NoPanic`,
+    /// `NotStronglyRigidOccurrence`, `PruningNonMillerPatternFail`,
+    /// `WrongNamedArgument2`), **all seven goldens name
+    /// `[UnsolvedConstraints]`** and none names `[UnsolvedMetaVariables]`.
+    ///
+    /// So the constructor's spelling is not the tag, which is why
+    /// `agda-cli`'s `NAMES` — a table keyed on the constructor head — cannot
+    /// vet it, and why adding the string `"UnsolvedMetas"` there would print a
+    /// tag no golden in the corpus contains.  It also still fires four times
+    /// over `test/Succeed`, on files `agda` accepts, so the seven are not yet
+    /// evidence that the *condition* is upstream's.
     UnsolvedMetas(Box<[MetaId]>),
-    /// `UnsolvedConstraints`.
+    /// `UnsolvedConstraints`, raised per **declaration** where upstream
+    /// reports per **module**.
+    ///
+    /// See [`TypeError::UnsolvedMetas`] for why the upstream name is a
+    /// `Warning` and not a `TypeError`.  `agda-cli`'s `NAMES` table has always
+    /// refused this one on the grounds that the port raises it strictly more
+    /// often than `agda` reports it; a first-blocker census over both corpora
+    /// says how much more often, and the answer is why it stays refused:
+    ///
+    /// * **51 `test/Fail` cases** stop here.  45 of them have a golden with a
+    ///   name to compare, and **28 name `[UnsolvedConstraints]`** — so the tag
+    ///   would be right 62% of the time and wrong for the other 17, which
+    ///   name `[UnequalTerms]` (5), `[TerminationIssue]` (3),
+    ///   `[MetaCannotDependOn]` (2), `[UnsolvedMetaVariables]` (2) and six
+    ///   more.  In each of those 17 `agda` *decided* the comparison this port
+    ///   parked.
+    /// * **60 `test/Succeed` cases** stop here, on files `agda` accepts.
+    ///
+    /// A leftover constraint is a statement about how complete the solver is,
+    /// and this solver's incompleteness is measurable at 60 files.  Naming it
+    /// would buy 28 scored cases and pay for them with 77 confident wrong
+    /// rejections, which is the trade `NAMES` exists to refuse.  The
+    /// `unimplemented` line now carries each stuck constraint's `Constraint`
+    /// constructor and `Blocker` (`agda_cli::typecheck::stuck_shapes`) so that
+    /// the next look at this has a shape to discriminate on rather than a
+    /// count.
     UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
     /// `GenericError`.
     GenericError(Box<str>),
@@ -366,6 +442,42 @@ pub enum TypeError {
     /// `ImproperInstTele` (a visible argument is left).  This is what makes
     /// `test/Fail/Issue1003.agda` a rejection even though its instance
     /// argument *is* solvable by unification.
+    ///
+    /// Vetted in `agda-cli`'s `NAMES`: three `test/Fail` goldens name it, a
+    /// census reaches two of them (`Issue1003`, `UnknownImplicitInstance`) and
+    /// scores both, and no `test/Succeed` case reaches the raise site at all.
+    ///
+    /// # The `ImproperInstTele` arm is unreachable, and why
+    ///
+    /// The third golden, `Fail/Issue1322`, is the `OutputTypeVisiblePi` case —
+    /// an instance goal of type `n == zero → ⊥` — and this port answers
+    /// `[InstanceNoCandidate]` for it.  That is not a missing feature; it is a
+    /// **transcription error in `instance_arguments::find_instance`**
+    /// (`crates/agda-tc/src/instance_arguments.rs`, the `inside_pi(tc, t, …)`
+    /// call).  Upstream has two different peels and this port uses one:
+    ///
+    /// ```haskell
+    /// findInstance m Nothing = do                     -- InstanceArguments.hs:386
+    ///   TelV tel t <- telViewUpTo' (-1) notVisible t   -- :402, NON-VISIBLE only
+    ///   cands <- addContext tel $ initialInstanceCandidates True t
+    /// findInstance' m cands  =                         -- :513
+    ///   insidePi t $ \t -> … checkCandidates m t cands -- :546, EVERY Pi
+    /// ```
+    ///
+    /// `insidePi` (`:607`) peels visible `Pi`s too, and it runs *after* the
+    /// candidates are in hand.  The port calls `initial_instance_candidates`
+    /// underneath `inside_pi`, so `get_output_type_name` never sees a visible
+    /// `Pi` at the head and `OutputTypeName::VisiblePi` cannot be produced on
+    /// this path.  The comment there — "`insidePi` peels *every* `Pi`, which
+    /// subsumes the non-visible-only view" — is the mistake in one line:
+    /// peeling **more** is not subsumption when the caller's verdict is a
+    /// question about what is left at the head.
+    ///
+    /// Not fixed here, deliberately: splitting the peel changes which local
+    /// candidates are in scope for *every* instance goal, so it moves the 15
+    /// `[InstanceNoCandidate]` goldens and the `Succeed` instance cases with
+    /// it.  That wants its own before/after, and the direction of the risk is
+    /// a wrong *accept*.
     InvalidInstanceHeadType(Persistent<Type>),
     /// `InstanceSearchDepthExhausted Term Type Int`
     /// (`InstanceArguments.hs:920`).
