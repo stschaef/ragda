@@ -442,6 +442,42 @@ pub enum TypeError {
     /// `ImproperInstTele` (a visible argument is left).  This is what makes
     /// `test/Fail/Issue1003.agda` a rejection even though its instance
     /// argument *is* solvable by unification.
+    ///
+    /// Vetted in `agda-cli`'s `NAMES`: three `test/Fail` goldens name it, a
+    /// census reaches two of them (`Issue1003`, `UnknownImplicitInstance`) and
+    /// scores both, and no `test/Succeed` case reaches the raise site at all.
+    ///
+    /// # The `ImproperInstTele` arm is unreachable, and why
+    ///
+    /// The third golden, `Fail/Issue1322`, is the `OutputTypeVisiblePi` case —
+    /// an instance goal of type `n == zero → ⊥` — and this port answers
+    /// `[InstanceNoCandidate]` for it.  That is not a missing feature; it is a
+    /// **transcription error in `instance_arguments::find_instance`**
+    /// (`crates/agda-tc/src/instance_arguments.rs`, the `inside_pi(tc, t, …)`
+    /// call).  Upstream has two different peels and this port uses one:
+    ///
+    /// ```haskell
+    /// findInstance m Nothing = do                     -- InstanceArguments.hs:386
+    ///   TelV tel t <- telViewUpTo' (-1) notVisible t   -- :402, NON-VISIBLE only
+    ///   cands <- addContext tel $ initialInstanceCandidates True t
+    /// findInstance' m cands  =                         -- :513
+    ///   insidePi t $ \t -> … checkCandidates m t cands -- :546, EVERY Pi
+    /// ```
+    ///
+    /// `insidePi` (`:607`) peels visible `Pi`s too, and it runs *after* the
+    /// candidates are in hand.  The port calls `initial_instance_candidates`
+    /// underneath `inside_pi`, so `get_output_type_name` never sees a visible
+    /// `Pi` at the head and `OutputTypeName::VisiblePi` cannot be produced on
+    /// this path.  The comment there — "`insidePi` peels *every* `Pi`, which
+    /// subsumes the non-visible-only view" — is the mistake in one line:
+    /// peeling **more** is not subsumption when the caller's verdict is a
+    /// question about what is left at the head.
+    ///
+    /// Not fixed here, deliberately: splitting the peel changes which local
+    /// candidates are in scope for *every* instance goal, so it moves the 15
+    /// `[InstanceNoCandidate]` goldens and the `Succeed` instance cases with
+    /// it.  That wants its own before/after, and the direction of the risk is
+    /// a wrong *accept*.
     InvalidInstanceHeadType(Persistent<Type>),
     /// `InstanceSearchDepthExhausted Term Type Int`
     /// (`InstanceArguments.hs:920`).
