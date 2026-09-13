@@ -1164,7 +1164,38 @@ const NAMES: &[&str] = &[
     "InvalidInstanceHeadType",
     "FunctionTypeInSizeUniv",
     "InvalidTypeSort",
+    // Projection (copattern) patterns, all five raised by `agda_tc::rules::lhs`
+    // and each corresponding to **exactly one** raise site in all of
+    // `~/agda/src/full/Agda/`, so the constructor is not a judgement call:
+    //
+    //   IllformedProjectionPatternAbstract  Rules/LHS.hs:206  Names.hs:142
+    //   CannotEliminateWithPattern          Rules/LHS.hs:1104 Names.hs:77
+    //   ComatchingDisabledForRecord         Rules/LHS.hs:1113 Names.hs:89
+    //   WrongHidingInProjection             Rules/LHS.hs:1866 Names.hs:262
+    //   CannotEliminateWithProjection       Rules/LHS.hs:1816 Names.hs:78
+    //
+    // Each was already a rejection with upstream's own message text going out
+    // as `GenericError`, hence exit 86; only the name was missing.  Goldens in
+    // `test/Fail` carrying the tag as their first `error: [...]`: 10, 3, 2 and
+    // 8 `.err` files respectively, plus `Issue3491` for the first.
+    //
+    // `CannotEliminateWithPattern` was already in this table with **no
+    // `TypeError` variant spelled that way**, so it vetted a name nothing
+    // could raise; `agda_tc::monad::base::TypeError::CannotEliminateWithPattern`
+    // is the missing half.  The spelling was checked and is upstream's.
+    //
+    // `AmbiguousProjection` (`Names.hs:63`, 2 goldens) is **not** here.  Its
+    // only upstream raise site is `disambiguateProjection`'s *second* pass,
+    // which this port does not run; the port's own "more than one candidate"
+    // arm is a place upstream's first pass **succeeds** (its guard
+    // `constraintsOk <= null disambs` is vacuous when `constraintsOk` is
+    // `False`).  Naming it would be a confident tag on a rejection Agda does
+    // not make, so that arm stays `NotImplemented` and exit 86.
+    "IllformedProjectionPatternAbstract",
     "CannotEliminateWithPattern",
+    "CannotEliminateWithProjection",
+    "ComatchingDisabledForRecord",
+    "WrongHidingInProjection",
     "ShouldBeEmpty",
     "AbstractConstructorNotInScope",
     "NotAnExpression",
