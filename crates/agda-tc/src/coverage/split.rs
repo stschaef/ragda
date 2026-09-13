@@ -700,7 +700,7 @@ pub fn split_prime(
     let (num_matching, mut ns) = if bv.cons.is_empty() && !bv.lits.is_empty() {
         compute_lit_neighbourhoods(tc, sc, &delta1, dom, &delta2, x, &bv.lits)?
     } else {
-        compute_neighbourhoods(tc, sc, &delta1, dom, &delta2, x)?
+        compute_neighbourhoods(tc, sc, &delta1, dom, &delta2, x, insert_trailing)?
     };
 
     // `fixTargetType`.
@@ -773,6 +773,41 @@ pub fn split_prime(
 }
 
 /// The constructor half of `split'`'s `computeNeighborhoods`.
+///
+/// # `--cubical-compatible` adds an `hcomp` branch, and this port refuses it
+///
+/// Upstream's closure does not stop at the constructors:
+///
+/// ```haskell
+/// hcompsc <- if isFib && (isHIT == YesHIT || not (null ixs))
+///                     && not (null mns) && inserttrailing == DoInsertTrailing
+///            then computeHCompSplit delta1 n delta2 d pars ixs x tel ps cps
+///            else return Nothing
+/// ...
+/// ns ++ catMaybes [hcompsc | not (null ns)]
+/// ```
+///
+/// and `computeHCompSplit` (`Coverage.hs:906`) opens with
+/// `withK <- not <$> cubicalCompatibleOption; if withK then return Nothing`.
+/// So under `--cubical-compatible` — which `--cubical` implies — splitting a
+/// **fibrant higher or indexed** family produces one extra split branch, tagged
+/// with `primHComp`, which `cover` then feeds to
+/// `createMissingHCompClause`/`createMissingIndexedClauses`
+/// (`Coverage/Cubical.hs`, which also reads `dataTranspIx`).  None of that is
+/// ported.
+///
+/// A missing branch in a covering is the **wrong-accept** direction — it is a
+/// case the user never wrote and the checker never asks for — so it is refused
+/// rather than skipped.  Two of upstream's four conditions are already
+/// discharged elsewhere and are therefore not re-tested:
+///
+/// * `isHIT == YesHIT` cannot hold, because [`is_datatype`] refuses to split a
+///   type with path constructors at all;
+/// * `isFib` is not read.  `isFibrant'` is false for `Prop`, `SizeUniv`,
+///   `LockUniv` and `IntervalUniv`, and [`split_prime`] has already refused a
+///   `Prop`-sorted split variable; for the rest, refusing where upstream would
+///   have found `hasHComp dsort == Nothing` (a sort that is not `Type ℓ`) is
+///   the over-rejecting direction and costs only exit 86.
 fn compute_neighbourhoods(
     tc: &mut Tc<'_>,
     sc: &SplitClause,
@@ -780,6 +815,7 @@ fn compute_neighbourhoods(
     dom: DomId,
     delta2: &Telescope,
     x: u32,
+    insert_trailing: InsertTrailing,
 ) -> TCM<(usize, Vec<(SplitTag, SplitClause)>)> {
     let d1 = delta1.clone();
     let info = tc.add_context_tele(&d1, |tc| is_datatype(tc, dom))?;
@@ -799,6 +835,17 @@ fn compute_neighbourhoods(
         )? {
             ns.push((SplitTag::SplitCon(*c), sc2));
         }
+    }
+    if !info.ixs.is_empty()
+        && !ns.is_empty()
+        && insert_trailing == InsertTrailing::DoInsertTrailing
+        && tc.st.pragma_options().cubical_compatible_option()
+    {
+        return Err(TCErr::NotImplemented(
+            "--cubical-compatible splitting an indexed family (Coverage.hs's \
+             computeHCompSplit adds an hcomp branch to the covering, and \
+             Coverage/Cubical.hs's createMissingHCompClause is not ported)",
+        ));
     }
     let n = ns.len();
     Ok((n, ns))

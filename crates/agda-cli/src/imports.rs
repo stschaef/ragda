@@ -666,28 +666,10 @@ impl FileImports {
                 fo.dropped.len(),
                 fo.dropped.join(" ")
             ))
-        } else if let Some(u) = fo.unhonoured.iter().find(|u| {
-            match unhonoured_is_vacuous(&u.flag, m) {
-                // The theorem is the *reason* this module was let through, so
-                // `-v1` prints it, exactly as it prints the certificate's six
-                // rows.  Without this the only observable difference between
-                // "the flag had nothing to act on" and "the flag was ignored"
-                // is that one exits 0.
-                Some(theorem) => {
-                    crate::trace(
-                        &ctx.inv,
-                        &format!(
-                            "{} asks for {}, which this build does not obey, \
-                             but {theorem}",
-                            path.display(),
-                            u.flag
-                        ),
-                    );
-                    false
-                }
-                None => true,
-            }
-        }) {
+        // An unhonoured flag in an imported module refuses the importer, with
+        // no exceptions and no theorems.  See the note above `FileImports` for
+        // the theorem that used to live here and what replaced it.
+        } else if let Some(u) = fo.unhonoured.first() {
             Some(format!(
                 "its OPTIONS pragma asks for {}, which is recorded as \
                  unhonoured at the {} stage",
@@ -736,123 +718,32 @@ impl FileImports {
     }
 }
 
-/// Why an option this build accepts and does not obey has **nothing to act
-/// on** in this module, if it has nothing.
-///
-/// # Why this exists, and why it is not an exemption
-///
-/// `crate::pipeline::certifiable` refuses the file on the command line for any
-/// unhonoured flag, and it is right to: the flag was asked for and nothing
-/// did it.  Applied to an *imported* module the same rule is correct and, on
-/// this corpus, total — because `concrete_to_abstract`'s `importPrimitives`
-/// probes for `Agda.Primitive` on every file, and with `-i .../lib/prim` on
-/// the include path (which every sweep and `scripts/score.sh` pass) it is
-/// found and loaded.  Its header is
-///
-///     {-# OPTIONS --cubical-compatible --safe --no-import-sorts
-///                 --no-sized-types --no-guardedness --no-irrelevance
-///                 --level-universe #-}
-///
-/// Six of those seven are `Effect::Honoured` at this tip; `--cubical-compatible`
-/// is not.  **Measured**: with the plain rule the `Succeed` exit-0 row of
-/// `scripts/sweep-corpora.sh` goes to 0 out of 1994 and the `Fail` row to 0 out
-/// of 1849 — every file in both corpora, blocked on one module's one flag.
-///
-/// The wrong answer is to exempt `Agda.Primitive` by name, which would launder
-/// the one module every other module is checked against.  The right one is the
-/// same shape as `crate::typecheck::audit::Discharge::Vacuous`: **positive
-/// evidence that the obligation is empty for this module**, established here
-/// and not by trusting anything else.  So this is a theorem per flag, keyed on
-/// the flag and quantified over the module, and a flag with no theorem — which
-/// is every flag but one — still refuses.
-///
-/// # The one theorem, and how it was established
-///
-/// `--cubical-compatible` is `optCubicalCompatible`, and `cubicalCompatibleOption`
-/// has exactly seven readers in `agda` 2.9.0 outside the options modules
-/// themselves (`Monad/Base.hs:6328` is the accessor; `Options/Base.hs`,
-/// `Options/Default.hs` and `Serialise/Instances/Errors.hs` only carry the
-/// field):
-///
-/// | site | reached only from |
-/// |------|-------------------|
-/// | `Rules/Data.hs:192`  (`defineTranspIx`)  | a `data` declaration |
-/// | `Rules/Data.hs:323`  (`defineTranspFun`) | a `data` declaration |
-/// | `Rules/Record.hs:387`                    | a `record` declaration |
-/// | `Rules/LHS.hs:1601`                      | `checkLeftHandSide`, i.e. a clause |
-/// | `Rules/LHS/Unify.hs:252` (`buildLeftInverse`) | `unifyIndices`, from the same |
-/// | `Coverage.hs:906` (`withK`)              | `checkCoverage`, i.e. a definition with clauses |
-/// | `Coverage.hs:1082`                       | the same |
-/// | `Errors.hs:1701`                         | wording of an error one of the above raised |
-///
-/// So a module that declares no `data`, no `record` and no left-hand side
-/// reaches none of them, and checking it with the flag and without it are the
-/// same computation.  `Agda.Primitive` is exactly that module: `infixl`, seven
-/// `{-# BUILTIN #-}` pragmas and four `postulate`s.
-///
-/// The walk below is a **whitelist with a fail-closed default**, like
-/// `certifiable_decl`: a form it has not been told about is not vacuous, so a
-/// new `Declaration` variant refuses rather than being waved through.  It is
-/// iterative, because concrete declarations nest with the source text.
-#[cfg(all(feature = "pragma-options", feature = "typecheck"))]
-fn unhonoured_is_vacuous(
-    flag: &str,
-    m: &agda_syntax::concrete::Module,
-) -> Option<&'static str> {
-    use agda_syntax::concrete::Declaration as D;
-
-    // `Unhonoured::flag` is the word *plus* the range of the pragma it came
-    // from — `crate::pragma::unhonoured` puts it there because the
-    // `unimplemented` marker is one line and that is the only place that can
-    // say which pragma is responsible.  So the word is the first token, and
-    // comparing the whole string silently matched nothing (measured: the whole
-    // corpus stayed at exit 86).
-    let word = flag.split_whitespace().next().unwrap_or(flag);
-    let word = word.split('=').next().unwrap_or(word);
-    if word != "--cubical-compatible" {
-        return None;
-    }
-    // Each entry is a run of declarations still to visit.  Bounded by the
-    // module's own nesting depth, which is bounded by its parse.
-    let mut stack: Vec<&[D]> = vec![m.decls.as_ref()];
-    while let Some(run) = stack.pop() {
-        let Some((d, rest)) = run.split_first() else {
-            continue;
-        };
-        if !rest.is_empty() {
-            stack.push(rest);
-        }
-        match d {
-            // Nothing here is a data type, a record or a left-hand side.
-            // `Postulate` and `Primitive` are lists of type signatures;
-            // `Generalize` is one too.
-            D::TypeSig(_)
-            | D::Generalize(..)
-            | D::Infix(_)
-            | D::Syntax(_)
-            | D::Postulate(..)
-            | D::Primitive(..)
-            | D::Open(..)
-            | D::Import(_)
-            | D::Pragma(_) => {}
-            // Containers: the question is about their contents.
-            D::Mutual(_, ds)
-            | D::InterleavedMutual(_, ds)
-            | D::InstanceB(_, ds)
-            | D::LoneConstructor(_, ds)
-            | D::Private(_, _, ds) => stack.push(ds),
-            D::Module(_, md) => stack.push(md.decls.as_ref()),
-            // `FunClause`, every `Data*` and `Record*`, and everything this
-            // walk has not been taught: not provably empty.
-            _ => return None,
-        }
-    }
-    Some(
-        "the module declares no data type, no record and no left-hand side, \
-         and every site agda consults cubicalCompatibleOption at is inside \
-         checkDataDef, checkRecDef, checkLeftHandSide or checkCoverage",
-    )
-}
+// # The vacuity theorem that used to live here, and what replaced it
+//
+// Until 2026-09-12 this module carried `unhonoured_is_vacuous`: a per-flag,
+// per-module *proof of emptiness*, which let an imported module through when
+// the flag it asked for had nothing in that module to act on.  It had exactly
+// one theorem, for `--cubical-compatible`, and the theorem was that
+// `cubicalCompatibleOption`'s eight readers in `agda` 2.9.0 all sit inside
+// `checkDataDef`, `checkRecDef`, `checkLeftHandSide` or `checkCoverage`, so a
+// module with no `data`, no `record` and no left-hand side reaches none of
+// them.  `Agda.Primitive` -- `infixl`, seven `BUILTIN`s and four `postulate`s
+// -- is exactly such a module, and since `importPrimitives` probes for it on
+// every file, without the theorem the whole corpus refused.
+//
+// It is gone because the flag is gone from the gate: `crate::options` records
+// `--cubical-compatible` as `Effect::Honoured`, with a reader or a named
+// refusal for each of the eight sites (see the entry there, which lists them
+// and the direction of each).  A theorem of emptiness is only worth having
+// while the obligation is unmet; once it is met, `Agda.Primitive` gets through
+// for the same reason `Agda.Builtin.Bool` does, and one rule covers both.
+//
+// What did **not** change is the shape of the default.  An unhonoured flag in
+// an imported module is a refusal, full stop -- `FileImports::front_end` takes
+// `fo.unhonoured.first()` with no predicate, so there is no per-flag escape
+// hatch left for a future flag to be waved through by.  The deleted walk is in
+// this file's history if a second such theorem is ever wanted; it should not be
+// resurrected without a measurement of what it buys.
 
 /// `Agda.Interaction.Imports.checkOptionsCompatible`, over
 /// `Agda.Interaction.Options.Base.infectiveCoinfectiveOptions`.

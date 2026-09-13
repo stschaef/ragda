@@ -290,6 +290,37 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
                     Err(gap) => return Ok(DefPlan::Gap(gap)),
                 }
             }
+
+            // ---- `--cubical-compatible`'s transport constructor ------------
+            //
+            // `OccurrenceAnalysis.hs:734` reads `dataTranspIx` and analyses it
+            // as one more constructor:
+            //
+            // ```haskell
+            // Datatype{dataPars = np0, dataCons = cs, dataTranspIx = trx} -> ...
+            //   cs <- maybe (pure cs) (\c -> pure (cs ++ [c])) trx
+            // ```
+            //
+            // `dataTranspIx` is `Just` exactly when `checkDataDef` ran
+            // `defineTranspIx` (`Rules/Data.hs:192`, `whenM
+            // cubicalCompatibleOption`), and that returns `Nothing` unless the
+            // family is **indexed** (`if nixs == 0 then return Nothing`).
+            // So the condition below is upstream's, not an approximation of it.
+            //
+            // This port does not *build* `transpX-D` — see `rules::data`'s park
+            // list — so without this the occurrences it carries are simply
+            // absent, and absent occurrences are absent edges, which is the
+            // **wrong-accept** direction.  It is not hypothetical; the witness
+            // is `scripts/cubical-oracle.sh`'s `RejTranspIxPos` / `AccWithKPos`
+            // pair, one file with the flag flipped, on which `agda` 2.9.0
+            // itself answers `[NotStrictlyPositive]` and exit 0 respectively.
+            if d.n_ixs > 0 && tc.st.pragma_options().cubical_compatible_option() {
+                match plan_transp_ix(tc, q, n_pars, &tel_d, &d) {
+                    Ok(plan) => constructors.push(plan),
+                    Err(gap) => return Ok(DefPlan::Gap(gap)),
+                }
+            }
+
             DefPlan::Datatype {
                 n_pars,
                 n_tel,
@@ -403,6 +434,132 @@ fn plan_constructor(
         target_indices: indices,
         locals: u32::try_from(tel.entries.len()).unwrap_or(0) - n_pars,
     }))
+}
+
+/// The `transpX-D` pseudo-constructor `--cubical-compatible` gives an indexed
+/// family, as `Positivity/OccurrenceAnalysis.hs:734` sees it.
+///
+/// # What upstream analyses
+///
+/// `Rules/Data.hs`'s `defineTranspIx` builds, for
+/// `D : (p : Γ) (x : Δ) → Set ℓ` with `Δ` non-empty,
+///
+/// ```text
+/// transpX-D : {p : Γ} (δ : Δ^I) (φ : I) → D p (δ i0) → D p (δ i1)
+/// ```
+///
+/// where `Δ^I` is `expTelescope I Δ`: each `(x : T)` of `Δ` becomes
+/// `(x : I → T)`, and every reference to an earlier index inside a later one
+/// becomes that index applied to the interval variable.  `OccurrenceAnalysis`
+/// then treats this exactly like a constructor of `D`: it splits the telescope
+/// at `dataPars`, normalises the tail, and collects `ConArgType` occurrences in
+/// it and `IndArgType`/`Mixed` occurrences in the target's indices.
+///
+/// # What is built here, and why it is the same graph
+///
+/// This port has no interval and no `transpX-D`, so the telescope is rebuilt
+/// from `D`'s own type.  Three substitutions, each of which leaves the
+/// occurrence graph unchanged — *not* an over-approximation, an equality:
+///
+/// 1. **`Δ^I` is replaced by `Δ`.**  `occurrences` of `Pi I (Abs T)` is
+///    `occurrences I` under `LeftOfArrow` plus `occurrences T` at the *same*
+///    occurrence; the domain is `primIntervalType`, a `Def` of a primitive
+///    that can never be in the mutual block, so its only edges leave the
+///    block and are dropped.  What is left is `occurrences T`, which is what
+///    `Δ` gives directly.
+/// 2. **`δ i` is replaced by `δ`.**  Both are the *same* de Bruijn variable,
+///    and [`Analyser::var`](crate::positivity::analysis::Analyser) records no
+///    occurrence for a variable below `locals` — only its arguments, at
+///    `Mixed`, and the dropped argument is the interval variable, which again
+///    has no edge into the block.
+/// 3. **`(φ : I)` is dropped**, by the argument in (1).
+///
+/// The final argument `D p (δ i0)` becomes `D` applied to its own telescope —
+/// the same head, the same parameter arguments, and index arguments that are
+/// local variables either way.  The target's indices (`δ i1`) are all local
+/// variables, whose `IndArgType`/`Mixed` walk contributes no edge, so
+/// `target_indices` is empty rather than approximated.
+///
+/// A gap here is an [`Incompleteness`], never a silent skip: this function
+/// exists because the *missing* edges were the unsound direction.
+fn plan_transp_ix(
+    tc: &mut Tc<'_>,
+    q: QNameId,
+    n_pars: u32,
+    tel_d: &Telescope,
+    d: &crate::monad::state::DatatypeData,
+) -> Result<ConPlan, Incompleteness> {
+    let n_tel = u32::try_from(tel_d.entries.len()).unwrap_or(0);
+    let Some(n_ixs) = n_tel.checked_sub(n_pars) else {
+        return Err(Incompleteness::MissingDefinition(
+            "datatype telescope shorter than its own parameter count",
+        ));
+    };
+    if n_ixs == 0 {
+        // `defineTranspIx` returns `Nothing`, so upstream has nothing to add.
+        // Reached only if `dataIxs` and the type's telescope disagree, which
+        // would mean the split below is meaningless.
+        return Err(Incompleteness::MissingDefinition(
+            "datatype records indices its type does not have",
+        ));
+    }
+
+    // The sort of `D p x`, stated in the context `Γ` of the parameters, then
+    // raised under the `n_ixs` index binders so that it is stated where the
+    // synthetic domain sits.  Nothing in the analyser reads a `Dom`'s sort —
+    // `Analyser::dom` walks `as_type().term` only — but `as_type` panics on a
+    // `Dom` without one, and a deliberately wrong sort is the kind of value
+    // that outlives the reason it was safe.
+    let Some(s0) = crate::rules::data::data_sort_of(tc, d) else {
+        return Err(Incompleteness::MissingDefinition(
+            "datatype sort is not a sort",
+        ));
+    };
+    let rho = crate::substitute::raise_s(&mut tc.st.terms, n_ixs);
+    let sort = crate::substitute::apply_subst_sort(&mut tc.st.terms, Tier::Scratch, rho, s0);
+
+    // `D` applied to its whole telescope: `teleElims` numbers from the inside,
+    // so this is `D p₀ … pₙ x₀ … xₘ` under `n_tel` binders.
+    let es = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, tel_d);
+    let value = tc.st.terms.def(Tier::Scratch, q, &es);
+    let info = tc.st.terms.intern_arg_info(agda_syntax::common::default_arg_info());
+    let dom = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        crate::syntax_internal::Dom {
+            info,
+            name: crate::syntax_internal::NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: Some(sort),
+            value,
+        },
+    );
+
+    let mut arguments = Telescope {
+        entries: tel_d.entries[n_pars as usize..].to_vec(),
+    };
+    arguments.entries.push(crate::syntax_internal::TeleEntry {
+        name: agda_utils::Symbol::from_index(0),
+        dom,
+    });
+
+    // Upstream normalises this telescope (`putAllowedReductions allReductions
+    // $ telViewPathBoundary . defType`, then `normalise tel1`); an occurrence
+    // hidden behind an unreduced `Def` is the unsound direction here too.
+    normalise_telescope(tc, &mut arguments)?;
+
+    Ok(ConPlan {
+        // A label only: `run_plans` uses it for `Step::ConArgType` /
+        // `Step::IndArgType`, which is the path a diagnostic prints.  The
+        // generated name does not exist in this port's signature, so the
+        // datatype's own name is the closest true thing to print.
+        name: q,
+        arguments,
+        parameters: params_to_def_args(n_pars),
+        // `δ i1`: local variables, which contribute no edge.  See the header.
+        target_indices: Vec::new(),
+        locals: n_ixs,
+    })
 }
 
 /// Normalise every domain of a telescope in place.
