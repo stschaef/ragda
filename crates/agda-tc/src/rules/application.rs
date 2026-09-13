@@ -687,10 +687,7 @@ fn univ_sort(
     suffix: a::name::Suffix,
     args: &[&NamedArg<a::Expr>],
 ) -> TCM<SortId> {
-    let n = match suffix {
-        a::name::Suffix::NoSuffix => 0,
-        a::name::Suffix::Suffix(k) => u32::try_from(k).unwrap_or(0),
-    };
+    let n = crate::rules::term::suffix_to_level(suffix)?;
     match size {
         UnivSize::ULarge => {
             if !args.is_empty() {
