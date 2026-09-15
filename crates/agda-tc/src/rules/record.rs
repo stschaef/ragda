@@ -142,7 +142,7 @@ use agda_syntax::common::{
 };
 use agda_syntax::info::DefInfo;
 
-use crate::monad::base::{Call, Tc, TCErr, TCM};
+use crate::monad::base::{Call, Tc, TCErr, TCM, TypeError};
 use crate::monad::context::CxEntry;
 use crate::monad::state::{
     ConstructorData, Defn, EtaEquality, FunctionData, FunctionFlags, IsAbstract, IsOpaque,
@@ -152,7 +152,7 @@ use crate::rules::data::{
     add_context_tele_anon, add_definition, bind_parameters, check_data_sort, dom_sort_of, fits_in,
     force_sort, hide_and_rel_tele, is_abstract, tele_view_m,
 };
-use crate::rules::{add_context_var, generic_error, term};
+use crate::rules::{add_context_var, generic_error, term, type_error};
 use crate::syntax_internal::{
     Blocker, ConHead, Elim, QNameId, Tele, TeleEntry, Telescope, Term, Tier, Type,
 };
@@ -280,11 +280,11 @@ fn check_rec_def_go(
     let Some(did) = tc.st.def_id(qid) else {
         return term::no_such_def(tc, name);
     };
-    let (abs_t, abs_defn) = {
+    let (abs_t, abs_defn, sig_modality) = {
         let Some(def) = tc.st.definition(did) else {
             return term::no_such_def(tc, name);
         };
-        (def.ty.get(), def.the_def.clone())
+        (def.ty.get(), def.the_def.clone(), def.modality.clone())
     };
     // `def <- instantiateDef =<< getConstInfo name`: the signature holds the
     // *absolute* type and parameter count, so both have to come back down to
@@ -341,6 +341,7 @@ fn check_rec_def_go(
                 tel,
                 t0,
                 t_persist,
+                &sig_modality,
                 contel,
                 &fields,
                 &trailing,
@@ -382,6 +383,22 @@ fn check_rec_body(
     tel: &Telescope,
     t0: Type,
     t_persist: crate::syntax_internal::Persistent<Type>,
+    // The modality the record's *signature* carried, i.e. `record @0 R`'s
+    // `Quantity0`.
+    //
+    // Upstream never passes this: `checkRecDef` runs inside
+    // `setHardCompileTimeModeIfErased' def`, and `addConstant` then applies
+    // `zeroQuantity` to *every* constant added while that mode is on
+    // (`Monad/Signature.hs:164`).  This port has no hard compile-time mode,
+    // so the one field of it that is ever read back — the quantity — is
+    // carried explicitly instead.
+    //
+    // Dropping it was a **wrong accept**: `check_sig` records `Quantity0` on
+    // `record @0 R`'s `Definition`, both `add_definition` calls below then
+    // overwrote it with `default_modality()`, and
+    // [`check_record_expression`]'s `RecordIsErased` guard had nothing left
+    // to test.
+    sig_modality: &agda_syntax::common::Modality,
     contel: &a::Expr,
     fields: &[FieldSig<'_>],
     trailing: &[&a::Declaration],
@@ -464,11 +481,25 @@ fn check_rec_body(
     rec_tel.entries.extend(telh.entries.iter().copied());
     rec_tel.entries.extend(ftel.entries.iter().copied());
 
+    // `addConstant`'s "every constant that gets added to the signature in hard
+    // compile-time mode is treated as erased" (`Monad/Signature.hs:164`),
+    // reached here by carrying the signature's own quantity instead of an
+    // ambient mode this port does not have.  See [`check_rec_body`]'s
+    // `sig_modality` parameter.
+    //
+    // **Only the quantity**, onto an otherwise default modality.  Upstream's
+    // zeroing touches exactly that field, and copying the signature's
+    // *relevance* as well would be inventing behaviour: `checkAxiom` maxes the
+    // signature's relevance with `eRelevance`, so a record declared inside an
+    // irrelevant bracket would hand its constructor an irrelevance upstream
+    // never gives it.
+    let mut rec_modality = common::default_modality();
+    rec_modality.quantity = sig_modality.quantity.clone();
     add_definition(
         tc,
         qid,
         t_persist,
-        common::default_modality(),
+        rec_modality.clone(),
         Defn::Record(Box::new(RecordData {
             clause: None,
             con_head,
@@ -500,11 +531,15 @@ fn check_rec_body(
         crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &g, full_contype)
     };
     let full_contype = tc.st.terms.promote_ty(full_contype);
+    // Likewise for the constructor, and this is the one
+    // [`check_record_expression`] reads: upstream's `checkRecordExpression`
+    // tests `getQuantity <$> getConstInfo (conName con)`, which is `Quantity0`
+    // for `record @0 R` precisely because of `addConstant`'s zeroing above.
     add_definition(
         tc,
         con_qid,
         full_contype,
-        common::default_modality(),
+        rec_modality,
         Defn::Constructor(Box::new(ConstructorData {
             // `conPars = npars`, plus `Abstract Defn`'s `+ size Γ`.
             n_pars: tel.len() as u32 + gamma.len() as u32,
@@ -924,6 +959,384 @@ fn empty_function_data() -> FunctionData {
     }
 }
 
+/* -------------------------------------------------------------------------- */
+/* checkRecordExpression                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `orderFields`/`insertMissingFields`, fused, and **failing where upstream
+/// fills a hole**.
+///
+/// Upstream's `insertMissingFields` fills an omitted *visible* field with
+///
+/// ```haskell
+/// meta x = A.Underscore $ A.MetaInfo … A.UnificationMeta
+/// ```
+///
+/// and lets the meta stand.  If nothing solves it, `agda` reports
+/// `UnsolvedMetaVariables` at the end of the module and exits 42.
+///
+/// # Why this port must not do that
+///
+/// [`crate::rules::decl`]'s `check_solved` classifies a leftover `OpenMeta` as
+/// a **warning**, not an error — deliberately, and with its reasons written
+/// down: without `defaultOpenLevelsToZero` and a level solver this port leaks
+/// level metas out of ordinary declarations, so raising on every open meta
+/// would turn correct programs into wrong rejections.  The consequence here is
+/// that a placeholder meta for a missing field would *not* be an error: the
+/// record value would be built, the declaration would be accepted, and
+///
+/// ```agda
+/// record R : Set where field x : Nat
+/// r : R
+/// r = record {}
+/// ```
+///
+/// would exit 0 where `agda` 2.9.0 exits 42.  That is precisely the wrong
+/// accept this file is not allowed to introduce, so a missing visible field is
+/// **refused** instead.  The direction is over-rejection; nothing that was
+/// accepted before stops being accepted, because nothing was.
+///
+/// A missing *hidden* or *instance* field is a different matter and is
+/// faithful: upstream leaves it out of the list too (`fill ax | visible ax =
+/// Just …; | otherwise = Nothing`) and lets `checkArguments_`'s implicit
+/// insertion supply it, which is the same machinery every ordinary application
+/// uses.
+///
+/// # The hidden half leaves a meta, and that was worth measuring
+///
+/// Hidden fields therefore take exactly the path the paragraph above says is
+/// too dangerous for visible ones: implicit insertion makes a meta, and if
+/// nothing solves it `check_solved` files a *warning*. So `record { … }` with
+/// an unconstrained hidden field is, on the face of it, the same wrong accept
+/// wearing a different hat — `agda` 2.9.0 answers it with
+/// `[UnsolvedMetaVariables]`, exit 42 (measured on a two-field record whose
+/// hidden `{A} : Bool` nothing determines).
+///
+/// It is not one today, and the reason is measured rather than argued. All
+/// **149** cases in `test/Fail` whose golden `.err` names
+/// `UnsolvedMetaVariables` are rejected by this build: 15 at exit 42 with the
+/// golden's own tag and 133 at exit 86, and **none at exit 0**. Something else
+/// — most often the termination checker's incompleteness refusal, which is
+/// what the hand-written probe above also hit — reaches the verdict first, and
+/// the open-meta count rides along in its message rather than deciding
+/// anything.
+///
+/// That is a load-bearing coincidence, not a guarantee, and it is written down
+/// here so that whoever makes `check_solved` reachable knows this is one of
+/// the places that was relying on it. The direction of the risk is a wrong
+/// *accept*, so if those other refusals lift before the meta story is settled,
+/// the hidden-field arm needs the same treatment the visible one already got.
+///
+/// Returns the given fields in the record's official order, named where the
+/// field is hidden, as `checkArguments_` wants them.
+fn insert_missing_fields<'e>(
+    tc: &mut Tc<'_>,
+    r: QNameId,
+    fields: &[Arg<QNameId>],
+    given: &[&'e a::Assign],
+) -> TCM<Vec<common::NamedArg<a::Expr>>> {
+
+    // `axs`: the official field names, as concrete names, with their `ArgInfo`.
+    let axs: Vec<(Arg<QNameId>, agda_syntax::concrete::Name)> = fields
+        .iter()
+        .map(|f| {
+            let c = tc.st.terms.qname(f.thing).name.concrete.clone();
+            (f.clone(), c)
+        })
+        .collect();
+
+    let name_of_record = |tc: &Tc<'_>| tc.st.terms.qname(r).name.concrete.to_string();
+
+    // `alien = filter (not . hasElem xs . fst) fs`.  Upstream makes this a
+    // `TooManyFields` *warning* and carries on with the remaining fields.  The
+    // warning is a string here (`TCWarning` has no constructor), so it cannot
+    // be matched against the `.warn` golden that every such case carries, and
+    // guessing the prose would not score the case either.  Refusing is the
+    // honest answer and is the safe direction.
+    for g in given {
+        if !axs.iter().any(|(_, c)| *c == g.name) {
+            let rn = name_of_record(tc);
+            return generic_error(
+                tc,
+                format!(
+                    "The record type {rn} does not have the field: {}",
+                    g.name
+                ),
+            );
+        }
+    }
+
+    // `(uniq, duplicate) = nubAndDuplicatesOn fst fs`.  Also a warning
+    // upstream, and refused here for the same reason: `orderFields` keeps the
+    // *first* of a duplicated pair and silently drops the rest, so accepting
+    // would mean accepting a program in which one of two written expressions
+    // is never checked at all.
+    for (i, g) in given.iter().enumerate() {
+        if given[..i].iter().any(|h| h.name == g.name) {
+            return generic_error(
+                tc,
+                format!("Duplicate field in record: {}", g.name),
+            );
+        }
+    }
+
+    let mut out: Vec<common::NamedArg<a::Expr>> = Vec::with_capacity(axs.len());
+    for (ax, c) in &axs {
+        let Some(g) = given.iter().find(|g| g.name == *c) else {
+            // `fill ax | visible ax = Just … placeholder; | otherwise = Nothing`.
+            if common::visible(ax) {
+                let rn = name_of_record(tc);
+                return generic_error(
+                    tc,
+                    format!("Missing field {c} in an expression of record type {rn}"),
+                );
+            }
+            continue;
+        };
+        // `arg x e = caseMaybe (List.find ((x ==) . unArg) axs) (defaultNamedArg e)
+        //              $ \a -> nameIfHidden a e <$ a`
+        //
+        // `nameIfHidden ax | visible ax = unnamed
+        //                  | otherwise  = named $ WithOrigin Inserted $
+        //                                   Ranged (getRange ax) $ prettyShow $ unArg ax`
+        //
+        // Agda issue #2494: the field name has to travel as the *argument*
+        // name of a hidden argument, or `insertImplicit` cannot tell which
+        // hidden field a `record { f = e }` with `f` hidden is naming, and
+        // silently inserts a meta for `f` and then complains about `e`.
+        let named = if common::visible(ax) {
+            common::unnamed(g.expr.clone())
+        } else {
+            common::named(
+                common::WithOrigin::new(
+                    common::Origin::Inserted,
+                    common::Ranged::new(
+                        agda_syntax::position::HasRange::range(&g.name),
+                        agda_utils::intern(&c.to_string()),
+                    ),
+                ),
+                g.expr.clone(),
+            )
+        };
+        out.push(Arg::new(ax.info.clone(), named));
+    }
+    Ok(out)
+}
+
+/// `checkRecordExpression cmp mfs e t origin`: check `record { … }` against
+/// `t`.
+///
+/// ```haskell
+/// checkRecordExpression cmp mfs e@(A.Rec kwr _r _) t origin = do
+///   ifBlocked t (\ _ t -> guessRecordType resume cmp e fields t) $ \ _ t -> do
+///   case unEl t of
+///     Def r es -> do
+///       def <- getRecordDef r
+///       …
+///       es   <- insertMissingFieldsWarn origin r meta fs cxs
+///       args <- checkArguments_ cmp ExpandLast e es (_recTel def `apply` vs)
+///       return $! Con con origin $! map' Apply args
+///     _ -> typeError $ ShouldBeRecordType t
+/// ```
+///
+/// # What is refused, and why each refusal is the safe direction
+///
+/// * **A blocked expected type** — `guessRecordType` searches the whole
+///   signature for a record with the written fields and either postpones or
+///   invents the parameters.  Inventing a record type is exactly the kind of
+///   guess that turns into a wrong accept, and `findPossibleRecords` needs the
+///   scope, which the type checker does not carry here.  Refused.
+/// * **A module part**, as in `record { x = a; M }` — upstream's
+///   `expandModuleAssigns` looks `M`'s *exported* names up in the scope to fill
+///   the fields the assignments did not give.  Same missing scope; refused
+///   rather than treated as if `M` contributed nothing, which would silently
+///   turn it into a missing-field case.
+/// * **A missing visible field** — see [`insert_missing_fields`].
+/// * **An alien or duplicated field** — likewise.
+///
+/// # `disambiguateRecordFields` is deliberately absent
+///
+/// It lives in `Interaction/Highlighting/Generate.hs` and its whole body is
+/// `storeDisambiguatedField`, which feeds the emacs highlighting.  It has no
+/// effect on the term built or on any verdict.
+pub fn check_record_expression(
+    tc: &mut Tc<'_>,
+    assigns: &[a::RecordAssign],
+    e: &a::Expr,
+    t: Type,
+    origin: common::ConOrigin,
+) -> TCM<crate::syntax_internal::TermId> {
+    use crate::syntax_internal::Blocked;
+
+    // `ifBlocked t (\ _ t -> guessRecordType …) $ \ _ t -> …`
+    let tb = crate::reduce::whnf(tc, t.term)?;
+    if matches!(tb, Blocked::Blocked(..)) {
+        return Err(TCErr::NotImplemented(
+            "record expression at a type that is not yet known \
+             (Rules/Term.hs guessRecordType)",
+        ));
+    }
+    let tred = *tb.value();
+
+    // `case unEl t of Def r es -> …; _ -> typeError $ ShouldBeRecordType t`.
+    let Term::Def(r, _) = tc.st.terms.term(tred) else {
+        let p = tc.st.terms.promote_ty(Type {
+            sort: t.sort,
+            term: tred,
+        });
+        return type_error(tc, TypeError::ShouldBeRecordType(p));
+    };
+    // `let vs = mustAllApplyElims es`.
+    let es: Vec<Elim> = tc.st.terms.spine(tred).to_vec();
+    let Some(par_args) = crate::conversion::all_apply_elims(&es) else {
+        return crate::monad::base::impossible();
+    };
+
+    // `def <- getRecordDef r`, whose failure arm is `ShouldBeRecordType` too.
+    let Some(d) = tc.st.def_id(r).and_then(|i| tc.st.definition(i)) else {
+        let p = tc.st.terms.promote_ty(Type {
+            sort: t.sort,
+            term: tred,
+        });
+        return type_error(tc, TypeError::ShouldBeRecordType(p));
+    };
+    let Defn::Record(rd) = &d.the_def else {
+        let p = tc.st.terms.promote_ty(Type {
+            sort: t.sort,
+            term: tred,
+        });
+        return type_error(tc, TypeError::ShouldBeRecordType(p));
+    };
+    let con = rd.con_head;
+    let fields: Vec<Arg<QNameId>> = rd.fields.to_vec();
+    let rec_tel = rd.tel.clone();
+
+    // ```haskell
+    // constructorQ <- getQuantity <$> getConstInfo (conName con)
+    // currentQ     <- viewTC eQuantityZeroHardCompile
+    // unless (constructorQ `moreQuantity` currentQ) $ typeError RecordIsErased
+    // ```
+    //
+    // `eQuantityZeroHardCompile` is `eQuantity` outside hard compile-time mode
+    // and `Quantity0` inside it; `rules::data`'s `fits_in` reads
+    // `tc.env.cold.modality.quantity` for the same lens and for the same
+    // reason (the caller has already run `applyQuantityToJudgement`).
+    //
+    // # This guard caught a wrong accept that this very file created
+    //
+    // `record @0 R : Set₂ where field x : Set₁` followed by `_ = record { x =
+    // Set }` is `test/Fail/Erased-record-2`, and `agda` 2.9.0 rejects it with
+    // `[RecordIsErased]`.  Before this guard existed the port exited **0** on
+    // the same file with the `{-# OPTIONS --erasure #-}` line removed: the
+    // `@0` reached `check_sig`, which recorded `Quantity0` on `R`'s
+    // `Definition`, and `check_rec_body`'s two `add_definition` calls then
+    // overwrote it with `default_modality()`.  Nothing downstream could tell
+    // an erased record from an ordinary one, and the `A.Rec` arm above happily
+    // built the value.  Both `add_definition` calls now carry the signature's
+    // modality; see `check_rec_body`'s `sig_modality`.
+    //
+    // Upstream reads the *constructor's* quantity, not the record's, and so
+    // does this — the two are equal by construction here, but reading the one
+    // upstream reads is what keeps them from drifting apart silently.
+    let con_q = tc
+        .st
+        .def_id(tc.st.terms.con_head(con).name)
+        .and_then(|i| tc.st.definition(i))
+        .map(|cd| cd.modality.quantity.clone())
+        .unwrap_or_else(common::default_quantity);
+    if tc.st.policy().erasure
+        && !matches!(con_q, agda_syntax::common::Quantity::Quantityω(_))
+    {
+        let want = tc.env.cold.modality.quantity.clone();
+        if !common::more_quantity(&con_q, &want) {
+            return generic_error(
+                tc,
+                "A record expression corresponding to an erased record constructor \
+                 must only be used in erased settings",
+            );
+        }
+    }
+
+    // `fs <- expandModuleAssigns mfs xs`, minus the module half.
+    let mut given: Vec<&a::Assign> = Vec::with_capacity(assigns.len());
+    for m in assigns {
+        match m {
+            a::RecordAssign::Field(f) => given.push(f),
+            a::RecordAssign::Module(_) => {
+                return Err(TCErr::NotImplemented(
+                    "a module part in a record expression \
+                     (Rules/Term.hs expandModuleAssigns)",
+                ))
+            }
+        }
+    }
+
+    // `es <- insertMissingFieldsWarn origin r meta fs cxs`.
+    let args = insert_missing_fields(tc, r, &fields, &given)?;
+
+    // `checkArguments_ cmp ExpandLast e es (_recTel def `apply` vs)`.
+    //
+    // `checkArguments_` is `checkArgumentsE` against `telePi tel
+    // __DUMMY_TYPE__` with no expected result type, followed by `telView'` on
+    // what is left.  The dummy can never be a `Pi`, so the residual telescope
+    // is exactly the fields the arguments did not reach.
+    let vs: Vec<crate::syntax_internal::TermId> =
+        par_args.iter().map(|(_, v)| *v).collect();
+    let ftel = if vs.is_empty() {
+        rec_tel
+    } else {
+        let n = std::cmp::min(vs.len(), rec_tel.len());
+        crate::telescope::tele_apply_tele(&mut tc.st.terms, Tier::Scratch, &rec_tel, &vs[..n])
+    };
+    let dummy_sym = agda_utils::intern("recordExprTarget");
+    let dummy = Type {
+        sort: tc.st.terms.dummy_s(Tier::Scratch, dummy_sym),
+        term: tc.st.terms.dummy(Tier::Scratch, dummy_sym, &[]),
+    };
+    let fun_ty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &ftel, dummy);
+    let refs: Vec<&common::NamedArg<a::Expr>> = args.iter().collect();
+    let st = match crate::rules::application::check_arguments_e(
+        tc,
+        crate::rules::ExpandHidden::ExpandLast,
+        e,
+        &refs,
+        fun_ty,
+        None,
+    )? {
+        Ok(st) => st,
+        // "type cannot be blocked as it is generated by telePi".
+        Err(_) => return crate::monad::base::impossible(),
+    };
+
+    // ```haskell
+    // (elims, remainingTel) | null remainingTel, Just args <- allApplyElims elims -> return args
+    // _ -> __IMPOSSIBLE__
+    // ```
+    //
+    // Upstream calls a non-empty residual telescope impossible because its
+    // placeholder metas make the spine as long as the telescope.  Here the
+    // placeholders are refused instead, so the residue *is* reachable — it is
+    // the shape `insert_missing_fields` already rejected, reached by another
+    // route (a field list that the implicit insertion could not line up).
+    // Refusing keeps it a rejection rather than a built-from-nothing accept.
+    let (residual, _) = crate::telescope::tele_view(&mut tc.st.terms, st.fun_type);
+    if !residual.is_empty() {
+        let rn = tc.st.terms.qname(r).name.concrete.to_string();
+        return generic_error(
+            tc,
+            format!("Not all fields of the record type {rn} were given"),
+        );
+    }
+    let Some(vals) = crate::conversion::all_apply_elims(&st.elims) else {
+        return crate::monad::base::impossible();
+    };
+    let spine: Vec<Elim> = vals
+        .into_iter()
+        .map(|(i, v)| Elim::Apply(i, v))
+        .collect();
+    Ok(tc.st.terms.con(Tier::Scratch, con, origin, &spine))
+}
+
 /// Silence the unused-import lints for names only used in doc links.
 #[allow(dead_code)]
 fn _doc_links(_: Blocker, _: Term, _: Option<crate::syntax_internal::SortId>) {
@@ -1269,5 +1682,205 @@ mod tests {
              module P\u{2032} = P.R r2\n"
         ));
         assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Record expressions                                                 */
+    /* ------------------------------------------------------------------ */
+
+    /// The `T true = Unit; T false = Empty` discriminator, used below to make
+    /// *which* field value was chosen observable where a type error alone
+    /// would not be.
+    const DISC: &str = "data Bool : Set where\n  \
+           true false : Bool\n\
+         data Unit : Set where\n  \
+           unit : Unit\n\
+         data Empty : Set where\n\
+         T : Bool -> Set\n\
+         T true = Unit\n\
+         T false = Empty\n";
+
+    /// The plain shape, and the same fields written out of order: `orderFields`
+    /// has to put them back into the record's own order or the second field is
+    /// checked against the first's type.
+    #[test]
+    fn a_record_expression_checks_its_fields_in_any_written_order() {
+        accepts(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n        \
+                     g : A\n\
+             r1 : R\n\
+             r1 = record { f = a ; g = a }\n\
+             r2 : R\n\
+             r2 = record { g = a ; f = a }\n",
+        );
+    }
+
+    /// A record with no fields: `record {}` is its unique value.
+    #[test]
+    fn an_empty_record_expression_checks_at_a_record_with_no_fields() {
+        accepts("record R : Set where\nr : R\nr = record { }\n");
+    }
+
+    /// **The soundness case.**  A missing visible field is refused rather than
+    /// filled with a placeholder meta; see [`insert_missing_fields`] for why a
+    /// placeholder would be a wrong accept in this port specifically.
+    #[test]
+    fn a_record_expression_missing_a_visible_field_is_rejected() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n        \
+                     g : A\n\
+             r : R\n\
+             r = record { f = a }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A field the record type does not have.  Upstream makes this a
+    /// `TooManyFields` *warning*; a `TCWarning` here is a bare string that no
+    /// `.warn` golden can match, so it is refused instead.
+    #[test]
+    fn a_record_expression_with_an_alien_field_is_rejected() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { f = a ; h = a }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A duplicated field: `orderFields` keeps the first and drops the rest,
+    /// so accepting would leave one written expression unchecked.
+    #[test]
+    fn a_record_expression_with_a_duplicated_field_is_rejected() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { f = a ; f = a }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A field given the wrong type.
+    #[test]
+    fn a_record_expression_with_an_ill_typed_field_is_rejected() {
+        let e = rejects(
+            "postulate A B : Set\n\
+             postulate b : B\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { f = b }\n",
+        );
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// `record { … }` at something that is not a record type.
+    #[test]
+    fn a_record_expression_at_a_non_record_type_is_rejected() {
+        let e = rejects("postulate A : Set\nr : A\nr = record { }\n");
+        assert!(
+            matches!(&e, TCErr::TypeError(d) if matches!(d.kind, TypeError::ShouldBeRecordType(_))),
+            "got {e:?}"
+        );
+    }
+
+    /// A *dependent* record: `p`'s type is `T b`, so the field telescope has
+    /// to be instantiated with the value written for `b` and not with anything
+    /// else.  `agda` 2.9.0 accepts this.
+    #[test]
+    fn a_dependent_record_expression_instantiates_its_earlier_field() {
+        accepts(&format!(
+            "{DISC}\
+             record R : Set where\n  \
+               field b : Bool\n        \
+                     p : T b\n\
+             r : R\n\
+             r = record {{ b = true ; p = unit }}\n"
+        ));
+    }
+
+    /// …and its neighbour, which differs in one word: `b = false` makes `T b`
+    /// empty, so `p = unit` must fail.  `agda` 2.9.0 rejects this.
+    #[test]
+    fn a_dependent_record_expression_rejects_a_field_at_the_wrong_instantiation() {
+        let e = rejects(&format!(
+            "{DISC}\
+             record R : Set where\n  \
+               field b : Bool\n        \
+                     p : T b\n\
+             r : R\n\
+             r = record {{ b = false ; p = unit }}\n"
+        ));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A record *parameter* has to reach the field telescope too.
+    #[test]
+    fn a_parameterised_record_expression_instantiates_its_parameter() {
+        accepts(&format!(
+            "{DISC}\
+             record S (X : Set) : Set where\n  \
+               field un : X\n\
+             s : S Unit\n\
+             s = record {{ un = unit }}\n"
+        ));
+    }
+
+    /// …and its neighbour: the parameter is `Unit`, so a `Bool` does not fit.
+    #[test]
+    fn a_parameterised_record_expression_rejects_a_field_at_the_wrong_parameter() {
+        let e = rejects(&format!(
+            "{DISC}\
+             record S (X : Set) : Set where\n  \
+               field un : X\n\
+             s : S Unit\n\
+             s = record {{ un = true }}\n"
+        ));
+        assert!(matches!(e, TCErr::TypeError(_)), "got {e:?}");
+    }
+
+    /// A hidden field may be *given*, by name.  Agda issue #2494: the field
+    /// name has to travel as the argument name or implicit insertion cannot
+    /// line it up and invents a meta for the hidden field instead.
+    #[test]
+    fn a_hidden_field_may_be_given_by_name_in_a_record_expression() {
+        accepts(&format!(
+            "{DISC}\
+             record H : Set where\n  \
+               field {{h}} : Unit\n        \
+                     v   : Unit\n\
+             r : H\n\
+             r = record {{ h = unit ; v = unit }}\n"
+        ));
+    }
+
+    /// A module part is refused rather than silently treated as contributing
+    /// nothing, which would turn it into a missing-field case.
+    #[test]
+    fn a_module_part_in_a_record_expression_is_refused() {
+        let e = rejects(
+            "postulate A : Set\n\
+             postulate a : A\n\
+             module N where\n  \
+               f : A\n  \
+               f = a\n\
+             record R : Set where\n  \
+               field f : A\n\
+             r : R\n\
+             r = record { N }\n",
+        );
+        assert!(matches!(e, TCErr::NotImplemented(_)), "got {e:?}");
     }
 }

@@ -1066,9 +1066,28 @@ fn check_expr_body(
         a::Expr::Dot(_) => type_error(tc, TypeError::InvalidDottedExpression),
 
         a::Expr::WithApp(_) => Err(TCErr::NotImplemented("type checking of with application")),
-        a::Expr::Rec(_) | a::Expr::RecUpdate(_) => {
-            Err(TCErr::NotImplemented("record expression (Rules/Record.hs)"))
-        }
+
+        // `A.Rec _ fs -> checkRecordExpression cmp fs e t ConORec`.
+        a::Expr::Rec(r) => crate::rules::record::check_record_expression(
+            tc,
+            &r.assigns,
+            e,
+            t,
+            common::ConOrigin::ConORec,
+        ),
+        // `A.RecUpdate kwr ei recexpr fs -> checkRecordUpdate cmp kwr ei recexpr fs e t`.
+        //
+        // `checkRecordUpdate` desugars to an `A.Rec` whose omitted visible
+        // fields are filled with `p name` for the bound old value — so it
+        // never reaches [`super::record::insert_missing_fields`]'s refusal —
+        // but the desugaring needs `addLetBinding` of a *fresh* name at the
+        // record type, and `orderFieldsWarn` with a `Nothing` filler whose
+        // spurious-field arm is a warning this port cannot spell.  Left
+        // refused; it is a strictly smaller piece of work now that the `A.Rec`
+        // arm below it exists.
+        a::Expr::RecUpdate(_) => Err(TCErr::NotImplemented(
+            "record update expression (Rules/Term.hs checkRecordUpdate)",
+        )),
         a::Expr::RecWhere(_) | a::Expr::RecUpdateWhere(_) => {
             Err(TCErr::NotImplemented("record where expression"))
         }

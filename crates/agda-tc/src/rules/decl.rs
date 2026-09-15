@@ -178,7 +178,7 @@ use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
 use crate::termination::term_check::TerminationCheckMode;
 use crate::termination::{BlockVerdict, TerminationPolicy, term_mutual};
 use crate::rules::{generic_error, modality, term, type_error};
-use crate::syntax_internal::{Blocker, Elim, QNameId, TermId, Tier, Type};
+use crate::syntax_internal::{Blocker, Elim, QNameId, Term, TermId, Tier, Type};
 
 /* -------------------------------------------------------------------------- */
 /* checkDecls / checkDecl                                                     */
@@ -2046,6 +2046,226 @@ pub fn check_section(
 }
 
 /* -------------------------------------------------------------------------- */
+/* checkWhere                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// `checkWhere wh ret` (`Rules/Def.hs:1272`): type check a `where` clause.
+///
+/// ```haskell
+/// checkWhere wh@(A.WhereDecls whmod whNamed mds) ret = do
+///   when (not whNamed) $ ensureNoNamedWhereInRefinedContext whmod
+///   case mds of
+///     Nothing -> ret
+///     Just (A.Section _ e m tel ds) -> do
+///       …
+///       localTC whereEnv $ newSection e m tel $ checkDecls ds
+///       withCurrentModule m ret
+///     _ -> __IMPOSSIBLE__
+/// ```
+///
+/// It lives here rather than in [`crate::rules::def`] because a `where` block
+/// **is a module**, and everything it needs — [`check_telescope`],
+/// [`add_section`], [`with_current_module`], [`check_decls`] — is this file's.
+/// [`check_section`] *is* upstream's `newSection` (see its own note), so the
+/// body is two lines.
+///
+/// # The de Bruijn point, which is the whole soundness content
+///
+/// [`add_section`] records `getContextTelescope` — the context *as it stands
+/// at the call* — as the where-module's cumulative parameter telescope.  The
+/// caller ([`crate::rules::def`]'s `check_clause`) invokes this from inside
+/// `checkLeftHandSide`'s continuation and inside `bindAsPatterns`, so the
+/// context at that point is the enclosing module's parameters followed by the
+/// clause's pattern variables, in exactly the order a body written in the
+/// `where` block will index them.  Nothing in this function adjusts an index,
+/// and that is deliberate: every past defect of this shape in this port came
+/// from code that *did* adjust one.
+///
+/// A definition inside the block is therefore a definition in a module whose
+/// parameters are the pattern variables, and `freeVarsToApply` on a use of it
+/// supplies them — which is why a `where`-bound name used from the clause body
+/// resolves to the clause's own variables and not to whatever sits at the same
+/// index somewhere else.
+///
+/// # `eCheckingWhere` is deliberately not set
+///
+/// Upstream wraps the section in `localTC (set' eCheckingWhere …)`.  In the
+/// type checker that field has exactly two readers, `Rules/Decl.hs:234` and
+/// `:741`, and both spell
+///
+/// ```haskell
+/// solveSizeConstraints $ if checkingWhere /= NoWhere_ then DontDefaultToInfty else DefaultToInfty
+/// ```
+///
+/// `Monad/SizedTypes.hs` is not ported and `solveSizeConstraints` does not
+/// exist here, so `crate::monad::base::TCEnv`'s `checking_where` flag has no
+/// reader at all.  Writing it would be a producer with no consumer, which
+/// PORTING.md's ground rules forbid; the flag is left alone and this note is
+/// the record of why.  (The *scope* checker's `eCheckingWhere` is a different
+/// thing entirely — `concrete::definitions`' nicifier reads its own copy, and
+/// that already runs, before the type checker sees anything.)
+///
+/// # The erasure arm is not ported, in the over-rejecting direction
+///
+/// Upstream promotes a `NotErased` where-section to `Erased` when the ambient
+/// quantity is `Quantity0`, and `newSection` then enters hard compile-time
+/// mode.  [`check_section`] ignores its `Erased` argument for *every* module,
+/// not just this one, so the where path inherits the existing gap rather than
+/// creating a new one.  Hard compile-time mode only ever *permits* more (it
+/// lets erased definitions be used), so not entering it can only reject.
+pub fn check_where<R>(
+    tc: &mut Tc<'_>,
+    wh: &a::WhereDeclarations,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    // `when (not whNamed) $ ensureNoNamedWhereInRefinedContext whmod`.
+    //
+    // `whereAnywhere` is the port's `anywhere`; upstream's guard fires for a
+    // *named* where-module, which is the one that can be `open`ed from
+    // outside and therefore the one whose parameters have to be recoverable.
+    if !wh.anywhere {
+        if let Some(m) = wh.module.as_deref() {
+            ensure_no_named_where_in_refined_context(tc, m)?;
+        }
+    }
+
+    match wh.decls.as_deref() {
+        // `Nothing -> ret`.
+        None => k(tc),
+        // `Just (A.Section _ e m tel ds)`.
+        Some(a::Declaration::Section(s)) => {
+            // `localTC whereEnv $ newSection e m tel $ checkDecls ds`.
+            check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls)?;
+            // "We need to check the body in its original erasure status."
+            // `withCurrentModule m ret`.
+            let m = tc.st.side.intern_module(s.name.clone());
+            with_current_module(tc, m, k)
+        }
+        // `_ -> __IMPOSSIBLE__`; `A.WhereDeclarations::invariant` states it.
+        Some(_) => crate::monad::base::impossible(),
+    }
+}
+
+/// `ensureNoNamedWhereInRefinedContext` (Agda issue #2897).
+///
+/// ```haskell
+/// ensureNoNamedWhereInRefinedContext (Just m) = traceCall (CheckNamedWhere m) $ do
+///   args <- map' unArg <$> (moduleParamsToApply =<< currentModule)
+///   unless (isWeakening args) $ do
+///     names <- map' (argNameToString . fst . unDom) . telToList <$> (lookupSection =<< currentModule)
+///     typeError $ NamedWhereModuleInRefinedContext args names
+///   where
+///     isWeakening [] = True
+///     isWeakening (Var i [] : args) = isWk (i - 1) args
+///       where isWk i []                = True
+///             isWk i (Var j [] : args) = i == j && isWk (i - 1) args
+///             isWk _ _ = False
+///     isWeakening _ = False
+/// ```
+///
+/// A *named* `where` module can be `open`ed from outside the clause, so its
+/// parameters have to be expressible as the enclosing module's.  If the
+/// clause's patterns **refined** the context — matched a constructor, so that
+/// a module parameter is no longer a plain variable — there is no such
+/// expression and upstream refuses.  Letting it through would hand out a
+/// module whose parameter substitution does not reconstruct, which is the
+/// dangling-reference shape [`module_params_to_apply`] exists to prevent.
+///
+/// # `NamedWhereModuleInRefinedContext` is spelled as a `GenericError`
+///
+/// `agda_cli::typecheck::NAMES` vets which `TypeError` constructors are
+/// printed with their upstream spelling, and it is another module's table; a
+/// constructor it has not vetted rejects at exit 86 instead of exit 42 with
+/// the golden's tag.  Since a new constructor would buy nothing until that
+/// table gains a line, the message carries upstream's own prose and the
+/// constructor request is left in the report.
+fn ensure_no_named_where_in_refined_context(
+    tc: &mut Tc<'_>,
+    m: &a::name::ModuleName,
+) -> TCM<()> {
+    let _ = m;
+    let Some(cur) = tc.env.cold.current_module else {
+        return Ok(());
+    };
+    let args = module_params_to_apply(tc, cur)?;
+    // `isWeakening`: the arguments are `var (k-1), var (k-2), …` for some `k`,
+    // i.e. consecutive and descending by one, with empty spines.  Summarise
+    // each argument as the de Bruijn index of the bare variable it is, or
+    // `None` for anything that is not one, and hand the decision to the pure
+    // [`is_weakening`] — which is the half that has a test.
+    //
+    // `Term::Var`'s second field is an opaque `Elims` handle, not a slice, so
+    // the emptiness of the spine has to be asked of the arena separately; the
+    // `_` in the pattern is not a claim that the spine was checked.
+    let idx: Vec<Option<u32>> = args
+        .iter()
+        .map(|e| match e {
+            Elim::Apply(_, v) => match tc.st.terms.term(*v) {
+                Term::Var(i, _) if tc.st.terms.spine(*v).is_empty() => Some(i),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    if !is_weakening(&idx) {
+        return refuse_refined_named_where(tc);
+    }
+    Ok(())
+}
+
+/// The decision half of upstream's `isWeakening`, over a summary of the
+/// arguments: `args[k]` is `Some(i)` when the k-th argument is a bare `Var i`
+/// with an empty spine, and `None` for anything else.
+///
+/// ```haskell
+/// isWeakening [] = True
+/// isWeakening (Var i [] : args) = isWk (i - 1) args
+///   where isWk i []                = True
+///         isWk i (Var j [] : args) = i == j && isWk (i - 1) args
+///         isWk _ _ = False
+/// isWeakening _ = False
+/// ```
+///
+/// Split out from [`ensure_no_named_where_in_refined_context`] for one reason:
+/// the guard it drives cannot currently be reached from Agda source at all.
+/// Refining a *module parameter* takes index unification, and this build's
+/// `rules::lhs` refuses that with "index unification needs Deletion (the K
+/// rule)" before `check_where` ever runs — `scripts/where-record-oracle`'s
+/// `AccWhereRefinedParam` is that over-rejection, pinned. So the only thing
+/// that can hold this logic to upstream's is the unit test below, and a
+/// predicate tangled up with arena lookups cannot have one.
+///
+/// Upstream's `i` is an `Int` and goes to `-1`, where `i == j` is false for
+/// every natural `j`; `checked_sub` says the same thing without relying on a
+/// `u32` wrap to land somewhere no real index reaches.
+fn is_weakening(args: &[Option<u32>]) -> bool {
+    // `None` before the first argument — `isWeakening (Var i [] : args)` takes
+    // whatever `i` is.  `Some(Some(j))` afterwards: `j` is the only index the
+    // next argument may carry.  `Some(None)` is upstream's `isWk (-1)`, a
+    // state from which the list may end but no argument is acceptable.
+    let mut expect: Option<Option<u32>> = None;
+    for a in args {
+        let Some(i) = *a else { return false };
+        match expect {
+            None => {}
+            Some(Some(j)) if i == j => {}
+            Some(_) => return false,
+        }
+        expect = Some(i.checked_sub(1));
+    }
+    true
+}
+
+fn refuse_refined_named_where<R>(tc: &mut Tc<'_>) -> TCM<R> {
+    crate::rules::generic_error(
+        tc,
+        "Named where-modules are not allowed in refined contexts: \
+         the module parameters have been refined by pattern matching, \
+         so the module cannot be applied outside this clause",
+    )
+}
+
+/* -------------------------------------------------------------------------- */
 /* checkSectionApplication                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -3195,6 +3415,59 @@ pub fn is_unresumed_postponement(tc: &Tc<'_>, c: crate::monad::state::Constraint
 mod tests {
     use super::*;
     use crate::monad::state::TCState;
+
+    /// [`is_weakening`], the predicate behind Agda issue #2897's guard, against
+    /// upstream's `isWeakening` equation by equation.
+    ///
+    /// This test is not optional decoration: it is the *only* thing holding
+    /// that guard to upstream, because no Agda source in this build can reach
+    /// it (see [`is_weakening`]'s own note on `rules::lhs` refusing every
+    /// refinement of a module parameter). A guard that nothing exercises and
+    /// nothing tests is a guard that is wrong the day someone edits it.
+    ///
+    /// The rows that matter are the *accepting* ones: `is_weakening` returning
+    /// `true` is what lets a named where-module through, so a bug that makes it
+    /// too permissive is a wrong accept, and the descending-run rows below are
+    /// the ones that pin how permissive it is allowed to be.
+    #[test]
+    fn is_weakening_matches_upstreams_equations() {
+        // `isWeakening [] = True` — the unparameterised module.
+        assert!(is_weakening(&[]));
+
+        // `isWeakening (Var i [] : args) = isWk (i - 1) args`: the FIRST index
+        // is free, and the rest must count down from it by one.  Both of these
+        // are weakenings of a three-parameter module; neither starts at 2.
+        assert!(is_weakening(&[Some(2), Some(1), Some(0)]));
+        assert!(is_weakening(&[Some(7), Some(6), Some(5)]));
+        assert!(is_weakening(&[Some(0)]));
+        assert!(is_weakening(&[Some(9)]));
+
+        // A gap in the run is a refinement, not a weakening.
+        assert!(!is_weakening(&[Some(2), Some(0)]));
+        // Ascending is not a weakening either — upstream counts DOWN.
+        assert!(!is_weakening(&[Some(0), Some(1)]));
+        // A repeat: the same variable handed over twice is not a weakening.
+        assert!(!is_weakening(&[Some(1), Some(1)]));
+
+        // `isWk i [] = True`: a run may stop anywhere, including at 0 …
+        assert!(is_weakening(&[Some(1), Some(0)]));
+        // … but NOTHING may follow a 0.  This is the row that the previous
+        // `wrapping_sub` spelling got right only by accident: it left `expect`
+        // at `u32::MAX`, which no real de Bruijn index equals.  `checked_sub`
+        // makes the refusal the stated behaviour rather than a consequence of
+        // where a wrap happens to land.
+        assert!(!is_weakening(&[Some(1), Some(0), Some(0)]));
+        assert!(!is_weakening(&[Some(0), Some(u32::MAX)]));
+
+        // `isWeakening _ = False` / `isWk _ _ = False`: anything that is not a
+        // bare variable — a constructor application, a projection, a variable
+        // with a non-empty spine — refines the context.  This is the arm that
+        // `test/Fail/Issue2897` needs, where the clause's `refl` has left a
+        // module parameter equal to `0`.
+        assert!(!is_weakening(&[None]));
+        assert!(!is_weakening(&[Some(2), None, Some(0)]));
+        assert!(!is_weakening(&[Some(1), Some(0), None]));
+    }
 
     /// Parse, scope-check and run the *real* [`check_decls`] over a source
     /// text.
