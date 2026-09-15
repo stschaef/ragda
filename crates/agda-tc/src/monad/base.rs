@@ -704,6 +704,13 @@ pub enum TypeError {
     /// telescope, and a `piApplyM` that does not apply — and those raise
     /// [`TCErr::NotImplemented`] instead.  Same split, for the same reason, as
     /// [`TypeError::ConstructorPatternInWrongDatatype`] above.
+    ///
+    /// `notRecord` is likewise narrower than "the head is not a `Def`": it is
+    /// named on a sort or a **visibly**-domained function type only.  A hidden
+    /// or instance domain is an implicit-argument insertion this port does not
+    /// do before splitting on a projection, and naming it rejected
+    /// `test/Succeed/Issue2288b`, which `agda` accepts.  See
+    /// [`crate::rules::lhs::disambiguate_projection`].
     CannotEliminateWithProjection(QNameId),
     /// `CannotEliminateWithPattern (Maybe Blocker) (NamedArg A.Pattern) Type`
     /// (`Monad/Base.hs:5757`).
@@ -715,7 +722,15 @@ pub enum TypeError {
     ///
     /// The name was in `agda-cli`'s `NAMES` table with nothing in `TypeError`
     /// spelled that way, so it vetted a constructor that could not be raised;
-    /// this variant is the missing half.
+    /// this variant is the missing half.  The spelling is upstream's
+    /// (`Errors/Names.hs:77`) and ten `test/Fail` goldens carry it, so the
+    /// entry was correct — only the producer was missing.
+    ///
+    /// Raised only when the clause has taken **no projection yet**, and only
+    /// off a path-typed target: after a projection the target is computed from
+    /// the signature's `Projection`, which `monad::signature::copy_def` builds
+    /// wrongly, and naming it rejected `test/Succeed/Issue2296b`, which `agda`
+    /// accepts.  See [`crate::rules::lhs::split_rest`].
     CannotEliminateWithPattern,
     /// `ComatchingDisabledForRecord QName` (`Monad/Base.hs:5867`).
     ///
@@ -723,6 +738,13 @@ pub enum TypeError {
     /// resolved, but the record is inductive with `no-eta-equality` and no
     /// `pattern` directive, so copattern matching on it is not allowed.
     /// The `QName` is upstream's own field, the record's name.
+    ///
+    /// **Unreached, measured.**  A census over both corpora on this tip prints
+    /// this name zero times: its three goldens are blocked earlier
+    /// (`Issue1015a` and `Issue1015OnlyRecord` by `--sized-types`,
+    /// `Issue4560NoCopatternMatchingWithoutEta` by record patterns).  The
+    /// raise site is upstream's and the name is in `Errors/Names.hs`, but
+    /// nothing exercises it end to end yet.
     ComatchingDisabledForRecord(QNameId),
     /// `WrongHidingInProjection QName` (`Monad/Base.hs:5733`).
     ///
@@ -739,6 +761,10 @@ pub enum TypeError {
     /// only ever moves non-projection patterns into the equations, so the one
     /// way here is a projection nested inside a constructor pattern.  The
     /// pattern is dropped; it is message material.
+    ///
+    /// **Unreached, measured**, for the same reason as
+    /// [`TypeError::ComatchingDisabledForRecord`]: its one golden,
+    /// `test/Fail/Issue3491`, is blocked earlier by record patterns.
     IllformedProjectionPatternAbstract,
 
     /* ---------------------------------------------------------------- */

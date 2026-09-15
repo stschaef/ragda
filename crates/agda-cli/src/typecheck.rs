@@ -1191,6 +1191,30 @@ const NAMES: &[&str] = &[
     // `constraintsOk <= null disambs` is vacuous when `constraintsOk` is
     // `False`).  Naming it would be a confident tag on a rejection Agda does
     // not make, so that arm stays `NotImplemented` and exit 86.
+    //
+    // # What each one actually moves, measured
+    //
+    // A census over `test/Fail` on this tip, cross-referenced against the
+    // goldens, prints exactly ten `error: [...]` lines from these five, and
+    // every one matches its golden:
+    //
+    //   CannotEliminateWithProjection  5  CopatternsSplitErrorWithUnboundDBIndex,
+    //                                     Issue2332, Issue2928, Issue950, Issue950a
+    //   CannotEliminateWithPattern     4  Issue3130ParenthesizedProjectionPattern,
+    //                                     Issue7722, RepeatedVariableInPattern,
+    //                                     TooManyArgumentsInLHS
+    //   WrongHidingInProjection        1  Issue1413WrongHiding
+    //   ComatchingDisabledForRecord    0
+    //   IllformedProjectionPatternAbstract 0
+    //
+    // The last two are vetted but **unreached**: their four goldens are all
+    // blocked earlier (`--sized-types` for `Issue1015a` and
+    // `Issue1015OnlyRecord`, record patterns for
+    // `Issue4560NoCopatternMatchingWithoutEta` and `Issue3491`).  They are
+    // kept because each is tied to both halves of the bar — a golden that
+    // names it and an `Errors/Names.hs` entry — and their raise sites are
+    // upstream's own; but nothing in either corpus exercises them, so treat
+    // them as unverified end to end.
     "IllformedProjectionPatternAbstract",
     "CannotEliminateWithPattern",
     "CannotEliminateWithProjection",
