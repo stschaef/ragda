@@ -46,8 +46,52 @@
 //! * **Forcing** (`computeForcingAnnotations`).  `ConstructorData::forced` is
 //!   all [`IsForced::NotForced`].  In [`fits_in`] a *forced* argument skips the
 //!   sort check, so the conservative default checks strictly more.
+//! * **The `--cubical-compatible` Kan definitions**: `defineTranspIx` and
+//!   `defineTranspFun` (`Rules/Data.hs:192`) and `defineCompData`
+//!   (`Rules/Data.hs:323`).  These are the two `cubicalCompatibleOption`
+//!   readers in this module and **neither is a check** — both *generate*
+//!   definitions.  The discharge is below, because "we did not build it" is
+//!   only safe if nothing can look.
 //! * **The instance table.**  A constructor declared `instance` is not
 //!   registered, so instance search cannot find it.  Over-rejection.
+//!
+//! # `--cubical-compatible`: what this module owes, and who is owed it
+//!
+//! `Rules/Data.hs` holds two of the eight `cubicalCompatibleOption` readers in
+//! `agda` 2.9.0.  Neither rejects anything on its own; what they do is fill
+//! three signature fields, and the question is whether leaving those fields
+//! empty is observable.  `agda`'s *own* readers of them are the whole list:
+//!
+//! | field | filled by | read by |
+//! |---|---|---|
+//! | `conComp` | `defineCompData` (`Data.hs:323`), `Record/Cubical.hs` | `Primitive/Cubical.hs:671`, `:700` |
+//! | `dataTransp` | `defineTranspFun` (`Data.hs:192`) | `Primitive/Cubical.hs:574` |
+//! | `dataTranspIx` | `defineTranspIx` (`Data.hs:192`) | `Coverage/Cubical.hs:69`, `Positivity/OccurrenceAnalysis.hs:734` |
+//!
+//! and each reader is accounted for:
+//!
+//! * every `Primitive/Cubical.hs` site is inside the reduction of `primTransp`,
+//!   `primHComp` or `primComp`, and [`crate::reduce`]'s `kan_op_unimplemented`
+//!   refuses all three rather than reducing them — so a program that could
+//!   observe an empty `conComp` is refused before it can;
+//! * `Coverage/Cubical.hs` is reached from `computeHCompSplit`, which
+//!   [`crate::coverage::split`]'s `compute_neighbourhoods` now refuses for
+//!   exactly the families that reach it;
+//! * **`OccurrenceAnalysis.hs:734` is the one that is *ported*, not refused.**
+//!   It adds `transpX-D` to an indexed family's constructor list for the
+//!   positivity check, and dropping it drops edges, which accepts programs
+//!   `agda` rejects.  [`crate::positivity::check`]'s `plan_transp_ix` rebuilds
+//!   the occurrences that constructor carries.  The witness that this is not
+//!   hypothetical is `scripts/cubical-oracle.sh`'s `RejTranspIxPos` /
+//!   `AccWithKPos` pair.
+//!
+//! The third reader in this file's neighbourhood, `checkNoLocalRewrites`
+//! (`Data.hs:194`), *is* a rejection: a data type whose parameter telescope
+//! binds local rewrite variables cannot have a transport function, so it is a
+//! `CannotGenerateTransportLocalRewrite` error.  It is vacuous here for a
+//! reason that does not depend on this file — `theRewVars` is non-empty only
+//! under `--local-rewriting`, which `agda-cli`'s option table gates at the
+//! type-check stage, so no module that reaches [`check_data_def`] has one.
 //!
 //! # A data type inside a parameterised module
 //!

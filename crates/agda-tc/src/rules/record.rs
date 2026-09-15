@@ -82,6 +82,19 @@
 //!   `RecordData::comp` stays `None`, which is what upstream stores when
 //!   `--cubical` is off.
 //!
+//!   `Record.hs:387` is the one `cubicalCompatibleOption` reader in upstream's
+//!   `Rules/Record.hs`, and it is a *generator*, not a check: `whenM
+//!   cubicalCompatibleOption $ addCompositionForRecord ...`, which fills the
+//!   record constructor's `conComp` through `Rules/Record/Cubical.hs`.
+//!   `conComp` has exactly two readers in `agda` 2.9.0 —
+//!   `Primitive/Cubical.hs:671` and `:700` — and both are inside the reduction
+//!   of `primTransp`/`primHComp`, which [`crate::reduce`]'s
+//!   `kan_op_unimplemented` refuses outright.  So a program that could observe
+//!   the missing kit is refused before it observes it, and the direction of the
+//!   gap is over-rejection.  See `rules::data`'s header for the same table
+//!   covering `dataTransp` and `dataTranspIx`, one of which is *ported* rather
+//!   than refused.
+//!
 //! # The projection's defining clause is deliberately not built
 //!
 //! Upstream gives every projection a clause `p (c x₀ … xₙ) = xᵢ` and compiles

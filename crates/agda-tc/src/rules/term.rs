@@ -123,11 +123,46 @@ pub fn is_name_of_univ(q: &a::name::QName) -> Option<(UnivSize, Univ)> {
 }
 
 /// `suffixToLevel`: `Set₁` carries its level in the name's suffix.
-#[must_use]
-fn suffix_to_level(s: a::name::Suffix) -> u32 {
+///
+/// # A suffix that does not fit is a **refusal**, not a zero
+///
+/// Upstream's `Suffix` is an `Integer` and upstream's `Level` is unbounded, so
+/// `Set9223372036854775808` is a perfectly ordinary name there — `agda` 2.9.0
+/// prints `Set₉₂₂₃₃₇₂₀₃₆₈₅₄₇₇₅₈₀₈` and compares it like any other universe.
+/// Here the suffix is an `i64` (truncated from the concrete `u64` in
+/// `scope::monad`) and the level is a `u32`, so two narrowings stand between
+/// the source text and the sort.
+///
+/// This used to end `u32::try_from(n).unwrap_or(0)`, and the `0` is the whole
+/// bug: `Set9223372036854775808` became `Set`, so `~/agda/test/Fail/Issue5705`
+/// — whose entire content is `crash : Set ≡ Set9223372036854775808` and
+/// `crash = refl`, and whose golden is `[UnequalTypes]` — **exited 0**.  It
+/// was invisible for as long as `Agda.Builtin.Equality` refused to certify at
+/// all, and became visible the moment `--cubical-compatible` was honoured;
+/// `scripts/sweep-corpora.sh`'s `Fail` exit-0 row found it on the first run
+/// afterwards.
+///
+/// So an out-of-range suffix refuses.  That over-rejects a file naming a
+/// universe above `2³²`, which no real development contains and which
+/// `test/Fail/Issue5705` only names in order to be rejected anyway.  Widening
+/// the representation — `Suffix` to the unbounded integer upstream has, and
+/// `Level`'s constant to `u64` — is the real fix, and it is a change to
+/// `agda_syntax::scope::monad`'s `CSuffix` conversion and to the level
+/// representation, not to this function.
+///
+/// `rules::application`'s `univ_sort` is the second caller: it had its own copy
+/// of the `unwrap_or(0)` and so its own copy of the bug.
+pub(crate) fn suffix_to_level(s: a::name::Suffix) -> TCM<u32> {
     match s {
-        a::name::Suffix::NoSuffix => 0,
-        a::name::Suffix::Suffix(n) => u32::try_from(n).unwrap_or(0),
+        a::name::Suffix::NoSuffix => Ok(0),
+        a::name::Suffix::Suffix(n) => u32::try_from(n).map_err(|_| {
+            TCErr::NotImplemented(
+                "a universe whose numeric suffix does not fit in 32 bits \
+                 (upstream's Suffix is an Integer and its Level is unbounded; \
+                 clamping it to Set would make Set == Set<huge>, which is \
+                 test/Fail/Issue5705)",
+            )
+        }),
     }
 }
 
@@ -344,7 +379,7 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
         // `Prop`/`Set`/`SSet` and their ω forms, applied to nothing.
         a::Expr::Def_(d) => {
             if let Some((size, u)) = is_name_of_univ(&d.name) {
-                let n = suffix_to_level(d.suffix);
+                let n = suffix_to_level(d.suffix)?;
                 let s = match size {
                     UnivSize::USmall => {
                         let l = tc.st.terms.closed_level(Tier::Scratch, n);

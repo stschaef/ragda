@@ -1038,13 +1038,54 @@ pub const SPECS: &[Spec] = &[
     // exit 86 naming the operation.  That is strictly more information than
     // exit 86 naming the flag.
     //
-    // `--cubical-compatible` stays at `SC`.  It is *not* the same flag: it
-    // asks for `--without-K` plus the cubical-compatibility checks on data
-    // types (`Rules/Data.hs`'s `defineTranspIx`/`defineTranspFun`), and those
-    // are exactly what `rules/data.rs` refuses as "higher inductive type".
-    // Nothing in this commit touches them.
+    // **2026-09-12, later the same day: `--cubical-compatible` leaves the gate
+    // too.**  It is still not the same flag as `--cubical`; what changed is
+    // that every one of its eight `cubicalCompatibleOption` readers in `agda`
+    // 2.9.0 now has a named answer here, and the answers are not all the same
+    // shape.  The table, with the *direction* of each:
+    //
+    // | reader | here |
+    // |---|---|
+    // | `Rules/Data.hs:192` `checkNoLocalRewrites` | **vacuous**: `theRewVars` is non-empty only under `--local-rewriting`, which this table gates at `SC`, so no module reaching `checkDataDef` has one |
+    // | `Rules/Data.hs:192` `defineTranspIx`/`defineTranspFun` | **not generated**; see below |
+    // | `Rules/Data.hs:323` `defineCompData` | **not generated**; see below |
+    // | `Rules/Record.hs:387` `addCompositionForRecord` | **not generated**; see below |
+    // | `Rules/LHS.hs:1601` | already honoured with `--without-K`, which this flag implies (`cubical_compatible_flag`) |
+    // | `Rules/LHS/Unify.hs:252` | already read: `rules::lhs::unify::KRule`, and the left-inverse machinery refuses |
+    // | `Coverage.hs:906` `computeHCompSplit` | **refused at the point of use**: `coverage::split::compute_neighbourhoods` |
+    // | `Coverage.hs:1082` | a benign `UnsupportedIndexedMatch` warning (*not* in `errorWarnings`), and unreachable behind the row above |
+    // | `Errors.hs:1701` | the wording of `UnusableAtModality`, which `rules::data` raises under its upstream name |
+    //
+    // The three "not generated" rows are the ones worth reading twice, because
+    // *not generating* is only safe if nothing looks.  They fill exactly three
+    // signature fields — `conComp`, `dataTransp`, `dataTranspIx` — whose
+    // complete reader set upstream is `Primitive/Cubical.hs:574,671,700`
+    // (inside `primTransp`/`primHComp`/`primComp`, all of which
+    // `reduce.rs`'s `kan_op_unimplemented` refuses),
+    // `Coverage/Cubical.hs:69` (behind the `Coverage.hs:906` row above) and
+    // `Positivity/OccurrenceAnalysis.hs:734`.
+    //
+    // That last one is **not** discharged by refusing, because refusing it
+    // would refuse `Agda.Builtin.Equality`.  It is *ported*:
+    // `positivity::check::plan_transp_ix` rebuilds the occurrences the
+    // generated `transpX-D` carries.  It had to be, and the reason is
+    // measured rather than argued — `scripts/cubical-oracle.sh`'s
+    // `RejTranspIxPos` / `AccWithKPos` pair is one file with one flag flipped
+    // on which `agda` 2.9.0 answers `[NotStrictlyPositive]` and exit 0, and
+    // without `plan_transp_ix` this port exits 0 on both.  A missing
+    // occurrence edge is a wrong *accept*, which is the one outcome this port
+    // does not trade for coverage.
+    //
+    // What this buys: the `{-# OPTIONS --cubical-compatible ... #-}` header on
+    // `Agda.Builtin.Bool`, `Equality`, `List`, `Sigma`, `Unit` and
+    // `test/Common/Level` stops refusing the whole import cone.  `Agda.Primitive`
+    // used to get through on a vacuity theorem in `crate::imports`
+    // (`unhonoured_is_vacuous`, deleted with this change): it declares no data,
+    // no record and no left-hand side, so it reached none of the eight readers.
+    // Those six modules *do* declare data and records, so the theorem could not
+    // cover them and the checks had to be real.
     Spec { short: None, long: &["cubical"], arg: Arg::Opt("VARIANT"), effect: Effect::Honoured },
-    Spec { short: None, long: &["cubical-compatible"], arg: Arg::No, effect: SC },
+    Spec { short: None, long: &["cubical-compatible"], arg: Arg::No, effect: Effect::Honoured },
     Spec { short: None, long: &["erased-cubical"], arg: Arg::No, effect: Effect::Honoured },
     /* --- Instances, rewriting, equality (non-paired) --------------------- */
     Spec { short: None, long: &["instance-search-depth"], arg: Arg::Req("N"), effect: TC },
@@ -1499,6 +1540,59 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
          runs a check this build does not, which is the rejecting direction",
     ),
 ];
+
+/// The members of `unsafePragmaOptions` that are [`Effect::Honoured`] and are
+/// **not pragma pairs**, so cannot be cited in [`PRAGMA_HONOURED`].
+///
+/// Same contract as that table — a flag may only leave the `Unhonoured` bucket
+/// by being listed somewhere with its upstream citation, and
+/// `no_unsafe_pragma_option_is_excused` checks both lists — but keyed by the
+/// flag's own long name, because there is no `--no-…` twin to give a polarity
+/// to.
+///
+/// It has one member, and it is here for a reason that is the *opposite* of
+/// every `PRAGMA_HONOURED` row's.  Those are leniencies: upstream accepts more
+/// with the flag than without, so granting one without the implementation is a
+/// wrong accept.  `--cubical-compatible` implies `--without-K` and *adds*
+/// obligations to data, record and coverage checking, so a build that ignored
+/// it could only over-reject.  It is in `unsafePragmaOptions` for a
+/// *combination*, not for itself — `Base.hs:863` is
+///
+/// ```haskell
+/// [ "--cubical=compatible and --with-K"
+/// | optCubicalCompatible opts, not (optWithoutK opts) ]
+/// ```
+///
+/// and `cubicalCompatibleFlag` sets `optWithoutK` by default, so the row fires
+/// only when the user writes `--with-K` afterwards and so asks for the
+/// generated Kan machinery without the restriction that makes it sound.  That
+/// combination is refused here identically to upstream: `agda` 2.9.0 and this
+/// build print the same `[SafeFlagPragma]` body, `--cubical=compatible and
+/// --with-K`, verified by running both.
+const UNSAFE_HONOURED_NOT_A_PAIR: &[(&str, &str)] = &[(
+    "cubical-compatible",
+    "optCubicalCompatible has eight readers outside Interaction/Options. \
+     Rules/LHS.hs:1601 and Rules/LHS/Unify.hs:252 are already honoured through \
+     --without-K, which this flag implies. Rules/Data.hs:194's \
+     checkNoLocalRewrites is vacuous: theRewVars is non-empty only under \
+     --local-rewriting, which this table gates. Coverage.hs:906's \
+     computeHCompSplit is refused at the point of use by \
+     agda_tc::coverage::split::compute_neighbourhoods, and Coverage.hs:1082 is \
+     a benign UnsupportedIndexedMatch warning behind it (not an errorWarning). \
+     Errors.hs:1701 is the wording of UnusableAtModality. The three generators \
+     -- defineTranspIx/defineTranspFun (Data.hs:192), defineCompData \
+     (Data.hs:323) and addCompositionForRecord (Record.hs:387) -- are not \
+     built, and the fields they fill (conComp, dataTransp, dataTranspIx) have \
+     exactly four readers upstream: Primitive/Cubical.hs:574/671/700, all \
+     inside primTransp/primHComp/primComp, which reduce.rs refuses outright; \
+     Coverage/Cubical.hs:69, behind the Coverage.hs:906 refusal; and \
+     Positivity/OccurrenceAnalysis.hs:734, which is *ported* -- \
+     agda_tc::positivity::check::plan_transp_ix rebuilds the occurrences the \
+     generated transpX-D carries, because dropping them drops edges and a \
+     dropped edge is a wrong accept (scripts/cubical-oracle.sh's \
+     RejTranspIxPos/AccWithKPos, on which agda 2.9.0 itself answers \
+     [NotStrictlyPositive] and exit 0)",
+)];
 
 /// The pragma flags this build refuses **and can now say why**.
 ///
@@ -2582,25 +2676,36 @@ mod tests {
                 f.effect
             );
             if matches!(f.effect, Effect::Honoured) {
+                let as_pair = PRAGMA_HONOURED.iter().any(|(b, p, _)| {
+                    let flag = if *p { (*b).to_owned() } else { format!("no-{b}") };
+                    flag == *n
+                });
+                let as_single = UNSAFE_HONOURED_NOT_A_PAIR.iter().any(|(b, _)| b == n);
                 assert!(
-                    PRAGMA_HONOURED.iter().any(|(b, p, _)| {
-                        let flag = if *p { (*b).to_owned() } else { format!("no-{b}") };
-                        flag == *n
-                    }),
+                    as_pair || as_single,
                     "--{n} is in unsafePragmaOptions and is Honoured, but has no \
-                     row in PRAGMA_HONOURED saying on what authority"
+                     row in PRAGMA_HONOURED or UNSAFE_HONOURED_NOT_A_PAIR saying \
+                     on what authority"
                 );
             }
         }
     }
 
-    /// The leniencies that *are* honoured, pinned by name.
+    /// The members of `unsafePragmaOptions` that are honoured, pinned by name.
     ///
     /// Separate from the test above so that the list of flags this build has
     /// adopted a leniency for is one grep away and changing it is a visible
     /// diff, not a side effect of editing a table.
+    ///
+    /// Three of the four are leniencies — upstream accepts more with them on.
+    /// `--cubical-compatible` is **not**: it implies `--without-K` and adds
+    /// obligations, so ignoring it could only over-reject.  It is a member of
+    /// `unsafePragmaOptions` for the *combination* `--cubical=compatible and
+    /// --with-K` (`Base.hs:863`), which this build refuses with the same
+    /// `[SafeFlagPragma]` body `agda` 2.9.0 prints.  See its row in
+    /// [`PRAGMA_HONOURED`].
     #[test]
-    fn only_the_three_named_leniencies_are_honoured() {
+    fn only_the_named_unsafe_flags_are_honoured() {
         let honoured: Vec<&str> = UNSAFE_FLAGS
             .iter()
             .copied()
@@ -2608,7 +2713,12 @@ mod tests {
             .collect();
         assert_eq!(
             honoured,
-            ["allow-unsolved-metas", "type-in-type", "omega-in-omega"]
+            [
+                "allow-unsolved-metas",
+                "type-in-type",
+                "omega-in-omega",
+                "cubical-compatible"
+            ]
         );
     }
 
@@ -2628,6 +2738,17 @@ mod tests {
         for (n, _, why) in PRAGMA_REFUSED_BECAUSE {
             assert!(PRAGMA_PAIRS.contains(n), "--{n} is not a pragma pair");
             assert!(why.len() > 40, "--{n} needs a real reason, not {why:?}");
+        }
+        // The non-pair table carries the same obligation: a real flag and a
+        // real citation.  It may *not* name a pragma pair — one of those
+        // belongs in `PRAGMA_HONOURED`, where the polarity is recorded.
+        for (n, why) in UNSAFE_HONOURED_NOT_A_PAIR {
+            assert!(lookup_long(n).is_some(), "--{n} must resolve");
+            assert!(
+                !PRAGMA_PAIRS.contains(n),
+                "--{n} is a pragma pair and belongs in PRAGMA_HONOURED"
+            );
+            assert!(why.len() > 40, "--{n} needs a real citation, not {why:?}");
         }
         // No flag may be in both, in the same polarity.
         for (n, p, _) in PRAGMA_HONOURED {
