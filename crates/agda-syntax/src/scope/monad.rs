@@ -141,8 +141,23 @@ pub enum ScopeError {
     DeclarationsAfterTopLevelModule(Range),
     /// `IllegalDeclarationBeforeTopLevelModule`.
     IllegalDeclarationBeforeTopLevelModule(Range),
-    /// `IllegalLetInTelescope` / `IllegalPatternInTelescope`.
-    IllegalBindingInTelescope(Range),
+    /// `IllegalLetInTelescope C.TypedBinding` (`Monad/Base.hs:5830`,
+    /// `Errors/Names.hs:140`): a `let`/`open` binding in a `data` or `record`
+    /// telescope.  Raised at `ensure_no_let_stms`' `TypedBinding::TLet` arm,
+    /// which is upstream's `ConcreteToAbstract.hs:1415`
+    /// (`tb@C.TLet{} -> typeError $ IllegalLetInTelescope tb`).
+    ///
+    /// Split from `IllegalPatternInTelescope` because upstream's `typeErrorName`
+    /// has two constructors, not one: printing a single `IllegalBindingInTelescope`
+    /// for both is a name Agda 2.9.0 cannot produce, so no golden could ever
+    /// match it.  The `Range` is the binding's, as before.
+    IllegalLetInTelescope(Range),
+    /// `IllegalPatternInTelescope C.Binder` (`Monad/Base.hs:5831`,
+    /// `Errors/Names.hs:141`): a pattern binder in a `data` or `record`
+    /// telescope.  Raised at `ensure_no_let_stms`' `no_pattern` helper, which
+    /// is upstream's `ConcreteToAbstract.hs:1411`
+    /// (`when (isJust p) $ typeError $ IllegalPatternInTelescope arg`).
+    IllegalPatternInTelescope(Range),
     /// `MultipleFixityDecls` / `MultiplePolarityPragmas`: raised by
     /// `computeFixitiesAndPolarities`.
     FixityError(Box<crate::concrete::fixity::FixityError>),
@@ -314,7 +329,8 @@ impl ScopeError {
             | ScopeError::MissingTypeSignature(r)
             | ScopeError::DeclarationsAfterTopLevelModule(r)
             | ScopeError::IllegalDeclarationBeforeTopLevelModule(r)
-            | ScopeError::IllegalBindingInTelescope(r)
+            | ScopeError::IllegalLetInTelescope(r)
+            | ScopeError::IllegalPatternInTelescope(r)
             | ScopeError::OperatorError(r, _)
             | ScopeError::BadImportDirective(r, _)
             | ScopeError::NotAllowedInDotPatterns(r, _)
@@ -365,7 +381,8 @@ impl ScopeError {
             ScopeError::IllegalDeclarationBeforeTopLevelModule(_) => {
                 "IllegalDeclarationBeforeTopLevelModule"
             }
-            ScopeError::IllegalBindingInTelescope(_) => "IllegalBindingInTelescope",
+            ScopeError::IllegalLetInTelescope(_) => "IllegalLetInTelescope",
+            ScopeError::IllegalPatternInTelescope(_) => "IllegalPatternInTelescope",
             ScopeError::FixityError(_) => "MultipleFixityDecls",
             ScopeError::NicifierError(_) => "NicifierError",
             ScopeError::OperatorError(..) => "OperatorError",
@@ -433,8 +450,16 @@ impl std::fmt::Display for ScopeError {
             ScopeError::IllegalDeclarationBeforeTopLevelModule(_) => {
                 f.write_str("Illegal declaration(s) before top-level module")
             }
-            ScopeError::IllegalBindingInTelescope(_) => {
-                f.write_str("Illegal binding in telescope")
+            // Upstream (`Errors.hs:723`/`:728`) prints the offending binding
+            // itself -- "(let open Star) is not allowed in a telescope here."
+            // -- but neither variant carries it, only its `Range`, so the
+            // subject is left out.  Splitting the *name* is what this is for;
+            // the body stays as unspecific as it already was.
+            ScopeError::IllegalLetInTelescope(_) => {
+                f.write_str("A let binding is not allowed in a telescope here")
+            }
+            ScopeError::IllegalPatternInTelescope(_) => {
+                f.write_str("A pattern is not allowed in a telescope here")
             }
             ScopeError::FixityError(_) => f.write_str("Multiple fixity or polarity declarations"),
             ScopeError::NicifierError(e) => write!(f, "{e:?}"),

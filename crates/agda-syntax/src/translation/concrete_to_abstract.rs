@@ -3232,8 +3232,8 @@ enum DataOrRec {
 fn ensure_no_let_stms(ps: &[c::LamBinding]) -> ScopeResult<()> {
     fn no_pattern(b: &c::Binder) -> ScopeResult<()> {
         match &b.pattern {
-            // `IllegalPatternInTelescope`.
-            Some(p) => Err(ScopeError::IllegalBindingInTelescope(p.range())),
+            // `IllegalPatternInTelescope` (`ConcreteToAbstract.hs:1411`).
+            Some(p) => Err(ScopeError::IllegalPatternInTelescope(p.range())),
             None => Ok(()),
         }
     }
@@ -3241,9 +3241,9 @@ fn ensure_no_let_stms(ps: &[c::LamBinding]) -> ScopeResult<()> {
         match p {
             c::LamBinding::DomainFree(x) => no_pattern(&x.thing.thing)?,
             c::LamBinding::DomainFull(t) => match &**t {
-                // `IllegalLetInTelescope`.
+                // `IllegalLetInTelescope` (`ConcreteToAbstract.hs:1415`).
                 c::TypedBinding::TLet(r, _) => {
-                    return Err(ScopeError::IllegalBindingInTelescope(r.clone()))
+                    return Err(ScopeError::IllegalLetInTelescope(r.clone()))
                 }
                 c::TypedBinding::TBind(_, b) => {
                     for x in b.binders.iter() {
@@ -4530,10 +4530,7 @@ mod tests {
     fn a_let_in_a_data_telescope_is_rejected() {
         let e = check("module M where\nmodule S where\ndata D (open S) : Set where\n")
             .expect_err("rejected");
-        assert!(
-            matches!(e, ScopeError::IllegalBindingInTelescope(_)),
-            "{e:?}"
-        );
+        assert!(matches!(e, ScopeError::IllegalLetInTelescope(_)), "{e:?}");
     }
 
     #[test]
