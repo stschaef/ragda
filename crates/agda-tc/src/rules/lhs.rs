@@ -83,9 +83,18 @@
 //!   split pattern as if the system had inserted it.  What is fixed is the
 //!   panic, not the information.
 //! * The `TypeError` constructors for pattern errors.  Of the thirteen upstream
-//!   ones this file would raise, only `ShouldBePi` exists; the rest go through
+//!   ones this file would raise, `ShouldBePi`, `WrongHidingInLHS`,
+//!   `WrongNumberOfConstructorArguments`, `ConstructorPatternInWrongDatatype`,
+//!   `SplitOnIrrelevant` and — as of the projection-naming pass —
+//!   `CannotEliminateWithProjection`, `CannotEliminateWithPattern`,
+//!   `ComatchingDisabledForRecord`, `WrongHidingInProjection` and
+//!   `IllformedProjectionPatternAbstract` exist.  The rest go through
 //!   `generic_error` with upstream's message text, which is what the rest of the
 //!   crate does.
+//!
+//!   `AmbiguousProjection` is deliberately absent: see
+//!   [`disambiguate_projection`] for the guard that shows this port's
+//!   ambiguity arm is not upstream's raise site.
 
 pub mod unify;
 
@@ -784,13 +793,11 @@ fn update_problem_eqs(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<ProblemEq
             // *argument* position is a user error, not a gap: `update_problem_rest`
             // only ever moves non-projection patterns into the equations, so
             // the only way here is a projection nested inside a constructor
-            // pattern.  `IllformedProjectionPatternAbstract` is not one of the
-            // `TypeError` constructors this port has (see the module header),
-            // so it goes through `generic_error` with upstream's own wording.
+            // pattern.  Upstream's sole raise site for the constructor.
             a::Pattern::ProjP(_) => {
-                return crate::rules::generic_error(
+                return crate::rules::type_error(
                     tc,
-                    "Ill-formed projection pattern",
+                    TypeError::IllformedProjectionPatternAbstract,
                 )
             }
             a::Pattern::AsP(q) => {
@@ -1336,23 +1343,49 @@ fn try_proj(
     h: Option<agda_syntax::common::Hiding>,
     d0: QNameId,
 ) -> TCM<(QNameId, Type, ArgInfo, ArgInfo)> {
-    let wrong = |tc: &mut Tc<'_>| -> TCM<(QNameId, Type, ArgInfo, ArgInfo)> {
-        let n = tc.st.terms.qname(d0).to_string();
-        crate::rules::generic_error(
-            tc,
-            format!("Cannot eliminate type with projection {n}"),
-        )
-    };
+    // `wrongProj Nothing d` (`Rules/LHS.hs:1816`), upstream's own verdict that
+    // this candidate cannot eliminate the target.
+    //
+    // # Only one of upstream's five `wrongProj` arms is named
+    //
+    // Upstream reaches `wrongProj` five ways in `tryProj`, and only the last —
+    // "`d` is not a field of *this* record" — is named here.  The other four
+    // all turn on the same question, *is `d0` a proper projection at all*, and
+    // this port is known to answer that question wrongly: `monad/signature.rs`'s
+    // `copy_def` deliberately does not take upstream's `size ts' == n`/`isVar0`
+    // disjunct (its own comment cites **issue #1413**), so a projection copied
+    // by `open R {{...}}` comes out of the signature as an ordinary function.
+    //
+    // That is not a guess.  A first-blocker census over all 1849 `test/Fail`
+    // cases with every arm probed separately put six of them on the
+    // `funProjection = Left` arm, and their goldens are
+    // `[CannotEliminateWithPattern]` (`Issue3289`, `Issue3289a`),
+    // `[WrongHidingInProjection]` (`Issue1413` — the same issue `copy_def`
+    // cites), `[TerminationIssue]` (`CopatternNonterminating`),
+    // `[UnsolvedConstraints]` (`InstanceErrorMessageMultiple`) and
+    // `[CannotEliminateWithProjection]` (`InstantiatedRecordModuleNoCopattern`)
+    // — one agreement in six.  The remaining three arms had no case at all, so
+    // there is nothing to vet them with either.  They stay `NotImplemented`,
+    // which is exit 86 and claims nothing, until `copy_def` is whole.
+    const NOT_A_PROJECTION: &str = "a projection candidate this port cannot \
+        classify: monad::signature::copy_def drops upstream's isVar0 disjunct \
+        (issue #1413), so `open R {{...}}` copies lose their projection-ness \
+        and `wrongProj` here would name the wrong error";
     // `isProjection d0`.
     let (dty, proj) = {
+        // Upstream's `isProjection` starts from `getConstInfo`, so a name with
+        // no `Definition` at all is not a rejected candidate but a signature
+        // this build did not populate — an unelaborated import cone, typically.
         let Some(def) = tc.st.def_id(d0).and_then(|i| tc.st.definition(i)) else {
-            return wrong(tc);
+            return Err(TCErr::NotImplemented(
+                "a projection candidate with no Definition in the signature",
+            ));
         };
         let Defn::Function(fd) = &def.the_def else {
-            return wrong(tc);
+            return Err(TCErr::NotImplemented(NOT_A_PROJECTION));
         };
         let Some(p) = fd.projection.clone() else {
-            return wrong(tc);
+            return Err(TCErr::NotImplemented(NOT_A_PROJECTION));
         };
         (def.ty.get(), p)
     };
@@ -1362,21 +1395,34 @@ fn try_proj(
     // carries is `Projection::from_type` (see `monad/signature.rs`'s
     // `childToParent`, which reads it that way).
     let Some(d) = proj.orig else {
-        return wrong(tc);
+        return Err(TCErr::NotImplemented(NOT_A_PROJECTION));
     };
     let qr = proj.from_type;
     // "If projIndex==0, then the projection is already applied to the record
     // value (like in `open R r`), and then it is no longer a projection but a
     // record field": `when (null $ projLams proj) $ wrongProj Nothing d`.
+    //
+    // Unreachable in this port as it stands, and for the same reason: an index
+    // of 0 is exactly what upstream's `isVar0` disjunct produces and `copy_def`
+    // does not.  The guard is kept because it is upstream's, not because
+    // anything trips it.
     if proj.index == 0 {
-        return wrong(tc);
+        return Err(TCErr::NotImplemented(NOT_A_PROJECTION));
     }
-    // **The check that makes a copattern sound.**  `d` must be a field of the
-    // record type the target actually has; otherwise this is a projection of
-    // some *other* record and the clause would define a field the definition
-    // does not have.  `argd <- List.find ((d ==) . unDom) fs`.
+    // **The check that makes a copattern sound**, and the one `wrongProj` arm
+    // this port names.  `d` must be a field of the record type the target
+    // actually has; otherwise this is a projection of some *other* record and
+    // the clause would define a field the definition does not have.
+    // `argd <- List.find ((d ==) . unDom) fs`.
+    //
+    // Unlike the four above it, this arm does not ask whether `d` is a
+    // projection — it already is one — but whether it belongs to *this*
+    // record, which is a comparison of two `QNameId`s against a list the
+    // signature stores verbatim.  `test/Fail/Issue950` is the census's witness
+    // and its golden is `[CannotEliminateWithProjection]`;
+    // `scripts/copattern-oracle.sh`'s `RejWrongRecord` is the synthetic one.
     let Some(argd) = fs.iter().find(|a| a.thing == d) else {
-        return wrong(tc);
+        return crate::rules::type_error(tc, TypeError::CannotEliminateWithProjection(d0));
     };
     // Issue #4998: the `ArgInfo` for the clause right-hand side comes from the
     // *field decoration*, not from the principal argument.
@@ -1387,19 +1433,24 @@ fn try_proj(
     // the definition's own type.
     let (lams, _) =
         crate::telescope::tele_view_up_to(&mut tc.st.terms, proj.index as usize, dty);
+    // Not `wrong`: upstream writes `last $ getProjLams lams`, a partial
+    // function it never guards, because `projIndex >= 1` was just checked.
+    // An empty telescope here is a signature that disagrees with itself, not
+    // a candidate the user got wrong.
     let Some(e) = lams.entries.last() else {
-        return wrong(tc);
+        return Err(TCErr::NotImplemented(
+            "a projection whose projLams telescope is empty despite projIndex >= 1",
+        ));
     };
     let princ_info = tc.st.terms.arg_info(tc.st.terms.dom(e.dom).info).clone();
     // Issue #2374/#3289: a prefix projection can also be disambiguated by its
     // hiding; a postfix one carries none, hence the `Option`.
     if let Some(h) = h {
         if !same_hiding(&h, &princ_info) {
-            let n = tc.st.terms.qname(d).to_string();
-            return crate::rules::generic_error(
-                tc,
-                format!("Wrong hiding used for projection {n}"),
-            );
+            // `softTypeError $ WrongHidingInProjection d` (`Rules/LHS.hs:1866`),
+            // upstream's sole raise site for the constructor.  Note it is `d`,
+            // the *original* projection, not the written `d0`.
+            return crate::rules::type_error(tc, TypeError::WrongHidingInProjection(d));
         }
     }
     // Issue #1976: check the parameters.  Inside `tryProj`, so that a
@@ -1408,8 +1459,13 @@ fn try_proj(
     check_parameters(tc, qr, r, vs)?;
     let args: Vec<TermId> = vs.iter().map(|(_, t)| *t).collect();
     let pty = crate::telescope::pi_apply_m(tc, dty, &args)?;
+    // Not `wrong`: upstream's `dType `piApplyM` vs` is unguarded and
+    // `__IMPOSSIBLE__`s rather than rejecting, so a `None` is this port's
+    // telescope disagreeing with the signature, not the user's mistake.
     let Some(pty) = pty else {
-        return wrong(tc);
+        return Err(TCErr::NotImplemented(
+            "a projection type that does not apply to the record parameters",
+        ));
     };
     Ok((d0, pty, field_info, princ_info))
 }
@@ -1427,6 +1483,24 @@ fn try_proj(
 /// [`disambiguate_constructor`] already makes, for the same reason — choosing
 /// the wrong projection here means checking the right-hand side against the
 /// wrong field's type.
+///
+/// # Why the ambiguous arm is *not* `AmbiguousProjection`
+///
+/// It would be the wrong name, and demonstrably so.  Upstream's guard is
+///
+/// ```haskell
+/// (_ , (d, _) : disambs) | constraintsOk <= null disambs -> success
+/// ```
+///
+/// and the first pass runs with `constraintsOk = False`, for which
+/// `False <= null disambs` holds **whatever `disambs` is**.  So on two or more
+/// surviving candidates upstream's first pass does not report an ambiguity at
+/// all — it commits to the head of the list and succeeds.  `AmbiguousProjection`
+/// is raised only by the *second* pass, which this port does not run, and only
+/// when that pass (with `constraintsOk = True`, i.e. a strictly larger set of
+/// survivors) still has two.  Tagging this arm `[AmbiguousProjection]` would
+/// therefore print a confident name on a rejection upstream does not make.
+/// It stays [`TCErr::NotImplemented`], which is exit 86 and claims nothing.
 fn disambiguate_projection(
     tc: &mut Tc<'_>,
     h: Option<agda_syntax::common::Hiding>,
@@ -1435,17 +1509,49 @@ fn disambiguate_projection(
 ) -> TCM<(QNameId, bool, QNameId, Type, ArgInfo, ArgInfo)> {
     // `tryRecordType (unArg b)`.  "It could be a meta, but since we cannot
     // postpone lhs checking, we crash here."
+    // `notRecord blk = wrongProj (Just (getBlocker blk)) $ List1.head ds`, so
+    // the `QName` upstream reports is the *first* name of the ambiguous group,
+    // not a candidate that failed.
     let not_record = |tc: &mut Tc<'_>| -> TCM<(QNameId, bool, QNameId, Type, ArgInfo, ArgInfo)> {
-        let n = amb.head_amb_q().to_string();
-        crate::rules::generic_error(
-            tc,
-            format!("Cannot eliminate type with projection {n}: it is not a record type"),
-        )
+        let d = tc.st.terms.intern_qname(amb.head_amb_q().clone());
+        crate::rules::type_error(tc, TypeError::CannotEliminateWithProjection(d))
     };
     let bb = crate::reduce::whnf(tc, b.term)?;
+    // A **blocked** target is not `notRecord`'s verdict, whatever upstream's
+    // `blk` argument suggests.  `wrongProj` is a `softTypeError`, and when the
+    // target is a meta the surrounding `checkLHS` is itself running under a
+    // constraint that upstream re-parks; what the user sees is the enclosing
+    // `[UnsolvedConstraints]`, with this error quoted *inside* it.
+    // `test/Fail/Issue950b` is exactly that golden (`f : ?`, `x f = ?`), and
+    // `test/Succeed/Issue2288b` is a program `agda` **accepts** that reaches
+    // here the same way.  This port has no deferral, so the honest answer on a
+    // blocked target is that the verdict is not ours to give.
+    if let crate::syntax_internal::Blocked::Blocked(..) = bb {
+        return Err(TCErr::NotImplemented(
+            "a projection whose target type is still blocked (upstream re-parks \
+             this as a constraint and reports UnsolvedConstraints)",
+        ));
+    }
     let head = bb.ignore();
     let Term::Def(r, _) = tc.st.terms.term(head) else {
-        return not_record(tc);
+        // `notRecord` is named only on a head that is *positively* not a record
+        // type — a function type or a sort.  Those are the three `test/Fail`
+        // witnesses (`Issue2332` and `Issue2928` eliminate a `Set → …`,
+        // `CopatternsSplitErrorWithUnboundDBIndex` an `A → A → A × A`), and
+        // their goldens are `[CannotEliminateWithProjection]`.
+        //
+        // Anything else reaching here — a `Lam`, a `Con`, a `Var`, a `Dummy` —
+        // is a whnf this port produced where upstream would have had a `Def`,
+        // and `test/Succeed/Issue2288b` is a program `agda` accepts that lands
+        // on exactly that.  A positive test, not a negative one: the cost of
+        // being wrong in this direction is a confident tag on a port gap.
+        return match tc.st.terms.term(head) {
+            Term::Pi(..) | Term::Sort(_) => not_record(tc),
+            _ => Err(TCErr::NotImplemented(
+                "a projection whose target reduces to neither a Def, a function \
+                 type nor a sort",
+            )),
+        };
     };
     let es: Vec<Elim> = tc.st.terms.spine(head).to_vec();
     let Some(vs) = crate::conversion::all_apply_elims(&es) else {
@@ -1454,9 +1560,19 @@ fn disambiguate_projection(
     let rd = match tc.st.def_id(r).and_then(|i| tc.st.definition(i)) {
         Some(def) => match &def.the_def {
             Defn::Record(rd) => (**rd).clone(),
+            // A `Def` that is not a record: upstream's `tryRecordType` returns
+            // `Left` and this is `notRecord` proper.
             _ => return not_record(tc),
         },
-        None => return not_record(tc),
+        // No `Definition` at all.  Upstream reaches `tryRecordType` through
+        // `getConstInfo`, which cannot return nothing, so this is a signature
+        // this build did not populate rather than a non-record target — the
+        // same distinction `try_proj` draws above.
+        None => {
+            return Err(TCErr::NotImplemented(
+                "a projection target whose head has no Definition in the signature",
+            ))
+        }
     };
     // `comatching = ind == Just CoInductive || copatternMatchingAllowed eta`.
     let comatching = rd.induction == Some(agda_syntax::common::Induction::CoInductive)
@@ -1465,6 +1581,10 @@ fn disambiguate_projection(
 
     let mut hits: Vec<(QNameId, Type, ArgInfo, ArgInfo)> = Vec::new();
     let mut first_err: Option<TCErr> = None;
+    // Whether **any** candidate was discarded for a reason this port does not
+    // stand behind (a [`TCErr::NotImplemented`] out of [`try_proj`]).  See the
+    // `0` arm below for what it is for.
+    let mut any_unported: Option<TCErr> = None;
     for q in amb.get_ambiguous().iter() {
         let d0 = tc.st.terms.intern_qname(q.clone());
         match try_soft(tc, |tc| try_proj(tc, &fs, r, &vs, h, d0)) {
@@ -1475,7 +1595,9 @@ fn disambiguate_projection(
             }
             Err(e @ TCErr::PatternErr(_)) => return Err(e),
             Err(e) => {
-                if first_err.is_none() {
+                if matches!(e, TCErr::NotImplemented(_)) && any_unported.is_none() {
+                    any_unported = Some(e);
+                } else if first_err.is_none() {
                     first_err = Some(e);
                 }
             }
@@ -1486,7 +1608,17 @@ fn disambiguate_projection(
             let (d0, pty, fi, pi_) = hits.pop().expect("checked length");
             Ok((d0, comatching, r, pty, fi, pi_))
         }
-        0 => Err(first_err.unwrap_or_else(|| {
+        // No candidate applied.  Upstream reports the *first* collected error,
+        // and so did this port — but that is only honest if every candidate
+        // failed for a reason upstream would also have rejected it for.  If any
+        // one of them was dropped by a gap in this port, the surviving message
+        // belongs to a *different* candidate and naming it is a confident wrong
+        // answer: `test/Succeed/Issue2374` is the witness, a program `agda`
+        // accepts where the real candidate is lost to `copy_def`'s missing
+        // `isVar0` disjunct and the leftover error is
+        // `WrongHidingInProjection` from the candidate the user did not mean.
+        // So an unported discard outranks a real one here.
+        0 => Err(any_unported.or(first_err).unwrap_or({
             TCErr::NotImplemented("a projection pattern with no candidates at all")
         })),
         _ => Err(TCErr::NotImplemented(
@@ -1568,12 +1700,47 @@ fn split_rest(
 ) -> TCM<LHSState> {
     use agda_syntax::common::{Hiding, LensHiding, ProjOrigin};
     let Some((orig, amb)) = p.thing.thing.is_proj_p() else {
-        // `softTypeError $ CannotEliminateWithPattern block p (unArg target)`.
-        // Not in this port's `TypeError`; see the module header.
-        return crate::rules::generic_error(
-            tc,
-            "Cannot eliminate type with this pattern",
-        );
+        // `softTypeError $ CannotEliminateWithPattern block p (unArg target)`
+        // (`Rules/LHS.hs:1104`), upstream's sole raise site for the
+        // constructor.  The blocker is not computed: upstream's is
+        // `isBlocked target`, and this port drops it along with the pattern
+        // and the type because nothing renders them.
+        //
+        // # Not when the target is a path type
+        //
+        // Getting *here* means [`update_problem_rest`] could not move `p` into
+        // the problem, and [`pi_view`] is why: it stops at the first non-`Pi`,
+        // where upstream's `updateProblemRest` uses
+        // **`telViewUpToPathBoundary'`**, which reads `PathP A x y` as
+        // `(i : I) → A i` and keeps going.  So on a path-typed target this
+        // port has leftover patterns exactly where upstream has none, and the
+        // rejection is [`pi_view`]'s, not the user's.
+        //
+        // Measured, not assumed: a first-blocker census over both corpora put
+        // ten `test/Fail` and seven `test/Succeed` cases on this raise site.
+        // **Every one of the six `Fail` cases whose golden is not
+        // `[CannotEliminateWithPattern]` is `--cubical` with a path target**
+        // (`ExpectedIntervalLiteral`, `Issue6757`, `Issue7803`, `Issue7811`,
+        // `Issue8587`, `PathWithBoundary`), as are six of the seven `Succeed`
+        // cases; and all four whose golden *is*
+        // `[CannotEliminateWithPattern]` are non-cubical.  The guard separates
+        // them exactly.
+        let is_path = {
+            let red = tc.add_context_tele(&st.tel, |tc| crate::reduce::whnf(tc, st.target.term))?;
+            let t = Type {
+                sort: st.target.sort,
+                term: red.ignore(),
+            };
+            crate::monad::builtin::path_view(tc, t).is_path_type()
+        };
+        if is_path {
+            return Err(TCErr::NotImplemented(
+                "leftover patterns against a path-typed target: this port's \
+                 pi_view stops at the path where upstream's \
+                 telViewUpToPathBoundary' absorbs its interval argument",
+            ));
+        }
+        return crate::rules::type_error(tc, TypeError::CannotEliminateWithPattern);
     };
     // Issue #3289: postfix projections do not have hiding information for
     // their principal argument; we do not parse `{r}.p` and the like.
@@ -1595,13 +1762,9 @@ fn split_rest(
     // that also had a failed *argument* split reports that one instead.  Both
     // reject; only the wording differs.
     if !comatching {
-        let r = tc.st.terms.qname(rec_name).to_string();
-        return crate::rules::generic_error(
+        return crate::rules::type_error(
             tc,
-            format!(
-                "Copattern matching is disabled for record type {r} \
-                 (it is declared with `no-eta-equality` and `pattern`)"
-            ),
+            TypeError::ComatchingDisabledForRecord(rec_name),
         );
     }
 
