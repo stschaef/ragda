@@ -1569,6 +1569,20 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
 /// combination is refused here identically to upstream: `agda` 2.9.0 and this
 /// build print the same `[SafeFlagPragma]` body, `--cubical=compatible and
 /// --with-K`, verified by running both.
+///
+/// # Why `#[cfg(test)]`
+///
+/// [`PRAGMA_HONOURED`] has a *runtime* reader — [`pragma_effect`] consults it
+/// to decide the effect of one half of a pragma pair. This table cannot: a
+/// flag that is not a pragma pair gets its [`Effect`] from its [`SPECS`] row
+/// directly and never reaches `pragma_effect`. So its only consumer is
+/// `no_unsafe_pragma_option_is_excused`, and leaving it ungated would be a
+/// producer with no consumer in the shipped binary — the exact shape
+/// `PORTING.md` forbids, and `rustc` says so as a `dead_code` warning. It is
+/// gated rather than deleted because the test is the thing that makes an
+/// `Effect::Honoured` on an `unsafePragmaOptions` member cost a citation, and
+/// deleting the table would delete that obligation.
+#[cfg(test)]
 const UNSAFE_HONOURED_NOT_A_PAIR: &[(&str, &str)] = &[(
     "cubical-compatible",
     "optCubicalCompatible has eight readers outside Interaction/Options. \

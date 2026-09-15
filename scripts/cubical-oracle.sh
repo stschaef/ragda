@@ -146,6 +146,47 @@
 # not termination.  (Counted, 2026-09-12: thirteen, not nine, and the cause is
 # the import arm — the `ISONEEMPTY` hole this line used to name is closed.)
 #
+# # The second half: `--cubical-compatible`, which is a different flag
+#
+# Everything above is about `--cubical`: an interval, a lattice, and Kan
+# operations that must compute the right *face*.  `cc/*.agda` is about
+# `--cubical-compatible`, and the question there is the opposite one.
+#
+# `--cubical-compatible` adds **no** term formers.  It implies `--without-K`
+# and it makes `agda` *stricter*: a module it accepts is a module plain `agda`
+# would also accept, and a module plain `agda` accepts it may reject.  So the
+# wrong-accept risk is not a wrong value, it is a **skipped obligation** -- and
+# because the modules that carry the flag are `Agda.Builtin.Bool`, `Equality`,
+# `List`, `Sigma`, `Unit` and `test/Common/Level`, every importer inherits it.
+#
+# `cubicalCompatibleOption` has eight readers in `agda` 2.9.0 and only three
+# can reject anything:
+#
+# | reader | can it reject? | case here |
+# |---|---|---|
+# | `Rules/Data.hs:192` `defineTranspIx`/`defineTranspFun` | **yes, indirectly** -- `dataTranspIx` is read by `Positivity/OccurrenceAnalysis.hs:734`, which analyses the generated `transpX-D` as one more constructor | `RejTranspIxPos` / `AccWithKPos` / `AccTranspIxPosOk` |
+# | `Rules/Data.hs:192` `checkNoLocalRewrites` | yes, but only under `--local-rewriting` | none: the flag is gated at the type-check stage |
+# | `Rules/Data.hs:323` `defineCompData` | no -- it fills `conComp` | -- |
+# | `Rules/Record.hs:387` `addCompositionForRecord` | **no** -- it fills `recComp`/`conComp`, and `defineCompKitR` returns `emptyCompKit` when the interval builtins are unbound | `AccRecordCC` (that it is not refused *instead*) |
+# | `Rules/LHS.hs:1601` `conSplitModalityCheck` | yes, through `--without-K` | -- (needs `--erasure`) |
+# | `Rules/LHS/Unify.hs:252` `buildLeftInverse` | no -- a missing left inverse is a term that does not compute | -- |
+# | `Coverage.hs:906` `computeHCompSplit` | no for the *user's* clauses (`createMissingHCompClause` generates the branch) | `AccIxSplitCC` / `AccIxSplitWithK`: the price of refusing it |
+# | `Coverage.hs:1082` | no -- `UnsupportedIndexedMatch` is not an `errorWarning` | -- |
+#
+# and the record-side strictness arrives from somewhere else entirely:
+# `Rules/Record.hs:290` calls `Rules/Data.hs`'s `fitsIn`, whose
+# `whenM withoutKOption $ usableAtModality' ... ConstructorType` the flag
+# switches on (`RejRecordCC` / `AccRecordWithK`).
+#
+# **Every `Rej*` in `cc/` is paired with an `Acc*` that differs from it in one
+# flag and nothing else**, so that a build which refused every
+# `--cubical-compatible` module -- sound, and useless -- could not pass.  Two
+# of the three pairs have an `Acc` half this port fails today, at exit 86 and
+# for a *named* reason that is not the restriction (`--erasure` gated;
+# `Deletion` unported); the suite prints those as OVER-REJECT and each case's
+# header says which. That is the honest reading of a `Rej` row: it is evidence
+# only as far as its twin is.
+#
 # # The layout
 #
 # `bodies/X.body` is spliced onto `prelude.inc` to make a single-file `X.agda`.
@@ -155,6 +196,10 @@
 # would measure that instead of the interval.  Each binary uses its own prim
 # library -- `agda` its data directory, `ragda` `-i $AGDA/src/data/lib/prim`,
 # which is how `scripts/score.sh` runs it too.
+#
+# `cc/X.agda` is a **complete module**, copied in as it stands: its OPTIONS
+# line is the variable under test, so it cannot come from the runner, and it
+# wants no prelude.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/cubical-oracle"
@@ -173,6 +218,17 @@ for b in "$src"/bodies/*.body; do
     printf '\n'
     cat "$b"
   } > "$work/$stem.agda"
+done
+
+# The `--cubical-compatible` half of the suite lives in `cc/` as **complete
+# modules**, not bodies.  It has to: each case carries its own OPTIONS line
+# (that is the variable under test -- `--cubical-compatible` against `--with-K`
+# on otherwise identical text), and none of them wants the interval prelude,
+# because the flag is about `data`, `record` and coverage and not about `I`.
+# They are copied in beside the spliced ones and judged by the same `Acc*`/
+# `Rej*` rule below.
+for f in "$src"/cc/*.agda; do
+  cp "$f" "$work/"
 done
 
 fail=0
