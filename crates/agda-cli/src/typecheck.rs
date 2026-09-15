@@ -551,11 +551,16 @@ pub fn check_cone_keeping_state(
     // invalidate — it checks each module in its own `TCState`.  This loop
     // calls it once per module instead, so the grounds have to be re-made
     // here.  They hold for the reduce cache today (`reduce.rs` reads no
-    // option; `pragma_options()` has readers only in `conversion`,
-    // `primitive::cubical::base`, `rules::modality`, `rules::lhs::unify` and
-    // `rules::decl`, none of which memoises) — but that is a property of
-    // another crate, and a cache that starts reading an option would make this
-    // silently wrong.  So the generation is bumped with the options, which is
+    // option; `pragma_options()`'s readers are `conversion::{mod,levels}`,
+    // `coverage::split`, `positivity::check`, `primitive::cubical::base`,
+    // `rules::modality`, `rules::lhs::unify` and `rules::decl`, none of which
+    // memoises) — but that is a property of another crate, and a cache that
+    // starts reading an option would make this silently wrong.  (The list
+    // gained `coverage::split` and `positivity::check` when
+    // `--cubical-compatible` was honoured, and was not updated then; it is a
+    // `grep -rl 'pragma_options()' crates/agda-tc/src` and nothing else, so
+    // re-run it rather than trusting this line.)  So the generation is bumped
+    // with the options, which is
     // exactly the invalidation `reduce_generation` exists for and costs one
     // increment per imported module.
     let mut cone: Vec<ConeEntry> = Vec::with_capacity(imported.len());
