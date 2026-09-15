@@ -84,16 +84,34 @@
 //!
 //!   `Record.hs:387` is the one `cubicalCompatibleOption` reader in upstream's
 //!   `Rules/Record.hs`, and it is a *generator*, not a check: `whenM
-//!   cubicalCompatibleOption $ addCompositionForRecord ...`, which fills the
-//!   record constructor's `conComp` through `Rules/Record/Cubical.hs`.
-//!   `conComp` has exactly two readers in `agda` 2.9.0 —
-//!   `Primitive/Cubical.hs:671` and `:700` — and both are inside the reduction
-//!   of `primTransp`/`primHComp`, which [`crate::reduce`]'s
-//!   `kan_op_unimplemented` refuses outright.  So a program that could observe
-//!   the missing kit is refused before it observes it, and the direction of the
-//!   gap is over-rejection.  See `rules::data`'s header for the same table
-//!   covering `dataTransp` and `dataTranspIx`, one of which is *ported* rather
-//!   than refused.
+//!   cubicalCompatibleOption $ addCompositionForRecord ...`.  Nothing on any
+//!   path through `Rules/Record/Cubical.hs` raises an error —
+//!   `defineCompKitR` opens by looking the eight interval builtins up and
+//!   returns `emptyCompKit` outright if any is unbound — so **this site cannot
+//!   reject a record**, and the record-side strictness of
+//!   `--cubical-compatible` arrives from somewhere else entirely:
+//!   `Rules/Record.hs:290` calls `rules::data`'s `fitsIn`, whose
+//!   `whenM withoutKOption $ usableAtModality' … ConstructorType` the flag
+//!   switches on through its `--without-K` implication.
+//!
+//!   Which field gets filled depends on the branch, and both matter:
+//!   `conComp` for a field-less record or a `NoEta PatternMatching` one
+//!   (`Record/Cubical.hs:53`), `recComp` otherwise (`:62`, `:74`).  Their
+//!   readers in `agda` 2.9.0 are `Primitive/Cubical.hs:671` and `:700` for
+//!   `conComp` and `Primitive/Cubical.hs:556` for `recComp`, and all three are
+//!   inside the reduction of `primTransp`/`primHComp`, which
+//!   [`crate::reduce`]'s `kan_op_unimplemented` refuses outright.  (The
+//!   inherited note here named only the two `conComp` sites and so read as a
+//!   complete enumeration of a set it was missing a third of; the conclusion
+//!   survives, the count did not.)  So a program that could observe the
+//!   missing kit is refused before it observes it, and the direction of the
+//!   gap is over-rejection.
+//!
+//!   That this site is discharged by *not building* and not by *refusing* is
+//!   itself a case: `scripts/cubical-oracle.sh`'s `AccRecordCC`, a record
+//!   under `--cubical-compatible` that both binaries exit 0 on.  See
+//!   `rules::data`'s header for the same table covering `dataTransp` and
+//!   `dataTranspIx`, one of which is *ported* rather than refused.
 //!
 //! # The projection's defining clause is deliberately not built
 //!

@@ -558,6 +558,16 @@ fn plan_transp_ix(
         parameters: params_to_def_args(n_pars),
         // `δ i1`: local variables, which contribute no edge.  See the header.
         target_indices: Vec::new(),
+        // **Unread as long as `target_indices` is empty**, which is the only
+        // place `run_plans` consults it.  It is *not* upstream's number:
+        // `transpX-D`'s own telescope is `np + n_ixs + (φ : I) + (D p (δ i0))`,
+        // so `size tel - np` is `n_ixs + 2`, and the rebuilt `arguments` here
+        // has `n_ixs + 1` entries because `(φ : I)` is dropped.  Filling in a
+        // plausible-looking number rather than the right one is how a field
+        // outlives the reason it was safe, so: if `target_indices` ever stops
+        // being empty, this must become the count that matches whatever
+        // telescope those terms are stated in, and neither `n_ixs` nor
+        // `n_ixs + 2` is automatically it.
         locals: n_ixs,
     })
 }

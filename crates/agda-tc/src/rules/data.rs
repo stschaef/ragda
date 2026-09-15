@@ -64,9 +64,15 @@
 //!
 //! | field | filled by | read by |
 //! |---|---|---|
-//! | `conComp` | `defineCompData` (`Data.hs:323`), `Record/Cubical.hs` | `Primitive/Cubical.hs:671`, `:700` |
+//! | `conComp` | `defineCompData` (`Data.hs:323`), `Record/Cubical.hs:53` | `Primitive/Cubical.hs:671`, `:700` |
+//! | `recComp` | `Record/Cubical.hs:62`, `:74` | `Primitive/Cubical.hs:556` |
 //! | `dataTransp` | `defineTranspFun` (`Data.hs:192`) | `Primitive/Cubical.hs:574` |
 //! | `dataTranspIx` | `defineTranspIx` (`Data.hs:192`) | `Coverage/Cubical.hs:69`, `Positivity/OccurrenceAnalysis.hs:734` |
+//!
+//! (`recComp` is `rules::record`'s field, not this module's; it is in the table
+//! because the inherited version of this note listed three fields and the
+//! record site fills a fourth, so a reader checking the enumeration against
+//! `grep` would have found it short.)
 //!
 //! and each reader is accounted for:
 //!

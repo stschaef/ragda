@@ -1049,8 +1049,8 @@ pub const SPECS: &[Spec] = &[
     // | `Rules/Data.hs:192` `checkNoLocalRewrites` | **vacuous**: `theRewVars` is non-empty only under `--local-rewriting`, which this table gates at `SC`, so no module reaching `checkDataDef` has one |
     // | `Rules/Data.hs:192` `defineTranspIx`/`defineTranspFun` | **not generated**; see below |
     // | `Rules/Data.hs:323` `defineCompData` | **not generated**; see below |
-    // | `Rules/Record.hs:387` `addCompositionForRecord` | **not generated**; see below |
-    // | `Rules/LHS.hs:1601` | already honoured with `--without-K`, which this flag implies (`cubical_compatible_flag`) |
+    // | `Rules/Record.hs:387` `addCompositionForRecord` | **not generated**, and it can reject nothing: no path through `Rules/Record/Cubical.hs` raises, and `defineCompKitR` returns `emptyCompKit` when the interval builtins are unbound. `scripts/cubical-oracle.sh`'s `AccRecordCC` is the case that says this port discharged it by not building rather than by refusing |
+    // | `Rules/LHS.hs:1601` | **the implication is honoured, the check is not.** `cubical_compatible_flag` sets `without_k`, so the *guard* is read; `conSplitModalityCheck` itself is unported (`rules::lhs`'s `LHSState` note drops `_lhsIndexedSplit`, which feeds it). It fires only when the clause telescope has a non-`defaultModality` binder, and all six upstream goldens that reach it (`Issue5448-1`…`-4`, `Issue5468`, `Issue6298`) carry `--erasure`, which this table gates — but that is evidence, not a proof of emptiness, and if it is reachable without `--erasure` the direction is a **wrong accept**. See the report note on this row. |
     // | `Rules/LHS/Unify.hs:252` | already read: `rules::lhs::unify::KRule`, and the left-inverse machinery refuses |
     // | `Coverage.hs:906` `computeHCompSplit` | **refused at the point of use**: `coverage::split::compute_neighbourhoods` |
     // | `Coverage.hs:1082` | a benign `UnsupportedIndexedMatch` warning (*not* in `errorWarnings`), and unreachable behind the row above |
@@ -1596,16 +1596,22 @@ const UNSAFE_HONOURED_NOT_A_PAIR: &[(&str, &str)] = &[(
      Errors.hs:1701 is the wording of UnusableAtModality. The three generators \
      -- defineTranspIx/defineTranspFun (Data.hs:192), defineCompData \
      (Data.hs:323) and addCompositionForRecord (Record.hs:387) -- are not \
-     built, and the fields they fill (conComp, dataTransp, dataTranspIx) have \
-     exactly four readers upstream: Primitive/Cubical.hs:574/671/700, all \
-     inside primTransp/primHComp/primComp, which reduce.rs refuses outright; \
+     built, and none of them can reject anything: defineCompKitR returns \
+     emptyCompKit outright when the interval builtins are unbound. The fields \
+     they fill are FOUR, not three -- conComp, recComp, dataTransp, \
+     dataTranspIx (the inherited version of this citation omitted recComp, \
+     which Record/Cubical.hs:62 and :74 fill) -- with six readers upstream: \
+     Primitive/Cubical.hs:556/574/671/700, all inside \
+     primTransp/primHComp/primComp, which reduce.rs refuses outright; \
      Coverage/Cubical.hs:69, behind the Coverage.hs:906 refusal; and \
      Positivity/OccurrenceAnalysis.hs:734, which is *ported* -- \
      agda_tc::positivity::check::plan_transp_ix rebuilds the occurrences the \
      generated transpX-D carries, because dropping them drops edges and a \
-     dropped edge is a wrong accept (scripts/cubical-oracle.sh's \
-     RejTranspIxPos/AccWithKPos, on which agda 2.9.0 itself answers \
-     [NotStrictlyPositive] and exit 0)",
+     dropped edge is a wrong accept. Measured, both binaries: \
+     scripts/cubical-oracle.sh's cc/RejTranspIxPos (agda 42, ragda 42) and \
+     cc/AccWithKPos (agda 0, ragda 0), one file with one flag changed, plus \
+     cc/AccTranspIxPosOk for the direction an over-approximation would get \
+     wrong",
 )];
 
 /// The pragma flags this build refuses **and can now say why**.
