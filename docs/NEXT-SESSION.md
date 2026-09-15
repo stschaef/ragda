@@ -15,9 +15,9 @@ scripts/score.sh                               # THE metric — see below
 ## RESUME HERE — state at 2026-09-12, tip `0bc3219`
 
 ```
-  Agda  scope   862 / 4375   (19.7%)
-  Mikan scope   848 / 4017   (21.1%)
-  workspace tests            2635 passing, 0 failing
+  Agda  scope   909 / 4375   (20.8%)
+  Mikan scope   895 / 4017   (22.3%)
+  workspace tests            2652 passing, 0 failing
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
                              AGDA_UNEXPECTED_SUCCESS). Verified.
@@ -96,7 +96,7 @@ caused repeated wrong claims today.
 
 ## ragda type-checks Agda programs
 
-As of 2026-09-12, `Succeed` is **207 / 2002**. The binary, end to end, on
+As of 2026-09-15, `Succeed` is **230 / 2002**. The binary, end to end, on
 Agda's own test suite. That row was structurally zero for the whole project
 and the two reasons are both genuinely resolved, not worked around:
 
@@ -109,12 +109,12 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed        207 / 2002   (160 have a .warn golden; 7 matched it)
-  Fail           647 / 1850   (810 rejected, 163 with the wrong error)
+  Succeed        230 / 2002   (160 have a .warn golden; 7 matched it)
+  Fail           671 / 1850   (837 rejected, 166 with the wrong error)
   interaction      8 /  523
-  TOTAL          862 / 4375   (19.7%)
+  TOTAL          909 / 4375   (20.8%)
 
-  Mikan scope    848 / 4017   (21.1%)  -- see "Scoped to Mikan" below
+  Mikan scope    895 / 4017   (22.3%)  -- see "Scoped to Mikan" below
 ```
 
 **Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
@@ -173,10 +173,28 @@ move:
   Mikan scope   718 / 4017   (17.9%)
 ```
 
-To recompute after a change: `SCORE_PASSLIST=<path> scripts/score.sh …`
-emits each credited case as `<suite>\t<name>`; intersect against the
-out-of-scope set keyed on **suite and name** — five basenames exist in both
-`Succeed` and `Fail`, and keying on basename alone gets both numbers wrong.
+**The out-of-scope set is committed at `docs/scope/mikan-out-of-scope.tsv`**
+(358 lines, `<suite>\t<name>`), with recompute instructions in
+`docs/scope/README.md`. **Two agents in a row reported it "is not checked
+into the repo" and inferred their Mikan figure instead of computing it** --
+agent worktrees carry only the `.tsv`, so an agent looking for the README
+finds nothing and concludes the set is absent. If you are in a worktree and
+cannot find it, look in the main checkout at `~/ragda`.
+
+To recompute after a change:
+
+```sh
+SCORE_PASSLIST=/tmp/pl-<unique>.txt scripts/score.sh target/release/ragda
+sort -u /tmp/pl-<unique>.txt > /tmp/pass.txt
+comm -12 /tmp/pass.txt docs/scope/mikan-out-of-scope.tsv | wc -l   # passes to drop
+```
+
+Then `(total - that) / (4375 - 358)`. **Key on suite AND name** -- five
+basenames exist in both `Succeed` and `Fail`, and keying on basename alone
+gets both numbers wrong, as it did once. **Use a unique passlist filename**:
+one was contaminated by a concurrent agent writing the same shared path,
+719 duplicated lines and entries from another binary; check for duplicates
+before believing a diff.
 
 **Five measurement errors were made establishing this**, every one
 producing a plausible number, none caught by the output looking wrong:
