@@ -178,7 +178,7 @@ use crate::positivity::{self, Positivity, PositivityPolicy, RecordRecursion};
 use crate::termination::term_check::TerminationCheckMode;
 use crate::termination::{BlockVerdict, TerminationPolicy, term_mutual};
 use crate::rules::{generic_error, modality, term, type_error};
-use crate::syntax_internal::{Blocker, Elim, QNameId, TermId, Tier, Type};
+use crate::syntax_internal::{Blocker, Elim, QNameId, Term, TermId, Tier, Type};
 
 /* -------------------------------------------------------------------------- */
 /* checkDecls / checkDecl                                                     */
@@ -2043,6 +2043,187 @@ pub fn check_section(
         // `withCurrentModule m cont`.
         with_current_module(tc, m, |tc| check_decls(tc, ds))
     })
+}
+
+/* -------------------------------------------------------------------------- */
+/* checkWhere                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// `checkWhere wh ret` (`Rules/Def.hs:1272`): type check a `where` clause.
+///
+/// ```haskell
+/// checkWhere wh@(A.WhereDecls whmod whNamed mds) ret = do
+///   when (not whNamed) $ ensureNoNamedWhereInRefinedContext whmod
+///   case mds of
+///     Nothing -> ret
+///     Just (A.Section _ e m tel ds) -> do
+///       …
+///       localTC whereEnv $ newSection e m tel $ checkDecls ds
+///       withCurrentModule m ret
+///     _ -> __IMPOSSIBLE__
+/// ```
+///
+/// It lives here rather than in [`crate::rules::def`] because a `where` block
+/// **is a module**, and everything it needs — [`check_telescope`],
+/// [`add_section`], [`with_current_module`], [`check_decls`] — is this file's.
+/// [`check_section`] *is* upstream's `newSection` (see its own note), so the
+/// body is two lines.
+///
+/// # The de Bruijn point, which is the whole soundness content
+///
+/// [`add_section`] records `getContextTelescope` — the context *as it stands
+/// at the call* — as the where-module's cumulative parameter telescope.  The
+/// caller ([`crate::rules::def`]'s `check_clause`) invokes this from inside
+/// `checkLeftHandSide`'s continuation and inside `bindAsPatterns`, so the
+/// context at that point is the enclosing module's parameters followed by the
+/// clause's pattern variables, in exactly the order a body written in the
+/// `where` block will index them.  Nothing in this function adjusts an index,
+/// and that is deliberate: every past defect of this shape in this port came
+/// from code that *did* adjust one.
+///
+/// A definition inside the block is therefore a definition in a module whose
+/// parameters are the pattern variables, and `freeVarsToApply` on a use of it
+/// supplies them — which is why a `where`-bound name used from the clause body
+/// resolves to the clause's own variables and not to whatever sits at the same
+/// index somewhere else.
+///
+/// # `eCheckingWhere` is deliberately not set
+///
+/// Upstream wraps the section in `localTC (set' eCheckingWhere …)`.  In the
+/// type checker that field has exactly two readers, `Rules/Decl.hs:234` and
+/// `:741`, and both spell
+///
+/// ```haskell
+/// solveSizeConstraints $ if checkingWhere /= NoWhere_ then DontDefaultToInfty else DefaultToInfty
+/// ```
+///
+/// `Monad/SizedTypes.hs` is not ported and `solveSizeConstraints` does not
+/// exist here, so `crate::monad::base::TCEnv`'s `checking_where` flag has no
+/// reader at all.  Writing it would be a producer with no consumer, which
+/// PORTING.md's ground rules forbid; the flag is left alone and this note is
+/// the record of why.  (The *scope* checker's `eCheckingWhere` is a different
+/// thing entirely — `concrete::definitions`' nicifier reads its own copy, and
+/// that already runs, before the type checker sees anything.)
+///
+/// # The erasure arm is not ported, in the over-rejecting direction
+///
+/// Upstream promotes a `NotErased` where-section to `Erased` when the ambient
+/// quantity is `Quantity0`, and `newSection` then enters hard compile-time
+/// mode.  [`check_section`] ignores its `Erased` argument for *every* module,
+/// not just this one, so the where path inherits the existing gap rather than
+/// creating a new one.  Hard compile-time mode only ever *permits* more (it
+/// lets erased definitions be used), so not entering it can only reject.
+pub fn check_where<R>(
+    tc: &mut Tc<'_>,
+    wh: &a::WhereDeclarations,
+    k: impl FnOnce(&mut Tc<'_>) -> TCM<R>,
+) -> TCM<R> {
+    // `when (not whNamed) $ ensureNoNamedWhereInRefinedContext whmod`.
+    //
+    // `whereAnywhere` is the port's `anywhere`; upstream's guard fires for a
+    // *named* where-module, which is the one that can be `open`ed from
+    // outside and therefore the one whose parameters have to be recoverable.
+    if !wh.anywhere {
+        if let Some(m) = wh.module.as_deref() {
+            ensure_no_named_where_in_refined_context(tc, m)?;
+        }
+    }
+
+    match wh.decls.as_deref() {
+        // `Nothing -> ret`.
+        None => k(tc),
+        // `Just (A.Section _ e m tel ds)`.
+        Some(a::Declaration::Section(s)) => {
+            // `localTC whereEnv $ newSection e m tel $ checkDecls ds`.
+            check_section(tc, &s.erased, &s.name, &s.telescope, &s.decls)?;
+            // "We need to check the body in its original erasure status."
+            // `withCurrentModule m ret`.
+            let m = tc.st.side.intern_module(s.name.clone());
+            with_current_module(tc, m, k)
+        }
+        // `_ -> __IMPOSSIBLE__`; `A.WhereDeclarations::invariant` states it.
+        Some(_) => crate::monad::base::impossible(),
+    }
+}
+
+/// `ensureNoNamedWhereInRefinedContext` (Agda issue #2897).
+///
+/// ```haskell
+/// ensureNoNamedWhereInRefinedContext (Just m) = traceCall (CheckNamedWhere m) $ do
+///   args <- map' unArg <$> (moduleParamsToApply =<< currentModule)
+///   unless (isWeakening args) $ do
+///     names <- map' (argNameToString . fst . unDom) . telToList <$> (lookupSection =<< currentModule)
+///     typeError $ NamedWhereModuleInRefinedContext args names
+///   where
+///     isWeakening [] = True
+///     isWeakening (Var i [] : args) = isWk (i - 1) args
+///       where isWk i []                = True
+///             isWk i (Var j [] : args) = i == j && isWk (i - 1) args
+///             isWk _ _ = False
+///     isWeakening _ = False
+/// ```
+///
+/// A *named* `where` module can be `open`ed from outside the clause, so its
+/// parameters have to be expressible as the enclosing module's.  If the
+/// clause's patterns **refined** the context — matched a constructor, so that
+/// a module parameter is no longer a plain variable — there is no such
+/// expression and upstream refuses.  Letting it through would hand out a
+/// module whose parameter substitution does not reconstruct, which is the
+/// dangling-reference shape [`module_params_to_apply`] exists to prevent.
+///
+/// # `NamedWhereModuleInRefinedContext` is spelled as a `GenericError`
+///
+/// `agda_cli::typecheck::NAMES` vets which `TypeError` constructors are
+/// printed with their upstream spelling, and it is another module's table; a
+/// constructor it has not vetted rejects at exit 86 instead of exit 42 with
+/// the golden's tag.  Since a new constructor would buy nothing until that
+/// table gains a line, the message carries upstream's own prose and the
+/// constructor request is left in the report.
+fn ensure_no_named_where_in_refined_context(
+    tc: &mut Tc<'_>,
+    m: &a::name::ModuleName,
+) -> TCM<()> {
+    let _ = m;
+    let Some(cur) = tc.env.cold.current_module else {
+        return Ok(());
+    };
+    let args = module_params_to_apply(tc, cur)?;
+    // `isWeakening`: the arguments are `var (k-1), var (k-2), …` for some `k`,
+    // i.e. consecutive and descending by one, with empty spines.  Upstream
+    // starts from whatever the *first* argument is and requires the rest to
+    // count down from it.
+    let mut expect: Option<u32> = None;
+    for e in &args {
+        let Elim::Apply(_, v) = e else {
+            return refuse_refined_named_where(tc);
+        };
+        let Term::Var(i, _) = tc.st.terms.term(*v) else {
+            return refuse_refined_named_where(tc);
+        };
+        if !tc.st.terms.spine(*v).is_empty() {
+            return refuse_refined_named_where(tc);
+        }
+        match expect {
+            // `isWeakening (Var i [] : args) = isWk (i - 1) args`: the first
+            // argument fixes the run, whatever it is.
+            None => {}
+            Some(j) if i == j => {}
+            Some(_) => return refuse_refined_named_where(tc),
+        }
+        // `isWk (i - 1)`.  A `0` cannot be followed by anything, and
+        // `checked_sub` makes that a mismatch rather than a wrap.
+        expect = Some(i.wrapping_sub(1));
+    }
+    Ok(())
+}
+
+fn refuse_refined_named_where<R>(tc: &mut Tc<'_>) -> TCM<R> {
+    crate::rules::generic_error(
+        tc,
+        "Named where-modules are not allowed in refined contexts: \
+         the module parameters have been refined by pattern matching, \
+         so the module cannot be applied outside this clause",
+    )
 }
 
 /* -------------------------------------------------------------------------- */

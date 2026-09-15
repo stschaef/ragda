@@ -324,6 +324,21 @@ pub enum TypeError {
     ShouldBePi(Persistent<Type>),
     /// `ShouldBeASort`.
     ShouldBeASort(Persistent<Type>),
+    /// `ShouldBeRecordType`.
+    ///
+    /// Raised by [`crate::rules::record::check_record_expression`] when the
+    /// type a `record { … }` is checked against is not a record type, and by
+    /// `getRecordDef`'s failure arm.
+    ///
+    /// # Not yet in `agda-cli`'s `NAMES`
+    ///
+    /// `agda_cli::typecheck::NAMES` vets which constructors are printed with
+    /// their upstream spelling; this one is not in it yet, so a rejection
+    /// through it is exit 86 rather than exit 42 with the golden's tag.  That
+    /// is the safe direction (it rejects either way) and the table is owned by
+    /// another module; adding `"ShouldBeRecordType"` there is a one-line
+    /// follow-up, not a change this constructor may make on its own.
+    ShouldBeRecordType(Persistent<Type>),
     /// **Not an upstream constructor, and never to be vetted.**
     ///
     /// Raised by `rules::term::no_such_def` when the scope checker resolved a

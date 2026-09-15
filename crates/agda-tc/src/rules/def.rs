@@ -791,17 +791,6 @@ fn check_clause(
         ));
     }
 
-    // `checkWhere wh`.  `A.WhereDecls` with a body needs `newSection` plus a
-    // re-entrant `checkDecls`, and — more to the point — a `where`-bound
-    // function is checked in a *non-empty* context and can call back into the
-    // function being defined, which is exactly the cycle the termination guard
-    // has to see and could not.  Refused.
-    if c.where_decls.decls.is_some() {
-        return Err(TCErr::NotImplemented(
-            "where block on a function clause (Rules/Def.hs checkWhere)",
-        ));
-    }
-
     let lhs_range = c.lhs.info.range.clone();
     let full_range = c.range();
     let ellipsis = c.lhs.info.ellipsis.clone();
@@ -812,8 +801,17 @@ fn check_clause(
     let fq = tc.st.terms.intern_qname(cc.name.clone());
     lhs::check_left_hand_side(tc, fq, &aps, t, with, |tc, r| {
         // `bindAsPatterns asb $ checkWhere wh $ checkRHS i x aps t' lhsResult rhs`
+        //
+        // `checkWhere` sits *here*, between `bindAsPatterns` and `checkRHS`,
+        // because the where-module's section telescope is `getContextTelescope`
+        // at the moment it is created: one step earlier it would miss the
+        // clause's pattern variables, one step later the right-hand side would
+        // already have been checked without the block's definitions in scope.
+        // See [`crate::rules::decl::check_where`].
         let (body, with) = lhs::bind_as_patterns(tc, &r.as_bindings, |tc| {
-            check_rhs(tc, cc, r, &c.rhs, is_alias)
+            crate::rules::decl::check_where(tc, &c.where_decls, |tc| {
+                check_rhs(tc, cc, r, &c.rhs, is_alias)
+            })
         })?;
 
         // `wbody <- unsafeInTopContext $ checkWithFunction cxtNames with`
@@ -2058,12 +2056,68 @@ data Nat : Set where
 
     /* ---- what is refused up front --------------------------------------- */
 
+    /// A `where` block on a function clause is **checked**, not refused.
+    ///
+    /// This test used to assert `NotImplemented`; `checkWhere` is now ported
+    /// at [`crate::rules::decl::check_where`], which is where the interesting
+    /// assertions about the block's telescope live.  What is pinned here is
+    /// only that `check_clause` reaches it: `y`'s body is the clause's pattern
+    /// variable `x`, so the block is checked in the clause's own context.
     #[test]
-    fn a_where_block_is_refused() {
-        let s = refusal(&format!(
+    fn a_where_block_on_a_clause_is_checked() {
+        let (_st, r) = check(&format!(
             "module M where{NAT}\nf : Nat -> Nat\nf x = y\n  where\n    y : Nat\n    y = x\n"
         ));
-        assert!(s.contains("where block"), "{s}");
+        assert!(r.is_ok(), "expected acceptance, got {r:?}");
+    }
+
+    /// The de Bruijn pair, which is what actually pins the where-module's
+    /// telescope.
+    ///
+    /// `h`'s ascribed type mentions `b`, the *first* of the clause's two
+    /// pattern variables.  A telescope short or long by one turns `T b` inside
+    /// the block into `T c` (or a dangling index), so the two fixtures below
+    /// differ in exactly one letter and must differ in verdict.  A plain
+    /// type-error fixture would not do: a wrong index usually still yields a
+    /// well-typed term, and `T true = Unit; T false = Empty` is what makes
+    /// *which* variable was chosen observable.
+    ///
+    /// `agda` 2.9.0 accepts the first and reports `[UnequalTerms]` on the
+    /// second; both verdicts were taken from it.
+    const WHERE_INDEX_PRELUDE: &str = "module M where\n\
+         data Bool : Set where\n  \
+           true false : Bool\n\
+         data Unit : Set where\n  \
+           unit : Unit\n\
+         data Empty : Set where\n\
+         T : Bool -> Set\n\
+         T true = Unit\n\
+         T false = Empty\n";
+
+    #[test]
+    fn a_where_bound_type_indexes_the_right_pattern_variable() {
+        let (_st, r) = check(&format!(
+            "{WHERE_INDEX_PRELUDE}\
+             g : (b c : Bool) -> T b -> Unit\n\
+             g b c p = h p\n  \
+               where\n    \
+                 h : T b -> Unit\n    \
+                 h q = unit\n"
+        ));
+        assert!(r.is_ok(), "expected acceptance, got {r:?}");
+    }
+
+    #[test]
+    fn a_where_bound_type_does_not_index_the_neighbouring_pattern_variable() {
+        let (_st, r) = check(&format!(
+            "{WHERE_INDEX_PRELUDE}\
+             g : (b c : Bool) -> T c -> Unit\n\
+             g b c p = h p\n  \
+               where\n    \
+                 h : T b -> Unit\n    \
+                 h q = unit\n"
+        ));
+        assert!(r.is_err(), "expected a rejection, got {r:?}");
     }
 
     /// A with-clause is **checked**, not refused.
