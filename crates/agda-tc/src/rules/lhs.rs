@@ -1535,18 +1535,44 @@ fn disambiguate_projection(
     let head = bb.ignore();
     let Term::Def(r, _) = tc.st.terms.term(head) else {
         // `notRecord` is named only on a head that is *positively* not a record
-        // type — a function type or a sort.  Those are the three `test/Fail`
-        // witnesses (`Issue2332` and `Issue2928` eliminate a `Set → …`,
-        // `CopatternsSplitErrorWithUnboundDBIndex` an `A → A → A × A`), and
-        // their goldens are `[CannotEliminateWithProjection]`.
+        // type — a sort, or a function type with a **visible** domain.  Those
+        // are the three `test/Fail` witnesses (`Issue2332` and `Issue2928`
+        // eliminate a `Set → …`, `CopatternsSplitErrorWithUnboundDBIndex` an
+        // `A → A → A × A`), and their goldens are
+        // `[CannotEliminateWithProjection]`.  Probed: all three arrive with
+        // `hiding = NotHidden`.
+        //
+        // A **hidden or instance** domain is not that.  Upstream's `checkLHS`
+        // inserts the implicit and instance arguments before it ever splits on
+        // a projection, so it never *sees* such a `Pi` here; this port does not
+        // insert them when the next pattern is a projection, and the leftover
+        // `Pi` is that gap.  `test/Succeed/Issue2288b` is the witness — a
+        // program `agda` **accepts** whose target at this point is
+        // `{{_ : Functor M}} → Functor (StateT S M)`, probed as
+        // `hiding = Instance(NoOverlap)`, with the projection `.fmap` that
+        // upstream resolves against the record underneath.
         //
         // Anything else reaching here — a `Lam`, a `Con`, a `Var`, a `Dummy` —
-        // is a whnf this port produced where upstream would have had a `Def`,
-        // and `test/Succeed/Issue2288b` is a program `agda` accepts that lands
-        // on exactly that.  A positive test, not a negative one: the cost of
-        // being wrong in this direction is a confident tag on a port gap.
+        // is likewise a whnf this port produced where upstream would have had a
+        // `Def`.  A positive test, not a negative one: the cost of being wrong
+        // in this direction is a confident tag on a port gap.
         return match tc.st.terms.term(head) {
-            Term::Pi(..) | Term::Sort(_) => not_record(tc),
+            Term::Sort(_) => not_record(tc),
+            Term::Pi(d, _) => {
+                let d = *tc.st.terms.dom(d);
+                let dom_hiding = tc.st.terms.arg_info(d.info).hiding;
+                if !matches!(dom_hiding, agda_syntax::common::Hiding::NotHidden) {
+                    Err(TCErr::NotImplemented(
+                        "a projection against a function type with a hidden or \
+                         instance domain: upstream inserts those arguments \
+                         before splitting on a projection and this port does \
+                         not, so the function type is this port's and not the \
+                         user's",
+                    ))
+                } else {
+                    not_record(tc)
+                }
+            }
             _ => Err(TCErr::NotImplemented(
                 "a projection whose target reduces to neither a Def, a function \
                  type nor a sort",
@@ -1738,6 +1764,39 @@ fn split_rest(
                 "leftover patterns against a path-typed target: this port's \
                  pi_view stops at the path where upstream's \
                  telViewUpToPathBoundary' absorbs its interval argument",
+            ));
+        }
+        // # Not once a projection has already been taken
+        //
+        // The other way to be here with a leftover pattern is for the target
+        // to be *wrong*, and after a projection it is computed rather than
+        // written: [`split_rest`] below sets `target' = projType piApplyM
+        // self`, so it is only as good as the `Projection` the signature
+        // stores — which is exactly what `monad::signature::copy_def` is known
+        // to get wrong (it drops upstream's `isVar0` disjunct, issue #1413).
+        // Before any projection the target is the user's own declared type,
+        // unmediated.
+        //
+        // Measured, not assumed.  Probing this raise site over both corpora:
+        // all four `test/Fail` cases whose golden is
+        // `[CannotEliminateWithPattern]` and that reach here arrive with
+        // **`projs = 0`** (`Issue3130ParenthesizedProjectionPattern`,
+        // `Issue7722`, `RepeatedVariableInPattern`, `TooManyArgumentsInLHS`),
+        // and `test/Succeed/Issue2296b` — a program `agda` **accepts** — is
+        // the one non-`--cubical` case that arrives with `projs = 1`: its
+        // `R` comes from `open M a`, a `copy_def` copy, and the target after
+        // `.f` comes out as `E` where it should be `D → E`, so the leftover
+        // `d` is this port's arithmetic and not the user's mistake.
+        let taken_a_projection = st
+            .ip
+            .iter()
+            .any(|a| matches!(a.thing.thing, Pattern::ProjP(..)));
+        if taken_a_projection {
+            return Err(TCErr::NotImplemented(
+                "leftover patterns against a target computed by a previous \
+                 projection split: the target is only as good as the \
+                 signature's Projection, which monad::signature::copy_def does \
+                 not build correctly (issue #1413)",
             ));
         }
         return crate::rules::type_error(tc, TypeError::CannotEliminateWithPattern);
