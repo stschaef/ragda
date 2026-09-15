@@ -681,6 +681,108 @@ pub enum TypeError {
     NeedOptionIrrelevance,
 
     /* ---------------------------------------------------------------- */
+    /* Rules/LHS.hs: projection (copattern) patterns                     */
+    /* ---------------------------------------------------------------- */
+    //
+    // The five below replace `GenericError`s that `rules::lhs` was already
+    // raising with upstream's own message text.  Each upstream constructor
+    // has **exactly one** raise site in `src/full/Agda/`, all of them in
+    // `Rules/LHS.hs`, so the correspondence is one-to-one rather than a
+    // judgement call:
+    //
+    //   IllformedProjectionPatternAbstract  Rules/LHS.hs:206  (updateProblemEqs)
+    //   CannotEliminateWithPattern          Rules/LHS.hs:1104 (splitRest)
+    //   ComatchingDisabledForRecord         Rules/LHS.hs:1113 (splitRest)
+    //   WrongHidingInProjection             Rules/LHS.hs:1866 (tryProj)
+    //   CannotEliminateWithProjection       Rules/LHS.hs:1816 (wrongProj)
+    //
+    // `AmbiguousProjection` (`Rules/LHS.hs:1793`) is deliberately **not**
+    // here; see [`crate::rules::lhs::disambiguate_projection`] for why its
+    // raise site is not upstream's.
+    /// `CannotEliminateWithProjection (Maybe Blocker) (Arg Type) Bool QName`
+    /// (`Monad/Base.hs:5758`).
+    ///
+    /// `Rules/LHS.hs:1816`'s `wrongProj`, which `disambiguateProjection`
+    /// reaches two ways: the target is not a record type at all (`notRecord`),
+    /// or a candidate `d0` is not a projection of *this* record (`tryProj`).
+    /// The `QName` kept is upstream's fourth field: the candidate, or — for
+    /// `notRecord` — `List1.head ds`.
+    ///
+    /// The blocker, the type and the `isAmbiguous` flag are dropped for the
+    /// reason [`TypeError::ModuleArityMismatch`] gives: they are message
+    /// material and `agda-cli::typecheck::type_error_message` renders an empty
+    /// body.
+    ///
+    /// **Not every rejected candidate is this error.**  `try_proj` discards a
+    /// candidate for three further reasons that are port gaps rather than
+    /// user errors — no `Definition` in the signature, an empty `projLams`
+    /// telescope, and a `piApplyM` that does not apply — and those raise
+    /// [`TCErr::NotImplemented`] instead.  Same split, for the same reason, as
+    /// [`TypeError::ConstructorPatternInWrongDatatype`] above.
+    ///
+    /// `notRecord` is likewise narrower than "the head is not a `Def`": it is
+    /// named on a sort or a **visibly**-domained function type only.  A hidden
+    /// or instance domain is an implicit-argument insertion this port does not
+    /// do before splitting on a projection, and naming it rejected
+    /// `test/Succeed/Issue2288b`, which `agda` accepts.  See
+    /// [`crate::rules::lhs::disambiguate_projection`].
+    CannotEliminateWithProjection(QNameId),
+    /// `CannotEliminateWithPattern (Maybe Blocker) (NamedArg A.Pattern) Type`
+    /// (`Monad/Base.hs:5757`).
+    ///
+    /// `Rules/LHS.hs:1104`, `splitRest`'s `ifJust (A.isProjP p)`: the clause
+    /// has patterns left over after the telescope is exhausted, and the next
+    /// one is not a projection, so there is nothing left to eliminate with it.
+    /// Both the pattern and the target are dropped (message material only).
+    ///
+    /// The name was in `agda-cli`'s `NAMES` table with nothing in `TypeError`
+    /// spelled that way, so it vetted a constructor that could not be raised;
+    /// this variant is the missing half.  The spelling is upstream's
+    /// (`Errors/Names.hs:77`) and ten `test/Fail` goldens carry it, so the
+    /// entry was correct — only the producer was missing.
+    ///
+    /// Raised only when the clause has taken **no projection yet**, and only
+    /// off a path-typed target: after a projection the target is computed from
+    /// the signature's `Projection`, which `monad::signature::copy_def` builds
+    /// wrongly, and naming it rejected `test/Succeed/Issue2296b`, which `agda`
+    /// accepts.  See [`crate::rules::lhs::split_rest`].
+    CannotEliminateWithPattern,
+    /// `ComatchingDisabledForRecord QName` (`Monad/Base.hs:5867`).
+    ///
+    /// `Rules/LHS.hs:1113`: the target is a record type, the projection
+    /// resolved, but the record is inductive with `no-eta-equality` and no
+    /// `pattern` directive, so copattern matching on it is not allowed.
+    /// The `QName` is upstream's own field, the record's name.
+    ///
+    /// **Unreached, measured.**  A census over both corpora on this tip prints
+    /// this name zero times: its three goldens are blocked earlier
+    /// (`Issue1015a` and `Issue1015OnlyRecord` by `--sized-types`,
+    /// `Issue4560NoCopatternMatchingWithoutEta` by record patterns).  The
+    /// raise site is upstream's and the name is in `Errors/Names.hs`, but
+    /// nothing exercises it end to end yet.
+    ComatchingDisabledForRecord(QNameId),
+    /// `WrongHidingInProjection QName` (`Monad/Base.hs:5733`).
+    ///
+    /// `Rules/LHS.hs:1866`, `tryProj`'s `unless (caseMaybe h True $ sameHiding
+    /// $ projArgInfo proj)`: issue #2374, a *prefix* projection pattern can be
+    /// disambiguated by the hiding of its principal argument, and this one's
+    /// disagrees.  Postfix projections carry no hiding (issue #3289) and so
+    /// never reach it.
+    WrongHidingInProjection(QNameId),
+    /// `IllformedProjectionPatternAbstract A.Pattern` (`Monad/Base.hs:5755`).
+    ///
+    /// `Rules/LHS.hs:206`, `updateProblemEqs`' `update` on an `A.ProjP`: a
+    /// projection pattern in an *argument* position.  `update_problem_rest`
+    /// only ever moves non-projection patterns into the equations, so the one
+    /// way here is a projection nested inside a constructor pattern.  The
+    /// pattern is dropped; it is message material.
+    ///
+    /// **Unreached, measured**, for the same reason as
+    /// [`TypeError::ComatchingDisabledForRecord`]: its one golden,
+    /// `test/Fail/Issue3491`, is blocked earlier by record patterns.
+    IllformedProjectionPatternAbstract,
+
+    /* ---------------------------------------------------------------- */
     /* Rules/Term.hs                                                     */
     /* ---------------------------------------------------------------- */
     /// `InvalidDottedExpression` (`Monad/Base.hs:5720`).
