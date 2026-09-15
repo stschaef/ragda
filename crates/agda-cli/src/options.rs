@@ -1056,10 +1056,36 @@ pub const SPECS: &[Spec] = &[
     // | `Coverage.hs:1082` | a benign `UnsupportedIndexedMatch` warning (*not* in `errorWarnings`), and unreachable behind the row above |
     // | `Errors.hs:1701` | the wording of `UnusableAtModality`, which `rules::data` raises under its upstream name |
     //
+    // **The eight readers are not the whole obligation, and the inherited
+    // analysis stopped at them.**  `cubicalCompatibleFlag` (`Base.hs:1204`)
+    // sets three fields besides its own:
+    //
+    //     _optWithoutK      = setDefault True
+    //     _optFlatSplit     = setDefault False
+    //     _optErasedMatches = setDefault False
+    //
+    // `--without-K` is ported.  The other two are *restrictions the flag
+    // imposes that no `cubicalCompatibleOption` reader mentions*, and neither
+    // is read here:
+    //
+    //  * `optErasedMatches` is read at `Coverage.hs:1377`, in a guard that
+    //    also requires `not (usableQuantity t)` — an **erased** split
+    //    variable, which needs `--erasure`, which this table gates at `TC`.
+    //  * `optFlatSplit` is read at `Monad/Modality.hs:149`, and only for
+    //    cohesion `Flat`, which needs `--cohesion`/`--flat-split`; both are
+    //    `PRAGMA_PAIRS` members with no `PRAGMA_HONOURED` row, so writing
+    //    either is a refusal.
+    //
+    // So both are vacuous *here*, for reasons that live in this table rather
+    // than in the type checker — which means closing `--erasure` or
+    // `--flat-split` re-opens them, and closing either without reading this
+    // paragraph would be a wrong accept.
+    //
     // The three "not generated" rows are the ones worth reading twice, because
-    // *not generating* is only safe if nothing looks.  They fill exactly three
-    // signature fields — `conComp`, `dataTransp`, `dataTranspIx` — whose
-    // complete reader set upstream is `Primitive/Cubical.hs:574,671,700`
+    // *not generating* is only safe if nothing looks.  They fill **four**
+    // signature fields — `conComp`, `recComp`, `dataTransp`, `dataTranspIx`
+    // (the inherited note said three and omitted `recComp`) — whose
+    // complete reader set upstream is `Primitive/Cubical.hs:556,574,671,700`
     // (inside `primTransp`/`primHComp`/`primComp`, all of which
     // `reduce.rs`'s `kan_op_unimplemented` refuses),
     // `Coverage/Cubical.hs:69` (behind the `Coverage.hs:906` row above) and
@@ -1611,7 +1637,10 @@ const UNSAFE_HONOURED_NOT_A_PAIR: &[(&str, &str)] = &[(
      scripts/cubical-oracle.sh's cc/RejTranspIxPos (agda 42, ragda 42) and \
      cc/AccWithKPos (agda 0, ragda 0), one file with one flag changed, plus \
      cc/AccTranspIxPosOk for the direction an over-approximation would get \
-     wrong",
+     wrong. Beyond the eight readers, cubicalCompatibleFlag also sets \
+     optFlatSplit and optErasedMatches to default-False; neither is read here, \
+     and both are vacuous only because --erasure and --flat-split are \
+     themselves gated in this table. Closing either re-opens them",
 )];
 
 /// The pragma flags this build refuses **and can now say why**.
