@@ -2189,32 +2189,71 @@ fn ensure_no_named_where_in_refined_context(
     };
     let args = module_params_to_apply(tc, cur)?;
     // `isWeakening`: the arguments are `var (k-1), var (k-2), …` for some `k`,
-    // i.e. consecutive and descending by one, with empty spines.  Upstream
-    // starts from whatever the *first* argument is and requires the rest to
-    // count down from it.
-    let mut expect: Option<u32> = None;
-    for e in &args {
-        let Elim::Apply(_, v) = e else {
-            return refuse_refined_named_where(tc);
-        };
-        let Term::Var(i, _) = tc.st.terms.term(*v) else {
-            return refuse_refined_named_where(tc);
-        };
-        if !tc.st.terms.spine(*v).is_empty() {
-            return refuse_refined_named_where(tc);
-        }
-        match expect {
-            // `isWeakening (Var i [] : args) = isWk (i - 1) args`: the first
-            // argument fixes the run, whatever it is.
-            None => {}
-            Some(j) if i == j => {}
-            Some(_) => return refuse_refined_named_where(tc),
-        }
-        // `isWk (i - 1)`.  A `0` cannot be followed by anything, and
-        // `checked_sub` makes that a mismatch rather than a wrap.
-        expect = Some(i.wrapping_sub(1));
+    // i.e. consecutive and descending by one, with empty spines.  Summarise
+    // each argument as the de Bruijn index of the bare variable it is, or
+    // `None` for anything that is not one, and hand the decision to the pure
+    // [`is_weakening`] — which is the half that has a test.
+    //
+    // `Term::Var`'s second field is an opaque `Elims` handle, not a slice, so
+    // the emptiness of the spine has to be asked of the arena separately; the
+    // `_` in the pattern is not a claim that the spine was checked.
+    let idx: Vec<Option<u32>> = args
+        .iter()
+        .map(|e| match e {
+            Elim::Apply(_, v) => match tc.st.terms.term(*v) {
+                Term::Var(i, _) if tc.st.terms.spine(*v).is_empty() => Some(i),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    if !is_weakening(&idx) {
+        return refuse_refined_named_where(tc);
     }
     Ok(())
+}
+
+/// The decision half of upstream's `isWeakening`, over a summary of the
+/// arguments: `args[k]` is `Some(i)` when the k-th argument is a bare `Var i`
+/// with an empty spine, and `None` for anything else.
+///
+/// ```haskell
+/// isWeakening [] = True
+/// isWeakening (Var i [] : args) = isWk (i - 1) args
+///   where isWk i []                = True
+///         isWk i (Var j [] : args) = i == j && isWk (i - 1) args
+///         isWk _ _ = False
+/// isWeakening _ = False
+/// ```
+///
+/// Split out from [`ensure_no_named_where_in_refined_context`] for one reason:
+/// the guard it drives cannot currently be reached from Agda source at all.
+/// Refining a *module parameter* takes index unification, and this build's
+/// `rules::lhs` refuses that with "index unification needs Deletion (the K
+/// rule)" before `check_where` ever runs — `scripts/where-record-oracle`'s
+/// `AccWhereRefinedParam` is that over-rejection, pinned. So the only thing
+/// that can hold this logic to upstream's is the unit test below, and a
+/// predicate tangled up with arena lookups cannot have one.
+///
+/// Upstream's `i` is an `Int` and goes to `-1`, where `i == j` is false for
+/// every natural `j`; `checked_sub` says the same thing without relying on a
+/// `u32` wrap to land somewhere no real index reaches.
+fn is_weakening(args: &[Option<u32>]) -> bool {
+    // `None` before the first argument — `isWeakening (Var i [] : args)` takes
+    // whatever `i` is.  `Some(Some(j))` afterwards: `j` is the only index the
+    // next argument may carry.  `Some(None)` is upstream's `isWk (-1)`, a
+    // state from which the list may end but no argument is acceptable.
+    let mut expect: Option<Option<u32>> = None;
+    for a in args {
+        let Some(i) = *a else { return false };
+        match expect {
+            None => {}
+            Some(Some(j)) if i == j => {}
+            Some(_) => return false,
+        }
+        expect = Some(i.checked_sub(1));
+    }
+    true
 }
 
 fn refuse_refined_named_where<R>(tc: &mut Tc<'_>) -> TCM<R> {
@@ -3376,6 +3415,59 @@ pub fn is_unresumed_postponement(tc: &Tc<'_>, c: crate::monad::state::Constraint
 mod tests {
     use super::*;
     use crate::monad::state::TCState;
+
+    /// [`is_weakening`], the predicate behind Agda issue #2897's guard, against
+    /// upstream's `isWeakening` equation by equation.
+    ///
+    /// This test is not optional decoration: it is the *only* thing holding
+    /// that guard to upstream, because no Agda source in this build can reach
+    /// it (see [`is_weakening`]'s own note on `rules::lhs` refusing every
+    /// refinement of a module parameter). A guard that nothing exercises and
+    /// nothing tests is a guard that is wrong the day someone edits it.
+    ///
+    /// The rows that matter are the *accepting* ones: `is_weakening` returning
+    /// `true` is what lets a named where-module through, so a bug that makes it
+    /// too permissive is a wrong accept, and the descending-run rows below are
+    /// the ones that pin how permissive it is allowed to be.
+    #[test]
+    fn is_weakening_matches_upstreams_equations() {
+        // `isWeakening [] = True` — the unparameterised module.
+        assert!(is_weakening(&[]));
+
+        // `isWeakening (Var i [] : args) = isWk (i - 1) args`: the FIRST index
+        // is free, and the rest must count down from it by one.  Both of these
+        // are weakenings of a three-parameter module; neither starts at 2.
+        assert!(is_weakening(&[Some(2), Some(1), Some(0)]));
+        assert!(is_weakening(&[Some(7), Some(6), Some(5)]));
+        assert!(is_weakening(&[Some(0)]));
+        assert!(is_weakening(&[Some(9)]));
+
+        // A gap in the run is a refinement, not a weakening.
+        assert!(!is_weakening(&[Some(2), Some(0)]));
+        // Ascending is not a weakening either — upstream counts DOWN.
+        assert!(!is_weakening(&[Some(0), Some(1)]));
+        // A repeat: the same variable handed over twice is not a weakening.
+        assert!(!is_weakening(&[Some(1), Some(1)]));
+
+        // `isWk i [] = True`: a run may stop anywhere, including at 0 …
+        assert!(is_weakening(&[Some(1), Some(0)]));
+        // … but NOTHING may follow a 0.  This is the row that the previous
+        // `wrapping_sub` spelling got right only by accident: it left `expect`
+        // at `u32::MAX`, which no real de Bruijn index equals.  `checked_sub`
+        // makes the refusal the stated behaviour rather than a consequence of
+        // where a wrap happens to land.
+        assert!(!is_weakening(&[Some(1), Some(0), Some(0)]));
+        assert!(!is_weakening(&[Some(0), Some(u32::MAX)]));
+
+        // `isWeakening _ = False` / `isWk _ _ = False`: anything that is not a
+        // bare variable — a constructor application, a projection, a variable
+        // with a non-empty spine — refines the context.  This is the arm that
+        // `test/Fail/Issue2897` needs, where the clause's `refl` has left a
+        // module parameter equal to `0`.
+        assert!(!is_weakening(&[None]));
+        assert!(!is_weakening(&[Some(2), None, Some(0)]));
+        assert!(!is_weakening(&[Some(1), Some(0), None]));
+    }
 
     /// Parse, scope-check and run the *real* [`check_decls`] over a source
     /// text.

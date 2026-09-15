@@ -57,6 +57,25 @@
 #   * `RejRecErased` -- an erased record's expression in a non-erased setting.
 #     **This row caught a wrong accept that porting the `A.Rec` arm created**;
 #     the file's header has the post-mortem.
+#   * `RejWhereRefined` -- Agda issue #2897 itself: a NAMED where-module in a
+#     context the clause refined, written as a proof of `⊥`.  This is the shape
+#     `ensureNoNamedWhereInRefinedContext` exists to stop.  **It passes for
+#     free today** -- see the pair below -- and the file's header says so.
+#
+# # The one row that is expected NOT to say PASS
+#
+#   * `AccWhereRefinedParam` -- `agda=ok  ragda=no (86)  OVER-REJECT`.
+#     Refining a MODULE PARAMETER needs index unification, and this build's
+#     `rules::lhs` refuses it ("index unification needs Deletion (the K rule)")
+#     before `check_where` runs.  That is why `RejWhereRefined` above rejects
+#     for the wrong reason, and it is pinned here rather than left as folklore:
+#     the two rows are a pair, and the day this one turns PASS is the day
+#     `RejWhereRefined` starts testing the guard instead of the unifier.  If
+#     that day both flip -- this one to PASS and that one to WRONG-ACCEPT --
+#     the guard is broken.  The suite does not fail on an over-rejection.
+#
+#     Until then the guard is held by exactly one thing:
+#     `rules::decl::tests::is_weakening_matches_upstreams_equations`.
 #
 # # The accepting rows, and why each is not redundant
 #
