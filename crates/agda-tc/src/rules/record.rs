@@ -971,6 +971,31 @@ fn empty_function_data() -> FunctionData {
 /// insertion supply it, which is the same machinery every ordinary application
 /// uses.
 ///
+/// # The hidden half leaves a meta, and that was worth measuring
+///
+/// Hidden fields therefore take exactly the path the paragraph above says is
+/// too dangerous for visible ones: implicit insertion makes a meta, and if
+/// nothing solves it `check_solved` files a *warning*. So `record { … }` with
+/// an unconstrained hidden field is, on the face of it, the same wrong accept
+/// wearing a different hat — `agda` 2.9.0 answers it with
+/// `[UnsolvedMetaVariables]`, exit 42 (measured on a two-field record whose
+/// hidden `{A} : Bool` nothing determines).
+///
+/// It is not one today, and the reason is measured rather than argued. All
+/// **149** cases in `test/Fail` whose golden `.err` names
+/// `UnsolvedMetaVariables` are rejected by this build: 15 at exit 42 with the
+/// golden's own tag and 133 at exit 86, and **none at exit 0**. Something else
+/// — most often the termination checker's incompleteness refusal, which is
+/// what the hand-written probe above also hit — reaches the verdict first, and
+/// the open-meta count rides along in its message rather than deciding
+/// anything.
+///
+/// That is a load-bearing coincidence, not a guarantee, and it is written down
+/// here so that whoever makes `check_solved` reachable knows this is one of
+/// the places that was relying on it. The direction of the risk is a wrong
+/// *accept*, so if those other refusals lift before the meta story is settled,
+/// the hidden-field arm needs the same treatment the visible one already got.
+///
 /// Returns the given fields in the record's official order, named where the
 /// field is hidden, as `checkArguments_` wants them.
 fn insert_missing_fields<'e>(
