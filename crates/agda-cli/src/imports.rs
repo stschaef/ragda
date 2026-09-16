@@ -157,7 +157,17 @@ pub struct Imported {
     /// stops an importing file's `--type-in-type` leaking into an import that
     /// never asked for it.
     pub options: crate::pipeline::TcOptions,
-    /// `hashText` of this module's own source, exactly as read.
+    /// This module's staleness hash: `hashText` of its own source, exactly as
+    /// read, combined with [`crate::libraries::library_flags_digest`] of the
+    /// `flags:` its project `.agda-lib` contributed.
+    ///
+    /// The second half is not decoration.  `crate::iface::cone_is_current`
+    /// decides an interface is fresh by re-hashing each recorded cone module;
+    /// a module's own `{-# OPTIONS #-}` lives in its source and so is covered
+    /// by the first half, but its library's `flags:` lives in a file the cone
+    /// record never reads.  Without it, editing a *dependency* project's
+    /// `.agda-lib` left a stale interface looking fresh.  See
+    /// [`crate::libraries::library_flags_digest`].
     ///
     /// Recorded here rather than recomputed later because this is the only
     /// place that knows *which file* the name resolved to: re-deriving it
@@ -206,6 +216,20 @@ pub struct FileImports {
     /// Boxed because it is one allocation per run and the `Invocation` inside
     /// it is much bigger than the rest of this struct put together.
     certify: Option<Box<Certifying>>,
+    /// `stLibCache`: the `.agda-lib` files read so far, shared across every
+    /// module this resolver loads.
+    ///
+    /// One per resolver rather than one per module because
+    /// `getAgdaLibFilesWithoutTopLevelModuleName` is called **once per file**
+    /// in the cone (upstream calls it from `parseSource`, which runs per
+    /// file), and without the cache a 1192-module library would walk the
+    /// directory tree to its root 1192 times.  Upstream keeps the same cache
+    /// in the same shape, in `TCState`.
+    ///
+    /// It is keyed by directory, so two modules in one directory cost one
+    /// read; `find_project_config` also memoises each *ancestor* directory it
+    /// passes through, so the second module of a deep tree costs one lookup.
+    lib_cache: agda_driver::interaction::library::base::LibCache,
 }
 
 /// The importing module's side of the question "may this import be certified".
@@ -283,6 +307,7 @@ impl FileImports {
             failures: Vec::new(),
             imported: Vec::new(),
             certify: None,
+            lib_cache: agda_driver::interaction::library::base::LibCache::new(),
         }
     }
 
@@ -456,10 +481,39 @@ impl FileImports {
             return Err(MODULE_NAME_UNEXPECTED.to_owned());
         }
 
+        // `parseSource` → `getAgdaLibFiles f parsedModName`: the project
+        // `.agda-lib` governing **this imported module**, which need not be
+        // the one governing the file on the command line.  Measured against
+        // `agda` 2.9.0: with library `dep` carrying `flags: --safe` and
+        // library `user` (which `depend:`s on it) carrying none, `dep`'s own
+        // module is checked under `--safe` and `user`'s is not, in one run.
+        // So this is per-module and not per-invocation.
+        //
+        // Read here, where `self` is `&mut`, rather than inside `front_end`,
+        // which takes `&self` because the scope check borrows it.
+        let lib_pragmas = match crate::libraries::library_options(
+            // A locator-only resolver refuses every module it loads, so
+            // reading a library for one could not change an answer; skipping
+            // it keeps `crate::iface::cone_is_current` off the file system.
+            self.certify.as_deref().is_some_and(|c| c.inv.agda.use_libs),
+            &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            path,
+            &mut self.lib_cache,
+        ) {
+            Ok(p) => p,
+            // Upstream this is `LibraryError`, which aborts the whole run.
+            // Here it revokes this module's certificate, which still rejects
+            // the importer (exit 86, not exit 0) without claiming an error
+            // rendering this port does not have.
+            Err(why) => {
+                return Err(format!("its project library could not be read: {why}"));
+            }
+        };
+
         // `setOptionsFromSourcePragmas`, and the rest of what `certifiable`
         // asks of a file.  Run **before** the scope check, because the scope
         // check branches on the options it produces.
-        let mut front = self.front_end(path, &m);
+        let mut front = self.front_end(path, &lib_pragmas, &m);
 
         // `hashRawTopLevelModuleName`: a module's identity is a pure function
         // of its dotted name, not of when this run happened to reach it.
@@ -581,7 +635,10 @@ impl FileImports {
         self.imported.push(Imported {
             name: x.to_string(),
             decls: info.decls,
-            source_hash: agda_utils::hash::hash_text(&text),
+            source_hash: agda_utils::hash::combine_word(
+                agda_utils::hash::hash_text(&text),
+                crate::libraries::library_flags_digest(&lib_pragmas),
+            ),
             refusal: front.refusal,
             options: front.options,
         });
@@ -664,7 +721,12 @@ impl FileImports {
     ///    is the test that catches a `{-# REWRITE #-}` inside an import, which
     ///    `concrete_to_abstract::scope_check_pragma` otherwise drops in
     ///    silence.
-    fn front_end(&self, path: &Path, m: &agda_syntax::concrete::Module) -> FrontEnd {
+    fn front_end(
+        &self,
+        path: &Path,
+        library: &[agda_driver::interaction::library::base::OptionsPragma],
+        m: &agda_syntax::concrete::Module,
+    ) -> FrontEnd {
         let Some(ctx) = self.certify.as_deref() else {
             return FrontEnd::refused(
                 "this resolver was built as a locator only, so nothing read \
@@ -672,7 +734,7 @@ impl FileImports {
                     .to_owned(),
             );
         };
-        let fo = match crate::pragma::read(&ctx.inv, m) {
+        let fo = match crate::pragma::read(&ctx.inv, library, m) {
             Ok(fo) => fo,
             // A pragma `agda` itself rejects.  Upstream this is exit 42 for
             // the whole run; here it is a refusal, which still rejects the
@@ -749,7 +811,12 @@ impl FileImports {
     /// `{-# OPTIONS #-}`, and without `typecheck` there is no certificate to
     /// revoke.  Either way every import is refused, which is the same answer
     /// this build gave before any of this existed.
-    fn front_end(&self, _path: &Path, _m: &agda_syntax::concrete::Module) -> FrontEnd {
+    fn front_end(
+        &self,
+        _path: &Path,
+        _library: &[agda_driver::interaction::library::base::OptionsPragma],
+        _m: &agda_syntax::concrete::Module,
+    ) -> FrontEnd {
         FrontEnd::refused(
             "this build has no pragma-options/typecheck feature, so nothing \
              could read the imported module's OPTIONS pragma"

@@ -560,3 +560,48 @@ fn an_upstream_agdai_is_not_mistaken_for_ours() {
     assert_eq!(code, 0);
     assert!(!loaded(&lines), "an upstream interface was read: {lines:?}");
 }
+
+/// A **dependency project's** `.agda-lib` `flags:` is part of what a file was
+/// checked against, and no file the cone record hashes contains it.
+///
+/// The window this closes: `Iface` lives in project `main` and imports `Dep`,
+/// which lives in project `dep`.  Editing `dep/dep.agda-lib` changes the
+/// options `Dep` is checked under and touches no `.agda` file at all, so
+/// neither the option fingerprint (which is `Iface`'s own options) nor the
+/// cone's source hashes could notice it.  `crate::imports::Imported`'s
+/// staleness hash folds in `crate::libraries::library_flags_digest`, which is
+/// what this test pins; before it, the third run below said `loaded`.
+#[test]
+fn a_dependency_librarys_flags_change_invalidates_the_interface() {
+    let s = Scratch::new("deplibflags");
+    std::fs::create_dir_all(s.dir.join("main/src")).unwrap();
+    std::fs::create_dir_all(s.dir.join("dep/src")).unwrap();
+    s.write("main/main.agda-lib", "name: main\ninclude: src\n");
+    s.write("dep/dep.agda-lib", "name: dep\ninclude: src\n");
+    s.write(
+        "dep/src/Dep.agda",
+        "module Dep where\n\ndata Bool : Set where\n  true  : Bool\n  false : Bool\n",
+    );
+    s.write("main/src/Iface.agda", "module Iface where\n\nopen import Dep\n");
+
+    let args = ["-i", "main/src", "-i", "dep/src", "main/src/Iface.agda"];
+    let (code, lines) = s.run(&args);
+    assert_eq!(code, 0, "the fixture must certify: {lines:?}");
+    assert!(wrote(&lines), "nothing was written: {lines:?}");
+
+    let (_, lines) = s.run(&args);
+    assert!(loaded(&lines), "the warm run did not load: {lines:?}");
+
+    // No `.agda` file is touched.  Only the dependency's library changes.
+    s.write("dep/dep.agda-lib", "name: dep\ninclude: src\nflags: --safe\n");
+    let (_, lines) = s.run(&args);
+    assert!(
+        !loaded(&lines),
+        "a dependency library's flags: changed and the interface was still \
+         believed: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|l| l.contains("Dep has changed")),
+        "{lines:?}"
+    );
+}

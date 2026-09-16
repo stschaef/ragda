@@ -27,8 +27,12 @@
 //!    the `OPTIONS` section records — the invariant `serialise::prefix` states
 //!    and, until this line existed, nothing enforced;
 //! 7. every module in the recorded cone still resolves, **by name, on the
-//!    include path in force now**, to a file whose text hashes to the recorded
-//!    hash;
+//!    include path in force now**, to a file whose text — *together with the
+//!    `flags:` of the `.agda-lib` governing it* — hashes to the recorded
+//!    hash.  The library half is there because a cone module's own
+//!    `{-# OPTIONS #-}` is inside the text and its library's `flags:` is not,
+//!    so without it an edit to a *dependency* project's `.agda-lib` left this
+//!    interface looking fresh;
 //! 8. every module the writing run looked for and did *not* find still fails
 //!    to resolve — see [`Provenance::unresolved`];
 //! 9. every section body hashes to what the header's checksum table says;
@@ -313,7 +317,9 @@ pub fn path_for(source: &Path) -> PathBuf {
 /* -------------------------------------------------------------------------- */
 
 /// `iImportedModules` as this build records it: the whole resolved cone, in
-/// resolution order, with each module's own source hash.
+/// resolution order, with each module's staleness hash — its source text and
+/// the `flags:` its project library contributed.  See
+/// [`crate::imports::Imported::source_hash`].
 #[must_use]
 pub fn cone_of(imported: &[crate::imports::Imported]) -> Vec<(String, Hash)> {
     imported
@@ -339,6 +345,13 @@ fn cone_is_current(
     unresolved: &[String],
 ) -> Result<(), String> {
     let resolver = crate::imports::FileImports::new(&inv.agda.include_paths, input, module_name);
+    // The other half of `crate::imports::Imported::source_hash`: a cone
+    // module's project `.agda-lib` is not a file this loop reads, so its
+    // `flags:` has to be hashed in explicitly or an edit to it leaves this
+    // interface looking fresh.  Computed with the *same* function the cone
+    // record was built with, which is what makes the two agree.
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut lib_cache = agda_driver::interaction::library::base::LibCache::new();
     for (name, want) in recorded {
         let Some(p) = resolver.locate_dotted(name) else {
             return Err(format!("{name} is no longer on the include path"));
@@ -349,7 +362,13 @@ fn cone_is_current(
         let Some(text) = agda_utils::utf8::decode_text(&bytes) else {
             return Err(format!("{name} ({}) is not UTF-8", p.display()));
         };
-        if hash_text(&text) != *want {
+        let flags = crate::libraries::library_flags_digest_of(
+            inv.agda.use_libs,
+            &cwd,
+            &p,
+            &mut lib_cache,
+        );
+        if agda_utils::hash::combine_word(hash_text(&text), flags) != *want {
             return Err(format!("{name} has changed"));
         }
     }

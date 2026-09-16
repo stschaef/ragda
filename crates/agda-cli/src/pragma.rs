@@ -62,8 +62,18 @@ pub struct FileOptions {
     /// [`crate::options::PragmaOptions::warning_words`] to append to the
     /// command line's.
     pub warning_words: Vec<String>,
-    /// How many `OPTIONS` pragmas were read.  Zero means the file said
-    /// nothing and nothing here applies.
+    /// How many pragmas were read: the library's `flags:` fields plus the
+    /// file's own `OPTIONS` pragmas.  Zero means neither said anything and
+    /// nothing here applies beyond what the command line already carried.
+    ///
+    /// A library's `flags:` counts, and has to: it is the reader
+    /// (`crate::pipeline::file_options`) that decides whether to fold this
+    /// record back into the `Invocation`, and a library that set `--safe`
+    /// with no pragma in the file is exactly the case that must not be
+    /// skipped.  An **empty** `flags:` field contributes nothing —
+    /// `crate::libraries::library_options` drops it — so
+    /// `test/interaction/Issue5250/Issue5250.agda-lib`, which is literally
+    /// `flags:` with no words, still leaves this at zero.
     pub count: usize,
     /// **The whole record**, after the command line and then the file's
     /// pragmas, as `checkPragmaOptions` left it.
@@ -102,16 +112,44 @@ pub struct FileOptions {
     pub dropped: Vec<String>,
 }
 
-/// Read every top-level `{-# OPTIONS #-}` pragma of a parsed module.
+/// `setOptionsFromSourcePragmas`: the library's `flags:` and then the
+/// module's own top-level `{-# OPTIONS #-}`, both on top of the command line.
 ///
-/// `Module::pragmas` is `moduleHeaderPragmas`: the pragmas before the
-/// top-level module declaration, which is the only place Agda honours
-/// `OPTIONS`.
+/// ```haskell
+/// srcDefaultPragmas src = map _libPragmas (srcProjectLibs src)
+/// srcFilePragmas    src = [ OptionsPragma opts r | C.OptionsPragma r opts <- cpragmas ]
+///
+/// setOptionsFromSourcePragmas checkOpts src = do
+///   mapM_ setOpts (srcDefaultPragmas src)
+///   mapM_ setOpts (srcFilePragmas    src)
+/// ```
+///
+/// **That is the whole of the precedence order**, and it is three layers, not
+/// two: the command line first (it is `optPragmaOptions`, the record both
+/// halves are applied *on top of*), then `library`, then the file's own
+/// pragmas.  Each layer can only be overridden by a later one, so a library's
+/// `flags: --safe` is in force for the file's own pragma — which is what makes
+/// `{-# OPTIONS --type-in-type #-}` under such a library a `SafeFlagPragma`
+/// error (step 3 below), measured against `agda` 2.9.0.
+///
+/// `library` is `srcDefaultPragmas`, i.e. `crate::libraries::library_options`
+/// for **this** file; `Module::pragmas` is `moduleHeaderPragmas`, the pragmas
+/// before the top-level module declaration, which is the only place Agda
+/// honours `OPTIONS`.
 ///
 /// Returns `Err` for a pragma Agda itself rejects — an unrecognised option, a
 /// removed one, or one `checkPragmaOptions` refuses — which is a real
-/// `error: [OptionError]` and exit 42, not a gap in the port.
-pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
+/// `error: [OptionError]` and exit 42, not a gap in the port.  A library's
+/// `flags:` goes through exactly the same test, and the range in the
+/// diagnostic is then the `.agda-lib` file's, not the source file's:
+/// `flags: --nonsense-flag` gives
+/// `p.agda-lib:1.1: error: [OptionError] Unrecognized option: --nonsense-flag`,
+/// which is `agda`'s own rendering of the same case.
+pub fn read(
+    inv: &Invocation,
+    library: &[agda_driver::interaction::library::base::OptionsPragma],
+    m: &Module,
+) -> Result<FileOptions, Diagnostic> {
     use agda_driver::interaction::options::with_default::WithDefault;
     use agda_driver::interaction::options::{
         parse_pragma_options, unsafe_pragma_options, CommandLineOptions,
@@ -154,10 +192,22 @@ pub fn read(inv: &Invocation, m: &Module) -> Result<FileOptions, Diagnostic> {
         inv.agda.pragma_options.warn_to_error || base.pragma_options.warning_mode.warn_to_error;
     out.pragma_options = base.pragma_options.clone();
 
-    for p in m.pragmas.iter() {
-        let Pragma::OptionsPragma(range, words) = p else {
-            continue;
-        };
+    // `mapM_ setOpts (srcDefaultPragmas src)` and then
+    // `mapM_ setOpts (srcFilePragmas src)`, in one loop because
+    // `setOptionsFromPragma` is the same function for both and every step
+    // below — legality, `checkPragmaOptions`, `warnSafeFlagPragma`,
+    // `unhonoured` — has to apply to a library's `flags:` exactly as it
+    // applies to a file's own `OPTIONS`.  Chained rather than concatenated so
+    // that no `Vec` of borrowed words is built for the common case of no
+    // library at all.
+    let from_library = library
+        .iter()
+        .map(|p| (&p.strings[..], &p.range));
+    let from_file = m.pragmas.iter().filter_map(|p| match p {
+        Pragma::OptionsPragma(range, words) => Some((&words[..], range)),
+        _ => None,
+    });
+    for (words, range) in from_library.chain(from_file) {
         out.count += 1;
 
         // 1. Does the option exist, and has it been removed?  This crate's

@@ -1,0 +1,3 @@
+name: strict
+include: src
+flags: --safe

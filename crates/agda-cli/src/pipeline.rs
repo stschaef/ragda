@@ -399,8 +399,46 @@ pub fn run(inv: &Invocation) -> Outcome {
         };
     }
 
-    // ---- the file's own options -------------------------------------------
+    // ---- the library's flags, and then the file's own options -------------
     //
+    // `parseSource` → `getAgdaLibFiles f parsedModName` → `srcProjectLibs`:
+    // the project `.agda-lib` governing **this file**, read here because
+    // upstream reads it here — after the parse, so that a file that does not
+    // parse never produces a library error.  Its `flags:` is
+    // `srcDefaultPragmas`, which `setOptionsFromSourcePragmas` applies
+    // *before* the file's own `{-# OPTIONS #-}`; `crate::pragma::read` is
+    // where the two meet.
+    //
+    // The cache is this file's alone.  The cone gets its own inside
+    // `crate::imports::FileImports`, because each module there reads the
+    // library governing *its* directory, which need not be this one.
+    let mut lib_cache = agda_driver::interaction::library::base::LibCache::new();
+    let lib_pragmas = {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        match crate::libraries::library_options(
+            inv.agda.use_libs,
+            &cwd,
+            abs.as_path(),
+            &mut lib_cache,
+        ) {
+            Ok(p) => p,
+            // `libToTCM` raises `LibraryError`, a `TypeError` this port has
+            // no rendering for; `crate::libraries::set_library_paths` reports
+            // the same class of failure the same way.
+            Err(why) => return Outcome::unsupported(Stage::Read, why),
+        }
+    };
+    if let Some(p) = lib_pragmas.first() {
+        crate::trace(
+            inv,
+            &format!(
+                "the project library sets `flags: {}`, applied before this \
+                 file's own OPTIONS (getLibraryOptions)",
+                p.strings.join(" ")
+            ),
+        );
+    }
+
     // `parseSource` → `setPragmaOptions`: `{-# OPTIONS ... #-}` is read here,
     // *after* the parse (it takes a parser to find it) and *before* anything
     // that could be affected by it.  See `crate::pragma` for why this had to
@@ -413,7 +451,7 @@ pub fn run(inv: &Invocation) -> Outcome {
     // `checkOptionsCompatible`: this file's own record, which nothing else
     // keeps past this point.
     let cmdline: &Invocation = inv;
-    let (inv, tc_options, importer_options) = match file_options(inv, &module) {
+    let (inv, tc_options, importer_options) = match file_options(inv, &lib_pragmas, &module) {
         Ok(i) => i,
         Err(o) => return o,
     };
@@ -1006,13 +1044,19 @@ fn typecheck(
     match *c {}
 }
 
-/// Apply the file's own `{-# OPTIONS #-}` pragmas to the invocation.
+/// Apply the project library's `flags:` and then the file's own
+/// `{-# OPTIONS #-}` pragmas to the invocation.
+///
+/// `library` is `srcDefaultPragmas` for this file (see
+/// [`crate::libraries::library_options`]); it is applied first, exactly as
+/// `setOptionsFromSourcePragmas` applies it.
 ///
 /// Returns the invocation the rest of the pipeline should use, or the outcome
 /// the pragma itself forces.  See [`crate::pragma`].
 #[cfg(all(feature = "parser", feature = "pragma-options"))]
 fn file_options(
     inv: &Invocation,
+    library: &[agda_driver::interaction::library::base::OptionsPragma],
     m: &ParsedModule,
 ) -> Result<(Invocation, TcOptions, ImporterOptions), Outcome> {
     // Agda ignores an `OPTIONS` pragma that is not before the top-level
@@ -1030,7 +1074,7 @@ fn file_options(
         );
     }
 
-    let opts = match crate::pragma::read(inv, m) {
+    let opts = match crate::pragma::read(inv, library, m) {
         Ok(o) => o,
         Err(d) => return Err(Outcome::failed(d)),
     };
@@ -1085,6 +1129,7 @@ fn importer_options(_o: &crate::pragma::FileOptions) -> ImporterOptions {}
 #[cfg(not(all(feature = "parser", feature = "pragma-options")))]
 fn file_options(
     inv: &Invocation,
+    _library: &[agda_driver::interaction::library::base::OptionsPragma],
     _m: &ParsedModule,
 ) -> Result<(Invocation, TcOptions, ImporterOptions), Outcome> {
     Ok((inv.clone(), TcOptions::default(), Default::default()))
