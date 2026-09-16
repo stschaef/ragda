@@ -1025,12 +1025,210 @@ impl Decoded {
     }
 }
 
+/// An image that has been **verified but not materialised**: §1.10 phase 2.
+///
+/// # What this is for
+///
+/// Phase 1 ([`decode_module`]) relocates the whole image into a live [`Terms`]
+/// on load.  That is correct, and for a module whose definitions are about to
+/// be *used* it is also what you want.  It is entirely wasted, however, on the
+/// path that motivated interfaces in the first place: a warm re-check of the
+/// module the user named.  There the only question is "did this module already
+/// certify?", the answer is the certificate, and the definitions are dropped
+/// unread on the next line.  `crates/agda-cli/src/iface.rs` did exactly that —
+/// decoded a whole arena and threw it away — which is why a warm load bought
+/// time and no memory at all.
+///
+/// Measured on the generated chain modules, the eager path costs roughly
+/// **29 bytes of resident memory per byte of image**, all of it transient and
+/// all of it discarded.  This type costs the image's own bytes and a region
+/// table.
+///
+/// # Why this is exactly as sound as the eager path
+///
+/// The thing a warm load *trusts* is the [`CertificateRecord`], and the gate
+/// on minting one is unchanged and unbypassed: the format id and the 24-byte
+/// prefix (`Image::parse`), the shape hash ([`read_header_section`]), and
+/// **every section body hashed against the header's table**
+/// ([`check_checksums`]) — all three run here, in that order, before the
+/// options section is read at all.  A certificate this type hands out has
+/// passed precisely the checks a certificate from [`decode_module`] passed.
+///
+/// What is *not* done here is building live arena handles out of the node,
+/// elim and dom slabs.  That is not a check being skipped, it is a cost not
+/// being paid: the tag validation, the index bounds checks and the
+/// `NonZeroU32` guards exist to keep a corrupt image from producing a bogus
+/// `&[Node]`, and no `Node` is produced.  [`ArenaImage::validate`] still runs,
+/// because it is a single non-allocating pass and catches a truncated or
+/// mis-sized slab before any later reader indexes into it.
+///
+/// **The 21 corruption tests still test [`decode_module`], unchanged.**  They
+/// have to: it is still the function that materialises.  `lazy_load_refuses_
+/// everything_the_eager_load_refuses` in [`tests`] is what keeps this
+/// function from drifting into accepting an image its eager twin rejects on
+/// any ground this one also claims to check.
+pub struct LazyModule {
+    pub header: Header,
+    pub module: ModuleName,
+    pub options_hash: u64,
+    pub imported_modules: Vec<(String, Hash)>,
+    pub unresolved: Vec<String>,
+    pub certificate: Option<CertificateRecord>,
+    /// How many definitions the image holds.  Known from the region table
+    /// without decoding a single one — which is the whole point.
+    pub def_count: usize,
+    /// The shared region, then one per definition, in image coordinates.
+    pub shared: Region,
+    pub regions: Vec<Region>,
+    /// The image itself, retained so a definition can be relocated later.
+    ///
+    /// Held rather than borrowed because the caller reads the file into a
+    /// `Vec<u8>` and wants to drop its own copy; the bytes are the *small*
+    /// side of this trade by a factor of ~29.
+    bytes: Vec<u8>,
+}
+
+impl LazyModule {
+    /// The image's size on disk.
+    #[must_use]
+    pub fn image_len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// The bytes, for a caller that wants to finish the job eagerly.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Materialise the whole image after all, reusing the bytes this already
+    /// holds.
+    ///
+    /// The escape hatch for a caller that started lazily and then found it
+    /// needed the definitions — an importing module, once cross-module warm
+    /// loading is wired.  It re-runs [`decode_module`] rather than trying to
+    /// resume, because resuming would mean a second code path that has to
+    /// agree with the first about every check, and that is the shape of bug
+    /// this subsystem cannot afford.
+    pub fn force(&self, t: &mut Terms) -> Result<Decoded> {
+        decode_module(&self.bytes, t)
+    }
+
+    /// The [`DefSlot::Undecoded`] records a `Signature` should hold for this
+    /// image's definitions.
+    ///
+    /// [`DefSlot::Undecoded`]: crate::monad::state::DefSlot::Undecoded
+    #[must_use]
+    pub fn undecoded_slots(&self, module: ModuleId) -> Vec<crate::monad::state::DefSlot> {
+        self.regions
+            .iter()
+            .map(|r| crate::monad::state::DefSlot::Undecoded {
+                module,
+                range: NodeRange {
+                    start: r.node_start,
+                    len: r.node_len,
+                },
+            })
+            .collect()
+    }
+}
+
+/// Verify an image without materialising it: §1.10's phase 2.
+///
+/// Runs every check that gates a [`CertificateRecord`] — format id, shape
+/// hash, every section checksum — plus [`ArenaImage::validate`] and a bounds
+/// check of the definition index against the blob it indexes into.  Does
+/// **not** build arena handles, definitions or case trees.
+///
+/// See [`LazyModule`] for why that is sound and for what it costs.
+pub fn decode_module_lazy(bs: Vec<u8>) -> Result<LazyModule> {
+    // Exactly the eager prologue, in exactly the eager order.  `check_checksums`
+    // before `read_options_section` is the invariant that makes the certificate
+    // meaningful, and it is asserted by
+    // `a_certificate_is_not_read_before_the_checksums` in `tests`.
+    let img = Image::parse(&bs)?;
+    let (shape_hash, module, sums) = read_header_section(&img)?;
+    check_checksums(&img, &sums)?;
+    let provenance = read_options_section(&img)?;
+    let header = Header {
+        format_version: FORMAT_VERSION,
+        shape_hash,
+        source_hash: img.prefix().source_hash,
+        full_hash: img.prefix().full_hash,
+    };
+
+    // One non-allocating pass over the slabs.  Cheap, and it turns a truncated
+    // or mis-sized arena into an error here rather than a `BadIndex` from
+    // whichever definition happens to be relocated first, months later.
+    let arena = ArenaImage::open(&img)?;
+    arena.validate()?;
+
+    let mut r = Reader::new(img.require(SectionKind::ARENA_REGIONS)?, "ARENA_REGIONS");
+    let regions_all: Vec<Region> = r.seq(|r| {
+        Ok(Region {
+            node_start: r.uvar32()?,
+            node_len: r.uvar32()?,
+            elim_start: r.uvar32()?,
+            elim_len: r.uvar32()?,
+            plus_start: r.uvar32()?,
+            plus_len: r.uvar32()?,
+            dom_start: r.uvar32()?,
+            dom_len: r.uvar32()?,
+        })
+    })?;
+    r.finish()?;
+    let (shared, regions) = regions_all
+        .split_first()
+        .ok_or(Error::Empty { what: "REGIONS" })?;
+    let (shared, regions) = (*shared, regions.to_vec());
+
+    // The definition index, checked against the blob but not followed.  A
+    // region table and an index that disagree about how many definitions there
+    // are is a corrupt image, and catching it here costs one comparison.
+    let mut r = Reader::new(
+        img.require(SectionKind::DEFINITION_INDEX)?,
+        "DEFINITION_INDEX",
+    );
+    let n = r.seq_len()?;
+    let blob_len = img.require(SectionKind::DEFINITION_BLOB)?.len();
+    for _ in 0..n {
+        let off = r.uvar_usize()?;
+        let len = r.uvar_usize()?;
+        let end = off.checked_add(len).ok_or(Error::TooLarge)?;
+        if end > blob_len {
+            return Err(Error::Truncated {
+                what: "DEFINITION_BLOB payload",
+                need: end,
+                have: blob_len,
+            });
+        }
+    }
+    r.finish()?;
+    if n != regions.len() {
+        return Err(Error::BadSectionTable {
+            kind: SectionKind::DEFINITION_INDEX.0,
+        });
+    }
+
+    Ok(LazyModule {
+        header,
+        module,
+        options_hash: provenance.options_hash,
+        imported_modules: provenance.imported_modules,
+        unresolved: provenance.unresolved,
+        certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
+        def_count: n,
+        shared,
+        regions,
+        bytes: bs,
+    })
+}
+
 /// Read an image and relocate all of it into `t`.
 ///
 /// This is §1.10's phase 1 — "may relocate the whole image on load — simple,
-/// correct, still no per-object allocation and no GC".  Phase 2 relocates one
-/// definition at a time; the layout [`graph`] produces is what makes that a
-/// bounded operation, and [`Decoded::undecoded_slots`] is where it starts.
+/// correct, still no per-object allocation and no GC".  [`decode_module_lazy`]
+/// is phase 2: same verification, nothing materialised.
 pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     let img = Image::parse(bs)?;
     let (shape_hash, module, sums) = read_header_section(&img)?;

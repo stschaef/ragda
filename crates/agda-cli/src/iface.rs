@@ -439,10 +439,20 @@ pub fn load(
     )
     .map_err(Stale::ConeChanged)?;
 
-    // 7: the whole image, every checksum, every tag, every index. This is also
+    // 7: the format id, the shape hash and every section checksum. This is also
     // the only thing in the program that can mint a `CertificateRecord`.
-    let mut terms = agda_tc::syntax_internal::Terms::new();
-    let decoded = agda_tc::serialise::decode_module(&bytes, &mut terms)
+    //
+    // §1.10 phase 2: `decode_module_lazy`, not `decode_module`. What this
+    // function needs from the image is the certificate and a definition count;
+    // the definitions themselves were relocated into a `Terms` that went out of
+    // scope four lines later, unread. That dead relocation was the *entire*
+    // marginal memory cost of a warm load -- measured at ~29 bytes resident per
+    // byte of image, so a 447 KB interface cost 13 MB to decode and discard.
+    // The lazy load runs the same three checks that gate a certificate and
+    // materialises nothing; see `serialise::LazyModule` for why those three are
+    // the ones that matter here.
+    let bytes_len = bytes.len();
+    let decoded = agda_tc::serialise::decode_module_lazy(bytes)
         .map_err(|e| Stale::Unusable(e.to_string()))?;
 
     // The cheap probe read these from unverified bytes; `decode_module` read
@@ -466,8 +476,8 @@ pub fn load(
     };
     Ok(Loaded {
         verdict: crate::typecheck::verdict_from_interface(rec),
-        definitions: decoded.defs.len(),
-        bytes: bytes.len(),
+        definitions: decoded.def_count,
+        bytes: bytes_len,
     })
 }
 

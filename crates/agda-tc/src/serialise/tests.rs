@@ -2675,3 +2675,277 @@ fn a_tree_deeper_than_the_limit_is_refused_before_anything_has_to_drop_it() {
     let mut t = Terms::new();
     assert!(decode_module(&bs, &mut t).is_ok());
 }
+
+/* -------------------------------------------------------------------------- */
+/* §1.10 phase 2: the lazy load                                               */
+/* -------------------------------------------------------------------------- */
+
+/// The lazy load agrees with the eager one about what a valid image *says*.
+///
+/// The cheap half of the contract: on an image both accept, every field the
+/// warm path reads has to match, or `iface::load`'s re-assertion against the
+/// probe would be comparing against the wrong thing.
+#[test]
+fn a_lazy_load_reads_the_same_facts_as_an_eager_one() {
+    let bs = a_corruptible_image();
+    let mut t = Terms::new();
+    let eager = decode_module(&bs, &mut t).expect("the fixture decodes eagerly");
+    let lazy = decode_module_lazy(bs.clone()).expect("the fixture decodes lazily");
+
+    assert_eq!(lazy.header, eager.header, "header");
+    assert_eq!(lazy.module, eager.module, "module name");
+    assert_eq!(lazy.options_hash, eager.options_hash, "option fingerprint");
+    assert_eq!(
+        lazy.imported_modules, eager.imported_modules,
+        "the recorded cone"
+    );
+    assert_eq!(lazy.unresolved, eager.unresolved, "the unresolved list");
+    assert_eq!(
+        lazy.certificate.is_some(),
+        eager.certificate.is_some(),
+        "whether there is a certificate"
+    );
+    assert_eq!(
+        lazy.certificate.as_ref().map(CertificateRecord::rows),
+        eager.certificate.as_ref().map(CertificateRecord::rows),
+        "the certificate rows: a warm run prints these"
+    );
+    // The count the lazy path reports comes from the region table rather than
+    // from a decoded vector.  If those two ever disagree the `-v1` line is a
+    // lie, and worse, the phase-2 slot vector would be the wrong length.
+    assert_eq!(
+        lazy.def_count,
+        eager.defs.len(),
+        "definition count: region table vs decoded vector"
+    );
+    assert_eq!(lazy.shared, eager.shared, "the shared region");
+    assert_eq!(lazy.regions, eager.regions, "the per-definition regions");
+    assert_eq!(lazy.image_len(), bs.len(), "the retained image length");
+}
+
+/// **The soundness property.**  A lazily minted certificate has passed every
+/// check an eagerly minted one passed.
+///
+/// The worry the lazy path raises is precisely this: it materialises nothing,
+/// so it runs fewer checks, so does it hand out a `CertificateRecord` on a file
+/// [`decode_module`] would have refused?  For the checks that gate a
+/// certificate -- the magic and format id, the shape hash, and **every section
+/// checksum** -- it must not, and this is the sweep that says so.
+///
+/// The method is `reseal`'s: mutate a byte, recompute the checksum table so the
+/// mutation actually reaches the decoder, and run both loads.  Without the
+/// reseal this would be a test of `fnv1a` twice over.
+///
+/// Note what is deliberately *not* asserted: that the two agree on every
+/// refusal.  They must not.  A bad node tag is an error for the eager load and
+/// a non-event for the lazy one, because the lazy one builds no node -- that is
+/// the entire point of phase 2, and demanding agreement there would be
+/// demanding that phase 2 do the work it exists to avoid.
+#[test]
+fn a_lazy_certificate_passed_every_gate_an_eager_one_passed() {
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let bodies: Vec<(SectionKind, usize)> = img
+        .directory()
+        .iter()
+        .filter(|e| e.kind != SectionKind::HEADER)
+        .map(|e| (e.kind, e.len as usize))
+        .collect();
+    assert!(bodies.len() > 5, "an image with almost no sections");
+
+    let mut lazy_ok = 0usize;
+    let mut lazy_refused = 0usize;
+    let mut both_refused = 0usize;
+    for (kind, len) in bodies {
+        for i in 0..len {
+            let b = reseal(&bs, |k, body| {
+                if k == kind {
+                    body[i] ^= 0xff;
+                }
+            });
+            let mut t = Terms::new();
+            let eager = decode_module(&b, &mut t);
+            // No panic, on any mutation of any section: same bar the eager
+            // sweep holds itself to.
+            let lazy = decode_module_lazy(b.clone());
+            match (&eager, &lazy) {
+                (Err(e), Ok(_)) => {
+                    // The lazy load accepted something the eager load refused.
+                    // Sound exactly when the refusal was not one of the gates a
+                    // certificate rests on.
+                    assert!(
+                        !matches!(
+                            e,
+                            Error::BadMagic
+                                | Error::VersionMismatch { .. }
+                                | Error::ShapeMismatch { .. }
+                                | Error::Checksum { .. }
+                                | Error::BadSectionTable { .. }
+                        ),
+                        "a lazy load minted a certificate past a gate the eager \
+                         load refused at: {e:?} (section {}, byte {i})",
+                        kind.name()
+                    );
+                    lazy_ok += 1;
+                }
+                (Err(_), Err(_)) => {
+                    both_refused += 1;
+                    lazy_refused += 1;
+                }
+                (Ok(_), Err(_)) => {
+                    // Allowed in principle -- the lazy path checks the region
+                    // table against the definition index, which the eager path
+                    // reaches by a different route -- and worth counting.
+                    lazy_refused += 1;
+                }
+                (Ok(_), Ok(_)) => lazy_ok += 1,
+            }
+        }
+    }
+    // Both arms reachable, or the sweep is vacuous in the same way the eager
+    // one would be.
+    assert!(
+        lazy_refused > 0,
+        "the lazy load refused nothing: its validation is vacuous"
+    );
+    assert!(
+        both_refused > 0,
+        "no mutation was refused by both: the shared prologue is not under test"
+    );
+    assert!(
+        lazy_ok + lazy_refused > 100,
+        "the sweep covered only {} mutations",
+        lazy_ok + lazy_refused
+    );
+}
+
+/// A corrupt *section body* is refused by the lazy load, not merely by the
+/// eager one.
+///
+/// This is the previous test's property stated positively and without the
+/// reseal, because here the point is that the checksum machinery runs at all.
+#[test]
+fn the_lazy_load_checks_every_section_checksum() {
+    let bs = a_corruptible_image();
+    let img = section::Image::parse(&bs).unwrap();
+    let kinds: Vec<SectionKind> = img
+        .directory()
+        .iter()
+        .map(|e| e.kind)
+        .filter(|k| *k != SectionKind::HEADER)
+        .collect();
+    assert!(!kinds.is_empty());
+
+    let mut checked = 0;
+    for k in kinds {
+        // Mutate a body *without* resealing: the checksum table still describes
+        // the old bytes, so this is exactly the bit-rot case.
+        let (off, len) = {
+            let img = section::Image::parse(&bs).unwrap();
+            let e = img.directory().iter().find(|e| e.kind == k).unwrap();
+            (e.offset as usize, e.len as usize)
+        };
+        if len == 0 {
+            continue;
+        }
+        let mut b = bs.clone();
+        b[off] ^= 0xff;
+        // `LazyModule` holds an image and is deliberately not `Debug`, so this
+        // is a `match` rather than an `unwrap_err`.
+        match decode_module_lazy(b) {
+            Ok(_) => panic!("a corrupt {} body was accepted by the lazy load", k.name()),
+            Err(err) => assert!(
+                matches!(err, Error::Checksum { .. }),
+                "{} corrupted, but the error was {err:?} rather than a checksum \
+                 failure -- the checksum pass is not running first",
+                k.name()
+            ),
+        }
+        checked += 1;
+    }
+    assert!(checked > 3, "only {checked} sections were exercised");
+}
+
+/// The lazy load refuses a file that is not one of ours at all.
+#[test]
+fn the_lazy_load_refuses_a_file_that_is_not_an_interface() {
+    // The refusal comes from the 24-byte prefix, which carries the format id:
+    // `Container(WrongFormat { .. })`.  That is the *first* gate, before the
+    // shape hash and before any checksum, and it is the one that stops an
+    // upstream `.agdai` -- or a JPEG -- from being read as one of ours.
+    match decode_module_lazy(b"not an interface, not even close".to_vec()) {
+        Ok(_) => panic!("arbitrary bytes were accepted as an interface"),
+        Err(err) => assert!(
+            matches!(
+                err,
+                Error::BadMagic
+                    | Error::Truncated { .. }
+                    | Error::Container(base::Error::WrongFormat { .. })
+            ),
+            "expected a format-id, magic or truncation failure, got {err:?}"
+        ),
+    }
+    // And the empty file, which is what a half-written cache entry looks like.
+    assert!(
+        decode_module_lazy(Vec::new()).is_err(),
+        "the empty file was accepted"
+    );
+}
+
+/// `force` reaches the same definitions the eager path would have.
+///
+/// The escape hatch has to actually work, or a caller that starts lazily and
+/// discovers it needs the definitions is stuck.
+#[test]
+fn a_lazy_load_can_still_be_forced() {
+    let bs = a_corruptible_image();
+    let lazy = decode_module_lazy(bs.clone()).expect("the fixture decodes lazily");
+    let mut t1 = Terms::new();
+    let forced = lazy.force(&mut t1).expect("forcing works");
+    let mut t2 = Terms::new();
+    let eager = decode_module(&bs, &mut t2).expect("the fixture decodes eagerly");
+    assert_eq!(forced.defs.len(), eager.defs.len());
+    assert_eq!(forced.regions, eager.regions);
+    assert_eq!(forced.defs.len(), lazy.def_count);
+}
+
+/// The lazy load's slot vector is the shape a `Signature` wants.
+///
+/// [`LazyModule::undecoded_slots`] is the thing cross-module warm loading will
+/// call, and it has to agree with the eager path's version of the same list --
+/// otherwise the two routes into a signature disagree about where a definition
+/// lives in the image.
+#[test]
+fn the_lazy_slot_vector_matches_the_eager_one() {
+    use crate::monad::base::ModuleId;
+    use crate::monad::state::DefSlot;
+
+    let bs = a_corruptible_image();
+    let mut t = Terms::new();
+    let eager = decode_module(&bs, &mut t).expect("the fixture decodes eagerly");
+    let lazy = decode_module_lazy(bs).expect("the fixture decodes lazily");
+
+    let m = ModuleId(0);
+    let a = eager.undecoded_slots(m);
+    let b = lazy.undecoded_slots(m);
+    assert_eq!(a.len(), b.len(), "slot count");
+    assert!(!a.is_empty(), "the fixture has no definitions to slot");
+    for (x, y) in a.iter().zip(b.iter()) {
+        match (x, y) {
+            (
+                DefSlot::Undecoded {
+                    module: m1,
+                    range: r1,
+                },
+                DefSlot::Undecoded {
+                    module: m2,
+                    range: r2,
+                },
+            ) => {
+                assert_eq!(m1, m2);
+                assert_eq!(r1, r2, "the node range differs between the two routes");
+            }
+            _ => panic!("undecoded_slots produced a decoded slot"),
+        }
+    }
+}
