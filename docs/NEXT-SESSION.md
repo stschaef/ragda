@@ -12,38 +12,74 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2735 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## RESUME HERE — state at 2026-09-16, tip `a4698bc`
+## RESUME HERE — state at 2026-09-16, tip after the eta-record merge
 
 ```
-  Agda  scope  1088 / 4375   (24.9%)
-  Mikan-scoped 1052 / 3605   (29.2%)  -- DERIVED, see below.  The old 1072 /
-                             4017 came from a message-keyed out-of-scope set
-                             that missed every case Mikan parse-errors on;
-                             regenerated 2026-09-16, 427 cases added.
-                             The 26.7 -> 29.2 rise is ENTIRELY denominator:
-                             not one case started passing.
-  Succeed       303 / 2002
-  Fail          780 / 1850   (872 rejected, 92 with the wrong error)
-  interaction    14 /  523   <-- 89% of it never gets past Cmd_load;
-                             see scripts/interaction-protocol-census.sh
-  workspace tests            2737 passing, 0 failing
-  oracle suites              23 in scripts/*-oracle.sh
-  exit-0 on Fail             2 of 1849 -- Issue2723 and Issue4723.
-                             THE INVARIANT IS NOT "exactly 1".  test/Fail has
-                             exactly THREE goldens whose content is
-                             AGDA_UNEXPECTED_SUCCESS -- Issue2723, Issue4723
-                             and Issue5929 -- and real agda 2.9.0 exits 0 on
-                             all three (measured 2026-09-16 against the
-                             reference binary).  Upstream itself records them
-                             as cases that unexpectedly succeed.  So:
-                               exit-0 must be a SUBSET of
-                               {Issue2723, Issue4723, Issue5929}
-                             Anything outside that set is a wrong accept and
-                             must be chased immediately.  Going 1 -> 2 was
-                             PROGRESS, not a regression.  We still exit 86 on
-                             Issue5929, which is the safe direction; reaching
-                             3 would be full parity on this row.
+  Agda  scope  1159 / 4375   (26.5%)   was 1067 at the start of the day
+  Mikan-scoped 1123 / 3605   (31.2%)   -- DERIVED; see docs/scope/README.md
+  Succeed       350 / 2002
+  Fail          795 / 1850   (890 rejected, 95 with the wrong error)
+  interaction    14 /  523   <-- 89% never gets past Cmd_load; see
+                             scripts/interaction-protocol-census.sh
+  workspace tests            2755 passing, 0 failing
+  oracle suites              25 in scripts/*-oracle.sh
 ```
+
+### The `Fail` exit-0 invariant is a SUBSET, not a count
+
+`test/Fail` has exactly **three** goldens whose content is
+`AGDA_UNEXPECTED_SUCCESS` — `Issue2723`, `Issue4723`, `Issue5929` — and real
+`agda` 2.9.0 exits 0 on **all three** (measured 2026-09-16 against the reference
+binary). Upstream records them as cases that unexpectedly succeed. So:
+
+> exit-0 on `Fail` must be a **subset of** `{Issue2723, Issue4723, Issue5929}`.
+
+Anything outside that set is a wrong accept — chase it immediately, after every
+step, not at the end. It currently stands at **2**; we still exit 86 on
+`Issue5929`, which is the safe direction, and reaching 3 would be full parity on
+this row. **Do not state this as a number in a brief** — doing so told agents
+that 1 → 2 was a regression when it was progress, and pointed one at "fixing"
+`Issue2723`, which would trade Agda parity for a point.
+
+### Two shared resources that are NOT per-worktree
+
+Both bit multiple agents today, and both through a **name collision on a generic
+name**:
+
+1. **The `git stash` stack is shared across every worktree.** One agent popped
+   another's work into its own tree. To build a baseline: commit on your own
+   branch, `git checkout <sha> -- crates/`, build with a separate
+   `CARGO_TARGET_DIR`, then `git checkout HEAD -- crates/`. Never stash.
+2. **The scratchpad directory is shared.** An agent overwrote
+   `ragda-before2` while another's `score.sh` was running against that path,
+   mixing two binaries into one score. **Prefix every file with your worktree
+   id.**
+
+### What is blocked on what — measured, not guessed
+
+`Agda.Builtin` now loads: `Bool`, `List`, `Unit`, `Maybe`, `Equality`.
+Still blocked, each with its single reason:
+
+| module | blocker |
+|---|---|
+| `Char` `String` `Float` `Word` `Reflection` | **all five**: `TypeChecking/Primitive.hs`'s `primitiveFunctions` — *not* the builtin table |
+| `Nat` | termination + coverage on `_+_` |
+| `IO` | `{-# POLARITY #-}` |
+| `Sigma`, `Int` | unported builtin rows (deliberately refused; a test names the list) |
+| `From{Nat,Neg,String}` | module application at a record's instance module |
+
+`~/cubical` is **not** blocked on `rewrite`, on `COMPILE` pragmas, or on
+`--lossy-unification` — all three measured and refuted today. Seven sampled files
+die in the scope checker behind `Cubical/Core/Primitives.agda`'s `splitPartial`.
+
+### Known holes with no reader (the signature defect class, 21 found)
+
+- `TCState::warnings` has **no reader that reaches stdout** — `typecheck.rs`
+  takes the count into `_warnings_before` and drops it. So the scorecard's
+  "by warning name 16/28" cannot improve and five `.warn` goldens cannot pass
+  until a renderer exists.
+- `PrimitiveData::inv` has no writer anywhere.
+- `Clause::where_module` is written `None` by every real producer.
 
 ### The `ExtractCalls Term: MetaV` gate fell, and the interaction row did not move
 
