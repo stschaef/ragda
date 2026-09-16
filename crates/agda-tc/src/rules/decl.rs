@@ -2534,7 +2534,12 @@ fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<
 /// * `A.RecordModuleInstance` (`module M = R {{...}}`) — it needs the
 ///   `instFinal` rewrite of the record's telescope *and* instance search to
 ///   find the record value, and instance search is not ported.  Guessing the
-///   instance argument would be a wrong accept.
+///   instance argument would be a wrong accept.  This arm is reachable from
+///   source: `concrete_to_abstract::check_module_macro_` used to collapse the
+///   concrete form into a `SectionApp` with no arguments, which left the
+///   refusal here unreachable and an unsaturated application running in its
+///   place; it now builds `A.RecordModuleInstance m1` as
+///   `checkModuleApplication` does (`ConcreteToAbstract.hs:260`).
 /// * ~~A **record module** whose section this port stores short.~~  It stores
 ///   it at upstream's length now (`rules::record::record_module_telescope`),
 ///   so a record module applies like any other; [`refuse_short_record_section`]

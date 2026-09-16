@@ -1868,14 +1868,15 @@ data Nat : Set where
     }
 
     /* ---- the two guards ------------------------------------------------- */
-
-    fn refusal(src: &str) -> &'static str {
-        let (_, r) = check(src);
-        match r {
-            Err(TCErr::NotImplemented(s)) => s,
-            other => panic!("expected NotImplemented, got {other:?}"),
-        }
-    }
+    //
+    // There is no `fn refusal(src) -> &'static str` helper here any more.  It
+    // read the string out of a `TCErr::NotImplemented` and panicked on
+    // anything else, and it was written when *both* guards in this section
+    // refused every recursive function.  `rules::decl::check_termination` now
+    // runs for real, so all three tests below assert a `TypeError` or an
+    // acceptance and none of them can go through a `NotImplemented` reader.
+    // It was left behind as dead code; a helper that asserts the old verdict
+    // is worse than no helper.
 
     /// `loop x = loop x` is rejected **as a termination error**, not refused
     /// as unimplemented.

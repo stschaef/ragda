@@ -323,7 +323,7 @@ impl FileImports {
 
     /// The file a dotted module name would live in, if any root has it.
     ///
-    /// The name-based half of [`find`](Self::find), split out for
+    /// The name-based entry point to [`locate_all`](Self::locate_all), for
     /// `crate::iface`: deciding whether a cached interface is still current
     /// means re-resolving every module in the recorded cone **by name**, on
     /// the include path in force *now*.  Resolving by the recorded *path*
@@ -338,11 +338,14 @@ impl FileImports {
         self.locate_parts(&parts)
     }
 
-    /// The file `x` would live in, if any root has it.
-    fn find(&self, x: &CQName) -> Option<PathBuf> {
-        let parts: Vec<String> = x.qname_parts().iter().map(ToString::to_string).collect();
-        self.locate_parts(&parts)
-    }
+    // There is no `fn find(&self, x: &CQName)`.  There was, and only the two
+    // assertions in `a_module_name_becomes_a_path` still called it, so the
+    // release build saw a dead method: the real import path resolves through
+    // [`locate_all`](Self::locate_all) (at `import_scope`), which keeps every
+    // candidate so that `AmbiguousTopLevelModuleName` can be raised, and
+    // `crate::iface` goes through [`locate_dotted`](Self::locate_dotted).  A
+    // third spelling that silently takes the first match is exactly what that
+    // ambiguity fix removed, so it is gone rather than kept for the tests.
 
     fn locate_parts(&self, parts: &[String]) -> Option<PathBuf> {
         self.locate_all(parts).into_iter().next()
@@ -1046,8 +1049,8 @@ mod tests {
         std::fs::create_dir_all(&nested).expect("mkdir");
         std::fs::write(nested.join("C.agda"), "module A.B.C where\n").expect("write");
         let r = FileImports::new(std::slice::from_ref(&dir), &dir.join("Main.agda"), &qname(&["Main"]));
-        assert_eq!(r.find(&qname(&["A", "B", "C"])), Some(nested.join("C.agda")));
-        assert_eq!(r.find(&qname(&["A", "B", "D"])), None);
+        assert_eq!(r.locate_dotted("A.B.C"), Some(nested.join("C.agda")));
+        assert_eq!(r.locate_dotted("A.B.D"), None);
     }
 
     /// The end-to-end property: a name defined in an imported module resolves
