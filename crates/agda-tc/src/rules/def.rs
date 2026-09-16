@@ -2418,4 +2418,137 @@ data Nat : Set where
             other => panic!("expected WithClausePatternMismatch, got {other:?}"),
         }
     }
+
+    /* ---- extended lambdas ------------------------------------------------ */
+
+    /// The generated definition, found by the name the scope checker made for
+    /// it.
+    ///
+    /// `extendedLambdaName` is `".extendedlambda"`, and
+    /// `ScopeM::fresh_concrete_name` appends a counter, so the match is on the
+    /// prefix.  By `def_id`, for the reason [`defn_of`] gives: the placeholder
+    /// [`check_extended_lambda`] registers and the real definition
+    /// [`check_fun_def_s`] lands are two slots under one name.
+    fn ext_lam_defn(st: &TCState) -> Option<Defn> {
+        let q = st
+            .definitions()
+            .map(|d| d.name)
+            .find(|&q| st.terms.qname(q).name.to_string().starts_with(".extendedlambda"))?;
+        st.def_id(q)
+            .and_then(|d| st.definition(d))
+            .map(|d| d.the_def.clone())
+    }
+
+    /// **The deliverable.**  An extended lambda's generated definition reaches
+    /// the signature with its clauses *and* with a case tree — which is to say
+    /// the coverage check ran and said `Covered`, because
+    /// `compile_definition` is what produces both.
+    #[test]
+    fn an_extended_lambda_lands_as_a_checked_definition() {
+        let (st, r) = check(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf = \\ {{ zero -> zero ; (suc n) -> n }}\n"
+        ));
+        assert!(r.is_ok(), "the fixture should check: {r:?}");
+        match ext_lam_defn(&st) {
+            Some(Defn::Function(g)) => {
+                assert_eq!(g.clauses.len(), 2, "both clauses should have landed");
+                assert!(
+                    g.compiled.is_some(),
+                    "no case tree means `compile_definition` never ran, and \
+                     that is where the coverage check lives"
+                );
+                assert_eq!(
+                    g.terminates,
+                    Some(true),
+                    "the generated definition must have joined the enclosing \
+                     mutual block, or `check_termination` never saw it"
+                );
+            }
+            other => panic!("expected the generated Function, got {other:?}"),
+        }
+    }
+
+    /// The lambda-lifting: an extended lambda under a binder quantifies over
+    /// the enclosing clause's pattern variables, so every generated clause
+    /// carries them as leading variable patterns.
+    ///
+    /// `f k = λ { zero → k ; suc n → n }` lifts to `.extendedlambda k zero = k`
+    /// and `.extendedlambda k (suc n) = n`: **two** patterns per clause, not
+    /// one.  This is the structural half of `scripts/do-let-oracle`'s
+    /// `AccExtLamShadowedName`, whose asserted *value* is the behavioural half.
+    #[test]
+    fn an_extended_lambda_lambda_lifts_its_context() {
+        let (st, r) = check(&format!(
+            "module M where{NAT}\n\
+             f : Nat -> Nat -> Nat\n\
+             f k = \\ {{ zero -> k ; (suc n) -> n }}\n"
+        ));
+        assert!(r.is_ok(), "the fixture should check: {r:?}");
+        let Some(Defn::Function(g)) = ext_lam_defn(&st) else {
+            panic!("expected the generated Function")
+        };
+        for c in g.clauses.iter() {
+            assert_eq!(
+                c.named_pats.len(),
+                2,
+                "the enclosing `k` must be a leading variable pattern"
+            );
+        }
+    }
+
+    /// **The coverage must-fail.**  A generated definition owes coverage like
+    /// any other, and the verdict is upstream's own tag, exit 42 — not the
+    /// exit 86 that "we did not check this" would be.
+    #[test]
+    fn a_partial_extended_lambda_is_a_coverage_issue() {
+        let (_, r) = check(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf = \\ {{ zero -> zero }}\n"
+        ));
+        match r {
+            Err(TCErr::TypeError(d))
+                if matches!(d.kind, crate::monad::base::TypeError::CoverageIssue(_)) => {}
+            other => panic!("expected CoverageIssue, got {other:?}"),
+        }
+    }
+
+    /// **The termination must-fail.**  The generated definition joins the
+    /// *enclosing* mutual block, so `loop = λ { n → loop n }` is the cycle
+    /// `loop → .extendedlambda → loop` with no descent.  Registering the
+    /// definition in a block of its own — which is what `add_definition` does
+    /// with no enclosing block — would make this an acceptance, and `loop zero`
+    /// would then inhabit `Bot`.
+    #[test]
+    fn a_non_terminating_extended_lambda_is_a_termination_issue() {
+        let (_, r) = check(&format!(
+            "module M where{NAT}\ndata Bot : Set where\n\
+             loop : Nat -> Bot\nloop = \\ {{ n -> loop n }}\n"
+        ));
+        match r {
+            Err(TCErr::TypeError(d)) => assert!(
+                matches!(d.kind, crate::monad::base::TypeError::TerminationIssue(_)),
+                "expected TerminationIssue, got {:?}",
+                d.kind
+            ),
+            other => panic!("expected a TerminationIssue, got {other:?}"),
+        }
+    }
+
+    /// A refused extended lambda leaves no usable definition behind — in
+    /// particular not the `Defn::Function` placeholder that
+    /// [`check_extended_lambda`] registers before it checks the clauses.
+    #[test]
+    fn a_refused_extended_lambda_lands_nothing_usable() {
+        let (st, r) = check(&format!(
+            "module M where{NAT}\nf : Nat -> Nat\nf = \\ {{ zero -> zero }}\n"
+        ));
+        assert!(r.is_err());
+        match ext_lam_defn(&st) {
+            None => {}
+            Some(Defn::Function(g)) => assert!(
+                g.clauses.is_empty() && g.compiled.is_none(),
+                "a refused extended lambda must not leave a usable definition"
+            ),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
 }

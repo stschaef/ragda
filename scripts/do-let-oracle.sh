@@ -91,32 +91,54 @@
 #     generated definition recurses on itself with no descent, and inhabits
 #     `Empty` if it is not checked.
 #   * `AccExtLam`, `AccExtLamShadowedName` -- the accepting halves.  The
-#     second one's value (9, not 0) says the generated definition's telescope
+#     second one's asserted value says the generated definition's telescope
 #     holds the enclosing clause's variable at the right index; both readings
-#     are `Nat`, so only the value tells them apart.
+#     are the same type, so only the value tells them apart.
+#   * `AccExtLamWhichClause` / `RejExtLamWhichClause` -- the discriminating
+#     pair for WHICH clause was selected.  `pick = λ { true → false ; false →
+#     true }`, and both clause bodies are `Bool`, so a wrong selection is
+#     still well-typed *inside the lambda* and no type error there catches it.
+#     `T true = Unit`, `T false = Empty` is what sees it: the `Acc` file
+#     asserts `T (pick false)` and the `Rej` file `T (pick true)`, so the pair
+#     pins clause 1 |-> false and clause 2 |-> true.  A port that always
+#     selected the second clause -- or reduced `pick` to its last clause's
+#     body, or generated one clause instead of two -- ACCEPTS the `Rej` half.
+#     `Bool`/`Unit`/`Empty` are declared in the files rather than imported:
+#     `Agda.Builtin.Unit`'s OPTIONS pragma asks for
+#     `--no-universe-polymorphism`, which this build records as unhonoured,
+#     and importing it rejects the file for a reason that has nothing to do
+#     with extended lambdas.
 #
 # # The rows that are expected NOT to say PASS today
 #
-# Every extended-lambda row and most pattern-`let` rows are `OVER-REJECT` in
-# this build, and the suite does not fail on an over-rejection -- it is the
-# sound direction.  They are here so that the day the refusal lifts, the
-# must-fails are already in place to catch a wrong accept rather than being
-# written afterwards by whoever lifted it.  Concretely:
+# Most pattern-`let` rows are `OVER-REJECT` in this build, and the suite does
+# not fail on an over-rejection -- it is the sound direction.
 #
-#   * `Acc*ExtLam*` -- `rules/term.rs`'s `A.Expr::ExtendedLam` arm is
-#     `NotImplemented`.  The SCOPE CHECKER already desugars an extended lambda
-#     into a generated private definition with the lambda's clauses (see
-#     `concrete_to_abstract::scope_check_extended_lam`); what is missing is
-#     the type checker checking that definition.  When it lands, it must route
-#     through `rules/decl.rs`'s `check_decls`, which raises rather than
-#     skipping -- `RejExtLamPartial` and `RejExtLamNonTerminating` are what
-#     say whether it did.
-#   * `AccLetPatRecord` and friends -- `rules/term.rs`'s
+#   * `AccLetPatRecord` and `AccLetFunArgs` -- `rules/term.rs`'s
 #     `a::LetBinding::LetPatBind` arm is `NotImplemented`.  The scope checker
 #     produces the binding; the type checker refuses it.
 #
-# Neither file is owned by the agent that wrote this suite, which is why the
-# gap is pinned here rather than closed.
+# # What lifted, and what the ExtLam rows now say
+#
+# Every `ExtLam` row says PASS as of `rules/def.rs`'s `check_extended_lambda`.
+# The `Acc` rows exit 0; the two must-fails exit 42 with the tags `agda` 2.9.0
+# itself gives -- `[CoverageIssue]` for `RejExtLamPartial` and
+# `[TerminationIssue]` for `RejExtLamNonTerminating` -- which is the evidence
+# that both post-passes genuinely RAN on the generated definition rather than
+# being skipped.  An exit 86 on either would have been a refusal, not a check.
+#
+# The route is upstream's `checkFunDef'` (this port's
+# `rules::def::check_fun_def_s`), NOT `rules/decl.rs`'s `check_decls` as an
+# earlier revision of this comment guessed.  `check_decls` reaches a `FunDef`
+# through `check_fun_def`, which reconstructs the type from the enclosing
+# MODULE's parameters via `instantiateDef`/`freeVarsToApply`; an extended
+# lambda's context is those parameters PLUS the enclosing clause's pattern
+# variables, so that route refuses every extended lambda under a binder --
+# which is most of them, `AccExtLamShadowedName` included.  What the comment
+# was reaching for holds either way: the coverage check runs from
+# `compileClauses` inside `check_fun_def_s`, and the termination check from
+# `mutualChecks` over the enclosing mutual block, which the generated
+# definition joins through `add_definition`'s `setMutualBlock`.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/do-let-oracle/cases"
