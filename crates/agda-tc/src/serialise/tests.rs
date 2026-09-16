@@ -1266,6 +1266,13 @@ fn every_defn_shape_round_trips() {
             inv: None,
             compiled: None,
             opaque: IsOpaque::TransparentDef,
+            // `true` rather than the default, deliberately: a decoder that
+            // hardcoded `covered: false` -- or dropped the byte -- would round
+            // trip a `false` here and this case would still pass. The
+            // *dangerous* direction is a decoder that hardcodes `true`, which
+            // the shape hash covers (`primitive=covered` in `SHAPE_STRING`),
+            // and the cheap direction is this.
+            covered: true,
         })),
     ];
 
