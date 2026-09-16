@@ -258,7 +258,7 @@ fn polarity_of(c: u8) -> Result<Polarity> {
     })
 }
 
-fn occurrence_code(o: Occurrence) -> u8 {
+pub(super) fn occurrence_code(o: Occurrence) -> u8 {
     match o {
         Occurrence::Mixed => 0,
         Occurrence::JustNeg => 1,
@@ -269,7 +269,7 @@ fn occurrence_code(o: Occurrence) -> u8 {
     }
 }
 
-fn occurrence_of(c: u8) -> Result<Occurrence> {
+pub(super) fn occurrence_of(c: u8) -> Result<Occurrence> {
     Ok(match c {
         0 => Occurrence::Mixed,
         1 => Occurrence::JustNeg,

@@ -591,8 +591,20 @@ pub struct Graph {
 
 impl Graph {
     /// Lay out the image.  `roots[k]` is what definition `k` reaches directly.
-    pub fn build(t: &Terms, roots: &[Vec<Ref>]) -> Result<Graph> {
+    ///
+    /// `shared_roots` is what the *module* reaches without going through any
+    /// one definition — today that is the `BUILTIN` bindings (see
+    /// [`super::builtins::roots`]).  They are visited with owner [`SHARED`],
+    /// which is not a shortcut: [`Ownership::claim`] treats `SHARED` like any
+    /// other owner except that it never demotes, so everything below such a
+    /// root lands in the shared region and nothing below it can later be
+    /// claimed privately by a definition.  That is exactly the property the
+    /// layout invariant needs, because [`Graph::regions`] stays one entry per
+    /// definition — `decode_module_lazy` refuses an image where it is not —
+    /// so a builtin-only node has nowhere else it could be emitted.
+    pub fn build(t: &Terms, roots: &[Vec<Ref>], shared_roots: &[Ref]) -> Result<Graph> {
         let mut own = Ownership::default();
+        own.visit(t, SHARED, shared_roots)?;
         for (k, rs) in roots.iter().enumerate() {
             own.visit(t, u32::try_from(k).map_err(|_| Error::TooLarge)?, rs)?;
         }

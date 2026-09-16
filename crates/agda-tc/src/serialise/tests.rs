@@ -173,13 +173,23 @@ fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
     }
 }
 
+/// The empty builtin table, for the fixtures that bind none.
+///
+/// Not a `Default::default()` at the call sites: the point of the argument
+/// being required is that `encode_module` must not be able to write an image
+/// that silently forgot `iBuiltin`, and a named empty table says the fixture
+/// meant it.
+fn no_builtins() -> crate::monad::builtin::BuiltinThings {
+    crate::monad::builtin::BuiltinThings::new()
+}
+
 fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
-    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
+    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds, &no_builtins()).expect("encode")
 }
 
 /// [`encode`] for the cases that must be refused.
 fn encode_err(t: &Terms, ds: &[&Definition]) -> Error {
-    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds)
+    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds, &no_builtins())
         .expect_err("this image must not be written")
 }
 
@@ -1054,7 +1064,7 @@ fn sharing_module() -> (F, Vec<Definition>) {
 fn a_node_two_definitions_reach_lands_in_the_shared_region() {
     let (fx, ds) = sharing_module();
     let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
-    let g = graph::Graph::build(&fx.t, &roots).unwrap();
+    let g = graph::Graph::build(&fx.t, &roots, &[]).unwrap();
     assert!(
         g.shared.node_len > 0,
         "nothing was shared, so this test proves nothing"
@@ -1072,7 +1082,7 @@ fn the_layout_supports_per_definition_relocation() {
     // `k` must need only the shared region and `k`'s own range.
     let (fx, ds) = sharing_module();
     let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
-    let g = graph::Graph::build(&fx.t, &roots).unwrap();
+    let g = graph::Graph::build(&fx.t, &roots, &[]).unwrap();
     g.check_layout().expect("layout invariant");
 
     // Spelled out again here rather than trusting `check_layout`, because
@@ -1102,7 +1112,7 @@ fn the_layout_supports_per_definition_relocation() {
 fn the_regions_tile_the_image_without_gaps_or_overlap() {
     let (fx, ds) = sharing_module();
     let roots: Vec<Vec<graph::Ref>> = ds.iter().map(|d| defs::roots(d, &()).unwrap()).collect();
-    let g = graph::Graph::build(&fx.t, &roots).unwrap();
+    let g = graph::Graph::build(&fx.t, &roots, &[]).unwrap();
     // Index 0 is the reserved sentinel, so the shared region starts at 1.
     let mut at = 1u32;
     for r in std::iter::once(&g.shared).chain(g.regions.iter()) {
@@ -1620,7 +1630,7 @@ fn a_compiled_case_tree_a_source_cannot_produce_is_refused_rather_than_dropped()
     fd.compiled = Some(crate::monad::state::CCId(0));
     d.the_def = Defn::Function(Box::new(fd));
     assert_eq!(
-        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d]),
+        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d], &no_builtins()),
         Err(Error::Unsupported {
             what: "funCompiled"
         })
@@ -1714,6 +1724,7 @@ fn a_compiled_case_tree_round_trips_with_its_branches_in_order() {
         &a_prefix(),
         &a_provenance(),
         &[&d],
+        &no_builtins(),
     )
     .expect("encode");
 
@@ -1763,6 +1774,7 @@ fn a_definition_whose_case_tree_is_installed_gets_a_live_cc_id() {
         &a_prefix(),
         &a_provenance(),
         &[&d],
+        &no_builtins(),
     )
     .unwrap();
 
@@ -1991,7 +2003,7 @@ fn a_name_with_a_mixfix_notation_is_refused() {
     let ty = fx.set_ty(0);
     let d = axiom(&mut fx.t, qid, ty);
     assert_eq!(
-        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d]),
+        super::encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &[&d], &no_builtins()),
         Err(Error::Unsupported {
             what: "mixfix notation on a serialised name"
         })
@@ -2474,6 +2486,10 @@ fn a_corruptible_image() -> Vec<u8> {
     d.the_def = Defn::Function(Box::new(fd));
     ds.push(d);
 
+    // Built before the encode call, not inside it: `a_builtin_table` allocates
+    // into the same arena `encode_module` borrows.
+    let bt = a_builtin_table(&mut fx, zero, suc);
+
     super::encode_module(
         &fx.t,
         &trees,
@@ -2481,8 +2497,59 @@ fn a_corruptible_image() -> Vec<u8> {
         &a_prefix(),
         &a_provenance(),
         &ds.iter().collect::<Vec<_>>(),
+        // **The corruption fixture binds builtins on purpose.**  Both sweeps
+        // below -- every prefix, and every bit of every byte -- are driven off
+        // this one image, so a section that is absent from it is a section
+        // neither sweep tests.  All three `Builtin` variants are here, so the
+        // sweeps reach the term index, the qname index, the arity, the
+        // occurrence codes and both tag bytes.
+        &bt,
     )
     .expect("the corruption fixture encodes")
+}
+
+/// A `BuiltinThings` exercising all three `Builtin` variants.
+///
+/// `zero`/`suc` are deliberately the pair `refresh_derived_registries` reads,
+/// so the install test can check that the derived cache was refreshed and not
+/// merely that the map gained two keys.
+fn a_builtin_table(fx: &mut F, zero: QNameId, suc: QNameId) -> crate::monad::builtin::BuiltinThings {
+    use crate::monad::builtin::{Builtin, BuiltinThings, PrimFun};
+    use agda_syntax::builtin::{BuiltinId, PrimitiveId, SomeBuiltin};
+
+    let zero_term = fx.def_term(zero, &[]);
+    let zero_term = fx.t.promote(zero_term);
+    let suc_term = fx.def_term(suc, &[]);
+    let suc_term = fx.t.promote(suc_term);
+    let rel = fx.q("Rel", 900);
+    let rel2 = fx.q("Rel2", 901);
+    let prim = fx.q("primIMax", 902);
+
+    let mut b = BuiltinThings::new();
+    b.insert_local(
+        SomeBuiltin::BuiltinName(BuiltinId::BuiltinZero),
+        Builtin::Builtin(zero_term),
+    );
+    b.insert_local(
+        SomeBuiltin::BuiltinName(BuiltinId::BuiltinSuc),
+        Builtin::Builtin(suc_term),
+    );
+    b.insert_local(
+        SomeBuiltin::PrimitiveName(PrimitiveId::PrimIMax),
+        Builtin::Prim(PrimFun {
+            name: prim,
+            arity: 2,
+            arg_occurrences: vec![
+                crate::positivity::occurrence::Occurrence::StrictPos,
+                crate::positivity::occurrence::Occurrence::Unused,
+            ],
+        }),
+    );
+    b.insert_local(
+        SomeBuiltin::BuiltinName(BuiltinId::BuiltinRewrite),
+        Builtin::BuiltinRewriteRelations([rel, rel2].into_iter().collect()),
+    );
+    b
 }
 
 #[test]
@@ -2724,7 +2791,7 @@ fn a_provenance_from_a_different_option_set_is_a_different_image() {
     let ds: Vec<&Definition> = ds.iter().collect();
     let mut p = a_provenance();
     p.options_hash = 0x1111_1111_1111_1111;
-    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds).unwrap();
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds, &no_builtins()).unwrap();
 
     let mut t = Terms::new();
     assert_eq!(
@@ -2759,12 +2826,12 @@ fn an_uncertified_image_decodes_and_carries_no_certificate() {
     let ds: Vec<&Definition> = ds.iter().collect();
     let mut p = a_provenance();
     p.certificate = None;
-    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds).unwrap();
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &p, &ds, &no_builtins()).unwrap();
     let mut t = Terms::new();
     assert!(decode_module(&bs, &mut t).unwrap().certificate.is_none());
 
     // ... and the certified image is genuinely distinguishable.
-    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &ds).unwrap();
+    let bs = encode_module(&fx.t, &(), &a_module(), &a_prefix(), &a_provenance(), &ds, &no_builtins()).unwrap();
     let mut t = Terms::new();
     let rows = decode_module(&bs, &mut t).unwrap().certificate.unwrap();
     assert_eq!(rows.rows(), a_provenance().certificate.unwrap().as_slice());
@@ -3253,6 +3320,7 @@ fn a_module_that_warns_about_nothing_carries_no_warnings_section() {
         &a_prefix(),
         &a_provenance_without_warnings(),
         &[&d],
+        &no_builtins(),
     )
     .unwrap();
 
@@ -3369,4 +3437,304 @@ fn a_warnings_section_is_not_read_before_its_checksum() {
             "lazy: {err:?}"
         ),
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* BUILTINS                                                                   */
+/* -------------------------------------------------------------------------- */
+//
+// `iBuiltin` is the section whose absence is a *wrong answer* rather than a
+// slow one: a warm-loaded `Agda.Builtin.Nat` whose `BUILTIN SUC` did not travel
+// does not reduce, and nothing in the image can be scanned to recover it,
+// because `i0` and `i1` are constructors.  See `super::builtins`.
+//
+// The two adversarial sweeps -- `truncation_at_every_offset_*` and
+// `every_single_byte_mutation_*` -- cover this section too, because
+// `a_corruptible_image` binds all three `Builtin` variants.  What is here is
+// what a generic sweep cannot assert: that the *values* survive, that the
+// install reaches the derived cache, and that each named refusal fires.
+
+/// The image a builtin test works on, plus the names it bound.
+struct BuiltinFixture {
+    bytes: Vec<u8>,
+    zero: QName,
+    suc: QName,
+}
+
+fn a_module_that_binds_builtins() -> BuiltinFixture {
+    let mut fx = f();
+    let q = fx.q("h", 10);
+    let ty = fx.set_ty(0);
+    let zero = fx.q("zero", 11);
+    let suc = fx.q("suc", 12);
+    let d = axiom(&mut fx.t, q, ty);
+    let bt = a_builtin_table(&mut fx, zero, suc);
+    let bytes = super::encode_module(
+        &fx.t,
+        &(),
+        &a_module(),
+        &a_prefix(),
+        &a_provenance(),
+        &[&d],
+        &bt,
+    )
+    .expect("encode");
+    BuiltinFixture {
+        bytes,
+        zero: fx.t.qname(zero).clone(),
+        suc: fx.t.qname(suc).clone(),
+    }
+}
+
+#[test]
+fn every_builtin_variant_round_trips() {
+    use crate::monad::builtin::Builtin;
+    use agda_syntax::builtin::{BuiltinId, PrimitiveId, SomeBuiltin};
+
+    let fx = a_module_that_binds_builtins();
+    let mut t2 = Terms::new();
+    let out = decode_module(&fx.bytes, &mut t2).expect("decode");
+    let by: std::collections::BTreeMap<_, _> = out.builtins.into_iter().collect();
+    assert_eq!(by.len(), 4, "every binding must come back");
+
+    // The two term bindings are `Def q []`, so what must survive is the *name*:
+    // it is what `get_builtin_name` reads and what `set_nat_constructors` is
+    // handed.  Comparing the `TermId` would prove nothing -- it indexes a
+    // different arena.
+    for (b, want) in [
+        (BuiltinId::BuiltinZero, &fx.zero),
+        (BuiltinId::BuiltinSuc, &fx.suc),
+    ] {
+        match by.get(&SomeBuiltin::BuiltinName(b)) {
+            Some(Builtin::Builtin(term)) => {
+                let got = crate::monad::builtin::get_prim_name(&t2, term.get())
+                    .expect("the binding is a `Def`, so it has a name");
+                assert_eq!(
+                    t2.qname(got).name.id,
+                    want.name.id,
+                    "{b:?} came back bound to a different name"
+                );
+            }
+            other => panic!("{b:?} came back as {other:?}"),
+        }
+    }
+
+    match by.get(&SomeBuiltin::PrimitiveName(PrimitiveId::PrimIMax)) {
+        Some(Builtin::Prim(pf)) => {
+            assert_eq!(pf.arity, 2);
+            assert_eq!(
+                pf.arg_occurrences,
+                vec![
+                    crate::positivity::occurrence::Occurrence::StrictPos,
+                    crate::positivity::occurrence::Occurrence::Unused,
+                ],
+                "the occurrence codes must survive"
+            );
+        }
+        other => panic!("primIMax came back as {other:?}"),
+    }
+
+    match by.get(&SomeBuiltin::BuiltinName(BuiltinId::BuiltinRewrite)) {
+        Some(Builtin::BuiltinRewriteRelations(qs)) => {
+            assert_eq!(qs.len(), 2, "both relation symbols must survive");
+        }
+        other => panic!("BUILTIN REWRITE came back as {other:?}"),
+    }
+}
+
+#[test]
+fn a_module_that_binds_no_builtin_carries_no_builtins_section() {
+    let mut fx = f();
+    let q = fx.q("w", 5);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+    let img = section::Image::parse(&bs).unwrap();
+    assert!(
+        img.section(SectionKind::BUILTINS).unwrap().is_none(),
+        "an empty builtin table must not cost a section -- it is the case for \
+         all but a handful of modules, and an empty `seq` is still a byte"
+    );
+    let mut t2 = Terms::new();
+    let out = decode_module(&bs, &mut t2).expect("decode");
+    assert!(out.builtins.is_empty());
+}
+
+#[test]
+fn installing_an_image_merges_its_builtins_and_refreshes_the_derived_cache() {
+    use agda_syntax::builtin::{BuiltinId, SomeBuiltin};
+
+    let fx = a_module_that_binds_builtins();
+    let mut st = crate::monad::state::TCState::new();
+    assert!(
+        st.reduce_cache_mut().nat_constructors().is_none(),
+        "the fixture must start with no nat constructors, or it proves nothing"
+    );
+
+    let decoded = decode_module(&fx.bytes, &mut st.terms).expect("decode");
+    decoded.install_into(&mut st).expect("install");
+
+    // The merge goes into the *imported* half, which is what
+    // `Interaction/Imports.hs` does: `get` sees it, `get_local` does not.
+    assert!(
+        st.builtins()
+            .get(SomeBuiltin::BuiltinName(BuiltinId::BuiltinSuc))
+            .is_some(),
+        "an installed image's builtins must be visible through `get`"
+    );
+    assert!(
+        st.builtins()
+            .get_local(SomeBuiltin::BuiltinName(BuiltinId::BuiltinSuc))
+            .is_none(),
+        "they are the importer's *imported* half, not its local one"
+    );
+
+    // And the derived cache -- which is the whole point.  A merge that left
+    // this stale would register `BUILTIN SUC` while `reduce` went on believing
+    // there was none: the failure this section exists to prevent, moved one
+    // step later.
+    assert!(
+        st.reduce_cache_mut().nat_constructors().is_some(),
+        "`refresh_derived_registries` must have run: the literal/constructor \
+         duality in `reduce` reads this cache, not the table"
+    );
+}
+
+#[test]
+fn a_tampered_builtins_body_is_a_checksum_error_not_a_wrong_binding() {
+    let fx = a_module_that_binds_builtins();
+    let img = section::Image::parse(&fx.bytes).unwrap();
+    let e = *img
+        .directory()
+        .iter()
+        .find(|e| e.kind == SectionKind::BUILTINS)
+        .expect("the fixture binds builtins");
+
+    for off in 0..e.len as usize {
+        let mut bad = fx.bytes.clone();
+        bad[e.offset as usize + off] ^= 0xff;
+        let mut t = Terms::new();
+        match decode_module(&bad, &mut t) {
+            Ok(_) => panic!("a corrupt BUILTINS body was accepted at +{off}"),
+            Err(err) => assert!(
+                matches!(err, Error::Checksum { kind, .. } if kind == SectionKind::BUILTINS.0),
+                "at +{off}: expected the checksum to catch it, got {err:?}"
+            ),
+        }
+        match decode_module_lazy(bad) {
+            Ok(_) => panic!("the lazy load accepted a corrupt BUILTINS body at +{off}"),
+            Err(err) => assert!(
+                matches!(err, Error::Checksum { kind, .. } if kind == SectionKind::BUILTINS.0),
+                "lazy, at +{off}: {err:?}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_resealed_builtins_section_with_an_unknown_pragma_name_is_refused() {
+    // The point of keying by string: a name this build does not know is a
+    // refusal, where a shifted *discriminant* would have been a silently
+    // different builtin.  `reseal` recomputes the checksum table, so the
+    // mutation genuinely reaches the decoder rather than being caught by
+    // `fnv1a` first -- which is what the corruption tests were accidentally
+    // testing before the helper existed.
+    let fx = a_module_that_binds_builtins();
+    let bad = reseal(&fx.bytes, |k, body| {
+        if k == SectionKind::BUILTINS {
+            // `[seq len][str len]["REWRITE"]...`: byte 2 is the first letter of
+            // the first key, and the sort is by spelling, so "REWRITE" is it.
+            assert_eq!(&body[2..9], b"REWRITE", "the fixture's layout moved");
+            body[2] = b'Q';
+        }
+    });
+    let mut t = Terms::new();
+    match decode_module(&bad, &mut t) {
+        Ok(_) => panic!("an unknown builtin name was accepted"),
+        Err(err) => assert!(
+            matches!(err, Error::Unsupported { what } if what.contains("does not know")),
+            "got {err:?}"
+        ),
+    }
+}
+
+#[test]
+fn a_resealed_builtins_section_with_a_bad_value_tag_is_refused() {
+    let fx = a_module_that_binds_builtins();
+    let bad = reseal(&fx.bytes, |k, body| {
+        if k == SectionKind::BUILTINS {
+            // After `[seq len][str len]["REWRITE"]` comes the value tag.
+            assert_eq!(&body[2..9], b"REWRITE", "the fixture's layout moved");
+            body[9] = 0x7f;
+        }
+    });
+    let mut t = Terms::new();
+    match decode_module(&bad, &mut t) {
+        Ok(_) => panic!("a bad `Builtin` tag was accepted"),
+        Err(err) => assert!(
+            matches!(err, Error::BadTag { what, .. } if what == "Builtin"),
+            "got {err:?}"
+        ),
+    }
+}
+
+#[test]
+fn a_builtin_index_past_the_tables_it_names_is_refused() {
+    // A deserialised interface is validated, not trusted: the node index a
+    // `Builtin::Builtin` carries and the qname index a `Prim` carries are both
+    // attacker-controlled, and an out-of-range one must be `BadIndex` rather
+    // than a fabricated handle.  Driven through `builtins::decode` directly,
+    // so the index under test is exactly the one the assertion names rather
+    // than whatever a byte flip happened to land on.
+    use super::builtins;
+    use super::bytes::Writer;
+
+    let node = |i: u32| -> super::Result<crate::syntax_internal::TermId> {
+        Err(Error::BadIndex {
+            what: "builtin term",
+            i,
+        })
+    };
+    let qname =
+        |i: u32| -> super::Result<QNameId> { Err(Error::BadIndex { what: "qname", i }) };
+
+    // A term binding whose node index is past the end.
+    let mut w = Writer::new();
+    w.uvar(1);
+    w.str("ZERO");
+    w.u8(0);
+    w.uvar(9999);
+    assert!(
+        matches!(
+            builtins::decode(&w.into_vec(), node, qname),
+            Err(Error::BadIndex { what: "builtin term", .. })
+        ),
+        "an out-of-range builtin term index must be refused"
+    );
+
+    // A `primitive` binding whose qname index is past the end.
+    let mut w = Writer::new();
+    w.uvar(1);
+    w.str("primIMax");
+    w.u8(1);
+    w.uvar(9999);
+    w.uvar(0);
+    w.uvar(0);
+    assert!(
+        matches!(
+            builtins::decode(&w.into_vec(), node, qname),
+            Err(Error::BadIndex { what: "qname", .. })
+        ),
+        "an out-of-range primitive name index must be refused"
+    );
+
+    // Trailing bytes are a refusal too: `Reader::finish` is what stops a
+    // section from carrying a payload nothing read.
+    let mut w = Writer::new();
+    w.uvar(0);
+    w.u8(0xaa);
+    assert!(
+        builtins::decode(&w.into_vec(), node, qname).is_err(),
+        "a BUILTINS section with trailing bytes must be refused"
+    );
 }
