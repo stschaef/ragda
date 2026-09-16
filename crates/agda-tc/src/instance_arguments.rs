@@ -43,15 +43,44 @@
 //! table that cannot represent a candidate must not pretend the candidate does
 //! not exist.
 //!
+//! The sharper statement, which `test/Fail/Issue8215` forced and which
+//! generalises past instances: **a lost alternative is not automatically a
+//! stricter checker.**  It is stricter only when the alternative would have
+//! been *chosen*.  When it would have *blocked* the choice — an ambiguity, or
+//! a candidate that stalls — losing it converts a refusal into a decision,
+//! and the decision is silent.  "Dropping something can only make us
+//! stricter" is the assumption this project has now been wrong about twice in
+//! this module alone.
+//!
 //! The registration sites this port does *not* have are therefore listed
 //! rather than waved at.  Upstream calls `addTypedInstance` from four places;
 //! [`crate::rules::decl::check_axiom`] is the one that is ported.  Missing:
 //!
 //! * `Rules/Record.hs:635` — an `instance` **field** makes its projection a
-//!   global instance.  `scripts/instance-oracle.sh`'s `AccFieldInstance` pins
-//!   what `agda` 2.9.0 actually does with one of these against a competing
-//!   plain instance: it resolves, and to the plain one, which is what this
-//!   port does too.
+//!   global instance.  ~~`scripts/instance-oracle.sh`'s `AccFieldInstance`
+//!   pins what `agda` 2.9.0 actually does with one of these against a
+//!   competing plain instance: it resolves, and to the plain one, which is
+//!   what this port does too.~~  `AccFieldInstance` pins one *shape* of that
+//!   question and it is the benign one — a field written `{{fld}} : Cls Bool`,
+//!   i.e. instance-*hidden* rather than carrying the `instance` keyword.
+//!   Measured, `agda` 2.9.0 accepts `test/Fail/Issue8215` rewritten with
+//!   `{{a}} : A X` in place of `instance a : A X`, so the two forms do not
+//!   behave alike and the hiding form is not the one that stalls.
+//!   `test/Fail/Issue8215` itself is the other
+//!   shape, and it is the `instance` **keyword** form: the field's own
+//!   instance argument cannot be solved, so upstream's candidate **stalls**,
+//!   a stalled candidate stops `checkCandidates` committing, and the golden
+//!   is `[UnsolvedConstraints]` naming both candidates and "(stuck)".
+//!   Without the field in the table the plain instance is *unique* and the
+//!   file is accepted — measured at exit 0 here the moment `open R {{…}}`
+//!   became checkable.  So the gap is not a false reject waiting to be fixed;
+//!   it was a live wrong accept, and
+//!   `rules::record::check_record_projections` now **refuses** a field
+//!   carrying the `instance` keyword (`DefInfo::is_instance`, the flag that
+//!   survives to `A.Field`).  `AccFieldInstance` still passes, because the
+//!   `{{…}}` hiding form is a different flag and is not refused;
+//!   `scripts/recmod-instance-oracle.sh`'s `AccSuperclassField` is the row
+//!   that reads OVER-REJECT and turns green when the registration lands.
 //! * `Rules/Record.hs:285` and `Rules/Data.hs:356` — an `instance` record or
 //!   data **constructor**.  `test/Succeed/ConstructorsInstance.agda` is a
 //!   false *reject* because of this (`[InstanceNoCandidate]`), not a wrong

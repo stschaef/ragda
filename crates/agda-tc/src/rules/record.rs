@@ -908,6 +908,45 @@ fn check_record_projections(
         let finalt = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, tel, t2);
         let finalt = tc.st.terms.promote_ty(finalt);
 
+        // `addContext ftel1 case Info.defInstance info of { InstanceDef kwr ->
+        // addTypedInstance kwr projname t ; NotInstanceDef -> pure () }`
+        // (`Rules/Record.hs:633`).
+        //
+        // # Refused, for the reason `add_typed_instance` already gives about a
+        // `private instance`
+        //
+        // A **lost candidate is not the safe direction.**  `test/Fail/Issue8215`
+        // is the measurement: `record B` with `instance a : A X`, `open B {{…}}`,
+        // and one unrelated `instance AT : A T`.  Upstream has two candidates
+        // for `A T` — the field projection `a : {X} {{r : B X}} → A X` and
+        // `AT` — and the first one *stalls*, because solving it needs a `B T`
+        // and there is none; a stalled candidate makes `checkCandidates`
+        // refuse to commit, and the golden is `[UnsolvedConstraints]` naming
+        // both and "(stuck)".  Not registering `a` leaves `AT` the *unique*
+        // candidate, the search succeeds, and the file is **accepted**: exit 0
+        // on a `Fail` case, measured on this build.
+        //
+        // That is the same shape as the `private instance` hole
+        // (`instance_arguments::add_typed_instance`): "a goal with one public
+        // and one private-but-in-scope candidate is an ambiguity upstream, and
+        // a port that cannot see the private one resolves it".  Refusing is
+        // the only answer that cannot be a wrong accept.
+        //
+        // Registering it properly is the real fix, and it needs the type
+        // upstream passes — the field's type *in context `ftel1`*, "qua local
+        // variable", which is not the `finalt` built above — plus
+        // `find_instance`'s nested search postponing where it currently raises
+        // `[InstanceNoCandidate]`.  Guessing either would put a candidate with
+        // the wrong type in the table, which is a wrong accept of its own.
+        if f.info.is_instance != common::IsInstance::NotInstanceDef {
+            return Err(TCErr::NotImplemented(
+                "an `instance` record field (Rules/Record.hs:633 addTypedInstance): \
+                 the field is a candidate upstream and would be missing from the \
+                 table here, and a missing candidate is one that cannot stall the \
+                 search — test/Fail/Issue8215 is exit 0 without this refusal",
+            ));
+        }
+
         // The projection's own name lives in the record's module.
         let projname = f.name.clone();
         let proj_qid = tc.st.terms.intern_qname(projname.clone());
