@@ -72,10 +72,15 @@
 # the composite landed on cannot use two unrelated constants; it has to use one
 # line `f : (i : I) → Q i0` and compare `f i1` against `f i0`.
 #
-# Not covered: `Glue`.  A `Glue` whose equivalence is not checked is a real
-# wrong accept, but with `primGlue` refusing outright the `Rej` case would pass
-# for the wrong reason, and `--cubical` (not `no-glue`) plus
-# `Agda.Builtin.Cubical.Glue` is a bigger prelude than this suite has.
+# `Glue` **is** covered now, in `glue/` -- see "The third half" below.  The line
+# that used to stand here said it was not, and gave two reasons: `primGlue`
+# refused outright so a `Rej` would pass for the wrong reason, and the prelude
+# would have to be `Agda.Builtin.Cubical.Glue`.  The first is fixed (the family
+# computes); the second turned out to be avoidable -- `glue/prelude.inc`
+# declares the primitives itself, which `agda` accepts too, so the comparison is
+# real.  One half of the old worry survives and is recorded there: a `Glue`
+# whose *equivalence is not an equivalence* is still not covered, because with
+# `_≃_` postulated there is nothing for either binary to check.
 #
 # # What this suite deliberately cannot tell apart
 #
@@ -145,6 +150,58 @@
 # thirteen `Acc*` over-rejections being the `D::Import` arm described above and
 # not termination.  (Counted, 2026-09-12: thirteen, not nine, and the cause is
 # the import arm — the `ISONEEMPTY` hole this line used to name is closed.)
+#
+# # The third half: `glue/`, and the one obligation this port skips
+#
+# `glue/bodies/*.body` spliced onto `glue/prelude.inc` covers `primGlue`,
+# `prim^glue`, `prim^unglue` and `primFaceForall`.  Every case is a *value*
+# test, because that is the only kind that can see the failure mode these
+# operations have: a `Glue` that computed its base where the partial type
+# belongs, an `unglue` that read the wrong slot off a `glue` spine, or one that
+# applied the wrong equivalence, all produce a **well-typed term of exactly the
+# right type**.  No type error catches any of them and no corpus sweep sees any
+# of them.  `RejGlueOne`, `RejUnglueGlue`, `RejUnglueOneEquiv` and
+# `RejForallVar` are the four that would.
+#
+# The prelude there declares the primitives itself rather than importing
+# `Agda/Builtin/Cubical/Glue.agda`; its own header says why, and the short form
+# is that the prim library's `Glue` is behind two unported things that have
+# nothing to do with `Glue`.
+#
+# ## `RejGlueIntroIncoherent`, which is NOT passing for the reason it looks
+#
+# **Read this row's exit codes, not its verdict.**  `agda` rejects it at 42 with
+# `[UnequalTerms] a /= equivFun ee b`; this port "rejects" it at **86**, and the
+# 86 is the certification post-pass, not a type error.  Measured, 2026-09-15,
+# the message reads
+#
+#     this module's own post-passes are all discharged, but the imported module
+#     Agda.Primitive.Cubical is not certifiable by this build
+#
+# i.e. **the incoherent `prim^glue` type-checked**.  The case is a `Rej*` that
+# passes today only because a gate upstream of it is shut.
+#
+# The gap is `Rules/Application.hs`'s `cubicalPrimitiveArgsCheck`, which is
+# unported in full.  It dispatches on six heads and runs a side condition for
+# each, and *none* of the six runs here:
+#
+# | head | upstream check | what it forbids |
+# |---|---|---|
+# | `primComp`  | `checkPrimComp`  | the system must meet the base at `i0` |
+# | `primHComp` | `checkPrimHComp` | the same |
+# | `primTransp`| `checkPrimTrans` | `φ ⊢ A i = A i0`, the family constant on `φ` |
+# | `primPOr`   | `checkPOr`       | `u = v` wherever `φ₁ ∧ φ₂` |
+# | `prim^glue` | `check_glue`     | `φ ⊢ a = e 1=1 (t 1=1)` |
+# | `prim^glueU`| `check_glueU`    | `φ ⊢ a = transp (λ i → T 1=1 (~ i)) i0 (t 1=1)` |
+#
+# Four of those six heads were already declarable and computing in this port
+# before `glue/` existed, so this is a **pre-existing** hole that landing the
+# `Glue` family widened by two rather than opened.  It is written down here, and
+# given a case, because the day the certification gate opens is the day it stops
+# being latent, and a gap with no row is a gap nobody counts.  `equal_term` and
+# `equal_term_on_face` are both ported (`conversion::mod`, `conversion::cubical`);
+# what is missing is `blockArg` and the hook into the argument checker.
+#
 #
 # # The second half: `--cubical-compatible`, which is a different flag
 #
