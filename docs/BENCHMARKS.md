@@ -768,18 +768,39 @@ that.
 `Clause` is the hole in the `Persistent` discipline: `Definition`'s scalar term
 fields are `Persistent<_>`, but `Clause::body` is a bare `Option<TermId>` and
 `Clause::tel`'s entries hold bare `DomId`s, so a clause needs no
-`Persistent::assume` to carry a scratch handle. `RecordData::tel` is the same:
-`Persistent<Telescope>::assume_tele` exists, is `#[allow(dead_code)]`, has no
-caller, and its doc claims "a telescope's entries hold `DomId`s, which the
-arena checks on allocation, so there is nothing extra to verify here" —
-nothing checks that a `DomId` is persistent, and `rules::record.rs` stores
-`gamma ++ telh ++ ftel` unpromoted, which is the 43.
+`Persistent::assume` to carry a scratch handle. `RecordData::tel` is the same.
+
+`Persistent<Telescope>::assume_tele` used to be cited here as the fix's
+hanging point. It is **gone**: it was `#[allow(dead_code)]` with no caller and
+its doc claimed "a telescope's entries hold `DomId`s, which the arena checks on
+allocation, so there is nothing extra to verify here", which is false —
+nothing checks that a `DomId` is persistent. A constructor whose invariant is
+unchecked and whose only effect is to assert that invariant in prose is worse
+than none. The producer list it was supposed to guard now lives in
+`serialise::defs::roots`, and there are **three**, not one:
+
+* `rules::record`'s `recTel = Γ ++ telh ++ ftel`, stored unpromoted; the
+  entries of `telh` come from `rules::data::hide_and_rel_tele`, whose loop ends
+  in `alloc_dom(Tier::Scratch, ..)`. This is most of the 43.
+* `monad::signature::copy_def_`, which re-instantiates `rec.tel` with
+  `tele_apply_tele(.., Tier::Scratch, ..)` and writes *that* back — so
+  promoting at creation alone does not close `recTel`.
+* `Clause`, which has no `Persistent` field at all.
 
 It is **latent, not live**: `TCState::reclaim_scratch`, the one thing that
 would turn these into dangling handles, has no caller either. The serialiser is
 the only thing in the program that notices. Fixing it is a type-checker change
-on hot paths with memory and `TermId`-identity consequences, and it is worth
-roughly +86 modules of interface coverage.
+on hot paths with memory and `TermId`-identity consequences — promotion
+interns, so two entries that were distinct scratch `DomId`s become one
+persistent id — and it is worth roughly +86 modules of interface coverage.
+
+**Re-measured 2026-09-16** with `BUILTINS` written, on 1988 `test/Succeed`
+modules (the 1996 less the eight-case sweep skip list): 142 write an interface,
+95 are refused one, 1751 do not certify; of the 95, 86 are a scratch-tier
+handle (`recTel` 43, `clausePats` 31, `funCompiled` 7, `clauseBody` 4,
+`clauseTel` 1), 8 a mixfix notation on a serialised name, 1
+`--no-write-interfaces` in its own `.flags`. Every figure above reproduces
+exactly, and adding the `BUILTINS` section cost no module its interface.
 
 ### 9.9 What is NOT in this document
 

@@ -75,6 +75,7 @@
 //! Both are pinned by tests.
 
 pub mod base;
+pub mod builtins;
 pub mod bytes;
 pub mod defs;
 pub mod graph;
@@ -175,7 +176,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -204,6 +205,14 @@ pub const SHAPE_STRING: &str = concat!(
     // instead of being read with the section merely absent, which would read
     // as "no certificate" on a file that in fact predates the concept.
     "provenance=options_hash+imports+unresolved+certificate;",
+    // Added in FORMAT_VERSION 4.  `iBuiltin`, keyed by the pragma spelling
+    // rather than by the discriminant; see [`builtins`] for why the string is
+    // the stable half.  Named here so that an image written before the section
+    // existed fails the shape check rather than being read with the section
+    // merely absent -- which would read as "this module binds no builtins" on a
+    // file that in fact predates the concept, and a module whose `BUILTIN SUC`
+    // silently vanished does not reduce.
+    "builtins=local,key=pragma-string;",
 );
 
 /// [`SHAPE_STRING`], hashed.
@@ -759,12 +768,34 @@ pub fn encode_module(
     prefix: &InterfacePrefix,
     provenance: &Provenance,
     defs: &[&Definition],
+    builtin_things: &crate::monad::builtin::BuiltinThings,
 ) -> Result<Vec<u8>> {
     let roots: Vec<Vec<graph::Ref>> = defs
         .iter()
         .map(|d| defs::roots(d, cc))
         .collect::<Result<Vec<_>>>()?;
-    let mut g = Graph::build(t, &roots)?;
+    // `iBuiltin`, before the graph is laid out, because a binding's term has to
+    // be *in* the image for the section to name it by index.  See
+    // [`builtins`] for why the section exists and why only the local half of
+    // the table is written.
+    let builtin_list = builtins::ordered(builtin_things);
+    let builtin_roots = builtins::roots(&builtin_list);
+    // Blame the field before the graph walk does, for the reason `defs::Watch`
+    // exists: the backstop inside `Ownership::visit` can only say "a reachable
+    // subterm", and `iBuiltin` is a table the *pragma* filled, so "which
+    // definition" is the wrong question and the field name is the whole
+    // diagnostic.  `Builtin::Builtin` is a `Persistent<TermId>`, so reaching
+    // this is a `Persistent` wrapper that lied; the refusal is what makes that
+    // a missing interface rather than a wrong term.
+    for r in &builtin_roots {
+        if let Err(Error::ScratchHandle { raw, .. }) = r.check_persistent() {
+            return Err(Error::ScratchHandle {
+                raw,
+                what: "iBuiltin",
+            });
+        }
+    }
+    let mut g = Graph::build(t, &roots, &builtin_roots)?;
 
     // The payloads, which may still extend the local tables.
     let mut ccs = defs::CcTable::default();
@@ -816,6 +847,22 @@ pub fn encode_module(
         trees::enc_cc_section(&mut e, &trees)?
     };
     secs.push(SectionKind::COMPILED_CLAUSES, body);
+
+    // BUILTINS, before `CONHEADS` and therefore before `QNAMES`, because a
+    // `PrimFun`'s name and every `BUILTIN REWRITE` relation is a `QName` that
+    // need not appear anywhere else in the image.  Writing it after `QNAMES`
+    // would silently drop whatever it added, which is the same trap the
+    // `COMPILED_CLAUSES` comment above records.
+    //
+    // No section at all for a module that binds nothing -- the overwhelming
+    // majority; the pragma appears in `Agda.Builtin.*` and `Agda.Primitive` and
+    // almost nowhere else.  The empty body is *not* written as a zero-length
+    // sequence, because `push_nonempty` tests the bytes and a `uvar 0` is one
+    // byte, not none.
+    if !builtin_list.is_empty() {
+        let body = builtins::encode(&mut g, &builtin_list)?;
+        secs.push(SectionKind::BUILTINS, body);
+    }
 
     // CONHEADS, first of the *table* sections to be written, because a
     // `ConHead` refers to names by id and so may still extend the name table.
@@ -1029,6 +1076,15 @@ pub struct Decoded {
     pub defs: Vec<Definition>,
     /// The compiled case trees, in image order.
     pub compiled_clauses: Vec<CompiledClauses>,
+    /// `iBuiltin`: the `{-# BUILTIN #-}` and `primitive` bindings the module
+    /// made itself, with their terms already relocated into `t`.
+    ///
+    /// Empty for a module that bound none, which is almost all of them.
+    /// [`Decoded::install_into`] merges these into the target's *imported*
+    /// half, which is upstream's `Interaction/Imports.hs` behaviour; see
+    /// [`builtins`] for why leaving them out is a wrong answer rather than a
+    /// conservative one.
+    pub builtins: Vec<(agda_syntax::builtin::SomeBuiltin, crate::monad::builtin::Builtin)>,
     /// The shared region, then one per definition, in image coordinates.
     pub shared: Region,
     pub regions: Vec<Region>,
@@ -1117,6 +1173,36 @@ impl Decoded {
             if let Some(c) = class {
                 st.add_instance(c, id);
             }
+        }
+
+        // **`iBuiltin` is read from a section, not rebuilt.**
+        //
+        // The opposite of the `_sigInstances` decision three paragraphs up, and
+        // for the opposite reason.  An instance is a *derived index* over
+        // `defInstance`, which travels in `DEFINITION_BLOB`, so a second copy
+        // could disagree with the definitions beside it.  A builtin binding is
+        // derived from nothing in the image: the `{-# BUILTIN #-}` pragma is the
+        // only witness, `i0` and `i1` are constructors so no scan of
+        // `Defn::Primitive` finds them, and the module's declarations are not
+        // here to re-run.  There is nothing to disagree with, and the
+        // alternative to reading it is an empty table.
+        //
+        // The merge is into the *imported* half (`stImportedBuiltins`), which
+        // is `Interaction/Imports.hs`'s `Map.unionWith unionBuiltin`: what this
+        // image records is local to the module that wrote it and imported from
+        // the point of view of whoever is installing it.  `merge_imported`
+        // reads `other.local`, so the staging table is built with `set_local`.
+        if !self.builtins.is_empty() {
+            let mut staged = crate::monad::builtin::BuiltinThings::new();
+            staged.set_local(self.builtins.into_iter().collect());
+            st.builtins_mut().merge_imported(&staged);
+            // The same call `bind_builtin_name` makes, and for the same reason:
+            // `set_nat_constructors` and `CubicalNames` are *derived* caches of
+            // this table, and a merge that left them stale would register
+            // `BUILTIN SUC` while `reduce` went on believing there was none --
+            // the failure mode this whole section exists to prevent, moved one
+            // step later.
+            crate::monad::builtin::refresh_derived_registries(st);
         }
         Ok(n)
     }
@@ -1621,6 +1707,31 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
     // The case trees, before the definitions, because a definition's payload
     // refers to one by position and the position has to be bounds-checkable
     // when it is read.
+    // `iBuiltin`.  After relocation, because a binding names a node by image
+    // index and the live handle is what goes into the table.  Absent is
+    // "this module bound none": the section is only written when it is
+    // non-empty, and an image from before the section existed cannot reach here
+    // at all -- `SHAPE_HASH` changed in the same commit.
+    let builtin_list = match img.section(SectionKind::BUILTINS)? {
+        None => Vec::new(),
+        Some(body) => builtins::decode(
+            body,
+            |i| {
+                nodes
+                    .get(i as usize)
+                    .copied()
+                    .ok_or(Error::BadIndex { what: "builtin term", i })?
+                    .term()
+            },
+            |i| {
+                qnames
+                    .get(i as usize)
+                    .copied()
+                    .ok_or(Error::BadIndex { what: "qname", i })
+            },
+        )?,
+    };
+
     let cc_body = img.require(SectionKind::COMPILED_CLAUSES)?;
     let n_ccs = {
         let mut r = Reader::new(cc_body, "COMPILED_CLAUSES");
@@ -1663,6 +1774,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
         warnings: provenance.warnings,
         defs: out,
         compiled_clauses,
+        builtins: builtin_list,
         shared: *shared,
         regions: regions.to_vec(),
         nodes,

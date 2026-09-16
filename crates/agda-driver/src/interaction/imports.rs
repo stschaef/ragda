@@ -258,7 +258,15 @@ pub fn write_interface(path: &Path, st: &TCState, w: &Writing<'_>) -> Result<Wri
         warnings: w.warnings.to_owned(),
     };
     let defs = w.defs;
-    let bytes = serialise::encode_module(&st.terms, st, w.module, &prefix, &provenance, defs)?;
+    let bytes = serialise::encode_module(
+        &st.terms,
+        st,
+        w.module,
+        &prefix,
+        &provenance,
+        defs,
+        st.builtins(),
+    )?;
 
     if let Some(dir) = path.parent() {
         if !dir.as_os_str().is_empty() {

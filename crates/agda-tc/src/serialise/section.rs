@@ -184,6 +184,56 @@ impl SectionKind {
     /// The variable-length part of each `Definition`.
     pub const DEFINITION_BLOB: SectionKind = SectionKind(65);
     /// `_sigSections`: module telescopes.
+    ///
+    /// **Reserved and still unwritten, with a named prerequisite.**
+    ///
+    /// The open question was what a `Section` means in another run, because
+    /// this port's `Section` is `{ telescope, checkpoint: CheckpointId }` and a
+    /// `CheckpointId` is a dense index into *this* run's
+    /// `Checkpoints` vector — context-local, like the `CCId` that
+    /// `Decoded::install_into` has to remap.
+    ///
+    /// Upstream settles the byte format and does not have the question:
+    ///
+    /// ```haskell
+    /// newtype Section = Section { _secTelescope :: Telescope }   -- Monad/Base.hs
+    /// instance EmbPrj Section where
+    ///   icod_ (Section a) = icodeN' Section a                    -- Serialise/Instances/Internal.hs
+    /// ```
+    ///
+    /// One field.  The checkpoint is not part of a `Section` at all upstream:
+    /// it lives in `stModuleCheckpoints`, which is in `PostScopeState` and is
+    /// therefore **not in the `Interface`**.  So the on-disk representation is
+    /// the telescope, full stop, and an imported module simply *has no
+    /// checkpoint* in the importing run.  `getModuleCheckpoint` returns
+    /// `Maybe CheckpointId` and `getModuleParameterSub` turns a `Nothing` into
+    /// "no parameters to apply" — a branch that already exists here, in
+    /// `rules::decl::module_params_to_apply`.
+    ///
+    /// What blocks the section is therefore not the representation but this
+    /// port's *fusion* of the two upstream tables (see `Signature::sections`'s
+    /// own deviation note).  `Section::checkpoint` is a total `CheckpointId`
+    /// with no absent value, so a decoder would have to fabricate one, and
+    /// `CheckpointId::ROOT` is **not** "absent": it is a real checkpoint — the
+    /// empty context — whose substitution is the identity.  Handing that to a
+    /// module with non-empty parameters produces a silently wrong
+    /// substitution, i.e. a definition applied to a dangling de Bruijn index,
+    /// which is the exact failure `module_params_to_apply`'s own doc warns
+    /// about: it typechecks and means something else.
+    ///
+    /// The prerequisite is one field: `Section::checkpoint` becomes
+    /// `Option<CheckpointId>`, upstream's `Maybe`.  It has exactly **one**
+    /// reader in the tree (`rules::decl::module_params_to_apply`) and that
+    /// reader already opens with the `None` branch, so the change is the field,
+    /// three `add_section` call sites, and an `and_then`.  It is a
+    /// type-checker change, not a serialiser one, which is why it is not made
+    /// here.
+    ///
+    /// A second prerequisite, cheaper to state than to fix: a section's
+    /// telescope comes from `context_telescope()` and is a bare `Telescope`, so
+    /// it is subject to the same scratch-tier hole as `RecordData::tel`; see
+    /// `super::defs::roots`.  A `SIG_SECTIONS` written today would be refused
+    /// for some modules for that reason alone.
     pub const SIG_SECTIONS: SectionKind = SectionKind(66);
     /// `_sigRewriteRules`.
     pub const REWRITE_RULES: SectionKind = SectionKind(67);

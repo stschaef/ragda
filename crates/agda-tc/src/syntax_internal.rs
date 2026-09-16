@@ -1795,17 +1795,32 @@ impl Persistent<Type> {
     }
 }
 
-impl Persistent<Telescope> {
-    /// A telescope's entries hold [`DomId`]s, which the arena checks on
-    /// allocation, so there is nothing extra to verify here; the wrapper exists
-    /// so that `TCState` fields holding telescopes carry the same marker as
-    /// everything else that must not be scratch.
-    #[track_caller]
-    #[allow(dead_code)]
-    pub(crate) fn assume_tele(t: Telescope) -> Self {
-        Persistent(t)
-    }
-}
+// **There is deliberately no `Persistent<Telescope>`.**
+//
+// There used to be `assume_tele`, `#[allow(dead_code)]`, with no caller in the
+// tree and this doc:
+//
+// > A telescope's entries hold `DomId`s, which the arena checks on allocation,
+// > so there is nothing extra to verify here; the wrapper exists so that
+// > `TCState` fields holding telescopes carry the same marker as everything
+// > else that must not be scratch.
+//
+// Both halves were false.  **Nothing checks that a `DomId` is persistent** —
+// `alloc_dom(Tier::Scratch, ..)` is an ordinary call and `rules::data`'s
+// `hide_and_rel_tele` makes one per entry — so the constructor verified
+// nothing, and no `TCState` field carried the marker, because it had no
+// caller: `RecordData::tel` and `Clause::tel` are bare `Telescope`s to this
+// day.  A wrapper whose invariant is unchecked and whose only effect is to
+// assert that invariant in a doc comment is worse than no wrapper, because the
+// next reader believes it.
+//
+// What would make the claim true is a *promoting* constructor — the telescope
+// analogue of [`Terms::promote_ty`], deep-copying each entry's `DomId` into
+// the persistent tier — plus the call sites that use it.  There are at least
+// three producers of a scratch telescope that outlives its tier; they are
+// listed in `crate::serialise::defs::roots`, which is the only thing in the
+// program that currently notices.  Reinstate the wrapper in the commit that
+// adds them, not before.
 
 /// One tier of the node arena.
 #[derive(Default)]

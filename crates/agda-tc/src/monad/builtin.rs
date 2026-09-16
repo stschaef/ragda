@@ -248,6 +248,17 @@ impl BuiltinThings {
         self.local = m;
     }
 
+    /// `Map.toList <$> useTC stLocalBuiltins`: the half `iBuiltin` records.
+    ///
+    /// Read by [`crate::serialise::builtins`], which writes the local half and
+    /// nothing else, for the reason [`BuiltinThings`]'s own doc gives: upstream
+    /// serialises `local` and merges it into the importer's `imported`.
+    ///
+    /// The order is an `FxHashMap`'s, i.e. arbitrary; the one caller sorts.
+    pub fn local_bindings(&self) -> impl Iterator<Item = (SomeBuiltin, &Builtin)> {
+        self.local.iter().map(|(k, v)| (*k, v))
+    }
+
     /// ``stImportedBuiltins `modifyTCLens` Map.unionWith unionBuiltin``: the
     /// `Interaction/Imports.hs` merge of an imported interface's builtins.
     pub fn merge_imported(&mut self, other: &BuiltinThings) {
