@@ -4073,10 +4073,14 @@ fn check_module_macro_(
     // Collapsing the two here is what made `rules::decl`'s
     // `A.RecordModuleInstance` arm — upstream's refusal, because
     // `checkSectionApplication'` needs `instFinal` plus instance search to
-    // find the record value — unreachable from source.  What ran instead was
-    // an *unsaturated* section application that says nothing about the
-    // instance argument, and the only thing standing between that and a wrong
-    // accept was `crate::pipeline::certifiable`'s own `ModuleMacro` row.
+    // find the record value — unreachable from source.  What ran in its place
+    // was an *unsaturated* section application: `open R {{...}}` meant
+    // `open R`, bringing the record's fields into scope with nothing said
+    // about the instance argument.  Forty-three `test/{Succeed,Fail}` cases
+    // took that route (they were rejected later, at exit 42, so no accept was
+    // ever live), and the only remaining guard was
+    // `crate::pipeline::certifiable`'s own `ModuleMacro` row — a post-pass,
+    // reached only by a module that checks clean.
     let record_instance = matches!(
         mm.application,
         c::ModuleApplication::RecordModuleInstance(..)
