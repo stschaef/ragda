@@ -3281,52 +3281,48 @@ fn certifiable_decl_(
         // Everything else stays refused, in three families, because in all
         // three the pragma is *dropped* and nothing records that it was:
         //
-        // * `scope_check_pragma` returns no `A.Declaration` for any
-        //   non-`BUILTIN` pragma, so `check_pragma`'s `REWRITE`, `COMPILE`,
-        //   `FOREIGN`, `STATIC`, `INJECTIVE`, `INLINE`, `NOT_PROJECTION_LIKE`,
-        //   `OVERLAP` and `DISPLAY` refusals are unreachable from source. A
-        //   dropped `{-# REWRITE #-}` is unsound in the accepting direction
-        //   the moment a proof leans on the equation, and the audit's
-        //   confluence row cannot see it either: it reads `sigRewriteRules`,
-        //   which the dropped pragma never wrote.
+        // * `scope_check_pragma` returns no `A.Declaration` for `REWRITE`,
+        //   `STATIC`, `INJECTIVE`, `INLINE`, `NOT_PROJECTION_LIKE`, `OVERLAP`
+        //   or `DISPLAY`, so `check_pragma`'s refusals for those are
+        //   unreachable from source. A dropped `{-# REWRITE #-}` is unsound in
+        //   the accepting direction the moment a proof leans on the equation,
+        //   and the audit's confluence row cannot see it either: it reads
+        //   `sigRewriteRules`, which the dropped pragma never wrote.
         //
-        //   **`COMPILE` is the one member of that list worth separating from
-        //   `REWRITE`, and it is now the only thing between
-        //   `Agda/Primitive/Cubical.agda` and exit 0.** Measured 2026-09-12,
-        //   with this arm loosened to `CompilePragma(..) => Ok(())` and
-        //   nothing else changed: the shipped prelude checks to exit 0. (The
-        //   `[PragmaCompiled]` half is already fixed — see `niceDecls`'
-        //   `safeButNotBuiltin` in `concrete_to_abstract`.) What upstream
-        //   does with the pragma that this port does not is, in full
-        //   (`Rules/Decl.hs:817`):
+        //   **`COMPILE` and `FOREIGN` are no longer in that list.** They were,
+        //   with the note "discharging it means porting (1) resolve the name
+        //   and (2) `isInModule currentModule` as warnings, and leaving (3)
+        //   `addPragma` out with a note; it does **not** mean deleting the
+        //   arm". That is what was done:
         //
-        //     1. resolve the name — `scope_check_pragma` does not, so a
-        //        `COMPILE` naming nothing is silent here. Measured against
-        //        `agda` 2.9.0: that is a **benign `NotInScope` warning** and
-        //        the file still exits 0. Not an exit-code difference.
-        //     2. `isInModule currentModule`, else `uselessPragma`. Also a
-        //        warning: `UselessPragma_` is *not* in `errorWarnings`
-        //        (`Options/Warnings.hs:166`), so `agda` exits 0 there too.
-        //     3. `addPragma`, which is `modifySignature . addCompilerPragma`
-        //        and nothing more (`Monad/Signature.hs:254` — no validation,
-        //        no error). The only reader is `getUniqueCompilerPragma`,
-        //        called by backends; this build has none, so porting it would
-        //        be a field with no reader, which PORTING.md forbids.
+        //     1. `scope_check_pragma` now runs upstream's
+        //        `unambiguousConOrDef` and emits an `A.CompilePragma` /
+        //        `A.ForeignPragma`, warning `NotInScope` or
+        //        `PragmaCompileWrongName` and dropping the pragma exactly
+        //        where upstream does. Both are benign, so `agda` exits 0 and
+        //        so does this; both are promoted by name under `-Werror`, so a
+        //        `-Werror` run rejects what `agda` rejects.
+        //     2. `agda_tc::rules::decl::check_pragma` runs `isInModule
+        //        currentModule` on the canonical name. Upstream's `else` is
+        //        `uselessPragma`, a benign warning; `agda-tc` has no warning
+        //        channel that reaches the driver, so that arm **refuses**
+        //        (exit 86) rather than exiting 0 in silence. Over-rejection,
+        //        which is the direction this build is allowed to be wrong in.
+        //     3. `addPragma` / `addForeignCode` are left out: their only
+        //        readers are `getUniqueCompilerPragma` and `getForeignCode`,
+        //        both backend-only, and this build has no backend. A recorded
+        //        pragma would be a field with no reader.
         //
-        //   So loosening this arm cannot make a *rejection* into an
-        //   acceptance — but it would buy an exit 0 that is silent where
-        //   `agda` warns, twice over, which is the same objection this
-        //   function raises against an in-body `{-# OPTIONS #-}` below. That
-        //   is why it stays refused. Discharging it means porting (1) and (2)
-        //   as warnings and leaving (3) out with a note; it does **not** mean
-        //   deleting the arm.
-        //
-        //   Worth knowing before anyone spends the effort: it buys the
-        //   prelude and nothing else measurable. `scripts/cubical-oracle.sh`'s
-        //   thirteen `Acc` rows do **not** move, because they are refused by
-        //   the `D::Import` arm below — verified by running one by hand — and
-        //   a checking prelude does not reach that. Score, both sweeps and
-        //   the `Succeed` column were unchanged by the experiment.
+        //   Measured against `agda` 2.9.0 before any of it was written, since
+        //   that settles the design: with no backend loaded, `COMPILE JS`,
+        //   `COMPILE GHC`, `COMPILE NoSuchBackend` and `FOREIGN NoSuchBackend`
+        //   all exit 0 in silence. An unknown *backend* is neither an error
+        //   nor a warning; only an unresolvable *name* warns, and still exits
+        //   0. So this is not a loosening that could turn a rejection into an
+        //   acceptance in the first place — `addPragma` has no validation at
+        //   all — and what it buys is the prelude plus `Agda.Builtin.Bool`,
+        //   `.Char`, `.Nat`, `.List`, `.String` and `.Unit`, which between
+        //   them are upstream of every real Agda file.
         //
         // * `definitions::nice_pragma` drops `{-# POLARITY #-}` outright
         //   (`P::PolarityPragma(..) => Ok(Vec::new())`).
@@ -3345,10 +3341,12 @@ fn certifiable_decl_(
         // * `{-# IMPOSSIBLE #-}` is an internal error upstream and silence
         //   here.
         D::Pragma(p) => match &**p {
-            agda_syntax::concrete::Pragma::BuiltinPragma(..) => Ok(()),
-            _ => no("a pragma other than BUILTIN (the scope checker and the \
-                     nicifier drop it, so nothing acts on it and nothing \
-                     reports that nothing did)"),
+            agda_syntax::concrete::Pragma::BuiltinPragma(..)
+            | agda_syntax::concrete::Pragma::CompilePragma(..)
+            | agda_syntax::concrete::Pragma::ForeignPragma(..) => Ok(()),
+            _ => no("a pragma other than BUILTIN, COMPILE or FOREIGN (the scope \
+                     checker and the nicifier drop it, so nothing acts on it \
+                     and nothing reports that nothing did)"),
         },
         // `syntax f x = …`.  The sibling of `D::Infix` above, and it goes the
         // same way for the same reason.

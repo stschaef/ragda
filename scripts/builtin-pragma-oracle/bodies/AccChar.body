@@ -1,0 +1,4 @@
+-- `(builtinChar |-> builtinPostulate tset)`: a postulate of type `Set`.
+postulate Char : Set
+
+{-# BUILTIN CHAR Char #-}

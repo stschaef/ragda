@@ -1,0 +1,7 @@
+-- The soundness pin.  Identical to `AccChar` except that the postulate has
+-- the wrong type, so `bindBuiltinInfo`'s `checkExpr e tset` must reject it.
+-- A table entry added without its type check would accept this and the
+-- checker would then believe `Set → Set` is the type of character literals.
+postulate Char : Set → Set
+
+{-# BUILTIN CHAR Char #-}

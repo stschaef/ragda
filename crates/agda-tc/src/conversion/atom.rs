@@ -647,16 +647,57 @@ fn compare_same_meta(
 /* bothAbsurd                                                                 */
 /* -------------------------------------------------------------------------- */
 
-/// `bothAbsurd`: two absurd lambdas are always equal.
+/// `bothAbsurd`: two **absurd lambdas** are always equal.
 ///
-/// Upstream tests `isAbsurdLambdaName` on the `QName` and then double checks
-/// that each definition is a single clause with no body.  The name test is a
-/// concrete-syntax property that `QNameId` does not expose here, so this is the
-/// *double check* alone, which is the part that carries the meaning: a function
-/// whose only clause has no body is an absurd lambda whatever it is called, and
-/// two of them are equal.
+/// ```haskell
+/// bothAbsurd f f'
+///   | isAbsurdLambdaName f, isAbsurdLambdaName f' = do
+///       -- Double check we are really dealing with absurd lambdas:
+///       -- Their functions should not have bodies.
+///       case (theDef def, theDef def') of
+///         (Function{ funClauses = [Clause{ clauseBody = Nothing }] },
+///          Function{ funClauses = [Clause{ clauseBody = Nothing }] }) -> return True
+///         _ -> return False
+///   | otherwise = return False
+/// ```
+///
+/// # The guard is the rule; the body test is only the double check
+///
+/// This used to be the body test **alone**, with the note "the name test is a
+/// concrete-syntax property that `QNameId` does not expose here … a function
+/// whose only clause has no body is an absurd lambda whatever it is called".
+/// Both halves of that were wrong: the name is reachable through
+/// `Terms::qname`, and a bodiless single clause is *not* an absurd lambda —
+/// it is any function defined by an absurd match. So
+///
+/// ```agda
+/// abort : (A : Set) {_ : ⊥} → A
+/// abort A {}
+/// test : (x y : ⊥) → abort Bool {x} ≡ abort Bool {y}
+/// test x y = refl
+/// ```
+///
+/// (`~/agda/test/Fail/Issue2580`, whose golden is `[UnequalTerms]`) took this
+/// arm and **returned `Ok(())` without comparing the spines at all** — a
+/// wrong accept for every user-written absurd match, which is a very common
+/// shape. `scripts/sweep-corpora.sh` could not see it because the case opens
+/// `import Agda.Builtin.Bool`, which did not certify until the `COMPILE`
+/// pragma landed in this same commit.
+///
+/// Upstream's rule is about the *generated* name `.absurdlambda`, which is
+/// what `\ ()` elaborates to and which nothing user-written can be called.
+/// This build does not generate absurd lambdas at all yet
+/// (`rules::term::check_expr` refuses `A.AbsurdLam`), so the guard makes this
+/// function constantly `false` today — which is the honest answer, and it
+/// becomes live, correctly, the day absurd lambdas land.
 #[must_use]
 pub fn both_absurd(tc: &Tc<'_>, f: QNameId, g: QNameId) -> bool {
+    /// `absurdLambdaName` (`Monad/Base.hs:7233`).
+    const ABSURD_LAMBDA_NAME: &str = ".absurdlambda";
+    let absurd_lambda = |q: QNameId| {
+        // `isAbsurdLambdaName = (absurdLambdaName ==) . prettyShow . qnameName`
+        tc.st.terms.qname(q).name.canonical.to_raw_name() == ABSURD_LAMBDA_NAME
+    };
     let body_less = |q: QNameId| {
         tc.st
             .def_id(q)
@@ -668,5 +709,5 @@ pub fn both_absurd(tc: &Tc<'_>, f: QNameId, g: QNameId) -> bool {
                 _ => false,
             })
     };
-    body_less(f) && body_less(g)
+    absurd_lambda(f) && absurd_lambda(g) && body_less(f) && body_less(g)
 }

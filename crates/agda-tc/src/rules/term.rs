@@ -774,13 +774,59 @@ pub(crate) fn body_of(tc: &mut Tc<'_>, b: Abs<Type>) -> Type {
 
 /// `litType`.
 ///
+/// ```haskell
+/// litType = \case
+///   LitNat n    -> do _ <- primZero; when (n > 0) $ void primSuc; el <$> primNat
+///   LitWord64 _ -> el <$> primWord64
+///   LitFloat _  -> el <$> primFloat
+///   LitChar _   -> el <$> primChar
+///   LitString _ -> el <$> primString
+///   LitQName _  -> el <$> primQName
+///   LitMeta _ _ -> el <$> primAgdaMeta
+///   where el t = El (mkType 0) t
+/// ```
+///
 /// # Deviation from the Haskell original
 ///
-/// Upstream asks the `BUILTIN` table.  `Monad/Builtin.hs` is unported, so this
-/// looks the name up in the `QName` intern table by its fully qualified path.
-/// The scan is linear, which is acceptable because it runs once per literal and
-/// literals are rare; it becomes a hash lookup when the builtin table lands.
+/// * **The `BUILTIN` table is asked first, and the path scan is the
+///   fallback.**  Each `prim*` above is `getBuiltin`, so the table is the
+///   whole of upstream's answer; this used to be the other way round — a
+///   linear scan of the `QName` intern table for the *fully qualified path*
+///   `Agda.Builtin.Char.Char` — because `rules::builtin`'s table had no row
+///   for `CHAR`, `STRING`, `FLOAT`, `WORD64`, `QNAME` or `AGDAMETA` to ask.
+///   It has now, so the question is asked properly: a `{-# BUILTIN CHAR C #-}`
+///   makes `'a' : C` whatever module `C` lives in, which is what the pragma
+///   means and what the path scan could not express.
+///
+///   The scan is kept *after* it for `Agda.Builtin.Reflection`'s `Name` and
+///   `Meta`, whose rows are still unported, and for any module that reaches a
+///   literal with the pragma not yet run.  It is the laxer of the two — it
+///   will find a `Agda.Builtin.Char.Char` that no pragma ever bound — so it
+///   goes second and is a documented over-accept rather than the answer.
+/// * **`primZero`/`primSuc` are not demanded for `LitNat`.**  Upstream raises
+///   `NoBindingForBuiltin` if either is missing; `bind_builtin_data` binds both
+///   from `NATURAL`, so the demand can only ever reject, and rejecting more
+///   than upstream for a reason that cannot arise is not worth the arm.
 pub fn lit_type(tc: &mut Tc<'_>, l: &Literal) -> TCM<Type> {
+    use agda_syntax::builtin::BuiltinId as B;
+    let builtin = match l {
+        Literal::LitNat(_) => Some(B::BuiltinNat),
+        Literal::LitWord64(_) => Some(B::BuiltinWord64),
+        Literal::LitFloat(_) => Some(B::BuiltinFloat),
+        Literal::LitChar(_) => Some(B::BuiltinChar),
+        Literal::LitString(_) => Some(B::BuiltinString),
+        Literal::LitQName(_) => Some(B::BuiltinQName),
+        Literal::LitMeta(_) => Some(B::BuiltinAgdaMeta),
+    };
+    // `el t = El (mkType 0) t`.
+    if let Some(term) = builtin.and_then(|b| crate::monad::builtin::get_builtin(tc, b)) {
+        let l0 = tc.st.terms.closed_level(Tier::Scratch, 0);
+        let sort = tc
+            .st
+            .terms
+            .univ_sort(Tier::Scratch, crate::syntax_internal::Univ::UType, l0);
+        return Ok(Type { sort, term });
+    }
     let path: &[&str] = match l {
         Literal::LitNat(_) => &["Agda", "Builtin", "Nat", "Nat"],
         Literal::LitWord64(_) => &["Agda", "Builtin", "Word", "Word64"],

@@ -1,0 +1,10 @@
+-- `inductiveCheck`: MAYBE must have exactly two constructors.  A third one
+-- means `bindBuiltinData` has no builtin to pair it with, and binding NOTHING
+-- or JUST to the wrong constructor would make every `maybe`-shaped reflection
+-- primitive read the wrong field.
+data Maybe (A : Set) : Set where
+  just    : A → Maybe A
+  nothing : Maybe A
+  other   : Maybe A
+
+{-# BUILTIN MAYBE Maybe #-}

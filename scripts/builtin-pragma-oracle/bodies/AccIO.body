@@ -1,0 +1,5 @@
+-- `(builtinIO |-> builtinPostulate (tset --> tset))`: the arity is the whole
+-- difference between this row and the other six.
+postulate IO : Set → Set
+
+{-# BUILTIN IO IO #-}

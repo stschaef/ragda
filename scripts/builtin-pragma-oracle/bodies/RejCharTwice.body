@@ -1,0 +1,7 @@
+-- `DuplicateBuiltinBinding`.  A table entry whose `bindBuiltinName` skipped
+-- the duplicate check would silently rebind CHAR to the second postulate.
+postulate Char  : Set
+postulate Char' : Set
+
+{-# BUILTIN CHAR Char  #-}
+{-# BUILTIN CHAR Char' #-}

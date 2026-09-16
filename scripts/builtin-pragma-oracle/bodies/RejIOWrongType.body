@@ -1,0 +1,5 @@
+-- The arity pin: `IO` at `Set` rather than `Set → Set`.  A row copied from
+-- CHAR's without changing the type builder would accept this.
+postulate IO : Set
+
+{-# BUILTIN IO IO #-}

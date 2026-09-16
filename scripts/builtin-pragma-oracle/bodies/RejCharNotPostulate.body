@@ -1,0 +1,6 @@
+-- `BuiltinMustBePostulate`: the type is right, the *definition* is not a
+-- postulate.  `bindBuiltinInfo`'s `Axiom{} <- theDef` guard.
+data Char : Set where
+  mkChar : Char
+
+{-# BUILTIN CHAR Char #-}

@@ -1,0 +1,5 @@
+-- Measured against `agda` 2.9.0 typechecking with no backend loaded: an
+-- unrecognised backend name in a COMPILE pragma is neither an error nor a
+-- warning.  `addPragma` does no validation at all; the only reader is
+-- `getUniqueCompilerPragma`, which only a backend calls.
+{-# COMPILE ThereIsNoSuchBackend Bool = utter nonsense #-}

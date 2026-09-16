@@ -604,12 +604,100 @@ fn check_pragma(tc: &mut Tc<'_>, p: &a::Pragma) -> TCM<()> {
         a::Pragma::RewritePragma(_) => Err(TCErr::NotImplemented(
             "REWRITE pragma (Rules/Decl.hs checkPragma, needs TypeChecking/Rewriting.hs)",
         )),
-        a::Pragma::CompilePragma(_) => Err(TCErr::NotImplemented(
-            "COMPILE pragma (Rules/Decl.hs checkPragma addPragma)",
-        )),
-        a::Pragma::ForeignPragma(_) => Err(TCErr::NotImplemented(
-            "FOREIGN pragma (Rules/Decl.hs checkPragma addForeignCode)",
-        )),
+        // ```haskell
+        // A.CompilePragma b x s -> do
+        //   -- Check that x resides in the same module (or a child) as the pragma.
+        //   x' <- defName <$> getConstInfo x
+        //   ifM ((x' `isInModule`) <$> currentModule)
+        //     (addPragma (rangedThing b) x s)
+        //     (uselessPragma "COMPILE pragmas must appear in the same module …")
+        // ```
+        //
+        // `addPragma` is `modifySignature . addCompilerPragma`
+        // (`Monad/Signature.hs:254`) and nothing else: no validation, no
+        // error, no check that the backend exists.  Its only reader is
+        // `getUniqueCompilerPragma`, which only backends call, and this build
+        // has none — so the *recorded* pragma would be a field with no reader,
+        // which PORTING.md's memory rules forbid.  What is ported is the half
+        // that can reject: the `isInModule` guard.
+        //
+        // Measured against `agda` 2.9.0 before any of this was written, since
+        // it is the whole design: typechecking without a backend loaded,
+        // `{-# COMPILE JS … #-}`, `{-# COMPILE GHC … #-}`,
+        // `{-# COMPILE NoSuchBackend … #-}` and `{-# FOREIGN NoSuchBackend … #-}`
+        // all **exit 0 in silence**.  An unknown backend name is not an error
+        // and not even a warning; only an unresolvable *name* warns, and that
+        // is the scope checker's arm, not this one.
+        //
+        // # Where this over-rejects
+        //
+        // Upstream's `else` branch is `uselessPragma`, a benign warning, so a
+        // COMPILE pragma naming a definition of another module still exits 0
+        // there.  `agda-tc` has no warning channel that reaches the driver —
+        // `TCState::warn` exists but `agda-cli` reads only its *count* — so
+        // emitting one here would be an exit 0 that is silent where `agda`
+        // warns, which is the objection this port raises against every other
+        // silently-dropped pragma.  It refuses instead, which is the direction
+        // this build is allowed to be wrong in.  Two `~/agda/test` cases are
+        // in that arm (`Succeed/Issue215`, whose `.warn` golden is exactly
+        // this message, and `Succeed/CompileBuiltinListWarning` for the scope
+        // checker's sibling arm); neither was passing before and neither is
+        // gainable while `ScopeWarning::Useless` has no body.
+        a::Pragma::CompilePragma(p) => {
+            let (_backend, x, _text) = &**p;
+            let q = tc.st.terms.intern_qname(x.clone());
+            // `defName <$> getConstInfo x`.
+            let Some(name) = tc
+                .st
+                .def_id(q)
+                .and_then(|d| tc.st.definition(d))
+                .map(|d| d.name)
+            else {
+                return crate::rules::type_error(
+                    tc,
+                    crate::monad::base::TypeError::NoSuchName(q),
+                );
+            };
+            // `(x' `isInModule`) <$> currentModule`.
+            //
+            // **A `None` current module accepts.**  It means this declaration
+            // was not reached through [`with_current_module`], and the only
+            // caller that does that is `agda_cli::typecheck`'s `seed_decls`,
+            // which flattens an imported module's `ScopedDecl`s and
+            // parameter-free `Section`s and hands `check_decl` the individual
+            // declarations — deliberately, so that one unported declaration
+            // skips rather than losing the whole module.  With nothing to
+            // compare against there is nothing this guard can decide, and the
+            // honest answer is upstream's exit code: both branches of
+            // `ifM` exit 0 in `agda` (the `else` is `uselessPragma`, a benign
+            // warning), so accepting matches it and refusing would refuse
+            // every imported module that carries a `COMPILE` pragma —
+            // `Agda.Builtin.Bool` among them, measured.  What is lost is the
+            // `-Werror` promotion of that warning for a pragma inside an
+            // *import*; it is still caught for the file being checked.
+            let in_module = tc.env.cold.current_module.is_none_or(|m| {
+                let cur = tc.st.side.module(m).clone();
+                tc.st.terms.qname(name).is_in_module(&cur)
+            });
+            if in_module {
+                Ok(())
+            } else {
+                Err(TCErr::NotImplemented(
+                    "COMPILE pragma naming a definition outside the module it \
+                     appears in (Rules/Decl.hs checkPragma's uselessPragma arm; \
+                     agda warns and continues, and agda-tc has no warning \
+                     channel that reaches the driver, so this over-rejects)",
+                ))
+            }
+        }
+        // `A.ForeignPragma rb s -> addForeignCode (rangedThing rb) s`, which
+        // is `modifyTCLens stForeignCode $ Map.insertWith (<>) backend [code]`
+        // and nothing else.  `stForeignCode`'s only readers are the GHC and JS
+        // backends' `getForeignCode`; this build has none, so there is nothing
+        // to record and nothing that could read it.  No check upstream, so
+        // none here — an unknown backend name is accepted in silence by `agda`
+        // too (measured; see the `CompilePragma` arm above).
+        a::Pragma::ForeignPragma(_) => Ok(()),
         a::Pragma::StaticPragma(_) => Err(TCErr::NotImplemented(
             "STATIC pragma (Rules/Decl.hs checkPragma markStatic)",
         )),
