@@ -74,6 +74,13 @@
 #   * Make `on_success` print a block for every declaration rather than for
 #     every raised warning: `AccNoWhere` and `AccAbsurdNoRHS` read
 #     UNEXPECTED-WARNING, and `RejErrorThenAbsurd` too.
+#   * Replace `w.inner()` with `w` in `crate::warnings::fatal`'s
+#     `unsafeDeclarationWarning` match -- i.e. forget that a warning raised
+#     inside a declaration is wrapped in its `traceCall` frame:
+#     `RejNestedUnsafePragmaSafe` reads **WRONG-ACCEPT**, ragda 0 against agda
+#     42.  Measured, against a binary built in a separate `CARGO_TARGET_DIR`.
+#     That row is the reason `ScopeWarning::inner()` exists and the reason the
+#     `NO_TERMINATION_CHECK` pragma in its body is inside a `where` block.
 #
 # AGDA-MISMATCH is reported **before** OVER-REJECT and before the content
 # verdicts: if real `agda` disagrees with `expect.tsv` then this file is what is
