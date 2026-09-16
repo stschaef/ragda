@@ -33,6 +33,20 @@
 //! are the honest transcription of those two cases, and they become live the
 //! moment `primTransp`/`primHComp` gain an equation that can go stuck.
 //!
+//! # The obligation this port skips, which is not in this file
+//!
+//! `prim^glue` is one of `constrainedPrims`: checking an *application* of it
+//! must also check `φ ⊢ a = e 1=1 (t 1=1)`, and that check lives in
+//! `Rules/Application.hs`'s `cubicalPrimitiveArgsCheck`, which is unported —
+//! for all six of its heads, four of which (`primComp`, `primHComp`,
+//! `primTransp`, `primPOr`) were already declarable before this module
+//! existed.  So an incoherent `glue` type-checks here.  It is not a wrong
+//! accept today only because the certification post-pass refuses the file
+//! anyway; `scripts/cubical-oracle.sh`'s `RejGlueIntroIncoherent` is the case
+//! that will say so the day that changes, and `scripts/cubical-glue-depth.sh`
+//! fails if any *other* `Rej*` joins it.  Nothing in this file can close it:
+//! the type is right, and it is the application rule that is missing.
+//!
 //! # Not ported here
 //!
 //! `mkGComp` and `doGlueKanOp`.  Both are pure term builders over `primHComp`
