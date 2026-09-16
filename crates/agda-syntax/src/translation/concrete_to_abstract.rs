@@ -4442,9 +4442,11 @@ fn scope_check_data_def(
     //   `agda` 2.9.0 — a higher inductive type's path constructor names the
     //   point constructor above it, and that is the ordinary idiom, not an
     //   edge case.
-    // * `c : Disc c → D` is `NotInScope: c` under `agda` 2.9.0, and a version
-    //   of this loop that bound the name before checking its own type would
-    //   accept it.  Binding *earlier* than upstream is the wrong-accept
+    // * `c : Disc c → D` is `NotInScope: c` under `agda` 2.9.0.  A version of
+    //   this loop that bound the name before checking its own type was built
+    //   and run: the scope checker accepts it and the file then dies at exit
+    //   86 for an unrelated reason, so the *rejection* survives but its name
+    //   does not.  Binding earlier than upstream is the wrong-accept
     //   direction, so the split must stay exactly here.
     //
     // This port used to check *all* the types in one pass and bind *all* the
@@ -4457,6 +4459,17 @@ fn scope_check_data_def(
     // The datatype's own name needs no help from this loop: it is in scope
     // throughout because `retrieveDataOrRecName` found it already bound by the
     // signature.
+    //
+    // One divergence is *kept*, not introduced, and is called out here because
+    // it is easy to read this loop as a faithful transcription and miss it:
+    // upstream scope checks a constructor's type in the **enclosing** module —
+    // `withCurrentModule m` appears only inside `bindConstructorName`, around
+    // `freshAbstractQName` and the second `bindName'` — while this port checks
+    // it inside the data module `m`.  That predates this change and is left
+    // alone deliberately; with the name now bound in both scopes an
+    // unqualified constructor reference resolves the same either way, so the
+    // rows in `ctor-scope-oracle.sh` cannot tell the two apart and moving it
+    // would be an unmeasured change.
     let kind = crate::scope::base::con_kind_of_name(crate::common::Induction::Inductive);
     let (params, acons) = sm.with_local_vars(|sm| {
         let params = bind_def_params(sm, &def.params)?;

@@ -40,28 +40,36 @@
 # is a `UnequalTypes`, and an implementation that resolved either name to the
 # other constructor swaps both verdicts.  `tails/Mid.inc` is the mirror: every
 # `Disc` clause is `Unit` there, so `MidRefC` -- which points *forward* -- has
-# nothing but the scope rule keeping it from exit 0, and an implementation that
-# bound all the names before checking any type reads WRONG-ACCEPT rather than
-# passing on an unrelated type error.
+# nothing but the scope rule between it and exit 0, and no unrelated type error
+# to pass on.
 #
 # # Verifying this suite is a must-fail, in both directions
 #
-# In `scope_check_data_def` (`crates/agda-syntax/src/translation/
+# All three of these were built and run; the numbers below are measured, not
+# predicted.  In `scope_check_data_def` (`crates/agda-syntax/src/translation/
 # concrete_to_abstract.rs`):
 #
 # * **The state before this change** -- collect `(cr, ax, cfx, cy, ty)` for
-#   every constructor in one loop, then bind every name in a second -- was
-#   measured: `LastRefA` and `MidRefA` read OVER-REJECT (`NotInScope`), 2
-#   failures.
-# * **The cheap wrong version** -- bind every name *first*, then check every
-#   type -- makes `MidRefC` read WRONG-ACCEPT and `LastRefC`/`MidRefB` lose
-#   their `NotInScope` tag.  (`LastRefC` still exits non-zero either way, which
-#   is exactly why the tag column exists: a self-reference that is *accepted*
-#   by the scope checker fails later for an unrelated reason and an exit-code
-#   oracle cannot tell the two apart.)
-# * **Binding one step early** -- move `bind_name` above `to_abstract_ctx`
-#   inside the loop -- is the same, and is the wrong-accept direction the fix
-#   had to avoid.
+#   every constructor in one loop, then bind every name in a second: 3
+#   failures.  `LastRefA` and `MidRefA` read OVER-REJECT (`NotInScope`), and
+#   `LastRefB` reads WRONG-ERROR(NotInScope) -- it is rejected, but for the
+#   scope reason rather than the `UnequalTypes` the discriminator is there to
+#   produce.
+# * **Binding one step early** -- move the two `bind_name`s above
+#   `to_abstract_ctx` inside the loop, so a constructor is in scope in its own
+#   type: 3 failures, all WRONG-ERROR.  `LastRefC`, `MidRefB` and `HitRefSelf`
+#   stop being `NotInScope`.
+# * **Binding every name up front, then checking every type**: 5 failures, all
+#   WRONG-ERROR -- the three self/forward rows plus `MidRefC` and
+#   `HitRefLater`.
+#
+# Note what that last line does *not* say.  Neither wrong version reaches exit
+# 0 on a row it should reject: `MidRefC` under the bind-all-first version fails
+# at exit 86 with "the name MidRefC.D.c is in scope but has no definition in
+# the signature", because the type checker has not reached `c` yet.  So an
+# exit-code-only oracle -- the shape every other `*-oracle.sh` here uses --
+# would have passed both wrong versions clean.  The `tag` column is the only
+# thing that fails them, and it is the reason this suite has one.
 #
 # # The one XFAIL
 #
