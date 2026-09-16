@@ -126,6 +126,29 @@ pub struct Diagnostic {
     pub location: Location,
     pub error_name: &'static str,
     pub message: String,
+    /// The `when …` trail: *what the checker was doing* when the error was
+    /// raised.
+    ///
+    /// # Exactly one frame, and only a recorded one
+    ///
+    /// `Agda.TypeChecking.Errors`' `PrettyTCM TCErr` is
+    ///
+    /// ```haskell
+    /// vcat [ hsep [ range, "error:", brackets name ]
+    ///      , prettyTCM e                     -- the body
+    ///      , prettyTCM (clEnv e ^. eCall) ]  -- this
+    /// ```
+    ///
+    /// and `envCall :: Maybe (Closure Call)` is a **single** `Maybe`, not a
+    /// stack: `traceCall` *replaces* it, so what prints is the innermost call
+    /// in scope at the raise point and nothing above it.  This field is that
+    /// one frame, already rendered, or `None`.
+    ///
+    /// `None` is the honest answer whenever the frame was not recorded, and
+    /// this port records far fewer frames than upstream pushes — see
+    /// [`Diagnostic::with_context`] for the rule that keeps a missing frame
+    /// from turning into a wrong one.
+    pub context: Option<String>,
 }
 
 /// What Agda prints before `: error:`.
@@ -167,7 +190,39 @@ impl Diagnostic {
             location,
             error_name,
             message: message.into(),
+            context: None,
         }
+    }
+
+    /// Attach the `when …` trail.
+    ///
+    /// # The rule this enforces, and why it is a rule
+    ///
+    /// The caller passes the frame **it recorded at the raise point**, already
+    /// rendered in upstream's words.  It must not pass a frame it reconstructed
+    /// afterwards, and it must not walk *up* a call stack looking for a frame
+    /// it can render when the innermost one is unrenderable.
+    ///
+    /// The reason is that this port's `traceCall` coverage is a strict subset
+    /// of upstream's.  Measured, on a three-line file:
+    ///
+    /// ```agda
+    /// module T where
+    /// data D : Set where
+    ///   c : Set -> D
+    /// ```
+    ///
+    /// `agda` 2.9.0 prints `when checking that the type Set of an argument to
+    /// the constructor c fits in the sort Set of the datatype.` — its
+    /// `CheckConArgFitsIn` frame.  `agda_tc` has no such frame; the innermost
+    /// one it records there is `Call::CheckConstructor`.  Printing *that*
+    /// would be a true sentence about an **outer** call presented where the
+    /// reader expects the inner one, which is how a user is sent to debug the
+    /// wrong line.  So the caller renders the innermost recorded frame or
+    /// nothing, and `None` prints nothing at all.
+    pub fn with_context(mut self, context: Option<String>) -> Diagnostic {
+        self.context = context;
+        self
     }
 }
 
@@ -179,8 +234,13 @@ impl fmt::Display for Diagnostic {
             Location::NoRange => write!(f, "error: [{}]", self.error_name)?,
             loc => write!(f, "{loc}: error: [{}]", self.error_name)?,
         }
+        // `vcat` drops empty documents (`$$` with `empty` is the identity), so
+        // an error with no body puts the trail straight under the header.
         if !self.message.is_empty() {
             write!(f, "\n{}", self.message)?;
+        }
+        if let Some(c) = &self.context {
+            write!(f, "\n{c}")?;
         }
         Ok(())
     }
@@ -338,6 +398,57 @@ mod tests {
             end: LineCol::new(5, 14),
         };
         assert_eq!(r.to_string(), "F.agda:3.1-5.14");
+    }
+
+    /// Checked byte for byte against `~/agda/test/Fail/Issue580.err`, which
+    /// `agda` 2.9.0 reproduces exactly:
+    ///
+    /// ```text
+    /// Issue580.agda:5.17-24: error: [PrivateRecordField]
+    /// Record fields cannot be private
+    /// when scope checking the declaration
+    ///   A : Set
+    /// ```
+    #[test]
+    fn the_trail_goes_under_the_body() {
+        let d = Diagnostic::new(
+            Location::Range(SrcRange {
+                file: "Issue580.agda".into(),
+                start: LineCol::new(5, 17),
+                end: LineCol::new(5, 24),
+            }),
+            "PrivateRecordField",
+            "Record fields cannot be private",
+        )
+        .with_context(Some(
+            "when scope checking the declaration\n  A : Set".to_owned(),
+        ));
+        assert_eq!(
+            d.to_string(),
+            "Issue580.agda:5.17-24: error: [PrivateRecordField]\n\
+             Record fields cannot be private\n\
+             when scope checking the declaration\n  A : Set"
+        );
+    }
+
+    /// `vcat` skips the empty body: a `TypeError` whose printer is not ported
+    /// yet still puts its trail directly under the header rather than leaving
+    /// a blank line, which is what upstream's `$$` does with `empty`.
+    #[test]
+    fn an_empty_body_does_not_leave_a_blank_line_before_the_trail() {
+        let d = Diagnostic::new(Location::NoRange, "SomeError", "")
+            .with_context(Some("when checking the definition of f".to_owned()));
+        assert_eq!(
+            d.to_string(),
+            "error: [SomeError]\nwhen checking the definition of f"
+        );
+    }
+
+    /// No recorded frame prints no trail — not a guess at one.
+    #[test]
+    fn no_context_prints_nothing_extra() {
+        let d = Diagnostic::new(Location::NoRange, "SomeError", "boom").with_context(None);
+        assert_eq!(d.to_string(), "error: [SomeError]\nboom");
     }
 
     #[test]

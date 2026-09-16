@@ -773,8 +773,34 @@ fn old_module_name(sm: &mut ScopeM<'_>, q: &CQName) -> ScopeResult<ModuleName> {
 /* -------------------------------------------------------------------------- */
 
 /// `toAbstract :: C.Expr -> ScopeM A.Expr`.
+///
+/// # The frame this port does *not* push, and what it does instead
+///
+/// Upstream wraps this in `traceCall (ScopeCheckExpr e)`
+/// (`ConcreteToAbstract.hs:783`, `:870`, and `:771` for the identifier case),
+/// on **every** node — `toAbstract` recurses, so a nested expression replaces
+/// the frame with itself.  In Haskell the frame shares the very expression
+/// being checked and costs nothing; here it would have to own it, and cloning
+/// every subtree at every node is quadratic in the expression.  So the frame
+/// is not recorded.
+///
+/// What is recorded instead is the *fact that there was one*:
+/// [`ScopeM::unrecorded_frames`] goes up on the way in and back down only on
+/// the way out **successfully**, so an error that escapes leaves it raised all
+/// the way to [`to_abstract_decl`], which then prints **no** trail rather than
+/// the enclosing declaration's.
+///
+/// That distinction is the whole point.  `~/agda/test/Fail/Issue2167.agda` is
+/// `loop = .Set`; `agda` 2.9.0 says `when scope checking .Set` and the
+/// declaration's frame would say `when scope checking the declaration loop =
+/// .Set` — true, but it is the *outer* call presented where the reader expects
+/// the inner one, and it points at the whole declaration instead of the
+/// offending token.  Silence is the honest answer; six `test/Fail` goldens
+/// stay unmatched for it.
 pub fn to_abstract_expr(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
+    sm.unrecorded_frames += 1;
     let e = to_abstract_expr_(sm, e)?;
+    sm.unrecorded_frames -= 1;
     Ok(sm.annotate_expr(e))
 }
 
@@ -2771,9 +2797,83 @@ fn interesting_opaque_decl(d: &a::Declaration) -> bool {
 }
 
 /// `toAbstract :: NiceDeclaration -> ScopeM (Maybe A.Declaration)`.
+///
+/// # `traceCall (ScopeCheckDeclaration d)`
+///
+/// Upstream wraps the whole of `toAbstract` for a `NiceDeclaration` in
+/// `traceCall (ScopeCheckDeclaration d)` (`ConcreteToAbstract.hs:1930`), which
+/// is what puts `when scope checking the declaration …` under a scope error.
+/// This is the same bracket, with the frame kept in
+/// [`ScopeM::error_call`](crate::scope::monad::ScopeM::error_call) rather than
+/// in a reader environment.
+///
+/// ## Why the innermost frame wins, and cannot go stale
+///
+/// `error_call` is cleared on the way **in** and written on the way **out**,
+/// and only when it is still `None`:
+///
+/// * The stack unwinds innermost-first, so the innermost failing frame is the
+///   first to find `None` and the only one to write.  That is upstream's
+///   `envCall`, which `traceCall` *replaces* rather than stacks.
+/// * A stale frame from an error some caller recovered from is cleared by the
+///   next `to_abstract_decl` to start, because no frame can start while the
+///   stack is unwinding.  So the discipline does not rest on there being no
+///   recovery site anywhere in the scope checker — which is a property that
+///   could quietly stop holding.
+///
+/// ## The cost, which is real
+///
+/// The frame owns its payload, so the declaration is cloned on the way in.
+/// Haskell's frame shares the very `NiceDeclaration` being checked and pays
+/// nothing. The clone is live only for its own frame, so the peak is the
+/// current spine rather than the file — and `NiceModule`'s frame carries an
+/// **empty** body, exactly as upstream's does
+/// (`ConcreteToAbstract.hs:2047`: `NiceModule r p a e x tel []`), which is what
+/// keeps a module's frame from retaining the whole module.
 fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declaration>> {
-    let ds = to_abstract_decl_(sm, d)?;
-    Ok(sm.annotate_decls(ds))
+    let frame = trail_frame(&d);
+    sm.error_call = None;
+    // This declaration's own bracket is the innermost one *so far*: a
+    // declaration nested inside an expression (a `where` block, say) gets its
+    // own frame and upstream's `envCall` would name it.  Restored on the way
+    // out so that an expression the declaration was nested in still knows its
+    // own frame was never recorded.
+    let saved_unrecorded = std::mem::replace(&mut sm.unrecorded_frames, 0);
+    match to_abstract_decl_(sm, d) {
+        Ok(ds) => {
+            sm.unrecorded_frames = saved_unrecorded;
+            Ok(sm.annotate_decls(ds))
+        }
+        Err(e) => {
+            // `unrecorded_frames` is deliberately **not** restored here: it is
+            // the evidence that a frame upstream would have printed was not
+            // recorded, and it has to survive up to whichever declaration
+            // bracket catches this error.
+            if sm.error_call.is_none() && sm.unrecorded_frames == 0 {
+                sm.error_call = Some(frame);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The `ScopeCheckDeclaration` frame for `d`: `notSoNiceDeclarations d`.
+///
+/// `NiceModule`'s body is dropped first, which is upstream's own choice at
+/// `ConcreteToAbstract.hs:2047` and not an abbreviation invented here: the
+/// declarations inside a module get frames of their own, so printing them
+/// again under the module's would repeat the file.
+fn trail_frame(d: &ND) -> crate::scope::monad::ScopeCall {
+    use crate::concrete::definitions::not_so_nice_declarations;
+    let d = match d {
+        ND::NiceModule(r, m) => {
+            let mut m = m.clone();
+            m.decls = Vec::new();
+            ND::NiceModule(r.clone(), m)
+        }
+        d => d.clone(),
+    };
+    crate::scope::monad::ScopeCall::Declaration(not_so_nice_declarations(d))
 }
 
 /// `NiceMutual`'s `TerminationCheck Measure` as `MutualInfo`'s
@@ -4570,6 +4670,72 @@ mod tests {
         let mut i = NoImports;
         let mut sm = ScopeM::new(&mut i);
         scope_check_module(&mut sm, &m)
+    }
+
+    /// As `check`, but also hands back the `when scope checking …` trail the
+    /// run recorded, already rendered.
+    fn check_trail(src: &str) -> (Result<TopLevelInfo, ScopeError>, Option<String>) {
+        let text = agda_utils::utf8::decode_text(src.as_bytes()).expect("valid UTF-8");
+        let m = module_parser(Lexer::for_source(&text)).expect("the fixture parses");
+        let mut i = NoImports;
+        let mut sm = ScopeM::new(&mut i);
+        let r = scope_check_module(&mut sm, &m);
+        let t = sm.error_call.as_ref().map(ToString::to_string);
+        (r, t)
+    }
+
+    /// The trail names the **innermost** declaration that failed, not the
+    /// outermost one it was nested in.
+    ///
+    /// Checked byte for byte against `agda` 2.9.0 on
+    /// `~/agda/test/Fail/Issue580.agda`, whose golden is
+    ///
+    /// ```text
+    /// Issue580.agda:5.17-24: error: [PrivateRecordField]
+    /// Record fields cannot be private
+    /// when scope checking the declaration
+    ///   A : Set
+    /// ```
+    ///
+    /// — the field, at 5.17-24, and not the `record Bad` that encloses it.
+    #[test]
+    fn the_trail_names_the_innermost_declaration() {
+        let (r, trail) = check_trail(
+            "module Issue580 where\n\nrecord Bad : Set\u{2081} where\n  private field A : Set\n",
+        );
+        assert!(matches!(r, Err(ScopeError::PrivateRecordField(_))), "{r:?}");
+        assert_eq!(
+            trail.as_deref(),
+            Some("when scope checking the declaration\n  A : Set")
+        );
+    }
+
+    /// An error raised inside an expression gets **no** trail, not the
+    /// enclosing declaration's.
+    ///
+    /// `~/agda/test/Fail/Issue2167.agda` is `loop = .Set`, and `agda` 2.9.0
+    /// prints `when scope checking .Set` — its `ScopeCheckExpr` frame, which
+    /// this port does not record.  `when scope checking the declaration loop =
+    /// .Set` is a true sentence and the wrong one: it is the outer call where
+    /// the reader expects the inner, and it points at the whole declaration
+    /// rather than the offending `.Set`.
+    #[test]
+    fn an_error_inside_an_expression_gets_no_declaration_trail() {
+        let (r, trail) = check_trail("module Issue2167 where\n\nloop = .Set\n");
+        assert!(
+            matches!(r, Err(ScopeError::InvalidDottedExpression(_))),
+            "{r:?}"
+        );
+        assert_eq!(trail, None);
+    }
+
+    /// A scope check that *succeeds* records no trail, so a later error cannot
+    /// inherit a frame from an unrelated declaration.
+    #[test]
+    fn a_successful_scope_check_leaves_no_trail() {
+        let (r, trail) = check_trail("module M where\n\npostulate A : Set\n");
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(trail, None);
     }
 
     /// As `check`, but also hands back the warnings the run posted.

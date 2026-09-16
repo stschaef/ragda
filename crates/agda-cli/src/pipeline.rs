@@ -1422,6 +1422,10 @@ fn scope_check(
         .iter()
         .map(|ip| ip.range.clone())
         .collect();
+    // `clEnv e ^. eCall`: the frame the innermost failing scope check was
+    // under.  Taken before `sm` goes, and meaningful only on the `Err` arm
+    // below — a scope check that succeeded leaves it `None`.
+    let error_call = sm.error_call.take();
     drop(sm);
     let failures = std::mem::take(&mut imports.failures);
     let imported = imports.take_imported();
@@ -1454,7 +1458,11 @@ fn scope_check(
         }),
         // Not a gap in the port: this file really is ill-scoped.
         Err(e) if !blames_the_port(&e, &unresolved, &blameable) => Err(Scoped::Rendered(
-            with_fatal_warnings(inv, &warnings, scope_diagnostic(&e).to_string()),
+            with_fatal_warnings(
+                inv,
+                &warnings,
+                scope_diagnostic(&e, error_call.as_ref()).to_string(),
+            ),
         )),
         Err(ScopeError::Unsupported(_, what)) => Err(Scoped::Incomplete(format!(
             "{what} (agda_syntax::translation::concrete_to_abstract)"
@@ -1582,10 +1590,19 @@ fn blames_the_port(
 /// constructor, so it matches the bracketed tag in `test/Fail/*.err`.  The
 /// *body* is this port's own wording and is not expected to match upstream's
 /// yet; that is a `Fail`-suite conformance job, not this one.
+///
+/// `call` is the `when scope checking …` trail — the frame
+/// `ScopeM::error_call` recorded at the raise point, or `None`.  It is passed
+/// through verbatim: nothing here reconstructs a frame the scope checker did
+/// not record.
 #[cfg(feature = "scope")]
-fn scope_diagnostic(e: &agda_syntax::scope::monad::ScopeError) -> Diagnostic {
+fn scope_diagnostic(
+    e: &agda_syntax::scope::monad::ScopeError,
+    call: Option<&agda_syntax::scope::monad::ScopeCall>,
+) -> Diagnostic {
     let location = report::src_range(&e.range()).map_or(Location::NoRange, Location::Range);
     Diagnostic::new(location, scope_error_name(e), e.to_string())
+        .with_context(call.map(ToString::to_string))
 }
 
 /// The `ErrorName` a `ScopeError` prints under, with the *wrapper* variants
