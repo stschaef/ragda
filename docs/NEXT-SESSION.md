@@ -256,6 +256,67 @@ promote them.
 This matters for reflection specifically: `pattern `Nat = def (quote Nat) []`
 is how essentially every reflection-using corpus file writes a term pattern.
 
+### `termination_ran`'s `d.copy` gate is gone, and what licensed upstream's literal
+
+Established from the Haskell, with lines, because the brief for this asked the
+wrong question ("does upstream re-check a copy, or inherit?"):
+
+- `Monad/Signature.hs:771,787` — upstream **does** write `_funTerminates =
+  Just True` and `clauseRecursive = NotRecursive` on a copy as literals.
+- `Termination/TermCheck.hs:110` — `A.Apply {} -> return mempty`.  The
+  termination checker never visits a module application as a declaration.
+
+So upstream inherits and does not re-check — but **inheriting the source's
+stamps is not the fix either**, because the source's stamps say nothing about
+`ts'`, and everything interesting about a copy is in `ts'`.  What licenses
+upstream's literal is somewhere else entirely: a copy is added under the
+ambient `envMutualBlock`, so a module application *inside an open mutual
+block* joins it, and `TermCheck.hs`'s `tryReduceNonRecursiveClause` **reduces
+through** the copy's clause, putting the calls hiding in the arguments into
+that block's call graph.  `test/Fail/Issue7751`'s error names the problematic
+call at the `Bad` inside `open M Bad` — a position only the reduct contains.
+
+`tryReduceNonRecursiveClause` is not ported, and the comment at
+`termination/term_check.rs`'s `ExtractCalls Term` claimed skipping it is
+"strictly more edges, strictly more rejection".  **That sentence was the bug.**
+Its success continuation is `extract` on the *reduct*; skipping it loses every
+edge that only the reduct mentions, which is exactly the arguments of a module
+application.
+
+The ledger that replaced the gate: `copy_def_` writes `NotRecursive` only when
+the copy is **alone in its mutual block** (`env.cold.mutual_block.is_none()`,
+the branch on which `add_constant` calls `new_mutual_block()`), where it is a
+theorem about a freshly created name; `MaybeRecursive` otherwise.
+`termination_ran` grew a copied-`Datatype` arm and a copied-`Record` clause
+test that read it — `rec_check::mark_recursive` re-stamps only a
+`Defn::Function`, so those two clauses carry the copier's stamp and no one
+else's.
+
+`funTerminates` is deliberately left at upstream's `Just True`: `reduce.rs`
+reads it as permission to unfold (`None` means `UnconfirmedReductions`), so an
+"honest" `None` there would stop copies computing.  It is not what the audit
+reads.
+
+Measured: Succeed exit-0 **378 -> 380** (`Issue242`, `Issue8443b`; nothing
+lost), both `Fail` sweeps byte-identical, exit-0 on `Fail` unchanged at
+`{Issue2723, Issue4723}`.  `Issue7304b` and `OpaqueCopy` moved off this
+blocker and now stop at **"an opaque block is not fully handled"**;
+`RecursiveInstanceSearch` has an independent import-cone blocker
+(`Common.Level`'s explicit `import Agda.Primitive`).  So of the four
+`Nat._+_` cases the last brief named, only one could ever have scored.
+
+### A copied projection reduces again
+
+`Monad/Signature.hs:783` dispatches the copy's clause body on the **original**
+being a projection; this port dispatched on `(old_proj, new_proj)` both being
+`Some`.  When `ts'` reaches `projIndex` the module parameters swallow the
+record value, `new_proj` is `None`, and the port fell through to a `Def x ts'`
+that is *stuck* — this port's field projections have no clauses.  Fixed by
+transcribing `projDropParsApply`'s `dropCommon` branch, which is degenerate
+here: `pars'` empty, `args' = drop (projIndex - 1) ts'`.
+`scripts/cert-oracle.sh`'s `AccCopyProjApplied` / `RejCopyProjApplied` are the
+`T true = Unit / T false = Empty` twin pair.
+
 ### Known holes with no reader (the signature defect class, 21 found)
 
 - `TCState::warnings` has **no reader that reaches stdout** — `typecheck.rs`
