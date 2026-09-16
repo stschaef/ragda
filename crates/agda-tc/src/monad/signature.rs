@@ -442,6 +442,81 @@ fn copy_def_(
         }
     };
 
+    // `clauseRecursive = NotRecursive -- definitely not recursive`
+    // (`Monad/Signature.hs:787`), and why this port does not write that as a
+    // literal.
+    //
+    // # What upstream is asserting, and what licenses it
+    //
+    // Upstream really does stamp both `clauseRecursive = NotRecursive` and
+    // `_funTerminates = Just True` (`Signature.hs:771`) on a copy without any
+    // analysis having looked at it, and `Termination/TermCheck.hs:110` really
+    // does say `A.Apply {} -> return mempty` — the termination checker never
+    // visits a module application as a declaration.  So upstream *inherits*
+    // here; it does not re-check.
+    //
+    // What licenses that is not the clause on its own.  The copy is added
+    // with the ambient `envMutualBlock` ([`add_constant`] does the same), so
+    // when the module application sits inside an open mutual block the copy
+    // becomes a member of it, and the block's own termination check is what
+    // discharges the obligation: `TermCheck.hs`'s `tryReduceNonRecursiveClause`
+    // *reduces through* the copy's clause, so the calls hiding in `ts'` land
+    // in the block's call graph.  `~/agda/test/Fail/Issue7751` is that case —
+    //
+    // ```agda
+    // module M (X : Set) where
+    //   data X' : Set where
+    // Bad : Set
+    // open M Bad
+    // Bad = X'
+    // ```
+    //
+    // — and `agda` 2.9.0 reports `[TerminationIssue]` with the problematic
+    // call at `Bad` *inside the module application*, i.e. at a call it could
+    // only have found by unfolding the copy's clause.
+    //
+    // # Why the literal is not safe in this port
+    //
+    // `tryReduceNonRecursiveClause` is not ported (see the comment at
+    // `crate::termination::term_check`'s `ExtractCalls Term`), and
+    // `rec_check::mark_recursive` re-stamps only a [`Defn::Function`].  So a
+    // copied `Datatype` or `Record` keeps whatever the copier wrote, for ever,
+    // and `agda-cli`'s `audit::termination_ran` reads exactly that field.  A
+    // literal `NotRecursive` there is an obligation recorded without being
+    // discharged — the `terminates: Some(true)` bug this project has already
+    // had once.
+    //
+    // # The ledger
+    //
+    // `NotRecursive` is written only where it is a *theorem* rather than an
+    // assertion: when the copy is **alone in its mutual block**, which is
+    // exactly `tc.env.cold.mutual_block.is_none()` — the branch on which
+    // [`add_constant`] calls `new_mutual_block()` and the copy is the sole
+    // member.  Then `y`'s body is `x ts'` with `y` freshly created by
+    // `copy_name`, so nothing in it can mention `y`; and no *later* definition
+    // can close a loop through it either, because to get back into `y`'s body
+    // a name must occur in `ts'`, and `ts'` was fixed before that definition
+    // existed.  A name that *was* forward-declared when the copy was made
+    // (`Bad` above) puts the copy in that name's block instead, which is the
+    // other branch.
+    //
+    // Otherwise the copy joins an open mutual block, its clause is a fresh
+    // obligation against names that block has not finished checking, and
+    // `MaybeRecursive` — upstream's own "the analysis has not run yet" — is
+    // what is true.  `rec_check` overwrites it with the real verdict for a
+    // `Function`; for a `Datatype`/`Record` it stands, and the audit reads it
+    // and defers to `acyclic`.
+    //
+    // `funTerminates` is deliberately left at upstream's `Just True`: it is
+    // read by [`crate::reduce`] as *permission to unfold* (`None` means
+    // `UnconfirmedReductions`), so writing `None` here would stop copies
+    // computing.  It is not the evidence the audit reads; the clause stamp is.
+    let recursive = if tc.env.cold.mutual_block.is_none() {
+        ClauseRecursive::NotRecursive
+    } else {
+        ClauseRecursive::MaybeRecursive
+    };
+
     let cl = Clause {
         lhs_range: Range::None,
         full_range: Range::None,
@@ -450,7 +525,7 @@ fn copy_def_(
         body: Some(body),
         ty: Some(Arg::new(common::default_arg_info(), t)),
         catchall: Catchall::NoCatchall,
-        recursive: ClauseRecursive::NotRecursive,
+        recursive,
         unreachable: Some(false),
         ellipsis: ExpandedEllipsis::NoEllipsis,
         where_module: None,

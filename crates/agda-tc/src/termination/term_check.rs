@@ -2080,10 +2080,50 @@ fn extract_one_term(
         }
         // `Def g es -> tryReduceNonRecursiveClause g es extract $ function g es`.
         //
-        // `tryReduceNonRecursiveClause` is not ported.  It exists to make a
-        // call *disappear* by reducing it away with a non-recursive clause, so
-        // skipping it leaves the call in the graph: strictly more edges,
-        // strictly more rejection.
+        // `tryReduceNonRecursiveClause` is not ported.
+        //
+        // # The sentence that used to stand here was false
+        //
+        // It said: "It exists to make a call *disappear* by reducing it away
+        // with a non-recursive clause, so skipping it leaves the call in the
+        // graph: strictly more edges, strictly more rejection."  That is not
+        // what it does.  Upstream is
+        //
+        // ```haskell
+        // Def g es -> tryReduceNonRecursiveClause g es extract $ function g es
+        // ```
+        //
+        // and the success continuation is `extract` **on the reduct**, not a
+        // discard.  When the reduct mentions names the unreduced spine did
+        // not, skipping the reduction loses those edges.
+        //
+        // `~/agda/test/Fail/Issue7751` is the witness, measured against `agda`
+        // 2.9.0:
+        //
+        // ```agda
+        // module M (X : Set) where
+        //   data X' : Set where
+        // Bad : Set
+        // open M Bad
+        // Bad = X'
+        // ```
+        //
+        // Checking `Bad`'s clause reaches `Def X' []`.  `X'` is the copy
+        // `open M Bad` made, it is in `Bad`'s mutual block, and its spine is
+        // empty — so `function X' []` records `Bad → X'` and extracts nothing
+        // else.  Upstream instead reduces `Def X' []` through the copy's
+        // `dataClause` to `Def M.X' [Apply Bad]` and extracts *that*, which
+        // yields `Bad → Bad`; its error names the call at the `Bad` inside the
+        // module application, a position only the reduct contains.  This build
+        // finds no such call, and rejects the file through `agda-cli`'s
+        // `audit::acyclic` instead.
+        //
+        // So the missing edges are real, they are exactly the ones a module
+        // application hides in its arguments, and what stands in for them is
+        // the ledger `monad::signature::copy_def_` writes on a copy's clause:
+        // a copy that joined an open mutual block is stamped `MaybeRecursive`,
+        // and `audit::termination_ran` refuses to answer `Ran` over it.  Do
+        // not restore the claim that skipping this is conservative.
         Term::Def(g, es) => {
             let es_v: Vec<Elim> = m.tc.st.terms.elims(tier, es).to_vec();
             function(m, nodes, g, &es_v, guarded, raise, stack, calls);

@@ -2538,18 +2538,30 @@ mod audit {
     /// The `Ran` route: did the real pass leave its footprint on everything it
     /// would have had to visit?
     ///
-    /// # A copy's footprint is not a footprint
+    /// Is a copied `Datatype`/`Record`'s synthesised clause one whose
+    /// termination obligation has been discharged?
     ///
-    /// `monad::signature::copy_def_` builds the copy's single clause with
-    /// `recursive: ClauseRecursive::NotRecursive` and `terminates: Some(true)`
-    /// written in as literals, and gives a copied `Datatype`/`Record` a
-    /// `dataClause`/`recClause` the same way.  Those are exactly the three
-    /// fields this route reads, so over a signature containing a copy it is
-    /// not reading the termination checker's footprint at all — it is reading
-    /// the *copier's*, which was stamped without any analysis having looked at
-    /// the clause.
+    /// `None` — no clause at all — is vacuous: `copy_def_` gives every copied
+    /// data and record type a clause, so this is a definition that came from
+    /// somewhere else and has no copier's stamp to distrust.
     ///
-    /// `~/agda/test/Fail/Issue7751` is the file that makes this concrete:
+    /// `MaybeRecursive` is `copy_def_`'s honest ledger entry for a copy that
+    /// joined an *open* mutual block, where `ts'` can name something that block
+    /// has not finished checking.  Nothing re-stamps a data or record clause
+    /// afterwards, so it is still the copier speaking, and the answer is no.
+    fn copy_clause_discharged(cl: Option<&agda_tc::syntax_internal::Clause>) -> bool {
+        match cl {
+            None => true,
+            Some(c) => c.recursive != ClauseRecursive::MaybeRecursive,
+        }
+    }
+
+    /// # A copy's footprint is not a footprint, and what replaced the blanket
+    ///
+    /// This route used to open with `if d.copy { return None; }` — one copied
+    /// definition anywhere in the signature and the whole route declined, for
+    /// every definition in the file.  The hazard it was holding back is
+    /// `~/agda/test/Fail/Issue7751`:
     ///
     /// ```agda
     /// module M (X : Set) where
@@ -2559,29 +2571,38 @@ mod audit {
     /// Bad = X'
     /// ```
     ///
-    /// `agda` 2.9.0 reports `[TerminationIssue]` naming the call `Bad` at the
-    /// module application.  Here the cycle runs `Bad → X' → Bad` through the
-    /// copy's `dataClause`, and this route used not to look at a
-    /// `Defn::Datatype` at all while still answering `Ran` on the strength of
-    /// the other definitions in the file — so the row read `ran` over a
-    /// signature whose one interesting definition it had never visited.
-    /// [`acyclic`] *does* follow `dt.clause` (see [`call_graph_roots`]), so
-    /// deferring to it is the whole fix.
+    /// `agda` 2.9.0 reports `[TerminationIssue]` naming the call `Bad` *at the
+    /// module application*.  The cycle runs `Bad → X' → Bad` through the copy's
+    /// `dataClause`, this route looked at no `Defn::Datatype` at all, and it
+    /// still answered `Ran` on the strength of `Bad` — a signature whose one
+    /// interesting definition it had never visited.
     ///
-    /// Deferring is a strict weakening of what this route claims and can only
-    /// make the audit refuse more often: `acyclic` either re-derives the
-    /// theorem from the signature in front of it or says why it could not.
+    /// The blanket is gone because the stamp it could not trust is now written
+    /// honestly.  `monad::signature::copy_def_` used to put
+    /// `ClauseRecursive::NotRecursive` on a copy's synthesised clause as a
+    /// literal; it now writes `NotRecursive` only when the copy is alone in its
+    /// mutual block — where it is a theorem about a freshly created name — and
+    /// `MaybeRecursive` otherwise.  See the ledger comment at that clause for
+    /// the argument, and for what upstream does instead
+    /// (`Termination/TermCheck.hs:110`'s `A.Apply {} -> return mempty` plus
+    /// `tryReduceNonRecursiveClause`, which this port does not have).
     ///
-    /// The test is `Definition::copy`, i.e. upstream's `defCopy`, rather than
-    /// "has a `dataClause`", because the fields differ per `Defn` and a copy
-    /// of an `Axiom` or a `Primitive` becomes an inline `Defn::Function` whose
-    /// stamped clause looks like any other.  One flag covers all of them.
+    /// So the `Function` arm below needs no copy test: a copy that is a fresh
+    /// inline function presents the same `MaybeRecursive` any unchecked
+    /// function does.  What *did* need an arm is the copied `Datatype` and the
+    /// copied `Record`, because `rec_check::mark_recursive` re-stamps only a
+    /// `Defn::Function` — so a copied data or record clause keeps the copier's
+    /// stamp for ever, and nothing else in this route would ever read it.
+    /// That is the `Issue7751` shape, and it is now refused one definition at a
+    /// time rather than by refusing the file.
+    ///
+    /// Deferring to [`acyclic`] is a strict weakening of what this route
+    /// claims and can only make the audit refuse more often: `acyclic` either
+    /// re-derives the theorem from the signature in front of it or says why it
+    /// could not.
     fn termination_ran(st: &TCState) -> Option<Discharge> {
         let mut relevant = 0usize;
         for d in live(st) {
-            if d.copy {
-                return None;
-            }
             match concrete(&d.the_def) {
                 Defn::Function(f) if !f.clauses.is_empty() => {
                     relevant += 1;
@@ -2648,6 +2669,37 @@ mod audit {
                 Defn::Record(r) => {
                     relevant += 1;
                     if r.terminates != Some(true) {
+                        return None;
+                    }
+                    // A copy's `recClause` is a *new* obligation that the
+                    // source's `recTerminates` says nothing about: it is the
+                    // clause `R' = R ts'`, and everything interesting about it
+                    // is in `ts'`, which did not exist when the source was
+                    // checked.  `copy_def_` stamps it `NotRecursive` only when
+                    // the copy is alone in its mutual block; otherwise it is
+                    // `MaybeRecursive` and this is the reader that sees so.
+                    if d.copy && !copy_clause_discharged(r.clause.as_ref()) {
+                        return None;
+                    }
+                }
+                // A copied `Datatype`'s `dataClause`, which nothing else in
+                // this route reads.  `rec_check::mark_recursive` re-stamps a
+                // `Defn::Function` and `mark_non_recursive` a `Function` or a
+                // `Record`; neither touches a `Datatype`, so this clause
+                // carries the copier's stamp and no one else's.  It is
+                // `~/agda/test/Fail/Issue7751`'s cycle, and it is counted as
+                // *relevant* for the same reason the `Defn::Primitive` arm
+                // below is: a definition this route does not count is a
+                // definition a neighbour can answer `Ran` on behalf of.
+                //
+                // A non-copy `Defn::Datatype` is still not counted.  Upstream's
+                // `termDef` extracts nothing from one (`TermCheck.hs:520`'s
+                // `_ -> return empty`), so there is no footprint to read, and
+                // asking for one would refuse every file with a data type in
+                // it.
+                Defn::Datatype(dt) if d.copy => {
+                    relevant += 1;
+                    if !copy_clause_discharged(dt.clause.as_ref()) {
                         return None;
                     }
                 }
