@@ -165,6 +165,8 @@
 //!   `Relevant` is therefore refused rather than checked in the wrong
 //!   context.
 
+pub mod system;
+
 use agda_syntax::abstract_syntax as a;
 use agda_syntax::common::{self, Arg, ArgInfo, Catchall, IsMacro, NamedArg, Relevance};
 use agda_syntax::position::{HasRange, Range};
@@ -757,13 +759,17 @@ pub(crate) fn check_fun_def_s(
     };
 
     let mut clauses: Vec<Clause> = Vec::with_capacity(spine.len());
+    // `(cs, CPC isOneIxs) <- return $! (second mconcat . unzip) cs`.
+    let mut is_one_ixs: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     let mut copattern_so_far = false;
     for c in &spine {
         if c.lhs.def_name != *name {
             // `checkClause` upstream trusts the scope checker here.
             return crate::monad::base::impossible();
         }
-        clauses.push(check_clause(tc, &cc, t, c, alias)?);
+        let (cl, psplit) = check_clause(tc, &cc, t, c, alias)?;
+        clauses.push(cl);
+        is_one_ixs.extend(psplit);
         // `-- Andreas, 2013-10-27 add clause as soon it is type-checked`
         // `inTopContext $ addClauses name [c]`
         //
@@ -811,6 +817,42 @@ pub(crate) fn check_fun_def_s(
             .iter()
             .any(|p| matches!(&p.thing.thing, Pattern::ProjP(..)))
     });
+
+    // ```haskell
+    // let isSystem = not . null $ isOneIxs
+    // when isSystem do  -- allow VarP and ConP i0/i1 fallThrough = yes, DotP
+    //   unless (all (all $ allowed . namedArg) pss) $ typeError PatternInSystem
+    // …
+    // (cs,sys) <- if not isSystem then return (cs, empty) else do
+    //          fullType <- flip abstract t <$> getContextTelescope
+    //          sys <- inTopContext $ checkSystemCoverage name (IntSet.toList isOneIxs) fullType cs
+    // ```
+    //
+    // A **system** — a definition one of whose clauses was restricted to a
+    // face by [`crate::rules::lhs::partial`] — is not covered by the ordinary
+    // coverage checker and must not be handed to it: its clauses hold
+    // simultaneously rather than in order.  `check_system_coverage` is the
+    // check that replaces it, and it is the *only* thing that asks whether
+    // overlapping clauses agree.  See `rules::def::system`.
+    let is_system = !is_one_ixs.is_empty();
+    if is_system {
+        system::check_pattern_in_system(tc, &clauses)?;
+        // `checkSystemCoverage f [n] t cs`: upstream's own signature accepts a
+        // one-element list and `__IMPOSSIBLE__`s otherwise.  Two different
+        // `IsOne` positions across the clauses of one definition is refused
+        // rather than panicked on.
+        let ixs: Vec<usize> = is_one_ixs.iter().copied().collect();
+        let [n_before] = ixs[..] else {
+            return Err(TCErr::NotImplemented(
+                "a system whose clauses split the `Partial` at different \
+                 argument positions (Rules/Def.hs checkSystemCoverage takes a \
+                 singleton)",
+            ));
+        };
+        let sys_type = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, cxt, t);
+        let cls = clauses.clone();
+        tc.in_top_context(|tc| system::check_system_coverage(tc, n_before, sys_type, &cls))?;
+    }
 
     // The coverage guard used to be here — `is_trivially_covering(&clauses)?`,
     // a structural stand-in that refused every definition with more than one
@@ -949,13 +991,17 @@ pub(crate) fn check_fun_def_s(
     // same precondition as a guard (it answers `CannotDecide` in a non-empty
     // context), and this is what discharges it.
     if let Some(d) = tc.st.def_id(qid) {
-        tc.in_top_context(|tc| {
-            crate::compiled_clause::compile_definition(
-                tc,
-                d,
-                crate::compiled_clause::CoverageCheck::Run,
-            )
-        })?;
+        // `compileClauses (if isSystem then Nothing else (Just (name, t))) cs`:
+        // `Nothing` is upstream's way of saying "compile a case tree but do
+        // **not** coverage-check", because a system's coverage was already
+        // decided by `check_system_coverage` above, in the only terms in which
+        // it means anything.
+        let cov = if is_system {
+            crate::compiled_clause::CoverageCheck::Skip
+        } else {
+            crate::compiled_clause::CoverageCheck::Run
+        };
+        tc.in_top_context(|tc| crate::compiled_clause::compile_definition(tc, d, cov))?;
     }
     Ok(())
 }
@@ -1081,7 +1127,7 @@ fn check_clause(
     t: Type,
     c: &a::SpineClause,
     is_alias: bool,
-) -> TCM<Clause> {
+) -> TCM<(Clause, Vec<usize>)> {
     // `List1.unlessNull (trailingWithPatterns aps) $ typeError . UnexpectedWithPatterns`.
     let aps: Vec<NamedArg<a::Pattern>> = c.lhs.pats.to_vec();
     let (aps, trailing) = a::pattern::split_off_trailing_with_patterns(aps);
@@ -1164,7 +1210,7 @@ fn check_clause(
             }
         };
 
-        build_clause(
+        let cl = build_clause(
             tc,
             cc.cxt,
             r,
@@ -1173,7 +1219,16 @@ fn check_clause(
             full_range.clone(),
             ellipsis.clone(),
             catchall.clone(),
-        )
+        )?;
+        // `CPC isOneIxs`: upstream's `checkClause` returns the partial-split
+        // positions alongside the clause, and `checkFunDefS` unions them.
+        // `build_clause` prepends one variable pattern per module parameter,
+        // so a position counted in Δ has to be shifted by |Γ| to become a
+        // position in the clause's own pattern list — which is what
+        // `check_system_coverage` reads.
+        let n_gamma = cc.cxt.len();
+        let psplit: Vec<usize> = r.psplit.iter().map(|o| o + n_gamma).collect();
+        Ok((cl, psplit))
     })
 }
 

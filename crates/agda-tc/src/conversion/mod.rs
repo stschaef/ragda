@@ -748,6 +748,27 @@ fn compare_term_at(
         Term::Pi(dom, cod) => equal_fun(tc, cmp, s, dom, cod, m, n),
         Term::Lam(..) => crate::monad::base::impossible(),
         Term::Def(r, _) => {
+            // `Def q [] | Just q == mI -> compareInterval cmp a' m n`
+            // (`Conversion.hs:549`).
+            //
+            // # This arm was missing, and its absence made the whole interval
+            // lattice dead code
+            //
+            // [`cubical::compare_interval`] — `leqInterval`, `leqConj`,
+            // `decomposeInterval`, De Morgan and all — had **no caller**
+            // outside its own unit tests until this line existed, so every
+            // comparison at type `I` went to [`compare_atom`] and was decided
+            // *syntactically*.  That is sound (it only over-rejects) but it
+            // rejects `i ∨ ~ i` against `~ i ∨ i`, which is exactly the
+            // comparison `rules::def::system`'s coverage check makes, and it
+            // is what `scripts/partial-lhs-oracle.sh`'s `AccSysCover` caught.
+            // It is this project's signature defect — a function with no
+            // consumer — and it was a *gate*, not an optimisation.
+            if tc.st.terms.spine(a.term).is_empty()
+                && tc.st.cubical_names().interval == Some(r)
+            {
+                return cubical::compare_interval(tc, cmp, a, m, n);
+            }
             if is_eta_record(tc, r) {
                 compare_at_eta_record(tc, cmp, a, r, m, n)
             } else {

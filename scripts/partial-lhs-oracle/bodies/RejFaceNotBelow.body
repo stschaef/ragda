@@ -1,0 +1,5 @@
+-- (A) A clause on a face that is NOT below φ.  φ = i, and (j = i1) is not
+-- implied by it, so that clause is not part of any system for φ.
+sys : (i j : I) -> Partial i Set
+sys i j (i = i1) = Unit
+sys i j (j = i1) = Unit

@@ -1013,6 +1013,14 @@ fn type_error_name(k: &agda_tc::monad::base::TypeError) -> Option<&'static str> 
 /// not compared against any golden, so an unvetted spelling is safe there in
 /// a way it is not in `error: [...]`.
 fn constructor_head(k: &agda_tc::monad::base::TypeError) -> String {
+    // `__IMPOSSIBLE__` carries the source location that raised it — that is
+    // the whole point of `#[track_caller]` on `monad::base::impossible` — and
+    // "Impossible" alone answers no question at all, which is the defect this
+    // function's own note complains of for the other constructors.  Upstream
+    // prints the same thing ("Location of the error: src/full/…").
+    if let agda_tc::monad::base::TypeError::Impossible(loc) = k {
+        return format!("Impossible at {}:{}", loc.file(), loc.line());
+    }
     head_of(k)
 }
 

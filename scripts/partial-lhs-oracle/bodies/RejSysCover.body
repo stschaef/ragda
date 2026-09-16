@@ -1,0 +1,4 @@
+-- (A) Coverage, negative half.  Twin of AccSysCover with the (i = i1) clause
+-- deleted: (i = i0) alone does not cover i ∨ ~ i.
+sys : (i : I) -> Partial (i ∨ ~ i) Set
+sys i (i = i0) = Unit

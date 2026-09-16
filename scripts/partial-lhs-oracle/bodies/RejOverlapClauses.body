@@ -1,0 +1,5 @@
+-- (B) Agreement on overlaps, top-level-clause form, negative half.  Twin of
+-- AccOverlapClauses with the second clause's body changed and nothing else.
+sys2 : (i j : I) -> Partial (i ∨ (i ∧ j)) Set₁
+sys2 i j (i = i1)          = Set
+sys2 i j (i = i1) (j = i1) = (Set -> Set)

@@ -1,0 +1,10 @@
+-- (C) Which value was computed, negative half.  Twin of AccWhichBranch with
+-- the two bodies swapped and nothing else: now `f i1 1=1` is `Empty`, so
+-- `w = unit` must be refused.  An implementation that picks the wrong face
+-- branch turns this into a WRONG ACCEPT.
+f : (i : I) -> Partial (i ∨ ~ i) Set
+f i (i = i0) = Unit
+f i (i = i1) = Empty
+
+w : f i1 1=1
+w = unit

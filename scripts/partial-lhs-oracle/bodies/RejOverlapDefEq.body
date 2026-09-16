@@ -1,0 +1,10 @@
+-- (B) Twin of AccOverlapDefEq: the second branch's argument to `D` changed and
+-- nothing else, so `D (Set -> Set)` reduces to `Set -> Set` and the branches
+-- disagree on the overlap.  An implementation that gave up and accepted when
+-- the bodies were not syntactically equal would turn this into a WRONG ACCEPT.
+D : Set₁ -> Set₁
+D A = A
+
+sys2 : (i j : I) -> Partial (i ∨ (i ∧ j)) Set₁
+sys2 i j (i = i1)          = Set
+sys2 i j (i = i1) (j = i1) = D (Set -> Set)

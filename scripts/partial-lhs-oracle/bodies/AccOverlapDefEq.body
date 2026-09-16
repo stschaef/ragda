@@ -1,0 +1,10 @@
+-- (B) Agreement on the overlap is DEFINITIONAL, not syntactic.  `D Set`
+-- reduces to `Set`, so the two branches agree even though their bodies are
+-- different terms.  An implementation that compared clause bodies syntactically
+-- would over-reject here.
+D : Set₁ -> Set₁
+D A = A
+
+sys2 : (i j : I) -> Partial (i ∨ (i ∧ j)) Set₁
+sys2 i j (i = i1)          = Set
+sys2 i j (i = i1) (j = i1) = D Set

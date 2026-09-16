@@ -1,0 +1,7 @@
+-- A face-constraint pattern in a position whose domain is NOT finite: the
+-- second argument of `h` is `Unit`, not `IsOne φ`, so there is no system to
+-- split.  Upstream raises SplitOnPartial ("Splitting on partial elements is
+-- only allowed at the type Partial").
+h : (i : I) -> Unit -> Set
+h i (i = i0) = Unit
+h i (i = i1) = Unit

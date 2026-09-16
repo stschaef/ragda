@@ -1,0 +1,10 @@
+-- (C) Which value was computed, positive half.  A `Partial` system whose
+-- branches give DIFFERENT types still typechecks whichever branch it picks, so
+-- the system alone proves nothing.  `f i1 1=1` forces the (i = i1) branch;
+-- `unit : Unit` then typechecks iff that branch really is the one that fired.
+f : (i : I) -> Partial (i ∨ ~ i) Set
+f i (i = i0) = Empty
+f i (i = i1) = Unit
+
+w : f i1 1=1
+w = unit

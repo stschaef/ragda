@@ -483,3 +483,60 @@ pub fn compare_term_on_face(
     }
     Ok(())
 }
+
+/* -------------------------------------------------------------------------- */
+/* forallFaceMaps                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// One face map: a *consistent* assignment of interval variables to endpoints.
+///
+/// This is the `IntMap Bool` that upstream's `forallFaceMaps` hands to its
+/// continuation.
+pub type FaceMap = BTreeMap<u32, bool>;
+
+/// `decomposeInterval` (no prime): the consistent face maps of `phi`, each
+/// paired with the neutral leftovers of its conjunct.
+///
+/// [`decompose_interval`] is upstream's `decomposeInterval'`, which keeps a
+/// [`BoolSet`] per variable; this is the wrapper that drops the *inconsistent*
+/// conjuncts — a variable pinned to both `i0` and `i1` describes the empty
+/// face, and the empty face entails anything:
+///
+/// ```haskell
+/// decomposeInterval t = do
+///   xs <- decomposeInterval' t
+///   let isConsistent xs = all (\ xs -> Set.size xs == 1) $ IntMap.elems xs
+///   return [ (IntMap.map (head . Set.toList) bs, ts) | (bs,ts) <- xs, isConsistent bs ]
+/// ```
+///
+/// # Why this is not itself `forallFaceMaps`
+///
+/// Upstream's `forallFaceMaps` also *enters* each face's context — it builds a
+/// shortened context with `substContextN`, re-binds the constrained variables
+/// as let-bindings and runs a continuation there.  The two callers in this
+/// port each need a different half of that: [`compare_term_on_face`] wants the
+/// substitution only (and keeps the context length, see [`inplace_s`]), and
+/// [`crate::rules::lhs::partial`]'s `split_partial` wants the face map itself,
+/// because what it builds from it is a *pattern* substitution and a shorter
+/// telescope, not a context.  Sharing the decomposition and not the context
+/// surgery is what keeps both honest.
+pub fn consistent_face_maps(
+    tc: &mut Tc<'_>,
+    phi: TermId,
+) -> TCM<Vec<(FaceMap, Vec<TermId>)>> {
+    let cs = decompose_interval(tc, phi)?;
+    let mut out = Vec::with_capacity(cs.len());
+    'next: for (bs, ts) in cs {
+        let mut m = FaceMap::new();
+        for (i, b) in &bs {
+            match b.to_singleton() {
+                Some(v) => {
+                    m.insert(*i, v);
+                }
+                None => continue 'next,
+            }
+        }
+        out.push((m, ts));
+    }
+    Ok(out)
+}

@@ -1967,6 +1967,83 @@ where
     }
 }
 
+/// `mergeEqualPs`: merge *adjacent* face-constraint patterns into one.
+///
+/// ```haskell
+/// -- | Merges adjacent EqualP patterns into one:
+/// -- type checking expects only one pattern for each domain in the telescope.
+/// mergeEqualPs :: [NamedArg (Pattern' e)] -> ScopeM [NamedArg (Pattern' e)]
+/// ```
+///
+/// `f i j (i = i1) (j = i1)` is **one** argument of `f`, not two: the type is
+/// `∀ i j → Partial φ A`, so there are three domains and four written
+/// patterns.  `A.EqualP` carries a `List1` of equations precisely so that the
+/// merged pattern can hold both, and
+/// [`crate::abstract_syntax::pat::EqualP`]'s `equations` field is that list.
+///
+/// Without this, the fourth pattern is offered to a telescope that has run
+/// out of domains and the clause is rejected with
+/// `CannotEliminateWithPattern` — which is what happened to every
+/// two-constraint fixture in `scripts/partial-lhs-oracle.sh` before this
+/// existed.
+///
+/// # Deviation: the two warnings are not raised
+///
+/// Upstream also warns `FaceConstraintCannotBeHidden` for `{(i = i1)}` and
+/// `FaceConstraintCannotBeNamed` for `(x = (i = i1))`, and `__IMPOSSIBLE__`s
+/// on a non-default modality.  Neither warning exists in this port's warning
+/// set, and `TCState::warnings` has no renderer that reaches stdout anyway, so
+/// raising them would be a producer with no consumer.  The *merge* is
+/// unconditional here as it is upstream — the warnings do not change it — so
+/// what is lost is two diagnostics, not a verdict.
+fn merge_equal_ps(pats: Vec<NamedArg<a::Pattern<c::Expr>>>) -> Vec<NamedArg<a::Pattern<c::Expr>>> {
+    // Nothing to do unless two face constraints are actually adjacent; the
+    // overwhelmingly common case is no face constraint at all.
+    if pats
+        .iter()
+        .filter(|p| matches!(&p.thing.thing, a::Pattern::EqualP(_)))
+        .count()
+        < 2
+    {
+        return pats;
+    }
+    let mut out: Vec<NamedArg<a::Pattern<c::Expr>>> = Vec::with_capacity(pats.len());
+    // The accumulator: the range of the first constraint of the run, and every
+    // equation seen since.  Upstream's `(r, es)` pair.
+    let mut acc: Option<(PatInfo, Vec<(c::Expr, c::Expr)>)> = None;
+    fn flush(
+        out: &mut Vec<NamedArg<a::Pattern<c::Expr>>>,
+        acc: Option<(PatInfo, Vec<(c::Expr, c::Expr)>)>,
+    ) {
+        if let Some((info, es)) = acc {
+            let Some(equations) = List1::from_vec(es) else {
+                return;
+            };
+            out.push(Arg::new(
+                crate::common::default_arg_info(),
+                Named::new(None, a::Pattern::EqualP(Box::new(a::pat::EqualP { info, equations }))),
+            ));
+        }
+    }
+    for p in pats {
+        match p.thing.thing {
+            a::Pattern::EqualP(e) => {
+                let a::pat::EqualP { info, equations } = *e;
+                match &mut acc {
+                    Some((_, es)) => es.extend(equations),
+                    None => acc = Some((info, equations.into_vec())),
+                }
+            }
+            other => {
+                flush(&mut out, acc.take());
+                out.push(Arg::new(p.info, Named::new(p.thing.name, other)));
+            }
+        }
+    }
+    flush(&mut out, acc);
+    out
+}
+
 fn to_abstract_named_arg_pattern(
     sm: &mut ScopeM<'_>,
     p: NamedArg<c::Pattern>,
@@ -2508,7 +2585,10 @@ fn to_abstract_lhs_core(
             for p in h.pats {
                 pats.push(to_abstract_named_arg_pattern(sm, p)?);
             }
-            Ok(a::LHSCore::LHSHead { def_name: f, pats })
+            Ok(a::LHSCore::LHSHead {
+                def_name: f,
+                pats: merge_equal_ps(pats),
+            })
         }
         c::LHSCore::LHSEllipsis(_, inner) => to_abstract_lhs_core(sm, *inner),
         // A copattern.  The destructor must resolve as a field.
@@ -2537,7 +2617,7 @@ fn to_abstract_lhs_core(
             Ok(a::LHSCore::LHSProj {
                 destructor: AmbiguousQName::ambig_name(ds),
                 focus: Box::new(Arg::new(focus_info, Named::new(focus_name, focus))),
-                pats,
+                pats: merge_equal_ps(pats),
             })
         }
         // `f ps | wps qs`: the left-hand side of a with-clause.

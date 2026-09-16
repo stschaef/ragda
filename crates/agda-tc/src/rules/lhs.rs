@@ -27,7 +27,8 @@
 //! Handled: variable patterns, wildcards, constructor patterns (including
 //! nested ones, via `updateProblemEqs`), literal patterns, dot patterns,
 //! as-patterns, absurd patterns on visibly empty types, implicit-argument
-//! insertion, and **projection (copattern) patterns**, via [`split_rest`].
+//! insertion, **projection (copattern) patterns** via [`split_rest`], and
+//! **cubical face-constraint patterns** (`(i = i0)`) via [`partial`].
 //!
 //! Every other pattern form raises [`TCErr::NotImplemented`], never falls
 //! through:
@@ -35,7 +36,6 @@
 //! | form | why |
 //! |---|---|
 //! | `A.RecP` | needs `Rules/Record.hs`'s `getRecordConstructor` |
-//! | `A.EqualP` | cubical `Partial`; needs `splitPartial` |
 //! | `A.DefP` | higher inductive types |
 //! | `A.WithP` | see below: a with-pattern never reaches a *split* |
 //! | `A.PatternSynP` | should have been expanded by the scope checker |
@@ -96,6 +96,7 @@
 //!   [`disambiguate_projection`] for the guard that shows this port's
 //!   ambiguity arm is not upstream's raise site.
 
+pub mod partial;
 pub mod unify;
 
 use agda_syntax::abstract_syntax as a;
@@ -160,10 +161,9 @@ pub struct AbsurdPattern {
 
 /// `LHSState`.
 ///
-/// `_lhsPartialSplit`, `_lhsIndexedSplit` and `_lhsMatchPrio` are omitted:
-/// the first is cubical `Partial` splitting, the second feeds
-/// `conSplitModalityCheck` and the third the non-compiled matcher's
-/// `DontKnow`-vs-`No` arbitration — none of which is reachable from the
+/// `_lhsIndexedSplit` and `_lhsMatchPrio` are omitted: the first feeds
+/// `conSplitModalityCheck` and the second the non-compiled matcher's
+/// `DontKnow`-vs-`No` arbitration — neither of which is reachable from the
 /// fragment implemented here.
 #[derive(Clone, Debug)]
 struct LHSState {
@@ -193,6 +193,17 @@ struct LHSState {
     /// anyway would be a field with no reader, which is the shape
     /// `PORTING.md` forbids.
     target: Type,
+    /// `_lhsPartialSplit`: the *argument positions* of the `IsOne` proofs this
+    /// left-hand side has split a `Partial` at.
+    ///
+    /// Upstream's is an `IntSet` of the same thing, accumulated with
+    /// `psplit ++! [Just o_n]`.  Non-empty means "this clause belongs to a
+    /// **system**", which is what makes [`crate::rules::def`] run
+    /// `check_system_coverage` — the overlap-agreement and face-coverage
+    /// checks — instead of the ordinary coverage checker.  See
+    /// [`partial::split_partial`]'s soundness note for why that choice is not
+    /// cosmetic.
+    psplit: Vec<usize>,
 }
 
 /// `LHSResult`: what a checked left-hand side hands to the right-hand side.
@@ -214,6 +225,11 @@ pub struct LHSResult {
     /// The user's name for each telescope slot, outermost first.  The caller
     /// needs these to enter the context; [`with_lhs_context`] does it.
     pub var_names: Vec<Option<a::name::Name>>,
+    /// `lhsPartialSplit`: the argument positions of the `IsOne` proofs this
+    /// clause split a cubical `Partial` at.  Non-empty means the definition is
+    /// a **system**; [`crate::rules::def`] is the reader, and what it does
+    /// with it is run `check_system_coverage`.
+    pub psplit: Vec<usize>,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -394,6 +410,7 @@ fn init_lhs_state(
             eqs: Vec::new(),
             rest: ps,
             target: a,
+            psplit: Vec::new(),
         },
     )
 }
@@ -627,6 +644,7 @@ fn update_problem_rest(tc: &mut Tc<'_>, st: LHSState) -> TCM<LHSState> {
         eqs,
         rest,
         target,
+        psplit,
     } = st;
     let tel0c = tel0.clone();
     tc.add_context_tele(&tel0c, move |tc| {
@@ -693,6 +711,7 @@ fn update_problem_rest(tc: &mut Tc<'_>, st: LHSState) -> TCM<LHSState> {
             eqs: eqs2,
             rest: ps2.to_vec(),
             target: b,
+            psplit,
         })
     })
 }
@@ -814,6 +833,44 @@ fn update_problem_eqs(tc: &mut Tc<'_>, eqs: Vec<ProblemEq>) -> TCM<Vec<ProblemEq
                     term: eq.term,
                     dom: eq.dom,
                 });
+            }
+            // ```haskell
+            // _ | A.EqualP{} <- p -> do
+            //   itisone <- liftTCM primItIsOne
+            //   ifM (tryConversion $ equalTerm (unDom a) v itisone)
+            //       (return []) (return [eq])
+            // ```
+            //
+            // This is what **retires** a face-constraint equation.
+            // [`partial::split_partial`] replaces the `IsOne` argument by the
+            // dot pattern `.itIsOne`, so the equation's term becomes
+            // `itIsOne`; the equation has then done its job and is dropped.
+            // Without this arm the equation stays, `is_solved_pat` says
+            // `EqualP` is unsolved (upstream's `isSolved A.EqualP{} = False
+            // -- __IMPOSSIBLE__`), and the split loop tries to split it
+            // again — which is exactly what happened before this arm existed:
+            // the second attempt found the term was no longer a variable and
+            // the whole clause was rejected with "Cannot pattern match on a
+            // non-variable".
+            //
+            // The comparison is a *conversion*, not a syntactic test, because
+            // `IsOne φ` is proof-irrelevant: any inhabitant is `itIsOne`.
+            a::Pattern::EqualP(_) => {
+                let ok = match crate::monad::builtin::get_builtin(
+                    tc.st,
+                    agda_syntax::builtin::BuiltinId::BuiltinItIsOne,
+                ) {
+                    None => false,
+                    Some(itisone) => {
+                        let ty = crate::rules::term::dom_type(tc, eq.dom);
+                        crate::conversion::try_conversion(tc, |tc| {
+                            crate::conversion::equal_term(tc, ty, eq.term, itisone)
+                        })
+                    }
+                };
+                if !ok {
+                    out.push(eq);
+                }
             }
             _ => {
                 let v = crate::reduce::whnf(tc, eq.term)?;
@@ -1307,7 +1364,11 @@ fn split_arg(tc: &mut Tc<'_>, st: &LHSState, k: usize) -> TCM<LHSState> {
         a::Pattern::RecP(_) => Err(TCErr::NotImplemented(
             "record pattern (needs Rules/Record.hs's getRecordConstructor)",
         )),
-        a::Pattern::EqualP(_) => Err(TCErr::NotImplemented("cubical Partial pattern (splitPartial)")),
+        // `p@(A.EqualP _ ts) -> notRecPat $ splitPartial delta1 dom adelta2 ts`.
+        a::Pattern::EqualP(p) => {
+            let ts = partial::equations(p);
+            partial::split_partial(tc, st, &delta1, dom, &delta2, &ts)
+        }
         a::Pattern::DefP(_) => Err(TCErr::NotImplemented("defined pattern (higher inductive type)")),
         // Upstream's `__IMPOSSIBLE__` (`Rules/LHS.hs:320`, `:344`, `:500`,
         // `:562`, `:987`, `:1086`).  A with-pattern is consumed by
@@ -2058,6 +2119,7 @@ fn split_rest(
         eqs: st.eqs.clone(),
         rest: st.rest[1..].to_vec(),
         target: target2,
+        psplit: st.psplit.clone(),
     })
 }
 
@@ -2130,6 +2192,7 @@ fn rebuild(
         eqs,
         rest: st.rest.clone(),
         target,
+        psplit: st.psplit.clone(),
     })
 }
 
@@ -2339,6 +2402,13 @@ struct Leftovers {
     as_bindings: Vec<AsBinding>,
     dots: Vec<DotPattern>,
     absurds: Vec<AbsurdPattern>,
+    /// `otherPatterns`: how many equations were none of the above.
+    ///
+    /// Upstream keeps the patterns; nothing reads them but
+    /// `unless (null otherPats) __IMPOSSIBLE__`, so only the count is kept.
+    /// It is non-zero exactly while a split is in progress — see
+    /// [`get_leftover_patterns`]'s catch-all arm.
+    others: usize,
 }
 
 /// `getLeftoverPatterns`.
@@ -2384,9 +2454,23 @@ fn get_leftover_patterns(tc: &mut Tc<'_>, eqs: &[ProblemEq]) -> TCM<Leftovers> {
                 dom: eq.dom,
             }),
             a::Pattern::AbsurdP(_) => out.absurds.push(AbsurdPattern { ty }),
-            // `otherPatterns` is `__IMPOSSIBLE__` upstream, because the loop
-            // has already refused everything else.
-            _ => return crate::monad::base::impossible(),
+            // `_ -> return $ otherPattern p`.
+            //
+            // # This used to be `impossible()`, and that was wrong
+            //
+            // The argument was "the split loop has already refused everything
+            // else", and it held only while `getLeftoverPatterns` had a single
+            // caller, [`final_checks`], which runs on a *solved* problem.
+            // [`partial::split_partial`] is upstream's second caller and runs
+            // it **mid-split**, on a problem whose equations still contain the
+            // `A.EqualP` being split on — precisely to get the user's names for
+            // the interval variables.  Upstream classifies it as an
+            // `otherPattern` and never looks at it; only `patternVariables` is
+            // read at either call site.  So the count is kept and the check
+            // that it is zero stays where upstream puts it, in `final_checks`
+            // (`unless (null otherPats) __IMPOSSIBLE__`), instead of being
+            // asserted here where it does not hold.
+            _ => out.others += 1,
         }
     }
     Ok(out)
@@ -2504,6 +2588,11 @@ fn final_checks<R>(
     let (mut names, mut asb, dots, absurds, mut ip) = tc.add_context_tele(&delta, |tc| {
         let eqs = check_pattern_linearity(tc, st.eqs)?;
         let lo = get_leftover_patterns(tc, &eqs)?;
+        // `unless (null otherPats) __IMPOSSIBLE__` (`Rules/LHS.hs:789`): by
+        // the time the problem is solved every pattern has been classified.
+        if lo.others != 0 {
+            return crate::monad::base::impossible();
+        }
         let (names, extra) = get_user_variable_names(tc, &delta, &lo.vars);
         let mut asb = lo.as_bindings;
         asb.extend(extra);
@@ -2532,6 +2621,7 @@ fn final_checks<R>(
         target: st.target,
         as_bindings: std::mem::take(&mut asb),
         var_names: names.clone(),
+        psplit: st.psplit,
     };
     with_lhs_context(tc, &result, |tc| {
         for d in &dots {

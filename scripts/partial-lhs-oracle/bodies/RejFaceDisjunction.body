@@ -1,0 +1,4 @@
+-- A DISJUNCTION on the left of `=` in a face constraint.  Several
+-- substitutions correspond to φ, so upstream raises FaceConstraintDisjunction.
+g : (i j : I) -> Partial (i ∨ j) Set
+g i j (i ∨ j = i1) = Unit
