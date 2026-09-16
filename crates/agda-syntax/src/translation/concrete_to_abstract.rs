@@ -2599,7 +2599,24 @@ fn to_abstract_let_defs(
 }
 
 /// `scopeCheckLetDef`.
-fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+fn scope_check_let_def(sm: &mut ScopeM<'_>, mut d: ND) -> ScopeResult<Vec<a::LetBinding>> {
+    // `checkLetDefInfo` (agent: do/let/ext-lam).  Upstream calls it from two
+    // arms; it is called here once, for every declaration, *before* the
+    // dispatch, because a shape that reaches an arm which forgot the call is a
+    // wrong accept and not a missing diagnostic.  Both warnings it can raise
+    // are in `errorWarnings`, so raising one is a rejection.
+    //
+    // `NiceMutual` is the exception: it has neither field of its own, and its
+    // children are dispatched back through this function, which checks them.
+    {
+        let r = nice_range(&d);
+        let is_abstract = d.is_abstract_mut().copied().unwrap_or(IsAbstract::ConcreteDef);
+        let macro_ = match &d {
+            ND::FunSig(_, s) => s.macro_,
+            _ => crate::common::IsMacro::NotMacroDef,
+        };
+        check_let_def_info(sm, r, macro_, is_abstract);
+    }
     match d {
         // `let x : A; x = e`, the common case, which the nicifier has already
         // paired up into a `FunSig` plus a `FunDef`.
@@ -2713,6 +2730,13 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
         ND::NiceMutual(_, m) if let_sig_def_pair(&m.decls).is_some() => {
             let r = m.decls.as_slice().range();
             let (sig, def) = split_let_sig_def_pair(m.decls);
+            // `checkLetDefInfo wh access macro abstract`: the *macro* flag is
+            // the signature's and the *abstract* flag is the definition's,
+            // which is why this arm makes its own call rather than relying on
+            // the one at the top of this function — a `NiceMutual` carries
+            // neither field, and this arm does not dispatch its children back
+            // through it.
+            check_let_def_info(sm, r.clone(), sig.macro_, def.is_abstract);
             let ty = to_abstract_ctx(sm, Precedence::TopCtx, sig.ty)?;
             let fx = sm.concrete_fixity(&sig.name);
             let y = sm.fresh_abstract_name(fx, sig.name.clone());
@@ -2797,6 +2821,45 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
 /* -------------------------------------------------------------------------- */
 /* let bindings that are a clause  (agent: do/let/ext-lam)                    */
 /* -------------------------------------------------------------------------- */
+
+/// `checkLetDefInfo`.
+///
+/// ```haskell
+/// checkLetDefInfo wh access macro abstract = do
+///   when (abstract == AbstractDef) $ warning AbstractInLetBindings
+///   when (macro == MacroDef) $ warning MacroInLetBindings
+///   case access of
+///     PrivateAccess rng _ | wh == ExprLetDef -> scopeWarning (UselessPrivate rng)
+///     _ -> pure ()
+/// ```
+///
+/// Both of the first two are members of upstream's `errorWarnings`, so they
+/// are *rejections*, not diagnostics: `test/Fail/Issue381`, `LetAbstract` and
+/// `MacroInLetBinding` are exactly these three lines and each golden reads
+/// `error: [AbstractInLetBindings]` or `error: [MacroInLetBindings]`.  Leaving
+/// them out was measured to turn all three from rejections into exit 0 —
+/// three wrong accepts — which is why this is called from *every* arm of
+/// `scope_check_let_def` that builds a binding rather than only from the two
+/// upstream calls it from.
+///
+/// `UselessPrivate` is not raised.  Upstream raises it only for
+/// `wh == ExprLetDef`, this port does not thread `LetDefOrigin` at all, and
+/// it is a benign warning — not in `errorWarnings` — so omitting it cannot
+/// change a verdict.  It is the one third of this function that is missing,
+/// and it is missing knowingly.
+fn check_let_def_info(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    macro_: crate::common::IsMacro,
+    is_abstract: IsAbstract,
+) {
+    if is_abstract == IsAbstract::AbstractDef {
+        sm.warn(ScopeWarning::Useless(r.clone(), "AbstractInLetBindings"));
+    }
+    if macro_ == crate::common::IsMacro::MacroDef {
+        sm.warn(ScopeWarning::Useless(r, "MacroInLetBindings"));
+    }
+}
 
 /// Is this mutual block upstream's `C.FunSig … :| [C.FunDef … (cl :| [])]`,
 /// i.e. a `let` binding written as a signature plus a single-clause
