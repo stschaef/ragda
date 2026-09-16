@@ -100,7 +100,7 @@ name**:
 
 ### What is blocked on what — measured, not guessed
 
-`Agda.Builtin` now loads: `Bool`, `List`, `Unit`, `Maybe`, `Equality`, **`Nat`**.
+`Agda.Builtin` now loads: `Bool`, `List`, `Unit`, `Maybe`, `Equality`, **`Nat`**, **`Char`**, **`Word`** (the last two verified at the tip 2026-09-16).
 Still blocked, each with its single reason:
 
 **This table said "all five blocked on `primitiveFunctions`" and that was
@@ -110,7 +110,7 @@ measured one file at a time this is what is left:
 
 | module | blocker |
 |---|---|
-| `Char`, `Word` | `Agda.Builtin.Nat`'s `_+_` termination — the *same* blocker as `Nat`, reached by importing it. Nothing primitive-shaped is left in either. |
+| `Char`, `Word` | **NOT BLOCKED — both load (exit 0), verified at the tip 2026-09-16.** The `Nat._+_` termination blocker they had was closed by the `PrimitiveData::terminates` merge. |
 | `String` | `{-# BUILTIN SIGMA #-}` (unported), twice over: `Agda.Builtin.Sigma` is skipped, and `primStringUncons`' own type needs `getSigmaKit`. Every other row of `String` is ported. |
 | `Float` | `BUILTIN SIGMA` **and** `BUILTIN INTEGER` (via `Agda.Builtin.Int`), **and** the `primFloat*` family, which is deliberately withheld — IEEE-754 NaN / `-0.0` / canonicalisation is `Agda.Utils.Float`'s hand-written logic and a plausible-looking float row is worse than a refused one. |
 | `Reflection` | `BUILTIN SIGMA`, `BUILTIN INTEGER`, the explicit `import Agda.Primitive` refusal, **and** `quote`: its `primQName*`/`primMeta*` rows were left at outcome 2 on purpose, because with reflection unported there is no way to write a `Name` literal and so no way to *evaluate* those primitives in an oracle. A primitive body that no test can exercise is the thing this file must not grow. |
