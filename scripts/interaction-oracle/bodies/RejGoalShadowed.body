@@ -1,0 +1,12 @@
+-- A goal type whose lambda binder shadows a context variable of the same
+-- name.  `agda` 2.9.0 freshens it: `?0 : H (λ x₁ → x₁) x`, with the *inner*
+-- binder renamed and the outer `x` left alone.  A reifier that takes each
+-- binder's stored name verbatim prints `H (λ x → x) x`, in which the two
+-- `x`s no longer denote what they denote in the real goal.  Note the
+-- subscript one: the expected text is byte-compared, so the numbering scheme
+-- is part of what is being held.
+postulate
+  H : (A → A) → A → Set
+
+goalShadowed : (x : A) → H (λ x → x) x
+goalShadowed x = ?

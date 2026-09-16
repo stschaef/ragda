@@ -1,0 +1,10 @@
+-- A goal type that mentions a variable bound in the context.  `agda` 2.9.0
+-- answers `?0 : P x`.  The internal type is `P (Var 0 [])`, so the raw
+-- de Bruijn dump that `pretty::MonadPretty::reify_term` falls back to today
+-- would print an *index* here.  An index in user-facing output is never
+-- right, and this is the case that says so.
+postulate
+  P : A → Set
+
+goalDeBruijn : (x : A) → P x
+goalDeBruijn x = ?
