@@ -1,5 +1,7 @@
-//! `Agda.TypeChecking.Monad.Options`' `setLibraryPaths`: the half of
-//! `setCommandLineOptions'` that turns `.agda-lib` files into include paths.
+//! `Agda.TypeChecking.Monad.Options`' two readers of `.agda-lib` files:
+//! `setLibraryPaths`, the half of `setCommandLineOptions'` that turns them
+//! into include paths, and `getLibraryOptions`, which hands a *file* the
+//! `flags:` of the project it lives in.
 //!
 //! # Why this module exists
 //!
