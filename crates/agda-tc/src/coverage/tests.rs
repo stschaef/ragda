@@ -442,6 +442,131 @@ impl Fix {
         (fields, rty, payload)
     }
 
+    /// `record R : Set where constructor mk; field f₀ … fₙ₋₁ : N`, with `N` a
+    /// fresh two-constructor enumeration.  Returns `(mk, R, N)`.
+    ///
+    /// Two things distinguish this from [`Fix::record`] above, and both are
+    /// needed to *split on* an argument of record type rather than to split a
+    /// record *result*:
+    ///
+    /// * the record is inductive with eta, so
+    ///   [`super::split::is_datatype`]'s coinductive guard does not fire;
+    /// * the constructor gets its own `Definition`.  `computeNeighbourhood`
+    ///   reads the constructor's type and its `conForced` off the signature,
+    ///   so a `ConHead` alone — which is all [`Fix::record`] interns — cannot
+    ///   be split on.
+    ///
+    /// The payload has *two* constructors so that the branch below the record
+    /// split is itself splittable: a record split that produced a telescope
+    /// the next split cannot use would still pass a one-constructor test.
+    ///
+    /// Returns `(mk, R, N, [N's two constructors])`.
+    fn splittable_record(
+        &mut self,
+        n_fields: usize,
+        ind: Induction,
+    ) -> (QNameId, Type, Type, Vec<QNameId>) {
+        let (payload_cons, payload) = self.enumeration(2);
+        let r = self.fresh();
+        let con = self.fresh();
+        let fields: Vec<QNameId> = (0..n_fields).map(|_| self.fresh()).collect();
+        let farg: Box<[Arg<QNameId>]> = fields
+            .iter()
+            .map(|f| Arg::new(default_arg_info(), *f))
+            .collect();
+        let ch = self.st.terms.intern_con_head(ConHead {
+            name: con,
+            data_record: DataOrRecord::IsRecord(
+                agda_syntax::common::PatternOrCopattern::PatternMatching,
+            ),
+            inductive: ind,
+            fields: farg.clone(),
+        });
+        let mut tel = Tele::empty();
+        for _ in 0..n_fields {
+            let dom = self.dom_of(payload);
+            tel.entries.push(TeleEntry {
+                name: intern("f"),
+                dom,
+            });
+        }
+        let ty = self.ty_set0;
+        self.add_def(
+            r,
+            ty,
+            Defn::Record(Box::new(crate::monad::state::RecordData {
+                clause: None,
+                con_head: ch,
+                named_con: true,
+                fields: farg,
+                tel,
+                mutual: None,
+                eta_equality: crate::monad::state::EtaEquality::Specified(true),
+                pattern_matching: true,
+                induction: Some(ind),
+                terminates: Some(true),
+                abstr: IsAbstract::ConcreteDef,
+                comp: None,
+            })),
+        );
+        let term = self.st.terms.def(Tier::Persistent, r, &[]);
+        let rty = Type {
+            sort: self.set0,
+            term,
+        };
+        // `mk : N → ⋯ → N → R`, one argument per field.
+        let mut cty = rty;
+        for _ in 0..n_fields {
+            cty = self.arrow(payload, cty);
+        }
+        self.add_def(
+            con,
+            cty,
+            Defn::Constructor(Box::new(ConstructorData {
+                n_pars: 0,
+                arity: n_fields as u32,
+                src_con: ch,
+                data_name: r,
+                abstr: IsAbstract::ConcreteDef,
+                inductive: ind,
+                comp: None,
+                proj: Some(fields.clone().into_boxed_slice()),
+                forced: (0..n_fields)
+                    .map(|_| crate::monad::state::IsForced::NotForced)
+                    .collect(),
+                erased: None,
+                erasure: false,
+            })),
+        );
+        for f in &fields {
+            let pty = self.arrow(rty, payload);
+            self.add_def(
+                *f,
+                pty,
+                Defn::Function(Box::new(crate::monad::state::FunctionData {
+                    clauses: Box::new([]),
+                    compiled: None,
+                    split_tree: None,
+                    treeless: None,
+                    mutual: None,
+                    terminates: Some(true),
+                    abstr: IsAbstract::ConcreteDef,
+                    projection: Some(Box::new(crate::monad::state::Projection {
+                        orig: Some(*f),
+                        from_type: r,
+                        index: 1,
+                    })),
+                    flags: crate::monad::state::FunctionFlags(0),
+                    ext_lam: None,
+                    with: None,
+                    is_kan_op: None,
+                    opaque: crate::monad::state::IsOpaque::TransparentDef,
+                })),
+            );
+        }
+        (con, rty, payload, payload_cons)
+    }
+
     /// A copattern clause `f … .d = rhs`, with no argument patterns.
     fn proj_clause(&mut self, d: QNameId) -> Clause {
         self.clause(
@@ -1495,4 +1620,139 @@ fn insert_trailing_args_introduces_the_remaining_arguments() {
         ),
         "the target is no longer a function type"
     );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Splitting an argument of record type                                       */
+/* -------------------------------------------------------------------------- */
+//
+// `is_datatype`'s record arm.  The soundness question is *not* "does the split
+// happen" — it is whether anything the record arm adds can make `cover` answer
+// `Covered` where upstream would not.  A record is a one-constructor type with
+// eta, so the tempting wrong answer is "a record pattern matches everything, so
+// the branch below it needs no further analysis"; the middle pair below is what
+// rules that out.
+
+/// The record split happens at all, and a complete match through it is
+/// covered.
+///
+/// The baseline, and readable only together with the two tests after it: a
+/// checker that reported *everything* covered would pass this one.
+#[test]
+fn a_record_argument_splits_and_a_complete_match_is_covered() {
+    let mut f = fix();
+    let (mk, rty, payload, _) = f.splittable_record(2, Induction::Inductive);
+    let ty = f.arrow(rty, payload);
+    let x = f.var_pat(1);
+    let y = f.var_pat(0);
+    let p = f.con_pat_args(mk, vec![x, y]);
+    let mut tel = f.tel1(payload);
+    let dom = f.dom_of(payload);
+    tel.entries.push(TeleEntry {
+        name: intern("y"),
+        dom,
+    });
+    let c = f.clause(tel, vec![p]);
+    let v = f.check(ty, &[c]);
+    assert!(
+        v.is_covered(),
+        "`f (mk x y) = rhs` is a complete match: {v:?}"
+    );
+}
+
+/// **The wrong-accept test for the record arm.**  Eta makes the *record*
+/// pattern irrefutable, but it says nothing about what is inside it: a match
+/// covering only one of the payload's two constructors under `mk` is
+/// incomplete, and calling it covered would admit a partial function.
+#[test]
+fn a_missing_constructor_below_a_record_split_is_not_covered() {
+    let mut f = fix();
+    let (mk, rty, payload, payload_cons) = f.splittable_record(2, Induction::Inductive);
+    let ty = f.arrow(rty, payload);
+    // `f (mk c₀ y) = rhs` — nothing matches `mk c₁ y`.
+    let c0 = f.con_pat(payload_cons[0]);
+    let y = f.var_pat(0);
+    let p = f.con_pat_args(mk, vec![c0, y]);
+    let tel = f.tel1(payload);
+    let c = f.clause(tel, vec![p]);
+    let v = f.check(ty, &[c]);
+    assert!(
+        !v.is_covered(),
+        "WRONG ACCEPT: `mk c₁ y` is unmatched, yet the match was called \
+         complete.  {v:?}"
+    );
+}
+
+/// …and the same shape with both branches present *is* covered, so the test
+/// above measures the missing constructor and not the checker refusing to look
+/// below a record pattern at all.
+#[test]
+fn both_constructors_below_a_record_split_are_covered() {
+    let mut f = fix();
+    let (mk, rty, payload, payload_cons) = f.splittable_record(2, Induction::Inductive);
+    let ty = f.arrow(rty, payload);
+    let mut cs = Vec::new();
+    for c in &payload_cons {
+        let cp = f.con_pat(*c);
+        let y = f.var_pat(0);
+        let p = f.con_pat_args(mk, vec![cp, y]);
+        let tel = f.tel1(payload);
+        cs.push(f.clause(tel, vec![p]));
+    }
+    let v = f.check(ty, &cs);
+    assert!(v.is_covered(), "both branches under `mk` are written: {v:?}");
+}
+
+/// A **coinductive** record argument is not split.
+///
+/// Upstream's `isDatatype` throws `CoinductiveDatatype` unless the caller asked
+/// for a coinductive split, and `cover` never does.  Matching on a coinductive
+/// record's constructor forces the value, which is precisely what the
+/// guardedness checker's argument says cannot happen; `Rules/LHS.hs`'s
+/// `checkMatchingAllowed` refuses it one layer up, and this is the second line
+/// of defence for any path that does not go through `splitCon`.
+#[test]
+fn a_coinductive_record_argument_is_not_split() {
+    let mut f = fix();
+    let (mk, rty, payload, _) = f.splittable_record(2, Induction::CoInductive);
+    let ty = f.arrow(rty, payload);
+    let x = f.var_pat(1);
+    let y = f.var_pat(0);
+    let p = f.con_pat_args(mk, vec![x, y]);
+    let mut tel = f.tel1(payload);
+    let dom = f.dom_of(payload);
+    tel.entries.push(TeleEntry {
+        name: intern("y"),
+        dom,
+    });
+    let c = f.clause(tel, vec![p]);
+    let v = f.check(ty, &[c]);
+    assert!(
+        !v.is_covered(),
+        "WRONG ACCEPT: a coinductive record constructor was split on.  {v:?}"
+    );
+    assert!(
+        matches!(v, Coverage::CannotDecide(_)),
+        "the coinductive record is *refused*, not reported incomplete: {v:?}"
+    );
+}
+
+/// `is_datatype` reports a record as `IsRecord`, takes **every** argument as a
+/// parameter, leaves no indices, and offers exactly the one constructor.
+///
+/// The parameter/index split is the part that would silently go wrong: a record
+/// has no indices, so reusing the `data` arm's `take n_pars` would hand
+/// `computeNeighbourhood` a short parameter list and `piApply` would fail to
+/// strip the constructor's binders.  Asserting `ixs` empty also pins the
+/// premise the empty-covering guard in `compute_neighbourhoods` rests on.
+#[test]
+fn is_datatype_reads_a_record_as_one_constructor_and_no_indices() {
+    let mut f = fix();
+    let (mk, rty, _, _) = f.splittable_record(2, Induction::Inductive);
+    let dom = f.dom_of(rty);
+    let mut tc = Tc::new(&mut f.st);
+    let info = super::split::is_datatype(&mut tc, dom).expect("a record is a split target");
+    assert_eq!(info.kind, super::split::SplitTarget::IsRecord);
+    assert!(info.ixs.is_empty(), "a record has no indices");
+    assert_eq!(info.cons, vec![mk], "the covering is `recConHead` alone");
 }
