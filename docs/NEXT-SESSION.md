@@ -12,10 +12,7 @@ CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2735 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## ⚠ THERE IS A LIVE WRONG ACCEPT IN THIS BRANCH — fix it first
-
-Verified 2026-09-16 against the reference binary. Four lines, no
-`Agda.Primitive` import needed:
+## The `--two-level` wrong accept is CLOSED (2026-09-16)
 
 ```agda
 {-# OPTIONS --two-level #-}
@@ -24,20 +21,17 @@ data SUnit : SSet where tt : SUnit
 f : Unit → SUnit
 f unit = tt
 ```
-`ragda` exits **0**; real `agda` 2.9.0 exits **42** with `[SortOfSplitVarError]`.
+`ragda` now exits **42**, matching real `agda` 2.9.0's `[SortOfSplitVarError]`.
+Fixed by `rules::lhs::check_fibrant_split` (`checkSortOfSplitVar`'s fibrant arm),
+which gives `SortOfSplitVarError` its first raise site.
 
-**The sweeps cannot see it** — it is synthetic, so it is in neither
-`test/Succeed` nor `test/Fail`, and the `Fail` exit-0 subset invariant does not
-cover it. `importPrimitives` puts `SSet` in the implicit using-list as soon as
-`isTwoLevelEnabled`, so no import is required to reach it.
-
-The fix is written and saved but **unverified and unmerged**:
-`rules::lhs::check_fibrant_split` on tag `pause-abbddef0b141b8c85` (HEAD
-`0169482`), which also carries +45. That agent had not run `cargo test
---workspace` or any of the 28 oracle suites when it stopped. Verify, then merge,
-then re-run the four lines above.
-
-Full detail: `.claude/pause-2026-09-16/LIVE-WRONG-ACCEPT.md`.
+**Keep the lesson, not just the fix.** The sweeps could not see this: it is
+synthetic, so it is in neither `test/Succeed` nor `test/Fail`, and the `Fail`
+exit-0 subset invariant does not cover it. `importPrimitives` puts `SSet` in the
+implicit using-list as soon as `isTwoLevelEnabled`, so no `Agda.Primitive` import
+is needed to reach it. **The import refusal we treated as a soundness gate was not
+gating this hole at all** — it was only hiding `Issue4951a`/`Issue4951b` from it.
+A gate that refuses the *route* to a hole is not the same as a check that closes it.
 
 ## RESUME HERE — state at 2026-09-16, tip after the eta-record merge
 
