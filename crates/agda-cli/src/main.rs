@@ -68,6 +68,8 @@ mod iface;
 mod imports;
 #[cfg(feature = "interaction")]
 mod interaction;
+#[cfg(feature = "libraries")]
+mod libraries;
 mod memory;
 mod options;
 mod pipeline;
@@ -200,6 +202,29 @@ fn run() -> i32 {
     if let Some(task) = alternate_main_mode(&inv) {
         return report_unsupported(Stage::Read, task);
     }
+
+    // `initialSetup`'s `setCommandLineOptions opts`, which is where
+    // `setLibraryPaths` turns the working directory's `.agda-lib` into include
+    // paths.  Upstream runs it inside the interactor, i.e. after the printing
+    // tasks and after `getInteractor` has chosen a mode, and only when there
+    // is a mode to run — so this sits in exactly that place, and a run that
+    // has no task ("No task given" below) never reaches it.
+    //
+    // A library this port cannot honour faithfully is refused, not guessed
+    // at; see `crate::libraries`.
+    #[cfg(feature = "libraries")]
+    let inv = {
+        let mut inv = inv;
+        if inv.agda.ghci_interaction
+            || inv.agda.json_interaction
+            || inv.agda.input_file.is_some()
+        {
+            if let Err(why) = libraries::set_library_paths(&mut inv) {
+                return report_unsupported(Stage::Read, &why);
+            }
+        }
+        inv
+    };
 
     // The editor protocols take over the process when asked for, whether or
     // not there is a file, exactly as `getInteractor` does.

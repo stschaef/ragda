@@ -115,6 +115,22 @@ impl FileLoader for PipelineLoader {
             let mut args = self.base_args.clone();
             args.extend(argv.iter().cloned());
             match crate::options::parse(&self.program_name, &args) {
+                // `cmd_load'` follows `parseBackendOptions backends argv opts0`
+                // with `TCM.setCommandLineOptions' root`, which is where
+                // `setLibraryPaths` runs.  The re-parse starts from the raw
+                // command line, so the library include paths `main::run`
+                // resolved for `self.base` are *not* in this value and have to
+                // be resolved again — otherwise a load that carries its own
+                // `argv` (25 of the 465 `test/interaction` scripts do) would
+                // silently lose the project's `.agda-lib`.
+                #[cfg(feature = "libraries")]
+                Ok(mut i) => {
+                    if let Err(why) = crate::libraries::set_library_paths(&mut i) {
+                        return LoadResult::Undecided { detail: why };
+                    }
+                    i
+                }
+                #[cfg(not(feature = "libraries"))]
                 Ok(i) => i,
                 // Upstream is `typeError $ OptionError err`, a real Agda
                 // error.  We do not have its `TypeError` rendering, so this is
@@ -186,15 +202,37 @@ impl FileLoader for PipelineLoader {
 /// For a literate file the code is a subset of the text, so scanning the whole
 /// file is conservative there too.
 ///
-/// # What it does not cover, and why that is sound today
+/// # What it does not cover, and why that is sound
 ///
-/// Holes in an *imported* module are not visible here.  They cannot arise:
-/// `pipeline::run` only reports `Outcome::Ok` through `certifiable`, whose
-/// `D::Import` arm refuses a module with any import at all, so the file is the
-/// whole load.  If that ever loosens, this scan has to walk the loaded cone —
-/// and the failure mode meanwhile is a wrong empty goal list, so the coupling
-/// is named here and asserted by
-/// `interaction_load_does_not_certify_a_file_with_a_hole` in `tests`.
+/// Holes in an *imported* module are not visible here, and this scan does not
+/// walk the loaded cone.
+///
+/// The argument that used to stand here was that they cannot arise, because
+/// `certifiable`'s `D::Import` arm refused a module with any import at all,
+/// so the file *was* the whole load.  **That is no longer true**: the import
+/// cone has been discharged and `ragda File.agda` exits 0 on a module with
+/// imports (`test/interaction/BeforeSpaces` is the measured instance).  The
+/// conclusion survives, but for a different reason, and the different reason
+/// is the one to rely on:
+///
+/// * This function is never reached for a load whose cone has a hole in it.
+///   It is called only on `Outcome::Ok`, which needs a
+///   `Verdict::Checked` certificate, whose `checkSolvedMetas` row counts
+///   unsolved interaction *points* over everything the load checked — and a
+///   `?` anywhere in the cone leaves one, because the scope checker registers
+///   a point per `?` and `getInteractionMetas` never looks at the
+///   instantiation.  So the case this scan would have to catch cannot occur:
+///   the load has already been refused.
+///   `scripts/interaction-oracle.sh`'s `RejHoleInImportedModule` is the
+///   must-fail that holds this, and it is checked against `agda` 2.9.0, which
+///   refuses that load too.
+/// * What the scan therefore adds is a second, independent reason for the
+///   *file* half of the answer, one that does not depend on any of the
+///   above — a `String::find` over the text the user is looking at.  Two
+///   independent reasons to say `'()` are worth more than one.
+///
+/// Asserted by `interaction_load_does_not_certify_a_file_with_a_hole` in
+/// `tests` for the single-file half, and by the oracle for the cone.
 fn no_interaction_points(file: &str) -> Result<(), String> {
     let text = match std::fs::read_to_string(file) {
         Ok(t) => t,

@@ -26,11 +26,13 @@
 //! `Cmd_load` is the one command that reaches outside this crate.  It runs
 //! [`Session::cmd_load`], which is upstream's `cmd_load'` with
 //! `Imp.typeCheckMain` replaced by a call through the [`FileLoader`] trait the
-//! caller supplies.  Because [`LoadResult`] has no success arm, the command
-//! can produce Agda's own diagnostic or an explicit "cannot decide", and
-//! nothing else: no `"Checked"` status, no goal list.  The continuation
-//! `cmd_load'` runs on success (`interpret (Cmd_metas AsIs)`) is therefore
-//! unreachable and is not written.
+//! caller supplies.  [`LoadResult`] has three arms — Agda's own diagnostic, an
+//! explicit "cannot decide", and a success the *loader* must evidence — so the
+//! continuation `cmd_load'` runs on success is reachable.  It is written, in
+//! the one shape that needs no reified syntax: `Info_AllGoalsWarnings` with an
+//! empty goal list, which [`LoadResult::Checked`] licenses and nothing else
+//! does.  Read that type's docs before touching the arm; the two claims it
+//! makes have separate evidence and only one of them is the certificate's.
 //!
 //! Not implemented, with the reason recorded in [`Requires`]:
 //!
@@ -98,20 +100,23 @@ use agda_utils::AbsolutePath;
 ///   *module*, and the certificate is exactly the evidence for it.  The
 ///   loader may only build this arm when the front end produced one.
 /// * Answering `(agda2-goals-action '())` is a claim about the *file's
-///   holes*, and the certificate is **not** evidence for that — this port
-///   does not register interaction points at all (`setInteractionPoint` is
-///   unported), so a goal list drawn from the checker would be empty because
-///   nothing looked, not because there is nothing there.  An editor showing a
+///   holes*, and it needs its own evidence.  The danger it guards against is
+///   a goal list drawn from a checker that never looked: an editor showing a
 ///   user "no holes" for a file full of holes is the worst answer this
 ///   protocol can give.
 ///
-/// The gap is closed outside this crate, by the one thing that *is* evidence
-/// about holes: the source text.  `agda-cli`'s `interaction::PipelineLoader`
-/// refuses to build [`LoadResult::Checked`] unless the file it loaded
-/// contains neither `?` nor `{!`, which are the only two spellings of an
+/// Interaction points **are** registered now — the scope checker allocates an
+/// `InteractionId` per `?`, the driver replays them into the type checker, and
+/// the certificate's `checkSolvedMetas` row counts unsolved *points* — so a
+/// certificate is in fact evidence that the load had no live hole in it.  But
+/// that is a fact about the *checker*, and this arm is still not allowed to
+/// infer the goal list from it: `agda-cli`'s `interaction::PipelineLoader`
+/// additionally refuses to build [`LoadResult::Checked`] unless the file it
+/// loaded contains neither `?` nor `{!`, the only two spellings of an
 /// interaction point in `Agda.Syntax.Parser.Lexer`.  So the empty goal list
-/// this arm licenses is one that was *read off the file*, and the arm is
-/// simply unavailable for every file that has a hole in it.
+/// this arm licenses was *read off the file*, independently of every line
+/// above, and the arm is simply unavailable for a file with a hole in it.
+/// Two independent reasons, one of which cannot be undone by a checker bug.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LoadResult {
     /// The module was type checked, and the loader has proved that it has no
