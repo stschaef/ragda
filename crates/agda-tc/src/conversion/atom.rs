@@ -695,8 +695,14 @@ pub fn both_absurd(tc: &Tc<'_>, f: QNameId, g: QNameId) -> bool {
     /// `absurdLambdaName` (`Monad/Base.hs:7233`).
     const ABSURD_LAMBDA_NAME: &str = ".absurdlambda";
     let absurd_lambda = |q: QNameId| {
-        // `isAbsurdLambdaName = (absurdLambdaName ==) . prettyShow . qnameName`
-        tc.st.terms.qname(q).name.canonical.to_raw_name() == ABSURD_LAMBDA_NAME
+        // `isAbsurdLambdaName = (absurdLambdaName ==) . prettyShow . qnameName`.
+        //
+        // `Terms::qname` panics on a handle its table did not produce, and the
+        // `conversion` unit tests build `QNameId`s by hand, so the length is
+        // checked rather than trusted.  The handle *is* the index.
+        let names = tc.st.terms.qnames();
+        (q.0 as usize) < names.len()
+            && names.qname(q).name.canonical.to_raw_name() == ABSURD_LAMBDA_NAME
     };
     let body_less = |q: QNameId| {
         tc.st
