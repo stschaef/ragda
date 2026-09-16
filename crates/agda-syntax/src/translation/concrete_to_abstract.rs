@@ -86,7 +86,8 @@ use crate::abstract_syntax::name::{
 };
 use crate::common::{
     default_arg_info, default_named_arg, unnamed, Access, Arg, ArgInfo,
-    ConstructorOrPatternSynonym, Erased, Hiding, IsAbstract, KwRange, Named, NamedArg, Null,
+    BinderNameOrigin, Catchall, ConstructorOrPatternSynonym, Erased, Hiding, IsAbstract, KwRange,
+    Named, NamedArg, Null,
     Origin, OriginIrrelevant, OriginRelevant, OriginShapeIrrelevant, ProjOrigin, Relevance,
     WithHiding,
 };
@@ -103,12 +104,13 @@ use crate::info::{
     default_app_info, DefInfo, ExprInfo, LHSInfo, LetInfo, MetaInfo, ModuleInfo, MutualInfo,
     PatInfo,
 };
-use crate::position::{fuse_ranges, HasRange, Range, SetRange};
+use crate::position::{fuse_range, fuse_ranges, HasRange, Range, SetRange};
 use crate::scope::base::{
     BindingSource, KindsOfNames, LocalVar, LocalVars, NameSpaceId, ResolvedName, ScopeInfo,
 };
 use crate::scope::monad::{
-    NotAValidLetExpression, NotAllowedInDotPatterns, OpenKind, ScopeError, ScopeM, ScopeResult,
+    NotAValidLetBinding, NotAValidLetExpression, NotAllowedInDotPatterns, OpenKind, ScopeError,
+    ScopeM, ScopeResult,
     ScopeWarning,
 };
 use agda_utils::List1;
@@ -2616,35 +2618,29 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
             }))])
         }
 
+        // --- let bindings (agent: do/let/ext-lam; not the import path) -----
+        //
+        // A `let` may only define a function by a *single* clause — that is
+        // upstream's pattern match `C.FunDef _ _ _ _ _ _ _ (cl :| [])` — but
+        // the clause's left-hand side may have arguments, which become
+        // lambdas.  `let_to_abstract` below is upstream's `letToAbstract`.
         ND::FunDef(r, def) => {
             let x = to_abstract_old_name(sm, &def.name)?;
-            let mut cls = Vec::new();
-            for cl in def.clauses {
-                cls.push(cl);
-            }
-            // A `let` may only define a function by a single clause with no
-            // patterns; anything else is not a valid let binding.
-            match cls.split_first() {
-                Some((cl, [])) if is_plain_name_lhs(&cl.lhs) => {
-                    let body = match &cl.rhs {
-                        c::RHS::RHS(e) => to_abstract_ctx(sm, Precedence::TopCtx, e.clone())?,
-                        c::RHS::AbsurdRHS => {
-                            return Err(ScopeError::Unsupported(r, "absurd `let` binding"))
-                        }
-                    };
-                    Ok(vec![a::LetBinding::LetBind(Box::new(a::binding::LetBind {
-                        info: LetInfo::new(r),
-                        arg_info: default_arg_info(),
-                        name: a::mk_bind_name(x.name),
-                        ty: a::Expr::underscore(),
-                        body,
-                    }))])
-                }
-                _ => Err(ScopeError::Unsupported(
+            let (cl, rest) = def.clauses.into_head_tail();
+            if !rest.is_empty() {
+                return Err(ScopeError::Unsupported(
                     r,
-                    "`let` binding with patterns or several clauses",
-                )),
+                    "`let` binding with several clauses",
+                ));
             }
+            let (_, body) = let_to_abstract(sm, cl)?;
+            Ok(vec![a::LetBinding::LetBind(Box::new(a::binding::LetBind {
+                info: LetInfo::new(r),
+                arg_info: default_arg_info(),
+                name: a::mk_bind_name(x.name),
+                ty: a::Expr::underscore(),
+                body,
+            }))])
         }
 
         ND::NiceOpen(kwr, o) => {
@@ -2687,6 +2683,59 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
             Ok(vec![check_let_module_macro(sm, r, *mm)?])
         }
 
+        // --- let with a signature (agent: do/let/ext-lam) ------------------
+        //
+        // ```haskell
+        // NiceMutual _ _ _ _ d@(C.FunSig _ access _ instanc macro info _ _ x t
+        //                       :| [C.FunDef _ _ abstract _ _ _ _ (cl :| [])]) -> do
+        //   t <- toAbstract t
+        //   fx <- getConcreteFixity x
+        //   x <- A.unBind <$> toAbstract (NewName LetBound $ mkBoundName x fx)
+        //   (x', e) <- letToAbstract cl
+        //   let x2 = setRange (fuseRange x x') x
+        //   return $ A.LetBind (LetRange $ getRange d) info' (A.mkBindName x2) t e :| []
+        // ```
+        //
+        // `let x : A; x = e` is ONE binding upstream, and the name is bound as
+        // a **local variable** (`NewName LetBound`).  Before this arm existed
+        // here, the pair fell through to the separate `FunSig` and `FunDef`
+        // arms below, which produced a `LetAxiom` *and* a `LetBind` for the
+        // one binding and bound the name with `bind_name` as a definition.
+        // Both halves of that were wrong, and the second was visible:
+        // `let _>>=_ : … ; _>>=_ m f = …` shadowing a top-level `_>>=_` was
+        // rejected as `[ClashingDefinition]`, because a definition name
+        // clashes where a local variable shadows.  `agda` 2.9.0 accepts it;
+        // `scripts/do-let-oracle.sh`'s `AccDoWhichBind` is that program.
+        //
+        // The name is bound *before* `let_to_abstract`, which is issue #917:
+        // a mixfix left-hand side (`x ! y = …`) cannot be parsed until the
+        // notation `_!_` declares is in scope.
+        ND::NiceMutual(_, m) if let_sig_def_pair(&m.decls).is_some() => {
+            let r = m.decls.as_slice().range();
+            let (sig, def) = split_let_sig_def_pair(m.decls);
+            let ty = to_abstract_ctx(sm, Precedence::TopCtx, sig.ty)?;
+            let fx = sm.concrete_fixity(&sig.name);
+            let y = sm.fresh_abstract_name(fx, sig.name.clone());
+            sm.bind_variable(BindingSource::LetBound, sig.name, y.clone());
+            let (cl, _) = def.clauses.into_head_tail();
+            let (x2, body) = let_to_abstract(sm, cl)?;
+            // "Andreas, 2015-08-27 keeping both the range of x and x' solves
+            // Issue 1618": the signature's occurrence and the definition's
+            // both have to highlight.
+            let y = y.clone().set_range(fuse_range(&y, &x2));
+            let mut arg_info = sig.info;
+            if matches!(sig.instance, crate::common::IsInstance::InstanceDef(_)) {
+                crate::common::make_instance(&mut arg_info);
+            }
+            Ok(vec![a::LetBinding::LetBind(Box::new(a::binding::LetBind {
+                info: LetInfo::new(r),
+                arg_info,
+                name: a::mk_bind_name(y),
+                ty,
+                body,
+            }))])
+        }
+
         ND::NiceMutual(_, m) => {
             let mut out = Vec::new();
             for d in m.decls {
@@ -2695,13 +2744,442 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
             Ok(out)
         }
 
-        // `let p = e` with `p` a pattern: the nicifier leaves it uncategorised.
-        ND::NiceFunClause(r, _) => Err(ScopeError::Unsupported(r, "pattern `let` binding")),
+        // --- pattern let (agent: do/let/ext-lam; not the import path) ------
+        //
+        // "irrefutable let binding, like  .(x , y) = rhs".  The nicifier
+        // leaves a clause with no type signature uncategorised, and this arm
+        // decides which of the two things it is by *trying to parse its
+        // left-hand side as a pattern*:
+        //
+        //   * it parses            -> `A.LetPatBind`, a match;
+        //   * it does not, but the LHS has a head name -> an ordinary
+        //     function binding with no type signature, `let f x = e`.
+        //
+        // Upstream matches `NiceFunClause r PublicAccess ConcreteDef _ _ _
+        // (C.FunClause ai (C.LHS p0 [] []) rhs0 whcl ca)`; anything else
+        // falls through to the catch-all below, which is what this `else`
+        // does too.
+        ND::NiceFunClause(r, fc) => {
+            let crate::concrete::definitions::types::NiceFunClause {
+                access,
+                is_abstract,
+                catchall,
+                decl,
+                ..
+            } = *fc;
+            let c::Declaration::FunClause(fcl) = decl else {
+                return Err(ScopeError::Unsupported(r, "declaration in a `let`"));
+            };
+            let c::FunClause {
+                info,
+                lhs,
+                rhs,
+                where_clause,
+                catchall: ca,
+            } = *fcl;
+            if !matches!(access, Access::PublicAccess)
+                || !matches!(is_abstract, IsAbstract::ConcreteDef)
+                || !lhs.rewrite_eqn.is_empty()
+                || !lhs.with_expr.is_empty()
+            {
+                return Err(ScopeError::Unsupported(r, "declaration in a `let`"));
+            }
+            scope_check_let_fun_clause(sm, r, info, lhs, rhs, where_clause, catchall, ca)
+        }
 
         d => Err(ScopeError::Unsupported(
             nice_range(&d),
             "declaration in a `let`",
         )),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* let bindings that are a clause  (agent: do/let/ext-lam)                    */
+/* -------------------------------------------------------------------------- */
+
+/// Is this mutual block upstream's `C.FunSig … :| [C.FunDef … (cl :| [])]`,
+/// i.e. a `let` binding written as a signature plus a single-clause
+/// definition?
+///
+/// Split from the arm that uses it so that the arm's guard and its body ask
+/// the same question; `split_let_sig_def_pair` may only be called when this
+/// has returned `Some`.
+fn let_sig_def_pair(ds: &List1<ND>) -> Option<()> {
+    match ds.as_slice() {
+        [ND::FunSig(..), ND::FunDef(_, def)] if def.clauses.len() == 1 => Some(()),
+        _ => None,
+    }
+}
+
+/// The two halves of a [`let_sig_def_pair`], by value.
+fn split_let_sig_def_pair(
+    ds: List1<ND>,
+) -> (
+    Box<crate::concrete::definitions::types::FunSig>,
+    Box<crate::concrete::definitions::types::FunDef>,
+) {
+    let mut v = ds.into_vec();
+    let def = match v.pop() {
+        Some(ND::FunDef(_, d)) => d,
+        _ => unreachable!("let_sig_def_pair said this is a FunSig/FunDef pair"),
+    };
+    let sig = match v.pop() {
+        Some(ND::FunSig(_, s)) => s,
+        _ => unreachable!("let_sig_def_pair said this is a FunSig/FunDef pair"),
+    };
+    (sig, def)
+}
+
+/// `notAValidLetBinding`.
+fn not_a_valid_let_binding(r: Range, w: Option<NotAValidLetBinding>) -> ScopeError {
+    ScopeError::NotAValidLetBinding(r, w)
+}
+
+/// `noWhereInLetBinding`.
+fn no_where_in_let_binding(wh: &c::WhereClause) -> ScopeResult<()> {
+    match wh {
+        c::WhereClause::NoWhere => Ok(()),
+        wh => Err(not_a_valid_let_binding(
+            wh.range(),
+            Some(NotAValidLetBinding::WhereClausesNotAllowed),
+        )),
+    }
+}
+
+/// `letBindingMustHaveRHS`.
+fn let_binding_must_have_rhs(r: Range, rhs: c::RHS) -> ScopeResult<c::Expr> {
+    match rhs {
+        c::RHS::RHS(e) => Ok(e),
+        c::RHS::AbsurdRHS => Err(not_a_valid_let_binding(
+            r,
+            Some(NotAValidLetBinding::MissingRHS),
+        )),
+    }
+}
+
+/// `allowedPat`: the patterns a `let` may bind.
+///
+/// "Only record patterns allowed, but we do not exclude data constructors
+/// here.  They will fail in the type checker." — upstream's own comment, and
+/// the reason this is *not* the completeness check.  A `let (x , y) = p` on a
+/// sum type passes this test and is then rejected by
+/// `TypeChecking.Rules.LHS`'s coverage obligation for the single clause it
+/// becomes.  This function only rules out the patterns that could never be
+/// irrefutable *syntactically* — a literal, an absurd pattern, a projection,
+/// a dot pattern, a `with` pattern, a defined-function pattern.
+fn allowed_pat<E>(p: &a::Pattern<E>) -> bool {
+    // Iterative: the pattern is user-sized, and `RecP`/`PatternSynP` branch.
+    let mut stack = vec![p];
+    while let Some(p) = stack.pop() {
+        match p {
+            a::Pattern::VarP(_) | a::Pattern::ConP(_) | a::Pattern::WildP(_) => {}
+            a::Pattern::AsP(b) => stack.push(&b.pattern),
+            a::Pattern::RecP(b) => {
+                for f in b.fields.iter() {
+                    stack.push(&f.expr);
+                }
+            }
+            a::Pattern::PatternSynP(b) => {
+                for a in b.args.iter() {
+                    stack.push(&a.thing.thing);
+                }
+            }
+            // "These have no chance":
+            a::Pattern::AbsurdP(_)
+            | a::Pattern::ProjP(_)
+            | a::Pattern::DefP(_)
+            | a::Pattern::EqualP(_)
+            | a::Pattern::WithP(_)
+            | a::Pattern::DotP(_)
+            | a::Pattern::LitP(_) => return false,
+        }
+    }
+    true
+}
+
+/// `patternInTeleName` (`TypeChecking/Monad/Base.hs`).
+const PATTERN_IN_TELE_NAME: &str = ".patternInTele";
+
+/// `lambda`, the fold that turns a `let` clause's left-hand side arguments
+/// into lambdas.
+///
+/// # Deviation from the Haskell original: none of substance, but read the
+/// # binder shape
+///
+/// Upstream's comment is worth keeping verbatim, because the shape looks
+/// gratuitous otherwise: "Annoyingly, for the lambdas to be elaborated
+/// properly, we have to generate domainful binders.  Domain-free binders can
+/// not be named (or have pattern matching!).  Moreover, we need to avoid
+/// generating named patterns that are like `{B = B @ B}`."  Hence
+/// `A.DomainFull (A.TBind …)` with an `A.Underscore` domain rather than the
+/// `A.DomainFree` the surface syntax would suggest, and hence `pattern:
+/// None` when the pattern is already just a variable.
+fn let_lambda(
+    sm: &mut ScopeM<'_>,
+    e: a::Expr,
+    arg: NamedArg<a::Pattern<c::Expr>>,
+) -> ScopeResult<a::Expr> {
+    let arg_range = arg.range();
+    let (info, named) = (arg.info, arg.thing);
+    let (thing, pat) = (named.name, named.thing);
+    if !allowed_pat(&pat) {
+        return Err(not_a_valid_let_binding(arg_range, None));
+    }
+    let i = ExprInfo::new(fuse_range(&pat, &e));
+    let tb_range = arg_range;
+    let pat = expand_dots(sm, pat)?;
+
+    let bn = match &pat {
+        a::Pattern::VarP(x) => (**x).clone(),
+        a::Pattern::AsP(b) => b.name.clone(),
+        _ => {
+            let cn = sm.fresh_concrete_name(pat.range(), 0, PATTERN_IN_TELE_NAME)?;
+            a::mk_bind_name(sm.fresh_abstract_name_(cn))
+        }
+    };
+    let pat_ = match &pat {
+        a::Pattern::VarP(_) => None,
+        _ => Some(Box::new(pat)),
+    };
+    let binder = a::Binder {
+        pattern: pat_,
+        name_origin: BinderNameOrigin::InsertedBinderName,
+        name: bn,
+    };
+    let binders = List1::singleton(NamedArg {
+        info,
+        thing: crate::common::Named {
+            name: thing,
+            thing: binder,
+        },
+    });
+    Ok(a::Expr::Lam(Box::new(a::expr::Lam {
+        info: i,
+        binding: a::LamBinding::DomainFull(Box::new(a::mk_t_bind(
+            tb_range,
+            binders,
+            a::Expr::underscore(),
+        ))),
+        body: e,
+    })))
+}
+
+/// `letToAbstract`: the body of a `let`-bound function, as one expression.
+///
+/// The clause's left-hand side arguments become lambdas, innermost-last, so
+/// `let f x y = e` binds `f` to `λ x → λ y → e`.  Returns the head name
+/// alongside, because upstream fuses its range with the signature's for
+/// highlighting (issue #1618).
+fn let_to_abstract(
+    sm: &mut ScopeM<'_>,
+    cl: crate::concrete::definitions::types::Clause,
+) -> ScopeResult<(CName, a::Expr)> {
+    let crate::concrete::definitions::types::Clause {
+        name: top,
+        lhs,
+        rhs,
+        where_clause,
+        with_clauses,
+        ..
+    } = cl;
+    if !with_clauses.is_empty() || !lhs.rewrite_eqn.is_empty() || !lhs.with_expr.is_empty() {
+        // Upstream's `letToAbstract` matches only `C.LHS p [] []` with no
+        // `with` clauses; anything else falls to its `__IMPOSSIBLE__`,
+        // because the nicifier cannot produce it inside a `let`.  Refusing is
+        // the over-reject direction, and says so rather than panicking.
+        return Err(ScopeError::Unsupported(
+            lhs.range(),
+            "`let` binding with `with` or `rewrite`",
+        ));
+    }
+    no_where_in_let_binding(&where_clause)?;
+    let p = lhs.original_pattern;
+    let p_range = p.range();
+    let rhs = let_binding_must_have_rhs(p_range.clone(), rhs)?;
+
+    let core = parse_lhs(
+        &sm.scope,
+        crate::common::DisplayLHS::NoDisplayLHS,
+        &CQName::QName(top.clone()),
+        p,
+    )
+    .map_err(|e| ScopeError::OperatorError(p_range.clone(), Box::new(e.error)))?;
+    let (x, args) = match core {
+        c::LHSCore::LHSHead(h) => (h.def_name.unqualify(), h.pats),
+        c::LHSCore::LHSProj(_) => {
+            return Err(not_a_valid_let_binding(
+                p_range,
+                Some(NotAValidLetBinding::CopatternsNotAllowed),
+            ));
+        }
+        // Unreachable given the `with_expr`/`rewrite_eqn`/`with_clauses`
+        // check above; refused rather than asserted.
+        c::LHSCore::LHSWith(_) | c::LHSCore::LHSEllipsis(..) => {
+            return Err(ScopeError::Unsupported(
+                p_range,
+                "`let` binding with `with` or `...`",
+            ));
+        }
+    };
+
+    // `localToAbstract args $ \ args -> do bindVarsToBind; rhs <- ...;
+    //  foldM lambda rhs (reverse args)`.  The argument patterns' variables
+    // are in scope for the right-hand side and for nothing after it.
+    let e = sm.with_local_vars(|sm| {
+        let mut aps = Vec::with_capacity(args.len());
+        for a in args {
+            let (info, named) = (a.info, a.thing);
+            let (name, p) = (named.name, named.thing);
+            let p = to_abstract_pattern_c(sm, p)?;
+            aps.push(NamedArg {
+                info,
+                thing: crate::common::Named { name, thing: p },
+            });
+        }
+        sm.bind_vars_to_bind();
+        let mut e = to_abstract_ctx(sm, Precedence::TopCtx, rhs)?;
+        for a in aps.into_iter().rev() {
+            e = let_lambda(sm, e, a)?;
+        }
+        Ok(e)
+    })?;
+    Ok((x, e))
+}
+
+/// The `NiceFunClause` arm of `scopeCheckLetDef`: `let p = e` or
+/// `let f x = e`, neither with a type signature.
+///
+/// Which one it is is decided by whether the left-hand side parses as a
+/// *pattern*.  The two are genuinely ambiguous in the surface syntax —
+/// `let x = e` is a variable binding, `let (x , y) = e` is a match — and
+/// upstream resolves it by trying the pattern parse first and falling back
+/// to the function reading only when the pattern parse fails *and* the
+/// left-hand side has a head name to define.
+///
+/// `expandPunsOpt` is not applied: `--hidden-argument-puns` is not a flag
+/// this port implements anywhere, and with the option off upstream's
+/// `expandPunsOpt` is the identity.  If puns are ever ported, this is one of
+/// the call sites they must reach.
+#[allow(clippy::too_many_arguments)]
+fn scope_check_let_fun_clause(
+    sm: &mut ScopeM<'_>,
+    r: Range,
+    info: ArgInfo,
+    lhs: c::LHS,
+    rhs: c::RHS,
+    where_clause: c::WhereClause,
+    catchall: Catchall,
+    ca: Catchall,
+) -> ScopeResult<Vec<a::LetBinding>> {
+    no_where_in_let_binding(&where_clause)?;
+    let p0 = lhs.original_pattern.clone();
+    let p0_range = p0.range();
+    let rhs_e = let_binding_must_have_rhs(p0_range.clone(), rhs.clone())?;
+
+    // `(Right <$> parsePattern p0) \`catchError\` (return . Left)`.
+    match parse_pattern(&sm.scope, p0.clone()) {
+        Ok(p) => {
+            // The right-hand side is translated *before* the pattern's
+            // variables are bound: a `let` pattern binding does not scope
+            // over its own right-hand side.
+            let rhs_a = to_abstract_ctx(sm, Precedence::TopCtx, rhs_e)?;
+            let p = to_abstract_pattern_c(sm, p)?;
+            if !allowed_pat(&p) {
+                return Err(not_a_valid_let_binding(
+                    p0_range,
+                    Some(NotAValidLetBinding::NotAValidLetPattern),
+                ));
+            }
+            check_pattern_linearity(&p)?;
+            sm.bind_vars_to_bind();
+            let p = expand_dots(sm, p)?;
+            Ok(vec![a::LetBinding::LetPatBind(Box::new(
+                a::binding::LetPatBind {
+                    info: LetInfo::new(r),
+                    arg_info: info,
+                    pattern: p,
+                    body: rhs_a,
+                },
+            ))])
+        }
+        // "It's not a record pattern, so it should be a prefix left-hand
+        // side."  Upstream rebuilds a `NiceMutual (FunSig … Underscore) …`
+        // and recurses; this calls the two halves of that arm directly,
+        // because this port's `scope_check_let_def` splits `FunSig` and
+        // `FunDef` into separate arms that do not reassemble into the one
+        // `A.LetBind` upstream's `NiceMutual` arm produces.  The result is
+        // the same binding: the name bound as a let variable, the type an
+        // `A.Underscore` (upstream's `C.Underscore` signature), the body
+        // `letToAbstract` of the clause.
+        Err(e) => {
+            let Some(x) = defined_name(&p0) else {
+                return Err(ScopeError::OperatorError(p0_range, Box::new(e.error)));
+            };
+            // "We bind the name here to make sure it's in scope for the LHS
+            // (#917).  It's unbound for the RHS in letToAbstract."
+            let fx = sm.concrete_fixity(&x);
+            let y = sm.fresh_abstract_name(fx, x.clone());
+            let cl = crate::concrete::definitions::types::Clause {
+                name: x,
+                catchall: catchall.append(ca),
+                info: {
+                    let mut i = info.clone();
+                    crate::common::set_origin_arg_info(Origin::Inserted, &mut i);
+                    i
+                },
+                lhs,
+                rhs,
+                where_clause: c::WhereClause::NoWhere,
+                with_clauses: Vec::new(),
+            };
+            let (x2, body) = let_to_abstract(sm, cl)?;
+            sm.bind_variable(BindingSource::LetBound, x2, y.clone());
+            Ok(vec![a::LetBinding::LetBind(Box::new(a::binding::LetBind {
+                info: LetInfo::new(r),
+                arg_info: info,
+                name: a::mk_bind_name(y),
+                ty: a::Expr::underscore(),
+                body,
+            }))])
+        }
+    }
+}
+
+/// `definedName`: the head name of a prefix left-hand side, if it has one.
+///
+/// Every `Nothing` arm upstream is a deliberate one with a comment attached;
+/// they are kept here so that a future variant is a compile error rather
+/// than a silent `None`.
+fn defined_name(p: &c::Pattern) -> Option<CName> {
+    // Iterative: `RawAppP`/`ParenP` nest to user-controlled depth.
+    let mut p = p;
+    loop {
+        match p {
+            c::Pattern::IdentP(_, q) => {
+                return match &**q {
+                    CQName::QName(x) => Some(x.clone()),
+                    CQName::Qual(..) => None,
+                };
+            }
+            c::Pattern::RawAppP(_, ps) => p = &ps.as_slice()[0],
+            c::Pattern::ParenP(_, q) => p = q,
+            // `let _ + x = x in ...` (not allowed):
+            c::Pattern::WildP(_)
+            | c::Pattern::AbsurdP(_)
+            | c::Pattern::AsP(..)
+            | c::Pattern::DotP(..)
+            | c::Pattern::EqualP(..)
+            | c::Pattern::LitP(..)
+            | c::Pattern::RecP(..)
+            | c::Pattern::QuoteP(_)
+            | c::Pattern::HiddenP(..)      // "Not impossible, see issue #2291"
+            | c::Pattern::InstanceP(..)
+            | c::Pattern::WithP(..)
+            | c::Pattern::AppP(..)         // "Not impossible, see issue #4586"
+            | c::Pattern::EllipsisP(..)    // "Not impossible, see issue #3937"
+            | c::Pattern::OpAppP(..) => return None,
+        }
     }
 }
 
