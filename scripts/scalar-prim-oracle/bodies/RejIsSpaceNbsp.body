@@ -1,0 +1,2 @@
+_ : primIsSpace '\xA0' == false
+_ = refl

@@ -1,0 +1,2 @@
+_ : primCharToNat '\x3BB' == 956
+_ = refl

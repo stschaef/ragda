@@ -1,0 +1,2 @@
+_ : primToUpper '\xDF' == 'S'
+_ = refl

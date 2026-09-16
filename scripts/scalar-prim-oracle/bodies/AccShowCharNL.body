@@ -1,0 +1,2 @@
+_ : primShowChar '\n' == "'\\n'"
+_ = refl

@@ -1,0 +1,2 @@
+_ : primIsLower 'A' == true
+_ = refl

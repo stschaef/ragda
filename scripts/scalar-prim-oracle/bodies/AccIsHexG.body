@@ -1,0 +1,2 @@
+_ : primIsHexDigit 'g' == false
+_ = refl

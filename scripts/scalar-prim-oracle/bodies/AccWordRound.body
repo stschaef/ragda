@@ -1,0 +1,2 @@
+_ : primWord64ToNat (primWord64FromNat 65) == 65
+_ = refl

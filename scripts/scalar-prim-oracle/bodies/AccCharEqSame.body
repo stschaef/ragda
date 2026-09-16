@@ -1,0 +1,2 @@
+_ : primCharEquality 'a' 'a' == true
+_ = refl

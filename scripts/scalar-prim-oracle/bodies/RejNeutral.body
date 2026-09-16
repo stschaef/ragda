@@ -1,0 +1,5 @@
+f : Char -> Nat
+f x = primCharToNat x
+
+_ : (x : Char) -> f x == 97
+_ = \ x -> refl

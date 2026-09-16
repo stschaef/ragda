@@ -1194,6 +1194,22 @@ pub enum PrimitiveId {
     PrimMetaToNat,
     PrimMetaToNatInjective,
     PrimLockUniv,
+    // The two keys of upstream's `primitiveFunctions` this enum did not have.
+    // Neither is implemented; they are here so that declaring one reports
+    // `NotImplemented` (outcome 2 of `agda-tc`'s `primitive` module header)
+    // rather than `NoSuchPrimitiveFunction`, which is a *claim about the
+    // user's program* and a false one.  Both names are reachable from the
+    // shipped library: `Agda/Builtin/Equality/Rewrite.agda` declares
+    // `primRewriteNoMatch` and `Agda/Builtin/Erased/Quotient.agda` declares
+    // `qrec`.
+    PrimRewriteNoMatch,
+    /// `PrimQrec`, whose Agda name is **`qrec`** and not `primQrec`:
+    /// `Agda/Syntax/Builtin.hs:1053` spells it that way and
+    /// `Agda/Builtin/Erased/Quotient.agda` declares it under that name.  It is
+    /// the one primitive whose spelling is not `primCamelCase`; the
+    /// "no builtin's string parses as a primitive" invariant still holds,
+    /// since every builtin is `SHOUTING`.
+    PrimQrec,
 }
 
 impl PrimitiveId {
@@ -1310,6 +1326,8 @@ impl PrimitiveId {
         PrimitiveId::PrimMetaToNat,
         PrimitiveId::PrimMetaToNatInjective,
         PrimitiveId::PrimLockUniv,
+        PrimitiveId::PrimRewriteNoMatch,
+        PrimitiveId::PrimQrec,
     ];
 
     /// The string that names this primitive in a `primitive` block.
@@ -1435,6 +1453,8 @@ impl PrimitiveId {
             PrimitiveId::PrimMetaToNat => "primMetaToNat",
             PrimitiveId::PrimMetaToNatInjective => "primMetaToNatInjective",
             PrimitiveId::PrimLockUniv => "primLockUniv",
+            PrimitiveId::PrimRewriteNoMatch => "primRewriteNoMatch",
+            PrimitiveId::PrimQrec => "qrec",
         }
     }
 
@@ -1563,6 +1583,8 @@ impl PrimitiveId {
             "primMetaToNat" => Some(PrimitiveId::PrimMetaToNat),
             "primMetaToNatInjective" => Some(PrimitiveId::PrimMetaToNatInjective),
             "primLockUniv" => Some(PrimitiveId::PrimLockUniv),
+            "primRewriteNoMatch" => Some(PrimitiveId::PrimRewriteNoMatch),
+            "qrec" => Some(PrimitiveId::PrimQrec),
             _ => None,
         }
     }
@@ -1637,7 +1659,12 @@ mod tests {
     fn the_table_has_the_size_the_haskell_has() {
         // If a builtin is added upstream, this is the test that notices.
         assert_eq!(BuiltinId::ALL.len(), 203);
-        assert_eq!(PrimitiveId::ALL.len(), 111);
+        // 113 is `data PrimitiveId`'s own constructor count in
+        // `Agda/Syntax/Builtin.hs`, counted there rather than inferred from
+        // `primitiveById`'s map: this table stood at 111 because
+        // `PrimRewriteNoMatch` and `PrimQrec` were missing, and both are
+        // declared by modules the shipped library ships.
+        assert_eq!(PrimitiveId::ALL.len(), 113);
     }
 
     #[test]

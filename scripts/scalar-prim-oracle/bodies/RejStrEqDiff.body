@@ -1,0 +1,2 @@
+_ : primStringEquality "ab" "ac" == true
+_ = refl

@@ -1,0 +1,2 @@
+_ : primIsPrint 'a' == false
+_ = refl
