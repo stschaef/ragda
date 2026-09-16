@@ -24,7 +24,7 @@
 //! | `checkRHS`'s `rewriteEqnsRHS`, `rewrite` arm | **runs** — [`rewrite_eqn_rhs`] |
 //! | `checkRHS`'s `rewriteEqnsRHS`, `using` (`LeftLet`) arm | refused: `checkLetBinding' A.LetPatBind` is not ported |
 //! | `checkRHS`'s `rewriteEqnsRHS`, `with … in` (`Invert`) arm | refused: `piAbstract` for `IdiomType` is not ported |
-//! | `checkWhere` | refused when the `where` block is non-empty |
+//! | `checkWhere` | **runs** — [`crate::rules::decl::check_where`], both from [`check_clause`] and from `rewriteEqnsRHS`'s `[]` base case |
 //! | `Coverage.hs` (via `compileClauses`) | **runs** — [`crate::compiled_clause::compile_clauses`], from `compile_definition` below |
 //! | `Termination/TermCheck.hs` | **runs** — per *mutual block*, from [`crate::rules::decl::check_termination`], not here |
 //! | `compileClauses`' clause compiler | `crate::compiled_clause::compile_definition`, which now also runs the coverage half in the row above |
@@ -1303,7 +1303,16 @@ fn build_clause(
         // `clauseUnreachable = Nothing -- we don't know yet`.
         unreachable: None,
         ellipsis,
-        // `A.whereModule wh`: a clause with a `where` block is refused.
+        // `A.whereModule wh`.
+        //
+        // Left `None` even when the clause *has* a `where` block — which it
+        // now can, since `checkWhere` is ported.  The field's only readers in
+        // this port are `serialise::defs`, which round-trips it, and its own
+        // tests; upstream's readers are interactive case splitting and
+        // `Rules/Decl.hs`'s abstract-mode handling, neither of which is
+        // ported.  Recorded here rather than silently written, because a
+        // field with no producer is this project's signature defect and this
+        // one is deliberate.
         where_module: None,
     })
 }
@@ -1896,10 +1905,16 @@ pub struct ClauseCtx<'a> {
     /// parent's stripped patterns into the with-function's own context.
     /// `None` is upstream's `NoWithFunction`.
     ///
-    /// The `lets` component is not carried: `installInheritedLets` is about
-    /// `let`-bindings inherited from the parent, and a `where`/`let` on a
-    /// clause is refused outright by [`check_clause`], so there is never one
-    /// to inherit.
+    /// The `lets` component is not carried.  `installInheritedLets` is about
+    /// `let`-bindings the parent clause introduced; this port does not carry
+    /// them into the with-function, so a with-clause whose body mentions one
+    /// is a *scope error* — a rejection, not an acceptance.
+    ///
+    /// A `where` block is a different matter and is **not** affected: it
+    /// becomes a module, `checkWhere` opens it inside the with-function, and
+    /// `scripts/rewrite-oracle/bodies/AccWhere.body` pins that.  (This comment
+    /// used to say a `where` on a clause was refused outright; it has not been
+    /// since `check_where` landed.)
     pub with_sub: Option<crate::syntax_internal::SubstId>,
 }
 
