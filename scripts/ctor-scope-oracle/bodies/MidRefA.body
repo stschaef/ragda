@@ -1,0 +1,4 @@
+data D where
+  a : D
+  b : Disc a → D
+  c : D

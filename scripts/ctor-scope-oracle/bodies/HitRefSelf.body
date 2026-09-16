@@ -1,0 +1,3 @@
+data S : Set where
+  base : S
+  loop : loop ≡ loop
