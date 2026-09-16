@@ -99,6 +99,11 @@ pub enum DefPlan {
     /// `Function{}`: the clauses, already taken apart.
     Function {
         clauses: Vec<(Vec<DeBruijnPattern>, Option<TermId>)>,
+        /// `getDefArity`: how many arguments the *type* says the definition
+        /// takes.  A clause with fewer patterns than this is one upstream
+        /// would have run through `etaExpandClause`; see [`run_plans`], which
+        /// is the reader.
+        arity: u32,
     },
     /// `Datatype{}`.
     Datatype {
@@ -245,7 +250,15 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
                     )
                 })
                 .collect();
-            DefPlan::Function { clauses }
+            // `getDefArity`, the same number `rules::decl::set_arg_occurrences`
+            // reads back the occurrences at, so that a position this analysis
+            // never gave an edge to is a position that analysis reports.
+            let projection_args = f
+                .projection
+                .as_ref()
+                .map_or(0, |p| p.index.saturating_sub(1));
+            let arity = def_arity(tc, ty, projection_args)?;
+            DefPlan::Function { clauses, arity }
         }
 
         // Issue #8696: a data or record type created by a module application is
@@ -285,7 +298,7 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
 
             let mut constructors = Vec::new();
             for &c in d.cons.iter() {
-                match plan_constructor(tc, c, n_pars)? {
+                match plan_constructor(tc, q, c, n_pars)? {
                     Ok(plan) => constructors.push(plan),
                     Err(gap) => return Ok(DefPlan::Gap(gap)),
                 }
@@ -366,8 +379,13 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
 
 /// Take a constructor's type apart into "the datatype's parameters", "the
 /// constructor's own arguments" and "the indices of the target".
+///
+/// `d` is the datatype the constructor belongs to.  It is passed in because
+/// the target's head has to be *checked* against it rather than assumed; see
+/// the comment on the `indices` match below, and issue #4447.
 fn plan_constructor(
     tc: &mut Tc<'_>,
+    d: QNameId,
     c: QNameId,
     n_pars: u32,
 ) -> TCM<Result<ConPlan, Incompleteness>> {
@@ -397,8 +415,50 @@ fn plan_constructor(
     }
 
     // The indices of the target `D pars ixs`.
+    //
+    // # The head is checked, not assumed (issue #4447)
+    //
+    // Upstream's arm is `Def _ es -> …` with `__IMPOSSIBLE__` for everything
+    // else, and it can afford the `_` because it reaches here with a
+    // constructor type the checker has already reduced under
+    // `putAllowedReductions allReductions` — precisely the reduction issue
+    // #4447 added, so that "the positivity checker sees the constructor types
+    // in the same way as the type checker has seen them".
+    //
+    // This port does not force that reduction, so
+    //
+    // ```agda
+    // data D : Set
+    // D' = (D → ⊥) → D
+    // data D where abs : D'
+    // ```
+    //
+    // arrives here with the target `Def D' []`.  That is a `Def`, so the arm
+    // matched; `es` was empty, so there were no indices; `tele_view` had found
+    // no `Pi`, so the argument telescope was empty too — and `D` was reported
+    // **strictly positive** with not one occurrence examined.
+    // `~/agda/test/Fail/Issue4447False.agda` is that file, and its last line is
+    // `Omega : ⊥`.
+    //
+    // The head is therefore compared against `d`.  A head that is not `d` is a
+    // constructor type this port has not reduced far enough to analyse, which
+    // is [`Incompleteness::NotNormalised`] and a refusal — the direction that
+    // costs a `Succeed` case rather than admitting a proof of `⊥`.
+    //
+    // It is not merely latent: it was reachable, and exactly one thing kept it
+    // out of the scorecard.  The termination checker refused both
+    // `Issue4447False` and `Issue121` at exit 86, because call extraction gave
+    // up on a *solved* sort meta elsewhere in the file
+    // (`termination::rec_check`'s `MetaS` arm).  Fixing that gap turned both
+    // into exit 0, which is how this was found.
     let target_term = target.term;
     let indices = match tc.st.terms.term(target_term) {
+        Term::Def(h, _) if h != d => {
+            return Ok(Err(Incompleteness::NotNormalised(
+                "constructor target is a definition other than the datatype \
+                 (issue #4447: it needs the reduction the type checker used)",
+            )))
+        }
         Term::Def(_, es) => {
             let tier = Tier::of(target_term.raw());
             let es: Vec<Elim> = tc.st.terms.elims(tier, es).to_vec();
@@ -629,7 +689,7 @@ pub fn run_plans(
             DefPlan::Nothing => {}
             DefPlan::Gap(why) => a.note_gap(why.clone(), q),
 
-            DefPlan::Function { clauses } => {
+            DefPlan::Function { clauses, arity } => {
                 for (i, (pats, body)) in clauses.iter().enumerate() {
                     let iu = u32::try_from(i).unwrap_or(u32::MAX);
                     let path = a.paths_mut().push(root, Step::InClause(iu));
@@ -641,6 +701,53 @@ pub fn run_plans(
                         pats,
                         *body,
                     );
+
+                    // `etaExpandClause` (`TypeChecking/Functions.hs:40`), which
+                    // `preprocessMutuals` runs over every clause before it
+                    // computes occurrences, and which is **not ported**.
+                    //
+                    // # Why a missing eta-expansion is the accepting direction
+                    //
+                    // A clause with fewer patterns than the definition's arity
+                    // says nothing at all about the arguments it did not match:
+                    // they never become pattern variables, so no occurrence is
+                    // ever attributed to them, so `arg_occurrences` reads them
+                    // back as `Unused` — and `Unused` is a *pass*.  This is the
+                    // same failure mode the issue #8696 arm above refuses for
+                    // data and record copies, and upstream's own comment on
+                    // `etaExpandClause` names the case: "this is used instead
+                    // of special treatment of lambdas (which was unsound:
+                    // Issue #121)".
+                    //
+                    // `~/agda/test/Fail/Issue121.agda` is that file.  `F : Bool
+                    // → Set → Set` is defined by `F true = bad` and `F false =
+                    // λ A → A`, neither of which matches its second argument;
+                    // `data D` then uses `F b D` in a constructor, and with
+                    // `F`'s argument 1 reading `Unused` the occurrence of `D`
+                    // inside it was never followed and `D` was reported
+                    // strictly positive.  Agda rejects it `[NotStrictlyPositive]`.
+                    //
+                    // # What is done instead, and its direction
+                    //
+                    // Every argument position the clause did not match gets the
+                    // `Mixed` edge to the definition that `getOccurrencesFromType`
+                    // returns when it cannot do better.  `Mixed` is the bottom
+                    // of the occurrence lattice, so this can only make the
+                    // analysis find *worse* occurrences than upstream's
+                    // eta-expansion would: it rejects where upstream accepts
+                    // (a point-free `id = λ A → A` used in a constructor
+                    // argument), and it cannot accept anything upstream
+                    // rejects.  Porting `etaExpandClause` is what would make it
+                    // exact; until then this is the sound approximation.
+                    let matched = u32::try_from(pats.len()).unwrap_or(u32::MAX);
+                    for j in matched..*arity {
+                        a.add_plain_edge(
+                            Node::ArgNode(q, j),
+                            Node::DefNode(q),
+                            Occurrence::Mixed,
+                            path,
+                        );
+                    }
                 }
             }
 

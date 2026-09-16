@@ -630,7 +630,8 @@ fn an_uninstantiated_meta_makes_the_answer_cannot_decide() {
         BlockVerdict::CannotDecide(u, inc) => {
             assert_eq!(u, Undecided::CallMatrixNotComputable);
             assert!(
-                inc.contains(&Incompleteness::UnsolvedMeta),
+                inc.iter()
+                    .any(|i| matches!(i, Incompleteness::UnsolvedMeta(_))),
                 "the meta was not recorded: {inc:?}"
             );
         }

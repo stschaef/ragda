@@ -186,6 +186,13 @@ struct Collector<'i> {
     /// the same id, so a normal form that repeats a subterm a thousand times is
     /// walked once.  Without this the traversal is exponential in the sharing.
     seen: BTreeSet<u32>,
+    /// Sorts already visited.  A *separate* set from [`Self::seen`] because
+    /// `SortId::raw` and `TermId::raw` index different arenas and a shared set
+    /// would let a sort id suppress an unrelated term of the same number.
+    ///
+    /// Reader and writer: [`Collector::sort`], which now follows a solved
+    /// `MetaS` link and so can reach the same sort by two routes.
+    seen_sorts: BTreeSet<u32>,
 }
 
 impl<'i> Collector<'i> {
@@ -195,6 +202,7 @@ impl<'i> Collector<'i> {
             found: Mentions::empty(),
             work: Vec::new(),
             seen: BTreeSet::new(),
+            seen_sorts: BTreeSet::new(),
         }
     }
 
@@ -301,6 +309,9 @@ impl<'i> Collector<'i> {
     }
 
     fn sort(&mut self, tc: &mut Tc<'_>, s: crate::syntax_internal::SortId) {
+        if !self.seen_sorts.insert(s.raw()) {
+            return;
+        }
         let tier = Tier::of(s.raw());
         match tc.st.terms.sort(s) {
             Sort::Univ(_, l) => self.work.push(Work::Level(l)),
@@ -324,10 +335,42 @@ impl<'i> Collector<'i> {
                 self.work.push(Work::Sort(b));
             }
             Sort::UnivSort(a) => self.work.push(Work::Sort(a)),
-            // `MetaS x es -> getDefs ms ds x <> getDefs ms ds es`: upstream
-            // follows the instantiation.  This port cannot reach the sort
-            // instantiation from here, so it assumes the worst.
-            Sort::MetaS(_, _) => self.give_up(),
+            // `MetaS x es -> getDefs ms ds x <> getDefs ms ds es`, where `ms`
+            // is the solved-meta store: upstream follows the instantiation and
+            // walks the spine.  Both happen here now.
+            //
+            // # The comment this replaces was false, and it was expensive
+            //
+            // It said "this port cannot reach the sort instantiation from
+            // here".  [`crate::reduce::instantiate_sort`] takes exactly the
+            // `&mut Tc` this method already holds.  The cost of the false
+            // claim was not a lost edge but the opposite — every sort meta,
+            // *solved or not*, made [`Self::give_up`] fire, and
+            // [`Mentions::Everything`] makes the node adjacent to every name
+            // in the block.  So a block with no recursion in it at all became
+            // a cyclic SCC, the size-change analysis ran on it, and
+            // `term_check::extract_sort` then gave up on the **same** meta
+            // with `Incompleteness::UnsolvedMeta`, which is exit 86.  Measured
+            // on `~/agda/test/Succeed`: `UnsolvedMeta` is the *only*
+            // `Incompleteness` variant that fires anywhere in the corpus, and
+            // it is the first blocker of 107 cases.
+            //
+            // # Direction
+            //
+            // Following a solved link is **exact**, not an approximation: the
+            // sort it yields is the one upstream's `ms` lookup returns, so
+            // every name reachable through the meta is still emitted and no
+            // edge is lost.  The module header's bias is preserved where it
+            // matters — a sort that is still `MetaS` after instantiation is
+            // genuinely unsolved, and still gives up.
+            Sort::MetaS(_, es) => {
+                match crate::reduce::instantiate_sort(tc, s) {
+                    Ok(s2) if s2 != s => self.work.push(Work::Sort(s2)),
+                    // Unsolved, or the instantiation chain blew its budget.
+                    _ => self.give_up(),
+                }
+                self.elims(tc, es, tier);
+            }
             Sort::DefS(d, es) => {
                 self.emit(d);
                 self.elims(tc, es, tier);
