@@ -1755,6 +1755,65 @@ pub fn to_abstract_pattern_c(
             to_abstract_pattern_c(sm, p)
         }
 
+        // ```haskell
+        // AppP (QuoteP _) p
+        //   | IdentP _ x <- namedArg p -> do
+        //       if visible p then do
+        //         e <- toAbstract (OldQName x Nothing)
+        //         A.LitP (PatRange $ getRange x) . LitQName <$> quotedName e
+        //       else typeError $ CannotQuote CannotQuoteHidden
+        //   | otherwise -> typeError $ CannotQuote $ CannotQuotePattern p
+        // ```
+        //
+        // This arm has to come **before** the general `AppP`, because
+        // `quote x` in a pattern is not an application of anything: there is
+        // no head pattern for `quote` to be, and the result is a *literal*.
+        // `pattern \`Nat = def (quote Nat) []` is how essentially every
+        // reflection-using file in `~/agda/test` writes a term pattern, and
+        // that spelling is the single largest first-fire bucket after the
+        // term-level `quote` itself (21 of the 140 `test/Succeed` files that
+        // mention reflection at all, measured 2026-09-16).
+        //
+        // # Why the argument's parentheses are stripped
+        //
+        // `~/agda/test/Succeed/Issue1207.agda:15` is `def (quote (a)) []`,
+        // with the comment "Andreas, 2024-09-27 extra parens ok", so upstream
+        // accepts a parenthesised identifier here.  Upstream's `IdentP`
+        // pattern-match sees through them because its `C.Pattern` has already
+        // been through `parsePattern`; this port's has too, but `parse_pattern`
+        // keeps a `ParenP` around a lone identifier, so the unwrapping is
+        // explicit.  It can only ever *accept* more, and only the shape
+        // upstream's own test file pins.
+        c::Pattern::AppP(app) if matches!(paren_free(&app.fun), c::Pattern::QuoteP(_)) => {
+            use crate::abstract_syntax::{CannotQuote, QuotedName};
+            let visible = app.arg.info.hiding == Hiding::NotHidden;
+            let c::Pattern::IdentP(_, x) = paren_free(&app.arg.thing.thing) else {
+                return Err(ScopeError::CannotQuote(range, CannotQuote::Pattern));
+            };
+            if !visible {
+                return Err(ScopeError::CannotQuote(range, CannotQuote::Hidden));
+            }
+            let x = x.clone();
+            // `toAbstract (OldQName x Nothing)` — not `pat_name`: upstream
+            // resolves the quoted identifier as an *expression*, so a name
+            // that is not a constructor resolves to the definition it names
+            // rather than being bound as a fresh pattern variable.  Using
+            // `pat_name` here would silently turn `quote foo` into a binder.
+            let e = old_qname(sm, &x, None)?;
+            match e.quoted_name() {
+                QuotedName::Name(q) => Ok(a::Pattern::LitP(Box::new(a::pat::LitP {
+                    info: PatInfo::new(x.range()),
+                    literal: crate::literal::Literal::LitQName(Box::new(q.clone())),
+                }))),
+                QuotedName::Ambiguous => {
+                    Err(ScopeError::CannotQuote(range, CannotQuote::Ambiguous))
+                }
+                QuotedName::NotAName => {
+                    Err(ScopeError::CannotQuote(range, CannotQuote::Expression))
+                }
+            }
+        }
+
         c::Pattern::AppP(app) => {
             let head = to_abstract_pattern_c(sm, app.fun)?;
             let arg = to_abstract_named_arg_pattern(sm, app.arg)?;
@@ -1929,7 +1988,13 @@ pub fn to_abstract_pattern_c(
             })))
         }
 
-        c::Pattern::QuoteP(r) => Err(ScopeError::Unsupported(r, "`quote` pattern")),
+        // `QuoteP _r -> typeError $ CannotQuote CannotQuoteNothing`: a `quote`
+        // in a pattern with nothing applied to it.  The *applied* case is the
+        // guarded `AppP` arm above, which never falls through to here.
+        c::Pattern::QuoteP(r) => Err(ScopeError::CannotQuote(
+            r,
+            crate::abstract_syntax::CannotQuote::Nothing,
+        )),
         c::Pattern::EllipsisP(_r, Some(p)) => to_abstract_pattern_c(sm, *p),
         c::Pattern::EllipsisP(r, None) => {
             Err(ScopeError::Unsupported(r, "unexpanded `...` pattern"))
@@ -1965,6 +2030,17 @@ where
         None => Ok(()),
         Some(xs) => Err(ScopeError::RepeatedVariablesInPattern(xs)),
     }
+}
+
+/// Strip `(..)` from a concrete pattern.
+///
+/// Only used by the `quote` arm of [`to_abstract_pattern_c`]; see the note
+/// there for why upstream does not need it and this port does.
+fn paren_free(mut p: &c::Pattern) -> &c::Pattern {
+    while let c::Pattern::ParenP(_, inner) = p {
+        p = inner;
+    }
+    p
 }
 
 fn to_abstract_named_arg_pattern(

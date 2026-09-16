@@ -231,6 +231,22 @@ pub enum ScopeError {
     /// `GeneralizedVarInLetOpenedModule`.
     GeneralizedVarInLetOpenedModule(Range, Box<QName>),
 
+    /// `CannotQuote` (`Options/Errors.hs`): a `quote` in a **pattern** whose
+    /// argument is not a single visible identifier.
+    ///
+    /// Upstream raises this from the scope checker, not the type checker —
+    /// `ConcreteToAbstract.hs`'s `AppP (QuoteP _) p` arm turns a good
+    /// `quote x` straight into `A.LitP (LitQName x)`, so every bad one has to
+    /// be rejected right there, before any type is known.  The *term*-level
+    /// `quote` raises the same five tags from `agda_tc::rules::term`; see
+    /// [`crate::abstract_syntax::CannotQuote`], which both sides share.
+    ///
+    /// This is **not** a [`ScopeError::Unsupported`]: Agda itself rejects
+    /// every program that reaches it, and `test/Fail` has five goldens
+    /// (`QuotePattern`, `QuotePatternAbsurd`, `QuotePatternHidden`,
+    /// `QuotePatternLiteral`, `QuotePatternWildcard`) naming these tags.
+    CannotQuote(Range, crate::abstract_syntax::CannotQuote),
+
     /// A construct this port does not handle yet.
     ///
     /// Distinguished from every other variant precisely so that a coverage
@@ -414,6 +430,7 @@ impl ScopeError {
             | ScopeError::GeneralizeNotSupportedHere(r, _)
             | ScopeError::GeneralizedVarInLetOpenedModule(r, _)
             | ScopeError::DoNotationError(r, _)
+            | ScopeError::CannotQuote(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
             // `setCurrentRange bad`: upstream reports the whole run of
             // offending names, so the range is their union.
@@ -489,6 +506,7 @@ impl ScopeError {
             ScopeError::GeneralizeNotSupportedHere(..) => "GeneralizeNotSupportedHere",
             ScopeError::GeneralizedVarInLetOpenedModule(..) => "GeneralizedVarInLetOpenedModule",
             ScopeError::DoNotationError(..) => "DoNotationError",
+            ScopeError::CannotQuote(_, w) => w.error_name(),
             ScopeError::Unsupported(..) => "Unsupported",
         }
     }
@@ -609,6 +627,15 @@ impl std::fmt::Display for ScopeError {
                 x.name
             ),
             ScopeError::DoNotationError(_, msg) => f.write_str(msg),
+            ScopeError::CannotQuote(_, w) => {
+                use crate::abstract_syntax::CannotQuote as Q;
+                match w {
+                    Q::Nothing => write!(f, "quote must be applied to a defined name"),
+                    Q::Hidden => write!(f, "quote cannot be applied to a hidden argument"),
+                    Q::Ambiguous => write!(f, "quote: ambiguous name"),
+                    Q::Expression | Q::Pattern => write!(f, "quote: not a defined name"),
+                }
+            }
             ScopeError::Unsupported(_, what) => write!(f, "unsupported by this port: {what}"),
         }
     }

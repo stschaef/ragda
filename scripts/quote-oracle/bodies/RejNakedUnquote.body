@@ -1,0 +1,8 @@
+-- Guard.  `unquote` is the half of reflection that takes a user-supplied term
+-- representation and *installs it*, and it is the one construct in this area
+-- where a missing re-check is a wrong accept rather than a wrong message.  It
+-- is refused, in `rules::application` and in `rules::term`, and this row must
+-- stay non-zero under `ragda` for as long as `TypeChecking/Unquote.hs` is
+-- unported.
+t : Name
+t = unquote

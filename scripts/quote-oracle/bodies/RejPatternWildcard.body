@@ -1,0 +1,7 @@
+-- `CannotQuote.Pattern`: the argument is not even an identifier.  The danger
+-- here is specific: the general `AppP` arm would translate `_` to a wildcard
+-- and `quote` to a pattern variable, giving a clause that matches *every*
+-- name, so accepting this is a wrong accept and not just a missing error.
+f : Name -> Bool
+f (quote _) = true
+f _         = false

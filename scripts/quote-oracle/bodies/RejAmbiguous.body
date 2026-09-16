@@ -1,0 +1,7 @@
+-- `CannotQuote.Ambiguous`.  `quotedName`'s `unambiguous` is the only arm of
+-- that function that can fail while the argument genuinely *is* a name, and it
+-- is the one where picking an alternative would be a silent wrong answer
+-- rather than a type error: `E1.amb` and `E2.amb` are both perfectly good
+-- `Name`s, so nothing downstream could tell that the wrong one was chosen.
+t : Name
+t = quote amb

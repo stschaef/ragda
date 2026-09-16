@@ -87,6 +87,86 @@ Still blocked, each with its single reason:
 `--lossy-unification` — all three measured and refuted today. Seven sampled files
 die in the scope checker behind `Cubical/Core/Primitives.agda`'s `splitPartial`.
 
+### Reflection: `quote` is in, the other four are not, and the cone is deeper than it looks
+
+`quote x` works, in a term and in a pattern (`scripts/quote-oracle.sh`, 22 rows).
+`quoteTerm`, `unquote`, `unquoteDecl`, `unquoteDef` and `unquoteData` are still
+refused, now each with its own message instead of one shared `"reflection"`, so
+a census can rank them.
+
+**First-fire census over the 140 `test/Succeed` files that mention any
+reflection syntax** (measured 2026-09-16, against the tip before `quote`
+landed; `grep -w` on full text, not on a message prefix):
+
+| first fire | files |
+|---|---|
+| `typecheck: reflection` (`quote`/`quoteTerm`/`unquote` bare) | 30 |
+| `scope-check: `quote` pattern` | 21 |
+| `typecheck: macro application` | 15 |
+| `scope-check: `unquoteDecl`` | 7 |
+| `typecheck: macro` | 5 |
+| `scope-check: `unquoteDef`` | 5 |
+| `typecheck: unquote` | 2 |
+| `scope-check: `unquoteData`` | 2 |
+| everything else (26 distinct reasons) | 53 |
+
+The corresponding **file counts** (not first-fire) are: `quote` keyword 83
+`Succeed` / 40 `Fail` / 44 cubical / 16 ccl; `quoteTerm` 23/10/0/0;
+`unquoteDecl` 12/21/37/3; `unquoteDef` 7/8/6/12; `macro` 89/25/13/2. A stale
+census in an earlier brief said "~22 Succeed cases on reflection and ~18 on
+quote patterns"; the real numbers are above.
+
+**What the next piece needs, in order of size:**
+
+* `quoteTerm` — `Quote.hs`'s `quotingKit`, which is ~40 `getBuiltin` calls
+  (`AGDATERM` + 11 constructors, `AGDASORT` + 6, `AGDALITERAL` + 8, `ARG`,
+  `ARGINFO`, `ABS`, `HIDING`, `RELEVANCE`, `QUANTITY`, `MODALITY`,
+  `AGDAPATTERN`, `AGDACLAUSE`). **None of those rows is in
+  `rules::builtin`'s table**, and each needs its own transcribed check.
+* `unquoteDef` — the above, *plus* `Unquote.hs`'s `TC` monad interpreter
+  (`AGDATCM` and ~35 operations), plus `defineFun`. `unquoteDecl` adds
+  `declareDef`/`freshName`.
+* A macro is `unquote (f (quoteTerm a) (quote b) ...)`, so the 20 `macro` cases
+  are downstream of both.
+
+**Do not plan a cubical push around this.** `Agda.Builtin.Reflection` cannot be
+loaded at all by this build, and the reason is nothing to do with quote or
+unquote: it imports `Agda.Builtin.Sigma`, which is refused twice over (the
+`BUILTIN SIGMA` row is withheld, and its `open import Agda.Primitive` hits the
+explicit-import refusal), and it needs `primWord64ToNat`/`primIsLower` and the
+rest of `primitiveFunctions`. Those three are in the table above and belong to
+other work. The four `~/cubical` files an earlier trace named
+(`Foundations/Univalence`, `Data/Sigma/Properties`, `Reflection/RecordEquiv`,
+`Functions/FunExtEquiv`) *do* first-fire on `unquoteDef`/`unquoteDecl` — that
+part of the trace reproduces, checked directly — but the `defStrictEquiv` and
+`declareRecordIsoΣ` they call are `TC` computations, so nothing short of the
+whole of `Unquote.hs` moves them.
+
+### A pattern synonym in a left-hand side does not work at all
+
+Unrelated to reflection, found by a twin while building the `quote` oracle:
+
+```agda
+pattern two = s (s z)
+isTwo two = true
+isTwo _   = false
+```
+
+`agda` 2.9.0 accepts this; `ragda` exits **86** with `reported Impossible`.
+Same for a pattern synonym with arguments (`pattern ss n = s (s n)`). So it is
+not the zero-argument case and it is not `quote`: the `quote` twin behaves
+identically. Note the shape — a reachable `impossible()`, not the
+`NotImplemented("pattern synonym that survived the scope checker")` that
+`rules::lhs` has for it, so the refusal is coming from somewhere earlier and
+`ScopeM` never expands the synonym (the `NicePatternSyn` arm says in so many
+words that it does not store the definition). Two rows of
+`scripts/quote-oracle.sh` are parked on this as `blocked:pattern-synonym-in-lhs`
+and will fail the suite the moment it is fixed, which is the intended signal to
+promote them.
+
+This matters for reflection specifically: `pattern `Nat = def (quote Nat) []`
+is how essentially every reflection-using corpus file writes a term pattern.
+
 ### Known holes with no reader (the signature defect class, 21 found)
 
 - `TCState::warnings` has **no reader that reaches stdout** — `typecheck.rs`
