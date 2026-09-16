@@ -247,3 +247,54 @@ The remaining cost is location-dependent in the same unexplained way `agda`'s
 is (see the hazard section). The exemption was still worth porting — it is
 upstream's documented semantics and this port had the two flags collapsed —
 but it is a **parity fix with no demonstrated performance effect**.
+
+---
+
+# FINAL: the confound was the sandbox scratchpad, and the original result stands
+
+Every number in this document taken with files under `/tmp/claude-1000/...`
+is **invalid**. That path is the session scratchpad, bind-mounted through
+bubblewrap, and it adds I/O cost wildly unevenly:
+
+| | in the scratchpad | on the repo filesystem | inflation |
+|---|---|---|---|
+| ragda | 514 ms | 137 ms | **3.7×** |
+| `agda` | 5.108 s | 160 ms | **32×** |
+
+`agda` and `mikan` do far more file I/O than ragda, so the sandbox penalised
+them disproportionately — which is what manufactured the "ragda 6.25× faster
+than `mikan`" result. It also explains the earlier "`agda` costs 13× more
+from a different cwd": that was not cwd, it was which filesystem the *file*
+was on.
+
+## The measurement, on the real filesystem, all three in one `hyperfine`
+
+`S100000.agda` — `foo 100000 A ≡ A`, an evaluator stress test — with all three
+controlled to exit 0:
+
+| | mean | peak RSS | vs ragda |
+|---|---|---|---|
+| **ragda** | 137.4 ms ± 4.0 | **41.9 MB** | — |
+| `agda` | 160.4 ms ± 2.0 | 116.2 MB | ragda 1.17× faster, 2.8× lighter |
+| **`mikan`** | **52.6 ms ± 2.1** | 63.2 MB | **`mikan` 2.61× faster**; ragda 1.5× lighter |
+
+Consistent with the `test/Succeed` runs (also on the real filesystem), which
+gave `mikan` 3.27× and 2.73× faster on `Issue2159` and `Issue2147`.
+
+## Conclusion
+
+- **Memory: ragda is lighter than both**, ~1.5× vs `mikan` and ~2.8× vs
+  `agda` on this stress case, and 4–8× on small files. This holds.
+- **Throughput: `mikan` is 2.6–3.3× faster than ragda.** Confirmed on three
+  separate cases, on the real filesystem, with `hyperfine`. ragda is
+  marginally faster than `agda` (1.1–1.2×).
+
+**So the project's "demonstrably faster" framing is wrong against `mikan`,
+and that is the honest state.** `mikan` is the faster implementation on real
+work by a wide margin, and closing that gap is unstarted work.
+
+## Rule
+
+**Never benchmark from the scratchpad.** Put fixtures on the same filesystem
+as the repo. Any number in this project taken from `/tmp/claude-1000/...`
+should be discarded.
