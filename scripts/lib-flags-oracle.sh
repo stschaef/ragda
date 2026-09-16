@@ -68,7 +68,13 @@
 #   RejLibUnknownFlag      -- `flags: --definitely-not-a-valid-flag`, which is
 #                             `test/interaction/Issue6333/br.agda-lib` verbatim.
 #                             An unrecognised flag must be an error, not a
-#                             flag that is quietly skipped.
+#                             flag that is quietly skipped.  That corpus case
+#                             is upstream's own regression test for this
+#                             feature, and it is the **one scorecard row this
+#                             work moved**: 971 -> 972, `interaction` 13 -> 14,
+#                             matching the golden
+#                             `Issue6333/br.agda-lib:1.1: error: [OptionError]`
+#                             word for word, `1.1` included.
 #
 # The `Acc*` half is what stops an unconditional refusal from passing, and it
 # is the half this port failed until 2026-09-16: `AccLibSafeClean` and
@@ -99,6 +105,24 @@
 #   AccConeLibSafeClean        -- the twin of `RejConeLibSafe`: the same
 #                                 two-project cone with the imported module
 #                                 clean under `--safe`.
+#
+# # What this oracle caught, measured rather than argued
+#
+# Run against the binary built from the commit *before* `getLibraryOptions`
+# landed (`git checkout HEAD~1 -- crates/ && cargo build --release`):
+#
+#   AccDependFlagsNotInherited  RAGDA-FAIL (86)  -- the old unconditional refusal
+#   AccLibSafeClean             RAGDA-FAIL (86)  -- ditto
+#   RejConeLibSafe              RAGDA-FAIL ( 0)  -- a **wrong accept** on the tip
+#
+# The third is the one that matters.  A module imported out of a
+# `flags: --safe` library was scope-checked without `--safe`, and nothing
+# refused the run: neither the working directory's project nor the
+# command-line file's project carries a `flags:` in that layout, so the old
+# refusal never fired.  Ablating only the per-module read in
+# `FileImports::load` (leaving everything else in place) reproduces it
+# exactly, which is what pins the per-file read as load-bearing rather than
+# tidy.
 #
 # A RAGDA-FAIL here, and in particular any `Rej*` one, is a regression.
 set -uo pipefail
