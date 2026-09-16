@@ -1,0 +1,6 @@
+-- The swapped sibling of `AccHoleRHS`: the recursive call does not descend,
+-- so the definition does not terminate.  The hole in the first clause must
+-- not make the checker stop *looking*; it has to stay rejected.
+f : Nat → Nat
+f zero    = ?
+f (suc n) = f (suc n)

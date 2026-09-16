@@ -176,7 +176,7 @@ use strings::{StringTable, StringTableBuilder};
 ///
 /// > NOTE: Every time the interface format is changed the interface version
 /// > number should be bumped _in the same patch_.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 /// A description of every type the format encodes, hashed at compile time into
 /// [`SHAPE_HASH`].
@@ -213,6 +213,14 @@ pub const SHAPE_STRING: &str = concat!(
     // file that in fact predates the concept, and a module whose `BUILTIN SUC`
     // silently vanished does not reduce.
     "builtins=local,key=pragma-string;",
+    // Added in FORMAT_VERSION 5.  `PrimitiveData::covered` -- whether a
+    // `Defn::Primitive`'s clauses carry the coverage check that ran on them
+    // while the definition was still a `Defn::Function`.  Named here because
+    // the alternative reading of an older image is the *dangerous* direction:
+    // the byte is simply absent, and a decoder that filled in `true` would be
+    // certifying a coverage check nobody ran.  Failing the shape check is the
+    // only honest way to read an image that predates the field.
+    "primitive=covered;",
 );
 
 /// [`SHAPE_STRING`], hashed.

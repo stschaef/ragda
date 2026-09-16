@@ -594,28 +594,47 @@ fn a_call_outside_the_mutual_block_is_ignored() {
 /* The soundness rules                                                        */
 /* -------------------------------------------------------------------------- */
 
-/// Rule 2: an uninstantiated meta in a clause body means the call graph may be
-/// missing a call, so the answer is `CannotDecide` — *not* `Terminates`.
+/// Rule 2, and the **one place it does not apply**: an uninstantiated meta in
+/// a clause body contributes no call, so on its own it does not make the block
+/// undecidable.  `MetaV x args -> return empty`, as upstream.
 ///
-/// Upstream is optimistic here (`MetaV x args -> return empty`, and
-/// `compareTerm'`'s `MetaV` arm manufactures a `Decr`).  It can afford to be:
-/// `instantiateFull` has run and an unsolved meta is separately an error.  This
-/// port has neither, so it refuses.
+/// # This test used to assert the opposite, and its reason was wrong
+///
+/// It read: "Upstream is optimistic here … It can afford to be:
+/// `instantiateFull` has run and an unsolved meta is separately an error.
+/// This port has neither, so it refuses."  Both halves are false:
+///
+/// * *The instantiation.*  `extract_one_term` opens with
+///   `crate::reduce::instantiate`, which is exactly what upstream's `extract`
+///   opens with (`TermCheck.hs:1153`, "Instantiate top-level MetaVar") — not
+///   `instantiateFull`, but `instantiateFull` is not what this arm needs.  A
+///   `MetaV` that survives the top-level link follow has *no solution*, so
+///   there is no hidden term for the extractor to have dropped.  (What does
+///   need `instantiateFull` is `compareTerm'`'s optimism, and that arm is
+///   still refused — see the next test.)
+/// * *The separate error.*  `agda-cli`'s `typecheck.rs` `solved_metas` — the
+///   `checkSolvedMetas` row, the sole gate on `Verdict::Checked` — refuses
+///   any module with a meta that is not `InstV` or an unsolved interaction
+///   point.  And `rules::decl::check_mutual_block` runs `freeze_metas` before
+///   `mutual_checks`, so the meta cannot be solved after this check looked at
+///   it.  The meta is still there at the end of the module, and it is fatal
+///   there unless the file said `--allow-unsolved-metas`, exactly as upstream.
+///
+/// The end-to-end must-fail is `scripts/term-hole-oracle.sh`.
 #[test]
-fn an_uninstantiated_meta_makes_the_answer_cannot_decide() {
+fn an_uninstantiated_meta_contributes_no_call() {
     let mut f = fix();
     let nat = f.nat;
     let ty = f.arrow(nat, nat);
     let tel = f.nat_tel(1);
 
-    // `f (suc x) = ?0` — structurally this would terminate, but `?0` could be
-    // anything, including `f (suc x)`.
+    // `f (suc x) = ?0` beside `f (suc x) = f x`: the second clause makes the
+    // block recursive, so the check actually runs rather than being
+    // short-circuited by `rec_check`, and it descends.
     let meta = f.open_meta();
     let m = f.st.terms.meta_v(Tier::Persistent, meta, &[]);
     let p = f.var_pat(0);
     let pat = f.suc_pat(p);
-    // A second clause makes the block recursive, so the check actually runs
-    // rather than being short-circuited by `rec_check`.
     let x = f.var(0);
     let rec_body = f.app(F, &[x]);
     let p2 = f.var_pat(0);
@@ -625,18 +644,46 @@ fn an_uninstantiated_meta_makes_the_answer_cannot_decide() {
     f.declare_fun(F, ty, vec![cl1, cl2]);
 
     let v = f.run();
+    assert!(v.accepts(), "expected Terminates, got {v:?}");
+}
+
+/// The guard that makes the test above safe: a meta beside a call must not
+/// rescue that call.
+///
+/// Same block, same hole, but the recursive clause is `f (suc x) = f (suc x)`
+/// instead of `f (suc x) = f x`.  Dropping the meta's (non-existent) calls
+/// must not drop the *real* one, so this stays a rejection.  A port that had
+/// answered `empty` for the whole clause, or stopped running the checker on a
+/// block containing a meta, passes the previous test and fails this one.
+#[test]
+fn an_uninstantiated_meta_does_not_rescue_a_non_descending_call() {
+    let mut f = fix();
+    let nat = f.nat;
+    let ty = f.arrow(nat, nat);
+    let tel = f.nat_tel(1);
+
+    let meta = f.open_meta();
+    let m = f.st.terms.meta_v(Tier::Persistent, meta, &[]);
+    let p = f.var_pat(0);
+    let pat = f.suc_pat(p);
+    // `f (suc x)` on the right as well as the left: no descent.
+    let x = f.var(0);
+    let info = f.info;
+    let sx = f.st.terms.con(
+        Tier::Persistent,
+        f.suc_head,
+        agda_syntax::common::ConOrigin::ConOSystem,
+        &[Elim::Apply(info, x)],
+    );
+    let rec_body = f.app(F, &[sx]);
+    let p2 = f.var_pat(0);
+    let pat2 = f.suc_pat(p2);
+    let cl1 = f.clause(tel.clone(), vec![pat], m);
+    let cl2 = f.clause(tel, vec![pat2], rec_body);
+    f.declare_fun(F, ty, vec![cl1, cl2]);
+
+    let v = f.run();
     assert!(!v.accepts(), "WRONG ACCEPT: {v:?}");
-    match v {
-        BlockVerdict::CannotDecide(u, inc) => {
-            assert_eq!(u, Undecided::CallMatrixNotComputable);
-            assert!(
-                inc.iter()
-                    .any(|i| matches!(i, Incompleteness::UnsolvedMeta(_))),
-                "the meta was not recorded: {inc:?}"
-            );
-        }
-        other => panic!("expected CannotDecide, got {other:?}"),
-    }
 }
 
 /// `--without-K` does **not** mask a data argument (issue #1023).

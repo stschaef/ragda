@@ -8,20 +8,90 @@ Work is on branch **`port/parser-reconciliation`**. `master` does not compile.
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2620 passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2735 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## RESUME HERE — state at 2026-09-12, tip `0bc3219`
+## RESUME HERE — state at 2026-09-16, tip `a4698bc`
 
 ```
-  Agda  scope  1067 / 4375   (24.4%)
-  Mikan-scoped 1051 / 4017   (26.2%)  -- DERIVED, see below
-  workspace tests            2708 passing, 0 failing
-  exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
-                             2.9.0 also exits 0 on (golden:
-                             AGDA_UNEXPECTED_SUCCESS). Verified.
+  Agda  scope  1088 / 4375   (24.9%)
+  Mikan-scoped 1052 / 3605   (29.2%)  -- DERIVED, see below.  The old 1072 /
+                             4017 came from a message-keyed out-of-scope set
+                             that missed every case Mikan parse-errors on;
+                             regenerated 2026-09-16, 427 cases added.
+                             The 26.7 -> 29.2 rise is ENTIRELY denominator:
+                             not one case started passing.
+  Succeed       303 / 2002
+  Fail          780 / 1850   (872 rejected, 92 with the wrong error)
+  interaction    14 /  523   <-- 89% of it never gets past Cmd_load;
+                             see scripts/interaction-protocol-census.sh
+  workspace tests            2737 passing, 0 failing
+  oracle suites              23 in scripts/*-oracle.sh
+  exit-0 on Fail             2 of 1849 -- Issue4723 and Issue2723. BOTH are
+                             files real agda 2.9.0 also exits 0 on; both
+                             goldens are AGDA_UNEXPECTED_SUCCESS with
+                             "ret > ExitSuccess", and Issue2723 was verified
+                             against the reference binary on 2026-09-16.
+                             Neither is a wrong accept.
 ```
+
+### The `ExtractCalls Term: MetaV` gate fell, and the interaction row did not move
+
+`termination/term_check.rs`'s `MetaV` arm now returns `empty`, as upstream
+(+9 on the scorecard, 0 lost). **The brief that asked for it was wrong about
+what it was blocking.** There are *three* gates on a file with a hole, not
+two, and the binding one is the third:
+
+1. `ExtractCalls Term: MetaV` — **lifted.** Argument at the arm, must-fail in
+   `scripts/term-hole-oracle.sh` (10 cases).
+2. `no_interaction_points` in `agda-cli/src/interaction.rs` — the `?`/`{!`
+   text scan. It is **not** in `pipeline.rs`, and lifting it moves *nothing*:
+   its own doc comment says it is a deliberately redundant second proof.
+3. `solved_metas`, the `checkSolvedMetas` row of the `Ledger` in
+   `agda-cli/src/typecheck.rs` — the sole gate on `Verdict::Checked`, which
+   refuses any module with an unsolved meta or interaction point. **This is
+   the backstop that makes gate 1 safe, and it must not be widened.**
+
+Measured with `scripts/interaction-protocol-census.sh`: the termination
+blocker went 156 -> **0**, `checkSolvedMetas` went 10 -> **150**, and PASS
+stayed at 9. The refusal moved; it did not lift.
+
+So the interaction row's real blocker is that `Cmd_load` has no
+loaded-with-goals answer. The golden transcripts want
+`(agda2-info-action "*All Goals*" "?0 : A" nil)` followed by
+`((last . 1) . (agda2-goals-action '(0)))` — the goal types **reified and
+pretty-printed**. That is goal enumeration plus a reifier, not a gate lift,
+and `interaction.rs`'s header already explains why it must not be drawn from
+`check_keeping_state`.
+
+Landed since the last block: record splitting in `coverage/split.rs` (+18 —
+and it needed neither eta-expansion nor `Rules/Record.hs`, the refusal's own
+comment was simply wrong) and `--no-universe-polymorphism` (+3, blocker
+string 208 -> 0 while the score moved 3, because only two cases had it
+*first*).
+
+**Seven agents are in flight**: extended lambdas (`rules/term.rs`,
+`rules/def.rs`), `translateCompiledClauses`' eta branch
+(`compiled_clause.rs`), wiring `do` notation, the ~168-case post-pass gate,
+`--erasure`, module application at a record's instance module, and an
+`interaction`-suite census. Expect merge contention in `rules/term.rs` and
+`coverage/`.
+
+### Two cases that must NOT be "fixed"
+
+- `test/Fail/Issue4723` — real agda exits 0 on it; its golden says so.
+- `test/Succeed/Issue1760g` — real agda 2.9.0 **rejects** it with the same
+  `[RecursiveRecordNeedsInductivity]` ragda gives, and its `.warn` golden
+  records `AGDA_UNEXPECTED_FAIL` / `ExitFailure 42`. Ragda already agrees
+  with Agda here; it just cannot be credited.
+
+### The next measured step
+
+`compiled_clause.rs` has `Case::eta_branch` and `Case::eta_case` with **no
+production caller** — every call site is in that file's own test module. Six
+of the eight `Succeed` cases the record-split work moved from exit 86 to 42
+are over-rejections waiting on exactly that branch. An agent owns it now.
 
 **No known wrong accepts anywhere, for the first time.** The two that lived
 outside the sweeps are both closed: `interaction/Issue6398` (the `Set : Set`
@@ -164,7 +234,7 @@ tree:
 
 | | |
 |---|---|
-| **removed** | `--sized-types`, `--rewriting`, `--flat-split` (cohesion), `--erasure`, `--irrelevant-projections`, `--type-in-type` |
+| **removed** | 19 options, `--with-K` included; see `docs/scope/README.md` for the full table, read off Mikan's own `deadPragmaOptions` table |
 | **kept** | `--cubical`, `--cubical-compatible`, `--guardedness`, `--two-level`, `--prop`, `--no-positivity-check` |
 
 **`--cubical` and `--guardedness` stay in scope.** This document previously
@@ -172,10 +242,11 @@ listed cubical as a subsystem to drop alongside sized types; that was wrong,
 and acting on it would have discarded work we need. **Cubical is now the
 top feature priority.**
 
-**358 cases leave the denominator** (312 feature-removed, 46 compiler
-backend, no overlap) and **13 credited passes leave the numerator with
-them** — rescoping only the denominator inflates the result. Both halves
-move:
+**770 cases leave the denominator** and **36 credited passes leave the
+numerator with them** — rescoping only the denominator inflates the result.
+Both halves move.  (The figures below are from the 2026-09-12 run against the
+OLD 358-line set; the set was regenerated on 2026-09-16 and the current
+numbers are in the resume block and in `docs/scope/README.md`.)
 
 ```
   Agda  scope   731 / 4375   (16.7%)
@@ -183,8 +254,8 @@ move:
 ```
 
 **The out-of-scope set is committed at `docs/scope/mikan-out-of-scope.tsv`**
-(358 lines, `<suite>\t<name>`), with recompute instructions in
-`docs/scope/README.md`. **Two agents in a row reported it "is not checked
+(770 lines, `<suite>\t<name>`), regenerated by
+`scripts/derive-mikan-scope.sh`, with the criterion in `docs/scope/README.md`. **Two agents in a row reported it "is not checked
 into the repo" and inferred their Mikan figure instead of computing it** --
 agent worktrees carry only the `.tsv`, so an agent looking for the README
 finds nothing and concludes the set is absent. If you are in a worktree and
