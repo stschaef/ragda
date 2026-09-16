@@ -59,6 +59,95 @@
 //! | 2 | `MaybeReduced`, `SplitTag`, `CompareAs` |
 //! | 3 | `Constraint`, `TypeCheckingProblem`, `Candidate`, `NamedMeta` |
 //! | 4 | `reify` (which replaces [`MonadPretty::reify_term`]), `NLPat`, `RewriteRule`, `DiscrimTree`, `Graph` |
+//!
+//! # Before you port `reify`, read this
+//!
+//! Measured 2026-09-15, because a brief to "go port
+//! `Syntax.Translation.InternalToAbstract`, 325 of 523 interaction cases need
+//! it" has now been issued at least once. Porting it *today* adds a producer
+//! with no consumer, three layers deep. The three layers, nearest first:
+//!
+//! 1. **This module has no consumers at all.** Checked item by item, not by
+//!    spot check: of its twelve public items ([`MonadPretty`], [`PrettyTCM`],
+//!    [`RawPretty`], [`raw_term`], [`raw_type`], [`raw_sort`], [`raw_level`],
+//!    [`dump_terms`], [`pretty_tcm_ctx`], [`pretty_tcm_list_`],
+//!    [`pretty_tcm_show`], [`superscript`]), **none is named by any code
+//!    outside this file.** The only three mentions anywhere are prose:
+//!    `positivity::occurrence` twice and `primitive::cubical::hcompu` once,
+//!    two of them saying they deliberately do *not* route through here.
+//!
+//!    So the "de Bruijn indices would leak into user output" hazard the bullet
+//!    above worries about is **not live today**: no term-printing path reaches
+//!    a user, because no term-printing path reaches anything. That also makes
+//!    this file an instance of the pattern this project keeps rediscovering —
+//!    a fully-ported module whose only external mention is a comment — and it
+//!    should be weighed by whoever owns dead code, not silently grown.
+//!
+//! 2. **`reify`'s output has nowhere to go.**
+//!    `agda_syntax::abstract_syntax::Expr` exists, so `reify` could be
+//!    *written*; `Syntax.Translation.AbstractToConcrete` does not exist, so
+//!    its result could not be printed. Both halves are needed before one goal
+//!    type renders.
+//!
+//! 3. **No load that has a goal ever survives to print one.** This is the
+//!    binding constraint, and it is not in this crate.
+//!    `agda_driver::interaction::LoadResult::Checked` has no field for
+//!    interaction points — its doc says the loader "has proved that it has no
+//!    interaction points" — and `agda-cli`'s `PipelineLoader` reaches it only
+//!    through `Verdict::Checked`, whose `checkSolvedMetas` row refuses any
+//!    cone containing an unsolved interaction point. A file with a `?` is
+//!    therefore refused before reification could run.
+//!
+//! The measurement that settles it: of the 465 `agda/test/interaction` cases
+//! this port attempts, **402 answer "Cmd_load is not implemented"**, 47 answer
+//! with a real error, and **11 reach the goal-list path — of which none needs
+//! a reified goal type.** The intersection of "reaches a goal list" and "has a
+//! goal to print" is empty, so a perfect reifier moves the `interaction` row
+//! by zero.
+//!
+//! The census in that brief was also wrong in both directions, and the
+//! corrected one points somewhere else:
+//!
+//! * The `223 GIVE+MAKECASE` half counted `.in` scripts that *invoke*
+//!   `cmd_give`/`cmd_refine`/`cmd_intro`/`cmd_make_case` (225 of them). But
+//!   `give` returns "the very expression ... unchanged" — `give_gen`'s
+//!   `mkNewTxt True` answers `Give_Paren`/`Give_NoParen`, the *literal user
+//!   text*, needing no printer at all (65 of the 121 goldens with an
+//!   `agda2-give-action` contain nothing else), and `refine`/`intro` print an
+//!   abstract expression built from the user's own, via `abstractToConcrete`,
+//!   not via `reify`. Only `Cmd_make_case` (`reify $ QNamed f cl`) and
+//!   `Cmd_elaborate_give` (8 cases) genuinely reify.
+//! * It missed the real consumer: **345 goldens carry a non-empty
+//!   `*All Goals*` payload**, which is `?N : <reified type>` for every open
+//!   goal and is printed by an ordinary `Cmd_load`. Folding in
+//!   `*Goal type etc.*`, `*Normal Form*`, `*Inferred Type*`, `*Context*` and
+//!   `*Constraints*` gives **410 of the 520 attempted cases**, not 325.
+//!
+//! # The asymmetry that actually blocks the row
+//!
+//! Upstream gives the same file two different answers, and this port gives it
+//! one. Measured against `agda` 2.9.0 on a file whose only defect is a hole:
+//!
+//! ```text
+//! agda File.agda                  -> exit 42, [UnsolvedInteractionMetas]
+//! Cmd_load of the same File.agda  -> no error; (agda2-info-action
+//!                                    "*All Goals*" "?0 : P x" nil)
+//! ```
+//!
+//! That is not a quirk: `cmd_load'` is given `\_ -> interpret $ Cmd_metas
+//! AsIs` for `Cmd_load` and `Imp.raiseNonFatalErrors` only for
+//! `Cmd_load_no_metas`, so `UnsolvedInteractionMetas` is a *batch-driver*
+//! error that `Cmd_load` never raises. `agda_driver`'s own `AfterLoad` table
+//! already records this distinction; `agda-cli`'s loader then collapses it by
+//! running the batch pipeline and inheriting its verdict.
+//!
+//! So the order of work is: give the interaction path an answer of its own —
+//! "elaborated, with N open interaction points" — which must be a *distinct,
+//! non-certifying* result, never a new way to reach `Verdict::Checked`; then
+//! `AbstractToConcrete`; then `reify`. Whoever does the last step is held by
+//! the four `RejGoal*` cases and the goal-text column in
+//! `scripts/interaction-oracle.sh`, whose rule is that silence is always
+//! allowed and a goal type differing from `agda`'s never is.
 
 use agda_syntax::common::pretty::{
     braces, brackets, comma, empty, fsep, hang, hcat, hl_number, hl_symbol, hsep, mparens, nest,

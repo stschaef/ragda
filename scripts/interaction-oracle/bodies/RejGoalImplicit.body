@@ -1,0 +1,11 @@
+-- A goal whose type upstream prints *without* the implicit argument the
+-- source writes.  `agda` 2.9.0 answers `?0 : F a`, not `?0 : F {A} a`:
+-- `reify` drops an implicit whose `ArgInfo` is hidden unless
+-- `--show-implicit` is on.  A reifier that keeps it prints a plausible,
+-- wrong type -- which is the failure mode this suite exists for, because a
+-- whole-transcript comparison scores it zero while it *looks* like progress.
+postulate
+  F : {X : Set} → X → Set
+
+goalImplicit : F {A} a
+goalImplicit = ?

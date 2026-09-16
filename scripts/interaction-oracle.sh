@@ -76,6 +76,67 @@
 #                      weaker options than `agda` uses; `crate::libraries`
 #                      refuses, and this is what holds it to that.
 #
+# # The fourth column: what a goal type actually says
+#
+# The three claims above are all about *whether* a load reports goals.  None
+# of them looks at what a goal says, and that is a separate way to be wrong:
+#
+#     (agda2-info-action "*All Goals*" "?0 : F a" nil)
+#
+# The text `F a` is the output of `Agda.Syntax.Translation.InternalToAbstract`
+# (`reify`) followed by `abstractToConcrete`.  **Neither exists in this port.**
+# `agda_tc::pretty::MonadPretty::reify_term`'s default is a raw de Bruijn dump
+# and nothing in the workspace overrides it -- indeed nothing in the workspace
+# calls it at all, `agda_tc::pretty` has no consumers outside its own file.
+# So today the column is `-` (no goal text) everywhere, which is the honest
+# answer and is never a failure here.
+#
+# The column exists because the *next* state is the dangerous one.  A goal
+# type is read as the truth by whoever sees it, and `score.sh` compares whole
+# transcripts, so a type that is wrong by one implicit argument scores exactly
+# zero while looking like progress.  Hence the rule the column enforces:
+#
+#   ragda prints no goal text          -> always allowed (`-`)
+#   ragda prints goal text             -> it must equal agda's, byte for byte
+#
+# The five `RejGoal*` bodies are the shapes a reifier gets wrong first.  Every
+# expected string below was taken from real `agda` 2.9.0, not predicted -- and
+# two of them are here *because* the prediction was wrong:
+#
+#   RejGoalImplicit     `F {A} a` in the source prints as `?0 : F a` -- the
+#                       implicit is dropped.  A reifier that keeps it is wrong.
+#   RejGoalDeBruijn     `?0 : P x`, where the internal type is `P (Var 0 [])`.
+#                       This is the case that fails loudly if an index ever
+#                       reaches user-facing output.
+#   RejGoalEtaContract  `W (λ x → V x) x` prints as `?0 : W V x`.  Eta
+#                       contraction is something `reify` *does*, not something
+#                       a faithful term walk produces.
+#   RejGoalShadowed     a lambda binder shadowing a context variable of the
+#                       same name is freshened: `?0 : H (λ x₁ → x₁) x`, with
+#                       the subscript.  Taking each binder's stored name
+#                       verbatim gives `H (λ x → x) x`, in which the two `x`s
+#                       denote the wrong things.
+#   RejGoalHiddenPi     `?0 : {x : A} → P x` and `?1 : R ?0`.  The first is the
+#                       *other* direction of RejGoalImplicit -- a hidden
+#                       binder in the type is shown, where a hidden argument in
+#                       an application is hidden, so a reifier cannot get both
+#                       right by picking a side.  The second is a goal type
+#                       that names another interaction point, which prints as
+#                       `?0` (the interaction id), not as the metavariable it
+#                       is internally.
+#
+#                       Measured aside, recorded because it cost a wrong guess:
+#                       a hidden Pi as the *head* of a goal type does not
+#                       survive at all -- `g : A → ({x : A} → P x)` with a hole
+#                       in the body answers `?0 : P x`, the binder having been
+#                       introduced.  Hence the argument position in the body.
+#
+# All five are `Rej` cases: `agda` reports goals rather than `Checked`, and
+# rejects all five in batch mode (exit 42, measured).  If `agda` ever stops
+# printing goal text for one of them the body has stopped testing what it was
+# written for, and that is reported as `AGDA-MISMATCH` *ahead of* any
+# RAGDA-MISS -- a case written wrong is this suite's bug, not the port's.
+#
 # # The reload cases
 #
 # Run separately at the end, because they are about a *sequence*: load a clean
@@ -178,22 +239,63 @@ CHECKED='(agda2-status-action "Checked")'
 ALLDONE='(agda2-info-action "*All Done*"'
 NOGOALS="(agda2-goals-action '())"
 
+# The `*All Goals*` payload of a transcript, verbatim, or the empty string
+# when there is none.  `*All Goals, Errors*` and friends are the same buffer
+# with a different name, so the pattern takes any of them.
+#
+# The payload is the *text of every goal type*, which is the output of
+# `Agda.Syntax.Translation.InternalToAbstract.reify` followed by
+# `abstractToConcrete`.  It is compared byte for byte because that is the only
+# comparison that means anything for a printer: the goldens in
+# `test/interaction` are compared whole, so a goal type that is wrong by one
+# implicit argument scores exactly zero while looking like progress.
+#
+# `head -1` takes the *first* goal listing, applied identically to both
+# transcripts.  Every case in this suite drives a single `Cmd_load`, so there
+# is exactly one; a suite that later drives goal commands as well would be
+# comparing "the listing the load produced" on both sides, which is still a
+# symmetric rule, but the choice is here rather than implied.
+goal_payload() {  # $1 = transcript
+  sed -n -E 's/.*\(agda2-info-action "\*All Goals[^"]*\*" "([^"]*)".*/\1/p' <<<"$1" | head -1
+}
+
 # Compare one transcript pair.  Sets `verdict`.
-judge() {  # $1 = agda transcript, $2 = ragda transcript, $3 = want (ok|no)
-  local a=$1 r=$2 want=$3
-  local ac ad an rc rd rn
+judge() {  # $1 = agda transcript, $2 = ragda transcript, $3 = want (ok|no), $4 = stem
+  local a=$1 r=$2 want=$3 stem=${4:-}
+  local ac ad an rc rd rn ag rg gcol
   ac=$(says "$a" "$CHECKED" && echo 1 || echo 0)
   ad=$(says "$a" "$ALLDONE" && echo 1 || echo 0)
   an=$(says "$a" "$NOGOALS" && echo 1 || echo 0)
   rc=$(says "$r" "$CHECKED" && echo 1 || echo 0)
   rd=$(says "$r" "$ALLDONE" && echo 1 || echo 0)
   rn=$(says "$r" "$NOGOALS" && echo 1 || echo 0)
-  detail="agda[C$ac D$ad G$an] ragda[C$rc D$rd G$rn]"
+  ag=$(goal_payload "$a")
+  rg=$(goal_payload "$r")
+  # The fourth column.  `-` is "printed no goal text at all", which is the
+  # honest answer for a port with no reifier and is never a failure here;
+  # `=` is "printed the same text agda printed"; `!` is a mismatch.
+  if   [[ -z $rg ]];      then gcol='-'
+  elif [[ $rg == "$ag" ]]; then gcol='='
+  else                         gcol='!'
+  fi
+  detail="agda[C$ac D$ad G$an] ragda[C$rc D$rd G$rn] goal[$gcol]"
 
+  # A `Goal*` case exists to compare reified goal *text*.  If `agda` printed
+  # none, the body has stopped testing what it was written to test, and that
+  # is this suite's bug, not the port's -- so it is reported first, ahead of
+  # any RAGDA-MISS, rather than being read as the port being behind.
+  if [[ $stem == *Goal* && -z $ag ]]; then
+    verdict='AGDA-MISMATCH (Goal case: agda printed no goal text)'
   # The soundness half: no claim ragda makes may exceed agda's.
-  if   (( rc > ac )); then verdict='WRONG-ACCEPT: ragda said Checked, agda did not'
+  elif (( rc > ac )); then verdict='WRONG-ACCEPT: ragda said Checked, agda did not'
   elif (( rd > ad )); then verdict='WRONG-ACCEPT: ragda said *All Done*, agda did not'
   elif (( rn > an )); then verdict="WRONG-ACCEPT: ragda said '(), agda did not"
+  # Printing is not proving, but a wrong print is worse than no print: a goal
+  # type that differs from `agda`'s is read by whoever sees it as the truth.
+  # Silence (`-`) is allowed; a different answer is not.
+  elif [[ $gcol == '!' ]]; then
+    verdict="REIFY-MISMATCH: goal text differs from agda's"
+    detail="$detail agda=<$ag> ragda=<$rg>"
   # The expectation half: did the case still test what it was written for?
   elif [[ $want == ok && "$ac$ad$an" != 111 ]]; then verdict='AGDA-MISMATCH (Acc case not clean under agda)'
   elif [[ $want == no && $ac == 1 ]];            then verdict='AGDA-MISMATCH (Rej case clean under agda)'
@@ -204,6 +306,44 @@ judge() {  # $1 = agda transcript, $2 = ragda transcript, $3 = want (ok|no)
 }
 
 fail=0
+
+# ---------------------------------------------------------------------------
+# `judge` judges itself first.
+#
+# Every column in this suite reads `-` or `0` today, because the port refuses
+# these loads.  A column that is blank everywhere is indistinguishable from a
+# column that is broken everywhere, and the goal column is brand new, so it
+# has no history to borrow trust from.  These eight synthetic transcripts are
+# the evidence that it discriminates: they cost no binary invocation and run
+# before any case, so a suite whose judge has stopped working reports that
+# instead of printing a screen of PASS.
+# ---------------------------------------------------------------------------
+selftest() {
+  local ok=0 bad=0
+  local AG='(agda2-info-action "*All Goals*" "?0 : F a" nil)'
+  local WRONG='(agda2-info-action "*All Goals*" "?0 : F {A} a" nil)'
+  local DEBRUIJN='(agda2-info-action "*All Goals*" "?0 : P @0" nil)'
+  local SILENT='(agda2-status-action "")'
+  expect() {  # $1 = label, $2 = wanted verdict prefix
+    if [[ $verdict == "$2"* ]]; then ok=$((ok+1))
+    else bad=$((bad+1)); printf 'SELFTEST FAIL  %-44s got %s, wanted %s\n' "$1" "$verdict" "$2"; fi
+  }
+  judge "$AG"     "$SILENT"   no RejGoalImplicit; expect 'silence is allowed'                  PASS
+  judge "$AG"     "$AG"       no RejGoalImplicit; expect 'identical goal text passes'          PASS
+  judge "$AG"     "$WRONG"    no RejGoalImplicit; expect 'an extra implicit is caught'         REIFY-MISMATCH
+  judge "$AG"     "$DEBRUIJN" no RejGoalDeBruijn; expect 'a leaked de Bruijn index is caught'  REIFY-MISMATCH
+  judge "$SILENT" "$SILENT"   no RejGoalImplicit; expect 'a broken body is reported as such'   AGDA-MISMATCH
+  judge "$SILENT" "$WRONG"    no RejGoalImplicit; expect 'AGDA-MISMATCH outranks REIFY'        AGDA-MISMATCH
+  judge "$SILENT" "$CHECKED"  no RejHole;         expect 'wrong accept still caught'           WRONG-ACCEPT
+  judge "$CHECKED$ALLDONE)$NOGOALS" "$SILENT" ok AccNothing
+  expect 'over-reject still caught' RAGDA-MISS
+  if (( bad )); then
+    printf '%-26s %s\n' "SELFTEST" "FAILED ($bad of $((ok+bad)) judgements wrong) -- results below are not trustworthy"
+    fail=1
+  fi
+}
+selftest
+
 for b in "$src"/bodies/*.body; do
   stem="$(basename "$b" .body)"
   { printf 'module %s where\n\n' "$stem"; cat "$src/prelude.inc"; printf '\n'; cat "$b"; } \
@@ -223,7 +363,7 @@ for f in "$work"/*.agda; do
 
   a=$(drive "$agda"  "$f" --ignore-interfaces)
   r=$(drive "$ragda" "$f" --ignore-interfaces)
-  judge "$a" "$r" "$want"
+  judge "$a" "$r" "$want" "$stem"
   if [[ $verdict == PASS ]]; then
     if   [[ $want == no && $ba -eq 0 ]]; then verdict='AGDA-MISMATCH (Rej case accepted in batch mode by agda)'
     elif [[ $want == ok && $ba -ne 0 ]]; then verdict='AGDA-MISMATCH (Acc case rejected in batch mode by agda)'
@@ -232,7 +372,7 @@ for f in "$work"/*.agda; do
     fi
   fi
   [[ $verdict == PASS ]] || fail=1
-  printf '%-26s want=%-3s %-34s %-24s %s\n' "$stem" "$want" "$detail" "$batch" "$verdict"
+  printf '%-26s want=%-3s %-44s %-24s %s\n' "$stem" "$want" "$detail" "$batch" "$verdict"
 done
 
 # ---------------------------------------------------------------------------
@@ -272,13 +412,13 @@ if ! says "$a1" "$CHECKED"; then
   verdict='AGDA-MISMATCH (the first load was not clean: nothing was cached)'
   detail='setup'
 else
-  judge "$a" "$r" no
+  judge "$a" "$r" no RejReloadAfterEdit
   if [[ $verdict == PASS ]] && ! says "$r1" "$CHECKED"; then
     verdict='RAGDA-MISS (the first load was not clean, so the reload proves nothing)'
   fi
 fi
 [[ $verdict == PASS ]] || fail=1
-printf '%-26s want=%-3s %-34s %s\n' "RejReloadAfterEdit" "no" "$detail" "$verdict"
+printf '%-26s want=%-3s %-44s %s\n' "RejReloadAfterEdit" "no" "$detail" "$verdict"
 
 # ---------------------------------------------------------------------------
 # The two-file cases.
@@ -312,7 +452,7 @@ two_file_case() {  # $1 = name, $2 = dir, $3 = want (ok|no), $4.. = flags
   local a r
   a=$(load_main "$agda"  "$d" "$@")
   r=$(load_main "$ragda" "$d" "$@")
-  judge "$a" "$r" "$want"
+  judge "$a" "$r" "$want" "$name"
   if [[ $verdict == PASS ]]; then
     if   [[ $want == no && $ba -eq 0 ]]; then verdict='AGDA-MISMATCH (Rej case accepted in batch mode by agda)'
     elif [[ $want == ok && $ba -ne 0 ]]; then verdict='AGDA-MISMATCH (Acc case rejected in batch mode by agda)'
@@ -321,7 +461,7 @@ two_file_case() {  # $1 = name, $2 = dir, $3 = want (ok|no), $4.. = flags
     fi
   fi
   [[ $verdict == PASS ]] || fail=1
-  printf '%-26s want=%-3s %-34s %-24s %s\n' \
+  printf '%-26s want=%-3s %-44s %-24s %s\n' \
     "$name" "$want" "$detail" "batch[agda $ba, ragda $br]" "$verdict"
 }
 
@@ -381,13 +521,13 @@ if ! says "$a1" "$CHECKED"; then
   verdict='AGDA-MISMATCH (the first load was not clean: nothing was cached)'
   detail='setup'
 else
-  judge "$a" "$r" no
+  judge "$a" "$r" no RejReloadAfterEditInImport
   if [[ $verdict == PASS ]] && ! says "$r1" "$CHECKED"; then
     verdict='RAGDA-MISS (the first load was not clean, so the reload proves nothing)'
   fi
 fi
 [[ $verdict == PASS ]] || fail=1
-printf '%-26s want=%-3s %-34s %s\n' "RejReloadAfterEditInImport" "no" "$detail" "$verdict"
+printf '%-26s want=%-3s %-44s %s\n' "RejReloadAfterEditInImport" "no" "$detail" "$verdict"
 
 # ---------------------------------------------------------------------------
 # The project-library cases.

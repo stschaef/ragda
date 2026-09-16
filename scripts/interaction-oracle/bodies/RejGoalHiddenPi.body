@@ -1,0 +1,25 @@
+-- Two shapes at once, both measured against `agda` 2.9.0:
+--
+--   ?0 : {x : A} → P x    a hole *at* a hidden function type.  Upstream does
+--                         NOT eta-expand this one, so the braces are part of
+--                         the answer.  Pairs with `RejGoalImplicit`, where the
+--                         implicit is dropped: a reifier cannot get both right
+--                         by picking a side, it has to distinguish a hidden
+--                         *binder* in the type from a hidden *argument* in an
+--                         application.
+--   ?1 : R ?0             a goal type that mentions another interaction
+--                         point.  `reify` prints it as `?0`, the interaction
+--                         id -- not as the metavariable `_0` it is
+--                         internally, and not as `_`.
+--
+-- (The eta-expanding case is worth knowing about too: `g : A → ({x : A} → P x)`
+-- with a hole in the body answers `?0 : P x`, because the hidden binder is
+-- introduced and the goal sits under it.  That is why this body puts the
+-- hidden Pi in an argument position instead -- it is the one place the braces
+-- survive to the printed goal.)
+postulate
+  P : A → Set
+  R : ({x : A} → P x) → Set
+
+goalHiddenPi : R ?
+goalHiddenPi = ?

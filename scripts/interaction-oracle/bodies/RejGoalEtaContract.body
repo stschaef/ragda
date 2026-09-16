@@ -1,0 +1,11 @@
+-- A goal type containing `λ x → V x`, which `agda` 2.9.0 prints
+-- eta-contracted as `?0 : W V x`.  Measured, not assumed: this is not a
+-- shape a printer can reproduce by walking the term faithfully, it is a
+-- normalisation `reify` performs on the way out, and a reifier that omits it
+-- prints `W (λ x → V x) x` -- again plausible and again wrong.
+postulate
+  V : A → Set
+  W : (A → Set) → A → Set
+
+goalEtaContract : (x : A) → W (λ x → V x) x
+goalEtaContract x = ?
