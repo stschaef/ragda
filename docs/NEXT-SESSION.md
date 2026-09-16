@@ -15,9 +15,9 @@ scripts/score.sh                               # THE metric — see below
 ## RESUME HERE — state at 2026-09-12, tip `0bc3219`
 
 ```
-  Agda  scope   950 / 4375   (21.7%)
-  Mikan scope   936 / 4017   (23.3%)
-  workspace tests            2652 passing, 0 failing
+  Agda  scope   968 / 4375   (22.1%)
+  Mikan scope   954 / 4017   (23.7%)
+  workspace tests            2688 passing, 0 failing
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
                              AGDA_UNEXPECTED_SUCCESS). Verified.
@@ -110,11 +110,11 @@ and the two reasons are both genuinely resolved, not worked around:
 
 ```
   Succeed        230 / 2002   (160 have a .warn golden; 7 matched it)
-  Fail           712 / 1850   (837 rejected, 125 with the wrong error)
-  interaction      8 /  523
-  TOTAL          950 / 4375   (21.7%)
+  Fail           725 / 1850   (830 rejected, 105 with the wrong error)
+  interaction     13 /  523   (517 attempted, 6 not)
+  TOTAL          968 / 4375   (22.1%)
 
-  Mikan scope    936 / 4017   (23.3%)  -- see "Scoped to Mikan" below
+  Mikan scope    954 / 4017   (23.7%)  -- see "Scoped to Mikan" below
 ```
 
 **Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
