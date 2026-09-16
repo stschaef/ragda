@@ -8,20 +8,52 @@ Work is on branch **`port/parser-reconciliation`**. `master` does not compile.
 
 ```sh
 git checkout port/parser-reconciliation
-CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2620 passing, 0 failing
+CARGO_BUILD_JOBS=8 cargo test --workspace      # expect 2735 passing, 0 failing
 scripts/score.sh                               # THE metric — see below
 ```
 
-## RESUME HERE — state at 2026-09-12, tip `0bc3219`
+## RESUME HERE — state at 2026-09-16, tip `a4698bc`
 
 ```
-  Agda  scope  1067 / 4375   (24.4%)
-  Mikan-scoped 1051 / 4017   (26.2%)  -- DERIVED, see below
-  workspace tests            2708 passing, 0 failing
+  Agda  scope  1088 / 4375   (24.9%)
+  Mikan-scoped 1072 / 4017   (26.7%)  -- DERIVED, see below
+  Succeed       296 / 2002
+  Fail          778 / 1850   (870 rejected, 92 with the wrong error)
+  interaction    14 /  523   <-- by far the worst row; 12% of the corpus
+  workspace tests            2735 passing, 0 failing
+  oracle suites              21 in scripts/*-oracle.sh
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
                              AGDA_UNEXPECTED_SUCCESS). Verified.
 ```
+
+Landed since the last block: record splitting in `coverage/split.rs` (+18 —
+and it needed neither eta-expansion nor `Rules/Record.hs`, the refusal's own
+comment was simply wrong) and `--no-universe-polymorphism` (+3, blocker
+string 208 -> 0 while the score moved 3, because only two cases had it
+*first*).
+
+**Seven agents are in flight**: extended lambdas (`rules/term.rs`,
+`rules/def.rs`), `translateCompiledClauses`' eta branch
+(`compiled_clause.rs`), wiring `do` notation, the ~168-case post-pass gate,
+`--erasure`, module application at a record's instance module, and an
+`interaction`-suite census. Expect merge contention in `rules/term.rs` and
+`coverage/`.
+
+### Two cases that must NOT be "fixed"
+
+- `test/Fail/Issue4723` — real agda exits 0 on it; its golden says so.
+- `test/Succeed/Issue1760g` — real agda 2.9.0 **rejects** it with the same
+  `[RecursiveRecordNeedsInductivity]` ragda gives, and its `.warn` golden
+  records `AGDA_UNEXPECTED_FAIL` / `ExitFailure 42`. Ragda already agrees
+  with Agda here; it just cannot be credited.
+
+### The next measured step
+
+`compiled_clause.rs` has `Case::eta_branch` and `Case::eta_case` with **no
+production caller** — every call site is in that file's own test module. Six
+of the eight `Succeed` cases the record-split work moved from exit 86 to 42
+are over-rejections waiting on exactly that branch. An agent owns it now.
 
 **No known wrong accepts anywhere, for the first time.** The two that lived
 outside the sweeps are both closed: `interaction/Issue6398` (the `Set : Set`
