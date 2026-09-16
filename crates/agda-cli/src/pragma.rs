@@ -192,6 +192,47 @@ pub fn read(
         inv.agda.pragma_options.warn_to_error || base.pragma_options.warning_mode.warn_to_error;
     out.pragma_options = base.pragma_options.clone();
 
+    // `warnSafeFlagPragma`, for the **command line**.
+    //
+    // # Why this is here as well as inside the loop, and what it was hiding
+    //
+    // Upstream raises `SafeFlagPragma` in `setPragmaOptions`
+    // (`TypeChecking/Monad/Options.hs:56`), which is not the pragma reader —
+    // it is the one setter every source of options goes through, and
+    // `setCommandLineOptions'` calls it with `optPragmaOptions opts`.  So
+    // `agda --safe --allow-unsolved-metas File.agda` is refused *whether or
+    // not the file contains an `OPTIONS` pragma at all*.  This port ran the
+    // check only per `OPTIONS` pragma (step 3 of the loop below), so a file
+    // with no pragma in it got the unsafe option for free.
+    //
+    // `~/agda/test/Fail/Issue2152.agda` is that file, and it is titled
+    // "Option --allow-unsolved-metas is not --safe".  Its whole content is
+    // `Unsolved : Set` / `Unsolved = ?`, it carries no pragma, and its
+    // `.flags` is `--safe --allow-unsolved-metas`.  It was reaching exit 0
+    // here **only** because call extraction gave up on the metavariable
+    // behind its `?` and refused the module for an unrelated reason; the
+    // moment `ExtractCalls Term`'s `MetaV` arm stopped doing that (see
+    // `termination/term_check.rs`), the wrong accept underneath it became
+    // visible.  That is the same shape as the sibling deviation recorded in
+    // `termination/monad.rs` — a termination give-up standing in for a check
+    // that was never ported — and the fix is to port the check, not to put
+    // the give-up back.
+    //
+    // The message is rangeless because upstream's is: a `SafeFlagPragma` from
+    // the command line has no `OPTIONS` pragma to point at, and
+    // `Issue2152.err` is three lines with no `FILE:LINE.COL:` prefix, against
+    // `SafeFlagPragmas.err`'s prefixed one.
+    if out.safe {
+        let unsafe_opts = unsafe_pragma_options(&base.pragma_options);
+        if !unsafe_opts.is_empty() {
+            return Err(Diagnostic::new(
+                Location::NoRange,
+                "SafeFlagPragma",
+                safe_flag_pragma_message(&unsafe_opts),
+            ));
+        }
+    }
+
     // `mapM_ setOpts (srcDefaultPragmas src)` and then
     // `mapM_ setOpts (srcFilePragmas src)`, in one loop because
     // `setOptionsFromPragma` is the same function for both and every step
@@ -322,10 +363,7 @@ pub fn read(
                 return Err(Diagnostic::new(
                     location(range),
                     "SafeFlagPragma",
-                    format!(
-                        "The --safe mode does not allow OPTIONS pragmas\n{}",
-                        unsafe_opts.join("\n")
-                    ),
+                    safe_flag_pragma_message(&unsafe_opts),
                 ));
             }
         }
@@ -408,6 +446,28 @@ fn driver_knows(name: &str) -> bool {
         t.iter().any(|o| o.long.iter().any(|l| *l == name))
     };
     has(&dead_pragma_options()) || has(&pragma_options())
+}
+
+/// The body of a `SafeFlagPragma`, for either source of options.
+///
+/// ```haskell
+/// [ fwords $ singPlural (words =<< xs) id (++ "s")
+///     "The --safe mode does not allow OPTIONS pragma" ]
+/// ```
+///
+/// `singPlural` counts **words**, not flags, and `xs` is the flag list — so
+/// the plural is decided by `length (concatMap words xs)`.  One flag spelled
+/// as one word (`--allow-unsolved-metas`) is singular; one spelled as four
+/// (`--cubical=compatible and --with-K`) is plural, and so is any two flags.
+/// `test/Fail/Issue2152.err` is the singular golden and
+/// `test/Fail/SafeFlagPragmas.err` the plural one.
+fn safe_flag_pragma_message(unsafe_opts: &[&'static str]) -> String {
+    let words: usize = unsafe_opts.iter().map(|s| s.split_whitespace().count()).sum();
+    format!(
+        "The --safe mode does not allow OPTIONS pragma{}\n{}",
+        if words == 1 { "" } else { "s" },
+        unsafe_opts.join("\n")
+    )
 }
 
 fn location(r: &Range) -> Location {

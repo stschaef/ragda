@@ -2240,11 +2240,41 @@ mod audit {
                 // evidence.
                 Defn::Primitive(p) => {
                     if !p.clauses.is_empty() {
-                        return Err(format!(
-                            "the primitive {} has clauses, which compile_definition \
-                             compiles without a coverage check",
-                            name()
-                        ));
+                        // Two ways a `Defn::Primitive` can have clauses, and
+                        // only one of them is a coverage check that ran.
+                        //
+                        // * `checkPrimitive` installs a primitive's clauses
+                        //   from `Primitive.hs`'s table, and
+                        //   `compile_definition` passes them `mt = None` — so
+                        //   its case tree is one that *no* coverage check
+                        //   stands behind.  None of the primitive table is
+                        //   ported, so this is a state the audit has never
+                        //   seen; refuse it rather than read the tree as
+                        //   evidence.
+                        // * `Rules/Builtin.hs`'s `BuiltinPrim` arm
+                        //   *reclassifies* a definition the user wrote:
+                        //   `{-# BUILTIN NATPLUS _+_ #-}` turns the
+                        //   `Defn::Function` `checkFunDef` built into a
+                        //   `Defn::Primitive` carrying the same clauses.  The
+                        //   coverage checker ran on those clauses, under the
+                        //   `Function` arm's own rule — and
+                        //   [`PrimitiveData::covered`] is that rule's answer,
+                        //   recorded at the reclassification and travelling
+                        //   with the clause list it is about.  Refusing here
+                        //   refused every signature that transitively imports
+                        //   `Agda.Builtin.Nat`, for a check that had passed.
+                        //
+                        // `d.copy` is belt and braces: `covered` is already
+                        // `false` for a copy, because a copy's tree is
+                        // `CoverageCheck::Skip`.
+                        if !p.covered || d.copy {
+                            return Err(format!(
+                                "the primitive {} has clauses, which compile_definition \
+                                 compiles without a coverage check",
+                                name()
+                            ));
+                        }
+                        covered += 1;
                     }
                 }
                 Defn::Axiom { .. }

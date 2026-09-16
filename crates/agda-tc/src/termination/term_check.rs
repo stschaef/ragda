@@ -43,12 +43,31 @@
 //! graph is a call the analysis will never see decrease, and a graph missing
 //! its only problematic edge reports `Terminates`.  So every place
 //! [`extract`] cannot see a body — a `Defn` variant whose clauses this port
-//! cannot enumerate, an uninstantiated meta, a projection in a spine it cannot
-//! attribute — calls [`TerM::give_up`], and [`term_mutual`] turns a non-empty
-//! incompleteness list into [`TerminationResult::CannotDecide`] *before* it
-//! looks at the graph's verdict at all.  This mirrors
-//! `positivity::decide_positivity`, which checks `OccGraph::is_complete`
-//! before it looks at the closure.
+//! cannot enumerate, a projection in a spine it cannot attribute — calls
+//! [`TerM::give_up`], and [`term_mutual`] turns a non-empty incompleteness
+//! list into [`TerminationResult::CannotDecide`] *before* it looks at the
+//! graph's verdict at all.  This mirrors `positivity::decide_positivity`,
+//! which checks `OccGraph::is_complete` before it looks at the closure.
+//!
+//! ### The exception, which is about what "cannot see a body" means
+//!
+//! An **uninstantiated meta in term position** used to be on that list and no
+//! longer is: `ExtractCalls Term`'s `MetaV` arm returns `empty`, as upstream.
+//! The rule above is about a body this port cannot *read*; an unsolved meta is
+//! a body that does not *exist*.  `extract_one_term` opens with
+//! `crate::reduce::instantiate`, so a `MetaV` that reaches the arm has no
+//! solution; `rules::decl::check_mutual_block` freezes the block's metas
+//! before `mutual_checks` runs the checker, so it will never acquire one; and
+//! `agda-cli`'s `typecheck.rs` `solved_metas` refuses to certify a module that
+//! still has one.  The full argument is at the arm, the must-fail is
+//! `scripts/term-hole-oracle.sh`, and the *sort* case is still a give-up for a
+//! different reason — see [`super::monad::TerM`]'s `follow_solved_sorts`,
+//! which is about **solved** links.
+//!
+//! The meta arm of [`compare_term`] is **not** covered by this exception and
+//! still records: there, upstream manufactures evidence of descent out of a
+//! meta (`Order.decr True`, issue #1281), and inventing evidence is the
+//! unsound direction where declining to invent a call is not.
 //!
 //! Both halves are belt and braces, exactly as positivity does it: a give-up
 //! site that also has an `Order` to return returns `Unknown`, so a caller that
@@ -2110,11 +2129,65 @@ fn extract_one_term(
             raise,
         }),
         // "Unsolved metas are not considered termination problems, there will
-        // be a warning for them anyway."  Upstream returns `empty`; this port
-        // records it, because `decl::check_solved` is supposed to have made
-        // this unreachable and if it has not, the meta's solution could hold
-        // the call that decides the block.
-        Term::MetaV(..) => m.give_up(Incompleteness::UnsolvedMeta("ExtractCalls Term: MetaV")),
+        // be a warning for them anyway."  `return empty`, as upstream.
+        //
+        // # This is the accepting direction, so here is the argument
+        //
+        // This arm used to record
+        // `Incompleteness::UnsolvedMeta("ExtractCalls Term: MetaV")`, which
+        // made the enclosing block `CannotDecide` and refused the module.
+        // The header's rule 2 — a meta whose solution could hold the call
+        // that decides the block must not be dropped — is the right rule, and
+        // the reason it does not apply here is that **the meta has no
+        // solution and can never acquire one**.  Three steps, each with the
+        // code that carries it:
+        //
+        // 1. *It is unsolved now.*  This function opens with
+        //    `crate::reduce::instantiate` (upstream's "Instantiate top-level
+        //    MetaVar", `TermCheck.hs:1153`), which follows every solved link.
+        //    A `MetaV` that survives it is an unsolved meta, not a solved one
+        //    standing in front of a term.  That is the whole disanalogy with
+        //    the sibling deviation in `ExtractCalls Sort`, which is about
+        //    *solved* `MetaS` links and is gated on
+        //    [`TerM::follow_solved_sorts`](super::monad::TerM) because
+        //    following them is measured to cost `test/Fail` exit-0 rows.
+        //    Here there is nothing behind the meta to drop.
+        //
+        // 2. *It stays unsolved.*  `rules::decl::check_mutual_block` runs
+        //    `in_declaration` — whose last act is `freeze_metas`, upstream's
+        //    `void $ freezeMetas $ MapS.keys $ openMetas metas` — and only
+        //    then `mutual_checks`, which is what calls the termination
+        //    checker.  So every meta this block created is `Frozen::Frozen`
+        //    before extraction runs, and `meta_vars::assign_go` refuses a
+        //    frozen meta.  The hole is still a hole when the module ends;
+        //    there is no later solution for this arm to have missed.
+        //
+        // 3. *A module with a live meta is not certified.*  `agda-cli`'s
+        //    `typecheck.rs` `solved_metas` — the `checkSolvedMetas` row of
+        //    the `Ledger`, which is the sole gate on `Verdict::Checked` —
+        //    refuses when any meta is not `InstV` or any interaction point is
+        //    unsolved.  So "I dropped the calls inside a hole" cannot become
+        //    "exit 0" *except* on the one branch that returns `Ran` with
+        //    `open > 0`, namely `--allow-unsolved-metas`.  On that branch
+        //    upstream accepts too, for the same reason and by the same
+        //    mechanism (`conformWarningsToOption unsolvedWarnings` removes
+        //    the three unsolved warnings and leaves `TerminationIssue_` in
+        //    `errorWarnings`), so this is parity rather than leniency.
+        //
+        // Note what is *not* changed: the `MetaV` arm of `compare_term_inner`
+        // below still answers `Unknown` and still records
+        // `UnsolvedMeta("compareTerm: MetaV argument")`, where upstream is
+        // deliberately optimistic (`Order.decr True`, issue #1281).  That arm
+        // manufactures *evidence of descent* out of a meta; this one only
+        // declines to invent a *call* that is not there.  The two are
+        // opposite directions and only the second one is safe.
+        //
+        // Must-fail: `scripts/term-hole-oracle.sh`, ten cases, each carrying
+        // `--allow-unsolved-metas` so that step 3 is out of the way and this
+        // arm is what the verdict turns on.  `RejHoleLoop`, `RejHoleGrow`,
+        // `RejHoleMutual` and `RejHoleInType` each end in a closed inhabitant
+        // of the empty type.
+        Term::MetaV(..) => {}
         Term::DontCare(v) => stack.push(Item {
             what: What::Term(v),
             guarded: guarded.clone(),
