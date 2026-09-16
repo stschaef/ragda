@@ -4232,32 +4232,37 @@ pub fn parse_as_clause(es: &[c::Expr]) -> (&[c::Expr], Option<(Range, AsClauseNa
     (init_args, Some((as_range, what)))
 }
 
-/// The `as` clause of a [`c::ImportAs`], as `scope_check_import` wants it,
-/// paired with the module arguments that precede it.
+/// The `as` clause of a [`c::ImportAs`], as `scope_check_import` wants it.
 ///
 /// `None` is "no `as` clause", which is **not** the same as `as _`: the former
 /// binds `M`'s qualified name, the latter binds nothing.  An
 /// [`AsClauseName::Illformed`] clause is discarded, as upstream discards it
-/// after warning, and then everything that followed the module name is a
-/// module argument again.
-fn import_as_clause(as_or_args: &c::ImportAs) -> (&[c::Expr], Option<c::AsName>) {
+/// after warning.
+///
+/// A clause with module arguments *before* it -- `open import M a as N` -- is
+/// also `None`, and that is a deliberate refusal to guess.  Upstream does not
+/// route that through `scopeCheckImport` at all: it emits `impStm`, which
+/// imports `M` under a **fresh** internal name, and then `appStm`, a module
+/// macro `module N = fresh a`, so `N` is the *applied* module and not `M`.
+/// Binding `N` to `M` here would be a different module.  The form is refused
+/// by `agda_cli::pipeline`'s `D::Import` arm; leaving `N` unbound is the
+/// conservative answer for the paths that reach here first.
+fn import_as_clause(as_or_args: &c::ImportAs) -> Option<c::AsName> {
     match as_or_args {
         // Upstream `NiceImport ... (Left asClause)`.  Neither parser builds
         // this -- `Import` is always `Right $4` -- but the variant is part of
         // the concrete syntax, so read it rather than leave it unhandled.
-        c::ImportAs::AsName(a) => (&[], Some(a.clone())),
+        c::ImportAs::AsName(a) => Some(a.clone()),
         c::ImportAs::RawOpenArgs(es) => match parse_as_clause(es) {
-            (init_args, Some((range, AsClauseName::Named(name)))) => {
-                (init_args, Some(c::AsName { name, range }))
-            }
-            (init_args, Some((range, AsClauseName::Wildcard(r)))) => (
-                init_args,
-                Some(c::AsName {
+            (init_args, Some((range, what))) if init_args.is_empty() => match what {
+                AsClauseName::Named(name) => Some(c::AsName { name, range }),
+                AsClauseName::Wildcard(r) => Some(c::AsName {
                     name: CName::no_name(r),
                     range,
                 }),
-            ),
-            (_, Some((_, AsClauseName::Illformed))) | (_, None) => (es, None),
+                AsClauseName::Illformed => None,
+            },
+            _ => None,
         },
     }
 }
@@ -4268,8 +4273,7 @@ fn scope_check_import(
     imp: crate::concrete::definitions::types::NiceImport,
 ) -> ScopeResult<Vec<a::Declaration>> {
     let r = imp.name.range();
-    let (_init_args, as_clause) = import_as_clause(&imp.as_or_args);
-    let as_clause = as_clause.map(|a| a.name);
+    let as_clause = import_as_clause(&imp.as_or_args).map(|a| a.name);
     let Some(loaded) = sm.imports.resolve_import(&imp.name)? else {
         // No resolver (a single-file check): record the name and treat the
         // module as empty, so that the rest of the file still checks.

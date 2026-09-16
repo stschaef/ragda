@@ -2885,19 +2885,28 @@ fn certifiable_decl_(
         // has an empty cone and is unaffected by any of this, which is why
         // opening the arm is monotone on `Succeed`.
         //
-        // # Three forms still refused, each pinned to the case that measured it
+        // # The forms still refused, each pinned to the case that measured it
         //
         // Opening this arm exposes every gap in the scope checker that only
         // bites a file with an import, because the refusal was masking all of
         // them.  Eight `test/Fail` cases went to exit 0 in the first sweep
         // after it opened; `crate::imports` catches three of them
         // (`AmbiguousTopLevelModuleName`, `Issue6173`, `Issue7208` — see the
-        // constants there) and these are the other five.
+        // constants there) and these are the others.
         //
-        //  * **`import M as N`.**  `~/agda/test/Fail/Issue481` is two `as`
-        //    clauses binding the same name and `agda` reports
-        //    `[ShadowedModule]`; this build binds the second over the first in
-        //    silence.
+        //  * **`import M as N` — NO LONGER REFUSED.**  The line that stood
+        //    here said `~/agda/test/Fail/Issue481` was two `as` clauses
+        //    binding the same name with `[ShadowedModule]` unreported.  Both
+        //    halves were wrong.  `Issue481` is `open import M as as as`,
+        //    which has a module *argument* left over after the as-clause and
+        //    so is refused by the `init_args` test below, not by any
+        //    as-clause test; and nothing in `scopeCheckImport`'s as-branch
+        //    checks for a clash in the first place — `bindModule` is
+        //    `Map.insertWith (flip List1.union)`, which appends.
+        //    `Issue481`'s `[ShadowedModule]` comes from `checkModuleMacro`
+        //    on the *application*.  A plain `import M as N` is now scope
+        //    checked (`concrete_to_abstract.rs`, the `HUNK import-as` block),
+        //    and `scripts/import-as-oracle.sh` pins what it binds.
         //  * **`open import M args`.**  The shorthand that imports *and*
         //    applies a parameterised module.  `Fail/Issue481a` is the
         //    application followed by `module PM = Common.Issue481ParametrizedModule`,
