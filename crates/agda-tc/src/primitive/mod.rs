@@ -274,17 +274,24 @@ pub fn computes(p: PrimitiveId) -> bool {
         // `primSubOut'`, **in full**: both of its equations are ported, so
         // this one is not a partial answer.
             | P::PrimSubOut
-        // The `Glue` family.  `primGlue`, `prim^glue` and `prim^glueU` are
-        // ported **in full** — two equations each upstream (`φ = i1` and
-        // `NoReduction`), both transcribed — for the same reason `primSubOut`
-        // is: a `Glue` type at `φ ≠ i1` genuinely *is* a neutral type former
-        // and a `glue t a` genuinely *is* a constructor, so going stuck there
-        // is upstream's behaviour and not an approximation of it.
-            | P::PrimGlue | P::Prim_glue | P::Prim_glueU
-        // `prim^unglue` and `prim^unglueU` have four equations each and three
-        // are ported; the two that defer to `doGlueKanOp`/`doHCompUKanOp`
-        // refuse from inside their own arm, exactly as the Kan operations do.
-            | P::Prim_unglue | P::Prim_unglueU
+        // `primGlue` and `prim^glue` are ported **in full** — two equations
+        // each upstream (`φ = i1` and `NoReduction`), both transcribed — for
+        // the same reason `primSubOut` is: a `Glue` type at `φ ≠ i1` genuinely
+        // *is* a neutral type former and a `glue t a` genuinely *is* a
+        // constructor, so going stuck there is upstream's behaviour and not an
+        // approximation of it.
+            | P::PrimGlue | P::Prim_glue
+        // `prim^unglue` has four equations and three are ported; the two that
+        // defer to `doGlueKanOp` refuse from inside their own arm, exactly as
+        // the Kan operations do.
+            | P::Prim_unglue
+        // `Prim_glueU` and `Prim_unglueU` are **not** here, and that is not a
+        // claim about their reductions — `reduce.rs` has those arms too, and
+        // they are as complete as `prim^glue`'s and `prim^unglue`'s.  It is
+        // that neither can be *declared*: see `cubical::hcompu`'s header for
+        // the measurement.  Since `primitive_impl` refuses them, no reduction
+        // can reach their arms, and listing them here would make `computes`
+        // say something this port cannot do.
         // `primFaceForall'`, **in full**: all four of its equations, including
         // `toFaceMapsPrim`, which `decomposeInterval` already supplies.
             | P::PrimFaceForall
@@ -312,13 +319,29 @@ fn not_ported(p: PrimitiveId) -> TCErr {
     // `PrimitiveId` is a small closed enum, so the `&'static str` that
     // `TCErr::NotImplemented` requires can come off a match rather than a
     // leaked `format!`.
-    // The six arms that used to stand here — `primGlue`, `prim^glue`,
-    // `prim^unglue`, `prim^glueU`, `prim^unglueU` and `primFaceForall` — are
-    // gone because `primitive_impl` now answers for all six, so none of them
-    // could reach this function.  A dead arm here is worse than no arm: it
-    // reads as a live refusal and would have to be disbelieved by anyone
-    // auditing what this port declines to declare.
+    // Four arms that used to stand here — `primGlue`, `prim^glue`,
+    // `prim^unglue` and `primFaceForall` — are gone because `primitive_impl`
+    // now answers for all four, so none of them could reach this function.  A
+    // dead arm here is worse than no arm: it reads as a live refusal and would
+    // have to be disbelieved by anyone auditing what this port declines to
+    // declare.
+    //
+    // The two that remain are *live*, and their messages say what is actually
+    // missing: not the transcription (which is in `cubical::hcompu`) but a
+    // match between it and the declaration it was transcribed from.
     TCErr::NotImplemented(match p {
+        PrimitiveId::Prim_glueU => {
+            "primitive prim^glueU (its type is ported, in \
+             primitive/cubical/hcompu.rs, and checkPrimitive does not match it \
+             against Agda/Builtin/Cubical/HCompU.agda's own declaration; that \
+             module's header has the measurement)"
+        }
+        PrimitiveId::Prim_unglueU => {
+            "primitive prim^unglueU (its type is ported, in \
+             primitive/cubical/hcompu.rs, and checkPrimitive does not match it \
+             against Agda/Builtin/Cubical/HCompU.agda's own declaration; that \
+             module's header has the measurement)"
+        }
         PrimitiveId::PrimLockUniv => "primitive primLockUniv",
         // `PrimitiveId::as_str` is already `&'static str` — the primitive's own
         // Agda name — so a census bucket is one primitive wide without a
@@ -369,8 +392,10 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
         P::PrimGlue => cubical::glue::prim_glue(tc)?,
         P::Prim_glue => cubical::glue::prim_glue_intro(tc)?,
         P::Prim_unglue => cubical::glue::prim_unglue(tc)?,
-        P::Prim_glueU => cubical::hcompu::prim_glue_u(tc)?,
-        P::Prim_unglueU => cubical::hcompu::prim_unglue_u(tc)?,
+        // `Prim_glueU` and `Prim_unglueU` are deliberately **absent**:
+        // `cubical::hcompu` has their types, transcribed, and its header
+        // records the measurement that keeps them out of this table.  They fall
+        // through to `not_ported`, which is where they were before.
         P::PrimFaceForall => cubical::prim_face_forall(tc)?,
         _ => return Ok(None),
     }))
@@ -458,8 +483,6 @@ mod tests {
             PrimitiveId::PrimGlue,
             PrimitiveId::Prim_glue,
             PrimitiveId::Prim_unglue,
-            PrimitiveId::Prim_glueU,
-            PrimitiveId::Prim_unglueU,
             PrimitiveId::PrimFaceForall,
         ] {
             assert!(is_upstream_primitive(p), "{p:?}");
@@ -467,6 +490,28 @@ mod tests {
             assert!(
                 !crate::reduce::must_refuse_rather_than_stick(p),
                 "{p:?} refuses from inside its own arm, not at the head"
+            );
+        }
+    }
+
+    /// The two `hcomp`-in-a-universe forms are **withheld**, and this is the
+    /// assertion that says so out loud rather than leaving it to be inferred
+    /// from a missing line in a `matches!`.
+    ///
+    /// `cubical::hcompu` has both of their types and `reduce.rs` has both of
+    /// their arms; what it does not have is a `checkPrimitive` that can match
+    /// the first against `Agda/Builtin/Cubical/HCompU.agda`'s own declaration.
+    /// So they must refuse at declaration — the honest 86 — rather than be
+    /// registered and fail at 42 with a message that blames the program.
+    /// `hcompu`'s header carries the measurement and what flips them on.
+    #[test]
+    fn hcomp_universe_forms_are_withheld() {
+        for p in [PrimitiveId::Prim_glueU, PrimitiveId::Prim_unglueU] {
+            assert!(is_upstream_primitive(p), "{p:?}");
+            assert!(!computes(p), "{p:?} is withheld, see cubical::hcompu");
+            assert!(
+                !crate::reduce::must_refuse_rather_than_stick(p),
+                "{p:?} is refused by primitive_impl, so no reduction reaches it"
             );
         }
     }
@@ -497,8 +542,8 @@ mod tests {
             (P::PrimGlue, 6),
             (P::Prim_glue, 8),
             (P::Prim_unglue, 7),
-            (P::Prim_glueU, 6),
-            (P::Prim_unglueU, 5),
+
+
             (P::PrimFaceForall, 1),
         ] {
             assert!(computes(p), "{p:?}");
@@ -522,8 +567,8 @@ mod tests {
                         P::PrimGlue,
                         P::Prim_glue,
                         P::Prim_unglue,
-                        P::Prim_glueU,
-                        P::Prim_unglueU,
+
+
                         P::PrimFaceForall,
                     ]
                     .contains(p),

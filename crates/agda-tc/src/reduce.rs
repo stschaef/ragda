@@ -1943,11 +1943,17 @@ impl Machine {
                 if let Term::Def(q, _) = tc.st.terms.term(b) {
                     let es: Vec<Elim> = tc.st.terms.spine(b).to_vec();
                     let name = |n| crate::monad::builtin::get_primitive_name(tc.st, n);
-                    // Case 1: `unglue (glue t a) = a`, positional as upstream —
-                    // exactly eight `Apply`s, the last of which is the base.
-                    if Some(q) == name(P::Prim_glue) && es.len() == 8 {
-                        if let Some(a) = es[7].is_apply() {
-                            return self.prim_return(a, arity, spine);
+                    // Case 1: `unglue (glue t a) = a`.  Upstream's guard is
+                    // `Just [_,_,_,_,_,_,_,a] <- allApplyElims es` — **eight
+                    // eliminations and every one of them an `Apply`**, not just
+                    // the eighth.  `all_apply_elims` here is that, and it
+                    // matters: the base is read positionally, so a spine with a
+                    // projection in it would put some other term in slot 7.
+                    if Some(q) == name(P::Prim_glue) {
+                        if let Some(vs) = all_apply_elims(&es) {
+                            if vs.len() == 8 {
+                                return self.prim_return(vs[7], arity, spine);
+                            }
                         }
                     }
                     // Cases 2 and 3.  The guard is upstream's: a *saturated*
@@ -2037,9 +2043,14 @@ impl Machine {
                 if let Term::Def(q, _) = tc.st.terms.term(b) {
                     let es: Vec<Elim> = tc.st.terms.spine(b).to_vec();
                     let name = |n| crate::monad::builtin::get_primitive_name(tc.st, n);
-                    if Some(q) == name(P::Prim_glueU) && es.len() == 6 {
-                        if let Some(a) = es[5].is_apply() {
-                            return self.prim_return(a, arity, spine);
+                    // `Just [_,_,_,_,_, a] <- allApplyElims es`; see the same
+                    // case in `Prim_unglue` on why it is every elimination and
+                    // not only the last.
+                    if Some(q) == name(P::Prim_glueU) {
+                        if let Some(vs) = all_apply_elims(&es) {
+                            if vs.len() == 6 {
+                                return self.prim_return(vs[5], arity, spine);
+                            }
                         }
                     }
                     if (Some(q) == name(P::PrimTrans) && es.len() == 4)
@@ -3145,3 +3156,24 @@ fn expand_instantiation(tc: &mut Tc<'_>, id: InstantiationId, es: &[Elim]) -> TC
 
 #[cfg(test)]
 mod tests;
+
+/// `allApplyElims`: the arguments, if **every** elimination is an `Apply`.
+///
+/// `Nothing` for a spine with a projection or an `IApply` anywhere in it.  The
+/// distinction is load-bearing wherever a spine is read *positionally*, which
+/// is how both `prim^unglue` cases recognise a `glue` underneath them: with a
+/// projection in the spine, slot 7 is no longer the base.
+///
+/// Upstream's `IApply` is **not** an apply here, matching `allApplyElims`'s own
+/// `Apply` pattern — `SElim::applied` is the other predicate (`isApplyElim`),
+/// which does count it, and the two are genuinely different functions upstream.
+fn all_apply_elims(es: &[Elim]) -> Option<Vec<TermId>> {
+    let mut out = Vec::with_capacity(es.len());
+    for e in es {
+        match e {
+            Elim::Apply(_, t) => out.push(*t),
+            Elim::Proj(..) | Elim::IApply(..) => return None,
+        }
+    }
+    Some(out)
+}
