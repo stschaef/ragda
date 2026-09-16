@@ -1041,7 +1041,34 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
         }
 
         c::Expr::IdiomBrackets(r, _) => Err(ScopeError::Unsupported(r, "idiom brackets")),
-        c::Expr::DoBlock(kw, _) => Err(ScopeError::Unsupported(kw.range(), "do notation")),
+        // --- do notation (agent: do/let/ext-lam; not the import path) ------
+        //
+        // ```haskell
+        // C.DoBlock _kwr q ss -> qualifiedExpression q $
+        //   toAbstractCtx TopCtx =<< desugarDoNotation q ss
+        // ```
+        //
+        // The desugaring is to *concrete* syntax, so the recursive call is
+        // the ordinary expression path and `_>>=_` is resolved by it, in this
+        // block's scope.  See [`crate::translation::do_notation`].
+        //
+        // `qualifiedExpression` wraps the result in `A.Qualified`, which this
+        // port has no constructor for; a *qualified* `do` block is therefore
+        // still refused, and only that case.  `A.Qualified` is used for
+        // highlighting the qualifier, so the desugaring underneath would be
+        // right — but producing it without the wrapper would silently drop
+        // the qualifier's scope information, so it is refused instead.
+        c::Expr::DoBlock(kw, b) => {
+            let c::DoBlock { name, stmts } = *b;
+            if let Some(m) = name {
+                return Err(ScopeError::Unsupported(
+                    kw.range().fuse(&m.range()),
+                    "qualified `do` block (needs A.Qualified)",
+                ));
+            }
+            let e = crate::translation::do_notation::desugar_do_notation(sm, None, stmts)?;
+            to_abstract_ctx(sm, Precedence::TopCtx, e)
+        }
 
         // Pattern-only forms: legal input, but not in expression position.
         c::Expr::Absurd(r) => Err(ScopeError::Unsupported(r, "`()` outside a pattern")),

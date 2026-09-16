@@ -232,6 +232,17 @@ pub enum ScopeError {
     /// taught this program".  It is never produced for input Agda itself
     /// rejects.
     Unsupported(Range, &'static str),
+
+    /// `DoNotationError`: a `do` block that cannot be desugared.
+    ///
+    /// Upstream raises this from `Agda.Syntax.DoNotation` for exactly two
+    /// situations, and the message is the payload rather than an enum because
+    /// upstream's `DoNotationError` carries a `String` too: the block's last
+    /// statement is neither an expression nor an absurd match, or one of
+    /// `_>>=_` / `_>>_` is not in scope.  Both are errors Agda itself raises,
+    /// so this is *not* an [`ScopeError::Unsupported`] and must not be
+    /// counted as one.
+    DoNotationError(Range, String),
 }
 
 /// `fsep` of a non-empty list: the items separated by single spaces.
@@ -346,6 +357,7 @@ impl ScopeError {
             | ScopeError::NamedWhereModuleUnderWith(r)
             | ScopeError::GeneralizeNotSupportedHere(r, _)
             | ScopeError::GeneralizedVarInLetOpenedModule(r, _)
+            | ScopeError::DoNotationError(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
             // `setCurrentRange bad`: upstream reports the whole run of
             // offending names, so the range is their union.
@@ -416,6 +428,7 @@ impl ScopeError {
             ScopeError::NamedWhereModuleUnderWith(_) => "NamedWhereModuleUnderWith",
             ScopeError::GeneralizeNotSupportedHere(..) => "GeneralizeNotSupportedHere",
             ScopeError::GeneralizedVarInLetOpenedModule(..) => "GeneralizedVarInLetOpenedModule",
+            ScopeError::DoNotationError(..) => "DoNotationError",
             ScopeError::Unsupported(..) => "Unsupported",
         }
     }
@@ -531,6 +544,7 @@ impl std::fmt::Display for ScopeError {
                 "Cannot use generalized variable from let-opened module: {}",
                 x.name
             ),
+            ScopeError::DoNotationError(_, msg) => f.write_str(msg),
             ScopeError::Unsupported(_, what) => write!(f, "unsupported by this port: {what}"),
         }
     }

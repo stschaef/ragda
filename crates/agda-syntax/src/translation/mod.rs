@@ -3,6 +3,7 @@
 //!
 //! | Haskell                                      | here                     |
 //! |----------------------------------------------|--------------------------|
+//! | `Agda.Syntax.DoNotation`                     | [`do_notation`]          |
 //! | `Agda.Syntax.Translation.ConcreteToAbstract` | [`concrete_to_abstract`] |
 //! | `Agda.Syntax.Translation.AbstractToConcrete` | not ported               |
 //! | `Agda.Syntax.Translation.InternalToAbstract` | not ported               |
@@ -14,3 +15,7 @@
 //! what it does not.
 
 pub mod concrete_to_abstract;
+// `Agda.Syntax.DoNotation` is not under `Translation/` upstream, but it is a
+// desugaring that only the scope checker calls, so it lives beside its one
+// caller rather than in a directory of its own.
+pub mod do_notation;
