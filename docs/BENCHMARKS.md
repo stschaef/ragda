@@ -562,3 +562,150 @@ reached 9.2. Stated so nobody has to guess:
 6. **The warm re-check** (`TYPECHECKER-DESIGN.md` §6.2 workload 4), which
    isolates interface-loading RSS from checking RSS and is the biggest lever for
    interactive use. Needs a complete `_build` first.
+
+---
+
+## 9. The warm re-check: §1.10 phase 2 — 2026-09-15
+
+§8 item 6 asked for this: "isolates interface-loading RSS from checking RSS and
+is the biggest lever for interactive use." Here it is, for the **same-module**
+warm path (an importing module is §9.5).
+
+| | |
+|---|---|
+| `ragda` commit | the phase-2 commit on `worktree-agent-ab0ba3fd4f67d8e9e` |
+| workspace tests | 2658 passing, 0 failing (2652 + 6 new), `--features arena-paranoia` 919 passing |
+| scorecard | 950 / 4375, **unmoved** |
+| host | load average 7.0–8.5 throughout; a concurrent session was running `agda --build-library -M16G`. See §9.6. |
+| timings | `hyperfine`, 2 warmups, ≥10 runs, mean ± stddev. GNU `time`'s `%e` is 10 ms and cannot see a 5 ms warm load. |
+| peak RSS | GNU `time` `%M`, `/run/current-system/sw/bin/time`. |
+
+### 9.1 What changed
+
+`iface::load` called `serialise::decode_module`, which relocates every node,
+elim, dom, case tree and definition of the image into a fresh `Terms` arena —
+and then read exactly two fields of the result, `certificate` and
+`defs.len()`, letting the arena fall out of scope unread on the next line. The
+whole relocation was dead.
+
+`decode_module_lazy` runs the same prologue in the same order — format id,
+shape hash, **every section checksum**, then the options section — which is
+precisely the set of gates that mints a `CertificateRecord`. It adds
+`ArenaImage::validate` (one pass, allocates nothing — verified, not assumed)
+and a bounds check of the definition index against the blob, and stops. No
+`Node` is built, so the tag validation and `NonZeroU32` guards that exist to
+stop a corrupt image producing a bogus `&[Node]` have nothing left to guard.
+
+### 9.2 Generated chain modules
+
+`GenN.agda` is `data Nat`, `add`, and a chain `dN = add (suc d(N-1)) (suc
+zero)`. Self-contained, no imports, so nothing here is measuring the import
+cone. Peak RSS in kB.
+
+| module | image | cold | warm φ1 | warm φ2 | parse-only | φ2 saves |
+|---|---:|---:|---:|---:|---:|---:|
+| `Gen200`  |  56 742 |    56 784 |  9 680 |  **7 856** |  6 856 | 18% |
+| `Gen800`  | 222 318 |   219 728 | 14 808 | **10 664** |  9 988 | 27% |
+| `Gen1600` | 447 526 |   469 056 | 21 120 | **14 364** | 13 536 | 31% |
+| `Gen3200` | 895 526 | 1 062 732 | 34 432 | **22 320** | 21 312 | 35% |
+
+**Read the last two columns together.** `parse-only` is `--dump-cst`: lex,
+parse, stop. It is the floor a warm load cannot go below, because the interface
+lookup needs the module name *and* the file's own `{-# OPTIONS #-}`, and both
+take a parse. The interface load's own cost is the difference:
+
+| module | φ1 load cost | φ2 load cost | ratio |
+|---|---:|---:|---:|
+| `Gen200`  |  2 824 kB | 1 000 kB |  2.8x |
+| `Gen800`  |  4 820 kB |   676 kB |  7.1x |
+| `Gen1600` |  7 584 kB |   828 kB |  9.2x |
+| `Gen3200` | 13 120 kB | 1 008 kB | 13.0x |
+
+Phase 1 cost **~29 bytes of resident memory per byte of image** and grew
+without bound. Phase 2 costs a flat ~0.7–1.0 MB regardless of image size. That
+is the result: the warm load is no longer a function of how big the module is.
+
+### 9.3 Wall clock
+
+Mean ± stddev, ms.
+
+| module | cold | warm φ1 | warm φ2 | cold/φ2 |
+|---|---:|---:|---:|---:|
+| `Gen200`  |   69.3 ± 3.7 |  5.1 ± 0.5 |  4.6 ± 0.6 | **15.1x** |
+| `Gen800`  |  310.0 ± 8.8 | 18.6 ± 1.7 | 15.8 ± 1.3 | **19.6x** |
+| `Gen1600` | 694.0 ± 18.7 | 36.5 ± 3.7 | 32.4 ± 4.3 | **21.4x** |
+| `Gen3200` | 1550.0 ± 85.4 | 71.2 ± 6.8 | 60.8 ± 4.6 | **25.5x** |
+
+Phase 2 is also 10–15% faster than phase 1, which is the decode it no longer
+does. The headline is the cold/warm ratio, and it **grows** with module size.
+
+### 9.4 Real modules
+
+The 136 `test/Succeed` modules `ragda` currently certifies and writes an
+interface for. The six largest by image size:
+
+| module | image | cold | warm φ1 | warm φ2 | parse-only | φ2 saves |
+|---|---:|---:|---:|---:|---:|---:|
+| `Issue6097-1` | 37 623 | 26 380 | 11 028 | **9 268** | 8 528 | 15% |
+| `Issue4880` | 11 113 | 14 124 | 8 624 | **7 224** | 6 480 | 16% |
+| `TerminationArgumentSwapping` | 9 101 | 14 572 | 8 552 | **6 980** | 6 372 | 18% |
+| `Issue422` | 8 065 | 14 768 | 8 084 | **7 212** | 6 344 | 10% |
+| `Positivity` | 6 332 | 15 832 | 8 572 | **7 084** | 6 384 | 17% |
+| `Operators` | 4 805 | 13 736 | 8 616 | **7 276** | 6 028 | 15% |
+
+**The honest caveat**: the largest interface `ragda` can currently write for a
+real module is 37 KB, so in absolute terms phase 2 saves 1–2 MB here, not the
+13 MB it saves on `Gen3200`. The generated modules are not a cheat — they are
+where a real development already is, and `cubical-categorical-logic`'s `_build`
+holds 711 `.agdai` averaging 152 KB — but on *today's* certified corpus the win
+is a percentage, not a crisis averted.
+
+### 9.5 Cross-module warm loading is NOT reachable
+
+Stated plainly because the previous brief expected otherwise. `install_into`
+exists and is tested, and `agda_driver::interaction::imports::install`
+delegates to it — **and has no callers.** That is not the blocker.
+
+The blocker is the image. `encode_module` writes 13 section kinds: `HEADER`,
+`OPTIONS`, `STRINGS`, the nine `ARENA_*` tables, `ARENA_REGIONS`,
+`COMPILED_CLAUSES`, `DEFINITION_INDEX` and `DEFINITION_BLOB`. Seven section
+kinds are *defined* in `section.rs` and never written by anything:
+
+| section | what an importing module needs it for |
+|---|---|
+| `SCOPE` | resolving `M.foo` at all — without it the scope checker cannot see the module's exports |
+| `SIG_SECTIONS` | `moduleParamsToApply`; module telescopes |
+| `INSTANCES` | instance resolution silently missing candidates |
+| `REWRITE_RULES` | reduction behaviour |
+| `BUILTINS` | `{-# BUILTIN #-}` bindings |
+| `DISPLAY_FORMS` | error rendering |
+| `PATTERN_SYNS` | pattern synonyms |
+
+Until `SCOPE` is written there is nothing to warm-load *from*, whatever the
+signature side can install. The missing `INSTANCES` and `REWRITE_RULES` are the
+soundness-relevant pair: a module that imported warm would resolve instances
+and reduce differently from one that imported cold, and "differently" is not a
+property a cache may have.
+
+### 9.6 What is NOT in this document
+
+* **No reference-`agda` column.** A concurrent session held an
+  `agda --build-library -j1 +RTS -M16G` for the whole window, and the standing
+  rule is one reference-`agda` run at a time on this box. The four-way table
+  against Agda's own `.agdai` is therefore **not taken**. It is not estimated
+  either: an unmeasured column is better absent than guessed.
+* **Load average 7.0–8.5**, never quiet. Peak RSS is a high-water mark and is
+  not meaningfully affected; the wall clocks in §9.3 carry stddevs precisely so
+  the contention is visible, and the *ratios* are far more robust than the
+  absolutes.
+* **A methodology trap, recorded because it cost a measurement.** The option
+  fingerprint includes `binary_identity` — the binary's path, size and mtime —
+  so an interface written by `target/release/ragda` is `OptionsChanged` to a
+  copy of the binary at any other path, and that copy's "warm" run **silently
+  re-checks the module cold**. The first φ1-vs-φ2 table taken here read
+  `warm φ1 ≈ cold` at every size for exactly this reason. Every binary must
+  populate the cache it then reads. Note what makes this trap expensive: the
+  artefact's signature — "a warm load costs what a cold check costs" — is
+  indistinguishable from the finding that motivated this whole work item.
+
+---
