@@ -45,15 +45,20 @@
 //! `record` (signatures, definitions, constructors, fields, the
 //! `R.constructor` pseudo-name), `postulate`, `primitive`, type signatures,
 //! function clauses with `with`, `rewrite`, copatterns, `where` blocks, dot
-//! patterns, pattern synonyms, `variable`, pattern lambdas, `let`, mixfix
-//! operator parsing, and the `Set₁` suffix rule.
+//! patterns, pattern synonyms, `variable`, pattern lambdas, mixfix operator
+//! parsing, and the `Set₁` suffix rule.  Also **`do` notation** (desugared by
+//! [`crate::translation::do_notation`], which this calls) and **`let`** in all
+//! four shapes the nicifier produces for it: a signature with a definition, a
+//! definition alone, a pattern binding, and a function with arguments and no
+//! signature.
 //!
 //! Not handled, each of them an `Unsupported` at its call site:
 //!
 //! * **`unquoteDecl` / `unquoteDef` / `unquoteData`**, **`record where`**,
-//!   **idiom brackets**, **`do` notation**, **operator sections**, the
-//!   binding arguments of a `syntax` declaration, `..A`, and `let` bindings
-//!   that are not a single clause.
+//!   **idiom brackets**, **operator sections**, the binding arguments of a
+//!   `syntax` declaration, `..A`, a *qualified* `do` block (`M.do`, which
+//!   needs an `A.Qualified` this port has no constructor for), and a `let`
+//!   binding with several clauses or with `with`/`rewrite`.
 //! * **Literal overloading** (`fromNat`/`fromNeg`/`fromString`) is not
 //!   applied: it needs the builtin table.  A literal becomes `A.Lit`, which
 //!   is what Agda produces when the builtins are not bound.
@@ -5104,14 +5109,6 @@ fn mask_interaction_points(e: c::Expr) -> c::Expr {
 /// The range of a nice declaration, for the `Unsupported` messages.
 fn nice_range(d: &ND) -> Range {
     d.range()
-}
-
-/// Is this left-hand side just `x` (no patterns, no `with`)?  Only such a
-/// clause can be a `let` binding.
-fn is_plain_name_lhs(lhs: &c::LHS) -> bool {
-    lhs.rewrite_eqn.is_empty()
-        && lhs.with_expr.is_empty()
-        && matches!(&lhs.original_pattern, c::Pattern::IdentP(_, q) if matches!(**q, CQName::QName(_)))
 }
 
 /// `tel M es` of a `C.SectionApp`: the module and the arguments it is applied
