@@ -396,6 +396,15 @@ pub fn check_fun_def(
 /// * `checkIApplyConfluence_` is not ported at all; `mutualChecks` does not
 ///   run it either, and its absence loses a *rejection* under cubical
 ///   `--confluence`, which is off by default.
+/// * **`FunctionData::ext_lam` stays `None`**, so `Just (ExtLamInfo lamMod
+///   False empty)` is dropped.  Checked, not assumed: upstream's `funExtLam`
+///   is read by `Conversion/Errors.hs` (message wording), `Quote.hs`
+///   (reflection), `Substitute.hs`'s `System` transport and
+///   `Signature.hs`'s `extLamModule`.  **None of them is a coverage or a
+///   termination gate**, and none of the four is ported, so writing the field
+///   would be a producer with no consumer.  `Rules/Def.hs:457`'s
+///   `extLamSys = sys` is the cubical `System`, which `check_fun_def_s`
+///   cannot build either (`_lhsPartialSplit` is not ported).
 /// * `envAbstractMode` is deliberately **not** set.  Upstream wraps the body
 ///   in `inConcreteMode`/`inAbstractMode` from `A.defAbstract di`; this port
 ///   leaves `abstract_mode` at its default (`AbstractMode`, i.e. do *not*
@@ -408,8 +417,9 @@ pub fn check_extended_lambda(
     l: &a::expr::ExtendedLam,
     t: Type,
 ) -> TCM<TermId> {
-    // `when (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased`,
-    // and the `setModeUnlessInHardCompileTimeMode` after it.  See above.
+    // `when (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased`.
+    // The erased half of `setModeUnlessInHardCompileTimeMode` goes with it; the
+    // `NotErased` half is [`set_run_time_mode`], below.  See above.
     if common::is_erased(&l.erased) {
         return Err(TCErr::NotImplemented(
             "erased pattern-matching lambda (Rules/Term.hs checkExtendedLambda: \
@@ -417,6 +427,79 @@ pub fn check_extended_lambda(
         ));
     }
 
+    // `setModeUnlessInHardCompileTimeMode erased do …` for a `NotErased`
+    // lambda: everything below runs in **run-time mode**.
+    set_run_time_mode(tc, |tc| check_extended_lambda_(tc, l, t))
+}
+
+/// `setRunTimeModeUnlessInHardCompileTimeMode` (`Monad/Signature.hs:123`), the
+/// `NotErased` half of `setModeUnlessInHardCompileTimeMode`.
+///
+/// ```haskell
+/// setRunTimeModeUnlessInHardCompileTimeMode c =
+///   ifM (viewTC eHardCompileTimeMode) c $
+///   localTC (over eQuantityZeroHardCompile $ mapQuantity (`addQuantity` topQuantity)) c
+/// ```
+///
+/// Hard compile-time mode does not exist in this port and nothing sets it, so
+/// the `ifM` is constantly `False` and `eQuantityZeroHardCompile` is just
+/// `eQuantity`.  What is left is `q := q `addQuantity` ω`, and `ω` is
+/// absorptive, so this **sets the judgement's quantity to ω**.
+///
+/// # Why this is load-bearing and not bookkeeping
+///
+/// `workOnTypes` is `applyQuantityToJudgement zeroQuantity`: while a *type* is
+/// being checked the ambient quantity is `0`, which is what makes `id0 : (@0 A
+/// : Set) → A → A` legal.  A pattern-matching lambda inside a type — a data
+/// index, say — would then be stamped `@0` by
+/// [`check_extended_lambda_`]'s `currentModality`, and
+/// `rules::data::usable_at_modality`, which runs over the finished constructor
+/// type at quantity `ω`, rejects an `@0` name there with
+/// `[UnusableAtModality]`.  Upstream does not hit that because it re-enters
+/// run-time mode first, and this is that step.
+///
+/// Measured, not reasoned: without it,
+/// `~/agda/test/Succeed/PatternMatchingLambda.agda`'s
+///
+/// ```agda
+/// data indexed-by-xor : (Bool → Bool → Bool) → Set where
+///   c : (b : Bool) → indexed-by-xor λ { true true → false ; … }
+/// ```
+///
+/// is `[UnusableAtModality]`, exit 42, where `agda` 2.9.0 exits 0.
+///
+/// # Deviation from the Haskell original
+///
+/// This belongs in `rules/modality.rs` beside
+/// [`apply_quantity_to_judgement`](crate::rules::modality::apply_quantity_to_judgement),
+/// which it is a sibling of.  It is here because
+/// [`check_extended_lambda`] is its only caller and `rules/modality.rs` is
+/// outside this change's blast radius.  **Move it the moment a second caller
+/// appears** — `checkAxiom`, `checkLambda` and `checkLetBindings` all have a
+/// `setHardCompileTimeModeIfErased` that will want the pair.
+fn set_run_time_mode<R>(tc: &mut Tc<'_>, k: impl FnOnce(&mut Tc<'_>) -> R) -> R {
+    if !tc.st.policy().modalities {
+        return k(tc);
+    }
+    tc.scoped(
+        |e| {
+            let cold = std::rc::Rc::make_mut(&mut e.cold);
+            cold.modality.quantity = common::add_quantity(
+                cold.modality.quantity.clone(),
+                common::top_quantity(),
+            );
+        },
+        k,
+    )
+}
+
+/// The body of [`check_extended_lambda`], i.e. everything inside upstream's
+/// `setModeUnlessInHardCompileTimeMode`.
+fn check_extended_lambda_(
+    tc: &mut Tc<'_>,
+    l: &a::expr::ExtendedLam,
+    t: Type,
+) -> TCM<TermId> {
     // `t <- instantiateFull t`, then
     // `ifBlocked t (\ m t' -> postponeTypeCheckingProblem_ $ CheckExpr cmp e t')`.
     let t = crate::generalize::instantiate_full_ty(tc, t)?;
