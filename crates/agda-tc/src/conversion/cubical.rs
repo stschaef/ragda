@@ -456,20 +456,37 @@ pub fn compare_term_on_face(
     let faces = decompose_interval(tc, phi)?;
     for (face, leftover) in faces {
         if !leftover.is_empty() {
-            // Some conjunct is still stuck on a neutral; postpone the whole
-            // thing, exactly as upstream's `postponed` branch does.
+            // Some conjunct is still stuck on a neutral.  Upstream's
+            // `ifBlockeds ts (kb ms) unblocked` asks whether the *conjunction*
+            // of the leftovers is blocked, and the two answers are different
+            // things:
             let mut b = Blocker::never();
             for t in &leftover {
                 b = b.either(crate::meta_vars::unblock_on_any_meta_in(tc, *t)?);
             }
-            if b.is_never() {
-                // Nothing will ever unblock it: the face is a genuine
-                // hypothesis we cannot discharge, so accept it rather than
-                // park an unsolvable constraint.  (Upstream would have
-                // substituted a context; see `inplace_s`.)
-                continue;
+            if !b.is_never() {
+                // Blocked on a meta: postpone, which is `kb ms` — upstream's
+                // `postponed`, i.e. `addConstraint blocker (ValueCmpOnFace …)`.
+                return crate::constraints::add_value_cmp_on_face(tc, b, cmp, phi, ty, u, v);
             }
-            return crate::constraints::add_value_cmp_on_face(tc, b, cmp, phi, ty, u, v);
+            // Not blocked, merely neutral.  Upstream takes the `unblocked`
+            // branch, which **ignores the leftovers and compares anyway**,
+            // under the substitution the variable half of the conjunct gives
+            // (`substContextN cxt xs`, with `xs` from `ms` alone).  So this
+            // falls through to the comparison below rather than skipping it.
+            //
+            // # This used to be a `continue`, and the comment said it was safe
+            //
+            // "Nothing will ever unblock it: the face is a genuine hypothesis
+            // we cannot discharge, so accept it rather than park an unsolvable
+            // constraint."  That skipped the comparison outright, which is
+            // **strictly more accepting than upstream** on every face whose
+            // conjunct mentions a neutral interval expression — a wrong
+            // accept, not a missing feature, and on the one comparison
+            // (`rules::def::system`'s overlap-agreement check) where a wrong
+            // accept makes a definition inconsistent rather than mistyped.
+            // Comparing under the partial face map is what upstream does and
+            // is never *less* sound than not comparing at all.
         }
         let Some(rho) = face_subst(tc, &face) else {
             // An inconsistent face (`i = i0 ∧ i = i1`): vacuously true.
