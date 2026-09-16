@@ -780,6 +780,7 @@ fn fatal_warnings(_inv: &Invocation, _parse: &[ParseWarn], c: &NoChecked) -> Opt
 /// two cover disjoint ground and neither implies the other; see `certifiable`
 /// for the sweep that measured what happens with only the first.
 #[cfg(all(feature = "scope", feature = "typecheck"))]
+#[allow(clippy::too_many_arguments)]
 fn typecheck(
     inv: &Invocation,
     file: &str,

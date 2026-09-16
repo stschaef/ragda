@@ -594,6 +594,11 @@ pub fn load(
 /// A failure is never fatal and never changes the verdict. The module checked;
 /// the cache is an optimisation, and a full disk or a read-only tree is not a
 /// type error. It is returned so `-v1` can say so.
+///
+/// Nine parameters, and they stay nine: every one is a *fact recorded in the
+/// image*, and `driver::Writing`'s doc says why none of them may be defaulted.
+/// Bundling them into a struct here would only move the list.
+#[allow(clippy::too_many_arguments)]
 pub fn write(
     inv: &Invocation,
     input: &Path,
