@@ -4480,9 +4480,40 @@ impl<S: TokenSource> Parser<S> {
     }
 
     /// `tokensParser`: parse the token stream.  Used by the TeX compiler.
+    ///
+    /// # This is not "drain the lexer", and the difference is observable
+    ///
+    /// Upstream's `Tokens`/`TokensR` is a grammar rule over the `Token`
+    /// nonterminal (`Parser.y:263`), which is an **explicit alphabet**: it
+    /// lists every terminal it accepts.  Exactly one token the lexer can
+    /// produce is missing from that list — `SymEndComment`, the misplaced
+    /// end-comment `-}` (`Lexer.x:124-125`) — so `tokensParser` *fails* on a
+    /// `-}` that is not closing a comment, where a plain drain loop would
+    /// accept it.
+    ///
+    /// Every other lexer output is in the alphabet: `tex` and `comment` are
+    /// listed, `TokMarkup` is never lexed (the literate interleaver inserts it
+    /// *after* this parser has run) and `TokDummy` is never lexed at all —
+    /// `Parser.y:244` says so in a comment of its own.
+    ///
+    /// The divergence is visible through `Cmd_tokenHighlighting`, which is the
+    /// one caller whose result a user sees: `generateTokenInfo` catches the
+    /// failure into `Nothing` and prints nothing, so `agda` 2.9.0 emits *no*
+    /// highlighting for a file containing a stray `-}` — measured, and the
+    /// reason `test/interaction/Token-highlighting-with-parse-error`'s golden
+    /// is an empty file.  Draining the lexer instead highlighted the `-}` as
+    /// an ordinary symbol, which is highlighting for a file that upstream
+    /// refuses to lex.  `scripts/token-highlighting-oracle.sh`'s `RejStray*`
+    /// rows hold this against the reference binary.
     pub fn tokens_parser(&mut self) -> ParseResult<Vec<Token>> {
         let mut out = Vec::new();
         loop {
+            // Peeked rather than advanced so that the error's position is the
+            // offending token's, as Happy's is: `happyError` fires on the
+            // lookahead it could not shift.
+            if Self::is_sym(self.peek()?, Sym::SymEndComment) {
+                return self.fail_unexpected();
+            }
             let t = self.advance()?;
             if matches!(t, Token::TokEOF(_)) {
                 return Ok(out);

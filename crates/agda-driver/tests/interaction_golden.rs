@@ -266,21 +266,28 @@ fn the_fully_implemented_scripts_match_their_golden_output() {
     let Some(dir) = corpus() else { return };
     // The scripts whose every command this port implements.  The list is
     // short on purpose: see `interaction_top`'s module docs for why.
-    // Two of the four token-highlighting scripts are deliberately absent:
     //
-    // * `Token-highlighting-literate` — its subject is a `.lagda` file, and
-    //   the literate preprocessor (`parseLiterateWithComments` plus
-    //   `interleaveRanges`) is not ported.  The port produces *no*
-    //   highlighting for it rather than highlighting of the wrong ranges.
+    // All four token-highlighting scripts are here now.  Two of them used to
+    // be excluded and both notes have expired:
+    //
+    // * `Token-highlighting-literate` — the literate preprocessor
+    //   (`parseLiterateWithComments` plus `interleaveRanges`) is ported.
     // * `Token-highlighting-with-parse-error` — its subject is the single
     //   line `#-}`.  Upstream's `tokensParser` is a grammar rule over an
     //   explicit token alphabet that does not include `SymEndComment`, so it
     //   fails and upstream emits nothing (the golden file is empty).  This
-    //   port's `agda_syntax::parser::grammar::tokens_parser` is a plain
-    //   "drain the lexer" loop with no such alphabet, so it succeeds and this
-    //   layer dutifully highlights the token.  That divergence belongs to the
-    //   parser, not to the interaction layer.
-    let covered = ["Issue1244b", "Token-highlighting"];
+    //   port's `tokens_parser` was a plain "drain the lexer" loop with no
+    //   such alphabet, so it succeeded and this layer dutifully highlighted a
+    //   file upstream refuses to lex.  The note here used to blame the
+    //   *lexer*; it was wrong — the lexer matches `Lexer.x`'s `@ident "-}"`
+    //   rule and produces `SymEndComment` faithfully.  The alphabet is now in
+    //   `tokens_parser`, which is where upstream keeps it.
+    let covered = [
+        "Issue1244b",
+        "Token-highlighting",
+        "Token-highlighting-literate",
+        "Token-highlighting-with-parse-error",
+    ];
     for name in covered {
         let script = dir.join(format!("{name}.in"));
         let golden = dir.join(format!("{name}.out"));
