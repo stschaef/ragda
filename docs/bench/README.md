@@ -159,3 +159,64 @@ Related trap already known: `Issue2159.flags` is `+RTS -M10M -A1M -RTS`, a
 10 MB heap cap — the test exists to prove `agda` checks it *within* 10 MB.
 `scripts/score.sh` applies `.flags`; this bench harness does **not**. So these
 runs are not the configuration the scorecard uses either.
+
+---
+
+# RESOLUTION: the comparison hinges on builtin-interface reuse, and ragda has no exemption
+
+The two contradictory measurements above are both real and now explained.
+
+**`agda`'s `--ignore-interfaces` exempts builtin and primitive modules** — it
+re-checks everything *except* them, reusing their cached `.agdai`. `mikan`
+inherits this. **ragda has no such exemption**: under `--ignore-interfaces` it
+re-typechecks the whole prim library on every invocation.
+
+Measured directly on `Issue2159`:
+
+```
+  ragda --ignore-interfaces (re-checks prim)   0.37 s   92.8 MB
+  ragda warm (reuses interfaces)               0.00 s    7.2 MB
+```
+
+So ~370 ms and ~85 MB of every ragda run in this harness is prim re-checking
+that `agda` and `mikan` skip.
+
+## The two configurations, both with `hyperfine`, all three in one invocation
+
+**A. Fresh directory — nobody has cached builtins, all three do the same work:**
+
+| | mean | vs ragda |
+|---|---|---|
+| **ragda** | **514.5 ms ± 6.0** | — |
+| `mikan` | 3.218 s ± 0.072 | 6.25× slower |
+| `agda` | 5.108 s ± 0.164 | 9.93× slower |
+
+**B. `test/Succeed` — `agda`/`mikan` reuse cached builtins, ragda cannot:**
+
+| | mean | vs ragda |
+|---|---|---|
+| ragda | 344.0 ms | — |
+| `agda` | 370.1 ms | 1.08× slower |
+| **`mikan`** | **105.3 ms** | **3.27× FASTER** |
+
+Both are honest; they measure different things. **B is the configuration the
+scorecard uses**, and in it ragda is penalised for work the others skip.
+
+## What this means
+
+- The earlier conclusion "`mikan` is 2.7–3.3× faster than ragda on real work"
+  is an **artifact of configuration B**, not a throughput result. Retracted.
+- On equal terms (A), ragda is **6.25× faster than `mikan` and 9.93× faster
+  than `agda`** on an evaluator stress test.
+- **This is a missing feature, not just a benchmarking detail.** `agda`'s
+  documented `--ignore-interfaces` semantics exempt builtin/primitive modules;
+  ragda's does not match. Implementing the exemption is a parity fix *and*
+  removes ~370 ms + ~85 MB from **every one of the 4375 cases**
+  `scripts/score.sh` runs.
+
+## Standing rule
+
+State the configuration with every number. A ragda-vs-`agda` figure that does
+not say whether builtins were re-checked is not a measurement. Prefer
+`hyperfine` with all three commands in one invocation, and say which of A or B
+it is.
