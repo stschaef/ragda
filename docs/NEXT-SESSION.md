@@ -15,8 +15,8 @@ scripts/score.sh                               # THE metric — see below
 ## RESUME HERE — state at 2026-09-12, tip `0bc3219`
 
 ```
-  Agda  scope   977 / 4375   (22.3%)
-  Mikan-scoped  961 / 4017   (23.9%)  -- DERIVED, see below
+  Agda  scope  1038 / 4375   (23.7%)
+  Mikan-scoped 1022 / 4017   (25.4%)  -- DERIVED, see below
   workspace tests            2708 passing, 0 failing
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
@@ -96,7 +96,7 @@ caused repeated wrong claims today.
 
 ## ragda type-checks Agda programs
 
-As of 2026-09-15, `Succeed` is **230 / 2002**. The binary, end to end, on
+As of 2026-09-16, `Succeed` is **272 / 2002**. The binary, end to end, on
 Agda's own test suite. That row was structurally zero for the whole project
 and the two reasons are both genuinely resolved, not worked around:
 
@@ -109,12 +109,12 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed        232 / 2002   (160 have a .warn golden; 7 matched it)
-  Fail           732 / 1850   (822 rejected, 90 with the wrong error)
+  Succeed        272 / 2002   (160 have a .warn golden; 7 matched it)
+  Fail           753 / 1850   (846 rejected, 93 with the wrong error)
   interaction     13 /  523   (517 attempted, 6 not)
-  TOTAL          977 / 4375   (22.3%)
+  TOTAL         1038 / 4375   (23.7%)
 
-  Mikan-scoped   961 / 4017   (23.9%)  -- DERIVED, not measured  -- see "Scoped to Mikan" below
+  Mikan-scoped  1022 / 4017   (25.4%)  -- DERIVED, not measured  -- see "Scoped to Mikan" below
 ```
 
 **Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
