@@ -1,0 +1,8 @@
+-- (C) Twin of AccWhichFace2 with the two bodies swapped and nothing else.
+-- `f i1 i0 1=1` is now `Empty`, so `w = unit` must be refused.
+f : (i j : I) -> Partial ((i ∧ ~ j) ∨ (~ i ∧ j)) Set
+f i j (i = i1) (j = i0) = Empty
+f i j (i = i0) (j = i1) = Unit
+
+w : f i1 i0 1=1
+w = unit

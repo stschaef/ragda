@@ -972,6 +972,20 @@ fn other_type_error(st: &TCState, k: &agda_tc::monad::base::TypeError) -> String
              golden's tag)",
             stuck_shapes(st, cs),
         ),
+        // `__IMPOSSIBLE__` carries the source location that raised it — that
+        // is the whole point of `#[track_caller]` on
+        // `monad::base::impossible` — and "Impossible" alone answers no
+        // question at all, which is the defect this function's own note
+        // complains of for the other constructors.  Upstream prints the same
+        // thing ("Location of the error: src/full/…").  It is spelled here
+        // rather than in [`constructor_head`] so that it cannot reach
+        // [`type_error_name`]'s lookup against [`NAMES`].
+        agda_tc::monad::base::TypeError::Impossible(loc) => format!(
+            "reported Impossible at {}:{}, which is this port's \
+             `__IMPOSSIBLE__`: a case its author argued was unreachable",
+            loc.file(),
+            loc.line(),
+        ),
         k => format!(
             "reported {}, but it is not a verdict this build will stand behind \
              (the constructor is not in agda-cli's vetted table, so printing \
@@ -1375,6 +1389,23 @@ const NAMES: &[&str] = &[
     // are behind the `--experimental-irrelevance` option gate, so
     // `IrrelevantRecordMatching` is the one this unblocks today.
     "SplitOnIrrelevant",
+    // The cubical `Partial` left-hand side (`rules/lhs/partial.rs` and
+    // `rules/def/system.rs`).  One `test/Fail` golden names each, and the
+    // first three are **measured** to reach exit 42 with the golden's tag:
+    // `Issue4768` (SplitOnPartial), `FaceConstraintUnsatisfiable` and
+    // `FaceConstraintDisjunction`, all three of which were exit 86
+    // `GenericError` before the constructors existed.
+    //
+    // `ExpectedIntervalLiteral` and `PatternInSystem` are vetted alongside
+    // them and are **not** reachable today: their goldens stop earlier, on a
+    // path-typed target and on `NotInScope` for a higher-inductive
+    // constructor respectively.  They are here because their raise sites are
+    // upstream's own, so the tag they would print is upstream's own too.
+    "SplitOnPartial",
+    "FaceConstraintUnsatisfiable",
+    "FaceConstraintDisjunction",
+    "ExpectedIntervalLiteral",
+    "PatternInSystem",
     // `Irrelevance.hs:95`'s `checkIrrelevanceAllowed`, ported in
     // `rules/modality.rs` and called at five of upstream's six sites (the
     // sixth is the `LetPatBind` arm, which is `NotImplemented` here).  Ten

@@ -1,0 +1,8 @@
+-- (B) Agreement on overlaps, pattern-lambda form, positive half.  This is the
+-- `sys2` example from the cubical library: the faces (i = i1) and
+-- (i = i1) ∧ (j = i1) intersect, and both branches give `Set`, so they agree
+-- on the intersection.
+sys2 : (i j : I) -> Partial (i ∨ (i ∧ j)) Set₁
+sys2 i j = λ { (i = i1)          -> Set
+             ; (i = i1) (j = i1) -> Set
+             }

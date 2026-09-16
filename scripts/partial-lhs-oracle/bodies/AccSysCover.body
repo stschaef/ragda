@@ -1,0 +1,5 @@
+-- (A) Coverage, positive half.  φ = i ∨ ~ i, and the two clause faces
+-- (i = i0), (i = i1) disjoin to exactly φ, so the system covers it.
+sys : (i : I) -> Partial (i ∨ ~ i) Set
+sys i (i = i0) = Unit
+sys i (i = i1) = Unit

@@ -1,0 +1,4 @@
+-- A single clause carrying contradictory face constraints: (i = i0) and
+-- (i = i1) cannot both hold.  Upstream raises FaceConstraintUnsatisfiable.
+g : (i : I) -> Partial (i ∨ ~ i) Set
+g i (i = i0) (i = i1) = Unit

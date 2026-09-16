@@ -1,0 +1,6 @@
+-- (B) Agreement on overlaps, top-level-clause form, positive half.  Same
+-- system as AccOverlapLam, written as face-constraint clauses instead of a
+-- pattern-matching lambda.
+sys2 : (i j : I) -> Partial (i ∨ (i ∧ j)) Set₁
+sys2 i j (i = i1)          = Set
+sys2 i j (i = i1) (j = i1) = Set
