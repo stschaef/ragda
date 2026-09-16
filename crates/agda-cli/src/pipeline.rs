@@ -538,7 +538,7 @@ pub fn run(inv: &Invocation) -> Outcome {
     if let Some(o) = gate(inv, Stage::TypeCheck) {
         return o;
     }
-    let out = typecheck(
+    let (out, tc_warnings) = typecheck(
         inv,
         file,
         &module,
@@ -554,17 +554,39 @@ pub fn run(inv: &Invocation) -> Outcome {
     // `test/Succeed/*.warn` goldens are that stdout; see
     // [`crate::warnings::on_success`], which is also where the reason this
     // cannot turn a pass into a failure is written down.
-    benign_warnings(&parse_warnings, &checked, out)
+    benign_warnings(&parse_warnings, &checked, &tc_warnings, out)
 }
+
+/// The type checker's own warnings, once they have left the `TCState` that
+/// recorded them.
+///
+/// A `Vec` of [`crate::warnings::Named`] where there is a front end to have
+/// warnings, and a `Vec` of an uninhabited type where there is not — the
+/// `warnings` module is itself `#![cfg(feature = "scope")]`, so its types
+/// cannot be named in that build, and the one call site is shared.
+#[cfg(feature = "scope")]
+type TcWarnings = Vec<crate::warnings::Named>;
+#[cfg(not(feature = "scope"))]
+type TcWarnings = Vec<std::convert::Infallible>;
 
 /// [`crate::warnings::on_success`], with the [`Checked`] unwrapped.
 #[cfg(feature = "scope")]
-fn benign_warnings(parse: &[ParseWarn], c: &Checked, out: Outcome) -> Outcome {
-    crate::warnings::on_success(parse, &c.warnings, out)
+fn benign_warnings(
+    parse: &[ParseWarn],
+    c: &Checked,
+    tc: &[crate::warnings::Named],
+    out: Outcome,
+) -> Outcome {
+    crate::warnings::on_success(parse, &c.warnings, tc, out)
 }
 
 #[cfg(not(feature = "scope"))]
-fn benign_warnings(_parse: &[ParseWarn], c: &NoChecked, _out: Outcome) -> Outcome {
+fn benign_warnings(
+    _parse: &[ParseWarn],
+    c: &NoChecked,
+    _tc: &[std::convert::Infallible],
+    _out: Outcome,
+) -> Outcome {
     match *c {}
 }
 
@@ -828,7 +850,7 @@ fn typecheck(
     input: &std::path::Path,
     source: &str,
     parse_warnings: &[ParseWarn],
-) -> Outcome {
+) -> (Outcome, TcWarnings) {
     use crate::typecheck::Verdict;
     let (verdict, cone_state) =
         crate::typecheck::check_cone_keeping_state(
@@ -837,7 +859,21 @@ fn typecheck(
             &c.interaction_points,
             opts,
         );
-    match verdict {
+    // `reportWarningsForModule`'s input: the warnings *this* module raised,
+    // never the cone's.  Taken here, before `verdict` is consumed, because
+    // this is the one scope that holds the `TCState` that recorded them.
+    //
+    // Taken on **every** arm and used on one.  A rejected or unsupported run
+    // prints its error and nothing else, exactly as `agda` does when
+    // `typeError` wins; the vector is dropped. Computing it unconditionally
+    // keeps the success arm from being the only place the slice boundary is
+    // right.
+    let tc_warnings: TcWarnings = cone_state
+        .own_warnings()
+        .iter()
+        .map(|w| crate::warnings::named_tc(&cone_state.state.side, w))
+        .collect();
+    let out = match verdict {
         Verdict::Error {
             name,
             message,
@@ -883,15 +919,24 @@ fn typecheck(
                 // has been written.
                 //
                 // Computed by the same function that renders it for the
-                // terminal, over the same two lists, applied to the same empty
-                // stdout this arm is about to return -- so what goes in the
-                // image is byte-for-byte what `run` is about to print, and the
-                // warm path can hand it back verbatim.  Anything less exact
+                // terminal, over the same three lists, applied to the same
+                // empty stdout this arm is about to return -- so what goes in
+                // the image is byte-for-byte what `run` is about to print, and
+                // the warm path can hand it back verbatim.  Anything less exact
                 // than "the same function on the same inputs" would be a second
                 // renderer.
+                //
+                // `tc_warnings` is the third list, and it has to be in here as
+                // well as in `benign_warnings`: leaving it out would make a
+                // module that raised a type-checker warning print it cold and
+                // not warm, which is the exact discrepancy
+                // `tests/interface_files.rs`'s
+                // `a_module_with_warnings_says_the_same_thing_warm_as_cold`
+                // exists to catch and used to pass vacuously on.
                 let warnings = match crate::warnings::on_success(
                     parse_warnings,
                     &c.warnings,
+                    &tc_warnings,
                     Outcome::Ok {
                         stdout: String::new(),
                     },
@@ -918,7 +963,8 @@ fn typecheck(
             }
             Err(why) => Outcome::unsupported(Stage::TypeCheck, why),
         },
-    }
+    };
+    (out, tc_warnings)
 }
 
 /// `writeInterface`, with the certificate that licenses it.
@@ -1026,8 +1072,11 @@ fn typecheck(
     _input: &std::path::Path,
     _source: &str,
     _parse_warnings: &[ParseWarn],
-) -> Outcome {
-    Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING)
+) -> (Outcome, TcWarnings) {
+    (
+        Outcome::unsupported(Stage::TypeCheck, TYPECHECKER_MISSING),
+        Vec::new(),
+    )
 }
 
 #[cfg(not(feature = "scope"))]
@@ -1040,7 +1089,7 @@ fn typecheck(
     _input: &std::path::Path,
     _source: &str,
     _parse_warnings: &[ParseWarn],
-) -> Outcome {
+) -> (Outcome, TcWarnings) {
     match *c {}
 }
 

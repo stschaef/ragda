@@ -1271,11 +1271,60 @@ pub struct RewriteRule {
 /* TCState                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/// A type-checker warning.  Monotone within a declaration, cleared between
-/// them; see §2.3's "restored-then-reapplied" note.
+/// A type-checker warning.
+///
+/// Monotone for the whole run, and rolled back with the state: `UndoMark`
+/// records the warning count and [`TCState::rollback`] truncates to it, which
+/// is what keeps a discarded computation from leaving a claim behind.  §2.3's
+/// "restored-then-reapplied" is the deliberate exception,
+/// [`crate::monad::base::try_speculative_keeping_warnings`].
+///
+/// # A sentence that used to stand here and was false
+///
+/// "Monotone within a declaration, cleared between them."  Nothing cleared
+/// them: `TCState::clear_per_declaration` existed, said it was §1.8 item 7,
+/// and had **no caller** — the `grep` is a one-liner.  Upstream does not clear
+/// per declaration either; its sink is a module-wide `Set` that
+/// `reportWarningsForModule` drains once.  The method is gone rather than
+/// wired up, because calling it would now be a bug: `agda_cli`'s
+/// `warnings::on_success` prints this module's whole warning list at the end
+/// of the module, and a per-declaration clear would delete every warning but
+/// the last declaration's.
+///
+/// # Why there is a `name`
+///
+/// Upstream's `TCWarning` wraps a `Warning`, and `warningName` maps that to
+/// the `-W` spelling (`Agda.TypeChecking.Monad.Base:5456`).  The name is not
+/// decoration: it is what `warning'_`
+/// (`Agda/TypeChecking/Warnings.hs:112-118`) prints in the header, what
+/// `errorWarnings` membership is decided on, and what `-WnoX` switches off.
+/// A warning with only a range and a message cannot be printed at all — which
+/// is exactly why this sink had no reader that reached stdout until the name
+/// was added: `crates/agda-cli/src/warnings.rs` is keyed on the name
+/// throughout, and there was nothing to key on.
+///
+/// It is a `&'static str` rather than a `WarningName` for the same reason
+/// `ScopeWarning` carries one: `agda-tc` does not depend on
+/// `agda_driver::interaction::options::warnings`, and the reporting boundary
+/// resolves the spelling with `WarningName::from_str`.  A name that resolves
+/// to nothing is reported by `crate::warnings::unclassified` rather than
+/// silently dropped.
+///
+/// # What is *not* here, and must not be faked
+///
+/// Upstream's rendered warning is three documents: the header, `prettyWarning
+/// w`, and `prettyTCM c` where `c` is `envCall` — the `when checking that the
+/// clause … has type …` trailer.  This port has no `Pretty` for
+/// [`crate::monad::base::Call`], so [`TCWarning::message`] is the middle
+/// document only.  See `crate::warnings`' note in `agda-cli`: printing an
+/// *outer* frame where the reader expects the inner one is how a user is sent
+/// to debug the wrong line, so nothing is printed at all.
 #[derive(Clone, Debug)]
 pub struct TCWarning {
+    /// `warningName`: upstream's `-W` spelling for this warning.
+    pub name: &'static str,
     pub range: RangeId,
+    /// `prettyWarning w`.  **Not** the call trailer; see the type's note.
     pub message: Box<str>,
 }
 
@@ -1919,11 +1968,6 @@ impl TCState {
     }
     pub fn warnings(&self) -> &[TCWarning] {
         &self.warnings
-    }
-    /// §1.8 item 7: the name-printing tables and the warning list are cleared
-    /// per top-level declaration rather than growing monotonically.
-    pub fn clear_per_declaration(&mut self) {
-        self.warnings.clear();
     }
 
     /* -- fresh names ----------------------------------------------------- */
@@ -3382,16 +3426,56 @@ mod tests {
         );
     }
 
+    fn note(m: &'static str) -> TCWarning {
+        TCWarning {
+            name: "TestFixture",
+            range: RangeId::NONE,
+            message: m.into(),
+        }
+    }
+
+    /// **A warning is a claim, so a discarded computation must not leave one.**
+    ///
+    /// This used to be asserted by a test that never rolled back — it took the
+    /// warnings since a mark and put them straight back, which passes whatever
+    /// [`TCState::rollback`] does.  The property that actually matters, now
+    /// that `agda-cli`'s `crate::warnings::on_success` prints this sink, is
+    /// the one below: a warning raised inside a branch that is rolled back is
+    /// **gone**.  `instance_arguments::filter_resetting_state` rolls back
+    /// around every candidate it rejects, so without this a rejected instance
+    /// candidate would print a warning about work the accepted one never did.
+    #[test]
+    fn a_rolled_back_branch_leaves_no_warning() {
+        let mut st = TCState::new();
+        st.warn(note("before"));
+        let mark = st.undo_mark();
+        st.warn(note("inside the branch"));
+        assert_eq!(st.warnings().len(), 2);
+        st.rollback(mark);
+        assert_eq!(
+            st.warnings().len(),
+            1,
+            "a warning from a rolled-back branch is a claim about work that was undone"
+        );
+        assert_eq!(&*st.warnings()[0].message, "before");
+    }
+
+    /// `localTCStateSavingWarnings`: the *opt-in* opposite of the above.
+    ///
+    /// The two must not be the same function — see
+    /// [`crate::monad::base::try_speculative_keeping_warnings`].  This pins the
+    /// difference from the state side: the same rollback that drops the
+    /// warning above keeps it when the caller detaches and reapplies.
     #[test]
     fn warnings_survive_a_rollback_when_asked_to() {
         let mut st = TCState::new();
+        let mark = st.undo_mark();
         let before = st.warning_count();
-        st.warn(TCWarning {
-            range: RangeId::NONE,
-            message: "noticed something".into(),
-        });
+        st.warn(note("noticed something"));
         let kept = st.take_warnings_since(before);
         assert_eq!(kept.len(), 1);
+        st.rollback(mark);
+        assert!(st.warnings().is_empty());
         st.reapply_warnings(kept);
         assert_eq!(st.warnings().len(), 1);
     }

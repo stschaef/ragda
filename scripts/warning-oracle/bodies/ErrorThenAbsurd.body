@@ -1,0 +1,22 @@
+-- The claim row: **a warning is not printed for a check that did not run.**
+--
+-- `bad` is a plain type error and comes *first*; the clause that would raise
+-- `AbsurdPatternRequiresAbsentRHS` comes after it.  Both engines reject the
+-- file at `bad`, so `h` is never checked and neither engine may name that
+-- warning.
+--
+-- It has to be the *type checker's* warning and not `EmptyWhere`: the scope
+-- checker walks the whole file before the type checker starts, so a scope
+-- warning at the end of a file with a type error at the top is raised, and
+-- `agda` prints it before the error.  Only a warning whose raise site sits
+-- behind the failing declaration tests the property.
+--
+-- A renderer that printed "the warnings this file would have" rather than the
+-- ones a pass actually took would name it here.  That is the failure mode this
+-- row exists for: a warning is a claim, and a claim about a check that did not
+-- happen is exactly what the certificate design refuses to state.
+bad : Unit
+bad = true
+
+h : Empty -> Unit
+h () = true

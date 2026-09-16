@@ -1,0 +1,5 @@
+-- `AbsurdRHS.body` with the one thing that warns removed: the right-hand side
+-- is omitted, which is what the warning asks for.  Same clause, same absurd
+-- pattern, same type.  Nothing is raised, so nothing may be printed.
+h : Empty -> Unit
+h ()

@@ -1,0 +1,23 @@
+-- The row that proves `ScopeWarning::inner()` is load-bearing and not tidiness.
+--
+-- `PragmaNoTerminationCheck` is a *benign* warning -- it is not in
+-- `errorWarnings` -- so the only thing that can turn it into a rejection is
+-- `niceDecls`' `partition unsafeDeclarationWarning` under `--safe`
+-- (`ConcreteToAbstract.hs:1638`), which `agda_cli::warnings::fatal` ports by
+-- matching the `ScopeWarning::Nicifier` payload.
+--
+-- The pragma is inside a `where` block **on purpose**.  That puts the
+-- nicifier's warning inside a `to_abstract_decl` bracket, so it is raised as a
+-- `ScopeWarning::InCall` closure rather than bare -- and a `match w { … }` that
+-- did not go through `inner()` would stop seeing a `Nicifier` at all, stop
+-- promoting it, and exit 0 where `agda` exits 42.  A wrong accept, produced by
+-- adding a field.
+--
+-- Twinned by the flags column: the same file is a rejection with `--safe` and
+-- an accepted, warned-about file without it.
+top : Unit
+top = inner
+  where
+  {-# NO_TERMINATION_CHECK #-}
+  inner : Unit
+  inner = unit

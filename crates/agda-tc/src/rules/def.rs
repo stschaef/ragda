@@ -1477,10 +1477,14 @@ fn check_rhs(
                 // reject.  The right-hand side is discarded unchecked, exactly
                 // as upstream discards it.
                 let range = tc.st.side.intern_range(e.expr.range());
+                // `prettyWarning AbsurdPatternRequiresAbsentRHS`
+                // (`Pretty/Warning.hs:228`), word for word — the `, () or {},`
+                // and the closing full stop are upstream's.
                 tc.st.warn(TCWarning {
+                    name: "AbsurdPatternRequiresAbsentRHS",
                     range,
-                    message: "The right-hand side must be omitted if there is an absurd pattern \
-                              in the left-hand side"
+                    message: "The right-hand side must be omitted if there is an absurd \
+                              pattern, () or {}, in the left-hand side."
                         .into(),
                 });
                 Ok(None)
