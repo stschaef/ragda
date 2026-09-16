@@ -81,7 +81,8 @@ use crate::positivity::graph::{Incompleteness, OccGraph};
 use crate::positivity::occurrence::{Node, Occurrence, Step};
 use crate::positivity::{decide_positivity, Positivity, PositivityPolicy};
 use crate::syntax_internal::{
-    DeBruijnPattern, Elim, QNameId, Telescope, Term, TermId, Tier,
+    Clause, DBPatVar, DeBruijnPattern, Elim, Pattern, PatternInfoId, QNameId, Telescope, Term,
+    TermId, Tier,
 };
 
 /// `maxBound :: Int` — the "formal arity" of anything that is not a function,
@@ -240,16 +241,23 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
 
     Ok(match the_def {
         Defn::Function(f) => {
+            // `cs <- mapM etaExpandClause =<< instantiateFull cs`
+            // (`preprocessMutuals`).  A clause the expansion cannot do exactly
+            // is left as written, and [`run_plans`] gives its un-matched
+            // argument positions the `Mixed` edge instead; see
+            // [`eta_expand_clause`].
             let clauses = f
                 .clauses
                 .iter()
                 .map(|c| {
-                    (
-                        c.named_pats.iter().map(|p| p.thing.thing.clone()).collect(),
-                        c.body,
-                    )
+                    eta_expand_clause(tc, c).unwrap_or_else(|| {
+                        (
+                            c.named_pats.iter().map(|p| p.thing.thing.clone()).collect(),
+                            c.body,
+                        )
+                    })
                 })
-                .collect();
+                .collect::<Vec<_>>();
             // `getDefArity`, the same number `rules::decl::set_arg_occurrences`
             // reads back the occurrences at, so that a position this analysis
             // never gave an edge to is a position that analysis reports.
@@ -377,6 +385,172 @@ fn plan_definition(tc: &mut Tc<'_>, q: QNameId) -> TCM<DefPlan> {
     })
 }
 
+/* -------------------------------------------------------------------------- */
+/* etaExpandClause                                                            */
+/* -------------------------------------------------------------------------- */
+
+/// How deep a pattern [`raise_pattern`] will rebuild before giving up.
+///
+/// A pattern nests as deep as the source writes it, so this is user-sized
+/// data and the recursion needs a bound.  Exceeding it is not a wrong answer:
+/// [`eta_expand_clause`] returns the clause unexpanded, and [`run_plans`] then
+/// gives every un-matched argument position the `Mixed` edge, which is the
+/// refusing direction.
+const MAX_PATTERN_DEPTH: u32 = 512;
+
+/// `etaExpandClause` (`TypeChecking/Functions.hs:40`), as much of it as the
+/// occurrence analysis reads: the patterns and the body.
+///
+/// ```haskell
+/// etaExpandClause (Clause rl rf ctel ps (Just body) (Just t) …) = do
+///   TelV tel0 t' <- addContext ctel $ telView $ unArg t
+///   let ltel = useNames (peekLambdas body) $ telToList tel0
+///       tel  = telFromList ltel
+///       n    = size tel
+///       ps'   = raise n ps ++! teleNamedArgs tel
+///       body' = raise n body `apply` teleArgs tel
+/// ```
+///
+/// `preprocessMutuals` runs this over every clause of every `Function` before
+/// it computes occurrences, and *not* running it is unsound: a clause says
+/// nothing about the arguments it did not match, so those read back `Unused`,
+/// and `Unused` is a pass.  Upstream's own comment names the case — "used
+/// instead of special treatment of lambdas (which was unsound: Issue #121)".
+///
+/// # What it returns, and the fallback
+///
+/// `Some((pats, body))` is the expanded clause; `None` means "not expanded",
+/// and [`run_plans`] then falls back to a `Mixed` edge per un-matched
+/// position.  `None` is returned whenever the expansion cannot be done
+/// *exactly* — no clause type, no `Pi` to expand at, a pattern deeper than
+/// [`MAX_PATTERN_DEPTH`], or a body whose head cannot be eliminated at all.
+/// The two paths are opposite in precision and the same in direction: the
+/// expansion is what upstream computes, the fallback is strictly worse than
+/// it, and neither can attribute *less* than upstream to an argument.
+///
+/// # Deviations
+///
+/// * Upstream's `telView` reduces; [`crate::telescope::tele_view`] does not.
+///   A clause type that only becomes a `Pi` after unfolding a definition is
+///   therefore expanded less far here, and the residue takes the `Mixed`
+///   fallback — fewer expansions, more rejection.
+/// * `useNames`/`peekLambdas` only choose *names* for the inserted binders.
+///   Nothing downstream of here reads a pattern variable's name (the argument
+///   environment is built from de Bruijn indices in
+///   `Analyser::occurrences_in_clause`), so the telescope's own names are
+///   used and the lambdas are not peeked at.
+fn eta_expand_clause(
+    tc: &mut Tc<'_>,
+    cl: &Clause,
+) -> Option<(Vec<DeBruijnPattern>, Option<TermId>)> {
+    let body = cl.body?;
+    let ty = cl.ty.as_ref()?.thing;
+    let (tel0, _) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+    let n = u32::try_from(tel0.entries.len()).ok()?;
+    if n == 0 {
+        return None;
+    }
+
+    // `raise n ps`: every pattern variable is now `n` binders further out,
+    // because the inserted ones sit *innermost*.
+    let mut pats: Vec<DeBruijnPattern> = Vec::with_capacity(cl.named_pats.len() + n as usize);
+    for p in cl.named_pats.iter() {
+        pats.push(raise_pattern(tc, n, &p.thing.thing, 0)?);
+    }
+
+    // `teleNamedArgs tel`: the inserted patterns, outermost first, so entry
+    // `j` of the telescope is the variable at index `n - j - 1`.  That is the
+    // same numbering `crate::telescope::tele_args` gives the elims below, and
+    // the two must agree or every inserted argument lands in the wrong column
+    // of the argument environment.
+    for (j, e) in tel0.entries.iter().enumerate() {
+        let index = n - u32::try_from(j).ok()? - 1;
+        pats.push(Pattern::VarP(
+            PatternInfoId(0),
+            DBPatVar {
+                name: e.name,
+                index,
+            },
+        ));
+    }
+
+    // `raise n body `apply` teleArgs tel`.
+    let raised = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, body);
+    // `apply_elims` beta-reduces a `Lam` head and *panics* on a head that
+    // cannot be eliminated at all (`Lit`, `Pi`, `Sort`, `Level`).  A
+    // well-typed clause whose type has `n` more `Pi`s cannot have such a body,
+    // but "cannot happen" is not a reason to be able to panic on user input,
+    // so the head is checked and an unexpandable one takes the fallback.
+    if matches!(
+        tc.st.terms.term(raised),
+        Term::Lit(_) | Term::Pi(..) | Term::Sort(_) | Term::Level(_)
+    ) {
+        return None;
+    }
+    let es = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel0);
+    let body = crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, raised, &es);
+
+    Some((pats, Some(body)))
+}
+
+/// `raise n` on a de Bruijn pattern: every bound variable moves out by `n`,
+/// and the terms a dot or path pattern carries are raised with it.
+///
+/// `None` past [`MAX_PATTERN_DEPTH`]; see it for why that is not a wrong
+/// answer.
+fn raise_pattern(
+    tc: &mut Tc<'_>,
+    n: u32,
+    p: &DeBruijnPattern,
+    depth: u32,
+) -> Option<DeBruijnPattern> {
+    if depth >= MAX_PATTERN_DEPTH {
+        return None;
+    }
+    Some(match p {
+        Pattern::VarP(i, v) => Pattern::VarP(
+            *i,
+            DBPatVar {
+                name: v.name,
+                index: v.index.checked_add(n)?,
+            },
+        ),
+        Pattern::DotP(i, t) => Pattern::DotP(
+            *i,
+            crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, *t),
+        ),
+        Pattern::LitP(i, l) => Pattern::LitP(*i, *l),
+        Pattern::ProjP(o, d) => Pattern::ProjP(*o, *d),
+        Pattern::IApplyP(i, x, y, v) => Pattern::IApplyP(
+            *i,
+            crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, *x),
+            crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, n, *y),
+            DBPatVar {
+                name: v.name,
+                index: v.index.checked_add(n)?,
+            },
+        ),
+        Pattern::ConP(c, ci, ps) => {
+            let mut out = Vec::with_capacity(ps.len());
+            for a in ps.iter() {
+                let mut a2 = a.clone();
+                a2.thing.thing = raise_pattern(tc, n, &a.thing.thing, depth + 1)?;
+                out.push(a2);
+            }
+            Pattern::ConP(*c, ci.clone(), out.into_boxed_slice())
+        }
+        Pattern::DefP(i, d, ps) => {
+            let mut out = Vec::with_capacity(ps.len());
+            for a in ps.iter() {
+                let mut a2 = a.clone();
+                a2.thing.thing = raise_pattern(tc, n, &a.thing.thing, depth + 1)?;
+                out.push(a2);
+            }
+            Pattern::DefP(*i, *d, out.into_boxed_slice())
+        }
+    })
+}
+
 /// Take a constructor's type apart into "the datatype's parameters", "the
 /// constructor's own arguments" and "the indices of the target".
 ///
@@ -393,7 +567,32 @@ fn plan_constructor(
         return Ok(Err(Incompleteness::MissingDefinition("constructor")));
     };
     let ty = def.ty.get();
-    let (tel, target) = crate::telescope::tele_view(&mut tc.st.terms, ty);
+    // ```haskell
+    // -- Andreas, 2020-02-15, issue #4447:
+    // -- Allow UnconfimedReductions here to make sure we get the constructor
+    // -- type in same way as it was obtained when the data type was checked.
+    // (TelV tel t, bnd) <- putAllowedReductions allReductions $
+    //                        telViewPathBoundary . defType =<< getConstInfo c
+    // ```
+    //
+    // `allReductions` is `AllowedReductions::ALL`, which carries
+    // `UNCONFIRMED` — the flag that permits unfolding a function whose
+    // termination has not been decided *yet*, which is every function in the
+    // constructor's own mutual block.  Without it `c : (x : A) → F x` with
+    // `F x = D (f x)` beside it keeps `F x` as its target and the head check
+    // below refuses the whole data type.
+    //
+    // `telViewPathBoundary` is not ported: the path-boundary half is what
+    // `plan_definition`'s `path_cons` arm already refuses outright, so the
+    // telescope half is all that is reachable here.  A reduction that raises
+    // falls back to the non-reducing view, whose target then fails the head
+    // check — a refusal, not a guess.
+    let (tel, target) = tc
+        .scoped(
+            |e| e.allowed_reductions = crate::monad::base::AllowedReductions::ALL,
+            |tc| crate::coverage::split::pi_view(tc, ty),
+        )
+        .unwrap_or_else(|_| crate::telescope::tele_view(&mut tc.st.terms, ty));
     if (n_pars as usize) > tel.entries.len() {
         return Ok(Err(Incompleteness::MissingDefinition(
             "constructor telescope shorter than the datatype's parameters",
@@ -702,9 +901,10 @@ pub fn run_plans(
                         *body,
                     );
 
-                    // `etaExpandClause` (`TypeChecking/Functions.hs:40`), which
-                    // `preprocessMutuals` runs over every clause before it
-                    // computes occurrences, and which is **not ported**.
+                    // The fallback for a clause [`eta_expand_clause`] could not
+                    // expand exactly.  `pats` here is the *expanded* pattern
+                    // list where the expansion succeeded, so this loop is empty
+                    // for those; it covers only the residue.
                     //
                     // # Why a missing eta-expansion is the accepting direction
                     //
@@ -729,16 +929,19 @@ pub fn run_plans(
                     //
                     // # What is done instead, and its direction
                     //
-                    // Every argument position the clause did not match gets the
-                    // `Mixed` edge to the definition that `getOccurrencesFromType`
+                    // Every argument position still unmatched gets the `Mixed`
+                    // edge to the definition that `getOccurrencesFromType`
                     // returns when it cannot do better.  `Mixed` is the bottom
                     // of the occurrence lattice, so this can only make the
-                    // analysis find *worse* occurrences than upstream's
-                    // eta-expansion would: it rejects where upstream accepts
-                    // (a point-free `id = λ A → A` used in a constructor
-                    // argument), and it cannot accept anything upstream
-                    // rejects.  Porting `etaExpandClause` is what would make it
-                    // exact; until then this is the sound approximation.
+                    // analysis find *worse* occurrences than the expansion
+                    // would: it rejects where upstream accepts, and it cannot
+                    // accept anything upstream rejects.  The measurement that
+                    // made this a fallback rather than the whole mechanism:
+                    // with `Mixed` alone, `~/agda/test/Succeed/Issue121.agda`
+                    // — the accepting twin of the `Fail` case above, whose
+                    // `F true = id` *is* strictly positive once expanded —
+                    // went from exit 0 to `[NotStrictlyPositive]`, and so did
+                    // four more `Succeed` cases.
                     let matched = u32::try_from(pats.len()).unwrap_or(u32::MAX);
                     for j in matched..*arity {
                         a.add_plain_edge(
