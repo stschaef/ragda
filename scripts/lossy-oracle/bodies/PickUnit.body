@@ -1,0 +1,15 @@
+postulate
+  p : P (f true)
+
+g : {b : Bool} -> P (f b) -> T b -> Bool
+g _ _ = true
+
+-- `Pick`'s swapped sibling, and its control.  Identical but for `f true` in
+-- place of `f false`: now the solution the approximation commits to is
+-- `?b := true`, `T ?b` is `Unit`, and `unit` inhabits it.  Accepted under
+-- both flag settings.
+--
+-- Without this case, `Pick` would be satisfied by a build that simply refused
+-- everything.
+good : Bool
+good = g p unit

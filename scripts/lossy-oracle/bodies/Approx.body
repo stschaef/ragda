@@ -1,0 +1,15 @@
+postulate
+  p : P (f true)
+
+-- The comparison is `P (f true) =?= P (f ?b)`.
+--
+-- * WITHOUT `--lossy-unification`: the full comparison unfolds.  `f true`
+--   reduces to `true`; `f ?b` is blocked on `?b`.  The constraint
+--   `f ?b = true` is parked and nothing ever wakes it, so `?b` is never
+--   solved -> [UnsolvedMetaVariables].
+-- * WITH it: the first-order approximation compares the spines without
+--   unfolding `f`, i.e. `true =?= ?b`, and solves `?b := true`.
+--
+-- One file, one flag, and `agda` 2.9.0 flips: 42 without, 0 with.
+q : P (f _)
+q = p
