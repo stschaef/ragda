@@ -1507,8 +1507,9 @@ fn scope_diagnostic(e: &agda_syntax::scope::monad::ScopeError) -> Diagnostic {
 ///
 /// # Why this is not just [`ScopeError::name`]
 ///
-/// Three `ScopeError` variants are envelopes around a structured payload that
-/// upstream does **not** have a `TypeError` constructor for.  Upstream's
+/// Several `ScopeError` variants are envelopes around a structured payload
+/// that upstream does **not** have a `TypeError` constructor for, or are
+/// *parametrized* upstream where the port's variant is not.  Upstream's
 /// `Agda.TypeChecking.Errors.Names.typeErrorName` unwraps each of them:
 ///
 /// ```haskell
@@ -1564,6 +1565,65 @@ fn scope_error_name(e: &agda_syntax::scope::monad::ScopeError) -> &'static str {
             FixityError::MultipleFixityDecls(..) => "MultipleFixityDecls",
             FixityError::MultiplePolarityPragmas(..) => "MultiplePolarityPragmas",
         },
+        // `NicifierError` is the third envelope named in the doc comment
+        // above, and the only one whose leaf name upstream *qualifies*:
+        //
+        //     errorNameString (NicifierError_ err) =
+        //       "Syntax." ++ declarationExceptionNameString err
+        //         -- Interaction/Options/Errors.hs:439
+        //
+        // So `[NicifierError]` is not a name Agda 2.9.0 can print, and the 30
+        // `test/Fail` goldens for this group all read `[Syntax.<Leaf>]`.
+        // `DeclarationException_::name` is already upstream's
+        // `declarationExceptionNameString` (including its one special case,
+        // `AmbiguousConstructorN_ -> "AmbiguousConstructor"`); the table below
+        // is that function with the prefix applied, kept `&'static` so this
+        // signature does not have to change.
+        //
+        // Every arm has a producer: each variant is raised by the nicifier
+        // (`concrete/definitions/`), and each string is an `ErrorName` in
+        // `agda-driver`'s transcription of upstream's `Errors.hs` table.
+        ScopeError::NicifierError(err) => {
+            use agda_syntax::concrete::definitions::errors::DeclarationException_ as D;
+            match err.exception {
+                D::MultipleEllipses(..) => "Syntax.MultipleEllipses",
+                D::DuplicateDefinition(..) => "Syntax.DuplicateDefinition",
+                D::DuplicateAnonDeclaration(..) => "Syntax.DuplicateAnonDeclaration",
+                D::MissingWithClauses(..) => "Syntax.MissingWithClauses",
+                D::WrongDefinition(..) => "Syntax.WrongDefinition",
+                D::WrongContentBlock(..) => "Syntax.WrongContentBlock",
+                D::AmbiguousFunClauses(..) => "Syntax.AmbiguousFunClauses",
+                D::AmbiguousConstructor(..) => "Syntax.AmbiguousConstructor",
+                D::InvalidMeasureMutual(..) => "Syntax.InvalidMeasureMutual",
+                D::UnquoteDefRequiresSignature(..) => "Syntax.UnquoteDefRequiresSignature",
+                D::BadMacroDef(..) => "Syntax.BadMacroDef",
+                D::UnfoldingOutsideOpaque(..) => "Syntax.UnfoldingOutsideOpaque",
+                D::OpaqueInMutual(..) => "Syntax.OpaqueInMutual",
+                D::DisallowedInterleavedMutual(..) => "Syntax.DisallowedInterleavedMutual",
+            }
+        }
+        // `MissingTypeSignature` is parametrized upstream, not generic:
+        //
+        //     MissingTypeSignature what -> MissingTypeSignature_ $
+        //       missingTypeSignatureInfoName what      -- Errors/Names.hs
+        //     MissingTypeSignature_ err -> "MissingTypeSignature." ++
+        //       dataRecOrFunString err                 -- Errors.hs:445
+        //
+        // with `dataRecOrFunString` giving `Data`, `Record` or `Function`, so
+        // bare `[MissingTypeSignature]` is again unprintable by Agda 2.9.0 and
+        // all twelve goldens carry a suffix.
+        //
+        // The port has exactly **one** raise site, `to_abstract_decl`'s
+        // `ND::NiceFunClause` arm, which is upstream's
+        // `ConcreteToAbstract.hs:2024`, `MissingTypeSignature $
+        // MissingFunctionSignature lhs`.  Upstream's other site (`:2561`,
+        // `MissingDataSignature`/`MissingRecordSignature`) is *not* ported, so
+        // `.Data` and `.Record` are deliberately absent here: a name with no
+        // producer is the shape this project has been bitten by repeatedly.
+        // The five goldens wanting them (`Issue4150b`, `Issue4150c`,
+        // `Issue477`, `Issue477b`, `Issue2576MissingData`) stay misses, and
+        // they reject under other names today anyway.
+        ScopeError::MissingTypeSignature(_) => "MissingTypeSignature.Function",
         _ => e.name(),
     }
 }

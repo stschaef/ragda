@@ -1414,7 +1414,7 @@ pub type DefParameters = Box<[WithHiding<Named_<Name>>]>;
 /// `niceDefParameters` (the sibling that *is* reachable, for a bare `data D
 /// …` definition) does with the very same input, and it leaves the diagnosis
 /// to the scope checker, which is where upstream diagnoses it.  Our scope
-/// checker now does raise this, as `ScopeError::IllegalBindingInTelescope`
+/// checker now does raise this, as `ScopeError::IllegalLetInTelescope`
 /// (upstream `ensureNoLetStms`, which had never been ported), so the
 /// diagnosis lands where upstream puts it rather than aborting here.
 pub fn parameters_to_def_parameters(ps: Parameters) -> DefParameters {
