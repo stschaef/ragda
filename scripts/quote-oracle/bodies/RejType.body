@@ -1,0 +1,5 @@
+-- `coerce cmp (quoteName x) qNameType t`: the coercion is not optional.  An
+-- implementation that returned the literal without comparing its type against
+-- the expected one accepts this.
+t : Bool
+t = quote a

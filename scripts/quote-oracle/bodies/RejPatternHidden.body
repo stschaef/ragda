@@ -1,0 +1,6 @@
+-- `CannotQuote.Hidden`, raised from the *pattern* side.  The two sides raise
+-- the same five tags from two different error channels (a `TypeError` and a
+-- `ScopeError`), and this row is what keeps the pattern channel honest.
+f : Name -> Bool
+f (quote {a}) = true
+f _           = false

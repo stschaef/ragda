@@ -436,6 +436,21 @@ pub enum TypeError {
     /// the next look at this has a shape to discriminate on rather than a
     /// count.
     UnsolvedConstraints(Box<[crate::monad::state::ConstraintId]>),
+    /// `CannotQuote` (`Rules/Term.hs:1531`, `TypeChecking/Quote.hs:32`): the
+    /// argument of a term-level `quote` is not a single visible defined name.
+    ///
+    /// The reason enum is `agda_syntax`'s and is shared with
+    /// [`agda_syntax::scope::monad::ScopeError::CannotQuote`], which is where
+    /// the *pattern*-level `quote` raises the same five tags.  Upstream splits
+    /// the raise site the same way and joins the two again in
+    /// `errorNameString`, so a golden cannot tell which side produced it.
+    ///
+    /// `CannotQuoteTerm` — the `quoteTerm` counterpart — is deliberately
+    /// absent: nothing raises it, because `quoteTerm` itself is still refused
+    /// (`quotingKit` needs some forty `AGDABUILTIN` rows this build does not
+    /// bind).  A variant with no raise site is exactly the "producer with no
+    /// consumer" this codebase keeps finding.
+    CannotQuote(agda_syntax::abstract_syntax::CannotQuote),
     /// `GenericError`.
     GenericError(Box<str>),
     /// `InstanceNoCandidate Type [(Term, TCErr)]`

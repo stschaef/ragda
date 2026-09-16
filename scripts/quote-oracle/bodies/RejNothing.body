@@ -1,0 +1,3 @@
+-- `CannotQuote.Nothing`: a bare `quote`, applied to nothing.
+t : Name
+t = quote

@@ -998,6 +998,18 @@ fn other_type_error(st: &TCState, k: &agda_tc::monad::base::TypeError) -> String
 /// `None` when it is not a name this crate has vetted; the caller then
 /// reports `Unsupported` rather than inventing a tag.
 fn type_error_name(k: &agda_tc::monad::base::TypeError) -> Option<&'static str> {
+    // A *dotted* tag, and the only one that has to be computed rather than
+    // looked up: upstream's `errorNameString` joins `CannotQuote` to the
+    // constructor of the nested `CannotQuote` enum, so the constructor head
+    // alone (`CannotQuote`) is not a name any golden carries — all sixteen of
+    // them say `CannotQuote.Expression`, `.Hidden`, `.Ambiguous`, `.Nothing`
+    // or `.Pattern`.  Looking the *result* up in `NAMES` rather than
+    // returning it directly keeps the invariant that every printed tag is a
+    // vetted one, so the two table tests still cover these five.
+    if let agda_tc::monad::base::TypeError::CannotQuote(w) = k {
+        let dotted = w.error_name();
+        return NAMES.iter().copied().find(|n| **n == *dotted);
+    }
     let head = constructor_head(k);
     NAMES.iter().copied().find(|n| **n == *head)
 }
@@ -1117,6 +1129,22 @@ fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> Str
 ///     `VariableIsIrrelevant` and `VariableIsErased` each did, silently,
 ///     because [`type_error_name`] takes the first match.
 const NAMES: &[&str] = &[
+    // `quote`, both halves.  These five are reached from *two* raise sites —
+    // `agda_tc::rules::term::check_quote` for a term and
+    // `ScopeError::CannotQuote` for a pattern — and `type_error_name` has the
+    // only arm in this file that computes a tag instead of matching a
+    // constructor head, because upstream's name for them is dotted.  Every
+    // one of the five has at least one `test/Fail` golden: `QuoteNothing` and
+    // `QuoteMustBeAppliedToIdentifier` (`.Nothing`), `QuoteHidden` and
+    // `QuotePatternHidden` (`.Hidden`), `AmbiguousQuote` (`.Ambiguous`),
+    // `QuoteLiteral`/`QuoteMeta`/`QuoteSet1`/`Issue4534`/`QuotePatternSynonym`
+    // (`.Expression`), and `QuotePattern`/`QuotePatternAbsurd`/
+    // `QuotePatternLiteral`/`QuotePatternWildcard` (`.Pattern`).
+    "CannotQuote.Nothing",
+    "CannotQuote.Hidden",
+    "CannotQuote.Ambiguous",
+    "CannotQuote.Expression",
+    "CannotQuote.Pattern",
     "ShouldBePi",
     "ShouldBeASort",
     "ShouldBeRecordType",

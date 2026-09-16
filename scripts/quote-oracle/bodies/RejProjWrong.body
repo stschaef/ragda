@@ -1,0 +1,5 @@
+-- The field twin.  `R.fst` and `R.snd` have the same type, so only the name
+-- distinguishes them: a `quoted_name` that took the record's *first* field
+-- rather than the one written passes `AccProj` and fails here.
+t : T (isFst (quote R.snd))
+t = unit

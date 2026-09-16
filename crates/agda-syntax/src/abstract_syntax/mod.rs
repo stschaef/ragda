@@ -525,6 +525,64 @@ pub enum Expr {
     DontCare(Box<Expr>),
 }
 
+/// Upstream's `CannotQuote` sub-error (`Options/Errors.hs`), which is the
+/// *whole* of what `quote` can fail with.
+///
+/// It is spelled here, in `agda-syntax`, rather than in either of the two
+/// crates that raise it, because both do: `quote` in a term is a
+/// `TypeError` from `agda_tc::rules::term` and `quote` in a pattern is a
+/// `ScopeError` from `translation::concrete_to_abstract`, and upstream's
+/// `errorNameString` gives them the same five dotted tags.  A golden says
+/// `error: [CannotQuote.Expression]` whichever side raised it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CannotQuote {
+    /// `CannotQuoteNothing`: a bare `quote`, applied to nothing.
+    Nothing,
+    /// `CannotQuoteHidden`: `quote {x}` — the argument is not visible.
+    Hidden,
+    /// `CannotQuoteAmbiguous`: the argument is a name with more than one
+    /// alternative.
+    Ambiguous,
+    /// `CannotQuoteExpression`: the argument is not a defined name.
+    Expression,
+    /// `CannotQuotePattern`: in a pattern, the argument is not even an
+    /// identifier (a wildcard, a literal, an absurd pattern).  Upstream has no
+    /// such case on the *term* side, where the argument is always an `A.Expr`
+    /// and [`CannotQuote::Expression`] covers it.
+    Pattern,
+}
+
+impl CannotQuote {
+    /// `errorNameString`: the tag a `test/Fail` golden carries in
+    /// `error: [...]`.
+    pub fn error_name(self) -> &'static str {
+        match self {
+            CannotQuote::Nothing => "CannotQuote.Nothing",
+            CannotQuote::Hidden => "CannotQuote.Hidden",
+            CannotQuote::Ambiguous => "CannotQuote.Ambiguous",
+            CannotQuote::Expression => "CannotQuote.Expression",
+            CannotQuote::Pattern => "CannotQuote.Pattern",
+        }
+    }
+}
+
+/// The answer [`Expr::quoted_name`] gives, split the way upstream's
+/// `CannotQuote` sub-error is split (`Options/Errors.hs`: `CannotQuote.Ambiguous`
+/// and `CannotQuote.Expression`) so that each caller can report the case it is
+/// in rather than collapsing both into one message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuotedName<'a> {
+    /// `return x`.
+    Name(&'a QName),
+    /// `CannotQuoteAmbiguous`: a `Proj` or `Con` with more than one
+    /// alternative.  **Not** the same as [`QuotedName::NotAName`]: the
+    /// expression *is* a name, the scope checker just does not know which.
+    Ambiguous,
+    /// `CannotQuoteExpression`: anything else, including a variable, a
+    /// literal, an application, and a `Def'` carrying a suffix.
+    NotAName,
+}
+
 impl Expr {
     /// The `Def` pattern synonym: `Def' x NoSuffix`.
     pub fn def(x: QName) -> Expr {
@@ -539,6 +597,60 @@ impl Expr {
         match self {
             Expr::Def_(d) if d.suffix == Suffix::NoSuffix => Some(&d.name),
             _ => None,
+        }
+    }
+
+    /// `quotedName` (`TypeChecking/Quote.hs:32`): which `QName` a `quote`
+    /// argument names, or why it names none.
+    ///
+    /// ```haskell
+    /// quotedName = \case
+    ///   A.Def' x NoSuffix -> return x
+    ///   A.Macro x         -> return x
+    ///   A.Proj _o p       -> unambiguous p
+    ///   A.Con c           -> unambiguous c
+    ///   A.ScopedExpr _ e  -> quotedName e
+    ///   e -> typeError $ CannotQuote $ CannotQuoteExpression e
+    /// ```
+    ///
+    /// It lives here rather than in `agda_tc` because upstream calls it from
+    /// *both* sides of the port's crate split: `Rules/Term.hs`'s `A.Quote`
+    /// arm (the type checker) and `ConcreteToAbstract.hs`'s
+    /// `AppP (QuoteP _) p` arm (the scope checker), which turns `quote x` in
+    /// a pattern into `A.LitP (LitQName x)`.  Two transcriptions of one
+    /// six-line function is exactly how the two sides drift apart.
+    ///
+    /// The `NoSuffix` guard is upstream's and is load-bearing: `A.Def' x s`
+    /// with a suffix is `Set₁` written as the *name* `Set` plus the subscript,
+    /// and `quote Set₁` is a `CannotQuote` upstream (issue #7514) because the
+    /// name `Set₁` is not in the signature.  [`Expr::as_def`] already carries
+    /// that guard, so this reuses it rather than matching `Def_` again.
+    pub fn quoted_name(&self) -> QuotedName<'_> {
+        let mut e = self;
+        loop {
+            // `A.ScopedExpr _ e -> quotedName e`.  `Qualified` is this port's
+            // own wrapper for the module name of a qualified `do` block and is
+            // transparent everywhere else too (`rules::term::scoped_expr`).
+            match e {
+                Expr::ScopedExpr(s) => e = &s.expr,
+                Expr::Qualified(q) => e = &q.expr,
+                _ => break,
+            }
+        }
+        match e {
+            Expr::Macro(x) => QuotedName::Name(x),
+            Expr::Proj(p) => match p.name.get_unambiguous() {
+                Some(x) => QuotedName::Name(x),
+                None => QuotedName::Ambiguous,
+            },
+            Expr::Con(c) => match c.get_unambiguous() {
+                Some(x) => QuotedName::Name(x),
+                None => QuotedName::Ambiguous,
+            },
+            _ => match e.as_def() {
+                Some(x) => QuotedName::Name(x),
+                None => QuotedName::NotAName,
+            },
         }
     }
 

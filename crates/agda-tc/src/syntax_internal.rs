@@ -2644,6 +2644,27 @@ impl Terms {
     pub fn intern_literal(&mut self, l: Literal) -> LitId {
         /// Consistent with `Eq`: equal literals have equal tags and payloads.
         /// Collisions are resolved by the `Eq` scan inside the bucket.
+        ///
+        /// **That sentence used to be false for two of the seven arms, and it
+        /// was the bug.**  `LitQName` and `LitMeta` hashed `format!("{x:?}")`,
+        /// the *derived* `Debug`, which prints every field — including the
+        /// ranges.  Their `Eq` ignores ranges: `QName`'s compares the `NameId`
+        /// alone and `TopLevelModuleName`'s the interned parts alone.  So the
+        /// same name written in two places hashed to two buckets, the `Eq`
+        /// scan inside one bucket never saw the other, and `intern_literal`
+        /// handed back two different `LitId`s for two equal literals.
+        ///
+        /// Everything downstream assumes the opposite — the doc comment above
+        /// says so ("`LitId` equality *is* `Literal` equality"), and
+        /// `compiled_clause`'s `lit_branches` is a table keyed by `LitId`.  A
+        /// literal pattern therefore could not match its own literal: `f
+        /// (quote a) = true` applied to `quote a` fell through to the
+        /// catch-all.  It was invisible until now only because nothing in the
+        /// build produced a `LitQName` — `quote` was refused — and `LitMeta`
+        /// still has no producer.
+        ///
+        /// The arms now call the types' own `Hash`, which is the only thing
+        /// that keeps the two in step when either `Eq` changes.
         fn lit_hash(l: &Literal) -> u64 {
             use std::hash::{Hash, Hasher};
             let mut h = rustc_hash::FxHasher::default();
@@ -2668,13 +2689,18 @@ impl Terms {
                     4u8.hash(&mut h);
                     c.hash(&mut h);
                 }
+                // `QName`'s `Hash` is its `NameId`, which is exactly what its
+                // `Eq` compares.
                 Literal::LitQName(q) => {
                     5u8.hash(&mut h);
-                    format!("{q:?}").hash(&mut h);
+                    q.hash(&mut h);
                 }
+                // `LitMetaPayload` derives both, and its `TopLevelModuleName`
+                // hashes and compares the module id, ignoring the range in
+                // both.
                 Literal::LitMeta(m) => {
                     6u8.hash(&mut h);
-                    format!("{m:?}").hash(&mut h);
+                    m.hash(&mut h);
                 }
             }
             h.finish()

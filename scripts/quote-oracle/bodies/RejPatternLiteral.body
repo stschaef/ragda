@@ -1,0 +1,4 @@
+-- `CannotQuote.Pattern`.
+f : Name -> Bool
+f (quote 5) = true
+f _         = false

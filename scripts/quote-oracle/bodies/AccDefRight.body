@@ -1,0 +1,3 @@
+-- The name that came back is `a`, and not merely "a name".
+t : T (isA (quote a))
+t = unit

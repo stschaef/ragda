@@ -1,0 +1,11 @@
+-- The pattern-side twin of `RejDefWrong`: the synonym stands for `quote a`,
+-- so `quote b` must not match it.  A pattern-side `quote` that bound a fresh
+-- variable instead of building a `LitQName` matches everything and accepts.
+pattern `a = quote a
+
+isA' : Name -> Bool
+isA' `a = true
+isA' _  = false
+
+t : T (isA' (quote b))
+t = unit

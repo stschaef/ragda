@@ -1,0 +1,12 @@
+-- A pattern synonym whose whole body is a quoted name.  This is how every
+-- reflection-using file in `~/agda/test` spells a term pattern
+-- (`pattern `Nat = def (quote Nat) []`), and the `quote` inside one is a
+-- *pattern*, translated by `ConcreteToAbstract`, not by the type checker.
+pattern `a = quote a
+
+isA' : Name -> Bool
+isA' `a = true
+isA' _  = false
+
+t : T (isA' (quote a))
+t = unit

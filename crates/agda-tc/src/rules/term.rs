@@ -890,6 +890,76 @@ pub fn check_literal(tc: &mut Tc<'_>, l: &Literal, t: Type) -> TCM<TermId> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* quote                                                                      */
+/* -------------------------------------------------------------------------- */
+
+/// `quote x`: the `A.Quote` half of `checkExpr'`'s `A.App` arm
+/// (`Rules/Term.hs:1531`).
+///
+/// ```haskell
+/// if visible ai then do
+///   x  <- quotedName $ namedThing e
+///   ty <- qNameType
+///   coerce cmp (quoteName x) ty t
+/// else typeError $ CannotQuote CannotQuoteHidden
+/// ```
+///
+/// `quoteName x = Lit (LitQName x)` (`Quote.hs:352`) and
+/// `qNameType = El (mkType 0) <$> primQName`, so the whole of this is
+/// [`check_literal`] on a `LitQName` — which is why it delegates rather than
+/// rebuilding the three lines.  The one difference is the `Comparison`:
+/// `checkLiteral` hard-codes `CmpEq` and this passes `cmp` on, as upstream
+/// does at each of the two call sites.
+///
+/// # Soundness
+///
+/// This is the *quotation* half of reflection and it installs nothing: the
+/// result is a closed `Lit` whose type is whatever `QNAME` is bound to, and
+/// the only thing that reaches the signature is the `QName` the scope checker
+/// already resolved.  The dangerous half is `unquote`, which takes a
+/// user-supplied term representation and makes it a definition; it is still
+/// refused, in `rules::application` and in `check_expr_body` above, and
+/// nothing here moves it closer to being accepted.  In particular this
+/// function never constructs a `Def`, never calls `add_constant`, and never
+/// produces a term that has not been through [`crate::conversion::coerce`]
+/// against the expected type — so a `quote` at the wrong type is an ordinary
+/// conversion failure, which is what `scripts/quote-oracle.sh`'s `Rej` rows
+/// pin.
+///
+/// # What is refused rather than approximated
+///
+/// Upstream's arm is on `A.App i q (Arg ai e)` — a **one-argument**
+/// application.  `quote f x` is `A.App (A.App Quote f) x`, whose head is not
+/// `A.Quote`, so it falls through to `checkApplication`, where the head is not
+/// a term and the port refuses.  Upstream ends up in `inferHead` on `A.Quote`
+/// and hits `__IMPOSSIBLE__`; refusing is the right side of that.
+fn check_quote(
+    tc: &mut Tc<'_>,
+    cmp: Comparison,
+    app: &a::expr::App,
+    t: Type,
+) -> TCM<TermId> {
+    use agda_syntax::abstract_syntax::{CannotQuote, QuotedName};
+    let cannot = |tc: &mut Tc<'_>, w: CannotQuote| {
+        crate::rules::type_error(tc, crate::monad::base::TypeError::CannotQuote(w))
+    };
+    if common::not_visible(&app.arg.info.hiding) {
+        return cannot(tc, CannotQuote::Hidden);
+    }
+    match app.arg.thing.thing.quoted_name() {
+        QuotedName::Name(q) => {
+            let l = Literal::LitQName(Box::new(q.clone()));
+            let t2 = lit_type(tc, &l)?;
+            let li = tc.st.terms.intern_literal(l);
+            let v = tc.st.terms.lit(Tier::Scratch, li);
+            crate::conversion::coerce(tc, cmp, v, t2, t)
+        }
+        QuotedName::Ambiguous => cannot(tc, CannotQuote::Ambiguous),
+        QuotedName::NotAName => cannot(tc, CannotQuote::Expression),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Metas                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -1179,9 +1249,61 @@ fn check_expr_body(
         // the returned `Def qname args` is at exactly `t` by construction, so
         // there is no coercion for a `Comparison` to steer.
         a::Expr::ExtendedLam(l) => crate::rules::def::check_extended_lambda(tc, l, t),
-        a::Expr::Quote(_) | a::Expr::QuoteTerm(_) | a::Expr::Unquote(_) => {
-            Err(TCErr::NotImplemented("reflection"))
+
+        // ```haskell
+        // e0@(A.App i q (Arg ai e))
+        //   | A.Quote _ <- unScope q -> do
+        //      if visible ai then do
+        //        x  <- quotedName $ namedThing e
+        //        ty <- qNameType
+        //        coerce cmp (quoteName x) ty t
+        //      else typeError $ CannotQuote CannotQuoteHidden
+        //   | A.QuoteTerm _ <- unScope q -> ...
+        // ```
+        //
+        // Upstream matches this on the `A.App` node, *before* `appView` ever
+        // runs, and so does this arm — it has to, because the head of the
+        // application is not a term and `check_application` has nothing to do
+        // with it.  See [`check_quote`].
+        a::Expr::App(app) if matches!(scoped_expr(&app.fun), a::Expr::Quote(_)) => {
+            check_quote(tc, cmp, app, t)
         }
+        // `quoteTerm e` is the same shape and a different order of magnitude:
+        // it is `doQuoteTerm`, which is `quotingKit` — some forty `getBuiltin`
+        // calls (`AGDATERM` and its eleven constructors, `AGDASORT`,
+        // `AGDALITERAL`, `ARG`, `ARGINFO`, `ABS`, `HIDING`, `RELEVANCE`,
+        // `QUANTITY`, `MODALITY`, `AGDAPATTERN`, `AGDACLAUSE`) none of which
+        // `rules::builtin`'s table binds.  Named separately from `quote` so
+        // that a census can tell the two apart; they were one message.
+        a::Expr::App(app) if matches!(scoped_expr(&app.fun), a::Expr::QuoteTerm(_)) => {
+            Err(TCErr::NotImplemented(
+                "quoteTerm (TypeChecking/Quote.hs quotingKit: AGDATERM and ~40 \
+                 sibling builtins are unbound)",
+            ))
+        }
+
+        // `A.Quote{} -> typeError $ CannotQuote CannotQuoteNothing`: a bare
+        // `quote` that is applied to nothing at all.  Reached only when the
+        // two arms above did not match, i.e. the `quote` really is naked.
+        a::Expr::Quote(_) => crate::rules::type_error(
+            tc,
+            crate::monad::base::TypeError::CannotQuote(
+                agda_syntax::abstract_syntax::CannotQuote::Nothing,
+            ),
+        ),
+        // `A.QuoteTerm{} -> typeError $ CannotQuoteTerm CannotQuoteTermNothing`
+        // and `A.Unquote{} -> unquoteError NakedUnquote`.  Both stay refusals
+        // rather than errors: this build has no `CannotQuoteTerm` constructor
+        // (see the note on `TypeError::CannotQuote`) and no `unquote` at all,
+        // so naming either tag would be claiming a verdict the build cannot
+        // reach by the route upstream reaches it.
+        a::Expr::QuoteTerm(_) => Err(TCErr::NotImplemented(
+            "quoteTerm (TypeChecking/Quote.hs quotingKit: AGDATERM and ~40 \
+             sibling builtins are unbound)",
+        )),
+        a::Expr::Unquote(_) => Err(TCErr::NotImplemented(
+            "unquote (TypeChecking/Unquote.hs: the TC monad is not interpreted)",
+        )),
         a::Expr::PatternSyn(_) => Err(TCErr::NotImplemented("pattern synonym in a term")),
         a::Expr::Macro(_) => Err(TCErr::NotImplemented("macro")),
         a::Expr::Highlighted(h) => check_expr_cmp(tc, cmp, &h.expr, t),
