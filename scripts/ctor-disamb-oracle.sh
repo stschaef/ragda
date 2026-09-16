@@ -120,34 +120,40 @@
 #     reused the `data` arm's `take n_pars` split hands
 #     `disambiguateConstructor` a short parameter list and `piApply` then fails
 #     to strip the constructor's binders.
-# # What the `Acc*` record rows cannot yet show, and how it was shown instead
+# # What the `Acc*` record rows now show — the witness this suite was built for
 #
-# The four record `Acc` rows read OVER-REJECT because
-# `crates/agda-tc/src/coverage/split.rs` still answers
-# `Defn::Record(_) => "splitting a record type"`, so the coverage verdict is
-# `CannotDecide` and nothing reaches exit 0 through a record split.  That means
-# `AccRecordSplitWhich` cannot yet *witness* that the split bound the fields in
-# the right order — it is refused either way.  Measured instead, by hand, with a
-# record whose two fields have **different types**, so the binding is visible in
-# the right-hand side's type and the right-hand side is checked *before*
-# coverage runs:
+# **This section used to say the opposite, and it was true when written.**
+# `crates/agda-tc/src/coverage/split.rs` answered
+# `Defn::Record(_) => "splitting a record type"`, so the coverage verdict was
+# `CannotDecide`, nothing reached exit 0 through a record split, and the three
+# record `Acc` rows read OVER-REJECT.  `is_datatype` grew its `IsRecord` arm and
+# all three are green:
 #
-#   record P where constructor mk; field one : Bool; two : Nat
-#   f : P -> Bool
-#   f (mk a b) = a   -- agda 0 ; ragda 86, and the 86 is the *coverage* refusal
-#   f (mk a b) = b   -- agda 42; ragda 42 [UnequalTypes]
+#   AccNoEtaPatternSplit  86 -> 0
+#   AccRecordParams       86 -> 0
+#   AccRecordSplitWhich   86 -> 0
 #
-# The first line is the load-bearing one: had the split bound the fields the
-# other way round, `a` would be a `Nat` and the answer would be 42
-# `[UnequalTypes]` instead of the coverage 86.  The second says the right-hand
-# side really was checked against the field's type rather than skipped.
+# and — the load-bearing half — `RejRecordSplitWhich` moved 86 -> 42.  That pair
+# is what this suite was built to be able to say: the two files differ only in
+# which field the right-hand side projects, so `AccRecordSplitWhich` reaching
+# exit 0 while `RejRecordSplitWhich` is rejected at 42 means `mk a b` bound `a`
+# to the *first* field and `pick` really reduced.  Had the binding been the
+# other way round the pair would have swapped verdicts, and had nothing reduced
+# both would have failed.  The hand-measured stand-in this section used to
+# describe — a record whose two fields have different types, read through
+# `[UnequalTypes]` — is no longer needed and is not carried.
 #
-# `checkMatchingAllowed` was likewise checked by reading the message and not
-# only the exit code, since every row here refuses with 86 either way:
-# `RejCoinductiveSplit` refuses with the coinductive guard's own text,
-# `RejNoEtaSplit` with the no-eta guard's, and `AccNoEtaPatternSplit` gets past
-# both and reaches the coverage refusal.  That is what makes the `pattern`-
-# keyword twin discriminate rather than merely agree.
+# `checkMatchingAllowed` is still checked by reading the message and not only
+# the exit code, since the two `Rej` rows refuse with 86 either way, and both
+# guards still fire where they should: `RejCoinductiveSplit` refuses with
+# "matching on a coinductive record's constructor", `RejNoEtaSplit` with
+# "matching on the constructor of a no-eta record that was not declared
+# `pattern`", and `AccNoEtaPatternSplit` gets past both and now reaches exit 0
+# with no coverage refusal at all.  That is what makes the `pattern`-keyword
+# twin discriminate rather than merely agree.
+#
+# `AccCopyByArgs` is the one remaining OVER-REJECT row and is unrelated to
+# records: it is the stage-3 row documented above.
 #
 # # The five `Succeed` cases that moved 86 -> 42 when this landed
 #
@@ -187,6 +193,52 @@
 # path, and they are witnesses about *other* passes — termination, positivity,
 # and the `nextSplit` split-order deviation `compiled_clause.rs` documents —
 # rather than about disambiguation.
+#
+# # The eight `Succeed` cases that moved 86 -> 42 when the record *split* landed
+#
+# `is_datatype`'s `IsRecord` arm took 12 `Succeed` cases to exit 0 and moved
+# eight others from `unimplemented` to a confident rejection.  Seven of the
+# eight are accepted by `agda` 2.9.0 and are therefore over-rejections; the
+# eighth is not an over-rejection at all.
+#
+#   Issue276              [UnequalTerms]   eta branch
+#   Issue2434             [UnequalTerms]   eta branch
+#   Issue2974             [UnequalTerms]   eta branch
+#   RecordPatternMatching [UnequalTerms]   eta branch
+#   Issue1650             [UnequalTerms]   eta branch
+#   Issue3519             [UnequalTypes]   eta branch
+#   Issue602-2            [NotStrictlyPositive]           positivity, another pass
+#   Issue1760g            [RecursiveRecordNeedsInductivity]  *agrees with agda*
+#
+# "eta branch" is one gap, and it is *measured*, not assumed.  Upstream's
+# `RecordPatterns.hs`'s `translateCompiledClauses` turns a single-constructor
+# case at an eta record into an `etaBranch`, which eta-expands the scrutinee
+# and so always matches; this port has no such translation, so a case tree that
+# cases on a record constructor is stuck at a *neutral* scrutinee.  The
+# minimal witness, self-contained, agda 2.9.0 exit 0 on both halves:
+#
+#   record P where constructor mk; field one two : Bool
+#   f : P -> Bool ;  f (mk a b) = a
+#   direct  : f (mk true false) == true ; direct  = refl   -- ragda 0
+#   neutral : (p : P) -> f p == one p    ; neutral p = refl -- ragda 42
+#
+# `direct` is also the third, independent field-binding witness: had the split
+# bound the fields the other way round it would be `false`.  Stuck reduction
+# costs rejections and never acceptances, so all six are in the safe direction.
+#
+# `Issue1760g` is the one that is *not* an over-rejection: real `agda` 2.9.0
+# rejects it too, with the very same `[RecursiveRecordNeedsInductivity]`, and
+# the case carries a `.warn` golden recording exactly that (`AGDA_UNEXPECTED_FAIL`,
+# `ExitFailure 42`).  Getting past coverage let this port reach `Rules/Record.hs`'s
+# own check and agree with upstream.
+#
+# Seven `Fail` cases moved 86 -> 42 at the same time, six of which now score.
+# The seventh, `Issue7266`, rejects with `[CoverageIssue]` naming the right
+# missing case (`f false (false , snd)`, a `Σ` split) where the golden's *first*
+# error is `[TerminationIssue]` — an error-ordering gap, not a coverage one.
+#
+# Exit-0 on `Fail` stayed at 1 of 1849 under both sweeps, and stayed
+# `Issue4723`.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/ctor-disamb-oracle/cases"
