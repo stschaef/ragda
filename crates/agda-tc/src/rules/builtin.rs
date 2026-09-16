@@ -1933,10 +1933,21 @@ fn bind_builtin_info(
         // ```
         //
         // The `Primitive` `Defn` keeps the existing definition's clauses,
-        // inverse and compiled tree, as upstream does.  In practice they are
-        // empty — the name is a `postulate` — so the rewrite changes the
-        // *classification* of the definition and nothing it reduces to.  See
-        // the module header on why no implementation is attached.
+        // inverse and compiled tree, as upstream does.
+        //
+        // This comment used to continue "in practice they are empty — the name
+        // is a `postulate` — so the rewrite changes the *classification* of the
+        // definition and nothing it reduces to".  **That is false**, and it is
+        // the sentence rather than the code that was the bug: the two things
+        // this arm now has to carry across, [`PrimitiveData::covered`] and
+        // [`PrimitiveData::terminates`], both exist because
+        // `Agda/Builtin/Nat.agda`'s `_+_`, `_-_`, `_*_`, `_==_`, `_<_`,
+        // `div-helper` and `mod-helper` arrive here as `Defn::Function`s with
+        // two or three real clauses apiece and a compiled case tree, all of it
+        // already coverage- and termination-checked.  `{-# BUILTIN NATPLUS #-}`
+        // over a `postulate` is the *other* shape, and it is the one that takes
+        // the `Defn::Axiom` arm below.  See the module header on why no
+        // implementation is attached.
         BuiltinDescriptor::Prim(p, mk, axioms) => {
             let t = mk(tc)?;
             let v = term::check_expr(tc, e, t)?;

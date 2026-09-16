@@ -15,13 +15,14 @@ scripts/score.sh                               # THE metric — see below
 ## RESUME HERE — state at 2026-09-16, tip after the eta-record merge
 
 ```
-  Agda  scope  1159 / 4375   (26.5%)   was 1067 at the start of the day
+  Agda  scope  1171 / 4375   (26.8%)   was 1067 at the start of the day
   Mikan-scoped 1123 / 3605   (31.2%)   -- DERIVED; see docs/scope/README.md
-  Succeed       350 / 2002
-  Fail          795 / 1850   (890 rejected, 95 with the wrong error)
+  Succeed       355 / 2002
+  Fail          802 / 1850   (900 rejected, 98 with the wrong error)
   interaction    14 /  523   <-- 89% never gets past Cmd_load; see
                              scripts/interaction-protocol-census.sh
   workspace tests            2755 passing, 0 failing
+                             (2759 with --features arena-paranoia)
   oracle suites              25 in scripts/*-oracle.sh
 ```
 
@@ -57,16 +58,78 @@ name**:
 
 ### What is blocked on what — measured, not guessed
 
-`Agda.Builtin` now loads: `Bool`, `List`, `Unit`, `Maybe`, `Equality`.
+`Agda.Builtin` now loads: `Bool`, `List`, `Unit`, `Maybe`, `Equality`, **`Nat`**.
 Still blocked, each with its single reason:
 
 | module | blocker |
 |---|---|
 | `Char` `String` `Float` `Word` `Reflection` | **all five**: `TypeChecking/Primitive.hs`'s `primitiveFunctions` — *not* the builtin table |
-| `Nat` | termination + coverage on `_+_` |
 | `IO` | `{-# POLARITY #-}` |
 | `Sigma`, `Int` | unported builtin rows (deliberately refused; a test names the list) |
 | `From{Nat,Neg,String}` | module application at a record's instance module |
+
+#### `Agda.Builtin.Nat` closed, and it was worth **0** on the scorecard
+
+Measured end to end: `1171 / 4375` before and after, 0 gained, 0 lost; both
+corpus sweeps byte-identical; the whole `Succeed` first-blocker census
+byte-identical. The brief that asked for it said *"almost nothing in the corpus,
+`~/agda-stdlib` or `~/cubical` works without it"*. **That did not reproduce.**
+
+- Only **4** of 1994 `Succeed` cases named `Agda.Builtin.Nat._+_` in their first
+  blocker (`Issue7304b`, `Issue8443b`, `OpaqueCopy`, `RecursiveInstanceSearch`),
+  and all four still stop at exit 86 — on `termination_ran`'s *other* gate,
+  `if d.copy { return None; }`, which a module application trips before the
+  primitive arm is ever reached.
+- The 80-case import-cone bucket is not waiting on `Nat` either: 59 of it is
+  `Common.Level`'s explicit `import Agda.Primitive`, 14 `Agda.Builtin.Sigma`.
+- `~/agda-stdlib`'s `Data/Nat/Base.agda` dies in the **scope checker**
+  (`Not in scope: Bool`, behind seven unloadable imports), nowhere near
+  termination.
+
+What it *was* worth is soundness. See the next block.
+
+#### The audit was answering `Ran` over definitions it had never looked at
+
+`termination_ran` recognised a footprint on a `Defn::Function` and on a
+`Defn::Record` and **skipped a `Defn::Primitive` entirely**. `BuiltinPrim`
+reclassifies a checked `Defn::Function` into a `Defn::Primitive` carrying the
+same clauses, so `{-# BUILTIN NATPLUS _+_ #-}` made `_+_` invisible to the
+route. In a file with no other function that showed up as a refusal
+(`relevant` stayed 0 → the `Vacuous` route → the cycle `_+_ -> _+_`). In a file
+with *any* ordinary non-recursive function beside it, it showed up as nothing at
+all: the route answered `Ran` on the strength of that neighbour, having never
+inspected the only interesting definition in the file.
+
+Counting a `Defn::Primitive` with clauses as relevant closes that, and
+`PrimitiveData::terminates` — the `PrimitiveData::covered` construction applied
+to the other post-pass — is what lets it stay closed instead of refusing 21 real
+cases. **Measured**: with the arm in place and the flag forced to `false`, 21 of
+the 379 `ok` `Succeed` cases go to exit 86 (`AnonymousRecConstr*`, `Issue2034`,
+`Issue2147`, `Issue2159`, `Issue2833`, `Issue2858-*`, `Issue2896`, `Issue294{4,5,7}`,
+`Issue4704-nested-with`, `Issue4750`, `Issue707-Vec`, `ForcingRelevance`,
+`InstanceExpensiveContext`, `OccurrenceAnalysis2`, `Parity`, `UnifyLiteral`).
+Those 21 are exactly the cases that had been passing the audit without it.
+
+**No oracle row can catch a hardcoded `terminates: true`, and this was checked.**
+Every file `agda` rejects for non-termination is rejected by the real
+size-change analysis at the definition, *before* the pragma reclassifies it;
+and a `{-# BUILTIN #-}` inside a `mutual` block — the one shape that could
+reorder the two — is already `[NotAllowedInMutual]` in both implementations
+(verified against `agda` 2.9.0). So the flag is trustworthy only because of
+*where* it is written, never because a test would notice. Do not move it.
+
+#### The termination and coverage census buckets, re-measured
+
+The brief's figures (~48 and ~58) were wrong in **both** directions, and the
+`Termination.TermCheck` bucket is a grep trap:
+
+| string | first-fire on `Succeed` (1994) |
+|---|---|
+| `the termination checker could not extract the whole call graph` | **18** (brief said ~48) |
+| `the coverage checker met a definition it cannot analyse` | **69** (brief said ~58) |
+| `the call graph has a cycle` | **28**, of which 4 are `Nat._+_` |
+| `but the post-pass audit could not discharge Termination.TermCheck` | **29** |
+| `Termination.TermCheck` **anywhere** in the message | **152** — but **101** of those are the `--sized-types` refusal, which only *mentions* `Termination/TermCheck.hs`'s `compareVarVar` |
 
 `~/cubical` is **not** blocked on `rewrite`, on `COMPILE` pragmas, or on
 `--lossy-unification` — all three measured and refuted today. Seven sampled files
