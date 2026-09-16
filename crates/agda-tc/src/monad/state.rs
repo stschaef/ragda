@@ -969,6 +969,42 @@ pub struct PrimitiveData {
     pub inv: Option<CCId>,
     pub compiled: Option<CCId>,
     pub opaque: IsOpaque,
+    /// **Not upstream.**  Evidence that [`Self::clauses`] were coverage-checked.
+    ///
+    /// # The hole this closes
+    ///
+    /// `Rules/Builtin.hs`'s `BuiltinPrim` arm *reclassifies* an existing
+    /// definition: `{-# BUILTIN NATPLUS _+_ #-}` turns the
+    /// [`Defn::Function`] that `checkFunDef` built — clauses, case tree and
+    /// all — into a [`Defn::Primitive`] carrying the same clauses and the same
+    /// tree.  `crate::compiled_clause::compile_definition` had already run
+    /// `crate::coverage` over those clauses and answered `Covered`; that is
+    /// what `funCompiled` being `Some` *means* on a non-copy `Function`, and
+    /// it is the evidence `agda-cli`'s post-pass audit reads.
+    ///
+    /// The reclassification threw that reading away, because
+    /// `compile_definition` compiles a `Defn::Primitive`'s clauses with
+    /// `mt = None` — `Primitive.hs`'s generated clauses are not a coverage
+    /// question — so `primCompiled` being `Some` says nothing.  The audit
+    /// could not tell the two apart and refused every signature containing
+    /// `Agda.Builtin.Nat._+_`, which is every signature that transitively
+    /// imports `Agda.Builtin.Nat`: **67 of 1994 `~/agda/test/Succeed` cases,
+    /// measured 2026-09-16**, all of them for a check that had run and passed.
+    ///
+    /// # Why this is a fact and not an assertion
+    ///
+    /// `true` is written at exactly one place — `rules::builtin`'s
+    /// `BuiltinDescriptor::Prim` arm — and only by copying the evidence the
+    /// *source* definition already carried, in the same expression that copies
+    /// the clauses it is about.  Nothing manufactures it: a `Defn::Primitive`
+    /// built from an `Axiom`, from `Primitive.hs`'s table, or by
+    /// `serialise`'s decoder for an older image gets `false`, and `false` is
+    /// what every other constructor writes.  It travels with the clause list
+    /// rather than beside it — a `Definition`-level flag would survive a
+    /// `DefnPatch::TheDef` that *changed* the clauses, which is the shape of
+    /// the `copy_def_`/`terminates: Some(true)` bug this project has already
+    /// had once.
+    pub covered: bool,
 }
 
 /// `FunctionFlags`, upstream's `funStatic`/`funInline`/`funMacro`/… packed.

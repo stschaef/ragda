@@ -671,7 +671,31 @@ impl Session {
                     let _ = std::fs::remove_file(&path);
                 }
                 Ok(match info {
+                    // `Nothing -> return ()`.
                     None => vec![],
+                    // `Just info' -> printHighlightingInfo RemoveHighlighting
+                    // info'`, whose body (`Agda.TypeChecking.Monad.Trace`) is
+                    //
+                    //     unless (null info) $ appInteractionOutputCallback $
+                    //       Resp_HighlightingInfo info remove method modToSrc
+                    //
+                    // The `unless` is the whole of the difference between "no
+                    // highlighting" and "highlighting that happens to be
+                    // empty", and it is observable: `agda` prints *nothing*
+                    // for a file whose tokens carry no aspect at all (a file
+                    // that is one bare identifier, say), where an unguarded
+                    // port prints `(agda2-highlight-add-annotations 'remove)`
+                    // — a well-formed response with no annotations in it.
+                    // Checked against `agda` 2.9.0; see
+                    // `empty_token_highlighting_sends_no_response` below and
+                    // the `AccBareName` / `AccBareNames` / `AccOperatorName`
+                    // rows of `scripts/token-highlighting-oracle.sh`.
+                    //
+                    // `handle_err`'s `Resp_HighlightingInfo` is deliberately
+                    // *not* guarded this way: upstream's `handleErr` builds it
+                    // with `putResponse`, not `printHighlightingInfo`, so an
+                    // error with no highlighting still sends the response.
+                    Some(info) if info.is_empty() => vec![],
                     Some(info) => vec![Response::Resp_HighlightingInfo(
                         info,
                         RemoveTokenBasedHighlighting::RemoveHighlighting,
@@ -1220,6 +1244,55 @@ mod tests {
         assert_eq!(*remove, RemoveTokenBasedHighlighting::RemoveHighlighting);
         // `Remove` means the (temporary) file is gone afterwards.
         assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `printHighlightingInfo`'s `unless (null info)`.
+    ///
+    /// A file whose tokens carry no aspect at all — one bare identifier — has
+    /// highlighting information, and it is empty.  Upstream sends *no*
+    /// response for it; an unguarded port sends
+    /// `(agda2-highlight-add-annotations 'remove)`, a response with nothing
+    /// in it.  Measured against `agda` 2.9.0 on a file containing just `x`:
+    /// `agda` prints nothing, this port printed the empty annotation.
+    ///
+    /// The companion assertion is the test above: a file that *does* have
+    /// aspects still answers with one response, so the guard cannot be
+    /// satisfied by refusing to highlight anything.
+    #[test]
+    fn empty_token_highlighting_sends_no_response() {
+        let dir = std::env::temp_dir().join(format!(
+            "ragda-ix-{}-{}",
+            std::process::id(),
+            "tokhl-empty"
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("G.agda");
+        // One identifier: a `TokId`, which `token_highlighting` gives no
+        // aspect, so the info is well-formed and empty.
+        std::fs::write(&file, "x").unwrap();
+
+        let mut s = session();
+        s.highlighting_level = HighlightingLevel::NonInteractive;
+        // The info really is empty, i.e. the test is not passing because the
+        // token info could not be generated at all.
+        let info = s.generate_token_info(&file).unwrap();
+        assert!(info.is_some(), "token info should be generated");
+        assert!(info.unwrap().is_empty(), "and it should be empty");
+
+        let rs = s
+            .interpret(
+                &Interaction::Cmd_tokenHighlighting(
+                    file.to_string_lossy().into_owned(),
+                    Remove::Keep,
+                ),
+                &mut NoLoader,
+            )
+            .unwrap();
+        assert!(
+            rs.is_empty(),
+            "empty highlighting must send no response, got {rs:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
