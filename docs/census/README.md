@@ -278,6 +278,25 @@ reports that nothing did) is not fully handled by this build
 
 ---
 
+### The one risk the scope file does not cover, checked per ranked item
+
+`docs/scope/mikan-out-of-scope.tsv` keys on a case's *option set*, so a case
+that uses a removed feature's **syntax** without naming its flag stays in
+scope. `scripts/derive-mikan-scope.sh --unflagged` lists those 51 deliberately
+in-scope cases, and they are where "in scope but the dialect rejects it
+anyway" hides. Intersected against each ranked item:
+
+| item | cases | in the unflagged risk set |
+|---|---|---|
+| 1 explicit `Agda.Primitive` import | 464 | **1** (`NeedOptionRewriting`) |
+| 2 data-constructor scoping | 35 | **0** |
+| 3 unhandled pragma | 36 `Succeed` | **4** — `InvalidPolarity`, `Issue7245`, `RewritingEmptyPragma`, `TooManyPolarities` |
+
+Item 3's effective in-scope first-fire is therefore ~32, not 36, and all four
+of the exclusions are `POLARITY`/`REWRITE` pragma cases — i.e. two of the
+pragmas at the head of that bucket are the two most likely to be worthless.
+Items 1 and 2 are clean.
+
 ### Explicitly NOT ranked
 
 * **Anything in `interaction`.** 399 of 465 simple cases (86%) die in
