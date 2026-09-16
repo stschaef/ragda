@@ -1322,6 +1322,12 @@ fn scope_check(
             "--no-two-level" => sm.options.two_level = false,
             "--import-sorts" => sm.options.import_sorts = true,
             "--no-import-sorts" => sm.options.import_sorts = false,
+            // The other conjunct of the `optImportSorts` accessor
+            // (`Base.hs:432`), which `ScopeOptions::opt_import_sorts` applies.
+            // Its twin over the file's own pragma is
+            // `concrete_to_abstract::read_options_pragmas`.
+            "--load-primitives" => sm.options.load_primitives = true,
+            "--no-load-primitives" => sm.options.load_primitives = false,
             _ => {}
         }
     }
