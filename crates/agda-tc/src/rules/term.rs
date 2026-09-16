@@ -7,11 +7,14 @@
 //! see [`lit_type`]), `Set`/`Prop`/`SSet` at every size and with a level
 //! argument, `_` and `?`, application, lambda (domain-free and domain-full,
 //! single- and multi-binder, with implicit insertion), `Pi`, `Fun`, `let`, and
-//! `.e` under an irrelevant context.
+//! `.e` under an irrelevant context, and the **pattern-matching lambda**
+//! (`λ where`), whose body lives in
+//! [`crate::rules::def::check_extended_lambda`] because it is checked as a
+//! generated definition rather than as an expression.
 //!
 //! What it does **not** handle, each with an explicit
 //! [`TCErr::NotImplemented`]: `with`-applications, record expressions and
-//! updates, `record where`, absurd and extended lambdas, pattern synonyms,
+//! updates, `record where`, absurd lambdas, pattern synonyms,
 //! macros, quoting and unquoting, generalisation, projections (ambiguous or
 //! not), path lambdas, and `@tactic` attributes.  These are `Rules/Record.hs`,
 //! `Rules/LHS.hs`, `Rules/Builtin.hs` and the reflection machinery, i.e. later
