@@ -222,6 +222,25 @@ fn read_options_pragmas(sm: &mut ScopeM<'_>, ps: &[c::Pragma]) {
                 "--no-two-level" => sm.options.two_level = false,
                 "--no-import-sorts" => sm.options.import_sorts = false,
                 "--import-sorts" => sm.options.import_sorts = true,
+                // `optImportSorts = collapseDefault . _optImportSorts &&
+                // optLoadPrimitives` (`Base.hs:432`): the accessor, not the
+                // field.  `agda_driver`'s `opt_import_sorts` has the
+                // conjunction and `FrontEndOptions` reads it for every
+                // *imported* module (`agda_cli::imports`), but this loop and
+                // its twin over the command line in `agda_cli::pipeline`
+                // re-derive the flag from the option *words*, so they have to
+                // re-derive the conjunction too.  Without this a file headed
+                // `{-# OPTIONS --no-load-primitives #-}` still got the
+                // implicit `open import Agda.Primitive`, which is the one
+                // shape of this change that would be a wrong accept.
+                //
+                // Order matters and matches upstream's: the conjunction is
+                // evaluated at the *accessor*, so a later `--import-sorts`
+                // cannot undo an earlier `--no-load-primitives`.  That is why
+                // `load_primitives` is tracked separately rather than folded
+                // into `import_sorts` here.
+                "--no-load-primitives" => sm.options.load_primitives = false,
+                "--load-primitives" => sm.options.load_primitives = true,
                 _ => {}
             }
         }
@@ -245,7 +264,7 @@ fn read_options_pragmas(sm: &mut ScopeM<'_>, ps: &[c::Pragma]) {
 ///
 /// [`ImportResolver`]: crate::scope::monad::ImportResolver
 fn import_primitives(sm: &mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>> {
-    if !sm.options.import_sorts {
+    if !sm.options.opt_import_sorts() {
         return Ok(Vec::new());
     }
     let prim = CQName::Qual(
@@ -283,6 +302,47 @@ fn import_primitives(sm: &mut ScopeM<'_>) -> ScopeResult<Vec<a::Declaration>> {
             am
         }
     };
+
+    // `bindQModule`, which `scopeCheckImport` performs for every plain
+    // `import A.B.C` and which this function used to skip.
+    //
+    // Upstream never has to write it down.  `importPrimitives`
+    // (`ConcreteToAbstract.hs:1594`) does not open the module itself: it
+    // *builds* the concrete declaration
+    //
+    //     C.Import (C.DoOpen empty) empty (Qual "Agda" (QName "Primitive"))
+    //              empty (ImportDirective noRange (Using [Set; …]) [] [] Nothing)
+    //
+    // and hands it to `scopeCheckDeclarations`, so the implicit import goes
+    // down exactly the same path as one the user wrote — including
+    // `scopeCheckImport`'s `bindQModule x m`, which records the *qualified*
+    // name in `scopeImports`.  That record is the only thing that makes a
+    // later `open Agda.Primitive` resolve: `scopeLookup'` step 2 (the
+    // `imported` helper in `Scope/Base.hs`, ported in
+    // [`crate::scope::base::Scope::scope_lookup_`]) reads `scopeImports` of
+    // the current scope *and its parents*, and nothing else brings a module
+    // name into scope by its qualified spelling.
+    //
+    // This port opens the module directly instead — it has to, because of the
+    // synthesised fallback above, which has no concrete `import` to
+    // scope-check — so it has to do the binding itself.  Without it
+    // `module M where / open Agda.Primitive` was `[NoSuchModule]`: a false
+    // reject, measured against `agda` 2.9.0, which accepts it.
+    //
+    // # Why this cannot put a name in scope that should not be there
+    //
+    // It binds a *module* name, not any of the names inside it.  `Set`,
+    // `Level`, `lsuc` and the rest stay exactly as reachable as the
+    // `open_module` below makes them — that is, restricted to `sorts`.  A file
+    // sees more only if it writes `open Agda.Primitive` itself, which is
+    // precisely what upstream gives it.  And the whole function is behind the
+    // `import_sorts` gate at the top, which [`ScopeOptions::import_sorts`]
+    // carries from `opt_import_sorts` (`collapseDefault . _optImportSorts &&
+    // optLoadPrimitives`, `Base.hs:432`), so a module that opted out with
+    // `--no-load-primitives` or `--no-import-sorts` never reaches here.
+    //
+    // [`ScopeOptions::import_sorts`]: crate::scope::monad::ScopeOptions
+    sm.bind_qmodule(Access::PublicAccess, prim.clone(), m.clone());
 
     let dir = c::ImportDirective {
         range: Range::None,
@@ -4470,6 +4530,94 @@ mod tests {
         let mut sm = ScopeM::new(&mut i);
         let r = scope_check_module(&mut sm, &m);
         (r, sm.warnings)
+    }
+
+    /// `importPrimitives` must bind the *qualified* module name, not only
+    /// open it: upstream reaches `scopeCheckImport`'s `bindQModule` because it
+    /// hands a real `C.Import` to `scopeCheckDeclarations`, and without the
+    /// equivalent here a bare `open Agda.Primitive` was `[NoSuchModule]`.
+    ///
+    /// `agda` 2.9.0 accepts this file; `scripts/prim-oracle.sh`'s
+    /// `AccOpenPrim` is the same program measured against it.  This runs under
+    /// `NoImports`, i.e. the *synthesised* `Agda.Primitive` of the fallback
+    /// branch, so it pins the binding in the arm that has no concrete
+    /// `import` behind it at all.
+    #[test]
+    fn a_bare_open_of_agda_primitive_resolves() {
+        check("module M where\nopen Agda.Primitive\n")
+            .expect("`open Agda.Primitive` resolves after the implicit import");
+    }
+
+    /// The same name, reached through `scopeLookup'` step 3 — the qualifier is
+    /// an entry of `scopeImports` and the base name is looked up in the module
+    /// it names. `scripts/prim-oracle.sh`'s `AccQualPrim`.
+    #[test]
+    fn agda_primitive_is_a_qualifier() {
+        let t = check("module M where\npostulate A : Agda.Primitive.Set\n")
+            .expect("`Agda.Primitive.Set` resolves");
+        drop(t);
+    }
+
+    /// Binding the module name must not bind the module's *contents*.
+    ///
+    /// The implicit import's using-list is `(Prop; Set; SSet)` filtered by
+    /// `optProp` and `optTwoLevel`, so at the defaults exactly `Set` arrives
+    /// and neither of the other two does. This is the property a fix that
+    /// opened `Agda.Primitive` wholesale — rather than binding its name —
+    /// would break, and it is the soundness half of the change:
+    /// `scripts/prim-oracle.sh`'s `RejPrimNameNotOpened` is the corpus-shaped
+    /// version, where `Level` must stay `[NotInScope]`.
+    #[test]
+    fn the_implicit_import_brings_in_the_sorts_and_nothing_else() {
+        let t = check("module M where\n").expect("checks");
+        let names: Vec<String> = t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(names.iter().any(|n| n == "Set"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "Prop"), "{names:?}");
+        assert!(!names.iter().any(|n| n == "SSet"), "{names:?}");
+    }
+
+    /// `--no-load-primitives`: `optImportSorts = collapseDefault .
+    /// _optImportSorts && optLoadPrimitives` (`Base.hs:432`), so a file that
+    /// opts out must not see `Agda.Primitive` — the module name included.
+    /// `agda` 2.9.0 answers `[NoSuchModule]`; `scripts/prim-oracle.sh`'s
+    /// `RejNoLoadPrimOpen`.
+    #[test]
+    fn no_load_primitives_takes_agda_primitive_out_of_scope() {
+        let e = check(
+            "{-# OPTIONS --no-load-primitives #-}\nmodule M where\nopen Agda.Primitive\n",
+        )
+        .expect_err("--no-load-primitives means no Agda.Primitive");
+        assert_eq!(e.name(), "NoSuchModule", "{e:?}");
+    }
+
+    /// The other conjunct on its own. `scripts/prim-oracle.sh`'s
+    /// `RejNoImportSortsOpen`.
+    #[test]
+    fn no_import_sorts_takes_agda_primitive_out_of_scope() {
+        let e =
+            check("{-# OPTIONS --no-import-sorts #-}\nmodule M where\nopen Agda.Primitive\n")
+                .expect_err("--no-import-sorts means no Agda.Primitive");
+        assert_eq!(e.name(), "NoSuchModule", "{e:?}");
+    }
+
+    /// And a file that opted out does not see `Set` either, which is the same
+    /// gate seen through a name rather than through the module.
+    /// `scripts/prim-oracle.sh`'s `RejNoLoadPrimSet`.
+    #[test]
+    fn no_load_primitives_takes_set_out_of_scope() {
+        let t = check("{-# OPTIONS --no-load-primitives #-}\nmodule M where\n").expect("checks");
+        let names: Vec<String> = t
+            .scope
+            .concrete_names_in_scope()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(!names.iter().any(|n| n == "Set"), "{names:?}");
     }
 
     #[test]

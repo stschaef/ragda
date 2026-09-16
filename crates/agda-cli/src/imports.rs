@@ -576,7 +576,14 @@ struct FrontEnd {
     prop: bool,
     /// `ScopeOptions::two_level`.
     two_level: bool,
-    /// `ScopeOptions::import_sorts`.
+    /// `ScopeOptions::import_sorts`, already carrying the `optImportSorts`
+    /// *accessor*'s `&& optLoadPrimitives` (`Base.hs:432`) — see the
+    /// construction below, which reads `opt_import_sorts()` and not the field.
+    /// `ScopeOptions::load_primitives` therefore stays at its `true` default
+    /// for a module loaded here, and `ScopeOptions::opt_import_sorts()` gives
+    /// this value back unchanged.  An imported module's *own*
+    /// `{-# OPTIONS --no-load-primitives #-}` is read a second time by
+    /// `read_options_pragmas`, which sets the field directly.
     import_sorts: bool,
     /// What `crate::warnings::fatal` needs in order to say whether a warning
     /// this module's scope check raised is in `errorWarnings`: its own

@@ -632,9 +632,25 @@ pub struct ScopeOptions {
     /// `translation::concrete_to_abstract::nice_decls` has the transcribed
     /// upstream code and the argument for why one field is right for both.
     pub builtin_module_with_safe_postulates: bool,
-    /// `optImportSorts`: insert `open import Agda.Primitive using (Set)` at
-    /// the top of every file.
+    /// `_optImportSorts`: the *field*, not the accessor.  Insert
+    /// `open import Agda.Primitive using (Set)` at the top of every file.
+    ///
+    /// Read it through [`ScopeOptions::opt_import_sorts`], never directly:
+    /// upstream's accessor is `collapseDefault . _optImportSorts &&
+    /// optLoadPrimitives` (`Base.hs:432`), and the conjunct is what makes
+    /// `--no-load-primitives` mean anything at scope-check time.
     pub import_sorts: bool,
+    /// `_optLoadPrimitives`: `--no-load-primitives` turns it off.
+    ///
+    /// Upstream this gates `importPrimitiveModules`
+    /// (`Interaction/Imports.hs:730`), which loads `Agda.Primitive` and
+    /// `Agda.Primitive.Cubical` into the interface store, *and* — through the
+    /// `optImportSorts` accessor — the implicit open in
+    /// `translation::concrete_to_abstract::import_primitives`.  This port has
+    /// no `importPrimitiveModules`: the only way `Agda.Primitive` reaches a
+    /// file here is that implicit open, so the accessor is the whole of the
+    /// flag's meaning and the second half is a no-op rather than a gap.
+    pub load_primitives: bool,
     /// `optProp`: `Prop` is a sort, so `importPrimitives` brings it in too.
     pub prop: bool,
     /// `optTwoLevel`: likewise for `SSet`.
@@ -652,10 +668,30 @@ impl Default for ScopeOptions {
             safe_mode: false,
             builtin_module_with_safe_postulates: false,
             import_sorts: true,
+            load_primitives: true,
             prop: false,
             two_level: false,
             warn_unused_imports: false,
         }
+    }
+}
+
+impl ScopeOptions {
+    /// `optImportSorts` (`Interaction/Options/Base.hs:432`):
+    ///
+    /// ```haskell
+    /// optImportSorts = collapseDefault . _optImportSorts && optLoadPrimitives
+    /// ```
+    ///
+    /// The single question `import_primitives` asks, and the only reader of
+    /// either field.  It is a method rather than two `&&`ed field reads at the
+    /// call site so that the conjunction cannot be forgotten by the next
+    /// caller: `--no-load-primitives` is a member of `unsafePragmaOptions`,
+    /// and a file that opted out of the primitives must not be handed
+    /// `Agda.Primitive`'s names — nor its module name.
+    #[must_use]
+    pub fn opt_import_sorts(&self) -> bool {
+        self.import_sorts && self.load_primitives
     }
 }
 
@@ -2364,6 +2400,42 @@ mod tests {
         // The root module must exist before anything can be bound in it.
         sm.scope.modules.insert(ModuleName::none(), Scope::empty());
         sm
+    }
+
+    /// `optImportSorts = collapseDefault . _optImportSorts &&
+    /// optLoadPrimitives` (`Interaction/Options/Base.hs:432`), all four rows.
+    ///
+    /// The conjunction is why the two fields exist separately. Folding
+    /// `--no-load-primitives` into `import_sorts` at the point the option word
+    /// is read would let a later `--import-sorts` in the same pragma undo it,
+    /// which upstream cannot do: it evaluates the `&&` at the accessor, after
+    /// both fields have settled.
+    #[test]
+    fn opt_import_sorts_is_the_conjunction_of_both_fields() {
+        for (import_sorts, load_primitives, want) in [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+            (false, false, false),
+        ] {
+            let o = ScopeOptions {
+                import_sorts,
+                load_primitives,
+                ..Default::default()
+            };
+            assert_eq!(
+                o.opt_import_sorts(),
+                want,
+                "import_sorts={import_sorts} load_primitives={load_primitives}"
+            );
+        }
+    }
+
+    /// The defaults are `agda`'s: both on, so every file gets the implicit
+    /// `open import Agda.Primitive using (Set)`.
+    #[test]
+    fn the_primitives_are_loaded_by_default() {
+        assert!(ScopeOptions::default().opt_import_sorts());
     }
 
     #[test]
