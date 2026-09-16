@@ -56,6 +56,15 @@
 #   printability*, which is the one clause `render_lit_char` did not have
 #   before this suite existed -- `pretty (LitChar '"')` printed `'"'` where
 #   upstream prints `'\"'`.  Found by this row.
+# * `EscSO` / `EscSOH` / `EscDecimal` pin `protectEsc`, the `\&` that keeps
+#   `\SO` followed by `H` from reading back as `\SOH`.  That code was written
+#   when these renderings were only error text -- `literal.rs`'s header said
+#   in so many words that the disambiguation was "omitted", which was already
+#   false -- and `primShowString` turns it into a `String` a program computes
+#   with.  The three come as pairs from both sides: `EscSO` needs the `\&`,
+#   `EscSOH` needs its *absence* (so an unconditional `\&` fails), and
+#   `EscDecimal` additionally pins that a non-printable above `\DEL` prints as
+#   a decimal code point and not a hex one.
 # * `AccIsLowerT` / `RejIsLowerT` use the `T` discriminator rather than `==`,
 #   so they fail if the primitive is declared but never reduces to a canonical
 #   `Bool` -- the failure mode a `==`-shaped row can miss when both sides are
@@ -80,9 +89,9 @@
 #
 # Both directions were run.
 #
-# * Feature off -- delete the `mkPrimFunN` arms from
-#   `crates/agda-tc/src/primitive/mod.rs`'s `primitive_impl` so every row is
-#   `NotImplemented`: all 42 `Acc` rows read OVER-REJECT, exit 1.
+# * Feature off -- make `crates/agda-tc/src/primitive/mod.rs`'s
+#   `primitive_impl` stop delegating to `scalar::impl_for`, so every row is
+#   `NotImplemented`: every `Acc` row reads OVER-REJECT, exit 1.
 # * Cheap wrong version -- make `scalar::char_predicate` use Rust's
 #   `char::is_numeric` for `primIsDigit` and `char::to_uppercase` for
 #   `primToUpper`: `AccIsDigitArab`, `RejIsDigitArab`, `AccToUpperSharp` and
