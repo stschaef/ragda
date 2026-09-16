@@ -1,0 +1,2 @@
+direct : f (mk true false) == false
+direct = refl

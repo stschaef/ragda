@@ -1,0 +1,7 @@
+-- A case tree with a catch-all beside the record split.  `translateCompiledClauses`
+-- keeps `catchallBranch` when it moves `conBranches` into `etaBranch`, and the
+-- reducer pushes it for backtracking *before* taking the eta branch; if either
+-- half dropped it, the first clause would still fire here but the tree would be
+-- wrong for the catch-all rows.
+neutral : (p : P) -> fcat p true == one p
+neutral p = refl

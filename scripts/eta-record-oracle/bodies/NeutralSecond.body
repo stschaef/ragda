@@ -1,0 +1,7 @@
+-- The other half of the field-order pair, from the other side: `g` returns the
+-- SECOND field, so `g p == two p` is the accepting one and `NeutralSecondWrong`
+-- is its refusal.  Carried as well as `Neutral`/`NeutralWrongField` because a
+-- port that eta-expanded to a *constant* spine (every slot the same projection)
+-- would pass one pair and fail the other.
+neutral : (p : P) -> g p == two p
+neutral p = refl
