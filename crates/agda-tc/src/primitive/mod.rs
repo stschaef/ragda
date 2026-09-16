@@ -484,14 +484,26 @@ const WITHHELD_WITH_A_REASON: &[(PrimitiveId, &str)] = &[
          it by walking the *unreduced* spine would silently give the wrong \
          string for any list that is not already a literal chain)",
     ),
+    // `PrimStringUncons` used to be here, refused because its type is
+    // `String -> Maybe (Sigma Char (\ _ -> String))` and the `Sigma` comes from
+    // `getSigmaKit`, i.e. from `{-# BUILTIN SIGMA #-}`, which `coreBuiltins`
+    // had no ported entry for.  Both halves are in now —
+    // `rules::builtin::bind_builtin_sigma` and
+    // `primitive::build::get_sigma_kit` — and the row is live in
+    // `scalar::ROWS`, type and reduction body together.
     (
-        PrimitiveId::PrimStringUncons,
-        "primitive primStringUncons (its type is `String -> Maybe (Sigma Char \
-         (\\ _ -> String))`, and the Sigma comes from `getSigmaKit`, i.e. from \
-         `{-# BUILTIN SIGMA #-}`, which `Rules/Builtin.hs`'s `coreBuiltins` \
-         has no ported entry for.  This is the *second* blocker on \
-         Agda.Builtin.String, and the reason porting every other row of that \
-         module does not make it load)",
+        PrimitiveId::PrimShowInteger,
+        "primitive primShowInteger (`mkPrimFun1 (T.pack . prettyShow :: \
+         Integer -> Text)`, whose argument needs `FromTerm Integer`: it \
+         reduces the argument, matches `pos u` or `negsuc u`, and then runs \
+         `FromTerm Nat` on the *subterm* `u`.  That nested reduction is the \
+         same control-frame gap `primStringFromList` is refused for — this \
+         evaluator expresses a nested reduction as a frame and has no frame \
+         kind for it — and reading `u` unreduced would give the wrong string \
+         for any `Int` that is not already a literal chain.  `BUILTIN \
+         INTEGER`/`INTEGERPOS`/`INTEGERNEGSUC` are bound; it is only the \
+         decoder that is missing, and this is the sole blocker left on \
+         Agda.Builtin.Int)",
     ),
     (PrimitiveId::PrimFloatInequality, FLOAT_WHY),
     (PrimitiveId::PrimFloatEquality, FLOAT_WHY),

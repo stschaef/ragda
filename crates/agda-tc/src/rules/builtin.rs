@@ -429,6 +429,71 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         B::BuiltinNothing => D::DataCons(t_nothing),
         B::BuiltinJust => D::DataCons(t_just),
 
+        // ---- `Agda.Builtin.Sigma` ------------------------------------------
+        //
+        // ```haskell
+        // (builtinSigma |-> BuiltinData (runNamesT [] $
+        //                     hPi' "la" (el $ cl primLevel) $ \ a ->
+        //                     hPi' "lb" (el $ cl primLevel) $ \ b ->
+        //                     nPi' "A" (sort . tmSort <$> a) $ \ bA ->
+        //                     nPi' "B" (el' a bA --> (sort . tmSort <$> b)) $ \ bB ->
+        //                     ((sort . tmSort) <$> (cl primLevelMax <@> a <@> b)))
+        //                    [BuiltinSigmaCon])
+        // ```
+        //
+        // The constructor list is `[BuiltinSigmaCon]` and that is *all* it is
+        // used for: `bindBuiltinInfo`'s `BuiltinData` arm passes its length to
+        // `inductiveCheck`.  `SIGMACON` has **no row of its own** in
+        // `coreBuiltins` — nothing binds it, upstream included — so
+        // [`find_builtin_info`] goes on answering `None` for it and
+        // `the_withheld_rows_are_still_withheld` keeps that checked.
+        //
+        // # Why this row needs `bindBuiltinSigma` and not just a type
+        //
+        // The type above pins the *parameters* (`{la lb} (A : Set la) (B : A →
+        // Set lb) → Set (la ⊔ lb)`) and `inductiveCheck` pins "record, one
+        // constructor, not coinductive".  Neither says anything about the two
+        // **fields**, and `getSigmaKit` — what every consumer actually uses —
+        // reads `recFields = [fst, snd]` and hands out projections on the
+        // strength of that ordering.  A record with the fields the other way
+        // round has exactly the type above, so without
+        // [`bind_builtin_sigma`]'s telescope check a swapped `Σ` would be
+        // accepted and `fst` would then project the second component, with no
+        // error anywhere.  The check is transcribed pattern for pattern.
+        B::BuiltinSigma => D::Data(t_sigma, &[B::BuiltinSigmaCon]),
+
+        // ---- `Agda.Builtin.Int` --------------------------------------------
+        //
+        // ```haskell
+        // (builtinInteger       |-> BuiltinData tset [builtinIntegerPos, builtinIntegerNegSuc])
+        // (builtinIntegerPos    |-> BuiltinDataCons (tnat --> tinteger))
+        // (builtinIntegerNegSuc |-> BuiltinDataCons (tnat --> tinteger))
+        // ```
+        //
+        // `bindBuiltinInt = bindAndSetHaskellCode builtinInteger "= type
+        // Integer"`, whose whole non-compilation content is `bindBuiltinName`,
+        // so [`bind_builtin_info`]'s `_ =>` arm is that hook in full.
+        //
+        // **`bindBuiltinData` is deliberately not used here**, and could not
+        // be: its doc says "only for datatypes with distinct arities of
+        // constructors", and `pos` and `negsuc` both have arity 1, so the sort
+        // that pairs `zero` with `ZERO` would have nothing to go on.  Upstream
+        // binds them the other way — three separate pragmas, one per name,
+        // which is exactly what `Agda/Builtin/Int.agda` writes — and each is
+        // checked against `Nat → Int`.
+        //
+        // That check does *not* tell `pos` from `negsuc`: they have the same
+        // type, so `{-# BUILTIN INTEGERPOS negsuc #-}` typechecks.  **It
+        // typechecks upstream too** — `coreBuiltins` has these two rows and no
+        // hook, and `agda` 2.9.0 accepts the swap (measured, not assumed; see
+        // `scripts/sigma-builtin-oracle.sh`'s `AccIntSwapped`) — so this is
+        // parity rather than a gap introduced here.  What the two constructors
+        // *mean* is fixed by `Primitive.hs`'s `ToTerm`/`FromTerm Integer`
+        // round-trip through `LitNat`, and neither of those is ported, so
+        // nothing in this build reads the pair at all yet.
+        B::BuiltinInteger => D::Data(t_set, &[B::BuiltinIntegerPos, B::BuiltinIntegerNegSuc]),
+        B::BuiltinIntegerPos | B::BuiltinIntegerNegSuc => D::DataCons(t_nat_to_integer),
+
         // ---- Agda.Primitive.Cubical ---------------------------------------
         //
         // Every one of these gates on `requireCubical CWithoutGlue`, which is
@@ -1063,6 +1128,63 @@ fn t_just(tc: &mut Tc<'_>) -> TCM<Type> {
     let out = t_maybe_v0(tc)?;
     let body = arrow(tc, head, out);
     h_pi_set(tc, "A", body)
+}
+
+/// `tinteger = el primInteger`.
+fn t_integer(tc: &mut Tc<'_>) -> TCM<Type> {
+    t_el_builtin(tc, BuiltinId::BuiltinInteger)
+}
+
+/// `tnat --> tinteger`, the type both `INTEGERPOS` and `INTEGERNEGSUC` are
+/// checked against.
+fn t_nat_to_integer(tc: &mut Tc<'_>) -> TCM<Type> {
+    let a = t_nat(tc)?;
+    let b = t_integer(tc)?;
+    Ok(arrow(tc, a, b))
+}
+
+/// ```haskell
+/// runNamesT [] $
+/// hPi' "la" (el $ cl primLevel) $ \ a ->
+/// hPi' "lb" (el $ cl primLevel) $ \ b ->
+/// nPi' "A" (sort . tmSort <$> a) $ \ bA ->
+/// nPi' "B" (el' a bA --> (sort . tmSort <$> b)) $ \ bB ->
+/// ((sort . tmSort) <$> (cl primLevelMax <@> a <@> b))
+/// ```
+///
+/// i.e. `{la lb : Level} (A : Set la) (B : A → Set lb) → Set (la ⊔ lb)`.
+///
+/// Built with [`Build`] rather than the hand-rolled de Bruijn arithmetic above
+/// it, for the reason that section's header gives: `la` is referred to at three
+/// different depths here, and a level handle cannot silently mean a different
+/// binder at a different depth.
+fn t_sigma(tc: &mut Tc<'_>) -> TCM<Type> {
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("la", lvl, |b, la| {
+        let lvl = t_level(b.tc)?;
+        b.hpi("lb", lvl, |b, lb| {
+            // `nPi' "A" (sort . tmSort <$> a)`
+            let lav = b.var(la);
+            let set_la = set_of_level(b, lav);
+            b.npi("A", set_la, |b, ba| {
+                // `nPi' "B" (el' a bA --> (sort . tmSort <$> b))`
+                let lav = b.var(la);
+                let bav = b.var(ba);
+                let dom = b.el_at(lav, bav);
+                let lbv = b.var(lb);
+                let set_lb = set_of_level(b, lbv);
+                let fam = b.arrow(dom, set_lb);
+                b.npi("B", fam, |b, _bb| {
+                    // `(sort . tmSort) <$> (cl primLevelMax <@> a <@> b)`
+                    let lav = b.var(la);
+                    let lbv = b.var(lb);
+                    let m = level_max(b, lav, lbv)?;
+                    Ok(set_of_level(b, m))
+                })
+            })
+        })
+    })
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2083,6 +2205,8 @@ fn bind_builtin_info(
             }
             match b {
                 BuiltinId::BuiltinUnit => bind_builtin_unit(tc, v),
+                // `| s == builtinSigma -> bindBuiltinSigma v`.
+                BuiltinId::BuiltinSigma => bind_builtin_sigma(tc, v),
                 // `bindBuiltinData`: the only datatypes whose constructors are
                 // bound *by the type's own pragma*, ordered by arity.
                 // `| s == builtinList -> bindBuiltinData s v`
@@ -2311,6 +2435,103 @@ fn bind_builtin_unit(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<
         .terms
         .con(Tier::Scratch, con, agda_syntax::common::ConOrigin::ConOSystem, &[]);
     bind_builtin_name(tc, BuiltinId::BuiltinUnitUnit, unit)
+}
+
+/// `bindBuiltinSigma`.
+///
+/// ```haskell
+/// bindBuiltinSigma t = do
+///   def <- getConstInfo =<< fromMaybe __IMPOSSIBLE__ <$> getDef t
+///   case theDef def of
+///     Record { recFields = [_fst, _snd], recTel = tel } ->
+///       case map (snd . unDom) $ telToList tel of
+///         -- [@0:Level, @1:Level, @2:Set@0, @3:(_:@0)->Set@2, @4:@1, @5:(@1 @0)]
+///         [_lA, _lB, _sA, _sB, El _ (Var 1 []), El _ (Var 1 [Apply (Arg _ (Var 0 []))])] ->
+///           bindBuiltinName builtinSigma t
+///         tel' -> typeError $ InvalidBuiltin "Builtin SIGMA: wrong field types"
+///     _ -> typeError $ InvalidBuiltin "Builtin SIGMA must be a record type with two fields"
+/// ```
+///
+/// # This hook is the whole soundness content of `BUILTIN SIGMA`
+///
+/// `find_builtin_info`'s type constrains the *parameters* and `inductive_check`
+/// constrains "record, one constructor, not coinductive".  Neither looks at the
+/// fields, and `getSigmaKit`'s consumers — `Quote.hs`, `Unquote.hs`,
+/// `Primitive.hs`'s `ToTerm (a, b)`, `Glue.hs` — all read `recFields = [fst,
+/// snd]` **positionally**.  So
+///
+/// ```agda
+/// record Σ′ {a b} (A : Set a) (B : A → Set b) : Set (a ⊔ b) where
+///   field snd : ?   -- swapped
+///         fst : ?
+/// ```
+///
+/// is *not* caught by anything else in the pipeline when both fields happen to
+/// have the same type, which is why the last two telescope entries are matched
+/// by de Bruijn index rather than by name.  `@4 : @1` says "the first field's
+/// type is the third parameter `A`", and `@5 : @1 @0` says "the second field's
+/// type is the fourth parameter `B` applied to the first field".  Swap the
+/// fields and the second entry becomes `@2 @0`, which this rejects.
+///
+/// # Deviation: `getDef` is [`head_symbol`]
+///
+/// Upstream's `getDef` reduces and takes the `Def` head, `__IMPOSSIBLE__`ing on
+/// anything else.  [`head_symbol`] is that, also descending under `Lam`, and is
+/// what [`bind_builtin_unit`] already uses for the identical purpose.  Where
+/// upstream has `__IMPOSSIBLE__` this returns the record-shape error instead:
+/// "unreachable" is a claim about `check_expr`, and an error is the honest
+/// direction for a claim this function cannot verify.
+fn bind_builtin_sigma(tc: &mut Tc<'_>, v: crate::syntax_internal::TermId) -> TCM<()> {
+    use crate::syntax_internal::{Elim, Term};
+
+    let not_a_record = || {
+        type_error(
+            "InvalidBuiltin",
+            "Builtin SIGMA must be a record type with two fields".to_owned(),
+        )
+    };
+    let wrong_fields = || {
+        type_error(
+            "InvalidBuiltin",
+            "Builtin SIGMA: wrong field types".to_owned(),
+        )
+    };
+
+    let q = head_symbol(tc, v)?.ok_or_else(not_a_record)?;
+    let d = tc.st.def_id(q).ok_or_else(not_a_record)?;
+    // `Record { recFields = [_fst, _snd], recTel = tel }`.
+    let tel = match tc.st.definition(d).map(|def| &def.the_def) {
+        Some(Defn::Record(r)) if r.fields.len() == 2 => r.tel.clone(),
+        _ => return Err(not_a_record()),
+    };
+
+    // The list pattern has exactly six elements: four parameters and two
+    // fields.  `recTel` here is `Γ ++ parameters ++ fields` (see
+    // `rules::record`), so a `Σ` declared inside a parameterised module has a
+    // longer telescope and lands in upstream's `tel'` arm too.
+    if tel.entries.len() != 6 {
+        return Err(wrong_fields());
+    }
+    // `El _ (Var 1 [])` — the first field's type is the parameter `A`.
+    let fst_ty = tc.st.terms.dom(tel.entries[4].dom).value;
+    match tc.st.terms.term(fst_ty) {
+        Term::Var(1, es) if es.is_empty() => {}
+        _ => return Err(wrong_fields()),
+    }
+    // `El _ (Var 1 [Apply (Arg _ (Var 0 []))])` — the second field's type is
+    // the parameter `B` applied to the first field.
+    let snd_ty = tc.st.terms.dom(tel.entries[5].dom).value;
+    let ok = match tc.st.terms.term(snd_ty) {
+        Term::Var(1, es) if es.len() == 1 => match tc.st.terms.spine(snd_ty)[0] {
+            Elim::Apply(_, a) => matches!(tc.st.terms.term(a), Term::Var(0, e) if e.is_empty()),
+            _ => false,
+        },
+        _ => false,
+    };
+    if !ok {
+        return Err(wrong_fields());
+    }
+    bind_builtin_name(tc, BuiltinId::BuiltinSigma, v)
 }
 
 /// The `QName` of `e` when `e` is `A.Def q` — upstream's `case e of A.Def q`.
@@ -2765,14 +2986,22 @@ mod tests {
     /// must stay `None` so that `bind_builtin` refuses rather than binding
     /// something it has not checked.  These are the ones this wave left out
     /// and the next wave should pick up, so the test is also the list.
+    ///
+    /// `SIGMA`, `INTEGER`, `INTEGERPOS` and `INTEGERNEGSUC` used to be here.
+    /// They are live now and have moved to [`the_sigma_row_is_bound`] and
+    /// [`the_integer_triple_is_bound`], which are the tests that would notice
+    /// them being silently dropped again.
+    ///
+    /// `SIGMACON` is **not** in either list and stays `None` on purpose:
+    /// upstream's `coreBuiltins` has no row for it either — it appears only as
+    /// the one-element constructor list of the `SIGMA` row, whose length is all
+    /// `inductiveCheck` wants — so a `{-# BUILTIN SIGMACON _,_ #-}` is refused
+    /// by both implementations.  It is asserted below rather than here because
+    /// it is not waiting on anyone.
     #[test]
     fn the_withheld_rows_are_still_withheld() {
         use BuiltinId as B;
         for b in [
-            B::BuiltinSigma,
-            B::BuiltinInteger,
-            B::BuiltinIntegerPos,
-            B::BuiltinIntegerNegSuc,
             B::BuiltinArg,
             B::BuiltinAbs,
             B::BuiltinArgInfo,
@@ -2927,6 +3156,64 @@ mod tests {
             builtin_kind_of_name(BuiltinId::BuiltinList),
             Some(KindOfName::DataName)
         );
+    }
+
+    /// `SIGMA` is a `BuiltinData` whose constructor list is the single
+    /// `SIGMACON` — and `SIGMACON` itself stays refused, exactly as upstream
+    /// leaves it (`coreBuiltins` has no row for it; it is only ever the thing
+    /// `inductiveCheck` counts).
+    ///
+    /// `builtin_kind_of_name SIGMA` must be `DataName`, which is upstream's
+    /// "Andreas, 2020-04-13: Crude.  Could be @RecName@." arm — `Σ` is the one
+    /// row in this table where that comment actually bites, and it bites the
+    /// same way in both implementations.
+    #[test]
+    fn the_sigma_row_is_bound() {
+        match find_builtin_info(BuiltinId::BuiltinSigma) {
+            Some(BuiltinDescriptor::Data(_, cs)) => {
+                assert_eq!(cs, &[BuiltinId::BuiltinSigmaCon]);
+            }
+            _ => panic!("SIGMA must be a BuiltinData"),
+        }
+        assert_eq!(
+            builtin_kind_of_name(BuiltinId::BuiltinSigma),
+            Some(KindOfName::DataName)
+        );
+        assert!(
+            find_builtin_info(BuiltinId::BuiltinSigmaCon).is_none(),
+            "SIGMACON has no coreBuiltins row upstream and must stay refused"
+        );
+    }
+
+    /// `INTEGER` and its two constructors.  The constructors share a type, so
+    /// this is *not* a `bindBuiltinData` row — asserting the descriptor shape
+    /// is what stops someone routing it through the arity sort, which would
+    /// pair the two names arbitrarily.
+    #[test]
+    fn the_integer_triple_is_bound() {
+        match find_builtin_info(BuiltinId::BuiltinInteger) {
+            Some(BuiltinDescriptor::Data(_, cs)) => {
+                assert_eq!(
+                    cs,
+                    &[BuiltinId::BuiltinIntegerPos, BuiltinId::BuiltinIntegerNegSuc]
+                );
+            }
+            _ => panic!("INTEGER must be a BuiltinData"),
+        }
+        assert_eq!(
+            builtin_kind_of_name(BuiltinId::BuiltinInteger),
+            Some(KindOfName::DataName)
+        );
+        for b in [
+            BuiltinId::BuiltinIntegerPos,
+            BuiltinId::BuiltinIntegerNegSuc,
+        ] {
+            assert!(
+                matches!(find_builtin_info(b), Some(BuiltinDescriptor::DataCons(_))),
+                "{b:?} must be a BuiltinDataCons"
+            );
+            assert_eq!(builtin_kind_of_name(b), Some(KindOfName::ConName));
+        }
     }
 
     /// `EQUALITY` is bound, and deliberately not through the table: its type is
