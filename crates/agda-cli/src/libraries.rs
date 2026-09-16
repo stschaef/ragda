@@ -276,6 +276,69 @@ pub fn library_options(
         .collect())
 }
 
+/// A digest of what [`library_options`] returned, for the interface's
+/// staleness record.
+///
+/// # Why this exists
+///
+/// `crate::iface`'s cone record is `(module name, hash of its source text)`
+/// per module, and `cone_is_current` re-reads and re-hashes each module's
+/// source.  A cone module's own `{-# OPTIONS #-}` is *inside* that source, so
+/// editing it invalidates the interface; its library's `flags:` is not in any
+/// file that record hashes, so editing **that** did not.  The window is
+/// cross-project — a file in project `A` importing a module from project `B`,
+/// with `B`'s `.agda-lib` edited and no source touched — and it is a wrong
+/// "fresh", which is this project's one unacceptable outcome.  So the cone
+/// record stores `combine_word(hash_text(source), library_flags_digest(…))`
+/// and both sides compute it with *this* function, which is what makes them
+/// agree by construction rather than by assertion.
+///
+/// A file's *own* library needs no such treatment: its flags are folded into
+/// the invocation by `crate::pipeline::file_options` before
+/// `crate::iface::fingerprint` is taken, so they are already in the option
+/// fingerprint.
+///
+/// `0` for "no library contributed anything", so that the overwhelmingly
+/// common case is a fixed constant rather than a hash of nothing.
+#[must_use]
+pub fn library_flags_digest(pragmas: &[OptionsPragma]) -> u64 {
+    if pragmas.is_empty() {
+        return 0;
+    }
+    let mut h: u64 = 1;
+    for p in pragmas {
+        for w in &p.strings {
+            h = agda_utils::hash::combine_word(h, agda_utils::hash::hash_string(w));
+        }
+        // A separator, so that `flags: --a --b` in one field and `--a` plus
+        // `--b` in two libraries are not the same digest.
+        h = agda_utils::hash::combine_word(h, 1);
+    }
+    h
+}
+
+/// [`library_flags_digest`] of the library governing `file`, for a caller that
+/// has no `Vec<OptionsPragma>` in hand.
+///
+/// An error reading the library becomes a digest that no successful read can
+/// produce, so the interface is refused rather than believed.  That is the
+/// conservative direction: a wrong "stale" is only slow.
+#[must_use]
+pub fn library_flags_digest_of(
+    use_libs: bool,
+    cwd: &Path,
+    file: &Path,
+    cache: &mut LibCache,
+) -> u64 {
+    match library_options(use_libs, cwd, file, cache) {
+        Ok(ps) => library_flags_digest(&ps),
+        Err(e) => agda_utils::hash::combine_word(
+            agda_utils::hash::hash_string(&e),
+            u64::from(u32::MAX),
+        ),
+    }
+}
+
 /// `incs ++ optIncludePaths o`: the library paths go *in front of* the ones
 /// the command line asked for.
 fn prepend(paths: &mut Vec<PathBuf>, front: Vec<PathBuf>) {

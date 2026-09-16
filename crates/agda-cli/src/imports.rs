@@ -157,7 +157,17 @@ pub struct Imported {
     /// stops an importing file's `--type-in-type` leaking into an import that
     /// never asked for it.
     pub options: crate::pipeline::TcOptions,
-    /// `hashText` of this module's own source, exactly as read.
+    /// This module's staleness hash: `hashText` of its own source, exactly as
+    /// read, combined with [`crate::libraries::library_flags_digest`] of the
+    /// `flags:` its project `.agda-lib` contributed.
+    ///
+    /// The second half is not decoration.  `crate::iface::cone_is_current`
+    /// decides an interface is fresh by re-hashing each recorded cone module;
+    /// a module's own `{-# OPTIONS #-}` lives in its source and so is covered
+    /// by the first half, but its library's `flags:` lives in a file the cone
+    /// record never reads.  Without it, editing a *dependency* project's
+    /// `.agda-lib` left a stale interface looking fresh.  See
+    /// [`crate::libraries::library_flags_digest`].
     ///
     /// Recorded here rather than recomputed later because this is the only
     /// place that knows *which file* the name resolved to: re-deriving it
@@ -625,7 +635,10 @@ impl FileImports {
         self.imported.push(Imported {
             name: x.to_string(),
             decls: info.decls,
-            source_hash: agda_utils::hash::hash_text(&text),
+            source_hash: agda_utils::hash::combine_word(
+                agda_utils::hash::hash_text(&text),
+                crate::libraries::library_flags_digest(&lib_pragmas),
+            ),
             refusal: front.refusal,
             options: front.options,
         });
