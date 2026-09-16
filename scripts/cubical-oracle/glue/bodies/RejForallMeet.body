@@ -1,0 +1,4 @@
+-- The swapped sibling of `AccForallMeet`: `ψ`, the answer a per-literal filter
+-- would give.
+postulate q : Q (primFaceForall (λ i → primIMin ψ i))
+postulate ok : use ψ q

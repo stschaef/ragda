@@ -1,0 +1,6 @@
+-- The swapped sibling of `AccGlueOne`: a `primGlue` that reduced to its base
+-- rather than to `T 1=1` accepts this.
+G : Set
+G = primGlue A {i1} (λ _ → B) (λ _ → ee)
+
+postulate ok : obs G a

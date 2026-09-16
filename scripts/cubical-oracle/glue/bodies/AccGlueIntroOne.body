@@ -1,0 +1,18 @@
+-- `prim^glue t a` at `φ = i1` is `t 1=1` — the glued side, not the base.
+-- "When @φ = 1@ then @t : T@ is totally defined."
+--
+-- The base has to be `equivFun ee b` and not an arbitrary `a : A`: `prim^glue`
+-- is one of `constrainedPrims`, so its typing emits the coherence obligation
+-- that the base agrees with `equivFun e (t o)` wherever `φ` holds.  Writing
+-- `a` here is how the first draft of this case was written, and `agda` rejected
+-- it with `[UnequalTerms] a /= equivFun ee b` — reported by the runner as
+-- AGDA-MISMATCH, which is the whole reason that verdict wins over OVER-REJECT.
+-- `RejGlueIntroIncoherent` keeps that draft, as the case it should have been.
+--
+-- The result lives in `primGlue A {i1} … = B`, so `useB` can ask which
+-- inhabitant of `B` came out.
+g : B
+g = prim^glue {A = A} {i1} {λ _ → B} {λ _ → ee} (λ _ → b) (equivFun ee b)
+
+postulate pg : PB g
+postulate ok : useB b pg

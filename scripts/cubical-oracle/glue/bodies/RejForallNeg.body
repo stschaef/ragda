@@ -1,0 +1,3 @@
+-- The swapped sibling of `AccForallNeg`.
+postulate q : Q (primFaceForall (λ i → primINeg i))
+postulate ok : use i1 q

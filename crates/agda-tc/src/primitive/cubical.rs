@@ -23,6 +23,8 @@
 //! compute.
 
 pub mod base;
+pub mod glue;
+pub mod hcompu;
 
 use crate::monad::base::{Tc, TCErr, TCM};
 use crate::monad::builtin::get_builtin_;
@@ -40,7 +42,7 @@ use base::{prim_interval_type, require_cubical};
 /* -------------------------------------------------------------------------- */
 
 /// `el $ cl primLevel`: `El (mkType 0) Level`.
-fn t_level(b: &mut Build<'_, '_>) -> TCM<Type> {
+pub(super) fn t_level(b: &mut Build<'_, '_>) -> TCM<Type> {
     let term = get_builtin_(b.tc.st, BuiltinId::BuiltinLevel)?;
     let sort = b.set_at(0);
     Ok(b.el_sort(sort, term))
@@ -58,7 +60,7 @@ fn t_level_in_level_univ(b: &mut Build<'_, '_>) -> TCM<Type> {
 }
 
 /// `cl primLevelSuc <@> l`.
-fn lsuc(b: &mut Build<'_, '_>, l: TermId) -> TCM<TermId> {
+pub(super) fn lsuc(b: &mut Build<'_, '_>, l: TermId) -> TCM<TermId> {
     let f = crate::monad::builtin::get_builtin(b.tc.st, BuiltinId::BuiltinLevelSuc)
         .ok_or(TCErr::NotImplemented("BUILTIN LEVELSUC is not bound"))?;
     Ok(b.app(f, l))
@@ -76,7 +78,7 @@ fn lsuc(b: &mut Build<'_, '_>, l: TermId) -> TCM<TermId> {
 /// makes the result a partial element rather than a function.  Dropping either
 /// would make `Partial` a plain function type and silently admit a total
 /// element where a partial one is required.
-fn ppi<F>(b: &mut Build<'_, '_>, name: &str, phi: TermId, body: F) -> TCM<Type>
+pub(super) fn ppi<F>(b: &mut Build<'_, '_>, name: &str, phi: TermId, body: F) -> TCM<Type>
 where
     F: FnOnce(&mut Build<'_, '_>, u32) -> TCM<Type>,
 {
@@ -87,7 +89,7 @@ where
 }
 
 /// `sort . tmSort <$> l`: `Set l`, as a *type*.
-fn set_of_level(b: &mut Build<'_, '_>, l: TermId) -> Type {
+pub(super) fn set_of_level(b: &mut Build<'_, '_>, l: TermId) -> Type {
     let s = b.tm_sort(l);
     b.sort_as_type(s)
 }
@@ -98,7 +100,7 @@ fn sset_of_level(b: &mut Build<'_, '_>, l: TermId) -> Type {
     b.sort_as_type(s)
 }
 
-fn impl_of(ty: Type, arity: u32, occs: Vec<Occurrence>) -> PrimitiveImpl {
+pub(super) fn impl_of(ty: Type, arity: u32, occs: Vec<Occurrence>) -> PrimitiveImpl {
     PrimitiveImpl {
         ty: Some(ty),
         arity,
@@ -542,3 +544,35 @@ pub fn partial_p_value(tc: &mut Tc<'_>) -> TCM<TermId> {
     })
 }
 
+
+/* -------------------------------------------------------------------------- */
+/* primFaceForall                                                             */
+/* -------------------------------------------------------------------------- */
+
+/// ```haskell
+/// primFaceForall' = do
+///   requireCubical CWithoutGlue
+///   t <- (primIntervalType --> primIntervalType) --> primIntervalType
+///   return $ PrimImpl t $ primFun __IMPOSSIBLE__ 1 $ …
+/// ```
+///
+/// **Computes, in full.**  Every equation of `primFaceForall'` is ported: the
+/// `NoAbs` case (a constant family, where `∀ i. φ` is `φ`), the `Abs` case
+/// through `toFaceMapsPrim`, and the two `NoReduction`s — for a `φ` that is not
+/// a lambda at all, and for the one `toFaceMapsPrim` declines to rebuild.  See
+/// [`crate::reduce`]'s `PrimFaceForall` arm and `face_forall` beside it.
+///
+/// It is declared in `Agda/Builtin/Cubical/HCompU.agda`, in the same
+/// `primitive` block as `prim^glueU` and `prim^unglueU` — "Needed for transp",
+/// as the comment there says — so the module cannot load without it whatever
+/// happens to the other two.
+pub fn prim_face_forall(tc: &mut Tc<'_>) -> TCM<PrimitiveImpl> {
+    require_cubical(tc, Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let i1 = prim_interval_type(b.tc)?;
+    let i2 = prim_interval_type(b.tc)?;
+    let i3 = prim_interval_type(b.tc)?;
+    let fam = b.arrow(i1, i2);
+    let t = b.arrow(fam, i3);
+    Ok(impl_of(t, 1, Vec::new()))
+}

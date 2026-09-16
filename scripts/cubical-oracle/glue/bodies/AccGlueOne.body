@@ -1,0 +1,9 @@
+-- `primGlue A {i1} T e` is `T 1=1`, i.e. the **partial type**, not the base.
+--
+-- "If @φ = i1@ then we reduce to @T 1=1@, since @Glue@ is also a Kan
+-- operation."  A `primGlue` that returned its base `A` instead produces a
+-- perfectly well-formed `Set`, and nothing but `obs` sees the difference.
+G : Set
+G = primGlue A {i1} (λ _ → B) (λ _ → ee)
+
+postulate ok : obs G b

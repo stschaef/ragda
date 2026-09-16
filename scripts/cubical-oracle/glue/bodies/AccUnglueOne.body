@@ -1,0 +1,9 @@
+-- "When @φ = i1@ we have @Glue i1 A (T , e) = T@ so @b : T@, and we must
+-- produce @unglue b : A [ i1 → e b ]@.  But that's just @e b@!"
+--
+-- So `prim^unglue {φ = i1} b` is `equivFun (e 1=1) b` and nothing else.
+u : A
+u = prim^unglue {A = A} {i1} {λ _ → B} {λ _ → ee} b
+
+postulate pu : PA u
+postulate ok : useA (equivFun ee b) pu
