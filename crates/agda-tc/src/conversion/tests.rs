@@ -6,6 +6,7 @@
 //! solver tests check the *solution recorded in the meta store*, not just that
 //! a call returned `Ok`.
 
+mod lossy;
 mod records;
 mod solver;
 

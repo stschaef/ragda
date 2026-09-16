@@ -12,6 +12,7 @@
 //! | [`sorts`] | `compareSort`, `leqSort`, `equalSort`, and sort reduction |
 //! | [`levels`] | `compareLevel`, `leqLevel`, `equalLevel`, and level arithmetic |
 //! | [`cubical`] | `compareInterval`, `leqInterval`, `compareTermOnFace` |
+//! | [`lossy`] | `--lossy-unification`'s first-order approximation, i.e. the `Def f es =?= Def f es'` arm of `compareAs` |
 //!
 //! Everything a caller needs is re-exported here, so `agda_tc::conversion::…`
 //! is the only path anyone writes.
@@ -52,6 +53,7 @@ pub mod atom;
 pub mod cubical;
 pub mod elims;
 pub mod levels;
+pub mod lossy;
 pub mod sorts;
 
 pub use atom::{both_absurd, compare_atom, compare_atom_dir, compare_dom, compare_metas};
@@ -537,6 +539,20 @@ pub fn compare_as(
         (_, Term::MetaV(y, _)) if !subtyping => {
             let vs: Vec<Elim> = tc.st.terms.spine(v).to_vec();
             if try_shortcut(tc, rid, y, &vs, u, a) {
+                return Ok(());
+            }
+            compare_as_prime(tc, cmp, a, u, v)
+        }
+        // `(Def f es, Def f' es') | f == f'`: `--lossy-unification`'s
+        // first-order approximation, which sits in this same `case (u, v)`
+        // upstream.  [`lossy::try_first_order`] re-tests every guard itself —
+        // the flag, the equal head, `unlessSubtyping`, `notFirstOrder` — and
+        // returns `false` having changed nothing whenever it declines, or
+        // having *rolled back* whatever the attempt did when it fails.  With
+        // the flag off (the default) it is one `bool` test and this arm is
+        // indistinguishable from the `_` arm below.
+        (Term::Def(..), Term::Def(..)) => {
+            if lossy::try_first_order(tc, cmp, u, v) {
                 return Ok(());
             }
             compare_as_prime(tc, cmp, a, u, v)
