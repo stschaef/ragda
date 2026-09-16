@@ -229,6 +229,17 @@ impl CoverResult {
     /// This is the analogue of positivity's `give_up` emitting a `Mixed`
     /// self-edge alongside the incompleteness flag.
     fn give_up(&mut self, why: &'static str, tel: Telescope, pats: Vec<NamedArg<DeBruijnPattern>>) {
+        // `compile_clauses` replaces this `&'static str` wholesale with "the
+        // coverage checker met a definition it cannot analyse", so *which*
+        // refusal fired never reaches the user and `scripts/census.sh` cannot
+        // bucket the coverage rows by reason.  Recovering it otherwise costs a
+        // rebuild; it cost one while the record split was being written.  Same
+        // shape and same justification as
+        // [`crate::termination::term_check`]'s `RAGDA_TERM_DEBUG`: env-gated,
+        // so it costs one `var_os` on the refusing path only.
+        if std::env::var_os("RAGDA_COVER_DEBUG").is_some() {
+            eprintln!("COVERDEBUG give_up: {why}");
+        }
         self.incomplete.push(Incompleteness { why });
         self.missing.push(MissingClause {
             tel,

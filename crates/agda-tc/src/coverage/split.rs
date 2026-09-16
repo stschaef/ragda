@@ -9,10 +9,11 @@
 //! check accept an incomplete match, so every way of losing one is closed
 //! explicitly:
 //!
-//! * The constructor list comes from `DatatypeData::cons` and nowhere else,
-//!   and [`is_datatype`] refuses a `DataOrRecSig` (a signature whose
-//!   constructors have not been checked yet) and an `AbstractDefn` rather than
-//!   reading an empty or hidden list.
+//! * The constructor list comes from `DatatypeData::cons` — or, at a record,
+//!   from `RecordData::con_head` — and nowhere else, and [`is_datatype`]
+//!   refuses a `DataOrRecSig` (a signature whose constructors have not been
+//!   checked yet) and an `AbstractDefn` rather than reading an empty or hidden
+//!   list.
 //! * A constructor is dropped from the covering only when
 //!   [`unify_indices`](crate::rules::lhs::unify::unify_indices) answers
 //!   `NoUnify`, which it does only for a genuine constructor clash at a `data`
@@ -21,14 +22,43 @@
 //! * An *empty* covering therefore means "this type has no inhabitants", and
 //!   [`super::cover`] is allowed to treat it as covered.  That is sound
 //!   because the only routes to it are "the datatype declares no
-//!   constructors" and "every constructor was refuted by a clash".
+//!   constructors" and "every constructor was refuted by a clash".  Neither
+//!   route exists at a **record** type, which always has its one constructor
+//!   and no indices to clash on, so [`compute_neighbourhoods`] refuses an
+//!   empty covering there rather than concluding the record is uninhabited.
+//!   That refusal is the one reader of [`DataInfo::kind`].
+//!
+//! # Records
+//!
+//! Splitting a record type is [`is_datatype`]'s second arm and needs no
+//! eta-expansion: upstream's `split'` treats a record as a one-constructor
+//! datatype whose arguments are all parameters, and the eta that makes a
+//! record pattern irrefutable is `Rules/LHS.hs`'s business, not this file's.
+//! What *is* this file's business is not concluding more than upstream would,
+//! and the two record-specific guards below are exactly that:
+//!
+//! * a **coinductive** record is refused outright ([`is_datatype`]);
+//! * an **empty covering** at a record is refused ([`compute_neighbourhoods`]).
+//!
+//! `no-eta-equality` and the `pattern` keyword are deliberately *not* consulted
+//! here.  Upstream does not consult them here either: `checkMatchingAllowed`
+//! runs in `Rules/LHS.hs`'s `splitCon` and decides whether the record
+//! constructor pattern may exist at all, which is a strictly earlier question.
+//! Re-testing it here would refuse `AccNoEtaPatternSplit`, whose record has no
+//! eta and whose split is nonetheless legal.
+//!
+//! What a record split still does **not** get is upstream's
+//! `translateCompiledClauses` eta branch: [`crate::compiled_clause`] compiles
+//! the one-constructor case as a plain constructor branch, so reducing `f x`
+//! at a neutral `x` of record type gets stuck where upstream would
+//! eta-expand.  Stuck reduction costs rejections, never acceptances.
 //!
 //! # What raises `NotImplemented`
 //!
 //! | case | why |
 //! |---|---|
-//! | a record type | needs eta-expansion and `Rules/Record.hs` |
-//! | a coinductive record | `CoinductiveDatatype` needs the same |
+//! | a coinductive record | `CoinductiveDatatype`: forcing the value is what guardedness forbids |
+//! | an empty covering at a record | a record is never uninhabited by *this* argument; see above |
 //! | an erased split variable | upstream's `ErasedDatatype` rules are subtle and getting them wrong admits erased matches |
 //! | a `Prop`-sorted split variable | `checkSortOfSplitVar`; accepting wrongly is large elimination from a proposition |
 //! | an irrelevant split variable | `usableRelevance`, same reason |
@@ -85,9 +115,21 @@ pub enum CheckEmpty {
 }
 
 /// `DataOrRecord`, as [`is_datatype`] reports it.
+///
+/// Upstream's `IsRecord` carries `InductionAndEta`; this port keeps the bare
+/// bit and reads the record's induction and eta back off the `Definition`
+/// wherever they are wanted, exactly as [`crate::rules::lhs`]'s own
+/// `DataOrRecord` does and for the same reason — a second copy of a field that
+/// one site reads is a field with no reader everywhere else.
+///
+/// The one reader is [`compute_neighbourhoods`], which uses it to refuse an
+/// *empty* covering at a record type.  See the note there: that is the only
+/// place where "record" changes what may be concluded rather than only how the
+/// pieces are computed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SplitTarget {
     IsData,
+    IsRecord,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -106,11 +148,37 @@ pub struct DataInfo {
     pub cons: Vec<QNameId>,
 }
 
-/// `isDatatype`, restricted to `data`.
+/// `isDatatype` (`Coverage.hs:752`), at a `data` **or** a `record`.
 ///
-/// The `Induction` argument upstream exists only to reject coinductive records
-/// when an inductive split was asked for; records are refused outright here, so
-/// it is not taken.
+/// # The `Induction` argument
+///
+/// Upstream takes one, and its only use is
+/// `i == Just CoInductive && ind /= CoInductive -> throw CoinductiveDatatype`.
+/// Of upstream's three entry points only `splitLast` ever passes `CoInductive`,
+/// and `splitLast` serves `TypeChecking/Empty.hs` and the interactive `refine`
+/// tactic — neither of which is ported.  Every route into this port's
+/// [`split_prime`] comes from [`super::cover`], which is upstream's
+/// `split Inductive`, so the argument would be a parameter with one value.  It
+/// is therefore not taken and the guard is unconditional: a coinductive record
+/// is always refused here.
+///
+/// # Records
+///
+/// A record's arguments are **all** parameters and it has no indices
+/// (`pars = args`, `ixs = []`), and its covering is the one constructor
+/// `recConHead`.  That is not a shortcut: a record *cannot* be indexed, so the
+/// `data` arm's `take n_pars` split would be wrong rather than merely
+/// different — see [`crate::rules::lhs::is_data_or_record_type`], which makes
+/// the same split on the left-hand-side side.
+///
+/// `checkMatchingAllowed`'s two guards (`SplitOnCoinductive`,
+/// `SplitOnNonEtaRecord`) are **not** re-tested here, because upstream does not
+/// test them here either: they live in `Rules/LHS.hs`'s `splitCon`, which runs
+/// first and is what decides whether a record constructor pattern may exist at
+/// all.  The coinductive guard below is upstream's own second line of defence,
+/// not a copy of that one; the no-eta one has no counterpart here for the same
+/// reason it has none upstream — by the time coverage runs, a `no-eta` record
+/// pattern that got this far was licensed by the `pattern` keyword.
 pub fn is_datatype(tc: &mut Tc<'_>, at: DomId) -> TCM<DataInfo> {
     let t = crate::rules::term::dom_type(tc, at);
     let b = crate::reduce::whnf(tc, t.term)?;
@@ -160,9 +228,41 @@ pub fn is_datatype(tc: &mut Tc<'_>, at: DomId) -> TCM<DataInfo> {
         Defn::DataOrRecSig { .. } => Err(TCErr::NotImplemented(
             "splitting a datatype whose constructors have not been checked yet",
         )),
-        Defn::Record(_) => Err(TCErr::NotImplemented(
-            "splitting a record type (needs eta-expansion and Rules/Record.hs)",
-        )),
+        // ```haskell
+        // Record{recPars = np, recConHead = con, recInduction = i, recEtaEquality'}
+        //   | i == Just CoInductive && ind /= CoInductive -> throw CoinductiveDatatype
+        //   | otherwise -> return (IsRecord …, d, s, args, [], [conName con], NotHIT)
+        // ```
+        Defn::Record(rd) => {
+            if rd.induction == Some(agda_syntax::common::Induction::CoInductive) {
+                // Upstream's `CoinductiveDatatype`.  Forcing a coinductive
+                // value is exactly what the guardedness checker's argument
+                // says cannot happen, so this is a refusal and never an
+                // approximation.  `rules/lhs.rs`'s `check_matching_allowed`
+                // refuses the same shape one layer up and with a better
+                // message, so in practice nothing reaches this line; it is
+                // kept because upstream keeps it, and because a future path
+                // that builds a record pattern without going through
+                // `split_con` must not be able to split a `Stream`.
+                return Err(TCErr::NotImplemented(
+                    "splitting a coinductive record (upstream reports \
+                     CoinductiveDatatype; Rules/LHS.hs's checkMatchingAllowed \
+                     normally refuses this before coverage runs)",
+                ));
+            }
+            let con = tc.st.terms.con_head(rd.con_head).name;
+            // "`pars = mustAllApplyElims es`, no indices": *every* argument is
+            // a parameter.  `n_pars` is not consulted, because a record has no
+            // indices for the remainder to be.
+            let pars: Vec<TermId> = args.iter().map(|(_, u)| *u).collect();
+            Ok(DataInfo {
+                kind: SplitTarget::IsRecord,
+                name: d,
+                pars,
+                ixs: Vec::new(),
+                cons: vec![con],
+            })
+        }
         Defn::AbstractDefn(_) => Err(TCErr::NotImplemented(
             "splitting an abstract datatype (needs the abstract-mode machinery)",
         )),
@@ -685,6 +785,16 @@ pub fn split_prime(
     // wrongly is large elimination from a proposition, so the whole class is
     // refused rather than approximated.  `rules/lhs.rs`'s `split_con` does the
     // same and for the same reason.
+    //
+    // Upstream's `checkPropSplit` has one arm this refusal swallows —
+    // `IsRecord InductionAndEta{recordInduction = Nothing} -> return ()`, i.e.
+    // a record declared with neither `inductive` nor `coinductive` may be
+    // split in `Prop`.  Widening to it would need `DataInfo::kind` *here*, but
+    // the check runs before [`compute_neighbourhoods`] does and upstream's runs
+    // after, so it would also need the order moved; and the direction of the
+    // change is "accept more in `Prop`", which is the one direction this file
+    // does not take on a guess.  Left refusing, and named so the next reader
+    // knows it is a decision rather than an oversight.
     let a = crate::rules::term::dom_type(tc, dom);
     let d1 = delta1.clone();
     let asort = tc.add_context_tele(&d1, |tc| {
@@ -835,6 +945,28 @@ fn compute_neighbourhoods(
         )? {
             ns.push((SplitTag::SplitCon(*c), sc2));
         }
+    }
+    // **The one place `DataInfo::kind` changes a verdict.**
+    //
+    // An empty covering is read by [`super::cover`] as "this type has no
+    // inhabitants, so this branch needs no clause" — the single place in the
+    // coverage checker where an absence is success.  At a `data` type the two
+    // routes to it are both sound (no constructors declared; every constructor
+    // refuted by a genuine index clash).  At a *record* type neither route
+    // exists: `cons` is the one `recConHead` and a record has no indices for
+    // [`compute_neighbourhood`]'s unifier to clash on, so `ns` empty here is
+    // not "the type is empty", it is "something above is wrong".  A record
+    // whose field type is empty is still not itself refutable — it has a
+    // constructor, and upstream does not refute it either.
+    //
+    // Refusing rather than asserting: the assertion would be a comment-level
+    // safety property, and this file's own header is a list of those.
+    if info.kind == SplitTarget::IsRecord && ns.is_empty() {
+        return Err(TCErr::NotImplemented(
+            "a record type whose sole constructor was dropped from the \
+             covering; a record has no indices to be refuted by, so an empty \
+             covering here would claim the record type is uninhabited",
+        ));
     }
     if !info.ixs.is_empty()
         && !ns.is_empty()
