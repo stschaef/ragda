@@ -28,12 +28,21 @@ scripts/score.sh                               # THE metric — see below
                              see scripts/interaction-protocol-census.sh
   workspace tests            2737 passing, 0 failing
   oracle suites              23 in scripts/*-oracle.sh
-  exit-0 on Fail             2 of 1849 -- Issue4723 and Issue2723. BOTH are
-                             files real agda 2.9.0 also exits 0 on; both
-                             goldens are AGDA_UNEXPECTED_SUCCESS with
-                             "ret > ExitSuccess", and Issue2723 was verified
-                             against the reference binary on 2026-09-16.
-                             Neither is a wrong accept.
+  exit-0 on Fail             2 of 1849 -- Issue2723 and Issue4723.
+                             THE INVARIANT IS NOT "exactly 1".  test/Fail has
+                             exactly THREE goldens whose content is
+                             AGDA_UNEXPECTED_SUCCESS -- Issue2723, Issue4723
+                             and Issue5929 -- and real agda 2.9.0 exits 0 on
+                             all three (measured 2026-09-16 against the
+                             reference binary).  Upstream itself records them
+                             as cases that unexpectedly succeed.  So:
+                               exit-0 must be a SUBSET of
+                               {Issue2723, Issue4723, Issue5929}
+                             Anything outside that set is a wrong accept and
+                             must be chased immediately.  Going 1 -> 2 was
+                             PROGRESS, not a regression.  We still exit 86 on
+                             Issue5929, which is the safe direction; reaching
+                             3 would be full parity on this row.
 ```
 
 ### The `ExtractCalls Term: MetaV` gate fell, and the interaction row did not move
