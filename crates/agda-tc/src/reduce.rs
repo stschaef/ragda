@@ -1823,6 +1823,296 @@ impl Machine {
                 self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
             }
 
+            // ```haskell
+            // primGlue' … primFun 6 $ \case
+            //   [la,lb,a,phi,t,e] -> do
+            //     sphi <- reduceB' phi
+            //     case view $ unArg $ ignoreBlocking $ sphi of
+            //       -- "If @φ = i1@ then we reduce to @T 1=1@, since @Glue@ is
+            //       -- also a Kan operation."
+            //       IOne -> redReturn $ unArg t `apply` [argN one]
+            //       -- "Otherwise we're a regular ol' type."
+            //       _    -> return (NoReduction …)
+            // ```
+            //
+            // **Both equations, so this one is not partial**, and the `_` arm
+            // goes stuck rather than refusing.  `Glue φ A (T , e)` at `φ ≠ i1`
+            // genuinely *is* a neutral type former — there is no face for it to
+            // land on and nothing for it to compute — so `NoReduction` is
+            // upstream's whole remaining behaviour and reproducing it is
+            // faithful.  That is `primSubOut`'s argument, not `primHComp`'s.
+            P::PrimGlue => {
+                if !self.prim_reduced(&spine, 3) {
+                    return self.prim_force(p, f, arity, spine, 3);
+                }
+                let phi = self.prim_arg(tc, &spine, 3);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let t = self.prim_arg_unreduced(tc, &spine, 4);
+                    let v = apply_it_is_one(tc, t, false)?;
+                    return self.prim_return(v, arity, spine);
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // ```haskell
+            // prim_glue' … primFun 8 $ \case
+            //   [la, lb, bA, phi, bT, e, t, a] -> do
+            //     sphi <- reduceB' phi
+            //     case view $ unArg $ ignoreBlocking $ sphi of
+            //       -- "When @φ = 1@ then @t : T@ is totally defined."
+            //       IOne -> redReturn $ unArg t `apply` [argN one]
+            //       -- "Otherwise we'll just wait to get unglued."
+            //       _    -> return (NoReduction …)
+            // ```
+            //
+            // **Both equations.**  `glue t a` at `φ ≠ i1` is a constructor and
+            // not a computation; see the `PrimGlue` arm above.  Note the index:
+            // `t` is argument **6**, not 4 — `prim^glue` takes `bT` and `e`
+            // hidden before the partial element, so a transcription that reused
+            // `primGlue`'s slot numbers would return the *type family* where the
+            // element belongs, and it would be well-typed nowhere and caught at
+            // once; the danger in this family is elsewhere.
+            P::Prim_glue => {
+                if !self.prim_reduced(&spine, 3) {
+                    return self.prim_force(p, f, arity, spine, 3);
+                }
+                let phi = self.prim_arg(tc, &spine, 3);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let t = self.prim_arg_unreduced(tc, &spine, 6);
+                    let v = apply_it_is_one(tc, t, false)?;
+                    return self.prim_return(v, arity, spine);
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // ```haskell
+            // prim_unglue' … primFun 7 $ \case
+            //   [la, lb, bA, phi, bT, e, b] -> do
+            //     sphi <- reduceB' phi
+            //     case view $ unArg $ ignoreBlocking $ sphi of
+            //       IOne -> do
+            //         let argOne = setRelevance irrelevant $ argN one
+            //         tEFun <- getTerm (getBuiltinId builtin_unglue) builtinEquivFun
+            //         redReturn $ tEFun `apply`
+            //           [lb, la, argH $ unArg bT `apply` [argOne], bA,
+            //            argN $ unArg e `apply` [argOne], b]
+            //       _ -> do
+            //         sb <- reduceB' b
+            //         case unArg $ ignoreBlocking $ sb of
+            //           -- 1. unglue (glue a) = a
+            //           Def q es | Just [_,_,_,_,_,_,_,a] <- allApplyElims es
+            //                    , Just q == mglue -> redReturn $ unArg a
+            //           -- 2. unglue (transp (λ i → Glue …) r u0)
+            //           Def q [Apply l, Apply bA, Apply r, Apply u0] | Just q == mtransp -> …
+            //           -- 3. unglue (hcomp u u0)
+            //           Def q [Apply l,Apply bA,Apply r,Apply u,Apply u0] | Just q == mhcomp -> …
+            //           _ -> return (NoReduction …)
+            // ```
+            //
+            // Three of the four are here.  Cases 2 and 3 defer to
+            // `doGlueKanOp`, which builds its answer out of `primHComp` and
+            // `primTransp`; those compute only their `φ = i1` face in this
+            // port, so the term `doGlueKanOp` returned would be stuck on the
+            // face it was supposed to decide.  **Those two refuse.**
+            //
+            // Both refusals are unreachable today, and that is a derivation
+            // rather than a hope: to *see* a `Def primTransp …` in `b`, the
+            // machine must first reduce `b` to whnf, and `primTransp` at
+            // `φ ≠ i1` raises `NotImplemented` from its own arm before it can
+            // return a stuck `Def`.  They are written because they are the two
+            // cases, and they go live the moment a Kan operation can go stuck.
+            P::Prim_unglue => {
+                if !self.prim_reduced(&spine, 3) {
+                    return self.prim_force(p, f, arity, spine, 3);
+                }
+                let phi = self.prim_arg(tc, &spine, 3);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let la = self.prim_arg_full(tc, &spine, 0);
+                    let lb = self.prim_arg_full(tc, &spine, 1);
+                    let ba = self.prim_arg_full(tc, &spine, 2);
+                    let bt = self.prim_arg_unreduced(tc, &spine, 4);
+                    let e = self.prim_arg_unreduced(tc, &spine, 5);
+                    let bv = self.prim_arg_full(tc, &spine, 6);
+                    let v = unglue_at_one(tc, la, lb, ba, bt, e, bv)?;
+                    return self.prim_return(v, arity, spine);
+                }
+                if !self.prim_reduced(&spine, 6) {
+                    return self.prim_force(p, f, arity, spine, 6);
+                }
+                let b = self.prim_arg(tc, &spine, 6);
+                if let Term::Def(q, _) = tc.st.terms.term(b) {
+                    let es: Vec<Elim> = tc.st.terms.spine(b).to_vec();
+                    let name = |n| crate::monad::builtin::get_primitive_name(tc.st, n);
+                    // Case 1: `unglue (glue t a) = a`, positional as upstream —
+                    // exactly eight `Apply`s, the last of which is the base.
+                    if Some(q) == name(P::Prim_glue) && es.len() == 8 {
+                        if let Some(a) = es[7].is_apply() {
+                            return self.prim_return(a, arity, spine);
+                        }
+                    }
+                    // Cases 2 and 3.  The guard is upstream's: a *saturated*
+                    // `transp`/`hcomp`, and then its type family must reduce to
+                    // a `Glue`.  Checking the family would mean reducing it,
+                    // and reducing it is what this arm cannot finish, so the
+                    // refusal is taken on the head alone — which over-refuses
+                    // relative to upstream's `fallback` for a `transp` at a
+                    // *non*-`Glue` family, and never under-refuses.
+                    if (Some(q) == name(P::PrimTrans) && es.len() == 4)
+                        || (Some(q) == name(P::PrimHComp) && es.len() == 5)
+                    {
+                        return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+                    }
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // ```haskell
+            // prim_glueU' … primFun 6 $ \ts -> case ts of
+            //   [la,phi,bT,bA,t,a] -> do
+            //     sphi <- reduceB' phi
+            //     case view $ unArg $ ignoreBlocking $ sphi of
+            //       IOne -> redReturn $ unArg t `apply` [argN one]
+            //       _    -> return (NoReduction …)
+            // ```
+            //
+            // **Both equations**, as `prim^glue`'s are, and for the same
+            // reason.  `t` is argument 4 here.
+            P::Prim_glueU => {
+                if !self.prim_reduced(&spine, 1) {
+                    return self.prim_force(p, f, arity, spine, 1);
+                }
+                let phi = self.prim_arg(tc, &spine, 1);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let t = self.prim_arg_unreduced(tc, &spine, 4);
+                    let v = apply_it_is_one(tc, t, false)?;
+                    return self.prim_return(v, arity, spine);
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // ```haskell
+            // prim_unglueU' … primFun 5 $ \case
+            //   [la,phi,bT,bA,b] -> do
+            //     sphi <- reduceB' phi
+            //     case view $ unArg $ ignoreBlocking $ sphi of
+            //       -- "Case where the hcomp has reduced away: Transport
+            //       -- backwards along the partial element we've glued."
+            //       IOne -> redReturn <=< runNamesT [] $
+            //         pure tTransp <#> lam "i" (\ _ -> la)
+            //                      <@> lam "i" (\ i -> bT <@> ineg i <..> pure one)
+            //                      <@> pure iZ <@> b
+            //       _ -> do
+            //         sb <- reduceB' b
+            //         case unArg $ ignoreBlocking $ sb of
+            //           Def q es | Just [_,_,_,_,_,a] <- allApplyElims es
+            //                    , Just q == mglueU -> redReturn $ unArg a
+            //           Def q [Apply l, Apply bA, Apply r, Apply u0] | Just q == mtransp -> …
+            //           Def q [Apply l,Apply bA,Apply r,Apply u,Apply u0] | Just q == mhcomp -> …
+            //           _ -> return (NoReduction …)
+            // ```
+            //
+            // Three of four, exactly as `prim^unglue`.
+            //
+            // Note what the `IOne` equation does **not** do: it builds a
+            // `primTransp` term and returns it, it does not evaluate one.  No
+            // face is decided here.  If that transport then needs a face this
+            // port has not got, `primTransp`'s own arm refuses — which is where
+            // the obligation belongs.
+            P::Prim_unglueU => {
+                if !self.prim_reduced(&spine, 1) {
+                    return self.prim_force(p, f, arity, spine, 1);
+                }
+                let phi = self.prim_arg(tc, &spine, 1);
+                if matches!(crate::conversion::cubical::interval_view(tc, phi), IV::IOne) {
+                    let la = self.prim_arg_unreduced(tc, &spine, 0);
+                    let bt = self.prim_arg_unreduced(tc, &spine, 2);
+                    let bv = self.prim_arg_unreduced(tc, &spine, 4);
+                    let v = unglue_u_at_one(tc, la, bt, bv)?;
+                    return self.prim_return(v, arity, spine);
+                }
+                if !self.prim_reduced(&spine, 4) {
+                    return self.prim_force(p, f, arity, spine, 4);
+                }
+                let b = self.prim_arg(tc, &spine, 4);
+                if let Term::Def(q, _) = tc.st.terms.term(b) {
+                    let es: Vec<Elim> = tc.st.terms.spine(b).to_vec();
+                    let name = |n| crate::monad::builtin::get_primitive_name(tc.st, n);
+                    if Some(q) == name(P::Prim_glueU) && es.len() == 6 {
+                        if let Some(a) = es[5].is_apply() {
+                            return self.prim_return(a, arity, spine);
+                        }
+                    }
+                    if (Some(q) == name(P::PrimTrans) && es.len() == 4)
+                        || (Some(q) == name(P::PrimHComp) && es.len() == 5)
+                    {
+                        return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+                    }
+                }
+                self.stuck_def(tc, f, &spine, NotBlocked::ReallyNotBlocked, Blocker::always())
+            }
+
+            // ```haskell
+            // primFaceForall' … primFun 1 $ \case
+            //   [phi] -> do
+            //     sphi <- reduceB' phi
+            //     case unArg $ ignoreBlocking $ sphi of
+            //       Lam _ t -> do
+            //         t <- reduce' t
+            //         case t of
+            //           NoAbs _ t -> redReturn t
+            //           Abs _ t -> maybe (return $ NoReduction [reduced sphi]) redReturn
+            //                        =<< toFaceMapsPrim t
+            //       _ -> return (NoReduction [reduced sphi])
+            // ```
+            //
+            // **All four equations.**  `∀ i. φ` is a face-lattice operation and
+            // not a Kan operation: it decides no face and returns no element, so
+            // a stuck `primFaceForall` is a genuine neutral of `I` and the two
+            // `NoReduction`s are faithful rather than approximate.
+            //
+            // # Deviation from the Haskell original
+            //
+            // `reduce' t` on the `Abs`, upstream, reduces *under the binder*.
+            // This machine reduces to whnf and the spine slot it already forced
+            // is the lambda, so the body arrives unreduced.  The consequence is
+            // one-sided: `decomposeInterval` sees fewer interval expressions in
+            // `IntervalView` form and puts more of them in the leftover-neutral
+            // list, where they are `∀`-wrapped rather than solved.  That is a
+            // **coarser** `∀`, i.e. one that is `i0` at least as often as
+            // upstream's, so a face this port computes is a face upstream also
+            // computes.  It is recorded here rather than hidden because it is
+            // the kind of asymmetry that has to be argued, not assumed.
+            P::PrimFaceForall => {
+                if !self.prim_reduced(&spine, 0) {
+                    return self.prim_force(p, f, arity, spine, 0);
+                }
+                let phi = self.prim_arg(tc, &spine, 0);
+                let Term::Lam(_, body) = tc.st.terms.term(phi) else {
+                    return self.stuck_def(
+                        tc,
+                        f,
+                        &spine,
+                        NotBlocked::ReallyNotBlocked,
+                        Blocker::always(),
+                    );
+                };
+                match body.kind {
+                    // `NoAbs _ t -> redReturn t`: the family is constant, so
+                    // `∀ i. φ` is `φ`.
+                    AbsKind::NoAbs => self.prim_return(body.body, arity, spine),
+                    AbsKind::Abs => match face_forall(tc, body.body)? {
+                        Some(v) => self.prim_return(v, arity, spine),
+                        None => self.stuck_def(
+                            tc,
+                            f,
+                            &spine,
+                            NotBlocked::ReallyNotBlocked,
+                            Blocker::always(),
+                        ),
+                    },
+                }
+            }
+
             // `computes` is the only gate, and it is a `matches!` over the
             // arms above; anything else reaching here is a bug in that
             // function rather than a gap, so it refuses rather than guessing.
@@ -1837,6 +2127,28 @@ impl Machine {
     fn prim_arg_unreduced(&mut self, tc: &mut Tc<'_>, spine: &Spine, idx: usize) -> TermId {
         let thunk = spine[idx].elim.applied().expect("prim arg is an Apply");
         self.quote(&mut tc.st.terms, thunk)
+    }
+
+    /// The spine slot as upstream's `Arg Term`: the `ArgInfo` it arrived with,
+    /// together with the **unreduced** term.
+    ///
+    /// For the sites that pass an argument straight through — `prim^unglue`'s
+    /// `tEFun `apply` [lb, la, …, bA, …, b]` is the only one today — where
+    /// upstream applies the `Arg` from `ts` and so keeps its hiding.  Writing
+    /// `argN` there instead would make `equivFun`'s four implicit arguments
+    /// explicit and the application would be ill-formed.
+    fn prim_arg_full(
+        &mut self,
+        tc: &mut Tc<'_>,
+        spine: &Spine,
+        idx: usize,
+    ) -> (ArgInfoId, TermId) {
+        // `enter_prim` has already checked that the first `arity` eliminations
+        // are `Apply`s, and every caller of this is inside that prefix.
+        let SElim::Apply(info, thunk) = spine[idx].elim else {
+            unreachable!("prim arg {idx} is an Apply")
+        };
+        (info, self.quote(&mut tc.st.terms, thunk))
     }
 
     fn stuck_def(
@@ -2220,7 +2532,7 @@ fn copy_clause_tree(def: &Definition) -> Option<Rc<CompiledClauses>> {
 /// looking them up, because the lookup builds the primitive's *type* and that
 /// is far too much work for the inner loop of the evaluator.  The two are kept
 /// in step by `arities_agree`, below.
-fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
+pub(crate) fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
     use agda_syntax::builtin::PrimitiveId as P;
     match p {
         P::PrimPartial | P::PrimPartialP => 0,
@@ -2267,15 +2579,19 @@ pub(crate) fn must_refuse_rather_than_stick(p: agda_syntax::builtin::PrimitiveId
         p,
         // `primSubOut` is **not** here: both of its equations are ported, so
         // `NoReduction` is its real behaviour and not an approximation.
-        P::PrimTrans
-            | P::PrimHComp
-            | P::PrimComp
-            | P::PrimGlue
-            | P::Prim_glue
-            | P::Prim_unglue
-            | P::Prim_glueU
-            | P::Prim_unglueU
-            | P::PrimFaceForall
+        //
+        // Neither is the `Glue` family, and that is a *narrowing* of this set
+        // rather than a relaxation of the rule it encodes.  `primGlue`,
+        // `prim^glue` and `prim^glueU` have two equations each upstream and
+        // both are now ported; `prim^unglue` and `prim^unglueU` have four each
+        // and three are, with the two `doGlueKanOp`/`doHCompUKanOp` cases
+        // refusing **from inside their own arm** — the same move the three Kan
+        // operations made, and for the same reason.  `primFaceForall` is ported
+        // whole.  What decides membership here is not "is it cubical" but "is a
+        // stuck term an approximation of an answer this port owes": a `Glue`
+        // type at `φ ≠ i1` is a type former with no face to land on, so going
+        // stuck there is upstream's own behaviour.
+        P::PrimTrans | P::PrimHComp | P::PrimComp
     )
 }
 
@@ -2312,6 +2628,302 @@ fn apply_one_is_one(tc: &mut Tc<'_>, u: TermId, irrelevant: bool) -> TCM<TermId>
     ))
 }
 
+/// `u `apply` [argN one]`: a partial element applied to `itIsOne` and to
+/// nothing else, where [`apply_one_is_one`] applies it to `i1` *and* to
+/// `itIsOne`.
+///
+/// `irrelevant` picks between `argN one` — which is what `primGlue`,
+/// `prim^glue` and `prim^glueU` write — and
+/// `setRelevance irrelevant $ argN one`, which is what `primSubOut` and
+/// `prim^unglue`'s two `bT`/`e` applications write.  The sites genuinely
+/// differ upstream and each is transcribed as written rather than normalised
+/// to one of them.
+fn apply_it_is_one(tc: &mut Tc<'_>, u: TermId, irrelevant: bool) -> TCM<TermId> {
+    let one = crate::monad::builtin::get_builtin_(
+        tc.st,
+        agda_syntax::builtin::BuiltinId::BuiltinItIsOne,
+    )?;
+    let mut i = agda_syntax::common::default_arg_info();
+    if irrelevant {
+        agda_syntax::common::LensRelevance::set_relevance(
+            &mut i,
+            agda_syntax::common::irrelevant(),
+        );
+    }
+    let info = tc.st.terms.intern_arg_info(i);
+    Ok(apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        u,
+        &[Elim::Apply(info, one)],
+    ))
+}
+
+/// `prim^unglue` at `φ = i1`:
+///
+/// ```haskell
+/// let argOne = setRelevance irrelevant $ argN one
+/// tEFun `apply` [lb, la, argH $ unArg bT `apply` [argOne], bA,
+///                argN $ unArg e `apply` [argOne], b]
+/// ```
+///
+/// "When `φ = i1` we have `Glue i1 A (T , e) = T` so `b : T`, and we must
+/// produce `unglue b : A [ i1 → e b ]`.  But that's just `e b`!"
+///
+/// `la`, `lb`, `bA` and `b` are passed with **the `ArgInfo` they arrived
+/// with**, which is upstream's `apply` on the `Arg`s of `ts`; only the two
+/// computed arguments get an info written here.  Note the order `lb` before
+/// `la`: `equivFun : {ℓ ℓ'} {A : Set ℓ} {B : Set ℓ'} → A ≃ B → A → B` and the
+/// equivalence in hand is `T o ≃ A`, so the *glued* level comes first.
+fn unglue_at_one(
+    tc: &mut Tc<'_>,
+    la: (ArgInfoId, TermId),
+    lb: (ArgInfoId, TermId),
+    ba: (ArgInfoId, TermId),
+    bt: TermId,
+    e: TermId,
+    b: (ArgInfoId, TermId),
+) -> TCM<TermId> {
+    use agda_syntax::builtin::BuiltinId;
+    let efun = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinEquivFun)?;
+    let t_at_one = apply_it_is_one(tc, bt, true)?;
+    let e_at_one = apply_it_is_one(tc, e, true)?;
+    let hidden = {
+        let mut i = agda_syntax::common::default_arg_info();
+        i.hiding = agda_syntax::common::Hiding::Hidden;
+        tc.st.terms.intern_arg_info(i)
+    };
+    let visible = tc
+        .st
+        .terms
+        .intern_arg_info(agda_syntax::common::default_arg_info());
+    Ok(apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        efun,
+        &[
+            Elim::Apply(lb.0, lb.1),
+            Elim::Apply(la.0, la.1),
+            Elim::Apply(hidden, t_at_one),
+            Elim::Apply(ba.0, ba.1),
+            Elim::Apply(visible, e_at_one),
+            Elim::Apply(b.0, b.1),
+        ],
+    ))
+}
+
+/// `prim^unglueU` at `φ = i1`:
+///
+/// ```haskell
+/// pure tTransp <#> lam "i" (\ _ -> la)
+///              <@> lam "i" (\ i -> bT <@> ineg i <..> pure one)
+///              <@> pure iZ <@> b
+/// ```
+///
+/// "Case where the hcomp has reduced away: transport backwards along the
+/// partial element we've glued."
+///
+/// This **builds** a `primTransp` term; it does not evaluate one, and it
+/// decides no face.  If the transport then needs an equation this port has not
+/// got, `primTransp`'s own arm refuses — which is where that obligation
+/// belongs.
+///
+/// Both lambdas are `Abs` with their bodies raised by one, which is what
+/// `runNamesT`'s `lam` produces: a `NoAbs` would be convertible but would not
+/// be the same term, and the one place that difference is load-bearing is
+/// `prim^unglue`'s own case 2, which pattern-matches `Lam _ t` and then takes
+/// `absBody t`.
+fn unglue_u_at_one(tc: &mut Tc<'_>, la: TermId, bt: TermId, b: TermId) -> TCM<TermId> {
+    use agda_syntax::builtin::{BuiltinId, PrimitiveId};
+    let transp = crate::monad::builtin::get_primitive_term_(tc, PrimitiveId::PrimTrans)?;
+    let iz = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinIZero)?;
+    let one = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinItIsOne)?;
+
+    let visible = tc
+        .st
+        .terms
+        .intern_arg_info(agda_syntax::common::default_arg_info());
+    let hidden = {
+        let mut i = agda_syntax::common::default_arg_info();
+        i.hiding = agda_syntax::common::Hiding::Hidden;
+        tc.st.terms.intern_arg_info(i)
+    };
+    let irr = {
+        let mut i = agda_syntax::common::default_arg_info();
+        agda_syntax::common::LensRelevance::set_relevance(
+            &mut i,
+            agda_syntax::common::irrelevant(),
+        );
+        tc.st.terms.intern_arg_info(i)
+    };
+    let sym_i = agda_utils::intern("i");
+
+    // `lam "i" (\ _ -> la)`
+    let la_up = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, 1, la);
+    let lvl_fam = tc
+        .st
+        .terms
+        .lam(Tier::Scratch, visible, Abs::abs(sym_i, la_up));
+
+    // `lam "i" (\ i -> bT <@> ineg i <..> pure one)`
+    let bt_up = crate::substitute::raise(&mut tc.st.terms, Tier::Scratch, 1, bt);
+    let i_var = tc.st.terms.var(Tier::Scratch, 0, &[]);
+    let neg_i = crate::primitive::cubical::base::ineg(tc, i_var)?;
+    let body = apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        bt_up,
+        &[Elim::Apply(visible, neg_i), Elim::Apply(irr, one)],
+    );
+    let t_fam = tc
+        .st
+        .terms
+        .lam(Tier::Scratch, visible, Abs::abs(sym_i, body));
+
+    Ok(apply_elims(
+        &mut tc.st.terms,
+        Tier::Scratch,
+        transp,
+        &[
+            Elim::Apply(hidden, lvl_fam),
+            Elim::Apply(visible, t_fam),
+            Elim::Apply(visible, iz),
+            Elim::Apply(visible, b),
+        ],
+    ))
+}
+
+/// `primFaceForall'`'s `toFaceMapsPrim`: rebuild `∀ i. φ` from the disjunctive
+/// normal form of `φ`, dropping every conjunct that mentions the bound `i`.
+///
+/// ```haskell
+/// toFaceMapsPrim t = do
+///   us' <- decomposeInterval t
+///   fr <- getTerm … PrimFaceForall
+///   let
+///     us = [ map Left (IntMap.toList bsm) ++ map Right ts
+///          | (bsm, ts) <- us', 0 `IntMap.notMember` bsm ]
+///     fm (i, b) = if b then var (i - 1) else unview (INeg (argN (var $ i - 1)))
+///     ffr t = fr `apply` [argN $ Lam defaultArgInfo $ Abs "i" t]
+///     conjuncts [] = unview IOne
+///     conjuncts [x] = either fm ffr x
+///     conjuncts (x:xs) =
+///       foldr (\ x r -> unview (IMin (argN (either fm ffr x)) (argN r)))
+///         (either fm ffr x) xs
+///     disjuncts = foldr
+///       (\ conj rest -> unview (IMax (argN (conjuncts conj)) (argN rest)))
+///       (unview IZero) us
+///   return $ case us' of
+///     [(m, [_])] | null m -> Nothing
+///     _ -> Just disjuncts
+/// ```
+///
+/// `t` is the body of the lambda, so de Bruijn 0 is the quantified `i` and
+/// every other variable is one closer than it will be in the result — hence
+/// the `i - 1` in `fm`.  A conjunct that *does* mention `i` is simply dropped:
+/// `∀ i` of something that constrains `i` is `i0` unless it holds for both
+/// endpoints, and a leftover neutral that mentions `i` is handled instead by
+/// `ffr`, which re-wraps it and leaves the `∀` in the term.
+///
+/// # Deviation from the Haskell original
+///
+/// `Nothing` here means "stay stuck", and the `us' == [(∅, [_])]` guard is the
+/// one case it fires on: a `φ` that decomposed to a single conjunct which is a
+/// single opaque neutral and no variable constraints, i.e. one that
+/// `disjuncts` would rebuild as `∀ i. φ` — the very term being reduced.
+/// Returning it would be a loop, which is why upstream refuses to.
+///
+/// Iterative throughout: `conjuncts` and `disjuncts` are right folds and are
+/// written as reverse loops, because the DNF of an interval expression is
+/// user-sized (PORTING.md: recursion iterative on user-sized data).
+fn face_forall(tc: &mut Tc<'_>, t: TermId) -> TCM<Option<TermId>> {
+    use crate::primitive::cubical::base::{imax, imin, ineg};
+
+    // One literal of the DNF, already rebuilt as a term in the *outer* scope.
+    // Upstream's `Either (Int, Bool) Term` is resolved by `fm`/`ffr` at the
+    // point of use; doing it eagerly here costs one pass and saves carrying the
+    // sum type through two folds.
+    let decomposed = crate::conversion::cubical::decompose_interval(tc, t)?;
+
+    // `decomposeInterval` (unprimed) = `decomposeInterval'` with the
+    // inconsistent mappings dropped: a variable constrained to *both*
+    // endpoints in one conjunct makes that conjunct unsatisfiable.
+    let mut us_prime: Vec<(Vec<(u32, bool)>, Vec<TermId>)> = Vec::new();
+    'conj: for (bsm, ts) in decomposed {
+        let mut m = Vec::with_capacity(bsm.len());
+        for (v, bs) in bsm {
+            match bs.to_singleton() {
+                Some(b) => m.push((v, b)),
+                None => continue 'conj,
+            }
+        }
+        us_prime.push((m, ts));
+    }
+
+    // `case us' of [(m, [_])] | null m -> Nothing`.  Computed on `us'`, before
+    // the `0 ∉ bsm` filter, exactly as upstream.
+    if us_prime.len() == 1 && us_prime[0].0.is_empty() && us_prime[0].1.len() == 1 {
+        return Ok(None);
+    }
+
+    let fr = crate::monad::builtin::get_primitive_term_(
+        tc,
+        agda_syntax::builtin::PrimitiveId::PrimFaceForall,
+    )?;
+    let visible = tc
+        .st
+        .terms
+        .intern_arg_info(agda_syntax::common::default_arg_info());
+    let sym_i = agda_utils::intern("i");
+
+    // `foldr (\conj rest -> IMax (conjuncts conj) rest) (unview IZero) us`,
+    // as a reverse loop over the conjuncts that survive `0 ∉ bsm`.
+    let mut disjuncts = crate::primitive::cubical::base::prim_izero(tc)?;
+    for (m, ts) in us_prime.into_iter().rev() {
+        if m.iter().any(|&(v, _)| v == 0) {
+            continue;
+        }
+        // The literals of this conjunct, in upstream's order: the variable
+        // constraints (ascending, as `IntMap.toList` gives them) and then the
+        // leftover neutrals.
+        let mut lits: Vec<TermId> = Vec::with_capacity(m.len() + ts.len());
+        for (v, b) in m {
+            // `fm (i, b) = if b then var (i - 1) else INeg (var (i - 1))`
+            let x = tc.st.terms.var(Tier::Scratch, v - 1, &[]);
+            lits.push(if b { x } else { ineg(tc, x)? });
+        }
+        for u in ts {
+            // `ffr t = fr `apply` [argN $ Lam defaultArgInfo $ Abs "i" t]`
+            let lam = tc.st.terms.lam(Tier::Scratch, visible, Abs::abs(sym_i, u));
+            lits.push(apply_elims(
+                &mut tc.st.terms,
+                Tier::Scratch,
+                fr,
+                &[Elim::Apply(visible, lam)],
+            ));
+        }
+        // `conjuncts`.  Upstream unfolds one step of the `foldr` to avoid a
+        // trailing `∧ i1`, so the empty conjunct is `i1`, a one-literal
+        // conjunct is that literal, and `[x0, x1, …, xn]` is
+        // `x1 ∧ (x2 ∧ (… ∧ x0))` — the head ends up *innermost*.  Transcribed
+        // as written: `∧` is associative and commutative up to conversion, but
+        // the term this builds is compared syntactically in places.
+        let conj = match lits.len() {
+            0 => crate::primitive::cubical::base::prim_ione(tc)?,
+            1 => lits[0],
+            _ => {
+                let mut acc = lits[0];
+                for &x in lits[1..].iter().rev() {
+                    acc = imin(tc, x, acc)?;
+                }
+                acc
+            }
+        };
+        disjuncts = imax(tc, conj, disjuncts)?;
+    }
+    Ok(Some(disjuncts))
+}
+
 /// The refusal for a cubical primitive that declares but does not compute.
 fn kan_op_unimplemented(p: agda_syntax::builtin::PrimitiveId) -> &'static str {
     use agda_syntax::builtin::PrimitiveId as P;
@@ -2331,13 +2943,24 @@ fn kan_op_unimplemented(p: agda_syntax::builtin::PrimitiveId) -> &'static str {
              primHComp and primTransp and therefore no more available than they are)"
         }
         P::PrimSubOut => "primSubOut (TypeChecking/Primitive/Cubical.hs primSubOut')",
-        P::PrimGlue | P::Prim_glue | P::Prim_unglue => {
-            "a Glue primitive (TypeChecking/Primitive/Cubical/Glue.hs)"
+        // Reached only from `prim^unglue`'s and `prim^unglueU`'s cases 2 and 3,
+        // which are the two equations of each that defer to
+        // `doGlueKanOp`/`doHCompUKanOp`.  Everything else about the two is
+        // ported; the message says which equation is missing rather than
+        // implying the whole primitive is.
+        P::Prim_unglue => {
+            "unglue of a transp or hcomp has to compute (TypeChecking/Primitive/Cubical/Glue.hs \
+             doGlueKanOp, which is primHComp and primTransp and therefore no more available \
+             than they are); this port has prim^unglue's other three equations and refuses \
+             here rather than picking the wrong face"
         }
-        P::Prim_glueU | P::Prim_unglueU => {
-            "a hcomp-of-types primitive (TypeChecking/Primitive/Cubical/HCompU.hs)"
+        P::Prim_unglueU => {
+            "unglueU of a transp or hcomp has to compute \
+             (TypeChecking/Primitive/Cubical/HCompU.hs doHCompUKanOp, which is primHComp and \
+             primTransp and therefore no more available than they are); this port has \
+             prim^unglueU's other three equations and refuses here rather than picking the \
+             wrong face"
         }
-        P::PrimFaceForall => "primFaceForall (TypeChecking/Primitive/Cubical.hs primFaceForall')",
         // Unreachable: `primitive_of` only answers for `computes` (handled
         // above this call) or `must_refuse_rather_than_stick` (every arm of
         // which is named above).  The primitive's own name is the honest

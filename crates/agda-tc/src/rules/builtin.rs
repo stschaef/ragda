@@ -220,6 +220,27 @@ pub enum BuiltinDescriptor {
     Sort(BuiltinSort),
     /// `BuiltinPostulate rel t`.
     Postulate(Relevance, TypeOf),
+    /// `BuiltinUnknown (Just t) verify`: "Builtin of any kind", whose type is
+    /// *checked* against `t`.
+    ///
+    /// # Only the `Just`, and only the trivial hook
+    ///
+    /// Upstream's constructor is `BuiltinUnknown (Maybe (TCM Type)) (Term ->
+    /// Type -> TCM ())`.  This variant is deliberately narrower on both fields,
+    /// and each narrowing is the same soundness argument the `Prim` variant's
+    /// doc makes:
+    ///
+    /// * `Nothing` means "infer the type", i.e. accept the name at whatever
+    ///   type it happens to have.  No entry in this table needs it, and one
+    ///   that did would be binding a builtin with *no* constraint on the name
+    ///   at all — so it is not representable here rather than representable and
+    ///   unused.
+    /// * The hook is dropped, so an entry may go in **only if** its upstream
+    ///   hook is `const $ const $ return ()`.  Both entries that use this
+    ///   variant today (`EQUIV`, `EQUIVFUN`) have exactly that hook; an entry
+    ///   whose hook does real verification would be a wrong accept waiting to
+    ///   happen and does not go in the table, as the module header requires.
+    Unknown(TypeOf),
 }
 
 /// `findBuiltinInfo`, as a match rather than a `find` over a list.
@@ -356,6 +377,33 @@ pub fn find_builtin_info(b: BuiltinId) -> Option<BuiltinDescriptor> {
         B::BuiltinSub => D::Postulate(common::relevant(), t_sub),
         B::BuiltinSubIn => D::Postulate(common::relevant(), t_sub_in),
 
+        // ---- Agda.Builtin.Cubical.Equiv ------------------------------------
+        //
+        // `(builtinEquiv    |-> BuiltinUnknown (Just …) (const $ const $ return ()))`
+        // `(builtinEquivFun |-> BuiltinUnknown (Just …) (const $ const $ return ()))`
+        //
+        // The hook really is trivial for both: the *type* is the whole of the
+        // constraint, which is why these two may use `D::Unknown` at all (see
+        // its doc).
+        //
+        // # Why `EQUIVPROOF` and `TRANSPPROOF` are **not** here
+        //
+        // Their upstream hooks are equally trivial, so the variant is not what
+        // stops them.  What stops them is that nothing in this port can *read*
+        // either one: `builtinEquivProof` is used only by
+        // `Primitive/Cubical/Glue.hs`'s `doGlueKanOp` and `builtinTranspProof`
+        // only by `HCompU.hs`'s `doHCompUKanOp`, and neither is ported.  An
+        // entry would be a producer with no consumer, and a soundness-relevant
+        // one: their types are the longest in the table (`EQUIVPROOF`'s alone
+        // spans `primSigma`, `primPath` and `primSub`), so a transcription
+        // slip would silently admit a *wrong* `equivProof` and there is no test
+        // in this port that could see it, because the only module that binds
+        // either — `Agda/Builtin/Cubical/Equiv.agda` and `HCompU.agda` — stops
+        // earlier on an unported extended lambda.  They go in when
+        // `doGlueKanOp` does, and are verifiable the same day.
+        B::BuiltinEquiv => D::Unknown(t_equiv),
+        B::BuiltinEquivFun => D::Unknown(t_equiv_fun),
+
         _ => return None,
     })
 }
@@ -369,6 +417,8 @@ pub fn builtin_kind_of_name(b: BuiltinId) -> Option<KindOfName> {
         BuiltinDescriptor::Data(..) => KindOfName::DataName,
         BuiltinDescriptor::Prim(..) | BuiltinDescriptor::Sort(_) => KindOfName::PrimName,
         BuiltinDescriptor::Postulate(..) => KindOfName::AxiomName,
+        // `BuiltinUnknown{} -> OtherDefName`.
+        BuiltinDescriptor::Unknown(_) => KindOfName::OtherDefName,
     })
 }
 
@@ -1734,6 +1784,28 @@ fn bind_builtin_info(
         }
 
         // ```haskell
+        // BuiltinUnknown mt f -> do
+        //   (v, t) <- caseMaybe mt (inferExpr e) $ \ tcmt -> do
+        //     t <- tcmt
+        //     (,t) <$> checkExpr e t
+        //   f v t
+        //   if | s == builtinRewrite -> …
+        //      | otherwise           -> bindBuiltinName s v
+        // ```
+        //
+        // `mt` is always `Just` here (see `BuiltinDescriptor::Unknown`), `f` is
+        // always the trivial hook, and `builtinRewrite` — the one name that
+        // takes the other branch — is not in this table, so what is left is
+        // check-then-bind.  In particular there is **no** `A.Def q` shape check:
+        // upstream binds the term it checked, whatever it is, which is what
+        // "builtin of any kind" means.
+        BuiltinDescriptor::Unknown(mk) => {
+            let t = mk(tc)?;
+            let v = term::check_expr(tc, e, t)?;
+            bind_builtin_name(tc, b, v)
+        }
+
+        // ```haskell
         // BuiltinPrim pfname axioms -> case e of
         //   A.Def qx -> do
         //     PrimImpl t pf <- lookupPrimitiveFunction pfname
@@ -2339,6 +2411,23 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                 .con(Tier::Scratch, ch, common::ConOrigin::ConOSystem, &[]);
             bind_builtin_name(tc, b, v)
         }
+
+        // `Just{} -> __IMPOSSIBLE__`: upstream's catch-all, and
+        // `BuiltinUnknown` is the only descriptor it can still catch.
+        //
+        // It is genuinely unreachable rather than merely believed to be: this
+        // path is `BuiltinNoDefPragma`, which the scope checker emits only for
+        // a `{-# BUILTIN b X #-}` whose `X` has no definition of its own, and
+        // `builtin_kind_of_name` answers `OtherDefName` for an `Unknown` — the
+        // one kind that is *not* in `builtinsNoDef`.  An error rather than a
+        // panic, because "unreachable" is a claim about another crate.
+        BuiltinDescriptor::Unknown(_) => Err(type_error(
+            "InvalidBuiltin",
+            format!(
+                "BUILTIN {} needs a name that is already defined",
+                b.get_builtin_id()
+            ),
+        )),
     }
 }
 
@@ -2624,4 +2713,112 @@ mod tests {
         assert!(is_untyped_builtin(BuiltinId::BuiltinFromString));
         assert!(!is_untyped_builtin(BuiltinId::BuiltinNat));
     }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Agda.Builtin.Cubical.Equiv                                                 */
+/* -------------------------------------------------------------------------- */
+
+/// ```haskell
+/// requireCubical CWithoutGlue >> runNamesT [] (
+///   hPi' "l"  (el $ cl primLevel) $ \ a ->
+///   hPi' "l'" (el $ cl primLevel) $ \ b ->
+///   nPi' "A" (sort . tmSort <$> a) $ \ bA ->
+///   nPi' "B" (sort . tmSort <$> b) $ \ bB ->
+///   ((sort . tmSort) <$> (cl primLevelMax <@> a <@> b)))
+/// ```
+///
+/// `_≃_`'s type, and *all* that `{-# BUILTIN EQUIV #-}` constrains: the hook
+/// upstream pairs it with is `const $ const $ return ()`.  Note the two
+/// `nPi'`s — `A` and `B` are **visible**, which is what makes `A ≃ B` write the
+/// way it does; making them hidden here would accept a differently-shaped `_≃_`
+/// and every later `primEquiv <@> bA <@> bB` would be applying a visible
+/// argument to a hidden binder.
+fn t_equiv(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("l", lvl, |b, la| {
+        let lvl = t_level(b.tc)?;
+        b.hpi("l'", lvl, |b, lb| {
+            let lav = b.var(la);
+            let set_a = set_of_level(b, lav);
+            b.npi("A", set_a, |b, _ba| {
+                let lbv = b.var(lb);
+                let set_b = set_of_level(b, lbv);
+                b.npi("B", set_b, |b, _bb| {
+                    let (lav, lbv) = (b.var(la), b.var(lb));
+                    let m = level_max(b, lav, lbv)?;
+                    Ok(set_of_level(b, m))
+                })
+            })
+        })
+    })
+}
+
+/// ```haskell
+/// requireCubical CWithoutGlue >> runNamesT [] (
+///   hPi' "l"  (el $ cl primLevel) $ \ a ->
+///   hPi' "l'" (el $ cl primLevel) $ \ b ->
+///   hPi' "A" (sort . tmSort <$> a) $ \ bA ->
+///   hPi' "B" (sort . tmSort <$> b) $ \ bB ->
+///   el' (cl primLevelMax <@> a <@> b) (cl primEquiv <#> a <#> b <@> bA <@> bB) -->
+///   (el' a bA --> el' b bB))
+/// ```
+///
+/// `equivFun`'s type.  Here `A` and `B` are `hPi'`, where `_≃_`'s are `nPi'`:
+/// the two signatures genuinely differ and each is transcribed as written.
+/// `prim^unglue`'s `φ = i1` equation applies this term with four implicit
+/// arguments and two explicit ones, in that order, taking their hiding off its
+/// own spine — so a mistake here shows up there as an ill-formed application
+/// rather than as a wrong value.
+fn t_equiv_fun(tc: &mut Tc<'_>) -> TCM<Type> {
+    require_cubical(tc, common::Cubical::CWithoutGlue)?;
+    let equiv = crate::monad::builtin::get_builtin_(tc.st, BuiltinId::BuiltinEquiv)?;
+    let mut b = Build::new(tc);
+    let lvl = t_level(b.tc)?;
+    b.hpi("l", lvl, |b, la| {
+        let lvl = t_level(b.tc)?;
+        b.hpi("l'", lvl, |b, lb| {
+            let lav = b.var(la);
+            let set_a = set_of_level(b, lav);
+            b.hpi("A", set_a, |b, ba| {
+                let lbv = b.var(lb);
+                let set_b = set_of_level(b, lbv);
+                b.hpi("B", set_b, |b, bb| {
+                    // `cl primEquiv <#> a <#> b <@> bA <@> bB`
+                    let lav = b.var(la);
+                    let x = b.happ(equiv, lav);
+                    let lbv = b.var(lb);
+                    let x = b.happ(x, lbv);
+                    let bav = b.var(ba);
+                    let x = b.app(x, bav);
+                    let bbv = b.var(bb);
+                    let x = b.app(x, bbv);
+                    let (lav, lbv) = (b.var(la), b.var(lb));
+                    let m = level_max(b, lav, lbv)?;
+                    let dom = b.el_at(m, x);
+                    let (lav, bav) = (b.var(la), b.var(ba));
+                    let a_ty = b.el_at(lav, bav);
+                    let (lbv, bbv) = (b.var(lb), b.var(bb));
+                    let b_ty = b.el_at(lbv, bbv);
+                    let inner = b.arrow(a_ty, b_ty);
+                    Ok(b.arrow(dom, inner))
+                })
+            })
+        })
+    })
+}
+
+/// `cl primLevelMax <@> a <@> b`.
+fn level_max(b: &mut Build<'_, '_>, x: TermId, y: TermId) -> TCM<TermId> {
+    let f = crate::monad::builtin::get_builtin_(b.tc.st, BuiltinId::BuiltinLevelMax)?;
+    let t = b.app(f, x);
+    Ok(b.app(t, y))
+}
+
+/// `sort . tmSort <$> l`: `Set l`, as a type.
+fn set_of_level(b: &mut Build<'_, '_>, l: TermId) -> Type {
+    let s = b.tm_sort(l);
+    b.sort_as_type(s)
 }

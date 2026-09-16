@@ -274,6 +274,20 @@ pub fn computes(p: PrimitiveId) -> bool {
         // `primSubOut'`, **in full**: both of its equations are ported, so
         // this one is not a partial answer.
             | P::PrimSubOut
+        // The `Glue` family.  `primGlue`, `prim^glue` and `prim^glueU` are
+        // ported **in full** — two equations each upstream (`φ = i1` and
+        // `NoReduction`), both transcribed — for the same reason `primSubOut`
+        // is: a `Glue` type at `φ ≠ i1` genuinely *is* a neutral type former
+        // and a `glue t a` genuinely *is* a constructor, so going stuck there
+        // is upstream's behaviour and not an approximation of it.
+            | P::PrimGlue | P::Prim_glue | P::Prim_glueU
+        // `prim^unglue` and `prim^unglueU` have four equations each and three
+        // are ported; the two that defer to `doGlueKanOp`/`doHCompUKanOp`
+        // refuse from inside their own arm, exactly as the Kan operations do.
+            | P::Prim_unglue | P::Prim_unglueU
+        // `primFaceForall'`, **in full**: all four of its equations, including
+        // `toFaceMapsPrim`, which `decomposeInterval` already supplies.
+            | P::PrimFaceForall
     )
 }
 
@@ -298,25 +312,13 @@ fn not_ported(p: PrimitiveId) -> TCErr {
     // `PrimitiveId` is a small closed enum, so the `&'static str` that
     // `TCErr::NotImplemented` requires can come off a match rather than a
     // leaked `format!`.
+    // The six arms that used to stand here — `primGlue`, `prim^glue`,
+    // `prim^unglue`, `prim^glueU`, `prim^unglueU` and `primFaceForall` — are
+    // gone because `primitive_impl` now answers for all six, so none of them
+    // could reach this function.  A dead arm here is worse than no arm: it
+    // reads as a live refusal and would have to be disbelieved by anyone
+    // auditing what this port declines to declare.
     TCErr::NotImplemented(match p {
-        PrimitiveId::PrimGlue => {
-            "primitive primGlue (TypeChecking/Primitive/Cubical/Glue.hs is not ported)"
-        }
-        PrimitiveId::Prim_glue => {
-            "primitive prim^glue (TypeChecking/Primitive/Cubical/Glue.hs is not ported)"
-        }
-        PrimitiveId::Prim_unglue => {
-            "primitive prim^unglue (TypeChecking/Primitive/Cubical/Glue.hs is not ported)"
-        }
-        PrimitiveId::Prim_glueU => {
-            "primitive prim^glueU (TypeChecking/Primitive/Cubical/HCompU.hs is not ported)"
-        }
-        PrimitiveId::Prim_unglueU => {
-            "primitive prim^unglueU (TypeChecking/Primitive/Cubical/HCompU.hs is not ported)"
-        }
-        PrimitiveId::PrimFaceForall => {
-            "primitive primFaceForall (TypeChecking/Primitive/Cubical.hs primFaceForall')"
-        }
         PrimitiveId::PrimLockUniv => "primitive primLockUniv",
         // `PrimitiveId::as_str` is already `&'static str` — the primitive's own
         // Agda name — so a census bucket is one primitive wide without a
@@ -364,6 +366,12 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
         P::PrimHComp => cubical::prim_hcomp(tc)?,
         P::PrimComp => cubical::prim_comp(tc)?,
         P::PrimSubOut => cubical::prim_sub_out(tc)?,
+        P::PrimGlue => cubical::glue::prim_glue(tc)?,
+        P::Prim_glue => cubical::glue::prim_glue_intro(tc)?,
+        P::Prim_unglue => cubical::glue::prim_unglue(tc)?,
+        P::Prim_glueU => cubical::hcompu::prim_glue_u(tc)?,
+        P::Prim_unglueU => cubical::hcompu::prim_unglue_u(tc)?,
+        P::PrimFaceForall => cubical::prim_face_forall(tc)?,
         _ => return Ok(None),
     }))
 }
@@ -432,10 +440,20 @@ mod tests {
         }
     }
 
-    /// The `Glue` family and the two remaining eliminators are untouched: no
-    /// equation of any of them is ported, so they refuse at the head.
+    /// The `Glue` family is declarable and every one of the six has at least
+    /// one ported equation, so none of them refuses *at the head* any more.
+    ///
+    /// This test used to be `glue_family_still_refuses_wholesale` and asserted
+    /// the exact opposite.  What survives the change is the part that was ever
+    /// load-bearing: the family's refusals have **moved inwards**, from the
+    /// head of `step_prim` into the two `prim^unglue`/`prim^unglueU` arms that
+    /// would otherwise have to call `doGlueKanOp`, and dropping out of
+    /// `must_refuse_rather_than_stick` is what that move *is*.  It is not a
+    /// relaxation: the set never meant "cubical", it meant "a stuck term here
+    /// would be an approximation of an answer we owe", and for a `Glue` type at
+    /// `φ ≠ i1` there is no such answer.
     #[test]
-    fn glue_family_still_refuses_wholesale() {
+    fn glue_family_is_declarable_and_computes() {
         for p in [
             PrimitiveId::PrimGlue,
             PrimitiveId::Prim_glue,
@@ -445,8 +463,73 @@ mod tests {
             PrimitiveId::PrimFaceForall,
         ] {
             assert!(is_upstream_primitive(p), "{p:?}");
-            assert!(!computes(p), "{p:?} must refuse, not approximate");
-            assert!(crate::reduce::must_refuse_rather_than_stick(p), "{p:?}");
+            assert!(computes(p), "{p:?} has ported equations");
+            assert!(
+                !crate::reduce::must_refuse_rather_than_stick(p),
+                "{p:?} refuses from inside its own arm, not at the head"
+            );
+        }
+    }
+
+    /// Everything `computes` claims, `reduce.rs` must be able to *enter*: a
+    /// primitive with a ported equation and no arity would fire at zero
+    /// arguments and then index a spine that is not there.
+    ///
+    /// This catches the one mistake this file can make silently.  `prim_arity`
+    /// has a `_ => 0` fallback, so forgetting to add a primitive to it does not
+    /// fail to compile; it makes `enter_prim` accept an empty spine and the
+    /// arm's first `spine[idx]` panic.  Every arity below is upstream's
+    /// `primFun __IMPOSSIBLE__ n` at the corresponding `primFoo'`.
+    #[test]
+    fn everything_that_computes_has_an_arity() {
+        use PrimitiveId as P;
+        for (p, n) in [
+            (P::PrimIMin, 2),
+            (P::PrimIMax, 2),
+            (P::PrimINeg, 1),
+            (P::PrimPOr, 6),
+            (P::PrimPartial, 0),
+            (P::PrimPartialP, 0),
+            (P::PrimTrans, 4),
+            (P::PrimHComp, 5),
+            (P::PrimComp, 5),
+            (P::PrimSubOut, 5),
+            (P::PrimGlue, 6),
+            (P::Prim_glue, 8),
+            (P::Prim_unglue, 7),
+            (P::Prim_glueU, 6),
+            (P::Prim_unglueU, 5),
+            (P::PrimFaceForall, 1),
+        ] {
+            assert!(computes(p), "{p:?}");
+            assert_eq!(crate::reduce::prim_arity(p), n, "{p:?}");
+        }
+        // And nothing that computes is missing from the list above.
+        for p in PrimitiveId::ALL {
+            if computes(*p) {
+                assert!(
+                    [
+                        P::PrimIMin,
+                        P::PrimIMax,
+                        P::PrimINeg,
+                        P::PrimPOr,
+                        P::PrimPartial,
+                        P::PrimPartialP,
+                        P::PrimTrans,
+                        P::PrimHComp,
+                        P::PrimComp,
+                        P::PrimSubOut,
+                        P::PrimGlue,
+                        P::Prim_glue,
+                        P::Prim_unglue,
+                        P::Prim_glueU,
+                        P::Prim_unglueU,
+                        P::PrimFaceForall,
+                    ]
+                    .contains(p),
+                    "{p:?} computes but has no checked arity"
+                );
+            }
         }
     }
 }

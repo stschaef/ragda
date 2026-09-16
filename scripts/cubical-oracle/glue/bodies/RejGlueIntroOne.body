@@ -1,0 +1,7 @@
+-- The swapped sibling of `AccGlueIntroOne`: `prim^glue` must return the element
+-- its partial argument carries, and no other inhabitant of the same type.
+g : B
+g = prim^glue {A = A} {i1} {λ _ → B} {λ _ → ee} (λ _ → b) (equivFun ee b)
+
+postulate pg : PB g
+postulate ok : useB b₂ pg

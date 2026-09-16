@@ -1,0 +1,12 @@
+-- "Case 1: unglue (glue a) = a."  At a *variable* extent ψ, so the `φ = i1`
+-- equation cannot fire and it is the projection that has to.
+--
+-- The base is `equivFun ee b` for the coherence reason `AccGlueIntroOne`
+-- records; what the case observes is that `unglue` gave back **that** base and
+-- not some other element of `A`.
+u : A
+u = prim^unglue {A = A} {ψ} {λ _ → B} {λ _ → ee}
+      (prim^glue {A = A} {ψ} {λ _ → B} {λ _ → ee} (λ _ → b) (equivFun ee b))
+
+postulate pu : PA u
+postulate ok : useA (equivFun ee b) pu

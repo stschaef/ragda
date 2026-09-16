@@ -1,0 +1,5 @@
+-- `∀ i. (ψ ∧ i)` is `i0`: the single conjunct mentions the quantified variable,
+-- so it is dropped whole — the `ψ` in it does **not** survive.  A `∀` that
+-- filtered *literals* rather than *conjuncts* would return `ψ` here.
+postulate q : Q (primFaceForall (λ i → primIMin ψ i))
+postulate ok : use i0 q

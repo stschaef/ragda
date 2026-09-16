@@ -231,6 +231,24 @@ for f in "$src"/cc/*.agda; do
   cp "$f" "$work/"
 done
 
+# The `Glue` half lives in `glue/` with a **second prelude**, and it has to be
+# separate rather than folded into the one above.  `glue/prelude.inc` declares
+# `primGlue`, `prim^glue`, `prim^unglue` and `primFaceForall` itself, and binds
+# `EQUIV`/`EQUIVFUN` to postulates, because `Agda/Builtin/Cubical/Glue.agda` is
+# unreachable — it re-exports `Equiv.agda`, which opens `HCompU.Helpers`, whose
+# `hfill` is an extended lambda, and extended lambdas are unported.  Splicing
+# those declarations onto the interval prelude instead would put them in front
+# of all 37 cases next door and change what those measure.
+for b in "$src"/glue/bodies/*.body; do
+  stem="$(basename "$b" .body)"
+  {
+    printf '{-# OPTIONS --cubical #-}\n\nmodule %s where\n\n' "$stem"
+    cat "$src/glue/prelude.inc"
+    printf '\n'
+    cat "$b"
+  } > "$work/$stem.agda"
+done
+
 fail=0
 for f in "$work"/*.agda; do
   stem="$(basename "$f" .agda)"

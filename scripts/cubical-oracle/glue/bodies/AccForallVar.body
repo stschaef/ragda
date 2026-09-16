@@ -1,0 +1,8 @@
+-- `∀ i. i` is `i0`: the conjunct constrains the quantified variable, so
+-- `toFaceMapsPrim` drops it and the disjunction is empty.
+--
+-- This is the sharp `primFaceForall` case.  A `∀` that forgot the
+-- `0 \`IntMap.notMember\` bsm` filter would return the bound variable itself —
+-- ill-scoped, but the checker would see `i1` or a stuck term, not an error.
+postulate q : Q (primFaceForall (λ i → i))
+postulate ok : use i0 q

@@ -1,0 +1,15 @@
+-- `prim^glue`'s **coherence obligation**, which is not a value test but a
+-- skipped-obligation test: `prim^glue {φ} t a` requires `a` to agree with
+-- `equivFun e (t o)` under `φ`, and `prim^glue` is in `constrainedPrims`
+-- precisely because checking it emits that constraint.  Here `a` is an
+-- unrelated inhabitant of `A`, so `agda` rejects with
+-- `[UnequalTerms] a /= equivFun ee b`.
+--
+-- A port that declared `prim^glue` at the right type but never emitted the
+-- constraint accepts this, and every *value* case in this directory would
+-- still pass — which is why it is here and separate.
+g : B
+g = prim^glue {A = A} {i1} {λ _ → B} {λ _ → ee} (λ _ → b) a
+
+postulate pg : PB g
+postulate ok : useB b pg
