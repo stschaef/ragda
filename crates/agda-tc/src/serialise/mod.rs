@@ -259,7 +259,14 @@ pub enum Error {
     /// A non-empty list was encoded empty.
     Empty { what: &'static str },
     /// A scratch-tier handle reached the serialiser.  §8 risk 1.
-    ScratchHandle { raw: u32 },
+    ///
+    /// `what` names the `Definition` field it came out of, or
+    /// `"a reachable subterm"` when the backstop in `Graph::build` caught it
+    /// below the roots.  A raw index on its own is what 86 of the 237
+    /// certifying `test/Succeed` modules got instead of an interface, and it
+    /// identifies nothing: the fix is in whichever pass stored the handle, and
+    /// the field is the only thing that says which pass that is.
+    ScratchHandle { raw: u32, what: &'static str },
     /// The reserved node index 0 was reached.
     NullHandle,
     /// The persistent tier is meant to be a DAG and was not.
@@ -336,10 +343,10 @@ impl std::fmt::Display for Error {
             Error::TooLarge => write!(f, "interface image too large"),
             Error::OutOfMemory => write!(f, "out of memory building the interface image"),
             Error::Empty { what } => write!(f, "{what} must not be empty"),
-            Error::ScratchHandle { raw } => write!(
+            Error::ScratchHandle { raw, what } => write!(
                 f,
-                "a scratch-tier handle ({raw:#x}) reached the serialiser; it would be \
-                 reclaimed and read back as a wrong term"
+                "a scratch-tier handle ({raw:#x}) reached the serialiser in {what}; it \
+                 would be reclaimed and read back as a wrong term"
             ),
             Error::NullHandle => write!(f, "the reserved node index 0 reached the serialiser"),
             Error::Cycle => write!(f, "the persistent term arena is not a DAG"),
@@ -481,6 +488,36 @@ pub struct Provenance {
     /// state: a certificate is either what the check produced or absent, and
     /// a reader that finds `None` must re-check.
     pub certificate: Option<Vec<String>>,
+    /// `iWarnings`: the warning report the writing run printed, **rendered**.
+    ///
+    /// Empty for a module that warned about nothing, and then no `WARNINGS`
+    /// section is written at all -- which is 131 of the 142 `test/Succeed`
+    /// modules that get an interface.  The other 11 are why this field exists:
+    /// a warm load used to return an empty stdout for all 142, so those 11
+    /// printed a warning cold and nothing warm, and the `.warn` golden beside
+    /// each of them is the cold answer.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// Upstream stores `iWarnings :: [TCWarning]` -- structured warnings that
+    /// the reading run renders itself.  This stores the rendered bytes.
+    ///
+    /// What is gained is exactly the property that matters: a warm run must
+    /// print what the cold run printed, and the way to be sure of that is to
+    /// print the same bytes.  Re-rendering from structure would mean the warm
+    /// path and the cold path each had a renderer, and two renderers that have
+    /// to agree are two renderers that eventually will not.
+    ///
+    /// What is lost is the ability to re-render under different `-W` flags.
+    /// That is not a loss here: the `-W` words are part of the command line,
+    /// the command line is folded into [`Provenance::options_hash`] verbatim,
+    /// and a different one therefore invalidates the image rather than
+    /// re-rendering it.
+    ///
+    /// It rides in its own section ([`section::SectionKind::WARNINGS`]) and
+    /// **not** in `OPTIONS`, so that [`read_probe`] -- which runs once per cone
+    /// module on a warm run -- never pages it in.
+    pub warnings: String,
 }
 
 /// Evidence that a *validated* image recorded a certificate.
@@ -566,7 +603,31 @@ fn read_options_section(img: &Image<'_>) -> Result<Provenance> {
         imported_modules,
         unresolved,
         certificate,
+        // Not in this section; `pass_the_gates` calls
+        // `read_warnings_section` next.  `read_probe` leaves it empty on
+        // purpose: the probe reads unverified bytes, and these go to a
+        // terminal.
+        warnings: String::new(),
     })
+}
+
+/// The `WARNINGS` section: the report the writing run printed, verbatim.
+///
+/// Absent means "this module warned about nothing", which is 131 of the 142
+/// `test/Succeed` modules that get an interface at all -- so the section is
+/// optional and its absence is not an error.
+///
+/// Reached only from [`pass_the_gates`], after [`check_checksums`]: these bytes
+/// are written to the user's stdout, so the alternative to verifying them first
+/// is printing whatever happens to be in the file.
+fn read_warnings_section(img: &Image<'_>) -> Result<String> {
+    let Some(body) = img.section(SectionKind::WARNINGS)? else {
+        return Ok(String::new());
+    };
+    // Not `from_utf8_lossy`: a warning report that is not UTF-8 is a corrupt
+    // image, and silently substituting U+FFFD would put the replacement
+    // character into a `.warn` comparison and call it a match.
+    String::from_utf8(body.to_vec()).map_err(|_| Error::BadUtf8 { what: "WARNINGS" })
 }
 
 fn write_options_section(p: &Provenance) -> Vec<u8> {
@@ -653,6 +714,19 @@ impl Sections {
         self.b.push(kind, body);
     }
 
+    /// [`Sections::push`] for an optional section, which is absent rather than
+    /// empty when it has nothing to say.
+    ///
+    /// The checksum has to be skipped along with the body: [`check_checksums`]
+    /// requires every kind in the table to be present in the file, so a
+    /// checksum recorded for a section that was not written is a
+    /// `BadSectionTable` on every load.
+    fn push_nonempty(&mut self, kind: SectionKind, body: Vec<u8>) {
+        if !body.is_empty() {
+            self.push(kind, body);
+        }
+    }
+
     /// Hand over what an [`ArenaWriter`] produced, recording each section's
     /// checksum.  The writer's own `install` cannot do this because it does
     /// not know about the header.
@@ -718,6 +792,14 @@ pub fn encode_module(
     // because it is what a staleness probe reads and what a reader must be
     // able to reject on before it has looked at a single term.
     secs.push(SectionKind::OPTIONS, write_options_section(provenance));
+
+    // WARNINGS: what the writing run printed, verbatim.  See
+    // `Provenance::warnings`.  `push_nonempty`, so a module that warned about
+    // nothing carries no section -- the overwhelming majority.
+    secs.push_nonempty(
+        SectionKind::WARNINGS,
+        provenance.warnings.as_bytes().to_vec(),
+    );
 
     // COMPILED_CLAUSES, before any table section, because encoding a case tree
     // extends four of them: the constructor keys, the projection names, the
@@ -932,6 +1014,10 @@ pub struct Decoded {
     /// not a licence: it means the module was not certified when this image
     /// was written, and a caller that wants a verdict must re-check.
     pub certificate: Option<CertificateRecord>,
+    /// `iWarnings`, rendered: what the writing run printed, or empty.  A warm
+    /// load must put these bytes on stdout.  See [`Provenance::warnings`] for
+    /// why they are stored rendered rather than structured.
+    pub warnings: String,
     /// The definitions, **with image-local `CCId`s**.
     ///
     /// A `Definition`'s `funCompiled`/`primCompiled` is a position in
@@ -1004,7 +1090,33 @@ impl Decoded {
                 Defn::Primitive(p) => remap(&mut p.compiled)?,
                 _ => {}
             }
-            st.add_definition(d);
+            // **`_sigInstances` is rebuilt here, not read from a section.**
+            //
+            // `Signature::instances` is a `QNameId -> [DefId]` index keyed by
+            // the *class* — the head of the instance's type — and a `DefId` is
+            // a position in the signature being installed into, so an image
+            // cannot name one.  What an image *can* name is `defInstance`,
+            // which is that same class `QName` and already travels in
+            // `DEFINITION_BLOB`; the index is a derived view of it.
+            //
+            // So the section the container reserved (`INSTANCES`) stays
+            // unwritten on purpose: a second copy of this fact on disk could
+            // disagree with the definitions beside it, and an instance table
+            // that disagrees with the signature is exactly the wrong accept
+            // this must not have.  `monad::signature::copy_def_` rebuilds it
+            // the same way when it copies a definition, and for the same
+            // reason.
+            //
+            // Getting this wrong is not a crash.  A module installed with an
+            // empty instance table resolves instance search differently from
+            // one that was checked: fewer candidates, so an
+            // `InstanceNoCandidate` where `agda` succeeds, or a *unique*
+            // candidate where `agda` reports an ambiguity.  Both are silent.
+            let class = d.instance;
+            let id = st.add_definition(d);
+            if let Some(c) = class {
+                st.add_instance(c, id);
+            }
         }
         Ok(n)
     }
@@ -1055,7 +1167,10 @@ struct Gated {
 ///    table, in both directions: a section in the file but not the table is as
 ///    much an error as the reverse.
 /// 4. Only now [`read_options_section`], which is where the certificate rows
-///    live.
+///    live, and [`read_warnings_section`], whose bytes go straight to the
+///    user's stdout -- so they must be checksummed first for a reason one step
+///    shorter than the certificate's: an unverified `WARNINGS` section is
+///    arbitrary bytes on a terminal.
 ///
 /// Step 4 after step 3 is the whole point. `read_probe` deliberately never
 /// gets here: it reads the same fields from *unverified* bytes, which is why
@@ -1063,7 +1178,8 @@ struct Gated {
 fn pass_the_gates(img: &Image<'_>) -> Result<Gated> {
     let (shape_hash, module, sums) = read_header_section(img)?;
     check_checksums(img, &sums)?;
-    let provenance = read_options_section(img)?;
+    let mut provenance = read_options_section(img)?;
+    provenance.warnings = read_warnings_section(img)?;
     Ok(Gated {
         header: Header {
             format_version: FORMAT_VERSION,
@@ -1125,6 +1241,10 @@ pub struct LazyModule {
     pub imported_modules: Vec<(String, Hash)>,
     pub unresolved: Vec<String>,
     pub certificate: Option<CertificateRecord>,
+    /// `iWarnings`, rendered: what the writing run printed, or empty.  A warm
+    /// load must put these bytes on stdout.  See [`Provenance::warnings`] for
+    /// why they are stored rendered rather than structured.
+    pub warnings: String,
     /// How many definitions the image holds.  Known from the region table
     /// without decoding a single one — which is the whole point.
     pub def_count: usize,
@@ -1260,6 +1380,7 @@ pub fn decode_module_lazy(bs: Vec<u8>) -> Result<LazyModule> {
         imported_modules: provenance.imported_modules,
         unresolved: provenance.unresolved,
         certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
+        warnings: provenance.warnings,
         def_count: n,
         shared,
         regions,
@@ -1539,6 +1660,7 @@ pub fn decode_module(bs: &[u8], t: &mut Terms) -> Result<Decoded> {
         imported_modules: provenance.imported_modules,
         unresolved: provenance.unresolved,
         certificate: provenance.certificate.map(|rows| CertificateRecord { rows }),
+        warnings: provenance.warnings,
         defs: out,
         compiled_clauses,
         shared: *shared,

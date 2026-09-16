@@ -17,21 +17,29 @@
 //! 2. the file exists, and its 24-byte prefix carries this build's
 //!    `FORMAT_ID`;
 //! 3. its `HEADER` section carries this build's `SHAPE_HASH`;
-//! 4. `prefix.source_hash == hash_text(the current text of p)`;
+//! 4. `prefix.source_hash == hash_text(the current text of p)` — asked twice,
+//!    first off the sixteen bytes `driver::probe` reads and then again off the
+//!    whole file, because the cheap ask is what stops a full read of a 60-114
+//!    KB image in order to learn that the file was edited;
 //! 5. its recorded option fingerprint equals [`fingerprint`] of the options,
 //!    the dialect and **the binary** this run is;
-//! 6. every module in the recorded cone still resolves, **by name, on the
+//! 6. `prefix.full_hash` is the [`full_hash`] of the source hash and the cone
+//!    the `OPTIONS` section records — the invariant `serialise::prefix` states
+//!    and, until this line existed, nothing enforced;
+//! 7. every module in the recorded cone still resolves, **by name, on the
 //!    include path in force now**, to a file whose text hashes to the recorded
 //!    hash;
-//! 7. every module the writing run looked for and did *not* find still fails
+//! 8. every module the writing run looked for and did *not* find still fails
 //!    to resolve — see [`Provenance::unresolved`];
-//! 8. every section body hashes to what the header's checksum table says;
-//! 9. it records a certificate.
+//! 9. every section body hashes to what the header's checksum table says;
+//! 10. it records a certificate.
 //!
-//! 1-7 are this module.  8 is `serialise::decode_module_lazy`, which is also
-//! what mints the `CertificateRecord` that 9 is about; the ordering is
-//! deliberate, because 8 is the expensive one and 1-7 are what makes it worth
+//! 1-8 are this module.  9 is `serialise::decode_module_lazy`, which is also
+//! what mints the `CertificateRecord` that 10 is about; the ordering is
+//! deliberate, because 9 is the expensive one and 1-8 are what makes it worth
 //! doing.
+//!
+//! [`full_hash`]: agda_tc::serialise::hash::full_hash
 //!
 //! [`Provenance::unresolved`]: agda_tc::serialise::Provenance::unresolved
 //!
@@ -81,10 +89,22 @@
 //!   [`binary_identity`] compares; a byte-identical rebuild at the same path
 //!   and the same mtime would be believed, and would have given the same
 //!   answer anyway.
-//! * **The cold run and the warm run print the same thing.** They do, because
-//!   both print nothing: this build renders no scope warning and an interface
-//!   records none. `tests/interface_files.rs` asserts it rather than assuming
-//!   it, and says what to do when the assertion starts failing.
+//! * **The cold run and the warm run print the same thing.** Not an
+//!   assumption any more, and it was a false one: this entry used to read
+//!   "they do, because both print nothing: this build renders no scope warning
+//!   and an interface records none". It renders them, and 11 of the 142
+//!   `test/Succeed` modules that get an interface printed a warning block cold
+//!   and nothing warm. The warm path replays the `WARNINGS` section; see
+//!   [`Loaded::warnings`] and `tests/interface_files.rs`'s
+//!   `a_module_with_warnings_says_the_same_thing_warm_as_cold`, whose fixture
+//!   now has to print something for the test to mean anything.
+//!
+//!   What is still assumed is narrower: **a warm run's `-v` trace may differ**,
+//!   and does, because it describes what *this* run did — "loaded" rather than
+//!   "wrote", and each post-pass row marked "(from the interface)". `agda -v`
+//!   differs the same way. One corpus case makes it observable without `-v` on
+//!   the command line: `test/Succeed/Issue2177`, whose `.flags` is
+//!   `-v check.ranges:100`.
 //!
 //! # Deviations from the Haskell original
 //!
@@ -407,6 +427,24 @@ pub struct Loaded {
     pub definitions: usize,
     /// The image's size on disk, for the benchmark.
     pub bytes: usize,
+    /// What the writing run printed, rendered, or `""`.
+    ///
+    /// The warm path's whole stdout. It is not a diagnostic and not optional:
+    /// 11 of the 142 `test/Succeed` modules that get an interface print a
+    /// warning block, each has a `.warn` golden that records it, and a warm run
+    /// that returned an empty stdout for all 142 printed less than the cold run
+    /// for those 11 -- measured, not hypothesised.
+    ///
+    /// The module documentation used to assert the opposite ("both print
+    /// nothing: this build renders no scope warning") and
+    /// `tests/interface_files.rs` asserted it on a fixture whose warning
+    /// `warnings::on_success` filters out, so the test compared "" with "".
+    /// `a_module_with_warnings_says_the_same_thing_warm_as_cold` now guards on
+    /// the output rather than on the AST dump, and
+    /// `a_warning_replayed_from_the_interface_is_the_cold_runs_own_bytes`
+    /// checks that the replay comes from the image rather than from the warm
+    /// path re-deriving the text.
+    pub warnings: String,
 }
 
 /// Try to answer for this file out of its interface.
@@ -430,19 +468,79 @@ pub fn load(
     if !path.is_file() {
         return Err(Stale::Absent);
     }
+
+    // 4, cheaply: `getInterfaceFileHashes`, which is sixteen bytes at offset
+    // zero and nothing else.
+    //
+    // This is what `prefix::probe_hashes` and `driver::probe` were written for
+    // and what the prefix's byte-for-byte-upstream layout exists to make
+    // possible, and until now neither had a caller: `load` read the *whole*
+    // file and then asked `read_probe` for the same two hashes. On the common
+    // miss -- the source was edited, which is every save in an editor loop --
+    // that was a full read of a median 60-114 KB image (447 KB at the tail) to
+    // learn what byte 0 already said.
+    //
+    // It can only ever make the answer "stale": a match here is no evidence of
+    // anything, because these sixteen bytes carry no checksum, and the full
+    // read below re-reads and re-checks them.
+    let source_hash = hash_text(source);
+    match driver::probe(&path) {
+        Err(e) => return Err(Stale::Unusable(e.to_string())),
+        Ok(None) => return Err(Stale::Unusable("shorter than the prefix".to_owned())),
+        Ok(Some((sh, _fh))) if sh != source_hash => return Err(Stale::SourceChanged),
+        Ok(Some(_)) => {}
+    }
+
     let bytes = std::fs::read(&path).map_err(|e| Stale::Unusable(e.to_string()))?;
 
-    // 2, 3, 4, 5, 6, 7: the cheap half, off the prefix and two small sections. No
+    // 2, 3, 4, 5, 6, 7, 8: the cheap half, off the prefix and two small sections. No
     // checksum is verified here, which is why nothing believed on the strength
     // of it can be an *accept* — every one of these can only make the answer
     // "stale".
     let probe = agda_tc::serialise::read_probe(&bytes)
         .map_err(|e| Stale::Unusable(e.to_string()))?;
-    if probe.header.source_hash != hash_text(source) {
+    if probe.header.source_hash != source_hash {
         return Err(Stale::SourceChanged);
     }
     if probe.options_hash != fingerprint(inv, opts) {
         return Err(Stale::OptionsChanged);
+    }
+    // `iFullHash`, which was written on every interface this build has ever
+    // produced and read by nothing.
+    //
+    // `serialise::prefix`'s invariants section states it as a property of the
+    // format -- "`full_hash` in the prefix equals `hash::full_hash(source_hash,
+    // imported module hashes)` of the interface in the body ... a file where
+    // they disagree is corrupt and must be rejected" -- and no code anywhere
+    // rejected one. A comment-asserted safety property with no enforcement is
+    // the failure mode this file's own documentation warns about, so here is
+    // the enforcement.
+    //
+    // It is *not* upstream's use of the field. Upstream recurses: a module's
+    // full hash is compared against the full hashes its imports' prefixes
+    // report, which decides staleness transitively in sixteen bytes per module.
+    // This build cannot do that, because `cone_is_current` below re-reads and
+    // re-hashes each cone module's **source** rather than consulting its
+    // interface -- a strictly stronger check that costs strictly more, and one
+    // that makes `full_hash` redundant *as a staleness test*. What is left for
+    // it is integrity: the prefix and the `OPTIONS` section are written by two
+    // different pieces of code from the same cone, so a disagreement means the
+    // file is not the file either of them thought it was writing.
+    //
+    // The prefix carries no checksum -- it cannot, it is what a checksum would
+    // have to be read before -- so this is a consistency test between two
+    // unverified reads, and like every other test on this path it can only
+    // produce "stale".
+    let want_full = agda_tc::serialise::hash::full_hash(
+        probe.header.source_hash,
+        probe.imported_modules.iter().map(|(_, h)| *h),
+    );
+    if probe.header.full_hash != want_full {
+        return Err(Stale::Unusable(
+            "the prefix's iFullHash does not match the cone the OPTIONS \
+             section records"
+                .to_owned(),
+        ));
     }
     cone_is_current(
         inv,
@@ -453,7 +551,7 @@ pub fn load(
     )
     .map_err(Stale::ConeChanged)?;
 
-    // 7: the format id, the shape hash and every section checksum. This is also
+    // 9: the format id, the shape hash and every section checksum. This is also
     // the only thing in the program that can mint a `CertificateRecord`.
     //
     // §1.10 phase 2: `decode_module_lazy`, not `decode_module`. What this
@@ -474,7 +572,7 @@ pub fn load(
     // is not paranoia for its own sake: if the two disagree then the header's
     // checksum table and the section it describes disagree, and the file is
     // exactly the kind of near-miss a checksum exists to catch.
-    if decoded.header.source_hash != hash_text(source)
+    if decoded.header.source_hash != source_hash
         || decoded.options_hash != fingerprint(inv, opts)
         || decoded.imported_modules != probe.imported_modules
         || decoded.unresolved != probe.unresolved
@@ -484,7 +582,7 @@ pub fn load(
         ));
     }
 
-    // 8.
+    // 10.
     let Some(rec) = decoded.certificate.as_ref() else {
         return Err(Stale::NotCertified);
     };
@@ -492,6 +590,10 @@ pub fn load(
         verdict: crate::typecheck::verdict_from_interface(rec),
         definitions: decoded.def_count,
         bytes: bytes_len,
+        // Read from the `WARNINGS` section by `pass_the_gates`, i.e. after
+        // every section checksum, which is what makes it safe to put on a
+        // terminal.
+        warnings: decoded.warnings,
     })
 }
 
@@ -508,6 +610,11 @@ pub fn load(
 /// A failure is never fatal and never changes the verdict. The module checked;
 /// the cache is an optimisation, and a full disk or a read-only tree is not a
 /// type error. It is returned so `-v1` can say so.
+///
+/// Nine parameters, and they stay nine: every one is a *fact recorded in the
+/// image*, and `driver::Writing`'s doc says why none of them may be defaulted.
+/// Bundling them into a struct here would only move the list.
+#[allow(clippy::too_many_arguments)]
 pub fn write(
     inv: &Invocation,
     input: &Path,
@@ -518,6 +625,7 @@ pub fn write(
     opts: &crate::pipeline::TcOptions,
     state: &ConeState,
     certificate_rows: &[String],
+    warnings: &str,
 ) -> Result<driver::Written, String> {
     if !Policy::read(inv).writes() {
         return Err("not writing interfaces".to_owned());
@@ -534,6 +642,7 @@ pub fn write(
             unresolved,
             options_hash: fingerprint(inv, opts),
             certificate: Some(certificate_rows),
+            warnings,
             defs: &defs,
         },
     )

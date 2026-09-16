@@ -226,6 +226,14 @@ pub struct Writing<'a> {
     /// about what a certificate is; what matters is that the reader cannot
     /// turn a `None` into an accept.
     pub certificate: Option<&'a [String]>,
+    /// `iWarnings`: the warning report this run printed, rendered, or `""`.
+    ///
+    /// Required, not defaulted, for the same reason `certificate` is: an
+    /// interface that silently recorded no warnings for a module that warned
+    /// makes the warm run print less than the cold one, and a `.warn` golden
+    /// is exactly what notices.  See
+    /// [`agda_tc::serialise::Provenance::warnings`].
+    pub warnings: &'a str,
     /// The definitions to write.
     ///
     /// Given explicitly rather than taken from `st.definitions()` because a
@@ -247,6 +255,7 @@ pub fn write_interface(path: &Path, st: &TCState, w: &Writing<'_>) -> Result<Wri
         imported_modules: w.imported.to_vec(),
         unresolved: w.unresolved.to_vec(),
         certificate: w.certificate.map(<[String]>::to_vec),
+        warnings: w.warnings.to_owned(),
     };
     let defs = w.defs;
     let bytes = serialise::encode_module(&st.terms, st, w.module, &prefix, &provenance, defs)?;
@@ -361,6 +370,7 @@ mod tests {
             unresolved: &[],
             options_hash: 0xfeed_c0de,
             certificate: Some(CERT),
+            warnings: "",
             defs: &[],
         }
     }

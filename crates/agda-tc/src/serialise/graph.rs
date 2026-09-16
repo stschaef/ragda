@@ -145,7 +145,15 @@ impl Ref {
             Key::Dom(d) => d,
         };
         if raw & 0x8000_0000 != 0 {
-            Err(Error::ScratchHandle { raw })
+            // The generic blame.  `defs::roots` runs this same check over the
+            // root set first, where the field a handle came out of is still in
+            // hand, and rewrites `what`; what reaches here is a scratch node
+            // hanging *below* a persistent one, which no field names because it
+            // is not in one.
+            Err(Error::ScratchHandle {
+                raw,
+                what: "a reachable subterm",
+            })
         } else {
             Ok(())
         }

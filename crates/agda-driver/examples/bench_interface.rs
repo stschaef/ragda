@@ -111,6 +111,9 @@ fn cold(source: &Path, out: &Path) {
         unresolved: &[],
         options_hash: 0,
         certificate: Some(&rows),
+        // A measurement harness renders nothing, so the `WARNINGS` section is
+        // absent and the image is the size the benchmark is about.
+        warnings: "",
         defs: &defs,
     };
     let written = match imports::write_interface(out, &st, &writing) {

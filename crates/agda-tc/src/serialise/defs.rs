@@ -63,17 +63,58 @@ use agda_utils::Symbol;
 /// This must be *complete*: the payload encoder looks every reference up in
 /// the image and a missing one is [`Error::Unplaced`], so an omission here is
 /// a loud failure at encode time rather than a definition that decodes short.
+/// It is also where a scratch-tier handle is caught, and where it is given a
+/// *name*.  [`Ref::check_persistent`] runs again over everything reachable, in
+/// `Graph::build`, but by then all that is left of a bad handle is a raw
+/// index — and a bare "a scratch-tier handle reached the serialiser" was the
+/// whole of what 86 of the 237 certifying `test/Succeed` modules got instead
+/// of an interface.  The check is repeated here, over the roots only, because
+/// the roots are the one place the field a handle came out of is still in
+/// hand.  The two are not redundant: the backstop catches a scratch *child* of
+/// a persistent parent, which no field name can describe because it is not in
+/// one.
+///
+/// [`Ref::check_persistent`]: super::graph::Ref::check_persistent
 pub fn roots(d: &Definition, cc: &dyn super::CcSource) -> Result<Vec<Ref>> {
     let mut out = Vec::new();
+    let mut w = Watch::default();
     push_type(&mut out, d.ty.get());
+    w.check(&out, "defType")?;
     for df in &d.display {
         for p in &df.pats {
             out.push(Ref::Term(p.get()));
         }
         out.push(Ref::Term(df.rhs.get()));
     }
-    defn_roots(&mut out, &d.the_def, cc)?;
+    w.check(&out, "defDisplay")?;
+    defn_roots(&mut out, &d.the_def, cc, &mut w)?;
+    w.check(&out, "theDef")?;
     Ok(out)
+}
+
+/// A cursor into a growing root list, so each field's contribution can be
+/// checked under that field's own name.
+///
+/// Deliberately not a `Vec<&'static str>` parallel to the roots: the label is
+/// only ever read on the failure path, and carrying one per reference would
+/// double the allocation of the hottest list in the encoder to say something
+/// that is already implied by position.
+#[derive(Default)]
+struct Watch {
+    at: usize,
+}
+
+impl Watch {
+    /// Check everything pushed since the last call, and blame `what` for it.
+    fn check(&mut self, out: &[Ref], what: &'static str) -> Result<()> {
+        for r in &out[self.at..] {
+            if let Err(Error::ScratchHandle { raw, .. }) = r.check_persistent() {
+                return Err(Error::ScratchHandle { raw, what });
+            }
+        }
+        self.at = out.len();
+        Ok(())
+    }
 }
 
 fn push_type(out: &mut Vec<Ref>, t: Type) {
@@ -87,26 +128,36 @@ fn push_tele(out: &mut Vec<Ref>, t: &Tele) {
     }
 }
 
-fn clause_roots(out: &mut Vec<Ref>, c: &Clause) -> Result<()> {
+fn clause_roots(out: &mut Vec<Ref>, c: &Clause, w: &mut Watch) -> Result<()> {
     super::trees::pattern_roots(out, &c.named_pats)?;
+    w.check(out, "clausePats")?;
     push_tele(out, &c.tel);
+    w.check(out, "clauseTel")?;
     if let Some(b) = c.body {
         out.push(Ref::Term(b));
     }
+    w.check(out, "clauseBody")?;
     if let Some(t) = &c.ty {
         push_type(out, t.thing);
     }
+    w.check(out, "clauseType")?;
     Ok(())
 }
 
-fn defn_roots(out: &mut Vec<Ref>, d: &Defn, cc: &dyn super::CcSource) -> Result<()> {
+fn defn_roots(
+    out: &mut Vec<Ref>,
+    d: &Defn,
+    cc: &dyn super::CcSource,
+    w: &mut Watch,
+) -> Result<()> {
     match d {
         Defn::Axiom { .. } | Defn::DataOrRecSig { .. } | Defn::GeneralizableVar { .. } => {}
-        Defn::AbstractDefn(inner) => defn_roots(out, inner, cc)?,
+        Defn::AbstractDefn(inner) => defn_roots(out, inner, cc, w)?,
         Defn::Function(f) => {
             if let Some(id) = f.compiled {
                 let tree = cc.require(id, "funCompiled")?;
                 super::trees::cc_roots(out, &tree)?;
+                w.check(out, "funCompiled")?;
             }
             // Neither is populated by this build: `funSplitTree` is upstream's
             // `SplitTree`, which is unported, and `funTreeless` is a Mikan
@@ -116,20 +167,22 @@ fn defn_roots(out: &mut Vec<Ref>, d: &Defn, cc: &dyn super::CcSource) -> Result<
             no_cc(f.split_tree, "funSplitTree")?;
             no_cc(f.treeless, "funTreeless")?;
             for c in f.clauses.iter() {
-                clause_roots(out, c)?;
+                clause_roots(out, c, w)?;
             }
         }
         Defn::Datatype(dt) => {
             if let Some(c) = &dt.clause {
-                clause_roots(out, c)?;
+                clause_roots(out, c, w)?;
             }
             push_type(out, dt.sort.get());
+            w.check(out, "dataSort")?;
         }
         Defn::Record(r) => {
             if let Some(c) = &r.clause {
-                clause_roots(out, c)?;
+                clause_roots(out, c, w)?;
             }
             push_tele(out, &r.tel);
+            w.check(out, "recTel")?;
         }
         Defn::Constructor(_) => {}
         Defn::Primitive(p) => {
@@ -139,9 +192,10 @@ fn defn_roots(out: &mut Vec<Ref>, d: &Defn, cc: &dyn super::CcSource) -> Result<
             if let Some(id) = p.compiled {
                 let tree = cc.require(id, "primCompiled")?;
                 super::trees::cc_roots(out, &tree)?;
+                w.check(out, "primCompiled")?;
             }
             for c in p.clauses.iter() {
-                clause_roots(out, c)?;
+                clause_roots(out, c, w)?;
             }
         }
     }

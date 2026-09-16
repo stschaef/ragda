@@ -96,6 +96,21 @@ fn a_provenance() -> super::Provenance {
             "checkSolvedMetas: ran (a test fixture)".to_owned(),
             "Rules.Positivity: vacuous (a test fixture)".to_owned(),
         ]),
+        // Non-empty, so that every round-trip and every corruption test in
+        // this file exercises the `WARNINGS` section rather than the
+        // `push_nonempty` path that omits it.  `a_provenance_without_warnings`
+        // is the fixture for the omission.
+        warnings: "a.agda:1,1-2: warning: -W[no]TestFixture\nnothing is wrong\n"
+            .to_owned(),
+    }
+}
+
+/// [`a_provenance`] for a module that warned about nothing, which is 131 of
+/// the 142 real ones.
+fn a_provenance_without_warnings() -> super::Provenance {
+    super::Provenance {
+        warnings: String::new(),
+        ..a_provenance()
     }
 }
 
@@ -160,6 +175,12 @@ fn axiom(t: &mut Terms, name: QNameId, ty: Type) -> Definition {
 
 fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
     super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
+}
+
+/// [`encode`] for the cases that must be refused.
+fn encode_err(t: &Terms, ds: &[&Definition]) -> Error {
+    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds)
+        .expect_err("this image must not be written")
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1771,6 +1792,69 @@ fn a_definition_whose_case_tree_is_installed_gets_a_live_cc_id() {
 }
 
 #[test]
+fn installing_an_instance_restores_the_instance_index() {
+    // The soundness-relevant half of `install_into`, and the reason the
+    // container's `INSTANCES` section stays unwritten: `Signature::instances`
+    // is a *derived* index over `defInstance`, which is already in
+    // `DEFINITION_BLOB`.  An install that adds the definition and not the
+    // index gives a module a strictly smaller candidate set than the one it
+    // was checked with -- an `InstanceNoCandidate` where `agda` succeeds, or a
+    // unique candidate where `agda` reports an ambiguity.  Neither is a crash.
+    use crate::monad::state::TCState;
+
+    let mut fx = f();
+    let class = fx.q("Eq", 1);
+    let inst = fx.q("eqNat", 2);
+    let ty = fx.set_ty(0);
+    let mut d = axiom(&mut fx.t, inst, ty);
+    d.instance = Some(class);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut st = TCState::new();
+    let decoded = decode_module(&bs, &mut st.terms).unwrap();
+    // The class QName has to be the one *this* state interned, not the one the
+    // fixture did: `decode_module` re-interns every QName through
+    // `Terms::intern_qname`, and an index that keyed off the writer's handle
+    // would look right here and miss at search time.
+    let class_here = st.terms.intern_qname(a_qname("Eq", 1));
+    assert!(
+        st.instances(class_here).is_empty(),
+        "the fixture state must start with no instances"
+    );
+    assert_eq!(decoded.install_into(&mut st).unwrap(), 1);
+
+    let inst_here = st.terms.intern_qname(a_qname("eqNat", 2));
+    let found = st.instances(class_here).to_vec();
+    assert_eq!(found.len(), 1, "the instance did not reach `_sigInstances`");
+    let def = st.definition(found[0]).expect("the indexed definition");
+    assert_eq!(def.name, inst_here, "the index points at the wrong definition");
+    assert_eq!(def.instance, Some(class_here));
+}
+
+#[test]
+fn installing_a_non_instance_adds_nothing_to_the_instance_index() {
+    // The other direction: `defInstance = None` must not manufacture a
+    // candidate.  An over-full instance table turns a program `agda` accepts
+    // into an ambiguity error, which is a wrong reject rather than a wrong
+    // accept -- but it is still a divergence, and it is the failure mode a
+    // "rebuild the index from the definitions" scheme gets wrong first.
+    use crate::monad::state::TCState;
+
+    let mut fx = f();
+    let q = fx.q("plain", 3);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    assert_eq!(d.instance, None);
+    let bs = encode(&fx.t, &[&d]);
+
+    let mut st = TCState::new();
+    let decoded = decode_module(&bs, &mut st.terms).unwrap();
+    let qh = st.terms.intern_qname(a_qname("plain", 3));
+    assert_eq!(decoded.install_into(&mut st).unwrap(), 1);
+    assert!(st.instances(qh).is_empty());
+}
+
+#[test]
 fn a_scratch_handle_is_refused() {
     // §8 risk 1 with the longest possible fuse: an image written from
     // reduction garbage would be read back as a wrong term on the next run.
@@ -1779,10 +1863,118 @@ fn a_scratch_handle_is_refused() {
     assert!(s.is_scratch());
     assert_eq!(
         graph::Ref::Term(s).check_persistent(),
-        Err(Error::ScratchHandle { raw: s.raw() })
+        Err(Error::ScratchHandle {
+            raw: s.raw(),
+            what: "a reachable subterm"
+        })
     );
     let p = fx.t.var(P, 0, &[]);
     assert_eq!(graph::Ref::Term(p).check_persistent(), Ok(()));
+}
+
+#[test]
+fn a_scratch_handle_in_a_clause_names_the_field_it_came_out_of() {
+    // 86 of the 237 `test/Succeed` modules that certify get no interface
+    // because of this error, and until now it said only which raw index was
+    // bad.  The index identifies nothing: the bug is in whichever pass stored
+    // the handle, and the field is the only thing in the message that says
+    // which pass that is.
+    //
+    // A `Clause` is the natural place to demonstrate it, and not by accident:
+    // `Definition`'s scalar term fields are `Persistent<_>`, so a scratch
+    // handle can only be put in one through `Persistent::assume` -- but
+    // `Clause::body` is a bare `Option<TermId>` and `Clause::tel`'s entries
+    // hold bare `DomId`s, so a clause is a hole in the `Persistent` discipline
+    // that needs no `assume` at all.  That is *why* the serialiser is the only
+    // thing in the program that notices, and it is where to look first.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let scratch = fx.t.var(Tier::Scratch, 0, &[]);
+    assert!(scratch.is_scratch());
+
+    let clause = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele { entries: vec![] },
+        named_pats: Box::new([]),
+        body: Some(scratch),
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+        unreachable: Some(false),
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    };
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(a_function(Box::new([clause]))));
+
+    let err = encode_err(&fx.t, &[&d]);
+    assert_eq!(
+        err,
+        Error::ScratchHandle {
+            raw: scratch.raw(),
+            what: "clauseBody"
+        },
+        "the field the handle came out of is not in the error"
+    );
+    assert!(
+        err.to_string().contains("clauseBody"),
+        "the field must reach the -v1 line: {err}"
+    );
+}
+
+#[test]
+fn the_field_a_scratch_handle_is_blamed_on_is_not_a_constant() {
+    // The other half: `Watch` advances, so a second field is blamed for a
+    // second field's handle.  Without this the label could be a fixed string
+    // and the test above would still pass.
+    let mut fx = f();
+    let q = fx.q("g", 2);
+    let ty = fx.set_ty(0);
+    let good = fx.t.var(P, 0, &[]);
+    let scratch = fx.t.var(Tier::Scratch, 0, &[]);
+    let bad_dom = fx.t.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: None,
+            value: scratch,
+        },
+    );
+    let clause = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        // The telescope is checked *before* the body, so a sound `Watch` blames
+        // `clauseTel` even though the body is fine.
+        tel: Tele {
+            entries: vec![TeleEntry {
+                name: intern("n"),
+                dom: bad_dom,
+            }],
+        },
+        named_pats: Box::new([]),
+        body: Some(good),
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+        unreachable: Some(false),
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    };
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(a_function(Box::new([clause]))));
+
+    assert_eq!(
+        encode_err(&fx.t, &[&d]),
+        Error::ScratchHandle {
+            raw: bad_dom.0,
+            what: "clauseTel"
+        }
+    );
 }
 
 #[test]
@@ -2999,6 +3191,182 @@ fn a_certificate_is_not_read_before_the_checksums() {
             matches!(err, Error::Checksum { .. }),
             "lazy: expected a checksum failure before the options were read, \
              got {err:?}"
+        ),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* WARNINGS                                                                   */
+/* -------------------------------------------------------------------------- */
+//
+// The `WARNINGS` section carries the warning report the writing run printed,
+// rendered, so a warm load prints what the cold check printed.  It is unlike
+// every other section in one way that matters: its bytes go **straight to a
+// terminal**.  So it needs the same corruption coverage as the rest, plus one
+// check nothing else needs -- that it is UTF-8 -- and the coverage has to be
+// on the *lazy* decoder as well, because `iface::load` uses that one.
+
+#[test]
+fn the_warnings_section_round_trips_through_both_decoders() {
+    let mut fx = f();
+    let q = fx.q("w", 1);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+
+    let img = section::Image::parse(&bs).unwrap();
+    assert!(
+        img.section(SectionKind::WARNINGS).unwrap().is_some(),
+        "the fixture warns, so the section must be present"
+    );
+
+    let mut t = Terms::new();
+    assert_eq!(
+        decode_module(&bs, &mut t).unwrap().warnings,
+        a_provenance().warnings,
+        "the eager decoder lost the warning report"
+    );
+    assert_eq!(
+        decode_module_lazy(bs).unwrap().warnings,
+        a_provenance().warnings,
+        "the lazy decoder lost it -- and the lazy decoder is the one \
+         `iface::load` uses, so this is the path that reaches a terminal"
+    );
+}
+
+#[test]
+fn a_module_that_warns_about_nothing_carries_no_warnings_section() {
+    // 131 of the 142 `test/Succeed` modules that get an interface.
+    // `push_nonempty` must skip the *checksum* along with the body:
+    // `check_checksums` requires every kind in the table to be present in the
+    // file, so a checksum recorded for an unwritten section would be a
+    // `BadSectionTable` on every load -- which would make this the most
+    // expensive empty string in the program.
+    let mut fx = f();
+    let q = fx.q("quiet", 2);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = super::encode_module(
+        &fx.t,
+        &(),
+        &a_module(),
+        &a_prefix(),
+        &a_provenance_without_warnings(),
+        &[&d],
+    )
+    .unwrap();
+
+    let img = section::Image::parse(&bs).unwrap();
+    assert!(
+        img.section(SectionKind::WARNINGS).unwrap().is_none(),
+        "an empty report must not cost a section"
+    );
+    let mut t = Terms::new();
+    assert_eq!(decode_module(&bs, &mut t).unwrap().warnings, "");
+    assert_eq!(decode_module_lazy(bs).unwrap().warnings, "");
+}
+
+#[test]
+fn a_resealed_warnings_section_is_utf8_checked_by_both_decoders() {
+    // The adversarial case: `reseal` recomputes the checksum table, so the
+    // mutation is invisible to `check_checksums` and the decoder is what has to
+    // cope.  Three things must hold for every mutation:
+    //
+    //  1. no panic;
+    //  2. a byte sequence that is not UTF-8 is `Error::BadUtf8`, not
+    //     `from_utf8_lossy` -- which would accept every one of these and put
+    //     U+FFFD into a `.warn` comparison and call it a match;
+    //  3. the eager and lazy decoders agree, because only the lazy one is on
+    //     the path that prints.
+    let mut fx = f();
+    let q = fx.q("w", 3);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+    let len = section::Image::parse(&bs)
+        .unwrap()
+        .section(SectionKind::WARNINGS)
+        .unwrap()
+        .unwrap()
+        .len();
+    assert!(len > 8, "the fixture's report is too short to corrupt");
+
+    let mut refused = 0usize;
+    let mut accepted = 0usize;
+    // 0x80, 0xc0 and 0xff cannot stand alone in UTF-8, so replacing an ASCII
+    // byte with one of them is always invalid; 0x00 is valid and must survive.
+    for i in 0..len {
+        for byte in [0x00u8, 0x80, 0xc0, 0xff] {
+            let b = reseal(&bs, |k, body| {
+                if k == SectionKind::WARNINGS {
+                    body[i] = byte;
+                }
+            });
+            let mut t = Terms::new();
+            let eager = decode_module(&b, &mut t);
+            let lazy = decode_module_lazy(b);
+            assert_eq!(
+                eager.is_err(),
+                lazy.is_err(),
+                "byte {i} = {byte:#x}: the two decoders disagree about a \
+                 corrupt warning report, and only the lazy one prints it"
+            );
+            match eager {
+                Err(e) => {
+                    assert!(
+                        matches!(e, Error::BadUtf8 { what: "WARNINGS" }),
+                        "byte {i} = {byte:#x}: refused for the wrong reason: {e:?}"
+                    );
+                    refused += 1;
+                }
+                Ok(dec) => {
+                    // A `String` by construction; assert it is the *mutated*
+                    // one, so this cannot pass by the mutation being lost.
+                    assert_eq!(dec.warnings.as_bytes()[i], byte);
+                    assert_eq!(lazy.unwrap().warnings.as_bytes()[i], byte);
+                    accepted += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(refused, len * 3, "a non-UTF-8 report was accepted");
+    assert_eq!(accepted, len, "a NUL byte is valid UTF-8 and must survive");
+}
+
+#[test]
+fn a_warnings_section_is_not_read_before_its_checksum() {
+    // The `WARNINGS` bytes are written to a terminal, so they are the one
+    // section for which "read after `check_checksums`" is not only about the
+    // certificate.  `pass_the_gates` reads them at step 4; this is what says
+    // so, by corrupting the body *without* resealing.
+    let mut fx = f();
+    let q = fx.q("w", 5);
+    let ty = fx.set_ty(0);
+    let d = axiom(&mut fx.t, q, ty);
+    let bs = encode(&fx.t, &[&d]);
+    let img = section::Image::parse(&bs).unwrap();
+    let e = *img
+        .directory()
+        .iter()
+        .find(|e| e.kind == SectionKind::WARNINGS)
+        .expect("the fixture warns");
+
+    let mut bad = bs.clone();
+    bad[e.offset as usize] = 0xff;
+    let mut t = Terms::new();
+    match decode_module(&bad, &mut t) {
+        Ok(_) => panic!("a corrupt WARNINGS body was accepted"),
+        Err(err) => assert!(
+            matches!(err, Error::Checksum { kind, .. } if kind == SectionKind::WARNINGS.0),
+            "expected the checksum to catch it before the UTF-8 check, \
+             got {err:?}"
+        ),
+    }
+    match decode_module_lazy(bad) {
+        Ok(_) => panic!("the lazy load accepted a corrupt WARNINGS body"),
+        Err(err) => assert!(
+            matches!(err, Error::Checksum { kind, .. } if kind == SectionKind::WARNINGS.0),
+            "lazy: {err:?}"
         ),
     }
 }
