@@ -1,0 +1,31 @@
+-- **The deliberate over-rejection, and it was named the other way round
+-- until the reference binary was asked.**  The recursive call's *argument* is
+-- the hole.  This was written as `RejHoleCallArg` on the reasoning that a
+-- definition whose recursive argument is unknown terminates for no solution
+-- of the hole — and `agda` 2.9.0 exits **0** on it.  Upstream is deliberate
+-- (`TermCheck.hs:1438`, issue #1281):
+--
+--     -- For metas, termination checking should be optimistic.
+--     -- If there is any instance of the meta making termination
+--     -- checking succeed, then we should not fail.
+--     -- Thus, we assume the meta will be instantiated with the
+--     -- deepest variable in @p@.
+--     (MetaV{}, p) -> Order.decr True . max (...) . pred <$> terAsks _terSizeDepth
+--
+-- i.e. a metavariable argument is read as *decreasing*.  This port answers
+-- `Order.unknown` there instead and records
+-- `UnsolvedMeta("compareTerm: MetaV argument")`, so it rejects this file (42,
+-- a real `[TerminationIssue]`).  That arm is left alone on purpose: it
+-- manufactures evidence of descent out of a meta, which is the unsound
+-- direction, where `ExtractCalls Term`'s `MetaV` arm only declines to invent
+-- a call that is not there.  The row is kept as an `Acc` so the suite records
+-- the disagreement as an over-rejection rather than hiding it, and so that
+-- whoever ports upstream's optimism has the fixture already written.
+--
+-- One token apart from `AccHoleCallArg` (`g n` there, `g ?` here).
+pad : Nat
+pad = ?
+
+g : Nat → Nat
+g zero    = zero
+g (suc n) = g ?

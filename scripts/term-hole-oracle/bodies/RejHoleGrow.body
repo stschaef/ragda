@@ -1,0 +1,14 @@
+-- `grow n = grow (suc n)` beside a hole: the call grows rather than shrinks.
+-- Kept separately from `RejHoleLoop` because a self-loop can be refused by a
+-- cheap syntactic identity test while a growing call cannot; a port that had
+-- narrowed the refusal to "the call is literally the same term" would pass
+-- `RejHoleLoop` by accident and fail this.  Ends in a closed inhabitant of
+-- the empty type.
+pad : Nat
+pad = ?
+
+grow : Nat → Empty
+grow n = grow (suc n)
+
+absurd : Empty
+absurd = grow zero

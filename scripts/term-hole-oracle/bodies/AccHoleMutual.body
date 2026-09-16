@@ -1,0 +1,14 @@
+-- The sibling of `RejHoleMutual`: a mutual block with a hole in it whose
+-- recursion does descend (`ping (suc n) = pong n`), so the block terminates.
+-- Read the two together or not at all: `RejHoleMutual` alone is passed by any
+-- port that refuses every mutual block containing a hole.
+mutual
+  pad : Nat
+  pad = ?
+
+  ping : Nat → Nat
+  ping zero    = zero
+  ping (suc n) = pong n
+
+  pong : Nat → Nat
+  pong n = ping n

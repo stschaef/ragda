@@ -1085,22 +1085,33 @@ fn to_abstract_expr_(sm: &mut ScopeM<'_>, e: c::Expr) -> ScopeResult<a::Expr> {
         // the ordinary expression path and `_>>=_` is resolved by it, in this
         // block's scope.  See [`crate::translation::do_notation`].
         //
-        // `qualifiedExpression` wraps the result in `A.Qualified`, which this
-        // port has no constructor for; a *qualified* `do` block is therefore
-        // still refused, and only that case.  `A.Qualified` is used for
-        // highlighting the qualifier, so the desugaring underneath would be
-        // right — but producing it without the wrapper would silently drop
-        // the qualifier's scope information, so it is refused instead.
-        c::Expr::DoBlock(kw, b) => {
+        // `qualifiedExpression q` wraps the result in `A.Qualified`, whose
+        // only job is to remember the module name for highlighting: the type
+        // checker strips it again (upstream's `scopedExpr`, this port's
+        // [`crate::rules::term::scoped_expr`] — both already handle the
+        // constructor).  It was refused here on the belief that the port had
+        // no `A.Qualified`; it has had one all along, and
+        // [`old_module_name`] is the `toAbstract (OldModuleName mod)` the
+        // wrapper needs.
+        //
+        // The qualifier is resolved **before** the block is desugared, in
+        // upstream's order: `M.do` with no module `M` in scope is a
+        // `NotInScope` for `M`, not a complaint about `M._>>=_`.
+        c::Expr::DoBlock(_kw, b) => {
             let c::DoBlock { name, stmts } = *b;
-            if let Some(m) = name {
-                return Err(ScopeError::Unsupported(
-                    kw.range().fuse(&m.range()),
-                    "qualified `do` block (needs A.Qualified)",
-                ));
-            }
-            let e = crate::translation::do_notation::desugar_do_notation(sm, None, stmts)?;
-            to_abstract_ctx(sm, Precedence::TopCtx, e)
+            let m = match &name {
+                None => None,
+                Some(q) => Some(old_module_name(sm, q)?),
+            };
+            let e =
+                crate::translation::do_notation::desugar_do_notation(sm, name.as_ref(), stmts)?;
+            let e = to_abstract_ctx(sm, Precedence::TopCtx, e)?;
+            Ok(match m {
+                None => e,
+                Some(module) => {
+                    a::Expr::Qualified(Box::new(a::expr::Qualified { module, expr: e }))
+                }
+            })
         }
 
         // Pattern-only forms: legal input, but not in expression position.

@@ -1946,11 +1946,38 @@ fn bind_builtin_info(
             let Some(d) = tc.st.def_id(q) else {
                 return Err(builtin_must_be("BuiltinMustBeFunction", b, "a function"));
             };
-            let (clauses, inv, compiled, abstr, opaque) = {
+            // `covered` is [`PrimitiveData::covered`]: the coverage evidence
+            // the definition being *reclassified* already carried, carried
+            // across with the very clause list it is about.
+            //
+            // Two things make it a fact rather than an assertion, and both are
+            // load-bearing:
+            //
+            // * It is read off the definition in the same `match` that reads
+            //   `clauses`, so the flag and the clauses cannot come apart.
+            // * For a `Defn::Function` the evidence is `funCompiled`, which
+            //   `compiled_clause::compile_definition` writes only after
+            //   `compile_clauses` returned `Ok`, and `compile_clauses` runs
+            //   `coverage::coverage_check` first and propagates everything but
+            //   `Covered`. That is *exactly* the test `agda-cli`'s coverage
+            //   audit already makes of a live non-copy `Defn::Function`; this
+            //   is not a new leap of faith, it is the same one recorded one
+            //   microsecond before the `Defn` changes shape.
+            //
+            //   `def.copy` is excluded for the reason that audit excludes it:
+            //   `monad::signature::add_constant` compiles a copy's clause with
+            //   `CoverageCheck::Skip`, so `funCompiled` says nothing about a
+            //   copy.
+            //
+            // An `Axiom` source has no clauses, so `false` costs nothing; a
+            // `Primitive` source (a second `BUILTIN` for a name already
+            // rewritten) carries whatever the first rewrite established.
+            let (clauses, inv, compiled, abstr, opaque, covered) = {
                 let def = tc
                     .st
                     .definition(d)
                     .ok_or_else(|| builtin_must_be("BuiltinMustBeFunction", b, "a function"))?;
+                let copy = def.copy;
                 match &def.the_def {
                     Defn::Axiom { .. } => (
                         Box::new([]) as Box<[_]>,
@@ -1958,6 +1985,7 @@ fn bind_builtin_info(
                         None,
                         IsAbstract::ConcreteDef,
                         IsOpaque::TransparentDef,
+                        false,
                     ),
                     Defn::Function(fd) => (
                         fd.clauses.clone(),
@@ -1965,6 +1993,7 @@ fn bind_builtin_info(
                         fd.compiled,
                         fd.abstr,
                         fd.opaque,
+                        fd.compiled.is_some() && !copy,
                     ),
                     Defn::Primitive(pd) => (
                         pd.clauses.clone(),
@@ -1972,6 +2001,7 @@ fn bind_builtin_info(
                         pd.compiled,
                         pd.abstr,
                         pd.opaque,
+                        pd.covered && !copy,
                     ),
                     _ => return Err(builtin_must_be("BuiltinMustBeFunction", b, "a function")),
                 }
@@ -1986,6 +2016,7 @@ fn bind_builtin_info(
                     inv,
                     compiled,
                     opaque,
+                    covered,
                 })))),
             );
             bind_builtin_name(tc, b, v)
@@ -2310,6 +2341,10 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                     inv: None,
                     compiled: Some(cc),
                     opaque: IsOpaque::TransparentDef,
+                    // No clauses, so no coverage obligation to have
+                    // discharged; the tree above is built here, not compiled
+                    // from a user's clause list.
+                    covered: false,
                 })),
             )?;
             let qid = tc.st.terms.intern_qname(q.clone());
@@ -2401,6 +2436,10 @@ pub fn bind_builtin_no_def(tc: &mut Tc<'_>, b: BuiltinId, q: &a::name::QName) ->
                     inv: None,
                     compiled: Some(cc),
                     opaque: IsOpaque::TransparentDef,
+                    // No clauses, so no coverage obligation to have
+                    // discharged; the tree above is built here, not compiled
+                    // from a user's clause list.
+                    covered: false,
                 })),
             )?;
             let Some(d) = tc.st.def_id(qid) else {

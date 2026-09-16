@@ -3324,6 +3324,37 @@ fn certifiable_decl_(
         //   `.Char`, `.Nat`, `.List`, `.String` and `.Unit`, which between
         //   them are upstream of every real Agda file.
         //
+        //   **That last sentence stopped being true when the import cone
+        //   landed, and the correction is the whole reason to read this
+        //   paragraph.** Re-measured 2026-09-16, on the tip that has
+        //   `check_cone_keeping_state` and `PrimitiveData::covered`, with this
+        //   arm loosened to `CompilePragma(..) => Ok(())` and nothing else
+        //   changed:
+        //
+        //     * `~/agda/test/Succeed` exit-0 goes **310 → 345**, gaining 35 and
+        //       losing none. `Agda/Builtin/{Bool,Unit,Nat,List,IO}.agda` each
+        //       carry a `{-# COMPILE JS #-}` or `{-# COMPILE GHC #-}`, so this
+        //       arm refuses them, and `verdict_in_cone` revokes the certificate
+        //       of *every module that transitively imports one* — which is
+        //       essentially every corpus file. It is the largest single blocker
+        //       on the `Succeed` corpus.
+        //     * `~/agda/test/Fail` exit-0 goes **1 → 5**. That is four wrong
+        //       accepts, and they are why the arm must stay shut:
+        //       `Issue2580` (`[UnequalTerms]`, implicit absurd match),
+        //       `Issue4631AsPatternShadowsConstructor` (`Bool !=< Set`),
+        //       `LiteralTooBig` (`[LiteralTooBig]`) and
+        //       `Issue1296` (`[SolvedButOpenHoles]`). Each imports
+        //       `Agda.Builtin.Bool` or `Agda.Builtin.Nat` and is **today
+        //       rejected for nothing but the `COMPILE` pragma in that import**
+        //       — verified by hand: with the prim library on the include path
+        //       `Issue2580`'s only complaint is this arm, one import away.
+        //
+        //   So the four are real holes in this build, currently masked by a
+        //   guard that was never aimed at them. Opening the arm means closing
+        //   them first; the order is not negotiable, because a wrong accept is
+        //   the one unacceptable outcome. The payment for keeping it shut is
+        //   named above and it is 35 `Succeed` cases.
+        //
         // * `definitions::nice_pragma` drops `{-# POLARITY #-}` outright
         //   (`P::PolarityPragma(..) => Ok(Vec::new())`).
         // * the *attached* pragmas — `TERMINATING`, `NON_TERMINATING`,
