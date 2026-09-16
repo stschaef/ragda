@@ -126,17 +126,25 @@ use agda_syntax::builtin::PrimitiveId;
 /// identity.  The only equality this module tests is on [`QNameId`], which is
 /// interned and whose equality is therefore structural unconditionally.
 pub fn try_first_order(tc: &mut Tc<'_>, cmp: Comparison, u: TermId, v: TermId) -> bool {
-    // `shortcut`: only the `optFirstOrder` disjunct exists here.  See the
-    // module header on why the `funFirstOrder` one is vacuous.
-    if !opts(tc).first_order {
-        return false;
-    }
-
-    // Same head, both sides an un-reduced `Def`.
+    // `(Def f es, Def f' es') | f == f'`.  The head test comes first because
+    // upstream's does — `getConstInfo`/`pragmaOptions` are inside the guarded
+    // branch — and because this is the hottest path in the conversion checker:
+    // with the flag off (the default) the cost of this whole function must be
+    // the two `Term` reads and one `QNameId` comparison below, not a
+    // [`Options`](super::Options) projection on every `Def`-vs-`Def` pair.
+    //
+    // `QNameId` is interned, so `f != f2` is integer equality and is exact.
+    // No `TermId` is compared here; see this function's doc comment.
     let (Term::Def(f, _), Term::Def(f2, _)) = (tc.st.terms.term(u), tc.st.terms.term(v)) else {
         return false;
     };
     if f != f2 {
+        return false;
+    }
+
+    // `shortcut`: only the `optFirstOrder` disjunct exists here.  See the
+    // module header on why the `funFirstOrder` one is vacuous.
+    if !opts(tc).first_order {
         return false;
     }
 
