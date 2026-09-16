@@ -259,7 +259,14 @@ pub enum Error {
     /// A non-empty list was encoded empty.
     Empty { what: &'static str },
     /// A scratch-tier handle reached the serialiser.  §8 risk 1.
-    ScratchHandle { raw: u32 },
+    ///
+    /// `what` names the `Definition` field it came out of, or
+    /// `"a reachable subterm"` when the backstop in `Graph::build` caught it
+    /// below the roots.  A raw index on its own is what 86 of the 237
+    /// certifying `test/Succeed` modules got instead of an interface, and it
+    /// identifies nothing: the fix is in whichever pass stored the handle, and
+    /// the field is the only thing that says which pass that is.
+    ScratchHandle { raw: u32, what: &'static str },
     /// The reserved node index 0 was reached.
     NullHandle,
     /// The persistent tier is meant to be a DAG and was not.
@@ -336,10 +343,10 @@ impl std::fmt::Display for Error {
             Error::TooLarge => write!(f, "interface image too large"),
             Error::OutOfMemory => write!(f, "out of memory building the interface image"),
             Error::Empty { what } => write!(f, "{what} must not be empty"),
-            Error::ScratchHandle { raw } => write!(
+            Error::ScratchHandle { raw, what } => write!(
                 f,
-                "a scratch-tier handle ({raw:#x}) reached the serialiser; it would be \
-                 reclaimed and read back as a wrong term"
+                "a scratch-tier handle ({raw:#x}) reached the serialiser in {what}; it \
+                 would be reclaimed and read back as a wrong term"
             ),
             Error::NullHandle => write!(f, "the reserved node index 0 reached the serialiser"),
             Error::Cycle => write!(f, "the persistent term arena is not a DAG"),

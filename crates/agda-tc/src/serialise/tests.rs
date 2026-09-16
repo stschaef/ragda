@@ -162,6 +162,12 @@ fn encode(t: &Terms, ds: &[&Definition]) -> Vec<u8> {
     super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds).expect("encode")
 }
 
+/// [`encode`] for the cases that must be refused.
+fn encode_err(t: &Terms, ds: &[&Definition]) -> Error {
+    super::encode_module(t, &(), &a_module(), &a_prefix(), &a_provenance(), ds)
+        .expect_err("this image must not be written")
+}
+
 /* -------------------------------------------------------------------------- */
 /* The header and the failure modes                                           */
 /* -------------------------------------------------------------------------- */
@@ -1842,10 +1848,118 @@ fn a_scratch_handle_is_refused() {
     assert!(s.is_scratch());
     assert_eq!(
         graph::Ref::Term(s).check_persistent(),
-        Err(Error::ScratchHandle { raw: s.raw() })
+        Err(Error::ScratchHandle {
+            raw: s.raw(),
+            what: "a reachable subterm"
+        })
     );
     let p = fx.t.var(P, 0, &[]);
     assert_eq!(graph::Ref::Term(p).check_persistent(), Ok(()));
+}
+
+#[test]
+fn a_scratch_handle_in_a_clause_names_the_field_it_came_out_of() {
+    // 86 of the 237 `test/Succeed` modules that certify get no interface
+    // because of this error, and until now it said only which raw index was
+    // bad.  The index identifies nothing: the bug is in whichever pass stored
+    // the handle, and the field is the only thing in the message that says
+    // which pass that is.
+    //
+    // A `Clause` is the natural place to demonstrate it, and not by accident:
+    // `Definition`'s scalar term fields are `Persistent<_>`, so a scratch
+    // handle can only be put in one through `Persistent::assume` -- but
+    // `Clause::body` is a bare `Option<TermId>` and `Clause::tel`'s entries
+    // hold bare `DomId`s, so a clause is a hole in the `Persistent` discipline
+    // that needs no `assume` at all.  That is *why* the serialiser is the only
+    // thing in the program that notices, and it is where to look first.
+    let mut fx = f();
+    let q = fx.q("f", 1);
+    let ty = fx.set_ty(0);
+    let scratch = fx.t.var(Tier::Scratch, 0, &[]);
+    assert!(scratch.is_scratch());
+
+    let clause = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        tel: Tele { entries: vec![] },
+        named_pats: Box::new([]),
+        body: Some(scratch),
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+        unreachable: Some(false),
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    };
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(a_function(Box::new([clause]))));
+
+    let err = encode_err(&fx.t, &[&d]);
+    assert_eq!(
+        err,
+        Error::ScratchHandle {
+            raw: scratch.raw(),
+            what: "clauseBody"
+        },
+        "the field the handle came out of is not in the error"
+    );
+    assert!(
+        err.to_string().contains("clauseBody"),
+        "the field must reach the -v1 line: {err}"
+    );
+}
+
+#[test]
+fn the_field_a_scratch_handle_is_blamed_on_is_not_a_constant() {
+    // The other half: `Watch` advances, so a second field is blamed for a
+    // second field's handle.  Without this the label could be a fixed string
+    // and the test above would still pass.
+    let mut fx = f();
+    let q = fx.q("g", 2);
+    let ty = fx.set_ty(0);
+    let good = fx.t.var(P, 0, &[]);
+    let scratch = fx.t.var(Tier::Scratch, 0, &[]);
+    let bad_dom = fx.t.alloc_dom(
+        Tier::Scratch,
+        Dom {
+            info: fx.info,
+            name: NamedNameId::NONE,
+            is_finite: false,
+            tactic: None,
+            sort: None,
+            value: scratch,
+        },
+    );
+    let clause = crate::syntax_internal::Clause {
+        lhs_range: Range::None,
+        full_range: Range::None,
+        // The telescope is checked *before* the body, so a sound `Watch` blames
+        // `clauseTel` even though the body is fine.
+        tel: Tele {
+            entries: vec![TeleEntry {
+                name: intern("n"),
+                dom: bad_dom,
+            }],
+        },
+        named_pats: Box::new([]),
+        body: Some(good),
+        ty: None,
+        catchall: agda_syntax::common::Catchall::NoCatchall,
+        recursive: crate::syntax_internal::ClauseRecursive::NotRecursive,
+        unreachable: Some(false),
+        ellipsis: agda_syntax::common::ExpandedEllipsis::NoEllipsis,
+        where_module: None,
+    };
+    let mut d = axiom(&mut fx.t, q, ty);
+    d.the_def = Defn::Function(Box::new(a_function(Box::new([clause]))));
+
+    assert_eq!(
+        encode_err(&fx.t, &[&d]),
+        Error::ScratchHandle {
+            raw: bad_dom.0,
+            what: "clauseTel"
+        }
+    );
 }
 
 #[test]

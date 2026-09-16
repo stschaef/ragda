@@ -298,6 +298,79 @@ fn a_corrupt_interface_is_refused_rather_than_believed_or_fatal() {
 }
 
 #[test]
+fn a_prefix_whose_full_hash_contradicts_the_cone_is_refused() {
+    // `serialise::prefix`'s invariants section says `full_hash` in the prefix
+    // equals `hash::full_hash(source_hash, imported module hashes)` of the
+    // interface in the body, and that "a file where they disagree is corrupt
+    // and must be rejected".  Nothing rejected one until `iface::load` grew
+    // condition 6, so this is that condition's test.
+    //
+    // Note *which* bytes are touched: the prefix is the one part of the file
+    // that carries no checksum -- it is what a checksum would have to be read
+    // before -- so a mutation here is invisible to the header's checksum table
+    // and to `pass_the_gates`.  Without condition 6 the only thing standing
+    // between a wrong `full_hash` and a load was that nothing read it.
+    let s = Scratch::new("fullhash");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+    // The write is believed on the next run; that is the control.
+    assert!(loaded(&s.run(&["Iface.agda"]).1), "the fixture must load warm");
+
+    let iface = s.the_agdai();
+    let good = std::fs::read(&iface).unwrap();
+    let mut bad = good.clone();
+    // `full_hash` is bytes 8..16 of the 24-byte prefix; `source_hash` is 0..8
+    // and must stay right, or this would be testing condition 4 instead.
+    bad[8] ^= 0x01;
+    std::fs::write(&iface, &bad).unwrap();
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0, "the verdict changed: {lines:?}");
+    assert!(!loaded(&lines), "a prefix that lies about its cone was believed");
+    assert!(
+        lines.iter().any(|l| l.contains("iFullHash")),
+        "refused for the wrong reason: {lines:?}"
+    );
+}
+
+#[test]
+fn the_sixteen_byte_probe_decides_a_changed_source_without_the_body() {
+    // Condition 4's cheap half.  `driver::probe` reads sixteen bytes, and a
+    // source-hash mismatch there is final -- so an image whose *body* is
+    // nothing but zeroes, but whose first eight bytes disagree with the
+    // current source, must be refused as `the source has changed` and not as
+    // `could not be used`.  If the body were consulted first the reason would
+    // be the other one, and the fast path would not be on.
+    let s = Scratch::new("probe16");
+    s.write("Iface.agda", DATA_ONLY);
+    assert!(wrote(&s.run(&["Iface.agda"]).1));
+    let iface = s.the_agdai();
+    let good = std::fs::read(&iface).unwrap();
+
+    let mut bad = vec![0u8; good.len()];
+    bad[..8].copy_from_slice(&good[..8]);
+    bad[0] ^= 0xff; // a source hash that cannot be this file's
+    std::fs::write(&iface, &bad).unwrap();
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(!loaded(&lines));
+    assert!(
+        lines.iter().any(|l| l == "the source has changed"),
+        "the 16-byte probe did not decide it: {lines:?}"
+    );
+
+    // And the complement: a file too short for the probe is refused there too,
+    // rather than reaching `Image::parse` and being reported as a bad section.
+    std::fs::write(&iface, &good[..8]).unwrap();
+    let (code, lines) = s.run(&["Iface.agda"]);
+    assert_eq!(code, 0);
+    assert!(!loaded(&lines));
+    assert!(
+        lines.iter().any(|l| l.contains("shorter than the prefix")),
+        "a file shorter than the probe was not caught by it: {lines:?}"
+    );
+}
+
+#[test]
 fn an_interface_for_a_different_format_generation_is_ignored() {
     // Two builds of different format generations must not read each other's
     // files.  The cheapest guarantee is that they are not in the same
