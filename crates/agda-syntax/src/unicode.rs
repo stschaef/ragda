@@ -18,6 +18,15 @@
 //! `runghc` and printing the ranges where `isPrint` is `False`.  Surrogates are
 //! omitted: they are not representable as a Rust `char`.
 
+/// The rest of `Data.Char`, for the `Agda.Builtin.Char` primitives.
+///
+/// This module and [`is_print`] below are generated from the same GHC by two
+/// different probes, and `data_char`'s `is_print_agrees_with_the_older_table`
+/// checks them against each other over the whole code-point range.  The older
+/// table stays because it takes a `char` and the lexer has one; `data_char`
+/// takes a `u32` because `Literal::LitChar` stores one.
+pub mod data_char;
+
 /// Inclusive ranges of code points for which `Data.Char.isPrint` is `False`.
 /// Sorted and disjoint, so a binary search decides membership.
 const NON_PRINTABLE: &[(u32, u32)] = &[

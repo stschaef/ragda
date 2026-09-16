@@ -1,0 +1,2 @@
+_ : primShowChar 'a' == "'a'"
+_ = refl

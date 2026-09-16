@@ -1,0 +1,2 @@
+_ : primCharToNat 'a' == 97
+_ = refl

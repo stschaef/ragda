@@ -68,13 +68,19 @@
 //! Haskell's `Pretty Literal` instance *is* ported (see below); it is what
 //! the concrete-syntax pretty-printer uses, so it is the one whose output is
 //! compared against golden files. [`std::fmt::Display`] is kept alongside it
-//! for diagnostics that have no `Doc` to hand. Both reproduce the same
-//! escaping rules (`showText`/`showChar'`/`showLitChar`) for `LitString` and
-//! `LitChar`, with one acknowledged simplification: upstream inserts an extra
-//! `\&` escape between two adjacent renderings that would otherwise be
-//! mis-parsed when read back (e.g. `\SO` immediately followed by a literal
-//! `H`, which would read back as `\SOH`). These renderings are never
-//! re-parsed, so that disambiguation is omitted.
+//! for diagnostics that have no `Doc` to hand. Both reproduce the escaping
+//! rules (`showText`/`showChar'`/`showLitChar`) for `LitString` and
+//! `LitChar`.
+//!
+//! This paragraph used to end "upstream inserts an extra `\&` escape between
+//! two adjacent renderings that would otherwise be mis-parsed when read back
+//! … These renderings are never re-parsed, so that disambiguation is
+//! omitted." **Both halves of that were false.** `protectEsc` *is* ported —
+//! [`protect_esc`], called from [`render_lit_char`] — and these renderings are
+//! not only diagnostics: [`show_text`] and [`show_lit_char_quoted`] are
+//! `primShowString` and `primShowChar`, whose results are `String` values a
+//! program computes with and the conversion checker believes. The sentence was
+//! describing a simplification that had already been undone.
 //!
 //! Haskell's `NFData Literal` instance (`rnf`) has no counterpart: Rust has
 //! no lazy evaluation to force, so every field here is already in normal
@@ -311,7 +317,7 @@ impl std::fmt::Display for Literal {
             Literal::LitWord64(n) => write!(f, "{n}"),
             Literal::LitFloat(d) => write!(f, "{d}"),
             Literal::LitString(s) => write!(f, "{}", show_text(s)),
-            Literal::LitChar(c) => write!(f, "'{}'", render_lit_char(*c, Some('\''))),
+            Literal::LitChar(c) => write!(f, "{}", show_lit_char_quoted(*c)),
             Literal::LitQName(x) => write!(f, "{x:?}"),
             Literal::LitMeta(m) => write!(f, "{:?}", m.meta),
         }
@@ -354,16 +360,57 @@ impl Pretty for Literal {
             Literal::LitFloat(d) => hl_number(d.pretty()),
             Literal::LitString(s) => hl_string(text(show_text(s))),
             Literal::LitChar(c) => {
-                hl_string(text(format!("'{}'", render_lit_char(*c, Some('\'')))))
+                hl_string(text(show_lit_char_quoted(*c)))
             }
             Literal::LitQName(_) | Literal::LitMeta(_) => text(self.to_string()),
         }
     }
 }
 
+/// `showChar'`, whole:
+///
+/// ```haskell
+/// showChar' '"' = showString "\\\""
+/// showChar' c | escapeMe c = showLitChar c
+///             | otherwise  = showString [c]
+///   where escapeMe c = not (isPrint c) || c == '\\'
+/// ```
+///
+/// [`render_lit_char`] is only the second and third clauses; the `'"'` clause
+/// is separate because it fires *regardless of printability*, and `"` is
+/// printable.  [`render_string_body`] has always had this case inline, which
+/// is why `showText` was right and `pretty (LitChar '"')` was not: it rendered
+/// `'"'` where upstream renders `'\"'`.
+///
+/// That is one character's worth of error text in the pretty-printer — but it
+/// is `primShowChar`'s whole answer, and `primShowChar` is a value the
+/// conversion checker believes, so the two callers now share one function.
+#[must_use]
+pub fn show_char_prime(c: u32, next_first: Option<char>) -> String {
+    if c == u32::from('"') {
+        "\\\"".to_string()
+    } else {
+        render_lit_char(c, next_first)
+    }
+}
+
+/// `prettyShow (LitChar c)`: `"'" ++ showChar' c "'"`.
+///
+/// This is `primShowChar`'s implementation — `mkPrimFun1 (T.pack . prettyShow
+/// . LitChar)` — and so it lives here beside the escaping rather than in
+/// `agda-tc`, where it would be a second transcription of the same table.
+#[must_use]
+pub fn show_lit_char_quoted(c: u32) -> String {
+    format!("'{}'", show_char_prime(c, Some('\'')))
+}
+
 /// `showText`: a double-quoted, escaped rendering of a string literal's
 /// contents.
-pub(crate) fn show_text(s: &str) -> String {
+///
+/// Public because it is also `primShowString`: `mkPrimFun1 (T.pack .
+/// prettyShow . LitString)`.
+#[must_use]
+pub fn show_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     out.push_str(&render_string_body(s));
@@ -379,13 +426,14 @@ fn render_string_body(s: &str) -> String {
     let mut pieces: Vec<String> = Vec::new();
     let mut next_first: Option<char> = None;
     for c in s.chars().rev() {
-        let piece = if c == '"' {
-            "\\\"".to_string()
-        } else {
-            // A `&str` cannot contain a surrogate, so `c as u32` is always a
-            // scalar value `render_lit_char` can turn back into a `char`.
-            render_lit_char(c as u32, next_first)
-        };
+        // A `&str` cannot contain a surrogate, so `c as u32` is always a
+        // scalar value `render_lit_char` can turn back into a `char`.
+        //
+        // The `"` case used to be spelled out here rather than called: it is
+        // `show_char_prime`'s first clause, and having that clause in one
+        // place and not the other is exactly how `pretty (LitChar '"')` came
+        // to disagree with this function.
+        let piece = show_char_prime(c as u32, next_first);
         next_first = piece.chars().next();
         pieces.push(piece);
     }

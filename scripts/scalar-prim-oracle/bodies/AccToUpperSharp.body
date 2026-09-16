@@ -1,0 +1,2 @@
+_ : primToUpper '\xDF' == '\xDF'
+_ = refl

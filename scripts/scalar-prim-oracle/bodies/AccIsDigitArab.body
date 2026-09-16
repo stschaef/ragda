@@ -1,0 +1,2 @@
+_ : primIsDigit '\x667' == false
+_ = refl

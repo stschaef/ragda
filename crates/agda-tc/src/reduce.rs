@@ -1497,6 +1497,97 @@ impl Machine {
         })
     }
 
+    /// The `Literal` in spine slot `idx`, which must already have been forced.
+    ///
+    /// `None` is `fromLiteral`'s non-`Lit` case, i.e. upstream's
+    /// `NoReduction (reduced b)`.
+    fn prim_literal(
+        &mut self,
+        tc: &mut Tc<'_>,
+        spine: &Spine,
+        idx: usize,
+    ) -> Option<Literal> {
+        let t = self.prim_arg(tc, spine, idx);
+        match tc.st.terms.term(t) {
+            Term::Lit(l) => Some(tc.st.terms.literal(l).clone()),
+            _ => None,
+        }
+    }
+
+    /// Go stuck the way `redBind`'s failure continuation does: the primitive
+    /// does not fire, and the blocking information of the argument that
+    /// refused to decode is what the result is blocked on.
+    ///
+    /// Passing `Blocker::always()` here instead would be a silent
+    /// over-rejection: a primitive applied to an unsolved metavariable would
+    /// report "stuck for no reason" rather than "stuck on `?0`", and the
+    /// constraint waiting on `?0` would never be woken when it is solved.
+    fn prim_stuck_on(
+        &mut self,
+        tc: &mut Tc<'_>,
+        f: QNameId,
+        spine: &Spine,
+        idx: usize,
+    ) -> TCM<Focus> {
+        let (why, blocker) = match &spine[idx].reduced {
+            Some(Blocked::Blocked(b, ())) => (NotBlocked::ReallyNotBlocked, b.clone()),
+            Some(Blocked::NotBlocked(w, ())) => (*w, Blocker::always()),
+            None => (NotBlocked::ReallyNotBlocked, Blocker::always()),
+        };
+        self.stuck_def(tc, f, spine, why, blocker)
+    }
+
+    /// `mkPrimFun1` / `mkPrimFun2`, as a state machine over which arguments
+    /// have been forced.
+    ///
+    /// Upstream's shape is a `redBind` chain:
+    ///
+    /// ```haskell
+    /// mkPrimFun2 f = ... $ \ts -> case ts of
+    ///   [v,w] -> redBind (toA v) (\v' -> pure [v', notReduced w]) $ \x ->
+    ///            redBind (toB w) (\w' -> ...)                     $ \y ->
+    ///            redReturn =<< fromC (f x y)
+    /// ```
+    ///
+    /// Two properties of that chain are load-bearing and are why this is a
+    /// left-to-right loop rather than "force everything, then decide":
+    ///
+    /// * The arguments are forced **in order**, and the chain stops at the
+    ///   first one that does not decode — `mkPrimFun2`'s failure continuation
+    ///   for `v` passes `w` on as `notReduced w`.  Forcing `w` anyway would be
+    ///   extra work on a term upstream never evaluates, and on a diverging one
+    ///   it would be a hang where upstream goes stuck.
+    /// * A failure is `NoReduction`, never an error: `primCharToNat x` for a
+    ///   variable `x` is a perfectly good neutral term.
+    fn step_prim_scalar(
+        &mut self,
+        tc: &mut Tc<'_>,
+        p: agda_syntax::builtin::PrimitiveId,
+        f: QNameId,
+        arity: u32,
+        spine: Spine,
+    ) -> TCM<Focus> {
+        let mut args: SmallVec<[Literal; 2]> = SmallVec::new();
+        for idx in 0..arity as usize {
+            if !self.prim_reduced(&spine, idx) {
+                return self.prim_force(p, f, arity, spine, idx);
+            }
+            let Some(l) = self.prim_literal(tc, &spine, idx) else {
+                return self.prim_stuck_on(tc, f, &spine, idx);
+            };
+            args.push(l);
+        }
+        match crate::primitive::scalar::apply(p, &args) {
+            Some(out) => {
+                let v = crate::primitive::scalar::encode(tc, out)?;
+                self.prim_return(v, arity, spine)
+            }
+            // `fromLiteral`'s `Nothing`: a literal of the wrong variant, which
+            // a well-typed term cannot produce.  Stuck, not an error.
+            None => self.prim_stuck_on(tc, f, &spine, 0),
+        }
+    }
+
     /// `primFunImplementation`, for the primitives this port computes.
     ///
     /// Re-entrant: every `reduceB'` upstream does becomes a
@@ -1521,6 +1612,15 @@ impl Machine {
         // computes.  See `crate::primitive::computes`.
         if !crate::primitive::computes(p) {
             return Err(TCErr::NotImplemented(kan_op_unimplemented(p)));
+        }
+
+        // The `mkPrimFun1`/`mkPrimFun2` rows — `Agda.Builtin.{Char,Word,String}`
+        // — are a separate state machine, because their shape is not the
+        // cubical one: force the first `arity` arguments, decode each as a
+        // `Literal`, and either fire or go stuck on the argument that refused
+        // to decode.  See `Machine::step_prim_scalar`.
+        if crate::primitive::scalar::is_scalar_row(p) {
+            return self.step_prim_scalar(tc, p, f, arity, spine);
         }
 
         match p {
@@ -2614,6 +2714,12 @@ fn copy_clause_tree(def: &Definition) -> Option<Rc<CompiledClauses>> {
 /// in step by `arities_agree`, below.
 pub(crate) fn prim_arity(p: agda_syntax::builtin::PrimitiveId) -> u32 {
     use agda_syntax::builtin::PrimitiveId as P;
+    // The `mkPrimFunN` rows keep their arity next to their body, where the `N`
+    // is; duplicating it here is what `everything_that_computes_has_an_arity`
+    // exists to catch, and one copy cannot drift from itself.
+    if crate::primitive::scalar::is_scalar_row(p) {
+        return crate::primitive::scalar::arity(p);
+    }
     match p {
         P::PrimPartial | P::PrimPartialP => 0,
         P::PrimINeg => 1,

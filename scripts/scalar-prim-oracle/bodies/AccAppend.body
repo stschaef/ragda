@@ -1,0 +1,2 @@
+_ : primStringAppend "ab" "cd" == "abcd"
+_ = refl

@@ -1,0 +1,2 @@
+_ : primShowNat 123 == "124"
+_ = refl

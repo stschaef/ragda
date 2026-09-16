@@ -1,0 +1,2 @@
+_ : primIsAscii '\x80' == false
+_ = refl

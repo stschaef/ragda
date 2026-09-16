@@ -1,0 +1,2 @@
+_ : primNatToChar 97 == 'b'
+_ = refl

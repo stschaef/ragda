@@ -1,0 +1,2 @@
+_ : primStringToList "" == []
+_ = refl

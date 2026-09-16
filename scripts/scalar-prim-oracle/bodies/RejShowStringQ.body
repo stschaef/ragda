@@ -1,0 +1,2 @@
+_ : primShowString "a\"b" == "\"a\"b\""
+_ = refl

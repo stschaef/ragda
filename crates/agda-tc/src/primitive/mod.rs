@@ -25,8 +25,10 @@
 //! 3. **Upstream does not have it either.**  `NoSuchPrimitiveFunction`, exit
 //!    42, which is what upstream says.
 //!
-//! [`UPSTREAM_PRIMITIVES`] is what separates 2 from 3, transcribed from
+//! [`is_upstream_primitive`] is what separates 2 from 3, transcribed from
 //! `primitiveFunctions`' key list.  It is the only reason that list is here.
+//! A row that is refused *on purpose* also names its reason, in
+//! [`WITHHELD_WITH_A_REASON`], which [`not_ported`] puts into the message.
 //!
 //! # Deviation from the Haskell original
 //!
@@ -36,10 +38,22 @@
 //! so the *implementation* is dispatched by [`PrimitiveId`] in
 //! [`crate::reduce`] instead, and what a `Definition` stores is the id.  The
 //! table below is therefore `PrimitiveId -> (Maybe Type, Arity, [Occurrence])`
-//! and the bodies live in [`crate::primitive::cubical`].
+//! and the bodies live beside `reduce.rs`'s dispatch: in
+//! [`crate::reduce::Machine::step_prim`]'s arms for the cubical rows, and in
+//! [`crate::primitive::scalar::apply`] for the `mkPrimFunN` ones.
+//!
+//! The consequence worth stating out loud, because it is this project's
+//! signature defect in the shape this file can take it: **a row needs both
+//! halves.**  A table entry with no reduction body is a primitive that
+//! declares, typechecks, and then never computes — which is not an error
+//! anywhere, just an equation that quietly stops holding.  The scalar rows are
+//! kept honest by `scalar::ROWS` being the single list the table entry, the
+//! arity and the body all come from or are checked against; the cubical ones
+//! by [`computes`] and `everything_that_computes_has_an_arity`.
 
 pub mod build;
 pub mod cubical;
+pub mod scalar;
 
 use crate::monad::base::{
     CheckpointId, ContextId, RangeId, Tc, TCErr, TypeError, TypeErrorData, TCM,
@@ -102,6 +116,15 @@ pub fn is_upstream_primitive(p: PrimitiveId) -> bool {
             | P::PrimNatEquality
             | P::PrimNatLess
             | P::PrimShowNat
+            // -- Integer --------------------------------------------------
+            // `PrimShowInteger |-> mkPrimFun1 (T.pack . prettyShow :: Integer
+            // -> Text)` is the *first* row of upstream's table and was missing
+            // from this list, so `primitive primShowInteger` reported
+            // `NoSuchPrimitiveFunction` — outcome 3 where the truth is outcome
+            // 2.  That is the exact collapse this module's header forbids: a
+            // claim about the user's program ("there is no such primitive")
+            // that is false.
+            | P::PrimShowInteger
             // -- Word64 ---------------------------------------------------
             | P::PrimWord64ToNat
             | P::PrimWord64FromNat
@@ -193,6 +216,15 @@ pub fn is_upstream_primitive(p: PrimitiveId) -> bool {
             | P::PrimShowMeta
             | P::PrimMetaToNat
             | P::PrimMetaToNatInjective
+            // -- Rewriting, and the erased quotient's eliminator ----------
+            // `PrimRewriteNoMatch |-> primRewriteNoMatch` and
+            // `PrimQrec |->> primQrec`.  Both were missing from *this* list
+            // and from `PrimitiveId` itself, so `primitive primRewriteNoMatch`
+            // — which `Agda/Builtin/Equality/Rewrite.agda` declares — reported
+            // `NoSuchPrimitiveFunction`: outcome 3 where the truth is outcome
+            // 2.  `qrec`'s Agda name really is `qrec`, not `primQrec`.
+            | P::PrimRewriteNoMatch
+            | P::PrimQrec
             // -- Cubical ---------------------------------------------------
             | P::PrimIMin
             | P::PrimIMax
@@ -295,7 +327,12 @@ pub fn computes(p: PrimitiveId) -> bool {
         // `primFaceForall'`, **in full**: all four of its equations, including
         // `toFaceMapsPrim`, which `decomposeInterval` already supplies.
             | P::PrimFaceForall
-    )
+    ) || scalar::is_scalar_row(p)
+    // Every `mkPrimFunN` row computes *in full*: upstream's body is one
+    // Haskell function and `scalar::run` is that function, with
+    // `NoReduction` for a non-literal argument exactly where `fromLiteral`
+    // returns `Nothing`.  There is no partial answer to record here, which is
+    // why the list is `is_scalar_row` rather than a second copy of it.
 }
 
 /// `lookupPossiblyTrustedPrimitiveFunction`.
@@ -329,6 +366,14 @@ fn not_ported(p: PrimitiveId) -> TCErr {
     // The two that remain are *live*, and their messages say what is actually
     // missing: not the transcription (which is in `cubical::hcompu`) but a
     // match between it and the declaration it was transcribed from.
+    //
+    // `WITHHELD_WITH_A_REASON` is consulted first, so a row that is refused on
+    // purpose says *why* in the message the user sees rather than only in a
+    // comment.  A refusal whose reason lives only in the source is a refusal
+    // nobody reading the error can act on.
+    if let Some((_, why)) = WITHHELD_WITH_A_REASON.iter().find(|(q, _)| *q == p) {
+        return TCErr::NotImplemented(why);
+    }
     TCErr::NotImplemented(match p {
         PrimitiveId::Prim_glueU => {
             "primitive prim^glueU (its type is ported, in \
@@ -397,9 +442,78 @@ fn primitive_impl(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>>
         // records the measurement that keeps them out of this table.  They fall
         // through to `not_ported`, which is where they were before.
         P::PrimFaceForall => cubical::prim_face_forall(tc)?,
-        _ => return Ok(None),
+
+        // The `mkPrimFunN` rows — `Agda.Builtin.{Char,Word,String}` — are one
+        // line because `scalar::ROWS` is the single list they all come from:
+        // the table entry here, the arity in `reduce::prim_arity`, and the
+        // reduction body in `scalar::apply` are all derived from it or checked
+        // against it.  Spelling them out here instead would be a second list
+        // to keep in step, and a row present in one and absent from another is
+        // a table entry with no reduction body — this project's signature
+        // defect, and here a primitive that declares, typechecks, and then
+        // silently never computes.
+        _ => match scalar::impl_for(tc, p)? {
+            Some(i) => i,
+            // `primStringFromList`, `primStringUncons` and every `primFloat*`
+            // row land here.  See `WITHHELD_WITH_A_REASON` below: each is
+            // outcome 2 of this module's header, not outcome 3, and each is
+            // withheld for a stated reason rather than for not having been got
+            // to.
+            None => return Ok(None),
+        },
     }))
 }
+
+/// The rows this port could plausibly be expected to have and deliberately
+/// does not, each with the reason it is refused rather than approximated.
+///
+/// This exists so that "not ported" is a *decision with a reason* rather than
+/// the absence of a line.  [`not_ported`] consults it, so the reason reaches
+/// the error message the user actually sees; and the test below asserts that
+/// every name in it is an upstream primitive (so it reports `NotImplemented`
+/// and not `NoSuchPrimitiveFunction`) and that none of them is in
+/// [`primitive_impl`], which is what stops an entry going stale after the row
+/// it names is ported.
+const WITHHELD_WITH_A_REASON: &[(PrimitiveId, &str)] = &[
+    (
+        PrimitiveId::PrimStringFromList,
+        "primitive primStringFromList (`FromTerm [Char]`'s list walk reduces \
+         the tail of the list at every cons, and this evaluator expresses a \
+         nested reduction as a control frame; there is no frame kind for \
+         \"reduce the next element of a user-sized list\" yet.  Approximating \
+         it by walking the *unreduced* spine would silently give the wrong \
+         string for any list that is not already a literal chain)",
+    ),
+    (
+        PrimitiveId::PrimStringUncons,
+        "primitive primStringUncons (its type is `String -> Maybe (Sigma Char \
+         (\\ _ -> String))`, and the Sigma comes from `getSigmaKit`, i.e. from \
+         `{-# BUILTIN SIGMA #-}`, which `Rules/Builtin.hs`'s `coreBuiltins` \
+         has no ported entry for.  This is the *second* blocker on \
+         Agda.Builtin.String, and the reason porting every other row of that \
+         module does not make it load)",
+    ),
+    (PrimitiveId::PrimFloatInequality, FLOAT_WHY),
+    (PrimitiveId::PrimFloatEquality, FLOAT_WHY),
+];
+
+/// Why the `primFloat*` family is withheld as a block.
+///
+/// The two rows that carry it are the ones a user meets first —
+/// `Agda.Builtin.Float`'s `primitive` block opens with `primFloatInequality`
+/// and `primFloatEquality` — so the reason is in the message that actually
+/// gets printed.  The other thirty-odd float rows fall through to the plain
+/// `p.as_str()` message, which is still outcome 2 and still honest; listing
+/// them all here would be forty copies of one sentence.
+const FLOAT_WHY: &str =
+    "primitive primFloat* (the whole family is withheld as a block.  \
+     `doubleEq`, `doubleLe` and `doubleToWord64` are not `==`, `<=` and \
+     `to_bits`: they are `Agda.Utils.Float`'s hand-written NaN / \
+     negative-zero / canonicalisation logic, and a plausible-looking float \
+     primitive that disagrees on one of those values is a wrong accept with \
+     no error message anywhere.  Nothing here is hard; it is that it has not \
+     been transcribed and checked against the reference binary, and a float \
+     row is exactly the kind that looks right when it is not)";
 
 #[cfg(test)]
 mod tests {
@@ -425,6 +539,51 @@ mod tests {
         ] {
             assert!(is_builtin_not_primitive(p), "{p:?}");
             assert!(is_upstream_primitive(p), "{p:?}");
+        }
+    }
+
+    /// Every row `scalar` implements is one upstream has, and every one of
+    /// them computes.
+    ///
+    /// The second half is the load-bearing one: `computes` is what
+    /// `reduce.rs`'s `primitive_of` consults before it will even enter
+    /// `step_prim`, so a scalar row that `computes` said `false` for would
+    /// declare and typecheck and then never reduce — and `primCharToNat 'a'`
+    /// as a permanent neutral is not an error anywhere, it is just an equation
+    /// that quietly stops holding.
+    #[test]
+    fn scalar_rows_are_declarable_and_compute() {
+        for p in PrimitiveId::ALL {
+            if scalar::is_scalar_row(*p) {
+                assert!(is_upstream_primitive(*p), "{p:?}");
+                assert!(computes(*p), "{p:?}");
+                assert!(
+                    !is_builtin_not_primitive(*p),
+                    "{p:?} is a BUILTIN, so `checkPrimitive` refuses it before \
+                     the table is consulted and its row is unreachable"
+                );
+            }
+        }
+    }
+
+    /// Everything deliberately withheld is outcome **2**, not outcome 3.
+    ///
+    /// This is the assertion that keeps a gap in this port from being reported
+    /// as a claim about the user's program.  It also checks the other half —
+    /// that a withheld row is genuinely absent from the scalar table — so the
+    /// list cannot go stale by a row being ported and the entry left behind,
+    /// which would leave a comment asserting a refusal that no longer happens.
+    #[test]
+    fn withheld_rows_are_unimplemented_not_unknown() {
+        for (p, why) in WITHHELD_WITH_A_REASON {
+            assert!(
+                is_upstream_primitive(*p),
+                "{p:?} is withheld but not listed as an upstream primitive, so \
+                 it would report NoSuchPrimitiveFunction — a false claim about \
+                 the user's program.  Reason on file: {why}"
+            );
+            assert!(!scalar::is_scalar_row(*p), "{p:?} is withheld but ported");
+            assert!(!computes(*p), "{p:?} is withheld but claims to compute");
         }
     }
 
@@ -549,8 +708,24 @@ mod tests {
             assert!(computes(p), "{p:?}");
             assert_eq!(crate::reduce::prim_arity(p), n, "{p:?}");
         }
-        // And nothing that computes is missing from the list above.
+        // And nothing that computes is missing from the list above — except
+        // the `mkPrimFunN` rows, whose arity is not a second copy to keep in
+        // step but is *derived* from `scalar::ROWS`, the same list that puts
+        // them in the table.  What is still worth asserting about them is that
+        // `prim_arity` really routes to that derivation (a missed delegation
+        // would give them the `_ => 0` fallback and fire them at zero
+        // arguments) and that none of them is arity 0, which would make
+        // `enter_prim` index a spine that is not there.
         for p in PrimitiveId::ALL {
+            if scalar::is_scalar_row(*p) {
+                assert_eq!(
+                    crate::reduce::prim_arity(*p),
+                    scalar::arity(*p),
+                    "{p:?}: prim_arity does not delegate to scalar::arity"
+                );
+                assert!(scalar::arity(*p) >= 1, "{p:?}");
+                continue;
+            }
             if computes(*p) {
                 assert!(
                     [

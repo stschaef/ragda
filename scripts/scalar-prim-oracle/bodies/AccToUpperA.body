@@ -1,0 +1,2 @@
+_ : primToUpper 'a' == 'A'
+_ = refl

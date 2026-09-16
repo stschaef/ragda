@@ -1,0 +1,2 @@
+_ : primIsPrint '\xAD' == false
+_ = refl
