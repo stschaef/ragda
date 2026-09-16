@@ -2904,7 +2904,7 @@ pub fn is_pattern_shape(e: &Expr) -> bool {
         Expr::Underscore(..) => true,
         Expr::Absurd(_) => true,
         Expr::As(_, b) => is_pattern_shape(&b.expr),
-        // `pushUnderBracesE` is total, so a `Dot` always converts.
+        // `pushDotUnderBraces` is total, so a `Dot` always converts.
         Expr::Dot(..) => true,
         // Float patterns are disallowed; see `expr_to_pattern`.
         Expr::Lit(_, l) => !matches!(**l, Literal::LitFloat(_)),
@@ -2954,14 +2954,13 @@ pub fn expr_to_pattern(e: Expr, fallback: &dyn Fn(Expr) -> Option<Pattern>) -> O
         }
     }
 
-    // `pushUnderBracesE`.
-    fn push_under_braces_e(r: Range, f: &dyn Fn(Expr) -> Pattern, e: Expr) -> Pattern {
-        match e {
-            Expr::HiddenArg(_, n) => Pattern::HiddenP(r, Box::new(n.map(f))),
-            Expr::InstanceArg(_, n) => Pattern::InstanceP(r, Box::new(n.map(f))),
-            e => f(e),
-        }
-    }
+    // There is deliberately no `pushUnderBracesE` here.  An older `agda` had
+    // one; 2.9.0 does not — `grep -rn pushUnderBracesE ~/agda/src` is empty,
+    // and `exprToPattern` (`Concrete.hs:864`) uses `pushUnderBracesP` for the
+    // `As` arm and `pushDotUnderBraces` for the `Dot` arm.  This port carried
+    // the removed function forward for a while with nothing calling it; the
+    // `Dot` arm below is *not* `pushUnderBracesE` with a constant function,
+    // for the reason its own comment gives.
 
     match e {
         Expr::Ident(x) => Some(Pattern::IdentP(true, x)),

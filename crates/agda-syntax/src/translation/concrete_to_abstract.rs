@@ -605,12 +605,14 @@ fn to_abstract_old_name(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<QName> {
 /// ```
 ///
 /// `agda` 2.9.0 reports `[ClashingDefinition]` ("Multiple definitions of
-/// Foo").  This port used to reach exit 42 on it by accident — `module_of`
-/// asked for `Foo`'s module, a postulate has none, and the `[NoSuchModule]`
-/// that came back is not the golden's error and never scored — and once the
-/// module lookup went away the file fell through to a `GenericError` at exit
-/// 86.  Porting the real check is the only way the range and the tag are both
-/// upstream's.
+/// Foo").  This port used to reach exit 42 on it by accident — a `module_of`
+/// helper asked for `Foo`'s module, a postulate has none, and the
+/// `[NoSuchModule]` that came back is not the golden's error and never scored
+/// — and once the module lookup went away the file fell through to a
+/// `GenericError` at exit 86.  Porting the real check is the only way the
+/// range and the tag are both upstream's.  (That helper survived the fix as
+/// dead code and has since been deleted; nothing here resolves a
+/// data/record's own module any more.)
 ///
 /// # `clashIfModuleAlreadyDefinedInCurrentModule`, and why the *order* matters
 ///
@@ -2634,6 +2636,30 @@ fn scope_check_let_def(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Vec<a::LetBind
             }))])
         }
 
+        // `let module M' = M args`.  Upstream (`ConcreteToAbstract.hs:1814`):
+        //
+        // ```haskell
+        // NiceModuleMacro r p erased x modapp open dir -> do
+        //   dir <- uselessPublic UselessPublicLet dir
+        //   -- Andreas, 2014-10-09, Issue 1299: module macros in lets need
+        //   -- to be private
+        //   singleton <$> checkModuleMacro LetApply LetOpenModule r
+        //                   privateAccessInserted erased x modapp open dir
+        // ```
+        //
+        // `public_open` is cleared here rather than left alone: it is not only
+        // a warning upstream.  `check_module_macro_` reads it to decide
+        // whether the directive goes on the module or on the `open`, so
+        // leaving it set would *publicly* open a let-bound module — a scope
+        // wider than upstream's, which is the wrong direction.  The
+        // accompanying `UselessPublicLet` warning is not emitted; this port
+        // has no `uselessPublic` at all, and the `ND::NiceOpen` arm above is
+        // silent in the same way.
+        ND::NiceModuleMacro(r, mut mm) => {
+            mm.directive.public_open = None;
+            Ok(vec![check_let_module_macro(sm, r, *mm)?])
+        }
+
         ND::NiceMutual(_, m) => {
             let mut out = Vec::new();
             for d in m.decls {
@@ -3843,12 +3869,6 @@ fn scope_check_rec_def(
     })))
 }
 
-/// The module a data/record name's signature created, so that the definition
-/// can put its constructors and fields in it.
-fn module_of(sm: &mut ScopeM<'_>, x: &CName) -> ScopeResult<ModuleName> {
-    Ok(sm.resolve_module(&CQName::QName(x.clone()))?.name)
-}
-
 /// Bind the (untyped) parameters of a data/record *definition*:
 /// `pars <- catMaybes <$> toAbstract (defParametersToParameters pars)`, from
 /// `scopeCheckDataDef` and `scopeCheckRecDef` in
@@ -4044,6 +4064,27 @@ fn check_module_macro_(
     mm: crate::concrete::definitions::types::NiceModuleMacro,
     open_kind: OpenKind,
 ) -> ScopeResult<ModuleMacro> {
+    // Which of `checkModuleApplication`'s two equations this is.  The scope
+    // work below is shared — upstream's `C.RecordModuleInstance` equation is
+    // the `C.SectionApp` one with an empty telescope, no arguments and no
+    // `parseArguments` — but **the abstract form it returns is not**:
+    // `A.RecordModuleInstance m1`, not `A.SectionApp [] m1 []`.
+    //
+    // Collapsing the two here is what made `rules::decl`'s
+    // `A.RecordModuleInstance` arm — upstream's refusal, because
+    // `checkSectionApplication'` needs `instFinal` plus instance search to
+    // find the record value — unreachable from source.  What ran in its place
+    // was an *unsaturated* section application: `open R {{...}}` meant
+    // `open R`, bringing the record's fields into scope with nothing said
+    // about the instance argument.  Forty-three `test/{Succeed,Fail}` cases
+    // took that route (they were rejected later, at exit 42, so no accept was
+    // ever live), and the only remaining guard was
+    // `crate::pipeline::certifiable`'s own `ModuleMacro` row — a post-pass,
+    // reached only by a module that checks clean.
+    let record_instance = matches!(
+        mm.application,
+        c::ModuleApplication::RecordModuleInstance(..)
+    );
     let (tel, old_c, args) = match mm.application {
         c::ModuleApplication::SectionApp(_, app) => {
             // `tel M es`: the head of the `RawApp` is the module.
@@ -4151,11 +4192,20 @@ fn check_module_macro_(
         },
         erased: mm.erased,
         name: aname,
-        application: a::ModuleApplication::SectionApp(Box::new(a::SectionApp {
-            telescope: atel.into(),
-            module: old,
-            args: aargs.into(),
-        })),
+        application: if record_instance {
+            // `return (A.RecordModuleInstance m1, copyInfo, adir)`
+            // (`ConcreteToAbstract.hs:270`).  `atel` and `aargs` are both
+            // empty on this path by construction — the concrete form carries
+            // neither — so nothing is dropped by not building a `SectionApp`.
+            debug_assert!(atel.is_empty() && aargs.is_empty());
+            a::ModuleApplication::RecordModuleInstance(Box::new(old))
+        } else {
+            a::ModuleApplication::SectionApp(Box::new(a::SectionApp {
+                telescope: atel.into(),
+                module: old,
+                args: aargs.into(),
+            }))
+        },
         copy_info,
         directive: to_abstract_import_directive(sm, &adir)?,
     })

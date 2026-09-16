@@ -692,10 +692,34 @@ pub fn find_instance(tc: &mut Tc<'_>, m: MetaId) -> TCM<()> {
         return pattern_violation(Blocker::never());
     }
     let t = meta_type_in_context(tc, m)?;
-    // `insidePi t $ \t -> …`, fused with `findInstance m Nothing`'s
-    // `telViewUpTo' (-1) notVisible`: `insidePi` peels *every* `Pi`, which
-    // subsumes the non-visible-only view, and both extend the context that
-    // `initialInstanceCandidates` then reads.
+    // Upstream runs *two different* peels, at two different points:
+    //
+    //   * `findInstance m Nothing` (`InstanceArguments.hs:402`) —
+    //     `telViewUpTo' (-1) notVisible t`, which stops at the first
+    //     **visible** `Pi`, and then `addContext tel $
+    //     initialInstanceCandidates True t`;
+    //   * `findInstance' m cands` (`:546`) — `insidePi t $ \t -> …` around
+    //     `checkCandidates`, which peels every `Pi`.
+    //
+    // This port fuses them into the single `inside_pi` below.  **That is not
+    // a subsumption, and a comment here used to claim it was.**  Peeling more
+    // is a behavioural change in two places:
+    //
+    //   * the context `initial_instance_candidates` reads is larger, so
+    //     `context_candidates` can offer a binder upstream would not have in
+    //     scope at that point;
+    //   * a goal whose head is a visible `Pi` can no longer be seen as one,
+    //     so `OutputTypeName::VisiblePi` — and with it the
+    //     `[InvalidInstanceHeadType]` that `initial_instance_candidates`
+    //     raises for it — is unreachable from here.  `test/Fail/Issue1322`
+    //     answers `[InstanceNoCandidate]` instead.
+    //
+    // It is left as it is on purpose.  Splitting the peel changes the
+    // candidate set for **every** instance goal in the corpus, and the
+    // direction an over-large candidate set errs in is *acceptance*.  The
+    // change wants its own pass with a before/after on both sweeps, not a
+    // drive-by.  What is fixed here is only the comment, which asserted the
+    // two peels were interchangeable.
     inside_pi(tc, t, |tc, t| find_instance_at(tc, m, t))
 }
 

@@ -1306,6 +1306,23 @@ pub struct TCState {
     signature: Signature,
     mutual_blocks: Vec<FxHashSet<QNameId>>,
     interaction_points: Vec<InteractionPoint>,
+    /// `stPostPendingInstances`.  **Inert today: nothing calls
+    /// [`TCState::add_pending_instance`] and nothing calls
+    /// [`TCState::pending_instances`].**
+    ///
+    /// Upstream fills it from `addTypedInstance'` when the instance's head
+    /// type is not yet known, and drains it in `resolveInstanceHead` /
+    /// `ResolveInstanceHead`.  Neither half is ported;
+    /// `instance_arguments::add_typed_instance` refuses
+    /// `OutputTypeName::NotYetKnown` with `NotImplemented` instead, so an
+    /// instance that would have landed here stops the run rather than being
+    /// silently dropped.  That refusal is the only thing making an empty set
+    /// safe.
+    ///
+    /// Wiring the writer without the drainer would turn that refusal into a
+    /// *lost instance*, which is a wrong reject at best; wiring the drainer
+    /// without `ResolveInstanceHead`'s constraint would search too early.
+    /// Land both, and delete the refusal in the same commit.
     pending_instances: FxHashSet<QNameId>,
     flags: FxHashMap<StateFlagKey, bool>,
     fresh: [u32; 7],

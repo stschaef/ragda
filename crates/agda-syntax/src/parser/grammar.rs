@@ -811,6 +811,37 @@ impl<S: TokenSource> Parser<S> {
     /// `Attributes ::= | Attributes Attribute`.
     ///
     /// The result is in **reverse** order, as upstream.
+    ///
+    /// # `Attributes1` has no counterpart here, and that is not an omission
+    ///
+    /// `Parser.y:529` also declares `Attributes1 ::= Attribute | Attributes1
+    /// Attribute` — the non-empty version — and uses it in **twenty**
+    /// productions (`Expr`, `ExtendedOrAbsurdLam` ×3, `ModalTBind`,
+    /// `ModalTBindWithHiding`, `DomainFreeBindingAbsurd` ×9, `FunClause`,
+    /// `Data`, `DataSig`, `Record`, `RecordSig`; counted at 2.9.0 as
+    /// `grep -c Attributes1 Parser.y` minus its own three declaration lines).
+    /// **Every one of the twenty is paired with an otherwise identical
+    /// production that has no `Attributes` at all**: `'\\' '{' LamClauses
+    /// '}'` beside `'\\' Attributes1 '{' LamClauses '}'`, `Application3 '->'
+    /// Expr` beside `Attributes1 Application3 '->' Expr`, `'.' '('
+    /// CommaBIds ')'` beside `'.' '(' Attributes1 CommaBIds ')'`,
+    /// `FunClause : {- empty -} LHS …` beside `| Attributes1 LHS …`, and so
+    /// on.  The union of each such pair is exactly one production over the
+    /// possibly-empty `Attributes`.
+    ///
+    /// (The five declaration-level pairs additionally run `onlyErased` on the
+    /// attributes in their action.  That is a check on the attribute *values*
+    /// and belongs to the action, not to the nonterminal, so it does not make
+    /// `Attributes1` load-bearing either.)
+    ///
+    /// The split exists to keep happy's LALR tables unambiguous, not to
+    /// change what the grammar accepts.  A recursive-descent parser decides by
+    /// lookahead instead — [`Parser::at_sym`]`(Sym::SymAs)` — so it wants the
+    /// merged production and has no use for a "one or more" entry point.  A
+    /// `fn attributes1` was transcribed here anyway and nothing ever called
+    /// it; it is gone rather than kept, because a second spelling of
+    /// [`Parser::attributes`] that fails on the empty case is a trap for the
+    /// next caller.
     fn attributes(&mut self) -> ParseResult<Vec<Attr>> {
         let mut out: Vec<Attr> = Vec::new();
         while self.at_sym(Sym::SymAs)? {
@@ -819,14 +850,6 @@ impl<S: TokenSource> Parser<S> {
             }
         }
         Ok(out)
-    }
-
-    /// `Attributes1 ::= Attribute | Attributes1 Attribute`.
-    fn attributes1(&mut self) -> ParseResult<Vec<Attr>> {
-        if !self.at_sym(Sym::SymAs)? {
-            return self.fail_unexpected();
-        }
-        self.attributes()
     }
 
     /// `QId ::= q_id | Id`.

@@ -1094,10 +1094,27 @@ fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> Str
 /// `UnequalSorts`, which has no raise site at all and is not an Agda 2.9.0
 /// name either (see the removal note at the end of the table).
 ///
-/// This table has 66 entries, of which 14 name a `TypeError` constructor
-/// `agda-tc` does not have yet.  Those are inert by construction —
-/// [`type_error_name`] looks a *constructor head* up in it — and are left in
-/// deliberately; see the four hiding errors below for what that is for.
+/// A number of the entries name a `TypeError` constructor `agda-tc` does not
+/// have yet.  Those are inert by construction — [`type_error_name`] looks a
+/// *constructor head* up in this table, so an entry with no constructor is
+/// never reached — and are left in deliberately; see the four hiding errors
+/// below for what that is for.  (`MetaIrrelevantSolution`, `NotAnExpression`,
+/// `NotAValidLetBinding`, `ShouldBeEmpty` and `SortOfSplitVarError` are the
+/// ones with no `agda_tc::monad::base::TypeError` variant at all today.)
+///
+/// This paragraph used to give an exact count of the table and of the inert
+/// half.  It had drifted by four, which is what a hand-maintained count does,
+/// so it is gone; what is *asserted* instead is the pair of properties that
+/// can actually go wrong:
+///
+///   * [`tests::every_vetted_error_tag_is_a_real_agda_error_name`] — every
+///     entry is a name `agda --help=error` or the `errorWarnings` catalogue
+///     lists, so no entry can put an invented tag in `error: [...]`.  The
+///     table carried `UnequalSorts`, which is neither, until that was noticed
+///     by hand.
+///   * [`tests::the_vetted_tags_are_distinct`] — no entry appears twice.
+///     `VariableIsIrrelevant` and `VariableIsErased` each did, silently,
+///     because [`type_error_name`] takes the first match.
 const NAMES: &[&str] = &[
     "ShouldBePi",
     "ShouldBeASort",
@@ -1115,8 +1132,11 @@ const NAMES: &[&str] = &[
     "NotInScope",
     "NoSuchModule",
     "AmbiguousName",
-    "VariableIsIrrelevant",
-    "VariableIsErased",
+    // `VariableIsIrrelevant` and `VariableIsErased` were listed here *and*
+    // again in the `rules/modality.rs` block below, where the raise sites are
+    // documented.  `type_error_name` takes the first match, so the duplicates
+    // were silent; `tests::the_vetted_tags_are_distinct` is what found them,
+    // and the copies with the provenance are the ones kept.
     // The four hiding errors.  All four were listed here before `agda-tc` had
     // a constructor for any of them, so all four were inert; they now have
     // raise sites, each ported from a named upstream one:
@@ -2856,6 +2876,68 @@ mod audit {
 mod tests {
     use super::audit::{self, Discharge, Ledger};
     use super::PragmaOptions;
+
+    /// Every vetted tag is a name `agda` 2.9.0 actually has.
+    ///
+    /// [`super::NAMES`] is the list of constructor heads
+    /// [`super::type_error_name`] will print as `error: [...]`, which is the
+    /// string `test/Fail`'s goldens are compared against.  An entry that is
+    /// not an Agda error name is therefore a *confident wrong tag*: the run
+    /// rejects for what may well be the right reason and then labels it with
+    /// something no golden can ever match and no user can look up.
+    ///
+    /// That has happened once already — the table carried `UnequalSorts`,
+    /// which is not an Agda 2.9.0 name — and it was found by hand.
+    /// [`agda_driver::interaction::options::errors::ALL_ERROR_NAMES`] is
+    /// transcribed from the running `agda --help=error`, so the check is a
+    /// containment test against ground truth rather than against another
+    /// transcription of the same Haskell.
+    ///
+    /// Dotted sub-errors (`SplitError.NotADatatype`) are matched on their
+    /// **top-level** component, because that is what a `TypeError`
+    /// constructor head can be: upstream nests a second enum inside the
+    /// constructor and `errorNameString` joins the two with a dot.
+    ///
+    /// Two catalogues, not one, and that is upstream's shape rather than a
+    /// widening to make the test pass.  A golden's `error: [...]` tag is
+    /// `errorNameString` for a `TypeError` *or* `warningNameToString` for a
+    /// member of `errorWarnings` — `test/Fail/BadInductionRecursion1.err` is
+    /// `error: [NotStrictlyPositive]`, and `NotStrictlyPositive_` lives in
+    /// `Options/Warnings.hs:338`, not in `Options/Errors.hs`.  So a vetted tag
+    /// must be in one of the two lists; being in neither is the defect.
+    #[test]
+    fn every_vetted_error_tag_is_a_real_agda_error_name() {
+        use agda_driver::interaction::options::errors::ALL_ERROR_NAMES;
+        use agda_driver::interaction::options::warnings::ALL_WARNING_NAMES;
+        let warnings: Vec<String> =
+            ALL_WARNING_NAMES.iter().map(|w| w.to_flag_name()).collect();
+        for n in super::NAMES {
+            let is_error = ALL_ERROR_NAMES
+                .iter()
+                .any(|a| *a == *n || a.split('.').next() == Some(*n));
+            let is_warning = warnings.iter().any(|w| w == *n);
+            assert!(
+                is_error || is_warning,
+                "`{n}` is in typecheck::NAMES but neither `agda --help=error` nor \
+                 the errorWarnings catalogue lists it.  Printing it would put a tag \
+                 in `error: [...]` that no golden can match; either it is \
+                 misspelled, or it is a name from a different Agda version."
+            );
+        }
+    }
+
+    /// No tag is vetted twice.
+    ///
+    /// [`super::type_error_name`] takes the *first* match, so a duplicate is
+    /// silent — and the table is edited by hand, one commit at a time, with a
+    /// paragraph of prose between most entries.
+    #[test]
+    fn the_vetted_tags_are_distinct() {
+        let mut seen = std::collections::HashSet::new();
+        for n in super::NAMES {
+            assert!(seen.insert(*n), "`{n}` appears twice in typecheck::NAMES");
+        }
+    }
 
     fn full() -> Ledger {
         Ledger {

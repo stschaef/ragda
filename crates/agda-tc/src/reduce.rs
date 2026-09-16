@@ -3027,8 +3027,9 @@ fn de_morgan_view(tc: &mut Tc<'_>, top: crate::conversion::cubical::IntervalView
         /// Both operands are on the value stack; combine them.
         Max,
         Min,
-        /// Push this finished term.
-        Done(TermId),
+        // There is no `Done(TermId)` task: `seed` pushes a finished term
+        // straight onto `vals`, so nothing ever queued one.  It was a variant
+        // with a consumer and no producer.
     }
 
     let mut tasks: Vec<Task> = Vec::new();
@@ -3066,7 +3067,6 @@ fn de_morgan_view(tc: &mut Tc<'_>, top: crate::conversion::cubical::IntervalView
 
     while let Some(t) = tasks.pop() {
         match t {
-            Task::Done(v) => vals.push(v),
             Task::Neg(x) => {
                 let v = interval_view(tc, x);
                 seed(tc, v, &mut tasks, &mut vals)?;

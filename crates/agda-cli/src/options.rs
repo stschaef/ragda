@@ -2870,6 +2870,83 @@ mod tests {
         ));
     }
 
+    /// The premise that makes `--no-erased-matches` and `--no-flat-split`
+    /// safe to leave unread, asserted rather than commented.
+    ///
+    /// `cubicalCompatibleFlag`, `cubicalFlag` and `withoutKFlag`
+    /// (`Base.hs:1184`, `:1204`, `:1216`) each set `_optFlatSplit` and
+    /// `_optErasedMatches` to `setDefault False` alongside their own field.
+    /// `crate::options` transcribes all three faithfully
+    /// (`agda_driver::interaction::options::base::flags`), and the two
+    /// accessors exist and are read — but only by the *infective-option*
+    /// bookkeeping in [`crate::imports`], never by the type checker.  Their
+    /// upstream type-checker readers are:
+    ///
+    ///   * `optErasedMatches` at `Coverage.hs:1377`, in a guard that also
+    ///     requires `not (usableQuantity t)` — an **erased** split variable,
+    ///     which needs `--erasure`;
+    ///   * `optFlatSplit` at `Monad/Modality.hs:149` (`splittableCohesion`,
+    ///     called from `Rules/LHS.hs:1317` and `:1370`), and only for
+    ///     cohesion `Flat`, which needs `--cohesion` or `--flat-split`.
+    ///
+    /// Neither is ported, and neither has to be **while all three of those
+    /// options are refused**.  That is the whole of the argument, and it is a
+    /// statement about *this table*, not about the type checker: the day
+    /// `--erasure`, `--cohesion` or `--flat-split` becomes
+    /// [`Effect::Honoured`], a file that passes one of them reaches
+    /// `coverage::split` / `rules::lhs::split_con` with no reader for the
+    /// restriction `--cubical-compatible` just imposed, and that is a wrong
+    /// accept.  So the gate is asserted here: closing one of these three
+    /// fails this test, and the failure names the reader to port.
+    ///
+    /// See the long comment above [`PRAGMA_HONOURED`]'s
+    /// `cubical-compatible` row, which this test is the executable half of.
+    #[test]
+    fn the_flags_that_make_the_unread_restrictions_vacuous_are_still_gated() {
+        for n in ["erasure", "cohesion", "flat-split"] {
+            assert!(
+                matches!(lookup_long(n).unwrap().effect, Effect::Unhonoured(..)),
+                "--{n} is no longer gated.  `--cubical-compatible`, `--cubical` and \
+                 `--without-K` all set --no-flat-split and --no-erased-matches, and \
+                 nothing in this port reads either.  Port the reader \
+                 (Coverage.hs:1377 for erased matches; Monad/Modality.hs:149's \
+                 splittableCohesion, called at Rules/LHS.hs:1317 and :1370, for \
+                 flat split) before opening this flag."
+            );
+        }
+        // And the two restrictions themselves stay free to *ask* for, because
+        // asking for them is asking for what this build already does.
+        // The two restrictions themselves, written explicitly, land on
+        // opposite sides of [`pragma_effect`] — and both answers are right:
+        //
+        //   * `_optErasedMatches` defaults to `Value True`, so
+        //     `--no-erased-matches` *changes* the collapsed value and is
+        //     gated.  It has to be: it is the flag that can take `--with-K`'s
+        //     vacuity away (see the `with-K` row).
+        //   * `_optFlatSplit` defaults to `Value False`, so `--no-flat-split`
+        //     asks for the value every accessor already collapses to and is
+        //     free.
+        //
+        // What neither of these covers is the *implied* setting — the
+        // `setDefault False` inside `cubicalCompatibleFlag` and friends, which
+        // writes no option word and so passes no gate.  That is the residual
+        // hole the loop above closes.
+        assert!(
+            matches!(
+                lookup_long("no-erased-matches").unwrap().effect,
+                Effect::Unhonoured(..)
+            ),
+            "--no-erased-matches is no longer gated, and nothing reads it"
+        );
+        assert!(
+            matches!(
+                lookup_long("no-flat-split").unwrap().effect,
+                Effect::Vacuous(_)
+            ),
+            "--no-flat-split should be free: --flat-split is off by default here"
+        );
+    }
+
     /// Every `pragmaFlag` name in `Agda/Interaction/Options/Base.hs` is in
     /// [`PRAGMA_PAIRS`].  The three that were not are named in the comment
     /// there; this pins the ones whose spelling is irregular, because those
