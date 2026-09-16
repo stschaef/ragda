@@ -68,7 +68,10 @@
 //! * **Rewrite rules** — [`TCState::rewrite_rules`] is not consulted.
 //! * **Records** (`records.rs`, §5) — eta-expansion at a
 //!   [`Case::eta_branch`] is implemented from the `ConHead`'s field list,
-//!   which is all the machine needs; `etaContractRecord` is not here.
+//!   which is all the machine needs; `etaContractRecord` is not here.  The
+//!   branches themselves are produced by
+//!   [`crate::compiled_clause::compile_clauses`]' record-pattern translation,
+//!   which until it landed meant nothing ever reached this rule.
 //! * **`reduceIApply`** (§4.5) — `IApply` elims are carried, decoded and used
 //!   as applications, but the interval argument is not separately reduced and
 //!   its blocker is not propagated.
@@ -2272,11 +2275,12 @@ impl Machine {
         // constructor and literal branches, so this test comes first.
         if let Some(eta) = bs.eta_branch.clone() {
             let (c, wa) = (eta.0, eta.1);
-            let args = self.eta_expand(tc, c, v);
-            self.push_catchall(&mut m, bs);
-            self.splice(&mut m, n, &args, wa.arity as usize);
-            m.path.push(PathStep::Eta);
-            return Ok(Focus::Match(Box::new(m)));
+            if let Some(args) = self.eta_expand(tc, c, v) {
+                self.push_catchall(&mut m, bs);
+                self.splice(&mut m, n, &args, wa.arity as usize);
+                m.path.push(PathStep::Eta);
+                return Ok(Focus::Match(Box::new(m)));
+            }
         }
 
         match tc.st.terms.term(v) {
@@ -2460,8 +2464,52 @@ impl Machine {
         })
     }
 
-    /// Eta-expand `v` at record constructor `c`: `c (f1 v) .. (fk v)`.
-    fn eta_expand(&mut self, tc: &mut Tc<'_>, c: ConHeadId, v: TermId) -> Spine {
+    /// Eta-expand `v` at record constructor `c`: `c (v .f1) .. (v .fk)`.
+    ///
+    /// `None` means the eta branch must not be taken after all; see the head
+    /// test below.
+    ///
+    /// # This used to build `Def f [Apply v]`, and that never reduces here
+    ///
+    /// Upstream's `CompiledClause/Match.hs` builds
+    ///
+    /// ```haskell
+    /// Apply $ Arg ai $ relToDontCare ai $ v0 `applyE` [Proj ProjSystem f]
+    /// ```
+    ///
+    /// — a **`Proj` elimination**, not an application of the projection as a
+    /// function.  The two are interchangeable upstream because upstream gives
+    /// every projection a defining clause `f (c x₀ … xₙ) = xᵢ` and compiles
+    /// it, so `Def f [Apply v]` unfolds.  This port deliberately does *not*
+    /// build that clause (`rules::record`, "The projection's defining clause
+    /// is deliberately not built"): a projection here has no clauses and no
+    /// case tree, and `Def f [Apply v]` is inert for ever.  Writing the elim
+    /// the other way is also wrong for a *parameterised* record, whose
+    /// projection takes the parameters before the record value — a `Proj`
+    /// elim needs none of them.
+    ///
+    /// So the whole eta branch was dead in two ways at once: nothing built
+    /// one, and had anything built one the expansion would not have reduced.
+    ///
+    /// # Deviation from the Haskell original
+    ///
+    /// `relToDontCare ai` is not applied, for the same reason
+    /// [`crate::substitute`]'s `con_app` does not apply it: neither
+    /// `reduce::project` nor `con_app` re-wraps an irrelevant field's value in
+    /// `DontCare`, and doing it in one place only would make the three
+    /// disagree.  The direction is over-rejection.
+    fn eta_expand(&mut self, tc: &mut Tc<'_>, c: ConHeadId, v: TermId) -> Option<Spine> {
+        // `apply_elims` panics on a head that can carry no spine and on a
+        // `Lam` eliminated by a projection.  All of those are ill-typed at a
+        // record type, and §8 risk 7 says report rather than panic — here
+        // "report" is declining the branch, which leaves the case tree stuck
+        // exactly as it was before the branch existed.  `DontCare` is declined
+        // too because `apply_elims` recurses through it into a head this test
+        // has not seen.
+        match tc.st.terms.term(v) {
+            Term::Var(..) | Term::Def(..) | Term::Con(..) | Term::MetaV(..) | Term::Dummy(..) => {}
+            _ => return None,
+        }
         let fields: SmallVec<[(ArgInfoId, QNameId); 8]> = {
             let raw: SmallVec<[(agda_syntax::common::ArgInfo, QNameId); 8]> = tc
                 .st
@@ -2477,14 +2525,19 @@ impl Machine {
         };
         let mut out: Spine = SmallVec::with_capacity(fields.len());
         for (info, q) in fields {
-            let proj = tc.st.terms.def(Tier::Scratch, q, &[Elim::Apply(info, v)]);
+            let proj = crate::substitute::apply_elims(
+                &mut tc.st.terms,
+                Tier::Scratch,
+                v,
+                &[Elim::Proj(ProjOrigin::ProjSystem, q)],
+            );
             let p = self.new_thunk(proj, NIL_ENV);
             out.push(Slot {
                 elim: SElim::Apply(info, p),
                 reduced: None,
             });
         }
-        out
+        Some(out)
     }
 }
 

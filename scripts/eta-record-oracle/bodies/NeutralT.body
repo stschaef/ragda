@@ -1,0 +1,6 @@
+-- The same question asked through the `T true = Unit` discriminator instead of
+-- through `==`, so that the accepting verdict depends on a *conversion* the
+-- checker had to perform rather than on a constructor it had to find: `x : T (one p)`
+-- is accepted at type `T (f p)` only if `f p` really reduced to `one p`.
+neutral : (p : P) -> T (one p) -> T (f p)
+neutral p x = x

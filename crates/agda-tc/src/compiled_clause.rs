@@ -5,13 +5,16 @@
 //! `reduce` actually walks; the clause list is kept only for printing,
 //! termination checking and re-compilation.
 //!
-//! **Types only.** The compiler (`compileClauses`, `compileWithSplitTree`,
-//! `Agda.TypeChecking.CompiledClause.Compile`) is Wave 2 and needs
-//! `patterns::match` and `coverage::split_tree`; see
-//! `docs/TYPECHECKER-DESIGN.md` §5. What is here is the data, its invariants,
-//! its `Semigroup`/`Monoid`/`Null` algebra (which the compiler builds trees
-//! *with*, by unioning single-branch trees) and the two queries `reduce` and
-//! the projection-likeness analysis need.
+//! This header used to say "**types only**", with the compiler deferred to a
+//! later wave. It is no longer true and has not been for a while: the data,
+//! its invariants and its `Semigroup`/`Monoid`/`Null` algebra are here, and so
+//! are `Agda.TypeChecking.CompiledClause.Compile`'s `compileClauses` /
+//! `compile` / `splitOn` / `expandCatchAlls` and the half of
+//! `Agda.TypeChecking.RecordPatterns`' `translateCompiledClauses` that turns a
+//! single-constructor split at an eta record into a
+//! [`Case::eta_branch`] — see `translate_compiled_clauses` for what of that
+//! module is *not* here. `compileWithSplitTree` is still not (see
+//! [`compile_clauses`]).
 //!
 //! # Deviation from the Haskell original
 //!
@@ -626,6 +629,7 @@ pub fn compile_clauses(
     mt: Option<(QNameId, Type)>,
     clauses: &[Clause],
 ) -> TCM<CompiledClauses> {
+    let user_defined = mt.is_some();
     if let Some((f, t)) = mt {
         coverage_verdict(tc, f, t, clauses)?;
     }
@@ -640,7 +644,186 @@ pub fn compile_clauses(
             body: c.body,
         });
     }
-    compile(tc, &cls, 0)
+    let mut cc = compile(tc, &cls, 0)?;
+    // `translate <- ...`: upstream runs the record-pattern translation in the
+    // `Just (q, t)` arm of `compileClauses` only.  The `Nothing` arm is
+    // `Primitive.hs`'s generated clauses and the reducer's hand-built
+    // fixtures, whose "record" types are dummies with no `Defn` behind them.
+    if user_defined {
+        translate_compiled_clauses(tc, &mut cc, 0)?;
+    }
+    Ok(cc)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Agda.TypeChecking.RecordPatterns: translateCompiledClauses                 */
+/* -------------------------------------------------------------------------- */
+
+/// `translateCompiledClauses`' `loop`/`loops`: replace a single-constructor
+/// split **at an eta record** by an [`Case::eta_branch`].
+///
+/// Upstream, in `RecordPatterns.hs`:
+///
+/// ```haskell
+/// (conMap, eta) <- do
+///   let noEtaCase = (, Nothing) <$> (traverse . traverse) loop conMap
+///       yesEtaCase b ch = (Map.empty,) . Just . (ch,) <$> traverse loop b
+///   case Map.toList conMap of
+///     _ | Just (ch, b) <- eta -> yesEtaCase b ch
+///     [(c, b)] | not comatch ->
+///       getConstructorInfo' c >>= \case
+///         Just (RecordCon pm YesEta _ar fs) -> yesEtaCase b $
+///           ConHead c (IsRecord pm) Inductive (map argFromDom fs)
+///         _ -> noEtaCase
+///     _ -> noEtaCase
+/// ```
+///
+/// # Why this exists at all
+///
+/// A case tree that splits on a record constructor can only fire when the
+/// scrutinee is literally a `Con` application.  A *neutral* scrutinee — a
+/// variable of the record type — never becomes one, so `f p` is stuck and
+/// `f p ≡ one p` is refused where `agda` accepts it.  At a record with
+/// eta-equality every value **is** a constructor application definitionally,
+/// so the branch may be taken unconditionally and the fields read off with
+/// the projections; that is what [`Case::eta_branch`] means and what
+/// [`crate::reduce`]'s `split_value` already does with one.  Before this
+/// translation ran, nothing in the port ever built one.
+///
+/// # The soundness direction, and the three guards
+///
+/// Taking this branch turns a *stuck* reduction into a successful one, so it
+/// turns rejections into acceptances — the dangerous direction.  It is sound
+/// exactly when the record really has eta, and the guards are:
+///
+/// * `eta_equality` must be `Specified(true)` or `Inferred(true)`.  A
+///   `no-eta-equality` record is `Specified(false)`, a coinductive one is
+///   `Inferred(false)` (`rules::record::record_eta`), and an unguarded
+///   recursive one has been patched to `Inferred(false)` by
+///   `rules::decl`'s `unguarded_record`.  None of the three eta-expands.
+/// * the split must not be on copatterns (`proj_patterns`), where
+///   `con_branches` holds *projections* and a `QNameId` there is not a
+///   constructor at all.
+/// * the branch arity must equal the record's field count, because
+///   [`crate::reduce`]'s `eta_expand` produces one argument per field and
+///   `splice` would otherwise take the wrong suffix.  Upstream has no such
+///   test — its `ConP` arity is the field count by construction — so this is
+///   a refusal where upstream cannot be wrong, and refusing only leaves the
+///   tree stuck, which is what it was before.
+///
+/// `lit_branches` non-empty is refused for the same "cannot happen, and if it
+/// did the [`Case::eta_branch`] invariant would be broken" reason.
+///
+/// # Deviation from the Haskell original
+///
+/// * **In place.** Upstream rebuilds the tree through `traverse`; this walks
+///   it with `&mut`, which is the same bottom-up order with no reallocation
+///   of the branch tables that do not change.
+/// * **`recordExpressionsToCopatterns` is not ported.** That is the second
+///   half of `translateCompiledClauses`: a `Done` leaf whose body is a record
+///   *expression* `Con c ConORec es` becomes a copattern `Case`.  It is a
+///   normal-form-size optimisation (`-- This prevents terms from blowing up
+///   when reduced`) plus a termination-checker convenience, it only fires for
+///   `CopatternMatching` eta records, and it changes no verdict.  Not doing
+///   it costs reduction size, never acceptance.  The `Bool` upstream returns
+///   alongside (`becameCopatternLHS`, which feeds `defCopatternLHS`) is
+///   therefore always `False` here, which is what it already was.
+/// * **`revisitRecordPatternTranslation` is not ported.**  `Rules/Decl.hs`
+///   re-runs this translation over a whole mutual block when some record in
+///   it turned out to have *inferred* eta after the functions were already
+///   compiled (Agda #2308, #2197).  Not re-running leaves those functions
+///   with a constructor branch where upstream has an eta branch — stuck
+///   reduction, i.e. an over-rejection, the safe direction.
+/// * **`isInlineFun`** gates only `recordExpressionsToCopatterns` upstream,
+///   not this half, so it has nothing to gate here.
+fn translate_compiled_clauses(
+    tc: &mut Tc<'_>,
+    cc: &mut CompiledClauses,
+    depth: u32,
+) -> TCM<()> {
+    if depth > COMPILE_DEPTH_LIMIT {
+        return Err(TCErr::DepthExceeded(Box::new(DepthErrorData {
+            what: "record-pattern translation of a case tree",
+            limit: COMPILE_DEPTH_LIMIT,
+            call: tc.env.call.clone(),
+        })));
+    }
+    let CompiledClauses::Case(_, bs) = cc else {
+        return Ok(());
+    };
+
+    // `catchall <- traverse loop catchall; litMap <- traverse loop litMap`
+    // and the `traverse loop` inside both `noEtaCase` and `yesEtaCase`:
+    // every subtree is translated, whichever arm is taken.
+    for (_, wa) in bs.con_branches.iter_mut() {
+        translate_compiled_clauses(tc, &mut wa.content, depth + 1)?;
+    }
+    if let Some(e) = bs.eta_branch.as_mut() {
+        translate_compiled_clauses(tc, &mut e.1.content, depth + 1)?;
+    }
+    for (_, c) in bs.lit_branches.iter_mut() {
+        translate_compiled_clauses(tc, c, depth + 1)?;
+    }
+    if let Some(c) = bs.catchall_branch.as_mut() {
+        translate_compiled_clauses(tc, c, depth + 1)?;
+    }
+
+    // `_ | Just (ch, b) <- eta -> yesEtaCase b ch`: already an eta match.
+    if bs.eta_branch.is_some() {
+        return Ok(());
+    }
+    // `[(c, b)] | not comatch` — and the two extra refusals documented above.
+    if bs.proj_patterns || bs.con_branches.len() != 1 || !bs.lit_branches.is_empty() {
+        return Ok(());
+    }
+    let c = bs.con_branches[0].0;
+    let Some((ch, n_fields)) = eta_record_con_head(tc, c) else {
+        return Ok(());
+    };
+    if bs.con_branches[0].1.arity as usize != n_fields {
+        return Ok(());
+    }
+
+    // `(Map.empty, Just (ch, b))`.  `fallThrough`, `lazyMatch` and
+    // `projPatterns` are carried over untouched, as upstream's `cs{..}`
+    // record update does.
+    let branches = std::mem::replace(&mut bs.con_branches, Box::new([]));
+    let wa = branches.into_vec().pop().expect("checked len == 1").1;
+    bs.eta_branch = Some(Box::new((ch, wa)));
+    Ok(())
+}
+
+/// `getConstructorInfo' c` restricted to its `RecordCon _ YesEta _ fs` arm:
+/// the record constructor's [`ConHeadId`] and its number of fields, or `None`
+/// if `c` is not the constructor of a record that has eta-equality.
+///
+/// Upstream *builds* a fresh `ConHead c (IsRecord pm) Inductive fs`; here the
+/// record's own `con_head` is returned instead, which is the same constructor
+/// with the same field list (`rules::record` interns it from `field_names`)
+/// and is already in the arena.  `Induction` is not forced to `Inductive`
+/// because it cannot differ: a coinductive record never reaches `YesEta`.
+fn eta_record_con_head(tc: &Tc<'_>, c: QNameId) -> Option<(ConHeadId, usize)> {
+    use crate::monad::state::EtaEquality;
+    let def = tc.st.def_id(c).and_then(|i| tc.st.definition(i))?;
+    let Defn::Constructor(cd) = &def.the_def else {
+        return None;
+    };
+    let data = cd.data_name;
+    let rdef = tc.st.def_id(data).and_then(|i| tc.st.definition(i))?;
+    let Defn::Record(rd) = &rdef.the_def else {
+        return None;
+    };
+    if !matches!(
+        rd.eta_equality,
+        EtaEquality::Specified(true) | EtaEquality::Inferred(true)
+    ) {
+        return None;
+    }
+    // The field list the reducer will actually eta-expand with is the
+    // `ConHead`'s, so its length — not `rd.fields`' — is what the arity has
+    // to agree with.
+    let n = tc.st.terms.con_head(rd.con_head).fields.len();
+    Some((rd.con_head, n))
 }
 
 /// Run the coverage check and turn its verdict into a `TCM<()>`.
@@ -1411,6 +1594,341 @@ mod tests {
                 count_pattern_vars(&Pattern::<Symbol>::LitP(PatternInfoId(0), LitId(0))),
                 0
             );
+        }
+    }
+
+    /* ---- translateCompiledClauses ------------------------------------ */
+
+    /// `RecordPatterns.hs`'s `loops`: a single-constructor split at a record
+    /// **with eta** becomes an `etaBranch`, and nothing else does.
+    ///
+    /// The soundness direction is what these pin.  Taking the eta branch makes
+    /// reduction succeed where it used to get stuck, so it turns rejections
+    /// into acceptances; every test here that asserts the branch was *not*
+    /// built is a wrong-accept guard.
+    mod translate {
+        use super::super::*;
+        use crate::monad::state::{
+            ConstructorData, Definition, EtaEquality, FunctionData, FunctionFlags, IsAbstract,
+            IsOpaque, Language, RecordData, TCState,
+        };
+        use crate::syntax_internal::{Blocker, ConHead, Tele, Univ};
+        use agda_syntax::common::{default_arg_info, DataOrRecord, Induction, PatternOrCopattern};
+
+        const REC: u32 = 10;
+        const CON: u32 = 11;
+        const F1: u32 = 12;
+        const F2: u32 = 13;
+        const DATA: u32 = 20;
+        const DCON: u32 = 21;
+
+        fn add_def(st: &mut TCState, name: QNameId, ty: Type, the_def: Defn) {
+            let ty = st.terms.promote_ty(ty);
+            st.add_definition(Definition {
+                name,
+                ty,
+                modality: agda_syntax::common::default_modality(),
+                polarity: Box::new([]),
+                arg_occurrences: Vec::new(),
+                generalized_params: Box::new([]),
+                display: Box::new([]),
+                mutual: crate::monad::state::MutualId(0),
+                compiled_rep: None,
+                instance: None,
+                copy: false,
+                matchable: Default::default(),
+                no_compilation: false,
+                injective: false,
+                copattern_lhs: false,
+                blocked: Blocker::always(),
+                language: Language::WithoutK,
+                the_def,
+            });
+        }
+
+        /// A signature holding one two-field record (eta or not) and one
+        /// two-constructor-free `data` type, plus their constructors.
+        fn sig(eta: bool) -> TCState {
+            let mut st = TCState::new();
+            let l0 = st.terms.closed_level(Tier::Persistent, 0);
+            let set0 = st.terms.univ_sort(Tier::Persistent, Univ::UType, l0);
+            let dummy = st.terms.dummy(Tier::Persistent, agda_utils::intern("ty"), &[]);
+            let ty = Type {
+                sort: set0,
+                term: dummy,
+            };
+            let ch = st.terms.intern_con_head(ConHead {
+                name: QNameId(CON),
+                data_record: DataOrRecord::IsRecord(PatternOrCopattern::CopatternMatching),
+                inductive: Induction::Inductive,
+                fields: Box::new([
+                    Arg::new(default_arg_info(), QNameId(F1)),
+                    Arg::new(default_arg_info(), QNameId(F2)),
+                ]),
+            });
+            add_def(
+                &mut st,
+                QNameId(REC),
+                ty,
+                Defn::Record(Box::new(RecordData {
+                    clause: None,
+                    con_head: ch,
+                    named_con: true,
+                    fields: Box::new([
+                        Arg::new(default_arg_info(), QNameId(F1)),
+                        Arg::new(default_arg_info(), QNameId(F2)),
+                    ]),
+                    tel: Tele { entries: vec![] },
+                    mutual: None,
+                    eta_equality: if eta {
+                        EtaEquality::Specified(true)
+                    } else {
+                        EtaEquality::Specified(false)
+                    },
+                    pattern_matching: !eta,
+                    induction: Some(Induction::Inductive),
+                    terminates: Some(true),
+                    abstr: IsAbstract::ConcreteDef,
+                    comp: None,
+                })),
+            );
+            add_def(&mut st, QNameId(CON), ty, con_defn(REC, ch));
+            // A `data` type whose constructor must never be eta-cased, however
+            // few branches the split has.
+            let dch = st.terms.intern_con_head(ConHead {
+                name: QNameId(DCON),
+                data_record: DataOrRecord::IsData,
+                inductive: Induction::Inductive,
+                fields: Box::new([]),
+            });
+            let psort = st.terms.promote_ty(ty);
+            add_def(
+                &mut st,
+                QNameId(DATA),
+                ty,
+                Defn::Datatype(Box::new(crate::monad::state::DatatypeData {
+                    n_pars: 0,
+                    n_ixs: 0,
+                    clause: None,
+                    cons: Box::new([QNameId(DCON)]),
+                    sort: psort,
+                    mutual: None,
+                    abstr: IsAbstract::ConcreteDef,
+                    path_cons: Box::new([]),
+                    transp: None,
+                })),
+            );
+            add_def(&mut st, QNameId(DCON), ty, con_defn(DATA, dch));
+            st
+        }
+
+        fn con_defn(data: u32, ch: crate::syntax_internal::ConHeadId) -> Defn {
+            Defn::Constructor(Box::new(ConstructorData {
+                n_pars: 0,
+                arity: 2,
+                src_con: ch,
+                data_name: QNameId(data),
+                abstr: IsAbstract::ConcreteDef,
+                inductive: Induction::Inductive,
+                comp: None,
+                proj: None,
+                forced: Box::new([]),
+                erased: None,
+                erasure: false,
+            }))
+        }
+
+        /// A projection-shaped `Function`, so that a copattern split's branch
+        /// key resolves to something that is *not* a constructor.
+        fn add_projection(st: &mut TCState) {
+            let l0 = st.terms.closed_level(Tier::Persistent, 0);
+            let set0 = st.terms.univ_sort(Tier::Persistent, Univ::UType, l0);
+            let dummy = st.terms.dummy(Tier::Persistent, agda_utils::intern("ty"), &[]);
+            let ty = Type {
+                sort: set0,
+                term: dummy,
+            };
+            for f in [F1, F2] {
+                add_def(
+                    st,
+                    QNameId(f),
+                    ty,
+                    Defn::Function(Box::new(FunctionData {
+                        clauses: Box::new([]),
+                        compiled: None,
+                        split_tree: None,
+                        treeless: None,
+                        mutual: None,
+                        terminates: Some(true),
+                        abstr: IsAbstract::ConcreteDef,
+                        projection: Some(Box::new(crate::monad::state::Projection {
+                            orig: Some(QNameId(f)),
+                            from_type: QNameId(REC),
+                            index: 1,
+                        })),
+                        flags: FunctionFlags(0),
+                        ext_lam: None,
+                        with: None,
+                        is_kan_op: None,
+                        opaque: IsOpaque::TransparentDef,
+                    })),
+                );
+            }
+        }
+
+        fn leaf(st: &mut TCState) -> CompiledClauses {
+            let b = st.terms.var(Tier::Persistent, 0, &[]);
+            CompiledClauses::done(0, ClauseRecursive::NotRecursive, Box::new([]), b)
+        }
+
+        fn one_con_case(st: &mut TCState, con: u32, arity: u32) -> CompiledClauses {
+            let body = leaf(st);
+            CompiledClauses::Case(
+                Arg::new(default_arg_info(), 0),
+                Box::new(Case::con_case(
+                    QNameId(con),
+                    false,
+                    WithArity::new(arity, body),
+                )),
+            )
+        }
+
+        fn run(st: &mut TCState, cc: &mut CompiledClauses) {
+            let mut tc = Tc::new(st);
+            translate_compiled_clauses(&mut tc, cc, 0).expect("translate");
+        }
+
+        #[test]
+        fn a_single_split_at_an_eta_record_becomes_an_eta_branch() {
+            let mut st = sig(true);
+            let mut cc = one_con_case(&mut st, CON, 2);
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            let eta = bs.eta_branch.as_ref().expect("an eta branch");
+            assert_eq!(st.terms.con_head(eta.0).name, QNameId(CON));
+            assert_eq!(eta.1.arity, 2);
+            assert!(
+                bs.con_branches.is_empty(),
+                "upstream sets conBranches to Map.empty in the yesEtaCase arm, \
+                 and `Case::eta_branch`'s invariant requires it"
+            );
+        }
+
+        /// **The wrong-accept guard.**  `no-eta-equality` is exactly the
+        /// declaration that says a neutral value of this type may *not* be
+        /// treated as a constructor application, so the branch must stay a
+        /// constructor branch and reduction must stay stuck.
+        #[test]
+        fn a_no_eta_record_keeps_its_constructor_branch() {
+            let mut st = sig(false);
+            let mut cc = one_con_case(&mut st, CON, 2);
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            assert!(bs.eta_branch.is_none(), "no eta, no eta branch");
+            assert_eq!(bs.con_branches.len(), 1);
+        }
+
+        /// A `data` constructor is not a record constructor however few
+        /// branches the split has; `getConstructorInfo'` answers `DataCon`.
+        #[test]
+        fn a_single_split_at_a_data_constructor_is_left_alone() {
+            let mut st = sig(true);
+            let mut cc = one_con_case(&mut st, DCON, 2);
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            assert!(bs.eta_branch.is_none());
+            assert_eq!(bs.con_branches.len(), 1);
+        }
+
+        /// `[(c, b)] | not comatch`: in copattern position `con_branches` holds
+        /// *projections*, and a projection's `QNameId` must not be looked up as
+        /// a constructor.
+        #[test]
+        fn a_copattern_split_is_left_alone() {
+            let mut st = sig(true);
+            add_projection(&mut st);
+            let body = leaf(&mut st);
+            let mut cc = CompiledClauses::Case(
+                Arg::new(default_arg_info(), 0),
+                Box::new(Case::proj_case(QNameId(F1), body)),
+            );
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            assert!(bs.eta_branch.is_none());
+            assert!(bs.proj_patterns);
+            assert_eq!(bs.con_branches.len(), 1);
+        }
+
+        /// The arity guard: this port refuses rather than splicing the wrong
+        /// number of projections into the spine.  Upstream has no such test
+        /// because its `ConP` arity is the field count by construction; the
+        /// refusal leaves the tree exactly as stuck as it was.
+        #[test]
+        fn an_arity_that_disagrees_with_the_field_count_is_refused() {
+            let mut st = sig(true);
+            let mut cc = one_con_case(&mut st, CON, 1);
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            assert!(bs.eta_branch.is_none());
+        }
+
+        /// `traverse loop` runs on every subtree *before* the arm is chosen, so
+        /// a record split nested under another split is translated too.
+        #[test]
+        fn nested_splits_are_translated_bottom_up() {
+            let mut st = sig(true);
+            let inner = one_con_case(&mut st, CON, 2);
+            let mut cc = CompiledClauses::Case(
+                Arg::new(default_arg_info(), 1),
+                Box::new(Case::con_case(
+                    QNameId(DCON),
+                    false,
+                    WithArity::new(2, inner),
+                )),
+            );
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            assert!(bs.eta_branch.is_none(), "the outer split is on a data type");
+            let inner = &bs.con_branches[0].1.content;
+            let CompiledClauses::Case(_, ibs) = inner else {
+                panic!("expected an inner Case")
+            };
+            assert!(ibs.eta_branch.is_some(), "the inner record split");
+            assert!(ibs.con_branches.is_empty());
+        }
+
+        /// The catch-all survives the move, which is what upstream's
+        /// `cs{ conBranches = .., etaBranch = .. }` record update does — it
+        /// names neither `catchallBranch` nor `fallThrough` nor `lazyMatch`.
+        #[test]
+        fn the_catchall_and_the_flags_are_carried_over() {
+            let mut st = sig(true);
+            let body = leaf(&mut st);
+            let wild = leaf(&mut st);
+            let one = Case::con_case(QNameId(CON), false, WithArity::new(2, body));
+            let bs = one.union(Case::catchall(wild), &mut |a, _| a);
+            let (lazy, fall_through) = (bs.lazy_match, bs.fall_through);
+            let mut cc = CompiledClauses::Case(Arg::new(default_arg_info(), 0), Box::new(bs));
+            run(&mut st, &mut cc);
+            let CompiledClauses::Case(_, bs) = &cc else {
+                panic!("expected a Case")
+            };
+            assert!(bs.eta_branch.is_some());
+            assert!(bs.catchall_branch.is_some(), "the catch-all is kept");
+            assert_eq!(bs.lazy_match, lazy, "lazyMatch is not touched");
+            assert_eq!(bs.fall_through, fall_through, "fallThrough is not touched");
         }
     }
 

@@ -226,6 +226,22 @@
 # bound the fields the other way round it would be `false`.  Stuck reduction
 # costs rejections and never acceptances, so all six are in the safe direction.
 #
+# **The translation has since landed** (`compiled_clause.rs`'s
+# `translate_compiled_clauses`, guarded by `scripts/eta-record-oracle.sh`), so
+# the paragraph above is history: `neutral` is exit 0 now.  The attribution of
+# the six is what did *not* survive the measurement, and this is the correction.
+# Four of them -- `Issue276`, `Issue2434`, `Issue2974`, `RecordPatternMatching`
+# -- move 42 -> 86 rather than to 0: the eta branch really was a blocker, but it
+# was not the only one, and each now stops at an unrelated gap (an explicit
+# `Agda.Primitive` import, a non-BUILTIN pragma, `primTrustMe`, an absurd
+# lambda).  The other two, `Issue1650` and `Issue3519`, do not move at all and
+# were never blocked on this: both were reproduced self-contained, and the
+# `Issue3519` shape goes 42 -> 0 with the translation while the `Issue1650`
+# shape was already 0 without it, so what those two corpus cases are stuck on is
+# somewhere else.  One `Succeed` case did reach exit 0: `Issue2308`, which is
+# the inferred-eta mutual-block case `Rules/Decl.hs`'s
+# `revisitRecordPatternTranslation` exists for.
+#
 # `Issue1760g` is the one that is *not* an over-rejection: real `agda` 2.9.0
 # rejects it too, with the very same `[RecursiveRecordNeedsInductivity]`, and
 # the case carries a `.warn` golden recording exactly that (`AGDA_UNEXPECTED_FAIL`,

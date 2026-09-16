@@ -1,0 +1,2 @@
+neutral : (p : P) -> T (two p) -> T (f p)
+neutral p x = x

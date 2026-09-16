@@ -1,0 +1,11 @@
+-- THE HEADLINE ROW.  `p` is a *neutral* record scrutinee: it is a variable,
+-- never a `mk` application, so a case tree that has only a constructor branch
+-- for `mk` is stuck and `f p` does not reduce.  At a record with eta-equality
+-- every value is definitionally `mk (one p) (two p)`, so `translateCompiledClauses`
+-- replaces that constructor branch with an `etaBranch`, which matches anything.
+--
+-- eta   -> accept: `f p` reduces to `one p`.
+-- noeta -> REJECT: there is no eta, the branch must not be taken, and this is
+--          the wrong-accept row of the whole suite.
+neutral : (p : P) -> f p == one p
+neutral p = refl

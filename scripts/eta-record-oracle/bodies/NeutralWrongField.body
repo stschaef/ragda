@@ -1,0 +1,6 @@
+-- `Neutral` with the field swapped and nothing else changed.  `f` returns the
+-- FIRST field, so `f p == two p` must be refused whatever the eta setting.
+-- Together with `Neutral` this says the eta expansion bound the fields in the
+-- right order: had it bound them backwards these two would swap verdicts.
+neutral : (p : P) -> f p == two p
+neutral p = refl

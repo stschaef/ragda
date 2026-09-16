@@ -1,0 +1,2 @@
+neutral : (p : P) -> fcat p true == two p
+neutral p = refl

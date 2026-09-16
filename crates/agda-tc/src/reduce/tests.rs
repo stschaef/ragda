@@ -765,10 +765,19 @@ fn copattern_clauses_compile_and_reduce() {
 
 #[test]
 fn an_eta_branch_expands_a_neutral_record_argument() {
-    // No pass in this wave *produces* an `etaBranch` — the record-pattern
-    // translation is Wave 3 — so the tree is built by hand.  The machine's
-    // rule is still live code and this is what exercises it: an eta branch
-    // matches anything, expanding the scrutinee into `mk (fst x) (snd x)`.
+    // The tree is built by hand because this fixture's signature has no real
+    // record `Defn` behind `mk` for
+    // [`crate::compiled_clause::translate_compiled_clauses`] to read; that
+    // producer is tested at source level by `scripts/eta-record-oracle.sh` and
+    // over a real signature by `compiled_clause`'s own tests.  What this
+    // exercises is the *machine's* rule: an eta branch matches anything,
+    // expanding the scrutinee into `mk (x .fst) (x .snd)`.
+    //
+    // The expansion is a `Proj` **elimination** and not `Def fst [Apply x]`.
+    // It used to be the latter, and that form never reduces in this port —
+    // `rules::record` deliberately gives a projection no defining clause — so
+    // the whole branch was dead in a second way beyond having no producer.
+    // This assertion is what pins the spelling.
     let mut f = fix();
     let mk = f.con_head(30, &[40, 41], true);
     // `Case 0 { eta = mk/2 -> Done [a, b] @0 }`, i.e. "take the second field".
@@ -802,7 +811,7 @@ fn an_eta_branch_expands_a_neutral_record_argument() {
     let t = f.def(600, &[x]);
     // The scrutinee is neutral, so the eta branch expands it: the second bound
     // variable is `snd x`.
-    assert_eq!(f.whnf_show(t), "d41 (@3)");
+    assert_eq!(f.whnf_show(t), "@3 .41");
 }
 
 /* -------------------------------------------------------------------------- */
