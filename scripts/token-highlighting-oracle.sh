@@ -40,16 +40,38 @@
 # blanket-silent port cannot.  Verify that by stubbing the command out and
 # confirming those five flip.
 #
-# # A known divergence this suite does NOT close: `RejLexError`
+# # The misplaced end-comment, which this suite used to record as unfixable
 #
 # `test/interaction/Token-highlighting-with-parse-error` is a file containing
 # only `#-}`.  `agda`'s `generateTokenInfo` raises on it and `interpret` turns
-# the raise into "no highlighting", so `agda` prints nothing; this port lexes
-# `#-}` outside a pragma as an ordinary symbol and prints one annotation.  The
-# divergence is in the *lexer*, not in this command, so it is not fixed here.
-# The row is kept, and asserted to DIFFER, so that whoever fixes the lexer is
-# told by this script to promote it to `Acc`.  If it ever starts matching,
-# this suite fails and the fix is to rename the row.
+# the raise into "no highlighting", so `agda` prints nothing.  This suite used
+# to carry that as `RejLexError`, a row asserted to *differ*, on the diagnosis
+# that the port "lexes `#-}` outside a pragma as an ordinary symbol".
+#
+# **That diagnosis was wrong, and the note is kept here because it was wrong
+# in an instructive way.**  The port's lexer is faithful: `#-}` matches
+# `Lexer.x`'s `@ident "-}"` rule and comes out as `SymEndComment`, exactly as
+# upstream.  What diverged was the *parser*.  Upstream's `tokensParser` is a
+# grammar rule over the `Token` nonterminal (`Parser.y:263`), an explicit
+# terminal alphabet, and `SymEndComment` is the one lexer output missing from
+# it — so `tokensParser` fails.  This port's `tokens_parser` was a drain loop
+# with no alphabet at all, so it succeeded and this command dutifully
+# highlighted a file upstream refuses to lex.  Fixed in
+# `agda_syntax::parser::grammar::Parser::tokens_parser`; the rows below are
+# what hold it.
+#
+# The four `AccEndComment*` rows are the whole of the `-}` rule:
+#
+#   AccEndCommentBare     `-}`, the `"-}"` half of the lexer rule.
+#   AccEndCommentIdent    `#-}`, the `@ident "-}"` half — the corpus case.
+#   AccEndCommentInBody   a stray `-}` inside an otherwise well formed module,
+#                         so the row cannot pass by the file being too short.
+#   AccMatchedComment     `{- c -}`.  This is the must-not-over-reject row: it
+#                         *contains* `-}`, but the `-}` closes a comment and
+#                         the lexer never emits `SymEndComment` for it, so the
+#                         highlighting must still appear.  A fix that rejects
+#                         on the two characters rather than on the token fails
+#                         here — verified by making that wrong version.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -138,8 +160,22 @@ data D : Set where
   c : D
 '
 
-# --- the known divergence --------------------------------------------------
-check RejLexError '#-}'
+# --- the misplaced end-comment, `Lexer.x:124-125` ---------------------------
+# Both halves of the rule, and one of each in a file long enough that a row
+# cannot pass by accident.  `agda` prints nothing for the first three because
+# `tokensParser` has no production for `SymEndComment`.
+check AccEndCommentBare  '-}'
+check AccEndCommentIdent '#-}'
+check AccEndCommentInBody 'module M where
+x : Set
+x = Set -} Set
+'
+# The guard against rejecting on the *characters* rather than on the token:
+# this file contains `-}` and must still be highlighted, by both binaries.
+check AccMatchedComment 'module M where
+{- a comment -}
+x : Set
+'
 
 echo
 if [ "$mismatch" -ne 0 ]; then

@@ -22,9 +22,26 @@
 # which is the thing the comparison sees.  The three groups the classification
 # is built to separate, in the order a reader should act on them:
 #
-#   LOAD/<why>   `Cmd_load` itself refused.  The case is blocked on a
-#                `Succeed`-side feature named by <why>; it is not an
-#                interaction defect and no amount of protocol work moves it.
+#   LOAD/<why>   `Cmd_load` itself refused, for the reason <why>.
+#
+#                **This bucket is NOT "blocked on a `Succeed`-side feature",
+#                and saying so is what kept this row still for a week.**  The
+#                sentence that used to stand here said it was, a brief quoted
+#                the sentence, and eight merges of `Succeed` work were spent
+#                against a row that could not move.  Measured at tip
+#                2026-09-16 (`docs/census/2026-09-16.interaction-why.md`):
+#
+#                  399 LOAD, of which 362 have a golden that wants a
+#                  `*All Goals*` block, and 360 contain a `?` or a `{!`.
+#                  Only **34** are both hole-free and goal-list-free, i.e.
+#                  reachable by `Succeed`-side work at all -- and they spread
+#                  over 30 distinct blockers, at most 2 to a blocker.
+#
+#                A LOAD case names its *proximate* blocker; clearing that
+#                blocker moves 91% of them onto the hole gate behind it, which
+#                no `Succeed` feature touches.  The `LOAD-FAMILY` histogram
+#                below is what separates the two, and it is the number to plan
+#                from, never the raw LOAD count.
 #   CMD/<name>   the load got through and a *later* command is unimplemented.
 #                This is the "a command is missing" bucket.
 #   HIGHLIGHT    nothing refused, but the golden carries
@@ -136,8 +153,61 @@ done
 
 echo "--- interaction protocol first blockers ($(wc -l < "$tsv") simple cases)"
 cut -f1 "$tsv" | sort | uniq -c | sort -rn | sed 's/^/  /'
+
+# --- LOAD-FAMILY: the split that says which LOAD cases `Succeed` work reaches.
+#
+# A LOAD row names its *proximate* refusal.  Two further facts decide whether
+# clearing that refusal can ever make the case pass, and both are read off the
+# corpus rather than off the transcript:
+#
+#   HASHOLE     the source contains `?` or `{!`.  `checkSolvedMetas` refuses a
+#               module with an unsolved interaction point and
+#               `agda-cli`'s `no_interaction_points` refuses to build
+#               `LoadResult::Checked` for such a file, so the case falls
+#               straight onto that gate the moment its named blocker is fixed.
+#   WANTSGOALS  the golden carries a `*All Goals*` block or a non-empty
+#               `agda2-goals-action`.  Then passing needs the port to
+#               enumerate the interaction points *and reify their types*, and
+#               no `Succeed`-side feature supplies either.
+#
+# `SUCCEED-REACHABLE` is the complement: no hole, no goal list wanted.  That
+# count, not the LOAD total, is the ceiling on what `Succeed` work moves here.
 echo
-echo "--- LOAD (blocked on a Succeed-side feature; not an interaction defect)"
+echo "--- LOAD-FAMILY (what a Succeed-side fix can actually reach)"
+awk -F'\t' -v idir="$IDIR" '
+  $1=="LOAD" {
+    src=""
+    # Indexed, not `for (i in ext)`: awk leaves that order unspecified and
+    # `.lagda.md` must never be tried before `.agda`.
+    n_ext = split(".agda .lagda .lagda.md .lagda.rst .lagda.tex .lagda.org .lagda.tree .lagda.typ", ext, " ")
+    for (i = 1; i <= n_ext; i++) {
+      p = idir "/" $2 ext[i]
+      if ((getline line < p) >= 0) { close(p); src=p; break }
+    }
+    hole="NOHOLE"
+    if (src != "") { while ((getline line < src) > 0) if (line ~ /\?/ || line ~ /\{!/) { hole="HASHOLE"; break }
+                     close(src) }
+    g="NO-GOALS"
+    o = idir "/" $2 ".out"
+    while ((getline line < o) > 0) if (line ~ /agda2-goals-action .\([0-9]/ || line ~ /\*All Goals\*/) { g="WANTSGOALS"; break }
+    close(o)
+    if (hole=="NOHOLE" && g=="NO-GOALS") { reach++; print $2 > "/dev/stderr" } else n[hole "/" g]++
+    total++
+  }
+  END {
+    for (k in n) printf "  %-22s %d\n", k, n[k]
+    printf "  %-22s %d\n", "SUCCEED-REACHABLE", reach
+    printf "  %-22s %d\n", "(LOAD total)", total
+  }' "$tsv" 2>"$out/$label.interaction-succeed-reachable.txt"
+echo "  the $(wc -l < "$out/$label.interaction-succeed-reachable.txt") reachable names are in"
+echo "  $out/$label.interaction-succeed-reachable.txt; their blockers:"
+awk -F'\t' 'NR==FNR{r[$1]=1;next} $1=="LOAD" && ($2 in r){print $3}' \
+    "$out/$label.interaction-succeed-reachable.txt" "$tsv" \
+  | sed -E 's/\(\/home[^)]*\)//g; s/[0-9]+/N/g; s/(.{0,62}).*/\1/' \
+  | sort | uniq -c | sort -rn | head -12 | sed 's/^/    /'
+
+echo
+echo "--- LOAD, by proximate refusal (NOT a ranking; see LOAD-FAMILY above)"
 awk -F'\t' '$1=="LOAD" {print $3}' "$tsv" \
   | sed -E -e 's/.*the termination checker could not extract.*/termination checker: incomplete call graph/' \
            -e 's/(.{0,64}).*/\1/' -e 's/[0-9]+/N/g' \

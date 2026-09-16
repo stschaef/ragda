@@ -9,6 +9,10 @@ transcribed from an earlier brief.
 | `2026-09-16.Succeed.tsv`, `.Fail.tsv` | `scripts/corpus-census.sh` — one row per case, full refusal text in column 7 |
 | `2026-09-16.Succeed.buckets.txt`, `.Fail.buckets.txt` | `scripts/census-buckets.sh` — every bucket, each split in/out of Mikan scope |
 | `2026-09-16.interaction.tsv` | `scripts/interaction-protocol-census.sh` |
+| `2026-09-16.interaction-why.md` | **read this before planning any `interaction` work** — a re-census at `380b6ef` and the measured reason the row is still 14 |
+| `2026-09-16.interaction.tip.tsv` | the re-census itself; differs from `.interaction.tsv` in one message string and no buckets |
+| `2026-09-16.interaction.prim.tsv` | the same run with `-i lib/prim`, which moves 8 cases out of `LOAD` and 0 into `PASS` |
+| `2026-09-16.interaction-succeed-reachable.txt` | the 34 `LOAD` cases `Succeed`-side work can reach, of 399 |
 | `2026-09-16.warnpool.tsv` | `scripts/warn-pool-census.sh` — the 160 `.warn` cases |
 
 ## The scorecard, re-measured
@@ -300,9 +304,21 @@ Items 1 and 2 are clean.
 ### Explicitly NOT ranked
 
 * **Anything in `interaction`.** 399 of 465 simple cases (86%) die in
-  `Cmd_load`; they are `Succeed`-side blockers in costume. The genuinely
-  interaction-side buckets are `TRANSCRIPT` 31, `HIGHLIGHT` 12, `CMD` 14, and
-  the `CMD` head is `Cmd_infer_toplevel` 4 / `Cmd_compute_toplevel` 4.
+  `Cmd_load`. **This line used to call them "`Succeed`-side blockers in
+  costume" and that is wrong — see
+  `docs/census/2026-09-16.interaction-why.md`, a re-census at `380b6ef` that
+  found the row byte-identical after eight `Succeed` merges and measured
+  why.** 360 of the 399 contain a `?` or `{!` and 362 have a golden wanting a
+  `*All Goals*` block, so clearing a LOAD case's named blocker lands it on the
+  hole gate behind it, which no `Succeed` feature touches. Only **34** are
+  reachable by `Succeed`-side work at all, and they spread over 30 distinct
+  blockers, at most 2 each. The genuinely interaction-side buckets are
+  `TRANSCRIPT` 31, `HIGHLIGHT` 12, `CMD` 14, the `CMD` head being
+  `Cmd_infer_toplevel` 4 / `Cmd_compute_toplevel` 4 — and the single
+  dependency of 31 of those plus the 23 load-only hole cases is the
+  **reifier**, which does not exist (`crates/agda-tc/src/pretty.rs` is 1155
+  lines with no consumer in the workspace). `Direct` highlighting, 12 cases,
+  is the only lever in the row that does not need it.
 * **`--rewriting`, `--sized-types`, `--erasure`, `--ghc`, `--local-rewriting`,
   `--irrelevant-projections`, `--experimental-irrelevance`, `--cohesion`,
   `--guarded`, `--polarity`** — 552+ cases, all out of Mikan scope.
