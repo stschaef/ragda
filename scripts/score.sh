@@ -438,7 +438,7 @@ if [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; then
       printf '<no-golden-out-file>\n' > "$ITMP/exp"
     fi
     if cmp -s "$ITMP/act" "$ITMP/exp"; then
-      ip=$((ip+1))
+      ip=$((ip+1)); [ -n "${SCORE_PASSLIST:-}" ] && printf "interaction\t%s\n" "$b" >> "$SCORE_PASSLIST"
     elif [ "${SCORE_VERBOSE:-0}" != 0 ]; then
       echo "  interaction FAIL: $b" >&2
       [ "${SCORE_VERBOSE:-0}" = 2 ] && diff "$ITMP/exp" "$ITMP/act" >&2 | head -30
@@ -514,7 +514,7 @@ if { [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; } && [ -f "$IDIR/clean.sh" 
       printf '<no-golden-out-file>\n' > "$MTMP/exp"
     fi
     if cmp -s "$MTMP/act" "$MTMP/exp"; then
-      imp=$((imp+1))
+      imp=$((imp+1)); [ -n "${SCORE_PASSLIST:-}" ] && printf "interaction\t%s\n" "$b" >> "$SCORE_PASSLIST"
     elif [ "${SCORE_VERBOSE:-0}" != 0 ]; then
       echo "  interaction FAIL: $b (Makefile-driven)" >&2
       [ "${SCORE_VERBOSE:-0}" = 2 ] && diff "$MTMP/exp" "$MTMP/act" >&2 | head -30
