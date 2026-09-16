@@ -582,13 +582,251 @@ fn check_application_(
         a::Expr::Proj(_) => Err(TCErr::NotImplemented(
             "ambiguous projection application (Rules/Application.hs checkProjApp)",
         )),
+        // Subcase: ambiguous constructor — `afterDisambiguation cont $
+        // disambiguateConstructor ambC args t`.  Upstream's continuation is
+        // `checkConstructorApplication cmp e t c hd args`, whose every path
+        // that this port has ends in its own `fallback`,
+        // `checkHeadApplication cmp org t (A.Con (unambiguous (conName c)))
+        // args` — which is the unambiguous `A.Con` arm below, reached with the
+        // alternative [`disambiguate_constructor`] picked.
         a::Expr::Con(c) if c.get_unambiguous().is_none() => {
-            Err(TCErr::NotImplemented("ambiguous constructor application"))
+            let q = disambiguate_constructor(tc, c, t)?;
+            let hd1 = a::Expr::Con(Box::new(a::name::AmbiguousQName::unambiguous(q)));
+            check_head_application(tc, cmp, t, &hd1, args)
         }
         a::Expr::PatternSyn(_) => Err(TCErr::NotImplemented("pattern synonym application")),
         a::Expr::Macro(_) => Err(TCErr::NotImplemented("macro application")),
         a::Expr::Unquote(_) => Err(TCErr::NotImplemented("unquote")),
         _ => check_head_application(tc, cmp, t, hd, args),
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* disambiguateConstructor                                                    */
+/* -------------------------------------------------------------------------- */
+
+/// `disambiguateConstructor` / `resolveAmbiguousConstructor`
+/// (`Rules/Application.hs:1144`, `:1189`): pick which of an ambiguous name's
+/// alternatives a constructor application means.
+///
+/// Returns the **original** alternative's `QName` — upstream's
+/// `conName (setConName c0 con)`, which is `c0` — so the caller can re-enter
+/// the unambiguous path with it, exactly as upstream's `fallback` does
+/// (`checkHeadApplication cmp org t (A.Con (unambiguous (conName c))) args`).
+///
+/// # Why this is the one function in the file that must over-reject
+///
+/// Every other refusal in this file is a program the port cannot check.  This
+/// one is different: picking the *wrong* alternative produces a **well-typed
+/// term**.  Given `data A where c : A` and `data B where c : B`, both readings
+/// of `c` typecheck against a metavariable; choosing the one the user did not
+/// write is a wrong accept that no type error and no corpus sweep can see.  So
+/// every step below either reproduces upstream's filter exactly or refuses, and
+/// no step guesses.
+///
+/// # What is ported, and what is refused, with the direction of each gap
+///
+/// Upstream's algorithm here is a *filter*, not a try-each-and-typecheck — that
+/// is the **left-hand side**'s `disambiguateConstructor` (`Rules/LHS.hs:1885`),
+/// a different function, ported separately in [`crate::rules::lhs`].  It has
+/// three stages:
+///
+/// 1. drop the alternatives that are not constructors or are abstract
+///    (`getConForm`); if one remains, decide on it with no type check at all;
+/// 2. reduce the expected type to its target and keep the alternatives whose
+///    data type is the target's;
+/// 3. if more than one still stands, `disambiguateByArgs` — an *approximate*
+///    filter on the head symbols of the visible arguments' types.
+///
+/// Stages 1 and 2 are ported.  Stage 3 is **not**, and a surviving ambiguity is
+/// refused rather than resolved: `disambiguateByArgs`'s `match` is a partial
+/// prefix comparison whose "no definitive mismatch" verdict *keeps* a
+/// candidate, so mis-porting it leniently keeps one upstream drops (a wrong
+/// **error**, safe) and strictly drops one upstream keeps (a wrong **accept**,
+/// not safe).  Refusing is the only direction safe in both.  Cost: an
+/// application whose ambiguity only the argument types settle is
+/// `unimplemented` where upstream succeeds — **over-reject**.
+///
+/// The other refusals, each with its direction:
+///
+/// * **an alternative with no `Definition`** — a signature hole this build
+///   left, not a user error; upstream's `getConstInfo'` cannot return nothing.
+///   Dropping such an alternative could leave exactly one standing and have us
+///   *decide* where upstream had two to disambiguate: a wrong **accept**.
+/// * **an alternative that is `abstract`** — upstream drops it
+///   (`Left SigAbstract`), but only outside its own `abstract` block, which
+///   this build does not track ([`crate::rules::decl`] refuses an `abstract`
+///   block wholesale).  Dropping it unconditionally is the same wrong
+///   **accept**; keeping it unconditionally is a wrong error.  Refusing is
+///   neither.
+/// * **a blocked target type** — upstream tries the argument skeleton and then
+///   `postponeTypeCheckingProblem`s the whole application.  This port has no
+///   deferral for this problem, so the verdict is not ours to give.
+///   **Over-reject.**
+/// * **a target that is a path type** — upstream peels it with `telViewPath`
+///   and looks underneath; [`crate::telescope::tele_view_up_to_m`] peels `Pi`
+///   only.  Saying "does not target this type" about a path we did not look
+///   through would be a confident wrong answer.  **Over-reject.**
+/// * **a target that is neither data nor record** — upstream's `badCon`, a real
+///   `ConstructorDoesNotTargetGivenType`.  Refused rather than reported,
+///   because this port reaches here with shapes upstream's `telViewPath` would
+///   already have peeled.  **Over-reject** on `Succeed`; on `Fail` it is
+///   42 -> 86, never 42 -> 0.
+/// * **two alternatives that are module copies of one another** (equal
+///   `conSrcCon`).  Upstream's stage 2 reads the data type off the *source*
+///   constructor (`getData . theDef =<< getConInfo con`), so two copies of one
+///   constructor compare **equal** and both survive; this port reads
+///   [`ConstructorData::data_name`](crate::monad::state::ConstructorData), which
+///   for a copy is the copy's own data type (this port keeps a copied `data` as
+///   a `Datatype` — see `rules::decl`'s
+///   `a_copy_keeps_its_kind_and_is_marked_a_copy`), so they compare **unequal**
+///   and one survives.  That is the one shape where this port would decide
+///   where upstream errors — a wrong **accept** — so it is detected and
+///   refused outright.
+fn disambiguate_constructor(
+    tc: &mut Tc<'_>,
+    amb: &a::name::AmbiguousQName,
+    t: Type,
+) -> TCM<a::name::QName> {
+    use crate::syntax_internal::QNameId;
+
+    // Stage 1: `ccons <- List1.rights <$> forM cs0 (\ c -> mapRight (c,) <$> getConForm c)`.
+    //
+    // `getConForm` is `getConHead` followed by `constructorForm`, and
+    // `constructorForm` is the identity on a `Con` (it only rewrites a `LitNat`
+    // to `zero`/`suc`), so the "reduced" constructor is the alternative's own
+    // `conSrcCon` and nothing here has to unfold.
+    let names: Vec<a::name::QName> = amb.get_ambiguous().into_iter().collect();
+    // `(the alternative, its data type, its source constructor's name)`.
+    let mut cands: Vec<(a::name::QName, QNameId, QNameId)> = Vec::with_capacity(names.len());
+    for q in names {
+        let qid = tc.st.terms.intern_qname(q.clone());
+        let Some(def) = tc.st.def_id(qid).and_then(|i| tc.st.definition(i)) else {
+            return Err(TCErr::NotImplemented(
+                "an alternative of an ambiguous constructor has no Definition in \
+                 the signature, so this build cannot tell whether upstream would \
+                 have had it to disambiguate against",
+            ));
+        };
+        let Defn::Constructor(cd) = &def.the_def else {
+            return Err(TCErr::NotImplemented(
+                "an alternative of an ambiguous constructor is not a Constructor \
+                 in the signature",
+            ));
+        };
+        if cd.abstr != crate::monad::state::IsAbstract::ConcreteDef {
+            return Err(TCErr::NotImplemented(
+                "an abstract alternative of an ambiguous constructor: upstream \
+                 drops it only outside its own `abstract` block, which this \
+                 build does not track",
+            ));
+        }
+        let data = cd.data_name;
+        let src = cd.src_con;
+        let src = tc.st.terms.con_head(src).name;
+        cands.push((q, data, src));
+    }
+
+    // The copy guard.  See the doc comment: two alternatives sharing a
+    // `conSrcCon` are the one shape where this port's `data_name` reading and
+    // upstream's source-constructor reading disagree about how many survive.
+    for i in 0..cands.len() {
+        for j in (i + 1)..cands.len() {
+            if cands[i].2 == cands[j].2 {
+                return Err(TCErr::NotImplemented(
+                    "two alternatives of an ambiguous constructor are module \
+                     copies of the same constructor; upstream compares them on \
+                     the source constructor's data type and this port on the \
+                     copy's own",
+                ));
+            }
+        }
+    }
+
+    // `[(c0,con)] -> decideOn (setConName c0 con)`: one alternative needs no
+    // type at all.  `AmbiguousQName` has a non-empty, key-deduplicated invariant
+    // and the loop above refuses rather than drops, so this fires only when the
+    // caller's `get_unambiguous` already said no — i.e. never in this build; it
+    // is upstream's arm kept in place so the two trees diff.
+    if let [(q, _, _)] = &cands[..] {
+        return Ok(q.clone());
+    }
+    if cands.is_empty() {
+        // `[] -> typeError $ AbstractConstructorNotInScope (List1.head cs0)`.
+        // Unreachable: `AmbiguousQName`'s invariant is a non-empty list.
+        return crate::monad::base::impossible();
+    }
+
+    // Stage 2: `TelV tel t1 <- telViewPath t; addContext tel $ ifBlocked t1 …`.
+    let (tel, t1) = crate::telescope::tele_view_up_to_m(tc, usize::MAX, t)?;
+    let d = tc.add_context_tele(&tel, |tc| -> TCM<QNameId> {
+        let b = crate::reduce::whnf(tc, t1.term)?;
+        if let crate::syntax_internal::Blocked::Blocked(..) = b {
+            return Err(TCErr::NotImplemented(
+                "an ambiguous constructor whose expected type is still blocked \
+                 (upstream tries the argument skeleton and then postpones the \
+                 whole problem)",
+            ));
+        }
+        let head = b.ignore();
+        let t1w = Type {
+            sort: t1.sort,
+            term: head,
+        };
+        if crate::monad::builtin::path_view(tc, t1w).is_path_type() {
+            return Err(TCErr::NotImplemented(
+                "an ambiguous constructor at a path type: upstream's telViewPath \
+                 looks through the path and this port's telescope view does not",
+            ));
+        }
+        let not_data = || {
+            Err(TCErr::NotImplemented(
+                "an ambiguous constructor whose expected type is neither a data \
+                 nor a record type (upstream reports \
+                 ConstructorDoesNotTargetGivenType; this port reaches here with \
+                 shapes upstream's telViewPath would have peeled first)",
+            ))
+        };
+        let Term::Def(d, _) = tc.st.terms.term(head) else {
+            return not_data();
+        };
+        // `isDataOrRecord`: a `Def` head whose `Defn` is a `Datatype` or a
+        // `Record`.  Anything else — a function, a postulate, a primitive — is
+        // `Nothing`, which is `badCon`.
+        match tc.st.def_id(d).and_then(|i| tc.st.definition(i)) {
+            Some(def) => match &def.the_def {
+                Defn::Datatype(_) | Defn::Record(_) => Ok(d),
+                _ => not_data(),
+            },
+            // No `Definition` at all is a signature hole, not a verdict — the
+            // same distinction stage 1 draws on the alternatives.
+            None => Err(TCErr::NotImplemented(
+                "the head of an ambiguous constructor's expected type has no \
+                 Definition in the signature",
+            )),
+        }
+    })?;
+
+    // `let dcs' = filter ((d ==) . fst3) dcs`.
+    let mut hits = cands.iter().filter(|(_, dn, _)| *dn == d);
+    let first = hits.next();
+    let second = hits.next();
+    match (first, second) {
+        // `[c] -> decideOn c`.
+        (Some((q, _, _)), None) => Ok(q.clone()),
+        // `[] -> badCon (t' $> Def d [])`.
+        (None, _) => Err(TCErr::NotImplemented(
+            "no alternative of an ambiguous constructor targets the expected \
+             data type (upstream reports ConstructorDoesNotTargetGivenType)",
+        )),
+        // `c:cs -> disambiguateByArgs dcs' args $ typeError $
+        //   CantResolveOverloadedConstructorsTargetingSameDatatype d …`.
+        (Some(_), Some(_)) => Err(TCErr::NotImplemented(
+            "several alternatives of an ambiguous constructor target the \
+             expected data type; upstream narrows them by the head symbols of \
+             the visible arguments' types (disambiguateByArgs), which this port \
+             does not approximate",
+        )),
     }
 }
 
