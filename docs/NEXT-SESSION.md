@@ -20,11 +20,14 @@ scripts/score.sh                               # THE metric — see below
                              4017 came from a message-keyed out-of-scope set
                              that missed every case Mikan parse-errors on;
                              regenerated 2026-09-16, 427 cases added.
+                             The 26.7 -> 29.2 rise is ENTIRELY denominator:
+                             not one case started passing.
   Succeed       296 / 2002
   Fail          778 / 1850   (870 rejected, 92 with the wrong error)
-  interaction    14 /  523   <-- by far the worst row; 12% of the corpus
-  workspace tests            2735 passing, 0 failing
-  oracle suites              21 in scripts/*-oracle.sh
+  interaction    14 /  523   <-- 89% of it never gets past Cmd_load;
+                             see scripts/interaction-protocol-census.sh
+  workspace tests            2736 passing, 0 failing
+  oracle suites              22 in scripts/*-oracle.sh
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
                              AGDA_UNEXPECTED_SUCCESS). Verified.
