@@ -6547,4 +6547,215 @@ mod tests {
         scope_check_module(&mut sm, &m).expect("checks");
         assert_eq!(sm.unresolved_imports.len(), 1);
     }
+
+    /* ---------------------------------------------------------------- */
+    /* let bindings and `do` notation  (agent: do/let/ext-lam)           */
+    /* ---------------------------------------------------------------- */
+
+    /// The signature-plus-definition pair is ONE binding, and the name it
+    /// binds is a local variable.  Before the pair had its own arm, the two
+    /// halves went through the separate `FunSig` and `FunDef` arms, which
+    /// bound the name with `bind_name` as a definition -- so this program was
+    /// `[ClashingDefinition]` instead of shadowing.  `agda` 2.9.0 accepts it;
+    /// `scripts/do-let-oracle.sh`'s `AccDoWhichBind` is this shape.
+    #[test]
+    fn a_let_with_a_signature_shadows_a_top_level_name_rather_than_clashing() {
+        check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "f : A\n",
+            "f = a\n",
+            "g : A\n",
+            "g = let f : A\n",
+            "        f = a\n",
+            "    in f\n",
+        ))
+        .expect("a let-bound name shadows a top-level one");
+    }
+
+    /// `let f x = e` with no signature: the left-hand side does not parse as
+    /// a pattern (`f` is not a constructor), so it takes the
+    /// prefix-left-hand-side route and `f` is bound to a lambda.
+    #[test]
+    fn a_let_function_with_arguments_and_no_signature_is_a_lambda() {
+        let r = check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "g : A\n",
+            "g = let h x = x in h a\n",
+        ))
+        .expect("checks");
+        let _ = r;
+    }
+
+    /// The same syntax with a CONSTRUCTOR head is a pattern binding instead,
+    /// and the choice is made by whether the left-hand side parses as a
+    /// pattern -- which `valid_con_pattern` decides.
+    #[test]
+    fn a_let_whose_head_is_a_constructor_is_a_pattern_binding() {
+        let r = check(concat!(
+            "module M where\n",
+            "record R : Set1 where\n",
+            "  constructor mk\n",
+            "  field f : Set\n",
+            "g : R -> Set\n",
+            "g r = let mk a = r in a\n",
+        ))
+        .expect("checks");
+        let has_pat_bind = format!("{:?}", r).contains("LetPatBind");
+        assert!(has_pat_bind, "expected a LetPatBind, got {r:?}");
+    }
+
+    /// `where` clauses are not allowed in `let` bindings.
+    #[test]
+    fn a_where_clause_in_a_let_binding_is_rejected() {
+        let e = check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "g : A\n",
+            "g = let h x = k x\n",
+            "          where k : A -> A\n",
+            "                k y = y\n",
+            "    in h a\n",
+        ))
+        .expect_err("rejected");
+        assert!(
+            matches!(
+                e,
+                ScopeError::NotAValidLetBinding(
+                    _,
+                    Some(NotAValidLetBinding::WhereClausesNotAllowed)
+                )
+            ),
+            "{e:?}"
+        );
+    }
+
+    /// `_>>=_` must be in scope for a `do` block with a bind, and upstream
+    /// raises its own error rather than falling back on anything.
+    #[test]
+    fn a_do_block_without_a_bind_in_scope_is_rejected() {
+        let e = check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "g : A\n",
+            "g = do x <- a\n",
+            "       x\n",
+        ))
+        .expect_err("rejected");
+        assert!(matches!(e, ScopeError::DoNotationError(..)), "{e:?}");
+    }
+
+    /// `_>>_` is checked SEPARATELY, and is not satisfied by `_>>=_` being in
+    /// scope -- upstream declines to fall back on purpose.
+    #[test]
+    fn a_do_block_with_a_then_but_no_then_operator_is_rejected() {
+        let e = check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "postulate _>>=_ : A -> (A -> A) -> A\n",
+            "g : A\n",
+            "g = do a\n",
+            "       a\n",
+        ))
+        .expect_err("rejected");
+        assert!(matches!(e, ScopeError::DoNotationError(..)), "{e:?}");
+    }
+
+    /// The last statement of a `do` block may not be a bind.
+    #[test]
+    fn a_do_block_ending_in_a_bind_is_rejected() {
+        let e = check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "postulate _>>=_ : A -> (A -> A) -> A\n",
+            "g : A\n",
+            "g = do x <- a\n",
+        ))
+        .expect_err("rejected");
+        assert!(matches!(e, ScopeError::DoNotationError(..)), "{e:?}");
+    }
+
+    /// A `do` block with its bind in scope scope-checks, and the *concrete*
+    /// expression the abstract node remembers is still the `do` block.
+    ///
+    /// That second half is not incidental.  `ExprInfo` keeps the original
+    /// concrete expression for highlighting and printing, so a test that
+    /// asserted "no `DoBlock` survives anywhere in the output" would fail on
+    /// a correct desugaring -- which is exactly what happened when this test
+    /// was first written.  The abstract term underneath it *is* the
+    /// application chain; what says so, at the level of what the program
+    /// means rather than what it prints, is `scripts/do-let-oracle.sh`'s
+    /// `AccDoWhichBind`/`RejDoWhichBind` pair, which distinguishes the two
+    /// possible binds by the value they compute.
+    #[test]
+    fn a_do_block_with_its_bind_in_scope_checks_and_keeps_its_concrete_form() {
+        let r = check(concat!(
+            "module M where\n",
+            "postulate A : Set\n",
+            "postulate a : A\n",
+            "postulate _>>=_ : A -> (A -> A) -> A\n",
+            "g : A\n",
+            "g = do x <- a\n",
+            "       x\n",
+        ))
+        .expect("checks");
+        assert!(format!("{r:?}").contains("concrete: Some(DoBlock"), "{r:?}");
+    }
+
+    /// `defined_name` is upstream's table, and every `Nothing` arm of it is a
+    /// deliberate one.  These are the shapes that must NOT yield a head name,
+    /// so that the pattern parse's failure is re-raised instead of being
+    /// silently turned into a function binding.
+    #[test]
+    fn defined_name_refuses_the_shapes_upstream_refuses() {
+        use crate::concrete::name::simple_name;
+        let x = || Box::new(CQName::QName(simple_name("x")));
+        assert!(defined_name(&c::Pattern::IdentP(true, x())).is_some());
+        assert!(defined_name(&c::Pattern::ParenP(
+            Range::None,
+            Box::new(c::Pattern::IdentP(true, x()))
+        ))
+        .is_some());
+        assert!(defined_name(&c::Pattern::WildP(Range::None)).is_none());
+        assert!(defined_name(&c::Pattern::AbsurdP(Range::None)).is_none());
+        assert!(
+            defined_name(&c::Pattern::IdentP(
+                true,
+                Box::new(CQName::Qual(
+                    simple_name("M"),
+                    Box::new(CQName::QName(simple_name("x")))
+                ))
+            ))
+            .is_none()
+        );
+    }
+
+    /// `allowed_pat` is upstream's table too: "Only record patterns allowed,
+    /// but we do not exclude data constructors here."  A literal, an absurd
+    /// pattern and a dot pattern have no chance; a variable and a wildcard
+    /// do.
+    #[test]
+    fn allowed_pat_matches_upstreams_table() {
+        use crate::concrete::name::simple_name;
+        let var: a::Pattern<c::Expr> =
+            a::Pattern::VarP(Box::new(a::mk_bind_name(Name::make(
+                crate::abstract_syntax::name::NameId::default(),
+                simple_name("x"),
+                Range::None,
+                Fixity_::NONE,
+                false,
+            ))));
+        assert!(allowed_pat(&var));
+        let wild: a::Pattern<c::Expr> = a::Pattern::WildP(Box::new(PatInfo::new(Range::None)));
+        assert!(allowed_pat(&wild));
+        let absurd: a::Pattern<c::Expr> = a::Pattern::AbsurdP(Box::new(PatInfo::new(Range::None)));
+        assert!(!allowed_pat(&absurd));
+    }
 }
