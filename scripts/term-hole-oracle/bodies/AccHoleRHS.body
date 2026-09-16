@@ -1,0 +1,6 @@
+-- The headline `Acc`.  Structural descent on `n`, with a hole in the *other*
+-- clause.  One token apart from `RejHoleRHS`, whose recursive call is
+-- `f (suc n)` instead of `f n`.
+f : Nat → Nat
+f zero    = ?
+f (suc n) = f n

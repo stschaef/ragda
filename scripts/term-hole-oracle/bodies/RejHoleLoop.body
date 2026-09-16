@@ -1,0 +1,13 @@
+-- A floor: `loop n = loop n` beside a hole.  No solution of the hole makes
+-- this terminate, and the file ends in a *closed inhabitant of the empty
+-- type*, so accepting it is a proof of false rather than a style lapse.  The
+-- hole sits in a separate definition, so nothing about it is entangled with
+-- the loop; its only job is to put a live metavariable in the module.
+pad : Nat
+pad = ?
+
+loop : Nat → Empty
+loop n = loop n
+
+absurd : Empty
+absurd = loop zero
