@@ -212,7 +212,7 @@ scorecard uses**, and in it ragda is penalised for work the others skip.
   documented `--ignore-interfaces` semantics exempt builtin/primitive modules;
   ragda's does not match. Implementing the exemption is a parity fix *and*
   removes ~370 ms + ~85 MB from **every one of the 4375 cases**
-  `scripts/score.sh` runs.
+  `scripts/score.sh` runs. **RETRACTED — see the correction below; this was an untested inference and is false.**
 
 ## Standing rule
 
@@ -220,3 +220,30 @@ State the configuration with every number. A ragda-vs-`agda` figure that does
 not say whether builtins were re-checked is not a measurement. Prefer
 `hyperfine` with all three commands in one invocation, and say which of A or B
 it is.
+
+---
+
+# RETRACTION: the builtin exemption is a parity fix, not a performance fix
+
+The section above claims porting `--ignore-interfaces`' builtin exemption
+removes ~370 ms and ~85 MB from every scored case. **That was an untested
+inference and it is false.**
+
+The reasoning was: ragda cold is 0.37 s, ragda warm is 0.00 s, therefore the
+difference is prim re-checking. Wrong — the warm run also skips checking the
+*target* file, so the comparison charges the target's own cost to prim.
+
+Disproved by two measurements:
+
+- `Issue1055`, a trivial file importing the **same** builtins, under
+  `--ignore-interfaces`: **0.00 s / 13 MB**. If prim re-checking cost 370 ms,
+  this would pay it too.
+- `Issue2159` with `n` cut from 100000 to **100** — same imports, no reduction
+  work — still **0.39 s**. So it is neither prim nor the reduction.
+
+And the exemption measures no faster: **0.35 s after versus 0.37 s before**.
+
+The remaining cost is location-dependent in the same unexplained way `agda`'s
+is (see the hazard section). The exemption was still worth porting — it is
+upstream's documented semantics and this port had the two flags collapsed —
+but it is a **parity fix with no demonstrated performance effect**.

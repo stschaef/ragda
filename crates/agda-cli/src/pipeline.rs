@@ -1415,6 +1415,22 @@ pub(crate) fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bo
 /// which the recognition is lenient — is the note for this one too, and both
 /// callers inherit it rather than restating it.
 #[cfg(feature = "scope")]
+
+/// `isBuiltinModule` (`Monad/State.hs:412`), asked of a path.
+///
+/// Upstream looks a `FileId` up in `lensBuiltinModuleIds`, which is populated
+/// from `builtinModules` -- every file of the prim library. A path-shaped
+/// answer is therefore "does this live under `lib/prim`", which is exactly what
+/// [`prim_relative`] decides, and which [`primitive_module_kind`] already uses
+/// for its narrower two-constructor question.
+///
+/// The sole consumer is [`crate::iface::Policy::reads_module`], which needs the
+/// *broad* predicate: `--ignore-interfaces` exempts the whole prim library, not
+/// just `Agda.Primitive` and `Agda.Primitive.Cubical`.
+#[must_use]
+pub(crate) fn is_builtin_module_path(input: &std::path::Path) -> bool {
+    prim_relative(input).is_some()
+}
 fn prim_relative(input: &std::path::Path) -> Option<String> {
     let comps: Vec<&str> = input
         .components()

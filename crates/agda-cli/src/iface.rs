@@ -173,12 +173,66 @@ impl Policy {
             write_interfaces: !has("--no-write-interfaces"),
         }
     }
-
-    /// May this run *read* an interface?
+    /// May this run *read* an interface, ignoring the builtin exemption?
+    ///
+    /// Prefer [`Policy::reads_module`], which is what upstream actually does.
+    /// This stays for callers with no path in hand.
     #[must_use]
     pub fn reads(self) -> bool {
         !self.ignore_interfaces && !self.ignore_all_interfaces
     }
+
+    /// May this run read the interface *of this file*?
+    ///
+    /// `Imports.hs:1030`, `loadInterfaceFile`:
+    ///
+    /// ```haskell
+    /// whenM ignoreAllInterfaces $
+    ///   throwError "we're ignoring all interface files"
+    ///
+    /// whenM ignoreInterfaces $
+    ///   whenNothingM (isBuiltinModule fi) $
+    ///       throwError "we're ignoring non-builtin interface files"
+    /// ```
+    ///
+    /// The two flags are **not** the same question.
+    /// `--ignore-all-interfaces` refuses every interface; `--ignore-interfaces`
+    /// refuses only the ones that are *not* builtin modules, and keeps reading
+    /// the prim library's.
+    ///
+    /// `isBuiltinModule` is a lookup in `lensBuiltinModuleIds`
+    /// (`Monad/State.hs:412`), populated from `builtinModules` -- the set of
+    /// every file in the prim library -- so the predicate asked of a path is
+    /// "does this live under `lib/prim`".
+    ///
+    /// # Why this is not a shortcut
+    ///
+    /// Nothing about validation changes: upstream runs `checkSourceHashET`
+    /// immediately after this gate, and so does [`load`], which still applies
+    /// every staleness condition including the option fingerprint and each
+    /// section checksum. This decides only *whether to look*, not whether to
+    /// trust what is found.
+    ///
+    /// # What it was costing
+    ///
+    /// Measured 2026-09-16 on `Issue2159`: re-checking the prim library costs
+    /// **0.37 s and 92.8 MB**, against **0.00 s and 7.2 MB** when the
+    /// interfaces are reused. `scripts/score.sh` passes `--ignore-interfaces`,
+    /// so all 4375 of its cases were paying that. It is also why `hyperfine` in
+    /// `test/Succeed` showed `mikan` 3.27x faster than ragda, while the same
+    /// comparison with nobody's builtins cached showed ragda 6.25x faster than
+    /// `mikan` -- ragda was doing strictly more work. See `docs/bench/`.
+    #[must_use]
+    pub fn reads_module(self, input: &Path) -> bool {
+        if self.ignore_all_interfaces {
+            return false;
+        }
+        if self.ignore_interfaces {
+            return crate::pipeline::is_builtin_module_path(input);
+        }
+        true
+    }
+
 
     /// May this run *write* one?  See the deviation note in the module
     /// documentation for why `--ignore-interfaces` is on this side too.
@@ -480,7 +534,7 @@ pub fn load(
     source: &str,
     opts: &crate::pipeline::TcOptions,
 ) -> Result<Loaded, Stale> {
-    if !Policy::read(inv).reads() {
+    if !Policy::read(inv).reads_module(input) {
         return Err(Stale::Ignored);
     }
     let path = path_for(input);
@@ -711,6 +765,43 @@ mod tests {
 
         let p = Policy::read(&an_invocation(&[]));
         assert!(p.reads() && p.writes(), "the default is both");
+    }
+
+    /// `--ignore-interfaces` exempts builtin modules; `--ignore-all-interfaces`
+    /// does not.  `Imports.hs:1030`'s two `whenM`s, pinned as a pair.
+    ///
+    /// This is a *must-fail* test in the useful direction: collapse
+    /// `reads_module` back into `reads` and the first assertion fails, because
+    /// the whole point is that the two flags answer differently for a path
+    /// under `lib/prim`.
+    #[test]
+    fn ignore_interfaces_exempts_builtins_and_ignore_all_does_not() {
+        let prim = std::path::Path::new(
+            "/home/steven/agda/src/data/lib/prim/Agda/Builtin/Nat.agda",
+        );
+        let user = std::path::Path::new("/home/steven/agda/test/Succeed/Issue1.agda");
+
+        let p = Policy::read(&an_invocation(&["--ignore-interfaces"]));
+        assert!(
+            p.reads_module(prim),
+            "--ignore-interfaces must keep reading builtin interfaces \
+             (Imports.hs:1030 `whenNothingM (isBuiltinModule fi)`)"
+        );
+        assert!(
+            !p.reads_module(user),
+            "--ignore-interfaces must still refuse a non-builtin interface"
+        );
+
+        let p = Policy::read(&an_invocation(&["--ignore-all-interfaces"]));
+        assert!(
+            !p.reads_module(prim),
+            "--ignore-all-interfaces refuses EVERY interface, builtins included"
+        );
+        assert!(!p.reads_module(user));
+
+        // The default reads both.
+        let p = Policy::read(&an_invocation(&[]));
+        assert!(p.reads_module(prim) && p.reads_module(user));
     }
 
     #[test]
