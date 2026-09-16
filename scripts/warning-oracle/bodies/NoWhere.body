@@ -1,0 +1,5 @@
+-- `EmptyWhere.body` with the one declaration that warns replaced by the
+-- ordinary equivalent: the same function, no `where'.  Nothing else differs,
+-- so a row that prints a warning here is printing one nothing raised.
+g : Unit -> Unit
+g unit = unit

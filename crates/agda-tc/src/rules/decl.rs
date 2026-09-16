@@ -3699,15 +3699,35 @@ pub fn check_solved(
     }
 
     if !open.is_empty() {
-        warn(tc, format!("Unsolved metavariables ({})", open.len()));
+        warn(
+            tc,
+            "UnsolvedMetaVariables",
+            format!("Unsolved metavariables ({})", open.len()),
+        );
     }
     Ok(())
 }
 
 /// `warning $ UnsolvedMetaVariables …` / `UnsolvedConstraints …`.
-fn warn(tc: &mut Tc<'_>, message: String) {
+///
+/// # Why this never reaches stdout on a run that exits 0
+///
+/// Both names are in `errorWarnings`, and upstream does not compute them here
+/// at all: `getAllUnsolvedWarnings` (`Pretty/Warning.hs:983`) builds them from
+/// live state at *report* time, and `--allow-unsolved-metas` is what decides
+/// whether the run survives them.  This port raises one per mutual block
+/// instead, which is a strictly more local claim about a *different* set of
+/// metas, and `crate::warnings::on_success` in `agda-cli` prints benign
+/// warnings only — so an `errorWarnings` member recorded here cannot appear in
+/// the stdout of a successful run.  That matters: of the 2002 `test/Succeed`
+/// cases, dozens pass `--allow-unsolved-metas` and **none** of them has a
+/// `.warn` golden mentioning `UnsolvedMetaVariables`, so printing it would
+/// turn passes into failures and would be wrong besides.  The exit code is
+/// gated by `agda_cli::audit::solved_metas`, not by this.
+fn warn(tc: &mut Tc<'_>, name: &'static str, message: String) {
     let range = tc.env.cold.range;
     tc.st.warn(crate::monad::state::TCWarning {
+        name,
         range,
         message: message.into_boxed_str(),
     });

@@ -51,6 +51,62 @@ pub struct Named {
     /// Empty when it does not, which is the honest answer: see
     /// [`crate::pipeline::Checked::warnings`].
     pub message: String,
+    /// `prettyTCM c`, the third document `warning'_` renders: the
+    /// `when scope checking the declaration …` block for the `envCall` that
+    /// was live at the raise point.
+    ///
+    /// `None` when no frame was live — which is upstream's answer too for
+    /// every nicifier warning — and, for the type checker's sink, when the
+    /// port has no printer for the frame.  It is never reconstructed after the
+    /// fact; see [`agda_syntax::scope::monad::ScopeM::warn`].
+    pub context: Option<String>,
+}
+
+/// The type checker's own sink, brought to the same boundary.
+///
+/// # What this is, and what it deliberately is not
+///
+/// [`agda_tc::monad::state::TCWarning`] is upstream's `TCWarning` minus one
+/// document.  `warning'_` (`Agda/TypeChecking/Warnings.hs:112-123`) renders
+/// three:
+///
+/// ```haskell
+/// p <- vcat
+///   [ pure $ P.hsep [ range, header ]   -- this is `render` below
+///   , prettyWarning w                   -- this is `TCWarning::message`
+///   , prettyTCM c                       -- `envCall`: NOT PORTED
+///   ]
+/// ```
+///
+/// The third is the `when checking that the clause … has type …` trailer, and
+/// `agda_tc` has no `Pretty` for [`Call`] — `Call::CheckClause(QNameId, u32)`
+/// carries a name and a clause *index*, where upstream's `CheckClause` carries
+/// the type and the concrete clause.  So the trailer is not printed at all,
+/// for the reason [`crate::report::Diagnostic::with_context`] spells out: an
+/// outer frame presented where the reader expects the inner one sends the
+/// reader to the wrong line.
+///
+/// The cost is measured, not guessed.  Of the 160 `test/Succeed/*.warn`
+/// goldens, **109 contain a `when …` trailer** and cannot match until [`Call`]
+/// has a printer; the other 51 can, and 9 of those already do.  Every
+/// currently-reachable type-checker warning is in the first group, so this
+/// function credits **no** new golden today — what it does is stop the sink
+/// from being unreadable, which is the thing that made the row impossible
+/// rather than merely hard.
+///
+/// [`Call`]: agda_tc::monad::base::Call
+#[cfg(feature = "typecheck")]
+pub fn named_tc(
+    side: &agda_tc::monad::state::SideTables,
+    w: &agda_tc::monad::state::TCWarning,
+) -> Named {
+    Named {
+        name: w.name,
+        range: side.range(w.range).clone(),
+        message: w.message.to_string(),
+        // `agda_tc` has no `Pretty` for `Call`; see this function's note.
+        context: None,
+    }
 }
 
 /// Name, locate and render one collected warning.
@@ -61,24 +117,38 @@ pub struct Named {
 /// range.
 pub fn named(w: &ScopeWarning) -> Named {
     match w {
+        // `Closure Warning`: the inner warning names, locates and renders
+        // itself exactly as it would bare, and the frame becomes the third
+        // document.  The recursion is one step — `ScopeM::warn` is the only
+        // constructor of this variant and never wraps a wrapped warning.
+        ScopeWarning::InCall(inner, call) => Named {
+            context: Some(call.to_string()),
+            ..named(inner)
+        },
         ScopeWarning::ShadowingInTelescope(xs) => Named {
             name: "ShadowingInTelescope",
             // `List1<(CName, List2<Range>)>`: the warning is about the first
             // shadowed name, which is where upstream points too.
             range: xs.first().map_or(Range::None, |(x, _)| x.range()),
             message: String::new(),
+            context: None,
         },
-        ScopeWarning::ImportDirective(p) => Named {
-            name: import_directive_name(p),
-            range: Range::None,
-            message: String::new(),
-        },
+        ScopeWarning::ImportDirective(p) => {
+            let (name, range, message) = import_directive_rendered(p);
+            Named {
+                name,
+                range,
+                message,
+                context: None,
+            }
+        }
         ScopeWarning::Fixity(f) => {
             let (name, range) = fixity_named(f);
             Named {
                 name,
                 range,
                 message: String::new(),
+                context: None,
             }
         }
         // The one with a `Pretty` instance, and the one that matters most:
@@ -88,11 +158,13 @@ pub fn named(w: &ScopeWarning) -> Named {
             name: d.name(),
             range: d.range(),
             message: d.to_string(),
+            context: None,
         },
         ScopeWarning::Useless(r, name) => Named {
             name,
             range: r.clone(),
-            message: String::new(),
+            message: useless_message(name).to_owned(),
+            context: None,
         },
         // `checkAllowedAxiom`'s warning.  An `errorWarnings` member, so the
         // filter below promotes it on the `set.contains` arm with no help
@@ -104,6 +176,7 @@ pub fn named(w: &ScopeWarning) -> Named {
             name: "SafeFlagPostulate",
             range: r.clone(),
             message: format!("Cannot postulate {x} with safe flag"),
+            context: None,
         },
         // `warningName (ParseWarning pw) = parseWarningName pw`
         // (`Agda.TypeChecking.Monad.Base`).  `ParseWarning`'s `Display` is
@@ -113,7 +186,54 @@ pub fn named(w: &ScopeWarning) -> Named {
             name: p.warning_name(),
             range: p.range(),
             message: p.to_string(),
+            context: None,
         },
+    }
+}
+
+/// `prettyWarning`, for the [`ScopeWarning::Useless`] names whose upstream
+/// rendering is a **constant string**.
+///
+/// # Why this is a table and not a method on the payload
+///
+/// `ScopeWarning::Useless` carries a range and a name and nothing else, which
+/// is enough for exactly the constructors upstream's `prettyWarning` renders
+/// without looking at a payload.  Every line below is transcribed from
+/// `Agda/TypeChecking/Pretty/Warning.hs` with its line number, and the
+/// backquote-apostrophe pairs are upstream's — `Utils.cleanOutput` normalises
+/// both to `'`, which is why the goldens show straight quotes.
+///
+/// # The names deliberately left empty, and why fabricating them would be worse
+///
+/// Four `Useless` names have a payload upstream and none here:
+///
+/// * `HiddenNotInArgumentPosition` / `InstanceNotInArgumentPosition` print the
+///   offending expression (`Warning.hs:731`);
+/// * `NotInScope` prints the names and their ranges — `Succeed/Issue4026.warn`
+///   is `Not in scope:\n  myNat\n  at Issue4026.agda:1.17-22`;
+/// * `PragmaCompileWrongName` prints the name the pragma named.
+///
+/// A plausible constant for any of those would be a sentence about a program
+/// this build did not look at, and `scripts/score.sh` compares transcripts —
+/// so it could *credit* a case while saying something false.  The empty string
+/// prints the header alone, which is visibly incomplete rather than
+/// confidently wrong.  Give `ScopeWarning::Useless` a payload before filling
+/// these in.
+fn useless_message(name: &str) -> &'static str {
+    match name {
+        // `Warning.hs:242`
+        "EmptyWhere" => "Empty `where' block (ignored)",
+        // `Warning.hs:726-727`
+        "AbstractInLetBindings" => "Abstract definitions are not allowed in let bindings.",
+        "MacroInLetBindings" => "Macros can not be defined in let bindings.",
+        // `Warning.hs:718`
+        "NotAffectedByOpaque" => {
+            "Only function definitions can be marked opaque. \
+             This definition will be treated as transparent."
+        }
+        // `Warning.hs:729`
+        "UselessOpaque" => "This `opaque` block has no effect.",
+        _ => "",
     }
 }
 
@@ -131,6 +251,49 @@ fn import_directive_name(p: &agda_syntax::scope::base::ImportDirectiveProblem) -
         P::UselessHiding(_) => "UselessHiding",
         P::FixityInRenamingModule(_) => "FixityInRenamingModule",
         P::ClashesViaRenaming(..) => "ClashesViaRenaming",
+    }
+}
+
+/// Name, range and body for one [`ImportDirectiveProblem`].
+///
+/// # Only one of the seven is complete, and the other six say so
+///
+/// Upstream gets the range for most of these from `viewTC eRange` — the
+/// ambient `setCurrentRange`, which for `applyImportDirectiveM`'s warnings is
+/// the enclosing declaration — and this port does not carry the scope
+/// checker's current range out to the reporting boundary.  So six of the seven
+/// print with no range and no body, and are listed here rather than guessed
+/// at:
+///
+/// | name | what the body needs | what the range needs |
+/// | --- | --- | --- |
+/// | `ModuleDoesntExport` | the missing names, plus `didYouMean` suggestions over the names in scope (`Pretty/Warning.hs:377`) | `ImportDirective`'s own `rng`, via `setCurrentRange` (`Scope/Monad.hs:923`) |
+/// | `DuplicateUsing` | the duplicated names (`:389`) | `eRange` |
+/// | `UselessHiding` | the useless names, `;`-punctuated (`:293`) | `eRange` |
+/// | `RepeatedNamesInImportDirective`, `DuplicateImports` | never warnings — both are `typeError` upstream and `ScopeError::BadImportDirective` here | — |
+/// | `ClashesViaRenaming` | the clashing names (`:272`) | `eRange` |
+///
+/// `FixityInRenamingModule` is the one that is complete, and it is complete
+/// *because* its payload carries what it needs: `checkNoFixityInRenamingModule`
+/// collects the ranges of the offending fixity annotations, so neither the
+/// range nor the body depends on the ambient state.  Its body is constant
+/// (`Pretty/Warning.hs:391`: `fsep $ pwords "Modules do not have fixity"`).
+///
+/// The empty bodies are not a placeholder to be filled with something
+/// plausible: `scripts/score.sh` compares whole transcripts, so a body that
+/// named the wrong names would *credit* a case while being false.  An empty
+/// body prints the header alone, which is visibly short.
+fn import_directive_rendered(
+    p: &agda_syntax::scope::base::ImportDirectiveProblem,
+) -> (&'static str, Range, String) {
+    use agda_syntax::scope::base::ImportDirectiveProblem as P;
+    match p {
+        P::FixityInRenamingModule(rs) => (
+            "FixityInRenamingModule",
+            agda_syntax::position::fuse_ranges(rs.iter().cloned()),
+            "Modules do not have fixity".to_owned(),
+        ),
+        p => (import_directive_name(p), Range::None, String::new()),
     }
 }
 
@@ -250,11 +413,17 @@ pub fn render(w: &Named) -> String {
         Location::NoRange => head,
         loc => format!("{loc}: {head}"),
     };
-    if w.message.is_empty() {
-        head
-    } else {
-        format!("{head}\n{}", w.message)
+    // `vcat [header, prettyWarning w, prettyTCM c]`.  `vcat` drops empty
+    // documents, so a warning with no body puts its frame straight under the
+    // header and one with neither prints the header alone.
+    let mut out = head;
+    for doc in [Some(&w.message), w.context.as_ref()].into_iter().flatten() {
+        if !doc.is_empty() {
+            out.push('\n');
+            out.push_str(doc);
+        }
     }
+    out
 }
 
 /// The warnings in `warns` that this run must treat as errors, in the order
@@ -374,7 +543,7 @@ pub fn fatal(warns: &[ScopeWarning], opts: &crate::options::PragmaOptions) -> Ve
 
     let set = error_warnings();
     let mode = warning_mode(opts);
-    let mut seen: Vec<(&'static str, Range, String)> = Vec::new();
+    let mut seen: Vec<(&'static str, Range, String, Option<String>)> = Vec::new();
     warns
         .iter()
         .filter(|w| {
@@ -382,8 +551,13 @@ pub fn fatal(warns: &[ScopeWarning], opts: &crate::options::PragmaOptions) -> Ve
             // *nicifier*'s warnings have the predicate — it is a method on
             // `DeclarationWarning'` and on nothing else — so only they can be
             // promoted this way, which is exactly upstream's scope.
+            //
+            // Through `inner()`, which is not optional: a warning raised
+            // inside a declaration bracket is a `ScopeWarning::InCall` around
+            // the nicifier warning, and a bare match would stop promoting it
+            // under `--safe` — a wrong accept, silently.
             let unsafe_under_safe = opts.safe
-                && match w {
+                && match w.inner() {
                     ScopeWarning::Nicifier(d) => d.is_unsafe(),
                     _ => false,
                 };
@@ -404,7 +578,7 @@ pub fn fatal(warns: &[ScopeWarning], opts: &crate::options::PragmaOptions) -> Ve
         .map(named)
         // `Set.insert`: keep the first of any set of indistinguishable ones.
         .filter(|n| {
-            let key = (n.name, n.range.clone(), n.message.clone());
+            let key = (n.name, n.range.clone(), n.message.clone(), n.context.clone());
             if seen.contains(&key) {
                 false
             } else {
@@ -482,14 +656,42 @@ fn delimiter(s: &str) -> String {
 /// warnings were raised.  The two agree whenever there is one warning, which
 /// is every case this currently credits.  See [`fatal`]'s note on ordering.
 ///
-/// Only *scope* warnings are reported.  The type checker's own sink
-/// (`TCState::warnings`) is not read here, so nothing it records can change
-/// the stdout of a run that already exits 0 — which is why this cannot regress
-/// a passing case by a route the measurement above did not cover.
+/// # The type checker's warnings, and the second filter they need
+///
+/// `tc` is [`TCState::warnings`], already reduced to [`Named`] by
+/// [`named_tc`], and already **sliced to this module** by its caller: the cone
+/// is elaborated into the same `TCState`, and a warning an import raised is
+/// that import's to report, not this module's (`reportWarningsForModule`).
+///
+/// They pass one filter the scope warnings do not need: **benign only**.
+/// Upstream's successful run cannot have an `errorWarnings` member left in the
+/// state — `classifyWarnings` turns one into `NonFatalErrors` and the run
+/// fails — so `printAccumulatedWarnings` on an exit-0 run prints benign
+/// warnings by construction.  On the scope side `fatal` has already run and
+/// enforces that; on the type-checker side nothing has, so [`severity`] is
+/// asked directly.
+///
+/// This is not tidiness.  `rules::decl::check_solved` records
+/// `UnsolvedMetaVariables` per mutual block, and dozens of `test/Succeed`
+/// cases pass `--allow-unsolved-metas` and exit 0 with open metas; upstream
+/// prints nothing for them (none of the 160 `.warn` goldens names that
+/// warning) because `--allow-unsolved-metas` is what decides whether the run
+/// survives, not whether the note was taken.  Without this filter every one of
+/// those passes would turn into a failure.
+///
+/// # What guarantees a printed warning was actually raised
+///
+/// Everything below is a `map`/`filter` over vectors the checker *pushed to*.
+/// There is no arm that constructs a [`Named`] from a golden, a file name or
+/// an option, and none that turns "this pass did not run" into a warning: a
+/// pass that did not run pushed nothing, so nothing prints.  The converse —
+/// a pass that ran, was rolled back, and left a claim behind — is the state's
+/// job and is pinned by `TCState`'s `a_rolled_back_branch_leaves_no_warning`.
 #[cfg(feature = "warnings")]
 pub fn on_success(
     parse: &[ScopeWarning],
     warns: &[ScopeWarning],
+    tc: &[Named],
     out: crate::pipeline::Outcome,
 ) -> crate::pipeline::Outcome {
     use agda_driver::interaction::options::warnings::{usual_warnings, WarningName};
@@ -498,17 +700,25 @@ pub fn on_success(
         return out;
     };
     let enabled = usual_warnings();
-    let mut seen: Vec<(&'static str, Range, String)> = Vec::new();
+    let mut seen: Vec<(&'static str, Range, String, Option<String>)> = Vec::new();
     let blocks: Vec<String> = parse
         .iter()
         .chain(warns.iter())
         .map(named)
+        .chain(tc.iter().filter(|n| severity(n.name) == Severity::Warning).map(
+            |n| Named {
+                name: n.name,
+                range: n.range.clone(),
+                message: n.message.clone(),
+                context: n.context.clone(),
+            },
+        ))
         // A name with no `WarningName` is in no set, so it is not enabled.
         // `unclassified` is what reports that the tables have drifted.
         .filter(|n| WarningName::from_str(n.name).is_some_and(|w| enabled.contains(&w)))
         // `Set.insert`, as in `fatal`.
         .filter(|n| {
-            let key = (n.name, n.range.clone(), n.message.clone());
+            let key = (n.name, n.range.clone(), n.message.clone(), n.context.clone());
             if seen.contains(&key) {
                 false
             } else {
@@ -534,6 +744,7 @@ pub fn on_success(
 pub fn on_success(
     _parse: &[ScopeWarning],
     _warns: &[ScopeWarning],
+    _tc: &[Named],
     out: crate::pipeline::Outcome,
 ) -> crate::pipeline::Outcome {
     out
@@ -649,10 +860,25 @@ mod tests {
             name: "UselessAbstract",
             range: at(3, 9),
             message: "body".to_owned(),
+            context: None,
         });
         assert!(
             w.contains(": warning: -W[no]UselessAbstract\nbody"),
             "a benign warning prints as a warning: {w}"
+        );
+        // `vcat [header, prettyWarning w, prettyTCM c]`: the frame is the third
+        // document, under the body, and a warning with no body still gets it.
+        let c = render(&Named {
+            name: "UselessAbstract",
+            range: at(3, 9),
+            message: String::new(),
+            context: Some("when scope checking the declaration\n  f = x".to_owned()),
+        });
+        assert!(
+            c.ends_with(
+                "warning: -W[no]UselessAbstract\nwhen scope checking the declaration\n  f = x"
+            ),
+            "an empty body is dropped and the frame stays: {c}"
         );
     }
 
@@ -733,6 +959,7 @@ mod tests {
                     agda_syntax::concrete::name::simple_name("x"),
                 ),
             ))],
+            &[],
             Outcome::Ok {
                 stdout: String::new(),
             },
@@ -747,6 +974,7 @@ mod tests {
             &[nicifier(W::EmptyGeneralize(
                 <agda_syntax::common::KwRange as agda_syntax::common::Null>::empty(),
             ))],
+            &[],
             Outcome::Ok {
                 stdout: String::new(),
             },

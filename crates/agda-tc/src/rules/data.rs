@@ -994,6 +994,23 @@ pub fn check_constructor(
     }
 }
 
+/// `verbalize :: Relevance -> String` (`TypeChecking/Errors.hs:2259`).
+///
+/// ```haskell
+/// verbalize = \case
+///     Relevant        {} -> "relevant"
+///     Irrelevant      {} -> "irrelevant"
+///     ShapeIrrelevant {} -> "shape-irrelevant"
+/// ```
+fn verbalize_relevance(r: &agda_syntax::common::Relevance) -> &'static str {
+    use agda_syntax::common::Relevance as R;
+    match r {
+        R::Relevant(_) => "relevant",
+        R::Irrelevant(_) => "irrelevant",
+        R::ShapeIrrelevant(_) => "shape-irrelevant",
+    }
+}
+
 fn check_constructor_go(
     tc: &mut Tc<'_>,
     d: QNameId,
@@ -1016,10 +1033,25 @@ fn check_constructor_go(
     // constructor is still visible as erased downstream.
     if !common::usable_relevance(&ax.arg_info.modality.relevance) {
         let range = tc.env.cold.range;
-        let n = tc.st.terms.qname(cq).clone();
+        // `prettyWarning (FixingRelevance s r r')`
+        // (`TypeChecking/Pretty/Warning.hs:248`):
+        //
+        //     fsep $ concat
+        //       [ pwords "Replacing illegal relevance", [ p r ]
+        //       , ["of", text s], [ "by", p r' ] ]
+        //       where p r = text $ "`" ++ verbalize r ++ "'"
+        //
+        // `s` is the *kind* of thing, not its name — upstream passes
+        // "constructor" here and never prints `cq`.  `verbalize` is
+        // `Errors.hs:2259`.
         tc.st.warn(TCWarning {
+            name: "FixingRelevance",
             range,
-            message: format!("Ignoring irrelevance annotation on constructor {n}").into(),
+            message: format!(
+                "Replacing illegal relevance `{}' of constructor by `relevant'",
+                verbalize_relevance(&ax.arg_info.modality.relevance)
+            )
+            .into(),
         });
     }
 

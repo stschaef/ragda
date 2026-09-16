@@ -503,6 +503,23 @@ pub struct ConeState {
     /// module's certificate — and the cone's modules are, by construction,
     /// uncertified (see [`verdict_in_cone`]).
     pub cone_definitions: usize,
+    /// How many warnings were in the sink *before* this module's own
+    /// declarations were checked.
+    ///
+    /// The same boundary as [`ConeState::cone_definitions`], for the same
+    /// reason and with more teeth: the cone is elaborated into this one
+    /// `TCState`, so the sink holds every warning every imported module
+    /// raised, and printing the lot under this file's name would report an
+    /// import's warning as this file's.  Upstream cannot make that mistake —
+    /// `reportWarningsForModule` runs once per module, inside that module's
+    /// own `createInterface`.
+    ///
+    /// It also keeps a *false* claim out: the cone's modules are seeded by
+    /// `seed_decls`, which **skips** what it cannot elaborate
+    /// ([`ConeEntry::skipped`]), so an import is in general only partly
+    /// checked.  A warning that survived from such a module says something
+    /// about a check this run did not finish.
+    pub cone_warnings: usize,
 }
 
 impl ConeState {
@@ -514,6 +531,19 @@ impl ConeState {
     #[must_use]
     pub fn own_definitions(&self) -> Vec<&agda_tc::monad::state::Definition> {
         audit::live_from(&self.state, self.cone_definitions)
+    }
+
+    /// The warnings *this* module raised, in the order it raised them.
+    ///
+    /// See [`ConeState::cone_warnings`] for why the cone's are excluded.  The
+    /// slice is taken rather than filtered because the sink is append-only
+    /// within a run and the cone is elaborated strictly before this module's
+    /// own declarations; `saturating_sub`-free indexing would still be safe,
+    /// but the `min` keeps this total if a future caller reorders the two.
+    #[must_use]
+    pub fn own_warnings(&self) -> &[agda_tc::monad::state::TCWarning] {
+        let ws = self.state.warnings();
+        &ws[self.cone_warnings.min(ws.len())..]
     }
 }
 
@@ -658,12 +688,13 @@ pub fn check_cone_keeping_state(
     // The guard promised above is discharged inside `verdict_in_cone`: an
     // uncertified cone revokes the certificate there, so every variant is
     // already decided by the time it returns.
-    let v = verdict_in_cone(&mut st, outcome, own.len(), warnings_before, &cone, opts);
+    let v = verdict_in_cone(&mut st, outcome, own.len(), &cone, opts);
     (
         v,
         ConeState {
             state: st,
             cone_definitions,
+            cone_warnings: warnings_before,
         },
     )
 }
@@ -685,11 +716,10 @@ fn verdict_in_cone(
     st: &mut TCState,
     outcome: TCM<()>,
     n_decls: usize,
-    warnings_before: usize,
     cone: &[ConeEntry],
     opts: PragmaOptions,
 ) -> Verdict {
-    let v = verdict_with(st, outcome, n_decls, warnings_before, opts);
+    let v = verdict_with(st, outcome, n_decls, opts);
     let detail = match v {
         Verdict::Unsupported(d) => d,
         // **An uncertified cone revokes the certificate.**  A certificate says
@@ -819,20 +849,23 @@ impl Driverless {
 
 #[allow(dead_code)] // Reached through `check_keeping_state`; see `check`.
 fn verdict(st: &mut TCState, outcome: TCM<()>, n_decls: usize, opts: PragmaOptions) -> Verdict {
-    verdict_with(st, outcome, n_decls, 0, opts)
+    verdict_with(st, outcome, n_decls, opts)
 }
 
-/// [`verdict`], with the warning count that was already in `st` before this
-/// module's own check started.
+/// The verdict for one module: the certificate, or why there is none.
 ///
-/// `check_keeping_state` passes `0`; [`check_cone`] passes the count the
-/// import cone left behind, so an imported module's warnings are not reported
-/// as this file's.
+/// # A parameter that was removed
+///
+/// This used to take `warnings_before`, documented as the reason "an imported
+/// module's warnings are not reported as this file's".  It was spelled
+/// `_warnings_before` and read by nothing, so the sentence was not merely
+/// stale — it described a property no code had.  The boundary is real and it
+/// is now kept where it is used: [`ConeState::cone_warnings`], which
+/// [`ConeState::own_warnings`] slices at and `crate::pipeline` prints from.
 fn verdict_with(
     st: &mut TCState,
     outcome: TCM<()>,
     n_decls: usize,
-    _warnings_before: usize,
     opts: PragmaOptions,
 ) -> Verdict {
     let err = match outcome {

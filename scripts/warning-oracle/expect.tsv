@@ -1,0 +1,30 @@
+# row                     body              flags               want  agda_tags                       ragda_tags
+#
+# `want`       `ok` = exit 0 under BOTH engines; `no` = non-zero under both.
+# `agda_tags`  the `-W[no]NAME` tags real `agda` 2.9.0 prints, comma separated
+#              in first-appearance order, or `-` for "no warning header".
+# `ragda_tags` the same for this port.
+#
+# The two tag columns are separate on purpose, and a row where they **differ**
+# has to say why right here.  There is exactly one such row today:
+#
+#   RejAbsurdRHSWError -- `agda` promotes the type checker's benign warning to
+#     the rejection and prints it under its own header; this port rejects the
+#     file too, but by *refusing* rather than by promoting, because `-W` is
+#     `Effect::Unhonoured(Stage::TypeCheck)` in `crate::options` and only the
+#     scope checker's warnings reach `crate::pipeline::fatal_warnings`.  The
+#     exit code -- the soundness half -- agrees; the transcript does not, and
+#     writing `AbsurdPatternRequiresAbsentRHS` in the `ragda_tags` column to
+#     make the row look green would be inventing a claim this build does not
+#     make.  Make the type checker's sink feed `fatal_warnings` and this column
+#     becomes equal to the other; until then it records the gap.
+#
+AccEmptyWhere             EmptyWhere        -                   ok    EmptyWhere                      EmptyWhere
+AccNoWhere                NoWhere           -                   ok    -                               -
+RejEmptyWhereWErrorLong   EmptyWhere        --warning=error     no    EmptyWhere                      EmptyWhere
+RejEmptyWhereWErrorShort  EmptyWhere        -Werror             no    EmptyWhere                      EmptyWhere
+RejEmptyWhereWErrorSep    EmptyWhere        -W:error            no    EmptyWhere                      EmptyWhere
+AccAbsurdRHS              AbsurdRHS         -                   ok    AbsurdPatternRequiresAbsentRHS  AbsurdPatternRequiresAbsentRHS
+AccAbsurdNoRHS            AbsurdNoRHS       -                   ok    -                               -
+RejAbsurdRHSWError        AbsurdRHS         --warning=error     no    AbsurdPatternRequiresAbsentRHS  -
+RejErrorThenAbsurd        ErrorThenAbsurd   -                   no    -                               -

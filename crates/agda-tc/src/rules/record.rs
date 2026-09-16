@@ -607,7 +607,11 @@ fn check_rec_body(
 /// `haveEta <- case forceEta of …`: the eta-equality decision table, verbatim.
 fn record_eta(
     tc: &mut Tc<'_>,
-    name: &a::name::QName,
+    // `CoinductiveEtaRecord`'s payload upstream, and unread: `prettyWarning`
+    // does not print it (`Pretty/Warning.hs:201`).  Kept in the signature
+    // because the warning upstream *carries* it, and a future `prettyTCM`
+    // trailer will want it.
+    _name: &a::name::QName,
     force_eta: ForceRecordEta,
     directives: &a::RecordDirectives,
     con_induction: Induction,
@@ -640,12 +644,20 @@ fn record_eta(
                 // Agda issue #2436, PR #7300: a coinductive record with
                 // eta-equality is a dead-code *warning*, not an error.
                 let range = tc.env.cold.range;
+                // `warning $ CoinductiveEtaRecord name`.  The rendering is
+                // `prettyWarning` (`TypeChecking/Pretty/Warning.hs:201`),
+                // which — despite the payload — does **not** print the name:
+                //
+                //     vcat [ fsep $ pwords "Not switching on eta-equality for
+                //                           coinductive records."
+                //          , fsep $ pwords "If you must, use pragma"
+                //                   ++ [ "{-# ETA_EQUALITY #-}" ] ]
                 tc.st.warn(TCWarning {
+                    name: "CoinductiveEtaRecord",
                     range,
-                    message: format!(
-                        "The eta-equality directive on the coinductive record {name} has no effect"
-                    )
-                    .into(),
+                    message: "Not switching on eta-equality for coinductive records.\n\
+                              If you must, use pragma {-# ETA_EQUALITY #-}"
+                        .into(),
                 });
                 EtaEquality::Inferred(false)
             }
@@ -657,9 +669,26 @@ fn record_eta(
         && directives.pattern.is_some()
     {
         let range = tc.env.cold.range;
+        // `warning $ UselessPatternDeclarationForRecord "eta"`
+        // (`Rules/Record.hs:222`), rendered by `Pretty/Warning.hs:278`:
+        //
+        //     fwords $ unwords [ "`pattern' attribute ignored for", s, "record" ]
+        //
+        // Upstream reaches this only when the *scope* checker did not already
+        // fire its own copy: `ConcreteToAbstract.hs:2469` blanks `pat` when an
+        // explicit `eta-equality` or `coinductive` directive is present, so a
+        // record with both prints the scope checker's block and not this one
+        // — which is why `test/Succeed/Issue2553.warn` reads "when scope
+        // checking the declaration" and not "when checking the definition".
+        // The scope checker's half is unported, so this build raises the
+        // warning at the later of the two sites; the name and the text are the
+        // same, the trailer is not.  `Issue2553` and `Issue1963` are the two
+        // goldens that would notice, and both exit 86 today for unrelated
+        // reasons (measured 2026-09-16), so nothing turns on it yet.
         tc.st.warn(TCWarning {
+            name: "UselessPatternDeclarationForRecord",
             range,
-            message: "the pattern declaration for this record is useless: eta is on".into(),
+            message: "`pattern' attribute ignored for eta record".into(),
         });
     }
     Ok(out)

@@ -3470,15 +3470,25 @@ fn interesting_opaque_decl(d: &a::Declaration) -> bool {
 /// (`ConcreteToAbstract.hs:2047`: `NiceModule r p a e x tel []`), which is what
 /// keeps a module's frame from retaining the whole module.
 fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declaration>> {
-    let frame = trail_frame(&d);
+    let frame = std::rc::Rc::new(trail_frame(&d));
     sm.error_call = None;
+    // `traceCall`'s `local`, for the *live* frame rather than the failing one:
+    // this is what a warning raised inside the declaration captures, and it is
+    // restored on the way out so an enclosing declaration keeps its own.
+    //
+    // The clone above already existed — the error path needs it — so this
+    // costs the `Rc` box and a refcount per declaration and nothing per
+    // warning.
+    let saved_call = sm.current_call.replace(std::rc::Rc::clone(&frame));
     // This declaration's own bracket is the innermost one *so far*: a
     // declaration nested inside an expression (a `where` block, say) gets its
     // own frame and upstream's `envCall` would name it.  Restored on the way
     // out so that an expression the declaration was nested in still knows its
     // own frame was never recorded.
     let saved_unrecorded = std::mem::replace(&mut sm.unrecorded_frames, 0);
-    match to_abstract_decl_(sm, d) {
+    let r = to_abstract_decl_(sm, d);
+    sm.current_call = saved_call;
+    match r {
         Ok(ds) => {
             sm.unrecorded_frames = saved_unrecorded;
             Ok(sm.annotate_decls(ds))
@@ -3489,7 +3499,9 @@ fn to_abstract_decl(sm: &mut ScopeM<'_>, d: ND) -> ScopeResult<Option<a::Declara
             // recorded, and it has to survive up to whichever declaration
             // bracket catches this error.
             if sm.error_call.is_none() && sm.unrecorded_frames == 0 {
-                sm.error_call = Some(frame);
+                sm.error_call = Some(
+                    std::rc::Rc::try_unwrap(frame).unwrap_or_else(|rc| (*rc).clone()),
+                );
             }
             Err(e)
         }
@@ -5608,7 +5620,10 @@ mod tests {
         let info = r.expect("a COMPILE naming nothing is not an error");
         assert!(pragmas_of(&info).is_empty());
         assert!(
-            matches!(w.as_slice(), [ScopeWarning::Useless(_, "NotInScope")]),
+            matches!(
+                w.iter().map(ScopeWarning::inner).collect::<Vec<_>>().as_slice(),
+                [ScopeWarning::Useless(_, "NotInScope")]
+            ),
             "expected one NotInScope warning, got {w:?}"
         );
     }
@@ -7061,7 +7076,7 @@ mod tests {
         r.expect("checks");
         assert!(
             warns.iter().any(|w| matches!(
-                w,
+                w.inner(),
                 ScopeWarning::Useless(_, "HiddenNotInArgumentPosition")
             )),
             "got {warns:?}"

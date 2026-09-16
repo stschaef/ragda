@@ -614,6 +614,27 @@ impl std::fmt::Display for ScopeError {
     }
 }
 
+impl ScopeWarning {
+    /// The warning itself, with any [`ScopeWarning::InCall`] closure stripped.
+    ///
+    /// **Every match on a payload must go through this.**  A bare
+    /// `match w { ScopeWarning::Nicifier(d) => … , _ => false }` silently
+    /// stopped seeing a nicifier warning the moment warnings started carrying
+    /// their frame, and the one in `agda_cli::warnings::fatal` decides whether
+    /// `--safe` promotes an unsafe declaration warning to a rejection — so the
+    /// failure mode of forgetting is a **wrong accept**, not a cosmetic one.
+    ///
+    /// One step, not a loop: `ScopeM::warn` is the only constructor of the
+    /// variant and never wraps an already-wrapped warning.
+    #[must_use]
+    pub fn inner(&self) -> &ScopeWarning {
+        match self {
+            ScopeWarning::InCall(w, _) => w,
+            w => w,
+        }
+    }
+}
+
 /// A non-fatal diagnostic from the scope checker.
 ///
 /// Upstream these are `Warning` constructors posted with `scopeWarning`.  They
@@ -641,6 +662,33 @@ pub enum ScopeWarning {
     /// that order, because that is what the golden prints: "Cannot postulate
     /// inhabitant with safe flag" pointed at `inhabitant : Empty`.
     SafeFlagPostulate(Range, CName),
+    /// `Closure Warning`: a warning together with the `envCall` frame that was
+    /// live when it was raised.
+    ///
+    /// Upstream's `TCWarning` *is* a closure — `warning'_`
+    /// (`Agda/TypeChecking/Warnings.hs:112-123`) renders three documents, and
+    /// the third is `prettyTCM c` where `c <- viewTC eCall`.  That third
+    /// document is the `when scope checking the declaration …` block every
+    /// `test/Succeed/*.warn` golden raised inside a declaration carries; of the
+    /// 160, **109** have one.
+    ///
+    /// # Why a wrapping variant rather than a field on the list
+    ///
+    /// `ScopeM::warnings` is read by five modules and by the interface
+    /// serialiser, all of which funnel through `agda_cli::warnings::named`.
+    /// Wrapping keeps the element type — and therefore every one of those
+    /// readers — unchanged, and gives `named` a single place to unwrap.
+    ///
+    /// **The nesting is depth one by construction**: [`ScopeM::warn`] is the
+    /// only constructor and it never wraps a warning that is already wrapped
+    /// (it asserts so in a debug build).  So `named`'s recursion into it is a
+    /// single step and no derived `Clone`/`Drop`/`PartialEq` can recurse on
+    /// user-sized data through this variant.
+    ///
+    /// The frame is shared rather than cloned per warning: the declaration it
+    /// carries is already one clone per `to_abstract_decl`, and a file with
+    /// twelve warnings under one declaration must not pay twelve more.
+    InCall(Box<ScopeWarning>, std::rc::Rc<ScopeCall>),
     /// `Warning.ParseWarning` (`Agda.TypeChecking.Monad.Base`, the `Warning`
     /// data type; `warningName` dispatches to `parseWarningName` for it).
     ///
@@ -935,6 +983,19 @@ pub struct ScopeM<'a> {
     /// not recorded, and `translation::concrete_to_abstract::to_abstract_decl`
     /// for the discipline that keeps this from going stale.
     pub error_call: Option<ScopeCall>,
+    /// `envCall`, live: the `traceCall` frame the scope checker is *inside*
+    /// right now, as opposed to [`ScopeM::error_call`], which is the frame an
+    /// error came up through and is written only while a stack unwinds.
+    ///
+    /// The two are different questions and a warning needs this one: a warning
+    /// does not unwind anything, so at the moment it is raised there is no
+    /// failing frame to record — `error_call` is `None` and stays `None`.
+    ///
+    /// Maintained by `translation::concrete_to_abstract::to_abstract_decl`,
+    /// which is the only writer: set on the way in, restored on the way out,
+    /// so a nested declaration's frame wins while it is open and the enclosing
+    /// one is back afterwards.  That is `traceCall`'s `local`, exactly.
+    pub current_call: Option<std::rc::Rc<ScopeCall>>,
     /// How many brackets upstream would have pushed a `Call` for, and this
     /// port does not record, are on the path the current error came up.
     ///
@@ -1045,6 +1106,7 @@ impl<'a> ScopeM<'a> {
             unresolved_imports: Vec::new(),
             interaction_points: Vec::new(),
             error_call: None,
+            current_call: None,
             unrecorded_frames: 0,
         }
     }
@@ -1156,8 +1218,35 @@ impl<'a> ScopeM<'a> {
         }
     }
 
-    /// `scopeWarning`.
+    /// `scopeWarning`, which is `warning'_` minus the printing:
+    ///
+    /// ```haskell
+    /// c <- viewTC eCall
+    /// p <- vcat [ header, prettyWarning w, prettyTCM c ]
+    /// ```
+    ///
+    /// The frame is captured **here**, at the raise point, and never
+    /// reconstructed afterwards — the rule `agda_cli::report::Diagnostic`'s
+    /// `with_context` states for errors, applied to warnings for the same
+    /// reason: an outer frame shown where the reader expects the inner one
+    /// sends the reader to the wrong line.
+    ///
+    /// A warning raised while no declaration bracket is open — every
+    /// `NicifierIssue`, because `niceDeclarations` runs before `toAbstract`
+    /// and upstream's `envCall` is `Nothing` there — is stored bare.  That is
+    /// not an omission: it is why `test/Succeed/Issue3361.warn`
+    /// (`EmptyGeneralize`) and `Issue1886-relevance.warn`
+    /// (`InvalidDataOrRecDefParameter`) have no `when …` block, and printing
+    /// one for them would break two goldens this build already matches.
     pub fn warn(&mut self, w: ScopeWarning) {
+        debug_assert!(
+            !matches!(w, ScopeWarning::InCall(..)),
+            "ScopeWarning::InCall is depth one: this is its only constructor"
+        );
+        let w = match &self.current_call {
+            Some(c) => ScopeWarning::InCall(Box::new(w), std::rc::Rc::clone(c)),
+            None => w,
+        };
         self.warnings.push(w);
     }
 

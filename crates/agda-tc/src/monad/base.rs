@@ -1919,6 +1919,7 @@ mod tests {
                 // meta store.
                 let tried = try_speculative(tc, |tc| {
                     tc.st.warn(crate::monad::state::TCWarning {
+                        name: "TestFixture",
                         range: RangeId::NONE,
                         message: "considered an interpretation".into(),
                     });

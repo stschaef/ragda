@@ -947,9 +947,13 @@ fn pi_abstract_equality(
     if d.range != crate::monad::base::RangeId::NONE
         && !crate::free::free_in(&tc.st.terms, 0, &b.term)
     {
+        // `prettyWarning RewritesNothing` (`Pretty/Warning.hs:777`) is
+        // `fsep $ pwords "`rewrite' did not apply"` — a backquote, which
+        // `Utils.cleanOutput` normalises to `'` on both sides.
         tc.st.warn(crate::monad::state::TCWarning {
+            name: "RewritesNothing",
             range: d.range,
-            message: "'rewrite' did not apply".into(),
+            message: "`rewrite' did not apply".into(),
         });
     }
 
