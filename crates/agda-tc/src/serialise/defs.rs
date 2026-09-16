@@ -74,6 +74,28 @@ use agda_utils::Symbol;
 /// a persistent parent, which no field name can describe because it is not in
 /// one.
 ///
+/// # The producers, so the next reader does not have to find them again
+///
+/// This function is the only thing in the program that notices a scratch
+/// handle in long-lived state: `TCState::reclaim_scratch`, which is what would
+/// turn one into a *dangling* handle, has no caller either, so the bug is
+/// latent and the serialiser's refusal is its whole observable effect.  That
+/// makes the refusal easy to read as the problem.  It is not; these are:
+///
+/// | field blamed | where the scratch handle is made |
+/// |---|---|
+/// | `recTel` | `rules::record`'s `recTel = Γ ++ telh ++ ftel`, stored unpromoted; `telh` comes from `rules::data::hide_and_rel_tele`, whose loop ends in `alloc_dom(Tier::Scratch, ..)` |
+/// | `recTel` | `monad::signature`'s `copy_def_`, which re-instantiates `rec.tel` with `tele_apply_tele(.., Tier::Scratch, ..)` and stores *that* back — so promoting at creation alone does not close it |
+/// | `clausePats`, `clauseTel`, `clauseBody` | `Clause` has no `Persistent` field at all: `body` is a bare `Option<TermId>` and `tel`'s entries are bare `DomId`s, so a clause needs no `assume` to carry a scratch handle |
+/// | `funCompiled` | the case tree, built over those same clause bodies |
+///
+/// There is deliberately no `Persistent<Telescope>` to hang the fix on; see
+/// the note where it used to be, in [`crate::syntax_internal`].  The fix is a
+/// promoting telescope constructor plus those call sites, and it is a
+/// type-checker change on hot paths with `TermId`-identity consequences —
+/// promotion interns, so two entries that were distinct scratch `DomId`s
+/// become one persistent id — which is why it is not done here.
+///
 /// [`Ref::check_persistent`]: super::graph::Ref::check_persistent
 pub fn roots(d: &Definition, cc: &dyn super::CcSource) -> Result<Vec<Ref>> {
     let mut out = Vec::new();
