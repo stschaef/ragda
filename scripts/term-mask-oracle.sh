@@ -35,7 +35,7 @@
 # # The must-fail cases, which are the point
 #
 # Every `Rej*` row is a program that must not be accepted, and they fail for
-# five different reasons:
+# six different reasons:
 #
 #   * `RejVarArgNoK` — **the load-bearing one**.  The recursion descends on an
 #     argument declared at type `X`, a *variable*; a `refl` match converts it
@@ -49,11 +49,33 @@
 #     (`~/agda/test/Fail/Issue1023{,-MaskNonData}.agda`).  Same masked-variable
 #     shape as `RejVarArgNoK`, but with `wrap`/`iso` arranged so that unmasking
 #     makes the file's last line, `absurd : Zero`, a closed inhabitant of the
-#     empty type.  These three currently stop at exit 86 rather than 42:
-#     extraction hits two unsolved *sort* metas in the `mutual data WOne /
-#     FOne` block and refuses (`Incompleteness::UnsolvedMeta`), which is a
-#     pre-existing gap in call extraction, not in the masks.  They are still
-#     rejections, and `RejVarArgNoK` is the row that carries the evidence.
+#     empty type.  `RejNooNoK` **now reaches exit 42**, a real
+#     `[TerminationIssue]`: it used to stop at 86 because call extraction hit
+#     two *solved* sort metas in the `mutual data WOne / FOne` block and
+#     `RecCheck`'s `MetaS` arm refused to follow them, so a block with no
+#     recursion became a cyclic SCC and `ExtractCalls Sort` then recorded
+#     `Incompleteness::UnsolvedMeta` on the same metas.  The other two still
+#     stop at 86, for the `--cubical` and `where`-module gaps rather than that
+#     one.  All three are rejections either way.
+#   * `RejLoopSortMeta` / `RejMutualLoopSortMeta` / `RejGrowSortMeta` — the
+#     must-fails for that change, one per shape it enabled.  Each is a
+#     non-terminating program sitting beside the *same* solved sort meta that
+#     `AccNonRecSortMeta` is made of, and each ends in a closed inhabitant of
+#     `⊥`, so accepting one is a proof of false rather than a style lapse:
+#
+#       - `RejLoopSortMeta` — `loop n = loop n`.  The file must be refused
+#         because the termination checker looked, not because a meta beside
+#         the loop made the whole file undecidable.  Exit 86 counts as a
+#         rejection, which is exactly how it could have hidden a wrong accept.
+#       - `RejMutualLoopSortMeta` — the `RecCheck` half, and the one whose
+#         direction is inverted from everything else here.  A block `RecCheck`
+#         calls acyclic is **never analysed at all**: every member is marked
+#         terminating outright.  So too *few* edges there accepts, and
+#         following a solved meta must not cost the `even <-> odd` edges.
+#       - `RejGrowSortMeta` — the floor.  `grow n = grow (suc n)` terminates
+#         for no mask, no meta and no SCC partition, so it says the refusal on
+#         this path was narrowed rather than switched off.  Read it with
+#         `AccNonRecSortMeta` or not at all.
 #   * `RejCopatternNoK` — the same unsoundness behind a copattern projection
 #     (`~/agda/test/Fail/WithoutK-CopatternNonterminating.agda`), so it is the
 #     argument mask *after* the projection slot that has to hold.
@@ -81,11 +103,19 @@
 # flipped, and upstream rejects the first and accepts the second.  A port gets
 # both only by *reading* the option: masking unconditionally fails the `Acc`
 # half, never masking fails the `Rej` half.  `RejNooNoK`/`AccNooWithK` are the
-# same pair on the issue #1023 program; both halves stop at exit 86 here for
-# the sort-meta reason above, so they are carried as documentation of the
-# original and the measurable pair is the first one.
+# same pair on the issue #1023 program; the `Rej` half now reaches 42 (see
+# above), the `Acc` half still stops at 86, so the pair is still carried as
+# documentation of the original and the measurable pair is the first one.
 #
-# # What this suite cannot tell apart, and the two standing over-rejections
+# `AccNonRecSortMeta` is the third `Acc` row that has to be read against a
+# `Rej` neighbour rather than alone.  It is `~/agda/test/Succeed/Const.agda`
+# cut down to the shape that matters: a file with **no recursion in it at
+# all**, whose `(const <$> x) <*> y` leaves two solved sort metas behind.  A
+# port that refuses on meeting a sort meta fails it; a port that stops running
+# the termination checker on any file containing one passes it and fails
+# `RejGrowSortMeta`.
+#
+# # What this suite cannot tell apart, and the three standing over-rejections
 #
 # A port that refuses everything (exit 86) passes every `Rej*` row.
 # `AccStructuralCubical` is the row that separates refusal from correctness,
@@ -96,7 +126,12 @@
 # Three `Acc*` rows are OVER-REJECT for reasons outside the masks, and are kept
 # so that the reason is written down rather than rediscovered:
 #
-#   * `AccNooWithK` — the unsolved sort metas described above.
+#   * `AccNooWithK` — **no longer the sort metas, and no longer this module's
+#     at all**.  `RejNooNoK`, the same file one flag away, now reaches a real
+#     `[TerminationIssue]`, so extraction gets through this program.  What
+#     refuses the `--with-K` half is `rules::lhs`: "absurd lambda (needs
+#     Rules/LHS.hs) is not implemented", raised before the termination checker
+#     runs.  Measured with `RAGDA_TERM_DEBUG=1`, which prints nothing for it.
 #   * `AccRecordArgNoK` — `rules::lhs` does not support a constructor pattern
 #     at a record type ("constructor pattern at a non-`data` type ... is not
 #     implemented"), so the file never reaches the termination checker.  Its

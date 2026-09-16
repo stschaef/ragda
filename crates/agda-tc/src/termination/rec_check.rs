@@ -186,6 +186,13 @@ struct Collector<'i> {
     /// the same id, so a normal form that repeats a subterm a thousand times is
     /// walked once.  Without this the traversal is exponential in the sharing.
     seen: BTreeSet<u32>,
+    /// Sorts already visited.  A *separate* set from [`Self::seen`] because
+    /// `SortId::raw` and `TermId::raw` index different arenas and a shared set
+    /// would let a sort id suppress an unrelated term of the same number.
+    ///
+    /// Reader and writer: [`Collector::sort`], which now follows a solved
+    /// `MetaS` link and so can reach the same sort by two routes.
+    seen_sorts: BTreeSet<u32>,
 }
 
 impl<'i> Collector<'i> {
@@ -195,6 +202,7 @@ impl<'i> Collector<'i> {
             found: Mentions::empty(),
             work: Vec::new(),
             seen: BTreeSet::new(),
+            seen_sorts: BTreeSet::new(),
         }
     }
 
@@ -301,6 +309,9 @@ impl<'i> Collector<'i> {
     }
 
     fn sort(&mut self, tc: &mut Tc<'_>, s: crate::syntax_internal::SortId) {
+        if !self.seen_sorts.insert(s.raw()) {
+            return;
+        }
         let tier = Tier::of(s.raw());
         match tc.st.terms.sort(s) {
             Sort::Univ(_, l) => self.work.push(Work::Level(l)),
@@ -324,10 +335,42 @@ impl<'i> Collector<'i> {
                 self.work.push(Work::Sort(b));
             }
             Sort::UnivSort(a) => self.work.push(Work::Sort(a)),
-            // `MetaS x es -> getDefs ms ds x <> getDefs ms ds es`: upstream
-            // follows the instantiation.  This port cannot reach the sort
-            // instantiation from here, so it assumes the worst.
-            Sort::MetaS(_, _) => self.give_up(),
+            // `MetaS x es -> getDefs ms ds x <> getDefs ms ds es`, where `ms`
+            // is the solved-meta store: upstream follows the instantiation and
+            // walks the spine.  Both happen here now.
+            //
+            // # The comment this replaces was false, and it was expensive
+            //
+            // It said "this port cannot reach the sort instantiation from
+            // here".  [`crate::reduce::instantiate_sort`] takes exactly the
+            // `&mut Tc` this method already holds.  The cost of the false
+            // claim was not a lost edge but the opposite — every sort meta,
+            // *solved or not*, made [`Self::give_up`] fire, and
+            // [`Mentions::Everything`] makes the node adjacent to every name
+            // in the block.  So a block with no recursion in it at all became
+            // a cyclic SCC, the size-change analysis ran on it, and
+            // `term_check::extract_sort` then gave up on the **same** meta
+            // with `Incompleteness::UnsolvedMeta`, which is exit 86.  Measured
+            // on `~/agda/test/Succeed`: `UnsolvedMeta` is the *only*
+            // `Incompleteness` variant that fires anywhere in the corpus, and
+            // it is the first blocker of 107 cases.
+            //
+            // # Direction
+            //
+            // Following a solved link is **exact**, not an approximation: the
+            // sort it yields is the one upstream's `ms` lookup returns, so
+            // every name reachable through the meta is still emitted and no
+            // edge is lost.  The module header's bias is preserved where it
+            // matters — a sort that is still `MetaS` after instantiation is
+            // genuinely unsolved, and still gives up.
+            Sort::MetaS(_, es) => {
+                match crate::reduce::instantiate_sort(tc, s) {
+                    Ok(s2) if s2 != s => self.work.push(Work::Sort(s2)),
+                    // Unsolved, or the instantiation chain blew its budget.
+                    _ => self.give_up(),
+                }
+                self.elims(tc, es, tier);
+            }
             Sort::DefS(d, es) => {
                 self.emit(d);
                 self.elims(tc, es, tier);
@@ -532,30 +575,63 @@ pub fn recursive(tc: &mut Tc<'_>, names: &MutualNames) -> Vec<MutualNames> {
 /// `markNonRecursive q`: mark a function as terminating and all its clauses as
 /// non-recursive.
 ///
-/// `recTerminates` is *not* written, because this port's [`DefnPatch`] has no
-/// variant for it (`monad/state.rs` is not this module's file).  Nothing reads
-/// `RecordData::terminates` yet, and the field defaulting to `None` reads as
-/// "not yet checked", which is the conservative value.
+/// ```haskell
+/// markNonRecursive q = modifySignature $ updateDefinition q $ updateTheDef $ \case
+///   def@Function{} -> def{ funTerminates = Just True
+///                        , funClauses    = map (\cl -> cl{ clauseRecursive = NotRecursive }) … }
+///   def@Record{}   -> def{ recTerminates = Just True }
+///   def -> def
+/// ```
+///
+/// # The `Record` arm, and the comment it replaces
+///
+/// It used to say `recTerminates` "is *not* written, because this port's
+/// [`DefnPatch`] has no variant for it".  That was false — `DefnPatch` has
+/// carried [`DefnPatch::RecTerminates`] since `term_check::set_terminates`
+/// needed it — and the second half, "nothing reads `RecordData::terminates`
+/// yet", had stopped being true as well: `agda-cli`'s post-pass audit reads it
+/// on **every** record in the signature, and its `Discharge::Ran` route
+/// insists on `Some(true)` (deliberately; see the measurement in its own
+/// comment, which is that relaxing it to `is_some()` admits three wrong
+/// accepts).
+///
+/// So a record that `recursive` classifies as non-recursive had no
+/// `recTerminates`, the audit could not take the `Ran` route for the whole
+/// file, and it fell back to proving the *signature's* call graph acyclic —
+/// which fails on any file that contains a recursive function at all.
+/// `Succeed/TerminationInductiveProjectionFromVariable` is that file: a
+/// `mutual data D / record R` pair with a `f (c x) = f (out x)` beside it.  It
+/// only surfaced once `Collector::sort` stopped giving up on solved sort
+/// metas, because until then every record's field telescope contained one, so
+/// every record was `Mentions::Everything`, hence in a cyclic SCC, hence
+/// termination-checked, hence given `recTerminates` by
+/// `term_check::set_terminates`.
 fn mark_non_recursive(tc: &mut Tc<'_>, q: QNameId) {
     let Some(did) = tc.st.def_id(q) else { return };
     let Some(def) = tc.st.definition(did) else {
         return;
     };
-    let Defn::Function(f) = &def.the_def else {
-        return;
-    };
-    let cls: Vec<Clause> = f
-        .clauses
-        .iter()
-        .cloned()
-        .map(|mut cl| {
-            cl.recursive = ClauseRecursive::NotRecursive;
-            cl
-        })
-        .collect();
-    tc.st
-        .patch_defn(did, DefnPatch::FunClauses(cls.into_boxed_slice()));
-    tc.st.patch_defn(did, DefnPatch::FunTerminates(Some(true)));
+    match &def.the_def {
+        Defn::Function(f) => {
+            let cls: Vec<Clause> = f
+                .clauses
+                .iter()
+                .cloned()
+                .map(|mut cl| {
+                    cl.recursive = ClauseRecursive::NotRecursive;
+                    cl
+                })
+                .collect();
+            tc.st
+                .patch_defn(did, DefnPatch::FunClauses(cls.into_boxed_slice()));
+            tc.st.patch_defn(did, DefnPatch::FunTerminates(Some(true)));
+        }
+        Defn::Record(_) => {
+            tc.st.patch_defn(did, DefnPatch::RecTerminates(Some(true)));
+        }
+        // Upstream's `def -> def`.
+        _ => {}
+    }
 }
 
 /// `markRecursive f q`: mark each clause of `q` recursive or not, according to

@@ -180,7 +180,14 @@ pub enum Incompleteness {
     OpaqueDefn(QNameId),
     /// A meta that is still uninstantiated when call extraction runs.  Its
     /// solution could contain a recursive call.
-    UnsolvedMeta,
+    ///
+    /// The `&'static str` names the *site*, not the meta.  It was added
+    /// because this is, measurably, the only variant that ever fires: over
+    /// `~/agda/test/Succeed`, every one of the 40540 incompleteness records
+    /// this module produced was an `UnsolvedMeta`, so the variant on its own
+    /// carries no information and "which give-up site" cost a rebuild to
+    /// answer.  Reader: [`term_mutual`]'s `RAGDA_TERM_DEBUG` line.
+    UnsolvedMeta(&'static str),
     /// An option that changes the verdict is on and does not reach this crate.
     /// See the module header, rule 3.
     UnreadableOption(&'static str),
@@ -2020,7 +2027,7 @@ fn extract_sort(
         // sort and has no clauses, so there is nothing to miss.
         Sort::MetaS(..) => {
             let _ = tier;
-            m.give_up(Incompleteness::UnsolvedMeta);
+            m.give_up(Incompleteness::UnsolvedMeta("ExtractCalls Sort: MetaS"));
         }
         Sort::DefS(..) => {}
     }
@@ -2040,7 +2047,9 @@ fn extract_one_term(
     let t = match crate::reduce::instantiate(m.tc, t) {
         Ok(t) => t,
         Err(_) => {
-            m.give_up(Incompleteness::UnsolvedMeta);
+            m.give_up(Incompleteness::UnsolvedMeta(
+                "ExtractCalls Term: instantiate raised",
+            ));
             return;
         }
     };
@@ -2105,7 +2114,7 @@ fn extract_one_term(
         // records it, because `decl::check_solved` is supposed to have made
         // this unreachable and if it has not, the meta's solution could hold
         // the call that decides the block.
-        Term::MetaV(..) => m.give_up(Incompleteness::UnsolvedMeta),
+        Term::MetaV(..) => m.give_up(Incompleteness::UnsolvedMeta("ExtractCalls Term: MetaV")),
         Term::DontCare(v) => stack.push(Item {
             what: What::Term(v),
             guarded: guarded.clone(),
@@ -2583,7 +2592,7 @@ fn compare_term_inner(
                     compare_term_inner(m, w, mp, raise, depth + 1)
                 }
                 _ => {
-                    m.give_up(Incompleteness::UnsolvedMeta);
+                    m.give_up(Incompleteness::UnsolvedMeta("compareTerm: MetaV argument"));
                     order::unknown()
                 }
             }
