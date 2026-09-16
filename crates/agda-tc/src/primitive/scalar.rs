@@ -86,6 +86,68 @@ fn t_list(b: &mut Build<'_, '_>, a: TermId) -> TCM<Type> {
     Ok(el0(b, applied))
 }
 
+/// `primType (undefined :: Maybe a)`: `el $ tMaybe (primTerm a)`, where
+/// `tMaybe t = primMaybe <@> t`.
+fn t_maybe(b: &mut Build<'_, '_>, a: TermId) -> TCM<Type> {
+    let m = get_builtin_(b.tc.st, BuiltinId::BuiltinMaybe)?;
+    let applied = b.app(m, a);
+    Ok(el0(b, applied))
+}
+
+/// `primTerm (undefined :: (a, b))`, the `PrimTerm (a, b)` instance:
+///
+/// ```haskell
+/// primTerm _ = do
+///   sigKit <- fromMaybeM (typeError $ NoBindingForBuiltin BuiltinSigma) getSigmaKit
+///   let sig = Def (sigmaName sigKit) []
+///   a'       <- primType (undefined :: a)
+///   b'       <- primType (undefined :: b)
+///   Type la  <- pure $ getSort a'
+///   Type lb  <- pure $ getSort b'
+///   pure sig <#> pure (Level la) <#> pure (Level lb)
+///            <@> pure (unEl a')  <@> pure (nolam $ unEl b')
+/// ```
+///
+/// Both components here are atoms in `Set 0` (`Char` and `String`), so `la` and
+/// `lb` are `ClosedLevel 0` — `getSort` on the `el` of an atom, which is
+/// literally what `el0` above built.  Written as `closed_level 0` rather than
+/// read back off the `Type`, because the two components are fixed by the one
+/// caller and reading a sort back would be pretending to a generality the
+/// function does not have; the doc says which sort it is standing in for.
+///
+/// **`Def sigmaName []` and not the stored builtin term.**  Upstream builds the
+/// head from the `QName` in the kit, and unlike `LIST`/`MAYBE` (see
+/// `rules::builtin::t_list_v0`'s note) that is right here, because the two
+/// level arguments are supplied explicitly on the next line instead of being
+/// inherited from whatever the pragma elaborated.
+fn t_pair(b: &mut Build<'_, '_>, x: TermId, y: TermId) -> TCM<TermId> {
+    let kit = crate::primitive::build::get_sigma_kit(b.tc)?.ok_or_else(|| {
+        crate::monad::base::TCErr::from(
+            crate::monad::builtin::BuiltinError::NoBindingForBuiltin(BuiltinId::BuiltinSigma),
+        )
+    })?;
+    let sig = b.tc.st.terms.def(Tier::Scratch, kit.name, &[]);
+    let l0 = b.tc.st.terms.closed_level(Tier::Scratch, 0);
+    let lvl0 = b.tc.st.terms.level_term(Tier::Scratch, l0);
+    let t = b.happ(sig, lvl0);
+    let t = b.happ(t, lvl0);
+    let t = b.app(t, x);
+    // `nolam = Lam defaultArgInfo . NoAbs "_"`.
+    let nolam = {
+        let info = b
+            .tc
+            .st
+            .terms
+            .intern_arg_info(agda_syntax::common::default_arg_info());
+        b.tc.st.terms.lam(
+            Tier::Scratch,
+            info,
+            crate::syntax_internal::Abs::no_abs(agda_utils::intern("_"), y),
+        )
+    };
+    Ok(b.app(t, nolam))
+}
+
 /* -------------------------------------------------------------------------- */
 /* The rows                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -113,6 +175,10 @@ enum Shape {
     CharToString,
     StringToString,
     NatToString,
+    /// `T.uncons :: Text -> Maybe (Char, Text)`, i.e. `primStringUncons`.  The
+    /// only row whose type mentions `Σ`, and so the only one that needs
+    /// `{-# BUILTIN SIGMA #-}` to have run.
+    StringToMaybeCharString,
 }
 
 impl Shape {
@@ -161,6 +227,7 @@ const ROWS: &[(PrimitiveId, Shape)] = {
         (P::PrimShowChar, Shape::CharToString),
         (P::PrimShowString, Shape::StringToString),
         (P::PrimShowNat, Shape::NatToString),
+        (P::PrimStringUncons, Shape::StringToMaybeCharString),
     ]
 };
 
@@ -268,6 +335,15 @@ pub fn impl_for(tc: &mut Tc<'_>, p: PrimitiveId) -> TCM<Option<PrimitiveImpl>> {
             let r = t_builtin(&mut b, BuiltinId::BuiltinString)?;
             fun(&mut b, a, r)
         }
+        // `primType (undefined :: Text -> Maybe (Char, Text))`.
+        Shape::StringToMaybeCharString => {
+            let a = t_builtin(&mut b, BuiltinId::BuiltinString)?;
+            let c = get_builtin_(b.tc.st, BuiltinId::BuiltinChar)?;
+            let s = get_builtin_(b.tc.st, BuiltinId::BuiltinString)?;
+            let pair = t_pair(&mut b, c, s)?;
+            let r = t_maybe(&mut b, pair)?;
+            fun(&mut b, a, r)
+        }
     };
     Ok(Some(impl_of(t, n, Vec::new())))
 }
@@ -291,6 +367,8 @@ pub enum Out {
     Text(String),
     /// `[Char]`, for `primStringToList`.
     Chars(Vec<u32>),
+    /// `Maybe (Char, Text)`, for `primStringUncons`.
+    MaybeCharText(Option<(u32, String)>),
 }
 
 /// The body of a `mkPrimFunN` row: the Haskell function `primitiveFunctions`
@@ -402,6 +480,20 @@ pub fn apply(p: PrimitiveId, args: &[Literal]) -> Option<Out> {
         // whose `Pretty Nat` is `pretty . toInteger`.
         P::PrimShowNat => Out::Text(as_nat(args.first())?.to_string()),
 
+        // `PrimStringUncons |-> mkPrimFun1 T.uncons`, i.e.
+        // `T.uncons :: Text -> Maybe (Char, Text)`: `Nothing` on the empty
+        // string, `Just (head, tail)` otherwise.
+        //
+        // `Text` splits at a *code point*, and so does `str::chars`; the tail
+        // is the rest of the string by byte offset, which for UTF-8 is the same
+        // split.  Surrogates cannot occur in either representation (see
+        // [`encode`]'s `Out::Text` note), so no case is lost here.
+        P::PrimStringUncons => Out::MaybeCharText({
+            let s = as_text(args.first())?;
+            let mut it = s.chars();
+            it.next().map(|c| (u32::from(c), it.as_str().to_owned()))
+        }),
+
         // Not one of `ROWS`.  `is_scalar_row` is what routes here, so this arm
         // is unreachable from the evaluator; `every_row_has_a_body` is what
         // keeps it that way, rather than this arm being a silent fallback.
@@ -489,7 +581,65 @@ pub fn encode(tc: &mut Tc<'_>, out: Out) -> TCM<TermId> {
         // `map` and not a refusal.
         Out::Text(s) => lit(tc, Literal::LitString(s.into())),
         Out::Chars(cs) => build_char_list(tc, &cs)?,
+        // ```haskell
+        // instance ToTerm a => ToTerm (Maybe a) where
+        //   toTerm = do
+        //     nothing <- primNothing
+        //     just    <- primJust
+        //     fromA   <- toTerm
+        //     return $ maybe (pure nothing) (apply1 just <.> fromA)
+        //
+        // instance (ToTerm a, ToTerm b) => ToTerm (a, b) where
+        //   toTerm = do
+        //     sigKit <- fromMaybe __IMPOSSIBLE__ <$> getSigmaKit
+        //     let con = Con (sigmaCon sigKit) ConOSystem []
+        //     fromA <- toTerm; fromB <- toTerm
+        //     pure $ \ (a, b) -> apply2 con <$> fromA a <*> fromB b
+        // ```
+        //
+        // `apply1`/`apply2` are `apply t . map defaultArg`, so every argument
+        // here is visible and relevant — the two *level* arguments and the two
+        // *type* arguments of `Σ` are **not** supplied, exactly as upstream: a
+        // `ConHead` spine carries only the constructor's own fields, the
+        // parameters being recovered from the type.
+        //
+        // The order `[fst, snd]` is the whole soundness content of this arm.
+        // It is the `recFields` order, and `rules::builtin::bind_builtin_sigma`
+        // is what guarantees that order is `(A, B fst)` and not the reverse —
+        // which for `Char`/`String` would be a type error, but for a `Σ` whose
+        // two fields share a type would not be.
+        Out::MaybeCharText(m) => match m {
+            None => get_builtin_(tc.st, BuiltinId::BuiltinNothing)?,
+            Some((c, s)) => {
+                let kit = crate::primitive::build::get_sigma_kit(tc)?
+                    .ok_or_else(|| crate::monad::base::impossible::<()>().unwrap_err())?;
+                let con = tc.st.terms.con(
+                    Tier::Scratch,
+                    kit.con,
+                    agda_syntax::common::ConOrigin::ConOSystem,
+                    &[],
+                );
+                let x = lit(tc, Literal::LitChar(c));
+                let y = lit(tc, Literal::LitString(s.into()));
+                let pair = applys(tc, con, &[x, y]);
+                let just = get_builtin_(tc.st, BuiltinId::BuiltinJust)?;
+                applys(tc, just, &[pair])
+            }
+        },
     })
+}
+
+/// `applys t vs = t `apply` map defaultArg vs`: visible, relevant application.
+fn applys(tc: &mut Tc<'_>, f: TermId, args: &[TermId]) -> TermId {
+    let info = tc
+        .st
+        .terms
+        .intern_arg_info(agda_syntax::common::default_arg_info());
+    let es: Vec<crate::syntax_internal::Elim> = args
+        .iter()
+        .map(|&a| crate::syntax_internal::Elim::Apply(info, a))
+        .collect();
+    crate::substitute::apply_elims(&mut tc.st.terms, Tier::Scratch, f, &es)
 }
 
 /// `Lit l`, in [`Tier::Scratch`] as everything the evaluator builds is.
@@ -544,7 +694,9 @@ mod tests {
             Shape::NatToChar | Shape::NatToWord | Shape::NatToString => vec![n],
             Shape::CharCharToBool => vec![c.clone(), c],
             Shape::WordToNat => vec![w],
-            Shape::StringToCharList | Shape::StringToString => vec![s],
+            Shape::StringToCharList
+            | Shape::StringToString
+            | Shape::StringToMaybeCharString => vec![s],
             Shape::StringStringToString | Shape::StringStringToBool => vec![s.clone(), s],
         }
     }
@@ -597,6 +749,34 @@ mod tests {
                 .collect();
             assert!(apply(p, &wrong).is_none(), "{p:?}");
         }
+    }
+
+    /// `T.uncons`, including the case `every_row_has_a_body`'s sample cannot
+    /// reach: the empty string, which is the only input that answers `Nothing`
+    /// and so the only one whose result is not a `Σ` at all.
+    ///
+    /// The `(head, tail)` order is checked here *and* in
+    /// `scripts/sigma-builtin-oracle.sh`, from opposite ends: this pins the
+    /// Haskell function, the oracle pins that `fst` and `snd` project the two
+    /// components the right way round once `{-# BUILTIN SIGMA #-}` has bound
+    /// them.  Neither alone would catch a swap.
+    #[test]
+    fn uncons_splits_off_the_first_code_point() {
+        let go = |s: &str| apply(PrimitiveId::PrimStringUncons, &[Literal::LitString(s.into())]);
+        assert_eq!(go(""), Some(Out::MaybeCharText(None)));
+        assert_eq!(
+            go("abc"),
+            Some(Out::MaybeCharText(Some((u32::from('a'), "bc".to_owned()))))
+        );
+        assert_eq!(
+            go("a"),
+            Some(Out::MaybeCharText(Some((u32::from('a'), String::new()))))
+        );
+        // A code point, not a byte: `Text`'s `uncons` and `str::chars` agree.
+        assert_eq!(
+            go("λx"),
+            Some(Out::MaybeCharText(Some((u32::from('λ'), "x".to_owned()))))
+        );
     }
 
     /// `integerToChar`'s two non-obvious clauses, which the oracle checks

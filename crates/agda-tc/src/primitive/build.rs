@@ -298,3 +298,69 @@ impl<'b> Build<'_, 'b> {
         Ok(self.tc.st.terms.lam(Tier::Scratch, info, Abs::abs(sym, b)))
     }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Builtin Sigma                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// `SigmaKit` (`Primitive/Base.hs`).
+///
+/// ```haskell
+/// data SigmaKit = SigmaKit
+///   { sigmaName :: QName
+///   , sigmaCon  :: ConHead
+///   , sigmaFst  :: QName
+///   , sigmaSnd  :: QName
+///   }
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SigmaKit {
+    pub name: crate::syntax_internal::QNameId,
+    pub con: crate::syntax_internal::ConHeadId,
+    pub fst: crate::syntax_internal::QNameId,
+    pub snd: crate::syntax_internal::QNameId,
+}
+
+/// `getSigmaKit`.
+///
+/// ```haskell
+/// getSigmaKit = do
+///   ms <- getBuiltinName' builtinSigma
+///   case ms of
+///     Nothing -> return Nothing
+///     Just sigma -> do
+///       def <- theDef <$> getConstInfo sigma
+///       case def of
+///         Record { recFields = [fst,snd], recConHead = con } ->
+///           return . Just $ SigmaKit{ sigmaName = sigma, sigmaCon = con
+///                                   , sigmaFst = unDom fst, sigmaSnd = unDom snd }
+///         _ -> __IMPOSSIBLE__  -- This invariant is ensured in bindBuiltinSigma
+/// ```
+///
+/// # The `__IMPOSSIBLE__` is upstream's, and it is earned here too
+///
+/// The two-field shape this reads without checking is established by
+/// [`crate::rules::builtin::bind_builtin_sigma`], which is the **only** writer
+/// of `BUILTIN SIGMA` and which refuses anything else — including, and this is
+/// the reason that hook exists, a record whose two fields are in the other
+/// order.  `Nothing` is the pragma never having run, which is a user-visible
+/// state and so is a plain `None` rather than an error.
+pub fn get_sigma_kit(tc: &Tc<'_>) -> TCM<Option<SigmaKit>> {
+    use crate::monad::state::Defn;
+    let Some(sigma) = crate::monad::builtin::get_builtin_name(tc.st, agda_syntax::builtin::BuiltinId::BuiltinSigma)
+    else {
+        return Ok(None);
+    };
+    let Some(d) = tc.st.def_id(sigma) else {
+        return crate::monad::base::impossible();
+    };
+    match tc.st.definition(d).map(|def| &def.the_def) {
+        Some(Defn::Record(r)) if r.fields.len() == 2 => Ok(Some(SigmaKit {
+            name: sigma,
+            con: r.con_head,
+            fst: r.fields[0].thing,
+            snd: r.fields[1].thing,
+        })),
+        _ => crate::monad::base::impossible(),
+    }
+}

@@ -769,6 +769,62 @@ fn compare_term_at(
             {
                 return cubical::compare_interval(tc, cmp, a, m, n);
             }
+            // ```haskell
+            // a | Just a == mlvl -> ret do
+            //   a <- levelView m
+            //   b <- levelView n
+            //   nowConversionChecking cmp (Level a) (Level b) (AsTermsOf a') $
+            //     equalLevel a b
+            // ```
+            //
+            // where `mlvl = getBuiltin' builtinLevel` (`Conversion.hs:301`).
+            //
+            // # This arm was missing, and comparison at type `Level` was
+            // therefore *syntactic*
+            //
+            // `compareAtom`'s `unLevel` is only half of upstream's: upstream's
+            // `unlevelWithKit` turns `Max 0 []` into `Def primLevelZero []`,
+            // while [`levels::un_level`] — which is pure, and so cannot look a
+            // builtin up or allocate — only unwraps the `Max 0 [Plus 0 a]`
+            // shape and leaves a `ClosedLevel` as a `Term::Level`.  Two
+            // `Term::Level` nodes then reach `compare_atom_heads`, which has no
+            // arm for them, and **two closed levels of 0 in different arena
+            // tiers compared unequal**: `syntactically_equal` is id equality and
+            // is exact only in the persistent tier, so it saved every case where
+            // both sides came from the same interned node and none where one
+            // side was freshly built.
+            //
+            // That is sound (it only ever over-rejects) and it stayed invisible
+            // because a level argument is almost always either a metavariable,
+            // which the meta arms assign, or literally the same persistent node
+            // on both sides.  It surfaced on `primStringUncons`, whose expected
+            // type is the first in this port to carry a **built** closed level:
+            // `Primitive.hs`'s `PrimTerm (a, b)` writes `primSigma <#> Level la
+            // <#> Level lb`, and `la`/`lb` there are `ClosedLevel 0`.
+            //
+            // # Deviation: the test is on the head name, not on the term
+            //
+            // Upstream compares `unEl a'` with the stored `BUILTIN LEVEL` term
+            // for equality.  Term equality here is `TermId` equality, which is
+            // structural only in the persistent tier (PORTING.md), and `a.term`
+            // has just come out of `whnf` in the scratch tier — so the term test
+            // would answer `false` for a perfectly good `Level`.  The name test
+            // is `Level.hs`'s own `isLevelType`, minus the `reduce` that
+            // [`compare_term_prime`] has already done, and it answers the same
+            // question: `Def f []` whose `f` is `BUILTIN LEVEL`'s name.
+            //
+            // `equalLevel` and not `compareLevel cmp`, exactly as upstream:
+            // there is no subtyping on levels, so `CmpLeq` here is equality too.
+            if tc.st.terms.spine(a.term).is_empty()
+                && crate::monad::builtin::get_builtin_name(
+                    tc.st,
+                    agda_syntax::builtin::BuiltinId::BuiltinLevel,
+                ) == Some(r)
+            {
+                let av = levels::level_view(tc, m)?;
+                let bv = levels::level_view(tc, n)?;
+                return levels::equal_level(tc, &av, &bv);
+            }
             if is_eta_record(tc, r) {
                 compare_at_eta_record(tc, cmp, a, r, m, n)
             } else {
