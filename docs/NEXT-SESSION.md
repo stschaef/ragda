@@ -14,6 +14,21 @@ scripts/score.sh                               # THE metric — see below
 
 ## RESUME HERE — state at 2026-09-16, tip after the eta-record merge
 
+> **The block below is superseded.** `docs/census/README.md` is a full
+> re-measurement at `edd2856` — every suite, cone and first-fire separately,
+> every bucket marked in/out of Mikan scope, and a ranked list with the
+> expected-gain method spelled out. It corrects five figures that were still
+> in circulation, including "`where` blocks, 54 cases" (there is no such
+> bucket any more) and the `.warn` pool (the renderer landed; the ceiling is
+> 7, not 150). Read it before planning anything.
+>
+> ```
+>   Succeed        355 / 2002
+>   Fail           802 / 1850   (900 rejected, 105 with the wrong error)
+>   interaction     14 /  523
+>   TOTAL         1171 / 4375   (26.8%)     Mikan-scoped 1135 / 3605 (31.5%)
+> ```
+
 ```
   Agda  scope  1159 / 4375   (26.5%)   was 1067 at the start of the day
   Mikan-scoped 1123 / 3605   (31.2%)   -- DERIVED; see docs/scope/README.md
