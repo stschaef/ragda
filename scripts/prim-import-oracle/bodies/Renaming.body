@@ -1,0 +1,13 @@
+-- The `~/cubical` spelling: `Cubical/Core/Primitives.agda:28` is this import
+-- with `Set` renamed to `Type` and `Setω` to `Typeω`.  `is_name_of_univ` reads
+-- the *canonical* name, not the spelling, so the rename must not disturb it --
+-- including the suffixed `Type₁`, which needs `canHaveSuffixTest`
+-- (`ScopeM::sort_names`) to have recorded `Agda.Primitive.Set`.
+open import Agda.Primitive
+  using    ( Level )
+  renaming ( Set to Type
+           ; Setω to Typeω )
+
+postulate A : Type
+postulate B : Type₁
+postulate C : Typeω

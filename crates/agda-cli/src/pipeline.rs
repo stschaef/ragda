@@ -3075,18 +3075,42 @@ fn certifiable_decl_(
         //    application followed by `module PM = Common.Issue481ParametrizedModule`,
         //    which is `[NoSuchModule]` upstream because applying the module
         //    takes its *name* out of scope; this build leaves it there.
-        //  * **`import Agda.Primitive`, written out by the file.**  The
-        //    scope checker's own `importPrimitives` probe builds its
-        //    using-list from `optImportSorts`, `optProp` and `optTwoLevel`, so
-        //    the probe cannot bring in a sort the options disabled — an
-        //    explicit import can, and then nothing reports it.
-        //    `Fail/NeedOptionProp` (`--no-prop` and `A : Prop`),
-        //    `Fail/NeedOptionTwoLevel` (`--no-two-level` and `A : SSet`) and
-        //    `Fail/AmbiguousSet1b` (`[AmbiguousName]` between a local `Set₁`
-        //    and `Agda.Primitive`'s `Set`) are the three, and none of the
-        //    three errors is ported.  Note what this does **not** refuse: the
-        //    probe itself, which every file gets and which is where
-        //    `Agda.Primitive` is in most cones.
+        //  * **`import Agda.Primitive.Cubical`, written out by the file.**
+        //    See the refusal itself for the three measured reasons.
+        //
+        //  HUNK prim-import: `import Agda.Primitive` — the *fibrant* one — is
+        //  **no longer refused**.  The line that stood here named three
+        //  unported errors, and on measurement the account was two-thirds
+        //  wrong:
+        //
+        //    * `NeedOptionProp` and `NeedOptionTwoLevel` were real, and are
+        //      now ported (`agda_tc::rules::term::univ_checks`, transcribing
+        //      `univChecks` at all three of upstream's call sites).  Both
+        //      goldens, `Fail/NeedOptionProp` and `Fail/NeedOptionTwoLevel`,
+        //      now reach exit 42 with the golden's own tag.
+        //    * `AmbiguousName` was **not** unported: `scope::monad`'s
+        //      `try_resolve_name_` raises `IllegalAmbiguity` for the suffixed
+        //      reading as well as the plain one.  What is incomplete is
+        //      `ScopeM::sort_names`, the port's stand-in for
+        //      `canHaveSuffixTest`, which `import_primitives` fills from the
+        //      *implicit* using-list only.  The direction of that gap is
+        //      over-rejection — a suffixed sort name that is not in the set
+        //      is `NotInScope`, not silently resolved — except under
+        //      `--no-import-sorts`, where the set is empty; that is what
+        //      `Fail/AmbiguousSet1` and `Fail/AmbiguousSet1b` exercise, and
+        //      both still *reject*, with a different tag, so neither is a
+        //      wrong accept.
+        //
+        //  What the refusal was really masking, and what the message never
+        //  named, is `checkSortOfSplitVar`'s **fibrant** arm: `Fail/Issue4951a`
+        //  and `Fail/Issue4951b` went to exit 0 the moment it was lifted.
+        //  That hole is not about this import at all — four lines with
+        //  `--two-level` and no `Agda.Primitive` in them reproduce it — and it
+        //  is now closed at `agda_tc::rules::lhs::check_fibrant_split`.
+        //
+        //  Note what this arm has never refused: the `importPrimitives` probe
+        //  itself, which every file gets and which is where `Agda.Primitive`
+        //  is in most cones.
         D::Import(i) => {
             use agda_syntax::concrete::ImportAs;
             use agda_syntax::translation::concrete_to_abstract::{
@@ -3209,11 +3233,21 @@ fn certifiable_decl_(
                     );
                 }
             }
-            if i.name.to_string().starts_with("Agda.Primitive") {
+            // HUNK prim-import: `Agda.Primitive` itself is **no longer
+            // refused**; `Agda.Primitive.Cubical` still is.  See the note at
+            // the head of this arm for what was measured either way.
+            if i.name.to_string().starts_with("Agda.Primitive.Cubical") {
                 return no(
-                    "an explicit import of Agda.Primitive (it can bring a sort \
-                     into scope that the options disabled, and NeedOptionProp, \
-                     NeedOptionTwoLevel and AmbiguousName are not ported)",
+                    "an explicit import of Agda.Primitive.Cubical (it binds \
+                     the interval and the `IsOne`/`Partial` kit, and three \
+                     upstream errors that police them are unported: \
+                     SplitError.NotADatatype for a split on I \
+                     (test/Fail/NoSplitInterval), TriedToCopyConstrainedPrim \
+                     for a module application that would copy primPOr \
+                     (test/Fail/Issue2446), and checkIsCoFibrant's reading of \
+                     IsOne in a Partial left-hand side \
+                     (test/Fail/Issue8440) -- all three measured as exit 0 \
+                     with this refusal lifted)",
                 );
             }
             Ok(())

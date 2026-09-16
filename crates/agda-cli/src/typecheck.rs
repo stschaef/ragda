@@ -1159,8 +1159,10 @@ fn stuck_shapes(st: &TCState, cs: &[agda_tc::monad::state::ConstraintId]) -> Str
 /// *constructor head* up in this table, so an entry with no constructor is
 /// never reached — and are left in deliberately; see the four hiding errors
 /// below for what that is for.  (`MetaIrrelevantSolution`, `NotAnExpression`,
-/// `NotAValidLetBinding`, `ShouldBeEmpty` and `SortOfSplitVarError` are the
-/// ones with no `agda_tc::monad::base::TypeError` variant at all today.)
+/// `NotAValidLetBinding` and `ShouldBeEmpty` are the ones with no
+/// `agda_tc::monad::base::TypeError` variant at all today.
+/// `SortOfSplitVarError` left this list when `agda_tc::rules::lhs`'s
+/// `check_fibrant_split` gave it a raise site.)
 ///
 /// This paragraph used to give an exact count of the table and of the inert
 /// half.  It had drifted by four, which is what a hand-maintained count does,
@@ -1458,6 +1460,19 @@ const NAMES: &[&str] = &[
     // always fires, and `agda` accepts those files, so a `Succeed` case
     // reaching this raise site would be `agda` disagreeing with itself.
     "NeedOptionUniversePolymorphism",
+    // `Rules/Application.hs:1616`'s `univChecks`, called at all three of
+    // upstream's sites and ported in `agda_tc::rules::term::univ_checks`.
+    // Exactly one `test/Fail` golden names each -- `NeedOptionProp.err` and
+    // `NeedOptionTwoLevel.err` -- and those two files are the whole corpus for
+    // the raise site, because the only way to name `Prop` or `SSet` without
+    // the option that enables it is to write `open import Agda.Primitive`
+    // yourself; `importPrimitives` leaves both out of the implicit using-list
+    // otherwise, so every other spelling stops at `NotInScope`.  No
+    // `test/Succeed` case can reach either: with the option off the guard
+    // always fires, so a `Succeed` file reaching it would be `agda`
+    // disagreeing with itself.
+    "NeedOptionProp",
+    "NeedOptionTwoLevel",
     // `Rules/Term.hs:1596`, `checkExpr'`'s `A.Dot{}` arm.  The scope checker's
     // two `InvalidDottedExpression` sites already reach the tag through
     // `ScopeError`; this is the type checker's, and `Issue8119` is its golden.

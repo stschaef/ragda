@@ -1,0 +1,10 @@
+-- `case sortUniv sa of Just USSet{} -> return ()`: splitting on a type that is
+-- ALREADY strict is unrestricted.  A port that read the table backwards -- or
+-- that refused whenever either side was strict -- fails here.
+open import Agda.Primitive
+
+data SUnit : SSet where
+  su : SUnit
+
+f : SUnit -> SUnit
+f su = su

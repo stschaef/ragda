@@ -918,6 +918,11 @@ fn check_head_application(
 }
 
 /// The sort a universe name denotes, given its suffix and its arguments.
+///
+/// This is `inferUniv` (`Rules/Application.hs:1607`) minus the `coerce`, so
+/// it carries `inferUniv`'s own first line — `univChecks u` — and both of its
+/// callers here (`inferApplication`'s and `checkHeadApplication`'s universe
+/// arms) inherit it.
 fn univ_sort(
     tc: &mut Tc<'_>,
     size: UnivSize,
@@ -925,6 +930,16 @@ fn univ_sort(
     suffix: a::name::Suffix,
     args: &[&NamedArg<a::Expr>],
 ) -> TCM<SortId> {
+    // ```haskell
+    // inferUniv sz u e q s args = do
+    //   univChecks u
+    //   ...
+    // ```
+    //
+    // A universe in *term* position -- `X = Prop`, `f Prop`, `Prop ℓ` as an
+    // argument -- never reaches `isType_`, so this call is not a duplicate of
+    // the two in `rules::term::is_type`.
+    crate::rules::term::univ_checks(tc, u)?;
     let n = crate::rules::term::suffix_to_level(suffix)?;
     match size {
         UnivSize::ULarge => {

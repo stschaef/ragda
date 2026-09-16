@@ -1,0 +1,11 @@
+-- What the explicit import is actually FOR in real code: the level kit.
+-- `Level`, `lzero`, `lsuc` and `_⊔_` are postulates of `Agda.Primitive` and
+-- are in no implicit using-list, so nothing here is option-sensitive and both
+-- halves must be accepted.
+open import Agda.Primitive
+
+id : (a : Level) (A : Set a) -> A -> A
+id a A x = x
+
+both : (a b : Level) -> Set (lsuc (a ⊔ b))
+both a b = Set (a ⊔ b)

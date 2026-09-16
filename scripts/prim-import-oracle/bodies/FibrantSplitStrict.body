@@ -1,0 +1,14 @@
+-- `splitOnFibrantError`: eliminating a FIBRANT type into a STRICT target.
+-- `~/agda/test/Fail/Issue4951a` in four lines, and the wrong accept the
+-- `Agda.Primitive` refusal was masking -- though it never needed the import:
+-- `SSet` is in the implicit using-list as soon as `isTwoLevelEnabled`.
+open import Agda.Primitive
+
+data Unit : Set where
+  unit : Unit
+
+data SUnit : SSet where
+  su : SUnit
+
+f : Unit -> SUnit
+f unit = su

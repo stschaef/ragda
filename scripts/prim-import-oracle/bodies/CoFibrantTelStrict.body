@@ -1,0 +1,14 @@
+-- `checkIsCoFibrant`, the `loop tel` half: every domain of Δ₂ -- the telescope
+-- AFTER the split variable -- must be co-fibrant.  Here the target is fibrant
+-- and only the intervening binder is strict, so a port that checked the target
+-- and skipped the telescope accepts this file.
+open import Agda.Primitive
+
+data Unit : Set where
+  unit : Unit
+
+data SUnit : SSet where
+  su : SUnit
+
+f : Unit -> SUnit -> Unit
+f unit y = unit

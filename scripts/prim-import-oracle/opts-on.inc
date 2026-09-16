@@ -1,0 +1,1 @@
+{-# OPTIONS --prop --two-level #-}

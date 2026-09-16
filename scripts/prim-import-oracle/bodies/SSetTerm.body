@@ -1,0 +1,5 @@
+-- `SSet` in term position, the `inferUniv` route for the two-level guard.
+open import Agda.Primitive
+
+X : SSet₁
+X = SSet

@@ -754,6 +754,85 @@ pub enum TypeError {
     /// fixed sentence `~/agda/test/Fail/NeedOptionUniversePolymorphism.err`
     /// records.
     NeedOptionUniversePolymorphism,
+    /// `NeedOptionProp` (`Monad/Base.hs:6055`, `Errors/Names.hs:176`), the
+    /// same `NeedOption*` family.
+    ///
+    /// `univChecks` (`Rules/Application.hs:1616`):
+    ///
+    /// ```haskell
+    /// univChecks = \case
+    ///   UProp -> unlessM isPropEnabled $ typeError NeedOptionProp
+    ///   UType -> pure ()
+    ///   USSet -> unlessM isTwoLevelEnabled $ typeError NeedOptionTwoLevel
+    /// ```
+    ///
+    /// One function, three call sites, all of them the *first* thing done
+    /// with a universe name once it has been recognised as one:
+    /// `isType_`'s `A.Def'` arm (`Rules/Term.hs:150`), `isType_`'s `A.App`
+    /// arm (`Rules/Term.hs:161`, ahead of the
+    /// [`TypeError::NeedOptionUniversePolymorphism`] guard that already
+    /// lives there) and `inferUniv` (`Rules/Application.hs:1608`).  Ported at
+    /// `rules::term::univ_checks`, called from all three.
+    ///
+    /// # Why this is not unreachable the way its two siblings are
+    ///
+    /// [`TypeError::NeedOptionIrrelevance`] and
+    /// [`TypeError::NeedOptionUniversePolymorphism`] guard options that are
+    /// *on* by default, so they can only fire when a file opts out.  `--prop`
+    /// is **off** by default, and the guard is still not reachable on an
+    /// ordinary file — for a reason that lives in the scope checker rather
+    /// than here.  `importPrimitives` (`ConcreteToAbstract.hs:1594`) builds
+    /// the implicit `open import Agda.Primitive using (…)` with `Prop` in the
+    /// using-list **only when `isPropEnabled`**, so without `--prop` the name
+    /// `Prop` is not in scope at all and a use of it is `NotInScope`.
+    ///
+    /// The gap the two of them close together is the file that writes
+    /// `open import Agda.Primitive` itself: that brings `Prop` into scope
+    /// whatever the options say, and then the *use* of it is what has to be
+    /// refused.  `~/agda/test/Fail/NeedOptionProp` is exactly those four
+    /// lines.  So this constructor is the price of admission for accepting an
+    /// explicit `Agda.Primitive` import at all — see the `D::Import` arm of
+    /// `agda_cli::pipeline`'s `certifiable_decl`, which refused every such
+    /// import until this existed.
+    ///
+    /// No payload: upstream's constructor has none, and the message is the
+    /// fixed sentence `~/agda/test/Fail/NeedOptionProp.err` records.
+    NeedOptionProp,
+    /// `NeedOptionTwoLevel` (`Monad/Base.hs:6059`, `Errors/Names.hs:179`),
+    /// `univChecks`' `USSet` arm.  See [`TypeError::NeedOptionProp`] for the
+    /// transcription and for why both are reachable only through an explicit
+    /// `Agda.Primitive` import; `~/agda/test/Fail/NeedOptionTwoLevel` is this
+    /// one's golden and is the same four lines with `SSet` for `Prop`.
+    ///
+    /// The guard is `isTwoLevelEnabled`, not `optTwoLevel`:
+    /// `--cubical` implies it (`Monad/Options.hs`, ported at
+    /// [`crate::monad::options::PragmaOptions::two_level_enabled`]), which is
+    /// why a cubical file may write `SSet` without passing `--two-level`.
+    ///
+    /// No payload, for the same reason.
+    NeedOptionTwoLevel,
+    /// `SortOfSplitVarError` (`Errors/Names.hs`), raised by
+    /// `checkSortOfSplitVar` (`Rules/LHS.hs:2085`).
+    ///
+    /// Upstream's constructor is `SortOfSplitVarError (Maybe Blocker) Doc` —
+    /// a blocker and a rendered sentence.  Neither is carried here:
+    ///
+    /// * The `Blocker` exists because upstream raises this through
+    ///   `softTypeError`, which can *postpone* the clause when the sort is
+    ///   blocked on a meta.  `rules::lhs` has no postponement channel, and the
+    ///   port refuses a sort it cannot classify with `NotImplemented` instead
+    ///   (see `rules::lhs::check_fibrant_split`), so the blocked case never
+    ///   reaches this constructor.
+    /// * The `Doc` is the prose, and this port's error renderer prints the
+    ///   tag, not upstream's sentence; the goldens `score.sh` compares are
+    ///   matched on `error: [SortOfSplitVarError]`.
+    ///
+    /// Only the **fibrant** half of `checkSortOfSplitVar` raises it here.  The
+    /// `Prop` half (`checkPropSplit`, whose error is `SplitInProp`) is still a
+    /// blanket `NotImplemented` refusal in both `rules::lhs::split_con` and
+    /// `coverage::split`; see the comments there for why widening it is the
+    /// one direction those files do not take on a guess.
+    SortOfSplitVarError,
 
     /* ---------------------------------------------------------------- */
     /* Rules/LHS.hs: projection (copattern) patterns                     */
