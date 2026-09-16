@@ -529,14 +529,21 @@ pub struct CommandState {
     ///
     /// Upstream has no such field, because there `theInteractionPoints` is
     /// filled from `getInteractionPoints` and is complete by construction.
-    /// This port does not register interaction points during type checking at
-    /// all (`setInteractionPoint` is unported), so an empty
+    /// This crate does not have a type checker to ask, so an empty
     /// `interaction_points` means one of two opposite things: "this file
     /// provably has no holes" or "nothing looked".  Only the first licenses
     /// [`crate::interaction::interaction_top::Session`] to answer a goal
     /// command with `NoSuchInteractionPoint`, and only
     /// `LoadResult::Checked` — whose contract makes the loader prove it —
     /// sets this.
+    ///
+    /// The interaction points themselves *are* registered now
+    /// (`ScopeM::register_interaction_point` allocates,
+    /// `agda_tc::meta_vars::register_interaction_points` replays), which is
+    /// why a file with a hole never certifies.  The field stays because the
+    /// route from that store to this list does not exist: the loader hands
+    /// back a verdict and no state, on purpose, so "complete" still has to be
+    /// asserted by whoever fills the list rather than read off it.
     ///
     /// Keep the invariant when interaction points do land: set this wherever
     /// the list is filled from a complete source, and nowhere else.

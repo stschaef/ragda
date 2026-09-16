@@ -29,14 +29,23 @@
 //! The one command that *does* reach outside is `Cmd_load`, and it does so
 //! through [`interaction_top::FileLoader`], a trait the caller implements —
 //! `agda-cli`'s `interaction::PipelineLoader` runs the real front end behind
-//! it.  Its result type, [`interaction_top::LoadResult`], has two arms,
-//! "rejected" and "cannot decide", and **no success arm**, for the same
-//! reason `agda-cli`'s `typecheck.rs` has none: with termination and coverage
-//! checking still missing, "the elaborator raised nothing" is not "the file
-//! is correct".  So a load can never produce
-//! `(agda2-status-action "Checked")` or an empty goal list, which would be
-//! the protocol telling a user their file has no holes and no errors when
-//! nothing looked.
+//! it.  Its result type, [`interaction_top::LoadResult`], has three arms:
+//! "rejected", "cannot decide", and a success the **loader** must evidence.
+//!
+//! The success arm exists because `agda-cli`'s `typecheck.rs` grew one: a
+//! `Verdict::Checked` carries an `audit::Certificate` that cannot be
+//! constructed without every post-pass `errorWarnings` covers having run and
+//! objected to nothing.  So `(agda2-status-action "Checked")` here and
+//! `ragda File.agda` exiting 0 are deliberately the same statement, with the
+//! same evidence and no second door.
+//!
+//! The *other* claim a clean load makes — `(agda2-goals-action '())`, "this
+//! file has no holes" — is a different claim with different evidence, and
+//! nothing in this crate may infer it from the first.  It is discharged by
+//! the loader, which refuses to build the success arm for a file whose text
+//! contains a `?` or a `{!`.  A protocol telling a user their file has no
+//! holes because nothing looked is the worst answer this layer can give, and
+//! that is what the split is for.
 //!
 //! `crates/agda-driver/tests/interaction_golden.rs` checks that property
 //! against the whole of upstream's `test/interaction` corpus, and checks the
