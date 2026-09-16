@@ -2531,15 +2531,17 @@ fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<
 ///
 /// # What this refuses, and why each refusal is a refusal
 ///
-/// * `A.RecordModuleInstance` (`module M = R {{...}}`) — it needs the
+/// * ~~`A.RecordModuleInstance` (`module M = R {{...}}`) — it needs the
 ///   `instFinal` rewrite of the record's telescope *and* instance search to
-///   find the record value, and instance search is not ported.  Guessing the
-///   instance argument would be a wrong accept.  This arm is reachable from
-///   source: `concrete_to_abstract::check_module_macro_` used to collapse the
-///   concrete form into a `SectionApp` with no arguments, which left the
-///   refusal here unreachable and an unsaturated application running in its
-///   place; it now builds `A.RecordModuleInstance m1` as
-///   `checkModuleApplication` does (`ConcreteToAbstract.hs:260`).
+///   find the record value, and instance search is not ported.~~  Both halves
+///   of that are now false: instance search *is* ported
+///   ([`crate::instance_arguments`]), and upstream's rule does not call it in
+///   any case — see [`check_record_module_instance`], which is where this arm
+///   now goes.  It is reachable from source because
+///   `concrete_to_abstract::check_module_macro_` builds
+///   `A.RecordModuleInstance m1` as `checkModuleApplication` does
+///   (`ConcreteToAbstract.hs:260`) rather than collapsing the concrete form
+///   into an unsaturated `SectionApp`.
 /// * ~~A **record module** whose section this port stores short.~~  It stores
 ///   it at upstream's length now (`rules::record::record_module_telescope`),
 ///   so a record module applies like any other; [`refuse_short_record_section`]
@@ -2582,19 +2584,15 @@ fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<
 /// is upstream's *desugaring*, not a guard.
 fn check_section_application(
     tc: &mut Tc<'_>,
-    _erased: &Erased,
+    erased: &Erased,
     m1: &a::name::ModuleName,
     app: &a::ModuleApplication,
     copy_info: &a::ScopeCopyInfo,
 ) -> TCM<()> {
     let sa = match app {
         a::ModuleApplication::SectionApp(sa) => sa,
-        a::ModuleApplication::RecordModuleInstance(_) => {
-            return Err(TCErr::NotImplemented(
-                "module application at a record's instance module \
-                 (Rules/Decl.hs checkSectionApplication' A.RecordModuleInstance, \
-                 needs TypeChecking/InstanceArguments.hs)",
-            ))
+        a::ModuleApplication::RecordModuleInstance(x) => {
+            return check_record_module_instance(tc, erased, m1, x, copy_info);
         }
     };
     let m2 = tc.st.side.intern_module(sa.module.clone());
@@ -2729,6 +2727,191 @@ fn check_section_application(
             )
         })
     })
+}
+
+/// `checkSectionApplication'` at `A.RecordModuleInstance`: `module M = R {{…}}`,
+/// and the `open R {{…}}` the parser desugars into one.
+///
+/// ```haskell
+/// checkSectionApplication' _ Erased{} _ A.RecordModuleInstance{} _ = __IMPOSSIBLE__
+/// checkSectionApplication' i NotErased{} m1 (A.RecordModuleInstance x) copyInfo = do
+///   tel' <- lookupSection x
+///   vs   <- moduleParamsToApply x
+///   let tel  = tel' `apply` vs
+///       args = teleArgs tel
+///       telInst = instFinal tel
+///   when (tel == EmptyTel) $ typeError $ ModuleArityMismatch x EmptyTel (Right vs)
+///   addContext telInst $ do
+///     vs <- moduleParamsToApply x
+///     addSection m1
+///     applySection m1 telInst x (vs ++! args) copyInfo
+/// ```
+///
+/// # This is not instance search, and that is the whole point
+///
+/// The refusal this replaces said "needs `TypeChecking/InstanceArguments.hs`".
+/// That was true when it was written and is not true of *this* rule: upstream
+/// runs no instance search here at all.  What it does is entirely a telescope
+/// manipulation — take the record module's section, turn its **last** entry
+/// (the record value `r : R Γ`, which `rules::record::record_module_telescope`
+/// puts there) from hidden into an *instance* binder, make the new module's
+/// section that telescope, and copy every definition applied to the telescope's
+/// own variables.  The search happens later and elsewhere: `M.f` is then a
+/// definition with an instance parameter, so each *use* of it creates an
+/// instance metavariable that [`crate::instance_arguments::find_instance`]
+/// solves against whatever `instance` is in scope.  That machinery *is* ported
+/// (`crates/agda-tc/src/instance_arguments.rs`), which is what makes this arm
+/// implementable now.
+///
+/// # `instFinal` renames the last parameter, and the rename is load-bearing
+///
+/// Upstream (#3463) also writes `Just (WithOrigin Inserted (unranged "r"))`
+/// into the domain's `domName`, so the instance argument can be supplied *by
+/// name*: `f {{r = x}}`.  Dropping the rename would be an over-rejection
+/// rather than a wrong accept — a named argument that upstream accepts would
+/// stop resolving — but it is still a dropped directive of exactly the kind
+/// this file has twice been wrong about, so it is carried.
+///
+/// # What is still refused
+///
+/// [`refuse_short_record_section`] runs here as it does on the `SectionApp`
+/// path: the whole rule reads `lookupSection x` as if it were
+/// `Γ ++ recPars ++ (r : R …)`, and applying a *short* section would make the
+/// last entry something other than the record value and quietly turn the wrong
+/// binder into the instance one.
+fn check_record_module_instance(
+    tc: &mut Tc<'_>,
+    erased: &Erased,
+    m1: &a::name::ModuleName,
+    x: &a::name::ModuleName,
+    copy_info: &a::ScopeCopyInfo,
+) -> TCM<()> {
+    // `checkSectionApplication' _ Erased{} _ A.RecordModuleInstance{} _ =
+    // __IMPOSSIBLE__`: the concrete syntax has no way to write `@0 module M =
+    // R {{…}}`, so an `Erased` here is this port's bug, not the program's.
+    if erased.is_erased() {
+        return crate::monad::base::impossible();
+    }
+    let x_id = tc.st.side.intern_module(x.clone());
+
+    // `tel = lookupSection x `apply` moduleParamsToApply x`.
+    let tel0 = tc.st.lookup_section(x_id);
+    let vs = module_params_to_apply(tc, x_id)?;
+    let mut vterms = Vec::with_capacity(vs.len());
+    for e in &vs {
+        let Some(v) = e.is_apply() else {
+            return crate::monad::base::impossible();
+        };
+        vterms.push(v);
+    }
+    if vterms.len() > tel0.len() {
+        return crate::monad::base::impossible();
+    }
+    let tel =
+        crate::telescope::tele_apply_tele(&mut tc.st.terms, Tier::Scratch, &tel0, &vterms);
+
+    // `when (tel == EmptyTel) $ typeError $ ModuleArityMismatch x EmptyTel
+    // (Right vs)` — `module M = R {{…}}` where `R` is not a record module at
+    // all, or one with no parameters.  Golden:
+    // `InstanceArgumentsModNotParameterised`.
+    if tel.is_empty() {
+        return type_error(tc, TypeError::ModuleArityMismatch(x_id));
+    }
+    // [`refuse_short_record_section`] runs *after* the emptiness test, not
+    // before it, and the ordering was measured rather than guessed.  A
+    // saturated copy of a record module — `module C = B b; open C {{…}}`,
+    // which is `test/Fail/InstanceArgumentsModNotParameterised` — has an empty
+    // section and a record's fields inside it, so the assertion sees
+    // `have = 0 < want = 1` and fires.  Upstream's answer there is
+    // `[ModuleArityMismatch]`, and it is the golden; putting the assertion
+    // first replaced a correct rejection with an exit 86 that no scorecard can
+    // tell from a real gap.  On a *non*-empty section the assertion still has
+    // something to say, which is where the copy it guards is actually built.
+    refuse_short_record_section(tc, x)?;
+
+    // `args = teleArgs tel`: read *outside* the `addContext` below in upstream
+    // too.  These are de Bruijn indices `|tel|-1 … 0`, which name exactly the
+    // binders `addContext telInst` is about to push, so they are correct
+    // inside it and meaningless outside — which is why nothing raises them.
+    let args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &tel);
+    let tel_inst = inst_final(tc, &tel)?;
+
+    tc.add_context_tele(&tel_inst, |tc| {
+        // `vs <- moduleParamsToApply x` a second time: the context is one
+        // telescope longer than it was above, so the earlier `vs` has the
+        // wrong indices.  Reusing it is the dangling-index wrong accept
+        // `check_section` warns about.
+        let vs = module_params_to_apply(tc, x_id)?;
+        let mut full: crate::monad::signature::Args = Vec::with_capacity(vs.len() + args.len());
+        for e in vs.iter().chain(args.iter()) {
+            let Elim::Apply(i, v) = *e else {
+                return crate::monad::base::impossible();
+            };
+            full.push((i, v));
+        }
+        let m1_id = tc.st.side.intern_module(m1.clone());
+        add_section(tc, m1_id)?;
+        // `applySection m1 telInst x (vs ++! args) copyInfo`.  `ptel` is
+        // `telInst`, which the `is_empty` check above has already ruled out as
+        // empty, so `addDisplayForms` would not run upstream either.
+        crate::monad::signature::apply_section(tc, m1, false, x, &full, copy_info)
+    })
+}
+
+/// `instFinal`: turn a telescope's **last** entry into an instance binder named
+/// `r`.
+///
+/// ```haskell
+/// instFinal (ExtendTel dom (Abs n EmptyTel)) = ExtendTel do' (Abs n EmptyTel)
+///   where do' = makeInstance (dom & dName .~ Just (WithOrigin Inserted $ unranged "r"))
+/// instFinal (ExtendTel arg (Abs n tel)) = ExtendTel arg (Abs n (instFinal tel))
+/// instFinal EmptyTel = __IMPOSSIBLE__
+/// ```
+///
+/// Upstream's recursion walks to the end of a cons list; here the telescope is
+/// a `Vec`, so it is one index.
+fn inst_final(
+    tc: &mut Tc<'_>,
+    tel: &crate::syntax_internal::Telescope,
+) -> TCM<crate::syntax_internal::Telescope> {
+    use agda_syntax::common::{Hiding, Overlappable};
+    let mut out = tel.clone();
+    let Some(last) = out.entries.last_mut() else {
+        // `instFinal EmptyTel = __IMPOSSIBLE__`; the caller has checked.
+        return crate::monad::base::impossible();
+    };
+    let old = last.dom;
+    let dom = *tc.st.terms.dom(old);
+    // `makeInstance = setHiding (Instance NoOverlap)`.
+    let mut info = tc.st.terms.arg_info(dom.info).clone();
+    info.hiding = Hiding::Instance(Overlappable::NoOverlap);
+    let info = tc.st.terms.intern_arg_info(info);
+    // `dName .~ Just (WithOrigin Inserted $ unranged "r")`.
+    let name = tc.st.terms.intern_named_name(Some(common::WithOrigin::new(
+        common::Origin::Inserted,
+        common::Ranged::new(agda_syntax::position::Range::None, agda_utils::intern("r")),
+    )));
+    let new = tc.st.terms.alloc_dom(
+        Tier::Scratch,
+        crate::syntax_internal::Dom {
+            info,
+            name,
+            ..dom
+        },
+    );
+    // `Dom`'s `@rewrite` annotation lives in a side table keyed by `DomId`
+    // (`Terms::dom_rew`), so rebuilding the `Dom` would drop it.  Upstream
+    // changes only the hiding and the name, so it is carried across verbatim
+    // — no substitution has happened, so the equation's terms are still
+    // correct and the directed rule is still valid.
+    if let Some(rew) = tc.st.terms.dom_rew(old) {
+        let rew = rew.clone();
+        tc.st.terms.set_dom_rew(new, rew);
+    }
+    if let Some(e) = out.entries.last_mut() {
+        e.dom = new;
+    }
+    Ok(out)
 }
 
 /* -------------------------------------------------------------------------- */

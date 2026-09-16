@@ -3223,36 +3223,28 @@ fn certifiable_decl_(
         // cycle in the call graph rather than the ones the size-change
         // analysis would have refused.
         //
-        // # `RecordModuleInstance` stays refused, and it is now belt *and*
-        // braces
+        // # `RecordModuleInstance` is no longer refused
         //
-        // `module M = R {{…}}` needs instance search to find the record value.
-        // This row used to be the *only* thing refusing it: the discharge
-        // condition it named — "`check_module_macro_` keeping the
-        // `RecordModuleInstance` shape through to `rules::decl`" — has since
-        // been met.  `concrete_to_abstract::check_module_macro_` no longer
-        // collapses the concrete form into a `SectionApp` with an empty
-        // telescope and no arguments; it builds
-        // `A.RecordModuleInstance m1`, as `checkModuleApplication`'s second
-        // equation does (`ConcreteToAbstract.hs:260`), so upstream's own
-        // refusal in `check_section_application` is reachable from source and
-        // fires ("module application at a record's instance module …",
-        // exit 86).
+        // This row used to refuse `module M = R {{…}}` (and the `open R {{…}}`
+        // the parser desugars into one) on the grounds that it "needs instance
+        // search to find the record value".  Both halves of that reason are
+        // now false.  Upstream's `checkSectionApplication'` equation for
+        // `A.RecordModuleInstance` (`Rules/Decl.hs:1119`) calls no instance
+        // machinery at all: it turns the record module's *last* section entry
+        // into an instance binder and copies the definitions over that
+        // telescope, leaving each later **use** of a copied name to create an
+        // ordinary instance metavariable — which
+        // `agda_tc::instance_arguments::find_instance`, a module that did not
+        // exist when this row was written, then solves.
         //
-        // The row is kept anyway, and deliberately.  It is the *earlier* of
-        // the two refusals and it does not depend on the type checker being
-        // reached at all; deleting a guard because a second one now covers it
-        // is how a restriction quietly becomes vacuous.  If it ever has to go,
-        // the thing to check first is that `check_section_application`'s arm
-        // still refuses rather than approximating the instance argument.
-        D::ModuleMacro(_, mm) => match &mm.application {
-            agda_syntax::concrete::ModuleApplication::SectionApp(..) => Ok(()),
-            agda_syntax::concrete::ModuleApplication::RecordModuleInstance(..) => no(
-                "a record module instance `module M = R {{..}}` (needs instance search \
-                 to find the record value; rules::decl's A.RecordModuleInstance arm \
-                 refuses it too, and this row is the earlier of the two)",
-            ),
-        },
+        // `agda_tc::rules::decl::check_record_module_instance` is that
+        // equation, transcribed, and it is the only thing standing here now.
+        // It is not a loosening in the dangerous direction: it either does
+        // upstream's work, raises `[ModuleArityMismatch]` where upstream does,
+        // or stops at `refuse_short_record_section` — which is the guard that
+        // the last section entry really is the record value, i.e. that the
+        // binder being made an instance is the right one.
+        D::ModuleMacro(..) => Ok(()),
         // A pragma.  `{-# BUILTIN #-}` is checked; nothing else is.
         //
         // This used to refuse every pragma, and for `{-# BUILTIN #-}` that is
