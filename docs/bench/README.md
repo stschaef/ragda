@@ -104,3 +104,58 @@ The 404 cases ragda passes are the *simple* end of the corpus — exactly two
 have enough work to exceed `agda`'s startup floor. **A throughput comparison
 cannot be made from cases this port already passes**, and will not become
 meaningful until it passes substantially harder ones.
+
+---
+
+# MEASUREMENT HAZARD: `agda`'s cost depends on the working directory
+
+Found while trying to build a scaling experiment. The **same** `agda`
+invocation, on the **same** file, with the same flags and the same `-i` path,
+differs by **13× in time and 20× in memory** depending only on `cwd`:
+
+```
+$ cd /home/steven/ragda
+$ agda --ignore-interfaces --no-default-libraries \
+       -i $AGDA/test/Succeed $AGDA/test/Succeed/Issue2159.agda
+  0.39 s   123 MB      (3 runs, consistent)
+
+$ cd /tmp && <the same command>
+  4.91 s  1762 MB
+```
+
+No `_build` is written in either case, `AGDA_DIR` is unset, and a second run
+in the slow configuration is still slow (so it is not cold-vs-warm). Copying
+the file to a fresh directory reproduces the slow mode; adding
+`test/Succeed` to the include path does not rescue it. **I did not identify
+what `cwd` is a proxy for.**
+
+## What this invalidates, and what survives
+
+**Invalidated:** any claim about `agda`'s *absolute* resource use from this
+harness, and therefore the ragda-vs-`agda` multiples in the table above. The
+numbers there were taken with `agda` in its fast, low-memory mode; it has
+another mode 13×/20× worse and the harness does not control which.
+
+**Survives:** the ragda-vs-`mikan` comparison, which is the one that goes
+against this port. All three binaries were run from the same `cwd`, in the
+same configuration, in the same `hyperfine` invocation:
+
+| case | ragda | `mikan` |
+|---|---|---|
+| `Issue2159` | 344.0 ms | **105.3 ms** |
+| `Issue2147` | 189.4 ms | **69.5 ms** |
+
+`mikan` being 2.7–3.3× faster than ragda on real work is **not** affected by
+this hazard.
+
+## Rule for future benchmarking here
+
+Pin the working directory, and **report it**. A benchmark of this port against
+`agda` that does not state `cwd` is not reproducible. Prefer `hyperfine` with
+all three commands in one invocation, which at least guarantees they share
+whatever the hidden variable is.
+
+Related trap already known: `Issue2159.flags` is `+RTS -M10M -A1M -RTS`, a
+10 MB heap cap — the test exists to prove `agda` checks it *within* 10 MB.
+`scripts/score.sh` applies `.flags`; this bench harness does **not**. So these
+runs are not the configuration the scorecard uses either.
