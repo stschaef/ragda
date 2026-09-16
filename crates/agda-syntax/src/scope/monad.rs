@@ -189,6 +189,12 @@ pub enum ScopeError {
     IllegalHidingInPostfixProjection(Range, Box<crate::concrete::Expr>),
     /// `NotAValidLetExpression`.
     NotAValidLetExpression(Range, NotAValidLetExpression),
+    /// `NotAValidLetBinding (Maybe NotAValidLetBinding)`.
+    ///
+    /// The reason is optional upstream too — `notAValidLetBinding Nothing` is
+    /// what the `lambda` helper of `scopeCheckLetDef` raises for a left-hand
+    /// side argument that is not a pattern a `let` may bind.
+    NotAValidLetBinding(Range, Option<NotAValidLetBinding>),
 
     /// `AsPatternInPatternSynonym`.
     AsPatternInPatternSynonym(Range),
@@ -232,6 +238,17 @@ pub enum ScopeError {
     /// taught this program".  It is never produced for input Agda itself
     /// rejects.
     Unsupported(Range, &'static str),
+
+    /// `DoNotationError`: a `do` block that cannot be desugared.
+    ///
+    /// Upstream raises this from `Agda.Syntax.DoNotation` for exactly two
+    /// situations, and the message is the payload rather than an enum because
+    /// upstream's `DoNotationError` carries a `String` too: the block's last
+    /// statement is neither an expression nor an absurd match, or one of
+    /// `_>>=_` / `_>>_` is not in scope.  Both are errors Agda itself raises,
+    /// so this is *not* an [`ScopeError::Unsupported`] and must not be
+    /// counted as one.
+    DoNotationError(Range, String),
 }
 
 /// `fsep` of a non-empty list: the items separated by single spaces.
@@ -288,6 +305,55 @@ pub enum NotAValidLetExpression {
     MissingBody,
 }
 
+/// `Agda.Interaction.Options.Errors.NotAValidLetBinding`: the reasons a
+/// declaration cannot be a `let` binding.
+///
+/// Upstream's enum has two further constructors, `EllipsisNotAllowed` and
+/// `WithPatternsNotAllowed`, commented out with the note "These cannot be
+/// triggered".  They are left out here for the same reason: the `parseLHS`
+/// of a `let` clause cannot return an `LHSEllipsis` or an `LHSWith`, because
+/// a `let` clause is parsed with no `with`-expressions and no `...`.  That is
+/// checked at the call site, which matches `C.LHS` with both lists empty
+/// before it parses anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAValidLetBinding {
+    /// `MissingRHS`: `let f x` with an absurd right-hand side.
+    MissingRHS,
+    /// `NotAValidLetPattern`: `let (f x) = e`, say — a pattern that is not
+    /// one a `let` may match on.
+    NotAValidLetPattern,
+    /// `WhereClausesNotAllowed`.
+    WhereClausesNotAllowed,
+    /// `CopatternsNotAllowed`: `let f .fst = e`.
+    CopatternsNotAllowed,
+}
+
+impl NotAValidLetBinding {
+    /// `"NotAValidLetBinding." ++ notAValidLetBindingString`.
+    fn error_name(self) -> &'static str {
+        match self {
+            NotAValidLetBinding::MissingRHS => "NotAValidLetBinding.MissingRHS",
+            NotAValidLetBinding::NotAValidLetPattern => "NotAValidLetBinding.NotAValidLetPattern",
+            NotAValidLetBinding::WhereClausesNotAllowed => {
+                "NotAValidLetBinding.WhereClausesNotAllowed"
+            }
+            NotAValidLetBinding::CopatternsNotAllowed => "NotAValidLetBinding.CopatternsNotAllowed",
+        }
+    }
+
+    /// `verbalizeNotAValidLetBinding`.
+    fn verbalize(self) -> &'static str {
+        match self {
+            NotAValidLetBinding::MissingRHS => "Missing right hand side in let binding",
+            NotAValidLetBinding::NotAValidLetPattern => "Not a valid let pattern",
+            NotAValidLetBinding::WhereClausesNotAllowed => {
+                "`where` clauses not allowed in let bindings"
+            }
+            NotAValidLetBinding::CopatternsNotAllowed => "Copatterns not allowed in let bindings",
+        }
+    }
+}
+
 impl NotAValidLetExpression {
     /// `"NotAValidLetExpression." ++ notAValidLetExpressionString`.
     fn error_name(self) -> &'static str {
@@ -338,6 +404,7 @@ impl ScopeError {
             | ScopeError::InvalidDottedExpression(r)
             | ScopeError::IllegalHidingInPostfixProjection(r, _)
             | ScopeError::NotAValidLetExpression(r, _)
+            | ScopeError::NotAValidLetBinding(r, _)
             | ScopeError::AsPatternInPatternSynonym(r)
             | ScopeError::DotPatternInPatternSynonym(r)
             | ScopeError::PrivateRecordField(r)
@@ -346,6 +413,7 @@ impl ScopeError {
             | ScopeError::NamedWhereModuleUnderWith(r)
             | ScopeError::GeneralizeNotSupportedHere(r, _)
             | ScopeError::GeneralizedVarInLetOpenedModule(r, _)
+            | ScopeError::DoNotationError(r, _)
             | ScopeError::Unsupported(r, _) => r.clone(),
             // `setCurrentRange bad`: upstream reports the whole run of
             // offending names, so the range is their union.
@@ -393,6 +461,10 @@ impl ScopeError {
             ScopeError::InvalidDottedExpression(_) => "InvalidDottedExpression",
             ScopeError::IllegalHidingInPostfixProjection(..) => "IllegalHidingInPostfixProjection",
             ScopeError::NotAValidLetExpression(_, w) => w.error_name(),
+            ScopeError::NotAValidLetBinding(_, w) => match w {
+                Some(w) => w.error_name(),
+                None => "NotAValidLetBinding",
+            },
             ScopeError::AsPatternInPatternSynonym(_) => "AsPatternInPatternSynonym",
             ScopeError::DotPatternInPatternSynonym(_) => "DotPatternInPatternSynonym",
             ScopeError::UnusedVariableInPatternSynonym(_) => "UnusedVariableInPatternSynonym",
@@ -416,6 +488,7 @@ impl ScopeError {
             ScopeError::NamedWhereModuleUnderWith(_) => "NamedWhereModuleUnderWith",
             ScopeError::GeneralizeNotSupportedHere(..) => "GeneralizeNotSupportedHere",
             ScopeError::GeneralizedVarInLetOpenedModule(..) => "GeneralizedVarInLetOpenedModule",
+            ScopeError::DoNotationError(..) => "DoNotationError",
             ScopeError::Unsupported(..) => "Unsupported",
         }
     }
@@ -481,6 +554,10 @@ impl std::fmt::Display for ScopeError {
                 write!(f, "Illegal hiding in postfix projection {e}")
             }
             ScopeError::NotAValidLetExpression(_, w) => f.write_str(w.verbalize()),
+            ScopeError::NotAValidLetBinding(_, w) => f.write_str(match w {
+                Some(w) => w.verbalize(),
+                None => "Not a valid let binding",
+            }),
             ScopeError::AsPatternInPatternSynonym(_) => {
                 f.write_str("@-patterns are not allowed in pattern synonyms")
             }
@@ -531,6 +608,7 @@ impl std::fmt::Display for ScopeError {
                 "Cannot use generalized variable from let-opened module: {}",
                 x.name
             ),
+            ScopeError::DoNotationError(_, msg) => f.write_str(msg),
             ScopeError::Unsupported(_, what) => write!(f, "unsupported by this port: {what}"),
         }
     }
