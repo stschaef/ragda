@@ -249,6 +249,12 @@ NOGOALS="(agda2-goals-action '())"
 # comparison that means anything for a printer: the goldens in
 # `test/interaction` are compared whole, so a goal type that is wrong by one
 # implicit argument scores exactly zero while looking like progress.
+#
+# `head -1` takes the *first* goal listing, applied identically to both
+# transcripts.  Every case in this suite drives a single `Cmd_load`, so there
+# is exactly one; a suite that later drives goal commands as well would be
+# comparing "the listing the load produced" on both sides, which is still a
+# symmetric rule, but the choice is here rather than implied.
 goal_payload() {  # $1 = transcript
   sed -n -E 's/.*\(agda2-info-action "\*All Goals[^"]*\*" "([^"]*)".*/\1/p' <<<"$1" | head -1
 }
@@ -318,7 +324,6 @@ selftest() {
   local WRONG='(agda2-info-action "*All Goals*" "?0 : F {A} a" nil)'
   local DEBRUIJN='(agda2-info-action "*All Goals*" "?0 : P @0" nil)'
   local SILENT='(agda2-status-action "")'
-  local want label
   expect() {  # $1 = label, $2 = wanted verdict prefix
     if [[ $verdict == "$2"* ]]; then ok=$((ok+1))
     else bad=$((bad+1)); printf 'SELFTEST FAIL  %-44s got %s, wanted %s\n' "$1" "$verdict" "$2"; fi
