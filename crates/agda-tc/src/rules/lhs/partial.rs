@@ -37,19 +37,26 @@
 //! clause at a time.
 //!
 //! What this module owes that caller is the position of the `IsOne` argument,
-//! which is what [`super::LHSState::psplit`] carries out. If that number never
+//! which is what [`super::LHSState::psplit`] carries out.  If that number never
 //! arrived, `check_fun_def_s` would treat a system as an ordinary function and
 //! run ordinary coverage on it — which would *pass*, because every clause's
 //! patterns are variables and fall-through constructors, and would never ask
-//! whether the clauses agree. That is the wrong accept this field exists to
-//! prevent, so it is a field with a reader by construction, and
-//! `system_ok_without_agreement_check` in `def.rs`'s tests pins it.
+//! whether the clauses agree.  That is the wrong accept the field exists to
+//! prevent.
+//!
+//! It is pinned by measurement rather than by a unit test:
+//! `scripts/partial-lhs-oracle.sh`'s `RejOverlapClauses` and
+//! `RejOverlapDefEq` reject at 42, and with
+//! [`crate::rules::def::system::check_system_coverage`]'s two comparisons
+//! stubbed out they stop rejecting and run to completion.  A unit test would
+//! need a whole signature with the cubical builtins bound, which is what the
+//! oracle is for.
 
 use agda_syntax::abstract_syntax as a;
 use agda_syntax::builtin::BuiltinId;
 
 use crate::conversion::cubical::{interval_unview, interval_view, IntervalView};
-use crate::monad::base::{Tc, TCErr, TCM};
+use crate::monad::base::{Tc, TCErr, TypeError, TCM};
 use crate::primitive::cubical::base::{prim_interval_type, prim_ione};
 use crate::substitute::{apply_subst_dom, cons_s, id_s, lift_s};
 use crate::syntax_internal::{
@@ -85,11 +92,7 @@ pub(super) fn split_partial(
     // *ordinary* function argument would be silently accepted and then
     // substituted into, which is a wrong accept, not a missing feature.
     if !tc.st.terms.dom(dom).is_finite {
-        return crate::rules::generic_error(
-            tc,
-            "SplitOnPartial: Not a partial type, so a face constraint pattern \
-             cannot be used here",
-        );
+        return crate::rules::type_error(tc, TypeError::SplitOnPartial);
     }
 
     let n1 = delta1.len() as u32;
@@ -131,12 +134,7 @@ pub(super) fn split_partial(
             let f = match interval_view(tc, u) {
                 IntervalView::IZero => unview(tc, IntervalView::INeg(t))?,
                 IntervalView::IOne => t,
-                _ => {
-                    return crate::rules::generic_error(
-                        tc,
-                        "ExpectedIntervalLiteral: Expected an interval literal: i0 or i1",
-                    )
-                }
+                _ => return crate::rules::type_error(tc, TypeError::ExpectedIntervalLiteral),
             };
             phi = unview(tc, IntervalView::IMin(phi, f))?;
         }
@@ -165,22 +163,11 @@ pub(super) fn split_partial(
         ));
     }
     let face = match faces.len() {
-        0 => {
-            return crate::rules::generic_error(
-                tc,
-                "FaceConstraintUnsatisfiable: The face constraint is unsatisfiable",
-            )
-        }
+        0 => return crate::rules::type_error(tc, TypeError::FaceConstraintUnsatisfiable),
         1 => faces.into_iter().next().expect("length 1").0,
         // `g i j (i ∨ j = i1)`: several substitutions correspond to φ, so
         // there is no single refinement to make.
-        _ => {
-            return crate::rules::generic_error(
-                tc,
-                "FaceConstraintDisjunction: Cannot have a disjunction in a face \
-                 constraint",
-            )
-        }
+        _ => return crate::rules::type_error(tc, TypeError::FaceConstraintDisjunction),
     };
 
     // Every constrained variable must live in Δ₁.  An index at or past `n1`

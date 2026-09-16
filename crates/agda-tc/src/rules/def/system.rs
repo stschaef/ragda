@@ -40,7 +40,7 @@
 use std::collections::BTreeMap;
 
 use crate::conversion::cubical::{interval_unview, IntervalView};
-use crate::monad::base::{Tc, TCErr, TCM};
+use crate::monad::base::{Tc, TCErr, TypeError, TCM};
 use crate::primitive::cubical::base::prim_interval_type;
 use crate::syntax_internal::{Clause, Pattern, Term, TermId, Tier, Type};
 
@@ -368,10 +368,6 @@ pub(crate) fn check_pattern_in_system(tc: &mut Tc<'_>, cs: &[Clause]) -> TCM<()>
     if ok {
         Ok(())
     } else {
-        crate::rules::generic_error(
-            tc,
-            "PatternInSystem: Pattern matching is not allowed in a system \
-             (a function defined by face constraints)",
-        )
+        crate::rules::type_error(tc, TypeError::PatternInSystem)
     }
 }

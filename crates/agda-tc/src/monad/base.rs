@@ -666,6 +666,44 @@ pub enum TypeError {
     /// `--experimental-irrelevance` option gate, so only
     /// `IrrelevantRecordMatching` reaches the raise site today.
     SplitOnIrrelevant,
+    /// `SplitOnPartial (Dom Type)` (`Rules/LHS.hs:1200`).
+    ///
+    /// `unless (domIsFinite dom) $ softTypeError $ SplitOnPartial dom`: a face
+    /// constraint `(i = i0)` in an argument whose domain is not an `IsOne φ`
+    /// proof.  `dIsFinite` is set by `pPi'` and by nothing else, so the guard
+    /// is exactly "this is a `Partial`".  One `test/Fail` golden names it,
+    /// `Issue4768`.
+    SplitOnPartial,
+    /// `FaceConstraintUnsatisfiable` (`Rules/LHS.hs:1256`).
+    ///
+    /// `forallFaceMaps φ` produced *no* face map: the constraints in one
+    /// clause contradict each other, as in `g i (i = i0) (i = i1)`.  One
+    /// `test/Fail` golden names it, of the same name.
+    FaceConstraintUnsatisfiable,
+    /// `FaceConstraintDisjunction` (`Rules/LHS.hs:1257`).
+    ///
+    /// `forallFaceMaps φ` produced *more than one*: `g i j (i ∨ j = i1)`
+    /// corresponds to two substitutions, `[1/i]` and `[1/j]`, and there is no
+    /// single refinement to make.  One `test/Fail` golden names it, of the
+    /// same name.
+    FaceConstraintDisjunction,
+    /// `ExpectedIntervalLiteral Expr` (`Rules/LHS.hs:1245`).
+    ///
+    /// The right-hand side of a face constraint must reduce to `i0` or `i1`;
+    /// `(i = j)` does not.  One `test/Fail` golden names it, of the same name
+    /// — and that case is **not** reachable today, because it stops earlier on
+    /// a path-typed target (`pi_view` against `telViewUpToPath`).  The
+    /// constructor is here because the raise site is, and because reporting
+    /// this rejection as `GenericError` was the thing that kept `Issue4768`
+    /// and `FaceConstraintUnsatisfiable` off the board.
+    ExpectedIntervalLiteral,
+    /// `PatternInSystem` (`Rules/Def.hs:310`).
+    ///
+    /// "If there is a partial match ('system'), no proper (co)pattern matching
+    /// is allowed."  One `test/Fail` golden names it, of the same name — and
+    /// that case is not reachable today either: it stops on `NotInScope` for a
+    /// higher-inductive constructor first.
+    PatternInSystem,
     /// `NeedOptionIrrelevance` (`Errors/Names.hs`, the `NeedOption*` family).
     ///
     /// `Irrelevance.hs:95`'s `checkIrrelevanceAllowed`:

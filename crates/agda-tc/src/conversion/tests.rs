@@ -1554,6 +1554,69 @@ fn compare_interval_accepts_de_morgan_equals() {
     assert!(cubical::compare_interval(&mut tc, Comparison::CmpEq, ity_ty, x, xy).is_err());
 }
 
+/// The dispatch, not the lattice: `equal_term` at type `I` must *reach*
+/// [`cubical::compare_interval`].
+///
+/// This test exists because it did not.  `compare_interval` had no caller
+/// outside the test above from the day it was written, so every comparison at
+/// the interval went to `compare_atom` and was decided syntactically —
+/// `x ∨ y` against `y ∨ x` was a `[UnequalTerms]`.  The whole lattice was dead
+/// code, and dead code that is *also* a soundness-relevant gate (it is the
+/// comparison `rules::def::system`'s coverage check makes) is this project's
+/// signature defect.  `Conversion.hs:549`'s
+/// `Def q [] | Just q == mI -> compareInterval cmp a' m n` is now in
+/// `compare_term_at`; this is what keeps it there.
+#[test]
+fn equal_term_at_the_interval_reaches_the_lattice() {
+    let mut fx = fix();
+    let ity = fx.ty_set0;
+    fx.add_def(QNameId(20), ity, Defn::Axiom { constr_transp: false });
+    fx.st
+        .set_cubical_names(crate::monad::state::CubicalNames {
+            izero: None,
+            ione: None,
+            imin: Some(QNameId(23)),
+            imax: Some(QNameId(24)),
+            ineg: Some(QNameId(25)),
+            interval: Some(QNameId(20)),
+            is_one: None,
+        });
+    let info = fx.info;
+    let x = fx.var(0);
+    let y = fx.var(1);
+    let xy = fx.st.terms.def(
+        Tier::Persistent,
+        QNameId(24),
+        &[Elim::Apply(info, x), Elim::Apply(info, y)],
+    );
+    let yx = fx.st.terms.def(
+        Tier::Persistent,
+        QNameId(24),
+        &[Elim::Apply(info, y), Elim::Apply(info, x)],
+    );
+    let ity_ty = Type {
+        sort: fx.set0,
+        term: fx.st.terms.def(Tier::Persistent, QNameId(20), &[]),
+    };
+    let mut tc = fx.tc();
+    // `try_conversion`, not a bare `equal_term`: `compare_atom` on two `Def`s
+    // of an axiom *postpones* rather than deciding, and `equal_term` then
+    // returns `Ok` with a constraint parked.  The first draft of this test
+    // asserted `is_ok()` and passed with the dispatch commented out — it was
+    // measuring the postponement, not the lattice.  `try_conversion` wraps
+    // `no_constraints`, so a parked constraint is a `false`.
+    assert!(
+        crate::conversion::try_conversion(&mut tc, |tc| {
+            crate::conversion::equal_term(tc, ity_ty, xy, yx)
+        }),
+        "equal_term at type I must go through compareInterval, not compareAtom"
+    );
+    // The dispatch must not make the interval *more* equal than it is.
+    assert!(!crate::conversion::try_conversion(&mut tc, |tc| {
+        crate::conversion::equal_term(tc, ity_ty, x, xy)
+    }));
+}
+
 /* -------------------------------------------------------------------------- */
 /* Polarity                                                                   */
 /* -------------------------------------------------------------------------- */
