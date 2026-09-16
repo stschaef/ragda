@@ -4311,12 +4311,119 @@ fn check_module_macro_(
     })
 }
 
+/* -------------------------------------------------------------------------- */
+/* HUNK import-as: `parseAsClause` and the alias binding                       */
+/* -------------------------------------------------------------------------- */
+
+/// What the expression after an import's `as` keyword denotes.
+///
+/// `ConcreteToAbstract.hs:2103-2114`, the `m' <- case as of ...` block inside
+/// the `NiceImport ... (Right es)` case.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AsClauseName {
+    /// `as N`, an unqualified name.  Upstream `Right asName` / `Left (C.Ident
+    /// (C.QName asName))`; the parser only ever produces the former, because
+    /// `as` and its successor arrive as two separate `OpenArgs` expressions.
+    Named(CName),
+    /// `as _`.  Upstream maps this to `C.noName`, which the scope checker then
+    /// refuses to bind: `import M as _` binds **nothing at all**, not even
+    /// `M`'s qualified name.
+    Wildcard(Range),
+    /// Anything else, `as A.B` included.  Upstream raises the
+    /// `IllformedAsClause` warning and *discards* the clause, so the import
+    /// behaves as if no `as` had been written.  That warning is not ported;
+    /// `agda_cli::pipeline`'s `front_end_certifiable` refuses the form instead.
+    Illformed,
+}
+
+/// `parseAsClause` (`ConcreteToAbstract.hs:2140-2147`), together with the
+/// interpretation of what follows `as` (`:2103-2114`).
+///
+/// The parser cannot tell `open import M as N` from `open import M arg1 arg2`
+/// -- both are `ModuleName OpenArgs`, `Parser.y:1543` and
+/// `parser::grammar::import_decl` alike -- so the split happens here, on the
+/// **last two** arguments.  Returns the arguments that precede the clause
+/// (upstream `initArgs`) and, when the last two are the bare identifier `as`
+/// followed by anything, the range of that `as` and what it denotes.
+///
+/// The identifier must be *exactly* `as`: one `Id` name part, no holes, and
+/// `InScope` (a `NotInScope` name is one the scope checker manufactured, never
+/// one the user wrote).  `~/agda/test/Fail/Issue481` is the case that turns on
+/// the `initArgs` half -- `open import M as as as` is an as-clause `as as`
+/// with one module argument `as` left over.
+pub fn parse_as_clause(es: &[c::Expr]) -> (&[c::Expr], Option<(Range, AsClauseName)>) {
+    use crate::concrete::name::{NameInScope, NamePart};
+    if es.len() < 2 {
+        return (es, None);
+    }
+    let (init_args, last2) = es.split_at(es.len() - 2);
+    let as_range = match &last2[0] {
+        c::Expr::Ident(q) => match &**q {
+            CQName::QName(CName::Name {
+                range,
+                in_scope: NameInScope::InScope,
+                parts,
+            }) if parts.len() == 1 && *parts.head() == NamePart::Id(agda_utils::intern("as")) => {
+                range.clone()
+            }
+            _ => return (es, None),
+        },
+        _ => return (es, None),
+    };
+    let what = match &last2[1] {
+        c::Expr::Ident(q) => match &**q {
+            CQName::QName(n) => AsClauseName::Named(n.clone()),
+            // "; a qualified name is not allowed here".
+            CQName::Qual(..) => AsClauseName::Illformed,
+        },
+        c::Expr::Underscore(r, _) => AsClauseName::Wildcard(r.clone()),
+        _ => AsClauseName::Illformed,
+    };
+    (init_args, Some((as_range, what)))
+}
+
+/// The `as` clause of a [`c::ImportAs`], as `scope_check_import` wants it.
+///
+/// `None` is "no `as` clause", which is **not** the same as `as _`: the former
+/// binds `M`'s qualified name, the latter binds nothing.  An
+/// [`AsClauseName::Illformed`] clause is discarded, as upstream discards it
+/// after warning.
+///
+/// A clause with module arguments *before* it -- `open import M a as N` -- is
+/// also `None`, and that is a deliberate refusal to guess.  Upstream does not
+/// route that through `scopeCheckImport` at all: it emits `impStm`, which
+/// imports `M` under a **fresh** internal name, and then `appStm`, a module
+/// macro `module N = fresh a`, so `N` is the *applied* module and not `M`.
+/// Binding `N` to `M` here would be a different module.  The form is refused
+/// by `agda_cli::pipeline`'s `D::Import` arm; leaving `N` unbound is the
+/// conservative answer for the paths that reach here first.
+fn import_as_clause(as_or_args: &c::ImportAs) -> Option<c::AsName> {
+    match as_or_args {
+        // Upstream `NiceImport ... (Left asClause)`.  Neither parser builds
+        // this -- `Import` is always `Right $4` -- but the variant is part of
+        // the concrete syntax, so read it rather than leave it unhandled.
+        c::ImportAs::AsName(a) => Some(a.clone()),
+        c::ImportAs::RawOpenArgs(es) => match parse_as_clause(es) {
+            (init_args, Some((range, what))) if init_args.is_empty() => match what {
+                AsClauseName::Named(name) => Some(c::AsName { name, range }),
+                AsClauseName::Wildcard(r) => Some(c::AsName {
+                    name: CName::no_name(r),
+                    range,
+                }),
+                AsClauseName::Illformed => None,
+            },
+            _ => None,
+        },
+    }
+}
+
 /// `scopeCheckImport`.
 fn scope_check_import(
     sm: &mut ScopeM<'_>,
     imp: crate::concrete::definitions::types::NiceImport,
 ) -> ScopeResult<Vec<a::Declaration>> {
     let r = imp.name.range();
+    let as_clause = import_as_clause(&imp.as_or_args).map(|a| a.name);
     let Some(loaded) = sm.imports.resolve_import(&imp.name)? else {
         // No resolver (a single-file check): record the name and treat the
         // module as empty, so that the rest of the file still checks.
@@ -4328,16 +4435,41 @@ fn scope_check_import(
     }
     let m = loaded.name;
 
-    // `import M as N` binds `N`; a plain `import A.B.C` binds the qualified
-    // name `A.B.C` in `scopeImports`.
-    match &imp.as_or_args {
-        c::ImportAs::AsName(asn) => {
-            sm.bind_module(Access::PublicAccess, asn.name.clone(), m.clone());
+    // "Bind the desired module name to the right abstract name"
+    // (`ConcreteToAbstract.hs:2625-2635`).  Three cases, and the middle one is
+    // the one that is easy to get wrong:
+    //
+    //   * `import M as N`, `N` a real name -- `bindModule` binds `N`, and
+    //     **only** `N`.  There is no `bindQModule`, so `M` does not go into
+    //     `scopeImports` and `M.x` does not resolve afterwards.  The access is
+    //     `privateAccessInserted`, so the alias is not re-exported when the
+    //     enclosing module is opened.
+    //   * `import M as _` -- bind nothing.  `whenNothing as` guards the
+    //     `bindQModule`, and `as` is `Just` here, so neither call runs.
+    //   * `import M` -- `bindQModule` the qualified name `M`.
+    //
+    // `name` is what a following `open` is reported against, and it is the
+    // alias when there is one: `open import M as N using (x)` names `N` in a
+    // complaint about `x`, not `M`.
+    let name = match &as_clause {
+        Some(n) if !n.is_no_name() => {
+            sm.bind_module(
+                crate::common::private_access_inserted(),
+                n.clone(),
+                m.clone(),
+            );
+            CQName::QName(n.clone())
         }
-        c::ImportAs::RawOpenArgs(_) => {
-            sm.bind_qmodule(Access::PublicAccess, imp.name.clone(), m.clone());
+        Some(_) => imp.name.clone(),
+        None => {
+            sm.bind_qmodule(
+                crate::common::private_access_inserted(),
+                imp.name.clone(),
+                m.clone(),
+            );
+            imp.name.clone()
         }
-    }
+    };
 
     let mut out = Vec::new();
     let adir = if matches!(imp.open, c::OpenShortHand::DoOpen(_)) {
@@ -4345,15 +4477,41 @@ fn scope_check_import(
             imp.kw.clone(),
             OpenKind::TopOpenModule,
             Some(m.clone()),
-            &imp.name,
+            &name,
             &imp.directive,
         )?
     } else {
-        imp.directive.clone()
+        // "If not opening, import directives are applied to the original
+        // scope" (`ConcreteToAbstract.hs:2676-2683`).  Without this,
+        // `import M using (foo)` followed by `M.bar` is a **wrong accept**:
+        // measured at the tip before this line, `agda` 2.9.0 rejects that
+        // file at 42 and this build exited 0, for `using`, for `hiding`, and
+        // with or without an `as` clause.
+        //
+        // The directive is reported against `x`, the module's written name,
+        // not against the alias -- upstream passes `x` to
+        // `applyImportDirectiveM` in both branches.
+        //
+        // Deviation: upstream restricts the scope inside the import's own map
+        // `i` and then merges that map into the global one with
+        // `unionWith mergeScope`, so a *second*, less restricted import of the
+        // same module widens it again.  Here the module's scopes were inserted
+        // wholesale above, so the restriction replaces rather than merges: a
+        // second import narrows instead of widening.  That direction is an
+        // over-rejection, never an accept.
+        let s = sm.named_scope(&m);
+        let (adir, s) = sm.apply_import_directive_m(&imp.name, &imp.directive, s)?;
+        sm.scope.modules.insert(m.clone(), s.recompute_name_parts());
+        sm.recompute_inverse_scope();
+        adir
     };
     out.push(a::Declaration::Import(Box::new(a::decl::Import {
         info: ModuleInfo {
             range: r,
+            // `minfoAsTo` and `minfoAsName` are set by upstream for
+            // highlighting; nothing in this tree reads either field, so they
+            // stay at their defaults here as they do at the other three
+            // `ModuleInfo` sites in this file.
             as_to: Range::None,
             open_short: imp.open,
             as_name: None,
