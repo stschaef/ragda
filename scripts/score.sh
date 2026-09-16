@@ -469,7 +469,10 @@ makefile_filter() {  # $1 = corpus dir, $2 = tmpdir
 }
 
 imp=0; imt=0; imskip=0
-if [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; then
+# `clean.sh` is half of `makefile_filter` and is read out of the corpus, not
+# transcribed, so a corpus that does not ship one cannot be scored this way.
+# Every case then falls into "not attempted", which is what the row prints.
+if { [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; } && [ -f "$IDIR/clean.sh" ]; then
   MTMP=$(mktemp -d)
   mkdir -p "$MTMP/test"
   cp -r "$IDIR" "$MTMP/test/interaction"
