@@ -22,16 +22,48 @@ scripts/score.sh                               # THE metric — see below
                              regenerated 2026-09-16, 427 cases added.
                              The 26.7 -> 29.2 rise is ENTIRELY denominator:
                              not one case started passing.
-  Succeed       296 / 2002
-  Fail          778 / 1850   (870 rejected, 92 with the wrong error)
+  Succeed       303 / 2002
+  Fail          780 / 1850   (872 rejected, 92 with the wrong error)
   interaction    14 /  523   <-- 89% of it never gets past Cmd_load;
                              see scripts/interaction-protocol-census.sh
-  workspace tests            2736 passing, 0 failing
-  oracle suites              22 in scripts/*-oracle.sh
-  exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
-                             2.9.0 also exits 0 on (golden:
-                             AGDA_UNEXPECTED_SUCCESS). Verified.
+  workspace tests            2737 passing, 0 failing
+  oracle suites              23 in scripts/*-oracle.sh
+  exit-0 on Fail             2 of 1849 -- Issue4723 and Issue2723. BOTH are
+                             files real agda 2.9.0 also exits 0 on; both
+                             goldens are AGDA_UNEXPECTED_SUCCESS with
+                             "ret > ExitSuccess", and Issue2723 was verified
+                             against the reference binary on 2026-09-16.
+                             Neither is a wrong accept.
 ```
+
+### The `ExtractCalls Term: MetaV` gate fell, and the interaction row did not move
+
+`termination/term_check.rs`'s `MetaV` arm now returns `empty`, as upstream
+(+9 on the scorecard, 0 lost). **The brief that asked for it was wrong about
+what it was blocking.** There are *three* gates on a file with a hole, not
+two, and the binding one is the third:
+
+1. `ExtractCalls Term: MetaV` — **lifted.** Argument at the arm, must-fail in
+   `scripts/term-hole-oracle.sh` (10 cases).
+2. `no_interaction_points` in `agda-cli/src/interaction.rs` — the `?`/`{!`
+   text scan. It is **not** in `pipeline.rs`, and lifting it moves *nothing*:
+   its own doc comment says it is a deliberately redundant second proof.
+3. `solved_metas`, the `checkSolvedMetas` row of the `Ledger` in
+   `agda-cli/src/typecheck.rs` — the sole gate on `Verdict::Checked`, which
+   refuses any module with an unsolved meta or interaction point. **This is
+   the backstop that makes gate 1 safe, and it must not be widened.**
+
+Measured with `scripts/interaction-protocol-census.sh`: the termination
+blocker went 156 -> **0**, `checkSolvedMetas` went 10 -> **150**, and PASS
+stayed at 9. The refusal moved; it did not lift.
+
+So the interaction row's real blocker is that `Cmd_load` has no
+loaded-with-goals answer. The golden transcripts want
+`(agda2-info-action "*All Goals*" "?0 : A" nil)` followed by
+`((last . 1) . (agda2-goals-action '(0)))` — the goal types **reified and
+pretty-printed**. That is goal enumeration plus a reifier, not a gate lift,
+and `interaction.rs`'s header already explains why it must not be drawn from
+`check_keeping_state`.
 
 Landed since the last block: record splitting in `coverage/split.rs` (+18 —
 and it needed neither eta-expansion nor `Rules/Record.hs`, the refusal's own

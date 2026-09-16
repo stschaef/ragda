@@ -1,0 +1,9 @@
+-- The floor of the suite, and the row that says the gate lift does anything
+-- at all: a file with a hole and **no recursion whatsoever**.  Before the
+-- `ExtractCalls Term: MetaV` arm returned `empty`, this was a refusal — call
+-- extraction met the metavariable standing for `?` and recorded
+-- `Incompleteness::UnsolvedMeta`, so `id`'s block came back `CannotDecide`
+-- although nothing in it calls anything.  `agda` 2.9.0 exits 0.
+id : Nat → Nat
+id zero    = zero
+id (suc n) = suc ?

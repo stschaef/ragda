@@ -1,0 +1,10 @@
+-- The sibling of `RejHoleCallArg`, one token apart: the recursive call's
+-- argument is the pattern variable rather than a hole, so the descent is
+-- structural and visible.  The hole is moved into a neighbouring definition
+-- so that the module still carries a live metavariable.
+pad : Nat
+pad = ?
+
+g : Nat → Nat
+g zero    = zero
+g (suc n) = g n

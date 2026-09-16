@@ -1,0 +1,18 @@
+-- The `RecCheck` half.  A *mutual* block whose two members call each other
+-- without descent, with a hole in the same block.  A block `RecCheck` finds
+-- acyclic is never analysed at all — every member is marked terminating
+-- outright — so too *few* edges here accepts, and the `MetaV` arm returning
+-- `empty` must not cost the `ping <-> pong` edges.  Ends in a closed
+-- inhabitant of the empty type.
+mutual
+  pad : Nat
+  pad = ?
+
+  ping : Nat → Empty
+  ping n = pong n
+
+  pong : Nat → Empty
+  pong n = ping n
+
+absurd : Empty
+absurd = ping zero
