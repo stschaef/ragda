@@ -279,6 +279,257 @@ pub fn check_fun_def(
     check_fun_def_s(tc, i, name, qid, &cxt, ty, &modality, None, cs)
 }
 
+/* -------------------------------------------------------------------------- */
+/* checkExtendedLambda                                                        */
+/* -------------------------------------------------------------------------- */
+
+/// `checkExtendedLambda cmp i di erased qname cs e t` (`Rules/Term.hs:939`).
+///
+/// ```haskell
+/// checkExtendedLambda cmp i di erased qname cs e t = do
+///   mod <- currentModality
+///   when (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased
+///   setModeUnlessInHardCompileTimeMode erased do
+///     solveSizeConstraints DontDefaultToInfty
+///     lamMod <- inFreshModuleIfFreeParams currentModule
+///     t <- instantiateFull t
+///     ifBlocked t (\ m t' -> postponeTypeCheckingProblem_ $ CheckExpr cmp e t') \ _ t -> do
+///       j    <- currentOrFreshMutualBlock
+///       mod  <- currentModality
+///       let info = setModality mod defaultArgInfo
+///       args <- getContextArgs
+///       abstract (A.defAbstract di) do
+///         addConstant qname =<< ((defaultDefn info qname t lang fun) { defMutual = j })
+///         checkFunDef' t info (Just $ ExtLamInfo lamMod False empty) di qname $ List1.toList cs
+///         whenNothingM (viewTC eMutualBlock) $ checkIApplyConfluence_ qname
+///         return $! Def qname $! map' Apply args
+/// ```
+///
+/// # This is the whole of the feature, because the scope checker did the rest
+///
+/// `concrete_to_abstract::scope_check_extended_lam` already turns `λ where {
+/// ps → e; … }` into a *private generated definition* of a fresh name, with
+/// the lambda's clauses and that name prepended to every left-hand side, and
+/// hands it over as [`a::expr::ExtendedLam`].  So there is no desugaring to do
+/// here: there is a name, a `DefInfo` and a `List1<A.Clause>`, and the job is
+/// to check them as a function definition and return a reference to it.
+///
+/// # The two obligations a generated definition acquires
+///
+/// **A generated definition is a definition, so it owes coverage and
+/// termination, and skipping either is a wrong accept** — `λ { true → 1 }`
+/// used as a total `Bool → Nat`, or `loop = λ { n → loop n }` inhabiting
+/// `Empty`.  Both are discharged by going through the ordinary function-
+/// definition path rather than by registering a `Defn::Function` directly:
+///
+/// * **Coverage** runs inside [`check_fun_def_s`], at `compileClauses`' own
+///   call site ([`crate::compiled_clause::compile_definition`] with
+///   [`CoverageCheck::Run`](crate::compiled_clause::CoverageCheck::Run)),
+///   exactly as it does for a user-written function.  `RejExtLamPartial` in
+///   `scripts/do-let-oracle` is the must-fail.
+/// * **Termination** is a *mutual-block* pass
+///   ([`crate::rules::decl::check_termination`], from `mutualChecks`), and it
+///   reads the block's membership out of the signature —
+///   `add_definition`'s `setMutualBlock`.  The generated definition is added
+///   while the enclosing declaration's block is current, so it joins that
+///   block and is analysed with it.  That is upstream's `defMutual = j` with
+///   `j <- currentOrFreshMutualBlock`.  `RejExtLamNonTerminating` is the
+///   must-fail.
+///
+/// **The termination half only holds if there *is* an enclosing block**, so a
+/// lambda reached with `envMutualBlock` unset is refused rather than checked:
+/// `add_definition` would open a block of its own that no `mutualChecks` ever
+/// visits, and the definition would land with `funTerminates = None`, neither
+/// checked nor claimed.  Upstream's `currentOrFreshMutualBlock` does open one,
+/// and upstream does not run the termination check on it either — so this is a
+/// deliberate over-rejection of a shape upstream under-checks.  It is not
+/// reachable from a function body: [`crate::rules::decl::check_decl`] wraps
+/// every unwrapped `A.FunDef`, `A.DataDef` and `A.RecDef` in a block of its
+/// own precisely so that this holds.  What it does refuse is an extended
+/// lambda inside a bare *type signature* or a `variable` declaration.
+///
+/// # Why [`check_fun_def_s`] and not `check_decls`
+///
+/// Upstream calls `checkFunDef'`, i.e. [`check_fun_def_s`], **not**
+/// `checkFunDef`, and the difference is load-bearing here.  `checkFunDef`
+/// starts from `instantiateDef =<< getConstInfo name`, which reconstructs the
+/// definition's type by re-applying `freeVarsToApply` — the enclosing
+/// *module's* parameters.  An extended lambda's context is the module's
+/// parameters **plus the enclosing clause's pattern variables**, so that
+/// reconstruction is short by exactly those variables, and [`check_fun_def`]'s
+/// own `cxt.len() != vs.len()` guard would refuse every extended lambda that
+/// sits under one.  `checkFunDef'` takes the type explicitly instead, and this
+/// port's [`check_fun_def_s`] takes `cxt` and `t` explicitly for the same
+/// reason, so the lambda-lifted telescope is the real context.
+///
+/// [`build_clause`] then puts that whole context in front of every clause as
+/// leading variable patterns, and the type stored is `telePi cxt t` — which is
+/// what makes the returned `Def qname args`, with `args = getContextArgs`,
+/// select the right clause with the right variables.
+/// `scripts/do-let-oracle`'s `AccExtLamShadowedName` is the row that says so:
+/// both readings of its telescope are well-typed, and only the *value*
+/// distinguishes them.
+///
+/// # What is refused rather than approximated
+///
+/// * **An erased pattern-matching lambda.**  Upstream's guard is `when
+///   (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased`,
+///   followed by `setModeUnlessInHardCompileTimeMode`, which switches the
+///   whole body into hard compile-time mode.  Neither `LambdaIsErased` nor
+///   hard compile-time mode exists in this port, and *ignoring* the annotation
+///   would check an erased lambda's body at run-time modality — accepting uses
+///   of erased names that upstream rejects.
+/// * **A blocked expected type.**  Upstream postpones on a `CheckExpr`
+///   problem; resuming would re-enter here with a *different* mutual block
+///   current, and the generated definition would then be analysed with the
+///   wrong one — or with none.  `rules::record::check_record_expression`
+///   refuses at a blocked type for the same shape of reason.  An
+///   over-rejection, never a wrong accept.
+/// * `solveSizeConstraints` is a no-op here: `--sized-types` makes
+///   [`crate::termination::term_mutual`] answer `CannotDecide`, so nothing
+///   with size metas in it reaches this far.
+/// * `inFreshModuleIfFreeParams` (Agda issue #2883) is not needed, because
+///   nothing in this port looks the generated name up through
+///   `freeVarsToApply`: the name is private and generated, no `A.Def` mentions
+///   it, and the only reference to it is the `Def qname args` returned from
+///   here, whose spine is the real context rather than a reconstruction.
+/// * `checkIApplyConfluence_` is not ported at all; `mutualChecks` does not
+///   run it either, and its absence loses a *rejection* under cubical
+///   `--confluence`, which is off by default.
+/// * `envAbstractMode` is deliberately **not** set.  Upstream wraps the body
+///   in `inConcreteMode`/`inAbstractMode` from `A.defAbstract di`; this port
+///   leaves `abstract_mode` at its default (`AbstractMode`, i.e. do *not*
+///   unfold abstract definitions) everywhere — `reduce.rs:606` is its only
+///   reader — and this site switching to `ConcreteMode` would be the one place
+///   in the port that lets an abstract definition unfold.  That is the
+///   accepting direction, so it stays off.
+pub fn check_extended_lambda(
+    tc: &mut Tc<'_>,
+    l: &a::expr::ExtendedLam,
+    t: Type,
+) -> TCM<TermId> {
+    // `when (isErased erased && not (hasQuantity0 mod)) $ typeError LambdaIsErased`,
+    // and the `setModeUnlessInHardCompileTimeMode` after it.  See above.
+    if common::is_erased(&l.erased) {
+        return Err(TCErr::NotImplemented(
+            "erased pattern-matching lambda (Rules/Term.hs checkExtendedLambda: \
+             LambdaIsErased and setModeUnlessInHardCompileTimeMode)",
+        ));
+    }
+
+    // `t <- instantiateFull t`, then
+    // `ifBlocked t (\ m t' -> postponeTypeCheckingProblem_ $ CheckExpr cmp e t')`.
+    let t = crate::generalize::instantiate_full_ty(tc, t)?;
+    let tb = crate::reduce::whnf(tc, t.term)?;
+    if matches!(tb, crate::syntax_internal::Blocked::Blocked(..)) {
+        return Err(TCErr::NotImplemented(
+            "pattern-matching lambda at a type that is not yet known \
+             (Rules/Term.hs checkExtendedLambda's postponeTypeCheckingProblem_)",
+        ));
+    }
+
+    // `j <- currentOrFreshMutualBlock`, with the "fresh" half refused; see the
+    // paragraph on the termination obligation above.
+    if tc.env.cold.mutual_block.is_none() {
+        return Err(TCErr::NotImplemented(
+            "pattern-matching lambda outside any mutual block: the generated \
+             definition would never reach Rules/Decl.hs's checkTermination_",
+        ));
+    }
+
+    refuse_unsupported_def_info(&l.def_info)?;
+
+    // `mod <- currentModality; let info = setModality mod defaultArgInfo`.
+    //
+    // The same guard [`check_fun_def`] applies, for the same reason: only the
+    // identity case of `applyModalityToContextFunBody` is ported, so a body
+    // that would have to be checked in a divided context is refused rather
+    // than checked in an undivided one.
+    let modality = tc.env.cold.modality.clone();
+    if !matches!(modality.relevance, Relevance::Relevant(_)) {
+        return Err(TCErr::NotImplemented(
+            "pattern-matching lambda in an irrelevant or shape-irrelevant context \
+             (Rules/Def.hs applyModalityToContextFunBody)",
+        ));
+    }
+
+    // `args <- getContextArgs`, and the telescope those args are the identity
+    // spine of.  This is the lambda-lifted telescope: the enclosing module's
+    // parameters *and* the enclosing clause's pattern variables.
+    let cxt = tc.context_telescope();
+    let args = crate::telescope::tele_args(&mut tc.st.terms, Tier::Scratch, &cxt);
+
+    let qid = tc.st.terms.intern_qname(l.name.clone());
+
+    // `addConstant qname =<< ... (defaultDefn info qname t lang fun) { defMutual = j }`,
+    // with `fun <- emptyFunction`.
+    //
+    // Upstream's own comment: "Andreas, 2013-12-28: add extendedlambda as
+    // @Function@, not as @Axiom@; otherwise, @addClause@ in @checkFunDef'@
+    // fails (see issue 1009)."  The same holds here for a *copattern* lambda,
+    // `λ where { .fst → … ; .snd → … }`: [`check_fun_def_s`] publishes the
+    // clauses checked so far through [`publish_clauses_so_far`], which needs a
+    // `Defn::Function` already in the signature to patch and silently does
+    // nothing without one.  This is also the `setMutualBlock j qname` that
+    // puts the generated definition in the enclosing block, which is what
+    // makes the termination check see it.
+    let sig_ty = crate::telescope::tele_pi(&mut tc.st.terms, Tier::Scratch, &cxt, t);
+    let sig_ty = tc.st.terms.promote_ty(sig_ty);
+    crate::rules::data::add_definition(
+        tc,
+        qid,
+        sig_ty,
+        modality.clone(),
+        Defn::Function(Box::new(empty_ext_lam_function(&l.def_info))),
+    );
+
+    // `checkFunDef' t info (Just $ ExtLamInfo lamMod False empty) di qname cs`.
+    //
+    // Flattened into a `Vec` by value rather than handed over as a nested
+    // `List1`: a clause list is user-sized and `A.Clause`'s derived `Drop` is
+    // not iterative.  See [`check_fun_def_s`]'s note on the same point.
+    let cs: Vec<a::Clause> = l.clauses.iter().cloned().collect();
+    check_fun_def_s(
+        tc,
+        &l.def_info,
+        &l.name,
+        qid,
+        &cxt,
+        t,
+        &modality,
+        None,
+        &cs,
+    )?;
+
+    // `return $! Def qname $! map' Apply args`.
+    Ok(tc.st.terms.def(Tier::Scratch, qid, &args))
+}
+
+/// `emptyFunctionData`, for the placeholder [`check_extended_lambda`]
+/// registers before it checks the clauses.
+///
+/// `terminates: None` is the field that matters: it says "the analysis has not
+/// run", and [`crate::rules::decl::check_termination`] is what overwrites it —
+/// see [`check_fun_def_s`]'s much longer note on the same field.  The real
+/// `Defn::Function`, with the checked clauses and the compiled tree, replaces
+/// this one there.
+fn empty_ext_lam_function(i: &a::DefInfo) -> FunctionData {
+    FunctionData {
+        clauses: Box::new([]),
+        compiled: None,
+        split_tree: None,
+        treeless: None,
+        mutual: None,
+        terminates: None,
+        abstr: crate::rules::data::is_abstract(i),
+        projection: None,
+        flags: FunctionFlags(0),
+        ext_lam: None,
+        with: None,
+        is_kan_op: None,
+        opaque: IsOpaque::TransparentDef,
+    }
+}
 
 /// `isAlias cs t`, plus the two `A.DefInfo` side conditions on upstream's
 /// guard.
