@@ -320,12 +320,38 @@ fi
 #     whitespace-insensitive.
 #
 #   * 58 scripted cases -- the ones with a .sh or .hs driver, or with no .in
-#     at all -- run by test/interaction/Makefile, which shells out to ghc.
-#     They are NOT attempted here: they need `runghc` and the Agda source
-#     tree's mk/*.mk.  They are counted in the denominator anyway, because
-#     they are real upstream test cases that this port does not pass -- but
-#     the row prints attempted and not-attempted separately, so `x / 523`
-#     cannot be mistaken for 523 cases that were tried.
+#     at all -- run by test/interaction/Makefile's `run_test`.  These used to
+#     be skipped with the note "they need `runghc` and the Agda source tree's
+#     mk/*.mk".  **Measured, 2026-09-15, that was wrong for 55 of the 58**:
+#
+#       35  a .sh driver, which the Makefile runs as `bash ./X.sh $(AGDA_BIN)
+#           "$(RUNGHC)"`.  Only two of the 35 use the second argument at all;
+#           the rest just pipe IOTCM commands into the binary.  No ghc needed.
+#       17  a .hs driver that imports only `RunAgda` (base + process), i.e. it
+#           drives the *binary* over a pipe.  Needs `runghc` on PATH and
+#           nothing from the Agda Haskell package.
+#        3  a .hs driver that also imports `Agda.Version` -- Issue1232,
+#           Issue720, Issue983.  These need the Agda Haskell package on ghc's
+#           package path, which is the library this port replaces, so they are
+#           genuinely out of reach.
+#        3  no driver and no .out golden at all (Issue6194, Issue6261c,
+#           Issue8634): unscoreable for either binary.
+#
+#     So both halves are attempted here now.  `run_test`'s output filter is a
+#     *different* chain from `interaction_filter` above -- it is the Makefile's
+#     `filter` piped through `test/interaction/clean.sh` -- and is transcribed
+#     as `makefile_filter` below.  Checked against `agda` 2.9.0: it passes 28
+#     of the 35 .sh cases and 13 of the 17 .hs cases, which is what says the
+#     transcription is faithful rather than vacuous.
+#
+#     The corpus is COPIED to a scratch tree first.  The drivers write .agdai
+#     files, a highlighting-tmp/ and sometimes MAlonzo/ next to the sources,
+#     and $AGDA is the reference corpus.  The copy keeps the `test/interaction`
+#     tail of the path because `clean.sh` matches on it.
+#
+#     The .hs half is attempted only when `runghc` is on PATH -- the same test
+#     the Makefile makes -- and is skipped, counted as not attempted, when it
+#     is not.
 #
 # `interaction_expand` and `interaction_filter` below are transcriptions of
 # `expandInScript` and `filterOutput` from Tests.hs, and `interaction_words`
@@ -422,6 +448,81 @@ if [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; then
   rmdir "$ITMP" 2>/dev/null
 fi
 
+# --------------------------------------------------------------------------
+# interaction, the Makefile-driven half
+# --------------------------------------------------------------------------
+
+# `test/interaction/Makefile`'s `filter`, piped through its `clean.sh`.
+# `$1` is the copied corpus directory, which stands in for the Makefile's
+# `$(pwd)`; `$2` is its `$(TMPDIR)`.
+makefile_filter() {  # $1 = corpus dir, $2 = tmpdir
+  sed -e "s\"$1/\"\"g" \
+      -e "s\"$1\"\"g" \
+      -e "s\" \\\"$2.*\\\"\"\"" \
+      -e 's"[^ ("]*lib.prim"agda-default-include-path"g' \
+      -e 's/\((agda2-info-action "\*Agda Version\*" "Agda version \([[:digit:]]\+\.\)\+[[:digit:]]\+\)\(-[[:alnum:]]\+\(-dirty\)\?\)\?\(" nil)\)/\1\5/g' \
+      -e 's/\(\\n\| \)\+/ /g' \
+      -e 's/^ //g' \
+      -e '/Linking /d' \
+      -e 's/Agda2> //g' \
+  | bash "$1/clean.sh" sed
+}
+
+imp=0; imt=0; imskip=0
+if [ "$ONLY" = all ] || [ "$ONLY" = interaction ]; then
+  MTMP=$(mktemp -d)
+  mkdir -p "$MTMP/test"
+  cp -r "$IDIR" "$MTMP/test/interaction"
+  MDIR="$MTMP/test/interaction"
+  MTD="$MDIR/highlighting-tmp"
+  mkdir -p "$MTD"
+  have_runghc=0; command -v runghc >/dev/null 2>&1 && have_runghc=1
+  for f in $(cd "$MDIR" && ls *.agda *.lagda* 2>/dev/null); do
+    b=$(agda_base "$f")
+    # The complement of the `.in`-driven set above: this is exactly the
+    # Makefile's `AgdaFilesWithoutIn`.
+    { [ -f "$MDIR/$b.in" ] && [ ! -f "$MDIR/$b.sh" ]; } && continue
+    [ -n "${SCORE_ONE:-}" ] && [ "$b" != "$SCORE_ONE" ] && continue
+    if [ -f "$MDIR/$b.hs" ]; then
+      # `if test -f $*.hs then $(RUNGHC) --ghc-arg=-v0 --ghc-arg=-w ./$*.hs $(AGDA_BIN)`
+      if [ $have_runghc = 0 ]; then imskip=$((imskip+1)); continue; fi
+      ( cd "$MDIR" && rm -f "$b.agdai"; TMPDIR="$MTD" BUILDDIR=_build/ \
+          timeout 120 runghc --ghc-arg=-v0 --ghc-arg=-w "./$b.hs" "$ABS_B" \
+          </dev/null 2>&1 ) > "$MTMP/raw"
+      # A driver that cannot even be compiled because the Agda Haskell
+      # package is missing has not been *attempted*; saying otherwise would
+      # count a toolchain gap as a port failure.
+      if grep -q "Could not find module .Agda\." "$MTMP/raw"; then
+        imskip=$((imskip+1)); continue
+      fi
+    elif [ -f "$MDIR/$b.sh" ]; then
+      # `else bash ./$*.sh $(AGDA_BIN) "$(RUNGHC)"`
+      ( cd "$MDIR" && rm -f "$b.agdai"; TMPDIR="$MTD" BUILDDIR=_build/ \
+          timeout 120 bash "./$b.sh" "$ABS_B" runghc </dev/null 2>&1 ) > "$MTMP/raw"
+    else
+      # No driver at all; the Makefile has no rule that produces output.
+      imskip=$((imskip+1)); continue
+    fi
+    imt=$((imt+1))
+    makefile_filter "$MDIR" "$MTD" < "$MTMP/raw" | words > "$MTMP/act"
+    if [ -f "$MDIR/$b.out" ]; then
+      words < "$MDIR/$b.out" > "$MTMP/exp"
+    else
+      printf '<no-golden-out-file>\n' > "$MTMP/exp"
+    fi
+    if cmp -s "$MTMP/act" "$MTMP/exp"; then
+      imp=$((imp+1))
+    elif [ "${SCORE_VERBOSE:-0}" != 0 ]; then
+      echo "  interaction FAIL: $b (Makefile-driven)" >&2
+      [ "${SCORE_VERBOSE:-0}" = 2 ] && diff "$MTMP/exp" "$MTMP/act" >&2 | head -30
+    fi
+    rm -f "$MTMP/raw" "$MTMP/act" "$MTMP/exp"
+  done
+  rm -rf "$MTMP"
+fi
+ip=$((ip + imp))
+isimple=$((isimple + imt))
+
 tot=$((st+ft+it)); pass=$((sp+fp+ip))
 printf '\n  Succeed      %5d / %4d   (%d of them have a .warn golden; %d matched it)\n' \
        $sp $st $swarn $swarnp
@@ -429,7 +530,7 @@ printf '  Fail         %5d / %4d   (%d rejected, %d with the wrong error)\n' \
        $fp $ft $frej $((frej-fp))
 printf '                             by error name %d/%d, by warning name %d/%d, by transcript %d/%d, unscoreable %d\n' \
        $fnamep $fname $fwarnp $fwarn $ftransp $ftrans $funscore
-printf '  interaction  %5d / %4d   (%d attempted here, %d need runghc: not attempted)\n' \
+printf '  interaction  %5d / %4d   (%d attempted here, %d not attempted: no driver, or the Agda Haskell package)\n' \
        $ip $it $isimple $((it-isimple))
 printf '  ---------------------------\n'
 [ $tot -gt 0 ] || tot=1
