@@ -28,9 +28,10 @@
 //! 8. every section body hashes to what the header's checksum table says;
 //! 9. it records a certificate.
 //!
-//! 1-7 are this module.  8 is `serialise::decode_module`, which is also what
-//! mints the `CertificateRecord` that 9 is about; the ordering is deliberate,
-//! because 8 is the expensive one and 1-7 are what makes it worth doing.
+//! 1-7 are this module.  8 is `serialise::decode_module_lazy`, which is also
+//! what mints the `CertificateRecord` that 9 is about; the ordering is
+//! deliberate, because 8 is the expensive one and 1-7 are what makes it worth
+//! doing.
 //!
 //! [`Provenance::unresolved`]: agda_tc::serialise::Provenance::unresolved
 //!
@@ -40,15 +41,28 @@
 //!
 //! # What is checked, and what is assumed
 //!
-//! Checked, on every load: the format id, the shape hash, every section
-//! checksum, every tag byte, every index, every varint width, the depth of
-//! every boxed recursive tree, the source hash, the option fingerprint, the
-//! source hash of every module in the recorded cone, and the continued absence
-//! of every module that was absent when the interface was written.
-//! `decode_module` does its half over plain `u32`/`u8` records — there is no
-//! `bytemuck::Pod` and no `transmute` anywhere in the path, which is what makes
-//! it safe to hand a corrupt file to a crate that declares
-//! `#![forbid(unsafe_code)]`.
+//! Checked, on every load: the format id, the shape hash, **every section
+//! checksum**, the source hash, the option fingerprint, the source hash of
+//! every module in the recorded cone, the continued absence of every module
+//! that was absent when the interface was written, the arena's structural
+//! invariants (`ArenaImage::validate`), and the definition index against the
+//! blob it indexes into.
+//!
+//! **Not** checked on this path, since §1.10 phase 2 landed, and stated
+//! because an overstated check is worse than a missing one: every tag byte,
+//! every index, every varint width and the depth of every boxed recursive
+//! tree.  Those are validated *on relocation*, and this path relocates
+//! nothing — it reads the certificate and the definition count and stops.  It
+//! is sound precisely because nothing is materialised: the tag validation and
+//! the `NonZeroU32` guards exist to stop a corrupt image producing a bogus
+//! `&[Node]`, and no `Node` is produced.  A caller that does want the
+//! definitions goes through `serialise::decode_module` (or
+//! `LazyModule::force`), which checks all of it, and which the 21 corruption
+//! tests still test.
+//!
+//! Either way there is no `bytemuck::Pod` and no `transmute` anywhere in the
+//! path — the image holds plain `u32`/`u8` — which is what makes it safe to
+//! hand a corrupt file to a crate that declares `#![forbid(unsafe_code)]`.
 //!
 //! Assumed, and stated here because an unstated assumption is the bug:
 //!
