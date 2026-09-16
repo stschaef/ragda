@@ -90,6 +90,36 @@
 #   * `AccRecordCon` — the ambiguity is between a **record** constructor and a
 #     data constructor, which is `isDataOrRecord`'s second arm.  A port that
 #     accepted only `Datatype` as the target's `Defn` refuses this.
+#
+# # The second half: a constructor pattern at a record type
+#
+# `Rules/LHS.hs`'s `splitCon` reaches the same question from the left-hand side,
+# through `isDataOrRecordType`, and there the record case is not an extra arm but
+# a different set of side conditions.  These rows are the ones that say the side
+# conditions came across with it:
+#
+#   * `RejCoinductiveSplit` — **the headline must-fail row.**  Matching on a
+#     *coinductive* record's constructor forces the value, which is precisely
+#     what the guardedness checker's argument says cannot happen; upstream
+#     refuses it in `checkMatchingAllowed` (`[SplitOnCoinductive]`) before the
+#     split is attempted.  Widening `isDataOrRecordType` to records without
+#     carrying that guard across makes this file check.
+#   * `RejNoEtaSplit` / `AccNoEtaPatternSplit` — a second twin pair, differing
+#     **only** by the `pattern` keyword.  `patternMatchingAllowed` is `True` for
+#     `YesEta` and, for `NoEta p`, exactly when `p == PatternMatching`, so a port
+#     that read only the `YesEta`/`NoEta` bit refuses the `Acc` row and one that
+#     read only the payload accepts the `Rej` row.  `agda` 2.9.0 answers
+#     `[SplitOnNonEtaRecord]` on the `Rej` row.
+#   * `AccRecordSplitWhich` / `RejRecordSplitWhich` — the which-candidate twins
+#     for the record half: `T true = Unit; T false = Empty` again, and the two
+#     files differ only in which of the two fields the right-hand side projects.
+#     The `Acc` row's exit 0 therefore means the match bound the fields in the
+#     right order and the clause reduced, not merely that the split was allowed.
+#   * `AccRecordParams` — a *parameterised* record.  A record's arguments are
+#     **all** parameters (`pars = mustAllApplyElims es`, no indices); a port that
+#     reused the `data` arm's `take n_pars` split hands
+#     `disambiguateConstructor` a short parameter list and `piApply` then fails
+#     to strip the constructor's binders.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 src="$here/ctor-disamb-oracle/cases"
