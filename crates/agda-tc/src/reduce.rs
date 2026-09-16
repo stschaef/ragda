@@ -1983,6 +1983,19 @@ impl Machine {
             //
             // **Both equations**, as `prim^glue`'s are, and for the same
             // reason.  `t` is argument 4 here.
+            //
+            // # Unreachable today, and deliberately kept
+            //
+            // `prim^glueU` is **withheld** — `crate::primitive::computes` does
+            // not list it and `primitive_impl` does not answer for it — so no
+            // file can declare it and nothing reaches this arm.  See
+            // `crate::primitive::cubical::hcompu`'s header: what is missing is
+            // not this reduction but a `checkPrimitive` that can match the
+            // ported *type* against `HCompU.agda`'s own declaration.  The arm
+            // stays because it is complete and because turning the primitive on
+            // must not also mean re-deriving it; the `computes` gate at the top
+            // of `step_prim` is what keeps it dormant, and that is one place,
+            // not two.
             P::Prim_glueU => {
                 if !self.prim_reduced(&spine, 1) {
                     return self.prim_force(p, f, arity, spine, 1);
@@ -2024,6 +2037,9 @@ impl Machine {
             // face is decided here.  If that transport then needs a face this
             // port has not got, `primTransp`'s own arm refuses — which is where
             // the obligation belongs.
+            //
+            // Unreachable today for the same reason `Prim_glueU`'s arm above
+            // is, and kept for the same reason.
             P::Prim_unglueU => {
                 if !self.prim_reduced(&spine, 1) {
                     return self.prim_force(p, f, arity, spine, 1);
