@@ -199,6 +199,80 @@ cat > "$d/AccCompileConstructor.body" <<'EOF'
 {-# COMPILE ThereIsNoSuchBackend true = whatever #-}
 EOF
 
+# ---- the four wrong accepts opening the COMPILE arm exposed ---------------
+#
+# None of these is about a pragma.  They are here because the `COMPILE`
+# refusal was the only thing keeping the `test/Fail` cases that name them at
+# exit 86, so they are what this suite has to keep shut now that it is open.
+cat > "$d/RejAsPatternShadowsConstructor.body" <<'EOF'
+-- `~/agda/test/Fail/Issue4631AsPatternShadowsConstructor`.  An `@`-variable
+-- may not shadow a constructor (#4631): upstream warns
+-- `AsPatternShadowsConstructorOrPatternSynonym`, *ignores the binding*, and
+-- the `true` on the right is then the constructor, so the clause is
+-- `[UnequalTypes] Bool is not a subtype of Set`.  Binding it makes the file
+-- check, which is what this build did.
+test : Set → Set
+test true@_ = true
+EOF
+
+cat > "$d/AccAsPatternFreshName.body" <<'EOF'
+-- The sibling that must keep working: an `@`-variable that shadows nothing is
+-- an ordinary binding, and the `A` on the right is it.
+test : Set → Set
+test A@_ = A
+EOF
+
+cat > "$d/RejAbsurdMatchArgsAreCompared.body" <<'EOF'
+-- `~/agda/test/Fail/Issue2580`, whose golden is `[UnequalTerms]`.  Two bugs
+-- met here: `bothAbsurd` without its `isAbsurdLambdaName` guard treated every
+-- user-written absurd match as an absurd lambda and returned "equal" without
+-- looking at the spines; and positivity saw no match in an absurd clause, so
+-- the argument was `Unused`, hence `Nonvariant`, hence skipped.  Either one
+-- alone is enough to accept this file.
+data Empty : Set where
+
+data _==_ {A : Set} (x : A) : A → Set where
+  refl : x == x
+
+abort : (A : Set) {_ : Empty} → A
+abort A {}
+
+test : (x y : Empty) → abort Bool {x} == abort Bool {y}
+test x y = refl
+EOF
+
+cat > "$d/AccAbsurdMatchSameArg.body" <<'EOF'
+-- The Acc sibling of `RejAbsurdMatchArgsAreCompared`, differing only in that
+-- both sides really are the same argument.  Without it the Rej row could be
+-- passed by refusing absurd matches outright.
+data Empty : Set where
+
+data _==_ {A : Set} (x : A) : A → Set where
+  refl : x == x
+
+abort : (A : Set) {_ : Empty} → A
+abort A {}
+
+test : (x : Empty) → abort Bool {x} == abort Bool {x}
+test x = refl
+EOF
+
+cat > "$d/RejLiteralTooBig.body" <<'EOF'
+-- `~/agda/test/Fail/LiteralTooBig`.  `expandLitPattern` refuses a natural
+-- literal pattern above 20 (and below 0); this port splits on the literal
+-- rather than expanding it, so the guard had nowhere to fire.
+test : Nat → Set
+test 42 = Nat
+test _  = Nat
+EOF
+
+cat > "$d/AccLiteralSmallEnough.body" <<'EOF'
+-- The sibling: 20 is the boundary `expandLitPattern` allows.
+test : Nat → Set
+test 20 = Nat
+test _  = Nat
+EOF
+
 cat > "$d/AccCompileNotInScope.body" <<'EOF'
 -- A COMPILE pragma naming nothing.  Upstream `notInScopeWarning`s and drops
 -- it; the warning is benign, so the file still exits 0.  Measured against

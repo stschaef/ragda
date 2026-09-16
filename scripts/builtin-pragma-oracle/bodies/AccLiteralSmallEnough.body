@@ -1,0 +1,4 @@
+-- The sibling: 20 is the boundary `expandLitPattern` allows.
+test : Nat → Set
+test 20 = Nat
+test _  = Nat

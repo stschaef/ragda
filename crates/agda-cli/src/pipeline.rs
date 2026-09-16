@@ -3349,11 +3349,40 @@ fn certifiable_decl_(
         //       — verified by hand: with the prim library on the include path
         //       `Issue2580`'s only complaint is this arm, one import away.
         //
-        //   So the four are real holes in this build, currently masked by a
-        //   guard that was never aimed at them. Opening the arm means closing
-        //   them first; the order is not negotiable, because a wrong accept is
-        //   the one unacceptable outcome. The payment for keeping it shut is
-        //   named above and it is 35 `Succeed` cases.
+        //   So the four are real holes in this build, masked by a guard that
+        //   was never aimed at them. Opening the arm means closing them first;
+        //   the order is not negotiable, because a wrong accept is the one
+        //   unacceptable outcome.
+        //
+        //   **All four are closed, and the arm is open.** Each was a distinct
+        //   pre-existing defect, and each reproduces on the unmodified
+        //   baseline binary in a file that mentions no builtin at all:
+        //
+        //     * `Issue4631…` — `concrete_to_abstract`'s `C.AsP` arm bound the
+        //       `@`-variable unconditionally, i.e. the pre-#4631 behaviour.
+        //       Now `unambiguousConOrDef`'d, warning
+        //       `AsPatternShadowsConstructorOrPatternSynonym` and dropping the
+        //       binding, so the right-hand side is the *constructor*.
+        //     * `Issue2580` — two bugs at once. `conversion::atom::both_absurd`
+        //       had dropped upstream's `isAbsurdLambdaName` guard, so every
+        //       user-written absurd match was "an absurd lambda" and two
+        //       applications of one compared equal without their spines being
+        //       looked at; and `positivity`'s `add_clause_arg_matches` saw no
+        //       match in an absurd clause (this port's `rules::lhs` leaves a
+        //       `VarP` where upstream splits), so the argument read `Unused`,
+        //       hence `Nonvariant`, hence skipped by `compare_elims`. A/B
+        //       tested: fixing either alone still accepts the repro.
+        //     * `LiteralTooBig` — `expandLitPattern`'s `n > 20` and `n < 0`
+        //       guards had nowhere to fire, because `rules::lhs` splits on the
+        //       literal instead of expanding it. Ported in `split_arg`'s
+        //       `LitP` arm.
+        //     * `Issue1296` — an imported module with an interaction point is
+        //       `[SolvedButOpenHoles]` upstream (`tcWarningsToError`), and
+        //       nothing here asked. `imports::load` now refuses one.
+        //
+        //   Measured after all four, on the same tip: `Succeed` exit-0
+        //   **323 → 363** and `Fail` exit-0 **2 → 2**, i.e. the 40 cases are
+        //   collected and no wrong accept is.
         //
         // * `definitions::nice_pragma` drops `{-# POLARITY #-}` outright
         //   (`P::PolarityPragma(..) => Ok(Vec::new())`).
