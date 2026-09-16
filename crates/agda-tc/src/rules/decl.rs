@@ -2555,12 +2555,31 @@ fn refuse_short_record_section(tc: &mut Tc<'_>, m: &a::name::ModuleName) -> TCM<
 /// # Not reached at all: `open import M args`
 ///
 /// Upstream's `ConcreteToAbstract` desugars `open import M es` into `import M
-/// as fresh` followed by `checkModuleMacro … (C.SectionApp … fresh es)`;
+/// as fresh` followed by `checkModuleMacro … (C.SectionApp … fresh es)`
+/// (`ConcreteToAbstract.hs:2096`);
 /// `concrete_to_abstract::scope_check_import` drops `es` on the floor instead,
-/// so no `A.Apply` is ever produced for it.  That is a *scope-checker* gap and
-/// it is left open: of the 306 `test/{Succeed,Fail}` files whose `open import`
-/// is followed by something, every one is a `using`/`hiding`/`renaming`/
-/// `public`/`as` directive rather than a module argument.
+/// so no `A.Apply` is ever produced for it.  That is a *scope-checker* gap.
+///
+/// **This paragraph used to end "…and it is left open: of the 306
+/// `test/{Succeed,Fail}` files whose `open import` is followed by something,
+/// every one is a `using`/`hiding`/`renaming`/`public`/`as` directive rather
+/// than a module argument."  That is false.**  Bucketing the token that
+/// follows the module name, over every `.agda`/`.lagda*` in both corpora and
+/// discarding the directive keywords, a `--` comment and a second statement
+/// on the same line, leaves **22 module arguments in 20 files**: `Set` most
+/// of them, plus `A`, `something`, `tt`, `T`, `Set1`, `(Set → Set)`, `Param`,
+/// `{b = true}` and `_<=_`.  `Succeed/Issue481` has three on its own;
+/// `Succeed/Issue1530`, `Succeed/Issue5583`, `Fail/Issue481a` and
+/// `Fail/AmbiguousNameFromImportParameterized` are four more.
+///
+/// The gap is nonetheless closed, just not here and not in the scope checker:
+/// `agda-cli`'s `pipeline::certifiable` `D::Import` row refuses
+/// `ImportAs::RawOpenArgs(args)` whenever `args` is non-empty, so a module
+/// containing one cannot be certified and the run cannot reach exit 0.
+/// Measured over all 20: none exits 0; `Fail/Issue481NonExistentModule` is
+/// exit 42 with `[FileNotFound]`, which is its golden, because the import
+/// fails to resolve before the arguments are ever looked at.  What is missing
+/// is upstream's *desugaring*, not a guard.
 fn check_section_application(
     tc: &mut Tc<'_>,
     _erased: &Erased,
