@@ -948,13 +948,36 @@ fn inst_tel(
 /* Data types and constructors                                                */
 /* -------------------------------------------------------------------------- */
 
-/// `isDataOrRecordType`, restricted to `data`.
+/// `DataOrRecord`, the bit [`is_data_or_record_type`] returns alongside the
+/// name.  Upstream's `IsRecord` carries the record's induction and eta, which
+/// this port reads back off the `Definition` at the one place that needs them
+/// ([`check_matching_allowed`]) rather than carrying a second copy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DataOrRecord {
+    IsData,
+    IsRecord,
+}
+
+/// `isDataOrRecordType` (`Rules/LHS.hs:1667`): the name, its parameters and its
+/// indices, and which of the two it is.
 ///
-/// Returns the data type's name, its parameters and its indices.
-pub(crate) fn is_data_type(
+/// A record's arguments are **all** parameters and it has no indices —
+/// upstream's `pars = mustAllApplyElims es; return (IsRecord …, d, s, pars, [])`
+/// — which is why the split is not `dd.n_pars` for both.
+///
+/// # What this does not reproduce
+///
+/// Upstream returns the type's *principal* sort as well (issue #7503: `dataSort`
+/// for a `data`, `shouldBeSort (defType d `piApplyM` pars)` for a record) and
+/// `checkSortOfSplitVar` reads it in place of the sort recorded on `a`.  The one
+/// caller here ([`split_con`]) refuses every `Prop`-sorted split outright, on
+/// `a`'s own sort, so the finer sort is not consulted; the note is here so that
+/// whoever ports `checkSortOfSplitVar` properly knows it is missing rather than
+/// deliberate.
+pub(crate) fn is_data_or_record_type(
     tc: &mut Tc<'_>,
     a: Type,
-) -> TCM<Option<(QNameId, Vec<TermId>, Vec<TermId>)>> {
+) -> TCM<Option<(DataOrRecord, QNameId, Vec<TermId>, Vec<TermId>)>> {
     let b = crate::reduce::whnf(tc, a.term)?;
     let head = b.ignore();
     let Term::Def(d, es) = tc.st.terms.term(head) else {
@@ -967,27 +990,73 @@ pub(crate) fn is_data_type(
     let Some(def) = tc.st.def_id(d).and_then(|i| tc.st.definition(i)) else {
         return Ok(None);
     };
-    let Defn::Datatype(dd) = &def.the_def else {
-        return Ok(None);
-    };
-    let n = (dd.n_pars as usize).min(args.len());
-    let pars: Vec<TermId> = args[..n].iter().map(|(_, u)| *u).collect();
-    let ixs: Vec<TermId> = args[n..].iter().map(|(_, u)| *u).collect();
-    Ok(Some((d, pars, ixs)))
+    match &def.the_def {
+        Defn::Datatype(dd) => {
+            let n = (dd.n_pars as usize).min(args.len());
+            let pars: Vec<TermId> = args[..n].iter().map(|(_, u)| *u).collect();
+            let ixs: Vec<TermId> = args[n..].iter().map(|(_, u)| *u).collect();
+            Ok(Some((DataOrRecord::IsData, d, pars, ixs)))
+        }
+        Defn::Record(_) => {
+            let pars: Vec<TermId> = args.iter().map(|(_, u)| *u).collect();
+            Ok(Some((DataOrRecord::IsRecord, d, pars, Vec::new())))
+        }
+        _ => Ok(None),
+    }
 }
 
-/// `getFullyAppliedConType`: the data type, its parameters, and the
-/// constructor's type applied to them.
+/// `isDataOrRecordType`, restricted to `data`.
+///
+/// Returns the data type's name, its parameters and its indices.
+///
+/// The restriction is not an oversight.  Its one remaining caller is the
+/// unifier's `con_arg_types`, which is the gate on the `Injectivity` step and
+/// wants "a `data` family with no indices"; it reads the `ixs` this returns and
+/// bails unless they are empty, so a record — which has no indices at all —
+/// would otherwise sail through a gate meant to keep the K rule out.
+/// [`split_con`] and [`fully_applied_con_type`] use [`is_data_or_record_type`]
+/// instead, and because `con_arg_types` runs *this* check first and only then
+/// calls [`fully_applied_con_type`], widening the latter left the unifier
+/// untouched.
+pub(crate) fn is_data_type(
+    tc: &mut Tc<'_>,
+    a: Type,
+) -> TCM<Option<(QNameId, Vec<TermId>, Vec<TermId>)>> {
+    match is_data_or_record_type(tc, a)? {
+        Some((DataOrRecord::IsData, d, pars, ixs)) => Ok(Some((d, pars, ixs))),
+        _ => Ok(None),
+    }
+}
+
+/// `getFullyAppliedConType` (`Datatypes.hs:101`): the data **or record** type,
+/// its parameters, and the constructor's type applied to them.
 ///
 /// Also used by the unifier's `Injectivity` step, which needs the argument
 /// telescope to give the decomposed equations their types — without which
 /// `Solution` cannot fire on them.
+///
+/// # Records
+///
+/// Upstream does not go through `isDataOrRecordType` at all: it reads
+/// `conData`/`conPars` off the *constructor* and matches `Def d es | d == cdata`,
+/// which is uniform in data and record.  This port keeps its own shape — ask
+/// the type what it is, then check the constructor belongs to it — and the two
+/// agree on both, because [`is_data_or_record_type`] takes a record's
+/// parameters to be **all** its arguments, which is what `take conPars es` comes
+/// to for a fully applied record.
+///
+/// Restricting this to `data` was not a decision: it was the reason
+/// `updateProblemEqs` silently declined to decompose a record constructor
+/// equation, which left the equation needing a split, which reached `splitArg`
+/// with an already-eta-expanded term and failed there on "cannot pattern match
+/// on a non-variable" — one step downstream of the real gap, and with a message
+/// naming neither records nor the decomposition.
 pub(crate) fn fully_applied_con_type(
     tc: &mut Tc<'_>,
     c: crate::syntax_internal::ConHeadId,
     a: Type,
 ) -> TCM<Option<(QNameId, Vec<TermId>, Type)>> {
-    let Some((d, pars, _)) = is_data_type(tc, a)? else {
+    let Some((_, d, pars, _)) = is_data_or_record_type(tc, a)? else {
         return Ok(None);
     };
     let cname = tc.st.terms.con_head(c).name;
@@ -1158,6 +1227,16 @@ fn split_arg(tc: &mut Tc<'_>, st: &LHSState, k: usize) -> TCM<LHSState> {
     let tel = st.tel.clone();
     let i = tc.add_context_tele(&tel, |tc| is_var(tc, eq.term))?;
     let Some(i) = i else {
+        // Upstream is `isEtaVar v a`, not `isVar`: a variable of eta-record type
+        // may arrive here already eta-expanded into its constructor, and
+        // `isEtaVar` walks back through the projections to the variable
+        // underneath.  [`is_var`] is the plain version, so this port refuses
+        // where upstream would have found the variable.  That is the
+        // over-rejecting direction and it is **not** where a record
+        // constructor pattern is meant to land: reaching it means
+        // `updateProblemEqs` declined to decompose an equation it should have
+        // (see [`fully_applied_con_type`]), and the message below names the
+        // symptom rather than the cause.
         return crate::rules::generic_error(tc, "Cannot pattern match on a non-variable");
     };
     let n = st.tel.len();
@@ -1266,6 +1345,78 @@ fn copattern_matching_allowed(rd: &crate::monad::state::RecordData) -> bool {
         EtaEquality::Specified(true) | EtaEquality::Inferred(true) => true,
         _ => !rd.pattern_matching,
     }
+}
+
+/// `patternMatchingAllowed` at a record (`Syntax/Common.hs:263`).
+///
+/// ```haskell
+/// instance PatternMatchingAllowed HasEta where
+///   patternMatchingAllowed = \case
+///     YesEta  -> True
+///     NoEta p -> p == PatternMatching
+/// ```
+///
+/// The dual of [`copattern_matching_allowed`], and it reads the *same two*
+/// fields the other way round: `eta_equality` is the `YesEta`/`NoEta` bit and
+/// `pattern_matching` is `NoEta`'s payload, `true` for `PatternMatching`.
+fn pattern_matching_allowed(rd: &crate::monad::state::RecordData) -> bool {
+    use crate::monad::state::EtaEquality;
+    match rd.eta_equality {
+        EtaEquality::Specified(true) | EtaEquality::Inferred(true) => true,
+        _ => rd.pattern_matching,
+    }
+}
+
+/// `checkMatchingAllowed` (`Rules/LHS.hs:1624`), the record half.
+///
+/// ```haskell
+/// checkMatchingAllowed mf d = \case
+///   IsRecord InductionAndEta { recordInduction=ind, recordEtaEquality=eta }
+///     | Just CoInductive <- ind          -> typeError SplitOnCoinductive
+///     | not $ patternMatchingAllowed eta -> typeError $ SplitOnNonEtaRecord d
+///     | otherwise                        -> return ()
+/// ```
+///
+/// # Why this is a refusal and not the two errors
+///
+/// Both verdicts are **rejections** either way, so the direction is safe; what
+/// is not established is the *wording*.  `TypeError` has no `SplitOnCoinductive`
+/// or `SplitOnNonEtaRecord` constructor yet, and adding one is a claim about
+/// every `Fail` golden it would then answer — the standard in this tree is
+/// per-constructor evidence, and an earlier pass refused four of five error
+/// constructors it was asked to add after measuring what they would falsely
+/// reject.  A refusal (86) rejects the same programs and claims nothing about
+/// the message, so it is what this does until the goldens are measured.
+///
+/// What it must *not* do is fall through: a match on a coinductive record's
+/// constructor is the one thing in this function whose absence is a soundness
+/// bug rather than a message bug.
+fn check_matching_allowed(tc: &mut Tc<'_>, d: QNameId) -> TCM<()> {
+    let Some(def) = tc.st.def_id(d).and_then(|i| tc.st.definition(i)) else {
+        return Err(TCErr::NotImplemented(
+            "a record type with no Definition in the signature",
+        ));
+    };
+    let Defn::Record(rd) = &def.the_def else {
+        // The caller only reaches here on `DataOrRecord::IsRecord`, which is
+        // read off this very `Defn`.
+        return crate::monad::base::impossible();
+    };
+    if rd.induction == Some(agda_syntax::common::Induction::CoInductive) {
+        return Err(TCErr::NotImplemented(
+            "matching on a coinductive record's constructor (upstream reports \
+             SplitOnCoinductive; this build has no such error constructor and \
+             rejects without naming it)",
+        ));
+    }
+    if !pattern_matching_allowed(rd) {
+        return Err(TCErr::NotImplemented(
+            "matching on the constructor of a no-eta record that was not \
+             declared `pattern` (upstream reports SplitOnNonEtaRecord; this \
+             build has no such error constructor and rejects without naming it)",
+        ));
+    }
+    Ok(())
 }
 
 /// `checkParameters dc d pars` (`Rules/LHS.hs:2067`).
@@ -1986,17 +2137,30 @@ fn split_con(
     let d1 = delta1.clone();
     let n1 = delta1.len() as u32;
 
-    let (d, pars, ixs) = {
-        let r = tc.add_context_tele(&d1, |tc| is_data_type(tc, a))?;
+    let (dr, d, pars, ixs) = {
+        let r = tc.add_context_tele(&d1, |tc| is_data_or_record_type(tc, a))?;
         match r {
             Some(x) => x,
             None => {
                 return Err(TCErr::NotImplemented(
-                    "constructor pattern at a non-`data` type (record, or an unchecked signature)",
+                    "constructor pattern at a type that is neither a data nor a \
+                     record type (an unchecked signature, an abstract or \
+                     postulated type, or a Def this build does not reduce)",
                 ))
             }
         }
     };
+
+    // `checkMatchingAllowed mf d dr` — "No splitting on e.g. coinductive
+    // constructors."  There is nothing to check for a `data` type here
+    // (upstream's `IsData` arm is about *let*-patterns, which this port does not
+    // reach), and for a record it is the guard that keeps a match on a
+    // coinductive constructor out.  That is not a message-quality matter: a
+    // clause that matches on a coinductive record's constructor has forced the
+    // value, and the guardedness checker's whole argument is that it cannot be.
+    if dr == DataOrRecord::IsRecord {
+        check_matching_allowed(tc, d)?;
+    }
 
     // "The constructor should construct an element of this datatype."
     let (c, b) = tc.add_context_tele(&d1, |tc| disambiguate_constructor(tc, amb, d, &pars))?;
