@@ -1,0 +1,8 @@
+-- The same shape with a fibrant Δ₂ binder: the `loop tel` half must accept it.
+open import Agda.Primitive
+
+data Unit : Set where
+  unit : Unit
+
+f : Unit -> Unit -> Unit
+f unit y = unit

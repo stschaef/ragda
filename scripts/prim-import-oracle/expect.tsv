@@ -1,0 +1,28 @@
+# case                 on    off
+# Each row is one `bodies/<case>.body` compiled twice: once after
+# `opts-on.inc` (`--prop --two-level`) and once after `opts-off.inc`
+# (`--no-prop --no-two-level`).  `ok` means exit 0 is required from BOTH
+# binaries, `no` means non-zero from both.
+#
+# The `off` column is the soundness column for the option guards: a `no` there
+# is a program `agda` refuses with `[NeedOptionProp]` or
+# `[NeedOptionTwoLevel]` and that a port without `univChecks` accepts.
+# The `on` column is the soundness column for the fibrancy rows, and the
+# over-rejection column for everything else.
+PropType                 ok    no
+PropLevelArg             ok    no
+PropTerm                 ok    no
+PropOmega                ok    no
+SSetType                 ok    no
+SSetOmega                ok    no
+SSetTerm                 ok    no
+SetType                  ok    ok
+SetOmega                 ok    ok
+LevelKit                 ok    ok
+Renaming                 ok    ok
+FibrantSplitOk           ok    ok
+CoFibrantTelOk           ok    ok
+StrictSplitStrict        ok    no
+FibrantSplitStrict       no    no
+FibrantSplitOmega        no    no
+CoFibrantTelStrict       no    no

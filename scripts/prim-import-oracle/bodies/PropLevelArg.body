@@ -1,0 +1,6 @@
+-- `isType_`'s `A.App` arm: `Prop ℓ`, one visible level argument.  Upstream
+-- runs `univChecks` *before* the `hasUniversePolymorphism` guard, so this must
+-- report the Prop refusal and not the universe-polymorphism one.
+open import Agda.Primitive
+
+postulate A : Prop lzero

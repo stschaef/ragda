@@ -125,6 +125,78 @@ pub fn is_name_of_univ(q: &a::name::QName) -> Option<(UnivSize, Univ)> {
     Some((size, u))
 }
 
+/// `univChecks` (`Rules/Application.hs:1614`):
+///
+/// ```haskell
+/// univChecks :: Univ -> TCM ()
+/// univChecks = \case
+///   UProp -> unlessM isPropEnabled $ typeError NeedOptionProp
+///   UType -> pure ()
+///   USSet -> unlessM isTwoLevelEnabled $ typeError NeedOptionTwoLevel
+/// ```
+///
+/// # Where it goes, and why every one of the three sites needs it
+///
+/// Upstream calls this at exactly three places, and they are **all** of the
+/// places where [`is_name_of_univ`] has just said yes:
+///
+/// * `isType_`'s `A.Def' x suffix` arm (`Rules/Term.hs:150`) — `A : Prop`;
+/// * `isType_`'s `A.App` arm (`Rules/Term.hs:161`) — `A : Prop ℓ`, ahead of
+///   the `hasUniversePolymorphism` guard already transcribed there;
+/// * `inferUniv` (`Rules/Application.hs:1608`), which both `checkUniv` and
+///   the inference path go through — a universe in *term* position, e.g.
+///   `f Prop` or `X = Prop`.
+///
+/// Ported at the corresponding three: [`is_type_go`]'s two arms and
+/// `rules::application::univ_sort`.  The third is not decoration: without it
+/// `_ = Prop` under `--no-prop` is a universe in term position and never
+/// passes through `isType_` at all.  `scripts/prim-import-oracle.sh`'s
+/// `RejPropTerm` is that spelling and fails if this is called only from
+/// `is_type_go`.
+///
+/// # Why `UType` has no arm and must not grow one
+///
+/// `Set` is always legal; there is no `--no-set`.  The two guards are about
+/// the *other* two flavours, and the asymmetry is upstream's.
+///
+/// # Reachability
+///
+/// Both options are off by default, yet neither error is reachable on an
+/// ordinary file, because the scope checker never puts `Prop` or `SSet` in
+/// scope without them: `importPrimitives` assembles the implicit
+/// `open import Agda.Primitive using (…)` with `Prop` in the using-list only
+/// under `isPropEnabled` and `SSet` only under `isTwoLevelEnabled`
+/// (`ConcreteToAbstract.hs:1597`, ported at
+/// `agda_syntax::translation::concrete_to_abstract::import_primitives`).  A
+/// use of a name that is not in scope is `NotInScope`, not this.
+///
+/// The one way to reach it is the file that writes `open import
+/// Agda.Primitive` itself, which brings all of them into scope regardless of
+/// the options.  That is why this function had to exist before
+/// `agda_cli::pipeline`'s `certifiable_decl` could stop refusing such an
+/// import outright, and it is why the whole of its corpus is
+/// `~/agda/test/Fail/NeedOptionProp` and `~/agda/test/Fail/NeedOptionTwoLevel`
+/// — the two files that do exactly that.
+pub(crate) fn univ_checks(tc: &mut Tc<'_>, u: Univ) -> TCM<()> {
+    match u {
+        Univ::UProp => {
+            if tc.st.pragma_options().prop_enabled() {
+                Ok(())
+            } else {
+                type_error(tc, TypeError::NeedOptionProp)
+            }
+        }
+        Univ::UType => Ok(()),
+        Univ::USSet => {
+            if tc.st.pragma_options().two_level_enabled() {
+                Ok(())
+            } else {
+                type_error(tc, TypeError::NeedOptionTwoLevel)
+            }
+        }
+    }
+}
+
 /// `suffixToLevel`: `Set₁` carries its level in the name's suffix.
 ///
 /// # A suffix that does not fit is a **refusal**, not a zero
@@ -382,6 +454,9 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
         // `Prop`/`Set`/`SSet` and their ω forms, applied to nothing.
         a::Expr::Def_(d) => {
             if let Some((size, u)) = is_name_of_univ(&d.name) {
+                // `univChecks u`, `Rules/Term.hs:150` — the first thing the
+                // arm does, before the suffix is looked at.
+                univ_checks(tc, u)?;
                 let n = suffix_to_level(d.suffix)?;
                 let s = match size {
                     UnivSize::USmall => {
@@ -402,6 +477,14 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
                 if let a::Expr::Def_(d) = f {
                     if d.suffix == a::name::Suffix::NoSuffix {
                         if let Some((UnivSize::USmall, u)) = is_name_of_univ(&d.name) {
+                            // `univChecks u`, `Rules/Term.hs:161`.  Upstream
+                            // puts it *ahead* of the
+                            // `hasUniversePolymorphism` guard below, and the
+                            // order is observable: `Prop 0` under
+                            // `--no-prop --no-universe-polymorphism` reports
+                            // `[NeedOptionProp]`, not
+                            // `[NeedOptionUniversePolymorphism]`.
+                            univ_checks(tc, u)?;
                             // ```haskell
                             // unlessM hasUniversePolymorphism $
                             //   typeError NeedOptionUniversePolymorphism

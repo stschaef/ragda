@@ -1,0 +1,4 @@
+-- `SSetω`: the `ULarge` two-level row.
+open import Agda.Primitive
+
+postulate A : SSetω

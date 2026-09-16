@@ -2225,6 +2225,232 @@ fn split_lit(
     rebuild(tc, st, delta1.clone(), delta2, rho3)
 }
 
+/// `univFibrancy` (`Syntax/Internal/Univ.hs:89`) lifted to a whole sort, as
+/// `isFibrant'` and `isCoFibrantSort` (`TypeChecking/Irrelevance.hs:421`,
+/// `:441`) read it.
+///
+/// The two differ on exactly two rows, so they are one table here with two
+/// columns rather than two tables that could drift apart:
+///
+/// | sort | `isFibrant'` | `isCoFibrantSort` |
+/// |---|---|---|
+/// | `Univ u _`, `Inf u _` | `univFibrancy u == IsFibrant` | the same |
+/// | `LockUniv` | `False` | **`True`** |
+/// | `IntervalUniv` | `False` | **`True`** |
+/// | `SizeUniv`, `LevelUniv`, `DefS`, `DummyS` | `False` | `False` |
+/// | `PiSort`/`FunSort`/`UnivSort`/`MetaS` | `__IMPOSSIBLE__` (reduced away) | the same |
+///
+/// `None` is the `__IMPOSSIBLE__` row *and* the blocked row: upstream reaches
+/// neither because `ifBlocked` has already peeled the first and `reduce` the
+/// second.  Here a sort that still reduces to one of those four after
+/// [`crate::conversion::sorts::reduce_sort`] is a sort this build cannot
+/// classify, and the caller refuses rather than guessing a `bool` — which of
+/// the two guesses would be wrong depends on which column you are in, so
+/// there is no safe default to pick.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Fibrancy {
+    fibrant: bool,
+    cofibrant: bool,
+}
+
+fn fibrancy(tc: &Tc<'_>, s: crate::syntax_internal::SortId) -> Option<Fibrancy> {
+    use crate::syntax_internal::{Sort, Univ};
+    let both = |b: bool| {
+        Some(Fibrancy {
+            fibrant: b,
+            cofibrant: b,
+        })
+    };
+    match tc.st.terms.sort(s) {
+        // `univFibrancy`: `UProp` and `UType` are `IsFibrant`, `USSet` is
+        // `IsStrict`.  Same row in both functions.
+        Sort::Univ(u, _) | Sort::Inf(u, _) => both(u != Univ::USSet),
+        Sort::LockUniv | Sort::IntervalUniv => Some(Fibrancy {
+            fibrant: false,
+            cofibrant: true,
+        }),
+        Sort::SizeUniv | Sort::LevelUniv | Sort::DefS(..) | Sort::DummyS(_) => both(false),
+        Sort::PiSort(..)
+        | Sort::FunSort(..)
+        | Sort::UnivSort(_)
+        | Sort::MetaS(..) => None,
+    }
+}
+
+/// `checkSortOfSplitVar`'s `Just UType{} -> whenM isTwoLevelEnabled
+/// checkFibrantSplit` arm (`Rules/LHS.hs:2091`, `:2113`):
+///
+/// ```haskell
+/// checkFibrantSplit
+///   | IsRecord _ <- dr       = return ()
+///   | Just target <- mtarget = do
+///     checkIsFibrant target
+///     let loop EmptyTel = pure ()
+///         loop (ExtendTel a tel) = do
+///           checkIsCoFibrant (unDom a)
+///           underAbstractionAbs a tel loop
+///     loop tel
+///   | otherwise              = splitOnFibrantError Nothing
+/// ```
+///
+/// # What this is actually about, and why it is not decoration
+///
+/// With `--two-level` (or `--cubical`, which implies it — see
+/// [`crate::monad::options::PragmaOptions::two_level_enabled`]) the sorts
+/// split into *fibrant* ones, `Set`/`Prop` and their ω forms, and *strict*
+/// ones, `SSet`/`SSetω`.  Eliminating a fibrant type into a strict one is the
+/// two-level system's central prohibition: it is what stops a strict equality
+/// from being transported along a fibrant one.  `~/agda/test/Fail/Issue4951a`
+/// is four lines of it —
+///
+/// ```agda
+/// {-# OPTIONS --two-level #-}
+/// data Unitω : Setω  where tt : Unitω
+/// data SUnit : SSet  where tt : SUnit
+/// f3 : Unitω → SUnit
+/// f3 tt = tt
+/// ```
+///
+/// — and `agda` 2.9.0 rejects it `[SortOfSplitVarError]`.
+///
+/// **This build accepted it, and accepted it without any `Agda.Primitive`
+/// import at all.**  The same file with `Unit : Set` in place of `Unitω`
+/// needs nothing but `--two-level`, because `importPrimitives` puts `SSet` in
+/// the implicit using-list as soon as `isTwoLevelEnabled`, and it exited 0
+/// here while `agda` gave `[SortOfSplitVarError]`.  So this is not a hole the
+/// `Agda.Primitive` refusal in `agda_cli::pipeline` was guarding; that
+/// refusal merely kept `Issue4951a`/`Issue4951b` from *reaching* the checker,
+/// and `scripts/prim-import-oracle.sh`'s `RejFibrantSplit` pins the spelling
+/// that reached it all along.
+///
+/// # Where it deviates: `Nothing` refuses, and it costs one `Succeed` case
+///
+/// Upstream's two predicates return a `Bool` for every sort a reduced
+/// `Sort` can be, because the four compound rows are `__IMPOSSIBLE__` there.
+/// This port has no such guarantee — a sort may still be a `PiSort` or an
+/// unsolved `MetaS` after [`crate::conversion::sorts::reduce_sort`] — so
+/// [`fibrancy`] answers `None` and the split is refused with
+/// `NotImplemented`.
+///
+/// `isFibrant'`'s `Left b` row is folded into that same `None`, and **this is
+/// not the same verdict upstream reaches.**  It was measured, not assumed.
+/// `isFibrant'` opens with `ifBlocked (getSort s)`, and the `Left b` it
+/// produces for a sort meta goes to `softTypeError`, which the left-hand-side
+/// checker turns into a *postponed* constraint rather than a rejection.  Both
+/// outcomes were run against `agda` 2.9.0:
+///
+/// * `~/agda/test/Succeed/Issue4899` — `f : (x : Unit) → _` under `--cubical`,
+///   split on `unit` while the codomain is still a meta.  `agda` **accepts**:
+///   the check is postponed, the meta is later solved to `x ≡ x`, and the
+///   re-run finds a fibrant target.
+/// * The same file with the meta left unsolved and the right-hand side in
+///   `SSet` — `agda` reports `[UnsolvedConstraints]` whose body is the
+///   postponed `[SortOfSplitVarError]`, "blocked on _5".
+///
+/// So upstream neither accepts nor rejects a blocked target: it waits.  This
+/// port has no postponement channel in `rules::lhs`, and of the two verdicts
+/// it can give, refusing is the one that cannot be a wrong accept.  The
+/// measured price is exactly one case, `Succeed/Issue4899`, which this build
+/// used to accept and now exits 86 on; the price of the other choice is
+/// accepting an elimination out of a fibrant type into a sort that later
+/// turns out to be strict.
+///
+/// # `isInterval`
+///
+/// `checkIsCoFibrant`'s `Right False` arm is `unlessM (isInterval t)`, i.e.
+/// the interval itself is admissible as a domain even though its *sort* said
+/// no.  It cannot fire: `IntervalUniv` is already `cofibrant = true` in the
+/// table above, so a type whose sort is `IntervalUniv` never reaches the
+/// `Right False` arm.  It is upstream's belt-and-braces and is deliberately
+/// not transcribed — writing it would mean writing a function with no
+/// reachable caller, which is this project's signature defect.
+pub(crate) fn check_fibrant_split(
+    tc: &mut Tc<'_>,
+    dr: DataOrRecord,
+    asort: crate::syntax_internal::SortId,
+    full_tel: &Telescope,
+    delta2: &Telescope,
+    target: Option<Type>,
+) -> TCM<()> {
+    // `case sortUniv sa of Just UType{} -> whenM isTwoLevelEnabled …`.  The
+    // caller has already handled `Just UProp{}` and every `Nothing`; `Just
+    // USSet{}` is upstream's `return ()`, so only the `UType` row reaches
+    // here and only under the option.
+    if !tc.st.pragma_options().two_level_enabled() {
+        return Ok(());
+    }
+    if !matches!(
+        tc.st.terms.sort(asort),
+        crate::syntax_internal::Sort::Univ(crate::syntax_internal::Univ::UType, _)
+            | crate::syntax_internal::Sort::Inf(crate::syntax_internal::Univ::UType, _)
+    ) {
+        return Ok(());
+    }
+    // `| IsRecord _ <- dr = return ()`.
+    if dr == DataOrRecord::IsRecord {
+        return Ok(());
+    }
+    let Some(target) = target else {
+        // `| otherwise = splitOnFibrantError Nothing`.
+        return crate::rules::type_error(tc, TypeError::SortOfSplitVarError);
+    };
+
+    // `checkIsFibrant target`, and then `loop tel` over Δ₂.  Both are stated
+    // in the context Δ₁(x:A)Δ₂ -- upstream is inside `addContext delta1` and
+    // `underAbstractionAbs` walks into Δ₂ one binder at a time, which is the
+    // same context this reaches by adding the whole of `st.tel` at once.
+    // Only sorts are read, and a sort does not change shape under a context
+    // extension, so the flattening is safe; it is done because `reduce_sort`
+    // needs *some* context for a sort that mentions a variable of Δ₁.
+    let tel = full_tel.clone();
+    let doms: Vec<DomId> = delta2.entries.iter().map(|e| e.dom).collect();
+    let verdicts: Vec<(Option<Fibrancy>, Vec<Option<Fibrancy>>)> =
+        tc.add_context_tele(&tel, |tc| {
+            let ts = crate::conversion::sorts::reduce_sort(tc, target.sort)?.ignore();
+            let tf = fibrancy(tc, ts);
+            let mut ds = Vec::with_capacity(doms.len());
+            for d in &doms {
+                let dt = crate::rules::term::dom_type(tc, *d);
+                let s = crate::conversion::sorts::reduce_sort(tc, dt.sort)?.ignore();
+                ds.push(fibrancy(tc, s));
+            }
+            TCM::Ok(vec![(tf, ds)])
+        })?;
+    let (tf, ds) = &verdicts[0];
+
+    match tf {
+        None => {
+            return Err(TCErr::NotImplemented(
+                "a two-level fibrancy check on a target whose sort this build \
+                 cannot classify (checkSortOfSplitVar's checkIsFibrant on an \
+                 unsolved sort meta, where upstream postpones the clause and \
+                 this build has no postponement channel in the LHS checker -- \
+                 test/Succeed/Issue4899)",
+            ));
+        }
+        Some(f) if !f.fibrant => {
+            return crate::rules::type_error(tc, TypeError::SortOfSplitVarError)
+        }
+        Some(_) => {}
+    }
+    for d in ds {
+        match d {
+            None => {
+                return Err(TCErr::NotImplemented(
+                    "a two-level fibrancy check on a telescope entry whose sort \
+                     this build cannot classify (checkSortOfSplitVar's \
+                     checkIsCoFibrant)",
+                ))
+            }
+            Some(f) if !f.cofibrant => {
+                return crate::rules::type_error(tc, TypeError::SortOfSplitVarError)
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// `splitCon`.
 fn split_con(
     tc: &mut Tc<'_>,
@@ -2286,6 +2512,11 @@ fn split_con(
             "splitting a Prop-sorted variable (needs checkSortOfSplitVar)",
         ));
     }
+    // `Just UType{} -> whenM isTwoLevelEnabled checkFibrantSplit`, the other
+    // arm of the same `case sortUniv sa of`.  `st.target` is upstream's
+    // `Just target` at `Rules/LHS.hs:1395`; the context it is stated in is
+    // `st.tel`, i.e. Δ₁(x:A)Δ₂, which is what [`check_fibrant_split`] adds.
+    check_fibrant_split(tc, dr, asort, &st.tel, delta2, Some(st.target))?;
 
     // "The type of the constructor will end in an application of the datatype."
     let (gamma, ctarget) = tc.add_context_tele(&d1, |tc| pi_view(tc, usize::MAX, b))?;

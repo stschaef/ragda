@@ -1,0 +1,7 @@
+-- `inferUniv` (Rules/Application.hs), i.e. a universe in TERM position.  This
+-- never passes through `isType_`, so a port that called `univChecks` only from
+-- there accepts this file.
+open import Agda.Primitive
+
+X : Set₁
+X = Prop

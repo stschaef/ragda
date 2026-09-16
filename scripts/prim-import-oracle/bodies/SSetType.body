@@ -1,0 +1,4 @@
+-- `univChecks USSet` -> NeedOptionTwoLevel, the `isType_` `A.Def'` arm.
+open import Agda.Primitive
+
+postulate A : SSet

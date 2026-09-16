@@ -1,0 +1,14 @@
+-- `~/agda/test/Fail/Issue4951a` proper: the `Inf UType` row of the fibrancy
+-- table.  `Setω` is fibrant, `SSet` is strict, so the elimination is refused
+-- for the same reason as `FibrantSplitStrict` but through a different arm of
+-- `fibrancy`.
+open import Agda.Primitive
+
+data Unitw : Setω where
+  unitw : Unitw
+
+data SUnit : SSet where
+  su : SUnit
+
+f : Unitw -> SUnit
+f unitw = su

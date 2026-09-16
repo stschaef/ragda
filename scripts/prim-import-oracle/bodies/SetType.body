@@ -1,0 +1,5 @@
+-- The `UType` control: `univChecks` has no arm for `Set` and must not grow
+-- one.  A port that refused every universe name under the guard fails here.
+open import Agda.Primitive
+
+postulate A : Set

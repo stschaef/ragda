@@ -1,0 +1,7 @@
+-- `Setω` is reachable ONLY through an explicit `Agda.Primitive` import: the
+-- implicit `importPrimitives` using-list is `Prop`/`Set`/`SSet` and never the
+-- omega forms.  So this row is the one that fails outright while the import is
+-- refused, under both option settings.
+open import Agda.Primitive
+
+postulate A : Setω

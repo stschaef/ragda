@@ -800,10 +800,47 @@ pub fn split_prime(
     let asort = tc.add_context_tele(&d1, |tc| {
         crate::conversion::sorts::reduce_sort(tc, a.sort)
     })?;
-    if tc.st.terms.sort(asort.ignore()).is_prop() {
+    let asort = asort.ignore();
+    if tc.st.terms.sort(asort).is_prop() {
         return Err(TCErr::NotImplemented(
             "splitting a Prop-sorted variable (needs checkSortOfSplitVar)",
         ));
+    }
+    // The other arm of the same `case`: `Just UType{} -> whenM
+    // isTwoLevelEnabled checkFibrantSplit`.  `Coverage.hs:1438` is
+    // `inContextOfT $ checkSortOfSplitVar dr t' delta2 target` with `target =
+    // scTarget sc`, a `Maybe (Dom Type)`.
+    //
+    // Upstream runs it at the *end* of `split'`, after the neighbourhoods and
+    // after the "precomputed set of constructors does not cover all cases"
+    // guard; it runs here beside the `Prop` refusal instead, for the reason
+    // the paragraph above gives -- that refusal is already out of upstream's
+    // order and keeping the two arms of one `case` together is worth more than
+    // matching an ordering that only decides which of two rejections is
+    // reported first.  Both orders reject the same files.
+    //
+    // `dr` is upstream's, recovered the way `mkDR` builds it: from
+    // `isDataOrRecordType` on the split variable's own type.  A type that is
+    // neither leaves the whole check out, which is the same verdict the
+    // caller reaches a few lines later anyway.
+    {
+        let d1c = delta1.clone();
+        let dr = tc
+            .add_context_tele(&d1c, |tc| crate::rules::lhs::is_data_or_record_type(tc, a))?
+            .map(|(dr, ..)| dr);
+        if let Some(dr) = dr {
+            let target = sc.target.map(|d| crate::rules::term::dom_type(tc, d));
+            let tel = sc.tel.clone();
+            let d2 = delta2.clone();
+            crate::rules::lhs::check_fibrant_split(
+                tc,
+                dr,
+                asort,
+                &tel,
+                &d2,
+                target,
+            )?;
+        }
     }
 
     // Either a constructor split or a literal one.
