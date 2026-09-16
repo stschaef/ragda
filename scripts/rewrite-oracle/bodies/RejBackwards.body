@@ -1,0 +1,9 @@
+-- The must-fail sibling of `AccDirection`.  `sym q : true == b`, so the term
+-- that gets abstracted out of the goal is `true` -- which does not occur in
+-- `T b`.  The goal is unchanged and `unit : T b` does not typecheck.
+postulate
+  b : Bool
+  q : b == true
+
+f : T b
+f rewrite sym q = unit

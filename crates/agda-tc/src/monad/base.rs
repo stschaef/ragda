@@ -918,6 +918,13 @@ pub enum TypeError {
     /// `WithOnFreeVariable A.Expr Term` (`Rules/Term.hs:1964`): `with` on a
     /// module parameter (Agda issue #1342).
     WithOnFreeVariable,
+    /// `CannotRewriteByNonEquation Type` (`Rules/Def.hs:1021`): the expression
+    /// after `rewrite` does not have an equality type.
+    ///
+    /// The type is dropped, as for the four constructors above: it exists
+    /// upstream only to be printed, and `agda-cli` renders an empty body for
+    /// every constructor in its table.
+    CannotRewriteByNonEquation,
     /// `IllTypedPatternAfterWithAbstraction A.Pattern`
     /// (`Rules/LHS.hs:601`): a pattern the with-clause inherited from its
     /// parent no longer typechecks in the with-clause's context, because
