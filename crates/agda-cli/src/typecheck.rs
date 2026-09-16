@@ -2587,11 +2587,50 @@ mod audit {
                         return None;
                     }
                 }
+                // # Why a `Defn::Primitive` with clauses is *relevant*
+                //
+                // `Rules/Builtin.hs`'s `BuiltinPrim` arm reclassifies the
+                // `Defn::Function` `checkFunDef` built into a
+                // `Defn::Primitive` carrying the same clauses.  This arm used
+                // not to exist, and its absence was wrong in both directions.
+                //
+                // *Refusing.*  `Agda/Builtin/Nat.agda` defines nothing but
+                // functions that a `BUILTIN` pragma then reclassifies, so
+                // after the pragmas the signature held no definition this
+                // route counted at all: `relevant` stayed 0, the route
+                // declined, and `acyclic` refused the file on the cycle
+                // `_+_ -> _+_`.  Every module in the corpus that transitively
+                // imports `Agda.Builtin.Nat` died there.
+                //
+                // *Accepting.*  Worse, the skip was not neutral.  A file that
+                // held one ordinary non-recursive function beside the
+                // reclassified one — `three = suc zero + suc (suc zero)`,
+                // which is `scripts/cert-oracle.sh`'s `AccBuiltinPrimCover` —
+                // made `relevant` 1 on the strength of `three` and answered
+                // `Ran` over a signature whose one interesting definition this
+                // route had never looked at.  That is the same shape as the
+                // `Definition::copy` bug recorded above.
+                //
+                // [`PrimitiveData::terminates`] is the evidence, and it is the
+                // footprint the source `Defn::Function` carried — its clauses'
+                // `ClauseRecursive` stamps, which only `rec_check` writes and
+                // only after the size-change analysis ran — copied across in
+                // the same expression that copies the clauses.  A
+                // `Defn::Primitive` from any other source carries `false` and
+                // sends the audit to `acyclic`, which is the safe direction.
+                Defn::Primitive(p) if !p.clauses.is_empty() => {
+                    relevant += 1;
+                    if !p.terminates {
+                        return None;
+                    }
+                }
                 _ => {}
             }
         }
         (relevant > 0).then_some(Discharge::Ran(
-            "every clause has a ClauseRecursive verdict and every record has recTerminates",
+            "every clause has a ClauseRecursive verdict, every record has \
+             recTerminates, and every reclassified primitive carries the one \
+             its clauses were given",
         ))
     }
 

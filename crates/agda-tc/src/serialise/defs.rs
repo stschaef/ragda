@@ -806,9 +806,11 @@ impl Enc<'_> {
                 no_cc(p.inv, "primInv")?;
                 self.cc_ref(w, p.compiled, "primCompiled")?;
                 enc_opaque(w, p.opaque);
-                // `PrimitiveData::covered`.  Not upstream, and not derivable
-                // from anything else in the image: see its doc comment.
+                // `PrimitiveData::covered` and `PrimitiveData::terminates`.
+                // Neither is upstream, and neither is derivable from anything
+                // else in the image: see their doc comments.
                 w.bool(p.covered);
+                w.bool(p.terminates);
             }
         }
         Ok(())
@@ -1397,6 +1399,7 @@ impl Dec<'_> {
                 let compiled = self.cc_ref(r)?;
                 let opaque = dec_opaque(r)?;
                 let covered = r.bool()?;
+                let terminates = r.bool()?;
                 Defn::Primitive(Box::new(PrimitiveData {
                     abstr,
                     name,
@@ -1405,6 +1408,7 @@ impl Dec<'_> {
                     compiled,
                     opaque,
                     covered,
+                    terminates,
                 }))
             }
             t => {

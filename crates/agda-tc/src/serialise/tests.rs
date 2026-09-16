@@ -1273,6 +1273,24 @@ fn every_defn_shape_round_trips() {
             // the shape hash covers (`primitive=covered` in `SHAPE_STRING`),
             // and the cheap direction is this.
             covered: true,
+            // `true` for the same reason, and independently of `covered`: two
+            // adjacent bools are exactly the pair a decoder can read in the
+            // wrong order or collapse into one, and only differing values
+            // would catch that -- so the *other* half of this test is the
+            // `covered: false, terminates: true` case below.
+            terminates: true,
+        })),
+        Defn::Primitive(Box::new(PrimitiveData {
+            abstr: IsAbstract::ConcreteDef,
+            name: intern("primIMin"),
+            clauses: Box::new([]),
+            inv: None,
+            compiled: None,
+            opaque: IsOpaque::TransparentDef,
+            // The two flags disagree, so a decoder that read one byte twice,
+            // or swapped the two, round trips wrong here and the case fails.
+            covered: false,
+            terminates: true,
         })),
     ];
 
