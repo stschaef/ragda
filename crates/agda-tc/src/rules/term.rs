@@ -399,6 +399,29 @@ fn is_type_go(tc: &mut Tc<'_>, e0: &a::Expr) -> TCM<Type> {
                 if let a::Expr::Def_(d) = f {
                     if d.suffix == a::name::Suffix::NoSuffix {
                         if let Some((UnivSize::USmall, u)) = is_name_of_univ(&d.name) {
+                            // ```haskell
+                            // unlessM hasUniversePolymorphism $
+                            //   typeError NeedOptionUniversePolymorphism
+                            // ```
+                            //
+                            // `Rules/Term.hs:161`, *before* `checkLevel`: the
+                            // level argument is never examined, so
+                            // `~/agda/test/Fail/NeedOptionUniversePolymorphism`
+                            // reports this and not "1 is not a Level" for its
+                            // `Type 1`.  Keeping the order matters for the
+                            // message a golden compares against, not only for
+                            // the verdict.
+                            //
+                            // The guard is the whole condition and the option
+                            // is on by default, so this arm is unreachable
+                            // unless the file (or the command line) passed
+                            // `--no-universe-polymorphism`.
+                            if !tc.st.pragma_options().has_universe_polymorphism() {
+                                return type_error(
+                                    tc,
+                                    TypeError::NeedOptionUniversePolymorphism,
+                                );
+                            }
                             let l = check_level(tc, &app.arg)?;
                             let s = tc.st.terms.univ_sort(Tier::Scratch, u, l);
                             return sort_of(tc, s);

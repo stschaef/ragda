@@ -1310,6 +1310,18 @@ pub(crate) fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bo
         "Agda/Builtin/Word/Properties.agda",
     ];
 
+    prim_relative(input).is_some_and(|rel| SAFE.contains(&rel.as_str()))
+}
+
+/// `relativizeAbsolutePath fp primLibDir`, as a `/`-joined string.
+///
+/// Extracted from [`builtin_module_with_safe_postulates`] when
+/// [`primitive_module_kind`] needed the same answer; the deviation note on
+/// that function — how `primLibDir` is recognised, and the one direction in
+/// which the recognition is lenient — is the note for this one too, and both
+/// callers inherit it rather than restating it.
+#[cfg(feature = "scope")]
+fn prim_relative(input: &std::path::Path) -> Option<String> {
     let comps: Vec<&str> = input
         .components()
         .filter_map(|c| match c {
@@ -1319,15 +1331,55 @@ pub(crate) fn builtin_module_with_safe_postulates(input: &std::path::Path) -> bo
         .collect();
     // The *last* `lib/prim` pair, so a datadir that itself lives under one
     // still relativises against the innermost.
-    let Some(i) = comps
+    let i = comps
         .windows(2)
         .rposition(|w| w == ["lib", "prim"])
-        .map(|i| i + 2)
-    else {
-        return false;
-    };
-    let rel = comps[i..].join("/");
-    SAFE.contains(&rel.as_str())
+        .map(|i| i + 2)?;
+    Some(comps[i..].join("/"))
+}
+
+/// `classifyBuiltinModule_`'s two *primitive* answers
+/// (`Interaction/Library.hs:240`), asked of a path.
+///
+/// ```haskell
+/// else if f == agdaPrimitive        then pure IsAgdaPrimitive
+/// else if f == agdaPrimitiveCubical then pure IsAgdaPrimitiveCubical
+/// ```
+///
+/// with `agdaPrimitive = "Agda" </> "Primitive.agda"` and
+/// `agdaPrimitiveCubical = "Agda" </> "Primitive" </> "Cubical.agda"`
+/// (`Interaction/Library.hs:163`), and `primitiveModules` the set of the two.
+///
+/// The other two `IsBuiltinModule` constructors are not returned: the only
+/// consumer, `crate::imports`' transcription of
+/// `getOptionsCompatibilityWarnings`, branches on `isPrimitiveModule` and
+/// treats `IsBuiltinModuleWithSafePostulates` and `IsBuiltinModule` exactly as
+/// it treats a plain user module, so an `Option<bool>`-shaped answer would be
+/// three ways of saying the same thing.
+/// [`builtin_module_with_safe_postulates`] is the predicate for the other
+/// distinction and stays separate.
+#[cfg(feature = "scope")]
+pub(crate) fn primitive_module_kind(input: &std::path::Path) -> Option<PrimitiveModule> {
+    match prim_relative(input)?.as_str() {
+        "Agda/Primitive.agda" => Some(PrimitiveModule::IsAgdaPrimitive),
+        "Agda/Primitive/Cubical.agda" => Some(PrimitiveModule::IsAgdaPrimitiveCubical),
+        _ => None,
+    }
+}
+
+/// The two constructors of `IsBuiltinModule` that satisfy `isPrimitiveModule`
+/// (`Monad/Base/Types.hs:176`).
+///
+/// Upstream's enum has four constructors and this has two, because the two
+/// that are missing are the ones its only consumer does not distinguish; see
+/// [`primitive_module_kind`].
+#[cfg(feature = "scope")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PrimitiveModule {
+    /// `Agda.Primitive`.
+    IsAgdaPrimitive,
+    /// `Agda.Primitive.Cubical`.
+    IsAgdaPrimitiveCubical,
 }
 
 #[cfg(feature = "scope")]

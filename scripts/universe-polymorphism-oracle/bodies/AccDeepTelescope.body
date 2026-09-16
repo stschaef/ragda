@@ -1,0 +1,14 @@
+-- `~/agda/test/Succeed/Issue3631.agda`, trimmed.  It is in the corpus
+-- *because* of this flag, and its point is a deep context: every signature in
+-- the inner module makes a sort meta under 11 bound variables, which is the
+-- path `MetaVars.hs:199` changes.  A `newSortMeta` that over-restricted would
+-- reject this, not `AccBool`.
+module M
+  (X : Set)
+  (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 : X)
+  where
+  f : X
+  f = x0
+
+  g : X → X
+  g y = y

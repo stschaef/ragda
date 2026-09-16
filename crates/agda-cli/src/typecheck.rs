@@ -137,6 +137,7 @@ pub fn tc_pragma_options(
         omega_in_omega: o.opt_omega_in_omega(),
         cumulativity: o.opt_cumulativity(),
         level_universe: o.opt_level_universe(),
+        universe_polymorphism: o.opt_universe_polymorphism(),
         irrelevance: o.opt_irrelevance(),
         allow_unsolved: o.opt_allow_unsolved(),
         positivity_check: o.opt_positivity_check(),
@@ -1351,6 +1352,18 @@ const NAMES: &[&str] = &[
     // they are the *whole* corpus for `--no-irrelevance`: no `Succeed` case
     // passes the flag, so the raise site can only reject.
     "NeedOptionIrrelevance",
+    // `Rules/Term.hs:161` and `Rules/Application.hs:1637`, the two
+    // `unlessM hasUniversePolymorphism` guards, ported in
+    // `agda_tc::rules::term::is_type` and
+    // `agda_tc::rules::application::univ_sort`.  Exactly one `test/Fail`
+    // golden names it, `NeedOptionUniversePolymorphism.err`, and it is the
+    // *whole* corpus for the raise site: the only other `test/Fail` case
+    // carrying `--no-universe-polymorphism` is `Issue202`, whose golden is
+    // `[CoInfectiveImport]` and which never reaches the type checker.  No
+    // `test/Succeed` case can reach it either -- with the flag the guard
+    // always fires, and `agda` accepts those files, so a `Succeed` case
+    // reaching this raise site would be `agda` disagreeing with itself.
+    "NeedOptionUniversePolymorphism",
     // `Rules/Term.hs:1596`, `checkExpr'`'s `A.Dot{}` arm.  The scope checker's
     // two `InvalidDottedExpression` sites already reach the tag through
     // `ScopeError`; this is the type checker's, and `Issue8119` is its golden.
@@ -3084,6 +3097,17 @@ mod tests {
         assert!(parsed(&["--omega-in-omega"]).omega_in_omega && !d.omega_in_omega);
         assert!(parsed(&["--cumulativity"]).cumulativity && !d.cumulativity);
         assert!(parsed(&["--level-universe"]).level_universe && !d.level_universe);
+        // `_optUniversePolymorphism :: WithDefault 'True`, so the flag that
+        // moves it is the negative one, and `has_universe_polymorphism()` is
+        // the accessor the three readers call.
+        assert!(
+            !parsed(&["--no-universe-polymorphism"]).universe_polymorphism
+                && d.universe_polymorphism
+        );
+        assert!(
+            !parsed(&["--no-universe-polymorphism"]).has_universe_polymorphism()
+                && d.has_universe_polymorphism()
+        );
         // `_optIrrelevance :: WithDefault 'True`, so the flag that moves it is
         // the negative one.
         assert!(!parsed(&["--no-irrelevance"]).irrelevance && d.irrelevance);

@@ -1,0 +1,12 @@
+-- The third reader, `MetaVars.hs:199`: without the option `newSortMeta` builds
+-- the meta with `idP 0` and returns `MetaS x []`, i.e. a sort meta in the
+-- **empty** context.  Every type expression that is not a universe or a `Pi`
+-- goes through `isType_`'s fallback, which makes exactly such a meta -- here
+-- under a three-entry context -- and then solves it to the closed sort `Set`.
+-- That must still work: an empty-context sort meta is only allowed to refuse
+-- a solution that *mentions a context variable*, and `Set` does not.
+postulate
+  D : Set
+  P : D → Set
+  q : (d : D) → P d
+  r : (d : D) (p : P d) → D

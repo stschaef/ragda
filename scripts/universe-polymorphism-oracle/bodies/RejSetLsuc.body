@@ -1,0 +1,9 @@
+-- `Rules/Term.hs:161`, `isType_`'s `Set ℓ` arm, in its purest form: a small
+-- universe name applied to one visible argument, in *type* position.
+-- `~/agda/test/Fail/NeedOptionUniversePolymorphism.agda` is this shape with
+-- `Set` renamed to `Type` and the argument a numeric literal; the literal is
+-- replaced by a real `Level` here so that the no-flag twin is accepted rather
+-- than failing on `1 : Level`.
+open import Agda.Primitive
+
+postulate A : Set (lsuc lzero)

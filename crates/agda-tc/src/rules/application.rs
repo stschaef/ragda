@@ -939,6 +939,31 @@ fn univ_sort(
                 Ok(tc.st.terms.univ_sort(Tier::Scratch, u, l))
             }
             [arg] if common::visible(*arg) => {
+                // ```haskell
+                // unlessM hasUniversePolymorphism $
+                //   typeError NeedOptionUniversePolymorphism
+                // ```
+                //
+                // `inferLeveledSort`'s `arg : args` branch
+                // (`Rules/Application.hs:1637`).  This is the *second* of
+                // upstream's two guards and a separate function from
+                // `isType_`'s (`rules::term::is_type`'s `A.App` arm): a `Set ℓ`
+                // in term position -- as an argument, or the head of an
+                // application being inferred -- never passes through that one.
+                //
+                // Upstream places it after the `visible` check and before
+                // `checkLevel`, which is where it is here: the pattern guard
+                // above is `unless (visible arg) $ typeError
+                // WrongHidingInApplication`, and the level is not examined.
+                //
+                // The `[]` branch above has no such guard upstream and must
+                // not grow one: `Set`, `Set₁` and `Setω` stay legal under
+                // `--no-universe-polymorphism`.
+                // `scripts/universe-polymorphism-oracle.sh`'s `AccInferSet` is
+                // this body one argument short and fails if it does.
+                if !tc.st.pragma_options().has_universe_polymorphism() {
+                    return type_error(tc, TypeError::NeedOptionUniversePolymorphism);
+                }
                 let lvl = crate::conversion::levels::level_type_pub(tc);
                 let v = check_named_arg(tc, arg, lvl)?;
                 let view = crate::conversion::levels::level_view(tc, v)?;

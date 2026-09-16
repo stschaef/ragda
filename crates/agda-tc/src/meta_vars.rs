@@ -480,9 +480,44 @@ pub fn new_instance_meta(tc: &mut Tc<'_>, ty: Type) -> TCM<(MetaId, TermId)> {
     Ok((m, t))
 }
 
-/// `newSortMeta`.
+/// `newSortMeta` (`MetaVars.hs:195`).
+///
+/// ```haskell
+/// newSortMeta =
+///   ifM hasUniversePolymorphism (newSortMetaCtx =<< getContextArgs)
+///   -- else (no universe polymorphism)
+///   $ do i <- createMetaInfo
+///        let j = IsSort () __DUMMY_TYPE__
+///        x <- newMeta Instantiable i normalMetaPriority (idP 0) j
+///        return $! MetaS x []
+/// ```
+///
+/// Two metas, one function.  With universe polymorphism — the default — the
+/// meta abstracts the whole context and is applied to `getContextArgs`, so it
+/// may be solved by any sort the context can express.  Without it the
+/// permutation is `idP 0` and the spine is empty: the meta lives in the
+/// *empty* context, and `occurs::abort_var` then refuses any solution
+/// mentioning a context variable, which is the `MetaCannotDependOn` that
+/// `~/agda/test/Fail/Issue202` was written for.
+///
+/// The `IsSort` judgement's type is `__DUMMY_TYPE__` upstream in both
+/// branches; here it is `Setω`, which is only ever used for reporting (see
+/// below). What differs between the branches is the *telescope* the judgement
+/// carries and the spine the returned `MetaS` is applied to, and both come
+/// from the same `tel` below, so the two cannot drift apart.
+///
+/// This is a strictly rejecting difference: the no-polymorphism branch admits
+/// a subset of the solutions the other admits. That is why honouring
+/// `--no-universe-polymorphism` cannot turn a rejection into an acceptance —
+/// and why the flag's oracle spends four of its seven cases on the
+/// *accepting* side (`AccSortMetaInContext`, `AccDeepTelescope`), where the
+/// failure mode is an over-restriction rather than a hole.
 pub fn new_sort_meta(tc: &mut Tc<'_>) -> TCM<SortId> {
-    let tel = tc.context_telescope();
+    let tel = if tc.st.pragma_options().has_universe_polymorphism() {
+        tc.context_telescope()
+    } else {
+        crate::syntax_internal::Telescope::empty()
+    };
     // The type of a sort meta is `Setω`: the judgement is `IsSort`, so the
     // body is only ever used for reporting.
     let s = tc

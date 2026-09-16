@@ -1,0 +1,16 @@
+-- The *suffix* spelling of a leveled universe.  `Set₁` is `A.Def'` with a
+-- `Suffix`, not `A.App`, and upstream's option check is in the `A.App` arm of
+-- `isType_` and in `inferLeveledSort`, in neither of which a suffix lands.
+-- So these stay legal under `--no-universe-polymorphism`, and a fix that
+-- rejects every universe above `Set` fails here.
+--
+-- `Setω` is deliberately absent: `importPrimitives`' using-list does not carry
+-- it, so naming it costs an `open import Agda.Primitive` -- which would make
+-- the no-flag twin exit 86 under `ragda` for an unrelated reason and turn this
+-- into a `Rej`-shaped case.  `inferUnivOmega`, the arm that would exercise, has
+-- no option check upstream at all.
+postulate
+  A : Set
+  B : Set₁
+  C : Set₂
+  f : Set → Set₁

@@ -73,6 +73,39 @@ pub struct PragmaOptions {
     pub cumulativity: bool,
     /// `_optLevelUniverse`: `--level-universe`.
     pub level_universe: bool,
+    /// `_optUniversePolymorphism`: **on** by default;
+    /// `--no-universe-polymorphism` turns it off.
+    ///
+    /// Read through [`PragmaOptions::has_universe_polymorphism`], which is
+    /// upstream's `hasUniversePolymorphism` (`Monad/Options.hs:427`). That
+    /// accessor has exactly **four** readers in `~/agda/src/full/Agda/`, and
+    /// three of them decide a verdict:
+    ///
+    /// * `Rules/Term.hs:161` — `isType_`'s `Set ℓ` arm (`A.App` of a small
+    ///   universe name to a visible argument): `unlessM
+    ///   hasUniversePolymorphism $ typeError NeedOptionUniversePolymorphism`,
+    ///   *before* `checkLevel`. Ported in `rules::term::is_type`'s `A.App`
+    ///   arm.
+    /// * `Rules/Application.hs:1637` — `inferLeveledSort`'s `arg : args`
+    ///   branch, the same one-liner in inference position. Ported in
+    ///   `rules::application::univ_sort`'s `USmall` / one-visible-argument
+    ///   branch.
+    /// * `MetaVars.hs:199` — `newSortMeta` is `ifM hasUniversePolymorphism
+    ///   (newSortMetaCtx =<< getContextArgs)` and otherwise builds the meta
+    ///   with `idP 0` and returns `MetaS x []`, i.e. a sort meta in the
+    ///   **empty** context, which the occurs check then forbids from
+    ///   mentioning any context variable. Ported in
+    ///   `meta_vars::new_sort_meta`.
+    ///
+    /// The fourth, `Errors.hs:614`, only picks the wording of
+    /// `MetaCannotDependOn`, and this build renders no message text for it.
+    ///
+    /// Every one of the three is a *rejection*: with the option on (the
+    /// default) each is the identity, so honouring the flag cannot make this
+    /// build accept anything it used to refuse. That is the opposite of the
+    /// usual direction for an option gate and is why the flag's own oracle
+    /// keys its `Rej` half on the error tag rather than on a refusal.
+    pub universe_polymorphism: bool,
 
     /* -- modalities ----------------------------------------------------- */
     /// `_optIrrelevance`: **on** by default; `--no-irrelevance` turns it off.
@@ -135,6 +168,7 @@ impl Default for PragmaOptions {
             omega_in_omega: false,
             cumulativity: false,
             level_universe: false,
+            universe_polymorphism: true,
             irrelevance: true,
             allow_unsolved: false,
             positivity_check: true,
@@ -193,6 +227,14 @@ impl PragmaOptions {
         self.guardedness
     }
 
+    /// `hasUniversePolymorphism = optUniversePolymorphism <$> pragmaOptions`
+    /// (`Monad/Options.hs:427`). See [`PragmaOptions::universe_polymorphism`]
+    /// for the four readers.
+    #[must_use]
+    pub fn has_universe_polymorphism(self) -> bool {
+        self.universe_polymorphism
+    }
+
     /// `isIrrelevanceEnabled = optIrrelevance <$> pragmaOptions`
     /// (`Monad/Options.hs:412`).
     #[must_use]
@@ -225,6 +267,12 @@ mod tests {
         assert!(!o.guardedness_option());
         assert!(o.positivity_check);
         assert!(o.termination_check);
+        // `_optUniversePolymorphism :: WithDefault 'True`: universe
+        // polymorphism is *on* unless `--no-universe-polymorphism` says
+        // otherwise, so the three readers in `rules::term`,
+        // `rules::application` and `meta_vars` are the identity on a default
+        // run.
+        assert!(o.has_universe_polymorphism());
         assert_eq!(o.termination_depth, DEFAULT_CUT_OFF);
     }
 
