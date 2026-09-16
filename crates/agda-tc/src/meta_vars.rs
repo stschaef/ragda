@@ -1138,3 +1138,86 @@ pub fn is_no_abs<A>(b: &crate::syntax_internal::Abs<A>) -> bool {
     b.kind == AbsKind::NoAbs
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monad::context::CxEntry;
+    use crate::monad::state::TCState;
+    use crate::syntax_internal::{Dom, NamedNameId, Univ};
+    use agda_syntax::common::default_arg_info;
+
+    /// A domain `Set₀`, enough to stand as a context entry's type.
+    fn a_dom(st: &mut TCState) -> crate::syntax_internal::DomId {
+        let info = st.terms.intern_arg_info(default_arg_info());
+        let l = st.terms.closed_level(Tier::Persistent, 0);
+        let s = st.terms.univ_sort(Tier::Persistent, Univ::UType, l);
+        let value = st.terms.sort_term(Tier::Persistent, s);
+        st.terms.alloc_dom(
+            Tier::Persistent,
+            Dom {
+                info,
+                name: NamedNameId::NONE,
+                is_finite: false,
+                tactic: None,
+                sort: Some(s),
+                value,
+            },
+        )
+    }
+
+    /// `newSortMeta`'s two branches (`MetaVars.hs:195`), told apart by the one
+    /// thing that distinguishes them: the spine.
+    ///
+    /// This is the **must-fail** for the third reader of
+    /// `hasUniversePolymorphism`, and it is here rather than in
+    /// `scripts/universe-polymorphism-oracle.sh` because that oracle cannot
+    /// reach it. Getting a sort meta to want a context variable under the flag
+    /// needs a sort that *mentions* one, that needs a `Level` variable in
+    /// scope, and writing `Set ℓ` to bind one trips the **first** reader
+    /// before the sort meta is ever made. Upstream only reaches it across a
+    /// module boundary — `~/agda/test/Fail/Issue202`, whose own golden is
+    /// `[CoInfectiveImport]` — which a one-body-one-file harness cannot
+    /// express. So the branch is pinned here, on the state.
+    ///
+    /// Delete the `has_universe_polymorphism()` test in
+    /// [`super::new_sort_meta`] and the second half fails: the spine comes
+    /// back with an entry, and a sort meta that can name a context variable is
+    /// exactly what upstream's `idP 0` exists to prevent.
+    #[test]
+    fn without_universe_polymorphism_a_sort_meta_has_an_empty_spine() {
+        for polymorphic in [true, false] {
+            let mut st = TCState::new();
+            st.set_pragma_options(crate::monad::options::PragmaOptions {
+                universe_polymorphism: polymorphic,
+                ..Default::default()
+            });
+            let d = a_dom(&mut st);
+            let mut tc = Tc::new(&mut st);
+            let s = tc.add_context(
+                CxEntry {
+                    name: Symbol::from_index(0),
+                    dom: d,
+                },
+                |tc| {
+                    assert_eq!(tc.env.context.len(), 1, "the context must have a variable");
+                    new_sort_meta(tc).unwrap()
+                },
+            );
+            let Sort::MetaS(m, args) = tc.st.terms.sort(s) else {
+                panic!("new_sort_meta must produce a MetaS");
+            };
+            let tel = meta_teletype(&tc, m).tel;
+            if polymorphic {
+                assert_eq!(args.len(), 1, "newSortMetaCtx applies getContextArgs");
+                assert_eq!(tel.len(), 1, "and abstracts the context");
+            } else {
+                assert!(args.is_empty(), "`MetaS x []`: the spine must be empty");
+                assert!(
+                    tel.is_empty(),
+                    "`idP 0`: the meta must live in the empty context"
+                );
+            }
+        }
+    }
+}
+
