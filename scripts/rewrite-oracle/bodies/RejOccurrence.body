@@ -1,0 +1,11 @@
+-- The must-fail sibling of `AccOccurrence`, with the two discriminators
+-- swapped: the goal now demands that `b` be `false` and `c` be `true`, which
+-- is the opposite of what the two equations say.  After both rewrites the goal
+-- is `Pair Empty Empty`.
+postulate
+  b c : Bool
+  qb  : b == true
+  qc  : c == false
+
+f : Pair (S b) (T c)
+f rewrite qb | qc = pair unit unit

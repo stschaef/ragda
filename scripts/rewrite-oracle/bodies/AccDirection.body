@@ -1,0 +1,15 @@
+-- Direction.  `rewrite q` with `q : lhs == rhs` replaces occurrences of the
+-- LEFT-hand side by the right-hand side, never the other way round.  Here the
+-- goal mentions `b` and the equation is `b == true`, so the rewrite fires and
+-- the goal becomes `T true = Unit`.
+--
+-- `RejBackwards` is the same file with `sym q`, which points the other way:
+-- the goal has no `true` in it, nothing is abstracted, and the goal stays
+-- `T b`.  A port that abstracted `_eqtRhs` instead of `_eqtLhs` would swap
+-- which of the two is accepted.
+postulate
+  b : Bool
+  q : b == true
+
+f : T b
+f rewrite q = unit

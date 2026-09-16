@@ -1315,6 +1315,8 @@ const NAMES: &[&str] = &[
     "TooFewPatternsInWithClause",
     "TooManyPatternsInWithClause",
     "WithOnFreeVariable",
+    // `Rules/Def.hs`'s `rewriteEqnRHS`.  Two `test/Fail` goldens name it.
+    "CannotRewriteByNonEquation",
     // `Rules/LHS.hs`'s `recheckStrippedWithPattern`, via
     // `agda_tc::check_internal`.  Two `test/Fail` goldens name it:
     // `Issue2892` and `Issue2998-illtyped`.  It is raised only for a genuine

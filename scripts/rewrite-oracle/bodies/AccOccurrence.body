@@ -1,0 +1,16 @@
+-- WHICH occurrence.  Two independent postulated booleans, two independent
+-- equations, and a goal that discriminates both: `T` says "must be true" and
+-- `S` says "must be false".  A `rewrite` that fired on the wrong one of the
+-- two still leaves a well-typed goal, so a plain type error would not
+-- distinguish them; `T`/`S` does.
+--
+-- Also the chained-equation case: `rewrite qb | qc` is two `A.RewriteEqn`s in
+-- one `Rewrite` list, which is the arm of `rewriteEqnsRHS` that re-packs the
+-- tail into a nested `A.RewriteRHS`.
+postulate
+  b c : Bool
+  qb  : b == true
+  qc  : c == false
+
+f : Pair (T b) (S c)
+f rewrite qb | qc = pair unit unit

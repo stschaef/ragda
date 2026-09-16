@@ -1,0 +1,10 @@
+-- The `isReflexive` branch (Agda issue #1740, after the fix of #520): a
+-- `rewrite` whose two sides are already convertible is desugared as a match
+-- against `refl` ALONE -- one with-pattern, not two -- and the proof is used
+-- at its own type rather than at the abstracted equality type.
+--
+-- Taking the general path here would abstract `true` out of the goal and then
+-- ask the clause to prove `T w` for an arbitrary `w`, which is strictly
+-- stronger than what was written.
+f : T (not false)
+f rewrite (refl {A = Bool} {x = true}) = unit

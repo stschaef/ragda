@@ -1,0 +1,13 @@
+-- The `where` block on a `rewrite` clause.  The scope checker attaches it to
+-- the `A.RewriteRHS`, not to the clause, and `rewriteEqnsRHS`'s `[]` base case
+-- is `checkWhere wh $ handleRHS rhs` -- so the block has to be opened INSIDE
+-- the generated with-function, after every equation has been consumed.
+postulate
+  b : Bool
+  q : b == true
+
+f : T b
+f rewrite q = w
+  where
+  w : T true
+  w = unit

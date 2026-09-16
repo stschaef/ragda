@@ -1,0 +1,8 @@
+-- The must-fail sibling of `AccPlusZero`: the same induction with the
+-- hypothesis turned round.  `sym (plus-zero n) : n == n + zero` abstracts the
+-- variable `n` out of the goal `suc (n + zero) == suc n`, giving
+-- `suc (w + zero) == suc w` with `w := n + zero`, i.e.
+-- `suc ((n + zero) + zero) == suc (n + zero)`, which `refl` does not prove.
+plus-zero : (n : Nat) -> n + zero == n
+plus-zero zero    = refl
+plus-zero (suc n) rewrite sym (plus-zero n) = refl
