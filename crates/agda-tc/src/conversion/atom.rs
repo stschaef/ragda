@@ -401,7 +401,7 @@ fn compare_atom_heads(
 }
 
 /// `getPolarity' cmp f`.
-fn polarity_of(tc: &Tc<'_>, cmp: Comparison, f: QNameId) -> Vec<Polarity> {
+pub(crate) fn polarity_of(tc: &Tc<'_>, cmp: Comparison, f: QNameId) -> Vec<Polarity> {
     let Some(d) = tc.st.def_id(f).and_then(|i| tc.st.definition(i)) else {
         return Vec::new();
     };

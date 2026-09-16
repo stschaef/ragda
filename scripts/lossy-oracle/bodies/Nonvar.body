@@ -1,0 +1,17 @@
+postulate
+  p : P (k true false)
+
+-- The polarity interaction, pinned so that a future change to
+-- `getPolarity'`/`polarity_of` is caught here rather than in a library.
+--
+-- `k`'s second argument is genuinely unused, so the polarity analysis marks
+-- it `Nonvariant` and `compareElims` *skips* it.  The approximation on
+-- `P (k true false) =?= P (k ?b true)` therefore compares only `true =?= ?b`,
+-- succeeds, and solves `?b := true` -- even though the skipped arguments
+-- `false` and `true` are plainly different.
+--
+-- 42 without the flag, 0 with it, in `agda` 2.9.0.  Contrast `Leak`, whose
+-- only difference is that `m` *uses* its second argument, so nothing is
+-- skipped, the attempt fails, and the rollback has to do its job.
+q : P (k _ true)
+q = p

@@ -1565,6 +1565,44 @@ const PRAGMA_HONOURED: &[(&str, bool, &str)] = &[
          Rules/LHS.hs:2092's checkFibrantSplit is the only other reader and \
          runs a check this build does not, which is the rejecting direction",
     ),
+    // **2026-09-15: `--lossy-unification` leaves the gate.**
+    //
+    // 192 of the 472 files in ~/cubical-categorical-logic carry this flag, so
+    // it gated 40% of the real target library while being nearly invisible in
+    // the 4375-case corpus. It is the fifth leniency in this table and it is
+    // the one that most obviously *can* produce a wrong accept, because what
+    // it switches on is a heuristic that solves metas: upstream's own manual
+    // says it "may solve metas in a way that is not unique", and
+    // `optRequireUniqueMetaSolutions` is defined to be false whenever it is
+    // on (Options/Base.hs, and this build agrees --- see
+    // `interaction::options::base::accessors`'
+    // `require_unique_meta_solutions_is_negated_by_lossy_unification`).
+    //
+    // What makes it safe to honour is not that the approximation is careful,
+    // it is that a failed approximation is *undone*.
+    // `conversion::lossy::try_first_order` runs `compareElims` under
+    // `monad::base::try_speculative`, which is upstream's `catchError` and
+    // replays the undo journal --- `Undo::MetaInstantiation` and
+    // `Undo::MetaOpen` among it --- so a meta the attempt solved is open
+    // again before the full comparison runs. That claim is tested twice,
+    // once as a unit test on the state
+    // (`a_failed_first_order_attempt_leaves_no_meta_solved`) and once on a
+    // whole file (`scripts/lossy-oracle.sh`'s `RejLossyPick`, which typechecks
+    // only if the approximation wrongly commits to `?b := true`).
+    (
+        "lossy-unification",
+        true,
+        "optFirstOrder has exactly one reader in the type checker, \
+         Conversion.hs:202's `shortcut`, and it is ported in full: \
+         conversion::lossy::try_first_order is compareElims on the spine of a \
+         shared Def head, guarded by notFirstOrder (isRelevantProjection_, \
+         prim^unglue, prim^unglueU) and unlessSubtyping, under \
+         try_speculative == catchError so a failed attempt unsolves its metas. \
+         Its other reader, optRequireUniqueMetaSolutions (Base.hs:432), is the \
+         second `shortcut` disjunct, which is vacuous here because nothing sets \
+         funFirstOrder: the INJECTIVE_FOR_INFERENCE pragma markFirstOrder reacts \
+         to is still refused in Rules/Decl.hs's checkPragma",
+    ),
 ];
 
 /// The members of `unsafePragmaOptions` that are [`Effect::Honoured`] and are
