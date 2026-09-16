@@ -15,9 +15,9 @@ scripts/score.sh                               # THE metric — see below
 ## RESUME HERE — state at 2026-09-12, tip `0bc3219`
 
 ```
-  Agda  scope   968 / 4375   (22.1%)
-  Mikan scope   954 / 4017   (23.7%)
-  workspace tests            2688 passing, 0 failing
+  Agda  scope   977 / 4375   (22.3%)
+  Mikan-scoped  961 / 4017   (23.9%)  -- DERIVED, see below
+  workspace tests            2708 passing, 0 failing
   exit-0 on Fail             1 of 1849 -- Issue4723, which real agda
                              2.9.0 also exits 0 on (golden:
                              AGDA_UNEXPECTED_SUCCESS). Verified.
@@ -109,12 +109,12 @@ and the two reasons are both genuinely resolved, not worked around:
   appears zero times in the census.
 
 ```
-  Succeed        230 / 2002   (160 have a .warn golden; 7 matched it)
-  Fail           725 / 1850   (830 rejected, 105 with the wrong error)
+  Succeed        232 / 2002   (160 have a .warn golden; 7 matched it)
+  Fail           732 / 1850   (822 rejected, 90 with the wrong error)
   interaction     13 /  523   (517 attempted, 6 not)
-  TOTAL          968 / 4375   (22.1%)
+  TOTAL          977 / 4375   (22.3%)
 
-  Mikan scope    954 / 4017   (23.7%)  -- see "Scoped to Mikan" below
+  Mikan-scoped   961 / 4017   (23.9%)  -- DERIVED, not measured  -- see "Scoped to Mikan" below
 ```
 
 **Zero wrong accepts UNDER THE SWEEPS** -- see the caveat in the resume block: `test/interaction` is not swept and holds two. Under the sweeps: Exit-0
@@ -148,6 +148,15 @@ as scenery. Nobody re-derived it for a whole session.
 ## Scoped to Mikan
 
 Steven, 2026-09-12: *"we can cut out all of the same flags that mikan does.
+
+**The Mikan figure is DERIVED, not measured, and this document has blurred
+that.** `961 / 4017` is the Agda run rescoped against
+`docs/scope/mikan-out-of-scope.tsv` — it is *not* a Mikan-corpus
+measurement, and **nothing in the repo computes 4017**. An agent checked:
+`AGDA_REFERENCE_REPO=~/mikan scripts/score.sh` gives **235 / 3026**, because
+`~/mikan/test` has no `interaction` directory at all. Both numbers are
+meaningful; they answer different questions. Say which one you mean.
+
 ie no sized types."*
 
 From the Mikan binary's own removal messages, not inferred from its module
