@@ -666,28 +666,122 @@ Stated plainly because the previous brief expected otherwise. `install_into`
 exists and is tested, and `agda_driver::interaction::imports::install`
 delegates to it — **and has no callers.** That is not the blocker.
 
-The blocker is the image. `encode_module` writes 13 section kinds: `HEADER`,
-`OPTIONS`, `STRINGS`, the nine `ARENA_*` tables, `ARENA_REGIONS`,
-`COMPILED_CLAUSES`, `DEFINITION_INDEX` and `DEFINITION_BLOB`. Seven section
-kinds are *defined* in `section.rs` and never written by anything:
+**Superseded in part, 2026-09-15.** This section named the missing sections as
+the blocker and named `SCOPE` as the one that has to come first. That was one
+layer too high. Measured below the sections:
 
-| section | what an importing module needs it for |
+**The blocker was `ModuleNameHash`.** A `NameId` is `(module hash, counter)`
+and is the *whole* identity of an `A.QName` — `Name`'s `PartialEq` is
+`self.id == other.id` and nothing else. This build assigned the module half
+from **load order**: `imports.rs` handed each loaded module `next_hash`,
+`next_hash + 1`, …, and the file on the command line kept `ScopeM::new`'s
+default of `ModuleNameHash::NONE`. So "the name `A.zero`" meant one thing when
+`A` was the file being checked and another when `A` was reached through an
+`import`, and worse, an import's counter-0 name compared *equal* to the
+importing file's counter-0 name — `Signature::by_name` is keyed on exactly
+that, so installing `A` into a run checking `B` would have overwritten one of
+`B`'s definitions. No section could have fixed either.
+
+`agda_syntax::top_level_module_name::hash_raw_top_level_module_name` —
+upstream's `hashRawTopLevelModuleName`, a pure function of the dotted name —
+had existed, documented and unit-tested, **with no caller in the workspace**.
+It has two now. Score unmoved: 950 / 4375, 936 / 4017.
+
+**And the section table was over-stated.** Of the seven:
+
+| section | status |
 |---|---|
-| `SCOPE` | resolving `M.foo` at all — without it the scope checker cannot see the module's exports |
-| `SIG_SECTIONS` | `moduleParamsToApply`; module telescopes |
-| `INSTANCES` | instance resolution silently missing candidates |
-| `REWRITE_RULES` | reduction behaviour |
-| `BUILTINS` | `{-# BUILTIN #-}` bindings |
-| `DISPLAY_FORMS` | error rendering |
-| `PATTERN_SYNS` | pattern synonyms |
+| `INSTANCES` | **not needed.** `_sigInstances` is a *derived* index over `defInstance`, which is already in `DEFINITION_BLOB`; `Decoded::install_into` rebuilds it the way `monad::signature::copy_def_` does. A second copy on disk could disagree with the definitions beside it. |
+| `REWRITE_RULES` | **nothing to write.** `TCState::add_rewrite_rules` has no caller — `--rewriting` is unported — so `sigRewriteRules` is always empty. |
+| `DISPLAY_FORMS` | **already written.** `Definition::display` round-trips in `DEFINITION_BLOB`. Upstream keeps `iDisplayForms` as a separate map; here the forms hang off the definition. |
+| `PATTERN_SYNS` | **not `agda-tc`'s.** `A.PatternSynDef` is a no-op in `rules/decl.rs`; synonyms are expanded by the scope checker and live in `agda-syntax`. |
+| `SCOPE` | **not needed for this.** `imports.rs` re-parses and re-scope-checks every import from source, so the importer's scope is real either way. Warm *scope* loading is a separate project. |
+| `SIG_SECTIONS` | **genuinely missing**, and the harder of the two: `Section` carries a `CheckpointId`, which is context-local, so it cannot simply be written down. |
+| `BUILTINS` | **genuinely missing.** Serialisable (`PrimFun` is a `QNameId`, an arity and a list of `Occurrence`s), and a warm-imported `Agda.Builtin.Nat` without it leaves the importer unable to reduce. |
 
-Until `SCOPE` is written there is nothing to warm-load *from*, whatever the
-signature side can install. The missing `INSTANCES` and `REWRITE_RULES` are the
-soundness-relevant pair: a module that imported warm would resolve instances
-and reduce differently from one that imported cold, and "differently" is not a
-property a cache may have.
+So two sections, not seven, and the pair the earlier text called "the
+soundness-relevant one" (`INSTANCES`/`REWRITE_RULES`) is not either of them.
+The argument it made is right and now applies to `BUILTINS`: a module that
+imported warm without its builtins would reduce differently from one that
+imported cold, and "differently" is not a property a cache may have.
 
-### 9.6 What is NOT in this document
+`WARNINGS` was the eighth unwritten kind and is written as of the same date —
+for the same-module path, not the cross-module one; see §9.7.
+
+### 9.7 Warm and cold did not agree, and now do
+
+Measured over the 142 `test/Succeed` modules that get an interface at all
+(see §9.8), each run cold in a fresh cache and then warm, diffing the output:
+
+| | before | after |
+|---|---|---|
+| same verdict, same exit code | 142 | 142 |
+| byte-identical output | **131** | 141 |
+| identical but for `-v` trace lines | 131 | **142** |
+
+The 11 that differed each printed a warning block cold and **nothing** warm:
+`emptyprimitive`, `Issue1346ModuleFixity`, `Issue1886-relevance`,
+`Issue1886-type`, `Issue2177`, `Issue3361`, `Issue8206`, `Issue947`,
+`ModuleDoesntExport`, `UselessHiding`, `Using`. Each has a `.warn` golden
+recording the cold answer. `cached_interface` returned an empty stdout for
+every hit and returns *before* the scope check, so a warm run never produced
+them.
+
+Three comments asserted this could not happen (`iface.rs`'s module doc,
+`pipeline::write_interface`, and the test both pointed at) and all three had
+stopped being true; the test's fixture warned with
+`UnknownFixityInMixfixDecl`, which `warnings::on_success` filters out, so it
+compared `""` with `""`. The fix is the `WARNINGS` section, holding the report
+**rendered** — the property to preserve is that the warm run prints what the
+cold run printed, and two renderers that must agree eventually will not.
+
+The one case that is still not byte-identical is `Issue2177`, whose `.flags`
+is `-v check.ranges:100`; its entire diff is `ragda: -v:` trace lines that
+correctly describe the warm run ("loaded", each post-pass marked "(from the
+interface)"). `agda -v` differs the same way.
+
+### 9.8 Interface coverage, and why 86 modules lose theirs
+
+Over all 1996 `test/Succeed` modules, each in a private `RAGDA_IFACE_DIR`:
+
+| | count |
+|---|---|
+| certify **and** get an interface | 142 |
+| certify and are **refused** one | 95 |
+| do not certify | 1759 |
+
+Of the 95 refusals: **86 a scratch-tier handle**, 8 a mixfix notation on a
+serialised name, 1 `--no-write-interfaces` in its own `.flags`. So 36% of the
+modules that certify get no interface, and the scratch-tier problem is 91% of
+that.
+
+`Error::ScratchHandle` now names the field, and over all 86:
+
+| field | count |
+|---|---|
+| `recTel` (`RecordData::tel`) | 43 |
+| `clausePats` (`Clause::named_pats`) | 31 |
+| `funCompiled` (the case tree) | 7 |
+| `clauseBody` (`Clause::body`) | 4 |
+| `clauseTel` (`Clause::tel`) | 1 |
+
+`Clause` is the hole in the `Persistent` discipline: `Definition`'s scalar term
+fields are `Persistent<_>`, but `Clause::body` is a bare `Option<TermId>` and
+`Clause::tel`'s entries hold bare `DomId`s, so a clause needs no
+`Persistent::assume` to carry a scratch handle. `RecordData::tel` is the same:
+`Persistent<Telescope>::assume_tele` exists, is `#[allow(dead_code)]`, has no
+caller, and its doc claims "a telescope's entries hold `DomId`s, which the
+arena checks on allocation, so there is nothing extra to verify here" —
+nothing checks that a `DomId` is persistent, and `rules::record.rs` stores
+`gamma ++ telh ++ ftel` unpromoted, which is the 43.
+
+It is **latent, not live**: `TCState::reclaim_scratch`, the one thing that
+would turn these into dangling handles, has no caller either. The serialiser is
+the only thing in the program that notices. Fixing it is a type-checker change
+on hot paths with memory and `TermId`-identity consequences, and it is worth
+roughly +86 modules of interface coverage.
+
+### 9.9 What is NOT in this document
 
 * **No reference-`agda` column.** A concurrent session held an
   `agda --build-library -j1 +RTS -M16G` for the whole window, and the standing
